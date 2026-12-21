@@ -221,4 +221,11 @@ struct content_html_object *html_get_objects(struct hlcache_handle *h,
 bool html_get_id_offset(struct hlcache_handle *h, lwc_string *frag_id,
 		int *x, int *y);
 
+/**
+ * (Zenix patch 0041, D120) the front end's rule whether a page may run
+ * scripts, asked when its HTML content is made (NULL: the option
+ * enable_javascript); it may load the JavaScript engine first.
+ */
+extern bool (*html_scripting_hook)(struct nsurl *url);
+
 #endif

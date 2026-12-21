@@ -1298,3 +1298,90 @@ QuickJS's compiling (a 408 KB chunk costs ~8 times its size while it compiles: t
 measured on the stock A1200 (round 11's); Firefox's fonts for ⋮ ⋯ and the media controls (⏸ is not in DejaVu Sans:
 Noto Sans Symbols 2, OFL, has them) if pages show them.
 
+
+## 24. Round 13 (D117, branch d117-render13, 2026-12-21): the 68020's stall on prisjakt.nu, bohuslaningen.se, SVG sprites, compile memory
+
+Zenix patch **0039** (`ports/netsurf/patches/0039-render13.patch`) holds this round's changes to NetSurf, libhubbub
+and QuickJS; its head says each.
+
+**1. prisjakt.nu on the 68020: the stall** (FS-UAE, 8 MB fast + 16 MB Zorro III, `zenith-web-js -v` on the copy over
+HTTP, the kernel's process table by the serial hook `0x1d p` every minute; an emulator's figures). The tables showed
+zenith-web-js asleep (an event wait) with its CPU ticks unchanged from one table to the next, and a tlspipe child
+waiting too: the browser was not busy, it was blocked. fetch_http.c's `tls_step` read tlspipe's first lines with
+`read()` on a blocking pipe whenever the fetch was in its TLS state; with nothing in the pipe (a handshake with a
+picture server the emulator could not finish) the whole browser waited until the helper said something, for ever.
+Now it reads only what `poll()` says is there, and TLS_MS's limit (240 s) ends a handshake that never answers. With
+that, the copy's own 40 files were all fetched (round 12's build: 2 in 25 minutes). Also found and fixed on the way:
+- **Name lookups held the browser**: `zconnect_begin` looks a name up and waits for netd's answer (lwIP retries for
+  about 15 s when no server answers), for every fetch. A fetch now asks netd itself (SOCK_RESOLVE on a datagram
+  socket, readable when the answer is in: kernel/netproto.h) and goes on in `hf_poll`; each host's answer (or
+  failure) is kept for its other fetches (10 minutes, a failure 2 minutes); a second fetch of a name being looked up
+  waits for the first's answer.
+- **TLS fetches could take every fetch slot**: NetSurf's dispatcher now starts at most 2 https fetches at once
+  (patch 0039, `ZFETCH_TLS_MAX`): each handshake takes the 68020 for minutes, and the page's own style sheets and
+  scripts waited behind the pictures' handshakes.
+- `-v` now says each fetch's start and end and, every 20 s while fetches run, each one's state and age and how many
+  wait to start (the address without its query: a form sent with GET carries what was typed).
+- Still slow, not stuck: the 608 KB page took 205 s to arrive and parse, and its scripts then run; the 68020 had not
+  drawn it at the end of a 15-minute run.
+
+**2. bohuslaningen.se** (the partner's A1200; a local copy, never committed):
+- *Without JavaScript, one letter a line*: only at 1200 CSS pixels and wider (75rem). The site's styled-components
+  write `}/*!sc*/\n@media screen and (min-width:75rem){.lbcmeA{width:calc(100% - var(--outsider-ad-width))}}`; the
+  comment before the at-rule hid it from zcssvar.c, which copied the block as it was, var() and all: the main column
+  was 0 pixels wide. Comments before a rule's prelude are now skipped.
+- *With JavaScript, "Aj då – Ett oväntat fel"*: React's hydration threw "cannot set property '__reactFiber$..' of
+  undefined". Three engine faults: libhubbub (this release) did not know `<source>` and `<track>` as void elements,
+  so a `<picture>`'s first `<source>` took the rest of the picture inside it and React found no node where it
+  expected one; `innerHTML = "<script></script>"` made no element (the fragment parser put a leading script, style
+  or link in its head, and only the body's children were taken); and QuickJS wrote before its label array when a
+  label could not be made (out of memory at the script cap: a heap overflow found with AddressSanitizer), now a
+  clean out-of-memory error. The page's scripts then run without an error on the PC; they hold about 24 MB at their
+  most on a 32-bit PC (React's state for the whole page), more than a 24 MB 68020's automatic cap gives them.
+- *Logo and icons*: SVG sprites (`<use href="#icon-search"/>` naming a `<symbol>` elsewhere in the page), which
+  libsvgtiny does not draw. zsvg.c writes the named `<symbol>`'s children in place of the `<use>`, in a group that
+  maps its viewBox onto the use's box (100% of the outer viewport by default, scaled evenly and centred). An `<svg>`
+  without width and height (the logo) had no size at all, so CSS's width: 100% in a shrinking box gave 0: it now
+  takes the default object size, 300 wide, in its viewBox's shape.
+- *The shaded "Bohusläningen Krim" bar*: `background: var(--corp-color-400)`, set per body class for each of the
+  publisher's 32 sites (`.site-BN { --corp-color-400: ... }`). zcssvar.c rewrites a sheet when it is converted,
+  before `<body>` exists; html.c now gives the front end a look at the page's text before it is parsed
+  (`html_zpeek_hook`), zcssvar.c takes the classes of `<html>` and `<body>` from it, and a rule naming only those
+  classes sets the page's own values, as a :root rule does.
+- Left as they are: the header's buttons and the "Senaste nytt" list are made by the site's JavaScript; the lead
+  photo is on an https host the PC's harness cannot fetch.
+
+**3. The media controls** (⏩ ⏪ ⏭ ⏮ ⏯ ⏴-⏺) and ⬛ ⬜ ⭐ ⭕, which DejaVu Sans lacks: 16 glyphs of Noto Sans Symbols 2
+(SIL Open Font License 1.1, its text in display/ttf/zenix-symbols.LICENSE) copied into the symbols font by
+tools/mksymfont.py, scaled to its 2048 units an em: 180 glyphs, 24,028 bytes (+1,116). The render harness's Firefox
+now takes the characters the Go fonts lack from the same font (it picked a system font that differed from run to
+run: the symbols page's ⏸ 8 or 13 pixels wide); the symbols page 94/94/99 -> 100/100/100.
+
+**4. QuickJS's compiling** (round 12: a 408 KB chunk briefly costs ~8 times its size, the shop page's peak). Measured
+on the 32-bit PC: at the end of that chunk's parse its 1,935 function definitions held 0.76 MB of definitions, 1.04
+MB of byte code in 1.28 MB of buffers, 254 KB of labels, 164 KB of variables. A function's buffers are now trimmed to
+what they use when its parse ends (they stay until the whole script is compiled): the shop page's JavaScript at its
+most 5,133 -> 4,920 KB. Compiling a nested function before its parent's parse ends would cut more, but its closures
+are resolved against scopes not yet complete: not done.
+
+**Scores** (52 pages, boxes / sizes / pixels, against round 12's final run): every page as it was but symbols
+94/94/99 -> 100/100/100 (the pinned reference font) and anim's pixels +-1 (its timing). Means: zenith-web 96/97/99,
+zenith-web-js 98/99/100. No page fell. bohuslaningen.se's copy at 1400 pixels (not one of the 52; Firefox runs its
+scripts): sizes 16 -> 61 %.
+
+**Tests**: tools/browser-host-test.sh 184 PASS, none failed (new: <source> void in a <picture> and innerHTML's
+leading <script>, a comment before an @media, <use> of a <symbol> and an <svg>'s default size, a variable set by the
+body's class; the vendored tree equals netsurf-vendor.sh's with patch 0039); tools/browser-render.sh 52 pages;
+tools/zld-host-test.sh 53 PASS. FS-UAE on the final build (c0f0f101; then the check below): tools/browser-test.sh
+`ZWEB_ONLY=js` 52 PASS, tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS; the whole tools/browser-test.sh
+138 PASS, none failed, after its "no fetch failed" check learnt to pass over -v's new fetch progress lines (the run
+before that change: 137 PASS, that check the one FAIL).
+
+**Sizes** (68k, against round 12's final build): zenith-web 1,308,448 -> 1,314,988 bytes (+6,540: the name
+lookups and fetch states ~2 KB, inline SVG's <use> and sizes ~2 KB, the body-class peek ~1 KB, the innerHTML head
+and parser ~1 KB), zenith-web-js 2,264,796 -> 2,271,800 (+7,004); the symbols font 22,912 -> 24,028 bytes.
+
+**Next round**: prisjakt.nu on the 68020 is no longer stuck but still slow (the 608 KB page took 205 s to arrive
+and parse; its layout and scripts after that): measure where a 68020's time goes now; bohuslaningen.se's scripts
+(24 MB on a 32-bit PC: React's state for the page) against the 68020's cap; QuickJS: compiling nested functions
+before the script's end (the rest of the compile peak).

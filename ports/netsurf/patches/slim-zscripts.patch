@@ -1,0 +1,21 @@
+Zenix memory patch (D120, docs/d120-js-module.md 5.2): D87's slimming (slim-inline.patch) only for a page without
+scripts
+
+What: box_construct.c's box_construct_dissolve_inlines (an inline that draws nothing loses its box) applies only to a
+page whose content does not run scripts: since D120 one program shows pages with and without scripts, and a page's
+scripts may read or restyle those inlines.
+Why: one browser (the partner's "module js: yes", 2026-12-20). Named to sort after the other slim-*.patch files,
+whose code it changes.
+From: Zenix's own (GPL-2.0, as NetSurf).
+
+diff -ruN a/netsurf/content/handlers/html/box_construct.c b/netsurf/content/handlers/html/box_construct.c
+--- a/netsurf/content/handlers/html/box_construct.c	2026-12-21 00:55:40.810938969 +0100
++++ b/netsurf/content/handlers/html/box_construct.c	2026-12-21 00:55:40.811938989 +0100
+@@ -1294,6 +1294,7 @@
+ 		}
+ 
+ 		if (box_construct_dissolve_inlines &&
++				!content->enable_scripting &&	/* (patch 0041) */
+ 				props.inline_container == box->parent &&
+ 				box_inline_dissolve(box, content))
+ 			return;

@@ -170,10 +170,35 @@ static bool fetch_dispatch_job(struct fetch *fetch)
  * We don't check the overall dispatch size here because we're not called unless
  * there is room in the fetch queue for us.
  */
+/* (Zenix patch 0039) at most this many https fetches at once: each is a TLS
+ * handshake that takes the processor for minutes on a 68020, and the overall
+ * limit (max_fetchers) was all theirs: a shop page's pictures on three CDN
+ * hosts held its own style sheets and scripts back for half an hour. Plain
+ * fetches use the rest */
+#define ZFETCH_TLS_MAX 2
+static bool zfetch_is_tls(const struct fetch *f)
+{
+	bool tls = false;
+	lwc_string *s = nsurl_get_component(f->url, NSURL_SCHEME);
+	if (s != NULL) {
+		lwc_string_caseless_isequal(s, corestring_lwc_https, &tls);
+		lwc_string_unref(s);
+	}
+	return tls;
+}
+
 static bool fetch_choose_and_dispatch(void)
 {
 	bool same_host;
 	struct fetch *queueitem;
+	int tls_active = 0;
+	if (fetch_ring != NULL) {	/* (patch 0039) */
+		struct fetch *a = fetch_ring;
+		do {
+			tls_active += zfetch_is_tls(a);
+			a = a->r_next;
+		} while (a != fetch_ring);
+	}
 	queueitem = queue_ring;
 	do {
 		/* We can dispatch the selected item if there is room in the
@@ -182,7 +207,9 @@ static bool fetch_choose_and_dispatch(void)
 		int countbyhost;
 		RING_COUNTBYLWCHOST(struct fetch, fetch_ring, countbyhost,
 				    queueitem->host);
-		if (countbyhost < nsoption_int(max_fetchers_per_host)) {
+		if (countbyhost < nsoption_int(max_fetchers_per_host) &&
+		    (tls_active < ZFETCH_TLS_MAX ||
+		     !zfetch_is_tls(queueitem))) {
 			/* We can dispatch this item in theory */
 			return fetch_dispatch_job(queueitem);
 		}

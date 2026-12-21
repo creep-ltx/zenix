@@ -102,6 +102,107 @@ static const char *svg_var(const char *v, size_t n)
     return fb;
 }
 static const char *svg_fill;            /* (D114) the <svg>'s CSS fill, written on it first (NULL: none) */
+static float vp_w = 100, vp_h = 100;    /* (D117) the outer <svg>'s user space (its viewBox's size, or width/height) */
+static void write_node(struct out *o, dom_node *n, const char *colour, int depth);
+
+/* (D117) an attribute's value as text (n's), or 0 (free it) */
+static char *attr_text(dom_node *n, const char *name)
+{
+    dom_string *an = NULL, *av = NULL;
+    char *r = 0;
+    if (dom_string_create((const uint8_t *)name, strlen(name), &an) == DOM_NO_ERR &&
+        dom_element_get_attribute((dom_element *)n, an, &av) == DOM_NO_ERR && av) {
+        r = strndup(dom_string_data(av), dom_string_byte_length(av));
+        dom_string_unref(av);
+    }
+    if (an) dom_string_unref(an);
+    return r;
+}
+static bool four(const char *v, float f[4])
+{
+    return v && (sscanf(v, "%f %f %f %f", &f[0], &f[1], &f[2], &f[3]) == 4 ||
+                 sscanf(v, "%f,%f,%f,%f", &f[0], &f[1], &f[2], &f[3]) == 4) && f[2] > 0 && f[3] > 0;
+}
+static float length(const char *v, float whole, float dflt)
+{
+    float x;
+    if (!v || sscanf(v, "%f", &x) != 1) return dflt;
+    return strchr(v, '%') ? whole * x / 100 : x;
+}
+/* (D117) <use href="#id">: libsvgtiny draws no <use> and no <symbol>, so a sprite's icons (a news site's logo and
+ * every icon: <use href="#icon-search"/>) were empty. The element it names is written in its place: a <symbol>'s
+ * children in a group that maps its viewBox onto the use's box (x, y, width and height, 100% by default; scaled
+ * evenly and centred, as preserveAspectRatio's default), anything else moved by x, y; the use's own presentation
+ * attributes (fill, stroke...) on the group, which its contents inherit */
+static bool write_use(struct out *o, dom_node *n, const char *colour, int depth)
+{
+    char *href = attr_text(n, "href");
+    if (!href) href = attr_text(n, "xlink:href");
+    if (!href || href[0] != '#' || !href[1]) {
+        free(href);
+        return false;
+    }
+    dom_document *doc = NULL;
+    dom_element *t = NULL;
+    dom_string *id = NULL;
+    bool done = false;
+    if (dom_node_get_owner_document(n, &doc) == DOM_NO_ERR && doc &&
+        dom_string_create((const uint8_t *)href + 1, strlen(href + 1), &id) == DOM_NO_ERR &&
+        dom_document_get_element_by_id(doc, id, &t) == DOM_NO_ERR && t) {
+        char *xs = attr_text(n, "x"), *ys = attr_text(n, "y"), *ws = attr_text(n, "width"), *hs = attr_text(n, "height");
+        float x = length(xs, vp_w, 0), y = length(ys, vp_h, 0), w = length(ws, vp_w, vp_w), h = length(hs, vp_h, vp_h);
+        free(xs); free(ys); free(ws); free(hs);
+        dom_string *tn = NULL;
+        bool symbol = dom_node_get_node_name(t, &tn) == DOM_NO_ERR && tn &&
+                      dom_string_byte_length(tn) == 6 && !strncasecmp(dom_string_data(tn), "symbol", 6);
+        if (tn) dom_string_unref(tn);
+        char *vbs = symbol ? attr_text((dom_node *)t, "viewBox") : 0;
+        float vb[4], a = 1, tx = x, ty = y;
+        if (symbol && four(vbs, vb)) {
+            a = w / vb[2] < h / vb[3] ? w / vb[2] : h / vb[3];
+            tx = x + (w - vb[2] * a) / 2 - vb[0] * a;
+            ty = y + (h - vb[3] * a) / 2 - vb[1] * a;
+        }
+        free(vbs);
+        char g[160];
+        snprintf(g, sizeof g, "<g transform=\"matrix(%g 0 0 %g %g %g)\"", a, a, tx, ty);
+        puts_(o, g);
+        static const char *const keep[] = { "fill", "stroke", "stroke-width", "opacity", "fill-opacity",
+                                            "stroke-opacity", "fill-rule", "color" };
+        for (unsigned i = 0; i < sizeof keep / sizeof *keep; i++) {
+            char *v = attr_text(n, keep[i]);
+            if (!v) continue;
+            puts_(o, " ");
+            puts_(o, keep[i]);
+            puts_(o, "=\"");
+            if (!strcasecmp(v, "currentColor")) puts_(o, colour); else put_esc(o, v, strlen(v), true);
+            puts_(o, "\"");
+            free(v);
+        }
+        puts_(o, ">");
+        if (symbol) {
+            dom_node *c = NULL, *next;
+            if (dom_node_get_first_child(t, &c) == DOM_NO_ERR)
+                while (c && !o->bad) {
+                    write_node(o, c, colour, depth + 1);
+                    next = NULL;
+                    dom_node_get_next_sibling(c, &next);
+                    dom_node_unref(c);
+                    c = next;
+                }
+            if (c) dom_node_unref(c);
+        } else
+            write_node(o, (dom_node *)t, colour, depth + 1);
+        puts_(o, "</g>");
+        done = true;
+    }
+    if (t) dom_node_unref(t);
+    if (id) dom_string_unref(id);
+    if (doc) dom_node_unref(doc);
+    free(href);
+    return done;
+}
+
 static void write_node(struct out *o, dom_node *n, const char *colour, int depth)
 {
     dom_node_type t;
@@ -120,8 +221,30 @@ static void write_node(struct out *o, dom_node *n, const char *colour, int depth
     dom_string *name = NULL;
     if (dom_node_get_node_name(n, &name) != DOM_NO_ERR || !name)
         return;
+    if (depth && dom_string_byte_length(name) == 3 && !strncasecmp(dom_string_data(name), "use", 3) &&
+        write_use(o, n, colour, depth)) {   /* (D117) */
+        dom_string_unref(name);
+        return;
+    }
     puts_(o, "<");
     put(o, dom_string_data(name), dom_string_byte_length(name));
+    if (!depth) {                       /* (D117) the <svg>'s size: without width and height its picture had none
+                                         * (0 x 0, so a logo sized by CSS, width: 100% in a shrinking box, was 0
+                                         * wide); as browsers, the default object size, 300 wide, its viewBox's
+                                         * shape giving the other side (or one side given, the other from it) */
+        char *ws = attr_text(n, "width"), *hs = attr_text(n, "height"), *vbs = attr_text(n, "viewBox");
+        float vb[4], w = 0, h = 0;
+        bool has_vb = four(vbs, vb);
+        if (!ws && !hs) { w = 300; h = has_vb ? 300 * vb[3] / vb[2] : 150; }
+        else if (ws && !hs && has_vb && !strchr(ws, '%')) { w = length(ws, 0, 0); h = w * vb[3] / vb[2]; }
+        else if (hs && !ws && has_vb && !strchr(hs, '%')) { h = length(hs, 0, 0); w = h * vb[2] / vb[3]; }
+        if (w > 0 && h > 0) {
+            char b[64];
+            if (!ws) { snprintf(b, sizeof b, " width=\"%g\"", w); puts_(o, b); }
+            if (!hs) { snprintf(b, sizeof b, " height=\"%g\"", h); puts_(o, b); }
+        }
+        free(ws); free(hs); free(vbs);
+    }
     if (!depth && svg_fill) {           /* (D114: a class's fill, Tailwind's fill-*, on an <svg> without a fill
                                          * attribute: its paths inherit it) */
         puts_(o, " fill=\"");
@@ -224,6 +347,13 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
             svg_fill = NULL;
         if (fv) dom_string_unref(fv);
         if (fa) dom_string_unref(fa);
+    }
+    {   /* (D117) the user space a <use> of 100% fills: the viewBox's size, else width and height */
+        char *vbs = attr_text(n, "viewBox"), *ws = attr_text(n, "width"), *hs = attr_text(n, "height");
+        float vb[4];
+        if (four(vbs, vb)) { vp_w = vb[2]; vp_h = vb[3]; }
+        else { vp_w = length(ws, 100, 100); vp_h = length(hs, 100, 100); }
+        free(vbs); free(ws); free(hs);
     }
     write_node(&o, n, colour, 0);
     svg_fill = NULL;

@@ -113,11 +113,16 @@ FILES
                 saturday (Monday counts ISO 8601 weeks, the others the
                 week holding 1 January), time-zone NAME (Europe/
                 Stockholm, America/New_York, ...: zenith-settings lists
-                them) or a POSIX TZ rule (CET-1CEST,M3.5.0,M10.5.0/3);
-                defaults short, dm, 24, no, no, monday, UTC. Each line
-                the user's, else the system's (both files are read, the
-                system's first; the user's start lines replace the
-                system's).
+                them) or a POSIX TZ rule (CET-1CEST,M3.5.0,M10.5.0/3),
+                daylight-saving auto|on|off (DESIGN D121: the zone's
+                rule, its summer time all year, its standard time all
+                year); defaults short, dm, 24, no, no, monday, UTC,
+                auto. Each line the user's, else the system's (both
+                files are read, the system's first; the user's start
+                lines replace the system's); time-zone and
+                daylight-saving last from /etc/clock (the machine's,
+                hwclock(8)), daylight-saving only with its own file's
+                zone.
                 The look (DESIGN D112, docs/d112-zenith-prefs.md):
                 font-bold, font-title, font-head, font-small and
                 font-italic NAME [SIZE] (a face for that kind of text;

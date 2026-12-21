@@ -4,7 +4,7 @@
  * The SNTP client's core (DESIGN D21 8.3; RFC 4330 / RFC 5905 version 4), without system calls: the request, the
  * checks of a reply, the time it gives, the guard that keeps one false answer from poisoning the floor, and the
  * file /etc/sntp (frozen once shipped: "server HOST" lines, at most four, # comments, unknown words reported and
- * ignored). `sntp` (user/sntp.c, a root command that ifup starts) owns the sockets, the 10-second limit, the order
+ * ignored; D121 added `sync on|off`, `every HOURS`, `write-battery-clock yes|no`). `sntp` (user/sntp.c, a root command that ifup starts) owns the sockets, the 10-second limit, the order
  * of the servers, SYS_settime and the writing of /var/lib/clock (crypto/zc/zc_clock.h's format).
  * Times are unsigned 32-bit Unix seconds (good until 2106); NTP's era is resolved by RFC 4330 section 3's rule (the
  * top bit set: 1968-2036, clear: 2036-2104). No 64-bit arithmetic.
@@ -20,10 +20,15 @@
 #define SNTP_AGREE    600               /* the floor rises when the answer is within 10 minutes of the battery clock */
 #define SNTP_AHEAD    (400u * 86400u)   /* ... or, with no battery clock, at most 400 days past the floor */
 
-/* ---- /etc/sntp ---- */
+/* ---- /etc/sntp (net/sntp/sntpconf.c) ---- */
+#define SNTP_EVERY    24                /* D121: `every`'s default, hours */
+#define SNTP_EVERYMAX 168               /* a week */
 struct sntp_conf {
     int n;
     char host[SNTP_SERVERS][SNTP_HOSTMAX + 1];
+    int sync;                           /* D121 `sync on|off` (1): at the start and every `every` hours */
+    int every;                          /* `every HOURS` (24; 0 only at the start) */
+    int wrtc;                           /* `write-battery-clock yes|no` (0): hwclock -w after a trusted answer */
 };
 /* warn(u, line, what): a line that was ignored and why (unknown word, a fifth server, a bad host name) */
 typedef void (*sntp_warn)(void *u, int line, const char *what);

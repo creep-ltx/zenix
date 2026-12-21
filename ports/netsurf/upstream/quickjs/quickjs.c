@@ -24359,6 +24359,8 @@ static int new_label(JSParseState *s)
 /* don't update the last opcode and don't emit line number info */
 static void emit_label_raw(JSParseState *s, int label)
 {
+    if (label < 0)              /* (Zenix patch 0039: new_label ran out of memory) */
+        return;
     emit_u8(s, OP_label);
     emit_u32(s, label);
     s->cur_func->label_slots[label].pos = s->cur_func->byte_code.size;
@@ -27296,7 +27298,9 @@ static int js_parse_destructuring_element(JSParseState *s, int tok,
         /* remove test and decrement label ref count */
         memset(s->cur_func->byte_code.buf + start_addr, OP_nop,
                assign_addr - start_addr);
-        s->cur_func->label_slots[label_parse].ref_count--;
+        if (label_parse >= 0)   /* (Zenix patch 0039: -1 when new_label ran out
+                                 * of memory: a write before the array) */
+            s->cur_func->label_slots[label_parse].ref_count--;
         has_initializer = false;
     }
     return has_initializer;
@@ -30233,7 +30237,8 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
                 /* Ugly patch for the `default` label, shameful and risky */
                 put_u32(s->cur_func->byte_code.buf + default_label_pos,
                         label_case);
-                s->cur_func->label_slots[label_case].pos = default_label_pos + 4;
+                if (label_case >= 0)    /* (Zenix patch 0039) */
+                    s->cur_func->label_slots[label_case].pos = default_label_pos + 4;
             } else {
                 emit_label(s, label_case);
             }
@@ -35383,6 +35388,12 @@ static __exception int resolve_variables(JSContext *ctx, JSFunctionDef *s)
     DynBuf bc_out;
     CodeContext cc;
     int scope;
+    /* (Zenix patch 0039) a function whose parse ran out of memory (its byte
+     * code flagged) is not resolved: its labels may be -1, read as indexes */
+    if (dbuf_error(&s->byte_code)) {
+        JS_ThrowOutOfMemory(ctx);
+        return -1;
+    }
 
     cc.bc_buf = bc_buf = s->byte_code.buf;
     cc.bc_len = bc_len = s->byte_code.size;
@@ -37701,6 +37712,47 @@ static JSFunctionDef *js_parse_function_class_fields_init(JSParseState *s)
 
 /* func_name must be JS_ATOM_NULL for JS_PARSE_FUNC_STATEMENT and
    JS_PARSE_FUNC_EXPR, JS_PARSE_FUNC_ARROW and JS_PARSE_FUNC_VAR */
+/* (Zenix patch 0039) a function whose parse is done keeps its definition
+ * until the whole script is compiled (its children are created from their
+ * parents' scopes then): its byte code, labels, variables and scopes given
+ * the room they use, not the room they grew to (a buffer grows by half again:
+ * a quarter of a 408 KB chunk's 1.3 MB of byte code was spare while the
+ * script was compiled, on a 68020 with 24 MB) */
+static void zqjs_trim_array(JSContext *ctx, void **p, int *size, int count, size_t elem)
+{
+    void *q;
+    if (*p == NULL || count >= *size)
+        return;
+    if (count == 0) {
+        js_free(ctx, *p);
+        *p = NULL;
+        *size = 0;
+        return;
+    }
+    q = js_realloc(ctx, *p, (size_t)count * elem);
+    if (q != NULL) {
+        *p = q;
+        *size = count;
+    }
+}
+static void zqjs_trim_fd(JSContext *ctx, JSFunctionDef *fd)
+{
+    DynBuf *b = &fd->byte_code;
+    if (!b->error && b->buf != NULL && b->allocated_size > b->size + 16 && b->size > 0) {
+        uint8_t *nb = b->realloc_func(b->opaque, b->buf, b->size);
+        if (nb != NULL) {
+            b->buf = nb;
+            b->allocated_size = b->size;
+        }
+    }
+    zqjs_trim_array(ctx, (void **)&fd->label_slots, &fd->label_size,
+                    fd->label_count, sizeof(fd->label_slots[0]));
+    zqjs_trim_array(ctx, (void **)&fd->vars, &fd->var_size, fd->var_count,
+                    sizeof(fd->vars[0]));
+    zqjs_trim_array(ctx, (void **)&fd->args, &fd->arg_size, fd->arg_count,
+                    sizeof(fd->args[0]));
+}
+
 static __exception int js_parse_function_decl2(JSParseState *s,
                                                JSParseFunctionEnum func_type,
                                                JSFunctionKindEnum func_kind,
@@ -38189,6 +38241,7 @@ static __exception int js_parse_function_decl2(JSParseState *s,
         }
     }
 done:
+    zqjs_trim_fd(ctx, fd);              /* (Zenix patch 0039) */
     s->cur_func = fd->parent;
 
     /* Reparse identifiers after the function is terminated so that

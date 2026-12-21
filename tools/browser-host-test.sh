@@ -106,19 +106,16 @@ CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/conten
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
       '-DNETSURF_BUILTIN_VERBOSE_FILTER="(level:VERBOSE)"')
 make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
-mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/jscore" "$T/svg"
+mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/svg"
 n=0
 build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
     local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] && d=js; [ "$1" = svg ] && d=svg
-    [ "$1" = jscore ] && d=jscore
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
         # (section 17: fetch.c registers the http: fetcher as zenith-web's build does, netsurf.mk; the front end
         # without JavaScript answers that call with no fetcher, the one with JavaScript links fetch_http.c)
         case $2 in */content/fetch.c) f+=(-DWITH_CURL) ;; esac
-    elif [ "$1" = jscore ]; then        # (D90: zenith-web-js's own copies of three core files, patch 0010)
-        f=("${CORE[@]}" -DZWEB_JS)
     elif [ "$1" = js ]; then
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
@@ -142,19 +139,19 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
     -I$U/netsurf/content/handlers -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c \
     $NS/zenix/zsvg.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
-# (zenith-web-js's copies of the core files in jscore/ take the place of the core's: netsurf.mk NS_JSCORE_SRCS)
-JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f"); done
+# (D120: the JavaScript part's running CSS animations, zanim.c, beside the core's objects)
+JSO=("$T"/o/*.o)
 # (D110) saved logins: zlogin.c with zenith-web-js's events, its settings (zset.c on the PC's calls) and the bar and
 # keyring stand-ins (tools/host/zlogin-host.c)
 cc "${CF[@]}" -DZENIX_HOST -c $NS/zenix/zset.c -o "$T/zset.o" 2>>"$T/ldjs.log"
-cc "${CF[@]}" -DZWEB_JS -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/zlogin.c -o "$T/zlogin.o" 2>>"$T/ldjs.log"
+cc "${CF[@]}" -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/zlogin.c -o "$T/zlogin.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
-    $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
-    "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
+    $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
+    "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 if [ -n "$HOST_OUT" ]; then             # (D94: tools/browser-render.sh takes the two front ends and stops here)
@@ -583,7 +580,7 @@ cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
        $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
-       "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o \
+       "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
 check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
 ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host-swap" "$PWD/$R" "file://$P/typedarrays.html" 800 > "$T/swap.txt" 2>/dev/null
@@ -1092,6 +1089,45 @@ bl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PW
     grep -E '^(rect|bitmap)' | sed 1d | cut -d' ' -f1-6 | tr '\n' ';')
 [ "$bl" = "bitmap -23 -23 146 86 ffffff;rect 4 86 104 126 000000;rect 0 80 100 120 2050d0;" ]
 check $? "filter blur(): a fill as a blurred picture reaching past the box; drop-shadow(): the box in its colour, moved, under it" "$bl"
+
+# (D117, patch 0039) a comment before an at-rule (styled-components' "/*!sc*/"): the @media's var() resolved; <source>
+# and <track> void (a <picture> keeps its <img>); innerHTML keeps a leading <script> (React makes script elements so)
+cat > "$T/d117.html" <<'EOH'
+<!DOCTYPE html><html><head><style>:root{--o:320px}/*!sc*/
+@media screen and (min-width:10px){#w{width:calc(100% - var(--o))}}</style></head><body style="margin:0">
+<div id="w">w</div><picture id="p"><source srcset="a 1x"><source srcset="b 1x"><img src="c" alt=""></picture>
+<script>var p=document.getElementById('p'),d=document.createElement('div');d.innerHTML='<script><\/script>';
+document.title='kids '+[].map.call(p.childNodes,function(c){return c.nodeName}).join(',')+' script '+(d.firstChild?d.firstChild.nodeName:'none');</script></body></html>
+EOH
+dw=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$T/d117.html" 800 2>/dev/null |
+    grep -E '^box w |^title kids' | tail -2 | tr '\n' ';')
+[ "$dw" = "box w 0 0 480 17;title kids SOURCE,SOURCE,IMG script SCRIPT;" ] || [ "$dw" = "title kids SOURCE,SOURCE,IMG script SCRIPT;box w 0 0 480 17;" ]
+check $? "a comment before an @media (its var() resolved), <source> void in a <picture>, innerHTML's leading <script> kept" "$dw"
+
+# (D117) inline SVG: <use href="#id"> draws the <symbol> it names, mapped onto its box (a sprite's icons were empty), and
+# an <svg> without width and height takes the default object size, 300 wide, in its viewBox's shape (a logo sized
+# width: 100% in a shrinking box was 0 wide)
+cat > "$T/use.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} .h{display:flex;height:40px} .h svg{width:100%}</style></head><body>
+<svg style="display:none"><symbol id="sq" viewBox="0 0 10 10"><path d="M0 0H10V10H0Z" fill="#c03020"/></symbol></svg>
+<svg width="40" height="40" viewBox="0 0 40 40"><use href="#sq"></use></svg>
+<div class="h"><a id="a" href="#"><svg viewBox="0 0 100 20"><path d="M0 0H100V20H0Z"/></svg></a></div></body></html>
+EOH
+us=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/use.html" 800 2>/dev/null |
+    grep -E '^path .*c03020|^box a ' | cut -d' ' -f1-6 | sort -u | tr '\n' ';')
+[ "$us" = "box a 0 43 300 63;path 13 0 0 1000000 c03020;" ]
+check $? "inline SVG: <use> of a <symbol> drawn at its box's size; an <svg> without width and height 300 wide" "$us"
+
+# (D117) a theme variable set per body class (.site-B on <body>, read from the page before its <head>'s sheets are
+# converted): the rule naming the body's class is the page's own value; other sites' classes and dark variants not
+cat > "$T/bodycls.html" <<'EOH'
+<!DOCTYPE html><html><head><style>.site-A{--c:#aa0000} .site-B{--c:#00bb00} .site-B [data-theme='dark']{--c:#000000}
+#x{height:10px;background:var(--c)}</style></head><body class="foo site-B"><div id="x"></div></body></html>
+EOH
+bc=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/bodycls.html" 800 2>/dev/null |
+    grep '^rect' | sed -n 2p | cut -d' ' -f6)
+[ "$bc" = "00bb00" ]
+check $? "a variable set by the rule naming <body>'s class (a site's theme), not by other classes' rules" "$bc"
 
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after

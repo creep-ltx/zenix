@@ -435,3 +435,30 @@ is one folder (look settings and pictures) a user can make, copy and share; Look
 loads one; a user guide "Making a Zenith theme" (docs and a manual page); themes installed by dropping the folder into
 ~/.local/share/zenith/themes or as a zpkg package; the three built-in themes made in that format as the examples;
 theme files checked on load (a bad picture or value falls back, the session never ends over a theme).
+
+## 2026-12-20: external rendering for Zenith Web (partner)
+
+Approved: a setting in Zenith Web, "external rendering": a small render server renders the page on a fast machine
+and the Amiga browser only shows the result and sends the input back. Native rendering stays the default; external
+rendering is optional and can be chosen per site. The server runs on Linux first (stressed), then Windows, macOS and
+as a Docker image (the NAS, managed in Portainer). Several servers can be listed; the browser picks the quickest
+(the shortest round trip) by itself, or uses a default and a backup. The renderer is Firefox (not Chrome or
+Chromium). Firefox's behaviour, MUI-depth settings but lean: everything settable, default users pay nothing. A design
+note first: docs/d119-remote-render.md (DESIGN D119).
+
+## 2026-12-20: one browser, JavaScript loaded on demand, D120 (partner)
+
+"module js: yes": zenith-web and zenith-web-js become one program. JavaScript is a setting (for every site, plus a
+rule per site, as NoScript); with it off nothing of QuickJS is loaded; with it on the JavaScript part loads at the
+first page that runs scripts and stays; the FPU build of the part is chosen where the kernel keeps an FPU. Designed in
+docs/d120-js-module.md, built in its section 13's order; the name zenith-web-js kept for a while as a stub.
+
+## 2026-12-21: Time server and daylight saving, D121 (partner)
+
+"In the settings, set up a time server connection, and the date/time settings need a daylight saving option." With
+it, the cause the partner saw on the PiStorm A1200 (the panel's clock an hour ahead: AmigaOS keeps the battery clock
+in local time, Zenix read it as UTC) is fixed: a setting "the battery clock keeps local time" (default on, as for
+Windows/Linux dual boots), the boot converting with the configured zone; the network time written back to the battery
+clock only when asked, in local time when that setting is on. Lean: no daemon, loaded on demand. Designed in
+docs/d121-time.md (DESIGN D121); approved through the main session the same day, the numbers (`SYS_rtc` 105,
+`SYS_settime` 2, `CLOCK_LOCAL`) included.

@@ -497,6 +497,8 @@ html_document_user_data_handler(dom_node_operation operation,
 }
 
 
+bool (*html_scripting_hook)(struct nsurl *url);	/* (Zenix patch 0041) */
+
 static nserror
 html_create_html_data(html_content *c, const http_parameter *params)
 {
@@ -548,7 +550,11 @@ html_create_html_data(html_content *c, const http_parameter *params)
 	c->scripts = NULL;
 	c->jsthread = NULL;
 
-	c->enable_scripting = nsoption_bool(enable_javascript);
+	/* (Zenix patch 0041, D120) scripts per site: the front end's rule for the
+	 * page's address, which may load the JavaScript part first */
+	c->enable_scripting = html_scripting_hook != NULL ?
+			html_scripting_hook(c->base_url) :
+			nsoption_bool(enable_javascript);
 	c->base.active = 1; /* The html content itself is active */
 
 	if (lwc_intern_string("*", SLEN("*"), &c->universal) != lwc_error_ok) {
@@ -786,12 +792,20 @@ html_process_encoding_change(struct content *c,
  * Process data for CONTENT_HTML.
  */
 
+/* (Zenix patch 0039) the front end's look at a page's text before it is
+ * parsed (zcssvar.c: the classes of <html> and <body>, which choose a site's
+ * theme variables before its <head>'s style sheets are read) */
+void (*html_zpeek_hook)(const char *data, size_t len) = NULL;
+
 static bool
 html_process_data(struct content *c, const char *data, unsigned int size)
 {
 	html_content *html = (html_content *) c;
 	dom_hubbub_error dom_ret;
 	nserror err = NSERROR_OK; /* assume its all going to be ok */
+
+	if (html_zpeek_hook != NULL)
+		html_zpeek_hook(data, size);
 
 	/* (Zenix patch 0037) given to the parser in slices: its input
 	 * buffer takes a whole chunk before it reads any and only grows

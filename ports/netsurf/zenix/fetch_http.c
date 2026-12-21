@@ -52,8 +52,12 @@
 #define REQMAX    (64u << 10)           /* the request's head; a POST body comes after it */
 #define BODY_MAX  0x7FFFFFF0UL
 #define HEADMAX   (64u << 10)           /* (D109) a response's head: github.com's is 5.9 KB (a 4.5 KB policy line) */
+#define NAME_MS   20000                 /* (D117) a name's lookup at most */
+#define NAMES     16                    /* (D117) names remembered */
+#define NAME_OK   600                   /* (D117) seconds a looked-up name is kept, and a name that failed */
+#define NAME_BAD  120
 
-enum { S_CONNECT, S_TLS, S_SEND, S_RECV, S_DONE };
+enum { S_CONNECT, S_TLS, S_SEND, S_RECV, S_DONE, S_RESOLVE };
 
 struct conn {                           /* a connection: plain (rfd == wfd, the socket) or through tlspipe */
     int rfd, wfd, pid, tls, port;
@@ -82,6 +86,8 @@ struct hf {
     int enc;                            /* the body's coding: 0 none, 1 gzip, 2 deflate */
     struct zinflate *inf;
     unsigned long last;                 /* when the server last gave something (ms) */
+    unsigned long began;                /* (D117, -v) when it started (ms) */
+    unsigned long got;                  /* (D117, -v) the body's bytes */
     struct hf *next;
 };
 
@@ -163,10 +169,19 @@ static void send_msg(struct hf *f, fetch_msg *m)
     fetch_send_callback(m, f->parent);
     f->locked = false;
 }
+/* (D117) a fetch's address for -v: without its query (a form sent with GET carries what was typed, a password too) */
+static const char *log_url(const struct hf *f)
+{
+    static char b[160];
+    const char *u = nsurl_access(f->url);
+    size_t n = strcspn(u, "?#");
+    snprintf(b, sizeof b, "%.*s%s", (int)(n < sizeof b - 4 ? n : sizeof b - 8), u, u[n] ? "?..." : "");
+    return b;
+}
 static void fail(struct hf *f, const char *why)
 {
     fetch_msg m;
-    zweb_log("fetch %s: %s", nsurl_access(f->url), why);
+    zweb_log("fetch %s: %s", log_url(f), why);
     if (f->starting) {                  /* (D111) see hf_start */
         free(f->late);
         f->late = strdup(why);
@@ -466,17 +481,147 @@ static void *hf_setup(struct fetch *parent, struct nsurl *url, bool only_2xx, bo
     return f;
 }
 
+/* ---- (D117, docs/d94-render.md section 24) names looked up without waiting ----
+ * zconnect_begin looked a host's name up while the whole browser waited (netd's answer, or lwIP's last retry: about 15
+ * s for a name no server answers), once for every fetch: a shop's 113 pictures on hosts the 68020 could not resolve
+ * held the page's style sheets and scripts back for half an hour. Now a fetch asks netd (SOCK_RESOLVE on a datagram
+ * socket, readable when the answer is in) and goes on in hf_poll; the answer is kept for the other fetches of that host
+ * (NAME_OK s; a name that failed NAME_BAD s, so its pictures fail at once); a second fetch of a name being looked up
+ * waits for the first's answer. The PC's front end (ZHOST_NET) looks up as before. */
+static struct name {
+    char host[HTTP_HOSTMAX + 1];
+    unsigned long when;                 /* seconds; 0 a free entry */
+    int busy;                           /* a lookup under way */
+    unsigned int addr;                  /* the answer (network order), 0 failed */
+    const char *why;
+} names[NAMES];
+static struct name *name_find(const char *host)
+{
+    unsigned long t = (unsigned long)time(0);
+    for (int i = 0; i < NAMES; i++)
+        if (names[i].when && !strcasecmp(names[i].host, host)) {
+            if (names[i].busy ? t - names[i].when > NAME_MS / 1000 + 10 :
+                t - names[i].when > (names[i].addr ? NAME_OK : NAME_BAD)) {
+                names[i].when = 0;      /* (too old, or its asker gone: asked again) */
+                return 0;
+            }
+            return &names[i];
+        }
+    return 0;
+}
+static struct name *name_new(const char *host)
+{
+    struct name *n = &names[0];
+    for (int i = 0; i < NAMES; i++) {
+        if (!names[i].when) { n = &names[i]; break; }
+        if (!names[i].busy && names[i].when < n->when) n = &names[i];
+    }
+    memset(n, 0, sizeof *n);
+    snprintf(n->host, sizeof n->host, "%s", host);
+    n->when = (unsigned long)time(0);
+    return n;
+}
+static int is_numeric(const char *h)
+{
+    for (; *h; h++)
+        if (!((*h >= '0' && *h <= '9') || *h == '.')) return 0;
+    return 1;
+}
+static int conn_connect(struct hf *f, const char *to);
+/* the connection to the name's address, or the name's failure */
+static int name_use(struct hf *f, struct name *n)
+{
+    if (!n->addr) {
+        fail(f, n->why ? n->why : "no such host");
+        return -1;
+    }
+    char a[16];
+    const unsigned char *b = (const unsigned char *)&n->addr;
+    snprintf(a, sizeof a, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    return conn_connect(f, a);
+}
+#ifndef ZHOST_NET
+/* kernel/netproto.h's SYS_sock request and SOCK_RESOLVE (frozen interfaces; that header's socket constants clash with
+ * the C library's, so the two are repeated here) */
+#define ZSOCK_RESOLVE 14
+struct zusockreq {
+    u32 buf, len, flags;
+    u32 addr, alen;
+    unsigned short level, option;
+    u32 val, vlen;
+};
+static int name_ask(const char *host)
+{
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return -1;
+    struct zusockreq r;
+    memset(&r, 0, sizeof r);
+    r.buf = (u32)host;
+    r.len = strlen(host);
+    if (sys_sock(ZSOCK_RESOLVE | (u32)sizeof r << 16, s, &r) < 0) {
+        close(s);
+        return -1;
+    }
+    return s;
+}
+/* a lookup's answer, if in: 1 (n filled), 0 not yet */
+static int name_take(struct hf *f, struct name *n)
+{
+    struct pollfd p = { f->c.rfd, POLLIN, 0 };
+    if (poll(&p, 1, 0) <= 0) {
+        if (now_ms() - f->last <= NAME_MS) return 0;
+        n->why = "the name was not answered in time";
+    } else {
+        u32 a[4];
+        ssize_t k = recv(f->c.rfd, a, sizeof a, 0);
+        int e = errno;
+        if (k >= 4) n->addr = a[0];
+        else n->why = k == 0 || e == ENOENT ? "no such host" :
+                      e == ETIMEDOUT || e == EAGAIN ? "temporary failure in name resolution" : "the name cannot be looked up";
+    }
+    close(f->c.rfd);
+    f->c.rfd = f->c.wfd = -1;
+    n->busy = 0;
+    n->when = (unsigned long)time(0);
+    zweb_log("name %s: %s", n->host, n->addr ? "looked up" : n->why);
+    return 1;
+}
+#endif
+
 static int conn_start(struct hf *f)
 {
-    const char *why = 0;
     if (pool_take(&f->c)) {
         f->reused = true;
         f->st = S_SEND;
         return 0;
     }
     f->reused = false;
+#ifndef ZHOST_NET
+    if (!is_numeric(f->c.host)) {
+        struct name *n = name_find(f->c.host);
+        if (n && !n->busy)
+            return name_use(f, n);
+        f->st = S_RESOLVE;
+        f->last = now_ms();
+        if (n)                          /* (another fetch's lookup: its answer awaited) */
+            return 0;
+        n = name_new(f->c.host);
+        if ((f->c.rfd = name_ask(f->c.host)) < 0) {
+            n->why = "the name cannot be looked up";
+            return name_use(f, n);
+        }
+        n->busy = 1;
+        if (zweb_busy()) zweb_status("Looking up %s...", f->c.host);
+        return 0;
+    }
+#endif
+    return conn_connect(f, f->c.host);
+}
+static int conn_connect(struct hf *f, const char *to)
+{
+    const char *why = 0;
     if (zweb_busy()) zweb_status("Connecting to %s...", f->c.host);
-    int fd = zconnect_begin(f->c.host, f->c.port, ZC_NONBLOCK, &why);
+    int fd = zconnect_begin(to, f->c.port, ZC_NONBLOCK, &why);
     if (fd < 0) {
         fail(f, why ? why : "the connection failed");
         return -1;
@@ -497,6 +642,8 @@ static bool hf_start(void *v)
 {
     struct hf *f = v;
     f->last = now_ms();
+    f->began = f->last;
+    zweb_log("fetch %s: started", log_url(f));
     f->starting = true;
     if (!f->resp && (f->resp = malloc(sizeof *f->resp)) != NULL) {
         http_resp_init(f->resp, BODY_MAX, 0);
@@ -568,7 +715,10 @@ static void tls_step(struct hf *f)
 {
     static char why[200];
     char ch;
-    while (read(f->c.rfd, &ch, 1) == 1) {
+    /* (D117) only what is there: tlspipe's pipe blocks, and a read with nothing in it held the whole browser until
+     * the helper said something (a handshake with a server that never answered: forever; prisjakt.nu's pictures on
+     * the 68020 stopped the page after its first style sheet) */
+    for (struct pollfd p = { f->c.rfd, POLLIN, 0 }; poll(&p, 1, 0) > 0 && read(f->c.rfd, &ch, 1) == 1; ) {
         f->last = now_ms();
         if (ch != '\n') {
             if (f->c.ln < (int)sizeof f->c.line - 1)
@@ -681,6 +831,7 @@ static void recv_step(struct hf *f)
             }
             if (r == HTTP_DATA) {
                 fetch_msg m;
+                f->got += blen;
                 m.type = FETCH_DATA;
                 m.data.header_or_data.buf = body;
                 m.data.header_or_data.len = blen;
@@ -706,6 +857,7 @@ finished:
     if (f->c.rfd >= 0)
         pool_put(&f->c);
     f->st = S_DONE;
+    zweb_log("fetch %s: done, %lu bytes in %lu ms", log_url(f), f->got, now_ms() - f->began);
     if (!f->aborted) {
         fetch_msg m;
         m.type = FETCH_FINISHED;
@@ -713,10 +865,27 @@ finished:
     }
 }
 
+/* (D117, -v) every 20 s while fetches are under way: each one's state and age, to see what a page waits for */
+static void fetch_states(void)
+{
+    static unsigned long said;
+    static const char *const st[] = { "connecting", "TLS", "sending", "receiving", "done", "looking up" };
+    unsigned long t = now_ms();
+    int n = 0, q = 0;
+    if (t - said < 20000) return;
+    said = t;
+    for (struct hf *f = ring; f; f = f->next)
+        if (!f->began)
+            q++;                        /* (set up, waiting in NetSurf's queue) */
+        else if (!f->aborted && f->st != S_DONE && n++ < 8)
+            zweb_log("fetch %s: %s for %lu s", log_url(f), st[f->st], (t - f->began) / 1000);
+    if (q) zweb_log("fetches waiting to start: %d", q);
+}
 static void hf_poll(lwc_string *scheme)
 {
     (void)scheme;
     reap();
+    fetch_states();
     struct hf *f = ring, *next;
     for (; f; f = next) {
         next = f->next;
@@ -733,6 +902,19 @@ static void hf_poll(lwc_string *scheme)
             }
         }
         if (!f->aborted) {
+            if (f->st == S_RESOLVE) {   /* (D117) the name's answer: this fetch's lookup, or another's */
+                struct name *n = name_find(f->c.host);
+#ifndef ZHOST_NET
+                if (n && n->busy && f->c.rfd >= 0)
+                    name_take(f, n);
+#endif
+                if (!n)
+                    conn_start(f);      /* (the lookup's entry gave way: asked again) */
+                else if (!n->busy)
+                    name_use(f, n);
+                else if (f->c.rfd < 0 && now_ms() - f->last > NAME_MS + 5000)
+                    fail(f, "the name was not answered in time");
+            }
             if (f->st == S_CONNECT) {
                 const char *why = 0;
                 int r = zconnect_end(f->c.rfd, 0, &why);

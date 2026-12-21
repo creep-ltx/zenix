@@ -206,6 +206,18 @@ static void t_sntp(void)
     }
     CHECK(sntp_conf_parse(&c, "", 0, 0, 0) == 0, "conf: empty");
     CHECK(sntp_conf_parse(&c, "server x.y", 10, 0, 0) == 1 && !strcmp(c.host[0], "x.y"), "conf: no final newline");
+    CHECK(c.sync == 1 && c.every == SNTP_EVERY && c.wrtc == 0, "conf: D121's defaults (sync on, every 24 h, no battery clock)");
+    memset(&w, 0, sizeof w);
+    {
+        static const char f[] = "server a.example\nsync off\nevery 6\nwrite-battery-clock yes\nevery 169\nsync maybe\n"
+                                "every x\nevery\nwrite-battery-clock\n";
+
+        CHECK(sntp_conf_parse(&c, f, sizeof f - 1, warn, &w) == 1 && c.sync == 0 && c.every == 6 && c.wrtc == 1,
+              "conf: sync off, every 6, write-battery-clock yes (%d %d %d)", c.sync, c.every, c.wrtc);
+        CHECK(w.n == 5 && w.line[0] == 5 && w.line[1] == 6 && w.line[2] == 7 && w.line[3] == 8 && w.line[4] == 9,
+              "conf: bad D121 values reported (%d)", w.n);
+    }
+    CHECK(sntp_conf_parse(&c, "every 0\nsync on", 16, 0, 0) == 0 && c.every == 0 && c.sync == 1, "conf: every 0, no server");
 }
 
 /* ---- wget ---- */

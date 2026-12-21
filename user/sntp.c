@@ -5,12 +5,16 @@
  * the guard are net/sntp/'s core: an answer is believed only when it carries our random transmit stamp back, and it
  * raises the floor (/var/lib/clock, crypto/zc/zc_clock.h's format: the time certificates are never judged below)
  * only when it agrees with the battery clock, or without one lies at most 400 days past the floor. -r resets the
- * floor to the build date. ifup starts it when the network comes up. */
+ * floor to the build date. ifup starts it when the network comes up, init every `every` hours (D121: --auto, nothing
+ * when /etc/sntp says `sync off`); with `write-battery-clock yes` a trusted answer is written into the battery clock
+ * (hwclock -w). */
 #include "socket.h"
 #include "../net/sntp/sntp.h"
 #include "../crypto/zc/zc_clock.h"
 #include "builddate.h"
 #include "clockfile.h"
+#include "../kernel/rtcdigits.h"
+#include "../display/zenith/zclock.h"
 
 /* Was the battery clock read at boot (so the guard compares with it; SYS_ticks 2)? If not, an answer raises the floor
  * only when it is at most 400 days past it (sntp_judge). */
@@ -18,6 +22,26 @@ static int have_rtc(void)
 {
     int b = sys_clockbits();
     return b > 0 && (b & CLOCK_RTC);
+}
+
+/* D121: the battery clock now, in UTC (its digits through SYS_rtc, turned from local time with /etc/clock's zone when it
+ * keeps local time): the witness an answer must agree with, read afresh, so an earlier answer that set the clock (even a
+ * false one) never stands in for it. -1: no battery clock (or a kernel before SYS_rtc) */
+static int battery_now(u32 *t)
+{
+    struct urtc u;
+    unsigned long v;
+    static struct zc_cfg c;
+    static int read;
+    if (sys_rtc_read(&u) < 0 || rtcd_decode(u.n, u.h24, u.pm, &v) < 0)
+        return -1;
+    if (!read) {
+        zc_cfg_default(&c);
+        zc_cfg_file(&c, ZC_CLOCKFILE, 0);
+        read = 1;
+    }
+    *t = c.rtcutc ? (u32)v : (u32)zc_toutc(&c.tz, (zc_t)v);
+    return 0;
 }
 
 static void civil(u32 t, char *out, u32 cap)
@@ -108,7 +132,17 @@ static int ask(const char *host, u32 until, uint32_t *t)
     return -1;
 }
 
-static const char USAGE[] = "usage: sntp [-r]\n";
+/* D121: the battery clock written after a trusted answer (/etc/sntp's write-battery-clock yes): hwclock -w, which
+ * knows what the battery clock keeps (local time or UTC) */
+static void write_battery(void)
+{
+    char *av[] = { "/bin/hwclock", "-w", 0 };
+    int pid = sys_spawn(av[0], av, 0);
+    if (pid < 0 || sys_wait(pid) != 0)
+        dprintf(2, "sntp: the battery clock not written (%s)\n", pid < 0 ? "no /bin/hwclock" : "hwclock -w failed");
+}
+
+static const char USAGE[] = "usage: sntp [-r | --auto]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -116,10 +150,12 @@ int main(int argc, char **argv)
     char d1[40], d2[40];
     struct sntp_conf c;
     uint32_t file = 0, floor, t;
-    int reset = 0, fd, n = 0, i, rtc = have_rtc();
+    int reset = 0, aut = 0, fd, n = 0, i, rtc = have_rtc();
     u32 start, deadline;
     if (argc == 2 && !strcmp(argv[1], "-r"))
         reset = 1;
+    else if (argc == 2 && !strcmp(argv[1], "--auto"))
+        aut = 1;                        /* D121: ifup's and init's: nothing when /etc/sntp says sync off */
     else if (argc != 1) { if (argv[1][0] == '-') zbadopt(argv[1], USAGE); zusage(USAGE); }
     if (sys_geteuid() != 0) {
         dprintf(2, "sntp: only root may set the clock\n");
@@ -136,6 +172,8 @@ int main(int argc, char **argv)
         return 0;
     }
     if ((fd = sys_open("/etc/sntp", O_RDONLY)) < 0) {
+        if (aut)
+            return 0;
         dprintf(2, "sntp: no /etc/sntp (a line \"server pool.ntp.org\" names a server)\n");
         return 1;
     }
@@ -144,7 +182,9 @@ int main(int argc, char **argv)
     if (n == (int)sizeof text && sys_read(fd, d1, 1) > 0)
         dprintf(2, "sntp: /etc/sntp: only its first %u bytes read\n", (unsigned)sizeof text);
     sys_close(fd);
-    if (sntp_conf_parse(&c, text, (size_t)n, warn, 0) == 0) {
+    if (sntp_conf_parse(&c, text, (size_t)n, warn, 0) >= 0 && aut && !c.sync)
+        return 0;
+    if (c.n == 0) {
         dprintf(2, "sntp: /etc/sntp names no server\n");
         return 1;
     }
@@ -158,8 +198,10 @@ int main(int argc, char **argv)
             break;
         if (ask(c.host[i], at + (deadline - at) / (u32)(c.n - i), &t))
             continue;
-        u32 was = sys_time();
-        j = sntp_judge(t, floor, rtc, was);
+        u32 was = sys_time(), wit = was, bt;
+        if (battery_now(&bt) == 0)      /* (D121: the battery clock itself, not a time set since) */
+            rtc = 1, wit = bt;
+        j = sntp_judge(t, floor, rtc, wit);
         civil(t, d1, sizeof d1);
         if (!j) {
             civil(floor, d2, sizeof d2);
@@ -177,10 +219,14 @@ int main(int argc, char **argv)
             int e = clockfile_write(t);     /* t is past the floor (sntp_judge): the file only rises */
             if (e < 0)
                 dprintf(2, "sntp: cannot write %s: %s\n", ZC_CLOCK_PATH, zstrerror(e) ? zstrerror(e) : "failed");
+            if (c.wrtc)
+                write_battery();
         } else {
             civil(floor, d2, sizeof d2);
             dprintf(1, "sntp: the floor stays at %s (the answer is %s)\n", d2,
                    rtc ? "more than 10 minutes from the battery clock" : "more than 400 days past it");
+            if (c.wrtc)                 /* (one lying server must not reach AmigaOS's clock too) */
+                dprintf(1, "sntp: the battery clock not written (an answer not trusted; hwclock -w writes it)\n");
         }
         return 0;
     }

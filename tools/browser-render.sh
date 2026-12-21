@@ -32,7 +32,7 @@ for pg in "$@"; do
     n=$(basename "$pg" .html)
     for k in zw zj; do
         b=browser-host; [ $k = zj ] && b=browser-host-js
-        env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$OUT" ZFONTS="$PWD/display/ttf" BOXES=1 CLIPS=1 ZSLIM_OFF=1 BMPPIX=1 \
+        env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$OUT" ZFONTS="$PWD/display/ttf" BOXES=1 CLIPS=1 ${ZSLIM_ON:-ZSLIM_OFF=1} BMPPIX=1 \
             ${SCALE:+SCALE=$SCALE} timeout 120 "$HOST_DIR/$b" "$PWD/$R" "file://$pg" "$HW" > "$OUT/$n.$k.txt" 2> "$OUT/$n.$k.err" ||
             echo "FAIL $n in $b: $(tail -2 "$OUT/$n.$k.err")"
     done

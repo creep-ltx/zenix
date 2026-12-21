@@ -17,10 +17,12 @@ bookmark opened from the list (the cookie sent again), the address completed fro
 keyring without a question, the history window. The second run: a machine with too little memory says so.
 
 Step 3 (section 14), a third and a fourth start in the first run: the script page without JavaScript (<noscript>),
-F6 hands it to zenith-web-js (document.write, textContent, innerHTML drawn; the timer and a click seen in the title),
+F6 turns scripts on (D120: the JavaScript part loaded once, mid-session; document.write, textContent, innerHTML
+drawn; the timer and a click seen in the title),
 a form checked by its script (a short name refused, a good one sent), the script-heavy page (the memory), the
-"Always use JavaScript" mark from the menu, a runaway loop stopped by the time limit, one stopped by Esc, F6 back to
-zenith-web; the fourth start follows the setting into zenith-web-js, Shift+F6 turns it off and hands back.
+"Always use JavaScript" mark from the menu, a runaway loop stopped by the time limit, one stopped by Esc, F6 off for
+the site; the fourth start follows the setting (its welcome page with scripts), Shift+F6 turns it off. (The old name
+zenith-web-js, which runs zenith-web -j, starts the 1.5x run, the sites and the small machine's second start.)
 ONLY=js (tools/browser-test.sh's ZWEB_ONLY): that part alone, its checks alone, no second boot."""
 import os
 import re
@@ -35,7 +37,7 @@ SHOTS = ["local", "index", "page2", "back", "scrolled", "tls", "cookie", "tab2",
          "typed", "posted", "download", "login", "secret", "deep", "bookmarks", "bmopen", "completed", "secret2",
          "history"]
 LOWSHOTS = ["low", "lowjs", "lowjs2"]
-JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "modern-dom", "modern-spa", "canvas", "typed", "report", "report-tab",
+JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "tls-js", "modern-dom", "modern-spa", "canvas", "typed", "report", "report-tab",
            "report-saved", "audio", "loop", "esc", "back",
            "setting", "off"]
 ONLY = os.environ.get("ONLY", "")
@@ -136,7 +138,7 @@ def jsdump(name):
     return ["moveto %d %d" % (W - 10, H - 10), "dump /home/user/zwjs-%s.raw" % name]
 
 
-# the script pages' places in the window (zenith-web-js at 1x, the daylight theme; found from the first run's dumps)
+# the script pages' places in the window (zenith-web with JavaScript at 1x, the daylight theme; found from the first run's dumps)
 # places on the screen (the window's frame at FRAME): the page's background, js.html's timer block and its block
 # turned by the click (from a run's dumps)
 IN = (FRAME[0] + 1 + PAGE[0], FRAME[1] + 30 + PAGE[1])     # the page's top left on the screen (Daylight's frame 1, 30)
@@ -150,7 +152,7 @@ F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
 REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
 
-def jspart(hp):
+def jspart(hp, sp):
     """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place). A 68020's
     times vary (the first page with JavaScript compiles runtime.js): the steps wait for what the pages draw
     (ztgallery waitpixel: the page's own colours at known places of the screen)"""
@@ -168,6 +170,10 @@ def jspart(hp):
     s += ["sleep 3000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND] + until(300, PAGEBG, "c0c080")
     s += ["sleep 3000"] + jsdump("sent")
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
+    # (D117) an HTTPS page with the JavaScript part loaded: the name looked up without blocking, the TLS helper's
+    # pipe read without blocking (the 68020's stall on prisjakt.nu, d94-render.md section 24)
+    # (a 68020's TLS handshake: ~50 s in FS-UAE)
+    s += go("https://rsa.test:%s/tls.html" % sp, 1000) + until(300, PAGEBG, "806020") + ["sleep 2000"] + jsdump("tls-js")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
     # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
     # (each its own green, spa.html's data-ok: the spa page's wait for dom-basics' green ended at once, and the next
@@ -196,8 +202,8 @@ def jspart(hp):
     s += go(h + "js.html", 1000) + until(600, TIMERBLOCK, "e07010") + ["sleep 2000", F6, "sleep 90000"]
     s += jsdump("back")
     s += ctrl("q", 3000)
-    s += [run, "sleep 240000"] + jsdump("setting")         # (the setting: zenith-web-js, welcome.html)
-    s += [SF6, "sleep 90000"] + jsdump("off")               # (zenith-web again)
+    s += [run, "sleep 240000"] + jsdump("setting")         # (the setting: scripts on, welcome.html; D120: the part loaded)
+    s += [SF6, "sleep 90000"] + jsdump("off")               # (the setting off: the page again without its scripts)
     # D113: zenith-web's SVG part, loaded on demand (d94-render.md section 21): no page before this one had an SVG
     s += go(h + "jssvg.html", 1000) + until(600, PAGEBG, "e8f0e0") + ["sleep 3000"] + jsdump("svg-web")
     s += ctrl("q", 3000)
@@ -224,15 +230,15 @@ def scalepart(hp):
 
 
 def scalechecks(out, lines, req):
-    j = [l[l.index("zenith-web-js: "):] for l in lines if "zenith-web-js: " in l]
+    j = [l[l.index("zenith-web: "):] for l in lines if "zenith-web: " in l]
     for l in j:
         if "window " in l or "done " in l or "title " in l or "bar " in l or "print" in l:
             print("  " + l.strip())
-    check(any(l.startswith("zenith-web-js: window 1008x") for l in j),
+    check(any(l.startswith("zenith-web: window 1008x") for l in j),
           "1.5x: the window made at 1.5x (1008 pixels wide: 672 at 1x)")
-    check(any(r.startswith("http GET /get.html?js=abra 200") for r in req) and has(j, "zenith-web-js: title Search page"),
+    check(any(r.startswith("http GET /get.html?js=abra 200") for r in req) and has(j, "zenith-web: title Search page"),
           "1.5x: the form's field clicked at its drawn place, typed into, its button clicked, sent ('abra')")
-    check(has(j, "zenith-web-js: title Printed") and has(j, "zenith-web-js: title Report - March / m3"),
+    check(has(j, "zenith-web: title Printed") and has(j, "zenith-web: title Report - March / m3"),
           "1.5x: the report's PDF button hit at its drawn place, the written page in a new tab")
     for name, rgb, least in [("s15-report", (0xe6, 0x7e, 0x22), 1000), ("s15-report", (0xe7, 0x4c, 0x3c), 700),
                              ("s15-index", (0xc0, 0x30, 0x30), 180 * 120 - 3000),
@@ -250,7 +256,7 @@ def script(hp, sp):
         print("\n".join(s))
         return
     if ONLY == "js":
-        s = ["session", "sleep 1500", "sessionuid 1000"] + jspart(hp)
+        s = ["session", "sleep 1500", "sessionuid 1000"] + jspart(hp, sp)
         s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
         print("\n".join(s))
         return
@@ -296,7 +302,7 @@ def script(hp, sp):
     s += go(h + "secret.html", 6000) + dump("secret2")
     s += ctrl("h", 1500) + dump("history") + [ESC, "sleep 500"]
     s += ctrl("q", 2500)
-    s += jspart(hp)
+    s += jspart(hp, sp)
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]     # the Zenith menu: Log out
     print("\n".join(s))
 
@@ -305,7 +311,7 @@ def lowscript(hp):
     """the second run: a machine with too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it)"""
     run = "run /bin/sudo -u user /bin/zenith-web -v http://rsa.test:%s/index.html" % hp
     s = ["session", "sleep 1500", "sessionuid 1000", run, "sleep 15000"] + dump("low")
-    s += [F6, "sleep 2000"] + dump("lowjs")                  # step 3: the hand-over refused, said in the bar
+    s += [F6, "sleep 2000"] + dump("lowjs")                  # step 3: the part refused for its memory, said in the bar
     s += ctrl("q", 2500)
     s += ["run /bin/sudo -u user /bin/zenith-web-js -v -at %d %d http://rsa.test:%s/js.html" % (FRAME + (hp,)),
           "sleep 20000"] + dump("lowjs2")
@@ -403,7 +409,7 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
         jschecks(out, log.splitlines(), req, log)
         return fails
     # (step 3's starts follow step 2's two: the third start of zenith-web begins them)
-    allv = [l for l in log.splitlines() if "zenith-web: " in l or "zenith-web-js: " in l]
+    allv = [l for l in log.splitlines() if "zenith-web: " in l]
     third = [i for i, l in enumerate(allv) if "zenith-web: memory at start" in l]
     js_lines = allv[third[2]:] if len(third) > 2 else []
     v = [l for l in (allv[:third[2]] if len(third) > 2 else allv) if "zenith-web: " in l]
@@ -417,7 +423,10 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
     check(titles.count("Zenix browser test") >= 2, "the first page again after Back")
     done = [l for l in v if "zenith-web: done " in l]
     check(len(done) >= 5, "%d pages done (5 expected: local, index, page two, back, HTTPS)" % len(done))
-    check(not any("fetch " in l for l in v), "no fetch failed" + "".join("\n  " + l for l in v if "fetch " in l))
+    # (D117: -v also says each fetch's start, end and state; a failure is any other fetch line)
+    ff = [l for l in v if "fetch " in l and not re.search(r": (started|done, \d+ bytes in \d+ ms|\w[\w ]* for \d+ s)$|"
+                                                           r"fetches waiting to start: ", l.strip())]
+    check(not ff, "no fetch failed" + "".join("\n  " + l for l in ff))
     mem = [l for l in v if "zenith-web: memory " in l]
     for l in mem:
         print("  " + l.strip())
@@ -521,18 +530,33 @@ def steptwo(out, v1, v2, req, serial_text):
 
 
 def jschecks(out, lines, req, serial_text):
-    """step 3 (section 14): the third and fourth starts, from their -v lines (both programs'), the server's log and the
-    screenshots zwjs-*.raw"""
-    v = [l[l.index("zenith-web"):] for l in lines if "zenith-web: " in l or "zenith-web-js: " in l]
-    j = [l for l in v if l.startswith("zenith-web-js: ")]
-    w = [l for l in v if l.startswith("zenith-web: ")]
+    """step 3 (section 14; D120: one program, JavaScript its part): the third and fourth starts, from their -v lines,
+    the server's log and the screenshots zwjs-*.raw"""
+    v = [l[l.index("zenith-web: "):] for l in lines if "zenith-web: " in l]
+    starts = [i for i, l in enumerate(v) if "memory at start" in l]
+    loads = [i for i, l in enumerate(v) if "zenith-web: part /lib/zenith-web/js loaded at " in l]
+    first = starts[0] if starts else 0
+    before = v[first:loads[0]] if loads else v[first:]
+    # j: what the page's scripts did (from the part's load on); w: every line
+    j = v[loads[0]:] if loads else []
+    w = v
     for l in v:
-        if "memory " in l or "done " in l or "js: " in l or "handing" in l or "settings" in l or "bar " in l:
+        if "memory " in l or "done " in l or "js: " in l or "part " in l or "settings" in l or "bar " in l:
             print("  " + l.strip())
-    check(has(w, "zenith-web: title Script page") and has(w, "zenith-web: handing 1 pages to /bin/zenith-web-js"),
-          "the script page in zenith-web, then F6 handed it to zenith-web-js")
-    check(has(j, "zenith-web-js: memory at start") and has(j, "zenith-web-js: title Script page"),
-          "zenith-web-js started with the page")
+    # (D120, docs/d120-js-module.md 10) JavaScript off: the script page shown, its scripts not run, the part never
+    # read, the memory without it; F6 mid-session: the part loaded once, the page again with its scripts
+    check(has(before, "zenith-web: title Script page") and not any(" part /lib/zenith-web/js" in l for l in before) and
+          not any("JavaScript " in l for l in before if " done " in " " + l or "memory " in l),
+          "JavaScript off: the script page shown without its scripts, the JavaScript part never loaded")
+    use = lambda l: int(re.search(r"in use (\d+) KB", l).group(1)) if re.search(r"in use (\d+) KB", l) else None
+    u0 = [use(l) for l in before if l.startswith("zenith-web: done ") and use(l) is not None]
+    u1 = [use(l) for l in j if l.startswith("zenith-web: done ") and use(l) is not None]
+    check(len(loads) >= 1 and has(j, "zenith-web: js: the standard part loaded") and has(j, "zenith-web: title Script page")
+          and u0 and u1 and u1[0] >= u0[-1] + 800,
+          "F6: the JavaScript part loaded mid-session and the page shown again with it (in use %s KB -> %s KB)" %
+          (u0[-1:] , u1[:1]))
+    one = [i for i in loads if (not [s0 for s0 in starts if s0 > loads[0] and s0 < i])]
+    check(len(one) == 1, "the part loaded once in that start, kept for the later pages (%d loads)" % len(one))
     # (D116) the symbols font: read at the first character the Go fonts lack (the heading's check and menu bar), each
     # glyph drawn at its size when first shown
     sy = [l.strip() for l in w if "symbols: " in l]
@@ -540,29 +564,33 @@ def jschecks(out, lines, req, serial_text):
         print("  " + l)
     check(has(w, "zenith-web: symbols: zenix-symbols.ttf read") and has(w, "zenith-web: symbols: U+2713 at ") and
           has(w, "zenith-web: symbols: U+2630 at "), "the symbols font read for the script page's heading, its two glyphs drawn")
-    check(has(j, "zenith-web-js: title Timer ran"), "the page's timer ran (its title changed by setTimeout)")
-    check(has(j, "zenith-web-js: title Clicked"), "the button's click handler ran (the title)")
-    check(has(j, "zenith-web-js: title Name too short"), "the form's script refused the short name")
+    check(has(j, "zenith-web: title Timer ran"), "the page's timer ran (its title changed by setTimeout)")
+    check(has(j, "zenith-web: title Clicked"), "the button's click handler ran (the title)")
+    check(has(j, "zenith-web: title Name too short"), "the form's script refused the short name")
     sent = [r for r in req if r.startswith("http GET /get.html?js=")]
-    check(any(r.startswith("http GET /get.html?js=abra 200") for r in sent) and has(j, "zenith-web-js: title Search page"),
+    check(any(r.startswith("http GET /get.html?js=abra 200") for r in sent) and has(j, "zenith-web: title Search page"),
           "the form's script sent the good name (location.href) %s" % sent)
     check(not any(r.startswith("http GET /get.html?js=ab ") for r in req), "the short name never reached the server")
-    check(has(j, "zenith-web-js: done http://rsa.test:") and any("/jsheavy.html: " in l and " done " in " " + l for l in j),
+    check(has(j, "zenith-web: done http://rsa.test:") and any("/jsheavy.html: " in l and " done " in " " + l for l in j),
           "the script-heavy page done")
+    check(any(l.startswith("zenith-web: fetch https://rsa.test:") and l.rstrip().endswith("/tls.html: started") for l in j)
+          and any(l.startswith("zenith-web: fetch https://rsa.test:") and "/tls.html: done, " in l for l in j)
+          and has(j, "zenith-web: title Secure page"),
+          "the HTTPS page with the JavaScript part loaded: fetched (name lookup and TLS) and shown")
     for pg, n in (("dom-basics", 22), ("spa", 10)):         # (D90: the modern-web corpus's sample)
-        check(any(l.startswith("zenith-web-js: title PASS %s %d/%d" % (pg, n, n)) for l in j),
+        check(any(l.startswith("zenith-web: title PASS %s %d/%d" % (pg, n, n)) for l in j),
               "the modern-web page %s: all %d of its checks passed (its title)" % (pg, n))
-    check(has(j, "zenith-web-js: title Canvas PASS"), "canvas 2D: the page's drawing read back right (its title)")
-    check(has(j, "zenith-web-js: title Typed PASS"), "typed arrays little-endian on the 68k: values and byte layout (its title)")
+    check(has(j, "zenith-web: title Canvas PASS"), "canvas 2D: the page's drawing read back right (its title)")
+    check(has(j, "zenith-web: title Typed PASS"), "typed arrays little-endian on the 68k: values and byte layout (its title)")
     # section 18: the report page's button: the written page in a new tab (its title), saved for print, the bar
-    check(has(j, "zenith-web-js: title Printed") and not has(j, "zenith-web-js: title Header clicked") and
-          has(j, "zenith-web-js: title Report - March / m3"),
+    check(has(j, "zenith-web: title Printed") and not has(j, "zenith-web: title Header clicked") and
+          has(j, "zenith-web: title Report - March / m3"),
           "window.open('', '_blank'): the written page shown in a new tab, the click not passed to the header")
-    check(any("zenith-web-js: print: " in l and " saved as /home/user/" in l and "Report-March-m3" in l for l in j) and
-          has(j, "zenith-web-js: bar Zenix cannot print: the page is saved as ~/"),
+    check(any("zenith-web: print: " in l and " saved as /home/user/" in l and "Report-March-m3" in l for l in j) and
+          has(j, "zenith-web: bar Zenix cannot print: the page is saved as ~/"),
           "print(): the page saved in the home folder, the bar says where")
     au = [l for l in j if "audio: " in l or "title Audio" in l]
-    check(any(l.startswith("zenith-web-js: audio: a stream at ") for l in j) and has(j, "zenith-web-js: title Audio playing"),
+    check(any(l.startswith("zenith-web: audio: a stream at ") for l in j) and has(j, "zenith-web: title Audio playing"),
           "Web Audio: a sound stream opened and the context running %s" % au[:3])
     snd = open(os.path.join(out, "snd.txt"), errors="replace").read() if os.path.exists(os.path.join(out, "snd.txt")) else ""
     print("  " + snd.strip().replace("\n", "\n  "))
@@ -572,39 +600,36 @@ def jschecks(out, lines, req, serial_text):
     reqs = [int(x) for x in re.findall(r"(?m)^ch[01]: \w+ +per 32\d vol \d+ len \d+ reqs (\d+) stream 1", snd)]
     check(re.search(r"1 stream\(s\)", snd) is not None and len(reqs) == 2 and reqs[0] > 0,
           "the page's samples reached sndd: one stream on channels 0 and 1 at about 11 kHz, halves played (play -S)")
-    check(any(l.startswith("zenith-web-js: audio: closed after ") or l.startswith("zenith-web-js: audio: the page went after ")
+    check(any(l.startswith("zenith-web: audio: closed after ") or l.startswith("zenith-web: audio: the page went after ")
               for l in j), "the stream closed when the page stopped it (a click: AudioContext.close)")
     check(any("js: a script stopped after" in l and "the time limit" in l for l in j) and
-          has(j, "zenith-web-js: bar A script ran over 10 s"), "the runaway loop stopped by the time limit, the bar said so")
+          has(j, "zenith-web: bar A script ran over 10 s"), "the runaway loop stopped by the time limit, the bar said so")
     check(any("js: a script stopped after" in l and "(Esc)" in l for l in j), "a runaway loop stopped by Esc")
-    check(has(j, "zenith-web-js: settings: javascript yes"), "Always use JavaScript turned on (Shift+F6, saved)")
-    seq = ["js" if l.startswith("zenith-web-js: ") else "web" for l in v if "memory at start" in l]
-    check(has(j, "zenith-web-js: handing 1 pages to /bin/zenith-web") and seq[:3] == ["web", "js", "web"],
-          "F6 handed the page back to zenith-web (the starts: %s)" % seq)
-    check(seq[3:4] == ["js"], "the next start of Web followed the setting into zenith-web-js (%s)" % seq)
-    # (2026-12-17: zenith-web-js hung on the PiStorm making its first page's context, docs/d82-browser.md section 16;
-    # the start with no address shows the welcome page, which no check looked at)
-    check(any(l.startswith("zenith-web-js: done file:///usr/share/zenith-web/welcome.html: ") for l in j),
-          "that start, with no address, drew zenith-web-js's welcome page")
-    check(has(j, "zenith-web-js: settings: javascript no") and seq[4:] == ["web"],
-          "Shift+F6 turned the setting off and handed the page back (%s)" % seq)
+    check(has(j, "zenith-web: settings: javascript yes"), "Always use JavaScript turned on (Shift+F6, saved)")
+    check(has(v, "zenith-web: js: scripts on for this site") and has(j, "zenith-web: js: scripts off for this site"),
+          "F6: scripts on, later off, for the test site (script-sites), the page again each time")
+    check(len(starts) >= 2 and any(" part /lib/zenith-web/js loaded at " in l for l in v[starts[1]:]) and
+          any(l.startswith("zenith-web: done file:///usr/share/zenith-web/welcome.html: ") and "JavaScript " in l
+              for l in v[starts[1]:]),
+          "the next start followed the setting: the part loaded for its welcome page, which ran with scripts")
+    check(has(j, "zenith-web: settings: javascript no"), "Shift+F6 turned the setting off")
     # (D110: the tick writes only its own line, zset.c; the other lines are the file's, the defaults when absent)
     check("javascript no" in serial_text and "# zenith-web's settings" in serial_text,
           "the settings file kept (javascript no)")
     # D113: the SVG part read only by the page with SVG (the last start's), once, and its pictures drawn
     part = [i for i, l in enumerate(w) if "svg: the SVG part /lib/zenith-web/svg loaded at " in l]
     svgt = [i for i, l in enumerate(w) if l.startswith("zenith-web: title SVG page")]
-    check(len(part) == 1 and svgt and part[0] > max(i for i, l in enumerate(w) if "memory at start" in l) and
+    check(len(part) == 1 and svgt and part[0] > max(starts) and
           not has(w, "SVG pictures are not shown"),
           "zenith-web read its SVG part once, in the start that showed the SVG page (%s)" % [w[i] for i in part])
-    jst = [l for l in j if "zenith-web-js: stack: " in l]
+    jst = [l for l in j if "zenith-web: stack: " in l]
     for l in jst:
         print("  " + l.strip())
     for name, rgb, least in [("nojs", (0x40, 0xa0, 0x40), -1), ("js", (0x40, 0xa0, 0x40), 8000),
                              ("js", (0x20, 0x50, 0xc0), 8000), ("js", (0xe0, 0x70, 0x10), 8000),
                              ("click", (0xc0, 0x20, 0x80), 8000),
                              ("short", (0xe0, 0xd0, 0xf0), 20000), ("sent", (0xc0, 0xc0, 0x80), 20000),
-                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
+                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("tls-js", (0x80, 0x60, 0x20), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
                              ("modern-spa", (0x20, 0xa0, 0x50), 20000), ("canvas", (0xe0, 0x80, 0x20), 6000),
                              ("canvas", (0x20, 0xa0, 0xa0), 20000), ("typed", (0xa0, 0x20, 0xa0), 20000),
                              ("report", (0xe6, 0x7e, 0x22), 450), ("report", (0xe7, 0x4c, 0x3c), 300),
@@ -626,22 +651,22 @@ def jschecks(out, lines, req, serial_text):
 
 
 def sitechecks(out, site_log, req):
-    """the third boot: the partner's sites in zenith-web-js on the 68060 (section 14)"""
+    """the third boot: the partner's sites in zenith-web with JavaScript (the old name zenith-web-js) on the 68060"""
     if not SITES:
         print("SKIP the partner's sites (no copy: the PC had no internet)")
         return
     log = open(site_log, errors="replace").read() if site_log and os.path.exists(site_log) else ""
-    j = [l[l.index("zenith-web-js: "):] for l in log.splitlines() if "zenith-web-js: " in l]
+    j = [l[l.index("zenith-web: "):] for l in log.splitlines() if "zenith-web: " in l]
     for l in j:
         if "memory" in l or "done " in l or "js: " in l or "bar " in l:
             print("  " + l.strip())
     rq = [r for r in req if r.startswith("site ")]
     check(any(r.startswith("site bytebandit.test GET /lastguide/assets/") and r.endswith(".js 200") for r in rq) and
-          has(j, "zenith-web-js: title Lastguide") and any("/lastguide/: " in l for l in j if l.startswith("zenith-web-js: done")),
+          has(j, "zenith-web: title Lastguide") and any("/lastguide/: " in l for l in j if l.startswith("zenith-web: done")),
           "lastguide: the page and its 525 KB module fetched, the page done")
     check(not any(("bar " in l or "js: a script stopped" in l) for l in j[:[k for k, l in enumerate(j) if "/salary/" in l][0]]
                   if any("/salary/" in l for l in j)), "lastguide: no script stopped, no memory word in the bar")
-    check(has(j, "zenith-web-js: title Salary Tracker Pro") and
+    check(has(j, "zenith-web: title Salary Tracker Pro") and
           any(r.startswith("site bytebandit.test GET /salary/script.js 200") for r in rq), "salary: shown, its script fetched")
     w = [l[l.index("zenith-web: "):] for l in log.splitlines() if "zenith-web: " in l]
     am = [l for l in w if "zenith-web: done http://aminet.test:" in l]
@@ -651,7 +676,7 @@ def sitechecks(out, site_log, req):
           and not has(w, "zenith-web: title Error occurred"), "Aminet's front page laid out whole with 64 MB")
     check(not has(w, "zenith-web: memory low") and not has(w, "zenith-web: bar Memory ran"),
           "Aminet's front page with 64 MB: no low-memory bar")
-    check(has(j, "zenith-web-js: title DropPoint") and
+    check(has(j, "zenith-web: title DropPoint") and
           sum(1 for r in rq if r.startswith("site droppoint.test GET /assets/js/")) >= 8, "droppoint.se: shown, its 8 scripts fetched")
     # the page's part of the window (FRAME, the title bar, the toolbar, the bar if shown): its text (dark pixels)
     page = (FRAME[0] + PAGE[0], FRAME[1] + 29 + PAGE[1] + 40, FRAME[0] + PAGE[0] + 620, FRAME[1] + 29 + PAGE[1] + 390)
@@ -673,14 +698,15 @@ def lowmem(out, low_log):
           "too little memory: the low-memory path ran and the bar said so")
     # step 3 (section 14): JavaScript on the small machine fails cleanly
     check(has(v, "zenith-web: bar JavaScript needs about"), "too little memory: F6 refused, the bar says how much JavaScript needs")
-    w = [l for l in log.splitlines() if "zenith-web-js: " in l or "ztgallery: run /bin/sudo" in l]
-    for l in w:
+    # (D120: zenith-web-js is the old name: zenith-web -j; the lines after that start)
+    ls = log.splitlines()
+    at = [i for i, l in enumerate(ls) if "ztgallery: run /bin/sudo -u user /bin/zenith-web-js" in l]
+    js = [l for l in ls[at[-1]:] if "zenith-web: " in l] if at else []
+    for l in js:
         print("  " + l.strip())
-    js = [l for l in w if "zenith-web-js: " in l]
-    check(not js or has(js, "cannot start /bin/zenith-web-js: out of memory") or   # (the kernel refused the program)
-          has(js, "zenith-web-js: bar Too little memory") or has(js, "zenith-web-js: bar Memory ran") or
-          has(js, "zenith-web-js: memory at the end"),
-          "too little memory: zenith-web-js started directly ends cleanly or says why (%d lines)" % len(js))
+    check(at and (not js or has(js, "zenith-web: bar JavaScript needs about") or has(js, "zenith-web: bar Too little memory")
+                  or has(js, "zenith-web: bar Memory ran") or has(js, "zenith-web: memory at the end")),
+          "too little memory: zenith-web-js (zenith-web -j) started directly ends cleanly or says why (%d lines)" % len(js))
     check("panic" not in log and "guru" not in log.lower(), "too little memory: no crash on the serial console")
 
 

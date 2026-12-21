@@ -51,6 +51,14 @@ static const struct key K[] = {
     { "logins-save", T_BOOL, 0, O(logins_save), 0, 0, 0, "yes" },
     { "logins-fill", T_ENUM, 0, O(logins_fill_auto), 0, 0, "ask auto", "auto" },
     { "script-source", T_BOOL, 0, O(script_source), 0, 0, 0, "no" },     /* (D116) */
+    /* (D119, docs/d119-remote-render.md section 7) external rendering */
+    { "render", T_ENUM, 0, O(render), 0, 0, "native sites every", "native" },
+    { "render-pick", T_ENUM, 0, O(render_pick), 0, 0, "fastest order", "fastest" },
+    { "render-colours", T_INT, 0, O(render_colours), 2, 256, "auto", "auto" },
+    { "render-dither", T_BOOL, 0, O(render_dither), 0, 0, 0, "yes" },
+    { "render-zoom", T_INT, 0, O(render_zoom), 30, 300, 0, "100" },
+    { "render-rate", T_INT, 0, O(render_rate), 0, 25, 0, "5" },
+    { "render-typing", T_ENUM, 0, O(render_typing), 0, 0, "local page", "local" },
 };
 #define NK ((int)(sizeof K / sizeof K[0]))
 
@@ -65,13 +73,16 @@ static const struct key *find(const char *name, int n)
     return 0;
 }
 
-/* the n-th word (0 or 1) of an enum's words -> its length, at w */
+/* the k-th word of an enum's words (D119: two or more, space apart) -> its length at w, -1 none */
 static int word(const char *words, int k, const char **w)
 {
-    const char *sp = strchr(words, ' ');
-    if (!k) { *w = words; return (int)(sp - words); }
-    *w = sp + 1;
-    return (int)strlen(sp + 1);
+    for (;;) {
+        const char *sp = strchr(words, ' ');
+        if (!k) { *w = words; return sp ? (int)(sp - words) : (int)strlen(words); }
+        if (!sp) return -1;
+        words = sp + 1;
+        k--;
+    }
 }
 
 static int num(const char *v, int *out)
@@ -132,9 +143,10 @@ static int put(struct zset *s, const struct key *k, const char *v)
         *(int *)f = n;
         return 1;
     case T_ENUM:
-        for (int j = 0; j < 2; j++) {
+        for (int j = 0; ; j++) {
             const char *w;
             int l = word(k->words, j, &w);
+            if (l < 0) break;
             if ((int)strlen(v) == l && !strncmp(v, w, (size_t)l)) { *(int *)f = j; return 1; }
         }
         return 0;
@@ -249,11 +261,11 @@ int zset_value(const struct zset *s, const char *key, char *out, int room)
     const struct key *k = find(key, (int)strlen(key));
     if (!k || room < 1) return -EINVAL;
     const char *f = (const char *)s + k->off;
-    int n = *(const int *)(const void *)f, r;
+    int n = *(const int *)(const void *)f, r = 0;
     const char *w;
     switch (k->kind) {
     case T_BOOL: r = snprintf(out, (size_t)room, "%s", n ? "yes" : "no"); break;
-    case T_ENUM: { int l = word(k->words, n != 0, &w); r = snprintf(out, (size_t)room, "%.*s", l, w); break; }
+    case T_ENUM: { int l = word(k->words, n, &w); if (l < 0) return -EINVAL; r = snprintf(out, (size_t)room, "%.*s", l, w); break; }
     case T_INT: r = n || !k->words ? snprintf(out, (size_t)room, "%d", n) : snprintf(out, (size_t)room, "%s", k->words); break;
     default: r = snprintf(out, (size_t)room, "%s", f); break;
     }
@@ -350,4 +362,250 @@ int zset_search_url(const struct zset *s, const char *words, char *out, int room
     if (o + tail >= room) return -E2BIG;
     memcpy(out + o, p + 2, (size_t)tail + 1);
     return 0;
+}
+
+/* ---- (D119) the render servers and the sites rendered externally ---- */
+static int write_file(const char *leaf, const char *text, int n)
+{
+    char p[ZSET_STRMAX + 64], t[ZSET_STRMAX + 80];
+    int e;
+    if ((e = zset_path(leaf, p, sizeof p, 1)) < 0) return e;
+    snprintf(t, sizeof t, "%s.new~", p);
+    sys_unlink(t);
+    int fd = sys_open(t, O_WRONLY | O_CREAT | O_EXCL);
+    if (fd < 0) return fd;
+    sys_chmod(t, 0600);
+    int w = n ? sys_write(fd, text, (u32)n) : 0, c = sys_close(fd);
+    if (w != n || c < 0) { sys_unlink(t); return w < 0 ? w : c < 0 ? c : -ENOSPC; }
+    if ((e = sys_rename(t, p)) < 0) sys_unlink(t);
+    return e;
+}
+
+static const char *next_word(const char *p, char *out, int room)
+{
+    while (*p == ' ' || *p == '\t') p++;
+    int n = 0;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' && *p != '#') {
+        if (n < room - 1) out[n++] = *p;
+        p++;
+    }
+    out[n] = 0;
+    return p;
+}
+
+int zset_servers(struct zsrv *s, int max, int *open)
+{
+    char p[ZSET_STRMAX + 64];
+    int e, n = 0;
+    if (open) *open = 0;
+    if ((e = zset_path("render-servers", p, sizeof p, 0)) < 0) return e;
+    struct ustat st;
+    if (open && sys_lstat(p, &st) == 0 && (st.mode & 077)) *open = 1;
+    char *t = slurp(p, &e);
+    if (!t) return e;
+    for (const char *l = t; *l && n < max; ) {
+        const char *end = strchr(l, '\n');
+        char name[32], hp[96], tok[96];
+        const char *q = next_word(l, name, sizeof name);
+        if (name[0]) {
+            q = next_word(q, hp, sizeof hp);
+            next_word(q, tok, sizeof tok);
+            if (hp[0] && tok[0]) {
+                struct zsrv *v = &s[n];
+                memset(v, 0, sizeof *v);
+                memcpy(v->name, name, sizeof v->name);
+                memcpy(v->token, tok, sizeof v->token);
+                v->port = ZSRV_PORT;
+                char *c = strrchr(hp, ':');
+                if (c && c != hp && !strchr(c, ']')) {
+                    int port = 0;
+                    if (num(c + 1, &port) && port > 0 && port < 65536) { v->port = port; *c = 0; }
+                }
+                memcpy(v->host, hp, sizeof v->host);
+                n++;
+            }
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return n;
+}
+
+int zset_servers_write(const struct zsrv *s, int n)
+{
+    char *b = malloc((size_t)n * 240 + 200);
+    if (!b) return -ENOMEM;
+    int o = snprintf(b, 200, "# Zenith Web's render servers (docs/man/zenith-web.txt): NAME HOST[:PORT] TOKEN\n");
+    for (int i = 0; i < n; i++) {
+        if (s[i].port == ZSRV_PORT)
+            o += snprintf(b + o, 240, "%s %s %s\n", s[i].name, s[i].host, s[i].token);
+        else
+            o += snprintf(b + o, 240, "%s %s:%d %s\n", s[i].name, s[i].host, s[i].port, s[i].token);
+    }
+    int r = write_file("render-servers", b, o);
+    free(b);
+    return r;
+}
+
+int zset_host(const char *url, char *out, int room)
+{
+    const char *h = strstr(url, "://");
+    if (!h) { out[0] = 0; return 0; }
+    h += 3;
+    const char *at = h;
+    while (*at && *at != '/' && *at != '@') at++;
+    if (*at == '@') h = at + 1;             /* (a user name before the host) */
+    int n = 0;
+    while (h[n] && h[n] != '/' && h[n] != ':' && h[n] != '?' && h[n] != '#' && n < room - 1) {
+        char c = h[n];
+        out[n++] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+    }
+    out[n] = 0;
+    return n;
+}
+
+/* the line's host covers host (the same, or host ends in "." line) */
+static int covers(const char *line, const char *host, int hn)
+{
+    char s[100];
+    next_word(line, s, sizeof s);
+    int sl = (int)strlen(s);
+    if (!sl) return 0;
+    for (int i = 0; i < sl; i++) if (s[i] >= 'A' && s[i] <= 'Z') s[i] = (char)(s[i] + 32);
+    return (hn == sl && !strcmp(host, s)) || (hn > sl && host[hn - sl - 1] == '.' && !strcmp(host + hn - sl, s));
+}
+
+int zset_site_listed(const char *url)
+{
+    char host[100], p[ZSET_STRMAX + 64];
+    int hn = zset_host(url, host, sizeof host), e, hit = 0;
+    if (!hn || zset_path("render-sites", p, sizeof p, 0) < 0) return 0;
+    char *t = slurp(p, &e);
+    if (!t) return 0;
+    for (const char *l = t; *l && !hit; ) {
+        const char *end = strchr(l, '\n');
+        if (*l != '#') hit = covers(l, host, hn);
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return hit;
+}
+
+int zset_site_set(const char *url, int on)
+{
+    char host[100], p[ZSET_STRMAX + 64];
+    int hn = zset_host(url, host, sizeof host), e;
+    if (!hn) return -EINVAL;
+    if ((e = zset_path("render-sites", p, sizeof p, 0)) < 0) return e;
+    char *t = slurp(p, &e);
+    if (!t && e) return e;
+    char *out = malloc(ZSET_FILEMAX + 128);
+    if (!out) { free(t); return -ENOMEM; }
+    int o = 0, had = 0;
+    for (const char *l = t ? t : ""; *l; ) {
+        const char *end = strchr(l, '\n');
+        int n = end ? (int)(end - l) : (int)strlen(l);
+        int c = *l != '#' && covers(l, host, hn);
+        had |= c;
+        if (!(c && !on) && o + n + 1 < ZSET_FILEMAX) { memcpy(out + o, l, (size_t)n); out[o + n] = '\n'; o += n + 1; }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    if (on && !had) {
+        if (!o) o = snprintf(out, 120, "# sites Zenith Web renders on a render server (docs/man/zenith-web.txt)\n");
+        if (o + hn + 2 >= ZSET_FILEMAX) { free(out); return -EFBIG; }
+        memcpy(out + o, host, (size_t)hn);
+        o += hn;
+        out[o++] = '\n';
+    }
+    e = had == on ? 0 : write_file("render-sites", out, o);
+    free(out);
+    return e;
+}
+
+/* ---- (D120, docs/d120-js-module.md 4) scripts per site: ~/.config/zenith-web/script-sites, `HOST yes|no` lines
+ * (# comments); a line covers its host and every name under it, the longest covering host wins ---- */
+#define SCRIPT_SITES "script-sites"
+
+int zset_script_site(const char *url)
+{
+    char host[100], p[ZSET_STRMAX + 64], w[100], v[8];
+    int hn = zset_host(url, host, sizeof host), e, best = -1, bestl = -1;
+    if (!hn || zset_path(SCRIPT_SITES, p, sizeof p, 0) < 0) return -1;
+    char *t = slurp(p, &e);
+    if (!t) return -1;
+    for (const char *l = t; *l; ) {
+        const char *end = strchr(l, '\n');
+        if (*l != '#' && covers(l, host, hn)) {
+            const char *q = next_word(l, w, sizeof w);
+            next_word(q, v, sizeof v);
+            int wl = (int)strlen(w), val = !strcmp(v, "yes") ? 1 : !strcmp(v, "no") ? 0 : -1;
+            if (val >= 0 && wl > bestl) { best = val; bestl = wl; }
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return best;
+}
+
+int zset_script_site_set(const char *url, int v)
+{
+    char host[100], p[ZSET_STRMAX + 64], w[100];
+    int hn = zset_host(url, host, sizeof host), e;
+    if (!hn || v < -1 || v > 1) return -EINVAL;
+    if ((e = zset_path(SCRIPT_SITES, p, sizeof p, 0)) < 0) return e;
+    char *t = slurp(p, &e);
+    if (!t && e) return e;
+    char *out = malloc(ZSET_FILEMAX + 128);
+    if (!out) { free(t); return -ENOMEM; }
+    int o = 0;
+    for (const char *l = t ? t : ""; *l; ) {      /* every line kept but this host's own */
+        const char *end = strchr(l, '\n');
+        int n = end ? (int)(end - l) : (int)strlen(l);
+        next_word(l, w, sizeof w);
+        for (char *c = w; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+        int own = *l != '#' && !strcmp(w, host);
+        if (!own) {
+            if (o + n + 1 >= ZSET_FILEMAX) { free(t); free(out); return -EFBIG; }
+            memcpy(out + o, l, (size_t)n); out[o + n] = '\n'; o += n + 1;
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    if (v >= 0) {
+        if (!o) o = snprintf(out, 120, "# the sites whose scripts run (yes) or not (no), whatever javascript says "
+                             "(docs/man/zenith-web.txt)\n");
+        if (o + hn + 6 >= ZSET_FILEMAX) { free(out); return -EFBIG; }
+        o += snprintf(out + o, (size_t)(ZSET_FILEMAX + 128 - o), "%s %s\n", host, v ? "yes" : "no");
+    }
+    e = write_file(SCRIPT_SITES, out, o);
+    free(out);
+    return e;
+}
+
+int zset_script_sites(char (*hosts)[100], int *vals, int max)
+{
+    char p[ZSET_STRMAX + 64], v[8];
+    int e, n = 0;
+    if (zset_path(SCRIPT_SITES, p, sizeof p, 0) < 0) return 0;
+    char *t = slurp(p, &e);
+    if (!t) return e == -ENOENT ? 0 : e;
+    for (const char *l = t; *l && n < max; ) {
+        const char *end = strchr(l, '\n');
+        if (*l != '#') {
+            const char *q = next_word(l, hosts[n], 100);
+            next_word(q, v, sizeof v);
+            int val = !strcmp(v, "yes") ? 1 : !strcmp(v, "no") ? 0 : -1;
+            if (hosts[n][0] && val >= 0) vals[n++] = val;
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return n;
 }

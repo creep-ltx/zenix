@@ -58,6 +58,8 @@ void zmem_in_use(unsigned long *bytes, unsigned long *blocks, unsigned long *pea
 void zmem_profile(void);                /* (a ZWEB_MEMPROF build, -v) the live bytes of the 40 biggest callers said */
 void zweb_stack_paint(void);            /* (-v) the stack painted at the start ... */
 void zweb_stack_report(void);           /* ... and its deepest use said at the end */
+void zweb_stack_find(void);             /* (D120) the stack's guard found, at the start ... */
+unsigned long zweb_stack_left(void);   /* ... and the bytes left below the caller (~0: not known) */
 
 /* zstore.c: ~/.config/zenith-web/ (bookmarks, history, cookies) and the list window */
 int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */

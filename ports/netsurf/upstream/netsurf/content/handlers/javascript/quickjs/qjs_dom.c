@@ -1420,6 +1420,38 @@ el_set_innerHTML(JSContext *ctx, JSValueConst this_val, JSValueConst v)
 	exc = dom_node_get_first_child(fragment, &html);
 	if (exc != DOM_NO_ERR)
 		goto out;
+	/* (Zenix patch 0039) what the parser put in the head first: a
+	 * fragment that begins with a script, a style or a link ("<script>
+	 * </script>", React's way to make a script element) has it there, and
+	 * only the body's were taken: React then removed a child that was not
+	 * there and stopped ("cannot set property of undefined") */
+	{
+		struct dom_nodelist *heads = NULL;
+		struct dom_node *head = NULL;
+		if (dom_element_get_elements_by_tag_name(html,
+				corestring_dom_HEAD, &heads) == DOM_NO_ERR &&
+				dom_nodelist_item(heads, 0, &head) ==
+				DOM_NO_ERR && head != NULL) {
+			struct dom_node *c = NULL, *cref;
+			while (dom_node_get_first_child(head, &c) ==
+					DOM_NO_ERR && c != NULL) {
+				if (dom_node_remove_child(head, c, &cref) !=
+						DOM_NO_ERR)
+					break;
+				dom_node_unref(cref);
+				if (dom_node_append_child(node, c, &cref) ==
+						DOM_NO_ERR)
+					dom_node_unref(cref);
+				dom_node_unref(c);
+				c = NULL;
+			}
+			if (c != NULL)
+				dom_node_unref(c);
+			dom_node_unref(head);
+		}
+		if (heads != NULL)
+			dom_nodelist_unref(heads);
+	}
 	exc = dom_element_get_elements_by_tag_name(html,
 						   corestring_dom_BODY,
 						   &bodies);

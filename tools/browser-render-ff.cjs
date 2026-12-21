@@ -15,6 +15,7 @@ const puppeteer = require('puppeteer-core');
     const faces = `@font-face { font-family: ZGo; src: url(data:font/ttf;base64,${b64('go.ttf')}); font-weight: 1 599 }
 @font-face { font-family: ZGo; src: url(data:font/ttf;base64,${b64('go-medium.ttf')}); font-weight: 600 1000 }
 @font-face { font-family: ZGoMono; src: url(data:font/ttf;base64,${b64('go-mono.ttf')}) }
+@font-face { font-family: ZSym; src: url(data:font/ttf;base64,${b64('zenix-symbols.ttf')}) }
 html { scrollbar-width: none !important }
 * { font-kerning: none !important; font-variant-ligatures: none !important; font-synthesis: none !important }`;
     const browser = await puppeteer.launch({
@@ -33,7 +34,9 @@ html { scrollbar-width: none !important }
             // (D107) each element keeps the size its own family gave it: a generic monospace's 13-pixel medium
             // is lost once the family is a named one, so the sizes are read first and set again
             const fsz = els.map((e) => getComputedStyle(e).fontSize);
-            els.forEach((e, i) => e.style.setProperty('font-family', /mono|courier|consol/.test(fam[i]) ? 'ZGoMono' : 'ZGo', 'important'));
+            // (D117) characters the Go fonts lack from Zenix's symbols font, as zenith-web draws them: the system's
+            // fallback font Firefox picked varied from run to run (the symbols page's U+23F8 8 or 13 pixels wide)
+            els.forEach((e, i) => e.style.setProperty('font-family', /mono|courier|consol/.test(fam[i]) ? 'ZGoMono, ZSym' : 'ZGo, ZSym', 'important'));
             els.forEach((e, i) => { if (getComputedStyle(e).fontSize !== fsz[i]) e.style.setProperty('font-size', fsz[i], 'important'); });
             const st = document.createElement('style');
             st.textContent = css;

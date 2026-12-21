@@ -252,8 +252,8 @@ FAMILIES = [
                    "sleep date cal clear time timeout watch"),
     ("sysinfo", "who and what: uname, id, hostname, uptime", "uname whoami id hostname uptime"),
     ("procps", "processes and memory: ps, kill, nice", "ps free kill pgrep nice renice"),
-    ("sysutils", "the console, the kernel log, the disks' sync, restart, the keymap",
-                 "dmesg input beep sync reboot conmirror screenprefs keymap"),
+    ("sysutils", "the console, kernel log, disks' sync, restart, keymap, battery clock",
+                 "dmesg input beep sync reboot conmirror screenprefs keymap hwclock"),
     ("pager", "less and man, the pager and the manual reader", "less man"),
     ("edit", "the text editor", "edit"),
     ("sumi", "Sumi, a text editor: tabs, colours for code, undo, find and replace", "sumi"),
@@ -293,8 +293,8 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
-    ("zenith-web-js", "JavaScript for Zenith Web: zenith-web-js (QuickJS-ng)", ""),
-    ("zenith-web-js-fpu", "zenith-web-js built for the FPU: faster JavaScript on 68881/2 and Emu68", ""),
+    ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
+    ("zenith-web-js-fpu", "Zenith Web's JavaScript for the FPU: faster on 68881/2, 040/060, Emu68", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -459,6 +459,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D82: Zenith Web, NetSurf's resources and its launcher entry (TLS through the package tls)
                 "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
                                ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
+                               ("f", 0o755, "build:zenith-web-remote.zx", "/bin/zenith-web-remote"),    # (D119: external rendering's viewer)
                                ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
                                ("f", 0o644, "display/ttf/zenix-symbols.ttf", "/usr/share/fonts/truetype/zenix-symbols.ttf"),   # (its symbols font, read at a page's first symbol: d94-render.md 23)
                                ("f", 0o644, "build:zenith-web-ttf", "/lib/zenith-web/ttf"),    # (the symbols font's rasteriser, loaded with it: d94-render.md 23)
@@ -471,11 +472,12 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/credits.html", "/usr/share/zenith-web/credits.html"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/licence.html", "/usr/share/zenith-web/licence.html"),
                                ("f", 0o644, "ports/netsurf/zenix/web.app", "/usr/share/zenith/apps/web.app")],
-                # DESIGN D82 section 14: the browser again with JavaScript (zenith-web hands its pages to it)
-                "zenith-web-js": [("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],
-                # DESIGN D105 9: the same built for the FPU (make FPU=1); zenith-web starts it where the kernel keeps an
-                # FPU for processes, the soft build hands over to it
-                "zenith-web-js-fpu": [("f", 0o755, "build:zenith-web-js-fpu.zx", "/usr/lib/fpu/zenith-web-js")],
+                # DESIGN D82 section 14, D120: JavaScript, zenith-web's part loaded at the first page with scripts
+                "zenith-web-js": [("f", 0o644, "build:zenith-web-js-part", "/lib/zenith-web/js"),     # (D120: zenith-web's part, d120-js-module.md 9)
+                                  ("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],    # (the old name: zenith-web -j)
+                # DESIGN D105 9, D120: the part built for the FPU (make FPU=1); zenith-web loads it where the kernel
+                # keeps an FPU for processes
+                "zenith-web-js-fpu": [("f", 0o644, "build:zenith-web-js-fpu-part", "/usr/lib/fpu/zenith-web/js")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),

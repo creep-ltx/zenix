@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# A canvas animation with sound in zenith-web-js (DESIGN D118, docs/d118-cracktro.md): the sound must never stop for
+# A canvas animation with sound in zenith-web with JavaScript (-j, its part: D120) (DESIGN D118, docs/d118-cracktro.md): the sound must never stop for
 # the pictures, and the pictures must keep coming. FS-UAE, an A1200 with a 68020 and 8 MB fast + 16 MB Zorro III
 # (fast mode, as tools/browser-test.sh), the page tools/tests/browser/animaudio.html with BUSY set (frames made of what
 # a cracktro's scripts do: small arrays and destructuring, Math.round/min/max, a for-of; each also spinning BUSY ms of
@@ -29,7 +29,7 @@ FLOOR=${FLOOR:-5}
 BUSY=${BUSY:-2500}
 rm -f "$B/zenix.hdf"
 make -s -j4 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-web-js.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/zenith-web-js-part" "$B/zenith-web-js-fpu-part" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
@@ -40,7 +40,7 @@ import importlib.util, sys
 secs, busy = int(sys.argv[1]), int(sys.argv[2])
 spec = importlib.util.spec_from_file_location("bc", "tools/browser-check.py"); bc = importlib.util.module_from_spec(spec)
 sys.argv = ["browser-check.py"]; spec.loader.exec_module(bc)
-s = ["session", "sleep 1500", "run /bin/zenith-web-js -v file:///root/zw/animaudio.html", "sleep 3000",
+s = ["session", "sleep 1500", "run /bin/zenith-web -j -v file:///root/zw/animaudio.html", "sleep 3000",
      "run /bin/sh /root/zw/snd1.sh", "sleep %d" % ((secs - 30) * 100), "run /bin/sh /root/zw/snd2.sh", "sleep 500"]
 s += bc.ctrl("q", 2500) + ["sleep 600", "endall", "quit"]
 print("\n".join(s))
@@ -55,15 +55,7 @@ R=ports/netsurf/upstream/netsurf/resources
     sed "s/^var BUSY = 0;/var BUSY = $BUSY;/" tools/tests/browser/animaudio.html > "$D/animaudio.html"
     echo "rm /root/zw/animaudio.html"; echo "write $D/animaudio.html /root/zw/animaudio.html"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
-    echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"
-    echo "sif /bin/zenith-web-js mode 0100755"
-    echo "mkdir /usr/share/zenith-web"
-    for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
-        echo "rm /usr/share/zenith-web/$f"; echo "write $R/$f /usr/share/zenith-web/$f"
-        echo "sif /usr/share/zenith-web/$f mode 0100644"
-    done
-    echo "rm /usr/share/zenith-web/Messages"; echo "write ports/netsurf/gen/Messages /usr/share/zenith-web/Messages"
-    echo "sif /usr/share/zenith-web/Messages mode 0100644"
+    tools/zweb-files.sh "$B"            # (D120: zenith-web and its parts; -j: scripts on)
 } > "$OUT/debugfs.cmd"
 cp "$B/zenix.hdf" "$OUT/zenix.hdf"
 debugfs -w -f "$OUT/debugfs.cmd" "$OUT/zenix.hdf" >"$OUT/debugfs.log" 2>&1
@@ -86,8 +78,8 @@ L=$OUT/za-serial-all.txt; tr -d '\r' < "$OUT/za.serial.log" | sed 's/\x1b\[[0-9;
 for f in snd1 snd2; do debugfs -R "dump /home/user/$f.txt $OUT/$f.txt" "$OUT/zenix.hdf" >/dev/null 2>&1; done
 fail=0
 check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fail=1; fi; }
-grep -a -E 'zenith-web-js: (audio|title)' "$L" | sed 's/^/  /' | tail -12
-title=$(grep -a 'zenith-web-js: title animaudio' "$L" | tail -1)
+grep -a -E 'zenith-web: (audio|title)' "$L" | sed 's/^/  /' | tail -12
+title=$(grep -a 'zenith-web: title animaudio' "$L" | tail -1)
 case "$title" in *"sum ok"*) r=0 ;; *) r=1 ;; esac
 check $r "the first frame's checksum is node's (${title#*title })"
 frames=$(echo "$title" | sed -n 's/.*frames \([0-9]*\).*/\1/p')
@@ -100,7 +92,7 @@ note $? "no gap in the sound from 30 s on (sndd's underruns ${u1:-?} then ${u2:-
 waits=$(grep -a -o '[0-9]* writes waited' "$L" | awk '{ s += $1; n++ } END { print n + 0, s + 0 }')
 [ "${waits%% *}" -ge 1 ] && [ "${waits##* }" = 0 ]
 check $? "the browser never waited for sndd (${waits%% *} figures, ${waits##* } writes held over 80 ms)"
-late=$(awk '/zenith-web-js: audio: a stream/ { on = 1 } on && /ztgallery: run \/bin\/sh:/ { after = 1 }
+late=$(awk '/zenith-web: audio: a stream/ { on = 1 } on && /ztgallery: run \/bin\/sh:/ { after = 1 }
     after && /the page was late/ { n++ } END { print n + 0 }' "$L")
 [ "$late" = 0 ]; note $? "the page was never late after the first 30 s ($late times)"
 exit $fail

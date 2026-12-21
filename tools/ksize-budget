@@ -229,6 +229,9 @@ start     4850   8200
 # orphans; a stopped driver's DMA region kept until its reap, REAP_OWNER): proc 16,100 -> 16,150, kernel.bin 250,700 ->
 # 250,748, TOTAL 250,700 -> 250,800.
 # 2026-12-20 (fix-idle-slip + D115 together): kernel.bin 250,860, TOTAL 250,800 -> 250,900 (about 7,240 bytes left on the RAM floppy).
+# 2026-12-21 (D121, docs/d121-time.md 4: SYS_rtc, the battery clock read and written at run time): rtc 1,550 -> 2,150
+# (2,083: the digits' read and write, 587 bytes, out of the boot-only code; their meaning stays in hwclock), syscall
+# 7,800 -> 7,950 (7,900: SYS_rtc, SYS_settime 2); kernel.bin 250,860 -> 251,548, TOTAL 250,900 -> 251,600.
 main       6300   1700
 serial    6500   6510
 mem       4900    248
@@ -239,9 +242,9 @@ input      550     32
 audio      620     32
 a3000     2400    100
 blk        460     16
-rtc       1550      4
+rtc       2150      4
 proc      16150  13800
-syscall   7800      0
+syscall   7950      0
 vfs      12000   1600
 tty       6000    100
 gfx       9900   2450
@@ -266,5 +269,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   250900
+TOTAL   251600
 ROOM       800

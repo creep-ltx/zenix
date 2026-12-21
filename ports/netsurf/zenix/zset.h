@@ -28,7 +28,15 @@ struct zset {
     int cache_kb;                       /* NetSurf's memory cache, KB 256-4096 */
     int logins_save, logins_fill_auto;  /* saved logins (section 6): asked; filled by themselves on https */
     int script_source;                  /* (D116) every function's source kept for toString() (else at most 256 bytes) */
+    /* (D119, docs/d119-remote-render.md section 7) external rendering */
+    int render;                         /* ZR_NATIVE, ZR_SITES (the sites in render-sites), ZR_EVERY */
+    int render_pick;                    /* 0 the quickest server, 1 the first that answers in the list's order */
+    int render_colours;                 /* a rectangle's colours at most, 2-256; 0 auto */
+    int render_dither, render_zoom;     /* photos dithered; the page's zoom on the server, per cent 30-300 */
+    int render_rate;                    /* pictures a second at most while a page moves, 0-25 (0: only after input) */
+    int render_typing;                  /* 0 fields typed on the Amiga and sent whole, 1 every key sent to the page */
 };
+enum { ZR_NATIVE, ZR_SITES, ZR_EVERY };
 
 void zset_defaults(struct zset *s);
 /* the file's text parsed into s (over what it holds) -> the lines refused (a value out of range: the setting keeps
@@ -50,6 +58,29 @@ int zset_path(const char *leaf, char *out, int room, int mk);
 int zset_downloads(const struct zset *s, char *out, int room);
 /* the address for the words typed (search's %s replaced, the words encoded) -> 0, -E2BIG */
 int zset_search_url(const struct zset *s, const char *words, char *out, int room);
+/* (D119, docs/d119-remote-render.md section 7) the render servers: ~/.config/zenith-web/render-servers, `NAME
+ * HOST[:PORT] TOKEN` a line (# comments; mode 600: the tokens) */
+#define ZSRV_MAX 16
+#define ZSRV_PORT 8119
+struct zsrv { char name[32], host[96], token[96]; int port; };
+/* the list read into s (at most ZSRV_MAX) -> how many, -errno; *open 1 when others may read the file */
+int zset_servers(struct zsrv *s, int max, int *open);
+/* the list written (mode 600, through a new file) -> 0, -errno */
+int zset_servers_write(const struct zsrv *s, int n);
+/* the host of an address (http://www.example.com:8080/x -> www.example.com) into out -> its length, 0 none */
+int zset_host(const char *url, char *out, int room);
+/* the address's host is in ~/.config/zenith-web/render-sites (a line `example.com` covers every name under it) */
+int zset_site_listed(const char *url);
+/* the address's host added to (on) or removed from (off: also the lines that cover it) the list -> 0, -errno */
+int zset_site_set(const char *url, int on);
+/* (D120, docs/d120-js-module.md 4) scripts per site, ~/.config/zenith-web/script-sites (`HOST yes|no` lines, a line
+ * covering every name under it, the longest wins): the rule for an address -> 1 yes, 0 no, -1 no line; */
+int zset_script_site(const char *url);
+/* the address's host's own line written (v 1 yes, 0 no) or removed (v -1; lines of the names above it stay) -> 0,
+ * -errno; and the list read (at most max lines) -> how many, -errno */
+int zset_script_site_set(const char *url, int v);
+int zset_script_sites(char (*hosts)[100], int *vals, int max);
+
 /* the number of settings and the name of the i-th (for -v and the tests) */
 int zset_count(void);
 const char *zset_name(int i);

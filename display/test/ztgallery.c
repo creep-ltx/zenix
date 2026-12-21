@@ -1394,6 +1394,7 @@ static void command(char *line)
                                                          * channel, 8), at most SECS: another program's drawing waited
                                                          * for (the pretend card's memory read) */
         u32 x = (u32)atoi(w[2]), y = (u32)atoi(w[3]), want = (u32)strtoul(w[4], 0, 16), got = 0;
+        u32 start = sys_ticks();                /* (D120: how long it took, for the browser's start figures) */
         int tol = n >= 6 ? atoi(w[5]) : 8, ok = 0;
         struct hwfb *was = fbrec;
         if ((fbrec && fbrec->base) || (fbrec = card_pic())) {
@@ -1412,7 +1413,8 @@ static void command(char *line)
             }
         }
         fbrec = was;
-        say("ztgallery: waitpixel %u %u %06x: %s (%06x)\n", x, y, want, ok ? "shown" : "not in time", got);
+        say("ztgallery: waitpixel %u %u %06x: %s (%06x) after %u ms\n", x, y, want, ok ? "shown" : "not in time", got,
+            (unsigned)(sys_ticks() - start) * 10u);
     }
     else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5)) {
         /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets */

@@ -87,6 +87,21 @@ static void trim(const char **s, size_t *n)
     while (*n && isspace((unsigned char)**s)) (*s)++, (*n)--;
     while (*n && isspace((unsigned char)(*s)[*n - 1])) (*n)--;
 }
+/* (D117) a rule's prelude without the comments before it: styled-components writes "}/ *!sc* /\n@media ...", and the
+ * comment hid the at-rule (its rules were copied as they were, var() and all: a news site's main column, width
+ * calc(100% - var(--x)) in an @media, was 0 pixels wide and its text one letter a line) */
+static void trim_pre(const char **s, size_t *n)
+{
+    trim(s, n);
+    while (*n >= 4 && (*s)[0] == '/' && (*s)[1] == '*') {
+        size_t i = 2;
+        while (i + 1 < *n && !((*s)[i] == '*' && (*s)[i + 1] == '/')) i++;
+        if (i + 1 >= *n) break;
+        *s += i + 2;
+        *n -= i + 2;
+        trim(s, n);
+    }
+}
 
 /* a value without its "!important" */
 static void unimportant(const char *v, size_t *n)
@@ -217,6 +232,80 @@ static const char *next_stop(const char *p, const char *e)
     return e;
 }
 
+/* (D117) the classes of the page's <html> and <body> (html_zpeek_hook: read from the page's text as it arrives, before
+ * its <head>'s style sheets are converted): a rule whose selector names only these classes (".site-BN",
+ * "body.site-BN", "html.dark") sets the page's own variables, as a root rule does. A news site's theme colours were
+ * set per body class for each of its 32 sister sites (--corp-color-400 by .site-BN, .site-GP...): seen as many values
+ * and never used */
+#define ZCV_ROOTCLS 512
+static char rootcls[ZCV_ROOTCLS];       /* " a b c " */
+static void class_attr(const char *t, const char *e)
+{
+    for (const char *p = t; p + 6 < e && *p != '>'; p++) {
+        if (strncasecmp(p, "class", 5) || !(isspace((unsigned char)p[-1]))) continue;
+        const char *q = p + 5;
+        while (q < e && isspace((unsigned char)*q)) q++;
+        if (q >= e || *q != '=') continue;
+        q++;
+        while (q < e && isspace((unsigned char)*q)) q++;
+        char quote = q < e && (*q == '"' || *q == '\'') ? *q++ : 0;
+        const char *v = q;
+        while (q < e && (quote ? *q != quote : !isspace((unsigned char)*q) && *q != '>')) q++;
+        size_t have = strlen(rootcls);
+        for (const char *c = v; c < q; ) {
+            while (c < q && isspace((unsigned char)*c)) c++;
+            const char *ce = c;
+            while (ce < q && !isspace((unsigned char)*ce)) ce++;
+            if (ce > c && have + (size_t)(ce - c) + 2 < sizeof rootcls) {
+                if (!have) rootcls[have++] = ' ';
+                memcpy(rootcls + have, c, (size_t)(ce - c));
+                have += (size_t)(ce - c);
+                rootcls[have++] = ' ';
+                rootcls[have] = 0;
+            }
+            c = ce;
+        }
+        return;
+    }
+}
+static void peek(const char *d, size_t n)
+{
+    const char *e = d + n;
+    for (const char *p = d; p + 5 < e; p++) {
+        if (*p != '<') continue;
+        bool html = !strncasecmp(p + 1, "html", 4) && (isspace((unsigned char)p[5]) || p[5] == '>');
+        bool body = p + 6 < e && !strncasecmp(p + 1, "body", 4) && (isspace((unsigned char)p[5]) || p[5] == '>');
+        if (html) rootcls[0] = 0;       /* (a new page) */
+        if (html || body) class_attr(p + 5, e);
+    }
+}
+static bool root_class(const char *c, size_t n)
+{
+    if (!rootcls[0] || !n || n > 64) return false;
+    char k[68];
+    k[0] = ' ';
+    memcpy(k + 1, c, n);
+    k[n + 1] = ' ';
+    k[n + 2] = 0;
+    return strstr(rootcls, k) != NULL;
+}
+/* a compound selector of html/body/:root and classes the root elements have, nothing else */
+static bool root_compound(const char *a, size_t an)
+{
+    size_t i = 0;
+    bool any = false;
+    if (an >= 5 && !strncasecmp(a, ":root", 5)) i = 5;
+    else if (an >= 4 && (!strncasecmp(a, "html", 4) || !strncasecmp(a, "body", 4))) i = 4;
+    while (i < an) {
+        if (a[i] != '.') return false;
+        size_t j = ++i;
+        while (j < an && (isalnum((unsigned char)a[j]) || a[j] == '-' || a[j] == '_')) j++;
+        if (j == i || !root_class(a + i, j - i)) return false;
+        any = true;
+        i = j;
+    }
+    return any;
+}
 static bool rootish(const char *s, size_t n)
 {
     while (n) {
@@ -226,7 +315,8 @@ static bool rootish(const char *s, size_t n)
         size_t an = k;
         trim(&a, &an);
         if ((an == 5 && !strncasecmp(a, ":root", 5)) || (an == 4 && !strncasecmp(a, "html", 4)) ||
-            (an == 5 && !strncasecmp(a, ":host", 5)) || (an == 1 && *a == '*') || (an == 4 && !strncasecmp(a, "body", 4)))
+            (an == 5 && !strncasecmp(a, ":host", 5)) || (an == 1 && *a == '*') || (an == 4 && !strncasecmp(a, "body", 4)) ||
+            root_compound(a, an))       /* (D117) */
             return true;
         s += k < n ? k + 1 : k;
         n -= k < n ? k + 1 : k;
@@ -332,7 +422,7 @@ static void scan(const char *p, const char *e, bool ok, int depth)
         if (*s != '{') { p = s + 1; continue; }
         const char *pre = p, *be = block_end(s, e);
         size_t pn = (size_t)(s - p);
-        trim(&pre, &pn);
+        trim_pre(&pre, &pn);
         if (pn && *pre == '@') {
             if (!strncasecmp(pre, "@media", 6))
                 scan(s + 1, be - 1, ok && media_ok(pre + 6, pn - 6), depth + 1);
@@ -887,7 +977,7 @@ static void write_rules(struct flat *f, const char *p, const char *e, int depth,
         const char *s = next_stop(p, e);
         const char *pre = p;
         size_t pn = (size_t)((s < e ? s : e) - p);
-        trim(&pre, &pn);
+        trim_pre(&pre, &pn);
         if (s >= e || *s != '{') {      /* a statement: @import, @charset, @layer a, b; or stray text */
             if (pn && *pre == '@') {
                 if (at(pre, pn, "@layer")) {
@@ -1055,8 +1145,10 @@ static char *rewrite_inline(const char *data, size_t len, size_t *outlen)
 
 extern char *(*nscss_rewrite_inline_hook)(const char *data, size_t len, size_t *outlen);
 
+extern void (*html_zpeek_hook)(const char *data, size_t len);
 void zcssvar_init(void)
 {
+    html_zpeek_hook = peek;
     nscss_rewrite_hook = rewrite;
     nscss_rewrite_inline_hook = rewrite_inline;
 }

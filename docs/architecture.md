@@ -147,6 +147,13 @@ it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisio
   it. A time read from it marks the clock `CLOCK_RTC`; `SYS_settime` with its second argument 1 (sntp's guarded
   answer, DESIGN D21 8.3) adds `CLOCK_NET`, with 0 (`date -s`) clears both; `SYS_ticks` 2 answers the bits (wget
   trusts the clock's dates, reboot raises `/var/lib/clock`, only while one is set; `tools/wget-test.sh`).
+  **D121 (docs/d121-time.md):** the boot's detection stays boot-only code and records the chip; reading and writing
+  its digits stay resident (587 bytes) for `SYS_rtc` 105 (`RTC_READ` any process, `RTC_WRITE` root; `struct urtc`,
+  kernel/rtcdigits.h: the digits, the chip's hour form and its kind: the kernel only moves the digits, hwclock gives
+  them their meaning, interrupts masked while they change). A battery clock kept in local time (AmigaOS's way) is
+  turned into UTC by `hwclock -s` (init, before the network) through `SYS_settime`'s second argument 2: once a boot,
+  only while the time is the battery clock's alone (`CLOCK_RTC` and nothing else), keeping `CLOCK_RTC` and adding
+  `CLOCK_LOCAL` 4; else -EALREADY. Verified in FS-UAE (`tools/d121-test.sh`: its MSM6242 keeps the PC's local time).
 - Storage: Gayle IDE (A600/A1200/A4000) with an RDB partition table, or a **RAM disk** that the bootblock reads
   from the floppy into memory (for machines with no IDE disk, e.g. a PiStorm A1200 booted from a Gotek), or the
   **SD card of a Raspberry Pi 4 / CM4 under Emu68** (PiStorm; `kernel/emmc.c`, see below - host-tested, and
@@ -1051,7 +1058,7 @@ pattern (section 6).
 
 ## 7. System calls (`kernel/syscall.c`)
 
-`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 101 system calls (the numbers and
+`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 102 system calls (the numbers and
 a line on each are in `kernel/kernel.h`; numbers 1-104, of which 39, 40 and 68 are unused; the next free number is
 claimed in docs/claims.md first): the network (`sock`, `netsrv`, `drv`: section 11, "Sockets" and "The network's drivers"), files (`open close read write lseek readdir readdirs stat fstat lstat chdir getcwd mkdir unlink
 rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`, and `statfs`, which takes a mount

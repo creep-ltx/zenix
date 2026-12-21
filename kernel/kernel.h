@@ -932,6 +932,7 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
                           * since the tick; clock.h) */
 #define CLOCK_RTC   1    /* SYS_ticks 2: the battery clock set the time at boot (D21 8.3) */
 #define CLOCK_NET   2    /* SYS_ticks 2: set this boot from a checked source (SYS_settime's second argument 1: sntp) */
+#define CLOCK_LOCAL 4    /* SYS_ticks 2: D121: the battery clock's boot time was local time, corrected to UTC (SYS_settime 2) */
 #define SYS_procinfo 21
 #define SYS_meminfo 22
 #define SYS_setfg   23
@@ -965,7 +966,9 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define SYS_utimes      56   /* path, modification time */
 #define SYS_lstat       57   /* like stat, but a final symbolic link is not followed */
 #define SYS_time        58   /* seconds since 1970 (UTC) */
-#define SYS_settime     59   /* t, 0 (clears the CLOCK_* bits) or 1 (from a checked source: sets CLOCK_NET) */
+#define SYS_settime     59   /* t, 0 (clears the CLOCK_* bits) or 1 (from a checked source: sets CLOCK_NET); D121: 2, the
+                              * battery clock's boot time was local: t is it in UTC (once a boot, only while the clock is
+                              * the battery clock's alone; keeps CLOCK_RTC, adds CLOCK_LOCAL; else -EALREADY) */
 #define SYS_isatty      60
 #define SYS_getuid      61
 #define SYS_getgid      62
@@ -1289,6 +1292,10 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define FK_EMU68        5
 #define FPUI_USABLE 0x100    /* FPU_ON would succeed (an FPU, and on a real 68040/060 its FPSP part loaded) */
 #define FPUI_NEEDSP 0x200    /* a real 68040/060 whose FPSP part is not loaded yet */
+/* DESIGN D121 (docs/d121-time.md 4): the battery clock now. rtc(op, t) */
+#define SYS_rtc        105
+#define RTC_READ        0    /* a2 a struct urtc (rtcdigits.h) filled: the digits now, the hour form, the chip; any process */
+#define RTC_WRITE       1    /* root: a2's digits written (each masked to 4 bits) -> 0; both -ENODEV without a clock */
 extern struct proc *fpu_owner;                  /* proc.c: whose registers the FPU holds (interrupts masked) */
 extern u8 fpu_kind, fpu_eager, fpu_sp, dfp_now;
 void fpu_init(const struct bootinfo *bi);       /* proc.c, at boot */
