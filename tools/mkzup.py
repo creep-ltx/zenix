@@ -459,6 +459,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D82: Zenith Web, NetSurf's resources and its launcher entry (TLS through the package tls)
                 "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
                                ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
+                               ("f", 0o755, "build:zenith-web-remote.zx", "/bin/zenith-web-remote"),    # (D119: external rendering's viewer)
                                ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
                                ("f", 0o644, "display/ttf/zenix-symbols.ttf", "/usr/share/fonts/truetype/zenix-symbols.ttf"),   # (its symbols font, read at a page's first symbol: d94-render.md 23)
                                ("f", 0o644, "build:zenith-web-ttf", "/lib/zenith-web/ttf"),    # (the symbols font's rasteriser, loaded with it: d94-render.md 23)

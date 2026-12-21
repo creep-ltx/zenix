@@ -491,3 +491,12 @@ each on the 8 MB test machine. Now `proc_exit` frees everything the pid owns exc
 goes at the next pass over the table); a zombie keeps only its table entry. What must outlive a process until its reap
 (a stopped network driver's DMA region, which netd may still fill) is owned by `REAP_OWNER(pid)`. No interface changes.
 The design and its test (`sigtest zombie`): [d115-exit-memory.md](d115-exit-memory.md).
+
+## D119. External rendering for Zenith Web (the partner, 2026-12-20)
+A render server on a PC or the NAS (`zenith-render`, Go, headless Firefox driven over WebDriver BiDi) draws the page;
+the Amiga's small viewer `zenith-web-remote` (in the package zenith-web, handed the pages as zenith-web hands them to
+zenith-web-js) shows only the changed rectangles (8-bit with a palette, or the chip screen's pens, in runs: straight
+into `DPY_PIXELS`), scrolls by a copy and a strip, keeps a map of the links and fields so hovering and typing are
+local, and sends the input back over one TCP connection (protocol version 1, an HMAC proof of a token). Native stays
+the default; per-site and every-site choices; several servers, the quickest picked by ping. The design, the protocol,
+the costs and the existing work (WRP, Browservice): [d119-remote-render.md](d119-remote-render.md).

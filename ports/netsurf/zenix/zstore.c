@@ -20,9 +20,12 @@
 #include "keys.h"
 
 #include "utils/errors.h"
+#ifndef ZWEB_REMOTE                     /* (D119: zenith-web-remote keeps the bookmarks and the history, no cookies: the
+                                         * render server's Firefox holds those) */
 #include "netsurf/url_db.h"
 #include "content/urldb.h"
 #include "netsurf/cookie_db.h"
+#endif
 #include "zweb.h"
 
 #define BMAX 500
@@ -165,15 +168,21 @@ void zstore_load(int handed)
     nh = read_file("history", &H, &caph, HMAX, 1, &th);
     if (th > HMAX + HMAX / 4)           /* the file trimmed to what is kept */
         write_file("history", H, nh, 1);
+#ifndef ZWEB_REMOTE
     if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0) {
         if (zweb_set.cookies_session && !handed)
             unlink(path);               /* (D110: kept until the browser closes; a file left by an end that failed) */
         else
             urldb_load_cookies(path);
     }
+#else
+    (void)path;
+    (void)handed;
+#endif
     zweb_log("store: %d bookmarks, %d pages in the history", nb, nh);
 }
 
+#ifndef ZWEB_REMOTE
 void zstore_save_cookies(int ending)
 {
     char path[256];
@@ -191,6 +200,7 @@ void zstore_save_cookies(int ending)
     urldb_save_cookies(path);
     zweb_log("cookies saved");
 }
+#endif
 
 /* (D110) the options window's Clear buttons: the history (the file and the list) and every cookie */
 void zstore_clear_history(void)
@@ -200,6 +210,7 @@ void zstore_clear_history(void)
     write_file("history", H, 0, 1);
     zweb_log("history cleared");
 }
+#ifndef ZWEB_REMOTE
 struct ck { char *domain, *path, *name; };
 static struct ck *cks;
 static int ncks, capcks;
@@ -238,6 +249,7 @@ void zstore_clear_cookies(void)
         unlink(path);
     zweb_log("cookies cleared (%d)", n);
 }
+#endif
 
 /* (D110) a login form sent with GET puts its password into the address: that address stays out of the history */
 static char hidden[1024];

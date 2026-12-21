@@ -12,7 +12,8 @@
  * page's address, title and end, a fetch that failed, the fonts loaded, the memory the program holds, the scripts
  * stopped (tools/browser-test.sh reads these). -K prints the built-in keys. Several URLs open as tabs, -t N shows
  * the Nth; -at X Y the window's frame there (the hand-over keeps the window's place); -H: started by the other program
- * (the setting is not followed). */
+ * (the setting is not followed); -R: the first page is shown here although the settings would render it externally
+ * (the viewer's "Show on this Amiga", D119). */
 #include <errno.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -83,7 +84,8 @@
 
 #include "zjsmod.h"
 #define PROG "zenith-web"
-#define USAGE "usage: " PROG " [-v] [-K] [-H] [-j|-J] [-t N] [-at X Y] [URL...]\n"
+#define USAGE "usage: " PROG " [-v] [-K] [-H] [-R] [-j|-J] [-t N] [-at X Y] [URL...]\n"
+#define REMOTE "/bin/zenith-web-remote"  /* (D119) external rendering's viewer, handed the pages (docs/d119-remote-render.md 3) */
 #define RES "/usr/share/zenith-web/"    /* the resources: NetSurf's CSS, about: pages, the messages */
 #define HOME "about:welcome"
 #define TABMAX 16
@@ -681,9 +683,21 @@ static void settings_save(void)         /* (the JavaScript tick: only its own li
 
 /* the hand-over to another program: asked here, done by main after the loop (the cookies saved, the windows and
  * NetSurf gone, so the two never hold their memory at once). (D120) JavaScript no longer hands over: it is this
- * program's part (zjsmod.c); the machinery stays for the external viewer (D119). */
+ * program's part (zjsmod.c); the machinery stays for external rendering's viewer (D119). */
 #define OTHER "/bin/zenith-web"
-static int handover;                    /* 1 the tab shown, 2 every tab */
+static int handover;                    /* 1 the tab shown, 2 every tab; 3 every tab to external rendering's viewer (D119) */
+static char native_host[100];           /* (D119, -R) the site the user chose to see here: not handed over again */
+
+/* (D119) the page's site is rendered externally (the settings and the site list): every tab goes to the viewer */
+static bool remote_wanted(const char *url)
+{
+    char h[100];
+    if (zweb_set.render == ZR_NATIVE || !url || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8)))
+        return false;
+    if (zset_host(url, h, sizeof h) && native_host[0] && !strcmp(h, native_host))
+        return false;
+    return (zweb_set.render == ZR_EVERY || zset_site_listed(url)) && access(REMOTE, X_OK) == 0;
+}
 
 static void menus(void);
 /* (D120) the page shown in g was made to run scripts (zjsmod.c's rule said yes when it was made) */
@@ -899,6 +913,39 @@ static void options_read(void)
     }
 }
 
+/* (D119) Page > Render externally: the tabs handed to the viewer now; Page > Always render this site externally: the
+ * site added to (and the tabs handed over) or taken off the list */
+static void remote_switch(void)
+{
+    if (access(REMOTE, X_OK) != 0) {
+        zweb_info(ZTI_WARN, 0, 0, 0, "External rendering needs the program %s (the package zenith-web)", REMOTE);
+        return;
+    }
+    if (zdl_running()) {
+        zweb_info(ZTI_WARN, 0, 0, 0, "A download is running: switch when it is done (or stop it)");
+        return;
+    }
+    handover = 3;
+    quitting = true;
+}
+static void remote_site(void)
+{
+    char h[100];
+    if (!G || !zset_host(G->url, h, sizeof h)) return;
+    int on = !zset_site_listed(G->url), r = zset_site_set(G->url, on);
+    native_host[0] = 0;
+    if (r < 0) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The site list could not be saved: %s", strerror(-r));
+        return;
+    }
+    if (on && zweb_set.render == ZR_NATIVE && zset_set("render", "sites") == 0) {
+        zweb_set.render = ZR_SITES;
+        settings_mtime = settings_stamp();
+    }
+    menus();
+    if (on) remote_switch();
+}
+
 static void act(int a, const char *arg)
 {
     int line = zt_px(10), pg = canvas->h * 9 / 10;
@@ -942,6 +989,8 @@ static void act(int a, const char *arg)
     case A_JSRELOAD: js_site_toggle(); break;
     case A_JSSET: js_set(!zweb_set.javascript); break;
     case A_OPTIONS: options_open(0); break;
+    case A_RSWITCH: remote_switch(); break;
+    case A_RSITE: remote_site(); break;
     case A_JSSTOP:
         if (G && page_scripts(G)) {
             zjs_stop(G->bw->jsheap);
@@ -955,13 +1004,13 @@ static void act(int a, const char *arg)
 static void menu(struct zt_win *z, int m, int item)
 {
     (void)z;
-    static const unsigned char map[4][8] = {
-        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_DOWNLOADS, A_OPTIONS, A_QUIT },
+    static const unsigned char map[4][10] = {
+        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_RSWITCH, A_RSITE, A_DOWNLOADS, A_OPTIONS, A_QUIT },
         { A_BACK, A_FWD, A_HOME, A_HISTORY },
         { A_BMADD, A_BOOKMARKS },
         { A_JSSTOP, A_JSRELOAD, A_JSSET },
     };
-    if (m >= 0 && m < 4 && item >= 0 && item < 8 && map[m][item])
+    if (m >= 0 && m < 4 && item >= 0 && item < 10 && map[m][item])
         act(map[m][item], 0);
 }
 
@@ -971,11 +1020,13 @@ static void menus(void)
 {
     char b[400];
     if (!Z) return;
-    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tOptions...\tQuit\n"
+    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tRender externally\t%cAlways render this site externally\t"
+                          "Downloads\tOptions...\tQuit\n"
                           "Go\tBack\tForward\tHome\tHistory\n"
                           "Bookmarks\tAdd this page\tShow bookmarks\n"
                           "JavaScript\tStop scripts\t%cScripts on this site\t%cAlways use JavaScript\n",
-             G && zjs_wanted(G->url) ? MNU_CHECKED : MNU_CHECKIT, zweb_set.javascript ? MNU_CHECKED : MNU_CHECKIT);
+             G && zset_site_listed(G->url) ? MNU_CHECKED : MNU_CHECKIT, G && zjs_wanted(G->url) ? MNU_CHECKED : MNU_CHECKIT,
+             zweb_set.javascript ? MNU_CHECKED : MNU_CHECKIT);
     zt_menu(Z, b);
 }
 
@@ -1393,6 +1444,16 @@ static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
     if (strncmp(g->url, "about:query/", 12) && strcmp(g->url, "about:blank"))
         snprintf(g->site, sizeof g->site, "%s", g->url);
     zweb_log("url %s", g->url);
+    if (g == G) {                       /* (D119) the menu's check mark follows the site */
+        static int listed = -1;
+        int l = zset_site_listed(g->url);
+        if (l != listed) { listed = l; menus(); }
+    }
+    if (g == G && !handover && remote_wanted(g->url)) {    /* (D119) a site rendered externally: the tabs go there */
+        zweb_log("%s is rendered externally: handing over", g->url);
+        handover = 3;
+        quitting = true;
+    }
     if (g->stale && strncmp(g->url, "about:query/", 12)) {
         g->title[0] = 0;                /* (D109: the error page's title goes with its drawing; the tab shows the address) */
         if (g == G && Z) dpy_title(Z->id, g->url);
@@ -1595,7 +1656,7 @@ static void low_memory(void)
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
-    int i = 1, handed = 0, show = 1, ax = -1, ay = -1;
+    int i = 1, handed = 0, show = 1, ax = -1, ay = -1, norender = 0;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
         if (!strcmp(argv[i], "-v")) zweb_verbose = zmem_counting = 1;
@@ -1603,6 +1664,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-H")) handed = 1;
         else if (!strcmp(argv[i], "-j")) zjs_force = 1;     /* (D120) scripts on every site for this run ... */
         else if (!strcmp(argv[i], "-J")) zjs_force = -1;    /* ... or on none */
+        else if (!strcmp(argv[i], "-R")) norender = 1;
         else if (!strcmp(argv[i], "-t") && i + 1 < argc && atoi(argv[i + 1]) >= 1) show = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-at") && i + 2 < argc) { ax = atoi(argv[i + 1]); ay = atoi(argv[i + 2]); i += 2; }
         else zusage(USAGE);
@@ -1615,6 +1677,15 @@ int main(int argc, char **argv)
     int first = i;
 
     settings_read();
+    if (norender && start)
+        zset_host(start, native_host, sizeof native_host);
+    if (!norender && (zweb_set.render == ZR_EVERY || (start && remote_wanted(start))) && access(REMOTE, X_OK) == 0) {
+        argv[0] = (char *)REMOTE;       /* (D119) the setting: the viewer starts instead, with the same options */
+        int pid = sys_spawn(REMOTE, argv, 0);
+        if (pid >= 0)
+            return 0;
+        dprintf(2, PROG ": %s: %s\n", REMOTE, strerror(-pid));
+    }
     (void)handed;                       /* (-H: started by another program; D120: no JavaScript hand-over follows) */
     zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
@@ -1798,15 +1869,17 @@ int main(int argc, char **argv)
     mem_report("at the end");
     /* a hand-over: the addresses kept (the tab shown, or every tab and which one is shown) before the windows go */
     char **av = 0;
+    const char *target = handover == 3 ? REMOTE : OTHER;
+    int ak = 0;
     if (handover) {
-        int n = handover == 2 ? nt : 1, k = 0;
-        av = calloc((size_t)n + 9, sizeof *av);
+        int n = handover >= 2 ? nt : 1, k = 0;
+        av = calloc((size_t)n + 10, sizeof *av);
         char *t = av ? malloc(4 + 24) : 0;
         if (av && t) {
             struct dpyinfo in;
             memset(&in, 0, sizeof in);
             in.size = sizeof in;
-            av[k++] = (char *)OTHER;
+            av[k++] = (char *)target;
             if (zweb_verbose) av[k++] = (char *)"-v";
             av[k++] = (char *)"-H";
             if (dpy_info(Z->id, &in) == 0) {    /* (the other's window where this one is) */
@@ -1816,15 +1889,16 @@ int main(int argc, char **argv)
                 av[k++] = t + 4;
                 av[k++] = t + 16;
             }
-            if (handover == 2 && cur > 0) {
+            if (handover >= 2 && cur > 0) {
                 snprintf(t, 4, "%d", cur + 1);
                 av[k++] = (char *)"-t";
                 av[k++] = t;
             }
             for (int j = 0; j < nt && k < n + 8; j++)
-                if ((handover == 2 || j == cur) && T[j]->url[0])
+                if ((handover >= 2 || j == cur) && T[j]->url[0])
                     av[k++] = strdup(T[j]->url);
-            zweb_log("handing %d pages to %s", handover == 2 ? nt : 1, (const char *)OTHER);
+            zweb_log("handing %d pages to %s", handover >= 2 ? nt : 1, target);
+            ak = k;
         }
     }
     zdl_abort_all();
@@ -1836,11 +1910,15 @@ int main(int argc, char **argv)
     zt_end();
     zweb_stack_report();
     if (av) {
-        int pid = sys_spawn(OTHER, av, 0);
+        int pid = sys_spawn(target, av, 0);
         if (pid < 0) {                  /* the other could not start: this one again, so the pages stay open */
-            dprintf(2, PROG ": %s: %s\n", OTHER, strerror(-pid));
-            char self[] = "/bin/" PROG;
+            dprintf(2, PROG ": %s: %s\n", target, strerror(-pid));
+            char self[] = "/bin/" PROG, minus_r[] = "-R";
             av[0] = self;
+            if (handover == 3 && ak > 0) {  /* (D119: not handed to the viewer again) */
+                memmove(av + 2, av + 1, sizeof *av * (size_t)ak);
+                av[1] = minus_r;
+            }
             pid = sys_spawn(self, av, 0);
             return pid < 0 ? 1 : 0;
         }

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# zenith-render for Portainer (Stacks, Add stack, paste this) or `docker compose up -d` (docs/d119-render-install.md).
+# Build the image first from the repository's remote/ folder: docker build -f dist/Dockerfile -t zenith-render .
+# Set ZENITH_RENDER_TOKEN in the stack's environment variables (a long random text), or leave it out: a token is
+# made in the volume at the first start and printed in the container's log.
+services:
+  zenith-render:
+    image: zenith-render:latest
+    container_name: zenith-render
+    restart: unless-stopped
+    ports:
+      - "8119:8119"
+    environment:
+      - ZENITH_RENDER_TOKEN=${ZENITH_RENDER_TOKEN:-}
+    volumes:
+      - zenith-render-data:/data
+    shm_size: "512m"          # (Firefox's shared memory; Docker's 64 MB default makes pages crash)
+    mem_limit: 3g
+volumes:
+  zenith-render-data:

@@ -44,6 +44,23 @@ DESCRIPTION
               and user, never a password; three rows shown, Up and Down
               move, Del removes) under a line with how many of the
               keyring's 256 entries are used
+    Rendering (D119) where pages are drawn: On this Amiga, Listed sites
+              or Every site on a render server, and the zoom there (50
+              to 150 per cent); the render servers (a list of two rows
+              under a line saying plainly that nothing is encrypted
+              yet: what is typed, passwords too, crosses the home
+              network in the clear; Up and Down move, Del removes): a
+              name, the server's address (HOST or HOST:PORT) and its
+              token typed into the three fields and Add (the token
+              shown as stars), Remove, Up (the list's order), Test (each
+              one's round trip, or why it does not answer; the token is
+              checked when a page opens); Use the quickest or the list's
+              order, Dither photos, Every key to the page (else a text
+              field is typed here and sent whole); the colours (Auto,
+              16, 64, 256: fewer, fewer bytes) and the updates a second
+              while a page moves (only after input, 2, 5 or 10). The
+              sites are added and removed in the browser (Page, "Always
+              render this site externally").
 
     A text field's change is kept when Return is pressed in it (or the
     window closes); a wrong one is refused with the reason in the bar.
@@ -69,7 +86,8 @@ OPTIONS
         The page the browser shows (for "This page").
 
     -t TAB
-        Show the tab general, pages, scripts, privacy or logins first.
+        Show the tab general, pages, scripts, privacy, logins or
+        rendering first.
 
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no
@@ -79,6 +97,8 @@ FILES
     ~/.config/zenith-web/settings     the settings (zenith-web(1) lists
                                       them)
     ~/.config/zenith-web/logins-never the sites never asked about
+    ~/.config/zenith-web/render-servers  the render servers (mode 600)
+    ~/.config/zenith-web/render-sites    the sites rendered externally
     ~/.config/zenith-web-options/keys the keys (written with the
                                       defaults when missing)
 
@@ -88,4 +108,5 @@ NOTES
     with Zenix; a font is a .ttf file in /usr/share/fonts/truetype.
 
 SEE ALSO
-    zenith-web(1), zenith-settings(1), docs/d110-web-options.md
+    zenith-web(1), zenith-settings(1), docs/d110-web-options.md,
+    docs/d119-remote-render.md

@@ -1,10 +1,11 @@
 ZENITH-WEB(1)		Zenix manual
 
 NAME
-    zenith-web - Zenith Web: the web browser
+    zenith-web, zenith-web-remote - Zenith Web: the web browser
 
 SYNOPSIS
-    zenith-web [-v] [-K] [-H] [-j|-J] [-t N] [-at X Y] [URL...]
+    zenith-web [-v] [-K] [-H] [-R] [-j|-J] [-t N] [-at X Y] [URL...]
+    zenith-web-remote [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]
 
 DESCRIPTION
     A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
@@ -149,6 +150,37 @@ DESCRIPTION
     other browsers; form fields' text 13.3. A field's placeholder is
     shown in grey while it is empty.
 
+    External rendering (DESIGN D119, docs/d119-remote-render.md): a
+    render server, zenith-render, on a PC or a NAS (installing it:
+    docs/d119-render-install.md) draws the page with Firefox, scripts and
+    all, and Zenith Web shows the result: only the parts of the picture
+    that changed come over the network, scrolling moves what is shown
+    and fetches only the new strip, the links under the pointer show
+    their address at once, and a page's text field is typed here and
+    sent on Return or when you click elsewhere (Esc leaves it as it
+    was). The setting render says when: native (the default: the page
+    is drawn here, nothing else is loaded), sites (the sites in
+    render-sites) or every (every page). The page is then shown by
+    zenith-web-remote, a small program in the same window with the
+    same keys, menus, bookmarks and history; "External" stands beside
+    the address. Page > "Render externally" (F7) hands the tabs to it
+    now, Page > "Always render this site externally" adds the site to
+    the list (and removes it again); in the external window Page >
+    "Show on this Amiga" (F7) hands the page back. The servers are
+    listed in Options, Rendering (render-servers): each is pinged at
+    the start and the quickest is used (render-pick fastest), or the
+    first that answers in the list's order (order); when it goes away
+    the next one opens the page again. It also runs without a graphics
+    card: on the chipset's screen (up to 16 colours: 4 planes) the
+    server dithers the page to the screen's own pens. Pages rendered
+    externally always run their scripts (on the server); sound stays
+    silent and downloads are refused in this first version.
+
+    No encryption yet: the pictures, the addresses and what is typed
+    into a page, passwords too, cross the network in the clear. Use it
+    on your home network only (the server's port is not opened to the
+    internet); the token is never sent (only proof of it).
+
 OPTIONS
     -v  Say on the error stream what happens: the window's places, each
         page's address and title, each page done (its size, the memory
@@ -169,6 +201,13 @@ OPTIONS
 
     -J  Run no page's scripts in this run.
 
+    -R  Show the first page here although render would draw it
+        externally (zenith-web-remote's "Show on this Amiga").
+
+    -s SERVER
+        (zenith-web-remote) Use only this server of the list: its name,
+        its host, or HOST:PORT.
+
     -t N
         Show the Nth of the URLs' tabs.
 
@@ -178,7 +217,8 @@ OPTIONS
 
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no desktop,
-    no deep screen, no memory); 2 for a wrong command line.
+    no deep screen, no memory; zenith-web-remote: a display server
+    without DPY_PIXELS); 2 for a wrong command line.
 
 FILES
     /usr/share/zenith-web/  NetSurf's style sheets (default.css, quirks.css,
@@ -206,6 +246,13 @@ FILES
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/.config/zenith-web/render-servers  the render servers, NAME
+                                    HOST[:PORT] TOKEN a line in the
+                                    order of use (port 8119 when not
+                                    given; mode 600: the tokens)
+    ~/.config/zenith-web/render-sites  the sites rendered externally,
+                                    a host a line (example.com covers
+                                    every name under it)
     ~/.config/zenith-web/logins-never  the sites whose logins are never
                                     asked about, HOST:PORT a line
                                     (mode 600)
@@ -246,6 +293,19 @@ FILES
       script-source yes|no      keep every function's source for
                                 toString(): off, a function over 256
                                 bytes gives "[native code]" (no)
+      render native|sites|every where pages are drawn (native)
+      render-pick fastest|order the quickest server, or the list's
+                                order (fastest)
+      render-colours N|auto     a rectangle's colours at most, 2-256
+                                (auto: 256 on a card, the screen's pens
+                                on the chipset); fewer: fewer bytes
+      render-dither yes|no      photos dithered (yes)
+      render-zoom PERCENT       the page's zoom on the server, 30-300
+                                (100; below 100 a wide page fits)
+      render-rate N             pictures a second at most while a page
+                                moves, 0-25; 0 only after input (5)
+      render-typing local|page  a text field typed here and sent whole,
+                                or every key sent to the page (local)
 
 NOTES
     Saved logins (DESIGN D110): a form with two or three password
@@ -271,6 +331,15 @@ NOTES
     HTTP logins are Basic only. The pointer keeps its shape over links
     and text (the display server takes no pointer picture from a normal
     window yet).
+
+    External rendering (zenith-web-remote, D119): one tab is shown at a
+    time (the others live on the server, Ctrl+Tab steps through them;
+    no tab bar yet); a page's field is typed here only when it is a
+    one-line text, search, e-mail, address, number or password field or
+    a text area (others take the keys as the page's); the picture is
+    not kept here, so a window uncovered asks the server for that part
+    again; the token is checked when a page opens, not by Options'
+    Test. zenith-web-remote takes about 66 KB on disk.
 
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more

@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""tools/render-test.sh's scripts and checks (DESIGN D119, docs/d119-remote-render.md 10): Zenith Web with external
+rendering in FS-UAE (68020), the render server on the PC.
+
+    render-check.py script HP           ztgallery's script (the desktop part); HP the test pages' port on the PC
+    render-check.py serial              the serial console's script
+    render-check.py sitescript URL      (RT_SITE) a big site externally, then natively; siteserial its console
+    render-check.py check OUT SERIAL SERVERLOG   the checks and the figures (an emulator's)
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import keycodes  # noqa: E402
+
+CTRL, SHIFT = 0x63, 0x60
+W, H = 1024, 640
+FRAME = (39, 48)                        # the first window's frame (browser-check.py's: the same window manager)
+PAGE = (6, 30)                          # the page's top left in the window: the toolbar as zenith-web's
+IN = (FRAME[0] + 1 + PAGE[0], FRAME[1] + 30 + PAGE[1])   # on the screen (Daylight's frame 1, 30)
+FIELD = (PAGE[0] + 170, PAGE[1] + 130)  # remote/testdata/index.html's text field (Firefox's layout, 100 %)
+LINK = (PAGE[0] + 100, PAGE[1] + 88)    # its first link
+BG1 = (IN[0] + 500, IN[1] + 300)        # a place of the first page's background (fdfdf8), the second's dialog (white)
+DIM2 = (IN[0] + 20, IN[1] + 420)        # the second page dimmed behind its dialog when the fade has ended (777784)
+fails = 0
+
+
+def ticks(lines):
+    """ztgallery's sleep counts 100 Hz ticks: the scripts here are written in ms"""
+    return [("sleep %d" % max(1, int(l.split()[1]) // 10)) if l.startswith("sleep ") else l for l in lines]
+
+
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what)
+    fails += 0 if ok else 1
+
+
+def key(code, qual=None, pause=100):
+    return ["key 0x%02x%s" % (code, " 0x%02x" % qual if qual is not None else ""), "sleep %d" % pause]
+
+
+def typ(text):
+    normal, shifted = keycodes.keymap("sv")
+    out = []
+    for ch in text:
+        if ch == "\n":
+            out.append("key 0x44")
+        elif ch == " ":
+            out.append("key 0x40")
+        elif ord(ch) in normal:
+            out.append("key 0x%02x" % normal.index(ord(ch)))
+        else:
+            out.append("key 0x%02x 0x%02x" % (shifted.index(ord(ch)), SHIFT))
+        out.append("sleep 60")
+    return out
+
+
+def dump(name):
+    return ["moveto %d %d" % (W - 10, H - 10), "dump /root/rt/rt-%s.raw" % name]
+
+
+def until(secs, where, rgb):
+    return ["waitpixel %d %d %d %s" % (secs, where[0], where[1], rgb)]
+
+
+def script(hp):
+    page = "http://127.0.0.1:%s/index.html" % hp
+    s = ["session", "sleep 1500"]
+    # render every: zenith-web hands the page to zenith-web-remote at once
+    s += ["run /bin/zenith-web -v -at %d %d %s" % (FRAME + (page,))] + until(600, BG1, "fdfdf8") + ["sleep 5000"]
+    s += dump("first")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % FIELD, "sleep 3000"]
+    s += typ("hello amiga") + ["sleep 1500"] + dump("typing") + typ("\n") + ["sleep 15000"] + dump("typed")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % (PAGE[0] + 560, PAGE[1] + 60), "sleep 4000"]   # (the field left)
+    s += ["moveto %d %d" % (IN[0] + LINK[0] - PAGE[0], IN[1] + LINK[1] - PAGE[1]), "sleep 3000"] + dump("hover")
+    s += key(0x40, None, 15000) + dump("scrolled")           # Space: a page down
+    s += key(0x40, None, 15000)
+    s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
+    # the second page fades a dialog in over a dimmed page (its white at BG1): every frame of the fade must land
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, DIM2, "777784") + ["sleep 8000"]
+    s += dump("second")
+    s += key(0x56, None, 60000)                              # F7: the page handed back to zenith-web (its -v lines
+    #                                                          are checked: a dump while NetSurf starts never settled)
+    normal, _ = keycodes.keymap("sv")
+    s += key(normal.index(ord("q")), CTRL, 4000)
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(ticks(s)))
+
+
+def sitescript(url):
+    """RT_SITE: a big site externally, then the same page natively (F7), for the side-by-side pictures"""
+    s = ["session", "sleep 1500"]
+    s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (url,)), "sleep 240000"] + dump("site-external")
+    normal, _ = keycodes.keymap("sv")
+    s += key(normal.index(ord("q")), CTRL, 5000)            # (Ctrl+Q: endall would end the session too)
+    s += ["run /bin/zenith-web -v -R -at %d %d %s" % (FRAME + (url,)), "sleep 900000"] + dump("site-native")
+    s += key(normal.index(ord("q")), CTRL, 4000)
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(ticks(s)))
+
+
+def siteserial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/site.txt" % (W, H)) + ["wait zenith: leaving 6000", "sleep 8"]
+    s += mark(2, "sync")
+    s += ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def chipscript(hp):
+    """RT_CHIP: the chipset's screen (no card): the viewer in mode 1, the screen's own pens"""
+    page = "http://127.0.0.1:%s/index.html" % hp
+    s = ["session", "sleep 1500", "run /bin/zenith-web-remote -v %s" % page, "sleep 400000"]
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(ticks(s)))
+
+
+def chipserial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -s /root/rt/c.txt &") + ["wait shown.in 1500", "sleep 30", "shot chip"]
+    s += ["wait ztgallery: end 1500", "sleep 8"] + mark(3, "sync") + ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def send(t):
+    return ["send %s\\r" % t]
+
+
+def mark(n, cmd, secs=120):
+    return send("%s; echo r%d-$((40+2))-x" % (cmd, n)) + ["wait r%d-42-x %d" % (n, secs)]
+
+
+def serial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/s.txt" % (W, H)) + ["wait zenith: leaving 4000", "sleep 8"]
+    s += mark(1, "sync")
+    s += ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def pixel(out, name, x, y):
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(out, "rt-%s.png" % name)).convert("RGB")
+        return im.getpixel((x, y))
+    except Exception:
+        return None
+
+
+def near(c, want, tol=12):
+    return c is not None and all(abs(a - b) <= tol for a, b in zip(c, want))
+
+
+def stale_check(out, log, least=5):
+    """every dump (but the one while a field is typed here: the viewer's own drawing) against what the server says
+    the client shows after the last frame shown before it (ZWR_DUMP's sessionN-frameM-shown.png): exactly, on the
+    32-bit card; a 16 x 16 tile with any pixel off is a stale tile"""
+    from PIL import Image
+    m = re.search(r"hello to pc: view (\d+)x(\d+)", log)
+    if not m:
+        check(False, "no view size said")
+        return
+    vw, vh = int(m.group(1)), int(m.group(2))
+    events = [(mm.start(), "frame", int(mm.group(1))) for mm in re.finditer(r"zenith-web-remote: frame (\d+) shown", log)]
+    events += [(mm.start(), "dump", mm.group(1)) for mm in re.finditer(r"ztgallery: dump /root/rt/rt-([a-z-]+)\.raw", log)]
+    events.sort()
+    ses = re.search(r"zenith-web-remote: welcome: session (\d+)", log)
+    ses = int(ses.group(1)) if ses else 1
+    last, done = 0, 0
+    for _, kind, v in events:
+        if kind == "frame":
+            last = v
+            continue
+        if v in ("typing",) or not last:
+            continue
+        shown = os.path.join(out, "ff", "session%d-frame%d-shown.png" % (ses, last))
+        png = os.path.join(out, "rt-%s.png" % v)
+        if not os.path.exists(shown) or not os.path.exists(png):
+            check(False, "stale tiles: %s or %s missing" % (shown, png))
+            continue
+        a = Image.open(png).convert("RGB").crop((IN[0], IN[1], IN[0] + vw, IN[1] + vh))
+        b = Image.open(shown).convert("RGB")
+        pa, pb = a.load(), b.load()
+        tiles, bad = set(), 0
+        for y in range(vh):
+            for x in range(vw):
+                p, q = pa[x, y], pb[x, y]
+                if max(abs(p[0] - q[0]), abs(p[1] - q[1]), abs(p[2] - q[2])) > 2:
+                    bad += 1
+                    tiles.add((x // 16, y // 16))
+        check(not tiles, "the %s picture is exactly the server's frame %d (%d pixels in %d tiles off)" % (v, last, bad, len(tiles)))
+        done += 1
+    check(done >= least, "the dumps compared with the server's frames: %d" % done)
+
+
+def checks(out, serial_path, server_log):
+    log = open(serial_path, errors="replace").read()
+    srv = open(server_log, errors="replace").read() if os.path.exists(server_log) else ""
+    check("zenith-web-remote: hello to pc" in log, "zenith-web handed the page to zenith-web-remote (render every)")
+    m = re.search(r"zenith-web-remote: server pc \([^)]*\): round trip ([\d.]+) ms", log)
+    check(bool(m), "the server pinged (%s ms round trip, an emulator's)" % (m.group(1) if m else "?"))
+    check("zenith-web-remote: welcome: session" in log, "the server took the token")
+    check(near(pixel(out, "first", *BG1), (0xfd, 0xfd, 0xf8)), "the first page shown (its background)")
+    check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/index\.html "typed: hello amiga"', log) is not None,
+          "typing reached the page's field (its script set the title)")
+    check("zenith-web-remote: field" in log and "typed here" in log, "the field was typed here (local)")
+    check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/second\.html "Second page"', log) is not None,
+          "a click followed the link")
+    check(near(pixel(out, "second", *BG1), (0xff, 0xff, 0xff)) and near(pixel(out, "second", *DIM2), (0x77, 0x77, 0x84)),
+          "the second page shown, its dialog faded in over the dimmed page")
+    stale_check(out, log)
+    check(re.search(r"zenith-web-remote: handing http://127\.0\.0\.1:\d+/second\.html to /bin/zenith-web", log) is not None,
+          "F7 handed the page back to zenith-web")
+    check(re.search(r"zenith-web: url http://127\.0\.0\.1:\d+/second\.html", log) is not None,
+          "zenith-web showed it natively (-R)")
+    times = [int(t) for t in re.findall(r"zenith-web-remote: frame \d+ shown in (\d+) ms", log)]
+    check(bool(times), "frames shown: %d" % len(times))
+    frames = [(int(a), int(b)) for a, b in re.findall(r"session \d+: frame (\d+): \d+ messages, (\d+) bytes", srv)]
+    if times:
+        print("FIGURES frames shown (FS-UAE 68020, an emulator's): first %d ms, median %d ms, most %d ms" %
+              (times[0], sorted(times)[len(times) // 2], max(times)))
+    if frames:
+        print("FIGURES bytes a frame: first %d, all %d in %d frames" % (frames[0][1], sum(b for _, b in frames), len(frames)))
+    site = os.path.join(out, "rs-serial-all.txt")
+    if os.path.exists(site):                     # (RT_SITE: the live site's picture, exactly the server's frame)
+        stale_check(out, open(site, errors="replace").read(), 1)
+    chip = os.path.join(out, "rc-serial-all.txt")
+    if os.path.exists(chip):                     # (RT_CHIP: the chipset's screen, mode 1)
+        cl = open(chip, errors="replace").read()
+        check("hello to pc: view" in cl and "mode 1 (16 pens)" in cl, "the chipset's screen: mode 1 with its 16 pens")
+        ct = re.findall(r"zenith-web-remote: frame \d+ shown in (\d+) ms", cl)
+        check(bool(ct), "the chipset's screen: the page shown (%s ms, an emulator's, 4 MB of fast RAM)" % ",".join(ct))
+    rx = re.search(r"zenith-web-remote: received (\d+) bytes", log)
+    if rx:
+        print("FIGURES the viewer received %s bytes in all" % rx.group(1))
+    return fails
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "script":
+        script(sys.argv[2])
+    elif sys.argv[1] == "serial":
+        serial()
+    elif sys.argv[1] == "chipscript":
+        chipscript(sys.argv[2])
+    elif sys.argv[1] == "chipserial":
+        chipserial()
+    elif sys.argv[1] == "sitescript":
+        sitescript(sys.argv[2])
+    elif sys.argv[1] == "siteserial":
+        siteserial()
+    elif sys.argv[1] == "check":
+        sys.exit(1 if checks(sys.argv[2], sys.argv[3], sys.argv[4]) else 0)

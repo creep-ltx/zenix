@@ -35,6 +35,14 @@ int main(int argc, char **argv)
           d.cache_kb == 1024, "the numbers' defaults");
     check(!d.javascript && d.https_first && !d.download_ask && d.popups && d.referer && !d.cookies_session &&
           d.pictures && d.animations && !d.adverts_block && d.logins_save && d.logins_fill_auto, "the yes/no defaults");
+    check(d.render == ZR_NATIVE && d.render_pick == 0 && d.render_colours == 0 && d.render_dither && d.render_zoom == 100 &&
+          d.render_rate == 5 && d.render_typing == 0, "(D119) the rendering defaults");
+    {
+        struct zset t = d;
+        char v[16];
+        check(zset_parse(&t, "render every\nrender-typing page") == 0 && t.render == ZR_EVERY && t.render_typing == 1 &&
+              zset_value(&t, "render", v, sizeof v) == 0 && !strcmp(v, "every"), "(D119) a three-word setting read and written");
+    }
     check(!strcmp(d.home, "about:welcome") && !strcmp(d.font_mono, "go-mono") && !strcmp(d.downloads, "~/Downloads") &&
           !strcmp(d.language, "en") && strstr(d.search, "%s"), "the texts' defaults");
     for (int i = 0; i < zset_count(); i++) {
@@ -61,6 +69,11 @@ int main(int argc, char **argv)
         { "downloads /tmp/dl", 1 }, { "downloads ~/Down loads", 1 }, { "downloads relative", 0 },
         { "font-sans dejavu-sans", 1 }, { "font-sans ../../etc/passwd", 0 }, { "font-sans DejaVuSans", 1 }, { "font-sans a.b", 0 },
         { "language sv, en;q=0.5", 1 }, { "language sv\x01", 0 },
+        /* (D119) */
+        { "render every", 1 }, { "render sites", 1 }, { "render remote", 0 }, { "render-pick order", 1 },
+        { "render-pick slowest", 0 }, { "render-colours 16", 1 }, { "render-colours 1", 0 }, { "render-colours 257", 0 },
+        { "render-dither no", 1 }, { "render-zoom 50", 1 }, { "render-zoom 29", 0 }, { "render-zoom 301", 0 },
+        { "render-rate 0", 1 }, { "render-rate 26", 0 }, { "render-typing page", 1 }, { "render-typing both", 0 },
     };
     for (unsigned i = 0; i < sizeof L / sizeof L[0]; i++) {
         struct zset t = d;
@@ -116,6 +129,39 @@ int main(int argc, char **argv)
     check(zset_search_url(&s, "abc", out, 40) == -E2BIG, "a search address too long said");
     check(zset_downloads(&s, out, sizeof out) == 0 && !strcmp(out + strlen(argv[1]), "/Downloads") &&
           !strncmp(out, argv[1], strlen(argv[1])), "~/Downloads in the home");
+    /* (D119) the render servers and the sites */
+    {
+        struct zsrv v[ZSRV_MAX], w[3];
+        int open = 0;
+        check(zset_servers(v, ZSRV_MAX, &open) == 0, "(D119) no server list: none");
+        memset(w, 0, sizeof w);
+        strcpy(w[0].name, "pc"); strcpy(w[0].host, "192.0.2.5"); strcpy(w[0].token, "abc"); w[0].port = ZSRV_PORT;
+        strcpy(w[1].name, "nas"); strcpy(w[1].host, "nas.example"); strcpy(w[1].token, "x-y"); w[1].port = 9000;
+        check(zset_servers_write(w, 2) == 0 && zset_servers(v, ZSRV_MAX, &open) == 2 && !open &&
+              !strcmp(v[0].host, "192.0.2.5") && v[0].port == ZSRV_PORT && v[1].port == 9000 &&
+              !strcmp(v[1].token, "x-y") && !strcmp(v[1].name, "nas"), "(D119) the server list written and read (mode 600)");
+        snprintf(p, sizeof p, "%s/.config/zenith-web/render-servers", argv[1]);
+        f = fopen(p, "w");
+        fputs("# mine\nlone\nbad host-only\nok [::1]:8200 t # a comment\n", f);
+        fclose(f);
+        chmod(p, 0644);
+        check(zset_servers(v, ZSRV_MAX, &open) == 1 && open && !strcmp(v[0].host, "[::1]") && v[0].port == 8200 &&
+              !strcmp(v[0].token, "t"), "(D119) short lines skipped, a comment after, a readable file said");
+        check(zset_host("https://user@WWW.Example.com:8080/a?b", out, sizeof out) == 15 && !strcmp(out, "www.example.com"),
+              "(D119) a host from an address");
+        check(!zset_site_listed("https://www.example.com/"), "(D119) no site list: not listed");
+        check(zset_site_set("https://example.com/x", 1) == 0 && zset_site_listed("https://www.example.com/") &&
+              zset_site_listed("http://example.com") && !zset_site_listed("https://badexample.com/"),
+              "(D119) a site listed covers the names under it, not others");
+        check(zset_site_set("https://news.example.com/", 1) == 0 && zset_site_set("https://other.org/", 1) == 0 &&
+              zset_site_set("https://other.org/", 1) == 0, "(D119) more sites, one twice");
+        snprintf(p, sizeof p, "%s/.config/zenith-web/render-sites", argv[1]);
+        const char *t = readf(p);
+        check(t && strstr(t, "example.com\n") && strstr(t, "other.org\n") && !strstr(strstr(t, "other.org\n") + 1, "other.org"),
+              "(D119) the list's file");
+        check(zset_site_set("https://a.news.example.com/", 0) == 0 && !zset_site_listed("https://www.example.com/") &&
+              zset_site_listed("https://other.org/"), "(D119) removing a site removes the lines that cover it");
+    }
     printf("zset-test: %d checks passed, %d failed\n", passes, fails);
     return fails != 0;
 }
