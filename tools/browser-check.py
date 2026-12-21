@@ -417,7 +417,10 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
     check(titles.count("Zenix browser test") >= 2, "the first page again after Back")
     done = [l for l in v if "zenith-web: done " in l]
     check(len(done) >= 5, "%d pages done (5 expected: local, index, page two, back, HTTPS)" % len(done))
-    check(not any("fetch " in l for l in v), "no fetch failed" + "".join("\n  " + l for l in v if "fetch " in l))
+    # (D117: -v also says each fetch's start, end and state; a failure is any other fetch line)
+    ff = [l for l in v if "fetch " in l and not re.search(r": (started|done, \d+ bytes in \d+ ms|\w[\w ]* for \d+ s)$|"
+                                                           r"fetches waiting to start: ", l.strip())]
+    check(not ff, "no fetch failed" + "".join("\n  " + l for l in ff))
     mem = [l for l in v if "zenith-web: memory " in l]
     for l in mem:
         print("  " + l.strip())
