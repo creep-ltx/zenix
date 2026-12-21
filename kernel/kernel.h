@@ -1294,8 +1294,8 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define FPUI_NEEDSP 0x200    /* a real 68040/060 whose FPSP part is not loaded yet */
 /* DESIGN D121 (docs/d121-time.md 4): the battery clock now. rtc(op, t) */
 #define SYS_rtc        105
-#define RTC_READ        0    /* -> its digits as seconds since 1970 (what they say, any zone), any process; -ENODEV none */
-#define RTC_WRITE       1    /* root: its digits set to t (seconds since 1970) -> 0, -ENODEV none, -EINVAL before 1978 */
+#define RTC_READ        0    /* a2 a struct urtc (rtcdigits.h) filled: the digits now, the hour form, the chip; any process */
+#define RTC_WRITE       1    /* root: a2's digits written (each masked to 4 bits) -> 0; both -ENODEV without a clock */
 extern struct proc *fpu_owner;                  /* proc.c: whose registers the FPU holds (interrupts masked) */
 extern u8 fpu_kind, fpu_eager, fpu_sp, dfp_now;
 void fpu_init(const struct bootinfo *bi);       /* proc.c, at boot */

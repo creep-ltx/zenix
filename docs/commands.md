@@ -1,6 +1,6 @@
 # Command reference
 
-Zenix has 183 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
+Zenix has 184 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
 page in `docs/man/NAME.txt`; a few more pages are for names that start the same program (`gunzip`, `zcat`, `chgrp`,
 `more`, `pkill`, `ifup`, `ifdown`, `unlzx`). The pages use the exact format that Zenix's own `man` reads (plain text of at most 78 columns, a
 `NAME(section)` header, `NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `EXIT STATUS`, `SEE ALSO`); the
@@ -103,7 +103,7 @@ spot-checked against the code that day.
 | Command | Summary |
 |---|---|
 | [sh](man/sh.txt) | the shell |
-| [ps](man/ps.txt), [dmesg](man/dmesg.txt), [conmirror](man/conmirror.txt), [beep](man/beep.txt), [play](man/play.txt), [modplay](man/modplay.txt), [lsusb](man/lsusb.txt), [input](man/input.txt), [free](man/free.txt), [uptime](man/uptime.txt), [uname](man/uname.txt), [date](man/date.txt), [sleep](man/sleep.txt) | system state and time |
+| [ps](man/ps.txt), [dmesg](man/dmesg.txt), [conmirror](man/conmirror.txt), [beep](man/beep.txt), [play](man/play.txt), [modplay](man/modplay.txt), [lsusb](man/lsusb.txt), [input](man/input.txt), [free](man/free.txt), [uptime](man/uptime.txt), [uname](man/uname.txt), [date](man/date.txt), [hwclock](man/hwclock.txt), [sleep](man/sleep.txt) | system state and time; hwclock the battery clock (local time or UTC, DESIGN D121) |
 | [nice](man/nice.txt), [renice](man/renice.txt) | run a command at a priority, change a running one's |
 | [kill](man/kill.txt), [pgrep](man/pgrep.txt) ([pkill](man/pkill.txt)), [time](man/time.txt), [timeout](man/timeout.txt), [watch](man/watch.txt), [cal](man/cal.txt), [mktemp](man/mktemp.txt), [realpath](man/realpath.txt) | processes, timing, calendar, temporary files, real paths |
 | [env](man/env.txt), [printenv](man/printenv.txt), [which](man/which.txt), [whoami](man/whoami.txt), [id](man/id.txt), [hostname](man/hostname.txt), [clear](man/clear.txt), [true](man/true.txt), [false](man/false.txt) | small utilities |
@@ -185,7 +185,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 
 ## Run on AmigaOS, not on Zenix
 [zenixboot](man/zenixboot.txt) starts Zenix from files on a hard disk, CF or SD card partition, so that no floppy is
-needed (not one of the 183 programs: it is an AmigaOS program on the AmigaDOS boot partition).
+needed (not one of the 184 programs: it is an AmigaOS program on the AmigaDOS boot partition).
 [bootmenu](man/bootmenu.txt) is the boot menu of a disk with AmigaOS and Zenix on it (the SD card of
 `tools/mkdualcard.sh`): it boots a chosen AmigaOS partition or runs zenixboot.
 
