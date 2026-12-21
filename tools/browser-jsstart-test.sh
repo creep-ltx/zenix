@@ -13,14 +13,15 @@
 # the standard one on the 020: D120), the welcome page done (its height), its runtime made, the page's script context
 # made (runtime.js run: the JavaScript heap at least 200 KB when the page is done; the PiStorm hung while making it),
 # and the program ended by Ctrl+Q.
-# usage: tools/browser-jsstart-test.sh [020|040]   (both without; ZENIX_SERIAL, ZENIX_OUT, ZENIX_FAST as other tests)
+# usage: tools/browser-jsstart-test.sh [020|881|040]   (all three without; 881: a 68020 with a 68881 (D120: the FPU
+# part); ZENIX_SERIAL, ZENIX_OUT, ZENIX_FAST as other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zjs-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zjsstart.XXXXXX")}; mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-BOOTS=${1:-"020 040"}
+BOOTS=${1:-"020 881 040"}
 Z3=${JS_Z3:-1048576}
 rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
@@ -68,9 +69,11 @@ check $? "QuickJS's hash indexes masked after their right shifts (patch 0007)${b
 for boot in $BOOTS; do
     case "$boot" in
         020) SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384"; CONF=fsuae/a1200-020-fast.fs-uae ;;
+        881) SET="uae_cpu_model=68020;uae_fpu_model=68881;fast_memory=8192;zorro_iii_memory=16384"
+             CONF=fsuae/a1200-020-fast.fs-uae ;;  # (D120: a 68020 with a 68881, the FPU part's machine as fpu-test's)
         040) SET="uae_cpu_model=68040;uae_fpu_model=68040;fast_memory=8192;zorro_iii_memory=$Z3"
              CONF=fsuae/a1200-020-fast.fs-uae ;;  # (no MMU model: as Emu68, which has none; memory protection off)
-        *) echo "usage: tools/browser-jsstart-test.sh [020|040]" >&2; exit 2 ;;
+        *) echo "usage: tools/browser-jsstart-test.sh [020|881|040]" >&2; exit 2 ;;
     esac
     ZENIX_FSUAE_SET="$SET" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$CONF" "$OUT/zj-$boot.fs-uae" || exit 1
     cp "$B/zenix.hdf" "$OUT/zenix-$boot.hdf"
@@ -81,7 +84,7 @@ for boot in $BOOTS; do
     debugfs -R "dump /home/user/zw-welcome.raw $OUT/zw-$boot.raw" "$OUT/zenix-$boot.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$boot.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$boot.raw" 1024 640 4 "$OUT/zj-$boot.png" >/dev/null 2>&1
     grep -a -E 'zenith-web: |^(fast|chip) RAM free|^[A-Z][a-z][a-z] [A-Z][a-z][a-z] .*2026' "$L" | sed "s/^/  [$boot] /" | head -30
-    kind=standard; [ "$boot" = 040 ] && kind=FPU
+    kind=standard; [ "$boot" != 020 ] && kind=FPU
     grep -a -q "zenith-web: js: the $kind part loaded" "$L"; check $? "[$boot] zenith-web-js ran zenith-web -j, which loaded the $kind JavaScript part"
     grep -a -q -E 'zenith-web: done file:///usr/share/zenith-web/welcome.html: [0-9]+x[0-9]{3,}' "$L"
     check $? "[$boot] with no address it drew its welcome page"
