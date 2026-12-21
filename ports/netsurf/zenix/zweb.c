@@ -714,8 +714,8 @@ static void js_reload_shown(void)
 {
     if (G && G->url[0]) on_reload(0);
 }
-/* F6 (javascript_reload): scripts for the site shown the other way round, and the page again. (D120 step 4: the
- * site's line in script-sites; until then this run's -j/-J) */
+/* F6 (javascript_reload): scripts for the site shown the other way round, kept in script-sites (the site's own line
+ * written, or taken away when the setting and the names above it already give that), and the page again */
 static void js_site_toggle(void)
 {
     if (!G) return;
@@ -724,8 +724,15 @@ static void js_site_toggle(void)
         zweb_info(ZTI_WARN, 0, 0, 0, "JavaScript needs the package zenith-web-js (zpkg install zenith-web-js)");
         return;
     }
-    zjs_force = on ? 1 : -1;
-    zweb_log("js: scripts %s for this run", on ? "on" : "off");
+    zjs_force = 0;                      /* (-j/-J gave way: the user chose for this site) */
+    int r = zset_script_site_set(G->url, -1);
+    if (r >= 0 && zjs_wanted(G->url) != on)
+        r = zset_script_site_set(G->url, on);
+    if (r < 0) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The site list could not be saved: %s", strerror(-r));
+        return;
+    }
+    zweb_log("js: scripts %s for this site", on ? "on" : "off");
     menus();
     js_reload_shown();
 }

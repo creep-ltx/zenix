@@ -31,9 +31,11 @@ DESCRIPTION
               zenith-web-js is not installed; the line below says
               whether its FPU build runs and which of the browser's
               keys, from its keys file, turn scripts on for a site
-              and always), how long a script may run, the scripts' memory
-              (Auto, 4, 16, 32 or 64 MB),
-              whether pages may open new tabs (pop-ups)
+              and always), how long a script may run, the scripts'
+              memory (Auto, 4, 16, 32 or 64 MB), whether pages may open
+              new tabs (pop-ups), keeping full script source, and how
+              many sites have a scripts rule of their own (F6 in the
+              browser, script-sites) with "Forget them"
     Privacy   cookies kept or only until the browser closes, Clear the
               history, the cookies or the cache (asked first; only when
               the browser opened the window: it holds them), the memory

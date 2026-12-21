@@ -34,8 +34,9 @@ DESCRIPTION
     standard one). A page that a script changes is laid out and drawn
     again. JavaScript is meant for bigger machines (a 68060, the
     PiStorm): a 68020 runs small scripts, but big ones take minutes.
-    The JavaScript menu, or F6, turns scripts on or off for this run
-    for the page's site and loads the page again; "Always use
+    The JavaScript menu ("Scripts on this site"), or F6, turns scripts
+    on or off for the page's site, kept in script-sites, and loads the
+    page again; "Always use
     JavaScript" (Shift+F6) is the setting, kept, and the page shown is
     loaded again. Without the package the bar says it is needed. A
     script that has run longer than script-time (10 s; the time it
@@ -253,6 +254,11 @@ FILES
     ~/.config/zenith-web/render-sites  the sites rendered externally,
                                     a host a line (example.com covers
                                     every name under it)
+    ~/.config/zenith-web/script-sites  the sites whose scripts run or
+                                    not whatever javascript says,
+                                    HOST yes|no lines (a line covers
+                                    the names under it, the longest
+                                    wins; written by F6)
     ~/.config/zenith-web/logins-never  the sites whose logins are never
                                     asked about, HOST:PORT a line
                                     (mode 600)

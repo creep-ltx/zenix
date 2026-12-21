@@ -525,3 +525,87 @@ int zset_site_set(const char *url, int on)
     free(out);
     return e;
 }
+
+/* ---- (D120, docs/d120-js-module.md 4) scripts per site: ~/.config/zenith-web/script-sites, `HOST yes|no` lines
+ * (# comments); a line covers its host and every name under it, the longest covering host wins ---- */
+#define SCRIPT_SITES "script-sites"
+
+int zset_script_site(const char *url)
+{
+    char host[100], p[ZSET_STRMAX + 64], w[100], v[8];
+    int hn = zset_host(url, host, sizeof host), e, best = -1, bestl = -1;
+    if (!hn || zset_path(SCRIPT_SITES, p, sizeof p, 0) < 0) return -1;
+    char *t = slurp(p, &e);
+    if (!t) return -1;
+    for (const char *l = t; *l; ) {
+        const char *end = strchr(l, '\n');
+        if (*l != '#' && covers(l, host, hn)) {
+            const char *q = next_word(l, w, sizeof w);
+            next_word(q, v, sizeof v);
+            int wl = (int)strlen(w), val = !strcmp(v, "yes") ? 1 : !strcmp(v, "no") ? 0 : -1;
+            if (val >= 0 && wl > bestl) { best = val; bestl = wl; }
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return best;
+}
+
+int zset_script_site_set(const char *url, int v)
+{
+    char host[100], p[ZSET_STRMAX + 64], w[100];
+    int hn = zset_host(url, host, sizeof host), e;
+    if (!hn || v < -1 || v > 1) return -EINVAL;
+    if ((e = zset_path(SCRIPT_SITES, p, sizeof p, 0)) < 0) return e;
+    char *t = slurp(p, &e);
+    if (!t && e) return e;
+    char *out = malloc(ZSET_FILEMAX + 128);
+    if (!out) { free(t); return -ENOMEM; }
+    int o = 0;
+    for (const char *l = t ? t : ""; *l; ) {      /* every line kept but this host's own */
+        const char *end = strchr(l, '\n');
+        int n = end ? (int)(end - l) : (int)strlen(l);
+        next_word(l, w, sizeof w);
+        for (char *c = w; *c; c++) if (*c >= 'A' && *c <= 'Z') *c = (char)(*c + 32);
+        int own = *l != '#' && !strcmp(w, host);
+        if (!own) {
+            if (o + n + 1 >= ZSET_FILEMAX) { free(t); free(out); return -EFBIG; }
+            memcpy(out + o, l, (size_t)n); out[o + n] = '\n'; o += n + 1;
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    if (v >= 0) {
+        if (!o) o = snprintf(out, 120, "# the sites whose scripts run (yes) or not (no), whatever javascript says "
+                             "(docs/man/zenith-web.txt)\n");
+        if (o + hn + 6 >= ZSET_FILEMAX) { free(out); return -EFBIG; }
+        o += snprintf(out + o, (size_t)(ZSET_FILEMAX + 128 - o), "%s %s\n", host, v ? "yes" : "no");
+    }
+    e = write_file(SCRIPT_SITES, out, o);
+    free(out);
+    return e;
+}
+
+int zset_script_sites(char (*hosts)[100], int *vals, int max)
+{
+    char p[ZSET_STRMAX + 64], v[8];
+    int e, n = 0;
+    if (zset_path(SCRIPT_SITES, p, sizeof p, 0) < 0) return 0;
+    char *t = slurp(p, &e);
+    if (!t) return e == -ENOENT ? 0 : e;
+    for (const char *l = t; *l && n < max; ) {
+        const char *end = strchr(l, '\n');
+        if (*l != '#') {
+            const char *q = next_word(l, hosts[n], 100);
+            next_word(q, v, sizeof v);
+            int val = !strcmp(v, "yes") ? 1 : !strcmp(v, "no") ? 0 : -1;
+            if (hosts[n][0] && val >= 0) vals[n++] = val;
+        }
+        if (!end) break;
+        l = end + 1;
+    }
+    free(t);
+    return n;
+}

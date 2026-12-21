@@ -419,6 +419,35 @@ static struct zt_w *page_pages(void)
 void zweb_js_keys(char *out, int room);    /* (D120, zoptkeys.c) the browser's keys for JavaScript, as its keys file binds them */
 #define JS_SOFT "/lib/zenith-web/js"           /* (D120: zenith-web's JavaScript part, zjsmod.h) */
 #define JS_FPU "/usr/lib/fpu/zenith-web/js"
+/* (D120) the sites with their own scripts rule (~/.config/zenith-web/script-sites, written by the browser's F6):
+ * how many, and Forget them (the file removed; the browser asks the file at every page) */
+static char ss_text[80];
+static int ss_n;
+static struct zt_w *ss_label, *ss_forget;
+static void sites_text_set(void)
+{
+    static char hs[64][100];
+    static int vs[64];
+    ss_n = zset_script_sites(hs, vs, 64);
+    if (ss_n < 0) ss_n = 0;
+    int on = 0;
+    for (int i = 0; i < ss_n; i++) on += vs[i];
+    if (!ss_n) snprintf(ss_text, sizeof ss_text, "No site has a rule of its own");
+    else snprintf(ss_text, sizeof ss_text, "%d site%s with a rule of their own (%d with scripts)", ss_n,
+                  ss_n == 1 ? "" : "s", on);
+}
+static void on_forget_sites(struct zt_w *w)
+{
+    (void)w;
+    char p[ZSET_STRMAX + 64];
+    if (zset_path("script-sites", p, sizeof p, 0) == 0) sys_unlink(p);
+    say(PROG ": the sites' scripts rules forgotten");
+    tell("settings");
+    sites_text_set();
+    zt_settext(ss_label, ss_text);
+    zt_enable(ss_forget, 0);
+    zt_relayout(W);
+}
 static struct zt_w *page_scripts(void)
 {
     struct zt_w *p = zt_vbox(), *r;
@@ -440,9 +469,15 @@ static struct zt_w *page_scripts(void)
     r = row(p, "Scripts' memory");
     segment(r, 2, "script-memory");
     r = row(p, "");
-    check(r, 2, "popups", "Pages may open new tabs (pop-ups)");
-    r = row(p, "");                     /* (D116: off, a function's source over 256 bytes is not kept: memory) */
-    check(r, 2, "script-source", "Keep full script source");
+    check(r, 2, "popups", "Pop-ups (new tabs)");
+    check(r, 2, "script-source", "Keep full script source");   /* (D116: off, a source over 256 bytes is not kept) */
+    r = row(p, "");                     /* (D120) the sites with a rule of their own (F6 in the browser) */
+    sites_text_set();
+    ss_label = zt_add(r, zt_label(ss_text));
+    ss_label->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_add(r, zt_space());
+    name_w("forgetsites", ss_forget = zt_add(r, zt_button("Forget them", on_forget_sites)));
+    if (!ss_n) zt_enable(ss_forget, 0);
     return p;
 }
 

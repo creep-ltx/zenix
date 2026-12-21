@@ -3,7 +3,7 @@
  * place of upstream's javascript/none (which they behave as until the part is loaded), the rule whether a page runs
  * scripts, and the part's loading.
  *  - The rule (html_scripting_hook, Zenix patch 0041) is asked when a page's HTML content is made: -j/-J for this run,
- *    else the setting javascript (and, D120 step 4, the site's line in script-sites). A page that may run scripts
+ *    else the site's line in script-sites (zset.c), else the setting javascript. A page that may run scripts
  *    loads the part first; a part that cannot be loaded (not installed, made for another build, too little memory)
  *    is said once in the bar and the page goes on without scripts.
  *  - The part: /usr/lib/fpu/zenith-web/js where the kernel keeps an FPU for processes (fpu(FPU_INFO), not
@@ -67,8 +67,8 @@ bool zjs_wanted(const char *url)
 {
     if (zjs_force)
         return zjs_force > 0;
-    (void)url;
-    return zweb_set.javascript;
+    int r = url ? zset_script_site(url) : -1;     /* (the site's line in script-sites wins over the setting) */
+    return r >= 0 ? r : zweb_set.javascript;
 }
 
 /* the FPU build where this process may use the FPU (D105 9: the chooser zweb.c had) */

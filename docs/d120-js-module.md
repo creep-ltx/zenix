@@ -305,9 +305,12 @@ About 20 hours.
 
 ## 14. As built (2026-12-21)
 
-Steps 1-3 and 5 are built (commits from `0ea62798` on); step 4's site rules wait for D119 (its `render-sites` list
-and `zset_host` are the same kind of list and will be shared, not copied). Until then F6 turns scripts on or off for
-every site for the rest of the run (`zjs_force`), and Shift+F6 is the setting.
+All steps are built (commits from `0ea62798` on). Step 4 after D119 reached main: `script-sites` is read and written by
+zset.c next to D119's `render-sites` (the same host and covering rules, `zset_host`); F6 writes the site's own line
+(or takes it away when the setting and the names above it already give that), the menu ticks "Scripts on this site"
+from the rule, and the options window's Scripts tab says how many sites have a rule ("Forget them" removes the file).
+A list with Remove, as the Logins tab, does not fit: the kit's table is six rows at least and the tab has six rows at
+640 x 256, so pop-ups and script source share a row and the count takes the freed one.
 
 - **Files:** `zenix/zjsmod.c` and `zjsmod.h` (the stand-ins and the table), `zjspart.c` (the entry), `zjsabi.c` (the
   float shim), `zanim.c` and `zanim.h` (css.c's animations), `zwebjs.c` (the stub), `zwebkeys.h` (zenith-web's

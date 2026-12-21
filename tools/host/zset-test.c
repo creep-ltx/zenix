@@ -161,6 +161,26 @@ int main(int argc, char **argv)
               "(D119) the list's file");
         check(zset_site_set("https://a.news.example.com/", 0) == 0 && !zset_site_listed("https://www.example.com/") &&
               zset_site_listed("https://other.org/"), "(D119) removing a site removes the lines that cover it");
+        /* (D120) scripts per site: script-sites, HOST yes|no, the longest covering host wins */
+        check(zset_script_site("https://www.example.com/") == -1, "(D120) no script-sites: no rule");
+        check(zset_script_site_set("https://example.com/", 1) == 0 && zset_script_site("https://www.example.com/a") == 1 &&
+              zset_script_site("http://example.com") == 1 && zset_script_site("https://badexample.com/") == -1,
+              "(D120) a site's yes covers the names under it, not others");
+        check(zset_script_site_set("https://ads.example.com/", 0) == 0 && zset_script_site("https://x.ads.example.com/") == 0 &&
+              zset_script_site("https://www.example.com/") == 1, "(D120) a longer name's no wins under it");
+        check(zset_script_site_set("https://ADS.example.com:8080/", 1) == 0 && zset_script_site("https://ads.example.com/") == 1,
+              "(D120) the host's own line replaced (case and port aside)");
+        snprintf(p, sizeof p, "%s/.config/zenith-web/script-sites", argv[1]);
+        t = readf(p);
+        check(t && strstr(t, "example.com yes\n") && strstr(t, "ads.example.com yes\n") && !strstr(t, " no\n") &&
+              t[0] == '#', "(D120) the file: a comment, one line a host");
+        char hs[8][100];
+        int vs[8];
+        check(zset_script_sites(hs, vs, 8) == 2 && !strcmp(hs[0], "example.com") && vs[0] == 1, "(D120) the list read");
+        check(zset_script_site_set("https://ads.example.com/", -1) == 0 && zset_script_site("https://ads.example.com/") == 1 &&
+              zset_script_sites(hs, vs, 8) == 1, "(D120) a line removed: the name above it rules again");
+        check(zset_script_site_set("https://", 1) == -EINVAL && zset_script_site_set("https://a.b/", 2) == -EINVAL,
+              "(D120) no host, a wrong value refused");
     }
     printf("zset-test: %d checks passed, %d failed\n", passes, fails);
     return fails != 0;

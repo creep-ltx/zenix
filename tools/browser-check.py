@@ -595,7 +595,8 @@ def jschecks(out, lines, req, serial_text):
           has(j, "zenith-web: bar A script ran over 10 s"), "the runaway loop stopped by the time limit, the bar said so")
     check(any("js: a script stopped after" in l and "(Esc)" in l for l in j), "a runaway loop stopped by Esc")
     check(has(j, "zenith-web: settings: javascript yes"), "Always use JavaScript turned on (Shift+F6, saved)")
-    check(has(j, "zenith-web: js: scripts off for this run"), "F6 on a page with scripts: scripts off for its site, the page again")
+    check(has(v, "zenith-web: js: scripts on for this site") and has(j, "zenith-web: js: scripts off for this site"),
+          "F6: scripts on, later off, for the test site (script-sites), the page again each time")
     check(len(starts) >= 2 and any(" part /lib/zenith-web/js loaded at " in l for l in v[starts[1]:]) and
           any(l.startswith("zenith-web: done file:///usr/share/zenith-web/welcome.html: ") and "JavaScript " in l
               for l in v[starts[1]:]),

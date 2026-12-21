@@ -73,6 +73,13 @@ int zset_host(const char *url, char *out, int room);
 int zset_site_listed(const char *url);
 /* the address's host added to (on) or removed from (off: also the lines that cover it) the list -> 0, -errno */
 int zset_site_set(const char *url, int on);
+/* (D120, docs/d120-js-module.md 4) scripts per site, ~/.config/zenith-web/script-sites (`HOST yes|no` lines, a line
+ * covering every name under it, the longest wins): the rule for an address -> 1 yes, 0 no, -1 no line; */
+int zset_script_site(const char *url);
+/* the address's host's own line written (v 1 yes, 0 no) or removed (v -1; lines of the names above it stay) -> 0,
+ * -errno; and the list read (at most max lines) -> how many, -errno */
+int zset_script_site_set(const char *url, int v);
+int zset_script_sites(char (*hosts)[100], int *vals, int max);
 
 /* the number of settings and the name of the i-th (for -v and the tests) */
 int zset_count(void);
