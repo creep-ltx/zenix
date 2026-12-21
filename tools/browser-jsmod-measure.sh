@@ -62,7 +62,7 @@ import importlib.util, sys
 spec = importlib.util.spec_from_file_location("bc", "tools/browser-check.py"); bc = importlib.util.module_from_spec(spec)
 sys.argv = ["browser-check.py"]; spec.loader.exec_module(bc)
 s = ["wait zenix:/# 150", "sleep 2"] + bc.send("sh /root/zw/setup.sh") + ["wait setup-done 120"]
-s += bc.send("/bin/ztgallery -fb %dx%dx4 -s /root/zw/s.txt" % (bc.W, bc.H)) + ["wait zenith: leaving 5000", "sleep 8"]
+s += bc.send("/bin/ztgallery -fb %dx%dx4 -s /root/zw/s.txt" % (bc.W, bc.H)) + ["wait zenith: leaving 5000", "sleep 8", "shot end"]   # (a shot line: the run lasts until the script ends)
 print("\n".join(s))
 EOP
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" \

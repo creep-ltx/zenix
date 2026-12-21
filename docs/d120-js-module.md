@@ -336,3 +336,34 @@ A list with Remove, as the Logins tab, does not fit: the kit's table is six rows
 
 Memory with JavaScript on, before pages: 1,445 + 877 + 128 (stack) = about 2,450 KB, against 2,316 + 320 = 2,636 KB
 for zenith-web-js (the figures of the FS-UAE runs are in section 15).
+
+## 15. Measured in FS-UAE (an emulated 68020, 8 MB fast + 16 MB Zorro III; emulator figures, no hardware claim)
+
+`tools/browser-jsmod-measure.sh` (2026-12-21, against main `2026122102`'s two programs): each run starts a browser with
+js.html from the disk and waits until the page is drawn (its scripts' timer block with JavaScript), then quits.
+
+| run | drawn after (ms) | held at start (KB) | fast RAM free at done (KB) | in use (KB) | JS heap (KB) | part load (ms) |
+|---|---|---|---|---|---|---|
+| before: zenith-web, scripts off | 44,610 (the first start of the boot: the fonts' first drawing) | 1,726 | 13,444 | 326 | | |
+| D120: zenith-web, scripts off | 17,740 | 1,737 | 13,433 | 327 | | |
+| before: zenith-web-js, bytecode not cached | 92,450 | 2,798 | 10,917 | 1,440 | 964 | |
+| before: zenith-web-js, cached | 36,050 | 2,798 | 10,917 | 1,199 | 722 | |
+| D120: zenith-web -j, cached | 36,970 | 1,737 | 11,680 | 2,074 | 721 | 1,619 |
+
+- **JavaScript off:** 11 KB less free memory than before (the program's growth), nothing of QuickJS loaded (browser-test
+  checks it: no part read, no JavaScript figure in the memory lines).
+- **JavaScript on:** 763 KB more free memory than with zenith-web-js on the same page (the 128 KB stack instead of 320,
+  SVG as its part, no second copy of NetSurf's core), and 0.9 s slower to the drawn page (the part's 1.6 s read and
+  placing, against a smaller program to start). The script engine's own heap is the same (721 / 722 KB).
+- The run "zenith-web -j with no bytecode cached" came out identical to the cached one: the cache (shared by both
+  builds: the same QuickJS and runtime.js) was not removed by the script's `rm` step. The first page with scripts of a
+  boot (browser-jsstart-test, welcome.html) took 127 s with runtime.js compiled, as before.
+- FS-UAE 68020 + 68881 (browser-jsstart-test 881): the FPU part chosen and loaded in 1,582 ms; the welcome page's
+  runtime made.
+- The deepest stack use on the script pages of browser-test: 16,888 bytes of 128 KB.
+
+**Tests (2026-12-21):** browser-host-test 183 PASS; zset-host-test 171 checks, zpart-host-test 13, zrdec-host-test and
+render-host-test PASS; browser-test ZWEB_ONLY=js 52 PASS (JavaScript off: the part never loaded; F6: loaded
+mid-session, once, the scripts ran; the site rules; the setting at the next start); webopt-test 22, weblogin-test 13,
+browser-anim-test 3, browser-jsstart-test 020 and 881 PASS. render-test and the jsstart test's 040 boot fail on main as
+well (the render server never answers; the 040 boot's IDE disk stops answering): not D120's, the main session's list.
