@@ -1,111 +1,36 @@
 ZENITH-WEB-JS(1)		Zenix manual
 
 NAME
-    zenith-web-js - Zenith Web with JavaScript
+    zenith-web-js - Zenith Web with JavaScript on (the old name)
 
 SYNOPSIS
     zenith-web-js [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
 
 DESCRIPTION
-    The web browser zenith-web(1) with JavaScript (QuickJS-ng), a
-    program of its own in the package zenith-web-js, so that zenith-web
-    stays small. The window, the keys, the options, the files and the
-    settings are zenith-web's; zenith-web(1) describes them all, the
-    JavaScript menu, the time limit and the memory limit of scripts
-    among them.
+    Starts zenith-web -j with the same arguments: the web browser
+    zenith-web(1), running every page's scripts in this run. Before
+    December 2026 zenith-web-js was a second browser with JavaScript
+    built in; JavaScript is now a part of zenith-web itself, read at the
+    first page that runs scripts (the package zenith-web-js holds that
+    part, /lib/zenith-web/js, and this program). The name is kept for a
+    while for scripts and habits that use it, and will go in a later
+    release: use zenith-web, with its setting javascript, F6 and
+    Shift+F6 (zenith-web(1)), or zenith-web -j.
 
-    It is started by zenith-web: F6 ("Reload with JavaScript"), or at
-    every start while "Always use JavaScript" (Shift+F6) is on. F6 here
-    hands the page back to zenith-web. The toolbar says "JavaScript".
-
-    The package zenith-web-js-fpu holds the same program built for the
-    FPU (/usr/lib/fpu/zenith-web-js). Where the kernel keeps an FPU for
-    processes (a 68881 or 68882, the PiStorm's Emu68), zenith-web starts
-    that build, and zenith-web-js started by name hands over to it at
-    once; numbers in scripts then cost far less. ZENIX_NOFPU=1 in the
-    environment keeps the soft-float build. The FPU build named directly
-    on a machine without such an FPU says "this build needs an FPU" and
-    ends with status 126.
+    It hands its end to the browser: the shell sees the job end when the
+    browser does.
 
 OPTIONS
     As zenith-web(1).
 
 EXIT STATUS
-    As zenith-web(1); 126 when the FPU build cannot run here.
+    As zenith-web(1); 127 when /bin/zenith-web cannot be started.
 
 FILES
-    /bin/zenith-web-js              the program
-    /usr/lib/fpu/zenith-web-js      its FPU build (zenith-web-js-fpu)
+    /bin/zenith-web-js              this program
+    /lib/zenith-web/js              zenith-web's JavaScript part
+    /usr/lib/fpu/zenith-web/js      its FPU build (zenith-web-js-fpu)
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
-    ~/.config/zenith-web/settings   javascript, script-time,
-                                    script-memory (zenith-web(1))
-    ~/.cache/zenith-web/window-N.html  pages a script wrote into a new
-                                    window (N 1 to 8, used in turn)
-
-NOTES
-    The FPU build: DESIGN D105 (docs/d105-fpu.md). A real 68040 or
-    68060 keeps the soft-float build until Motorola's FPSP is loaded by
-    the kernel (a later step). On the PiStorm the cracktro's sound mixer
-    rendered 1.7 to 1.9 times as many frames a second with it (D105
-    section 13).
-
-    Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
-    sizes and the memory). It takes about 0.8 MB more than zenith-web on
-    disk, and each page's scripts about 0.6 MB or more; a React app
-    such as lastguide several MB.
-
-    Canvas 2D (DESIGN D90): paths, fills, strokes, gradients, clips,
-    drawImage, getImageData and putImageData; no text is drawn in a
-    canvas (measureText works). A canvas is at most 2048 x 2048 and
-    4 MB, a page's canvases 8 MB. Typed arrays keep their elements
-    little-endian, as on every other browser's CPU. Web Audio: an
-    AudioContext with ScriptProcessorNode, AudioBufferSourceNode,
-    OscillatorNode and GainNode, played through sndd(8) at 11 kHz,
-    8-bit stereo; no filters, panners or worklets, WAV only for
-    decodeAudioData. The page's sound is rendered ahead, 2 to 8 s,
-    and handed to sndd also while a script runs; animation frames
-    wait while the sound is behind, so a slow machine drops pictures,
-    not sound (a frame is let through when the sound gains nothing).
-    A page that is late with its sound gets longer halves in sndd, up
-    to 1.6 s (with -v: "audio: the page was late"). A 68020 needs more
-    than half its time for the sound of a JavaScript player at 11 kHz:
-    such a page stutters there, and the window keeps answering.
-    No WebGL.
-
-    SVG: inline <svg> elements (also those a script makes, as icon
-    libraries such as Lucide do) and SVG pictures are drawn, through
-    libsvgtiny: paths, shapes and plain colours; "currentColor" is the
-    element's text colour. Not drawn: gradients beyond their first
-    colour, text styles, stroke ends and joins, clip paths, filters.
-    zenith-web draws them the same way (since D111).
-
-    Forms: a form's submit runs its script (an onsubmit property or
-    attribute, a submit listener) before anything is sent; a script that
-    cancels it (preventDefault) sends the form itself, with fetch or
-    XMLHttpRequest, and the cookies it gets back are kept. Return in a
-    field sends nothing while the form's submit button is disabled.
-
-    CSS that NetSurf's engine lacks is rewritten before it is read
-    (DESIGN D90): custom properties and var() (a rule's own and the
-    page's root definitions; not those set on other elements for their
-    children), calc(), min(), max() and clamp() of one unit, gap in flex
-    boxes, and grid as a wrapping row of its items (no placement by
-    grid-column or areas). Not laid out: transforms, sticky positions,
-    a calc() of a percent and a length. zenith-web reads CSS as NetSurf
-    3.11 does.
-
-    New windows and printing: a page a script writes into
-    window.open('', '_blank') (document.write and close) is shown in a
-    new tab; window.open with an address and a target other than _self
-    opens it in a new tab. There is no printing: print() saves the page
-    as ~/Documents/TITLE.html (in ~ when there is no Documents folder;
-    TITLE-1.html and so on when the name is taken, never over a file),
-    and the window's bar says where.
-
-    While a script has run for 2 s, Esc stops it and the window's close
-    gadget stops it and ends the program; other keys and clicks made then
-    are dropped.
 
 SEE ALSO
-    zenith-web(1), sndd(8), docs/d82-browser.md, docs/d90-modern-web.md,
-    docs/d105-fpu.md
+    zenith-web(1), zenith-web-options(1)
