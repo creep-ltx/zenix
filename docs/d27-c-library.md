@@ -983,7 +983,12 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   doubling, it still ran out of regions there, holding 19.7 MB with 1.8 GB free (D85, measured in FS-UAE with 256 MB:
   the trace replayed on the PC needed 16 regions at its peak, so one region held by anything else was too many); and
   on a 24 MB machine with memory short, halving used the regions up in crumbs: 64 KB refused with 3.4 MB free.
-  `zmalloc-host short` models free memory in pieces: 6,342 KB of 8,000 reached, halving alone 5,499.) A chunk wholly
+  `zmalloc-host short` models free memory in pieces: 6,342 KB of 8,000 reached, halving alone 5,499.) A chunk over
+  256 KB takes at most half the memory free, chip and fast (2026-12-21: on calendar-test's 8 MB machine the desktop's
+  server, its regions mostly its own big blocks, made its 14th chunk twice its heap, 1.4 MB of the last 2.1 MB free,
+  all but 156 KB of the chip RAM, for a few KB; the keyring then found no room for its 33 KB buffers and the calendar's
+  password was not kept, and later sudo could not start the calendar. Now 0.95 MB, and the test passes. The "short"
+  model then reaches 6,020 KB of 8,000.) A chunk wholly
   free again (after its quick blocks went back) goes back
   to the kernel, except the first one.
 - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 regions (6 stay for the

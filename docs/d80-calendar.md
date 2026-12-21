@@ -413,6 +413,13 @@ Built as sections 3-8 say; what differs or was found on the way:
   calsync in the terminal, calsync export, the clock pop-up's reader (calday) seeing the new event, the screenshots,
   the image clean (e2fsck). Also passed after the rebase on main: zup-host-test (126), zpkg-test core, docs-check.
 - Screenshots: OUT/zcal-{empty,form,month,editor,month2,week,day,cals,subform,month800,week800,day800}.png.
+- 2026-12-21: calendar-test failed 14 checks on main ("the password could not be kept in the keyring: out of
+  memory", then "sudo: cannot start /bin/zenith-calendar: out of memory"). Not a leak in the calendar, calsync, the
+  keyring or the kernel's freeing at exit: the C library's allocator gave the desktop's server a 1.4 MB chunk (twice
+  its heap, its last regions) of the 2.1 MB left when the calendar's window opened. A chunk over 256 KB now takes at
+  most half the memory free (docs/d27-c-library.md, the allocator); 32 checks pass again. `CAL_MEM=1` adds
+  ztgallery's `mem all` (every process's memory) after each screenshot and during the first sync; with a kernel built
+  `DIAG=-DMEM_MAP` each of those also prints the kernel's whole map with each block's owner.
 
 ### 14.2 What is left
 
