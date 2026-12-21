@@ -1371,5 +1371,17 @@ scripts): sizes 16 -> 61 %.
 
 **Tests**: tools/browser-host-test.sh 184 PASS, none failed (new: <source> void in a <picture> and innerHTML's
 leading <script>, a comment before an @media, <use> of a <symbol> and an <svg>'s default size, a variable set by the
-body's class; the vendored tree equals netsurf-vendor.sh's with patch 0039); tools/browser-render.sh 52 pages.
-FS-UAE on the final build: below.
+body's class; the vendored tree equals netsurf-vendor.sh's with patch 0039); tools/browser-render.sh 52 pages;
+tools/zld-host-test.sh 53 PASS. FS-UAE on the final build (c0f0f101; then the check below): tools/browser-test.sh
+`ZWEB_ONLY=js` 52 PASS, tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS; the whole tools/browser-test.sh
+138 PASS, none failed, after its "no fetch failed" check learnt to pass over -v's new fetch progress lines (the run
+before that change: 137 PASS, that check the one FAIL).
+
+**Sizes** (68k, against round 12's final build): zenith-web 1,308,448 -> 1,314,988 bytes (+6,540: the name
+lookups and fetch states ~2 KB, inline SVG's <use> and sizes ~2 KB, the body-class peek ~1 KB, the innerHTML head
+and parser ~1 KB), zenith-web-js 2,264,796 -> 2,271,800 (+7,004); the symbols font 22,912 -> 24,028 bytes.
+
+**Next round**: prisjakt.nu on the 68020 is no longer stuck but still slow (the 608 KB page took 205 s to arrive
+and parse; its layout and scripts after that): measure where a 68020's time goes now; bohuslaningen.se's scripts
+(24 MB on a 32-bit PC: React's state for the page) against the 68020's cap; QuickJS: compiling nested functions
+before the script's end (the rest of the compile peak).
