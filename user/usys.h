@@ -174,6 +174,13 @@ static inline int sys_settime(u32 t) { return sys3(59, t, 0, 0); }
 static inline int sys_settime_checked(u32 t) { return sys3(59, t, 1, 0); }
 #define CLOCK_RTC 1     /* sys_clockbits: the battery clock set the time at boot */
 #define CLOCK_NET 2     /* sys_clockbits: set this boot from a checked source (sntp) */
+#define CLOCK_LOCAL 4   /* sys_clockbits (D121): the battery clock kept local time; hwclock -s corrected it to UTC */
+/* D121: the battery clock's boot time was local; t is it in UTC (once a boot; -EALREADY after, or once set since) */
+static inline int sys_settime_local(u32 t) { return sys3(59, t, 2, 0); }
+/* D121: the battery clock's digits now as seconds since 1970 (-ENODEV: none found at boot; an older kernel -ENOSYS) */
+static inline int sys_rtc_read(u32 *t) { int r = sys3(105, 0, 0, 0); if (r < 0 && r > -200) return r;   /* (an error; a time past 2038 reads below -200) */ *t = (u32)r; return 0; }
+/* D121, root: the battery clock's digits set to t */
+static inline int sys_rtc_write(u32 t) { return sys3(105, 1, t, 0); }
 /* who set the time this boot: CLOCK_RTC, CLOCK_NET (negative from a kernel before them) */
 static inline int sys_clockbits(void) { return sys3(20, 2, 0, 0); }
 /* D96: microseconds into the current second (0-999,999; an older kernel: -EINVAL); read between two readings of the
