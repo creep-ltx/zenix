@@ -37,7 +37,7 @@ SHOTS = ["local", "index", "page2", "back", "scrolled", "tls", "cookie", "tab2",
          "typed", "posted", "download", "login", "secret", "deep", "bookmarks", "bmopen", "completed", "secret2",
          "history"]
 LOWSHOTS = ["low", "lowjs", "lowjs2"]
-JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "modern-dom", "modern-spa", "canvas", "typed", "report", "report-tab",
+JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "tls-js", "modern-dom", "modern-spa", "canvas", "typed", "report", "report-tab",
            "report-saved", "audio", "loop", "esc", "back",
            "setting", "off"]
 ONLY = os.environ.get("ONLY", "")
@@ -152,7 +152,7 @@ F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
 REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
 
-def jspart(hp):
+def jspart(hp, sp):
     """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place). A 68020's
     times vary (the first page with JavaScript compiles runtime.js): the steps wait for what the pages draw
     (ztgallery waitpixel: the page's own colours at known places of the screen)"""
@@ -170,6 +170,9 @@ def jspart(hp):
     s += ["sleep 3000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND] + until(300, PAGEBG, "c0c080")
     s += ["sleep 3000"] + jsdump("sent")
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
+    # (D117) an HTTPS page with the JavaScript part loaded: the name looked up without blocking, the TLS helper's
+    # pipe read without blocking (the 68020's stall on prisjakt.nu, d94-render.md section 24)
+    s += go("https://rsa.test:%s/tls.html" % sp, 1000) + ["sleep 15000"] + jsdump("tls-js")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
     # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
     # (each its own green, spa.html's data-ok: the spa page's wait for dom-basics' green ended at once, and the next
@@ -252,7 +255,7 @@ def script(hp, sp):
         print("\n".join(s))
         return
     if ONLY == "js":
-        s = ["session", "sleep 1500", "sessionuid 1000"] + jspart(hp)
+        s = ["session", "sleep 1500", "sessionuid 1000"] + jspart(hp, sp)
         s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
         print("\n".join(s))
         return
@@ -298,7 +301,7 @@ def script(hp, sp):
     s += go(h + "secret.html", 6000) + dump("secret2")
     s += ctrl("h", 1500) + dump("history") + [ESC, "sleep 500"]
     s += ctrl("q", 2500)
-    s += jspart(hp)
+    s += jspart(hp, sp)
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]     # the Zenith menu: Log out
     print("\n".join(s))
 
@@ -569,6 +572,10 @@ def jschecks(out, lines, req, serial_text):
     check(not any(r.startswith("http GET /get.html?js=ab ") for r in req), "the short name never reached the server")
     check(has(j, "zenith-web: done http://rsa.test:") and any("/jsheavy.html: " in l and " done " in " " + l for l in j),
           "the script-heavy page done")
+    check(any(l.startswith("zenith-web: fetch https://rsa.test:") and l.rstrip().endswith("/tls.html: started") for l in j)
+          and any(l.startswith("zenith-web: fetch https://rsa.test:") and "/tls.html: done, " in l for l in j)
+          and has(j, "zenith-web: title Secure page"),
+          "the HTTPS page with the JavaScript part loaded: fetched (name lookup and TLS) and shown")
     for pg, n in (("dom-basics", 22), ("spa", 10)):         # (D90: the modern-web corpus's sample)
         check(any(l.startswith("zenith-web: title PASS %s %d/%d" % (pg, n, n)) for l in j),
               "the modern-web page %s: all %d of its checks passed (its title)" % (pg, n))
@@ -621,7 +628,7 @@ def jschecks(out, lines, req, serial_text):
                              ("js", (0x20, 0x50, 0xc0), 8000), ("js", (0xe0, 0x70, 0x10), 8000),
                              ("click", (0xc0, 0x20, 0x80), 8000),
                              ("short", (0xe0, 0xd0, 0xf0), 20000), ("sent", (0xc0, 0xc0, 0x80), 20000),
-                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
+                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("tls-js", (0x80, 0x60, 0x20), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
                              ("modern-spa", (0x20, 0xa0, 0x50), 20000), ("canvas", (0xe0, 0x80, 0x20), 6000),
                              ("canvas", (0x20, 0xa0, 0xa0), 20000), ("typed", (0xa0, 0x20, 0xa0), 20000),
                              ("report", (0xe6, 0x7e, 0x22), 450), ("report", (0xe7, 0x4c, 0x3c), 300),
