@@ -35,7 +35,7 @@ HCFLAGS="-std=gnu99 -g -O1 -Wall -Wextra"
 BRDEF="-DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0"
 CINC="-Icrypto/bearssl/inc -Icrypto/bearssl/src"
 LIB_SRCS="$(ls crypto/zc/*.c) crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c $(find crypto/bearssl/src -name '*.c' | sort)"
-CORE_SRCS="user/wget/plan.c net/http/http.c net/sntp/sntp.c"
+CORE_SRCS="user/wget/plan.c net/http/http.c net/sntp/sntp.c net/sntp/sntpconf.c"
 fails=0
 skips=""
 say() { echo "tls-test: $*"; }

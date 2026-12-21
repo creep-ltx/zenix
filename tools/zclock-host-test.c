@@ -389,6 +389,41 @@ static void fuzz(long rounds)
     printf("PASS the fuzz step: %ld mutated files through the parser and the expansion, %ld rule strings\n", done, rounds / 4);
 }
 
+/* D121: daylight saving as set (docs/d121-time.md 3.2) */
+static void t_dst(void)
+{
+    struct zc_cfg c;
+    char b[96];
+    zc_t win = ut(2026, 12, 21, 3, 40, 0), sum = ut(2026, 7, 1, 10, 0, 0);
+    zc_cfg_default(&c);
+    CHECK(c.dst == ZC_DST_AUTO && !c.rtcutc, "the defaults: auto, the battery clock local");
+    zc_cfg_line(&c, "time-zone", "Europe/Stockholm");
+    CHECK(zc_offset(&c.tz, win) == 3600 && zc_offset(&c.tz, sum) == 7200, "auto: Stockholm +1 in winter, +2 in summer");
+    CHECK(zc_cfg_line(&c, "daylight-saving", "off") == ZCK_DST && c.dst == ZC_DST_OFF &&
+          zc_offset(&c.tz, win) == 3600 && zc_offset(&c.tz, sum) == 3600 && !zc_isdst(&c.tz, sum) &&
+          !strcmp(c.tz.sname, "CET"), "off: +1 all year, CET");
+    CHECK(zc_cfg_line(&c, "daylight-saving", "on") == ZCK_DST && zc_offset(&c.tz, win) == 7200 &&
+          zc_offset(&c.tz, sum) == 7200 && !strcmp(c.tz.sname, "CEST"), "on: +2 all year, CEST");
+    zc_cfg_out(&c, ZCK_DST, b, sizeof b);
+    CHECK(!strcmp(b, "daylight-saving on"), "the line written: %s", b);
+    CHECK(zc_cfg_line(&c, "time-zone", "Asia/Tokyo") == ZCK_TZ && zc_offset(&c.tz, win) == 10 * 3600,
+          "on, a zone without summer time: +1 h (Tokyo +10)");
+    CHECK(zc_cfg_line(&c, "daylight-saving", "auto") == ZCK_DST && zc_offset(&c.tz, win) == 9 * 3600, "auto again: +9");
+    CHECK(zc_cfg_line(&c, "daylight-saving", "maybe") == -1 && c.dst == ZC_DST_AUTO, "a bad value: refused");
+    zc_cfg_line(&c, "daylight-saving", "off");
+    CHECK(zc_cfg_line(&c, "time-zone", "Europe/Stockholm") == ZCK_TZ && zc_offset(&c.tz, sum) == 3600,
+          "the zone changed after the line: daylight saving still off");
+    zc_t l = ut(2026, 7, 1, 12, 0, 0);
+    CHECK(zc_toutc(&c.tz, l) == sum + 3600, "off: local 12:00 in July is 11:00 UTC");
+    CHECK(zc_cfg_line(&c, "battery-clock", "utc") == ZCK_RTC && c.rtcutc == 1 &&
+          zc_cfg_line(&c, "battery-clock", "local") == ZCK_RTC && c.rtcutc == 0 &&
+          zc_cfg_line(&c, "battery-clock", "gmt") == -1, "battery-clock local|utc");
+    zc_cfg_out(&c, ZCK_RTC, b, sizeof b);
+    CHECK(!strcmp(b, "battery-clock local"), "the line written: %s", b);
+    /* the A1200's case: AmigaOS's 04:40:12 on 2026-12-21 in Stockholm is 03:40:12 UTC */
+    zc_cfg_line(&c, "daylight-saving", "auto");
+    CHECK(zc_toutc(&c.tz, ut(2026, 12, 21, 4, 40, 12)) == ut(2026, 12, 21, 3, 40, 12), "local 04:40:12 -> 03:40:12 UTC");
+}
 int main(void)
 {
     clock_t c0 = clock();
@@ -396,6 +431,7 @@ int main(void)
     t_weeks();
     t_zones();
     t_texts();
+    t_dst();
     t_ics();
     printf("%s %d of %d checks (days 1600-2200, ISO/US weeks, zones, texts, the .ics fixtures)\n", fails ? "FAIL" : "PASS",
            checks - fails, checks);

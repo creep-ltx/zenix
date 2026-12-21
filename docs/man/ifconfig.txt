@@ -36,8 +36,10 @@ DESCRIPTION
     ifup -a             brings up every interface with an "auto" line,
                         and looks for the cards no stanza names (CARDS
                         FOUND BY THEMSELVES below); as root, then starts
-                        sntp(8) on its own (not waited for, its report
-                        thrown away) when /etc/sntp exists
+                        "sntp --auto" (sntp(8)) on its own (not waited
+                        for, its report thrown away) when /etc/sntp
+                        exists; it does nothing when that says "sync
+                        off"
     ifup -a --boot      the same, as init(8) runs it at boot without
                         waiting: when there is no
                         /etc/network/interfaces, or it has an "auto"

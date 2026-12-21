@@ -4,7 +4,7 @@ NAME
     sntp - set the clock from the network
 
 SYNOPSIS
-    sntp [-r]
+    sntp [-r | --auto]
 
 DESCRIPTION
     Asks the time servers named in /etc/sntp, in order, over SNTP
@@ -27,16 +27,30 @@ DESCRIPTION
     days past the floor: one lying server can set a wrong clock for
     this boot, but cannot move the floor far.
 
-    Started by hand for now; the network's start (ifup) is to run it
-    when /etc/sntp exists.
+    The battery clock is the witness: it is read afresh (hwclock(8): its
+    local time turned into UTC when it keeps local time), so an answer
+    that set the clock earlier never stands in for it.
+
+    ifup -a starts "sntp --auto" when the network comes up, and init(8)
+    every "every" hours after (DESIGN D121); --auto does nothing when
+    /etc/sntp says "sync off". With "write-battery-clock yes" an answer
+    that raised the floor is also written into the battery clock
+    (hwclock -w); one that did not is not (a lying server must not reach
+    AmigaOS's clock too): "hwclock -w" writes it by hand.
 
 OPTIONS
     -r          reset the floor to the build date (after a wrong time
                 raised it)
+    --auto      as ifup and init run it: nothing when /etc/sntp says
+                "sync off" or does not exist
 
 FILES
-    /etc/sntp       "server HOST" lines, at most four; # comments;
-                    other lines are reported and ignored
+    /etc/sntp       "server HOST" lines, at most four; "sync on|off"
+                    (on: at the start and every "every" hours), "every
+                    HOURS" (24; 0-168, 0 only at the start),
+                    "write-battery-clock yes|no" (no); # comments; other
+                    lines are reported and ignored. zenith-settings(1)
+                    writes it (Date & time, as root)
     /var/lib/clock  "zenix-clock 1 SECONDS", the floor (mode 644)
 
 EXAMPLES
@@ -50,10 +64,10 @@ NOTES
     Plain SNTP: the answer is not signed, so a machine on the path can
     lie about the time (the floor's rules limit what that does to
     certificate checks). One answer, not an average; no slewing, no
-    daemon. Without a battery clock read at boot, sntp takes the 400-day
-    rule. Only an answer that raises the floor marks the clock trusted
-    for wget(1) and reboot(8); any other answer it sets clears the mark.
-    ifup -a starts sntp at boot when /etc/sntp exists.
+    daemon (init starts it when due). Without a battery clock, sntp
+    takes the 400-day rule. Only an answer that raises the floor marks
+    the clock trusted for wget(1) and reboot(8); any other answer it
+    sets clears the mark.
 
 SEE ALSO
-    date(1), wget(1), ifconfig(8)
+    date(1), hwclock(8), init(8), wget(1), ifconfig(8)

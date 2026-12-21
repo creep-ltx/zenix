@@ -452,3 +452,13 @@ note first: docs/d119-remote-render.md (DESIGN D119).
 rule per site, as NoScript); with it off nothing of QuickJS is loaded; with it on the JavaScript part loads at the
 first page that runs scripts and stays; the FPU build of the part is chosen where the kernel keeps an FPU. Designed in
 docs/d120-js-module.md, built in its section 13's order; the name zenith-web-js kept for a while as a stub.
+
+## 2026-12-21: Time server and daylight saving, D121 (partner)
+
+"In the settings, set up a time server connection, and the date/time settings need a daylight saving option." With
+it, the cause the partner saw on the PiStorm A1200 (the panel's clock an hour ahead: AmigaOS keeps the battery clock
+in local time, Zenix read it as UTC) is fixed: a setting "the battery clock keeps local time" (default on, as for
+Windows/Linux dual boots), the boot converting with the configured zone; the network time written back to the battery
+clock only when asked, in local time when that setting is on. Lean: no daemon, loaded on demand. Designed in
+docs/d121-time.md (DESIGN D121); approved through the main session the same day, the numbers (`SYS_rtc` 105,
+`SYS_settime` 2, `CLOCK_LOCAL`) included.

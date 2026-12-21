@@ -500,3 +500,12 @@ into `DPY_PIXELS`), scrolls by a copy and a strip, keeps a map of the links and 
 local, and sends the input back over one TCP connection (protocol version 1, an HMAC proof of a token). Native stays
 the default; per-site and every-site choices; several servers, the quickest picked by ping. The design, the protocol,
 the costs and the existing work (WRP, Browservice): [d119-remote-render.md](d119-remote-render.md).
+
+## D121. The time: a time server in the settings, daylight saving, the battery clock in local time (the partner, 2026-12-21)
+AmigaOS keeps the battery clock in local time; Zenix read it as UTC, so a dual-boot A1200 in Sweden ran an hour
+ahead. `/etc/clock` now says what it keeps (local time by default) and the machine's zone; init runs `hwclock -s`
+before the network to turn it into UTC (`SYS_settime` 2, once a boot, the clock's trust kept). `SYS_rtc` 105 reads and
+writes the digits at run time (the kernel only moves them). Daylight saving: automatic, always on, off. `sntp` syncs at
+the start and every `every` hours of `/etc/sntp` (init's alarm, no daemon), judges each answer against the battery
+clock read afresh, and writes the battery clock after a trusted answer when asked. One Date & time page in Settings.
+The design and its tests: [d121-time.md](d121-time.md).

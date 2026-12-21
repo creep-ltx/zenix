@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
 #include "../kernel/cardproto.h"
+#include "../net/sntp/sntp.h"
 
 /* init: print /etc/motd, mount what /etc/fstab lists, then keep a login prompt on the virtual consoles, like a
  * Unix init with a getty on each terminal. Console 1 (/dev/tty1) gets its login at once; console N (2..10) the first
@@ -385,6 +386,58 @@ static u32 daemons_due(void)
     return next;
 }
 
+/* DESIGN D121 (docs/d121-time.md 5.3): the time. Before the network, `hwclock -s` turns a battery clock kept in local
+ * time (AmigaOS's way; /etc/clock) into UTC; it is loaded only when the boot read a battery clock. After `ifup -a` (which
+ * starts the first sync) init starts `sntp --auto` every `every` hours of /etc/sntp, read again at each check with
+ * sntp's own parser: the check is the loop's alarm, at most an hour away, so a changed file counts within the hour.
+ * No process waits in between; the sync's output goes to the kernel log. */
+#ifndef DIAG_SYNC_HOUR
+#define DIAG_SYNC_HOUR 3600             /* (a test build's shorter "hour": UDIAG=-DDIAG_SYNC_HOUR=20, d121-test) */
+#endif
+static int sync_on, sync_pid;
+static u32 sync_last;                   /* seconds since boot of the last sync started (ifup's: the boot) */
+static void hwclock_setup(void)
+{
+    struct ustat st;
+    int b = sys_clockbits();
+    if (b < 0 || !(b & CLOCK_RTC) || sys_stat("/bin/hwclock", &st) < 0)
+        return;
+    char *av[] = { "/bin/hwclock", "-s", 0 };
+    int k = sys_open("/dev/kmsg", O_WRONLY), io[3] = { 0, k, k };   /* (its line in the kernel log: dmesg) */
+    int p = sys_spawn(av[0], av, k >= 0 ? io : 0);
+    if (k >= 0) sys_close(k);
+    if (p >= 0) sys_wait(p);
+}
+/* the ticks to the next check (0: none, the sync is not set up) */
+static u32 sync_due(void)
+{
+    if (!sync_on)
+        return 0;
+    u32 now = sys_uptime(), wait = DIAG_SYNC_HOUR;
+    static struct sntp_conf c;          /* (1 KB: not on the stack) */
+    char t[768];                        /* (no allocator in init: a longer file's start is read, and that is said) */
+    int fd = sys_open("/etc/sntp", O_RDONLY), k = fd < 0 ? 0 : sys_read(fd, t, sizeof t), more = 0;
+    if (k == (int)sizeof t) { char x; more = sys_read(fd, &x, 1) > 0; }
+    if (fd >= 0) sys_close(fd);
+    if (more && kmsg >= 0) dprintf(kmsg, "init: /etc/sntp: only its first %u bytes read\n", (unsigned)sizeof t);
+    int n = k > 0 ? sntp_conf_parse(&c, t, (size_t)k, 0, 0) : 0;
+    if (n > 0 && c.sync && c.every) {
+        u32 every = (u32)c.every * DIAG_SYNC_HOUR, ran = now - sync_last;
+        if (ran >= every && !sync_pid) {
+            int null = sys_open("/dev/null", O_RDWR), out = kmsg >= 0 ? kmsg : null, io[3] = { null, out, out };
+            char *av[] = { "/bin/sntp", "--auto", 0 };
+            sync_pid = null < 0 ? 0 : sys_spawn(av[0], av, io);
+            if (sync_pid < 0) sync_pid = 0;
+            if (null >= 0) sys_close(null);
+            sync_last = now;
+            ran = 0;
+        }
+        if (every - ran < wait)
+            wait = every - ran;
+    }
+    return (wait ? wait : 1) * 100;
+}
+
 /* DESIGN D65: a graphics card's driver into the kernel (/sbin/gfxcard), only where the kernel finds a board one may
  * serve; then the door is closed: no kernel code is loaded after this, by anyone */
 static void card_setup(void)
@@ -444,9 +497,13 @@ int main(void)
     }
     font_setup(1);                                      /* D28: after mount -a, before the first login */
     keymap_setup();                                     /* D70 stage 12: the keymap and repeat of /etc/keymap */
+    hwclock_setup();                                    /* D121: before anything takes the time from the network */
     if (auto_iface()) {                                 /* the network (DESIGN D19 6.3): started, never waited for */
         char *ia[] = { "/bin/ifup", "-a", "--boot", 0 };
+        struct ustat ss;
         sys_spawn("/bin/ifup", ia, 0);
+        sync_on = sys_stat("/bin/sntp", &ss) == 0;      /* D121: ifup starts the first sync; init the next ones */
+        sync_last = sys_uptime();
     }
     struct ustat zs;                                    /* DESIGN D22 amendment 3: what waited for this system */
     if (sys_stat("/var/lib/zpkg/stage", &zs) == 0 && sys_stat("/bin/zpkg", &zs) == 0) {
@@ -455,7 +512,7 @@ int main(void)
         if (zp >= 0) sys_wait(zp);
     }
     daemons_load();                                     /* DESIGN D24 7: started in the loop, never waited for */
-    if (kmsg >= 0) {
+    if (kmsg >= 0 || sync_on) {
         struct sigaction sa = { on_alarm, 0, 0 };       /* no SA_RESTART: the alarm ends sys_waitcon */
         sigaction(SIGALRM, &sa, 0);
     }
@@ -468,7 +525,8 @@ int main(void)
             if (!pid[1]) sys_sleep(500);
         }
         again = 1;
-        u32 next = kmsg >= 0 ? daemons_due() : 0;
+        u32 next = kmsg >= 0 ? daemons_due() : 0, ns = sync_due();
+        if (ns && (!next || ns < next)) next = ns;
         alarm_wanted = next != 0;
         if (next) sys_alarm(next);
         int r = sys_waitcon();                          /* a child ended (taken: r is its status), or a console wants a
@@ -503,6 +561,8 @@ int main(void)
             pid[n] = 0;
             if (n > 1) { sys_sleep(50); start(n, 1); }  /* console 1: the loop above */
         }
+        if (sync_pid && sys_waitnb(sync_pid) != -2)     /* D121: the sync's end */
+            sync_pid = 0;
         for (int i = 0; i < NDAEMON; i++) {             /* a daemon's end, the same way */
             if (!dm[i].pid) continue;
             int st = sys_waitnb(dm[i].pid);

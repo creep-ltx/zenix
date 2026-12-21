@@ -251,7 +251,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   boot) and `CLOCK_NET` 2 (`SYS_settime` with its second argument 1); 3 (D96, 2026-12-18) the microseconds into the
   current second of both clocks (`SYS_time`'s and argument 1's: they change second together), 0-999,999; others -EINVAL. `SYS_settime`'s second argument
   (0 for every older caller): 0 clears both bits (a hand-set time), 1 "from a checked source" adds `CLOCK_NET`,
-  others -EINVAL. `/var/lib/clock` (`zenix-clock 1 SECONDS`) and `/etc/sntp` (D21 8.3); the anchors file
+  others -EINVAL; 2 (D121, 2026-12-21) the battery clock's boot time corrected from local time (once a boot, while the
+  bits are `CLOCK_RTC` alone; keeps it, adds `CLOCK_LOCAL` 4; else -EALREADY). `SYS_rtc` 105 (D121) with `struct
+  urtc` (16 bytes: `n[13]` the digits in kernel/rtcdigits.h's order, `h24`, `pm`, `kind` `RTCK_MSM6242` 1 /
+  `RTCK_RP5C01` 2), ops `RTC_READ` 0 and `RTC_WRITE` 1. `/etc/clock` (D121: `time-zone`, `daylight-saving
+  auto|on|off`, `battery-clock local|utc`). `/var/lib/clock` (`zenix-clock 1 SECONDS`) and `/etc/sntp` (D21 8.3;
+  D121 added the words `sync on|off`, `every HOURS` 0-168, `write-battery-clock yes|no`); the anchors file
   `/etc/ssl/anchors` (`ZTA1`, D21 8.1) and the folder `/etc/ssl/local/` for PEM roots.
 - **D20 steps 4-5 (Zmodem and the phone book, branch m4, 2026-10-27):** `SYS_pipe`'s second argument (0 for every
   older caller): 0, or `O_NONBLOCK` for both ends (Linux's `pipe2`; an empty read -EAGAIN, a write what fits or
@@ -1010,7 +1015,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   lines (`~/.config/zenith/settings`, else `/etc/zenith`, key by key): `clock-date off|short|long`, `clock-order
   dm|md`, `clock-hours 24|12`, `clock-seconds yes|no`, `clock-week yes|no`, `week-start monday|sunday|saturday`,
   `time-zone NAME|POSIX-TZ` (a name of display/zenith/zclock.c's list, IANA or Windows, any case; a POSIX TZ rule;
-  a value that is not one of these is ignored and the line before it kept). The calendar store
+  a value that is not one of these is ignored and the line before it kept); D121: `daylight-saving auto|on|off`
+  (read with its own file's zone; `/etc/clock` last). Programs: `hwclock` with `-r`, `-s`, `-w`, `-v` (and Linux's
+  `--show`, `--hctosys`, `--systohc`), its first line's form; `sntp --auto`. The calendar store
   `~/.local/share/calendar/`: `.ics` files (RFC 5545) in it and in one level of folders (a folder a calendar, vdir's
   `displayname` and `color` files beside); readers take what they understand and skip the rest. The desktop keys
   file's action `calendar` (zenith; zdesk says it is not used); the calendar's keys `~/.config/zenith-clock/keys`
