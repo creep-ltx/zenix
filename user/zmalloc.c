@@ -24,7 +24,9 @@
  *    more than twice what it uses), in the last 3 regions twice the heap (so the regions reach far more than 16 MB:
  *    a program's own regions of 8 KB blocks may hold some of the 16), at most 64 MB. When memory is short, as near
  *    the biggest free piece as 4 KB (a few more tries): a request halved until it fitted used the regions up in
- *    crumbs. (Until 2026-12-17 at most 4 MB and then plain doubling: zenith-web ran out of regions on aminet.net's
+ *    crumbs. A chunk over 256 KB takes at most half the memory free (2026-12-21: the desktop's server, its
+ *    regions mostly its own, made its 14th chunk twice its heap, 1.4 MB, all but 156 KB of the chip RAM, on
+ *    calendar-test's 8 MB machine, and the keyring then had no 100 KB to keep a password). (Until 2026-12-17 at most 4 MB and then plain doubling: zenith-web ran out of regions on aminet.net's
  *    front page with 1.8 GB free, a 64 KB request failed with 3.4 MB free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
  *    heap and the program's own SYS_memalloc); free() gives it back at once.
@@ -48,6 +50,7 @@
 #define BIG_REGS  (ZM_NREG * 5 / 8)     /* from this many regions held, a new chunk is at least the heap so far */
 #define CHUNK_MIN 4096u
 #define CHUNK_MAX (64u << 20)
+#define SHARE_MIN (256u << 10)          /* a chunk bigger than this takes at most half the memory free */
 #define QUICK_MAX (32u * 1024)          /* more bytes than this on the medium lists: they all go back to their chunks */
 #define MALLOC_MAX 0x3FFFFFF0u          /* a request above this is refused (no size arithmetic below can wrap) */
 struct mhdr { u32 cap, tag; };
@@ -325,6 +328,11 @@ COLD static struct mhdr *heap_get(u32 cap)
     if (nchunks + nown >= BIG_REGS && heapsz > want) want = heapsz;
     if (nchunks + nown >= ZM_NREG - 3 && heapsz > want / 2) want = heapsz * 2;     /* the last 3: twice the heap */
     if (want > CHUNK_MAX) want = CHUNK_MAX;
+    if (want > SHARE_MIN) {             /* one chunk never more than half the memory free: the others' share */
+        u32 mi[4];
+        if (sys_meminfo(mi) >= 0 && (mi[0] + mi[1]) / 2 < want)
+            want = (mi[0] + mi[1]) / 2 > SHARE_MIN ? ((mi[0] + mi[1]) / 2) & ~15u : SHARE_MIN;
+    }
     if (want < least) want = (least + 15) & ~15u;
     struct chunk *c;
     u32 asked = want;
