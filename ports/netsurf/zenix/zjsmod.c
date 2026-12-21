@@ -140,7 +140,10 @@ static bool load(void)
             }
         }
 #endif
+        unsigned long long t0 = zweb_clock_us();
         P = try_load(path, &why);
+        if (P)
+            zweb_log("js: %s read and placed in %llu ms", path, (zweb_clock_us() - t0) / 1000);
         if (!P)
             zweb_log("js: %s %s", path, why);
     }
