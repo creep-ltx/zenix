@@ -330,6 +330,7 @@ A list with Remove, as the Logins tab, does not fit: the kit's table is six rows
 | | before (main `46a5385c`) | D120 |
 |---|---|---|
 | /bin/zenith-web file / image / with BSS | 1,309,088 / 1,179,834 / 1,471,442 | 1,318,012 / 1,187,016 / 1,479,796 (+8.9 KB file, +7.2 KB image, +8.4 KB in memory) |
+| the same after main's D119 was merged (main `2026122102`: 1,312,780 / 1,182,950 / 1,474,686) | | 1,324,068 / 1,192,196 / 1,485,108 (+11.0 KB file, +9.0 KB image, +10.2 KB in memory: with step 4's site rules) |
 | /bin/zenith-web-js | 2,272,048 (image 2,075,544, mem 2,371,680) | 6,208 (the stub) |
 | /lib/zenith-web/js | - | 962,708 (image 894,420, mem 897,932; 15,056 own relocations, 1,004 to the program) |
 | /usr/lib/fpu/zenith-web/js | about 2.27 MB (the whole FPU program) | 940,288 (mem 878,928) |
