@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>animaudio</title></head>
+<body style="margin:0;background:#000">
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- D118 (docs/d118-cracktro.md): a canvas animation whose frames are slow on a 68k (the scripts of a cracktro: a
+     colour made a pixel row through a table of small arrays and destructuring, Math.round/min/max a channel, a for-of
+     over the stars, a Uint32Array picture put each frame) and a ScriptProcessorNode whose sound is cheap to make (a
+     ready table copied in with set()). The sound must never stop for the pictures: tools/browser-anim-test.sh checks
+     sndd's gaps and the browser's waits from the -v log, and the frames drawn against a floor. The title says the
+     first frame's checksum against the one node computes for the same code ("sum ok") and the frames
+     drawn so far. -->
+<canvas id="c" width="160" height="100" style="width:480px;height:300px"></canvas>
+<script>
+'use strict';
+var W = 160, H = 100, EXPECT = 698200837;
+var cv = document.getElementById('c'), g = cv.getContext('2d'), img = g.createImageData(W, H);
+var px = new Uint32Array(img.data.buffer);
+function rgb(r, gg, b) {
+  r = Math.max(0, Math.min(15, Math.round(r)));
+  gg = Math.max(0, Math.min(15, Math.round(gg)));
+  b = Math.max(0, Math.min(15, Math.round(b)));
+  return (0xff000000 | (b * 17 << 16) | (gg * 17 << 8) | (r * 17)) >>> 0;
+}
+function hue(h, v) {
+  h = ((h % 360) + 360) % 360 / 60;
+  var f = h - Math.floor(h), i = Math.floor(h), q = 1 - f;
+  const [r, gg, b] = [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][i];
+  return rgb(r * 15 * v, gg * 15 * v, b * 15 * v);
+}
+var STARS = [];
+for (var i = 0; i < 16; i++) STARS.push([((i * 37) % 64) / 32 - 1, ((i * 11) % 64) / 32 - 1, (i * 7 % 64) / 64]);
+function frame(t) {
+  px.fill(0xff000000);
+  for (var y = 0; y < H; y += 10) {
+    var c = hue(y * 1.4 + t * 3, 0.6);
+    px.fill(c, y * W, y * W + 4 * W);
+  }
+  for (const [sx, sy, sz] of STARS) {
+    var z = (sz - t * 0.004) % 1;
+    if (z < 0) z += 1;
+    if (z < 0.05) continue;
+    var x = Math.round(80 + sx / z * 30), yy = Math.round(50 + sy / z * 20);
+    if (x < 0 || x >= W || yy < 0 || yy >= H) continue;
+    var v = (1 - z) * 15;
+    px[yy * W + x] = rgb(v, v, v);
+  }
+  for (var x2 = 0; x2 < W; x2 += 8) px[(50 + Math.round(Math.sin(x2 * 0.1 + t * 0.1) * 30)) * W + x2] = hue(x2 * 2 - t * 4, 1);
+}
+function sum() {
+  var s = 0;
+  for (var k = 0; k < px.length; k += 16) s = (Math.imul(s, 31) + px[k]) >>> 0;   /* (every 16th: a 68020 is slow) */
+  return s;
+}
+var first = 0, frames = 0, t = 0, said = 'sum ?';
+var ctx = new AudioContext(), node = ctx.createScriptProcessor(2048, 0, 2);
+var tone = new Float32Array(2048);
+for (var k = 0; k < 2048; k++) tone[k] = ((k & 127) < 64 ? (k & 63) - 32 : 32 - (k & 63)) / 128;   /* (a triangle: no sin, cheap on a 68020 without an FPU) */
+node.onaudioprocess = function (e) { e.outputBuffer.getChannelData(0).set(tone); e.outputBuffer.getChannelData(1).set(tone); };
+node.connect(ctx.destination);
+/* BUSY: each frame also spins this many ms of script (tools/browser-anim-test.sh sets it: longer than sndd's two
+   halves, so only the ring fed from the scripts' interrupt keeps the sound going under it) */
+var BUSY = 0;
+function step() {
+  requestAnimationFrame(step);
+  if (BUSY) for (var b0 = performance.now(), spin = 0; performance.now() - b0 < BUSY; ) spin++;
+  frame(t);
+  g.putImageData(img, 0, 0);
+  t += 1;
+  frames++;
+  if (frames % 5 === 0) document.title = 'animaudio ' + said + ' frames ' + frames;
+}
+/* (the first frame and its sum in a script run of their own: an emulated 68020 takes seconds) */
+setTimeout(function () {
+  frame(0);
+  first = sum();
+  said = 'sum ' + (first === EXPECT ? 'ok' : 'bad ' + first);
+  document.title = 'animaudio ' + said + ' frames 0';
+  requestAnimationFrame(step);
+  if (typeof module !== 'undefined') module.exports.first = first;
+}, 10);
+
+</script>
+</body></html>

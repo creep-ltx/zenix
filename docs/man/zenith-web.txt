@@ -334,7 +334,9 @@ NOTES
     With -v and ZWEB_ANIMLOG=1 in the environment it says every 5 s
     where an animated page's time went: the scheduler's jobs (scripts'
     timers and animation frames; putImageData's share), the drawing
-    (the pictures' upload's share), other events and the wait.
+    (the pictures' upload's share), other events and the wait; then
+    (zenith-web-js) each kind of job's time and the script engine's
+    cycle collector's.
 
 SEE ALSO
     zenith(1), zenith-web-options(1), wget(1), ttf2font(1),

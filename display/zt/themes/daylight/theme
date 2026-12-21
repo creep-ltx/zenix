@@ -1,6 +1,9 @@
 # Daylight: one of Zenith's themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them
 # by hand, run the script again. The format: docs/d70-zenith.md 21.3
 
+# format 2 (DESIGN D112, docs/zenith-themes.md): may carry the look's lines; "base OTHER" takes the rest
+format 2
+
 name Daylight
 dark no
 gamma 1.4
@@ -41,6 +44,7 @@ gadget close right 28
 gadget zoom right 50
 gadget min right 72
 gadget-y 5
+title-band 8 28
 
 font-ui go 14
 font-bold go-medium 14

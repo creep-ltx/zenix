@@ -1,6 +1,9 @@
 # Undercity: one of Zenith's themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them
 # by hand, run the script again. The format: docs/d70-zenith.md 21.3
 
+# format 2 (DESIGN D112, docs/zenith-themes.md): may carry the look's lines; "base OTHER" takes the rest
+format 2
+
 name Undercity
 dark yes
 gamma 1.1
@@ -41,6 +44,7 @@ gadget close right 24
 gadget zoom right 44
 gadget min right 64
 gadget-y 5
+title-band 2 25
 
 font-ui go 14
 font-bold go-medium 14

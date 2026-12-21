@@ -84,11 +84,11 @@ KEYS
     launcher line is not used. Screenshots: Amiga+Help runs zenith-shot
     -s and Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
     (zenith-shot(1)). The clock's calendar on Amiga+C when no line names
-    calendar. The calendar's own keys: ~/.config/zenith-clock/keys (the
-    one keys format; written with the built-in keys when missing; -K
-    prints them): day N, week N, month N, year N, today, close, keys (the
-    key list in the events area), open (the calendar program, when
-    installed).
+    calendar. look (no key by default) starts zenith-look(1) for the focused
+    window's program. The calendar's own keys: ~/.config/zenith-clock/keys
+    (the one keys format; written with the built-in keys when missing; -K
+    prints them): day N, week N, month N, year N, today, close, keys (the key
+    list in the events area), open (the calendar program, when installed).
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
@@ -115,7 +115,53 @@ FILES
                 Stockholm, America/New_York, ...: zenith-settings lists
                 them) or a POSIX TZ rule (CET-1CEST,M3.5.0,M10.5.0/3);
                 defaults short, dm, 24, no, no, monday, UTC. Each line
-                the user's, else the system's.
+                the user's, else the system's (both files are read, the
+                system's first; the user's start lines replace the
+                system's).
+                The look (DESIGN D112, docs/d112-zenith-prefs.md):
+                font-bold, font-title, font-head, font-small and
+                font-italic NAME [SIZE] (a face for that kind of text;
+                a SIZE instead of the rule's), spacing N (-2 to 4: the
+                kit's spacing tighter or roomier), row-spacing N (0 to
+                8 lines more in each list, table and menu row),
+                list-stripes yes|no (every second row of a list and a
+                table a shade darker), slider-style, menu-style and
+                tab-style picture|flat|line (sliders, the menus, tabs:
+                the theme's pictures, filled from the colours, or only
+                an edge), title-align centre|left|theme and gadgets
+                right|left|theme (the title bars' text, the window
+                gadgets' side). A line
+                that starts with @NAME is only for the program NAME
+                (@zenith-edit font-ui go 11); font-ui and font-mono may
+                be given that way too. The panel: panel-height auto|N
+                (auto: the kit's control height and one line, 21 at
+                14-line text; N lines at 1x, 10 to 64), panel-buttons
+                fit|fixed (a window's button as wide as its title, or
+                all as wide as the widest), menu-row auto|N (the
+                menus' rows; auto: the kit's list row).
+                colour-ROLE #RRGGBB|theme (one of the theme's colours:
+                desktop, window, text, text-dim, accent, accent-text,
+                select, select-text, field, field-text, border, panel,
+                panel-text, title-active, title-inactive, title-text,
+                title-text-inactive, danger, ok, warn, shadow, group;
+                a light accent makes its text dark). button-style
+                picture|flat|line|plain, frame-field, frame-list and
+                frame-group picture|flat|line|none, scrollbar-style
+                picture|flat|thin: the theme's pictures, a fill and an
+                edge, only an edge, nothing until the pointer is over
+                a button, no frame, the thumb alone. scrollbar N (6 to
+                32), window-margin N and group-gap N (0 to 16): pixels
+                at 1x, auto the kit's. These may be given with @NAME.
+                title-height auto|N: the window title bars (auto: the
+                title font, a step and 4 lines, 22 at 14-line text; never
+                lower than the theme's gadgets + 2). panel-position
+                top|bottom (the panel's place; its menus open towards
+                the screen). background-CLASS for window, group,
+                button, list, field, panel or menu: theme, #RRGGBB,
+                gradient A B [down|across], dither A B, pattern FILE
+                (tiled) or picture FILE [fill|centre|tile] (FILE a
+                full path to a PNG; pictures are made once by the
+                session; a colour may be given with @NAME).
                 SIGHUP: the file read again and applied at once
     /lib/zenith/calday
                 the calendar's reader of the events below, started
@@ -140,9 +186,13 @@ FILES
                 program built for a newer kit than the one installed is
                 refused ("library too old" in dmesg)
     /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
-                a user's own in ~/.config/zenith/themes/NAME/ first; at
-                most 8 in the Theme menu); their icons in icons/16,
-                icons/32 and icons/64 there
+                a user's own in ~/.local/share/zenith/themes/NAME/, then
+                ~/.config/zenith/themes/NAME/, first; at most 8 in the
+                Theme menu); their icons in icons/16, icons/32 and
+                icons/64 there. A theme file's "base OTHER" line takes
+                every line and picture it lacks from another theme (at
+                most 3 deep); a picture that cannot be read is drawn
+                from the theme's colours
     /usr/share/themes/NAME/pack.1x
                 the theme's 1x pictures decoded ahead (tools/mkthemes.py
                 makes it): used while its theme file is the one it was
@@ -151,7 +201,8 @@ FILES
     ~/.cache/zenith/NAME.1x, NAME.2x
                 a theme's pictures decoded when it has no pack (or at
                 2x), made at its first use and again when its theme file
-                or folders change (a picture changed in place in your own
+                or folders, or its bases', change (a picture changed in
+                place in your own
                 theme: touch its theme file, or remove the cache file)
     /usr/share/zenith/apps/NAME.app
                 a launcher's program: "name" its name, "exec" its command

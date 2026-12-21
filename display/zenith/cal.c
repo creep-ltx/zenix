@@ -532,7 +532,7 @@ void cal_open(int right)                /* under the panel, its right edge at `r
     px = (right - pw) & ~7;
     if (px + pw > dpy_w) px = (dpy_w - pw) & ~7;
     if (px < 0) px = 0;
-    py = panel_h;
+    py = zt_lk.panel_pos ? panel_y - ph : panel_h;     /* (D112 step 6: over a panel at the bottom) */
     back_focus = focus_id;
     cwin = dpy_window(WK_OVERLAY, "Calendar", px, py, pw, ph, WF_MOTION);
     if (cwin < 0) {

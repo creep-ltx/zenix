@@ -59,14 +59,29 @@ static inline unsigned slab_ix(const char *c)
     }
     return lo ? lo - 1 : ntab;
 }
+/* (D118) the slabs found last, by the 4 KB page of the pointer: a script's short-lived objects (an array made and
+ * freed in a loop) look up the same few slabs again and again, three to five times a block (its size for QuickJS's
+ * count and zjs.c's, then its free); the binary search over thousands of slabs was a good part of a JavaScript
+ * object's cost on the 68k. An entry is cleared when its slab goes back to the allocator. */
+#define NHIT 64
+static struct slab *hit[NHIT];
+#define HIT(c) (((uintptr_t)(c) >> 12) & (NHIT - 1))
+
 /* the slab holding p, or 0 */
 static inline struct slab *slab_of(const void *p)
 {
     const char *c = p;
+    struct slab *s = hit[HIT(c)];
+    if (s && c >= (char *)s + HDR && c < (char *)s + SLAB)
+        return s;
     if (!ntab || c < (char *)tab[0] || c >= (char *)tab[ntab - 1] + SLAB)
         return 0;
-    struct slab *s = tab[slab_ix(c)];
-    return c >= (char *)s + HDR && c < (char *)s + SLAB ? s : 0;
+    s = tab[slab_ix(c)];
+    if (c >= (char *)s + HDR && c < (char *)s + SLAB) {
+        hit[HIT(c)] = s;
+        return s;
+    }
+    return 0;
 }
 
 #define ZONE(s) ((s)->listed >> 1)
@@ -117,6 +132,8 @@ static struct slab *slab_new(unsigned k)
 static void slab_free(struct slab *s)
 {
     unsigned i = slab_ix((const char *)s);
+    for (unsigned h = 0; h < NHIT; h++)
+        if (hit[h] == s) hit[h] = 0;
     if (s->listed & 1) list_del(s);
     memmove(tab + i, tab + i + 1, (ntab - i - 1) * sizeof *tab);
     ntab--;

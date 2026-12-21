@@ -8,7 +8,7 @@
 # fits its 55 bytes.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-themes-host.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+trap 'rm -rf "$T" "$T-sample"' EXIT
 python3 tools/mkthemes.py "$T" >"$T/mk.log" 2>&1 || { echo "FAIL mkthemes.py:"; tail -5 "$T/mk.log"; exit 1; }
 python3 - "$T" <<'EOF'
 import os
@@ -34,6 +34,19 @@ def check(ok, what):
 
 
 ref = 'display/zt/themes'
+# D112 step 8: the sample theme (display/zt/sample-themes), drawn again the same
+import subprocess
+subprocess.run([sys.executable, 'tools/mkthemes.py', '--sample', os.path.join(T, '..', os.path.basename(T) + '-sample')],
+               stdout=subprocess.DEVNULL, check=True)
+sref, sout = 'display/zt/sample-themes', os.path.join(T, '..', os.path.basename(T) + '-sample')
+for d, _, fs in os.walk(sref):
+    for f in fs:
+        a, b = os.path.join(d, f), os.path.join(sout, os.path.relpath(os.path.join(d, f), sref))
+        same = os.path.exists(b) and (np.asarray(Image.open(a).convert('RGBA')).tolist() ==
+                                      np.asarray(Image.open(b).convert('RGBA')).tolist() if f.endswith('.png') else
+                                      open(a, 'rb').read() == open(b, 'rb').read())
+        check(same, '%s: the sample theme\'s file differs from mkthemes.py --sample\'s' % a)
+        check(len('/usr/share/doc/zenith/themes/' + os.path.relpath(a, sref)) <= 55, '%s: its package path is too long' % a)
 # the same pictures and files, drawn again
 for d, _, fs in os.walk(ref):
     for f in fs:

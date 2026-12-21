@@ -1,0 +1,12 @@
+# Slate: a sample Zenith theme over Daylight (DESIGN D112, docs/zenith-themes.md 6): ten lines and four
+# pictures, drawn by tools/mkthemes.py. Copy the folder into ~/.local/share/zenith/themes/ to use it.
+format 2
+name Slate
+base daylight
+accent #3C6E8F
+title-active #2E3B47
+title-inactive #5B6770
+title-text #F2F5F7
+title-text-inactive #D5DADF
+button-style flat
+list-stripes yes

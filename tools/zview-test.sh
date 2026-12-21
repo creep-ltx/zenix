@@ -38,7 +38,7 @@ rm -rf "$OUT/data"; mkdir -p "$OUT/data"
 python3 tools/mkzvtest.py "$OUT/data" || { echo "FAIL mkzvtest.py"; exit 1; }
 # the raw keys: Space 0x40, '1' 0x01, i 0x17, w 0x11, r 0x13, q 0x10, BS 0x41, the left Amiga key 0x66, arrows
 # 0x4C-0x4F, Return 0x44; Amiga+Space, Left, Return: the Zenith menu's Log out (the session ends).
-# The window: its frame at 10,40, 420 x 300 inside (Daylight's frame: the inside at 11,70)
+# The window: its frame at 10,40, 420 x 300 inside (Daylight's frame: the inside at 11,63 since D112 step 5)
 if [ -n "$ZV_SCRIPT" ]; then cp "$ZV_SCRIPT" "$OUT/s1.txt"; else
 cat >"$OUT/s1.txt" <<'EOS'
 session

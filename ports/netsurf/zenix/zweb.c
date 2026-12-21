@@ -171,6 +171,20 @@ static nserror schedule(int t, void (*cb)(void *), void *p)
 }
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
 
+/* (D118, ZWEB_ANIMLOG) the time each kind of job took (by its callback), the four biggest said with prof_say */
+static int prof_cb_on;
+static struct { void (*cb)(void *); unsigned long long us; unsigned n; } prof_cbs[12];
+static void prof_cb(void (*cb)(void *), unsigned long long us)
+{
+    for (int i = 0; i < 12; i++)
+        if (prof_cbs[i].cb == cb || !prof_cbs[i].cb) {
+            prof_cbs[i].cb = cb;
+            prof_cbs[i].us += us;
+            prof_cbs[i].n++;
+            return;
+        }
+}
+
 /* the jobs due run -> ms until the next one, -1 none */
 static int sched_run(void)
 {
@@ -188,7 +202,12 @@ static int sched_run(void)
         void (*cb)(void *) = j->cb;
         void *p = j->p;
         free(j);
-        cb(p);
+        if (prof_cb_on) {
+            unsigned long long c0 = zweb_clock_us();
+            cb(p);
+            prof_cb(cb, zweb_clock_us() - c0);
+        } else
+            cb(p);
     }
     return jobs ? 0 : -1;
 }
@@ -288,6 +307,30 @@ static void prof_say(unsigned long long now)
              "of it), other events %llu ms, waiting %llu ms", (now - prof_t0) / 1000, prof_sched / 1000, prof_jobs,
              (zweb_canvas_us - prof_cv0) / 1000,
              prof_paint / 1000, prof_paints, (zplot_up_us - prof_up0) / 1000, prof_events / 1000, prof_wait / 1000);
+    {
+#ifdef ZWEB_JS
+        extern unsigned long long zqjs_gc_us;
+        extern unsigned zqjs_gc_n;
+#else
+        unsigned long long zqjs_gc_us = 0;
+        unsigned zqjs_gc_n = 0;
+#endif
+        static unsigned long long gc0;
+        static unsigned gcn0;
+        char b[200];
+        int n = 0;
+        for (int i = 0; i < 12 && prof_cbs[i].cb; i++) {
+            if (n < (int)sizeof b - 40)
+                n += snprintf(b + n, sizeof b - (size_t)n, " %p %llu ms/%u", (void *)prof_cbs[i].cb,
+                              prof_cbs[i].us / 1000, prof_cbs[i].n);
+            prof_cbs[i].us = 0;
+            prof_cbs[i].n = 0;
+        }
+        zweb_log("anim: jobs by callback:%s; the cycle collector %u runs %llu ms", n ? b : " none",
+                 zqjs_gc_n - gcn0, (zqjs_gc_us - gc0) / 1000);
+        gc0 = zqjs_gc_us;
+        gcn0 = zqjs_gc_n;
+    }
     prof_paint = prof_sched = prof_events = prof_wait = 0;
     prof_paints = prof_jobs = 0;
     prof_t0 = now;
@@ -1849,6 +1892,7 @@ int main(int argc, char **argv)
 
     int was_active = Z->active;
     prof_on = getenv("ZWEB_ANIMLOG") != NULL;
+    prof_cb_on = prof_on;
     while (!quitting) {
         unsigned long long q0 = prof_on ? zweb_clock_us() : 0, q1 = 0, q2 = 0, pa = prof_paint;
         int next = sched_run();

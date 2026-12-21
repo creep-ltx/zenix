@@ -228,7 +228,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `/etc/svctab` line (`audio -10 /sbin/sndd`); the sound protocol `user/sndproto.h` whole but `SND_STATE`: the
   request numbers `SND_OPEN` 1 .. `SND_PAUSE` 9 with their arguments and answers, the handle `(start << 8) | slot`
   (a handle of an earlier sndd answered -ECONNRESET), `SNDF_STEREO` 1, `SNDF_FRAMES` 2, `struct sndinfo` (first size
-  32, `SNDI_NTSC` 1), `struct sndch` (24 bytes) and `struct sndframe` (first size 100, passed in `SND_FRAMES`' a[3]),
+  32, `SNDI_NTSC` 1; grown by D118 to `SNDINFO_D118` 48 with `room`, `ahead`, `half`, `late`, answered when asked
+  for 48 bytes or more, docs/d40-sound.md 5), `struct sndch` (24 bytes) and `struct sndframe` (first size 100, passed in `SND_FRAMES`' a[3]),
   `SNDC_TRIG` 1, `SNDC_PER` 2, `SNDC_VOL` 4, `SNDC_LOOP` 8, `SNDC_STOP` 16, `SND_SILENT` 0xFFFFFFFF, the limits
   `SND_BANKMAX` 1 MB, the periods (PCM 124 up, frames 113-4,095), lengths 2-131,070; `SND_STATE` 10 and `struct
   sndstate` are the tests' and may change. The commands `play` (`-v -m -q -b -r -u -2 -R -S`, exit 0/1/2) and
@@ -1089,9 +1090,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   0, -EINVAL, -EFAULT). No libzt export was added (clients send it with `dpy_call`); struct dpyfont is unchanged.
 
 - **D108 step 2 (Zenith's spacing from the font, branch d108-ui-rework, 2026-12-19; docs/d108-ui-rework.md 4-5):**
-  libzt's `struct zt_theme` grows at its end by `short margin, bar, status` (a window's margin, a header or inline
+  libzt's `struct zt_theme` grew at its end by `short margin, bar, status` (a window's margin, a header or inline
   bar's height, a status line's height, in pixels at the scale), marked by `__zl_abi_6` (appended to
-  display/zt/libzt.exports). The fields `unit`, `control`, `pad`, `gap`, `row`, `scrollbar` keep their meaning
+  display/zt/libzt.exports). That broke D74's freeze of `zt_theme`'s size (programs keep their own copy) and was put
+  back by D112 step 0 (the next item). The fields `unit`, `control`, `pad`, `gap`, `row`, `scrollbar` keep their meaning
   (pixels at the scale) with values derived from the UI font; `zt_px(n)` stays n units. The theme file's `unit`,
   `control`, `pad`, `gap`, `row` and `scrollbar` lines are least sizes from now on (the theme format is not frozen yet,
   as D70 stages 4-5 say); the font lines' sizes are used only for `font-ui` when the user set none.
@@ -1105,3 +1107,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `~/.config/zenith-web/logins-never`, the pipe's lines between the browser and zenith-web-options (`settings`, `clear
   history`, `clear cookies`, `clear cache`, `logins`), the keys actions `options` (zenith-web) and `close`, `next_tab`,
   `prev_tab`, `help` (zenith-web-options), and Zenix patch 0036's `zweb_form_sent` (NetSurf's copy is Zenix's own).
+- **D112 step 0 (Zenith's look, branch d112-zenith-prefs, 2026-12-19; docs/d112-zenith-prefs.md 2.3, 5):** libzt's
+  `struct zt_theme` is back at its D74 size (it ends with `syn[11]`) and never grows again: programs allocate it.
+  D108's `margin`, `bar` and `status` are the first fields of the new exported data `struct zt_look zt_lk` (appended
+  to display/zt/libzt.exports with `__zl_abi_7`); only the kit allocates `zt_lk`, so it grows at its end, each growth
+  with a new `__zl_abi_N`. `zt_theme_read` fills `zt_lk` only when it reads the kit's own `zt_th`, never past a
+  program's copy. Meaning of `__zl_abi_6` from now on: a program built against it reads `zt_th.margin`, `bar`,
+  `status` right after the frozen struct; the library keeps those three values there (`zt_th`'s storage is 6 bytes
+  longer than the struct) for such programs. A program built against `__zl_abi_7` refuses an `__zl_abi_6` library,
+  whose theme reader would write those 6 bytes past its smaller copy. Under `__zl_abi_7` too (the branch's later
+  steps, docs/d112-zenith-prefs.md 11): `struct zt_look` grows by `sum`, the panel's fields, `style[8]`, `bg[8]`,
+  `bgsz[8][2]`; `struct zt_w` by `short rows`, then `mark`, `marked`, `dragout` (a table's marked rows and its drag out) at its end; the exports `zt_bg_draw`, `zt_docview`, `zt_docview_set`,
+  `zt_accept_drops`, `zt_rows`, `zt_colname` (the colours' role names), `zt_look_as`, `zt_theme_resend`; `struct zt_look`'s `psum` at its end; the xflags `ZWX_DOC` 16 and `ZWX_PEND` 32; the keys files' names `<M-a>`..`<M-z>`.

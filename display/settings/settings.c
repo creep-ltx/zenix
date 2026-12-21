@@ -184,7 +184,8 @@ enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, 
        I_MSPEED, I_MACC, I_MBUTTONS, I_MDCLICK, I_MTEST, I_DATE, I_TIME, I_SETCLOCK, I_SNTP, I_SNTPNOW, I_BEEP,
        I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK,
        I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART,     /* (D73: the clock's) */
-       I_KRDEL, I_KROLD, I_KRNEW };                                       /* (D75: the keyring's) */
+       I_KRDEL, I_KROLD, I_KRNEW,                                         /* (D75: the keyring's) */
+       I_LOOK };                                                          /* (D112: zenith-look) */
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -268,10 +269,11 @@ static void themes_read(void)
     char **names;
     nth = 0;
     const char *h = getenv("HOME");
-    char dirs[2][120];
-    snprintf(dirs[0], sizeof dirs[0], "%s/.config/zenith/themes", h ? h : "/nonexistent");
-    strcpy(dirs[1], "/usr/share/themes");
-    for (int d = 0; d < 2; d++) {
+    char dirs[3][120];                  /* (D112 step 8: the user's themes folder first) */
+    snprintf(dirs[0], sizeof dirs[0], "%s/.local/share/zenith/themes", h ? h : "/nonexistent");
+    snprintf(dirs[1], sizeof dirs[1], "%s/.config/zenith/themes", h ? h : "/nonexistent");
+    strcpy(dirs[2], "/usr/share/themes");
+    for (int d = 0; d < 3; d++) {
         int n = dir_list(dirs[d], &names);
         for (int i = 0; i < n && nth < NTHEME; i++) {
             int dup = 0;
@@ -633,6 +635,7 @@ static void build_pane(int p)
         add(RK_CHOICE, I_SCALE, "Interface scale", 0);
         add(RK_TOGGLE, I_SHADOWS, "Soft shadows", 0);
         add(RK_CHOICE, I_DRAG, "Moving windows", 0);
+        add(RK_BUTTON, I_LOOK, "", "More look settings");
         add(RK_BUTTON, I_UNDO, "", "Undo this pane's changes");
         break;
     case P_DISPLAY:
@@ -1232,6 +1235,11 @@ static void button(int id, int idx)
         say(sys_spawn(av[0], av, 0) < 0 ? "beep could not be run" : "A test sound");
         break;
     }
+    case I_LOOK: {                      /* (D112 4.7: the look's every line, its own program) */
+        char *av[] = { "/bin/zenith-look", 0 };
+        say(sys_spawn(av[0], av, 0) < 0 ? "zenith-look could not be started" : "Look started");
+        break;
+    }
     case I_PASSWD: {
         char *av[] = { "/bin/zenith-term", "-e", "/bin/passwd", 0 };
         say(sys_spawn(av[0], av, 0) < 0 ? "zenith-term could not be started" : "passwd runs in a terminal");
@@ -1279,7 +1287,7 @@ static int row_h(const struct row *r)
     case RK_CLOCK: return fh(ZF_HEAD) + fh(ZF_UI) + 4 * u;
     case RK_BIG: return fh(ZF_HEAD) + fh(ZF_SMALL) + 4 * u;
     }
-    return zt_th.bar > 0 ? zt_th.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
+    return zt_lk.bar > 0 ? zt_lk.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
 }
 static int head_h(void) { return query[0] ? 3 * U() : fh(ZF_HEAD) + fh(ZF_SMALL) + 5 * U(); }
 static void layout(void)

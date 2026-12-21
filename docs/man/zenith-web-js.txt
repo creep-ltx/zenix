@@ -60,12 +60,17 @@ NOTES
     4 MB, a page's canvases 8 MB. Typed arrays keep their elements
     little-endian, as on every other browser's CPU. Web Audio: an
     AudioContext with ScriptProcessorNode, AudioBufferSourceNode,
-    OscillatorNode and GainNode, played through sndd(8) at 22 kHz,
+    OscillatorNode and GainNode, played through sndd(8) at 11 kHz,
     8-bit stereo; no filters, panners or worklets, WAV only for
-    decodeAudioData. A page that is late with its sound gets a longer
-    buffer, up to 1.6 s ahead (with -v: "audio: the page was late").
-    A 68020 cannot mix sound in JavaScript at that rate: it stutters
-    there, and the window keeps answering. No WebGL.
+    decodeAudioData. The page's sound is rendered ahead, 2 to 8 s,
+    and handed to sndd also while a script runs; animation frames
+    wait while the sound is behind, so a slow machine drops pictures,
+    not sound (a frame is let through when the sound gains nothing).
+    A page that is late with its sound gets longer halves in sndd, up
+    to 1.6 s (with -v: "audio: the page was late"). A 68020 needs more
+    than half its time for the sound of a JavaScript player at 11 kHz:
+    such a page stutters there, and the window keeps answering.
+    No WebGL.
 
     SVG: inline <svg> elements (also those a script makes, as icon
     libraries such as Lucide do) and SVG pictures are drawn, through

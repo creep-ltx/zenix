@@ -595,6 +595,20 @@ print(("PASS " if ok else "FAIL ") + "the swap forced: every value right, only t
 sys.exit(0 if ok else 1)
 EOP
 [ $? = 0 ] || fail=1
+# D118 (patch 0040, docs/d118-cracktro.md): QuickJS's fast paths (for-of and array destructuring over a plain array
+# without an iterator object; Math.round/min/max/pow... called without a frame) compute what the language says:
+# tools/tests/browser/qjs-fast.js (holes, length changes in a walk, break/throw/return, generators and yield*, a
+# replaced iterator, next or Symbol.iterator, an observed Iterator.prototype.return; Math with -0, NaN, coercions;
+# let/const updated in place and their TDZ; obj[key] = val's order, keys as floats) run by QuickJS alone (tools/host/qjs-run.c, under the sanitizers) against
+# QuickJS's results before the patch (node's, but for two lines the file names)
+mkdir -p "$T/qjs"
+cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_PLATFORM_CLOCK -o "$T/qjs/qjs-run" \
+    tools/host/qjs-run.c $U/quickjs/quickjs.c $U/quickjs/libregexp.c $U/quickjs/libunicode.c $U/quickjs/dtoa.c -lm \
+    2>"$T/qjs/cc.log"
+check $? "QuickJS alone built (qjs-run)" "$(grep -m3 -E 'error|undefined' "$T/qjs/cc.log")"
+ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-fast.js > "$T/qjs/out.txt" 2>&1
+cmp -s "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect
+check $? "QuickJS's array walks, Math calls, let updates and element stores give the results they gave before" "$(diff "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect | head -4)"
 # Section 18 (patch 0013): a month summary's patterns (jsreport.html, made-up figures): a grid of auto-fit columns
 # whose items are flex columns of a <span> label and a <strong> number (each a flex item of its own: the label above
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted

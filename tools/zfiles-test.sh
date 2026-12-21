@@ -29,7 +29,7 @@ rm -rf "$OUT/data"; mkdir -p "$OUT/data"
 python3 tools/mkzftest.py "$OUT/data" "$BIG" || { echo "FAIL mkzftest.py"; exit 1; }
 # the scripts (ztgallery's commands; display/test/ztgallery.c): $ZF_SCRIPT replaces them (a quick look)
 # the raw keys: Ctrl 0x63, Shift 0x60, the left Amiga key 0x66; Return 0x44, Esc 0x45, Del 0x46, F2 0x51; arrows
-# 0x4C-0x4F. Daylight's frame (1, 30): window a's inside at 11,70, b's at 408,70 (both 380 x 300; zenith-files -v
+# 0x4C-0x4F. Daylight's frame (1, 23, D112 step 5): window a's inside at 11,63, b's at 408,63 (both 380 x 300; zenith-files -v
 # says them and the test checks); a's cells (88 x 64, 4 a row) at 19 + 88 c, 98 + 64 r (D108): Docs, notes.txt, song.mod,
 # sunset.png, then Tool (its Amiga icon; Tool.info not shown); after song.mod's move Tool is the fourth
 if [ -n "$ZF_SCRIPT" ]; then cp "$ZF_SCRIPT" "$OUT/s1.txt"; else

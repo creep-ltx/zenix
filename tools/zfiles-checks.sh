@@ -2,8 +2,8 @@
 # zenith-files' checks (sourced by tools/zfiles-test.sh after its runs: $L1 the 800 x 600 run's log, $L2 the 640 x 256
 # run's, $L3 the chipset's, ls_of PATH lists a folder of the image, check NAME STATUS)
 has() { grep -aq "$2" "$1"; }
-has "$L1" 'zenith-files: window [0-9]* at 11,70 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status' &&
-    has "$L1" 'zenith-files: window [0-9]* at 4\(08\|11\),70 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status'
+has "$L1" 'zenith-files: window [0-9]* at 11,63 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status' &&
+    has "$L1" 'zenith-files: window [0-9]* at 4\(08\|11\),63 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status'
 check "two windows side by side, laid out as the script's clicks expect (no places at 380 pixels: a 4 x 3 grid; b at 411 as asked, or 408 placed before the session was up)" $?
 has "$L1" 'zenith-files: folder /root/zf/a, 6 entries' && has "$L1" 'zenith-files: thumbnail sunset.png'
 check "folder a read (Tool.info paired with Tool), the PNG's thumbnail made by the helper" $?

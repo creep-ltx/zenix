@@ -584,7 +584,7 @@ THEMES = {
         metrics=['radius 6', 'border 1',
                  'frame 1 30 1 6', 'title 29', 'corners 6 6', 'title-centre yes', 'title-pad 10',
                  'shadow 14 10 14 18', 'gadget close right 28', 'gadget zoom right 50', 'gadget min right 72',
-                 'gadget-y 5'],
+                 'gadget-y 5', 'title-band 8 28'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go-mono 14',
                'font-small go 12', 'font-head go-medium 20', 'font-italic go-italic 14'],
         term=dict(palette=['#1E2329', '#E06C75', '#7EC07F', '#E5C07B', '#5B9BEA', '#C678DD', '#56B6C2', '#D7DCE2',
@@ -606,7 +606,8 @@ THEMES = {
         ok='#3C8A4A', warn=H['accent'], shadow='#000000', group=H['window']),
         metrics=['radius 0', 'border 1', 'scrollbar 4',
                  'frame 4 24 4 4', 'title 22', 'corners 0 0', 'title-centre no', 'title-pad 8',
-                 'gadget close left 6', 'gadget zoom right 24', 'gadget min right 44', 'gadget-y 3'],
+                 'gadget close left 6', 'gadget zoom right 24', 'gadget min right 44', 'gadget-y 3',
+                 'title-band 3 20'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go-mono 14',
                'font-small go 12', 'font-head go-medium 20', 'font-italic go-italic 14'],
         term=dict(palette=['#00284F', '#D8483A', '#5CB85C', '#E8C84A', '#4A8AE0', '#C060C0', '#4AC0C8', '#E2E6EC',
@@ -629,7 +630,7 @@ THEMES = {
         metrics=['radius 0', 'border 1',
                  'frame 1 27 1 1', 'title 26', 'corners 0 0', 'title-centre no', 'title-pad 10',
                  'shadow 1 1 3 3', 'gadget close right 24', 'gadget zoom right 44', 'gadget min right 64',
-                 'gadget-y 5'],
+                 'gadget-y 5', 'title-band 2 25'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go-mono 14',
                'font-small go 12', 'font-head go-medium 20', 'font-italic go-italic 14'],
         term=dict(palette=['#0B0D10', '#E5484D', '#3FB950', '#D29922', '#3B82C4', '#B072D1', '#1FB8A6', '#C9D1D9',
@@ -947,6 +948,8 @@ def write(out, key, cfg):
         globals()['art_' + key](os.path.join(d, 'art.png'))
     L = ['# %s: one of Zenith\'s themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them'
          % cfg['title'], '# by hand, run the script again. The format: docs/d70-zenith.md 21.3', '',
+         '# format 2 (DESIGN D112, docs/zenith-themes.md): may carry the look\'s lines; "base OTHER" takes the rest',
+         'format 2', '',
          'name %s' % cfg['title'], 'dark %s' % cfg['dark'], 'gamma %d.%d' % divmod(cfg['gamma'], 10), '']
     L += ['%s %s' % (k, v) for k, v in cfg['colours'].items()]
     L += ['classic ' + ' '.join(cfg['classic']), '']
@@ -1065,7 +1068,46 @@ def write_pack(out, key):
     return off
 
 
+SAMPLE_THEME = """# Slate: a sample Zenith theme over Daylight (DESIGN D112, docs/zenith-themes.md 6): ten lines and four
+# pictures, drawn by tools/mkthemes.py. Copy the folder into ~/.local/share/zenith/themes/ to use it.
+format 2
+name Slate
+base daylight
+accent #3C6E8F
+title-active #2E3B47
+title-inactive #5B6770
+title-text #F2F5F7
+title-text-inactive #D5DADF
+button-style flat
+list-stripes yes
+"""
+
+
+def sample(out):
+    """D112 step 8: a theme of a few lines over Daylight with window decorations of its own (docs/zenith-themes.md):
+    a title band (a vertical gradient: its middle is stretched along the title bar) and a border pattern"""
+    d = os.path.join(out, 'slate')
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, 'theme'), 'w').write(SAMPLE_THEME)
+    for name, top, bot in (('title-active', '#3A4A58', '#26313B'), ('title-inactive', '#6A7680', '#535E67')):
+        a = np.ones((32, 8, 4))
+        a[..., :3] = vgrad(8, 32, top, bot)
+        a[0, :, :3] = np.array(rgb('#4E6274'))          # (a light line along the top)
+        save_rgba(a, os.path.join(d, name + '.png'))
+    for name, c0, c1 in (('border-active', '#26313B', '#33414D'), ('border-inactive', '#535E67', '#5E6A73')):
+        a = np.ones((4, 4, 4))
+        a[..., :3] = np.array(rgb(c0))
+        a[(np.add.outer(np.arange(4), np.arange(4)) % 4) == 0, :3] = np.array(rgb(c1))   # (a fine diagonal)
+        save_rgba(a, os.path.join(d, name + '.png'))
+    return d
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--sample':     # (the sample theme only: display/zt/sample-themes)
+        out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+            __file__))), 'display', 'zt', 'sample-themes')
+        print('mkthemes: the sample theme in %s' % sample(out))
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
         __file__))), 'display', 'zt', 'themes')
     import mkicons

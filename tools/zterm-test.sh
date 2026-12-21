@@ -73,10 +73,10 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     theme 0
     logout
 } > "$D/s1.txt"
-{   # the shell, in the 8 x 8 (known cells: the mouse's places below); Daylight's frame puts the inside at 9,70
+{   # the shell, in the 8 x 8 (known cells: the mouse's places below); Daylight's frame puts the inside at 9,63 (D112 step 5's title bar)
     printf 'session\nsleep 1500\nrun /bin/sh /root/zt/r-shell.sh\n'
     printf 'sleep 4000\nmoveto 790 590\ndump /root/zt/s-day.raw\n'
-    printf 'drag 12 74 258 74\nsleep 300\nkey 0x33 0x67\nsleep 200\nkey 0x34 0x67\nsleep 600\nkey 0x44\nsleep 200\n'
+    printf 'drag 12 67 258 67\nsleep 300\nkey 0x33 0x67\nsleep 200\nkey 0x34 0x67\nsleep 600\nkey 0x44\nsleep 200\n'
     printf 'key 0x22 0x63\nsleep 1500\n'
     theme 1; printf 'dump /root/zt/s-her.raw\n'
     theme 2; printf 'dump /root/zt/s-und.raw\n'

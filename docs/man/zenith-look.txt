@@ -1,0 +1,80 @@
+ZENITH-LOOK(1)		Zenix manual
+
+NAME
+    zenith-look - Zenith's look, set by the user
+
+SYNOPSIS
+    zenith-look [-v] [-at X Y] [-size W H] [PROGRAM]
+    zenith-look -K
+
+DESCRIPTION
+    A window for the look's lines of ~/.config/zenith/settings (zenith(1),
+    the package zenith): the fonts, the spacing, the frames' styles, the
+    lists, the colours, the title bars, the top bar and the themes. Its
+    categories are at the left, the chosen one's rows at the right, and a
+    sample of buttons, a field, a check box and a list below them.
+
+    Every change is written at once and the desktop told: every running
+    Zenith program, this window too, draws in the new look. A choice of
+    segments counts when it is clicked; a field (a font, a number) when
+    Return is pressed in it, and empty means the default (the theme's or
+    the kit's rule). Undo puts the settings file back as the window found
+    it; Defaults removes the look's lines of the rows it shows.
+
+    Text: a font for each role, as NAME SIZE (a font in
+    /usr/share/fonts/truetype, its size in lines); the normal text's size is
+    the one every other size follows. Spacing: the step all gaps and controls
+    follow (-2 to +4), a window's margin, the gap in a group. Frames: buttons,
+    fields, lists, groups, sliders, menus and tabs drawn from the theme's
+    pictures, flat, as a line, or not at all. Lists: the rows' spacing, the
+    scroll bars' width and style, every second row darker (stripes). Colours:
+    the 22 colours' roles; a role chosen shows its colour, Set writes the
+    field's #RRGGBB, Theme's goes back to the theme's. Backgrounds: behind
+    windows, groups, buttons, lists, fields, the top bar and the menus:
+    #RRGGBB, gradient #A #B [across], dither #A #B, pattern /FILE.png or
+    picture /FILE.png [fill|centre|tile] (the pictures and patterns, the top
+    bar's and the menus' for every program only). Windows: the title bars'
+    height, the title's place, the gadgets' side. Top bar: its height, its
+    place (top or bottom), its window buttons, its menus' rows. Themes: the
+    themes found (the user's first); Use chooses one, Save as theme writes the
+    look now as a theme of its own in ~/.local/share/zenith/themes/NAME/theme,
+    over the theme in use ("base"), to be shared or changed further.
+
+    Programs: the launcher's programs and those with lines of their own;
+    a click on one (or Set its look) makes the window set that program's
+    look, All programs goes back.
+
+    With a PROGRAM, the window sets that program's own lines
+    (@PROGRAM key value): its rows show only its own values, and the
+    categories only the session draws (Windows, Top bar, Themes) are not
+    shown; the window and its sample are drawn in that program's look.
+    Defaults removes that program's lines only.
+
+OPTIONS
+    -v          say each change on the output (the tests read it)
+    -at X Y     the window's place
+    -size W H   the window's size
+    -K          print the default keys
+    PROGRAM     set one program's look (its name, as zenith-edit)
+
+EXIT STATUS
+    0 when closed, 1 when there is no desktop or the settings file cannot
+    be read, 2 for a usage error.
+
+FILES
+    ~/.config/zenith/settings
+                the look's lines (zenith(1) lists them all)
+    ~/.config/zenith-look/keys
+                the keys: Ctrl+Z undo, Ctrl+D defaults, Ctrl+PageDown and
+                Ctrl+PageUp the next and the previous category, F1 or Help
+                the keys, Ctrl+Q, Ctrl+W or Esc quit
+    ~/.local/share/zenith/themes/NAME/
+                a theme saved here (docs/zenith-themes.md)
+
+NOTES
+    With a PROGRAM the window itself, its sample too, is drawn in that
+    program's look. A program's own lines are read when it starts and when
+    the desktop says the look changed.
+
+SEE ALSO
+    zenith(1), zenith-settings(1)

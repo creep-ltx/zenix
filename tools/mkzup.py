@@ -321,7 +321,13 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
 FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")],
                # DESIGN D70 stages 4-5: Go Medium (titles, buttons) and the three themes (tools/mkthemes.py's output)
                "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf"),
-                          ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf")] +
+                          ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf"),
+                          # D112 step 8: the guide to making a theme (docs/zenith-themes.md 4.8.1)
+                          ("docs/zenith-themes.md", "/usr/share/doc/zenith/themes.md")] +
+                         # (and its sample theme, display/zt/sample-themes: tools/mkthemes.py --sample)
+                         [(os.path.relpath(os.path.join(d, f), ROOT),
+                           "/usr/share/doc/zenith/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/sample-themes")))
+                          for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/sample-themes"))) for f in sorted(fs)] +
                          [(os.path.relpath(os.path.join(d, f), ROOT),
                            "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/themes")))
                           for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
@@ -397,6 +403,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-software.zx", "/bin/zenith-software"),
                            ("f", 0o755, "build:zenith-mdview.zx", "/bin/zenith-mdview"),
                            ("f", 0o755, "build:zenith-help.zx", "/bin/zenith-help"),
+                           # D112 4.7: the look
+                           ("f", 0o755, "build:zenith-look.zx", "/bin/zenith-look"),
                            # D71 batch 2: archives, network places, the PDF viewer
                            ("f", 0o755, "build:zenith-archive.zx", "/bin/zenith-archive"),
                            ("f", 0o755, "build:zenith-connect.zx", "/bin/zenith-connect"),

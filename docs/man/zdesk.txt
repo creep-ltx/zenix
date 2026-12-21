@@ -55,8 +55,9 @@ KEYS
     Right, 0-9 or a-z (the older "lamiga+shift+left" is still read);
     ACTION is terminal,
     run COMMAND..., close, minimise, zoom, next, menu, move DX DY,
-    resize DW DH, workspace N, sendto N, about or logout (launcher is
-    Zenith's, zenith(1): zdesk says such a line is not used). Amiga+F1..F10
+    resize DW DH, workspace N, sendto N, about or logout (launcher,
+    calendar and look are Zenith's, zenith(1): zdesk says such a line is
+    not used). Amiga+F1..F10
     stay the consoles' and cannot be bound.
 
 FILES

@@ -24,6 +24,8 @@ struct zw {
 };
 extern struct zw zws[NZW];
 extern int cur_ws, focus_id, panel_id, desk_id, panel_h, verbose;
+/* D112 step 6: the panel's top line, and the area windows are placed and zoomed in (panel-position top|bottom) */
+extern int panel_y, area_y0, area_y1;
 extern volatile int quit;
 struct zw *zw_get(int id);
 void focus_win(int id);                 /* raised and given the keyboard (0: nobody) */

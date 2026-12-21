@@ -2,36 +2,67 @@
 /* zenith-calc: Zenith's calculator (DESIGN D71 4.1, docs/d71-zenith-tools.md; docs/man/zenith-calc.txt). One window:
  * the header (Standard / Programmer, the tape shown or not), the expression as typed with its result below it as it
  * is typed, in the programmer's mode the four bases and the word, the keypad, and the tape of past results at the
- * right. Numbers and the parser are calcnum.c's. */
-#include "zx.h"
+ * right. Numbers and the parser are calcnum.c's.
+ * D112 (docs/d112-zenith-prefs.md 10.4 A): made of the kit's classes (segments, a check box, the expression's field,
+ * the result's heading, labels for the bases, rows of buttons for the keypads, the tape's list); only the binary row,
+ * whose bits are clicked, is drawn here, inside its canvas. */
+#include "libz.h"
+#include "../zt/zt.h"
+#include "../keys.h"
 #include "calcnum.h"
+#include <stdarg.h>
 
+typedef unsigned char u8;
 static const char USAGE[] = "usage: zenith-calc [-v] [-p] [-at X Y] [-size W H] [EXPRESSION]\n"
                             "       zenith-calc -K\n";
+#define ME "zenith-calc"
+void zx_kit_app(const char *prog, void (*setting)(const char *key, const char *value), int *w, int *h);
+void zx_setting_set(const char *key, const char *value);
+void zx_size_save(const char *prog, int w, int h);
+int zx_copy(const char *text);
+int zx_paste(char *buf, unsigned room);
+static int verbose, quit;
+static void say(const char *fmt, ...)
+{
+    if (!verbose)
+        return;
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    dprintf(1, "%s: %s\n", ME, b);
+}
 
 /* ================================================================ the state */
 static struct calc_mode M = { 0, 32, 1, 10 };
-static struct zx_field ex;              /* the expression (its editor; drawn by this program) */
-static char res[80];                    /* the live result's text ("" none) */
-static int res_err;                     /* the last "=" failed: res is the reason */
-static int fresh;                       /* the expression is a result: a digit typed starts anew */
-static struct calc_val val;             /* the value of the expression (valid: have) */
-static int have;
-static int tape_on = 1;
+static char exbuf[256], seen[256] = "\x01";     /* the expression (the kit's field holds it) */
+static char res[80], restext[96];       /* the live result's text ("" none) */
+static int res_err, fresh, have, tape_on = 1;
+static struct calc_val val;
 #define NTAPE 64
-static struct { char ex[96], r[72]; } tape[NTAPE];
+static struct { char ex[96], r[72], line[180]; } tape[NTAPE];
 static int ntape;
-static struct zx_bar bar;
 
-/* ================================================================ the layout */
-enum { D_HEAD = 1, D_DISP = 2, D_KEYS = 4, D_TAPE = 8, D_BAR = 16 };
-static int hh, dx0, dy0, dw, dh, ky0, kh, kw, kx0, tx0, tw, ncols, nrows, kgap, ksmall;
-static struct zx_seg modeseg, wordseg;
+static struct zt_win *win;
+static struct zt_w *mode_seg, *tape_c, *bar, *ex_f, *res_l, *progbox, *base_seg, *val_l[3], *bits, *word_seg, *sign_c,
+                   *pad[2], *tapebox, *tape_l;
+static char val_t[3][80];
 static const char *const modes[] = { "Standard", "Programmer" };
 static const char *const words[] = { "8", "16", "32", "64" };
-static int tape_bx, tape_bw, sign_bx, sign_bw, clr_bx, clr_bw, bases_y, base_h, wrow_y, sign_y;
-static int bx0, bw, binper, binl;      /* the bases' area, the binary row's bits a line and its lines */
-static int compact, side;               /* a low window (640 x 256): one display line; the bases in the side panel */
+static const char *const basen[] = { "HEX", "DEC", "OCT", "BIN" };
+static const int baseof[4] = { 16, 10, 8, 2 };
+static void info(int kind, int ticks, const char *fmt, ...)
+{
+    static char msg[200];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, msg, 0, 0, 0);
+    if (ticks) zt_info_timeout(bar, ticks);
+    say("bar %s", msg);
+}
 
 struct key { const char *label, *ins; char act; };
 /* act: 0 insert, 'C' clear, 'D' delete, '=' evaluate, 'N' negate, 'I' 1/x, 'S' square */
@@ -48,69 +79,47 @@ static const struct key prog_keys[] = {
     { "C", "C", 0 }, { "D", "D", 0 }, { "4", "4", 0 }, { "5", "5", 0 }, { "6", "6", 0 }, { "\xc3\x97", "*", 0 },
     { "E", "E", 0 }, { "F", "F", 0 }, { "1", "1", 0 }, { "2", "2", 0 }, { "3", "3", 0 }, { "-", "-", 0 },
     { "(", "(", 0 }, { ")", ")", 0 }, { "mod", " mod ", 0 }, { "0", "0", 0 }, { "\xc2\xb1", 0, 'N' }, { "+", "+", 0 },
-    { "rol", " rol ", 0 }, { "ror", " ror ", 0 }, { "Clear", 0, 'C' }, { "Del", 0, 'D' }, { "=", 0, '=' }, { 0, 0, 0 },
+    { "rol", " rol ", 0 }, { "ror", " ror ", 0 }, { "Clear", 0, 'C' }, { "Del", 0, 'D' }, { "=", 0, '=' },
 };
-static const struct key *keys_now(int *n)
-{
-    if (M.prog) { *n = 35; return prog_keys; }
-    *n = (int)(sizeof std_keys / sizeof *std_keys);
-    return std_keys;
-}
-static int key_hot = -1, key_down = -1, hdr_hot = -1, base_hot = -1;
-
-static void layout(void)
-{
-    int W = zx_W, H = zx_H, ch = zt_th.control;
-    hh = zx_head_h();
-    tw = tape_on && W >= 120 * U ? (W >= 170 * U ? 48 * U : 40 * U) : 0;    /* (D108: 256 -> 192 at 14 lines) */
-    tx0 = W - tw;
-    int cw = W - tw;
-    ncols = M.prog ? 6 : 5;
-    int klines = M.prog ? 6 : 5;
-    nrows = klines;
-    dx0 = 3 * U;
-    dy0 = hh + (bar.kind ? zx_bar_h() : 0) + 2 * U;
-    dw = cw - 6 * U;
-    base_h = zx_fh(ZF_SMALL) + U;
-    int cwm = zx_tw(ZF_MONO, "0");
-    int full = zx_fh(ZF_UI) + zx_fh(ZF_HEAD) + 4 * U, need = klines * (zx_fh(ZF_BOLD) + U) + (klines - 1) * U;
-    compact = H - (dy0 + full + 2 * U) - 3 * U < need + (M.prog ? 4 * base_h + ch + 4 * U : 0);
-    side = compact && M.prog && W >= 100 * U;
-    if (side) {                         /* the bases in the side panel, the tape not shown */
-        tw = 52 * U;
-        tx0 = W - tw;
-        cw = W - tw;
-        dw = cw - 6 * U;
-    }
-    bx0 = side ? tx0 + 3 * U : dx0;
-    bw = side ? tw - 6 * U : dw;
-    int lab = zx_tw(ZF_SMALL, "HEX") + 2 * U;
-    binper = 39 * cwm <= bw - lab ? 32 : 19 * cwm <= bw - lab ? 16 : 8;
-    if (binper > M.bits) binper = M.bits;
-    binl = M.bits / binper;
-    int disp = compact ? ch : full;
-    int bases = 3 * base_h + binl * base_h + 2 * U + ch + 2 * U;
-    if (M.prog && !side) disp += bases;
-    dh = disp;
-    bases_y = side ? hh + (bar.kind ? zx_bar_h() : 0) + 2 * U : dy0 + (compact ? ch : full);
-    wrow_y = bases_y + (3 + binl) * base_h + 2 * U;
-    sign_y = side ? wrow_y + ch + U : wrow_y;
-    ky0 = dy0 + dh + 2 * U;
-    int room = H - ky0 - 3 * U;
-    kgap = compact ? 2 : U;
-    kh = (room - (klines - 1) * kgap) / klines;
-    if (kh > ch * 2) kh = ch * 2;
-    ksmall = kh < zx_fh(ZF_BOLD) + 2;   /* (too low for the bold labels: the small font) */
-    if (kh < zx_fh(ZF_SMALL) + 2) kh = zx_fh(ZF_SMALL) + 2;
-    kx0 = 3 * U;
-    kw = (cw - 6 * U - (ncols - 1) * kgap) / ncols;
-}
+#define NSTD (int)(sizeof std_keys / sizeof *std_keys)
+#define NPROG (int)(sizeof prog_keys / sizeof *prog_keys)
+static struct zt_w *pbtn[NPROG];
 
 /* ================================================================ the expression and its value */
+static void field_set(const char *s)    /* the field's text, the cursor at its end */
+{
+    snprintf(exbuf, sizeof exbuf, "%s", s);
+    ex_f->len = ex_f->cur = (unsigned short)strlen(exbuf);
+    ex_f->top = 0;
+    zt_draw(ex_f);
+}
+static void field_insert(const char *s) /* at the cursor */
+{
+    u32 n = strlen(s), len = ex_f->len, cur = ex_f->cur > len ? len : ex_f->cur;
+    if (len + n + 1 > sizeof exbuf) return;
+    memmove(exbuf + cur + n, exbuf + cur, len - cur + 1);
+    memcpy(exbuf + cur, s, n);
+    ex_f->len = (unsigned short)(len + n);
+    ex_f->cur = (unsigned short)(cur + n);
+    zt_draw(ex_f);
+}
+static void show_result(void)
+{
+    snprintf(restext, sizeof restext, "%s%s", res[0] && !res_err && !fresh ? "= " : "", res);
+    zt_settext(res_l, restext);
+    if (M.prog) {
+        for (int i = 0; i < 3; i++) {
+            val_t[i][0] = 0;
+            if (have) int_format(val.i, &M, baseof[i], val_t[i]);
+            zt_settext(val_l[i], val_t[i]);
+        }
+        zt_draw(bits);
+    }
+}
 static void evaluate_live(void)
 {
     struct calc_val v;
-    int e = calc_eval(ex.e.b, &M, &v);
+    int e = calc_eval(exbuf, &M, &v);
     have = !e;
     res_err = 0;
     if (have) {
@@ -119,14 +128,10 @@ static void evaluate_live(void)
         else dec_format(&v.d, res);
     } else
         res[0] = 0;
-    zx_dirty |= D_DISP;
+    snprintf(seen, sizeof seen, "%s", exbuf);
+    show_result();
 }
-static void set_expr(const char *s)
-{
-    zx_field_set(&ex, s);
-    ex.e.pos = ex.e.n;
-    evaluate_live();
-}
+static void set_expr(const char *s) { field_set(s); evaluate_live(); }
 static void value_text(char *o)         /* the value in the input base, as the expression takes it */
 {
     if (M.prog) int_format(val.i, &M, M.base, o);
@@ -135,15 +140,15 @@ static void value_text(char *o)         /* the value in the input base, as the e
 static void equals(void)
 {
     struct calc_val v;
-    int e = calc_eval(ex.e.b, &M, &v);
+    int e = calc_eval(exbuf, &M, &v);
     if (e == CE_EMPTY)
         return;
     if (e) {
         snprintf(res, sizeof res, "%s", calc_why[e]);
         res_err = 1;
         have = 0;
-        zx_dirty |= D_DISP;
-        zx_say_verbose("= %s -> error %s", ex.e.b, calc_why[e]);
+        show_result();
+        say("= %s -> error %s", exbuf, calc_why[e]);
         return;
     }
     val = v;
@@ -151,7 +156,7 @@ static void equals(void)
     char r[80];
     value_text(r);
     if (ntape == NTAPE) { memmove(&tape[0], &tape[1], sizeof tape[0] * (NTAPE - 1)); ntape--; }
-    snprintf(tape[ntape].ex, sizeof tape[0].ex, "%s", ex.e.b);
+    snprintf(tape[ntape].ex, sizeof tape[0].ex, "%s", exbuf);
     if (M.prog) {
         char d[72], h[72];
         struct calc_mode m10 = M;
@@ -160,11 +165,13 @@ static void equals(void)
         snprintf(tape[ntape].r, sizeof tape[0].r, "%s (0x%s)", d, h);
     } else
         snprintf(tape[ntape].r, sizeof tape[0].r, "%s", r);
+    snprintf(tape[ntape].line, sizeof tape[0].line, "%s = %s", tape[ntape].ex, tape[ntape].r);
     ntape++;
-    zx_say_verbose("= %s -> %s", ex.e.b, tape[ntape - 1].r);
-    set_expr(r);
+    say("= %s -> %s", exbuf, tape[ntape - 1].r);
     fresh = 1;
-    zx_dirty |= D_TAPE;
+    set_expr(r);
+    zt_setcount(tape_l, ntape);
+    zt_set(tape_l, ntape - 1);
 }
 static int plain_number(const char *s)
 {
@@ -175,262 +182,154 @@ static int plain_number(const char *s)
             return 0;
     return 1;
 }
-static void wrap(const char *pre, const char *post)
+static void wrap_expr(const char *pre, const char *post)
 {
     char b[300];
-    if (!ex.e.n) return;
-    if (plain_number(ex.e.b) && !strcmp(pre, "(")) snprintf(b, sizeof b, "%s%s", ex.e.b, post);
-    else snprintf(b, sizeof b, "%s%s%s", pre, ex.e.b, post);
-    if (strlen(b) < sizeof ex.buf) set_expr(b);
+    if (!exbuf[0]) return;
+    if (plain_number(exbuf) && !strcmp(pre, "(")) snprintf(b, sizeof b, "%s%s", exbuf, post);
+    else snprintf(b, sizeof b, "%s%s%s", pre, exbuf, post);
+    if (strlen(b) < sizeof exbuf) set_expr(b);
     fresh = 0;
+}
+static int digitish(const char *s)
+{
+    return (s[0] >= '0' && s[0] <= '9') || s[0] == '.' || (M.prog && s[0] >= 'A' && s[0] <= 'F' && !s[1]) ||
+           !strcmp(s, "sqrt(") || !strcmp(s, "(") || !strcmp(s, "not ");
 }
 static void insert(const char *s)
 {
-    int digitish = (s[0] >= '0' && s[0] <= '9') || s[0] == '.' || (M.prog && s[0] >= 'A' && s[0] <= 'F' && !s[1]) ||
-                   !strcmp(s, "sqrt(") || !strcmp(s, "(") || !strcmp(s, "not ");
-    if (fresh && digitish)
-        zx_field_set(&ex, "");
+    if (fresh && digitish(s))
+        field_set("");
     fresh = 0;
-    zled_insert(&ex.e, s, (int)strlen(s));
+    field_insert(s);
     evaluate_live();
 }
 static void key_act(const struct key *k)
 {
     switch (k->act) {
     case 0: insert(k->ins); break;
-    case 'C': set_expr(""); fresh = 0; break;
-    case 'D': zled_key(&ex.e, 8); fresh = 0; evaluate_live(); break;
+    case 'C': fresh = 0; set_expr(""); break;
+    case 'D':
+        if (ex_f->cur > 0) {
+            u32 c = ex_f->cur, s = c - 1;
+            while (s > 0 && ((u8)exbuf[s] & 0xC0) == 0x80) s--;
+            memmove(exbuf + s, exbuf + c, ex_f->len - c + 1);
+            ex_f->len = (unsigned short)(ex_f->len - (c - s));
+            ex_f->cur = (unsigned short)s;
+            zt_draw(ex_f);
+        }
+        fresh = 0;
+        evaluate_live();
+        break;
     case '=': equals(); break;
     case 'N':
-        if (!ex.e.n) insert("-");
-        else if (ex.e.b[0] == '-' && plain_number(ex.e.b)) { char b[256]; snprintf(b, sizeof b, "%s", ex.e.b + 1); set_expr(b); }
-        else if (plain_number(ex.e.b)) { char b[260]; snprintf(b, sizeof b, "-%s", ex.e.b); set_expr(b); }
-        else wrap("-(", ")");
+        if (!exbuf[0]) insert("-");
+        else if (exbuf[0] == '-' && plain_number(exbuf)) { char b[256]; snprintf(b, sizeof b, "%s", exbuf + 1); set_expr(b); }
+        else if (plain_number(exbuf)) { char b[260]; snprintf(b, sizeof b, "-%s", exbuf); set_expr(b); }
+        else wrap_expr("-(", ")");
         break;
-    case 'I': wrap("1/(", ")"); break;
-    case 'S': wrap("(", "^2"); break;
+    case 'I': wrap_expr("1/(", ")"); break;
+    case 'S': wrap_expr("(", "^2"); break;
+    }
+    win->focus = ex_f;
+}
+static void key_ok_all(void)            /* the programmer's digits its input base has */
+{
+    for (int i = 0; i < NPROG; i++) {
+        const struct key *k = &prog_keys[i];
+        int ok = 1;
+        if (!k->act && k->ins && !k->ins[1]) {
+            int c = k->ins[0], d = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+            ok = d < 0 || d < M.base;
+        }
+        zt_enable(pbtn[i], ok);
     }
 }
 static void set_base(int b)
 {
     if (!M.prog || b == M.base) return;
     char t[80];
-    int plain = have && plain_number(ex.e.b);
+    int plain = have && plain_number(exbuf);
     M.base = b;
+    for (int i = 0; i < 4; i++) if (baseof[i] == b) zt_set(base_seg, i);
     if (plain) { int_format(val.i, &M, b, t); set_expr(t); }
     else evaluate_live();
     char v[8];
     snprintf(v, sizeof v, "%d", b);
     zx_setting_set("base", v);
-    zx_dirty |= D_DISP | D_KEYS;
+    key_ok_all();
+}
+static void show_mode(void)
+{
+    progbox->flags = (u8)(M.prog ? progbox->flags & ~ZWF_HIDE : progbox->flags | ZWF_HIDE);
+    pad[0]->flags = (u8)(M.prog ? pad[0]->flags | ZWF_HIDE : pad[0]->flags & ~ZWF_HIDE);
+    pad[1]->flags = (u8)(M.prog ? pad[1]->flags & ~ZWF_HIDE : pad[1]->flags | ZWF_HIDE);
+    zt_set(mode_seg, M.prog);
+    if (win) zt_relayout(win);
+    key_ok_all();
 }
 static void set_mode(int prog)
 {
     if (prog == M.prog) return;
     M.prog = prog;
-    set_expr("");
     fresh = 0;
+    set_expr("");
     zx_setting_set("mode", prog ? "programmer" : "standard");
-    layout();
-    zx_dirty = ZX_ALL;
+    show_mode();
 }
-static void set_bits(int bits)
+static void set_bits(int nb)
 {
-    M.bits = bits;
+    M.bits = nb;
     char v[8];
-    snprintf(v, sizeof v, "%d", bits);
+    snprintf(v, sizeof v, "%d", nb);
     zx_setting_set("word", v);
-    if (have && plain_number(ex.e.b)) { char t[80]; int_format(int_cut(val.i, &M), &M, M.base, t); set_expr(t); }
+    if (have && plain_number(exbuf)) { char t[80]; int_format(int_cut(val.i, &M), &M, M.base, t); set_expr(t); }
     else evaluate_live();
-    layout();
-    zx_dirty = ZX_ALL;
 }
 
-/* ================================================================ drawing */
-static void draw_head(void)
+/* ---- the binary row: inside its canvas (the bits, each clicked to flip it) ---- */
+static int binper(struct zt_w *w)
 {
-    unsigned bg = C(ZC_WINDOW);
-    int ch = zt_th.control, y = (hh - ch) / 2;
-    zt_fill(zx_win, 0, 0, zx_W, hh, bg);
-    zt_fill(zx_win, 0, hh - 1, zx_W, 1, C(ZC_BORDER));
-    modeseg = (struct zx_seg){ 3 * U, y, ch, 2, M.prog, hdr_hot == 0 ? modeseg.hot : -1, modes, { 0 } };
-    zx_seg_draw(&modeseg, bg);
-    tape_bw = zx_buttonw("Tape");
-    tape_bx = zx_W - 3 * U - tape_bw;
-    zx_button(tape_bx, y, tape_bw, ch, "Tape", (tape_on ? ZXB_ON : 0) | (hdr_hot == 1 ? ZXB_HOT : 0) | ZXB_FLAT, bg);
+    int cw = zt_textw(ZF_MONO, "0", 1), per = 39 * cw <= w->w ? 32 : 19 * cw <= w->w ? 16 : 8;
+    return per > M.bits ? M.bits : per;
 }
-static void draw_bits(int y, unsigned bg)       /* the binary row: groups of four, bits clickable */
+static void paint_bits(struct zt_w *w, int x0, int y0, int ww, int hh)
 {
-    char b[72];
-    int bits = M.bits, cw = zx_tw(ZF_MONO, "0");
-    cu64 u = bits >= 64 ? val.i : val.i & ((1ULL << bits) - 1);
-    for (int line = 0; line < binl; line++) {
-        int k = 0, hi = bits - 1 - line * binper;
-        for (int i = 0; i < binper; i++) {
+    unsigned bg = zt_th.col[ZC_WINDOW];
+    int id = w->win->id, cw = zt_textw(ZF_MONO, "0", 1), lh = zt_font[ZF_MONO].height, per = binper(w);
+    zt_fill(id, x0, y0, ww, hh, bg);
+    cu64 u = M.bits >= 64 ? val.i : val.i & ((1ULL << M.bits) - 1);
+    for (int line = 0; line < M.bits / per; line++) {
+        char b[72];
+        int k = 0, hi = M.bits - 1 - line * per;
+        for (int i = 0; i < per; i++) {
             int bit = hi - i;
             b[k++] = have && (u >> bit & 1) ? '1' : '0';
-            if (bit % 4 == 0 && i < binper - 1) b[k++] = ' ';
+            if (bit % 4 == 0 && i < per - 1) b[k++] = ' ';
         }
-        int w = k * cw, x = bx0 + bw - w;
-        zt_text(zx_win, ZF_MONO, x, y + line * base_h, M.base == 2 ? C(ZC_TEXT) : C(ZC_DIM), (int)bg, b, k);
+        zt_text(id, ZF_MONO, w->x + w->w - k * cw, w->y + line * lh, M.base == 2 ? zt_th.col[ZC_TEXT] : zt_th.col[ZC_DIM],
+                (int)bg, b, k);
     }
 }
-static int bit_at(int x, int y)         /* a click on the binary row -> the bit, -1 */
+static int bits_input(struct zt_w *w, const struct dpyev *e)
 {
-    int bits = M.bits, cw = zx_tw(ZF_MONO, "0"), by = bases_y + 3 * base_h;
-    if (!M.prog || y < by || y >= by + binl * base_h) return -1;
-    int line = (y - by) / base_h, chars = binper + (binper / 4 - 1), x0 = bx0 + bw - chars * cw;
-    if (x < x0) return -1;
-    int c = (x - x0) / cw;
-    if ((c + 1) % 5 == 0) return -1;
-    int i = c - c / 5, hi = bits - 1 - line * binper;
-    return i < binper ? hi - i : -1;
-}
-static void draw_bases(unsigned bg)    /* the four bases, the word and the sign */
-{
-    static const struct { const char *n; int b; } bs[4] = { { "HEX", 16 }, { "DEC", 10 }, { "OCT", 8 }, { "BIN", 2 } };
-    for (int i = 0; i < 4; i++) {
-        int y = bases_y + i * base_h, on = M.base == bs[i].b;
-        if (on || base_hot == i)
-            zt_part(zx_win, on ? ZP_ROWSEL : ZP_ROWHOV, bx0 - U, y, bw + 2 * U, i == 3 ? binl * base_h : base_h);
-        unsigned b2 = on ? C(ZC_SELECT) : base_hot == i ? zx_mix(bg, C(ZC_SELECT), 96) : bg;
-        zt_text(zx_win, ZF_SMALL, bx0, y, on ? C(ZC_SELECT_TEXT) : C(ZC_DIM), (int)b2, bs[i].n, 3);
-        if (bs[i].b == 2) { draw_bits(y, b2); continue; }
-        char t[72] = "";
-        if (have) int_format(val.i, &M, bs[i].b, t);
-        zx_textr(ZF_MONO, bx0 + bw, y, on ? C(ZC_SELECT_TEXT) : C(ZC_TEXT), (int)b2, t);
-    }
-    int ch = zt_th.control;
-    wordseg = (struct zx_seg){ bx0, wrow_y, ch, 4, M.bits == 8 ? 0 : M.bits == 16 ? 1 : M.bits == 32 ? 2 : 3,
-                               wordseg.hot, words, { 0 } };
-    zx_seg_draw(&wordseg, bg);
-    int sx = bx0 + zx_segw(words, 4) + 2 * U;
-    if (!side) zt_text(zx_win, ZF_SMALL, sx, zx_ty(ZF_SMALL, wrow_y, ch), C(ZC_DIM), (int)bg, "bits", 4);
-    sign_bw = zx_buttonw("Unsigned");
-    sign_bx = side ? bx0 : bx0 + bw - sign_bw;
-    zx_button(sign_bx, sign_y, sign_bw, ch, M.sign ? "Signed" : "Unsigned", ZXB_FLAT | (hdr_hot == 2 ? ZXB_HOT : 0), bg);
-}
-static void draw_disp(void)
-{
-    unsigned bg = C(ZC_WINDOW);
-    int y0 = hh + (bar.kind ? zx_bar_h() : 0), W = zx_W - tw;
-    zt_fill(zx_win, 0, y0, W, ky0 - y0, bg);
-    /* the expression, right-aligned, its cursor */
-    int fy = dy0, fh = zx_fh(ZF_UI);
-    const char *s = ex.e.n ? ex.e.b : "";
-    int n = ex.e.n, tw0 = zt_textw(ZF_UI, s, n), x = dx0 + dw - tw0, from = 0;
-    while (x < dx0 && from < n) {       /* too long: its start cut off */
-        int j = from + 1;
-        while (j < n && ((u8)s[j] & 0xC0) == 0x80) j++;
-        x += zt_textw(ZF_UI, s + from, j - from);
-        from = j;
-    }
-    if (!n)
-        zx_textr(ZF_UI, dx0 + dw, fy, C(ZC_DIM), (int)bg, M.prog ? "Type an expression: 0xFF & 0x0F << 4" : "Type an expression: 12*(3+4)");
-    else
-        zt_text(zx_win, ZF_UI, x, fy, fresh ? C(ZC_DIM) : C(ZC_TEXT), (int)bg, s + from, n - from);
-    if (zx_active && n) {
-        int cx = x + zt_textw(ZF_UI, s + from, ex.e.pos - from > 0 ? ex.e.pos - from : 0);
-        zt_fill(zx_win, cx, fy, 1, fh, C(ZC_ACCENT));
-    }
-    /* the result, large (a low window: in bold at the line's left) */
-    int ry = fy + fh + 2 * U;
-    unsigned rc = res_err ? C(ZC_DANGER) : fresh ? C(ZC_TEXT) : C(ZC_DIM);
-    char r[96];
-    snprintf(r, sizeof r, "%s%s", res[0] && !res_err && !fresh ? "= " : "", res);
-    if (compact) {
-        if (!fresh || res_err) zx_text(ZF_BOLD, dx0, fy, dw / 2, rc, (int)bg, r);
-    } else {
-        int rw = zx_tw(ZF_HEAD, r);
-        zx_text(ZF_HEAD, rw < dw ? dx0 + dw - rw : dx0, ry, dw, rc, (int)bg, r);
-    }
-    if (M.prog && !side)
-        draw_bases(bg);
-}
-static int key_ok(const struct key *k)  /* a digit the input base has */
-{
-    if (!M.prog || k->act || !k->ins || k->ins[1]) return 1;
-    int c = k->ins[0], d = c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-    return d < 0 || d < M.base;
-}
-static void key_rect(int i, int *x, int *y, int *w)
-{
-    int r = i / ncols, c = i % ncols;
-    *x = kx0 + c * (kw + kgap);
-    *y = ky0 + r * (kh + kgap);
-    *w = kw;
-    if (M.prog && i == 34) *w = 2 * kw + kgap;  /* "=" two wide */
-}
-static void draw_key(int i)
-{
-    int n;
-    const struct key *k = keys_now(&n);
-    if (i < 0 || i >= n || !k[i].label) return;
-    int x, y, w;
-    key_rect(i, &x, &y, &w);
-    unsigned bg = C(ZC_WINDOW);
-    zt_fill(zx_win, x - 2, y - 2, w + 4, kh + 4, bg);
-    int st = (key_hot == i ? ZXB_HOT : 0) | (key_down == i ? ZXB_DOWN : 0) | (k[i].act == '=' ? ZXB_DEF : 0) |
-             (key_ok(&k[i]) ? 0 : ZXB_OFF) | (ksmall ? ZXB_SMALL : 0);
-    zx_button(x, y, w, kh, k[i].label, st, bg);
-}
-static void draw_keys(void)
-{
-    int n;
-    keys_now(&n);
-    zt_fill(zx_win, 0, ky0 - 2, zx_W - tw, zx_H - ky0 + 2, C(ZC_WINDOW));
-    for (int i = 0; i < n; i++)
-        draw_key(i);
-}
-static void draw_tape(void)
-{
-    if (!tw) return;
-    unsigned bg = C(ZC_GROUP);
-    int y0 = hh, h = zx_H - hh;
-    zt_fill(zx_win, tx0, y0, tw, h, bg);
-    zt_fill(zx_win, tx0, y0, 1, h, C(ZC_BORDER));
-    if (side) { draw_bases(bg); return; }
-    int ch = zt_th.control, x = tx0 + 3 * U, room = tw - 6 * U;
-    zt_text(zx_win, ZF_BOLD, x, zx_ty(ZF_BOLD, y0 + U, ch), C(ZC_TEXT), (int)bg, "Tape", 4);
-    clr_bw = zx_buttonw("Clear");
-    clr_bx = tx0 + tw - 3 * U - clr_bw;
-    if (ntape)
-        zx_button(clr_bx, y0 + U, clr_bw, ch, "Clear", ZXB_FLAT | (hdr_hot == 3 ? ZXB_HOT : 0), bg);
-    int top = y0 + ch + 3 * U, eh = zx_fh(ZF_SMALL) + zx_fh(ZF_UI) + 2 * U, y = zx_H - 2 * U - eh;
-    if (!ntape) {
-        zx_text(ZF_SMALL, x, top, room, C(ZC_DIM), (int)bg, "Results appear here.");
-        zx_text(ZF_SMALL, x, top + zx_fh(ZF_SMALL), room, C(ZC_DIM), (int)bg, "Click one to use it again.");
-        return;
-    }
-    for (int i = ntape - 1; i >= 0 && y >= top; i--, y -= eh) {
-        int ew = zx_tw(ZF_SMALL, tape[i].ex), rw = zx_tw(ZF_UI, tape[i].r);
-        zx_text(ZF_SMALL, ew < room ? x + room - ew : x, y, room, C(ZC_DIM), (int)bg, tape[i].ex);
-        zx_text(ZF_UI, rw < room ? x + room - rw : x, y + zx_fh(ZF_SMALL), room, C(ZC_TEXT), (int)bg, tape[i].r);
-        if (i) zt_fill(zx_win, x, y - U, room, 1, C(ZC_BORDER));
-    }
-}
-static int tape_at(int x, int y)
-{
-    if (!tw || side || x < tx0) return -1;
-    int eh = zx_fh(ZF_SMALL) + zx_fh(ZF_UI) + 2 * U, top = hh + zt_th.control + 3 * U, y0 = zx_H - 2 * U - eh;
-    if (y < top) return -1;
-    for (int i = ntape - 1; i >= 0 && y0 >= top; i--, y0 -= eh)
-        if (y >= y0 - U && y < y0 + eh - U) return i;
-    return -1;
-}
-static void draw(unsigned d)
-{
-    if (d & D_HEAD) draw_head();
-    if (d & D_BAR) {
-        bar.x = 0; bar.y = hh; bar.w = zx_W - tw; bar.h = bar.kind ? zx_bar_h() : 0;
-        zx_bar_draw(&bar);
-    }
-    if (d & D_DISP) draw_disp();
-    if (d & D_KEYS) draw_keys();
-    if ((d & D_TAPE) || (side && (d & D_DISP))) draw_tape();
+    if (e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
+    int cw = zt_textw(ZF_MONO, "0", 1), lh = zt_font[ZF_MONO].height, per = binper(w);
+    int line = (e->y - w->y) / lh, chars = per + (per / 4 - 1), x0 = w->x + w->w - chars * cw;
+    if (line < 0 || line >= M.bits / per || e->x < x0) return 1;
+    int c = (e->x - x0) / cw;
+    if ((c + 1) % 5 == 0) return 1;
+    int i = c - c / 5, bit = M.bits - 1 - line * per - i;
+    if (i >= per || bit < 0) return 1;
+    char t[80];                         /* a bit flipped */
+    cu64 v = (have ? val.i : 0) ^ (1ULL << bit);
+    int_format(int_cut(v, &M), &M, M.base, t);
+    set_expr(t);
+    fresh = 1;
+    return 1;
 }
 
-/* ================================================================ keys and the mouse */
+/* ================================================================ keys, buttons, the menu */
 enum { A_NONE, A_EQUALS, A_CLEAR, A_COPY, A_PASTE, A_MODE, A_HEX, A_DEC, A_OCT, A_BIN, A_TAPE, A_CLEARTAPE, A_HELP,
        A_QUIT, A_N };
 static const char *const actname[A_N] = { "none", "equals", "clear", "copy", "paste", "mode", "hex", "dec", "oct",
@@ -442,164 +341,90 @@ static const char defaults[] =
     "<F5> hex\n<F6> dec\n<F7> oct\n<F8> bin\n<C-t> tape\n<C-l> clear-tape\n<F1> help\n<Help> help\n<C-q> quit\n<C-w> quit\n";
 static struct kbind binds[48];
 static struct keyset K = { actname, A_N, binds, 0, 48, "" };
+static void show_tape(int on)
+{
+    tape_on = on;
+    zt_set(tape_c, on);
+    tapebox->flags = (u8)(on ? tapebox->flags & ~ZWF_HIDE : tapebox->flags | ZWF_HIDE);
+    if (win) zt_relayout(win);
+}
 static void act(int a)
 {
     switch (a) {
     case A_EQUALS: equals(); break;
-    case A_CLEAR: set_expr(""); fresh = 0; break;
+    case A_CLEAR: fresh = 0; set_expr(""); break;
     case A_COPY: {
         char r[80];
-        if (!have) { zx_bar_set(&bar, ZXI_ERR, "Nothing to copy: the expression has no value yet"); break; }
+        if (!have) { info(ZTI_ERROR, 0, "Nothing to copy: the expression has no value yet"); break; }
         value_text(r);
         int e = zx_copy(r);
-        if (e < 0) zx_bar_set(&bar, ZXI_ERR, "Not copied: %s", zstrerror(e) ? zstrerror(e) : "the clipboard refused");
-        else zx_bar_set(&bar, ZXI_OK, "Copied %s", r);
+        if (e < 0) info(ZTI_ERROR, 0, "Not copied: %s", zstrerror(e) ? zstrerror(e) : "the clipboard refused");
+        else info(ZTI_OK, 600, "Copied %s", r);
         break;
     }
-    case A_PASTE: zx_field_paste(&ex); fresh = 0; evaluate_live(); break;
+    case A_PASTE: {
+        char b[256];
+        int n = zx_paste(b, sizeof b - 1);
+        if (n > 0) { b[n] = 0; char *nl = strchr(b, '\n'); if (nl) *nl = 0; fresh = 0; field_insert(b); evaluate_live(); }
+        break;
+    }
     case A_MODE: set_mode(!M.prog); break;
     case A_HEX: set_base(16); break;
     case A_DEC: set_base(10); break;
     case A_OCT: set_base(8); break;
     case A_BIN: set_base(2); break;
-    case A_TAPE:
-        tape_on = !tape_on;
-        zx_setting_set("tape", tape_on ? "yes" : "no");
-        layout();
-        zx_dirty = ZX_ALL;
-        break;
-    case A_CLEARTAPE: ntape = 0; zx_dirty |= D_TAPE; break;
-    case A_HELP:
-        zx_bar_set(&bar, ZXI_INFO, "Return =, Esc clear, Ctrl+C copy, Ctrl+V paste, Ctrl+P mode, F5-F8 base, Ctrl+T tape");
-        bar.until = sys_ticks() + 1200;
-        break;
-    case A_QUIT: zx_quit = 1; break;
-    }
-    if (a == A_COPY || a == A_HELP) { layout(); zx_dirty = ZX_ALL; }
-}
-static void key(const struct dpyev *e, int code)
-{
-    (void)e;
-    int a = zx_action(&K, code);
-    if (a) { act(a); return; }
-    if (!code) return;
-    if (fresh && ((code >= '0' && code <= '9') || code == '.' || code == '(' ||
-                  (M.prog && ((code >= 'a' && code <= 'f') || (code >= 'A' && code <= 'F')))))
-        zx_field_set(&ex, "");
-    if (code >= 32 && code < 127) fresh = 0;
-    int r = zx_field_key(&ex, code);
-    if (r == ZLED_DONE) { equals(); return; }
-    if (r == ZLED_CANCEL) { set_expr(""); return; }
-    if (code == 8 || code == 127) fresh = 0;
-    evaluate_live();
-}
-static int key_at(int x, int y)
-{
-    int n;
-    keys_now(&n);
-    for (int i = 0; i < n; i++) {
-        int kx, ky, w;
-        key_rect(i, &kx, &ky, &w);
-        if (x >= kx && x < kx + w && y >= ky && y < ky + kh) return i;
-    }
-    return -1;
-}
-static int hdr_at(int x, int y)
-{
-    int ch = zt_th.control, yy = (hh - ch) / 2;
-    if (y >= yy && y < yy + ch) {
-        if (zx_seg_at(&modeseg, x, y) >= 0) return 0;
-        if (x >= tape_bx && x < tape_bx + tape_bw) return 1;
-    }
-    if (M.prog && y >= sign_y && y < sign_y + ch && x >= sign_bx && x < sign_bx + sign_bw) return 2;
-    if (tw && !side && ntape && x >= clr_bx && x < clr_bx + clr_bw && y >= hh + U && y < hh + U + ch) return 3;
-    return -1;
-}
-static int base_at(int x, int y)
-{
-    if (!M.prog || x < bx0 - U || x >= bx0 + bw + U || y < bases_y) return -1;
-    int i = (y - bases_y) / base_h;
-    if (i > 3) i = i < 3 + binl ? 3 : -1;
-    return i;
-}
-static void button(const struct dpyev *e)
-{
-    int down = !(e->code & 0x80), x = e->x, y = e->y;
-    if ((e->code & 0x7F) != 1) return;
-    if (!down) {
-        if (key_down >= 0) {
-            int k = key_at(x, y), n;
-            const struct key *ks = keys_now(&n);
-            int was = key_down;
-            key_down = -1;
-            draw_key(was);
-            if (k == was && key_ok(&ks[k])) key_act(&ks[k]);
-        }
-        return;
-    }
-    int b;
-    if (bar.kind && (b = zx_bar_at(&bar, x, y)) >= 0) return;
-    if ((b = key_at(x, y)) >= 0) { key_down = b; draw_key(b); return; }
-    switch (hdr_at(x, y)) {
-    case 0: set_mode(zx_seg_at(&modeseg, x, y)); return;
-    case 1: act(A_TAPE); return;
-    case 2: M.sign = !M.sign; zx_setting_set("signed", M.sign ? "yes" : "no"); evaluate_live(); return;
-    case 3: act(A_CLEARTAPE); return;
-    }
-    if (M.prog && (b = zx_seg_at(&wordseg, x, y)) >= 0) { set_bits(b == 0 ? 8 : b == 1 ? 16 : b == 2 ? 32 : 64); return; }
-    int bit = M.prog ? bit_at(x, y) : -1;
-    if (bit >= 0) {                     /* a bit flipped */
-        char t[80];
-        cu64 v = (have ? val.i : 0) ^ (1ULL << bit);
-        int_format(int_cut(v, &M), &M, M.base, t);
-        set_expr(t);
-        fresh = 1;
-        return;
-    }
-    if ((b = base_at(x, y)) >= 0) { static const int bb[4] = { 16, 10, 8, 2 }; set_base(bb[b]); return; }
-    if ((b = tape_at(x, y)) >= 0) {
-        char r[80];
-        snprintf(r, sizeof r, "%s", tape[b].r);
-        char *sp = strchr(r, ' ');      /* (the programmer's "N (0xH)": its decimal is not the input base) */
-        if (sp && M.prog) { *sp = 0; snprintf(r, sizeof r, "0x%s", strstr(tape[b].r, "0x") + 2); r[strlen(r) - 1] = 0; }
-        insert(r);
+    case A_TAPE: show_tape(!tape_on); zx_setting_set("tape", tape_on ? "yes" : "no"); break;
+    case A_CLEARTAPE: ntape = 0; zt_setcount(tape_l, 0); break;
+    case A_HELP: info(ZTI_INFO, 1200, "Return =, Esc clear, Ctrl+C copy, Ctrl+V paste, Ctrl+P mode, F5-F8 base, Ctrl+T tape"); break;
+    case A_QUIT: quit = 1; break;
     }
 }
-static void motion(const struct dpyev *e)
+static int prefix;
+static int keyhook(struct dpyev *e)
 {
-    int k = key_at(e->x, e->y);
-    if (k != key_hot) {
-        int o = key_hot;
-        key_hot = k;
-        draw_key(o);
-        draw_key(k);
-    }
-    int h = hdr_at(e->x, e->y);
-    int ms = h == 0 ? zx_seg_at(&modeseg, e->x, e->y) : -1, ws = M.prog ? zx_seg_at(&wordseg, e->x, e->y) : -1;
-    if (h != hdr_hot || ms != modeseg.hot || ws != wordseg.hot) {
-        hdr_hot = h;
-        modeseg.hot = ms;
-        wordseg.hot = ws;
-        zx_dirty |= D_HEAD | D_DISP | D_TAPE;
-    }
-    int b = base_at(e->x, e->y);
-    if (b != base_hot) { base_hot = b; zx_dirty |= D_DISP; }
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    if (win->focus == bar) return 0;
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (b && b->act) { act(b->act); return 1; }
+    if (win->focus != ex_f) { win->focus = ex_f; zt_draw(ex_f); }   /* (every other key types into the expression) */
+    if (fresh && ((k >= '0' && k <= '9') || k == '.' || k == '(' ||
+                  (M.prog && ((k >= 'a' && k <= 'f') || (k >= 'A' && k <= 'F')))))
+        field_set("");
+    if ((k >= 32 && k < 127) || k == 8 || k == 127) fresh = 0;
+    return 0;                           /* (the field takes it; the value follows in idle) */
 }
-static void menu(int m, int item)
+static void mode_changed(struct zt_w *w) { set_mode(w->value); }
+static void tape_toggled(struct zt_w *w) { if (w->value != tape_on) act(A_TAPE); }
+static void base_changed(struct zt_w *w) { set_base(baseof[w->value & 3]); }
+static void word_changed(struct zt_w *w) { static const int wb[4] = { 8, 16, 32, 64 }; set_bits(wb[w->value & 3]); }
+static void sign_toggled(struct zt_w *w) { M.sign = w->value != 0; zx_setting_set("signed", M.sign ? "yes" : "no"); evaluate_live(); }
+static void b_clear_tape(struct zt_w *w) { (void)w; act(A_CLEARTAPE); }
+static void pad_pressed(struct zt_w *w) { key_act((const struct key *)w->user); }
+static void tape_chosen(struct zt_w *w)   /* a past result used again */
 {
+    if (w->value < 0 || w->value >= ntape) return;
+    char r[80];
+    snprintf(r, sizeof r, "%s", tape[w->value].r);
+    char *sp = strchr(r, ' ');          /* (the programmer's "N (0xH)": its decimal is not the input base) */
+    if (sp && M.prog) { *sp = 0; snprintf(r, sizeof r, "0x%s", strstr(tape[w->value].r, "0x") + 2); r[strlen(r) - 1] = 0; }
+    insert(r);
+    win->focus = ex_f;
+}
+static const char *tape_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < ntape ? tape[i].line : 0; }
+static void on_menu(struct zt_win *w, int m, int item)
+{
+    (void)w;
     static const u8 map[3][5] = { { A_COPY, A_PASTE, A_CLEAR, A_QUIT }, { A_MODE, A_TAPE, A_CLEARTAPE },
                                   { A_HEX, A_DEC, A_OCT, A_BIN } };
     if (m >= 0 && m < 3 && item >= 0 && item < 5 && map[m][item]) act(map[m][item]);
 }
-static int lastbar;
-static void idle(void)
-{
-    if (zx_bar_tick(&bar) || (bar.kind != 0) != lastbar) {
-        lastbar = bar.kind != 0;
-        layout();
-        zx_dirty = ZX_ALL;
-    }
-}
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
 static void setting(const char *k, const char *v)
 {
     if (!strcmp(k, "mode")) M.prog = !strcmp(v, "programmer");
@@ -608,47 +433,108 @@ static void setting(const char *k, const char *v)
     else if (!strcmp(k, "base")) { int b = atoi(v); if (b == 2 || b == 8 || b == 10 || b == 16) M.base = b; }
     else if (!strcmp(k, "tape")) tape_on = strcmp(v, "no") != 0;
 }
-
-static struct zx_app app = { "zenith-calc", "Calculator", 0, 0, 0, 0, layout, draw, key, button, motion, menu, 0,
-                             idle, setting };
+static struct zt_w *keypad(struct zt_w *box, const struct key *ks, int n, int cols, struct zt_w **out)
+{
+    struct zt_w *p = zt_add(box, zt_vbox()), *row = 0;
+    p->flags |= ZWF_GROW | ZWF_FILL;
+    for (int i = 0; i < n; i++) {
+        if (i % cols == 0) { row = zt_add(p, zt_hbox()); row->flags |= ZWF_GROW | ZWF_FILL; }
+        struct zt_w *b = zt_add(row, zt_button(ks[i].label, pad_pressed));
+        b->user = (void *)&ks[i];
+        b->flags |= ZWF_GROW | ZWF_FILL;
+        if (ks[i].act == '=') b->flags |= ZWF_DEFAULT;
+        if (out) out[i] = b;
+    }
+    return p;
+}
 
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     int a = 1, ax = -1, ay = -1, ww = 0, wh = 0, prog = -1;
-    if (argc == 2 && !strcmp(argv[1], "-K")) {
-        dprintf(1, "%s", defaults);
-        return 0;
-    }
+    if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
     for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
-        if (!strcmp(argv[a], "-v")) zx_verbose++;
+        if (!strcmp(argv[a], "-v")) verbose++;
         else if (!strcmp(argv[a], "-p")) prog = 1;
         else if (!strcmp(argv[a], "-at") && a + 2 < argc) { ax = atoi(argv[a + 1]); ay = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "-size") && a + 2 < argc) { ww = atoi(argv[a + 1]); wh = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "--")) { a++; break; }
         else zbadopt(argv[a], USAGE);
     }
-    if (argc - a > 1)
-        zusage(USAGE);
+    if (argc - a > 1) zusage(USAGE);
     u32 t0 = sys_hrtime();
-    zx_field_init(&ex, "", 0);
-    app.w = 150 * 4;
-    app.h = 124 * 4;
-    app.minw = 60 * 4;
-    app.minh = 60 * 4;
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    int u = zt_th.unit, sw = 150 * u, sh = 124 * u;
+    zx_kit_app(ME, setting, &sw, &sh);
+    if (ww <= 0) ww = sw;
+    if (wh <= 0) wh = sh;
     if (prog >= 0) M.prog = prog;
-    if (zx_open(&app, ax, ay, ww, wh) < 0)
-        return 1;
-    if (prog >= 0) M.prog = prog;
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Edit\tCopy result\tPaste\tClear\tQuit\nView\tStandard or programmer\tTape\tClear the tape\n"
-                            "Base\tHexadecimal\tDecimal\tOctal\tBinary\n";
-    dpy_menu(zx_win, m, (int)sizeof m - 1);
-    layout();
-    if (a < argc) { set_expr(argv[a]); }
-    zx_step(0, 0, 0);
-    zx_say_verbose("shown in %u ms (%dx%d, %s)", (sys_hrtime() - t0) / 709u, zx_W, zx_H, M.prog ? "programmer" : "standard");
-    zx_run(0, 0, 50);
-    zx_end();
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
+
+    struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox());
+    mode_seg = zt_add(head, zt_segment(modes, 2, M.prog, mode_changed));
+    zt_add(head, zt_space());
+    tape_c = zt_add(head, zt_check("Tape", tape_on, tape_toggled));
+    bar = zt_add(root, zt_infobar());
+    struct zt_w *body = zt_add(root, zt_hbox());
+    body->flags |= ZWF_GROW | ZWF_FILL;
+    struct zt_w *main_ = zt_add(body, zt_vbox());
+    main_->flags |= ZWF_GROW | ZWF_FILL;
+    ex_f = zt_add(main_, zt_field(exbuf, sizeof exbuf, 0));
+    ex_f->flags |= ZWF_FILL;
+    res_l = zt_add(main_, zt_head(""));
+    res_l->flags |= ZWF_RIGHT | ZWF_FILL;
+    progbox = zt_add(main_, zt_vbox());
+    progbox->flags |= ZWF_FILL;
+    base_seg = zt_add(progbox, zt_segment(basen, 4, M.base == 16 ? 0 : M.base == 10 ? 1 : M.base == 8 ? 2 : 3, base_changed));
+    for (int i = 0; i < 3; i++) {
+        struct zt_w *r = zt_add(progbox, zt_hbox());
+        r->flags |= ZWF_FILL;
+        struct zt_w *l = zt_add(r, zt_label(basen[i]));
+        l->flags |= ZWF_SMALL | ZWF_DIM;
+        val_l[i] = zt_add(r, zt_label(""));
+        val_l[i]->flags |= ZWF_RIGHT | ZWF_GROW;
+    }
+    bits = zt_add(progbox, zt_canvas(0, 2 * zt_font[ZF_MONO].height, paint_bits, bits_input));
+    bits->flags = ZWF_FILL;
+    struct zt_w *wr = zt_add(progbox, zt_hbox());
+    word_seg = zt_add(wr, zt_segment(words, 4, M.bits == 8 ? 0 : M.bits == 16 ? 1 : M.bits == 32 ? 2 : 3, word_changed));
+    struct zt_w *bl = zt_add(wr, zt_label("bits"));
+    bl->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_add(wr, zt_space());
+    sign_c = zt_add(wr, zt_check("Signed", M.sign, sign_toggled));
+    pad[0] = keypad(main_, std_keys, NSTD, 5, 0);
+    pad[1] = keypad(main_, prog_keys, NPROG, 6, pbtn);
+    tapebox = zt_add(body, zt_vbox());
+    tapebox->flags |= ZWF_FILL;
+    struct zt_w *th = zt_add(tapebox, zt_hbox());
+    th->flags |= ZWF_FILL;
+    struct zt_w *tl = zt_add(th, zt_label("Tape"));
+    tl->flags |= ZWF_GROW;
+    zt_add(th, zt_button("Clear", b_clear_tape));
+    tape_l = zt_add(tapebox, zt_list(0, tape_item, tape_chosen));
+    tape_l->flags |= ZWF_GROW | ZWF_FILL;
+    tape_l->sw = (short)(ww >= 170 * u ? 48 * u : 40 * u);
+    if (ww < 120 * u) tape_on = 0;
+    show_mode();
+    show_tape(tape_on);
+
+    win = zt_window_at("Calculator", root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = ex_f;
+    zt_event_hook = keyhook;
+    zt_menu(win, "Edit\tCopy result\tPaste\tClear\tQuit\nView\tStandard or programmer\tTape\tClear the tape\n"
+                 "Base\tHexadecimal\tDecimal\tOctal\tBinary\n");
+    if (a < argc) set_expr(argv[a]);
+    else evaluate_live();
+    zt_step(0);
+    say("shown in %u ms (%dx%d, %s)", (sys_hrtime() - t0) / 709u, win->w, win->h, M.prog ? "programmer" : "standard");
+    while (!quit && zt_step(50) > 0)
+        if (strcmp(exbuf, seen)) evaluate_live();     /* (typed into the field: the value as it is typed) */
+    zx_size_save(ME, win->w, win->h);
+    zt_end();
     return 0;
 }

@@ -8,6 +8,7 @@
 
 struct zw zws[NZW];
 int cur_ws = 1, focus_id, panel_id, desk_id, panel_h, verbose;
+int panel_y, area_y0, area_y1;
 volatile int quit;
 static int drag_mode;                   /* DRAG_OUTLINE or 0 (whole): the setting "drag", auto by the CPU */
 
@@ -93,22 +94,22 @@ static int fb(void) { return zt_th.frame[3]; }
 static void place_new(struct zw *w, const struct dpyev *e)
 {
     static int casc;
-    int iw = e->w, ih = e->h, room = dpy_h - panel_h;
+    int iw = e->w, ih = e->h, room = area_y1 - area_y0;
     if (fl() + iw + fr() > dpy_w) iw = dpy_w - fl() - fr();
     if (ft() + ih + fb() > room) ih = room - ft() - fb();
     int x = e->x >= 0 ? e->x : 40 + 28 * (casc % 8);
-    int y = e->y >= panel_h ? e->y : panel_h + 16 + 24 * (casc % 8);
+    int y = e->y >= area_y0 ? e->y : area_y0 + 16 + 24 * (casc % 8);
     if (e->x < 0) casc++;
     if (x + fl() + iw + fr() > dpy_w) x = dpy_w - fl() - iw - fr();
-    if (y + ft() + ih + fb() > dpy_h) y = dpy_h - ft() - ih - fb();
+    if (y + ft() + ih + fb() > area_y1) y = area_y1 - ft() - ih - fb();
     if (x < 0) x = 0;
-    if (y < panel_h) y = panel_h;
+    if (y < area_y0) y = area_y0;
     dpy_call(DPY_WM_PLACE, (u32)w->id, (u32)(u16)x << 16 | (u16)y, (u32)iw << 16 | (u32)ih, 0);
 }
 void place_own(int id, int w, int h)
 {
-    int x = (dpy_w - w - fl() - fr()) / 2, y = panel_h + (dpy_h - panel_h - h - ft() - fb()) / 4;
-    if (y < panel_h) y = panel_h;
+    int x = (dpy_w - w - fl() - fr()) / 2, y = area_y0 + (area_y1 - area_y0 - h - ft() - fb()) / 4;
+    if (y < area_y0) y = area_y0;
     dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)(x < 0 ? 0 : x) << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
     focus_win(id);
 }
@@ -175,8 +176,8 @@ static void zoom(int id)
         w->zoomed = 0;
     } else {
         w->ox = in.x; w->oy = in.y; w->ow = in.w; w->oh = in.h;
-        dpy_call(DPY_WM_PLACE, (u32)id, (u32)panel_h, (u32)(dpy_w - fl() - fr()) << 16 |
-                 (u32)(dpy_h - panel_h - ft() - fb()), 0);
+        dpy_call(DPY_WM_PLACE, (u32)id, (u32)area_y0, (u32)(dpy_w - fl() - fr()) << 16 |
+                 (u32)(area_y1 - area_y0 - ft() - fb()), 0);
         w->zoomed = 1;
     }
 }
@@ -186,7 +187,7 @@ static void nudge(int id, int dx, int dy, int dw, int dh)
     if (id <= 0 || dpy_info(id, &in) < 0)
         return;
     int x = in.x + dx, y = in.y + dy, w = in.w + dw, h = in.h + dh;
-    if (y < panel_h) y = panel_h;
+    if (y < area_y0) y = area_y0;
     if (w < 16) w = 16;
     if (h < 8) h = 8;
     dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)x << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
@@ -218,6 +219,26 @@ void grabs_set(int menu)
     }
     dpy_call(DPY_WM_GRAB, (u32)g, (u32)n, 0, 0);
 }
+static void look_focus(void)            /* D112 4.7: zenith-look for the focused window's program */
+{
+    char cmd[48] = "zenith-look";
+    struct uproc pr;
+    for (int i = 0; i < NZW; i++) {
+        if (zws[i].id != focus_id || focus_id <= 0 || !zws[i].pid || own_win(focus_id))
+            continue;
+        for (u32 k = 0; k < 128; k++)
+            if (sys_procinfo(k, &pr) >= 0 && pr.pid == (u32)zws[i].pid) {
+                int ok = pr.name[0] != 0;
+                for (int c = 0; c < 16 && pr.name[c]; c++)  /* (a name for the shell's line: letters, digits, - _ .) */
+                    ok &= (pr.name[c] >= 'a' && pr.name[c] <= 'z') || (pr.name[c] >= 'A' && pr.name[c] <= 'Z') ||
+                          (pr.name[c] >= '0' && pr.name[c] <= '9') || pr.name[c] == '-' || pr.name[c] == '_' ||
+                          pr.name[c] == '.';
+                if (ok) snprintf(cmd, sizeof cmd, "zenith-look %.15s", pr.name);
+                break;
+            }
+    }
+    run(cmd);
+}
 static void action(int k)
 {
     if (k >= 1000) {
@@ -236,6 +257,7 @@ static void action(int k)
     case A_MENU: menu_keyboard(); break;
     case A_LAUNCH: menu_close(); cal_close(); launch_open(); break;
     case A_CALENDAR: menu_close(); cal_keyboard(); break;
+    case A_LOOK: menu_close(); look_focus(); break;
     case A_MOVE: nudge(focus_id, y->a, y->b, 0, 0); break;
     case A_RESIZE: nudge(focus_id, 0, 0, y->a, y->b); break;
     case A_WORKSPACE: workspace(y->a); break;
@@ -386,10 +408,13 @@ static void lost_hook(void)
 
 /* ---- the theme ---- */
 static struct zt_prefs prefs_seen;      /* (D73: the settings the theme was last published with) */
+static unsigned look_seen, psum_seen;   /* (D112: and the look's lines' checks, zt_lk.sum and .psum) */
 static void prefs_now(struct zt_prefs *p)
 {
     memset(p, 0, sizeof *p);
     zt_prefs_read(p);
+    if (p == &prefs_seen)
+        look_seen = zt_lk.sum, psum_seen = zt_lk.psum;
 }
 static int publish(const char *name)
 {
@@ -453,7 +478,7 @@ static void settings_again(void)
     u32 t0 = sys_hrtime();
     struct zt_prefs p;
     prefs_now(&p);
-    if (!memcmp(&p, &prefs_seen, sizeof p)) {  /* (D73: only the clock's or the drag's lines changed: no program draws
+    if (!memcmp(&p, &prefs_seen, sizeof p) && zt_lk.sum == look_seen) {  /* (D73: only the clock's or the drag's lines changed: no program draws
                                          * again, the panel's clock alone) */
         if (verbose)
             dprintf(1, "zenith: settings read again, the theme's unchanged\n");
@@ -461,7 +486,23 @@ static void settings_again(void)
         clock_changed();
         return;
     }
+    if (!memcmp(&p, &prefs_seen, sizeof p) && zt_lk.psum == psum_seen) {
+        /* D112 step 11: only look lines the programs draw by (fonts, spacing, styles, the panel's) changed: the style
+         * sent again, no picture made; every program, the panel too, reads the look again at DPYS_THEME */
+        look_seen = zt_lk.sum;
+        int r = zt_theme_resend();
+        if (r >= 0) {
+            if (verbose)
+                dprintf(1, "zenith: settings read again, the style sent again (no pictures) in %u ms\n",
+                        (u32)(sys_hrtime() - t0) / 709u);
+            cal_close();
+            clock_changed();
+            return;
+        }
+    }
     prefs_seen = p;
+    look_seen = zt_lk.sum;              /* (D112: a look line changed publishes again too: every program reads it) */
+    psum_seen = zt_lk.psum;
     publish(cur);                       /* the theme, the scale, the accent, the fonts, the shadows: every program
                                          * reads them again at DPYS_THEME (and the session's wallpaper with it) */
     if (verbose)
