@@ -194,3 +194,23 @@ from this branch's code; *measured* from its build; *verified* from a test that 
   `sntp --auto` then does nothing, `hwclock -w` runs.
 - **FS-UAE, Settings** (tools/zsettings-test.sh's Date & time part): daylight saving set to Off by keys; the user's
   file and `/etc/clock` (root's zone and daylight saving are the machine's) checked; the page's screenshot.
+
+## 9. As built (branch d121-time, 2026-12-21)
+
+- **As designed**, with two changes found while building: `SYS_rtc` moves raw digits (`struct urtc`), not seconds
+  (section 4: 587 bytes resident instead of 1.5 KB); sntp's witness is the battery clock read afresh (5.2).
+- **Sizes** (*measured*, against main 6cd96b45): kernel.bin 250,860 -> 251,548 bytes (+688; rtc.o 2,083 of which 587
+  resident, syscall + 100; tools/ksize-budget raised). init 22,379 -> 25,573 bytes in memory (+3.2 KB, resident: the
+  parser 820 bytes, the sync's code, `struct sntp_conf` 1 KB of bss); sntp 20,014 -> 30,022 (zclock.c; only while it
+  runs); zenith-settings 81,512 -> 87,324; the session (zenith) 96,060 -> 96,474 (zclock's new lines); hwclock new,
+  22,356 bytes on the disk, 24,725 in memory while it runs (once at boot when the boot read a battery clock).
+- **Tests run:** tools/rtc-host-test.sh (666,215 checks), tools/zclock-host-test.sh (165 + the fuzz step),
+  tools/host/tls-test.sh units (189) and sntp (19), tools/d121-test.sh in FS-UAE at stock speed (11 checks: the
+  battery clock's local time corrected at boot, hwclock -s's kernel-log line and its once-a-boot rule, init's periodic
+  syncs, an hour-off server neither trusted nor written to the battery clock, sntp by hand trusted and the battery
+  clock written, sync off, hwclock -w), tools/zsettings-test.sh's main part (the Date & time page by keys:
+  daylight saving Off, /etc/clock written for root; its screenshot `t-und.png`).
+- **Not tested:** writing the battery clock on any real chip (FS-UAE ignores the writes: the encoding is tested on the
+  PC only), the RP5C01 at run time, anything on the A1200 (the partner's machine is the case this fixes: after the
+  merge, `hwclock` there should say "local time" and `date` the real UTC), the full `make check`.
+- **The default server** stays unshipped (D21 owner question 4); Settings offers `pool.ntp.org`.
