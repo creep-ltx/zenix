@@ -69,7 +69,7 @@ check $? "QuickJS's hash indexes masked after their right shifts (patch 0007)${b
 for boot in $BOOTS; do
     case "$boot" in
         020) SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384"; CONF=fsuae/a1200-020-fast.fs-uae ;;
-        881) SET="uae_cpu_model=68020;uae_fpu_model=68881;fast_memory=8192;zorro_iii_memory=16384"
+        881) SET="cpu=68020;uae_fpu_model=68881;fast_memory=8192;zorro_iii_memory=16384"
              CONF=fsuae/a1200-020-fast.fs-uae ;;  # (D120: a 68020 with a 68881, the FPU part's machine as fpu-test's)
         040) SET="uae_cpu_model=68040;uae_fpu_model=68040;fast_memory=8192;zorro_iii_memory=$Z3"
              CONF=fsuae/a1200-020-fast.fs-uae ;;  # (no MMU model: as Emu68, which has none; memory protection off)
