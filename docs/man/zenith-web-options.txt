@@ -8,9 +8,9 @@ SYNOPSIS
     zenith-web-options -K
 
 DESCRIPTION
-    The options of the web browser, zenith-web(1) and zenith-web-js(1),
-    in one window with tabs. zenith-web opens it from its menu Page,
-    "Options...", or with Ctrl+O. A change takes effect at once and is
+    The options of the web browser, zenith-web(1), in one window with
+    tabs. zenith-web opens it from its menu Page, "Options...", or with
+    Ctrl+O. A change takes effect at once and is
     kept in ~/.config/zenith-web/settings (one line changed, every
     other line kept); Undo puts back what the tab shown had when the
     window opened. The browser that opened it reads the file again at
@@ -27,9 +27,11 @@ DESCRIPTION
               to the next TrueType font installed), the smallest text (off,
               7, 9, 10 or 12 points), the zoom (100, 150 or 200 per
               cent), pictures, animations, hiding adverts
-    Scripts   "Use JavaScript" (zenith-web-js; off when its package is
-              not installed; the line below says whether the FPU build
-              runs), how long a script may run, the scripts' memory
+    Scripts   "Use JavaScript on every site" (off when the package
+              zenith-web-js is not installed; the line below says
+              whether its FPU build runs and which of the browser's
+              keys, from its keys file, turn scripts on for a site
+              and always), how long a script may run, the scripts' memory
               (Auto, 4, 16, 32 or 64 MB),
               whether pages may open new tabs (pop-ups)
     Privacy   cookies kept or only until the browser closes, Clear the
