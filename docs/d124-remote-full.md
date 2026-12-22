@@ -336,4 +336,35 @@ drops, clipboard, the scale); its new memory only when used: a second of sound r
 KB of chip RAM) while sound plays, 16 KB while a file is sent, 4 KB of seal buffer. `zenith-render` (linux/amd64,
 stripped) 4,292,768 -> 4,456,608 bytes.
 
-**Measured.** See section 14.1 (filled from the test runs).
+### 14.1 Measured (2026-12-22/23)
+
+**On the PC** (`tools/render-host-test.sh`, Firefox 160): every D124 check passes: sealed sessions both levels, a 2 MB
+and a slow 1 MB download byte for byte (the slow one followed while Firefox wrote it), a file field and a drop, copy
+and paste, held keys, the demo page exactly what the server says the client shows at both scales, 16.7 pictures a
+second at scale 1 (31 KB a picture, sealed whole) and 20.3 at scale 2 (11 KB) as fast as the PC's Firefox captures,
+the 440 Hz tone captured in 8-bit and ADPCM (433-437 Hz by zero crossings), the files page Firefox's own picture to 2
+levels. `tools/host/zrseal-test.sh`: the viewer's seal byte for byte the server's (47 checks), ADPCM decoded as the
+server decodes it.
+
+**In FS-UAE** (`tools/render-test.sh`, at stock speed; **an emulator's figures, not a real Amiga's**), the files boot
+all PASS on the A1200 with a 68EC020 at 14 MHz (8 MB fast, the A2065 through slirp, a 1024 x 640 pretend card):
+
+| | 68020 (stock speed) | 68060 (FS-UAE, memory protection off) |
+|---|---|---|
+| the seal (ChaCha20-Poly1305) | 10-21 KB/s: `auto` takes private | 1,115 KB/s: `auto` takes all |
+| a 512 KB download (unsealed at private) | 26 s (20 KB/s: the emulated link and the 020's TCP); sealed it was 39 s | (sealed) |
+| the demo page, scale 1, 8-bit sound | 0.77-0.87 pictures a second (30 KB each) | 4.5 a second, sealed whole |
+| the demo page, scale 2, 8-bit sound | 0.93-1.57 a second (11 KB each) | 6.1 a second |
+| the demo page, scale 2, ADPCM sound | 0.47-0.53 a second | 4.0 a second |
+
+The pace on the emulated 020 varies by about half between runs with the PC's load (the emulator keeps the PC's time
+only while it can). The 020's limit is its link: about 20-50 KB a second through the emulated A2065 and the 020's
+own TCP, so 8-bit sound (22 KB/s) and the pictures do not both fit: sndd's halves grew to 600 ms and still ran dry
+(181-244 gaps in two minutes); ADPCM (5.5 KB/s) kept the sound nearly whole (11 gaps) at the cost of pictures (its
+decoding on the 020). A real A1200 with the FA411 moves a few hundred KB a second (D119's estimate, not measured
+here): ask for a measurement on it before choosing the 020's default coding.
+
+**The PiStorm (estimated, not measured; Emu68 is not a real 68k):** the seal runs well above 300 KB/s there, so
+`auto` seals everything; decoding and the display server's look-up cost little next to the 060's figures above, so
+the pictures a second are set by the link and the PC's capture: about 4-6 a second at scale 1 and 6-10 at scale 2 if
+the network carries 150-300 KB a second, up to the PC's 16-20 with a faster one.
