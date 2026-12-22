@@ -1119,12 +1119,40 @@ static void draw_part(struct zt_w *w, int o)
         for (struct zt_w *k = w->child; k; k = k->next)
             draw_part(k, o);
 }
+/* (D124) the window's canvas that draws all of itself (ZWX_OWN), shown: its rectangle -> 1 */
+static int own_canvas(const struct zt_w *w, short r[4])
+{
+    for (; w; w = w->next) {
+        if (w->flags & ZWF_HIDE)
+            continue;
+        if (w->kind == ZW_CANVAS && (w->xflags & ZWX_OWN)) {
+            r[0] = w->x, r[1] = w->y, r[2] = (short)(w->x + w->w), r[3] = (short)(w->y + w->h);
+            return 1;
+        }
+        if ((box_kind(w) || w->kind == ZW_TABS) && own_canvas(w->child, r))
+            return 1;
+    }
+    return 0;
+}
+static void bg_fill(int x, int y, int w, int h)
+{
+    if (w > 0 && h > 0 && !zt_bg_draw(dz->id, ZTBG_WINDOW, 0, 0, dz->w, dz->h, x, y, w, h))
+        zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+}
 static void rect_draw(int x, int y, int w, int h)
 {
     dr0[0] = (short)x, dr0[1] = (short)y, dr0[2] = (short)(x + w), dr0[3] = (short)(y + h);
     memcpy(zt__clip, dr0, sizeof dr0);  /* (D72 6: rows outside it are skipped) */
-    if (!zt_bg_draw(dz->id, ZTBG_WINDOW, 0, 0, dz->w, dz->h, x, y, w, h))
-        zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+    short c[4];
+    if (own_canvas(dz->root, c) && c[0] < x + w && c[2] > x && c[1] < y + h && c[3] > y) {
+        int cx0 = c[0] > x ? c[0] : x, cy0 = c[1] > y ? c[1] : y;         /* (D124: around the canvas only) */
+        int cx1 = c[2] < x + w ? c[2] : x + w, cy1 = c[3] < y + h ? c[3] : y + h;
+        bg_fill(x, y, w, cy0 - y);
+        bg_fill(x, cy1, w, y + h - cy1);
+        bg_fill(x, cy0, cx0 - x, cy1 - cy0);
+        bg_fill(cx1, cy0, x + w - cx1, cy1 - cy0);
+    } else
+        bg_fill(x, y, w, h);
     draw_part(dz->root, outset());
     zt__clip[2] = 0;
 }

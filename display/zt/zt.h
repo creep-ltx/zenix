@@ -248,6 +248,8 @@ struct zt_w {
 #define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */
 #define ZWX_DOC     16                  /* (D112 10.3) a document view: a canvas with the kit's scroll bar */
 #define ZWX_PEND    32                  /* (D112) a table's row pressed: a drag out may begin */
+#define ZWX_OWN     64                  /* (D124) a canvas that draws all of itself: the kit never fills it first (its
+                                         * paint is called for what was damaged; what is on the screen stays) */
 struct zt_col {                         /* a table's column */
     const char *name;
     short w;                            /* its width in units of the grid (0: a share of what is left) */
