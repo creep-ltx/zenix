@@ -39,6 +39,8 @@ def data(d):
         f.write("Zenith in the look of the Workbench.\n\nThree themes: WB 1.3, WB 3.x and WB 4.x.\n")
     with open(os.path.join(d, "t.sh"), "w") as f:
         f.write("uname -a\nls /usr/share/themes\necho\necho 'Ready.'\nexec /bin/sh\n")
+    with open(os.path.join(d, "settings-d123"), "w") as f:     # (D123: an older file, its fonts without a theme)
+        f.write("# set under Daylight before D123\ntheme daylight\nfont-ui go 18\nfont-mono go-mono 18\naccent #CC0000\n")
 
 
 def typ(text):
@@ -64,7 +66,13 @@ def logout():
 
 def script(theme, what, w, h):
     s = ["session", "sleep 1500"]
-    if what == "gallery":
+    if what == "fonts":                 # D123: Go 18 set under Daylight; WB 1.3 chosen and Daylight again (as Settings)
+        s += ["gallery", "shown 4", "sleep 300", "look daylight-1", "moveto %d %d" % (w - 10, h - 10),
+              "dump /root/wb/d123-daylight-1.raw"]
+        for i, th in enumerate(("wb13", "daylight")):
+            s += ["setline theme %s" % th, "hupsession", "sleep 2500", "look %s-%d" % (th, i + 2),
+                  "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/d123-%s-%d.raw" % (th, i + 2)]
+    elif what == "gallery":
         s += ["gallery", "icons", "shown 4", "sleep 300", "gadgets Controls", "info",
               "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-gallery.raw" % theme]
         if theme == "wb13":             # the to-back gadget, then the to-front one
@@ -124,7 +132,11 @@ def gadgets_of(text, title="Controls"):
 def checks(out, serial, themes):
     log = open(serial, errors="replace").read()
     R = runs(log)
+    F = [r for r in R if r[1] == "fonts"]
+    R = [r for r in R if r[1] != "fonts"]
     check(len(R) == 3 * len(themes), "every run started (%d of %d)" % (len(R), 3 * len(themes)))
+    if os.environ.get("WB_D123", "1") != "0":
+        fonts_checks(out, F)
     for th, what, text in R:
         tag = "%s %s" % (th, what)
         check(re.search(r"zenith: running, theme %s," % th, text) is not None, "%s: the session runs in the theme" % tag)
@@ -180,6 +192,36 @@ def checks(out, serial, themes):
         p = os.path.join(out, "%s-%s.raw" % (th, what))
         check(os.path.exists(p) and os.path.getsize(p) > 0, "%s: its screenshot (%s)" % (tag, os.path.basename(p)))
     return fails
+
+
+def fonts_checks(out, F):
+    """D123: the fonts and the accent of each theme in the 'fonts' run, and the settings file it left"""
+    check(len(F) == 1, "D123: the fonts run started (%d)" % len(F))
+    if not F:
+        return
+    text = F[0][2]
+    looks = {}
+    for m in re.finditer(r"ztgallery: look .*? fonts((?: \S+/\d+)+) sum \S+ colours text \S+ window \S+ accent (\S+) "
+                         r"accent-text \S+ (\S+)", text):
+        looks[m.group(3)] = (m.group(1).split(), m.group(2))
+    go = ["go/18", "go-medium/18", "go-medium/18", "go-mono/18"]
+    for tag in ("daylight-1", "daylight-3"):
+        f, acc = looks.get(tag, ([], ""))
+        check(f[:4] == go and acc.lower() == "cc0000",
+              "D123 %s: Daylight with the user's Go 18, Go Mono 18 and red accent (%s, accent %s)" % (tag, " ".join(f), acc))
+    f, acc = looks.get("wb13-2", ([], ""))
+    check(len(f) == 7 and all(x.startswith("classic/") for x in f) and acc.lower() != "cc0000",
+          "D123 wb13-2: WB 1.3 with its own Classic face and accent, not Daylight's (%s, accent %s)" % (" ".join(f), acc))
+    for tag in ("daylight-1", "wb13-2", "daylight-3"):
+        p = os.path.join(out, "d123-%s.raw" % tag)
+        check(os.path.exists(p) and os.path.getsize(p) > 0, "D123 %s: its screenshot" % tag)
+    p = os.path.join(out, "d123-settings")
+    st = open(p).read() if os.path.exists(p) else ""
+    lines = [x.strip() for x in st.splitlines()]
+    check("[daylight] font-ui go 18" in lines and "[daylight] font-mono go-mono 18" in lines and
+          "[daylight] accent #CC0000" in lines and "theme daylight" in lines and
+          not any(x.startswith(("font-", "accent")) for x in lines),
+          "D123: the settings file's fonts and accent filed under daylight (%s)" % " | ".join(lines))
 
 
 def main():

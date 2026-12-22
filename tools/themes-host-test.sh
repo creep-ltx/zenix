@@ -5,7 +5,8 @@
 # and nothing else's); the theme files' colours keep text readable (WCAG contrast: 4.5 for text, the dim text
 # included, 3 for an inactive title); the 8-bit palette (pal8 lines) holds at most 112 colours and every flat colour
 # a theme draws with exactly; every icon of zt_iconname is there at 16, 32 and 64 pixels; every path of the package
-# fits its 55 bytes. D122: the Classic font equals what tools/mkclassicfont.py draws.
+# fits its 55 bytes. D122: the Classic font equals what tools/mkclassicfont.py draws. D123: the settings lines per
+# theme (tools/host/tscope-test.c).
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-themes-host.XXXXXX")
 trap 'rm -rf "$T" "$T-sample"' EXIT
@@ -120,4 +121,8 @@ if python3 tools/mkclassicfont.py --check && python3 tools/mkclassicfont.py "$T/
 else
     echo "FAIL the Classic font differs from tools/mkclassicfont.py's"; r=1
 fi
+# D123: the settings lines of a theme ("[NAME] KEY"): the keys, the scope, the writer's rewrite (tools/host/tscope-test.c)
+cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/tscope" tools/host/tscope-test.c \
+    2>"$T/cc.log" && ! grep -q warning "$T/cc.log" || { echo "FAIL the tscope test's host build"; cat "$T/cc.log"; exit 1; }
+"$T/tscope" || r=1
 exit $r

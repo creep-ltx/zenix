@@ -174,6 +174,22 @@ a cycle gadget's popup (the kit has none: segments and radios; when one is added
   already reads and the manual already says (section 2.3 item 2): the system's file is read too, so an administrator's
   `/etc/zenith` keeps counting for what the user never set. The existing lines (`theme`, `accent`, ...) follow the same
   rule from then on.
+- **Per theme (D123, *built* 2026-12-22, delegated: docs/decisions.md)**: the lines of what things look like (fonts
+  `font-*`, colours `colour-*` and `accent`, backgrounds `background-*` and `wallpaper`, frames `button-style`,
+  `frame-*`, `slider-style`, `menu-style`, `tab-style`, `scrollbar-style`, title bars `title-height`, `title-align`,
+  `gadgets`, `window-gadgets`, and `scroll-arrows`) belong to the theme in use when they were set:
+  ```
+  theme wb13
+  [daylight] font-ui go 18
+  [daylight] accent #CC0000
+  spacing 1
+  ```
+  `zt_settings_lines` files such a key or line under the theme in use (or the one the same write sets), and an older
+  file's unscoped ones under the theme its `theme` line names, before replacing (display/zt/tscope.h,
+  `ts_rewrite`). The reader takes a file's `[NAME]` lines of the theme being read after its lines without one (so
+  they win), the other themes' not at all. Lines of how big or where (spacing, row spacing, scroll bar width,
+  margins, gaps, the panel's lines, list stripes) stay for every theme; `@NAME` lines take no theme. An older
+  program (built before D123) ignores `[NAME]` lines: it shows the theme's own fonts.
 - **The parsed look lives in the kit's own data**, `struct zt_look zt_lk` (section 5): a few dozen bytes. Most lines
   are not kept at all: they are applied once, during `zt_theme_read`, to the numbers and colours of `zt_th` that the
   kit and every hand-drawn program already draw from (`control`, `row`, `pad`, `gap`, `margin`, `bar`, `scrollbar`,

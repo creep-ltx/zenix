@@ -15,14 +15,18 @@
 #  - each theme with programs open (Settings, Files, a terminal, the archiver with its Open dialog) at 800 x 600 and 640 x 256:
 #    the screenshots OUT/wb-THEME-desk-WxH.png (and OUT/wb-THEME-gallery.png, OUT/wb-wb4-iconified.png), copied to
 #    ZT_SHOTS when it is set
-# usage: tools/wbthemes-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those)
+#  - D123 (first run): an older settings file with Go 18, Go Mono 18 and a red accent set under Daylight; WB 1.3 chosen
+#    (as Settings does: the theme line, SIGHUP) shows its own Classic face and accent, Daylight again the user's, and
+#    the file keeps them as "[daylight] ..." lines (screenshots OUT/wb-d123-*.png)
+# usage: tools/wbthemes-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those;
+#        WB_D123=0 without the fonts run)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-wb-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-wb.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 THEMES=${WB_THEMES:-wb13 wb3 wb4}
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+make -s -j"${ZENIX_JOBS:-8}" BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-term.zx" "$B/zenith-files.zx" "$B/zenith-settings.zx" "$B/zenith-archive.zx" \
     >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
@@ -32,6 +36,10 @@ D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/wbthemes-check.py data "$D" || exit 1
 runs=""
+if [ "${WB_D123:-1}" != 0 ]; then       # (D123: the fonts run first)
+    python3 tools/wbthemes-check.py script daylight fonts 800 600 > "$D/s-daylight-fonts.txt" || exit 1
+    runs="daylight:fonts:800:600"
+fi
 for th in $THEMES; do
     python3 tools/wbthemes-check.py script "$th" gallery 800 600 > "$D/s-$th-gallery.txt" || exit 1
     python3 tools/wbthemes-check.py script "$th" desk 800 600 > "$D/s-$th-desk-800x600.txt" || exit 1
@@ -50,7 +58,11 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
     n=0
     for r in $runs; do
         IFS=: read -r th what w h <<<"$r"
-        echo "send mkdir -p /.config/zenith; echo theme $th > /.config/zenith/settings\\r"
+        if [ "$what" = fonts ]; then
+            echo "send mkdir -p /.config/zenith; cp /root/wb/settings-d123 /.config/zenith/settings\\r"
+        else
+            echo "send mkdir -p /.config/zenith; echo theme $th > /.config/zenith/settings\\r"
+        fi
         echo "sleep 2"
         echo "send echo wb-run-\$((40+2)) $th $what; ztgallery -fb ${w}x${h}x4 -s /root/wb/s-$th-$what.txt\\r"
         echo "wait zenith: leaving 4500"
@@ -58,6 +70,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
         n=$((n + 1))
         echo "send sync; echo wb-$n-\$((40+2))\\r"
         echo "wait wb-$n-42 60"
+        [ "$what" = fonts ] && echo "send cp /.config/zenith/settings /root/wb/d123-settings; sync\\r" && echo "sleep 3"
     done
     echo "send sync; echo wb-end-\$((40+2))\\r"
     echo "wait wb-end-42 60"
@@ -75,6 +88,7 @@ debugfs -R "ls -l /root/wb" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | gre
 done
 grep -a 'wb-run-42 \|zenith: running\|zenith: window .* iconified\|zenith: icon \|zenith: panel menus\|ztgallery: \(gadget\|frame\|order\|gadclick\|icons\|no \)' \
     "$LA" | sed 's/^/  /' | head -200
+debugfs -R "dump /root/wb/d123-settings $OUT/d123-settings" "$B/zenix.hdf" >/dev/null 2>&1
 python3 tools/wbthemes-check.py check "$OUT" "$LA" $THEMES
 r=$?
 if [ -n "$ZT_SHOTS" ]; then

@@ -188,6 +188,20 @@ FILES
                 (tiled) or picture FILE [fill|centre|tile] (FILE a
                 full path to a PNG; pictures are made once by the
                 session; a colour may be given with @NAME).
+                Lines per theme (DESIGN D123): the fonts (font-*),
+                colours (colour-*, accent), backgrounds (background-*,
+                wallpaper), frames (button-style, frame-*, and slider-,
+                menu-, tab- and scrollbar-style), title bars
+                (title-height, title-align, gadgets, window-gadgets)
+                and scroll-arrows belong to a theme: zenith-settings
+                and zenith-look write them as [NAME] LINE ([daylight]
+                font-ui go 18), which counts only while the theme NAME
+                is in use, over the same line without [NAME]. So a font
+                chosen under Daylight stays Daylight's and WB 1.3 keeps
+                its own. Such a line without [NAME] (an older file, or
+                one written by hand) counts for every theme until the
+                file is next written, which files it under the theme in
+                use then. @NAME lines take no theme.
                 SIGHUP: the file read again and applied at once
     /lib/zenith/calday
                 the calendar's reader of the events below, started

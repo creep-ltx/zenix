@@ -91,8 +91,10 @@ log = open(serial, errors="replace").read()
 s1 = text("settings-s1.txt")
 lines = [l.split() for l in s1.splitlines() if l.strip() and not l.startswith("#")]
 check(["theme", "undercity"] in lines, "the theme chosen by its card is in ~/.config/zenith/settings (theme undercity)")
-check(["accent", "#2F6FDB"] in lines, "the accent colour is in the settings (accent #2F6FDB)")
-check(["wallpaper", "colour", "#22324A"] in lines, "the wallpaper's colour is in the settings (wallpaper colour #22324A)")
+check(["[heritage]", "accent", "#2F6FDB"] in lines,
+      "the accent colour is in the settings, Heritage's (D123: [heritage] accent #2F6FDB)")
+check(["[heritage]", "wallpaper", "colour", "#22324A"] in lines,
+      "the wallpaper's colour is in the settings, Heritage's (D123: [heritage] wallpaper colour #22324A)")
 check(log.count("zenith: settings read again") >= 4, "the session read its settings again on each change (SIGHUP)")
 check("zenith-settings: theme heritage" in log and "zenith-settings: theme undercity" in log,
       "the settings program drew itself again in each new theme (DPYS_THEME)")

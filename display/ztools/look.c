@@ -7,6 +7,7 @@
  * `zenith-look PROGRAM` sets one program's own lines (`@PROGRAM key value`); the rows only the session draws (the
  * title bars, the top bar) are hidden then. Made of the kit's classes only (D112 10, step I). */
 #include "zx.h"
+#include "../zt/tscope.h"          /* (D123: which look lines belong to a theme) */
 #include <stdarg.h>
 
 static const char USAGE[] = "usage: zenith-look [-v] [-at X Y] [-size W H] [PROGRAM]\n"
@@ -113,14 +114,11 @@ static void key_of(const char *k, char *out, int cap)  /* "spacing", or "@zenith
     if (prog[0]) snprintf(out, (u32)cap, "@%s %s", prog, k);
     else snprintf(out, (u32)cap, "%s", k);
 }
-static int get(const char *k, char *out, int cap)       /* the value of k's line (the last one) -> 1 found */
+static int get1(const char *f, const char *key, char *out, int cap)     /* the value of key's last line -> 1 found */
 {
-    char key[64];
-    key_of(k, key, sizeof key);
     u32 kl = strlen(key);
-    char *f = zslurp(spath, 16384, 0);
     int found = 0;
-    for (char *l = f, *e; l && *l; l = e) {
+    for (const char *l = f, *e; l && *l; l = e) {
         e = strchr(l, '\n');
         e = e ? e + 1 : l + strlen(l);
         while (*l == ' ' || *l == '\t') l++;
@@ -134,6 +132,22 @@ static int get(const char *k, char *out, int cap)       /* the value of k's line
         out[n] = 0;
         found = 1;
     }
+    return found;
+}
+/* the value of k's line -> 1 found. D123: a theme's line (zt_settings_lines files fonts, colours, backgrounds, frames
+ * and title bars under the theme in use: "[NAME] KEY") is the theme in use's, else an older file's line without one */
+static int get(const char *k, char *out, int cap)
+{
+    char key[64];
+    char *f = zslurp(spath, 16384, 0);
+    int found = 0;
+    if (!prog[0] && ts_themed(k)) {
+        snprintf(key, sizeof key, "[%s] %s", zt_th.name, k);
+        found = get1(f, key, out, cap);
+    }
+    key_of(k, key, sizeof key);
+    if (!found)
+        found = get1(f, key, out, cap);
     free(f);
     return found;
 }
@@ -169,7 +183,8 @@ static int set(const char *k, const char *v)    /* k's line written (v 0: remove
         say("%s: %s", key, zwhy("not written"));
         return r;
     }
-    say("set %s %s", key, v ? v : "(removed)");
+    say("set %s %s%s%s", key, v ? v : "(removed)", !prog[0] && ts_themed(k) ? ", the theme " : "",
+        !prog[0] && ts_themed(k) ? zt_th.name : "");     /* (D123: filed under the theme in use) */
     status(v ? "%s %s" : "%s: the default", key, v);
     hup();
     return 0;
@@ -514,6 +529,14 @@ static void th_save(struct zt_w *w)     /* the look now as a theme of its own ov
         e = strchr(l, '\n');
         u32 len = e ? (u32)(e - l) : (u32)strlen(l);
         e = e ? e + 1 : l + len;
+        const char *sn, *sr;            /* (D123: the theme in use's own lines without their "[NAME]", no other's) */
+        int sl = ts_scope(l, &sn, &sr);
+        if (sl) {
+            if ((u32)sl != strlen(cur) || strncmp(sn, cur, (u32)sl)) continue;
+            len -= (u32)(sr - l);
+            l = (char *)sr;
+        } else if (ts_themed(l) && ts_has(f, cur, l))
+            continue;                   /* (an older line the theme's own replaces) */
         if (look_key(l) && k + (int)len + 2 < 16384 + 200) { memcpy(o + k, l, len); k += (int)len; o[k++] = '\n'; }
     }
     free(f);
@@ -689,7 +712,16 @@ static int keyhook(struct dpyev *e)
     return 0;
 }
 static void on_close(struct zt_win *w) { (void)w; quit = 1; }
-static void look_changed(void) { sugg_read(); say("the look now: text %d lines, %s", zt_th.font[ZF_UI].size, prog[0] ? prog : "all"); }
+static char seen_theme[24];             /* (D123: the theme the rows show; another one's lines on a switch) */
+static void look_changed(void)
+{
+    sugg_read();
+    say("the look now: text %d lines, %s, theme %s", zt_th.font[ZF_UI].size, prog[0] ? prog : "all", zt_th.name);
+    if (strcmp(seen_theme, zt_th.name)) {
+        snprintf(seen_theme, sizeof seen_theme, "%s", zt_th.name);
+        rows_read();
+    }
+}
 static void sample_pressed(struct zt_w *w) { (void)w; }
 static const char *sample_item(struct zt_w *w, int i)
 {
@@ -833,6 +865,7 @@ int main(int argc, char **argv)
     win->focus = cat_l;
     zt_event_hook = keyhook;
     zt_theme_hook = look_changed;
+    snprintf(seen_theme, sizeof seen_theme, "%s", zt_th.name);
     themes_read();
     programs_read();
     rows_read();

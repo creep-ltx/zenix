@@ -1111,6 +1111,8 @@ static void setv(int id, int v)
         if (strcmp(P.theme, th[v].name)) {
             strcpy(P.theme, th[v].name);
             prefs_save("theme");
+            zt_prefs_read(&P);          /* (D123: the fonts, accent and wallpaper of the new theme: its own lines) */
+            snprintf(wpath, sizeof wpath, "%s", P.wallpath);
             say("Theme %s", th[v].title);
         }
         break;

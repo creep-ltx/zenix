@@ -45,9 +45,17 @@ DESCRIPTION
     is held, its title then. Themes: the themes found (the user's first); Use
     chooses one, Save as theme writes the look now as a theme of its own in
     ~/.local/share/zenith/themes/NAME/theme, over the theme in use ("base"),
-    to be shared or changed further. The theme in use's suggestions (its
-    suggest lines, D122) are listed; Use its suggestions writes them into the
-    settings (a theme never sets them itself).
+    to be shared or changed further (with the theme in use's own lines). The
+    theme in use's suggestions (its suggest lines, D122) are listed; Use its
+    suggestions writes them into the settings (a theme never sets them
+    itself).
+
+    The fonts, colours, backgrounds, frames, title bars, gadgets and scroll
+    arrows are the theme in use's (DESIGN D123): the rows show that theme's
+    lines, a change is written for it alone ([NAME] key value), Defaults
+    removes its lines only, and choosing another theme shows that one's.
+    The spacing, the lists' rows and scroll bars' width and the top bar
+    count for every theme.
 
     Programs: the launcher's programs and those with lines of their own;
     a click on one (or Set its look) makes the window set that program's

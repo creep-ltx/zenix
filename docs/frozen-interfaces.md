@@ -1139,3 +1139,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `gad-{iconify,depth,front,back,size}-{n,h,p}.png`; the settings' look lines `window-gadgets LEFT|RIGHT` (names
   `close`, `min`, `zoom`, `iconify`, `depth`, `front`, `back`, comma separated), `scroll-arrows yes|no`,
   `panel-menus always|held`, `panel-title TEXT`; the keys actions `iconify`, `depth`.
+- **D123 (a theme's look per theme, branch d123-theme-fonts, 2026-12-22; docs/d112-zenith-prefs.md 4.2):** the
+  settings' line `[NAME] LINE` (NAME a theme's folder name, 1-23 bytes, no `/`): LINE one of a theme's (`font-*`,
+  `colour-*`, `accent`, `background-*`, `wallpaper`, `button-style`, `frame-*`, `slider-style`, `menu-style`,
+  `tab-style`, `scrollbar-style`, `title-height`, `title-align`, `gadgets`, `window-gadgets`, `scroll-arrows`),
+  counted only while the theme NAME is read and over the same line without `[NAME]` in its file. A program built
+  before it ignores the line.

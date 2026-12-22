@@ -475,3 +475,16 @@ pointer, optional Amiga-style menus on the right button as a setting a theme may
 other systems' looks" for these three themes only: their look, never their pixels). Through the main session; the
 iconify design (an icon on the desktop) accepted by it the same day. Designed in docs/d122-workbench-themes.md
 (DESIGN D122).
+
+## 2026-12-22: a theme's fonts stay that theme's, D123 (delegated by the partner)
+
+Found on the partner's A1200: `font-ui go 18` and `font-mono go-mono 18`, set under Daylight, overrode WB 1.3's and
+WB 3.x's Classic 8 x 8 face, so the Workbench look came out half Go. The partner delegated the fix; decided by the
+main session: the lines of what things look like are remembered per theme. Fonts, colours and the accent,
+backgrounds and the wallpaper, the frames' styles, the title bars' lines (height, title place, gadgets) and the scroll
+arrows are written as `[NAME] line` for the theme in use and count only for it; choosing WB 1.3 gives its own look,
+Daylight again the user's Go 18. Spacing, sizes and the panel's lines stay for every theme (how roomy is the user's,
+not the theme's); per-program `@NAME` lines take no theme (kept simple). An older file's lines without a theme are
+filed under the theme it names at its next write; a hand-written one counts for every theme until then. Settings and
+Look show and change the theme in use's lines; Look's Defaults removes only that theme's. No new numbers; the
+settings file only grows (an older program ignores the new lines). docs/d112-zenith-prefs.md 4.2, docs/man/zenith.txt.

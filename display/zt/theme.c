@@ -5,6 +5,7 @@
 #include "ztint.h"
 #include "png.h"
 #include "zpk.h"
+#include "tscope.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 
@@ -338,11 +339,59 @@ static void look_under(struct lookset *d, const struct lookset *u)  /* u's lines
     for (int i = 0; i < ZTBG_N; i++)
         if (!d->bg[i].kind) d->bg[i] = u->bg[i];
 }
-/* the settings: /etc/zenith, then the user's file, line by line (a line of the user's wins over the system's; the
- * user's "start" lines replace the system's) -> 0 the user's file read, 1 only the system's, -ENOENT none */
-static int prefs_load(struct zt_prefs *p, struct lookset *ls)
+/* one line of the settings (not a program's "@NAME" line), its words w[0..c) (c >= 2); k 0 the user's file, 1 the
+ * system's */
+static void pref_line(struct zt_prefs *p, struct lookset *ls, char **w, int c, int k, int *ustart, u32 *sum, u32 *psum)
 {
-    char path[160];
+    unsigned v;
+    if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
+        *sum = look_sum(*sum, (const char *const *)w, c);
+        if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
+            !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets") ||
+            !strcmp(w[0], "window-gadgets"))
+            *psum = look_sum(*psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
+        if (ls)
+            look_line(&ls[0], w, c);
+    } else if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
+        strcpy(p->theme, w[1]);
+    else if (!strcmp(w[0], "scale"))
+        p->q = !strcmp(w[1], "2") ? 4 : !strcmp(w[1], "1.5") ? 3 : !strcmp(w[1], "1") ? 2 : 0;
+    else if (!strcmp(w[0], "drag"))
+        p->drag = !strcmp(w[1], "outline") ? 1 : !strcmp(w[1], "whole") ? 0 : 2;
+    else if (!strcmp(w[0], "accent"))
+        p->accent = !hexcol(w[1], &v) ? v & 0xFFFFFFu : ZT_THEMES;
+    else if (!strcmp(w[0], "shadows"))
+        p->shadows = strcmp(w[1], "no") != 0;
+    else if (!strcmp(w[0], "wallpaper")) {
+        p->wallkind = 0;
+        if (!strcmp(w[1], "colour") && c >= 3 && !hexcol(w[2], &v)) {
+            p->wallkind = 1;
+            p->wallcol = v & 0xFFFFFFu;
+        } else if (!strcmp(w[1], "picture") && c >= 3 && w[2][0] == '/' && strlen(w[2]) < sizeof p->wallpath) {
+            p->wallkind = 2;
+            strcpy(p->wallpath, w[2]);
+            p->wallfit = c < 4 || !strcmp(w[3], "fill") ? 0 : !strcmp(w[3], "fit") ? 1 :
+                         !strcmp(w[3], "centre") ? 2 : !strcmp(w[3], "tile") ? 3 : 0;
+        }
+    } else if ((!strcmp(w[0], "font-ui") || !strcmp(w[0], "font-mono")) && c >= 3 && strlen(w[1]) < 24 &&
+               atoi(w[2]) > 0 && atoi(w[2]) <= 32) {   /* (at 2x still within the server's 64 lines) */
+        int i = w[0][5] == 'm';
+        strcpy(p->font[i].name, w[1]);
+        p->font[i].size = (unsigned char)atoi(w[2]);
+    } else if (!strcmp(w[0], "start") && strlen(w[1]) < sizeof p->start[0]) {
+        if (k == 0 && !(*ustart)++)
+            p->nstart = 0;      /* (the user's start lines instead of the system's) */
+        if (p->nstart < ZT_NSTART)
+            strcpy(p->start[p->nstart++], w[1]);
+    }
+}
+/* the settings: /etc/zenith, then the user's file, line by line (a line of the user's wins over the system's; the
+ * user's "start" lines replace the system's). D123: a line "[NAME] KEY ..." of a theme's (tscope.h) counts only for
+ * the theme NAME (as: the theme being read, 0 the settings' own), after that file's lines without a theme, so it
+ * wins over them -> 0 the user's file read, 1 only the system's, -ENOENT none */
+static int prefs_load(struct zt_prefs *p, struct lookset *ls, const char *as)
+{
+    char path[160], *fb[2] = { 0, 0 }, th[24];
     const char *h = getenv("HOME");
     memset(p, 0, sizeof *p);
     strcpy(p->theme, "daylight");
@@ -356,7 +405,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
         }
     int r = -ENOENT;
     u32 sum = 0, psum = 0;
-    for (int k = 1; k >= 0; k--) {      /* (the system's first: the user's lines come after and win) */
+    for (int k = 1; k >= 0; k--) {      /* (both read first: the theme in use decides which "[NAME]" lines count) */
         if (k == 0 && (!h || strlen(h) > 120))
             continue;
         if (k == 0)
@@ -364,17 +413,33 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
         else
             strcpy(path, "/etc/zenith");
         u32 n;
-        char *f = zslurp(path, 16384, &n);
+        if ((fb[k] = zslurp(path, 16384, &n)))
+            r = k;
+    }
+    strcpy(th, "daylight");
+    for (int k = 1; k >= 0; k--)
+        if (fb[k]) ts_theme_of(fb[k], th);
+    if (as && *as && strlen(as) < sizeof th)
+        strcpy(th, as);
+    for (int k = 1; k >= 0; k--) {      /* (the system's first: the user's lines come after and win) */
+        char *f = fb[k], *def[48];
         if (!f)
             continue;
-        r = k;
-        int ustart = 0;
+        int ustart = 0, ndef = 0;
         for (char *l = f; l && *l;) {
             char *nl = strchr(l, '\n'), *w[5] = { 0, 0, 0, 0, 0 };
             if (nl)
                 *nl = 0;
             while (*l == ' ' || *l == '\t')
                 l++;
+            const char *sn, *sr;
+            if (*l == '[') {            /* (D123: a theme's line; kept for after this file's others) */
+                int sl = ts_scope(l, &sn, &sr);
+                if (sl && (u32)sl == strlen(th) && !strncmp(sn, th, (u32)sl) && ts_themed(sr) && ndef < 48)
+                    def[ndef++] = (char *)sr;
+                l = nl ? nl + 1 : 0;
+                continue;
+            }
             int own = -1;               /* (an "@NAME" line: 1 this program's, 0 another's) */
             if (*l == '@') {
                 char *e = l + 1;
@@ -395,49 +460,14 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             }
             int c = wordsplit(l, w, !strncmp(l, "start", 5) || !strncmp(l, "panel-title", 11) ? 2 : 4);
             l = nl ? nl + 1 : 0;
-            if (c < 2)
-                continue;
-            unsigned v;
-            if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
-                sum = look_sum(sum, (const char *const *)w, c);
-                if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
-                    !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets") ||
-                    !strcmp(w[0], "window-gadgets"))
-                    psum = look_sum(psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
-                if (ls)
-                    look_line(&ls[0], w, c);
-            } else if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
-                strcpy(p->theme, w[1]);
-            else if (!strcmp(w[0], "scale"))
-                p->q = !strcmp(w[1], "2") ? 4 : !strcmp(w[1], "1.5") ? 3 : !strcmp(w[1], "1") ? 2 : 0;
-            else if (!strcmp(w[0], "drag"))
-                p->drag = !strcmp(w[1], "outline") ? 1 : !strcmp(w[1], "whole") ? 0 : 2;
-            else if (!strcmp(w[0], "accent"))
-                p->accent = !hexcol(w[1], &v) ? v & 0xFFFFFFu : ZT_THEMES;
-            else if (!strcmp(w[0], "shadows"))
-                p->shadows = strcmp(w[1], "no") != 0;
-            else if (!strcmp(w[0], "wallpaper")) {
-                p->wallkind = 0;
-                if (!strcmp(w[1], "colour") && c >= 3 && !hexcol(w[2], &v)) {
-                    p->wallkind = 1;
-                    p->wallcol = v & 0xFFFFFFu;
-                } else if (!strcmp(w[1], "picture") && c >= 3 && w[2][0] == '/' && strlen(w[2]) < sizeof p->wallpath) {
-                    p->wallkind = 2;
-                    strcpy(p->wallpath, w[2]);
-                    p->wallfit = c < 4 || !strcmp(w[3], "fill") ? 0 : !strcmp(w[3], "fit") ? 1 :
-                                 !strcmp(w[3], "centre") ? 2 : !strcmp(w[3], "tile") ? 3 : 0;
-                }
-            } else if ((!strcmp(w[0], "font-ui") || !strcmp(w[0], "font-mono")) && c >= 3 && strlen(w[1]) < 24 &&
-                       atoi(w[2]) > 0 && atoi(w[2]) <= 32) {   /* (at 2x still within the server's 64 lines) */
-                int i = w[0][5] == 'm';
-                strcpy(p->font[i].name, w[1]);
-                p->font[i].size = (unsigned char)atoi(w[2]);
-            } else if (!strcmp(w[0], "start") && strlen(w[1]) < sizeof p->start[0]) {
-                if (k == 0 && !ustart++)
-                    p->nstart = 0;      /* (the user's start lines instead of the system's) */
-                if (p->nstart < ZT_NSTART)
-                    strcpy(p->start[p->nstart++], w[1]);
-            }
+            if (c >= 2)
+                pref_line(p, ls, w, c, k, &ustart, &sum, &psum);
+        }
+        for (int i = 0; i < ndef; i++) {
+            char *w[5] = { 0, 0, 0, 0, 0 };
+            int c = wordsplit(def[i], w, 4);
+            if (c >= 2)
+                pref_line(p, ls, w, c, k, &ustart, &sum, &psum);
         }
         free(f);
     }
@@ -445,7 +475,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
     zt_lk.psum = psum;
     return r;
 }
-int zt_prefs_read(struct zt_prefs *p) { return prefs_load(p, 0); }
+int zt_prefs_read(struct zt_prefs *p) { return prefs_load(p, 0, 0); }
 /* D70 stage 12: the scale when the settings leave it to the screen: 1x up to 1440 pixels across, 1.5x up to 2048
  * (1920 x 1080 looks as 1280 x 720 does), 2x above */
 int zt_autoscale(int w) { return w <= 1440 ? 2 : w <= 2048 ? 3 : 4; }
@@ -457,10 +487,12 @@ int zt_settings(char *name)
     return p.q ? p.q : zt_autoscale(dpy_w);
 }
 /* the user's settings file with every line whose first word is one of key[0..nk) replaced by lines[0..nl) (in their
- * place: where the first such line was, else at the end); the other lines (comments, other settings) kept */
+ * place: where the first such line was, else at the end); the other lines (comments, other settings) kept. D123: a
+ * key or a line of a theme's (tscope.h: fonts, colours, backgrounds, the accent, the wallpaper, ...) is filed under
+ * the theme in use ("[NAME] KEY"), and an older file's such lines without a theme under the theme it was using */
 int zt_settings_lines(const char *const *key, int nk, const char *const *lines, int nl)
 {
-    char path[160];
+    char path[160], told[24] = "daylight";
     const char *h = getenv("HOME");
     if (!h || strlen(h) > 120)
         return -ENOENT;
@@ -469,43 +501,25 @@ int zt_settings_lines(const char *const *key, int nk, const char *const *lines, 
     snprintf(path, sizeof path, "%s/.config/zenith", h);
     sys_mkdir(path);
     snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
-    u32 n0 = 0, add = 64;
-    for (int i = 0; i < nl; i++)
-        add += (u32)strlen(lines[i]) + 1;
+    u32 n0 = 0, n = 0;
     char *old = zslurp(path, 16384, &n0), *b;
     if (!old && zerrno != ENOENT)
         return -zerrno;                 /* (unreadable or too long: left as it is, never rewritten without its lines) */
-    if (!(b = malloc(n0 + add + 64))) {
+    if (!old || !ts_theme_of(old, told)) {
+        char *sys = zslurp("/etc/zenith", 16384, 0);    /* (the theme in use: the user's line, else the system's) */
+        if (sys) ts_theme_of(sys, told);
+        free(sys);
+    }
+    char *t = ts_rewrite(old, told, key, nk, lines, nl, &n);
+    if (!t || !(b = malloc(n + 64))) {
         free(old);
+        free(t);
         return -ENOMEM;
     }
-    u32 n = 0;
-    int done = 0;
-    if (!old)
-        n = (u32)snprintf(b, 64, "# Zenith's settings (docs/man/zenith.txt)\n");
-    for (char *l = old, *e; l && *l; l = e) {
-        e = strchr(l, '\n');
-        u32 len = e ? (u32)(e - l) : (u32)strlen(l);
-        e = e ? e + 1 : l + len;
-        const char *w = l;
-        while (*w == ' ' || *w == '\t') w++;
-        int mine = 0;
-        for (int i = 0; i < nk && !mine; i++) {
-            u32 kl = (u32)strlen(key[i]);
-            mine = !strncmp(w, key[i], kl) && (w[kl] == ' ' || w[kl] == '\t');
-        }
-        if (mine) {
-            for (int i = 0; i < nl && !done; i++)
-                n += (u32)sprintf(b + n, "%s\n", lines[i]);
-            done = 1;
-        } else {
-            memcpy(b + n, l, len);
-            n += len;
-            b[n++] = '\n';
-        }
-    }
-    for (int i = 0; i < nl && !done; i++)
-        n += (u32)sprintf(b + n, "%s\n", lines[i]);
+    u32 hd = old ? 0 : (u32)snprintf(b, 64, "# Zenith's settings (docs/man/zenith.txt)\n");
+    memcpy(b + hd, t, n);
+    n += hd;
+    free(t);
     free(old);
     char tmp[170];                      /* written beside it and renamed over it: never half a settings file */
     snprintf(tmp, sizeof tmp, "%s.new", path);
@@ -682,7 +696,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     /* D112: the settings read once here (they were read twice: for the theme's name, then for the user's fonts) */
     struct tprefs *tp = malloc(sizeof *tp);     /* (about 2 KB: off the 16 KB stack) */
     if (tp) {
-        prefs_load(&tp->p, tp->ls);
+        prefs_load(&tp->p, tp->ls, name);
         look_clear(&tp->th);
     }
     int r = theme_read(t, name, q, tp);
