@@ -33,6 +33,7 @@ type encoder struct {
 	penCache []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
 	stats    encStats
 	codings  int // 1 runs, 2 LZ4 (the client's C_HELLO flags)
+	scale    int // (D124) the picture is 1/scale of the view's pixels: the messages' places and sizes times scale
 }
 
 type encStats struct {
@@ -43,7 +44,7 @@ func newEncoder(mode int, pens []uint32, maxCol int, dither bool, maxmsg int) *e
 	if maxCol < 2 || maxCol > 256 {
 		maxCol = 256
 	}
-	e := &encoder{mode: mode, pens: pens, maxCol: maxCol, dither: dither, maxmsg: maxmsg, codings: 3}
+	e := &encoder{mode: mode, pens: pens, maxCol: maxCol, dither: dither, maxmsg: maxmsg, codings: 3, scale: 1}
 	if mode == 1 {
 		e.penCache = make([]int16, 32768)
 		for i := range e.penCache {
@@ -132,9 +133,9 @@ func (e *encoder) copy(dy int) []byte {
 		copy(e.sent.px, e.sent.px[dy*w:])
 		copy(e.shown.px, e.shown.px[dy*w:])
 		m.s16(0)
-		m.s16(dy)
-		m.u16(w)
-		m.u16(h - dy)
+		m.s16(dy * e.scale)
+		m.u16(w * e.scale)
+		m.u16((h - dy) * e.scale)
 		m.s16(0)
 		m.s16(0)
 		for i := (h - dy) * w; i < h*w; i++ {
@@ -146,10 +147,10 @@ func (e *encoder) copy(dy int) []byte {
 		copy(e.shown.px[d*w:], e.shown.px[:(h-d)*w])
 		m.s16(0)
 		m.s16(0)
-		m.u16(w)
-		m.u16(h - d)
+		m.u16(w * e.scale)
+		m.u16((h - d) * e.scale)
 		m.s16(0)
-		m.s16(d)
+		m.s16(d * e.scale)
 		for i := 0; i < d*w; i++ {
 			e.sent.px[i] = 0xFF000000
 		}
@@ -274,10 +275,10 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 		}
 		e.paint(r, func(int) uint32 { return fc })
 		m := newMsg(S_FILL)
-		m.s16(r.x)
-		m.s16(r.y)
-		m.u16(r.w)
-		m.u16(r.h)
+		m.s16(r.x * e.scale)
+		m.s16(r.y * e.scale)
+		m.u16(r.w * e.scale)
+		m.u16(r.h * e.scale)
 		if e.mode == 1 {
 			m.u8(e.nearestPen(c))
 			m.u8(0)
@@ -366,12 +367,16 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 		}
 	}
 	m := newMsg(S_PIXELS)
-	m.s16(r.x)
-	m.s16(r.y)
-	m.u16(r.w)
-	m.u16(r.h)
+	m.s16(r.x * e.scale)
+	m.s16(r.y * e.scale)
+	m.u16(r.w * e.scale)
+	m.u16(r.h * e.scale)
 	m.u8(coding)
-	m.u8(0)
+	if e.scale > 1 { // (D124: only a client that said CF_D124 gets a scale)
+		m.u8(e.scale)
+	} else {
+		m.u8(0)
+	}
 	m.u16(len(pal))
 	for _, c := range pal {
 		m.u8(int(c >> 16 & 255))

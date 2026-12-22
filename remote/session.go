@@ -34,6 +34,8 @@ type clientHello struct {
 	name      string
 	maxColour int
 	codings   int // C_HELLO's flags: 1 runs, 2 LZ4
+	flags     int // C_HELLO's flags whole (D124: cfD124, cfSealPriv, cfSealAll)
+	scale     int // (D124) C_HELLO's trailing scale, 1-4
 }
 
 type session struct {
@@ -71,6 +73,22 @@ type session struct {
 	done     chan struct{}
 	verbose  bool
 	mu       sync.Mutex
+
+	// D124 (docs/d124-remote-full.md)
+	d124     bool       // the client knows D124's messages
+	seal     int        // swSealPriv, swSealAll or 0
+	sealOut  *sealer    // what this server sends (K_s)
+	sealIn   *sealer    // what the client sends (K_c)
+	wmu      sync.Mutex // the writer: the session's goroutine, the downloads' and the sound's
+	scale    int        // the picture at 1/scale of the view
+	born     time.Time  // the session's clock (S_FRAME's and S_AUDIO's times)
+	dls      map[uint32]*download
+	dlNext   uint32
+	ups      *upload
+	asks     map[uint32]fileAsk
+	askNext  uint32
+	snd      *soundRec
+	keysDown map[string]bool
 }
 
 type clientMsg struct {
@@ -85,13 +103,30 @@ func (s *session) logf(f string, a ...any) {
 	}
 }
 
+// send writes one message (sealed when the session's level says so); any goroutine may call it
 func (s *session) send(b []byte) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if s.sealOut != nil && sealedType(s.seal, b[4]) {
+		b = s.sealOut.seal(b)
+	}
 	s.conn.SetWriteDeadline(time.Now().Add(60 * time.Second))
 	_, err := s.out.Write(b)
 	return err
 }
 
-func (s *session) flush() error { return s.out.Flush() }
+func (s *session) flush() error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	return s.out.Flush()
+}
+
+// ms: the session's clock (S_FRAME's and S_AUDIO's times)
+func (s *session) ms() uint32 { return uint32(time.Since(s.born) / time.Millisecond) }
+
+// pw, ph: the picture's size (the view's at 1/scale)
+func (s *session) pw() int { return max(1, s.w/s.scale) }
+func (s *session) ph() int { return max(1, s.h/s.scale) }
 
 func (s *session) z() float64 { return float64(s.zoom) / 100 }
 
@@ -107,7 +142,7 @@ func (s *session) setViewport(ctx string) error {
 	_, err := s.ff.call("browsingContext.setViewport", map[string]any{
 		"context":          ctx,
 		"viewport":         map[string]any{"width": int(math.Round(float64(s.w) / z)), "height": int(math.Round(float64(s.h) / z))},
-		"devicePixelRatio": z,
+		"devicePixelRatio": z / float64(s.scale),
 	})
 	return err
 }
@@ -214,7 +249,23 @@ func (s *session) run() {
 				s.logf("the client: %v", m.err)
 				return
 			}
-			if !s.handle(m.t, m.p) {
+			t, p := m.t, m.p
+			if t&sealedBit != 0 {
+				if s.sealIn == nil {
+					s.logf("a sealed message in an unsealed session")
+					return
+				}
+				var err error
+				if p, err = s.sealIn.open(t, p); err != nil {
+					log.Printf("session %d: %v: the connection is closed", s.id, err)
+					return
+				}
+				t &^= sealedBit
+			} else if s.sealIn != nil {
+				log.Printf("session %d: an unsealed message (type %d) in a sealed session: the connection is closed", s.id, t)
+				return
+			}
+			if !s.handle(t, p) {
 				return
 			}
 		case ev := <-s.events:
@@ -239,6 +290,7 @@ func (s *session) run() {
 
 func (s *session) end() {
 	close(s.done)
+	s.d124End()
 	s.srv.drop(s)
 	for _, c := range s.tabs {
 		s.ff.callTimeout("browsingContext.close", map[string]any{"context": c}, 5*time.Second)
@@ -374,7 +426,7 @@ func (s *session) handle(t byte, p []byte) bool {
 		id := r.u32()
 		if id == s.frameID {
 			s.inflight = false
-			if s.pending {
+			if s.pending { // (an animation: the capture that came due while the frame was in flight, at once)
 				s.pending = false
 				s.capture()
 			}
@@ -392,7 +444,8 @@ func (s *session) handle(t byte, p []byte) bool {
 		if r.err() != nil {
 			return false
 		}
-		s.enc.refresh(rect{x, y, w, h})
+		sc := s.scale
+		s.enc.refresh(rect{x / sc, y / sc, (x%sc + w + sc - 1) / sc, (y%sc + h + sc - 1) / sc})
 		s.kick()
 	case C_TAB:
 		op := r.u8()
@@ -428,6 +481,9 @@ func (s *session) handle(t byte, p []byte) bool {
 	case C_HELLO:
 		return false
 	default:
+		if t >= C_KEYEV && t <= C_SCALE && s.d124 {
+			return s.handleD124(t, r)
+		}
 		// unknown types are skipped (later versions add types)
 	}
 	return true
@@ -602,12 +658,9 @@ func (s *session) event(ev bidiEvent) {
 			s.sendTabs()
 			s.kick()
 		}
-	case "browsingContext.downloadWillBegin":
+	case "browsingContext.downloadWillBegin", "browsingContext.downloadEnd", "input.fileDialogOpened":
 		if s.owns(p.Context) {
-			m := newMsg(S_STATUS)
-			m.text("A download was refused (the render server does not pass files on yet)")
-			s.send(m.done())
-			s.flush()
+			s.eventD124(ev)
 		}
 	}
 }
@@ -667,18 +720,19 @@ func (s *session) capture() {
 		return
 	}
 	t1 := time.Now()
-	pic := toPicture(img, s.w, s.h)
+	pic := toPicture(img, s.pw(), s.ph())
 	if d := os.Getenv("ZWR_DUMP"); d != "" { // (tests: Firefox's own last picture, to compare the client's with)
 		os.WriteFile(filepath.Join(d, fmt.Sprintf("session%d-last.png", s.id)), raw, 0o600)
 	}
 	z := s.z()
+	zs := z / float64(s.scale) // (the picture's pixels)
 	dy := 0
 	if s.haveSY {
-		dy = int(math.Round(st.SY*z)) - int(math.Round(s.lastSY*z))
+		dy = int(math.Round(st.SY*zs)) - int(math.Round(s.lastSY*zs))
 	}
 	dx := 0
 	if s.haveSY {
-		dx = int(math.Round(st.SX*z)) - int(math.Round(s.lastSX*z))
+		dx = int(math.Round(st.SX*zs)) - int(math.Round(s.lastSX*zs))
 	}
 	s.lastSY, s.lastSX, s.haveSY = st.SY, st.SX, err == nil
 	before := s.enc.stats.bytes
@@ -694,6 +748,10 @@ func (s *session) capture() {
 		m.u32(uint32(st.SY * z))
 		m.u32(uint32(st.PW * z))
 		m.u32(uint32(st.PH * z))
+		if s.d124 { // (D124: the capture's time and the scale)
+			m.u32(uint32(t0.Sub(s.born) / time.Millisecond))
+			m.u8(s.scale)
+		}
 		s.send(m.done())
 		for _, b := range msgs {
 			if b[4] == S_COPY {
@@ -845,7 +903,7 @@ func (s *session) sendMaps(st *pageState, pic *picture, z float64) {
 			}
 			bg, ok := parseColour(f.BG)
 			if !ok {
-				x, y := sc(f.X)+2, sc(f.Y)+2
+				x, y := (sc(f.X)+2)/s.scale, (sc(f.Y)+2)/s.scale
 				bg = 0xFFFFFF
 				if x >= 0 && y >= 0 && x < pic.w && y < pic.h {
 					bg = pic.px[y*pic.w+x]

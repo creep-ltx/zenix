@@ -46,6 +46,7 @@ type server struct {
 	owners   map[string]*session // browsing context -> its session
 	nextID   uint32
 	fails    map[string][]time.Time
+	sound    *soundSys // (D124) the page's sound
 }
 
 func dataDir(opt string) string {
@@ -122,6 +123,13 @@ func main() {
 	pens := flag.Int("pens", 0, "(-client) pretend a chip screen of this many pens (mode 1)")
 	jsonOut := flag.Bool("json", false, "(-client) the figures as JSON on the output")
 	ref := flag.String("ref", "", "(-client) compare the picture at the end with this PNG (the server's ZWR_DUMP)")
+	soundMode := flag.String("sound", "auto", "the page's sound for the Amigas: auto (a PulseAudio null sink) or off")
+	var co clientOpts
+	flag.StringVar(&co.seal, "seal", "", "(-client) seal the link: private or all")
+	flag.IntVar(&co.scale, "scale", 1, "(-client) the picture at 1/scale of the view")
+	flag.StringVar(&co.download, "save", "", "(-client) the folder downloads are written to")
+	flag.StringVar(&co.upload, "upload", "", "(-client) a file to answer a page's file field with (or drop: script drop X Y)")
+	flag.IntVar(&co.sound, "listen-sound", 0, "(-client) ask for the sound: 1 8-bit, 2 ADPCM; the pieces counted")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: zenith-render [-listen ADDR:PORT] [-token-file FILE] [-firefox PATH] [-data DIR] [-sessions N] [-private] [-v]\n"+
 			"       zenith-render -show-token | -version | -ping HOST[:PORT]\n"+
@@ -134,6 +142,9 @@ func main() {
 		return
 	}
 	dir := dataDir(*data)
+	if a, err := filepath.Abs(dir); err == nil { // (Firefox takes only absolute folders: its profile, the downloads)
+		dir = a
+	}
 	tf := *tokenFile
 	if tf == "" {
 		tf = filepath.Join(dir, "token")
@@ -151,7 +162,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "zenith-render: the token: %v\n", err)
 			os.Exit(1)
 		}
-		os.Exit(runClient(*client, tok, flag.Arg(0), *outPNG, *size, *script, *pens, *jsonOut, *ref))
+		os.Exit(runClient(*client, tok, flag.Arg(0), *outPNG, *size, *script, *pens, *jsonOut, *ref, co))
 	}
 	if flag.NArg() != 0 {
 		flag.Usage()
@@ -189,8 +200,15 @@ func main() {
 	if *sessions < 1 || *sessions > 64 {
 		log.Fatal("-sessions: 1 to 64")
 	}
+	if *soundMode != "auto" && *soundMode != "off" {
+		log.Fatal("-sound: auto or off")
+	}
 	s := &server{token: tok, ffPath: exe, data: dir, maxSess: *sessions, private: *private, verbose: *verbose,
 		sessions: map[uint32]*session{}, owners: map[string]*session{}, fails: map[string][]time.Time{}}
+	s.sound = newSound(*soundMode, dir, *verbose)
+	if !s.sound.ok() {
+		log.Printf("sound: not available (%s)", s.sound.why)
+	}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		log.Fatal(err)
@@ -216,6 +234,7 @@ func main() {
 		if ff != nil {
 			ff.Close()
 		}
+		s.sound.close()
 		os.Exit(0)
 	}()
 	for {
@@ -296,7 +315,7 @@ func (s *server) firefox() (*bidi, error) {
 		}
 	}
 	t0 := time.Now()
-	ff, err := startFirefox(s.ffPath, s.data, s.verbose)
+	ff, err := startFirefox(s.ffPath, s.data, s.verbose, s.sound.env())
 	if err != nil {
 		return nil, err
 	}
@@ -305,12 +324,22 @@ func (s *server) firefox() (*bidi, error) {
 		"browsingContext.userPromptOpened", "browsingContext.contextCreated", "browsingContext.contextDestroyed"}})
 	ff.call("session.subscribe", map[string]any{"events": []string{"browsingContext.historyUpdated"}})
 	ff.call("session.subscribe", map[string]any{"events": []string{"browsingContext.downloadWillBegin"}})
-	if _, err := ff.call("browser.setDownloadBehavior", map[string]any{"downloadBehavior": map[string]any{"type": "denied"}}); err != nil && s.verbose {
-		log.Printf("downloads: %v (the profile's folder holds them instead)", err)
+	ff.call("session.subscribe", map[string]any{"events": []string{"browsingContext.downloadEnd"}})
+	ff.call("session.subscribe", map[string]any{"events": []string{"input.fileDialogOpened"}})
+	// (D124) downloads come into DATA/downloads, where the sessions follow them as they grow
+	dl := filepath.Join(s.data, "downloads")
+	os.RemoveAll(dl)
+	os.MkdirAll(dl, 0o700)
+	if _, err := ff.call("browser.setDownloadBehavior", map[string]any{"downloadBehavior": map[string]any{"type": "allowed",
+		"destinationFolder": dl}}); err != nil {
+		log.Printf("downloads: %v (the profile's download folder holds them instead)", err)
 	}
 	ff.onEvent(func(ev bidiEvent) {
 		var p struct{ Context, OriginalOpener string }
 		json.Unmarshal(ev.Params, &p)
+		if s.verbose {
+			log.Printf("event %s (%s)", ev.Method, p.Context)
+		}
 		s.mu.Lock()
 		se := s.owners[p.Context]
 		if se == nil && p.OriginalOpener != "" {
@@ -365,13 +394,20 @@ func (s *server) serve(c net.Conn) {
 		tc.SetNoDelay(true)
 	}
 	var nonce [16]byte
-	rand.Read(nonce[:])
+	if _, err := rand.Read(nonce[:]); err != nil { // (the seal's keys hang on it: never a nonce that may repeat)
+		log.Printf("the random source failed: %v", err)
+		c.Close()
+		return
+	}
 	h := newMsg(S_HELLO)
 	h.u32(magicServer)
 	h.u16(protoVersion)
 	fl := 0
 	if s.token != "" {
-		fl |= 1
+		fl |= 1 | shSeals
+	}
+	if s.sound != nil && s.sound.ok() {
+		fl |= shSound
 	}
 	h.u16(fl)
 	h.bytes(nonce[:])
@@ -436,7 +472,7 @@ func (s *server) serve(c net.Conn) {
 			refuse(c, refuseRenderer, "the render server's Firefox could not start: "+err.Error())
 			return
 		}
-		s.start(c, br, ff, ch)
+		s.start(c, br, ff, ch, nonce[:])
 		return
 	}
 }
@@ -449,7 +485,8 @@ func parseHello(r *msgReader) (clientHello, []byte, error) {
 	if v := r.u16(); v != protoVersion {
 		return h, nil, fmt.Errorf("protocol version %d (this server speaks 1)", v)
 	}
-	h.codings = r.u16() & 3
+	h.flags = r.u16()
+	h.codings = h.flags & 3
 	pf := append([]byte{}, r.take(32)...)
 	h.w, h.h = r.u16(), r.u16()
 	h.mode = r.u8()
@@ -474,6 +511,12 @@ func parseHello(r *msgReader) (clientHello, []byte, error) {
 	if err := r.err(); err != nil {
 		return h, nil, err
 	}
+	h.scale = 1
+	if len(r.b) >= 1 && h.flags&cfD124 != 0 { // (D124: the trailing scale)
+		if v := r.u8(); v >= 1 && v <= 4 {
+			h.scale = v
+		}
+	}
 	switch {
 	case h.mode > 1:
 		return h, nil, errors.New("colour mode 0 or 1")
@@ -489,15 +532,20 @@ func parseHello(r *msgReader) (clientHello, []byte, error) {
 	return h, pf, nil
 }
 
-func (s *server) start(c net.Conn, br *bufio.Reader, ff *bidi, h clientHello) {
+func (s *server) start(c net.Conn, br *bufio.Reader, ff *bidi, h clientHello, nonce []byte) {
 	s.mu.Lock()
 	s.nextID++
 	id := s.nextID
 	se := &session{id: id, srv: s, ff: ff, conn: c, out: bufio.NewWriterSize(c, 256<<10), hello: h,
 		w: h.w, h: h.h, zoom: h.zoom, in: make(chan clientMsg, 64), events: make(chan bidiEvent, 256),
-		verbose: s.verbose, fieldIDs: map[int]bool{}, done: make(chan struct{})}
+		verbose: s.verbose, fieldIDs: map[int]bool{}, done: make(chan struct{}),
+		d124: h.flags&cfD124 != 0, scale: 1, born: time.Now()}
+	if se.d124 {
+		se.scale = h.scale
+	}
 	se.enc = newEncoder(h.mode, h.pens, h.maxColour, h.opts&optDither != 0, h.maxmsg)
 	se.enc.codings = h.codings
+	se.enc.scale = se.scale
 	s.sessions[id] = se
 	s.mu.Unlock()
 	if s.private {
@@ -508,12 +556,27 @@ func (s *server) start(c net.Conn, br *bufio.Reader, ff *bidi, h clientHello) {
 		}
 	}
 	c.SetDeadline(time.Time{})
+	wf := 0
+	if se.d124 {
+		wf |= swD124
+	}
+	if s.token != "" && h.flags&cfSealAll != 0 {
+		se.seal = swSealAll
+	} else if s.token != "" && h.flags&cfSealPriv != 0 {
+		se.seal = swSealPriv
+	}
+	wf |= se.seal
 	w := newMsg(S_WELCOME)
 	w.u32(id)
-	w.u16(0)
+	w.u16(wf)
 	se.send(w.done())
 	se.flush()
-	log.Printf("session %d: %s (%s), %dx%d, mode %d, zoom %d%%", id, h.name, c.RemoteAddr(), h.w, h.h, h.mode, h.zoom)
+	if se.seal != 0 { // (D124 section 8: from here on; the keys are new with every hello's nonce)
+		se.sealOut = &sealer{key: sealKey(s.token, 'S', nonce)}
+		se.sealIn = &sealer{key: sealKey(s.token, 'C', nonce)}
+	}
+	log.Printf("session %d: %s (%s), %dx%d, mode %d, zoom %d%%, scale %d, sealed %d", id, h.name, c.RemoteAddr(), h.w, h.h,
+		h.mode, h.zoom, se.scale, se.seal)
 	go func() {
 		for {
 			t, p, err := readMsg(br, maxMessage)

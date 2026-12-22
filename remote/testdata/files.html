@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- zenith-render's D124 test page (tools/render-host-test.sh, tools/render-test.sh): links to files to download, a
+     file field and a drop zone whose scripts put the file's name and size into the title, a selected sentence to copy,
+     a text area to paste into, and a key log (the keys a page without a text field gets). -->
+<html><head><meta charset="utf-8"><title>Files test</title>
+<style>
+body { font-family: sans-serif; margin: 16px; background: #fdfdf8; color: #222; }
+#drop { width: 300px; height: 80px; border: 2px dashed #668; text-align: center; line-height: 80px; }
+textarea { width: 300px; height: 40px; }
+</style></head>
+<body>
+<h1>Files test</h1>
+<p><a id="big" href="big.bin">big.bin</a> &middot; <a id="slow" href="slow.bin">slow.bin</a></p>
+<p>File: <input id="file" type="file"></p>
+<div id="drop">drop here</div>
+<p id="sel">Copy this sentence to the Amiga.</p>
+<textarea id="ta"></textarea>
+<p id="keys">keys:</p>
+<script>
+const t = s => { document.title = s; };
+document.getElementById('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  f.arrayBuffer().then(b => { let s = 0; for (const v of new Uint8Array(b)) s = (s * 31 + v) >>> 0;
+                              t('file:' + f.name + ':' + f.size + ':' + s); });
+});
+const d = document.getElementById('drop');
+d.addEventListener('dragover', e => e.preventDefault());
+d.addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  t('drop:' + f.name + ':' + f.size);
+});
+document.getElementById('ta').addEventListener('input', e => t('pasted:' + e.target.value));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  document.getElementById('keys').textContent += ' ' + e.key;
+  t('keys:' + document.getElementById('keys').textContent.slice(6));
+});
+getSelection().selectAllChildren(document.getElementById('sel'));
+</script>
+</body></html>
