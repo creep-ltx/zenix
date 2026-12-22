@@ -498,3 +498,14 @@ design note, **not the building of the edition**: how Workbench keeps itself qui
 clean AmigaOS 3.1 study notes and AROS's source), everyday actions timed on the same emulated stock A1200 under
 AmigaOS 3.1, zdesk and Zenith's programs, and a design with options and a recommendation. Written in
 docs/d125-zenith-chipset.md (DESIGN D125); building waits for the partner's answers to its section 10.
+
+## 2026-12-23: Two desktops, one feature set (partner; D125 follow-up)
+
+The partner, after D125's study: keep Zenith for graphics cards (RTG) and refine the classic desktop zdesk for the
+chipset, rather than a chipset edition of Zenith. "The old desktop should get refining to also be able to use themes
+and things like that ... so that the two desktops will have the same features. The only difference really is how they
+display things." Both run every desktop program (libzt's kit in pens on the chipset); zdesk gains themes (mapped to
+8/16 pens; WB 1.3 and 3.x natively), Look's settings, the window gadgets (iconify, depth, size), per-program
+settings and the session's features, without costing much CPU or memory. Order: after the RTG work (2026-12-22);
+D125's speed fixes (menus, key echo, idle load) are done now. D125's option B (Zenith's session on the chip screen) is
+not taken.
