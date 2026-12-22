@@ -17,6 +17,7 @@
 #define SNTP_SERVERS  4                 /* /etc/sntp's limit */
 #define SNTP_HOSTMAX  255
 #define SNTP_MAXWAIT  10                /* seconds sntp waits in all */
+#define SNTP_NETWAIT  120               /* sntp --auto: seconds it first waits for the network (a DHCP lease) */
 #define SNTP_AGREE    600               /* the floor rises when the answer is within 10 minutes of the battery clock */
 #define SNTP_AHEAD    (400u * 86400u)   /* ... or, with no battery clock, at most 400 days past the floor */
 
