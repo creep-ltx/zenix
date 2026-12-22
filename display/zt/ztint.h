@@ -27,6 +27,11 @@ static inline int zt__seen(int y, int h)        /* a row from y of height h meet
  * rows that stay copied by the server (dpy_copy), the rest drawn; 0 when it cannot (the window is being drawn whole
  * this pass, or the jump is a page or more): the caller draws w whole */
 int zt__scroll(struct zt_w *w, int x, int ww, int y0, int rh, int rows, int oldtop);
+/* D122 (docs/d122-workbench-themes.md 3.5): scroll-arrows: an arrow button's height (0: none), the two drawn at a bar
+ * of x ending at y1 (up, then down), which one is at y of a bar ending at y1 (-1 up, 1 down, 0 neither) */
+int zt__arw(void);
+void zt__arrows(int id, int bx, int y1);
+int zt__arrow_at(int y, int y1);
 
 /* ztw.c's, for the kinds ZW_TABLE and on */
 void ztw_measure(struct zt_w *w, int *mw, int *mh);

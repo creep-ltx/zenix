@@ -271,7 +271,7 @@ void desk_theme(void)
     free(gcol);                         /* (only the art's background) */
     gcol = 0;
 }
-void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose) */
+static void desk_wall(int x, int y, int w, int h)     /* the wallpaper's part x, y, w, h */
 {
     if (desk_id <= 0)
         return;
@@ -329,6 +329,98 @@ void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose
     }
     dpy_clip(desk_id, 0, 0, 0, 0);
     dpy_flush();
+}
+/* ---- D122 (docs/d122-workbench-themes.md 3.2): iconified windows' icons, in columns from the desktop's top right
+ * corner downwards (where AmigaOS puts AppIcons), in the order they were iconified; this workspace's only ---- */
+static int icell_w(void) { int w = 18 * zt_th.unit; return w < 64 ? 64 : w; }
+static int icell_h(void) { return zt_iconpx(32) + zt_font[ZF_SMALL].height + 3 * zt_th.unit; }
+static int icon_cols;                   /* the columns drawn last (the area drawn again when they change) */
+#define NIC NZW
+static int icons_list(struct zw **o)     /* this workspace's iconified windows in their order -> how many */
+{
+    int n = 0;
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && zws[i].icon && zws[i].ws == cur_ws) {
+            int k = n++;
+            while (k > 0 && o[k - 1]->icon > zws[i].icon) {
+                o[k] = o[k - 1];
+                k--;
+            }
+            o[k] = &zws[i];
+        }
+    return n;
+}
+static void icon_rect(int k, int *x, int *y)    /* icon k's cell */
+{
+    int ch = icell_h(), per = (area_y1 - area_y0 - 2 * zt_th.unit) / ch;
+    if (per < 1) per = 1;
+    *x = dpy_w - (k / per + 1) * icell_w() - zt_th.unit;
+    *y = area_y0 + 2 * zt_th.unit + k % per * ch;
+}
+static void icons_draw(int x0, int y0, int x1, int y1)
+{
+    struct zw *o[NIC];
+    int n = icons_list(o), cw = icell_w(), ch = icell_h(), ip = zt_iconpx(32);
+    for (int k = 0; k < n; k++) {
+        int x, y;
+        icon_rect(k, &x, &y);
+        if (x >= x1 || x + cw <= x0 || y >= y1 || y + ch <= y0)
+            continue;
+        dpy_clip(desk_id, x0, y0, x1 - x0, y1 - y0);
+        int id = zt_icon(o[k]->iname, 32);
+        if (!id) id = zt_icon("program", 32);
+        zt_icon_draw(desk_id, id, 32, x + (cw - ip) / 2, y + zt_th.unit);
+        const char *t = o[k]->title[0] ? o[k]->title : "?";
+        int len = (int)strlen(t), room = cw - 2 * zt_th.unit;
+        while (len > 0 && zt_textw(ZF_SMALL, t, len) > room) {
+            len--;
+            while (len > 0 && ((u8)t[len] & 0xC0) == 0x80) len--;
+        }
+        int tw = zt_textw(ZF_SMALL, t, len), tx = x + (cw - tw) / 2, ty = y + zt_th.unit + ip + zt_th.unit;
+        zt_fill(desk_id, tx - 1, ty, tw + 2, zt_font[ZF_SMALL].height, zt_th.col[ZC_WINDOW]);  /* (readable on every
+                                         * wallpaper: the label on the window's colour, as a Workbench label) */
+        zt_text(desk_id, ZF_SMALL, tx, ty, zt_th.col[ZC_TEXT], (int)zt_th.col[ZC_WINDOW], t, len);
+    }
+    dpy_clip(desk_id, 0, 0, 0, 0);
+    dpy_flush();
+}
+void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose) */
+{
+    desk_wall(x, y, w, h);
+    if (desk_id > 0 && icon_cols)
+        icons_draw(x < 0 ? 0 : x, y < 0 ? 0 : y, x + w, y + h);
+}
+void desk_icons(void)
+{
+    struct zw *o[NIC];
+    int n = icons_list(o), per = (area_y1 - area_y0 - 2 * zt_th.unit) / icell_h();
+    if (per < 1) per = 1;
+    int cols = (n + per - 1) / per, c = cols > icon_cols ? cols : icon_cols;
+    icon_cols = cols;
+    if (c && desk_id > 0) {
+        int x = dpy_w - c * icell_w() - zt_th.unit;
+        desk_wall(x, area_y0, dpy_w - x, area_y1 - area_y0);
+        if (cols)
+            icons_draw(x, area_y0, dpy_w, area_y1);
+    }
+    if (verbose)
+        for (int k = 0; k < n; k++) {   /* (the tests: where each icon is) */
+            int x, y;
+            icon_rect(k, &x, &y);
+            dprintf(1, "zenith: icon %d \"%s\" at %d %d %d %d\n", o[k]->id, o[k]->iname, x, y, icell_w(), icell_h());
+        }
+}
+int desk_icon_at(int x, int y)
+{
+    struct zw *o[NIC];
+    int n = icons_list(o);
+    for (int k = 0; k < n; k++) {
+        int ix, iy;
+        icon_rect(k, &ix, &iy);
+        if (x >= ix && x < ix + icell_w() && y >= iy && y < iy + icell_h())
+            return o[k]->id;
+    }
+    return 0;
 }
 void desk_open(void)
 {

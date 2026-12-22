@@ -347,8 +347,9 @@ static void img_free(int i)
         if (imgs[i].id && shn[k].id == imgs[i].id)
             shn[k].id = 0;
     int restyle = 0;                    /* a picture of the frames goes: they are drawn again (flat where it was) */
-    for (int k = 0; st2on && imgs[i].id && k < 9; k++)
-        restyle |= st2.gad[k] == imgs[i].id || (k < 2 && (st2.frame[k] == imgs[i].id || st2.shadow[k] == imgs[i].id));
+    for (int k = 0; st2on && imgs[i].id && k < 15; k++)
+        restyle |= (k < 9 && st2.gad[k] == imgs[i].id) || st2.gad2[k] == imgs[i].id ||
+                   (k < 2 && (st2.frame[k] == imgs[i].id || st2.shadow[k] == imgs[i].id));
     if (DEEP_BM(&imgs[i].bm)) {
         argb_all -= imgs[i].bm.stride * imgs[i].bm.h;
         if (imgs[i].cl < NCL)
@@ -3303,7 +3304,7 @@ static int req(struct umsg *m)
     }
     case DPY_WM_STYLE2: {               /* D70 stage 4: frames from pictures, the theme's */
         struct dpystyle2 st;
-        _Static_assert(sizeof st == DPYSTYLE2_FIRST, "struct dpystyle2 is frozen at 76 bytes");
+        _Static_assert(sizeof st == DPYSTYLE2_D122, "struct dpystyle2: 76 bytes frozen, D122's 20 after them");
         if (cl != wm_cl)
             return -EPERM;
         if (a[0] && (!rtg || !DEEP_BM(&scr)))
@@ -3313,7 +3314,12 @@ static int req(struct umsg *m)
         if (a[0]) {
             if ((a[0] & 1) || peer(m, PEER_RD, a[0], DPYSTYLE2_FIRST) < 0)
                 return -EFAULT;
-            memcpy(&st, (const void *)a[0], sizeof st);
+            u32 sz = *(const unsigned short *)a[0];     /* (D122: an older manager's 76 bytes, the rest 0) */
+            sz = sz >= sizeof st ? sizeof st : DPYSTYLE2_FIRST;
+            if (sz > DPYSTYLE2_FIRST && peer(m, PEER_RD, a[0], sz) < 0)
+                return -EFAULT;
+            memset(&st, 0, sizeof st);
+            memcpy(&st, (const void *)a[0], sz);
             if (st.size < DPYSTYLE2_FIRST || st.left > 64 || st.right > 64 || st.top > 64 || st.bottom > 64 ||
                 st.title > st.top || st.rtop > 32 || st.rbot > 32 || st.rtop > st.top || st.rbot > st.bottom ||
                 (st.gamma && (st.gamma < 10 || st.gamma > 30)) || st.sext[0] > 64 || st.sext[1] > 64 ||
@@ -3324,10 +3330,15 @@ static int req(struct umsg *m)
                 st.font = DPYF_UI;
             /* its pictures: the manager's own or named ones; each id kept from being given to another image while
              * the server runs (so a picture freed later draws as nothing, the flat colour, never another's) */
-            u16 ids[15] = { st.frame[0], st.frame[1], st.shadow[0], st.shadow[1] };
+            u16 ids[28] = { st.frame[0], st.frame[1], st.shadow[0], st.shadow[1] };
             for (int i = 0; i < 9; i++)
                 ids[4 + i] = st.gad[i];
-            for (int i = 0; i < 13; i++) {
+            for (int i = 0; i < 15; i++)
+                ids[13 + i] = st.gad2[i];
+            for (int i = 0; i < 4; i++)
+                if (st.gadx2[i] && !st.gad2[3 * i])
+                    st.gadx2[i] = 0;
+            for (int i = 0; i < 28; i++) {
                 struct bm *b;
                 if (!ids[i])
                     continue;
@@ -3335,7 +3346,7 @@ static int req(struct umsg *m)
                 if (!b && !shared_named(ids[i]))
                     return -EINVAL;
             }
-            for (int i = 0; i < 13; i++)
+            for (int i = 0; i < 28; i++)
                 shbits[ids[i] >> 3] |= (u8)(ids[i] ? 1 << (ids[i] & 7) : 0);
         }
         if (!a[0] && !st2on)
@@ -3655,8 +3666,8 @@ static int req(struct umsg *m)
     case DPY_WM_PLACE:
         win_place(s, (s16)(a[1] >> 16), (s16)(a[1] & 0xFFFF), (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));
         return 0;
-    case DPY_WM_STACK:
-        win_stack(s, a[1] != 0);
+    case DPY_WM_STACK:                  /* (D122: a[1] 2, a depth gadget: back if in front, else to the front) */
+        win_stack(s, a[1] == 2 ? win_front(s) : a[1] != 0);
         return 0;
     case DPY_WM_FOCUS:
         win_focus(s);

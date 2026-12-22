@@ -462,3 +462,16 @@ Windows/Linux dual boots), the boot converting with the configured zone; the net
 clock only when asked, in local time when that setting is on. Lean: no daemon, loaded on demand. Designed in
 docs/d121-time.md (DESIGN D121); approved through the main session the same day, the numbers (`SYS_rtc` 105,
 `SYS_settime` 2, `CLOCK_LOCAL`) included.
+
+## 2026-12-22: Workbench 1.3, 3.x and 4.x themes for Zenith, D122 (partner)
+
+"Obviously I want a WB1.3, WB3.x, WB4.x theme. After all, it runs on an Amiga." and "a full on Workbench
+1.3/3.x/4.x theme. Window decorations, buttons, everything." Approved: three built-in Zenith themes in the look of
+Workbench 1.3, 3.x and 4.x: window borders and title bars, the size gadget, the close, depth, iconify and zoom gadgets
+in each version's places, every kit widget, menus, the panel as the screen's title bar, fonts, palette, backdrop,
+icons and pointer; with the machinery they need (iconify and depth gadgets, Look's gadget editor, themes' icons and
+pointer, optional Amiga-style menus on the right button as a setting a theme may only suggest). All pictures and the
+8 x 8 face drawn from scratch, nothing copied from Commodore's or Hyperion's files (this lifts D70's "no copying of
+other systems' looks" for these three themes only: their look, never their pixels). Through the main session; the
+iconify design (an icon on the desktop) accepted by it the same day. Designed in docs/d122-workbench-themes.md
+(DESIGN D122).

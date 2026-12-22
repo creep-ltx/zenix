@@ -218,24 +218,35 @@ static struct bm *s2img(int id)
         dpy_image(id, -1, &b);
     return b && b->p && DEEP_BM(b) ? b : 0;
 }
+/* the gadgets: 0 close, 1 minimise, 2 zoom (gad, gadx), D122: 3 iconify, 4 depth, 5 front, 6 back (gad2, gadx2), 7 the
+ * size gadget (gad2, the frame's bottom right corner) */
+#define NGAD2 8
+#define GSIZE 7
+static int gad2_place(int i) { return i < 3 ? st2.gadx[i] : i < GSIZE ? st2.gadx2[i - 3] : 1; }
 static int gad2_x(int i, const struct rect *f)
 {
-    int g = st2.gadx[i];
+    int g = gad2_place(i);
     return g >= 128 ? f->x1 - (g - 128) : f->x0 + g;
 }
+static u16 gad2_id(int i, int st) { return i < 3 ? st2.gad[3 * i + st] : st2.gad2[3 * (i - 3) + st]; }
 /* gadget i's picture in state st (one it lacks: the normal one), 0 none */
 static struct bm *gad2(int i, int st)
 {
-    struct bm *b = st ? s2img(st2.gad[3 * i + st]) : 0;
-    return b ? b : s2img(st2.gad[3 * i]);
+    struct bm *b = st ? s2img(gad2_id(i, st)) : 0;
+    return b ? b : s2img(gad2_id(i, 0));
 }
 static int gad2_rect(int i, const struct rect *f, struct rect *d)
 {
-    struct bm *b = st2.gadx[i] ? gad2(i, 0) : 0;
+    struct bm *b = gad2_place(i) ? gad2(i, 0) : 0;
     if (!b)
         return 0;
-    d->x0 = (s16)gad2_x(i, f);
-    d->y0 = (s16)(f->y0 + st2.gady);
+    if (i == GSIZE) {                   /* (the size gadget: right and bottom aligned in the frame) */
+        d->x0 = (s16)(f->x1 - b->w);
+        d->y0 = (s16)(f->y1 - b->h);
+    } else {
+        d->x0 = (s16)gad2_x(i, f);
+        d->y0 = (s16)(f->y0 + st2.gady);
+    }
     d->x1 = (s16)(d->x0 + b->w);
     d->y1 = (s16)(d->y0 + b->h);
     return 1;
@@ -272,10 +283,10 @@ static void frame_paint2(struct win *w, const struct rect *c)
     if (!st2.title || !r_and(&kb, &bar, c))
         return;
     int pad = st2.tpad, lx = f.x0 + pad, rx = f.x1 - pad;  /* the title between the gadgets */
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < NGAD2 - 1; i++)
         if (gad2_rect(i, &f, &d)) {
-            if (st2.gadx[i] < 128 && d.x1 + pad > lx) lx = d.x1 + pad;
-            if (st2.gadx[i] >= 128 && d.x0 - pad < rx) rx = d.x0 - pad;
+            if (gad2_place(i) < 128 && d.x1 + pad > lx) lx = d.x1 + pad;
+            if (gad2_place(i) >= 128 && d.x0 - pad < rx) rx = d.x0 - pad;
         }
     int tf = font_rok(st2.font ? st2.font : DPYF_UI), fh = font_rh(tf), tw;
     u32 tn = font_rfit(tf, (const u8 *)w->title, strlen(w->title), rx > lx ? rx - lx : 0, &tw);
@@ -286,11 +297,32 @@ static void frame_paint2(struct win *w, const struct rect *c)
     struct rect tc = { (s16)lx, bar.y0, (s16)rx, bar.y1 }, kt;
     if (tn && r_and(&kt, &tc, &kb))
         font_rrun(&scr, x, y, tf, (const u8 *)w->title, tn, tw, st2.title_rgb[act] | 0xFF000000u, 0, 0, &kt);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NGAD2 - 1; i++) {
         struct bm *g = gad2(i, s == gad_slot && i == gad_g ? gad_st : 0);
         if (g && gad2_rect(i, &f, &d) && r_and(&k, &d, &kb))
             bm_rimage(g, 0, k.x0 - d.x0, k.y0 - d.y0, &scr, &k, 255);
     }
+}
+/* D122: the size gadget in the frame's bottom right corner (outside the title bar), clipped to c */
+static void size_paint2(struct win *w, const struct rect *c)
+{
+    struct rect f, d, k;
+    int s = (int)(w - wins);
+    if (!st2.gad2[3 * (GSIZE - 3)])
+        return;
+    win_frame_rect(w, &f);
+    struct bm *g = gad2(GSIZE, s == gad_slot && gad_g == GSIZE ? gad_st : 0);
+    if (!g || !gad2_rect(GSIZE, &f, &d) || !r_and(&d, &d, c))
+        return;
+    struct rect in, k0;
+    struct region b;                    /* (only on the border: never over the inside, the program's) */
+    win_inside(w, &in);
+    gad2_rect(GSIZE, &f, &k0);
+    rg_set(&b, &d);
+    rg_sub(&b, &in);
+    for (int i = 0; i < b.n; i++)
+        if (r_and(&k, &b.r[i], &d))
+            bm_rimage(g, 0, k.x0 - k0.x0, k.y0 - k0.y0, &scr, &k, 255);
 }
 #endif
 /* the frame of w clipped to c (the shadow too) */
@@ -299,6 +331,7 @@ static void frame_paint(struct win *w, const struct rect *c)
 #ifdef ZENITH
     if (st2on) {
         frame_paint2(w, c);
+        size_paint2(w, c);
         return;
     }
 #endif
@@ -1009,32 +1042,34 @@ int win_gadget_at(int s, int x, int y)
     if (!st2on || s < 0 || !framed(&wins[s]))
         return -1;
     win_frame_rect(&wins[s], &f);
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < NGAD2; i++)
         if (gad2_rect(i, &f, &d) && x >= d.x0 && x < d.x1 && y >= d.y0 && y < d.y1)
             return i;
     return -1;
 }
 /* D70 29: the frame's gadgets as WS_UI lines for wasabid (RM_GADGETS), the kinds an AmigaOS window's system gadgets
  * have in Wasabi ("close", "zoom", "drag", "size"; minimise is a "button"): "KIND X Y W H - ID NAME", X and Y from the
- * frame's top left, ID 1 close, 2 minimise, 3 maximise, 4 the title bar, 5 the size corner -> the bytes written (0: a
- * window without them) */
+ * frame's top left, ID 1 close, 2 minimise, 3 maximise, 4 the title bar, 5 the size corner (D122: or the size
+ * gadget), 6 depth, 7 iconify, 8 front, 9 back -> the bytes written (0: a window without them) */
 int win_gadgets_ui(int s, char *t, int cap)
 {
-    static const char *const kd[5] = { "close", "button", "zoom", "drag", "size" },
-                      *const nm[5] = { "close", "minimize", "maximize", "title", "size" };
+    static const char *const kd[9] = { "close", "button", "zoom", "drag", "size", "depth", "button", "depth", "depth" },
+                      *const nm[9] = { "close", "minimize", "maximize", "title", "size", "depth", "iconify", "front",
+                                       "back" };
+    static const signed char gi[9] = { 0, 1, 2, -1, GSIZE, 4, 3, 5, 6 };  /* (D122: 6-9 after the older five) */
     struct rect f, d;
     int n = 0;
     if (!st2on || s < 0 || !wins[s].id || !framed(&wins[s]))
         return 0;
     win_frame_rect(&wins[s], &f);
-    for (int i = 0; i < 5; i++) {
-        if (i < 3 && !gad2_rect(i, &f, &d))
+    for (int i = 0; i < 9; i++) {
+        if (i != 3 && i != 4 && !gad2_rect(gi[i], &f, &d))
             continue;
         if (i == 3) {                   /* (the title bar: dragged by it) */
             if (!st2.title)
                 continue;
             d = (struct rect){ f.x0, f.y0, f.x1, (s16)(f.y0 + st2.title) };
-        } else if (i == 4)              /* (win_at's corner: a resize) */
+        } else if (i == 4 && !gad2_rect(GSIZE, &f, &d))     /* (win_at's corner, or the size gadget: a resize) */
             d = (struct rect){ (s16)(f.x1 - 12), (s16)(f.y1 - 12), f.x1, f.y1 };
         char l[64];
         int k = snprintf(l, sizeof l, "%s\t%d\t%d\t%d\t%d\t-\t%d\t%s\t\n", kd[i], d.x0 - f.x0, d.y0 - f.y0,
@@ -1148,10 +1183,11 @@ int win_at(int x, int y, int *part)
 #ifdef ZENITH
         if (st2on) {                    /* D70: the frame from pictures: its title bar's height, its gadgets */
             int g = win_gadget_at(s, x, y);
-            if (x >= f.x1 - 12 && y >= f.y1 - 12)
+            static const u8 fp[NGAD2] = { FP_CLOSE, FP_MIN, FP_ZOOM, FP_ICONIFY, FP_DEPTH, FP_FRONT, FP_BACK, FP_SIZE };
+            if (g >= 0)
+                *part = fp[g];
+            else if (!st2.gad2[3 * (GSIZE - 3)] && x >= f.x1 - 12 && y >= f.y1 - 12)
                 *part = FP_SIZE;
-            else if (g >= 0)
-                *part = g == 0 ? FP_CLOSE : g == 1 ? FP_MIN : FP_ZOOM;
             else if (st2.title && y < f.y0 + st2.title)
                 *part = FP_TITLE;
             return s;

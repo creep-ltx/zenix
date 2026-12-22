@@ -114,7 +114,16 @@ struct lookset {
     } bg[ZTBG_N];
     unsigned col[ZC_N];
     struct { char name[24]; unsigned char size; } font[ZF_N];
+    /* D122 (docs/d122-workbench-themes.md 3.3-3.5): window-gadgets (global): ngad gadgets (LK_NONE: the theme's
+     * places), each XG_* | XG_RIGHT; panel-menus (global: 1 held, 0 always), panel-title (global, ptitle[0] 0: not
+     * set); scroll-arrows (1 yes, 0 no) */
+    signed char ngad, pmenus, sarrows;
+    unsigned char gad[7];
+    char ptitle[32];
 };
+enum { XG_CLOSE, XG_MIN, XG_ZOOM, XG_ICONIFY, XG_DEPTH, XG_FRONT, XG_BACK, XG_N };
+#define XG_RIGHT 0x10
+static const char *const xgname[XG_N] = { "close", "min", "zoom", "iconify", "depth", "front", "back" };
 char zt__prog[24];                      /* the program's name (zt_open; zt_look_as): whose "@NAME" lines count */
 static const char *const frole[ZF_N] = { "ui", "bold", "title", "mono", "small", "head", "italic" };
 static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (taken when ls), 0 not one */
@@ -217,6 +226,61 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         if (ls) ls->gside = (signed char)(!strcmp(w[1], "theme") ? LK_NONE : !strcmp(w[1], "left"));
         return 1;
     }
+    if (!strcmp(w[0], "window-gadgets")) {  /* (D122) "close|iconify,zoom,depth": the left ones | the right ones */
+        if (!ls)
+            return 1;
+        ls->ngad = LK_NONE;
+        if (!strcmp(w[1], "theme"))
+            return 1;
+        int n = 0, side = 0, ok = 1;
+        u8 seen = 0;
+        for (const char *q = w[1]; *q && ok;) {
+            if (*q == '|') { ok = !side; side = XG_RIGHT; q++; continue; }
+            if (*q == ',') { q++; continue; }
+            int g = -1;
+            for (int k = 0; k < XG_N && g < 0; k++) {
+                u32 l = (u32)strlen(xgname[k]);
+                if (!strncmp(q, xgname[k], l) && (q[l] == ',' || q[l] == '|' || !q[l])) {
+                    g = k;
+                    q += l;
+                }
+            }
+            ok = g >= 0 && !(seen >> g & 1) && n < XG_N;
+            if (ok) {
+                seen |= (u8)(1 << g);
+                ls->gad[n++] = (u8)(g | side);
+            }
+        }
+        if (ok)
+            ls->ngad = (signed char)n;
+        return 1;
+    }
+    if (!strcmp(w[0], "panel-menus")) {     /* (D122) always | held (the Amiga's way) */
+        if (ls) ls->pmenus = (signed char)!strcmp(w[1], "held");
+        return 1;
+    }
+    if (!strcmp(w[0], "panel-title")) {     /* (D122) the panel's title while the menus are hidden */
+        if (ls) {
+            int k = 0, cap = (int)sizeof ls->ptitle - 1, cut = 0;  /* (the words joined by one space: a theme
+                                         * file's line is split; printable ASCII and UTF-8, at most 31 bytes) */
+            for (int i = 1; i < c; i++) {
+                if (i > 1 && k < cap) ls->ptitle[k++] = ' ';
+                for (const char *q = w[i]; *q; q++)
+                    if (k >= cap) cut = 1;
+                    else if ((u8)*q >= ' ') ls->ptitle[k++] = *q;
+            }
+            if (cut) {                  /* (no cut UTF-8 character at the end) */
+                while (k > 0 && ((u8)ls->ptitle[k - 1] & 0xC0) == 0x80) k--;
+                if (k > 0 && ((u8)ls->ptitle[k - 1] & 0x80)) k--;
+            }
+            ls->ptitle[k] = 0;
+        }
+        return 1;
+    }
+    if (!strcmp(w[0], "scroll-arrows")) {   /* (D122) yes | no */
+        if (ls) ls->sarrows = (signed char)!strcmp(w[1], "yes");
+        return 1;
+    }
     if (!strcmp(w[0], "list-stripes")) {
         if (ls) ls->stripes = (signed char)!strcmp(w[1], "yes");
         return 1;
@@ -244,6 +308,7 @@ static void look_clear(struct lookset *l)
 {
     memset(l, 0, sizeof *l);
     l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = l->stripes = l->talign = l->gside = LK_NONE;
+    l->ngad = l->pmenus = l->sarrows = LK_NONE;
     for (int i = 0; i < ZT_NSTYLE; i++)
         l->style[i] = LK_NONE;
 }
@@ -251,6 +316,12 @@ static void look_under(struct lookset *d, const struct lookset *u)  /* u's lines
 {
 #define LK_TAKE(f) if (d->f == LK_NONE) d->f = u->f
     LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap); LK_TAKE(stripes); LK_TAKE(talign); LK_TAKE(gside);
+    LK_TAKE(pmenus); LK_TAKE(sarrows);
+    if (d->ngad == LK_NONE) {
+        d->ngad = u->ngad;
+        memcpy(d->gad, u->gad, sizeof d->gad);
+    }
+    if (!d->ptitle[0]) memcpy(d->ptitle, u->ptitle, sizeof d->ptitle);
     for (int i = 0; i < ZT_NSTYLE; i++)
         LK_TAKE(style[i]);
 #undef LK_TAKE
@@ -322,7 +393,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
                 }
                 continue;
             }
-            int c = wordsplit(l, w, !strncmp(l, "start", 5) ? 2 : 4);
+            int c = wordsplit(l, w, !strncmp(l, "start", 5) || !strncmp(l, "panel-title", 11) ? 2 : 4);
             l = nl ? nl + 1 : 0;
             if (c < 2)
                 continue;
@@ -330,7 +401,8 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
                 sum = look_sum(sum, (const char *const *)w, c);
                 if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
-                    !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets"))
+                    !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets") ||
+                    !strcmp(w[0], "window-gadgets"))
                     psum = look_sum(psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
                 if (ls)
                     look_line(&ls[0], w, c);
@@ -498,6 +570,11 @@ struct tprefs { struct zt_prefs p; struct lookset ls[2], th; };   /* (th: the th
  * repeated or dropped by band_dh rows when the window manager uploads them. The last theme read's (the publisher reads
  * the theme just before it publishes it) */
 static int band_y0, band_y1, band_dh;
+/* D122 (docs/d122-workbench-themes.md 3.3): the theme's iconify and depth gadgets' places (as gadx, 0 none), the room
+ * between gadgets laid out by window-gadgets, and that line's gadgets (xg_n LK_NONE: none), as last read, for the
+ * publisher (its pictures are read there only: no struct zt_theme part, D74) */
+static u8 xg_x[4], xg_gap, xg_ord[XG_N];
+static signed char xg_n = LK_NONE;
 static struct lookbg bgspec[ZTBG_N];    /* (D112 step 7) the global background lines as last read, for the publisher */
 static u16 bgpub[ZTBG_N];               /* the pictures this publisher named */
 static const char *const bgname_[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
@@ -620,6 +697,9 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         if (!q) q = tp && tp->p.q ? tp->p.q : zt_autoscale(dpy_w);
     }
     memset(t, 0, sizeof *t);
+    memset(xg_x, 0, sizeof xg_x);       /* (D122) */
+    xg_gap = 2;
+    xg_n = LK_NONE;
     t->q = (u8)(q == 3 || q == 4 ? q : 2);
     memcpy(t->col, defcol, sizeof defcol);
     for (int i = 0; i < 16; i++)
@@ -696,6 +776,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
     u8 ins[ZP_N][4], out[ZP_N];
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
+    int sizefix = 0;                    /* (D122) "size-fixed yes": the theme's UI size kept on a small screen */
     int tpal = 0;                       /* a term-palette given (else the VGA's) */
     unsigned synset = 0;                /* (stage 13) the editor's colours given */
     t->tfont.name[0] = 0;
@@ -769,10 +850,15 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         else if (!strcmp(w[0], "shadow") && c == 5)
             for (int i = 0; i < 4; i++) t->shadow[i] = (u8)atoi(w[1 + i]);
         else if (!strcmp(w[0], "gadget") && c == 4) {
-            int g = !strcmp(w[1], "close") ? 0 : !strcmp(w[1], "min") ? 1 : !strcmp(w[1], "zoom") ? 2 : -1, x = atoi(w[3]);
-            if (g >= 0 && x > 0 && x < 128)
-                t->gadx[g] = (u8)(!strcmp(w[2], "right") ? 128 + x : x);
-        } else if (!strncmp(w[0], "font-", 5) && c == 3) {
+            int g = -1, x = atoi(w[3]);
+            for (int k = 0; k < XG_N && g < 0; k++)
+                if (!strcmp(w[1], xgname[k]))
+                    g = k;
+            u8 *px = g < 0 ? 0 : g < 3 ? &t->gadx[g] : &xg_x[g - 3];     /* (D122: iconify, depth) */
+            if (px && x > 0 && x < 128)
+                *px = (u8)(!strcmp(w[2], "right") ? 128 + x : x);
+        } else if (!strcmp(w[0], "size-fixed")) sizefix = !strcmp(w[1], "yes");
+        else if (!strcmp(w[0], "gadget-gap")) xg_gap = (u8)(v >= 0 && v <= 16 ? v : 2); else if (!strncmp(w[0], "font-", 5) && c == 3) {
             static const char *const fr[ZF_N] = { "ui", "bold", "title", "mono", "small", "head", "italic" };
             for (int i = 0; i < ZF_N; i++)
                 if (!strcmp(w[0] + 5, fr[i]) && strlen(w[1]) < 24 && atoi(w[2]) > 0 && atoi(w[2]) < 100) {
@@ -894,8 +980,8 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
      * screen under 400 lines (640 x 256) takes 11 lines instead (decided 2026-12-19, delegated) */
     {
         int F = t->font[ZF_UI].size;
-        if (!uiset && dpy_h > 0 && dpy_h < 400)
-            F = sc(t, 11);
+        if (!uiset && !sizefix && dpy_h > 0 && dpy_h < 400)
+            F = sc(t, 11);              /* (D122: not for a theme drawn for its bitmap face's size, size-fixed) */
         if (F < 6) F = 6;
         if (F > 64) F = 64;
         u8 keep[ZF_N];                  /* (D112: a role's size named by a look line wins over the rule) */
@@ -979,6 +1065,14 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             zt_lk.menu_row = (short)(g ? sc(t, g->menu_row) : 0);
             zt_lk.panel_pos = (u8)(g && g->panel_pos);
             zt_lk.panel_btn = (u8)(g && g->panel_btn);
+            zt_lk.panel_menus = (u8)(g && g->pmenus == 1);         /* (D122) */
+            memset(zt_lk.panel_title, 0, sizeof zt_lk.panel_title);
+            if (g)
+                memcpy(zt_lk.panel_title, g->ptitle, sizeof zt_lk.panel_title);
+            zt_lk.sarrows = 0;
+            for (int k = 0; tp && k < 2; k++)
+                if (tp->ls[k].sarrows != LK_NONE)
+                    zt_lk.sarrows = (u8)tp->ls[k].sarrows;
         }
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
@@ -1049,9 +1143,13 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         const struct lookset *g = &tp->ls[0];
         if (g->talign != LK_NONE)
             t->centre = (u8)g->talign;
-        for (int i = 0; g->gside != LK_NONE && i < 3; i++)  /* (each gadget as far from the other edge) */
-            if ((t->gadx[i] >= 128) == (g->gside == 1))
-                t->gadx[i] = (u8)(t->gadx[i] >= 128 ? t->gadx[i] - 128 : 128 + t->gadx[i]);
+        for (int i = 0; g->gside != LK_NONE && i < XG_N; i++) { /* (each gadget as far from the other edge) */
+            u8 *px = i < 3 ? &t->gadx[i] : &xg_x[i - 3];
+            if (*px && (*px >= 128) == (g->gside == 1))
+                *px = (u8)(*px >= 128 ? *px - 128 : 128 + *px);
+        }
+        xg_n = g->ngad;                 /* (D122: the user's gadgets, laid out by the publisher) */
+        memcpy(xg_ord, g->gad, sizeof xg_ord);
     }
     return 0;
 }
@@ -1509,8 +1607,24 @@ static int part_upload(int k, const char *path, const char *name, int *w, int *h
     free(px);
     return r;
 }
-#define NPUB (ZP_N + 2 * ZI_N)         /* the parts, then each icon at 16 and 32 */
+#define NXG 15                          /* D122's gadget pictures: iconify, depth, front, back, size; n, h, p */
+#define NPUB (ZP_N + 2 * ZI_N + NXG)   /* the parts, then each icon at 16 and 32, then D122's gadgets */
+#define PUB_XG (ZP_N + 2 * ZI_N)
+#define ZTC_XG 160                      /* (the cache's records of D122's gadgets: 160-174) */
+static const char *const xgpart[NXG] = { "gad-iconify-n", "gad-iconify-h", "gad-iconify-p", "gad-depth-n",
+                                         "gad-depth-h", "gad-depth-p", "gad-front-n", "gad-front-h", "gad-front-p",
+                                         "gad-back-n", "gad-back-h", "gad-back-p", "gad-size-n", "gad-size-h",
+                                         "gad-size-p" };
 static u16 pub[NPUB];
+static void pub_name(int i, char *nm)   /* published image i's name */
+{
+    if (i < ZP_N)
+        snprintf(nm, DPYIMG_NAME, "zt/%s", zt_partname[i]);
+    else if (i < PUB_XG)
+        snprintf(nm, DPYIMG_NAME, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
+    else
+        snprintf(nm, DPYIMG_NAME, "zt/%s", xgpart[i - PUB_XG]);
+}
 unsigned *zt_wall_px[2];                /* the wallpaper's tile and art the publisher read (premultiplied; 0: none),
                                          * kept until its next run */
 int zt_wall_w[2], zt_wall_h[2];
@@ -1561,6 +1675,40 @@ static int pal8_read(const struct zt_theme *t, unsigned *tab, int *lim)
 int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
 static unsigned short rgb12(unsigned v) { return (unsigned short)((v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)); }
 
+/* D122 (docs/d122-workbench-themes.md 3.3): the user's window-gadgets line laid out: the gadgets named, on their side,
+ * in their order, from the theme's outermost place on each side, each its picture's width + gadget-gap apart; the
+ * others hidden. A gadget the theme has no picture for is left out. No line: the theme's places */
+static void gadgets_lay(const struct zt_theme *t, struct dpystyle2 *s2, const int *xw)
+{
+    if (xg_n == LK_NONE)
+        return;
+    int gw[XG_N], lx = -1, rx = -1;     /* the theme's outermost margins: from the left edge, from the right one */
+    for (int i = 0; i < XG_N; i++) {
+        int g = i < 3 ? s2->gadx[i] : s2->gadx2[i - 3];
+        gw[i] = i < 3 ? (s2->gad[3 * i] ? t->part[ZP_GAD + 3 * i].w : 0) : xw[3 * (i - 3)];
+        if (g && g < 128 && (lx < 0 || g < lx)) lx = g;
+        if (g >= 128 && g - 128 - gw[i] >= 0 && (rx < 0 || g - 128 - gw[i] < rx)) rx = g - 128 - gw[i];
+    }
+    int x0 = lx >= 0 ? lx : rx >= 0 ? rx : 4, x1 = rx >= 0 ? rx : x0;
+    u8 place[XG_N];
+    memset(place, 0, sizeof place);
+    for (int i = 0; i < xg_n; i++) {    /* the left ones, left to right */
+        int g = xg_ord[i] & 0xF, w = gw[g];
+        if ((xg_ord[i] & XG_RIGHT) || !w || x0 + w > 127)
+            continue;
+        place[g] = (u8)(x0 ? x0 : 1);
+        x0 += w + xg_gap;
+    }
+    for (int i = xg_n - 1; i >= 0; i--) {     /* the right ones, from the edge inwards */
+        int g = xg_ord[i] & 0xF, w = gw[g];
+        if (!(xg_ord[i] & XG_RIGHT) || !w || x1 + w > 127)
+            continue;
+        place[g] = (u8)(128 + x1 + w);
+        x1 += w + xg_gap;
+    }
+    memcpy(s2->gadx, place, 3);
+    memcpy(s2->gadx2, place + 3, 4);
+}
 static struct dpystyle2 last_s2;        /* (D112 step 11: the style last published, its pictures still named) */
 static int have_s2;
 int zt_theme_resend(void) { return have_s2 ? dpy_style2(&last_s2) : -ENOENT; }
@@ -1624,13 +1772,30 @@ int zt_theme_publish(struct zt_theme *t)
         }
         now[ZP_N + i] = (u16)id;
     }
+    /* D122 (docs/d122-workbench-themes.md 3.3): the iconify, depth and size gadgets, only where the theme has them
+     * (a theme without: nine names looked up in its pack, or nine failed opens, at a publish) */
+    int xw[NXG];
+    for (int i = 0; i < NXG; i++) {
+        int w, h, id;
+        char rel[24];
+        xw[i] = 0;
+        snprintf(rel, sizeof rel, "%s.png", xgpart[i]);
+        theme_file(t, rel, path, sizeof path);
+        if ((id = part_upload(ZTC_XG + i, path, xgpart[i], &w, &h)) <= 0)
+            continue;
+        pub_name(PUB_XG + i, nm);
+        if (dpy_image_name(id, nm) < 0) {
+            dpy_image_free(id);
+            continue;
+        }
+        now[PUB_XG + i] = (u16)id;
+        xw[i] = w;
+    }
     for (int i = 0; i < NPUB; i++)      /* a part or an icon the new theme lacks: its old name goes */
         if (!now[i] && pub[i]) {
-            if (i < ZP_N) {
-                snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
+            pub_name(i, nm);
+            if (i < ZP_N)
                 t->part[i].id = 0;
-            } else
-                snprintf(nm, sizeof nm, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
             dpy_image_name(0, nm);
         }
     bg_publish();                       /* (D112 step 7: nothing made while no background line names a picture) */
@@ -1707,8 +1872,13 @@ int zt_theme_publish(struct zt_theme *t)
         s2.sext[i] = (u8)(t->shadow[i] * m);
     for (int i = 0; i < 9; i++)
         s2.gad[i] = t->part[ZP_GAD + i].id;
+    for (int i = 0; i < NXG; i++)
+        s2.gad2[i] = now[PUB_XG + i];   /* (D122: iconify, depth, front, back, size) */
     for (int i = 0; i < 3; i++)
         s2.gadx[i] = (u8)(t->gadx[i] >= 128 ? 128 + (t->gadx[i] - 128) * m : t->gadx[i] * m);
+    for (int i = 0; i < 4; i++)
+        s2.gadx2[i] = now[PUB_XG + 3 * i] ? xg_x[i] : 0;
+    gadgets_lay(t, &s2, xw);
     /* the title's font: the table's, held by this program for as long as it is the manager */
     static int tfont;
     struct dpyfont fi;
@@ -1722,10 +1892,7 @@ int zt_theme_publish(struct zt_theme *t)
     }
     if (r < 0) {                        /* refused: the new pictures go, the last theme's keep their names */
         for (int i = 0; i < NPUB; i++) {
-            if (i < ZP_N)
-                snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
-            else
-                snprintf(nm, sizeof nm, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
+            pub_name(i, nm);
             if (now[i])
                 dpy_image_free(now[i]);
             if (pub[i])

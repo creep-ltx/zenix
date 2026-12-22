@@ -18,6 +18,7 @@ static const struct { const char *n; u8 a; } actions[] = {
     { "menu", A_MENU }, { "move", A_MOVE }, { "resize", A_RESIZE }, { "workspace", A_WORKSPACE },
     { "sendto", A_SENDTO }, { "logout", A_LOGOUT }, { "about", A_ABOUT }, { "zoom", A_ZOOM },
     { "launcher", A_LAUNCH }, { "calendar", A_CALENDAR }, { "look", A_LOOK },
+    { "iconify", A_ICONIFY }, { "depth", A_DEPTH },     /* (D122: Zenith's) */
 };
 static void add_key(u8 code, u16 mask, u16 qual, u8 action, short a, short b, char *cmd)
 {
@@ -64,7 +65,8 @@ static int key_line(char **w, int n)
     int act = 0;
     for (u32 i = 0; i < sizeof actions / sizeof actions[0]; i++)
         if (!strcmp(w[1], actions[i].n)) act = actions[i].a;
-    if ((act == A_LAUNCH || act == A_CALENDAR || act == A_LOOK) && strcmp(kprog, "zenith"))
+    if ((act == A_LAUNCH || act == A_CALENDAR || act == A_LOOK || act == A_ICONIFY || act == A_DEPTH) &&
+        strcmp(kprog, "zenith"))
         act = 0;                        /* (Zenith's launcher and calendar: zdesk has neither, and says such a line is
                                          * not used) */
     if (code < 0 || !act || (code >= 0x50 && code <= 0x59))

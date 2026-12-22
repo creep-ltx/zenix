@@ -678,7 +678,22 @@ COLD int font_tload(const char *name, int size, int smooth, int cl)
     strcat(path, ".font");
     u8 *d = slurp(path, AF_MAXCONTENTS, &len, &why);
     if (d) {                            /* an Amiga font of the name first (D38 "Fonts"), as the desktop's font */
-        why = af_contents(d, len, size, file, sizeof file, 0, 0);
+        char sizes[64];
+        why = af_contents(d, len, size, file, sizeof file, sizes, sizeof sizes);
+        if (why && !strcmp(why, "no such size")) {  /* D122: its nearest size (the smaller on a tie): a bitmap face
+                                         * at every text size (docs/d122-workbench-themes.md 3.6) */
+            int best = 0;
+            for (const char *q = sizes; *q;) {
+                int v = 0;
+                while (*q >= '0' && *q <= '9') v = v * 10 + (*q++ - '0');
+                while (*q && (*q < '0' || *q > '9')) q++;
+                int dv = v > size ? v - size : size - v, db = best > size ? best - size : size - best;
+                if (v > 0 && (!best || dv < db || (dv == db && v < best)))
+                    best = v;
+            }
+            if (best)
+                why = af_contents(d, len, best, file, sizeof file, 0, 0);
+        }
         free(d);
         d = 0;
         if (!why) {

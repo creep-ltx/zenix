@@ -236,7 +236,7 @@ struct ovl {                            /* a window's overlay band (win.c, calc_
 extern struct ovl ovls[NWIN];           /* back to front */
 extern int novl;
 void win_style2(const struct dpystyle2 *s);     /* 0: DPY_WM_STYLE's frames again; all drawn again */
-void win_gadget(int slot, int g, int st);       /* gadget g (0-2) of slot shown in state st (0, 1 hover, 2 pressed);
+void win_gadget(int slot, int g, int st);       /* gadget g (0-7: D122 iconify, depth, front, back, size) of slot shown in state st (0, 1 hover, 2 pressed);
                                                  * slot -1: none */
 int win_gadget_at(int slot, int x, int y);
 int win_gadgets_ui(int slot, char *t, int cap);     /* (D70 29) RM_GADGETS' lines */

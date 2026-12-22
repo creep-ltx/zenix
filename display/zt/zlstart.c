@@ -28,3 +28,5 @@ const unsigned char __zl_abi_5 = 5;
 const unsigned char __zl_abi_6 = 6;
 /* D112 (docs/d112-zenith-prefs.md 5): zt_theme back at its frozen size, zt_lk exported (margin, bar, status) */
 const unsigned char __zl_abi_7 = 7;
+/* D122 (docs/d122-workbench-themes.md 3.4-3.5): zt_lk grew (the panel's menus and title, the scroll bars' arrows) */
+const unsigned char __zl_abi_8 = 8;

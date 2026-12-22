@@ -23,7 +23,14 @@ DESCRIPTION
     a 68040, 68060 or the PiStorm: the setting drag); the close gadget
     asks the program to close it, the minimise gadget hides it (its button
     in the panel stays, dimmed), the zoom gadget fills the screen below
-    the panel and back. Nine workspaces, as zdesk's.
+    the panel and back. A theme may also have (DESIGN D122) a depth gadget
+    (to the back when the window is in front, else to the front; the
+    focus stays), to-front and to-back gadgets (Workbench 1.3's pair), a
+    size gadget in the bottom right corner (its rectangle resizes) and an
+    iconify gadget: the window is hidden and an icon with its title
+    appears on the desktop, in a column from the top right corner; a
+    double click on it, the window's panel button or Amiga+Tab brings it
+    back. Nine workspaces, as zdesk's.
 
     The panel at the top: the Zenith menu (Run..., Terminal, Programs,
     Theme, Log out), the focused program's menus, a button for each window
@@ -33,6 +40,9 @@ DESCRIPTION
     and letting go on an item, the Amiga's way, or from the keyboard (the
     keys file's menu: the arrows, Return, Esc). Every program's menus are
     shown there, Zenith programs' and Amiga programs' (zine(1)) alike.
+    With the setting panel-menus held the panel shows its title instead
+    (panel-title) and the menus' titles only while the right button is
+    held, as an Amiga screen's title bar.
 
     The clock shows the time of the setting's time zone, with the date
     (short "Tue 15 Dec" or long "Tuesday 15 December 2026", or none), the
@@ -78,17 +88,20 @@ OPTIONS
 
 KEYS
     ~/.config/zenith/keys, else zdesk's (~/.config/zdesk/keys, then
-    /etc/zdesk/keys): zdesk's keys file and format (zdesk(1) KEYS), so
-    the same keys work in both; its actions and launcher (the launcher;
-    Amiga+R when no line names it). about is zdesk's only; zdesk says a
-    launcher line is not used. Screenshots: Amiga+Help runs zenith-shot
-    -s and Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
+    /etc/zdesk/keys): zdesk's keys file and format (zdesk(1) KEYS), so the
+    same keys work in both; its actions and launcher (the launcher; Amiga+R
+    when no line names it). about is zdesk's only; zdesk says a launcher line
+    is not used. Screenshots: Amiga+Help runs zenith-shot -s and
+    Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
     (zenith-shot(1)). The clock's calendar on Amiga+C when no line names
     calendar. look (no key by default) starts zenith-look(1) for the focused
-    window's program. The calendar's own keys: ~/.config/zenith-clock/keys
-    (the one keys format; written with the built-in keys when missing; -K
-    prints them): day N, week N, month N, year N, today, close, keys (the key
-    list in the events area), open (the calendar program, when installed).
+    window's program. iconify and depth (D122): the focused window iconified,
+    or to the back (to the front when it is not in front), Amiga+I and Amiga+D
+    when no line names them. The calendar's own keys:
+    ~/.config/zenith-clock/keys (the one keys format; written with the
+    built-in keys when missing; -K prints them): day N, week N, month N, year
+    N, today, close, keys (the key list in the events area), open (the
+    calendar program, when installed).
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
@@ -135,7 +148,12 @@ FILES
                 the theme's pictures, filled from the colours, or only
                 an edge), title-align centre|left|theme and gadgets
                 right|left|theme (the title bars' text, the window
-                gadgets' side). A line
+                gadgets' side). window-gadgets LEFT|RIGHT|theme (D122:
+                the gadgets shown, their side and order, left to right,
+                comma separated, from close, min, zoom, iconify, depth,
+                front and back: close|iconify,zoom,depth; only those
+                the theme draws). scroll-arrows yes|no (two arrow
+                buttons at the end of every scroll bar). A line
                 that starts with @NAME is only for the program NAME
                 (@zenith-edit font-ui go 11); font-ui and font-mono may
                 be given that way too. The panel: panel-height auto|N
@@ -143,7 +161,10 @@ FILES
                 14-line text; N lines at 1x, 10 to 64), panel-buttons
                 fit|fixed (a window's button as wide as its title, or
                 all as wide as the widest), menu-row auto|N (the
-                menus' rows; auto: the kit's list row).
+                menus' rows; auto: the kit's list row), panel-menus
+                always|held (D122: the menus' titles always, or only
+                while the right button is held), panel-title TEXT (the
+                panel's title meanwhile; default Zenith).
                 colour-ROLE #RRGGBB|theme (one of the theme's colours:
                 desktop, window, text, text-dim, accent, accent-text,
                 select, select-text, field, field-text, border, panel,
@@ -190,14 +211,16 @@ FILES
                 shared by every Zenith program started after it. A
                 program built for a newer kit than the one installed is
                 refused ("library too old" in dmesg)
-    /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
-                a user's own in ~/.local/share/zenith/themes/NAME/, then
-                ~/.config/zenith/themes/NAME/, first; at most 8 in the
-                Theme menu); their icons in icons/16, icons/32 and
-                icons/64 there. A theme file's "base OTHER" line takes
-                every line and picture it lacks from another theme (at
-                most 3 deep); a picture that cannot be read is drawn
-                from the theme's colours
+    /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity,
+                and WB 1.3, WB 3.x, WB 4.x in the look of the Amiga's
+                Workbench, D122; a user's own in
+                ~/.local/share/zenith/themes/NAME/, then
+                ~/.config/zenith/themes/NAME/, first; at most 12 in the Theme
+                menu, by their names); their icons in icons/16, icons/32 and
+                icons/64 there. A theme file's "base OTHER" line takes every
+                line and picture it lacks from another theme (at most 3 deep);
+                a picture that cannot be read is drawn from the theme's
+                colours
     /usr/share/themes/NAME/pack.1x
                 the theme's 1x pictures decoded ahead (tools/mkthemes.py
                 makes it): used while its theme file is the one it was

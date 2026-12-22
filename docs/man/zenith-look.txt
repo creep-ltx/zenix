@@ -33,12 +33,21 @@ DESCRIPTION
     windows, groups, buttons, lists, fields, the top bar and the menus:
     #RRGGBB, gradient #A #B [across], dither #A #B, pattern /FILE.png or
     picture /FILE.png [fill|centre|tile] (the pictures and patterns, the top
-    bar's and the menus' for every program only). Windows: the title bars'
-    height, the title's place, the gadgets' side. Top bar: its height, its
-    place (top or bottom), its window buttons, its menus' rows. Themes: the
-    themes found (the user's first); Use chooses one, Save as theme writes the
-    look now as a theme of its own in ~/.local/share/zenith/themes/NAME/theme,
-    over the theme in use ("base"), to be shared or changed further.
+    bar's and the menus' for every program only). Lists also: arrow buttons
+    at the end of the scroll bars. Windows: the title bars' height, the
+    title's place, the gadgets' side, and the gadget editor (D122): for each
+    gadget (close, iconify, minimise, zoom, depth, to front, to back) Left,
+    Right or Off (a gadget moved goes to the inner end of its side; Theme's
+    puts every gadget back at the theme's place), and Order, the line itself
+    (close|iconify,zoom,depth: the left ones, then the right ones, left to
+    right). Top bar: its height, its place (top or bottom), its window
+    buttons, its menus' rows, its menus always or only while the right button
+    is held, its title then. Themes: the themes found (the user's first); Use
+    chooses one, Save as theme writes the look now as a theme of its own in
+    ~/.local/share/zenith/themes/NAME/theme, over the theme in use ("base"),
+    to be shared or changed further. The theme in use's suggestions (its
+    suggest lines, D122) are listed; Use its suggestions writes them into the
+    settings (a theme never sets them itself).
 
     Programs: the launcher's programs and those with lines of their own;
     a click on one (or Set its look) makes the window set that program's

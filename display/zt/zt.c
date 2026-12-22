@@ -780,6 +780,27 @@ static void draw_tree(struct zt_w *w)
         for (struct zt_w *k = w->child; k; k = k->next)
             draw_tree(k);
 }
+/* D122: the scroll bars' arrow buttons (scroll-arrows): each a bar's width square, at the bar's end */
+int zt__arw(void) { return zt_lk.sarrows ? zt_th.scrollbar : 0; }
+int zt__arrow_at(int y, int y1)
+{
+    int a = zt__arw();
+    return !a || y < y1 - 2 * a || y >= y1 ? 0 : y < y1 - a ? -1 : 1;
+}
+void zt__arrows(int id, int bx, int y1)
+{
+    int a = zt__arw();
+    if (!a)
+        return;
+    for (int k = 0; k < 2; k++) {
+        int by = y1 - (2 - k) * a, h = (a + 1) / 3 < 2 ? 2 : (a + 1) / 3, cx = bx + a / 2, cy = by + (a - h) / 2;
+        zt_part(id, ZP_BUTTON, bx, by, a, a);
+        for (int r = 0; r < h; r++) {   /* (a triangle of fills, the point up or down, in the text colour) */
+            int half = k ? h - 1 - r : r;
+            zt_fill(id, cx - half - (a & 1 ? 0 : 1), cy + r, 2 * half + 1 + (a & 1 ? 0 : 1), 1, zt_th.col[ZC_TEXT]);
+        }
+    }
+}
 /* a list's scroll bar: its rectangle, the thumb's place and size (0: none needed) */
 static int list_bar(const struct zt_w *w, int *bx, int *ty, int *th)
 {
@@ -787,7 +808,7 @@ static int list_bar(const struct zt_w *w, int *bx, int *ty, int *th)
     if (w->count <= rows || rows <= 0)
         return 0;
     *bx = w->x + w->w - sb - 1;
-    int track = w->h - 2, len = track * rows / w->count;
+    int track = w->h - 2 - 2 * zt__arw(), len = track * rows / w->count;
     if (len < 2 * zt_th.unit + 4) len = 2 * zt_th.unit + 4;
     int range = w->count - rows;
     *th = len;
@@ -920,8 +941,9 @@ static void draw_one(struct zt_w *w)
         }
         dpy_clip(id, 0, 0, 0, 0);
         if (bar) {
-            zt_part(id, ZP_TRACK, bx, y + 1, t->scrollbar, H - 2);
+            zt_part(id, ZP_TRACK, bx, y + 1, t->scrollbar, H - 2 - 2 * zt__arw());
             zt_part(id, w->hot && w->down == 1 ? ZP_THUMB_H : ZP_THUMB, bx, ty, t->scrollbar, th);
+            zt__arrows(id, bx, y + H - 1);
         }
         if (foc)
             zt_part(id, ZP_FOCUS, x, y, W, H);
@@ -1379,7 +1401,7 @@ static int subpart(struct zt_w *w, int x, int y)
     if (w->kind == ZW_LIST) {
         int bx, ty, th;
         if (list_bar(w, &bx, &ty, &th) && x >= bx)
-            return y >= ty && y < ty + th ? 1 : 0;
+            return y >= ty && y < ty + th && !zt__arrow_at(y, w->y + w->h - 1) ? 1 : 0;
         int i = (y - w->y - 1) / zt_th.row;
         return w->top + i < w->count ? 2 + i : 0;
     }
@@ -1513,7 +1535,7 @@ static void list_thumb_to(struct zt_w *w, int y)
     int bx, ty, th, rows = (w->h - 2) / zt_th.row;
     if (!list_bar(w, &bx, &ty, &th))
         return;
-    int track = w->h - 2 - th, range = w->count - rows;
+    int track = w->h - 2 - 2 * zt__arw() - th, range = w->count - rows;
     int top = track > 0 ? (int)((long)(y - drag_dy - w->y - 1) * range / track) : 0;
     top = top < 0 ? 0 : top > range ? range : top;
     if (top != w->top) {
@@ -1556,7 +1578,16 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
     case ZW_LIST: {
         int bx, ty, th, rows = (w->h - 2) / zt_th.row;
         if (list_bar(w, &bx, &ty, &th) && x >= bx) {
-            if (y >= ty && y < ty + th) {
+            int ar = zt__arrow_at(y, w->y + w->h - 1);
+            if (ar) {                   /* (D122: an arrow: a row up or down) */
+                int top = w->top + ar, range = w->count - rows;
+                top = top < 0 ? 0 : top > range ? range : top;
+                if (top != w->top) {
+                    w->top = top;
+                    zt_draw(w);
+                }
+                z->press = 0;
+            } else if (y >= ty && y < ty + th) {
                 w->down = 1;
                 drag_dy = y - ty;
                 zt_draw(w);

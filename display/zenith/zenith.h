@@ -17,6 +17,8 @@ typedef unsigned u32;
 struct zw {
     int id, ws;                         /* 0 free; its workspace 1..9 */
     u8 min, zoomed;                     /* minimised; maximised */
+    u16 icon;                           /* D122: iconified (an icon on the desktop): its order, 0 not */
+    char iname[24];                     /* (its icon's name, the program's) */
     short ox, oy;                       /* the place before zoom */
     u16 ow, oh;
     int pid;
@@ -32,6 +34,7 @@ void focus_win(int id);                 /* raised and given the keyboard (0: nob
 void focus_other(int gone);             /* the last shown window of the workspace focused (not gone) */
 void minimise(int id);
 void unminimise(int id);
+void iconify(int id);                   /* D122: hidden, an icon on the desktop (docs/d122-workbench-themes.md 3.2) */
 void workspace(int n);
 void run(const char *cmd);              /* a command line through /bin/sh -c */
 void logout(void);
@@ -86,4 +89,6 @@ void desk_drop(int handle);             /* D70 stage 9: files dropped on the des
 void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
 void desk_draw(int x, int y, int w, int h);
 int desk_busy(void);                    /* D70 stage 12: the user's wallpaper picture is being decoded */
+void desk_icons(void);                  /* D122: the iconified windows' icons changed: their column drawn again */
+int desk_icon_at(int x, int y);         /* D122: the window whose icon is at x, y of the desktop, 0 none */
 void desk_step(void);                   /* its next rows (each pass of the session's loop) */

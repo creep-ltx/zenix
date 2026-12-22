@@ -323,7 +323,10 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf"),
                           ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf"),
                           # D112 step 8: the guide to making a theme (docs/zenith-themes.md 4.8.1)
-                          ("docs/zenith-themes.md", "/usr/share/doc/zenith/themes.md")] +
+                          ("docs/zenith-themes.md", "/usr/share/doc/zenith/themes.md"),
+                          # D122: Classic, the Workbench themes' 8 x 8 face (tools/mkclassicfont.py)
+                          ("display/zt/fonts/classic.font", "/usr/share/fonts/amiga/classic.font"),
+                          ("display/zt/fonts/classic/8", "/usr/share/fonts/amiga/classic/8")] +
                          # (and its sample theme, display/zt/sample-themes: tools/mkthemes.py --sample)
                          [(os.path.relpath(os.path.join(d, f), ROOT),
                            "/usr/share/doc/zenith/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/sample-themes")))

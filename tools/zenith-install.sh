@@ -96,6 +96,12 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
     echo "write display/ttf/go-medium.ttf /usr/share/fonts/truetype/go-medium.ttf"
     echo "rm /usr/share/fonts/truetype/go-mono.ttf"
     echo "write display/ttf/go-mono.ttf /usr/share/fonts/truetype/go-mono.ttf"
+    # D122: Classic, the Workbench themes' 8 x 8 face (tools/mkclassicfont.py)
+    echo "mkdir /usr/share/fonts/amiga/classic"
+    echo "rm /usr/share/fonts/amiga/classic.font"
+    echo "write display/zt/fonts/classic.font /usr/share/fonts/amiga/classic.font"
+    echo "rm /usr/share/fonts/amiga/classic/8"
+    echo "write display/zt/fonts/classic/8 /usr/share/fonts/amiga/classic/8"
 } | debugfs -w -f - "$img" >/dev/null 2>&1
 debugfs -R 'stat /usr/share/themes/undercity/theme' "$img" 2>/dev/null | grep -q '^Inode:' ||
     { echo "zenith-install: the themes were not written" >&2; exit 1; }

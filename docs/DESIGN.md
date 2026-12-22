@@ -509,3 +509,12 @@ writes the digits at run time (the kernel only moves them). Daylight saving: aut
 the start and every `every` hours of `/etc/sntp` (init's alarm, no daemon), judges each answer against the battery
 clock read afresh, and writes the battery clock after a trusted answer when asked. One Date & time page in Settings.
 The design and its tests: [d121-time.md](d121-time.md).
+
+## D122. Workbench 1.3, 3.x and 4.x themes (the partner, 2026-12-22)
+
+Three built-in Zenith themes in the look of Workbench 1.3, 3.x and 4.x, every picture, icon, pointer and the 8 x 8
+face (Classic) drawn from scratch. The machinery they need, small and paid only by its users: iconify, depth, front and
+back title-bar gadgets and a size gadget (`struct dpystyle2` grown to 110 bytes, `FP_ICONIFY`, `FP_FRONT`, `FP_BACK`;
+iconify puts an icon on the desktop), the user's gadget order and sides (`window-gadgets`, Look's gadget editor),
+scroll bar arrows, the panel's menus only while the right button is held (`panel-menus held`), a theme's suggestions
+(never forced), an Amiga font's nearest size. The design and its tests: [d122-workbench-themes.md](d122-workbench-themes.md).

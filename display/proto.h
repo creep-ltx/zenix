@@ -239,7 +239,8 @@ struct dpycaps {
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */
 #define DPY_WM_PLACE    34  /* a[0] id, a[1] x << 16 | y (the frame's top left), a[2] w << 16 | h (the inside) */
-#define DPY_WM_STACK    35  /* a[0] id, a[1] 0 to the front, 1 to the back */
+#define DPY_WM_STACK    35  /* a[0] id, a[1] 0 to the front, 1 to the back, (D122) 2 to the back if it is the front
+                             * shown window of its layer, else to the front (a depth gadget) */
 #define DPY_WM_FOCUS    36  /* a[0] id (0: nobody): the keyboard's window */
 #define DPY_WM_SHOW     37  /* a[0] id: shown (after DPY_WM_HIDE, or a new window's first showing) */
 #define DPY_WM_HIDE     38  /* a[0] id, a[1] why (HIDE_MINIMISE, HIDE_WORKSPACE): not shown; a workspace's window
@@ -354,7 +355,9 @@ struct dpyclip {
 #define RM_GADGETS      10  /* (D70 29, displayd-zenith only; the base build -EINVAL) a[1] a window's id, a[2] a buffer,
                              * a[3] its size -> the bytes of its frame's gadgets as WS_UI's lines ("KIND X Y W H - ID
                              * NAME", X and Y from the frame's top left: close 1 "close", button 2 "minimize", zoom 3
-                             * "maximize", drag 4 "title" (the title bar), size 5 "size" (the resize corner); KIND as an
+                             * "maximize", drag 4 "title" (the title bar), size 5 "size" (the resize corner; D122: the
+                             * size gadget), D122: depth 6 "depth", button 7 "iconify", depth 8 "front",
+                             * depth 9 "back"; KIND as an
                              * AmigaOS window's system gadgets in Wasabi), 0 none (no frame of the server's, a classic
                              * frame), -ENOENT, -EFAULT */
 struct dpyrinfo {
@@ -607,8 +610,15 @@ struct dpystyle2 {
     unsigned char drag;          /* the default drag: DRAG_OUTLINE or 0 (the whole window), as dpystyle's */
     unsigned char tpad;          /* the title's least gap to a gadget and to the frame's edges */
     unsigned char pad;
+    /* D122 (docs/d122-workbench-themes.md 3.1; size DPYSTYLE2_D122 or more, else these are 0): more gadgets */
+    unsigned short gad2[15];     /* iconify, depth, front, back, size: each normal, under the pointer, pressed (as
+                                  * gad); depth: to the back if in front, else to the front; front and back: one way */
+    unsigned char gadx2[4];      /* iconify's, depth's, front's and back's places as gadx (0 none); the size gadget sits
+                                  * in the frame's bottom right corner, its rectangle the size area (else a 12 x 12
+                                  * corner) */
 };
 #define DPYSTYLE2_FIRST 76
+#define DPYSTYLE2_D122  110
 #define DS2_CENTRE      1        /* the title centred in its bar (else after the left gadgets) */
 
 /* a screen of its own (DPY_SCREEN, DESIGN D55 section 3) */
@@ -771,4 +781,8 @@ struct dpyev {
 #define FP_ZOOM         4
 #define FP_BORDER       5
 #define FP_SIZE         6   /* the bottom right corner: resize */
-#define FP_DEPTH        7   /* (D57) only in WS_FRAME: the depth gadget a guest window draws */
+#define FP_DEPTH        7   /* (D57) in WS_FRAME: the depth gadget a guest window draws; (D122) in EV_WM_FRAME: a
+                             * frame's depth gadget (DPYSTYLE2_D122) */
+#define FP_ICONIFY      8   /* (D122) in EV_WM_FRAME: a frame's iconify gadget (DPYSTYLE2_D122) */
+#define FP_FRONT        9   /* (D122) in EV_WM_FRAME: a frame's to-front gadget (DPYSTYLE2_D122) */
+#define FP_BACK         10  /* (D122) in EV_WM_FRAME: a frame's to-back gadget (DPYSTYLE2_D122) */

@@ -128,6 +128,7 @@ void workspace(int n)
     for (int i = 0; i < NZW; i++)
         if (zws[i].id && !zws[i].min && zws[i].ws == cur_ws && !own_win(zws[i].id))
             dpy_call(DPY_WM_SHOW, (u32)zws[i].id, 0, 0, 0);
+    desk_icons();                       /* (D122: this workspace's iconified windows) */
     if (verbose)
         dprintf(1, "zenith: workspace %d\n", n);
     focus_other(0);
@@ -162,8 +163,48 @@ void unminimise(int id)
         w->min = 0;
         dpy_call(DPY_WM_SHOW, (u32)id, 0, 0, 0);
     }
+    if (w->icon) {                      /* (D122: its icon leaves the desktop) */
+        w->icon = 0;
+        desk_icons();
+    }
     focus_win(id);
     panel_draw();
+}
+/* D122 (docs/d122-workbench-themes.md 3.2): iconified: hidden as a minimised window, and an icon on the desktop (the
+ * program's .app icon, else "program") until a double click on it, the panel's button or Amiga+Tab brings it back */
+static u16 icon_seq;
+void iconify(int id)
+{
+    struct zw *w = zw_get(id);
+    struct uproc pr;
+    if (!w || w->icon || own_win(id))
+        return;
+    strcpy(w->iname, "program");
+    for (u32 k = 0; w->pid > 0 && k < 128; k++)
+        if (sys_procinfo(k, &pr) >= 0 && pr.pid == (u32)w->pid) {
+            for (int a = 0; a < napps; a++) {   /* (the program's .app file: its exec's command's name) */
+                const char *e = apps[a].exec, *b = e;
+                for (const char *q = e; *q && *q != ' '; q++)
+                    if (*q == '/') b = q + 1;
+                u32 n = 0;
+                while (b[n] && b[n] != ' ') n++;
+                if (apps[a].icon[0] && n && n < sizeof pr.name && !strncmp(b, pr.name, n) && !pr.name[n] &&
+                    strlen(apps[a].icon) < sizeof w->iname)
+                    strcpy(w->iname, apps[a].icon);
+            }
+            break;
+        }
+    if (!w->min) {
+        w->min = 1;
+        dpy_call(DPY_WM_HIDE, (u32)id, HIDE_MINIMISE, 0, 0);
+    }
+    w->icon = ++icon_seq ? icon_seq : (icon_seq = 1);
+    if (focus_id == id)
+        focus_other(id);
+    desk_icons();
+    panel_draw();
+    if (verbose)
+        dprintf(1, "zenith: window %d iconified (icon %s)\n", id, w->iname);
 }
 static void zoom(int id)
 {
@@ -180,6 +221,12 @@ static void zoom(int id)
                  (u32)(area_y1 - area_y0 - ft() - fb()), 0);
         w->zoomed = 1;
     }
+}
+/* D122: the depth gadget, Intuition's way: to the back if it is in front, else to the front; the focus stays */
+static void depth(int id)
+{
+    if (id > 0 && !own_win(id))
+        dpy_call(DPY_WM_STACK, (u32)id, 2, 0, 0);
 }
 static void nudge(int id, int dx, int dy, int dw, int dh)
 {
@@ -264,6 +311,8 @@ static void action(int k)
     case A_SENDTO: sendto(y->a); break;
     case A_LOGOUT: logout(); break;
     case A_ZOOM: if (focus_id > 0) zoom(focus_id); break;
+    case A_ICONIFY: if (focus_id > 0) iconify(focus_id); break;
+    case A_DEPTH: if (focus_id > 0) depth(focus_id); break;
     }
 }
 
@@ -280,6 +329,10 @@ static void frame_click(const struct dpyev *e)
     case FP_CLOSE: dpy_call(DPY_WM_CLOSE, e->win, 0, 0, 0); break;
     case FP_MIN: minimise(e->win); break;
     case FP_ZOOM: zoom(e->win); break;
+    case FP_ICONIFY: iconify(e->win); break;        /* (D122) */
+    case FP_DEPTH: depth(e->win); break;
+    case FP_FRONT: dpy_call(DPY_WM_STACK, e->win, 0, 0, 0); break;  /* (D122: one way each, as Workbench 1.3) */
+    case FP_BACK: dpy_call(DPY_WM_STACK, e->win, 1, 0, 0); break;
     case FP_SIZE: focus_win(e->win); dpy_call(DPY_WM_DRAG, e->win, DRAG_RESIZE | (u32)drag_mode, 0, 0); break;
     case FP_TITLE: focus_win(e->win); dpy_call(DPY_WM_DRAG, e->win, DRAG_MOVE | (u32)drag_mode, 0, 0); break;
     default: focus_win(e->win); break;
@@ -314,8 +367,11 @@ static int wm_event(struct dpyev *e)
     }
     case EV_WM_GONE: {
         struct zw *w = zw_get(e->win);
+        int had = w && w->icon;
         if (w)
             w->id = 0;
+        if (had)
+            desk_icons();               /* (D122: an iconified window's program ended: its icon goes) */
         if (focus_id == (int)e->win)
             focus_other(e->win);
         panel_draw();
@@ -370,6 +426,9 @@ static int wm_event(struct dpyev *e)
         else if (e->type == EV_BUTTON && !(e->code & 0x80)) {
             menu_close();
             cal_close();
+            int ic = (e->code & 0x7F) == 1 && e->arg >= 2 ? desk_icon_at(e->x, e->y) : 0;
+            if (ic)                     /* (D122: a double click on an iconified window's icon) */
+                unminimise(ic);
             if ((e->code & 0x7F) == 2)
                 menu_hold(2);
         } else if (e->type == EV_DROP && e->code == DROP_DROP)
@@ -625,6 +684,17 @@ int main(int argc, char **argv)
     if (!launch && nkeys < NKEY)
         keys[nkeys++] = (struct key){ 0x13, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
                                       GQ_LAMIGA, A_LAUNCH, 0, 0, 0 };
+    int ick = 0, dek = 0;               /* D122: iconify on Amiga+I, depth on Amiga+D when no line names them */
+    for (int i = 0; i < nkeys; i++) {
+        ick |= keys[i].action == A_ICONIFY;
+        dek |= keys[i].action == A_DEPTH;
+    }
+    if (!ick && nkeys < NKEY)
+        keys[nkeys++] = (struct key){ 0x17, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
+                                      GQ_LAMIGA, A_ICONIFY, 0, 0, 0 };
+    if (!dek && nkeys < NKEY)
+        keys[nkeys++] = (struct key){ 0x22, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
+                                      GQ_LAMIGA, A_DEPTH, 0, 0, 0 };
     int calk = 0;                       /* D73: the clock's calendar on Amiga+C when no line names it */
     for (int i = 0; i < nkeys; i++)
         calk |= keys[i].action == A_CALENDAR;

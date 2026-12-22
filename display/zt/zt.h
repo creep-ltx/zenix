@@ -118,6 +118,11 @@ struct zt_look {
      * font-title, colour-*, background-*): when only the others changed, the session sends the style again without
      * making a picture (zt_theme_resend) */
     unsigned psum;
+    /* D122 (__zl_abi_8; docs/d122-workbench-themes.md 3.4-3.5): the panel's menus (global: 0 their titles always
+     * shown, 1 only while the right button is held, the Amiga's way) and its title meanwhile ("": the session's);
+     * every kit scroll bar with two arrow buttons at its end (scroll-arrows) */
+    unsigned char panel_menus, sarrows;
+    char panel_title[32];
 };
 enum { ZTBG_WINDOW, ZTBG_GROUP, ZTBG_BUTTON, ZTBG_LIST, ZTBG_FIELD, ZTBG_PANEL, ZTBG_MENU, ZTBG_N };
 enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's background picture is laid */

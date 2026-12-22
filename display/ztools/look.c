@@ -18,7 +18,7 @@ enum { C_TEXT, C_SPACING, C_FRAMES, C_LISTS, C_COLOURS, C_BACK, C_PROGRAMS, C_WI
 static const char *const catname[C_N] = { "Text", "Spacing", "Frames", "Lists", "Colours", "Backgrounds", "Programs",
                                           "Windows", "Top bar",
                                           "Themes" };
-enum { K_SEG, K_NUM, K_FONT };
+enum { K_SEG, K_NUM, K_FONT, K_GAD };     /* (K_GAD, D122: one gadget's side in the window-gadgets line) */
 struct row {
     u8 cat, kind, global;               /* global: the session's (hidden for one program) */
     const char *label, *key;
@@ -38,6 +38,9 @@ static const char *const st_pb[] = { "Fit", "Fixed" }, *const v_pb[] = { 0, "fix
 static const char *const st_ls[] = { "No", "Yes" }, *const v_ls[] = { 0, "yes" };
 static const char *const st_ta[] = { "Theme's", "Centre", "Left" }, *const v_ta[] = { 0, "centre", "left" };
 static const char *const st_gs[] = { "Theme's", "Right", "Left" }, *const v_gs[] = { 0, "right", "left" };
+static const char *const st_gd[] = { "Theme's", "Left", "Right", "Off" };      /* (D122: a gadget's side) */
+static const char *const st_yn[] = { "Theme's", "Yes", "No" }, *const v_yn[] = { 0, "yes", "no" };
+static const char *const st_pm[] = { "Always", "While held" }, *const v_pm[] = { 0, "held" };
 static const struct row rows[] = {
     { C_TEXT, K_FONT, 0, "Normal text", "font-ui", 0, 0, 0, "the theme's (NAME SIZE)" },
     { C_TEXT, K_FONT, 0, "Fixed width", "font-mono", 0, 0, 0, "the theme's (NAME SIZE)" },
@@ -59,6 +62,7 @@ static const struct row rows[] = {
     { C_LISTS, K_NUM, 0, "Scroll bar", "scrollbar", 0, 0, 0, "auto (6-32 pixels)" },
     { C_LISTS, K_SEG, 0, "Scroll bars", "scrollbar-style", st_sb, v_sb, 3, 0 },
     { C_LISTS, K_SEG, 0, "Stripes", "list-stripes", st_ls, v_ls, 2, 0 },
+    { C_LISTS, K_SEG, 0, "Arrows", "scroll-arrows", st_yn, v_yn, 3, 0 },          /* (D122) */
     { C_BACK, K_FONT, 0, "Windows", "background-window", 0, 0, 0, 0 },
     { C_BACK, K_FONT, 0, "Groups", "background-group", 0, 0, 0, 0 },
     { C_BACK, K_FONT, 0, "Buttons", "background-button", 0, 0, 0, 0 },
@@ -69,10 +73,20 @@ static const struct row rows[] = {
     { C_WINDOWS, K_NUM, 1, "Title bar", "title-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_WINDOWS, K_SEG, 1, "Title", "title-align", st_ta, v_ta, 3, 0 },
     { C_WINDOWS, K_SEG, 1, "Gadgets", "gadgets", st_gs, v_gs, 3, 0 },
+    { C_WINDOWS, K_GAD, 1, "Close", "close", st_gd, 0, 4, 0 },     /* (D122: the gadget editor) */
+    { C_WINDOWS, K_GAD, 1, "Iconify", "iconify", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_GAD, 1, "Minimise", "min", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_GAD, 1, "Zoom", "zoom", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_GAD, 1, "Depth", "depth", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_GAD, 1, "To front", "front", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_GAD, 1, "To back", "back", st_gd, 0, 4, 0 },
+    { C_WINDOWS, K_FONT, 1, "Order", "window-gadgets", 0, 0, 0, "the theme's (close|iconify,zoom,depth)" },
     { C_BAR, K_NUM, 1, "Height", "panel-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_SEG, 1, "Place", "panel-position", st_pp, v_pp, 2, 0 },
     { C_BAR, K_SEG, 1, "Buttons", "panel-buttons", st_pb, v_pb, 2, 0 },
     { C_BAR, K_NUM, 1, "Menu rows", "menu-row", 0, 0, 0, "auto (10-64 pixels)" },
+    { C_BAR, K_SEG, 1, "Menus", "panel-menus", st_pm, v_pm, 2, 0 },               /* (D122: the Amiga's way) */
+    { C_BAR, K_FONT, 1, "Title", "panel-title", 0, 0, 0, "Zenith (while the menus are hidden)" },
 };
 #define NROW (int)(sizeof rows / sizeof *rows)
 #define colname zt_colname              /* (the kit's: docs/man/zenith.txt "colour-ROLE") */
@@ -177,9 +191,109 @@ static void show_cat(int c)
 }
 static void cat_changed(struct zt_w *w) { show_cat(w->value); }
 static int row_of(struct zt_w *w) { for (int i = 0; i < NROW; i++) if (ctl[i] == w) return i; return -1; }
+/* ---- D122 (docs/d122-workbench-themes.md 3.3): the gadget editor: each gadget's side over the window-gadgets line
+ * ("close|iconify,zoom,depth": the left ones | the right ones, left to right); without a line, the theme's places ---- */
+#define NG 7
+static const char *const gname[NG] = { "close", "min", "zoom", "iconify", "depth", "front", "back" };
+static int gad_of(const char *k) { for (int g = 0; g < NG; g++) if (!strcmp(k, gname[g])) return g; return -1; }
+static int gads_parse(const char *v, int *ord, int *side)   /* -> how many (ord: gadgets left to right) */
+{
+    int n = 0, sd = 0;
+    for (const char *q = v; *q && n < NG;) {
+        if (*q == '|') { sd = 1; q++; continue; }
+        if (*q == ',' || *q == ' ') { q++; continue; }
+        int l = 0;
+        while (q[l] && q[l] != ',' && q[l] != '|' && q[l] != ' ') l++;
+        char nm[12];
+        snprintf(nm, sizeof nm, "%.*s", l < 11 ? l : 11, q);
+        int g = gad_of(nm);
+        if (g >= 0) { ord[n] = g; side[n++] = sd; }
+        q += l;
+    }
+    return n;
+}
+static int gads_theme(int *ord, int *side)  /* the theme's places ("gadget NAME left|right X"), left to right */
+{
+    char p[200];
+    int n = 0, x[NG];
+    for (int pass = 0; pass < 2 && !n; pass++) {        /* (its own lines, else its base's) */
+        char *f;
+        if (!pass) snprintf(p, sizeof p, "%s/theme", zt_th.dir);
+        f = zslurp(p, 32768, 0);
+        char base[24] = "";
+        for (char *l = f, *e; l && *l; l = e) {
+            e = strchr(l, '\n');
+            if (e) *e++ = 0; else e = l + strlen(l);
+            char *w[4];
+            int c = 0;
+            for (char *q = l; *q && c < 4;) {   /* (the line's first words) */
+                while (*q == ' ' || *q == '\t') *q++ = 0;
+                if (!*q || *q == '#') break;
+                w[c++] = q;
+                while (*q && *q != ' ' && *q != '\t') q++;
+            }
+            for (char *q = c ? w[c - 1] : l; *q; q++)
+                if (*q == ' ' || *q == '\t' || *q == '\r') { *q = 0; break; }
+            if (c == 4 && !strcmp(w[0], "gadget") && gad_of(w[1]) >= 0 && n < NG) {
+                int r = !strcmp(w[2], "right"), v = atoi(w[3]), k = n++;
+                while (k > 0 && (side[k - 1] > r || (side[k - 1] == r && (r ? x[k - 1] < v : x[k - 1] > v)))) {
+                    ord[k] = ord[k - 1]; side[k] = side[k - 1]; x[k] = x[k - 1];
+                    k--;
+                }
+                ord[k] = gad_of(w[1]); side[k] = r; x[k] = v;
+            } else if (c >= 2 && !strcmp(w[0], "base") && strlen(w[1]) < sizeof base && !strchr(w[1], '/'))
+                strcpy(base, w[1]);
+        }
+        free(f);
+        if (!base[0]) break;
+        snprintf(p, sizeof p, "/usr/share/themes/%s/theme", base);
+        if (!pass && !n) {
+            const char *h = getenv("HOME");
+            char q[200];
+            struct ustat st;
+            snprintf(q, sizeof q, "%s/.local/share/zenith/themes/%s/theme", h ? h : "/nonexistent", base);
+            if (sys_stat(q, &st) == 0) snprintf(p, sizeof p, "%s", q);
+        }
+    }
+    return n;
+}
+static void gad_changed(int i, int c)
+{
+    int g = gad_of(rows[i].key), ord[NG + 1], side[NG + 1], n;
+    char v[80];
+    if (g < 0) return;
+    if (c == 0) { set("window-gadgets", 0); return; }       /* (Theme's: every gadget at the theme's place) */
+    n = get("window-gadgets", v, sizeof v) && strcmp(v, "theme") ? gads_parse(v, ord, side) : gads_theme(ord, side);
+    for (int k = 0; k < n; k++)
+        if (ord[k] == g) { memmove(ord + k, ord + k + 1, (u32)(n - k - 1) * sizeof *ord);
+                           memmove(side + k, side + k + 1, (u32)(n - k - 1) * sizeof *side); n--; break; }
+    if (c == 1 || c == 2) {             /* Left: after the left ones; Right: before the right ones (the inner end) */
+        int k = 0;
+        while (k < n && !side[k]) k++;
+        memmove(ord + k + 1, ord + k, (u32)(n - k) * sizeof *ord);
+        memmove(side + k + 1, side + k, (u32)(n - k) * sizeof *side);
+        ord[k] = g;
+        side[k] = c == 2;
+        n++;
+    }
+    int o = 0, bar = 0;
+    for (int k = 0; k < n; k++) {
+        if (side[k] && !bar) { o += snprintf(v + o, sizeof v - (u32)o, "|"); bar = 1; }
+        else if (k) o += snprintf(v + o, sizeof v - (u32)o, ",");
+        o += snprintf(v + o, sizeof v - (u32)o, "%s", gname[ord[k]]);
+    }
+    if (!bar) snprintf(v + o, sizeof v - (u32)o, "|");
+    set("window-gadgets", v);
+}
+static void rows_read(void);
 static void seg_changed(struct zt_w *w)
 {
     int i = row_of(w);
+    if (i >= 0 && rows[i].kind == K_GAD) {
+        gad_changed(i, w->value);
+        rows_read();                    /* (the other gadgets' rows follow the line) */
+        return;
+    }
     if (i >= 0) set(rows[i].key, w->value > 0 && w->value < rows[i].nch ? rows[i].val[w->value] : 0);
 }
 static void field_entered(struct zt_w *w)
@@ -196,8 +310,16 @@ static void field_entered(struct zt_w *w)
 }
 static void rows_read(void)             /* every control from the file */
 {
+    char gv[80];
+    int gord[NG + 1], gside[NG + 1], gn = get("window-gadgets", gv, sizeof gv) && strcmp(gv, "theme") ? gads_parse(gv, gord, gside) : -1;
     for (int i = 0; i < NROW; i++) {
         char v[48];
+        if (rows[i].kind == K_GAD) {    /* (D122: Theme's without a line; else its side, or Off) */
+            int c = gn < 0 ? 0 : 3, g = gad_of(rows[i].key);
+            for (int k = 0; k < gn; k++) if (gord[k] == g) c = gside[k] ? 2 : 1;
+            zt_set(ctl[i], c);
+            continue;
+        }
         int f = get(rows[i].key, v, sizeof v);
         if (rows[i].kind == K_SEG) {
             int c = 0;
@@ -309,10 +431,57 @@ static void th_use(struct zt_w *w)
     status("The theme %s", thn[i]);
     hup();
 }
+/* D122 (docs/d122-workbench-themes.md 3.3): the theme in use's "suggest LINE" lines: shown, written on a click (a theme
+ * never sets behaviour itself) */
+static struct zt_w *sug_l;
+static char sugtext[160];
+#define NSUG 8
+static char sug[NSUG][64];
+static int nsug;
+static void sugg_read(void)
+{
+    char p[200];
+    snprintf(p, sizeof p, "%s/theme", zt_th.dir);
+    char *f = zslurp(p, 32768, 0);
+    nsug = 0;
+    for (char *l = f, *e; l && *l; l = e) {
+        e = strchr(l, '\n');
+        if (e) *e++ = 0; else e = l + strlen(l);
+        while (*l == ' ' || *l == '\t') l++;
+        if (strncmp(l, "suggest ", 8) || nsug >= NSUG) continue;
+        const char *v = l + 8;
+        while (*v == ' ') v++;
+        int n = (int)strlen(v);
+        while (n > 0 && (v[n - 1] == ' ' || v[n - 1] == '\r')) n--;
+        if (n > 0 && n < (int)sizeof sug[0] && strchr(v, ' ') && *v != '@') snprintf(sug[nsug++], sizeof sug[0], "%.*s", n, v);
+    }
+    free(f);
+    int o = snprintf(sugtext, sizeof sugtext, nsug ? "%s suggests:" : "%s suggests nothing.", zt_th.title);
+    for (int i = 0; i < nsug && o < (int)sizeof sugtext - 1; i++)
+        o += snprintf(sugtext + o, sizeof sugtext - (u32)o, "%s %s", i ? "," : "", sug[i]);
+    if (sug_l) zt_settext(sug_l, sugtext);
+}
+static void sugg_use(struct zt_w *w)
+{
+    (void)w;
+    for (int i = 0; i < nsug; i++) {
+        char key[40], *sp = strchr(sug[i], ' ');
+        snprintf(key, sizeof key, "%.*s", (int)(sp - sug[i]) < 39 ? (int)(sp - sug[i]) : 39, sug[i]);
+        const char *kp = key, *lp = sug[i];
+        if (zt_settings_lines(&kp, 1, &lp, 1) < 0) {
+            zt_info(bar, ZTI_ERROR, zwhy("the settings were not written"), 0, 0, 0);
+            return;
+        }
+        say("set %s", sug[i]);
+    }
+    status(nsug ? "The theme's suggestions are set" : "The theme suggests nothing");
+    if (nsug) hup();
+    rows_read();
+}
 static const char *const lookkey[] = { "font-", "colour-", "background-", "spacing", "row-spacing", "scrollbar",
                                        "scrollbar-style", "window-margin", "group-gap", "button-style", "frame-",
                                        "slider-style", "menu-style", "tab-style", "list-stripes", "title-height",
-                                       "title-align", "gadgets", 0 };
+                                       "title-align", "gadgets", "window-gadgets", "scroll-arrows", 0 };
 static int look_key(const char *l)      /* a look line a theme may carry (not the top bar's: the session's own) */
 {
     for (int i = 0; lookkey[i]; i++) {
@@ -516,7 +685,7 @@ static int keyhook(struct dpyev *e)
     return 0;
 }
 static void on_close(struct zt_win *w) { (void)w; quit = 1; }
-static void look_changed(void) { say("the look now: text %d lines, %s", zt_th.font[ZF_UI].size, prog[0] ? prog : "all"); }
+static void look_changed(void) { sugg_read(); say("the look now: text %d lines, %s", zt_th.font[ZF_UI].size, prog[0] ? prog : "all"); }
 static void sample_pressed(struct zt_w *w) { (void)w; }
 static const char *sample_item(struct zt_w *w, int i)
 {
@@ -581,7 +750,8 @@ int main(int argc, char **argv)
         r->flags |= ZWF_FILL;
         x = zt_add(r, zt_label(rows[i].label));
         x->sw = (short)(30 * u);
-        if (rows[i].kind == K_SEG) ctl[i] = zt_add(r, zt_segment(rows[i].ch, rows[i].nch, 0, seg_changed));
+        if (rows[i].kind == K_SEG || rows[i].kind == K_GAD)
+            ctl[i] = zt_add(r, zt_segment(rows[i].ch, rows[i].nch, 0, seg_changed));
         else {
             ctl[i] = zt_add(r, zt_field(fbuf[i], sizeof fbuf[i], field_entered));
             ctl[i]->flags |= ZWF_GROW;
@@ -627,6 +797,11 @@ int main(int argc, char **argv)
     th_f = zt_add(tr, zt_field(thname, sizeof thname, th_save));
     th_f->sw = (short)(40 * u);
     zt_add(tr, zt_button("Save as theme", th_save));
+    struct zt_w *sr = zt_add(page[C_THEMES], zt_hbox());     /* (D122: the theme's suggestions) */
+    sr->flags |= ZWF_FILL;
+    sug_l = zt_add(sr, zt_label(sugtext));
+    sug_l->flags |= ZWF_GROW | ZWF_SMALL;
+    zt_add(sr, zt_button("Use its suggestions", sugg_use));
     x = zt_add(right, zt_space());
     struct zt_w *sample = zt_add(right, zt_group()), *s1 = zt_add(sample, zt_hbox());
     sample->flags |= ZWF_FILL;
@@ -657,6 +832,7 @@ int main(int argc, char **argv)
     themes_read();
     programs_read();
     rows_read();
+    sugg_read();
     zt_step(0);
     say("shown in %u ms (%dx%d, %s)", (sys_hrtime() - t0) / 709u, win->w, win->h, prog[0] ? prog : "all programs");
     int lastcol = -1;

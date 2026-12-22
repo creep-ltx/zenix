@@ -23,9 +23,9 @@ static void hit(int x0, int x1, int type, int arg)
 /* ---- the menus' text: the focused program's, and the Zenith menu's own ---- */
 static char amenu[DPY_MENUBIG + 1];
 static int amenu_win = -1;
-static char zmenu[64 + NAPP * 33 + 8 * 26 + 32];    /* room for every program and theme name and the fixed items */
-#define NTHEME 8
-static char themes[NTHEME][24];
+#define NTHEME 12
+static char zmenu[64 + NAPP * 33 + NTHEME * 26 + 32];   /* room for every program and theme name and the fixed items */
+static char themes[NTHEME][24], tnames[NTHEME][24];    /* (the folders; D122: their "name" lines, shown) */
 static int nthemes;
 static const char *mtext(int m)          /* menu m's title (m -1: the Zenith menu), its items after it */
 {
@@ -53,6 +53,20 @@ static void themes_dir(const char *dir)  /* the folders of dir holding a theme f
             dprintf(2, "zenith: more than %d themes: %s and the rest are not in the Theme menu\n", NTHEME, d.name);
             break;
         }
+        tnames[nthemes][0] = 0;         /* (D122: the menu shows its name line: "WB 1.3", not "Wb13") */
+        int tf = sys_open(p, O_RDONLY);
+        char b[1024];
+        int n = tf >= 0 ? sys_read(tf, b, sizeof b - 1) : 0;
+        if (tf >= 0) sys_close(tf);
+        b[n > 0 ? n : 0] = 0;
+        for (char *l = b; l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0)
+            if (!strncmp(l, "name ", 5)) {
+                int k = 0;
+                for (const char *c = l + 5; k < 23 && *c && *c != '\n' && *c != '\r' && *c != '\t'; c++)
+                    tnames[nthemes][k++] = (u8)*c >= ' ' ? *c : '?';
+                tnames[nthemes][k] = 0;
+                break;
+            }
         strcpy(themes[nthemes++], d.name);
     }
     if (fd >= 0)
@@ -74,6 +88,7 @@ static void themes_find(void)           /* the user's themes and the system's: t
         for (int j = i; j > 0 && strcmp(themes[j - 1], themes[j]) > 0; j--) {
             char t[24];
             strcpy(t, themes[j]); strcpy(themes[j], themes[j - 1]); strcpy(themes[j - 1], t);
+            strcpy(t, tnames[j]); strcpy(tnames[j], tnames[j - 1]); strcpy(tnames[j - 1], t);
         }
 }
 static void zcat(const char *s)
@@ -98,7 +113,7 @@ static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >
     for (int i = 0; i < nthemes; i++) {
         zcat(!strcmp(themes[i], zt_th.name) ? "\x06\x03" : "\x06\x02");
         char t[24];
-        snprintf(t, sizeof t, "%s", themes[i]);
+        snprintf(t, sizeof t, "%s", tnames[i][0] ? tnames[i] : themes[i]);
         t[0] = (char)toupper((unsigned char)t[0]);
         zcat(t);
     }
@@ -145,6 +160,12 @@ static int fit(int f, const char *s, int n, int w)
     }
     return n;
 }
+static int held, kbd, mopen_now(void);
+static int force_titles;                /* (D122: the keyboard's menu key: the titles drawn before a menu opens) */
+/* D122 (docs/d122-workbench-themes.md 3.4): with "panel-menus held" the menus' titles show only while the right
+ * button is held (or a menu is open), the panel's title meanwhile: the Amiga's screen title bar */
+static int titles_shown(void) { return !zt_lk.panel_menus || held || kbd || force_titles || mopen_now() != -2; }
+static int titles_drawn;                /* (the last drawing showed them) */
 void panel_draw(void)
 {
     if (panel_id <= 0)
@@ -160,6 +181,14 @@ void panel_draw(void)
         zt_fill(panel_id, 0, oy(), dpy_w, panel_h - 1, bg);
     zt_fill(panel_id, 0, zt_lk.panel_pos ? 0 : panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
     int x = pad(), gap = 3 * PU, x0 = x;
+    titles_drawn = titles_shown();
+    if (!titles_drawn) {                /* (D122: the panel's title instead of the menus) */
+        const char *pt = zt_lk.panel_title[0] ? zt_lk.panel_title : "Zenith";
+        int n = fit(ZF_UI, pt, (int)strlen(pt), dpy_w / 2), w = zt_textw(ZF_UI, pt, n);
+        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), fg, tbg, pt, n);
+        x += w + gap;
+        goto right;
+    }
     int logo = zt_icon("zenith", 16), lp = zt_iconpx(16);   /* (D70 stage 8: the theme's mark before the name) */
     if (logo) {
         zt_icon_draw(panel_id, logo, 16, x, oy() + (panel_h - 1 - lp) / 2);
@@ -181,6 +210,7 @@ void panel_draw(void)
         x += w + gap;
     }
     /* the right: the workspaces in use (the current one in the accent), the clock (D73: the date, the zone) */
+right:;
     u32 now = sys_time();
     char clock[96];
     int cn = zc_text(&clock_cfg, now, clock, sizeof clock);
@@ -362,8 +392,9 @@ static void panel_ui(void)
 
 /* ---- menus ---- */
 static int mopen = -2;                  /* -2 none, -1 the Zenith menu, else the focused program's menu m */
+static int mopen_now(void) { return mopen; }
 static int mfor;                        /* the window whose menu is open (a pick goes to it, not to a newer focus) */
-static int mwin, mx, my, mw, mh, sel = -1, nitems, held, sticky, kbd, mcheck;
+static int mwin, mx, my, mw, mh, sel = -1, nitems, sticky, mcheck;
 static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;
 #define NMI 63                          /* Intuition's most items a menu */
 static int item_get(int i, struct mitem *it) { return mnu_item(mtext(mopen), i, it); }  /* the open menu's item i */
@@ -554,6 +585,8 @@ void menu_close(void)
         kbd = 0;
         grabs_set(0);
     }
+    if (titles_drawn && !titles_shown())    /* (D122: panel-menus held: the title again) */
+        panel_draw();
 }
 static void menu_show(int which, int x)
 {
@@ -680,6 +713,8 @@ void menu_hold(int button)
         return;
     held = button;
     sticky = 0;
+    if (!titles_drawn)                  /* (D122: panel-menus held: the titles now) */
+        panel_draw();
 }
 void menu_keyboard(void)
 {
@@ -688,6 +723,11 @@ void menu_keyboard(void)
         return;
     }
     int w, tx = pad();
+    if (!titles_drawn) {                /* (D122: the titles first, so the menu has its place) */
+        force_titles = 1;
+        panel_draw();
+        force_titles = 0;
+    }
     title_at(pad() + 4, &w, &tx);
     menu_show(-1, tx);
     sel = nitems ? 0 : -1;
