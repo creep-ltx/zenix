@@ -488,3 +488,16 @@ not the theme's); per-program `@NAME` lines take no theme (kept simple). An olde
 filed under the theme it names at its next write; a hand-written one counts for every theme until then. Settings and
 Look show and change the theme in use's lines; Look's Defaults removes only that theme's. No new numbers; the
 settings file only grows (an older program ignores the new lines). docs/d112-zenith-prefs.md 4.2, docs/man/zenith.txt.
+
+## 2026-12-22: external rendering fully usable, D124 (partner)
+
+The partner: even a PiStorm Amiga is too slow for the modern web; native rendering should stay semi usable, "with the
+option of using a PC/Mac/NAS as an external renderer. But I still want full usability, downloading files, web demo
+with sound and so on." Approved through the main session: D119's external rendering made fully usable: downloads
+streamed to the Amiga through the browser's own download handling, uploads (file fields and drops) from the Amiga's
+file chooser, the page's sound captured on the server and played through sndd in step with the picture (Linux and
+Docker built; Windows and macOS designed), smooth animation for web demos (captures paced by the Amiga, a
+half-resolution mode), encryption of the link so passwords are not in the clear, the clipboard both ways, every key
+passed to the page, and the canvas no longer fetched again after the kit's own redraws. The server stays Firefox; the
+viewer stays lean (new parts made only when used); keys configurable. Designed in docs/d124-remote-full.md (DESIGN
+D124).
