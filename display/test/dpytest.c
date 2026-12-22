@@ -28,6 +28,9 @@
  *   mouse DX DY [B]    the mouse moved DX, DY counts (CON_INPUT's CONI_MOUSE, root's), the buttons B (bit 0 left,
  *                      1 right; none by default), then 3 ticks waited
  *   clicks N GAP       N clicks of the left button, their presses GAP ticks apart (CON_INPUT)
+ *   echo N             N times the key A, then Backspace, typed (CON_INPUT) into the active window (a terminal): each
+ *                      key's time until the server drew something (DPY_STAT, asked every tick), its echo: "dpytest:
+ *                      echo N median M ms max X ms" (D125: a terminal's echo is shown at once)
  *   mget               the mouse's setting and the pointer's place (D61, DPY_MOUSE): "dpytest: mget X Y speed S thresh T
  *                      mult M flags F dclick D hot HX HY"
  *   mset S T M F D [HX HY]  the speed, threshold, multiplier, flags, double-click time (and hot spot) set, the
@@ -565,6 +568,32 @@ static void command(char *line)
             sys_sleep((u32)(gap > 3 ? gap - 3 : 3));
         }
         say("dpytest: clicks %d\n", r);
+        return;
+    }
+    if (!strcmp(w[0], "echo") && n >= 2) {      /* N times A and Backspace: each one's time until something is drawn */
+        int k = atoi(w[1]), m = 0;
+        static u32 t[64];
+        if (k < 1) k = 1;
+        if (k > 32) k = 32;
+        for (int j = 0; j < 2 * k; j++) {
+            u32 st[12];
+            dpy_call(DPY_STAT, (u32)st, 3, 0, 0);       /* (the counters from 0) */
+            u8 key[2] = { j & 1 ? 0x41 : 0x20, j & 1 ? 0xC1 : 0xA0 };
+            u32 t0 = sys_hrtime(), tk = sys_ticks();
+            sys_coninput(0, CONI_RAW, key, 2);
+            for (;;) {
+                sys_sleep(1);
+                memset(st, 0, sizeof st);
+                dpy_call(DPY_STAT, (u32)st, 3, 0, 0);
+                if (st[0] || st[1] || st[2] || (u32)(sys_ticks() - tk) > 50)
+                    break;
+            }
+            t[m++] = (u32)(sys_hrtime() - t0) / 709u;   /* (ms: the PAL E-clock's; NTSC's 1 % faster) */
+            sys_sleep(10);
+        }
+        for (int a = 1; a < m; a++)
+            for (int b = a; b > 0 && t[b - 1] > t[b]; b--) { u32 x = t[b]; t[b] = t[b - 1]; t[b - 1] = x; }
+        say("dpytest: echo %d median %u ms max %u ms\n", m, t[m / 2], t[m - 1]);
         return;
     }
     if (!strcmp(w[0], "mouse") && n >= 3) {

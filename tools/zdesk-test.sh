@@ -12,7 +12,8 @@
 #    bottom edge on the screen's bottom (D38 "Windows stay on the screen")
 #  - the Zenix menu by a click on the bar (it stays), About picked by a click; About's OK by a click
 #  - the menus held with the right button, Shell picked: a terminal; a double click on the Shell icon: another
-#  - the terminal: a shell on a pty; ls and echo typed into it, their output in a file the test reads
+#  - the terminal: a shell on a pty; ls and echo typed into it, their output in a file the test reads; a key's echo
+#    drawn within 30 ms (dpytest echo, D125)
 #  - the keys: minimise, workspace 2 and back, a window sent to workspace 3, close (EV_CLOSE to the program), next
 #  - Log out from the menu: every program ends, displayd ends, the console is text again
 #  - the themes workbench and platinum: the title bars in their colours
@@ -94,6 +95,8 @@ typ 'echo term-$((6*7)) >> /tmp/t1\n'
 cat <<'EOS'
 sleep 3
 shot typed
+send echo echo 6 >> /tmp/c\r
+sleep 6
 send gcontest keys 66 37 b7 e6\r
 sleep 2
 send gcontest keys 66 02 82 e6\r
@@ -173,6 +176,9 @@ px about 420,100,EEE 380,84,47B; check "About picked with a click: its window, a
 px aboutgone 420,100,344; check "About's OK clicked: it is gone" $?
 px heldmenu 300,100,112; check "the right button held, Shell picked: a terminal (its dark inside)" $?
 grep -q "^term-42" "$L" && grep -q "^bin$" "$L"; check "the terminal runs a shell: ls and echo typed into it, their output in the file" $?
+# D125: a key's echo in the terminal shown at once (it waited for the jump scroll's timer: 3 frames, Workbench 1)
+read -r em ex < <(grep -a -o "dpytest: echo [0-9]* median [0-9]* ms max [0-9]*" "$L" | head -1 | awk '{print $5, $8}')
+[ -n "$em" ] && [ "$em" -le 30 ]; check "a key's echo in the terminal: $em ms (median of 12; at most 30, the timer's wait was 40-60; max $ex ms; an emulator's figure)" $?
 px twoterms 300,100,112; check "the terminal minimised, a double click on the Shell icon: another terminal" $?
 px ws2 300,100,344 150,150,344; check "minimised, then workspace 2: nothing but the desktop" $?
 grep -q "^ev 7 " "$L"; check "Amiga+Q on a dpytest window: its program gets EV_CLOSE" $?

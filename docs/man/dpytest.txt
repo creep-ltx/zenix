@@ -51,6 +51,11 @@ DESCRIPTION
                            1 right; none by default), then 3 ticks
         clicks N GAP       N clicks of the left button, their presses GAP
                            ticks apart (CON_INPUT, root's)
+        echo N             N times the key A, then Backspace, typed
+                           (CON_INPUT, root's) into the active window
+                           (a terminal): each key's time until the
+                           server drew something, asked every tick:
+                           "dpytest: echo N median M ms max X ms"
         mget               the mouse's setting and the pointer's place
                            (DESIGN D61, DPY_MOUSE): "dpytest: mget X Y
                            speed S thresh T mult M flags F dclick D hot

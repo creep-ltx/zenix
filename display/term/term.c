@@ -15,6 +15,10 @@ static int win, m = -1, rows = 24, cols = 80, pen_of[16], bell_due;
  * window); what does not fit waits here, and past it keys are dropped and the bell says so */
 static char pend[512];
 static int npend;
+/* a key's echo is shown at once (D125: it waited up to PRESENT ticks behind the jump scroll's timer, 3 frames
+ * against Workbench's 1): the tick a key went to the program; the first small output after it is its echo */
+static unsigned key_at;
+static int key_out;
 static void to_pty(const char *s, int n)
 {
     if (npend + n > (int)sizeof pend) {
@@ -80,8 +84,10 @@ static void run_flush(void)
 }
 /* What the model changes is not drawn at once: each row keeps the columns that changed (d0..d1) and a scroll of the
  * whole screen is counted (pscroll), so a burst of output is shown as one copy and the rows it left, at most every
- * PRESENT ticks while it streams (xterm's jump scroll), and a key's echo as the cells it changed. */
+ * PRESENT ticks while it streams (xterm's jump scroll), and a key's echo as the cells it changed, at once (ECHO_TICKS). */
 #define PRESENT 4
+#define ECHO_TICKS 10                   /* output this soon after a key, and small, is its echo: shown at once */
+#define ECHO_MAX 256
 static unsigned char d0[32], d1[32];
 static int pscroll, live, nshown, cost;
 static unsigned last_shown;
@@ -104,10 +110,10 @@ static int any_dirty(void)
 }
 static void present(void)
 {
+    if (!any_dirty())
+        return;                         /* (nothing shown: the jump scroll's timer runs on from the last showing) */
     unsigned t0 = sys_ticks();
     last_shown = t0;
-    if (!any_dirty())
-        return;
     nshown++;
     live = 1;
     if (m_back()) {                     /* the scrollback is shown: all of it again */
@@ -217,8 +223,11 @@ static void key(const struct dpyev *e)
     }
     char s[16];
     int n = tio_key(e, m_ckm(), s);
-    if (n)
+    if (n) {
         to_pty(s, n);
+        key_at = sys_ticks();
+        key_out = 1;
+    }
 }
 
 static void resize(int w, int h)
@@ -382,6 +391,8 @@ int main(int argc, char **argv)
                 break;                  /* the program ended: the window goes */
             }
             if (n > 0) {
+                int echo = key_out && n <= ECHO_MAX && (unsigned)(sys_ticks() - key_at) <= ECHO_TICKS;
+                key_out = 0;
                 for (int at = 0; at < n; at += 256) {   /* the cells' work in pieces: a showing between them */
                     m_write(buf + at, (unsigned)(n - at < 256 ? n - at : 256));
                     if ((int)(sys_ticks() - last_shown) >= gap())
@@ -389,9 +400,11 @@ int main(int argc, char **argv)
                 }
                 /* output streaming in pieces (a line a write): a tick for the program to write more, so the
                  * window takes it in big reads, not a wake-up a line; a key's echo alone is never held */
-                if (n < (int)sizeof buf && (unsigned)(sys_ticks() - last_read) <= 1)
+                if (!echo && n < (int)sizeof buf && (unsigned)(sys_ticks() - last_read) <= 1)
                     sys_sleep(1);
                 last_read = sys_ticks();
+                if (echo)
+                    present();          /* a key's echo: now, not at the jump scroll's next showing */
             }
         }
         if (!(p[1].revents & POLLIN) || (int)(sys_ticks() - last_shown) >= gap())

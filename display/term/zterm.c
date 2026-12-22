@@ -18,6 +18,11 @@ typedef unsigned short u16;
 #define NTAB 9                          /* tabs: the model's consoles 1..9 */
 #define PRESENT 4                       /* ticks between showings while output streams (term's jump scroll) */
 #define GAPMAX 60                       /* at most this many ticks between showings (a quarter of the time drawing) */
+#define ECHO_TICKS 10                   /* output this soon after a key, and small, is its echo: shown at once (D125:
+                                         * it waited behind the jump scroll's timer, 50 ms on the PiStorm) */
+#define ECHO_MAX 256
+static unsigned key_at;                 /* the tick a key went to the current tab's program */
+static int key_out;
 
 static int verbose, win = -1, quit;
 static int rows = 25, cols = 80, given_r, given_c;
@@ -424,10 +429,10 @@ void m_answer(int tab, const char *s) { if (tab >= 1 && tab <= NTAB && tabs[tab]
 
 static void present(void)
 {
+    if (!any_dirty() || win < 0)
+        return;                         /* (nothing shown: the jump scroll's timer runs on from the last showing) */
     unsigned t0 = sys_ticks();
     last_shown = t0;
-    if (!any_dirty() || win < 0)
-        return;
     int srv = 0;
     if (busy_out) {                     /* D70 stage 12: while output streams, the server's time for the last showing
                                          * counted too (a round trip waits until it has drawn and shown it); before,
@@ -1100,6 +1105,8 @@ static int event(struct dpyev *e)
             if (vback) { view_by(-vback); title_show(); }
             if (sel_on) { sel_dirty(); sel_on = 0; }
             to_pty(cur, s, n);
+            key_at = sys_ticks();
+            key_out = 1;
         }
         break;
     }
@@ -1316,7 +1323,7 @@ int main(int argc, char **argv)
         }
         if (sys_evwait(p, np, wait) < 0)
             continue;
-        int streaming = 0, got = 0;
+        int streaming = 0, got = 0, echo = 0;
         busy_out = 1;                   /* (present's round trip only while much output comes: an echo stays quick) */
         for (int j = 1; j < np; j++) {
             int i = idx[j];
@@ -1332,6 +1339,10 @@ int main(int argc, char **argv)
                 continue;
             got += n;
             busy_out = got > 512;
+            if (i == cur && key_out) {  /* the first output after a key: its echo when small and soon */
+                echo = n <= ECHO_MAX && (unsigned)(sys_ticks() - key_at) <= ECHO_TICKS;
+                key_out = 0;
+            }
             int h0 = i == cur ? m_hist() : 0;
             scrolled = 0;
             for (int at = 0; at < n;) {     /* up to each control string's end, then its effect (OSC 7730, 0, 2) */
@@ -1362,7 +1373,7 @@ int main(int argc, char **argv)
             }
         }
         busy_out = streaming && got > 512;
-        if (!streaming || (int)(sys_ticks() - last_shown) >= gap())
+        if (!streaming || echo || (int)(sys_ticks() - last_shown) >= gap())
             present();
         busy_out = 0;
         for (int i = 1; i <= NTAB; i++)
