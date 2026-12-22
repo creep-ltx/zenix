@@ -294,6 +294,46 @@ of section 11; the keys actions `sound`, `volume_down`, `volume_up`, `copy`, `pa
 server's option `-sound auto|off` and its folders `DATA/downloads`, `DATA/uploads`, `DATA/pulse`; the null sink's
 name `zenith-render-PID`; the test page `remote/testdata/demo.html`.
 
-## 14. As built
+## 14. As built (2026-12-22, branch `d124-remote-full`)
 
-(filled in with the build)
+Revision 2. What differs from sections 1-13, and what was measured.
+
+**The server** (`remote/`): `seal.go` (the seal, RFC 8439 written here and checked against its vectors), `sound.go`
+(the null sink, the private pulseaudio, the recorder, IMA ADPCM), `d124.go` (downloads followed as Firefox writes
+them, uploads and drops, the clipboard, held keys, the scale), the test client's options `-seal`, `-scale`,
+`-save`, `-upload`, `-listen-sound`, `-rate`, `-moving`. Changes from the design:
+- **A file's bytes travel unsealed at `private`** (`S_DLDATA`, `C_UPDATA`; section 8, revision 2): sealed, a 512 KB
+  download came at 13 KB/s on the emulated 020.
+- **The palette of a rectangle of more than 256 colours** keeps its most frequent quarter exactly and never dithers
+  it (frame.go): median cut over the whole rectangle made the background of a text page a shade off in whole tiles
+  (the main session saw it on the files page; 13,705 pixels off by more than 2 levels against Firefox's own picture,
+  154 anti-aliased edge pixels now, 0 on the PC's test of the same page). The tests compare with Firefox's picture at
+  2 levels now, not only with the server's model.
+- Firefox needs an absolute download folder (a relative one: no download at all, no event); a download's navigation
+  never loads (the session's "loading" is ended by `downloadWillBegin`); a tab made while another session's tab closes
+  can fail or be discarded: made again.
+- Captures already followed the acknowledgements (D119's pending capture at `C_ACK`); D124 only raised `render-rate`'s
+  default to 25.
+
+**The viewer** (`zenith-web-remote`): `zrseal.c`, `zrxfer.c`, `zrsnd.c`, `zrint.h` beside `zremote.c`; `zdlcore.c`
+(zenith-web's downloads, now shared: zdl.c is NetSurf's glue over it); `zr_adpcm` in `zrdec.c` (host-tested).
+- The seal's speed is measured at every connection under `auto` (50 ms of sealing, the -v line "the seal runs at N
+  KB/s here"); `all` at 300 KB/s or more.
+- The sound: halves of 500 ms (a second in sndd, 22 KB of chip RAM): with 200 ms a moving view's decode starved it and
+  a third of the sound was dropped; in step with the picture only while pictures come at 3 a second or more (with
+  fewer the sound plays at once); the ring copies in runs (a division a byte cost a third of the 020).
+- The network read yields to the window every 60 ms while a stream comes (Ctrl+Q waited a minute behind the sound).
+- The canvas is `ZWX_OWN` (libzt, `__zl_abi_9`): only what the display server lost (`EV_EXPOSE`) or a moved canvas is
+  filled and fetched again.
+- Keys: a key no action has goes to the page pressed and released (`C_KEYEV`); a typed character goes without Shift
+  (Firefox shifted `/` into `?`); the window losing the keys lets every held key go.
+- The options tab: Picture (Full, Half), Sound (Off, 8-bit, ADPCM), Encryption (Auto, Off, Private, All); the server
+  list's first line says what the chosen encryption leaves in the clear.
+
+**Sizes.** `zenith-web-remote` 66,352 -> 90,392 bytes on disk (+24 KB: Monocypher's ChaCha20 and Poly1305 and the
+seal about 5 KB, the sound with sndlib about 3.5 KB, downloads and uploads with zdlcore about 7 KB, the rest keys,
+drops, clipboard, the scale); its new memory only when used: a second of sound ring (22 KB) and sndd's halves (22
+KB of chip RAM) while sound plays, 16 KB while a file is sent, 4 KB of seal buffer. `zenith-render` (linux/amd64,
+stripped) 4,292,768 -> 4,456,608 bytes.
+
+**Measured.** See section 14.1 (filled from the test runs).

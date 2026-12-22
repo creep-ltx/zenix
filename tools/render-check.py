@@ -154,7 +154,8 @@ def filesscript(hp):
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_EMPTY), "sleep 4000"]
     s += key(k("a"), None, 2000) + key(k("b"), None, 6000)   # keys no action has: the page's
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_BIG), "sleep 60000"]     # the download
-    s += key(0x45, None, 4000)                              # Esc: the bar's "Saved" goes (the page back in its place)
+    s += key(0x45, None, 4000) + key(0x45, None, 4000)      # Esc: the bar's "Saved" goes (the page back in its place;
+    #                                                          twice: the download may end just after the first)
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_FILE), "sleep 6000"]     # the chooser
     s += typ("/root/rt/up.txt\n") + ["sleep 15000"] + dump("file")
     s += key(k("q"), CTRL, 5000)
