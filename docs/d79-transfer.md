@@ -178,7 +178,8 @@ sftp://ADDRESS` for one, instead of storing a place (an SFTP place in Files' sid
 - **ssh in a pipe** reads its input straight into its key buffer (2.5 KB, was 1 KB) up to 2 KB a read, and writes the
   session's output whole (256 bytes a write stays for a screen).
 - **ztgallery** (the tests' driver) learnt `frameat X Y`, `clickin X Y [N]` and `dragin X1 Y1 X2 Y2`: places inside a
-  program's window started with `-at X Y` (only the window manager may ask where another client's window is).
+  program's window started with `-at X Y` (only the window manager may ask where another client's window is). `movein X Y`
+  (2026-12-22) moves the pointer there only (a hover).
 - **No libzt export** was needed: the cores use what libz already exports (mailconn's since D77); the local listing is
   `dir_list_some` + `sys_stat` (`dir_list_stat` is not exported).
 

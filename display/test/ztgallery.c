@@ -1416,8 +1416,10 @@ static void command(char *line)
         say("ztgallery: waitpixel %u %u %06x: %s (%06x) after %u ms\n", x, y, want, ok ? "shown" : "not in time", got,
             (unsigned)(sys_ticks() - start) * 10u);
     }
-    else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5)) {
-        /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets */
+    else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5) ||
+             (!strcmp(w[0], "movein") && n >= 3)) {
+        /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets;
+         * movein: the pointer moved there only (a hover) */
         int ox = frame_x + zt_th.frame[0], oy = frame_y + zt_th.frame[1];    /* (another client's window: only the
                                          * window manager may ask where it is, so the frame's place is given: "frameat") */
         for (int i = 0; i < nmw; i++) {
@@ -1441,7 +1443,8 @@ static void command(char *line)
                 }
         }
         char b[4][12], *nw[6];
-        nw[0] = w[0][0] == 'c' ? "click" : "drag";
+        nw[0] = w[0][0] == 'c' ? "click" : w[0][0] == 'm' ? "moveto" : "drag";
+        if (w[0][0] == 'm') n = 3;
         for (int k = 1; k < n && k < 5; k++) {
             snprintf(b[k - 1], sizeof b[k - 1], "%d", atoi(w[k]) + (k == 3 && nw[0][0] == 'c' ? 0 : (k & 1) ? ox : oy));
             nw[k] = b[k - 1];

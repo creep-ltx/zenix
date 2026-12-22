@@ -75,7 +75,7 @@ def script(hp):
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % FIELD, "sleep 3000"]
     s += typ("hello amiga") + ["sleep 1500"] + dump("typing") + typ("\n") + ["sleep 15000"] + dump("typed")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % (PAGE[0] + 560, PAGE[1] + 60), "sleep 4000"]   # (the field left)
-    s += ["moveto %d %d" % (IN[0] + LINK[0] - PAGE[0], IN[1] + LINK[1] - PAGE[1]), "sleep 3000"] + dump("hover")
+    s += ["frameat %d %d" % FRAME, "movein %d %d" % LINK, "sleep 3000"] + dump("hover")
     s += key(0x40, None, 15000) + dump("scrolled")           # Space: a page down
     s += key(0x40, None, 15000)
     s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
@@ -172,6 +172,10 @@ def stale_check(out, log, least=5):
     events.sort()
     ses = re.search(r"zenith-web-remote: welcome: session (\d+)", log)
     ses = int(ses.group(1)) if ses else 1
+    # the page's place on the screen: the window's inside as ztgallery's clickin found it (D112: the title bar's height
+    # follows the session's look, 22 or 30 pixels high: a fixed IN put every tile 7 pixels off, 2026-12-22), else IN
+    m = re.search(r"ztgallery: click inside (\d+) (\d+)", log)
+    ix, iy = (int(m.group(1)) + PAGE[0], int(m.group(2)) + PAGE[1]) if m else IN
     last, done = 0, 0
     for _, kind, v in events:
         if kind == "frame":
@@ -184,7 +188,7 @@ def stale_check(out, log, least=5):
         if not os.path.exists(shown) or not os.path.exists(png):
             check(False, "stale tiles: %s or %s missing" % (shown, png))
             continue
-        a = Image.open(png).convert("RGB").crop((IN[0], IN[1], IN[0] + vw, IN[1] + vh))
+        a = Image.open(png).convert("RGB").crop((ix, iy, ix + vw, iy + vh))
         b = Image.open(shown).convert("RGB")
         pa, pb = a.load(), b.load()
         tiles, bad = set(), 0
