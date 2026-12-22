@@ -205,7 +205,7 @@ static int hot_row = -1, hot_pane = -1;
 
 /* ================================================================ the settings' state */
 static struct zt_prefs P, P0;           /* now, and when the window opened (Undo) */
-#define NTHEME 8
+#define NTHEME 12                      /* (D122: six built-in themes, and the user's) */
 static struct { char name[24], title[24]; unsigned col[6]; } th[NTHEME];   /* desktop, window, title, accent, text, panel */
 static int nth;
 static const unsigned accents[9] = { ZT_THEMES, 0x2F6FDB, 0x1FB8A6, 0x2E9E5B, 0xE8892A, 0xD2453C, 0xD6409F, 0x7E57C2,

@@ -63,16 +63,16 @@ def script(theme, what, w, h):
                   "setline panel-menus always", "hupsession", "sleep 1200"]
     else:
         small = h < 400
-        if small:
+        if small:                       # ("run": at most 12 arguments)
             s += ["run /bin/zenith-settings", "sleep 3500",
-                  "run /bin/zenith-files -at 4 14 -size 300 140 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -p 330,120 -c 36 -r 7 -e /bin/sh /root/wb/t.sh", "sleep 3000",
-                  "run /bin/zenith-archive -at 180 70 -size 260 110", "sleep 3500"]
+                  "run /bin/zenith-files -at 4 120 -size 300 130 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -v -p 330,14 -c 36 -r 7 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-archive -at 320 130 -size 300 110", "sleep 3500"]
         else:
             s += ["run /bin/zenith-settings", "sleep 3500",
-                  "run /bin/zenith-files -at 16 40 -size 400 260 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -p 400,330 -c 46 -r 13 -e /bin/sh /root/wb/t.sh", "sleep 3000",
-                  "run /bin/zenith-archive -at 260 200 -size 330 200", "sleep 3500"]
+                  "run /bin/zenith-files -at 16 300 -size 380 260 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -v -p 420,40 -c 44 -r 14 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-archive -at 420 330 -size 360 220", "sleep 3500"]
         s += ["key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the archiver's Open dialog)
               "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-desk-%dx%d.raw" % (theme, w, h),
               "key 0x45", "sleep 300", "endall", "sleep 300"]

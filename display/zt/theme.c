@@ -813,7 +813,13 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             group |= k == ZC_GROUP;
             continue;
         }
-        if (!strcmp(w[0], "name") && strlen(w[1]) < sizeof t->title) strcpy(t->title, w[1]);
+        if (!strcmp(w[0], "name") && strlen(w[1]) < sizeof t->title) {   /* (D122: a name of several words) */
+            strcpy(t->title, w[1]);
+            for (int i = 2; i < c && strlen(t->title) + 1 + strlen(w[i]) < sizeof t->title; i++) {
+                strcat(t->title, " ");
+                strcat(t->title, w[i]);
+            }
+        }
         else if (!strcmp(w[0], "dark")) t->dark = !strcmp(w[1], "yes");
         else if (!strcmp(w[0], "gamma")) { int g = tenths(w[1]); t->gamma = (u8)(g >= 10 && g <= 30 ? g : 12); }
         else if (!strcmp(w[0], "classic") && c == 17)

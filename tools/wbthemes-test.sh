@@ -80,5 +80,6 @@ r=$?
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"
     for f in "$OUT"/wb-*.png; do [ -s "$f" ] && cp "$f" "$ZT_SHOTS/"; done
+    cp "$LA" "$ZT_SHOTS/wb-serial.txt"
 fi
 exit $r

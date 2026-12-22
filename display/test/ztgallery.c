@@ -1164,10 +1164,10 @@ static int frame_x, frame_y;            /* (D79) where a program's window was as
 static int session_pid;                 /* (D112: "session"'s, for hupsession) */
 static void command(char *line)
 {
-    char *w[10], *p = line;
+    char *w[14], *p = line;
     int n = 0;
     kids_reap();
-    while (*p && n < 10) {
+    while (*p && n < 14) {
         while (*p == ' ') p++;
         if (!*p) break;
         w[n++] = p;
@@ -1472,11 +1472,11 @@ static void command(char *line)
             say("ztgallery: menus %s: %d\n", w[1], r);
         settle();
     }
-    else if (!strcmp(w[0], "run") && n >= 2) {     /* D70 stage 9: a program started (at most 8 arguments) */
-        char *av[10];
-        for (int k = 1; k <= 9; k++)
+    else if (!strcmp(w[0], "run") && n >= 2) {     /* D70 stage 9: a program started (at most 12 arguments) */
+        char *av[14];
+        for (int k = 1; k <= 13; k++)
             av[k - 1] = k < n ? w[k] : 0;
-        av[9] = 0;
+        av[13] = 0;
         int pid = sys_spawn(w[1], av, 0);
         kid_add(pid);
         say("ztgallery: run %s: %d\n", w[1], pid);
