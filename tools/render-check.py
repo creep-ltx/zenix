@@ -187,7 +187,7 @@ def files_checks(out, log, srv, sha):
           ({"1": "private: the pictures and sound in the clear", "2": "all"}.get(m.group(1), "?") if m else "?"))
     m = re.search(r"the seal runs at (\d+) KB/s here", log)
     if m:
-        print("FIGURES the seal (ChaCha20-Poly1305) on the emulated 68020: %s KB/s" % m.group(1))
+        print("FIGURES the seal (ChaCha20-Poly1305) on the emulated %s: %s KB/s" % (CPU, m.group(1)))
     check(re.search(r"session \d+: .*sealed [12]", srv) is not None, "the server sealed the session")
     check("clipboard: 32 bytes from the page" in log, "Ctrl+C: the page's selection on the Amiga's clipboard")
     check('"pasted:Copy this sentence to the Amiga."' in log, "Ctrl+V: the clipboard pasted into the page")
