@@ -150,6 +150,27 @@ bar drawn). The themes are files on disk in the `zenith` package (measured in se
 - Host: tools/themes-host-test.sh grows the WB themes' files; tools/mkclassicfont.py `--check`.
 - The existing zt-test, zsession-test, ztools-test, zsettings-test run unchanged (their themes are untouched).
 
-## 5. As built
+## 5. As built (2026-12-22)
 
-(filled in as the steps are built)
+- Stage 1 (the machinery) as section 3 says, with these changes found while building: Workbench 1.3's two
+  one-way gadgets (front, back) beside the depth toggle; `size-fixed yes` (a theme drawn for its bitmap face's size
+  keeps it on a 640 x 256 screen, where D108's rule would take 11 lines); a theme's `name` of several words ("WB
+  1.3"; it was cut at the first space); the Theme menu shows the themes' names and holds 12, Settings' theme cards
+  12; the kit's file chooser keeps its list within a third of the screen (at 640 x 256 its Name field and buttons
+  were off the screen); `tools/zenith-install.sh` grows a test image with under 12 MB free before the themes (the six
+  themes no longer fit the 20 MB build image: debugfs failed quietly and `/lib/libzt.1` was missing).
+- Stage 2: the three themes by tools/mkwbthemes.py (imported by tools/mkthemes.py; the older three unchanged byte for
+  byte), the Classic face by tools/mkclassicfont.py. WB 1.3 needed a fifth colour, a light blue-grey for dim text: no
+  pen of the four reaches 4.5 contrast on its blue.
+- Sizes (68k, against the merge base): displayd-zenith 164,012 -> 165,004 bytes (+992), the base displayd 99,444 ->
+  99,464 (+20: the stack request's toggle), libzt.1 114,272 -> 117,376 (+3,104: the look lines, the gadget
+  publisher, the arrows), zenith 53,472 -> 56,628 (+3,156: depth, iconify and its icons, the held menus), zenith-look
+  15,388 -> 18,824 (+3,436: the gadget editor, the suggestions). On disk (the zenith package): wb13 74 KB, wb3 74 KB,
+  wb4 307 KB, Classic 2 KB. A user of another theme pays only the code above.
+- Tests: `tools/wbthemes-test.sh` (50 checks, FS-UAE fast mode, 2026-12-22: each theme's gadgets where it puts them,
+  to back and to front, depth by its gadget and by Amiga+D, iconify and the icon's double click, `window-gadgets
+  |close,depth`, `panel-menus held`; screenshots of each theme with the gallery's widgets, and with Settings, Files, a
+  terminal and the archiver's Open dialog at 800 x 600 and 640 x 256); `tools/themes-host-test.sh` (the artwork, the
+  contrast, the palettes, the Classic font); zt-test, zsession-test, zsettings-test passed with the changes. Not
+  tested by a check: the scroll arrows' clicks (seen in the screenshots), Look's gadget editor and suggestions (built,
+  not driven by a test). **Never on a real card.**
