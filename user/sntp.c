@@ -142,6 +142,39 @@ static void write_battery(void)
         dprintf(2, "sntp: the battery clock not written (%s)\n", pid < 0 ? "no /bin/hwclock" : "hwclock -w failed");
 }
 
+/* --auto (ifup's at boot): ifup -a does not wait for the network, so first wait (up to SNTP_NETWAIT seconds) until an
+ * interface that is up, not the loopback, has an address and carries the default route: before that a server's name
+ * finds no name server (a DHCP lease brings it) and the asks fail at once. Without the wait the boot's sync failed on
+ * the real A1200 (2026-12-21) and the next came only `every` hours later. 0 ready, -1 not within the time */
+static int network_ready(void)
+{
+    static struct unetif rows[8];
+    struct usockreq r;
+    u32 t0 = now_ms(), until = t0 + SNTP_NETWAIT * 1000;
+    for (;;) {
+        int s = socket(AF_INET, SOCK_DGRAM, 0);
+        if (s >= 0) {
+            memset(&r, 0, sizeof r);
+            r.buf = (u32)rows;
+            r.len = sizeof rows;
+            r.flags = sizeof rows[0];
+            int n = sys_sock(SOCK_IFLIST | (u32)sizeof r << 16, s, &r);
+            sys_close(s);
+            for (int i = 0; i < n; i++)
+                if ((rows[i].flags & (NETIF_UP | NETIF_LOOPBACK | NETIF_DEFAULT)) == (NETIF_UP | NETIF_DEFAULT) &&
+                    rows[i].addr) {
+                    if (now_ms() - t0 >= 100)   /* (the boot's: in the kernel log, how long the lease took) */
+                        dprintf(1, "sntp: the network came up after %u.%u s\n", (unsigned)((now_ms() - t0) / 1000),
+                                (unsigned)((now_ms() - t0) / 100 % 10));
+                    return 0;
+                }
+        }
+        if ((int)(until - now_ms()) <= 0)
+            return -1;
+        sys_sleep(50);
+    }
+}
+
 static const char USAGE[] = "usage: sntp [-r | --auto]\n";
 int main(int argc, char **argv)
 {
@@ -186,6 +219,10 @@ int main(int argc, char **argv)
         return 0;
     if (c.n == 0) {
         dprintf(2, "sntp: /etc/sntp names no server\n");
+        return 1;
+    }
+    if (aut && network_ready() < 0) {
+        dprintf(2, "sntp: no network within %d s (no interface with an address and the default route)\n", SNTP_NETWAIT);
         return 1;
     }
     floor = zc_clock_floor(ZENIX_BUILD_DATE, clockfile_read(&file) == 0, file);

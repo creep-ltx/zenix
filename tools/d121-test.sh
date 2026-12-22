@@ -7,6 +7,11 @@
 #   a  after the boot (hwclock -s before the network, the server silent) the clock is the PC's UTC, not an hour off;
 #      hwclock says the battery clock keeps local time and the boot's time was corrected; its kernel-log line
 #   a2 hwclock -s again changes nothing (once a boot)
+#   b  a sync started before the network (as ifup's at boot on real hardware, where the Ethernet link and the DHCP
+#      lease take seconds): /etc/sntp names the server by a name only the lease's name server knows (slirp's 10.0.2.3
+#      -> the test's DNS server, NAME.zenix.test); with the network down (ifdown -a) `sntp --auto` waits, ifup -a
+#      3 s later, then it looks the name up and asks (the server silent: "no answer"). Before, it found no name server
+#      and gave up at once: the real A1200's boot sync, 2026-12-21. b2: the syncs' lines are in the kernel log
 #   c  the server an hour ahead: init's periodic sync (no one runs sntp) sets the clock an hour ahead, but the answer
 #      disagrees with the battery clock, so neither the floor nor the battery clock is written (write-battery-clock yes)
 #   d  the server good: sntp by hand sets the clock right again, trusted; hwclock -v says so
@@ -27,7 +32,7 @@ rm -f $BD/zenix.hdf; make -s BUILD=$BD UDIAG=-DDIAG_SYNC_HOUR=10 $BD/zenix.hdf >
 # the PC's offset east of UTC now, as a POSIX rule ("<PC>-1" is UTC+1): what FS-UAE's battery clock keeps
 OFF=$(python3 -c 'import time; o = time.localtime().tm_gmtoff; s = "-" if o >= 0 else "+"; o = abs(o); print("<PC>%s%d:%02d" % (s, o // 3600, o // 60 % 60))')
 printf 'time-zone %s\nbattery-clock local\n' "$OFF" > $OUT/clock
-printf 'server 10.0.2.2\nevery 1\nwrite-battery-clock yes\n' > $OUT/sntp
+printf 'server time.zenix.test\nevery 1\nwrite-battery-clock yes\n' > $OUT/sntp
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > $OUT/interfaces
 cat > $OUT/t.sh <<'EOS'
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
@@ -35,6 +40,10 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
     sleep 1
 done
 echo ==a; date +%s; hwclock -v; echo a=$?; dmesg | grep -E 'hwclock|^clock'
+echo ==b; cp /etc/sntp /tmp/sntp.was; printf 'server b.zenix.test\nevery 1\n' > /etc/sntp; ifdown -a
+sntp --auto > /tmp/b.out 2>&1 &
+sleep 3; ifconfig eth0 > /dev/null 2>&1 || echo b-down; ifup -a; sleep 15; cat /tmp/b.out; cp /tmp/sntp.was /etc/sntp
+echo ==b2; dmesg | grep -E 'sntp: (the network|time)' 
 echo ==a2; hwclock -s -v; echo a2=$?; date +%s
 echo ==c; wget -q -O /dev/null http://10.0.2.2:8080/mode/liar-near; sleep 25; date +%s; dmesg | grep -E 'sntp|init: /etc/sntp'
 echo ==d; wget -q -O /dev/null http://10.0.2.2:8080/mode/good; sntp; echo d=$?; date +%s; hwclock -v
@@ -107,6 +116,11 @@ check(st("a") == 0 and "local time (<PC>" in p and "corrected from local time" i
 check("hwclock: the battery clock keeps local time" in p and "the clock set to" in p, "hwclock -s's line in the kernel log", p)
 p = part("a2"); ts = times(p)
 check(st("a2") == 0 and "already corrected" in p and ts and now_ok(ts[0]), "hwclock -s again: nothing moved", p)
+p = part("b")
+check("b-down" in p and "sntp: the network came up after" in p and "sntp: b.zenix.test: no answer" in p,
+      "sntp --auto started with the network down waited for the lease, then looked up a new name and asked it", p)
+p = part("b2")
+check("sntp: time.zenix.test: no answer" in p, "the boot's and init's syncs write to the kernel log (dmesg)", p)
 p = part("c"); ts = times(p)
 check(ts and now_ok(ts[0] - 3600), "init's periodic sync (nobody ran sntp) set the clock an hour ahead from the server", (ts, p))
 check("battery clock not written (an answer not trusted" in p and "the floor stays" in p,

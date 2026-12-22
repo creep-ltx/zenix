@@ -305,7 +305,11 @@ own state, a half-filled form, is lost: said in the bar).
 - `tools/render-test.sh` (FS-UAE, a 68020, the deep screen): the server on the PC, the viewer on the Amiga through
   the emulator's network: the page appears (a screenshot compared against the server's frame), a click follows a
   link, typing reaches a field; frame and scroll times and bytes per view measured (emulator figures, labelled so).
-  A second run on the chipset's screen (mode 1).
+  A second run on the chipset's screen (mode 1). It keeps stock speed when run by itself with `ZENIX_FAST=1` (it is
+  in check.sh's STOCK list: in warp mode the hello came after 14 s of the viewer's 15, 2026-12-22), and finds the
+  page's place on the screen from ztgallery's `clickin` line (the window's inside as the display server has it: D112's
+  looks changed the title bar from 30 to 22 pixels, and a fixed place put every tile 7 pixels off); the hover is
+  ztgallery's `movein` (a move inside the focused window, as `clickin`).
 - `tools/host/` gets a host build of the viewer's decoder against the Go coder's output (a fuzzed stream never writes
   outside the buffer).
 

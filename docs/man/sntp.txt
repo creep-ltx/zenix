@@ -33,16 +33,21 @@ DESCRIPTION
 
     ifup -a starts "sntp --auto" when the network comes up, and init(8)
     every "every" hours after (DESIGN D121); --auto does nothing when
-    /etc/sntp says "sync off". With "write-battery-clock yes" an answer
-    that raised the floor is also written into the battery clock
-    (hwclock -w); one that did not is not (a lying server must not reach
-    AmigaOS's clock too): "hwclock -w" writes it by hand.
+    /etc/sntp says "sync off". Otherwise --auto first waits, up to 2
+    minutes, for an interface with an address and the default route
+    (a DHCP lease and its name servers), and says how long it waited;
+    their output goes to the kernel log (dmesg). With
+    "write-battery-clock yes" an answer that raised the floor is also
+    written into the battery clock (hwclock -w); one that did not is
+    not (a lying server must not reach AmigaOS's clock too): "hwclock
+    -w" writes it by hand.
 
 OPTIONS
     -r          reset the floor to the build date (after a wrong time
                 raised it)
     --auto      as ifup and init run it: nothing when /etc/sntp says
-                "sync off" or does not exist
+                "sync off" or does not exist; else it waits for the
+                network first (up to 2 minutes)
 
 FILES
     /etc/sntp       "server HOST" lines, at most four; "sync on|off"
@@ -58,7 +63,8 @@ EXAMPLES
 
 EXIT STATUS
     0 the clock was set (or -r done); 1 no accepted answer, no
-    /etc/sntp, or not root; 2 wrong arguments.
+    /etc/sntp, no network within 2 minutes (--auto), or not root;
+    2 wrong arguments.
 
 NOTES
     Plain SNTP: the answer is not signed, so a machine on the path can

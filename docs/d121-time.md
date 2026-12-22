@@ -214,3 +214,26 @@ from this branch's code; *measured* from its build; *verified* from a test that 
   PC only), the RP5C01 at run time, anything on the A1200 (the partner's machine is the case this fixes: after the
   merge, `hwclock` there should say "local time" and `date` the real UTC), the full `make check`.
 - **The default server** stays unshipped (D21 owner question 4); Settings offers `pool.ntp.org`.
+
+## 10. Fix: the boot's sync before the network (2026-12-22)
+
+- **Found on the A1200** (Zenix 0.2.147, 2026-12-21): after a reboot the clock stayed 35 s off; `/var/lib/clock` was
+  older than the boot; a manual `sntp --auto` worked at once. *Cause (reproduced in FS-UAE):* `ifup -a --boot` does
+  not wait for the network, so its `sntp --auto` ran before the interface had an address. lwIP has no name server
+  until the DHCP lease brings one (`dns_gethostbyname` returns ERR_VAL: "non-recoverable failure in name resolution"),
+  so every named server failed at once and sntp ended; the next sync came only `every` hours later. sntp's retry
+  covered a send that could not be routed, never a name that could not be looked up. Its errors went to ifup's
+  console, its report to /dev/null, so nothing was left to read afterwards. FS-UAE's boot missed it: slirp's lease
+  comes in under a second, a real Ethernet link and DHCP take seconds.
+- **Fix:** `sntp --auto` first waits (up to 2 minutes, `SNTP_NETWAIT`) for an interface that is up, not the
+  loopback, has an address and carries the default route, and says how long it waited ("sntp: the network came up
+  after 4.5 s"); then as before (10 s for the answers). ifup's sntp writes its report and errors to the kernel log
+  (`dmesg`), as init's later syncs do. `sntp` by hand does not wait. sntp 28,060 -> 28,512 bytes on the disk,
+  ifconfig 11,284 -> 11,364.
+- **Test:** tools/d121-test.sh part b: `/etc/sntp` names `b.zenix.test`, a name only the lease's name server knows
+  (tools/d121-ns.py's DNS server behind slirp's 10.0.2.3; lwIP caches names, so a new one), `ifdown -a`, then
+  `sntp --auto` in the background and `ifup -a` 3 s later: the old sntp said "non-recoverable failure in name
+  resolution" at once (FAIL), the new one waited 4.5 s and asked the server; b2: the syncs' lines are in `dmesg`.
+  13 checks PASS at stock speed.
+- **On the A1200 after the update:** reboot, then `dmesg | grep sntp` should show "the network came up after N s" and
+  "the clock set from ..."; `ls -l /var/lib/clock` newer than the boot when the answer was trusted.

@@ -123,18 +123,22 @@ static const char *why(int e)
     return zstrerror(e);
 }
 
-/* ifup -a (root, as init does at boot): the auto interfaces are up, so set the clock from the network (DESIGN D21
- * 8.3) if /etc/sntp names servers: sntp runs on its own (it retries for 10 s while an address is still coming from
- * DHCP), never waited for; its report goes nowhere, its errors to ifup's standard error */
+/* ifup -a (root, as init does at boot): the auto interfaces are being brought up, so set the clock from the network
+ * (DESIGN D21 8.3) if /etc/sntp names servers: sntp --auto runs on its own, never waited for (it first waits for an
+ * address and the default route: a DHCP lease, up to 2 minutes); its report and its errors go to the kernel's log
+ * (dmesg), as init's later syncs, or nowhere without /dev/kmsg */
 static void start_sntp(void)
 {
     static char *sa[] = { "/bin/sntp", "--auto", 0 };   /* (D121: nothing when /etc/sntp says sync off) */
     struct ustat st;
-    int io[3] = { 0, -1, 2 };
+    int io[3] = { -1, -1, -1 };
     if (sys_geteuid() != 0 || sys_stat("/etc/sntp", &st) < 0 || sys_stat("/bin/sntp", &st) < 0) return;
-    if ((io[1] = sys_open("/dev/null", O_WRONLY)) < 0) return;
+    if ((io[0] = sys_open("/dev/null", O_RDWR)) < 0) return;
+    io[1] = io[2] = sys_open("/dev/kmsg", O_WRONLY);
+    if (io[1] < 0) io[1] = io[2] = io[0];
     sys_spawn("/bin/sntp", sa, io);
-    sys_close(io[1]);
+    if (io[1] != io[0]) sys_close(io[1]);
+    sys_close(io[0]);
 }
 
 /* ifup / ifdown [-a | IFACE...] */

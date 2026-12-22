@@ -111,6 +111,26 @@ static u32 ms_ticks(u32 ms)
     return ms * (eclock_hz / 1000);
 }
 
+/* FS-UAE 3.2's Gayle IDE (src/ide.cpp) ends each block of a command that is not the last one at the next scanline (BSY
+ * off, DRQ on, through its irq_delay), but does the command's own I/O (the last block of a write, a new command's read)
+ * in its I/O thread, which then sets BSY and irq_delay itself, with no lock between the two. An emulated 68040 that sent
+ * the last block of a write, or the next command, within that scanline had the stale end race the thread's: the drive
+ * stayed busy for ever (status d0) or a read ended before its data were there (writes lost, files damaged, the disk
+ * "full", runs hung; tools/browser-jsstart-test.sh's 040 boot, 2026-12-22). So after a block that was not the last,
+ * the last block of a write and the next command wait until 150 us (two lines and more) have passed since it: on a
+ * real machine the transfer of a block takes most of that, so a 64 KB transfer waits well under 0.1 ms more */
+static u32 blk_t;                       /* hr_time at the end of a block that was not its command's last */
+static u8 blk_pending;
+__attribute__((noinline, optimize("Os"))) static void ide_after_block(void)
+{
+    if (!blk_pending)
+        return;
+    u32 lim = ms_ticks(1) * 3 / 20;
+    while ((u32)(hr_time() - blk_t) < lim)
+        ;
+    blk_pending = 0;
+}
+
 /* Wait until (status & mask) == want with BSY clear, at most ms milliseconds. ERR counts only once BSY is clear (I4),
  * and not at all with ST_ERR in mask (an error of the command before, which the next command clears).
  * 0, or -1 with what it waited for on the log. */
@@ -442,6 +462,7 @@ static int ide_cmd(u32 lba, u32 n, u16 *p, u8 cmd)
     int rc = -1, write = cmd != 0x20;
     if (ide_wait(ST_BSY, 0, T_BUSY_MS, "the drive before a command"))
         goto out;
+    ide_after_block();                              /* (FS-UAE: the last command's stale block end first) */
     {
         u16 sv = irq_save2();                       /* the task file and the command in one go */
         IDE_REG(6) = 0xE0 | ((lba >> 24) & 0x0F);
@@ -454,6 +475,8 @@ static int ide_cmd(u32 lba, u32 n, u16 *p, u8 cmd)
         irq_restore(sv);
     }
     for (u32 k = 0; k < n; k++) {
+        if (write && k && k == n - 1)
+            ide_after_block();
         if (ide_wait(ST_BSY | ST_DRQ, ST_DRQ, T_BUSY_MS, write ? "the drive to take data" : "data from the drive")) {
             kprintf("ide: %s of %u sectors at %u failed at sector %u\n", write ? "write" : "read", n, lba, k);
             goto out;
@@ -463,6 +486,8 @@ static int ide_cmd(u32 lba, u32 n, u16 *p, u8 cmd)
         p += 256;
         ide_settle();
         irq_restore(sv);
+        if (k + 1 < n)
+            blk_t = hr_time(), blk_pending = 1;
     }
     if (write && ide_wait(ST_BSY, 0, T_BUSY_MS, "the end of a write or FLUSH CACHE"))  /* some drives report early (I5) */
         goto out;

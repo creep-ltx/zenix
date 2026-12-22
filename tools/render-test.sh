@@ -17,6 +17,11 @@
 # Screenshots: OUT/rt-*.png, copied to ZT_SHOTS as render-*.png when set.
 # usage: tools/render-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; needs Go and Firefox)
 cd "$(dirname "$0")/.." || exit 1
+# In tools/check.sh's STOCK list (slirp lags the emulated clock by seconds in warp mode, and zenith-web-remote gives the
+# server 15 s: with ZENIX_FAST=1 the hello came after 14-15 s and the test failed, 2026-12-22): run by itself with
+# ZENIX_FAST=1 it keeps stock speed too, as check.sh runs it (as calendar-test and player-test do)
+why=$(tools/check.sh --stock-reason render-test)
+if [ "${ZENIX_FAST:-0}" != 0 ] && [ -n "$why" ]; then echo "render-test: at stock speed, not in warp mode: $why"; export ZENIX_FAST=0; fi
 command -v go >/dev/null || { echo "SKIP render-test: no Go"; exit 0; }
 command -v firefox >/dev/null || command -v firefox-esr >/dev/null || { echo "SKIP render-test: no Firefox"; exit 0; }
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-rt-serial}
