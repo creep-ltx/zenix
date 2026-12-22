@@ -16,8 +16,8 @@ fails = 0
 # each theme's gadgets as the theme file places them: name (RM_GADGETS' NAME), x from the frame's left (negative:
 # from its right), y from its top (negative: from its bottom), w, h
 GADGETS = {
-    'wb13': [('close', 0, 1, 20, 9), ('front', -38, 1, 19, 9), ('back', -19, 1, 19, 9), ('size', -16, -9, 16, 9)],
-    'wb3': [('close', 0, 1, 20, 9), ('maximize', -46, 1, 23, 9), ('depth', -23, 1, 23, 9), ('size', -18, -10, 18, 10)],
+    'wb13': [('close', 1, 1, 20, 9), ('front', -38, 1, 19, 9), ('back', -19, 1, 19, 9), ('size', -16, -9, 16, 9)],
+    'wb3': [('close', 1, 1, 20, 9), ('maximize', -46, 1, 23, 9), ('depth', -23, 1, 23, 9), ('size', -18, -10, 18, 10)],
     'wb4': [('close', 4, 2, 18, 18), ('iconify', -62, 2, 18, 18), ('maximize', -42, 2, 18, 18),
             ('depth', -22, 2, 18, 18), ('size', -14, -14, 14, 14)],
 }
@@ -52,7 +52,7 @@ def script(theme, what, w, h):
                   "gadclick Controls front", "sleep 300", "order"]
         if theme == "wb4":
             s += ["front Controls", "sleep 200", "order", "gadclick Controls depth", "sleep 300", "order",
-                  "gadclick Controls depth", "sleep 300", "order",
+                  "key 0x22 0x66", "sleep 300", "order",       # (Amiga+D: the focused window's depth: to the front)
                   "gadclick Settings iconify", "sleep 500", "order",
                   "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/wb4-iconified.raw",
                   "click %d %d 2" % ICON_CLICK, "sleep 500", "order",
@@ -64,16 +64,16 @@ def script(theme, what, w, h):
     else:
         small = h < 400
         if small:
-            s += ["run /bin/zenith-files -at 4 16 -size 330 150 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -p 300,110 -c 40 -r 8 -e /bin/sh /root/wb/t.sh", "sleep 3000",
-                  "run /bin/zenith-settings", "sleep 3500",
-                  "run /bin/zenith-edit /root/wb/readme.txt", "sleep 3500"]
+            s += ["run /bin/zenith-settings", "sleep 3500",
+                  "run /bin/zenith-files -at 4 14 -size 300 140 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -p 330,120 -c 36 -r 7 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-archive -at 180 70 -size 260 110", "sleep 3500"]
         else:
-            s += ["run /bin/zenith-files -at 16 40 -size 420 280 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -p 380,300 -c 50 -r 14 -e /bin/sh /root/wb/t.sh", "sleep 3000",
-                  "run /bin/zenith-settings", "sleep 3500",
-                  "run /bin/zenith-edit /root/wb/readme.txt", "sleep 3500"]
-        s += ["key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the editor's Open dialog)
+            s += ["run /bin/zenith-settings", "sleep 3500",
+                  "run /bin/zenith-files -at 16 40 -size 400 260 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -p 400,330 -c 46 -r 13 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-archive -at 260 200 -size 330 200", "sleep 3500"]
+        s += ["key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the archiver's Open dialog)
               "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-desk-%dx%d.raw" % (theme, w, h),
               "key 0x45", "sleep 300", "endall", "sleep 300"]
     s += logout()
@@ -83,7 +83,7 @@ def script(theme, what, w, h):
 def runs(log):
     """the serial log cut into runs: (theme, what, text)"""
     out = []
-    parts = re.split(r"wb-run (\S+) (\S+)", log)
+    parts = re.split(r"wb-run-42 (\S+) (\S+)", log)
     for i in range(1, len(parts) - 2, 3):
         out.append((parts[i], parts[i + 1], parts[i + 2]))
     return out
@@ -132,7 +132,7 @@ def checks(out, serial, themes):
             if th == "wb4":
                 check(len(orders) >= 3 and orders[0].startswith("Controls") and orders[1].endswith("Controls") and
                       orders[2].startswith("Controls"),
-                      "%s: depth sent the front window back, then brought it to the front (%s)" % (tag, orders[:3]))
+                      "%s: the depth gadget sent the front window back, Amiga+D (depth, the focus kept) brought it to the front (%s)" % (tag, orders[:3]))
                 m = re.search(r'zenith: icon (\d+) "(\S+)" at (\d+) (\d+) (\d+) (\d+)', text)
                 inside = m is not None and int(m.group(3)) <= ICON_CLICK[0] < int(m.group(3)) + int(m.group(5)) and \
                     int(m.group(4)) <= ICON_CLICK[1] < int(m.group(4)) + int(m.group(6))

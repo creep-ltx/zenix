@@ -40,7 +40,7 @@ title 11
 corners 0 0
 title-centre no
 title-pad 4
-gadget close left 0
+gadget close left 1
 gadget zoom right 46
 gadget depth right 23
 gadget-y 1

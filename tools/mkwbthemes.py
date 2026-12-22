@@ -600,10 +600,10 @@ def wall3(path):
     a[:, :] = rgb('#999999')
     for y in range(h):
         for x in range(w):
-            if (x + 2 * y) % 8 == 0:
-                a[y, x] = rgb('#A6A6A6')
-            elif (x + 2 * y) % 8 == 4:
-                a[y, x] = rgb('#8C8C8C')
+            if (x, y) in ((1, 1), (5, 5)):
+                a[y, x] = rgb('#A3A3A3')
+            elif (x, y) in ((5, 1), (1, 5)):
+                a[y, x] = rgb('#909090')
     save_rgb(a, path)
 
 
@@ -618,7 +618,7 @@ THEMES = {
         select=O13, field=B13, border=K13, panel=W13, danger=O13, ok=W13, warn=O13, shadow=K13, group=B13),
         metrics=['radius 0', 'border 1', 'scrollbar 3',
                  'frame 2 11 16 2', 'title 11', 'corners 0 0', 'title-centre no', 'title-pad 4',
-                 'gadget close left 0', 'gadget front right 38', 'gadget back right 19', 'gadget-y 1',
+                 'gadget close left 1', 'gadget front right 38', 'gadget back right 19', 'gadget-y 1',
                  'gadget-gap 0', 'title-band 2 8',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 11', 'panel-height 11', 'menu-row 10',
@@ -639,7 +639,7 @@ THEMES = {
         select=BL3, field=G3, border=K3, panel=W3, danger=RD3, ok='#336633', warn=BR3, shadow=K3, group=G3),
         metrics=['radius 0', 'border 1', 'scrollbar 3',
                  'frame 4 11 18 2', 'title 11', 'corners 0 0', 'title-centre no', 'title-pad 4',
-                 'gadget close left 0', 'gadget zoom right 46', 'gadget depth right 23', 'gadget-y 1',
+                 'gadget close left 1', 'gadget zoom right 46', 'gadget depth right 23', 'gadget-y 1',
                  'gadget-gap 0', 'title-band 2 8',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 11', 'panel-height 11', 'menu-row 10',
