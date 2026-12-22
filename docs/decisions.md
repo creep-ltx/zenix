@@ -509,3 +509,7 @@ display things." Both run every desktop program (libzt's kit in pens on the chip
 settings and the session's features, without costing much CPU or memory. Order: after the RTG work (2026-12-22);
 D125's speed fixes (menus, key echo, idle load) are done now. D125's option B (Zenith's session on the chip screen) is
 not taken.
+
+Colours (partner, the same day): never fewer choices than Workbench, which offers 4 to 256 colours. zdesk takes
+4 to 256 on AGA (2 to 8 bitplanes) and what the mode allows on OCS/ECS (today: 8 or 16 only), the theme mapped to
+the pens there are.
