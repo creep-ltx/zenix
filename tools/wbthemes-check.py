@@ -10,6 +10,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import keycodes  # noqa: E402
+
 CTRL, AMIGA = 0x63, 0x66
 fails = 0
 
@@ -36,6 +39,23 @@ def data(d):
         f.write("Zenith in the look of the Workbench.\n\nThree themes: WB 1.3, WB 3.x and WB 4.x.\n")
     with open(os.path.join(d, "t.sh"), "w") as f:
         f.write("uname -a\nls /usr/share/themes\necho\necho 'Ready.'\nexec /bin/sh\n")
+
+
+def typ(text):
+    """the text as ztgallery's key lines (Shift where the Swedish keymap needs it)"""
+    normal, shifted = keycodes.keymap("sv")
+    out = []
+    for ch in text:
+        if ch == "\n":
+            out.append("key 0x44")
+        elif ch == " ":
+            out.append("key 0x40")
+        elif ord(ch) in normal:
+            out.append("key 0x%02x" % normal.index(ord(ch)))
+        else:
+            out.append("key 0x%02x 0x60" % shifted.index(ord(ch)))
+        out.append("sleep 20")
+    return out
 
 
 def logout():
@@ -66,14 +86,15 @@ def script(theme, what, w, h):
         if small:                       # ("run": at most 12 arguments)
             s += ["run /bin/zenith-settings", "sleep 3500",
                   "run /bin/zenith-files -at 4 120 -size 300 130 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -v -p 330,14 -c 36 -r 7 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-term -v -p 330,14 -c 36 -r 7", "sleep 3000"] + typ("uname; ls /usr/share/themes\n") + [
                   "run /bin/zenith-archive -at 320 130 -size 300 110", "sleep 3500"]
         else:
             s += ["run /bin/zenith-settings", "sleep 3500",
                   "run /bin/zenith-files -at 16 300 -size 380 260 /usr/share/themes", "sleep 3000",
-                  "run /bin/zenith-term -v -p 420,40 -c 44 -r 14 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-term -v -p 420,40 -c 44 -r 14", "sleep 3000"] + typ("uname; ls /usr/share/themes\n") + [
                   "run /bin/zenith-archive -at 420 330 -size 360 220", "sleep 3500"]
-        s += ["key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the archiver's Open dialog)
+        s += ["front zenith-files", "sleep 300", "front zenith-term", "sleep 300", "front zenith-archive", "sleep 300",   # (Settings came last)
+              "key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the archiver's Open dialog)
               "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-desk-%dx%d.raw" % (theme, w, h),
               "key 0x45", "sleep 300", "endall", "sleep 300"]
     s += logout()

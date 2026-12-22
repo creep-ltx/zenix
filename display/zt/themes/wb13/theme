@@ -68,7 +68,7 @@ size-fixed yes
 
 # the terminal (zenith-term, docs/d70-zenith.md 27): its 16 colours (0 its background, 7 its text), the cursor,
 # a selection, its font ("topaz 8": the Amiga's own 8 x 8, crisp, its rows touching)
-term-palette #0055AA #FF4422 #44CC44 #FF8800 #002266 #CC44CC #44CCCC #FFFFFF #000022 #FF7755 #88EE88 #FFAA44 #4488DD #EE88EE #88EEEE #FFFFFF
+term-palette #0055AA #FF4422 #44CC44 #FF8800 #99BBFF #CC44CC #44CCCC #FFFFFF #000022 #FF7755 #88EE88 #FFAA44 #CCDDFF #EE88EE #88EEEE #FFFFFF
 term-cursor #FF8800
 term-select #FF8800
 term-font classic 8

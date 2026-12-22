@@ -240,11 +240,13 @@ static int rcall3(u32 op, u32 a1, u32 a2, u32 a3)
     return port >= 0 ? sys_call(port, &m) : -1;
 }
 static struct dpyrwin rwbuf[32];
-static const struct dpyrwin *rwin(const char *title)   /* a shown window whose title starts with title */
+static const struct dpyrwin *rwin(const char *title)   /* a shown window whose title starts with title (or whose
+                                                         * program is so named) */
 {
     int k = rwins(rwbuf, 32);
     for (int i = 0; i < k && i < 32; i++)
-        if ((rwbuf[i].state & WST_SHOWN) && !strncmp(rwbuf[i].title, title, strlen(title)))
+        if ((rwbuf[i].state & WST_SHOWN) && (!strncmp(rwbuf[i].title, title, strlen(title)) ||
+                                             !strcmp(rwbuf[i].name, title)))     /* (its title, or its program's name) */
             return &rwbuf[i];
     return 0;
 }
@@ -1404,6 +1406,9 @@ static void command(char *line)
             if ((rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL && o < (int)sizeof b - 48)
                 o += snprintf(b + o, sizeof b - (u32)o, "%s%.40s", o ? "|" : "", rwbuf[i].title);
         say("ztgallery: order %s\n", b);
+        for (int i = 0; i < k && i < 32; i++)  /* (every window: id, kind, state, its program, its title) */
+            say("ztgallery: rwin %d kind %d state %x %s \"%.40s\"\n", rwbuf[i].id, rwbuf[i].kind, rwbuf[i].state,
+                rwbuf[i].name, rwbuf[i].title);
     } else if (!strcmp(w[0], "gadgets") && n >= 2) {
         int x, y, ww, hh;
         if (!rwin(w[1])) say("ztgallery: no window %s\n", w[1]);

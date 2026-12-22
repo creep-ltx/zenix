@@ -166,7 +166,8 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
     clist->value = -1;
     clist->flags |= ZWF_GROW | ZWF_FILL;
     clist->sw = (short)zt_px(100);
-    clist->sh = (short)zt_px(60);
+    clist->sh = (short)(dpy_h > 0 && zt_px(60) > dpy_h / 3 ? dpy_h / 3 : zt_px(60));    /* (D122: a 256-line screen
+                                         * keeps the Name field and the buttons on it) */
     struct zt_w *row = zt_add(box, zt_hbox());
     row->flags |= ZWF_FILL;
     zt_add(row, zt_label("Name"));
