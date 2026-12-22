@@ -49,21 +49,23 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 ### 3.1 The server: two more gadgets and a size gadget (displayd-zenith only)
 
 - `struct dpystyle2` grows at its end (its `size` says how much; an older server takes the first 76 bytes, an older
-  manager's 76 bytes leave the new fields 0, nothing changes for it): `gad2[9]` (iconify, depth, size: each normal,
-  under the pointer, pressed; 0 none) and `gadx2[2]` (iconify's and depth's places, as `gadx`). Its new size:
-  `DPYSTYLE2_D122` 96.
+  manager's 76 bytes leave the new fields 0, nothing changes for it): `gad2[15]` (iconify, depth, front, back, size:
+  each normal, under the pointer, pressed; 0 none) and `gadx2[4]` (iconify's, depth's, front's and back's places, as
+  `gadx`). Its new size: `DPYSTYLE2_D122` 110. Front and back are Workbench 1.3's pair (one way each); depth is the
+  later Workbenches' single toggle.
 - The size gadget is drawn in the frame's bottom right corner (its picture's own size, right and bottom aligned); its
   rectangle is the size area (`FP_SIZE`) instead of the 12 x 12 corner. Without a picture: the corner as before.
 - Hover and press states, the title's room between gadgets and wasabid's gadget list (`RM_GADGETS`: `depth` 6,
-  `iconify` 7) cover the new gadgets as the old ones.
+  `iconify` 7, `front` 8, `back` 9) cover the new gadgets as the old ones.
 - A click on them goes to the window manager as `EV_WM_FRAME` with the part `FP_DEPTH` 7 (claimed by D57 for
-  `WS_FRAME`; now also a manager's frame part) and `FP_ICONIFY` 8 (new).
+  `WS_FRAME`; now also a manager's frame part), `FP_ICONIFY` 8, `FP_FRONT` 9 and `FP_BACK` 10 (new).
 - `DPY_WM_STACK` a[1] 2 (new): to the back if the window is the front shown window of its layer, else to the front
   (the server knows the order: `win_front`, as `WS_FRAME`'s `FP_DEPTH` does for a guest).
 
 ### 3.2 The session: depth and iconify
 
-- Depth: `DPY_WM_STACK` a[1] 2; the keyboard focus stays where it was (Intuition's way).
+- Depth: `DPY_WM_STACK` a[1] 2; front and back: a[1] 0 and 1; the keyboard focus stays where it was (Intuition's
+  way).
 - Iconify (decided here, delegated): the window is hidden (`HIDE_MINIMISE`, the panel shows it dimmed as a minimised
   one) and **an icon appears on the desktop**, as an AppIcon on the Workbench: the program's icon (its `.app` file's,
   else `program`) with the window's title below, in a column from the desktop's top right corner downwards (where
@@ -75,12 +77,12 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 
 ### 3.3 The theme format: gadgets, their order, suggestions
 
-- Pictures `gad-iconify-n|h|p.png`, `gad-depth-n|h|p.png`, `gad-size-n|h|p.png`; lines `gadget iconify|depth left|right
-  X` (as close, min, zoom) and `gadget-gap N` (the room between gadgets when the user orders them, default 2).
+- Pictures `gad-iconify-n|h|p.png`, `gad-depth-n|h|p.png`, `gad-front-*`, `gad-back-*`, `gad-size-n|h|p.png`; lines
+  `gadget iconify|depth|front|back left|right X` (as close, min, zoom) and `gadget-gap N` (the room between gadgets when the user orders them, default 2).
   Read and uploaded by the publisher only (theme.c), named `zt/gad-...` as the other parts; `struct zt_theme` is not
   touched (D74).
 - A user's look line `window-gadgets LEFT... | RIGHT...` (for example `close | iconify zoom depth`; names `close`,
-  `iconify`, `min`, `zoom`, `depth`): the gadgets shown, their side and their order, left to right on each side. A
+  `iconify`, `min`, `zoom`, `depth`, `front`, `back`): the gadgets shown, their side and their order, left to right on each side. A
   gadget the theme has no picture for is left out; one not named is hidden; `theme` (or no line) keeps the theme's
   places. The places are laid out from the theme's outermost gadget place on each side, each gadget's picture width
   plus `gadget-gap` apart. `gadgets left|right` (D112) still moves the theme's places when no `window-gadgets` line
@@ -102,7 +104,8 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 - `scroll-arrows yes|no` (a look line, per program too; default `no`): every kit scroll bar (lists, tables, the
   stand-alone scroll bar, the document view) ends with two arrow buttons (the button pictures with a triangle drawn
   in the text colour), each a scroll bar's width square: up/left and down/right together at the bottom or right end,
-  as Workbench 2 and later have them. A press scrolls one row, held it repeats (the kit's tick).
+  as Workbench 2 and later have them. A press scrolls one row (a list or a table) or three lines (a document
+  view).
 
 ### 3.6 Fonts
 
@@ -119,9 +122,9 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 | | WB 1.3 | WB 3.x | WB 4.x |
 |---|---|---|---|
 | Folder, name | `wb13`, "WB 1.3" | `wb3`, "WB 3.x" | `wb4`, "WB 4.x" |
-| Colours | 4: blue `#0055AA`, white, black, orange `#FF8800` | 8: greys `#AAAAAA` family, black, white, blue `#6688BB`, and four more of our own choosing | soft greys and blues with gradients |
+| Colours | 4: blue `#0055AA`, white, black, orange `#FF8800` (and a light blue-grey for dim text: none of the four reaches 4.5 contrast on blue) | 8: greys `#AAAAAA` family, black, white, blue `#6688BB`, and four more of our own choosing | soft greys and blues with gradients |
 | Frame | 1-pixel white and black lines, filled title bar (active white with stripes of our own, inactive blue) | 3D bevels, active title blue, inactive grey | gradient title bar, rounded gadgets, a soft one-pixel bevel |
-| Gadgets | close left; depth right; size bottom right | close left; zoom, depth right; size | close left; iconify, zoom, depth right; size |
+| Gadgets | close left; to front, to back right; size bottom right | close left; zoom, depth right; size | close left; iconify, zoom, depth right; size |
 | Widgets | flat 1-pixel edges, orange for the default | bevelled raised/sunken, ridge string fields | soft gradients, rounded |
 | Font | Classic 8 | Classic 8 | Go |
 | Pointer | a red/black/white arrow of our own (4 colours) | a red-ish arrow, its own shape | a soft dark arrow with a light edge |
