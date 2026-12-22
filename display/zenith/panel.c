@@ -182,6 +182,9 @@ void panel_draw(void)
     zt_fill(panel_id, 0, zt_lk.panel_pos ? 0 : panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
     int x = pad(), gap = 3 * PU, x0 = x;
     titles_drawn = titles_shown();
+    static int said = -1;
+    if (verbose && said != titles_drawn)    /* (the tests: D122's panel-menus held) */
+        dprintf(1, "zenith: panel menus %s\n", (said = titles_drawn) ? "shown" : "hidden");
     if (!titles_drawn) {                /* (D122: the panel's title instead of the menus) */
         const char *pt = zt_lk.panel_title[0] ? zt_lk.panel_title : "Zenith";
         int n = fit(ZF_UI, pt, (int)strlen(pt), dpy_w / 2), w = zt_textw(ZF_UI, pt, n);

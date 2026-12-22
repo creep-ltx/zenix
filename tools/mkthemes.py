@@ -936,14 +936,18 @@ def write(out, key, cfg):
     for t, sub in ((t1, ''), (t2, '2x')):
         for name, (pic, _, _) in t.parts.items():
             pic.save(os.path.join(d, sub, name + '.png'))
-    f, e, g = cfg['pointer']
-    pointer(1, f, e, g).save(os.path.join(d, 'pointer.png'))
-    pointer(2, f, e, g).save(os.path.join(d, '2x', 'pointer.png'))
+    if cfg.get('pointer_fn'):           # (D122: a theme's own pointer drawing)
+        cfg['pointer_fn'](1).save(os.path.join(d, 'pointer.png'))
+        cfg['pointer_fn'](2).save(os.path.join(d, '2x', 'pointer.png'))
+    else:
+        f, e, g = cfg['pointer']
+        pointer(1, f, e, g).save(os.path.join(d, 'pointer.png'))
+        pointer(2, f, e, g).save(os.path.join(d, '2x', 'pointer.png'))
     for f in ('wallpaper.png', 'art.png'):
         if os.path.exists(os.path.join(d, f)):
             os.remove(os.path.join(d, f))
-    if 'tile' in cfg['wallpaper']:
-        wallpaper(key, os.path.join(d, 'wallpaper.png'))
+    if cfg['wallpaper'] and 'tile' in cfg['wallpaper']:
+        (cfg.get('wall_fn') or (lambda p: wallpaper(key, p)))(os.path.join(d, 'wallpaper.png'))
     if cfg.get('art'):
         globals()['art_' + key](os.path.join(d, 'art.png'))
     L = ['# %s: one of Zenith\'s themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them'
@@ -963,7 +967,8 @@ def write(out, key, cfg):
     L += ['# the editor (zenith-edit, docs/d70-zenith.md 30): syntax colours on the field colour, the current line,',
           '# the line numbers'] + ['syntax-%s %s' % (k, v) for k, v in Y.items() if k not in ('line', 'gutter')]
     L += ['editor-line ' + Y['line'], 'editor-gutter ' + Y['gutter'], '']
-    L += ['pointer-hot %d %d' % cfg['hot'], cfg['wallpaper']] + (['wallpaper-art art.png'] if cfg.get('art') else [])
+    L += ['pointer-hot %d %d' % cfg['hot']] + ([cfg['wallpaper']] if cfg['wallpaper'] else []) + \
+        (['wallpaper-art art.png'] if cfg.get('art') else [])
     L += ['', '# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme\'s own colours, each "pal8" line one ramp',
           '# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube']
     L += pal8_lines(key)
@@ -1103,6 +1108,9 @@ def sample(out):
 
 
 def main():
+    import mkwbthemes                   # (D122: the three Workbench themes, drawn in their own file)
+    THEMES.update(mkwbthemes.THEMES)
+    PAL8.update(mkwbthemes.PAL8)
     if len(sys.argv) > 1 and sys.argv[1] == '--sample':     # (the sample theme only: display/zt/sample-themes)
         out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
             __file__))), 'display', 'zt', 'sample-themes')

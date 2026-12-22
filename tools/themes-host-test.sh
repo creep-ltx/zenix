@@ -5,7 +5,7 @@
 # and nothing else's); the theme files' colours keep text readable (WCAG contrast: 4.5 for text, the dim text
 # included, 3 for an inactive title); the 8-bit palette (pal8 lines) holds at most 112 colours and every flat colour
 # a theme draws with exactly; every icon of zt_iconname is there at 16, 32 and 64 pixels; every path of the package
-# fits its 55 bytes.
+# fits its 55 bytes. D122: the Classic font equals what tools/mkclassicfont.py draws.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-themes-host.XXXXXX")
 trap 'rm -rf "$T" "$T-sample"' EXIT
@@ -113,4 +113,11 @@ cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -
     2>"$T/cc.log" || { echo "FAIL the pack test's host build"; cat "$T/cc.log"; exit 1; }
 grep -v miniz "$T/cc.log" | grep -q warning && { echo "FAIL warnings:"; grep -v miniz "$T/cc.log"; exit 1; }
 for d in display/zt/themes/*/; do "$T/zpk-host-test" "${d%/}" || r=1; done
+# D122: the Workbench themes' Classic 8 x 8 face is what tools/mkclassicfont.py draws, and the font reader takes it
+if python3 tools/mkclassicfont.py --check && python3 tools/mkclassicfont.py "$T/font" >/dev/null &&
+    cmp -s "$T/font/classic/8" display/zt/fonts/classic/8; then
+    echo "PASS the Classic font (display/zt/fonts) is what tools/mkclassicfont.py draws"
+else
+    echo "FAIL the Classic font differs from tools/mkclassicfont.py's"; r=1
+fi
 exit $r

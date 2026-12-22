@@ -71,6 +71,11 @@
  *                        by the window manager, their sizes, the panel's colour
  *   lookstyle [TAG]      (D112) the frames' styles in use, the scroll bars' width, the gap, the margin, whether the
  *                        button and the field are drawn from the theme's pictures
+ *   order                (D122) the shown windows front first, by RM_WINS: "ztgallery: order T1|T2|..."
+ *   gadgets TITLE        (D122) a window's frame gadgets (RM_GADGETS), each "ztgallery: gadget TITLE NAME X Y W H"
+ *                        on the screen, then "ztgallery: frame TITLE X Y W H"
+ *   gadclick TITLE NAME [N]  (D122) N clicks (1) in the middle of that gadget
+ *   front TITLE          (D122) any program's window to the front (RM_FRONT, as a click on it)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -215,6 +220,68 @@ static int mw_title(const char *t)
             return i;
     return -1;
 }
+/* D122: another program's window too, by DPY_REMOTE (the test runs as root) */
+static int rwins(struct dpyrwin *rw, int cap)
+{
+    int port = sys_port_find(DPY_PORTNAME);
+    struct umsg m;
+    memset(&m, 0, sizeof m);
+    m.type = DPY_REMOTE;
+    m.a[0] = RM_WINS; m.a[1] = (u32)rw; m.a[2] = (u32)cap;
+    return port >= 0 ? sys_call(port, &m) : -1;
+}
+static int rcall3(u32 op, u32 a1, u32 a2, u32 a3)
+{
+    int port = sys_port_find(DPY_PORTNAME);
+    struct umsg m;
+    memset(&m, 0, sizeof m);
+    m.type = DPY_REMOTE;
+    m.a[0] = op; m.a[1] = a1; m.a[2] = a2; m.a[3] = a3;
+    return port >= 0 ? sys_call(port, &m) : -1;
+}
+static struct dpyrwin rwbuf[32];
+static const struct dpyrwin *rwin(const char *title)   /* a shown window whose title starts with title */
+{
+    int k = rwins(rwbuf, 32);
+    for (int i = 0; i < k && i < 32; i++)
+        if ((rwbuf[i].state & WST_SHOWN) && !strncmp(rwbuf[i].title, title, strlen(title)))
+            return &rwbuf[i];
+    return 0;
+}
+static int gadget_find(const char *title, const char *name, int *x, int *y, int *w, int *h, int say_all)
+{
+    const struct dpyrwin *r = rwin(title);
+    static char b[1024];
+    if (!r)
+        return 0;
+    int n = rcall3(RM_GADGETS, r->id, (u32)b, sizeof b - 1), found = 0;
+    b[n > 0 ? n : 0] = 0;
+    for (char *l = b, *e; *l; l = e) {  /* "KIND\tX\tY\tW\tH\t-\tID\tNAME\t" */
+        e = strchr(l, '\n');
+        if (e) *e++ = 0; else e = l + strlen(l);
+        char *f[8];
+        int c = 0;
+        for (char *q = l; c < 8;) {
+            f[c++] = q;
+            q = strchr(q, '\t');
+            if (!q) break;
+            *q++ = 0;
+        }
+        if (c < 8)
+            continue;
+        int gx = r->fx + atoi(f[1]), gy = r->fy + atoi(f[2]), gw = atoi(f[3]), gh = atoi(f[4]);
+        if (say_all)
+            say("ztgallery: gadget %s %s %d %d %d %d\n", title, f[7], gx, gy, gw, gh);
+        if (name && !strcmp(f[7], name)) {
+            *x = gx; *y = gy; *w = gw; *h = gh;
+            found = 1;
+        }
+    }
+    if (say_all)
+        say("ztgallery: frame %s %d %d %d %d\n", title, r->fx, r->fy, r->fw, r->fh);
+    return found;
+}
+static void command(char *line);
 static void focus(int id)
 {
     dpy_call(DPY_WM_STACK, (unsigned)id, 0, 0, 0);
@@ -1329,6 +1396,31 @@ static void command(char *line)
             focus(mw[i].id);
         settle();
     } else if (!strcmp(w[0], "info")) winfo();
+    else if (!strcmp(w[0], "order")) {         /* D122 */
+        int k = rwins(rwbuf, 32), o = 0;
+        static char b[600];
+        b[0] = 0;
+        for (int i = 0; i < k && i < 32; i++)
+            if ((rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL && o < (int)sizeof b - 48)
+                o += snprintf(b + o, sizeof b - (u32)o, "%s%.40s", o ? "|" : "", rwbuf[i].title);
+        say("ztgallery: order %s\n", b);
+    } else if (!strcmp(w[0], "gadgets") && n >= 2) {
+        int x, y, ww, hh;
+        if (!rwin(w[1])) say("ztgallery: no window %s\n", w[1]);
+        else gadget_find(w[1], 0, &x, &y, &ww, &hh, 1);
+    } else if (!strcmp(w[0], "gadclick") && n >= 3) {
+        int x, y, ww, hh;
+        if (!gadget_find(w[1], w[2], &x, &y, &ww, &hh, 0)) { say("ztgallery: no gadget %s %s\n", w[1], w[2]); return; }
+        char l[48];
+        snprintf(l, sizeof l, "click %d %d %d", x + ww / 2, y + hh / 2, n >= 4 ? atoi(w[3]) : 1);
+        say("ztgallery: gadclick %s %s at %d %d\n", w[1], w[2], x + ww / 2, y + hh / 2);
+        command(l);
+    } else if (!strcmp(w[0], "front") && n >= 2) {
+        const struct dpyrwin *r = rwin(w[1]);
+        if (!r) { say("ztgallery: no window %s\n", w[1]); return; }
+        rcall3(RM_FRONT, r->id, 0, 0);
+        settle();
+    }
     else if (!strcmp(w[0], "hover") && cbtn[1]) {   /* the pointer onto the front window's button */
         struct dpyinfo in;
         dpy_info(cbtn[1]->win->id, &in);

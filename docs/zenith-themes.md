@@ -10,7 +10,8 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
-3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity) and themes installed as packages.
+3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, and WB 1.3, WB 3.x and WB 4.x in
+   the look of the Amiga's Workbench) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -56,8 +57,14 @@ the theme was drawn for).
   repeated or left out, so the title bar can follow the font's size (plain rows: no corners, no line).
 - `corners TOP BOTTOM` - how many pixels of the corners are see-through (rounded corners).
 - `title-centre yes|no`, `title-pad N` - the title's place and its room from the gadgets.
-- `gadget close|min|zoom left|right X` - each gadget's place from that edge; `gadget-y N` - their line.
+- `gadget close|min|zoom|iconify|depth|front|back left|right X` - each gadget's place from that edge (a gadget a
+  theme places is shown; one it draws but does not place a user may still add, `window-gadgets` below); `gadget-y
+  N` - their line; `gadget-gap N` - the room between gadgets when the user orders them (0-16, 2). Iconify puts the
+  window as an icon on the desktop; depth sends it to the back when it is in front, else to the front; front and
+  back do one each (Workbench 1.3's pair). (DESIGN D122)
 - `shadow LEFT TOP RIGHT BOTTOM` - how far the shadow reaches.
+- `size-fixed yes` - the theme's text size is kept on a small screen (640 x 256): for a theme drawn for a bitmap
+  face's size (WB 1.3 and 3.x: Classic 8).
 
 ### 3.4 Pictures
 
@@ -72,7 +79,10 @@ that is not a PNG, is drawn from the theme's colours instead. The names:
   bar) and `border-active.png`, `border-inactive.png` (repeated over the sides and the bottom); drawn inside the
   frame picture's own shape, so round corners stay round;
 - the gadgets `gad-close-n.png`, `gad-close-h.png` (the pointer over it), `gad-close-p.png` (pressed), the same for
-  `min` and `zoom`;
+  `min`, `zoom`, `iconify`, `depth`, `front` and `back`; `gad-size-n.png` (and `-h`, `-p`): the size gadget, drawn
+  in the frame's bottom right corner (right and bottom aligned) and its rectangle the size area (without it the
+  corner's last 12 pixels); it is drawn only over the frame, so the frame's right or bottom border should be as wide
+  as it;
 - the controls: `button-normal`, `button-hover`, `button-pressed`, `button-disabled`, `default`, `default-hover`,
   `default-pressed`, `field`, `field-disabled`, `field-focus`, `list`, `group`, `menu`, `focus`, `check-off`,
   `check-off-hover`, `check-on`, `check-on-hover`, `radio-off`, `radio-off-hover`, `radio-on`, `radio-on-hover`,
@@ -94,12 +104,19 @@ for the built-in themes). Remove `pack.1x` from a copy you change: it belongs to
 
 ### 3.5 The look's lines
 
-A theme may also carry the look's settings (docs/man/zenith.txt lists them) as its own defaults: `spacing`,
+A theme may also carry the look's settings (docs/man/zenith.txt lists them) as its own defaults (`scroll-arrows yes`,
+`window-gadgets` and the rest of D122's too): `spacing`,
 `row-spacing`, `button-style`, `frame-field`, `frame-list`, `frame-group`, `scrollbar-style`, `window-margin`,
 `group-gap`, `panel-height`, `panel-position`, `panel-buttons`, `menu-row`, `title-height`, `colour-ROLE` and the
 backgrounds (`background-window gradient #203040 #607080`, `background-group dither A B`, `pattern FILE`, `picture
 FILE fill|centre|tile`). A user's own line always wins over the theme's. (In a theme, `font-*` lines name the faces
 and `scrollbar N` is a least width in units, as before.)
+
+### 3.6 Suggestions
+
+`suggest LINE`: a setting the theme proposes but never sets itself (behaviour stays the user's), for example
+`suggest panel-menus held` (the Amiga's menus on the right button). Look's Themes page lists the theme in use's
+suggestions and writes them into the settings with "Use its suggestions". (DESIGN D122)
 
 ## 4. Sharing and installing
 

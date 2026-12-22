@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""tools/wbthemes-test.sh's data, scripts and checks (DESIGN D122, docs/d122-workbench-themes.md 4).
+
+    wbthemes-check.py data DIR                    the files the runs use (a text to open, the terminal's script)
+    wbthemes-check.py script THEME gallery|desk W H   ztgallery's script for one run on stdout
+    wbthemes-check.py check OUT SERIAL THEME...   the checks of the serial output (and that the dumps came)
+"""
+import os
+import re
+import sys
+
+CTRL, AMIGA = 0x63, 0x66
+fails = 0
+
+# each theme's gadgets as the theme file places them: name (RM_GADGETS' NAME), x from the frame's left (negative:
+# from its right), y from its top (negative: from its bottom), w, h
+GADGETS = {
+    'wb13': [('close', 0, 1, 20, 9), ('front', -38, 1, 19, 9), ('back', -19, 1, 19, 9), ('size', -16, -9, 16, 9)],
+    'wb3': [('close', 0, 1, 20, 9), ('maximize', -46, 1, 23, 9), ('depth', -23, 1, 23, 9), ('size', -18, -10, 18, 10)],
+    'wb4': [('close', 4, 2, 18, 18), ('iconify', -62, 2, 18, 18), ('maximize', -42, 2, 18, 18),
+            ('depth', -22, 2, 18, 18), ('size', -14, -14, 14, 14)],
+}
+ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)
+
+
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what)
+    fails += 0 if ok else 1
+
+
+def data(d):
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "readme.txt"), "w") as f:
+        f.write("Zenith in the look of the Workbench.\n\nThree themes: WB 1.3, WB 3.x and WB 4.x.\n")
+    with open(os.path.join(d, "t.sh"), "w") as f:
+        f.write("uname -a\nls /usr/share/themes\necho\necho 'Ready.'\nexec /bin/sh\n")
+
+
+def logout():
+    return ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+
+
+def script(theme, what, w, h):
+    s = ["session", "sleep 1500"]
+    if what == "gallery":
+        s += ["gallery", "icons", "shown 4", "sleep 300", "gadgets Controls", "info",
+              "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-gallery.raw" % theme]
+        if theme == "wb13":             # the to-back gadget, then the to-front one
+            s += ["front Controls", "sleep 200", "order", "gadclick Controls back", "sleep 300", "order",
+                  "gadclick Controls front", "sleep 300", "order"]
+        if theme == "wb4":
+            s += ["front Controls", "sleep 200", "order", "gadclick Controls depth", "sleep 300", "order",
+                  "gadclick Controls depth", "sleep 300", "order",
+                  "gadclick Settings iconify", "sleep 500", "order",
+                  "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/wb4-iconified.raw",
+                  "click %d %d 2" % ICON_CLICK, "sleep 500", "order",
+                  "setline window-gadgets |close,depth", "hupsession", "sleep 1800", "gadgets Controls",
+                  "setline window-gadgets theme", "setline panel-menus held", "setline panel-title Test Screen",
+                  "hupsession", "sleep 1800",
+                  "moveto 400 300", "right 1", "sleep 200", "moveto 400 302", "sleep 100", "right 0", "sleep 400",
+                  "setline panel-menus always", "hupsession", "sleep 1200"]
+    else:
+        small = h < 400
+        if small:
+            s += ["run /bin/zenith-files -at 4 16 -size 330 150 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -p 300,110 -c 40 -r 8 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-settings", "sleep 3500",
+                  "run /bin/zenith-edit /root/wb/readme.txt", "sleep 3500"]
+        else:
+            s += ["run /bin/zenith-files -at 16 40 -size 420 280 /usr/share/themes", "sleep 3000",
+                  "run /bin/zenith-term -p 380,300 -c 50 -r 14 -e /bin/sh /root/wb/t.sh", "sleep 3000",
+                  "run /bin/zenith-settings", "sleep 3500",
+                  "run /bin/zenith-edit /root/wb/readme.txt", "sleep 3500"]
+        s += ["key 0x18 0x%02x" % CTRL, "sleep 2500",     # (Ctrl+O: the editor's Open dialog)
+              "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-desk-%dx%d.raw" % (theme, w, h),
+              "key 0x45", "sleep 300", "endall", "sleep 300"]
+    s += logout()
+    return "\n".join(s)
+
+
+def runs(log):
+    """the serial log cut into runs: (theme, what, text)"""
+    out = []
+    parts = re.split(r"wb-run (\S+) (\S+)", log)
+    for i in range(1, len(parts) - 2, 3):
+        out.append((parts[i], parts[i + 1], parts[i + 2]))
+    return out
+
+
+def gadgets_of(text, title="Controls"):
+    """the first 'gadgets' answer: {name: (x, y, w, h)} relative to the frame, and the frame's w, h"""
+    g, frame = {}, None
+    for m in re.finditer(r"ztgallery: gadget %s (\S+) (-?\d+) (-?\d+) (\d+) (\d+)" % title, text):
+        g.setdefault(m.group(1), tuple(int(v) for v in m.groups()[1:]))
+    m = re.search(r"ztgallery: frame %s (-?\d+) (-?\d+) (\d+) (\d+)" % title, text)
+    if m:
+        frame = tuple(int(v) for v in m.groups())
+    return g, frame
+
+
+def checks(out, serial, themes):
+    log = open(serial, errors="replace").read()
+    R = runs(log)
+    check(len(R) == 3 * len(themes), "every run started (%d of %d)" % (len(R), 3 * len(themes)))
+    for th, what, text in R:
+        tag = "%s %s" % (th, what)
+        check(re.search(r"zenith: running, theme %s," % th, text) is not None, "%s: the session runs in the theme" % tag)
+        check("zenith: leaving" in text, "%s: the session ended (Log out)" % tag)
+        check("is damaged" not in text and "pack.1x is for another" not in text, "%s: the theme's pack read" % tag)
+        if what == "gallery":
+            check("ztgallery: icons 43 of 43 found" in text, "%s: every icon found at 16 and 32" % tag)
+            g, fr = gadgets_of(text)
+            ok = fr is not None
+            for name, x, y, w, h in GADGETS[th]:
+                if not ok:
+                    break
+                ex = fr[0] + (x if x >= 0 else fr[2] + x)
+                ey = fr[1] + (y if y >= 0 else fr[3] + y)
+                got = g.get(name)
+                ok = got == (ex, ey, w, h)
+                if not ok:
+                    print("  %s: %s at %s, expected %s" % (tag, name, got, (ex, ey, w, h)))
+            check(ok and len([n for n in g if n not in ("title",)]) == len(GADGETS[th]),
+                  "%s: the frame's gadgets where the theme puts them (%s)" % (tag, ", ".join(sorted(g))))
+            orders = re.findall(r"ztgallery: order (.*)", text)
+            if th == "wb13":
+                check(len(orders) >= 3 and orders[0].startswith("Controls") and orders[1].endswith("Controls") and
+                      orders[2].startswith("Controls"),
+                      "%s: to back sent Controls behind the others, to front brought it back (%s)" % (tag, orders[:3]))
+            if th == "wb4":
+                check(len(orders) >= 3 and orders[0].startswith("Controls") and orders[1].endswith("Controls") and
+                      orders[2].startswith("Controls"),
+                      "%s: depth sent the front window back, then brought it to the front (%s)" % (tag, orders[:3]))
+                m = re.search(r'zenith: icon (\d+) "(\S+)" at (\d+) (\d+) (\d+) (\d+)', text)
+                inside = m is not None and int(m.group(3)) <= ICON_CLICK[0] < int(m.group(3)) + int(m.group(5)) and \
+                    int(m.group(4)) <= ICON_CLICK[1] < int(m.group(4)) + int(m.group(6))
+                check(re.search(r"zenith: window \d+ iconified", text) is not None and len(orders) >= 4 and
+                      "Settings" not in orders[3].split("|") and m is not None,
+                      "%s: iconify hid Settings and put its icon on the desktop (%s)" % (tag, m.group(0) if m else "?"))
+                check(inside and len(orders) >= 5 and "Settings" in orders[4].split("|"),
+                      "%s: a double click on the icon brought Settings back (%s)" % (tag, orders[4] if len(orders) > 4
+                                                                                   else "?"))
+                parts = text.split("ztgallery: frame Controls")
+                g2, fr2 = gadgets_of("ztgallery: frame Controls".join(parts[1:])) if len(parts) > 2 else ({}, None)
+                ok2 = fr2 is not None and set(n for n in g2 if n != "title") == {"close", "depth", "size"} and \
+                    g2["depth"][0] == fr2[0] + fr2[2] - 22 and g2["close"][0] == fr2[0] + fr2[2] - 42
+                check(ok2, "%s: window-gadgets |close,depth: close and depth at the right, iconify and zoom hidden (%s)"
+                      % (tag, g2))
+                sh = re.findall(r"zenith: panel menus (shown|hidden)", text)
+                check("hidden" in sh and sh.index("hidden") + 2 <= len(sh) and
+                      sh[sh.index("hidden") + 1:sh.index("hidden") + 3] == ["shown", "hidden"],
+                      "%s: panel-menus held: the title, the menus while the right button was held, the title again "
+                      "(%s)" % (tag, " ".join(sh)))
+                check(os.path.getsize(os.path.join(out, "wb4-iconified.raw")) > 0
+                      if os.path.exists(os.path.join(out, "wb4-iconified.raw")) else False,
+                      "%s: a screenshot with the icon on the desktop" % tag)
+        p = os.path.join(out, "%s-%s.raw" % (th, what))
+        check(os.path.exists(p) and os.path.getsize(p) > 0, "%s: its screenshot (%s)" % (tag, os.path.basename(p)))
+    return fails
+
+
+def main():
+    a = sys.argv[1:]
+    if a[0] == "data":
+        data(a[1])
+    elif a[0] == "script":
+        print(script(a[1], a[2], int(a[3]), int(a[4])))
+    elif a[0] == "check":
+        sys.exit(1 if checks(a[1], a[2], a[3:]) else 0)
+
+
+if __name__ == "__main__":
+    main()

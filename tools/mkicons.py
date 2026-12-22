@@ -50,6 +50,19 @@ ROLES = {
                      green='#3C8A4A', red='#B3302A', amber='#E8892A', purple='#9A5BB0', pink='#E8892A',
                      teal='#3A9AAA', dark='#1A1A1A', grey='#8E939C', light='#C8CCD2', sky='#8FAAD0', leaf='#3C8A4A',
                      brown='#9A6A3A', metal='#B4B8C0', white='#FFFFFF'),
+    # D122: four colours (blue, white, black, orange), eight (the greys, blue, brown, red), and WB 4.x's soft ones
+    'wb13': dict(folder='#FF8800', back='#0055AA', paper='#FFFFFF', ink='#000022', accent='#FF8800',
+                 green='#0055AA', red='#FF8800', amber='#FF8800', purple='#0055AA', pink='#FF8800',
+                 teal='#0055AA', dark='#000022', grey='#FFFFFF', light='#FFFFFF', sky='#0055AA', leaf='#FFFFFF',
+                 brown='#FF8800', metal='#FFFFFF', white='#FFFFFF'),
+    'wb3': dict(folder='#AA7755', back='#776655', paper='#FFFFFF', ink='#000000', accent='#6688BB',
+                green='#558855', red='#DD4433', amber='#DDAA55', purple='#886699', pink='#DD4433',
+                teal='#6688BB', dark='#555555', grey='#AAAAAA', light='#CCCCCC', sky='#6688BB', leaf='#558855',
+                brown='#AA7755', metal='#AAAAAA', white='#FFFFFF'),
+    'wb4': dict(folder='#5C8BD0', back='#3B6DB4', paper='#FFFFFF', ink='#4A5260', accent='#3B6DB4',
+                green='#3E8E4E', red='#C8423A', amber='#E0A030', purple='#7A50B0', pink='#C8508A',
+                teal='#2A8EA0', dark='#2B3441', grey='#8B95A3', light='#E2E6EC', sky='#9CC0EE', leaf='#4CA060',
+                brown='#B07A40', metal='#C0C8D2', white='#FFFFFF'),
     'undercity': dict(folder='#1FB8A6', back='#14796E', paper='#7D8793', ink='#8B96A3', accent='#1FB8A6',
                       green='#3FB950', red='#E5484D', amber='#D29922', purple='#B072D1', pink='#E0559A',
                       teal='#39C5CF', dark='#2A3038', grey='#5A636E', light='#C9D1D9', sky='#2B8F9E', leaf='#3FB950',
@@ -57,15 +70,20 @@ ROLES = {
 }
 
 
+# D122: the Workbench themes' icons are drawn in an existing style with colours of their own: WB 1.3 and 3.x as
+# Heritage (flat fills, a hard black edge, pixels: in their four and eight colours), WB 4.x as Daylight (soft)
+FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight'}
+
+
 class Icon:
     """one icon at n pixels: shapes on the 32-unit grid drawn SS times larger, styled by the theme, reduced"""
 
     def __init__(self, style, n):
-        self.style, self.n = style, n
+        self.style, self.n = FAMILY.get(style, style), n
         self.small = n <= 16
         self.k = n * SS / 32                    # units -> hi-res pixels
         self.px = SS * max(1, n // 32)          # one screen pixel (two at 64) in hi-res pixels
-        self.col = ROLES[style]
+        self.col = ROLES[style]         # (the theme's own colours, its family's way of drawing)
         self.layers = []                        # (premultiplied h x w x 4 float), back to front
         self.union = Image.new('L', (n * SS, n * SS), 0)
 
@@ -607,7 +625,7 @@ def write_icons(out, style):
         os.makedirs(os.path.join(d, str(n)), exist_ok=True)
         for name in NAMES:
             p = os.path.join(d, str(n), name + '.png')
-            if style == 'heritage' and n == 64:          # pixels doubled, as a 1x picture shown at 2x
+            if FAMILY.get(style, style) == 'heritage' and n == 64:          # pixels doubled, as a 1x picture shown at 2x
                 im = Image.open(os.path.join(d, '32', name + '.png'))
                 im.resize((64, 64), Image.NEAREST).save(p, optimize=True)
             else:
