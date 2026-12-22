@@ -67,7 +67,14 @@ static int fit(int f, const char *s, int room)          /* bytes of s (whole cha
 }
 static void text_fit(int f, int x, int y, int room, unsigned fg, int bg, const char *s)
 {
-    zt_text(win, f, x, y, fg, bg, s, fit(f, s, room));
+    int n = fit(f, s, room), len = (int)strlen(s);
+    if (n < len && room > zt_textw(f, "..", 2)) {  /* (D122: cut with "..", never hard: a wide bitmap face) */
+        n = fit(f, s, room - zt_textw(f, "..", 2));
+        zt_text(win, f, x, y, fg, bg, s, n);
+        zt_text(win, f, x + zt_textw(f, s, n), y, fg, bg, "..", 2);
+        return;
+    }
+    zt_text(win, f, x, y, fg, bg, s, n);
 }
 static int ci_has(const char *hay, const char *needle)  /* case-insensitive substring */
 {
@@ -1415,11 +1422,26 @@ static void layout(void)
     int u = U();
     CTL = zt_th.control;
     SW = W >= 600 ? 34 * u : W >= 480 ? 30 * u : 26 * u;     /* (D108: 168 -> 136 at 14 lines) */
+    int need = 0;                       /* (D122: as wide as the panes' names in this font, at most 2/5 of the window) */
+    for (int p = 0; p < NP; p++) {
+        int tw = zt_textw(ZF_UI, panes[p].name, (int)strlen(panes[p].name));
+        need = tw > need ? tw : need;
+    }
+    need += 7 * u + zt_iconpx(16) + u;
+    if (SW < need) SW = need < W * 2 / 5 ? need : W * 2 / 5;
     CX = SW;
     CW = W - SW;
     SB = zt_th.scrollbar;
     SBH = CTL;
     LW = CW * 2 / 5 < 30 * u ? CW * 2 / 5 : 30 * u;     /* (D108: the label column and the margins 144, 16 -> 120, 12 at 14 lines) */
+    int lneed = 0;                      /* (D122: the labels' room in this font, at most half the content) */
+    for (int i = 0; i < nrows; i++)
+        if (rows[i].kind != RK_HEAD && rows[i].kind != RK_TEXT && rows[i].kind != RK_THEMES) {
+            int tw = zt_textw(ZF_UI, rows[i].label, (int)strlen(rows[i].label));
+            lneed = tw > lneed ? tw : lneed;
+        }
+    lneed += 2 * u;
+    if (LW < lneed) LW = lneed < CW / 2 ? lneed : CW / 2;
     CTW = CW - LW - 6 * u - SB;
     int y = head_h();
     for (int i = 0; i < nrows; i++) {

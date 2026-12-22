@@ -250,19 +250,26 @@ right:;
         if (!z->id || own_win(z->id) || z->ws != cur_ws)
             continue;
         const char *t = z->title[0] ? z->title : "?";
-        int bw = 30 * PU;               /* (panel-buttons fixed: all the widest; fit: as wide as the title, 16-30 steps) */
+        /* (panel-buttons fixed: all the widest; fit: as wide as the title, 16-30 steps; D122: at most 30 steps or 12
+         * of the font's characters, whichever is wider: a wide bitmap face at a small step keeps its words) */
+        int cw = zt_textw(ZF_UI, "n", 1), most = 30 * PU > 12 * cw ? 30 * PU : 12 * cw;
+        int bw = most;
         if (!zt_lk.panel_btn) {
             bw = zt_textw(ZF_UI, t, (int)strlen(t)) + 2 * pad();
-            bw = bw < 16 * PU ? 16 * PU : bw > 30 * PU ? 30 * PU : bw;
+            bw = bw < 16 * PU ? 16 * PU : bw > most ? most : bw;
         }
         if (x + bw > rx)
             break;
-        int cur = z->id == focus_id;
-        int n = fit(ZF_UI, t, (int)strlen(t), bw - 2 * pad());
+        int cur = z->id == focus_id, len = (int)strlen(t), room = bw - 2 * pad(), dots = zt_textw(ZF_UI, "..", 2);
+        int n = fit(ZF_UI, t, len, room);
+        if (n < len && room > dots)     /* (D122: cut with "..", never hard) */
+            n = fit(ZF_UI, t, len, room - dots);
         if (cur)
             zt_part(panel_id, ZP_BUTTON_P, x, oy() + by, bw, bh);
-        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg, cur ? -1 : tbg,
-                t, n);
+        unsigned bc = cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg;
+        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), bc, cur ? -1 : tbg, t, n);
+        if (n < len)
+            zt_text(panel_id, ZF_UI, x + pad() + zt_textw(ZF_UI, t, n), ty(ZF_UI), bc, cur ? -1 : tbg, "..", 2);
         hit(x, x + bw, H_WIN, z->id);
         x += bw + PU;
     }
