@@ -132,7 +132,7 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
 # (zslim.c, D85's page slimming: only pages without scripts, D120)
-NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin zpart
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zdlcore zauth zinflate zpool zset zlogin zpart
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
@@ -323,13 +323,24 @@ $(BUILD)/pkg/list: display/ttf/zenix-symbols.ttf display/ttf/zenix-symbols.LICEN
 # browser's window, keys, settings (zset.c), bookmarks and history (zstore.c without the cookies: ZWEB_REMOTE) over
 # the kit and the C library, no NetSurf; the decoders (zrdec.c) at -O2, the token's proof by user/sha256.c. In the
 # package zenith-web
-NS_RFE_OBJS := $(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o $(NSB)/fe/zset.o $(NSB)/rfe/zrdec.o $(NSB)/rfe/sha256.o
-$(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o: $(NSB)/rfe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sha256.h $(NS)/netsurf.mk
+# (D124, docs/d124-remote-full.md) the seal (zrseal.c over Monocypher's ChaCha20 and Poly1305), downloads, uploads and
+# the clipboard (zrxfer.c over zdlcore.c, zenith-web's own download handling), the sound (zrsnd.c over user/sndlib.c)
+NS_RFE_OBJS := $(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o $(NSB)/fe/zset.o $(NSB)/rfe/zrdec.o $(NSB)/rfe/sha256.o \
+    $(NSB)/rfe/zrseal.o $(NSB)/rfe/zrxfer.o $(NSB)/rfe/zrsnd.o $(NSB)/fe/zdlcore.o $(NSB)/fe/sndlib.o \
+    $(NSB)/rfe/monocypher.o
+$(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o $(NSB)/rfe/zrxfer.o $(NSB)/rfe/zrsnd.o: $(NSB)/rfe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sha256.h \
+    user/sndlib.h $(NS)/zenix/zrint.h $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -DZWEB_REMOTE -c $< -o $@
+	$(CC) $(NS_FE_FLAGS) -DZWEB_REMOTE -I$(NSU) -c $< -o $@
 $(NSB)/rfe/zrdec.o: $(NS)/zenix/zrdec.c $(NS)/zenix/zrdec.h $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -O2 -ffixed-a5 -fno-jump-tables -c $< -o $@
+$(NSB)/rfe/zrseal.o: $(NS)/zenix/zrseal.c $(NS)/zenix/zrint.h crypto/monocypher/monocypher.h user/sha256.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Icrypto/monocypher -Iuser -c $< -o $@
+$(NSB)/rfe/monocypher.o: crypto/monocypher/monocypher.c crypto/monocypher/monocypher.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -O2 -ffixed-a5 -fno-jump-tables -w -c $< -o $@
 $(NSB)/rfe/sha256.o: user/sha256.c user/sha256.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@

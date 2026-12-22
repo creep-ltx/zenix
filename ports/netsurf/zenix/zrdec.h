@@ -8,3 +8,7 @@
 int zr_unruns(const unsigned char *p, unsigned len, unsigned char *out, unsigned n);
 /* coding 2: LZ4's block format (offsets low byte first, within what is decoded) -> 0, -1 broken */
 int zr_unlz4(const unsigned char *p, unsigned len, unsigned char *out, unsigned n);
+/* (D124, docs/d124-remote-full.md 6) S_AUDIO's coding 1, IMA ADPCM: n samples (interleaved when ch is 2) from the
+ * nibbles at p (the low nibble first), each channel's predictor and step index in pred[] and ix[] (carried on), into
+ * 8-bit signed samples (the predictor's high byte) */
+void zr_adpcm(const unsigned char *p, int n, int ch, int pred[2], int ix[2], signed char *out);

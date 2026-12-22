@@ -10,7 +10,8 @@ connects, and lets it go 5 minutes after the last one leaves. It listens on TCP 
 and answers only an Amiga that knows its **token**, a long random password it makes at its first start.
 
 ```
-zenith-render [-listen ADDR:PORT] [-token-file FILE] [-firefox PATH] [-data DIR] [-sessions N] [-private] [-v]
+zenith-render [-listen ADDR:PORT] [-token-file FILE] [-firefox PATH] [-data DIR] [-sessions N] [-private]
+              [-sound auto|off] [-v]
 zenith-render -show-token        the token (made when there is none)
 zenith-render -ping HOST[:PORT]  the round trip to a server, as the browser measures it
 zenith-render -version
@@ -23,6 +24,15 @@ zenith-render -version
   with a random token and mode 600 when missing, its text printed once in the log.
 - `-sessions N`: Amigas served at once (4). `-private`: each session its own cookies, gone when it ends.
 - `-firefox PATH`: Firefox's program, when it is not on PATH or in the usual place.
+- `-sound auto|off` (D124): the pages' sound for the Amigas. `auto` (the default) makes a PulseAudio null sink of the
+  server's own (`zenith-render-PID`; it never becomes the PC's default sink, and is removed when the server ends) and
+  lets Firefox play into it; a session that asks gets what plays there, recorded with `parec`. It needs PulseAudio or
+  PipeWire's pulse server and the tools `pactl` and `parec` (Debian/Ubuntu: `pulseaudio-utils`; Arch: `libpulse`).
+  With no sound server running (a service without a desktop, Docker), a private `pulseaudio` is started if installed.
+  One Amiga hears the sound at a time (the first that asks); `-sessions 1` keeps other sessions' pages from being heard
+  on it. Windows and macOS: silent (not built yet).
+- Downloads (D124) go to `DATA/downloads` while Firefox fetches them and are streamed to the Amiga; files the Amiga
+  sends to a page wait in `DATA/uploads` until its session ends. Both are removed by the server.
 - It refuses to listen beyond 127.0.0.1 without a token.
 
 ## Building it
@@ -70,6 +80,12 @@ The token: set `ZENITH_RENDER_TOKEN` in the stack's environment, or mount a file
 container make one in its volume (`/data`) and read it from the log. The port is 8119. `shm_size: 512m` in the compose
 file matters: Docker's 64 MB default makes Firefox's pages crash.
 
+(D124) The image carries `pulseaudio` for the pages' sound: the server starts a private one inside the container
+(its socket in `/data/pulse`) and nothing needs to be passed from the NAS. **An image built before D124 has no sound
+and refuses downloads: rebuild it** (`docker build` again, then recreate the stack in Portainer). The private
+pulseaudio path has not been run in Docker yet (no Docker on the PC where it was built): if the log says "sound: not
+available", the pages still work, silent.
+
 ## Windows and macOS
 
 Install Firefox, put the program somewhere, and start it (`zenith-render.exe` from a command window, or at login with
@@ -84,11 +100,18 @@ backups). The list is the file `~/.config/zenith-web/render-servers` (mode 600).
 
 ## Safety
 
-- Keep port 8119 inside the home network: no port forwarding on the router. Nothing is encrypted yet (TLS is the next
-  step): the pages, the addresses and what is typed on the Amiga, passwords too, cross the network in the clear.
+- Keep port 8119 inside the home network: no port forwarding on the router. (D124) The link is encrypted with the
+  token (ChaCha20-Poly1305; Zenith Web's setting `render-encrypt`): by default everything the Amiga sends, passwords
+  too, the addresses, files and the clipboard; the pages' pictures and sound too on a fast Amiga (`auto`), not on a
+  68020/030 (encrypting them would cost it more than drawing them). An older server does not encrypt: the Amiga then
+  refuses it (update the server) unless Encryption is Off. Whoever learns the token can read a recording of the link:
+  keep its file private on both sides.
 - The token is never sent: the Amiga proves it knows it (HMAC-SHA256 over a random number). Three wrong proofs from one
   address in a minute make it wait half a minute.
-- Only http: and https: pages are opened (not `file:` or Firefox's own pages); downloads are refused.
+- Only http: and https: pages are opened (not `file:` or Firefox's own pages); a download is passed to the Amiga
+  that asked for it (D124), an older viewer's refused.
 - The server runs a full Firefox for the Amiga: keep Firefox updated (the system's updates; the Docker image rebuilt).
 
 2026-12-20, D119.
+
+2026-12-22, D124: sound, downloads, uploads, the encryption.

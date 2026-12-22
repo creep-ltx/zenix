@@ -129,6 +129,8 @@ func main() {
 	flag.IntVar(&co.scale, "scale", 1, "(-client) the picture at 1/scale of the view")
 	flag.StringVar(&co.download, "save", "", "(-client) the folder downloads are written to")
 	flag.StringVar(&co.upload, "upload", "", "(-client) a file to answer a page's file field with (or drop: script drop X Y)")
+	flag.BoolVar(&co.moving, "moving", false, "(-client) the page animates: the steps begin after 3 s, not when it settles")
+	flag.IntVar(&co.rate, "rate", 5, "(-client) the pictures a second asked at most (0-25)")
 	flag.IntVar(&co.sound, "listen-sound", 0, "(-client) ask for the sound: 1 8-bit, 2 ADPCM; the pieces counted")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: zenith-render [-listen ADDR:PORT] [-token-file FILE] [-firefox PATH] [-data DIR] [-sessions N] [-private] [-v]\n"+

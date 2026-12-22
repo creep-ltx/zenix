@@ -72,6 +72,8 @@ type clientOpts struct {
 	download string // the folder downloads go to
 	upload   string // the file a page's field (or a drop) gets
 	sound    int    // 1 8-bit, 2 ADPCM
+	rate     int    // C_HELLO's update rate
+	moving   bool   // the page never settles (an animation): the steps begin after 3 s
 }
 
 type tclient struct {
@@ -542,7 +544,7 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	}
 	m.u32(32768)
 	m.u16(100)
-	m.u8(5)
+	m.u8(co.rate)
 	m.u8(optDither | optLinks | optFields | optLocal)
 	m.text("en")
 	m.text("zenith-render test client")
@@ -586,9 +588,14 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	o.text(url)
 	t.send(o.done())
 	res := map[string]any{}
-	if err := t.pump(60*time.Second, t.settled); err != nil {
+	first := 60 * time.Second
+	if co.moving {
+		first = 3 * time.Second
+	}
+	if err := t.pump(first, t.settled); err != nil {
 		return fail("%v", err)
 	}
+	f0, at0 := t.frames, len(t.frameAt)
 	res["first_ms"] = time.Since(t0).Milliseconds()
 	res["first_bytes"] = t.bytes
 	res["first_frames"] = t.frames
@@ -755,6 +762,14 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	res["errors"] = t.errors
 	res["frame_bytes"] = t.fbytes
 	res["downloads"] = t.dlDone
+	var lm, fm [][]any
+	for _, l := range t.links {
+		lm = append(lm, []any{l.x, l.y, l.w, l.h, l.url})
+	}
+	for _, f := range t.fields {
+		fm = append(fm, []any{f.id, f.x, f.y, f.w, f.h, f.kind})
+	}
+	res["linkmap"], res["fieldmap"] = lm, fm
 	res["asks"] = t.asks
 	res["sound"] = t.sound
 	res["sound_why"] = t.soundW
@@ -762,8 +777,9 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	res["tone_hz"] = t.toneHz()
 	res["sealed"] = t.seal
 	res["scale"] = t.scale
-	if len(t.frameAt) > 1 { // (the pictures' pace while the page moves: captures per second)
-		res["frames_per_s"] = float64(len(t.frameAt)-1) * 1000 / float64(t.frameAt[len(t.frameAt)-1]-t.frameAt[0]+1)
+	if n := len(t.frameAt) - at0; n > 1 { // (the pictures' pace while the page moves, after the first view)
+		res["frames_per_s"] = float64(n-1) * 1000 / float64(t.frameAt[len(t.frameAt)-1]-t.frameAt[at0]+1)
+		res["frames_after_first"] = t.frames - f0
 	}
 	if out != "" && t.pic != nil {
 		if err := t.writePNG(out); err != nil {

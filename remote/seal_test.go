@@ -3,7 +3,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
+	"math"
+	mrand "math/rand"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -74,5 +79,65 @@ func TestSealMessages(t *testing.T) {
 	b.count++ // out of step
 	if _, err := b.open(s[4], s[5:]); err == nil {
 		t.Fatal("a message out of step opened")
+	}
+}
+
+// ZWR_VECTORS=DIR also writes the seal's and ADPCM's vectors for the viewer's host test (tools/host/zrseal-test.sh):
+// seal.bin: the token (u16 length, bytes), the nonce (16), then messages: u8 direction ('S' the server's, 'C' the
+// client's), u32 the plain message's length, the plain message (length, type, payload), u32 the sealed one's length,
+// the sealed message, as this side seals them; adpcm.bin: u32 n samples (stereo), the nibbles, the 8-bit samples the
+// decoder gives
+func TestSealVectors(t *testing.T) {
+	d := os.Getenv("ZWR_VECTORS")
+	if d == "" {
+		t.Skip("ZWR_VECTORS not set")
+	}
+	tok := "a long random token of the test 0123456789"
+	nonce := []byte("nonce-of-hello!!")
+	sv, cv := &sealer{key: sealKey(tok, 'S', nonce)}, &sealer{key: sealKey(tok, 'C', nonce)}
+	var out []byte
+	out = binary.BigEndian.AppendUint16(out, uint16(len(tok)))
+	out = append(out, tok...)
+	out = append(out, nonce...)
+	rng := mrand.New(mrand.NewSource(5))
+	for i := 0; i < 40; i++ {
+		dir, sl := byte('S'), sv
+		if i%3 == 2 {
+			dir, sl = 'C', cv
+		}
+		m := newMsg(byte(16 + rng.Intn(50)))
+		p := make([]byte, rng.Intn(3000))
+		if i < 4 {
+			p = p[:i] // (empty and tiny payloads)
+		}
+		rng.Read(p)
+		m.bytes(p)
+		plain := m.done()
+		sealed := sl.seal(append([]byte{}, plain...))
+		out = append(out, dir)
+		out = binary.BigEndian.AppendUint32(out, uint32(len(plain)))
+		out = append(out, plain...)
+		out = binary.BigEndian.AppendUint32(out, uint32(len(sealed)))
+		out = append(out, sealed...)
+	}
+	if err := os.WriteFile(filepath.Join(d, "seal.bin"), out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// ADPCM: a sweep and noise, stereo
+	n := 4410 * 2
+	pcm := make([]int16, n)
+	for i := range pcm {
+		pcm[i] = int16(12000*math.Sin(float64(i/2)*float64(i/2)/50000)) + int16(rng.Intn(600)-300)
+	}
+	var st, dst [2]adpcmState
+	nib := adpcmEncode(pcm, 2, &st)
+	dec := adpcmDecode(nib, n, 2, &dst)
+	a := binary.BigEndian.AppendUint32(nil, uint32(n))
+	a = append(a, nib...)
+	for _, v := range dec {
+		a = append(a, byte(int8(v>>8)))
+	}
+	if err := os.WriteFile(filepath.Join(d, "adpcm.bin"), a, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

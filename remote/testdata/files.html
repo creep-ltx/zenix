@@ -6,13 +6,20 @@
 <html><head><meta charset="utf-8"><title>Files test</title>
 <style>
 body { font-family: sans-serif; margin: 16px; background: #fdfdf8; color: #222; }
-#drop { width: 300px; height: 80px; border: 2px dashed #668; text-align: center; line-height: 80px; }
-textarea { width: 300px; height: 40px; }
+h1 { margin: 0; position: absolute; left: 16px; top: 10px; font-size: 26px; }
+#links { position: absolute; left: 16px; top: 60px; margin: 0; }
+#file { position: absolute; left: 16px; top: 110px; }
+#drop { position: absolute; left: 16px; top: 160px; width: 300px; height: 80px; border: 2px dashed #668;
+        text-align: center; line-height: 80px; }
+#sel { position: absolute; left: 16px; top: 260px; margin: 0; }
+#ta { position: absolute; left: 16px; top: 300px; width: 300px; height: 40px; }
+#keys { position: absolute; left: 16px; top: 370px; margin: 0; }
+/* (the places are fixed: tools/render-check.py clicks them) */
 </style></head>
 <body>
 <h1>Files test</h1>
-<p><a id="big" href="big.bin">big.bin</a> &middot; <a id="slow" href="slow.bin">slow.bin</a></p>
-<p>File: <input id="file" type="file"></p>
+<p id="links"><a id="big" href="big.bin">big.bin</a> &middot; <a id="slow" href="slow.bin">slow.bin</a></p>
+<input id="file" type="file">
 <div id="drop">drop here</div>
 <p id="sel">Copy this sentence to the Amiga.</p>
 <textarea id="ta"></textarea>

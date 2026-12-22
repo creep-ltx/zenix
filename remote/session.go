@@ -152,20 +152,26 @@ func (s *session) newTab(url string) error {
 	if s.userCx != "" {
 		p["userContext"] = s.userCx
 	}
-	r, err := s.ff.call("browsingContext.create", p)
-	if err != nil {
-		return err
-	}
 	var c struct{ Context string }
-	json.Unmarshal(r, &c)
+	for try := 0; ; try++ {
+		r, err := s.ff.call("browsingContext.create", p)
+		if err != nil {
+			return err
+		}
+		json.Unmarshal(r, &c)
+		if err = s.setViewport(c.Context); err == nil {
+			break
+		} else if try == 2 || !strings.Contains(err.Error(), "no such frame") {
+			return err
+		}
+		// (a tab made while another session's last tab was closing can be discarded with its window: made again)
+		s.logf("the new tab went at once (%v): made again", err)
+	}
 	s.mu.Lock()
 	s.tabs = append(s.tabs, c.Context)
 	s.cur = len(s.tabs) - 1
 	s.mu.Unlock()
 	s.srv.own(c.Context, s)
-	if err := s.setViewport(c.Context); err != nil {
-		return err
-	}
 	s.enc.reset()
 	s.haveSY = false
 	if url != "" {

@@ -57,8 +57,13 @@ static const struct key K[] = {
     { "render-colours", T_INT, 0, O(render_colours), 2, 256, "auto", "auto" },
     { "render-dither", T_BOOL, 0, O(render_dither), 0, 0, 0, "yes" },
     { "render-zoom", T_INT, 0, O(render_zoom), 30, 300, 0, "100" },
-    { "render-rate", T_INT, 0, O(render_rate), 0, 25, 0, "5" },
+    { "render-rate", T_INT, 0, O(render_rate), 0, 25, 0, "25" },    /* (D124: 25, was 5) */
     { "render-typing", T_ENUM, 0, O(render_typing), 0, 0, "local page", "local" },
+    /* (D124, docs/d124-remote-full.md section 11) */
+    { "render-sound", T_ENUM, 0, O(render_sound), 0, 0, "off pcm adpcm", "pcm" },
+    { "render-volume", T_INT, 0, O(render_volume), 0, 64, 0, "64" },
+    { "render-scale", T_INT, 0, O(render_scale), 1, 4, 0, "1" },
+    { "render-encrypt", T_ENUM, 0, O(render_encrypt), 0, 0, "auto off private all", "auto" },
 };
 #define NK ((int)(sizeof K / sizeof K[0]))
 

@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- zenith-render's web demo test page (DESIGN D124, docs/d124-remote-full.md section 9): a 320 x 160 canvas plasma, a
+     sine scroller under it and a Web Audio tune of its own (a bass and a lead from oscillators, no samples), all
+     moving for as long as the page is open. tools/render-host-test.sh and tools/render-test.sh measure the pictures a
+     second it gives through the render server. Written for Zenix's tests; no third-party demo. -->
+<html><head><meta charset="utf-8"><title>Demo</title>
+<style>
+body { margin: 0; background: #000; color: #fff; font-family: sans-serif; }
+canvas { display: block; margin: 8px; image-rendering: pixelated; }
+</style></head>
+<body>
+<canvas id="plasma" width="320" height="160"></canvas>
+<canvas id="scroll" width="320" height="40"></canvas>
+<script>
+const P = document.getElementById('plasma').getContext('2d');
+const S = document.getElementById('scroll').getContext('2d');
+const img = P.createImageData(320, 160);
+const sinT = new Float32Array(512);
+for (let i = 0; i < 512; i++) sinT[i] = Math.sin(i * Math.PI / 256);
+const pal = [];
+for (let i = 0; i < 256; i++) {
+  const a = i * Math.PI / 128;
+  pal.push([128 + 127 * Math.sin(a), 128 + 127 * Math.sin(a + 2.1), 128 + 127 * Math.sin(a + 4.2)].map(Math.round));
+}
+const text = '   ZENIX ON A RENDER SERVER ... A PLASMA, A SCROLLER AND A TUNE, ALL DRAWN BY FIREFOX ON THE PC ... ';
+let t = 0, frames = 0, t0 = performance.now();
+function draw() {
+  t++;
+  const d = img.data;
+  for (let y = 0; y < 160; y++) {
+    const a = sinT[(y * 3 + t * 2) & 511], b = sinT[(y * 5 - t * 3) & 511];
+    for (let x = 0; x < 320; x++) {
+      const v = (sinT[(x * 2 + t * 4) & 511] + sinT[(x * 3 + y * 2 + t) & 511] + a + b) * 32 + 128;
+      const c = pal[(v + t) & 255], o = (y * 320 + x) * 4;
+      d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+    }
+  }
+  P.putImageData(img, 0, 0);
+  S.fillStyle = '#000'; S.fillRect(0, 0, 320, 40);
+  S.font = 'bold 20px sans-serif'; S.fillStyle = '#ffdd44';
+  const off = (t * 3) % (text.length * 14);
+  for (let i = 0; i < 26; i++) {
+    const k = Math.floor(off / 14) + i, ch = text[k % text.length];
+    S.fillText(ch, i * 14 - off % 14, 26 + 8 * sinT[(k * 20 + t * 6) & 511]);
+  }
+  frames++;
+  const now = performance.now();
+  if (now - t0 > 2000) { document.title = 'Demo ' + Math.round(frames * 1000 / (now - t0)) + ' fps'; frames = 0; t0 = now; }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// the tune: 8 bars of a bass line and a lead, looped
+let ac;
+function tune() {
+  ac = new AudioContext();
+  const g = ac.createGain(); g.gain.value = 0.25; g.connect(ac.destination);
+  const bass = [45, 45, 52, 45, 43, 43, 50, 43, 41, 41, 48, 41, 40, 40, 47, 52];
+  const lead = [69, 0, 72, 74, 76, 0, 74, 72, 71, 0, 72, 74, 72, 71, 69, 0];
+  const hz = n => 440 * Math.pow(2, (n - 69) / 12), step = 0.18;
+  let at = ac.currentTime + 0.1, i = 0;
+  function note(n, when, len, type, vol) {
+    if (!n) return;
+    const o = ac.createOscillator(), e = ac.createGain();
+    o.type = type; o.frequency.value = hz(n);
+    e.gain.setValueAtTime(vol, when); e.gain.exponentialRampToValueAtTime(0.001, when + len);
+    o.connect(e); e.connect(g); o.start(when); o.stop(when + len);
+  }
+  function plan() {
+    while (at < ac.currentTime + 0.5) {
+      note(bass[i % 16], at, step * 1.8, 'square', 0.3);
+      note(lead[(i >> 1) % 16 + (i & 1 ? 0 : 0)], at, step * 0.9, 'triangle', i & 1 ? 0 : 0.5);
+      at += step; i++;
+    }
+  }
+  setInterval(plan, 100);
+}
+try { tune(); } catch (e) {}
+addEventListener('click', () => { if (!ac) tune(); else ac.resume(); });
+</script></body></html>

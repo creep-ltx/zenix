@@ -35,6 +35,11 @@ struct zset {
     int render_dither, render_zoom;     /* photos dithered; the page's zoom on the server, per cent 30-300 */
     int render_rate;                    /* pictures a second at most while a page moves, 0-25 (0: only after input) */
     int render_typing;                  /* 0 fields typed on the Amiga and sent whole, 1 every key sent to the page */
+    /* (D124, docs/d124-remote-full.md section 11) */
+    int render_sound;                   /* 0 off, 1 8-bit, 2 IMA ADPCM */
+    int render_volume;                  /* sndd's volume for it, 0-64 */
+    int render_scale;                   /* the picture at 1/scale of the view, 1-4 */
+    int render_encrypt;                 /* 0 auto (by this Amiga's speed), 1 off, 2 private, 3 all */
 };
 enum { ZR_NATIVE, ZR_SITES, ZR_EVERY };
 
