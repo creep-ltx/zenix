@@ -488,3 +488,13 @@ not the theme's); per-program `@NAME` lines take no theme (kept simple). An olde
 filed under the theme it names at its next write; a hand-written one counts for every theme until then. Settings and
 Look show and change the theme in use's lines; Look's Defaults removes only that theme's. No new numbers; the
 settings file only grows (an older program ignores the new lines). docs/d112-zenith-prefs.md 4.2, docs/man/zenith.txt.
+
+## 2026-12-22: Zenith on the chipset, a study first, D125 (partner)
+
+The partner's yardstick: Workbench 3.x on a stock A1200 (no accelerator, no card) feels responsive for everyday work
+(menus, windows, typing, dragging), though not for drawing many icons; they use 8, at most 16 colours on the
+chipset. A Zenith chipset edition must feel at least as responsive there. Approved: a study, measurements and a
+design note, **not the building of the edition**: how Workbench keeps itself quick (from the manuals, our notes, the
+clean AmigaOS 3.1 study notes and AROS's source), everyday actions timed on the same emulated stock A1200 under
+AmigaOS 3.1, zdesk and Zenith's programs, and a design with options and a recommendation. Written in
+docs/d125-zenith-chipset.md (DESIGN D125); building waits for the partner's answers to its section 10.
