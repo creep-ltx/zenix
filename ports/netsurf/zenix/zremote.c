@@ -313,7 +313,8 @@ static int nmore, show_tab;
 static int send_msg(int type, const unsigned char *p, int n)
 {
     if (fd < 0) return -ENOTCONN;
-    if (zrs_on() && type != C_HELLO && type != C_PING) {    /* (D124: everything after the welcome, sealed) */
+    if (zrs_on() && type != C_HELLO && type != C_PING && (type != C_UPDATA || seal_level & SW_SEALALL)) {
+        /* (D124: everything after the welcome sealed; a file's bytes only with "all": the 68020 seals 10-20 KB/s) */
         const unsigned char *b;
         int len = zrs_seal(type, p, n, &b);
         return len < 0 ? len : write_all(fd, b, len);
@@ -947,6 +948,7 @@ static int handle(int t, const unsigned char *p, int n)
 static void net_read(void)
 {
     if (fd < 0) return;
+    unsigned long long t0 = now_us();
     for (;;) {
         int n = (int)read(fd, rx + rxn, (size_t)(MAXMSG + 5 - rxn));
         if (n < 0 && errno == EAGAIN) break;
@@ -978,7 +980,7 @@ static void net_read(void)
                 }
                 t &= 127;
             } else if (zrs_on() && (seal_level & SW_SEALALL || !(t == S_FRAME || t == S_FILL || t == S_COPY ||
-                                                               t == S_PIXELS || t == S_END || t == S_AUDIO))) {
+                                                               t == S_PIXELS || t == S_END || t == S_AUDIO || t == S_DLDATA))) {
                 zweb_log("an unsealed message (type %d) in a sealed session: the connection dropped", t);
                 zweb_info(ZTI_ERROR, 0, 0, 0, "The link to the render server was tampered with or broken");
                 disconnect();
@@ -995,7 +997,7 @@ static void net_read(void)
             o += 4 + (int)len;
         }
         if (o) { memmove(rx, rx + o, (size_t)(rxn - o)); rxn -= o; }
-        if (n < MAXMSG / 2) break;
+        if (n < MAXMSG / 2 || now_us() - t0 > 60000) break;    /* (D124: the window's events between, under a stream) */
     }
 }
 

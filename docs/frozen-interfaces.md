@@ -1151,7 +1151,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   without it ends the session (never a silent downgrade); a sealed message has its type's top bit set, its payload is
   RFC 8439's ChaCha20-Poly1305 with the 16-byte tag after it, the nonce 4 zero bytes and that direction's count of
   sealed messages (64 bits, big-endian, from 0), the associated data the 5-byte header, the keys HMAC-SHA256(token,
-  "zenith-render seal C" or "S" and S_HELLO's 16-byte nonce). `S_FRAME` grows at its end by `u32` time and `u8` scale,
+  "zenith-render seal C" or "S" and S_HELLO's 16-byte nonce); at "private" `S_FRAME`, `S_FILL`, `S_COPY`, `S_PIXELS`,
+  `S_END`, `S_AUDIO`, `S_DLDATA` and `C_UPDATA` go unsealed, at "all" nothing. `S_FRAME` grows at its end by `u32` time and `u8` scale,
   `S_PIXELS`' second reserved byte is the scale (for a `CF_D124` viewer only). The settings lines `render-sound`
   (`off pcm adpcm`), `render-volume` (0-64), `render-scale` (1-4), `render-encrypt` (`auto off private all`): an older
   browser ignores them. libzt: the xflag `ZWX_OWN` 64 (a canvas the kit never fills), under `__zl_abi_9`.

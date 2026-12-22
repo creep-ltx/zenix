@@ -102,8 +102,8 @@ backups). The list is the file `~/.config/zenith-web/render-servers` (mode 600).
 
 - Keep port 8119 inside the home network: no port forwarding on the router. (D124) The link is encrypted with the
   token (ChaCha20-Poly1305; Zenith Web's setting `render-encrypt`): by default everything the Amiga sends, passwords
-  too, the addresses, files and the clipboard; the pages' pictures and sound too on a fast Amiga (`auto`), not on a
-  68020/030 (encrypting them would cost it more than drawing them). An older server does not encrypt: the Amiga then
+  too, the addresses, the files' names and the clipboard; the pages' pictures and sound and the files' bytes too on
+  a fast Amiga (`auto`), not on a 68020/030 (encrypting them would cost it more than drawing them). An older server does not encrypt: the Amiga then
   refuses it (update the server) unless Encryption is Off. Whoever learns the token can read a recording of the link:
   keep its file private on both sides.
 - The token is never sent: the Amiga proves it knows it (HMAC-SHA256 over a random number). Three wrong proofs from one

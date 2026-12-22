@@ -197,9 +197,10 @@ DESCRIPTION
 
     The link to the server is encrypted (render-encrypt; ChaCha20-
     Poly1305, keyed by the token, which is never sent): private
-    encrypts what you type, passwords too, the addresses, the files
-    and the clipboard, and leaves the pages' pictures and sound in the
-    clear (encrypting them costs a 68020 more than drawing them); all
+    encrypts what you type, passwords too, the addresses, the files'
+    names and the clipboard, and leaves the pages' pictures and sound
+    and the files' bytes in the clear (encrypting them costs a 68020
+    more than drawing them); all
     encrypts everything; auto (the default) is all when this Amiga
     seals fast enough (measured once a session), else private; off
     encrypts nothing. Keep the server on your home network anyway (its

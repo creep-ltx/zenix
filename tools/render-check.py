@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keycodes  # noqa: E402
 
 CTRL, SHIFT = 0x63, 0x60
+CPU = os.environ.get("RT_CPU", "68020")
 W, H = 1024, 640
 FRAME = (39, 48)                        # the first window's frame (browser-check.py's: the same window manager)
 PAGE = (6, 30)                          # the page's top left in the window: the toolbar as zenith-web's
@@ -161,6 +162,8 @@ def filesscript(hp):
     s += key(k("q"), CTRL, 5000)
     s += ["run /bin/sh /root/rt/scale2.sh", "sleep 45000"] + dump("demo2")
     s += key(k("q"), CTRL, 5000)
+    s += ["run /bin/sh /root/rt/adpcm.sh", "sleep 45000"]   # (scale 2 and the sound in ADPCM: a quarter of its bytes)
+    s += key(k("q"), CTRL, 5000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     print("\n".join(ticks(s)))
 
@@ -179,12 +182,12 @@ def filesserial():
 def files_checks(out, log, srv, sha):
     """(D124) the files boot's checks and figures"""
     m = re.search(r"zenith-web-remote: welcome: session \d+, D124 1, sealed (\d)", log)
-    check(bool(m) and m.group(1) == "1", "D124's messages on, the link sealed (private on the emulated 020: %s)" %
-          (m.group(1) if m else "?"))
+    check(bool(m) and m.group(1) in ("1", "2"), "D124's messages on, the link sealed (%s)" %
+          ({"1": "private: the pictures and sound in the clear", "2": "all"}.get(m.group(1), "?") if m else "?"))
     m = re.search(r"the seal runs at (\d+) KB/s here", log)
     if m:
         print("FIGURES the seal (ChaCha20-Poly1305) on the emulated 68020: %s KB/s" % m.group(1))
-    check(re.search(r"session \d+: .*sealed 1", srv) is not None, "the server sealed the session")
+    check(re.search(r"session \d+: .*sealed [12]", srv) is not None, "the server sealed the session")
     check("clipboard: 32 bytes from the page" in log, "Ctrl+C: the page's selection on the Amiga's clipboard")
     check('"pasted:Copy this sentence to the Amiga."' in log, "Ctrl+V: the clipboard pasted into the page")
     check('"keys:a b"' in log, "keys no action has reached the page (a, b)")
@@ -193,18 +196,43 @@ def files_checks(out, log, srv, sha):
     check(sha in log, "the download's bytes are the PC's (sha256)")
     check("upload: done" in log and re.search(r'"file:up\.txt:\d+:\d+"', log) is not None,
           "a file chosen on the Amiga reached the page's file field")
+    # the files page against Firefox's own last picture: the background and the text exact (D124: a palette of more
+    # than 256 colours once made whole tiles a shade off; a few anti-aliased edges may stay)
+    try:
+        from PIL import Image
+        ses = int(re.search(r"zenith-web-remote: welcome: session (\d+)", log).group(1))
+        m = re.search(r"ztgallery: click inside (\d+) (\d+)", log)
+        ix, iy = int(m.group(1)) + PAGE[0], int(m.group(2)) + PAGE[1]
+        ff = Image.open(os.path.join(out, "ff", "session%d-last.png" % ses)).convert("RGB")
+        a = Image.open(os.path.join(out, "rt-file.png")).convert("RGB").crop((ix, iy, ix + ff.size[0], iy + ff.size[1]))
+        pa, pb = a.load(), ff.load()
+        off = sum(1 for y in range(ff.size[1]) for x in range(ff.size[0])
+                  if max(abs(pa[x, y][i] - pb[x, y][i]) for i in range(3)) > 2)
+        check(off < 1000, "the files page is Firefox's own picture but for a few edges (%d pixels off by more than 2)" % off)
+    except Exception as e:
+        check(False, "the files page against Firefox's picture: %s" % e)
     runs = re.findall(r"zenith-web-remote: received (\d+) bytes; shown (\d+) frames in (\d+) ms", log)
     snd = re.findall(r"zenith-web-remote: sound: (\d+) pieces, (\d+) bytes dropped late, (\d+) waits", log)
+    sessions = [int(x) for x in re.findall(r"zenith-web-remote: welcome: session (\d+)", log)]
     if len(runs) >= 3:
-        for name, (b, n, ms) in zip(("demo at scale 1", "demo at scale 2"), runs[1:3]):
-            fps = int(n) * 1000.0 / max(1, int(ms))
-            print("FIGURES %s: %s frames in %s ms = %.2f a second, %s bytes (FS-UAE 68020 at stock speed, an emulator's)"
-                  % (name, n, ms, fps, b))
+        for k, (name, (b, n, ms)) in enumerate(zip(("demo at scale 1", "demo at scale 2",
+                                                    "demo at scale 2, ADPCM sound"), runs[1:4])):
+            # the pace from the server's log: frames from 5 s to 35 s after the first (the screen dump at 45 s and the
+            # quit stall the viewer; the emulator runs at the PC's pace at stock speed)
+            fps = "?"
+            if len(sessions) > k + 1:
+                ts = [sum(int(v) * m for v, m in zip(t.split(":"), (3600, 60, 1))) for t in
+                      re.findall(r"(\d\d:\d\d:\d\d) session %d: frame \d+:" % sessions[k + 1], srv)]
+                if ts:
+                    w = [t for t in ts if ts[0] + 5 <= t < ts[0] + 35]
+                    fps = "%.2f" % (len(w) / 30.0)
+            print("FIGURES %s: %s pictures a second while it runs (frames 5-35 s), %s frames and %s bytes in all "
+                  "(FS-UAE, %s at stock speed, an emulator's)" % (name, fps, n, b, CPU))
         check(int(runs[1][1]) >= 10 and int(runs[2][1]) >= 10, "the demo's pictures kept coming at both scales")
     else:
         check(False, "the demo's runs: %d" % len(runs))
-    check(len(snd) >= 2 and all(int(p) > 50 for p, _, _ in snd[-2:]), "the demo's sound reached sndd (%s)" %
-          ", ".join("%s pieces" % p for p, _, _ in snd))
+    check(len(snd) >= 3 and all(int(p) > 50 for p, _, _ in snd[-3:]), "the demo's sound reached sndd (%s)" %
+          ", ".join("%s pieces, %s bytes dropped" % (p, d) for p, d, _ in snd))
 
 
 def send(t):

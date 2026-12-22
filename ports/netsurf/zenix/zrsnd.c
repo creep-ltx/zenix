@@ -21,7 +21,8 @@
 
 #define RATE 11025
 #define RING (RATE * 2)                 /* one second of stereo bytes */
-#define HALF_MS 200
+#define HALF_MS 500                     /* (two halves: a second in sndd, 22 KB of chip RAM: a whole moving view's decode on
+                                         * a 14 MHz 68020, about 0.75 s, never starves it; 200 ms halves dropped a third) */
 #define LATE_MS 150
 
 static int snd = -1, asked, muted, vol = -1;
@@ -30,6 +31,7 @@ static unsigned head, fill;             /* the ring's first byte, its bytes */
 static unsigned long tail_at;           /* the server's time (ms) just after the ring's last byte */
 static unsigned long long pic_seen;     /* (local us) when a picture was last shown */
 static long pic_lag = -1;               /* a picture's delay (local ms - its capture's server ms), smoothed */
+static long pic_gap = 10000;            /* the time between pictures (ms), smoothed */
 static unsigned long pieces, dropped, waited;
 
 static unsigned long now_ms(void) { return (unsigned long)(zr_now_us() / 1000u); }
@@ -77,19 +79,40 @@ void zrsnd_start(void)
 
 void zrsnd_end(void)
 {
-    if (snd >= 0) snd_close(snd);
+    unsigned gaps = 0;
+    if (snd >= 0) {
+        struct sndinfo si;
+        memset(&si, 0, sizeof si);
+        if (snd_info(&si, snd) >= (int)SNDINFO_D118) gaps = si.late;
+        snd_close(snd);
+    }
     snd = -1;
     head = fill = 0;
     asked = 0;
     pic_lag = -1;
-    if (pieces) zweb_log("sound: %lu pieces, %lu bytes dropped late, %lu waits for the picture", pieces, dropped, waited);
+    pic_gap = 10000;
+    if (pieces) zweb_log("sound: %lu pieces, %lu bytes dropped late, %lu waits for the picture, %u gaps in sndd", pieces,
+                         dropped, waited, gaps);
+    pieces = dropped = waited = 0;
 }
 
-static void put_byte(signed char v)
+/* n bytes into the ring (a full ring: the oldest go): two copies at most, no per-byte arithmetic (a 68020 pays for a
+ * division a byte: a third of the machine at 22 KB a second, FS-UAE 2026-12-22) */
+static void put_bytes(const signed char *v, unsigned n)
 {
-    if (fill >= RING) { head = (head + 1) % RING; fill--; dropped++; }    /* (a full ring: the oldest goes) */
-    ring[(head + fill) % RING] = v;
-    fill++;
+    if (n > RING) { v += n - RING; dropped += n - RING; n = RING; }
+    if (fill + n > RING) {
+        unsigned d = fill + n - RING;
+        head += d; if (head >= RING) head -= RING;
+        fill -= d;
+        dropped += d;
+    }
+    unsigned at = head + fill;
+    if (at >= RING) at -= RING;
+    unsigned run = RING - at < n ? RING - at : n;
+    memcpy(ring + at, v, run);
+    memcpy(ring, v + run, n - run);
+    fill += n;
 }
 
 int zrsnd_message(int t, const unsigned char *p, int n)
@@ -115,7 +138,7 @@ int zrsnd_message(int t, const unsigned char *p, int n)
     pieces++;
     if (coding == 0) {
         if (n - k < frames * 2) return -1;
-        for (int i = 0; i < frames * 2; i++) put_byte((signed char)p[k + i]);
+        put_bytes((const signed char *)p + k, (unsigned)frames * 2);
     } else if (coding == 1) {
         if (n - k < 8 + frames) return -1;
         int pred[2], ix[2];
@@ -128,7 +151,7 @@ int zrsnd_message(int t, const unsigned char *p, int n)
         for (int i = 0; i < frames * 2; i += 256) {     /* (a piece of 40 ms is 882 samples: decoded 256 at a time) */
             int m = frames * 2 - i < 256 ? frames * 2 - i : 256;
             zr_adpcm(p + k + i / 2, m, 2, pred, ix, out);
-            for (int j = 0; j < m; j++) put_byte(out[j]);
+            put_bytes(out, (unsigned)m);
         }
     } else
         return 0;
@@ -142,18 +165,28 @@ void zrsnd_frame(unsigned long at, int shown)
     if (!shown) return;
     unsigned long long t = zr_now_us();
     long lag = (long)(t / 1000u - at);
-    pic_lag = pic_lag < 0 ? lag : (pic_lag * 7 + lag) / 8;
+    if (pic_lag >= 0) {
+        long gap = (long)((t - pic_seen) / 1000u);
+        pic_gap = (pic_gap * 3 + gap) / 4;
+    }
+    pic_lag = pic_lag < 0 ? lag : (pic_lag * 15 + lag) / 16;
     pic_seen = t;
 }
 
 void zrsnd_pump(void)
 {
+    static unsigned long long last;
     if (snd < 0 || !fill) return;
+    unsigned long long t = zr_now_us();
+    if (t - last < 20000 && fill < RING / 2) return;    /* (sndd asked at most every 20 ms: each is a message) */
+    last = t;
     struct sndinfo si;
     memset(&si, 0, sizeof si);
     if (snd_info(&si, snd) < (int)SNDINFO_D118) return;
     unsigned room = si.room * 2;        /* (frames -> bytes) */
-    if (pic_lag >= 0 && zr_now_us() - pic_seen < 2000000u) {
+    /* in step only while pictures come at 3 a second or more: with fewer, a picture's moment is too coarse to follow
+     * and the sound plays at once (the least delay; on a 14 MHz 68020 a whole moving view comes about once a second) */
+    if (pic_lag >= 0 && pic_gap < 330 && zr_now_us() - pic_seen < 1000000u) {
         /* in step with the picture: the ring's first byte's capture time, and when it would be heard */
         unsigned long head_at = tail_at - (unsigned long)fill / 2 * 1000u / RATE;
         long lag = (long)(now_ms() + (unsigned long)si.ahead * 1000u / RATE - head_at);
@@ -161,11 +194,12 @@ void zrsnd_pump(void)
             waited++;
             return;
         }
-        if (lag > pic_lag + LATE_MS) {  /* late: what would be heard too late is dropped */
-            unsigned drop = (unsigned)((lag - pic_lag) * RATE / 1000) * 2;
+        if (lag > pic_lag + LATE_MS) {  /* late: what would be heard too late is dropped (down to 100 ms late) */
+            unsigned drop = (unsigned)((lag - pic_lag - 100) * RATE / 1000) * 2;
             if (drop > fill) drop = fill;
             drop &= ~1u;
-            head = (head + drop) % RING;
+            head += drop;
+            if (head >= RING) head -= RING;
             fill -= drop;
             dropped += drop;
         }
@@ -175,7 +209,8 @@ void zrsnd_pump(void)
     while (n) {
         unsigned run = RING - head < n ? RING - head : n;
         if (snd_write(snd, ring + head, run) < 0) { zrsnd_end(); return; }
-        head = (head + run) % RING;
+        head += run;
+        if (head >= RING) head -= RING;
         fill -= run;
         n -= run;
     }

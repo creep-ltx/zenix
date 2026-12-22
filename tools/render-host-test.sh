@@ -49,7 +49,7 @@ ZENITH_RENDER_TOKEN=$TOK timeout 120 "$T/zenith-render" -client "127.0.0.1:$P2" 
     -ref "$T/dump/session3-last.png" -script "wait 3000;scroll 200;wait 2000" "http://127.0.0.1:$P1/second.html" >"$T/c4.json" 2>"$T/c4.err"
 FILES="http://127.0.0.1:$P1/files.html"
 ZENITH_RENDER_TOKEN=$TOK timeout 150 "$T/zenith-render" -client "127.0.0.1:$P2" -json -size 648x436 -seal private \
-    -save "$T/save" -upload "$T/up.txt" -script "copy;clickfield 0;paste hello zenix;click 500 200;keys a b 0x10006;\
+    -save "$T/save" -upload "$T/up.txt" -ref "$T/dump/session4-last.png" -script "copy;clickfield 0;paste hello zenix;click 500 200;keys a b 0x10006;\
 clicklink big.bin;dlwait 1;clicklink slow.bin;dlwait 2;click 40 122;wait 2000;drop 150 200;wait 2000" "$FILES" \
     >"$T/c5.json" 2>"$T/c5.err"
 for sc in 1 2; do
@@ -130,13 +130,18 @@ try:
           "a file sent to the page's file field (%r)" % (click[0]["title"] if click else None))
     check(st.get("drop", {}).get("title") == "drop:up.txt:%d" % len(up), "a file dropped on the page (%r)" %
           st.get("drop", {}).get("title"))
+    # (the background and the text exact: before D124's palette fix, 13,705 pixels of this page were a shade off; what
+    # is left is a few anti-aliased edges of a rectangle of more than 256 colours)
+    check(f.get("ref_off2", 99999) < 1000 and f.get("shown_tiles", 1) == 0,
+          "the files page Firefox's own picture but for a few edges (%s pixels off by more than 2 levels)" % f.get("ref_off2"))
 except Exception as e:
     check(False, "the files page: %s %s" % (e, open(t + "/c5.err").read()[-300:]))
 for sc in (1, 2):
     try:
         d = json.load(open(t + "/c6-%d.json" % sc))
-        check(d["sealed"] == 2 and d["scale"] == sc and d.get("shown_tiles", 1) == 0 and d.get("ref_tiles", 1) == 0 and
-              d.get("frames_per_s", 0) >= 5,
+        # (a moving page: the client's last frame against what the server says it shows after that frame; Firefox's
+        # own last picture is already a newer one)
+        check(d["sealed"] == 2 and d["scale"] == sc and d.get("shown_tiles", 1) == 0 and d.get("frames_per_s", 0) >= 5,
               "the demo sealed whole at scale %d: %.1f pictures a second on the PC, %d bytes a picture, exactly what the "
               "server says it shows (%s / %s off)" % (sc, d.get("frames_per_s", 0), d["frame_bytes"][-1] if
                                                       d["frame_bytes"] else 0, d.get("shown_bad"), d.get("ref_bad")))

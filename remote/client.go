@@ -77,44 +77,45 @@ type clientOpts struct {
 }
 
 type tclient struct {
-	co      clientOpts
-	sealOut *sealer
-	sealIn  *sealer
-	seal    int
-	scale   int
-	dlFiles map[uint32]*os.File
-	dlNames map[uint32]string
-	dlDone  []map[string]any
-	clip    []string
-	asks    int
-	sound   int // S_SOUND's state
-	soundW  string
-	pieces  int
-	pcm     []int16 // the first second of sound decoded (the tests' frequency)
-	audioAt []uint32
-	adpcm   [2]adpcmState
-	frameAt []uint32
-	c       net.Conn
-	br      *bufio.Reader
-	pic     *picture
-	pens    []uint32
-	links   []tlink
-	fields  []tfield
-	url     string
-	title   string
-	flags   int
-	frames  int
-	bytes   int
-	fbytes  []int
-	copies  int
-	rects   int
-	fills   int
-	inFrame bool
-	fb      int
-	status  string
-	errors  []string
-	dialogs []string
-	lastEnd time.Time
+	co        clientOpts
+	sealOut   *sealer
+	sealIn    *sealer
+	seal      int
+	scale     int
+	dlFiles   map[uint32]*os.File
+	dlNames   map[uint32]string
+	dlDone    []map[string]any
+	clip      []string
+	asks      int
+	sound     int // S_SOUND's state
+	soundW    string
+	pieces    int
+	pcm       []int16 // the first second of sound decoded (the tests' frequency)
+	audioAt   []uint32
+	adpcm     [2]adpcmState
+	frameAt   []uint32
+	lastFrame uint32
+	c         net.Conn
+	br        *bufio.Reader
+	pic       *picture
+	pens      []uint32
+	links     []tlink
+	fields    []tfield
+	url       string
+	title     string
+	flags     int
+	frames    int
+	bytes     int
+	fbytes    []int
+	copies    int
+	rects     int
+	fills     int
+	inFrame   bool
+	fb        int
+	status    string
+	errors    []string
+	dialogs   []string
+	lastEnd   time.Time
 }
 
 type tlink struct {
@@ -127,7 +128,7 @@ type tfield struct {
 }
 
 func (t *tclient) send(b []byte) error {
-	if t.sealOut != nil {
+	if t.sealOut != nil && sealedType(t.seal, b[4]) {
 		b = t.sealOut.seal(b)
 	}
 	_, err := t.c.Write(b)
@@ -277,6 +278,7 @@ func (t *tclient) handle(typ byte, p []byte) error {
 		t.rects++
 	case S_END:
 		id := r.u32()
+		t.lastFrame = id
 		t.inFrame = false
 		t.frames++
 		t.fbytes = append(t.fbytes, t.fb)
@@ -803,7 +805,14 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 		}
 		res["ref_bad"] = bad     // pixels more than a palette's rounding away from Firefox's
 		res["ref_tiles"] = tiles // tiles holding them
-		if sh := strings.TrimSuffix(ref, "-last.png") + "-shown.png"; sh != ref {
+		if exact, _, err := comparePNG(cmp, ref, 2); err == nil {
+			res["ref_off2"] = exact // (D124) pixels more than 2 levels off: a page without photos has none
+		}
+		sh := strings.TrimSuffix(ref, "-last.png") + "-shown.png"
+		if t.lastFrame > 0 { // (the frame this client drew last: a moving page's newest may be on its way)
+			sh = strings.TrimSuffix(ref, "-last.png") + fmt.Sprintf("-frame%d-shown.png", t.lastFrame)
+		}
+		if sh != ref {
 			if bad, tiles, err := comparePNG(cmp, sh, 0); err == nil {
 				res["shown_bad"] = bad // pixels not what the server says the client shows: stale or wrong
 				res["shown_tiles"] = tiles

@@ -155,17 +155,19 @@ func (s *session) newTab(url string) error {
 	var c struct{ Context string }
 	for try := 0; ; try++ {
 		r, err := s.ff.call("browsingContext.create", p)
-		if err != nil {
+		if err == nil {
+			json.Unmarshal(r, &c)
+			if err = s.setViewport(c.Context); err == nil {
+				break
+			}
+		}
+		if try == 4 || !strings.Contains(err.Error(), "no such frame") {
 			return err
 		}
-		json.Unmarshal(r, &c)
-		if err = s.setViewport(c.Context); err == nil {
-			break
-		} else if try == 2 || !strings.Contains(err.Error(), "no such frame") {
-			return err
-		}
-		// (a tab made while another session's last tab was closing can be discarded with its window: made again)
-		s.logf("the new tab went at once (%v): made again", err)
+		// (a tab made while another session's tab is closing (Firefox makes it beside the closing one) can fail or be
+		// discarded with it: made again, a moment later)
+		s.logf("the new tab failed (%v): made again", err)
+		time.Sleep(100 * time.Millisecond)
 	}
 	s.mu.Lock()
 	s.tabs = append(s.tabs, c.Context)
@@ -267,7 +269,7 @@ func (s *session) run() {
 					return
 				}
 				t &^= sealedBit
-			} else if s.sealIn != nil {
+			} else if s.sealIn != nil && sealedType(s.seal, t) {
 				log.Printf("session %d: an unsealed message (type %d) in a sealed session: the connection is closed", s.id, t)
 				return
 			}

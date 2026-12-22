@@ -26,11 +26,11 @@ Firefox's answers (Firefox 160 on the PC), *measured* name their test, the rest 
   the last picture, up to 25 pictures a second, only the changed parts sent; a slow Amiga simply shows fewer pictures
   and is never behind. A half-resolution mode (`render-scale 2`: a quarter of the bytes and of the decoding, each
   pixel drawn twice as wide and tall by the display server) and fewer colours make it faster.
-- **Encryption.** On by default (`render-encrypt private`): everything the Amiga sends (typed text, passwords, the
-  addresses, clicks, uploads) and every text and file the server sends (addresses, titles, link and field maps,
-  downloads, the clipboard) is encrypted with ChaCha20-Poly1305; only the page's pixels and sound travel in the
-  clear, because encrypting them would cost a stock 68020 more time than drawing them. `render-encrypt all` encrypts
-  those too (for a fast Amiga), `off` none.
+- **Encryption.** On by default (`render-encrypt auto`): everything the Amiga sends (typed text, passwords, the
+  addresses, clicks) and every text the server sends (addresses, titles, link and field maps, the clipboard, the files'
+  names) is encrypted with ChaCha20-Poly1305; on a 68020 or 68030 the pages' pixels, sound and the files' bytes travel
+  in the clear, because encrypting them would cost it more time than drawing them; on a fast Amiga (measured) they are
+  encrypted too. `render-encrypt private`, `all` or `off` choose by hand.
 - **Clipboard.** Ctrl+C copies the page's selected text to the Amiga's clipboard; Ctrl+V pastes the Amiga's
   clipboard into the page (or into the field typed on the Amiga).
 - **Keys.** Every key a page could want reaches it: letters and keys on a page without a text field (games, demos),
@@ -208,16 +208,23 @@ the token instead, as TLS 1.3's PSK-only mode does:
   and the count of sealed messages already sent that way (`u64`, big-endian, from 0); the associated data is the
   5-byte header (the length and the type with its top bit). A wrong tag, a count out of step or a sealed message in an
   unsealed session ends the connection.
-- **What is sealed:** with `private`, every message the client sends after `S_WELCOME`, and every server message but
-  `S_FRAME`, `S_FILL`, `S_COPY`, `S_PIXELS`, `S_END` and `S_AUDIO`; with `all`, every message after `S_WELCOME` both
-  ways. Each side refuses an unsealed message where a sealed one is due.
+- **What is sealed:** with `private`, every message after `S_WELCOME` both ways but the bulk: `S_FRAME`, `S_FILL`,
+  `S_COPY`, `S_PIXELS`, `S_END`, `S_AUDIO`, and a file's bytes (`S_DLDATA`, `C_UPDATA`; the file's name and address
+  are sealed); with `all`, every message after `S_WELCOME` both ways. Each side refuses an unsealed message where a
+  sealed one is due. (Revision 2: in the first build the files' bytes were sealed too: a 512 KB download came at 13
+  KB/s on the emulated 020, the seal's own speed.)
+- **The nonce never repeats:** the keys are new with every connection (made from `S_HELLO`'s 16 bytes from the
+  server's cryptographic random source; the server refuses the connection if that source fails), each direction has
+  its own key, and a direction's count only grows (64 bits: no session comes near it), so no key ever meets the
+  same 12-byte nonce twice.
 - **What it does not give:** forward secrecy (whoever later learns the token can read a recording of the link: the
   token is a long random secret in a mode-600 file on both sides, as an SSH key is), and with `private` the pictures
-  and sound can be seen or changed by someone on the network (never the typed text, the passwords, the addresses or
-  the files). Said in the guide and the Rendering tab.
+  and sound and the files' bytes can be seen or changed by someone on the network (never the typed text, the
+  passwords, the addresses, the files' names or the clipboard). Said in the guide and the Rendering tab.
 - **Its cost on the Amiga:** ChaCha20-Poly1305 runs at 16 KB/s on the emulated 020 (D21, FS-UAE): `private` seals
-  only a few hundred bytes an action plus downloads and uploads, `all` would add about 1.7 s to a 27 KB first view on a
-  stock 020 (the reason `private` is the default). Section 12 has the measured figures.
+  only a few hundred bytes an action, `all` would add about 1.7 s to a 27 KB first view on a stock 020. The default
+  (`auto`, the main session 2026-12-22) measures the seal once a session (50 ms of sealing) and takes `all` at 300 KB/s
+  or more (a 68040, a 68060, the PiStorm), else `private`. Section 14 has the measured figures.
 
 ## 9. Animation
 
@@ -262,7 +269,7 @@ the token instead, as TLS 1.3's PSK-only mode does:
 | `render-sound` | `off`, `pcm`, `adpcm` | `pcm` | the page's sound, 8-bit (22 KB/s) or ADPCM (5.5 KB/s) |
 | `render-volume` | 0-64 | `64` | sndd's volume for it |
 | `render-scale` | 1-4 | `1` | the picture at 1/scale of the view's pixels (faster animation) |
-| `render-encrypt` | `off`, `private`, `all` | `private` | section 8 |
+| `render-encrypt` | `auto`, `off`, `private`, `all` | `auto` | section 8 (`auto`: `all` when this Amiga seals 300 KB/s or more) |
 | `render-rate` | 0-25 | `25` (was 5) | section 9 |
 
 The options window's Rendering tab gets the four new choices.

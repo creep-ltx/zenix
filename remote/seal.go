@@ -291,8 +291,8 @@ func sealedType(level int, t byte) bool {
 		return false
 	}
 	switch t {
-	case S_FRAME, S_FILL, S_COPY, S_PIXELS, S_END, S_AUDIO:
-		return false
+	case S_FRAME, S_FILL, S_COPY, S_PIXELS, S_END, S_AUDIO, S_DLDATA, C_UPDATA:
+		return false // (the bulk: a file's bytes sealed would run at the 68020's 10-20 KB/s; their names are sealed)
 	}
 	return true
 }

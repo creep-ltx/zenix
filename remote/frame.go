@@ -325,7 +325,20 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 			}
 		}
 	} else {
-		pal = medianCut(hist, e.maxCol)
+		// (D124) the most frequent colours exactly (a page's background, its text: a flat area must never come out a
+		// shade off, nor dithered), the rest of the palette by median cut over the others (a photo's)
+		pal = exactColours(hist, e.maxCol/4)
+		exact := make(map[uint32]byte, len(pal))
+		for i, c := range pal {
+			exact[c] = byte(i)
+		}
+		rest := make(map[uint32]int, len(hist))
+		for c, k := range hist {
+			if _, ok := exact[c]; !ok {
+				rest[c] = k
+			}
+		}
+		pal = append(pal, medianCut(rest, e.maxCol-len(pal))...)
 		near := make([]int16, 32768)
 		for i := range near {
 			near[i] = -1
@@ -338,6 +351,10 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 			o := (r.y+y)*n.w + r.x
 			for x := 0; x < r.w; x++ {
 				c := n.px[o+x]
+				if i, ok := exact[c]; ok {
+					idx[y*r.w+x] = i
+					continue
+				}
 				if amp > 0 {
 					c = bayerShift(c, r.x+x, r.y+y, amp)
 				}
@@ -439,6 +456,24 @@ func (e *encoder) nearestPen(c uint32) int {
 }
 
 // medianCut reduces a histogram to at most n colours (each box's mean, weighted by count).
+// exactColours: the n most frequent colours of hist (the most pixels first; ties by colour, for a stable palette)
+func exactColours(hist map[uint32]int, n int) []uint32 {
+	all := make([]uint32, 0, len(hist))
+	for c := range hist {
+		all = append(all, c)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if hist[all[i]] != hist[all[j]] {
+			return hist[all[i]] > hist[all[j]]
+		}
+		return all[i] < all[j]
+	})
+	if len(all) > n {
+		all = all[:n]
+	}
+	return all
+}
+
 func medianCut(hist map[uint32]int, n int) []uint32 {
 	type cc struct {
 		c uint32

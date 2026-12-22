@@ -691,9 +691,9 @@ static void rs_read(void)
     /* (the list's first line says plainly what crosses the network in the clear, the partner's condition, 2026-12-20;
      * D124: by the setting render-encrypt) */
     static const char *const enc[] = {
-        "Encrypted; a fast Amiga also the pages' pictures and sound, a 68020/030 not (Encryption: Auto)",
+        "Encrypted; pictures, sound and files too on a fast Amiga, not a 68020/030 (Encryption: Auto)",
         "Not encrypted: what you type, passwords too, crosses your network in the clear (Encryption: Off)",
-        "Encrypted, but the pages' pictures and sound cross in the clear (Encryption: Private)",
+        "Encrypted, but the pages' pictures, sound and files' bytes are clear (Encryption: Private)",
         "Everything encrypted, pictures and sound too: slower on a 68020/030 (Encryption: All)" };
     snprintf(rs_text, sizeof rs_text, "%s", rs_open ? "The list can be read by others: Add or Remove makes it private" :
              enc[S.render_encrypt >= 0 && S.render_encrypt < 4 ? S.render_encrypt : 0]);
