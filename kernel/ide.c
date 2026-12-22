@@ -111,6 +111,21 @@ static u32 ms_ticks(u32 ms)
     return ms * (eclock_hz / 1000);
 }
 
+/* Two beam lines pass (at most 1 ms on the E-clock; 64-128 us), before the last block of a write of several: FS-UAE
+ * 3.2's Gayle IDE takes a block that is not the last at once but ends it (BSY off, DRQ on) at the next scanline, and the
+ * last one in its I/O thread; a 68040 that sent the last block within that scanline had that stale end race the
+ * thread's own, and the drive stayed busy for ever (status d0: writes lost, the disk "full", the run hung; tools/
+ * browser-jsstart-test.sh's 040 boot, 2026-12-22). Once a command, not a sector: a 64 KB write waits 0.1 ms more */
+__attribute__((noinline, optimize("Os"))) static void ide_two_lines(void)
+{
+    u32 t0 = hr_time(), lim = ms_ticks(1), v = VPOSL >> 8 & 0x1FF;
+    for (int k = 0; k < 2 && (u32)(hr_time() - t0) < lim;) {
+        u32 w = VPOSL >> 8 & 0x1FF;
+        if (w != v)
+            v = w, k++;
+    }
+}
+
 /* Wait until (status & mask) == want with BSY clear, at most ms milliseconds. ERR counts only once BSY is clear (I4),
  * and not at all with ST_ERR in mask (an error of the command before, which the next command clears).
  * 0, or -1 with what it waited for on the log. */
@@ -454,6 +469,8 @@ static int ide_cmd(u32 lba, u32 n, u16 *p, u8 cmd)
         irq_restore(sv);
     }
     for (u32 k = 0; k < n; k++) {
+        if (write && k && k == n - 1)
+            ide_two_lines();
         if (ide_wait(ST_BSY | ST_DRQ, ST_DRQ, T_BUSY_MS, write ? "the drive to take data" : "data from the drive")) {
             kprintf("ide: %s of %u sectors at %u failed at sector %u\n", write ? "write" : "read", n, lba, k);
             goto out;

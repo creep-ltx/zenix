@@ -99,7 +99,11 @@ it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisio
   must read the same from the cylinder-low register (ATA: a busy drive answers its status from every register); DRDY
   must keep 0x55 and 0xAA written to cylinder-low; status 0 is a drive still starting (some show 0 for about 9 s,
   hand-off note) and gets up to 10 s, BSY up to 30 s, with a line on the log saying what it waits for. Every wait is
-  timed on the E-clock (`hr_time`); ERR is believed only once BSY is clear (ATA). Before IDENTIFY one READ SECTORS of
+  timed on the E-clock (`hr_time`); ERR is believed only once BSY is clear (ATA). Before the last block of a write of
+  several sectors the driver lets two beam lines pass (64-128 us, at most 1 ms, once a command): FS-UAE 3.2's Gayle
+  IDE ends a block that is not the last at the next scanline but the last one in its I/O thread, and an emulated 68040
+  that sent the last block within that scanline had the two race: the drive stayed busy for ever (status d0), writes
+  were lost (2026-12-22). Before IDENTIFY one READ SECTORS of
   sector 0 (its data dropped) starts the drive's transfer from a command of Zenix's own: FS-UAE 3.2's IDE does not
   reset its buffer offset for IDENTIFY, so after AmigaOS's last command - a READ of several sectors when zenixboot's
   last read was a kernel file of whole 512-byte blocks - IDENTIFY gave a stale sector (`tools/update-test.sh zfsroot`
