@@ -34,7 +34,19 @@ built on the Amiga's own hardware (blitter, Copper, planar screens). Not Linux, 
 9. **AmigaOS speed:** messages pass pointers, no copies; one address space; the blitter and Copper do the
    drawing; chip and fast RAM are separate pools.
 
+## Now (2026-12-22)
+
+All seven blocks of the plan are built (FS-UAE; much also on the partner's PiStorm A1200). Since December: the
+desktop's browser (NetSurf + QuickJS, JavaScript loaded on demand D120, external rendering D119), Zenith's look and
+per-program settings (D112), time server and daylight saving (D121), the Workbench 1.3 / 3.x / 4.x themes (D122).
+
+Before 1.0: the partner's hardware session (the 1260: memory protection, data cache, speed; CD; graphics cards), a full
+audit, then the partner's yes. Not finished: ZINE guest mode (D57), the debugger loaded on demand; paused: the demo
+rounds and the demo floppies. Smaller open items and found bugs are fixed next, as always. docs/decisions.md is the
+record; the sections below are history.
+
 ## Now (2026-12-06)
+
 
 Done since November: screen-mode settings (D62), the PiStorm display driver (D63), one-command one-restart updates (D22 amendment 3), colour (D64), native graphics-card drivers for the consoles and the desktop (D65). Release 2026120601.
 
@@ -245,6 +257,11 @@ DESIGN.md D9).
 
 ## Open questions
 
+- **The reference machine (partner, 2026-12-22):** Zenix should feel quick, responsive and work really well on a
+  68030 at 50 MHz with 16 MB for as long as possible: a goal, not a hard limit (it depends on the features). The base
+  system stays fast everywhere; the desktop on top is lean, in a chipset (AGA) and an RTG form. Each release is measured
+  on an emulated 030/50 with 16 MB (boot, desktop start, a window, the terminal, a web page) and regressions flagged;
+  real-machine figures when there is one. The floor below stays as it is.
 - **Minimum requirements: not decided (owner, 2026-10-24).** The owner sets them later, depending on how much Zenix
   grows. What is true today: the kernel refuses a 68000/68010 (the code needs a 68020+); everything boots and passes the
   matrix on a stock 68EC020 with 2 MB chip RAM and no fast RAM, and on 1 MB chip-only with two login sessions (one before the shell memory fix of 2026-10-25). Until the
