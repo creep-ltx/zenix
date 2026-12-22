@@ -63,6 +63,8 @@ the theme was drawn for).
   window as an icon on the desktop; depth sends it to the back when it is in front, else to the front; front and
   back do one each (Workbench 1.3's pair). (DESIGN D122)
 - `shadow LEFT TOP RIGHT BOTTOM` - how far the shadow reaches.
+- `title-textbg yes` - the window's title drawn on its own fill of the title bar's colour (`title-active`,
+  `title-inactive`), for a patterned bar (WB 1.3's stripes).
 - `size-fixed yes` - the theme's text size is kept on a small screen (640 x 256): for a theme drawn for a bitmap
   face's size (WB 1.3 and 3.x: Classic 8).
 

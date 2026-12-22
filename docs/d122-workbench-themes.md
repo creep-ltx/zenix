@@ -123,8 +123,8 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 |---|---|---|---|
 | Folder, name | `wb13`, "WB 1.3" | `wb3`, "WB 3.x" | `wb4`, "WB 4.x" |
 | Colours | 4: blue `#0055AA`, white, black, orange `#FF8800` (and a light blue-grey for dim text: none of the four reaches 4.5 contrast on blue) | 8: greys `#AAAAAA` family, black, white, blue `#6688BB`, and four more of our own choosing | soft greys and blues with gradients |
-| Frame | 1-pixel white and black lines, filled title bar (active white with stripes of our own, inactive blue) | 3D bevels, active title blue, inactive grey | gradient title bar, rounded gadgets, a soft one-pixel bevel |
-| Gadgets | close left; to front, to back right; size bottom right | close left; zoom, depth right; size | close left; iconify, zoom, depth right; size |
+| Frame | a white outline, white title bars, the active one with two dotted blue stripes (the title on its own white, `title-textbg`) | 3D bevels, active title and borders blue, inactive grey | a 24-line gradient title bar (blue, darker at the top; inactive light grey), round top corners, a dark outline, the title centred |
+| Gadgets | on the bar's white between blue lines: close (a square with a dot) left; to front (an outlined square behind a filled one), to back right; size bottom right | an etched line apart from the title, black outline glyphs: close a small white box, zoom a frame with a white box in its corner, depth a grey box behind a white one; size a white triangle | no box: glyphs of squares with a dark outline and a light shaded fill (close, iconify, zoom, depth), a light patch under the pointer; size a shaded triangle |
 | Widgets | flat 1-pixel edges, orange for the default | bevelled raised/sunken, ridge string fields | soft gradients, rounded |
 | Font | Classic 8 | Classic 8 | Go |
 | Pointer | a red/black/white arrow of our own (4 colours) | a red-ish arrow, its own shape | a soft dark arrow with a light edge |
@@ -159,6 +159,10 @@ bar drawn). The themes are files on disk in the `zenith` package (measured in se
   12; the kit's file chooser keeps its list within a third of the screen (at 640 x 256 its Name field and buttons
   were off the screen); `tools/zenith-install.sh` grows a test image with under 12 MB free before the themes (the six
   themes no longer fit the 20 MB build image: debugfs failed quietly and `/lib/libzt.1` was missing).
+- After the partner's look at the first screenshots: the gadgets, the title bars and the borders drawn again after
+  studying screenshots of Workbench 1.3, 3.1 and AmigaOS 4.1 (their proportions, shapes and colours; our own pixels,
+  nothing traced or copied); `DS2_TEXTBG` and `title-textbg` added for 1.3's striped bar; a wide bitmap face's texts
+  in Settings and the panel sized to the font or cut with "..".
 - Stage 2: the three themes by tools/mkwbthemes.py (imported by tools/mkthemes.py; the older three unchanged byte for
   byte), the Classic face by tools/mkclassicfont.py. WB 1.3 needed a fifth colour, a light blue-grey for dim text: no
   pen of the four reaches 4.5 contrast on its blue.

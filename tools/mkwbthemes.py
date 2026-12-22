@@ -71,54 +71,59 @@ B13, W13, K13, O13 = '#0055AA', '#FFFFFF', '#000022', '#FF8800'
 def wb13(s):
     t = Theme('wb13', s)
     B, W, K, O = B13, W13, K13, O13
-    # the frame: left 2, title 11, right 16 (the size gadget's column), bottom 2; a white outline, the active title
-    # bar white (the inactive one blue), a black rule under the title and inside the right column
+    # the frame: left 2, title 11, right 16 (the size gadget's column), bottom 2; a white outline; the title bar white,
+    # the active one with two dotted blue stripes along it (the title itself on its own white: title-textbg)
     for act in (1, 0):
         p = PX(19, 14, B)
         p.frame(0, 0, 19, 14, W)
-        p.r(1, 1, 18, 10, W if act else B)
-        if act:                         # (a fine rule a row under its top and over its foot: the bar framed)
-            p.r(1, 1, 18, 2, W)
-        p.r(1, 10, 18, 11, K)           # the rule under the title bar
+        p.r(1, 1, 18, 10, W)
+        if act:
+            for y in (3, 4, 6, 7):      # (two stripes of a fine dither, each two rows)
+                for x in range(1, 18):
+                    if (x + y) % 2 == 0:
+                        p.p(x, y, B)
         p.r(-16, 11, -15, 13, W)        # the right column's edge (the size gadget's column)
         put(t, s, 'frame-active' if act else 'frame-inactive', p, (2, 11, 16, 2))
-    # gadgets 9 high on the title bar (gadget-y 1): close at the left, to-front and to-back at the right; each on the
-    # window's blue, its edge black; under the pointer orange, pressed the colours turned round (black and orange)
+    # gadgets 9 high on the title bar (gadget-y 1), on its white, a blue line at each side: close (a blue square with a
+    # dark dot) at the left; to front (an outlined square behind a filled one) and to back (a filled one behind an
+    # outlined one) at the right. Under the pointer orange, pressed the colours turned round
     def gad(name, wd, glyph):
         for st in ('n', 'h', 'p'):
-            bg, ink, ink2 = {'n': (B, W, K), 'h': (O, W, K), 'p': (K, O, W)}[st]
+            bg, ink, fill = {'n': (W, B, K), 'h': (O, B, K), 'p': (K, O, W)}[st]
             p = PX(wd, 9, bg)
-            p.r(0, 0, 1, 9, K)
-            p.r(-1, 0, 0, 9, K)
-            glyph(p, wd, ink, ink2, bg)
+            p.r(0, 0, 1, 9, B)
+            p.r(-1, 0, 0, 9, B)
+            glyph(p, wd, ink, fill, bg)
             put(t, s, 'gad-%s-%s' % (name, st), p)
 
-    def g_close(p, wd, ink, ink2, bg):  # a small white square with a dark middle
-        x = wd // 2 - 3
-        p.r(x, 2, x + 6, 7, ink)
-        p.r(x + 2, 4, x + 4, 5, ink2)
+    def g_close(p, wd, ink, fill, bg):  # a square outline with a dark dot
+        x = wd // 2 - 4
+        p.frame(x, 1, x + 8, 8, ink)
+        p.r(x + 3, 3, x + 5, 6, fill)
 
-    def g_front(p, wd, ink, ink2, bg):  # two squares overlapping, the front one filled
-        p.frame(4, 1, 12, 6, ink2)
-        p.r(8, 3, 15, 8, ink)
-        p.frame(8, 3, 15, 8, ink2)
+    def g_front(p, wd, ink, fill, bg):  # an outlined square behind, a filled one in front
+        x = wd // 2 - 7
+        p.frame(x, 1, x + 9, 6, ink)
+        p.r(x + 5, 3, x + 14, 8, fill)
 
-    def g_back(p, wd, ink, ink2, bg):   # the back one filled, the front one only its outline
-        p.r(4, 1, 12, 6, ink)
-        p.frame(4, 1, 12, 6, ink2)
-        p.r(9, 4, 14, 7, bg)
-        p.frame(8, 3, 15, 8, ink2)
+    def g_back(p, wd, ink, fill, bg):   # a filled square behind, an outlined one in front
+        x = wd // 2 - 7
+        p.r(x, 1, x + 9, 6, fill)
+        p.r(x + 5, 3, x + 14, 8, bg)
+        p.frame(x + 5, 3, x + 14, 8, ink)
 
-    def g_zoom(p, wd, ink, ink2, bg):   # (not shown by the theme: a user may add it) a square with a small one in it
-        p.frame(4, 1, 14, 8, ink)
-        p.r(5, 2, 9, 5, ink)
+    def g_zoom(p, wd, ink, fill, bg):   # (not placed by the theme: a user may add it) a square with a small one
+        x = wd // 2 - 6
+        p.frame(x, 1, x + 12, 8, ink)
+        p.r(x + 1, 2, x + 5, 5, fill)
 
-    def g_iconify(p, wd, ink, ink2, bg):    # (not shown by the theme) a dot at the bottom left of a square
-        p.frame(4, 1, 14, 8, ink)
-        p.r(5, 5, 8, 7, ink)
+    def g_iconify(p, wd, ink, fill, bg):    # (not placed) a small filled square at the bottom left of a square
+        x = wd // 2 - 6
+        p.frame(x, 1, x + 12, 8, ink)
+        p.r(x + 1, 5, x + 5, 7, fill)
 
-    def g_min(p, wd, ink, ink2, bg):    # (not shown by the theme) a bar at the bottom
-        p.r(5, 6, 13, 8, ink)
+    def g_min(p, wd, ink, fill, bg):    # (not placed) a bar at the bottom
+        p.r(wd // 2 - 4, 6, wd // 2 + 4, 8, fill)
     gad('close', 20, g_close)
     gad('front', 19, g_front)
     gad('back', 19, g_back)
@@ -126,16 +131,13 @@ def wb13(s):
     gad('iconify', 19, g_iconify)
     gad('min', 19, g_min)
     gad('depth', 19, g_front)           # (the depth toggle, for a user's gadget line: drawn as to-front)
-    # the size gadget: the right column's bottom 9 rows, a corner of two lines
+    # the size gadget: the right column's bottom 9 rows, white, a blue edge, two small squares (a corner growing)
     for st in ('n', 'h', 'p'):
-        bg, ink = {'n': (B, W), 'h': (O, W), 'p': (K, O)}[st]
+        bg, ink, fill = {'n': (W, B, K), 'h': (O, B, K), 'p': (K, O, W)}[st]
         p = PX(16, 9, bg)
-        p.r(0, 0, 1, 9, K)
-        p.r(0, 0, 16, 1, K)
-        p.r(-1, 0, 0, 9, W)
-        p.r(0, -1, 16, 0, W)
+        p.frame(0, 0, 16, 9, B)
         p.frame(4, 2, 12, 7, ink)
-        p.r(4, 2, 8, 5, ink)
+        p.r(4, 2, 8, 5, fill)
         put(t, s, 'gad-size-%s' % st, p)
 
     # controls: single-pixel outlines on the blue, as Workbench 1.3 drew its gadgets
@@ -236,76 +238,84 @@ def wb3(s):
         p.r(3, 10, 4, 13, K)            # left of it
         p.r(-18, 10, -17, 13, W)        # right of it
         put(t, s, 'frame-active' if act else 'frame-inactive', p, (4, 11, 18, 2))
-    # gadgets 9 high (gadget-y 1) on the title bar's own colour (see-through inside their edges): close at the left;
-    # zoom and depth at the right; iconify and the others drawn for a user's gadget line
-    def gad(name, wd, glyph):
+    # gadgets 9 high (gadget-y 1) on the title bar's own colour, see-through: an etched line (dark, then light)
+    # parts each from the title (at the close gadget's right, at the left of the others); the glyphs black outlines:
+    # close a small white box, zoom a frame with a small white box in its corner, depth two overlapping boxes (the
+    # back one grey, the front one white). Pressed: the inside darker, the glyph a pixel down and right
+    def gad(name, wd, glyph, left=False):
         for st in ('n', 'p'):
             p = PX(wd, 9)
-            up = st == 'n'
-            if not up:
-                p.r(1, 1, wd - 1, 8, DG, 0.55)  # (pressed: darker inside)
-            p.frame(0, 0, wd, 9, W if up else K, K if up else W)
-            glyph(p, wd, 0 if up else 1)
+            o = 0 if st == 'n' else 1
+            if o:
+                p.r(0, 0, wd, 9, DG, 0.5)
+            if left:
+                p.r(-2, 0, -1, 9, K)
+                p.r(-1, 0, 0, 9, W)
+            else:
+                p.r(0, 0, 1, 9, K)
+                p.r(1, 0, 2, 9, W)
+            glyph(p, wd, o)
             put(t, s, 'gad-%s-%s' % (name, st), p)
 
-    def g_close(p, wd, o):              # a small raised square
+    def box(p, x0, y0, x1, y1, fill):
+        if fill:
+            p.r(x0, y0, x1, y1, fill)
+        p.frame(x0, y0, x1, y1, K)
+
+    def g_close(p, wd, o):
         x = wd // 2 - 3 + o
-        p.r(x, 2 + o, x + 6, 7 + o, LG)
-        p.frame(x, 2 + o, x + 6, 7 + o, K)
+        box(p, x, 2 + o, x + 5, 7 + o, W)
 
-    def g_zoom(p, wd, o):               # a frame with a smaller filled box in its corner
+    def g_zoom(p, wd, o):
         x = wd // 2 - 6 + o
-        p.frame(x, 1 + o, x + 12, 8 + o, K)
-        p.r(x + 1, 2 + o, x + 6, 5 + o, W)
-        p.frame(x, 1 + o, x + 7, 6 + o, K)
+        box(p, x, 1 + o, x + 13, 8 + o, None)
+        box(p, x, 1 + o, x + 6, 5 + o, W)
 
-    def g_depth(p, wd, o):              # two boxes, the front one white
+    def g_depth(p, wd, o):
         x = wd // 2 - 7 + o
-        p.r(x + 1, 2 + o, x + 9, 6 + o, DG)
-        p.frame(x, 1 + o, x + 10, 7 + o, K)
-        p.r(x + 5, 3 + o, x + 14, 8 + o, W)
-        p.frame(x + 5, 3 + o, x + 14, 8 + o, K)
-
-    def g_iconify(p, wd, o):            # a frame with a small box at its bottom left
-        x = wd // 2 - 6 + o
-        p.frame(x, 1 + o, x + 12, 8 + o, K)
-        p.r(x + 1, 5 + o, x + 5, 7 + o, W)
-        p.frame(x, 4 + o, x + 6, 8 + o, K)
-
-    def g_min(p, wd, o):
-        x = wd // 2 - 5 + o
-        p.r(x, 5 + o, x + 10, 7 + o, W)
-        p.frame(x, 5 + o, x + 10, 8 + o, K)
+        box(p, x, 1 + o, x + 10, 6 + o, G)
+        box(p, x + 5, 3 + o, x + 15, 8 + o, W)
 
     def g_front(p, wd, o):
         x = wd // 2 - 7 + o
-        p.frame(x, 1 + o, x + 10, 7 + o, K)
-        p.r(x + 5, 3 + o, x + 14, 8 + o, W)
-        p.frame(x + 5, 3 + o, x + 14, 8 + o, K)
+        box(p, x, 1 + o, x + 10, 6 + o, None)
+        box(p, x + 5, 3 + o, x + 15, 8 + o, W)
 
     def g_back(p, wd, o):
         x = wd // 2 - 7 + o
-        p.r(x, 1 + o, x + 10, 7 + o, W)
-        p.frame(x, 1 + o, x + 10, 7 + o, K)
-        p.frame(x + 5, 3 + o, x + 14, 8 + o, K)
-    gad('close', 20, g_close)
+        box(p, x + 5, 3 + o, x + 15, 8 + o, None)
+        box(p, x, 1 + o, x + 10, 6 + o, W)
+
+    def g_iconify(p, wd, o):
+        x = wd // 2 - 6 + o
+        box(p, x, 1 + o, x + 13, 8 + o, None)
+        box(p, x, 4 + o, x + 6, 8 + o, W)
+
+    def g_min(p, wd, o):
+        x = wd // 2 - 5 + o
+        box(p, x, 5 + o, x + 11, 8 + o, W)
+    gad('close', 20, g_close, left=True)
     gad('zoom', 23, g_zoom)
     gad('depth', 23, g_depth)
     gad('iconify', 23, g_iconify)
     gad('min', 23, g_min)
     gad('front', 23, g_front)
     gad('back', 23, g_back)
-    # the size gadget: 18 x 10 in the right column's foot, raised, a corner glyph
+    # the size gadget: 18 x 10 in the right column's foot, raised; a white right triangle, its long side rising
+    tri, fill = [], []                  # (7 rows: the long side two pixels a row, from the bottom left up)
+    for y in range(7):
+        hx = 12 - 2 * y
+        tri.append(''.join('#' if x == 12 or y == 6 or x in (hx, hx + 1) else '.' for x in range(13)))
+        fill.append(''.join('#' if hx + 1 < x < 12 and y < 6 else '.' for x in range(13)))
     for st in ('n', 'p'):
         up = st == 'n'
         p = PX(18, 10)
         if not up:
-            p.r(1, 1, 17, 9, DG, 0.55)
+            p.r(1, 1, 17, 9, DG, 0.5)
         p.frame(0, 0, 18, 10, W if up else K, K if up else W)
         o = 0 if up else 1
-        p.frame(5 + o, 2 + o, 13 + o, 8 + o, K)
-        p.r(6 + o, 3 + o, 9 + o, 5 + o, W)
-        p.frame(5 + o, 2 + o, 10 + o, 6 + o, K)
+        p.bits(3 + o, 1 + o, fill, W)
+        p.bits(3 + o, 1 + o, tri, K)
         put(t, s, 'gad-size-%s' % st, p)
 
     # controls: grey with one-pixel bevels; string fields in a ridge (a raised edge round a sunken one)
@@ -396,69 +406,77 @@ def wb3(s):
 
 
 # ================================================================================================== WB 4.x
-F4 = dict(desktop='#6B7E9C', window='#DADDE2', field='#F6F7F9', text='#15191E', dim='#50565F', accent='#3B6DB4',
-          accent_text='#FFFFFF', select='#A9C2E6', select_text='#0E1420', border='#7D8693', ta0='#86A3CF',
-          ta1='#4C6EA4', ti0='#E2E5EA', ti1='#B5BBC5', ttext_a='#FFFFFF', ttext_i='#3E444D', panel='#CDD2D9')
+F4 = dict(desktop='#5D7FA8', window='#DCDCDC', field='#FAFAFA', text='#101010', dim='#4E4E4E', accent='#3B6DB4',
+          accent_text='#FFFFFF', select='#A9C2E6', select_text='#0E1420', border='#8A8A8A', ta0='#4F79BD',
+          ta1='#7FA2D8', ti0='#F1F1F1', ti1='#D9D9D9', ttext_a='#000000', ttext_i='#3A3A3A', panel='#E6E6E6')
 
 
 def wb4(s):
     t = Theme('wb4', s)
     S = lambda v: v * s                         # noqa: E731
     D = F4
-    # the frame: a gradient title bar 22 high with softly rounded top corners (3), the sides 4, the right column 14
-    # (the size gadget), a dark edge and a light line inside it
+    # the frame: a title bar 24 high, a gradient (the active one blue, darker at its top; the inactive one light
+    # grey), its top corners rounded (5); borders 6 (the right one 12: the size gadget's) in the bar's colour, a dark
+    # outline round it all and a dark line round the inside, a light line just inside the outline
     for act in (1, 0):
-        w, h = S(4 + 9 + 14), S(22 + 5 + 4)
+        w, h = S(6 + 9 + 12), S(24 + 5 + 6)
         p = Pic(w, h)
-        body = rr(w, h, 0, 0, w, h + S(4), S(4)) * rect(w, h, 0, 0, w, h) + rect(w, h, 0, h - S(6), w, h)
-        body = np.clip(body, 0, 1)
-        paint_grad(p, body * rect(w, h, 0, 0, w, S(22)), vgrad(w, h, D['ta0'] if act else D['ti0'],
-                                                               D['ta1'] if act else D['ti1'], 0, S(22)))
-        side = '#5F7DAE' if act else '#BDC2CA'
-        p.paint(body * rect(w, h, 0, S(22), w, h), side)
-        p.paint(body * rect(w, h, s, s, w - s, S(2)), '#FFFFFF', 0.45)     # the light line under the top edge
-        p.paint(ring(w, h, 0, 0, w, h + S(4), S(4), s) * rect(w, h, 0, 0, w, h) +
-                rect(w, h, 0, h - s, w, h), '#26344A' if act else '#7A818C')
-        p.paint(rect(w, h, S(4) - s, S(22) - s, w - S(14) + s, S(22)), '#26344A' if act else '#8A919C', 0.8)
-        t.part('frame-active' if act else 'frame-inactive', p, (S(4), S(22), S(14), S(4)))
-    # gadgets 18 x 18 (gadget-y 2): rounded, a light gradient, a dark edge, a dark glyph; lighter under the pointer,
-    # darker pressed. Close at the left; iconify, zoom and depth at the right
-    def glyph(p, w, h, g, col):
+        shp = np.clip(rr(w, h, 0, 0, w, h + S(6), S(5)) * rect(w, h, 0, 0, w, h) + rect(w, h, 0, h - S(8), w, h), 0, 1)
+        top, bot = ('#4F79BD', '#A8C3EA') if act else ('#F1F1F1', '#CDCDCD')
+        paint_grad(p, shp * rect(w, h, 0, 0, w, S(24)), vgrad(w, h, top, bot, 0, S(24)))
+        paint_grad(p, shp * rect(w, h, 0, S(24), w, h), vgrad(w, h, '#7FA2D8' if act else '#D9D9D9',
+                                                             '#6C91CC' if act else '#CFCFCF', S(24), h))
+        p.paint(shp * rect(w, h, s, s, w - s, S(2)), '#FFFFFF', 0.55)          # (the light line under the top)
+        edge = np.clip(shp - np.clip(rr(w, h, s, s, w - s, h + S(6), S(4)) * rect(w, h, 0, 0, w, h - s), 0, 1), 0, 1)
+        p.paint(edge, '#1E3560' if act else '#8C8C8C')
+        p.paint(rect(w, h, S(6) - s, S(24) - s, w - S(12) + s, h - S(6) + s) -
+                rect(w, h, S(6), S(24), w - S(12), h - S(6)), '#2B4A80' if act else '#9C9C9C')
+        t.part('frame-active' if act else 'frame-inactive', p, (S(6), S(24), S(12), S(6)))
+    # gadgets 18 x 18 (gadget-y 3): no box, a glyph of squares with a dark outline and a light, softly shaded fill;
+    # under the pointer a faint light patch behind it, pressed a faint dark one. Close at the left; iconify, zoom and
+    # depth at the right
+    INK = '#2C3340'
+
+    def sq(p, w, h, x0, y0, x1, y1, fill=True, alpha=1.0):
+        body = rr(w, h, S(x0), S(y0), S(x1), S(y1), 0.8 * s)
+        if fill:
+            paint_grad(p, body, vgrad(w, h, '#FCFCFC', '#C6CBD3', int(S(y0)), int(S(y1))), alpha)
+        p.paint(ring(w, h, S(x0), S(y0), S(x1), S(y1), 0.8 * s, 1.4 * s), INK)
+
+    def glyph(p, w, h, g):
         if g == 'close':
-            p.paint(lines(w, h, [[(S(6), S(6)), (S(12), S(12))], [(S(12), S(6)), (S(6), S(12))]], 1.8 * s), col)
+            sq(p, w, h, 4.5, 4.5, 13.5, 13.5)
         elif g == 'zoom':
-            p.paint(ring(w, h, S(5), S(5), S(13), S(13), S(1), 1.5 * s), col)
-            p.paint(rect(w, h, S(5), S(5), S(13), S(7)), col)
-        elif g == 'depth':
-            p.paint(ring(w, h, S(4), S(4), S(11), S(10), S(1), 1.4 * s), col, 0.8)
-            p.paint(rr(w, h, S(7), S(8), S(14), S(14), S(1)), col)
-        elif g == 'front':
-            p.paint(ring(w, h, S(4), S(4), S(11), S(10), S(1), 1.4 * s), col, 0.8)
-            p.paint(rr(w, h, S(7), S(8), S(14), S(14), S(1)), col)
+            sq(p, w, h, 2.5, 2.5, 15.5, 15.5)
+            sq(p, w, h, 2.5, 2.5, 9.5, 9.5)
+        elif g in ('depth', 'front'):
+            sq(p, w, h, 2.5, 2.5, 11.5, 11.5, False)
+            sq(p, w, h, 6.5, 6.5, 15.5, 15.5, True, 0.85)
         elif g == 'back':
-            p.paint(rr(w, h, S(4), S(4), S(11), S(10), S(1)), col)
-            p.paint(ring(w, h, S(7), S(8), S(14), S(14), S(1), 1.4 * s), col, 0.8)
+            sq(p, w, h, 6.5, 6.5, 15.5, 15.5, False)
+            sq(p, w, h, 2.5, 2.5, 11.5, 11.5, True, 0.85)
         elif g == 'iconify':
-            p.paint(ring(w, h, S(4), S(4), S(14), S(14), S(1), 1.4 * s), col, 0.6)
-            p.paint(rr(w, h, S(4), S(9), S(9), S(14), S(1)), col)
+            sq(p, w, h, 2.5, 2.5, 15.5, 15.5, False)
+            sq(p, w, h, 2.5, 9.5, 9.5, 15.5)
         elif g == 'min':
-            p.paint(rect(w, h, S(5), S(11), S(13), S(13)), col)
-    for g in ('close', 'iconify', 'zoom', 'depth', 'min', 'front', 'back', 'size'):
-        for st, top, bot, ink in (('n', '#FBFCFD', '#D3D9E2', '#2B3441'), ('h', '#FFFFFF', '#E6ECF5', '#1A4A8F'),
-                                  ('p', '#B8C2D0', '#D2D9E3', '#111820')):
-            w = h = S(18 if g != 'size' else 14)
+            sq(p, w, h, 3.5, 11.5, 14.5, 15.5)
+    for g in ('close', 'iconify', 'zoom', 'depth', 'min', 'front', 'back'):
+        for st in ('n', 'h', 'p'):
+            w = h = S(18)
             p = Pic(w, h)
-            body = rr(w, h, 0, 0, w, h, S(4))
-            paint_grad(p, body, vgrad(w, h, top, bot))
-            p.paint(ring(w, h, 0, 0, w, h, S(4), s), '#3A4658')
-            if g == 'size':             # (square, in the corner: its top and left edge only)
-                p.a[...] = 0
-                paint_grad(p, rect(w, h, 0, 0, w, h), vgrad(w, h, top, bot))
-                p.paint(rect(w, h, 0, 0, w, s) + rect(w, h, 0, s, s, h), '#3A4658')
-                p.paint(poly(w, h, [(S(12), S(3)), (S(12), S(12)), (S(3), S(12))]), ink, 0.9)
-            else:
-                glyph(p, w, h, g, ink)
+            if st != 'n':
+                p.paint(rr(w, h, 0, 0, w, h, S(4)), '#FFFFFF' if st == 'h' else '#1E3560', 0.35 if st == 'h' else 0.25)
+            glyph(p, w, h, g)
             t.part('gad-%s-%s' % (g, st), p)
+    # the size gadget: 12 x 12 in the right border's foot, a right triangle (its long side rising), outlined
+    for st in ('n', 'h', 'p'):
+        w = h = S(12)
+        p = Pic(w, h)
+        tri = poly(w, h, [(S(1.5), S(10.5)), (S(10.5), S(10.5)), (S(10.5), S(1.5))])
+        inner = poly(w, h, [(S(3.6), S(9.4)), (S(9.4), S(9.4)), (S(9.4), S(3.6))])
+        paint_grad(p, tri, vgrad(w, h, '#FFFFFF' if st != 'p' else '#C0C6D0', '#B8BFCA' if st != 'h' else '#DCE2EA'))
+        p.paint(np.clip(tri - inner, 0, 1), INK)
+        t.part('gad-size-%s' % st, p)
 
     # controls: soft gradients, radius 3, a darker foot to the edge
     def control(name, top, bot, edge, r=3, h=20, shade=True, size_w=None):
@@ -614,12 +632,12 @@ THEMES = {
     'wb13': dict(fn=wb13, title='WB 1.3', dark='no', gamma=10, colours=dict(
         desktop=B13, window=B13, text=W13, **{'text-dim': '#BCD4F0'}, accent=O13,
         **{'accent-text': K13, 'select-text': K13, 'field-text': W13, 'panel-text': B13, 'title-active': W13,
-           'title-inactive': B13, 'title-text': B13, 'title-text-inactive': W13},
+           'title-inactive': W13, 'title-text': B13, 'title-text-inactive': B13},
         select=O13, field=B13, border=K13, panel=W13, danger=O13, ok=W13, warn=O13, shadow=K13, group=B13),
         metrics=['radius 0', 'border 1', 'scrollbar 3',
                  'frame 2 11 16 2', 'title 11', 'corners 0 0', 'title-centre no', 'title-pad 4',
                  'gadget close left 1', 'gadget front right 38', 'gadget back right 19', 'gadget-y 1',
-                 'gadget-gap 0', 'title-band 2 8',
+                 'gadget-gap 0', 'title-band 2 8', 'title-textbg yes',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 11', 'panel-height 11', 'menu-row 10',
                  '', '# suggested, never set by the theme: zenith-look\'s Themes page writes them on a click',
@@ -662,13 +680,13 @@ THEMES = {
            'panel-text': F4['text'], 'title-active': F4['ta1'], 'title-inactive': F4['ti1'],
            'title-text': F4['ttext_a'], 'title-text-inactive': F4['ttext_i']},
         select=F4['select'], field=F4['field'], border=F4['border'], panel=F4['panel'], danger='#C8423A',
-        ok='#3E8E4E', warn='#D08A1E', shadow='#1A2333', group='#E3E6EA'),
+        ok='#3E8E4E', warn='#D08A1E', shadow='#1A2333', group='#E4E4E4'),
         metrics=['radius 3', 'border 1',
-                 'frame 4 22 14 4', 'title 22', 'corners 4 0', 'title-centre no', 'title-pad 6',
-                 'gadget close left 4', 'gadget depth right 22', 'gadget zoom right 42', 'gadget iconify right 62',
-                 'gadget-y 2', 'gadget-gap 2', 'title-band 5 17',
+                 'frame 6 24 12 6', 'title 24', 'corners 5 0', 'title-centre yes', 'title-pad 6',
+                 'gadget close left 6', 'gadget depth right 22', 'gadget zoom right 42', 'gadget iconify right 62',
+                 'gadget-y 3', 'gadget-gap 2', 'title-band 6 18',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
-                 'scroll-arrows yes', 'title-height 22', 'background-panel gradient #E4E7EC #BCC3CD'],
+                 'scroll-arrows yes', 'title-height 24', 'background-panel gradient #F6F6F6 #D6D6D6'],
         fonts=['font-ui go 13', 'font-bold go-medium 13', 'font-title go-medium 13', 'font-mono go-mono 13',
                'font-small go 11', 'font-head go-medium 17', 'font-italic go-italic 13'],
         term=dict(palette=['#1B2230', '#E0605A', '#6CC070', '#E8C25A', '#6C9BE0', '#C282D8', '#5CC0CC', '#D8DDE4',
@@ -678,7 +696,7 @@ THEMES = {
                     preproc='#B0352C', special='#1E7480', add='#2E7A3E', delete='#B0352C', line='#EAF0F8',
                     gutter='#8B95A3'),
         pointer=('#1B2230', '#FFFFFF', '#1A2333'), hot=(2, 2),
-        wallpaper='wallpaper gradient #4E6488 #8496B4 #C4CCD8',
+        wallpaper='wallpaper gradient #4A6890 #8FA8C6 #C4CCD8',
         classic=[F4['window'], '#000000', '#FFFFFF', F4['accent'], '#8B95A3', '#B5BBC5', '#6B7E9C', '#FFFFFF',
                  F4['window'], '#C8423A', '#3E8E4E', '#D08A1E', F4['select'], '#7A3A9A', '#1E7480', '#15191E']),
 }
@@ -687,9 +705,9 @@ PAL8 = {
     'wb13': (8, [([B13, W13], 120), ([K13, O13], 120), ([B13, '#BCD4F0'], 200)]),
     'wb3': (10, [(['#000000', '#383838', '#555555', '#777777', '#8C8C8C', '#999999', '#A6A6A6', '#AAAAAA', '#B8B8B8', '#CCCCCC',
                    '#FFFFFF'], 200), ([BL3, '#334488', '#223388'], 200), ([BR3, RD3, '#992211', '#336633'], 200)]),
-    'wb4': (18, [(['#0E1420', '#11151A', '#15191E', '#3A4658', '#3E444D', '#50565F', '#6B727C', '#7D8693', '#8B95A3', '#B5BBC5', '#CDD2D9', '#D3D9E2', '#DADDE2', '#E3E6EA', '#F6F7F9', '#FFFFFF'],
-                  24), (['#24477A', '#3B6DB4', '#6E95D2', '#A9C2E6', '#E6EBF2'], 20),
-                 (['#4E6488', '#8496B4', '#C4CCD8'], 14), (['#4C6EA4', '#86A3CF'], 14),
-                 (['#E2E5EA', '#B5BBC5'], 16), (['#FFFFFF', '#C8423A'], 50), (['#FFFFFF', '#3E8E4E'], 60),
-                 (['#FFFFFF', '#D08A1E'], 60)]),
+    'wb4': (18, [(['#000000', '#0E1420', '#101010', '#2C3340', '#3A3A3A', '#4E4E4E', '#6E6E6E', '#8A8A8A', '#9C9C9C',
+                   '#B8B8B8', '#CDCDCD', '#D9D9D9', '#DCDCDC', '#E4E4E4', '#E6E6E6', '#F1F1F1', '#FAFAFA', '#FFFFFF'], 24),
+                 (['#1E3560', '#24477A', '#3B6DB4', '#4F79BD', '#7FA2D8', '#A9C2E6', '#E6EBF2'], 20),
+                 (['#4A6890', '#5D7FA8', '#8FA8C6', '#C4CCD8'], 14),
+                 (['#FFFFFF', '#C8423A'], 50), (['#FFFFFF', '#3E8E4E'], 60), (['#FFFFFF', '#D08A1E'], 60)]),
 }

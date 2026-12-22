@@ -573,7 +573,7 @@ static int band_y0, band_y1, band_dh;
 /* D122 (docs/d122-workbench-themes.md 3.3): the theme's iconify and depth gadgets' places (as gadx, 0 none), the room
  * between gadgets laid out by window-gadgets, and that line's gadgets (xg_n LK_NONE: none), as last read, for the
  * publisher (its pictures are read there only: no struct zt_theme part, D74) */
-static u8 xg_x[4], xg_gap, xg_ord[XG_N];
+static u8 xg_x[4], xg_gap, xg_ord[XG_N], xg_textbg;    /* (xg_textbg: "title-textbg yes", DS2_TEXTBG) */
 static signed char xg_n = LK_NONE;
 static struct lookbg bgspec[ZTBG_N];    /* (D112 step 7) the global background lines as last read, for the publisher */
 static u16 bgpub[ZTBG_N];               /* the pictures this publisher named */
@@ -698,6 +698,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
     }
     memset(t, 0, sizeof *t);
     memset(xg_x, 0, sizeof xg_x);       /* (D122) */
+    xg_textbg = 0;
     xg_gap = 2;
     xg_n = LK_NONE;
     t->q = (u8)(q == 3 || q == 4 ? q : 2);
@@ -864,6 +865,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             if (px && x > 0 && x < 128)
                 *px = (u8)(!strcmp(w[2], "right") ? 128 + x : x);
         } else if (!strcmp(w[0], "size-fixed")) sizefix = !strcmp(w[1], "yes");
+        else if (!strcmp(w[0], "title-textbg")) xg_textbg = !strcmp(w[1], "yes");
         else if (!strcmp(w[0], "gadget-gap")) xg_gap = (u8)(v >= 0 && v <= 16 ? v : 2); else if (!strncmp(w[0], "font-", 5) && c == 3) {
             static const char *const fr[ZF_N] = { "ui", "bold", "title", "mono", "small", "head", "italic" };
             for (int i = 0; i < ZF_N; i++)
@@ -1858,7 +1860,7 @@ int zt_theme_publish(struct zt_theme *t)
     s2.rtop = (u8)(t->corners[0] * m);
     s2.rbot = (u8)(t->corners[1] * m);
     s2.gamma = t->gamma;
-    s2.flags = t->centre ? DS2_CENTRE : 0;
+    s2.flags = (unsigned short)((t->centre ? DS2_CENTRE : 0) | (xg_textbg ? DS2_TEXTBG : 0));
     s2.gady = (u8)(t->gady * m);
     s2.tpad = (u8)(t->tpad * m);
     s2.title_rgb[0] = t->col[ZC_TTEXT_I];

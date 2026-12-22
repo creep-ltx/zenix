@@ -18,9 +18,9 @@ select-text #000022
 field-text #FFFFFF
 panel-text #0055AA
 title-active #FFFFFF
-title-inactive #0055AA
+title-inactive #FFFFFF
 title-text #0055AA
-title-text-inactive #FFFFFF
+title-text-inactive #0055AA
 select #FF8800
 field #0055AA
 border #000022
@@ -46,6 +46,7 @@ gadget back right 19
 gadget-y 1
 gadget-gap 0
 title-band 2 8
+title-textbg yes
 
 # the look this theme is drawn for (a user's own lines win)
 scroll-arrows yes

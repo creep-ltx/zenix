@@ -1130,11 +1130,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   dpystyle2` grows at its end to `DPYSTYLE2_D122` 110 bytes: `gad2[15]` (iconify, depth, front, back, size; each
   normal, hover, pressed; 0 none) and `gadx2[4]` (iconify's, depth's, front's, back's places as `gadx`; the size
   gadget in the frame's bottom right corner, its rectangle the size area); a manager's `size` of 76 leaves them 0.
+  `struct dpystyle2`'s flag `DS2_TEXTBG` 2 (the title on a fill of `frame_rgb`, 2 pixels round it).
   `EV_WM_FRAME`'s parts `FP_ICONIFY` 8, `FP_FRONT` 9, `FP_BACK` 10, and `FP_DEPTH` 7 (also a manager's frame part
   now). `DPY_WM_STACK` a[1] 2: to the back if the window is the front shown window of its layer, else to the front.
   `RM_GADGETS`' lines `depth 6 depth`, `button 7 iconify`, `depth 8 front`, `depth 9 back`. Under `__zl_abi_8`:
   `struct zt_look` grows by `panel_menus`, `sarrows`, `panel_title[32]`. The theme file's lines `gadget
-  iconify|depth|front|back left|right X`, `gadget-gap N`, `size-fixed yes|no`, `suggest LINE`, its pictures
+  iconify|depth|front|back left|right X`, `gadget-gap N`, `size-fixed yes|no`, `title-textbg yes|no`, `suggest LINE`, its pictures
   `gad-{iconify,depth,front,back,size}-{n,h,p}.png`; the settings' look lines `window-gadgets LEFT|RIGHT` (names
   `close`, `min`, `zoom`, `iconify`, `depth`, `front`, `back`, comma separated), `scroll-arrows yes|no`,
   `panel-menus always|held`, `panel-title TEXT`; the keys actions `iconify`, `depth`.

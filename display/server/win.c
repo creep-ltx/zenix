@@ -295,8 +295,14 @@ static void frame_paint2(struct win *w, const struct rect *c)
     if (x < lx) x = lx;
     int y = st2.ty ? f.y0 + st2.ty : f.y0 + (st2.title - fh) / 2;
     struct rect tc = { (s16)lx, bar.y0, (s16)rx, bar.y1 }, kt;
-    if (tn && r_and(&kt, &tc, &kb))
+    if (tn && r_and(&kt, &tc, &kb)) {
+        if (st2.flags & DS2_TEXTBG) {   /* (D122: the title on its own fill over a striped bar) */
+            struct rect tb = { (s16)(x - 2), (s16)(y - 1), (s16)(x + tw + 2), (s16)(y + fh + 1) }, kf;
+            if (r_and(&kf, &tb, &kt))
+                bm_rfill(&scr, &kf, st2.frame_rgb[act] | 0xFF000000u);
+        }
         font_rrun(&scr, x, y, tf, (const u8 *)w->title, tn, tw, st2.title_rgb[act] | 0xFF000000u, 0, 0, &kt);
+    }
     for (int i = 0; i < NGAD2 - 1; i++) {
         struct bm *g = gad2(i, s == gad_slot && i == gad_g ? gad_st : 0);
         if (g && gad2_rect(i, &f, &d) && r_and(&k, &d, &kb))

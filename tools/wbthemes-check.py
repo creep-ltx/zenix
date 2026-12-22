@@ -21,8 +21,8 @@ fails = 0
 GADGETS = {
     'wb13': [('close', 1, 1, 20, 9), ('front', -38, 1, 19, 9), ('back', -19, 1, 19, 9), ('size', -16, -9, 16, 9)],
     'wb3': [('close', 1, 1, 20, 9), ('maximize', -46, 1, 23, 9), ('depth', -23, 1, 23, 9), ('size', -18, -10, 18, 10)],
-    'wb4': [('close', 4, 2, 18, 18), ('iconify', -62, 2, 18, 18), ('maximize', -42, 2, 18, 18),
-            ('depth', -22, 2, 18, 18), ('size', -14, -14, 14, 14)],
+    'wb4': [('close', 6, 3, 18, 18), ('iconify', -62, 3, 18, 18), ('maximize', -42, 3, 18, 18),
+            ('depth', -22, 3, 18, 18), ('size', -12, -12, 12, 12)],
 }
 ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)
 
