@@ -628,7 +628,11 @@ static void defaults(struct zt_w *w)    /* every look line of these rows (and th
     const char *kp[NROW + ZC_N];
     int n = 0;
     for (int i = 0; i < NROW; i++)
-        if (!(prog[0] && rows[i].global)) { key_of(rows[i].key, keys[n], 64); kp[n] = keys[n]; n++; }
+        if (!(prog[0] && rows[i].global) && rows[i].kind != K_GAD) {     /* (D122: the gadgets are the Order row's line) */
+            key_of(rows[i].key, keys[n], 64);
+            kp[n] = keys[n];
+            n++;
+        }
     for (int i = 0; i < ZC_N; i++) {
         char k[40];
         snprintf(k, sizeof k, "colour-%s", colname[i]);

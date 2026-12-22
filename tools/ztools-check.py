@@ -330,8 +330,8 @@ def checks(out, serial, tools):
         check("zenith-look: set @zenith-edit font-ui Go 12" in log, "look: one program's own font (@zenith-edit font-ui)")
         check("zenith-look: the look now: text 12 lines, zenith-edit" in log,
               "look: the window drawn in that program's look (zt_look_as: its 12-line text)")
-        check("zenith-look: defaults: 47 keys removed for zenith-edit" in log,
-              "look: Defaults removed that program's look lines only (47 keys: 25 rows and 22 colours)")
+        check("zenith-look: defaults: 48 keys removed for zenith-edit" in log,
+              "look: Defaults removed that program's look lines only (48 keys: 26 rows, D122's scroll-arrows among them, and 22 colours)")
     if "calc" in tools:
         n = log.count("zenith-calc: = 12*(3+4)-5/2 -> 81.5")
         check(n >= 1, "calc: 12*(3+4)-5/2 = 81.5 (%d runs)" % n)
