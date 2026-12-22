@@ -23,6 +23,16 @@ sif /etc/svctab.d/zenith uid 0
 sif /etc/svctab.d/zenith gid 0
 EOD
 debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' || { echo "zenith-install: not written" >&2; exit 1; }
+# D122: the themes need about 10 MB of the image's 1 KB blocks (six themes, their 2x pictures and icons); an image
+# file with less room free is grown by 24 MB first (debugfs fails quietly on a full disk: the library, the fonts and
+# the rest of the package would be missing)
+free=$(dumpe2fs -h "$img" 2>/dev/null | awk -F: '/^Free blocks/ {gsub(/ /, "", $2); print $2}')
+bsz=$(dumpe2fs -h "$img" 2>/dev/null | awk -F: '/^Block size/ {gsub(/ /, "", $2); print $2}')
+if [ -f "$img" ] && [ -n "$free" ] && [ -n "$bsz" ] && [ $((free * bsz)) -lt $((12 << 20)) ]; then
+    size=$(( ($(stat -c %s "$img") >> 20) + 24 ))
+    e2fsck -fy "$img" >/dev/null 2>&1
+    resize2fs "$img" "${size}M" >/dev/null 2>&1 || { echo "zenith-install: $img could not be grown to ${size} MB" >&2; exit 1; }
+fi
 # D70 stages 4-5: Zenith's themes (/usr/share/themes/NAME/, display/zt/themes) and Go Medium, as the package
 # zenith gives them
 {
@@ -105,3 +115,6 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
 } | debugfs -w -f - "$img" >/dev/null 2>&1
 debugfs -R 'stat /usr/share/themes/undercity/theme' "$img" 2>/dev/null | grep -q '^Inode:' ||
     { echo "zenith-install: the themes were not written" >&2; exit 1; }
+for f in /usr/share/fonts/amiga/classic/8 /usr/share/fonts/truetype/go-mono.ttf $([ -f "$b/libzt.1" ] && echo /lib/libzt.1); do
+    debugfs -R "stat $f" "$img" 2>/dev/null | grep -q '^Inode:' || { echo "zenith-install: $f was not written" >&2; exit 1; }
+done
