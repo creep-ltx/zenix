@@ -44,7 +44,8 @@ display/zenith/cal.c draw_wdays todo
 display/zenith/cal.c draw_week todo
 display/zenith/cal.c line_text todo
 display/zenith/cal.c text_c todo
-display/zenith/desk.c desk_draw content
+display/zenith/desk.c desk_wall content
+display/zenith/desk.c icons_draw content
 display/zenith/panel.c box todo
 display/zenith/panel.c draw_item todo
 display/zenith/panel.c panel_draw todo
@@ -89,6 +90,7 @@ ports/netsurf/zenix/zplot.c fill content
 ports/netsurf/zenix/zplot.c frac_run content
 ports/netsurf/zenix/zplot.c p_bitmap content
 ports/netsurf/zenix/zplot.c p_text content
+ports/netsurf/zenix/zplot.c sym_run content
 ports/netsurf/zenix/zweb.c paint content
 ports/netsurf/zenix/zweb.c sb_draw todo
 ports/netsurf/zenix/zweb.c tb_paint todo
@@ -104,3 +106,8 @@ display/ztools/calc.c paint_bits content
 display/ztools/shot.c paint_preview content
 display/ztools/shot.c region_outline content
 display/ztools/shot.c region_tile_area content
+ports/netsurf/zenix/zoptions.c rs_paint todo
+ports/netsurf/zenix/zremote.c edit_draw content
+ports/netsurf/zenix/zremote.c handle content
+ports/netsurf/zenix/zremote.c paint content
+ports/netsurf/zenix/zremote.c sb_draw todo
