@@ -1215,4 +1215,20 @@ else:
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
+# (round 14, patch 0044) the space before a text that starts an inline is kept (Hacker News's "Caught (space.com)" ran
+# together), once: not doubled when the text before already ends with one, and none at a line's start
+sp() {
+    printf '<!DOCTYPE html><html><head><style>body{margin:0;font:13px sans-serif} .s{font-size:8pt}</style></head><body>%s</body></html>' "$1" > "$T/sp.html"
+    env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$T" ${2:+$2} timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sp.html" 800 2>/dev/null |
+        awk "/^text .* '\\(/{print \$2; exit}"
+}
+a0=$(sp '<span><a href="x">Caught</a><span class="s">(<a href="y">site</a>)</span></span>')
+a1=$(sp '<span><a href="x">Caught</a><span class="s"> (<a href="y">site</a>)</span></span>')
+a1s=$(sp '<span><a href="x">Caught</a><span class="s"> (<a href="y">site</a>)</span></span>' ZSLIM_OFF=1)
+a2=$(sp '<span><a href="x">Caught</a> <span class="s"> (<a href="y">site</a>)</span></span>')
+b0=$(sp 'AB<span>(C)</span>'); b1=$(sp 'AB<span> (C)</span>'); b2=$(sp 'AB <span> <b></b> (C)</span>')
+c1=$(sp '<span> (C)</span>')
+[ -n "$a0" ] && [ -n "$a1" ] && [ "$a1" -ge $((a0 + 2)) ] && [ "$a1s" = "$a1" ] && [ "$a2" = "$a1" ] &&
+    [ "$b1" -ge $((b0 + 2)) ] && [ "$b2" = "$b1" ] && [ "$c1" = 0 ]
+check $? "the space before an inline's text kept once (HN's title and site: ( at $a0 without the space, $a1 with it, $a1s unslimmed, $a2 with two; AB(C) $b0, AB (C) $b1, $b2; at a line's start $c1)"
 exit $fail

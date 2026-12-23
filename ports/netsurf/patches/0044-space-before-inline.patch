@@ -1,0 +1,58 @@
+Zenix patch 0044: the space before a text kept across an inline's start (CSS 2.1 16.6.1)
+
+What: a text that starts with a space (white-space normal or nowrap) gave that space to the box before it, the space
+after that box in layout; when that box was an inline's start (`AB<span> (C)</span>`), layout never reads a space
+there and it was lost. It now goes to the nearest box before that is not an inline's start (a text, an inline's end,
+a replaced box), unless that one already ends with a space; a text of a lone space likewise.
+Why: round 14: Hacker News's titles ran into their sites ("Starship Caught(space.com)": the site is
+`<span class="sitebit comhead"> (<a ...>`). Laid out by the PC's headless front end as Firefox lays it out with this
+patch (tools/browser-host-test.sh).
+From: Zenix (2026-12-23).
+
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -1499,6 +1499,25 @@ box_text_transform(char *s, unsigned int len, enum css_text_transform_e tt)
+  * \param  ctx  Tree construction context
+  * \return  true on success, false on memory exhaustion
+  */
++/**
++ * (Zenix patch 0044) The space before a text that starts with one, collapsed
++ * across inline boxes (CSS 2.1 16.6.1): it goes to the box before, which
++ * layout gives the space after it.  Layout honours that on a text, an
++ * inline's end or a replaced box, never on an inline's start, so starts are
++ * passed over ("AB<span> (C)</span>": the space goes to "AB"; before, it was
++ * put on the span's start and lost: Hacker News's "Caught(space.com)").  When
++ * the text before already ends with a space, nothing is added.
++ */
++static void box_space_before(struct box *prev)
++{
++	struct box *b = prev;
++	while (b != NULL && b->type == BOX_INLINE && b->space == 0)
++		b = b->prev;
++	if (b == NULL || b->space != 0)
++		return;
++	b->space = UNKNOWN_WIDTH;
++}
++
+ static bool box_construct_text(struct box_construct_ctx *ctx)
+ {
+ 	struct box_construct_props props;
+@@ -1535,8 +1554,7 @@ static bool box_construct_text(struct box_construct_ctx *ctx)
+ 			if (props.inline_container != NULL) {
+ 				assert(props.inline_container->last != NULL);
+ 
+-				props.inline_container->last->space =
+-						UNKNOWN_WIDTH;
++				box_space_before(props.inline_container->last);
+ 			}
+ 
+ 			free(text);
+@@ -1600,7 +1618,7 @@ static bool box_construct_text(struct box_construct_ctx *ctx)
+ 			memmove(box->text, &box->text[1], box->length);
+ 
+ 			if (box->prev != NULL)
+-				box->prev->space = UNKNOWN_WIDTH;
++				box_space_before(box->prev);
+ 		}
+ 	} else {
+ 		/* white-space: pre */
