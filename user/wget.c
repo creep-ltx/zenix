@@ -27,6 +27,40 @@ static void say(const char *fmt, ...)
 
 /* ---- the connection ---- */
 #define TLSPIPE "/lib/tls/tlspipe"
+
+/* (round 14, tlspipe -r: docs/d94-render.md section 25) the TLS sessions and the verified intermediate certificates
+ * this run's helpers said, handed to the next helper (in this process only) */
+#define WSESS 4
+#define WCAS 8
+static struct { char host[256]; unsigned port; char hex[171]; } sess[WSESS];
+static int nsess;
+static char cas[WCAS][65];
+static int ncas;
+static int sess_find(const char *host, unsigned port)
+{
+    for (int i = 0; i < WSESS; i++)
+        if (sess[i].hex[0] && sess[i].port == port && !strcmp(sess[i].host, host))
+            return i;
+    return -1;
+}
+static void sess_keep(const char *host, unsigned port, const char *l)
+{
+    int i = sess_find(host, port);
+    const char *h = !strncmp(l, "session new ", 12) ? l + 12 : !strncmp(l, "session resumed ", 16) ? l + 16 : 0;
+    if (!h || strlen(h) != 170 || strlen(host) > 255) {
+        if (i >= 0)
+            memset(&sess[i], 0, sizeof sess[i]);
+        return;
+    }
+    if (i < 0) {
+        i = nsess;
+        nsess = (nsess + 1) % WSESS;
+    }
+    memset(&sess[i], 0, sizeof sess[i]);
+    strcpy(sess[i].host, host);
+    sess[i].port = port;
+    memcpy(sess[i].hex, h, 170);
+}
 static int said_clock;
 
 struct conn {
@@ -162,9 +196,9 @@ static int conn_open(struct conn *c, const struct http_url *u, const char **why)
         c->fd = -1;
         return WGET_EXIT_GENERIC;
     }
-    char ps[8], *argv[5];
+    char ps[8], *argv[6];
     snprintf(ps, sizeof ps, "%u", u->port);
-    argv[0] = "tlspipe"; argv[1] = (char *)u->host; argv[2] = ps; argv[3] = "http/1.1"; argv[4] = 0;
+    argv[0] = "tlspipe"; argv[1] = "-r"; argv[2] = (char *)u->host; argv[3] = ps; argv[4] = "http/1.1"; argv[5] = 0;
     int io[3] = { in[0], out[1], c->fd };
     say("TLS handshake with %s (on a 68020 this takes up to a minute)\n", u->host);
     c->pid = sys_spawn(TLSPIPE, argv, io);
@@ -180,9 +214,22 @@ static int conn_open(struct conn *c, const struct http_url *u, const char **why)
         conn_close(c);
         return WGET_EXIT_GENERIC;
     }
+    {   /* (round 14, tlspipe -r) the session kept for this server and the intermediates seen verified, then an
+         * empty line: a later connection in this run resumes or checks one signature less */
+        static char sl[180 + WCAS * 68 + 2];
+        int k = sess_find(u->host, u->port), n;
+        n = k >= 0 ? snprintf(sl, sizeof sl, "session %s\n", sess[k].hex) : snprintf(sl, sizeof sl, "none\n");
+        for (int i = 0; i < WCAS; i++)
+            if (cas[i][0])
+                n += snprintf(sl + n, sizeof sl - (size_t)n, "ca %s\n", cas[i]);
+        sl[n++] = '\n';
+        if (sys_write(c->wfd, sl, (u32)n) != n)
+            say("TLS: the kept session could not be handed over\n");
+        memset(sl, 0, sizeof sl);
+    }
     /* its first lines: "info TEXT" while it waits, then "ok", "ok clock YYYY-MM-DD" or "error KIND: TEXT" */
     for (;;) {
-        char l[160];
+        char l[200];                    /* (a session line is 186 characters) */
         int n = 0;
         while (n < (int)sizeof l - 1) {
             if (wait_fd(c->fd, POLLIN, IDLE_MS + 180000) != 1 || sys_read(c->fd, l + n, 1) != 1) {
@@ -207,6 +254,21 @@ static int conn_open(struct conn *c, const struct http_url *u, const char **why)
         l[n] = 0;
         if (!strncmp(l, "info ", 5)) {
             say("%s\n", l + 5);
+            continue;
+        }
+        if (!strncmp(l, "ca ", 3) && strlen(l) == 67) {
+            int i;
+            for (i = 0; i < WCAS && strcmp(cas[i], l + 3); i++)
+                ;
+            if (i == WCAS) {
+                memcpy(cas[ncas], l + 3, 65);
+                ncas = (ncas + 1) % WCAS;
+            }
+            continue;
+        }
+        if (!strncmp(l, "session ", 8)) {
+            sess_keep(u->host, u->port, l);
+            memset(l, 0, sizeof l);
             continue;
         }
         if (!strncmp(l, "ok", 2)) {
