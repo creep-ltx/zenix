@@ -173,8 +173,9 @@ g=$(field reopen glyphs); b=$(field reopen blits)
 grep -q "^menudrawn=.* menukept=[1-9]" "$L" && [ -n "$g" ] && [ "$g" -le 20 ]
 check "... shown from its kept copy: $g glyphs (the highlighted item alone), $b blits" $?
 dt same "$OUT/z-pre.png" "$OUT/z-reclosed.png" "$OUT/geom" -x $BAR; check "... closed again: the screen as before it, pixel for pixel" $?
-p=$(field reclosed paints); g=$(field reclosed glyphs)
-[ -n "$g" ] && [ "$g" = 0 ]; check "... its place given back from the save-under: $g glyphs drawn, $p damage painted" $?
+c=$(field reclosed copies); g=$(field reclosed glyphs); b=$(field reclosed blits)
+[ -n "$g" ] && [ "$g" -le 12 ] && [ "$c" = 1 ] && [ "$b" -le 12 ]
+check "... its place given back from the save-under: one copy ($c), $b blits, $g glyphs (the highlight off in the kept copy)" $?
 i1=$((my + 2 + 10)); i2=$((my + 2 + 20))
 dt same "$OUT/z-h1.png" "$OUT/z-h2.png" "$OUT/geom" -x $BAR -x "$mx,$i1,$mw,10" -x "$mx,$i2,$mw,10"
 check "the highlight moved from item 2 to 3: every other item untouched" $?

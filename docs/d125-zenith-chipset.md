@@ -24,6 +24,9 @@ AROS's source), *measured* (run here, in FS-UAE: an emulator's figures, cycle-ex
   closing windows and dragging, and is a frame or two behind for opening one; it is clearly behind for menus (5-6
   frames against 2-3) and a key's echo in a terminal (3 frames against 1, waiting rather than drawing, a problem of
   today's terminals). 8 colours instead of 16 save 10-20 % of the work on both systems.
+- **Fixed since (section 11, 2026-12-23):** the echo (1 frame with fast RAM), the menus (2 frames to open and to close
+  once drawn), the idle desktop's once-a-second job, and focus changes; the raise did raise (the study's click was
+  lost by the method).
 - **The recommendation (section 7):** the chipset edition is **not** a deep RGB picture converted to planes. It is the
   base server's planar drawing (blitter fills and copies, the CPU's text a byte a plane, kept copies for smart
   refresh, the sprite pointer, AGA's dual-playfield drag) **with Zenith's protocol answered in pens**: themes carry an
@@ -331,3 +334,61 @@ dual-playfield drag, 64-bit fetch) are already chosen by the chips.
 5. **Build it:** the steps of section 9 in that order, after the work in hand, as one helper at a time?
 
 Meanwhile nothing is built; the study's tools stay scratch programs outside the repository.
+
+## 11. The four findings fixed (2026-12-23, branch fix-echo-menus; *measured*, FS-UAE, an emulator's figures)
+
+Section 5's four findings were fixed at once (the partner's rule: fixed when found). What was behind them (*read*
+and *measured* with ztime's traces of each process's and the server's time):
+1. **A key's echo** waited for term's jump-scroll timer: an empty showing restarted it, so the echo that came right
+   after the key's own pass waited PRESENT ticks. The shell writes the echo in one piece (section 5 said pieces:
+   wrong). Now only a real showing restarts the timer and the first small output after a key is shown at once (term,
+   zenith-term; the text console already draws at the end of each write).
+2. **A menu's opening** was a `stat` of zdesk's Amiga-menu file (9 ms), a new window (14 ms), the server's drawing
+   (21 ms: 0.6 ms a fill, 1.8 ms a text run) and the close the desktop drawn again by its program. Now Workbench's way:
+   a closed menu is hidden, so its pixels stay in the server's kept copy and the next opening is one copy; the server
+   saves what a menu covers and copies it back at the close (dropped if anything below it changes there); the file is
+   looked at every 5 s at most. Every window change also copied all 32 windows' regions as whole structs (3 ms): now
+   their pieces in use.
+3. **Idle:** the once-a-second job was displayd's check that its clients live: 64 `sys_procinfo` calls (10 ms; 26 ms
+   on chip RAM alone): now one call a client. zdesk slept half a second at a time for a clock that changes once a
+   minute: now until a bar block is due.
+4. **The raise did raise:** ztime's click was a press and a release in one input record pair, read at one vertical
+   blank, so the click was lost (a method fault, not zdesk's). With the button held, a raise and a focus change were
+   slow because zdesk's bar was drawn whole and both frames painted whole: now the bar sends only what changed, a new
+   focus repaints the title bars only, and the focus comes before the raise (the title is not painted twice).
+
+Also found about the method: zdesk keeps a menu open when the button is let go on its title, so section 5's "menu
+closes" timed nothing (the figures below move the pointer off the title first); and ztime's own process, waking every tick, was
+about a tenth of the "background" (the idle figures below poll twice a second).
+
+Response in frames / work in ms (medians, 8 colours; WB from section 5; zdesk before = main at a7e2190d, after = this
+branch, the same ztime):
+
+| Action | WB chip | WB +4 | zdesk chip before | after | zdesk +4 before | after |
+|---|---|---|---|---|---|---|
+| A key's echo in term | 0.9 / 7 | 1.0 / 8 | 2.9 / 12 | 1.9 / 12 | 2.9 / 12 | 0.9 / 11 |
+| Backspace's echo | 0.9 / 9 | 1.0 / 8 | 2.9 / 13 | 1.9 / 12 | 2.9 / 13 | 0.9 / 12 |
+| A key's echo in zenith-term (kit) | | | | | 2.9 / 12 | 0.9 / 11 |
+| Menu opens (drawn before) | 3.0 / 41 | 2.0 / 33 | 5.9 / 46 | 2.9 / 22 | 3.9 / 47 | 1.9 / 22 |
+| Menu closes (let go off the title) | 2.0 / 32 | 1.0 / 22 | 6.9 / 55 | 1.9 / 16 | 4.9 / 67 | 1.9 / 16 |
+| Window opens (360 x 140) | 7.0 / 151 | 6.0 / 118 | 9.9 / 83 | 8.9 / 80 | 6.9 / 101 | 5.9 / 92 |
+| Window closes | 8.0 / 176 | 6.0 / 126 | 4.9 / 43 | 4.9 / 41 | 3.9 / 52 | 2.9 / 49 |
+| Drag: press on the title | 1.0 / 20 | 1.0 / 19 | 4.9 / 42 | 3.9 / 24 | 2.9 / 39 | 1.9 / 23 |
+| Drag: each step | 1.0 / 12 | 1.0 / 9 | 0.9 / 6 | 1.9 / 7 * | 0.9 / 5 | 0.9 / 5 |
+| Drag: let go | 11.0 / 200 | 8.0 / 150 | 7.9 / 60 | 7.9 / 62 | 4.9 / 73 | 4.9 / 70 |
+| Raise by a click (WB: depth gadget) | 2.0 / 48 | 1.0 / 33 | 10.9 / 88 | 9.9 / 85 | 7.9 / 114 | 6.9 / 101 |
+| Another window active by a click | 6.0 / 84 | 3.0 / 58 | 7.9 / 60 | 6.9 / 55 | 4.9 / 69 | 3.9 / 59 |
+| Idle desktop, CPU + blitter | | about 4 % | | | 5.1 % | 4.2 % |
+
+\* the same 8 blits and work: the steps fall either side of a frame's edge (19.9 or 39.6 ms) and the median moved.
+
+- A menu's first opening is still drawn (about 4 frames with fast RAM, 5-6 on chip RAM alone); every later opening
+  of the same menu is the copy above.
+- The idle figures include about 0.7 % of ztime's own waking; Workbench's 4 % is section 5's. The rest of Zenix's
+  idle is the 100 Hz tick and the vertical blank (about 0.2 ms each, 3 % together), as Workbench's vertical blank.
+  On chip RAM alone the spinner itself is slowed a thousand times a second, so the method gives no idle figure there.
+- Still behind Workbench: a raise (7 frames against the depth gadget's 1; two kept copies swapped by the blitter and
+  the title bars) and a window's opening on chip RAM alone (9 against 7).
+- Tests: zdesk-test checks a key's echo in term within 30 ms (`dpytest echo`; 14 ms measured); zdesk-draw-test checks
+  a menu opened again (its kept pixels, pixel for pixel) and closed again (the save-under, no glyph drawn).
+

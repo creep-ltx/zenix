@@ -607,7 +607,7 @@ void menu_cache_drop(void)              /* a new mode, depth or font: no kept me
     for (int i = 0; i < NMC; i++)
         mc_drop(i);
 }
-static void menu_stash(void)            /* the open menu's window hidden and kept (its highlight taken off first) */
+static void menu_stash(void)            /* the open menu's window hidden and kept (its highlight taken off there) */
 {
     if (!mwin)
         return;
@@ -616,12 +616,7 @@ static void menu_stash(void)            /* the open menu's window hidden and kep
         mwin = 0;
         return;
     }
-    if (sel >= 0) {
-        int old = sel;
-        sel = -1;
-        menu_item(old);
-        dpy_flush();
-    }
+    int old = sel;
     int k = -1;
     for (int i = 0; i < NMC && k < 0; i++)  /* a free slot, else the one used longest ago */
         if (!mc[i].win)
@@ -632,6 +627,11 @@ static void menu_stash(void)            /* the open menu's window hidden and kep
                 k = i;
     mc_drop(k);
     dpy_call(DPY_WM_HIDE, (u32)mwin, HIDE_MINIMISE, 0, 0);
+    if (old >= 0) {                     /* the highlight off in the kept copy only (hidden: nothing on the screen) */
+        sel = -1;
+        menu_item(old);
+        dpy_flush();
+    }
     mc[k].win = mwin;
     mc[k].which = mopen;
     mc[k].x = mx;
@@ -797,6 +797,10 @@ void menu_keyboard(void)
     }
     menu_show(-1, 4);
     sel = 0;
+    if (mpainted && mwin) {             /* (a kept menu: no expose paints it, the first item lit here) */
+        menu_item(0);
+        dpy_flush();
+    }
     kbd = 1;
     grabs_set(1);
 }
