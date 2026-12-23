@@ -341,8 +341,9 @@ Section 5's four findings were fixed at once (the partner's rule: fixed when fou
 and *measured* with ztime's traces of each process's and the server's time):
 1. **A key's echo** waited for term's jump-scroll timer: an empty showing restarted it, so the echo that came right
    after the key's own pass waited PRESENT ticks. The shell writes the echo in one piece (section 5 said pieces:
-   wrong). Now only a real showing restarts the timer and the first small output after a key is shown at once (term,
-   zenith-term; the text console already draws at the end of each write).
+   wrong). Now the first small output after a key is shown at once (term, zenith-term), and in term only a real
+   showing restarts the timer (zenith-term keeps its timer: its smooth text through cat was three times slower
+   without it, zterm-test). The text console already draws at the end of each write.
 2. **A menu's opening** was a `stat` of zdesk's Amiga-menu file (9 ms), a new window (14 ms), the server's drawing
    (21 ms: 0.6 ms a fill, 1.8 ms a text run) and the close the desktop drawn again by its program. Now Workbench's way:
    a closed menu is hidden, so its pixels stay in the server's kept copy and the next opening is one copy; the server
