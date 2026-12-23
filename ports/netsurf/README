@@ -111,7 +111,8 @@ gen/       What upstream's own build generates, made once a release by the same 
            hubbub's entity tree is written re-packed (10 bytes a node, not 18: 116 KB instead of 209 KB), named
            so that upstream's entities.c reads it unchanged.
 zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, its tabs, keys and menus, and the
-           loop; zplot.c the drawing, fonts and bitmaps; zpath.c SVG paths as spans of coverage (round 14); fetch_http.c http: and https: (logins, gzip through
+           loop; zplot.c the drawing, fonts and bitmaps; zpath.c SVG paths as spans of coverage (round 14: in the SVG
+           part, handed to zplot.c by zsvgpart.c); fetch_http.c http: and https: (logins, gzip through
            zinflate.c); zimage.c PNG and JPEG through /lib/img; zstore.c bookmarks, history and cookies; zdl.c
            downloads; zauth.c the login bar and the keyring; zmem.c the low-memory path (the allocator wrapped at the
            link) and the stack's depth; zpool.c the small-block pool (its two zones, D87) and zslim.c what a built

@@ -18,6 +18,9 @@ typedef void (*zpath_out)(void *u, int x0, int y, int x1, unsigned cov);
 #define ZPATH_EDGES 32768
 int zpath_draw(const float *p, unsigned n, const float t[6], float width, int flags, const int clip[4],
                zpath_out out, void *u);
+/* zplot.c's pointer to zpath_draw, set by the SVG part that holds it (zsvgpart.c); null until a page has SVG */
+extern int (*zplot_path_draw)(const float *p, unsigned n, const float t[6], float width, int flags, const int clip[4],
+                              zpath_out out, void *u);
 /* the edge table given back (it is kept between paths while small) */
 void zpath_release(void);
 

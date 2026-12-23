@@ -4,8 +4,11 @@
  * is linked with this function as its entry; it registers nothing itself (the program does, with the table given). */
 #include "content/handlers/image/svg.c"
 
+#include "zpath.h"
+
 const content_handler *zsvgpart_start(void);
 const content_handler *zsvgpart_start(void)
 {
+    zplot_path_draw = zpath_draw;       /* (round 14: the paths' drawing is the part's, docs/d94-render.md section 25) */
     return &svg_content_handler;
 }

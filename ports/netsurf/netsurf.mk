@@ -132,7 +132,7 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
 # (zslim.c, D85's page slimming: only pages without scripts, D120)
-NS_FE := zplot zpath fetch_http zimage zsys zmem zstore zdl zdlcore zauth zinflate zpool zset zlogin zpart
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zdlcore zauth zinflate zpool zset zlogin zpart
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
@@ -142,8 +142,6 @@ NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NS
 $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
-# (round 14) the SVG paths' scan conversion at -O2: its loops run for every row of every path on the page
-$(NSB)/fe/zpath.o: NS_FE_FLAGS += -O2
 # (D116) the symbols font's glyphs (zplot.c): ttf2font's TrueType reader and rasteriser (display/ttf/ttf.c, run once
 # a glyph and size: -Os) as a part of its own, /lib/zenith-web/ttf, loaded at a page's first symbol (zpart.c, as the
 # SVG part below): both browsers hold its import table (zttfimp.c), not the rasteriser
@@ -200,7 +198,12 @@ $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 # svg.c) and libsvgtiny linked at 0 with the program's symbols left open (tools/mkpart.py: the part names them by
 # their place in the program's table, zsvgimp.c, generated from the part's list); the program links the table
 # instead of libnssvg.a, its stand-in handler (zsvg.c with ZWEB_SVGPART) loads /lib/zenith-web/svg at the first SVG
-NS_SVGP_OBJS := $(NSB)/svgp/zsvgpart.o $(filter-out %/image/svg.o,$(NS_SVG_OBJS))
+# (round 14) the paths' scan conversion (zpath.c) is the part's too, at -O2 (its loops run for every row of every
+# path): only a page with SVG loads it; the part's entry hands it to zplot.c (zplot_path_draw)
+NS_SVGP_OBJS := $(NSB)/svgp/zsvgpart.o $(NSB)/svgp/zpath.o $(filter-out %/image/svg.o,$(NS_SVG_OBJS))
+$(NSB)/svgp/zpath.o: $(NS)/zenix/zpath.c $(NS)/zenix/zpath.h $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_SVG_FLAGS) -O2 -c $< -o $@
 $(NSB)/svgp/zsvgpart.o: $(NS)/zenix/zsvgpart.c $(NSC)/content/handlers/image/svg.c $(LIBC_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_SVG_FLAGS) -c $< -o $@

@@ -269,6 +269,8 @@ static nserror p_arc(const struct redraw_context *ctx, const plot_style_t *s, in
  * fill-rule evenodd, DASH a gradient's piece, drawn in whole pixels so that the pieces meet without seams;
  * stroke_type DOT: round line ends); the
  * edges' pixels in 16 steps of the colour's alpha when the server blends (DPYCAP_ALPHA) */
+int (*zplot_path_draw)(const float *p, unsigned n, const float t[6], float width, int flags, const int clip[4],
+                       zpath_out out, void *u);
 static int zp_caps;                     /* (the server's, below) */
 static int zp_frac(void);
 static void path_span(void *u, int x0, int y, int x1, unsigned cov)
@@ -282,7 +284,7 @@ static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, c
                       const float t[6])
 {
     (void)ctx;
-    if (P_win < 0 || C_x1 <= C_x0 || C_y1 <= C_y0)
+    if (P_win < 0 || C_x1 <= C_x0 || C_y1 <= C_y0 || !zplot_path_draw)
         return NSERROR_OK;
     zp_frac();
     int clip[4] = { C_x0, C_y0, C_x1, C_y1 };
@@ -293,12 +295,12 @@ static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, c
     int r = 0;
     if (s->fill_colour != NS_TRANSPARENT) {
         c = argb(s->fill_colour);
-        r |= zpath_draw(p, n, t, 0, fl, clip, path_span, &c);
+        r |= zplot_path_draw(p, n, t, 0, fl, clip, path_span, &c);
     }
     if (s->stroke_colour != NS_TRANSPARENT) {
         c = argb(s->stroke_colour);
         float w = (float)s->stroke_width / (1 << PLOT_STYLE_RADIX);
-        r |= zpath_draw(p, n, t, w > 0 ? w : 1, fl | (s->stroke_type == PLOT_OP_TYPE_DOT ? ZPATH_ROUND : 0), clip,
+        r |= zplot_path_draw(p, n, t, w > 0 ? w : 1, fl | (s->stroke_type == PLOT_OP_TYPE_DOT ? ZPATH_ROUND : 0), clip,
                         path_span, &c);
     }
     static int said;
