@@ -388,7 +388,10 @@ the network carries 150-300 KB a second, up to the PC's 16-20 with a faster one.
    credited), so every https page failed after zenith-web's 240 s ("TLS: the handshake took too long"); `wget` says
    "waiting for the random pool (type on the keyboard)". The crypto on the emulated 020 (`cryptotest time`): X25519
    3.6 s, Ed25519 verify 8.0 s, ChaCha20-Poly1305 23-30 KB/s. A real install's seed file avoids the wait; the
-   browser could say why it waits, and test images that open https pages should write a seed first.
+   browser could say why it waits, and test images that open https pages should write a seed first. With a seed the
+   emulated 020's handshakes still failed: the sites closed the connection after 70-135 s ("ended without TLS
+   close_notify"), so on a 14 MHz 68020 a whole handshake (key exchange plus the chain's signatures) outlasts the
+   servers' own handshake time limits; the emulated 060 fetched aminet.net (254 KB over TLS) in 5 s.
 4. **The page's sound under a moving picture** (FS-UAE): sndd ran dry (18-24 gaps in 30 s even on the 060) while
    pieces waited in the viewer's ring: the halves were not refilled in time although data was there. Suspected: the
    sound server is not scheduled often enough while the viewer and the display server draw (its waits are whole 100 Hz
