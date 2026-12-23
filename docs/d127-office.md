@@ -1,0 +1,440 @@
+# D127: Zenith Office - a spreadsheet, a budget, a database and a word processor (design note)
+
+Revision 1, 2026-12-23, branch `office-design` (from main `01fbd988`). Design only: nothing is built. The approval is
+docs/decisions.md 2026-12-18 ("An office suite for Zenith"): four Zenith programs sharing one core (the formula
+engine, file storage, PDF export written once), built in the order **spreadsheet, home budget, database, word
+processor**, after the work already in the order; each complete and usable, "not a demo"; the programs' own formats
+plus CSV and PDF first, Word/Excel/LibreOffice files as optional parts loaded only when used; PDF export is how a
+document is printed (Zenix has no printer support); the golden path holds. The partner's later wish, relayed by the
+main session on 2026-12-23, names three (a word processor, "calc, like Excel", a database "why not"); the budget of
+2026-12-18 is kept in this note and is question 1 in section 12. Facts marked *read* come from this branch's code or
+from a project's own pages; *measured* figures were taken for this note (how is said with each); everything else is
+*proposed*.
+
+## 1. In plain words
+
+- **Four programs, one family:** **Sheet** (a spreadsheet, like Excel), **Budget** (a home budget made of Sheet's
+  formulas and Base's storage, with ready-made pages), **Base** (a database you design yourself: a phone book, a
+  record collection, from a template or from scratch), **Write** (a word processor with pages, styles, pictures and
+  tables). Working names; each is a Zenith program made of ZT's classes, so every theme (Daylight to WB 1.3) and every
+  Look setting reaches it, on a graphics card (Zenith) and on the chipset (zdesk, 4 to 256 colours).
+- **Nothing to port whole, plenty to learn from.** The Amiga's classics (Final Writer, Wordworth, TurboCalc,
+  Datastore) are closed; the open Amiga ones (ignition, BeeBase) are GPL version 3, which Zenix's GPL-2.0-only code
+  cannot take. The best ready parts are small and permissive: an XML reader (yxml, MIT), Excel writers to learn from
+  (libxlsxwriter, BSD-2; xlsxio, MIT), WordGrinder's ODT code (MIT). Zenix already has most of the hard parts: exact
+  decimal numbers (the calculator's), zip and deflate, a PDF reader, a TrueType rasteriser, the parts loader.
+- **Small by default, more on demand:** each program carries only its own format, CSV/text and PDF out. Excel, Word,
+  LibreOffice and RTF files, the spell checker, rarer formula functions and charts are separate small files read the
+  first time they are needed.
+- **Own database storage, not SQLite.** SQLite measured 459 KB of 68k code even trimmed; a record store of our own
+  does what Base and Budget need in about 25 KB. Opening SQLite files (BeeBase's) can be an optional part later.
+- **Numbers are exact decimals** (0.1 + 0.2 is 0.3, money adds up), 18 digits, more than Excel's 15, with no FPU
+  needed; a 68030 without one is the reference.
+- **Targets on a 68030/50 with 16 MB:** a key shows in the cell or the page within a frame (20 ms); 1,000 formulas
+  recalculate in under 0.1 s; a 50-page document shows its first page within 1 s and is fully paginated within 3 s.
+- **Order:** shared foundations, then Sheet, Budget, Base, Write (the approved order). Each ships complete with tests,
+  sizes and timings measured.
+
+## 2. What exists in Zenix (*read*)
+
+| What | Where | For the office programs |
+|---|---|---|
+| ZT, the kit: boxes, fields, lists, a sortable table, tabs, a document view (`zt_docview`: a canvas with the kit's scroll bar), a canvas, the file chooser, menus in the panel, info bars | display/zt (libzt.1, 97,912 bytes, shared by every Zenith program) | every window's chrome; the sheet grid and the rich-text field become new ZT classes (5.4, 5.5), as the 2026-12-19 rule asks |
+| Look settings per program (`@NAME` lines), themes, the WB themes, scale 1/1.5/2, pens on the chipset | D112, D122, D125 7.2, decisions 2026-12-23 | free for programs made of ZT classes; the content areas follow the theme's colours by role |
+| The keys files (`~/.config/NAME/keys`, `NAME -K`) | display/keys.h, display/lib/keys.c | every key configurable, as everywhere |
+| Exact decimal numbers: 18 digits and a power of ten, one parser, formatting | display/ztools/calcnum.c (zenith-calc, 426 lines), host-tested against Python's decimal | the number type of the formula engine (5.2) |
+| Deflate out (68k-tuned), CRC-32; inflate (miniz's tinfl); zip read (Ahiru's core) and written | display/ztools/zdefl.c, user/miniz, display/ztools/arcz.c | ODS/XLSX/ODT/DOCX are zip files of XML; PDF streams |
+| A PDF reader and renderer, 16.16 fixed point, no library | display/ztools/pdf*.c (zenith-pdf, 83,256 bytes) | checks our own PDF output in tests; its object code is a guide for the writer |
+| A TrueType reader and rasteriser; Go, Go Medium, Go Mono (BSD-3) | display/ttf | Write's fonts on screen and their metrics for PDF |
+| The picture library (PNG, JPEG, GIF, ILBM, BMP) | display/img | pictures in documents and records |
+| A Markdown renderer | display/ztools/mdr.c | Markdown in and out for Write, cheaply |
+| Parts loaded on demand (ZPT1: checked against the program's import table, relocated, never unloaded) | ports/netsurf/zenix/zpart.c, tools/mkpart.py (D94, D120) | importers, exporters, spell checking, function groups (5.7); moved to shared code first |
+| The clipboard: one type at a time (`text`, `file`, or a program's own), a serial that changes at every set | display/proto.h `DPY_CLIP` | text between all programs; rich content between the four (5.6) |
+| The editor's gap buffer and line table, the only-what-changed row drawing | display/edit (zenith-edit, 62,584 bytes) | the model for Write's paragraphs and drawing |
+| No stdio, no floating-point printf in Zenith programs; the FPU usable by a process where the kernel keeps one | docs/zenith-dev-guide.md 2; D105 | integer and decimal code only; an FPU build of a function part later, if measured worth it |
+| A program imports from **one** library (ZEXL) | docs/d72-zenith-kit.md | the shared office core cannot be a second shared library without a loader change (5.1) |
+
+Sizes for scale (build of 2026-12-17): zenith-edit 62,584 bytes, zenith-calc 39,936, zenith-pdf 83,256, zenith-mail
+103,368, libzt.1 97,912. A Zenith program takes about 3.4 s from start to its window on an emulated 14 MHz 68020,
+2.5 s of it the kit's theme and fonts (d70-zenith.md 30.7): the kit's start, not the program's, is the floor.
+
+## 3. Survey of existing work (*read* from each project's pages and licence files, 2026-12-23)
+
+The test for taking code: GPL-2.0-only compatible (public domain, MIT, BSD-2/3, zlib, LGPL-2.1, GPL-2 or "2 or
+later"), plain C, no hidden floating point, no threads, and small. Never leaked or closed source; closed programs are
+studied only from their manuals and reviews (what they did, never how).
+
+### 3.1 Amiga
+
+| Program | Kind | Status, licence | What we take |
+|---|---|---|---|
+| Final Writer (SoftWood) | WP, the Amiga's best page-faithful one | commercial, closed | ideas from its manual: styles, outline fonts, a clean page view, text effects done right |
+| Wordworth (Digita) | WP | commercial, closed | ideas only: friendly toolbars, templates, mail merge with a database |
+| TurboCalc (Michael Friedrich) | spreadsheet, the best-selling Amiga one | shareware, closed; only demos on Aminet (biz/spread/TurboCalc5); an open-source release was discussed in 2002 and never happened that we can find | its scope as a yardstick for "complete" on a 68k: functions, charts, CSV/Excel import, speed on an 030 |
+| Datastore (Digita), Superbase (Precision) | flat and relational databases | commercial, closed | ideas only: a form designer, templates, reports |
+| ignition (Axel Dörfler, pinc) | spreadsheet, MUI, OS3/OS4/MorphOS; ODS plug-ins | **GPL-3.0** since 2008 (SourceForge ignition-amiga); its libs/ MIT | ideas from its documentation; not its code (GPL-3 cannot go into GPL-2.0-only Zenix) |
+| BeeBase (formerly MUIbase, Steffen Gutmann) | relational database, MUI 3.8, its own language with SELECT-FROM-WHERE, SQLite import/export | **GPL-3.0** (SourceForge listing), 1.2 of 2025-09-07 on Aminet | ideas only; a user's BeeBase data may come over through SQLite (4.3) |
+| db (Orlowski, Ekholm), AmigaBase, MicroBase, AlphaBase | simple Amiga databases | source of db under a no-commercial, no-modified-name condition; the rest freeware without source | nothing |
+| PageStream, AmigaWriter | DTP, OS4 WP | commercial | nothing |
+
+### 3.2 Unix and portable C
+
+| Project | Licence (checked) | Size, language | Verdict |
+|---|---|---|---|
+| **sc** (the 1981 Unix spreadsheet, 7.x) | public domain | about 10k lines of C | its recalculation order and cell-reference syntax are a clean, small model; float-based, so its numbers are not taken |
+| **sc-im** (sc's modern successor) | **BSD 4-clause** (the advertising clause: not GPL compatible) | C, ncurses | ideas only (vi-like keys, CSV/XLSX through xlsxio) |
+| **Gnumeric** | GPL-2 or GPL-3, the user's choice: compatible | 258 MB repository, GLib/GTK, double | its function definitions and its test sheets are the best free reference for Excel's behaviour (edge cases of ROUND, dates, financial functions); used as a test oracle and read for algorithms, code not taken (GLib, double) |
+| **LibreOffice** | MPL-2.0 | huge, C++ | headless on the PC as the **test oracle**: it converts our fixtures and checks our output opens (tests only, never shipped) |
+| **AbiWord** | GPL-2.0 | 90 MB repository, C++/GTK, a multi-MB program | too big; its RTF/ODT/DOCX importers show which features real documents use |
+| **Ted** (Mark de Does) | GPL-2.0-only: compatible | C, X11; Debian package 3.0 MB; last release 2.23 (2013) | an RTF word processor in C: its RTF reader and writer and its page layout are the closest thing to portable; read for RTF, maybe parts adapted (it is GPL-2) |
+| **WordGrinder** (David Given) | MIT | C + Lua (now Luau, C++); SCOWL word list | a lean word processor's scope; its ODT and HTML import/export are small and permissive: a model for ours |
+| **SQLite** | public domain | **measured**: 535,958 bytes of 68k code at -Os with no OS layer; 458,713 bytes with 19 run-time features left out (WAL, UTF-16, JSON, the date functions, extensions, shared cache, tracing, ...) | too big to be Base's storage on a lean system (4.3); an optional part to open `.sqlite` files later |
+| **LMDB** | OpenLDAP (BSD-like) | small, but built on mmap | needs memory mapping: unusable without an MMU |
+| **xlsxio** (Brecht Sanders) | MIT | C, on expat and minizip | its XLSX reading (shared strings, sheets as a stream) is a model; its libraries are not needed (we have zip, and a smaller XML reader) |
+| **libxlsxwriter** (John McNamara) | BSD-2 (FreeBSD) | C, 27 MB repository with tests | how to write a minimal valid XLSX; full library too big, its smallest workbook XML is the guide |
+| **libxls** | BSD-2 | C | old binary .xls (BIFF8) reading: a later optional part if the partner needs .xls |
+| **antiword / catdoc** | GPL-2 | C | old binary .doc as text: a later optional part if asked |
+| **yxml** (Yoran Heling) | MIT | one C file, about 1,000 lines, no allocation | **taken**: the XML reader for every zip/XML format (about 6 KB of code, *proposed* figure) |
+| **PDFGen** (André Renaud) | Unlicense | **measured**: 46,407 bytes of 68k code at -Os | uses stdio and float; our own writer on zdefl and the TrueType reader is smaller and exact (4.4); PDFGen's layout of objects is a model |
+| **libharu** | zlib | C, 29 MB repository | too big for its use here |
+| **Hunspell** | LGPL-2.1 / MPL / GPL | C++ | its dictionary format (.aff/.dic, documented in hunspell(5)) is the standard every language has; we read that format with our own small C checker (4.5); Hunspell's code not taken (C++) |
+| **tinyexpr** | zlib | C, double | not needed: calcnum's parser is ours and exact |
+
+**Formats are open specifications**, which is what the readers and writers are written from: OpenDocument 1.3
+(OASIS), Office Open XML (ECMA-376, free), RTF 1.9.1 (Microsoft's published specification), PDF (ISO 32000-1, as
+zenith-pdf), CSV (RFC 4180).
+
+**A compiler trap found while measuring** (*measured*, m68k-elf-gcc 16.1.0): SQLite's amalgamation with
+`-DSQLITE_OMIT_INCRBLOB` at `-Os -m68020-60` makes gcc emit `sub.l -236(%fp),-358(%fp)` (memory to memory, not a
+68k instruction) and the assembler refuses it. Every other option compiled. Recorded in the knowledge base; any code
+we port gets compiled with our flags early.
+
+## 4. The decisions in this note (*proposed*)
+
+### 4.1 Write our own, take small permissive parts
+
+No existing open program fits: the Amiga ones are GPL-3 or closed, the Unix ones are big, C++, or float-based. The
+programs are written for Zenith, from the specifications, with yxml taken whole and the permissive projects of 3.2
+read as models. That is also what keeps them lean: each carries only what it uses.
+
+### 4.2 Numbers: exact decimals, no FPU needed
+
+calcnum's `struct dec` (an unsigned 64-bit mantissa below 10^18 and a power of ten) becomes the cell value's number.
+Money and percentages come out exact; Excel's binary doubles do not (Excel shows 15 digits; we keep 18 and show 15 by
+default, so imported values read back the same). The functions that are not exact in any representation (square
+root, powers, logarithms, the trigonometric ones, IRR and RATE's iteration) are computed in decimal to 18 digits by
+range reduction and series, host-tested against Python's decimal as calcnum is. Dates and times are day numbers with
+a fraction, Excel's 1900 system (its 29 February 1900 kept for files' sake; the 1904 system read from old Mac
+files). An FPU build of the slow functions is a later, measured option (D105), never a requirement.
+
+### 4.3 Base's storage: our own record store, not SQLite
+
+What Base and Budget need: tables of typed records (text, number, money, date, yes/no, choice, picture, link to
+another table's record), sorted views, search, a few indexes, safe saving (a crash or a power cut never leaves a
+broken file), files from a few records to about 100,000. SQLite does far more and costs 459 KB of code in its
+smallest build here: more than the four programs together (section 7). Our store:
+
+- **One file a database**, `NAME.zbase`, in 4 KB pages: a header, the schema (tables, fields, forms, views), and per
+  table a B+tree of records by their number, with one more B+tree per index the user asks for (sort or search fields).
+- **Safe writes the simple way:** before a page is changed its old contents go to `NAME.zbase-j` (a rollback journal
+  with a checksum per page); the journal is removed at the end of the save; at open, a journal left behind is played
+  back. No MMU, mmap or threads needed.
+- **A page cache** of 32 pages (128 KB) by default, more with more memory: big files never need to be in memory.
+- **Search** through an index when the field has one, else a scan (10,000 records of 200 bytes is 2 MB read).
+- About **25 KB** of code (*proposed*, to be measured).
+- **SQLite and BeeBase:** opening and saving `.sqlite`/`.db` is a later optional part that carries SQLite itself
+  (about 450 KB, loaded only for that). CSV in and out is in Base itself.
+
+### 4.4 Printing is PDF
+
+Zenix has no printing system (decisions 2026-12-18), so every program exports PDF, written once in the core: pages
+of text runs, lines, fills and pictures; fonts embedded as TrueType subsets (only the glyphs used); streams
+compressed with zdefl; numbers written as fixed point (no float). About 15-20 KB of code (*proposed*), against
+PDFGen's measured 46 KB, which still lacks font embedding. PostScript is not written: PDF is what printers, phones
+and every PC open. A later option (question 5): sending the PDF straight to a network printer that takes PDF (IPP).
+
+### 4.5 Spell checking: Hunspell's dictionaries, our own checker, a part
+
+Every language's dictionary exists in Hunspell's format (`.aff` rules and a `.dic` word list), used by LibreOffice
+and Firefox. A small checker in C reads that format's common subset (prefix and suffix rules, flags, compounding,
+which Swedish needs, the replacement table for suggestions) into a compact table and checks a word in microseconds.
+It is a part of about 15 KB (*proposed*), loaded when the user turns spell checking on; a dictionary is a package of
+its own per language (English from SCOWL, permissive; Swedish from the LibreOffice dictionaries, whose licence is
+checked before it is packaged). Suggestions use the dictionary's own replacement table and one-edit variants. A
+dictionary loaded takes about 0.5-1.5 MB in memory (*proposed*, measured per language); a machine without the room
+says so in the bar and keeps working without the check.
+
+### 4.6 Fonts
+
+The Go fonts (sans, mono) are there; documents also want a serif and fonts that measure like the ones Word files
+name, so their pages break where they did. Proposed (question 4): an optional package of the **Liberation** fonts
+(SIL OFL 1.1; Serif, Sans and Mono measure like Times New Roman, Arial and Courier New), cut to Latin, Greek and
+Cyrillic, about 600 KB on disk, plus Go's italic and bold faces. Write lays text out in the font's own units, in
+16.16 fixed point, so the screen and the PDF break lines at the same places; the screen draws glyphs from the
+display server's grey cache (Zenith) or its 1-bit cache in pens (zdesk), sized to the zoom.
+
+## 5. Shared parts (*proposed*)
+
+### 5.1 How the core is shared
+
+A Zenith program imports from one library (ZEXL, D72), and libzt.1 is loaded by every Zenith program: putting the
+office core into libzt would make every Zenith user pay for it. So: **the core is one source tree,
+`display/office/`, compiled into each program** (only the parts it uses: Write links no formula engine), and
+**everything optional is a ZPT1 part** in `/usr/lib/zenith-office/`, shared on disk by all four. Two cheap changes
+to shared code come first: zpart.c moves from ports/netsurf to display/lib (a helper used twice, per the one-system
+rule) and learns **`zpart_unload`** for parts marked "leaf" (an importer that keeps no pointers of the program's:
+loaded, run, freed). The loader keeps its one library; if a later measurement shows two office programs open at
+once wasting much memory, a second library is a loader change for its own note.
+
+### 5.2 The formula engine (`display/office/formula*.c`)
+
+- **Formulas as in Excel** (`=SUM(A1:B7)*2`, `$A$1`, `Sheet2!C3`, names, `A:A` columns), in English function names
+  in the file (as Excel and LibreOffice store them); shown and typed in the user's language later (question 7).
+- **Compiled once into a small byte code** (references, constants, operators, calls), stored per cell: about 12-24
+  bytes for a typical formula. Shown again as text from the byte code, so the source is not kept twice.
+- **Recalculation only of what changed:** each formula lists what it reads; a reverse index (by column blocks)
+  finds what depends on a changed cell; the dirty cells are computed in dependency order; a loop is found and shown
+  (`#CYCLE!`), never hangs the program. Volatile functions (NOW, TODAY, RAND) recalc on demand or on open.
+- **Function groups:** the core (about 60: arithmetic, SUM/AVERAGE/MIN/MAX/COUNT/COUNTA, IF/IFS/AND/OR/NOT/IFERROR,
+  ROUND and friends, text, dates, VLOOKUP/HLOOKUP/INDEX/MATCH/XLOOKUP, SUMIF(S)/COUNTIF(S)/AVERAGEIF(S)) is in the
+  engine; **financial** (PMT, PV, FV, NPV, IRR, RATE, ...), **statistics** (STDEV, MEDIAN, PERCENTILE, CORREL, ...),
+  **engineering and the rest** are parts loaded the first time a formula names one. Budget uses only the core.
+- **Errors as in Excel:** `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`, so imported sheets behave.
+- Built and tested on the PC first (as calcnum and the editor's buffer are): every function against values from
+  LibreOffice headless and Gnumeric's documented cases.
+
+### 5.3 The document model and the file format
+
+- **Sheets:** cells kept sparse, in blocks of 32 rows x 16 columns allocated only where something is; a cell is a
+  value (number, text, yes/no, error, empty), a style number and, for a formula, its byte code: about 16 bytes plus
+  the text or code. Styles (number format, font, colours, borders, alignment) are shared in a table and referred to
+  by number, as Excel does.
+- **Text (Write, Base's long text fields):** paragraphs, each a UTF-8 gap buffer with a run table (where a
+  character style starts) and a paragraph style; named styles (Heading 1, Body, Quote, ...) in a table; objects
+  (pictures, tables, page breaks, fields such as the page number) anchored at a character. Undo as zenith-edit's
+  log of steps.
+- **One container for all four: IFF** (the Amiga's own: big-endian, chunks with a name and a length, an unknown
+  chunk skipped). `FORM ZSHT` (Sheet), `FORM ZWRT` (Write), `FORM ZBGT` (Budget); Base's page file has an IFF header
+  chunk. Loading is reading chunks straight into the structures, the fastest open on a 68k; a later version adds
+  chunks and an older one skips them (the frozen-interfaces rule: formats only grow). Saved as a new file, then
+  renamed over the old, so a failed save never loses the document. Each format goes into docs/frozen-interfaces.md
+  when its program ships.
+
+### 5.4 The sheet grid: a ZT class `zt_sheet`
+
+Column and row headers (letters, numbers), grid lines, the selection and the cursor, frozen rows and columns,
+column widths and row heights dragged with the mouse, scrolling by copying what stays and drawing the new strip, the
+editing field over a cell. The cells' contents are drawn by the program in a callback (the class's content area,
+D112's rule), each cell only when its own state changed (zenith-edit's row-number trick: a number made from what the
+cell shows). In libzt, so a Lua program and the database's table view can use it too; about 6 KB (*proposed*,
+measured when built, a cost every Zenith session pays once: said in the commit).
+
+### 5.5 The rich-text field: a ZT class `zt_rich`
+
+A multi-line field with character styles (bold, italic, underline, colour, two sizes) for forms and notes: Base's
+long text fields, Budget's notes, later mail. Write's page view is not this class: it is a `zt_docview` content area
+drawn by the shared layout code, because pages, columns and pictures are Write's alone. About 8 KB in libzt
+(*proposed*); the layout code it uses (line breaking with styled runs) is the same as Write's, so the two never
+disagree.
+
+### 5.6 The clipboard between the four, and with everything else
+
+The clipboard holds one type. So a copy in an office program sets **plain text** (tab-separated for cells, so a
+terminal, the editor or a mail gets something useful) and writes the rich form (cells with formulas and styles, or
+styled text) to `~/.cache/zenith-office/clip` with the clipboard's serial. A paste in an office program whose serial
+still matches takes the rich form; otherwise the text. No protocol change, nothing paid by other programs. Pasting
+cells into Write makes a table; pasting a table from Write into Sheet makes cells; Base pastes records as rows.
+A clipboard of several types at once is a possible later, additive change to `DPY_CLIP` (its own note).
+
+### 5.7 Parts (ZPT1, `/usr/lib/zenith-office/`, each its own package or in `zenith-office-formats`)
+
+| Part | Loaded when | Size (*proposed*) |
+|---|---|---|
+| `xml` (yxml + a small tree helper) | the first zip/XML file | 6-8 KB |
+| `ods-r`, `ods-w` | an .ods opened, saved | 15 KB, 10 KB |
+| `xlsx-r`, `xlsx-w` | an .xlsx opened, saved | 18 KB, 12 KB |
+| `odt-r`, `odt-w` | an .odt opened, saved | 18 KB, 12 KB |
+| `docx-r`, `docx-w` | a .docx opened, saved | 22 KB, 14 KB |
+| `rtf-r`, `rtf-w` | an .rtf opened, saved | 12 KB, 6 KB |
+| `fn-fin`, `fn-stat`, `fn-eng` | a formula names one of their functions | 6-12 KB each |
+| `chart` | the first chart drawn or exported | 15-20 KB |
+| `spell` + a dictionary package | spell checking switched on | 15 KB + 0.5-1.5 MB in memory |
+| later: `xls-r` (libxls-style), `doc-r` (text only), `sqlite` (Base) | if the partner wants them | 30-60 KB, 30 KB, about 450 KB |
+
+A part that is missing says which package brings it ("Excel files need the package zenith-office-formats"); a
+part from another build is refused by its hash and said in the bar (D120's wording). Every reader treats the file
+as untrusted: lengths and counts checked, a limit hit is said, never a crash (CLAUDE.md's rules). Formats that do
+not fit are refused with what was not understood listed ("2 charts and a pivot table were left out").
+
+## 6. The programs: first version and later (*proposed*)
+
+"Complete and usable" (decisions 2026-12-18) is read as: what a home user does with Excel, Access-style tools and
+Word in a year, done properly; the rarely used corners later.
+
+### 6.1 Sheet (`zenith-sheet`, the first to ship)
+
+**First version:** several sheets in tabs; typing values and formulas with the formula bar and the reference picked
+with the mouse or keys; the core functions plus the three groups as parts; fill down/right and series (1, 2, 3;
+months); copy, cut, paste with references moved; insert and delete rows and columns with references kept right;
+sort and filter (auto-filter); number formats (money in the user's currency, percent, dates, thousands, decimals,
+custom codes as Excel's `#,##0.00`); fonts, bold/italic, colours, borders, alignment, wrap, merged cells;
+conditional colours (a value over or under); frozen panes; find and replace; named ranges; undo without limit;
+**charts** (bar, column, line, pie, scatter, as a part) in the sheet and in PDF; print to PDF with page setup
+(paper, margins, fit to width, repeated header rows, the print area); CSV/TSV in and out (separator and encoding
+detected, chosen when unsure); the keys of Excel by default, all configurable; recent files; autosave and recovery.
+**Optional parts in the first version:** ODS and XLSX in and out (values, formulas, styles, several sheets, merged
+cells, column widths; charts kept only on our own format at first).
+**Later:** pivot tables, data validation lists, comments, more chart kinds, Lua macros (zenith-lua exists),
+goal seek, the old .xls, hiding and grouping rows.
+
+### 6.2 Budget (`zenith-budget`, the second)
+
+A program, not a template: accounts (bank, cash, card), transactions with categories, a monthly budget per category
+against what was spent, the month's and year's overview with charts, recurring items (rent, salary), CSV import of
+a bank's statement with a column mapping remembered per bank, search, PDF reports. Its data is a Base store; its
+sums are Sheet's formula engine; "open as a sheet" exports a month or a year to Sheet. **Later:** loans and savings
+goals, several currencies, OFX/CAMT bank files.
+
+### 6.3 Base (`zenith-base`, the third)
+
+**First version:** a database is made from a template (address book, record collection, books, recipes, inventory,
+the budget's tables) or from nothing: tables, fields of the types in 4.3, required fields and defaults; three views
+of a table: a list (the sheet grid class), a form (designed by placing fields in a grid, with labels, pictures and
+the rich-text field), a card; sort by any field, quick search over all text, filters saved as views ("LPs from the
+80s"); links between tables (an album's tracks); CSV in and out; reports and labels to PDF; undo of the last changes
+(the journal); several windows on one file. **Later:** calculated fields with Sheet's formulas, a query builder,
+mail merge with Write, SQLite/BeeBase files (the part), a Lua scripting hook.
+
+### 6.4 Write (`zenith-write`, the fourth)
+
+**First version:** pages as they print (A4/Letter, margins, portrait/landscape) or a draft view without pages;
+paragraph and character styles (named, editable, a document's own set); fonts, sizes, bold, italic, underline,
+strike, colour, highlight, super/subscript; alignment and justification, indents, spacing, tab stops; bulleted and
+numbered lists with levels; tables (rows, columns, borders, merged cells, a cell's own alignment); pictures inline
+and anchored with text beside; headers and footers with page numbers and the date; page and section breaks; find and
+replace (also by style); word and character counts; spell check (the part) with red underlines and suggestions;
+undo without limit; PDF out; plain text and Markdown in and out (Markdown through mdr.c); autosave and recovery.
+**Optional parts in the first version:** RTF, ODT and DOCX in and out (text, styles, lists, tables, pictures,
+headers and footers; what is left out listed).
+**Later:** footnotes and endnotes, a table of contents, columns, comments, hyphenation (Hunspell's patterns, a part),
+mail merge from Base, templates, a document outline, track changes (only if asked: it is a large feature), the old
+.doc as text.
+
+## 7. Size and memory budgets (*proposed*; every one measured as built, growth said)
+
+The reference machine: a 68030/50 with 16 MB of fast RAM (Zenith on a card), where a Zenith session with three
+programs takes about 10-13 MB (d70-zenith.md 12). The floor: zdesk on a stock A1200 with 4 MB of fast RAM, where
+every program must still run (the 2026-12-23 decision), with modest documents.
+
+| | On disk | Code + data in memory | Per document |
+|---|---|---|---|
+| shared core (in each program, what it links) | - | formula engine 35 KB, document model 15 KB, IFF 3 KB, PDF out 18 KB, record store 25 KB, layout 15 KB | - |
+| `zenith-sheet` | 120-150 KB | 180 KB | about 16 bytes a cell + its text/byte code: 10,000 cells about 400 KB |
+| `zenith-budget` | 80-100 KB | 140 KB | a year of 2,000 transactions about 200 KB (most on disk in the store) |
+| `zenith-base` | 90-110 KB | 150 KB + the page cache (128 KB) | on disk; memory independent of the file's size |
+| `zenith-write` | 130-160 KB | 200 KB + the glyph cache (at most 512 KB, least used dropped) | the text + 8 bytes a run + the layout of the pages shown and their neighbours: a 50-page document (25,000 words, about 150 KB) about 600 KB |
+| libzt growth (`zt_sheet`, `zt_rich`) | 14 KB | 14 KB (shared, paid once a session) | - |
+| parts (5.7) | 6-22 KB each | their size, while loaded (leaf parts freed after use) | - |
+| fonts package (question 4) | about 600 KB | glyphs drawn on demand | - |
+
+**Limits said, never silent:** at the floor a sheet of 50,000 cells or a 300-page document may not fit; the
+program says how much memory it needs and how much is free (D120's wording), never crashes, and offers what it can
+(open read-only, or as text).
+
+## 8. Responsiveness targets (68030/50 + card, 16 MB; *proposed*)
+
+| Action | Target | How it is kept |
+|---|---|---|
+| A key typed in a cell or in the page, to its glyph on the screen | under 20 ms (a frame), as D70 14 asks of a field | only the edited line (Write: the paragraph's changed lines) laid out and drawn; following lines moved by a copy |
+| The cursor moved, a cell selected | within a frame | two cells / two lines drawn, the headers' marks |
+| Scrolling a row, a line | within a frame | a copy and a strip (as zenith-edit) |
+| Recalculation of 1,000 formula cells (a full recalc of a sheet of 1,000 `=A1*B1+C1`-sized formulas, and of 1,000 chained `SUM`s) | under 100 ms | byte code, decimal arithmetic on 32-bit halves (68030's 32 x 32 multiply), dependency order; the hot loop in 68k asm only if measurement asks |
+| One cell changed, its dependents recalculated and redrawn | under 20 ms for 100 dependents | only the dirty cells, only cells whose shown text changed drawn |
+| Opening a 50-page native document | the first page shown within 1 s of choosing the file; all pages counted within 3 s (in the idle time, the page count in the status line when done) | IFF chunks read straight in; layout of the shown page first, the rest in idle slices of 20 ms |
+| Opening the same document as DOCX | first page within 2 s, all within 5 s | inflate + yxml in one streaming pass, no tree of the whole file |
+| Opening a 10,000-cell sheet | under 1 s (native), under 3 s (XLSX) | the same |
+| PDF export of 50 pages | under 10 s, a progress bar | fonts subset once; deflate level 1 for speed, 2 by a setting |
+| Base: a search on an indexed field over 10,000 records | under 50 ms | the B+tree; a scan of all text under 1 s |
+| Program start to the window | the kit's start + under 0.3 s of its own | the core initialises lazily; parts not loaded |
+
+Workbench 3.x on a stock A1200 is the partner's yardstick for feel (decisions 2026-12-22): menus, windows and typing
+must answer at once. **How measured:** the amount of work by `DPY_STAT` and the program's own counters in FS-UAE
+(the same in an emulator as on hardware); times in FS-UAE's 68030 at 50 MHz labelled as an emulator's; then on the
+Apollo 1260 (68060) and the stock A1200 (68EC020, the floor) as real-hardware figures with their dates. There is no
+68030/50 test machine (CLAUDE.md lists three): its figures are emulated until one is borrowed (question 8).
+
+## 9. Drawing correctly (*proposed*)
+
+Correct over fast (the partner's rule): text is laid out in the font's units in fixed point and only then rounded
+to pixels per run, so a line never overlaps its neighbour and the PDF matches the screen; a cell's text is clipped
+to its cell or flows into the empty neighbour as Excel does; at every zoom and scale lines stay one pixel and
+borders stay aligned. On the chipset at 4 or 8 pens, colours of the content map through the theme's colour-to-pen
+table (D125 7.2): charts use patterns (hatching) when there are fewer pens than series, selections use the theme's
+selection pen, never a colour the screen lacks. A WB 1.3 theme at 4 colours is a test case for every window.
+
+## 10. Tests
+
+- **On the PC (host builds, as calcnum and zenith-edit's buffer):** the formula engine against reference values
+  (LibreOffice headless computes every fixture, plus Gnumeric's documented edge cases); the decimal functions against
+  Python's decimal; the record store under power cuts (the journal killed at every write, the file checked); every
+  reader with good files, damaged files and a fuzz run (one fuzz job at a time, memory watched); every writer's
+  output opened by LibreOffice headless and read back by our own reader (round trips); PDF output checked by `qpdf
+  --check`, `pdftotext` and our own zenith-pdf renderer; Write's line breaks and page breaks against stored results.
+- **In FS-UAE (tools/run-test.sh, slots):** each program opens, edits, saves, exports and quits under Zenith and under
+  zdesk at 4, 8 and 16 colours; the work counts of section 8 checked as numbers (pixels pushed for a key, cells
+  drawn for a recalc); memory at the floor (4 MB fast) with the documented sizes, and the "not enough memory" path.
+- **Keys:** `NAME -K` prints the defaults; a keys file changes them (the one parser's test).
+- **Draw check:** `tools/zt-draw-check.py` lists no drawing outside content areas.
+- **Real hardware:** each program on the 060 and the stock A1200 before it is called ready; figures dated.
+
+## 11. Phasing (my own hours, *proposed*)
+
+| Step | What | Hours |
+|---|---|---|
+| 0 | Foundations: zpart to display/lib with `zpart_unload`; yxml in; the IFF helper; decimal functions (sqrt, ln, exp, powers, trig); the PDF writer with font subsetting; the clipboard side file; host test harness with LibreOffice as oracle | 30 |
+| 1 | **Sheet**: `zt_sheet`, the formula engine and core functions, styles and formats, CSV, PDF, undo, find, sort/filter; then the function parts and charts | 80 |
+| 1b | Sheet's ODS and XLSX parts | 25 |
+| 2 | **Budget**: the record store (shared with Base), accounts, transactions, budget against actual, bank CSV import, charts, reports | 35 |
+| 3 | **Base**: templates, schema editor, list/form/card views, the form designer, links between tables, search, reports and labels | 55 |
+| 4 | **Write**: the paragraph model, layout and pagination, `zt_rich`, styles, lists, tables, pictures, headers/footers, PDF, Markdown; the fonts package | 90 |
+| 4b | Write's RTF, ODT, DOCX parts; the spell part and two dictionaries | 45 |
+
+Each step is merged on its own with its tests, its manual page (docs/man), its lines in docs/features.md and
+docs/commands.md, its format in docs/frozen-interfaces.md, its sizes and timings in this note's "As built" section.
+One helper at a time. The order is the approved one; nothing starts before the work ahead of it in docs/ROADMAP.md's
+order of work, unless the partner moves it.
+
+## 12. Questions for the partner (plain; what is done meanwhile in brackets)
+
+1. **Four programs or three?** In December you approved a home budget program as well (spreadsheet, budget,
+   database, word processor, in that order). Your latest message names three. Keep the budget, second in line?
+   (This note keeps it.)
+2. **Which one first?** The approved order starts with the spreadsheet. Still right, or would you rather have the
+   word processor first? (Foundations, step 0, serve both.)
+3. **Other people's files:** do you actually get Excel or Word files you need to open and send back? Only the
+   modern ones (.xlsx, .docx), or the old ones (.xls, .doc) too? (Planned: modern ones as an optional extra; old
+   ones only if you say so.)
+4. **Fonts:** may we add a free font package (Liberation: looks and measures like Times, Arial and Courier, about
+   600 KB on the disk), so Word files keep their page breaks? (Planned as optional.)
+5. **Printing:** PDF only, as decided? Or do you have a network printer you would like to print to straight from
+   the Amiga later? (PDF only meanwhile.)
+6. **Spell checking:** Swedish and English? Any other language? (Both planned.)
+7. **Language of formulas:** Excel shows Swedish names to Swedish users (SUMMA, OM). English names (SUM, IF) as in
+   the files, or Swedish names on screen too? (English first; Swedish is a small table later.)
+8. **A 68030 to test on:** the target feel is set on a 68030/50 with 16 MB, which we only have in the emulator.
+   Is one available to borrow, or do we judge on the 68060 and the stock A1200? (Emulator figures, labelled.)
+9. **The database's file:** our own small format (fast, lean), with opening SQLite or BeeBase files as a later
+   extra? (Planned so.)
+
+## 13. Self-review
+
+- Against the golden path: hot paths named and budgeted (key to glyph, recalc, scroll); cold code at -Os and in
+  parts; nothing paid by users of other programs except the two ZT classes (about 14 KB, said).
+- Against one system: keys files, settings files, `--help`/`--version`, error wording, the file chooser, info bars
+  instead of requesters, ZT classes for all chrome, content areas only for cells and pages.
+- Against the frozen interfaces: no system call, message or kernel change; the clipboard is used as it is; libzt
+  grows at its end; the new file formats are versioned IFF that only grows.
+- Risks: Write's layout engine is the largest single piece (bidirectional text and complex scripts are out of the
+  first version: said in its manual page); DOCX's variety (a reader that keeps text, styles, lists, tables and
+  pictures and lists what it left out is the honest goal); the recalc target depends on the decimal multiply's
+  speed, measured in step 0 before the engine is built on it.

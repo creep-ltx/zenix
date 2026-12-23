@@ -527,3 +527,11 @@ Firefox) and streamed as 8-bit or IMA ADPCM to sndd in step with the picture, ca
 acknowledgements up to 25 a second with a half-resolution mode, a seal of the link with ChaCha20-Poly1305 keyed by the
 shared token (everything but the pixels and sound by default), the clipboard both ways and every key passed. Still
 protocol version 1: new messages for a viewer that says it knows them. The design: [d124-remote-full.md](d124-remote-full.md).
+
+## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved as a direction 2026-12-18; design note revision 1, 2026-12-23, branch office-design; proposed, nothing built)
+Four Zenith programs (Sheet, Budget, Base, Write) made of ZT's classes, on Zenith and zdesk alike, sharing one core
+compiled into each (exact decimal numbers from zenith-calc, a formula engine of byte code with recalculation of only
+what changed, IFF document files, PDF out with embedded font subsets) and optional ZPT1 parts loaded on demand (ODS,
+XLSX, ODT, DOCX, RTF, chart, function groups, a spell checker reading Hunspell dictionaries). Base's storage is a
+record store of our own (4 KB pages, B+trees, a rollback journal), not SQLite (459 KB of 68k code measured). The
+survey of existing work, the budgets, targets, phasing and the partner's questions: [d127-office.md](d127-office.md).
