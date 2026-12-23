@@ -580,6 +580,51 @@ KMMU long drv_span_(u32 op, void *c, u32 a)
     return op == DRV_AUDIO ? audio(c, a) : parxfer(c, a);
 }
 
+/* DRV_TESTFB: a test's pretend card (HWFB_TEST) in the kernel's copy of the hardware table and the low one, so that
+ * the display server finds it with memory protection on (DRV_HWINFO) or off (0x1100), and the test reads it back
+ * here instead of at 0x1100, which protection keeps from every program. Root only. TESTFB_SET: a record (magic 0:
+ * none); never over the boot's own card (-EBUSY). A base, if not 0, is the caller's own memory (the display server's
+ * card, made at its take); a record without one is a request: dl_chip is its maker's pid, whom the display server
+ * then offers the card to (SHM_OFFER, read only). TESTFB_GET: the record now */
+KCOLD static long testfb(u32 a, u32 how)
+{
+    struct hwinfo *k = &khw, *lo = (struct hwinfo *)HWINFO_ADDR;
+    struct hwfb r;
+    if (current->uid != 0)
+        return -EPERM;
+    if (k->magic != HWINFO_MAGIC)
+        return -ENODEV;
+    if (how == TESTFB_GET) {
+        if (!user_ok_wr(current, a, sizeof r))
+            return -EFAULT;
+        memcpy((void *)a, &k->fb, sizeof r);
+        return sizeof r;
+    }
+    if (how != TESTFB_SET)
+        return -EINVAL;
+    if (!user_ok_rd(current, a, sizeof r))
+        return -EFAULT;
+    memcpy(&r, (const void *)a, sizeof r);
+    if (k->fb.magic == HWFB_MAGIC && !(k->fb.flags & HWFB_TEST))
+        return -EBUSY;                  /* zenixboot RTG's card: never replaced */
+    if (!r.magic)
+        memset(&r, 0, sizeof r);
+    else {
+        u32 bytes = r.bpr * r.height;
+        if (r.magic != HWFB_MAGIC || r.flags != HWFB_TEST || r.width < 320 || r.width > 2048 || r.height < 200 ||
+            r.height > 2048 || r.bpp < 1 || r.bpp > 4 || r.bpr < (u32)r.width * r.bpp || r.bpr > 8192)
+            return -EINVAL;
+        if (r.base && !user_ok_wr(current, r.base, bytes))
+            return -EFAULT;             /* (only memory of the caller's own: no record points the server elsewhere) */
+        r.hvs = r.dl_rtg = 0;
+        r.dl_chip = r.base && k->fb.magic == HWFB_MAGIC ? k->fb.dl_chip : (u32)current->pid;
+    }
+    k->fb = r;
+    if (lo->magic == HWINFO_MAGIC)
+        lo->fb = r;                     /* (the display server reads it there without protection) */
+    return 0;
+}
+
 /* SYS_drv (op, a, b) */
 long drv_sys(u32 opw, u32 a, u32 b)
 {
@@ -587,7 +632,9 @@ long drv_sys(u32 opw, u32 a, u32 b)
     const struct hwinfo *h = hw();
     int usb = svc_pid("usb") == current->pid;
     if (op == DRV_HOLD)
-        return dma_hold(a, b);          /* D69 11b: the disk server's, before every other gate */
+        return dma_hold(a, b);
+    if (op == DRV_TESTFB)
+        return testfb(a, b);            /* (root's, before the drivers' gate) */          /* D69 11b: the disk server's, before every other gate */
     int dpy = op == DRV_HWINFO && svc_is("display");  /* D60 stage 3: the display server reads the whole table (D43's
                                          * fb after the drivers' part) through the kernel, not at 0x1100 */
     if (dpy) {

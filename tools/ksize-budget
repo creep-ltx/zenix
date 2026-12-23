@@ -240,6 +240,8 @@ start     4850   8200
 # a pointer), mmu 24,700 -> 25,850 and bss 300 -> 360 (its eight slot masks and the inbox's busy mask one u64 each),
 # sock bss 1,060 -> 1,450, ipc bss 2,200 -> 2,350 (the masks, two 64-slot arrays), event, syscall, vfs, gfx, term a
 # few bytes each; kernel.bin 251,752 -> 253,472, TOTAL 251,800 -> 253,500.
+# 2026-12-23 (kernel-procs: SYS_drv DRV_TESTFB, a test's pretend card through the kernel, so the display tests' -fb
+# works with memory protection): drv 7,250 -> 7,800 (7,721); kernel.bin 253,472 -> 253,980, TOTAL 253,500 -> 254,000.
 main       6300   1700
 serial    6500   6510
 mem       4900    248
@@ -266,7 +268,7 @@ event      800      0
 signal    2500      0
 random    3800    280
 sock      4700   1450
-drv       7250    724
+drv       7800    724
 zine      2050     16
 gfpu        300      0
 cache     1800     32
@@ -277,5 +279,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   253500
+TOTAL   254000
 ROOM       800
