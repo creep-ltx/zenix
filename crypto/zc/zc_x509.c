@@ -68,6 +68,48 @@ const unsigned char *zc_x509_issuer(const unsigned char *der_, size_t n, size_t 
     return e[v + 2];
 }
 
+const unsigned char *zc_x509_subject(const unsigned char *der_, size_t n, size_t *len)
+{
+    const unsigned char *e[12];
+    size_t el[12];
+    int k = tbs_elements(der_, n, e, el, 12), v;
+
+    v = (k > 0 && e[0][0] == 0xa0) ? 1 : 0;         /* [0] version, serial, signature, issuer, validity, subject */
+    if (k < v + 6 || e[v][0] != 0x02 || e[v + 1][0] != 0x30 || e[v + 2][0] != 0x30 || e[v + 4][0] != 0x30)
+        return 0;
+    *len = el[v + 4];
+    return e[v + 4];
+}
+
+void zc_x509_set_known(struct zc_x509 *x, const unsigned char (*known)[32], int n)
+{
+    x->known = known;
+    x->nknown = n;
+}
+
+int zc_x509_verified_issuer(const struct zc_x509 *x, unsigned char hash[32])
+{
+    size_t il, sl;
+    const unsigned char *is, *sub;
+    br_sha256_context c;
+
+    if (x->ncert < 2 || x->err)
+        return 0;
+    is = zc_x509_issuer(x->chain, x->certlen[0], &il);
+    sub = zc_x509_subject(x->chain + x->certlen[0], x->certlen[1], &sl);
+    if (!is || !sub || il != sl || memcmp(is, sub, il))
+        return 0;
+    /* the leaf's issuer is an anchor of this chain (a root, the owner's, or a known intermediate): BearSSL may
+     * have verified the leaf with it and never looked at the second certificate */
+    for (size_t i = 0; i < x->nta; i++)
+        if (x->ta[i].dn.len == il && !memcmp(x->ta[i].dn.data, is, il))
+            return 0;
+    br_sha256_init(&c);
+    br_sha256_update(&c, x->chain + x->certlen[0], x->certlen[1]);
+    br_sha256_out(&c, hash);
+    return 1;
+}
+
 int zc_x509_eku_ok(const unsigned char *c, size_t n)
 {
     static const unsigned char eku_oid[] = { 0x06, 0x03, 0x55, 0x1d, 0x25 };
@@ -503,6 +545,27 @@ static unsigned xs_end_chain(const br_x509_class **ctx)
         if (j < nd)
             continue;
         memcpy(done[nd++], d, 8);
+        /* (round 14) a certificate of the chain verified in an earlier connection, named by this issuer: an anchor */
+        if (x->nknown && i == 0) {
+            size_t o2 = x->certlen[0];
+            for (int k = 1; k < x->ncert; o2 += x->certlen[k++]) {
+                size_t sl;
+                const unsigned char *sub = zc_x509_subject(x->chain + o2, x->certlen[k], &sl);
+                unsigned char h[32];
+                if (!sub || sl != il || memcmp(sub, is, il))
+                    continue;
+                br_sha256_init(&c);
+                br_sha256_update(&c, x->chain + o2, x->certlen[k]);
+                br_sha256_out(&c, h);
+                for (int q = 0; q < x->nknown; q++)
+                    if (!memcmp(h, x->known[q], 32)) {
+                        int e = zc_x509_add_cert(x, x->chain + o2, x->certlen[k]);
+                        if (e)
+                            return (unsigned)(x->err = e);
+                        break;
+                    }
+            }
+        }
         if (x->find) {
             int e = x->find(x->u, x, d, is, il);
 
@@ -514,8 +577,8 @@ static unsigned xs_end_chain(const br_x509_class **ctx)
     br_x509_minimal_set_hash(&x->mini, br_sha256_ID, &br_sha256_vtable);
     br_x509_minimal_set_hash(&x->mini, br_sha384_ID, &br_sha384_vtable);
     br_x509_minimal_set_hash(&x->mini, br_sha512_ID, &br_sha512_vtable);
-    br_x509_minimal_set_rsa(&x->mini, br_rsa_i15_pkcs1_vrfy);
-    br_x509_minimal_set_ecdsa(&x->mini, &br_ec_all_m15, zc_ecdsa_vrfy_asn1);
+    br_x509_minimal_set_rsa(&x->mini, zc_rsa_pkcs1_vrfy);
+    br_x509_minimal_set_ecdsa(&x->mini, &zc_ec_vt, zc_ecdsa_vrfy_asn1);
     br_x509_minimal_set_minrsa(&x->mini, 256);
     if (x->tcb)
         br_x509_minimal_set_time_callback(&x->mini, x->tctx, x->tcb);

@@ -25,8 +25,8 @@ void zc_tls_init(struct zc_tls *t, unsigned char *iobuf, unsigned char *chain, u
     br_ssl_engine_set_suites(e, suites, sizeof suites / sizeof suites[0]);
     br_ssl_engine_set_x509(e, &t->x.vtable);
     br_ssl_client_set_rsapub(&t->cc, br_rsa_i15_public);
-    br_ssl_engine_set_rsavrfy(e, br_rsa_i15_pkcs1_vrfy);
-    br_ssl_engine_set_ec(e, &br_ec_all_m15);
+    br_ssl_engine_set_rsavrfy(e, zc_rsa_pkcs1_vrfy);
+    br_ssl_engine_set_ec(e, &zc_ec_vt);
     br_ssl_engine_set_ecdsa(e, zc_ecdsa_vrfy_asn1);
     br_ssl_engine_set_hash(e, br_sha256_ID, &br_sha256_vtable);
     br_ssl_engine_set_hash(e, br_sha384_ID, &br_sha384_vtable);

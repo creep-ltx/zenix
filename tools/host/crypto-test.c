@@ -674,7 +674,7 @@ static int oracle(void)
             if (!oid || an < 1 || bn < 1 || cn < 0 || dn < 0) { puts("ERR"); continue; }
             hn = hashrun(w[1], C, (size_t)cn, hv);
             pk.n = A; pk.nlen = (size_t)an; pk.e = B; pk.elen = (size_t)bn;
-            r = (int)br_rsa_i15_pkcs1_vrfy(D, (size_t)dn, oid, (size_t)hn, &pk, got);
+            r = (int)zc_rsa_pkcs1_vrfy(D, (size_t)dn, oid, (size_t)hn, &pk, got);
             puts(r && memcmp(got, hv, (size_t)hn) == 0 ? "1" : "0");
         } else if ((!strcmp(w[0], "ecdsa_vrfy") || !strcmp(w[0], "ecdsa_vrfy_raw")) && nw == 6) {
             /* CURVE ALG POINT MSG SIG: asn1 (DER) or raw (r || s) */
@@ -687,8 +687,8 @@ static int oracle(void)
             hn = hashrun(w[2], B, (size_t)bn, hv);
             if (hn < 0) { puts("ERR"); continue; }
             pk.curve = curve; pk.q = A; pk.qlen = (size_t)an;
-            r = !strcmp(w[0], "ecdsa_vrfy") ? (int)zc_ecdsa_vrfy_asn1(&br_ec_all_m15, hv, (size_t)hn, &pk, C, (size_t)cn)
-                                             : (int)zc_ecdsa_vrfy_raw(&br_ec_all_m15, hv, (size_t)hn, &pk, C, (size_t)cn);
+            r = !strcmp(w[0], "ecdsa_vrfy") ? (int)zc_ecdsa_vrfy_asn1(&zc_ec_vt, hv, (size_t)hn, &pk, C, (size_t)cn)
+                                             : (int)zc_ecdsa_vrfy_raw(&zc_ec_vt, hv, (size_t)hn, &pk, C, (size_t)cn);
             puts(r ? "1" : "0");
         } else if (!strcmp(w[0], "ssh_seal") && nw == 4) {      /* KEY64 SEQ PKT(4+len) -> PKT TAG */
             struct zc_chapol c;
@@ -750,6 +750,56 @@ static int oracle(void)
     return 0;
 }
 
+/* (round 14) the variable-time verification arithmetic against BearSSL's own: zc_ec_vt's muladd (Shamir's trick) equals
+ * br_ec_all_m15's for random multipliers on P-256, P-384 and P-521 (with the generator and with another point, small
+ * and zero-topped multipliers), and zc_rsa_public equals br_rsa_i15_public for e 3, 17, 65537 and a 4-byte e */
+static uint32_t lcg = 12345;
+static unsigned char rb(void) { lcg = lcg * 1103515245u + 12345u; return (unsigned char)(lcg >> 16); }
+static void test_vt(void)
+{
+    static const int curves[3] = { BR_EC_secp256r1, BR_EC_secp384r1, BR_EC_secp521r1 };
+    int bad = 0, n = 0;   /* (n: the sums that came out a point, as both sides agree) */
+    for (int c = 0; c < 3; c++)
+        for (int it = 0; it < 40; it++) {
+            size_t ol, gl;
+            const unsigned char *o = br_ec_all_m15.order(curves[c], &ol);
+            br_ec_all_m15.generator(curves[c], &gl);
+            unsigned char x[66], y[66], k[66], A1[133], A2[133], B[133];
+            for (size_t i = 0; i < ol; i++) { x[i] = rb(); y[i] = rb(); k[i] = rb(); }
+            x[0] = (unsigned char)(x[0] % (o[0] ? o[0] : 1)); y[0] = (unsigned char)(y[0] % (o[0] ? o[0] : 1));
+            k[0] = (unsigned char)(k[0] % (o[0] ? o[0] : 1));
+            if (it % 5 == 1) memset(x, 0, ol - 1);          /* (a small multiplier) */
+            if (it % 5 == 2) { memset(y, 0, ol / 2); }       /* (a multiplier with a zero top half) */
+            br_ec_all_m15.mulgen(A1, k, ol, curves[c]);
+            memcpy(A2, A1, gl);
+            const unsigned char *bp = 0;
+            if (it & 1) {                                    /* another point B, not the generator */
+                k[ol - 1] ^= 0x5A;
+                br_ec_all_m15.mulgen(B, k, ol, curves[c]);
+                bp = B;
+            }
+            uint32_t r1 = br_ec_all_m15.muladd(A1, bp, gl, x, ol, y, ol, curves[c]);
+            uint32_t r2 = zc_ec_vt.muladd(A2, bp, gl, x, ol, y, ol, curves[c]);
+            n += r1 != 0;
+            if (r1 != r2 || (r1 && memcmp(A1, A2, gl))) bad++;
+        }
+    check(!bad && n >= 110, "zc_ec_vt's muladd equals BearSSL's: 120 random sums on P-256, P-384, P-521");
+    bad = 0;
+    static const unsigned char es[4][4] = { { 3 }, { 17 }, { 1, 0, 1 }, { 0x80, 0, 0, 0x0B } };
+    static const size_t el[4] = { 1, 1, 3, 4 };
+    for (int it = 0; it < 24; it++) {
+        unsigned char nb[512], x1[512], x2[512];
+        size_t len = it < 12 ? 256 : 512;
+        for (size_t i = 0; i < len; i++) { nb[i] = rb(); x1[i] = rb(); }
+        nb[0] |= 0x80; nb[len - 1] |= 1; x1[0] = (unsigned char)(x1[0] & 0x3F);
+        memcpy(x2, x1, len);
+        br_rsa_public_key pk = { nb, len, (unsigned char *)es[it % 4], el[it % 4] };
+        uint32_t r1 = br_rsa_i15_public(x1, len, &pk), r2 = zc_rsa_public(x2, len, &pk);
+        if (r1 != r2 || !r1 || memcmp(x1, x2, len)) bad++;
+    }
+    check(!bad, "zc_rsa_public equals br_rsa_i15_public: 24 random 2048- and 4096-bit keys, e 3, 17, 65537, 0x8000000B");
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "oracle"))
@@ -765,6 +815,7 @@ int main(int argc, char **argv)
     test_rng();
     test_ssh();
     test_sig();
+    test_vt();
     printf("crypto-test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

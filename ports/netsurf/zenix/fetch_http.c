@@ -66,7 +66,7 @@ enum { S_CONNECT, S_TLS, S_SEND, S_RECV, S_DONE, S_RESOLVE };
 struct conn {                           /* a connection: plain (rfd == wfd, the socket) or through tlspipe */
     int rfd, wfd, pid, tls, port;
     char host[HTTP_HOSTMAX + 1];
-    char line[160];                     /* (tlspipe's first lines) */
+    char line[200];                     /* (tlspipe's first lines: a session line is 186 characters) */
     int ln;
     int pool;                           /* (round 14) tlspipe said it waits for the random pool */
     unsigned long since;                /* (idle in the pool: since when, seconds) */
@@ -705,6 +705,55 @@ static void hf_free(void *v)
     free(f);
 }
 
+/* (round 14, docs/d94-render.md section 25) TLS sessions kept for resumption: tlspipe -r takes the one kept for the
+ * host and port on its input and says the new one before "ok"; a resumed connection skips the key exchange and the
+ * certificates (a 68020's minute), as long as the server keeps the session. Held only in this process, wiped when
+ * replaced; never in tlspipe's arguments (ps shows those) */
+#define TLS_SESS 8
+static struct { char host[HTTP_HOSTMAX + 1]; int port; char hex[171]; } tls_sess[TLS_SESS];
+static int tls_sess_next;
+/* and the intermediate certificates a helper saw verified (SHA-256, hex): later helpers take them as anchors, so a
+ * chain through one checks only the leaf's signature (an RSA-4096 or P-384 signature is 35-110 s on an emulated
+ * 68020). In this process only, for its run */
+#define TLS_CAS 16
+static char tls_ca[TLS_CAS][65];
+static int tls_ca_next;
+static void tls_ca_keep(const char *h)
+{
+    if (strlen(h) != 64)
+        return;
+    for (int i = 0; i < TLS_CAS; i++)
+        if (!strcmp(tls_ca[i], h))
+            return;
+    memcpy(tls_ca[tls_ca_next], h, 65);
+    tls_ca_next = (tls_ca_next + 1) % TLS_CAS;
+}
+static int tls_sess_find(const char *host, int port)
+{
+    for (int i = 0; i < TLS_SESS; i++)
+        if (tls_sess[i].hex[0] && tls_sess[i].port == port && !strcasecmp(tls_sess[i].host, host))
+            return i;
+    return -1;
+}
+static void tls_sess_keep(const char *host, int port, const char *line)
+{
+    int i = tls_sess_find(host, port);
+    const char *h = !strncmp(line, "session new ", 12) ? line + 12 : !strncmp(line, "session resumed ", 16) ? line + 16 : 0;
+    if (!h || strlen(h) != 170) {       /* "session none": the server keeps none; forget ours */
+        if (i >= 0)
+            memset(&tls_sess[i], 0, sizeof tls_sess[i]);
+        return;
+    }
+    if (i < 0) {
+        i = tls_sess_next;
+        tls_sess_next = (tls_sess_next + 1) % TLS_SESS;
+    }
+    memset(&tls_sess[i], 0, sizeof tls_sess[i]);
+    snprintf(tls_sess[i].host, sizeof tls_sess[i].host, "%s", host);
+    tls_sess[i].port = port;
+    memcpy(tls_sess[i].hex, h, 170);
+}
+
 /* the TLS helper over the connected socket */
 static int tls_begin(struct hf *f)
 {
@@ -714,9 +763,9 @@ static int tls_begin(struct hf *f)
         fail(f, "no pipes for TLS");
         return -1;
     }
-    char ps[8], *argv[5];
+    char ps[8], *argv[6];
     snprintf(ps, sizeof ps, "%d", f->c.port);
-    argv[0] = "tlspipe"; argv[1] = f->c.host; argv[2] = ps; argv[3] = "http/1.1"; argv[4] = 0;
+    argv[0] = "tlspipe"; argv[1] = "-r"; argv[2] = f->c.host; argv[3] = ps; argv[4] = "http/1.1"; argv[5] = 0;
     int io[3] = { in[0], out[1], f->c.rfd };
     int pid = sys_spawn(TLSPIPE, argv, io);
     close(in[0]);
@@ -731,6 +780,19 @@ static int tls_begin(struct hf *f)
     f->c.pid = pid;
     f->c.ln = 0;
     f->c.pool = 0;
+    {                                   /* (-r: the kept session or none, the known intermediates, an empty line;
+                                         * the pipe takes the 1.3 KB at most at once) */
+        static char sl[180 + TLS_CAS * 68 + 2];
+        int k = tls_sess_find(f->c.host, f->c.port), n;
+        n = k >= 0 ? snprintf(sl, sizeof sl, "session %s\n", tls_sess[k].hex) : snprintf(sl, sizeof sl, "none\n");
+        for (int i = 0; i < TLS_CAS; i++)
+            if (tls_ca[i][0])
+                n += snprintf(sl + n, sizeof sl - (size_t)n, "ca %s\n", tls_ca[i]);
+        sl[n++] = '\n';
+        if (write(f->c.wfd, sl, (size_t)n) != n)
+            zweb_log("fetch %s: the TLS session not handed over", log_url(f));
+        memset(sl, 0, sizeof sl);
+    }
     f->st = S_TLS;
     if (zweb_busy()) zweb_status("TLS handshake with %s...", f->c.host);
     return 0;
@@ -763,6 +825,18 @@ static void tls_step(struct hf *f)
                             "to fill it", f->c.host);
             } else if (zweb_busy())
                 zweb_status("%s", f->c.line + 5);
+            continue;
+        }
+        if (!strncmp(f->c.line, "ca ", 3)) {
+            tls_ca_keep(f->c.line + 3);
+            zweb_log("fetch %s: TLS: an intermediate certificate verified (kept for later chains)", log_url(f));
+            continue;
+        }
+        if (!strncmp(f->c.line, "session ", 8)) {
+            tls_sess_keep(f->c.host, f->c.port, f->c.line);
+            zweb_log("fetch %s: TLS session %s", log_url(f), !strncmp(f->c.line, "session resumed", 15) ? "resumed" :
+                     !strncmp(f->c.line, "session new", 11) ? "new (kept)" : "none (the server keeps none)");
+            memset(f->c.line, 0, sizeof f->c.line);
             continue;
         }
         if (!strncmp(f->c.line, "ok", 2)) {

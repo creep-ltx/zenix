@@ -551,6 +551,11 @@ def anchors(x509test, out):
     oinner = cert("Zenix Test Inter R", ik, "Zenix Other Root", other, True, -10, 1000)
     files = {n: save(c, n) for n, c in (("root", root), ("inter", inter), ("leaf", leaf), ("eroot", eroot),
                                          ("einter", einter), ("eleaf", eleaf), ("oinner", oinner))}
+    fk = rsa.generate_private_key(65537, 2048)          # (round 14) a forged "Zenix Test Inter R" with its own key
+    files["finter"] = save(cert("Zenix Test Inter R", fk, "Zenix Test Root R", fk, True, -10, 1000), "finter")
+    files["fleaf"] = save(cert("test.zenix", lk, "Zenix Test Inter R", fk, False, san=["test.zenix"]), "fleaf")
+    files["rleaf"] = save(cert("test.zenix", lk, "Zenix Test Root R", rk, False, san=["test.zenix"]), "rleaf")
+    H = lambda n: hashlib.sha256(open(files[n], "rb").read()).hexdigest()
     files["expired"] = save(cert("test.zenix", lk, "Zenix Test Inter R", ik, False, -30, -1, san=["test.zenix"]), "expired")
     files["future"] = save(cert("test.zenix", lk, "Zenix Test Inter R", ik, False, 2, 30, san=["test.zenix"]), "future")
     files["client"] = save(cert("test.zenix", lk, "Zenix Test Inter R", ik, False, san=["test.zenix"], eku="client"), "client")
@@ -580,26 +585,37 @@ def anchors(x509test, out):
     result("mkanchors.py with a test CA (RSA-4096 and P-384 roots)", r.returncode == 0 and b"2 anchors" in r.stdout, 1,
            [] if r.returncode == 0 else [r.stdout])
 
-    def chain(names, server="test.zenix", anchorfile=an, local=(), t=(days, secs)):
+    def chain(names, server="test.zenix", anchorfile=an, local=(), t=(days, secs), known=()):
         a = [x509test, "chain", anchorfile, server, str(t[0]), str(t[1])]
         for l in local:
             a += ["-l", files[l]]
+        for k in known:
+            a += ["-k", k]
         a += [files[n] for n in names]
         r = subprocess.run(a, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         return r.stdout.decode().strip() if r.returncode == 0 else "crash %d %s" % (r.returncode, r.stderr[-300:])
 
     cases = [
-        ("an RSA chain (RSA-2048 leaf, RSA-2048 intermediate, RSA-4096 root)", ["leaf", "inter"], {}, "0 key"),
-        ("an ECDSA chain (P-256 leaf, P-384 intermediate and root)", ["eleaf", "einter"], {}, "0 key"),
-        ("the root sent too", ["leaf", "inter", "root"], {}, "0 key"),
-        ("a wildcard name", ["leaf", "inter"], {"server": "a.wild.zenix"}, "0 key"),
+        ("an RSA chain (RSA-2048 leaf, RSA-2048 intermediate, RSA-4096 root)", ["leaf", "inter"], {}, "0 key issuer " + H("inter")),
+        ("an ECDSA chain (P-256 leaf, P-384 intermediate and root)", ["eleaf", "einter"], {}, "0 key issuer " + H("einter")),
+        ("the root sent too", ["leaf", "inter", "root"], {}, "0 key issuer " + H("inter")),
+        ("a wildcard name", ["leaf", "inter"], {"server": "a.wild.zenix"}, "0 key issuer " + H("inter")),
+        # (round 14) intermediates verified earlier taken as anchors: the chain accepted without any root, the
+        # intermediate not reported again; a hash that matches nothing, or a forged intermediate with the genuine
+        # one's name, refused; a leaf signed straight by an anchor never reports the certificate sent after it
+        ("a known intermediate as the anchor (no roots at all)", ["leaf", "inter"], {"anchorfile": "-", "known": [H("inter")]}, "0 key"),
+        ("a known P-384 intermediate as the anchor", ["eleaf", "einter"], {"anchorfile": "-", "known": [H("einter")]}, "0 key"),
+        ("a known hash that is not the intermediate's", ["leaf", "inter"], {"anchorfile": "-", "known": [H("einter")]}, "62 nokey"),
+        ("a forged intermediate with the known one's name", ["fleaf", "finter"], {"anchorfile": "-", "known": [H("inter")]}, "62 nokey"),
+        ("a forged intermediate under the real root", ["fleaf", "finter"], {}, "nokey"),
+        ("a leaf signed by the root, a stranger sent after it", ["rleaf", "finter"], {}, "0 key"),
         ("the wrong name", ["leaf", "inter"], {"server": "other.zenix"}, "56 nokey"),
         ("expired", ["expired", "inter"], {}, "54 nokey"),
         ("not yet valid", ["future", "inter"], {}, "54 nokey"),
         ("an unknown CA", ["leaf", "oinner"], {}, "62 nokey"),
         ("a missing intermediate", ["leaf"], {}, "62 nokey"),
         ("no serverAuth in the Extended Key Usage", ["client", "inter"], {}, "1001 nokey"),
-        ("no Extended Key Usage at all", ["noeku", "inter"], {}, "0 key"),
+        ("no Extended Key Usage at all", ["noeku", "inter"], {}, "0 key issuer " + H("inter")),
         ("RSA-PSS (BearSSL has none)", ["pss", "inter"], {}, "nokey"),
         ("SHA-1 (never set up)", ["sha1", "inter"], {}, "nokey"),
         ("an RSA-1024 leaf (minrsa 2048)", ["weak", "inter"], {}, "60 nokey"),

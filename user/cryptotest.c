@@ -11,6 +11,7 @@
  * Emulator times are not the machine's: measure on the real A1200 and 060 (docs/a1200-checklist-network.md). */
 #include "libz.h"
 #include "../crypto/zc/zc.h"
+#include "../crypto/zc/zc_verify.h"
 #include "../crypto/bearssl/inc/bearssl.h"
 #include "../crypto/monocypher/monocypher.h"
 #include "../crypto/monocypher/monocypher-ed25519.h"
@@ -276,6 +277,48 @@ static void times(int runs)
     br_sha256_context s;
     TIMED("SHA-256 16 KB", 16384, (br_sha256_init(&s), br_sha256_update(&s, buf, 16384), br_sha256_out(&s, o)));
     zc_chapol_wipe(&c);
+    /* (round 14, docs/d94-render.md section 25) a TLS handshake's arithmetic as zc_tls.c sets it up: the key exchange
+     * (X25519 above, P-256), the server's signature and each certificate's in the chain (ECDSA P-256 and P-384,
+     * RSA 2048 and 4096 with e = 65537); the time does not depend on whether the signature is right */
+    static unsigned char big[512 + 64];
+    br_sha384_context s3;
+    TIMED("SHA-384 16 KB", 16384, (br_sha384_init(&s3), br_sha384_update(&s3, buf, 16384), br_sha384_out(&s3, big)));
+    static const int curves[2] = { BR_EC_secp256r1, BR_EC_secp384r1 };
+    static const char *const vname[2] = { "ECDSA P-256 verify (p256_m15)", "ECDSA P-384 verify (prime_i15)" };
+    static const char *const vtname[2] = { "ECDSA P-256 verify (zc_ec_vt)", "ECDSA P-384 verify (zc_ec_vt)" };
+    static const char *const kname[2] = { "ECDH P-256 (p256_m15)", "ECDH P-384 (prime_i15)" };
+    for (int i = 0; i < 2; i++) {
+        size_t gl;
+        const br_ec_impl *ec = &br_ec_all_m15;
+        const unsigned char *g = ec->generator(curves[i], &gl);
+        unsigned char q[97], rs[96], h[48], sc[48];
+        memcpy(q, g, gl);
+        br_ec_public_key pub = { curves[i], q, gl };
+        memset(rs, 0x11, sizeof rs);
+        memset(h, 0x5A, sizeof h);
+        memset(sc, 0x37, sizeof sc);
+        TIMED(vname[i], 0, br_ecdsa_i15_vrfy_raw(ec, h, gl == 65 ? 32 : 48, &pub, rs, gl == 65 ? 64 : 96));
+        TIMED(vtname[i], 0, br_ecdsa_i15_vrfy_raw(&zc_ec_vt, h, gl == 65 ? 32 : 48, &pub, rs, gl == 65 ? 64 : 96));
+        TIMED(kname[i], 0, (memcpy(q, g, gl), ec->mul(q, gl, sc, gl == 65 ? 32 : 48, curves[i])));
+    }
+    for (int bits = 2048; bits <= 4096; bits *= 2) {
+        static unsigned char n[512];
+        static const unsigned char e[3] = { 1, 0, 1 };
+        size_t len = (size_t)bits / 8;
+        for (size_t j = 0; j < len; j++)
+            n[j] = (unsigned char)(j * 167 + 13);
+        n[0] = 0xC5;
+        n[len - 1] |= 1;
+        br_rsa_public_key pk = { n, len, (unsigned char *)e, 3 };
+        memset(big, 0x33, len);
+        big[0] = 0x01;
+        TIMED(bits == 2048 ? "RSA-2048 verify (i15, e 65537)" : "RSA-4096 verify (i15, e 65537)", 0,
+              br_rsa_i15_public(big, len, &pk));
+        memset(big, 0x33, len);
+        big[0] = 0x01;
+        TIMED(bits == 2048 ? "RSA-2048 verify (zc_rsa_public)" : "RSA-4096 verify (zc_rsa_public)", 0,
+              zc_rsa_public(big, len, &pk));
+    }
 }
 
 /* ---- the multiplier (D21 9.2): does muls.l or mulu.w take longer for some operands? ---- */

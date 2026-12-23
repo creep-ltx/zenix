@@ -352,6 +352,22 @@ grep -q '^status Waiting for the random pool before TLS with 127.0.0.1: type on 
 check $? "TLS waiting for the random pool: said in the status line, and why it failed when the time ran out" \
     "$(grep -m3 'status\|random' "$T/pool.txt")"
 pkill -f "$T/faketls" 2>/dev/null
+# (round 14) TLS sessions kept across helpers: a stand-in tlspipe -r that records the line it is given and hands back
+# a session; three pictures from one https server (at most two handshakes at once): the third gets the session
+cat > "$T/fakesess" <<'EOS'
+#!/bin/sh
+IFS= read -r l; n=$$; echo "$l" > "$FAKEDIR/given.$n"
+echo "session new 0303cca820$(printf '%064d' 7)$(printf '%096d' 9)"; sleep 1; echo "error TLS: a stand-in"
+EOS
+chmod +x "$T/fakesess"; mkdir -p "$T/fs"; rm -f "$T"/fs/given.*
+printf '<p><img src="https://127.0.0.1:%s/a.png"><img src="https://127.0.0.1:%s/b.png"><img src="https://127.0.0.1:%s/c.png"></p>' \
+    "$LP" "$LP" "$LP" > "$T/sess.html"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_TLSPIPE="$T/fakesess" FAKEDIR="$T/fs" WAIT=300 timeout 60 \
+    "$T/browser-host-js" "$PWD/$R" "file://$T/sess.html" 800 > "$T/sess.txt" 2>&1
+given=$(cat "$T"/fs/given.* 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';')
+cat "$T"/fs/given.* 2>/dev/null | grep -qx "session 0303cca820$(printf '%064d' 7)$(printf '%096d' 9)" &&
+    grep -qx none "$T"/fs/given.* && grep -q 'TLS session new (kept)' "$T/sess.txt"
+check $? "TLS sessions kept across tlspipe helpers: the first given none, a later one the session handed back ($given)"
 login prop jslogin.html "xy 40 110|type hemligt1|key ret|wait 1000"
 check $? "an onsubmit property's login page: the password typed, Return pressed" "$(tail -3 "$T/login-prop.err")"
 login click jslogin.html "xy 40 110|type hemligt1|click Logga in|wait 1000"

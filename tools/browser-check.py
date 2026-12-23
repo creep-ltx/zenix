@@ -577,6 +577,8 @@ def jschecks(out, lines, req, serial_text):
           and any(l.startswith("zenith-web: fetch https://rsa.test:") and "/tls.html: done, " in l for l in j)
           and has(j, "zenith-web: title Secure page"),
           "the HTTPS page with the JavaScript part loaded: fetched (name lookup and TLS) and shown")
+    check(any(l.startswith("zenith-web: fetch https://rsa.test:") and "TLS session new (kept)" in l for l in j),
+          "(round 14) tlspipe -r handed its new TLS session back to the browser for the next connection")
     for pg, n in (("dom-basics", 22), ("spa", 10)):         # (D90: the modern-web corpus's sample)
         check(any(l.startswith("zenith-web: title PASS %s %d/%d" % (pg, n, n)) for l in j),
               "the modern-web page %s: all %d of its checks passed (its title)" % (pg, n))
