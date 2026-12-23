@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-calc's numbers and expressions (DESIGN D71 4.1; docs/d71-zenith-tools.md): decimal numbers of 18 digits and
- * a power of ten (0.1 + 0.2 is 0.3), and the programmer's 64-bit integers cut to a word; one parser for both. No
+ * a power of ten (0.1 + 0.2 is 0.3; display/lib/zdec.c, shared with the office programs since D127), and the programmer's 64-bit integers cut to a word; one parser for both. No
  * library: built for Zenix and, by tools/ztools-host-test.sh, on the PC against Python's decimal. */
 #pragma once
+#include "../lib/zdec.h"
 typedef unsigned long long cu64;
 typedef long long cs64;
 
-struct dec { cu64 m; int e; unsigned char neg; };   /* (-1)^neg * m * 10^e, m < 10^18 */
-enum { CE_OK, CE_SYNTAX, CE_DIV0, CE_RANGE, CE_DOMAIN, CE_EMPTY };
+enum { CE_OK, CE_SYNTAX, CE_DIV0, CE_RANGE, CE_DOMAIN, CE_EMPTY };    /* (DEC_*'s numbers) */
 extern const char *const calc_why[];    /* the errors' words, by CE_* */
 
 /* the programmer's mode: the word (8, 16, 32, 64 bits), signed or not, the input base (2, 8, 10, 16) */

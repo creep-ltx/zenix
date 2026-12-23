@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The office suite's core on the PC (DESIGN D127, docs/d127-office.md 10): the decimal numbers against Python's decimal.
+# Built with AddressSanitizer and UBSan.
+cd "$(dirname "$0")/.." || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-office-host.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+SAN="-Wall -Wextra -Wno-format-truncation -O1 -g -fno-strict-aliasing -fsanitize=address,undefined -fno-sanitize-recover=all"
+# shellcheck disable=SC2086
+cc $SAN -Itools/host/ztools -Iuser -Idisplay/office -o "$T/office" tools/office-host-test.c \
+    display/lib/zdec.c display/lib/zdecfn.c 2>"$T/cc.log" || { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
+[ -s "$T/cc.log" ] && { echo "FAIL warnings"; cat "$T/cc.log"; }
+python3 tools/office-host-test.py "$T" "$@"

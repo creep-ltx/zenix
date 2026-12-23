@@ -752,7 +752,8 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(BUILD)/zltest.uo $(BUILD)/zkr.no \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
-    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no
+    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -866,8 +867,15 @@ ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(ZXCOMMON)
+$(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
+$(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h
+# D127 (docs/d127-office.md 4.2): the exact decimal numbers zenith-calc and the office programs share: the arithmetic
+# is a sheet's recalculation (-O2), the functions rare (-Os)
+$(BUILD)/zdec.no: display/lib/zdec.c display/lib/zdec.h | $(BUILD)
+	$(CC) $(UCFLAGS) -O2 -c $< -o $@
+$(BUILD)/zdecfn.no: display/lib/zdecfn.c display/lib/zdec.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/zx-monitor.no: user/socket.h kernel/netproto.h
 # D71 12: the PNG's row filter and the 68k's deflate (zdefl) are the screenshot's time: -O2 (UCFLAGS)
 $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no: $(BUILD)/zx-%.no: display/ztools/%.c display/ztools/pngw.h display/ztools/zdefl.h user/libz.h | $(BUILD)
