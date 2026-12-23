@@ -1429,12 +1429,13 @@ across inline boxes). The title's "(" moved from x 107 to 111 on the PC's front 
 frame ends, the floppy's index and the Pi's RNG200 (D19); tlspipe then waits in `/dev/random` and zenith-web's 240 s
 ran out with "the handshake took too long".
 - The browser now says it in the status line ("Waiting for the random pool before TLS with HOST: type on the
-  keyboard (about 130 keys) to fill it") and, when the time runs out, the error page says the pool is still empty and
-  what to do (fetch_http.c: tlspipe's `info` line about the pool marks the connection).
+  keyboard (about 130 keys) to fill it"; since D126 "TLS with HOST waits for the random pool: type about 130 keys or
+  move the mouse for 2 minutes") and, when the time runs out, the error page says the pool is still empty and what to do
+  (fetch_http.c: tlspipe's `info` line about the pool marks the connection).
 - The render test's site boot writes a seed to `/dev/random` first, as browser-test, weblogin-test, wget-test and the
   other TLS tests already did.
-- More entropy sources, considered and **not built** (a kernel change; D19 decided what is credited, so the partner
-  and a review decide): (a) the mouse: D19 mixes its counters but credits nothing because they are sampled on the
+- More entropy sources, considered and not built in this round (approved 2026-12-23 and built as D126: (a) with a test
+  of the movement, (b) and (c) mixed in without credit; [d126-entropy.md](d126-entropy.md)): (a) the mouse: D19 mixes its counters but credits nothing because they are sampled on the
   tick (the same crystal as the beam position). The *amount* a hand moves is not the crystal's, though: a cautious
   credit of an eighth of a bit for each tick in which the counters changed, at most two bits a second, would fill the
   pool in about two minutes of moving the mouse. (b) Network frames' arrival: not credited (a remote machine times

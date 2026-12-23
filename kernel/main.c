@@ -292,7 +292,7 @@ void irq2_c(u32 *rb)
         wclock_tick(&wclock);
         kbd_tick();
         audio_tick();
-        input_poll();
+        input_tick();
         fd_tick();
         rnd_tick();
         if (ntimer && (s32)(ticks - wake_min) >= 0)

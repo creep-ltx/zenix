@@ -428,7 +428,8 @@ pointers.
   attach. One search domain, used only for a name without a dot.
 - Random numbers (DESIGN D19 9.3, architecture.md section 3): a read or write of `/dev/random` or `/dev/urandom` moves
   at most 4,096 bytes (a short count, as Linux); `/dev/random` waits for 256 credited bits (on a fresh machine that
-  is 256 key presses and releases, or the seed file at the next start); a sample ring of 32 entries (a full one drops
+  is 256 key presses and releases, or 128 s of moving the mouse, which earns at most 2 bits a second, or the seed file
+  at the next start); a sample ring of 32 entries (a full one drops
   samples, which then earn nothing); the generator takes a new key from the pool at most once a minute once seeded.
   The seed file is written at every start, at the pool's first seeding and by `reboot`, not at the reset warning
   (the kernel syncs there, it does not write files). The floppy's index pulse is credited only while the driver waits

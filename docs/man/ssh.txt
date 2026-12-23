@@ -65,6 +65,8 @@ NOTES
     ECDSA keys yet; no ~/.ssh/config yet). A key with a passphrase is
     unlocked before connecting (bcrypt: minutes on a 68020). No port or
     agent forwarding, no X11, no scp (sftp(1) copies files).
+    On a new machine ssh may first wait for the random pool (random(4)):
+    type on the keyboard or move the mouse.
     On a 14 MHz 68020 the key exchange takes seconds; the progress line
     "ssh: key exchange..." says so. ssh runs one priority level below
     where it was started (nice 1), so the network and the other consoles

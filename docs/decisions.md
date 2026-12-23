@@ -553,3 +553,10 @@ spreadsheet first because the budget reuses its parts; modern .xlsx/.docx first,
 checking in Swedish and English; English formula names (SUM, IF); the only test machine is the PiStorm A1200, so
 68030 figures come from the emulator and are labelled as such. Delegated to Claude: Liberation fonts as an optional
 package, PDF as the first printing path, our own database format (SQLite/BeeBase files later, optional).
+
+## 2026-12-23: more sources for the random pool, D126 (partner)
+
+The partner approved the proposal of d94-render.md section 25 item 3: the mouse with a cautious credit (at most two
+bits a second), the CPU's clock against the beam only if it can be shown sound, network frames mixed without credit.
+Built 2026-12-24 (docs/d126-entropy.md). Chosen while building: the mouse is judged by the second, not by the tick; the
+CPU's clock earns nothing, because a noiseless model of two drifting clocks passes the test that was to guard it.

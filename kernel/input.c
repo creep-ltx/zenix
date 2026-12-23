@@ -13,6 +13,14 @@
 #include "hw.h"
 #include "random.h"
 
+#ifdef INPUT_HOST_TEST                   /* tools/input-host-test.c: its own registers in the chips' place */
+#undef REG16
+#undef REG8
+#define REG16(a) (*fake_reg(a))
+#define REG8(a) (*fake_reg(a))
+volatile u16 *fake_reg(u32 a);
+#endif
+
 #define JOY0DAT REG16(0xDFF00A)
 #define JOY1DAT REG16(0xDFF00C)
 #define POTGOR  REG16(0xDFF016)
@@ -33,7 +41,7 @@ void input_init(void)
     inited = 1;
 }
 
-/* called from the 100 Hz tick, and from gcon's vertical blank while a console is in graphics mode */
+/* called from the 100 Hz tick (input_tick), and from gcon's vertical blank while a console is in graphics mode */
 void input_poll(void)
 {
     if (!inited)
@@ -42,11 +50,8 @@ void input_poll(void)
     u16 j0 = JOY0DAT, j1 = JOY1DAT;
     dx += (signed char)((j0 & 0xFF) - (last0 & 0xFF));
     dy += (signed char)((j0 >> 8) - (last0 >> 8));
-    u16 l0 = last0;
     last0 = j0;
     irq_restore(sv);
-    if (j0 != l0)
-        rnd_isr(j0, 0);                  /* mouse movement: mixed, never credited (D19 9.3) */
     last1 = j1;
     u8 pra = CIAA_PRA;
     u16 pot = POTGOR;
@@ -62,6 +67,20 @@ void input_poll(void)
     if (j1 & 0x0002) j |= 8;                     /* right */
     if (!(pra & 0x80)) j |= 16;                  /* fire */
     joy = j;
+}
+
+/* the 100 Hz tick: the poll, and port 1's counters as they stand to the entropy pool when they moved since the last
+ * tick (D126: random.c judges the movement a second at a time). Only here, not in gcon's vertical blank: one sample a
+ * tick at most. Movement a program puts in (input_inject) never touches the counters, so it is no sample at all */
+void input_tick(void)
+{
+    static u16 seen;
+    input_poll();
+    u16 j0 = last0;
+    if (j0 != seen) {
+        seen = j0;
+        rnd_isr(j0, RND_MOUSE(ticks));
+    }
 }
 
 /* state for the SYS_input call: out[0] = mouse dx, out[1] = mouse dy (both since the last call, cleared),

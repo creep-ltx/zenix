@@ -495,7 +495,7 @@ was the network edition for any 68020 Amiga with 2 MB, the stock chip-only A1200
   (`net/drv/a2065.c` "no A2065 board in the hardware table", `net/drv/genet.c` "no GENET ..."), and **netd restarts a
   driver that ends** (D19 2: 1, 2, 4 s back-off, given up after 5 ends in 60 s).
 - **Randomness:** the floppy's index pulse is credited 1 bit per track read by Zenix (`floppy.c`, `RND_CR_FLOPPY`),
-  keys 1 bit each, Ethernet nothing; `/dev/random` waits for 256 bits.
+  keys 1 bit each, the mouse at most 2 bits a second (D126), Ethernet nothing; `/dev/random` waits for 256 bits.
 - **sh** reads `/etc/profile`; its `read` has `-p` but no time limit (man/sh.txt).
 - **Memory on the stock A1200** (2 MB chip, no fast RAM; FS-UAE, D19 *measured*): 1,347 KB free with one login on a
   disk root, 1,159 KB with SLIP up (netd 116 KB), 1,120 KB with the A2065 and DHCP; the 1 MB chip-only machine 410 KB.
@@ -879,7 +879,7 @@ the interface, and answers `ifup` at once with -ENODEV and the driver's reason; 
 a second (*estimate*).
 
 **Randomness is not ready by then:** Zenix's own floppy reads give about 40 bits and the pool needs 256 (section 2),
-so the first `ssh` or HTTPS fetch may say "waiting for the random pool (type on the keyboard)". The setup's questions
+so the first `ssh` or HTTPS fetch may say "waiting for the random pool (type on the keyboard or move the mouse)". The setup's questions
 ask for keys anyway, and the welcome says so; whether the floppy should credit more (each sector's timing) is a
 question for D19's main session, not decided here.
 

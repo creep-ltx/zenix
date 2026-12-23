@@ -816,13 +816,14 @@ static void tls_step(struct hf *f)
         f->c.line[f->c.ln] = 0;
         f->c.ln = 0;
         if (!strncmp(f->c.line, "info ", 5)) {
-            /* (round 14) a new machine without a seed file: /dev/random waits until about 130 key presses have
-             * filled it (docs/d94-render.md section 25); said plainly, as the error page says it if it times out */
+            /* (round 14) a new machine without a seed file: /dev/random waits until about 130 key presses, or two
+             * minutes of moving the mouse, have filled it (docs/d126-entropy.md); said plainly, as the error page
+             * says it if it times out */
             if (strstr(f->c.line, "random pool")) {
                 f->c.pool = 1;
                 zweb_log("fetch %s: TLS waits for the random pool", log_url(f));
-                zweb_status("Waiting for the random pool before TLS with %s: type on the keyboard (about 130 keys) "
-                            "to fill it", f->c.host);
+                zweb_status("TLS with %s waits for the random pool: type about 130 keys or move the mouse for "
+                            "2 minutes", f->c.host);
             } else if (zweb_busy())
                 zweb_status("%s", f->c.line + 5);
             continue;
@@ -852,7 +853,7 @@ static void tls_step(struct hf *f)
     }
     if (now_ms() - f->last > TLS_MS)
         fail(f, f->c.pool ? "TLS could not start: the random pool is still empty (a new machine without a seed file "
-             "waits for about 130 key presses). Type on the keyboard, then load the page again." :
+             "waits for about 130 key presses or 2 minutes of moving the mouse). Do either, then load the page again." :
              "TLS: the handshake took too long");
 }
 

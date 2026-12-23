@@ -328,6 +328,7 @@ void fd_tick(void);                     /* from the 100 Hz tick: motors off when
 /* input.c: mouse (port 1) and joystick (port 2), polled from the 100 Hz tick */
 void input_init(void);
 void input_poll(void);
+void input_tick(void);
 void input_read(s32 *out);
 int input_inject(const u8 *rec, int n); /* CON_INPUT's mouse records -> n (a part record: -EINVAL) */
 

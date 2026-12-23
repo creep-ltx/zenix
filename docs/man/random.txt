@@ -17,10 +17,17 @@ DESCRIPTION
 
     What counts (credited): key presses and releases (one bit each), the
     end of a SLIP frame received on the serial port (half a bit), the
-    floppy's index pulse while a track is read (a bit), the Raspberry
-    Pi's hardware generator under Emu68, and the seed file at boot.
-    Disk completions, mouse movement, the clocks and chip RAM at a cold
-    start are mixed in but count for nothing.
+    floppy's index pulse while a track is read (a bit), a mouse in port
+    1 moved by hand (at most two bits a second), the Raspberry Pi's
+    hardware generator under Emu68, and the seed file at boot.
+    The mouse counts by the second: a second of movement earns its two
+    bits only when it went somewhere and could not be foretold from the
+    steps before it. A counter that stands, flips to and fro, runs at a
+    steady speed or repeats itself, a joystick in port 1 and a pointer
+    moved by a program earn nothing.
+    Disk completions, frames from a network card (a remote machine
+    times them), the CPU's speed against the picture's beam, the clocks
+    and chip RAM at a cold start are mixed in but count for nothing.
 
     Writing to either device mixes the bytes in without credit; only
     root's write to /dev/random credits them (8 bits a byte): boot(8)
@@ -37,9 +44,11 @@ FILES
 
 NOTES
     On a fresh machine (no seed file yet) /dev/random waits until about
-    128 keys have been typed; a RAM-disk root never credits its seed, so
-    there it waits for keys at every boot. The kernel log says when the
-    pool was seeded ("random: pool seeded (N bits) after T s"). The
+    128 keys have been typed, or the mouse was moved for a little over
+    two minutes, or some of both; a RAM-disk root never credits its
+    seed, so there it waits for that at every boot. The kernel log
+    says when the pool was seeded ("random: pool seeded (N bits) after
+    T s, last by the mouse"). The
     reset warning (Ctrl-Amiga-Amiga) writes no seed: boot's write at the
     start and at the first seeding cover it.
 

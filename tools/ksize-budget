@@ -242,13 +242,16 @@ start     4850   8200
 # few bytes each; kernel.bin 251,752 -> 253,472, TOTAL 251,800 -> 253,500.
 # 2026-12-23 (kernel-procs: SYS_drv DRV_TESTFB, a test's pretend card through the kernel, so the display tests' -fb
 # works with memory protection): drv 7,250 -> 7,800 (7,721); kernel.bin 253,472 -> 253,980, TOTAL 253,500 -> 254,000.
+# 2026-12-24 (D126, docs/d126-entropy.md: the mouse credited by the pool, judged a window of movement at a time): random
+# 3,800 -> 4,450 (4,363) and bss 280 -> 410 (400: two axes of 16 steps and 17 counts), input 550 -> 600 (580: the
+# tick's sample); kernel.bin 253,980 -> 254,792, TOTAL 254,000 -> 254,850 (3,256 bytes left on the RAM floppy).
 main       6300   1700
 serial    6500   6510
 mem       4900    248
 ide       5050    560
 emmc      5350    640
 floppy    4500    160
-input      550     32
+input      600     32
 audio      620     32
 a3000     2400    100
 blk        460     16
@@ -266,7 +269,7 @@ svc       5600   1420
 seg       1400    420
 event      800      0
 signal    2500      0
-random    3800    280
+random    4450    410
 sock      4700   1450
 drv       7800    724
 zine      2050     16
@@ -279,5 +282,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   254000
+TOTAL   254850
 ROOM       800

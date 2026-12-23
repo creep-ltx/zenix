@@ -644,8 +644,10 @@ So keys from an early boot are replaced as soon as the pool is real.
   1 bit each), bytes from the far end of the serial line (the other machine's clock; sampled per SLIP frame, half a
   bit), the floppy's index pulse while the motor runs (motor speed jitter), and on Emu68 the Pi's hardware generator
   (BCM2711 RNG200, when stage0 finds it: a field of the hardware table's reserved words), fully.
+- **The mouse** (since DESIGN D126, 2026-12-24, [d126-entropy.md](d126-entropy.md); credited 0 before): how far a hand moves it from
+  tick to tick, at most 2 bits a second, judged a window at a time.
 - **Mixed but credited 0:** network frames (partly timed by an attacker, and sampled on a tick that comes from the same
-  crystal as the beam under a polled driver), disk and SD completions (clocked by the chipset), mouse movement, a hash
+  crystal as the beam under a polled driver), disk and SD completions (clocked by the chipset), a hash
   of not-yet-used chip RAM at a cold start.
 - The sample is the **beam position** (`VHPOSR`, one chip-bus read): the CIA E-clock is the same crystal and a slow
   access. Interrupt handlers only store the 16-bit sample in a small ring.

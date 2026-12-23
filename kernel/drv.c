@@ -21,6 +21,7 @@
  * device); the claim's ops for its holder only. Cold code: -Os in its own file. */
 #include "kernel.h"
 #include "netproto.h"
+#include "random.h"
 #include "hwinfo.h"
 #include "zine.h"
 #include "hw.h"
@@ -369,6 +370,8 @@ static long forward(u32 type, u32 blk, u32 size, u32 first)
         return -EFAULT;
     if (*(const u32 *)blk != size)
         return -EINVAL;                 /* the block says its own size: both must agree */
+    if (type == NETDRV_XFER && ((const struct udrvxfer *)blk)->nrx)
+        rnd_event(0);                   /* frames came: mixed, never credited (a remote party times them, D126) */
     int port = port_find("net");
     if (port < 0)
         return -ECONNRESET;

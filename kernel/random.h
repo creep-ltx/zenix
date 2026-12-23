@@ -20,15 +20,23 @@ void chacha20_block(const u8 *key, u32 counter, const u8 *nonce, u8 *out);   /* 
 #define RND_CR_KEY       8              /* a key press or release */
 #define RND_CR_SLIP      4              /* the end of a received SLIP frame (0xC0) */
 #define RND_CR_FLOPPY    8              /* the floppy's index pulse, seen while the motor runs */
+/* the mouse (D126, docs/d126-entropy.md): judged a window of movement at a time (rnd_mouse), never a sample */
+#define RND_CR_MOUSE     16             /* a window that passes: 2 bits, so at most 1/16 bit a tick that moved */
+#define RND_M_TICKS      100            /* a window is at least a second: at most 2 bits a second */
+#define RND_M_MOVED      32             /* ... and at least this many ticks in which the counters changed */
+#define RND_M_SPAN       16             /* ... and reaches this many counts along an axis (a joystick: 1 or 2) */
+#define RND_M_LAG        16             /* the periods tested; more than 3/4 of the ticks foretold: nothing */
+#define RND_MOUSE(t)     (0x80u | ((t) & 0x7Fu))        /* a sample's credit byte: port 1's counters at tick t */
 
 extern u32 rnd_credit8;
 extern int rnd_seeded;
 int rnd_mix(const void *p, u32 n, u32 credit8);      /* 1 when this call seeded the pool */
+u32 rnd_mouse(u16 joy0dat, u32 tick, u32 now);       /* a changed counter word -> the credit it completes (0, RND_CR_MOUSE) */
 void rnd_bytes(void *out, u32 n, u32 now);
 #ifndef RANDOM_HOST
 struct bootinfo;
 void rnd_init(const struct bootinfo *bi);            /* main.c, after mem_init */
-void rnd_isr(u16 v, u32 credit8);                    /* an interrupt handler's sample */
+void rnd_isr(u16 v, u32 credit8);                    /* an interrupt handler's sample; credit8 may be RND_MOUSE */
 void rnd_event(u32 credit8);                         /* a sample of the beam position now (interrupts or process) */
 void rnd_work(void);                                 /* kwork: the ring into the pool */
 void rnd_tick(void);                                 /* the 100 Hz tick */

@@ -303,10 +303,11 @@ handlers only store a 16-bit sample, the beam position (`VHPOSR`), in a 32-slot 
 `kwork` mixes the ring into the pool (`rnd_work`). BLAKE2s keeps its own 64-byte block, so a compression runs once a
 block is full: samples are mixed in batches. **Credited** (eighths of a bit): a key press or release 8 (the keyboard's
 own controller has its own clock), a received `0xC0` (the end of a SLIP frame: the far machine's clock; only on netd's port, after data, once a
-tick) 4, the
+tick) 4, a second or more of the mouse moved by hand 16, the
 floppy's index pulse seen while the driver waits for a track's DMA (the CIA-B FLG flag; CIA-B's interrupts are never
 enabled) 8, a word from the Pi's RNG200 (when stage0 found it; a word repeated stops its credit) 256, root's write to
-`/dev/random` 64 a byte (the seed file). **Mixed, credited 0:** disk and SD completions (`blk.c`), mouse movement,
+`/dev/random` 64 a byte (the seed file). **Mixed, credited 0:** disk and SD completions (`blk.c`), a network driver's received
+frames (`drv.c`: a remote party times them), the beam position when the ring is emptied (the CPU's clock against the beam),
 the boot's clocks, the boot information and one word of every 4 KB of chip RAM (as a cold start left it), anyone's
 write to `/dev/urandom`. At 256 credited bits the pool is **seeded** (`random: pool seeded (N bits) after T s, last
 by ...` in the log): the generator takes a new key from the pool (a hash of the pool keys the generator, another
@@ -315,8 +316,13 @@ has; after it, at most once a minute. **`/dev/urandom`** never waits; **`/dev/ra
 seeded (a handler: -EINTR, restarted with `SA_RESTART`; `O_NONBLOCK`: -EAGAIN), then is the same, and polls readable
 from then on. A read or write moves at most 4,096 bytes (limits.md). The **seed file** `/var/lib/random-seed` is boot's
 (section 9: `user/randseed.h`) and `reboot`'s; no image ships one (`mkroot.sh`, `mkroot-zenixfs.sh` and `mkzup.py`
-refuse it). Size: 3,655 bytes of code and 268 of data; the host test (`tools/random-host-test.sh`) checks BLAKE2s and
-ChaCha20 against the RFCs' vectors and the crediting rules.
+refuse it). **The mouse** (DESIGN D126, [d126-entropy.md](d126-entropy.md)): the tick puts port 1's counters in the ring when they
+changed, with the tick's number in place of a credit (`input_tick`, `RND_MOUSE`; not from `gcon`'s vertical blank, and
+nothing for `CON_INPUT`'s movement, which never touches the counters); `rnd_mouse`, in process context and only until
+the pool is seeded, rebuilds the movement tick by tick and credits a window of at least 100 ticks with 32 or more
+changes when one axis reached 16 counts and no lag of 1 to 16 ticks nor a straight line foretold more than 3/4 of
+its steps. Size: 4,363 bytes of code and 400 of data; the host test (`tools/random-host-test.sh`) checks BLAKE2s and
+ChaCha20 against the RFCs' vectors, the crediting rules and what of the mouse earns nothing.
 
 ### Kernel log (`kernel/serial.c`, `dmesg`)
 
