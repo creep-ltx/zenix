@@ -110,10 +110,12 @@ static int any_dirty(void)
 }
 static void present(void)
 {
-    if (!any_dirty())
-        return;                         /* (nothing shown: the jump scroll's timer runs on from the last showing) */
     unsigned t0 = sys_ticks();
-    last_shown = t0;
+    last_shown = t0;                    /* (also when nothing is shown: under load, as several terminals streaming at
+                                         * once, a showing at every gap made term much slower, D125; a key's echo is
+                                         * shown at once by its own rule) */
+    if (!any_dirty())
+        return;
     nshown++;
     live = 1;
     if (m_back()) {                     /* the scrollback is shown: all of it again */

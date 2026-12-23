@@ -447,9 +447,9 @@ screen) and the tests hold those numbers small.
 D125 (docs/d125-zenith-chipset.md) timed zdesk against Workbench 3.1 on an emulated stock A1200; four things were
 behind it and are fixed (the before and after table is D125's section 11):
 - **A key's echo in a terminal** waited for term's jump-scroll timer (3 frames against Workbench's 1): an empty
-  showing restarted the timer. Now the first small output after a key is shown at once (term and zenith-term), and
-  in term only a real showing restarts the timer (zenith-term keeps its own: its smooth text through cat was three
-  times slower without it). The text console draws at the end of each write already.
+  showing restarted the timer. Now the first small output after a key (256 bytes at most, within 10 ticks) is shown
+  at once (term and zenith-term). The timer stays as it was: without the empty showings restarting it, several
+  terminals streaming at once were much slower (zterm-test). The text console draws at the end of each write already.
 - **Menus are kept and covered things saved (Workbench's way).** A closed menu's window is hidden, not closed: the
   server keeps a hidden window's pixels, so the same menu opened again is one copy, no new window, expose or text.
   zdesk keeps four (their items' text, flags and size hashed: a changed menu is drawn afresh). The server keeps a
