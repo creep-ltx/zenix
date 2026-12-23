@@ -30,8 +30,8 @@ void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
 void tty_input(u8 c) { (void)c; typed++; }
 static int woken;
-void ev_wake(u32 *mask) { (void)mask; woken++; }     /* D16: the reader's slot mask */
-void ev_arm(u32 *mask) { (void)mask; }
+void ev_wake(slotmask *mask) { (void)mask; woken++; }     /* D16: the reader's slot mask */
+void ev_arm(slotmask *mask) { (void)mask; }
 static u32 rnd_samples, rnd_credit;                 /* D19: the entropy pool's samples and credit (eighths) */
 void rnd_event(u32 credit8) { rnd_samples++; rnd_credit += credit8; }
 static int net_pid;                                 /* the running netd (D11), 0 none */
