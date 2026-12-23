@@ -1096,6 +1096,14 @@ static void screen_resized(int ow, int oh);
 /* the record in the boot's hardware table (with full protection the kernel's copy, DRV_HWINFO), checked; 1: the screen
  * is the card's from now on (scr the pens' bitmap in fast RAM) */
 static struct hwinfo hwcopy;
+static void test_record(const struct hwfb *f)   /* the kernel's record of a test's pretend card is f now */
+{
+    struct hwfb r = *f;                 /* (a copy: without protection f lies in the low table, no memory of ours, and
+                                         * the kernel reads a caller's own memory only) */
+    int e = sys_drv(DRV_TESTFB, (u32)&r, TESTFB_SET);
+    if (e < 0)
+        dprintf(2, "displayd: the pretend card's record: %s\n", zstrerror(e) ? zstrerror(e) : "refused");
+}
 static int card_take(void)
 {
     const struct hwinfo *h = (const struct hwinfo *)HWINFO_ADDR;
@@ -1131,7 +1139,7 @@ static int card_take(void)
         /* its address into the kernel's record (DRV_TESTFB: the test reads it there), the card shown read only to
          * the test that asked for it (dl_chip: its pid; with protection off SYS_shm changes nothing) */
         u32 asker = f->dl_chip;
-        sys_drv(DRV_TESTFB, (u32)f, TESTFB_SET);
+        test_record(f);
         if (asker)
             sys_shm(SHM_OFFER, (void *)f->base, asker | SHMF_RO);
     }
@@ -1758,7 +1766,7 @@ static int ngrabs;
 /* DPYK_HOLD: after such a grabbed key the keys wait here until the manager's next DPY_WM_GRAB (Amiga+Space: the menu's
  * keys), at most HOLD_TICKS, so that keys typed right after it reach the menu, not the window (d70-zenith.md's race) */
 #define HOLD_N     16
-#define HOLD_TICKS 50
+#define HOLD_TICKS 300                  /* a manager that hangs; one that ends gives them back at once (wm_gone) */
 static struct ugevent kheld[HOLD_N];
 static u8 nheld, holding;
 static u32 hold_until;
@@ -3814,8 +3822,6 @@ int main(int argc, char **argv)
 #endif
         if (gfd >= 0)
             kernel_events();
-        if (holding && (s32)(sys_ticks() - hold_until) >= 0)
-            hold_release();             /* the manager never answered: the keys go their way */
         if (rtg)
             ptr_show(0);                /* D61: a card's pointer on the glass before the requests are served */
         struct umsg *m;
@@ -3830,6 +3836,9 @@ int main(int argc, char **argv)
                 ptr_show(0);
             }
         }
+        if (holding && (s32)(sys_ticks() - hold_until) >= 0)
+            hold_release();             /* the manager never answered (asked after its requests: a slow pass of ours is
+                                         * not its silence): the keys go their way */
 #ifndef NO_SCREEN
         scr_owe_due();
 #endif
@@ -3914,7 +3923,7 @@ int main(int argc, char **argv)
     hvs_show(0);
     if (test_card) {
         test_card->magic = 0;           /* its memory goes with us: no later server may take it */
-        sys_drv(DRV_TESTFB, (u32)test_card, TESTFB_SET);    /* (the kernel's record too) */
+        test_record(test_card);         /* (the kernel's record too) */
     }
     if (gfd >= 0)
         sys_close(gfd);                 /* the console is text again */

@@ -537,3 +537,11 @@ objects' waiters, memory protection's lends and windows) became one 64-bit word;
 hot paths for a number no Amiga desktop needs yet, and every program that walks `SYS_procinfo` already stops at the
 table's end or at 64. Cost: kernel.bin 1,720 bytes larger (1,082 of them in memory protection's code, kept only with
 protection on); the BSS 13,432 bytes smaller (the table now comes from the pool).
+
+## 2026-12-23: keys typed after Amiga+Space wait for the menu (main session, delegated; d70-zenith.md's known race)
+
+The manager marks its menu key (`DPYK_HOLD` in `struct dpykey`) and the server holds what follows until the manager's
+next `DPY_WM_GRAB`. Not chosen: holding after every grabbed key (most are never answered with a grab, so typing would
+stall), and the server grabbing the menu's keys itself (it would have to know each manager's menu). The limit is three
+seconds, for a manager that hangs: half a second was tried and was too short, the menu's answer on the emulated 14 MHz
+68020 took 0.67 s after two theme switches. A manager that ends gives the keys back at once.

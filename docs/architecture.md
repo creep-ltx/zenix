@@ -2033,7 +2033,7 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
   outline on 68020/030, the whole window on 68040/060 by exec's AttnFlags through `ZINE_INFO`), keeps nine workspaces
   (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`; the menu key with
-  `DPYK_HOLD`: the server holds the keys typed after it until the manager's next `DPY_WM_GRAB`, at most half a second
+  `DPYK_HOLD`: the server holds the keys typed after it until the manager's next `DPY_WM_GRAB`, at most three seconds
   and 16 keys, so a fast Amiga+Space, Down, Return reaches the menu and not the window; Zenith's session does the
   same), and runs the bar (a
   frameless `WK_BAR` window), the desktop (`WK_DESKTOP`) and the About window. A program's menus reach the bar through

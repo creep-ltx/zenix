@@ -1170,4 +1170,4 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   low one; in such a record `dl_chip` is the pid of the process that asked for it (written by the kernel), to whom the
   display server offers the card it makes read only (`SYS_shm`). The display protocol's `struct dpykey` byte 1 (was
   padding, 0) is `flags`: `DPYK_HOLD` 1, after such a grabbed key the server holds the keys that follow (at most 16,
-  in order) until the manager's next `DPY_WM_GRAB` or half a second, then routes them by the grabs then in force.
+  in order) until the manager's next `DPY_WM_GRAB` or three seconds, then routes them by the grabs then in force.

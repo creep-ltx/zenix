@@ -559,7 +559,7 @@ struct dpykey {              /* DPY_WM_GRAB: a raw key code with exactly these q
     unsigned short id;           /* the manager's own number, back in EV_WM_KEY */
 };
 #define DPYK_HOLD   1            /* after this key the server holds the keys that follow (in order, at most 16) until
-                                  * the manager's next DPY_WM_GRAB, at most half a second, then routes them by the
+                                  * the manager's next DPY_WM_GRAB, at most three seconds, then routes them by the
                                   * grabs then in force: the manager's answer (a menu's keys) is never overtaken */
 
 /* the frame style (DPY_WM_STYLE) */

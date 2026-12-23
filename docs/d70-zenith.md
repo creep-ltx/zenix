@@ -2700,7 +2700,7 @@ Verified on the A1200 with test programs from /tmp (the editor, the terminal, th
 - A terminal that gets a smaller font later shows no more columns than its grids (as wide as the start's font allowed).
 - ~~**Keys typed right after Amiga+Space can miss the menu while the session is busy:**~~ (fixed 2026-12-23, branch
   kernel-procs: the session's menu key carries `DPYK_HOLD`; the server holds the keys after it until the session's
-  next `DPY_WM_GRAB`, at most half a second; zsession-test types Amiga+Space, Up and Return in one burst) the keyboard menu takes its keys
+  next `DPY_WM_GRAB`, at most three seconds; zsession-test types Amiga+Space, Up and Return in one burst). As it was: the keyboard menu took its keys
   (a grab) only once the session has handled Amiga+Space; keys that reach the server before go to the window. Seen in
   zsession-test on the emulated 14 MHz 68020 just after two theme switches with a terminal open (the menu's Up and
   Return went to the terminal); the server would have to hold keys after a grab-starting key until the manager answers.
