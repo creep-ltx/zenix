@@ -1128,6 +1128,12 @@ static int card_take(void)
         memset((void *)f->base, 0x5A, f->bpr * f->height);     /* a test's pretend card (dpytest -fb): ours, so it
                                          * lives exactly as long as we draw on it; a pixel never drawn shows */
         test_card = f;
+        /* its address into the kernel's record (DRV_TESTFB: the test reads it there), the card shown read only to
+         * the test that asked for it (dl_chip: its pid; with protection off SYS_shm changes nothing) */
+        u32 asker = f->dl_chip;
+        sys_drv(DRV_TESTFB, (u32)f, TESTFB_SET);
+        if (asker)
+            sys_shm(SHM_OFFER, (void *)f->base, asker | SHMF_RO);
     }
     if (!fb_format_ok(f->format, f->bpp) || !fb_size_ok(f->width, f->height, f->bpp, f->bpr) || !f->base ||
         f->base + f->bpr * f->height < f->base) {
@@ -1749,6 +1755,23 @@ static int font_switch(const char *name, int size)
 /* ---- input from the kernel's ring ---- */
 static struct dpykey grabs[DPY_MAXGRAB];
 static int ngrabs;
+/* DPYK_HOLD: after such a grabbed key the keys wait here until the manager's next DPY_WM_GRAB (Amiga+Space: the menu's
+ * keys), at most HOLD_TICKS, so that keys typed right after it reach the menu, not the window (d70-zenith.md's race) */
+#define HOLD_N     16
+#define HOLD_TICKS 50
+static struct ugevent kheld[HOLD_N];
+static u8 nheld, holding;
+static u32 hold_until;
+static void key_route(const struct ugevent *e);
+static void hold_release(void)          /* the held keys, in order, through the grabs now (one may hold again) */
+{
+    struct ugevent q[HOLD_N];
+    u8 n = nheld;
+    memcpy(q, kheld, n * sizeof *q);
+    holding = nheld = 0;
+    for (u8 i = 0; i < n; i++)
+        key_route(&q[i]);
+}
 #ifdef ZENITH
 static int dnd_key(const struct ugevent *e);
 static void dnd_end(int drop);
@@ -1761,12 +1784,27 @@ static void key(const struct ugevent *e)
 #endif
     if (scr_key(canon(e)))              /* D55: Left Amiga+N, and every key while a screen is in front */
         return;
+    key_route(e);
+}
+static void key_route(const struct ugevent *e)  /* a grab's, or the focused window's (held while a manager answers) */
+{
+    if (holding && nheld == HOLD_N)
+        hold_release();                 /* (full: the oldest go their way; this one after them) */
+    if (holding) {
+        kheld[nheld++] = *e;
+        return;
+    }
     int up = e->code & 0x80, code = e->code & 0x7F;
     if (wm_cl >= 0)
         for (int i = 0; i < ngrabs; i++)
             if (grabs[i].code == code && (e->qual & grabs[i].mask) == grabs[i].qual) {
-                if (!up)
+                if (!up) {
                     ev_wm(EV_WM_KEY, focus >= 0 ? wins[focus].id : 0, code, grabs[i].id, ptx, pty, 0, 0);
+                    if (grabs[i].flags & DPYK_HOLD) {
+                        holding = 1;
+                        hold_until = sys_ticks() + HOLD_TICKS;
+                    }
+                }
                 return;
             }
     if (focus < 0)
@@ -2383,6 +2421,8 @@ static void wm_gone(void)              /* the manager gone: the server places an
 {
     int cl = wm_cl;
     wm_cl = -1;
+    if (holding)
+        hold_release();                 /* (to the windows: no grab is left) */
 #ifdef ZENITH
     if (dp_pal8n())
         pal8_set(0, 0, 0);              /* D70 stage 8: the theme's 8-bit palette was the manager's */
@@ -3659,6 +3699,8 @@ static int req(struct umsg *m)
             return -EFAULT;
         memcpy(grabs, (const void *)a[0], n * sizeof(struct dpykey));
         ngrabs = (int)n;
+        if (holding)
+            hold_release();             /* the manager answered: the keys held since go through its new grabs */
         return 0;
     }
     }
@@ -3763,15 +3805,17 @@ int main(int argc, char **argv)
         blit_flush();                   /* (D69: nothing of the last pass left unsent while we sleep) */
 #ifndef NO_SCREEN
 #ifdef ZENITH
-        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() || hold_on ? 2 : 50);  /* (stage 7: a held show's end) */
+        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() || hold_on || holding ? 2 : 50);  /* (stage 7: a held show's end) */
 #else
-        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() ? 2 : 50);    /* (D69 17: a front buffer's colours by then) */
+        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() || holding ? 2 : 50);    /* (D69 17: a front buffer's colours by then) */
 #endif
 #else
-        sys_evwait(p, gfd >= 0 ? 2 : 1, 50);
+        sys_evwait(p, gfd >= 0 ? 2 : 1, holding ? 2 : 50);
 #endif
         if (gfd >= 0)
             kernel_events();
+        if (holding && (s32)(sys_ticks() - hold_until) >= 0)
+            hold_release();             /* the manager never answered: the keys go their way */
         if (rtg)
             ptr_show(0);                /* D61: a card's pointer on the glass before the requests are served */
         struct umsg *m;
@@ -3868,8 +3912,10 @@ int main(int argc, char **argv)
     }
     blit_idle();
     hvs_show(0);
-    if (test_card)
+    if (test_card) {
         test_card->magic = 0;           /* its memory goes with us: no later server may take it */
+        sys_drv(DRV_TESTFB, (u32)test_card, TESTFB_SET);    /* (the kernel's record too) */
+    }
     if (gfd >= 0)
         sys_close(gfd);                 /* the console is text again */
     return 0;

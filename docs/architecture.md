@@ -1972,6 +1972,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `DPYM_RTG` 2 and changes nothing. With `HWFB_HVS` the server writes `dl_chip` into the HVS's register on `GEV_RELEASE`
   and at its end, `dl_rtg` on `GEV_ACQUIRE` (the Pi's HDMI follows the consoles). Verified in FS-UAE by
   `tools/rtg-test.sh` (a pretend card, `dpytest -fb`, its pixels read back) and on the PC by `tools/rtg-host-test.sh`;
+  the pretend card goes through the kernel (`SYS_drv` `DRV_TESTFB`, root only: the record into the kernel's hardware
+  table and the low one; the server that makes the card says its address there and offers it, read only, to the
+  test that asked, `SYS_shm`), so `dpytest`, `ztgallery` and `zenproof -fb` work with memory protection on too
+  (rtg-test with `RTG_CONF` on the matrix 68060);
   never on a real card (docs/d43-rtg.md 11). The demo floppies carry a second build of the same files,
   `displayd-nortg` (`-DNO_RTG`: `rtg` the constant 0, no `fb.c`, every card branch gone; installed there as
   `/sbin/displayd`): their bootblock never writes a card record (D43 section 3). Every other image has the full one.
@@ -2028,7 +2032,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
   outline on 68020/030, the whole window on 68040/060 by exec's AttnFlags through `ZINE_INFO`), keeps nine workspaces
-  (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`), and runs the bar (a
+  (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`; the menu key with
+  `DPYK_HOLD`: the server holds the keys typed after it until the manager's next `DPY_WM_GRAB`, at most half a second
+  and 16 keys, so a fast Amiga+Space, Down, Return reaches the menu and not the window; Zenith's session does the
+  same), and runs the bar (a
   frameless `WK_BAR` window), the desktop (`WK_DESKTOP`) and the About window. A program's menus reach the bar through
   the server (`DPY_MENU`, `DPY_WM_MENUGET`, a pick back as `EV_MENU`; since D57 step (b) the text may carry disabled
   items, check marks, separators, shortcuts and sub-items in the bytes `MNU_*` 1-6, up to `DPY_MENUBIG` 4,096 bytes,

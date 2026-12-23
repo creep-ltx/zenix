@@ -82,6 +82,7 @@
 #include "zt.h"
 #include "../../kernel/hwinfo.h"
 #include "../../kernel/cardproto.h"
+#include "testfb.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 
@@ -97,6 +98,7 @@ static void say(const char *fmt, ...)
 
 /* the pretend card (dpytest -fb's) */
 static struct hwfb *fbrec;
+static void fb_sync(void) { if (fbrec == &testfb_rec) testfb_sync(); }   /* (the card's address once it is ours) */
 static int fb_make(const char *spec)
 {
     char *e;
@@ -105,24 +107,13 @@ static int fb_make(const char *spec)
     int pc = b == 2 && *e == 'p';       /* D70 stage 7: 2p R5G6B5PC (the Picasso II's order); 1 the 8-bit fallback */
     if (pc)
         e++;
-    struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
-    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 1 || b > 4 || sys_getuid() != 0 ||
-        hw->magic != HWINFO_MAGIC) {
+    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 1 || b > 4 ||
+        testfb_make(w, h, b, b == 1 ? 1 : b == 2 ? (pc ? 4 : 10) : b == 3 ? 2 : 6) < 0) {
         dprintf(2, "ztgallery: -fb %s: WxHxB, B 1-4 or 2p (root's, on a machine whose boot left its hardware table)\n",
                 spec);
         return -1;
     }
-    fbrec = &hw->fb;
-    fbrec->magic = 0;
-    fbrec->base = 0;
-    fbrec->width = (u16)w;
-    fbrec->height = (u16)h;
-    fbrec->bpr = w * b;
-    fbrec->bpp = (u8)b;
-    fbrec->format = b == 1 ? 1 : b == 2 ? (pc ? 4 : 10) : b == 3 ? 2 : 6;
-    fbrec->flags = HWFB_TEST;
-    fbrec->hvs = fbrec->dl_rtg = fbrec->dl_chip = 0;
-    fbrec->magic = HWFB_MAGIC;
+    fbrec = &testfb_rec;
     return 0;
 }
 
@@ -724,6 +715,7 @@ static void pixcheck(void)
     enum { PW = 96, PH = 64 };
     static u8 src[PW * PH];
     static unsigned pal[256], pal2[256];
+    fb_sync();
     if (!fbrec || !fbrec->base || fbrec->bpp != 4) {
         say("ztgallery: pixcheck: no 32-bit pretend card\n");
         return;
@@ -831,6 +823,7 @@ static u32 g_over(u32 s, u32 d)         /* deep.c's over(): premultiplied s over
 static void pix32check(void)
 {
     enum { PW = 64, PH = 48, DW = 150, DH = 101, X0 = 10, Y0 = 10 };
+    fb_sync();
     if (!fbrec || !fbrec->base || fbrec->bpp != 4) {
         say("ztgallery: pix32check: no 32-bit pretend card\n");
         return;
@@ -1038,6 +1031,7 @@ static void pixtime(int n)
  * most about 5 s: a dump right after a theme change read the screen's first rows while they were still being pushed */
 static u32 card_sum(void)
 {
+    fb_sync();
     if (!fbrec || !fbrec->base)
         return 0;
     const u32 *q = (const u32 *)fbrec->base;
@@ -1063,6 +1057,7 @@ static void steady(void)
 }
 static void dump(const char *path)
 {
+    fb_sync();
     struct hwfb *was = fbrec;
     if ((!fbrec || !fbrec->base) && !(fbrec = card_pic())) {
         fbrec = was;
@@ -1500,6 +1495,7 @@ static void command(char *line)
         u32 start = sys_ticks();                /* (D120: how long it took, for the browser's start figures) */
         int tol = n >= 6 ? atoi(w[5]) : 8, ok = 0;
         struct hwfb *was = fbrec;
+        fb_sync();
         if ((fbrec && fbrec->base) || (fbrec = card_pic())) {
             for (u32 t0 = sys_ticks(); !ok && sys_ticks() - t0 < (u32)atoi(w[1]) * 100; ) {
                 if (x < fbrec->width && y < fbrec->height && fbrec->bpp == 4) {

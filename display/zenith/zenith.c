@@ -284,7 +284,8 @@ void grabs_set(int menu)
     static struct dpykey g[NKEY + 8];
     int n = 0;
     for (int i = 0; i < nkeys; i++)
-        g[n++] = (struct dpykey){ keys[i].code, 0, keys[i].mask, keys[i].qual, (u16)i };
+        g[n++] = (struct dpykey){ keys[i].code, keys[i].action == A_MENU ? DPYK_HOLD : 0, keys[i].mask, keys[i].qual,
+                                  (u16)i };   /* (DPYK_HOLD: the keys after Amiga+Space wait for the menu's grabs) */
     if (menu) {                         /* the menus' own keys while one has the keyboard */
         static const u8 mk[] = { 0x4C, 0x4D, 0x4E, 0x4F, 0x44, 0x43, 0x45 };
         for (u32 i = 0; i < sizeof mk; i++)
