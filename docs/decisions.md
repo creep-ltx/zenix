@@ -526,3 +526,11 @@ not taken.
 Colours (partner, the same day): never fewer choices than Workbench, which offers 4 to 256 colours. zdesk takes
 4 to 256 on AGA (2 to 8 bitplanes) and what the mode allows on OCS/ECS (today: 8 or 16 only), the theme mapped to
 the pens there are.
+
+## 2026-12-23: Office suite answers, D127 (partner)
+
+The partner answered D127's questions: keep four programs (spreadsheet, home budget, database, word processor), the
+spreadsheet first because the budget reuses its parts; modern .xlsx/.docx first, the old .xls/.doc later; spell
+checking in Swedish and English; English formula names (SUM, IF); the only test machine is the PiStorm A1200, so
+68030 figures come from the emulator and are labelled as such. Delegated to Claude: Liberation fonts as an optional
+package, PDF as the first printing path, our own database format (SQLite/BeeBase files later, optional).
