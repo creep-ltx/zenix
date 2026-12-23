@@ -950,7 +950,9 @@ static void net_read(void)
     if (fd < 0) return;
     unsigned long long t0 = now_us();
     for (;;) {
+        unsigned long long tr = zweb_verbose ? now_us() : 0;
         int n = (int)read(fd, rx + rxn, (size_t)(MAXMSG + 5 - rxn));
+        if (zweb_verbose) zrsnd_note(201, now_us() - tr);
         if (n < 0 && errno == EAGAIN) break;
         if (n <= 0) {
             static const char *const b[] = { "Try again", "Show on this Amiga" };
@@ -986,7 +988,10 @@ static void net_read(void)
                 disconnect();
                 return;
             }
-            if (handle(t, rx + o + 5, pl) < 0) {
+            unsigned long long th = zweb_verbose ? now_us() : 0;
+            int hr = handle(t, rx + o + 5, pl);
+            if (zweb_verbose) zrsnd_note(t, now_us() - th);
+            if (hr < 0) {
                 zweb_log("a broken message (type %d): the connection dropped", rx[o + 4]);
                 zweb_info(ZTI_ERROR, 0, 0, 0, "The render server sent a broken picture: %s", zwhy("bad message"));
                 disconnect();
@@ -1637,11 +1642,16 @@ int main(int argc, char **argv)
         int k = 0;
         p[k++] = (struct pollfd){ dpy_port(), POLLPORT | POLLRDBAND, 0 };
         if (fd >= 0) p[k++] = (struct pollfd){ fd, POLLIN, 0 };
-        int wait = move_x >= 0 || zrx_busy() ? 10 : zrsnd_busy() ? 20 : 100;
+        /* (sys_evwait counts 100 Hz ticks: while sound waits in the ring for sndd's room, a look every 20 ms) */
+        int wait = zrsnd_busy() ? 2 : move_x >= 0 || zrx_busy() ? 10 : 100;
+        unsigned long long ts = zweb_verbose ? now_us() : 0;
         sys_evwait(p, (u32)k, wait);
+        if (zweb_verbose) { zrsnd_note(202, now_us() - ts); ts = now_us(); }
         if (zt_step(0) < 0) break;
+        if (zweb_verbose) { zrsnd_note(200, now_us() - ts); ts = now_us(); }
         nlost = lost_all = 0;           /* (D124: the kit has drawn what was lost) */
         if (fd >= 0) net_read();
+        if (zweb_verbose) zrsnd_note(203, now_us() - ts);
         zrx_pump();                     /* (D124: an upload's next piece; the sound's ring into sndd) */
         zrsnd_pump();
         if (Z->active != was_active) {  /* the window chosen: the settings read again (the options window wrote them) */

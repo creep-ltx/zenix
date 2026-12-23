@@ -38,6 +38,17 @@ static unsigned long long pic_seen;     /* (local us) when a picture was last sh
 static long pic_lag = -1;               /* a picture's delay (local ms - its capture's server ms), smoothed */
 static long pic_gap = 10000;            /* the time between pictures (ms), smoothed */
 static unsigned long pieces, dropped, waited;
+/* (-v) the last 10 s: the longest time between two looks at sndd, the least sound sndd had ahead, its gaps with bytes
+ * waiting in the ring (the viewer late) and with none (the network late), the waits for the picture */
+static unsigned long long d_t0, d_last;
+static unsigned d_maxgap, d_minahead = ~0u, d_late_full, d_late_empty, d_lastlate;
+static unsigned long d_waited;
+static unsigned d_slow, d_slow_what, d_maxcall;    /* (-v) the longest single step of the viewer (us) and what it was */
+
+void zrsnd_note(int what, unsigned long long us)
+{
+    if (us > d_slow) { d_slow = (unsigned)us; d_slow_what = (unsigned)what; }
+}
 
 static unsigned long now_ms(void) { return (unsigned long)(zr_now_us() / 1000u); }
 
@@ -185,7 +196,12 @@ void zrsnd_frame(unsigned long at, int shown)
 
 void zrsnd_pump(void)
 {
-    static unsigned long long last;
+    static unsigned long long last, called;
+    if (zweb_verbose && snd >= 0) {     /* (-v) the longest time between two calls, the ring empty or not */
+        unsigned long long c = zr_now_us();
+        if (called && c - called > d_maxcall) d_maxcall = (unsigned)(c - called);
+        called = c;
+    }
     if (snd < 0 || !fill) return;
     unsigned long long t = zr_now_us();
     if (t - last < 20000 && fill < RING / 2) return;    /* (sndd asked at most every 20 ms: each is a message) */
@@ -193,6 +209,23 @@ void zrsnd_pump(void)
     struct sndinfo si;
     memset(&si, 0, sizeof si);
     if (snd_info(&si, snd) < (int)SNDINFO_D118) return;
+    if (zweb_verbose) {
+        if (!d_t0) { d_t0 = t; d_lastlate = si.late; }
+        if (d_last && t - d_last > d_maxgap) d_maxgap = (unsigned)(t - d_last);
+        d_last = t;
+        if (si.ahead < d_minahead) d_minahead = si.ahead;
+        if (si.late != d_lastlate) {
+            if (fill >= RATE * 2 / 5) d_late_full += si.late - d_lastlate; else d_late_empty += si.late - d_lastlate;
+            d_lastlate = si.late;
+        }
+        if (t - d_t0 >= 10000000u) {
+            zweb_log("sound 10 s: %lu pieces, gaps %u with 200 ms waiting + %u without, %lu waits for the picture, "
+                     "longest between looks %u ms (calls %u ms), least ahead %u ms, ring %u ms, halves %u ms, longest step %u ms "
+                     "(%u)", pieces, d_late_full, d_late_empty, waited - d_waited, d_maxgap / 1000, d_maxcall / 1000,
+                     d_minahead * 1000u / RATE, fill * 500u / RATE, half_ms, d_slow / 1000, d_slow_what);
+            d_t0 = t; d_maxgap = 0; d_slow = 0; d_maxcall = 0; d_minahead = ~0u; d_late_full = d_late_empty = 0; d_waited = waited;
+        }
+    }
     if (si.late != gaps_seen && half_ms < HALF_MAX_MS) {  /* a gap: longer halves (zaudio.c's rule) */
         regrown += si.late - gaps_seen;
         half_ms *= 2;

@@ -62,4 +62,5 @@ int zrsnd_busy(void);                   /* sound is playing (the main loop turns
 void zrsnd_frame(unsigned long at, int shown);  /* a picture captured at `at` (S_FRAME) shown now (shown 1) */
 void zrsnd_mute(void);                  /* F8: off / on again */
 void zrsnd_volume(int d);               /* the volume up or down a step */
+void zrsnd_note(int what, unsigned long long us);  /* (-v) a step's time: a message type, 200 the kit, 201 a read */
 void zrsnd_end(void);                   /* the stream closed */
