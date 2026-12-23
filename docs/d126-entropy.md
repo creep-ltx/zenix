@@ -72,6 +72,10 @@ counter like a mouse's; four turns a window; a hand does that too), a broken cou
 machine whose ticks come much later than the 0.5 ms tested, and any scripted movement that is irregular enough. A
 program that writes the counters (`JOYTEST`) needs the chipset, and a program with the chipset has the machine.
 
+**What a listener may see of it:** Zenith Web's external rendering sends the pointer's place on a page to the render
+server (sealed unless the seal is turned off). That is a place on the screen a few times a second, after the
+acceleration, not the counters at every tick, and it is one more reason for the wide margin.
+
 ## 4. Network frames: mixed, credited nothing
 
 `DRV_XFER` with received frames adds a sample of the beam position (`kernel/drv.c`), for every driver. A remote party
