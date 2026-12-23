@@ -234,6 +234,9 @@ def files_checks(out, log, srv, sha):
         check(False, "the demo's runs: %d" % len(runs))
     check(len(snd) >= 3 and all(int(p) > 50 for p, _, _ in snd[-3:]), "the demo's sound reached sndd (%s)" %
           ", ".join("%s pieces, %s bytes dropped" % (p, d) for p, d, _ in snd))
+    for m in re.findall(r"zenith-web-remote: sound after 30 s: (\d+) pieces, (\d+) bytes dropped late, (\d+) gaps", log):
+        print("FIGURES the sound's first 30 s (before the test's screen dump stalls the viewer): %s pieces, %s bytes "
+              "dropped, %s gaps in sndd" % m)
 
 
 def send(t):

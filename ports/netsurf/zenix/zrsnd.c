@@ -21,7 +21,7 @@
 
 #define RATE 11025
 #define RING (RATE * 2)                 /* one second of stereo bytes */
-#define HALF_MS 150                     /* at first: two halves, 300 ms in sndd (in step with a fast picture) */
+#define HALF_MS 300                     /* at first: two halves, 600 ms in sndd */
 #define HALF_MAX_MS 600                 /* a gap in sndd doubles them up to this (1.2 s, 26 KB of chip RAM): a 14 MHz
                                          * 68020's decode of a whole moving view, about 0.75 s, starved 200 ms halves
                                          * and a third of the sound was lost (FS-UAE, 2026-12-22) */
@@ -29,6 +29,8 @@
 
 static int snd = -1, asked, muted, vol = -1;
 static unsigned half_ms = HALF_MS, gaps_seen, regrown;
+static unsigned long long opened_at;    /* (-v) the stream's start: its figures said once after 30 s */
+static int said30;
 static signed char *ring;
 static unsigned head, fill;             /* the ring's first byte, its bytes */
 static unsigned long tail_at;           /* the server's time (ms) just after the ring's last byte */
@@ -68,6 +70,7 @@ static int open_stream(void)
     }
     snd = h;
     gaps_seen = si.late;
+    if (!opened_at) opened_at = zr_now_us();
     return 0;
 }
 
@@ -98,6 +101,8 @@ void zrsnd_end(void)
     if (pieces) zweb_log("sound: %lu pieces, %lu bytes dropped late, %lu waits for the picture, %u gaps in sndd, "
                          "halves of %u ms", pieces, dropped, waited, gaps + regrown, half_ms);
     regrown = 0;
+    opened_at = 0;
+    said30 = 0;
     pieces = dropped = waited = 0;
 }
 
@@ -198,6 +203,11 @@ void zrsnd_pump(void)
         zweb_log("sound: a gap in sndd: halves of %u ms now", half_ms);
         if (snd_info(&si, snd) < (int)SNDINFO_D118) return;
     }
+    if (!said30 && opened_at && t - opened_at > 30000000u) {   /* (-v: the tests read the steady part's figures) */
+        said30 = 1;
+        zweb_log("sound after 30 s: %lu pieces, %lu bytes dropped late, %u gaps in sndd, halves of %u ms", pieces,
+                 dropped, si.late - gaps_seen + regrown, half_ms);
+    }
     unsigned room = si.room * 2;        /* (frames -> bytes) */
     /* in step only while pictures come at 3 a second or more: with fewer, a picture's moment is too coarse to follow
      * and the sound plays at once (the least delay; on a 14 MHz 68020 a whole moving view comes about once a second) */
@@ -209,11 +219,11 @@ void zrsnd_pump(void)
             waited++;
             return;
         }
-        if (lag > pic_lag + LATE_MS) {  /* late: what would be heard too late is dropped (down to 100 ms late) */
-            /* (only what waits in the ring: the lateness of sndd's own halves is not cured by dropping, which would
-             * cut every piece; 100 ms kept so sndd never starves) */
-            unsigned drop = (unsigned)((lag - pic_lag - 100) * RATE / 1000) * 2, keep = RATE / 5;
-            if (drop + keep > fill) drop = fill > keep ? fill - keep : 0;
+        if (lag > pic_lag + LATE_MS && fill > RING / 2) {
+            /* late, and half a second waits in the ring: dropped down to a quarter of a second. Only a backlog is cut:
+             * the lateness of sndd's own halves is not cured by dropping, which starved sndd and made its halves grow
+             * (the emulated 68060 lost a third of the sound so, 2026-12-23); the sound may stay that much behind */
+            unsigned drop = fill - RING / 4;
             drop &= ~1u;
             head += drop;
             if (head >= RING) head -= RING;
