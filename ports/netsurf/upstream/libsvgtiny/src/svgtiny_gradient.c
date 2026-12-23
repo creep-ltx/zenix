@@ -621,6 +621,7 @@ svgtiny_code svgtiny_add_path_linear_gradient(float *p, unsigned int n,
 		}
 		shape->path = p;
 		shape->path_length = 10;
+		shape->fill_flags = 2;	/* (Zenix patch 0043) whole pixels */
 		/*shape->fill = svgtiny_TRANSPARENT;*/
 		if (current_stop == 0)
 			shape->fill = grad->gradient_stop[0].color;

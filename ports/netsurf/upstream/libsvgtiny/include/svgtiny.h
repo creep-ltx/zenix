@@ -30,6 +30,8 @@ struct svgtiny_shape {
 	svgtiny_colour fill;
 	svgtiny_colour stroke;
 	int stroke_width;
+	int fill_flags;	/* (Zenix patch 0043) 1: fill-rule evenodd, 2: a gradient's piece,
+			 * 4: stroke-linecap round */
 };
 
 struct svgtiny_diagram {

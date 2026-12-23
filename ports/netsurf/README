@@ -95,6 +95,9 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            script's layout held to the stack that is left (D120, docs/d120-js-module.md).
            0042 lines of nothing but empty inline boxes are zero height (CSS 2.1 9.4.2: Hacker News's rank and
            title on one line again; found on the PiStorm, docs/d70-zenith.md section 31).
+           0043 SVG's fill-rule and stroke-linecap read by libsvgtiny and handed to the plotter, an arc's flags read
+           one character each ("a1 1 0 011-1"), a gradient's pieces in whole pixels (round 14: zpath.c fills a
+           whole path as one shape, docs/d94-render.md section 25).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
@@ -106,7 +109,7 @@ gen/       What upstream's own build generates, made once a release by the same 
            hubbub's entity tree is written re-packed (10 bytes a node, not 18: 116 KB instead of 209 KB), named
            so that upstream's entities.c reads it unchanged.
 zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, its tabs, keys and menus, and the
-           loop; zplot.c the drawing, fonts and bitmaps; fetch_http.c http: and https: (logins, gzip through
+           loop; zplot.c the drawing, fonts and bitmaps; zpath.c SVG paths as spans of coverage (round 14); fetch_http.c http: and https: (logins, gzip through
            zinflate.c); zimage.c PNG and JPEG through /lib/img; zstore.c bookmarks, history and cookies; zdl.c
            downloads; zauth.c the login bar and the keyring; zmem.c the low-memory path (the allocator wrapped at the
            link) and the stack's depth; zpool.c the small-block pool (its two zones, D87) and zslim.c what a built
