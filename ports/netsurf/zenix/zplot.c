@@ -32,6 +32,7 @@
 #include "zsym.h"
 #include "zpart.h"
 #include "zttf.h"
+#include "zpath.h"
 #include "../../../display/ttf/ttf.h"
 
 /* ---- the part being drawn ---- */
@@ -262,71 +263,49 @@ static nserror p_arc(const struct redraw_context *ctx, const plot_style_t *s, in
     return NSERROR_OK;
 }
 
-/* a path (SVG pictures: zenith-web-js's handler, section 16): moves, lines and cubic curves (each in 8 lines) through
- * the matrix t; each piece filled (up to PMAX corners) and stroked with the style's colours (NetSurf's SVG handler sets
- * only those: NS_TRANSPARENT is none) */
-static void path_end(const int *q, unsigned k, unsigned fc, bool fl)
+/* a path (SVG pictures: NetSurf's SVG handler, section 16): zpath.c's spans (docs/d94-render.md section 25: every
+ * sub-path one shape, its holes by the fill rule, curves flat within a fifth of a pixel), filled and then stroked with
+ * the style's colours (NetSurf's SVG handler sets only those: NS_TRANSPARENT is none; patch 0043: fill_type DOT is
+ * fill-rule evenodd, DASH a gradient's piece, drawn in whole pixels so that the pieces meet without seams;
+ * stroke_type DOT: round line ends); the
+ * edges' pixels in 16 steps of the colour's alpha when the server blends (DPYCAP_ALPHA) */
+int (*zplot_path_draw)(const float *p, unsigned n, const float t[6], float width, int flags, const int clip[4],
+                       zpath_out out, void *u);
+static int zp_caps;                     /* (the server's, below) */
+static int zp_frac(void);
+static void path_span(void *u, int x0, int y, int x1, unsigned cov)
 {
-    if (fl && k >= 3)
-        poly_fill(q, k, fc);
+    unsigned c = *(unsigned *)u;
+    if (cov < 256)
+        c = (c & 0xFFFFFF) | (((c >> 24) * cov) >> 8) << 24;
+    fill(x0, y, x1, y + 1, c);
 }
 static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, const float *p, unsigned n,
                       const float t[6])
 {
     (void)ctx;
-    bool fl = s->fill_colour != NS_TRANSPARENT, st = s->stroke_colour != NS_TRANSPARENT;
-    if (!fl && !st)
+    if (P_win < 0 || C_x1 <= C_x0 || C_y1 <= C_y0 || !zplot_path_draw)
         return NSERROR_OK;
-    unsigned fc = argb(s->fill_colour), sc = argb(s->stroke_colour);
-    int w = s->stroke_width >> PLOT_STYLE_RADIX;
-    if (w < 1) w = 1;
-    int q[2 * PMAX];
-    unsigned k = 0;
-    float cx = 0, cy = 0, sx = 0, sy = 0;
-#define TX(x, y) ((int)(t[0] * (x) + t[2] * (y) + t[4] + 0.5f))
-#define TY(x, y) ((int)(t[1] * (x) + t[3] * (y) + t[5] + 0.5f))
-#define TO(x, y) do { int nx = TX(x, y), ny = TY(x, y); \
-        if (st && k) line(q[2 * k - 2], q[2 * k - 1], nx, ny, w, PLOT_OP_TYPE_SOLID, sc); \
-        if (k < PMAX) { q[2 * k] = nx; q[2 * k + 1] = ny; k++; } else if (st) { q[2 * k - 2] = nx; q[2 * k - 1] = ny; } \
-    } while (0)
-    for (unsigned i = 0; i < n;) {
-        int op = (int)p[i];
-        if (op == PLOTTER_PATH_MOVE && i + 2 < n) {
-            path_end(q, k, fc, fl);
-            k = 0;
-            cx = sx = p[i + 1];
-            cy = sy = p[i + 2];
-            TO(cx, cy);
-            i += 3;
-        } else if (op == PLOTTER_PATH_LINE && i + 2 < n) {
-            cx = p[i + 1];
-            cy = p[i + 2];
-            TO(cx, cy);
-            i += 3;
-        } else if (op == PLOTTER_PATH_BEZIER && i + 6 < n) {
-            float x1 = p[i + 1], y1 = p[i + 2], x2 = p[i + 3], y2 = p[i + 4], x3 = p[i + 5], y3 = p[i + 6];
-            for (int j = 1; j <= 8; j++) {
-                float u = j / 8.0f, v = 1 - u;
-                float a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u;
-                TO(a * cx + b * x1 + c * x2 + d * x3, a * cy + b * y1 + c * y2 + d * y3);
-            }
-            cx = x3;
-            cy = y3;
-            i += 7;
-        } else if (op == PLOTTER_PATH_CLOSE) {
-            if (k) TO(sx, sy);
-            path_end(q, k, fc, fl);
-            k = 0;
-            cx = sx;
-            cy = sy;
-            i += 1;
-        } else
-            break;                      /* (a damaged path: what is drawn stays) */
+    zp_frac();
+    int clip[4] = { C_x0, C_y0, C_x1, C_y1 };
+    int fl = (zp_caps & DPYCAP_ALPHA) && s->fill_type != PLOT_OP_TYPE_DASH ? ZPATH_AA : 0;
+    if (s->fill_type == PLOT_OP_TYPE_DOT)
+        fl |= ZPATH_EVENODD;
+    unsigned c;
+    int r = 0;
+    if (s->fill_colour != NS_TRANSPARENT) {
+        c = argb(s->fill_colour);
+        r |= zplot_path_draw(p, n, t, 0, fl, clip, path_span, &c);
     }
-    path_end(q, k, fc, fl);
-#undef TO
-#undef TX
-#undef TY
+    if (s->stroke_colour != NS_TRANSPARENT) {
+        c = argb(s->stroke_colour);
+        float w = (float)s->stroke_width / (1 << PLOT_STYLE_RADIX);
+        r |= zplot_path_draw(p, n, t, w > 0 ? w : 1, fl | (s->stroke_type == PLOT_OP_TYPE_DOT ? ZPATH_ROUND : 0), clip,
+                        path_span, &c);
+    }
+    static int said;
+    if (r < 0 && !said++)
+        zweb_log("picture: an SVG path too big to draw (over %d edges, or no memory)", ZPATH_EDGES);
     return NSERROR_OK;
 }
 

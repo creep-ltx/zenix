@@ -10,7 +10,16 @@
  * floor) or "error KIND: TEXT\n" (KIND certificate: the server's chain or name refused; network: the connection
  * failed or went silent; TLS: any other failure; then the end, status 3), after "info TEXT\n" lines while it waits (the random pool); after "ok" the stream both ways until either side ends it: an
  * end of 0 sends close_notify (status 0); the server's end: status 0 with its close_notify, 1 without or on a
- * network error, 3 on a TLS error. Not a command: no page; docs/man/irc.txt and mail.txt name it. */
+ * network error, 3 on a TLS error. Not a command: no page; docs/man/irc.txt and mail.txt name it.
+ * (round 14, docs/d94-render.md section 25) tlspipe -r HOST PORT [ALPN]: session resumption across helpers (the
+ * browser starts one helper per connection; a full handshake costs a 68020 a minute). The first line on 0 is
+ * "session HEX\n" (a session the caller kept for this host and port) or "none\n", then "ca HEX\n" lines (up to 16:
+ * the SHA-256 of intermediate certificates an earlier helper saw verified up to an anchor: taken as anchors, so a
+ * chain through one costs only the signatures below it) and an empty line; before "ok" comes "ca HEX\n" when this
+ * chain's leaf was verified through an intermediate (the second certificate) that is no anchor itself, then
+ * "session new|resumed HEX\n" (the session to keep: never in the arguments, which ps shows) or "session none\n".
+ * HEX: the version and cipher suite (2 bytes each), the session ID's length and its 32 bytes, the 48-byte master
+ * secret: 85 bytes, 170 hex digits. */
 #include "socket.h"
 #include "tlstrust.h"
 #include "builddate.h"
@@ -27,6 +36,105 @@ static struct {
 } *T;
 static unsigned char *iobuf, *chain;
 static int sock = 2;
+
+#define SESS_BYTES 85
+static int hexval(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
+/* -r: the intermediates the caller saw verified (SHA-256 of their DER), from "ca HEX" lines */
+#define CAMAX 16
+static unsigned char known[CAMAX][32];
+static int nknown;
+
+static int sess_parse(struct zc_tls_cache *c, const char *host, unsigned port, char *l, int n);
+/* one line from 0 (at most 10 s for each byte): its length, or -1 */
+static int line0(char *l, int cap)
+{
+    int n = 0;
+    for (;;) {
+        struct pollfd q;
+        char ch;
+        q.fd = 0; q.events = POLLIN; q.revents = 0;
+        if (poll(&q, 1, 10000) != 1 || sys_read(0, &ch, 1) != 1)
+            return -1;
+        if (ch == '\n')
+            break;
+        if (n < cap - 1)
+            l[n++] = ch;
+    }
+    l[n] = 0;
+    return n;
+}
+
+/* the caller's lines on 0: "session HEX" or "none", then "ca HEX" lines, then an empty line (the session into c's
+ * one slot for host:port); 0, or -1 for no session or a bad line */
+static int sess_read(struct zc_tls_cache *c, const char *host, unsigned port)
+{
+    char l[2 * SESS_BYTES + 16];
+    int n = line0(l, sizeof l), r = sess_parse(c, host, port, l, n);
+    while ((n = line0(l, sizeof l)) > 0)
+        if (n == 3 + 64 && !strncmp(l, "ca ", 3) && nknown < CAMAX) {
+            int ok = 1;
+            for (int i = 0; i < 32 && ok; i++) {
+                int hi = hexval(l[3 + 2 * i]), lo = hexval(l[4 + 2 * i]);
+                ok = hi >= 0 && lo >= 0;
+                known[nknown][i] = (unsigned char)(hi << 4 | lo);
+            }
+            nknown += ok;
+        }
+    zc_wipe(l, sizeof l);
+    return r;
+}
+
+static int sess_parse(struct zc_tls_cache *c, const char *host, unsigned port, char *l, int n)
+{
+    if (n != 8 + 2 * SESS_BYTES || strncmp(l, "session ", 8) || strlen(host) > ZC_TLS_HOSTMAX)
+        return -1;
+    unsigned char b[SESS_BYTES];
+    for (int i = 0; i < SESS_BYTES; i++) {
+        int hi = hexval(l[8 + 2 * i]), lo = hexval(l[9 + 2 * i]);
+        if (hi < 0 || lo < 0)
+            return -1;
+        b[i] = (unsigned char)(hi << 4 | lo);
+    }
+    br_ssl_session_parameters *p = &c->s[0].p;
+    p->version = (uint16_t)(b[0] << 8 | b[1]);
+    p->cipher_suite = (uint16_t)(b[2] << 8 | b[3]);
+    p->session_id_len = b[4] <= 32 ? b[4] : 0;
+    memcpy(p->session_id, b + 5, 32);
+    memcpy(p->master_secret, b + 37, 48);
+    zc_wipe(b, sizeof b);
+    if (!p->session_id_len || p->version != BR_TLS12)
+        return -1;
+    strcpy(c->s[0].host, host);
+    c->s[0].port = port;
+    return 0;
+}
+/* "session new|resumed HEX" or "session none" on 1, from the cache's slot after the handshake */
+static void sess_say(const struct zc_tls_cache *c, const char *host, unsigned port, int resumed)
+{
+    char l[2 * SESS_BYTES + 32];
+    const struct zc_tls_session *e = 0;
+    for (int i = 0; i < ZC_TLS_SESSIONS; i++)
+        if (c->s[i].host[0] && c->s[i].port == port && !strcmp(c->s[i].host, host))
+            e = &c->s[i];
+    if (!e) {
+        sys_write(1, "session none\n", 13);
+        return;
+    }
+    unsigned char b[SESS_BYTES];
+    const br_ssl_session_parameters *p = &e->p;
+    b[0] = (unsigned char)(p->version >> 8); b[1] = (unsigned char)p->version;
+    b[2] = (unsigned char)(p->cipher_suite >> 8); b[3] = (unsigned char)p->cipher_suite;
+    b[4] = p->session_id_len;
+    memcpy(b + 5, p->session_id, 32);
+    memcpy(b + 37, p->master_secret, 48);
+    int n = snprintf(l, sizeof l, "session %s ", resumed ? "resumed" : "new");
+    for (int i = 0; i < SESS_BYTES; i++)
+        n += snprintf(l + n, sizeof l - (size_t)n, "%02x", b[i]);
+    l[n++] = '\n';
+    sys_write(1, l, (u32)n);
+    zc_wipe(b, sizeof b);
+    zc_wipe(l, sizeof l);
+}
 
 static void put(const char *s)
 {
@@ -126,11 +234,16 @@ static int status(int r)
 int main(int argc, char **argv)
 {
     static struct zc_clock clk;
+    static struct zc_tls_cache sc;      /* (-r: the caller's session, and the new one) */
     unsigned char seed[32];
     char line[160];
-    int r, port;
+    int r, port, resume = argc > 1 && !strcmp(argv[1], "-r");
+    if (resume) {
+        argv++;
+        argc--;
+    }
     if (argc < 3 || argc > 4 || (port = atoi(argv[2])) <= 0 || port > 65535) {
-        put("error usage: tlspipe HOST PORT [ALPN] (the socket on descriptor 2)\n");
+        put("error usage: tlspipe [-r] HOST PORT [ALPN] (the socket on descriptor 2)\n");
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
@@ -139,6 +252,8 @@ int main(int argc, char **argv)
         return 3;
     }
     tt_say = info;
+    if (resume)                         /* (before the seed: the caller writes it at once) */
+        sess_read(&sc, argv[1], (unsigned)port);
     clk.trusted = tt_clock_trusted();
     clk.floor = tt_clock_floor(ZENIX_BUILD_DATE);
     clk.now = sys_time();
@@ -152,7 +267,9 @@ int main(int argc, char **argv)
     if (pr < 19)
         setpriority(PRIO_PROCESS, 0, pr + 1);
     struct zc_tls_io io = { 0, sock_send, sock_recv };
-    zc_tls_init(&T->t, iobuf, chain, T->store, sizeof T->store, tt_find, 0, 0);
+    zc_tls_init(&T->t, iobuf, chain, T->store, sizeof T->store, tt_find, 0, resume ? &sc : 0);
+    if (nknown)
+        zc_x509_set_known(&T->t.x, (const unsigned char (*)[32])known, nknown);
     r = zc_tls_connect(&T->t, &io, argv[1], (unsigned)port, &clk, seed, argc > 3 ? argv[3] : 0);
     zc_wipe(seed, sizeof seed);
     if (pr < 19)
@@ -166,6 +283,19 @@ int main(int argc, char **argv)
                  : r == -ETIMEDOUT ? "the server stopped answering" : zstrerror(r) ? zstrerror(r) : "failed");
         put(line);
         return 3;
+    }
+    if (resume) {
+        unsigned char h[32];
+        if (!T->t.resumed && zc_x509_verified_issuer(&T->t.x, h)) {
+            char l[3 + 64 + 2];
+            memcpy(l, "ca ", 3);
+            for (int i = 0; i < 32; i++)
+                snprintf(l + 3 + 2 * i, 3, "%02x", h[i]);
+            l[67] = '\n';
+            sys_write(1, l, 68);
+        }
+        sess_say(&sc, argv[1], (unsigned)port, T->t.resumed);
+        zc_tls_cache_wipe(&sc);
     }
     if (T->t.clock.used_floor) {
         int y, m, d;

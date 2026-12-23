@@ -53,9 +53,9 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 1500\nmoveto 790 590\ndump /root/zs/a-und.raw\n'
     K 0x4D 150 0x63                             # Display
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/d-und.raw\n'
-    K 0x4D 150 0x63                             # Keyboard: German (sv -> gb -> de), then the field
+    K 0x4D 150 0x63                             # Keyboard: German (sv -> gb -> de), then the field: "ac", Ctrl-A, z
     K 0x4F 1500; K 0x4F 1500
-    K 0x4D 100; K 0x4D 100; K 0x4D 100; K 0x44 200; K 0x15 200; K 0x44 400
+    K 0x4D 100; K 0x4D 100; K 0x4D 100; K 0x44 200; K 0x20 150; K 0x33 150; K 0x20 200 0x63; K 0x15 200; K 0x44 400
     printf 'moveto 790 590\ndump /root/zs/k-und.raw\n'
     K 0x4D 150 0x63                             # Mouse: the speed a step up
     K 0x4E 800

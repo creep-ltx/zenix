@@ -1,0 +1,229 @@
+Zenix patch 0043: SVG's fill rule and line ends, compact arc flags, gradients' pieces in whole pixels
+
+What: libsvgtiny reads fill-rule and stroke-linecap (the attributes and the style properties, inherited as the other
+paint attributes) into each shape (svgtiny_shape.fill_flags: 1 evenodd, 2 a linear gradient's piece, 4 round line
+ends), and NetSurf's SVG handler hands them to the plotter in the style's fill_type and stroke_type (Zenix's plotter,
+zplot.c: a fill DOT is evenodd, DASH a gradient's piece drawn in whole pixels so that its neighbours meet without
+seams, SOLID nonzero; a stroke DOT has round ends, SOLID butt ones; stroke_type was left unset). An arc's two flags
+are read one character each, as SVG's grammar has them ("a1 1 0 011-1", path optimisers' form): sscanf's %f read
+"011" as one number and the rest of the path was lost.
+Why: round 14 (docs/d94-render.md section 25): Wikipedia's wordmark and tagline came out torn on the A1200; the
+plotter now fills a whole path as one shape with its holes, which needs the rule.
+From: Zenix (2026-12-23).
+
+--- a/libsvgtiny/include/svgtiny.h
++++ b/libsvgtiny/include/svgtiny.h
+@@ -30,6 +30,8 @@ struct svgtiny_shape {
+ 	svgtiny_colour fill;
+ 	svgtiny_colour stroke;
+ 	int stroke_width;
++	int fill_flags;	/* (Zenix patch 0043) 1: fill-rule evenodd, 2: a gradient's piece,
++			 * 4: stroke-linecap round */
+ };
+ 
+ struct svgtiny_diagram {
+--- a/libsvgtiny/src/svgtiny.c
++++ b/libsvgtiny/src/svgtiny.c
+@@ -779,6 +779,7 @@ svgtiny_code svgtiny_parse(struct svgtiny_diagram *diagram,
+ 	state.fill = 0x000000;
+ 	state.stroke = svgtiny_TRANSPARENT;
+ 	state.stroke_width = 1;
++	state.fill_flags = 0;
+ 
+ 	/* parse tree */
+ 	code = svgtiny_parse_svg(svg, state);
+@@ -920,6 +921,43 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
+ 
+ 
+ 
++/**
++ * (Zenix patch 0043) An arc's seven arguments: rx ry rotation large-arc sweep
++ * x y, the two flags one character each, as SVG's grammar has them and path
++ * optimisers write them ("a1 1 0 011-1": flags 0 and 1, then x 1).  sscanf's
++ * "%f" took "011" as one number and the path stopped there.  Returns true
++ * with *len the characters read.
++ */
++static bool svgtiny_arc_args(const char *s, float *rx, float *ry, float *rot,
++		float *large, float *sweep, float *x, float *y, int *len)
++{
++	const char *p = s;
++	float *num[3] = { rx, ry, rot };
++	int k, n;
++	for (k = 0; k < 3; k++) {
++		if (sscanf(p, " %f %n", num[k], &n) != 1)
++			return false;
++		p += n;
++	}
++	for (k = 0; k < 2; k++) {
++		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
++			p++;
++		if (*p != '0' && *p != '1')
++			return false;
++		*(k ? sweep : large) = (float) (*p - '0');
++		p++;
++	}
++	if (sscanf(p, " %f %n", x, &n) != 1)
++		return false;
++	p += n;
++	if (sscanf(p, " %f %n", y, &n) != 1)
++		return false;
++	p += n;
++	*len = (int) (p - s);
++	return true;
++}
++
++
+ /**
+  * Parse a <path> element node.
+  *
+@@ -1002,7 +1040,7 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
+ 		char command[2];
+ 		int plot_command;
+ 		float x, y, x1, y1, x2, y2, rx, ry, rotation, large_arc, sweep;
+-		int n;
++		int n, n2;
+ 
+                 /* Ensure there is sufficient space for path elements */
+ #define ALLOC_PATH_ELEMENTS(NUM_ELEMENTS)                               \
+@@ -1196,9 +1234,10 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
+ 					&x, &y, &n) == 2);
+ 
+ 		/* elliptical arc (A, a) (7 arguments) */
+-		} else if (sscanf(s, " %1[Aa] %f %f %f %f %f %f %f %n", command,
+-				&rx, &ry, &rotation, &large_arc, &sweep,
+-				&x, &y, &n) == 8) {
++		} else if (sscanf(s, " %1[Aa] %n", command, &n) == 1 &&
++				svgtiny_arc_args(s + n, &rx, &ry, &rotation,
++					&large_arc, &sweep, &x, &y, &n2) &&
++				((n += n2), 1)) {
+ 			do {
+ 				int bzsegments;
+ 				double bzpoints[6*4]; /* allow for up to four bezier segments per arc */
+@@ -1241,9 +1280,8 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
+ 
+ 
+ 				s += n;
+-			} while (sscanf(s, "%f %f %f %f %f %f %f %n",
+-				&rx, &ry, &rotation, &large_arc, &sweep,
+-				&x, &y, &n) == 7);
++			} while (svgtiny_arc_args(s, &rx, &ry, &rotation,
++					&large_arc, &sweep, &x, &y, &n));
+ 
+ 		} else {
+ 			/* fprintf(stderr, "parse failed at \"%s\"\n", s); */
+@@ -1942,6 +1980,30 @@ void svgtiny_parse_paint_attributes(dom_element *node,
+ 		dom_string_unref(attr);
+ 	}
+ 
++	/* (Zenix patch 0043) fill-rule, inherited as the other paint
++	 * attributes (the state is copied to the children) */
++	exc = dom_element_get_attribute(node, state->interned_fill_rule, &attr);
++	if (exc == DOM_NO_ERR && attr != NULL) {
++		if (dom_string_byte_length(attr) == 7 &&
++				strncmp(dom_string_data(attr), "evenodd", 7) == 0)
++			state->fill_flags |= 1;
++		else if (dom_string_byte_length(attr) == 7 &&
++				strncmp(dom_string_data(attr), "nonzero", 7) == 0)
++			state->fill_flags &= ~1;
++		dom_string_unref(attr);
++	}
++
++	exc = dom_element_get_attribute(node, state->interned_stroke_linecap,
++			&attr);
++	if (exc == DOM_NO_ERR && attr != NULL) {
++		if (dom_string_byte_length(attr) == 5 &&
++				strncmp(dom_string_data(attr), "round", 5) == 0)
++			state->fill_flags |= 4;
++		else
++			state->fill_flags &= ~4;
++		dom_string_unref(attr);
++	}
++
+ 	exc = dom_element_get_attribute(node, state->interned_style, &attr);
+ 	if (exc == DOM_NO_ERR && attr != NULL) {
+ 		char *style = strndup(dom_string_data(attr),
+@@ -1964,6 +2026,24 @@ void svgtiny_parse_paint_attributes(dom_element *node,
+ 			_svgtiny_parse_color(value, &state->stroke, &state->stroke_grad, state);
+ 			free(value);
+ 		}
++		if ((s = strstr(style, "fill-rule:"))) {
++			s += 10;
++			while (*s == ' ')
++				s++;
++			if (strncmp(s, "evenodd", 7) == 0)
++				state->fill_flags |= 1;
++			else if (strncmp(s, "nonzero", 7) == 0)
++				state->fill_flags &= ~1;
++		}
++		if ((s = strstr(style, "stroke-linecap:"))) {
++			s += 15;
++			while (*s == ' ')
++				s++;
++			if (strncmp(s, "round", 5) == 0)
++				state->fill_flags |= 4;
++			else
++				state->fill_flags &= ~4;
++		}
+ 		if ((s = strstr(style, "stroke-width:"))) {
+ 			s += 13;
+ 			while (*s == ' ')
+@@ -2235,6 +2315,7 @@ struct svgtiny_shape *svgtiny_add_shape(struct svgtiny_parse_state *state)
+ 	shape->text = 0;
+ 	shape->fill = state->fill;
+ 	shape->stroke = state->stroke;
++	shape->fill_flags = state->fill_flags & 5;
+ 	shape->stroke_width = lroundf((float) state->stroke_width *
+ 			(state->ctm.a + state->ctm.d) / 2.0);
+ 	if (0 < state->stroke_width && shape->stroke_width == 0)
+--- a/libsvgtiny/src/svgtiny_gradient.c
++++ b/libsvgtiny/src/svgtiny_gradient.c
+@@ -621,6 +621,7 @@ svgtiny_code svgtiny_add_path_linear_gradient(float *p, unsigned int n,
+ 		}
+ 		shape->path = p;
+ 		shape->path_length = 10;
++		shape->fill_flags = 2;	/* (Zenix patch 0043) whole pixels */
+ 		/*shape->fill = svgtiny_TRANSPARENT;*/
+ 		if (current_stop == 0)
+ 			shape->fill = grad->gradient_stop[0].color;
+--- a/libsvgtiny/src/svgtiny_internal.h
++++ b/libsvgtiny/src/svgtiny_internal.h
+@@ -52,6 +52,8 @@ struct svgtiny_parse_state {
+ 	svgtiny_colour fill;
+ 	svgtiny_colour stroke;
+ 	int stroke_width;
++	int fill_flags;	/* (Zenix patch 0043) 1: fill-rule evenodd, 2: a gradient's piece,
++			 * 4: stroke-linecap round */
+ 
+ 	/* gradients */
+ 	struct svgtiny_parse_state_gradient fill_grad;
+--- a/libsvgtiny/src/svgtiny_strings.h
++++ b/libsvgtiny/src/svgtiny_strings.h
+@@ -50,6 +50,8 @@ SVGTINY_STRING_ACTION(gradientUnits)
+ SVGTINY_STRING_ACTION(gradientTransform)
+ SVGTINY_STRING_ACTION(userSpaceOnUse)
+ SVGTINY_STRING_ACTION2(stroke_width,stroke-width)
++SVGTINY_STRING_ACTION2(fill_rule,fill-rule)
++SVGTINY_STRING_ACTION2(stroke_linecap,stroke-linecap)
+ SVGTINY_STRING_ACTION2(stop_color,stop-color)
+ SVGTINY_STRING_ACTION2(zero_percent,0%)
+ SVGTINY_STRING_ACTION2(hundred_percent,100%)
+--- a/netsurf/content/handlers/image/svg.c
++++ b/netsurf/content/handlers/image/svg.c
+@@ -197,6 +197,17 @@ svg_redraw_internal(struct content *c,
+ 					diagram->shape[i].stroke_width);
+ 			pstyle.stroke_colour = BGR(diagram->shape[i].stroke);
+ 			pstyle.fill_colour = BGR(diagram->shape[i].fill);
++			/* (Zenix patch 0043) the fill rule to Zenix's plotter
++			 * (zplot.c): DOT for evenodd, DASH for a gradient's
++			 * piece (whole pixels: no seams between the pieces),
++			 * SOLID for nonzero */
++			pstyle.fill_type = (diagram->shape[i].fill_flags & 2) ?
++				PLOT_OP_TYPE_DASH :
++				(diagram->shape[i].fill_flags & 1) ?
++				PLOT_OP_TYPE_DOT : PLOT_OP_TYPE_SOLID;
++			/* (patch 0043) DOT: round line ends */
++			pstyle.stroke_type = (diagram->shape[i].fill_flags & 4) ?
++				PLOT_OP_TYPE_DOT : PLOT_OP_TYPE_SOLID;
+ 			res = ctx->plot->path(ctx,
+ 					&pstyle,
+ 					diagram->shape[i].path,

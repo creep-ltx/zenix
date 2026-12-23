@@ -67,7 +67,16 @@ void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 unsigned long zweb_stack_left(void) { return ~0ul; }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
-void zweb_status(const char *fmt, ...) { (void)fmt; }
+void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "status TEXT") */
+{
+    if (!getenv("STATUS")) return;
+    va_list ap;
+    va_start(ap, fmt);
+    printf("status ");
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+}
 /* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
 void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
 /* zweb_info: tools/host/zlogin-host.c ("bar TEXT | BUTTON ...", answered by the step "answer N") */
@@ -420,6 +429,7 @@ struct zf { struct ttf t; unsigned char *d; int hi, lo; struct { int lines, em64
 static int zfrac = 1;                   /* (D107) zplot.c's 1/64 pixel and stretch (a server with DPYCAP_FRAC); ZFRAC=0 off */
 static struct zf zfs[3];                /* go, go-medium, go-mono */
 #include "zsym.h"
+#include "zpath.h"
 static struct zf zsym;                  /* (D116) the symbols font (zenix-symbols.ttf), read with the Go fonts */
 static int zq = 2;
 static bool zf_load(struct zf *f, const char *dir, const char *name)
@@ -596,42 +606,37 @@ static nserror p_poly(const struct redraw_context *c, const plot_style_t *s, con
     printf("\npbox %d %d %d %d %06x\n", x0, y0, x1, y1, rgb(s->fill_colour));
     return NSERROR_OK;
 }
+/* (round 14) zplot.c's path drawing itself (zpath.c): "span X0 Y X1 COV RRGGBB" lines, COV of 256 */
+static void path_span(void *u, int x0, int y, int x1, unsigned cov)
+{
+    printf("span %d %d %d %u %06x\n", x0, y, x1, cov, *(unsigned *)u);
+}
 static nserror p_path(const struct redraw_context *c, const plot_style_t *s, const float *p, unsigned n, const float t[6])
-{   /* "path N X Y STROKE": its number of floats, where its first point lands, the stroke colour (section 16) */
+{   /* "path N X Y STROKE FILL": its number of floats, where its first point lands, its colours (section 16); then
+     * its spans as zplot.c draws them (ZPATH_AA as on a server that blends; ZAA=0: whole pixels) */
     if (quiet || n < 3) return NSERROR_OK;
     (void)c;
     printf("path %u %d %d %06x", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
            s->stroke_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->stroke_colour));
-    /* (D113) then its fill and its pieces' corners for tools/browser-render.py: "FILL x,y x,y ... | x,y ..." (curves in
-     * 8 steps; a piece per move) */
-    printf(" %06x", s->fill_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->fill_colour));
-    float cx = 0, cy = 0;
-#define PT(X, Y) printf(" %d,%d", (int)(t[0] * (X) + t[2] * (Y) + t[4]), (int)(t[1] * (X) + t[3] * (Y) + t[5]))
-    for (unsigned i = 0; i < n;) {
-        int op = (int)p[i];
-        if (op == PLOTTER_PATH_MOVE && i + 2 < n) {
-            printf(" |");
-            cx = p[i + 1], cy = p[i + 2];
-            PT(cx, cy);
-            i += 3;
-        } else if (op == PLOTTER_PATH_LINE && i + 2 < n) {
-            cx = p[i + 1], cy = p[i + 2];
-            PT(cx, cy);
-            i += 3;
-        } else if (op == PLOTTER_PATH_BEZIER && i + 6 < n) {
-            for (int k = 1; k <= 8; k++) {
-                float u = k / 8.0f, v = 1 - u;
-                float x = v * v * v * cx + 3 * v * v * u * p[i + 1] + 3 * v * u * u * p[i + 3] + u * u * u * p[i + 5];
-                float y = v * v * v * cy + 3 * v * v * u * p[i + 2] + 3 * v * u * u * p[i + 4] + u * u * u * p[i + 6];
-                PT(x, y);
-            }
-            cx = p[i + 5], cy = p[i + 6];
-            i += 7;
-        } else
-            i++;                        /* (CLOSE, or a short op) */
+    printf(" %06x\n", s->fill_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->fill_colour));
+    int clip[4] = { hclip.x0 < -4096 ? -4096 : hclip.x0, hclip.y0 < -4096 ? -4096 : hclip.y0,
+                    hclip.x1 > 8192 ? 8192 : hclip.x1, hclip.y1 > 16384 ? 16384 : hclip.y1 };
+    int fl = (getenv("ZAA") && !atoi(getenv("ZAA"))) || s->fill_type == PLOT_OP_TYPE_DASH ? 0 : ZPATH_AA;
+    if (s->fill_type == PLOT_OP_TYPE_DOT)       /* (patch 0043: svg.c's fill-rule evenodd; DASH a gradient's piece) */
+        fl |= ZPATH_EVENODD;
+    unsigned col;
+    if (s->fill_colour != NS_TRANSPARENT) {
+        col = rgb(s->fill_colour);
+        if (zpath_draw(p, n, t, 0, fl, clip, path_span, &col) < 0)
+            printf("log path: too big to draw\n");
     }
-#undef PT
-    printf("\n");
+    if (s->stroke_colour != NS_TRANSPARENT) {
+        col = rgb(s->stroke_colour);
+        float w = (float)s->stroke_width / (1 << PLOT_STYLE_RADIX);
+        if (zpath_draw(p, n, t, w > 0 ? w : 1, fl | (s->stroke_type == PLOT_OP_TYPE_DOT ? ZPATH_ROUND : 0), clip,
+                       path_span, &col) < 0)
+            printf("log path: too big to draw\n");
+    }
     return NSERROR_OK;
 }
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,

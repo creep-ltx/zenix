@@ -198,7 +198,12 @@ $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 # svg.c) and libsvgtiny linked at 0 with the program's symbols left open (tools/mkpart.py: the part names them by
 # their place in the program's table, zsvgimp.c, generated from the part's list); the program links the table
 # instead of libnssvg.a, its stand-in handler (zsvg.c with ZWEB_SVGPART) loads /lib/zenith-web/svg at the first SVG
-NS_SVGP_OBJS := $(NSB)/svgp/zsvgpart.o $(filter-out %/image/svg.o,$(NS_SVG_OBJS))
+# (round 14) the paths' scan conversion (zpath.c) is the part's too, at -O2 (its loops run for every row of every
+# path): only a page with SVG loads it; the part's entry hands it to zplot.c (zplot_path_draw)
+NS_SVGP_OBJS := $(NSB)/svgp/zsvgpart.o $(NSB)/svgp/zpath.o $(filter-out %/image/svg.o,$(NS_SVG_OBJS))
+$(NSB)/svgp/zpath.o: $(NS)/zenix/zpath.c $(NS)/zenix/zpath.h $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_SVG_FLAGS) -O2 -c $< -o $@
 $(NSB)/svgp/zsvgpart.o: $(NS)/zenix/zsvgpart.c $(NSC)/content/handlers/image/svg.c $(LIBC_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_SVG_FLAGS) -c $< -o $@

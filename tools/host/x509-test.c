@@ -2,8 +2,10 @@
 /*
  * The X.509 wrapper and the anchors file on the PC (DESIGN D21 10 step 1; tools/host/crypto-test.py anchors drives
  * it with a test CA made there and with tools/mkanchors.py's file from Mozilla's roots):
- *   x509-test chain ANCHORS NAME DAYS SECONDS [-l LOCAL.der]... CERT.der...   the chain as a TLS server sends it,
- *            fed through the br_x509_class as BearSSL's engine does; prints the result (0, or the error number)
+ *   x509-test chain ANCHORS NAME DAYS SECONDS [-l LOCAL.der]... [-k HASH]... CERT.der...   the chain as a TLS server
+ *            sends it, fed through the br_x509_class as BearSSL's engine does; prints the result (0, or the error
+ *            number); -k: an intermediate verified earlier (SHA-256 of its DER, hex: zc_x509_set_known, round 14),
+ *            and after an accepted chain " issuer HASH" when zc_x509_verified_issuer gives one
  *   x509-test lookup ANCHORS HASH                    every anchor with that name hash: "rsa N E DN" or "ec CURVE Q DN"
  */
 #include <stdio.h>
@@ -108,8 +110,15 @@ int main(int argc, char **argv)
         af = strcmp(argv[2], "-") ? fopen(argv[2], "rb") : 0;
         zc_x509_init(&x, chain, store, sizeof store, find, 0);
         zc_x509_set_time(&x, (uint32_t)strtoul(argv[4], 0, 10), (uint32_t)strtoul(argv[5], 0, 10));
+        static unsigned char known[8][32];
+        int nk = 0;
         for (i = 6; i < argc && !strcmp(argv[i], "-l"); i += 2)
             locals[nlocal] = slurp(argv[i + 1], &locallen[nlocal]), nlocal++;
+        for (; i + 1 < argc && !strcmp(argv[i], "-k") && nk < 8; i += 2, nk++)
+            for (int j = 0; j < 32; j++)
+                sscanf(argv[i + 1] + 2 * j, "%2hhx", &known[nk][j]);
+        if (nk)
+            zc_x509_set_known(&x, (const unsigned char (*)[32])known, nk);
         (*v)->start_chain(v, strcmp(argv[3], "-") ? argv[3] : 0);
         for (; i < argc; i++) {
             size_t n;
@@ -123,7 +132,13 @@ int main(int argc, char **argv)
             free(c);
         }
         r = (*v)->end_chain(v);
-        printf("%u %s\n", r, r == 0 && (*v)->get_pkey(v, 0) ? "key" : "nokey");
+        printf("%u %s", r, r == 0 && (*v)->get_pkey(v, 0) ? "key" : "nokey");
+        unsigned char ih[32];
+        if (r == 0 && zc_x509_verified_issuer(&x, ih)) {
+            printf(" issuer ");
+            hex(ih, 32);
+        }
+        printf("\n");
         return 0;
     }
     fprintf(stderr, "usage: x509-test chain ANCHORS NAME DAYS SECONDS [-l LOCAL.der]... CERT.der... | "

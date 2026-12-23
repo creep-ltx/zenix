@@ -779,6 +779,7 @@ svgtiny_code svgtiny_parse(struct svgtiny_diagram *diagram,
 	state.fill = 0x000000;
 	state.stroke = svgtiny_TRANSPARENT;
 	state.stroke_width = 1;
+	state.fill_flags = 0;
 
 	/* parse tree */
 	code = svgtiny_parse_svg(svg, state);
@@ -921,6 +922,43 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
 
 
 /**
+ * (Zenix patch 0043) An arc's seven arguments: rx ry rotation large-arc sweep
+ * x y, the two flags one character each, as SVG's grammar has them and path
+ * optimisers write them ("a1 1 0 011-1": flags 0 and 1, then x 1).  sscanf's
+ * "%f" took "011" as one number and the path stopped there.  Returns true
+ * with *len the characters read.
+ */
+static bool svgtiny_arc_args(const char *s, float *rx, float *ry, float *rot,
+		float *large, float *sweep, float *x, float *y, int *len)
+{
+	const char *p = s;
+	float *num[3] = { rx, ry, rot };
+	int k, n;
+	for (k = 0; k < 3; k++) {
+		if (sscanf(p, " %f %n", num[k], &n) != 1)
+			return false;
+		p += n;
+	}
+	for (k = 0; k < 2; k++) {
+		while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+			p++;
+		if (*p != '0' && *p != '1')
+			return false;
+		*(k ? sweep : large) = (float) (*p - '0');
+		p++;
+	}
+	if (sscanf(p, " %f %n", x, &n) != 1)
+		return false;
+	p += n;
+	if (sscanf(p, " %f %n", y, &n) != 1)
+		return false;
+	p += n;
+	*len = (int) (p - s);
+	return true;
+}
+
+
+/**
  * Parse a <path> element node.
  *
  * http://www.w3.org/TR/SVG11/paths#PathElement
@@ -1002,7 +1040,7 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
 		char command[2];
 		int plot_command;
 		float x, y, x1, y1, x2, y2, rx, ry, rotation, large_arc, sweep;
-		int n;
+		int n, n2;
 
                 /* Ensure there is sufficient space for path elements */
 #define ALLOC_PATH_ELEMENTS(NUM_ELEMENTS)                               \
@@ -1196,9 +1234,10 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
 					&x, &y, &n) == 2);
 
 		/* elliptical arc (A, a) (7 arguments) */
-		} else if (sscanf(s, " %1[Aa] %f %f %f %f %f %f %f %n", command,
-				&rx, &ry, &rotation, &large_arc, &sweep,
-				&x, &y, &n) == 8) {
+		} else if (sscanf(s, " %1[Aa] %n", command, &n) == 1 &&
+				svgtiny_arc_args(s + n, &rx, &ry, &rotation,
+					&large_arc, &sweep, &x, &y, &n2) &&
+				((n += n2), 1)) {
 			do {
 				int bzsegments;
 				double bzpoints[6*4]; /* allow for up to four bezier segments per arc */
@@ -1241,9 +1280,8 @@ svgtiny_code svgtiny_parse_path(dom_element *path,
 
 
 				s += n;
-			} while (sscanf(s, "%f %f %f %f %f %f %f %n",
-				&rx, &ry, &rotation, &large_arc, &sweep,
-				&x, &y, &n) == 7);
+			} while (svgtiny_arc_args(s, &rx, &ry, &rotation,
+					&large_arc, &sweep, &x, &y, &n));
 
 		} else {
 			/* fprintf(stderr, "parse failed at \"%s\"\n", s); */
@@ -1942,6 +1980,30 @@ void svgtiny_parse_paint_attributes(dom_element *node,
 		dom_string_unref(attr);
 	}
 
+	/* (Zenix patch 0043) fill-rule, inherited as the other paint
+	 * attributes (the state is copied to the children) */
+	exc = dom_element_get_attribute(node, state->interned_fill_rule, &attr);
+	if (exc == DOM_NO_ERR && attr != NULL) {
+		if (dom_string_byte_length(attr) == 7 &&
+				strncmp(dom_string_data(attr), "evenodd", 7) == 0)
+			state->fill_flags |= 1;
+		else if (dom_string_byte_length(attr) == 7 &&
+				strncmp(dom_string_data(attr), "nonzero", 7) == 0)
+			state->fill_flags &= ~1;
+		dom_string_unref(attr);
+	}
+
+	exc = dom_element_get_attribute(node, state->interned_stroke_linecap,
+			&attr);
+	if (exc == DOM_NO_ERR && attr != NULL) {
+		if (dom_string_byte_length(attr) == 5 &&
+				strncmp(dom_string_data(attr), "round", 5) == 0)
+			state->fill_flags |= 4;
+		else
+			state->fill_flags &= ~4;
+		dom_string_unref(attr);
+	}
+
 	exc = dom_element_get_attribute(node, state->interned_style, &attr);
 	if (exc == DOM_NO_ERR && attr != NULL) {
 		char *style = strndup(dom_string_data(attr),
@@ -1963,6 +2025,24 @@ void svgtiny_parse_paint_attributes(dom_element *node,
 			value = strndup(s, strcspn(s, "; "));
 			_svgtiny_parse_color(value, &state->stroke, &state->stroke_grad, state);
 			free(value);
+		}
+		if ((s = strstr(style, "fill-rule:"))) {
+			s += 10;
+			while (*s == ' ')
+				s++;
+			if (strncmp(s, "evenodd", 7) == 0)
+				state->fill_flags |= 1;
+			else if (strncmp(s, "nonzero", 7) == 0)
+				state->fill_flags &= ~1;
+		}
+		if ((s = strstr(style, "stroke-linecap:"))) {
+			s += 15;
+			while (*s == ' ')
+				s++;
+			if (strncmp(s, "round", 5) == 0)
+				state->fill_flags |= 4;
+			else
+				state->fill_flags &= ~4;
 		}
 		if ((s = strstr(style, "stroke-width:"))) {
 			s += 13;
@@ -2235,6 +2315,7 @@ struct svgtiny_shape *svgtiny_add_shape(struct svgtiny_parse_state *state)
 	shape->text = 0;
 	shape->fill = state->fill;
 	shape->stroke = state->stroke;
+	shape->fill_flags = state->fill_flags & 5;
 	shape->stroke_width = lroundf((float) state->stroke_width *
 			(state->ctm.a + state->ctm.d) / 2.0);
 	if (0 < state->stroke_width && shape->stroke_width == 0)

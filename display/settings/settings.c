@@ -275,7 +275,8 @@ static struct sntp_conf SC;             /* D121: /etc/sntp */
 static const unsigned char everyh[6] = { 0, 1, 3, 6, 12, 24 };
 /* the field being edited (its buffer and room), and its cursor */
 static char *ebuf;
-static int ecap, ecur;
+static int ecap, ecur, eall;            /* (eall: its whole text chosen by Ctrl-A, as the kit's fields) */
+static int qall;                        /* the search box's text chosen by Ctrl-A */
 
 /* ---------------------------------------------------------------- reading what is there */
 static void themes_read(void)
@@ -1471,7 +1472,13 @@ static void draw_side(void)
     if (ic > 0)
         zt_icon_draw(win, ic, 16, sx + u + u / 2, y0 + (SBH - ip) / 2);
     int tx = sx + 2 * u + ip;
-    if (query[0])
+    if (area != 0)
+        qall = 0;
+    if (query[0] && qall) {             /* (Ctrl-A in the search box: its text chosen) */
+        int qw = zt_textw(ZF_UI, query, (int)strlen(query)), qr = sw - (tx - sx) - u;
+        zt_fill(win, tx, y0 + u, qw < qr ? qw : qr, SBH - 2 * u, C(ZC_SELECT));
+        text_fit(ZF_UI, tx, text_y(ZF_UI, y0, SBH), sw - (tx - sx) - u, C(ZC_SELECT_TEXT), -1, query);
+    } else if (query[0])
         text_fit(ZF_UI, tx, text_y(ZF_UI, y0, SBH), sw - (tx - sx) - u, C(ZC_FIELD_TEXT), -1, query);
     else
         text_fit(ZF_UI, tx, text_y(ZF_UI, y0, SBH), sw - (tx - sx) - u, C(ZC_DIM), -1, "Search");
@@ -1703,7 +1710,13 @@ static void draw_row(int i)
         }
         int sl = (int)strlen(s), first = 0;
         while (zt_textw(ZF_UI, s + first, (ed ? ecur : sl) - first) > CTW - 4 * u && first < sl) first++;
-        text_fit(ZF_UI, cx + 2 * u, text_y(ZF_UI, cy, chh), CTW - 4 * u, off ? C(ZC_DIM) : C(ZC_FIELD_TEXT), -1, s + first);
+        int all = ed && eall && sl;     /* (Ctrl-A: the text chosen, drawn as the kit's fields draw it) */
+        if (all) {
+            int aw = zt_textw(ZF_UI, s + first, sl - first);
+            zt_fill(win, cx + 2 * u, cy + u, aw < CTW - 4 * u ? aw : CTW - 4 * u, chh - 2 * u, C(ZC_SELECT));
+        }
+        text_fit(ZF_UI, cx + 2 * u, text_y(ZF_UI, cy, chh), CTW - 4 * u, off ? C(ZC_DIM) : all ? C(ZC_SELECT_TEXT) :
+                 C(ZC_FIELD_TEXT), -1, s + first);
         if (ed)
             zt_fill(win, cx + 2 * u + zt_textw(ZF_UI, s + first, ecur - first), cy + u, 1, chh - 2 * u, C(ZC_ACCENT));
         if (foc && !ed) zt_part(win, ZP_FOCUS, cx, cy, CTW, chh);
@@ -1977,6 +1990,7 @@ static void activate(void)
             ebuf = b;
             ecap = cap;
             ecur = (int)strlen(b);
+            eall = 0;
         }
         break;
     case RK_TEST: break;
@@ -2045,26 +2059,63 @@ static void act(int a)
     }
 }
 static int prefix;
+/* a key in the field being edited: the kit's field keys (zt.c field_key, 2026-12-23: one system): Ctrl-A chooses the
+ * whole text (typing, Backspace or Del replaces it), Ctrl-B/F or the arrows move a character, Shift-Left goes to the
+ * start, Shift-Right or Ctrl-E to the end, Ctrl-K cuts to the end, Ctrl-U to the start, Amiga+X empties the field */
 static void field_key(const struct dpyev *e, int k)
 {
     int l = (int)strlen(ebuf);
+    if (e->qual & (GQ_LAMIGA | GQ_RAMIGA)) {
+        if (e->ch[0] == 'x' || e->ch[0] == 'X')
+            ebuf[0] = 0, ecur = 0, eall = 0;
+        return;
+    }
+    if (k == 1) {
+        eall = l > 0;
+        ecur = l;
+        return;
+    }
+    if (eall) {                         /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
+        eall = 0;
+        if (k == 8 || k == 127 || ((u8)e->ch[0] >= 0x20 && e->ch[0] != 0x7F && k != 13 && k != 10 && k != 27)) {
+            ebuf[0] = 0;
+            l = ecur = 0;
+            if (k == 8 || k == 127)
+                return;
+        }
+    }
     if (k == 13 || k == 10) {
         int id = rows[focus].id;
         ebuf = 0;
         field_done(id);
     } else if (k == 27) {
         ebuf = 0;
-    } else if (k == 8 || k == 127) {
+    } else if (k == 8) {
         if (ecur > 0) {
             int p = ecur - 1;
             while (p > 0 && ((u8)ebuf[p] & 0xC0) == 0x80) p--;
             memmove(ebuf + p, ebuf + ecur, (u32)(l - ecur + 1));
             ecur = p;
         }
-    } else if (k == ZK_LEFT) {
+    } else if (k == 127) {
+        if (ecur < l) {
+            int p = ecur + 1;
+            while (p < l && ((u8)ebuf[p] & 0xC0) == 0x80) p++;
+            memmove(ebuf + ecur, ebuf + p, (u32)(l - p + 1));
+        }
+    } else if (k == ZK_LEFT || k == 2) {
         while (ecur > 0 && ((u8)ebuf[--ecur] & 0xC0) == 0x80) ;
-    } else if (k == ZK_RIGHT) {
+    } else if (k == ZK_RIGHT || k == 6) {
         while (ecur < l && ((u8)ebuf[++ecur] & 0xC0) == 0x80) ;
+    } else if (k == ZK_SLEFT) {
+        ecur = 0;
+    } else if (k == ZK_SRIGHT || k == 5) {
+        ecur = l;
+    } else if (k == 11) {
+        ebuf[ecur] = 0;
+    } else if (k == 21) {
+        memmove(ebuf, ebuf + ecur, (u32)(l - ecur + 1));
+        ecur = 0;
     } else {
         int n = 0;
         while (n < 4 && e->ch[n]) n++;
@@ -2088,6 +2139,21 @@ static void key(const struct dpyev *e)
         } else {
             field_key(e, k);
             return;
+        }
+    }
+    if (area == 0 && k == 1) {          /* Ctrl-A: the search's text chosen; typing or Backspace replaces it */
+        qall = query[0] != 0;
+        return;
+    }
+    if (area == 0 && qall) {
+        qall = 0;
+        if (k == 8 || k == 127 || (e->ch[0] && (u8)e->ch[0] >= 0x20 && e->ch[0] != 0x7F)) {
+            query[0] = 0;
+            if (k == 8 || k == 127) {
+                search_changed();
+                area = 0;
+                return;
+            }
         }
     }
     if (area == 0 && (k == 8 || k == 127)) {

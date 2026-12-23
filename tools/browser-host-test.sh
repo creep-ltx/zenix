@@ -137,7 +137,7 @@ wait
 [ ! -s "$T/bad" ]; check $? "$n upstream files built for the PC" "$(head -3 "$T/bad" 2>/dev/null; grep -m3 error "$T/cc.log")"
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
     -I$U/netsurf/content/handlers -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c \
-    $NS/zenix/zsvg.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
+    $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 # (D120: the JavaScript part's running CSS animations, zanim.c, beside the core's objects)
 JSO=("$T"/o/*.o)
@@ -148,7 +148,7 @@ cc "${CF[@]}" -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/
 cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
+    -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
@@ -341,6 +341,33 @@ login() {   # NAME PATH STEPS: a fresh home (no cookies), the run's lines into l
         "http://127.0.0.1:$LP/$pg" 800 > "$T/login-$n.txt" 2> "$T/login-$n.err"
     local r=$?; cp "$T/login/http.log" "$T/login-$n.log"; return $r
 }
+# (round 14) an https fetch whose TLS helper waits for the random pool (a new machine without a seed file): the status
+# line says so and how to help, and when the time limit passes the error says why (a stand-in tlspipe that only waits)
+printf '#!/bin/sh\necho "info waiting for the random pool (type on the keyboard)"\nexec sleep 20\n' > "$T/faketls"
+chmod +x "$T/faketls"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_TLSPIPE="$T/faketls" ZTLS_MS=1500 STATUS=1 WAIT=300 timeout 60 \
+    "$T/browser-host-js" "$PWD/$R" "https://127.0.0.1:$LP/x.html" 800 > "$T/pool.txt" 2>&1
+grep -q '^status Waiting for the random pool before TLS with 127.0.0.1: type on the keyboard' "$T/pool.txt" &&
+    grep -q 'TLS could not start: the random pool is still empty' "$T/pool.txt"
+check $? "TLS waiting for the random pool: said in the status line, and why it failed when the time ran out" \
+    "$(grep -m3 'status\|random' "$T/pool.txt")"
+pkill -f "$T/faketls" 2>/dev/null
+# (round 14) TLS sessions kept across helpers: a stand-in tlspipe -r that records the line it is given and hands back
+# a session; three pictures from one https server (at most two handshakes at once): the third gets the session
+cat > "$T/fakesess" <<'EOS'
+#!/bin/sh
+IFS= read -r l; n=$$; echo "$l" > "$FAKEDIR/given.$n"
+echo "session new 0303cca820$(printf '%064d' 7)$(printf '%096d' 9)"; sleep 1; echo "error TLS: a stand-in"
+EOS
+chmod +x "$T/fakesess"; mkdir -p "$T/fs"; rm -f "$T"/fs/given.*
+printf '<p><img src="https://127.0.0.1:%s/a.png"><img src="https://127.0.0.1:%s/b.png"><img src="https://127.0.0.1:%s/c.png"></p>' \
+    "$LP" "$LP" "$LP" > "$T/sess.html"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_TLSPIPE="$T/fakesess" FAKEDIR="$T/fs" WAIT=300 timeout 60 \
+    "$T/browser-host-js" "$PWD/$R" "file://$T/sess.html" 800 > "$T/sess.txt" 2>&1
+given=$(cat "$T"/fs/given.* 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ';')
+cat "$T"/fs/given.* 2>/dev/null | grep -qx "session 0303cca820$(printf '%064d' 7)$(printf '%096d' 9)" &&
+    grep -qx none "$T"/fs/given.* && grep -q 'TLS session new (kept)' "$T/sess.txt"
+check $? "TLS sessions kept across tlspipe helpers: the first given none, a later one the session handed back ($given)"
 login prop jslogin.html "xy 40 110|type hemligt1|key ret|wait 1000"
 check $? "an onsubmit property's login page: the password typed, Return pressed" "$(tail -3 "$T/login-prop.err")"
 login click jslogin.html "xy 40 110|type hemligt1|click Logga in|wait 1000"
@@ -584,7 +611,7 @@ mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
+       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
@@ -1157,4 +1184,78 @@ for cap in 1500 1600 1700 1800 1900 2000 2100 2200 2300 2400; do
     done
 done
 [ -z "$bad" ]; check $? "memory running out at 10 points of a styled page's load: no sanitizer error, both front ends" "$bad"
+# (round 14, docs/d94-render.md section 25: zpath.c, patch 0043) SVG paths as zplot.c draws them, read from the spans:
+# a ring with its hole by nonzero (the inner circle the other way round) and by evenodd (both the same way), the arcs'
+# flags written together ("a10 10 0 1020 0", which stopped the path before), a sub-path of 150 corners whole (round 13
+# drew at most 64 corners of a piece: a fragment), a stroke 4 wide, its edges' pixels partly covered; and, when
+# rsvg-convert is there, every pixel within reach of its drawing of the same picture
+python3 - "$T/svgshapes.html" "$T/svgshapes.svg" <<'EOP'
+import math, sys
+star = "M160 20" + "".join("L%.2f %.2f" % (160 + (18 if i % 2 else 16) * math.sin(i * math.pi / 75),
+                                             20 - (18 if i % 2 else 16) * math.cos(i * math.pi / 75)) for i in range(1, 150)) + "Z"
+inner = ('<path d="M10 20a10 10 0 1020 0a10 10 0 10-20 0ZM15 20a5 5 0 1 1 10 0a5 5 0 1 1-10 0Z" fill="#000"/>'
+         '<path fill-rule="evenodd" d="M40 20a10 10 0 1020 0a10 10 0 10-20 0ZM45 20a5 5 0 1010 0a5 5 0 10-10 0Z" fill="#000"/>'
+         '<path d="M70 32.5H120" stroke="#000" stroke-width="4" fill="none"/>'
+         '<path d="M75 8h.01M85 4l10 8" stroke="#000" stroke-width="4" stroke-linecap="round" fill="none"/>'
+         '<path d="%s" fill="#000"/>' % star)
+svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40" viewBox="0 0 200 40">%s</svg>' % inner
+open(sys.argv[2], "w").write(svg)
+open(sys.argv[1], "w").write('<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body>%s</body></html>' % svg)
+EOP
+env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/svgshapes.html" 800 \
+    > "$T/svgshapes.txt" 2>/dev/null
+ref=""; command -v rsvg-convert >/dev/null && rsvg-convert -b white "$T/svgshapes.svg" -o "$T/svgshapes.png" 2>/dev/null &&
+    ref="$T/svgshapes.png"
+python3 - "$T/svgshapes.txt" "$ref" <<'EOP'
+import sys
+cov = {}
+for l in open(sys.argv[1]):
+    p = l.split()
+    if p and p[0] == "span":
+        x0, y, x1, c = map(int, p[1:5])
+        for x in range(x0, x1):
+            cov[(x, y)] = max(cov.get((x, y), 0), c)
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+g = lambda x, y: cov.get((x, y), 0)
+check(g(20, 20) == 0 and g(12, 20) == 256 and g(20, 12) == 256 and g(20, 28) == 256,
+      "SVG: a ring's hole by nonzero, its arcs' flags written together (hole %d, ring %d %d %d)" % (g(20, 20), g(12, 20), g(20, 12), g(20, 28)))
+check(g(50, 20) == 0 and g(42, 20) == 256 and g(50, 27) == 256,
+      "SVG: a ring's hole by fill-rule evenodd (hole %d, ring %d %d)" % (g(50, 20), g(42, 20), g(50, 27)))
+check(g(95, 31) == 256 and g(95, 33) == 256 and g(95, 29) == 0 and g(95, 36) == 0 and 0 < g(95, 30) < 256,
+      "SVG: a stroke 4 wide, its edge rows partly covered (%s)" % [g(95, y) for y in range(28, 37)])
+check(g(160, 20) == 256 and g(160 + 14, 20) == 256 and g(160 - 15, 20) == 256 and g(160, 34) == 256,
+      "SVG: a sub-path of 150 corners filled whole (%d %d %d %d)" % (g(160, 20), g(174, 20), g(145, 20), g(160, 34)))
+check(any(0 < c < 256 for c in cov.values()), "SVG: the edges' pixels partly covered (anti-aliased)")
+check(g(75, 8) == 256 and g(68, 32) == 0 and g(85, 4) == 256,
+      "SVG: round ends (Lucide's dot of a line .01 long drawn; a butt end not past its point) (%d %d %d)" % (g(75, 8), g(68, 32), g(85, 4)))
+if sys.argv[2]:
+    from PIL import Image
+    r = Image.open(sys.argv[2]).convert("L")
+    off = [(x, y) for y in range(40) for x in range(200) if abs((255 - min(255, g(x, y))) - r.getpixel((x, y))) > 64]
+    tot = sum(abs((255 - min(255, g(x, y))) - r.getpixel((x, y))) for y in range(40) for x in range(200)) / 8000
+    check(not off and tot < 4, "SVG: every pixel within 64 levels of rsvg-convert's drawing, %.2f on average (%s)" % (tot, off[:5]))
+else:
+    print("SKIP the comparison with rsvg-convert (not installed)")
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
+# (round 14, patch 0044) the space before a text that starts an inline is kept (Hacker News's "Caught (space.com)" ran
+# together), once: not doubled when the text before already ends with one, and none at a line's start
+sp() {
+    printf '<!DOCTYPE html><html><head><style>body{margin:0;font:13px sans-serif} .s{font-size:8pt}</style></head><body>%s</body></html>' "$1" > "$T/sp.html"
+    env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$T" ${2:+$2} timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sp.html" 800 2>/dev/null |
+        awk "/^text .* '\\(/{print \$2; exit}"
+}
+a0=$(sp '<span><a href="x">Caught</a><span class="s">(<a href="y">site</a>)</span></span>')
+a1=$(sp '<span><a href="x">Caught</a><span class="s"> (<a href="y">site</a>)</span></span>')
+a1s=$(sp '<span><a href="x">Caught</a><span class="s"> (<a href="y">site</a>)</span></span>' ZSLIM_OFF=1)
+a2=$(sp '<span><a href="x">Caught</a> <span class="s"> (<a href="y">site</a>)</span></span>')
+b0=$(sp 'AB<span>(C)</span>'); b1=$(sp 'AB<span> (C)</span>'); b2=$(sp 'AB <span> <b></b> (C)</span>')
+c1=$(sp '<span> (C)</span>')
+[ -n "$a0" ] && [ -n "$a1" ] && [ "$a1" -ge $((a0 + 2)) ] && [ "$a1s" = "$a1" ] && [ "$a2" = "$a1" ] &&
+    [ "$b1" -ge $((b0 + 2)) ] && [ "$b2" = "$b1" ] && [ "$c1" = 0 ]
+check $? "the space before an inline's text kept once (HN's title and site: ( at $a0 without the space, $a1 with it, $a1s unslimmed, $a2 with two; AB(C) $b0, AB (C) $b1, $b2; at a line's start $c1)"
 exit $fail

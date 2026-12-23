@@ -545,3 +545,11 @@ next `DPY_WM_GRAB`. Not chosen: holding after every grabbed key (most are never 
 stall), and the server grabbing the menu's keys itself (it would have to know each manager's menu). The limit is three
 seconds, for a manager that hangs: half a second was tried and was too short, the menu's answer on the emulated 14 MHz
 68020 took 0.67 s after two theme switches. A manager that ends gives the keys back at once.
+
+## 2026-12-23: Office suite answers, D127 (partner)
+
+The partner answered D127's questions: keep four programs (spreadsheet, home budget, database, word processor), the
+spreadsheet first because the budget reuses its parts; modern .xlsx/.docx first, the old .xls/.doc later; spell
+checking in Swedish and English; English formula names (SUM, IF); the only test machine is the PiStorm A1200, so
+68030 figures come from the emulator and are labelled as such. Delegated to Claude: Liberation fonts as an optional
+package, PDF as the first printing path, our own database format (SQLite/BeeBase files later, optional).

@@ -48,6 +48,8 @@ struct zc_x509 {
     uint32_t days, seconds;
     void *tctx;
     br_x509_time_check tcb;
+    const unsigned char (*known)[32];   /* (round 14) intermediates already verified in this program's run */
+    int nknown;
 };
 
 void zc_x509_init(struct zc_x509 *x, unsigned char *chainbuf, unsigned char *store, size_t storecap,
@@ -65,6 +67,16 @@ int zc_x509_add_cert(struct zc_x509 *x, const unsigned char *der, size_t n);
 typedef int (*zc_reader)(void *u, unsigned long off, void *buf, unsigned long n);
 int zc_anchors_find(struct zc_x509 *x, zc_reader rd, void *ru, const unsigned char hash[8]);
 
+/* (round 14, docs/d94-render.md section 25) Intermediate certificates the caller saw verified up to an anchor
+   earlier (SHA-256 of their DER; the caller keeps them in memory only): a certificate of the chain whose hash is
+   among them and whose subject is an issuer in the chain is taken as an anchor, so only the signatures below it are
+   checked (a 68020's 35-110 s for an RSA-4096 or P-384 one). */
+void zc_x509_set_known(struct zc_x509 *x, const unsigned char (*known)[32], int n);
+/* After a chain was accepted: 1 and the SHA-256 of the leaf's issuer certificate (the chain's second) when it was
+   verified itself, not taken as an anchor (the leaf's issuer is no anchor loaded for this chain), else 0. */
+int zc_x509_verified_issuer(const struct zc_x509 *x, unsigned char hash[32]);
+/* The subject name of a certificate (DER, with its tag); 0 when the certificate does not parse that far */
+const unsigned char *zc_x509_subject(const unsigned char *der, size_t n, size_t *len);
 /* The leaf's EKU check alone (1 when absent or naming serverAuth); exposed for the tests and fuzzing */
 int zc_x509_eku_ok(const unsigned char *der, size_t n);
 /* The issuer name of a certificate (DER, with its tag); 0 when the certificate does not parse that far */

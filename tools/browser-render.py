@@ -111,6 +111,17 @@ def raster(path, png, w):
                 dr = ImageDraw.Draw(im)
             elif p[0] == "line":
                 dr.line([int(p[1]), int(p[2]), int(p[3]), int(p[4])], fill="#" + p[5])
+            elif p[0] == "span" and len(p) > 5:     # (round 14) an SVG path's run as zplot.c draws it (zpath.c)
+                x0, y, x1, c = (int(v) for v in p[1:5])
+                x0, x1 = max(x0, clip[0]), min(x1, clip[2])
+                if clip[1] <= y < clip[3] and x1 > x0:
+                    col = tuple(int(p[5][i:i + 2], 16) for i in (0, 2, 4))
+                    if c >= 256:
+                        dr.line([x0, y, x1 - 1, y], fill=col)
+                    else:
+                        for x in range(x0, x1):
+                            o = im.getpixel((x, y))
+                            im.putpixel((x, y), tuple((o[i] * (256 - c) + col[i] * c) // 256 for i in range(3)))
             elif p[0] == "path" and len(p) > 6:     # (D113) a filled SVG path's pieces: even-odd over the clip
                 fill = p[5]
                 pieces = [[tuple(int(v) for v in q.split(",")) for q in piece.split()] for piece in " ".join(p[6:]).split("|")]

@@ -424,8 +424,11 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
     done = [l for l in v if "zenith-web: done " in l]
     check(len(done) >= 5, "%d pages done (5 expected: local, index, page two, back, HTTPS)" % len(done))
     # (D117: -v also says each fetch's start, end and state; a failure is any other fetch line)
+    # (round 14: tlspipe -r's session and verified intermediate, said with -v, are not failures either)
     ff = [l for l in v if "fetch " in l and not re.search(r": (started|done, \d+ bytes in \d+ ms|\w[\w ]* for \d+ s)$|"
-                                                           r"fetches waiting to start: ", l.strip())]
+                                                           r"fetches waiting to start: |: TLS session (new \(kept\)|resumed|"
+                                                           r"none \(the server keeps none\))$|: TLS: an intermediate "
+                                                           r"certificate verified \(kept for later chains\)$", l.strip())]
     check(not ff, "no fetch failed" + "".join("\n  " + l for l in ff))
     mem = [l for l in v if "zenith-web: memory " in l]
     for l in mem:
@@ -577,6 +580,8 @@ def jschecks(out, lines, req, serial_text):
           and any(l.startswith("zenith-web: fetch https://rsa.test:") and "/tls.html: done, " in l for l in j)
           and has(j, "zenith-web: title Secure page"),
           "the HTTPS page with the JavaScript part loaded: fetched (name lookup and TLS) and shown")
+    check(any(l.startswith("zenith-web: fetch https://rsa.test:") and "TLS session new (kept)" in l for l in j),
+          "(round 14) tlspipe -r handed its new TLS session back to the browser for the next connection")
     for pg, n in (("dom-basics", 22), ("spa", 10)):         # (D90: the modern-web corpus's sample)
         check(any(l.startswith("zenith-web: title PASS %s %d/%d" % (pg, n, n)) for l in j),
               "the modern-web page %s: all %d of its checks passed (its title)" % (pg, n))
@@ -700,7 +705,9 @@ def lowmem(out, low_log):
     check(has(v, "zenith-web: bar JavaScript needs about"), "too little memory: F6 refused, the bar says how much JavaScript needs")
     # (D120: zenith-web-js is the old name: zenith-web -j; the lines after that start)
     ls = log.splitlines()
-    at = [i for i, l in enumerate(ls) if "ztgallery: run /bin/sudo -u user /bin/zenith-web-js" in l]
+    # (ztgallery says only the program it runs, "ztgallery: run /bin/sudo: PID": the second sudo is zenith-web-js's;
+    # round 14: the check looked for the whole command line, which is never said, so it could not pass)
+    at = [i for i, l in enumerate(ls) if "ztgallery: run /bin/sudo:" in l][1:]
     js = [l for l in ls[at[-1]:] if "zenith-web: " in l] if at else []
     for l in js:
         print("  " + l.strip())

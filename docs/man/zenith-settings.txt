@@ -71,6 +71,12 @@ KEYS
     with nothing to cancel, closes the window, Ctrl-Up and Ctrl-Down
     the previous and next pane, Shift-Up and Shift-Down a page, Ctrl-Z
     Undo, F1 or Help the keys, Ctrl-Q closes.
+    In a field the keys are the kit's fields' keys (the search takes
+    Ctrl-A too):
+    Ctrl-A chooses the whole text (typing, Backspace or Del replaces
+    it), Left/Right or Ctrl-B/Ctrl-F a character, Shift-Left the start,
+    Shift-Right or Ctrl-E the end, Ctrl-K cuts to the end, Ctrl-U to the
+    start, Del the character after the cursor, Amiga-X empties it.
     The mouse: a click on a pane, a value, a colour or a theme's
     picture chooses it. Every key can be changed in
     ~/.config/zenith-settings/keys; -K prints the defaults.

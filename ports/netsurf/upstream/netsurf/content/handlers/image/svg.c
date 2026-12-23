@@ -197,6 +197,17 @@ svg_redraw_internal(struct content *c,
 					diagram->shape[i].stroke_width);
 			pstyle.stroke_colour = BGR(diagram->shape[i].stroke);
 			pstyle.fill_colour = BGR(diagram->shape[i].fill);
+			/* (Zenix patch 0043) the fill rule to Zenix's plotter
+			 * (zplot.c): DOT for evenodd, DASH for a gradient's
+			 * piece (whole pixels: no seams between the pieces),
+			 * SOLID for nonzero */
+			pstyle.fill_type = (diagram->shape[i].fill_flags & 2) ?
+				PLOT_OP_TYPE_DASH :
+				(diagram->shape[i].fill_flags & 1) ?
+				PLOT_OP_TYPE_DOT : PLOT_OP_TYPE_SOLID;
+			/* (patch 0043) DOT: round line ends */
+			pstyle.stroke_type = (diagram->shape[i].fill_flags & 4) ?
+				PLOT_OP_TYPE_DOT : PLOT_OP_TYPE_SOLID;
 			res = ctx->plot->path(ctx,
 					&pstyle,
 					diagram->shape[i].path,

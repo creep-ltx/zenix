@@ -30,7 +30,7 @@ EOS
     fi
     if [ -n "$extra" ]; then
         n=$(grep -c '^time ' $OUT/$name.log); m=$(grep -c '^mul m' $OUT/$name.log)
-        if [ "$n" = 7 ] && [ "$m" -ge 10 ]; then echo "PASS ($name) the timing and multiplier runs (EMULATOR figures, not the machine's):"
+        if [ "$n" = 18 ] && [ "$m" -ge 10 ]; then echo "PASS ($name) the timing and multiplier runs (EMULATOR figures, not the machine's):"
         else echo "FAIL ($name) the timing runs: $n time lines, $m mul lines"; pass=0; fi
         grep -a '^time \|^mul \|E-clock' $OUT/$name.log | sed 's/^/    /'
     fi
