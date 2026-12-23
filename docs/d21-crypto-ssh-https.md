@@ -428,6 +428,11 @@ JIT): milliseconds (AmiSSL's handshake took 50-70 ms there, *measured*, knowledg
 
 The portable assembler (3.6) is expected to halve the public-key rows; step 2 decides.
 
+*Measured* on an emulated stock A1200 (round 14, docs/d94-render.md section 25, `cryptotest time`): X25519 4.9 s,
+ECDSA P-256 verify 18 s and P-384 109 s, RSA-2048 verify 7.2 s and RSA-4096 35 s with BearSSL's constant-time code;
+the TLS client now verifies in variable time (`zc_ec_vt`, `zc_rsa_public`: 10, 54, 3.7 and 14 s) and `tlspipe -r`
+keeps sessions and verified intermediates across helpers.
+
 - **An ssh login** (two X25519, one Ed25519 verify, one Ed25519 sign): **about 10-25 s on the stock A1200 in plain
   C**, depending on which X25519 wins step 2; under a second on the 060; instant on the PiStorm. Typing afterwards:
   SLIP's 11.5 KB/s is the limit; a large `cat` keeps the CPU busy decrypting (20-35 KB/s).

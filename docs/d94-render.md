@@ -1385,3 +1385,137 @@ and parser ~1 KB), zenith-web-js 2,264,796 -> 2,271,800 (+7,004); the symbols fo
 and parse; its layout and scripts after that): measure where a 68020's time goes now; bohuslaningen.se's scripts
 (24 MB on a 32-bit PC: React's state for the page) against the 68020's cap; QuickJS: compiling nested functions
 before the script's end (the rest of the compile peak).
+
+## 25. Round 14 (branch browser-r14, 2026-12-23): SVG drawn whole, the space after a link, TLS on a 68020
+
+Zenix patches **0043** (SVG's fill rule and line ends, compact arc flags) and **0044** (the space before an inline's
+text); their heads say each.
+
+**1. SVG drawn torn** (found on the A1200: Wikipedia's logo, wordmark and tagline as fragments and dots). The cause
+was the plotter, not the numbers or libsvgtiny: a path reached zplot.c whole (the PC's front end counted every
+sub-path of the wordmark's 1,781 floats), and zplot.c filled each sub-path on its own as a polygon of at most 64
+corners, each curve as 8 straight steps: a letter's outline (a W of 40 curves, 320 corners) was cut at its 64th corner
+and drawn as a fragment, and a letter's hole was a sub-path of its own, filled over the letter. Now:
+- `ports/netsurf/zenix/zpath.c` fills a whole path as one shape: every point through the matrix once (the only
+  floats), whole numbers in 1/256 pixel after; curves split in halves until each piece is within a fifth of a pixel
+  of straight; the edges of all sub-paths in one table cut to the clip (a part left or right of it stands in as an
+  upright edge on that side, so the winding stays right); four samples down each pixel row, each edge's crossing exact
+  across; the nonzero rule (SVG's default) or evenodd decides what is inside; each row given out as runs of equal
+  coverage. A server that blends (DPYCAP_ALPHA) gets the edges' pixels in 16 steps of the colour's alpha (whole runs
+  stay one fill), another a pixel at least half covered.
+- Strokes are filled the same way: each straight piece a band of the stroke's width (scaled by the drawing's matrix:
+  Lucide's 2-unit strokes in a 24-unit icon drawn 16 pixels wide are 1.33 pixels, as Firefox draws them), round joins
+  at the corners, and round ends where `stroke-linecap: round` (Lucide's dots: a line 0.01 long) else butt ends.
+- Patch 0043: libsvgtiny reads `fill-rule` and `stroke-linecap` (attribute and style, inherited), NetSurf's SVG handler
+  passes them in the style's `fill_type`/`stroke_type` (it left `stroke_type` unset), a linear gradient's pieces are
+  drawn in whole pixels (no seams between them), and an arc's two flags are read one character each ("a1 1 0 011-1",
+  path optimisers' form: `%f` read "011" as one number and the rest of the path was lost).
+- zpath.c is the SVG part's (`/lib/zenith-web/svg`, loaded with a page's first SVG; its entry hands `zpath_draw` to
+  zplot.c), at -O2: the program grows 1,032 bytes, the part 11,280 (both against main's c0de3505).
+- The PC's headless front end draws with the same code and prints the runs (`span X0 Y X1 COVERAGE COLOUR`), which
+  tools/browser-render.py paints (before, the harness filled the corner lists in Python, which is why it never showed
+  the A1200's fault). Against Firefox (headless, a page with Wikipedia's wordmark and tagline at 240 and 234 pixels;
+  a local copy, not committed): on average 1.3 and 2.3 levels of 255 off per pixel, no pixel more than 64 off in the
+  wordmark, 2 in the tagline; against rsvg-convert 1.4 and 2.1.
+
+**2. The space after a link** (Hacker News: "Starship Caught(space.com)", the site written
+`<a ...>Caught</a><span class="sitebit comhead"> (<a ...>`). NetSurf moves a text's leading space to the box before
+it, which layout reads as the space after that box; before a `<span>`'s text that box is the span's start, and layout
+never reads a space there. Patch 0044 gives the space to the nearest box before that layout does read (a text, an
+inline's end, a replaced box), unless that one already ends with a space (the rule of CSS 2.1 16.6.1: spaces collapse
+across inline boxes). The title's "(" moved from x 107 to 111 on the PC's front end (13-pixel title, 8-point site).
+
+**3. TLS waiting for the random pool.** A fresh image has no seed file, and the kernel credits only key presses, SLIP
+frame ends, the floppy's index and the Pi's RNG200 (D19); tlspipe then waits in `/dev/random` and zenith-web's 240 s
+ran out with "the handshake took too long".
+- The browser now says it in the status line ("Waiting for the random pool before TLS with HOST: type on the
+  keyboard (about 130 keys) to fill it") and, when the time runs out, the error page says the pool is still empty and
+  what to do (fetch_http.c: tlspipe's `info` line about the pool marks the connection).
+- The render test's site boot writes a seed to `/dev/random` first, as browser-test, weblogin-test, wget-test and the
+  other TLS tests already did.
+- More entropy sources, considered and **not built** (a kernel change; D19 decided what is credited, so the partner
+  and a review decide): (a) the mouse: D19 mixes its counters but credits nothing because they are sampled on the
+  tick (the same crystal as the beam position). The *amount* a hand moves is not the crystal's, though: a cautious
+  credit of an eighth of a bit for each tick in which the counters changed, at most two bits a second, would fill the
+  pool in about two minutes of moving the mouse. (b) Network frames' arrival: not credited (a remote machine times
+  them, and on a stock A1200 the receive interrupt is sampled by the same crystal). (c) The CPU's own clock against
+  the beam (jitter entropy): on a stock A1200 the 68EC020 runs from the system crystal, so there is nothing to
+  measure; an accelerator with its own crystal (the 1260's 50 MHz) does drift against it, but it needs a health test
+  that turns itself off on a locked machine. For a headless machine the honest answer stays the seed file (D19:
+  `/var/lib/random-seed`, rewritten when the pool is first seeded and at a reboot), or root writing a seed to
+  `/dev/random`.
+
+**4. The 14 MHz 68020's TLS handshake** (D124's note: 70-135 s with a seed, servers gave up). `cryptotest time` now
+times a handshake's arithmetic (an emulated stock A1200, FS-UAE at its own speed: an EMULATOR's figures):
+
+| Operation (cryptotest time) | BearSSL (constant time) | round 14 (variable time) |
+|---|---|---|
+| X25519 (c25519_m15), one multiplication; a handshake makes two | 4.9 s | (the same) |
+| ECDH P-256 / P-384, one multiplication | 10.0 s / 54.4 s | (the same) |
+| ECDSA P-256 verify | 18.1 s | 10.1 s |
+| ECDSA P-384 verify | 109.1 s | 54.4 s |
+| RSA-2048 verify (e 65537) | 7.2 s | 3.7 s |
+| RSA-4096 verify (e 65537) | 34.6 s | 14.4 s |
+| SHA-256, SHA-384, ChaCha20-Poly1305 | 30, 11, 16 KB/s | (the same) |
+
+So a chain with a P-384 or RSA-4096 signature in it took minutes. What was done:
+- **Verification in variable time.** BearSSL's code is constant-time throughout, which signing needs and verifying
+  does not (the signature, the hash and the key are public). `zc_ec_vt` (crypto/zc/zc_ecvt*.c, zc_shamir.h) is
+  BearSSL's own curve code compiled again with an ECDSA `muladd` by Shamir's trick: one pass over both multipliers two
+  bits at a time with the 15 sums made first (P-384: 384 doublings and at most 192 additions, not 768 and 384).
+  `zc_rsa_public` (zc_rsavt.c) does e = 65537 in 17 Montgomery multiplications, not the constant-time window's 59.
+  BearSSL's files stay unchanged (crypto/bearssl/README); the TLS client and the chain check use the new code.
+  Checked on the PC against BearSSL's results (120 random sums on three curves, 24 RSA keys) and Wycheproof's
+  vectors.
+- **Sessions kept across helpers.** The browser starts a tlspipe per connection, and BearSSL's session cache lived
+  in the helper. `tlspipe -r` takes the session the caller kept for the host and port on its input and says the new
+  one before `ok` (never in its arguments, which `ps` shows); zenith-web and wget keep them in memory for their run.
+  A server that keeps sessions by ID then skips the key exchange and the certificates.
+- **Verified intermediates kept.** After a chain is accepted, tlspipe says the SHA-256 of the leaf's issuer when that
+  certificate was itself verified (not an anchor); later helpers take such a certificate as an anchor
+  (`zc_x509_set_known`), so another site under the same intermediate costs one signature, not two. Only the leaf's
+  issuer, only when its hash matches, and only certificates this run saw verified up to a real anchor; a forged
+  intermediate with a known one's name is refused (crypto-test.py anchors).
+- Not done: OCSP was never fetched (D21 8.2), so there was nothing to turn off. The ClientHello still lists P-384 and
+  P-521 for the key exchange: servers pick X25519 first, and a server that only takes P-384 still works on the 060.
+  BearSSL does not resume by session tickets, which many servers prefer to IDs.
+
+Measured on whole handshakes (tools/tls-speed-test.sh: wget in FS-UAE at stock speed against the PC's test servers):
+
+| wget https://, the chain | before | after |
+|---|---|---|
+| RSA-2048 leaf under an RSA-2048 intermediate | 57.8 s | 43.6 s |
+| ECDSA P-256 leaf under a P-256 intermediate | 102.3 s | 74.9 s |
+| RSA-2048 leaf under an RSA-4096 root's intermediate | 95.0 s | 58.2 s |
+| ECDSA P-256 leaf under a P-384 intermediate and root | failed after 242.7 s | 208.1 s |
+| two connections to one server (the second resumed) | 116.2 s (not resumed: a helper each) | 45.9 s (the server counted the resumption) |
+| two servers under one intermediate | | 81.6 s (two full: 87.2 s) |
+
+What is left: about 35 s of every full handshake is neither the signatures nor X25519's two multiplications (two
+4.9 s); the test now also times a plain http fetch and the helper's start, to find it next round. P-384 is still
+about a minute a signature; a 68k assembler i15 Montgomery multiply (D21 3.6's plan) is the next step there.
+
+**5. zenith-settings' fields** take the kit's field keys (2026-12-23): Ctrl-A chooses the whole text (drawn as
+chosen; typing, Backspace or Del replaces it), Del, Ctrl-B/F/E/K/U and Amiga-X; the search takes Ctrl-A too.
+
+**Tests**: tools/browser-host-test.sh 197 PASS, none failed (new: SVG fills, holes by both rules, compact arc flags,
+150 corners, strokes and round ends, every pixel against rsvg-convert; the space before an inline's text; the random
+pool's message and error; sessions handed across helpers); tools/host/crypto-test.sh vectors, wycheproof, openssl,
+anchors all passed (new: the variable-time arithmetic against BearSSL's; known intermediates, a forged one).
+FS-UAE: tools/browser-test.sh (`ZENIX_FAST=1`) 141 PASS after two of its checks were mended (tlspipe -r's new -v
+lines are no failed fetches; the low-memory boot's second run is found by ztgallery's own `run /bin/sudo:` line: the
+check looked for a whole command line ztgallery never says), the real tlspipe -r handing its session and verified
+intermediate back; tools/zsettings-test.sh 45 PASS (the field typed "ac", Ctrl-A, z: "Typed: z");
+tools/crypto68k-test.sh on the 020 (the table above); tools/tls-speed-test.sh at stock speed (the table above);
+tools/wget-test.sh at stock speed 29 PASS (wget now hands tlspipe -r its sessions); tools/weblogin-test.sh 13 PASS
+(saved logins over https, the browser's -r path). Not run: the render set against Firefox (no puppeteer-core on this
+PC: browser-render.sh says SKIP), tools/webopt-test.sh, the A1200.
+
+**Found, not fixed** (for the next round): in FS-UAE the icon jssvg.html's script makes (Lucide's way:
+createElementNS, `replaceWith`) is not drawn after the page is done (round 13's screenshot shows the same; the PC's
+front end with JavaScript draws it): browser-test only counts the two inline pictures' colours, so it passed.
+
+**Sizes** (68k, against main's c0de3505): zenith-web 1,331,728 -> 1,332,760 (+1,032), its SVG part 38,072 ->
+49,352 (+11,280: zpath.c and patch 0043), tlspipe 105,360 -> 109,920 (+4,560: the
+variable-time curves and RSA, sessions and known intermediates), wget 26,252 -> 27,368 (+1,116), zenith-settings
+74,560 -> 75,608 (+1,048).

@@ -89,7 +89,9 @@ to it is non-blocking on irc's side: a stalled server fills it, the keys go on. 
 a line waits to go out is passed on first. A certificate that is refused is not retried; a network failure is.
 The helper is not a command (no page; this note and `irc`'s page name it); the e-mail client (item 3 of the same
 approval, D59) uses it as it is, so it moved to `/lib/tls/tlspipe` in a package of its own, `tls`, which `irc` and
-`mail` depend on (two packages may not own one file; 2026-11-17, before any release of `irc`).
+`mail` depend on (two packages may not own one file; 2026-11-17, before any release of `irc`). `tlspipe -r` (round
+14, docs/d94-render.md section 25: the browser and wget) also takes a kept session and known intermediates on its
+input first and says the new ones before `ok`.
 
 ## 6. Text and safety
 
