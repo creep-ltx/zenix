@@ -162,6 +162,10 @@ kitinfo dragged
 kitclick seg0
 kitclick btn0
 kitclick canvas
+kitclick field
+key 0x20 0x63
+key 0x12
+kitfield
 kitbar 30
 kitinfo shown
 sleep 150
@@ -409,6 +413,7 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     kl 'ztgallery: segment 0'; check "kit: a click on a segment chooses it" $?
     kl 'ztgallery: bar button 0'; check "kit: the inline bar's button calls back with its number" $?
     kl 'ztgallery: canvas pressed at 5 7'; check "kit: the canvas gets its press in its own coordinates" $?
+    kl "ztgallery: kitfield 'e'"; check "kit: Ctrl-A in a field chooses its whole text, a typed letter replaces it ($(grep -aoE "kitfield '.*'" "$L" | head -1))" $?
     kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* shown' && kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ 0 gone' &&
         kl 'ztgallery: bar button -1'
     check "kit: an inline bar with a time goes by itself (and calls back with -1)" $?

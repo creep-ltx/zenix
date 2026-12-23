@@ -1,0 +1,42 @@
+Zenix patch 0042: empty line boxes are zero height (CSS 2.1 9.4.2)
+
+What: an inline container whose lines hold no text and only empty inline boxes (no margins, padding or borders, no
+image, object or form field: the two halves of an inline element split around a block, as Hacker News's
+`<a><div class="votearrow"></div></a>`) is zero height. NetSurf gave each such line a line's height: the vote cell grew to 51 pixels, the row with it, and the
+title (its cell centred, the HTML default) sat a line below the rank (seen on the PiStorm 2026-12-22; laid out by the
+PC's headless front end: rank at y 21, title at y 38; with this patch both at 21-22, as Firefox).
+Why: the partner wants pages drawn as a modern browser does.
+From: Zenix (2026-12-22).
+
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -4620,6 +4620,29 @@
+ 	inline_container->width = maxwidth;
+ 	inline_container->height = y;
+ 
++	/* (patch 0042) CSS 2.1 9.4.2: lines of nothing but empty inline
++	 * boxes (no text, no margins, padding or borders, no replaced
++	 * content such as an image or a form field: the halves of an <a>
++	 * split around a block, as Hacker News's vote arrow) are zero
++	 * height. */
++	if (!has_text_children) {
++		bool empty = inline_container->children != NULL;
++		for (c = inline_container->children; c && empty; c = c->next) {
++			int k;
++			if ((c->type != BOX_INLINE && c->type != BOX_INLINE_END) ||
++					lh__box_is_object(c) || c->gadget) {
++				empty = false;
++				break;
++			}
++			for (k = 0; k < 4; k++)
++				if (c->margin[k] || c->padding[k] ||
++						(c->border && c->border[k].width))
++					empty = false;
++		}
++		if (empty)
++			inline_container->height = 0;
++	}
++
+ 	return true;
+ }
+ 

@@ -1053,7 +1053,12 @@ static void act(int a, const char *arg)
     case A_RELOAD: nav(3); break;
     case A_STOP: nav(4); zt_info(bar, 0, 0, 0, 0, 0); break;
     case A_HOME: go(zweb_set.home[0] && strncmp(zweb_set.home, "about:", 6) ? zweb_set.home : HOME); break;
-    case A_ADDRESS: focus(field); break;
+    case A_ADDRESS:                     /* (as Firefox's Ctrl-L: the address chosen whole, typing replaces it) */
+        focus(field);
+        field->xflags |= ZWX_ALL;
+        field->cur = field->len;
+        zt_draw(field);
+        break;
     case A_NEWTAB: { unsigned char b = 1; send_text(C_TAB, (const char *)&b, 1, "about:blank"); focus(field); break; }
     case A_CLOSETAB: { unsigned char b[2] = { 3, (unsigned char)curtab }; send_msg(C_TAB, b, 2); break; }
     case A_NEXTTAB: if (ntabs > 1) { unsigned char b[2] = { 2, (unsigned char)((curtab + 1) % ntabs) }; send_msg(C_TAB, b, 2); } break;

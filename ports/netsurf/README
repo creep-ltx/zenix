@@ -93,6 +93,8 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            0041 JavaScript as a part loaded on demand: the page hook html_scripting_hook (scripts per site), css.c's
            running animations moved to zenix/zanim.c (the part's), D87's inline dissolving only without scripts, a
            script's layout held to the stack that is left (D120, docs/d120-js-module.md).
+           0042 lines of nothing but empty inline boxes are zero height (CSS 2.1 9.4.2: Hacker News's rank and
+           title on one line again; found on the PiStorm, docs/d70-zenith.md section 31).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

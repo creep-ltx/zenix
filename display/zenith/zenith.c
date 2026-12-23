@@ -73,6 +73,32 @@ void run(const char *cmd)
 {
     if (!cmd || !*cmd)
         return;
+    /* plain words (a program and its arguments, nothing for a shell to do): started directly. Zenix has no exec, so
+     * "sh -c" stayed a parent for the program's whole life (62 KB a window, seen on the PiStorm 2026-12-22) */
+    static char line[256], path[256];
+    char *av[16];
+    int n = 0, plain = strlen(cmd) < sizeof line;
+    for (const char *c = cmd; plain && *c; c++)
+        if (strchr("|&;<>()$`\\\"'*?[]#~=%{}!\t\n", *c))
+            plain = 0;
+    if (plain) {
+        strcpy(line, cmd);
+        for (char *t = line; *t && n < 15;) {
+            while (*t == ' ') *t++ = 0;
+            if (*t) av[n++] = t;
+            while (*t && *t != ' ') t++;
+        }
+        av[n] = 0;
+        plain = n > 0 && n < 15 && path_find(av[0], path, sizeof path);
+    }
+    if (plain) {
+        int pid = sys_spawn(path, av, 0);
+        if (pid < 0)
+            dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
+        else if (verbose)
+            dprintf(1, "zenith: run %s\n", cmd);
+        return;
+    }
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
     int pid = sys_spawn("/bin/sh", argv, 0);
     if (pid < 0)

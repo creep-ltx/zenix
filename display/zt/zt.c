@@ -905,8 +905,13 @@ static void draw_one(struct zt_w *w)
             do w->top++; while (w->top < w->cur && ((unsigned char)b[w->top] & 0xC0) == 0x80);
         }
         dpy_clip(id, x + pad, y, room + 1, H);
-        zt_text(id, ZF_UI, x + pad, text_y(ZF_UI, y, H), off ? t->col[ZC_DIM] : t->col[ZC_FIELD_TEXT], -1,
-                b + w->top, w->len - w->top);
+        if (!foc)                       /* (a choice ends with the focus) */
+            w->xflags &= (unsigned char)~ZWX_ALL;
+        int all = (w->xflags & ZWX_ALL) && w->len;
+        if (all)
+            zt_fill(id, x + pad, y + (H - zt_font[ZF_UI].height) / 2, cx, zt_font[ZF_UI].height, t->col[ZC_SELECT]);
+        zt_text(id, ZF_UI, x + pad, text_y(ZF_UI, y, H), off ? t->col[ZC_DIM] : all ? t->col[ZC_SELECT_TEXT] :
+                t->col[ZC_FIELD_TEXT], -1, b + w->top, w->len - w->top);
         if (foc)
             zt_fill(id, x + pad + cx, y + (H - zt_font[ZF_UI].height) / 2, (t->q + 1) / 2, zt_font[ZF_UI].height,
                     t->col[ZC_ACCENT]);
@@ -1625,6 +1630,7 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         break;
     }
     case ZW_FIELD:
+        w->xflags &= (unsigned char)~ZWX_ALL;
         w->cur = (unsigned short)field_at(w, x);
         zt_draw(w);
         z->press = 0;
@@ -1686,9 +1692,29 @@ static int field_key(struct zt_w *w, int k, const struct dpyev *e)
         zt_draw(w);
         return 1;
     }
+    if (k == 1) {                       /* Ctrl-A: the whole text chosen, as a modern field (Shift-Left: the start) */
+        w->xflags |= ZWX_ALL;
+        w->cur = w->len;
+        zt_draw(w);
+        return 1;
+    }
+    if (w->xflags & ZWX_ALL) {          /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        int ch0 = (unsigned char)e->ch[0];
+        if (k == 8 || k == 127 || (ch0 >= 0x20 && ch0 != 0x7F && k != 13)) {
+            w->len = w->cur = 0;
+            w->top = 0;
+            w->buf[0] = 0;
+            c = 0;
+            if (k == 8 || k == 127) {
+                zt_draw(w);
+                return 1;
+            }
+        }
+    }
     if (k == ZK_LEFT || k == 2) { while (c > 0 && ((unsigned char)w->buf[--c] & 0xC0) == 0x80) ; }
     else if (k == ZK_RIGHT || k == 6) { if (c < w->len) do c++; while (c < w->len && ((unsigned char)w->buf[c] & 0xC0) == 0x80); }
-    else if (k == 1 || k == ZK_SLEFT) c = 0;
+    else if (k == ZK_SLEFT) c = 0;
     else if (k == 5 || k == ZK_SRIGHT) c = w->len;
     else if (k == 11) w->len = (unsigned short)c;
     else if (k == 21) { memmove(w->buf, w->buf + c, (unsigned)(w->len - c)); w->len = (unsigned short)(w->len - c); c = 0; }

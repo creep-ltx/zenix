@@ -142,6 +142,29 @@ setline panel-position top
 setline panel-height auto
 hupsession
 sleep 1800
+run /bin/sh -c ps>/root/zs/ps.txt
+sleep 300
+moveto 30 12
+left 1
+left 0
+sleep 100
+key 0x45
+sleep 100
+moveto 760 560
+gadgets sh
+setline theme heritage
+arm
+hupsession
+await
+sleep 300
+gadgets sh
+setline theme daylight
+arm
+hupsession
+await
+sleep 300
+gadgets sh
+sleep 800
 info
 key 0x40 0x66
 sleep 100
@@ -300,7 +323,7 @@ grep -aq 'zenith: menu -1 at ' "$L"
 check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
 grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
     grep -q '^theme heritage' "$OUT/settings.txt" && grep -q "^# the user's own line" "$OUT/settings.txt" &&
-    [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 3 ]
+    [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 5 ]
 check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
 ! debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q '\.1x' &&
     ! grep -aq 'pack.1x is for another theme file\|the theme.s pack: .* is damaged' "$LA" &&
@@ -319,6 +342,18 @@ grep -aq "zenith: panel 26 high at $by" "$L" &&
 check "panel-position bottom and panel-height 26 (SIGHUP): the panel 26 high at the bottom, the Zenith menu above it; back at the top after" $?
 grep -aq 'zenith: settings read again, the style sent again (no pictures)' "$L"
 check "D112 step 11: the panel's look lines changed alone: the style sent again without making a picture" $?
+# found on the PiStorm (2026-12-22): a menu opened by a click took no keys (Esc left it open); a program the menus
+# start had a "sh -c" as its parent for its whole life (62 KB; Zenix has no exec); a window that changes its size
+# with the theme (the terminal's cells) crept left at every switch (its inside re-aligned to 8 pixels each time)
+sed -n '/ztgallery: run \/bin\/sh/,$p' "$L" | awk '/zenith: menu -1 at /{o=1; next} o && /zenith: menu closed/{c=1} o && /ztgallery: gadget/{exit} END{exit !(o && c)}'
+check "a click on the Zenith menu's title left it open; Esc closed it (its keys taken as by the keyboard's menu)" $?
+debugfs -R "cat /root/zs/ps.txt" "$B/zenix.hdf" 2>/dev/null >"$OUT/ps.txt"
+zp=$(awk '$NF=="zenith"{print $1}' "$OUT/ps.txt"); tp=$(awk '$NF=="zenith-term"{print $2; exit}' "$OUT/ps.txt")
+[ -n "$zp" ] && [ "$tp" = "$zp" ]
+check "the menu's Terminal started without a shell between (zenith-term's parent is zenith $zp: $tp)" $?
+xs=$(sed -n 's/^ztgallery: frame sh \(-\?[0-9]*\) .*/\1/p' "$L" | tr '\n' ' ')
+set -- $xs; [ $# = 3 ] && [ "$1" = "$2" ] && [ "$2" = "$3" ]
+check "Heritage and back to Daylight (the terminal's cells and window resized each time): it kept its place (x: $xs)" $?
 grep -aq "zenith: launcher open, $NAPPS programs" "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"

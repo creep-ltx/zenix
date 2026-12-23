@@ -1145,3 +1145,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `tab-style`, `scrollbar-style`, `title-height`, `title-align`, `gadgets`, `window-gadgets`, `scroll-arrows`),
   counted only while the theme NAME is read and over the same line without `[NAME]` in its file. A program built
   before it ignores the line.
+- **The RTG check (branch rtg-a1200-check, 2026-12-22; docs/d70-zenith.md section 31):** the kit's xflag `ZWX_ALL` 64
+  (a field's whole text chosen by Ctrl-A; Ctrl-A in a kit field chooses all, it no longer goes to the start); Zenix
+  patch 0042 (ports/netsurf/patches: empty line boxes zero height); zenith -v's line "zenith: menu closed".

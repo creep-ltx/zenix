@@ -18,6 +18,7 @@ void zweb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));     /
 unsigned long long zweb_clock_us(void);           /* (D95) microseconds, CLOCK_MONOTONIC (zweb.c) */
 void zweb_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* the status line */
 bool zweb_busy(void);                   /* a page is loading (the fetcher's words go to the status line only then) */
+void zfetch_idle(void);                 /* (fetch_http.c) once a second: ended tlspipes collected, idle connections past their time closed */
 struct zt_w;
 struct dpyev;
 /* the window's bar (zt_info's kinds, ZTI_*): text, up to 3 buttons, fn(bar) with bar->value the button pressed */
