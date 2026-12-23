@@ -15,10 +15,24 @@
 #define ZC_NONBLOCK 2
 #define ZHOST_NET 1                     /* (D117: fetch_http.c looks names up through zconnect_begin here) */
 
+#include <stdlib.h>
+/* (round 14) ZHOST_TLSPIPE=PROGRAM: a stand-in for tlspipe, started with the three descriptors as tlspipe gets them
+ * (the random pool's wait and its message tested on the PC) */
 static inline int sys_spawn(const char *path, char *const *argv, const int *stdio)
 {
-    (void)path; (void)argv; (void)stdio;
-    return -1;
+    const char *fake = getenv("ZHOST_TLSPIPE");
+    (void)path;
+    if (!fake)
+        return -1;
+    int pid = fork();
+    if (pid == 0) {
+        int fd[3];
+        for (int i = 0; i < 3; i++) fd[i] = dup(stdio[i]);
+        for (int i = 0; i < 3; i++) dup2(fd[i], i);
+        execv(fake, argv);
+        _exit(127);
+    }
+    return pid;
 }
 
 static inline int zconnect_begin(const char *host, int port, int flags, const char **why)

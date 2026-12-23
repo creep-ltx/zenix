@@ -67,7 +67,16 @@ void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 unsigned long zweb_stack_left(void) { return ~0ul; }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
-void zweb_status(const char *fmt, ...) { (void)fmt; }
+void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "status TEXT") */
+{
+    if (!getenv("STATUS")) return;
+    va_list ap;
+    va_start(ap, fmt);
+    printf("status ");
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+}
 /* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
 void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
 /* zweb_info: tools/host/zlogin-host.c ("bar TEXT | BUTTON ...", answered by the step "answer N") */

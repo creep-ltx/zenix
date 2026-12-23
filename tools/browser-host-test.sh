@@ -341,6 +341,17 @@ login() {   # NAME PATH STEPS: a fresh home (no cookies), the run's lines into l
         "http://127.0.0.1:$LP/$pg" 800 > "$T/login-$n.txt" 2> "$T/login-$n.err"
     local r=$?; cp "$T/login/http.log" "$T/login-$n.log"; return $r
 }
+# (round 14) an https fetch whose TLS helper waits for the random pool (a new machine without a seed file): the status
+# line says so and how to help, and when the time limit passes the error says why (a stand-in tlspipe that only waits)
+printf '#!/bin/sh\necho "info waiting for the random pool (type on the keyboard)"\nexec sleep 20\n' > "$T/faketls"
+chmod +x "$T/faketls"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_TLSPIPE="$T/faketls" ZTLS_MS=1500 STATUS=1 WAIT=300 timeout 60 \
+    "$T/browser-host-js" "$PWD/$R" "https://127.0.0.1:$LP/x.html" 800 > "$T/pool.txt" 2>&1
+grep -q '^status Waiting for the random pool before TLS with 127.0.0.1: type on the keyboard' "$T/pool.txt" &&
+    grep -q 'TLS could not start: the random pool is still empty' "$T/pool.txt"
+check $? "TLS waiting for the random pool: said in the status line, and why it failed when the time ran out" \
+    "$(grep -m3 'status\|random' "$T/pool.txt")"
+pkill -f "$T/faketls" 2>/dev/null
 login prop jslogin.html "xy 40 110|type hemligt1|key ret|wait 1000"
 check $? "an onsubmit property's login page: the password typed, Return pressed" "$(tail -3 "$T/login-prop.err")"
 login click jslogin.html "xy 40 110|type hemligt1|click Logga in|wait 1000"

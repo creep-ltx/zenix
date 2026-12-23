@@ -49,6 +49,10 @@
 #define IDLE_KEEP 60                    /* seconds an idle connection is kept */
 #define IDLE_MS   60000                 /* a request with nothing from the server for this long fails */
 #define TLS_MS    240000                /* the handshake (a 68020's RSA) */
+#ifdef ZHOST_NET                        /* (round 14: the PC's test of the random pool's wait, a shorter limit) */
+#undef TLS_MS
+#define TLS_MS (getenv("ZTLS_MS") ? (unsigned)atoi(getenv("ZTLS_MS")) : 240000u)
+#endif
 #define REQMAX    (64u << 10)           /* the request's head; a POST body comes after it */
 #define BODY_MAX  0x7FFFFFF0UL
 #define HEADMAX   (64u << 10)           /* (D109) a response's head: github.com's is 5.9 KB (a 4.5 KB policy line) */
@@ -64,6 +68,7 @@ struct conn {                           /* a connection: plain (rfd == wfd, the 
     char host[HTTP_HOSTMAX + 1];
     char line[160];                     /* (tlspipe's first lines) */
     int ln;
+    int pool;                           /* (round 14) tlspipe said it waits for the random pool */
     unsigned long since;                /* (idle in the pool: since when, seconds) */
 };
 
@@ -725,6 +730,7 @@ static int tls_begin(struct hf *f)
     }
     f->c.pid = pid;
     f->c.ln = 0;
+    f->c.pool = 0;
     f->st = S_TLS;
     if (zweb_busy()) zweb_status("TLS handshake with %s...", f->c.host);
     return 0;
@@ -748,10 +754,21 @@ static void tls_step(struct hf *f)
         f->c.line[f->c.ln] = 0;
         f->c.ln = 0;
         if (!strncmp(f->c.line, "info ", 5)) {
-            if (zweb_busy()) zweb_status("%s", f->c.line + 5);
+            /* (round 14) a new machine without a seed file: /dev/random waits until about 130 key presses have
+             * filled it (docs/d94-render.md section 25); said plainly, as the error page says it if it times out */
+            if (strstr(f->c.line, "random pool")) {
+                f->c.pool = 1;
+                zweb_log("fetch %s: TLS waits for the random pool", log_url(f));
+                zweb_status("Waiting for the random pool before TLS with %s: type on the keyboard (about 130 keys) "
+                            "to fill it", f->c.host);
+            } else if (zweb_busy())
+                zweb_status("%s", f->c.line + 5);
             continue;
         }
         if (!strncmp(f->c.line, "ok", 2)) {
+            if (f->c.pool && zweb_busy())
+                zweb_status("TLS with %s...", f->c.host);
+            f->c.pool = 0;
             f->st = S_SEND;
             return;
         }
@@ -760,7 +777,9 @@ static void tls_step(struct hf *f)
         return;
     }
     if (now_ms() - f->last > TLS_MS)
-        fail(f, "TLS: the handshake took too long");
+        fail(f, f->c.pool ? "TLS could not start: the random pool is still empty (a new machine without a seed file "
+             "waits for about 130 key presses). Type on the keyboard, then load the page again." :
+             "TLS: the handshake took too long");
 }
 
 static void send_step(struct hf *f)

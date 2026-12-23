@@ -83,7 +83,11 @@ if [ -n "$RT_SITE" ]; then
 fi
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 printf '127.0.0.1\tlocalhost\n' > "$D/hosts"
+# (round 14) a seed for the random pool: the site boot's native view fetches over https, and a fresh image's pool
+# fills only from key presses (tlspipe waited until zenith-web's 240 s ran out)
+head -c 64 /dev/urandom > "$D/seed"
 cat > "$D/setup.sh" <<'EOF'
+cat /root/rt/seed > /dev/random
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     ifconfig eth0 2>/dev/null | grep -q 'lease [0-9]' && break
     sleep 1
@@ -95,7 +99,7 @@ printf '# the render test\npc 10.0.2.2:%s %s\n' "$P2" "$(cat "$S/token")" > "$D/
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/rt"; echo "mkdir /etc/network"
-    for f in s.txt setup.sh site.txt c.txt f.txt up.txt settings-f settings-2 scale2.sh settings-3 adpcm.sh; do
+    for f in seed s.txt setup.sh site.txt c.txt f.txt up.txt settings-f settings-2 scale2.sh settings-3 adpcm.sh; do
         [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"
     done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"

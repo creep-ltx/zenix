@@ -141,9 +141,12 @@ DESCRIPTION
     against /etc/ssl/anchors and /etc/ssl/local/). A finished connection
     is kept a minute for the next request to the same server: on a 68020
     a TLS handshake takes up to a minute, so a site's pictures and style
-    sheets do not each pay one. Pictures: PNG and JPEG through Zenith's
-    decoders (/lib/img/png, /lib/img/jpeg: each picture in a process of
-    its own), GIF and BMP in the browser.
+    sheets do not each pay one. TLS needs the random pool: a new
+    machine without a seed file waits until about 130 key presses have
+    filled it; the status line says so while it waits, and the error
+    page says why if the time runs out. Pictures: PNG and JPEG through
+    Zenith's decoders (/lib/img/png, /lib/img/jpeg: each picture in a
+    process of its own), GIF and BMP in the browser.
 
     Fonts: the page's sans-serif and other faces are the setting
     font-sans, serif font-serif, monospace font-mono (Go, Go and Go
