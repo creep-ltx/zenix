@@ -56,9 +56,10 @@ static void title_of(struct zw *w)
 
 void focus_win(int id)
 {
-    if (id > 0) {
-        dpy_call(DPY_WM_STACK, (u32)id, 0, 0, 0);
+    if (id > 0) {                       /* (focus first: the raise then paints what it uncovers in the active
+                                         * look, and the title bar is not painted twice, D125) */
         dpy_call(DPY_WM_FOCUS, (u32)id, 0, 0, 0);
+        dpy_call(DPY_WM_STACK, (u32)id, 0, 0, 0);
     } else
         dpy_call(DPY_WM_FOCUS, 0, 0, 0, 0);
     focus_id = id;
@@ -568,12 +569,13 @@ static void restyle(void)
 static void screen_changed(int font)
 {
     menu_close();
+    menu_cache_drop();                  /* (D125: the kept menus' pixels are the old mode's, depth's or font's) */
     if (font || dpy_depth != depth) {   /* D62: a new depth: the pens and the gadgets' pictures again */
         depth = dpy_depth;
         restyle();
     }
     dpy_call(DPY_WM_PLACE, (u32)bar_id, 0, (u32)dpy_w << 16 | (u32)bar_h, 0);
-    bar_draw();
+    bar_redraw_all();
     desk_draw(0, 0, dpy_w, dpy_h);
     dprintf(1, "zdesk: screen %dx%d, font %s (%d lines: bar %d, title bar %d)\n", dpy_w, dpy_h,
             uf.name[0] ? uf.name : "8x8", fh, bar_h, th.st.title);
@@ -678,8 +680,9 @@ static void theme_again(void)
     top0 = th.st.top;
     title0 = th.st.title;
     menu_close();
+    menu_cache_drop();                  /* (D125: the kept menus are the old theme's) */
     restyle();
-    bar_draw();
+    bar_redraw_all();
     desk_draw(0, 0, dpy_w, dpy_h);
     dprintf(1, "zdesk: theme %s\n", th.name);
 }
@@ -760,7 +763,11 @@ int main(int argc, char **argv)
         p[0].revents = 0;
         bar_poll(p, &n);
         ami_poll(p, &n);
-        sys_evwait(p, (u32)n, 50);
+        int wait = bar_wait();          /* (D125: no wake-up every half second when nothing is due) */
+        for (int i = 0; i < NAMI; i++)
+            if (amis[i].pid && wait > 50)
+                wait = 50;              /* (an Amiga menu program's status, looked for twice a second) */
+        sys_evwait(p, (u32)n, wait);
         struct dpyev e;
         int got;
         while ((got = dpy_next(&e, 0)) > 0)
@@ -771,7 +778,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < NZW; i++)
                 if (zws[i].id && !own(zws[i].id))
                     title_of(&zws[i]);
-            bar_draw();
+            bar_redraw_all();
         }
         if (hup)
             theme_again();

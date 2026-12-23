@@ -191,9 +191,14 @@ int namiga;
 char amiga_sub[NAMIGA * 64 + 1];        /* the "Amiga" item's sub-items, as a program's menu text has them (MNU_SUB) */
 void amiga_load(void)
 {
-    static u32 ino, mtime, size;
+    static u32 ino, mtime, size, looked;
     char path[ZPATH_MAX];
     struct ustat st;
+    /* (looked at most every 5 s: the file's stat took 9 ms of every opening of the Zenix menu on a stock A1200, D125;
+     * an install still shows within seconds) */
+    if (looked && (u32)(sys_ticks() - looked) < 500)
+        return;
+    looked = sys_ticks() | 1;
     if (sys_stat(conf_file("amiga", path), &st) < 0)
         st.ino = st.mtime = st.size = 0;
     if (st.ino == ino && st.mtime == mtime && st.size == size)

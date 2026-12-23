@@ -6,7 +6,8 @@
 # and screenshots compared pixel by pixel (tools/dpy-test.py same):
 #  - a menu over a window: while it is open only its own rectangle differs from the screen before; closed, the screen
 #    is as before; drawn once (zdesk -v's "menu drawn"); a highlight moved by a key redraws the two items that change
-#    (no damage painted, a few glyphs) and the other items stay as they were
+#    (no damage painted, a few glyphs) and the other items stay as they were; opened again, its kept pixels shown
+#    again, and closed again, what it covered copied back (D125)
 #  - a raise of a partly covered window: one damage painted, its inside one copy from its kept copy
 #  - term: a key's echo draws a few glyphs (the cell and the cursor); a horizontal resize (Amiga+Shift+Left, five
 #    times) gives the program 75 columns (ptytest size, as stty size); `time seq 1 2000` on the console and in term
@@ -66,6 +67,16 @@ send gcontest keys 45 c5\r
 sleep 3
 shot closed
 send echo stat closed >> /tmp/c\r
+sleep 2
+send gcontest keys 66 40 c0 e6\r
+sleep 3
+shot reopen
+send echo stat reopen >> /tmp/c\r
+sleep 2
+send gcontest keys 45 c5\r
+sleep 3
+shot reclosed
+send echo stat reclosed >> /tmp/c\r
 sleep 2
 send gcontest keys 66 42 c2 e6\r
 sleep 3
@@ -131,7 +142,7 @@ send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
 sleep 6
-send echo console-$(cat /tmp/tt-con); echo term-$(cat /tmp/tt-term); echo sz0 $(cat /tmp/sz0) sz $(cat /tmp/sz); echo menudrawn=$(grep -c 'menu drawn' /tmp/z.log) menuat=$(grep -c 'menu at' /tmp/z.log); cat /tmp/z.log /tmp/d.log /tmp/d2.log /tmp/d3.log; echo zdr-end-$((40+2))\r
+send echo console-$(cat /tmp/tt-con); echo term-$(cat /tmp/tt-term); echo sz0 $(cat /tmp/sz0) sz $(cat /tmp/sz); echo menudrawn=$(grep -c 'menu drawn' /tmp/z.log) menuat=$(grep 'menu at' /tmp/z.log | grep -vc kept) menukept=$(grep -c 'menu at.*kept' /tmp/z.log); cat /tmp/z.log /tmp/d.log /tmp/d2.log /tmp/d3.log; echo zdr-end-$((40+2))\r
 wait zdr-end-42 30
 EOS
 } > "$OUT/script.txt"
@@ -140,7 +151,7 @@ make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log"
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1200 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/z.serial.log" > "$L"
-for s in columns pre open h1 h2 closed raised term workbench platinum; do
+for s in columns pre open h1 h2 closed reopen reclosed raised term workbench platinum; do
     [ -f "$OUT/z-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/z.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/z-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -154,7 +165,16 @@ BAR=320,0,320,11
 dt same "$OUT/z-pre.png" "$OUT/z-open.png" "$OUT/geom" -x $BAR -x 0,0,64,11 -x "$((mx - 1)),$((my - 1)),$((mw + 2)),$((mh + 2))" -in "$mx,$my,$mw,$mh"
 check "the menu open over window A: only its own rectangle changed (the bar's Zenix title aside)" $?
 dt same "$OUT/z-pre.png" "$OUT/z-closed.png" "$OUT/geom" -x $BAR; check "the menu closed: the screen as before it, pixel for pixel" $?
-grep -q "^menudrawn=\([0-9]*\) menuat=\1$" "$L"; rc=$?; check "each menu drawn once while it was open ($(grep -o '^menudrawn=.*' "$L"))" $rc
+grep -q "^menudrawn=\([0-9]*\) menuat=\1 " "$L"; rc=$?; check "each menu drawn once while it was open ($(grep -o '^menudrawn=.*' "$L"))" $rc
+# D125: a menu opened again is its kept pixels shown again (no window made, its text not drawn again) and its close
+# copies back what it covered
+dt same "$OUT/z-open.png" "$OUT/z-reopen.png" "$OUT/geom" -x $BAR; check "the menu opened again: as the first time, pixel for pixel" $?
+g=$(field reopen glyphs); b=$(field reopen blits)
+grep -q "^menudrawn=.* menukept=[1-9]" "$L" && [ -n "$g" ] && [ "$g" -le 20 ]
+check "... shown from its kept copy: $g glyphs (the highlighted item alone), $b blits" $?
+dt same "$OUT/z-pre.png" "$OUT/z-reclosed.png" "$OUT/geom" -x $BAR; check "... closed again: the screen as before it, pixel for pixel" $?
+p=$(field reclosed paints); g=$(field reclosed glyphs)
+[ -n "$g" ] && [ "$g" = 0 ]; check "... its place given back from the save-under: $g glyphs drawn, $p damage painted" $?
 i1=$((my + 2 + 10)); i2=$((my + 2 + 20))
 dt same "$OUT/z-h1.png" "$OUT/z-h2.png" "$OUT/geom" -x $BAR -x "$mx,$i1,$mw,10" -x "$mx,$i2,$mw,10"
 check "the highlight moved from item 2 to 3: every other item untouched" $?
@@ -176,6 +196,6 @@ dt title "$OUT/z-platinum.png" "$OUT/geom" $((px + 16)) $((px + 21)) "$py"
 check "platinum: a long centred title starts after the close box and a gap (frame $px,$py)" $?
 echo "emulator figures (FS-UAE, the stock A1200 with 4 MB fast; not the real machine's): time seq 1 2000"
 grep "^console- real\|^term- real" "$L" | head -2
-for s in open0 open h1 h2 closed raise term0 key seq0 seq; do stat "$s"; done
+for s in open0 open h1 h2 closed reopen reclosed raise term0 key seq0 seq; do stat "$s"; done
 grep -m4 "^zdesk: menu drawn in\|^zdesk: highlight moved in" "$L"
 exit $((1 - pass))

@@ -277,7 +277,7 @@ void rg_add(struct region *g, const struct rect *r)
 }
 
 /* ---- bitmaps ---- */
-int bm_alloc(struct bm *b, int w, int h, int depth)
+static int bm_alloc2(struct bm *b, int w, int h, int depth, int clear)
 {
     b->w = (u16)w;
     b->h = (u16)h;
@@ -309,11 +309,16 @@ int bm_alloc(struct bm *b, int w, int h, int depth)
     memset(b->p, 0, b->lead);
     memset(b->p + b->lead + n, 0, b->lead);
     b->p += b->lead;
-    memset(b->p, 0, n);
+    if (clear)
+        memset(b->p, 0, n);
     b->kept = 1;
     chip_used += n;
     return 0;
 }
+int bm_alloc(struct bm *b, int w, int h, int depth) { return bm_alloc2(b, w, h, depth, 1); }
+/* (D125: a planar bitmap all of whose pixels are copied in at once, the copy's padding never read: not cleared first,
+ * chip RAM's writes are slow) */
+int bm_alloc_nz(struct bm *b, int w, int h, int depth) { return bm_alloc2(b, w, h, depth, 0); }
 void bm_free(struct bm *b)
 {
     if (!b->p)

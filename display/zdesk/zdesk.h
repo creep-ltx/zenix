@@ -92,13 +92,16 @@ void about(void);
 void bar_init(void);
 const char *cpu_name(void);     /* "68060", "Emu68 68040" ...: the kernel's (ZINE_INFO) */
 void bar_draw(void);
+void bar_redraw_all(void);      /* all of it (an expose, a new mode, font or theme): bar_draw sends what changed */
 void bar_tick(void);            /* the blocks' times */
+int bar_wait(void);             /* ticks until a block is due (1 to 100) */
 void bar_poll(struct pollfd *p, int *n);    /* the blocks' pipes into a poll list */
 void bar_event(const struct dpyev *e);      /* the bar's own window, or a held menu */
 int menu_open(void);            /* a menu is shown */
 void menu_key(int code);        /* the menu's keys (the arrows, Return, Esc) */
 void menu_keyboard(void);       /* Amiga+Space: the Zenix menu, for the keyboard */
 void menu_close(void);
+void menu_cache_drop(void);     /* D125: the menus kept drawn (hidden) closed: a new mode, depth or font */
 void menu_hold(int button);     /* the right button held somewhere: the menus at the bar, the Workbench way */
 int menu_win(int id);           /* a window of the menus */
 

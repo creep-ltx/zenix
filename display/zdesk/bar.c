@@ -38,12 +38,52 @@ static void app_menus(void)
     }
 }
 
-/* ---- drawing: every pixel of the bar once, left to right (no clearing first: nothing flickers) ---- */
+/* ---- drawing: every pixel of the bar once, left to right (no clearing first: nothing flickers) ----
+ * D125: and only the pieces that differ from the last drawing: each fill and text of a drawing is kept (its place,
+ * colours and its text's hash); a piece the same as the last drawing's at the same place in the order is not sent
+ * again. A focus change redrew the whole bar (60-100 glyphs, 4-5 frames of a stock A1200's clicks); now the two
+ * window-list entries that change. An expose, a new mode or font, or lost events draw it all (bar_redraw_all) */
+#define NPC 96
+struct piece { short x, y, w, h; u8 fg, bg, attr, text; u32 hash; };
+static struct piece pold[NPC], pnew[NPC];
+static int npold, npnew;
+static int pc_keep(const struct piece *p)       /* 1: the same as the last drawing's piece here (not drawn again) */
+{
+    int k = npnew < npold && !memcmp(&pold[npnew], p, sizeof *p);
+    if (npnew < NPC)
+        pnew[npnew] = *p;
+    npnew++;
+    return k;
+}
+static void pfill(int x, int y, int w, int h, int pen)
+{
+    struct piece p;
+    memset(&p, 0, sizeof p);
+    p.x = (short)x, p.y = (short)y, p.w = (short)w, p.h = (short)h, p.bg = (u8)pen;
+    if (!pc_keep(&p))
+        dpy_fill(bar_id, x, y, w, h, pen);
+}
+static void ptext(int x, int y, int fg, int bg, int attr, const char *s, int n)
+{
+    struct piece p;
+    memset(&p, 0, sizeof p);
+    u32 h = 2166136261u;
+    for (int i = 0; i < n; i++)
+        h = (h ^ (u8)s[i]) * 16777619u;
+    p.x = (short)x, p.y = (short)y, p.w = (short)n, p.fg = (u8)fg, p.bg = (u8)bg, p.attr = (u8)attr, p.text = 1, p.hash = h;
+    if (!pc_keep(&p))
+        utext(bar_id, x, y, fg, bg, attr, s, n);
+}
+void bar_redraw_all(void)
+{
+    npold = 0;
+    bar_draw();
+}
 static int painted, bgpen;
 static void upto(int x)                 /* the background from where the last piece ended to x */
 {
     if (x > painted) {
-        dpy_fill(bar_id, painted, 0, x - painted, bar_h - 1, bgpen);
+        pfill(painted, 0, x - painted, bar_h - 1, bgpen);
         painted = x;
     }
 }
@@ -53,22 +93,21 @@ static int seg(int x, const char *s, int n, int fg, int hb, int bold, int pad)
 {
     int a = x - pad, x1 = x + tw(s, n), b = x1 + pad;
     upto(a);
-    dpy_fill(bar_id, a, 0, b - a, 1, bgpen);
-    dpy_fill(bar_id, a, 1, b - a, 1, hb);
+    pfill(a, 0, b - a, 1, bgpen);
+    pfill(a, 1, b - a, 1, hb);
     if (pad) {
-        dpy_fill(bar_id, a, 2, pad, fh, hb);
-        dpy_fill(bar_id, x1, 2, pad, fh, hb);
+        pfill(a, 2, pad, fh, hb);
+        pfill(x1, 2, pad, fh, hb);
     }
-    utext(bar_id, x, 2, fg, hb, bold ? TA_BOLD : 0, s, n);
+    ptext(x, 2, fg, hb, bold ? TA_BOLD : 0, s, n);
     if (bar_h - 1 > 2 + fh)
-        dpy_fill(bar_id, a, 2 + fh, b - a, bar_h - 3 - fh, bgpen);
+        pfill(a, 2 + fh, b - a, bar_h - 3 - fh, bgpen);
     if (b > painted)
         painted = b;
     return x1;
 }
 static int text(int x, const char *s, int n, int fg, int bg, int bold) { return seg(x, s, n, fg, bg, bold, 0); }
 static char right_text[160];
-static int right_x;                     /* where the right zone's text was drawn (bar_tick redraws it there) */
 static void right_compose(char *r)      /* the right zone's blocks as one text (sizeof right_text) */
 {
     r[0] = 0;
@@ -88,7 +127,8 @@ void bar_draw(void)
     int bg = pen(R_BAR), fg = pen(R_BARFG);
     painted = 0;
     bgpen = bg;
-    dpy_fill(bar_id, 0, bar_h - 1, dpy_w, 1, pen(R_BARLINE));
+    npnew = 0;
+    pfill(0, bar_h - 1, dpy_w, 1, pen(R_BARLINE));
     int x = 8;
     /* the right zone first: the middle's list gets what is left */
     right_compose(right_text);
@@ -147,8 +187,12 @@ void bar_draw(void)
     }
     if (rw)
         text(rx, right_text, (int)strlen(right_text), pen(R_CLOCK), bg, 0);
-    right_x = rx;
     upto(dpy_w);
+    if (npnew <= NPC) {                 /* (more pieces than kept: all drawn next time) */
+        memcpy(pold, pnew, (u32)npnew * sizeof pnew[0]);
+        npold = npnew;
+    } else
+        npold = 0;
     dpy_flush();
     if (verbose)
         dprintf(1, "zdesk: bar right: %s\n", right_text);
@@ -233,6 +277,24 @@ void bar_poll(struct pollfd *p, int *n)
             (*n)++;
         }
 }
+/* ticks until a block is due (at most a second): how long the desktop may sleep (D125: an idle desktop wakes only
+ * when something is to be done) */
+int bar_wait(void)
+{
+    u32 now = sys_ticks();
+    int w = 100;
+    for (int i = 0; i < nblocks; i++) {
+        const struct block *k = &blocks[i];
+        if (k->fd >= 0 && w > 50)
+            w = 50;                     /* (a command's time limit) */
+        if (k->every) {
+            int d = (int)(k->due - now);
+            if (d < w)
+                w = d < 1 ? 1 : d;
+        }
+    }
+    return w;
+}
 void bar_tick(void)
 {
     int changed = 0;
@@ -263,6 +325,8 @@ void bar_tick(void)
         if (k->kind == B_CLOCK) {
             u32 s = sys_time() % 86400;
             sprintf(t, "%02u:%02u", s / 3600, s / 60 % 60);
+            if (k->every == 1)          /* (D125: looked at again when the minute changes, not every second) */
+                k->due = now + (60 - s % 60) * 100;
         } else if (k->kind == B_MEMORY) {
             u32 mi[4];
             if (sys_meminfo(mi) == 0) {
@@ -308,17 +372,7 @@ void bar_tick(void)
     }
     if (!changed)
         return;
-    char r[sizeof right_text];
-    right_compose(r);
-    if (changed == 1 && bar_id > 0 && strlen(r) == strlen(right_text)) {    /* the status alone, as long as before: */
-        int n = (int)strlen(r);                                             /* its letters, over the old ones */
-        dpy_text(bar_id, right_x, 2, pen(R_CLOCK), pen(R_BAR), 0, r, n);
-        strcpy(right_text, r);
-        dpy_flush();
-        if (verbose)
-            dprintf(1, "zdesk: bar right: %s\n", right_text);
-    } else
-        bar_draw();
+    bar_draw();                         /* (only the pieces that changed: the status's letters) */
 }
 
 /* ---- menus ---- */
@@ -326,6 +380,7 @@ static int mopen = -2;                  /* -2 none, -1 the Zenix menu, else the 
 static int mopen_q(void) { return mopen; }
 static int mfor;                        /* the window whose menu is open (a pick goes to it, not to a newer focus) */
 static int mwin, mx, mw, mh, sel = -1, nitems, held, sticky, kbd;
+static int mpainted;                    /* the open menu has been drawn (else it is closed, not kept: D125) */
 static int mtitle_x, mcheck;            /* mcheck: the menu has check marks (their room at the left) */
 static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;    /* the open item's sub-menu (D57) */
 #define NMI 63                          /* Intuition's most items a menu */
@@ -424,6 +479,7 @@ static void menu_paint(void)            /* the whole menu: when it opens, and on
     if (!mwin)
         return;
     u32 t0 = sys_hrtime();
+    mpainted = 1;
     frame_of(mwin, mw, mh);
     for (int i = 0; i < nitems; i++)
         menu_item(i);
@@ -518,6 +574,73 @@ static void sub_select(int j)
 }
 int menu_open(void) { return mopen != -2; }
 int menu_win(int id) { return id && (id == mwin || id == swin); }
+/* D125: menus kept drawn. A closed menu's window is hidden, not closed: the server keeps a hidden window's pixels
+ * (its kept copy, win.c keep), so the same menu opened again is one copy onto the screen, without a new window, an
+ * expose and every item's text drawn again (5-6 frames against Workbench's 2-3, which also draws a menu once and
+ * copies it in). A menu is the same when its items' text, flags and size are: their hash. NMC menus are kept (a few
+ * KB of chip RAM each); the server draws a kept one again through EV_EXPOSE if it had to give its copy up */
+#define NMC 4
+static struct { int win, which, x, w, h; u32 key, used; } mc[NMC];
+static u32 mc_key, mc_clock;
+static u32 hash_add(u32 h, const char *s, int n)
+{
+    for (int i = 0; i < n; i++)
+        h = (h ^ (u8)s[i]) * 16777619u;
+    return h;
+}
+static u32 item_key(u32 h, const struct mitem *it)
+{
+    h = hash_add(h, it->lab, it->llen);
+    if (it->klen)
+        h = hash_add(h, it->key, it->klen);
+    u8 f[5] = { it->off, it->chk, it->ckd, it->bar, it->sub != 0 };
+    return hash_add(h, (const char *)f, 5);
+}
+static void mc_drop(int i)
+{
+    if (mc[i].win)
+        dpy_destroy(mc[i].win);
+    mc[i].win = 0;
+}
+void menu_cache_drop(void)              /* a new mode, depth or font: no kept menu is right any more */
+{
+    for (int i = 0; i < NMC; i++)
+        mc_drop(i);
+}
+static void menu_stash(void)            /* the open menu's window hidden and kept (its highlight taken off first) */
+{
+    if (!mwin)
+        return;
+    if (!mpainted) {                    /* (closed before its expose came: nothing of it to keep) */
+        dpy_destroy(mwin);
+        mwin = 0;
+        return;
+    }
+    if (sel >= 0) {
+        int old = sel;
+        sel = -1;
+        menu_item(old);
+        dpy_flush();
+    }
+    int k = -1;
+    for (int i = 0; i < NMC && k < 0; i++)  /* a free slot, else the one used longest ago */
+        if (!mc[i].win)
+            k = i;
+    if (k < 0)
+        for (int i = k = 0; i < NMC; i++)
+            if (mc[i].used < mc[k].used)
+                k = i;
+    mc_drop(k);
+    dpy_call(DPY_WM_HIDE, (u32)mwin, HIDE_MINIMISE, 0, 0);
+    mc[k].win = mwin;
+    mc[k].which = mopen;
+    mc[k].x = mx;
+    mc[k].w = mw;
+    mc[k].h = mh;
+    mc[k].key = mc_key;
+    mc[k].used = ++mc_clock;
+    mwin = 0;
+}
 static int picked, verified;            /* picked: menu_close from pick(), no MENUPICK_NULL; verified: the window told
                                          * MENUPICK_VERIFY (D57 15.9), 0 none */
 void menu_close(void)
@@ -527,9 +650,7 @@ void menu_close(void)
     verified = 0;
     picked = 0;
     sub_close();
-    if (mwin)
-        dpy_destroy(mwin);
-    mwin = 0;
+    menu_stash();
     mopen = -2;
     sel = -1;
     held = sticky = 0;
@@ -555,9 +676,7 @@ static void menu_show(int which, int x)
         verified = 0;
     }
     sub_close();
-    if (mwin)
-        dpy_destroy(mwin);
-    mwin = 0;
+    menu_stash();
     mopen = which;
     sel = -1;
     nitems = 0;
@@ -569,8 +688,10 @@ static void menu_show(int which, int x)
         mcheck |= it.chk;
         nitems++;
     }
+    u32 key = hash_add(2166136261u, (const char *)&which, sizeof which);
     for (int i = 0; i < nitems; i++) {
         item_get(i, &it);
+        key = item_key(key, &it);
         int w = item_w(&it, mcheck);
         if (w > maxw) maxw = w;
     }
@@ -580,6 +701,20 @@ static void menu_show(int which, int x)
     mh = ih() * nitems + 4;
     mx = (x + mw > dpy_w ? dpy_w - mw : x) & ~7;   /* the server puts an inside on an 8-pixel column */
     mtitle_x = x;
+    mc_key = key;
+    for (int i = 0; i < NMC; i++)       /* drawn before: its window shown again (D125) */
+        if (mc[i].win && mc[i].which == which && mc[i].key == key && mc[i].w == mw && mc[i].h == mh) {
+            mwin = mc[i].win;
+            mc[i].win = 0;
+            mpainted = 1;               /* (its kept pixels; an expose if the server gave them up) */
+            if (mc[i].x != mx)
+                dpy_call(DPY_WM_PLACE, (u32)mwin, (u32)mx << 16 | (u32)bar_h, (u32)mw << 16 | (u32)mh, 0);
+            dpy_call(DPY_WM_SHOW, (u32)mwin, 0, 0, 0);
+            if (verbose)
+                dprintf(1, "zdesk: menu at %d %d %d %d (kept)\n", mx, bar_h, mw, mh);
+            return;
+        }
+    mpainted = 0;
     mwin = dpy_window(WK_BAR, "", mx, bar_h, mw, mh, WF_MOTION);
     if (mwin < 0)
         mwin = 0;                       /* drawn once, at its EV_EXPOSE */
@@ -724,7 +859,7 @@ void bar_event(const struct dpyev *e)
         else if (e->win == mwin)
             menu_paint();
         else if (e->win == bar_id)
-            bar_draw();
+            bar_redraw_all();
         return;
     }
     int x = e->x, y = e->y;

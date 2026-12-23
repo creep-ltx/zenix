@@ -442,6 +442,28 @@ icon's selection redraws its two labels, not the desktop; a frame's title bar is
 it. The server counts what it draws (`DPY_STAT`: blits, pixels, glyphs, batches, damage painted, copies onto the
 screen) and the tests hold those numbers small.
 
+## D125's findings fixed (2026-12-23, branch fix-echo-menus)
+
+D125 (docs/d125-zenith-chipset.md) timed zdesk against Workbench 3.1 on an emulated stock A1200; four things were
+behind it and are fixed (the before and after table is D125's section 11):
+- **A key's echo in a terminal** waited for term's jump-scroll timer (3 frames against Workbench's 1): an empty
+  showing restarted the timer. Now only a real showing does, and the first small output after a key is shown at once
+  (term and zenith-term; the text console draws at the end of each write already).
+- **Menus are kept and covered things saved (Workbench's way).** A closed menu's window is hidden, not closed: the
+  server keeps a hidden window's pixels, so the same menu opened again is one copy, no new window, expose or text.
+  zdesk keeps four (their items' text, flags and size hashed: a changed menu is drawn afresh). The server keeps a
+  save-under for a manager's menu (a `WK_BAR` narrower than the screen, on the chipset's planes): what it covers is
+  copied out when it is shown and back when it is hidden or closed, instead of the windows and the desktop under it
+  painted again; anything below the menu that draws or changes in its place drops the copy, and the close paints as
+  before.
+- **Window changes** copied every window's regions whole (3 ms of each open, close, raise or move): now only their
+  pieces in use. A new focus repaints the frames' title bars only (the borders are the same for active and inactive
+  in every theme), and zdesk's bar sends only the pieces that differ from its last drawing (a focus change redrew
+  the whole bar).
+- **Idle:** displayd's once-a-second look at whether its clients still live asked the whole process table (64 calls,
+  10 ms on a stock A1200): now one call a client. zdesk sleeps until a bar block is due (the clock wakes it when the
+  minute changes) instead of every half second, and looks at its Amiga menu file at most every 5 s.
+
 ## As built: dlogin (revision 3, 2026-11-04)
 
 The details revision 3 left to the review, as built (branch desk, verified in FS-UAE by `tools/dlogin-test.sh`):

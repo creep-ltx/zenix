@@ -25,7 +25,8 @@ DESCRIPTION
     the cells at once, but the window shows it at most every 30 ms while
     the output streams (one copy for all the lines it scrolled, then only
     the cells that changed) and at once when it pauses, so a long listing
-    costs a few redraws a second, never one a line. Its menu (in the
+    costs a few redraws a second, never one a line. A key's echo (the
+    first small output after a key) is shown at once. Its menu (in the
     bar): Window, New terminal and Close. Closing the window
     hangs the pty up (SIGHUP to the program); the window goes when the
     program ends, or with -H (hold, as xterm's -hold) stays, its title

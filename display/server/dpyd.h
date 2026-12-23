@@ -135,6 +135,7 @@ void bm_text(struct bm *b, int x, int y, const u8 *glyph, int fg, int bg, int at
 void bm_mask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, int fg, int bg);
 void bm_image(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr);
 int bm_alloc(struct bm *b, int w, int h, int depth);
+int bm_alloc_nz(struct bm *b, int w, int h, int depth);   /* not cleared: every pixel is copied in at once */
 extern int shadowing;           /* a whole window's drag: scr is a drawn screen, shown once a pass (D38 6.3) */
 int shadow_begin(void);         /* 1: drawing goes to the drawn screen from now on; 0: no chip RAM for it */
 void shadow_show(void);         /* what changed onto the screen on view, timed to the beam */

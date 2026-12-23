@@ -237,6 +237,7 @@ static int gfront;                      /* D57: the pressed guest window was the
 #define NPEND 32
 struct client {
     int used, pid, port, uid, dead;     /* dead: a post failed; dropped from the main loop, never mid-paint */
+    int pslot;                          /* its process's slot in the table (sys_procinfo), -1 not looked up yet */
     u32 ring, nrec, head;               /* the ring in the client's memory; the next record we write */
     char name[DPY_NAME];
     u32 imgbytes;                       /* its images' chip RAM (at most IMG_BUDGET) */
@@ -2464,6 +2465,7 @@ static int hello(struct umsg *m)
     memset(c, 0, sizeof *c);
     c->used = 1;
     c->pid = m->from;
+    c->pslot = -1;
     c->uid = m->uid;
     c->port = h->port;
     c->ring = h->ring;
@@ -3819,16 +3821,27 @@ int main(int argc, char **argv)
         }
         if ((u32)(sys_ticks() - alive_at) >= 100) {     /* once a second: a client that ended without DPY_BYE */
             alive_at = sys_ticks();
-            u8 live[NCL] = { 0 };       /* a client that ended (a zombie whose parent has not waited counts as ended) */
+            /* a client that ended (a zombie whose parent has not waited counts as ended): each client's own slot of
+             * the table asked, the whole table only to find it once (D125: 64 calls every second were a 10 ms job
+             * on a stock A1200, the idle desktop's biggest) */
             struct uproc pr;
-            for (u32 k = 0; k < 64; k++)
-                if (sys_procinfo(k, &pr) == 0 && pr.state && pr.state != 5)
-                    for (int i = 0; i < NCL; i++)
-                        if (cls[i].used && cls[i].pid == (int)pr.pid)
-                            live[i] = 1;
-            for (int i = 0; i < NCL; i++)
-                if (cls[i].used && !live[i])
+            for (int i = 0; i < NCL; i++) {
+                struct client *c = &cls[i];
+                if (!c->used)
+                    continue;
+                int live = 0;
+                if (c->pslot >= 0 && sys_procinfo((u32)c->pslot, &pr) == 0 && pr.state && pr.pid == (u32)c->pid)
+                    live = pr.state != 5;
+                else
+                    for (u32 k = 0; k < 64; k++)
+                        if (sys_procinfo(k, &pr) == 0 && pr.state && pr.pid == (u32)c->pid) {
+                            c->pslot = (int)k;
+                            live = pr.state != 5;
+                            break;
+                        }
+                if (!live)
                     drop(i);
+            }
         }
         for (int i = 0; i < NCL; i++) {
             flush(i);

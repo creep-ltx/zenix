@@ -103,6 +103,14 @@ static int outer(const struct win *w, struct rect *o)
     }
     return n;
 }
+/* a region copied by its pieces in use, not all RMAX (D125: whole-struct copies of every window's regions took
+ * 3 ms of each window change on a 14 MHz 68020) */
+static void rg_copy(struct region *d, const struct region *g)
+{
+    d->n = g->n;
+    d->over = g->over;
+    memcpy(d->r, g->r, (u32)g->n * sizeof g->r[0]);
+}
 static void bounds(const struct win *w, struct rect *b)
 {
     win_frame_rect(w, b);
@@ -503,7 +511,7 @@ static void paint(const struct rect *d)
 {
     npaints++;
 #ifdef ZENITH
-    static struct region bg, f, v;      /* (D70 stage 8: 516 bytes each with RMAX 64; paint is never re-entered) */
+    static struct region bg, f;         /* (D70 stage 8: 516 bytes each with RMAX 64; paint is never re-entered) */
 #else
     struct region bg;
 #endif
@@ -556,18 +564,18 @@ static void paint(const struct rect *d)
         if (w->back.p)
             continue;
 #ifdef ZENITH
-        f = full || fresh[s].over ? w->vis : fresh[s];
+        rg_copy(&f, full || fresh[s].over ? &w->vis : &fresh[s]);
         rg_and(&f, d);
-        v = w->vis;                     /* fresh and visible: cleared, then the program draws it */
 #else
-        struct region f = full || fresh[s].over ? w->vis : fresh[s];
+        struct region f;
+        rg_copy(&f, full || fresh[s].over ? &w->vis : &fresh[s]);
         rg_and(&f, d);
-        struct region v = w->vis;       /* fresh and visible: cleared, then the program draws it */
 #endif
+        const struct region *v = &w->vis;      /* fresh and visible: cleared, then the program draws it */
         for (int i = 0; i < f.n; i++)
-            for (int j = 0; j < v.n; j++) {
+            for (int j = 0; j < v->n; j++) {
                 struct rect c;
-                if (r_and(&c, &f.r[i], &v.r[j]) && r_and(&c, &c, &in)) {
+                if (r_and(&c, &f.r[i], &v->r[j]) && r_and(&c, &c, &in)) {
                     bm_fill(&scr, &c, 0);
                     expose(w, &c);
                 }
@@ -584,6 +592,86 @@ static void paint(const struct rect *d)
 #endif
 }
 
+/* ---- D125: a menu's save-under (Workbench's way: what a menu covers is copied out when it opens and back when it
+ * closes, one copy, instead of the windows under it painted again and its desktop drawn by its program). One menu
+ * of the manager's (a WK_BAR narrower than the screen) on the chipset's planes at a time. The copy stays right while
+ * nothing under the menu changes: a window below it in the stacking order that draws, changes its frame, moves,
+ * opens, closes or is shown or hidden over the copy's place drops it (su_touch), and the close then paints as
+ * before ---- */
+static struct bm su;                    /* what the menu covers (its bounds), su_slot's */
+static int su_slot = -1, su_go;
+static struct rect su_r;
+static u8 *su_scr;                      /* the screen's planes it was taken from (a new mode: not those) */
+static void su_off(void)
+{
+    if (su_slot >= 0)
+        bm_free(&su);
+    su_slot = -1;
+}
+static int below_su(int s)              /* s is under the menu in the stacking order */
+{
+    for (int k = 0; k < norder; k++) {
+        if (order[k] == su_slot)
+            return 0;
+        if (order[k] == s)
+            return 1;
+    }
+    return 0;
+}
+static void su_touch(int s, const struct rect *r)
+{
+    struct rect c;
+    if (su_slot >= 0 && s != su_slot && r_and(&c, r, &su_r) && (s < 0 || below_su(s)))
+        su_off();
+}
+static void su_save(int s)              /* s is about to be shown */
+{
+    struct win *w = &wins[s];
+    if (su_slot >= 0 || w->kind != WK_BAR || w->iw >= scr.w || DEEP_BM(&scr) || CHUNKY_BM(&scr) || !scr.p)
+        return;
+    struct rect b, all = { 0, 0, (s16)scr.w, (s16)scr.h };
+    bounds(w, &b);
+    if (!r_and(&b, &b, &all))
+        return;
+    u32 need = (u32)(b.x1 - b.x0 + 15) / 16 * 2 * scr.depth * (u32)(b.y1 - b.y0);
+    if (chip_used + need > chip_budget || bm_alloc_nz(&su, b.x1 - b.x0, b.y1 - b.y0, scr.depth) < 0) {
+        su.p = 0;
+        return;
+    }
+    struct rect d = { 0, 0, (s16)(b.x1 - b.x0), (s16)(b.y1 - b.y0) };
+    bm_copy(&scr, b.x0, b.y0, &su, &d);
+    su_slot = s;
+    su_r = b;
+    su_scr = scr.p;
+}
+/* the menu's place given back from the copy, when nothing above it is in d; 1 done (d painted) */
+static int su_restore(const struct rect *dd)
+{
+    struct rect dv, all = { 0, 0, (s16)scr.w, (s16)scr.h }, *d = &dv;
+    if (!r_and(&dv, dd, &all))
+        return 0;
+    if (!su_go || su_slot < 0 || su_scr != scr.p || d->x0 < su_r.x0 || d->y0 < su_r.y0 || d->x1 > su_r.x1 ||
+        d->y1 > su_r.y1)
+        return 0;
+    int k = 0;
+    while (k < norder && order[k] != su_slot)
+        k++;
+    int gone = k == norder;             /* (closed: out of the order; then every bar and overlay counts as in front) */
+    for (k = gone ? 0 : k + 1; k < norder; k++) {  /* (a window in front of it: painted as before) */
+        struct rect o[3], c;
+        const struct win *w = &wins[order[k]];
+        if (!shown(w) || (gone && w->kind != WK_BAR && w->kind != WK_OVERLAY))
+            continue;
+        int n = outer(w, o);
+        for (int i = 0; i < n; i++)
+            if (r_and(&c, &o[i], d))
+                return 0;
+    }
+    bm_copy(&su, d->x0 - su_r.x0, d->y0 - su_r.y0, &scr, d);
+    npaints++;
+    return 1;
+}
+
 /* ---- the change ---- */
 static struct rect oin[NWIN];
 static u8 owhole[NWIN], oshown[NWIN];
@@ -597,9 +685,10 @@ static void before(void)
     for (int i = 0; i < NWIN; i++) {
         struct win *w = &wins[i];
         fresh[i].n = 0;
-        ovis[i] = w->vis;
-        if (!w->id)
-            ovis[i].n = 0;              /* (a closed slot's region is stale: never a window's place) */
+        if (w->id)
+            rg_copy(&ovis[i], &w->vis);
+        else
+            ovis[i].n = ovis[i].over = 0;   /* (a closed slot's region is stale: never a window's place) */
         oshown[i] = (u8)shown(w);
         if (w->id)
             win_inside(w, &oin[i]);
@@ -645,7 +734,7 @@ static void after(const struct rect *d)
             keep(i);                    /* the screen still shows it whole where it was */
         /* fresh: what is visible now and was not (all of it if it moved or was not shown) */
         if (shown(w)) {
-            fresh[i] = w->vis;
+            rg_copy(&fresh[i], &w->vis);
             if (oshown[i] && !moved)
                 for (int j = 0; j < ovis[i].n; j++)
                     rg_sub(&fresh[i], &ovis[i].r[j]);
@@ -656,7 +745,11 @@ static void after(const struct rect *d)
     for (int i = 0; i < NWIN; i++)
         if (ovis[i].over)
             part = 0;
-    paint(d);
+    if (!su_restore(d))
+        paint(d);
+    if (su_go)                          /* (the menu closed or hidden: its copy goes, used or not) */
+        su_off();
+    su_go = 0;
     part = 0;
     drag_show();
     for (int i = 0; i < NWIN; i++) {    /* whole on the screen again: the copy goes */
@@ -674,6 +767,7 @@ static void damage_of(int s, struct rect *d, int first)
 {
     struct rect b;
     bounds(&wins[s], &b);
+    su_touch(s, &b);                    /* (D125: a window under a menu changes: its save-under is stale) */
     if (first) { *d = b; return; }
     if (b.x0 < d->x0) d->x0 = b.x0;
     if (b.y0 < d->y0) d->y0 = b.y0;
@@ -815,6 +909,7 @@ void win_close(int s)
 {
     struct win *w = &wins[s];
     struct rect d;
+    su_go = s == su_slot;               /* (D125: a menu's place from its save-under) */
     before();
     damage_of(s, &d, 1);
     int was = shown(w);
@@ -939,6 +1034,9 @@ void win_show(int s, int show, int why)
         w->fx = (s16)x;
         w->fy = (s16)y;
     }
+    if (show && !shown(w))
+        su_save(s);                     /* (D125: what a menu covers, kept until it goes) */
+    su_go = !show && s == su_slot;
     before();
     damage_of(s, &d, 1);
     if (show)
@@ -963,6 +1061,13 @@ void win_focus(int s)
         return;
     focus = s;
     drag_hide();
+    /* D125: with the same border for active and inactive (all three themes), a new focus repaints the frames' top
+     * (the title bar) only, not the sides and the bottom (the whole frames were drawn again) */
+    int toponly = style.border[0] == style.border[1];
+#ifdef ZENITH
+    if (st2on)
+        toponly = 0;                    /* (frames from pictures: an active and an inactive picture) */
+#endif
     for (int k = 0; k < 2; k++) {
         int t = k ? s : old;
         if (t < 0 || !shown(&wins[t]))
@@ -970,6 +1075,9 @@ void win_focus(int s)
         struct win *w = &wins[t];
         struct rect f;
         win_frame_rect(w, &f);
+        if (toponly && framed(w) && f.y1 > f.y0 + style.top)
+            f.y1 = (s16)(f.y0 + style.top);
+        su_touch(t, &f);
         for (int i = 0; i < w->vis.n; i++) {
             struct rect c;
             if (r_and(&c, &w->vis.r[i], &f))
@@ -995,6 +1103,9 @@ void win_title(int s)
     struct win *w = &wins[s];
     if (!shown(w))
         return;
+    struct rect fb;
+    bounds(w, &fb);
+    su_touch(s, &fb);
     drag_hide();
     for (int i = 0; i < w->vis.n; i++)
         frame_paint(w, &w->vis.r[i]);
@@ -1096,6 +1207,7 @@ static void gad_paint(int s, int g)
     win_frame_rect(w, &f);
     if (!gad2_rect(g, &f, &d))
         return;
+    su_touch(s, &d);
     drag_hide();
     for (int i = 0; i < w->vis.n; i++)
         if (r_and(&c, &w->vis.r[i], &d))
@@ -1158,13 +1270,14 @@ void win_screen(void)
 /* everything again: the background, the frames, the insides from their copies, the rest exposed */
 void win_redraw_all(void)
 {
+    su_off();
     for (int i = 0; i < NWIN; i++) {
         oshown[i] = 0;
         owhole[i] = 0;
     }
     calc_vis();
     for (int i = 0; i < NWIN; i++)
-        fresh[i] = wins[i].vis;
+        rg_copy(&fresh[i], &wins[i].vis);
     struct rect all = { 0, 0, (s16)scr.w, (s16)scr.h };
     paint(&all);
 }
@@ -1241,6 +1354,7 @@ static void each(const struct rect *wr, void (*f)(struct bm *, const struct rect
     if (dr_slot == pix_slot())
         pix_damage(&r);                 /* (D78 12.5: drawn over the kept picture, the kept copy too) */
 #endif
+    su_touch(dr_slot, &r);              /* (D125: drawn under a menu: its save-under is stale) */
     if (shown(w))
         for (int i = 0; i < w->vis.n; i++)
             if (r_and(&c, &r, &w->vis.r[i]))
