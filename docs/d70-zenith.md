@@ -2695,8 +2695,8 @@ Verified on the A1200 with test programs from /tmp (the editor, the terminal, th
   is lost between libsvgtiny and the plotter: the next browser round compares the plotter's path orders with the file.
 - **A space after a link is lost** in Hacker News's titles ("Starship Caught(space.com)").
 - zenith-settings' own text fields (its rows) have no Ctrl-A choice (they are the program's own drawing, not the kit's).
-- Zenix's 32 processes are few for a desktop: with six programs, their terminals' shells and a browser's connections it
-  is about 25 (kernel.h `NPROC`, the main session's).
+- ~~Zenix's 32 processes are few for a desktop~~ (fixed 2026-12-23, branch kernel-procs: 64 process slots with fast
+  RAM, 32 without, zenixboot `PROCS=n`; architecture.md 6).
 - A terminal that gets a smaller font later shows no more columns than its grids (as wide as the start's font allowed).
 - **Keys typed right after Amiga+Space can miss the menu while the session is busy:** the keyboard menu takes its keys
   (a grab) only once the session has handled Amiga+Space; keys that reach the server before go to the window. Seen in

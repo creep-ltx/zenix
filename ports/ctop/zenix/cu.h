@@ -30,7 +30,7 @@ typedef struct {
     char cmd[64];                /* the CLI's command in flight, "" if none */
 } CuTask;
 int cu_tasks(CuTask *v, int max);          /* how many were filled in */
-#define CU_MAXTASKS 32
+#define CU_MAXTASKS 64                     /* the kernel's process slots at most (kernel.h NPROC_MAX) */
 
 /* ---- cu_cpu.c: how busy the processor is, each task's share (top, ctop) -
  * Open timer.device and set TimerBase first. Exact through exec's task

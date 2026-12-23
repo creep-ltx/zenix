@@ -85,7 +85,7 @@ static void sig_unblocked(struct proc *p)
 long sig_group(int g, int sig, int check)
 {
     int found = 0, sent = 0;
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *p = &procs[i];
         if (p->state == P_FREE || p->state == P_ZOMBIE || p->pgid != g)
             continue;
@@ -203,7 +203,7 @@ long sig_setpgid(int pid, int pg)
         pg = p->pid;
     if (pg != p->pid) {
         int ok = 0;
-        for (int i = 1; i < NPROC; i++)
+        for (int i = 1; i < nproc; i++)
             if (procs[i].state != P_FREE && procs[i].pgid == pg) {   /* a zombie member keeps it */
                 if (may_signal(&procs[i]))
                     return -EPERM;

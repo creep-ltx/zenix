@@ -29,7 +29,7 @@ struct ksock {
     u16 gen;
     u16 bits;                           /* the server's ready bits (POLL*) */
     u32 epoch;
-    u32 wait;                           /* D16: the slots waiting on it */
+    slotmask wait;                      /* D16: the slots waiting on it */
     u32 rcvto, sndto;                   /* SO_RCVTIMEO, SO_SNDTIMEO in ticks (0: none) */
 };
 #define KS_PENDING 1
@@ -38,7 +38,7 @@ static struct ksock ks[NSOCK];
 u32 net_epoch = 1;
 /* the socket a process's call in flight is about (and ACCEPT's new one): NETSRV_REPLY sets their bits from these, the
  * kernel's own record, never from names in the message the server could have changed */
-static u32 call_name[NPROC], call_new[NPROC];
+static u32 call_name[NPROC_MAX], call_new[NPROC_MAX];
 
 /* The watchdog (audit O9). The server never keeps a caller waiting (rule 2), so a server that runs on and on without
  * a single reply while calls wait for it is stuck (S22 was such a loop, inside lwIP), and so is one that sleeps while

@@ -19,11 +19,13 @@ void *memcpy(void *d, const void *s, unsigned long n) { char *a = d; const char 
 void *memset(void *d, int c, unsigned long n) { char *a = d; while (n--) *a++ = (char)c; return d; }
 
 /* ---- the model ---- */
-struct proc procs[NPROC];
+static struct proc proc_table[NPROC_MAX];
+struct proc *procs = proc_table;
+int nproc = NPROC_MAX;
 struct proc *current;
 volatile u32 ticks, wake_min;
 int ntimer;
-static int readied[NPROC], schedules, blocked_in_ev, killed_exit = -1, stopped_calls, cont_calls, kills;
+static int readied[NPROC_MAX], schedules, blocked_in_ev, killed_exit = -1, stopped_calls, cont_calls, kills;
 static jmp_buf out;
 static void (*producer_hook)(void);     /* runs once at the next irq_save: "just before the masked test" */
 u16 irq_save(void) { if (producer_hook) { void (*h)(void) = producer_hook; producer_hook = 0; h(); } return 0; }
@@ -76,9 +78,9 @@ static int t_dbg_sigint(struct proc *p) { (void)p; dbg_calls++; return 0; }
 static const struct dbgops t_dbgops = { .held = t_dbg_held, .sigint = t_dbg_sigint };
 const struct dbgops *dbgm = &t_dbgops;
 void *kmalloc(u32 n) { static u32 pool[64]; return n <= sizeof pool ? pool : 0; }
-struct proc *proc_by_pid(int pid) { for (int i = 0; i < NPROC; i++) if (procs[i].state && procs[i].pid == pid) return &procs[i]; return 0; }
+struct proc *proc_by_pid(int pid) { for (int i = 0; i < nproc; i++) if (procs[i].state && procs[i].pid == pid) return &procs[i]; return 0; }
 static int data_ready;                  /* the object of the interleaving test: a tty with a line or not */
-static u32 obj_mask;
+static slotmask obj_mask;
 u16 vfs_poll(struct file *f) { (void)f; ev_arm(&obj_mask); return data_ready ? POLLIN : 0; }
 u16 port_poll(int port, u16 ev) { (void)port; (void)ev; return POLLNVAL; }
 
@@ -87,9 +89,9 @@ static int bad;
 
 static void clear(void)
 {
-    memset(procs, 0, sizeof procs);
+    memset(proc_table, 0, sizeof proc_table);
     memset(readied, 0, sizeof readied);
-    for (int i = 0; i < NPROC; i++) { procs[i].pid = i ? 100 + i : 0; procs[i].pgid = procs[i].pid; }
+    for (int i = 0; i < nproc; i++) { procs[i].pid = i ? 100 + i : 0; procs[i].pgid = procs[i].pid; procs[i].slot = (u8)i; }
     schedules = blocked_in_ev = stopped_calls = cont_calls = kills = 0;
     killed_exit = -1;
     ntimer = 0;
@@ -155,9 +157,20 @@ int main(void)
     procs[5].state = P_READY;           /* left its wait */
     procs[6].state = P_FREE;            /* died */
     procs[7].state = P_SLEEP;           /* a plain sleep now */
-    u32 mask = (1u << 4) | (1u << 5) | (1u << 6) | (1u << 7);
+    procs[40].state = P_EV; procs[40].ev_wait = EV_IO;     /* a slot in the mask's second long */
+    procs[63].state = P_EV; procs[63].ev_wait = EV_IO;
+    procs[33].state = P_EV; procs[33].ev_wait = EV_IO;     /* (waits, but not on this object) */
+    slotmask mask = 0;
+    for (int i = 4; i < 8; i++)
+        sm_set(&mask, i);
+    sm_set(&mask, 40);
+    sm_set(&mask, 63);
+    EXPECT_TRUE(sm_has(&mask, 40) && sm_has(&mask, 4) && !sm_has(&mask, 33) && !sm_has(&mask, 8),
+                "a slot mask holds slots above 31 apart from those below");
     ev_wake(&mask);
     EXPECT_TRUE(mask == 0 && procs[4].state == P_READY && readied[4] == 1, "a mask wakes the slot that waits on it");
+    EXPECT_TRUE(readied[40] == 1 && readied[63] == 1 && !readied[33] && procs[33].state == P_EV,
+                "... slots 40 and 63 too, and not slot 33, which is not in the mask");
     EXPECT_TRUE(!readied[5] && procs[6].state == P_FREE && procs[7].state == P_SLEEP,
                 "stale bits (a process that left, one that died, one in a plain sleep) do nothing");
 

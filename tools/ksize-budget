@@ -234,6 +234,12 @@ start     4850   8200
 # 7,800 -> 7,950 (7,900: SYS_rtc, SYS_settime 2); kernel.bin 250,860 -> 251,548, TOTAL 250,900 -> 251,600.
 # 2026-12-22 (fix-tests-clock: 150 us after a block that was not its command's last, before a write's last block and
 # the next command: FS-UAE's Gayle IDE race with a 68040): ide 4,800 -> 5,050 (4,953); TOTAL 251,600 -> 251,800.
+# 2026-12-23 (kernel-procs: the process table sized at boot, 32 slots without fast RAM, 64 with it, PROCS=n; the
+# masks of waiting slots one u64): proc bss 13,800 -> 500 (the table, 420 bytes a slot, now from the pool: 13,440
+# bytes on a chip-only machine as before, 26,880 with fast RAM), proc 16,150 -> 16,450 (proc_alloc; the table through
+# a pointer), mmu 24,700 -> 25,850 and bss 300 -> 360 (its eight slot masks and the inbox's busy mask one u64 each),
+# sock bss 1,060 -> 1,450, ipc bss 2,200 -> 2,350 (the masks, two 64-slot arrays), event, syscall, vfs, gfx, term a
+# few bytes each; kernel.bin 251,752 -> 253,472, TOTAL 251,800 -> 253,500.
 main       6300   1700
 serial    6500   6510
 mem       4900    248
@@ -245,21 +251,21 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc      16150  13800
-syscall   7950      0
-vfs      12000   1600
+proc     16450    500
+syscall   8050      0
+vfs      12100   1600
 tty       6000    100
-gfx       9900   2450
-term     15450    460
+gfx      10000   2450
+term     15550    460
 confont   3100     32
 kbd       4300    450
-ipc       5000   2200
+ipc       5000   2350
 svc       5600   1420
 seg       1400    420
-event      700      0
+event      800      0
 signal    2500      0
 random    3800    280
-sock      4700   1060
+sock      4700   1450
 drv       7250    724
 zine      2050     16
 gfpu        300      0
@@ -269,7 +275,7 @@ chips     7000     80
 card      4000     96
 dbg       1200     24
 dbgmod    3700     20
-mmu      24700    300
+mmu      25850    360
 embed    51600      0
-TOTAL   251800
+TOTAL   253500
 ROOM       800

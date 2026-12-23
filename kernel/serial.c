@@ -326,7 +326,7 @@ void serdev_close(void)
     serdev_slip = 0;
 }
 
-u32 serdev_wait;                        /* D16: the slots waiting for received bytes (event.c) */
+slotmask serdev_wait;                      /* D16: the slots waiting for received bytes (event.c) */
 
 /* poll (D16): POLLIN when bytes wait; POLLOUT when the send ring has SERDEV_ROOM free (DESIGN D19 5.3: a truthful
  * POLLOUT for this device, so netd's writes never wait; before D19 it was always writable) */

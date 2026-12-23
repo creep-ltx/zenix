@@ -36,5 +36,5 @@ void rnd_seeded_now(const char *by);
 long rnd_read(int blocking, int nonblock, void *buf, u32 n);
 long rnd_write(int credit, const void *buf, u32 n);
 u16 rnd_poll(int blocking);
-extern u32 rnd_wait;
+extern slotmask rnd_wait;
 #endif

@@ -243,7 +243,7 @@ void rnd_bytes(void *out, u32 n, u32 now)
 static volatile u16 rq[RQ];
 static volatile u8 rq_cr[RQ];
 static volatile u8 rq_head, rq_tail;
-u32 rnd_wait;                           /* the slots waiting for /dev/random (event.c) */
+slotmask rnd_wait;                         /* the slots waiting for /dev/random (event.c) */
 static u32 rng200;                      /* the Pi's RNG200 registers (hwinfo), 0 if none */
 static u32 rng200_words;                /* words taken from it; it stops counting when they repeat */
 static u32 rng200_last;

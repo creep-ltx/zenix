@@ -31,7 +31,7 @@ signals arrive (RKM Exec, "Exceptions": `tc_ExceptCode`, `tc_SigExcept`). D16 us
   switch, a message on an owned port. No bit allocator. `poll` rescans its file descriptors (at most 16, `NFD`) after
   each wake, which it must do anyway to fill in the results.
 - **Slot masks on objects:** every pipe end, tty, the serial device and every port carries a 32-bit mask of the
-  *process slots* waiting on it (`NPROC` is 32), so registering is one OR and there is no overflow. A waker readies only
+  *process slots* waiting on it (a 64-bit `slotmask` since 2026-12-23, when the table became 32 or 64 slots by memory; architecture.md 6), so registering is one OR and there is no overflow. A waker readies only
   a process that is in the event-wait state with `ev_pending & ev_wait` non-zero; a stale bit (a process that left or
   died) is harmless, and `ready()` is never called here on a stopped or sleeping process. Every wait re-checks in a
   loop. Plain blocking `read`/`write` register the same way, so `wake_io` and `nio` go. Ports keep their single

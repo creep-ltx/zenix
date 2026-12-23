@@ -671,7 +671,7 @@ static __attribute__((noinline)) long mount_opens(int mi, int port, u32 *out, u3
     for (int i = 0; i < NFILE; i++)
         if (files[i].type == FT_INODE && files[i].fs == mi)
             PUT(files[i].ino);
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct umsg *m = procs[i].wait_msg;
         if (procs[i].state == P_FREE || !m || procs[i].wait_port != port || !(m->kflags & UMSG_KERNEL))
             continue;
@@ -902,7 +902,7 @@ long vfs_fstat(struct file *f, struct ustat *st, u32 n)
 }
 
 /* audit OS-6: the working directory's text on the heap, shared by the processes that inherited it: its count in the
- * u16 before it (0: the built-in "/", never freed). A process holds one count; at most NPROC share one */
+ * u16 before it (0: the built-in "/", never freed). A process holds one count; at most nproc share one */
 static struct { u16 n; char s[2]; } cwd_root_ = { 0, "/" };     /* the count 0: never counted */
 char *const cwd_root = cwd_root_.s;
 void cwd_hold(char *s)
@@ -1314,7 +1314,7 @@ long vfs_umount(const char *path)
     for (int i = 1; i < NMOUNT; i++)                    /* busy: another filesystem is mounted below it */
         if (i != mi && mnt[i].used && prefix_of(mnt[mi].path, mnt[i].path))
             return -EBUSY;
-    for (int i = 1; i < NPROC; i++)                     /* busy: a working directory inside */
+    for (int i = 1; i < nproc; i++)                     /* busy: a working directory inside */
         if (procs[i].state != P_FREE && prefix_of(mnt[mi].path, procs[i].cwd))
             return -EBUSY;
     /* ... an open file, an open answered but not yet a file, a program being loaded from it, a request in flight

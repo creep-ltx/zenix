@@ -210,7 +210,7 @@ pointers.
   2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
   (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
-- 32 processes, 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 16 extra memory regions per process, 8 mounts
+- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 16 extra memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the
   root is mounted; the working directory's own text too; -ENAMETOOLONG beyond, never cut; also where a link's target
@@ -321,7 +321,7 @@ pointers.
   only the file built with the running kernel is taken; not on the ZenixFS test kernel (kernel-zfs.bin).
 - Paths: the directory tools report a joined path longer than a system call takes (255 bytes) instead of cutting it, and
   one the kernel refuses once made absolute. What a path costs (measured 2026-10-31, `tools/ksize-budget`, -fstack-usage;
-  all on the 2 MB stock A1200 too): 3,072 bytes of RAM for the working directories (96 in each of the 32 process slots),
+  all on the 2 MB stock A1200 too): 3,072 bytes of RAM for the working directories (96 in each of the 32 process slots then),
   always; kernel.bin 904 bytes smaller (the path calls share one copy-in), so 2,168 bytes more in memory all told; all
   programs together 2,812 bytes more on disk; `wasabid` 1.5 KB more of its own (paths in 4 connections), `nfscd` 96 bytes
   more (the export) and 96 a request held. On the 4 KB kernel stack, only during a call: a rename through a link across

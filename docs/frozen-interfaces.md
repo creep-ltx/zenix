@@ -275,6 +275,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   each request may rewrite (`fsl_ok`, `kernel/fsproto.h`). A server without the bit follows links as before.
 - **D37 (the 040/060 data cache, branch `cache`, 2026-11-04):** bootinfo `+0x84` `kopts`, `KOPT_DCACHE_OFF` 1 and
   `KOPT_DCACHE_WT` 2 (zenixboot `DCACHE=OFF|WT|CB`); 0, what every older loader leaves, means the defaults.
+- **The process table's size (branch kernel-procs, 2026-12-23):** bootinfo `kopts` bits 24-31, `KOPT_PROCS`: the
+  process slots asked for, 16 .. 64 (zenixboot `PROCS=N`; also in the kernel file's default long, `tools/kopts.py
+  PROCS=N`; the loader's wins); 0, what every older loader leaves, means by memory (32 without fast RAM, 64 with it).
+  `SYS_procinfo` stays -EINVAL from the table's end on (programs find the end that way, never by a number); the boot
+  line's start `proc: N process slots`.
 - **D41 (memory protection, branch `mmu`, 2026-11-12):** bootinfo `kopts` `KOPT_MMU_ON` 4 and `KOPT_MMU_OFF` 8 (both:
   off), zenixboot's `MMU=ON|OFF`; the kernel file's default options, a long after the eight bytes `ZKOPTDEF` (its bit
   4: on wherever the probe passes; bit 16, `KOPT_MMU_AUTO`, since 2026-11-17 in every build: on where the CPU is known

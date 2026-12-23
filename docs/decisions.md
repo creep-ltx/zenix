@@ -526,3 +526,14 @@ not taken.
 Colours (partner, the same day): never fewer choices than Workbench, which offers 4 to 256 colours. zdesk takes
 4 to 256 on AGA (2 to 8 bitplanes) and what the mode allows on OCS/ECS (today: 8 or 16 only), the theme mapped to
 the pens there are.
+
+## 2026-12-23: the process table by memory (main session, delegated; d70-zenith.md's known limit)
+
+32 process slots were too few for a desktop (about 25 in use with six Zenith programs open on the A1200). Chosen:
+the table sized at boot, not a bigger constant: 32 slots on a machine with chip RAM alone (no cost there: a slot is
+about 420 bytes and the 2 MB A1200 is short of memory), 64 with 1 MB of fast RAM free (26,880 bytes of fast RAM),
+zenixboot `PROCS=16..64` or `tools/kopts.py PROCS=N` to choose. 64 is the ceiling because every mask of slots (the
+objects' waiters, memory protection's lends and windows) became one 64-bit word; wider masks would cost code in the
+hot paths for a number no Amiga desktop needs yet, and every program that walks `SYS_procinfo` already stops at the
+table's end or at 64. Cost: kernel.bin 1,720 bytes larger (1,082 of them in memory protection's code, kept only with
+protection on); the BSS 13,432 bytes smaller (the table now comes from the pool).

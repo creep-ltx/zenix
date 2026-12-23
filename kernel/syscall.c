@@ -140,7 +140,7 @@ KCOLD static long do_priority(int set, u32 which, u32 who, s32 nice)
         return -EINVAL;
     u32 uid = who ? who : current->ruid;
     int found = 0, best = NICE_MAX + 1;
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *p = &procs[i];
         if (p->state == P_FREE || p->state == P_ZOMBIE || p->ruid != uid)
             continue;
@@ -159,7 +159,7 @@ KCOLD static long do_priority(int set, u32 which, u32 who, s32 nice)
         return -ESRCH;
     if (!set)
         return 20 - best;
-    for (int i = 1; i < NPROC; i++)                 /* every check passed: all or nothing */
+    for (int i = 1; i < nproc; i++)                 /* every check passed: all or nothing */
         if (procs[i].state != P_FREE && procs[i].state != P_ZOMBIE && procs[i].ruid == uid)
             proc_renice(&procs[i], nice);
     return 0;
@@ -396,7 +396,7 @@ void syscall_c(u32 *rb)
     case SYS_call:
         r = -EFAULT;
         if (user_ok_wr(current, a2, sizeof(struct umsg))) {    /* (own: the server answers into it) */
-            if (__builtin_expect(mmu_winners, 0) && (mmu_winners & (1u << current->slot)))
+            if (__builtin_expect(mmu_winners, 0) && (sm_has(&mmu_winners, current->slot)))
                 mmu_ops->callok(current, 0, 0, 2);   /* D60 5.6: the caller's windows' copy pages are their clients'
                                                      * again for the call (its message may name them) */
             r = (s32)ipc_call((int)a1, (struct umsg *)a2);
@@ -690,7 +690,7 @@ void syscall_c(u32 *rb)
         r = a1 == 0 ? (s32)ticks : a1 == 1 ? (s32)wclock.secs : a1 == 2 ? (s32)wclock.trust : -EINVAL;
         break;
     case SYS_procinfo:
-        if ((a1 < NPROC || ((r = -EINVAL), 0)) && UOKS(n, a2, a3, UPROC_FIRST, sizeof(struct uproc))) {
+        if ((a1 < (u32)nproc || ((r = -EINVAL), 0)) && UOKS(n, a2, a3, UPROC_FIRST, sizeof(struct uproc))) {
             struct proc *p = &procs[a1];
             struct uproc uu, *u = &uu;
             u->pid = (u32)p->pid;

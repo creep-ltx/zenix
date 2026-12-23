@@ -61,6 +61,11 @@ DESCRIPTION
     zombie   four children take 96 KB each and end, nobody waits: their
              memory is free at once (under 16 KB still held), ps shows
              none for them, and the waits still give their exit codes
+    slots    children until the process table is full (-EAGAIN; 64
+             slots with fast RAM, 32 without): more than 32 processes at
+             once with fast RAM, every child waiting on one pipe (half in
+             read, half in poll), those in slots above 31 too; a byte
+             each wakes them, every one ends with 0
 
     tools/signal-test.sh runs them in the emulator, and uses sigtest
     _jobber (TSTP and CONT handlers) and sigtest _intr (an INT handler)

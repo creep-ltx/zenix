@@ -36,7 +36,7 @@ static void say(const char *fmt, ...)
 
 
 /* ================================================================ the samples */
-#define NP 32                           /* the kernel's processes (NPROC) */
+#define NP 64                           /* the kernel's process slots at most (kernel.h NPROC_MAX) */
 #define NG 120                          /* a graph's samples (seconds) */
 struct pr { u32 pid, ppid, state, mem, shared; int nice; char name[16]; };
 static struct pr pr[NP], prev[NP];

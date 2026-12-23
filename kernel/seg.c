@@ -167,7 +167,7 @@ void seg_crash(struct proc *p, u32 pc)
     kprintf("[kernel] pid %d (%s): its shared code is DAMAGED (checksum): not used again; still running it:",
             p->pid, p->name);
     int n = 0;
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (&procs[i] != p && procs[i].seg == s && procs[i].state != P_FREE && procs[i].state != P_ZOMBIE) {
             kprintf(" %d", procs[i].pid);
             n++;

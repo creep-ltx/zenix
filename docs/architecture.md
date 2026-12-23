@@ -797,8 +797,15 @@ pattern (section 6).
 
 ## 6. Processes and scheduling (`kernel/proc.c`)
 
-- A fixed table of `NPROC` = 32 `struct proc` (room for a login and a shell on each of the ten consoles, the servers,
-  init and the commands they run). State machine: `FREE, READY, SLEEP, ZOMBIE, MSG, STOP, EV` (`WAIT` and `IO` keep
+- A table of `nproc` `struct proc` (about 420 bytes each), sized once at boot by `proc_alloc` (after `mem_init`,
+  before `mmu_setup`, whose tables follow it) and taken from the pool: `NPROC_CHIP` = 32 slots on a machine without
+  fast RAM (room for a login and a shell on each of the ten consoles, the servers, init and the commands they run),
+  `NPROC_MAX` = 64 with 1 MB of fast RAM free (a desktop: about 25 are in use with six Zenith programs open); zenixboot
+  `PROCS=n` or `tools/kopts.py PROCS=n` (bootinfo `kopts` bits 24-31, `KOPT_PROCS`) asks for 16 .. 64. The boot line
+  `proc: N process slots, B bytes` says what it took. A spawn past the table is -EAGAIN; `SYS_procinfo` is -EINVAL from
+  index `nproc` on, which is how programs find the table's end. Every mask of slots (the objects' waiters below, memory
+  protection's lends and windows) is one `slotmask` (u64), set, cleared and tested one long at a time (`sm_set`,
+  `sm_clr`, `sm_has`), so 64 is the most without wider masks. State machine: `FREE, READY, SLEEP, ZOMBIE, MSG, STOP, EV` (`WAIT` and `IO` keep
   their numbers for `SYS_procinfo`, which reports a process in `EV` as `WAIT` when it waits for a child and as `IO`
   otherwise, but are no longer entered: DESIGN D16).
 - **Priorities** (DESIGN D10): the highest ready priority always runs; processes of the same priority take turns, a
@@ -840,8 +847,8 @@ pattern (section 6).
 - **Events** (DESIGN D16, `kernel/event.c`, docs/d16-events-and-signals.md). Exec's model underneath: every process has
   fixed event bits pending and bits it waits for (`EV_IO` an object it registered on changed, `EV_SIG` a signal that
   runs a handler, `EV_CHILD` a child ended or stopped, `EV_CON` init's console requests); each object a process can
-  wait on - a tty, a pipe's two ends, `/dev/ttyS0`, a port - carries a 32-bit mask of the waiting process slots
-  (`NPROC` is 32), so registering is one OR. A waker sets the bit and readies a process only if it is in the
+  wait on - a tty, a pipe's two ends, `/dev/ttyS0`, a port - carries a mask of the waiting process slots (a
+  `slotmask`, 64 bits: at most 64 slots), so registering is one OR. A waker sets the bit and readies a process only if it is in the
   event-wait state (`P_EV`, or `P_SLEEP` with bits set: a timed wait) and waits for that bit (rule 1); a stale bit in
   a mask (a process that left or died) does nothing, because every wait checks again in a loop. A wait goes in
   Exec's order: register on the objects and clear the bit, check readiness with interrupts on, then with interrupts
