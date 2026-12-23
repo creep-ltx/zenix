@@ -109,7 +109,8 @@ check(wall is not None and wall[595 * 800 + 10] == 0x22324A and wall[300 * 800 +
 km = [l.split() for l in text("keymap.txt").splitlines() if l.strip() and not l.startswith("#")]
 check(["keymap", "de"] in km, "/etc/keymap says keymap de (written through /bin/keymap -s)")
 check("keymap de (German)" in log, "the kernel's keymap is German (keymap: CON_KEYMAP's answer)")
-check("Typed: z" in log, "the key of y on a Swedish keyboard typed z into the field with the German keymap")
+check("Typed: z" in log, "the key of y on a Swedish keyboard typed z into the field with the German keymap (after \"ac\" "
+      "and Ctrl-A, which chose the text: the z replaced it, as in the kit's fields)")
 ms = [l.split() for l in text("mouse.txt").splitlines() if l.strip() and not l.startswith("#")]
 check(["speed", "125"] in ms, "/etc/zdesk/mouse says speed 125 (mouseprefs' file, root's)")
 check("zenith-settings: search \"ac\"" in log, "typed letters searched the panes")
