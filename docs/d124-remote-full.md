@@ -383,8 +383,12 @@ the network carries 150-300 KB a second, up to the PC's 16-20 with a faster one.
    allocation as now.
 2. **Ctrl+L does not select the address** in either browser (typing appends to the old address); the main session
    has it in the RTG helper's work.
-3. **The native browser's TLS on a 68020** did not finish a handshake with any of the five live sites within its
-   240 s limit (FS-UAE, stock speed); where the time goes is measured in the comparison run (the report).
+3. **The native browser's TLS waited for the random pool**, not for the crypto: on a fresh test image (no seed file)
+   in a headless emulator nothing earns entropy (only real key presses, SLIP frame ends and the floppy's index are
+   credited), so every https page failed after zenith-web's 240 s ("TLS: the handshake took too long"); `wget` says
+   "waiting for the random pool (type on the keyboard)". The crypto on the emulated 020 (`cryptotest time`): X25519
+   3.6 s, Ed25519 verify 8.0 s, ChaCha20-Poly1305 23-30 KB/s. A real install's seed file avoids the wait; the
+   browser could say why it waits, and test images that open https pages should write a seed first.
 4. **The page's sound under a moving picture** (FS-UAE): sndd ran dry (18-24 gaps in 30 s even on the 060) while
    pieces waited in the viewer's ring: the halves were not refilled in time although data was there. Suspected: the
    sound server is not scheduled often enough while the viewer and the display server draw (its waits are whole 100 Hz
