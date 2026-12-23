@@ -26,11 +26,16 @@
                                          * 68020's decode of a whole moving view, about 0.75 s, starved 200 ms halves
                                          * and a third of the sound was lost (FS-UAE, 2026-12-22) */
 #define LATE_MS 150
+/* a new stream's first bytes wait in the ring until it holds a half and a half more: sndd starts the stream when half 0
+ * is full, and half 1 must then fill in one half's time; at the network's own pace that is just too late, so every
+ * stream began with a gap and, the halves doubled, a second break (the real A1200, 2026-12-23: 2 of 2 runs) */
+#define PRIME(ms) ((ms) * 3u / 2u * (RATE * 2u) / 1000u)
 
 static int snd = -1, asked, muted, vol = -1;
 static unsigned half_ms = HALF_MS, gaps_seen, regrown;
 static unsigned long long opened_at;    /* (-v) the stream's start: its figures said once after 30 s */
 static int said30;
+static int primed;                      /* the stream has had its first bytes (see PRIME) */
 static signed char *ring;
 static unsigned head, fill;             /* the ring's first byte, its bytes */
 static unsigned long tail_at;           /* the server's time (ms) just after the ring's last byte */
@@ -38,6 +43,17 @@ static unsigned long long pic_seen;     /* (local us) when a picture was last sh
 static long pic_lag = -1;               /* a picture's delay (local ms - its capture's server ms), smoothed */
 static long pic_gap = 10000;            /* the time between pictures (ms), smoothed */
 static unsigned long pieces, dropped, waited;
+/* (-v) the last 10 s: the longest time between two looks at sndd, the least sound sndd had ahead, its gaps with bytes
+ * waiting in the ring (the viewer late) and with none (the network late), the waits for the picture */
+static unsigned long long d_t0, d_last;
+static unsigned d_maxgap, d_minahead = ~0u, d_late_full, d_late_empty, d_lastlate;
+static unsigned long d_waited;
+static unsigned d_slow, d_slow_what, d_maxcall;    /* (-v) the longest single step of the viewer (us) and what it was */
+
+void zrsnd_note(int what, unsigned long long us)
+{
+    if (us > d_slow) { d_slow = (unsigned)us; d_slow_what = (unsigned)what; }
+}
 
 static unsigned long now_ms(void) { return (unsigned long)(zr_now_us() / 1000u); }
 
@@ -70,6 +86,8 @@ static int open_stream(void)
     }
     snd = h;
     gaps_seen = si.late;
+    d_lastlate = si.late;               /* (-v: a stream's own count: a new one starts again, no wrap below it) */
+    primed = 0;
     if (!opened_at) opened_at = zr_now_us();
     return 0;
 }
@@ -185,7 +203,12 @@ void zrsnd_frame(unsigned long at, int shown)
 
 void zrsnd_pump(void)
 {
-    static unsigned long long last;
+    static unsigned long long last, called;
+    if (zweb_verbose && snd >= 0) {     /* (-v) the longest time between two calls, the ring empty or not */
+        unsigned long long c = zr_now_us();
+        if (called && c - called > d_maxcall) d_maxcall = (unsigned)(c - called);
+        called = c;
+    }
     if (snd < 0 || !fill) return;
     unsigned long long t = zr_now_us();
     if (t - last < 20000 && fill < RING / 2) return;    /* (sndd asked at most every 20 ms: each is a message) */
@@ -193,6 +216,23 @@ void zrsnd_pump(void)
     struct sndinfo si;
     memset(&si, 0, sizeof si);
     if (snd_info(&si, snd) < (int)SNDINFO_D118) return;
+    if (zweb_verbose) {
+        if (!d_t0) { d_t0 = t; d_lastlate = si.late; }
+        if (d_last && t - d_last > d_maxgap) d_maxgap = (unsigned)(t - d_last);
+        d_last = t;
+        if (si.ahead < d_minahead) d_minahead = si.ahead;
+        if (si.late != d_lastlate) {
+            if (fill >= RATE * 2 / 5) d_late_full += si.late - d_lastlate; else d_late_empty += si.late - d_lastlate;
+            d_lastlate = si.late;
+        }
+        if (t - d_t0 >= 10000000u) {
+            zweb_log("sound 10 s: %lu pieces, gaps %u with 200 ms waiting + %u without, %lu waits for the picture, "
+                     "longest between looks %u ms (calls %u ms), least ahead %u ms, ring %u ms, halves %u ms, longest step %u ms "
+                     "(%u)", pieces, d_late_full, d_late_empty, waited - d_waited, d_maxgap / 1000, d_maxcall / 1000,
+                     d_minahead * 1000u / RATE, fill * 500u / RATE, half_ms, d_slow / 1000, d_slow_what);
+            d_t0 = t; d_maxgap = 0; d_slow = 0; d_maxcall = 0; d_minahead = ~0u; d_late_full = d_late_empty = 0; d_waited = waited;
+        }
+    }
     if (si.late != gaps_seen && half_ms < HALF_MAX_MS) {  /* a gap: longer halves (zaudio.c's rule) */
         regrown += si.late - gaps_seen;
         half_ms *= 2;
@@ -209,6 +249,11 @@ void zrsnd_pump(void)
                  dropped, si.late - gaps_seen + regrown, half_ms);
     }
     unsigned room = si.room * 2;        /* (frames -> bytes) */
+    if (!primed) {                      /* (all of it goes to sndd at once: two halves of room, nothing dropped) */
+        if (fill < PRIME(half_ms)) return;
+        primed = 1;
+        goto write;
+    }
     /* in step only while pictures come at 3 a second or more: with fewer, a picture's moment is too coarse to follow
      * and the sound plays at once (the least delay; on a 14 MHz 68020 a whole moving view comes about once a second) */
     if (pic_lag >= 0 && pic_gap < 330 && zr_now_us() - pic_seen < 1000000u) {
@@ -231,6 +276,7 @@ void zrsnd_pump(void)
             dropped += drop;
         }
     }
+write:;
     unsigned n = fill < room ? fill : room;
     n &= ~1u;
     while (n) {
