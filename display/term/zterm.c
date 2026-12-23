@@ -429,10 +429,11 @@ void m_answer(int tab, const char *s) { if (tab >= 1 && tab <= NTAB && tabs[tab]
 
 static void present(void)
 {
-    if (!any_dirty() || win < 0)
-        return;                         /* (nothing shown: the jump scroll's timer runs on from the last showing) */
     unsigned t0 = sys_ticks();
-    last_shown = t0;
+    last_shown = t0;                    /* (also when nothing is shown: zenith-term's smooth text was 3 times slower
+                                         * through cat without it, D125; a key's echo is shown at once by `echo`) */
+    if (!any_dirty() || win < 0)
+        return;
     int srv = 0;
     if (busy_out) {                     /* D70 stage 12: while output streams, the server's time for the last showing
                                          * counted too (a round trip waits until it has drawn and shown it); before,
