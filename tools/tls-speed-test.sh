@@ -5,9 +5,10 @@
 # made at this run, its keys only in the output folder): wget over each kind of certificate chain the test CA has
 # (RSA-2048 under RSA-2048, ECDSA P-256 under P-256, RSA-2048 under RSA-4096, ECDSA P-256 under P-384), then a
 # second connection to the same server in the same wget (the session resumed: wget hands tlspipe -r the session
-# the first helper said), and two servers with the same intermediate (the second takes it as known). Round 14, docs/d94-render.md
-# section 25. EMULATOR figures: the A1200's own come from the machine.
-# Checked: every fetch succeeded and the resumed connection was faster than the full one; the times are printed.
+# the first helper said), and two servers with the same intermediate (the second takes it as known). Round 14,
+# docs/d94-render.md section 25. EMULATOR figures: the A1200's own come from the machine.
+# Also the times of a plain http fetch and of starting the helper alone (what every handshake pays besides the
+# arithmetic). Checked: every fetch succeeded and the server saw the second connection resume; the times are printed.
 #   tools/tls-speed-test.sh
 # Needs what tools/wget-test.sh needs (openssl, Python's cryptography module, debugfs, unprivileged namespaces).
 cd "$(dirname "$0")/.." || exit 1
@@ -32,6 +33,8 @@ done
 cat /tests/seed > /dev/random
 cd /tmp
 wget -q -O /dev/null http://rsa.test/small.txt
+echo ==plain; time wget -q -O /dev/null http://rsa.test/small.txt; echo rc=$?
+echo ==helper; time /lib/tls/tlspipe; echo rc=$?
 for h in rsa ecdsa rsa4096 p384; do
     echo ==$h; time wget -q -O /dev/null https://$h.test/small.txt; echo rc=$?
 done
@@ -80,11 +83,11 @@ log = open(sys.argv[1]).read()
 srv = ast.literal_eval(open(sys.argv[2]).read()) if os.path.exists(sys.argv[2]) else {}
 bad = 0
 secs = {}
-for name in ("rsa", "ecdsa", "rsa4096", "p384", "resume", "known"):
+for name in ("plain", "helper", "rsa", "ecdsa", "rsa4096", "p384", "resume", "known"):
     m = re.search(r"^==%s\n(.*?)(?=^==)" % name, log, re.S | re.M)
     part = m.group(1) if m else ""
     t = re.search(r"real\s+(\d+)m(\d+)\.(\d+)s", part)
-    ok = "rc=0" in part and t is not None
+    ok = ("rc=0" in part or (name == "helper" and "rc=2" in part)) and t is not None
     secs[name] = int(t.group(1)) * 60 + int(t.group(2)) + int(t.group(3)) / 1000 if t else None
     print(("PASS " if ok else "FAIL ") + "%s: %s" % (name, "%.1f s (EMULATOR)" % secs[name] if t else part.strip()[-300:]))
     bad += not ok
