@@ -368,3 +368,24 @@ here): ask for a measurement on it before choosing the 020's default coding.
 `auto` seals everything; decoding and the display server's look-up cost little next to the 060's figures above, so
 the pictures a second are set by the link and the PC's capture: about 4-6 a second at scale 1 and 6-10 at scale 2 if
 the network carries 150-300 KB a second, up to the PC's 16-20 with a faster one.
+
+## 15. Found on the way, left for the main session
+
+1. **ztgallery's pretend card under memory protection.** `ztgallery -fb` (and `dpytest -fb`, `zenproof`) writes the
+   boot's hardware table at `HWINFO_ADDR` (0x1100) directly; with memory protection on (an emulated 68030, 68040 or
+   68060) the first read of it is refused (`a read of 0x1100 (the kernel's memory): killed`), so no test with a
+   pretend card runs there (the 060 figures of section 14.1 used `tools/kopts.py kernel.bin MMU=OFF`). displayd
+   already reads the kernel's copy (`khw`, `SYS_drv DRV_HWINFO`) under protection and accepts `HWFB_TEST`. What is
+   missing is a way for a root test tool to put a pretend card into `khw.fb`: *proposed*: a root-only operation (a
+   new `DRV_*` or `CON_*` number, claimed in claims.md) that copies a `struct hwfb` with `HWFB_TEST` set into
+   `khw.fb` (refused when `khw.fb` already holds a real card, `HWFB_TEST` forced on, the sizes checked as
+   `fb_size_ok` does), and the three tools calling it when `prot_full()`; the base stays the display server's own
+   allocation as now.
+2. **Ctrl+L does not select the address** in either browser (typing appends to the old address); the main session
+   has it in the RTG helper's work.
+3. **The native browser's TLS on a 68020** did not finish a handshake with any of the five live sites within its
+   240 s limit (FS-UAE, stock speed); where the time goes is measured in the comparison run (the report).
+4. **The page's sound under a moving picture** (FS-UAE): sndd ran dry (18-24 gaps in 30 s even on the 060) while
+   pieces waited in the viewer's ring: the halves were not refilled in time although data was there. Suspected: the
+   sound server is not scheduled often enough while the viewer and the display server draw (its waits are whole 100 Hz
+   ticks, section D40); to be measured on a real machine before tuning further.
