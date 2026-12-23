@@ -10,6 +10,7 @@
 #    compared byte for byte
 #  - one cursor move: the pixels pushed (DPY_STAT bit 3) only the two rows'
 #  - a 2 MB file opened (the time said, an emulator's figure) and paged through
+#  - a line of 2,977 bytes: the window drawn whole, at the line's start and scrolled to its end
 #  - Build and Run: a C file with an error built by tcc, F8 to the error's line, the line taken out, built again,
 #    run: its output in the pane
 # usage: tools/zedit-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZT_SHOTS a folder for the PNGs)
@@ -56,6 +57,7 @@ with open(sys.argv[1], "w") as f:
         f.write("line %06d: the quick brown fox jumps over the lazy dog, again and again\n" % i)
         i += 1
 EOF
+python3 -c 'print("<p>" + "lorem ipsum dolor sit amet " * 110 + "</p>", end="")' > "$D/long.txt"   # one 2,977-byte line
 printf '#!/bin/sh\nmkdir -p /.config/zenith\necho theme %s > /.config/zenith/settings\npkill -HUP -x zenith\n' heritage > "$D/t-her.sh"
 printf '#!/bin/sh\nmkdir -p /.config/zenith\necho theme %s > /.config/zenith/settings\npkill -HUP -x zenith\n' undercity > "$D/t-und.sh"
 # raw keys: arrows Up 0x4C Down 0x4D Right 0x4E Left 0x4F, Return 0x44, Esc 0x45, Tab 0x42, BS 0x41; F3 0x52, F5 0x54,
@@ -93,6 +95,12 @@ if [ -n "$ZE_SCRIPT" ]; then cp "$ZE_SCRIPT" "$D/s1.txt"; else
     K 0x4D 1000 0x64; K 0x4D 1000 0x64; K 0x4D 1000 0x63
     printf 'sleep 2000\nmoveto 790 590\nsleep 300\ndump /root/ze/big.raw\n'
     K 0x10 300 0x63
+    # a line far wider than the window (found on the PiStorm 2026-12-22: its text past the server's range made the
+    # server refuse the rest of the batch, and the window below the line stayed undrawn)
+    printf 'run /bin/zenith-edit -v -n /root/ze/long.txt\nsleep 4000\nmoveto 790 590\nsleep 300\ndump /root/ze/long.raw\n'
+    K 0x4E 1000 0x64                            # Alt-Right: the line's end (scrolled sideways)
+    printf 'moveto 790 590\nsleep 300\ndump /root/ze/longend.raw\n'
+    K 0x10 300 0x63
     # Build and Run
     printf 'run /bin/zenith-edit -v -n /root/ze/hello.c\nsleep 4000\n'
     K 0x56 2500                                 # F7: build (an error)
@@ -127,7 +135,7 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/ze.fs-uae" "$OUT/ze-script.txt" "$OUT/ze" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/ze-serial-all.txt; tr -d '\r' < "$OUT/ze.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in day her und big err run; do
+for f in day her und big long longend err run; do
     debugfs -R "dump /root/ze/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done

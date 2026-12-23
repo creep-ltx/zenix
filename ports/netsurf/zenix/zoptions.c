@@ -99,7 +99,8 @@ static int *ival(const char *key)      /* an int setting's place in S (the kinds
     K("script-source", script_source);
     K("render", render); K("render-pick", render_pick); K("render-colours", render_colours);
     K("render-dither", render_dither); K("render-zoom", render_zoom); K("render-rate", render_rate);
-    K("render-typing", render_typing);
+    K("render-typing", render_typing); K("render-sound", render_sound); K("render-volume", render_volume);
+    K("render-scale", render_scale); K("render-encrypt", render_encrypt);
 #undef K
     return 0;
 }
@@ -138,14 +139,24 @@ static const char *const rcoll[] = { "Auto", "16", "64", "256" };
 static const int rcolv[] = { 0, 16, 64, 256 };
 static const char *const rzooml[] = { "50", "75", "100", "150" };
 static const int rzoomv[] = { 50, 75, 100, 150 };
-static const char *const rratel[] = { "After input", "2", "5", "10" };
-static const int rratev[] = { 0, 2, 5, 10 };
+static const char *const rratel[] = { "After input", "2", "5", "10", "25" };
+static const int rratev[] = { 0, 2, 5, 10, 25 };
+/* (D124, docs/d124-remote-full.md 11) */
+static const char *const rsndl[] = { "Off", "8-bit", "ADPCM" };
+static const int rsndv[] = { 0, 1, 2 };
+static const char *const rscal[] = { "Full", "Half (faster)" };
+static const int rscav[] = { 1, 2 };
+static const char *const rencl[] = { "Auto", "Off", "Private", "All" };
+static const int rencv[] = { 0, 1, 2, 3 };
 static const struct seg SEG[] = {
     { "render", rendl, rendv, 3 },
     { "render-pick", pickl, pickv, 2 },
     { "render-colours", rcoll, rcolv, 4 },
     { "render-zoom", rzooml, rzoomv, 4 },
-    { "render-rate", rratel, rratev, 4 },
+    { "render-rate", rratel, rratev, 5 },
+    { "render-sound", rsndl, rsndv, 3 },
+    { "render-scale", rscal, rscav, 2 },
+    { "render-encrypt", rencl, rencv, 4 },
     { "cookies", cookl, cookv, 2 },
     { "cache", cachel, cachev, 5 },
     { "font-min-size", minl, minv, 5 },
@@ -179,6 +190,7 @@ static void on_check(struct zt_w *w)
     *ival(c->key) = w->value != 0;
     store(c->key);
 }
+static void rs_read(void);
 static void on_seg(struct zt_w *w)
 {
     struct ctl *c = w->user;
@@ -186,6 +198,7 @@ static void on_seg(struct zt_w *w)
     if (g && w->value >= 0 && w->value < g->n) {
         *ival(c->key) = g->vals[w->value];
         store(c->key);
+        if (!strcmp(c->key, "render-encrypt")) rs_read();     /* (D124: the list's first line says what it leaves) */
     }
 }
 /* a field's text taken (Return, or the window closing) -> 1 kept, 0 refused (said) */
@@ -675,9 +688,15 @@ static void rs_read(void)
     nrs = zset_servers(rs, ZSRV_MAX, &rs_open);
     if (nrs < 0) nrs = 0;
     if (rs_sel >= nrs) rs_sel = nrs - 1;
-    /* (the list's first line says plainly that nothing is encrypted yet, the partner's condition, 2026-12-20) */
-    snprintf(rs_text, sizeof rs_text, rs_open ? "The list can be read by others: Add or Remove makes it private" :
-             "Not encrypted yet: what you type, passwords too, crosses your home network in the clear");
+    /* (the list's first line says plainly what crosses the network in the clear, the partner's condition, 2026-12-20;
+     * D124: by the setting render-encrypt) */
+    static const char *const enc[] = {
+        "Encrypted; pictures, sound and files too on a fast Amiga, not a 68020/030 (Encryption: Auto)",
+        "Not encrypted: what you type, passwords too, crosses your network in the clear (Encryption: Off)",
+        "Encrypted, but the pages' pictures, sound and files' bytes are clear (Encryption: Private)",
+        "Everything encrypted, pictures and sound too: slower on a 68020/030 (Encryption: All)" };
+    snprintf(rs_text, sizeof rs_text, "%s", rs_open ? "The list can be read by others: Add or Remove makes it private" :
+             enc[S.render_encrypt >= 0 && S.render_encrypt < 4 ? S.render_encrypt : 0]);
     if (rs_list) zt_draw(rs_list);
 }
 static void rs_paint(struct zt_w *w, int x, int y, int ww, int hh)
@@ -865,6 +884,12 @@ static struct zt_w *page_rendering(void)
     segment(r, 5, "render-colours");
     zt_add(r, zt_label("Updates a s"));
     segment(r, 5, "render-rate");
+    r = row(p, "Picture");                      /* (D124) */
+    segment(r, 5, "render-scale");
+    zt_add(r, zt_label("Sound"));
+    segment(r, 5, "render-sound");
+    r = row(p, "Encryption");
+    segment(r, 5, "render-encrypt");
     return p;
 }
 

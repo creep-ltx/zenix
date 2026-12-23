@@ -36,7 +36,8 @@ int main(int argc, char **argv)
     check(!d.javascript && d.https_first && !d.download_ask && d.popups && d.referer && !d.cookies_session &&
           d.pictures && d.animations && !d.adverts_block && d.logins_save && d.logins_fill_auto, "the yes/no defaults");
     check(d.render == ZR_NATIVE && d.render_pick == 0 && d.render_colours == 0 && d.render_dither && d.render_zoom == 100 &&
-          d.render_rate == 5 && d.render_typing == 0, "(D119) the rendering defaults");
+          d.render_rate == 25 && d.render_typing == 0 && d.render_sound == 1 && d.render_volume == 64 &&
+          d.render_scale == 1 && d.render_encrypt == 0, "(D119, D124) the rendering defaults");
     {
         struct zset t = d;
         char v[16];

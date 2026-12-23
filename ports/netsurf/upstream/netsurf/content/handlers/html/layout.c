@@ -4620,6 +4620,29 @@ static bool layout_inline_container(struct box *inline_container, int width,
 	inline_container->width = maxwidth;
 	inline_container->height = y;
 
+	/* (patch 0042) CSS 2.1 9.4.2: lines of nothing but empty inline
+	 * boxes (no text, no margins, padding or borders, no replaced
+	 * content such as an image or a form field: the halves of an <a>
+	 * split around a block, as Hacker News's vote arrow) are zero
+	 * height. */
+	if (!has_text_children) {
+		bool empty = inline_container->children != NULL;
+		for (c = inline_container->children; c && empty; c = c->next) {
+			int k;
+			if ((c->type != BOX_INLINE && c->type != BOX_INLINE_END) ||
+					lh__box_is_object(c) || c->gadget) {
+				empty = false;
+				break;
+			}
+			for (k = 0; k < 4; k++)
+				if (c->margin[k] || c->padding[k] ||
+						(c->border && c->border[k].width))
+					empty = false;
+		}
+		if (empty)
+			inline_container->height = 0;
+	}
+
 	return true;
 }
 

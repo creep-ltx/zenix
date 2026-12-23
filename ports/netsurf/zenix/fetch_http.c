@@ -141,6 +141,26 @@ static void pool_put(struct conn *c)
     c->rfd = c->wfd = c->pid = -1;
 }
 
+/* (2026-12-22) the main loop's once a second, fetches or not: ended tlspipes collected and idle connections past
+ * IDLE_KEEP closed. Only hf_poll did it, which NetSurf calls while fetches run: after a page's last fetch, its
+ * connections' tlspipes stayed in the process table as zombies (four after a few pages on the PiStorm; with Zenix's
+ * 32 processes, other programs could no longer start: "resource temporarily unavailable") */
+void zfetch_idle(void)
+{
+    static time_t last;
+    time_t t = time(0);
+    if (t == last)
+        return;
+    last = t;
+    for (int i = 0; i < npool; )
+        if ((unsigned long)t - pool[i].since > IDLE_KEEP) {
+            conn_close(&pool[i]);
+            pool[i] = pool[--npool];
+        } else
+            i++;
+    reap();
+}
+
 static int pool_take(struct conn *c)
 {
     unsigned long t = (unsigned long)time(0);

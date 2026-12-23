@@ -65,28 +65,57 @@ func runPing(addr string) int {
 	return 0
 }
 
+// clientOpts: what D124 added to the test client
+type clientOpts struct {
+	seal     string // "", "private", "all"
+	scale    int
+	download string // the folder downloads go to
+	upload   string // the file a page's field (or a drop) gets
+	sound    int    // 1 8-bit, 2 ADPCM
+	rate     int    // C_HELLO's update rate
+	moving   bool   // the page never settles (an animation): the steps begin after 3 s
+}
+
 type tclient struct {
-	c       net.Conn
-	br      *bufio.Reader
-	pic     *picture
-	pens    []uint32
-	links   []tlink
-	fields  []tfield
-	url     string
-	title   string
-	flags   int
-	frames  int
-	bytes   int
-	fbytes  []int
-	copies  int
-	rects   int
-	fills   int
-	inFrame bool
-	fb      int
-	status  string
-	errors  []string
-	dialogs []string
-	lastEnd time.Time
+	co        clientOpts
+	sealOut   *sealer
+	sealIn    *sealer
+	seal      int
+	scale     int
+	dlFiles   map[uint32]*os.File
+	dlNames   map[uint32]string
+	dlDone    []map[string]any
+	clip      []string
+	asks      int
+	sound     int // S_SOUND's state
+	soundW    string
+	pieces    int
+	pcm       []int16 // the first second of sound decoded (the tests' frequency)
+	audioAt   []uint32
+	adpcm     [2]adpcmState
+	frameAt   []uint32
+	lastFrame uint32
+	c         net.Conn
+	br        *bufio.Reader
+	pic       *picture
+	pens      []uint32
+	links     []tlink
+	fields    []tfield
+	url       string
+	title     string
+	flags     int
+	frames    int
+	bytes     int
+	fbytes    []int
+	copies    int
+	rects     int
+	fills     int
+	inFrame   bool
+	fb        int
+	status    string
+	errors    []string
+	dialogs   []string
+	lastEnd   time.Time
 }
 
 type tlink struct {
@@ -99,6 +128,9 @@ type tfield struct {
 }
 
 func (t *tclient) send(b []byte) error {
+	if t.sealOut != nil && sealedType(t.seal, b[4]) {
+		b = t.sealOut.seal(b)
+	}
 	_, err := t.c.Write(b)
 	return err
 }
@@ -122,6 +154,17 @@ func (t *tclient) pump(d time.Duration, done func() bool) error {
 			}
 			return err
 		}
+		if typ&sealedBit != 0 {
+			if t.sealIn == nil {
+				return errors.New("a sealed message in an unsealed session")
+			}
+			if p, err = t.sealIn.open(typ, p); err != nil {
+				return err
+			}
+			typ &^= sealedBit
+		} else if t.sealIn != nil && sealedType(t.seal, typ) {
+			return fmt.Errorf("an unsealed message (type %d) where a sealed one was due", typ)
+		}
 		if err := t.handle(typ, p); err != nil {
 			return err
 		}
@@ -143,6 +186,11 @@ func (t *tclient) handle(typ byte, p []byte) error {
 			t.pic = newPicture(w, h)
 		}
 		t.inFrame, t.fb = true, n
+		r.take(16)
+		if len(r.b) >= 5 {
+			t.frameAt = append(t.frameAt, r.u32())
+			t.scale = r.u8()
+		}
 	case S_FILL:
 		x, y, w, h := r.s16(), r.s16(), r.u16(), r.u16()
 		c := r.take(3)
@@ -178,7 +226,7 @@ func (t *tclient) handle(typ byte, p []byte) error {
 	case S_PIXELS:
 		x, y, w, h := r.s16(), r.s16(), r.u16(), r.u16()
 		coding := r.u8()
-		r.u8()
+		sc := max(1, r.u8())
 		nc := r.u16()
 		pal := make([]uint32, nc)
 		for i := range pal {
@@ -196,6 +244,11 @@ func (t *tclient) handle(typ byte, p []byte) error {
 		if err := t.check(x, y, w, h); err != nil {
 			return err
 		}
+		if w%sc != 0 || h%sc != 0 {
+			return errors.New("a scaled rectangle not a whole number of pixels")
+		}
+		x0, y0 := x, y
+		w, h = w/sc, h/sc
 		var idx []byte
 		if coding == 1 || coding == 2 {
 			var ok bool
@@ -213,18 +266,19 @@ func (t *tclient) handle(typ byte, p []byte) error {
 			}
 			idx = data
 		}
-		for yy := 0; yy < h; yy++ {
-			for xx := 0; xx < w; xx++ {
-				k := int(idx[yy*w+xx])
+		for yy := 0; yy < h*sc; yy++ {
+			for xx := 0; xx < w*sc; xx++ {
+				k := int(idx[yy/sc*w+xx/sc])
 				if k >= len(pal) {
 					return errors.New("a colour past the palette")
 				}
-				t.pic.px[(y+yy)*t.pic.w+x+xx] = pal[k]
+				t.pic.px[(y0+yy)*t.pic.w+x0+xx] = pal[k]
 			}
 		}
 		t.rects++
 	case S_END:
 		id := r.u32()
+		t.lastFrame = id
 		t.inFrame = false
 		t.frames++
 		t.fbytes = append(t.fbytes, t.fb)
@@ -262,8 +316,149 @@ func (t *tclient) handle(typ byte, p []byte) error {
 		t.dialogs = append(t.dialogs, r.text())
 	case S_BYE:
 		return errors.New("the server said goodbye: " + r.text())
+	default:
+		return t.handleD124(typ, r)
 	}
 	return r.err()
+}
+
+func (t *tclient) handleD124(typ byte, r *msgReader) error {
+	switch typ {
+	case S_DLBEGIN:
+		id := r.u32()
+		r.u32()
+		r.u32()
+		name := cleanName(r.text())
+		if t.co.download == "" {
+			m := newMsg(C_DLSTOP)
+			m.u32(id)
+			return t.send(m.done())
+		}
+		f, err := os.Create(t.co.download + "/" + name)
+		if err != nil {
+			return err
+		}
+		if t.dlFiles == nil {
+			t.dlFiles, t.dlNames = map[uint32]*os.File{}, map[uint32]string{}
+		}
+		t.dlFiles[id], t.dlNames[id] = f, name
+	case S_DLDATA:
+		id := r.u32()
+		f := t.dlFiles[id]
+		if f == nil {
+			return nil
+		}
+		if _, err := f.Write(r.b); err != nil {
+			return err
+		}
+		fi, _ := f.Stat()
+		m := newMsg(C_DLACK)
+		m.u32(id)
+		m.u32(uint32(fi.Size()))
+		return t.send(m.done())
+	case S_DLEND:
+		id, code, hi, lo := r.u32(), r.u8(), r.u32(), r.u32()
+		why := r.text()
+		if f := t.dlFiles[id]; f != nil {
+			f.Close()
+			delete(t.dlFiles, id)
+		}
+		t.dlDone = append(t.dlDone, map[string]any{"name": t.dlNames[id], "code": code, "bytes": int64(hi)<<32 | int64(lo), "why": why})
+	case S_FILEASK:
+		id := r.u32()
+		t.asks++
+		if t.co.upload == "" {
+			m := newMsg(C_UPBEGIN)
+			m.u32(id)
+			m.u8(1)
+			m.s16(0)
+			m.s16(0)
+			m.u8(0)
+			return t.send(m.done())
+		}
+		return t.uploadFile(id, 1, 0, 0)
+	case S_CLIP:
+		t.clip = append(t.clip, r.text())
+	case S_SOUND:
+		t.sound = r.u8()
+		t.soundW = r.text()
+	case S_AUDIO:
+		at, coding, ch, _, frames := r.u32(), r.u8(), r.u8(), r.u16(), r.u16()
+		t.pieces++
+		t.audioAt = append(t.audioAt, at)
+		var pcm []int16
+		if coding == 1 {
+			for c := 0; c < ch; c++ {
+				t.adpcm[c].pred = int16(r.s16())
+				t.adpcm[c].index = uint8(min(88, r.u8()))
+				r.u8()
+			}
+			pcm = adpcmDecode(r.b, frames*ch, ch, &t.adpcm)
+		} else {
+			for _, b := range r.b {
+				pcm = append(pcm, int16(int8(b))<<8)
+			}
+		}
+		if len(t.pcm) < 2*11025*2 {
+			t.pcm = append(t.pcm, pcm...)
+		}
+	}
+	return r.err()
+}
+
+// uploadFile sends -upload's file: to a page's field (kind 1) or dropped at x, y (kind 2)
+func (t *tclient) uploadFile(id uint32, kind, x, y int) error {
+	b, err := os.ReadFile(t.co.upload)
+	if err != nil {
+		return err
+	}
+	m := newMsg(C_UPBEGIN)
+	m.u32(id)
+	m.u8(kind)
+	m.s16(x)
+	m.s16(y)
+	m.u8(1)
+	t.send(m.done())
+	f := newMsg(C_UPFILE)
+	f.u32(0)
+	f.u32(uint32(len(b)))
+	f.text(filepathBase(t.co.upload))
+	t.send(f.done())
+	for o := 0; o < len(b); o += 16 << 10 {
+		d := newMsg(C_UPDATA)
+		d.bytes(b[o:min(len(b), o+16<<10)])
+		if err := t.send(d.done()); err != nil {
+			return err
+		}
+	}
+	e := newMsg(C_UPEND)
+	e.u8(1)
+	return t.send(e.done())
+}
+
+func filepathBase(p string) string {
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// toneHz: the main frequency of the sound received (zero crossings of the left channel, stereo)
+func (t *tclient) toneHz() float64 {
+	if len(t.pcm) < 4000 {
+		return 0
+	}
+	n, cross := 0, 0
+	prev := t.pcm[0]
+	for i := 2; i < len(t.pcm); i += 2 {
+		v := t.pcm[i]
+		if (prev < 0) != (v < 0) {
+			cross++
+		}
+		prev = v
+		n++
+	}
+	return float64(cross) / 2 / (float64(n) / 11025)
 }
 
 func (t *tclient) check(x, y, w, h int) error {
@@ -297,7 +492,7 @@ func testPens(n int) []uint32 {
 	return p
 }
 
-func runClient(addr, token, url, out, size, script string, pens int, jsonOut bool, ref string) int {
+func runClient(addr, token, url, out, size, script string, pens int, jsonOut bool, ref string, co clientOpts) int {
 	fail := func(f string, a ...any) int {
 		fmt.Fprintf(os.Stderr, "zenith-render: "+f+"\n", a...)
 		return 1
@@ -311,7 +506,7 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 		return fail("%s: %v", addr, err)
 	}
 	defer c.Close()
-	t := &tclient{c: c, br: bufio.NewReaderSize(c, 256<<10)}
+	t := &tclient{c: c, br: bufio.NewReaderSize(c, 256<<10), co: co, scale: 1}
 	c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	typ, p, err := readMsg(t.br, 4096)
 	if err != nil || typ != S_HELLO {
@@ -325,7 +520,14 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	m := newMsg(C_HELLO)
 	m.u32(magicClient)
 	m.u16(protoVersion)
-	m.u16(3)
+	hf := 3 | cfD124
+	switch co.seal {
+	case "private":
+		hf |= cfSealPriv
+	case "all":
+		hf |= cfSealAll
+	}
+	m.u16(hf)
 	m.bytes(proof(token, nonce))
 	m.u16(w)
 	m.u16(h)
@@ -344,10 +546,11 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	}
 	m.u32(32768)
 	m.u16(100)
-	m.u8(5)
+	m.u8(co.rate)
 	m.u8(optDither | optLinks | optFields | optLocal)
 	m.text("en")
 	m.text("zenith-render test client")
+	m.u8(max(1, co.scale))
 	t0 := time.Now()
 	t.send(m.done())
 	typ, p, err = readMsg(t.br, 4096)
@@ -362,13 +565,39 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	if typ != S_WELCOME {
 		return fail("the hello: message %d", typ)
 	}
+	{
+		r := &msgReader{b: p}
+		r.u32()
+		wf := r.u16()
+		if co.seal != "" && wf&(swSealPriv|swSealAll) == 0 {
+			return fail("the server did not seal the link")
+		}
+		if wf&(swSealPriv|swSealAll) != 0 {
+			t.seal = wf & (swSealPriv | swSealAll)
+			t.sealOut = &sealer{key: sealKey(token, 'C', nonce)}
+			t.sealIn = &sealer{key: sealKey(token, 'S', nonce)}
+		}
+	}
+	if co.sound > 0 {
+		sm := newMsg(C_SOUND)
+		sm.u8(1)
+		sm.u16(11025)
+		sm.u8(2)
+		sm.u8(co.sound - 1)
+		t.send(sm.done())
+	}
 	o := newMsg(C_OPEN)
 	o.text(url)
 	t.send(o.done())
 	res := map[string]any{}
-	if err := t.pump(60*time.Second, t.settled); err != nil {
+	first := 60 * time.Second
+	if co.moving {
+		first = 3 * time.Second
+	}
+	if err := t.pump(first, t.settled); err != nil {
 		return fail("%v", err)
 	}
+	f0, at0 := t.frames, len(t.frameAt)
 	res["first_ms"] = time.Since(t0).Milliseconds()
 	res["first_bytes"] = t.bytes
 	res["first_frames"] = t.frames
@@ -437,6 +666,67 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 				ms, _ := strconv.Atoi(f[1])
 				t.pump(time.Duration(ms)*time.Millisecond, nil)
 				continue
+			case "drop": // drop X Y: -upload's file dropped there
+				x, _ := strconv.Atoi(f[1])
+				y, _ := strconv.Atoi(f[2])
+				if err := t.uploadFile(0, 2, x, y); err != nil {
+					step["error"] = err.Error()
+				}
+			case "copy", "cut":
+				cm := newMsg(C_CLIP)
+				cm.u8(map[string]int{"copy": 1, "cut": 3}[f[0]])
+				t.send(cm.done())
+				n0 := len(t.clip)
+				t.pump(5*time.Second, func() bool { return len(t.clip) > n0 })
+				if len(t.clip) > n0 {
+					step["clip"] = t.clip[len(t.clip)-1]
+				}
+				steps = append(steps, step)
+				continue
+			case "clickfield": // clickfield N: a click in the Nth field of the map
+				i, _ := strconv.Atoi(f[1])
+				if i >= len(t.fields) {
+					step["error"] = "no such field"
+					break
+				}
+				fd := t.fields[i]
+				for _, k := range []int{2, 3} {
+					pm := newMsg(C_POINTER)
+					pm.u8(k)
+					pm.u8(0)
+					pm.u16(0)
+					pm.s16(fd.x + fd.w/2)
+					pm.s16(fd.y + fd.h/2)
+					t.send(pm.done())
+				}
+			case "paste": // paste TEXT
+				cm := newMsg(C_CLIP)
+				cm.u8(2)
+				cm.text(strings.Join(f[1:], " "))
+				t.send(cm.done())
+			case "keys": // keys CODE...: each pressed and released (C_KEYEV), a code a character or 0x10000+n
+				for _, k := range f[1:] {
+					v, err := strconv.ParseUint(k, 0, 32)
+					if err != nil {
+						v = uint64([]rune(k)[0])
+					}
+					for _, op := range []int{1, 2} {
+						km := newMsg(C_KEYEV)
+						km.u8(op)
+						km.u32(uint32(v))
+						km.u16(0)
+						t.send(km.done())
+					}
+				}
+			case "scale": // scale N: C_SCALE
+				v, _ := strconv.Atoi(f[1])
+				sm := newMsg(C_SCALE)
+				sm.u8(v)
+				t.send(sm.done())
+			case "dlwait": // dlwait N: until N downloads ended (at most 60 s)
+				k, _ := strconv.Atoi(f[1])
+				t.pump(60*time.Second, func() bool { return len(t.dlDone) >= k })
+				continue
 			case "png":
 				t.writePNG(f[1])
 				continue
@@ -454,6 +744,7 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 			step["frames"] = t.frames - fr0
 			step["url"] = t.url
 			step["url_changed"] = t.url != url0
+			step["title"] = t.title
 			var vals []string
 			for _, fd := range t.fields {
 				vals = append(vals, fd.value)
@@ -472,20 +763,57 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	res["fields"] = len(t.fields)
 	res["errors"] = t.errors
 	res["frame_bytes"] = t.fbytes
+	res["downloads"] = t.dlDone
+	var lm, fm [][]any
+	for _, l := range t.links {
+		lm = append(lm, []any{l.x, l.y, l.w, l.h, l.url})
+	}
+	for _, f := range t.fields {
+		fm = append(fm, []any{f.id, f.x, f.y, f.w, f.h, f.kind})
+	}
+	res["linkmap"], res["fieldmap"] = lm, fm
+	res["asks"] = t.asks
+	res["sound"] = t.sound
+	res["sound_why"] = t.soundW
+	res["sound_pieces"] = t.pieces
+	res["tone_hz"] = t.toneHz()
+	res["sealed"] = t.seal
+	res["scale"] = t.scale
+	if n := len(t.frameAt) - at0; n > 1 { // (the pictures' pace while the page moves, after the first view)
+		res["frames_per_s"] = float64(n-1) * 1000 / float64(t.frameAt[len(t.frameAt)-1]-t.frameAt[at0]+1)
+		res["frames_after_first"] = t.frames - f0
+	}
 	if out != "" && t.pic != nil {
 		if err := t.writePNG(out); err != nil {
 			return fail("%s: %v", out, err)
 		}
 	}
-	if ref != "" && t.pic != nil {
-		bad, tiles, err := comparePNG(t.pic, ref, 48)
+	cmp := t.pic
+	if t.scale > 1 && cmp != nil { // (the server's pictures are 1/scale: compare its pixels)
+		sc := t.scale
+		cmp = newPicture(t.pic.w/sc, t.pic.h/sc)
+		for y := 0; y < cmp.h; y++ {
+			for x := 0; x < cmp.w; x++ {
+				cmp.px[y*cmp.w+x] = t.pic.px[y*sc*t.pic.w+x*sc]
+			}
+		}
+	}
+	if ref != "" && cmp != nil {
+		bad, tiles, err := comparePNG(cmp, ref, 48)
 		if err != nil {
 			return fail("%s: %v", ref, err)
 		}
 		res["ref_bad"] = bad     // pixels more than a palette's rounding away from Firefox's
 		res["ref_tiles"] = tiles // tiles holding them
-		if sh := strings.TrimSuffix(ref, "-last.png") + "-shown.png"; sh != ref {
-			if bad, tiles, err := comparePNG(t.pic, sh, 0); err == nil {
+		if exact, _, err := comparePNG(cmp, ref, 2); err == nil {
+			res["ref_off2"] = exact // (D124) pixels more than 2 levels off: a page without photos has none
+		}
+		sh := strings.TrimSuffix(ref, "-last.png") + "-shown.png"
+		if t.lastFrame > 0 { // (the frame this client drew last: a moving page's newest may be on its way)
+			sh = strings.TrimSuffix(ref, "-last.png") + fmt.Sprintf("-frame%d-shown.png", t.lastFrame)
+		}
+		if sh != ref {
+			if bad, tiles, err := comparePNG(cmp, sh, 0); err == nil {
 				res["shown_bad"] = bad // pixels not what the server says the client shows: stale or wrong
 				res["shown_tiles"] = tiles
 			}

@@ -49,9 +49,9 @@ DESCRIPTION
     Rendering (D119) where pages are drawn: On this Amiga, Listed sites
               or Every site on a render server, and the zoom there (50
               to 150 per cent); the render servers (a list of two rows
-              under a line saying plainly that nothing is encrypted
-              yet: what is typed, passwords too, crosses the home
-              network in the clear; Up and Down move, Del removes): a
+              under a line saying plainly what crosses the network in
+              the clear with the Encryption chosen; Up and Down move,
+              Del removes): a
               name, the server's address (HOST or HOST:PORT) and its
               token typed into the three fields and Add (the token
               shown as stars), Remove, Up (the list's order), Test (each
@@ -60,7 +60,11 @@ DESCRIPTION
               order, Dither photos, Every key to the page (else a text
               field is typed here and sent whole); the colours (Auto,
               16, 64, 256: fewer, fewer bytes) and the updates a second
-              while a page moves (only after input, 2, 5 or 10). The
+              while a page moves (only after input, 2, 5, 10 or 25);
+              (D124) the picture Full or Half (a quarter of the pixels,
+              faster for a moving page), the page's Sound (Off, 8-bit or
+              ADPCM: a quarter of the bytes), the Encryption (Auto,
+              Off, Private: all but the pictures and sound, All). The
               sites are added and removed in the browser (Page, "Always
               render this site externally").
 

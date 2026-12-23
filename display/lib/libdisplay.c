@@ -236,19 +236,28 @@ int dpy_font(int font, struct dpyfont *f)
     }
     return r;
 }
+/* the server's range for an order's place (win.c s16ok): a text's pieces outside it are not sent (a long line of an
+ * editor scrolled sideways, or running far past the window's right: found on the PiStorm 2026-12-22, where one such
+ * piece made the server refuse the rest of the batch and most of a window stayed undrawn) */
+#define TEXT_XMIN (-2048)
+#define TEXT_XMAX 4095
 void dpy_textf(int win, const struct dpyfont *f, int x, int y, int fg, int bg, int attr, const char *s, int n)
 {
     while (n > 0) {
-        int k = n > 200 ? 200 : n;      /* an order is at most 255 words */
+        if (x > TEXT_XMAX)              /* (the server refuses a place past its range, and every order after it) */
+            return;
+        int k = n > (x < TEXT_XMIN ? 16 : 200) ? (x < TEXT_XMIN ? 16 : 200) : n;  /* an order: at most 255 words */
         if (k < n)                      /* never inside a UTF-8 character */
             while (k > 1 && ((unsigned char)s[k] & 0xC0) == 0x80)
                 k--;
-        unsigned short *o = order(win, O_TEXT, (unsigned)(7 + (k + 1) / 2));
-        if (!o)
-            return;
-        o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)(f ? f->id : 0);
-        o[3] = (unsigned short)(fg | bg << 8); o[4] = (unsigned short)attr; o[5] = (unsigned short)k;
-        memcpy(&o[6], s, (u32)k);
+        if (x >= TEXT_XMIN) {           /* (far left of any window: only its width counted, in short steps) */
+            unsigned short *o = order(win, O_TEXT, (unsigned)(7 + (k + 1) / 2));
+            if (!o)
+                return;
+            o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)(f ? f->id : 0);
+            o[3] = (unsigned short)(fg | bg << 8); o[4] = (unsigned short)attr; o[5] = (unsigned short)k;
+            memcpy(&o[6], s, (u32)k);
+        }
         x += dpy_textw(f, s, k);
         s += k;
         n -= k;
@@ -312,17 +321,21 @@ void dpy_rfill(int win, int x, int y, int w, int h, unsigned argb)
 void dpy_rtext(int win, const struct dpyfont *f, int x, int y, unsigned fg, unsigned bg, int attr, const char *s, int n)
 {
     while (n > 0) {
-        int k = n > 200 ? 200 : n;      /* an order is at most 255 words */
+        if (x > TEXT_XMAX)              /* (as dpy_textf: past the server's range nothing more is sent) */
+            return;
+        int k = n > (x < TEXT_XMIN ? 16 : 200) ? (x < TEXT_XMIN ? 16 : 200) : n;  /* an order: at most 255 words */
         if (k < n)
             while (k > 1 && ((unsigned char)s[k] & 0xC0) == 0x80)
                 k--;
-        unsigned short *o = order(win, O_RTEXT, (unsigned)(10 + (k + 1) / 2));
-        if (!o)
-            return;
-        o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)(f ? f->id : 0);
-        o[3] = (unsigned short)(fg >> 16); o[4] = (unsigned short)fg; o[5] = (unsigned short)(bg >> 16);
-        o[6] = (unsigned short)bg; o[7] = (unsigned short)attr; o[8] = (unsigned short)k;
-        memcpy(&o[9], s, (u32)k);
+        if (x >= TEXT_XMIN) {
+            unsigned short *o = order(win, O_RTEXT, (unsigned)(10 + (k + 1) / 2));
+            if (!o)
+                return;
+            o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)(f ? f->id : 0);
+            o[3] = (unsigned short)(fg >> 16); o[4] = (unsigned short)fg; o[5] = (unsigned short)(bg >> 16);
+            o[6] = (unsigned short)bg; o[7] = (unsigned short)attr; o[8] = (unsigned short)k;
+            memcpy(&o[9], s, (u32)k);
+        }
         if (k < n)                      /* the next piece's place: a smooth font's widths past 255 are the server's */
             x += f && (f->flags & DPYFF_SMOOTH) ? dpy_rtextw(f->id, s, k) : dpy_textw(f, s, k);
         s += k;

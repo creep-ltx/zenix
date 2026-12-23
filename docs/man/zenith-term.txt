@@ -97,12 +97,15 @@ FILES
                   term-palette, term-cursor, term-select, term-font
 
 NOTES
-    The grids are at most 128 columns wide (the console's parser's limit),
-    rows at most 100. Code points past U+FFFF are drawn as a box. No mouse
-    reporting to programs, no 256 or true colours (shown as the nearest
-    of the 16, as on the console), no bell's sound. The terminal type is
-    xterm-16color, as term's. A TrueType size not drawn before is made by
-    ttf2font(1) the first time (a few seconds on a 68020).
+    The grids are as wide as the screen holds in the font at the start
+    (a maximised window fills the screen), at most 252 columns (the
+    console's parser keeps a column in a byte); a smaller font later
+    shows no more columns than that. Rows at most 100. Code points past
+    U+FFFF are drawn as a box. No mouse reporting to programs, no 256 or
+    true colours (shown as the nearest of the 16, as on the console), no
+    bell's sound. The terminal type is xterm-16color, as term's. A
+    TrueType size not drawn before is made by ttf2font(1) the first time
+    (a few seconds on a 68020).
 
 EXAMPLES
     zenith-term -f topaz 8 -e telnet bbs.example.org

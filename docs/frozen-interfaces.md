@@ -1145,3 +1145,17 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `tab-style`, `scrollbar-style`, `title-height`, `title-align`, `gadgets`, `window-gadgets`, `scroll-arrows`),
   counted only while the theme NAME is read and over the same line without `[NAME]` in its file. A program built
   before it ignores the line.
+- **D124 (external rendering made fully usable, branch d124-remote-full, 2026-12-22; docs/d124-remote-full.md 7, 8,
+  11):** the render protocol stays version 1 and only grows: a viewer says `CF_D124` (16) in `C_HELLO`'s flags and the
+  server answers D124's messages (types 48-57 and 64-70) only then; a seal asked (256 private, 512 all) and a welcome
+  without it ends the session (never a silent downgrade); a sealed message has its type's top bit set, its payload is
+  RFC 8439's ChaCha20-Poly1305 with the 16-byte tag after it, the nonce 4 zero bytes and that direction's count of
+  sealed messages (64 bits, big-endian, from 0), the associated data the 5-byte header, the keys HMAC-SHA256(token,
+  "zenith-render seal C" or "S" and S_HELLO's 16-byte nonce); at "private" `S_FRAME`, `S_FILL`, `S_COPY`, `S_PIXELS`,
+  `S_END`, `S_AUDIO`, `S_DLDATA` and `C_UPDATA` go unsealed, at "all" nothing. `S_FRAME` grows at its end by `u32` time and `u8` scale,
+  `S_PIXELS`' second reserved byte is the scale (for a `CF_D124` viewer only). The settings lines `render-sound`
+  (`off pcm adpcm`), `render-volume` (0-64), `render-scale` (1-4), `render-encrypt` (`auto off private all`): an older
+  browser ignores them. libzt: the xflag `ZWX_OWN` 64 (a canvas the kit never fills), under `__zl_abi_9`.
+- **The RTG check (branch rtg-a1200-check, 2026-12-22; docs/d70-zenith.md section 31):** the kit's xflag `ZWX_ALL` 128
+  (a field's whole text chosen by Ctrl-A; Ctrl-A in a kit field chooses all, it no longer goes to the start); Zenix
+  patch 0042 (ports/netsurf/patches: empty line boxes zero height); zenith -v's line "zenith: menu closed".

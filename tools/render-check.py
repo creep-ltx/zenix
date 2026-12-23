@@ -6,6 +6,8 @@ rendering in FS-UAE (68020), the render server on the PC.
     render-check.py script HP           ztgallery's script (the desktop part); HP the test pages' port on the PC
     render-check.py serial              the serial console's script
     render-check.py sitescript URL      (RT_SITE) a big site externally, then natively; siteserial its console
+    render-check.py filesscript HP      (D124) downloads, a file field, the clipboard, keys, the demo at 1x and 2x;
+    render-check.py filesserial         its console
     render-check.py check OUT SERIAL SERVERLOG   the checks and the figures (an emulator's)
 """
 import os
@@ -16,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keycodes  # noqa: E402
 
 CTRL, SHIFT = 0x63, 0x60
+CPU = os.environ.get("RT_CPU", "68020")
 W, H = 1024, 640
 FRAME = (39, 48)                        # the first window's frame (browser-check.py's: the same window manager)
 PAGE = (6, 30)                          # the page's top left in the window: the toolbar as zenith-web's
@@ -125,6 +128,115 @@ def chipserial():
     s += send("/bin/ztgallery -s /root/rt/c.txt &") + ["wait shown.in 1500", "sleep 30", "shot chip"]
     s += ["wait ztgallery: end 1500", "sleep 8"] + mark(3, "sync") + ["sleep 2", "shot end"]
     print("\n".join(s))
+
+
+# (D124) remote/testdata/files.html's places (fixed by its style), in the page's pixels
+F_BIG = (30, 70)                        # the link big.bin
+F_FILE = (40, 122)                      # the file field's button
+F_TA = (100, 320)                       # the text area
+F_EMPTY = (500, 200)                    # the page where nothing takes the keys
+F_BG = (IN[0] + 500, IN[1] + 300)       # its background (fdfdf8)
+
+
+def filesscript(hp):
+    """(D124) the files page: the selection copied and pasted, keys to the page, a download, a file sent to the
+    page's field; then the demo page 40 s at scale 1 and 40 s at scale 2 (the frames a second, the sound)"""
+    url = "http://127.0.0.1:%s/files.html" % hp
+    demo = "http://127.0.0.1:%s/demo.html" % hp
+    normal, _ = keycodes.keymap("sv")
+    k = lambda ch: normal.index(ord(ch))
+    pg = lambda p: (PAGE[0] + p[0], PAGE[1] + p[1])
+    s = ["session", "sleep 1500"]
+    s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (url,))] + until(900, F_BG, "fdfdf8") + ["sleep 6000"]
+    s += key(k("c"), CTRL, 6000)                            # Ctrl+C: the sentence the page selected, to the clipboard
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_TA), "sleep 4000"]
+    s += key(k("v"), CTRL, 8000)                            # Ctrl+V: into the page's text area
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_EMPTY), "sleep 4000"]
+    s += key(k("a"), None, 2000) + key(k("b"), None, 6000)   # keys no action has: the page's
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_BIG), "sleep 60000"]     # the download
+    s += key(0x45, None, 4000) + key(0x45, None, 4000)      # Esc: the bar's "Saved" goes (the page back in its place;
+    #                                                          twice: the download may end just after the first)
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % pg(F_FILE), "sleep 6000"]     # the chooser
+    s += typ("/root/rt/up.txt\n") + ["sleep 15000"] + dump("file")
+    s += key(k("q"), CTRL, 5000)
+    s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (demo,)), "sleep 45000"] + dump("demo1")
+    s += key(k("q"), CTRL, 5000)
+    s += ["run /bin/sh /root/rt/scale2.sh", "sleep 45000"] + dump("demo2")
+    s += key(k("q"), CTRL, 5000)
+    s += ["run /bin/sh /root/rt/adpcm.sh", "sleep 45000"]   # (scale 2 and the sound in ADPCM: a quarter of its bytes)
+    s += key(k("q"), CTRL, 5000)
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(ticks(s)))
+
+
+def filesserial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("cp /root/rt/settings-f /root/.config/zenith-web/settings")
+    s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/f.txt" % (W, H)) + ["wait zenith: leaving 6000", "sleep 8"]
+    s += mark(4, "sha256sum /root/Downloads/big.bin; ls -l /root/Downloads")
+    s += mark(5, "sync")
+    s += ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def files_checks(out, log, srv, sha):
+    """(D124) the files boot's checks and figures"""
+    m = re.search(r"zenith-web-remote: welcome: session \d+, D124 1, sealed (\d)", log)
+    check(bool(m) and m.group(1) in ("1", "2"), "D124's messages on, the link sealed (%s)" %
+          ({"1": "private: the pictures and sound in the clear", "2": "all"}.get(m.group(1), "?") if m else "?"))
+    m = re.search(r"the seal runs at (\d+) KB/s here", log)
+    if m:
+        print("FIGURES the seal (ChaCha20-Poly1305) on the emulated %s: %s KB/s" % (CPU, m.group(1)))
+    check(re.search(r"session \d+: .*sealed [12]", srv) is not None, "the server sealed the session")
+    check("clipboard: 32 bytes from the page" in log, "Ctrl+C: the page's selection on the Amiga's clipboard")
+    check('"pasted:Copy this sentence to the Amiga."' in log, "Ctrl+V: the clipboard pasted into the page")
+    check('"keys:a b"' in log, "keys no action has reached the page (a, b)")
+    check(re.search(r"download done /root/Downloads/big\.bin: 524288 bytes", log) is not None,
+          "the download written to /root/Downloads (512 KB)")
+    check(sha in log, "the download's bytes are the PC's (sha256)")
+    check("upload: done" in log and re.search(r'"file:up\.txt:\d+:\d+"', log) is not None,
+          "a file chosen on the Amiga reached the page's file field")
+    # the files page against Firefox's own last picture: the background and the text exact (D124: a palette of more
+    # than 256 colours once made whole tiles a shade off; a few anti-aliased edges may stay)
+    try:
+        from PIL import Image
+        ses = int(re.search(r"zenith-web-remote: welcome: session (\d+)", log).group(1))
+        m = re.search(r"ztgallery: click inside (\d+) (\d+)", log)
+        ix, iy = int(m.group(1)) + PAGE[0], int(m.group(2)) + PAGE[1]
+        ff = Image.open(os.path.join(out, "ff", "session%d-last.png" % ses)).convert("RGB")
+        a = Image.open(os.path.join(out, "rt-file.png")).convert("RGB").crop((ix, iy, ix + ff.size[0], iy + ff.size[1]))
+        pa, pb = a.load(), ff.load()
+        off = sum(1 for y in range(ff.size[1]) for x in range(ff.size[0])
+                  if max(abs(pa[x, y][i] - pb[x, y][i]) for i in range(3)) > 2)
+        check(off < 1000, "the files page is Firefox's own picture but for a few edges (%d pixels off by more than 2)" % off)
+    except Exception as e:
+        check(False, "the files page against Firefox's picture: %s" % e)
+    runs = re.findall(r"zenith-web-remote: received (\d+) bytes; shown (\d+) frames in (\d+) ms", log)
+    snd = re.findall(r"zenith-web-remote: sound: (\d+) pieces, (\d+) bytes dropped late, (\d+) waits", log)
+    sessions = [int(x) for x in re.findall(r"zenith-web-remote: welcome: session (\d+)", log)]
+    if len(runs) >= 3:
+        for k, (name, (b, n, ms)) in enumerate(zip(("demo at scale 1", "demo at scale 2",
+                                                    "demo at scale 2, ADPCM sound"), runs[1:4])):
+            # the pace from the server's log: frames from 5 s to 35 s after the first (the screen dump at 45 s and the
+            # quit stall the viewer; the emulator runs at the PC's pace at stock speed)
+            fps = "?"
+            if len(sessions) > k + 1:
+                ts = [sum(int(v) * m for v, m in zip(t.split(":"), (3600, 60, 1))) for t in
+                      re.findall(r"(\d\d:\d\d:\d\d) session %d: frame \d+:" % sessions[k + 1], srv)]
+                if ts:
+                    w = [t for t in ts if ts[0] + 5 <= t < ts[0] + 35]
+                    fps = "%.2f" % (len(w) / 30.0)
+            print("FIGURES %s: %s pictures a second while it runs (frames 5-35 s), %s frames and %s bytes in all "
+                  "(FS-UAE, %s at stock speed, an emulator's)" % (name, fps, n, b, CPU))
+        check(int(runs[1][1]) >= 10 and int(runs[2][1]) >= 10, "the demo's pictures kept coming at both scales")
+    else:
+        check(False, "the demo's runs: %d" % len(runs))
+    check(len(snd) >= 3 and all(int(p) > 50 for p, _, _ in snd[-3:]), "the demo's sound reached sndd (%s)" %
+          ", ".join("%s pieces, %s bytes dropped" % (p, d) for p, d, _ in snd))
+    for m in re.findall(r"zenith-web-remote: sound after 30 s: (\d+) pieces, (\d+) bytes dropped late, (\d+) gaps", log):
+        print("FIGURES the sound's first 30 s (before the test's screen dump stalls the viewer): %s pieces, %s bytes "
+              "dropped, %s gaps in sndd" % m)
 
 
 def send(t):
@@ -246,6 +358,18 @@ def checks(out, serial_path, server_log):
     return fails
 
 
+def checks_main(out, serial_path, server_log):
+    """the D119 boot's checks, then (D124) the files boot's when it ran"""
+    if os.path.exists(serial_path):
+        checks(out, serial_path, server_log)
+    fl = os.path.join(out, "rf-serial-all.txt")
+    if os.path.exists(fl):
+        sha = open(os.path.join(out, "big.sha")).read().split()[0]
+        srv = open(server_log, errors="replace").read() if os.path.exists(server_log) else ""
+        files_checks(out, open(fl, errors="replace").read(), srv, sha)
+    return fails
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "script":
         script(sys.argv[2])
@@ -259,5 +383,9 @@ if __name__ == "__main__":
         sitescript(sys.argv[2])
     elif sys.argv[1] == "siteserial":
         siteserial()
+    elif sys.argv[1] == "filesscript":
+        filesscript(sys.argv[2])
+    elif sys.argv[1] == "filesserial":
+        filesserial()
     elif sys.argv[1] == "check":
-        sys.exit(1 if checks(sys.argv[2], sys.argv[3], sys.argv[4]) else 0)
+        sys.exit(1 if checks_main(sys.argv[2], sys.argv[3], sys.argv[4]) else 0)

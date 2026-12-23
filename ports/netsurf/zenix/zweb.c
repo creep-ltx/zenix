@@ -962,7 +962,12 @@ static void act(int a, const char *arg)
     case A_RELOAD: on_reload(0); break;
     case A_STOP: on_stop(0); zt_info(bar, 0, 0, 0, 0, 0); break;
     case A_HOME: open_url(nsoption_charp(homepage_url) ? nsoption_charp(homepage_url) : HOME, false); break;
-    case A_ADDRESS: focus(field); break;
+    case A_ADDRESS:                     /* (as Firefox's Ctrl-L: the address chosen whole, typing replaces it) */
+        focus(field);
+        field->xflags |= ZWX_ALL;
+        field->cur = field->len;
+        zt_draw(field);
+        break;
     case A_NEWTAB: open_url(nsoption_charp(homepage_url) ? nsoption_charp(homepage_url) : HOME, true); focus(field); break;
     case A_CLOSETAB: tab_close(cur); break;
     case A_NEXTTAB: tab_select((cur + 1) % nt); break;
@@ -1135,7 +1140,7 @@ static int hook(struct dpyev *e)
         typing_key(k, e->qual) && page_key(k, e))
         return 1;
     const struct kbind *b = keys_find(&K, k, 0);
-    if (!b || b->act == A_NONE)
+    if (!b || b->act == A_NONE || b->act >= A_SOUND)    /* (D124: those are external rendering's: the key as before) */
         return 0;
     act(b->act, b->arg);
     return 1;
@@ -1856,6 +1861,7 @@ int main(int argc, char **argv)
             field_typed = false;
             complete_look();
         }
+        zfetch_idle();
         low_memory();
         options_read();
         if (zjs_loaded())               /* (D120: only once the JavaScript part is in memory) */

@@ -766,6 +766,20 @@ static void draw_row(int y, u32 line, const char *t, int n, int r0, int r1, u32 
         while (k < r1 && t[k] != '\t' && lst[k] == lst[i] && ((s + (u32)k >= a && s + (u32)k < b) == sel) &&
                !(bar && fl && k > i && match_at(t, n, k)))
             k++;
+        while (i < k && (u8)t[i] < 0x80 && x + cpw((u8)t[i]) < 0) {  /* (scrolled sideways: what is left of the view) */
+            x += cpw((u8)t[i]);
+            px += cpw((u8)t[i]);
+            i++;
+        }
+        if (i == k)
+            continue;
+        int room = (W - x) / (cpw('i') > 0 ? cpw('i') : 1) + 2;    /* (a long line: only what the window shows; the
+                                         * rest of a 3,000-byte line was sent, past the server's range) */
+        if (k - i > room * 4) {
+            k = i + room * 4;
+            while (k > i + 1 && ((u8)t[k] & 0xC0) == 0x80)
+                k--;
+        }
         int ww = xat(t, i, k, 0);
         if (sel) zt_fill(win, x, y, ww, lh, C(ZC_SELECT));
         zt_text(win, ZF_MONO, x, ty, sel ? C(ZC_SELECT_TEXT) : style_col(lst[i]), (int)(sel ? C(ZC_SELECT) : bg),

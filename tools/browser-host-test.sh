@@ -204,6 +204,12 @@ check(bool(bot) and bot[0][1] > 600, "the bottom block below the first screen %s
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
+# patch 0042 (found on the PiStorm 2026-12-22, Hacker News): a cell whose <a> is split around a block (the vote arrow)
+# adds no empty lines, so the row stays the arrow's height and the title's line is level with the rank's
+ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/hnrow.html" 800 > "$T/hn.txt" 2>/dev/null
+r=$(awk "/^text .* '1\\.'$/{a=\$3} /^text .* 'Rank and title'$/{b=\$3} END{print a, b}" "$T/hn.txt")
+set -- $r; [ -n "$1" ] && [ -n "$2" ] && [ $(( $2 - $1 )) -le 2 ] && [ $(( $1 - $2 )) -le 2 ]
+check $? "a vote arrow's row: the rank and the title on one line (y $r)"
 # DESIGN D85: a page drawn after zenith-web's slimming (zslim.c: libcss's data, and the attributes and text nothing
 # reads, let go while the boxes are built and after; laid out again from the boxes at another width) is drawn exactly
 # as without it: every test page, and a copy of aminet.net's front page (fetched now, never kept; SKIP without network)

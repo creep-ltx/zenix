@@ -65,6 +65,12 @@ for shot, theme in (("day", "daylight"), ("her", "heritage"), ("und", "undercity
     check(all(n >= 8 for n in got.values()), "%s: the syntax colours on the screen %s" % (theme, got))
 m = re.search(r"zenith-edit: opened /root/ze/big.txt: (\d+) bytes, (\d+) lines, UTF-8, text, in (\d+) ms", log)
 check(m is not None and int(m.group(1)) > 2000000, "a 2 MB file opened: %s" % (m.group(0) if m else "-"))
+field = int([l.split()[1] for l in open("display/zt/themes/undercity/theme") if l.split()[:1] == ["field"]][0][1:], 16)
+for shot in ("long", "longend"):
+    px = card(shot)
+    n = sum(1 for v in px if v == field) if px else 0
+    check(px is not None and n > area // 2, "%s: a 2,977-byte line, the window drawn whole: %d pixels of the field's "
+          "colour (the window %d)" % (shot, n, area))
 check(re.search(r"zenith-edit: output: .*hello\.c:5:", log) is not None, "Build: tcc's error on line 5 in the output")
 check("zenith-edit: error: hello.c line 5" in log, "F8 went to the error's line")
 check(re.search(r"zenith-edit: output: \[build: ok", log) is not None, "built again after the line was taken out")

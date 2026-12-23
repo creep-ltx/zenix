@@ -905,8 +905,13 @@ static void draw_one(struct zt_w *w)
             do w->top++; while (w->top < w->cur && ((unsigned char)b[w->top] & 0xC0) == 0x80);
         }
         dpy_clip(id, x + pad, y, room + 1, H);
-        zt_text(id, ZF_UI, x + pad, text_y(ZF_UI, y, H), off ? t->col[ZC_DIM] : t->col[ZC_FIELD_TEXT], -1,
-                b + w->top, w->len - w->top);
+        if (!foc)                       /* (a choice ends with the focus) */
+            w->xflags &= (unsigned char)~ZWX_ALL;
+        int all = (w->xflags & ZWX_ALL) && w->len;
+        if (all)
+            zt_fill(id, x + pad, y + (H - zt_font[ZF_UI].height) / 2, cx, zt_font[ZF_UI].height, t->col[ZC_SELECT]);
+        zt_text(id, ZF_UI, x + pad, text_y(ZF_UI, y, H), off ? t->col[ZC_DIM] : all ? t->col[ZC_SELECT_TEXT] :
+                t->col[ZC_FIELD_TEXT], -1, b + w->top, w->len - w->top);
         if (foc)
             zt_fill(id, x + pad + cx, y + (H - zt_font[ZF_UI].height) / 2, (t->q + 1) / 2, zt_font[ZF_UI].height,
                     t->col[ZC_ACCENT]);
@@ -1119,12 +1124,40 @@ static void draw_part(struct zt_w *w, int o)
         for (struct zt_w *k = w->child; k; k = k->next)
             draw_part(k, o);
 }
+/* (D124) the window's canvas that draws all of itself (ZWX_OWN), shown: its rectangle -> 1 */
+static int own_canvas(const struct zt_w *w, short r[4])
+{
+    for (; w; w = w->next) {
+        if (w->flags & ZWF_HIDE)
+            continue;
+        if (w->kind == ZW_CANVAS && (w->xflags & ZWX_OWN)) {
+            r[0] = w->x, r[1] = w->y, r[2] = (short)(w->x + w->w), r[3] = (short)(w->y + w->h);
+            return 1;
+        }
+        if ((box_kind(w) || w->kind == ZW_TABS) && own_canvas(w->child, r))
+            return 1;
+    }
+    return 0;
+}
+static void bg_fill(int x, int y, int w, int h)
+{
+    if (w > 0 && h > 0 && !zt_bg_draw(dz->id, ZTBG_WINDOW, 0, 0, dz->w, dz->h, x, y, w, h))
+        zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+}
 static void rect_draw(int x, int y, int w, int h)
 {
     dr0[0] = (short)x, dr0[1] = (short)y, dr0[2] = (short)(x + w), dr0[3] = (short)(y + h);
     memcpy(zt__clip, dr0, sizeof dr0);  /* (D72 6: rows outside it are skipped) */
-    if (!zt_bg_draw(dz->id, ZTBG_WINDOW, 0, 0, dz->w, dz->h, x, y, w, h))
-        zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+    short c[4];
+    if (own_canvas(dz->root, c) && c[0] < x + w && c[2] > x && c[1] < y + h && c[3] > y) {
+        int cx0 = c[0] > x ? c[0] : x, cy0 = c[1] > y ? c[1] : y;         /* (D124: around the canvas only) */
+        int cx1 = c[2] < x + w ? c[2] : x + w, cy1 = c[3] < y + h ? c[3] : y + h;
+        bg_fill(x, y, w, cy0 - y);
+        bg_fill(x, cy1, w, y + h - cy1);
+        bg_fill(x, cy0, cx0 - x, cy1 - cy0);
+        bg_fill(cx1, cy0, x + w - cx1, cy1 - cy0);
+    } else
+        bg_fill(x, y, w, h);
     draw_part(dz->root, outset());
     zt__clip[2] = 0;
 }
@@ -1625,6 +1658,7 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         break;
     }
     case ZW_FIELD:
+        w->xflags &= (unsigned char)~ZWX_ALL;
         w->cur = (unsigned short)field_at(w, x);
         zt_draw(w);
         z->press = 0;
@@ -1686,9 +1720,29 @@ static int field_key(struct zt_w *w, int k, const struct dpyev *e)
         zt_draw(w);
         return 1;
     }
+    if (k == 1) {                       /* Ctrl-A: the whole text chosen, as a modern field (Shift-Left: the start) */
+        w->xflags |= ZWX_ALL;
+        w->cur = w->len;
+        zt_draw(w);
+        return 1;
+    }
+    if (w->xflags & ZWX_ALL) {          /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        int ch0 = (unsigned char)e->ch[0];
+        if (k == 8 || k == 127 || (ch0 >= 0x20 && ch0 != 0x7F && k != 13)) {
+            w->len = w->cur = 0;
+            w->top = 0;
+            w->buf[0] = 0;
+            c = 0;
+            if (k == 8 || k == 127) {
+                zt_draw(w);
+                return 1;
+            }
+        }
+    }
     if (k == ZK_LEFT || k == 2) { while (c > 0 && ((unsigned char)w->buf[--c] & 0xC0) == 0x80) ; }
     else if (k == ZK_RIGHT || k == 6) { if (c < w->len) do c++; while (c < w->len && ((unsigned char)w->buf[c] & 0xC0) == 0x80); }
-    else if (k == 1 || k == ZK_SLEFT) c = 0;
+    else if (k == ZK_SLEFT) c = 0;
     else if (k == 5 || k == ZK_SRIGHT) c = w->len;
     else if (k == 11) w->len = (unsigned short)c;
     else if (k == 21) { memmove(w->buf, w->buf + c, (unsigned)(w->len - c)); w->len = (unsigned short)(w->len - c); c = 0; }

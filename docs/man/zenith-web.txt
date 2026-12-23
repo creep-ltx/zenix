@@ -64,14 +64,19 @@ DESCRIPTION
     end) and the scroll bar.
 
     Keys (the defaults; all of them can be changed in the keys file):
-    Alt+Left, Alt+Right back and forward; Ctrl+L the address field;
-    Ctrl+R or F5 reload; Esc stop; Ctrl+T a new tab; Ctrl+W close the tab
-    (the last one ends the program); Ctrl+Tab and Shift+Tab the next and
-    the previous tab; Ctrl+D bookmark the page; Ctrl+B the bookmarks;
-    Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a line of
-    help; F6 scripts on or off for the page's site (javascript_reload);
+    Alt+Left, Alt+Right back and forward; Ctrl+L the address field, its
+    address chosen whole (typing replaces it; Ctrl+A chooses it again in any
+    text field); Ctrl+R or F5 reload; Esc stop; Ctrl+T a new tab; Ctrl+W
+    close the tab (the last one ends the program); Ctrl+Tab and Shift+Tab
+    the next and the previous tab; Ctrl+D bookmark the page; Ctrl+B the
+    bookmarks; Ctrl+H the history; Ctrl+J the downloads folder; F1 or
+    Help a line of help; F6 scripts on or off for the page's site
+    (javascript_reload);
     Shift+F6 always use JavaScript, on or off (javascript); Ctrl+O the
-    options window; Ctrl+Q quit. The keys file also knows stop_scripts.
+    options window; Ctrl+Q quit. The keys file also knows stop_scripts,
+    and (external rendering only, D124) sound (F8), volume_down
+    (Shift+F8), volume_up (Shift+F9), copy (Ctrl+C), paste (Ctrl+V) and
+    cut (Ctrl+X); here those keys do what they did before.
     The menus (the right mouse button on the panel): Page (with
     Options...), Go, Bookmarks, JavaScript (Stop scripts, Scripts on
     this site, Always use JavaScript).
@@ -174,13 +179,34 @@ DESCRIPTION
     the next one opens the page again. It also runs without a graphics
     card: on the chipset's screen (up to 16 colours: 4 planes) the
     server dithers the page to the screen's own pens. Pages rendered
-    externally always run their scripts (on the server); sound stays
-    silent and downloads are refused in this first version.
+    externally always run their scripts (on the server).
 
-    No encryption yet: the pictures, the addresses and what is typed
-    into a page, passwords too, cross the network in the clear. Use it
-    on your home network only (the server's port is not opened to the
-    internet); the token is never sent (only proof of it).
+    Rendered externally (DESIGN D124, docs/d124-remote-full.md), a page
+    is fully usable. A download comes from the server while Firefox
+    fetches it and goes into the downloads folder as here (the same
+    names, "Save as" with download-ask, the bar, Ctrl+J), a piece at a
+    time: a file of any size. A page's "Choose file" opens the file
+    chooser and sends the file to the page; files dragged from Files
+    onto the page are dropped on it. The page's sound plays here
+    (render-sound; F8 mutes, Shift+F8 and Shift+F9 the volume), in step
+    with the picture. A moving page (a canvas demo) is shown as fast
+    as this Amiga takes its pictures, up to render-rate a second;
+    render-scale 2 sends a quarter of the pixels, each drawn twice as
+    wide and tall. Ctrl+C copies the page's selected text, Ctrl+V
+    pastes (Ctrl+X cuts); a key no action has goes to the page (a game
+    gets its keys, held as long as you hold them), and the arrows and
+    Space scroll as in Firefox.
+
+    The link to the server is encrypted (render-encrypt; ChaCha20-
+    Poly1305, keyed by the token, which is never sent): private
+    encrypts what you type, passwords too, the addresses, the files'
+    names and the clipboard, and leaves the pages' pictures and sound
+    and the files' bytes in the clear (encrypting them costs a 68020
+    more than drawing them); all
+    encrypts everything; auto (the default) is all when this Amiga
+    seals fast enough (measured once a session), else private; off
+    encrypts nothing. Keep the server on your home network anyway (its
+    port is not opened to the internet).
 
 OPTIONS
     -v  Say on the error stream what happens: the window's places, each
@@ -309,9 +335,15 @@ FILES
       render-zoom PERCENT       the page's zoom on the server, 30-300
                                 (100; below 100 a wide page fits)
       render-rate N             pictures a second at most while a page
-                                moves, 0-25; 0 only after input (5)
+                                moves, 0-25; 0 only after input (25)
       render-typing local|page  a text field typed here and sent whole,
                                 or every key sent to the page (local)
+      render-sound off|pcm|adpcm  the page's sound: 8-bit, 22 KB a
+                                second, or ADPCM, 5.5 KB (pcm)
+      render-volume N           its volume, 0-64 (64)
+      render-scale N            the picture at 1/N of the view's
+                                pixels, 1-4 (1)
+      render-encrypt auto|off|private|all  the link's encryption (auto)
 
 NOTES
     Saved logins (DESIGN D110): a form with two or three password
@@ -343,9 +375,14 @@ NOTES
     no tab bar yet); a page's field is typed here only when it is a
     one-line text, search, e-mail, address, number or password field or
     a text area (others take the keys as the page's); the picture is
-    not kept here, so a window uncovered asks the server for that part
-    again; the token is checked when a page opens, not by Options'
-    Test. zenith-web-remote takes about 66 KB on disk.
+    not kept here, so a part the display server lost (a window
+    uncovered) is asked of the server again (a redraw of the window's
+    own is not); the token is checked when a page opens, not by
+    Options' Test. Sound: one Amiga at a time per render server (the
+    first that asks); a server on Windows or macOS is silent. Files: at
+    most 4 downloads a session at once on the server, 16 files a drop,
+    1 GB a file sent; text only on the clipboard, 8 KB each way.
+    zenith-web-remote takes about 89 KB on disk.
 
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more

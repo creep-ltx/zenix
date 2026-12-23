@@ -14,7 +14,10 @@
 
 typedef unsigned char u8;
 typedef unsigned short u16;
-#define COLMAX 128                      /* the grids' columns (the model's tcols) */
+#define COLMAX 252                      /* columns at most: kernel/term.c keeps a row's columns in bytes (a multiple
+                                         * of 4 below 256); the grids (the model's tcols) are what the screen holds at
+                                         * the start's font (2026-12-22: a fixed 128 left a maximised window on a
+                                         * 1600-pixel screen 440 pixels short) */
 #define NTAB 9                          /* tabs: the model's consoles 1..9 */
 #define PRESENT 4                       /* ticks between showings while output streams (term's jump scroll) */
 #define GAPMAX 60                       /* at most this many ticks between showings (a quarter of the time drawing) */
@@ -166,7 +169,7 @@ static int in_sel(int k, int c)
 }
 
 /* ---- drawing: runs of cells in one colour as one text order ---- */
-static unsigned char d0[128], d1[128];  /* each row's cells to draw [d0, d1); d1 0: none */
+static unsigned short d0[128], d1[128];   /* each row's cells to draw [d0, d1); d1 0: none */
 static int pscroll, live, cost, from_model, scrolled, busy_out;
 static unsigned last_shown;
 static void dirty(int r, int x0, int x1)
@@ -174,9 +177,9 @@ static void dirty(int r, int x0, int x1)
     if (r < 0 || r >= rows) return;
     if (x1 > cols) x1 = cols;
     if (x0 >= x1) return;
-    if (!d1[r]) { d0[r] = (u8)x0; d1[r] = (u8)x1; return; }
-    if (x0 < d0[r]) d0[r] = (u8)x0;
-    if (x1 > d1[r]) d1[r] = (u8)x1;
+    if (!d1[r]) { d0[r] = (u16)x0; d1[r] = (u16)x1; return; }
+    if (x0 < d0[r]) d0[r] = (u16)x0;
+    if (x1 > d1[r]) d1[r] = (u16)x1;
 }
 static void dirty_all(void) { for (int r = 0; r < rows; r++) dirty(r, 0, cols); }
 static int any_dirty(void)
@@ -855,7 +858,7 @@ static void set_size(int w, int h)      /* the window's inside is w x h: as many
 {
     int c = (w - 2 * pad) / cw, r = (h - 2 * pad - tbh) / ch;
     if (c < 20) c = 20;
-    if (c > COLMAX) c = COLMAX;
+    if (c > tcols) c = tcols;
     if (r < 4) r = 4;
     if (r > 100) r = 100;
     if (r != rows && m_rows(r) < 0)
@@ -1257,7 +1260,10 @@ int main(int argc, char **argv)
     if (cols > maxc) cols = maxc;
     if (rows > maxr) rows = maxr;
     if (rows < 4) rows = 4;
-    tcols = COLMAX;                     /* (the grids: before the first tab's) */
+    int sc = (dpy_w - 2 * pad) / cw;    /* the grids: as wide as the screen holds (before the first tab's) */
+    if (sc < cols) sc = cols;
+    sc = (sc + 3) & ~3;                 /* (term.c reads a row's cells 4 at a time) */
+    tcols = sc > COLMAX ? COLMAX : sc;
     m_rows(rows);
     m_setcols(cols);
     setenv("TERM", "xterm-16color", 1);
@@ -1281,7 +1287,7 @@ int main(int argc, char **argv)
     d.h = (unsigned short)win_h(rows);
     d.minw = (unsigned short)win_w(20);
     d.minh = (unsigned short)win_h(4);
-    d.maxw = (unsigned short)win_w(COLMAX);
+    d.maxw = (unsigned short)win_w(tcols);
     d.maxh = (unsigned short)win_h(100);
     /* no resize steps: the server keeps a window's steps from the size it has, and the tab bar and a font change alter
      * what is not cells; a size the cells do not fill is shown as the margin's colour */

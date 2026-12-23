@@ -884,7 +884,8 @@ The format is frozen when the package first ships the themes (stage 8 adds the i
 
 `display/zt/` (zt.h, zt.c, theme.c), linked into each program: the widgets of 8.2 that stages 4-5 need: boxes (rows,
 columns, a group card), labels, headings, buttons (default, disabled), check boxes, radio buttons (groups), one-line
-text fields (UTF-8, the cursor kept in view, Left/Right, Ctrl-A/E/K/U, Backspace, Del, Return), lists (virtual: a
+text fields (UTF-8, the cursor kept in view, Left/Right, Ctrl-E/K/U, Backspace, Del, Return; Ctrl-A chooses the whole
+text, which typing replaces: section 31), lists (virtual: a
 callback gives row i; rows, a selection, its own scroll bar with a thumb to drag and pages), a scroll bar, sliders,
 progress bars, tabs (pages as children), separators, spare room. Layout on the theme's grid: a box stacks its
 children with the gap, `ZWF_GROW` children share the spare room, `ZWF_FILL` take the box's breadth; the window's
@@ -2628,3 +2629,77 @@ second list costs a few KB in every start), the mouse wheel (Zenix has none), a 
 mono font, zenith-settings' `font-mono`), Shift with the Alt keys (no such key names), smooth (animated) scrolling
 (no animations for their own sake: rows are copied by the server instead). Tested: tools/zedit-test.sh (15 checks),
 tools/edit-host-test.sh (the text against a model, every language's lines).
+
+## 31. Zenith on the PiStorm's RTG, measured (2026-12-22, branch `rtg-a1200-check`)
+
+The partner's order (2026-12-22): "Zenith on RTG awesome first". Zenith 0.2.148 on the partner's PiStorm A1200
+(Emu68, the VideoCore at 1600 x 1200 x 32, Daylight) driven through wasabid: each action's time is from the input
+sent to the first and the last change of a checksum of the affected rectangle, polled about every 10 ms from a second
+connection (so 20-30 ms of each figure is the injection and the polling). **Emu68's figures, not a 68k's.**
+
+| action (several runs) | time |
+|---|---|
+| the Zenith menu opens / its sub-menu on hover | 60-80 ms / 30 ms |
+| Settings: the window / drawn whole; closed | 250 / 300 ms; 70 ms |
+| a terminal: the window / drawn | 170 / 217 ms |
+| Files on /bin (230 entries): the window / drawn | 114 / about 175 ms |
+| Editor, Calculator, System Monitor, Calendar, Help, Pictures, Web: drawn | 0.50, 0.20, 0.27, 0.26, 0.38, 0.21, 0.71 s |
+| a typed key's echo in zenith-term | 50 ms, steady |
+| dragging a window (whole window): 50 moves at 50 Hz | 50 screen changes, the last with the last move |
+| minimise / restore from the panel / maximise | 30-110 / 63-90 / 110 ms (settled about 250 ms) |
+| the focus to another window (a click) | 70-90 ms |
+| Files: a cursor move, a page, first/last; 40 held-key steps | under 15 ms each; every step drawn |
+| a theme switch Daylight -> Heritage -> Daylight, three programs open | 0.35-0.5 s |
+| web pages, the fetch included: example.com, text.npr.org, lite.cnn.com, news.ycombinator.com, Wikipedia's Amiga article | 1.2, 2.5, 2.6, 5.2, 16 s |
+| scrolling a web page by a key | about 26 ms |
+
+Nothing everyday took over 100 ms. What looked wrong or failed, each fixed here (fix when found):
+
+1. **zenith-edit left most of its window undrawn** for a file with a long line (a one-line HTML file of 2,948 bytes: no
+   rows below it, no gutter, no status line). A run of text was sent whole; libdisplay cut it into orders of 200 bytes,
+   each placed after the last, and the pieces past x 4095 are outside the server's range (win.c `s16ok`), so the
+   server refused that order **and every order after it in the batch**. Now libdisplay sends no piece of a text past
+   4095 and steps over pieces left of -2048 (only their widths counted, in short steps), and the editor sends only
+   what the window shows of a run (and skips what is left of it when scrolled sideways). zedit-test opens a 2,977-byte
+   line and checks the window's pixels at the line's start and its end.
+2. **A menu opened by a click took no keys:** Esc and the arrows went to the window under it. A menu left open by
+   letting go on its title now takes the menu keys as one opened by the keyboard (panel.c; zsession-test: Esc closes it).
+3. **Every program started from the menus kept a `sh -c` parent** for its whole life: Zenix has no exec, so the
+   shell waited (62 KB a program; with Zenix's 32 processes it also took a slot each). The session starts a command
+   of plain words (no character a shell would act on) directly, found through $PATH; anything else still goes through
+   sh (zsession-test: zenith-term's parent is zenith).
+4. **Windows crept left at every theme switch** (the terminal: 39, 36, 23, 20, 15): a program that resizes with the
+   theme (the terminal's cells) had its frame re-aligned so its inside starts on 8 pixels, and the frames' widths
+   differ between themes. A new size alone now keeps the place, and a deep screen (no planes) does no 8-pixel
+   alignment at all, which also put a maximised window 7 pixels in from both edges (displayd win.c; zsession-test:
+   the terminal's x the same after Heritage and back).
+5. **A maximised terminal stopped at 128 columns** (1158 of 1600 pixels): the grids were a fixed 128 wide. They are
+   as wide as the screen holds in the start's font now (at most 252: kernel/term.c keeps a column in a byte), so a
+   640-pixel screen's terminal takes less memory than before and a 1600-pixel one about 40 % more for its grids.
+6. **zenith-web left its finished tlspipes as zombies** (four after a few pages): they were collected only while
+   fetches ran. With Zenix's 32 processes the desktop could then start nothing ("resource temporarily unavailable"
+   from ps, wc, xargs). The main loop now collects them once a second and closes idle connections past their 60 s.
+7. **Hacker News's rank sat a line above its title:** NetSurf gave the empty lines around a block inside an `<a>` (the
+   vote arrow) a line's height; CSS 2.1 9.4.2 makes them zero height (patch 0042, browser-host-test's hnrow.html).
+8. **Ctrl-A in the address field** went to the start of the line: in every kit field it now chooses the whole text,
+   drawn as chosen, which typing, Backspace or Del replaces (Shift-Left still goes to the start). Ctrl-L in zenith-web
+   and zenith-web-remote chooses the whole address too, as Firefox's.
+
+Verified on the A1200 with test programs from /tmp (the editor, the terminal, the browser): 1, 5 (a maximised window
+1600 pixels wide), 6 (no tlspipe left a few seconds after the pool's time), 7. The others with the FS-UAE tests named.
+
+**Left, with causes:**
+- **SVG pictures are drawn torn** (Wikipedia's logo, word mark and tagline: fragments of the letters). Not the number
+  parsing (sscanf's `%f` on Zenix reads the compact path syntax as glibc does, checked); zplot.c fills each sub-path on
+  its own (no non-zero rule across them: a letter's hole is filled) without smoothing, and the fragments say path data
+  is lost between libsvgtiny and the plotter: the next browser round compares the plotter's path orders with the file.
+- **A space after a link is lost** in Hacker News's titles ("Starship Caught(space.com)").
+- zenith-settings' own text fields (its rows) have no Ctrl-A choice (they are the program's own drawing, not the kit's).
+- Zenix's 32 processes are few for a desktop: with six programs, their terminals' shells and a browser's connections it
+  is about 25 (kernel.h `NPROC`, the main session's).
+- A terminal that gets a smaller font later shows no more columns than its grids (as wide as the start's font allowed).
+- **Keys typed right after Amiga+Space can miss the menu while the session is busy:** the keyboard menu takes its keys
+  (a grab) only once the session has handled Amiga+Space; keys that reach the server before go to the window. Seen in
+  zsession-test on the emulated 14 MHz 68020 just after two theme switches with a terminal open (the menu's Up and
+  Return went to the terminal); the server would have to hold keys after a grab-starting key until the manager answers.
+

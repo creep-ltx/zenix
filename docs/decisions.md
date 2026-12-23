@@ -489,6 +489,19 @@ filed under the theme it names at its next write; a hand-written one counts for 
 Look show and change the theme in use's lines; Look's Defaults removes only that theme's. No new numbers; the
 settings file only grows (an older program ignores the new lines). docs/d112-zenith-prefs.md 4.2, docs/man/zenith.txt.
 
+## 2026-12-22: external rendering fully usable, D124 (partner)
+
+The partner: even a PiStorm Amiga is too slow for the modern web; native rendering should stay semi usable, "with the
+option of using a PC/Mac/NAS as an external renderer. But I still want full usability, downloading files, web demo
+with sound and so on." Approved through the main session: D119's external rendering made fully usable: downloads
+streamed to the Amiga through the browser's own download handling, uploads (file fields and drops) from the Amiga's
+file chooser, the page's sound captured on the server and played through sndd in step with the picture (Linux and
+Docker built; Windows and macOS designed), smooth animation for web demos (captures paced by the Amiga, a
+half-resolution mode), encryption of the link so passwords are not in the clear, the clipboard both ways, every key
+passed to the page, and the canvas no longer fetched again after the kit's own redraws. The server stays Firefox; the
+viewer stays lean (new parts made only when used); keys configurable. Designed in docs/d124-remote-full.md (DESIGN
+D124).
+
 ## 2026-12-22: Zenith on the chipset, a study first, D125 (partner)
 
 The partner's yardstick: Workbench 3.x on a stock A1200 (no accelerator, no card) feels responsive for everyday work
@@ -498,3 +511,18 @@ design note, **not the building of the edition**: how Workbench keeps itself qui
 clean AmigaOS 3.1 study notes and AROS's source), everyday actions timed on the same emulated stock A1200 under
 AmigaOS 3.1, zdesk and Zenith's programs, and a design with options and a recommendation. Written in
 docs/d125-zenith-chipset.md (DESIGN D125); building waits for the partner's answers to its section 10.
+
+## 2026-12-23: Two desktops, one feature set (partner; D125 follow-up)
+
+The partner, after D125's study: keep Zenith for graphics cards (RTG) and refine the classic desktop zdesk for the
+chipset, rather than a chipset edition of Zenith. "The old desktop should get refining to also be able to use themes
+and things like that ... so that the two desktops will have the same features. The only difference really is how they
+display things." Both run every desktop program (libzt's kit in pens on the chipset); zdesk gains themes (mapped to
+8/16 pens; WB 1.3 and 3.x natively), Look's settings, the window gadgets (iconify, depth, size), per-program
+settings and the session's features, without costing much CPU or memory. Order: after the RTG work (2026-12-22);
+D125's speed fixes (menus, key echo, idle load) are done now. D125's option B (Zenith's session on the chip screen) is
+not taken.
+
+Colours (partner, the same day): never fewer choices than Workbench, which offers 4 to 256 colours. zdesk takes
+4 to 256 on AGA (2 to 8 bitplanes) and what the mode allows on OCS/ECS (today: 8 or 16 only), the theme mapped to
+the pens there are.

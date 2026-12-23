@@ -585,8 +585,11 @@ void menu_close(void)
     verified = 0;
     picked = 0;
     sub_close();
-    if (mwin)
+    if (mwin) {
         dpy_destroy(mwin);
+        if (verbose)
+            dprintf(1, "zenith: menu closed\n");
+    }
     mwin = 0;
     mopen = -2;
     sel = -1;
@@ -829,9 +832,13 @@ void panel_event(const struct dpyev *e)
             int w, tx;
             if (sel >= 0)
                 pick();
-            else if (mopen != -2 && in_panel(y) && title_at(x, &w, &tx))
+            else if (mopen != -2 && in_panel(y) && title_at(x, &w, &tx)) {
                 sticky = 1;             /* let go on its title: the menu stays, a click picks */
-            else
+                if (!kbd) {             /* and the keys work as in a menu opened by the keyboard (Esc closes) */
+                    kbd = 1;
+                    grabs_set(1);
+                }
+            } else
                 menu_close();
         }
         return;

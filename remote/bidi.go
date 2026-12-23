@@ -99,12 +99,12 @@ user_pref("datareporting.healthreport.uploadEnabled", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("browser.newtabpage.enabled", false);
 user_pref("browser.tabs.warnOnClose", false);
-user_pref("media.volume_scale", "0.0");
-user_pref("media.autoplay.default", 5);
 user_pref("browser.download.useDownloadDir", true);
 user_pref("browser.download.folderList", 2);
 user_pref("browser.download.always_ask_before_handling_new_types", false);
-user_pref("browser.download.start_downloads_in_tmp_dir", true);
+user_pref("browser.download.start_downloads_in_tmp_dir", false);
+user_pref("general.smoothScroll", false);
+user_pref("media.autoplay.blocking_policy", 0);
 user_pref("pdfjs.disabled", false);
 user_pref("remote.active-protocols", 1);
 user_pref("signon.rememberSignons", false);
@@ -116,14 +116,19 @@ user_pref("layout.css.devPixelsPerPx", "-1.0");
 `
 
 // startFirefox starts Firefox with its profile in dir and connects to its BiDi.
-func startFirefox(exe, dir string, verbose bool) (*bidi, error) {
+func startFirefox(exe, dir string, verbose bool, soundEnv []string) (*bidi, error) {
 	prof := filepath.Join(dir, "profile")
 	if err := os.MkdirAll(prof, 0o700); err != nil {
 		return nil, err
 	}
-	dl := filepath.Join(dir, "refused-downloads")
+	dl := filepath.Join(dir, "downloads")
 	os.MkdirAll(dl, 0o700)
 	js := userJS + fmt.Sprintf("user_pref(\"browser.download.dir\", %q);\n", dl)
+	if len(soundEnv) > 0 { // (D124: Firefox plays into the server's own null sink, so it may play)
+		js += "user_pref(\"media.volume_scale\", \"1.0\");\nuser_pref(\"media.autoplay.default\", 0);\n"
+	} else {
+		js += "user_pref(\"media.volume_scale\", \"0.0\");\nuser_pref(\"media.autoplay.default\", 5);\n"
+	}
 	if err := os.WriteFile(filepath.Join(prof, "user.js"), []byte(js), 0o600); err != nil {
 		return nil, err
 	}
@@ -137,7 +142,7 @@ func startFirefox(exe, dir string, verbose bool) (*bidi, error) {
 	l.Close()
 	cmd := exec.Command(exe, "--headless", "--no-remote", fmt.Sprintf("--remote-debugging-port=%d", port), "--profile", prof,
 		"about:blank")
-	cmd.Env = append(os.Environ(), "MOZ_HEADLESS=1", "MOZ_CRASHREPORTER_DISABLE=1")
+	cmd.Env = append(append(os.Environ(), "MOZ_HEADLESS=1", "MOZ_CRASHREPORTER_DISABLE=1"), soundEnv...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err

@@ -518,3 +518,12 @@ back title-bar gadgets and a size gadget (`struct dpystyle2` grown to 110 bytes,
 iconify puts an icon on the desktop), the user's gadget order and sides (`window-gadgets`, Look's gadget editor),
 scroll bar arrows, the panel's menus only while the right button is held (`panel-menus held`), a theme's suggestions
 (never forced), an Amiga font's nearest size. The design and its tests: [d122-workbench-themes.md](d122-workbench-themes.md).
+
+## D124. External rendering made fully usable (the partner, 2026-12-22)
+D119's external rendering gets what its first round left out: downloads streamed from the server's Firefox to the
+Amiga in pieces (zenith-web's own download handling, the same naming, chooser and bar), uploads into file fields and
+drops from the Amiga's chooser (`input.setFiles`), the page's sound captured on the server (a PulseAudio null sink per
+Firefox) and streamed as 8-bit or IMA ADPCM to sndd in step with the picture, captures paced by the Amiga's
+acknowledgements up to 25 a second with a half-resolution mode, a seal of the link with ChaCha20-Poly1305 keyed by the
+shared token (everything but the pixels and sound by default), the clipboard both ways and every key passed. Still
+protocol version 1: new messages for a viewer that says it knows them. The design: [d124-remote-full.md](d124-remote-full.md).

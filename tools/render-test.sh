@@ -12,8 +12,14 @@
 # the screenshots and the server's log, and says the frames' times and bytes (an emulator's figures).
 # RT_SITE=URL: a second boot (64 MB on Zorro III) shows that live site externally, then natively (F7), and keeps
 # Firefox's own picture (OUT/rt-site-firefox.png): the side-by-side pictures (GET only). RT_ONLY=site: that boot alone.
+# RT_CPU=68060 (or 68030, 68040): the card boots with that CPU (an emulator's upper figure, D124).
 # RT_CHIP=1: a boot on the chipset's screen (no card, 4 MB of fast RAM): the test page in mode 1 (OUT/rc-chip.png);
 # RT_ONLY=chip: that boot alone.
+# (D124, docs/d124-remote-full.md 12) A second boot, always (RT_ONLY=files: that boot alone): remote/testdata/files.html
+# sealed (render-encrypt auto: private on a 68020), Ctrl+C and Ctrl+V through the page, keys a page gets, a 512 KB
+# download (its sha256 on the Amiga against the PC's), a file sent from the chooser to the page's file field; then
+# remote/testdata/demo.html 40 s at render-scale 1, at 2, and at 2 with ADPCM sound: the pictures a second and the
+# sound's pieces.
 # Screenshots: OUT/rt-*.png, copied to ZT_SHOTS as render-*.png when set.
 # usage: tools/render-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; needs Go and Firefox)
 cd "$(dirname "$0")/.." || exit 1
@@ -44,7 +50,9 @@ read -r P1 P2 < <(python3 -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
 print(*[x.getsockname()[1] for x in s])')
-python3 -m http.server "$P1" --bind 127.0.0.1 --directory remote/testdata >"$OUT/http.log" 2>&1 &
+WWW=$OUT/www; rm -rf "$WWW"; mkdir -p "$WWW"; cp remote/testdata/* "$WWW/"
+head -c 524288 /dev/urandom > "$WWW/big.bin"; sha256sum "$WWW/big.bin" > "$OUT/big.sha"
+python3 tools/render-www.py "$P1" "$WWW" >"$OUT/http.log" 2>&1 &
 HP=$!
 S=$OUT/srv; rm -rf "$S"; mkdir -p "$S"
 head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$S/token"
@@ -59,6 +67,16 @@ if [ -n "$RT_CHIP" ]; then
     python3 tools/render-check.py chipscript "$P1" > "$D/c.txt" || exit 1
     python3 tools/render-check.py chipserial > "$OUT/rc-script.txt" || exit 1
 fi
+python3 tools/render-check.py filesscript "$P1" > "$D/f.txt" || exit 1
+python3 tools/render-check.py filesserial > "$OUT/rf-script.txt" || exit 1
+printf 'D124 says hello from the Amiga\n' > "$D/up.txt"
+printf '# the render test (D124)\nrender every\n' > "$D/settings-f"
+printf '# the render test (D124, the demo at scale 2)\nrender every\nrender-scale 2\n' > "$D/settings-2"
+printf 'cp /root/rt/settings-2 /root/.config/zenith-web/settings\n/bin/zenith-web-remote -v -at 39 48 http://127.0.0.1:%s/demo.html\n' \
+    "$P1" > "$D/scale2.sh"
+printf '# the render test (D124, scale 2, ADPCM)\nrender every\nrender-scale 2\nrender-sound adpcm\n' > "$D/settings-3"
+printf 'cp /root/rt/settings-3 /root/.config/zenith-web/settings\n/bin/zenith-web-remote -v -at 39 48 http://127.0.0.1:%s/demo.html\n' \
+    "$P1" > "$D/adpcm.sh"
 if [ -n "$RT_SITE" ]; then
     python3 tools/render-check.py sitescript "$RT_SITE" > "$D/site.txt" || exit 1
     python3 tools/render-check.py siteserial > "$OUT/rs-script.txt" || exit 1
@@ -77,7 +95,9 @@ printf '# the render test\npc 10.0.2.2:%s %s\n' "$P2" "$(cat "$S/token")" > "$D/
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/rt"; echo "mkdir /etc/network"
-    for f in s.txt setup.sh site.txt c.txt; do [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"; done
+    for f in s.txt setup.sh site.txt c.txt f.txt up.txt settings-f settings-2 scale2.sh settings-3 adpcm.sh; do
+        [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"
+    done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
@@ -101,9 +121,9 @@ R=ports/netsurf/upstream/netsurf/resources
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
-ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
+ZENIX_FSUAE_SET="cpu=${RT_CPU:-68020};fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
     "$OUT/a2065.fs-uae" "$OUT/rt.fs-uae" || exit 1
-if [ "$RT_ONLY" != site ] && [ "$RT_ONLY" != chip ]; then
+if [ -z "$RT_ONLY" ]; then
     ZOOMOUT=0 SHOT_LIMIT=4000 timeout -k 20 4100 python3 tools/shot.py "$OUT/rt.fs-uae" "$OUT/rt-script.txt" "$OUT/rt" \
         >"$OUT/shot.log" 2>&1
 fi
@@ -131,12 +151,24 @@ if [ -n "$RT_SITE" ]; then
     grep -a -E 'zenith-web(-remote)?: (frame|page|hello|server|received|handing|url|page done)' "$OUT/rs-serial-all.txt" | sed 's/^/  site: /' | head -60
     [ "$RT_ONLY" = site ] && exit 0
 fi
-LA=$OUT/rt-serial-all.txt; tr -d '\r' < "$OUT/rt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
+if [ -z "$RT_ONLY" ] || [ "$RT_ONLY" = files ]; then     # (D124: the files boot)
+    ZOOMOUT=0 SHOT_LIMIT=4000 timeout -k 20 4100 python3 tools/shot.py "$OUT/rt.fs-uae" "$OUT/rf-script.txt" "$OUT/rf" \
+        >"$OUT/shot-files.log" 2>&1
+    tr -d '\r' < "$OUT/rf.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$OUT/rf-serial-all.txt"
+    grep -a -E 'zenith-web-remote: (welcome|the seal|clipboard|page:|download|upload|file field|sound|received)|Downloads/big' \
+        "$OUT/rf-serial-all.txt" | sed 's/^/  files: /' | head -60
+    for f in file demo1 demo2; do
+        debugfs -R "dump /root/rt/rt-$f.raw $OUT/rt-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+        [ -s "$OUT/rt-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/rt-$f.raw" 1024 640 4 "$OUT/rt-$f.png" >/dev/null 2>&1
+    done
+fi
+LA=$OUT/rt-serial-all.txt
+[ -f "$OUT/rt.serial.log" ] && tr -d '\r' < "$OUT/rt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
 for f in first typing typed hover scrolled top second; do
     debugfs -R "dump /root/rt/rt-$f.raw $OUT/rt-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/rt-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/rt-$f.raw" 1024 640 4 "$OUT/rt-$f.png" >/dev/null 2>&1
 done
-grep -a -E 'zenith-web(-remote)?: |ztgallery: (win|run|waitpixel)' "$LA" | sed 's/^/  /' | head -150
+[ -f "$LA" ] && grep -a -E 'zenith-web(-remote)?: |ztgallery: (win|run|waitpixel)' "$LA" | sed 's/^/  /' | head -150
 python3 tools/render-check.py check "$OUT" "$LA" "$OUT/server.log"
 r=$?
 e2fsck -fn "$B/zenix.hdf" > "$OUT/e2fsck.log" 2>&1 && echo "PASS the host's e2fsck finds the root clean" || { echo "FAIL e2fsck"; r=1; }

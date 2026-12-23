@@ -55,7 +55,8 @@
  *                        picture 1:1 and stretched to 400 x 300 ("ztgallery: pixtime WxH N frames, U us a frame")
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
- *                        canvas; dbl a double click)
+ *                        canvas, field; dbl a double click)
+ *   kitfield             the kit window's (secret) field's text: "ztgallery: kitfield 'TEXT'"
  *   waitpixel SECS X Y RRGGBB [TOL]  until the screen's pixel X, Y has that colour (TOL a channel, 8), at most SECS:
  *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
  *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
@@ -1211,6 +1212,8 @@ static void command(char *line)
             ktab->x, ktab->y, ktab->w, ktab->h, ktab->value, ktab->sortcol, ktab->desc, cw[0], cw[1], cw[2], kseg->x,
             kseg->y, kseg->w, kseg->h, kbar->x, kbar->y, kbar->w, (kbar->flags & ZWF_HIDE) ? 0 : kbar->h, w[1]);
     }
+    else if (!strcmp(w[0], "kitfield"))           /* (2026-12-22) the secret field's text */
+        say("ztgallery: kitfield '%s'\n", kpw);
     else if (!strcmp(w[0], "kitclick") && n >= 2 && ktab && ktab->win) {
         /* a click on a kit widget's part: head0 head1 (a header), edge0 (column 0's right line, dragged by the
          * second word's pixels), row2 (a row), seg0 (a piece), btn0 (the bar's button), canvas; dbl: a double click */
@@ -1228,6 +1231,9 @@ static void command(char *line)
         else if (!strcmp(w[1], "canvas")) {
             struct zt_w *c = ktab->next->child;
             x += c->x + 5, y += c->y + 7;
+        } else if (!strcmp(w[1], "field")) {    /* (2026-12-22) the secret field */
+            struct zt_w *c = ktab->next->child->next;
+            x += c->x + c->w / 2, y += c->y + c->h / 2;
         } else ok = 0;
         if (ok) {
             moveto(x, y);

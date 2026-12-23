@@ -5,6 +5,8 @@
 #   docker build -f dist/Dockerfile -t zenith-render .
 # The token: the environment variable ZENITH_RENDER_TOKEN, or the file /data/token (mounted, or made at the first
 # start and printed in the log). Firefox's profile lives in /data too (a volume).
+# (D124) PulseAudio for the pages' sound: with no sound server to talk to, zenith-render starts a private pulseaudio
+# (its socket in /data/pulse) and makes Firefox play into a null sink there, which it records for the Amiga.
 FROM golang:1.23-bookworm AS build
 WORKDIR /src
 COPY go.mod ./
@@ -14,6 +16,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /zenith-render .
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
         firefox-esr fonts-dejavu-core fonts-liberation2 fonts-noto-core fonts-noto-color-emoji ca-certificates \
+        pulseaudio pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home --home-dir /home/render --uid 10119 render \
     && mkdir /data && chown render /data

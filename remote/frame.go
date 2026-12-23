@@ -33,6 +33,7 @@ type encoder struct {
 	penCache []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
 	stats    encStats
 	codings  int // 1 runs, 2 LZ4 (the client's C_HELLO flags)
+	scale    int // (D124) the picture is 1/scale of the view's pixels: the messages' places and sizes times scale
 }
 
 type encStats struct {
@@ -43,7 +44,7 @@ func newEncoder(mode int, pens []uint32, maxCol int, dither bool, maxmsg int) *e
 	if maxCol < 2 || maxCol > 256 {
 		maxCol = 256
 	}
-	e := &encoder{mode: mode, pens: pens, maxCol: maxCol, dither: dither, maxmsg: maxmsg, codings: 3}
+	e := &encoder{mode: mode, pens: pens, maxCol: maxCol, dither: dither, maxmsg: maxmsg, codings: 3, scale: 1}
 	if mode == 1 {
 		e.penCache = make([]int16, 32768)
 		for i := range e.penCache {
@@ -132,9 +133,9 @@ func (e *encoder) copy(dy int) []byte {
 		copy(e.sent.px, e.sent.px[dy*w:])
 		copy(e.shown.px, e.shown.px[dy*w:])
 		m.s16(0)
-		m.s16(dy)
-		m.u16(w)
-		m.u16(h - dy)
+		m.s16(dy * e.scale)
+		m.u16(w * e.scale)
+		m.u16((h - dy) * e.scale)
 		m.s16(0)
 		m.s16(0)
 		for i := (h - dy) * w; i < h*w; i++ {
@@ -146,10 +147,10 @@ func (e *encoder) copy(dy int) []byte {
 		copy(e.shown.px[d*w:], e.shown.px[:(h-d)*w])
 		m.s16(0)
 		m.s16(0)
-		m.u16(w)
-		m.u16(h - d)
+		m.u16(w * e.scale)
+		m.u16((h - d) * e.scale)
 		m.s16(0)
-		m.s16(d)
+		m.s16(d * e.scale)
 		for i := 0; i < d*w; i++ {
 			e.sent.px[i] = 0xFF000000
 		}
@@ -274,10 +275,10 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 		}
 		e.paint(r, func(int) uint32 { return fc })
 		m := newMsg(S_FILL)
-		m.s16(r.x)
-		m.s16(r.y)
-		m.u16(r.w)
-		m.u16(r.h)
+		m.s16(r.x * e.scale)
+		m.s16(r.y * e.scale)
+		m.u16(r.w * e.scale)
+		m.u16(r.h * e.scale)
 		if e.mode == 1 {
 			m.u8(e.nearestPen(c))
 			m.u8(0)
@@ -324,7 +325,20 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 			}
 		}
 	} else {
-		pal = medianCut(hist, e.maxCol)
+		// (D124) the most frequent colours exactly (a page's background, its text: a flat area must never come out a
+		// shade off, nor dithered), the rest of the palette by median cut over the others (a photo's)
+		pal = exactColours(hist, e.maxCol/4)
+		exact := make(map[uint32]byte, len(pal))
+		for i, c := range pal {
+			exact[c] = byte(i)
+		}
+		rest := make(map[uint32]int, len(hist))
+		for c, k := range hist {
+			if _, ok := exact[c]; !ok {
+				rest[c] = k
+			}
+		}
+		pal = append(pal, medianCut(rest, e.maxCol-len(pal))...)
 		near := make([]int16, 32768)
 		for i := range near {
 			near[i] = -1
@@ -337,6 +351,10 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 			o := (r.y+y)*n.w + r.x
 			for x := 0; x < r.w; x++ {
 				c := n.px[o+x]
+				if i, ok := exact[c]; ok {
+					idx[y*r.w+x] = i
+					continue
+				}
 				if amp > 0 {
 					c = bayerShift(c, r.x+x, r.y+y, amp)
 				}
@@ -366,12 +384,16 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 		}
 	}
 	m := newMsg(S_PIXELS)
-	m.s16(r.x)
-	m.s16(r.y)
-	m.u16(r.w)
-	m.u16(r.h)
+	m.s16(r.x * e.scale)
+	m.s16(r.y * e.scale)
+	m.u16(r.w * e.scale)
+	m.u16(r.h * e.scale)
 	m.u8(coding)
-	m.u8(0)
+	if e.scale > 1 { // (D124: only a client that said CF_D124 gets a scale)
+		m.u8(e.scale)
+	} else {
+		m.u8(0)
+	}
 	m.u16(len(pal))
 	for _, c := range pal {
 		m.u8(int(c >> 16 & 255))
@@ -434,6 +456,24 @@ func (e *encoder) nearestPen(c uint32) int {
 }
 
 // medianCut reduces a histogram to at most n colours (each box's mean, weighted by count).
+// exactColours: the n most frequent colours of hist (the most pixels first; ties by colour, for a stable palette)
+func exactColours(hist map[uint32]int, n int) []uint32 {
+	all := make([]uint32, 0, len(hist))
+	for c := range hist {
+		all = append(all, c)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if hist[all[i]] != hist[all[j]] {
+			return hist[all[i]] > hist[all[j]]
+		}
+		return all[i] < all[j]
+	})
+	if len(all) > n {
+		all = all[:n]
+	}
+	return all
+}
+
 func medianCut(hist map[uint32]int, n int) []uint32 {
 	type cc struct {
 		c uint32

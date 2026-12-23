@@ -833,13 +833,16 @@ static void edges(int *top, int *bot)
             *bot = b->fy;
     }
 }
+/* a frame's place with its inside on a whole byte of the planes (the chips' copies and drag); a deep screen has no
+ * planes: any place (D70: a maximised window on the PiStorm's 1600 x 1200 sat 7 pixels in from both edges) */
+static int xalign(const struct win *w, int x) { return DEEP_BM(&scr) ? x : ((x + bl(w)) & ~7) - bl(w); }
 static void onscreen(const struct win *w, int iw, int ih, int *x, int *y)
 {
     if (!managed(w))
         return;
     int top, bot;
     edges(&top, &bot);
-    int xmin = ((bl(w) + 7) & ~7) - bl(w), xmax = ((scr.w - iw - br(w)) & ~7) - bl(w);
+    int xmin = DEEP_BM(&scr) ? 0 : ((bl(w) + 7) & ~7) - bl(w), xmax = xalign(w, scr.w - iw - br(w) - bl(w));
     int ymax = bot - bt(w) - ih - bb(w);        /* the whole frame above the bottom edge */
     if (*x > xmax) *x = xmax;
     if (*x < xmin) *x = xmin;
@@ -962,7 +965,9 @@ void win_place(int s, int x, int y, int iw, int ih)
     ih = clampsz(ih, w->minh, w->maxh, w->steph, w->steph ? w->ih % w->steph : 0);
     if (iw > scr.w) iw = scr.w;
     if (ih > scr.h) ih = scr.h;
-    x = ((x + bl(w)) & ~7) - bl(w);
+    if (x != w->fx || !w->placed)       /* (a new size alone keeps the place: re-aligned at every resize, a window
+                                         * whose frame changed with the theme crept left a few pixels a change) */
+        x = xalign(w, x);
     onscreen(w, iw, ih, &x, &y);
     int resized = iw != w->iw || ih != w->ih, moved = x != w->fx || y != w->fy;
     before();
@@ -2193,7 +2198,7 @@ void win_drag_event(int x, int y, int up)
     if ((dmode & 15) == DRAG_MOVE) {
         nx = dx0 + x - dpx;
         ny = dy0 + y - dpy;
-        nx = ((nx + bl(w)) & ~7) - bl(w);
+        nx = xalign(w, nx);
     } else {
         int top, bot, mw = scr.w - dx0 - bl(w) - br(w), mh;      /* the frame's right and bottom stay on it */
         edges(&top, &bot);
