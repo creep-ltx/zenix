@@ -10,6 +10,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef int8_t s8;
+typedef uint64_t u64;
 
 /* a cold function (the boot, a rare system call) in a file built -O2: -Os for it alone. The hot paths (the console,
  * messages, the task switch, the system call entry, the disk's reads) keep -O2: the list is docs/architecture.md
@@ -58,6 +59,8 @@ extern struct hwinfo khw;
                                          * also in the kernel file's default, tools/kopts.py) */
 #define KOPT_MMU_D41    64u             /* D60 12: D41's model, its system processes seeing all memory (zenixboot
                                          * MMU=D41): the way back on the first hardware runs; wins over STRICT */
+#define KOPT_PROCS(k)   ((k) >> 24)     /* bits 24-31: the process slots asked for (zenixboot PROCS=n, tools/kopts.py;
+                                         * 0: by memory, proc_alloc), NPROC_MIN .. NPROC_MAX */
 
 /* serial.c */
 void serial_init(void);
@@ -387,6 +390,18 @@ union zhdr { struct zexe v1; struct zex2 v2; struct zexl l; };
 #define ZEXE_STACK_MIN 4096u            /* a stack size in the header, if not 0, lies in this range */
 #define ZEXE_STACK_MAX (1u << 20)
 
+/* process slots (proc.c): the table is sized at boot (proc_alloc: NPROC_CHIP without fast RAM, NPROC_MAX with it, or
+ * zenixboot PROCS=n), at most NPROC_MAX, so that a mask of slots is one u64: bit n is procs[n] (sm_set, sm_clr,
+ * sm_has: never a variable 64-bit shift, which would be libgcc's) */
+#define NPROC_MAX  64
+#define NPROC_CHIP 32           /* no fast RAM: 10 consoles with a login and a shell each, the servers, init and commands */
+#define NPROC_MIN  16           /* the least PROCS= may ask for */
+typedef u64 slotmask;
+/* slot s's long in a mask (big-endian: slots 32.. in the first) and its bit there: a btst/bset/bclr on one long */
+static inline u32 *sm_w(slotmask *m, int s) { return (u32 *)m + 1 - (s >> 5); }
+static inline void sm_set(slotmask *m, int s) { *sm_w(m, s) |= 1u << (s & 31); }
+static inline void sm_clr(slotmask *m, int s) { *sm_w(m, s) &= ~(1u << (s & 31)); }
+static inline int sm_has(const slotmask *m, int s) { return (int)(*sm_w((slotmask *)m, s) >> (s & 31)) & 1; }
 /* files, pipes, tty (vfs.c, tty.c) */
 #define NFD   16
 #define NFILE 64
@@ -397,7 +412,7 @@ struct pipe {
     u8 buf[PIPE_SIZE];
     u16 rd, wr, count;
     u8 readers, writers;
-    u32 rwait, wwait;           /* D16: the slots waiting to read, to write (event.c) */
+    slotmask rwait, wwait;      /* D16: the slots waiting to read, to write (event.c) */
 };
 #define O_RDONLY 0
 #define O_WRONLY 1
@@ -409,7 +424,7 @@ struct pipe {
 #define S_IFSOCK 0140000                /* DESIGN D19: fstat's type of a socket (Linux's value) */
 struct file {
     u8 type;
-    u16 refs;                   /* fds and processes sharing it: up to NPROC * NFD = 512, so not a byte */
+    u16 refs;                   /* fds and processes sharing it: up to NPROC_MAX * NFD = 1024, so not a byte */
     u16 flags;
     struct pipe *pipe;
     u32 off;                    /* position (FT_TTY: the tty number) */
@@ -465,14 +480,14 @@ struct upollfd { s32 fd; u16 events, revents; };    /* SYS_evwait's items: Linux
 #define EV_MAXITEMS 32
 struct proc;
 void ev_post(struct proc *p, u32 bits);
-void ev_wake(u32 *mask);                /* every slot in the mask gets EV_IO; the mask empties */
-void ev_arm(u32 *mask);                 /* the caller registers on an object and clears EV_IO */
+void ev_wake(slotmask *mask);                /* every slot in the mask gets EV_IO; the mask empties */
+void ev_arm(slotmask *mask);                 /* the caller registers on an object and clears EV_IO */
 long ev_block(u32 bits, int timed, u32 until, int restart);  /* 0 woken, -EINTR killed or a handler due */
 long ev_wait_items(u32 uitems, u32 n, s32 timeout);
 u16 vfs_poll(struct file *f);           /* registers the caller on the object (vfs.c) */
 u16 port_poll(int port, u16 ev);        /* ipc.c: POLLIN, POLLPRI (taken as seen when ev asks for it) */
 u16 serdev_poll(void);                  /* serial.c */
-extern u32 serdev_wait;
+extern slotmask serdev_wait;
 /* DESIGN D16: signals (signal.c). Numbers and default actions as Linux (frozen) */
 #define SIGHUP   1
 #define SIGINT   2
@@ -529,7 +544,6 @@ int may_signal(const struct proc *p);   /* syscall.c: 0, -ESRCH or -EACCES */
 #define SIG_WORK(p) (SIG_DUE(p) | (u32)(p)->killed | (p)->stop_req)
 
 /* proc.c */
-#define NPROC 32                /* 10 consoles with a login and a shell each, the servers, init and the commands they run */
 #define SLICE 5                 /* ticks (100 Hz) */
 /* Priorities (DESIGN D10, architecture.md section 6): NLEVEL levels inside the kernel, 0 the highest; users see the
  * nice scale -20 (most favoured) .. 19, level = (nice + 20) * 4 / 5, so nice 0 is level 16. Every process has a base
@@ -627,8 +641,10 @@ struct proc {                   /* start.S relies on the first three: */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
-extern struct proc procs[NPROC];
+extern struct proc *procs;            /* nproc slots (proc_alloc, at boot) */
+extern int nproc;
 extern struct proc *current;
+void proc_alloc(const struct bootinfo *bi);   /* the table, after mem_init and before mmu_setup */
 void proc_init(void);
 int proc_spawn(const char *path, char *const *argv, int argc,
                struct proc *parent, const int *stdio, int tty);
@@ -712,7 +728,7 @@ struct port {
     char name[16];
     struct umsg *head, *tail;
     struct proc *waiter;        /* server blocked in recv */
-    u32 evw;                    /* D16: the slots polling it (SYS_evwait with POLLPORT) */
+    slotmask evw;               /* D16: the slots polling it (SYS_evwait with POLLPORT) */
     u32 ncancel, nseen;         /* D23 5.2: cancels of messages sent to it; how many its owner saw (POLLPRI) */
     u32 pbuf, psize;            /* D38: the owner's post window (SYS_post POST_BUF), 0: none */
     int pfrom;                  /* the port whose owner alone may post into it */

@@ -508,6 +508,7 @@ KINIT void kmain(struct bootinfo *low)
     vectors_init();
     mem_init(bi, bi->kernel_pa, *(u32 *)(bi->kernel_pa + 12));
     mem_selftest();
+    proc_alloc(bi);                             /* the process table, sized by memory (mmu_setup sizes by it) */
     diag_stage(8, DIAG_PINK);
     cache_setup(bi);                            /* D37: the data cache on a real 68040/68060, the line says what */
     low->attn = bi->attn;                       /* (its AFF_68060 for ZINE's blob, which reads the low table) */
