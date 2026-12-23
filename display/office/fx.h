@@ -1,0 +1,278 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The office suite's formula engine and its sheets (DESIGN D127 5.2-5.3, docs/d127-office.md): cells of exact
+ * decimals, text, yes/no and errors; formulas compiled once into a small byte code, their text made again from it;
+ * recalculation of what changed only, in dependency order, without recursion (a loop is #CYCLE!, never a hang).
+ *   fxcomp.c   text -> byte code -> text, references moved, a foreign byte code checked
+ *   fxeval.c   the byte code run; the operators; fxfn.c the functions
+ *   numfmt.c   numbers, dates and times as text by a format code; typed text as a value
+ *   book.c     sheets, cells, who depends on whom, recalculation, undo, rows and columns inserted and removed
+ *   bookio.c   the native file (FORM ZSHT) and CSV
+ * Built on the PC too (tools/office-host-test.sh). No recursion anywhere: the 68k's stacks are small. */
+#pragma once
+#include "libz.h"
+#include "../lib/zdec.h"
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned long long u64;
+
+#define FX_ROWS 1048576                 /* as Excel's: A1 .. XFD1048576 */
+#define FX_COLS 16384
+#define FX_SHEETS 250
+#define FX_TEXT 8192                    /* a formula's longest text */
+#define FX_STR 32767                    /* a cell's longest text, bytes */
+#define FX_CODE 16384                   /* the longest byte code */
+#define FX_NEST 64                      /* functions and parentheses inside each other */
+#define FX_STACK 300                    /* values waiting while a formula runs */
+
+/* ---- values ---- */
+enum { VT_EMPTY, VT_NUM, VT_STR, VT_BOOL, VT_ERR,     /* (a file's numbers: frozen) */
+       VT_AREA,                         /* only while a formula runs: p at an area's operand in the byte code */
+       VT_MISS };                       /* an argument left out */
+enum { E_NULL = 1, E_DIV0, E_VALUE, E_REF, E_NAME, E_NUM, E_NA, E_CYCLE, E_MEM, E_N };       /* (frozen) */
+struct val {
+    union {
+        struct dec d;                   /* VT_NUM */
+        struct {
+            union { u64 m; const char *s; const u8 *p; int i; };     /* VT_STR (NUL-ended), VT_AREA, VT_BOOL and VT_ERR */
+            short len;                  /* VT_STR: its bytes */
+            u8 neg, t;                  /* VT_* (struct dec's t) */
+        };
+    };
+};
+extern const char *const fx_errname[E_N];
+
+/* ---- the byte code (a file's numbers: frozen, only added to) ---- */
+enum {
+    OP_NUM = 1,     /* u64 mantissa, s16 exponent (a formula's numbers have no sign) */
+    OP_INT,         /* u16 */
+    OP_STR,         /* u8 length, bytes */
+    OP_BOOL,        /* u8 */
+    OP_ERR,         /* u8 E_* */
+    OP_MISS,
+    OP_PAREN,       /* kept for the text: ( the value before ) */
+    OP_REF,         /* a cell's value: u16 col | FXR_*, u32 sheet << 24 | row */
+    OP_REFR,        /* the same as a function's argument: the cell itself */
+    OP_AREA,        /* two of them (the second's sheet byte 0) */
+    OP_NAME,        /* u8 length, a name nobody knows: #NAME? */
+    OP_ADD = 16, OP_SUB, OP_MUL, OP_DIV, OP_POW, OP_CAT, OP_EQ, OP_NE, OP_LT, OP_GT, OP_LE, OP_GE,
+    OP_NEG, OP_PLUS, OP_PCT,
+    OP_FN = 32,     /* u8 FN_*, u8 arguments */
+    OP_XFN,         /* u8 arguments, u8 length, a function nobody knows: #NAME? */
+    OP_JZ,          /* u16 where to go when the value is false (IF) */
+    OP_JMP,         /* u16 */
+    OP_JNE,         /* u8 (1 any error, 2 #N/A only), u16: there unless the value is such an error */
+};
+#define FXR_CABS 0x8000                 /* $A */
+#define FXR_RABS 0x4000                 /* A$1 */
+#define FXR_COL  0x3FFF
+#define FXS_OWN  0                      /* the sheet byte: the formula's own sheet; n: sheet n - 1; gone: #REF! */
+#define FXS_GONE 255
+
+struct area { int sh, r0, c0, r1, c1; };        /* both corners inside */
+
+/* ---- the book ---- */
+struct cell;
+struct form {                           /* a formula */
+    struct form *next, *prev;           /* the list of the ones to compute */
+    struct cell *cell;
+    unsigned row;
+    u16 col;
+    u8 sheet, flags;                    /* FF_* */
+    u16 len;
+    u8 code[];
+};
+#define FF_DIRTY 1
+#define FF_BUSY  2                      /* being computed: met again it is a loop */
+#define FF_VOL   4                      /* NOW, TODAY, RAND: computed again at F9 and at open */
+#define FF_CYCLE 8
+struct cell {
+    struct val v;                       /* (VT_STR: malloc's) */
+    struct form *f;
+    u16 style;
+};
+#define CHUNK 32
+struct chunk {                          /* 32 cells of a column, one below the other */
+    u8 used, dirty;                     /* cells with something in them; formulas waiting */
+    struct cell c[CHUNK];
+};
+struct column { struct chunk **ch; int n; };    /* ch[row / CHUNK] */
+struct sheet {
+    char name[32];
+    struct column *col;
+    int ncol;
+    u16 *colw; int ncolw;               /* the columns' widths in 1/8 characters (0: the default) */
+    u8 *rowh; int nrowh;                /* the rows' heights in text lines (0: one) */
+    int cr, cc, ar, ac, top, left;      /* the cursor, the selection's other corner, the first cell shown */
+    int fr, fc;                         /* rows and columns that stay */
+};
+struct style {                          /* a cell's look; equal ones are shared (the book's table; 0 the plain one) */
+    u16 fmt;                            /* the book's format codes */
+    u8 align;                           /* 0 by its kind, 1 left, 2 middle, 3 right */
+    u8 flags;                           /* ST_* */
+    unsigned fg, bg;                    /* 0x01RRGGBB; 0: the theme's */
+};
+#define ST_BOLD 1
+#define ST_ITALIC 2
+#define ST_UNDER 4
+#define ST_LINE_T 16                    /* lines around it */
+#define ST_LINE_B 32
+#define ST_LINE_L 64
+#define ST_LINE_R 128
+
+struct ustep;
+struct tile;
+struct tmpblk;
+struct book {
+    struct sheet *sh[FX_SHEETS];
+    int nsh;
+    struct style *style; int nstyle;
+    char **fmt; int nfmt;               /* the format codes; FMT_N built in first */
+    char point;                         /* the decimal point, '.' or ',' (then ';' between arguments) */
+    struct form *dirty, *dirty_end;
+    struct tile *tile[512];             /* who reads what (book.c) */
+    struct form **wide; int nwide, cwide;   /* formulas that read big areas */
+    /* the program's, told of every cell whose value or look changed (0: nobody) */
+    void (*touch)(struct book *b, int sh, int r, int c);
+    int (*now)(int *day, int *sec);     /* the local time: days since 1899-12-30, seconds since midnight */
+    unsigned rnd;                       /* RAND's state */
+    /* undo */
+    struct ustep *undo, *redo, *cur;
+    int nundo;
+    unsigned edits, saved;              /* counts for "changed since saved" */
+    unsigned evals;                     /* formulas computed (the tests read it) */
+    /* the area where a formula's texts live while it runs */
+    struct tmpblk *tmp;
+    int err;                            /* -errno of the last failure inside a step */
+};
+
+struct book *bk_new(void);              /* one empty sheet; 0: no memory */
+void bk_free(struct book *b);
+struct cell *bk_cell(const struct book *b, int sh, int r, int c);      /* 0: nothing there */
+struct cell *bk_make(struct book *b, int sh, int r, int c);            /* 0: no memory */
+int bk_sheet_add(struct book *b, const char *name, int at);            /* -> its number, -errno; at -1: the end */
+int bk_sheet_del(struct book *b, int sh);
+int bk_sheet_find(const struct book *b, const char *name, int n);      /* -1: none */
+void bk_extent(const struct book *b, int sh, int *rows, int *cols);    /* one past the last used cell */
+
+/* a step that is undone whole: everything set between bk_begin and bk_end; bk_end computes what depends on it */
+int bk_begin(struct book *b, const char *what);
+int bk_end(struct book *b);             /* -> 0, -errno: the first failure inside (what was done stays, undoable) */
+int bk_input(struct book *b, int sh, int r, int c, const char *text);  /* as typed: a number, a date, =a formula ... */
+/* a formula's text wrong (bk_input's -EINVAL): what and where */
+extern const char *fx_errtext;
+extern int fx_errpos;
+int bk_set(struct book *b, int sh, int r, int c, const struct val *v, const u8 *code, int len, int style);    /* style -1: kept */
+/* a file's cell, straight in: no undo, no index, nothing computed (bk_reindex after) */
+int bk_put(struct book *b, int sh, int r, int c, const struct val *v, const u8 *code, int len, int style);
+int bk_addfmt(struct book *b, const char *code, int at);        /* a file's format and style: given its number */
+int bk_addstyle(struct book *b, const struct style *s);
+int bk_style(struct book *b, int sh, int r, int c, int style);
+int bk_clear(struct book *b, const struct area *a);     /* the contents (the looks stay) */
+int bk_lines(struct book *b, int sh, int col, int at, int n);   /* n rows (col 0) or columns put in at `at`; n < 0: taken out */
+int bk_colw(struct book *b, int sh, int c, int w);
+/* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
+int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc);
+int bk_move(struct book *b, const struct area *from, int sh, int r, int c);      /* who read them reads them there */
+int bk_rename(struct book *b, int sh, const char *name);
+const char *bk_undo(struct book *b);    /* -> what was undone (0: nothing left) */
+const char *bk_redo(struct book *b);
+void bk_forget(struct book *b);         /* no more undo */
+
+int bk_recalc(struct book *b);          /* the waiting ones -> 0, -ENOMEM */
+int bk_recalc_all(struct book *b, int only_volatile);
+void bk_settled(struct book *b);         /* the waiting ones' values are right as they are (a file just read) */
+void bk_reindex(struct book *b);        /* who reads what, made again */
+/* a cell as text: as shown (its format, at most `digits` digits when general), as edited (=formula; 15-18 digits) */
+int bk_shown(const struct book *b, const struct cell *c, char *o, int cap, unsigned *colour);
+#define BK_EDITMAX (FX_STR + 16)        /* room for any cell's text to edit */
+int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
+int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
+int bk_mkfmt(struct book *b, const char *code);
+
+/* ---- formulas (fxcomp.c) ---- */
+/* the text after "=" -> code (cap bytes) -> its length, -EINVAL (fx_errtext, fx_errpos), -E2BIG */
+int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol);
+int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap);   /* -> the length (without "="), -1 */
+int fx_check(const u8 *code, int len, int nsheets);     /* a byte code from a file: 0 sound, -EINVAL */
+/* the token at p -> its length in bytes (the code is sound) */
+int fx_toklen(const u8 *p);
+/* a reference or an area at a token's operand */
+void fx_ref(const u8 *p, int own, int *sh, int *r, int *c);
+int fx_area(const u8 *tok, int own, struct area *a);    /* OP_REF, OP_REFR or OP_AREA at tok; 0: gone (#REF!) */
+void fx_offset(u8 *code, int len, int dr, int dc);      /* copied dr, dc away: the relative ones move */
+/* rows (col 0) or columns put in (n > 0) or taken out at `at` of sheet sh, seen from sheet own -> 1 changed */
+int fx_lines(u8 *code, int len, int own, int sh, int col, int at, int n);
+int fx_moved(u8 *code, int len, int own, const struct area *from, int sh, int dr, int dc);  /* the cells of from moved */
+int fx_sheets(u8 *code, int len, int at, int n);        /* a sheet put in (n 1) or taken out (-1) at `at` */
+int fx_colname(int c, char *o);         /* A, B ... XFD -> its length */
+int fx_refname(int r, int c, char *o);  /* B7 */
+/* a reference's text at s ("B7", "$A$1", "C1:D4", "A:A") -> the bytes taken, 0 none */
+int fx_parse_area(const char *s, int n, struct area *a);
+
+static inline unsigned gu16(const u8 *p) { return (unsigned)p[0] << 8 | p[1]; }
+static inline void pu16(u8 *p, unsigned v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
+#ifdef __mc68000__                      /* (a 68020 reads a long anywhere) */
+static inline unsigned gu32(const u8 *p) { return *(const __attribute__((aligned(1), may_alias)) unsigned *)p; }
+#else
+static inline unsigned gu32(const u8 *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
+#endif
+static inline void pu32(u8 *p, unsigned v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+
+/* ---- running (fxeval.c, fxfn.c) ---- */
+struct fxctx {
+    struct book *b;
+    int sh, r, c;                       /* the formula's cell */
+};
+void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out);  /* never an area or a missing argument */
+void *fx_tmp(struct book *b, unsigned n);       /* memory until the formula ends; 0: none */
+void fx_tmp_reset(struct book *b);
+void fx_tmp_free(struct book *b);
+static inline void v_err(struct val *v, int e) { v->m = 0; v->i = e; v->len = 0; v->neg = 0; v->t = VT_ERR; }
+static inline void v_bool(struct val *v, int on) { v->m = 0; v->i = on; v->len = 0; v->neg = 0; v->t = VT_BOOL; }
+static inline void v_int(struct val *v, int n) { dec_seti(&v->d, n); v->t = VT_NUM; }
+static inline void v_empty(struct val *v) { v->m = 0; v->len = 0; v->neg = 0; v->t = VT_EMPTY; }
+void v_str(struct val *v, const char *s, int n);        /* s stays where it is */
+/* the conversions of Excel's operators: 0, or the error's number (v is replaced) */
+int fx_num(struct fxctx *x, struct val *v);
+int fx_strv(struct fxctx *x, struct val *v);
+int fx_boolv(struct fxctx *x, struct val *v);
+void fx_deref(struct fxctx *x, struct val *v);  /* an area to one value */
+int fx_cmp(const struct val *a, const struct val *b);   /* numbers < texts < yes/no; texts without case */
+int fx_decerr(int e);                   /* DEC_* -> E_* */
+
+struct fndef { const char *name; u8 min, max, flags; void (*fn)(struct fxctx *x, struct val *a, int n, struct val *out); };
+#define FNF_REF 1                       /* a cell given alone is given as itself, not its value */
+#define FNF_VOL 2
+#define FNF_ERR 4                       /* called with errors among its arguments too (the others give the first back) */
+extern const struct fndef fx_fn[];      /* by number (the byte code's: only added to) */
+extern const int fx_nfn;
+enum { FN_IF, FN_IFERROR, FN_IFNA };    /* (the compiler's own: jumps) */
+int fx_findfn(const char *name, int n); /* -1: none */
+
+/* ---- numbers and text (numfmt.c) ---- */
+enum { FMT_GENERAL, FMT_0, FMT_00, FMT_K0, FMT_K00, FMT_PCT, FMT_PCT2, FMT_SCI, FMT_DATE, FMT_TIME, FMT_DATETIME, FMT_TEXT,
+       FMT_N };                         /* built in (a file's numbers: frozen) */
+extern const char *const fmt_code[FMT_N];
+/* a value by a format code -> its length; *colour 0x01RRGGBB when the code names one ([Red]) */
+int nf_format(const char *code, const struct val *v, char point, char *o, int cap, unsigned *colour);
+int nf_isdate(const char *code);        /* it shows a date or a time */
+/* typed text -> a value (a number with its thousands and %, a date, a time, TRUE, an error; else the text, v->s in s)
+ * -> the built-in format it asks for (FMT_GENERAL: none) */
+int nf_input(const char *s, int n, char point, struct val *v);
+int nf_number(const char *s, int n, char point, struct dec *d);        /* the whole text is a number -> 1 */
+int dt_days(int y, int m, int d);       /* a date -> its day number, 1900 system (months past the year's end count on) */
+void dt_date(int day, int *y, int *m, int *d);
+int dt_weekday(int day);                /* 0 Sunday .. 6 */
+
+/* ---- files (bookio.c) ---- */
+/* the native file's bytes (malloc's) -> its length, -ENOMEM; read back: 0, -EINVAL (bk_why) */
+int bk_pack(struct book *b, u8 **out);
+struct book *bk_unpack(const u8 *p, unsigned n);        /* 0: bk_why */
+extern const char *bk_why;
+extern int bk_left;                     /* formulas of the last file kept as their values only (a later Sheet's) */
+int csv_guess(const char *p, unsigned n);               /* the separator: , ; tab | */
+int csv_read(struct book *b, int sh, char *p, unsigned n, char sep);   /* -> the rows, -errno */
+int csv_write(const struct book *b, int sh, char sep, char **out);      /* -> its length (malloc's), -errno */
+/* an area as tab-separated text (the clipboard) */
+int bk_tsv(const struct book *b, const struct area *a, char **out);

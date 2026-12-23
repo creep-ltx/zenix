@@ -8,6 +8,6 @@ trap 'rm -rf "$T"' EXIT
 SAN="-Wall -Wextra -Wno-format-truncation -O1 -g -fno-strict-aliasing -fsanitize=address,undefined -fno-sanitize-recover=all"
 # shellcheck disable=SC2086
 cc $SAN -Itools/host/ztools -Iuser -Idisplay/office -o "$T/office" tools/office-host-test.c \
-    display/lib/zdec.c display/lib/zdecfn.c 2>"$T/cc.log" || { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
+    display/lib/zdec.c display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,bookio,iff}.c 2>"$T/cc.log" || { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
 [ -s "$T/cc.log" ] && { echo "FAIL warnings"; cat "$T/cc.log"; }
 python3 tools/office-host-test.py "$T" "$@"
