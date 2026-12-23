@@ -418,3 +418,38 @@ func TestOverlayFade(t *testing.T) {
 		}
 	}
 }
+
+// (D124) a rectangle of more than 256 colours (a gradient beside text on a flat page): the page's background and its
+// text come out exactly, never a shade off or dithered (FS-UAE 2026-12-22: a files page showed lighter tiles)
+func TestFlatStaysExact(t *testing.T) {
+	w, h := 160, 64
+	pic := newPicture(w, h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := uint32(0xFDFDF8)
+			if x >= 80 { // a gradient of 80 x 64 colours
+				c = uint32(x*3)<<16 | uint32(y*4)<<8 | uint32((x+y)&255)
+			} else if (x/3+y)%7 == 0 {
+				c = 0x222222 // text
+			} else if (x+2*y)%5 == 0 { // anti-aliased edges: the background blended with three inks, 64 levels each
+				ink := []uint32{0x222222, 0x1A0DAB, 0x660099}[(x+y)%3]
+				a := uint32((x*7 + y*13) % 64)
+				mix := func(sh uint) uint32 {
+					return ((0xFDFDF8>>sh&255)*(64-a) + (ink>>sh&255)*a) / 64
+				}
+				c = mix(16)<<16 | mix(8)<<8 | mix(0)
+			}
+			pic.px[y*w+x] = c
+		}
+	}
+	e := newEncoder(0, nil, 256, true, 32768)
+	c := &tclient{}
+	apply(t, c, e.frame(pic, 0, 0), w, h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < 80; x++ {
+			if p := pic.px[y*w+x]; (p == 0xFDFDF8 || p == 0x222222) && c.pic.px[y*w+x] != p {
+				t.Fatalf("%d,%d: %06x, the page's %06x", x, y, c.pic.px[y*w+x], pic.px[y*w+x])
+			}
+		}
+	}
+}

@@ -47,6 +47,7 @@
 #include "zweb.h"
 #include "zrdec.h"
 #include "sha256.h"
+#include "zrint.h"
 
 #define PROG "zenith-web-remote"
 #define NATIVE "/bin/zenith-web"
@@ -58,12 +59,7 @@
 #define NLINK 512
 #define NFIELD 64
 
-/* the protocol (docs/d119-remote-render.md section 5) */
-enum { S_HELLO = 1, C_HELLO, S_WELCOME, S_REFUSE, C_PING, S_PONG,
-       C_OPEN = 16, C_NAV, C_SIZE, C_POINTER, C_SCROLL, C_KEY, C_TEXT, C_FIELD, C_ACK, C_DIALOG, C_ZOOM, C_REFRESH,
-       C_TAB, C_BYE,
-       S_FRAME = 32, S_FILL, S_COPY, S_PIXELS, S_END, S_LINKS, S_FIELDS, S_STATE, S_STATUS, S_DIALOG, S_ERROR, S_TABS,
-       S_BYE };
+/* the protocol (docs/d119-remote-render.md section 5, docs/d124-remote-full.md section 7: zrint.h) */
 #define MAGIC_S 0x5A575253u
 #define MAGIC_C 0x5A575243u
 
@@ -84,7 +80,9 @@ void zweb_log(const char *fmt, ...)
     dprintf(2, PROG ": %.*s", n, b);
 }
 
-static unsigned long long now_us(void)
+unsigned long long zr_now_us(void);
+static unsigned long long now_us(void) { return zr_now_us(); }
+unsigned long long zr_now_us(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -159,10 +157,6 @@ static int read_servers(void)
     return ns;
 }
 
-static void put16(unsigned char *p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
-static void put32(unsigned char *p, unsigned long v) { put16(p, (unsigned)(v >> 16)); put16(p + 2, (unsigned)v); }
-static unsigned get16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1]; }
-static unsigned long get32(const unsigned char *p) { return (unsigned long)get16(p) << 16 | get16(p + 2); }
 
 static int write_all(int fd, const void *b, int n)
 {
@@ -297,6 +291,10 @@ static int vw, vh;                      /* the view the server draws (the canvas
 static unsigned long frame_id;
 static unsigned long scr_y, page_h;
 static int in_frame, connected;
+static int d124;                        /* (D124) the server welcomed D124's messages */
+static int seal_level;                  /* (D124) SW_SEALPRIV, SW_SEALALL or 0 */
+static int asked_seal;                  /* what the hello asked: CF_SEAL* or 0 */
+static int fscale = 1;                  /* (D124) the picture's scale of the frame being drawn */
 static char page_url[1024], page_title[200];
 static int page_flags;                  /* S_STATE's: 1 loading, 2 back, 4 forward, 8 https */
 static unsigned char *links_msg, *fields_msg;    /* the last S_LINKS and S_FIELDS (their payloads, kept) */
@@ -305,6 +303,9 @@ static struct { short x, y; unsigned short w, h; const char *url; unsigned short
 static struct fld { unsigned short id; short x, y; unsigned short w, h; unsigned char kind, flags; unsigned short max;
                     unsigned char px; unsigned fg, bg; const char *v; unsigned short vl; } F[NFIELD];
 static unsigned long long frame_t0, stat_bytes;  /* (-v) a frame's start; bytes received */
+static unsigned long frame_at;          /* (D124) the frame's capture time (the server's ms; 0 not said) */
+static unsigned long nshown;            /* (-v) frames shown, the first's and the last's time */
+static unsigned long long shown0, shown1;
 static int ntabs = 1, curtab;
 static char **more_urls;               /* the command line's other URLs: tabs once connected */
 static int nmore, show_tab;
@@ -312,6 +313,12 @@ static int nmore, show_tab;
 static int send_msg(int type, const unsigned char *p, int n)
 {
     if (fd < 0) return -ENOTCONN;
+    if (zrs_on() && type != C_HELLO && type != C_PING && (type != C_UPDATA || seal_level & SW_SEALALL)) {
+        /* (D124: everything after the welcome sealed; a file's bytes only with "all": the 68020 seals 10-20 KB/s) */
+        const unsigned char *b;
+        int len = zrs_seal(type, p, n, &b);
+        return len < 0 ? len : write_all(fd, b, len);
+    }
     unsigned char h[5];
     put32(h, (unsigned long)n + 1);
     h[4] = (unsigned char)type;
@@ -319,6 +326,9 @@ static int send_msg(int type, const unsigned char *p, int n)
     if (r == 0 && n) r = write_all(fd, p, n);
     return r;
 }
+int zr_connected;
+struct zt_win *zr_win;
+int zr_send(int type, const void *p, int n) { return send_msg(type, p, n); }
 static void send_text(int type, const char *pre, int pn, const char *s)
 {
     int l = (int)strlen(s);
@@ -331,6 +341,7 @@ static void send_text(int type, const char *pre, int pn, const char *s)
     send_msg(type, b, pn + 2 + l);
     free(b);
 }
+void zr_send_text(int type, const char *pre, int pn, const char *s) { send_text(type, pre, pn, s); }
 
 /* HMAC-SHA256(token, nonce "zenith-render 1") */
 static void proof(const char *token, const unsigned char *nonce, unsigned char out[32])
@@ -361,13 +372,29 @@ static void view_size(void)
 }
 
 /* the hello on the chosen server's open connection -> 0, -1 (the bar says why) */
+/* (D124 section 8) the seal asked: render-encrypt, or by this Amiga's speed (auto: all when the seal runs at
+ * SEAL_ALL_KBS or more, measured once) */
+#define SEAL_ALL_KBS 300
+static int seal_wanted(void)
+{
+    switch (zweb_set.render_encrypt) {
+    case 1: return 0;
+    case 2: return CF_SEALPRIV;
+    case 3: return CF_SEALALL;
+    }
+    unsigned kbs = zrs_speed();
+    zweb_log("the seal runs at %u KB/s here: %s", kbs, kbs >= SEAL_ALL_KBS ? "all sealed" : "the pictures and sound not");
+    return kbs >= SEAL_ALL_KBS ? CF_SEALALL : CF_SEALPRIV;
+}
+
 static int hello(struct srv *s)
 {
     unsigned char b[32 + 40 + 768 + 128];
     int k = 0;
+    asked_seal = seal_wanted();
     put32(b, MAGIC_C); k = 4;
     put16(b + k, 1); k += 2;
-    put16(b + k, 3); k += 2;            /* (the codings: 1 runs, 2 LZ4) */
+    put16(b + k, 3 | CF_D124 | (unsigned)asked_seal); k += 2;    /* (the codings: 1 runs, 2 LZ4; D124) */
     proof(s->token, s->nonce, b + k); k += 32;
     view_size();
     put16(b + k, (unsigned)vw); k += 2;
@@ -393,6 +420,7 @@ static int hello(struct srv *s)
     static const char me[] = "Zenith Web (Zenix)";
     put16(b + k, sizeof me - 1); k += 2;
     memcpy(b + k, me, sizeof me - 1); k += (int)sizeof me - 1;
+    b[k++] = (unsigned char)zweb_set.render_scale;      /* (D124: the trailing scale) */
     fd = s->fd;
     s->fd = -1;
     if (send_msg(C_HELLO, b, k) < 0) { close(fd); fd = -1; return -1; }
@@ -441,8 +469,12 @@ static void disconnect(void)
 {
     if (fd >= 0) { send_msg(C_BYE, 0, 0); close(fd); }
     fd = -1;
-    connected = 0;
+    connected = zr_connected = 0;
     in_frame = 0;
+    d124 = seal_level = 0;
+    zrx_end();
+    zrsnd_end();
+    zrs_off();
 }
 
 /* ---- local typing (section 1: typed here, sent on Return or leaving the field) ---- */
@@ -538,19 +570,51 @@ static void sb_draw(void)
     dpy_clip(win, 0, 0, Z->w, Z->h);
 }
 
+/* (D124) what the display server lost since the kit last drew (EV_EXPOSE, the window's own coordinates): only that is
+ * asked for again; a redraw of the kit's own leaves the picture (the canvas is ZWX_OWN: the kit does not fill it) */
+static short lost[8][4];
+static int nlost, lost_all;
+static short canvas_was[4];
+
+static void note_lost(int x, int y, int w, int h)
+{
+    if (nlost == 8) { lost_all = 1; return; }
+    lost[nlost][0] = (short)x, lost[nlost][1] = (short)y, lost[nlost][2] = (short)(x + w), lost[nlost][3] = (short)(y + h);
+    nlost++;
+}
+
+static int was_lost(int x, int y, int w, int h)
+{
+    if (lost_all) return 1;
+    if (canvas->x != canvas_was[0] || canvas->y != canvas_was[1] || canvas->w != canvas_was[2] ||
+        canvas->h != canvas_was[3]) {   /* (the canvas moved or changed size: nothing on it is right) */
+        canvas_was[0] = canvas->x, canvas_was[1] = canvas->y, canvas_was[2] = canvas->w, canvas_was[3] = canvas->h;
+        lost_all = 1;
+        return 1;
+    }
+    for (int i = 0; i < nlost; i++)
+        if (lost[i][0] < x + w && lost[i][2] > x && lost[i][1] < y + h && lost[i][3] > y) return 1;
+    return 0;
+}
+
 static void paint(struct zt_w *w, int x, int y, int ww, int hh)
 {
     (void)w;
-    /* the server keeps no copy for us and we keep none: the part is asked for again (C_REFRESH) */
+    /* the server keeps no copy for us and we keep none: a lost part is filled and asked for again (C_REFRESH) */
     int vx = x - canvas->x, vy = y - canvas->y;
+    if (!was_lost(x, y, ww, hh)) {
+        if (x + ww > canvas->x + view_w())
+            sb_draw();
+        return;
+    }
+    zt_fill(Z->id, x, y, ww, hh, zt_th.col[ZC_WINDOW]);    /* (never garbage while it comes) */
     if (connected && vx < vw) {
         unsigned char b[8];
         int rw = vx + ww > vw ? vw - vx : ww;
         put16(b, (unsigned)(short)vx); put16(b + 2, (unsigned)(short)vy); put16(b + 4, (unsigned)rw); put16(b + 6, (unsigned)hh);
         send_msg(C_REFRESH, b, 8);
         zweb_log("drawn again by the kit: %d %d %dx%d asked of the server", vx, vy, rw, hh);
-    } else
-        zt_fill(Z->id, x, y, ww, hh, zt_th.col[ZC_WINDOW]);
+    }
     if (x + ww > canvas->x + view_w())
         sb_draw();
 }
@@ -564,8 +628,11 @@ static int pixels(const unsigned char *p, int n)
 {
     if (n < 16) return -1;
     int x = (short)get16(p), y = (short)get16(p + 2), w = (int)get16(p + 4), h = (int)get16(p + 6), coding = p[8];
-    int nc = (int)get16(p + 10), k = 12;
-    if (!rect_ok(x, y, w, h) || (long)w * h > DECMAX || nc > 256 || (mode == 0 && nc < 1)) return -1;
+    int nc = (int)get16(p + 10), k = 12, sc = d124 && p[9] ? p[9] : 1;     /* (D124: a picture of w/sc x h/sc) */
+    if (!rect_ok(x, y, w, h) || sc > 4 || w % sc || h % sc) return -1;
+    w /= sc;
+    h /= sc;
+    if ((long)w * h > DECMAX || nc > 256 || (mode == 0 && nc < 1)) return -1;
     if (k + nc * 3 + 4 > n) return -1;
     if (nc) {
         for (int i = 0; i < nc; i++, k += 3)
@@ -592,7 +659,7 @@ static int pixels(const unsigned char *p, int n)
     if (mode == 1)
         for (unsigned i = 0; i < px; i++)
             if (dec[i] >= npens) dec[i] = 0;
-    return dpy_pixels(Z->id, dec, w, w, h, pal, canvas->x + x, canvas->y + y, 1) < 0 ? -2 : 0;
+    return dpy_pixels(Z->id, dec, w, w, h, pal, canvas->x + x, canvas->y + y, sc) < 0 ? -2 : 0;
 }
 
 static void keep_links(const unsigned char *p, int n)
@@ -676,9 +743,21 @@ static void dialog_answer(struct zt_w *w)
 static int handle(int t, const unsigned char *p, int n)
 {
     switch (t) {
-    case S_WELCOME:
-        connected = 1;
-        zweb_log("welcome: session %lu", n >= 4 ? get32(p) : 0);
+    case S_WELCOME: {
+        int wf = n >= 6 ? (int)get16(p + 4) : 0;
+        if (asked_seal && !(wf & (SW_SEALPRIV | SW_SEALALL))) {   /* (never a silent downgrade) */
+            static const char *const b[] = { "Show on this Amiga" };
+            zweb_info(ZTI_ERROR, b, 1, bar_answer_native, "The render server does not encrypt: update it, or set "
+                      "Encryption to Off in Options, Rendering");
+            disconnect();
+            return 0;
+        }
+        connected = zr_connected = 1;
+        d124 = (wf & SW_D124) != 0;
+        seal_level = wf & (SW_SEALPRIV | SW_SEALALL);
+        if (seal_level && cur_srv >= 0) zrs_keys(S[cur_srv].token, S[cur_srv].nonce);
+        zweb_log("welcome: session %lu, D124 %d, sealed %d", n >= 4 ? get32(p) : 0, d124, seal_level);
+        if (d124) zrsnd_start();
         if (page_url[0]) send_text(C_OPEN, 0, 0, page_url);
         for (int i = 0; i < nmore; i++) { unsigned char b = 1; send_text(C_TAB, (const char *)&b, 1, more_urls[i]); }
         if (nmore && show_tab >= 1 && show_tab <= nmore + 1) {
@@ -687,6 +766,7 @@ static int handle(int t, const unsigned char *p, int n)
         }
         nmore = 0;                      /* (a reconnection opens only the page shown) */
         return 0;
+    }
     case S_REFUSE: {
         static const char *const b[] = { "Try again", "Show on this Amiga" };
         char why[120];
@@ -709,6 +789,24 @@ static int handle(int t, const unsigned char *p, int n)
         page_h = get32(p + 20);
         in_frame = 1;
         frame_t0 = now_us();
+        fscale = 1;
+        frame_at = 0;
+        if (d124 && n >= 29) {          /* (D124: the capture's time, the scale) */
+            frame_at = get32(p + 24);
+            fscale = p[28] >= 1 && p[28] <= 4 ? p[28] : 1;
+        }
+        if (fscale > 1 && (vw % fscale || vh % fscale)) {     /* (the strips the scaled picture does not reach) */
+            unsigned c = mode == 1 ? 2 : 0xFFFFFF;
+            int rw = vw % fscale, rh = vh % fscale;
+            dpy_clip(Z->id, canvas->x, canvas->y, vw, vh);
+            if (mode == 1) {
+                if (rw) dpy_fill(Z->id, canvas->x + vw - rw, canvas->y, rw, vh, c < (unsigned)npens ? c : 0);
+                if (rh) dpy_fill(Z->id, canvas->x, canvas->y + vh - rh, vw, rh, c < (unsigned)npens ? c : 0);
+            } else {
+                if (rw) zt_fill(Z->id, canvas->x + vw - rw, canvas->y, rw, vh, c);
+                if (rh) zt_fill(Z->id, canvas->x, canvas->y + vh - rh, vw, rh, c);
+            }
+        }
         return 0;
     case S_FILL: {
         if (n < 12) return -1;
@@ -752,6 +850,9 @@ static int handle(int t, const unsigned char *p, int n)
             dpy_flush();
             if (zweb_verbose)
                 zweb_log("frame %lu shown in %llu ms", id, (now_us() - frame_t0) / 1000);
+            if (frame_at) zrsnd_frame(frame_at, 1);
+            shown1 = now_us();
+            if (!nshown++) shown0 = shown1;
         }
         in_frame = 0;
         put32(b, id);
@@ -835,6 +936,10 @@ static int handle(int t, const unsigned char *p, int n)
         disconnect();
         return 0;
     }
+    case S_DLBEGIN: case S_DLDATA: case S_DLEND: case S_FILEASK: case S_CLIP:
+        return d124 ? zrx_message(t, p, n) : 0;
+    case S_AUDIO: case S_SOUND:
+        return d124 ? zrsnd_message(t, p, n) : 0;
     }
     return 0;                           /* (a later version's message: skipped) */
 }
@@ -843,6 +948,7 @@ static int handle(int t, const unsigned char *p, int n)
 static void net_read(void)
 {
     if (fd < 0) return;
+    unsigned long long t0 = now_us();
     for (;;) {
         int n = (int)read(fd, rx + rxn, (size_t)(MAXMSG + 5 - rxn));
         if (n < 0 && errno == EAGAIN) break;
@@ -864,17 +970,34 @@ static void net_read(void)
             unsigned long len = get32(rx + o);
             if (len < 1 || len > MAXMSG) { zweb_log("a message of %lu bytes: dropped", len); disconnect(); return; }
             if ((unsigned long)(rxn - o) < len + 4) break;
-            if (handle(rx[o + 4], rx + o + 5, (int)len - 1) < 0) {
+            int t = rx[o + 4], pl = (int)len - 1;
+            if (t & SEALED) {           /* (D124: opened in place) */
+                if (!zrs_on() || (pl = zrs_open(t, rx + o + 5, pl)) < 0) {
+                    zweb_log("a sealed message did not open (type %d): the connection dropped", t & 127);
+                    zweb_info(ZTI_ERROR, 0, 0, 0, "The link to the render server was tampered with or broken");
+                    disconnect();
+                    return;
+                }
+                t &= 127;
+            } else if (zrs_on() && (seal_level & SW_SEALALL || !(t == S_FRAME || t == S_FILL || t == S_COPY ||
+                                                               t == S_PIXELS || t == S_END || t == S_AUDIO || t == S_DLDATA))) {
+                zweb_log("an unsealed message (type %d) in a sealed session: the connection dropped", t);
+                zweb_info(ZTI_ERROR, 0, 0, 0, "The link to the render server was tampered with or broken");
+                disconnect();
+                return;
+            }
+            if (handle(t, rx + o + 5, pl) < 0) {
                 zweb_log("a broken message (type %d): the connection dropped", rx[o + 4]);
                 zweb_info(ZTI_ERROR, 0, 0, 0, "The render server sent a broken picture: %s", zwhy("bad message"));
                 disconnect();
                 return;
             }
             if (fd < 0) return;
+            zrsnd_pump();               /* (D124: a big frame's rectangles do not starve the sound) */
             o += 4 + (int)len;
         }
         if (o) { memmove(rx, rx + o, (size_t)(rxn - o)); rxn -= o; }
-        if (n < MAXMSG / 2) break;
+        if (n < MAXMSG / 2 || now_us() - t0 > 60000) break;    /* (D124: the window's events between, under a stream) */
     }
 }
 
@@ -952,6 +1075,72 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
         if (x < vw) { hover(x, y); move_x = x; move_y = y; }
         return 1;
     }
+    return 0;
+}
+
+/* ---- (D124) keys to the page: pressed and released, a held key stays held ---- */
+static unsigned key_char(const struct dpyev *e);
+#define key_char_of key_char
+static struct { unsigned char raw; unsigned long key; } held[8];
+
+/* a key event's page code (C_KEY's): a character, or 0x10000 + Return 1, Tab 2, Backspace 3, Delete 4, Esc 5, the
+ * arrows 6-9, Page Up/Down 10/11, Home/End 12/13, F1-F12 15-26 -> 0: none */
+static unsigned long page_code(int k, const struct dpyev *e)
+{
+    switch (k) {
+    case 13: return 0x10000 + 1;
+    case 9: return 0x10000 + 2;
+    case 8: return 0x10000 + 3;
+    case 127: return 0x10000 + 4;
+    case 27: return 0x10000 + 5;
+    case KM_UP: return 0x10000 + 6;
+    case KM_DOWN: return 0x10000 + 7;
+    case KM_LEFT: return 0x10000 + 8;
+    case KM_RIGHT: return 0x10000 + 9;
+    }
+    if (k >= KM_F1 && k < KM_F1 + 10) return 0x10000 + 15 + (unsigned long)(k - KM_F1);
+    return key_char_of(e);
+}
+
+static unsigned qual_of(const struct dpyev *e)
+{
+    unsigned q = e->qual;
+    return (q & (GQ_LSHIFT | GQ_RSHIFT) ? 1 : 0) | (q & GQ_CTRL ? 2 : 0) | (q & (GQ_LALT | GQ_RALT) ? 4 : 0);
+}
+
+/* the key pressed: to the page (C_KEYEV), its release remembered -> 1 sent */
+static int page_press(unsigned long code, const struct dpyev *e)
+{
+    if (!code || !connected) return 0;
+    unsigned char b[7];
+    b[0] = 1;
+    put32(b + 1, code);
+    put16(b + 5, qual_of(e) & (code < 0x10000 ? ~1u : ~0u));   /* (a character is already shifted: no Shift with it) */
+    send_msg(C_KEYEV, b, 7);
+    int i, free_i = -1, raw = e->code & 0x7F;
+    for (i = 0; i < 8; i++) {
+        if (held[i].key && held[i].raw == raw) break;
+        if (!held[i].key && free_i < 0) free_i = i;
+    }
+    if (i == 8 && free_i >= 0) i = free_i;
+    if (i < 8) { held[i].raw = (unsigned char)raw; held[i].key = code; }
+    return 1;
+}
+
+/* a key's release: the page's key it pressed let go -> 1 taken */
+static int page_release(const struct dpyev *e)
+{
+    int raw = e->code & 0x7F;
+    for (int i = 0; i < 8; i++)
+        if (held[i].key && held[i].raw == raw) {
+            unsigned char b[7];
+            b[0] = 2;
+            put32(b + 1, held[i].key);
+            put16(b + 5, 0);
+            send_msg(C_KEYEV, b, 7);
+            held[i].key = 0;
+            return 1;
+        }
     return 0;
 }
 
@@ -1044,14 +1233,50 @@ static void site_toggle(void)
     else zweb_info(ZTI_OK, 0, 0, 0, on ? "%s is rendered externally from now on" : "%s is no longer in the list", host);
 }
 
-static void act(int a, const char *arg)
+/* (D124) a scrolling action: the key Firefox scrolls with (the key itself when it is a plain arrow or Space: a game
+ * gets it), pressed now, let go with the key; an older server: D119's scroll by pixels */
+static int scroll_key(int a, const struct dpyev *e)
+{
+    if (!d124 || !e) return 0;
+    static const unsigned char own[] = { [A_UP] = 6, [A_DOWN] = 7, [A_LEFT] = 8, [A_RIGHT] = 9, [A_PGUP] = 10,
+                                         [A_PGDN] = 11, [A_TOP] = 12, [A_END] = 13 };
+    int k = keys_code(e);
+    unsigned long code = (k == KM_UP || k == KM_DOWN || k == KM_LEFT || k == KM_RIGHT || k == ' ') && !(qual_of(e) & 3)
+                         ? page_code(k, e) : 0x10000ul + own[a];
+    return page_press(code, e);
+}
+
+static void paste(void)
+{
+    char *b = malloc(8001);
+    int n = b ? zrx_paste(b, 8001) : 0;
+    if (n > 0 && E.on) {                /* (a field typed here: into it) */
+        for (int i = 0; i < n && E.len < (int)sizeof E.buf - 1; i++)
+            if ((unsigned char)b[i] >= 0x20) {
+                memmove(E.buf + E.cur + 1, E.buf + E.cur, (size_t)(E.len - E.cur));
+                E.buf[E.cur++] = b[i];
+                E.len++;
+            }
+        edit_draw();
+        dpy_flush();
+    } else if (n > 0) {
+        unsigned char op = 2;
+        send_text(C_CLIP, (const char *)&op, 1, b);
+    } else
+        zweb_status("The clipboard holds no text");
+    free(b);
+}
+
+static void act(int a, const char *arg, const struct dpyev *ev)
 {
     int line = zt_px(10) * 2, pg = vh * 9 / 10;
+    if (a >= A_UP && a <= A_END && scroll_key(a, ev))
+        return;
     switch (a) {
     case A_BACK: nav(1); break;
     case A_FWD: nav(2); break;
     case A_RELOAD: nav(3); break;
-    case A_STOP: nav(4); zt_info(bar, 0, 0, 0, 0, 0); break;
+    case A_STOP: nav(4); zt_info(bar, 0, 0, 0, 0, 0); if (ev) page_press(0x10000 + 5, ev); break;
     case A_HOME: go(zweb_set.home[0] && strncmp(zweb_set.home, "about:", 6) ? zweb_set.home : HOME); break;
     case A_ADDRESS:                     /* (as Firefox's Ctrl-L: the address chosen whole, typing replaces it) */
         focus(field);
@@ -1074,7 +1299,12 @@ static void act(int a, const char *arg)
         break;
     case A_BOOKMARKS: zstore_list(0); break;
     case A_HISTORY: zstore_list(1); break;
-    case A_DOWNLOADS: zweb_info(ZTI_INFO, 0, 0, 0, "Downloads are not passed on by the render server yet"); break;
+    case A_DOWNLOADS: zdl_show_folder(); break;
+    case A_SOUND: zrsnd_mute(); break;
+    case A_VOLDN: zrsnd_volume(-1); break;
+    case A_VOLUP: zrsnd_volume(1); break;
+    case A_COPY: case A_CUT: if (d124) zrx_copy(a == A_CUT); break;
+    case A_PASTE: if (d124 || E.on) paste(); break;
     case A_UP: scroll_by(-line); break;
     case A_DOWN: scroll_by(line); break;
     case A_LEFT: case A_RIGHT: break;
@@ -1104,13 +1334,13 @@ static void act(int a, const char *arg)
 static void menu(struct zt_win *z, int m, int item)
 {
     (void)z;
-    static const unsigned char map[3][9] = {
-        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_NATIVE, A_SITE, A_OPTIONS, A_QUIT },
+    static const unsigned char map[3][10] = {
+        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_NATIVE, A_SITE, A_DOWNLOADS, A_OPTIONS, A_QUIT },
         { A_BACK, A_FWD, A_HOME, A_HISTORY },
         { A_BMADD, A_BOOKMARKS },
     };
-    if (m >= 0 && m < 3 && item >= 0 && item < 9 && map[m][item])
-        act(map[m][item], 0);
+    if (m >= 0 && m < 3 && item >= 0 && item < 10 && map[m][item])
+        act(map[m][item], 0, 0);
 }
 
 static void menus(void)
@@ -1118,7 +1348,7 @@ static void menus(void)
     char b[300];
     if (!Z) return;
     snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tShow on this Amiga\t%cRender this site externally\t"
-             "Options...\tQuit\nGo\tBack\tForward\tHome\tHistory\nBookmarks\tAdd this page\tShow bookmarks\n",
+             "Downloads\tOptions...\tQuit\nGo\tBack\tForward\tHome\tHistory\nBookmarks\tAdd this page\tShow bookmarks\n",
              zset_site_listed(page_url) ? MNU_CHECKED : MNU_CHECKIT);
     zt_menu(Z, b);
 }
@@ -1225,10 +1455,40 @@ static int page_key(int k, const struct dpyev *e)
 }
 
 static int exposed;                     /* the window's first expose came (the manager shows it whole) */
+static int drop_x, drop_y;              /* (D124) where files were let go (EV_DROP), for the kit's drop callback */
+static void dropped(struct zt_win *z, const char *paths)
+{
+    (void)z;
+    int x = drop_x - canvas->x, y = drop_y - canvas->y;
+    if (!d124 || x < 0 || y < 0 || x >= vw || y >= vh) {
+        zweb_info(ZTI_INFO, 0, 0, 0, d124 ? "Drop files on the page itself" : "The render server does not take files yet");
+        return;
+    }
+    zrx_drop(x, y, paths);
+}
+
 static int hook(struct dpyev *e)
 {
-    if (Z && e->win == Z->id && e->type == EV_EXPOSE)
+    if (Z && e->win == Z->id && e->type == EV_EXPOSE) {
         exposed = 1;
+        note_lost(e->x, e->y, e->w, e->h);
+    }
+    if (Z && e->win == Z->id && (e->type == EV_RESIZE || e->type == EV_SCREEN))
+        lost_all = 1;
+    if (Z && e->win == Z->id && e->type == EV_DROP) {
+        drop_x = e->x;
+        drop_y = e->y;
+        return 0;                       /* (the kit reads the paths and calls dropped) */
+    }
+    if (Z && e->win == Z->id && e->type == EV_KEY && (e->code & 0x80))
+        return page_release(e);         /* (D124: a key the page got let go) */
+    if (Z && e->win == Z->id && e->type == EV_FOCUS && !e->arg)
+        for (int i = 0; i < 8; i++)     /* (the window lost the keys: none stays held on the page) */
+            if (held[i].key) {
+                struct dpyev r = *e;
+                r.code = (unsigned char)(held[i].raw | 0x80);
+                page_release(&r);
+            }
     if (zweb_verbose && Z && e->win == Z->id && (e->type == EV_EXPOSE || e->type == EV_RESIZE))
         zweb_log("%s %d %d %dx%d", e->type == EV_EXPOSE ? "expose" : "resize", e->x, e->y, e->w, e->h);
     if (zstore_key(e))
@@ -1259,9 +1519,15 @@ static int hook(struct dpyev *e)
             return 1;
     }
     const struct kbind *b = keys_find(&K, k, 0);
-    if (!b || b->act == A_NONE) return 0;
-    act(b->act, b->arg);
-    return 1;
+    if (b && b->act != A_NONE) {
+        act(b->act, b->arg, e);
+        return 1;
+    }
+    /* (D124) a key with no action of its own: the page's (games, demos, a page's own focus); an older server only had
+     * the fields' */
+    if (d124 && Z->focus != field && page_press(page_code(k, e), e))
+        return 1;
+    return 0;
 }
 
 static void on_close(struct zt_win *z) { (void)z; quitting = 1; }
@@ -1332,6 +1598,7 @@ int main(int argc, char **argv)
     bar->flags |= ZWF_FILL;
     canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(40), paint, 0));
     canvas->flags |= ZWF_GROW | ZWF_FILL;
+    canvas->xflags |= ZWX_OWN;          /* (D124: the kit leaves the picture alone; paint fills only what was lost) */
     status = zt_add(box, zt_label(statusbuf));
     status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;
     {   /* (672 x 496 at 1x, as zenith-web's; on a small screen, the chipset's 640 x 256, what fits under the panel and
@@ -1346,6 +1613,8 @@ int main(int argc, char **argv)
     Z->menu = menu;
     menus();
     zt_event_hook = hook;
+    zr_win = Z;
+    zt_accept_drops(Z, dropped);        /* (D124: files dropped on the page are sent to it) */
     zt_step(0);
     zweb_log("window %dx%d: back %d %d, address %d %d %dx%d, page %d %d %dx%d, mode %d", Z->w, Z->h,
              b_back->x + b_back->w / 2, b_back->y + b_back->h / 2, field->x, field->y, field->w, field->h,
@@ -1368,19 +1637,26 @@ int main(int argc, char **argv)
         int k = 0;
         p[k++] = (struct pollfd){ dpy_port(), POLLPORT | POLLRDBAND, 0 };
         if (fd >= 0) p[k++] = (struct pollfd){ fd, POLLIN, 0 };
-        int wait = move_x >= 0 ? 10 : 100;
+        int wait = move_x >= 0 || zrx_busy() ? 10 : zrsnd_busy() ? 20 : 100;
         sys_evwait(p, (u32)k, wait);
         if (zt_step(0) < 0) break;
+        nlost = lost_all = 0;           /* (D124: the kit has drawn what was lost) */
         if (fd >= 0) net_read();
+        zrx_pump();                     /* (D124: an upload's next piece; the sound's ring into sndd) */
+        zrsnd_pump();
         if (Z->active != was_active) {  /* the window chosen: the settings read again (the options window wrote them) */
             was_active = Z->active;
             if (was_active) {
-                int z0 = zweb_set.render_zoom;
+                int z0 = zweb_set.render_zoom, s0 = zweb_set.render_scale;
                 zset_read(&zweb_set, 0);
                 if (connected && zweb_set.render_zoom != z0) {
                     unsigned char b[2];
                     put16(b, (unsigned)zweb_set.render_zoom);
                     send_msg(C_ZOOM, b, 2);
+                }
+                if (connected && d124 && zweb_set.render_scale != s0) {    /* (D124) */
+                    unsigned char b = (unsigned char)zweb_set.render_scale;
+                    send_msg(C_SCALE, &b, 1);
                 }
                 menus();
             }
@@ -1400,7 +1676,8 @@ int main(int argc, char **argv)
             move_x = -1;
         }
     }
-    zweb_log("received %llu bytes", stat_bytes);
+    zweb_log("received %llu bytes; shown %lu frames in %llu ms", stat_bytes, nshown, (shown1 - shown0) / 1000);
+    zdl_abort_all();
     disconnect();
     char *av[10];
     char sx[12], sy[12];

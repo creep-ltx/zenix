@@ -59,6 +59,26 @@ const (
 	S_ERROR  = 42
 	S_TABS   = 43
 	S_BYE    = 44
+
+	// D124 (docs/d124-remote-full.md section 7)
+	C_KEYEV   = 48
+	C_DLACK   = 49
+	C_DLSTOP  = 50
+	C_UPBEGIN = 51
+	C_UPFILE  = 52
+	C_UPDATA  = 53
+	C_UPEND   = 54
+	C_CLIP    = 55
+	C_SOUND   = 56
+	C_SCALE   = 57
+
+	S_DLBEGIN = 64
+	S_DLDATA  = 65
+	S_DLEND   = 66
+	S_FILEASK = 67
+	S_CLIP    = 68
+	S_AUDIO   = 69
+	S_SOUND   = 70
 )
 
 // S_REFUSE's reasons

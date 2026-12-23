@@ -30,3 +30,6 @@ const unsigned char __zl_abi_6 = 6;
 const unsigned char __zl_abi_7 = 7;
 /* D122 (docs/d122-workbench-themes.md 3.4-3.5): zt_lk grew (the panel's menus and title, the scroll bars' arrows) */
 const unsigned char __zl_abi_8 = 8;
+/* D124 (docs/d124-remote-full.md 10): the canvas flag ZWX_OWN honoured (the kit never fills such a canvas first): a
+ * program that sets it on an older library would see its picture wiped at the kit's redraws */
+const unsigned char __zl_abi_9 = 9;

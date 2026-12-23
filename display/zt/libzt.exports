@@ -264,3 +264,5 @@ zt_look_as
 zt_theme_resend
 # D122 (docs/d122-workbench-themes.md 3.4-3.5): zt_lk grew (panel_menus, sarrows, panel_title)
 __zl_abi_8
+# D124 (docs/d124-remote-full.md 10): the canvas flag ZWX_OWN honoured
+__zl_abi_9

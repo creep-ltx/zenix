@@ -74,12 +74,30 @@ const char *zstore_complete(const char *typed);     /* the newest visited addres
 void zstore_list(int which);            /* the list window: 0 bookmarks, 1 history */
 int zstore_key(const struct dpyev *e);  /* a key for the list window -> 1 taken */
 
-/* zdl.c: downloads into ~/Downloads */
+/* zdl.c: NetSurf's downloads; zdlcore.c (D124): the downloads both browsers share, into ~/Downloads */
 struct gui_download_table;
 extern struct gui_download_table *zweb_download;
 void zdl_show_folder(void);             /* ~/Downloads in zenith-files */
 void zdl_abort_all(void);               /* (at the end: part files removed) */
 int zdl_running(void);                  /* downloads under way */
+struct zdlc {                           /* one download */
+    int fd;
+    char path[256];
+    const char *name;                   /* (in path) */
+    unsigned long got, total;           /* bytes written, the size said (0 not known) */
+    unsigned long said;                 /* (the status line's last time, ms) */
+    int done;                           /* (D110) finished while the chooser is still asking */
+    void *src;                          /* the source's own (NetSurf's download, the render server's) */
+    void (*stop)(struct zdlc *);        /* the source stopped (the chooser's Cancel, the program's end) */
+    void (*release)(struct zdlc *);     /* the source's end: called once, when nothing more comes from it */
+};
+/* a new download of that name (said in the bar when it cannot be: 0) */
+struct zdlc *zdlc_new(const char *suggested, unsigned long total, void *src, void (*stop)(struct zdlc *),
+                      void (*release)(struct zdlc *));
+int zdlc_data(struct zdlc *d, const void *p, unsigned n);  /* written, the status line -> 0, -errno (said) */
+void zdlc_fail(struct zdlc *d, const char *why);           /* said, the file removed, d gone */
+void zdlc_finish(struct zdlc *d);       /* the bar with Show in Files (or kept until the chooser answers), d gone */
+void zdlc_end(struct zdlc *d, int keep);    /* d gone, its file kept or removed */
 
 /* zlogin.c (D110): saved logins of pages' forms: asked when sent, filled at the next visit (keyring web-form) */
 struct browser_window;

@@ -1140,7 +1140,7 @@ static int hook(struct dpyev *e)
         typing_key(k, e->qual) && page_key(k, e))
         return 1;
     const struct kbind *b = keys_find(&K, k, 0);
-    if (!b || b->act == A_NONE)
+    if (!b || b->act == A_NONE || b->act >= A_SOUND)    /* (D124: those are external rendering's: the key as before) */
         return 0;
     act(b->act, b->arg);
     return 1;
