@@ -26,11 +26,16 @@
                                          * 68020's decode of a whole moving view, about 0.75 s, starved 200 ms halves
                                          * and a third of the sound was lost (FS-UAE, 2026-12-22) */
 #define LATE_MS 150
+/* a new stream's first bytes wait in the ring until it holds a half and a half more: sndd starts the stream when half 0
+ * is full, and half 1 must then fill in one half's time; at the network's own pace that is just too late, so every
+ * stream began with a gap and, the halves doubled, a second break (the real A1200, 2026-12-23: 2 of 2 runs) */
+#define PRIME(ms) ((ms) * 3u / 2u * (RATE * 2u) / 1000u)
 
 static int snd = -1, asked, muted, vol = -1;
 static unsigned half_ms = HALF_MS, gaps_seen, regrown;
 static unsigned long long opened_at;    /* (-v) the stream's start: its figures said once after 30 s */
 static int said30;
+static int primed;                      /* the stream has had its first bytes (see PRIME) */
 static signed char *ring;
 static unsigned head, fill;             /* the ring's first byte, its bytes */
 static unsigned long tail_at;           /* the server's time (ms) just after the ring's last byte */
@@ -81,6 +86,8 @@ static int open_stream(void)
     }
     snd = h;
     gaps_seen = si.late;
+    d_lastlate = si.late;               /* (-v: a stream's own count: a new one starts again, no wrap below it) */
+    primed = 0;
     if (!opened_at) opened_at = zr_now_us();
     return 0;
 }
@@ -242,6 +249,11 @@ void zrsnd_pump(void)
                  dropped, si.late - gaps_seen + regrown, half_ms);
     }
     unsigned room = si.room * 2;        /* (frames -> bytes) */
+    if (!primed) {                      /* (all of it goes to sndd at once: two halves of room, nothing dropped) */
+        if (fill < PRIME(half_ms)) return;
+        primed = 1;
+        goto write;
+    }
     /* in step only while pictures come at 3 a second or more: with fewer, a picture's moment is too coarse to follow
      * and the sound plays at once (the least delay; on a 14 MHz 68020 a whole moving view comes about once a second) */
     if (pic_lag >= 0 && pic_gap < 330 && zr_now_us() - pic_seen < 1000000u) {
@@ -264,6 +276,7 @@ void zrsnd_pump(void)
             dropped += drop;
         }
     }
+write:;
     unsigned n = fill < room ? fill : room;
     n &= ~1u;
     while (n) {

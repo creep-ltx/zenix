@@ -67,6 +67,9 @@ int zweb_verbose;
 struct zset zweb_set;
 static int quitting;
 
+unsigned long long zr_now_us(void);
+static unsigned long long log_t0;       /* -v: each line ends with the ms since the start (timings on the machine) */
+
 void zweb_log(const char *fmt, ...)
 {
     if (!zweb_verbose) return;
@@ -76,11 +79,10 @@ void zweb_log(const char *fmt, ...)
     int n = vsnprintf(b, sizeof b - 1, fmt, ap);
     va_end(ap);
     if (n > (int)sizeof b - 2) n = (int)sizeof b - 2;
-    b[n++] = '\n';
-    dprintf(2, PROG ": %.*s", n, b);
+    if (!log_t0) log_t0 = zr_now_us();
+    dprintf(2, PROG ": %.*s @%llu ms\n", n, b, (zr_now_us() - log_t0) / 1000);
 }
 
-unsigned long long zr_now_us(void);
 static unsigned long long now_us(void) { return zr_now_us(); }
 unsigned long long zr_now_us(void)
 {
@@ -1549,7 +1551,7 @@ int main(int argc, char **argv)
     int i = 1, handed = 0, ax = -1, ay = -1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
-        if (!strcmp(argv[i], "-v")) zweb_verbose = 1;
+        if (!strcmp(argv[i], "-v")) { zweb_verbose = 1; log_t0 = zr_now_us(); }
         else if (!strcmp(argv[i], "-K")) { (void)!write(1, defkeys, sizeof defkeys - 1); return 0; }
         else if (!strcmp(argv[i], "-H")) handed = 1;
         else if (!strcmp(argv[i], "-at") && i + 2 < argc) { ax = atoi(argv[i + 1]); ay = atoi(argv[i + 2]); i += 2; }
