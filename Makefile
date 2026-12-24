@@ -1306,6 +1306,8 @@ $(BUILD)/cr/crypto/bearssl/src/x509/x509_minimal.o $(BUILD)/crp/crypto/bearssl/s
 # The header changes only when the date does
 BUILD_TIME := $(or $(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null),0)
 BUILD_DATE := $(shell date -u -d "$$(date -u -d @$(BUILD_TIME) +%Y-%m-01)" +%s 2>/dev/null || echo 0)
+# and every time inside a root image (tools/mkroot.sh): the same files give the same image (audit SYS-13)
+export ZENIX_IMAGE_EPOCH := $(BUILD_DATE)
 $(BUILD)/builddate.h: FORCE | $(BUILD)
 	@printf '#define ZENIX_BUILD_DATE %su\n' '$(BUILD_DATE)' > $@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 FORCE:

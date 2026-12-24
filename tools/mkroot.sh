@@ -267,6 +267,19 @@ fi
 # ownership and modes under fakeroot, so the image holds uid 0 (not whoever runs the build): root owns everything,
 # /tmp is sticky and open to all, a normal user has a home, su and passwd are set-user-id root
 mkdir -p "$T/home/user" "$T/home/guest"
+# The same files give the same image, byte for byte (audit 2026-12-24 SYS-13: zenix.hdf was the one output of the
+# build that differed between two builds, in its ext2 times, volume id and hash seed). ZENIX_IMAGE_EPOCH (the
+# Makefile's BUILD_DATE: the first day of the month of the newest commit) is every time in the image (mke2fs and
+# debugfs take SOURCE_DATE_EPOCH for the filesystem's own times and for files newer than it, which all are); the
+# volume id and the hash seed are made from the files' names and sizes. Without the variable: as before, now.
+ID_OPTS=""; ID_SEED=""
+if [ -n "$ZENIX_IMAGE_EPOCH" ] && [ "$ZENIX_IMAGE_EPOCH" != 0 ]; then
+    SOURCE_DATE_EPOCH=$ZENIX_IMAGE_EPOCH; export SOURCE_DATE_EPOCH
+    idsum=$( { echo "$SIZE $INODES"; (cd "$T" && find . -printf '%P %s %l\n' | LC_ALL=C sort); } | sha256sum)
+    ID_OPTS="-U $(echo "$idsum" | sed 's/^\(.\{8\}\)\(.\{4\}\).\(.\{3\}\).\(.\{3\}\)\(.\{12\}\).*/\1-\2-4\3-8\4-\5/')"
+    ID_SEED=",hash_seed=$(echo "$idsum" | sed 's/^.\{32\}\(.\{8\}\)\(.\{4\}\).\(.\{3\}\).\(.\{3\}\)\(.\{12\}\).*/\1-\2-4\3-8\4-\5/')"
+fi
+export ID_OPTS ID_SEED
 fakeroot sh -c '
     chown -R 0:0 "$1"
     chown 1000:100 "$1/home/user"
@@ -276,7 +289,7 @@ fakeroot sh -c '
     for f in su sudo passwd; do [ ! -f "$1/bin/$f" ] || chmod 4755 "$1/bin/$f"; done   # (a small image may lack them)
     [ ! -f "$1/bin/zine" ] || chmod 4755 "$1/bin/zine"     # root and the group zine (zine checks it)
     chmod 644 "$1/etc/passwd" "$1/etc/group" "$1/etc/svctab" "$1/etc/daemons"
-    mke2fs -q -t ext2 -E revision=0 -b 1024 -N "$2" -d "$1" -F "$3" "$4"
+    mke2fs -q -t ext2 -E "revision=0$ID_SEED" $ID_OPTS -b 1024 -N "$2" -d "$1" -F "$3" "$4"
 ' sh "$T" "$INODES" "$TMPOUT" "$SIZE"
 # LEAN=1: mke2fs makes /lost+found 12 KB so that e2fsck need not grow it; fsck.ext2 grows a directory as any write
 # does (and makes /lost+found when it is missing), so one block serves (11 blocks back on the small image)
