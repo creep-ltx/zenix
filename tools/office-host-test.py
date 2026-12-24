@@ -497,7 +497,7 @@ FILES_ODS = {
     '<table:table-cell table:formula="of:=SUM([$Two.A1:.A3];[.B1])*[Two.$A$1]" office:value-type="float" office:value="-1228.5"/><table:table-cell table:formula="of:=Later*2" office:value-type="float" office:value="4"/></table:table-row>'
     '<table:table-row table:number-rows-repeated="3"><table:table-cell table:number-columns-repeated="2" office:value-type="float" office:value="7"/><table:covered-table-cell/><table:table-cell office:value-type="time" office:time-value="-PT0H00M01S"/></table:table-row>'
     '<table:table-row table:number-rows-repeated="1048000"><table:table-cell table:style-name="ce2" table:number-columns-repeated="16384"/></table:table-row></table:table>'
-    '<table:table table:name="Two"><table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="3" table:number-columns-spanned="2"/><table:table-cell office:value-type="boolean" office:boolean-value="true"/><table:table-cell table:formula="of:=\'file:///x.ods\'#$A.A1" office:value-type="percentage" office:value="0.5"/></table:table-row></table:table>'
+    '<table:table table:name="Two"><table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="3" table:number-columns-spanned="2"/><table:table-cell office:value-type="boolean" office:boolean-value="true"/><table:table-cell table:formula="of:=\'file:///x.ods\'#$A.A1" office:value-type="percentage" office:value="0.5"/><table:table-cell office:value-type="string" calcext:value-type="error"><text:p>#DIV/0 !</text:p></table:table-cell></table:table-row></table:table>'
     '<table:named-expressions><table:named-range table:name="Later" table:cell-range-address="$Two.$A$2" table:base-cell-address="$One.$A$1"/></table:named-expressions></office:spreadsheet></office:body></office:document-content>' % ONS,
 }
 
@@ -566,16 +566,16 @@ def part_other():
           "xlsx: ... theme colours, a border, a width, a frozen row %s" % got)
     f = T + "/hand.ods"
     zipped(f, FILES_ODS)
-    got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1"])
+    got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1", "show 1!D3"])
     want = ["read 0 |charts, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), looks of whole rows and columns|1 0",
             "sheet One 4 5", "A1|2026-12-24 06:00|24/12 2026|1", "B1|-1234.5|-1,234.50 kr|2", "C1|a b  c", "second\tx|a b  c", "second\tx|0",
             "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Two!$A$2*2|4|0"]
     want += [x for r in (2, 3, 4) for x in ("A%d|1900-01-07|7/1 1900|1" % r, "B%d|7|7|0" % r, "D%d|" % r)]
-    want += ["sheet Two 3 3", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0", "B3|TRUE|TRUE|0", "C3|0.5|0.5|0"]
+    want += ["sheet Two 3 4", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0", "B3|TRUE|TRUE|0", "C3|0.5|0.5|0", "D3|"]
     cut = [x[:3] if re.match(r"D[234]\|", x) else x for x in got]
     check(cut[:len(want)] == want, "ods: a file made by hand: repeated rows, a sheet and a name that come later, notes left out %s" % [x for x in zip(cut, want) if x[0] != x[1]][:4])
     got = got[len(want):]
-    check(got[0] == "1 0 0 0 d/m yyyy" and got[1] == "177 3 0 0 #,##0.00 \"kr\";[Red]-#,##0.00 \"kr\"" and got[2].split()[4:5] == ["104"] and got[3:] == ["-12195", "4"],
+    check(got[0] == "1 0 0 0 d/m yyyy" and got[1] == "177 3 0 0 #,##0.00 \"kr\";[Red]-#,##0.00 \"kr\"" and got[2].split()[4:5] == ["104"] and got[3:] == ["-12195", "4", "#DIV/0!"],
           "ods: ... a currency's two looks, a border on three sides, a width; it computes on %s" % got)
     # ---- files made to harm
     f = T + "/bad.xlsx"

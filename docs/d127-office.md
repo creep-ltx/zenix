@@ -457,7 +457,6 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `iff.c`, `bookio.c` | IFF, `FORM ZSHT`, CSV and tab-separated text |
 | `sheet.c`, `sheet.app` | zenith-sheet, a package of its own |
 | `print.c`, `pdfw.c` | the part `/usr/lib/zenith-office/pdf`: a sheet on A4 pages, PDF with TrueType subsets |
-| `yxml/` | the XML reader (MIT), for the ODS and XLSX parts; nothing uses it yet |
 | `display/zt/ztsheet.c` | libzt's sheet grid (`ZW_SHEET`, `zt_sheet`, `__zl_abi_10`) |
 | `display/lib/zpart.c` | the parts loader, moved from ports/netsurf (zenith-web uses this one), with `zpart_unload` for a part that leaves nothing behind |
 
@@ -529,7 +528,7 @@ processor makes; a real card's or the chipset's blitter does it (not measured).
 their text got back, 239 of them with LibreOffice's values (it computes the same sheet, headless) and 9 with Excel's where
 LibreOffice differs; undo, rows and columns, moves, sheets, sorting; loops; a chain of 20,000 formulas each waiting for
 the next; documents saved, read, cut short everywhere and damaged; CSV; random formulas and random byte codes; the PDFs
-read by poppler and Ghostscript; yxml. `tools/office-test.sh` in FS-UAE: a card in Daylight, a screen of 640 x 256,
+read by poppler and Ghostscript. `tools/office-test.sh` in FS-UAE: a card in Daylight, a screen of 640 x 256,
 zdesk with 8 and 16 colours (`OFF_THEME` another theme: looked at in WB 1.3 and Undercity). `tools/host/zpart-test.sh`: the loader. Never run on a real Amiga.
 
 **A compiler trap found** (m68k-elf-gcc 16.1.0): `r[k] < 0 || r[k] >= 0x100000` on an `int` in memory became
@@ -543,4 +542,96 @@ passed.
 
 From step 1: charts, filters, replace, merged cells, wrapped text, names for areas, conditional colours, borders and
 colours in the menus (the document and the drawing have them), autosave, a print area and page setup, the function
-parts. Then 1b, the ODS and XLSX parts (the zip reader and writer are zenith-archive's, the XML reader is in).
+parts. A filter hides rows, and `zt_sheet` counts rows by one height: rows that are not shown come first (the grid, the
+document, `.xlsx` and `.ods` keep them then too), charts after.
+
+## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
+
+### 15.1 `.xlsx` and `.ods`
+
+One part, `/usr/lib/zenith-office/files` (`display/office/zdoc.h`), reads and writes both and is given back after each
+file; section 5.7 had five for that (`xml`, `ods-r`, `ods-w`, `xlsx-r`, `xlsx-w`), but two thirds of the code is
+shared:
+
+| File | What it is |
+|---|---|
+| `zdoc.c` | the zip file (Ahiru's reader, `zdefl` to write), the XML reader, other programs' formulas turned into ours and back, what is left out in words, a sheet walked row by row |
+| `xlsx.c` | Office Open XML: styles with theme and numbered colours, shared texts and formulas, the 1904 calendar, names for cells |
+| `ods.c` | OpenDocument: styles that inherit, number formats as XML turned into codes and back, repeated rows and cells, OpenFormula's `[.A1]` |
+
+- **Kept both ways:** values (a number of 18 digits stays one when Sheet wrote the file; a double's 17 digits are read
+  as the 15 they stand for), formulas, number formats, bold, italic, underlined, text and ground colours, thin lines,
+  alignment, column widths, the rows and columns that stay in view, the cursor, all the sheets.
+- **A file is unpacked and read as a stream:** the document is in memory once, and 64 KB of windows and buffers.
+- **What a file has that Sheet does not keep is counted while it is read** (28 kinds, `L_*`) and said in words when it
+  is opened, again as a question before the file is written over (Save, Save as Sheet's, Cancel), and after. What only
+  a style has that no cell uses is not said. A formula with a function, a list or another file's cell in it keeps its
+  value.
+- **Names for cells** become the cells in the formulas, when the name stands for cells given with `$`.
+- **yxml is not used** (4.1 took it): a call for each byte, opening a sheet cost 1,300 cycles a byte of its XML in
+  all, a fifth of them in yxml and more in what it handed on byte by byte. The reader in `zdoc.c` takes a tag where it
+  lies in the unzipped piece; with it and some smaller changes opening became twice as fast. It checks that tags
+  match, one root, entities; the same document in pieces of 1 to 39 bytes gives the same (tested).
+- **Hostile files:** a member of 16 MB or more packed 200 times smaller, 256 MB in all, 100 elements inside each
+  other, a tag of 256 KB, 3 million cells written, texts over 32,767 bytes, places outside a sheet, check sums: each
+  refused or left out, and said. Nothing calls itself. Password-locked files and `.xls`/`.xlsb` are named as what they
+  are.
+
+### 15.2 Speed (*measured* in FS-UAE, an emulator's figures: 14.5 says how)
+
+| | 68EC020, 14 MHz | 68030, 50 MHz | Target |
+|---|---|---|---|
+| 1,000 formulas `=A1*B1+C1` | 292 ms | 79 ms | 100 ms: met |
+| 1,000 sums, each reading the last | 349 ms (was 423) | 95 ms (was 115) | 100 ms: met |
+| a key typed into a cell (median; slowest tenth) | 40 ms (was 61); 60 ms | 11 ms; 17 ms (were 17; 26) | 20 ms: met |
+| the cursor moved a cell | 73 ms (was 113) | 19-23 ms, down 20.5 (was 26) | a frame, 20 ms: missed by 1-3 |
+| undo of a change 1,000 formulas read | | 47 ms and the picture (was the whole window drawn twice) | |
+| 10,000 cells opened: own format | 5.1 s | 1.5 s | 1 s: missed |
+| ... `.xlsx` (425 KB of XML) | 23.8 s (was 45) | 6.5 s | 3 s: missed |
+| ... `.ods` (1.36 MB of XML) | 38.6 s (was 91) | 10.6 s | |
+| 10,000 cells saved: own, `.xlsx`, `.ods` | 14, 23, 43 s | 4.6, 6.8, 12.3 s | |
+
+Saving waits for the disk first: ext2 takes 14 KB a second at 14 MHz there (d42-faster-ide.md: about 20). Where the
+time went: a sum over cells beside each other took the way made for long columns (one row has its own now), the first
+number of a sum the general addition; each key drew the formula's field in its whole width, about 13,000 pixels beside
+the 8,000 of the rest of a cursor move (now as far as its text goes). An `.xlsx` cell costs 27,000 cycles, spread
+thin: the unzipping 15 %, the XML 25 %, the check sum 4 %, the rest numbers, places, cells and formulas.
+
+### 15.3 Few colours, and the least machine
+
+- **A desktop of 4 colours** (`desktop-depth 2`, decisions 2026-12-23) did not exist: displayd took 3 and 4 planes
+  only. 2 are taken now, on every chipset; zdesk shows each of a theme's 16 pens as the nearest of four (the theme
+  line `four` names them, else the first), and never a text in the colour of its ground. **More than 16 colours is not
+  built** (displayd's screens can, the desktop's palette and its protocol have 16 pens): it belongs to zdesk's own
+  work (decisions 2026-12-23).
+- **The kit chose pens by its own theme's colours, not the screen's**, in every program on the chipset: Sheet's red
+  numbers were black at 16 colours. It asks the desktop for them now (`DPY_PALETTE`), after each change; the answers
+  are kept (each cost 48 multiplications).
+- **Lines and what is chosen** had vanished at 4 colours (their greys all became the light one): the kit takes another
+  pen for them when the nearest is that of the ground.
+- **A stock A1200 with 4 MB of fast RAM** (FS-UAE, zdesk, 8 colours): 2,980 KB of fast RAM are free before Sheet and
+  2,138 KB with 10,000 cells of an `.xlsx` open (2,500 of them formulas): 842 KB for the program, the kit's library
+  and the document. A second Sheet given 300,000 cells said "not enough memory for this document"; it had 1,808 KB
+  left and the first went on.
+
+### 15.4 Sizes (this build)
+
+| | Bytes |
+|---|---|
+| `zenith-sheet` on disk, in memory | 145,088 (was 139,188), 198,864 with its data (was 189,540) |
+| the files part | 96,576 on disk, loaded only while a file is read or written |
+| the PDF part | 26,680, as it was |
+| libzt.1 | 128,240 of image (was 127,664) |
+
+### 15.5 Tests
+
+`tools/office-host-test.sh`, 123 checks on the PC: files with every kind of content written and read back, exactly;
+the same through LibreOffice 26.8 to `.xlsx` and to `.ods` and back (cells, formulas, looks); LibreOffice shows the
+same in 22 cells of each; two files made by hand with what others write and Sheet does not; the hostile ones of 15.1;
+files cut short at 150 places, thousands of damaged copies, whole zip files with changed XML (`ZOFF_FUZZ=6000` found a
+column outside every sheet that wrote past the book). Beside it, once: 106 files of pandas's tests and LibreOffice's
+help, 105 read (the other is empty), written again as both, and LibreOffice's values of the copies compared with its
+values of the originals: the same but for random numbers, formulas LibreOffice computes anew, dates in another order
+and two calendars it reads differently itself. `tools/office-test.sh` in FS-UAE: the part `files` (open, the question,
+save, save for LibreOffice, a zip bomb, 10,000 cells each way, the saved ones read on the PC by both programs), zdesk
+at 4 colours too, and `floor` for 4 MB. Never opened in Excel itself, never run on a real Amiga.

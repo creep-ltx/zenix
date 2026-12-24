@@ -436,7 +436,7 @@ static void cell(struct xml *x)
     case 'e':
         for (int i = 1; i < E_N; i++) if (!strcmp(fx_errname[i], t)) v_err(&v, i);
         if (v.t != VT_ERR) {            /* (in the words of somebody's own language) */
-            v_err(&v, !strncmp(t, "Err:52", 6) ? E_CYCLE : !strncmp(t, "Err:503", 7) ? E_NUM : E_VALUE);
+            v_err(&v, !strncmp(t, "#DIV", 4) ? E_DIV0 : !strncmp(t, "#N/", 3) ? E_NA : !strncmp(t, "Err:52", 6) ? E_CYCLE : !strncmp(t, "Err:503", 7) ? E_NUM : E_VALUE);
             if (X->F.n) X->j->calc = 1;
         }
         break;
