@@ -135,7 +135,7 @@ mkdir -p "${ZENIX_CHECK_TMP:-/tmp}" || exit 1
 RUN=$(mktemp -d "${ZENIX_CHECK_TMP:-/tmp}/zenix-check.XXXXXX") || exit 1
 
 load_ok() { awk -v m="${ZENIX_LOAD_MAX:-16}" '{ exit ($1 > m) }' /proc/loadavg; }      # (ZENIX_LOAD_MAX: as tools/run-test.sh)
-JOBS=${ZENIX_EMU_SLOTS:-6}
+JOBS=${ZENIX_CHECK_JOBS:-${ZENIX_EMU_SLOTS:-6}}     # (ZENIX_CHECK_JOBS: fewer jobs of this run than the PC has slots)
 MIN_TMP_MB=${ZENIX_MIN_TMP_MB:-2048}
 # The emulator tests start longest first (from a run on 2026-10-26), so the long ones do not end up last. The two
 # longest run as several jobs at once, each with some of the test's parts (the script's arguments; | between jobs);
