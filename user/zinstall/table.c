@@ -126,6 +126,9 @@ static int read_rdb(struct tdisk *d, t_u32 base, t_u32 limit, int *count)
         memset(p, 0, sizeof *p);
         dev_name(p->dev, *count);
         strncpy(p->label, q->label, sizeof p->label - 1);
+        /* (a name is shown in the lists and typed to confirm: a control character in it, an escape sequence from a
+         * prepared disk, is a '?' here: audit 2026-12-24 userland-31) */
+        for (char *c = p->label; *c; c++) if ((unsigned char)*c < 0x20 || ((unsigned char)*c >= 0x7F && (unsigned char)*c < 0xA0)) *c = '?';
         p->how = TP_RDB; p->region = (signed char)ri; p->holds = -1;
         p->dostype = q->dostype; p->blk = base + q->blk;
         p->lowcyl = q->lowcyl; p->highcyl = q->highcyl;
