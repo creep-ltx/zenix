@@ -258,8 +258,12 @@ static struct client *cls[NCL] = { [0 ... NCL - 1] = &nocl };
 
 /* ---- images ---- */
 #ifdef ZENITH
-#define NIMG 320                        /* D70: a theme's parts and icons besides the programs' own (D73: 41 icons at
-                                         * two sizes and 59 parts, twice while a theme replaces another: 288) */
+#define IMG_WM 288                      /* D70: a theme's parts and icons (D73: 41 icons at two sizes and 59 parts,
+                                         * twice while a theme replaces another): the window manager's, kept for it */
+#define IMG_PERCL 64                    /* a program's own images at once (thumbnails, a page's bands) */
+#define NIMG (IMG_WM + 160)             /* ... and all the programs' together: 160 (audit 2026-12-24, desktop-11: one
+                                         * program could take all 320 slots, and the session's next theme switch then
+                                         * left the frames flat and the icons missing for everyone) */
 #else
 #define NIMG 48
 #endif
@@ -268,6 +272,28 @@ struct image { u16 id; u8 cl; struct bm bm; u8 *mask; };
 static struct image imgs[NIMG];
 static u16 next_img = 1;
 
+/* a free slot for an image of client cl's -> its index, or -ENOSPC: none, or (Zenith's server) the program has
+ * IMG_PERCL already, or the programs together have all that is not kept for the window manager's theme */
+static int img_slot(int cl)
+{
+    int k = -1;
+#ifdef ZENITH
+    int mine = 0, progs = 0;
+#endif
+    for (int i = NIMG - 1; i >= 0; i--) {
+        if (!imgs[i].id) { k = i; continue; }
+#ifdef ZENITH
+        mine += imgs[i].cl == cl;
+        progs += imgs[i].cl != wm_cl;
+#endif
+    }
+#ifdef ZENITH
+    if (cl != wm_cl && (mine >= IMG_PERCL || progs >= NIMG - IMG_WM))
+        return -ENOSPC;
+#endif
+    (void)cl;
+    return k < 0 ? -ENOSPC : k;
+}
 const u8 *dpy_image(int id, int cl, struct bm **img)
 {
     for (int i = 0; i < NIMG; i++)
@@ -2608,11 +2634,9 @@ static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
         return -ENOMEM;
     if (peer(m, PEER_RD, d->data, bytes) < 0)
         return -EFAULT;
-    int k = -1;
-    for (int i = 0; i < NIMG; i++)
-        if (!imgs[i].id) { k = i; break; }
+    int k = img_slot(cl);
     if (k < 0)
-        return -ENOSPC;
+        return k;
     struct image *im = &imgs[k];
     if (bm_alloc(&im->bm, d->w, d->h, DEEP) < 0)
         return -ENOMEM;
@@ -3267,11 +3291,9 @@ static int req(struct umsg *m)
             return -EINVAL;
         if (peer(m, PEER_RD, d->data, wpr * d->h * (u32)planes) < 0)
             return -EFAULT;
-        int k = -1;
-        for (int i = 0; i < NIMG; i++)
-            if (!imgs[i].id) { k = i; break; }
+        int k = img_slot(cl);
         if (k < 0)
-            return -ENOSPC;
+            return k;
         u32 bytes = wpr * d->h * d->depth;
         if (cls[cl]->imgbytes + bytes > IMG_BUDGET)
             return -ENOSPC;             /* past its images' budget */
