@@ -195,8 +195,9 @@ static void events(void)
         char l[72];
         int n = snprintf(l, sizeof l, "ev %d %s %d %d %d %d %d", e.type, i >= 0 ? ws[i].name : e.win ? "?" : "scr", e.code, e.x, e.y,
                          e.w, e.h);
-        if (e.type == EV_BUTTON && e.arg)       /* D61: a double click */
+        if (e.type == EV_BUTTON && e.arg && n < (int)sizeof l)       /* D61: a double click */
             n += snprintf(l + n, sizeof l - (u32)n, " arg %u", e.arg);
+        if (n > (int)sizeof l - 2) n = (int)sizeof l - 2;
         l[n++] = '\n';
         if (nev + (u32)n < sizeof evlog) {
             memcpy(evlog + nev, l, (u32)n);
