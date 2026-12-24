@@ -231,6 +231,11 @@ pointers.
   call, tick and switch). A program may run on stacks in memory it asked for (coroutines, a thread library: allowed
   since the audit of 2026-12-24, K-03; before, it was ended as "overflowed its user stack"); such a stack has no
   guard of the kernel's. No `sigaltstack`: a handler runs on the stack the program is on.
+- The serial port is a second keyboard of the console shown, with no login of its own (audit 2026-12-24 CON-11):
+  bytes received there are typed into that console, 0x1d and a digit switches consoles, and while the copy is on
+  (the start value; root's `conmirror off` stops it) everything the shown console prints goes out of the port. It
+  is the tests' cable and a rescue line; on a machine whose serial port is wired to something it is also a way in
+  for whoever is at the other end. Nothing turns the input side off yet.
 - Kept for root (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10): a user who is not root is refused
   memory that would leave less than the reserve free (1/64 of the memory, 48 to 256 KB; `/etc/limits` `reserve KB`),
   has at most three quarters of the process slots (`processes N`), and never gets the last 4 process slots, 8 open

@@ -947,6 +947,8 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         t->cx = clamp(arg(t, 1, 1) - 1, 0, WCOLS - 1);
         break;
     case 'J':
+        if (t->nparam && t->param[0] > 3)
+            break;                                      /* (CON-09: an unknown mode erased up to the cursor) */
         erase_screen(t, vis, t->nparam ? t->param[0] : 0);
         if ((t->rules & CONR_CLRHOME) && t->nparam && t->param[0] == 2)
             t->cx = t->cy = 0;                          /* D20: as ANSI.SYS and BBS terminals */
@@ -955,7 +957,8 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         int m = t->nparam ? t->param[0] : 0;
         if (m == 0) clear_cells(t, vis, t->cy, t->cx, WCOLS);
         else if (m == 1) clear_cells(t, vis, t->cy, 0, t->cx + 1);
-        else clear_cells(t, vis, t->cy, 0, WCOLS);
+        else if (m == 2) clear_cells(t, vis, t->cy, 0, WCOLS);     /* (CON-09: an unknown mode erases nothing, as
+                                                                     * xterm and Linux; it erased the whole line) */
         break;
     }
     case 'L': case 'M':                                 /* insert / delete lines at the cursor */
