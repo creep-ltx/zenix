@@ -89,7 +89,21 @@ static int session(const struct pw *p)
     keyring_unlock(p, pid);
     if (handover)                       /* init's login: the shell becomes init's child, login ends (DESIGN D18) */
         sys_exit_handing(ST_HANDED | pid, pid);
-    sys_wait(pid);                      /* the shell makes its own group the terminal's foreground (DESIGN D16) */
+    u32 t0 = sys_ticks();
+    int st = sys_wait(pid);             /* the shell makes its own group the terminal's foreground (DESIGN D16) */
+    /* A desktop session's program (-s) that ended badly after it ran a while (a fault, a signal, no memory: any
+     * status but 0, ten seconds or more after its start) is started again, twice at most: the display server hands
+     * the windows still open to the new one, so a crash of the session costs a flicker and not every open program
+     * (audit 2026-12-24, desktop-15). SESSION_AGAIN tells it not to start the user's start-up programs again. */
+    for (int again = 1; program && st != 0 && again <= 2 && (u32)(sys_ticks() - t0) >= 1000; again++) {
+        dprintf(2, "login: %s ended with status %d: started again (%d of 2)\n", prog, st, again);
+        setenv("SESSION_AGAIN", "1", 1);
+        t0 = sys_ticks();
+        int np = sys_spawn(prog, argv, 0);
+        if (np < 0)
+            break;
+        st = sys_wait(np);
+    }
     if (kr_open)
         zkr_lock((int)p->uid, pid);     /* run by hand: its session's keyring locked at once (D75) */
     return 0;

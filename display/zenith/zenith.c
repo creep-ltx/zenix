@@ -757,7 +757,8 @@ int main(int argc, char **argv)
     desk_open();
     panel_open();
     grabs_set(0);
-    start_programs();
+    if (!getenv("SESSION_AGAIN"))       /* (started again by login after a fault: the user's programs are running) */
+        start_programs();
     dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
             napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
     while (!quit) {

@@ -2472,6 +2472,16 @@ static void drop(int cl)
     dnd_drop_client(cl);                /* D70 stage 9: its drag, its data */
 #endif
 }
+/* A program still running is dropped (another user's session begins; its ring can no longer be written): it is
+ * told, SIGHUP, which ends a program that does not handle it. Without this it ran on unseen, with its memory and its
+ * unsaved work, until someone killed it from a console (audit 2026-12-24, desktop-15). */
+static void drop_hup(int cl)
+{
+    int pid = cls[cl].used ? cls[cl].pid : 0;
+    drop(cl);
+    if (pid > 1 && pid != sys_getpid())
+        sys_killsig(pid, SIGHUP);
+}
 /* Another user's session: nothing the last one copied or dragged is kept (audit 2026-12-24, desktop-01: the next
  * user's programs could paste it, a password from the keyring's page too). The serial moves on, so a program of
  * root's that is still here sees the clipboard change. */
@@ -3650,7 +3660,7 @@ static int req(struct umsg *m)
         session_uid = (int)a[0];
         for (int i = 0; i < NCL; i++)   /* the last session's programs leave with it (no fake greeter over dlogin's) */
             if (cls[i].used && cls[i].uid != 0 && cls[i].uid != session_uid)
-                drop(i);
+                drop_hup(i);
         return 0;
     case DPY_WIN_INFO: {
         if (!(w = mine(cl, a[0])))
@@ -3921,7 +3931,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < NCL; i++) {
             flush(i);
             if (cls[i].used && cls[i].dead)
-                drop(i);
+                drop_hup(i);            /* (its ring could not be written: if it still runs, it is told) */
         }
 #ifdef ZENITH
         if (rtg && held()) {
