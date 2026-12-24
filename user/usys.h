@@ -81,6 +81,9 @@ static inline void *sys_memalloc(u32 n) { return (void *)sys3(18, n, 0, 0); }   
 static inline void *sys_memalloc_chip(u32 n) { return (void *)sys3(18, n, MEMA_CHIP, 0); }
 #define MEMA_LOW 2              /* d29 16.19: ending below 16 MB (the 24-bit addresses old Amiga programs assume) */
 static inline void *sys_memalloc_low(u32 n) { return (void *)sys3(18, n, MEMA_LOW, 0); }
+#define MEMA_NREG 0x100         /* D129: with a size of 0, how many regions a process may hold (0: a kernel before
+                                 * 2026-12-24, where it is 16) */
+static inline u32 sys_memalloc_nreg(void) { u32 n = (u32)sys3(18, 0, MEMA_NREG, 0); return n ? n : 16; }
 static inline int sys_memfree(void *p) { return sys3(19, (u32)p, 0, 0); }
 static inline u32 sys_ticks(void) { return (u32)sys3(20, 0, 0, 0); }
 static inline u32 sys_uptime(void) { return (u32)sys3(20, 1, 0, 0); }   /* whole seconds since boot (F9) */

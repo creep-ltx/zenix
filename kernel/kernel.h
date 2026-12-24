@@ -386,6 +386,12 @@ struct zexl {
 };
 #define ZEXL_MAGIC 0x5a45584cu
 union zhdr { struct zexe v1; struct zex2 v2; struct zexl l; };
+/* D129 (docs/d129-process-memory.md 3): the split record a ZEXE or ZEXL file may end with, directly after its tables:
+ * the image's first text_size bytes are code and constants, the table's first nrel_code relocations point there, the
+ * others into the data part. A loader that does not know it loads the file in one block. */
+struct zspl { u32 magic, text_size, nrel_code, zero; };
+#define ZSPL_MAGIC 0x5a53504cu
+#define SPLIT_MIN  (64u << 10)          /* a program whose memory is less in all stays one block */
 #define ZEXE_MEM_MAX   (16u << 20)     /* the loader refuses a program asking for more (image + bss) */
 #define ZEXE_FILE_MAX  (16u << 20)     /* ... or a program file larger than this (-EFBIG; was 256 KB until 2026-11-13) */
 #define ZEXE_STACK_MIN 4096u            /* a stack size in the header, if not 0, lies in this range */
@@ -559,9 +565,11 @@ int may_signal(const struct proc *p);   /* syscall.c: 0, -ESRCH or -EACCES */
 #define PRIO_PROCESS 0                  /* SYS_getpriority / SYS_setpriority: who is a pid (0: the caller) */
 #define PRIO_PGRP    1                  /* not supported: -EINVAL (frozen, D16 rule 8) */
 #define PRIO_USER    2                  /* who is a user id (0: the caller's real user id) */
-#define NREG  16                /* extra memory regions per process (16: the allocator holds big blocks exactly in
-                                 * regions of their own and grows its chunks by the request, docs/d27-c-library.md
-                                 * "The allocator"; 8 more cost 2 KB of the kernel's bss) */
+#define NREG_MAX 1024           /* memory regions a process may hold at a time (D129, docs/d129-process-memory.md: its
+                                 * table is a kernel block of its own, REG_FIRST entries at first, doubled when full;
+                                 * 16 slots in every process slot until 2026-12-24) */
+#define REG_FIRST 8
+struct preg { u32 base, size; };
 #define ENVMAX 1024
 /* spawn's arguments (frozen): at most SPAWN_ARGC words and SPAWN_ARGBYTES bytes of text, the 0 after each word counted;
  * more is -E2BIG. Also the limit on a script's rewritten list (DESIGN D53 3.10). */
@@ -578,10 +586,18 @@ struct proc {                   /* start.S relies on the first three: */
     int pid, ppid;
     int exit_code;
     u32 wake;                   /* P_SLEEP: tick to wake at */
-    u32 base, span;             /* the process's own memory (image+bss+stack) */
+    u32 base, span;             /* the process's own memory: image+bss+stack, or (D129, a big program) its data part:
+                                 * data, bss and its library's data; then its code and its stack are blocks of their
+                                 * own, listed in reg */
     u32 kstk, ktop, ustk;       /* stack guard (proc.c): bottom and top of the kernel stack, bottom of the user stack
                                  * (0: none, pid 0); a guard pattern lies at each bottom */
-    struct { u32 base, size; } reg[NREG];   /* memalloc'd blocks */
+    u32 stop;                   /* the top of the user stack (the arguments end there) */
+    struct preg *reg;           /* D129: its blocks besides base/span, sorted by address, nreg in use of creg: the
+                                 * memalloc'd regions, and a split program's code and stack (a kernel block the process
+                                 * owns: freed with it) */
+    u16 nreg, creg;
+    u32 xcode, xsize;           /* D129: a split ZEXE/ZEXL program's own code block (0, 0: none) */
+    u32 sblk;                   /* D129: the block the stack is, when it is one of its own (0: inside base/span) */
     u32 cwd_ino;
     char *cwd;                  /* the working directory as text (fsproto.h; a longer one is refused): a copy shared with
                                  * the processes that inherited it, counted (vfs.c cwd_hold, cwd_drop; audit OS-6) */
@@ -680,6 +696,13 @@ int user_ok_rd(const struct proc *p, u32 ptr, u32 len);   /* ... or its shared c
 int user_ok_call_wr(struct proc *p, u32 ptr, u32 len);
 int user_ok_call_rd(struct proc *p, u32 ptr, u32 len);
 u32 user_rd_extent(const struct proc *p, u32 ptr);        /* how many bytes from ptr on user_ok_rd allows (0: none) */
+/* D129: p's table of blocks (sorted by address) */
+int reg_below(const struct proc *p, u32 a);     /* the last entry starting at or below a, or -1 */
+int reg_at(const struct proc *p, u32 a);        /* the entry whose block holds a (its end counts), or -1 */
+int reg_user(const struct proc *p, u32 base);   /* the entry of the region SYS_memalloc gave at base, or -1 */
+int reg_room(struct proc *p);                   /* room for one more entry: 0, -ENOMEM (the limit, or no memory) */
+void reg_add(struct proc *p, u32 base, u32 size);       /* (after reg_room) */
+void reg_del(struct proc *p, int i);
 /* Stack guard (proc.c): a pattern at the bottom of every kernel and user stack, checked with the stack pointers at
  * every task switch, at every system call, at the tick when it interrupts user code and when a program faults.
  * stack_bad: 0, STK_KERNEL or STK_USER (ksp/usp: the stack pointers now; usp 0 = not known, only the guard).
@@ -694,7 +717,7 @@ void stack_fail(struct proc *p, int which);
 /* (D57: a guest's tasks run on stacks in its regions: outside the stack block it is suspect, and stack_bad accepts it) */
 static inline int stack_user_suspect(const struct proc *p, u32 usp)
 {
-    return p->ustk && (usp < p->ustk + 16 || usp > p->base + p->span || *(const u32 *)(unsigned long)p->ustk != STACK_GUARD0);
+    return p->ustk && (usp < p->ustk + 16 || usp > p->stop || *(const u32 *)(unsigned long)p->ustk != STACK_GUARD0);
 }
 void ready(struct proc *p);         /* make a blocked process runnable; a stopped one stays stopped (D16 rule 2) */
 extern int ntimer;                  /* sleepers (P_SLEEP) plus alarms set: gates the tick's scan (D16 rule 3) */
@@ -943,6 +966,8 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
                            * d29 16.19: ZINE's loader; other bits ignored) */
 #define MEMA_CHIP    1
 #define MEMA_LOW     2
+#define MEMA_NREG    0x100     /* D129: with a size of 0 (which every kernel before answered with 0): how many regions a
+                                * process may hold on this kernel (NREG_MAX); malloc asks once */
 #define SYS_memfree  19
 #define SYS_ticks   20   /* 0 -> the 100 Hz tick count (wraps); 1 -> whole seconds since boot (unsigned, F9); 2 -> CLOCK_* bits;
                           * 3 -> microseconds into the current second, 0-999,999 (D96: the tick's count and the E-clock

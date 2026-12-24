@@ -542,3 +542,10 @@ what changed, IFF document files, PDF out with embedded font subsets) and option
 XLSX, ODT, DOCX, RTF, chart, function groups, a spell checker reading Hunspell dictionaries). Base's storage is a
 record store of our own (4 KB pages, B+trees, a rollback journal), not SQLite (459 KB of 68k code measured). The
 survey of existing work, the budgets, targets, phasing and the partner's questions: [d127-office.md](d127-office.md).
+
+## D129. A program in several blocks, and regions without the limit of 16 (the audit of 2026-12-24, finding K-06; built 2026-12-24, branch fixkern)
+A program needed one free piece of memory as big as all of it (zenith-web: 1.5 MB), and a process could hold only 16
+regions, which made `malloc` take chunks of megabytes. Now a program of 64 KB or more is loaded in up to three blocks
+(code, data, stack: `tools/mkzexe.py --split` appends a record saying where the code ends, which an older kernel
+ignores), and a process holds up to 1,024 regions in a table of its own, so `malloc` grows in steps of at most 256 KB.
+Old program files and old kernels keep working with new ones. The note: [d129-process-memory.md](d129-process-memory.md).

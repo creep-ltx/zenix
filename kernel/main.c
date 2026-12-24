@@ -169,8 +169,10 @@ void exc_c(u32 *rb)
         kprintf("\n[kernel] pid %d (%s) killed: vector %u pc=%p addr=%p", current->pid, current->name, vec, pc, faddr);
         if (current->csize && pc - current->code < current->csize)
             kprintf(" (code+%x)", pc - current->code);     /* D13: where in the program, wherever its code is */
-        else if (current->a5 && current->a5 != current->base && pc - current->base < current->span)
-            kprintf(" (image+%x)", pc - current->base);    /* D72: a ZEXL program's own code (code+: its library) */
+        else if (current->xsize ? pc - current->xcode < current->xsize :
+                 current->a5 && current->a5 != current->base && pc - current->base < current->span)
+            kprintf(" (image+%x)", pc - (current->xsize ? current->xcode : current->base));   /* D72: a ZEXL program's
+                                                 * own code (code+: its library); D129: a split program's code block */
         kprintf("\n");
         if (bad != STK_KERNEL)
             dbg_crash(current, rb);     /* D54 section 17: the registers and the frame chain */

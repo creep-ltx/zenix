@@ -245,6 +245,11 @@ start     4850   8200
 # 2026-12-24 (D126, docs/d126-entropy.md: the mouse credited by the pool, judged a window of movement at a time): random
 # 3,800 -> 4,450 (4,363) and bss 280 -> 410 (400: two axes of 16 steps and 17 counts), input 550 -> 600 (580: the
 # tick's sample); kernel.bin 253,980 -> 254,792, TOTAL 254,000 -> 254,850 (3,256 bytes left on the RAM floppy).
+# 2026-12-24 (DESIGN D129, docs/d129-process-memory.md: a program in several blocks, a process's regions in a table of
+# its own, 1,024 of them): proc 16,450 -> 18,200 (18,114: the split loader and its record's checks, the table's five
+# functions, the binary search in user_ok_wr), dbg 1,200 -> 1,250 (1,244: the crash's split line); mmu, syscall, gcon,
+# chips within their budgets; kernel.bin 254,792 -> 256,844, TOTAL 254,850 -> 256,900 (1,204 bytes left on the RAM
+# floppy). The process table is 104 bytes a slot smaller (64 slots: 6.7 KB less memory in use from the boot on).
 main       6300   1700
 serial    6500   6510
 mem       4900    248
@@ -256,7 +261,7 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc     16450    500
+proc     18200    500
 syscall   8050      0
 vfs      12100   1600
 tty       6000    100
@@ -278,9 +283,9 @@ cache     1800     32
 gcon      5450     17
 chips     7000     80
 card      4000     96
-dbg       1200     24
+dbg       1250     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   254850
+TOTAL   256900
 ROOM       800

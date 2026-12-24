@@ -794,8 +794,14 @@ kernel's image (chip or fast as the region that holds the kernel); each holds on
 the span's first 32 bytes) until the idle loop frees it, so `mem_totals` (and `free`'s total) count them from the boot.
 A span that finds no range slot stays the kernel's (said on the log).
 
-A process's own memory is **one block**: image + BSS + stack + the argument area (a ZEX2 program's: its data part,
-section 4). The kernel stack (4 KB) is a second block. Both are owned by the pid and freed together. The code of a
+A small process's own memory is **one block**: image + BSS + stack + the argument area (a ZEX2 program's: its data
+part, section 4). A program whose memory is 64 KB or more in all is loaded in up to **three blocks** (DESIGN D129,
+[d129-process-memory.md](d129-process-memory.md)): the stack and the arguments in one of their own, and the code and
+constants in another when its file ends with a split record (`ZSPL`, written by `tools/mkzexe.py --split`: where the
+code ends, and which relocations point into it), so that no program needs one free piece as big as all of it. The code
+and stack blocks are entries of the process's table of regions (`struct proc`'s `reg`: sorted by address, 8 entries
+at first, doubled when full, at most `NREG_MAX` = 1,024, a kernel block the process owns), with the regions
+`SYS_memalloc` gave it. The kernel stack (4 KB) is a block too. All are owned by the pid and freed together. The code of a
 ZEX2 program shared by several processes (a segment, section 4) is a block owned by no process: its owner is
 `SEG_OWNER` (0x80000000, never a pid), so `mem_free_owner` of one of its users never frees it; the segment's
 references do (`mem_set_owner` hands a loader's copy over to the segment when it is listed). The lowest 16 bytes of each stack hold the stack guard's
@@ -1091,7 +1097,8 @@ envget`), identity (`getuid getgid geteuid setuid setgid groups umask`, section 
 recv reply replyrecv peer post`), mounts (`mount umount mountinfo`), the kernel log and input (`klog input`), and privileged
 ones, refused (-EPERM) to all but privileged processes, i.e. the disk server (`blk_read blk_write blk_flush blk_size blk_ram fd_info fd_rw atapi`).
 
-**Every user pointer is validated** against the process's own span and its `memalloc` regions. A bad
+**Every user pointer is validated** against the process's own span and its table of regions (its `memalloc`
+regions, a split program's code and stack blocks; a binary search). A bad
 pointer makes the call return -EFAULT; the process lives. Since D13 there are two checks: `user_ok_wr` (its own memory
 only) where the kernel, or a server answering for it, writes into the caller's memory - `read`, `statfs`, `mountinfo`,
 `blk_ram`, `envget`, `lstat`, `readlink`, `readdir`, `readdirs`, `stat`, `fstat`, `input`, `klog`, `getcwd`, `pipe`, `procinfo`,

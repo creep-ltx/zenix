@@ -643,36 +643,34 @@ void syscall_c(u32 *rb)
         }
         break;
     case SYS_memalloc:                  /* the region's address, or 0 (NULL) when it cannot be given: never -1 */
-        r = 0;
+        r = a1 == 0 && a2 == MEMA_NREG ? NREG_MAX : 0;   /* (D129: the limit asked for; a size of 0 was always 0) */
         if (a1 == 0 || a1 > MEMALLOC_MAX)
             break;                      /* a2: MEMA_CHIP chip RAM (D38), MEMA_LOW ending below 16 MB (d29 16.19); its
                                          * other bits are ignored, as all of a2 was */
-        for (int i = 0; i < NREG; i++)
-            if (!current->reg[i].base) {
-                void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER,
-                                    (u32)current->pid);         /* D41: whole pages while protection is on */
-                if (m) {
-                    current->reg[i].base = (u32)m;
-                    current->reg[i].size = a1;
-                    r = (s32)m;
-                }
-                break;
+        if (!reg_room(current)) {       /* (D129: its table of regions, at most NREG_MAX) */
+            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER,
+                                (u32)current->pid);             /* D41: whole pages while protection is on */
+            if (m) {
+                reg_add(current, (u32)m, a1);
+                r = (s32)m;
             }
+        }
         break;
     case SYS_memfree:
         r = -EINVAL;                    /* not a region memalloc gave this process */
-        for (int i = 0; i < NREG; i++)
-            if (current->reg[i].base == a1 && a1) {
-                if (gcon_uses(a1, current->reg[i].size)) {
-                    r = -EBUSY;         /* D38: the grab's Copper list or sprite lies there */
-                    break;
-                }
-                if (!mmu_on || !mmu_ops->shmfree(a1))
-                    mem_free((void *)a1);   /* (D60 7.4: a region others hold stays theirs) */
-                current->reg[i].base = 0;
-                r = 0;
+        {
+            int i = reg_user(current, a1);      /* (D129: never the program's own code or stack block) */
+            if (i < 0)
+                break;
+            if (gcon_uses(a1, current->reg[i].size)) {
+                r = -EBUSY;             /* D38: the grab's Copper list or sprite lies there */
                 break;
             }
+            if (!mmu_on || !mmu_ops->shmfree(a1))
+                mem_free((void *)a1);   /* (D60 7.4: a region others hold stays theirs) */
+            reg_del(current, reg_user(current, a1));    /* (shmfree may have moved the table's entries: found again) */
+            r = 0;
+        }
         break;
     case SYS_ticks:                     /* a1 0: the 100 Hz tick count (wraps after 497 days); 1: whole seconds since boot
                                          * (clock.h's own count, wraps after 136 years; audit 2026-10-26 F9); 2: who set
@@ -698,9 +696,9 @@ void syscall_c(u32 *rb)
             u->state = p->state != P_EV ? (u32)p->state : (p->ev_wait & EV_CHILD) ? P_WAIT : P_IO;
             u->pgid = (u32)p->pgid;
             u->mem = p->span + (p->seg ? 0 : p->csize);     /* its own memory: a private copy of code counts, */
-            for (int i = 0; i < NREG; i++)                  /* and the regions it asked for (malloc, sh's arena) */
-                if (p->reg[i].base)
-                    u->mem += p->reg[i].size;
+            for (int i = 0; i < p->nreg; i++)               /* and the regions it asked for (malloc, sh's arena; D129:
+                                                             * a split program's code and stack) */
+                u->mem += p->reg[i].size;
             u->shared = p->seg ? p->csize : 0;
             memcpy(u->name, p->name, 16);
             u->nice = p->nice;

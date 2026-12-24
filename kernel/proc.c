@@ -247,7 +247,7 @@ int stack_bad(const struct proc *p, u32 ksp, u32 usp)
 {
     if (!guard_ok(p->kstk) || ksp < p->kstk + GUARD_BYTES || ksp > p->ktop)
         return STK_KERNEL;
-    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->base + p->span) &&
+    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->stop) &&
                                             !guest_stack(p, usp))))
         return STK_USER;
     return 0;
@@ -305,17 +305,75 @@ KINIT void proc_init(void)         /* the boot: once, size first (proc_alloc) */
 /* User pointers (D13, docs/d13-shared-code.md section 5). What a process may hand the kernel to write into: its own
  * block and its memalloc regions. To read from: those and its code (a ZEX2 program's string literals live in the
  * shared part; nothing may ever write there: every process running the program runs that code). */
+/* D129: p's other blocks (its regions; a split program's code and stack) are a table sorted by address. The entry
+ * whose block holds a, -1 if none; an address just past a block's end counts as that block's (a pointer to the end
+ * with a length of 0 was always accepted; no two blocks touch: a header lies between) */
+int reg_below(const struct proc *p, u32 a)      /* the last entry starting at or below a, -1 if none */
+{
+    int lo = 0, hi = p->nreg;
+    while (lo < hi) {
+        int m = (lo + hi) >> 1;
+        if (p->reg[m].base <= a)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    return lo - 1;
+}
+
+int reg_at(const struct proc *p, u32 a)
+{
+    int i = reg_below(p, a);
+    return i >= 0 && a - p->reg[i].base <= p->reg[i].size ? i : -1;
+}
+
+/* the entry of the region SYS_memalloc gave at base (never the program's code or stack block), or -1 */
+__attribute__((optimize("Os"))) int reg_user(const struct proc *p, u32 base)
+{
+    int i = base && base != p->xcode && base != p->sblk ? reg_at(p, base) : -1;
+    return i >= 0 && p->reg[i].base == base ? i : -1;
+}
+
+/* room for one more entry (asked before the block is made, so reg_add cannot fail): the table doubled when full, a
+ * kernel block p owns */
+__attribute__((cold, optimize("Os"))) int reg_room(struct proc *p)
+{
+    if (p->nreg < p->creg)
+        return 0;
+    u32 n = p->creg ? p->creg * 2u : REG_FIRST;
+    struct preg *t = p->nreg < NREG_MAX ? mem_alloc(n * sizeof *t, 0, (u32)p->pid) : 0;
+    if (!t)
+        return -ENOMEM;
+    memcpy(t, p->reg, p->nreg * sizeof *t);
+    struct preg *old = p->reg;
+    p->reg = t;
+    p->creg = (u16)n;
+    mem_free(old);
+    return 0;
+}
+
+__attribute__((optimize("Os"))) void reg_add(struct proc *p, u32 base, u32 size)
+{
+    int i = p->nreg++;
+    for (; i > 0 && p->reg[i - 1].base > base; i--)
+        p->reg[i] = p->reg[i - 1];
+    p->reg[i] = (struct preg){ base, size };
+}
+
+__attribute__((optimize("Os"))) void reg_del(struct proc *p, int i)
+{
+    for (p->nreg--; i < p->nreg; i++)
+        p->reg[i] = p->reg[i + 1];
+}
+
 int user_ok_wr(const struct proc *p, u32 ptr, u32 len)
 {
     if (ptr + len < ptr)
         return 0;
     if (ptr >= p->base && ptr + len <= p->base + p->span)
         return 1;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && ptr >= p->reg[i].base &&
-            ptr + len <= p->reg[i].base + p->reg[i].size)
-            return 1;
-    return 0;
+    int i = reg_at(p, ptr);
+    return i >= 0 && ptr + len <= p->reg[i].base + p->reg[i].size;
 }
 
 int user_ok_rd(const struct proc *p, u32 ptr, u32 len)
@@ -342,9 +400,9 @@ u32 user_rd_extent(const struct proc *p, u32 ptr)
 {
     if (ptr >= p->base && ptr < p->base + p->span)
         return p->base + p->span - ptr;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && ptr >= p->reg[i].base && ptr < p->reg[i].base + p->reg[i].size)
-            return p->reg[i].base + p->reg[i].size - ptr;
+    int i = reg_at(p, ptr);
+    if (i >= 0 && ptr < p->reg[i].base + p->reg[i].size)
+        return p->reg[i].base + p->reg[i].size - ptr;
     if (p->csize && ptr >= p->code && ptr < p->code + p->csize)
         return p->code + p->csize - ptr;
     return 0;
@@ -425,6 +483,42 @@ static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
     zexe_relocate(base, rel, h->nreloc);
     kfree(rel);
     return 0;
+}
+
+/* D129 (docs/d129-process-memory.md 4): a program with a split record, its code part (the image's first ts bytes)
+ * into the block CODE, the rest of the image into DATA. Every relocation must name a whole even word inside one of the
+ * two parts; all are checked before the first is applied. The first sp->nrel_code point into the code part. */
+struct img { u8 *code; u32 dbias, ts; };        /* where an image's bytes are: offset OFF below ts at code + OFF, from
+                                                 * ts on at dbias + OFF (dbias: the data block's address less ts
+                                                 * rounded down to 16, so every address keeps its alignment) */
+static inline u32 *img_at(const struct img *m, u32 off)
+{
+    return (u32 *)(off < m->ts ? (u32)m->code + off : m->dbias + off);
+}
+static inline int img_ok(const struct img *m, u32 off, u32 image_size)   /* a whole even word of one part */
+{
+    return off <= image_size - 4 && !(off & 1) && (off >= m->ts || off + 4 <= m->ts);
+}
+static int fill_split(const struct exec_src *x, const struct img *m, const struct zexe *h, const struct zspl *sp)
+{
+    u32 ts = m->ts, rsz = h->nreloc * 4;
+    if (fs_exec_read(x, 0, m->code, ts) || (h->image_size > ts && fs_exec_read(x, ts, img_at(m, ts), h->image_size - ts)))
+        return -EIO;
+    memset((void *)(m->dbias + (ts & ~15u)), 0, ts & 15);      /* (the bytes before the data part in its block) */
+    for (u32 i = 0; i < sizeof *h; i++)         /* the file changed since its header was read: never run a mix */
+        if (m->code[i] != ((const u8 *)h)[i])
+            return -EIO;
+    u32 *rel = kmalloc(rsz ? rsz : 4);
+    if (!rel)
+        return -ENOMEM;
+    int r = rsz && fs_exec_read(x, h->reloc_off, rel, rsz) ? -EIO : 0;
+    for (u32 i = 0; !r && i < h->nreloc; i++)
+        if (!img_ok(m, rel[i], h->image_size))
+            r = -ENOEXEC;
+    for (u32 i = 0; !r && i < h->nreloc; i++)
+        *img_at(m, rel[i]) += i < sp->nrel_code ? (u32)m->code : m->dbias;
+    kfree(rel);
+    return r;
 }
 
 /* The ZEXE header comes from a file: every field is checked, with arithmetic that cannot wrap, before anything is
@@ -515,7 +609,7 @@ static __attribute__((noinline)) int lib_open(const struct zexl *ph, const struc
 }
 /* the program's imports bound: each one checked (a whole even word of the image; a slot the library has) before it
  * is applied; where it points is the program's own business (written only into its own image) */
-static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, const struct zlb1 *lh, u32 code,
+static int lib_bind(const struct exec_src *x, const struct img *m, const struct zexl *h, const struct zlb1 *lh, u32 code,
                     u32 ldata, const char *path)
 {
     u32 n = h->nimp, *t = kmalloc(n ? n * 8 : 4), ts = lh->text_size;
@@ -536,9 +630,9 @@ static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, co
             goto out;
         }
         u32 e = ex[s];                  /* (where it points is the program's own business: written only into its image) */
-        if (at > h->image_size - 4 || (at & 1))
+        if (!img_ok(m, at, h->image_size))
             goto out;
-        *(u32 *)(base + at) = (e < ts ? code + e : ldata + e - ts) + (u32)(s32)(short)t[2 * i + 1];
+        *img_at(m, at) = (e < ts ? code + e : ldata + e - ts) + (u32)(s32)(short)t[2 * i + 1];
     }
     r = 0;
 out:
@@ -622,7 +716,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         return -ENOEXEC;
     }
     u32 img = v2 ? hu->v2.data_size : h->image_size, memsz = v2 ? hu->v2.mem_size : h->mem_size;
-    struct exec_src *x = v2 || zl ? (struct exec_src *)fillctx : 0;
+    struct exec_src *x = fill == fill_fs ? (struct exec_src *)fillctx : 0;
     struct libld *L = 0;
     u32 lmem = 0;                       /* D72: the library's data part, after the program's image and bss */
     struct dbg *dd = 0;
@@ -658,25 +752,57 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         strsz += n + 1;
     }
     u32 argsz = (strsz + (u32)(argc + 1) * 4 + 8 + 15) & ~15u;
-    int pid = next_pid++;
     u32 stk = v2 ? hu->v2.stack_size : h->stack_size;
     u32 stack = stk ? stk : USTACK_DEFAULT;
     u32 pmem = (memsz + 15) & ~15u;
-    u32 span = pmem + lmem + ((stack + 15) & ~15u) + argsz;
+    u32 stsz = ((stack + 15) & ~15u) + argsz;           /* the stack and the arguments */
+    /* D129: a big program's stack is a block of its own, and its code too when the file says where the code ends (a
+     * split record after its tables); a small one is one block as ever */
+    int big = pmem + lmem + stsz >= SPLIT_MIN;
+    struct zspl spl = { 0, 0, 0, 0 };
+    if (big && x && !v2) {
+        u32 at = h->reloc_off + h->nreloc * 4 + (zl ? hu->l.nimp * 8 : 0);     /* (inside the file: checked) */
+        if (fsize - at >= sizeof spl && !fs_exec_read(x, at, &spl, sizeof spl) && spl.magic == ZSPL_MAGIC) {
+            if ((spl.text_size & 1) || spl.text_size < (zl ? sizeof hu->l : sizeof *h) || spl.text_size > h->image_size ||
+                spl.nrel_code > h->nreloc || spl.zero) {
+                kprintf("exec: %s refused: %s\n", path, "bad split record");
+                if (zl) {
+                    fs_exec_close(&L->x);
+                    kfree(L);
+                }
+                seg_put(seg);
+                return -ENOEXEC;
+            }
+        } else
+            spl.text_size = 0;
+    }
+    u32 ts = spl.text_size, tsa = ts & ~15u;            /* (the data block starts at link address tsa) */
+    int pid = next_pid++;
+    u32 span = pmem - tsa + lmem + (big ? 0 : stsz);
+    if (!span)
+        span = 16;                      /* (a split program without data: the record still names a block) */
     u8 *base = mem_alloc(span, MEM_USER, (u32)pid);    /* D41: whole pages while protection is on (D60: services too) */
+    u8 *xc = ts ? mem_alloc(ts, MEM_USER, (u32)pid) : 0;
+    u8 *sb = big ? mem_alloc(stsz, MEM_USER, (u32)pid) : 0;
+    struct preg *rt = mem_alloc(REG_FIRST * sizeof *rt, 0, (u32)pid);
     u32 *ks = mem_alloc(KSTACK, 0, (u32)pid);
     u32 envlen = parent ? parent->envlen : 0;
     char *env = envlen ? mem_alloc(envlen, 0, (u32)pid) : 0;      /* the parent cannot change it while it spawns */
     int fr = -ENOMEM;
-    if (base && ks && (!envlen || env)) {
+    struct img m = { xc, (u32)base - tsa, ts };
+    if (base && ks && rt && (!ts || xc) && (!big || sb) && (!envlen || env)) {
         /* Reading the image can block (messages to the filesystem server), and another process may spawn meanwhile:
          * so the process slot is chosen only afterwards, and nothing below blocks. */
-        fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) : fill(fillctx, base, h);
-        if (!fr)
-            memset(base + img, 0, span - img);
-        if (!fr && zl && !(fr = fill_v2(&L->x, base + pmem, (const struct zex2 *)&L->h, (u32)pid, L->path, &seg, &code,
+        fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) :
+             ts ? fill_split(x, &m, h, &spl) : fill(fillctx, base, h);
+        if (!fr) {
+            memset(base + (img - tsa), 0, span - (img - tsa));
+            if (sb)
+                memset(sb, 0, stsz);
+        }
+        if (!fr && zl && !(fr = fill_v2(&L->x, base + pmem - tsa, (const struct zex2 *)&L->h, (u32)pid, L->path, &seg, &code,
                                         dd != 0)))
-            fr = lib_bind(x, base, &hu->l, &L->h, code, (u32)base + pmem, path);
+            fr = lib_bind(x, &m, &hu->l, &L->h, code, (u32)base + pmem - tsa, path);
     }
     u32 lts = 0;
     if (zl) {
@@ -693,11 +819,13 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         seg_put(seg);
         return fr;
     }
-    u32 ustk = (u32)base + pmem + lmem;                         /* the user stack starts above image and bss */
+    u32 ustk = sb ? (u32)sb : (u32)base + pmem + lmem;          /* the user stack starts above image and bss, or is a
+                                                                 * block of its own */
+    u32 entry = v2 ? code : ts ? (u32)xc : (u32)base;
     guard_set(ustk);
     guard_set((u32)ks);
     if (dd)
-        dbg_entry(dd, v2 ? code : (u32)base);     /* D54: an ILLEGAL at its entry, before the flush */
+        dbg_entry(dd, entry);           /* D54: an ILLEGAL at its entry, before the flush */
     cache_flush_code();         /* the image is code the CPU has not seen: no stale I-cache lines or Emu68 translations
                                  * (another program ran at this address before) may run instead */
     struct proc *p = 0;
@@ -714,7 +842,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     }
 
     /* arguments at the top of the stack: usp -> argc, argv, argv[]..., strings */
-    u8 *top = base + span;
+    u8 *top = (u8 *)ustk + stsz;
     u8 *sp = top - strsz;
     u32 *vec = (u32 *)(top - argsz + 8);
     u8 *str = sp;
@@ -735,7 +863,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     *--kt = (u32)user_first_entry;
     for (int i = 0; i < 11; i++)
         *--kt = 0;
-    u32 a5 = v2 ? (u32)base : zl ? (u32)base + pmem : 0;      /* D72: the library's data part */
+    u32 a5 = v2 ? (u32)base : zl ? (u32)base + pmem - tsa : 0;     /* D72: the library's data part */
     kt[9] = a5;
 
     u8 slot = p->slot;
@@ -744,7 +872,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     mmu_slot_new(p);                                /* D41: nothing of the slot's last tree */
     p->ksp = kt;
     p->usp = (u32)usp;
-    p->entry = v2 ? code : (u32)base;
+    p->entry = entry;
     p->seg = seg;
     p->code = code;
     p->csize = v2 ? hu->v2.text_size : lts;
@@ -756,6 +884,16 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     p->kstk = (u32)ks;
     p->ktop = (u32)ks + KSTACK;
     p->ustk = ustk;
+    p->stop = (u32)top;
+    p->reg = rt;
+    p->creg = REG_FIRST;
+    p->xcode = (u32)xc;
+    p->xsize = ts;
+    p->sblk = (u32)sb;
+    if (xc)
+        reg_add(p, (u32)xc, ts);
+    if (sb)
+        reg_add(p, (u32)sb, stsz);
     p->cwd_ino = parent ? parent->cwd_ino : 2;
     p->uid = parent ? parent->uid : 0;
     p->ruid = parent ? parent->ruid : 0;
@@ -1000,7 +1138,7 @@ void schedule(void)
             kprintf("\n[kernel] pid %d (%s): saved kernel stack pointer %p outside its stack\n", n->pid, n->name, n->ksp);
             panic("a saved kernel stack pointer is outside its stack");
         }
-        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->base + n->span) &&
+        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->stop) &&
             !guest_stack(n, n->usp))      /* (D57: a guest's tasks run on stacks in its regions) */
             stack_fail(n, STK_USER);
         /* D105 5.2 (docs/d105-fpu.md): lazy FPU ownership. An FPU user's registers go in when it is not the one whose
@@ -1194,7 +1332,9 @@ void proc_exit(int code)
      * (the exit code, the times). Nothing below touches its user memory. */
     mem_free_owner_but((u32)p->pid, (const void *)p->kstk);
     p->span = p->ustk = 0;              /* (ps: no memory of its own; the process dump reads no stack of it) */
-    memset(p->reg, 0, sizeof p->reg);
+    p->reg = 0;                         /* (its table went with the rest) */
+    p->nreg = p->creg = 0;
+    p->xcode = p->xsize = p->sblk = 0;
     proc_reap_orphans();                /* its zombie children have nobody to wait for them now */
     schedule();
     for (;;)
@@ -1307,10 +1447,8 @@ int guest_stack(const struct proc *p, u32 usp)
 {
     if (!p->g4)
         return 0;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && usp > p->reg[i].base + 16 && usp <= p->reg[i].base + p->reg[i].size)
-            return 1;
-    return 0;
+    int i = reg_at(p, usp);             /* (its end counts: an empty stack) */
+    return i >= 0 && p->reg[i].base != p->xcode && p->reg[i].base != p->sblk && usp > p->reg[i].base + 16;
 }
 
 /* before a reset the kernel makes: no guest's ExecBase at address 4 (a guest could have made it one the ROM
@@ -1608,7 +1746,8 @@ __attribute__((cold, optimize("Os"))) void proc_dump(int self)
         if (p->pid && p->ustk) {
             const u32 *rb = (const u32 *)(p->ktop - 68);
             u16 sr = *(const u16 *)((const u8 *)rb + 60), fmt = *(const u16 *)((const u8 *)rb + 66);
-            u32 pc = *(const u32 *)((const u8 *)rb + 62), org = p->code ? p->code : p->base;
+            u32 pc = *(const u32 *)((const u8 *)rb + 62), org = p->code && pc - p->code < p->csize ? p->code :
+                                                              p->xsize ? p->xcode : p->code ? p->code : p->base;
             if (!(sr & 0x2000) && !(fmt >> 12))
                 kprintf(" upc %x (+%x)", pc, pc - org);
         }

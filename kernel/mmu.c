@@ -564,8 +564,8 @@ KMMU static int view(u32 *r, const struct proc *p, int in, int code)
     int bad = 0;
     if (!(p->base & (MMU_PG - 1)))
         bad |= tflip(r, p->base, p->base + p->span, rw);
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && !(p->reg[i].base & (MMU_PG - 1)))
+    for (int i = 0; i < p->nreg; i++)   /* (D129: its regions, and a split program's code and stack blocks) */
+        if (!(p->reg[i].base & (MMU_PG - 1)))
             bad |= tflip(r, p->reg[i].base, p->reg[i].base + p->reg[i].size, rw);
     if (code && p->csize && !(p->code & (MMU_PG - 1)))
         bad |= tflip(r, p->code, p->code + p->csize, in ? codebits(p) : 0);
@@ -750,9 +750,10 @@ KMMU static int own_page(const struct proc *s, u32 p)
 {
     if (ovl(p, s->base, s->span) || (s->csize && ovl(p, s->code, s->csize)))
         return 1;
-    for (int i = 0; i < NREG; i++)
-        if (s->reg[i].base && ovl(p, s->reg[i].base, s->reg[i].size))
-            return 1;
+    int i = reg_below(s, p + MMU_PG - 1);       /* (the last block starting below the page's end: no two blocks share
+                                                 * a page) */
+    if (i >= 0 && ovl(p, s->reg[i].base, s->reg[i].size))
+        return 1;
     struct inbox *ib = ibx[s->slot];
     for (u32 i = 0; ib && i < NIBPG; i++)
         if (ib->pg[i] == p)
@@ -1961,9 +1962,9 @@ KMMU static int mmu_shmfree_(u32 base)
     }
     if (kept) {
         struct tree *t = &trees[current->slot];
-        for (int i = 0; i < NREG; i++)
-            if (current->reg[i].base == base && t->root)
-                tflip(t->root, base, base + current->reg[i].size, TIDY);
+        int i = reg_user(current, base);
+        if (i >= 0 && t->root)
+            tflip(t->root, base, base + current->reg[i].size, TIDY);
     }
     leave(s);
     return kept;
@@ -1977,9 +1978,9 @@ KMMU static long mmu_shm_(u32 op, u32 a, u32 arg)
     if (op == SHM_OFFER) {
         u32 size = 0;
         int claim = 0, n = 0, nt = 0, all = 0, to = (int)(arg & ~SHMF_RO);
-        for (int i = 0; i < NREG && a; i++)
-            if (p->reg[i].base == a)
-                size = p->reg[i].size;
+        int ri = reg_user(p, a);        /* (D129: a region memalloc gave, never the program's code or stack block) */
+        if (ri >= 0)
+            size = p->reg[ri].size;
         if (!size && drv_dmamem(a, &size))
             claim = 1;
         if (!size)
@@ -2470,8 +2471,10 @@ KMMU static const char *zine_bad(void)
             continue;                   /* (an ended one's memory is freed) */
         if (p->state > P_EV || p->pid <= 0 || (p->span && !used_blk(p->base, ~0u)) || (p->csize && !used_blk(p->code, ~0u)))
             return "slots";
-        for (int r = 0; r < NREG; r++)
-            if (p->reg[r].base && !used_blk(p->reg[r].base, ~0u))
+        if (p->nreg > p->creg || (p->creg && !used_blk((u32)p->reg, (u32)p->pid)))
+            return "slots";             /* (D129: its table of regions, a kernel block it owns) */
+        for (int r = 0; r < p->nreg; r++)
+            if (!p->reg[r].base || !used_blk(p->reg[r].base, ~0u))
                 return "slots";
         for (u32 j = 0; ibx[i] && j < NIBPG; j++)
             if (ibx[i]->pg[j] && !used_blk(ibx[i]->pg[j], (u32)p->pid))

@@ -980,6 +980,20 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   keys and settings files `~/.config/zenith-calc|zenith-monitor|zenith-shot|zenith-software|zenith-mdview|zenith-help/`
   (`keys`, `settings`), and the session's default screenshot keys (`<A-Help> run zenith-shot -s`, `<S-A-Help> run
   zenith-shot -r`, ordinary lines of the desktop keys format, added only when no line runs zenith-shot).
+- **D129 (a program in several blocks, branch fixkern, 2026-12-24; docs/d129-process-memory.md 3 and 7):** additions
+  only. A ZEXE or ZEXL file may end, directly after its relocation table (ZEXL: after its imports), with the 16-byte
+  split record: `ZSPL` (0x5A53504C), `text_size` (even, from the header's size to `image_size`: the image's first
+  `text_size` bytes are code and constants), `nrel_code` (the table's first `nrel_code` entries point into that part,
+  the others into the data part), 0 (another value refuses the program, as an impossible `text_size` or `nrel_code`
+  does). The header, the image and the table's entries mean what they did; only the table's order is free (it always
+  was: no loader depended on it), so a loader that does not know the record loads the file in one block. Where the
+  loader puts the parts is not frozen (today: a program of 64 KB or more gets its code and its stack as blocks of
+  their own); the start contract is unchanged (entry at the image's first byte, the stack at entry, `a5`), and a
+  program may not assume that its stack, its data and its code are neighbours. `SYS_memalloc` with a size of 0 and
+  the second argument `MEMA_NREG` (0x100) answers how many regions a process may hold (1,024; 0 from every kernel
+  before, where the limit is 16); the limit may only grow. `struct udbginfo` grows by `xcode`, `xsize` at its end
+  (36 bytes; 0, 0 for a program in one block): a split program's own code block. The kernel log's line
+  `[kernel] pid N split: code ADDR SIZE` before a crash's register line (zdb -c reads it).
 - **D74 (the Zenith developer environment, branch d74-dev, 2026-12-15; docs/d74-zenith-dev.md 3.5 and 7):** the developer kit ships, so what D72 kept "not frozen yet" is frozen now: `/lib/libzt.1`'s export list (display/zt/libzt.exports: a line is a slot for ever, append only, a removed function keeps its slot pointing at a stub that says so), the meaning of every exported function, the layouts of the exported data and of the structs a program reaches into (`zt_w`, `zt_win`, `zt_theme`, `zt_prefs`, `zt_dmg`, `zt_col`, `dpyfont`, `dpycaps`, `dpyev`: they grow only at their end and only where the kit allocates them; `zt_theme` and `zt_prefs` keep their size), the version marks `__zl_abi_N`, the widget kinds, font roles and flags of zt.h; a break takes `/lib/libzt.2`. Also frozen: the `PROG.dbg` format (`ZDBG 1`; new line kinds may be added, readers skip kinds they do not know), the paths `/usr/include/zenith/` (the source tree's layout below it), `/usr/lib/zenith/crt0-zl.o` and `libzt.imp.ld` (lines `NAME = 0xE0000000 + slot << 16;`), tcc's `-zenith`, zdb's `-O`, the Lua module `zt`'s names (grow only), the template's Makefile targets (`all`, `run`, `debug`, `install`, `clean`).
 - **D72 (the kit as a shared library, branch d72-kit, 2026-12-15; docs/d72-zenith-kit.md 2.3-2.5):** the program
   file `ZEXL` (magic 0x5A45584C: ZEXE's first seven words - its image and relocations - then `+28 nimp` and `+32

@@ -16,6 +16,18 @@ link-time (base 0) addresses; the loader adds the load address to each.
 Only R_68K_32 needs relocating; PC-relative references stay valid, and so
 does an R_68K_32 to an absolute symbol (a number: --defsym, .set).
 
+--split (DESIGN D129, docs/d129-process-memory.md 3; ZEXE and ZEXL programs started from files): 16 more bytes after
+the tables, the split record, so that the kernel can load the code and the data as blocks of their own:
+  +0   'ZSPL'
+  +4   u32 text_size   the image's first text_size bytes are code and constants (where the first writable section
+                       starts; even)
+  +8   u32 nrel_code   the table's first nrel_code relocations point into the code part, the others into the data part
+  +12  u32 0
+The header, the image and the table's entries are unchanged (the table is in another order: targets in code first,
+each group sorted), so a loader that does not know the record loads the file as ever. Every relocation is classified
+by the section of its target symbol, never by its value. No record is written (the reason is printed, the program
+is an ordinary one) when a read-only section lies above a writable one or a PC-relative reference crosses text_size.
+
 The kernel image (--delta, kernel.bin only; start.S relocates it): the table is a byte stream of the distances
 between successive relocated words, in units of 2 bytes, from offset 0: a byte 1-127 is one distance; a byte with
 bit 7 set is the top 7 bits of a 23-bit distance whose low 16 bits follow (big-endian); a 0 byte ends the table.
@@ -86,7 +98,8 @@ def main():
         exports = [n.strip() for n in open(argv[i + 1]) if n.strip()]
         del argv[i:i + 2]
     ctors = "--ctors" in argv               # (D74) a ZEXL program whose main runs its own constructors (zenith-lua)
-    args = [a for a in argv if a not in ("--delta", "--ctors")]
+    split = "--split" in argv               # (D129) the split record, when the program can be split
+    args = [a for a in argv if a not in ("--delta", "--ctors", "--split")]
     delta = "--delta" in argv
     elf, out = args[0:2]
     stack = int(args[2]) if len(args) > 2 else STACK_DEFAULT
@@ -121,7 +134,24 @@ def main():
         return None
 
     errs = []
-    for sec, off, typ, sym, add in Elf(elf).relas():
+    E = Elf(elf)
+    # D129: where the data part starts (the first writable section), and why the program cannot be split (None: it can)
+    wr = [x for x in E.secs if x["flags"] & SHF_ALLOC and x["flags"] & SHF_WRITE and x["size"]]
+    ts = min((x["addr"] for x in wr), default=None)
+    nosplit = None if split else "not asked for"
+    if split and (ts is None or ts & 1 or ts < (56 if zexl else 32)):
+        nosplit = "no writable section, or it starts at an odd address or inside the header"
+    for x in E.secs if not nosplit else ():
+        if x["flags"] & SHF_ALLOC and not x["flags"] & SHF_WRITE and x["size"] and x["addr"] + x["size"] > ts:
+            nosplit = f"read-only section {x['name']} lies above the first writable one"
+
+    def part(sym):
+        """the part a defined symbol's section lies in"""
+        x = E.secs[sym["shndx"]] if sym["shndx"] < len(E.secs) else None
+        return None if x is None else "data" if x["addr"] >= ts else "code"
+
+    to_code = set()
+    for sec, off, typ, sym, add in E.relas():
         slot = import_slot(sym)
         if slot is not None:
             what = f"R_68K_{R_NAMES.get(typ, typ)} at {off:#x} in {sec['name']} to {sym['name']}"
@@ -150,7 +180,17 @@ def main():
             if off + 4 > len(img):
                 continue                    # inside bss: nothing to patch
             relocs.append(off)
-        elif typ not in (4, 5, 6):          # R_68K_PC32, PC16, PC8: valid wherever the program is
+            if not nosplit:
+                pt = part(sym)
+                if pt is None:
+                    nosplit = f"the relocation at {off:#x} names {sym['name'] or '?'}, a symbol in no section"
+                elif pt == "code":
+                    to_code.add(off)
+        elif typ in (4, 5, 6):              # R_68K_PC32, PC16, PC8: valid wherever the program is - in one block
+            if not nosplit and sym["shndx"] != SHN_ABS and part(sym) != ("data" if off >= ts else "code"):
+                nosplit = (f"a PC-relative reference at {off:#x} in {sec['name']} to {sym['name'] or 'a section'} "
+                           f"crosses from one part to the other")
+        else:
             sys.exit(f"unsupported relocation R_68K_{R_NAMES.get(typ, typ)} at {off:#x} in .rela{sec['name']}")
     relocs.sort()
     imports.sort()
@@ -180,8 +220,12 @@ def main():
         os.unlink(out + ".img")
         sys.exit(f"{elf}: cannot be a ZEXL program ({len(errs)} problems)")
 
+    if not nosplit and len(img) < ts:       # (no initialised data: the image ends where the data part starts)
+        img += bytes(ts - len(img))
     while len(img) % 4:
         img.append(0)
+    if not nosplit:                         # targets in code first; each group sorted (a loader without the record
+        relocs = sorted(r for r in relocs if r in to_code) + sorted(r for r in relocs if r not in to_code)   # sees no difference)
     image_size = len(img)
     reloc_off = image_size
     table = delta_table(relocs) if delta else b"".join(struct.pack(">I", r) for r in relocs)
@@ -203,12 +247,18 @@ def main():
         table += b"".join(struct.pack(">II", p, v) for p, v in imports)
     else:
         img[28:32] = struct.pack(">I", syms.get("stage0_blob", 0))
+    note = ""
+    if split and nosplit:
+        note = f"; one block: {nosplit}"
+    elif split:
+        table += struct.pack(">4sIII", b"ZSPL", ts, len(to_code), 0)
+        note = f"; split at {ts:#x}, {len(to_code)} relocs to code"
     open(out, "wb").write(bytes(img) + table)
     if zexl:
         print(f"{out}: ZEXL image {image_size}B, {len(relocs)} relocs, {len(imports)} imports from "
-              f"{path.decode()}, mem {mem_size}B")
+              f"{path.decode()}, mem {mem_size}B{note}")
         return
-    print(f"{out}: image {image_size}B, {len(relocs)} relocs{f' ({len(table)} bytes, by distance)' if delta else ''}, mem {mem_size}B")
+    print(f"{out}: image {image_size}B, {len(relocs)} relocs{f' ({len(table)} bytes, by distance)' if delta else ''}, mem {mem_size}B{note}")
 
 
 # ---- ZEX2 ----

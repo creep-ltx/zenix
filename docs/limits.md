@@ -210,7 +210,7 @@ pointers.
   2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
   (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
-- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 16 extra memory regions per process, 8 mounts
+- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the
   root is mounted; the working directory's own text too; -ENAMETOOLONG beyond, never cut; also where a link's target
@@ -306,7 +306,9 @@ pointers.
 - Shared code (DESIGN D13, architecture.md section 4): at most 8 segments (`NSEG`) at a time; a ninth program with
   shared code runs as a private copy. A ZEX2 program's address table is at most 32 KB (16-bit offsets: a larger one
   is a link error).
-- Memory per process: at most 16 extra regions at a time (`SYS_memalloc`, `NREG`), each at most 64 MB. `malloc`
+- Memory per process: at most 1,024 regions at a time (`SYS_memalloc`, `NREG_MAX`; 16 until 2026-12-24, DESIGN D129:
+  a program asks `SYS_memalloc(0, MEMA_NREG)`, which answers 0 on a kernel with the old limit), each at most 64 MB;
+  a big program's code and stack count as two of them. On a kernel with the old limit `malloc`
   (docs/d27-c-library.md "The allocator") keeps blocks in chunks that grow with the request (4 KB, then 1.41 times
   more for each region it holds, at most 4 MB a chunk) and gives a block of 8 KB or more a region of its own while it
   holds fewer than 10; past that big blocks go into the chunks too, so a program runs out of memory, not of regions,

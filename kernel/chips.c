@@ -86,14 +86,14 @@ KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo,
         int i = ok[j].i;
         hit = x >= ok[j].b && x + n <= ok[j].e &&
               (i < 0 ? c->base == ok[j].b && c->base + c->span == ok[j].e
-                     : c->reg[i].base == ok[j].b && c->reg[i].base + c->reg[i].size == ok[j].e);
+                     : i < c->nreg && c->reg[i].base == ok[j].b && c->reg[i].base + c->reg[i].size == ok[j].e);
         if (hit)
             okn = (u8)j;
     }
     if (!hit) {
         if (!(wr ? user_ok_wr(c, x, n) : user_ok_rd(c, x, n)) || !chip_ok(x, n))
             return -EFAULT;
-        for (int i = -1; i < NREG; i++) {               /* (remembered: the one block or region that holds it) */
+        for (int i = -1; i < c->nreg; i++) {            /* (remembered: the one block or region that holds it) */
             u32 lo = i < 0 ? c->base : c->reg[i].base, hi = i < 0 ? c->base + c->span : lo + c->reg[i].size;
             if (lo && x >= lo && x + n <= hi && chip_ok(lo, hi - lo)) {
                 okn = (u8)((okn + 1) % NOK);
