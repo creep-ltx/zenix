@@ -112,6 +112,7 @@ int irc_utf8(const char *in, int n, char *out, int cap);   /* to clean UTF-8 (IS
 int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt);  /* (D77) the same, mIRC's codes kept or not */
 #ifdef IRC_HOST
 int zb64enc(const void *in, unsigned n, char *out);         /* base64, 0-ended: 4 * ((n + 2) / 3) + 1 bytes (user/zenc.c) */
+int zu8cp(const void *s, unsigned n, unsigned *cp);          /* UTF-8's character at s: its bytes; 0 none, -1 cut short */
 #endif
 
 #endif

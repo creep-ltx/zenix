@@ -26,32 +26,6 @@ int irc_casecmp(const char *a, const char *b, int n)
     return 0;
 }
 
-/* one character of UTF-8 at p (n bytes left): its length (1-4) and *cp, or 0 when the bytes are not one */
-static int u8dec(const unsigned char *p, int n, u32 *cp)
-{
-    u32 c = p[0];
-    int k, i;
-    if (c < 0x80) {
-        *cp = c;
-        return 1;
-    }
-    if (c >= 0xC2 && c <= 0xDF) k = 2, c &= 0x1F;
-    else if (c >= 0xE0 && c <= 0xEF) k = 3, c &= 0x0F;
-    else if (c >= 0xF0 && c <= 0xF4) k = 4, c &= 0x07;
-    else return 0;
-    if (n < k)
-        return 0;
-    for (i = 1; i < k; i++) {
-        if ((p[i] & 0xC0) != 0x80)
-            return 0;
-        c = c << 6 | (p[i] & 0x3F);
-    }
-    if ((k == 3 && c < 0x800) || (k == 4 && (c < 0x10000 || c > 0x10FFFF)) || (c >= 0xD800 && c <= 0xDFFF))
-        return 0;
-    *cp = c;
-    return k;
-}
-
 static int u8enc(u32 c, char *o)
 {
     if (c < 0x80) { o[0] = (char)c; return 1; }
@@ -80,8 +54,8 @@ static int clean(const char *in, int n, char *out, int cap, int keep1, int keepf
     int o = 0;
     while (p < e) {
         u32 c;
-        int k = u8dec(p, (int)(e - p), &c);
-        if (!k) { c = *p; k = 1; }
+        int k = zu8cp(p, (unsigned)(e - p), &c);
+        if (k <= 0) { c = *p; k = 1; }
         p += k;
         if (keepfmt && fmtcode(c)) {
             if (o + 4 >= cap)
@@ -139,8 +113,8 @@ static void sendf(struct irc *s, const char *fmt, ...)
         int i = 0, o = 0;
         while (i < n) {
             u32 c;
-            int k = u8dec((unsigned char *)b + i, n - i, &c);
-            if (!k) { c = (unsigned char)b[i]; k = 1; }
+            int k = zu8cp(b + i, (unsigned)(n - i), &c);
+            if (k <= 0) { c = (unsigned char)b[i]; k = 1; }
             b[o++] = c < 256 ? (char)c : '?';
             i += k;
         }
