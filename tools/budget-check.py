@@ -176,7 +176,7 @@ def script(part):
             s += ["send echo desktop-depth %d > /etc/screen; kill $(pgrep displayd); sleep 3; zdesk -v > /tmp/zd%s.log 2>&1 &\\r" % (depth, n), "sleep 14",
                   "send zenith-budget -v -d %s /root/zb/home3.zbudget > /tmp/zb%s.log 2>&1 &\\r" % (TODAY, n), "sleep 25", "shot chip%s" % n]
             s += fkey(DOWN, None, 3) * 9 + ["shot chip%s-chosen" % n] + fkey(F[4], None, 8) + ["shot chip%s-year" % n] + fkey(F[5], None, 8) + keys("a") + ["sleep 5"]
-            s += [x for line in keys("99\tFood") for x in (line, "sleep 5")] + ["shot chip%s-form" % n] + fkey(ESC, None, 4) + fkey(F[6], None, 8) + ["shot chip%s-accounts" % n]
+            s += [x for line in keys("99") for x in (line, "sleep 5")] + fkey(TAB, None, 3) + [x for line in keys("Food") for x in (line, "sleep 5")] + ["shot chip%s-form" % n] + fkey(ESC, None, 4) + fkey(F[6], None, 8) + ["shot chip%s-accounts" % n]
             s += ["send cat /tmp/zb%s.log\\r" % n, "sleep 4"]
         return "\n".join(s)
     s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]

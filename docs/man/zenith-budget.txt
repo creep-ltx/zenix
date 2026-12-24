@@ -1,0 +1,152 @@
+ZENITH-BUDGET(1)		Zenix manual
+
+NAME
+    zenith-budget - Zenith's home budget
+
+SYNOPSIS
+    zenith-budget [-v] [-d DAY] [-at X Y] [-size W H] [FILE [BANKFILE...]]
+    zenith-budget -K
+
+DESCRIPTION
+    A household's money (the package zenith-budget), in a window on Zenith
+    and on the classic desktop: what comes in, what goes out, what was
+    meant to be spent, what is left. Without FILE it opens the
+    household's document, ~/budget.zbudget (another: the setting
+    `document`); the first time there is none, and it starts with four
+    accounts and the usual categories, ready to be filled in. A
+    BANKFILE is read into the document as Read a bank's file does.
+
+    The views (the row of names at the top, or F4 to F10):
+
+    Month       every category's outcome beside its budget, as numbers and
+                as a bar. A bar that is full and striped is over its
+                budget; what is left is then negative. Return on a
+                category sets its budget: for this month alone, and for
+                every month. Del takes the month's own budget away.
+    Year        the categories down, the twelve months across, the year's
+                sums. A month over its budget is red.
+    Transactions
+                the lines of the month, the year or all (F3), newest
+                first; a click on a heading sorts by it. Ctrl+F or /
+                finds a text in the notes, categories, accounts, days
+                and amounts; Esc shows all again.
+    Accounts    their balances today.
+    Recurring   what comes again: rent, salary, subscriptions.
+    Categories  their names, kinds and usual budgets.
+    Rules       the texts that give a bank's line its category.
+
+    Left and Right go a month back and on (a year in Year), Shift with
+    them a year, Ctrl+G to this month.
+
+    a (or the button Add) adds a line to the view shown, Return changes
+    the chosen one, Del deletes it; a form opens below the list, Tab goes
+    from field to field, Return takes it, Esc closes it. Adding goes on
+    with the next line until Esc. Everything can be undone (Ctrl+Z) and
+    done again (Ctrl+Y), without limit.
+
+    A transaction is a day, an amount, a category, an account and a note.
+    The day: 2026-12-24, 24/12, 24 (of this month), or nothing for today.
+    The amount: 412,50 or 1 234.5; what was spent is typed without a
+    sign, and counts as money out unless its category is income; +100
+    and -100 say it outright. The category and the account: the
+    beginning of a name is enough; a category nobody has is made (said
+    in the bar). > and an account in the category's place makes it a
+    transfer to that account (t opens the form so): it is neither income
+    nor expense.
+
+    A recurring item has a first day and comes back every week, 2 weeks,
+    month, 3 months (quarter) or year. When its day has come it is
+    entered as a transaction: when the document is opened, when the item
+    is made, or with Ctrl+D. An item of the 31st comes on a shorter
+    month's last day.
+
+    A bank's statement (Ctrl+B, the button Bank file..., or a file
+    dropped on the window) is a CSV file from the bank's pages. Read
+    are: UTF-8 or Latin-1; ; , or a tab between the fields; lines of
+    words before the headings; days as 2026-12-24, 20261224, 26-12-24,
+    24.12.2026, 24/12/2026 or 12/24/2026; amounts with a comma or a
+    point, spaces between thousands, any minus. The columns are found
+    by their headings (Swedish or English), else by what they hold; a
+    column of balances is left alone. The lines go to the account
+    chosen in Accounts when that view is shown, else to where this
+    bank's files went before, else to the account used last. A line
+    that is there already (the same day, amount, note and account) is
+    left out, so statements that overlap can be read again. All of it
+    is one step to undo.
+
+    Rules give a bank's lines their categories. Giving one to a bank's
+    line by hand (Return, the category, Return) remembers the first
+    words of its note as a rule, and the bank's other lines without a
+    category that have those words get it too; the bar says what was
+    remembered. Rules are changed and deleted in their view; the longest
+    text that fits wins. Ctrl+R applies them to every line without a
+    category.
+
+    File, Transactions as CSV writes the lines shown. The month as a
+    sheet and The year as a sheet (Alt+S, Alt+Y) write a document for
+    zenith-sheet: budget, outcome and what is left by category with the
+    sums as formulas, the accounts, and the transactions on a second
+    sheet; a name ending in .xlsx or .ods gives Excel's or LibreOffice's
+    file. Print the month and Print the year (Ctrl+P, Alt+P) write a PDF
+    on A4, the year on its side.
+
+    Keys: every key is the keys file's (KEYS ACTION a line),
+    ~/.config/zenith-budget/keys, written with the built-in keys when it
+    is missing; zenith-budget -K prints them.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -d DAY  take DAY (2026-12-24) for today
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    FILE    the document to open, or to begin under that name
+    BANKFILE
+            a bank's statement to read into it
+
+EXIT STATUS
+    0 closed; 1 no display server, no window or no memory; 2 a usage
+    error.
+
+FILES
+    ~/budget.zbudget    the household's document: IFF FORM ZBGT. It is
+                        written as NAME.new, then put in the old one's
+                        place
+    /usr/lib/zenith-office/budget   makes the sheets and the PDFs, loaded
+                        when one is asked for
+    /usr/lib/zenith-office/pdf, /usr/lib/zenith-office/files
+                        zenith-sheet's PDF writer and its .xlsx and .ods
+                        (the package zenith-sheet)
+    ~/.config/zenith-budget/keys      the keys
+    ~/.config/zenith-budget/settings  document PATH, window W H (kept by
+                                      the program)
+
+NOTES
+    Amounts are exact: whole numbers of the smallest unit (two decimals),
+    below 10 000 000 000 000,00. One currency, shown as kr; days are
+    shown as 2026-12-24.
+
+    At most 63 accounts, 511 categories, 4000 rules, 2000 recurring items
+    and a million transactions, as memory allows: a transaction takes 22
+    bytes and its note. A recurring item enters at most 60 lines at once
+    (the next 60 at the next opening). A note is at most 200 bytes.
+
+    An account with transactions cannot be deleted. Deleting a category
+    leaves its transactions without one.
+
+    A bank's file with the money paid and the money received in two
+    columns is not understood; nor are UTF-16 files and Excel documents
+    (said). A balance column is not checked against the account.
+
+    Not there yet: split payments, savings goals, loans, several
+    currencies, the banks' OFX and CAMT files, a chart of the year.
+
+EXAMPLES
+    zenith-budget
+    zenith-budget ~/budget.zbudget ~/Downloads/statement.csv
+    zenith-budget -d 2026-11-30
+
+SEE ALSO
+    zenith-sheet(1), zenith(1), zenith-calc(1)

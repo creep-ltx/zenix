@@ -80,7 +80,9 @@ zenix/
   written), `zdoc.c` (what they share: the zip file, an XML reader, other programs' formulas, what is left out) with
   Ahiru's zip reader; its part `/usr/lib/zenith-office/filter`: `filtui.c` (a filter's question); its part
   `/usr/lib/zenith-office/chart` (`chart.h`): `chdraw.c` (charts drawn, on screen and paper), `chedit.c` (made and moved),
-  `chartui.c` (their window). Shared with other programs: `display/lib/zdec.c`,
+  `chartui.c` (their window); `budget.c`, the program zenith-budget, with `bgt.c` (its document: accounts, categories,
+  transactions, budgets, recurring items, rules, undo, `FORM ZBGT`), `bgtcsv.c` (a bank's statement read, CSV written) and its part
+  `/usr/lib/zenith-office/budget` (`bgtout.h`): `bgtout.c` (a month or a year built as a book of Sheet's, written by Sheet's parts). Shared with other programs: `display/lib/zdec.c`,
   `zdecfn.c` (exact decimals: zenith-calc too), `display/lib/zpart.c` (parts loaded on demand: zenith-web too),
   `display/zt/ztsheet.c` (the sheet grid, linked into the programs that show one).
 - **`libc/`, the standard C library (DESIGN D27, docs/d27-c-library.md):** `picolibc/` picolibc 1.8.10, only the files

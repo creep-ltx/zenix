@@ -1185,3 +1185,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **D127 6.2 (Zenith Budget, branch office-budget, 2026-12-24; docs/d127-office.md 18):** Budget's document, `IFF FORM ZBGT`
+  (display/office/bgt.c), version 1: the chunks `HEAD`, `ACCT`, `CATS`, `BUDG`, `TXNS`, `RECU`, `RULE`, `BANK`, `GOAL` with their
+  fields' order (d127-office.md 18.3); unknown chunks are passed over, a later version adds chunks and never changes these. In it:
+  an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
+  transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
+  The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.

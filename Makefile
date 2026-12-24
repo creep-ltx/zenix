@@ -919,6 +919,7 @@ $(BUILD)/zo-bgtout.no: display/office/zdoc.h display/office/print.h display/lib/
 $(eval $(call OFFPART,budget,office_budget_start,$(BUILD)/zo-bgtout.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
 $(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff budgetimp) $(BUILD)/zpart.no $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-budget.zx $(BUILD)/zenith-office-budget display/office/budget.app     # (the package zenith-budget, tools/mkzup.py)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h
