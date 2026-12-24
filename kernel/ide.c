@@ -505,6 +505,12 @@ out:
 static int ide_rw(u32 lba, u32 count, void *buf, int write)
 {
     u16 *p = buf;
+    /* audit 2026-12-24 DRV-08: a sector past the drive's end was sent on, its number cut to 28 bits (a write to the
+     * wrong place); refused as emmc.c and a3000.c refuse it */
+    if (lba >= nsectors || count > nsectors - lba) {
+        kprintf("ide: sectors %u..%u asked for, the drive has %u: refused\n", lba, lba + count - 1, nsectors);
+        return -1;
+    }
     while (count) {
         u32 n = count > max_sectors ? max_sectors : count;
         if (ide_cmd(lba, n, p, write ? 0x30 : 0x20))
