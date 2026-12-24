@@ -22,6 +22,10 @@ EXAMPLES
     rm -rv build
 
 NOTES
+    The names . and .. (as the last part of an operand: "..", "x/.",
+    "./") are never removed, and neither is the root directory, whatever
+    the options: "rm: ..: . and .. are never removed", status 1.
+    Symbolic links are removed, never followed.
     Unlinking a file that is still open by another process frees its data at
     once (a known limit of the filesystem server).
     An access the user is not allowed is reported as "permission denied".
