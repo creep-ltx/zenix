@@ -994,6 +994,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   before, where the limit is 16); the limit may only grow. `struct udbginfo` grows by `xcode`, `xsize` at its end
   (36 bytes; 0, 0 for a program in one block): a split program's own code block. The kernel log's line
   `[kernel] pid N split: code ADDR SIZE` before a crash's register line (zdb -c reads it).
+- **A console's hang-up (audit 2026-12-24 CON-01, branch fixkern):** `SYS_ttyctl`'s op `TTYC_HANGUP` 6 (root: -EPERM;
+  a console's descriptor, arg 0: -EINVAL otherwise; -ENOMEM): SIGHUP then SIGCONT to the processes whose controlling
+  tty the console is; they and their descriptors of it are on no terminal afterwards (reads give 0, writes -EIO,
+  `/dev/tty` the same, the console's own node -EACCES to a user), the console is as new. A change of behaviour that
+  is accepted once: a program left running on a console after its session's end used to keep it. The highest tty
+  number (`NTTYS` - 1) is that "gone" terminal: `PEER_CTTY` may answer it.
 - **The limits (audit 2026-12-24 K-04, K-05, branch fixkern; docs/d129-process-memory.md 10):** system call 106
   `limit(which, value)`: `LIM_RESERVE` 0 (the KB of memory only root's processes and the kernel may take; 0-65536),
   `LIM_UPROCS` 1 (the processes one user who is not root may have at a time; 1 to the number of process slots); the

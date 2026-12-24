@@ -40,6 +40,38 @@ struct file *file_new(int type)
     return 0;
 }
 
+/* CON-01 (tty.c tty_hangup): every descriptor of console n that p holds names the gone tty from now on. An open file
+ * shared with a spared process (a descriptor inherited down from init) is not changed: p gets the one "gone" file
+ * instead, made at the first hang-up and kept. */
+static struct file *gone;
+void vfs_tty_gone(int n, const struct proc *p0)
+{
+    struct proc *p = (struct proc *)p0;
+    for (int i = 0; i < NFD; i++) {
+        struct file *f = p->fd[i];
+        if (!f || f->type != FT_TTY || f->off != (u32)n)
+            continue;
+        if (!gone) {
+            for (int k = 0; k < NFILE && !gone; k++)
+                if (files[k].type == FT_NONE) {
+                    gone = &files[k];
+                    memset(gone, 0, sizeof *gone);
+                    gone->type = FT_TTY;
+                    gone->refs = 1;             /* (its own: never freed) */
+                    gone->off = TTY_GONE;
+                    gone->mode = 020000;
+                }
+            if (!gone) {                        /* no free file entry at all: the descriptor is closed instead */
+                p->fd[i] = 0;
+                file_close(f);
+                continue;
+            }
+        }
+        p->fd[i] = file_dup(gone);
+        file_close(f);
+    }
+}
+
 struct file *file_dup(struct file *f)
 {
     f->refs++;
@@ -716,7 +748,8 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
 }
 
 /* the few device files: /dev/tty (this process's controlling tty), /dev/console (console 1), /dev/tty1 .. /dev/tty10
- * (the virtual consoles: root, or a process whose controlling tty it is - nobody reads another user's keys),
+ * (the virtual consoles: root, or a process whose controlling tty it is; a console hangs up at its session's end,
+ * tty.c tty_hangup, so what one user left running does not read the next one's keys),
  * /dev/ptmx (a new pty's master) and /dev/pts/0 .. /dev/pts/7 (its slave: root and its owner, DESIGN D20 7.2),
  * /dev/ttyS0 (the serial port, DESIGN D12), /dev/kmsg (root, write only: the kernel log, D24 6.5), /dev/null,
  * /dev/zero, /dev/urandom and /dev/random (DESIGN D19 9.3, random.c: off 1 waits until the pool is seeded) */

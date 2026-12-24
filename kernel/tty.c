@@ -41,6 +41,7 @@ struct tty {
     int owner;                  /* pid that set the mode */
     slotmask wait;              /* D16: the slots waiting to read (event.c) */
     int leader;                 /* D20 7.2: the session leader (0: none) */
+    u8 gen;                     /* CON-01: counts a console's hang-ups: a reader that slept through one gets the end */
     /* a pty only (D20 7.2): the output ring the master reads, who may open the slave, the size, the open ends */
     u8 *o;                      /* OSZ bytes after the struct (0: a console) */
     u16 ohead, otail;
@@ -58,7 +59,7 @@ int tty_mirror = 1;                     /* copy the console on the screen to the
 static struct tty *dead;                /* a pty number nobody holds: hung up, never console 1's tty (D20 7.2); allocated
                                          * with the first pty, so it exists whenever a pty number can */
 
-static int is_pty(int i) { return i >= PTY_FIRST && i < NTTY; }
+static int is_pty(int i) { return i >= PTY_FIRST && i < NTTY; }     /* (TTY_GONE too: never made, so it is `dead`) */
 
 static struct tty *get(int i)
 {
@@ -489,12 +490,13 @@ u16 tty_poll(int i)
 long tty_read(int i, void *buf, u32 n)
 {
     struct tty *t = get(i);
-    u8 *d = buf;
+    u8 *d = buf, gen = t ? t->gen : 0;
     for (;;) {
         if (current->killed)
             return -1;
-        if (t == dead)
-            return 0;
+        if (!t || t == dead || t->gen != gen)
+            return 0;                       /* (CON-01: its console hung up while it waited: the end, not the next
+                                             * session's keys) */
         ev_arm(&t->wait);                   /* D16 step 1: register and clear the bit, then check */
         if (have_line(t)) {
             u32 got = 0;
@@ -552,12 +554,12 @@ long pty_alloc(void)
     }
     if (current->uid) {                 /* K-04: the last KEEP_PTYS pseudo-terminal is root's */
         int nfree = 0;
-        for (int i = PTY_FIRST; i < NTTY; i++)
+        for (int i = PTY_FIRST; i < PTY_FIRST + NPTY; i++)
             nfree += !tt[i];
         if (nfree <= KEEP_PTYS)
             return -EAGAIN;
     }
-    for (int i = PTY_FIRST; i < NTTY; i++)
+    for (int i = PTY_FIRST; i < PTY_FIRST + NPTY; i++)
         if (!tt[i]) {
             struct tty *t = kmalloc_u(sizeof *t + OSZ);
             if (!t)
@@ -622,6 +624,66 @@ static void hangup(int i, struct tty *t)
             sig_send(p, SIGCONT);
         }
     }
+}
+
+/* Audit 2026-12-24 CON-01: a console's hang-up (TTYC_HANGUP: root, init when a session there has ended). Until now
+ * "consoles never hang up": a program a user left running kept console n as its controlling tty and its descriptors,
+ * and read the next login's keys from the same queue (the password too), drew on its screen, set its mode and font.
+ * As a pty's hang-up: SIGHUP then SIGCONT to every process whose controlling tty the console is, which then has no
+ * terminal (TTY_GONE); every descriptor of the console such a process holds, and any other process's but the
+ * spared ones', goes dead (reads end, writes -EIO); a reader asleep on it wakes to the end; the console itself is as
+ * new (mode, foreground, typed input, font, rules, screen, scrollback). Spared: the caller, init, a server the kernel
+ * started and what it started (they are of no session), and root's programs that init itself started, with what
+ * they started (the daemons). A root session's own left-behind programs whose shell has ended are hung up too. */
+static int spared(const struct proc *p)
+{
+    if (p == current || p->pid <= 1)
+        return 1;
+    for (int d = 0; d < 8; d++) {       /* up the parents, to the one the kernel or init started */
+        if (p->ppid == 0)
+            return 1;                   /* a service's server (and what it started) */
+        if (p->ppid == 1)
+            return p->ruid == 0;        /* init's own: a daemon and what it started (root's). A session's programs
+                                         * are a user's, or their shell has ended and they have no living parent */
+        if (!(p = proc_by_pid(p->ppid)))
+            return 0;
+    }
+    return 0;
+}
+
+static long tty_hangup(int n)
+{
+    if (current->uid != 0)
+        return -EPERM;
+    if (n < 1 || n > NCONS)
+        return -EINVAL;
+    if (!dead) {                        /* (as pty_alloc: what a gone tty reads and writes) */
+        if (!(dead = kmalloc(sizeof *dead)))
+            return -ENOMEM;
+        memset(dead, 0, sizeof *dead);
+        dead->hup = 1;
+    }
+    for (int k = 1; k < nproc; k++) {
+        struct proc *p = &procs[k];
+        if (p->state == P_FREE || p->state == P_ZOMBIE || spared(p))
+            continue;
+        vfs_tty_gone(n, p);
+        if (p->ctty == n) {
+            p->ctty = TTY_GONE;
+            sig_send(p, SIGHUP);
+            sig_send(p, SIGCONT);
+        }
+    }
+    struct tty *t = tt[n];
+    if (t) {
+        t->gen++;
+        t->mode = t->owner = t->fg = t->leader = t->intr = t->eof_pending = 0;
+        t->fg_grp = t->over = 0;
+        t->llen = t->qhead = t->qtail = 0;
+        ev_wake(&t->wait);
+    }
+    term_hangup(n);
+    return 0;
 }
 
 void tty_closed(int type, int i)
@@ -762,6 +824,8 @@ long tty_ctl(struct file *f, u32 op, u32 arg)
             return t == dead ? -EIO : -EINVAL;
         t->ouid = (u16)arg;
         return 0;
+    case TTYC_HANGUP:
+        return arg || f->type != FT_TTY ? -EINVAL : tty_hangup(i);
     case TTYC_MODE: {                   /* D57 19.2: a pty's slave by its descriptor (the guest's console windows) */
         if (f->type != FT_TTY || !is_pty(i) || (arg & ~(u32)(TTY_RAW | TTY_NOSIG)))
             return -EINVAL;                 /* a master, a console (SYS_ttymode, one's own), other bits */

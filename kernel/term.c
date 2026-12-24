@@ -1412,6 +1412,25 @@ int con_in_use(int w)
     return 0;
 }
 
+static void font_drop(struct term *t);
+static void rules_set(struct term *t, u8 r);
+/* CON-01, CON-03 (tty.c tty_hangup): console w as a new session finds it: the last session's font and rules gone,
+ * the terminal reset, the screen cleared and the scrollback dropped (it showed the last user's text to the next) */
+void term_hangup(int w)
+{
+    struct term *t = wsp[w];
+    if (!t)
+        return;
+    if (t->rowner) {
+        rules_set(t, 0);
+        t->rowner = 0;
+    }
+    if (t->fowner)
+        font_drop(t);
+    hist_drop(t);
+    term_write(w, "\033c\033[2J\033[H", 9);
+}
+
 /* bit w of con_want, init's wait woken (D16: WAIT_CONSOLE): console w wants a login, bit 0 the Unicode font */
 static void init_ask(int bit)
 {

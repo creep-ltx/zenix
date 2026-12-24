@@ -153,6 +153,7 @@ static inline int sys_ttyinfo(void) { return sys3(46, 0, 0, 0); }   /* rows << 1
 #define TTYC_SCTTY  4           /* arg 0: this tty becomes the caller's controlling tty, the caller its session leader */
 #define TTYC_MODE   5           /* arg TTY_* bits: a pty's slave's mode -> the old one (D57 19.2) */
 static inline int sys_ttyctl(int fd, int op, u32 arg) { return sys3(95, (u32)fd, (u32)op, arg); }
+#define TTYC_HANGUP 6           /* root, a console's descriptor, arg 0: the console hangs up (audit 2026-12-24 CON-01) */
 static inline int sys_envset(const char *block, u32 len) { return sys3(47, (u32)block, len, 0); }
 static inline int sys_envget(char *block, u32 max) { return sys3(48, (u32)block, max, 0); }
 static inline int sys_dup(int fd) { return sys3(49, (u32)fd, 0, 0); }

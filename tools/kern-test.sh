@@ -10,6 +10,8 @@
 #   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
 #   heal       K-02: a program that writes just outside its memory block is named and ended, the damaged block
 #              header rebuilt, the system goes on (68020: without protection)
+#   hangup     CON-01: a console's hang-up: a program left on it is ended by SIGHUP, one that ignores it reads the
+#              end, cannot write and cannot open the console again
 #   altstack   K-03: a program runs on a stack it allocated itself (system calls, ticks, a signal handler there); a
 #              main stack that overflows is still caught
 #   storm      DRV-02: a device that holds the level-2 interrupt line (a test kernel, DIAG=-DDIAG_IRQSTORM, plays it)
@@ -178,7 +180,7 @@ storm_part() {      # a kernel of its own (a variant: its own build directory)
         { echo "FAIL: storm: the kernel log does not say the storm and its end"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 stale040 exit heal altstack storm oom oom040
+[ $# = 0 ] && set -- split split040 stale040 exit heal altstack hangup storm oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
@@ -192,6 +194,8 @@ for part in "$@"; do
               simple_part heal fsuae/a1200-020-fast.fs-uae 120 4 /tests/healtest
               [ "$(grep -c 'its memory: killed' "$D/dmesg.out")" -eq 2 ] && [ "$(grep -c 'is rebuilt' "$D/dmesg.out")" -eq 2 ] ||
                   { echo "FAIL: heal: the kernel log does not name the two programs and the two rebuilt headers"; fail=1; } ;;
+    hangup)   prog hangtest 16384 --split; disk hangup; put "$OUT/hangtest.zx" /tests/hangtest
+              simple_part hangup fsuae/a1200-020-fast.fs-uae 90 4 /tests/hangtest ;;
     altstack) prog altstack 16384 --split; disk altstack; put "$OUT/altstack.zx" /tests/altstack
               simple_part altstack fsuae/a1200-020-fast.fs-uae 90 3 /tests/altstack ;;
     storm)    storm_part ;;

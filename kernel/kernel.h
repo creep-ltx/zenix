@@ -237,7 +237,9 @@ extern int tcols;
  * every process naming it as its controlling tty are gone */
 #define NPTY 8
 #define PTY_FIRST (NCONS + 1)
-#define NTTYS (NCONS + 1 + NPTY)        /* tty numbers 1 .. NTTYS - 1 (0: none) */
+#define NTTYS (NCONS + 1 + NPTY + 1)    /* tty numbers 1 .. NTTYS - 1 (0: none) */
+#define TTY_GONE (NTTYS - 1)            /* audit 2026-12-24 CON-01: the tty of what a console's hang-up left behind: no
+                                         * console, no pty: reads end, writes fail, as a hung-up pty's */
 #define PTY_MINO 0x100
 #define PTY_ROWS 24                     /* a new pty's size until its master sets one */
 #define PTY_COLS 80
@@ -255,6 +257,8 @@ int term_regrid(int rows, int cols);    /* D28 22, D65: every console's grids fo
                                          * (trows, tcols changed): the text moved into them, the old ones freed */
 void tty_winch_consoles(void);          /* SIGWINCH to each console's foreground (its size changed) */
 void term_redraw(void);                 /* the console shown, drawn again from its grid (a new depth) */
+void term_hangup(int w);                /* term.c (CON-01): console w as new: font, rules, screen, scrollback */
+void vfs_tty_gone(int n, const struct proc *p);     /* vfs.c (CON-01): p's descriptors of console n go dead */
 int con_ready(int w);                   /* console w's record and tty exist or could be made (0: no memory: K-14) */
 int tty_ready(int i);
 /* DESIGN D20: a console's loaded 8-bit font (256 glyphs of 8 x 8, PSF1) and the console rules */
@@ -1299,6 +1303,8 @@ int tty_type(int con, const u8 *b, int n);      /* CON_INPUT's text -> bytes tak
 #define TTYC_OWNER      3    /* arg a uid: root only, a pty: who may open its slave (login sets the user) */
 #define TTYC_SCTTY      4    /* arg 0: the caller's controlling tty becomes this one and the caller its session leader,
                               * if nobody (else) living leads it (-EPERM); TIOCSCTTY's subset, used by libz's setsid */
+#define TTYC_HANGUP     6    /* arg 0, root, a console's descriptor: the console hangs up (CON-01, tty.c tty_hangup): init
+                              * calls it when a session there ended, before the next login */
 #define TTYC_MODE       5    /* arg TTY_* bits: a pty's SLAVE's mode (as SYS_ttymode on one's own tty) -> the old mode;
                               * -EINVAL for other bits, a master, a console (D57 19.2) */
 struct uwinsize { u16 row, col, xpixel, ypixel; };   /* Linux's struct winsize (frozen) */

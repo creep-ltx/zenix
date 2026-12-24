@@ -24,7 +24,11 @@ static void start(int n, int again)
     else { dev[8] = (char)('0' + n); dev[9] = 0; }
     int fd = sys_open(dev, O_RDWR);
     if (fd < 0) { dprintf(1, "init: cannot open %s\n", dev); oflush(); return; }
-    if (again) dprintf(fd, "init: session ended, starting another\n");
+    if (again) {                        /* audit 2026-12-24 CON-01: the console hangs up: what the last session left
+                                         * running loses it (SIGHUP, its descriptors dead), the screen is cleared */
+        sys_ttyctl(fd, TTYC_HANGUP, 0);
+        dprintf(fd, "init: session ended, starting another\n");
+    }
     struct ustat st;
     const char *prog = n == 1 && graphical && sys_stat("/sbin/dlogin", &st) == 0 ? "/sbin/dlogin" : "/bin/login";
     char *argv[] = { (char *)prog, "--init", 0 };
