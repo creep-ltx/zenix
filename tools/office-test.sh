@@ -5,6 +5,8 @@
 #   rtg    a pretend card of 800 x 600 at 32 bits, Daylight: zenith-sheet typed in, computed, undone, saved, a CSV read
 #   files  .xlsx and .ods: one with what Sheet does not keep, saved over after its question, saved for LibreOffice, a zip
 #          bomb, 10000 cells timed; the saved ones read on the PC, by LibreOffice too
+#   filter  a filter by the keys and the pointer: values, a condition, taken off, undone; rows hidden; copied, saved
+#   chart  a chart made, changed by its cells, moved and sized by the keys and the pointer, its kind changed, printed, saved
 #   small  the same card of 640 x 256: a document opened, moved about in
 #   speed  (asked for only) 1000 formulas computed, keys timed: with OFF_CONF another processor's figures
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk, 10000 cells of an
@@ -12,7 +14,7 @@
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: the document opened, a cell typed (photographs of the screen)
 # ztgallery -s drives the first two by keys and clicks; zenith-sheet's -v lines and the pictures are checked by
 # tools/office-check.py. The documents are made on the PC by tools/office-host-test.c's program.
-# usage: tools/office-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg files small chip" only those;
+# usage: tools/office-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg files filter chart small chip" only those;
 #        ZT_SHOTS=DIR keeps the pictures as office-*.png; OFF_CONF another fsuae/ config, OFF_THEME another
 #        theme for the card's parts)
 cd "$(dirname "$0")/.." || exit 1
@@ -20,25 +22,26 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-off-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-office.XXXXXX")}; mkdir -p "$OUT"
 B=${OFF_BUILD:-$OUT/build}           # (OFF_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$OFF_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${OFF_PART:-rtg files small chip}
+PARTS=${OFF_PART:-rtg files filter chart small chip}
 [ -n "$OFF_BUILD" ] && rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" "$B/zenith-office-files" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" "$B/zenith-office-files" "$B/zenith-office-filt" "$B/zenith-office-chart" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 200M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
-cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
-    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,iff,pdfw,print,zdoc,xlsx,ods}.c display/ztools/zdefl.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
+cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
 python3 tools/office-check.py data "$OUT/office" "$D" || { echo "FAIL the test documents"; exit 1; }
-for p in rtg small files speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
+for p in rtg small files filter chart speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
 {
     echo "mkdir /root/zo"
     for f in "$D"/*; do echo "write $f /root/zo/$(basename "$f")"; done
     echo "rm /bin/zenith-sheet"; echo "write $B/zenith-sheet.zx /bin/zenith-sheet"; echo "sif /bin/zenith-sheet mode 0100755"
     echo "mkdir /usr/lib/zenith-office"; echo "write $B/zenith-office-pdf /usr/lib/zenith-office/pdf"; echo "write $B/zenith-office-files /usr/lib/zenith-office/files"
+    echo "write $B/zenith-office-filt /usr/lib/zenith-office/filter"; echo "write $B/zenith-office-chart /usr/lib/zenith-office/chart"
     echo "write display/office/sheet.app /usr/share/zenith/apps/sheet.app"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
@@ -48,7 +51,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
     echo "sleep 2"
     for p in $PARTS; do
         case $p in
-        rtg|small|files|speed)
+        rtg|small|files|filter|chart|speed)
             wh=800x600; [ $p = small ] && wh=640x256
             echo "send mkdir -p /.config/zenith; echo theme ${OFF_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"

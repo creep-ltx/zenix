@@ -89,9 +89,21 @@ void zf_out(const char *t, struct sb *o, int ods);
 void zd_left(struct filejob *j, int l);
 int zd_shown_look(const struct book *b, int style);     /* a look that is seen in an empty cell: a ground, lines */
 int zd_format(struct filejob *j, const char *code);     /* -> the book's number for it; what Sheet cannot show: General */
+/* a chart read: its series' references gathered part by part, then put on the sheet */
+struct zchart { struct zform *f; int sh, kind, flags, nser, len, bad; u8 code[CH_CODE]; };
+void zc_begin(struct zchart *z, struct zform *f, int sh);
+int zc_ref(struct zchart *z, const char *t, struct area *a);
+void zc_part(struct zchart *z, int k, const char *t, int lit);
+int zc_end(struct zchart *z, const struct area *place, const char *title);
 /* a sheet's name others take: put into the book for the time of writing (zd_names_back) -> 0, -ENOMEM */
 int zd_names_out(struct filejob *j, char (**old)[32]);
 void zd_names_back(struct filejob *j, char (*old)[32]);
+
+/* a filter's condition read: n texts in t, a NUL after each, for the column at (from the area's first one) -> 0, -ENOMEM */
+int zd_fcol(struct sheet *h, int at, int kind, int both, int top, int n, const struct sb *t);
+struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a);      /* the sheet's filter begun; 0: none there */
+/* a condition's text ">5" -> its operator (OP_EQ ..), its value as a file has it in t (cap) */
+int zd_crit(const char *s, char *t, int cap);
 
 /* ---- the file written ---- */
 struct zdefl;
@@ -114,13 +126,15 @@ void zo_s(struct zout *o, const char *t);
 /* a text between two others, a number between two: what each cell has, without printf */
 void zo_3(struct zout *o, const char *a, const char *b, const char *c);
 void zo_d(struct zout *o, const char *a, int v, const char *c);
-void zo_f(struct zout *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));  /* 300 bytes at most */
+void zo_f(struct zout *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));  /* 700 bytes at most */
 void zo_esc(struct zout *o, const char *t, int n, int xls);     /* text as XML has it; xls: _x0007_ for what XML has not */
 int zo_close(struct zout *o);           /* -> 0, -errno (the file gone) */
 #define XMLHEAD "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
 int zd_width_u(int milli_in);           /* a column's width in 1/1000 inch -> 1/8 digits */
 int zd_u_width(int u);                  /* ... and back */
 
+int zc_points(const struct book *b, int sh, const u8 *tok);     /* a series' cells that are used, 200 at most */
+void zc_out(struct zout *o, const struct book *b, int sh, const u8 *tok, int ods);      /* a series' reference */
 /* a sheet's filled cells row by row, the store being by columns: 32 rows at a time */
 struct walk { struct book *b; int sh, rows, cols, row, i, n; int *c; };
 int wk_open(struct walk *w, struct book *b, int sh);

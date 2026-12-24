@@ -3,7 +3,7 @@
 """tools/office-test.sh's documents, scripts and checks (DESIGN D127, docs/d127-office.md 10).
 
     office-check.py data OFFICE DIR          the documents, made by tools/office-host-test.c's program OFFICE
-    office-check.py script rtg|small|files|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    office-check.py script rtg|small|files|filter|chart|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     office-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import os
@@ -86,9 +86,9 @@ width 0 96"""
 
 
 def data(office, d):
-    def make(name, lines):
+    def make(name, lines, says=0):
         r = subprocess.run([office, "sheet"], input=lines + "\nsave %s/%s\n" % (d, name), capture_output=True, text=True)
-        if r.stdout or r.returncode:
+        if r.stdout.count("\n") != says or r.returncode:
             sys.exit("office-check: %s: %s %s" % (name, r.stdout[:300], r.stderr[-300:]))
     make("budget.zsheet", BUDGET)
     make("budget2.zsheet", BUDGET)
@@ -98,6 +98,25 @@ def data(office, d):
         t += ["set A%d %d.%02d" % (i, i * 7 % 997, i % 100), "set B%d %d.5" % (i, i % 89), "set C%d %d" % (i, i * 13)]
     make("mul.zsheet", "\n".join(t + ["set D1 =A1*B1+C1", "copy D1:D1 D2:D1000"]))
     make("chain.zsheet", "\n".join(t + ["set D1 =SUM(A1:C1)", "set D2 =SUM(A2:C2,D1)", "copy D2:D2 D3:D1000"]))
+    costs = [("", "January", "February", "March", "April", "May", "June"), ("Rent", 8250, 8250, 8250, 8400, 8400, 8400), ("Food", 4312.75, 3980.4, 4120, 5210, 3900, 4600),
+             ("Electricity", 1240, 1105, 890, 640, 410, 300), ("Travel", 600, -450, 1200, 900, 2300, 3100)]
+    c = ["set %s%d %s" % ("ABCDE"[k], r + 1, costs[k][r]) for r in range(7) for k in range(5) if costs[k][r] != ""] + ["look B2:E7 0 0 0 0 #,##0.00", "look B1:E1 1 3 0 0 General"]
+    make("costs.zsheet", "\n".join(c))
+    r = subprocess.run([office, "sheet"], input="\n".join(c + ["width %d 72" % k for k in range(12)] + ["chart A1:E7 A9:F22 %d 1 -1 %s" % (k, t) for k, t in ((1, "Columns"),)] + ["chart A1:E7 G1:L11 3 1 -1 Lines", "chart A1:B7 G12:L22 4 1 -1 Rent", "chart A1:E7 A24:F37 2 1 -1 Bars",
+                       "save %s/four.zsheet" % d]) + "\n", capture_output=True, text=True)
+    # one chart a page of a 640 x 256 window
+    make("pages.zsheet", "\n".join(c + ["width %d 72" % k for k in range(8)] + ["chart A1:E7 A%d:F%d %d 1 -1 %s" % (10 + 9 * i, 18 + 9 * i, i + 1, t) if i < 3 else "chart A1:B7 A37:F45 4 1 -1 Rent" for i, t in enumerate(("Columns", "Bars", "Lines", ""))]), 4)
+    if r.stderr:
+        sys.exit("office-check: four: %s" % r.stderr[-300:])
+    towns, items = ["Umea", "Lund", "Kiruna", "Malmo", "Visby"], ["Lamp", "Table", "Chair", "Lamp shade", "Bed"]
+    s = ["set A1 Sales 2026", "set A3 Town", "set B3 Item", "set C3 Pieces", "set D3 Price", "set E3 Sum", "set F3 Day"]
+    for i in range(60):
+        n = i + 4
+        s += ["set A%d %s" % (n, towns[i * 7 % 5]), "set B%d %s" % (n, items[(i * i + i // 5) % 5]), "set C%d %d" % (n, i * 37 % 41 + 1), "set D%d %d.50" % (n, 90 + i * 53 % 400),
+              "set E%d =C%d*D%d" % (n, n, n), "set F%d 2026-%02d-%02d" % (n, i // 5 + 1, i * 11 % 27 + 1)]
+    s += ["set A65 All", "set C65 =SUBTOTAL(9,C4:C63)", "set E65 =SUBTOTAL(9,E4:E63)", "look A1:A1 1 0 0 0 General", "look A3:F3 1 0 0 1D7E3F7 General", "look C3:F3 1 3 0 1D7E3F7 General",
+          "look D4:E65 0 0 0 0 #,##0.00", "look F4:F63 0 0 0 0 yyyy-mm-dd", "freeze 3 0"]
+    make("sales.zsheet", "\n".join(s))
     with open(d + "/bank.csv", "wb") as f:
         f.write("Datum;Text;Belopp\r\n2026-12-01;Hyra;-8 250,00\r\n2026-12-03;Matköp;-412,50\r\n2026-12-24;Lön;28 450,00\r\n".encode("latin-1"))
 
@@ -161,6 +180,10 @@ def cell(col, row):
     return "%d %d" % (118 + 85 * col, 147 + 22 * (row - 1))
 
 
+def where(what):
+    return {"pieces": "%d %d" % (118 + 85 * 2 + 34, 147 + 44), "condition": "175 101"}[what]
+
+
 def drag(c0, r0, c1, r1):
     return ["moveto %s" % cell(c0, r0), "sleep 20", "left 1", "sleep 20", "moveto %s" % cell(c1, r1), "sleep 40", "left 0", "sleep 60"]
 
@@ -203,6 +226,28 @@ def script(part):
         s += [run + " /root/zo/bomb.xlsx", "sleep 3500"] + dump("files-bomb", w, h) + ctrl("w", 800)
         for k in ("zsheet", "xlsx", "ods"):
             s += [run + " /root/zo/ten.%s" % k, "sleep %d" % (2500 if k == "zsheet" else 7000)] + typ("5\n") + ctrl("s", 6000) + ctrl("w", 800)
+    elif part == "filter":
+        w, h = 800, 600
+        run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480"
+        s += [run + " /root/zo/sales.zsheet", "sleep 3000"]
+        s += key(DOWN) * 5 + ctrl("l", 400) + dump("filter-on", w, h)
+        s += key(0x20, ALT, 900) + dump("filter-values", w, h)            # Alt+A: the cursor's column
+        s += key(0x40) + key(DOWN) + key(DOWN) + key(0x40) + key(DOWN) + key(DOWN) + key(0x40) + dump("filter-chosen", w, h) + key(RET, pause=900) + dump("filter-towns", w, h)
+        s += ["moveto %s" % where("pieces"), "sleep 60", "left 1", "sleep 30", "left 0", "sleep 900"]          # the button of the third column
+        s += ["moveto %s" % where("condition"), "sleep 60", "left 1", "sleep 30", "left 0", "sleep 300"] + key(DOWN) * 6 + key(TAB) + typ("20") + dump("filter-condition", w, h) + key(RET, pause=900)
+        s += key(DOWN) * 3 + dump("filter-both", w, h) + ctrl("z", 400) + ctrl("z", 400) + ctrl("y", 400) + ctrl("y", 400)
+        s += key(DOWN, SHIFT) * 3 + ctrl("c", 300) + key(ESC) + key(RIGHT) * 6 + ctrl("v", 400) + dump("filter-copied", w, h)
+        s += ctrl("s", 600) + ctrl("l", 500) + key(DOWN, SHIFT) * 2 + key(0x09, CTRL, 300) + dump("filter-hidden", w, h) + ctrl("z", 300) + ctrl("z", 300) + ctrl("w", 700)
+    elif part == "chart":
+        w, h = 800, 600
+        run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480"
+        s += [run + " /root/zo/costs.zsheet", "sleep 3000"] + key(DOWN) + key(0x27, ALT, 1200) + dump("chart-ask", w, h)          # Alt+K
+        s += typ("What it costs\n", 40) + ["sleep 900"] + dump("chart-new", w, h) + key(ESC) + key(RIGHT) + typ("9900\n") + ["sleep 300"] + dump("chart-live", w, h)
+        s += key(0x56, None, 300) + key(DOWN, None, 300) * 2 + key(LEFT, None, 300) * 5 + key(RIGHT, SHIFT, 300) + dump("chart-moved", w, h)                # F7, the arrows
+        s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
+        s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
+        s += ctrl("s", 700) + ctrl("w", 800)
+        s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -234,7 +279,13 @@ def script(part):
                 s += [x for line in keys(t) for x in (line, "sleep 4")]
             s += ["send gcontest keys 4c cc 4c cc 4e ce\\r", "sleep 4"]
             s += [x for line in keys("=A1&B4") for x in (line, "sleep 4")]
-            s += ["shot chip%s-typed" % n, "send gcontest keys 45 c5\\r", "sleep 2", "send cat /tmp/zs%s.log\\r" % n, "sleep 3"]
+            s += ["shot chip%s-typed" % n, "send gcontest keys 45 c5\\r", "sleep 2", "send cat /tmp/zs%s.log\\r" % n, "sleep 3",
+                  "send zenith-sheet -v /root/zo/pages.zsheet > /tmp/zc%s.log 2>&1 &\\r" % n, "sleep 25"]
+            for t in ("columns", "bars", "lines", "pie"):
+                s += ["send gcontest keys 64 4d cd e4\\r", "sleep 6", "shot chip%s-%s" % (n, t)]
+            s += ["send zenith-sheet -v /root/zo/sales.zsheet >> /tmp/zc%s.log 2>&1 &\\r" % n, "sleep 25"]
+            s += ["send gcontest keys %02x %02x\\r" % (DOWN, DOWN | 0x80), "sleep 2"] * 4 + ["send gcontest keys 63 28 a8 e3\\r", "sleep 5", "send gcontest keys 64 20 a0 e4\\r", "sleep 8", "shot chip%s-filter" % n,
+                  "send cat /tmp/zc%s.log\\r" % n, "sleep 3"]
         return "\n".join(s)
     s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     return "\n".join(s)
@@ -313,6 +364,15 @@ def run_check(out, serial, parts):
                 f = "%s/lo-%s/%s.csv" % (out, n, n.split(".")[0])
                 x = open(f, encoding="utf-8", errors="replace").read() if os.path.exists(f) else ""
                 check(("Household budget 2026" if want else "\n") in x and len(x) > 200, "files: LibreOffice opens the Amiga's %s" % n)
+    if "filter" in parts:
+        check(has("filter on A3:F63"), "filter: the list around the cursor, without its line of sums")
+        check(has("filter: 24 of 60 rows shown"), "filter: two values chosen by the keys")
+        check(has("filter: 12 of 60 rows shown"), "filter: and a condition, from the heading's button")
+    if "chart" in parts:
+        check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
+        a = ask(out, "costs.zsheet", "charts\nedit B2")
+        check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
+        check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
     if "small" in parts:
         check(pixels(out, "small-budget", 640, 256) is not None, "small: a picture at 640 x 256")
         check(has("found A7") and has("found A6"), "small: a text found, with and without capitals")
@@ -327,8 +387,9 @@ def run_check(out, serial, parts):
             print("  " + m.group(0))
     if "chip" in parts:
         check(sum("A1 '99.5' shows '99.5'" in x for x in say) >= 3 and sum("A2 '=B4*2' shows '56900'" in x for x in say) >= 3, "chip: a cell typed under zdesk at 4, 8 and 16 colours")
-        for n in ("chip4", "chip8", "chip16"):
-            check(os.path.exists("%s/zo-%s.png" % (out, n)), "chip: a photograph of the screen, %s colours" % n[4:])
+        check(sum("the charts' part loaded" in x for x in say) >= 3, "chip: charts drawn at 4, 8 and 16 colours")
+        for n in [a + b for a in ("chip4", "chip8", "chip16") for b in ("", "-columns", "-bars", "-lines", "-pie", "-filter")]:
+            check(os.path.exists("%s/zo-%s.png" % (out, n)), "chip: a photograph of the screen, %s" % n[4:])
     check("displayd: refused" not in log and "refused a drawing order" not in log, "no drawing order refused")
 
 

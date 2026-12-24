@@ -209,6 +209,65 @@ FN(f_counta)
     while (each_next(&e)) k++;
     v_int(out, k);
 }
+/* SUBTOTAL(what, areas): 1-11 pass over the rows a filter hides, 101-111 over all that are not shown; cells that are
+ * SUBTOTALs themselves are not counted twice */
+FN(f_subtotal)
+{
+    struct each e;
+    const struct val *v;
+    struct dec sum = dec_of(0), mean = sum, d;
+    int k = 0, any = 0, all, what;
+    if (a[0].t == VT_ERR) ERR(a[0].i);
+    int er = fx_num(x, &a[0]);
+    if (er) ERR(er);
+    what = all = whole(&a[0]);
+    if (all > 100) what -= 100;
+    if (what < 1 || what > 11) ERR(E_VALUE);
+    for (int i = 1; i < n; i++) if (a[i].t != VT_AREA) ERR(a[i].t == VT_ERR ? a[i].i : E_VALUE);
+    v_int(out, what == 6);
+    for (int pass = what == 7 || what == 8 || what == 10 || what == 11 ? 0 : 1; pass < 2; pass++) {
+        k = any = 0;
+        each_init(&e, x, a + 1, n - 1);
+        while ((v = each_next(&e))) {
+            if (x->stop) return;
+            if (!e.in) ERR(v->i);
+            const struct sheet *s = x->b->sh[e.ar.sh];
+            const struct cell *q = (const struct cell *)v;      /* (its value comes first) */
+            if (s->nhid && (all > 100 ? bk_ishid(s, e.r - 1) : bk_filtered(s, e.r - 1))) continue;
+            if (q->f) {
+                int own = 0;
+                for (int i = 0; i < q->f->len && !own; i += fx_toklen(q->f->code + i)) own = q->f->code[i] == OP_FN && fx_fn[q->f->code[i + 1]].flags & FNF_HID;
+                if (own) continue;
+            }
+            any++;
+            if (v->t == VT_ERR && what != 2 && what != 3) ERR(v->i);
+            if (v->t != VT_NUM) continue;
+            k++;
+            if (!pass) { if (dec_add(&sum, &v->d)) ERR(E_NUM); continue; }
+            switch (what) {
+            case 4: case 5: if (k == 1 || dec_cmp(&v->d, &out->d) == (what == 4 ? 1 : -1)) *out = *v; break;
+            case 6: if (dec_mul(&out->d, &v->d)) ERR(E_NUM); break;
+            case 1: case 9: if (dec_add(&out->d, &v->d)) ERR(E_NUM); break;
+            case 7: case 8: case 10: case 11:
+                d = v->d;
+                if (dec_sub(&d, &mean) || dec_mul(&d, &d) || dec_add(&out->d, &d)) ERR(E_NUM);
+            }
+        }
+        d = dec_of(k);
+        if (!pass && k) { mean = sum; dec_div(&mean, &d); }
+    }
+    switch (what) {
+    case 1: if (!k) ERR(E_DIV0); DONE(dec_div(&out->d, &d)); break;
+    case 2: v_int(out, k); break;
+    case 3: v_int(out, any); break;
+    case 6: if (!k) v_int(out, 0); break;
+    case 7: case 8: case 10: case 11:
+        d = dec_of(k - (what == 7 || what == 10));
+        if (!d.m || !k) ERR(E_DIV0);
+        dec_div(&out->d, &d);
+        if (what < 9) dec_sqrt(&out->d);
+    }
+}
 FN(f_countblank)
 {
     struct area r;
@@ -304,7 +363,6 @@ FN(f_large) { (void)n; nth(x, a, out, 1); }
 FN(f_small) { (void)n; nth(x, a, out, 0); }
 
 /* ================================================================ criteria: SUMIF and its family */
-struct crit { int op; struct val v; int wild; };        /* OP_EQ .. */
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static int wild(const char *p, int pn, const char *s, int sn)     /* * and ? and ~*, the whole text, without case */
 {
@@ -326,27 +384,30 @@ static int wild(const char *p, int pn, const char *s, int sn)     /* * and ? and
     return i == pn;
 }
 static int has_wild(const char *s, int n) { for (int i = 0; i < n; i++) if (s[i] == '*' || s[i] == '?' || s[i] == '~') return 1; return 0; }
-static int crit_make(struct fxctx *x, struct val *v, struct crit *c)
+void fx_crit(const char *s, int n, char point, struct crit *c)
 {
-    fx_deref(x, v);
+    int k = 0;
     c->op = OP_EQ;
     c->wild = 0;
-    c->v = *v;
-    if (v->t != VT_STR) return 0;
-    const char *s = v->s;
-    int n = v->len, k = 0;
     if (n > 1 && s[0] == '<' && s[1] == '>') { c->op = OP_NE; k = 2; }
     else if (n > 1 && s[0] == '<' && s[1] == '=') { c->op = OP_LE; k = 2; }
     else if (n > 1 && s[0] == '>' && s[1] == '=') { c->op = OP_GE; k = 2; }
     else if (n && s[0] == '<') { c->op = OP_LT; k = 1; }
     else if (n && s[0] == '>') { c->op = OP_GT; k = 1; }
     else if (n && s[0] == '=') k = 1;
-    nf_input(s + k, n - k, x->b->point, &c->v);
+    nf_input(s + k, n - k, point, &c->v);
     if (c->v.t == VT_STR) c->wild = has_wild(c->v.s, c->v.len);
     if (n == k) v_empty(&c->v);
-    return 0;
 }
-static int crit_ok(const struct crit *c, const struct val *v)
+static void crit_make(struct fxctx *x, struct val *v, struct crit *c)
+{
+    fx_deref(x, v);
+    if (v->t == VT_STR) { fx_crit(v->s, v->len, x->b->point, c); return; }
+    c->op = OP_EQ;
+    c->wild = 0;
+    c->v = *v;
+}
+int fx_crit_ok(const struct crit *c, const struct val *v)
 {
     if (c->v.t == VT_EMPTY) return c->op == OP_NE ? v->t != VT_EMPTY : v->t == VT_EMPTY || (v->t == VT_STR && !v->len);
     int same = v->t == c->v.t;
@@ -371,7 +432,7 @@ static void ifs(struct fxctx *x, struct val *sum, struct val *a, int pairs, int 
         crit_make(x, &a[2 * i + 1], &c[i]);
         struct val none;
         v_empty(&none);
-        if (!i && crit_ok(&c[0], &none)) needall = 1;       /* (empty cells count: every row is looked at) */
+        if (!i && fx_crit_ok(&c[0], &none)) needall = 1;       /* (empty cells count: every row is looked at) */
     }
     if (sum && !area_of(x, sum, &sa)) ERR(E_VALUE);
     int rows = rows_used(x, q);
@@ -385,7 +446,7 @@ static void ifs(struct fxctx *x, struct val *sum, struct val *a, int pairs, int 
         for (int r = 0; r < rows; r++) {
             struct val v;
             int ok = 1;
-            for (int i = 0; i < pairs && ok; i++) { at(x, &ar[i], r, cc, &v); ok = crit_ok(&c[i], &v); }
+            for (int i = 0; i < pairs && ok; i++) { at(x, &ar[i], r, cc, &v); ok = fx_crit_ok(&c[i], &v); }
             if (!ok) continue;
             if (what) {
                 if (sa.r0 + r >= FX_ROWS || sa.c0 + cc >= FX_COLS) continue;
@@ -1106,5 +1167,6 @@ const struct fndef fx_fn[] = {          /* ONLY ADDED TO: a line's place is its 
     { "ISBLANK", 1, 1, E, f_isblank }, { "ISNUMBER", 1, 1, E, f_isnumber }, { "ISTEXT", 1, 1, E, f_istext },
     { "ISLOGICAL", 1, 1, E, f_islogical }, { "ISERROR", 1, 1, E, f_iserror }, { "ISNA", 1, 1, E, f_isna },
     { "ISEVEN", 1, 1, 0, f_iseven }, { "ISODD", 1, 1, 0, f_isodd }, { "NA", 0, 0, 0, f_na },
+    { "SUBTOTAL", 2, ANY, R | E | FNF_HID, f_subtotal },
 };
 const int fx_nfn = (int)(sizeof fx_fn / sizeof *fx_fn);

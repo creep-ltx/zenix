@@ -194,6 +194,16 @@ static void colour(struct pdfw *p, unsigned rgb)
 }
 static void rect(struct pdfw *p, int x, int y, int w, int h) { bnum(&p->c, x); bnum(&p->c, p->h - y - h); bnum(&p->c, w); bnum(&p->c, h); bstr(&p->c, "re "); }
 void pw_fill(struct pdfw *p, int x, int y, int w, int h, unsigned rgb) { colour(p, rgb); rect(p, x, y, w, h); bstr(&p->c, "f\n"); }
+void pw_poly(struct pdfw *p, const int *xy, int n, unsigned rgb)
+{
+    colour(p, rgb);
+    for (int i = 0; i < n; i++) {
+        bnum(&p->c, xy[2 * i]);
+        bnum(&p->c, p->h - xy[2 * i + 1]);
+        bstr(&p->c, i ? "l " : "m ");
+    }
+    bstr(&p->c, "f\n");
+}
 void pw_clip(struct pdfw *p, int x, int y, int w, int h) { bstr(&p->c, "q "); rect(p, x, y, w, h); bstr(&p->c, "W n\n"); }
 void pw_unclip(struct pdfw *p) { bstr(&p->c, "Q\n"); p->haverg = 0; }
 void pw_text(struct pdfw *p, int font, int size, int x, int y, unsigned rgb, const char *s, int n)

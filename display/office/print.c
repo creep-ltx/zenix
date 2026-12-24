@@ -68,6 +68,17 @@ static void put(struct book *b, const struct cell *k, int x, int y, int w, int r
     if (s->flags & ST_UNDER) pw_fill(P, tx, base + size / 8, tw, size / 16, rgb);
     if (cut) pw_unclip(P);
 }
+/* ---- charts: drawn as on the screen, by the same part ---- */
+static void c_fill(struct chdraw *d, int x, int y, int w, int h, unsigned c) { (void)d; pw_fill(P, x, y, w, h, c & 0xFFFFFF); }
+static void c_poly(struct chdraw *d, const int *xy, int n, unsigned c) { (void)d; pw_poly(P, xy, n, c & 0xFFFFFF); }
+static int c_textw(struct chdraw *d, int bold, const char *s, int n) { return pw_textw(P, fnt[bold], d->th * 4 / 5, s, n); }
+static void c_text(struct chdraw *d, int bold, int x, int y, unsigned c, const char *s, int n) { pw_text(P, fnt[bold], d->th * 4 / 5, x, y + d->th * 4 / 5, c & 0xFFFFFF, s, n); }
+static void chart_on(struct book *b, struct pdfjob *j, const struct chart *c, int x, int y, int w, int h, int sc)
+{
+    struct chdraw d = { c_fill, c_poly, c_text, c_textw, 11000 * sc / 1000, 600 * sc / 1000, 0, 0, 0xFFFFFF, 0xC0C4CC, { { 0, 0, 0 } }, 0 };
+    for (int i = 0; i < CH_PENS; i++) d.look[i] = (struct chlook){ ch_hue[i & 7], 0xFFFFFF, (u8)(i >> 3) };
+    j->chart(b, j->sh, c, &d, x, y, w, h);
+}
 static int make(struct book *b, struct pdfjob *j)
 {
     static u8 *ttf[2];
@@ -75,6 +86,7 @@ static int make(struct book *b, struct pdfjob *j)
     int rows, cols, bold = 0, r = 0, W = j->landscape ? PW_A4_H : PW_A4_W, H = j->landscape ? PW_A4_W : PW_A4_H, m = j->margin;
     unsigned n;
     bk_extent(b, j->sh, &rows, &cols);
+    if (j->chart) bk_charts_extent(s, &rows, &cols);
     for (int i = 0; i < b->nstyle; i++) bold |= b->style[i].flags & ST_BOLD;
     for (int i = 0; i <= bold; i++) {
         ttf[i] = (u8 *)zslurp(i ? FONTS "go-medium.ttf" : FONTS "go.ttf", TTF_MAXFILE, &n);
@@ -93,10 +105,10 @@ static int make(struct book *b, struct pdfjob *j)
         for (int c = 0; c < cols; wide++)       /* the pages beside each other */
             for (int x = 0, w; c < cols && ((x += w = cw(s, c, dig, sc)) <= avail || x == w); c++) ;
         if (!wide) wide = 1;
-        int down = rows ? (rows + per - 1) / per : 1, page = 0;
+        int nrow = rows - bk_nhid(s, 0, rows - 1), down = nrow > 0 ? (nrow + per - 1) / per : 1, page = 0;
         j->pages = wide * down;
         for (int c0 = 0, c1; page < j->pages; c0 = c1) {
-            int x = 0;
+            int x = 0, r = 0;
             for (c1 = c0; c1 < cols; c1++) { int w = cw(s, c1, dig, sc); if (x + w > avail && c1 > c0) break; x += w; }
             for (int d = 0; d < down; d++) {
                 char t[40];
@@ -108,8 +120,9 @@ static int make(struct book *b, struct pdfjob *j)
                 int k = snprintf(t, sizeof t, "%d / %d", page, j->pages);
                 pw_text(P, fnt[0], size, W - m - textw(0, 0, t, k), H - m, 0x505050, t, k);
                 size = SIZE * sc / 1000;
-                for (int r = d * per; r < (d + 1) * per && r < rows; r++) {
-                    int y = top + (r - d * per) * rh;
+                for (int line = 0; line < per && r < rows; r++) {
+                    if (bk_ishid(s, r)) continue;       /* (what is not shown is not printed) */
+                    int y = top + line++ * rh;
                     x = m;
                     for (int c = c0; c < c1; c++) {     /* the grounds and lines first: texts go over them */
                         const struct cell *q = bk_cell(b, j->sh, r, c);
@@ -135,6 +148,18 @@ static int make(struct book *b, struct pdfjob *j)
                         }
                         x += w;
                     }
+                }
+                for (int i = 0; j->chart && i < s->nch; i++) {  /* over the cells; one over the page's edge goes on on the next */
+                    struct area a;
+                    if (!s->ch[i] || !ch_place(s->ch[i], &a)) continue;
+                    int x0 = m, w = 0, y0 = top + (a.r0 - bk_nhid(s, 0, a.r0 - 1) - d * per) * rh, y1 = top + (a.r1 + 1 - bk_nhid(s, 0, a.r1) - d * per) * rh;
+                    for (int c = a.c0; c < c0; c++) x0 -= cw(s, c, dig, sc);
+                    for (int c = c0; c < a.c0; c++) x0 += cw(s, c, dig, sc);
+                    for (int c = a.c0; c <= a.c1; c++) w += cw(s, c, dig, sc);
+                    if (x0 >= W - m || x0 + w <= m || y0 >= top + per * rh || y1 <= top) continue;
+                    pw_clip(P, m, top, W - 2 * m, per * rh);
+                    chart_on(b, j, s->ch[i], x0, y0, w - 600, y1 - y0 - 600, sc);
+                    pw_unclip(P);
                 }
             }
             if (c1 == c0) break;

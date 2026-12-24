@@ -9,6 +9,49 @@
 #include "print.h"
 #include "zdoc.h"
 #include "zdocint.h"
+#include "../display/zt/zt.h"
+#include "chart.h"
+
+/* the kit's drawing, for charts: each order a line in a file (tools/office-host-test.py makes a picture of it) */
+struct zt_theme zt_th;
+struct dpyfont zt_font[ZF_N];
+struct dpycaps zt_caps;
+int zt_rgb;
+unsigned short dpy_depth;
+static FILE *ops;
+void dpy_rfill(int win, int x, int y, int w, int h, unsigned c) { (void)win; fprintf(ops, "f %d %d %d %d %08x\n", x, y, w, h, c); }
+void dpy_fill(int win, int x, int y, int w, int h, int pen) { (void)win; fprintf(ops, "f %d %d %d %d ff%06x\n", x, y, w, h, zt_th.classic[pen]); }
+void zt_fill(int win, int x, int y, int w, int h, unsigned c) { (void)win; fprintf(ops, "f %d %d %d %d ff%06x\n", x, y, w, h, c); }
+void zt_text(int win, int font, int x, int y, unsigned fg, int bg, const char *s, int n) { (void)win; (void)bg; fprintf(ops, "t %d %d %d %06x %.*s\n", font == ZF_BOLD, x, y, fg, n, s); }
+int zt_textw(int font, const char *s, int n) { int w = 0; for (int i = 0; i < n; i++) if (((u8)s[i] & 0xC0) != 0x80) w += font == ZF_BOLD ? 7 : 6; return w; }
+int chart_ask(struct chartjob *j) { (void)j; return 0; }
+int zt_sheet_page(const struct zt_w *w, int *cols) { (void)w; (void)cols; return 20; }
+int zt_sheet_row(const struct zt_w *w, int r, int n) { (void)w; return r + n; }
+void zt_sheet_scroll(struct zt_w *w, int top, int left) { (void)w; (void)top; (void)left; }
+void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y) { (void)w; (void)pane; *x = 80 * c; *y = 20 * r; }
+void dpy_clip(int win, int x, int y, int w, int h) { (void)win; (void)x; (void)y; (void)w; (void)h; }
+void dpy_xor(int win, int x, int y, int w, int h) { (void)win; (void)x; (void)y; (void)w; (void)h; }
+const struct chartpart *office_chart_start(void);
+static void run_draw(const struct book *b, int sh, int n, int w, int h, int mode, const char *file)
+{
+    static const unsigned light4[4] = { 0xAAAAAA, 0x000000, 0xFFFFFF, 0x6688BB };
+    static const unsigned pens[16] = { 0xFFFFFF, 0x000000, 0xAAAAAA, 0x3366BB, 0x666666, 0xDDDDDD, 0xBB3333, 0x33AA55, 0xEEBB22, 0x99BBEE, 0x884499, 0xFF8833, 0x226644, 0x99DDDD, 0x553311, 0x444488 };
+    memset(&zt_th, 0, sizeof zt_th);
+    zt_th.unit = 4;
+    zt_th.col[ZC_FIELD] = mode == 1 ? 0x14161C : 0xFFFFFF;
+    zt_th.col[ZC_FIELD_TEXT] = mode == 1 ? 0xE6E6E6 : 0x1E222A;
+    zt_th.col[ZC_BORDER] = mode == 1 ? 0x40444C : 0xC9CDD4;
+    zt_font[ZF_SMALL].height = zt_font[ZF_BOLD].height = 13;
+    zt_rgb = mode < 4;
+    zt_caps.flags = mode == 2 ? 0 : DPYCAP_ALPHA;
+    dpy_depth = (unsigned short)(mode == 16 ? 4 : mode == 8 ? 3 : 2);
+    for (int i = 0; i < 16; i++) zt_th.classic[i] = mode == 4 ? light4[i & 3] : pens[mode == 8 ? i & 7 : i];
+    if (!(ops = fopen(file, "w"))) return;
+    const struct chartpart *p = office_chart_start();
+    p->theme();
+    p->screen(b, sh, b->sh[sh]->ch[n], 1, 0, 0, w, h);
+    fclose(ops);
+}
 
 static struct dec num(const char *s)
 {
@@ -119,9 +162,10 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         if (sscanf(line, "%15s %n", op, &used) < 1) continue;
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
-        static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt" };
+        static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart" };
         const char *name = op;
-        for (int i = 0; i < 9; i++) if (!strcmp(op, names[i])) name = names[i];
+        for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
             char *txt = strchr(rest, ' ');
             if (!area(a1, &a)) { puts("bad place"); continue; }
@@ -215,6 +259,94 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             printf("csv %d\n", r);
             free(p);
         } else if (!strcmp(op, "csvout")) { char *p; int n = csv_write(B, 0, a1[0] ? a1[0] : ',', &p); if (n >= 0) fwrite(p, 1, (size_t)n, stdout); free(p); }
+        else if (!strcmp(op, "hide") || !strcmp(op, "unhide")) { area(a1, &a); area(a2, &d); bk_begin(B, name); bk_hide(B, a.sh, a.r0, d.r0, op[0] == 'h'); if ((r = bk_end(B))) printf("error %d\n", r); }
+        else if (!strcmp(op, "autofilter")) {   /* autofilter A1:C9: its area as it is taken */
+            char u[16], v[16];
+            area(a1, &a);
+            struct filter *f = calloc(1, sizeof *f);
+            bk_begin(B, name);
+            if (!bk_filter_area(B, &a, &d)) { free(f); puts("nothing"); }
+            else { f->r0 = d.r0; f->c0 = d.c0; f->r1 = d.r1; f->c1 = d.c1; bk_filter(B, a.sh, f); fx_refname(d.r0, d.c0, u); fx_refname(d.r1, d.c1, v); printf("%s:%s\n", u, v); }
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "unfilter")) { bk_begin(B, name); bk_filter(B, atoi(a1), 0); bk_end(B); }
+        else if (!strcmp(op, "filter")) {       /* filter SHEET COLUMN list|and|or|top|bottom|toppct|bottompct|clear [text|text...] */
+            int sh = atoi(a1), n = 0;
+            char *p = strchr(rest, ' '), *q;
+            const char *t[64];
+            static const char *const kinds[] = { "list", "and", "or", "top", "bottom", "toppct", "bottompct", "clear" };
+            strcat(a2, "1");
+            area(a2, &a);
+            p = p ? strchr(p + 1, ' ') : 0;
+            if (!p || !B->sh[sh]->flt) { puts("what filter?"); continue; }
+            q = strchr(++p, ' ');
+            if (q) *q++ = 0;
+            int k = 0;
+            while (k < 7 && strcmp(kinds[k], p)) k++;
+            for (; q && n < 64; n++) { t[n] = q; if (*q == '@') *q = 1; if ((q = strchr(q, '|'))) *q++ = 0; }
+            struct filter *f = fl_dup(B->sh[sh]->flt, a.c0);
+            if (k < 7) {
+                struct fcol *c = k < 3 ? fl_new(a.c0, k ? FK_COND : FK_LIST, t, n) : fl_new(a.c0, FK_TOP, 0, atoi(t[0]));
+                c->both = k == 1;
+                c->top = (u8)(k < 3 ? 0 : (k == 4 || k == 6 ? FT_BOTTOM : 0) | (k > 4 ? FT_PERCENT : 0));
+                c->next = f->col;
+                f->col = c;
+            }
+            bk_begin(B, name);
+            bk_filter(B, sh, f);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "hidden")) {     /* the sheet's hidden rows, its filter */
+            const struct sheet *h = B->sh[atoi(a1)];
+            char u[16], v[16];
+            for (int i = 0; i < h->nhid; i++) if (bk_ishid(h, i)) printf("%d ", i + 1);
+            printf("|");
+            if (h->flt) { fx_refname(h->flt->r0, h->flt->c0, u); fx_refname(h->flt->r1, h->flt->c1, v); printf(" %s:%s", u, v); }
+            for (const struct fcol *c = h->flt ? h->flt->col : 0; c; c = c->next) {
+                fx_colname(c->col, u);
+                printf(" %s %s", u, c->kind == FK_LIST ? "list" : c->kind == FK_COND ? c->both ? "and" : "or" : c->top == 1 ? "bottom" : c->top == 2 ? "toppct" : c->top == 3 ? "bottompct" : "top");
+                if (c->kind == FK_TOP) printf(" %d", c->n);
+                const char *q = c->t;
+                for (int i = 0; c->kind != FK_TOP && i < c->n; i++, q += strlen(q) + 1) printf("%s%s%s", i ? "|" : " ", *q == 1 ? "@" : "", q + (*q == 1));
+            }
+            puts("");
+        }
+        else if (!strcmp(op, "chart")) {        /* chart A1:D9 F2:K20 KIND FLAGS WAY [title] */
+            int kind = 1, fl = 0, way = -1, at = 0;
+            sscanf(rest, "%*s %*s %d %d %d %n", &kind, &fl, &way, &at);
+            area(a1, &a);
+            area(a2, &d);
+            struct chart *c = ch_make(B, &a, &d, kind, fl, at ? rest + at : "", &way);
+            if (!c) { puts("no numbers"); continue; }
+            bk_begin(B, name);
+            printf("chart %d, %d series, way %d\n", bk_chart(B, d.sh, -1, c), c->nser, way);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "unchart")) { bk_begin(B, name); bk_chart(B, atoi(a1), atoi(a2), 0); bk_end(B); }
+        else if (!strcmp(op, "movechart")) {    /* movechart SHEET!N A1:B2 */
+            int sh = atoi(a1), n = atoi(strchr(a1, '!') + 1);
+            area(a2, &d);
+            d.sh = sh;
+            bk_begin(B, name);
+            bk_chart(B, sh, n, ch_moved(B->sh[sh]->ch[n], &d));
+            bk_end(B);
+        } else if (!strcmp(op, "charts")) {     /* every chart: its kind, flags, title, place, series */
+            for (int s = 0; s < B->nsh; s++)
+                for (int i = 0; i < B->sh[s]->nch; i++) {
+                    const struct chart *c = B->sh[s]->ch[i];
+                    if (!c) continue;
+                    printf("%d!%d %d %d '%s'", s, i, c->kind, c->flags, ch_title(c));
+                    for (const u8 *p = ch_code(c), *e = p + c->len; p < e; p += fx_toklen(p)) {
+                        if (p[0] == OP_MISS || fx_text(B, p, fx_toklen(p), t, sizeof t) < 0) strcpy(t, "-");
+                        printf(" %s", t);
+                    }
+                    puts("");
+                }
+        } else if (!strcmp(op, "drawall")) {   /* every chart there is, on a light screen and on 4 pens */
+            for (int s = 0; s < B->nsh; s++) for (int i = 0; i < B->sh[s]->nch; i++) if (B->sh[s]->ch[i]) { run_draw(B, s, i, 300, 180, 0, a1); run_draw(B, s, i, 120, 90, 4, a1); }
+        } else if (!strcmp(op, "draw")) {       /* draw SHEET!N W H MODE FILE */
+            int w = 0, h = 0, m = 0;
+            char f[300] = "";
+            sscanf(rest, "%*s %d %d %d %299s", &w, &h, &m, f);
+            run_draw(B, atoi(a1), atoi(strchr(a1, '!') + 1), w, h, m, f);
+        }
         else if (!strcmp(op, "tsv")) { area(a1, &a); char *p; int n = bk_tsv(B, &a, &p); if (n >= 0) { fwrite(p, 1, (size_t)n, stdout); puts(""); } free(p); }
         else printf("what? %s\n", op);
     }
@@ -244,7 +376,7 @@ static int run_print(const char *in, const char *out, int land)
     free(p);
     if (!B) return 1;
     pdf_fn office_pdf_start(void);
-    struct pdfjob j = { out, "budget.zsheet - Sheet1", 0, land, 42520, 1, 0, 0 };
+    struct pdfjob j = { out, "budget.zsheet - Sheet1", 0, land, 42520, 1, 0, 0, office_chart_start()->draw };
     int r = office_pdf_start()(B, &j);
     printf("print %d, %d pages\n", r, j.pages);
     bk_free(B);

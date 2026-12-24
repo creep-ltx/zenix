@@ -20,6 +20,7 @@ void pw_page(struct pdfw *p, int w, int h);     /* a new page (the last one ends
 void pw_text(struct pdfw *p, int font, int size, int x, int y, unsigned rgb, const char *s, int n);     /* y: the
                                          * baseline; size below 0: that size, slanted 12 degrees */
 void pw_fill(struct pdfw *p, int x, int y, int w, int h, unsigned rgb);
+void pw_poly(struct pdfw *p, const int *xy, int n, unsigned rgb);        /* a filled shape of n points */
 void pw_clip(struct pdfw *p, int x, int y, int w, int h);       /* until pw_unclip: only what is inside shows */
 void pw_unclip(struct pdfw *p);
 int pw_pages(const struct pdfw *p);

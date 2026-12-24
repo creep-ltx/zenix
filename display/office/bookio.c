@@ -12,6 +12,9 @@
 #define ID_SHET IFF_ID('S', 'H', 'E', 'T')
 #define ID_COLW IFF_ID('C', 'O', 'L', 'W')
 #define ID_CELS IFF_ID('C', 'E', 'L', 'S')
+#define ID_HIDE IFF_ID('H', 'I', 'D', 'E')
+#define ID_FILT IFF_ID('F', 'I', 'L', 'T')
+#define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
 
@@ -65,6 +68,26 @@ int bk_pack(struct book *b, u8 **out)
         for (int i = 0; i < 8; i++) iw_32(&w, (unsigned)v[i]);
         iw_chunk(&w, ID_COLW);
         for (int c = 0; c < h->ncolw; c++) if (h->colw[c]) { iw_16(&w, (unsigned)c); iw_16(&w, h->colw[c]); }
+        if (h->nhid) {                  /* the rows not shown: 32 of them a word, the first one its lowest bit */
+            iw_chunk(&w, ID_HIDE);
+            for (int i = 0; i < h->nhid / 32; i++) iw_32(&w, h->hid[i]);
+        }
+        if (h->flt) {                   /* the filter's corners, then each condition */
+            iw_chunk(&w, ID_FILT);
+            iw_32(&w, (unsigned)h->flt->r0); iw_32(&w, (unsigned)h->flt->c0); iw_32(&w, (unsigned)h->flt->r1); iw_32(&w, (unsigned)h->flt->c1);
+            for (const struct fcol *c = h->flt->col; c; c = c->next) {
+                iw_16(&w, c->col); iw_8(&w, c->kind); iw_8(&w, c->both); iw_8(&w, c->top); iw_8(&w, 0); iw_16(&w, c->n); iw_32(&w, (unsigned)c->len);
+                iw_put(&w, c->t, (unsigned)c->len);
+            }
+        }
+        for (int i = 0; i < h->nch; i++) {      /* a chart: its kind, flags, series, the title, the code */
+            const struct chart *c = h->ch[i];
+            if (!c) continue;
+            iw_chunk(&w, ID_CHRT);
+            iw_8(&w, c->kind); iw_8(&w, c->flags); iw_8(&w, c->nser); iw_8(&w, c->tlen); iw_16(&w, c->len);
+            iw_put(&w, c->d, c->tlen);
+            iw_put(&w, ch_code(c), c->len);
+        }
         iw_chunk(&w, ID_CELS);          /* runs down the columns: column, first row, how many, the cells */
         for (int c = 0; c < h->ncol; c++)
             for (int i = 0; i < h->col[c].n; i++) {
@@ -133,6 +156,31 @@ static int cells(struct book *b, int sh, struct iffr *r, int nsheets)
     }
     return 0;
 }
+static int filter(struct sheet *h, struct iffr *r)
+{
+    int v[4];
+    for (int i = 0; i < 4; i++) v[i] = (int)ir_32(r);
+    if (r->err || h->flt || v[0] < 0 || v[1] < 0 || v[2] <= v[0] || v[3] < v[1] || v[2] >= FX_ROWS || v[3] >= FX_COLS) return -EINVAL;
+    if (!(h->flt = calloc(1, sizeof *h->flt))) return -ENOMEM;
+    h->flt->r0 = v[0]; h->flt->c0 = v[1]; h->flt->r1 = v[2]; h->flt->c1 = v[3];
+    struct fcol **p = &h->flt->col;
+    while (r->p < r->end) {
+        struct fcol k = { 0, 0, 0, 0, 0, 0, 0 }, *c;
+        k.col = (u16)ir_16(r); k.kind = (u8)ir_8(r); k.both = (u8)(ir_8(r) != 0); k.top = (u8)ir_8(r); ir_8(r); k.n = (u16)ir_16(r); k.len = (int)ir_32(r);
+        const u8 *t = r->err || k.len < 0 ? 0 : ir_get(r, (unsigned)k.len);
+        if (!t || k.col < v[1] || k.col > v[3]) return -EINVAL;
+        int n = 0;
+        for (int i = 0; i < k.len; i++) n += !t[i];
+        if (k.kind == FK_TOP ? k.len : n != k.n || (k.len && t[k.len - 1])) return -EINVAL;
+        if (k.kind < FK_LIST || k.kind > FK_TOP || (k.kind == FK_COND && (k.n < 1 || k.n > 2)) || fl_col(h->flt, k.col)) continue;    /* (a later Sheet's) */
+        if (!(c = malloc(sizeof *c + (size_t)k.len))) return -ENOMEM;
+        memcpy(c, &k, sizeof k);
+        memcpy(c->t, t, (size_t)k.len);
+        *p = c;
+        p = &c->next;
+    }
+    return 0;
+}
 struct book *bk_unpack(const u8 *p, unsigned n)
 {
     struct iffr f, k;
@@ -198,6 +246,23 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 if (k.err || c >= FX_COLS) e = -EINVAL;
                 else e = bk_colw(b, sh, c, w > 2000 ? 2000 : w);
             }
+        } else if (id == ID_HIDE && sh >= 0) {
+            struct sheet *h = b->sh[sh];
+            unsigned n = (unsigned)(k.end - k.p) / 4;
+            if (h->hid || !n || n > FX_ROWS / 32) { e = -EINVAL; break; }
+            if (!(h->hid = malloc(n * 4))) { e = -ENOMEM; break; }
+            for (unsigned i = 0; i < n; i++) h->hid[i] = ir_32(&k);
+            if (n == FX_ROWS / 32 && h->hid[n - 1] == ~0u) h->hid[n - 1] = ~0u >> 1;     /* (a last row there always is) */
+            h->nhid = (int)n * 32;
+        } else if (id == ID_FILT && sh >= 0) { e = filter(b->sh[sh], &k);
+        } else if (id == ID_CHRT && sh >= 0) {
+            unsigned kind = ir_8(&k), fl = ir_8(&k), ns = ir_8(&k), tl = ir_8(&k), n = ir_16(&k);
+            const u8 *t = ir_get(&k, tl), *c = ir_get(&k, n);
+            if (!t || !c) { e = -EINVAL; break; }
+            if (kind < CH_COLUMN || kind > CH_PIE || ch_check(c, (int)n, (int)ns, nsheets)) { bk_left++; continue; }     /* (a later Sheet's) */
+            struct chart *q = ch_new((int)kind, (int)fl, (const char *)t, (int)tl, c, (int)n, (int)ns);
+            if (q) for (unsigned i = 0; i < tl; i++) if (q->d[i] < ' ') q->d[i] = ' ';
+            e = q ? bk_rawchart(b->sh[sh], q) : -ENOMEM;
         } else if (id == ID_CELS && sh >= 0) e = cells(b, sh, &k, nsheets);
     }
     cut = f.err;
@@ -325,7 +390,11 @@ static int cells_text(const struct book *b, const struct area *a, char sep, cons
     memset(&w, 0, sizeof w);
     *out = 0;
     if (!t) { ((struct book *)b)->point = point; return -ENOMEM; }
+    int first = 1;
     for (int r = a->r0; r <= a->r1; r++) {
+        if (!full && bk_filtered(b->sh[a->sh], r)) continue;
+        if (!full && !first) iw_put(&w, eol, (unsigned)strlen(eol));
+        first = 0;
         for (int c = a->c0; c <= a->c1; c++) {
             const struct cell *k = bk_cell(b, a->sh, r, c);
             if (c > a->c0) iw_8(&w, (u8)sep);
@@ -348,7 +417,7 @@ static int cells_text(const struct book *b, const struct area *a, char sep, cons
             for (int i = 0; i < n; i++) { if (s[i] == '"') iw_8(&w, '"'); iw_8(&w, (u8)s[i]); }
             iw_8(&w, '"');
         }
-        if (r < a->r1 || full) iw_put(&w, eol, (unsigned)strlen(eol));
+        if (full) iw_put(&w, eol, (unsigned)strlen(eol));
     }
     free(t);
     ((struct book *)b)->point = point;

@@ -753,7 +753,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio iff pdfw print pdfimp xlsx ods zdoc arczip filesimp) $(BUILD)/zpart.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -869,7 +869,7 @@ $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/z
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 # DESIGN D127 (docs/d127-office.md): Zenith Office (display/office/): the core (formulas, sheets, files) compiled into
 # each program; zenith-sheet the spreadsheet. The formula machine and the cells are the recalculation: -O2, the rest -Os
-OFFCORE := $(patsubst %,$(BUILD)/zo-%.no,fxcomp fxeval fxfn numfmt book recalc bookio iff) $(BUILD)/zdec.no $(BUILD)/zdecfn.no
+OFFCORE := $(patsubst %,$(BUILD)/zo-%.no,fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff) $(BUILD)/zdec.no $(BUILD)/zdecfn.no
 OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
 $(BUILD)/zo-%.no: display/office/%.c $(OFFHDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(if $(filter fxeval recalc,$*),-O2,-Os) -c $< -o $@
@@ -878,41 +878,36 @@ $(BUILD)/zpart.no: display/lib/zpart.c display/lib/zpart.h user/libz.h user/usys
 $(BUILD)/zo-pdfw.no: display/office/pdfw.h display/ztools/zdefl.h display/ttf/ttf.h
 $(BUILD)/zo-print.no: display/office/print.h display/office/pdfw.h
 $(BUILD)/zo-sheet.no: display/office/print.h display/lib/zpart.h
-# the PDF writer, a part loaded when a PDF is made (/usr/lib/zenith-office/pdf, ZPT1: tools/mkpart.py, as zenith-web's):
-# linked at 0 with the program's functions left open; the program holds their table (zo-pdfimp.c, from the part's list)
-OFFPDF := $(BUILD)/zo-pdfw.no $(BUILD)/zo-print.no $(BUILD)/zx-zdefl.no $(BUILD)/ttf-ttf.no      # (the entry not first: mkpart.py takes 0 for none)
-$(BUILD)/zo-pdfpart.elf: $(OFFPDF) link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end \
-	    -Wl,-e,office_pdf_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(OFFPDF) $(LIBGCC) -o $@
-$(BUILD)/zo-pdfpart.names: $(BUILD)/zo-pdfpart.elf tools/mkpart.py
-	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py --names $< $@
-$(BUILD)/zo-pdfimp.c: $(BUILD)/zo-pdfpart.names tools/mkpart.py
-	tools/mkpart.py --table $< pdfimp $@
-$(BUILD)/zo-pdfimp.no: $(BUILD)/zo-pdfimp.c
-	$(CC) $(UCFLAGS) -Os -w -c $< -o $@
-$(BUILD)/zenith-office-pdf: $(BUILD)/zo-pdfpart.elf $(BUILD)/zo-pdfpart.names tools/mkpart.py tools/check-68020-60.sh
-	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(BUILD)/zo-pdfpart.names $@
-# other programs' documents (.xlsx, .ods) read and written: the second part (/usr/lib/zenith-office/files)
-OFFFILES := $(patsubst %,$(BUILD)/zo-%.no,xlsx ods zdoc arczip) $(BUILD)/zx-zdefl.no      # (the entry not first)
+# the parts loaded on demand (/usr/lib/zenith-office/NAME, ZPT1: tools/mkpart.py, as zenith-web's): linked at 0 with the
+# program's functions left open; the program holds each part's table (zo-NAMEimp.c, from the part's list).
+# $(call OFFPART,NAME,ENTRY,OBJECTS): the entry not in the first object: mkpart.py takes 0 for none
+define OFFPART
+$$(BUILD)/zo-$(1)part.elf: $(3) link/user.ld
+	$$(CC) $$(UCFLAGS) $$(ULDFLAGS) -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end \
+	    -Wl,-e,$(2) -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(3) $$(LIBGCC) -o $$@
+$$(BUILD)/zo-$(1)part.names: $$(BUILD)/zo-$(1)part.elf tools/mkpart.py
+	TOOLPREFIX=$$(TOOLPREFIX) tools/mkpart.py --names $$< $$@
+$$(BUILD)/zo-$(1)imp.c: $$(BUILD)/zo-$(1)part.names tools/mkpart.py
+	tools/mkpart.py --table $$< $(1)imp $$@
+$$(BUILD)/zo-$(1)imp.no: $$(BUILD)/zo-$(1)imp.c
+	$$(CC) $$(UCFLAGS) -Os -w -c $$< -o $$@
+$$(BUILD)/zenith-office-$(1): $$(BUILD)/zo-$(1)part.elf $$(BUILD)/zo-$(1)part.names tools/mkpart.py tools/check-68020-60.sh
+	TOOLPREFIX=$$(TOOLPREFIX) tools/check-68020-60.sh $$<
+	TOOLPREFIX=$$(TOOLPREFIX) tools/mkpart.py $$< $$(BUILD)/zo-$(1)part.names $$@
+endef
+# pdf: the PDF writer; files: other programs' documents (.xlsx, .ods); filt: a filter's question; chart: charts drawn, and theirs
+$(eval $(call OFFPART,pdf,office_pdf_start,$(patsubst %,$(BUILD)/zo-%.no,pdfw print) $(BUILD)/zx-zdefl.no $(BUILD)/ttf-ttf.no))
+$(eval $(call OFFPART,files,office_files_start,$(patsubst %,$(BUILD)/zo-%.no,xlsx ods zdoc arczip) $(BUILD)/zx-zdefl.no))
+$(eval $(call OFFPART,filt,office_filter_start,$(BUILD)/zo-filtui.no))
+$(eval $(call OFFPART,chart,office_chart_start,$(patsubst %,$(BUILD)/zo-%.no,chdraw chedit chartui)))
+$(BUILD)/zo-filtui.no $(BUILD)/zo-sheet.no: display/office/filtui.h
+$(BUILD)/zo-chdraw.no $(BUILD)/zo-chedit.no $(BUILD)/zo-chartui.no $(BUILD)/zo-print.no $(BUILD)/zo-sheet.no: display/office/chart.h
 $(BUILD)/zo-xlsx.no $(BUILD)/zo-ods.no $(BUILD)/zo-zdoc.no: $(BUILD)/zo-%.no: display/office/%.c display/office/zdoc.h display/office/zdocint.h display/ztools/zdefl.h ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h $(OFFHDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser $(ARC_FLAGS) -Os -c $< -o $@
 $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h | $(BUILD)      # (-O2: a document's opening waits for it)
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -O2 -c $< -o $@
-$(BUILD)/zo-filespart.elf: $(OFFFILES) link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end \
-	    -Wl,-e,office_files_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(OFFFILES) $(LIBGCC) -o $@
-$(BUILD)/zo-filespart.names: $(BUILD)/zo-filespart.elf tools/mkpart.py
-	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py --names $< $@
-$(BUILD)/zo-filesimp.c: $(BUILD)/zo-filespart.names tools/mkpart.py
-	tools/mkpart.py --table $< filesimp $@
-$(BUILD)/zo-filesimp.no: $(BUILD)/zo-filesimp.c
-	$(CC) $(UCFLAGS) -Os -w -c $< -o $@
-$(BUILD)/zenith-office-files: $(BUILD)/zo-filespart.elf $(BUILD)/zo-filespart.names tools/mkpart.py tools/check-68020-60.sh
-	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(BUILD)/zo-filespart.names $@
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(OFFCORE) $(BUILD)/zpart.no $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no $(BUILD)/zn-zclock.no $(ZXCOMMON)
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
@@ -2360,7 +2355,7 @@ $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
 # DESIGN D105 9, D120 (docs/d120-js-module.md 3.3): zenith-web's JavaScript part built for the FPU (the package
 # zenith-web-js-fpu, /usr/lib/fpu/zenith-web/js): made by netsurf.mk in $(BUILD)/fpu, held to tools/check-fpu.py
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files display/office/sheet.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files $(BUILD)/zenith-office-filt $(BUILD)/zenith-office-chart display/office/sheet.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

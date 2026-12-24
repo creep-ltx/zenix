@@ -6,6 +6,8 @@
  *   fxeval.c   the byte code run; the operators; fxfn.c the functions
  *   numfmt.c   numbers, dates and times as text by a format code; typed text as a value
  *   book.c     sheets, cells, undo, rows and columns inserted and removed
+ *   filter.c   rows that are not shown, by hand or by a filter
+ *   chart.c    what a document keeps of a chart
  *   recalc.c   who depends on whom, recalculation
  *   bookio.c   the native file (FORM ZSHT) and CSV
  * Built on the PC too (tools/office-host-test.sh). No recursion anywhere: the 68k's stacks are small. */
@@ -106,7 +108,24 @@ struct sheet {
     u8 *rowh; int nrowh;                /* the rows' heights in text lines (0: one) */
     int cr, cc, ar, ac, top, left;      /* the cursor, the selection's other corner, the first cell shown */
     int fr, fc;                         /* rows and columns that stay */
+    unsigned *hid; int nhid;            /* rows not shown: bit r & 31 of hid[r / 32], for the first nhid rows (0: all are) */
+    struct filter *flt;
+    struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
 };
+struct fcol {                           /* a filter's condition on one column */
+    struct fcol *next;
+    u16 col;
+    u8 kind, both, top;                 /* FK_* (a file's numbers: frozen); both conditions, or one; FT_* */
+    u16 n;                              /* how many texts; FK_TOP: how many rows */
+    int len;                            /* of t */
+    char t[];                           /* the texts, a NUL after each */
+};
+enum { FK_LIST = 1,                     /* the texts to show, as fl_key gives them ("" the empty cells) */
+       FK_COND,                         /* one or two conditions as COUNTIF has them: ">5", "=a*", "<>"; the sign is '.' */
+       FK_TOP };                        /* the largest n */
+#define FT_BOTTOM  1                    /* the smallest */
+#define FT_PERCENT 2                    /* n in 100 of them */
+struct filter { int r0, c0, r1, c1; struct fcol *col; };        /* its headings are row r0 */
 struct style {                          /* a cell's look; equal ones are shared (the book's table; 0 the plain one) */
     u16 fmt;                            /* the book's format codes */
     u8 align;                           /* 0 by its kind, 1 left, 2 middle, 3 right */
@@ -215,6 +234,64 @@ int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap); 
 int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
 int bk_mkfmt(struct book *b, const char *code);
 
+/* ---- charts (chart.c) ---- */
+enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE };        /* (a file's numbers: frozen) */
+#define CF_LEGEND 1
+extern const unsigned ch_hue[8];        /* the series' colours */
+#define CH_SERIES 64
+#define CH_SHEET 200                    /* on one sheet */
+#define CH_CODE 4096
+struct chart {
+    u8 kind, flags, nser, tlen;         /* tlen: the title's bytes (UTF-8) */
+    u16 len;                            /* the code's */
+    u8 d[];                             /* the title, a NUL; the code: OP_AREA the cells it lies on (its own sheet's), then for
+                                         * each series its name (OP_REF, OP_STR, OP_MISS), labels (OP_AREA, OP_REF, OP_MISS)
+                                         * and values (OP_AREA, OP_REF) */
+};
+static inline const char *ch_title(const struct chart *c) { return (const char *)c->d; }
+static inline const u8 *ch_code(const struct chart *c) { return c->d + c->tlen + 1; }
+struct chart *ch_new(int kind, int flags, const char *title, int tlen, const u8 *code, int len, int nser);     /* 0: no memory */
+int ch_check(const u8 *code, int len, int nser, int nsheets);
+int ch_place(const struct chart *c, struct area *a);    /* (a->sh is 0) -> 1 */
+int ch_ref(u8 *p, int own, const struct area *a);       /* a reference written -> its 7 or 13 bytes */
+const u8 *ch_ser(const struct chart *c, int k, const u8 *tok[3]);
+int ch_reads(const struct chart *c, int own, int sh, int r, int col);  /* a series of it has this cell */
+int bk_chart(struct book *b, int sh, int at, struct chart *c);  /* the chart at (-1: a new one) is c (taken over), 0: gone -> its place */
+int bk_rawchart(struct sheet *s, struct chart *c);
+void bk_charts_extent(const struct sheet *s, int *rows, int *cols);
+void bk_charts_rewrite(struct book *b, int (*fn)(u8 *code, int len, int own));
+
+/* ---- rows not shown (filter.c) ---- */
+static inline int bk_ishid(const struct sheet *s, int r) { return r < s->nhid && s->hid[(unsigned)r >> 5] >> (r & 31) & 1; }
+static inline int bk_filtered(const struct sheet *s, int r)    /* a filter hides it: copies, fills and clearing pass over it */
+{
+    return bk_ishid(s, r) && s->flt && s->flt->col && r > s->flt->r0 && r <= s->flt->r1;
+}
+int bk_nhid(const struct sheet *s, int r0, int r1);     /* how many of the rows r0 .. r1 are not shown */
+int bk_nfiltered(const struct book *b, const struct area *a);  /* how many a filter hides */
+int bk_hide(struct book *b, int sh, int r0, int r1, int on);   /* by hand; on 0: shown again */
+int bk_rawhide(struct sheet *s, int r0, int r1);        /* a file's, straight in */
+int bk_filter(struct book *b, int sh, struct filter *f);        /* f (malloc's, taken over) from now on, applied; 0: none */
+int bk_filter_area(const struct book *b, const struct area *a, struct area *o);        /* what a filter goes over -> 1 */
+int bk_filter_lines(struct book *b, int sh, int col, int at, int n);
+struct fcol *fl_new(int col, int kind, const char *const *t, int n);    /* n texts (t 0: none, n kept) */
+struct filter *fl_dup(const struct filter *f, int but);         /* without column but's condition (-1: all) */
+void fl_free(struct filter *f);
+const struct fcol *fl_col(const struct filter *f, int c);
+#define FL_KEY 512
+int fl_key(const struct book *b, const struct cell *c, char t[FL_KEY], const char **s);
+struct fkeys { char *text; int cap, *at, n, *slot, nslot; };    /* texts, each once (without case): text + at[i]; zeroed at first */
+int fk_find(const struct fkeys *k, const char *s, int n);       /* -> its number, -1 */
+int fk_add(struct fkeys *k, const char *s, int n);              /* -> its number, -ENOMEM */
+void fk_free(struct fkeys *k);
+struct crit { int op; struct val v; int wild; };        /* COUNTIF's condition (fxfn.c); v's text is the caller's */
+void fx_crit(const char *s, int n, char point, struct crit *c);
+int fx_crit_ok(const struct crit *c, const struct val *v);
+/* book.c's, undoable: they take over what they are given */
+int bk_swap_hid(struct book *b, int sh, unsigned *w, int n);
+int bk_swap_flt(struct book *b, int sh, struct filter *f);
+int bk_keep_hid(struct book *b, int sh);        /* the bits as they are now come back at an undo */
+
 /* between book.c and recalc.c */
 static inline struct chunk *chunk_of(const struct book *b, int sh, int r, int c) { return b->sh[sh]->col[c].ch[(unsigned)r / CHUNK]; }
 int val_dup(struct val *o, const struct val *v);
@@ -309,6 +386,7 @@ int fx_decerr(int e);                   /* DEC_* -> E_* */
 struct fndef { const char *name; u8 min, max, flags; void (*fn)(struct fxctx *x, struct val *a, int n, struct val *out); };
 #define FNF_REF 1                       /* a cell given alone is given as itself, not its value */
 #define FNF_VOL 2
+#define FNF_HID 8                       /* what it answers depends on the rows shown */
 #define FNF_ERR 4                       /* called with errors among its arguments too (the others give the first back) */
 extern const struct fndef fx_fn[];      /* by number (the byte code's: only added to) */
 extern const int fx_nfn;

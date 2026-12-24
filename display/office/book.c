@@ -4,14 +4,14 @@
  * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
 
-enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME };
+enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART };
 struct uent {                           /* one change: what was there before */
     struct uent *next;
     u8 kind, sh, col;
     u16 c, style;
     int r, n;
     struct val v;
-    union { struct form *f; struct sheet *s; char *name; };
+    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; };
 };
 struct ustep { struct ustep *next; const char *what; struct uent *e; };
 
@@ -112,6 +112,9 @@ static void uent_free(struct uent *e)
 {
     if (e->kind == U_CELL) { val_free(&e->v); form_free(e->f); }
     else if (e->kind == U_NAME) free(e->name);
+    else if (e->kind == U_HID) free(e->hid);
+    else if (e->kind == U_FLT) fl_free(e->flt);
+    else if (e->kind == U_CHART) free(e->ch);
     else if (e->kind == U_SHEET && e->s) {
         struct sheet *s = e->s;
         for (int c = 0; c < s->ncol; c++) {
@@ -125,6 +128,10 @@ static void uent_free(struct uent *e)
         free(s->col);
         free(s->colw);
         free(s->rowh);
+        free(s->hid);
+        fl_free(s->flt);
+        for (int i = 0; i < s->nch; i++) free(s->ch[i]);
+        free(s->ch);
         free(s);
     }
     free(e);
@@ -142,6 +149,11 @@ void bk_forget(struct book *b) { step_free(b->undo); step_free(b->redo); b->undo
 static void lines_now(struct book *b, int sh, int col, int at, int n);
 static int lines_room(struct book *b, int sh, int col, int at, int n);
 static int sheet_now(struct book *b, struct uent *e);
+static void counts_shown(struct book *b, struct form *f)        /* a SUBTOTAL waits: other rows are shown */
+{
+    for (int i = 0; i < f->len; i += fx_toklen(f->code + i))
+        if (f->code[i] == OP_FN && fx_fn[f->code[i + 1]].flags & FNF_HID) { bk_dirty_on(b, f); bk_spread(b, f->sheet, (int)f->row, f->col); return; }
+}
 static int apply(struct book *b, struct uent *e)        /* the change made, e now holds the way back */
 {
     switch (e->kind) {
@@ -175,6 +187,19 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
         memcpy(e->name, o, 32);
         return 0;
     }
+    case U_HID: {
+        struct sheet *s = b->sh[e->sh];
+        unsigned *o = s->hid;
+        int n = s->nhid;
+        s->hid = e->hid;
+        s->nhid = e->n;
+        e->hid = o;
+        e->n = n;
+        if (s->nhid != n || (n && memcmp(o, s->hid, (size_t)n / 8))) bk_each_form(b, counts_shown);
+        return 0;
+    }
+    case U_FLT: { struct filter *o = b->sh[e->sh]->flt; b->sh[e->sh]->flt = e->flt; e->flt = o; return 0; }
+    case U_CHART: { struct chart *o = b->sh[e->sh]->ch[e->n]; b->sh[e->sh]->ch[e->n] = e->ch; e->ch = o; return 0; }
     case U_SHEET: return sheet_now(b, e);
     }
     return 0;
@@ -198,6 +223,33 @@ static struct uent *ent(struct book *b, int kind, int sh, int r, int c)
     e->r = r;
     e->c = (u16)c;
     return e;
+}
+int bk_swap_hid(struct book *b, int sh, unsigned *w, int n)
+{
+    struct uent *e = ent(b, U_HID, sh, 0, 0);
+    if (!e) { free(w); return b->err; }
+    e->hid = w;
+    e->n = n;
+    return change(b, e);
+}
+int bk_swap_flt(struct book *b, int sh, struct filter *f)
+{
+    struct uent *e = f || b->sh[sh]->flt ? ent(b, U_FLT, sh, 0, 0) : 0;
+    if (!e) { fl_free(f); return f || b->sh[sh]->flt ? b->err : 0; }
+    e->flt = f;
+    return change(b, e);
+}
+int bk_chart(struct book *b, int sh, int at, struct chart *c)
+{
+    struct sheet *s = b->sh[sh];
+    if (at < 0) for (at = 0; at < s->nch && s->ch[at]; at++) ;
+    int r = at == s->nch ? bk_rawchart(s, 0) : 0;
+    if (r) { free(c); return b->err = r; }
+    struct uent *e = ent(b, U_CHART, sh, 0, 0);
+    if (!e) { free(c); return b->err; }
+    e->ch = c;
+    e->n = at;
+    return change(b, e) ? b->err : at;
 }
 int bk_begin(struct book *b, const char *what)
 {
@@ -369,6 +421,7 @@ int bk_clear(struct book *b, const struct area *a)
         for (int r = u.r0; r <= u.r1; r++) {
             const struct cell *k = bk_cell(b, u.sh, r, c);
             if (!k) { r |= CHUNK - 1; continue; }
+            if (bk_filtered(b->sh[u.sh], r)) continue;
             if (k->v.t != VT_EMPTY || k->f) if (bk_set(b, u.sh, r, c, 0, 0, 0, -1)) return b->err;
         }
     return 0;
@@ -399,6 +452,7 @@ static void rewrite(struct book *b, struct form *f)
     if (val_dup(&e->v, &f->cell->v)) { b->err = -ENOMEM; uent_free(e); return; }
     change(b, e);
 }
+static void refs(struct book *b) { bk_each_form(b, rewrite); bk_charts_rewrite(b, RW.fn); }
 /* (rewrite puts a new formula where the old was: the walk by chunks is not disturbed) */
 static int rw_lines(u8 *c, int n, int own) { return fx_lines(c, n, own, A[0], A[1], A[2], A[3]); }
 static int rw_moved(u8 *c, int n, int own) { return fx_moved(c, n, own, &AR, A[0], A[1], A[2]); }
@@ -438,6 +492,14 @@ static int lines_room(struct book *b, int sh, int col, int at, int n)
             if (!k) { r |= CHUNK - 1; continue; }
             if (filled(k) && !bk_make(b, sh, r + n, c)) return -ENOMEM;
         }
+    if (s->nhid > at) {
+        int m = (s->nhid + n + 31) & ~31;
+        unsigned *h = realloc(s->hid, (size_t)m / 8);
+        if (!h) return -ENOMEM;
+        memset(h + s->nhid / 32, 0, (size_t)(m - s->nhid) / 8);
+        s->hid = h;
+        s->nhid = m;
+    }
     if (s->nrowh > at) {
         int m = s->nrowh + n > FX_ROWS ? FX_ROWS : s->nrowh + n;
         u8 *h = realloc(s->rowh, (size_t)m);
@@ -497,6 +559,14 @@ static void lines_now(struct book *b, int sh, int col, int at, int n)
         }
         return;
     }
+    if (s->nhid > at) {
+#define BIT(r) (s->hid[(r) >> 5] >> ((r) & 31) & 1)
+#define PUT(r, v) (s->hid[(r) >> 5] = (s->hid[(r) >> 5] & ~(1u << ((r) & 31))) | (unsigned)(v) << ((r) & 31))
+        if (n > 0) for (int r = s->nhid - 1; r >= at; r--) PUT(r, r >= at + k ? BIT(r - k) : 0);
+        else for (int r = at; r < s->nhid; r++) PUT(r, r + k < s->nhid ? BIT(r + k) : 0);
+        while (s->nhid && !s->hid[s->nhid / 32 - 1]) s->nhid -= 32;
+        if (!s->nhid) { free(s->hid); s->hid = 0; }
+    }
     bk_extent(b, sh, &rows, &cols);
     for (int c = 0; c < cols; c++) {
         if (n > 0) {
@@ -524,6 +594,8 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
     int max = col ? FX_COLS : FX_ROWS, r;
     if (!n || at < 0 || at >= max || (n < 0 ? at - n > max : n > max - at)) return b->err = -EINVAL;
     if ((r = lines_room(b, sh, col, at, n))) return b->err = r;
+    int lost = bk_filter_lines(b, sh, col, at, n);
+    if (!col && n < 0 && b->sh[sh]->nhid > at) bk_keep_hid(b, sh);      /* (what the rows were comes back at an undo) */
     if (n < 0) {                        /* what goes is kept for undo, its looks and widths too */
         struct area a = { sh, col ? 0 : at, col ? at : 0, col ? FX_ROWS - 1 : at - n - 1, col ? at - n - 1 : FX_COLS - 1 };
         a = used(b, &a);
@@ -537,13 +609,16 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
     }
     A[0] = sh; A[1] = col; A[2] = at; A[3] = n;
     RW.fn = rw_lines;
-    bk_each_form(b, rewrite);
+    refs(b);
     if (b->err) return b->err;
     struct uent *e = ent(b, U_LINES, sh, at, 0);
     if (!e) return -ENOMEM;
     e->col = (u8)col;
     e->n = n;
-    return change(b, e);
+    if ((r = change(b, e)) || !lost) return r;
+    struct filter *f = fl_dup(b->sh[sh]->flt, -1);      /* (a condition went with its column) */
+    if (f && bk_hide(b, sh, f->r0 + 1, f->r1, 0)) { fl_free(f); return b->err; }
+    return f ? bk_filter(b, sh, f) : (b->err = -ENOMEM);
 }
 
 /* ---- copies ---- */
@@ -561,14 +636,26 @@ static void unclone(struct cell *s, int n)
     for (int i = 0; i < n; i++) { val_free(&s[i].v); form_free(s[i].f); }
     free(s);
 }
-/* the h x w cells of u, row by row, with texts and formulas of their own (malloc's; 0 and *err) */
-static struct cell *clone(struct book *b, const struct book *src, const struct area *u, int h, int w, int *err)
+/* the rows of an area that a filter leaves, from its first one: n of them (malloc's; 0: all are, or -ENOMEM in *n) */
+static int *rows_left(const struct book *b, const struct area *u, int *n)
+{
+    int h = u->r1 - u->r0 + 1, k = 0;
+    *n = h;
+    if (h < 1 || !bk_nfiltered(b, u)) return 0;
+    int *v = malloc((size_t)h * sizeof *v);
+    if (!v) { *n = -ENOMEM; return 0; }
+    for (int i = 0; i < h; i++) if (!bk_filtered(b->sh[u->sh], u->r0 + i)) v[k++] = i;
+    *n = k;
+    return v;
+}
+/* the h x w cells of u (row: its rows that are taken, 0 all), row by row, with texts and formulas of their own (malloc's; 0 and *err) */
+static struct cell *clone(struct book *b, const struct book *src, const struct area *u, const int *row, int h, int w, int *err)
 {
     struct cell *s = (long long)h * w < 0x7FFFFFF ? calloc((size_t)(h * w) + 1, sizeof *s) : 0;
     *err = s ? 0 : -ENOMEM;
     for (int i = 0; i < h && !*err; i++)
         for (int j = 0; j < w && !*err; j++) {
-            const struct cell *k = bk_cell(src, u->sh, u->r0 + i, u->c0 + j);
+            const struct cell *k = bk_cell(src, u->sh, u->r0 + (row ? row[i] : i), u->c0 + j);
             struct cell *o = &s[i * w + j];
             if (!k) continue;
             o->style = (u16)style_from(b, src, k->style);
@@ -582,33 +669,37 @@ int bk_copy(struct book *b, const struct book *src, const struct area *from, int
 {
     u8 *code = scratch;
     struct area u = used(src, from);
-    int h = from->r1 - from->r0 + 1, w = from->c1 - from->c0 + 1, uh = u.r1 - u.r0 + 1, uw = u.c1 - u.c0 + 1;
+    int h = from->r1 - from->r0 + 1 - bk_nfiltered(src, from), w = from->c1 - from->c0 + 1, uh = u.r1 - u.r0 + 1, uw = u.c1 - u.c0 + 1;
     if (r + nr > FX_ROWS) nr = FX_ROWS - r;
     if (c + nc > FX_COLS) nc = FX_COLS - c;
     if (uh < 0) uh = 0;
     if (uw < 0) uw = 0;
-    int err = 0;
-    struct cell *s = clone(b, src, &u, uh, uw, &err);   /* the source first: the target may lie over it */
-    if (!s) return b->err = err;
+    int err = 0, *row = rows_left(src, &u, &uh);
+    if (uh < 0 || h < 1) { free(row); return b->err = h < 1 ? 0 : -ENOMEM; }
+    struct cell *s = clone(b, src, &u, row, uh, uw, &err);      /* the source first: the target may lie over it */
+    if (!s) { free(row); return b->err = err; }
+    int pass = h == 1 && nr > 1;        /* (one row into many: the ones a filter hides are left alone) */
     struct area to = { sh, r, c, r + nr - 1, c + nc - 1 }, tu = used(b, &to);
     for (int j = 0; j < nc && !err; j++)
         for (int i = 0; i < nr && !err; i++) {
             int si = i % h, sj = j % w;
             const struct cell *o = si < uh && sj < uw ? &s[si * uw + sj] : 0;
+            if (pass && bk_filtered(b->sh[sh], r + i)) continue;
             if (!o || !filled(o)) {     /* an empty one empties */
-                if (r + i > tu.r1 || c + j > tu.c1) { if (si >= uh && h == from->r1 - from->r0 + 1 && nr == h) break; continue; }
+                if (r + i > tu.r1 || c + j > tu.c1) { if (si >= uh && nr == h) break; continue; }
                 const struct cell *k = bk_cell(b, sh, r + i, c + j);
                 if (k && filled(k)) err = bk_set(b, sh, r + i, c + j, 0, 0, 0, 0);
                 continue;
             }
             if (o->f) {
                 memcpy(code, o->f->code, o->f->len);
-                fx_offset(code, o->f->len, r + i - (u.r0 + si), c + j - (u.c0 + sj));
+                fx_offset(code, o->f->len, r + i - (u.r0 + (row ? row[si] : si)), c + j - (u.c0 + sj));
                 if (src != b && fx_check(code, o->f->len, b->nsh)) err = bk_set(b, sh, r + i, c + j, &o->v, 0, 0, o->style);
                 else err = bk_set(b, sh, r + i, c + j, &o->v, code, o->f->len, o->style);
             } else err = bk_set(b, sh, r + i, c + j, &o->v, 0, 0, o->style);
         }
     unclone(s, uh * uw);
+    free(row);
     return err ? (b->err = err) : 0;
 }
 /* the rows of an area by the values of column key: numbers, texts, yes/no, errors, the empty ones last; equal ones stay
@@ -617,11 +708,12 @@ int bk_sort(struct book *b, const struct area *a, int key, int down)
 {
     u8 *code = scratch;
     struct area u = used(b, a);
-    int h = u.r1 - u.r0 + 1, w = u.c1 - u.c0 + 1, err;
-    if (h < 2 || w < 1 || key < u.c0 || key > u.c1) return 0;
-    struct cell *s = clone(b, b, &u, h, w, &err);
+    int h, w = u.c1 - u.c0 + 1, err;
+    if (u.r1 <= u.r0 || w < 1 || key < u.c0 || key > u.c1) return 0;
+    int *row = rows_left(b, &u, &h);    /* (rows a filter hides stay where they are) */
+    struct cell *s = h > 0 ? clone(b, b, &u, row, h, w, &err) : 0;
     int *at = s ? malloc(2 * (size_t)h * sizeof *at) : 0, *to = at + h;
-    if (!at) { if (s) unclone(s, h * w); return b->err = -ENOMEM; }
+    if (!at) { if (s) unclone(s, h * w); free(row); return h ? b->err = -ENOMEM : 0; }
     for (int i = 0; i < h; i++) at[i] = i;
     for (int n = 1; n < h; n *= 2) {    /* merged: runs of n, 2n ... (no recursion) */
         for (int l = 0; l < h; l += 2 * n) {
@@ -642,17 +734,19 @@ int bk_sort(struct book *b, const struct area *a, int key, int down)
     }
     for (int i = 0; i < h && !err; i++) {
         if (at[i] == i) continue;
+        int ri = row ? row[i] : i, ra = row ? row[at[i]] : at[i];
         for (int j = 0; j < w && !err; j++) {
-            const struct cell *o = &s[at[i] * w + j], *k = bk_cell(b, u.sh, u.r0 + i, u.c0 + j);
+            const struct cell *o = &s[at[i] * w + j], *k = bk_cell(b, u.sh, u.r0 + ri, u.c0 + j);
             if (!filled(o) && (!k || !filled(k))) continue;
             if (o->f) {
                 memcpy(code, o->f->code, o->f->len);
-                fx_offset(code, o->f->len, i - at[i], 0);
+                fx_offset(code, o->f->len, ri - ra, 0);
             }
-            err = bk_set(b, u.sh, u.r0 + i, u.c0 + j, &o->v, o->f ? code : 0, o->f ? o->f->len : 0, o->style);
+            err = bk_set(b, u.sh, u.r0 + ri, u.c0 + j, &o->v, o->f ? code : 0, o->f ? o->f->len : 0, o->style);
         }
     }
     free(at < to ? at : to);
+    free(row);
     unclone(s, h * w);
     return err;
 }
@@ -714,7 +808,7 @@ int bk_move(struct book *b, const struct area *from, int sh, int r, int c)
     AR = *from;
     A[0] = sh; A[1] = dr; A[2] = dc;
     RW.fn = rw_moved;
-    bk_each_form(b, rewrite);
+    refs(b);
     return b->err;
 }
 
@@ -769,7 +863,7 @@ int bk_sheet_add(struct book *b, const char *name, int at)
     if (!e) { free(s); return b->err = -ENOMEM; }
     strcpy(s->name, name);
     s->fr = s->fc = 0;
-    if (b->nsh && at < b->nsh) { A[0] = at; A[1] = 1; RW.fn = rw_sheets; bk_each_form(b, rewrite); }
+    if (b->nsh && at < b->nsh) { A[0] = at; A[1] = 1; RW.fn = rw_sheets; refs(b); }
     e->s = s;
     e->n = at;
     int r = change(b, e);
@@ -780,7 +874,7 @@ int bk_sheet_del(struct book *b, int sh)
     if (b->nsh < 2 || sh < 0 || sh >= b->nsh) return b->err = -EINVAL;
     A[0] = sh; A[1] = -1;
     RW.fn = rw_sheets;
-    bk_each_form(b, rewrite);
+    refs(b);
     struct uent *e = ent(b, U_SHEET, 0, 0, 0);
     if (!e) return b->err;
     e->n = sh;

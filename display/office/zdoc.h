@@ -7,7 +7,7 @@
 enum { ZD_NONE, ZD_XLSX, ZD_ODS };
 /* what a document has that the other side cannot keep (left's bits; the words are zdoc.c's) */
 enum { L_CHART, L_PICTURE, L_COMMENT, L_MERGE, L_COND, L_VALID, L_FILTER, L_PIVOT, L_LINK, L_WRAP, L_FONT, L_HEIGHT, L_HIDDEN, L_MACRO,
-       L_PROTECT, L_RICH, L_FORMAT, L_LINES, L_FORMULA, L_NAME, L_AREAS, L_ALIGN, L_PRINT, L_STRIKE, L_LONG, L_PLACE, L_SHEETS, L_TABLES, L_N };
+       L_PROTECT, L_RICH, L_FORMAT, L_LINES, L_FORMULA, L_NAME, L_AREAS, L_ALIGN, L_PRINT, L_STRIKE, L_LONG, L_PLACE, L_SHEETS, L_TABLES, L_CHPART, L_N };
 struct filejob {
     const char *path;                   /* written as PATH.new, then renamed */
     int kind, write;                    /* ZD_* */

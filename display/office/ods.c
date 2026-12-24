@@ -35,6 +35,16 @@ struct os {
     int text_out;                       /* a <number:text> or a currency's sign is read */
     struct later *first, **last;
     long puts;
+    /* a filter being read: its conditions, each with the numbers of the <filter-or> it is in (0 none) */
+    int fdb, nor, orn, nfc, fdeep;
+    struct { int at, op, or, n, off, num; } fc[64];
+    /* the drawings: a frame's place, the objects met; then one of them being read */
+    struct obj { char *href; int sh, r, c, r1, c1, x, y, w, h; } *obj, fr;
+    int nobj, onsheet;                  /* onsheet: it lies on the sheet, not in a cell */
+    struct zchart zc;
+    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points */
+    int ctitle, plot;                   /* inside the title; the plot area has begun */
+    struct sb cats, tt;
     /* the settings */
     char item[40];
     int tab, vals[6];
@@ -338,6 +348,17 @@ static int of_text(const char *p, struct sb *o)         /* -> 0: not one for us 
     return !o->err;
 }
 
+/* $'a sheet'.$A$1:.$B$7 -> the area, of whatever sheet -> 1 */
+static int addr(const char *v, struct area *a)
+{
+    sb_zero(&X->V);
+    sb_puts(&X->V, "of:=[");
+    sb_puts(&X->V, v);
+    sb_c(&X->V, ']');
+    return X->V.p && of_text(X->V.p, &X->u) && zf_compile(&X->f, X->u.p, 0) > 0 && (X->f.code[0] == OP_AREA || X->f.code[0] == OP_REF) && fx_area(X->f.code, 0, a);
+}
+static int length_of(const char *s) { return s ? inch(s) : -1; }  /* (-1: not said) */
+
 /* ================================================================ the cells */
 static int put(int sh, int r, int c, const struct val *v, const u8 *code, int len, int st)
 {
@@ -487,12 +508,35 @@ static void row_end(struct xml *x)      /* a row that stands for many */
 }
 static int rep_(int n) { return n < 1 ? 1 : n > FX_ROWS ? FX_ROWS : n; }
 #define rep(x, a) rep_(xa_int(x, a, 1))
+static void frame(struct xml *x)
+{
+    const char *e = xa(x, "table:end-cell-address");
+    struct area a;
+    X->frame = 0;
+    X->fr = (struct obj){ 0, X->sh, X->r, X->c, -1, -1, length_of(xa(x, "svg:x")), length_of(xa(x, "svg:y")), length_of(xa(x, "svg:width")), length_of(xa(x, "svg:height")) };
+    if (X->onsheet) X->fr.r = -1;
+    else if (e && addr(e, &a)) {        /* (its sheet's name may come later: the same one) */
+        X->fr.r1 = a.r0;
+        X->fr.c1 = a.c0;
+        if (length_of(xa(x, "table:end-x")) < 100) X->fr.c1--;
+        if (length_of(xa(x, "table:end-y")) < 40) X->fr.r1--;
+    }
+}
+static void object(struct xml *x)
+{
+    const char *h = xa(x, "xlink:href");
+    X->frame = 1;
+    if (h && *h == '.' && h[1] == '/') h += 2;
+    if (!h || X->sh < 0 || X->nobj >= 1000 || zd_grow(&X->obj, X->nobj, sizeof *X->obj) || !(X->fr.href = strdup(h))) { left(L_CHART); return; }
+    X->obj[X->nobj++] = X->fr;
+}
 static void ct_open(struct xml *x, const char *el)
 {
     const char *v;
     if (X->sh < 0 && (number_open(x, el) || style_open(x, el))) return;
     if (X->away) {
-        if (el_is("draw:object")) { X->frame = 1; left(L_CHART); }
+        if (el_is("draw:frame")) frame(x);
+        else if (el_is("draw:object")) object(x);
         else if (el_is("draw:image") && !X->frame) left(L_PICTURE);
         return;
     }
@@ -527,7 +571,8 @@ static void ct_open(struct xml *x, const char *el)
         X->rowst = l ? l->st : 0;
         X->rr = rep(x, "table:number-rows-repeated");
         X->c = X->nat = 0;
-        if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(is(v, "filter") ? L_FILTER : L_HIDDEN);
+        if ((v = xa(x, "table:visibility")) && !is(v, "visible") && X->tab && X->r < FX_ROWS && bk_rawhide(X->b->sh[X->sh], X->r, X->rr > FX_ROWS - X->r ? FX_ROWS - 1 : X->r + X->rr - 1))
+            x->err = -ENOMEM;
     } else if (el_is("table:table-column")) {
         if (!X->tab) return;            /* (outside every sheet) */
         const struct look *l = look_of(xa(x, "table:style-name"), 'w');
@@ -565,13 +610,88 @@ static void ct_open(struct xml *x, const char *el)
     else if (el_is("table:shapes") || !strncmp(el, "draw:", 5)) {
         X->away = x->depth;
         X->frame = 0;
-        if (el_is("draw:object")) { X->frame = 1; left(L_CHART); }
-        else if (!el_is("table:shapes") && !el_is("draw:frame")) left(L_PICTURE);
+        X->onsheet = el_is("table:shapes");
+        if (el_is("draw:frame")) frame(x);
+        else if (!X->onsheet) left(L_PICTURE);
     } else if (el_is("table:tracked-changes")) x->skip = x->depth;
     else if (el_is("table:content-validation")) left(L_VALID);
     else if (el_is("calcext:conditional-format")) left(L_COND);
     else if (el_is("table:data-pilot-table")) left(L_PIVOT);
-    else if (el_is("table:database-range")) { if (is(xa(x, "table:display-filter-buttons"), "true")) left(L_FILTER); }
+    else if (el_is("table:database-range")) {
+        X->fdb = -1;
+        X->nfc = X->orn = X->nor = 0;
+        sb_zero(&X->F);
+        if (!is(xa(x, "table:display-filter-buttons"), "true") || !(v = xa(x, "table:target-range-address"))) return;
+        struct area a;
+        if (addr(v, &a) && zd_filter(X->j, a.sh, &a)) X->fdb = a.sh;
+        else left(L_FILTER);
+    } else if (X->fdb >= 0 && el_is("table:filter-or")) X->orn = ++X->nor;
+    else if (X->fdb >= 0 && el_is("table:filter-condition")) {
+        static const char *const ops[] = { "=", "!=", ">", ">=", "<", "<=", "match", "!match", "empty", "!empty", "begins-with", "does-not-begin-with", "ends-with",
+            "does-not-end-with", "contains", "does-not-contain",            "top values", "bottom values", "top percent", "bottom percent" };
+        const char *o = xa(x, "table:operator");
+        int i = 0;
+        while (i < 20 && !is(o, ops[i])) i++;
+        if (i == 20 || X->nfc == 64) { left(L_FILTER); X->nfc = 64; return; }
+        v = xa(x, "table:value");
+        X->fc[X->nfc].at = xa_int(x, "table:field-number", -1);
+        X->fc[X->nfc].op = i;
+        X->fc[X->nfc].or = X->orn;
+        X->fc[X->nfc].num = is(xa(x, "table:data-type"), "number");
+        X->fc[X->nfc].n = 1;
+        X->fc[X->nfc++].off = X->F.n;
+        X->fdeep = 0;
+        sb_puts(&X->F, v ? v : "");
+        sb_c(&X->F, 0);
+    } else if (X->fdb >= 0 && el_is("table:filter-set-item") && X->nfc && X->nfc < 64) {     /* (the list: the first one is said before it too) */
+        v = xa(x, "table:value");
+        if (!X->fdeep++) { X->F.n = X->fc[X->nfc - 1].off; X->fc[X->nfc - 1].n = 0; }
+        X->fc[X->nfc - 1].n++;
+        sb_puts(&X->F, v ? v : "");
+        sb_c(&X->F, 0);
+    }
+}
+/* the conditions read, as ours: a list of values, one or two conditions on a column; what is none of them is left out */
+static int filter_end(void)
+{
+    static const char *const pre[] = { "=", "<>", ">", ">=", "<", "<=", "=", "<>", "=", "<>", "=", "<>", "=*", "<>*", "=*", "<>*" };
+    struct sheet *h = X->b->sh[X->fdb];
+    struct sb t = { 0, 0, 0, 0 };
+    int e = 0;
+    for (int i = 0; i < X->nfc && !e; i++) {
+        int at = X->fc[i].at, n = 0, eq = 1, or = X->fc[i].or, apart = 0, k = X->fc[i].op, tx = 0;
+        if (at < 0) continue;
+        for (int q = 0; q < X->nfc; q++) {
+            if (X->fc[q].at != at) { apart |= or && X->fc[q].or == or; continue; }
+            if (X->fc[q].or != or) apart = 1;
+            n++;
+            tx += X->fc[q].n;
+            eq &= X->fc[q].op == 0 && !X->fc[q].num;
+        }
+        sb_zero(&t);
+        if (apart) left(L_FILTER);
+        else if (n == 1 && k > 15) e = zd_fcol(h, at, FK_TOP, 0, (k & 1 ? FT_BOTTOM : 0) | (k > 17 ? FT_PERCENT : 0), xa_num(X->F.p + X->fc[i].off, 0), &t);
+        else {
+            int list = eq && (n == 1 || or) && (n > 2 || tx > 1 || n == 1);
+            for (int q = i; q < X->nfc; q++) {
+                if (X->fc[q].at != at) continue;
+                const char *s = X->F.p + X->fc[q].off;
+                if (list) { for (int m = X->fc[q].n; m > 0; m--, s += strlen(s) + 1) { sb_puts(&t, s); sb_c(&t, 0); } continue; }
+                int o = X->fc[q].op, blank = o == 8 || o == 9;
+                if (o > 15) { n = 9; break; }
+                sb_puts(&t, pre[o]);
+                if (!blank) sb_puts(&t, s);
+                if (!blank && ((o >= 10 && o < 12) || o >= 14)) sb_c(&t, '*');
+                sb_c(&t, 0);
+            }
+            if (!list && n > 2) left(L_FILTER);
+            else if (!t.err) e = zd_fcol(h, at, list ? FK_LIST : FK_COND, !or, 0, list ? tx : n, &t);
+        }
+        if (t.err) e = -ENOMEM;
+        for (int q = i; q < X->nfc; q++) if (X->fc[q].at == at) X->fc[q].at = -1;
+    }
+    sb_free(&t);
+    return e;
 }
 static void ct_close(struct xml *x, const char *el)
 {
@@ -580,7 +700,93 @@ static void ct_close(struct xml *x, const char *el)
     if (el_is("table:table-cell") || el_is("table:covered-table-cell")) { if (X->sh >= 0 && X->tab) cell(x); }
     else if (el_is("table:table-row")) { if (X->tab) row_end(x); }
     else if (el_is("text:p")) x->to = 0;
+    else if (el_is("table:filter-or")) X->orn = 0;
+    else if (el_is("table:database-range")) { if (X->fdb >= 0 && X->F.p && filter_end()) x->err = -ENOMEM; X->fdb = -1; }
     else if (el_is("table:table")) X->tab = 0;
+}
+/* ================================================================ charts: documents inside the document */
+static void och_open(struct xml *x, const char *el)
+{
+    const char *v;
+    if (el_is("style:style")) {
+        if (!(v = xa(x, "style:name")) || zd_grow(&X->cst, X->ncst, sizeof *X->cst) || !(X->cst[X->ncst].name = strdup(v))) return;
+        X->cst[X->ncst++].bits = 0;
+    } else if (el_is("style:chart-properties") && X->ncst) {
+        u8 *b = &X->cst[X->ncst - 1].bits;
+        if (is(xa(x, "chart:vertical"), "true")) *b |= 1;
+        if (is(xa(x, "chart:stacked"), "true") || is(xa(x, "chart:percentage"), "true")) *b |= 2;
+        if ((v = xa(x, "chart:data-label-number")) && !is(v, "none")) *b |= 4;
+    } else if (el_is("chart:chart")) {
+        v = xa(x, "chart:class");
+        X->zc.kind = is(v, "chart:bar") ? CH_COLUMN : is(v, "chart:line") ? CH_LINE : is(v, "chart:circle") ? CH_PIE : 0;
+    } else if (el_is("chart:title")) { if (X->plot) left(L_CHPART); else X->ctitle = x->depth; }
+    else if (X->ctitle && el_is("text:p")) x->to = &X->tt;
+    else if (el_is("chart:legend")) X->zc.flags |= CF_LEGEND;
+    else if (el_is("chart:plot-area") || el_is("chart:series")) {
+        int s = el_is("chart:series");
+        const char *n = xa(x, "chart:style-name");
+        u8 b = 0;
+        for (int i = 0; n && i < X->ncst; i++) if (!strcmp(X->cst[i].name, n)) b = X->cst[i].bits;
+        if (b & 2) X->zc.bad = 1;
+        if (b & 4) left(L_CHPART);
+        if (!s) { X->plot = 1; if (b & 1 && X->zc.kind == CH_COLUMN) X->zc.kind = CH_BAR; return; }
+        v = xa(x, "chart:class");
+        if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : "chart:bar")) X->zc.bad = 1;
+        for (int k = 0; k < 3; k++) {
+            v = k == 1 ? X->cats.n ? X->cats.p : 0 : k ? xa(x, "chart:values-cell-range-address") : xa(x, "chart:label-cell-address");
+            sb_zero(&X->V);
+            if (v && *v) { sb_puts(&X->V, "of:=["); sb_puts(&X->V, v); sb_c(&X->V, ']'); }
+            zc_part(&X->zc, k, v && *v ? of_text(X->V.p ? X->V.p : "", &X->u) ? X->u.p : "?" : 0, 0);
+        }
+    } else if (el_is("chart:categories") && (v = xa(x, "table:cell-range-address"))) { X->cats.n = 0; sb_puts(&X->cats, v); }
+    else if (el_is("chart:domain") || el_is("chart:regression-curve") || el_is("chart:error-indicator")) { if (el_is("chart:domain")) X->zc.bad = 1; else left(L_CHPART); }
+    else if (el_is("table:table")) x->skip = x->depth;  /* (its copy of the cells) */
+}
+static void och_close(struct xml *x, const char *el)
+{
+    if (el_is("text:p")) x->to = 0;
+    else if (el_is("chart:title")) { if (x->depth == X->ctitle) X->ctitle = 0; }
+}
+/* the place of a frame said in inches, by the columns' widths and rows of 0.178 inch */
+static void on_cells(const struct obj *q, struct area *a)
+{
+    const struct sheet *h = X->b->sh[q->sh];
+    int c = 0, r = 0, x = q->x, y = q->y;
+    a->sh = q->sh;
+    if (q->r >= 0) { c = q->c; r = q->r; x = q->x > 0 ? q->x : 0; y = q->y > 0 ? q->y : 0; }
+    for (int k = 0; k < 2; k++) {
+        for (; c < FX_COLS - 1; c++) {
+            int w = zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW);
+            if (x < w / 2) break;
+            x -= w;
+        }
+        for (; r < FX_ROWS - 1 && y >= 89; r++) if (!bk_ishid(h, r)) y -= 178;
+        if (!k) { a->c0 = c; a->r0 = r; x += q->w > 0 ? q->w : 5000; y += q->h > 0 ? q->h : 2700; }
+        else { a->c1 = c > a->c0 ? c - 1 : c; a->r1 = r > a->r0 ? r - 1 : r; }
+    }
+    if (q->r1 >= a->r0 && q->c1 >= a->c0) { a->r1 = q->r1; a->c1 = q->c1; }
+}
+static int objects(void)
+{
+    int r = 0;
+    for (int i = 0; i < X->nobj && !r; i++) {
+        const struct obj *q = &X->obj[i];
+        char p[300];
+        struct area a;
+        snprintf(p, sizeof p, "%s/content.xml", q->href);
+        zc_begin(&X->zc, &X->f, q->sh);
+        X->ncst = X->ctitle = X->plot = 0;
+        sb_zero(&X->tt);
+        sb_zero(&X->cats);
+        r = part(p, och_open, och_close);
+        for (int k = 0; k < X->ncst; k++) free(X->cst[k].name);
+        X->ncst = 0;
+        if (r == -ENOENT) { left(L_CHART); X->j->why[0] = 0; r = 0; continue; }
+        if (r) break;
+        on_cells(q, &a);
+        r = zc_end(&X->zc, &a, X->tt.p);
+    }
+    return r;
 }
 static void mt_open(struct xml *x, const char *el) { x->to = el_is("meta:generator") ? &X->V : 0; }
 static void mt_close(struct xml *x, const char *el) { (void)el; x->to = 0; }
@@ -621,7 +827,7 @@ int ods_read(struct filejob *j)
     if (!(X = calloc(1, sizeof *X))) return -ENOMEM;
     X->j = j;
     X->b = j->b;
-    X->sh = -1;
+    X->sh = X->fdb = -1;
     X->last = &X->first;
     int r = zf_init(&X->f, j);
     if (!r) r = zi_open(&X->z, j);
@@ -636,6 +842,7 @@ int ods_read(struct filejob *j)
         struct later *l = X->first;
         X->arr = 0;
         for (; l && !r; l = l->next) r = with_formula(l->sh, l->r, l->c, &l->v, l->st, l->f, 1);
+        if (!r) r = objects();
         if (!r) {
             X->sh = -1;
             X->tab = 0;
@@ -654,6 +861,11 @@ int ods_read(struct filejob *j)
     free(X->numname);
     free(X->cs);
     free(X->at);
+    for (int i = 0; i < X->nobj; i++) free(X->obj[i].href);
+    free(X->obj);
+    free(X->cst);
+    sb_free(&X->cats);
+    sb_free(&X->tt);
     sb_free(&X->code);
     sb_free(&X->F);
     sb_free(&X->V);
@@ -919,7 +1131,90 @@ static void cell_out(struct zout *o, struct book *b, const struct cell *k, struc
     else { int n = bk_shown(b, k, t, BK_EDITMAX, 0); par_out(o, t, n); }
     zo_s(o, "</table:table-cell>");
 }
-static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t)
+/* ---- charts: a frame on the sheet, the chart a document of its own ("Object 1/content.xml") ---- */
+static int width_at(const struct sheet *h, int c) { return zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW); }
+static void frames_out(struct zout *o, const struct sheet *h, int *n)
+{
+    int any = 0;
+    for (int i = 0; i < h->nch; i++) {
+        struct area a;
+        int x = 0, w = 0, y, z;
+        if (!h->ch[i] || !ch_place(h->ch[i], &a)) continue;
+        for (int c = 0; c < a.c0; c++) x += width_at(h, c);
+        for (int c = a.c0; c <= a.c1; c++) w += width_at(h, c);
+        y = (a.r0 - bk_nhid(h, 0, a.r0 - 1)) * 178;
+        z = (a.r1 - a.r0 + 1 - bk_nhid(h, a.r0, a.r1)) * 178;
+        if (!any++) zo_s(o, "<table:shapes>");
+        zo_f(o, "<draw:frame draw:z-index=\"%d\" svg:x=\"%d.%03din\" svg:y=\"%d.%03din\" svg:width=\"%d.%03din\" svg:height=\"%d.%03din\">", i, x / 1000, x % 1000, y / 1000, y % 1000,
+             w / 1000, w % 1000, z / 1000, z % 1000);
+        zo_f(o, "<draw:object xlink:href=\"./Object %d\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>", ++*n);
+    }
+    if (any) zo_s(o, "</table:shapes>");
+}
+static void chart_out(struct zout *o, const struct book *b, int sh, const struct chart *c, int n)
+{
+    static const char *const cls[] = { "", "bar", "bar", "line", "circle" };
+    char t[40];
+    const u8 *k[3];
+    int pie = c->kind == CH_PIE, look, w = 0;
+    struct area a;
+    ch_place(c, &a);
+    for (int i = a.c0; i <= a.c1; i++) w += width_at(b->sh[sh], i);
+    ch_ser(c, 0, k);
+    look = pie ? zc_points(b, sh, k[2]) : c->nser;
+    snprintf(t, sizeof t, "Object %d/content.xml", n);
+    zo_begin(o, t, 0);
+    zo_s(o, XMLHEAD "<office:document-content xmlns:chart=\"urn:oasis:names:tc:opendocument:xmlns:chart:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\""
+         " xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\"");
+    zo_s(o, NSS);
+    zo_f(o, "<office:automatic-styles><style:style style:name=\"p\" style:family=\"chart\"><style:chart-properties chart:vertical=\"%s\" chart:symbol-type=\"automatic\""
+            " chart:include-hidden-cells=\"false\" chart:auto-position=\"true\" chart:auto-size=\"true\"/></style:style>", c->kind == CH_BAR ? "true" : "false");
+    zo_f(o, "<style:style style:name=\"x\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-label-position=\"outside-start\" chart:reverse-direction=\"%s\"/></style:style>",
+         c->kind == CH_BAR ? "true" : "false");
+    zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "");
+    for (int i = 0; i < look; i++) {
+        zo_f(o, "<style:style style:name=\"s%d\" style:family=\"chart\"><style:chart-properties chart:symbol-type=\"automatic\"/>", i);
+        zo_f(o, "<style:graphic-properties draw:stroke=\"%s\" svg:stroke-width=\"0.028in\" svg:stroke-color=\"#%06x\" draw:fill=\"solid\" draw:fill-color=\"#%06x\"/></style:style>",
+             c->kind == CH_LINE ? "solid" : "none", ch_hue[i & 7], ch_hue[i & 7]);
+    }
+    zo_s(o, "<style:style style:name=\"w\" style:family=\"chart\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\"/></style:style>"
+         "<style:style style:name=\"g\" style:family=\"chart\"><style:graphic-properties svg:stroke-color=\"#c0c4cc\"/></style:style>");
+    zo_f(o, "</office:automatic-styles><office:body><office:chart><chart:chart svg:width=\"%d.%03din\" svg:height=\"%d.%03din\" chart:class=\"chart:%s\">", w / 1000, w % 1000,
+         (a.r1 - a.r0 + 1) * 178 / 1000, (a.r1 - a.r0 + 1) * 178 % 1000, cls[c->kind & 7]);
+    if (c->tlen) { zo_s(o, "<chart:title><text:p>"); zo_esc(o, ch_title(c), c->tlen, 0); zo_s(o, "</text:p></chart:title>"); }
+    if (c->flags & CF_LEGEND) zo_f(o, "<chart:legend chart:style-name=\"w\" chart:legend-position=\"%s\"/>", pie ? "end" : "bottom");
+    zo_s(o, "<chart:plot-area chart:style-name=\"p\"><chart:axis chart:dimension=\"x\" chart:name=\"primary-x\" chart:style-name=\"x\">");
+    if (k[1][0] != OP_MISS) { zo_s(o, "<chart:categories table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
+    zo_s(o, "</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\" chart:style-name=\"y\"><chart:grid chart:style-name=\"g\" chart:class=\"major\"/></chart:axis>");
+    for (int i = 0; i < c->nser; i++) {
+        ch_ser(c, i, k);
+        if (k[0][0] == OP_STR) zd_left(o->j, L_CHPART);         /* (a name that is no cell's) */
+        zo_f(o, "<chart:series chart:style-name=\"s%d\" chart:class=\"chart:%s\" chart:values-cell-range-address=\"", pie ? 0 : i, cls[c->kind & 7]);
+        zc_out(o, b, sh, k[2], 1);
+        if (k[0][0] == OP_REF || k[0][0] == OP_AREA) { zo_s(o, "\" chart:label-cell-address=\""); zc_out(o, b, sh, k[0], 1); }
+        zo_s(o, "\">");
+        for (int q = 0; pie && q < look; q++) zo_f(o, "<chart:data-point chart:style-name=\"s%d\"/>", q);
+        zo_s(o, "</chart:series>");
+    }
+    zo_s(o, "<chart:wall chart:style-name=\"w\"/></chart:plot-area></chart:chart></office:chart></office:body></office:document-content>");
+    zo_end(o);
+}
+static const char *seen_as(const struct sheet *h, int r)        /* a row's visibility */
+{
+    return !bk_ishid(h, r) ? "" : bk_filtered(h, r) ? " table:visibility=\"filter\"" : " table:visibility=\"collapse\"";
+}
+static void gap_out(struct zout *o, const struct sheet *h, int r, int to)       /* empty rows, as many alike at a time as there are */
+{
+    while (r < to) {
+        const char *v = seen_as(h, r);
+        int e = r + 1;
+        while (e < to && (e < h->nhid || *v) && !strcmp(seen_as(h, e), v)) e++;
+        if (e >= h->nhid && !*v) e = to;
+        zo_f(o, "<table:table-row table:number-rows-repeated=\"%d\"%s><table:table-cell/></table:table-row>", e - r, v);
+        r = e;
+    }
+}
+static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
     const struct cell *k;
@@ -929,6 +1224,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     zo_s(o, "<table:table table:name=\"");
     zo_esc(o, h->name, (int)strlen(h->name), 0);
     zo_s(o, "\">");
+    frames_out(o, h, obj);
     int n = w.cols > h->ncolw ? w.cols : h->ncolw ? h->ncolw : 1;
     for (c = 0; c < n; ) {
         int u = c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW, e = c + 1;
@@ -937,9 +1233,9 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         c = e;
     }
     while ((r = wk_row(&w)) >= 0 && !o->err) {
-        if (r > at) zo_f(o, "<table:table-row table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>", r - at);
+        gap_out(o, h, at, r);
         at = r + 1;
-        zo_s(o, "<table:table-row>");
+        zo_3(o, "<table:table-row", seen_as(h, r), ">");
         for (int e = 0; (k = wk_cell(&w, &c)); e = c + 1) {
             if (c - e == 1) zo_s(o, "<table:table-cell/>");
             else if (c > e) zo_d(o, "<table:table-cell table:number-columns-repeated=\"", c - e, "\"/>");
@@ -947,10 +1243,71 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         }
         zo_s(o, "</table:table-row>");
     }
-    if (!at) zo_s(o, "<table:table-row><table:table-cell/></table:table-row>");
+    gap_out(o, h, at, h->nhid > at ? h->nhid : !at);
     zo_s(o, "</table:table>");
     wk_close(&w);
     return 0;
+}
+/* the filters: a list of values as LibreOffice writes one (its first value, then all of them), OR for two conditions */
+static void filters_out(struct zout *o, const struct book *b)
+{
+    int any = 0;
+    char t[600], u[16], w[16];
+    for (int i = 0; i < b->nsh; i++) {
+        const struct filter *f = b->sh[i]->flt;
+        if (!f) continue;
+        if (!any++) zo_s(o, "<table:database-ranges>");
+        fx_refname(f->r0, f->c0, u);
+        fx_refname(f->r1, f->c1, w);
+        zo_f(o, "<table:database-range table:name=\"__Anonymous_Sheet_DB__%d\" table:target-range-address=\"", i);
+        for (int k = 0; k < 2; k++) {
+            zo_s(o, k ? ":'" : "'");
+            for (const char *p = b->sh[i]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+            zo_3(o, "'.", k ? w : u, "");
+        }
+        zo_s(o, "\" table:display-filter-buttons=\"true\">");
+        int n = 0;
+        for (const struct fcol *c = f->col; c; c = c->next) n++;
+        if (n) zo_s(o, n > 1 ? "<table:filter><table:filter-and>" : "<table:filter>");
+        for (const struct fcol *c = f->col; c; c = c->next) {
+            const char *p = c->t;
+            int or = c->kind == FK_COND && !c->both && c->n > 1, both = c->kind == FK_COND && c->both && c->n > 1 && n == 1;
+            if (or) zo_s(o, "<table:filter-or>");
+            if (both) zo_s(o, "<table:filter-and>");
+            for (int k = 0; k < (c->kind == FK_COND ? c->n : 1); k++, p += strlen(p) + 1) {
+                static const char *const top[4] = { "top values", "bottom values", "top percent", "bottom percent" };
+                zo_f(o, "<table:filter-condition table:field-number=\"%d\"", c->col - f->c0);
+                if (c->kind == FK_TOP) { zo_f(o, " table:value=\"%d\" table:operator=\"%s\"/>", c->n, top[c->top & 3]); break; }
+                if (c->kind == FK_LIST) {
+                    zo_s(o, " table:value=\"");
+                    if (c->n) zo_esc(o, p + (*p == 1), (int)strlen(p + (*p == 1)), 0);
+                    zo_s(o, "\" table:operator=\"=\">");
+                    for (int q = 0; q < c->n; q++, p += strlen(p) + 1) { zo_s(o, "<table:filter-set-item table:value=\""); zo_esc(o, p + (*p == 1), (int)strlen(p + (*p == 1)), 0); zo_s(o, "\"/>"); }
+                    zo_s(o, "</table:filter-condition>");
+                    break;
+                }
+                struct crit q;
+                int op = zd_crit(p, t, sizeof t), at = 0, end = (int)strlen(t), wild = 0;
+                fx_crit(p, (int)strlen(p), '.', &q);
+                const char *w1 = op == OP_EQ ? "=" : op == OP_NE ? "!=" : op == OP_GT ? "&gt;" : op == OP_GE ? "&gt;=" : op == OP_LT ? "&lt;" : "&lt;=";
+                if (!end && (op == OP_EQ || op == OP_NE)) w1 = op == OP_EQ ? "empty" : "!empty";
+                else if (op == OP_EQ || op == OP_NE) {  /* *text* is `contains`, text* `begins`, *text `ends` */
+                    int a = *t == '*', z = end > a && t[end - 1] == '*';
+                    for (int m = a; m < end - z; m++) wild |= t[m] == '*' || t[m] == '?' || t[m] == '~';
+                    if (wild) { zd_left(o->j, L_FILTER); w1 = op == OP_EQ ? "match" : "!match"; }
+                    else if (a || z) { at = a; end -= z; w1 = op == OP_EQ ? a && z ? "contains" : a ? "ends-with" : "begins-with" : a && z ? "does-not-contain" : a ? "does-not-end-with" : "does-not-begin-with"; }
+                }
+                zo_s(o, " table:value=\"");
+                zo_esc(o, t + at, end - at, 0);
+                zo_f(o, "\" table:operator=\"%s\"%s/>", w1, q.v.t == VT_NUM ? " table:data-type=\"number\"" : "");
+            }
+            if (or) zo_s(o, "</table:filter-or>");
+            if (both) zo_s(o, "</table:filter-and>");
+        }
+        if (n) zo_s(o, n > 1 ? "</table:filter-and></table:filter>" : "</table:filter>");
+        zo_s(o, "</table:database-range>");
+    }
+    if (any) zo_s(o, "</table:database-ranges>");
 }
 static void item(struct zout *o, const char *n, const char *ty, int v) { zo_f(o, "<config:config-item config:name=\"%s\" config:type=\"%s\">%d</config:config-item>", n, ty, v); }
 int ods_write(struct filejob *j)
@@ -970,6 +1327,14 @@ int ods_write(struct filejob *j)
     zo_f(o, "<manifest:file-entry manifest:full-path=\"/\" manifest:version=\"1.3\" manifest:media-type=\"%s\"/>", kind);
     static const char *const parts[] = { "content.xml", "styles.xml", "meta.xml", "settings.xml" };
     for (int i = 0; i < 4; i++) zo_f(o, "<manifest:file-entry manifest:full-path=\"%s\" manifest:media-type=\"text/xml\"/>", parts[i]);
+    int obj = 0;
+    for (int s = 0; s < b->nsh; s++)
+        for (int i = 0; i < b->sh[s]->nch; i++) {
+            if (!b->sh[s]->ch[i]) continue;
+            obj++;
+            zo_f(o, "<manifest:file-entry manifest:full-path=\"Object %d/\" manifest:version=\"1.3\" manifest:media-type=\"application/vnd.oasis.opendocument.chart\"/>", obj);
+            zo_f(o, "<manifest:file-entry manifest:full-path=\"Object %d/content.xml\" manifest:media-type=\"text/xml\"/>", obj);
+        }
     zo_s(o, "</manifest:manifest>");
     zo_end(o);
     zo_begin(o, "meta.xml", 0);
@@ -1007,17 +1372,22 @@ int ods_write(struct filejob *j)
     zo_s(o, "</config:config-item-map-named></config:config-item-map-entry></config:config-item-map-indexed></config:config-item-set></office:settings></office:document-settings>");
     zo_end(o);
     zo_begin(o, "content.xml", 0);
-    zo_s(o, XMLHEAD "<office:document-content");
+    zo_s(o, XMLHEAD "<office:document-content xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\""
+         " xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\"");
     zo_s(o, NSS);
     zo_s(o, "<office:automatic-styles>");
+    obj = 0;
     looks_out(o, b);
     zo_s(o, "</office:automatic-styles><office:body><office:spreadsheet>");
     for (int i = 0; i < b->nsh && !o->err; i++) {
         if (j->step) j->step(i * 100 / b->nsh);
-        if ((e = sheet_out(o, b, i, &f, t)) && !o->err) o->err = e;
+        if ((e = sheet_out(o, b, i, &f, t, &obj)) && !o->err) o->err = e;
     }
+    filters_out(o, b);
     zo_s(o, "</office:spreadsheet></office:body></office:document-content>");
     zo_end(o);
+    obj = 0;
+    for (int s = 0; s < b->nsh; s++) for (int i = 0; i < b->sh[s]->nch; i++) if (b->sh[s]->ch[i]) chart_out(o, b, s, b->sh[s]->ch[i], ++obj);
     e = zo_close(o);
     sb_free(&f);
     free(o);

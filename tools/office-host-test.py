@@ -502,6 +502,251 @@ FILES_ODS = {
 }
 
 
+# a list of sales: a heading, eight rows, a line of sums below
+SALES = ["set A1 Town", "set B1 Item", "set C1 Pieces", "set D1 Day"] + [
+    "set %s%d %s" % (c, i + 2, v) for i, r in enumerate([
+        ("Umea", "Lamp", 12, "2026-01-05"), ("Lund", "lamp", 3, "2026-01-19"), ("Umea", "Table", 7, "2026-02-02"), ("Kiruna", "Chair", 25, "2026-02-03"),
+        ("Lund", "Chair", 18, "2026-03-09"), ("umea", "Chair", 1, "2026-03-30"), ("Lund", "", 9, "2026-04-01"), ("Malmo", "Lamp shade", 30, "2027-01-02")])
+    for c, v in zip("ABCD", r) if v != ""] + ["set A11 All", "set C11 =SUBTOTAL(9,C2:C9)", "set E11 =SUBTOTAL(2,C2:C11)", "set F11 =SUM(C2:C9)"]
+HEAD = ["autofilter A3:A3"]
+
+
+def part_filter():
+    def f(what, lines, want):
+        expect("filter: " + what, SALES + HEAD + lines, ["A1:D9"] + want)
+    f("the block without its headings and its line of sums is the area", [], [])
+    f("chosen values, without case", ["filter 0 A list Umea", "hidden 0", "show C11", "show E11", "show F11"], ["3 5 6 8 9 | A1:D9 A list Umea", "20", "3", "105"])
+    f("two columns together", ["filter 0 A list Umea|Lund", "filter 0 B list Chair", "hidden 0", "show C11"], ["2 3 4 5 8 9 | A1:D9 B list Chair A list Umea|Lund", "19"])
+    f("the empty ones", ["filter 0 B list ", "hidden 0", "filter 0 B list |Table", "hidden 0"], ["2 3 4 5 6 7 9 | A1:D9 B list ", "2 3 5 6 7 9 | A1:D9 B list |Table"])
+    f("conditions", ["filter 0 C and >3|<=12", "hidden 0", "filter 0 C or <3|>=25", "hidden 0", "filter 0 C and <>9", "hidden 0"],
+      ["3 5 6 7 9 | A1:D9 C and >3|<=12", "2 3 4 6 8 | A1:D9 C or <3|>=25", "8 | A1:D9 C and <>9"])
+    f("contains, begins with, empty, not empty", ["filter 0 B and =*lamp*", "hidden 0", "filter 0 B and <>*lamp*", "hidden 0", "filter 0 B and =", "hidden 0", "filter 0 B and <>", "hidden 0",
+      "filter 0 B and =l*|<>lamp", "hidden 0"],
+      ["4 5 6 7 8 | A1:D9 B and =*lamp*", "2 3 9 | A1:D9 B and <>*lamp*", "2 3 4 5 6 7 9 | A1:D9 B and =", "8 | A1:D9 B and <>", "2 3 4 5 6 7 8 | A1:D9 B and =l*|<>lamp"])
+    f("days, a month, a year, days by a condition", ["filter 0 D list @2026-01-19|@2026-02", "hidden 0", "filter 0 D list @2027", "hidden 0", "filter 0 D and >=2026-03-01|<2026-04-01", "hidden 0"],
+      ["2 6 7 8 9 | A1:D9 D list @2026-01-19|@2026-02", "2 3 4 5 6 7 8 | A1:D9 D list @2027", "2 3 4 5 8 9 | A1:D9 D and >=2026-03-01|<2026-04-01"])
+    f("the largest, the smallest, a share", ["filter 0 C top 2", "hidden 0", "filter 0 C bottom 3", "hidden 0", "filter 0 C toppct 50", "hidden 0"],
+      ["2 3 4 6 7 8 | A1:D9 C top 2", "2 5 6 8 9 | A1:D9 C bottom 3", "3 4 7 8 | A1:D9 C toppct 50"])
+    f("cleared, taken off, undone, done again", ["filter 0 A list Lund", "filter 0 A clear", "hidden 0", "undo", "hidden 0", "show C11", "unfilter 0", "hidden 0", "undo", "undo", "undo", "hidden 0", "show C11", "redo", "redo",
+      "hidden 0"], ["| A1:D9", "filter", "2 4 5 7 9 | A1:D9 A list Lund", "30", "|", "unfilter", "filter", "autofilter", "|", "105", "autofilter", "filter", "2 4 5 7 9 | A1:D9 A list Lund"])
+    f("SUBTOTAL with rows hidden by hand", ["hide A2 A4", "show C11", "set G1 =SUBTOTAL(109,C2:C9)", "show G1", "set G2 =SUBTOTAL(1,C2:C9)", "set G3 =SUBTOTAL(104,C2:C9)", "set G4 =SUBTOTAL(3,A1:D11)",
+      "set G5 =SUBTOTAL(107,C2:C9)", "set G6 =SUBTOTAL(11,C2:C9)", "set G7 =SUBTOTAL(12,C2:C9)", "set G8 =SUBTOTAL(6,C2:C3)", "show G2", "show G3", "show G4", "show G5", "show G6", "show G7", "show G8", "unhide A3 A3", "show G1"],
+      ["105", "83", "13.125", "30", "36", "11.76010204", "94.359375", "#VALUE!", "36", "86"])
+    f("copies take the rows left, fills and clearing pass over the others", ["filter 0 A list Lund", "copy A1:C9 H1:J4", "show H2", "show J3", "show J4", "set K1 0", "copy K1:K1 C3:C9", "unfilter 0", "show C3", "show C4", "show C6", "undo",
+      "clear A2:D9", "unfilter 0", "show C3", "show C4"], ["Lund", "18", "9", "0", "7", "0", "unfilter", "", "7"])
+    f("sorting leaves the hidden rows where they are", ["filter 0 A list Lund|Kiruna", "sort A2:D9 C1", "unfilter 0", "tsv C2:C9"], ["12", "3", "7", "9", "18", "1", "25", "30"])
+    f("rows and columns put in and taken out", ["filter 0 C and >10", "rows 3 2", "hidden 0", "rows 0 1", "cols 1 1", "hidden 0", "undo", "undo", "undo", "rows 3 -2", "hidden 0", "undo", "hidden 0", "cols 2 -1", "hidden 0", "undo", "hidden 0",
+      "rows 0 -1", "hidden 0", "undo", "hidden 0"],
+      ["3 6 9 10 | A1:D11 C and >10", "4 7 10 11 | A2:E12 D and >10", "cols", "rows", "rows", "3 5 6 | A1:D7 C and >10", "rows", "3 4 7 8 | A1:D9 C and >10", "| A1:C9", "cols", "3 4 7 8 | A1:D9 C and >10",
+       "|", "rows", "3 4 7 8 | A1:D9 C and >10"])
+    f("new rows below are taken in when it is applied again", ["set A10 Lund", "set C10 44", "filter 0 A list Lund", "hidden 0", "show C11"], ["2 4 5 7 9 | A1:D10 A list Lund", "30"])
+    f("saved and read", ["filter 0 A list Lund|umea", "filter 0 C top 4", "filter 0 D or >2026-02-01|<2026-01-10", "hide A20 A22", "save %s/fl.zsheet" % T, "load %s/fl.zsheet" % T, "hidden 0", "show C11"],
+      ["3 4 5 7 8 9 20 21 22 | A1:D9 D or >2026-02-01|<2026-01-10 C top 4 A list Lund|umea", "30"])
+# .xlsx and .ods: ours and back, through LibreOffice and back
+    keep = ["filter 0 A list |Lund|umea", "filter 0 B or =*lamp*|=c?air", "filter 0 C and >3|<=25.5", "filter 0 D list @2026-02|@2026-01-19|@2027", "hide A20 A22"]
+    more = [("A list Kiruna|Lund", "filter 0 A list Kiruna|Lund"), ("B and =*lamp*", "filter 0 B and =*lamp*"), ("B and <>l*", "filter 0 B and <>l*"), ("B and <>", "filter 0 B and <>"), ("B and =", "filter 0 B and ="),
+            ("C or <3|>=25", "filter 0 C or <3|>=25"), ("C and >3|<20", "filter 0 C and >3|<20"), ("C top 3", "filter 0 C top 3"), ("C bottompct 30", "filter 0 C bottompct 30"), ("A list Lund", "filter 0 A list Lund")]
+    for k in ("xlsx", "ods"):
+        g = "%s/fl.%s" % (T, k)
+        want = session(SALES + HEAD + keep + ["hidden 0", "show C11"])[1:]
+        got = session(SALES + HEAD + keep + ["rename 0 It's", "write " + g, "read " + g, "hidden 0", "show C11"])[1:]
+        ok = got[:2] == ["write 0 ||0 0", "read 0 ||0 0"] if k == "xlsx" else got[0].startswith("write 0 |some filters' conditions|")       # (b?d: LibreOffice's are regular expressions)
+        w = sorted(want[0].split(" | ")[1].split(" ")[1:]) if k == "xlsx" else None
+        check(ok and got[2].split("|")[0] == want[0].split("|")[0] and got[3] == want[1] and (not w or sorted(got[2].split(" | ")[1].split(" ")[1:]) == w), "%s: a filter on four columns, rows hidden by hand, read back %s" % (k, got))
+        bad = []
+        for text, line in more:
+            a = session(SALES + HEAD + [line, "hidden 0", "write " + g, "read " + g, "hidden 0"])[1:]
+            if a[1:3] != ["write 0 ||0 0", "read 0 ||0 0"] or a[0] != a[3] or not a[0].endswith(text):
+                bad.append((text, a))
+        check(not bad, "%s: ten filters read back as they were %s" % (k, bad[:3]))
+    if shutil.which("soffice"):
+        env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+        d = T + "/flo"
+        os.makedirs(d, exist_ok=True)
+        # (LibreOffice 26.8 writes an empty cell's condition as "**none**" in .xlsx, forgets an .ods's numbers there, and turns an .ods's "top values" into its number)
+        LOST = {("B and <>", "xlsx", "xlsx"), ("B and =", "xlsx", "xlsx"), ("B and =", "ods", "xlsx"), ("B and <>", "ods", "xlsx"), ("C or <3|>=25", "ods", "xlsx"), ("C and >3|<20", "ods", "xlsx"),
+                ("C top 3", "ods", "xlsx"), ("C bottompct 30", "ods", "xlsx"), ("C top 3", "ods", "ods"), ("C bottompct 30", "ods", "ods"), ("B and <>", "ods", "ods")}
+        for k in ("xlsx", "ods"):
+            for i, (text, line) in enumerate(more):
+                session(SALES + HEAD + [line, "write %s/f%d.%s" % (d, i, k)])
+            for to in ("xlsx", "ods"):
+                subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d + "/" + k + to] + ["%s/f%d.%s" % (d, i, k) for i in range(len(more))],
+                               env=env, capture_output=True, timeout=300)
+                bad = []
+                for i, (text, line) in enumerate(more):
+                    a = session(SALES + HEAD + [line, "hidden 0", "read %s/%s/f%d.%s" % (d, k + to, i, to), "hidden 0", "show C11"])[1:]
+                    if len(a) < 3 or (a[1] != "read 0 ||0 0" and "|some filters' conditions|" not in a[1]) or (a[0] != a[2] and (text, k, to) not in LOST) or a[0].split("|")[0] != a[2].split("|")[0]:
+                        bad.append((text, a))
+                for x in bad:
+                    print("  ", x)
+                check(not bad, "%s: ten filters through LibreOffice to .%s and back" % (k, to))
+        # against the same thing done in Python: many lists, many conditions
+    bad = 0
+    for k in range(12):
+        n = random.randrange(5, 400)
+        v = [random.choice(["", "a", "B", "b", "c d", "x1"]) if random.random() < .5 else random.randrange(-20, 60) for _ in range(n)]
+        w = [random.randrange(100) for _ in range(n)]
+        lines = ["set A1 x", "set B1 y"] + ["set A%d %s" % (i + 2, x) for i, x in enumerate(v) if x != ""] + ["set B%d %d" % (i + 2, x) for i, x in enumerate(w)]
+        a, b = random.randrange(100), random.randrange(100)
+        pick = random.sample(["", "A", "b", "x1", "3", "17", "-4", "40"], 4)
+        want = [str(i + 2) for i in range(n) if not (w[i] > a or w[i] <= b) or str(v[i]).lower() not in [p.lower() for p in pick]]
+        got = session(lines + ["autofilter A1:B%d" % (n + 1), "filter 0 B or >%d|<=%d" % (a, b), "filter 0 A list " + "|".join(pick), "hidden 0"])
+        bad += got[1].split("|")[0].split() != want
+    check(not bad, "filter: 12 random lists as Python has them (%d wrong)" % bad)
+    name = T + "/fl.zsheet"
+    n = os.environ.get("ZOFF_FUZZ", "1500")
+    got = run("fuzz", "", name, n, "9")
+    check(bool(got) and "read" in got[-1], "filter: damaged copies of a document with a filter: %s" % got[-1:])
+
+
+COSTS = [("", "January", "February", "March", "April", "May", "June"), ("Rent", 8250, 8250, 8250, 8400, 8400, 8400), ("Food", 4312.75, 3980.4, 4120, 5210, 3900, 4600),
+         ("Electricity", 1240, 1105, 890, 640, 410, 300), ("Travel", 600, -450, 1200, 900, 2300, 3100)]
+BOOK = ["set %s%d %s" % ("ABCDE"[c], r + 1, COSTS[c][r]) for r in range(7) for c in range(5) if COSTS[c][r] != ""] + ["look B2:E7 0 0 0 0 #,##0.00"]
+
+
+def picture(name, w, h):
+    """the orders of a drawing as a picture: {colour: pixels}, the texts; an order outside it is a fault"""
+    px, texts, out = [[None] * w for _ in range(h)], [], 0
+    for line in open(name, encoding="utf-8"):
+        q = line.rstrip("\n").split(" ", 5)
+        if q[0] == "t":
+            x, y = int(q[2]), int(q[3])
+            out += x < 0 or y < 0 or y + 13 > h or x + 6 * len(q[5]) > w + 1
+            texts.append((x, y, q[5]))
+            continue
+        x, y, ww, hh = map(int, q[1:5])
+        out += x < 0 or y < 0 or x + ww > w or y + hh > h or ww < 1 or hh < 1
+        if int(q[5][:2], 16) < 128:
+            continue
+        for j in range(max(y, 0), min(y + hh, h)):
+            px[j][max(x, 0):max(min(x + ww, w), 0)] = [q[5][2:]] * (min(x + ww, w) - max(x, 0))
+    n = {}
+    for row in px:
+        for c in row:
+            n[c] = n.get(c, 0) + 1
+    return n, texts, out, px
+
+
+def part_chart():
+    way = lambda a: [x.split(", ", 1)[1] for x in a]
+    expect("chart: a heading row and a column of names, a corner empty, texts and days between, numbers alone",
+           ["chart A1:E7 G1:M16 1 1 -1 All", "chart B2:C7 G1:M16 1 0 -1", "chart A1:B7 G1:M16 4 1 -1 Rent", "chart A1:E3 G1:M16 1 1 -1", "charts"] and
+           BOOK + ["chart A1:E7 G1:M16 1 1 -1 All", "chart B2:C7 G1:M16 1 0 -1", "chart A1:B7 G1:M16 4 1 -1 Rent", "chart A1:E3 G1:M16 1 1 -1", "chart H1:J9 G1:M16 1 1 -1", "charts"],
+           ["chart 0, 4 series, way 0", "chart 1, 2 series, way 0", "chart 2, 1 series, way 0", "chart 3, 2 series, way 1", "no numbers",
+            "0!0 1 1 'All' G1:M16 B1 A2:A7 B2:B7 C1 A2:A7 C2:C7 D1 A2:A7 D2:D7 E1 A2:A7 E2:E7", "0!1 1 0 '' G1:M16 - - B2:B7 - - C2:C7", "0!2 4 1 'Rent' G1:M16 B1 A2:A7 B2:B7",
+            "0!3 1 1 '' G1:M16 A2 B1:E1 B2:E2 A3 B1:E1 B3:E3"])
+    one = ["chart A1:B7 D2:H9 3 0 -1 It"]
+    expect("chart: rows, columns, cells and sheets moved: it follows; undone", BOOK + one + ["rows 3 2", "cols 0 1", "charts", "undo", "undo", "charts", "move A1:B7 A11:A11", "charts", "undo", "addsheet New 0", "charts", "undo",
+           "movechart 0!0 J20:M30", "charts", "undo", "rows 0 -10", "charts", "undo", "charts", "unchart 0 0", "charts", "undo", "charts"],
+           ["chart 0, 1 series, way 0", "0!0 3 0 'It' E2:I11 C1 B2:B9 C2:C9", "cols", "rows", "0!0 3 0 'It' D2:H9 B1 A2:A7 B2:B7", "0!0 3 0 'It' D2:H9 B11 A12:A17 B12:B17", "move", "1!0 3 0 'It' D2:H9 B1 A2:A7 B2:B7", "addsheet",
+            "0!0 3 0 'It' J20:M30 B1 A2:A7 B2:B7", "movechart", "rows", "0!0 3 0 'It' D2:H9 B1 A2:A7 B2:B7", "unchart", "0!0 3 0 'It' D2:H9 B1 A2:A7 B2:B7"])
+    f = T + "/ch.zsheet"
+    kinds = ["chart A1:E7 G1:M16 %d 1 -1 What it costs, %s" % (k, n) for k, n in ((1, "åäö"), (2, "bars"), (3, "lines"))] + ["chart A1:B7 G20:M36 4 1 -1 Rent"]
+    a = session(BOOK + kinds + ["charts", "save " + f, "load " + f, "charts"])
+    check(len(a) == 12 and a[4:8] == a[8:] and "åäö" in a[4], "chart: kept in a document %s" % a[4:5])
+    n = os.environ.get("ZOFF_FUZZ", "1500")
+    got = run("fuzz", "", f, n, "11")
+    check(bool(got) and "read" in got[-1], "chart: damaged copies of a document with charts: %s" % got[-1:])
+    # ---- drawn: what lies where, in full colour (light, dark, no blending) and on 4, 8 and 16 pens
+    W, H = 400, 250
+    lines, modes = [], (0, 1, 2, 4, 8, 16)
+    for i in range(4):
+        lines += ["draw 0!%d %d %d %d %s/d%d-%d" % (i, W, H, m, T, i, m) for m in modes]
+    session(BOOK + kinds + lines)
+    outside = [(i, m) for i in range(4) for m in modes if picture("%s/d%d-%d" % (T, i, m), W, H)[2]]
+    check(not outside, "chart: nothing drawn outside it, four kinds on six screens %s" % outside)
+    n, texts, _, px = picture(T + "/d0-0", W, H)
+    check([t[2] for t in texts][:1] == ["What it costs, åäö"] and all(x in [t[2] for t in texts] for x in ("-2,000", "0", "2,000", "8,000", "10,000", "January", "June", "Rent", "Travel")),
+          "chart: the title, round steps written as the cells are, months and names %s" % [t[2] for t in texts][:9])
+    legend = min(t[1] for t in texts if t[2] == "Rent")
+    bars = lambda colour: [sum(px[y][x] == colour for y in range(legend - 4)) for x in range(W)]
+    tall = lambda colour: [k for i, k in enumerate(bars(colour)) if k and (i == 0 or not bars(colour)[i - 1])]
+    a, b = tall("2a78d6"), tall("eb6834")
+    ok = len(a) == len(b) == 6 and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(a, COSTS[1][1:])) and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(b, COSTS[2][1:]))
+    check(ok, "chart: the columns are as high as their numbers %s %s" % (a, b))
+    lim = {4: 3, 8: 7, 16: 15}
+    for m in (4, 8, 16):
+        looks = []
+        n, texts, _, px = picture("%s/d0-%d" % (T, m), W, H)
+        for t in texts:
+            if t[2] in ("Rent", "Food", "Electricity", "Travel"):
+                looks.append(tuple(px[y][t[0] - 8] for y in range(t[1], t[1] + 13)))
+        check(len(set(looks)) == 4, "chart: four series look apart on %d pens" % m)
+    n = picture(T + "/d3-2", W, H)[0]
+    hue = ["2a78d6", "eb6834", "1baf7a", "eda100", "e87ba4", "008300"]
+    total = sum(n.get(c, 0) for c in hue)
+    share = [n.get(c, 0) / total for c in hue]
+    check(all(abs(x - v / sum(COSTS[1][1:])) < .012 for x, v in zip(share, COSTS[1][1:])), "chart: a pie's slices are as large as their numbers %s" % ["%.3f" % x for x in share])
+    # odd ones: one point, one value, nothing but zeros, negatives in a pie, a slice of nearly all, enormous and tiny numbers, thousands of points, rows hidden
+    odd = {"one": ["1"], "zeros": ["0", "0"], "minus": ["-5", "-7", "3"], "all": ["1000", "1", "0"], "large": ["1e300", "2e300"], "small": ["0.0000012", "0.0000019"], "errors": ["=1/0", "x", "4"], "same": ["5", "5"]}
+    bad = []
+    for k, v in odd.items():
+        s = ["set A1 n"] + ["set A%d %s" % (i + 2, x) for i, x in enumerate(v)]
+        d = ["chart A1:A%d C1:H9 %d 1 -1 x" % (len(v) + 1, q) for q in (1, 2, 3, 4)] + ["draw 0!%d %d %d %d %s/o%d" % (q, w, h, m, T, q) for q in range(4) for w, h in ((400, 250), (90, 70), (33, 200)) for m in (0, 4)]
+        session(s + d)
+        for q in range(4):
+            if not os.path.exists("%s/o%d" % (T, q)) or picture("%s/o%d" % (T, q), 33, 200)[2]:
+                bad.append((k, q))
+    check(not bad, "chart: one point, zeros, enormous numbers, tiny windows %s" % bad)
+    s = ["set A%d %d" % (i, i * 7 % 101) for i in range(1, 3001)] + ["set B1 3", "chart A1:A3000 C1:H9 1 0 -1", "chart A1:A3000 C1:H9 3 0 -1", "chart A1:A3000 C1:H9 4 1 -1"] + ["draw 0!%d 400 250 0 %s/m%d" % (q, T, q) for q in range(3)]
+    session(s)
+    a = [picture("%s/m%d" % (T, q), 400, 250) for q in range(3)]
+    check(not any(x[2] for x in a) and any(t[2].startswith("The rest") for t in a[2][1]), "chart: 3000 points; a pie's small ones together")
+    session(BOOK + ["chart A1:B7 G1:M16 1 0 -1", "hide A3 A5", "draw 0!0 400 250 0 %s/h" % T])
+    a = [t[2] for t in picture(T + "/h", 400, 250)[1]]
+    check("January" in a and "May" in a and "March" not in a, "chart: rows that are not shown are not in it %s" % a[-4:])
+    # ---- .xlsx and .ods: ours, through LibreOffice; what other programs put there
+    many = [kinds[0], kinds[1].replace("G1:M16", "A18:E33"), kinds[2].replace("G1:M16", "G18:M33").replace(" 3 1 ", " 3 0 "), "chart A1:B7 A35:E50 4 1 -1 Rent & <food>", "rename 0 It's", "addsheet Two", "chart 0!A1:C3 1!B2:F9 1 1 1"]
+    want = session(BOOK + many + ["charts"])[5:]
+    env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+    for k in ("xlsx", "ods"):
+        g = "%s/chf.%s" % (T, k)
+        got = session(BOOK + many + ["write " + g, "read " + g, "charts"])[5:]
+        check(got == ["write 0 ||0 0", "read 0 ||0 0"] + want, "%s: five charts on two sheets read back as they were %s" % (k, [x for x in got[2:] if x not in want][:2]))
+        for to in ("xlsx", "ods") if shutil.which("soffice") else ():
+            d = "%s/chlo-%s%s" % (T, k, to)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/chf.%s" % (d, to), "charts"])
+            check(got == ["read 0 ||0 0"] + want, "%s: ... and through LibreOffice to .%s %s" % (k, to, got[:1] + [x for x in got[1:] if x not in want][:2]))
+    session(BOOK + ["chart A1:E7 G1:M16 1 1 -1 T", "write %s/o.xlsx" % T, "write %s/o.ods" % T])
+
+    def foreign(k, part, changes, more=""):
+        with zipfile.ZipFile("%s/o.%s" % (T, k)) as i, zipfile.ZipFile("%s/o2.%s" % (T, k), "w") as o:
+            for n in i.namelist():
+                x = i.read(n).decode()
+                if n.endswith(part):
+                    for a, b in changes:
+                        if a not in x:
+                            return ["no %s there" % a]
+                        x = x.replace(a, b, 1)
+                o.writestr(n, x)
+        return session(["read %s/o2.%s" % (T, k), "charts"])
+    c1, s1 = "charts/chart1.xml", "0!0 1 1 'T' G1:M16 B1 A2:A7 B2:B7 C1 A2:A7 C2:C7 D1 A2:A7 D2:D7 E1 A2:A7 E2:E7"
+    odd = [("xlsx", c1, [('val="clustered"', 'val="stacked"')], ["charts of other kinds"]), ("xlsx", c1, [("<c:barChart>", "<c:areaChart>"), ("</c:barChart>", "</c:areaChart>")], ["charts of other kinds"]),
+           ("xlsx", c1, [("</c:barChart>", "</c:barChart><c:lineChart/>")], ["charts of other kinds"]), ("xlsx", c1, [("$B$2:$B$7", "$B$2:$B$3,'Sheet1'!$B$5")], ["charts of other kinds"]),
+           ("xlsx", c1, [("<c:crossAx", "<c:title><c:tx><c:rich><a:p><a:r><a:t>Axis</a:t></a:r></a:p></c:rich></c:tx></c:title><c:crossAx")], ["charts' axis titles and other details", s1]),
+           ("xlsx", "drawing1.xml", [("<xdr:twoCellAnchor>", "<xdr:oneCellAnchor>"), ("</xdr:twoCellAnchor>", "</xdr:oneCellAnchor>"), ("<xdr:to>", '<xdr:ext cx="3048000" cy="1905000"/><xdr:x>'), ("</xdr:to>", "</xdr:x>")], ["", s1.replace("M16", "K10")]),
+           ("xlsx", "drawing1.xml", [("<xdr:clientData/>", "<xdr:clientData/><xdr:sp/>")], ["pictures", s1]),
+           ("ods", "Object 1/content.xml", [("chart:symbol-type", 'chart:stacked="true" chart:symbol-type')], ["charts of other kinds"]), ("ods", "Object 1/content.xml", [("chart:chart ", "chart:chart "), ('"chart:bar"', '"chart:ring"')], ["charts of other kinds"]),
+           ("ods", "Object 1/content.xml", [('chart:style-name="y">', 'chart:style-name="y"><chart:title><text:p>Axis</text:p></chart:title>')], ["charts' axis titles and other details", s1]),
+           ("ods", "/content.xml", [("office:chart>", "office:chart>")], ["", s1])]
+    bad = []
+    for k, part, ch, w in odd:
+        got = foreign(k, part, ch)
+        if got != ["read 0 |%s|0 0" % w[0]] + w[1:]:
+            bad.append((k, ch[0][1][:40], got))
+    check(not bad, "chart: %d charts as other programs make them: read, or said to be left out %s" % (len(odd), bad))
+    session(BOOK + [kinds[0], kinds[1].replace("G1:M16", "A9:E24"), kinds[3], "save %s/chp.zsheet" % T])
+    r = run("print", "", T + "/chp.zsheet", T + "/chp.pdf", "1")
+    ok = r and r[0].startswith("print 0")
+    if ok and shutil.which("pdftoppm"):
+        r = subprocess.run(["pdftoppm", "-r", "50", T + "/chp.pdf", T + "/chp"], capture_output=True, text=True)
+        t = subprocess.run(["pdftotext", "-layout", T + "/chp.pdf", "-"], capture_output=True, text=True).stdout
+        d = b"".join(open(T + "/" + x, "rb").read() for x in sorted(os.listdir(T)) if x.startswith("chp-") and x.endswith(".ppm"))
+        ok = not r.stderr and "What it costs" in t and "10,000" in t and d.count(bytes((0x2A, 0x78, 0xD6))) > 150 and d.count(bytes((0xEB, 0x68, 0x34))) > 60
+    check(ok, "chart: printed into the PDF, poppler reads it")
+
+
 def part_other():
     if not shutil.which("soffice"):
         print("SKIPPED LibreOffice's side of .xlsx and .ods: not installed")
@@ -553,8 +798,8 @@ def part_other():
     f = T + "/hand.xlsx"
     zipped(f, FILES_XLSX)
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
-    want = ["read 0 |charts, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, filters, links, "
-            "lines broken within cells, hiding (all is shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+    want = ["read 0 |charts of other kinds, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
+            "lines broken within cells, hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
             "formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
             "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=First!$B$1*2|56.24|0",
@@ -567,7 +812,7 @@ def part_other():
     f = T + "/hand.ods"
     zipped(f, FILES_ODS)
     got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1", "show 1!D3"])
-    want = ["read 0 |charts, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), looks of whole rows and columns|1 0",
+    want = ["read 0 |charts of other kinds, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), looks of whole rows and columns|1 0",
             "sheet One 4 5", "A1|2026-12-24 06:00|24/12 2026|1", "B1|-1234.5|-1,234.50 kr|2", "C1|a b  c", "second\tx|a b  c", "second\tx|0",
             "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Two!$A$2*2|4|0"]
     want += [x for r in (2, 3, 4) for x in ("A%d|1900-01-07|7/1 1900|1" % r, "B%d|7|7|0" % r, "D%d|" % r)]
@@ -622,12 +867,16 @@ def part_other():
         # the XML itself changed, the zip file whole
         src = zipfile.ZipFile(g)
         files = {i: src.read(i) for i in src.namelist()}
-        for hand in ({}, FILES_XLSX if k == "xlsx" else FILES_ODS):
+        full = "%s/full.%s" % (T, k)
+        session(BOOK + ["chart A1:E7 G1:M16 1 1 -1 One", "chart A1:B7 G17:M30 4 1 -1 Two", "chart A1:E3 G31:M40 3 0 -1", "autofilter A1:E7", "filter 0 B and >3|<=8300", "filter 0 A list March|May|June|April", "hide A20 A22", "write " + full])
+        full = zipfile.ZipFile(full)
+        for hand in ({}, FILES_XLSX if k == "xlsx" else FILES_ODS, {i: full.read(i) for i in full.namelist()}):
+            mine = len(hand) > 0 and hand.keys() != (FILES_XLSX if k == "xlsx" else FILES_ODS).keys()
             base = {a: (b.encode() if isinstance(b, str) else b) for a, b in (hand or files).items()}
             lines = []
             for i in range(int(n) // 2):
                 fs = dict(base)
-                nm = random.choice([a for a in fs if a.endswith((".xml", ".rels"))])
+                nm = random.choice([a for a in fs if a.endswith((".xml", ".rels")) and (not mine or re.search(r"sheet1|chart|drawing|Object|content", a))])
                 m = bytearray(fs[nm])
                 for _ in range(random.randrange(1, 5)):
                     at = random.randrange(len(m))
@@ -649,12 +898,13 @@ def part_other():
                 with zipfile.ZipFile(p, "w") as z:
                     for a, b in fs.items():
                         z.writestr(a, b)
-                lines += ["read " + p, "recalc"]
+                lines += ["read " + p, "recalc"] + (["drawall %s/dr" % T, "save %s/mm.zsheet" % T] if mine else [])
             got = session(lines)
-            check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
+            lines = [x for x in lines if x[:3] == "rea"] * 2
+            check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

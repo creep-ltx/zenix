@@ -37,7 +37,7 @@ DESCRIPTION
     SUBSTITUTE REPLACE REPT CONCAT CONCATENATE TEXTJOIN EXACT CHAR CODE
     VALUE TEXT; DATE YEAR MONTH DAY HOUR MINUTE SECOND TIME TODAY NOW
     WEEKDAY ISOWEEKNUM EDATE EOMONTH DAYS DATEVALUE; VLOOKUP HLOOKUP
-    XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; ISBLANK ISNUMBER ISTEXT
+    XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; SUBTOTAL; ISBLANK ISNUMBER ISTEXT
     ISLOGICAL ISERROR ISNA ISEVEN ISODD NA.
 
     Areas: Shift and the arrows, or a drag; a click on a header chooses a
@@ -62,13 +62,46 @@ DESCRIPTION
     or on its side, made smaller to fit its width (to 45 per cent, then
     more pages beside each other).
 
+    Filters show some rows of a list and hide the rest. Data, Filter
+    (Ctrl+L) puts an arrow in each heading of the list around the cursor
+    (or of the rows chosen); a click on an arrow, or Alt+A in its column,
+    asks what to show: values ticked in a list (Space ticks, a letter goes
+    to the next one that begins with it), one or two conditions (is,
+    contains, begins with, greater than, is empty ...; * and ? stand for
+    any text and any letter), or the largest or smallest ones. Conditions
+    on several columns hold together. An arrow on the accent colour has
+    one; a mark under a row's number says that rows are hidden there.
+    Filter again applies them to what the cells say now, and to new rows
+    below; Show all takes the conditions away; Filter once more takes the
+    arrows away. Hide rows (Alt+H) hides the chosen rows by hand, Show
+    hidden rows (Alt+U) shows the ones between the chosen rows, or all.
+
+    With a filter on, as in Excel: copying takes the rows shown; clearing,
+    looks, fills, one row pasted into many, sorting and deleting rows
+    leave the hidden ones alone; a block pasted goes into the rows one
+    after another, hidden ones too, and says so; the sum at the bottom,
+    Find and the arrows pass over hidden rows; formulas count them, but
+    SUBTOTAL(9,C2:C50) does not (1-11 as in Excel; 101-111 pass over rows
+    hidden by hand too). Hidden rows are not printed; a CSV file has them.
+
+    Charts: Insert, Chart (Alt+K) draws the list around the cursor, or
+    the cells chosen, as columns, bars, lines or a pie, beside them. Its
+    first row and column are the names. A chart follows its cells and
+    shows the rows that are shown. A click chooses it (F7 the next one):
+    a drag, or the arrows, move it by cells; its corner, or Shift and the
+    arrows, change its size; Return or a double click changes its kind,
+    title, cells and whether its names are shown; Del takes it away. On
+    screens of few colours lines in the areas and the marks on the lines
+    tell the series apart. Charts are printed in the PDF.
+
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
     underlined, colours, lines, alignment, column widths, the rows and
-    columns that stay in view, all the sheets. Save for Excel and Save for
+    columns that stay in view, filters, hidden rows, charts of the four
+    kinds, all the sheets. Save for Excel and Save for
     LibreOffice give a document such a name; so does Save as with a name
     that ends in .xlsx or .ods. What such a file has that Sheet does not
-    keep (charts, pictures, merged cells, comments, filters ...) is said
+    keep (other charts, pictures, merged cells, comments ...) is said
     when it is opened, and asked about before the file is written over;
     Save as Sheet's leaves the file alone. A formula with a function Sheet
     does not have keeps its value and is counted among them.
@@ -80,7 +113,7 @@ DESCRIPTION
     Alt+G to A1, Alt+E to the last cell, F5 go to a place, F6 the next
     sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
     the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
-    percent, Alt+D date, Alt+S sort up, Ctrl+P a PDF, Ctrl+S save,
+    percent, Alt+D date, Alt+S sort up, Ctrl+L filter, Alt+K chart, Ctrl+P a PDF, Ctrl+S save,
     Alt+X save for Excel, Alt+O for LibreOffice, Ctrl+W close.
 
 OPTIONS
@@ -108,6 +141,8 @@ FILES
                     NAME.new and put in the old one's place
     /usr/lib/zenith-office/pdf       the PDF writer, loaded when needed
     /usr/lib/zenith-office/files     .xlsx and .ods, loaded when needed
+    /usr/lib/zenith-office/filter    a filter's question, loaded for it
+    /usr/lib/zenith-office/chart     charts, loaded for a document with one
     ~/.config/zenith-sheet/keys      the keys
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
                                      window W H (kept by the program)
@@ -121,9 +156,13 @@ NOTES
     arguments; a text 32767 bytes. When memory runs out the step that
     needed it stops and says so; what was there before stays.
 
-    Not there yet: charts, filters, replacing, merged cells, more than
-    one text line in a cell, names for areas, the financial and
-    statistical functions, lists in { }.
+    A filter's list shows the first 5000 different values. A chart has at
+    most 64 series and 4096 points in each; a pie shows its first 11
+    parts and the rest as one, and no negative ones.
+
+    Not there yet: replacing, merged cells, more than one text line in a
+    cell, names for areas, the financial and statistical functions, lists
+    in { }, charts with series piled up or with two axes, hidden columns.
 
     From .xlsx and .ods: a formula's names for cells become the cells;
     formats Sheet does not have (fractions, conditions) show as plain

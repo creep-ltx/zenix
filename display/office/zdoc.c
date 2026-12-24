@@ -53,12 +53,12 @@ int zd_grow(void *pp, int n, int sz)
 }
 
 /* ================================================================ what is left out */
-static const char *const words[L_N] = { "charts", "pictures", "comments", "merged cells (shown apart)", "colours by conditions",
-    "lists and rules for what is typed", "filters", "pivot tables", "links", "lines broken within cells", "fonts and text sizes",
-    "row heights", "hiding (all is shown)", "macros", "protection", "looks of parts of a text", "some number formats", "kinds of lines and grounds",
+static const char *const words[L_N] = { "charts of other kinds", "pictures", "comments", "merged cells (shown apart)", "colours by conditions",
+    "lists and rules for what is typed", "some filters' conditions", "pivot tables", "links", "lines broken within cells", "fonts and text sizes",
+    "row heights", "hidden columns and sheets (all are shown)", "macros", "protection", "looks of parts of a text", "some number formats", "kinds of lines and grounds",
     "formulas Sheet cannot compute (their values kept)", "names for cells (formulas name the cells)", "looks of whole rows and columns",
     "placing in the cell's height, indents, turned text", "page setup", "struck-out, raised and lowered text", "the ends of very long texts",
-    "cells outside a sheet", "some sheets' names (changed)", "tables' own looks" };
+    "cells outside a sheet", "some sheets' names (changed)", "tables' own looks", "charts' axis titles and other details" };
 void zd_left(struct filejob *j, int l) { j->left |= 1u << l; }
 static void say_left(struct filejob *j)
 {
@@ -444,6 +444,113 @@ int zd_format(struct filejob *j, const char *c)
     return n < 0 ? 0 : n;
 }
 
+/* ================================================================ filters */
+struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a)
+{
+    struct sheet *h = j->b->sh[sh];
+    if (h->flt || a->r1 <= a->r0 || !(h->flt = calloc(1, sizeof *h->flt))) return 0;
+    h->flt->r0 = a->r0; h->flt->c0 = a->c0; h->flt->r1 = a->r1; h->flt->c1 = a->c1;
+    return h;
+}
+int zd_fcol(struct sheet *h, int at, int kind, int both, int top, int n, const struct sb *t)
+{
+    struct filter *f = h->flt;
+    if (!f || at < 0 || at > f->c1 - f->c0 || fl_col(f, f->c0 + at) || n < 0 || n > 65535 || (kind == FK_COND && (n < 1 || n > 2))) return 0;
+    int len = kind == FK_TOP ? 0 : t->n;
+    struct fcol *c = malloc(sizeof *c + (size_t)len), **p = &f->col;
+    if (!c) return -ENOMEM;
+    *c = (struct fcol){ 0, (u16)(f->c0 + at), (u8)kind, (u8)(kind == FK_COND && (both || n < 2)), (u8)top, (u16)n, len };
+    if (len) memcpy(c->t, t->p, (size_t)len);
+    while (*p) p = &(*p)->next;
+    *p = c;
+    return 0;
+}
+int zd_crit(const char *s, char *t, int cap)
+{
+    struct crit q;
+    fx_crit(s, (int)strlen(s), '.', &q);
+    if (q.v.t == VT_NUM) dec_text(&q.v.d, 15, '.', t);
+    else snprintf(t, (size_t)cap, "%s", q.v.t == VT_STR ? q.v.s : q.v.t == VT_BOOL ? q.v.i ? "TRUE" : "FALSE" : q.v.t == VT_ERR ? fx_errname[q.v.i] : "");
+    return q.op;
+}
+
+/* ================================================================ charts */
+void zc_begin(struct zchart *z, struct zform *f, int sh)
+{
+    memset(z, 0, (size_t)((char *)z->code - (char *)z));
+    z->f = f;
+    z->sh = sh;
+    z->len = 13;                        /* (its place comes last) */
+}
+int zc_ref(struct zchart *z, const char *t, struct area *a)     /* a reference as a formula has it: one area -> 1 */
+{
+    int n = t ? zf_compile(z->f, t, z->sh) : 0;
+    return n && n == fx_toklen(z->f->code) && z->f->code[0] >= OP_REF && z->f->code[0] <= OP_AREA && fx_area(z->f->code, z->sh, a);
+}
+/* a part of a series, in their order: its name (a reference, or a text: lit), its labels, its values; t 0: none */
+void zc_part(struct zchart *z, int k, const char *t, int lit)
+{
+    struct area a;
+    u8 *p = z->code + z->len;
+    if (z->len > CH_CODE - 300 || z->nser >= CH_SERIES) { z->bad = 1; return; }
+    if (t && !lit && zc_ref(z, t, &a)) z->len += ch_ref(p, z->sh, &a);
+    else if (t && lit && !k) { int n = (int)strlen(t) < 255 ? (int)strlen(t) : 255; p[0] = OP_STR; p[1] = (u8)n; memcpy(p + 2, t, (size_t)n); z->len += 2 + n; }
+    else if (k == 2 || t) z->bad = 1;
+    else { p[0] = OP_MISS; z->len++; }
+    z->nser += k == 2;
+}
+/* -> 0, -ENOMEM; one that cannot be drawn here is left out, and said */
+int zc_end(struct zchart *z, const struct area *place, const char *title)
+{
+    struct filejob *j = z->f->j;
+    struct area a = *place;
+    if (a.r1 >= FX_ROWS) a.r1 = FX_ROWS - 1;
+    if (a.c1 >= FX_COLS) a.c1 = FX_COLS - 1;
+    if (a.r1 <= a.r0) { if (a.r0) a.r0 = a.r1 - 1; else a.r1 = 1; }
+    a.sh = z->sh;
+    if (a.r0 < 0 || a.c0 < 0 || a.c1 < a.c0) z->bad = 1;
+    if (!z->bad) ch_ref(z->code, z->sh, &a);
+    if (z->bad || !z->kind || ch_check(z->code, z->len, z->nser, j->b->nsh)) { zd_left(j, L_CHART); return 0; }
+    struct chart *c = ch_new(z->kind, z->flags, title ? title : "", title ? (int)strlen(title) : 0, z->code, z->len, z->nser);
+    if (c) for (int i = 0; i < c->tlen; i++) if (c->d[i] < ' ') c->d[i] = ' ';
+    int r = c ? bk_rawchart(j->b->sh[z->sh], c) : -ENOMEM;
+    if (r == -E2BIG) { zd_left(j, L_CHART); r = 0; }
+    return r;
+}
+int zc_points(const struct book *b, int sh, const u8 *tok)
+{
+    struct area a;
+    int rows, cols;
+    if (!fx_area(tok, sh, &a)) return 0;
+    bk_extent(b, a.sh, &rows, &cols);
+    if (a.r1 >= rows) a.r1 = rows - 1;
+    if (a.c1 >= cols) a.c1 = cols - 1;
+    if (a.r1 < a.r0 || a.c1 < a.c0) return 0;
+    rows = a.r1 - a.r0 + 1;
+    cols = a.c1 - a.c0 + 1;
+    return rows > 200 || cols > 200 || rows * cols > 200 ? 200 : rows * cols;
+}
+/* a series' reference for the file: 'a sheet'!$A$1:$A$7, or ods: 'a sheet'.A1:'a sheet'.A7 */
+void zc_out(struct zout *o, const struct book *b, int sh, const u8 *tok, int ods)
+{
+    struct area a;
+    if (!fx_area(tok, sh, &a)) { zo_s(o, "#REF!"); return; }
+    for (int k = 0; k < (tok[0] == OP_AREA ? 2 : 1); k++) {
+        char t[16];
+        int r = k ? a.r1 : a.r0;
+        if (k) zo_s(o, ":");
+        if (!k || ods) {
+            zo_s(o, "'");
+            for (const char *p = b->sh[a.sh]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+            zo_s(o, ods ? "'." : "'!");
+        }
+        fx_colname(k ? a.c1 : a.c0, t);
+        if (!ods) zo_s(o, "$");
+        zo_s(o, t);
+        zo_d(o, ods ? "" : "$", r + 1, "");
+    }
+}
+
 /* ================================================================ formulas */
 int zf_init(struct zform *f, struct filejob *j)
 {
@@ -824,7 +931,7 @@ void zo_d(struct zout *o, const char *a, int v, const char *c)
 }
 void zo_f(struct zout *o, const char *fmt, ...)
 {
-    char t[300];
+    char t[700];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(t, sizeof t, fmt, ap);
