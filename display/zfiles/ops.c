@@ -163,7 +163,7 @@ int op_start(int what, char **src, int n, const char *dest)
                         int fd = sys_open(ip, O_WRONLY | O_CREAT | O_TRUNC);
                         if (fd >= 0) {
                             struct zdt d;
-                            zdate(sys_time(), &d);
+                            zldate(sys_time(), &d);    /* (local time: the trash format's rule) */
                             char enc[ZPATH_MAX * 3 + 1];
                             int e = 0;
                             for (const u8 *p = (const u8 *)src[i]; *p && e < (int)sizeof enc - 4; p++)

@@ -14,7 +14,7 @@ ROUNDS = sys.argv[1] if len(sys.argv) > 1 else "4000"
 T = tempfile.mkdtemp(prefix="zenix-arc-host.")
 ok = True
 CF = "-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -g -O1 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -fsanitize=address,undefined -fno-sanitize-recover=undefined -Iports/ahiru/upstream/core -Iuser".split()
-SRC = ["user/arcread.c", "user/arclha.c", "user/arclzx.c", "ports/ahiru/upstream/core/arc.c"]
+SRC = ["user/arcread.c", "user/arclha.c", "user/arclzx.c", "ports/ahiru/upstream/core/arc.c", "user/ztz.c"]
 
 
 def check(name, good, detail=""):

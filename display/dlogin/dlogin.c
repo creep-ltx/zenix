@@ -14,7 +14,7 @@
 #include "pw.h"
 #include "../../user/zkr.h"
 #include "../zdesk/zdesk.h"
-#include "../zenith/zclock.h"
+#include "../../user/ztz.h"
 
 int depth, verbose;                     /* conf.c's (zdesk's globals) */
 static int logfd = 2, handover, win = -1, field, nsess, sess, confirmed;
@@ -161,17 +161,9 @@ static void text(int x, int y, int fg, int bg, int attr, const char *s)
 {
     dpy_text(win, x, y, fg, bg, attr, s, (int)strlen(s));
 }
-static struct zc_rule zone;             /* the machine's time zone (D121: /etc/zenith, /etc/clock), as the desktop's clock */
-static void zone_read(void)
-{
-    struct zc_cfg c;
-    zc_cfg_machine(&c);
-    zone = c.tz;
-}
 static void draw_clock(void)
 {
-    zc_t l = zc_tolocal(&zone, (zc_t)sys_time());
-    u32 s = (u32)(l - (zc_t)zc_day(l) * 86400);
+    u32 s = zlocal(sys_time()) % 86400;     /* (the machine's time zone: ztz_who in main; D121, D128) */
     char t[8];
     snprintf(t, sizeof t, "%02u:%02u", (unsigned)(s / 3600), (unsigned)(s / 60 % 60));
     text(dpy_w - 48, 4, pen(R_CLOCK), pen(R_DESK), 0, t);
@@ -349,7 +341,7 @@ static int greeter_up(void)
     if ((win = dpy_window(WK_DESKTOP, "dlogin", 0, 0, dpy_w, dpy_h, 0)) < 0)
         return win;
     dpy_call(DPY_WM_FOCUS, (u32)win, 0, 0, 0);
-    zone_read();                        /* (each time: a session may have changed it) */
+    ztz_who(ZTZ_MACHINE);               /* the clock's zone: nobody has logged in, so never a user's (read anew) */
     field = name[0] ? F_PASS : F_NAME;
     int ls = last_sess(0);              /* the newest login's session (D24 parity's item: the partner's Zenith) */
     if (ls >= 0 && ls != sess) {

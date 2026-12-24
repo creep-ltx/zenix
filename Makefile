@@ -774,7 +774,7 @@ $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZLDEPS)
 ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock)
 # D73: cal (the clock's calendar pop-up), zclock (dates, zones, the clock's texts: zenith-settings links it too); the
 # .ics reader is /lib/zenith/calday's (below), started while the pop-up is open
-$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
@@ -845,9 +845,11 @@ $(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzen
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkzenithdev.sh $(BUILD)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
-$(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h user/ztz.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zs-settings.no: user/zkr.h user/krproto.h net/sntp/sntp.h
+# (its long switch ends in a jump table that the a5 check of mkzexe reads as code)
+$(BUILD)/zs-settings.no: UCFLAGS += -fno-jump-tables
 $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/sntpconf.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D110 (docs/d110-web-options.md): zenith-web-options, Zenith Web's options window (ports/netsurf/zenix/
@@ -927,7 +929,7 @@ $(BUILD)/zenith-help.uelf: $(BUILD)/zx-help.no $(BUILD)/zx-mdr.no $(BUILD)/zx-zr
 	$(ZLLINK)
 # D73 10.3: /lib/zenith/calday, the calendar pop-up's .ics reader (display/zenith/calday.c, ics.c, zclock.c): a classic
 # program over libz, started by the session while the pop-up is open
-$(BUILD)/cd-%.uo: display/zenith/%.c display/zenith/ics.h display/zenith/zclock.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/cd-%.uo: display/zenith/%.c display/zenith/ics.h display/zenith/zclock.h user/ztz.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/calday.uelf: $(BUILD)/cd-calday.uo $(BUILD)/cd-ics.uo $(BUILD)/cd-zclock.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(ZXLINK)
@@ -944,10 +946,10 @@ $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h 
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 # zdesk (DESIGN D38 step 5): the floating window manager, its bar, desktop and settings (display/zdesk/), cold: -Os
 ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk wmkeys) $(BUILD)/keys.no $(BUILD)/menutext.no
-$(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/zenith/zclock.h display/zdesk/wmkeys.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
+$(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/zenith/zclock.h user/ztz.h display/zdesk/wmkeys.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/zdesk.uelf: $(ZDESKOBJS) $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZDESKOBJS) $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zdesk.uelf: $(ZDESKOBJS) $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZDESKOBJS) $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the mouse's settings and pointer files (DESIGN D61, display/mousefile.h): zdesk's and mouseprefs'
 $(BUILD)/mousefile.no: display/lib/mousefile.c display/mousefile.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
@@ -1011,7 +1013,7 @@ $(BUILD)/mail.uelf: $(BUILD)/mail.uo $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(MAIL
 # connection (built again with -ffixed-a5: zmc-*.no, mailconn.no), the keyring's client and the clock's time zones;
 # cold code (-Os). The package zenith-mail (tools/mkzup.py) with its launcher entry display/zmail/mail.app
 ZMAILOBJS := $(patsubst %,$(BUILD)/zm-%.no,zmail zmform zmcomp) $(patsubst %,$(BUILD)/zmc-%.no,proto mime compose) $(BUILD)/mailconn.no
-$(BUILD)/zm-%.no: display/zmail/%.c display/zmail/zmail.h net/mail/mail.h user/mailconn.h user/zkr.h display/zenith/zclock.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zm-%.no: display/zmail/%.c display/zmail/zmail.h net/mail/mail.h user/mailconn.h user/zkr.h display/zenith/zclock.h user/ztz.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zmc-%.no: net/mail/%.c net/mail/mail.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
@@ -1052,7 +1054,7 @@ $(BUILD)/zenith-transfer.uelf: $(ZTRANSOBJS) $(BUILD)/zkr.no $(ZLDEPS)
 # written) over net/http, mail's connection and the keyring's client; zenith-calendar's helper and the terminal's tool.
 # The package zenith-calendar (tools/mkzup.py); cold code (-Os)
 CALCORE := $(BUILD)/cal-ical.no $(BUILD)/cal-dav.no $(BUILD)/cal-sync.no
-$(BUILD)/cal-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/cal-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/calsync.uo: user/calsync.c net/cal/cal.h user/mailconn.h user/zkr.h user/zpw.h net/mail/mail.h net/http/http.h user/socket.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
@@ -1063,11 +1065,11 @@ $(BUILD)/calsync.uelf: $(CALSYNCOBJS) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user
 # net/cal's events written and accounts file (built again with -ffixed-a5: zcc-*.no); the sync is calsync's (above),
 # started while it runs. The package zenith-calendar with its launcher entry display/zcal/calendar.app
 ZCALOBJS := $(patsubst %,$(BUILD)/zc-%.no,zcal zcedit zcform) $(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no $(BUILD)/zcc-ics.no
-$(BUILD)/zc-%.no: display/zcal/%.c display/zcal/zcal.h net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zc-%.no: display/zcal/%.c display/zcal/zcal.h net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no: $(BUILD)/zcc-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no: $(BUILD)/zcc-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
-$(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zclock.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zclock.h user/ztz.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Os -c $< -o $@
 $(BUILD)/zenith-calendar.uelf: $(ZCALOBJS) $(BUILD)/zn-zclock.no $(ZLDEPS)
 	$(ZLLINK)
@@ -1118,10 +1120,10 @@ $(BUILD)/zintro.uelf: $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # dlogin (DESIGN D38 revision 3): the graphical login; zdesk's theme reader (conf.c) and login's password test
 # (pw_auth in sha.c) linked in, not copied
-$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/zenith/zclock.h display/display.h display/proto.h user/pw.h user/zpw.h user/zkr.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/zenith/zclock.h user/ztz.h display/display.h display/proto.h user/pw.h user/zpw.h user/zkr.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # term (DESIGN D38 step 6): the terminal window; its cell model is the console's kernel/term.c and confont.c built
 # into it unchanged (display/term/model.c: D38 5, one parser for two users), -O2 as the console's
 $(BUILD)/term-model.no: display/term/model.c display/term/model.h kernel/term.c kernel/confont.c $(wildcard kernel/*.h) $(BUILD)/conwidth.h | $(BUILD)
@@ -1257,7 +1259,7 @@ $(BUILD)/init.uo: net/sntp/sntp.h
 $(BUILD)/init.uelf: $(BUILD)/init.uo $(BUILD)/sntpconf.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/init.uo $(BUILD)/sntpconf.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/hwclock.uo: UCFLAGS += -Os
-$(BUILD)/hwclock.uo: kernel/rtcdigits.h display/zenith/zclock.h
+$(BUILD)/hwclock.uo: kernel/rtcdigits.h display/zenith/zclock.h user/ztz.h
 $(BUILD)/hwclock.uelf: $(BUILD)/hwclock.uo $(BUILD)/cd-zclock.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/hwclock.uo $(BUILD)/cd-zclock.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # /var/lib/clock's reading and writing, one copy for sntp and reboot (reboot raises the floor from a trusted clock)
@@ -1292,7 +1294,7 @@ $(BUILD)/tlspipe.puelf: $(BUILD)/tlspipe.po $(BUILD)/tlstrust.po $(BUILD)/libcry
 # the clock's rules, the seed and the trust anchors of the TLS helper (user/tlstrust.h)
 $(BUILD)/tlstrust.uo: user/tlstrust.c user/tlstrust.h crypto/zc/zc_tls.h crypto/zc/zc_x509.h crypto/zc/zc_clock.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
-$(BUILD)/sntp.uo: net/sntp/sntp.h kernel/rtcdigits.h display/zenith/zclock.h
+$(BUILD)/sntp.uo: net/sntp/sntp.h kernel/rtcdigits.h display/zenith/zclock.h user/ztz.h
 # zpkg (DESIGN D22, docs/man/zpkg.txt) over its cores (user/zpkg/: the list and the trust rules, the resolver),
 # net/http/, the package formats (zpkgfmt.c), Ed25519 from the library, the clock file's code; its trusted keys built
 # in (tools/zsign.py cheader: the TEST key, or with RELEASE=1 tools/keys/zenix-release-*.pub, D21 6.3)
@@ -1359,12 +1361,12 @@ include libc/picolibc/sources.mk
 # libz's files the C library builds too (user/zshare.h; libz.uo below): the allocator, the environment, the buffered
 # output, the error texts, the signals, poll and select, the sockets, the helpers (paths, colours), the passwd parser
 # and the pseudo-terminals (DESIGN D20 7.2)
-LIBZ_SHARED := zmalloc zenv zout zerrtab zsig zpoll zsock zhelp zpw zpty zscr
+LIBZ_SHARED := zmalloc zenv zout zerrtab zsig zpoll zsock zhelp zpw zpty zscr ztz
 # the port: the system layer, the start and the end, the streams, strerror, dprintf, directories, the 64-bit division
 # (section 7: libgcc's is not pure), the terminal, processes, users, glob, regcomp (over user/regex.c, the one engine)
 LIBC_PORT = libc/zenix/sys.c libc/zenix/pathtime.c libc/zenix/start.c libc/zenix/stdio.c libc/zenix/strerror.c libc/zenix/dprintf.c libc/zenix/dirent.c \
              libc/zenix/divdi3.c libc/zenix/termios.c libc/zenix/spawn.c libc/zenix/pwd.c libc/zenix/glob.c libc/zenix/regcomp.c \
-             libc/zenix/locale.c \
+             libc/zenix/locale.c libc/zenix/tzset.c \
              user/regex.c $(LIBZ_SHARED:%=user/%.c) $(if $(FPU),libc/zenix/fltdi.c)
 LIBC_O2 := $(filter newlib/libc/machine/m68k/%,$(LIBC_SRCS)) \
            $(addprefix newlib/libc/string/,memchr.c memcmp.c memmove.c strcat.c strchr.c strcmp.c strcpy.c strcspn.c \
@@ -1939,6 +1941,9 @@ $(BUILD)/crt0.o: user/crt0.S | $(BUILD)
 $(BUILD)/libz-main.uo: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/cwidth.h $(BUILD)/conwidth.h | $(BUILD)
 	$(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
 $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(LIBZ_SHARED:%=$(BUILD)/%.po): user/zshare.h user/zpw.h user/zdate.h
+# local time (DESIGN D128): cold code, a time shown costs a comparison once the zone is known
+$(BUILD)/ztz.uo $(BUILD)/ztz.po: UCFLAGS += -Os
+$(BUILD)/ztz.uo $(BUILD)/ztz.po $(BUILD)/libz-main.uo $(BUILD)/libz-main.po: user/ztz.h
 $(BUILD)/zsock.uo $(BUILD)/zsock.po: user/socket.h kernel/netproto.h
 $(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo)
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@

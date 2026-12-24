@@ -8,11 +8,12 @@ static int o_a, o_A, o_l, o_d, o_R, o_F, o_h, o_t, o_r, o_S, o_1, multi, tty, pr
 struct ent { const char *name; struct ustat st; char link[64]; int islink; };
 static const char *const mon[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
-static void when(u32 t, char *out)
+static u32 now;                         /* the time ls started */
+static void when(u32 t, char *out)      /* local time, by the offset of that date (libz zlocal) */
 {
     struct zdt z;
-    zdate(t, &z);
-    u32 now = sys_time(); int old = now > t ? now - t > 15552000u : t - now > 3600;
+    zldate(t, &z);
+    int old = now > t ? now - t > 15552000u : t - now > 3600;
     if (old) snprintf(out, 20, "%s %2d  %d", mon[z.mon - 1], z.day, z.year);
     else snprintf(out, 20, "%s %2d %02d:%02d", mon[z.mon - 1], z.day, z.hour, z.min);
 }
@@ -191,6 +192,7 @@ int main(int argc, char **argv)
         }
     }
     tty = sys_isatty(1);
+    now = sys_time();
     if ((color = zcolor_on(cmode))) { zcolor(ZC_DIR, c_di); zcolor(ZC_LINK, c_ln); zcolor(ZC_EXEC, c_ex); }
     int n = argc - i; multi = n > 1;
     if (!n) { rc = list(".", 1); oflush(); return rc | fill_bad; }

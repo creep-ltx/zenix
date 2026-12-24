@@ -1122,6 +1122,11 @@ int main(int argc, char **argv)
         sys_evwait(p, hout >= 0 ? 2 : 1, 50);
         if (zt_step(0) <= 0) break;
         helper_poll();
+        static u32 zone;                /* (D128: the zone changed in Settings) */
+        if (ztz_gen() != zone) {
+            if (zone) { zc_cfg_read(&zk_clock); zt_draw(cv); }
+            zone = ztz_gen();
+        }
         long t = zc_day(zc_tolocal(&zk_clock.tz, (zc_t)sys_time()));
         if (t != today) { today = t; zt_draw(cv); }
         static int lastw;

@@ -274,7 +274,8 @@ NOTES
     512-byte sectors
     only (others are refused by name); files below
     4 GB, the format's own limit; a write past the end writes zeros; times
-    are stored as UTC with 2-second steps; access dates are never written;
+    are local time (the zone of /etc/clock, hwclock(8)) in 2-second steps;
+    access dates are never written;
     no fsck.fat on Zenix. A long name over 63 bytes of UTF-8 is listed by
     its 8.3 name. Case is folded for Latin, Greek and Cyrillic only.
     The first df of a volume with no free count counts
@@ -283,7 +284,8 @@ NOTES
     drive reads the Amiga's 880 KB tracks only (an image formatted FAT12
     can). A FAT mount needs /sbin/fatd on the root (the disktools package).
     OFS and FFS: files under 2 GB, the format's own limit; comments are
-    kept and never shown; times are stored as UTC; a -o rw mount checks
+    kept and never shown; dates are AmigaOS's local time (the
+    zone of /etc/clock, hwclock(8)); a -o rw mount checks
     the whole volume first, so it takes longer the more files there are;
     a rename across hash chains needs one free block (a full disk answers
     "no space"); a write past the end writes zeros; a file open while ffsd
@@ -293,11 +295,11 @@ NOTES
     leave both entries. An FFS mount needs /sbin/ffsd on the root (the
     disktools package).
     PFS3: read-only; files under 4 GB (a larger one is listed, and opening
-    it answers "file too large"); comments and .deldir are not shown; times
-    are stored as UTC; a file open while pfs3d was restarted answers "stale
-    file handle" until it is closed. A name over 63 bytes of UTF-8 is listed
-    as its start, ~ and a number, which opens it. A PFS3 mount needs
-    /sbin/pfs3d on the root (the disktools package).
+    it answers "file too large"); comments and .deldir are not shown; dates
+    are AmigaOS's local time, as FFS's; a file open while pfs3d was
+    restarted answers "stale file handle" until it is closed. A name over 63
+    bytes of UTF-8 is listed as its start, ~ and a number, which opens it. A
+    PFS3 mount needs /sbin/pfs3d on the root (the disktools package).
     ISO 9660: read-only; volumes up to 4 GB; the first session of a
     multi-session disc; files in several extents or interleaved are listed
     but answer "not supported"; Rock Ridge's owners and times are not read

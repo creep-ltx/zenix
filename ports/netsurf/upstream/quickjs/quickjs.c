@@ -49537,13 +49537,8 @@ static int getTimezoneOffset(int64_t time) {
     ti = time;
     localtime_r(&ti, &tm);
 #ifdef NO_TM_GMTOFF
-    struct tm gmt;
-    gmtime_r(&ti, &gmt);
-
-    /* disable DST adjustment on the local tm struct */
-    tm.tm_isdst = 0;
-
-    return (int)difftime(mktime(&gmt), mktime(&tm)) / 60;
+    /* (Zenix patch 0045: the local fields read as UTC, less the time) */
+    return (int)((int64_t)ti - (int64_t)timegm(&tm)) / 60;
 #else
     return -tm.tm_gmtoff / 60;
 #endif /* NO_TM_GMTOFF */
@@ -57849,7 +57844,16 @@ static double set_date_fields(double fields[minimum_length(7)], int is_local) {
     /* adjust for local time and clip */
     if (is_local) {
         int64_t ti = tv < INT64_MIN ? INT64_MIN : tv >= 0x1p63 ? INT64_MAX : (int64_t)tv;
-        tv += getTimezoneOffset(ti) * 60000;
+        /* (Zenix patch 0045: ECMAScript's UTC(t): near a change the offset
+           that holds at the instant found; twice: the first; none: the
+           offset before the change) */
+        int before = getTimezoneOffset(ti - 86400000);
+        int after = getTimezoneOffset(ti + 86400000), o = before;
+        if (after != before &&
+            getTimezoneOffset(ti + (int64_t)before * 60000) != before &&
+            getTimezoneOffset(ti + (int64_t)after * 60000) == after)
+            o = after;
+        tv += o * 60000;
     }
     d = time_clip(tv);
 out:

@@ -61,5 +61,9 @@ const char *zprogname(void);
 struct zdt { int year, mon, day, hour, min, sec, wday, yday; };
 void zdate(unsigned int t, struct zdt *d);
 long zdays(int y, int m, int d);
+unsigned int zlocal(unsigned int t);    /* local time (user/ztz.h): UTC -> local seconds, for zdate */
+void zldate(unsigned int t, struct zdt *d);
+unsigned int zutc(unsigned int l);
+const char *zlzone(unsigned int t);
 char *zslurp(const char *path, unsigned int max, unsigned int *len);
 #endif

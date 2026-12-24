@@ -833,7 +833,7 @@ static int write_boot(const struct t_plan *pl, const char *dev)
 {
     bp_h = dopen(dev, DISK_RAW);
     if (bp_h < 0) { say("zinstall: cannot open %s (%d)\n", dev, bp_h); return -1; }
-    u32 t = sys_time();
+    u32 t = zlocal(sys_time());             /* (AmigaOS's datestamps are local time: D128) */
     u32 days = t > 252460800u ? (t - 252460800u) / 86400 : 0, mins = t > 252460800u ? (t - 252460800u) % 86400 / 60 : 0;
     if (ffsw_begin(&bpio, pl->nw[R_BOOT].sectors, "ZenixBoot", days, mins)) goto bad;
     static char conf[512];
@@ -1361,7 +1361,7 @@ static int write_boot_keep(const struct t_part *p)
         if (kfd >= 0) sys_close(kfd);
         return -1;
     }
-    u32 t = sys_time(), s = t > 252460800u ? t - 252460800u : 0;
+    u32 t = zlocal(sys_time()), s = t > 252460800u ? t - 252460800u : 0;
     zp_u32 date[3] = { s / 86400, s % 86400 / 60, s % 60 * 50 };
     int r = bk_write(&f, zs.size, kb_src, &zfd, ks.size, kb_src, &kfd, date, &why);
     sys_close(zfd);

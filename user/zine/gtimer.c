@@ -35,7 +35,7 @@ void gx_systime(u32 *tv)
 {
     u32 now = gx_now();
     if (!clock_set) {
-        u32 t = sys_time();
+        u32 t = zlocal(sys_time());         /* (AmigaOS's clock keeps local time: D128) */
         base_sec = t > 252460800u ? t - 252460800u : 0;     /* seconds since 1978-01-01 */
         base_tick = now;
         clock_set = 1;

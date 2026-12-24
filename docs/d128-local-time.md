@@ -35,7 +35,7 @@ The zone, first hit wins (the panel's order since D121, with `TZ` before it):
 
 ## 3. Size: what every tool pays
 
-zclock.c is 8 KB in a program, half of it the table of zone names. About 30 programs show a time. The ways weighed:
+zclock.c is 8 KB in a program, half of it the table of zone names. Dozens of programs show a time. The ways weighed:
 
 | Way | Each program | Against it |
 |---|---|---|
@@ -43,7 +43,7 @@ zclock.c is 8 KB in a program, half of it the table of zone names. About 30 prog
 | the rule worked out once, by login or Settings, in an environment variable or a file | ~1.5 KB | a stale copy: a shell started before the change, a file edited by hand; `date` and the panel then disagree |
 | the zone in the kernel (one system call) | ~0.2 KB | resident memory on every machine, users with their own zones, the kernel stays UTC (the decision) |
 | a loadable shared piece (ZLB1, D72) | ~0.3 KB | a library load for each `ls`, and a program that cannot start without it |
-| **the code small and linked, the names in a file** | ~2.5 KB, only the functions called | one more small file read, only for a zone given by name |
+| **the code small and linked, the names in a file** | ~4.5 KB (planned 2.5), only the functions called | one more small file read, only for a zone given by name |
 
 Chosen: the last. **`/lib/zones`** (package `base`, about 3 KB, text) holds the names and their rules, and is now the
 only copy: Settings' list, the calendar's TZIDs and Outlook's names come from it too, so zclock.c's programs shrink by the table. A
@@ -105,7 +105,7 @@ Dates are `u32` as `SYS_time`'s; before 1970 or past 2106 in local time is held 
 
 - **PC, tools/ztz-host-test.sh** (new): `user/ztz.c` against the PC's own zoneinfo (Python's zoneinfo) for Stockholm,
   New York, Kolkata, Lord Howe and UTC, hour by hour around every change from 2007 to 2037 and by a stride between, both ways, with
-  daylight saving auto, on and off; the lookup's order with real files; the C library's `tzset` fields against the same rule.
+  daylight saving auto, on and off; the lookup's order with real files; a change seen while it runs.
 - **FS-UAE, tools/localtime-test.sh** (new; check.sh `localtime-test`): the zone set to Stockholm: `date`, `date -u`, `TZ=`, `ls -l` and `stat` of a summer
   and a winter file, `touch` after `date -s`, a PFS3, an FFS and a FAT volume with stamps AmigaOS's tools wrote, the C library through Lua, the panel's clock;
   then the zone changed while programs run.
