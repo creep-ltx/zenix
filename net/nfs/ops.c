@@ -258,6 +258,20 @@ static void walk_move(struct op *op, struct walk *w, u16 to)
     w->cur = to;
 }
 
+/* the walk reads a symbolic link: 1 waiting for its READLINK, 0 op->err. The link is pinned until the answer, so
+ * its slot cannot go to another file meanwhile (the call is sent, and sent again, by the slot's handle) */
+static int walk_link(int o, int wi, u16 link, u32 rest)
+{
+    struct op *op = &N.ops[o];
+    if (op->w[wi].depth >= 8) { op->err = -ELOOP; return 0; }
+    int c = issue(o, P3_READLINK, link, PU_WREADLINK);
+    if (c < 0) return 0;
+    pin(op, link);
+    N.calls[c].walk = (u8)wi;
+    N.calls[c].count = rest;                     /* where the rest of the path starts */
+    return 1;
+}
+
 /* go on walking: 1 waiting for a call, 0 done (w->node pinned, or op->err) */
 static int walk_run(int o, int wi)
 {
@@ -305,14 +319,8 @@ static int walk_run(int o, int wi)
             return 1;
         }
         struct node *cn = &N.nodes[child];
-        if ((cn->flags & NF_ATTR) && cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW))) {
-            if (w->depth >= 8) { op->err = -ELOOP; return 0; }
-            int c = issue(o, P3_READLINK, (u16)child, PU_WREADLINK);
-            if (c < 0) return 0;
-            N.calls[c].walk = (u8)wi;
-            N.calls[c].count = (u32)q;           /* where the rest of the path starts */
-            return 1;
-        }
+        if ((cn->flags & NF_ATTR) && cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW)))
+            return walk_link(o, wi, (u16)child, q);
         if (last) { w->node = (u16)child; pin(op, w->node); w->pos = (u16)q; w->busy = 1; return 0; }
         walk_move(op, w, (u16)child);
         w->pos = (u16)q;
@@ -355,11 +363,9 @@ static int walk_reply(int o, struct call *c)
         int last = !w->buf[q];
         struct node *cn = &N.nodes[child];
         if (cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW))) {
-            /* the next turn finds it in the name cache and reads the link */
-            if (!acc_known(c->node, cred_key(op))) {  /* LOOKUP succeeded: searching was allowed */
-                struct node *d = nd(c->node);
-                if (d) { d->acc = AC_LOOKUP; d->acc_uid = cred_key(op); d->acc_uid_ok = 1; }
-            }
+            /* the link is read from here: the name cache does not keep every name (none over NC_NAME bytes), and a
+             * walk that looked the name up again would never end */
+            walk_link(o, c->walk, (u16)child, q);
             return 0;
         }
         if (last) { w->node = (u16)child; pin(op, w->node); w->pos = (u16)q; op->flags |= OPF_FRESH; w->busy = 1; return 0; }
@@ -369,6 +375,7 @@ static int walk_reply(int o, struct call *c)
     }
     /* PU_WREADLINK: the target, then the rest of the path */
     if (R->has_attr) node_attr(c->node, &R->attr);
+    unpin(op, c->node);
     if (R->err) { op->err = R->err; return -1; }
     u32 tl = R->count, rest = c->count;
     if ((op->flags & OPF_LINKS) && w->buf[0] == '/') {     /* D26: the kernel follows it: TEXT, -FS_LINKED */

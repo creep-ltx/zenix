@@ -478,6 +478,52 @@ def t_lost():
     sim.stop()
 
 
+def t_walk():
+    """the path walk and symbolic links (4.5; audit 2026-12-24 round 2, FS2-N06 and FS2-N08)"""
+    sim = new_sim()
+    sim.put_file("t.txt", b"target")
+    sim.mkdir("dir")
+    sim.put_file("dir/in.txt", b"inside")
+    long = "a-symbolic-link-with-a-name-over-27-bytes"
+    sim.symlink(long, "t.txt")
+    sim.symlink(long + "-dir", "dir")
+    sim.symlink("lnk", "t.txt")
+    sim.mkdir("many")
+    for i in range(150):
+        sim.put_file("many/f%03d" % i, b"%d" % i)
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    # a link whose name the name cache does not keep (over 27 bytes) is followed: last in the path, and in the middle
+    r = c.cmd("stat " + long, wait=15)
+    ok(res(r) == 0 and field(r, "size") == "6" and field(r, "mode") == "100644", "a link with a 41-byte name is followed: " + r)
+    r = c.cmd("stat %s-dir/in.txt" % long, wait=15)
+    ok(res(r) == 0 and field(r, "size") == "6", "and one in the middle of a path: " + r)
+    r = c.cmd("lstat " + long, wait=15)
+    ok(res(r) == 0 and field(r, "mode") == "120777", "lstat shows the link itself: " + r)
+    c.end()
+    sim.stop()
+    # a link's READLINK is out (its answer lost) while a big listing turns the whole handle table over: the link's
+    # slot stays the link's, and the call sent again reads the link, not the file that would have taken its slot
+    sim = new_sim()
+    sim.put_file("t.txt", b"target")
+    sim.symlink("lnk", "t.txt")
+    sim.mkdir("many")
+    for i in range(150):
+        sim.put_file("many/f%03d" % i, b"%d" % i)
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    sim.fault("drop", 1, proc=5)
+    r = c.cmd("bg stat lnk")
+    rid = r.split()[-1]
+    c.cmd("sleep 300")
+    c.cmd("ls many")
+    r = c.cmd("wait " + rid, wait=40)
+    ok(res(r) == 0, "a link read while the handle table turns over: its READLINK, sent again, still reads the link: " + r)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
 def put_get_with(fault, value=1, codes="t2", proc=None, large=False):
     t0 = time.time()
     sim = new_sim()
@@ -1027,7 +1073,7 @@ SCENARIOS = {
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,
-    "silly": t_silly, "inos": t_inos, "lost": t_lost,
+    "silly": t_silly, "inos": t_inos, "lost": t_lost, "walk": t_walk,
 }
 
 

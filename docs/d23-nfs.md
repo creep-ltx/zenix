@@ -339,7 +339,9 @@ verifier (`NFS3ERR_BAD_COOKIE`), the listing restarts from the start and skips t
 twice or missed, as on every NFS client; said. A position past the directory's end (it shrank under the listing) is
 answered as the end (audit 2026-12-24 round 2, FS2-N05: before, 200 calls to the NAS and then -EIO). `READDIRPLUS`'s attributes and handles fill the handle table and the name
 cache (sized together, so `ls -l` of a directory of up to 256 entries on the small profile needs no `LOOKUP` or
-`GETATTR` per file). **A name longer than 63 bytes** cannot be shown (`udirent.name[64]`, frozen): it is left out and the
+`GETATTR` per file). (The name cache keeps names of up to 27 bytes; longer ones are looked up each time. A symbolic
+link is read straight after its `LOOKUP`, pinned in the handle table until its `READLINK` is answered: audit 2026-12-24
+round 2, FS2-N06 and FS2-N08.) **A name longer than 63 bytes** cannot be shown (`udirent.name[64]`, frozen): it is left out and the
 log says so once per directory. The names after it are still listed: an answer that held only names left out is
 followed by the next one (audit 2026-12-24 round 2, FS2-N04: before, such an answer ended the listing, so a run of
 about fifteen long names hid every file after it); 200 answers without one entry to show end the request with -EIO
