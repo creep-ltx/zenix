@@ -40,6 +40,8 @@ done
 # the gate's own lists: every test named in tools/check.sh has its script (audit 2026-12-24 SYS-01: a name without one
 # stopped every full run after its build, unseen for weeks)
 lists=$(tools/check.sh --check-lists 2>&1) || bad "tools/check.sh's lists: $lists"
+# the tests' fixed sleeps do not grow (audit SYS-07; tools/sleep-check.sh)
+sl=$(tools/sleep-check.sh 2>&1) || { echo "$sl"; fail=1; }
 # no merge conflict markers left in any tracked text file (a conflicted merge was once committed and pushed, 2026-10-27)
 for f in $(lsfiles '*.md' '*.txt' '*.c' '*.h' '*.S' '*.sh' '*.py' Makefile); do
     /usr/bin/grep -qE '^(<<<<<<< |>>>>>>> )' "$f" && bad "$f: merge conflict markers"
