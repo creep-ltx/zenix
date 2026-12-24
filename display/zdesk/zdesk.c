@@ -471,6 +471,8 @@ static void event(const struct dpyev *e)
             break;
         }
         place_new(w, e);
+        dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);    /* (the focus first: shown in the active look at once, its
+                                                         * title bar not painted twice: desktop-18 of 2026-12-24) */
         dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         focus_win(w->id);
         break;

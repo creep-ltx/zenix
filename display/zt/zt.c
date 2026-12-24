@@ -1448,12 +1448,18 @@ struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, 
         return 0;
     }
     struct dpyinfo in;
+    int there = 1;
     if (dpy_info(z->id, &in) == 0) {
         z->w = (short)in.w;
         z->h = (short)in.h;
+        there = in.state & WST_SHOWN;
     }
     layout(z);
-    damage(z, 0, 0, z->w, z->h);
+    /* (audit 2026-12-24, desktop-18) under a window manager a new window is not on the screen yet: the manager
+     * places and shows it, and the server then asks for all of it (EV_EXPOSE). Drawing it now as well went nowhere
+     * and cost every program a whole pass of drawing at its start. */
+    if (there)
+        damage(z, 0, 0, z->w, z->h);
     z->next = wins;
     wins = z;
     return z;

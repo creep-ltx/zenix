@@ -390,6 +390,9 @@ static int wm_event(struct dpyev *e)
             return 1;
         }
         place_new(w, e);
+        /* (audit 2026-12-24, desktop-18) the focus first: the window then comes onto the screen in the active look.
+         * Shown first, its frame and shadow were painted inactive and painted again at once for the focus. */
+        dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);
         dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         focus_win(w->id);
         panel_draw();
