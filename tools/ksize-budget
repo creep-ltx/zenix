@@ -281,6 +281,10 @@ card      4000     96
 dbg       1200     24
 dbgmod    3700     20
 mmu      25850    360
-embed    51600      0
-TOTAL   254850
+# 2026-12-24 (the file-system audit's fixes, branch fixfs: FS-01 the checks of block and inode numbers against the
+# volume's own tables and read-only after damage, FS-06 the blocks held back in the cache, FS-08 long names, FS-09,
+# FS-04; all in the built-in ext2 server): embed 51,600 -> 54,600; vfs + 50 (FS-07, FS-04); kernel.bin 254,850 ->
+# 257,900; the RAM floppy's RAM disk 627 -> 624 KB for it (Makefile).
+embed    54600      0
+TOTAL   257900
 ROOM       800

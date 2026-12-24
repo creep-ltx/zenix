@@ -83,8 +83,9 @@ sleep 3
 send ln -s /ro/mpd /tmp/lmpd; svctest reg lp 0 /tmp/lmpd -port lp; svctest call lp 3; svctest rm lp\r
 sleep 6
 # a server's wrong FS_LINKED answers are refused: msgpingd -fslinked on /tmp/ml (an open with bits outside the table,
-# a read that never asks); a valid one with its path unchanged goes on at that text from /
-send mkdir /tmp/ml; svctest reg ml 0 /ro/mpd -port ml -fslinked; svctest mount ml /tmp/ml; cat /tmp/ml/x; /ro/sha256sum /tmp/ml/f; stat /tmp/ml/z; umount /tmp/ml; echo cml=$?; svctest rm ml; echo sml-$(echo done)\r
+# a read that never asks); a valid one with its path unchanged goes on at that text from /. Audit 2026-12-24 FS-04:
+# its FS_QUIT says its last save failed
+send mkdir /tmp/ml; svctest reg ml 0 /ro/mpd -port ml -fslinked; svctest mount ml /tmp/ml; cat /tmp/ml/x; /ro/sha256sum /tmp/ml/f; stat /tmp/ml/z; umount /tmp/ml; echo cml=$?; mount | grep -c /tmp/ml; echo cmm=$(mount | grep -c /tmp/ml); svctest rm ml; echo sml-$(echo done)\r
 wait sml-done 30
 # the cost of a link (FS-UAE, not hardware): 200 test -e through a directory link and directly, as root
 send echo lk-link; /ro/time sh -c 'for i in $(seq 200); do test -e /tmp/dl/f; done'; echo lk-direct; /ro/time sh -c 'for i in $(seq 200); do test -e /mnt/w/f; done'; echo lk-$(echo done)\r

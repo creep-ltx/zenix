@@ -2131,7 +2131,7 @@ int main(int argc, char **argv)
         if (quitting) {
             int e = readonly ? 0 : go_clean();
             if (e) dprintf(1, "ffsd: %s: could not save everything at umount\n", devname);
-            sys_reply(m, r);
+            sys_reply(m, e ? -EIO : r);                 /* (audit 2026-12-24 FS-04) umount says it too */
             struct umsg u;
             u.type = DISK_UNMOUNT; u.a[0] = (u32)dh;
             disk_call(dport, &u);

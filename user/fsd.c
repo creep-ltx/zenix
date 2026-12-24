@@ -163,17 +163,20 @@ static void quiet(void)                 /* between requests: clean again, if not
     else marked = 0;
 }
 
-static void last_words(void)            /* umount: what is still owed to the disk, then the clean mark */
+static int last_words(void)             /* umount: what is still owed to the disk, then the clean mark. 0, or -EIO: the
+                                         * last changes are not all on the disk (audit 2026-12-24 FS-04: umount says so) */
 {
+    int bad = 0;
     for (int i = 0; i < NOPEN; i++)     /* nothing is open at umount; deletions still waiting are done */
         if ((opens[i].count & ORPHAN) && !mark()) {     /* (only a writable volume has orphans) */
             opens[i].count = 0;
             norphans--;
             ext2_release(opens[i].ino);
         }
-    if (ext2_sync()) need = 1;          /* their bitmaps, and the counts (FS-06) */
-    disk_flush();
+    if (ext2_sync()) need = bad = 1;    /* their bitmaps, and the counts (FS-06) */
+    if (disk_flush() < 0) bad = 1;
     quiet();
+    return bad ? -EIO : 0;
 }
 
 static void fill_stat(const struct inode *in, struct ustat *st)
@@ -557,8 +560,8 @@ int main(int argc, char **argv)
     while ((int)m != -1) {
         int r = handle(m);
         if (quitting) {                                 /* umount: flush, mark clean, answer, then let go of the device */
-            last_words();
-            sys_reply(m, r);
+            int e = last_words();
+            sys_reply(m, e ? e : r);
             disk_unmount(fs_dev);
             return 0;
         }

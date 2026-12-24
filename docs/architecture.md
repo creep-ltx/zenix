@@ -1368,7 +1368,10 @@ sectors lie on the server's device, as runs from a given sector (`ext2_runs`, fr
 `0xFFFFFFFF`), so ZINE can read a big data file from the IDE drive while Zenix is paused; `zfsd` and the other servers
 answer -ENOSYS.
 A mounted filesystem's server is registered by `mount` (the mount table, below). It answers
-`FS_ROOT` (root inode, device and type names) and `FS_QUIT` (umount: sync, release the device, exit). `fsd` (ext2) is
+`FS_ROOT` (root inode, device and type names) and `FS_QUIT` (umount: sync, release the device, exit). `FS_QUIT`'s answer
+is the server's word on its last save (audit 2026-12-24 FS-04): below 0 and `umount(2)` answers -EIO after it has
+unmounted (umount(8): "unmounted, but its last changes could not be saved"); fsd, zfsd, fatd, ffsd and exfatd answer
+so, and zfsd says a failed commit of its timer once in the log and then only reads (`FS_HEALTH` 1). `fsd` (ext2) is
 built into the kernel image, and so is no other filesystem server: **`zfsd` (ZenixFS) is the file `/sbin/zfsd`** (DESIGN
 D19 step 1), on every full root image and in the base package; only the kernel for a ZenixFS root, `kernel-zfs.bin` (below),
 carries a second copy inside. **Which one serves the root** is boot's choice

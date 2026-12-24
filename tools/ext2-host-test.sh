@@ -333,6 +333,12 @@ grep -q "^ls -> .* $A1 " $T/out && grep -q "^ls -> .* $A2 " $T/out && grep -q '^
     check "FS-08: names of 72 and 96 bytes are listed as START~INODE (whole UTF-8 characters); that name and the full name open them; rename, rm and rmdir work; e2fsck clean" ok ||
     { check "FS-08: names over 63 bytes" bad; cat $T/out; echo "$A1 $A2"; }
 
+# ---- audit 2026-12-24 FS-04: umount learns that the last save failed (FS_QUIT's answer) ----
+cp $T/plain.img $T/q.img; printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncut 0\nquit\n' > $T/q.txt; fsd $T/q.img $T/q.txt $T/out
+grep -q '^quit -> -5' $T/out && check "FS-04: FS_QUIT answers -EIO when the counts held back could not be written" ok || { check "FS-04: FS_QUIT after a failed write" bad; cat $T/out; }
+cp $T/plain.img $T/q.img; printf 'mount\nopen /a wc\nwrite %%1 0 hello\nquit\n' > $T/q.txt; fsd $T/q.img $T/q.txt $T/out
+grep -q '^quit -> 0' $T/out && clean $T/q.img && dumpe2fs -h $T/q.img 2>/dev/null | grep -q '^Filesystem state: *clean' && check "FS-04: ... and 0 when everything is on the disk (the volume clean)" ok || { check "FS-04: FS_QUIT when all is well" bad; cat $T/out; }
+
 # ---- C1: removing fast symlinks frees nothing ----
 cp $T/rev0.img $T/sym.img
 free0=$(dumpe2fs -h $T/sym.img 2>/dev/null | awk '/^Free blocks/ {print $3}')

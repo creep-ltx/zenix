@@ -219,5 +219,17 @@ run $T/ln.img $T/ln.txt $T/out2
     check "FS-08 zfsd: names of 72 and 96 bytes are listed as START~INODE (whole UTF-8 characters); that name and the full name open them; rename, rm, rmdir work; fsck clean" ok ||
     { check "FS-08 zfsd: names over 63 bytes" bad; cat $T/out $T/out2; }
 
+# ---- audit 2026-12-24 FS-04: a commit that fails is said, by the server and to umount ----
+# (the disk refuses every write after "cut 0": the timer's commit loses the change; it was dropped without a word and
+# umount answered 0)
+"$TOOL" mkfs $T/fc.img 8 > /dev/null
+printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncut 0\ncommit\nhealth\nopen /b wc\numount\n' > $T/fc.txt; run $T/fc.img $T/fc.txt $T/out
+grep -q '^commit -> -5' $T/out && [ "$(grep -c 'saving failed' $T/out)" = 1 ] && grep -q '^health -> 1' $T/out && grep -q '^open -> -' $T/out && grep -q '^umount -> -5' $T/out &&
+    check "FS-04 zfsd: a failed commit is said once in the log, the volume then only reads (FS_HEALTH 1), umount answers -EIO" ok ||
+    { check "FS-04 zfsd: a failed commit" bad; cat $T/out; }
+printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncommit\nhealth\numount\n' > $T/fc.txt; run $T/fc.img $T/fc.txt $T/out
+grep -q '^commit -> 0' $T/out && grep -q '^health -> 0' $T/out && grep -q '^umount -> 0' $T/out && ! grep -q 'saving failed' $T/out &&
+    check "FS-04 zfsd: ... and a commit that works says nothing" ok || { check "FS-04 zfsd: a commit that works" bad; cat $T/out; }
+
 echo "zfsd-test: $pass passed, $fail failed"
 [ $fail = 0 ]

@@ -263,6 +263,29 @@ static void before_remove(uint32_t dir, const char *name, int len)
     if (i >= 0 && !opens[i].orphan && zenixfs_orphan_add(fs, ino) == 0) opens[i].orphan = 1;
 }
 
+/* Audit 2026-12-24 FS-04: a commit that fails loses every change since the one before, and each of those requests
+ * was answered "done". That was silent: the timer dropped the result, umount answered 0. Now it is said once in the
+ * kernel log, FS_SYNC and FS_QUIT answer -EIO (umount(8) says the last changes were not saved), and FS_HEALTH says the
+ * volume can only be read (the library refuses every change after a failed commit) */
+static int commit_failed;
+static int save_failed(int e)
+{
+    if (e && !commit_failed) {
+        commit_failed = 1;
+        dprintf(1, "zfsd: %s: saving failed (error %d): the changes since the last save are lost, and nothing more is written. Unmount it and run fsck.zenixfs\n", devname, e);
+    }
+    return e;
+}
+static void timed_commit(void)          /* the commit timer's */
+{
+    save_failed(zenixfs_sync(fs));
+    dirty = 0;
+}
+static int last_words(void)             /* umount's: 0, or the error of the last commit */
+{
+    return save_failed(zenixfs_unmount(fs));
+}
+
 static void touched(void)
 {
     if (!dirty) { dirty = 1; dirty_since = sys_ticks(); }
@@ -378,9 +401,9 @@ static int handle1(struct umsg *m)
         return 0;
     }
     case FS_SYNC:
-        r = zenixfs_sync(fs);
+        r = save_failed(zenixfs_sync(fs));
         dirty = 0;
-        return r < 0 ? r : 0;
+        return r < 0 ? -EIO : 0;
     case FS_CHMOD: {
         if ((r = namei(m->a[1], (const char *)m->a[0], 1, 0, &ino)) || (r = zenixfs_getattr(fs, ino, &in))) return r;
         if (!owner_only(&in)) return -EACCES;
@@ -428,7 +451,7 @@ static int handle1(struct umsg *m)
         return (int)ROOT;
     }
     case FS_HEALTH:
-        return zenixfs_is_readonly(fs) ? 1 : 0;
+        return zenixfs_is_readonly(fs) || commit_failed ? 1 : 0;
     case FS_QUIT:
         quitting = 1;
         return 0;
@@ -595,8 +618,8 @@ int main(int argc, char **argv)
     while ((int)m != -1) {
         int r = handle(m);
         if (quitting) {                                 /* umount: commit, answer, let go of the device */
-            zenixfs_unmount(fs);
-            sys_reply(m, r);
+            int e = last_words();
+            sys_reply(m, e ? -EIO : r);                 /* (FS-04) umount says it too */
             zdisk_close();
             return 0;
         }
@@ -610,8 +633,7 @@ int main(int argc, char **argv)
         if (age < COMMIT_TICKS)                         /* changes are waiting: the next request, or the commit time */
             m = (struct umsg *)sys3(32, (u32)port, 1 + COMMIT_TICKS - age, 0);     /* SYS_recv, waiting at most that long */
         if (!m) {                                       /* on time, also under a steady stream of requests */
-            zenixfs_sync(fs);
-            dirty = 0;
+            timed_commit();
             m = sys_recv(port, 1);
         }
     }

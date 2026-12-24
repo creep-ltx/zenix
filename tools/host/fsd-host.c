@@ -376,12 +376,17 @@ int main(void)
         else if (!strcmp(cmd, "quit")) {
             r = req(FS_QUIT, 0, 0, 0, 0);
 #ifndef ZFSD
-            if (quitting) last_words();                   /* (ext2) what fsd's main does at umount; a script that
-                                                           * ends without it ends as a power cut does */
+            if (quitting) { int e = last_words(); if (e) r = e; }   /* (ext2) what fsd's main does at umount, and its
+                                                           * answer; a script that ends without it ends as a power cut does */
 #endif
         }
 #ifdef ZFSD
         else if (!strcmp(cmd, "dirty")) { printf("dirty -> %d\n", dirty); continue; }   /* changes not yet committed */
+#if !defined(FATD) && !defined(FFSD) && !defined(PFS3D) && !defined(ISO9660D) && !defined(EXFATD)
+        else if (!strcmp(cmd, "commit")) { timed_commit(); r = commit_failed ? -5 : 0; }   /* (ZenixFS) the commit timer's */
+        else if (!strcmp(cmd, "health")) r = req(FS_HEALTH, 0, 0, 0, 0);
+        else if (!strcmp(cmd, "umount")) { r = req(FS_QUIT, 0, 0, 0, 0); if (!r && last_words()) r = -5; }   /* and what main does at it */
+#endif
 #if defined(FATD) || defined(FFSD) || defined(PFS3D) || defined(ISO9660D) || defined(EXFATD)
         else if (!strcmp(cmd, "commit")) r = sync_all();        /* the timer's commit */
         else if (!strcmp(cmd, "umount")) { r = req(FS_QUIT, 0, 0, 0, 0); if (!r) r = go_clean(); }

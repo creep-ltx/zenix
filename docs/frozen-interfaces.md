@@ -1185,3 +1185,4 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **`SYS_umount` and `FS_QUIT` (audit 2026-12-24 FS-04, branch fixfs):** `FS_QUIT`'s answer, which the kernel dropped, now means "0: my last save is on the disk; below 0: it is not"; `SYS_umount` then answers -EIO *after* it has unmounted. An older `umount` prints the error's text and ends with status 1 (the mount is gone either way); an older server answers 0 as before. Nothing else changed.
