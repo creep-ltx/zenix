@@ -18,6 +18,26 @@ int zp_where(char *out, unsigned max)
     return (unsigned)snprintf(out, max, "%s/default", p) < max ? 0 : -ENAMETOOLONG;
 }
 
+/* a folder of this user's own for temporary files, mode 700 (T:, RAM:, the install lock): /tmp/zine-UID, or
+ * $HOME/.zine/tmp when somebody else made that one first (audit 2026-12-24 ZINE-07). Looked at before its mode is set: a
+ * link there to something of the user's would have made that 700. 0, or -1: neither is the user's own */
+int zp_tmp(char *out, unsigned max)
+{
+    unsigned uid = (unsigned)sys_getuid();
+    const char *home = getenv("HOME");
+    for (int i = 0; i < 2; i++) {
+        struct ustat st;
+        if (i && !home)
+            break;
+        if ((unsigned)(i ? snprintf(out, max, "%s/.zine/tmp", home) : snprintf(out, max, "/tmp/zine-%u", uid)) >= max)
+            continue;
+        sys_mkdir(out);
+        if (sys_lstat(out, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR && st.uid == uid && sys_chmod(out, 0700) >= 0)
+            return 0;
+    }
+    return -1;
+}
+
 void zp_make(const char *prefix)
 {
     static const char *const sub[] = { "", "/SYS", "/SYS/C", "/SYS/S", "/SYS/L", "/SYS/Libs", "/SYS/Devs", "/SYS/Fonts",

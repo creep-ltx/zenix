@@ -560,11 +560,14 @@ static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /*
 static void detached(int sig)
 {
     (void)sig;
-    char f[48];
+    char f[320];
+    const char *home = getenv("HOME");
     u8 b = 0;
     u32 uid = (u32)sys_getuid();
     snprintf(f, sizeof f, "/tmp/zine-%u/detach.%d", uid, sys_getpid());
     struct ustat st;                    /* only the user's own plain file (no link) */
+    if (sys_lstat(f, &st) < 0 && home)  /* (T: elsewhere: zprefix.c zp_tmp) */
+        snprintf(f, sizeof f, "%s/.zine/tmp/detach.%d", home, sys_getpid());
     int fd = sys_lstat(f, &st) == 0 && (st.mode & S_IFMT) == S_IFREG && st.uid == uid ? sys_open(f, O_RDONLY) : -1;
     if (fd >= 0) {
         if (sys_read(fd, &b, 1) != 1)

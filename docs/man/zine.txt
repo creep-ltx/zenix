@@ -210,7 +210,8 @@ DESCRIPTION
     Zenix files through a prefix, ~/.zine/default ($ZINE_PREFIX names
     another), made at the first run: SYS: and C: S: L: LIBS: DEVS:
     FONTS: ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the
-    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID, Zenix: /.
+    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID
+    (~/.zine/tmp if that one is not the user's own), Zenix: /.
     The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
 
