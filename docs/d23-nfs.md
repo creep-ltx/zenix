@@ -16,7 +16,7 @@ Linux PC (*read* from its notes). Every size and time below is an *estimate* unl
 
 ## 1. What the owner gets, in plain words
 
-- `mount -t nfs nas:/volume1/zenix /nas` (or a line in `/etc/fstab`) and the NAS's folder is a directory of Zenix:
+- `mount -t nfs nas:/export/zenix /nas` (or a line in `/etc/fstab`) and the NAS's folder is a directory of Zenix:
   `ls`, `cp`, `less`, running a program or a script from it, `df`. Names with å, ä, ö work (both sides use UTF-8).
 - **On the Synology:** a shared folder with an NFS permission for the Amiga's address (section 8 says which settings).
   NFSv3 over TCP, as AmiNFSv3 proved on the same NAS.
@@ -130,7 +130,7 @@ a NAS that vanished while idle is found at the next request, by `timeo`.
   changed is still found. The options go as **one word of short codes** (`h`/`s` hard or soft, `tN` timeo in seconds,
   `rN` retrans, `o` read-only, `y` sync, `aN` actimeo, `l` lazy; defaults left out), so the text is `/sbin/nfscd nfs0 `
   (17 characters) plus HOST:/EXPORT and the codes: **HOST:/EXPORT may be 62 characters with no codes, about 55 with a
-  few** (`nas:/volume1/zenix` is 18; `192.168.100.200:/volume1/zenix` 30). `mount` computes the room left and refuses a
+  few** (`nas:/export/zenix` is 17; `192.168.1.200:/export/zenix` 27). `mount` computes the room left and refuses a
   longer one with "nas:/...: too long for the service table: at most N characters", never cut.
 - **The same export after a restart** (D11 4.3's idea, through D11's own saved table): at its first contact with the NAS
   nfscd keeps the export's **root handle and the root's fileid** in its saved table (`SVC_SAVE`: at most 64 + 8 bytes of
@@ -140,7 +140,7 @@ a NAS that vanished while idle is found at the next request, by `timeo`.
   root's, so it needs no check.
 - **Lazy, or checked:** a hand `mount` lets nfscd reach the NAS (up to 10 s) before it answers `FS_ROOT`, so a typo or
   a firewall is said at once; `mount` gets only an error number back, prints its text ("mount: nfs0: the NAS did not
-  answer (see dmesg)") and the details are nfscd's log lines ("nfs0: no answer from nas (192.168.1.20) on port 111: is
+  answer (see dmesg)") and the details are nfscd's log lines ("nfs0: no answer from nas (192.168.1.5) on port 111: is
   NFS on, is a firewall in the way?"). **`mount -a` adds the code `l` (lazy)**: nfscd answers `FS_ROOT` without the
   network and contacts the NAS at the first use (AmiNFSv3 connects lazily too). So init's `mount -a`, which runs before
   `ifup -a`, never waits for a NAS, a cable or a DHCP lease.
@@ -218,7 +218,7 @@ pins). Rules:
 | `FS_*` | NFS calls | Notes |
 |---|---|---|
 | `ROOT` | `MNT` (through `GETPORT`), `FSINFO`, `GETATTR` | lazy: none until the first use; fills `struct fsinfo` with `nfs0` and `nfs` |
-| `OPEN` | the path walk (`LOOKUP` per name not in the name cache), `GETATTR` (always: close-to-open, 6.1), `ACCESS` for the mode asked; `CREATE` `UNCHECKED`, or `EXCLUSIVE` with a verifier unique to that create for `O_EXCL`, then `SETATTR` of the mode (fsperm rule 7) and the times (RFC 1813: the verifier is kept in the times); `SETATTR` size 0 for `O_TRUNC` | symbolic links followed by nfscd (`READLINK`), at most 8 deep (fsd's limit), absolute targets from the export's root (as fsd resolves them from its volume's root: a NAS link to `/volume1/...` does not resolve, said in `mount`'s page); `..` never above the export's root; a name with a NUL or `/` from the NAS refused; a link target plus the rest of the path at most `FS_PATHMAX`. **D26 (built 2026-10-28):** a request with `UMSG_LINKS` and an absolute path follows no link: the first `READLINK`'s target gives the `FS_LINKED` answer (docs/d26-links-across-mounts.md 4: absolute targets from Zenix's `/`, as a Linux client resolves them), its TEXT written into the client's buffer only at the answer, never after a cancel or a kill; on a read-only mount (`o`) such a changing request is refused -EROFS only after its walk met no link. Without the bit, as above |
+| `OPEN` | the path walk (`LOOKUP` per name not in the name cache), `GETATTR` (always: close-to-open, 6.1), `ACCESS` for the mode asked; `CREATE` `UNCHECKED`, or `EXCLUSIVE` with a verifier unique to that create for `O_EXCL`, then `SETATTR` of the mode (fsperm rule 7) and the times (RFC 1813: the verifier is kept in the times); `SETATTR` size 0 for `O_TRUNC` | symbolic links followed by nfscd (`READLINK`), at most 8 deep (fsd's limit), absolute targets from the export's root (as fsd resolves them from its volume's root: a NAS link to `/export/...` does not resolve, said in `mount`'s page); `..` never above the export's root; a name with a NUL or `/` from the NAS refused; a link target plus the rest of the path at most `FS_PATHMAX`. **D26 (built 2026-10-28):** a request with `UMSG_LINKS` and an absolute path follows no link: the first `READLINK`'s target gives the `FS_LINKED` answer (docs/d26-links-across-mounts.md 4: absolute targets from Zenix's `/`, as a Linux client resolves them), its TEXT written into the client's buffer only at the answer, never after a cancel or a kill; on a read-only mount (`o`) such a changing request is refused -EROFS only after its walk met no link. Without the bit, as above |
 | `READ` | `READ` (rsize pieces) | from the data cache when valid (6.2) |
 | `WRITE` | `WRITE` `UNSTABLE` (or `FILE_SYNC` with `y`) | section 7 |
 | `STAT`, `LSTAT`, `FSTAT` | the walk, `GETATTR` (from the attribute cache while fresh) | `ustat` from `fattr3`, section 8; a size of 4 GB or more: -EFBIG |

@@ -11,6 +11,7 @@
 | [claims.md](claims.md) | The numbers in use or reserved: system calls, message types, ports, error numbers; claim one here before using it. |
 | [frozen-interfaces.md](frozen-interfaces.md) | What never changes meaning (system calls, structs, messages, file and config formats): read before changing an interface. |
 | [limits.md](limits.md) | What is missing, what is unmeasured, the hard numbers (limits), and the honest no-MMU limit. |
+| [budgets.md](budgets.md) | Every size budget in the tree (the kernel and its 38 parts, the C library's table, mail, irc, the calendar programs, the allocator's peaks, the floppies): measured, ceiling, room, and each one's history of raises; where the kernel's 49 KB since 2026-11-14 went and what could be given back; the proposal of a measured size that moves freely and a ceiling only the partner raises. |
 | [commands.md](commands.md) | The command index (every program, with a link to its manual page in `man/`, the pages `man` shows). |
 | [vs-amigaos.md](vs-amigaos.md) | Zenix next to AmigaOS: what is the same, what is different, what Zenix gives up and gains. |
 | [vs-unix-linux.md](vs-unix-linux.md) | Zenix next to Unix and Linux (and no-MMU Linux, Fuzix, Minix 3, QNX): where it behaves like a Unix and where it cannot. |
@@ -116,7 +117,7 @@
 | [network-serial.md](network-serial.md) | How to connect an Amiga (the stock A1200 too) to a Linux PC with a null-modem cable: SLIP, `zenix-slirp` on the PC, `/etc/network/interfaces`, `ifup`, `ping`; plain words. |
 | [card-package.md](card-package.md) | The owner's card package (DESIGN D15 step 6): the new Zenix onto the dual-boot card (the boot partition from AmigaOS, the root once from the PC with `tools/write-root.sh`, the "Zenix (previous)" line, a trial update and the way back) and the DoM image; built by `tools/mkcardpkg.sh`, whose `README.md` is this text. |
 | [weekend-2026-10-30.md](weekend-2026-10-30.md) | The owner's weekend of 2026-10-30/31 in one checklist: the card update, the serial cable (`cu`, SLIP), the Ethernet, ssh and telnet, the measurements (memory, the console's colours and scrolling, crypto, ssh, the disk check), the DoM on the stock A1200 and the 060, what to send back. |
-| [DESIGN.md](DESIGN.md) | The numbered design decisions D1-D13 and where each one stands. |
+| [DESIGN.md](DESIGN.md) | The index of every decision number (D1-D127: what it is, in one line, and the file that describes it), then the decisions D1-D65 and some later ones in a paragraph each. |
 | [d11-service-manager.md](d11-service-manager.md) | The full design note of DESIGN D11, the service manager (servers started on first use and started again when they die): approved; built: steps 0-5 (the core) merged, steps 6-9 (mounts, `/etc/svctab`, the servers' output in the kernel log) on branch d11; section 15 says where the code differs. |
 | [ROADMAP.md](ROADMAP.md) | Vision, principles and the phased plan. |
 | [audit-2026-10-22.md](audit-2026-10-22.md) | The audit of 2026-10-22: the work list of the hardening round (batches A-E), each item marked with its fix. |
@@ -173,12 +174,15 @@ takes slot 0 with `flock /tmp/zenix-emulator.lock COMMAND` and keeps one place i
 folder for FS-UAE's save states (a floppy's writes are kept there under the config's name, which runs share).
 
 **The gate: `make check`** (also `make test`, `tools/check.sh`). It builds every image once and keeps a copy, runs
-the host tests (seconds), then the emulator tests side by side, up to `ZENIX_EMU_SLOTS` (6) at once and the longest
+the host tests, then the emulator tests side by side, up to `ZENIX_EMU_SLOTS` (6) at once and the longest
 first (`svc-test` and `matrix` as three and two jobs, each with some of their parts), each with its own serial port,
 output directory and copy of the build directory (`ZENIX_BUILD`: the tests write to their disks, so none shares an
 image file), and prints a table in the order of the list (test, PASS/FAIL, time, details; the logs stay in
-`/tmp/zenix-check.*`, a failed test's images too). It fails if any test fails. A full run took 26 minutes on
-2026-10-26 (the tests' own times add up to 2 h 44 min). Every test script reads its build directory from
+`/tmp/zenix-check.*`, a failed test's images too). It fails if any test fails. How long it takes, as last measured (not
+a promise): the last full run on record took 238 minutes on 2026-11-17 (154 tests, 3 emulators at a time;
+[audit-2026-11-14-full.md](audit-2026-11-14-full.md)); the host tests alone (`tools/check.sh host`, 90 tests) took 59
+minutes on a busy PC on 2026-12-24, their own times adding up to 3,536 s (the audit of 2026-12-24). The 26 minutes
+of 2026-10-26 were for that day's much smaller suite. Every test script reads its build directory from
 `ZENIX_BUILD` (default `build/`) and its output directory from `ZENIX_OUT`, so it can run beside others.
 `tools/check.sh host` runs only the host tests, `tools/check.sh NAME...` only the named ones (e.g. `matrix users-test`).
 Not run by it: `stage0-68k-test` when the Python module `unicorn` is missing (shown as skipped).
@@ -370,7 +374,8 @@ OpenMUI from its own repository with the AmigaOS cross compiler into a cache (`t
 `ZENIX_OPENMUI_REPO` a git URL or a local clone, `ZENIX_AMIGAOS_CROSS` the compiler's prefix, `ZENIX_OPENMUI_CACHE`),
 as parts g and h do (part h also fetches ToDo and MUIMine); without them those parts say SKIP. The same script makes
 the optional package `openmui` in every `$BUILD/pkg/list` (the release's packages): without the compiler or OpenMUI's
-source the build says on one line that it is left out, and `ZENIX_OPENMUI=0` leaves it out on purpose. A single test
+source the build says on one line that it is left out (a release build, `RELEASE=1`, stops there instead: a
+release must not lose a package without a word), and `ZENIX_OPENMUI=0` leaves it out on purpose. A single test
 beside others: `ZENIX_SERIAL=/tmp/NAME ZENIX_BUILD=/tmp/NAME-build ZENIX_OUT=/tmp/NAME-out tools/users-test.sh` (its own
 serial port, a copy of `build/` and an output folder; without `ZENIX_BUILD` it uses `build/` of the tree, which only
 one test at a time may do). `make run` boots a window for a person, never for a test.

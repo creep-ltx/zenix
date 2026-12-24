@@ -55,7 +55,7 @@ struct nfs_req {                                 /* a Zenix request: the message
 
 struct nfs_conf {
     const char *dev;                             /* "nfs0": struct fsinfo's device, every log line's prefix */
-    const char *export_path;                     /* "/volume1/zenix": the export (the OS layer keeps the host) */
+    const char *export_path;                     /* "/export/zenix": the export (the OS layer keeps the host) */
     const char *codes;                           /* the option codes word of D23 4.1, or 0 for the defaults */
     int large;                                   /* the large profile (netd's rule, 9.2) */
     uint32_t cache_bytes;                        /* large profile: data cache + unsaved cap (an eighth of free fast
