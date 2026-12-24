@@ -63,9 +63,14 @@ static int session(const struct pw *p)
     setenv("PATH", "/bin", 1);
     sys_ttyctl(0, TTYC_OWNER, p->uid);  /* a pty (DESIGN D20 7.2): the user may open its terminal again (/dev/tty,
                                          * sudo's prompt); a console answers -ENOTTY, nothing to do */
-    sys_setgid(p->gid);
-    pw_initgroups("login", p);          /* its gid and every group listing it in /etc/group */
-    sys_setuid(p->uid);
+    /* its gid, every group listing it in /etc/group, its uid: all three, or no session (audit 2026-12-24 userland-09:
+     * none was checked, and after a failure the shell would have run as root) */
+    if (sys_setgid(p->gid) < 0 || pw_initgroups("login", p) < 0 || sys_setuid(p->uid) < 0 ||
+        (u32)sys_getuid() != p->uid || (u32)sys_geteuid() != p->uid || (u32)sys_getgid() != p->gid) {
+        wipe_pass();
+        dprintf(2, "login: %s: the session could not be given this user's rights: no session\n", p->name);
+        return 1;
+    }
     sys_chdir(p->home);
     const char *prog = program ? program : p->shell;
     /* -s PROGRAM may carry arguments, words split at spaces (dlogin's "/bin/sh /usr/lib/demo/session": the demo
