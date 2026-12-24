@@ -112,7 +112,10 @@ lost, each machine needs a new zenixboot and zpkg copied by hand.
 
 ## What was verified, and what was not
 
-- **Verified on the PC (2026-12-24, test keys):** the hand-over and every refusal in `tools/host/keyrot-test.sh`;
-  signing with a passphrase-protected key; the refusal of a readable key file.
-- **Not verified:** a real update across a key change in FS-UAE or on an Amiga; anything about hardware tokens
-  (no device here; prices and firmware numbers are from memory); `mkrepo.py keys` beyond its own checks.
+- **Verified on the PC (2026-12-24, test keys):** the hand-over and every refusal in `tools/host/keyrot-test.sh`
+  (115 checks passed, in a plain build: the PC was too busy that day for the build with the memory checkers, which
+  is still to be run); signing with a passphrase-protected key; the refusal of a readable key file; `mkrepo.py
+  keys` and `check` (9 checks in `tools/host/zpkg-test.sh`, the same plain build).
+- **Not verified:** a real update across a key change in FS-UAE or on an Amiga (the test for zpkg is written,
+  `tools/zpkg-emu-test.sh k`, and has never run; there is none yet for zenixboot); anything about hardware tokens
+  (no device here; prices and firmware numbers are from memory).

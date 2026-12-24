@@ -1085,8 +1085,10 @@ an estimate). The sizes are in the as-built lines below.
   `user/zpkg/index.c` (`keys N`); `boot/zenixboot.c` 0.3b2 (`Zenix/zenix-keys` read into memory allocated with the
   check's stack, walked on that stack; said on the screen). `zup` and the kernel are unchanged, byte for byte.
 - **Sizes (*measured*, test build):** `zpkg.zx` 126,900 -> 129,840 bytes (+2,940: 2,520 of code and text, the rest
-  relocations). zenixboot's code +810 bytes (47,592 -> 48,400 linked, before the buffer moved out of the file); its
-  key list buffer is allocated, not in the file. `zup.zx` 66,544 and `kernel.bin` 254,792: the same bytes.
+  relocations). zenixboot's code +810 bytes (47,592 -> 48,400 linked). **zenixboot's file is not measured in its
+  final form:** the one build made (57,284 -> 61,852 bytes) still had the key list's buffer in the file; it is now
+  allocated with the check's stack (the object's data is back to its old size, compiled alone), so about 58,100
+  bytes are expected. `zup.zx` 66,544 and `kernel.bin` 254,792: the same bytes.
 - **The stack in zenixboot** is *computed, not measured*: the walk adds about 430 bytes (128 of keys, 128 of the
   list being made, a SHA-256 state) above the 2,412 of the check, inside the 6,144 with its 512-byte guard; the
   guard is checked at run time as before. FS-UAE's figure is still to be read.
@@ -1094,6 +1096,8 @@ an estimate). The sizes are in the as-built lines below.
   `tools/mkrepo.py keys`, the list's `keys N`, a snapshot takes the file along, `check` follows the hand-overs and
   names what a retired key signed.
 - **Tests:** `tools/host/keyrot-test.sh` (`keyrot-host-test` in `tools/check.sh`): 115 checks, the machine built from
-  `zc_keys.c` and `zc_sig.c`; `tools/host/zpkg-test.sh` core (the `keys` line) and repo (mkrepo's side);
+  `zc_keys.c` and `zc_sig.c`; `tools/host/zpkg-test.sh` core (the `keys` line) and repo (mkrepo's side). All passed
+  on 2026-12-24 **in builds without the sanitizers** (the PC's load allowed no AddressSanitizer job that day): the
+  sanitizer runs, which the scripts do by themselves, are still owed.
   `tools/zpkg-emu-test.sh k` (zpkg itself in FS-UAE: written, **not run yet**). **Not tested at all yet:** zenixboot
   reading the file, and zpkg writing it to the boot partition (a `sysupdate-test` across a hand-over).
