@@ -48,6 +48,7 @@ def check(name, ok, detail=""):
 
 
 def sh(*a, **k):
+    k.setdefault("stdin", subprocess.DEVNULL)
     return subprocess.run(a, capture_output=True, text=True, errors="replace", **k)
 
 

@@ -766,7 +766,7 @@ def test_fuzz(rounds):
             print(f"fuzz: {rd} rounds, {crashes} crashes, {hangs} hangs", flush=True)
         if not rd % 50:                                    # audit 2026-12-24 FS-02: a busy PC is waited for; the run
             waited = 0                                     # used to stop here after one volume, and still pass
-            while os.getloadavg()[0] > 16:
+            while os.getloadavg()[0] > 16 and not os.environ.get("ZENIX_FUZZ_BUSY"):   # (set: one job, allowed on a busy PC)
                 if not waited % 300:
                     print(f"fuzz: load above 16 at round {rd}: waiting", flush=True)
                 time.sleep(10)

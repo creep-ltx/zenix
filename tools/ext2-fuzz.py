@@ -18,7 +18,8 @@ table's, a bitmap's or the inode table's block, another file's block, the first 
   fsd:   the server mounts the image and reads every file, lists, writes, removes, renames, links and truncates.
          A crash, a hang, and a changed superblock geometry or group table place are counted.
 
-One job at a time (memory and the PC's other work): it waits while the load is above 16. -k keeps the images
+One job at a time (memory and the PC's other work): it waits while the load is above 16 (not with --busy) or less
+than 6 GB of memory is available; a program under test may take 2 GB at most (hard_rss_limit_mb). -k keeps the images
 of every failure in the scratch folder ($TMPDIR). Exit 0 when nothing was counted."""
 import argparse
 import os
@@ -34,7 +35,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CF = "-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation".split()
 SAN = "-fsanitize=address,undefined -fno-omit-frame-pointer".split()
-ENV = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:allocator_may_return_null=1", UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+ENV = dict(os.environ, ASAN_OPTIONS="detect_leaks=0:allocator_may_return_null=1:hard_rss_limit_mb=2000", UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+
+
+def mem_gb():
+    for l in open("/proc/meminfo"):
+        if l.startswith("MemAvailable:"):
+            return int(l.split()[1]) // (1024 * 1024)
+    return 99
 
 FSD_SCRIPT = """mount
 ls /
@@ -88,7 +96,17 @@ quit
 
 
 def sh(*a, **k):
+    k.setdefault("stdin", subprocess.DEVNULL)         # (e2fsck asks on a terminal when it meets some damage, -n or not)
     return subprocess.run(a, capture_output=True, text=True, errors="replace", **k)
+
+
+def e2fsck(img):
+    """e2fsck -fn's count of things left to fix (it can take long, or for ever, on a badly made-up image: then None)"""
+    try:
+        r = sh("e2fsck", "-fn", img, timeout=20)
+    except subprocess.TimeoutExpired:
+        return None, ""
+    return (0 if r.returncode == 0 else max(1, sum(r.stdout.count(x) for x in ("? no", "ignored")))), r.stdout
 
 
 def build(T):
@@ -317,6 +335,7 @@ def main():
     ap.add_argument("-s", type=int, default=1)
     ap.add_argument("-t", default="both")
     ap.add_argument("-k", action="store_true")
+    ap.add_argument("--busy", action="store_true", help="do not wait for the load to fall (memory is still watched)")
     a = ap.parse_args()
     T = tempfile.mkdtemp(prefix="zext2fuzz.")
     keep = os.path.join(os.environ.get("TMPDIR", "/tmp"), "ext2-fuzz-failures")
@@ -343,17 +362,16 @@ def main():
     for rd in range(a.r):
         if not rd % 50:
             waited = 0
-            while os.getloadavg()[0] > 16:
+            while (os.getloadavg()[0] > 16 and not a.busy) or mem_gb() < 6:
                 if not waited % 600:
-                    print(f"load above 16 at round {rd}: waiting", flush=True)
+                    print(f"load above 16 or less than 6 GB of memory available at round {rd}: waiting", flush=True)
                 time.sleep(10)
                 waited += 10
         v = vols[rd % len(vols)]
         d, what = v.damage(r)
         if a.t in ("fsck", "both"):
             open(img, "wb").write(d)
-            before = sh("e2fsck", "-fn", img)
-            nb = sum(before.stdout.count(x) for x in ("? no", "ignored"))
+            nb, _ = e2fsck(img)
             t0 = time.time()
             try:
                 p = sh(os.path.join(T, "fsck"), "-n", "hd0", env=dict(ENV, HOSTDISK=img), timeout=30)
@@ -376,10 +394,9 @@ def main():
                 else:
                     if rc == 0:
                         n["fsck_fixed" if runs > 1 or "repair(s) made" in o else "fsck_clean"] += 1
-                        after = sh("e2fsck", "-fn", img)
-                        na = sum(after.stdout.count(x) for x in ("? no", "ignored"))
-                        if after.returncode and na > nb:
-                            fail("fsck_worse", rd, what + f" e2fsck {nb} -> {na}", after.stdout)
+                        na, aout = e2fsck(img)
+                        if nb is not None and na is not None and na > nb:
+                            fail("fsck_worse", rd, what + f" e2fsck {nb} -> {na}", aout)
                     elif rc == 4:
                         n["fsck_refused"] += 1
                     elif rc == 8:
