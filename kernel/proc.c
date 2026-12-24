@@ -567,30 +567,6 @@ static int fill_mem(const void *ctx, u8 *base, const struct zexe *h)
     zexe_relocate(base, rel, h->nreloc);
     return 0;
 }
-/* ... or straight from the file system: no buffer holding the whole file, so a spawn needs only the process's own
- * memory (plus the relocation table on the kernel heap: a few KB for most programs, never more than twice the image: at most one entry of 4 bytes for every 2 bytes of it) */
-static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
-{
-    const struct exec_src *x = ctx;
-    if (fs_exec_read(x, 0, base, h->image_size))
-        return -EIO;
-    u32 rsz = h->nreloc * 4;                    /* nreloc was checked against the file size: no wrap */
-    u32 *rel = kmalloc(rsz ? rsz : 4);
-    if (!rel)
-        return -ENOMEM;
-    if (rsz && fs_exec_read(x, h->reloc_off, rel, rsz)) {
-        kfree(rel);
-        return -EIO;
-    }
-    if (!zexe_relocs_ok(rel, h)) {
-        kfree(rel);
-        return -ENOEXEC;
-    }
-    zexe_relocate(base, rel, h->nreloc);
-    kfree(rel);
-    return 0;
-}
-
 /* D129 (docs/d129-process-memory.md 4): a program with a split record, its code part (the image's first ts bytes)
  * into the block CODE, the rest of the image into DATA. Every relocation must name a whole even word inside one of the
  * two parts; all are checked before the first is applied. The first sp->nrel_code point into the code part. */
@@ -605,26 +581,41 @@ static inline int img_ok(const struct img *m, u32 off, u32 image_size)   /* a wh
 {
     return off <= image_size - 4 && !(off & 1) && (off >= m->ts || off + 4 <= m->ts);
 }
-static int fill_split(const struct exec_src *x, const struct img *m, const struct zexe *h, const struct zspl *sp)
+/* The relocations are read RELBUF bytes at a time, each piece checked before it is applied (a bad one fails the spawn:
+ * the blocks, written only inside, are freed): never the whole table in one piece of kernel memory (audit 2026-12-24:
+ * zenith-web's is 132 KB, and on an 8 MB machine that piece, wanted for a moment with the program's own blocks taken
+ * already, was not there: "out of memory"). ts 0: the whole image in one block. */
+#define RELBUF 8192u
+static int fill_split(const struct exec_src *x, const struct img *m, const struct zexe *h, u32 nrel_code)
 {
-    u32 ts = m->ts, rsz = h->nreloc * 4;
-    if (fs_exec_read(x, 0, m->code, ts) || (h->image_size > ts && fs_exec_read(x, ts, img_at(m, ts), h->image_size - ts)))
+    u32 ts = m->ts, n = h->nreloc, k;
+    if ((ts && fs_exec_read(x, 0, m->code, ts)) ||
+        (h->image_size > ts && fs_exec_read(x, ts, img_at(m, ts), h->image_size - ts)))
         return -EIO;
     memset((void *)(m->dbias + (ts & ~15u)), 0, ts & 15);      /* (the bytes before the data part in its block) */
-    for (u32 i = 0; i < sizeof *h; i++)         /* the file changed since its header was read: never run a mix */
-        if (m->code[i] != ((const u8 *)h)[i])
+    for (u32 i = 0; i < sizeof *h / 4; i++)     /* the file changed since its header was read: never run a mix */
+        if (*img_at(m, i * 4) != ((const u32 *)h)[i])
             return -EIO;
-    u32 *rel = kmalloc(rsz ? rsz : 4);
-    if (!rel)
-        return -ENOMEM;
-    int r = rsz && fs_exec_read(x, h->reloc_off, rel, rsz) ? -EIO : 0;
-    for (u32 i = 0; !r && i < h->nreloc; i++)
-        if (!img_ok(m, rel[i], h->image_size))
-            r = -ENOEXEC;
-    for (u32 i = 0; !r && i < h->nreloc; i++)
-        *img_at(m, rel[i]) += i < sp->nrel_code ? (u32)m->code : m->dbias;
+    u32 *rel = kmalloc(n < RELBUF / 4 ? n * 4 + 4 : RELBUF);
+    int r = rel ? 0 : -ENOMEM;
+    for (u32 i = 0; !r && i < n; i += k) {
+        k = n - i < RELBUF / 4 ? n - i : RELBUF / 4;
+        if (fs_exec_read(x, h->reloc_off + i * 4, rel, k * 4))
+            r = -EIO;
+        for (u32 j = 0; !r && j < k; j++)
+            if (!img_ok(m, rel[j], h->image_size))
+                r = -ENOEXEC;
+        for (u32 j = 0; !r && j < k; j++)
+            *img_at(m, rel[j]) += i + j < nrel_code ? (u32)m->code : m->dbias;
+    }
     kfree(rel);
     return r;
+}
+/* a file loaded in one block (proc_load's mark of a program from a file) */
+static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
+{
+    struct img m = { 0, (u32)base, 0 };
+    return fill_split(ctx, &m, h, 0);
 }
 
 /* The ZEXE header comes from a file: every field is checked, with arithmetic that cannot wrap, before anything is
@@ -902,7 +893,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         /* Reading the image can block (messages to the filesystem server), and another process may spawn meanwhile:
          * so the process slot is chosen only afterwards, and nothing below blocks. */
         fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) :
-             ts ? fill_split(x, &m, h, &spl) : fill(fillctx, base, h);
+             ts ? fill_split(x, &m, h, spl.nrel_code) : fill(fillctx, base, h);
         if (!fr) {
             memset(base + (img - tsa), 0, span - (img - tsa));
             if (sb)

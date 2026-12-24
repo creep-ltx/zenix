@@ -76,6 +76,9 @@ A ZEXE or ZEXL file may end with 16 more bytes, directly after its relocation ta
   address keeps its alignment; at most 15 unused bytes at its start); the first `nrel_code` relocations get the code
   block's address added, the others the data block's minus that rounded address. Where a relocated word then points is the program's own business, as before. A ZEXL
   program's imports are patched the same way (place below `text_size`: in the code block).
+- The relocation table is read and applied 8 KB at a time (since the first run on the small machine, 2026-12-24: the
+  table of `zenith-web` is 132 KB, and read whole it was one more big piece, wanted at the moment when the program's own
+  three blocks had just taken the memory: the browser did not start on 8 MB although all its blocks fitted).
 - The start contract (frozen) is kept: the entry is the image's first byte (now the code block's), the stack
   pointer at entry points at `argc, argv` at the top of the stack, `a5` is 0 (ZEXE), the data part (ZEX2) or the
   library's data part (ZEXL: it follows the program's own data and bss, in the data block). No program may assume
