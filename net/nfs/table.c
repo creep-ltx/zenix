@@ -3,9 +3,10 @@
  * nfscd's core: the handle table and the inode numbers (DESIGN D23 4.4), the attribute and name caches (6.1), the
  * data cache (6.2) and the directory position tables (6.3).
  *
- * A file is its (fileid, handle bytes). Its number is the fileid's low 32 bits when that number is free or already
- * this file's, else a probe from a hash of the fileid with the top bit set; the export's root is always 2; 0 and 1
- * are never given. An entry stays while the kernel holds the inode (FS_OPEN against FS_CLOSE), while it has unsaved
+ * A file is its (fileid, handle bytes). Its number is the fileid's low 32 bits when that number is below 2^31 and free
+ * or already this file's, else a probe from a hash of the fileid in 0x40000000..0x7FFFFFFF; the export's root is
+ * always 2; 0 and 1 are never given, and no number has the top bit set (FS_OPEN and FS_CHDIR answer the number, and
+ * the kernel reads a negative answer as an error: audit 2026-12-24 round 2, FS2-N02). An entry stays while the kernel holds the inode (FS_OPEN against FS_CLOSE), while it has unsaved
  * data and while a request is pinned on it; otherwise it is a cache entry, dropped by a clock hand when the table is
  * full. Each slot has a generation, so a name cached for a file never finds another file in the same slot.
  */
@@ -98,12 +99,13 @@ static int same_fh(const struct node *p, const u8 *fh, u32 n) { return p->fhlen 
 static u32 ino_free(u64 fileid)
 {
     u32 c = (u32)fileid;
-    int k = c >= 3 ? ih_find(c) : -1;
+    int own = c >= 3 && c < 0x80000000u;         /* a number of its own: the low half, when an answer can carry it */
+    int k = own ? ih_find(c) : -1;
     if (k >= 0 && N.nodes[k].fileid == fileid && !held(&N.nodes[k])) { node_drop((u16)k); k = -1; }
     /* (the same fileid with another handle, only cached: the old handle is dropped, the number stays the file's) */
-    if (c >= 3 && k < 0) return c;
-    u32 h = hash32(fid32(fileid)) | 0x80000000u;
-    while (ih_find(h) >= 0) h = (h + 1) | 0x80000000u;
+    if (own && k < 0) return c;
+    u32 h = (hash32(fid32(fileid)) & 0x3FFFFFFFu) | 0x40000000u;
+    while (ih_find(h) >= 0) h = ((h + 1) & 0x3FFFFFFFu) | 0x40000000u;
     return h;
 }
 

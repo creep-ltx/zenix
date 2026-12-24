@@ -195,9 +195,12 @@ pins). Rules:
 
 1. **A file is its (fileid, handle bytes)**: a Linux server reuses inode numbers after a delete, so the same fileid with
    another handle is another file.
-2. **Its number is the fileid's low 32 bits** when that number is free in the table or already belongs to the same
-   file; else (a clash, or the old file of a reused fileid still held) a number from a probe that starts at a hash of
-   the fileid with the top bit set. So numbers are the same across nfscd's restarts in the normal case (`ls -i`,
+2. **Its number is the fileid's low 32 bits** when that number is below 2^31 and free in the table or already belongs
+   to the same file; else (a clash, the old file of a reused fileid still held, or a low half of 2^31 and more) a
+   number from a probe that starts at a hash of the fileid, in 0x40000000..0x7FFFFFFF. **No number has the top bit
+   set:** `FS_OPEN` and `FS_CHDIR` answer the number, and the kernel reads a negative answer as an error (audit
+   2026-12-24 round 2, FS2-N02: the probe's numbers had the top bit set, so such a file could not be opened and its
+   table entry was never given back). So numbers are the same across nfscd's restarts in the normal case (`ls -i`,
    `find`'s loop check, D13's key), and two files are never given one number at the same time.
 3. **The export's root** is always number 2 (the kernel keeps it across restarts, D11 5.4); a fileid whose low half is 2
    takes the probe's number instead. Numbers 0 and 1 are never given.

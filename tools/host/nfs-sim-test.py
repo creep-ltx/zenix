@@ -373,6 +373,45 @@ def t_bigdir():
     sim.stop()
 
 
+def t_inos():
+    """inode numbers the kernel can take: FS_OPEN and FS_CHDIR answer the number, and a negative answer is an error
+    there (a 32-bit long), so no number may have the top bit set (4.4; audit 2026-12-24 round 2, FS2-N02)"""
+    sim = new_sim()
+    sim.next_fileid = 0x80000010               # a low half of 2^31 and more
+    sim.put_file("high.txt", b"high")
+    sim.next_fileid = (5 << 32) | 2            # a low half of 2: the root's number, so the probe's
+    sim.put_file("two.txt", b"two")
+    sim.next_fileid = (1 << 32) | 5000         # the same low half twice, both held open: one takes the probe's
+    sim.put_file("c1.txt", b"one")
+    sim.next_fileid = (2 << 32) | 5000
+    sim.put_file("c2.txt", b"two")
+    sim.next_fileid = 0xFFFFFFF0
+    sim.mkdir("hdir")
+    sim.next_fileid = 7000
+    c = Client()
+    c.cmd("mount")
+    seen = {}
+    for name, text in (("high.txt", "high"), ("two.txt", "two"), ("c1.txt", "one"), ("c2.txt", "two")):
+        r = c.cmd("open %s r" % name)
+        ino = res(r) or 0
+        ok(2 < ino < 0x80000000 and field(r, "ino") == str(ino), "open %s answers a number below 2^31: %s" % (name, r))
+        ok(ino not in seen, "%s has a number of its own (%d, as %s)" % (name, ino, seen.get(ino)))
+        seen[ino] = name
+        r = c.cmd("read %d 0 10" % ino)
+        ok("text=" + text in r, "and the number reads %s: %s" % (name, r))
+    r = c.cmd("chdir hdir")
+    ok(2 < (res(r) or 0) < 0x80000000, "chdir answers a number below 2^31: " + r)
+    c.all = []
+    r = c.cmd("ls /")
+    inos = [int(l.split()[1]) for l in c.all if l.startswith("  ")]
+    ok(res(r) == 0 and len(inos) == 7 and all(0 < i < 0x80000000 for i in inos), "the listing's numbers too: %s %s" % (r, inos))
+    for ino in seen:
+        c.cmd("close %d" % ino)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
 def put_get_with(fault, value=1, codes="t2", proc=None, large=False):
     t0 = time.time()
     sim = new_sim()
@@ -922,7 +961,7 @@ SCENARIOS = {
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,
-    "silly": t_silly,
+    "silly": t_silly, "inos": t_inos,
 }
 
 
