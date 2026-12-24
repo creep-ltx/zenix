@@ -104,7 +104,15 @@ kernel file, still on the card, and one line in `config.txt`. Behaviour is compa
 - **Zenix must unlock it**: set bit 16 of `JITCTRL2` (`MOVEC` 0x1E0, read-modify-write), only when `HW_DT` says Emu68,
   before the probe. Without it `TC`'s E bit reads back 0, so AmigaOS never meets a half MMU.
 - `TC`, `URP`, the windows' and every `PFLUSH*` empty more than asked (global pages too).
-- Left: section 6 (Zenix's side), the A1200, the speed.
+- The MMU build runs AmigaOS and Zenix 0.2.151 on the partner's A1200 with the MMU locked, as before (2026-12-24).
+- **Zenix's side, first part** (`kernel/mmu.c`, before fixkern's merge): under `HW_DT` `mmu_setup` goes on; `mmu_emu68`
+  unlocks right before the probe and locks again if the probe or a later step fails, and at a reset
+  (`mmu_before_reset_`). Section 6 item 3 turned out not to be a refusal: the fast RAM's block is 0 to 2 GB there. The
+  Pi's devices lie above it, so under Emu68 the kernel's two windows are the two halves of the address space.
+- The register routines and the probe, taken from `kernel/mmu.c` and run in Emu68 under QEMU: 3 (passed) with the MMU,
+  0 with an Emu68 that has none, which is then left as it was.
+- Left: rebase on main after fixkern, `mmu-test` on the emulators' 040 and 060, then the A1200: `genet` and `usbd`
+  confined, the speed. An Emu68 build with the cache-instruction fix (after 3591abc) goes with it.
 
 ## 8. Approval
 
