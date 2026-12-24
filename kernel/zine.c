@@ -183,9 +183,10 @@ static long go(const struct uzine_go *g)
      * after the program gave the machine back. Not equal: nothing is written (every other process's file requests
      * are still held, the disks were synced before), the reason kept for the next boot's log, a reset. About 0.35
      * microseconds a byte on a 14 MHz 68020 (estimate): a second for 3 MB in use, before and after. */
-    u32 zs = mem_sum_used((u32)current->pid);
+    /* (this process's table of regions is a block of its own since D129 and so not in the sum: summed by itself) */
+    u32 zs = mem_sum_used((u32)current->pid) + seg_sum((u32)current->reg, current->nreg * (u32)sizeof(struct preg));
     long r = zine_enter(g->blob, &a);
-    int zbad = mem_sum_used((u32)current->pid) != zs;
+    int zbad = mem_sum_used((u32)current->pid) + seg_sum((u32)current->reg, current->nreg * (u32)sizeof(struct preg)) != zs;
     if (zbad)
         kprintf("zine: Zenix's memory was changed while the Amiga program had the machine: nothing is written, restarting\n");
     fpu_resumed();                      /* D105 5.4: what the session left in the FPU goes */
