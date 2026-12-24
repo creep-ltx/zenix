@@ -621,7 +621,10 @@ void syscall_c(u32 *rb)
         break;
     case SYS_input:
         if (UOKW(a1, 16)) {
-            input_read((s32 *)a1);
+            if (!current->uid || (tty_of(current) == con_cur && tty_in_fg(con_cur, current)))
+                input_read((s32 *)a1);
+            else                        /* (CON-10: reading takes the movement: the shown console's foreground's) */
+                memset((void *)a1, 0, 16);
             r = 0;
         }
         break;

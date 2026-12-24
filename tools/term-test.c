@@ -140,6 +140,7 @@ struct proc *procs = proc_table;
 int nproc = NPROC_MAX;
 void ready(struct proc *p) { (void)p; }
 void ev_post(struct proc *p, u32 bits) { (void)p; (void)bits; }
+int tty_ready(int i) { (void)i; return 1; }
 static int kmalloc_fail, kmallocs;    /* D28: the next allocations fail (the high plane, the pool, CON_UFONT) */
 void *kmalloc(u32 n) { kmallocs++; return kmalloc_fail ? 0 : malloc(n); }
 static u32 tt_fast = 1;               /* audit OS-4: the machine's fast RAM (0: 100 lines of scrollback) */
@@ -611,6 +612,15 @@ static void d28(void)
     }
     EXPECT_TRUE(fuzz_ok, "300000 random pieces of UTF-8, bad bytes, edits, font and mode changes: the screen shows the grid, no tail without its lead");
     term_release(50);
+}
+
+static void resize(int rows, int cols)
+{
+    if (term_regrid(rows, cols) < 0) { printf("regrid nomem\n"); exit(1); }
+    trows = rows; tcols = cols;
+    term_regrid(0, 0);
+    gfx_clear_text(7);
+    term_redraw();
 }
 
 int main(void)
@@ -1111,6 +1121,24 @@ int main(void)
       EXPECT_TRUE(r1 == 0 && r2 == 0 && !cf_index && !before && after && !(con_want & 1),
                   "CONUF_LAZY: nothing asked for Latin-1, init asked once at the first box character (audit OS-5)");
     }
+
+    /* audit 2026-12-24, second round: the consoles on a card (up to 128 x 100), what a session leaves, unknown modes */
+    resize(96, 128); out("\033[96;128H"); injected[0] = 0; out("\033[6n");
+    EXPECT_TRUE(!strcmp(injected, "\033[96;128R"), "CON-04: the cursor report with three digits");
+    resize(100, 128); out("\033[100;1H"); injected[0] = 0; out("\033[6n");
+    EXPECT_TRUE(!strcmp(injected, "\033[100;1R"), "... and in the row");
+    resize(32, 80); reset();
+    for (int i = 0; i < 60; i++) out("a line of the user before\n");
+    int hn = wsp[1]->hn; out("\033[2J"); int hn2 = wsp[1]->hn;
+    term_scroll_view(9);
+    EXPECT_TRUE(!strncmp(row(0), "a line of the user before", 25) && scr_ch[0][25] == ' ', "CON-07: a scrollback line drawn as a run");
+    term_scroll_view(-9); out("\033[3J");
+    EXPECT_TRUE(hn > 20 && hn2 == hn && !wsp[1]->hn, "CON-03: ESC[2J keeps the scrollback, ESC[3J drops it");
+    for (int i = 0; i < 60; i++) out("a line of the user before\n");
+    term_hangup(1);
+    EXPECT_TRUE(!wsp[1]->hn && only(""), "... and so does the console's hang-up, the screen cleared");
+    reset(); out("aaa\nbbb\nccc\033[2;2H\033[5J\033[7K");
+    EXPECT_TRUE(!strncmp(row(0), "aaa", 3) && !strncmp(row(1), "bbb", 3), "CON-09: unknown erase modes erase nothing");
 
     if (bad) { printf("term-test: %d FAILED\n", bad); return 1; }
     printf("term-test: all passed\n");

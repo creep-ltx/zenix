@@ -487,34 +487,47 @@ pushed:
         t->hn++;
 }
 
-static void show_back(struct term *t)
+/* cells x0 to x1 - 1 of a row in runs (CON-07: cell by cell cost about four times the writes), blank ends left out: the
+ * screen was cleared */
+KCOLD static void back_cells(int r, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co)
 {
+    while (x0 < x1 && ch[x0] == ' ' && !at[x0] && co[x0] == CO_DEF)
+        x0++;
+    while (x0 < x1 && ch[x1 - 1] == ' ' && !at[x1 - 1] && co[x1 - 1] == CO_DEF)
+        x1--;
+    if (x0 < x1)
+        gfx_cells(r, x0, x1, ch + x0, at + x0, co + x0);
+}
+
+/* the value of cell x of a scrollback line (l, its high bytes hr) or, with y not negative, of grid row y (0 outside) */
+KCOLD static u32 back_v(struct term *t, int y, const u8 *l, const u8 *hr, int x)
+{
+    return (u32)x >= (u32)WCOLS ? 0 : y >= 0 ? cellv(t, RX(t, y) + (u32)x) : hr[x] ? (u32)hr[x] << 8 | l[x] : 0;
+}
+
+KCOLD static void show_back(struct term *t)
+{
+    u8 no[COLS_MAX];                                    /* the scrollback's lines have no attributes */
+    memset(no, 0, sizeof no);
     flush(t);
     gfx_clear_text(CO_DEF);
     for (int r = 0; r < trows; r++) {
-        int k = t->hn - t->back + r;                    /* in the composite (scrollback then grid), 0 the oldest */
-        if (k >= t->hn) {
-            int y = k - t->hn;
-            for (int x = 0; x < WCOLS; x++) {
-                u32 o = RX(t, y) + (u32)x;
-                if (ROW(t, at, y)[x] & A_HI)                 /* D28: a cell above 0xFF, drawn at display row r */
-                    udraw(r, x, cellv(t, o), x ? cellv(t, o - 1) : 0, x < WCOLS - 1 ? cellv(t, o + 1) : 0, ROW(t, at, y)[x],
-                          ROW(t, co, y)[x], eight(t));
-                else if (ROW(t, ch, y)[x] != ' ' || ROW(t, at, y)[x] || ROW(t, co, y)[x] != CO_DEF)
-                    gfx_cell(r, x, ROW(t, ch, y)[x], ROW(t, at, y)[x], ROW(t, co, y)[x]);
-            }
-            continue;
+        int k = t->hn - t->back + r, y = k - t->hn;     /* in the composite (scrollback then grid), 0 the oldest */
+        const u8 *l, *c, *at = no, *hr = 0;
+        if (y >= 0)
+            l = ROW(t, ch, y), c = ROW(t, co, y), at = ROW(t, at, y);
+        else {
+            int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
+            l = HIST(t, h), c = HIST(t, hlines + h), hr = hrow(t->hp, h);
         }
-        int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
-        const u8 *l = HIST(t, h), *c = HIST(t, hlines + h), *hr = hrow(t->hp, h);
-        for (int x = 0; x < WCOLS; x++) {
-            if (hr && hr[x]) {                          /* D28: a high cell (its row byte is never 0) */
-                u32 v = (u32)hr[x] << 8 | l[x];
-                u32 pv = x && hr[x - 1] ? (u32)hr[x - 1] << 8 | l[x - 1] : 0;
-                u32 nv = x < WCOLS - 1 && hr[x + 1] ? (u32)hr[x + 1] << 8 | l[x + 1] : 0;
-                udraw(r, x, v, pv, nv, 0, c[x], eight(t));
-            } else if (l[x] != ' ' || c[x] != CO_DEF)
-                gfx_cell(r, x, l[x], 0, c[x]);
+        for (int x = 0, a = 0;; x++) {                  /* runs of byte cells; a high cell (D28) by itself */
+            if (x < WCOLS && !(hr ? hr[x] : at[x] & A_HI))
+                continue;
+            back_cells(r, a, x, l, at, c);
+            a = x + 1;
+            if (x >= WCOLS)
+                break;
+            udraw(r, x, back_v(t, y, l, hr, x), back_v(t, y, l, hr, x - 1), back_v(t, y, l, hr, x + 1), at[x], c[x], eight(t));
         }
     }
 }
@@ -820,6 +833,8 @@ static void clear_cells(struct term *t, int vis, int y, int x0, int x1)       /*
 static void erase_screen(struct term *t, int vis, int mode)
 {
     if (mode == 2 || mode == 3) {
+        if (mode == 3)
+            hist_drop(t);                               /* (CON-03: ESC[3J, as Linux and xterm: the scrollback too) */
         blank_rows(t, 0, trows);
         if (vis)
             whole(0, trows);

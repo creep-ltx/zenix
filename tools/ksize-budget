@@ -275,11 +275,11 @@ a3000     2400    100
 blk        460     16
 rtc       2400     12
 proc     19450    504
-syscall   8150      0
+syscall   8300      0
 vfs      12400   1600
 tty       6500    100
 gfx      10000   2450
-term     15850    460
+term     16000    460
 confont   3100     32
 kbd       4300    450
 ipc       5150   2350
@@ -297,7 +297,7 @@ gcon      5450     17
 chips     7000     80
 card      4000     96
 dbg       1300     24
-dbgmod    3700     20
+dbgmod    3750     20
 mmu      25950    360
 embed    52000      0
 TOTAL   264300

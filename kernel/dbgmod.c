@@ -56,6 +56,8 @@ static struct dbg *mine(int pid)
 
 static struct dbg *dbg_new(void)
 {
+    if (current->uid && ndbg >= NDBG - 1)       /* CON-13 (FA-41): the last one is root's */
+        return 0;
     for (int i = 0; i < NDBG; i++)
         if (!dbgs[i]) {
             struct dbg *d = kmalloc(sizeof *d);

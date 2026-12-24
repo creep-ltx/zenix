@@ -923,7 +923,8 @@ long vfs_fstat(struct file *f, struct ustat *st, u32 n)
     if (f->type == FT_TTY || f->type == FT_NULL || f->type == FT_ZERO || f->type == FT_SERIAL || f->type == FT_KLOG ||
         f->type == FT_RANDOM || f->type == FT_PTM) {
         memset(st, 0, sizeof *st);
-        st->mode = 020666;
+        st->mode = 020000 | (f->type == FT_KLOG ? 0200 : f->type == FT_SERIAL ? 0600 : f->type == FT_TTY ? 0620 : 0666);
+                                            /* (CON-12: who may open it, open_device) */
         st->links = 1;
         if (f->type == FT_TTY)
             st->ino = f->off;               /* a console's number (1..NCONS), a pty slave's tty number (PTY_FIRST + N,
