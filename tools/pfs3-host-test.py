@@ -372,6 +372,22 @@ def test_refuse():
         else:
             check("a read error in the middle of a file: the bytes before it, then an I/O error",
                   rc == 0 and ls[2].startswith("read -> 2048") and ls[3].endswith("-5") and ls[4].startswith("read -> 1048") and "size 4096" in ls[5], o[:300] + o[-300:])
+    # FS2-P03: a file's entry that carries a directory's anode: one number would be an open file and a directory at once
+    v = Volume(16384)
+    v.add_file("Dir/x", b"x\n")
+    v.add_file("twin", b"t\n")
+    v.add_file("fine", b"f\n")
+    v.add_file("empty", b"")
+    d = bytearray(v.image())
+    rb = next(b for b in sorted(v.blocks) if d[b * 512:b * 512 + 2] == b"DB" and g_name(d, b) == b"Dir")
+    o = 20 + d[rb * 512 + 20]
+    twin_ok = d[rb * 512 + o + 18:rb * 512 + o + 22] == b"twin"
+    d[rb * 512 + o + 2:rb * 512 + o + 6] = d[rb * 512 + 20 + 2:rb * 512 + 20 + 6]
+    open(good, "wb").write(d)
+    rc, o = run(good, "mount\nopen /twin r\nopen /Dir r\nclose %2\nread %1 0 10\nopen /fine r\nread %2 0 10\nopen /empty r\nread %3 0 10\nls /Dir\n")
+    ls = lines(o)
+    check("FS2-P03: a file entry with a directory's anode is an I/O error at open; the directory, other files and an empty file are not",
+          twin_ok and rc == 0 and ls[1] == "open -> -5" and int(ls[2].split()[-1]) > 0 and "read -> 2 f" in o and "read -> 0" in o and "ls -> x (1, 0)" in o, o)
     # reformatted with smaller blocks: an older volume's root further on must not win over the new one
     big = Volume(16384, bs=4096, rb=4096, super_=True, name="Gammal")
     big.add_file("gammal.txt", b"old\n")

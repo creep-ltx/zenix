@@ -21,7 +21,8 @@ DESCRIPTION
 
     A damaged volume answers errors, never a crash: a file whose chain
     of anodes loops or leaves the volume answers an I/O error when a
-    read gets there; a listing goes on past a damaged directory block
+    read gets there, a file that is a directory by its number at open;
+    a listing goes on past a damaged directory block
     and answers an I/O error at its end. A sector the disk cannot read
     ends a read just before its block; the next read answers an I/O
     error. A listing sought (lseek) to a place where no entry starts

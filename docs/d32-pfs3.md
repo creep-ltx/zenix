@@ -52,6 +52,7 @@ The purpose: Zenix can read the owner's real AmigaOS, which lives on PFS3. The n
     the mark kept with the open file: a loop answers `EIO` however many reads it takes. A listing goes on past a damaged block and
     answers `EIO` at its end; a name not found, with a damaged block on the way, is `EIO`, not `ENOENT`. A directory whose *first* block is damaged is `EIO` at open and `cd`: that block is what says it is a directory. At most 40 soft links are
     followed in one request. Damage may fail a request, never crash or hang (`pfs3-host-test`, ASAN + UBSAN).
+    A file's entry whose anode is a directory's is `EIO` at open (one number would be an open file and a directory; audit 2026-12-24 FS2-P03).
     **The disk answering an error** (a bad sector) is told apart from an end: in a directory as a damaged block; in a file's data the
     answer is every byte before the bad block (the run is read again block by block), then `EIO` (audit 2026-12-24 FS2-P02).
 13. **A listing's place** is a number a program can set (`lseek` on a directory): the block of the directory and the byte in it. A

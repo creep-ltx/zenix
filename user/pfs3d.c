@@ -497,7 +497,7 @@ static int phys_read(struct ofile *o, u32 p, u8 *buf, u32 n)
             if (cnt > run) cnt = run;
             if (dread(b, cnt, buf + done)) {
                 /* (audit 2026-12-24 FS2-P02) an error somewhere in these blocks: one at a time from here, so the answer is
-                 * every byte before the bad block, not none of a request that may be 128 KB */
+                 * every byte before the bad block, not none of a large request */
                 if (cnt == 1) return done ? (int)done : -EIO;
                 one = 1;
                 continue;
@@ -709,6 +709,9 @@ static int do_open(struct umsg *m)
     if (!fsp_access(cuid, cgid, cng, cgs, S_IFREG | file_mode(n.prot), m_uid, m_gid, fsp_open_want(flags))) return -EACCES;
     if (flags & (O_WRONLY | O_RDWR | O_TRUNC)) return -EROFS;
     if (n.big) return -EFBIG;
+    if (!ino_dir(n.real)) return -EIO;                /* (audit 2026-12-24 FS2-P03) an entry says file; its anode is a directory's:
+                                                       * one number would be an open file and a directory, and closing the
+                                                       * directory would close the file (no disk read: a file's block is no reserved one) */
     if ((r = slot_new(&n))) return r;
     fill_node(&n, st);
     return (int)n.real;
