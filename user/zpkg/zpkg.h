@@ -72,6 +72,7 @@ struct zp_index {
     const char *channel;
     const char *snapshot;           /* "snapshot NAME" (D22 amendment 1): the snapshot this list is; 0 a channel's list */
     zp_u32 serial, date, expires;
+    zp_u32 keys;                    /* "keys N" (DESIGN D21 amendment 1): the records of CHANNEL/keys; 0: no such line */
     struct zp_system sys;
     struct zp_system sysz;          /* "systemz" (DESIGN D34): the same system with the kernel for a ZenixFS root; file 0 if the list has none */
     int npkg;

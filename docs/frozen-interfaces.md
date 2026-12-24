@@ -1191,3 +1191,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   is refused by an older library through its slot count (kernel/proc.c). libz's `zcrc32s`, `zb64enc`, `zb64dec`,
   `zb64val` and `zu8cp` (user/zenc.c) and user/usys.h's `sys_concard`, `sys_conkeymap`, `sys_machine` are source
   interfaces only (linked into each program, or inline): no program binds to them.
+- **D21 amendment 1 (the key list, audit SYS-03, branch fixsys-key, 2026-12-24):** the key list file (1-16 records of
+  220 bytes: `ZKL1`, format 1, the number of keys 1-4, two zero bytes, the record's number from 1 big-endian, four 32-byte
+  key slots with the unused ones zero, then a `.sig` of D21 6.2 with the label `Zenix key list v1` over SHA-256 of the
+  first 140 bytes, made by the first key of the list before it) and its rules (only the first key hands over; a record
+  replaces the whole list; records the built-in first key did not sign are passed over until the first that applies;
+  a file that does not verify means the built-in keys); its places `CHANNEL/keys` in a repository, `/var/lib/zpkg/keys`
+  and `Zenix/zenix-keys` on the boot partition (written by zpkg before an update's `.sig`); `zpkgindex`'s header line
+  `keys N` (an older zpkg ignores it: growth); zpkg's option `--keys FILE`; the order of the built-in keys (the first
+  one hands over: the lowest-numbered `tools/keys/zenix-release-*.pub`).
