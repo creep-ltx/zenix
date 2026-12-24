@@ -121,7 +121,7 @@ A ZEXE or ZEXL file may end with 16 more bytes, directly after its relocation ta
 - A program must work on a kernel with the old limit (packages are installed live on the running system, D76), so
   the allocator asks: `SYS_memalloc(0, MEMA_NREG)` answers the limit on this kernel and 0 on every older one (a size
   of 0 was always answered with 0). That is one new flag value in a frozen call: `MEMA_NREG` 0x100 is claimed in
-  docs/claims.md and docs/frozen-interfaces.md, and `ZENIX_ABI` goes from 5 to 6 because `tools/abi.py` asks for it whenever
+  docs/claims.md and docs/frozen-interfaces.md, and `ZENIX_ABI` goes from 5 to 7 (6 is the local-time branch's, released first) because `tools/abi.py` asks for it whenever
   those headers change (so the packages of the release that carries this wait for its system once, as D76 says; the
   programs themselves would run on the old kernel).
 - With the old limit the allocator behaves as before. With the new one: a chunk grows by 1.41 a chunk up to 256 KB and

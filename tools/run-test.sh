@@ -63,7 +63,8 @@ while :; do
     done
     sleep 2
 done
-while awk '{ exit !($1 > 16) }' /proc/loadavg; do sleep 30; done       # the machine is busy: wait, holding the slot
+# (ZENIX_LOAD_MAX: another limit than 16, for a run the machine's owner allowed on a busy day)
+while awk -v m="${ZENIX_LOAD_MAX:-16}" '{ exit !($1 > m) }' /proc/loadavg; do sleep 30; done    # the machine is busy: wait, holding the slot
 
 # ZENIX_NOTAP=1: the caller has put something else on the serial port already (tools/slip-test.sh: zenix-slirp, whose
 # log holds the console's bytes); the run ends at the timeout or when the caller leaves <serial port>.stop
