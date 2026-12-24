@@ -1034,6 +1034,7 @@ static void got_scan(void)
         for (i = 1; i < o->nsec; i++) {
             struct sec *s = &o->sec[i];
             u32 k;
+            int first = 1;
             if (!s->keep || !(s->flags & SHF_ALLOC))
                 continue;
             for (k = 0; k < s->nrel; k++) {
@@ -1041,10 +1042,15 @@ static void got_scan(void)
                 struct gent *e, key;
                 if (!got_type(t))
                     continue;
-                /* ld looks both tables up with INSERT for every relocation, and libiberty grows a table on such a
-                 * lookup even when the entry is there: the same here, or the order differs */
-                {
+                /* ld looks the entries' table up with INSERT for every relocation, and the objects' table once a
+                 * section (elf_m68k_check_relocs keeps the object's table in a local from its first table
+                 * relocation on); libiberty grows a table on such a lookup even when the entry is there: the same
+                 * here, or the order differs. (Looked up for every relocation, the objects' table grew one step
+                 * too early when the last object with table entries has them in one section only, and exactly
+                 * then: ctop.pzx's 24 objects, audit 2026-12-24 SYS-27.) */
+                if (first) {
                     struct objgot *q = xalloc(sizeof *q);
+                    first = 0;
                     q->h.bfd = o->id;
                     og = htfind(&bfd2got, q, 1, 1);
                     if (og != q)
@@ -1119,14 +1125,21 @@ static void got_assign(void)
             htinit(&diff, 32, 0);
             for (k = 0; k < ne; k++) {
                 struct gent *e = el[k], *b = htfind(&big, e, 0, 0);
-                if (!b)
+                /* elf_m68k_can_merge_gots_1: an entry the table has not, and also one it has with a wider offset
+                 * than this object needs, goes into the difference (ld makes an entry there to carry the new
+                 * type). Leaving the second kind out changed the difference's order and skipped ld's lookup of
+                 * the merged table, so later entries landed in other slots: ctop.pzx, whose sockbase.S reaches
+                 * SocketBase with a 32-bit offset and its C files with 16 (audit 2026-12-24 SYS-27) */
+                if (!b || e->cls < b->cls)
                     htfind(&diff, e, 1, 0);
-                else if (e->cls < b->cls)
-                    b->cls = e->cls;
             }
             dl = travlist(&diff, 0, 0, &nd);
-            for (k = 0; k < nd; k++)
-                htfind(&big, dl[k], 1, 0);
+            for (k = 0; k < nd; k++) {
+                /* elf_m68k_merge_gots_1: looked up with INSERT (the table may grow even when it is there) */
+                struct gent *b = htfind(&big, dl[k], 1, 0);
+                if (b != dl[k])
+                    b->cls = ((struct gent *)dl[k])->cls;
+            }
             free(dl);
             free(diff.e);
         }
