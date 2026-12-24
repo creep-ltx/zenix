@@ -22,7 +22,8 @@ DESCRIPTION
     A damaged volume answers errors, never a crash: a file whose chain
     of anodes loops or leaves the volume answers an I/O error when a
     read gets there; a listing goes on past a damaged directory block
-    and answers an I/O error at its end.
+    and answers an I/O error at its end. A listing sought (lseek) to a
+    place where no entry starts answers "invalid argument".
 
 NOTES
     The deleted-files directory (.deldir) and comments are not shown. A

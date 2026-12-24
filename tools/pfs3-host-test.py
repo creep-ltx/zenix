@@ -241,6 +241,27 @@ def test_names():
     check("root searches a directory whatever the mount's dmode, others do not", " -> 0 " in ls[1] and ls[3].endswith("-13"), o)
     rc, o = run(p, "raw on\nas 5 5\nmount\nraw on\nas 5 5\nopen /b1 r\n")
     check("a user's raw request is refused", lines(o)[-1].endswith("-13"), o)
+    # FS2-P01: a directory is a file a program can lseek: FS_READDIR at every place of a block. Only where an entry starts (or
+    # they end) is an answer; a place inside an entry, here a comment whose bytes are shaped as an entry, is -EINVAL
+    fake = bytes([24, 0xFD]) + struct.pack(">IIHHHBB", 6, 5, 17000, 0, 0, 0, 3) + b"EVL" + b"\0\0\0"
+    v = Volume(16384)
+    v.add_file("a", b"a\n", comment=fake)
+    v.add_file("b", b"b\n")
+    p = save(v, "seek.img")
+    d = open(p, "rb").read()
+    at = v.anodes[5][1] * 512
+    starts, o = {}, 20
+    while d[at + o]:
+        starts[o // 2] = d[at + o + 18:at + o + 18 + d[at + o + 17]].decode()
+        o += d[at + o]
+    end = o // 2
+    rc, o = run(p, "mount\n" + "".join(f"lsat / {c}\n" for c in range(1, 512)) + "lsat / 0\nls /\nrdx / 104\n")
+    ls = lines(o)
+    want = [f"lsat -> 1 {starts[c]}" if c in starts else "lsat -> 0 " if c == end else "lsat -> -22 " for c in range(1, 512)]
+    got = [l if l.strip() != "lsat -> 0" else "lsat -> 0 " for l in ls[1:512]]
+    bad = [(c + 1, g) for c, (g, w) in enumerate(zip(got, want)) if g.rstrip() != w.rstrip()]
+    check("FS2-P01: a listing sought to a place inside an entry is refused, never a made-up name (511 places, 2 entries)",
+          len(starts) == 2 and not bad and "EVL" not in o and "ls -> a b (2, 0)" in o and "rdx-total -> 2 records, 2 stats, 0 bad" in o and rc == 0, bad[:6])
 
 
 def g_name(d, b):

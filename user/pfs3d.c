@@ -714,6 +714,7 @@ static int do_open(struct umsg *m)
 #define RD_OFF(c)  (((c) & 0x7FF) * 2)
 static struct dwalk rd;
 static int rd_live;
+static u32 rd_ok;                      /* the place the last answer gave (in a block): known to be an entry's start */
 static ent_t rd_e;                     /* D49: the entry the last record named, for FS_READDIRS' stat */
 static int do_readdir(struct umsg *m)
 {
@@ -725,12 +726,20 @@ static int do_readdir(struct umsg *m)
     if (r) return slot_ino(dir) ? -ENOTDIR : -EIO;
     if (!rd_live || rd.dir != dir || rd.ord > ord) {
         if ((r = dw_start(&rd, dir))) { rd_live = 0; return bad ? -EIO : r; }
-        rd_live = 1;
+        rd_live = 1; rd_ok = 0;
     }
     while (rd.ord < ord) {
         if ((r = dw_next(&rd))) { rd_live = 0; return r < 0 || bad ? -EIO : 0; }
     }
     if (!off) off = DIR_FIRST;
+    else if (cookie != rd_ok) {
+        /* (audit 2026-12-24 FS2-P01) a place this server did not just give, perhaps a program's lseek: an entry must start
+         * there, found by going through the block from its start, or name and comment bytes would be listed as an entry */
+        const u8 *d = dw_block(&rd);
+        int o = DIR_FIRST;
+        while (d && (u32)o < off && (o = ent_read(d, (u32)o, &e)) > 0) ;
+        if (d && (u32)o != off) return -EINVAL;
+    }
     for (;;) {
         const u8 *d = dw_block(&rd);
         int nx;
@@ -749,7 +758,7 @@ static int do_readdir(struct umsg *m)
             if ((u32)nx >= RB) {                      /* the block is full: the next call starts on the next one */
                 *newc = bad << 31 | (rd.ord + 1) << 11;
                 if (rd.ord + 1 > 0xFFFFF) return -EIO;
-            } else *newc = bad << 31 | rd.ord << 11 | (u32)nx / 2;
+            } else *newc = rd_ok = bad << 31 | rd.ord << 11 | (u32)nx / 2;
             return 1;
         }
         r = dw_next(&rd);
