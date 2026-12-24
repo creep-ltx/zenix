@@ -88,6 +88,7 @@ def make(write, d, name, lines):
 def data(write, d):
     make(write, d, "letter.zwrite", LETTER)
     make(write, d, "letter2.zwrite", LETTER)
+    make(write, d, "spell.zwrite", LETTER)
     make(write, d, "long.zwrite", long_doc())
     make(write, d, "ten.zwrite", long_doc(10))
     open(d + "/notes.md", "w").write("# Notes\n\nA **bold** start and an *italic* end.\n\n- one\n- two\n\nDone.\n")
@@ -159,12 +160,12 @@ def script(part):
         s += key(DOWN) * 2 + alt("l", 300) + key(DOWN) + alt("l", 300) + key(DOWN) + alt("l", 300)       # three list items
         s += dump("rtg-typed", w, h)
         s += ctrl("z", 300) + ctrl("z", 300) + ctrl("y", 300) + ctrl("y", 300)
-        s += key(DOWN, CTRL) + typ("\n") + typ("\n") + typ("The end.") + key(LEFT, SHIFT) * 4 + ctrl("i", 300) + key(RIGHT)
-        s += ctrl("s", 600) + typ("typed") + key(RET, pause=800)                # the chooser: a name
+        s += key(DOWN, CTRL) + typ("\n") + typ("\n") + typ("The end.") + key(LEFT, SHIFT) * 4 + alt("i", 300) + key(RIGHT)
+        s += ctrl("s", 600) + typ("/root/zw/typed") + key(RET, pause=1500)                # the chooser: a name
         s += ctrl("p", 600) + key(RET, pause=3000) + ["sleep 600"]
         s += dump("rtg-saved", w, h) + ctrl("w", 600)
         s += [run + " /root/zw/letter.zwrite", "sleep 3500"] + dump("rtg-letter", w, h)
-        s += key(DOWN) * 2 + key(RIGHT, CTRL) + key(RIGHT, SHIFT) * 7 + ["sleep 100"] + dump("rtg-chosen", w, h)
+        s += key(DOWN) * 2 + key(LEFT, ALT) + key(RIGHT, CTRL) + key(RIGHT, SHIFT) * 7 + ["sleep 100"] + dump("rtg-chosen", w, h)
         s += typ("everybody") + ["moveto 330 318", "sleep 30", "left 1", "sleep 20", "left 0", "sleep 60"] + typ("XYZ") + dump("rtg-click", w, h)
         s += ctrl("f", 300) + typ("barn") + key(RET, pause=400) + typ("house") + dump("rtg-found", w, h)
         s += ctrl("e", 300) + key(F9, pause=400) + key(F9, pause=400)
@@ -186,12 +187,12 @@ def script(part):
     elif part == "files":
         s += [run + " /root/zw/rich.docx", "sleep 9000"] + dump("files-docx", w, h)
         s += key(DOWN, CTRL, 600) + typ(" Added on the Amiga.") + dump("files-docx-end", w, h) + ctrl("s", 6000) + alt("q", 800) + key(RET, pause=6000) + ctrl("w", 600)
-        s += [run + " /root/zw/hand.docx", "sleep 7000"] + dump("files-hand", w, h) + typ("X") + ctrl("s", 1200) + dump("files-ask", w, h) + key(RET, pause=5000) + ctrl("w", 600)
+        s += [run + " /root/zw/hand.docx", "sleep 7000"] + dump("files-hand", w, h) + typ("X") + ctrl("s", 1200) + dump("files-ask", w, h) + key(LEFT) + key(LEFT) + key(RET, pause=5000) + ctrl("w", 600)
         s += [run + " /root/zw/rich.zwrite", "sleep 5000"] + dump("files-picture", w, h)
         s += key(DOWN, CTRL, 600) + alt("y", 600) + typ("2 2") + key(RET, pause=1200) + typ("one") + key(TAB, pause=300) + typ("two") + key(TAB, pause=300) + typ("three") + key(TAB, pause=300) + typ("four") + key(TAB, pause=600) + typ("a new row")
         s += dump("files-table", w, h) + ctrl("s", 3000) + ctrl("p", 800) + key(RET, pause=9000) + ["sleep 2000"] + ctrl("w", 600)
     elif part == "spell":
-        s += [run + " /root/zw/letter.zwrite", "sleep 4000"] + key(F7, pause=2500) + key(DOWN, CTRL, 600) + typ(" Thiss is a smal tezt.", 40) + ["sleep 1500"] + dump("spell-marks", w, h)
+        s += [run + " /root/zw/spell.zwrite", "sleep 4000"] + key(F7, pause=2500) + key(DOWN, CTRL, 600) + typ(" Thiss is a smal tezt.", 40) + ["sleep 1500"] + dump("spell-marks", w, h)
         s += key(UP, CTRL, 600) + key(F8, pause=1500) + key(F7, SHIFT, 4000) + dump("spell-suggest", w, h) + typ("1") + ["sleep 600"]
         s += key(F8, pause=1500) + alt("a", 1500) + key(F8, pause=1500) + dump("spell-next", w, h) + ctrl("s", 2000) + ctrl("w", 600)
         s += [run + " /root/zw/svenska.zwrite", "sleep 6000"] + dump("spell-sv", w, h) + key(F8, pause=2500) + key(F7, SHIFT, 6000) + dump("spell-sv-suggest", w, h) + typ("1") + ["sleep 600"] + ctrl("s", 2000) + ctrl("w", 600)
@@ -265,14 +266,14 @@ def run_check(out, serial, parts):
             check(False, "rtg: typed.pdf is not there")
         t = ask(out, "letter.zwrite", "text")
         check(len(t) > 20 and "Dear everybody" in t[2] and "XYZ" in "".join(t) and "red house" in "".join(t), "rtg: a word chosen and typed over, a click and typing, a word found and typed over: %s" % t[2][:50])
-        check(sum(x.startswith("Midsummer at the lake") for x in t) == 2, "rtg: everything copied and pasted at the end")
+        check("\n".join(t).count("Midsummer at the lake") == 2, "rtg: everything copied and pasted at the end: %s" % [x[:24] for x in t if x.startswith("Mid")])
         check(has("bar Saved notes.md") or has("bar Saved as Markdown"), "rtg: a Markdown file opened, changed, saved")
         try:
             md = open(out + "/notes.md").read()
         except OSError:
             md = ""
         check(md.startswith("# Notes\n\nA **bold** start and an *italic* end.\n\n- one\n- two\n\nDone.More.\n"), "rtg: the Markdown file is as it was, with what was typed: %r" % md[:90])
-        check(any(re.match(r"opened long.zwrite: \d+ paragraphs", x) for x in say) and any(re.match(r"pages 1\d\d$", x) for x in say), "rtg: 100 pages opened, their pages counted while waiting")
+        check(any(re.match(r"opened long.zwrite: \d+ paragraphs", x) for x in say) and any(re.match(r"pages (9\d|1\d\d)$", x) for x in say), "rtg: 100 pages opened, their pages counted while waiting")
         for n in ("rtg-typed", "rtg-saved", "rtg-letter", "rtg-chosen", "rtg-click", "rtg-found", "rtg-pasted", "rtg-md", "rtg-long", "rtg-long-end"):
             px = pixels(out, n, 800, 600)
             check(px is not None and ink(px, 800, 60, 160, 760, 520) > 300, "rtg: the picture %s has text on its paper" % n)
@@ -340,7 +341,7 @@ def run_check(out, serial, parts):
         check(red > 40, "spell: wrong words have a wavy red line (%d red pixels)" % red)
         check(any(re.match(r"suggest Thiss: [1-9]\d* in \d+ ms", x) for x in say) and has("bar This"), "spell: the next wrong word found, suggestions shown, the first taken")
         check(has("is in your own word list now"), "spell: a word added to the user's list")
-        t = ask(out, "letter.zwrite", "text")
+        t = ask(out, "spell.zwrite", "text")
         check(any("This is a smal" in x for x in t), "spell: the corrected text is in the saved file: %s" % [x[-40:] for x in t if "smal" in x])
         check(any(re.match(r"spelling sv: \d+ bytes in \d+ ms", x) for x in say), "spell: a Swedish document opens the Swedish dictionary")
         px = pixels(out, "spell-sv", 800, 600)

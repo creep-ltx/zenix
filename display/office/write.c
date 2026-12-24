@@ -530,7 +530,15 @@ static void caret_rect(int *x, int *y, int *w, int *h)
     *w = zt_rgb && zt_th.q > 2 ? 3 : 2;
     *h = pl.h;
 }
+static unsigned paint_t, paint_n;       /* (-v) the time and the calls of paint since the last key */
+static void paint1(struct zt_w *w, int x, int y, int ww, int hh);
 static void paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    unsigned t0 = wv_verbose ? sys_hrtime() : 0;
+    paint1(w, x, y, ww, hh);
+    if (wv_verbose) { paint_t += sys_hrtime() - t0; paint_n++; }
+}
+static void paint1(struct zt_w *w, int x, int y, int ww, int hh)
 {
     int id = win->id, px = paper_x(), dy0 = y - w->y + w->top, stride = PH + GAP;
     int p0 = (dy0 - GAP) / stride, p1 = (dy0 + hh) / stride;
@@ -1604,9 +1612,9 @@ static const char defaults[] =
     "<C-Left> word-left\n<C-Right> word-right\n<C-S-Left> select-word-left\n<C-S-Right> select-word-right\n<M-Left> line-start\n<M-Right> line-end\n"
     "<M-Up> page-up\n<M-Down> page-down\n<C-Up> file-start\n<C-Down> file-end\n<Return> newline\n<BS> backspace\n<Del> delete\n<Tab> tab\n<S-Tab> back-tab\n"
     "<Esc> cancel\n<M-j> line-break\n<M-p> page-break\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n<C-y> redo\n<C-n> new\n<C-o> open\n<C-s> save\n"
-    "<F2> save\n<C-w> close\n<C-q> close\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<S-F3> find-previous\n<C-r> replace\n<C-h> replace\n<C-b> bold\n<C-i> italic\n<C-u> underline\n"
+    "<F2> save\n<C-w> close\n<C-q> close\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<S-F3> find-previous\n<C-r> replace\n<C-h> replace\n<C-b> bold\n<M-i> italic\n<C-u> underline\n"
     "<M-k> strike\n<M-b> bigger\n<M-s> smaller\n<M-z> size\n<F4> body\n<S-F4> title\n<F5> heading-1\n<F6> heading-2\n<S-F6> heading-3\n<M-l> bullets\n<M-n> numbers\n"
-    "<C-l> left-aligned\n<C-e> centred\n<C-t> right-aligned\n<C-j> justified\n<M-i> indent\n<M-o> outdent\n<C-g> go-to-page\n<F7> spelling\n<F8> next-misspelling\n<S-F7> suggest\n"
+    "<C-l> left-aligned\n<C-e> centred\n<C-t> right-aligned\n<M-h> justified\n<M-m> indent\n<M-o> outdent\n<C-g> go-to-page\n<F7> spelling\n<F8> next-misspelling\n<S-F7> suggest\n"
     "<M-a> add-word\n<M-w> word-count\n<F9> ruler\n<F10> tools\n<F1> help\n<Help> help\n<C-d> delete-word\n<M-r> insert-row\n<M-f> fit-width\n<M-x> fit-text\n<M-v> save-as-docx\n<M-q> save-as-odt\n<M-g> picture\n<M-y> table\n";
 static struct kbind binds[120];
 static struct keyset K = { actname, A_N, binds, 0, 120, "" };
@@ -1794,7 +1802,7 @@ static void act(int a)
     case A_Z100: case A_Z150: case A_Z200: zoom_mode = 2; zoom_pct = a == A_Z100 ? 100 : a == A_Z150 ? 150 : 200; zx_setting_set("zoom", a == A_Z100 ? "100" : a == A_Z150 ? "150" : "200"); wv_relayout(); moved(); break;
     case A_RULER: ruler_on = !ruler_on; ruler->flags = (u8)(ruler_on ? ruler->flags & ~ZWF_HIDE : ruler->flags | ZWF_HIDE); zt_relayout(win); resized(); zx_setting_set("ruler", ruler_on ? "yes" : "no"); break;
     case A_TOOLS: tools_on = !!(toolbar->flags & ZWF_HIDE); toolbar->flags = (u8)(tools_on ? toolbar->flags & ~ZWF_HIDE : toolbar->flags | ZWF_HIDE); zt_relayout(win); resized(); zx_setting_set("tools", tools_on ? "yes" : "no"); break;
-    case A_HELP: info(ZTI_INFO, 2000, "Type to write; Ctrl+B bold, Ctrl+I italic, F5 a heading, F4 body, Alt+L bullets, Ctrl+Z undo, Ctrl+P a PDF, F7 spelling; all keys: man zenith-write"); break;
+    case A_HELP: info(ZTI_INFO, 2000, "Type to write; Ctrl+B bold, Alt+I italic, F5 a heading, F4 body, Alt+L bullets, Ctrl+Z undo, Ctrl+P a PDF, F7 spelling; all keys: man zenith-write"); break;
     }
     show_title();
 }
@@ -1805,6 +1813,7 @@ static int keyhook(struct dpyev *e)
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_at = sys_hrtime();
+    paint_t = paint_n = 0;
     if (win->focus == bar) return 0;    /* (a question: its buttons) */
     const struct kbind *b = 0;
     if (k) {
@@ -2028,7 +2037,7 @@ int main(int argc, char **argv)
         if (asking && win->focus != ask_f) answered();
         if (key_at && wv_verbose) {
             dpy_flush();
-            say("key to screen %u us%s%.0u", usec(sys_hrtime() - key_at), key_e ? " typed, the document and its lines " : "", key_e ? usec(key_e) : 0);
+            say("key to screen %u us%s%.0u, drawn in %u us by %u calls", usec(sys_hrtime() - key_at), key_e ? " typed, the document and its lines " : "", key_e ? usec(key_e) : 0, usec(paint_t), paint_n);
             key_e = 0;
         }
         if (key_at) { key_at = 0; words_at = sys_ticks(); continue; }

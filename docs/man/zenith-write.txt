@@ -22,7 +22,7 @@ DESCRIPTION
     to the document's ends. A click puts the cursor, a drag chooses, a
     double click chooses a word.
 
-    Looks of letters (menu Format): bold (Ctrl+B), italic (Ctrl+I),
+    Looks of letters (menu Format): bold (Ctrl+B), italic (Alt+I),
     underline (Ctrl+U), strike through, raised, lowered, bigger (Alt+B),
     smaller (Alt+S), a size in points, the fonts Sans (Go), Serif and
     Mono, any font by its name, four colours, a marker. They go onto what
@@ -31,7 +31,7 @@ DESCRIPTION
     Paragraphs (menu Paragraph): the styles Body (F4), Title (Shift+F4)
     and Heading 1-3 (F5, F6, Shift+F6); bullets (Alt+L) and numbers (Alt+N),
     Tab and Shift+Tab at an item's beginning for a level in or out;
-    left (Ctrl+L), centred (Ctrl+E), right (Ctrl+T), justified (Ctrl+J);
+    left (Ctrl+L), centred (Ctrl+E), right (Ctrl+T), justified (Alt+H);
     indents; single, one and a half and double lines; more or less
     space after the paragraph, three points at a time. "Make this the
     style's look" gives the paragraph's looks to its style: every
