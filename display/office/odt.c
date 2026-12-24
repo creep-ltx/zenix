@@ -376,8 +376,8 @@ static void styles_done(struct ox *c)
             if (s->ml + s->mr > s->pw - 720) s->ml = s->mr = 720;
             if (s->mt + s->mb > s->ph - 720) s->mt = s->mb = 720;
             /* a header stands between the page's margin and the text: the text's margin is both */
-            if (c->pl[i].hf[0]) { s->hd = s->mt; s->mt += c->pl[i].hf[0]; } else s->hd = s->mt / 2;
-            if (c->pl[i].hf[1]) { s->fd = s->mb; s->mb += c->pl[i].hf[1]; } else s->fd = s->mb / 2;
+            if (c->pl[i].hf[0]) { s->hd = s->mt; s->mt += c->pl[i].hf[0]; } else s->hd = (s->mt + 1) / 2;
+            if (c->pl[i].hf[1]) { s->fd = s->mb; s->mb += c->pl[i].hf[1]; } else s->fd = (s->mb + 1) / 2;
         }
 }
 int odt_read(struct wbuild *b)

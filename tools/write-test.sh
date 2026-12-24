@@ -21,7 +21,7 @@ B=${WR_BUILD:-$OUT/build}           # (WR_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$WR_BUILD" ] || trap 'rm -rf "$B"' EXIT
 PARTS=${WR_PART:-rtg files spell small chip}
 [ -n "$WR_BUILD" ] && rm -f "$B/zenix.hdf"
-PARTFILES="zenith-office-wpdf zenith-office-wfiles"
+PARTFILES="zenith-office-wpdf zenith-office-wfiles zenith-office-spell spell-sv_SE.zsd spell-en_US.zsd"
 # shellcheck disable=SC2086
 make -s -j${WR_JOBS:-4} BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-write.zx" $(for f in $PARTFILES; do echo "$B/$f"; done) >"$OUT/build.log" 2>&1 ||
@@ -39,9 +39,8 @@ for p in rtg small files spell speed; do python3 tools/write-check.py script $p 
     for f in "$D"/*; do [ -f "$f" ] && echo "write $f /root/zw/$(basename "$f")"; done
     echo "rm /bin/zenith-write"; echo "write $B/zenith-write.zx /bin/zenith-write"; echo "sif /bin/zenith-write mode 0100755"
     echo "mkdir /usr/lib/zenith-office"; echo "write $B/zenith-office-wpdf /usr/lib/zenith-office/wpdf"; echo "write $B/zenith-office-wfiles /usr/lib/zenith-office/wfiles"
-    [ -f "$B/zenith-office-spell" ] && echo "write $B/zenith-office-spell /usr/lib/zenith-office/spell"
-    echo "mkdir /usr/share/hunspell"
-    for f in "$D"/dict/*; do [ -f "$f" ] && echo "write $f /usr/share/hunspell/$(basename "$f")"; done
+    echo "write $B/zenith-office-spell /usr/lib/zenith-office/spell"
+    echo "mkdir /usr/share/zenith-spell"; echo "write $B/spell-sv_SE.zsd /usr/share/zenith-spell/sv.zsd"; echo "write $B/spell-en_US.zsd /usr/share/zenith-spell/en.zsd"
     echo "write display/office/write.app /usr/share/zenith/apps/write.app"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"

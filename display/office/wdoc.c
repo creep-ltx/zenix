@@ -656,6 +656,27 @@ int wd_para_set(struct wdoc *d, int first, int last, int ps, const struct wpf *f
     pattr_swap(d, u);
     return 0;
 }
+int wd_row_shift(struct wdoc *d, int first, int last, int delta)
+{
+    if (first < 0) first = 0;
+    if (last >= d->np) last = d->np - 1;
+    if (last < first) return 0;
+    int n = last - first + 1;
+    struct pattr *pa = malloc((unsigned)n * sizeof *pa);
+    if (!pa) return -ENOMEM;
+    for (int i = 0; i < n; i++) {
+        const struct wpara *p = d->p[first + i];
+        int r = p->row + delta;
+        pa[i].ps = p->ps; pa[i].pf = p->pf; pa[i].tb = p->tb; pa[i].col = p->col;
+        pa[i].row = (u8)(r < 0 ? 0 : r > 255 ? 255 : r);
+    }
+    struct wundo *u = step(d, U_PARA);
+    if (!u) { free(pa); return -ENOMEM; }
+    u->first = first; u->n = n; u->pa = pa;
+    u->a.p = first; u->a.o = 0;
+    pattr_swap(d, u);
+    return 0;
+}
 static void doc_swap(struct wdoc *d, struct wundo *u)
 {
     struct wsetup s = d->su;

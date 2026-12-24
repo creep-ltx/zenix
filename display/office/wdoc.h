@@ -124,6 +124,7 @@ int wd_edit(struct wdoc *d, struct wpos a, struct wpos b, const struct wfrag *in
 int wd_type(struct wdoc *d, struct wpos a, const char *t, int n, int cs, struct wpos *end);    /* text put in at a */
 int wd_looks(struct wdoc *d, struct wpos a, struct wpos b, const struct wcs *set, unsigned mask);  /* WM_* of set onto a..b */
 int wd_para_set(struct wdoc *d, int first, int last, int ps, const struct wpf *f, unsigned mask);  /* ps -1: kept */
+int wd_row_shift(struct wdoc *d, int first, int last, int delta);       /* table cells' row numbers changed: a step */
 int wd_setup(struct wdoc *d, const struct wsetup *s);   /* the paper, the header: one step */
 int wd_undo(struct wdoc *d, struct wpos *at);           /* -> 1 done (at: where the cursor goes), 0 nothing to undo */
 int wd_redo(struct wdoc *d, struct wpos *at);
@@ -174,7 +175,9 @@ int wl_colw(const struct wlay *l, const struct wpara *p);       /* the width p's
 /* pages found for more paragraphs: until paragraph `until` is placed (-1: all of them) or `budget` paragraphs were
  * laid out -> 1 when every paragraph is placed */
 int wl_paginate(struct wlay *l, int until, int budget);
-int wl_bodyh(const struct wlay *l);     /* a page's room for text, twips */
+int wl_bodyh(const struct wlay *l);
+#define WL_CELLPAD 40                   /* twips above and below a table cell's text (100 at its sides) */
+int wl_row(struct wlay *l, int k, int *s, int *e);      /* the table row paragraph k is in: its height, its paragraphs */     /* a page's room for text, twips */
 /* a line walked piece by piece: words, tabs, objects, each with its place */
 struct wseg { int o, n, cs; int x, w; u8 kind; };       /* kind 0 text, 1 a tab, 2 an object, 3 spaces; x, w: 1/1000 point from the column's left */
 struct wwalk { struct wlay *l; const struct wpara *p; const struct wline *ln; int o, x, extra, run, first; };

@@ -28,7 +28,13 @@ void wv_obj_forget(void);               /* the pictures scaled for the screen ar
 extern int wv_spell_on;
 void wv_spell_marks(int para, const struct wseg *s, int x, int y, int xe);
 void wv_spell_para(int para);
-void wv_spell_typed(int para);
+void wv_spell_typed(int para, int at, int delta);
+void wv_spell_idle(void);              /* the keys rest: what was typed is looked at */
+void wv_spell_newdoc(void);
+void wv_spell_start(void);
+int wv_spell_key(int c);                /* a typed character while suggestions are shown -> 1 taken */
+void wv_damage_para(int para);          /* a paragraph's lines drawn again */
+void wv_put(struct wpos a, struct wpos b, const char *t, int n);        /* text in place of a stretch, in its looks; one step */
 int wv_pic_size(const unsigned char *d, unsigned n, int *w, int *h);     /* a PNG's or a JPEG's pixels -> 0, -EINVAL */
 unsigned *wv_pic_rgb(const struct wobj *o, int *w, int *h);     /* its pixels, 0x00RRGGBB (malloc's; 0: none) */
 void wv_picture(const char *path);      /* a picture file put in at the cursor */

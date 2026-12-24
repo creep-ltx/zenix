@@ -155,10 +155,9 @@ void wp_cells(struct pdfw *pw, struct wlay *l, int para, int mt)
     struct wdoc *d = l->d;
     const struct wpara *p = d->p[para];
     const struct wtable *t = wd_table(d, p->tb);
-    if (!t || p->col != 0 || (para > 0 && d->p[para - 1]->tb == p->tb && d->p[para - 1]->row == p->row)) return;
-    int h = 0, w = 0, x = d->su.ml * MP, y = (mt + p->y) * MP;
-    for (int i = para; i < d->np && d->p[i]->tb == p->tb && d->p[i]->row == p->row; i++) if (d->p[i]->num > h) h = d->p[i]->num;       /* (a row's height is kept in its cells) */
-    h = p->h;
+    int s, e, h = t ? wl_row(l, para, &s, &e) : -1, w = 0;
+    if (h < 0 || para != s) return;
+    int x = d->su.ml * MP, y = (mt + p->y - WL_CELLPAD) * MP;
     for (int c = 0; c < t->ncol; c++) w += t->colw[c];
     pw_fill(pw, x, y, w * MP, 500, 0x404040);
     pw_fill(pw, x, y + h * MP, w * MP + 500, 500, 0x404040);

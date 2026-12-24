@@ -463,5 +463,161 @@ if want("pdf") and __import__("shutil").which("pdftotext"):
         r = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", T + "/a.pdf"], capture_output=True, text=True)
         check(r.returncode == 0 and not r.stdout.strip() and not r.stderr.strip(), "pdf: Ghostscript reads it without a complaint %s" % (r.stdout + r.stderr)[:200])
 
+
+if want("tables"):
+    rng = random.Random(33)
+    long_cell = para_text(rng, 40)
+    cmd = ("type Before the table\ntable 3 3\ntype a\nat 2 0\ntype %s\nat 3 0\ntype c\nat 4 0\ntype second row\nat 6 0\ntype \\nmore in the cell\nat 11 0\ntype After the table\n" % long_cell)
+    out = run(cmd + "lines\ndump\n")
+    ps, pages = parse_lines(out)
+    d = [x for x in out if "|" in x]
+    cells = [x.split("|")[1].split()[-1] for x in d[1:11]]
+    check(cells == ["t1.0.0", "t1.0.1", "t1.0.2", "t1.1.0", "t1.1.1", "t1.1.2", "t1.1.2", "t1.2.0", "t1.2.1", "t1.2.2"] and d[11].endswith("]After the table") and " t1." not in d[11] and " t1." not in d[0],
+          "tables: a table of 3 x 3 put in after a paragraph, Return in a cell stays in the cell: %s" % cells)
+    row0 = [ps[i] for i in (1, 2, 3)]
+    row1 = [ps[i] for i in (4, 5, 6, 7)]
+    ok = row0[0][1] == row0[1][1] == row0[2][1] and row1[0][1] == row1[1][1] == row1[2][1] and row1[3][1] == row1[2][1] + row1[2][2]
+    tall = row0[1][2]
+    check(ok and len(row0[1][3]) >= 4 and row1[0][1] == row0[0][1] + tall + 80 and ps[11][1] >= ps[8][1] + ps[8][2] + 40,
+          "tables: a row's cells begin at one height, a row is as high as its tallest cell, the next row and the text after stand below: %s" % [(p[1], p[2]) for p in ps[1:9]])
+    colw = (11906 - 2 * 1417) // 3
+    widths = [max(l[2] for l in ps[2][3]), ]
+    check(all(l[2] <= (colw - 200) * 50 for l in ps[2][3]) and ps[2][3][0][2] > (colw - 200) * 50 * 6 // 10, "tables: a cell's lines are as wide as its column: %s of %d" % (widths, (colw - 200) * 50))
+    # rows do not part across pages
+    cmd2 = "".join("type %s\\n\n" % para_text(rng, 100) for _ in range(5)) + "table 12 2\n" + "".join("at %d 0\ntype %s\n" % (6 + i, para_text(rng, 30)) for i in range(24)) + "lines\n"
+    ps, pages = parse_lines(run(cmd2))
+    rows = [(ps[6 + 2 * i], ps[7 + 2 * i]) for i in range(12)]
+    body = 16838 - 2 * 1417
+    check(pages >= 2 and all(a[0] == b[0] and a[1] == b[1] for a, b in rows) and all(a[1] + max(a[2], b[2]) + 80 <= body + 1 for a, b in rows) and rows[0][0][0] != rows[-1][0][0],
+          "tables: 12 rows over %d pages, each row whole on its page" % pages)
+    for kind in ("docx", "odt"):
+        base = run(cmd + "dump\n")
+        out = run(cmd + "write %s/t.%s\nopen %s/t.%s\ndump\n" % (T, kind, T, kind))
+        check(out == base, "tables: %s: a table written and read back is the same" % kind)
+        if __import__("shutil").which("soffice"):
+            txt = lo("%s/t.%s" % (T, kind), "txt:Text", T + "/lo-t")
+            t = open(txt, encoding="utf-8-sig").read() if txt else ""
+            check("Before the table" in t and "second row" in t and "more in the cell" in t and t.index("second row") < t.index("After the table"), "tables: %s: LibreOffice reads the table Write wrote" % kind)
+    out = run(cmd + "undo\nundo\nundo\nundo\nundo\nundo\nundo\ndump\ncheck\n")
+    check(out[0].endswith("]Before the table") and out[1].startswith("paper") and out[-1] == "check 0", "tables: undone, the table is gone: %s" % out[:1])
+    if __import__("shutil").which("pdftotext"):
+        out = run(cmd + "pdf %s/t.pdf\n" % T)
+        r = subprocess.run(["pdftotext", "-layout", T + "/t.pdf", "-"], capture_output=True, text=True)
+        lines = [x for x in r.stdout.split("\n") if x.strip()]
+        check(out == ["pdf 1 pages"] and any(x.split()[:1] == ["a"] and x.rstrip().endswith(" c") for x in lines), "tables: in the PDF a row's cells stand beside each other: %s" % [x.strip()[:50] for x in lines[1:3]])
+
+if want("spell"):
+    AFF = """SET UTF-8
+TRY esianrtolcdugmphbyfvkwzåäö
+NEEDAFFIX n
+FORBIDDENWORD f
+ONLYINCOMPOUND o
+COMPOUNDBEGIN B
+COMPOUNDMIDDLE M
+COMPOUNDEND E
+COMPOUNDPERMITFLAG P
+COMPOUNDMIN 2
+COMPOUNDWORDMAX 3
+CHECKCOMPOUNDTRIPLE
+SIMPLIFIEDTRIPLE
+CHECKCOMPOUNDDUP
+NOSUGGEST !
+REP 2
+REP ie ei
+REP f ph
+SFX S Y 2
+SFX S 0 s [^sy]
+SFX S y ies y
+SFX D Y 2
+SFX D 0 ed [^e]
+SFX D 0 d e
+SFX G Y 1
+SFX G e ing e
+SFX L N 1
+SFX L 0 s/BP .
+PFX U Y 1
+PFX U 0 un .
+PFX R N 1
+PFX R 0 re .
+"""
+    DIC = """20
+cat/S
+berry/S
+walk/SD
+bake/SDG
+happy/U
+do/UR
+load/SDUR
+Paris
+stem/n
+teh/f
+hus/BME
+bil/BME
+fall/BME
+lucka/E
+barn/BL
+vagn/E
+only/o
+phone
+receive
+bad/!
+"""
+    open(T + "/t.aff", "w").write(AFF)
+    open(T + "/t.dic", "w").write(DIC)
+    r = subprocess.run([sys.executable, "tools/mkspell.py", T + "/t.aff", T + "/t.dic", T + "/t.zsd"], capture_output=True, text=True)
+    check(r.returncode == 0 and "20 words" in r.stdout, "spell: a small dictionary packed: %s" % (r.stdout + r.stderr).strip()[-120:])
+    try:
+        os.unlink(T + "/words")
+    except OSError:
+        pass
+    right = "cat cats berry berries walk walks walked bake bakes baked baking happy unhappy undo redo load unloaded reload Paris Cat CATS Walked phone 1234 x86 cat-walk husbil fallhus barns bilhus husbilhus fallucka barnsvagn barnvagn hus-bil receive".split()
+    wrong = "catt berrys walkd bakeing stem teh paris pariS only husbi bilbil husbilhusbil hushushushus falllucka luckahus vagnsbarn reloads unwalk recat rehappy Unhapy xqz".split()
+    out = run("dict %s/t.zsd %s/words\nspell %s\nspell %s\n" % (T, T, " ".join(right), " ".join(wrong)))
+    bad_r = [x[2:] for x in out[:len(right)] if x[0] != "+"]
+    bad_w = [x[2:] for x in out[len(right):] if x[0] != "-"]
+    check(not bad_r, "spell: %d right words are right: stems, suffixes, prefixes, both, capitals, numbers, hyphens, compounds, a joining s, a triple letter written double (%s said wrong)" % (len(right), bad_r))
+    check(not bad_w, "spell: %d wrong words are wrong: no such form, a stem that needs its ending, a forbidden word, capitals lost, a part only for compounds, a word twice, too many parts, a last part first, a prefix with a suffix that may not go together (%s said right)" % (len(wrong), bad_w))
+    out = run("dict %s/t.zsd %s/words\nsuggest recieve\nsuggest fone\nsuggest walkk\nsuggest ctas\nsuggest catwalk\nsuggest bda\nspell zenix\naddword zenix\nspell zenix Zenix\ndict %s/t.zsd %s/words\nspell zenix\n" % (T, T, T, T))
+    check(out[0] == "recieve: receive" and out[1] == "fone: phone" and out[2].startswith("walkk: walk") and "cats" in out[3] and out[4] == "catwalk: cat walk" and "bad" not in out[5],
+          "spell: suggestions from the dictionary's table, a letter too many, two letters swapped, two words run together; a word marked not to be offered is not: %s" % out[:6])
+    check(out[6:] == ["- zenix", "add 0", "+ zenix", "+ Zenix", "+ zenix"], "spell: a word added to the user's list is right, and still after the dictionary is opened again: %s" % out[6:])
+    out = run("dict %s/nothing.zsd\ndict %s/t.aff\n" % (T, T))
+    check(out == ["ERR is not installed", "ERR is not a dictionary this program reads"], "spell: a missing dictionary and a file that is none are said: %s" % out)
+    out = run("dictfuzz %s/t.zsd 5 %d %s/fz.zsd\n" % (T, 20000 * FUZZ, T), timeout=3000)
+    check(len(out) == 1 and out[0].startswith("damaged %d" % (20000 * FUZZ)), "spell: %d damaged dictionaries opened and asked: never a crash (%s)" % (20000 * FUZZ, out[-1:]))
+    # the real dictionaries, beside Hunspell itself where it is installed
+    import shutil
+    for lang, name, good, bad in (("en_US", "en", "hello Hello walked unhappily receive dog's re-read Stockholm children's", "helo recieve teh stockholm wrng"),
+                                  ("sv_SE", "sv", "hej räksmörgås sjukhuset husbilen järnvägsstation fallucka katterna skrivit tv-program Göteborg", "hjelp jarnvag bilbil xyzzy sjukhuss")):
+        if not os.path.exists("display/office/dict/%s.dic" % lang):
+            continue
+        r = subprocess.run([sys.executable, "tools/mkspell.py", "display/office/dict/%s.aff" % lang, "display/office/dict/%s.dic" % lang, "%s/%s.zsd" % (T, name)], capture_output=True, text=True)
+        out = run("dict %s/%s.zsd\nspell %s\nspell %s\n" % (T, name, good, bad))
+        ng = len(good.split())
+        check(r.returncode == 0 and all(x[0] == "+" for x in out[:ng]) and all(x[0] == "-" for x in out[ng:]) and len(out) == ng + len(bad.split()), "spell: %s: %s; known words right, wrong ones wrong: %s" % (lang, r.stdout.strip()[9:], [x for x in out if (x[0] == "+") != (out.index(x) < ng)]))
+        if not shutil.which("hunspell"):
+            print("  (Hunspell is not installed: the checker is not compared with it)")
+            continue
+        import re
+        rng = random.Random(8)
+        words = set(re.findall(r"[A-Za-z][A-Za-z']*[A-Za-z]", open("docs/d127-office.md").read())) if name == "en" else set()
+        stems = [l.split(b"/")[0].decode("utf-8", "ignore") for l in open("display/office/dict/%s.dic" % lang, "rb").read().split(b"\n")[1:] if l[:1].isalpha()]
+        stems = [w for w in stems if w.isalpha() and w.islower() and 3 <= len(w) <= 9]
+        ends = ["s", "ed", "ing", "er", "ly", "es", "ness"] if name == "en" else ["en", "et", "ar", "er", "or", "s", "na", "arna", "erna", "t", "de", "ade", "are", "ast", "ens"]
+        words |= set(rng.choice(stems) + rng.choice(ends) for _ in range(1500))
+        words |= set(rng.choice(stems) + rng.choice(stems) for _ in range(1000 if name == "sv" else 200))
+        for _ in range(500):            # words with one mistake
+            w = list(rng.choice(stems))
+            w[rng.randrange(len(w))] = rng.choice("abcdefghijklmnoprstuvy")
+            words.add("".join(w))
+        words = sorted(words)
+        open(T + "/w.txt", "w").write("\n".join(words) + "\n")
+        r = subprocess.run(["hunspell", "-i", "utf-8", "-d", "display/office/dict/" + lang, "-l"], input=("\n".join(words) + "\n").encode(), capture_output=True)
+        theirs = set(r.stdout.decode("utf-8", "replace").split("\n")) - {""}
+        out = run("dict %s/%s.zsd\nspellfile %s/w.txt\n" % (T, name, T))
+        ours = set(x[2:] for x in out if x.startswith("- "))
+        differ = sorted(theirs ^ ours)
+        check(len(differ) * 200 <= len(words), "spell: %s: %d words judged as Hunspell judges them but %d (%s); %s" % (lang, len(words), len(differ), " ".join(differ[:8]), out[-1]))
+
 print("write-host-test: %d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

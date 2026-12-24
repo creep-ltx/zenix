@@ -16,6 +16,8 @@ wpdf_fn office_wpdf_start(void);
 #endif
 #ifdef WITH_SPELL
 #include "wspell.h"
+const struct spellapi *office_spell_start(void);
+static struct spell *SP;
 #endif
 
 #ifdef WITH_FILES
@@ -348,7 +350,7 @@ int main(int argc, char **argv)
                     struct wrun r = { 0, (u16)wd_cs_at(D, cur) };
                     const struct wpara *p = D->p[cur.p];
                     int next = cur.o == p->n ? D->st[p->ps].next : p->ps, same = next == p->ps;
-                    struct wfpara fp[2] = { { (char *)"", &r, 0, 1, 0, 0, 0, 0, 0 }, { (char *)"", &r, 0, 1, (u16)next, same ? p->pf : D->st[next].pf, 0, 0, 0 } };
+                    struct wfpara fp[2] = { { (char *)"", &r, 0, 1, 0, 0, 0, 0, 0 }, { (char *)"", &r, 0, 1, (u16)next, same ? p->pf : D->st[next].pf, p->tb, p->row, p->col } };
                     if (!same) r.cs = D->st[next].cs;
                     struct wfrag f = { 2, fp };
                     wd_edit(D, cur, cur, &f, &cur);
@@ -474,6 +476,98 @@ int main(int argc, char **argv)
             if (n < 0 || wd_frag_unpack(D, p, (unsigned)n, &g)) puts("ERR clip");
             else { wd_edit(D, cur, cur, &g, &cur); wd_frag_free(&g); free(p); }
         } else if (!strcmp(line, "check")) printf("check %d\n", wd_check(D));
+        else if (!strcmp(line, "lang")) snprintf(D->su.lang, sizeof D->su.lang, "%s", arg);
+        else if (!strcmp(line, "table")) {          /* table ROWS COLS: after the cursor's paragraph, a paragraph after it; the cursor into its first cell */
+            int rows = 2, cols = 2;
+            u16 cw[64];
+            sscanf(arg, "%d %d", &rows, &cols);
+            for (int i = 0; i < cols && i < 64; i++) cw[i] = (u16)(L.textw / cols);
+            int tb = wd_table_new(D, cols, cw), np = rows * cols + 2;
+            struct wrun run = { 0, D->st[0].cs };
+            struct wfrag f = { np, calloc((size_t)np, sizeof(struct wfpara)) };
+            for (int i = 0; i < np; i++) {
+                f.p[i].t = (char *)""; f.p[i].r = &run; f.p[i].nr = 1; f.p[i].pf = D->st[0].pf;
+                if (i >= 1 && i <= rows * cols) { f.p[i].tb = (u16)tb; f.p[i].row = (u8)((i - 1) / cols); f.p[i].col = (u8)((i - 1) % cols); }
+            }
+            struct wpos at = { cur.p, D->p[cur.p]->n };
+            wd_begin(D);
+            if (tb < 0 || wd_edit(D, at, at, &f, 0)) puts("ERR table");
+            free(f.p);
+            cur.p++; cur.o = 0; anchor = cur;
+        }
+        else if (!strcmp(line, "picture")) {        /* picture FILE W H: a picture file put in at the cursor, W x H twips */
+            char f[300];
+            int w = 1440, h = 1440;
+            unsigned n;
+            sscanf(arg, "%299s %d %d", f, &w, &h);
+            unsigned char *d = slurp(f, &n);
+            int k = d ? wd_obj(D, 1, w, h, d, n) : -1;
+            free(d);
+            if (k < 0) puts("ERR picture");
+            else {
+                struct wcs c = { 0, WC_OBJ, 22, (unsigned)k, 0 };
+                struct wrun r = { 0, (u16)wd_cs(D, &c) };
+                struct wfpara fp = { (char *)"\xEF\xBF\xBC", &r, 3, 1, 0, 0, 0, 0, 0 };
+                struct wfrag fr = { 1, &fp };
+                wd_begin(D);
+                wd_edit(D, cur, cur, &fr, &cur);
+                anchor = cur;
+            }
+        }
+#ifdef WITH_SPELL
+        else if (!strcmp(line, "dict")) {           /* dict FILE [USERWORDS]: a dictionary opened */
+            char f[300], u[300] = "";
+            const char *why;
+            sscanf(arg, "%299s %299s", f, u);
+            if (SP) office_spell_start()->close(SP);
+            SP = office_spell_start()->open(f, u[0] ? u : 0, &why);
+            if (!SP) printf("ERR %s\n", why);
+        } else if (!strcmp(line, "spell") && SP) {  /* the words of a line: each right (+) or not (-) */
+            for (char *t = strtok(arg, " "); t; t = strtok(0, " ")) printf("%c %s\n", office_spell_start()->check(SP, t, (int)strlen(t)) ? '+' : '-', t);
+        } else if (!strcmp(line, "spellfile") && SP) {      /* a file of words, one a line: the wrong ones said, and a count */
+            unsigned n, right = 0, wrong = 0;
+            char *d = (char *)slurp(arg, &n);
+            for (char *t = d ? strtok(d, "\n") : 0; t; t = strtok(0, "\n")) { if (office_spell_start()->check(SP, t, (int)strlen(t))) right++; else { wrong++; printf("- %s\n", t); } }
+            unsigned reads, mem = office_spell_start()->mem(SP, &reads);
+            printf("right %u wrong %u mem %u reads %u\n", right, wrong, mem, reads);
+            free(d);
+        } else if (!strcmp(line, "suggest") && SP) {
+            char out[8][SPELL_WORD];
+            int k = office_spell_start()->suggest(SP, arg, (int)strlen(arg), out, 8);
+            printf("%s:", arg);
+            for (int i = 0; i < k; i++) printf(" %s%s", out[i], i + 1 < k ? "," : "");
+            printf("\n");
+        } else if (!strcmp(line, "addword") && SP) printf("add %d\n", office_spell_start()->add(SP, arg, (int)strlen(arg)));
+        else if (!strcmp(line, "dictfuzz")) {       /* dictfuzz FILE SEED COPIES TMP: damaged dictionaries opened and asked */
+            char f[300], tmp[300];
+            unsigned seed, copies, n, opened = 0;
+            sscanf(arg, "%299s %u %u %299s", f, &seed, &copies, tmp);
+            unsigned char *d = slurp(f, &n), *c = malloc(n + 1);
+            rnd_s = seed;
+            for (unsigned i = 0; i < copies && d; i++) {
+                unsigned m = n;
+                memcpy(c, d, n);
+                for (int k = (int)rnd(5) + 1; k > 0; k--) {
+                    unsigned at = rnd(4) ? rnd(n < 4000 ? n : 4000) : rnd(n);    /* (the head and the tables most of all) */
+                    if (rnd(8) == 0) m = at; else if (rnd(2)) c[at] = (unsigned char)rnd(256); else c[at] ^= (unsigned char)(1u << rnd(8));
+                }
+                FILE *o = fopen(tmp, "wb");
+                fwrite(c, 1, m, o);
+                fclose(o);
+                const char *why;
+                struct spell *sp = office_spell_start()->open(tmp, 0, &why);
+                if (!sp) continue;
+                opened++;
+                static const char *const ws[] = { "hello", "Hello", "HELLO", "walked", "unhappily", "xyzzyq", "a", "re-read", "naïve's", "husbil", "sjukhuset", "ö", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" };
+                char out[4][SPELL_WORD];
+                for (unsigned k = 0; k < sizeof ws / sizeof *ws; k++) office_spell_start()->check(sp, ws[k], (int)strlen(ws[k]));
+                office_spell_start()->suggest(sp, "helo", 4, out, 4);
+                office_spell_start()->close(sp);
+            }
+            printf("damaged %u opened %u\n", copies, opened);
+            free(d); free(c);
+        }
+#endif
 #ifdef WITH_PDF
         else if (!strcmp(line, "pdf")) {            /* the document as a PDF; pagetext N: the words of page N as the layout has them */
             struct wpdfjob j;

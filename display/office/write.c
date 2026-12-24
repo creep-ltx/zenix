@@ -351,14 +351,15 @@ static struct wpos pos_at(int wx, int wy)
     if (page >= D->npg) page = D->npg - 1;
     int yt = (dy - page_top(page)) * 20000 / ZY - D->su.mt, xm = (wx - paper_x()) * 15625 / ZX * 64 - D->su.ml * 50;
     int i = D->pg[page].p, line = D->pg[page].line, end_p = page + 1 < D->npg ? D->pg[page + 1].p : D->np, end_l = page + 1 < D->npg ? D->pg[page + 1].line : 0;
-    int y = line ? 0 : D->p[i]->y, bi = i, bl = line;
+    int y = line ? 0 : D->p[i]->y, bi = i, bl = line, seen = 0;
     for (; i < D->np && (i < end_p || (i == end_p && line < end_l)); i++, line = 0) {
         struct wpara *p = D->p[i];
         if (!line) y = p->y + D->pf[p->pf].before;
         if (p->tb && !wv_cell_hit(p, xm)) continue;     /* (a table's row: the cell under the pointer) */
         int last = i == end_p ? end_l : p->nl;
         for (; line < last; line++) {
-            bi = i; bl = line;
+            if (yt < y && seen && D->p[bi]->tb) goto found;      /* (below a cell's last line, above the next row: that cell) */
+            bi = i; bl = line; seen = 1;
             if (yt < y + p->ln[line].h) goto found;
             y += p->ln[line].h;
         }
@@ -674,6 +675,7 @@ static void go(struct wpos a, int keep, int after)
 }
 
 void wv_go(struct wpos a, struct wpos b) { go(a, 0, 0); go(b, 1, 0); }
+void wv_damage_para(int para) { for (int k = 0; k < D->p[para]->nl; k++) damage_line(para, k); }
 
 /* ---- a change shown: only the lines that differ when the paragraph is as high as before ---- */
 #define KEEP 48
@@ -763,9 +765,34 @@ static int fail(int r)
 
 /* ================================================================ changes */
 static int cs_now(void) { return pend >= 0 ? pend : wd_cs_at(D, cur); }
+void wv_put(struct wpos a, struct wpos b, const char *t, int n)
+{
+    struct wrun r = { 0, D->p[a.p]->r[wd_run(D->p[a.p], a.o)].cs };
+    struct wfpara fp = { (char *)t, &r, (u16)n, 1, 0, 0, 0, 0, 0 };
+    struct wfrag f = { 1, &fp };
+    wd_begin(D);
+    if (fail(wd_edit(D, a, b, &f, &cur))) return;
+    anc = cur;
+    after_change(a.p);
+    moved();
+}
+/* what is chosen may be taken out when it lies in one cell, or outside tables with whole tables in it */
+static int sel_whole(void)
+{
+    struct wpos a, b;
+    sel_get(&a, &b);
+    const struct wpara *p = D->p[a.p], *q = D->p[b.p];
+    if (p->tb == q->tb && (!p->tb || (p->row == q->row && p->col == q->col))) {
+        if (p->tb || a.p == b.p) return 1;
+        return 1;
+    }
+    info(ZTI_WARN, 600, "What is chosen begins or ends inside a table: choose inside one cell, or from before the table to after it");
+    return 0;
+}
 static void del_sel(void)
 {
     struct wpos a, b;
+    if (!sel_whole()) { anc = cur; return; }
     sel_get(&a, &b);
     if (fail(wd_edit(D, a, b, 0, &cur))) return;
     anc = cur;
@@ -784,7 +811,7 @@ static void type_text(const char *t, int n)
     cur_after = 0;
     pend = cs;
     after_edit(cur.p, n);
-    if (wv_spell_on) wv_spell_typed(cur.p);
+    if (wv_spell_on) wv_spell_typed(cur.p, cur.o - n, n);
     show_cursor();
     caret_damage();
     status_due = 1;
@@ -838,7 +865,7 @@ static void del_char(int back)
         if (fail(wd_edit(D, a, b, 0, &cur))) return;
         anc = cur;
         after_edit(a.p, a.o - b.o);
-        if (wv_spell_on) wv_spell_typed(cur.p);
+        if (wv_spell_on) wv_spell_typed(a.p, a.o, a.o - b.o);
     } else {
         if (fail(wd_edit(D, a, b, 0, &cur))) return;
         anc = cur;
@@ -1079,7 +1106,7 @@ static void newdoc(struct wdoc *d, const char *p, struct wpos at)
     wd_forget(D);
     D->saved = D->edits;
     wv_relayout();
-    if (wv_spell_on) wv_spell_on = 1;   /* (another language, maybe) */
+    wv_spell_newdoc();
     moved();
     show_title();
 }
@@ -1548,7 +1575,7 @@ static const char defaults[] =
     "<F2> save\n<C-w> close\n<C-q> close\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<S-F3> find-previous\n<C-r> replace\n<C-h> replace\n<C-b> bold\n<C-i> italic\n<C-u> underline\n"
     "<M-k> strike\n<M-b> bigger\n<M-s> smaller\n<M-z> size\n<F4> body\n<S-F4> title\n<F5> heading-1\n<F6> heading-2\n<S-F6> heading-3\n<M-l> bullets\n<M-n> numbers\n"
     "<C-l> left-aligned\n<C-e> centred\n<C-t> right-aligned\n<C-j> justified\n<M-i> indent\n<M-o> outdent\n<C-g> go-to-page\n<F7> spelling\n<F8> next-misspelling\n<S-F7> suggest\n"
-    "<M-a> add-word\n<M-w> word-count\n<F9> ruler\n<F10> tools\n<F1> help\n<Help> help\n<C-d> delete-word\n<M-r> insert-row\n<M-f> fit-width\n<M-x> fit-text\n";
+    "<M-a> add-word\n<M-w> word-count\n<F9> ruler\n<F10> tools\n<F1> help\n<Help> help\n<C-d> delete-word\n<M-r> insert-row\n<M-f> fit-width\n<M-x> fit-text\n<M-v> save-as-docx\n<M-q> save-as-odt\n<M-g> picture\n<M-y> table\n";
 static struct kbind binds[120];
 static struct keyset K = { actname, A_N, binds, 0, 120, "" };
 
@@ -1763,6 +1790,7 @@ static int keyhook(struct dpyev *e)
     int c = (u8)e->ch[0];
     if (c < 0x20 || c == 0x7F || (e->qual & (GQ_LAMIGA | GQ_RAMIGA | GQ_CTRL))) return 0;
     int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    if (wv_spell_key(c)) return 1;
     wantx = -1;
     type_text((const char *)e->ch, n);
     key_e = sys_hrtime() - key_t;
@@ -1933,6 +1961,7 @@ int main(int argc, char **argv)
     zt_menu(win, MENUS);
     zt_accept_drops(win, on_drop);
     resized();
+    wv_spell_start();
     if (a < argc) open_file(argv[a]);
     zt_step(0);
     say("shown in %u ms (%dx%d, %d%% of a point a pixel, %d pages)", (sys_hrtime() - t0) / 709u, win->w, win->h, ZX * 100 / 1333, D->npg);
@@ -1953,6 +1982,7 @@ int main(int argc, char **argv)
             unsigned s0 = sys_hrtime();
             while (D->paged < D->np && sys_hrtime() - s0 < 14180u) wl_paginate(&L, D->paged, 4);
             if (D->paged >= D->np) { total_set(); status_due = 1; say("pages %d", D->npg); }
+        } else if (wv_spell_on && sys_ticks() - words_at > 35 && (wv_spell_idle(), 0)) {
         } else if (words_n < 0 && sys_ticks() - words_at > 60) {
             int ch;
             struct wpos z = { 0, 0 };

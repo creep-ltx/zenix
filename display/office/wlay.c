@@ -359,6 +359,26 @@ static int page_add(struct wdoc *d, int page, int para, int line)
 }
 /* the height of p's lines a..b */
 static int lines_h(const struct wpara *p, int a, int b) { int h = 0; for (int i = a; i < b; i++) h += p->ln[i].h; return h; }
+/* a table's row: the paragraphs of the cells beside each other. k is one of them -> the row's height (its tallest
+ * cell and the room above and below), its paragraphs *s .. *e - 1; every one has its lines */
+int wl_row(struct wlay *l, int k, int *s, int *e)
+{
+    struct wdoc *d = l->d;
+    const struct wpara *p = d->p[k];
+    int a = k, b = k + 1, colh[64], h = 0;
+    while (a > 0 && d->p[a - 1]->tb == p->tb && d->p[a - 1]->row == p->row) a--;
+    while (b < d->np && d->p[b]->tb == p->tb && d->p[b]->row == p->row) b++;
+    memset(colh, 0, sizeof colh);
+    for (int i = a; i < b; i++) {
+        struct wpara *q = d->p[i];
+        if (!q->nl && wl_break(l, q)) return -ENOMEM;
+        colh[q->col & 63] += q->h;
+        if (colh[q->col & 63] > h) h = colh[q->col & 63];
+    }
+    *s = a;
+    *e = b;
+    return h + 2 * WL_CELLPAD;
+}
 /* paragraph k put down from *page, *y on (set: its place kept, the pages' list written) -> where it ends; -ENOMEM */
 static int place(struct wlay *l, int k, int *page, int *y, int set)
 {
@@ -366,6 +386,27 @@ static int place(struct wlay *l, int k, int *page, int *y, int set)
     struct wpara *p = d->p[k];
     const struct wpf *f = &d->pf[p->pf];
     int body = wl_bodyh(l), pg = *page, yy = *y;
+    if (p->tb) {                        /* a table's row goes down whole, with its first paragraph */
+        int s, e, rowh = wl_row(l, k, &s, &e), colh[64];
+        if (rowh < 0) return rowh;
+        if (k != s || !set) {           /* (placed with the row's first: where the row ends) */
+            const struct wpara *q = d->p[s];
+            *page = k != s ? q->page : pg;
+            *y = (k != s ? q->y : yy) - WL_CELLPAD + rowh;
+            return 0;
+        }
+        if (yy + rowh > body && yy > 0) { pg++; yy = 0; if (page_add(d, pg, k, 0)) return -ENOMEM; }
+        memset(colh, 0, sizeof colh);
+        for (int i = s; i < e; i++) {
+            struct wpara *q = d->p[i];
+            q->page = (u16)(pg > 65535 ? 65535 : pg);
+            q->y = yy + WL_CELLPAD + colh[q->col & 63];
+            colh[q->col & 63] += q->h;
+        }
+        *page = pg;
+        *y = yy + rowh;
+        return 0;
+    }
     if (!p->nl && wl_break(l, p)) return -ENOMEM;
     if (set && f->list == WL_NUMBER) {
         int n = 1;
@@ -422,6 +463,7 @@ int wl_paginate(struct wlay *l, int until, int budget)
     if (d->paged >= d->np && d->npg) return 1;
     /* begin a paragraph before the first one whose place is not known: a heading's place depends on what follows it */
     int k = d->paged > 0 ? d->paged - 1 : 0, page = 0, y = 0;
+    while (k > 0 && d->p[k]->tb && d->p[k - 1]->tb == d->p[k]->tb && d->p[k - 1]->row == d->p[k]->row) k--;      /* (a row from its first paragraph) */
     if (k > 0) {
         page = d->p[k - 1]->page;
         y = d->p[k - 1]->y;
