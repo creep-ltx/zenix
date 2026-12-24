@@ -1677,7 +1677,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **ext2**, revision 0/1, inodes of 128 bytes or more, 1, 2 or 4 KB blocks, read **and write** (bitmaps, group
   descriptors, direct/indirect/double-indirect blocks, growing directories, rename, hard and symbolic links, fast
   symlinks). Little-endian on disk, swapped on read/write of metadata. Write-through block cache with an MRU/hash
-  lookup and least-recently-used replacement; directory entries are parsed in place in the cache. **The cache's size
+  lookup and least-recently-used replacement (three kinds of block are held back for a moment since audit 2026-12-24
+  FS-06 - bitmaps and a file's blocks of block numbers until the request's end, the free counts until the quiet
+  second -, in an order a power cut survives: docs/d17-ext2-clean-mark.md section 15); directory entries are parsed in place in the cache. **The cache's size
   by the machine** (the 2 MB diet, DESIGN D18): one region of memory, allocated at the first block read after a
   mount: with fast RAM 48 blocks (as before), without fast RAM 24 KB (24 blocks of 1 KB), never fewer than 12 blocks.
   Measured on the host (a session's requests: logins, `ls -l /bin` twice, ten program loads, 20 files written and

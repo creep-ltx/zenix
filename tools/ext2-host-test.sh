@@ -195,7 +195,8 @@ t01() {     # t01 NAME SCRIPT WANT-IN-OUTPUT...: the inode-table block the damag
 m01; debugfs -w -R "freeb $TB" $T/m.img >/dev/null 2>&1
 t01 "a bitmap bit cleared over the inode table: the next write gets none of it (EIO), then the volume is read-only" \
     'mount\nopen /new wc\nwrite %%1 0 @3000\nclose %%1\nopen /x wc\nmkdir /d\n' "tables is free: $TB" '^write -> -5' '^open -> -30' '^mkdir -> -30'
-e2fsck -fn $T/m.img > $T/e2fsck.log 2>&1; python3 -I tools/e2safe.py $T/e2fsck.log > $T/e2safe.out && check "FS-01: ... and e2fsck finds at worst leaks after it" ok || { check "FS-01: e2fsck after the bitmap case" bad; cat $T/e2safe.out; }
+e2fsck -fn $T/m.img > $T/e2fsck.log 2>&1; python3 -I tools/e2safe.py $T/e2fsck.log > $T/e2safe.out
+[ "$(cat $T/e2safe.out)" = "in use but marked free: Block bitmap differences:  +$TB" ] && check "FS-01: ... and e2fsck finds the bit that was wrong before, and besides it at worst leaks" ok || { check "FS-01: e2fsck after the bitmap case" bad; cat $T/e2safe.out; }
 m01; debugfs -w -R "sif f1 block[0] $TB" $T/m.img >/dev/null 2>&1
 t01 "a file's first block set to an inode-table block: a write to it is EIO, nothing reaches the table" \
     'mount\nopen /f1 w\nwrite %%1 0 @1024\nclose %%1\n' "outside the data area: $TB" '^write -> -5'
@@ -265,6 +266,20 @@ PY
         check "FS_BMAP's runs read off the image give the file, a hole as zeros, the copy's too ($img)" ok ||
         { check "FS_BMAP's runs read off the image give the file, a hole as zeros, the copy's too ($img)" bad; cat $T/rcheck; grep bmap $T/bout; }
 done
+# audit 2026-12-24 FS-06: every data block cost six block writes (bitmap, zero-fill, two counts, its number, the data).
+# Now: the data, and once a request the bitmap, the block of block numbers and the inode; the counts at the umount
+for img in plain plain4k; do
+    case $img in plain) o="-b 1024"; one=2200; pieces=8600;; plain4k) o="-b 4096"; one=2300; pieces=21000;; esac
+    rm -f $T/w6.img; mke2fs -q -F -t ext2 $o -d $T/bsrc $T/w6.img 8M || exit 1
+    printf 'mount\nwrites\nopen /new wc\nwrite %%1 0 @1048576\nclose %%1\nquit\nwrites\n' > $T/w6.txt; fsd $T/w6.img $T/w6.txt $T/out
+    w=($(grep '^writes -> ' $T/out | awk '{print $3}')); n1=$((w[1] - w[0]))
+    rm -f $T/w6.img; mke2fs -q -F -t ext2 $o -d $T/bsrc $T/w6.img 8M || exit 1
+    printf 'mount\nwrites\ncopy /big1m /c1m\nquit\nwrites\n' > $T/w6.txt; fsd $T/w6.img $T/w6.txt $T/out
+    w=($(grep '^writes -> ' $T/out | awk '{print $3}')); n2=$((w[1] - w[0]))
+    [ $n1 -le $one ] && [ $n2 -le $pieces ] && clean $T/w6.img && check "FS-06 ($img): 1 MB written in one request costs $n1 sectors (2048 of data), copied in 1 KB pieces $n2; e2fsck clean" ok ||
+        { check "FS-06 ($img): 1 MB in one request $n1 sectors (at most $one), in 1 KB pieces $n2 (at most $pieces)" bad; cat $T/e2fsck.log | head -5; }
+done
+
 # a copy that does not fit (the first fits): refused with ENOSPC (-28) part way, never answered as done; the volume clean after
 python3 -c "import sys; open(sys.argv[1], 'wb').write(b'fill' * (384 * 1024))" $T/bsrc/fill   # (not zeros: no holes)
 rm -f $T/f.img; mke2fs -q -F -t ext2 -b 1024 -d $T/bsrc $T/f.img 4M || exit 1
@@ -277,15 +292,19 @@ grep -q '^copy -> 0 1048576$' $T/bout && grep -q '^copy -> -28 ' $T/bout && clea
 # (the PiStorm bench showed 25 us per create on the SD card, too fast for that: this checks the server's side)
 { echo mount; echo mkdir /bench; echo writes
   for i in $(seq 10 59); do echo "open /bench/f$i wc"; echo "write %$((i-9)) 0 hello"; echo "close %$((i-9))"; done; echo writes
-  for i in $(seq 10 59); do echo "unlink /bench/f$i"; done; echo writes; echo "open /bench/last wc"; echo "write %51 0 kept"; } > $T/wt.txt
+  for i in $(seq 10 59); do echo "unlink /bench/f$i"; done; echo writes; echo "open /bench/last wc"; echo "write %51 0 kept"; echo crash; } > $T/wt.txt
 cp $T/plain.img $T/wt.img
-fsd $T/wt.img $T/wt.txt $T/out                  # ends without sync or quit: as if the power went
+fsd $T/wt.img $T/wt.txt $T/out                  # ends without sync or quit: the power goes ("crash")
 w=($(grep '^writes -> ' $T/out | awk '{print $3}'))
 cs=$(( (w[1] - w[0]) / 50 )); ds=$(( (w[2] - w[1]) / 50 ))
+# (audit 2026-12-24 FS-06: the free counts wait for the quiet second, so e2fsck may find them - and only them - behind)
+e2fsck -fn $T/wt.img > $T/e2fsck.log 2>&1
 [ "$(debugfs -R 'cat /bench/last' $T/wt.img 2>/dev/null)" = kept ] && ! debugfs -R 'ls /bench' $T/wt.img 2>/dev/null | grep -q f10 \
-    && clean $T/wt.img && ! grep -qE ' -> -[0-9]' $T/out \
-    && check "50 creates and deletes are on the image when answered, no sync ($cs sectors per create, $ds per delete)" ok \
+    && ! grep -vE '^(Pass |e2fsck |$|Fix\? no|Free (blocks|inodes) count wrong|Directories count wrong|.*WARNING: Filesystem still has errors|.* files \()' $T/e2fsck.log | grep -q . \
+    && ! grep -qE ' -> -[0-9]' $T/out \
+    && check "50 creates and deletes are on the image when answered, no sync: only the free counts may be behind ($cs sectors per create, $ds per delete)" ok \
     || { check "creates and deletes written through" bad; cat $T/e2fsck.log; }
+[ $cs -le 12 ] && [ $ds -le 8 ] && check "FS-06: a file created and 5 bytes written costs at most 6 block writes (two bitmaps, the inode twice, the directory, the data), its delete 4 ($cs, $ds sectors)" ok || check "FS-06: $cs sectors per create, $ds per delete" bad
 
 # ---- C1: removing fast symlinks frees nothing ----
 cp $T/rev0.img $T/sym.img

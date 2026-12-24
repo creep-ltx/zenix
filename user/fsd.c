@@ -73,6 +73,7 @@ static int try_mount(const char *name, int mode, int share)
     im.type = DISK_INFOSZ; im.a[0] = (u32)fs_dev; im.a[1] = (u32)&di; im.a[2] = sizeof di;
     ext2_dev_sectors = disk_call(disk_port, &im) ? 0 : di.sectors;   /* a superblock larger than its device is refused */
     ext2_guard = 1;                                     /* damage met later: read-only from then on (FS-01) */
+    ext2_lazy = 1;                                      /* bitmaps once a request, counts at the quiet moment (FS-06) */
     if (ext2_mount_as(mode)) {
         dprintf(1, "fsd: %s: %s\n", name, ext2_why);
         return -1;
@@ -158,8 +159,21 @@ static int cleanable(void) { return marked && !need && !hold && !norphans && !ex
 static void quiet(void)                 /* between requests: clean again, if nothing keeps it marked */
 {
     if (!cleanable()) return;
-    if (disk_flush() < 0 || set_bit(1)) need = 1;       /* the disk failed: it stays marked */
+    if (ext2_sync() || disk_flush() < 0 || set_bit(1)) need = 1;   /* (the counts first, FS-06) the disk failed: it stays marked */
     else marked = 0;
+}
+
+static void last_words(void)            /* umount: what is still owed to the disk, then the clean mark */
+{
+    for (int i = 0; i < NOPEN; i++)     /* nothing is open at umount; deletions still waiting are done */
+        if ((opens[i].count & ORPHAN) && !mark()) {     /* (only a writable volume has orphans) */
+            opens[i].count = 0;
+            norphans--;
+            ext2_release(opens[i].ino);
+        }
+    if (ext2_sync()) need = 1;          /* their bitmaps, and the counts (FS-06) */
+    disk_flush();
+    quiet();
 }
 
 static void fill_stat(const struct inode *in, struct ustat *st)
@@ -313,7 +327,8 @@ static int handle1(struct umsg *m)
         open_unref(m->a[0]);
         return 0;
     case FS_SYNC:                                     /* writes went straight to the disk; the drive's cache is left */
-        r = disk_flush();
+        r = ext2_sync();                              /* the counts the cache held back (FS-06) */
+        if (disk_flush() < 0) r = -EIO;
         quiet();                                      /* reboot and the reset warning sync: the volume clean again */
         return r < 0 ? -EIO : 0;
     case FS_CHMOD:
@@ -481,6 +496,7 @@ static int handle(struct umsg *m)
         changed_at = sys_ticks();
     }
     r = handle1(m);
+    if (ext2_end() && r >= 0) r = -EIO;                 /* the request's bitmaps and block numbers (FS-06) */
 out:
     if (r == -FS_LINKED)
         return linked(m);
@@ -541,14 +557,7 @@ int main(int argc, char **argv)
     while ((int)m != -1) {
         int r = handle(m);
         if (quitting) {                                 /* umount: flush, mark clean, answer, then let go of the device */
-            for (int i = 0; i < NOPEN; i++)             /* nothing is open at umount; deletions still waiting are done */
-                if ((opens[i].count & ORPHAN) && !mark()) {  /* (only a writable volume has orphans) */
-                    opens[i].count = 0;
-                    norphans--;
-                    ext2_release(opens[i].ino);
-                }
-            disk_flush();
-            quiet();
+            last_words();
             sys_reply(m, r);
             disk_unmount(fs_dev);
             return 0;
