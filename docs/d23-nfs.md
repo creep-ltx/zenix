@@ -316,7 +316,9 @@ As every NFS client: **attributes are cached** for a while (files 3 s rising to 
 directories 30-60 s: Linux's `acregmin`/`acregmax`/`acdirmin`/`acdirmax`), **names are cached** (name -> handle, per
 directory, dropped when the directory's change time moves; sized with the handle table, 6.3), and **every `FS_OPEN` asks
 `GETATTR` again** (close-to-open consistency: a file the PC changed and closed is seen whole by the next open on Zenix).
-The code `a0` turns the attribute cache off (slower, for files two machines write at once).
+The code `a0` turns the attribute cache off (slower, for files two machines write at once), and with it the name cache
+in the path walk: every name is looked up (audit 2026-12-24 round 2, FS2-N07: before, a path whose name was cached
+never came back with `a0`, the walk asked `ACCESS` for ever).
 
 D13's key takes `size` and `mtime` from that fresh `GETATTR`, so a program changed on the NAS is loaded afresh at its
 next start. **A limit, said in `mount`'s page:** a change on the NAS that keeps the size and falls in the same second as

@@ -303,7 +303,9 @@ static int walk_run(int o, int wi)
         if ((d->flags & NF_ATTR) && d->a.type != NF3DIR) { op->err = -ENOTDIR; return 0; }
         if (len == 1 && name[0] == '.') { w->pos = (u16)q; continue; }
         if (len == 2 && name[0] == '.' && name[1] == '.' && w->cur == N.root) { w->pos = (u16)q; continue; }
-        int child = name_get(w->cur, name, len);
+        /* actimeo=0: nothing cached is used, every name is looked up (and a cached name's search right, asked,
+         * would never count as known: the walk would ask for ever) */
+        int child = N.o.actimeo ? name_get(w->cur, name, len) : -1;
         if (child >= 0 && !acc_known(w->cur, cred_key(op))) {   /* a cached name: the search right is asked first */
             int c = issue(o, P3_ACCESS, w->cur, PU_WACCESS);
             if (c < 0) return 0;
