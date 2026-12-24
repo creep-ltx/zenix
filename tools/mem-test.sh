@@ -8,5 +8,5 @@ cc -m32 -fno-pie -no-pie -Wall -Wextra -Wno-int-to-pointer-cast -Wno-pointer-to-
     -Wl,--defsym,__zhwcd_start=0x20018100 -Wl,--defsym,__zhwcd_end=0x20018400 \
     -Wl,--defsym,__zhwmmu_start=0x20018400 -Wl,--defsym,__zhwmmu_end=0x20019400 \
     -Wl,--defsym,__zhwcard_start=0x20019400 -Wl,--defsym,__zhwcard_end=0x20019400 -D_start=tk_start -D__bss_start=tk_bss -D__bss_end=tk_bss_end \
-    -Wl,--defsym,tk_start=0x20010100 -Wl,--defsym,__kdat_last=0x200100fc -Wl,--defsym,tk_bss_end=tk_bss+16 -o build/mem-test tools/mem-test.c
+    -Wl,--defsym,tk_start=0x20010100 -Wl,--defsym,__kdat_end=0x20010100 -Wl,--defsym,tk_bss_end=tk_bss+16 -o build/mem-test tools/mem-test.c
 build/mem-test
