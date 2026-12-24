@@ -693,7 +693,7 @@ static void copy(int cut)
     clip->sh[0]->cr = u.r0; clip->sh[0]->cc = u.c0; clip->sh[0]->ar = u.r1; clip->sh[0]->ac = u.c1;
     u8 *p;
     int m = e ? -1 : bk_pack(clip, &p);
-    if (m >= 0) { iff_save(side_file(), p, (unsigned)m); free(p); }
+    if (m >= 0) { char *f = side_file(); if (!iff_save(f, p, (unsigned)m)) sys_chmod(f, 0600); free(p); }    /* (nobody else's to read) */
     if (e) info(ZTI_ERROR, 0, "Not all of it was copied: %s", why(e));
     else info(ZTI_OK, 300, cut ? "Cut: it moves where it is pasted" : "Copied");
 }
@@ -732,6 +732,7 @@ static void paste(void)
     int h = a.r1 - a.r0 + 1, w = a.c1 - a.c0 + 1, nr = to.r1 - to.r0 + 1, nc = to.c1 - to.c0 + 1;
     if (nr % h || nr < h) nr = h;       /* (a chosen area some times as large is filled) */
     if (nc % w || nc < w) nc = w;
+    if ((long long)nr * nc > 200000 && (nr > h || nc > w)) { nr = h; nc = w; }     /* (whole columns chosen: once) */
     bk_begin(B, "Paste");
     if (clip_cut && src == clip) { bk_move(B, &clip_a, S, to.r0, to.c0); clip_cut = 0; }
     else { a.sh = 0; bk_copy(B, src, &a, S, to.r0, to.c0, nr, nc); }
@@ -745,7 +746,8 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_ELEFT, A_ERIGHT, A_SEUP, A_SEDOWN, A_SELEFT, A_SERIGHT, A_START, A_LAST, A_ALL, A_EDIT, A_ENTER, A_NEXT, A_PREV, A_CANCEL, A_CLEAR,
        A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_FILLD, A_FILLR, A_SUM, A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_BOLD, A_ITALIC, A_UNDER,
        A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
-       A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN, A_N };
+       A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
+       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -753,7 +755,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "align-left", "align-middle", "align-right", "general", "number", "thousands", "percent", "date", "time", "insert-row", "insert-column",
     "delete-row", "delete-column", "insert-sheet", "delete-sheet", "next-sheet", "previous-sheet", "fit-column", "freeze", "grid-lines", "tools",
     "recalculate", "go-to", "help", "pdf", "pdf-landscape",
-    "find", "find-next", "rename-sheet", "sort-up", "sort-down" };
+    "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -811,6 +813,8 @@ static void restyle(const char *what, void (*fn)(struct style *, int), int arg) 
 static void st_flag(struct style *s, int f) { if (f > 0) s->flags |= (u8)f; else s->flags &= (u8)~-f; }
 static void st_align(struct style *s, int a) { s->align = (u8)a; }
 static void st_fmt(struct style *s, int f) { s->fmt = (u16)f; }
+static void st_shade(struct style *s, int on) { s->bg = on ? 0x01D7E3F7 : 0; }
+static void st_plain(struct style *s, int x) { (void)x; s->align = s->flags = 0; s->fg = s->bg = 0; }
 static void flag(const char *what, int f)       /* on, or off when the cursor's cell has it */
 {
     const struct cell *k = bk_cell(B, S, G.cr, G.cc);
@@ -1029,6 +1033,14 @@ static void act(int a)
     case A_BOLD: flag("Bold", ST_BOLD); break;
     case A_ITALIC: flag("Italic", ST_ITALIC); break;
     case A_UNDER: flag("Underline", ST_UNDER); break;
+    case A_LINET: flag("Line above", ST_LINE_T); break;
+    case A_LINEB: flag("Line below", ST_LINE_B); break;
+    case A_SHADE: {
+        const struct cell *k = bk_cell(B, S, G.cr, G.cc);
+        restyle("Shade", st_shade, !B->style[k ? k->style : 0].bg);
+        break;
+    }
+    case A_PLAIN: restyle("Plain look", st_plain, 0); break;
     case A_LEFTT: restyle("Align left", st_align, 1); break;
     case A_MIDDLE: restyle("Align in the middle", st_align, 2); break;
     case A_RIGHTT: restyle("Align right", st_align, 3); break;
@@ -1127,19 +1139,19 @@ static int keyhook(struct dpyev *e)
 static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
-    static const u8 map[5][16] = {
+    static const u8 map[5][17] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_GOTO, A_SORTUP, A_SORTDOWN },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME },
-        { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME },
+        { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
         { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
-    if (m >= 0 && m < 5 && item >= 0 && item < 16 && map[m][item]) act(map[m][item]);
+    if (m >= 0 && m < 5 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tPDF...\tPDF on its side...\tClose\n"
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tGo to...\tSort up\tSort down\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\n"
-    "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\n"
+    "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
     "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }
 static void b_act(struct zt_w *w) { act((int)(long)w->user); if (win->focus != bar) win->focus = grid; }

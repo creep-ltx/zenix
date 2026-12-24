@@ -9,7 +9,8 @@
 # ztgallery -s drives the first two by keys and clicks; zenith-sheet's -v lines and the pictures are checked by
 # tools/office-check.py. The documents are made on the PC by tools/office-host-test.c's program.
 # usage: tools/office-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg small chip" only those;
-#        ZT_SHOTS=DIR keeps the pictures as office-*.png; OFF_CONF another fsuae/ config)
+#        ZT_SHOTS=DIR keeps the pictures as office-*.png; OFF_CONF another fsuae/ config, OFF_THEME another
+#        theme for the card's parts)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-off-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-office.XXXXXX")}; mkdir -p "$OUT"
@@ -45,7 +46,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
         case $p in
         rtg|small|speed)
             wh=800x600; [ $p = small ] && wh=640x256
-            echo "send mkdir -p /.config/zenith; echo theme daylight > /.config/zenith/settings\\r"
+            echo "send mkdir -p /.config/zenith; echo theme ${OFF_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
             echo "send ztgallery -fb ${wh}x4 -s /root/zo/s-$p.txt\\r"
             echo "wait zenith: leaving 3000"
