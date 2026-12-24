@@ -451,6 +451,8 @@ again:
         p->tail = 0;
     m->next = 0;
     m->state = MSG_SERVING;
+    current->srv_msg = m;               /* (K-10: ipc_rec's short cut) */
+    current->srv_cli = m->client;
     m->server = current->pid;
     if (__builtin_expect(mmu_on, 0)) {
         /* D60 5.1-5.4: the server gets a copy of the record in its inbox, the small buffers the kernel declared copied
@@ -485,13 +487,20 @@ struct umsg *ipc_rec(struct umsg *m)
         if (!k || k->client->state != P_MSG || k->client->wait_msg != k)
             return 0;
     } else if (m) {
-        for (int i = 1; i < nproc; i++)
-            if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
-                k = m;
-                if (k->client != &procs[i])
-                    return 0;
-                break;
-            }
+        /* audit 2026-12-24 K-10: the request this server took last is remembered with its client (ipc_recv), so the
+         * usual reply needs no walk of the process table (64 slots at every SYS_reply and SYS_peer); a server that
+         * answers an older request of several it holds is still found by the walk */
+        struct proc *c = current->srv_cli;
+        if (m == current->srv_msg && c && c->state == P_MSG && c->wait_msg == m)
+            k = m->client == c ? m : 0;
+        else
+            for (int i = 1; i < nproc; i++)
+                if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
+                    k = m;
+                    if (k->client != &procs[i])
+                        return 0;
+                    break;
+                }
     }
     if (!k || k->state != MSG_SERVING || k->server != current->pid)
         return 0;

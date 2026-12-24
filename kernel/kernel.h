@@ -676,6 +676,8 @@ struct proc {                   /* start.S relies on the first three: */
     u16 groups[NGROUPS];
     u32 grp_id;                 /* which list it holds: a new number at every set (0: none set), so that the cache
                                  * of a mount's search check (vfs.c mount_search) is keyed by uid, gid and this */    /* D57 (docs/d57-zine-guest.md 12.3, proc.c guest_*): a guest of ZINE's guest mode */
+    struct umsg *srv_msg;       /* K-10 (ipc.c): the request it took last as a server, and whose it is */
+    struct proc *srv_cli;
     u32 g4;                     /* K1: the long written at address 4 while it runs (0: not a guest) */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
