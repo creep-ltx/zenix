@@ -446,6 +446,23 @@ def t_restart():
     c.cmd("sleep 1500")
     r = c.cmd("sync", wait=60)
     ok(bytes(sim.path("s.bin").committed) == b"C" * 9000, "a restart before the background commit: whole after it: %d" % len(sim.path("s.bin").committed))
+    # an older piece is never sent again over newer bytes (audit 2026-12-24 round 2, FS2-N01): after a restart, a
+    # write over a part of an unsaved range, then one over the whole of it
+    ino = res(c.cmd("open o.bin wc"))
+    c.cmd("write %d 0 @4096:a" % ino)
+    sim.fault("restart")
+    c.cmd("write %d 1000 @2000:b" % ino)
+    r = c.cmd("sync", wait=60)
+    got = bytes(sim.path("o.bin").committed)
+    ok(res(r) == 0 and got == b"a" * 1000 + b"b" * 2000 + b"a" * 1096,
+       "a restart, then a write over part of the unsaved bytes: the newer bytes stay (%s, %d a, %d b)" % (r, got.count(b"a"), got.count(b"b")))
+    c.cmd("write %d 0 @4096:c" % ino)
+    sim.fault("restart")
+    c.cmd("write %d 0 @4096:d" % ino)
+    r = c.cmd("sync", wait=60)
+    got = bytes(sim.path("o.bin").committed)
+    ok(res(r) == 0 and got == b"d" * 4096, "a restart, then a write over all of them: the newer bytes stay (%s, %d d)" % (r, got.count(b"d")))
+    c.cmd("close %d" % ino)
     c.cmd("quit")
     c.end()
     sim.stop()

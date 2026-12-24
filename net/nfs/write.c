@@ -6,7 +6,9 @@
  * cancel). A piece stays until a COMMIT sent after its WRITE's answer returns the same write verifier; a verifier
  * that changed means the NAS restarted: the pieces are written again and committed again. Commits: 5 s after a
  * file's last write, at its last close, at FS_SYNC and FS_QUIT, and when the buffer is full. A piece never goes out
- * while an older piece of the same file over the same bytes is still out (the NAS may run calls in any order).
+ * while an older piece of the same file over the same bytes is still out (the NAS may run calls in any order); a piece
+ * sent again is followed by the newer answered pieces over its bytes, and an answered piece wholly under a newer
+ * answered one is dropped: old bytes never end up over new ones.
  */
 #include "nfs_int.h"
 
@@ -17,6 +19,11 @@ static int have_verf;
 static u8 verf[8];
 
 void wr_reset(void) { have_verf = 0; }
+
+static int over(const struct piece *a, const struct piece *b)   /* the same file, bytes in common */
+{
+    return a->node == b->node && a->off < b->off + b->len && b->off < a->off + a->len;
+}
 
 static int waiters(void)                         /* a SYNC or QUIT waits: commits go at once */
 {
@@ -37,8 +44,7 @@ int piece_may_send(struct call *c)
     struct piece *p = &N.pieces[c->piece];
     for (u32 i = 0; i < N.pf.npieces; i++) {
         struct piece *q = &N.pieces[i];
-        if (q == p || q->state != PS_SEND || q->node != p->node || (s32)(q->cseq - p->cseq) >= 0) continue;
-        if (q->off < p->off + p->len && p->off < q->off + q->len) return 0;   /* an older one over the same bytes */
+        if (q != p && q->state == PS_SEND && (s32)(q->cseq - p->cseq) < 0 && over(q, p)) return 0;   /* an older one */
     }
     return 1;
 }
@@ -63,10 +69,10 @@ static void piece_free(int i)
 static int piece_send(int i)
 {
     struct piece *p = &N.pieces[i];
+    p->state = PS_SEND;                          /* also without a call: wr_timers tries again, newer pieces wait */
     int c = call_new(PG_NFS, P3_WRITE, -1, CP_PIECE, p->cred);
     if (c < 0) { p->resend = 1; return -1; }
     p->resend = 0;
-    p->state = PS_SEND;
     N.calls[c].piece = (s16)i;
     N.calls[c].node = p->node;
     N.calls[c].count = p->len;
@@ -163,6 +169,19 @@ static void verf_seen(const u8 *v)
             struct piece *p = &N.pieces[i];
             if (p->state == PS_WRITTEN && memcmp(p->verf, v, 8)) { piece_send((int)i); again++; }
         }
+        /* and after each of them the newer answered pieces over its bytes, or the NAS would end with the old bytes
+         * over the new (piece_may_send keeps their order) */
+        for (int more = again; more; ) {
+            more = 0;
+            for (u32 i = 0; i < N.pf.npieces; i++) {
+                struct piece *q = &N.pieces[i];
+                if (q->state != PS_WRITTEN) continue;
+                for (u32 k = 0; k < N.pf.npieces; k++) {
+                    struct piece *a = &N.pieces[k];
+                    if (a->state == PS_SEND && (s32)(a->cseq - q->cseq) < 0 && over(a, q)) { piece_send((int)i); more = 1; break; }
+                }
+            }
+        }
         if (again) lg("the NAS restarted: unsaved data sent again (", 0, again, " pieces)");
     }
     memcpy(verf, v, 8);
@@ -198,22 +217,29 @@ void wr_piece_reply(struct call *c, struct res *r)
         ops_poke();
         return;
     }
-    verf_seen(r->verf);
-    if (r->committed == 2) piece_free(i);        /* FILE_SYNC: on the NAS's disk */
+    /* an older answered piece wholly under this one is dead (the file has these bytes now; sent again it would put
+     * the old ones back); one partly under it stays, and then this one stays too, to follow it if it is sent again */
+    int keep = r->committed != 2;                /* FILE_SYNC: on the NAS's disk */
+    for (u32 k = 0; k < N.pf.npieces; k++) {
+        struct piece *a = &N.pieces[k];
+        if (a->state != PS_WRITTEN || (s32)(a->cseq - p->cseq) >= 0 || !over(a, p)) continue;
+        if (a->off >= p->off && a->off + a->len <= p->off + p->len) piece_free((int)k);
+        else keep = 1;
+    }
+    if (op) { op->wok += p->len; p->op = -1; }
+    if (!keep) piece_free(i);
     else {
         p->state = PS_WRITTEN;
         memcpy(p->verf, r->verf, 8);
         p->wseq = ++N.wseq;
+        n = nd(p->node);
         if (n) {
             u32 t = nfs_now() + (n->opens == 0 || waiters() ? 0 : 5000);   /* 5 s after the last write (7.2) */
             n->commit_at = t ? t : 1;
         }
     }
-    if (op) {
-        op->wok += p->len;
-        p->op = -1;
-        wr_check(o);
-    }
+    verf_seen(r->verf);
+    if (op) wr_check(o);
     ops_poke();
 }
 

@@ -346,7 +346,10 @@ for the file, and copies the rest as room comes (the client's buffer stays valid
 count when every piece's `WRITE` was answered, never short except on a real error or a cancel (5.2). Each answer carries
 the NAS's **write verifier** (it changes when the NAS restarts). The bytes stay until a `COMMIT` that covers them returns
 **the same verifier** as their writes; then they are dropped. A verifier that changed means the NAS restarted and may
-have lost them: nfscd writes them again and commits again. Each unsaved range keeps **the credentials of the program
+have lost them: nfscd writes them again and commits again. Old bytes never end up over newer ones: a piece sent
+again is followed, in order, by the newer answered pieces over the same bytes, and an answered piece wholly under a
+newer answered one is dropped (audit 2026-12-24 round 2, FS2-N01: before, a write over unsaved bytes after a restart
+could be overwritten on the NAS by the resend of the older bytes). Each unsaved range keeps **the credentials of the program
 that wrote it** (uid, gid, groups), used for its `COMMIT` and any resend (a server checks permission on both; root's
 would be squashed).
 
