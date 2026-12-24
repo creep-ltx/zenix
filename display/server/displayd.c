@@ -233,7 +233,7 @@ static struct { int win, x, y, up, ux, uy; } fpress;
 static int gfront;                      /* D57: the pressed guest window was the front one of its layer at the press */
 
 /* ---- clients ---- */
-#define NCL 16
+#define NCL 32
 #define NPEND 32
 struct client {
     int used, pid, port, uid, dead;     /* dead: a post failed; dropped from the main loop, never mid-paint */
@@ -249,7 +249,12 @@ struct client {
     struct dpyev pend[NPEND];
     int npend, lost;
 };
-static struct client cls[NCL];
+/* (audit 2026-12-24, desktop-12) a client's record is made when its program says hello and freed when it leaves: a
+ * small machine pays for the programs it runs (a record is about a kilobyte; sixteen of them stood in the BSS), and
+ * the ceiling is 32 programs, the width of the masks that hold a bit a client. An unused slot points at one empty
+ * record, never written, so every "cls[i]->used" reads 0 there. */
+static struct client nocl;
+static struct client *cls[NCL] = { [0 ... NCL - 1] = &nocl };
 
 /* ---- images ---- */
 #ifdef ZENITH
@@ -354,7 +359,7 @@ static void img_free(int i)
     if (DEEP_BM(&imgs[i].bm)) {
         argb_all -= imgs[i].bm.stride * imgs[i].bm.h;
         if (imgs[i].cl < NCL)
-            cls[imgs[i].cl].argbbytes -= imgs[i].bm.stride * imgs[i].bm.h;
+            cls[imgs[i].cl]->argbbytes -= imgs[i].bm.stride * imgs[i].bm.h;
         bm_free(&imgs[i].bm);
         imgs[i].id = 0;
         if (restyle && wm_cl >= 0)
@@ -363,7 +368,7 @@ static void img_free(int i)
     }
 #endif
     if (imgs[i].cl < NCL)
-        cls[imgs[i].cl].imgbytes -= imgs[i].bm.stride * imgs[i].bm.h;
+        cls[imgs[i].cl]->imgbytes -= imgs[i].bm.stride * imgs[i].bm.h;
     bm_free(&imgs[i].bm);
     free(imgs[i].mask);
     imgs[i].mask = 0;
@@ -374,7 +379,7 @@ static void img_free(int i)
 static void flush(int cl);
 void ev_to(int cl, struct dpyev *e)
 {
-    struct client *c = &cls[cl];
+    struct client *c = cls[cl];
     if (!c->used)
         return;
     if (c->npend >= NPEND) {
@@ -400,26 +405,30 @@ static u32 expose_wait, expose_t;
 /* D70 stage 7: a theme switch's show held until every window it exposed has been drawn again (its program's next
  * DPY_DRAW for it), at most HOLD_MAX: the screen pushed to the card once, not once for the frames and again for each
  * window as its program draws (a theme switch pushed 3.4 screens on FS-UAE's 68020, docs/d70-zenith.md 23) */
-static u32 hold_win, hold_t0;           /* the windows (slots) still to draw; since when */
+static u32 hold_win[NWIN_MAX / 32];     /* the windows (slots) still to draw: a bit each */
+#define HOLD_ANY (hold_win[0] | hold_win[1])
+#define HOLD_SET(i) (hold_win[(i) >> 5] |= 1u << ((i) & 31))
+#define HOLD_CLR(i) (hold_win[(i) >> 5] &= ~(1u << ((i) & 31)))
+static u32 hold_t0;                     /* since when */
 static u8 hold_on;
 #define HOLD_MAX 5600000u               /* E-clock ticks: about 8 s (a program that does not draw is not waited
                                          * longer; the session on FS-UAE's 14 MHz 68020 takes 4-6 s to draw its own
                                          * windows again after a theme it decoded first) */
-_Static_assert(NWIN <= 32, "hold_win: a bit a window");
+_Static_assert(NWIN_MAX == 64, "hold_win: two words of bits");
 static int held(void)
 {
     if (!hold_on)
         return 0;
     for (int i = 0; i < NWIN; i++)
         if (!wins[i].id)
-            hold_win &= ~(1u << i);     /* (closed meanwhile) */
-    if (hold_win && (u32)(sys_hrtime() - hold_t0) < HOLD_MAX)
+            HOLD_CLR(i);                /* (closed meanwhile) */
+    if (HOLD_ANY && (u32)(sys_hrtime() - hold_t0) < HOLD_MAX)
         return 1;
 #ifdef ZT_PROFILE
-    dprintf(1, "displayd: prof hold %u windows left 0x%x\n", (u32)(sys_hrtime() - hold_t0), hold_win);
+    dprintf(1, "displayd: prof hold %u windows left 0x%x%08x\n", (u32)(sys_hrtime() - hold_t0), hold_win[1], hold_win[0]);
 #endif
     hold_on = 0;
-    hold_win = 0;
+    hold_win[0] = hold_win[1] = 0;
     return 0;
 }
 /* D70 stage 11: has client cl read its DPYS_THEME record? A program's draw before it has (an expose it was answering
@@ -427,7 +436,7 @@ static int held(void)
  * before the session drew its panel in the new theme (zsession-test saw the old panel, docs/d70-zenith.md 27.1) */
 static int theme_read(int cl)
 {
-    struct client *c = &cls[cl];
+    struct client *c = cls[cl];
     if (!c->theme_wait)
         return 1;
     u32 tail;
@@ -459,7 +468,7 @@ void ev_win(int s, int type, int code, int arg, int x, int y, int w, int h)
     }
 #ifdef ZENITH
     if (type == EV_EXPOSE && hold_on)
-        hold_win |= 1u << s;
+        HOLD_SET(s);
 #endif
 }
 void ev_wm(int type, int win, int code, int arg, int x, int y, int w, int h)
@@ -483,7 +492,7 @@ static int post(struct client *c, u32 off, const void *src, u32 len)
  * the rest dropped and DPYR_LOST set */
 static void flush(int cl)
 {
-    struct client *c = &cls[cl];
+    struct client *c = cls[cl];
     if (!c->used || c->dead || (!c->npend && !c->lost))
         return;
     volatile const struct dpyring *r = (const struct dpyring *)c->ring;
@@ -1366,7 +1375,7 @@ static void screen_resized(int ow, int oh)
     e.w = card.w;
     e.h = card.h;
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used)
+        if (cls[i]->used)
             ev_to(i, &e);
 #ifdef ZENITH
     pal_quiet = 1;                      /* (win_screen just below draws every window again) */
@@ -1713,7 +1722,7 @@ static int mode_switch(int want, int depth)
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used)
+        if (cls[i]->used)
             ev_to(i, &e);
     win_screen();                       /* drawn into the new screen while the old one is shown */
     blit_idle();
@@ -1751,7 +1760,7 @@ static int font_switch(const char *name, int size)
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used)
+        if (cls[i]->used)
             ev_to(i, &e);
     blit_idle();
     win_screen();
@@ -2071,7 +2080,7 @@ static void dnd_end(int drop)
         dnd.dropcl = (signed char)wins[s].cl;
         dnd_ev(wins[s].cl, wins[s].id, DROP_DROP, ptx - in.x0, pty - in.y0, 0, 0);
     }
-    if (cls[dnd.cl].used)
+    if (cls[dnd.cl]->used)
         dnd_ev(dnd.cl, dnd.src_id, DROP_END, 0, 0, s >= 0 ? wins[s].id : 0, s >= 0);
     mouse_image();                      /* (the theme's pointer again) */
     free(dndpic);
@@ -2414,14 +2423,14 @@ void input_reset(void)
 static int client_of(struct umsg *m)
 {
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used && cls[i].pid == m->from)
+        if (cls[i]->used && cls[i]->pid == m->from)
             return i;
     return -1;
 }
 static int has_clients(void)
 {
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used)
+        if (cls[i]->used)
             return 1;
     return 0;
 }
@@ -2450,7 +2459,7 @@ static void wm_gone(void)              /* the manager gone: the server places an
 }
 static void drop(int cl)
 {
-    struct client *c = &cls[cl];
+    struct client *c = cls[cl];
     if (!c->used)
         return;
     expose_wait &= ~(1u << cl);
@@ -2471,13 +2480,15 @@ static void drop(int cl)
     font_tdrop(cl);                     /* D70: the table's fonts it held */
     dnd_drop_client(cl);                /* D70 stage 9: its drag, its data */
 #endif
+    cls[cl] = &nocl;                    /* (its record given back; nothing holds a pointer to it past here) */
+    free(c);
 }
 /* A program still running is dropped (another user's session begins; its ring can no longer be written): it is
  * told, SIGHUP, which ends a program that does not handle it. Without this it ran on unseen, with its memory and its
  * unsaved work, until someone killed it from a console (audit 2026-12-24, desktop-15). */
 static void drop_hup(int cl)
 {
-    int pid = cls[cl].used ? cls[cl].pid : 0;
+    int pid = cls[cl]->used ? cls[cl]->pid : 0;
     drop(cl);
     if (pid > 1 && pid != sys_getpid())
         sys_killsig(pid, SIGHUP);
@@ -2520,17 +2531,24 @@ static int hello(struct umsg *m)
         return -EPERM;                  /* events go only into the asking program's own ring */
     int cl = -1;
     for (int i = 0; i < NCL; i++)
-        if (!cls[i].used) { cl = i; break; }
+        if (!cls[i]->used) { cl = i; break; }
     if (cl < 0)
-        return -ENOSPC;
+        return -EMFILE;                 /* (32 programs: "too many open files" is the nearest word; it said "no space
+                                         * left on device") */
+    struct client *c = malloc(sizeof *c);
+    if (!c)
+        return -ENOMEM;
     if (!grabbed) {                     /* the first client: the console it is on is the desktop's */
         int con = sys_peer(m, PEER_CTTY, 0);
-        if (con < 1 || con > 10)
+        if (con < 1 || con > 10) {
+            free(c);
             return -ENOTTY;             /* a pseudo-terminal, a service: not a console */
+        }
         int e = screen_up(con);
         grabbed_con = con;
         if (e < 0) {
             dprintf(2, "displayd: the console %d could not be taken: %d\n", con, e);
+            free(c);
             return e;
         }
         session_uid = m->uid;
@@ -2539,7 +2557,7 @@ static int hello(struct umsg *m)
         use_blit = 0;                   /* until GEV_ACQUIRE (the console may not be shown) */
         win_redraw_all();
     }
-    struct client *c = &cls[cl];
+    cls[cl] = c;
     memset(c, 0, sizeof *c);
     c->used = 1;
     c->pid = m->from;
@@ -2552,7 +2570,8 @@ static int hello(struct umsg *m)
     c->name[DPY_NAME - 1] = 0;
     struct dpyring hd = { 0, 0, 0, nrec };
     if (post(c, 0, &hd, sizeof hd) < 0) {       /* the client's own post window (POST_BUF) must be there */
-        c->used = 0;
+        cls[cl] = &nocl;
+        free(c);
         return -EPERM;
     }
     h->width = scr.w;
@@ -2585,7 +2604,7 @@ static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
         d->h > 2048)
         return -EINVAL;
     u32 bytes = (u32)d->w * d->h * 4;
-    if (cls[cl].argbbytes + bytes > argb_max() || argb_all + bytes > argb_allmax())
+    if (cls[cl]->argbbytes + bytes > argb_max() || argb_all + bytes > argb_allmax())
         return -ENOMEM;
     if (peer(m, PEER_RD, d->data, bytes) < 0)
         return -EFAULT;
@@ -2605,7 +2624,7 @@ static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
         u32 v = src[i], al = v >> 24, r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
         dst[i] = al << 24 | (r > al ? al : r) << 16 | (g > al ? al : g) << 8 | (b > al ? al : b);
     }
-    cls[cl].argbbytes += bytes;
+    cls[cl]->argbbytes += bytes;
     argb_all += bytes;
     im->mask = 0;
     im->cl = (u8)cl;
@@ -2657,12 +2676,12 @@ static void theme_event(void)
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used) {
-            u32 n = cls[i].head + (u32)cls[i].npend;
+        if (cls[i]->used) {
+            u32 n = cls[i]->head + (u32)cls[i]->npend;
             ev_to(i, &e);
             /* (stage 11: the ring's count just past this record; not queued (a full ring): nothing to wait for) */
-            cls[i].theme_at = cls[i].head + (u32)cls[i].npend;
-            cls[i].theme_wait = cls[i].theme_at == n + 1;
+            cls[i]->theme_at = cls[i]->head + (u32)cls[i]->npend;
+            cls[i]->theme_wait = cls[i]->theme_at == n + 1;
         }
 }
 #endif
@@ -2737,7 +2756,7 @@ static int remote(struct umsg *m)
         for (int i = 0; i < NWIN; i++)
             d->nwin += wins[i].id != 0;
         d->changes = npix + nglyphs + ncopies + npaints + ndraws;
-        d->wm = wm_cl >= 0 ? cls[wm_cl].pid : 0;
+        d->wm = wm_cl >= 0 ? cls[wm_cl]->pid : 0;
         return 0;
     }
     case RM_PIXELS: {
@@ -2762,8 +2781,8 @@ static int remote(struct umsg *m)
     }
     case RM_WINS: {
         u32 room = a[2], n = 0;
-        if (room > NWIN)
-            room = NWIN;
+        if (room > (u32)NWIN)
+            room = (u32)NWIN;
         if (room && peer(m, PEER_WR, a[1], room * DPYRWIN_SIZE) < 0)
             return -EFAULT;
         struct dpyrwin *o = (struct dpyrwin *)a[1];
@@ -2779,8 +2798,8 @@ static int remote(struct umsg *m)
             o->state = (u16)(x->state | (order[k] == focus ? WST_FOCUS : 0));
             o->fx = f.x0; o->fy = f.y0; o->fw = (u16)(f.x1 - f.x0); o->fh = (u16)(f.y1 - f.y0);
             o->ix = in.x0; o->iy = in.y0; o->iw = x->iw; o->ih = x->ih;
-            o->pid = cls[x->cl].pid;
-            memcpy(o->name, cls[x->cl].name, DPY_NAME);
+            o->pid = cls[x->cl]->pid;
+            memcpy(o->name, cls[x->cl]->name, DPY_NAME);
             memcpy(o->title, x->title, DPY_TITLE);
             o++;
             n++;
@@ -3065,7 +3084,7 @@ static int req(struct umsg *m)
         expose_wait &= ~(1u << cl);
 #ifdef ZENITH
         if (hold_on && theme_read(cl))  /* (stage 11: a draw from before the theme's event does not count) */
-            hold_win &= ~(1u << (w - wins));
+            HOLD_CLR(w - wins);
 #endif
         drag_hide();
         win_draw((int)(w - wins), (const u16 *)a[1], a[2] / 2, &bad);
@@ -3254,14 +3273,14 @@ static int req(struct umsg *m)
         if (k < 0)
             return -ENOSPC;
         u32 bytes = wpr * d->h * d->depth;
-        if (cls[cl].imgbytes + bytes > IMG_BUDGET)
+        if (cls[cl]->imgbytes + bytes > IMG_BUDGET)
             return -ENOSPC;             /* past its images' budget */
         struct image *im = &imgs[k];
         if (bm_alloc(&im->bm, d->w, d->h, d->depth) < 0)
             return -ENOMEM;
         im->bm.kept = 0;                /* not the kept copies' budget: its own */
         chip_used -= bytes;
-        cls[cl].imgbytes += bytes;
+        cls[cl]->imgbytes += bytes;
         const u8 *src = (const u8 *)d->data;
         for (int p = 0; p < d->depth; p++)
             for (int y = 0; y < d->h; y++)
@@ -3271,7 +3290,7 @@ static int req(struct umsg *m)
             im->mask = malloc(wpr * d->h);
             if (!im->mask) {
                 bm_free(&im->bm);
-                cls[cl].imgbytes -= bytes;  /* the budget back (audit 2026-11-14 D4) */
+                cls[cl]->imgbytes -= bytes;  /* the budget back (audit 2026-11-14 D4) */
                 return -ENOMEM;
             }
             memcpy(im->mask, src + (u32)d->depth * d->h * wpr, wpr * d->h);
@@ -3324,11 +3343,11 @@ static int req(struct umsg *m)
         c.h = scr.h;
         c.fonts = (u16)font_tcount();
         c.fontsfree = (u16)font_tfree_n();
-        u32 am = argb_allmax(), others = argb_all - cls[cl].argbbytes;  /* (the smaller of its own and all's; a
+        u32 am = argb_allmax(), others = argb_all - cls[cl]->argbbytes;  /* (the smaller of its own and all's; a
                                          * smaller screen since: none) */
         u32 room = am > others ? am - others : 0;
         c.imgmax = !deep ? 0 : room < argb_max() ? room : argb_max();
-        c.imgused = cls[cl].argbbytes;
+        c.imgused = cls[cl]->argbbytes;
         memcpy(d, &c, n);
         return 0;
     }
@@ -3438,7 +3457,7 @@ static int req(struct umsg *m)
             drag_was = style.drag;
         style.drag = a[0] ? st.drag : drag_was;
         hold_on = rtg;                  /* (stage 7: shown when the windows are drawn again) */
-        hold_win = 0;
+        hold_win[0] = hold_win[1] = 0;
         hold_t0 = sys_hrtime();
         win_style2(a[0] ? &st : 0);
         return 0;
@@ -3649,7 +3668,7 @@ static int req(struct umsg *m)
         return font_switch(nm, (int)a[1]);
     }
     case DPY_SESSION:
-        if (m->uid != 0 || cls[cl].uid != 0)
+        if (m->uid != 0 || cls[cl]->uid != 0)
             return -EPERM;
         if (sys_peer(m, PEER_CTTY, 0) != grabbed_con)
             return -EBUSY;              /* a login manager of another console: this desktop is not its */
@@ -3659,7 +3678,7 @@ static int req(struct umsg *m)
             session_forget();           /* (the last user's clipboard and drag are not the next one's) */
         session_uid = (int)a[0];
         for (int i = 0; i < NCL; i++)   /* the last session's programs leave with it (no fake greeter over dlogin's) */
-            if (cls[i].used && cls[i].uid != 0 && cls[i].uid != session_uid)
+            if (cls[i]->used && cls[i]->uid != 0 && cls[i]->uid != session_uid)
                 drop_hup(i);
         return 0;
     case DPY_WIN_INFO: {
@@ -3673,7 +3692,7 @@ static int req(struct umsg *m)
         d->x = w->fx; d->y = w->fy; d->w = w->iw; d->h = w->ih; d->ix = in.x0; d->iy = in.y0;
         d->state = (u16)(w->state | ((int)(w - wins) == focus ? WST_FOCUS : 0));
         d->kind = w->kind;
-        d->pid = cls[w->cl].pid;
+        d->pid = cls[w->cl]->pid;
         memcpy(d->title, w->title, DPY_TITLE);
         return 0;
     }
@@ -3838,6 +3857,13 @@ int main(int argc, char **argv)
         dprintf(2, "displayd: the port %s: %s\n", DPY_PORTNAME, zwhy("busy"));
         return 1;
     }
+    /* the windows' tables (dpyd.h NWIN): 64 windows where more than 12 MB of fast RAM are free now, else 32 */
+    u32 mi0[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi0);
+    if (win_tables(mi0[1] > (12u << 20) ? NWIN_MAX : 32) < 0) {
+        dprintf(2, "displayd: no memory for the windows' tables\n");
+        return 1;
+    }
     int had = 0;
     u32 alive_at = sys_ticks();
     for (;;) {
@@ -3911,7 +3937,7 @@ int main(int argc, char **argv)
              * on a stock A1200, the idle desktop's biggest) */
             struct uproc pr;
             for (int i = 0; i < NCL; i++) {
-                struct client *c = &cls[i];
+                struct client *c = cls[i];
                 if (!c->used)
                     continue;
                 int live = 0;
@@ -3930,7 +3956,7 @@ int main(int argc, char **argv)
         }
         for (int i = 0; i < NCL; i++) {
             flush(i);
-            if (cls[i].used && cls[i].dead)
+            if (cls[i]->used && cls[i]->dead)
                 drop_hup(i);            /* (its ring could not be written: if it still runs, it is told) */
         }
 #ifdef ZENITH

@@ -13,7 +13,7 @@ typedef unsigned short u16;
 typedef unsigned u32;
 
 /* ---- the windows (zenith.c) ---- */
-#define NZW 32
+#define NZW 64                          /* (the display server has room for 64 windows on a big machine: desktop-12) */
 struct zw {
     int id, ws;                         /* 0 free; its workspace 1..9 */
     u8 min, zoomed;                     /* minimised; maximised */
