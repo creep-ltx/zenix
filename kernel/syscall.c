@@ -656,9 +656,18 @@ void syscall_c(u32 *rb)
             break;                      /* a2: MEMA_CHIP chip RAM (D38), MEMA_LOW ending below 16 MB (d29 16.19); its
                                          * other bits are ignored, as all of a2 was */
         if (!reg_room(current)) {       /* (D129: its table of regions, at most NREG_MAX) */
-            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER | MEM_ZERO |
+            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER |
                                     (current->uid ? MEM_KEEP : 0),      /* K-05: a user leaves root's reserve */
                                 (u32)current->pid);             /* D41: whole pages while protection is on */
+            /* K2-01: with protection on, nothing the last owner left there: cleared before it is the process's region (a
+             * debugger reads regions), 64 KB at a time: a big one takes seconds (32 MB: 4 s on FS-UAE's 68040), and
+             * better processes run in between (one ended there gives the block back with its memory) */
+            for (u32 o = 0, e = (a1 + MMU_PG - 1) & ~(MMU_PG - 1), k; m && mmu_on && o < e; o += k) {
+                k = e - o < 0x10000 ? e - o : 0x10000;
+                memset((u8 *)m + o, 0, k);
+                if (need_resched)
+                    resched();
+            }
             if (m) {
                 reg_add(current, (u32)m, a1);
                 r = (s32)m;

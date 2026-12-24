@@ -27,6 +27,7 @@ static void end(int pid) { if (pid > 0) { sys_kill(pid); sys_wait(pid); } }
 static u32 freemem(void) { u32 m[4]; sys_meminfo(m); return m[0] + m[1]; }
 
 #define NHOLD 1000
+#define READY "/tmp/limtest.ready"
 static u32 take_all(void **held, int *n)        /* every piece of 256 bytes or more this process may have */
 {
     u32 total = 0, sz = 32u << 20;
@@ -74,8 +75,12 @@ static int user_mode(const char *m)
         result("a user's memory", left + 4096 >= keep,
                "user 1000 took %u KB in %d regions: %u KB stay free (%u KB are kept for root)", took >> 10, nheld,
                left >> 10, keep >> 10);
-        int p[2], pr = sys_pipe(p);
-        result("a user's pipe", pr == -ENOMEM, "its pipe then: %d (wanted %d: not out of root's reserve)", pr, -ENOMEM);
+        int p[2], pr, np = 0;                   /* (a last one may fit above the reserve) */
+        while (!(pr = sys_pipe(p)) && np < 5)
+            np++;
+        result("a user's pipe", pr == -ENOMEM && freemem() >= keep, "its pipes then: %d, then %d (wanted %d), %u KB stay free",
+               np, pr, -ENOMEM, freemem() >> 10);
+        sys_close(sys_open(READY, O_WRONLY | O_CREAT));
         sys_sleep(3000);                        /* held until the parent ends this */
         return fails;
     }
@@ -116,8 +121,13 @@ int main(int argc, char **argv)
         fails++;
     sys_limit(LIM_UPROCS, (u32)up);
 
-    pid = child("_mem");
-    sys_sleep(300);
+    pid = child("_mem");                        /* (with memory protection on its memory is cleared: seconds) */
+    for (int i = 0, fd = -1; i < 120 && fd < 0; i++) {
+        sys_sleep(50);
+        if ((fd = sys_open(READY, O_RDONLY)) >= 0)
+            sys_close(fd);
+    }
+    sys_unlink(READY);
     t = child("_true"), ts = t > 0 ? sys_wait(t) : -1;
     result("root's memory", t > 0 && ts == 0, "while a user holds all the memory he may: root starts a program (%d)", t);
     int p[2], pr = sys_pipe(p);
@@ -146,8 +156,11 @@ int main(int argc, char **argv)
     /* K-14: memory full to the last crumb (root may), then a console never used */
     u32 took = take_all(held, &nheld);
     int c9 = sys_open("/dev/tty9", O_RDWR);
-    result("a console with memory full", c9 == -ENOMEM, "root took %u KB (%u bytes free): /dev/tty9 opened: %d (wanted %d)",
+    /* (with memory protection on a program takes whole pages: the crumbs between them can hold a console) */
+    result("a console with memory full", c9 == -ENOMEM || (c9 >= 0 && freemem() > 65536), "root took %u KB (%u bytes free): /dev/tty9 opened: %d (wanted %d)",
            took >> 10, freemem(), c9, -ENOMEM);
+    if (c9 >= 0)
+        sys_close(c9);
     dprintf(1, "limtest: memory is full: switch consoles now\n");
     sys_sleep(700);
     for (int i = 0; i < nheld; i++)
