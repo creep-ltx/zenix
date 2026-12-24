@@ -231,7 +231,7 @@ fi
 # step 3: JavaScript (zenith-web-js's engine). A run: the page, its environment; the drawing's lines into a file
 js() {   # NAME PAGE [VAR=VALUE...]
     local n=$1 pg=$2; shift 2
-    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "${BASE:-file://$P}/$pg" 800 \
         > "$T/js-$n.txt" 2> "$T/js-$n.err"
 }
 cp tools/tests/browser/js*.html tools/tests/browser/get.html "$P/"
@@ -654,9 +654,16 @@ check $? "QuickJS's array walks, Math calls, let updates and element stores give
 # awaited fetch, window.open('', '_blank'), document.write, close, print): the written page opened in a new tab
 # (zpopup.c: a file in ~/.cache/zenith-web), print() saving it as ~/TITLE.html (no Documents folder here), a second
 # print beside it (-1), never over it; the opened page drawn
+# (pages that fetch are served over HTTP from here on: a page from the disk may not fetch files, patch 0046)
+mkfifo "$T/sop.in"; python3 -I tools/browser-sop-server.py "$T" "$P" < "$T/sop.in" & SOP=$!
+exec 8> "$T/sop.in"
+for _ in $(seq 50); do [ -s "$T/sop-ports" ] && break; sleep 0.1; done
+read -r PA PB < "$T/sop-ports"
 cp tools/tests/browser/jsreport.html "$P/"
+BASE=http://127.0.0.1:$PA
 js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
 js report2 jsreport.html CLICK=PDF WAIT=500; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+BASE=
 W1=$(sed -n 's|^open file://\(.*window-[0-9]*\.html\) 1$|\1|p' "$T/js-report.txt" | head -1)
 if [ -f "$W1" ]; then cp "$W1" "$P/window-copy.html"; js reptab window-copy.html; fi
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/jsreport.html" 800 > "$T/report-nojs.txt" 2>/dev/null
@@ -738,7 +745,7 @@ EOP
 # into and sent; a picture drawn at 1.5 times its size (index.html without JavaScript)
 # (a window 1200 pixels wide: 800 CSS pixels at 1.5x, the 1x run's width)
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCALE=150 CLIPS=1 CLICK=PDF WAIT=500 timeout 120 "$T/browser-host-js" "$PWD/$R" \
-    "file://$P/jsreport.html" 1200 > "$T/js-report15.txt" 2> "$T/js-report15.err"
+    "http://127.0.0.1:$PA/jsreport.html" 1200 > "$T/js-report15.txt" 2> "$T/js-report15.err"
 check $? "the report page at 1.5x, its PDF button clicked" "$(tail -3 "$T/js-report15.err")"
 js form15 jsform.html SCALE=150 "CLICKXY=150 128" TYPE=ra CLICK=Skicka WAIT=500; check $? "the script form at 1.5x typed into and sent" "$(tail -3 "$T/js-form15.err")"
 SCALE=150 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/index.html" 800 > "$T/index15.txt" 2>/dev/null
@@ -794,10 +801,57 @@ EOP
 cp -r tools/tests/browser/modern "$P/modern"
 for pg in "$P"/modern/*.html; do
     n=$(basename "$pg" .html)
-    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=5000 timeout 180 "$T/browser-host-js" "$PWD/$R" "file://$pg" 800 \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=5000 timeout 180 "$T/browser-host-js" "$PWD/$R" "http://127.0.0.1:$PA/modern/$n.html" 800 \
         > "$T/modern-$n.txt" 2> "$T/modern-$n.err"
     echo "$? $n" >> "$T/modern-rc"
 done
+# patch 0046, the same-origin policy: a page of A tries to read files, about:, and the site B (audit 2026-12-24
+# desktop2-01: every one of them came back, with the user's cookies)
+cp tools/tests/browser/sop.html "$P/"; : > "$T/sop.log"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=6000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
+    "http://127.0.0.1:$PA/sop.html?http://127.0.0.1:$PB" 800 > "$T/sop.txt" 2> "$T/sop.err"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=3000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
+    "file://$P/sop.html?http://127.0.0.1:$PB" 800 > "$T/sopf.txt" 2>> "$T/sop.err"
+exec 8>&-; wait "$SOP" 2>/dev/null
+python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + "same origin: " + what)
+    fails += not ok
+def said(f):
+    return dict(m.group(1).split("=", 1) for m in re.finditer(r"^text -?\d+ -?\d+ \d+ \d+ \w+ '(\w+=.*)'$", open(t + f, errors="replace").read(), re.M))
+g, l = said("/sop.txt"), said("/sopf.txt")
+log = [dict([("site", x.split()[0]), ("how", x.split()[1]), ("path", x.split()[2])] + [w.split("=", 1) for w in x.split()[3:] if "=" in w])
+       for x in open(t + "/sop.log")]
+b = [x for x in log if x["site"] == "B"]
+for k in "file folder about secret tofile tosecret around noapi login xhr".split():
+    check(g.get(k) == "refused", "%s is not the page's to read (%s)" % (k, g.get(k)))
+check(g.get("own") == "own-body;-;-;seen", "its own site is read, without Set-Cookie (%s)" % g.get("own"))
+check(g.get("open") == "open-body;-;yes;-", "an answer open to all is read, only the headers it shows (%s)" % g.get("open"))
+check(g.get("mine", "").startswith("mine-body") and g.get("tomine", "").startswith("mine-body"),
+      "an answer that names the page's site is read, after a redirect too (%s, %s)" % (g.get("mine"), g.get("tomine")))
+check(g.get("api", "").startswith("api-body"), "JSON to another site after its yes (%s)" % g.get("api"))
+check(g.get("natives") == "undefined", "the browser's own functions are out of the page's reach (%s)" % g.get("natives"))
+check(b and all(x["cookie"] == "-" and x["secret"] == "-" for x in b), "no cookie goes to another site (%d requests)" % len(b))
+check(any("asession=1" in x["cookie"] for x in log if x["path"] == "/own"), "its own site gets its cookie")
+check(not any("bcookie" in x["cookie"] for x in log), "another site's cookie is not kept")
+how = [x["how"] for x in b if x["path"] == "/noapi"]
+check(how and set(how) == {"OPTIONS"}, "JSON is not sent to a site that did not say yes")
+who = [x["origin"] for x in b if x["path"] == "/mine"]
+check(len(who) == 3 and all(x.startswith("http://127.0.0.1:") for x in who[:2]) and who[2] == "null",
+      "the other site is told who asks, a page from the disk as null %s" % who)
+check(all(x["login"] == "-" for x in b), "a login goes to no site that did not name it")
+own = [x for x in log if x["path"] == "/own"]
+check(own and not any("made" in x["cookie"] for x in own), "a script sets no Cookie header")
+check("split" in g, "a header with a line break is left out, the request made")
+for k in "file folder secret".split():
+    check(l.get(k) == "refused", "a page from the disk: %s refused (%s)" % (k, l.get(k)))
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || { fail=1; tail -3 "$T/sop.err"; }
 python3 - "$T" "$P/modern" <<'EOP'
 import os, re, sys
 t, d = sys.argv[1], sys.argv[2]
