@@ -178,6 +178,7 @@ static long go(const struct uzine_go *g)
     mmu_hand(0);                        /* D41 11: the program expects no translation; the blob saves what it finds */
     long r = zine_enter(g->blob, &a);
     fpu_resumed();                      /* D105 5.4: what the session left in the FPU goes */
+    seg_doubt++;                        /* K-09: shared code is summed again at its next reuse (protection was off) */
     if (mmu_hand(1)) {                  /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
         klog_set_reason(KLOG_END_ZINE_DAMAGED);
         serial_flush();

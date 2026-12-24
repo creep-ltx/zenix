@@ -892,7 +892,9 @@ struct seg {
     u8 m;                       /* the key: mount slot, generation, inode, size, modification time */
     u32 gen, ino, fsize, mtime;
     u8 world;                   /* DESIGN D60 section 4: the file is readable by everyone (o+r): global pages */
+    u16 sure;                   /* K-09: seg_doubt + 1 when its sum was last found right (0: never) */
 };
+extern u16 seg_doubt;
 u32 seg_sum(u32 code, u32 size);
 struct seg *seg_find(const struct exec_src *x, u32 size, const char *path);   /* a reference to a listed, intact one */
 struct seg *seg_enter(const struct exec_src *x, u32 code, u32 size, u32 sum, const char *path, int *made);   /* list

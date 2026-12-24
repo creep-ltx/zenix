@@ -12,7 +12,11 @@
  * open, unlink, rename, link, symlink; a remount or a restarted filesystem server changes the generation), and an
  * open for writing of a listed one's file is refused (-ETXTBSY). Its processes keep running it either way.
  * The checksum (add and rotate over every long word) catches damage to the copy in memory: checked at every reuse and
- * when one of its processes faults. */
+ * when one of its processes faults. With memory protection on no program can write the code (its pages are read
+ * only), so a reuse checks it only once after anything that could have: the copy was just made, or an Amiga program
+ * had the machine (ZINE pauses protection: seg_doubt). Audit 2026-12-24 K-09: the sum of libzt.1's 137 KB at every
+ * start of a desktop program bought nothing there. Without protection it is checked at every reuse, as before. */
+u16 seg_doubt;                          /* raised whenever protection was off for a while (zine.c) */
 
 static struct seg segs[NSEG];
 
@@ -42,7 +46,11 @@ struct seg *seg_find(const struct exec_src *x, u32 size, const char *path)
         struct seg *s = &segs[i];
         if (!key_eq(s, x, size))
             continue;
-        if (seg_sum(s->code, s->size) != s->sum) {
+        if (mmu_on && s->sure == (u16)(seg_doubt + 1))
+            ;                           /* (K-09: checked since anything could write it) */
+        else if (seg_sum(s->code, s->size) == s->sum)
+            s->sure = (u16)(seg_doubt + 1);
+        else {
             kprintf("exec: %s: its shared code in memory is damaged (checksum): loading a fresh copy\n", path);
             s->listed = 0;
             return 0;
@@ -69,6 +77,7 @@ struct seg *seg_enter(const struct exec_src *x, u32 code, u32 size, u32 sum, con
         s->code = code;
         s->size = size;
         s->sum = sum;
+        s->sure = 0;
         s->refs = 1;
         s->listed = 1;
         s->m = (u8)x->m;
