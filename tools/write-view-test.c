@@ -197,6 +197,7 @@ int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f)
     return f->id;
 }
 int dpy_fontfree(int id) { (void)id; if (fonts_held <= 0) bad("a font given back that was not held"); fonts_held--; return 0; }
+int zt_font_held(int id) { return id < 20; }
 int dpy_rtextw(int font, const char *s, int n) { (void)font; (void)s; return 6 * n; }
 int dpy_textw(const struct dpyfont *f, const char *s, int n) { (void)f; (void)s; return 6 * n; }
 static unsigned clip_n, clip_serial;

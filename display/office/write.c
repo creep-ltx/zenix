@@ -187,9 +187,12 @@ static struct sfont { struct dpyfont f; int id, face, italic, size; unsigned use
 static unsigned sf_clock;
 static struct { short sfi; short stretch; short asc; u8 bold, ok; } *csf;       /* by character style: its font, made when first drawn */
 static int ncsf;
+/* a font given back, unless it is one the kit shows its own text in (the server's table holds a font once a client:
+ * giving it back would take it from the kit, and its number would go to another font) */
+static void sf_free(int id) { if (!zt_font_held(id)) dpy_fontfree(id); }
 static void sf_drop(void)
 {
-    for (int i = 0; i < NSF; i++) if (sf[i].id > 0) { dpy_fontfree(sf[i].id); sf[i].id = 0; }
+    for (int i = 0; i < NSF; i++) if (sf[i].id > 0) { sf_free(sf[i].id); sf[i].id = 0; }
     free(csf);
     csf = 0;
     ncsf = 0;
@@ -207,7 +210,7 @@ static int sf_get(int face, int italic, int size)
     snprintf(name, sizeof name, "%s%s", fn, italic && zt_rgb ? "-italic" : "");
     for (int pass = 0; pass < NSF + 1; pass++) {
         struct sfont *s = &sf[lru];
-        if (s->id > 0) { dpy_fontfree(s->id); s->id = 0; for (int i = 0; i < ncsf; i++) if (csf[i].sfi == lru) csf[i].ok = 0; }
+        if (s->id > 0) { sf_free(s->id); s->id = 0; for (int i = 0; i < ncsf; i++) if (csf[i].sfi == lru) csf[i].ok = 0; }
         int id = dpy_fontload(name, size, zt_rgb ? DPYFN_SMOOTH : 0, &s->f);
         if (id > 0) { s->id = id; s->face = face; s->italic = italic; s->size = size; s->used = ++sf_clock; return lru; }
         if (id != -ENOSPC) break;
