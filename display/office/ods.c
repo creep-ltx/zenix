@@ -210,6 +210,7 @@ static int inch(const char *s)          /* a length -> 1/1000 inch */
     const char *e;
     int m = zd_milli(s, &e);
     if (m > 2000000) m = 2000000;
+    if (m < -2000000) m = -2000000;
     return !strncmp(e, "cm", 2) ? m * 50 / 127 : !strncmp(e, "mm", 2) ? m * 5 / 127 : !strncmp(e, "pt", 2) ? m / 72 : !strncmp(e, "in", 2) ? m : m / 96;
 }
 static void line(const char *v, int f)

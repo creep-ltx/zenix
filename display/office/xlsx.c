@@ -479,7 +479,8 @@ static void sh_open(struct xml *x, const char *el)
         if (s > 0 && s < X->nxf && zd_shown_look(X->b, X->xf[s].st)) left(L_AREAS);
         if (a < 1 || b < a || b > FX_COLS || !(v = xa(x, "width"))) return;
         if (b == FX_COLS && b - a > 200) return;        /* (all the rest: no column anybody uses) */
-        int u = (zd_milli(v, 0) * 8 - 5714 + 500) / 1000;
+        int u = zd_milli(v, 0);
+        u = ((u < 0 ? 0 : u > 1000000 ? 1000000 : u) * 8 - 5714 + 500) / 1000;  /* (first: a damaged file's times 8 is past an int) */
         for (; a <= b; a++) if (bk_colw(X->b, X->sh, a - 1, u < 4 ? 4 : u > 2000 ? 2000 : u)) { x->err = -ENOMEM; return; }
         bk_forget(X->b);
     } else if (is(el, "pane")) {

@@ -846,11 +846,16 @@ def part_other():
     says({"a.txt": "x"}, "not an Excel", "a zip file of something else")
     odd = '<worksheet><sheetData><row r="99999999999"><c r="A1"><v>1</v></c><c r="A0"><v>1</v></c><c r="A99999999999999"><v>1</v></c><c r="XFE1"><v>1</v></c><c r="-1"><v>1</v></c><c r="A1"><v>2</v></c><c r="B2" s="-5" t="s"><v>99999999999</v></c><c r="B3" s="70000" t="q"/><c r="B4"><f t="shared" si="4000000000"/></c><c r="B5"><f t="shared" si="-7">1</f></c><c r="B6"><v>1e999999999</v></c></row></sheetData></worksheet>'
     says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": odd}), "read 0", "cells at impossible places, numbers past every table")
+    odd = '<worksheet><cols>' + "".join('<col min="%d" max="%d" width="%s"/>' % (i + 1, i + 1, w) for i, w in enumerate(("429496720", "-429496720", "99999999999.999", "-1", "1e400"))) + '</cols><sheetData/></worksheet>'
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": odd}), "read 0", "columns of impossible widths")
     rows = lambda n: '<table:table-row table:number-rows-repeated="%d"><table:table-cell office:value-type="float" office:value="1" table:number-columns-repeated="%d"/></table:table-row>' % n
     body = '<office:document-content %s><office:body><office:spreadsheet><table:table table:name="One">%%s</table:table></office:spreadsheet></office:body></office:document-content>' % ONS
     f = T + "/bad.ods"
     says({"mimetype": "x", "content.xml": body % rows((1048576, 16384))}, "not enough memory", "17 thousand million cells in one line")
     says({"mimetype": "x", "content.xml": body % ('<table:table-row table:number-rows-repeated="1000000"/>' * 5000 + rows((2, 2)))}, "read 0", "rows far below the last one")
+    for w in ("-99999999cm", "99999999cm", "-99999999in", "-1mm", "1e400pt"):
+        wide = {a: (b.replace('style:column-width="1in"', 'style:column-width="%s"' % w) if isinstance(b, str) else b) for a, b in FILES_ODS.items()}
+        says(wide, "read 0", "a column %s wide" % w)
     says({"mimetype": "x", "content.xml": (body % rows((1, 1))).replace("<table:table ", '<table:table-column table:default-cell-style-name="x"/><table:table-row/><table:table ')}, "read 0", "a column before the first sheet")
     # the directory says a size that is not the data's
     good = {"xlsx": T + "/x.xlsx", "ods": T + "/x.ods"}
