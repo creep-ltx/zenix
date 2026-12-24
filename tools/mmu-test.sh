@@ -304,6 +304,8 @@ for cpu in $CPUS; do
             { echo "  FAIL the three stray servers ended with the protection line"; ok=0; }
         chk "DRV_AUDIO: Paula's DMA outside the sound server's own chip RAM refused, a freed block stops its channel" \
             'msgpingd: paula kernel -14 own 0 past -14 fast -14 dmaen -22 lch -22 play 0 on 1 freed-off 1 again -14'
+        chk "DRV_AUDIO: an odd register offset is refused (audit 2026-12-24 DRV-01: it reached AUDxLCH/LCL unchecked)" \
+            'msgpingd: paula odd -22 -22 -22'
         chk "... and the sound server writing Paula itself ends (the chips' page is not its)" \
             'pid [0-9]+ \(msgpingd\): memory protection: a write to 0xdff0a8'
         if grep -qa 'paula: wrote Paula myself' "$L"; then echo "  FAIL the sound server wrote Paula itself"; ok=0; fi

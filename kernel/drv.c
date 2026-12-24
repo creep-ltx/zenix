@@ -457,6 +457,9 @@ KMMU static long audio(struct claim *c, u32 a)
     for (u32 k = 0; k < q.n; k++) {
         u32 r = q.w[k].reg, v = q.w[k].val, ch = (r - 0xA0) >> 4;
         unit[k] = 1;
+        if (r & 1)
+            return -EINVAL;             /* audit 2026-12-24 DRV-01: an odd offset passed as a "length" (0xA1, 0xA3) and
+                                         * the word then written across AUDxLCH/LCL: a pointer nobody checked */
         if (r >= 0xA0 && r < 0xE0 && (r & 15) <= 4) {
             u32 o = r & 15;
             if (o == 2)
