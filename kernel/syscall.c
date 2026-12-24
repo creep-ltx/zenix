@@ -270,14 +270,19 @@ static __attribute__((noinline)) s32 sys_path2(u32 nr, u32 a1, u32 a2)
 static __attribute__((noinline)) s32 sys_mount_copy(u32 a1)
 {
     struct umountreq rq;
-    char path[FS_PATHMAX], port[16], dev[16], type[8];
+    char port[16], dev[16], type[8];
+    char *path = kmalloc(FS_PATHMAX);           /* (K-07: not 256 bytes of the kernel stack above vfs_mount's chain) */
     int e;
+    if (!path)
+        return -ENOMEM;
     rq = *(const struct umountreq *)a1;
-    if ((e = copy_str(path, (u32)rq.path, sizeof path)) || (e = copy_str(port, (u32)rq.port, sizeof port)) ||
-        (e = copy_str(dev, (u32)rq.dev, sizeof dev)) || (e = copy_str(type, (u32)rq.type, sizeof type)))
-        return e;
-    rq.path = path; rq.port = port; rq.dev = dev; rq.type = type;
-    return (s32)vfs_mount(&rq);
+    if (!(e = copy_str(path, (u32)rq.path, FS_PATHMAX)) && !(e = copy_str(port, (u32)rq.port, sizeof port)) &&
+        !(e = copy_str(dev, (u32)rq.dev, sizeof dev)) && !(e = copy_str(type, (u32)rq.type, sizeof type))) {
+        rq.path = path; rq.port = port; rq.dev = dev; rq.type = type;
+        e = (int)vfs_mount(&rq);
+    }
+    kfree(path);
+    return e;
 }
 
 void syscall_c(u32 *rb)

@@ -28,6 +28,8 @@
 #include "random.h"
 /* This file is built with -Os (Makefile, KOPT_floppy: cold code, every wait timed); the MFM track coding is the one
  * loop that touches every word of a track, so it keeps -O2 */
+static unsigned int *mfm_scr;                    /* the track coders' 400 longs, allocated with the track cache (K-07, DRV-13) */
+#define MFM_SCRATCH(name, n, at) mfm_u32 *name = mfm_scr + (at)
 #pragma GCC push_options
 #pragma GCC optimize("O2")
 #include "mfm.h"
@@ -440,8 +442,10 @@ int fd_rw(u32 d, u32 lba, u32 count, void *buf, int write)
         return -1;
     if (!raw)
         raw = mem_alloc(RAW_BUF_WORDS * 2, MEM_CHIP, 0);
-    if (!cache && (cache = kmalloc(2 * 11 * 512)))
+    if (!cache && (cache = kmalloc(2 * 11 * 512 + 400 * 4))) {
         keep = cache + 11 * 512;
+        mfm_scr = (unsigned int *)(cache + 2 * 11 * 512);
+    }
     if (!raw || !cache || busy)         /* (busy: an operation asleep in another process, DRV-05) */
         return -1;
     busy = 1;

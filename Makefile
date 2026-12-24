@@ -223,8 +223,10 @@ $(BUILD)/bootmenu: $(BUILD)/bootmenu.zx tools/mkhunk.py
 
 $(BUILD)/start.o: kernel/start.S $(BUILD)/stage0.bin | $(BUILD)
 	$(CC) $(ASFLAGS) -Wa,-I$(BUILD) $< -o $@
+# -fcallgraph-info=su: each object's call graph with its frames' sizes (NAME.ci beside it; the code is not changed),
+# for the kernel stack's budget (tools/kstack-check.py, run by the kernel.bin rule: audit 2026-12-24 K-07)
 $(BUILD)/%.o: kernel/%.c $(wildcard kernel/*.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(KOPT_$*) -c $< -o $@
+	$(CC) $(CFLAGS) $(KOPT_$*) -fcallgraph-info=su -c $< -o $@
 # -Os for the kernel files that are truly cold (DESIGN D13, docs/d13-shared-code.md section 10: room for the shared
 # code): every wait in them is timed by the E-clock or a timer, none is on a hot path. The floppy's track coding
 # (mfm.h) keeps -O2 through a pragma in floppy.c. Everything else stays -O2.
@@ -337,12 +339,13 @@ RAMDISK_K := 621
 RAMDISK_MOUNT_K := 700
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((1802240 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
-$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py
+$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py tools/kstack-check.py
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-init.py $<
 	tools/uok-check.py kernel/syscall.c
 	tools/mkzexe.py --delta $< $@
 	@KSIZE_SKIP=$(if $(DIAG)$(GFXDEPTH),1) TOOLPREFIX=$(TOOLPREFIX) tools/ksize-check.sh $(BUILD) $@ $(KERNEL_MAX) || { rm -f $@; exit 1; }
+	@python3 tools/kstack-check.py $(BUILD) || { rm -f $@; exit 1; }
 	@s=$$(wc -c < $@); echo "$@: $$s of $(KERNEL_MAX) bytes, $$(($(KERNEL_MAX) - s)) left for the kernel on the RAM floppy" \
 	    "($$(($(KERNEL_MAX_MOUNT) - s)) on the mount tests' floppy)"; \
 	    [ $$s -le $(KERNEL_MAX) ] || echo "$@: WARNING: $$((s - $(KERNEL_MAX))) bytes too big for the RAM floppy (zenix-ram.adf)"; \

@@ -1206,9 +1206,21 @@ long vfs_readdirs(struct file *f, u32 buf, u32 size)
 
 static int user_str_eq(const char *a, const char *b) { return !strcmp_(a, b); }
 
+/* (audit 2026-12-24 K-07: the two path buffers were 512 bytes of the 4 KB kernel stack at the top of the kernel's
+ * deepest chain, a mount whose server must first be loaded; they are a kernel block for the call now) */
+static long vfs_mount_(const struct umountreq *r, char *abs, char *rb);
 long vfs_mount(const struct umountreq *r)
 {
-    char abs[PATHMAX], rb[PATHMAX];
+    char *b = kmalloc(2 * PATHMAX);
+    if (!b)
+        return -ENOMEM;
+    long e = vfs_mount_(r, b, b + PATHMAX);
+    kfree(b);
+    return e;
+}
+
+static long vfs_mount_(const struct umountreq *r, char *abs, char *rb)
+{
     struct ustat st;
     struct pwalk w;
     /* D26 5.6: the mount point resolved (its links followed, also its last name: it must be a directory), and every
@@ -1282,9 +1294,20 @@ static int mount_at(const char *abs)
 /* D26 5.7: the normalised text against the mount table first, asking no server (a hung NFS mount, a stopped mount
  * service); only when nothing matches, the directory part resolved (FS_STAT, links followed) and the last name
  * joined as it is (lstat's rule), so umount works by both names and never walks into the mount it removes */
-static __attribute__((noinline)) int umount_find(const char *path)
+static int umount_find_(const char *path, char *abs, char *res);
+static __attribute__((noinline)) int umount_find(const char *path)     /* (K-07: its path buffers off the kernel stack) */
 {
-    char abs[PATHMAX], res[PATHMAX], last[sizeof mnt[0].path];
+    char *b = kmalloc(2 * PATHMAX);
+    if (!b)
+        return -ENOMEM;
+    int mi = umount_find_(path, b, b + PATHMAX);
+    kfree(b);
+    return mi;
+}
+
+static int umount_find_(const char *path, char *abs, char *res)
+{
+    char last[sizeof mnt[0].path];
     struct pwalk w;
     struct ustat st;
     int e = path_abs(abs, current->cwd, path);
@@ -1316,7 +1339,7 @@ static __attribute__((noinline)) int umount_find(const char *path)
 long vfs_umount(const char *path)
 {
     int mi = umount_find(path);
-    if (mi == -ENAMETOOLONG)
+    if (mi == -ENAMETOOLONG || mi == -ENOMEM)
         return mi;
     if (mi < 0)
         return -EINVAL;                         /* nothing is mounted there */

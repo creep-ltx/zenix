@@ -230,6 +230,41 @@ static int slice;
 #define KSP_SLACK   64u                 /* what switch_to and its caller still push below the C frame that checks */
 static const u32 guard_pat[GUARD_WORDS] = { STACK_GUARD0, 0xA5ACABB4u, 0x4B53545Au, 0xB4ABACA5u };   /* "ZSTK" ... */
 
+/* ---- how deep a kernel stack was used (audit 2026-12-24 K-07) ----
+ * The deepest chain of kernel calls was "about 2.1 KB" in the documents and about 2.9 KB by the audit's sum, and
+ * nothing measured it. A mark every KS_STEP bytes in the lower 3 KB of each kernel stack, written when it is made (47
+ * words); the lowest one overwritten says how deep the process went, to a step. Read when the stack is freed and in
+ * the process dump (0x1d p on the serial port); over three quarters is said in the kernel log, which fails any test
+ * (tools/serial-tap.py), long before the guard word at the bottom is reached. */
+#define KS_MARK 0x4B534D4Bu             /* "KSMK" */
+#define KS_STEP 64u
+#define KS_TOP  1024u                   /* the top 1 KB has no marks: every system call uses some of it */
+static u32 ks_peak;                     /* the deepest seen since the boot (the process dump says it) */
+
+static void ks_marks(u32 bottom)
+{
+    for (u32 a = bottom + KS_STEP; a < bottom + KSTACK - KS_TOP; a += KS_STEP)
+        *(u32 *)a = KS_MARK;
+}
+
+static u32 ks_used(const struct proc *p)        /* bytes, to a step; KS_TOP: no more than that */
+{
+    for (u32 a = p->kstk + KS_STEP; a < p->kstk + KSTACK - KS_TOP; a += KS_STEP)
+        if (*(const u32 *)a != KS_MARK)
+            return p->ktop - a;
+    return KS_TOP;
+}
+
+static void ks_report(const struct proc *p)     /* its stack is about to be freed */
+{
+    u32 n = ks_used(p);
+    if (n > ks_peak) {
+        ks_peak = n;
+        if (n > KSTACK * 3 / 4)
+            kprintf("kernel stack: pid %d (%s) used about %u of %u bytes: over three quarters\n", p->pid, p->name, n, KSTACK);
+    }
+}
+
 static void guard_set(u32 bottom)
 {
     u32 *g = (u32 *)bottom;
@@ -897,6 +932,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     u32 entry = v2 ? code : ts ? (u32)xc : (u32)base;
     guard_set(ustk);
     guard_set((u32)ks);
+    ks_marks((u32)ks);
     if (dd)
         dbg_entry(dd, entry);           /* D54: an ILLEGAL at its entry, before the flush */
     cache_flush_code();         /* the image is code the CPU has not seen: no stale I-cache lines or Emu68 translations
@@ -1522,6 +1558,7 @@ void proc_reap_orphans(void)
             if (c->state != P_ZOMBIE || c == current)
                 continue;
             if (c->kstk) {              /* D115: the kernel stack its end ran on (it has switched away for good) */
+                ks_report(c);
                 mem_free((void *)c->kstk);
                 c->kstk = 0;
                 c->ksp = 0;                 /* (the process dump reads no stack of it now) */
@@ -1845,11 +1882,13 @@ __attribute__((cold, optimize("Os"))) void proc_dump(int self)
             if (!(sr & 0x2000) && !(fmt >> 12))
                 kprintf(" upc %x (+%x)", pc, pc - org);
         }
+        if (p->pid && p->kstk)
+            kprintf(" kstack %u", ks_used(p));          /* K-07: the deepest it went, to 64 bytes (1024: no more) */
         kprintf("\n");
         if (p->pid)
             kd_stack(p, p == current ? sp : (u32)p->ksp);
     }
-    kprintf("kdump: end\n");
+    kprintf("kdump: end (the deepest kernel stack of an ended process so far: %u of %u bytes)\n", ks_peak, KSTACK);
 }
 
 /* the tick (sched_tick): one process in kernel code at 1000 ticks in a row, no switch between, no idle */

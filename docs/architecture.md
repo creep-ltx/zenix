@@ -1638,7 +1638,13 @@ The full design is docs/d11-service-manager.md; what is built (steps 0-8 of its 
   `FS_SYNC` a0 1 ("bounded": they answer within 2 s, DESIGN D23 5.4), so a NAS that is off never leaves a local mount unsynced; a live one may still start diskd to flush, with no back-off: loaders
   asleep in a back-off are woken (`svc_hurry`). Once `disk_frozen` is set nothing is started any more.
 - **Loads nest at most two deep** (a file service read while the root server is stopped); a third level fails with
-  -ECONNRESET. Kernel stack: the deepest such chain is about 2.1 KB of the 4 KB (`-fstack-usage` sums, 2026-10-24).
+  -ECONNRESET. Kernel stack: the deepest such chain was about 2.1 KB of the 4 KB on 2026-10-24 (`-fstack-usage` sums) and had grown
+  to about 2.9 KB by the audit of 2026-12-24 (K-07) with nothing checking it. Since then: mount's and umount's path
+  buffers (1.3 KB of frames) and the floppy's track coders' work area (1.6 KB) are kernel blocks, not stack; the build
+  fails on any function frame over 450 bytes that is not listed with its reason (`tools/kstack-check.py`, from gcc's
+  call graphs); and the depth is **measured**: every kernel stack carries a mark every 64 bytes in its lower 3 KB,
+  the deepest use of each process is in the process dump (`kstack N`), and a process that used over three quarters
+  is said in the kernel log, which fails any emulator test (`tools/serial-tap.py`).
 - **The log** (`dmesg`): `svc: NAME: started PROGRAM (pid N, for pid M NAME)`, `svc: NAME: PROG (pid N) ended, status
   S[, during request T for pid C]`, `... stopped`, `svc: NAME: start K when next used`, `... did not open its port in
   30 s`, `... cannot start PROGRAM (error E)`.

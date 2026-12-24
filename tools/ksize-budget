@@ -260,6 +260,9 @@ start     4950   8200
 # -> 5,000 (4,901: the sleeping waits, fd_exit), main 6,300 -> 6,900 (the level-1 handler; level 2's storm guard and its
 # two log lines), start 4,850 -> 4,950 (stage0, in the boot's span: an A2065 stopped at the hand-over); kernel.bin
 # 259,488 -> 260,888 (3,304 bytes left on the RAM floppy); TOTAL 262,000 until the audit's last fix is in.
+# 2026-12-24 (the audit's K-03, K-07): proc 19,000 -> 19,700 and bss 500 -> 504 (the kernel stacks' marks, their report
+# and the dump's figure; fd_exit's call), vfs 12,100 -> 12,300 and syscall 8,050 -> 8,150 (mount's and umount's path
+# buffers in a kernel block); kernel.bin 260,888 -> 261,500 (2,692 bytes left on the RAM floppy).
 main       6900   1700
 serial    6800   6510
 mem       6150    252
@@ -271,9 +274,9 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc     19000    500
-syscall   8050      0
-vfs      12100   1600
+proc     19700    504
+syscall   8150      0
+vfs      12300   1600
 tty       6100    100
 gfx      10000   2450
 term     15750    460
