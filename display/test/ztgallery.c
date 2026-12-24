@@ -77,6 +77,11 @@
  *                        on the screen, then "ztgallery: frame TITLE X Y W H"
  *   gadclick TITLE NAME [N]  (D122) N clicks (1) in the middle of that gadget
  *   front TITLE          (D122) any program's window to the front (RM_FRONT, as a click on it)
+ *   timerun PROG [ARG..] (audit 2026-12-24) PROG started and timed: "ztgallery: timerun PROG: PID, window after A ms,
+ *                        drawn after B ms; pixels P, pushed Q" (A: a window more is shown; B: the last drawing before
+ *                        0.8 s without any)
+ *   cpu SECS [TAG]       the idle process's share of SECS seconds and each process's ticks in them, this program
+ *                        asleep meanwhile: "ztgallery: cpu TAG: busy B% of T ticks; ran: NAME N ..."
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -1493,6 +1498,66 @@ static void command(char *line)
         kid_add(pid);
         say("ztgallery: run %s: %d\n", w[1], pid);
         settle();
+    } else if (!strcmp(w[0], "timerun") && n >= 2) {   /* (audit 2026-12-24, desktop-18) a program started and timed */
+        char *av[14];
+        for (int k = 1; k <= 13; k++)
+            av[k - 1] = k < n ? w[k] : 0;
+        av[13] = 0;
+        int before = 0, k = rwins(rwbuf, 32);
+        for (int i = 0; i < k && i < 32; i++)
+            before += (rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL;
+        u32 st[17];
+        memset(st, 0, sizeof st);
+        dpy_call(DPY_STAT, (unsigned)st, 1 | 8, 0, 0);     /* (counted from here) */
+        u32 t0 = sys_hrtime(), ta = 0, tb = 0, pix = 0, still = 0;
+        int pid = sys_spawn(w[1], av, 0);
+        kid_add(pid);
+        while (pid > 0 && (u32)(sys_hrtime() - t0) < 60u * 709379u) {
+            sys_sleep(2);
+            if (!ta) {
+                int now = 0;
+                k = rwins(rwbuf, 32);
+                for (int i = 0; i < k && i < 32; i++)
+                    now += (rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL;
+                if (now > before)
+                    ta = tb = sys_hrtime();
+                continue;
+            }
+            dpy_call(DPY_STAT, (unsigned)st, 8, 0, 0);
+            if (st[1] != pix) {
+                pix = st[1];
+                tb = sys_hrtime();
+                still = 0;
+            } else if (++still >= 40)   /* nothing drawn for 0.8 s: it is shown */
+                break;
+        }
+        say("ztgallery: timerun %s: %d, window after %u ms, drawn after %u ms; pixels %u, pushed %u (an emulator's figures)\n",
+            w[1], pid, ta ? (ta - t0) / 709u : 0, tb ? (tb - t0) / 709u : 0, st[1], st[15]);
+        settle();
+    } else if (!strcmp(w[0], "cpu") && n >= 2) {       /* (desktop-16) how busy the machine is while nothing happens:
+                                                         * the idle process's share of SECS seconds (this program
+                                                         * asleep meanwhile), and each process's ticks in them */
+        static struct { u32 pid, cpu; } was[64];
+        struct uproc u;
+        for (u32 i = 0; i < 64; i++) {
+            was[i].pid = 0;
+            if (sys_procinfo(i, &u) >= 0 && (u.state || !i)) { was[i].pid = u.pid + 1; was[i].cpu = u.cpu; }
+        }
+        u32 t0 = sys_ticks();
+        sys_sleep(atoi(w[1]) * 100);
+        u32 dt = sys_ticks() - t0, idle = 0;
+        char b[400];
+        int o = 0;
+        for (u32 i = 0; i < 64; i++) {
+            if (sys_procinfo(i, &u) < 0 || !was[i].pid || was[i].pid != u.pid + 1)
+                continue;
+            u32 d = u.cpu - was[i].cpu;
+            if (!i) idle = d;
+            else if (d && o < (int)sizeof b - 40)
+                o += snprintf(b + o, sizeof b - (u32)o, " %s %u", u.name, d);
+        }
+        b[o] = 0;
+        say("ztgallery: cpu %s: busy %u%% of %u ticks; ran:%s (an emulator's figures)\n", n >= 3 ? w[2] : "", dt ? 100 - idle * 100 / dt : 0, dt, b);
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
     else if (!strcmp(w[0], "waitpixel") && n >= 5) {   /* until the screen's pixel X, Y is RRGGBB (within TOL a
                                                          * channel, 8), at most SECS: another program's drawing waited
