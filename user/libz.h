@@ -115,6 +115,15 @@ static inline unsigned zcrc32s(unsigned crc, const void *p, unsigned n)
     }
     return ~c;
 }
+/* base64 (user/zenc.c): zb64enc: n bytes with the padding, 0-ended, into out (4 * ((n + 2) / 3) + 1 bytes), its
+ * length; zb64dec: the bytes of n characters into out (n * 3 / 4 + 3 bytes at least), forgiving (what is not of the
+ * alphabet is skipped, the first '=' ends it); zb64val: a character's six bits, -1 if it has none */
+int zb64enc(const void *in, unsigned n, char *out);
+unsigned zb64dec(const char *in, unsigned n, void *out);
+int zb64val(int c);
+/* the character of UTF-8 at s (n >= 1 bytes; user/zenc.c): its bytes and *cp its code point; 0 no character (wrong,
+ * overlong, a surrogate, above U+10FFFF), -1 n ends before it does. (zu8next below: the console's columns) */
+int zu8cp(const void *s, unsigned n, unsigned *cp);
 char *zslurp(const char *path, u32 max, u32 *len);    /* the whole file, malloc'd and NUL-terminated; 0 and zerrno
                                                        * (EFBIG: more than max bytes, refused, never cut) */
 int zdbgload(void);                                   /* D68: the debugger's kernel part loaded: 0; 1 the file

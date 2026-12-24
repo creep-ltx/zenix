@@ -949,7 +949,7 @@ $(BUILD)/zirc-core.no: net/irc/irc.c net/irc/irc.h user/libz.h user/usys.h | $(B
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/zirc-net.no: net/irc/ircnet.c net/irc/ircnet.h net/irc/irc.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/zenith-irc.uelf: $(ZIRCOBJS) $(BUILD)/zkr.no $(ZXCOMMON)
+$(BUILD)/zenith-irc.uelf: $(ZIRCOBJS) $(BUILD)/zenc.uo $(BUILD)/zkr.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-irc.zx display/zirc/irc.app      # (the package zenith-irc, tools/mkzup.py)
 $(BUILD)/pkg/list: $(BUILD)/zenith-calendar.zx $(BUILD)/calsync.zx display/zcal/calendar.app   # (the package zenith-calendar)
@@ -1068,7 +1068,7 @@ $(BUILD)/zmc-%.no: net/mail/%.c net/mail/mail.h user/libz.h user/usys.h | $(BUIL
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
 $(BUILD)/mailconn.no: user/mailconn.c user/mailconn.h net/mail/mail.h user/socket.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
-$(BUILD)/zenith-mail.uelf: $(ZMAILOBJS) $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(ZLDEPS)
+$(BUILD)/zenith-mail.uelf: $(ZMAILOBJS) $(BUILD)/zenc.uo $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D79 (docs/d79-transfer.md): file transfer. net/fx/ (SFTP and FTP, no system calls, shared with the PC tests,
 # tools/host/fx-test.sh), the connection user/fxconn.c (SFTP through /bin/ssh -Z -s, FTP through mailconn and the TLS
@@ -1991,13 +1991,15 @@ $(BUILD)/libz-main.uo: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/
 	$(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
 $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(LIBZ_SHARED:%=$(BUILD)/%.po): user/zshare.h user/zpw.h user/zdate.h
 $(BUILD)/zsock.uo $(BUILD)/zsock.po: user/socket.h kernel/netproto.h
-$(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(BUILD)/zcrc.uo
+$(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(BUILD)/zcrc.uo $(BUILD)/zenc.uo
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@
 $(BUILD)/libz-main.po: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/cwidth.h $(BUILD)/conwidth.h tools/purecc.sh | $(BUILD)
 	tools/purecc.sh $(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
+# base64 is also linked into the Zenith programs that use it (no libz of their own): it leaves a5 alone
+$(BUILD)/zenc.uo $(BUILD)/zenc.po: UCFLAGS += -ffixed-a5 -Os
 # the CRC-32's table as constant data in a library's shared code, not in every process's bss (user/zcrc.c)
 $(BUILD)/zcrc.po: UCFLAGS += -DZCRC_ROM
-$(BUILD)/libz.po: $(BUILD)/libz-main.po $(LIBZ_SHARED:%=$(BUILD)/%.po) $(BUILD)/zcrc.po
+$(BUILD)/libz.po: $(BUILD)/libz-main.po $(LIBZ_SHARED:%=$(BUILD)/%.po) $(BUILD)/zcrc.po $(BUILD)/zenc.po
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@
 # DESIGN D54: the program tools/zdb-test.sh debugs keeps a frame pointer (zdb's bt walks a6), its ZEX2 build too
 $(BUILD)/dbgtest.uo $(BUILD)/dbgtest.po: UCFLAGS += -fno-omit-frame-pointer -fno-optimize-sibling-calls

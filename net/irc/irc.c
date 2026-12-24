@@ -119,21 +119,6 @@ int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt)
     return clean(in, n, out, cap, 0, keepfmt);
 }
 
-int irc_b64(const unsigned char *in, int n, char *out)
-{
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    int o = 0, i;
-    for (i = 0; i < n; i += 3) {
-        u32 v = (u32)in[i] << 16 | (i + 1 < n ? (u32)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
-        out[o++] = t[v >> 18];
-        out[o++] = t[v >> 12 & 63];
-        out[o++] = i + 1 < n ? t[v >> 6 & 63] : '=';
-        out[o++] = i + 2 < n ? t[v & 63] : '=';
-    }
-    out[o] = 0;
-    return o;
-}
-
 /* ---- to the server ---- */
 
 static void sendf(struct irc *s, const char *fmt, ...)
@@ -952,7 +937,7 @@ static void message(struct irc *s, char *l)
             memcpy(raw + un + 1, s->c.sasl_user, (size_t)un);
             raw[2 * un + 1] = 0;
             memcpy(raw + 2 * un + 2, s->c.sasl_pass, (size_t)pn);
-            irc_b64(raw, 2 * un + 2 + pn, b64);
+            zb64enc(raw, 2 * un + 2 + pn, b64);
             memset(raw, 0, sizeof raw);
             sendf(s, "AUTHENTICATE %s", b64);
             if (strlen(b64) == 400)     /* a piece of exactly 400: an empty one says it is the last */

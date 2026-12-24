@@ -300,23 +300,14 @@ static void write_node(struct out *o, dom_node *n, const char *colour, int depth
     dom_string_unref(name);
 }
 
+int zb64enc(const void *in, unsigned n, char *out);   /* libz's (user/zenc.c) */
 static char *base64(const char *s, size_t n, size_t pre, const char *prefix)
 {
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    char *b = malloc(pre + (n + 2) / 3 * 4 + 1), *p;
+    char *b = malloc(pre + (n + 2) / 3 * 4 + 1);
     if (!b)
         return 0;
     memcpy(b, prefix, pre);
-    p = b + pre;
-    for (size_t i = 0; i < n; i += 3) {
-        unsigned v = (unsigned char)s[i] << 16 | (i + 1 < n ? (unsigned char)s[i + 1] << 8 : 0) |
-                     (i + 2 < n ? (unsigned char)s[i + 2] : 0);
-        *p++ = t[v >> 18 & 63];
-        *p++ = t[v >> 12 & 63];
-        *p++ = i + 1 < n ? t[v >> 6 & 63] : '=';
-        *p++ = i + 2 < n ? t[v & 63] : '=';
-    }
-    *p = 0;
+    zb64enc(s, (unsigned)n, b + pre);
     return b;
 }
 

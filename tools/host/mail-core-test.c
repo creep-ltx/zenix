@@ -51,10 +51,10 @@ int main(void)
     b[n] = 0;
     CHECK(!strcmp(b, "café soft= x=ZZ "), "quoted-printable: hex, a soft break, a bad = kept");
     q = "csOk\r\na3Ntw7ZyZ8Olcw==\n";
-    n = b64_decode(q, (unsigned)strlen(q), b);
+    n = zb64dec(q, (unsigned)strlen(q), b);
     b[n] = 0;
     CHECK(!strcmp(b, "räksmörgås"), "base64 across lines");
-    b64_encode((const unsigned char *)"\0u\0p", 4, b);
+    zb64enc((const unsigned char *)"\0u\0p", 4, b);
     CHECK(!strcmp(b, "AHUAcA=="), "base64 written");
     /* charsets */
     struct sb t;

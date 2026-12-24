@@ -48,7 +48,7 @@ int main(void)
     }
     ck(!irc_casecmp("[Zenix]~", "{zenix}^", -1) && irc_casecmp("a", "b", -1) < 0 && !irc_casecmp("ABc", "abD", 2),
        "RFC 1459's case: [ ] ~ are { } ^");
-    irc_b64((const unsigned char *)"u\0u\0p", 5, o);
+    zb64enc((const unsigned char *)"u\0u\0p", 5, o);
     ck(!strcmp(o, "dQB1AHA="), "base64 (SASL PLAIN's blob)");
 
     struct irc s;

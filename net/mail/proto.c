@@ -1055,13 +1055,13 @@ int smtp_send(struct mconn *c, int tls, const char *user, const char *pass, int 
             memcpy(raw + 1, user, ul);
             raw[ul + 1] = 0;
             memcpy(raw + ul + 2, pass, pl);
-            b64_encode((const unsigned char *)raw, (int)(ul + pl + 2), b64);
+            zb64enc((const unsigned char *)raw, (int)(ul + pl + 2), b64);
             e = smtp_do(c, 235, err, errn, "the login", "AUTH PLAIN %s", b64);
         } else {
-            b64_encode((const unsigned char *)user, (int)ul, b64);
+            zb64enc((const unsigned char *)user, (int)ul, b64);
             if ((e = smtp_do(c, 334, err, errn, "the login", "AUTH LOGIN")) >= 0 &&
                 (e = smtp_do(c, 334, err, errn, "the login", "%s", b64)) >= 0) {
-                b64_encode((const unsigned char *)pass, (int)pl, b64);
+                zb64enc((const unsigned char *)pass, (int)pl, b64);
                 if (c->trace) c->trace(c->u, 1, "(the password)", 14);
                 void (*tr)(void *, int, const char *, int) = c->trace;
                 c->trace = 0;
