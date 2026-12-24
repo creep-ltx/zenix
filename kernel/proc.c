@@ -1267,9 +1267,14 @@ void proc_kill(struct proc *p)
 void proc_exit(int code)
 {
     if (cbl_on)
-        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends before interrupts are
-                                         * masked (its memory may be freed below) */
-    ints_off();
+        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends first (its memory may be
+                                         * freed below) */
+    /* Interrupts stay on (audit 2026-12-24 K-01, DRV-04; until then this whole function ran at level 7: the walk of
+     * every memory block below, a driver's quiesce wait of up to 20 ms and the log lines of a released claim, long
+     * enough on a 68020 to lose received serial bytes, Paula holding one, and ticks). Nothing here needs the mask: the
+     * kernel is never preempted, an interrupt only queues and readies (ready masks for itself; no interrupt allocates
+     * or frees), and the two things an interrupt shares with this function, the alarm and the FPU's owner, mask for
+     * themselves below. */
     struct proc *p = current;
     p->exiting = 1;
     if (ndbg)
@@ -1289,9 +1294,13 @@ void proc_exit(int code)
         }
     if (tty_fgpid(tty_of(p)) == p->pid)
         tty_setfg(tty_of(p), 0, 0);     /* a single-process foreground only: a group keeps it (D16 rule 7) */
-    if (p->alarm_on) {
-        p->alarm_on = 0;
-        ntimer--;
+    {
+        u16 s = irq_save();             /* (the tick's wake_sleepers ends a due alarm the same way) */
+        if (p->alarm_on) {
+            p->alarm_on = 0;
+            ntimer--;
+        }
+        irq_restore(s);
     }
     if (p->fpu) {                       /* D105 5.4: its registers dropped from the FPU (if it owns it) and the owner
                                          * cleared before the area is freed: no pointer to a freed area remains */

@@ -6,6 +6,7 @@
 #   tools/kern-test.sh [PART...]      (default: every part)
 #   split      D129 on the 68020 (no protection): a program in several blocks, the split record's refusals, 200 regions
 #   split040   the same on the 68040 with memory protection on
+#   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
@@ -107,11 +108,31 @@ EOS
     grep -q 'panic\|corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $1: a panic or a damaged heap in the log"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040
+# simple_part NAME CONFIG SECONDS WANT COMMAND: one command of test programs already put on the disk; its output's
+# PASS lines counted
+simple_part() {
+    local name=$1 conf=$2 secs=$3 want=$4; shift 4
+    cat > "$D/script.txt" <<EOS
+wait zenix:/# 120
+sleep 1
+send $* > /tmp/$name.out 2>&1; echo status=\$? >> /tmp/$name.out; dmesg > /tmp/dmesg.out; sync; echo finished-part\r
+wait (?m)^finished-part\$ $secs
+stop
+EOS
+    run "$conf" $((secs + 150))
+    get /tmp/$name.out > "$D/$name.out"; get /tmp/dmesg.out > "$D/dmesg.out"
+    cat "$D/$name.out"
+    count "$name" "$D/$name.out" "$want"
+    grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $name: a panic or a damaged heap in the log"; fail=1; }
+}
+
+[ $# = 0 ] && set -- split split040 exit
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
     split040) split_part split040 fsuae/matrix/a1200-040.fs-uae ;;
+    exit)     prog exittest 16384 --split; disk exit; put "$OUT/exittest.zx" /tests/exittest
+              simple_part exit fsuae/a1200-020-fast.fs-uae 240 1 /tests/exittest ;;
     *) echo "kern-test: no part $part"; exit 2 ;;
     esac
 done
