@@ -458,6 +458,14 @@ pointers.
 - Timer tick 100 Hz to within the E-clock's resolution (latch 7093 on PAL, 709,379 Hz: 99.997 Hz; 7158 on NTSC,
   715,909 Hz: 100.001 Hz); the high-resolution clock (`SYS_hrtime`) is CIA-B's two timers chained, an E-clock count
   that wraps after about 1.7 hours (`bench` converts it with the PAL rate).
+  The wall clock does not call 100 ticks a second (it did until the audit of 2026-12-24, DRV-10, and lost 2.5 s a
+  day on PAL): it counts each tick's real length in E-clock counts, so it is as exact as the machine's crystal; one
+  second in about 340 has 99 ticks (PAL) or 101 (NTSC). `sleep` and the timers still count ticks.
+- The kernel is never preempted (audit 2026-12-24 K-11; by design, architecture.md 6): a long system call holds
+  every other process until it ends or blocks. The long ones: loading a program whose zeroed memory is megabytes
+  (the loader clears it in one go), a `read` of `/dev/zero` into a big region, a blit or Copper write of the
+  display server's, and the floppy's short busy waits (at most about 30 ms since DRV-05; they were whole tracks).
+  A process stuck in the kernel for 10 s is reported with the process table (kdump).
 - Error numbers: the kernel and the servers return negative errno values (architecture.md section 7). Still a bare
   -1: `SYS_mountinfo` past the end, `ipc_recv` on a bad port, `port_create`/`port_find`, the internal
   block allocators of ext2.c. `zwhy` shows no text for -1 (EPERM, 1) for that reason: the caller's own words appear.
