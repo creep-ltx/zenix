@@ -804,7 +804,11 @@ int zenixfs_mount_opts(struct zenixfs **out, struct zenixfs_dev *dev, const stru
     fs->charset = rd32(buf + 124); fs->reserve = rd32(buf + 52); fs->bpb = 8 * (B - HDR); fs->bmbytes = B - HDR; fs->dstart = 9 + 2 * fs->nb;
     fs->maxitem = (B - HDR) / 4 - 16; if (fs->maxitem > VMAX) fs->maxitem = VMAX;
     fs->maxname = fs->maxitem - 6; if (fs->maxname > ZENIXFS_NAME_MAX) fs->maxname = ZENIXFS_NAME_MAX;
-    if (fs->nblocks > dev->nblocks || fs->nb != geometry_nb(fs->nblocks, B)) { ZENIXFS_FREE(buf); fs_free(fs); return ZENIXFS_ECORRUPT; }
+    /* (round 2: nb as mkfs bounds it - the commit record has one bit a map page after its byte 60 - and a volume with
+     * room for its system area) */
+    if (fs->nblocks > dev->nblocks || fs->nb != geometry_nb(fs->nblocks, B) || fs->nb > 8 * (B - 60) || fs->nblocks < fs->dstart + 2) {
+        ZENIXFS_FREE(buf); fs_free(fs); return ZENIXFS_ECORRUPT;
+    }
     fs->cap = cache_blocks; fs->hsize = 1; while (fs->hsize < cache_blocks * 2) fs->hsize <<= 1;
     fs->cbs = ZENIXFS_MALLOC(sizeof(struct cb) * fs->cap); fs->htab = ZENIXFS_MALLOC(sizeof(struct cb *) * fs->hsize);
     fs->nbmp = bm_pages ? bm_pages : 8;
@@ -1348,6 +1352,12 @@ static int new_inode(struct zenixfs *fs, uint32_t mode, uint32_t uid, uint32_t g
     struct zenixfs_inode in = { mode, uid, gid, (mode & ZENIXFS_S_IFMT) == ZENIXFS_S_IFDIR ? 2 : 1, 0, fs->now, fs->now, 0, parent, 0 };
     if ((mode & ZENIXFS_S_IFMT) != ZENIXFS_S_IFDIR) in.flags = IFL_INLINE;
     if (fs->next_ino == 0xFFFFFFFFu) return ZENIXFS_ENOSPC;
+    {   /* (round 2) the commit record's next number is a number from the disk: one that is taken would put the new file
+         * over another's inode, with that file's data under it */
+        struct zenixfs_inode old;
+        int e = ino_load(fs, fs->next_ino, &old);
+        if (e != ZENIXFS_ENOENT) return e ? e : ZENIXFS_ECORRUPT;
+    }
     *ino = fs->next_ino++;
     fs->txn_dirty = 1;
     return ino_store(fs, *ino, &in);
@@ -1670,12 +1680,13 @@ static struct fk *ftab_get(struct fctx *c, u32 ino, int create)
     memset(&c->tab[lo], 0, sizeof(struct fk)); c->tab[lo].ino = ino; c->ntab++;
     return &c->tab[lo];
 }
-static void fuse_blk(struct fctx *c, u32 b, const char *what)
+static int fuse_blk(struct fctx *c, u32 b, const char *what)       /* 1: its first use */
 {
-    if (b >= c->fs->nblocks) { fprob(c, "block # out of range", b, 0); return; }
-    if (bit_get(c->used, b)) fprob(c, "block # used twice", b, 0);
-    bit_set(c->used, b);
     (void)what;
+    if (b >= c->fs->nblocks) { fprob(c, "block # out of range", b, 0); return 0; }
+    if (bit_get(c->used, b)) { fprob(c, "block # used twice", b, 0); return 0; }
+    bit_set(c->used, b);
+    return 1;
 }
 static void fbad(struct fctx *c, u32 blk, int level)
 {
@@ -1694,7 +1705,10 @@ static void fwalk(struct fctx *c, u32 blk, int level, u64 maxgen)
         return;
     }
     u8 *b = cb->data;
-    fuse_blk(c, blk, "tree"); c->tree_blocks++;
+    /* (audit 2026-12-24, round 2) a tree block reached a second time is said once and not walked again: a made-up tree
+     * whose nodes all name one child is walked (children) to the power of its height times otherwise - for ever */
+    if (!fuse_blk(c, blk, "tree")) { fbad(c, blk, level); cb_put(cb); return; }
+    c->tree_blocks++;
     if (b[7] != level || b[6] != (level ? T_NODE : T_LEAF)) {
         fprob(c, "block # has the wrong level", blk, 0);
         fbad(c, blk, level);
@@ -1730,7 +1744,9 @@ static void fwalk(struct fctx *c, u32 blk, int level, u64 maxgen)
             struct fk *f = ftab_get(c, obj, 1);
             u32 p = rd32(v), len = rd32(v + 4);
             if (sz != 8 || !len) { fprob(c, "inode # has a bad extent", obj, 0); continue; }
-            for (u32 j = 0; j < len; j++) { if (p + j < c->fs->dstart) fprob(c, "inode # extent inside system area", obj, 0); else fuse_blk(c, p + j, "data"); }
+            /* (round 2) a run that leaves the data area is one problem, not one for each of its (4 billion) blocks */
+            if (p < c->fs->dstart || p >= c->fs->nblocks || len > c->fs->nblocks - p) { fprob(c, "inode # has an extent outside the data area", obj, 0); continue; }
+            for (u32 j = 0; j < len; j++) fuse_blk(c, p + j, "data");
             if (koff + len > f->maxext) f->maxext = koff + len;
         } else if (kind == K_INLINE) {
             ftab_get(c, obj, 1)->seen_inline |= 1;
@@ -2046,6 +2062,7 @@ int zenixfs_rewrite_super(struct zenixfs_dev *dev, const char *label, uint32_t r
     u32 B = 1u << dev->bshift, n = dev->nblocks;
     if (dev->bshift < 10 || dev->bshift > 12) return ZENIXFS_EINVAL;
     u32 nb = geometry_nb(n, B);
+    if (nb > 8 * (B - 60)) return ZENIXFS_EINVAL;               /* (as mkfs) */
     if (!reserve) { reserve = n / 50; if (reserve < 32) reserve = 32; }
     u8 *buf = ZENIXFS_MALLOC(B);
     if (!buf) return ZENIXFS_EIO;
