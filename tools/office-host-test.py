@@ -635,6 +635,8 @@ def part_chart():
            ["chart 0, 4 series, way 0", "chart 1, 2 series, way 0", "chart 2, 1 series, way 0", "chart 3, 2 series, way 1", "no numbers",
             "0!0 1 1 'All' G1:M16 B1 A2:A7 B2:B7 C1 A2:A7 C2:C7 D1 A2:A7 D2:D7 E1 A2:A7 E2:E7", "0!1 1 0 '' G1:M16 - - B2:B7 - - C2:C7", "0!2 4 1 'Rent' G1:M16 B1 A2:A7 B2:B7",
             "0!3 1 1 '' G1:M16 A2 B1:E1 B2:E2 A3 B1:E1 B3:E3"])
+    expect("chart: names beside the numbers and no headings", ["set A1 x", "set A2 y", "set B1 1", "set B2 2", "set C1 3", "set C2 4", "chart A1:B2 E1:H9 4 1 -1", "chart A1:C2 E1:H9 1 1 1", "charts"],
+           ["chart 0, 1 series, way 0", "chart 1, 2 series, way 1", "0!0 4 1 '' E1:H9 - A1:A2 B1:B2", "0!1 1 1 '' E1:H9 A1 - B1:C1 A2 - B2:C2"])
     one = ["chart A1:B7 D2:H9 3 0 -1 It"]
     expect("chart: rows, columns, cells and sheets moved: it follows; undone", BOOK + one + ["rows 3 2", "cols 0 1", "charts", "undo", "undo", "charts", "move A1:B7 A11:A11", "charts", "undo", "addsheet New 0", "charts", "undo",
            "movechart 0!0 J20:M30", "charts", "undo", "rows 0 -10", "charts", "undo", "charts", "unchart 0 0", "charts", "undo", "charts"],
@@ -672,6 +674,12 @@ def part_chart():
             if t[2] in ("Rent", "Food", "Electricity", "Travel"):
                 looks.append(tuple(px[y][t[0] - (8 if m == 16 else 20)] for y in range(t[1], t[1] + 13)))
         check(len(set(looks)) == 4, "chart: four series look apart on %d pens" % m)
+    # seven slices on 4 pens: each name's field has the lines its slice has
+    session(["set A%d x%d" % (i, i) for i in range(1, 8)] + ["set B%d 1" % i for i in range(1, 8)] + ["chart A1:B7 D1:K20 4 1 0", "chart A1:B7 D1:K20 2 1 1", "draw 0!0 440 150 4 %s/sl" % T, "draw 0!1 440 190 4 %s/sb" % T])
+    for name, what in (("sl", "a pie"), ("sb", "bars")):
+        n, texts, _, px = picture("%s/%s" % (T, name), 440, 150 if name == "sl" else 190)
+        fields = {t[2].split()[0]: tuple(tuple(px[y][x] for x in range(t[0] - 28, t[0] - 12)) for y in range(t[1] + 3, t[1] + 10)) for t in texts if re.match(r"x\d", t[2]) and t[0] > 30}
+        check(len(fields) == 7 and len(set(fields.values())) == 7, "chart: seven names of %s, seven looks on 4 pens (%d)" % (what, len(set(fields.values()))))
     n = picture(T + "/d3-2", W, H)[0]
     hue = ["2a78d6", "eb6834", "1baf7a", "eda100", "e87ba4", "008300"]
     total = sum(n.get(c, 0) for c in hue)

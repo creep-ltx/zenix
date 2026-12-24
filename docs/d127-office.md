@@ -709,7 +709,7 @@ some conditions in some directions (the test lists them); the rows hidden were r
 | `zenith-sheet` on disk; in memory with its data | 145,112; 198,884 | 167,704; 218,176 |
 | libzt.1, the shared image | 128,672 | 130,752 |
 | the filter's question, loaded for it | | 7,968 on disk, 6,592 in memory |
-| the charts' part, loaded for a document with one | | 24,044 on disk, 26,368 in memory |
+| the charts' part, loaded for a document with one | | 24,076 on disk, 26,396 in memory |
 | the files part, loaded while a file is read or written | 96,652; 87,028 | 133,232; 118,744 |
 | the PDF part | 26,680 | 27,828 |
 
@@ -736,7 +736,7 @@ A condition on 2,500 rows takes about 130 ms, a list of values 430 (the simulato
 
 ### 16.6 Tests
 
-`tools/office-host-test.sh`, 172 checks on the PC: filters against the same thing done in Python; rows and columns put in and taken out,
+`tools/office-host-test.sh`, 175 checks on the PC: filters against the same thing done in Python; rows and columns put in and taken out,
 undo; `.xlsx` and `.ods` with ten filters and five charts, read back and through LibreOffice 26.8 to both and back; charts as other
 programs make them; the drawing's orders made into pictures: columns as high as their numbers, slices as large as their share,
 nothing outside the chart, series told apart on 4, 8 and 16 pens; damaged copies of documents, and of the files' XML, with both.

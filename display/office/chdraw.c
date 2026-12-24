@@ -63,16 +63,19 @@ static int name_of(const u8 *tok, int i, char *t, int cap)
 #define WIDE (D->wide > 1 ? D->wide : 1)
 /* ================================================================ shapes */
 static void fill(int x, int y, int w, int h, unsigned c) { if (w > 0 && h > 0) D->fill(D, x, y, w, h, c); }
-static void box(int x, int y, int w, int h, const struct chlook *k)     /* a column, a legend's field */
+/* a column, a bar, a name's field. A bar too low for lying lines has standing ones, a column too narrow for standing ones
+ * lying ones, twice as broad: never those of another look. The names' fields are low too, and show what the bars show */
+static int lies;                        /* it is a bar chart */
+static void box(int x, int y, int w, int h, const struct chlook *k)
 {
-    int p = D->px, pat = k->pat;
+    int p = D->px, q = 2 * p, pat = k->pat;
     if (w <= 0 || h <= 0) return;
     fill(x, y, w, h, k->a);
     if (!pat) return;
-    if (pat == 1 && h < 6 * p) pat = 2;         /* (too thin for lines that way) */
-    else if (pat == 2 && w < 6 * p) pat = 1;
-    if (pat == 1) for (int i = 2 * p; i < h; i += 4 * p) fill(x, y + i, w, h - i < 2 * p ? h - i : 2 * p, k->b);
-    else for (int i = 2 * p; i < w; i += 4 * p) fill(x + i, y, w - i < 2 * p ? w - i : 2 * p, h, k->b);
+    if (pat == 1 && h < 6 * p && lies) { pat = 2; q = 4 * p; }
+    else if (pat == 2 && w < 6 * p) { pat = 1; q = 4 * p; }
+    if (pat == 1) for (int i = q; i < h; i += 2 * q) fill(x, y + i, w, h - i < q ? h - i : q, k->b);
+    else for (int i = q; i < w; i += 2 * q) fill(x + i, y, w - i < q ? w - i : q, h, k->b);
     if (w < 6 * p || h < 4 * p) return;
     fill(x, y, w, p, k->a);             /* (its edge is whole) */
     fill(x, y + h - p, w, p, k->a);
@@ -504,6 +507,7 @@ static void draw(const struct book *b, int sh, const struct chart *c, struct chd
 {
     static char nm[CH_SERIES][64];
     int px = d->px, pad = d->th / 2, n, i;
+    lies = c->kind == CH_BAR;
     D = d;
     B = b;
     own = sh;

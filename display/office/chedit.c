@@ -41,7 +41,7 @@ struct chart *ch_make(const struct book *b, const struct area *a, const struct a
     if (!(corner && head && side)) {
         for (int c = u.c0 + side; c <= u.c1 && head; c++) head = sort_of(b, u.sh, u.r0, c) != 1;
         for (int r = u.r0 + head, any = 0; side && r <= u.r1 + 1; r++) {
-            if (r > u.r1) { side = any; break; }
+            if (r > u.r1) { side = any != 0; break; }
             k = sort_of(b, u.sh, r, u.c0);
             if (k == 1) side = 0;
             any |= k;
