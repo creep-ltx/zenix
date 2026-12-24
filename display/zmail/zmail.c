@@ -1176,9 +1176,9 @@ int main(int argc, char **argv)
         op_open();
     last_check = sys_ticks();
     /* (audit 2026-12-24, desktop-16: it woke four times a second) woken by the clock only for what is due: a chosen
-     * row's quarter second of rest, the next look for new mail; else asleep until an event */
+     * row's quarter second of rest, the next look for new mail; else a minute, or an event */
     for (;;) {
-        int w = -1;
+        int w = 6000;                   /* (once a minute at least: the dates follow midnight and the zone, D128) */
         if (rest) w = 5;
         else if (check_min && (logged_in || curname[0])) {
             w = (int)(last_check + (u32)check_min * 6000 - sys_ticks());
