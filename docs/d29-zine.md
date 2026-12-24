@@ -6,7 +6,8 @@ alone (not "no set-user-id", not the group); the ZINE block is zine's own `SYS_m
 pools is the blob's (7.2 steps 3-5 and 9 describe a kernel-made block, held writes and a second walk that do not
 exist); the checksums are section 4.4's "as built" paragraph (the kernel's, built 2026-12-24), not the CRC32 table;
 path B (9.3, the reset capture) was dropped by decision: a program that hangs has no way back but a reset; a 68030
-program's own translation is not switched off on the way back (9.1 step 2 says it is: ZINE-05, open); the answer
+program's own translation is switched off on the way back since the same audit (ZINE-05; still to be seen on a real
+68030); the plan (7.2 step 3) is a first call of the blob with `ZINE_PLAN` set, before the drivers are stopped (ZINE-09); the answer
 comes back in `struct zine_blk`, there is no `struct uzine_result`; the blob is 147 KB, not 24-32 KB.
 
 Status: **revision 3, 2026-10-30: a new design, after two independent reviews (section 18), every finding worked in.**

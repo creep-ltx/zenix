@@ -427,7 +427,7 @@ stale.
 Polled from the 100 Hz tick: JOY0DAT's two 8-bit counters give mouse movement (accumulated until read, so nothing is
 lost between reads), CIA-A port A bits 6 and 7 the left button and the joystick fire button, POTGOR the right and
 middle buttons; a joystick in port 2 is decoded from JOY1DAT. `SYS_input` (74) copies out
-{dx, dy, buttons, joystick} and clears the movement; `input` prints it. While a console is in graphics mode and shown
+{dx, dy, buttons, joystick} and clears the movement (for root and the shown console's foreground; anybody else reads zeros); `input` prints it. While a console is in graphics mode and shown
 (section 11, "Graphics mode") the tick takes the movement for the pointer instead (`input_take`): `SYS_input` then
 sees none.
 
@@ -688,7 +688,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   own code). `SYS_guest` 103 makes the caller a guest: `GUEST_ON` (a: its ExecBase, refused if it is a valid one; the
   answer the boot's AttnFlags) and `GUEST_CACHE` (the caches flushed after code was written; any process). For a guest
   the kernel (K1) writes its long at address 4 at every switch to it and 0 when the CPU leaves it for a non-guest (and
-  before every reset the kernel makes), with memory protection page 0 read only in its tree; (K2) gives its illegal,
+  before every reset the kernel makes), with memory protection it is a page of its own at address 0 in its tree, read only, and the real address 4 stays 0; (K2) gives its illegal,
   privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,

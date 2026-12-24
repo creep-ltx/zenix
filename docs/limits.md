@@ -74,7 +74,8 @@ Fresh memory (audit 2026-12-24 K2-01): with protection on, a region `SYS_memallo
 a bounce page are cleared, and the rest of the last page of each of a program's blocks is; until then a process saw
 what the last owner (another user's program, the kernel's heap) had left there: protection held for addresses, not
 for contents. The cost is 1,024 long words written a page, only on machines with an MMU: about 0.4 ms a page on a
-25 MHz 68030 and 0.05 ms on a 50 MHz 68060 (estimates), so 25 ms or 3 ms for one of `malloc`'s 256 KB chunks; a
+25 MHz 68030 and 0.05 ms on a 50 MHz 68060 (estimates), so 25 ms or 3 ms for one of `malloc`'s 256 KB chunks (a
+big region is cleared 64 KB at a time, better processes run in between); a
 program's start pays for at most three pages more (its zeroed memory and stack were always cleared). Without
 protection nothing is cleared (every byte of the machine is readable there anyway; the 14 MHz A1200 pays nothing).
 Memory is not cleared when it is freed: what a program left is gone when the next process is given it, not before.
@@ -162,10 +163,10 @@ pointers.
   Amiga USB card; not yet run on a real PiStorm (docs/d46-usb.md 6.2).
 - Sound (D40): two sound streams or one module at a time (the channels are allocated, not mixed); a server's queue of
   16 frames, a bank of at most 1 MB; a module's tick within about 5 ms of its time; floppy activity can starve the
-  server (docs/d40-sound.md section 6) for the floppy's short busy waits: a step's 3 ms, the 15 ms settle, a write's
-  last 30 ms, at most about 30 ms in one piece. (Until the audit of 2026-12-24, DRV-05, every floppy wait was a busy
+  server (docs/d40-sound.md section 6) for the floppy's short busy waits: a step's 3 ms, the 15 ms settle, and a
+  whole track's 220 ms when it is written (the drive's write gate must close on time). (Until the audit of 2026-12-24, DRV-05, every floppy wait was a busy
   loop in the kernel: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else running. Now the
-  motor's start and a track's transfer are slept through a tick at a time; a long seek gives the others a turn at
+  motor's start and a track's reading are slept through a tick at a time; a long seek gives the others a turn at
   every eighth step. Verified in FS-UAE: `tools/floppy-test.sh`; writes on a real drive still to be checked.)
 - A graphical programs API, a mouse pointer (the mouse is only read, `input`; untested), a
   network card (the network runs over the loopback and SLIP; drivers from D19 step 7), DHCP (step 6), USB, RTG. The floppy driver is experimental: DD disks only (an HD drive or disk is not recognised), no drive-type
@@ -209,9 +210,10 @@ pointers.
   guest 341 KB (chip 1,666 KB and fast 2,622 KB free with the desktop, a terminal and VClock). Step (d): `/lib/zine/guest` 151,260 bytes; asl.library 12,772, diskfont.library 10,268, icon.library 5,420 and locale.library 9,308 (each loaded only when opened); `/lib/zine/prefix` 24,956 (run only by `zine install`, `uninstall` and `list`). Custom screens (step (f), 20): 4 a guest, one shown at a time (the front one; a second D55
   screen of the same guest is closed with displayd and opened again at its `ScreenToFront`), 16 windows on them in all, no screen dragging, widths other than 320/640 show their left 320/640 pixels, the bar and titles in topaz 8, `ChangeScreenBuffer` and copper lists (`UCopList`) not there, a fallback desktop window shows a screen in the desktop's colours; fonts from `FONTS:` through diskfont.library (a window's own font stays topaz 8); asl's file requester lists at most 1,000 entries (said in the list), its font requester's palettes at most 16 colours (step (g)); console windows (`CON:`/`RAW:`, 19.4): 4 a guest (each a pty of the 8 and a term), a cooked line 255 bytes, 512 bytes of typed input kept a window (more waits in the pty), 20 to 80 columns and 4 to 32 rows, no line history or cursor inside the line, no raw event reports (`CSI n {`) or console packets; a name is found without case only where each part of the path has the same length as written; a program from zdesk's Amiga menu that ends with an error shows at most its last 512 bytes, 6 lines, in the notice, and 8 such programs are watched at once (a ninth's errors go to zdesk's output only); `ZINE_GTRACE` stops the guest when a traced vector is reached through an old one a `SetFunction` gave back; `zine install` takes at most 512 entries and 16 MB unpacked an archive, the Amiga menu 31 entries, eight tools without icons an install; overlaid programs are refused ("zine -t"); pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
   only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
-  gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset
-  warning resets at once, so a guest's ExecBase may be at address 4 at that reset (the ROM then needs a checksum the
-  runtime never gives it). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
+  gets no FPU state kept. Without memory protection a guest can poke the chips like any program (D8), and at a reset
+  by a keyboard without the reset warning its ExecBase may be at address 4 (the ROM then needs a checksum the runtime
+  never gives it); with protection address 4 is always 0 (a guest sees a page of its own there: audit 2026-12-24
+  ZINE-03, 4 KB a guest). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
   bytes on the disk, 86 KB in memory before the program; gwin's guest 164 KB with its window open on the stock A1200
   with 4 MB fast (chip 1,690 KB and fast 3,050 KB free with the desktop and gwin), `zine` waiting beside it 66 KB.
 
@@ -466,7 +468,7 @@ pointers.
   samples, which then earn nothing); the generator takes a new key from the pool at most once a minute once seeded.
   The seed file is written at every start, at the pool's first seeding and by `reboot`, not at the reset warning
   (the kernel syncs there, it does not write files). The floppy's index pulse is credited only when the driver saw it in a busy
-  poll (the last 30 ms of a write since the audit of 2026-12-24: a read's wait sleeps a tick at a time, and a pulse
+  poll (a write's since the audit of 2026-12-24: a read's wait sleeps a tick at a time, and a pulse
   found at a tick has the tick's time, so it is mixed in for nothing). The sources' real behaviour on the A1200 and the RNG200 are not yet verified there.
 - Timer tick 100 Hz to within the E-clock's resolution (latch 7093 on PAL, 709,379 Hz: 99.997 Hz; 7158 on NTSC,
   715,909 Hz: 100.001 Hz); the high-resolution clock (`SYS_hrtime`) is CIA-B's two timers chained, an E-clock count
@@ -477,7 +479,7 @@ pointers.
 - The kernel is never preempted (audit 2026-12-24 K-11; by design, architecture.md 6): a long system call holds
   every other process until it ends or blocks. The long ones: loading a program whose zeroed memory is megabytes
   (the loader clears it in one go), a `read` of `/dev/zero` into a big region, a blit or Copper write of the
-  display server's, and the floppy's short busy waits (at most about 30 ms since DRV-05; they were whole tracks).
+  display server's, and the floppy's busy waits (a written track's 220 ms, else at most about 30 ms since DRV-05).
   A process stuck in the kernel for 10 s is reported with the process table (kdump).
 - Error numbers: the kernel and the servers return negative errno values (architecture.md section 7). Still a bare
   -1: `SYS_mountinfo` past the end, `ipc_recv` on a bad port, `port_create`/`port_find`, the internal
