@@ -402,6 +402,35 @@ __attribute__((optimize("Os"))) void reg_del(struct proc *p, int i)
         p->reg[i] = p->reg[i + 1];
 }
 
+/* mem.c's heal (audit 2026-12-24 K-02): the live process whose own block - its data block, a region, its code or
+ * stack block - starts at data */
+__attribute__((cold, optimize("Os"))) struct proc *proc_owning(u32 data)
+{
+    for (int i = 1; i < nproc; i++) {
+        struct proc *p = &procs[i];
+        if (p->state == P_FREE || p->state == P_ZOMBIE)
+            continue;
+        int j = reg_below(p, data);
+        if ((p->span && p->base == data) || (j >= 0 && p->reg[j].base == data))
+            return p;
+    }
+    return 0;
+}
+
+/* ... and the process that damaged a block header, said and ended as for a fault (139); one that is ending anyway
+ * is only named. Not pid 1 (the system cannot go on without init: the caller stops it) */
+__attribute__((cold, optimize("Os"))) int proc_blame(struct proc *p, const char *what)
+{
+    if (!p || p->pid <= 1)
+        return 0;
+    kprintf("\n[kernel] pid %d (%s) %s: killed\n", p->pid, p->name, what);
+    if (!p->exiting && p->state != P_ZOMBIE) {
+        proc_kill(p);
+        p->killed = 2;
+    }
+    return 1;
+}
+
 int user_ok_wr(const struct proc *p, u32 ptr, u32 len)
 {
     if (ptr + len < ptr)

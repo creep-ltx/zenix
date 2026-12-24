@@ -250,9 +250,15 @@ start     4850   8200
 # functions, the binary search in user_ok_wr), dbg 1,200 -> 1,250 (1,244: the crash's split line); mmu, syscall, gcon,
 # chips within their budgets; kernel.bin 254,792 -> 256,844, TOTAL 254,850 -> 256,900 (1,204 bytes left on the RAM
 # floppy). The process table is 104 bytes a slot smaller (64 slots: 6.7 KB less memory in use from the boot on).
+# 2026-12-24 (the audit's K-14, K-04, K-05, K-02): term 15,550 -> 15,750 and tty 6,000 -> 6,100 (a console's first use
+# refused when memory is full), mem 4,900 -> 6,150 (6,101: the reserve's check; heal, which rebuilds a block header a
+# program overwrote and names the program: about 1 KB with its texts), proc 18,200 -> 19,000 (18,948: the limits'
+# defaults and SYS_limit, a user's process count, proc_owning and proc_blame), ipc 5,000 -> 5,050 (the ports kept for
+# root), vfs within its budget; kernel.bin 256,876 -> 259,488, TOTAL 256,900 -> 259,550; the RAM floppy's RAM disk 627
+# -> 621 KB (Makefile), 4,704 bytes left.
 main       6300   1700
 serial    6500   6510
-mem       5100    252
+mem       6150    252
 ide       5050    560
 emmc      5350    640
 floppy    4500    160
@@ -261,7 +267,7 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc     18750    500
+proc     19000    500
 syscall   8050      0
 vfs      12100   1600
 tty       6100    100
@@ -287,5 +293,5 @@ dbg       1250     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   258250
+TOTAL   259550
 ROOM       800

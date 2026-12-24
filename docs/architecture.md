@@ -753,6 +753,16 @@ Nothing can be moved once handed out (no MMU, no paging), so fragmentation is th
 - Chip and fast are separate **ranges**; each range is a run of contiguous blocks with a 16-byte header
   (size + used bit, size of the previous block, **owner pid**, a magic value `ZMEM` that catches overruns and
   double frees).
+- A header found damaged (audit 2026-12-24 K-02; `heal` in `kernel/mem.c`): without memory protection the usual
+  cause is a program that wrote a few bytes past the end of its block, onto the next block's header, or below its
+  own start. Where the header can be rebuilt **with certainty**, it is, and the program is named in the kernel log
+  and ended (status 139): the size from the next header's back link, the back link from the sound blocks before it,
+  the owner from the process whose own block it is, or (only when the header's last two words are intact) free or
+  the kernel's by the mark `ZFRE` that the first word of every free block carries. The owner of the block before is
+  ended when the header's first words were hit, the block's own owner when its last words were, both when all 16
+  bytes were. Everything else is still `panic("mem: heap corrupt")`, now with the names known printed first: the
+  kernel's own block ran over, pid 1 did it, a kernel block's whole header is gone, the blocks before it are not
+  sound. What the program wrote beyond the header stays written (as any stray write on such a machine).
 - Blocks of 16 KB or more are cut from the **high** end of a free block, small ones from the **low** end, so the
   two sizes do not interleave and fragment each other. With memory protection on, a big block in fast RAM comes from
   the highest free block it fits in (D60 stage 4: a hole a program left at the top is used before the biggest free

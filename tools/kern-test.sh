@@ -7,6 +7,8 @@
 #   split      D129 on the 68020 (no protection): a program in several blocks, the split record's refusals, 200 regions
 #   split040   the same on the 68040 with memory protection on
 #   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
+#   heal       K-02: a program that writes just outside its memory block is named and ended, the damaged block
+#              header rebuilt, the system goes on (68020: without protection)
 #   oom        K-04, K-05, K-14: the limits (memory kept for root, a user's processes, the tables' last slots), and
 #              a console's first use with memory full (the switch refused, no panic)
 #   oom040     the same with memory protection on
@@ -157,13 +159,17 @@ EOS
     grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $1: a panic in the log"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 exit oom oom040
+[ $# = 0 ] && set -- split split040 exit heal oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
     split040) split_part split040 fsuae/matrix/a1200-040.fs-uae ;;
     exit)     prog exittest 16384 --split; disk exit; put "$OUT/exittest.zx" /tests/exittest
               simple_part exit fsuae/a1200-020-fast.fs-uae 240 1 /tests/exittest ;;
+    heal)     prog healtest 16384 --split; disk heal; put "$OUT/healtest.zx" /tests/healtest
+              simple_part heal fsuae/a1200-020-fast.fs-uae 120 4 /tests/healtest
+              [ "$(grep -c 'its memory: killed' "$D/dmesg.out")" -eq 2 ] && [ "$(grep -c 'is rebuilt' "$D/dmesg.out")" -eq 2 ] ||
+                  { echo "FAIL: heal: the kernel log does not name the two programs and the two rebuilt headers"; fail=1; } ;;
     oom)      oom_part oom fsuae/a1200-020-fast.fs-uae ;;
     oom040)   oom_part oom040 fsuae/matrix/a1200-040.fs-uae ;;
     *) echo "kern-test: no part $part"; exit 2 ;;

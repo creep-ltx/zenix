@@ -176,6 +176,9 @@ extern u16 lim_uprocs;          /* processes one user who is not root may have a
 #define KEEP_FILES 8
 #define KEEP_PORTS 2
 #define KEEP_PTYS  1
+struct proc;
+struct proc *proc_owning(u32 data);     /* proc.c: the live process whose own block starts at data, or 0 */
+int proc_blame(struct proc *p, const char *what);       /* proc.c: said and ended -> 1; pid 1 or none: 0 */
 void *kmalloc_u(u32 n);         /* kmalloc for a request of the running process: with MEM_KEEP unless it is root's */
 long lim_call(u32 which, u32 v);        /* proc.c: SYS_limit */
 void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem);
