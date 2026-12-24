@@ -95,6 +95,16 @@ More than removing one line:
 FS-UAE and Amiberry cannot run Emu68, so stages 0, 2 and 3 need the partner's A1200. The way back is always the working
 kernel file, still on the card, and one line in `config.txt`. Behaviour is compared with D60's tests in the emulators.
 
+### 7.1 As built (2026-12-24, the Emu68 side)
+
+- Stage 0 done: the unmodified build runs AmigaOS on the partner's A1200 (RTG, NVMe, network). Zenix not tried on it yet.
+- Stages 1 and 2 are built and pass 126 checks in QEMU, with the exact PC (planned for stage 4) and the code page
+  check at every user block (section 4 item 8's hole closed). Not run on the A1200.
+- **Zenix must unlock it**: set bit 16 of `JITCTRL2` (`MOVEC` 0x1E0, read-modify-write), only when `HW_DT` says Emu68,
+  before the probe. Without it `TC`'s E bit reads back 0, so AmigaOS never meets a half MMU.
+- `TC`, `URP`, the windows' and every `PFLUSH*` empty more than asked (global pages too).
+- Left: section 6 (Zenix's side), the A1200, the speed.
+
 ## 8. Approval
 
 Approved by the partner 2026-12-24 ("Yes", asked: "Do you approve this as a new Zenix feature, and when should it be
