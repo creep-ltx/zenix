@@ -439,7 +439,9 @@ keeps sessions and verified intermediates across helpers.
 - **An ssh login** (two X25519, one Ed25519 verify, one Ed25519 sign): **about 10-25 s on the stock A1200 in plain
   C**, depending on which X25519 wins step 2; under a second on the 060; instant on the PiStorm. Typing afterwards:
   SLIP's 11.5 KB/s is the limit; a large `cat` keeps the CPU busy decrypting (20-35 KB/s).
-- **An HTTPS connection** (two X25519, the server's signature, two certificate signatures): **about 20-30 s** for a
+- **An HTTPS connection** (two X25519 when the server takes X25519, which the client offers first since 2026-12-24:
+  before that most servers took P-256, 16.6 s instead of 9.8 s in FS-UAE, audit userland-01; then the server's
+  signature and two certificate signatures): **about 20-30 s** for a
   site with an RSA chain (Let's Encrypt R-series: RSA-2048, RSA-2048, RSA-4096), **about 1-1.5 minutes** for an ECDSA
   chain (P-256 and two P-384: Let's Encrypt E-series under ISRG Root X2); a second or two on the 060. Many servers wait
   60 s for a handshake, some 10-30 s: on the unexpanded A1200 HTTPS works with patience and fails on some sites, said
