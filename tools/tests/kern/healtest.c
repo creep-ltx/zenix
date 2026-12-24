@@ -62,7 +62,8 @@ int main(int argc, char **argv)
     void *p = sys_memalloc(100000);
     result("the system goes on", st == 0 && p && sys_memfree(p) == 0, "a program after them runs (%d), memory is given and taken", st);
     sys_meminfo(m1);
-    result("nothing lost", m0[0] == m1[0] && m0[1] == m1[1], "free memory before %u + %u, after %u + %u", m0[0], m0[1], m1[0], m1[1]);
+    /* (more may be free: a boot daemon that ended meanwhile) */
+    result("nothing lost", m1[0] >= m0[0] && m1[1] >= m0[1], "free memory before %u + %u, after %u + %u", m0[0], m0[1], m1[0], m1[1]);
     dprintf(1, "healtest: done, %d failed\n", fails);
     return fails;
 }
