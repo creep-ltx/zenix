@@ -1831,12 +1831,13 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
         char type[16];
         int room = w->cap - 1 - w->len, n;
         memmove(w->buf + c + room, w->buf + c, (unsigned)(w->len - c));   /* (the clipboard read into the gap) */
-        n = room > 0 ? dpy_clip_get(type, w->buf + c, (unsigned)room, 0) : 0;
+        n = room > 0 ? dpy_clip_get(type, w->buf + c, (unsigned)room, 0) : -1;
         if (n < 0 || strcmp(type, CLIP_TEXT))
             n = 0;
         for (int i = 0; i < n; i++)
             if ((unsigned char)w->buf[c + i] < 0x20) { n = i; break; }
-        while (n > 0 && n == room && ((unsigned char)w->buf[c + n - 1] & 0x80)) {    /* (cut short: no half character) */
+        while (n > 0 && n == room && ((unsigned char)w->buf[c + n - 1] & 0x80)) {    /* (filled to the end: no half
+                                         * character; a whole last one that happens to end there goes too) */
             int lead = ((unsigned char)w->buf[c + n - 1] & 0xC0) == 0xC0;
             n--;
             if (lead) break;
