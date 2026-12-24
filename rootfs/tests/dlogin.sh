@@ -19,6 +19,11 @@ k 66 44 c4 e6
 sleep 10
 k 17 97 22 a2 40 c0 60 30 b0 e0 40 c0 60 07 87 e0 14 94 37 b7 19 99 60 07 87 e0 17 97 22 a2 01 81 44 c4
 sleep 4
+# (audit 2026-12-24, desktop-15) the session's program ended from outside, as a fault would: login starts it again,
+# the display server hands it the terminal's window: both are there after it
+pkill -KILL -x zdesk
+sleep 10
+echo "dlt-again zdesk=$(pgrep -x zdesk | wc -l) term=$(pgrep -x term | wc -l)" > /dev/ttyS0
 k 66 40 c0 e6
 sleep 1
 k 4c cc 44 c4
