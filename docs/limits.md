@@ -145,7 +145,7 @@ pointers.
   a shadow password file (`/etc/passwd` is
   world-readable; the hashes are 1000 rounds of salted SHA-256, a number chosen for a 14 MHz 68020, not measured on
   hardware); user and group ids are 16 bits.
-- Shared libraries; only static programs.
+- Shared libraries, but for one: `/lib/libzt.1`, Zenith's kit, which every Zenith program binds at load (D72, ZEXL: one copy of its code in memory). Every other program is static.
 - USB (D46): only a Pi 4's or CM4's own USB 2.0 port under Emu68 (the BCM2711's xHCI, `otg_mode=1`); one USB stick
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB
   a request, one request at a time, polled; each request has diskd's deadline (5 s a read, 12 s a write, 20 s a flush):
