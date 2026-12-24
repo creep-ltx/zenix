@@ -53,7 +53,8 @@ while IFS=$'\t' read -r -a a; do
     if [ -n "$old" ]; then
         stale="$stale $(basename "$out")"
         nst=$((nst + 1))
-    elif "$T/zld" -o "$T/p.zx" "${a[@]:1}" 2>"$T/e.txt" && cmp -s "$T/p.zx" "$out"; then
+    elif "$T/zld" -o "$T/p.zx" "${a[@]:1}" 2>"$T/e.txt" &&
+         python3 tools/unsplit.py "$out" "$T/want.zx" && cmp -s "$T/p.zx" "$T/want.zx"; then
         same=$((same + 1))
     else
         diffs="$diffs $(basename "$out")"
