@@ -374,6 +374,16 @@ __attribute__((noinline)) static void *alloc_in(struct range *r, u32 need, u32 o
     return best ? carve(r, best, bh, bu, owner) : 0;
 }
 
+/* a free block of N bytes or more is left somewhere */
+KCOLD static int mem_piece(u32 n)
+{
+    for (int i = 0; i < nranges; i++)
+        for (struct mblk *b = (struct mblk *)ranges[i].lo; b; b = next_of(&ranges[i], b))
+            if (!USED(b) && SZ(b) >= n)
+                return 1;
+    return 0;
+}
+
 void *mem_alloc(u32 n, u32 flags, u32 owner)
 {
     if (n == 0 || n > MEM_ALLOC_MAX)            /* the size arithmetic below cannot wrap */
@@ -417,6 +427,12 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
                         mem_free(p);
                         return 0;
                     }
+                }
+                /* ... and three quarters of the reserve stay in one piece: root's program did not start out of 92 KB
+                 * in scraps (kern-test oom). Looked for only when the memory is nearly full */
+                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep && !mem_piece(mem_keep / 4 * 3)) {
+                    mem_free(p);
+                    return 0;
                 }
                 return p;
             }
