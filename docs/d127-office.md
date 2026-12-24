@@ -836,3 +836,53 @@ category, u8 account, u8 to, u8 unit (1 week, 2 month, 3 year), u8 every, the no
 text. `BANK`, each: u32 a check sum of the file's headings, u8 account, u8 0. `GOAL` (kept for savings goals), each: the
 amount wanted, u32 by which day (0 none), u8 account, the name. A reader refuses a number, a kind or a day out of range
 and an account that is not there; a category that is not there becomes none; lines out of order are sorted.
+
+### 18.4 The window
+
+Seven views (segments at the top, F4 to F10): **Month** is a document view drawn by the program, a line a category:
+its outcome, its budget and what is left, and a bar. An expense over its budget has a full bar in the danger colour
+with stripes, and a negative number: three signs, two of them without colour. **Year** is the kit's table, twelve
+months and the year; where the window is too narrow for the widest number in twelve columns it is another table of the
+four quarters (a number cut short would read as another number). A number over its budget is red and has a `!`.
+**Transactions**, **Accounts**, **Recurring**, **Categories** and **Rules** are the kit's tables. One form of at
+most six fields opens below the list for the row that is added or changed, in two rows of three: the kit's field is
+never narrower than 40 units, so six beside each other do not fit a screen of 640. On a window under 300 lines the
+status line gives its room to the form.
+
+The list's own keys (Up, Down, a page, the ends) are in the keys file too: the program hands the kit the key the kit
+knows. In a field the field's keys hold; only Return, Esc, save and close are the program's there.
+
+### 18.5 Bank files
+
+`bgtcsv.c` reads a file in one pass over its first 200 lines (the sign between fields, the headings or the first line
+with a day and an amount, the days' order, the decimal sign, a column of balances) and one over all of them. The
+twelve kinds in the host test are what Swedish banks' pages give (Handelsbanken's and SEB's Latin-1 with `;`,
+Swedbank's line of words before the headings and twelve columns, files without headings, a balance before or after
+the amount) and English ones (commas, quotes, decimal points, month first). Not understood, and said: money out and
+money in as two columns; UTF-16; an Excel document under a `.csv` name. No real bank's file was at hand: the kinds
+are written from what the banks' help pages describe, so a real file may still surprise (a question below).
+
+### 18.6 Sizes (this build, 68k code; the budget of section 7 in brackets)
+
+| | Bytes |
+|---|---|
+| `zenith-budget` on disk | 82,116 (80-100 KB; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
+| in memory with its data | 79 KB (140 KB) |
+| of it: the window 31,200, the document 16,800, bank files and CSV 5,900, the clock's zones (today's day) 9,600, the kit's frame 3,000, the parts loader 1,500, IFF 1,400 | |
+| the part `budget` | 94,928 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |
+| a transaction | 22 bytes and its note; an undo step 10 bytes and the element a change |
+| libzt.1, the kernel, every other program | unchanged |
+
+### 18.7 Speed (*measured* in FS-UAE, an emulator's figures: 14.5 says how; 10,000 transactions of four years)
+
+| | 68EC020, 14 MHz | 68030, 50 MHz |
+|---|---|---|
+| the document (407 KB) opened | 5.7 s | SPEED030_OPEN |
+| the month's view computed and drawn (208 lines in the month) | 36 ms | SPEED030_MONTH |
+| the year's view | 63 ms | SPEED030_YEAR |
+| all 10,000 lines listed and summed | 0.14 s | SPEED030_ALL |
+| the choice moved a line | 115 ms | SPEED030_MOVE |
+| a line scrolled (the same with 200 lines as with 10,000) | 0.57 s on the tests' pretend card, whose copy the processor makes (14.5) | SPEED030_SCROLL |
+| a text found in 10,000 notes | SPEED020_FIND (20.5 s before the search was rewritten) | SPEED030_FIND |
+| the document saved | 21.9 s: the disk's 19 KB a second (15.2) | SPEED030_SAVE |
+| a month as `.zsheet`, `.xlsx`, PDF (a household's 230 lines) | 1.8 s, 4.7 s, 5.9 s | |
