@@ -342,7 +342,6 @@ void irq2_c(u32 *rb)
         par_acks++;                     /* the parallel port's ACK (D39): only counted; the plipbox driver reads it */
     if (icr & 1) {
         ticks++;
-        tick_hr = hr_time();            /* D96: where the E-clock was (SYS_clock's fraction of the tick) */
         current->cpu++;                 /* D72: whoever runs at the tick (pid 0: the idle count) */
         wclock_tick(&wclock);
         kbd_tick();
@@ -389,7 +388,21 @@ user:
  * (VPOSR bit 12: OCS $10, ECS $30, AGA $32/$33 are NTSC chips). It drives the 100 Hz tick (latch below) and is what
  * hr_time() counts. */
 u32 eclock_hz = ECLOCK_PAL;
-u32 tick_hr;
+static u32 tick_latch;                  /* CIA-A timer A's latch: a tick is that + 1 E-clock counts */
+/* D96: the E-clock counts since the last tick, from the tick's own timer (it counts down from the latch). Audit
+ * 2026-12-24 K-12: every tick read the free-running counter for this (seven CIA reads, each waiting for the E-clock)
+ * whether anyone asked or not. Called with interrupts on: a tick that falls due here is taken before the caller's
+ * check of the tick count (syscall.c), which then asks again */
+u32 tick_since(void)
+{
+    u8 h, l;
+    do {
+        h = CIAA(CIA_TAHI);
+        l = CIAA(CIA_TALO);
+    } while (h != CIAA(CIA_TAHI));
+    u32 v = (u32)h << 8 | l;
+    return v <= tick_latch ? tick_latch - v : 0;
+}
 
 /* Time in E-clock ticks (eclock_hz: 709379 Hz on PAL, 715909 on NTSC), the CIA's own clock, read from hardware only: CIA-B
  * timer A counts E-clock pulses down from 0xFFFF, timer B counts timer A's underflows (CRB INMODE 10), so the two
@@ -470,6 +483,9 @@ KINIT static void timer_init(void)
     CIAA(CIA_CRA) = 0x00;
     CIAA(CIA_ICR) = 0x7F;
     (void)CIAA(CIA_ICR);
+    tick_latch = latch;
+    wclock.period = latch + 1;          /* DRV-10: the wall clock counts E-clock time, not "100 ticks" */
+    wclock.hz = eclock_hz;
     CIAA(CIA_TALO) = (u8)(latch & 0xFF);
     CIAA(CIA_TAHI) = (u8)(latch >> 8);
     CIAA(CIA_ICR) = 0x89;               /* timer A and the serial port (the keyboard: its byte is taken at once, not

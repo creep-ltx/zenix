@@ -263,7 +263,7 @@ start     4950   8200
 # 2026-12-24 (the audit's K-03, K-07): proc 19,000 -> 19,700 and bss 500 -> 504 (the kernel stacks' marks, their report
 # and the dump's figure; fd_exit's call), vfs 12,100 -> 12,300 and syscall 8,050 -> 8,150 (mount's and umount's path
 # buffers in a kernel block); kernel.bin 260,888 -> 261,500 (2,692 bytes left on the RAM floppy).
-main       6900   1700
+main       7000   1720
 serial    6800   6510
 mem       6150    252
 ide       5050    560
@@ -284,7 +284,7 @@ confont   3100     32
 kbd       4300    450
 ipc       5050   2350
 svc       5600   1420
-seg       1400    420
+seg       1500    424
 event      800      0
 signal    2500      0
 random    4450    410
@@ -300,5 +300,5 @@ dbg       1250     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   262000
+TOTAL   262400
 ROOM       800

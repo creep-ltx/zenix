@@ -14,6 +14,11 @@ struct wclock {
     volatile u32 secs;          /* whole seconds since boot */
     volatile u8 sub;            /* ticks into the current second, 0-99 */
     u8 trust;                   /* CLOCK_RTC, CLOCK_NET (kernel.h): who set the time this boot; SYS_ticks 2 */
+    /* audit 2026-12-24 DRV-10: the tick is not exactly 1/100 s (PAL: 7,094 E-clock counts of 709,379 a second:
+     * 99.997 Hz), and a clock that called 100 ticks a second lost 2.5 s a day. With period set, a second is hz
+     * E-clock counts, counted a tick's period at a time: exact for ever; most seconds have 100 ticks, one in about 340
+     * has 99 (PAL) or 101 (NTSC). period 0: 100 ticks a second, as before (the host test's clocks) */
+    u32 acc, period, hz;
 };
 
 #define WCLOCK_HZ 100           /* the tick's rate (main.c's CIA-A timer A) */
@@ -21,6 +26,16 @@ struct wclock {
 /* the tick (interrupt): one hundredth of a second */
 static inline void wclock_tick(struct wclock *c)
 {
+    if (c->period) {
+        c->acc += c->period;
+        if (c->acc >= c->hz) {
+            c->acc -= c->hz;
+            c->sub = 0;
+            c->secs++;
+        } else
+            c->sub++;
+        return;
+    }
     if (++c->sub >= WCLOCK_HZ) {
         c->sub = 0;
         c->secs++;

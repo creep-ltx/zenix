@@ -689,9 +689,11 @@ void syscall_c(u32 *rb)
             u32 sub, d;
             do {                        /* (again if a tick came in between: sub and its E-clock of one tick) */
                 sub = wclock.sub;
-                d = hr_time() - tick_hr;
+                d = tick_since();
             } while (sub != wclock.sub);
             r = (s32)(sub * (1000000u / WCLOCK_HZ) + wclock_us_in_tick(d, eclock_hz));
+            if (r > 999999)
+                r = 999999;             /* (DRV-10: an NTSC second's 101st tick) */
             break;
         }
         r = a1 == 0 ? (s32)ticks : a1 == 1 ? (s32)wclock.secs : a1 == 2 ? (s32)wclock.trust : -EINVAL;

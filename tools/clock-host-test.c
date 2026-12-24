@@ -74,6 +74,24 @@ int main(void)
     wclock_tick(&c);
     check(c.secs == 0 && wclock_now(&c) == 5, "the seconds count wraps after 2^32 s (136 years), modulo arithmetic");
 
+    /* 4b. audit 2026-12-24 DRV-10: with the tick's real length the clock is exact: PAL's tick is 7,094 E-clock counts
+     * of 709,379 a second, so 709,379 ticks are exactly 7,094 s (calling 100 ticks a second made them 7,093.79: 2.5 s
+     * a day slow); NTSC's 7,159 of 715,909. No second has fewer than 99 or more than 101 ticks */
+    {
+        struct wclock p = { 0, 0, 0, 0, 0, 7094, 709379 }, n = { 0, 0, 0, 0, 0, 7159, 715909 };
+        int lo = 1000, hi = 0, len = 0;
+        u32 s = 0;
+        for (u32 i = 0; i < 709379u; i++) {
+            wclock_tick(&p);
+            len++;
+            if (p.secs != s) { if (s) { if (len < lo) lo = len; if (len > hi) hi = len; } s = p.secs; len = 0; }
+        }
+        check(p.secs == 7094 && p.sub == 0 && p.acc == 0, "PAL: 709,379 ticks of 7,094 E-clock counts are exactly 7,094 seconds");
+        check(lo == 99 && hi == 100, "PAL: every second has 99 or 100 ticks");
+        for (u32 i = 0; i < 715909u; i++) wclock_tick(&n);
+        check(n.secs == 7159 && n.acc == 0, "NTSC: 715,909 ticks of 7,159 counts are exactly 7,159 seconds");
+    }
+
     /* 5. reboot's floor (user/clockfile.h, audit 2026-10-29 B2-2): a battery clock far ahead never raises it */
     const u32 fl = 1830000000u, day = 86400u;
     check(CLOCKFILE_RTC_AHEAD == SNTP_AHEAD, "reboot's bound is sntp's 400 days");
