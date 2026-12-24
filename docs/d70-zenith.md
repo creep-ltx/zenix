@@ -2533,7 +2533,8 @@ zenith-edit has its own small rule format (30.3) and `edit` is unchanged.
 Each row on screen has a number made from what it shows (the text's bytes, the selection's part, the cursor, the
 current line, the matches, the colours' state); after a change only rows whose number changed are drawn, all in one
 batch. Scrolling by a few rows copies what stays (`O_COPY`) and draws the new rows. The cursor blinks by drawing its
-own row (a 1-2 pixel bar, at most every half second, not while typing). Text is drawn in runs of one colour (`O_RTEXT`
+own row (a 1-2 pixel bar, at most every half second, not while typing; since 2026-12-24 for ten seconds after the
+last key or click, then it stays on and the program sleeps: the loop woke four times a second for ever before). Text is drawn in runs of one colour (`O_RTEXT`
 on the row's background: the server's fast path).
 
 ### 30.3 Syntax files (`/usr/share/zenith-edit/syntax/`)
