@@ -18,7 +18,18 @@ void dc_restamp(u16 node, u32 octime, u32 octime_ns, u64 osize);
 static int have_verf;
 static u8 verf[8];
 
-void wr_reset(void) { have_verf = 0; }
+static u8 wlost;                                 /* bytes a program was told "written" were dropped unsaved (7.3) */
+
+void wr_reset(void) { have_verf = 0; wlost = 0; }
+int wr_lost(void) { int l = wlost; wlost = 0; return l; }   /* FS_SYNC: -EIO once after such a loss */
+
+/* a WRITE or COMMIT nobody waits for, on a hard mount: never given up for a broken connection (rpc.c broken): its
+ * bytes are a program's, told "written" */
+int wr_kept(const struct call *c)
+{
+    if (N.o.soft) return 0;
+    return c->purpose == CP_COMMIT || (c->purpose == CP_PIECE && c->piece >= 0 && N.pieces[c->piece].op < 0);
+}
 
 static int over(const struct piece *a, const struct piece *b)   /* the same file, bytes in common */
 {
@@ -205,7 +216,7 @@ void wr_piece_reply(struct call *c, struct res *r)
         if (ours) dc_restamp(p->node, oc, ocn, os);
     }
     if (r->err) {
-        if (!op) lg("written data could not be saved: error ", 0, -r->err, " from the NAS");
+        if (!op) { lg("written data could not be saved: error ", 0, -r->err, " from the NAS"); wlost = 1; }
         else {
             op->done += (long)p->len;
             if (p->opoff < op->werr_at) op->werr_at = p->opoff;
@@ -271,7 +282,7 @@ void wr_commit_reply(struct call *c, struct res *r)
             struct piece *p = &N.pieces[i];
             if (p->state == PS_WRITTEN && p->node == c->node && (s32)(p->wseq - c->cseq) <= 0) { lost += (int)p->len; piece_free((int)i); }
         }
-        if (lost) lg("written data may not be saved: the NAS answered the commit with error ", 0, -r->err, "");
+        if (lost) { lg("written data may not be saved: the NAS answered the commit with error ", 0, -r->err, ""); wlost = 1; }
         ops_poke();
         return;
     }

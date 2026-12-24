@@ -112,7 +112,9 @@ request cache matches **the client's address, port and xid**, so the same port i
 answered from the cache instead of done twice. If it still comes back with "no such file" or "exists" (the cache lost
 it), the error is passed on, as Linux does, except for CREATE in exclusive mode, whose verifier proves the file is ours
 (4.5). A request whose answer was a record too big for the buffer, or that broke the connection twice, fails with -EIO
-(logged) instead of being retried for ever. No TCP keepalive (lwIP's idle time is 2 hours and netd has no option for it):
+(logged) instead of being retried for ever; **except, on a hard mount, a `WRITE` or `COMMIT` that no request waits for**
+(the commit after a close, the resend after a restart of the NAS): it is tried until answered, as "hard" says, because
+giving it up would drop bytes a program was told were written (audit 2026-12-24 round 2, FS2-N03). No TCP keepalive (lwIP's idle time is 2 hours and netd has no option for it):
 a NAS that vanished while idle is found at the next request, by `timeo`.
 
 ## 4. nfscd, the server process
@@ -370,9 +372,10 @@ instead (each `write` is on the NAS's disk when it returns; slower).
 process with an open file on a dead NAS would hang inside the kernel). So **nfscd answers `FS_CLOSE` at once** and
 commits that file in the background. The bytes are already on the NAS (each `write` returned only after its `WRITE` was
 answered), so another machine that opens the file sees them (close-to-open holds); only their safety on the NAS's disk
-waits for the commit. **A commit that fails is told only in the kernel log** ("nfs0: /nas/x: written data may not be
-saved: the NAS restarted and the data could not be sent again"): `file_close` gives programs no result, and `sync`
-reports only the root's. Said in `mount`'s page. (A later `fsync` would be `FS_SYNC` for one file with a result; not in
+waits for the commit. **A commit that fails is told in the kernel log** ("nfs0: written data may not be saved: the NAS
+answered the commit with error N", or "written data could not be saved: error N from the NAS" for a resend), **and
+the next `FS_SYNC` answers -EIO once** (audit 2026-12-24 round 2, FS2-N03; before, it answered 0): `file_close` gives
+programs no result, and `sync` reports only the root's. Said in `mount`'s page. (A later `fsync` would be `FS_SYNC` for one file with a result; not in
 Zenix yet.)
 
 ### 7.4 umount

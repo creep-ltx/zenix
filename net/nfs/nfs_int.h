@@ -416,6 +416,8 @@ void wr_room(void);                      /* room came: waiting writes go on */
 void wr_closed(u16 node);
 void wr_reset(void);
 int wr_resend_all(void);                 /* a changed verifier: everything written again */
+int wr_lost(void);                       /* 1 once after unsaved data was dropped behind the programs' backs */
+int wr_kept(const struct call *c);       /* a background WRITE or COMMIT on a hard mount: never given up */
 /* core.c */
 void *zalloc(u32 n);
 void node_fh_free(struct node *p);   /* a handle on the heap (table.c) */

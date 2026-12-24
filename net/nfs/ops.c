@@ -1082,7 +1082,7 @@ static void run(int o)
                     struct piece *pc = &N.pieces[i];
                     if (pc->state && (s32)(pc->cseq - op->pos) < 0) left = 1;
                 }
-                if (!left) { op_finish(o, 0); return; }
+                if (!left) { op_finish(o, wr_lost() ? -EIO : 0); return; }   /* (bytes dropped unsaved since the last) */
                 wr_commit_all(0);
                 op->flags |= OPF_WAITROOM;
             }

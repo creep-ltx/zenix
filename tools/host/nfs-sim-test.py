@@ -412,6 +412,54 @@ def t_inos():
     sim.stop()
 
 
+def t_lost():
+    """bytes a program was told were written, and what becomes of them when their commit goes wrong (7.3, 3.4; audit
+    2026-12-24 round 2, FS2-N03)"""
+    sim = new_sim()
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    # hard: the commit after a close is not given up when its connection breaks twice; the bytes are kept and saved
+    ino = res(c.cmd("open k.bin wc"))
+    c.cmd("write %d 0 @6000:K" % ino)
+    sim.fault("cut", 2, proc=21)
+    c.cmd("close %d" % ino)
+    left = "?"
+    for i in range(40):
+        c.cmd("sleep 500")
+        left = field(c.cmd("stats"), "unsaved")
+        if left == "0":
+            break
+    ok(left == "0" and not any("not be saved" in l for l in c.logs()) and bytes(sim.path("k.bin").committed) == b"K" * 6000,
+       "hard: a commit whose connection broke twice is tried again, nothing is dropped (unsaved %s): %s" % (left, c.logs()[-3:]))
+    ok(res(c.cmd("sync")) == 0, "and sync has nothing to report")
+    # a commit the NAS answers with an error: logged, and the next sync says -EIO, once
+    ino = res(c.cmd("open e.bin wc"))
+    c.cmd("write %d 0 @3000:E" % ino)
+    sim.fault("ioerr", 1, proc=21)
+    c.cmd("close %d" % ino)
+    c.cmd("sleep 1000")
+    ok(any("may not be saved" in l for l in c.logs()), "a commit answered with an error is logged")
+    r1, r2 = c.cmd("sync"), c.cmd("sync")
+    ok(res(r1) == -5 and res(r2) == 0, "and the next sync answers -EIO, once: %s / %s" % (r1, r2))
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+    # soft: the same two breaks end the commit, as soft says: logged, and sync says so
+    sim = new_sim()
+    c = Client("-c", "st2")
+    c.cmd("mount")
+    ino = res(c.cmd("open k.bin wc"))
+    c.cmd("write %d 0 @6000:K" % ino)
+    sim.fault("cut", 2, proc=21)
+    c.cmd("close %d" % ino)
+    c.cmd("sleep 6000")
+    r = c.cmd("sync")
+    ok(any("not be saved" in l for l in c.logs()) and res(r) == -5, "soft: given up after two breaks, logged, sync -EIO: " + r)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
 def put_get_with(fault, value=1, codes="t2", proc=None, large=False):
     t0 = time.time()
     sim = new_sim()
@@ -961,7 +1009,7 @@ SCENARIOS = {
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,
-    "silly": t_silly, "inos": t_inos,
+    "silly": t_silly, "inos": t_inos, "lost": t_lost,
 }
 
 
