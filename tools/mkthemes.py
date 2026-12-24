@@ -584,7 +584,7 @@ THEMES = {
         metrics=['radius 6', 'border 1',
                  'frame 1 30 1 6', 'title 29', 'corners 6 6', 'title-centre yes', 'title-pad 10',
                  'shadow 14 10 14 18', 'gadget close right 28', 'gadget zoom right 50', 'gadget min right 72',
-                 'gadget-y 5', 'title-band 8 28'],
+                 'gadget-y 5', 'title-band 8 28', 'menu-text accent'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go-mono 14',
                'font-small go 12', 'font-head go-medium 20', 'font-italic go-italic 14'],
         term=dict(palette=['#1E2329', '#E06C75', '#7EC07F', '#E5C07B', '#5B9BEA', '#C678DD', '#56B6C2', '#D7DCE2',

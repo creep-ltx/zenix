@@ -522,6 +522,8 @@ int kbd_inject(const u8 *c, int n)
     for (i = 0; i < n; i++) {
         if (i && (u32)(ticks - t0) >= 2 && (kwork_pending || need_resched))
             break;                              /* bounded as a terminal write: console switches redraw (D20 6) */
+        if (gcon_active() && gcon_room() < 10)  /* the desktop's ring: this key, the lost note and the held modifiers' */
+            break;                              /* releases fit, or the caller sends it again (a text was cut at 29) */
         u8 k = c[i], m = (u8)(k & 0x7F);
         if (m >= 0x60 && m <= 0x67 && m != 0x62)
             held = (u8)(k & 0x80 ? held & ~(1u << (m - 0x60)) : held | 1u << (m - 0x60));

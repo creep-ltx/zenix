@@ -107,7 +107,8 @@ struct zt_look {
     short panel_h, menu_row;
     unsigned char panel_pos, panel_btn;
     unsigned char stripes;              /* D112 step 9: every second row of a list or a table a shade darker */
-    unsigned char pad2_;
+    unsigned char menuacc;              /* (was padding) the theme's menu-select picture is in its accent colour
+                                         * ("menu-text accent"): the chosen item's text is accent-text on it */
     /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
     unsigned char style[8];
     /* D112 step 7: a picture behind a class (ZTB_*): window, group, button, list, field, panel, menu (ZTBG_*); the

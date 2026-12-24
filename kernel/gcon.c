@@ -139,6 +139,12 @@ static void push(struct gcon *g, u8 type, u8 code, u16 qual, short x, short y, c
 }
 
 int gcon_active(void) { return gc && gc->state != G_AWAY; }
+/* the input records that still go in without a loss (kbd_inject stops before that: its caller sends the rest) */
+int gcon_room(void)
+{
+    u32 u = gc ? used(gc) : 0;
+    return u < GQN - 1 - GQ_CTL ? (int)(GQN - 1 - GQ_CTL - u) : 0;
+}
 int gcon_grabbed(void) { return gc != 0; }
 int gcon_is(struct file *f) { return gc && gc->file == f && gc->pid == current->pid; }    /* D65: the grab's own */
 

@@ -1861,6 +1861,8 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
         edited(w);
         return 1;
     }
+    if (e->code >= 0x60 && e->code <= 0x67)
+        return 0;                       /* (Shift or another qualifier by itself: the choice stays for the letter) */
     if (w->xflags & ZWX_ALL) {          /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
         w->xflags &= (unsigned char)~ZWX_ALL;
         int ch0 = (unsigned char)e->ch[0];

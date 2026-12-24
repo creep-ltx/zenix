@@ -724,6 +724,12 @@ static void menu_show(int which, int x)
     if (verbose)
         dprintf(1, "zdesk: menu at %d %d %d %d\n", mx, bar_h, mw, mh);
 }
+/* the item chosen only opens a sub-menu and none of that is chosen: a click on it keeps the menu, its sub-menu open */
+static int on_parent(void)
+{
+    struct mitem it;
+    return sel >= 0 && ssel < 0 && item_get(sel, &it) && it.sub && !it.off;
+}
 static void pick(void)
 {
     int m = mopen, i = sel, j = ssel;
@@ -884,11 +890,11 @@ void bar_event(const struct dpyev *e)
         if (e->type == EV_MOTION)
             track(x, y);
         if (e->type == EV_BUTTON && (e->code & 0x80) && held && (e->code & 0x7F) == held) {
+            int w, tx, b1 = held == 1;  /* (the right button let go closes the menu, the Amiga's way) */
             held = 0;
-            int w, tx;
-            if (sel >= 0)
+            if (sel >= 0 && !(b1 && on_parent()))
                 pick();
-            else if (mopen != -2 && y < bar_h && title_at(x, &w, &tx) && (th.menus & M_CLICK))
+            else if (mopen != -2 && (sel >= 0 || (y < bar_h && title_at(x, &w, &tx))) && (th.menus & M_CLICK))
                 sticky = 1;             /* let go on its title: the menu stays, a click picks */
             else
                 menu_close();
@@ -909,7 +915,8 @@ void bar_event(const struct dpyev *e)
         return;
     if (e->win == mwin || (swin && e->win == swin)) {      /* a click in a menu that stayed */
         track(x, y);
-        pick();
+        if (!on_parent())
+            pick();
         return;
     }
     for (int i = 0; i < nhits; i++) {
