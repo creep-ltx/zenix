@@ -385,6 +385,14 @@ printf '<!DOCTYPE html><html><head><title>B</title><script>document.title = "S["
 login loc loca.html "click go|wait 500"
 grep -q '^title S\[?x=1\] U\[locb.html?x=1\]' "$T/login-loc.txt"
 check $? "a loading page's location.search and document.URL are its own, not the page before's" "$(grep '^title' "$T/login-loc.txt" | tail -1)"
+# (2026-12-24) -v's "done, N bytes" counts a gzip-coded page's bytes too, unpacked (it said 0: Aminet, GitHub)
+sz=$(stat -c %s "$P/gzip.html")
+for w in packed/gzip.html gzip.html; do
+    login size "$w" "wait 200"
+    n=$(sed -n 's|.*fetch http://127[^ ]*/gzip.html: done, \([0-9]*\) bytes.*|\1|p' "$T/login-size.txt" "$T/login-size.err")
+    [ "$n" = "$sz" ] && grep -q '^title Packed page' "$T/login-size.txt"
+    check $? "a fetched page's bytes counted: /$w $n of $sz"
+done
 # (D110, docs/d110-web-options.md 10) saved logins: a plain form (tools/tests/browser/login.html) sent natively, the
 # bar answered by a step ("answer N"); the stand-in keyring (tools/host/zlogin-host.c) in $T/fakekr, outside the home
 # (kept across these runs): a password found under the home is a leak

@@ -20,8 +20,10 @@ type=THE CONTENT TYPE and body=THE BODY. The fake user: name "testare", password
                          SameSite=Strict)
   GET  /app/api/me       with the app cookie: 200 {"name"}; without: 401
   GET  /app/...          a file of PAGES (the app's page)
+  GET  /packed/gzip.html  the page gzip.html, gzip-coded
   POST /native/login     (D110) a plain form's fields, any user: 200 a page "Logged in"
 Every other GET is a file of PAGES; a POST elsewhere is logged and answered 404 (a form sent natively by mistake)."""
+import gzip
 import http.server
 import json
 import os
@@ -86,6 +88,9 @@ class H(http.server.BaseHTTPRequestHandler):
             self.answer(200, "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Welcome</title></head><body>"
                         "<h1>%s</h1></body></html>" % ("V&auml;lkommen " + user if user else "Not logged in"),
                         "text/html; charset=utf-8")
+        elif path == "/packed/gzip.html":       # (a gzip-coded answer)
+            self.answer(200, gzip.compress(open(os.path.join(PAGES, "gzip.html"), "rb").read()),
+                        "text/html; charset=utf-8", [("Content-Encoding", "gzip")])
         else:
             f = os.path.normpath(os.path.join(PAGES, path.split("/")[-1] or "index.html"))
             if f.startswith(PAGES + os.sep) and os.path.isfile(f):
