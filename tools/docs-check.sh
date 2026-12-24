@@ -6,7 +6,7 @@
 #   tools/docs-check.sh --commit REV   the same check for a commit already made (e.g. after a merge: --commit HEAD)
 # Rules (see CLAUDE.md): every program has a manual page in docs/man and a row in docs/commands.md; manual pages
 # fit 78 columns; docs/features.md exists; no documentation files outside docs/ (README.md and CLAUDE.md excepted);
-# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; docs/DESIGN.md's index has a row for every decision number cited; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
+# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; docs/DESIGN.md's index has a row for every decision number cited; README.md's Licence table names every imported work; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
 # the documents state - "N programs", "N commands", "N system calls", "N emulated setups" (the audit, a record of
 # its day, excepted) - match the Makefile's UAPPS, the SYS_ numbers in kernel/kernel.h and the matrix configs;
 # with --staged, a changed program (zenixboot, the AmigaOS boot program in boot/, too) needs its manual page changed in
@@ -66,6 +66,14 @@ done
 for f in docs/d[0-9]*-*.md; do
     b=$(basename "$f"); n=$(echo "$b" | sed 's/^d\([0-9]*\)-.*/\1/')
     echo "$idx" | grep "^| D$n | " | grep -qF "]($b)" || bad "docs/DESIGN.md's index does not name $b in D$n's row"
+done
+
+# README.md's "Licence" table names every imported work: each folder of ports/ (but common, Zenix's own layer), of
+# crypto/ (but zc, Zenix's own) and libc/picolibc (audit 2026-12-24 SYS-15: 3 of about 20 were named)
+lic=$(sed -n '/^## Licence/,$p' README.md)
+for d in $(git ls-files ports crypto | awk -F/ 'NF > 2 { print $1 "/" $2 }' | sort -u) libc/picolibc; do
+    case "$d" in ports/common|crypto/zc) continue;; esac
+    echo "$lic" | grep -qF "\`$d" || bad "README.md's Licence table does not name $d"
 done
 
 # docs/README.md is the index of every document

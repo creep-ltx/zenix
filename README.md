@@ -100,6 +100,37 @@ All documents: [docs/README.md](docs/README.md).
 
 ## Licence
 
-GPL-2.0-only ([LICENSE](LICENSE)). Code taken from other projects keeps its own licence: miniz and `user/regex.c`
-are MIT; Motorola's 68060 and 68040 software packages in `user/zine/msp` (ZINE's FPU emulation) keep Motorola's
-licence (`user/zine/msp/NOTICE`).
+Zenix's own code is GPL-2.0-only ([LICENSE](LICENSE)). Everything taken from other projects keeps its own licence;
+each is pinned to one version, and its licence text is in the tree at the place named and on the installed system
+in `/usr/share/licenses/` (in the package that carries the code).
+
+| Work | Where | Version | Licence | Its text |
+|---|---|---|---|---|
+| picolibc (the C library) | `libc/picolibc` | 1.8.10 | BSD 2- and 3-clause and older permissive licences, file by file; Ryu's float conversion (Apache-2.0 or Boost-1.0) used under Boost-1.0 | `libc/picolibc/COPYING.picolibc` |
+| lwIP (TCP/IP) | `net/lwip` | 2.2.1 (77dcd25) | BSD-3-Clause | `net/lwip/COPYING` |
+| BearSSL (TLS) | `crypto/bearssl` | commit 7bea48e | MIT | `crypto/bearssl/LICENSE` |
+| Monocypher | `crypto/monocypher` | commit f5f0a19 | BSD-2-Clause or CC0-1.0 | `crypto/monocypher/LICENCE` |
+| OpenSSH's Blowfish and bcrypt_pbkdf | `crypto/openssh` | V_10_6_P1 (4cdb6b6) | BSD-3-Clause, ISC | `crypto/openssh/LICENCE` |
+| NetSurf (the browser's engine) | `ports/netsurf/upstream/netsurf` | 3.11 | GPL-2.0-only, some files MIT | `ports/netsurf/upstream/netsurf/COPYING` |
+| NetSurf's libraries: libcss, libdom, libhubbub, libparserutils, libwapcaplet, libnsutils, libnsgif, libnsbmp, libsvgtiny | `ports/netsurf/upstream/lib*` | as in NetSurf 3.11 | MIT | `COPYING` in each folder |
+| netsurf-switch's QuickJS back end and canvas | inside `ports/netsurf` (its patches) | commit 93d00ff | GPL-2.0-only | the files' headers |
+| QuickJS-ng (JavaScript) | `ports/netsurf/upstream/quickjs` | 0.17.0 | MIT | `ports/netsurf/upstream/quickjs/LICENSE` |
+| Lua | `ports/lua` | 5.4.9 | MIT | `ports/lua/upstream/LICENSE` |
+| TinyCC (the C compiler) | `ports/tcc` | mob branch, commit f830a16 | LGPL-2.1; `include/stdatomic.h` is not taken (Apache-2.0 with LLVM exception) | `ports/tcc/upstream/COPYING` |
+| pdpmake (make) | `ports/pdpmake` | 2.0.4 | public domain (the Unlicense) | `ports/pdpmake/upstream/LICENSE` |
+| Frotz (the Z-machine) | `ports/frotz` | 2.55 | GPL-2.0-or-later | `ports/frotz/upstream/COPYING` |
+| "All Things Devours" (a story file) | `ports/frotz/stories` | | public domain | `ports/frotz/stories/README` |
+| Twelve BSD games | `ports/bsdgames` | NetBSD 10.2 | BSD 3-clause and 2-clause | `ports/bsdgames/LICENSE` |
+| miniz (inflate, deflate) | `user/miniz` | a cut-down copy | MIT | `user/miniz/LICENSE` |
+| Motorola's M68060 Software Package and M68040 FPSP | `user/zine/msp` | as in Linux 7.3 | Motorola's own licence (use, change and distribute with the notice kept) | `user/zine/msp/NOTICE`, `060/README`, `040/README` |
+| The Go fonts | `display/ttf/go*.ttf` | cut down | BSD-3-Clause (Bigelow & Holmes) | `display/ttf/gofont.LICENSE` |
+| Zenix Symbols font (from DejaVu Sans 2.37 and Noto Sans Symbols 2) | `display/ttf/zenix-symbols.ttf` | cut and renamed | Bitstream Vera's licence, OFL-1.1 | `display/ttf/zenix-symbols.LICENSE` |
+| Mozilla's certificate list (the TLS roots) | `tools/certdata` | | MPL-2.0 | `tools/certdata.COPYING` |
+| Linux's 8x8 console font | `tools/font_8x8.c` | Linux, 2026-10-27 | GPL-2.0 | `tools/font_8x8.COPYING` |
+| The Raspberry Pi CM4 device tree (a test file, not shipped) | `tools/testdata` | Emu68's release | GPL-2.0 | `tools/testdata/README` |
+| The author's own programs from other repositories: Ahiru, ctop, Sumi, Maki, Markdown, the text-UI library, the Zmodem engine, `user/regex.c` | `ports/ahiru`, `ports/ctop`, `ports/sumi`, `ports/maki`, `ports/markdown`, `ports/tui`, `user/xfer`, `user/regex.c` | the commit in each `README` | MIT | `upstream/LICENSE` in each, `user/xfer/LICENSE`, the file's head |
+
+`archive/` is the author's older code (MIT, `archive/README`), kept for reference and not built. The optional package
+`openmui` is built from a separate repository at build time (AROS Public License) and is not in this tree.
+`tools/docs-check.sh` keeps this table whole: it fails when a folder of `ports/`, `crypto/` or `libc/` is not named
+in it.
