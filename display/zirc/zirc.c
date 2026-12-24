@@ -436,7 +436,8 @@ static int lay(const struct irc_line *l, int draw, int ytop)
     if (!strncmp(t, "-!- ", 4)) t += 4;
     if (draw) {
         char tm[8];
-        snprintf(tm, sizeof tm, "%02u:%02u", l->t / 3600 % 24, l->t / 60 % 60);
+        u32 t2 = zlocal(l->t);
+        snprintf(tm, sizeof tm, "%02u:%02u", t2 / 3600 % 24, t2 / 60 % 60);
         zt_text(id, ZF_SMALL, x0, y + (rh - zt_font[ZF_SMALL].height) / 2 + (base == ZF_UI ? 1 : 0), C(ZC_DIM), -1, tm, 5);
         if (kind == IRC_K_EVENT) {      /* the quiet mark */
             zt_text(id, ZF_SMALL, xt, y + 1, C(ZC_DIM), -1, "\xe2\x80\xa2", 3);

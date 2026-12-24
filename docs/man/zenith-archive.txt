@@ -44,8 +44,8 @@ DESCRIPTION
 
 OPTIONS
     -l ARCHIVE
-            list the members: size, packed size, date, name ("(refused)"
-            after a name that would not be extracted)
+            list the members: size, packed size, date (local time), name
+            ("(refused)" after a name that would not be extracted)
     -x ARCHIVE
             extract everything, or the NAMEs given (a folder's name takes
             what is in it), into the default folder (above) or -C DIR

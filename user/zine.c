@@ -387,7 +387,7 @@ static void walk(u32 plen, u32 parent, int depth)
             zu32 room;
             struct zv_run *t = (struct zv_run *)zv_tail(W.vol, &room);
             nx = disk_runs(W.path, st.size, t, room / sizeof *t);
-            int e = nx ? zv_add_runs(W.vol, parent, de.name, st.mode, st.mtime, st.size, nx) : ZV_E_SPACE;
+            int e = nx ? zv_add_runs(W.vol, parent, de.name, st.mode, zlocal(st.mtime), st.size, nx) : ZV_E_SPACE;
             if (e >= 0) {
                 W.dn++, W.dbytes += st.size;
                 continue;
@@ -399,7 +399,7 @@ static void walk(u32 plen, u32 parent, int depth)
             dmin = 1;
             nx = disk_runs(W.path, st.size, t, room / sizeof *t);
             dmin = ZV_DISKMIN;
-            if (nx && zv_add_runs(W.vol, parent, de.name, st.mode, st.mtime, st.size, nx) >= 0) {
+            if (nx && zv_add_runs(W.vol, parent, de.name, st.mode, zlocal(st.mtime), st.size, nx) >= 0) {
                 W.dn++, W.dbytes += st.size;
                 continue;
             }
@@ -413,7 +413,7 @@ static void walk(u32 plen, u32 parent, int depth)
             continue;
         }
         u8 *data;
-        int e = zv_add(W.vol, parent, de.name, dir, st.mode, st.mtime, dir ? 0 : st.size, &data);
+        int e = zv_add(W.vol, parent, de.name, dir, st.mode, zlocal(st.mtime), dir ? 0 : st.size, &data);
         if (e < 0) {
             dprintf(2, "zine: %s left out: %s\n", W.path + W.top, zv_reason(e));
             continue;
@@ -844,7 +844,7 @@ int main(int argc, char **argv)
     if (!W.vol || zv_init(W.vol, vsize, nent + fn + 3, "ZINE"))
         die("zine: not enough memory for %s", name);
     if (whole) {                        /* path A: the file read straight into the volume */
-        if (zv_add(W.vol, 0, name, 0, st.mode, st.mtime, len, &data) < 0)
+        if (zv_add(W.vol, 0, name, 0, st.mode, zlocal(st.mtime), len, &data) < 0)
             die("zine: not enough memory for %s", name);
         if (rd_file(0, 0, data, len))
             die("zine: %s", zwhy("cannot be read"));
@@ -880,7 +880,7 @@ int main(int argc, char **argv)
         zu32 fd;
         int e = zv_find(W.vol, 0, "FONTS:", &fd);
         if (e)
-            e = zv_add(W.vol, 0, "Fonts", 1, S_IFDIR | 0755, sys_time(), 0, 0);
+            e = zv_add(W.vol, 0, "Fonts", 1, S_IFDIR | 0755, zlocal(sys_time()), 0, 0);
         else
             e = (int)fd;
         if (e > 0) {
@@ -892,7 +892,7 @@ int main(int argc, char **argv)
         }
     }
     u8 *vol = W.vol;
-    ((struct zv_hdr *)vol)->now = sys_time();  /* dos DateStamp's clock (16.13) */
+    ((struct zv_hdr *)vol)->now = zlocal(sys_time());  /* dos DateStamp's clock (16.13): local time (D128) */
     ((struct zv_hdr *)vol)->mem = memmode;
     if (memmode != ZV_MEM_ALL)
         dprintf(1, "ZINE: %s sees %s (%s)\n", name, memmode == ZV_MEM_CHIP ? "chip RAM only" :

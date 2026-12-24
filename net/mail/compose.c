@@ -430,11 +430,9 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
     }
     snprintf(from, (u32)fromn, "%s", fa[0].addr);
     /* the headers written */
-    int y, mo, d, h, mi, sec, wd;
-    static const char *const wdn[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-    static const char *const mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    mail_civil(now, &y, &mo, &d, &h, &mi, &sec, &wd);
-    sb_printf(&out, "Date: %s, %d %s %d %02d:%02d:%02d +0000\r\n", wdn[wd], d, mon[mo - 1], y, h, mi, sec);
+    char ds[48];
+    mail_datestr(now, ds, sizeof ds);
+    sb_printf(&out, "Date: %s\r\n", ds);
     sb_puts(&out, "From: ");
     put_addr(&out, fa, 1);
     sb_puts(&out, "\r\n");

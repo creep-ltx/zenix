@@ -647,6 +647,10 @@ check $? "QuickJS alone built (qjs-run)" "$(grep -m3 -E 'error|undefined' "$T/qj
 ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-fast.js > "$T/qjs/out.txt" 2>&1
 cmp -s "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect
 check $? "QuickJS's array walks, Math calls, let updates and element stores give the results they gave before" "$(diff "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect | head -4)"
+# D128 (patch 0045): Date in local time; the .expect is what Node gives in the same zone
+TZ=Europe/Stockholm ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-date.js > "$T/qjs/date.txt" 2>&1
+cmp -s "$T/qjs/date.txt" tools/tests/browser/qjs-date.expect
+check $? "JavaScript's Date in Stockholm's time, round both changes of the year, as Node" "$(diff "$T/qjs/date.txt" tools/tests/browser/qjs-date.expect | head -4)"
 # Section 18 (patch 0013): a month summary's patterns (jsreport.html, made-up figures): a grid of auto-fit columns
 # whose items are flex columns of a <span> label and a <strong> number (each a flex item of its own: the label above
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted

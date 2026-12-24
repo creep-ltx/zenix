@@ -254,8 +254,8 @@ FILES
     /etc/dlogin.d/zenith  the session's line in dlogin's list
 
 NOTES
-    The time zone is the clock's and the calendar's: the system's clock
-    and date(1) stay UTC. A zone's current rule is used for every year
+    The time zone is the one every program shows (date(1), "TIME ZONE").
+    A zone's current rule is used for every year
     (no history of old rules). RRULE's BYSETPOS, BYWEEKNO and hourly
     rules are read as their plain FREQ. Notifications and
     icons on the desktop are later stages of D70. Zenith's

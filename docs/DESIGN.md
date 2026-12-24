@@ -492,6 +492,13 @@ goes at the next pass over the table); a zombie keeps only its table entry. What
 (a stopped network driver's DMA region, which netd may still fill) is owned by `REAP_OWNER(pid)`. No interface changes.
 The design and its test (`sigtest zombie`): [d115-exit-memory.md](d115-exit-memory.md).
 
+## D128. Local time everywhere (the partner, 2026-12-24)
+Every date and time shown is the local time of the zone set, daylight saving included; another place's only when asked
+for (`TZ=America/New_York date`), UTC only by `date -u`. The kernel, the disks and the network stay UTC. One lookup
+(`user/ztz.c`: `TZ`, the user's settings, `/etc/zenith`, `/etc/clock`) in libz, the C library and libzt.1; the zones' names in
+one file, `/lib/zones`. The drivers of volumes that hold local time (FFS, PFS3, FAT, exFAT) convert with the machine's zone,
+so AmigaOS and Zenix show the same dates. The design: [d128-local-time.md](d128-local-time.md).
+
 ## D119. External rendering for Zenith Web (the partner, 2026-12-20)
 A render server on a PC or the NAS (`zenith-render`, Go, headless Firefox driven over WebDriver BiDi) draws the page;
 the Amiga's small viewer `zenith-web-remote` (in the package zenith-web, handed the pages as zenith-web hands them to
