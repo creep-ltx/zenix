@@ -36,11 +36,11 @@ static struct budget *B;
 static char path[256];
 static int today, ym, view, period;     /* the month shown (year * 12 + month - 1); Transactions: 0 the month, 1 the year, 2 all */
 static int cur_acct = 1;                /* where a new line goes when no account is typed */
-static int due = 1;                     /* the views' numbers are old */
+static int due = 1, last_w;                     /* the views' numbers are old */
 static unsigned key_t;
 
 static struct zt_win *win;
-static struct zt_w *seg_v, *mon_l, *seg_p, *bar, *vw[V_N], *form, *fbox[6], *flab[6], *ffld[6], *stat_l, *b_ok;
+static struct zt_w *seg_v, *mon_l, *seg_p, *bar, *vw[V_N], *form, *fbox[6], *flab[6], *ffld[6], *stat_l, *b_ok[2], *fbtn[2];
 static char fbuf[6][BG_NOTE + 8], mon_t[40], stat_t[200], title[300];
 
 static unsigned usec(unsigned t) { return t < 4000000u ? t * 1000u / 709u : t / 709u * 1000u; }     /* the E-clock's ticks */
@@ -83,13 +83,14 @@ static const char *money(s64 a)         /* (four at a time: a line's amounts) */
     bg_money(a, B->decimals, B->point, 1, t[k]);
     return t[k];
 }
-static const char *whole(s64 a)         /* without the decimals: the year's table */
+static const char *whole(s64 a)         /* without the decimals, rounded, nothing between the thousands: the year's narrow columns
+                                         * (no division: the text is cut) */
 {
     static char t[40];
-    s64 unit = B->decimals == 3 ? 1000 : B->decimals == 2 ? 100 : B->decimals == 1 ? 10 : 1;
-    a = a < 0 ? -((-a + unit / 2) / unit) : (a + unit / 2) / unit;
-    bg_money(a, 0, B->point, 1, t);
-    return t;
+    s64 half = B->decimals == 3 ? 500 : B->decimals == 2 ? 50 : B->decimals == 1 ? 5 : 0;
+    int n = bg_money(a < 0 ? a - half : a + half, B->decimals, B->point, 0, t);
+    if (B->decimals) t[n - B->decimals - 1] = 0;
+    return !strcmp(t, "-0") ? "0" : t;
 }
 static const char *cat_name(int c) { return bg_cat_ok(B, c) ? BG_CAT(B)[c].name : ""; }
 static const char *acct_name(int a) { return bg_acct_ok(B, a) ? BG_ACCT(B)[a].name : ""; }
@@ -137,7 +138,8 @@ static void bar_draw(int id, int x, int y, int w, int h, s64 out, s64 bud, int i
 {
     if (w < 12 || bud <= 0) return;
     if (out < 0) out = 0;
-    int over = out > bud, in = w - 2, f = over ? in : (int)(out * in / bud);
+    while (bud >> 20) { bud >>= 4; out >>= 4; }        /* (small enough to divide in 32 bits) */
+    int over = out > bud, in = w - 2, f = over ? in : (int)((unsigned)out * (unsigned)in / (unsigned)bud);
     zt_fill(id, x, y, w, h, zt_th.col[ZC_BORDER]);
     zt_fill(id, x + 1, y + 1, in, h - 2, zt_th.col[ZC_FIELD]);
     if (f > 0) zt_fill(id, x + 1, y + 1, f, h - 2, zt_th.col[income ? ZC_OK : over ? ZC_DANGER : ZC_ACCENT]);
@@ -148,7 +150,8 @@ static void month_row(struct zt_w *w, int r, int y)
 {
     int id = w->win->id, R = zt_th.row, W = w->w - zt_th.scrollbar, u = zt_th.unit, x = w->x, kind = mrow[r].kind, c = mrow[r].cat, sel = r == msel && kind != MR_HEAD;
     int cols = W >= 3 * amt_w + 40 * u ? 3 : 2, right = x + W - u, name_w = W - cols * amt_w - 2 * u, bar_w = 0;
-    if (name_w > 60 * u) { bar_w = name_w - 44 * u; if (bar_w > 60 * u) bar_w = 60 * u; name_w -= bar_w + 2 * u; }
+    int want = 24 * zt_font[ZF_UI].adv['0'] + 4 * u;   /* a name's room; the bar takes what is left of it */
+    if (name_w > want + 16 * u) { bar_w = name_w - want; if (bar_w > 60 * u) bar_w = 60 * u; name_w -= bar_w + 2 * u; }
     int f = kind == MR_CAT || kind == MR_NOCAT ? ZF_UI : kind == MR_HEAD ? ZF_SMALL : ZF_BOLD, ty = y + (R - zt_font[f].height + 1) / 2;
     unsigned fg = sel ? zt_th.col[ZC_SELECT_TEXT] : kind == MR_HEAD ? zt_th.col[ZC_DIM] : zt_th.col[ZC_FIELD_TEXT];
     zt_fill(id, x, y, W, R, zt_th.col[sel ? ZC_SELECT : ZC_FIELD]);
@@ -237,7 +240,7 @@ static void year_make(void)
     yrow[n++] = -3;
     nyrow = n;
 }
-static s64 year_val(int row, int m)     /* as its line shows it: what was spent is not negative */
+static s64 year_month(int row, int m)   /* as its line shows it: what was spent is not negative */
 {
     int c = yrow[row], nc = ncat_y;
     s64 v = 0;
@@ -249,6 +252,13 @@ static s64 year_val(int row, int m)     /* as its line shows it: what was spent 
         else if (inc == (c == -1)) v += inc ? ysum[m * nc + i] : -ysum[m * nc + i];
     }
     return v;
+}
+static int yq;                          /* the year is shown as its quarters: twelve months have no room */
+static s64 year_val(int row, int col)   /* a column's number: a month or a quarter, the last one the year */
+{
+    if (!yq) return year_month(row, col);
+    if (col == 4) return year_month(row, 12);
+    return year_month(row, col * 3) + year_month(row, col * 3 + 1) + year_month(row, col * 3 + 2);
 }
 static const char *year_cell(struct zt_w *w, int row, int col)
 {
@@ -264,25 +274,40 @@ static unsigned year_colour(struct zt_w *w, int row, int col)
 {
     (void)w;
     if (row >= nyrow || !col) return 0;
-    int c = yrow[row];
+    int c = yrow[row], last = yq ? 5 : 13;
     if (c == -3) return year_val(row, col - 1) < 0 ? zt_th.col[ZC_DANGER] : 0;
-    if (c > 0 && col <= 12 && BG_CAT(B)[c].kind == BC_EXPENSE) {
-        s64 b = bg_budget(B, c, ym / 12 * 12 + col - 1);
+    if (c > 0 && col < last && BG_CAT(B)[c].kind == BC_EXPENSE) {      /* over its budget */
+        s64 b = 0;
+        for (int m = yq ? (col - 1) * 3 : col - 1, e = yq ? m + 3 : m + 1; m < e; m++) b += bg_budget(B, c, ym / 12 * 12 + m);
         if (b && year_val(row, col - 1) > b) return zt_th.col[ZC_DANGER];
     }
     return 0;
+}
+static struct zt_w *ytab[2];            /* the year's two tables: months, quarters */
+static int year_fits(void)              /* twelve months' numbers have room in the window */
+{
+    s64 big = 0;
+    char t[40];
+    for (int r = 0; r < nyrow; r++) for (int m = 0; m < 12; m++) { s64 v = year_month(r, m); if (v < 0) v = -v; if (v > big) big = v; }
+    int digits = bg_money(big, 0, '.', 0, t) + (B->decimals ? -B->decimals : 0), u = zt_th.unit;
+    if (digits < 3) digits = 3;
+    return (win->w - 30 * u - 16 * u - zt_th.scrollbar - 4 * u) / 12 >= (digits + 1) * zt_font[ZF_UI].adv['0'] + 3 * u;
 }
 
 /* ---- the transactions: the month's, the year's or all, the ones a text is found in ---- */
 static int *shown, nshown, cshown;
 static char findt[80];
 static int sortcol, sortdesc = 1;
+static int find_digit;                  /* the text looked for has a digit: days and amounts are looked at too */
 static int txn_has(const struct bg_txn *t, const char *what)
 {
     char d[12];
-    if (bg_has(bg_note(B, t->note), what) || bg_has(cat_name(t->cat), what) || bg_has(acct_name(t->acct), what) || bg_has(acct_name(t->to), what)) return 1;
-    bg_datetext(t->day, d);
-    return bg_has(d, what) || bg_has(money(t->amt), what);
+    if (bg_has(bg_note(B, t->note), what)) return 1;
+    if (find_digit) {
+        bg_datetext(t->day, d);
+        if (bg_has(d, what) || bg_has(money(t->amt), what)) return 1;
+    }
+    return 0;
 }
 static int by_col(const void *pa, const void *pb)
 {
@@ -306,7 +331,18 @@ static void txn_make(void)
         shown = s;
         cshown = e - a + 64;
     }
-    for (int i = a; i < e; i++) if (!findt[0] || txn_has(&BG_TXN(B)[i], findt)) shown[n++] = i;
+    if (findt[0]) {                     /* a name is looked at once, not once a line */
+        static u8 chit[BG_CATS], ahit[BG_ACCTS];
+        int nc = BG_N(B, BO_CAT), na = BG_N(B, BO_ACCT);
+        find_digit = 0;
+        for (const char *q = findt; *q; q++) find_digit |= *q >= '0' && *q <= '9';
+        for (int i = 0; i < nc; i++) chit[i] = (u8)(i && BG_CAT(B)[i].used && bg_has(BG_CAT(B)[i].name, findt));
+        for (int i = 0; i < na; i++) ahit[i] = (u8)(i && BG_ACCT(B)[i].used && bg_has(BG_ACCT(B)[i].name, findt));
+        for (int i = a; i < e; i++) {
+            const struct bg_txn *t = &BG_TXN(B)[i];
+            if (chit[t->cat < nc ? t->cat : 0] || ahit[t->acct < na ? t->acct : 0] || ahit[t->to < na ? t->to : 0] || txn_has(t, findt)) shown[n++] = i;
+        }
+    } else for (int i = a; i < e; i++) shown[n++] = i;
     if (sortcol) qsort(shown, (size_t)n, sizeof *shown, by_col);
     if (sortdesc) for (int i = 0; i < n / 2; i++) { int t = shown[i]; shown[i] = shown[n - 1 - i]; shown[n - 1 - i] = t; }
     nshown = n;
@@ -433,10 +469,22 @@ static void refresh(void)
         snprintf(t, sizeof t, "In %s   Out %s   Left %s %s", money(mtot[0]), money(-mtot[1]), money(mtot[0] + mtot[1]), B->currency);
         say("month %d-%02d: %s", ym / 12, ym % 12 + 1, t);
         break;
-    case V_YEAR:
+    case V_YEAR: {
         year_make();
+        int q = !year_fits();
+        if (q != yq) {                  /* the other table */
+            yq = q;
+            ytab[q]->value = vw[V_YEAR]->value;
+            vw[V_YEAR]->flags |= ZWF_HIDE;
+            vw[V_YEAR] = ytab[q];
+            vw[V_YEAR]->flags &= (u8)~ZWF_HIDE;
+            win->focus = vw[V_YEAR];
+            zt_relayout(win);
+        }
         zt_setcount(vw[view], nyrow);
+        say("year %d: %s, left %s", ym / 12, yq ? "quarters" : "months", nyrow ? whole(year_month(nyrow - 1, 12)) : "");
         break;
+    }
     case V_TXN: {
         s64 s = 0;
         txn_make();
@@ -468,6 +516,7 @@ static void refresh(void)
 static void view_show(int v)
 {
     for (int i = 0; i < V_N; i++) vw[i]->flags = (u8)(i == v ? vw[i]->flags & ~ZWF_HIDE : vw[i]->flags | ZWF_HIDE);
+    ytab[!yq]->flags |= ZWF_HIDE;
     seg_p->flags = (u8)(v == V_TXN ? seg_p->flags & ~ZWF_HIDE : seg_p->flags | ZWF_HIDE);
     view = v;
     if (seg_v->value != v) { seg_v->value = v; }
@@ -479,15 +528,16 @@ static void view_show(int v)
 /* ================================================================ the form line */
 enum { F_NONE, F_TXN, F_ACCT, F_CAT, F_REC, F_RULE, F_BUD, F_FIND };
 static int f_kind, f_row;               /* f_row -1: a new one */
-static const struct { u8 n; u8 w[6]; const char *l[6]; } fdef[] = {
-    { 0, { 0 }, { 0 } },
-    { 5, { 22, 24, 36, 30, 0 }, { "Day", "Amount", "Category, or > account", "Account", "Note" } },
-    { 3, { 44, 24, 30 }, { "Account", "Bank, cash, savings or card", "Opening balance" } },
-    { 3, { 44, 24, 30 }, { "Category", "Expense or income", "Budget a month" } },
-    { 6, { 22, 24, 36, 30, 0, 22 }, { "First day", "Amount", "Category, or > account", "Account", "Note", "Every" } },
-    { 2, { 60, 44 }, { "Text in the bank's line", "Category" } },
-    { 2, { 44, 44 }, { "", "Every month" } },
-    { 1, { 80 }, { "Find in the transactions" } },
+static struct zt_w *form_b;             /* the form's second row */
+static const struct { u8 n; const char *l[6]; } fdef[] = {
+    { 0, { 0 } },
+    { 5, { "Day", "Amount", "Category, or > account", "Account", "Note" } },
+    { 3, { "Account", "Bank, cash, savings or card", "Opening balance" } },
+    { 3, { "Category", "Expense or income", "Budget a month" } },
+    { 6, { "First day", "Amount", "Category, or > account", "Account", "Note", "Every" } },
+    { 2, { "Text in the bank's line", "Category" } },
+    { 2, { "", "Every month" } },
+    { 1, { "Find in the transactions" } },
 };
 static char bud_l[80];
 static void form_close(void)
@@ -495,6 +545,7 @@ static void form_close(void)
     if (!f_kind) return;
     f_kind = F_NONE;
     form->flags |= ZWF_HIDE;
+    stat_l->flags &= (u8)~ZWF_HIDE;
     win->focus = vw[view];
     zt_relayout(win);
 }
@@ -514,18 +565,16 @@ static const char *signed_money(s64 a)
 static void form_open(int kind, int row)
 {
     char d[44];
-    int u = zt_th.unit;
     f_kind = kind;
     f_row = row;
     for (int i = 0; i < 6; i++) {
         fbox[i]->flags = (u8)(i < fdef[kind].n ? fbox[i]->flags & ~ZWF_HIDE : fbox[i]->flags | ZWF_HIDE);
         if (i >= fdef[kind].n) continue;
         flab[i]->text = fdef[kind].l[i];
-        fbox[i]->flags = (u8)(fdef[kind].w[i] ? fbox[i]->flags & ~ZWF_GROW : fbox[i]->flags | ZWF_GROW);
-        ffld[i]->sw = (short)(fdef[kind].w[i] ? fdef[kind].w[i] * u : 30 * u);
-        if (win->w < 700 && fdef[kind].n > 4 && fdef[kind].w[i]) ffld[i]->sw = (short)(ffld[i]->sw * 3 / 4);   /* (a small screen) */
         form_set(i, "");
     }
+    form_b->flags = (u8)(fdef[kind].n > 3 ? form_b->flags & ~ZWF_HIDE : form_b->flags | ZWF_HIDE);
+    fbtn[0]->flags = (u8)(fdef[kind].n > 3 ? fbtn[0]->flags | ZWF_HIDE : fbtn[0]->flags & ~ZWF_HIDE);
     bg_datetext(today, d);
     switch (kind) {
     case F_TXN:
@@ -578,6 +627,7 @@ static void form_open(int kind, int row)
     case F_FIND: form_set(0, findt); break;
     }
     form->flags &= (u8)~ZWF_HIDE;
+    if (win->h < 300) stat_l->flags |= ZWF_HIDE;        /* (a small window: the form has its line) */
     win->focus = ffld[kind == F_TXN && row < 0 ? 1 : 0];
     zt_relayout(win);
 }
@@ -688,7 +738,7 @@ static void form_commit(void)
         form_set(2, "");
         form_set(4, "");
         win->focus = ffld[1];
-        zt_draw(form);
+        zt_relayout(win);
         return;
     }
     case F_ACCT: case F_CAT: {
@@ -1108,7 +1158,7 @@ static int keyhook(struct dpyev *e)
         if (k == 13) { form_commit(); return 1; }
         return 0;
     }
-    if (f_kind && k != 9 && a != A_CANCEL && a != A_EDIT && win->focus != b_ok) form_close();      /* (the form was left) */
+    if (f_kind && k != 9 && a != A_CANCEL && a != A_EDIT && win->focus != b_ok[0] && win->focus != b_ok[1]) form_close();      /* (the form was left) */
     if (!a) return 0;
     if (a >= A_UP && a <= A_LAST) {     /* the list's own: given to the kit as the key it knows */
         static const u8 raw[6] = { 0x4C, 0x4D, 0x4C, 0x4D, 0x4C, 0x4D };
@@ -1147,7 +1197,7 @@ static void setting(const char *k, const char *v) { if (!strcmp(k, "document")) 
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
-    int a = 1, ax = -1, ay = -1, ww = 0, wh = 0, sec;
+    int a = 1, ax = -1, ay = -1, ww = 0, wh = 0, sec, fresh = 0;
     const char *day = 0;
     if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
     for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
@@ -1172,13 +1222,13 @@ int main(int argc, char **argv)
     if (day && !bg_date(day, (int)strlen(day), today, &today)) { dprintf(2, "%s: %s: not a day (2026-12-24)\n", ME, day); zt_end(); return 2; }
     ym = bg_ym(today);
 
-    static const struct zt_col tc[] = { { "Day", 22, 0 }, { "Amount", 26, ZTC_RIGHT }, { "Category", 36, 0 }, { "Account", 30, 0 }, { "Note", 0, 0 } };
-    static const struct zt_col yc[] = { { "", 34, ZTC_NOSORT }, { "Jan", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Feb", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Mar", 0, ZTC_RIGHT | ZTC_NOSORT },
+    static const struct zt_col tc[] = { { "Day", 26, 0 }, { "Amount", 30, ZTC_RIGHT }, { "Category", 36, 0 }, { "Account", 30, 0 }, { "Note", 0, 0 } };
+    static const struct zt_col yc[] = { { "", 30, ZTC_NOSORT }, { "Jan", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Feb", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Mar", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Apr", 0, ZTC_RIGHT | ZTC_NOSORT }, { "May", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jun", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jul", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Aug", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Sep", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Oct", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Nov", 0, ZTC_RIGHT | ZTC_NOSORT },
-        { "Dec", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Year", 0, ZTC_RIGHT | ZTC_NOSORT } };
+        { "Dec", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Year", 16, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col ac[] = { { "Account", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Opening balance", 36, ZTC_RIGHT | ZTC_NOSORT }, { "Balance today", 36, ZTC_RIGHT | ZTC_NOSORT } };
-    static const struct zt_col rc[] = { { "Next", 22, ZTC_NOSORT }, { "Amount", 26, ZTC_RIGHT | ZTC_NOSORT }, { "Category", 36, ZTC_NOSORT }, { "Account", 30, ZTC_NOSORT }, { "Note", 0, ZTC_NOSORT }, { "Every", 20, ZTC_NOSORT } };
+    static const struct zt_col rc[] = { { "Next", 26, ZTC_NOSORT }, { "Amount", 30, ZTC_RIGHT | ZTC_NOSORT }, { "Category", 36, ZTC_NOSORT }, { "Account", 30, ZTC_NOSORT }, { "Note", 0, ZTC_NOSORT }, { "Every", 20, ZTC_NOSORT } };
     static const struct zt_col cc[] = { { "Category", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Budget a month", 36, ZTC_RIGHT | ZTC_NOSORT }, { "This year", 36, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col uc[] = { { "Text in the bank's line", 0, ZTC_NOSORT }, { "Category", 60, ZTC_NOSORT } };
     static const char *const pn[3] = { "Month", "Year", "All" };
@@ -1201,9 +1251,13 @@ int main(int argc, char **argv)
     bar = zt_add(root, zt_infobar());
     vw[V_MONTH] = zt_add(root, zt_docview(month_paint, month_input, month_scrolled));
     vw[V_MONTH]->flags |= ZWF_GROW | ZWF_FILL;
-    vw[V_YEAR] = zt_add(root, zt_table(yc, 14, 0, year_cell, row_return));
-    vw[V_YEAR]->font = year_font;
-    vw[V_YEAR]->colour = year_colour;
+    static const struct zt_col qc[] = { { "", 0, ZTC_NOSORT }, { "Jan-Mar", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Apr-Jun", 24, ZTC_RIGHT | ZTC_NOSORT },
+        { "Jul-Sep", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Oct-Dec", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Year", 26, ZTC_RIGHT | ZTC_NOSORT } };
+    ytab[0] = vw[V_YEAR] = zt_add(root, zt_table(yc, 14, 0, year_cell, row_return));
+    ytab[1] = zt_add(root, zt_table(qc, 6, 0, year_cell, row_return));
+    for (int i = 0; i < 2; i++) { ytab[i]->font = year_font; ytab[i]->colour = year_colour; }
+    zt_rows(ytab[1], 3);
+    ytab[1]->flags |= ZWF_HIDE;
     vw[V_TXN] = zt_add(root, zt_table(tc, 5, 0, txn_cell, row_return));
     vw[V_TXN]->sort = txn_sort;
     vw[V_TXN]->colour = txn_colour;
@@ -1215,20 +1269,27 @@ int main(int argc, char **argv)
     vw[V_CAT] = zt_add(root, zt_table(cc, 4, 0, cat_cell, row_return));
     vw[V_RULE] = zt_add(root, zt_table(uc, 2, 0, rule_cell, row_return));
     for (int i = V_YEAR; i < V_N; i++) { zt_rows(vw[i], 3); vw[i]->flags |= ZWF_HIDE; }
-    form = zt_add(root, zt_hbox());
+    form = zt_add(root, zt_vbox());
     form->flags |= ZWF_FILL | ZWF_HIDE;
+    struct zt_w *form_a = zt_add(form, zt_hbox());
+    form_a->flags |= ZWF_FILL;
+    form_b = zt_add(form, zt_hbox());
+    form_b->flags |= ZWF_FILL;
     for (int i = 0; i < 6; i++) {
-        fbox[i] = zt_add(form, zt_vbox());
+        fbox[i] = zt_add(i < 3 ? form_a : form_b, zt_vbox());
+        fbox[i]->flags |= ZWF_GROW;
         flab[i] = zt_add(fbox[i], zt_label(""));
         flab[i]->flags |= ZWF_SMALL | ZWF_DIM;
         ffld[i] = zt_add(fbox[i], zt_field(fbuf[i], BG_NOTE + 1, f_return));
         ffld[i]->flags |= ZWF_FILL;
     }
-    struct zt_w *fb = zt_add(form, zt_vbox());
-    zt_add(fb, zt_label(""))->flags |= ZWF_SMALL;
-    struct zt_w *fh = zt_add(fb, zt_hbox());
-    b_ok = zt_add(fh, zt_button("OK", b_ok_fn));
-    zt_add(fh, zt_button("Close", b_cancel_fn));
+    for (int i = 0; i < 2; i++) {       /* the buttons end the last row shown: Tab goes through the fields first */
+        fbtn[i] = zt_add(i ? form_b : form_a, zt_vbox());
+        zt_add(fbtn[i], zt_label(""))->flags |= ZWF_SMALL;
+        struct zt_w *fh = zt_add(fbtn[i], zt_hbox());
+        b_ok[i] = zt_add(fh, zt_button("OK", b_ok_fn));
+        zt_add(fh, zt_button("Close", b_cancel_fn));
+    }
     stat_l = zt_add(root, zt_label(stat_t));
     stat_l->flags |= ZWF_FILL | ZWF_DIM | ZWF_SMALL;
     seg_p->flags |= ZWF_HIDE;
@@ -1247,7 +1308,7 @@ int main(int argc, char **argv)
     if (a < argc) {
         struct ustat st;
         if (sys_stat(argv[a], &st) >= 0) open_file(argv[a]);
-        else snprintf(path, sizeof path, "%s", argv[a]);        /* (a new one of that name) */
+        else { snprintf(path, sizeof path, "%s", argv[a]); fresh = 1; }        /* (a new one of that name) */
         for (int i = a + 1; i < argc; i++) { refresh(); import_chosen(argv[i]); }
     } else {
         struct ustat st;
@@ -1255,13 +1316,16 @@ int main(int argc, char **argv)
         if (sys_stat(doc_set, &st) >= 0) open_file(doc_set);
         else {
             snprintf(path, sizeof path, "%s", doc_set);
-            info(ZTI_INFO, 0, "A new budget. a adds what you earn or spend, Ctrl+B reads your bank's file, Return on a category sets its budget");
+            fresh = 1;
         }
     }
+    if (fresh) info(ZTI_INFO, 0, "A new budget. a adds what you earn or spend, Ctrl+B reads your bank's file, Return on a category sets its budget");
     refresh();
     zt_step(0);
     say("shown in %u ms (%dx%d), today %d-%02d-%02d", (sys_hrtime() - t0) / 709u, win->w, win->h, ym / 12, ym % 12 + 1, today - bg_day(ym / 12, ym % 12 + 1, 1) + 1);
     while (!quit) {
+        if (view == V_YEAR && win->w != last_w) due = 1;
+        last_w = win->w;
         if (due) refresh();
         if (zt_step(50) < 0) break;
         if (key_t && verbose) say("key to screen %u us", usec(sys_hrtime() - key_t));

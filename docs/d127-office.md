@@ -790,3 +790,49 @@ accountant: money in, money out, what was meant to be spent, what is left.
   under 400 KB of memory, opened within a second and scrolled a row a frame on the 68030/50.
 - **Later:** a year's chart, savings goals, split payments (each its own step after the first version), loans,
   several currencies, OFX/CAMT.
+
+## 18. Budget: as built (2026-12-24, branch office-budget)
+
+### 18.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/office/bgt.c`, `bgt.h` | the document: the lists (transactions kept by their days), their undo, the sums, recurring items, rules, typed days and amounts, `FORM ZBGT` |
+| `bgtcsv.c` | a bank's statement read, the transactions written as CSV |
+| `budget.c`, `budget.app` | zenith-budget, a package of its own |
+| `bgtout.c`, `bgtout.h` | the part `/usr/lib/zenith-office/budget`: a month or a year built as a book of Sheet's |
+
+The program links no formula engine, no decimals, no sheet grid and no PDF writer: `bgt`, `bgtcsv`, `iff`, the parts
+loader and the clock's zones (for today's day, as Sheet).
+
+### 18.2 Where it differs from the plan (17) and from 6.2
+
+- **Amounts are read without `dec_parse`:** the digits go straight into a whole number, rounded half away from zero at
+  the document's decimals (tested against Python's decimal). So the decimals are not linked either.
+- **Undo is a list of small changes** (put in, taken out, replaced: 10 bytes and the element), turned round in place when a
+  step is undone, so redo needs nothing more. A step that runs out of memory is still made, and says that it cannot be
+  undone; the steps before it are forgotten then (their places would be wrong).
+- **The sign of a typed amount comes from its category:** money spent is typed as it stands on the receipt.
+- **A category that nobody has is made when it is typed**, and said; an account is not (a typing slip would open one).
+- **One form line for every view** (at most six fields) instead of a window for each kind of thing.
+- **The reports' part loads Sheet's parts itself:** it is linked with their tables (`zo-filesimp.c`, `zo-pdfimp.c`) and
+  with the office core they call, and asks the program only for memory, texts, the loader and six of the document's
+  functions (31 names). Nothing in the loader changed. The package depends on `zenith-sheet`, which brings `pdf` and `files`.
+- **No icon of its own:** the launcher shows the kit's `document`, as Sheet's entry does. A new icon is a name in libzt's
+  table and two pictures a theme in the display server's memory, paid by every desktop (question below).
+- **The mapping of a bank's columns is not kept**, only where its lines went: the columns are found again each time,
+  the same way.
+
+### 18.3 The document, `FORM ZBGT` version 1 (frozen: docs/frozen-interfaces.md)
+
+Big-endian; amounts are signed 64-bit whole numbers of 10^-decimals, days are Sheet's day numbers, texts a u8 length
+and UTF-8. `HEAD`: u16 version, u8 decimals (0-3), u8 the decimal sign, the currency's text. `ACCT`, each: u8 number
+(1-63), u8 kind (0 bank, 1 cash, 2 savings, 3 card), the opening balance, the name. `CATS`, each: u16 number (1-511),
+u8 kind (0 expense, 1 income), u8 0, the usual budget of a month, the name. `BUDG`, each: u16 category, u16 month (year
+x 12 + month - 1), the amount. `TXNS`, each: u32 day, the amount, u16 category (0 none), u8 account, u8 the account a
+transfer goes to (0 none), u8 flags (1 from a bank's file, 2 entered by a recurring item, 4 one more part of the line
+before), the note. `RECU`, each: u32 first day, u32 last day (0 none), u32 how many were entered, the amount, u16
+category, u8 account, u8 to, u8 unit (1 week, 2 month, 3 year), u8 every, the note. `RULE`, each: u16 category, the
+text. `BANK`, each: u32 a check sum of the file's headings, u8 account, u8 0. `GOAL` (kept for savings goals), each: the
+amount wanted, u32 by which day (0 none), u8 account, the name. A reader refuses a number, a kind or a day out of range
+and an account that is not there; a category that is not there becomes none; lines out of order are sorted.

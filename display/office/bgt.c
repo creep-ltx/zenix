@@ -424,15 +424,14 @@ void bg_balances(const struct budget *b, int upto, s64 *acct)
 /* ================================================================ recurring items */
 int bg_occ(const struct bg_rec *r, unsigned k)
 {
-    int y, m, d;
-    unsigned e = r->every ? r->every : 1;
-    if (k > 100000) return 0;
-    if (r->unit == BU_WEEK) { long long v = (long long)r->start + 7LL * e * k; return v > BG_DAY1 ? 0 : (int)v; }
+    int y, m, d, e = r->every ? r->every : 1;
+    if (k > 100000) return 0;           /* (so everything below fits an int) */
+    if (r->unit == BU_WEEK) { int v = r->start + 7 * e * (int)k; return v > BG_DAY1 ? 0 : v; }
     bg_ymd(r->start, &y, &m, &d);
-    long long mm = (long long)y * 12 + m - 1 + (long long)(r->unit == BU_YEAR ? 12 : 1) * e * k;
+    int mm = y * 12 + m - 1 + (r->unit == BU_YEAR ? 12 : 1) * e * (int)k;
     if (mm >= 9999 * 12) return 0;
-    y = (int)(mm / 12);
-    m = (int)(mm % 12) + 1;
+    y = mm / 12;
+    m = mm % 12 + 1;
     if (d > bg_mdays(y, m)) d = bg_mdays(y, m);         /* the 31st: a shorter month's last day */
     return bg_day(y, m, d);
 }
