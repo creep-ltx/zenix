@@ -383,7 +383,22 @@ static void scroll_by(int dy)
         nt = total - vh();
     }
     if (nt < 0) nt = 0;
-    if (nt != top) { top = nt; zt_docview_set(view, total, top); }
+    if (nt == top) return;
+    /* (audit 2026-12-24, desktop-17) a step smaller than the view: the rows that stay are copied on the screen (one
+     * order) and only the rows that came in are rasterised, not the whole view again (9 s a view on a 14 MHz
+     * machine); the scroll bar's thumb follows */
+    int d = nt - top, n = d < 0 ? -d : d, h = vh(), cw = vw() - zt_th.scrollbar;
+    top = nt;
+    if (n >= h || cw <= 0 || view_dirty) { zt_docview_set(view, total, top); return; }
+    view->top = top;
+    if (d > 0) {
+        dpy_copy(win->id, view->x, view->y + n, cw, h - n, view->x, view->y);
+        zt_draw_part(view, view->x, view->y + h - n, cw, n);
+    } else {
+        dpy_copy(win->id, view->x, view->y, cw, h - n, view->x, view->y + n);
+        zt_draw_part(view, view->x, view->y, cw, n);
+    }
+    zt_draw_part(view, view->x + cw, view->y, zt_th.scrollbar, h);
 }
 static void set_fit(int f, int z)
 {

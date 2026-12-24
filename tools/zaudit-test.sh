@@ -6,7 +6,7 @@
 #  04  zenith-calc started with 40 "(" and with 60 "-": no "overflowed its user stack" from the kernel; it runs on
 #  03  zenith-pdf with an operand of 32 and of 200 nested arrays, 9 and 40 forms inside each other, a catalogue of 32
 #      nested arrays: the same; each window is there (the real 16/24 KB stacks, which no PC test has)
-#  17  a three-page PDF: its first page drawn once, not twice
+#  17  a three-page PDF: its first page drawn once, not twice; Down draws only the rows that came in
 #  01  user's program copies; the session becomes guest's (DPY_SESSION, as dlogin's next login): the clipboard is empty
 #  15  ... and user's program, dropped by the server, has ended (it ran on unseen)
 #  12  twenty calculators at once: twenty windows (sixteen programs was the ceiling)
@@ -90,7 +90,7 @@ CLOSE='key 0x10 0x66\nsleep 500\n'        # Amiga+Q: the focused window closed
     printf 'order\nrun /bin/echo za-stack-end\nsleep 100\n'
     printf "$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE"
     # 17: the first page once
-    printf 'run /bin/echo za-doc-begin\nrun /bin/zenith-pdf -v /root/za/doc.pdf\nsleep 6000\nrun /bin/echo za-doc-end\nsleep 100\n'"$CLOSE"
+    printf 'run /bin/echo za-doc-begin\nrun /bin/zenith-pdf -v /root/za/doc.pdf\nsleep 6000\nkey 0x4D\nsleep 1500\nrun /bin/echo za-doc-end\nsleep 100\n'"$CLOSE"
     # 12: twenty programs
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'run /bin/zenith-calc\nsleep 500\n'; done
     printf 'sleep 800\norder\nmoveto 400 590\nsleep 300\ndump /root/za/twenty.raw\n'
@@ -153,6 +153,9 @@ EOS
     [ "$nc" -ge 2 ] && [ "$np" -ge 5 ]; check "03, 04: both calculators and the five PDFs with nested arrays and forms are open ($nc calculators, $np viewers shown)" $?
     nd=$(part za-doc-begin za-doc-end | grep -ac 'zenith-pdf: drawn rows 0-')
     [ "$nd" = 1 ]; check "17: the first page of a three-page PDF drawn once ($nd times)" $?
+    sc=$(part za-doc-begin za-doc-end | grep -a -o 'zenith-pdf: drawn rows [0-9]*-[0-9]*' | sed -n 2p | sed 's/.*rows //')
+    [ -n "$sc" ] && [ "${sc%-*}" -gt 0 ] && [ $(( ${sc#*-} - ${sc%-*} )) -le 80 ]
+    check "17: Down scrolls by copying: only the rows that came in are drawn (rows $sc)" $?
     nt=$(grep -a 'ztgallery: order' "$L" | sed -n 2p | tr '|' '\n' | grep -c 'Calculator')
     [ "$nt" -ge 20 ]; check "12: twenty calculators at once: $nt windows (sixteen programs was the ceiling)" $?
     grep -aq 'ztgallery: imgflood 400: 64 made' "$L"; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $?
