@@ -56,7 +56,7 @@ static const struct val *each_next(struct each *e)
         if (e->k >= e->n) return 0;
         struct val *v = &e->a[e->k++];
         if (v->t == VT_AREA) {
-            if (!fx_area(v->p, e->x->sh, &e->ar)) { v_err(&e->one, E_REF); return &e->one; }
+            if (!fx_area(v->p, e->x->sh, &e->ar) || fx_waits(e->x, v->p)) { v_err(&e->one, E_REF); return &e->one; }
             e->in = 1;
             e->r = e->ar.r0;
             e->c = e->ar.c0;
@@ -84,13 +84,22 @@ static int each_num(struct each *e, struct val *o)
 static int add_area(struct fxctx *x, const struct val *v, struct dec *sum, int *k)
 {
     struct area a;
-    if (!fx_area(v->p, x->sh, &a)) return -E_REF;
+    if (v->p[0] == OP_REFR) {           /* one cell */
+        fx_ref(v->p + 1, x->sh, &a.sh, &a.r0, &a.c0);
+        const struct cell *q = a.sh < 0 ? 0 : bk_cell(x->b, a.sh, a.r0, a.c0);
+        if (!q) return a.sh < 0 ? -E_REF : 0;
+        if (fx_dirty(x, q)) return -E_CYCLE;
+        if (q->v.t == VT_ERR) return -q->v.i;
+        return q->v.t != VT_NUM ? 0 : (++*k, dec_add(sum, &q->v.d) ? -E_NUM : 0);
+    }
+    if (!fx_area(v->p, x->sh, &a) || (x->hp == v->p && fx_waits(x, v->p))) return -E_REF;      /* (waited here before: looked at first) */
     const struct sheet *s = x->b->sh[a.sh];
     int i0 = (int)((unsigned)a.r0 / CHUNK), i1 = (int)((unsigned)a.r1 / CHUNK), n = (a.c1 < s->ncol ? a.c1 : s->ncol - 1) - a.c0;
     for (const struct column *col = &s->col[a.c0]; n >= 0; n--, col++)
         for (int i = i0; i <= i1 && i < col->n; i++) {
             const struct chunk *h = col->ch[i];
             if (!h || !h->used) continue;
+            if (h->dirty && fx_waits(x, v->p)) return -E_CYCLE;
             const struct cell *q = CELL_AT(h, i == i0 ? (unsigned)a.r0 % CHUNK : 0), *e = CELL_AT(h, i == i1 ? (unsigned)a.r1 % CHUNK : CHUNK - 1);
             for (; q <= e; q++) {
                 if (q->v.t == VT_NUM) { ++*k; if (dec_add(sum, &q->v.d)) return -E_NUM; }
@@ -103,8 +112,9 @@ static int area_of(struct fxctx *x, const struct val *v, struct area *a) { retur
 static void at(struct fxctx *x, const struct area *a, int r, int c, struct val *v)
 {
     const struct cell *k = bk_cell(x->b, a->sh, a->r0 + r, a->c0 + c);
-    if (k) *v = k->v;
-    else v_empty(v);
+    if (!k) v_empty(v);
+    else if (fx_dirty(x, k)) v_err(v, E_CYCLE);
+    else *v = k->v;
 }
 /* the rows of an area worth looking at: past the sheet's last one they are all empty */
 static int rows_used(struct fxctx *x, const struct area *a)
@@ -1004,6 +1014,7 @@ FN(f_index)
     if (r && c) { at(x, &t, r - 1, c - 1, out); return; }
     u8 *p = fx_tmp(x->b, 13);           /* 0: the whole row or column, an area again */
     if (!p) ERR(E_MEM);
+    if (x->hp == p) x->hp = 0;          /* (the hint is an older area's in this same memory) */
     p[0] = OP_AREA;
     pu16(p + 1, (unsigned)(c ? t.c0 + c - 1 : t.c0));
     pu32(p + 3, (unsigned)(t.sh + 1) << 24 | (unsigned)(r ? t.r0 + r - 1 : t.r0));

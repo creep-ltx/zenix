@@ -268,13 +268,21 @@ static inline int fx_area(const u8 *tok, int own, struct area *a)
 struct fxctx {
     struct book *b;
     int sh, r, c;                       /* the formula's cell */
-    /* a cell it reads is not computed yet: the run stops there. wait: that one goes first, then this again (the look
-     * into a big area goes on from hint); loop: it is being computed, by way of this one */
-    struct form *wait, *loop;
-    int hpc, hr, hc;
+    /* a cell it reads is not computed yet: that one goes first (or it is being computed by way of this one: a loop),
+     * then this again. What the run answers is nothing then. The look into a big area goes on from the hint */
+    struct form *stop;
+    const u8 *hp;
+    int hr, hc;
 };
-/* -> out, never an area or a missing argument; or x->wait or x->loop */
+/* -> out, never an area or a missing argument (nothing when x->stop is set) */
 void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out);
+int fx_waits(struct fxctx *x, const u8 *tok);  /* a cell of the area at tok is not computed yet (x->stop) -> 1 */
+static inline int fx_dirty(struct fxctx *x, const struct cell *k)      /* the same of one cell */
+{
+    if (!k->f || !(k->f->flags & FF_DIRTY)) return 0;
+    if (!x->stop) x->stop = k->f;
+    return 1;
+}
 void *fx_tmp(struct book *b, unsigned n);       /* memory until the formula ends; 0: none */
 void fx_tmp_reset(struct book *b);
 void fx_tmp_free(struct book *b);

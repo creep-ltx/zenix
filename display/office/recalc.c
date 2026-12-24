@@ -146,7 +146,7 @@ void bk_spread(struct book *b, int sh, int r, int c)
 }
 
 /* ================================================================ recalculation */
-struct frame { struct form *f; int hpc, hr, hc; };      /* a formula waiting for one it reads: where its look was */
+struct frame { struct form *f; const u8 *hp; int hr, hc; };      /* a formula waiting for one it reads: where its look was */
 static struct frame *fr;
 static int nfr, cfr;
 int val_same(const struct val *a, const struct val *b)
@@ -180,11 +180,11 @@ static int compute(struct book *b, struct form *f)
     struct fxctx x;
     x.b = b;
     nfr = 0;
-    x.hpc = -1;
+    x.hp = 0;
     for (;;) {
         struct val v;
         f->flags |= FF_BUSY;
-        x.wait = x.loop = 0;
+        x.stop = 0;
         if (f->flags & FF_CYCLE) v_err(&v, E_CYCLE);
         else {
             x.sh = f->sheet;
@@ -192,7 +192,7 @@ static int compute(struct book *b, struct form *f)
             x.c = f->col;
             fx_eval(&x, f->code, f->len, &v);
         }
-        if (x.wait) {
+        if (x.stop && !(x.stop->flags & FF_BUSY)) {
             if (nfr == cfr) {
                 int c = cfr ? cfr * 2 : 32;
                 struct frame *p = realloc(fr, (size_t)c * sizeof *p);
@@ -204,20 +204,20 @@ static int compute(struct book *b, struct form *f)
                 fr = p;
                 cfr = c;
             }
-            fr[nfr++] = (struct frame){ f, x.hpc, x.hr, x.hc };
-            f = x.wait;
-            x.hpc = -1;
+            fr[nfr++] = (struct frame){ f, x.hp, x.hr, x.hc };
+            f = x.stop;
+            x.hp = 0;
             continue;
         }
-        if (x.loop) {                   /* everyone from that one up to f is in the loop */
-            for (int i = nfr - 1; i >= 0 && f != x.loop; i--) { fr[i].f->flags |= FF_CYCLE; if (fr[i].f == x.loop) break; }
+        if (x.stop) {                   /* everyone from that one up to f is in the loop */
+            for (int i = nfr - 1; i >= 0 && f != x.stop; i--) { fr[i].f->flags |= FF_CYCLE; if (fr[i].f == x.stop) break; }
             v_err(&v, E_CYCLE);
         }
         store(b, f, &v);
         if (!nfr) return 0;
         nfr--;
         f = fr[nfr].f;
-        x.hpc = fr[nfr].hpc;
+        x.hp = fr[nfr].hp;
         x.hr = fr[nfr].hr;
         x.hc = fr[nfr].hc;
     }

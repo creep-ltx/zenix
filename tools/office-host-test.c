@@ -262,7 +262,7 @@ static int run_formulas(int rounds, int seed)   /* random formula texts: compile
         for (int j = 0; j < n; j++) c1[j] = (u8)(rn() % 3 ? rn() % 40 : rn());
         if (fx_check(c1, n, B->nsh)) continue;
         ran++;
-        struct fxctx x = { B, 0, 5, 5, 0, 0, -1, 0, 0 };
+        struct fxctx x = { B, 0, 5, 5, 0, 0, 0, 0 };
         struct val v;
         fx_eval(&x, c1, n, &v);
         fx_text(B, c1, n, u, sizeof u);

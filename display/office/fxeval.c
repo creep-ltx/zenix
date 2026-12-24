@@ -55,8 +55,9 @@ void fx_deref(struct fxctx *x, struct val *v)
     if (a.r0 != a.r1) { r = x->r; if (r < a.r0 || r > a.r1) { v_err(v, E_VALUE); return; } }
     if (a.c0 != a.c1) { c = x->c; if (c < a.c0 || c > a.c1) { v_err(v, E_VALUE); return; } }
     const struct cell *k = bk_cell(x->b, a.sh, r, c);
-    if (k) *v = k->v;
-    else v_empty(v);
+    if (!k) v_empty(v);
+    else if (fx_dirty(x, k)) v_err(v, E_CYCLE);
+    else *v = k->v;
 }
 int fx_num(struct fxctx *x, struct val *v)
 {
@@ -159,28 +160,23 @@ static void snap(struct val *r, const struct dec *a, const struct dec *b)
 }
 static struct val st[FX_STACK];
 
-/* a formula in the area at p that is not computed yet (x->wait, x->loop) -> 1 */
-static int waits(struct fxctx *x, const u8 *p, int pc)
+int fx_waits(struct fxctx *x, const u8 *p)
 {
     struct area a;
     if (!fx_area(p, x->sh, &a) || a.sh >= x->b->nsh) return 0;
     const struct sheet *s = x->b->sh[a.sh];
     int c = a.c0, r = a.r0;
-    if (x->hpc == pc) { r = x->hr; c = x->hc; }
-    int i0 = (int)((unsigned)r / CHUNK), i1 = (int)((unsigned)a.r1 / CHUNK);
-    for (; c <= a.c1 && c < s->ncol; c++, r = a.r0, i0 = (int)((unsigned)r / CHUNK)) {
+    if (x->hp == p) { r = x->hr; c = x->hc; }
+    for (; c <= a.c1 && c < s->ncol; c++, r = a.r0) {
         const struct column *k = &s->col[c];
-        for (int i = i0; i <= i1 && i < k->n; i++, r = i * CHUNK) {
+        for (int i = r / CHUNK; r <= a.r1 && i < k->n; i++, r = i * CHUNK) {
             const struct chunk *h = k->ch[i];
             if (!h || !h->dirty) continue;
             for (; r <= a.r1 && r / CHUNK == i; r++) {
-                struct form *f = h->c[r % CHUNK].f;
-                if (!f || !(f->flags & FF_DIRTY)) continue;
-                x->hpc = pc;
+                if (!fx_dirty(x, &h->c[r % CHUNK])) continue;
+                x->hp = p;
                 x->hr = r;
                 x->hc = c;
-                if (f->flags & FF_BUSY) x->loop = f;
-                else x->wait = f;
                 return 1;
             }
         }
@@ -246,12 +242,11 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             if (sh == FXS_GONE) { v_err(sp++, E_REF); break; }
             const struct cell *k = bk_cell(b, sh ? sh - 1 : x->sh, (int)(w & 0xFFFFFF), (int)(gu16(p + 1) & FXR_COL));
             if (!k) { v_empty(sp++); break; }
-            if (k->f && k->f->flags & FF_DIRTY) { if (k->f->flags & FF_BUSY) x->loop = k->f; else x->wait = k->f; return; }
+            if (fx_dirty(x, k)) return;
             *sp++ = k->v;
             break;
         }
         case OP_REFR: case OP_AREA:
-            if (waits(x, p, i)) return;
             v_empty(sp);
             sp->p = p;
             (sp++)->t = VT_AREA;
@@ -320,6 +315,7 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             v_empty(&r);
             if (e) v_err(&r, e);
             else f->fn(x, a, n, &r);
+            if (x->stop) return;
             *sp++ = r;
             break;
         }

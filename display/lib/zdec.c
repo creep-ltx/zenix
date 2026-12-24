@@ -115,7 +115,7 @@ void dec_seti(struct dec *d, int v)
 }
 struct dec dec_of(int v) { struct dec d; d.t = 0; dec_seti(&d, v); return d; }
 
-static int add(struct dec *a, const struct dec *b, int bneg)
+static __attribute__((noinline)) int add(struct dec *a, const struct dec *b, int bneg)
 {
     if (!b->m) return DEC_OK;
     if (!a->m) { a->m = b->m; a->e = b->e; a->neg = (unsigned char)bneg; return DEC_OK; }
@@ -140,7 +140,17 @@ static int add(struct dec *a, const struct dec *b, int bneg)
     a->e = (short)e;
     return norm(a);
 }
-int dec_add(struct dec *a, const struct dec *b) { return add(a, b, b->neg); }
+/* a sum's usual step: the same sign, places that differ little, everything short; else the whole of it */
+int dec_add(struct dec *a, const struct dec *b)
+{
+    int k = b->e - a->e;
+    if ((unsigned)k < 5 && a->neg == b->neg && !(u32)(b->m >> 32) && (u32)(a->m >> 32) < 0x00100000u && a->m) {
+        u32 v = (u32)b->m;
+        if (!k) { a->m += v; return DEC_OK; }
+        if (v < 0x10000u) { a->m += v * (u32)P10[k]; return DEC_OK; }
+    }
+    return add(a, b, b->neg);
+}
 int dec_sub(struct dec *a, const struct dec *b) { return add(a, b, !b->neg); }
 
 int dec_mul(struct dec *a, const struct dec *b)
