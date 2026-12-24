@@ -62,8 +62,9 @@ DESCRIPTION
              memory is free at once (under 16 KB still held), ps shows
              none for them, and the waits still give their exit codes
     slots    children until the process table is full (-EAGAIN; 64
-             slots with fast RAM, 32 without): more than 32 processes at
-             once with fast RAM, every child waiting on one pipe (half in
+             slots with fast RAM, 32 without, or zenixboot PROCS=) or
+             the memory is (-ENOMEM), every child waiting on one pipe
+             (half in
              read, half in poll), those in slots above 31 too; a byte
              each wakes them, every one ends with 0
 
