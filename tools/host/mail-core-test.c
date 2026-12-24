@@ -84,6 +84,8 @@ int main(void)
     CHECK(mime_date("Tue, 17 Nov 2026 21:06:14 +0100") == 1794945974u, "a date with a zone");
     CHECK(mime_date("17 Nov 26 20:06 GMT") == 1794945960u, "a two-digit year, no seconds");
     CHECK(mime_date("garbage") == 0 && mime_date("") == 0 && mime_date("99 Foo 99999 99:99") == 0, "bad dates: 0");
+    CHECK(mime_date("17 Nov 2026 10:-1107124111") == 0 && mime_date("17 Nov 2026 -5:06:07") == 0 && mime_date("17 Nov 2026 10:06:-2147483647") == 0,
+          "negative minutes, hours and seconds: 0, no overflow (audit 2026-12-24 userland-06)");
     /* a multipart message */
     const char *m1 =
         "From: =?UTF-8?Q?Bj=C3=B6rn?= <bjorn@example.org>\r\nTo: a@example.org,\r\n b@example.org\r\n"

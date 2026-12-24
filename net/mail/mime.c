@@ -513,7 +513,9 @@ u32 mime_date(const char *v)
             else if (y < 0) y = n == 2 ? k + (k < 50 ? 2000 : 1900) : k;
         }
     }
-    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h > 23 || mi > 59 || s > 60) return 0;
+    /* (atoi takes a sign: "10:-1107124111" passed the upper bounds alone and mi * 60 overflowed, audit 2026-12-24
+     * userland-06, found by the fuzzer) */
+    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 60) return 0;
     long long t = (long long)days(y, m, d) * 86400 + h * 3600 + mi * 60 + s - z;
     return t > 0 && t < 0xFFFFFFFFll ? (u32)t : 0;
 }
