@@ -139,7 +139,7 @@ shot end
 EOS
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
         fsuae/a1200-020-fast.fs-uae "$OUT/za.fs-uae" || return 1
-    ZOOMOUT=0 SHOT_LIMIT=3200 timeout -k 20 3300 python3 tools/shot.py "$OUT/za.fs-uae" "$OUT/za-script.txt" "$OUT/za" >"$OUT/shot.log" 2>&1
+    ZOOMOUT=0 SHOT_LIMIT=3200 python3 tools/shot.py "$OUT/za.fs-uae" "$OUT/za-script.txt" "$OUT/za" >"$OUT/shot.log" 2>&1
     L=$OUT/za-serial-all.txt; tr -d '\r' < "$OUT/za.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
     for f in twenty notice; do
         debugfs -R "dump /root/za/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
@@ -183,7 +183,7 @@ send cat /tmp/p.log; echo zb-end-$((40+2))\r
 wait zb-end-42 30
 EOS
     ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zb.fs-uae" || return 1
-    ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/zb.fs-uae" "$OUT/zb-script.txt" "$OUT/zb" >"$OUT/shot2.log" 2>&1
+    ZOOMOUT=0 SHOT_LIMIT=600 python3 tools/shot.py "$OUT/zb.fs-uae" "$OUT/zb-script.txt" "$OUT/zb" >"$OUT/shot2.log" 2>&1
     L2=$OUT/zb-serial-all.txt; tr -d '\r' < "$OUT/zb.serial.log" > "$L2"
     grep -a 'zenith-pdf: ' "$L2" | sed 's/^/  /' | head -8
     [ -s "$OUT/zb-pdf.png" ] && python3 - "$OUT/zb-pdf.png" <<'PYEOF'

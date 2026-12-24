@@ -65,7 +65,7 @@ wait zq-end-42 60
 shot end
 EOS
 ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zq.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=3200 timeout -k 20 3300 python3 tools/shot.py "$OUT/zq.fs-uae" "$OUT/zq-script.txt" "$OUT/zq" >"$OUT/shot.log" 2>&1
+ZOOMOUT=0 SHOT_LIMIT=3200 python3 tools/shot.py "$OUT/zq.fs-uae" "$OUT/zq-script.txt" "$OUT/zq" >"$OUT/shot.log" 2>&1
 L=$OUT/zq-serial-all.txt; tr -d '\r' < "$OUT/zq.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 grep -a 'ztgallery: \(timerun\|cpu\)\|shown in\|drawn in\|zenith: connected\|zenith: running\|kit prof\|displayd: prof\|start:$' "$L" | sed 's/^/  /' | head -150
 python3 - "$L" "${ZS_LIMITS:-1}" <<'PYEOF'

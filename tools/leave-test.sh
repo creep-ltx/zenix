@@ -80,7 +80,7 @@ shot end
 EOS
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
     "$OUT/lv.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/lv.fs-uae" "$OUT/lv-script.txt" "$OUT/lv" \
+ZOOMOUT=0 SHOT_LIMIT=2400 python3 tools/shot.py "$OUT/lv.fs-uae" "$OUT/lv-script.txt" "$OUT/lv" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/lv-serial-all.txt; tr -d '\r' < "$OUT/lv.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 debugfs -R "dump /root/lv/ask.raw $OUT/ask.raw" "$B/zenix.hdf" >/dev/null 2>&1
