@@ -752,6 +752,14 @@ int ext2_readdir(const struct inode *dir, u32 *cookie, struct udirent *out)
             return damaged("directory block missing in inode", dir->ino);
         u32 end = bsize - off % bsize;          /* bytes left in this block */
         const u8 *e = p + off % bsize;
+        if (off % bsize && off == *cookie) {    /* (audit 2026-12-24 FS-09) a place the caller gave, perhaps by lseek:
+                                                 * it must be where an entry starts, or name bytes would be read as one */
+            u32 o = 0;
+            while (o < off % bsize && !dirent_bad(p + o, bsize - o))
+                o += rd16(p + o + 4);
+            if (o != off % bsize)
+                return -EINVAL;
+        }
         if (dirent_bad(e, end))
             return damaged("directory entry in inode", dir->ino);
         u32 rl = rd16(e + 4);

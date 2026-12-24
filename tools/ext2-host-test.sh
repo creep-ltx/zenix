@@ -306,6 +306,13 @@ e2fsck -fn $T/wt.img > $T/e2fsck.log 2>&1
     || { check "creates and deletes written through" bad; cat $T/e2fsck.log; }
 [ $cs -le 12 ] && [ $ds -le 8 ] && check "FS-06: a file created and 5 bytes written costs at most 6 block writes (two bitmaps, the inode twice, the directory, the data), its delete 4 ($cs, $ds sectors)" ok || check "FS-06: $cs sectors per create, $ds per delete" bad
 
+# ---- audit 2026-12-24 FS-09: a directory place that is not the start of an entry (a program's lseek) is refused ----
+# (12 is "..": an entry; 20 is inside its name's padding, 1028 inside the second block's first name)
+printf 'mount\nlsat /idx 12\nlsat /idx 20\nlsat /idx 1028\nlsat /idx 1024\nls /idx\n' > $T/ra.txt
+fsd $T/w-plain.img $T/ra.txt $T/out
+[ "$(grep -c '^lsat -> 1 ' $T/out)" = 2 ] && [ "$(grep -c '^lsat -> -22' $T/out)" = 2 ] && ! grep -q damaged $T/out && grep -q '^ls -> .* n400' $T/out &&
+    check "FS-09: readdir at a place inside an entry is -EINVAL (no damage said, the volume stays writable), at an entry's start it reads" ok || { check "FS-09: readdir at a place inside an entry" bad; cut -c1-200 $T/out; }
+
 # ---- C1: removing fast symlinks frees nothing ----
 cp $T/rev0.img $T/sym.img
 free0=$(dumpe2fs -h $T/sym.img 2>/dev/null | awk '/^Free blocks/ {print $3}')
