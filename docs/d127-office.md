@@ -838,3 +838,81 @@ One window made of the kit's classes: tools, a line that shows the cursor's fiel
 fields' names; or one record as a form, a field a row; or a query's totals), the tables' names, a status line. Other programs' files (Sheet's own, .xlsx, .ods) and
 PDF go through one part loaded for the moment, `/usr/lib/zenith-office/sheets`: it holds Sheet's cells and formula engine (which the existing parts `files` and `pdf` need from
 their program) and loads those two itself, so Base carries none of it.
+
+### 17.6 As built: what is where
+
+| File | What it is |
+|---|---|
+| `display/office/zdb.c`, `zdb.h` | the store: pages and their cache, the journal, counted B+trees (put, delete, get, a key's number, the key at a number, cursors), the whole file's check |
+| `display/office/zbase.c` | the catalog, records and their values, indexes (made a heap of sorted keys at a time), views (a table's rows in an order), queries, find, totals, CSV in and out, the three templates |
+| `display/office/base.c`, `base.app` | zenith-base, a package of its own |
+| `display/office/basex.c`, `basex.h` | the part `/usr/lib/zenith-office/sheets`: what is shown as a sheet (Sheet's document, .xlsx, .ods, PDF), a sheet as CSV for Base to read |
+| `display/zt/ztsheet.c` | the grid's headings may be the program's (`head`: a field's name, an arrow at the one sorted by): 10 lines, nothing in libzt |
+| `tools/base-host-test.sh`, `.c`, `.py`; `tools/base-test.sh`, `tools/base-check.py` | the tests (17.8) |
+
+**The window.** Tools, the line (the cursor's field whole; questions are answered there: a name, a text to find, a list of choices), the bar for
+messages and questions, the grid, the tables' names, the status line (how many records, the query in words, the order). The table: the fields' names
+as headings, a row a record, the row after the last a new record. The form: a field a row, the record's place in the heading. Totals: a row a group.
+What a field can be picked from (a choice's list, a link's records, the field kinds, the templates, the kept queries) is a small window with a list.
+Without a database: three buttons (from a template, empty, open); started without a name, the database used last is opened.
+
+### 17.7 Sizes and speed
+
+**Sizes** (68k code, this build; section 7's budget in brackets):
+
+| | Bytes |
+|---|---|
+| `zenith-base` on disk | 128,332 (90-110 KB: over it by the window, 36 KB, and by a store and tables of 43 KB where 25 were proposed; named for the next look at size): the window 36,100, the tables 25,600, the store 17,700 (25 KB proposed for both: 4.3), the grid 15,200, decimals 7,800, the rest the parts' loader, the clock's zones and the kit's glue |
+| in memory | 158 KB with its data (150 KB + the cache), of it 33 KB the line's text buffer; the cache 128 KB (32 pages) or 1 MB (256); a record buffer of 66 KB |
+| the part `sheets` | 94,756 on disk, loaded only while it writes or reads a sheet (with it the part `files` or `pdf`) |
+| libzt.1, the kernel, every other program | unchanged |
+| a database | 4 KB a page: 2 pages empty, the collection's template 5; 100,000 records of 10 fields (95 bytes each) 9.5 MB, an index on a text field 3.3 MB more, on a number 2.0 MB |
+
+**Speed** (*measured* in FS-UAE, an emulator's figures, `tools/base-test.sh` on 2026-12-24 while the PC was loaded; the A1200's 68EC020 at 14 MHz with 8 MB, a cache of
+32 pages; **no figure of a 68030 at 50 MHz was taken**: the run with `BASE_CONF` could not be made that day, and 14.5's factor of 3.65 is the only guide):
+
+| | 68EC020, 14 MHz | Target (section 8, for a 68030/50) |
+|---|---|---|
+| a key typed into a field, to the screen (median of 191) | 39 ms; the slowest tenth 52 ms | 20 ms |
+| a field left: the record written with its index keys, journal and three syncs, the row drawn | 120-160 ms in a table of 3; 0.9 s in one of 100,000 with two indexes (4.6 s the first time, its pages not yet read) | |
+| a database of 100,000 records (14 MB) opened to its first rows | 1.8 s, as one of 5 records (1.0-1.8 s) | |
+| sorted by a field that has its index, 100,000 records | 2.3 s | |
+| the first sort by a field: its index made of 100,000 keys | **32 minutes** | missed by far: below |
+| find a text in every field of 100,000 records | 6.9 minutes (before a change that should help; not measured again) | 10,000 in 1 s: missed |
+| a query of one condition over 100,000 records, 25,003 rows sorted | 2.1 minutes | an indexed search of 10,000 in 50 ms: not built (17.9) |
+| totals of those 25,003 rows | 10.8 minutes, the records read one by one in the sorted order (now read in the table's order, as a query: not measured again) | |
+| a table of 3 records written as CSV / Sheet's / .xlsx / .ods / PDF | 2.5 / 3.1 / 4.7 / 4.6 / 5.8 s (CSV: 1.2 s of it making the file; the others load the part of 95 KB) | |
+| a sheet of 3 rows read into a new table: CSV / Sheet's / .xlsx / .ods | 2.0 / 3.2 / 4.9 / 4.9 s | |
+| the program's start to its window | 4.0 s (the kit's start is 3.4 s of it: section 2) | the kit's start + 0.3 s |
+
+**What these say.** Opening, showing, moving about and typing do not depend on a table's size: that part of the design holds. Everything that reads the whole table
+does not meet "responsive" on a 14 MHz machine at 100,000 records, and the making of an index is far off: 19 ms a record where reading one costs about 1 ms. Why is **not
+found yet**: the memory the sort got was not logged (with little memory the keys go into the tree in many heaps, each a pass over the tree's pages; `-v` now says the
+number of heaps), and the pages written when the cache of 32 fills were not counted. It is the first thing to look at, on a quiet machine, with the 68030's figures and the 4 MB
+floor (`BASE_PART=speed`, `floor`: written, not run). At 10,000 records the same figures are a tenth: an index in about 3 minutes by this measure, which is still too slow.
+
+### 17.8 Tests
+
+`tools/base-host-test.sh` on the PC (AddressSanitizer, UBSan), 68 checks: **the store** under 4,000 rounds of random puts, deletes and rollbacks on four trees
+against a sorted list (every key both ways, by number, by key; the whole file's check; reopened), three seeds; **the power cut** at every write of 60 steps with the
+writes reaching the disk in order, and of 45 steps three times with any of the unsynced writes lost at random (about 4,000 cuts): the file opens, is sound, holds the step before
+or the one being saved, and takes another step; **30,000 damaged copies** of a store (bytes changed, bits flipped, a page of noise, a page of another, cut short; half with the
+page's checksum put right so that what lies behind it is reached) and 3,000 of a database with tables, indexes and a query, each opened, shown in every order, searched, totalled and written:
+none crashes or hangs; **tables against a list of records** (8,000 rounds, three seeds: every order, queries against each record asked alone, totals, find, a linked table changed);
+**written-down answers** for values, kinds, queries (20 kinds of condition), totals, fields changed, the templates, CSV in and out (quotes, line breaks, Latin-1, semicolons, tabs, no headings);
+100,000 records written, indexed and queried with a cache of 32 pages. `tools/base-test.sh` in FS-UAE: the parts `rtg` (a card, 800 x 600: a database from a template, typed,
+sorted, queried, totalled, the form, undo, find, a field added, written as CSV, .zsheet, .xlsx, .ods and PDF, read back on the PC; a CSV read; opened again), `big` (100,000 records), `small` (640 x 256),
+`chip` (zdesk at 4, 8 and 16 colours), and by request `speed` and `floor` (4 MB). In tools/check.sh as `base-host-test` and `base-test`. Never run on a real Amiga.
+
+### 17.9 Where it differs from 6.3 and 17.1-17.5, and what is not built
+
+- **The form is laid out by itself** (a field a row, in the fields' order, which Table - Move the field changes); a form designed by placing fields, pictures in records, the
+  rich-text field for long texts (5.5 is not built) and the card view are not there. A long text is edited in the line, as one line.
+- **Reports and labels** are the PDF of what is shown (a table's or a query's rows, totals, one record's form) on the existing sheet pages; no layout of their own.
+- **Queries choose rows by reading the table** (17.4); an index is used for the order only. Conditions are joined by all or any, not mixed.
+- **One window on a file.** Opening the same file twice at once is not guarded against (the second would see the first's journal): to be done before two Bases share files.
+- **Calculated fields** (kind 8 is kept for them), SQLite and BeeBase files, a scripting hook, mail merge: later, as 6.3 says.
+- **A link shows the other table's first field** and cannot be pointed elsewhere after it is made; records that link to a deleted record show nothing there.
+- **A number's decimal sign** in what is typed is a comma or a point; shown as the setting `decimal-sign` says (a point by default).
+- **The icon** is the kit's `document`, as Sheet's: the launcher's icons are a fixed list inside libzt that every desktop loads, so an icon of Base's own is a question for the whole suite (section 12).
+- **The package** zenith-base needs zenith-sheet (for the parts `files` and `pdf`); a package of the parts alone would spare that.
