@@ -21,9 +21,9 @@ trap cleanup EXIT
 fails=0
 pass() { echo "PASS $1"; }
 fail() { echo "FAIL $1"; fails=$((fails + 1)); }
-(cd remote && GOFLAGS=-mod=mod go test ./... >"$T/gotest.log" 2>&1) && pass "go test (codings, frames, scroll)" ||
+(cd remote && GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod go test ./... >"$T/gotest.log" 2>&1) && pass "go test (codings, frames, scroll)" ||
     { fail "go test"; tail -20 "$T/gotest.log"; }
-(cd remote && CGO_ENABLED=0 GOFLAGS=-mod=mod go build -o "$T/zenith-render" .) || { echo "FAIL build"; exit 1; }
+(cd remote && CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod go build -o "$T/zenith-render" .) || { echo "FAIL build"; exit 1; }
 read -r P1 P2 < <(python3 -c 'import socket
 s=[socket.socket() for _ in range(2)]
 [x.bind(("127.0.0.1",0)) for x in s]
