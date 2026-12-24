@@ -407,6 +407,17 @@ dlogin save login.html "xy 40 70|type alice|xy 40 110|type made-up-pw-1|key ret|
 check $? "saved logins: a plain form sent, Save" "$(tail -3 "$T/dl-save.err")"
 dlogin fill login.html "answer 0|wait 300|click Log in|wait 1000"
 check $? "saved logins: the next visit, Fill in, the form sent" "$(tail -3 "$T/dl-fill.err")"
+# (audit desktop2-06) the offer is this page's: after a link to another site, whose script makes a login form later, its
+# button is gone; it used to fill that form with this site's password
+sed "s|</form>|</form><a href=\"http://localhost:$LP/loginlate.html\" style=\"position:absolute;top:200px;left:20px\">Elsewhere</a>|" \
+    "$P/login.html" > "$P/loginlink.html"
+printf '%s' '<!DOCTYPE html><html><head><title>Late</title></head><body><div id="d">LATEPAGE</div><script>setTimeout(function () {
+document.getElementById("d").innerHTML = "<form method=post action=/native/login><input name=name type=text><input name=pw type=password><button type=submit>Log in</button></form>"; }, 300);</script></body></html>' > "$P/loginlate.html"
+dlogin away loginlink.html "click Elsewhere|wait 1500|answer 0|wait 300|click Log in|wait 800"
+grep -q '^bar Fill in the saved login for 127.0.0.1' "$T/dl-away.txt" && grep -q '/loginlate.html' "$T/dl-away.log" &&
+    grep -q '^bar off' "$T/dl-away.txt" && grep -q '^no question' "$T/dl-away.txt" && ! grep -q 'made-up-pw' "$T/dl-away.log" &&
+    grep -q '^POST /native/login' "$T/dl-away.log"
+check $? "saved logins: another site's page never gets the password offered at this one" "$(tail -3 "$T/dl-away.txt" "$T/dl-away.log" | tr '\n' ' ')"
 dlogin update login.html "answer 1|xy 40 70|type alice|xy 40 110|type made-up-pw-2|key ret|wait 1000|answer 0"
 check $? "saved logins: another password for the same user, Update" "$(tail -3 "$T/dl-update.err")"
 dlogin never login.html "answer 1|xy 40 70|type bob|xy 40 110|type made-up-pw-3|key ret|wait 1000|answer 1"
@@ -474,7 +485,7 @@ check("bar Save the password for alice at 127.0.0.1" in o and "(This page is not
 check("keyring put web-form-http alice 127.0.0.1:" in o and re.search(r"login form at 127\.0\.0\.1:\d+: saved", o),
       "Save: the keyring has web-form-http / alice / HOST:PORT")
 o = out("fill")
-check("Fill in the saved login?" in o and "| alice | Not now" in o and "login form at 127.0.0.1" in o and ": filled" in o,
+check("Fill in the saved login for 127.0.0.1:" in o and "| alice | Not now" in o and "login form at 127.0.0.1" in o and ": filled" in o,
       "the next visit (http): the bar offers alice, filled on the click")
 check("POST /native/login 200" in hlog("fill") and "name=alice&pw=made-up-pw-1" in hlog("fill"),
       "the filled form sent the saved user and password")
