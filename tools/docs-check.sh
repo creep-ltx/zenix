@@ -40,6 +40,13 @@ done
 # the gate's own lists: every test named in tools/check.sh has its script (audit 2026-12-24 SYS-01: a name without one
 # stopped every full run after its build, unseen for weeks)
 lists=$(tools/check.sh --check-lists 2>&1) || bad "tools/check.sh's lists: $lists"
+# no instruction a 68060 lacks in Zenix's own assembler files: tools/check-68020-60.sh finds the 64-bit multiply and
+# divide in every linked program by their bytes; these five have no such safe pattern (objdump shows them in data
+# too), so they are looked for where a person could write one (audit 2026-12-24 SYS-21: none found; imports, the
+# 68060 package of user/zine/msp, which emulates them, and the assembler's own test inputs are not looked at)
+m60=$(lsfiles '*.S' | grep -v '^user/zine/msp/\|^ports/\|^libc/picolibc/\|^tools/tests/\|^archive/' |
+      xargs grep -nwiE '^[[:space:]]*([A-Za-z_.0-9]+:)?[[:space:]]*(movep|cas2|chk2|cmp2|callm|rtm)(\.[bwl])?' 2>/dev/null)
+[ -z "$m60" ] || bad "an instruction a 68060 (or anything past a 68020: callm, rtm) does not have: $m60"
 # the tests' fixed sleeps do not grow (audit SYS-07; tools/sleep-check.sh)
 sl=$(tools/sleep-check.sh 2>&1) || { echo "$sl"; fail=1; }
 # no merge conflict markers left in any tracked text file (a conflicted merge was once committed and pushed, 2026-10-27)
