@@ -8,4 +8,9 @@ SRC="display/office/wdoc.c display/office/wlay.c display/office/wio.c display/of
 # (zdoc.c is Sheet's too: what of it Write does not call is left out by the linker)
 DEF="-DWITH_FILES -DWITH_PDF -DWITH_SPELL -ffunction-sections -fdata-sections -Wl,--gc-sections"
 # shellcheck disable=SC2086
+if [ "$1" = view ]; then            # the window too, on stand-ins for the kit (tools/write-view-test.c)
+    shift
+    exec cc "$@" $DEF -DWRITE_HOST -DFONT_DIR='"display/ttf/"' -DSPELL_DIR="\"$(dirname "$o")/\"" -include tools/write-view-host.h -Itools -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office \
+        -Iports/ahiru/upstream/core -o "$o" tools/write-view-test.c display/office/write.c display/office/wextra.c $SRC
+fi
 exec cc "$@" $DEF -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$o" tools/write-host-test.c $SRC

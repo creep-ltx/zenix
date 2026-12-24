@@ -20,4 +20,6 @@ struct spellapi {
 };
 typedef const struct spellapi *(*spell_fn)(void);
 #define SPELL_PART "/usr/lib/zenith-office/spell"
+#ifndef SPELL_DIR
 #define SPELL_DIR "/usr/share/zenith-spell/"
+#endif

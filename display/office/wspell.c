@@ -451,22 +451,21 @@ static int sp_suggest(struct spell *s, const char *word, int len, char out[][SPE
         }
         /* a letter too many */
         for (unsigned i = 0; i < n; i += k) { u8get(w + i, n - i, &k); memcpy(c, w, i); memcpy(c + i, w + i + k, n - i - k); offer(&g, c, n - k); }
-        /* a wrong letter, a letter missing: the dictionary's letters, the most usual first */
-        for (unsigned t = 0; t < s->ntry && g.n < max; t += k2) {
-            unsigned tc = u8get(s->tryc + t, s->ntry - t, &k2);
-            if (tc < 0x80 && (tc | 32) < 'a') continue;      /* (letters: a hyphen or a full stop put in is no better word) */
-            for (unsigned i = 0; i < n; i += k) {
-                u8get(w + i, n - i, &k);
-                memcpy(c, w, i); memcpy(c + i, s->tryc + t, k2); memcpy(c + i + k2, w + i + k, n - i - k);
-                offer(&g, c, n - k + k2);
+        /* a letter that should stand twice */
+        for (unsigned i = 0; i < n; i += k) { u8get(w + i, n - i, &k); memcpy(c, w, i + k); memcpy(c + i + k, w + i, n - i); offer(&g, c, n + k); }
+        /* a letter missing, then a wrong letter: the dictionary's letters, the most usual first */
+        for (int wrong = 0; wrong < 2; wrong++)
+            for (unsigned t = 0; t < s->ntry && g.n < max; t += k2) {
+                unsigned tc = u8get(s->tryc + t, s->ntry - t, &k2);
+                if (tc < 0x80 && (tc | 32) < 'a') continue;      /* (letters: a hyphen or a full stop put in is no better word) */
+                for (unsigned i = 0; i <= n; i += k) {
+                    k = 1;
+                    if (i < n) u8get(w + i, n - i, &k);
+                    if (wrong && i >= n) break;
+                    memcpy(c, w, i); memcpy(c + i, s->tryc + t, k2); memcpy(c + i + k2, w + i + (wrong ? k : 0), n - i - (wrong ? k : 0));
+                    offer(&g, c, n + k2 - (wrong ? k : 0));
+                }
             }
-            for (unsigned i = 0; i <= n; i += k) {
-                k = 1;
-                if (i < n) u8get(w + i, n - i, &k);
-                memcpy(c, w, i); memcpy(c + i, s->tryc + t, k2); memcpy(c + i + k2, w + i, n - i);
-                offer(&g, c, n + k2);
-            }
-        }
         /* two words run together */
         for (unsigned i = 1; i < n && g.n < max; i++) {
             if ((w[i] & 0xC0) == 0x80 || nchars(w, i) < 2 || nchars(w + i, n - i) < 2 || !check_n(s, (const char *)w, (int)i, 0) || !check_n(s, (const char *)w + i, (int)(n - i), 0)) continue;

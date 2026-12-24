@@ -581,9 +581,10 @@ int wd_type(struct wdoc *d, struct wpos a, const char *t, int n, int cs, struct 
     if (!rr && d->undo && d->undo->kind == U_REPL) d->undo->typing = 1;
     return rr;
 }
-int wd_looks(struct wdoc *d, struct wpos a, struct wpos b, const struct wcs *set, unsigned mask)
+int wd_looks(struct wdoc *d, struct wpos a, struct wpos b, const struct wcs *set0, unsigned mask)
 {
     struct wfrag f;
+    struct wcs own = *set0, *set = &own;        /* (it may be one of the table's, which moves when it grows) */
     int r = wd_copy(d, a, b, &f);
     if (r < 0) return r;
     for (int i = 0; i < f.n; i++)
@@ -618,8 +619,10 @@ static void pattr_swap(struct wdoc *d, struct wundo *u)
     changed(d, u->first);
     d->edits++;
 }
-int wd_para_set(struct wdoc *d, int first, int last, int ps, const struct wpf *f, unsigned mask)
+int wd_para_set(struct wdoc *d, int first, int last, int ps, const struct wpf *f0, unsigned mask)
 {
+    struct wpf own, *f = 0;
+    if (f0) { own = *f0; f = &own; }    /* (it may be one of the table's, which moves when it grows) */
     if (first < 0) first = 0;
     if (last >= d->np) last = d->np - 1;
     if (last < first) return 0;

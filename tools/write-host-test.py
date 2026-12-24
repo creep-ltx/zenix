@@ -619,5 +619,82 @@ bad/!
         differ = sorted(theirs ^ ours)
         check(len(differ) * 200 <= len(words), "spell: %s: %d words judged as Hunspell judges them but %d (%s); %s" % (lang, len(words), len(differ), " ".join(differ[:8]), out[-1]))
 
+
+def view(text, *args, env=None, timeout=1800):
+    """the window on the PC (tools/write-view-test.c) in a folder of its own -> its lines"""
+    import shutil
+    d = T + "/home"
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    e = dict(os.environ)
+    e.update(env or {})
+    r = subprocess.run([T + "/wview", d, *args], input=text.replace("$H", d).encode(), capture_output=True, timeout=timeout, env=e)
+    out = r.stdout.decode(errors="replace").split("\n")[:-1]
+    if r.returncode or r.stderr or not out or not out[-1].startswith("closed 0, 0 failures"):
+        check(False, "the window: exit %d %s %s" % (r.returncode, out[-3:], r.stderr.decode(errors="replace")[-1200:]))
+    return out[:-1]
+
+
+if want("view") and os.path.exists(T + "/wview"):
+    out = view("type Hello world. This is typed.\\nSecond paragraph here.\nstate\nact up\nact line-start\nact select-word-right\nact bold\nstate\nact file-start\nact heading-1\nstate\n"
+               "act undo\nact undo\nstate\nact redo\nact redo\nact file-end\nact find\nanswer PARAGRAPH\nstate\ntype line\nstate\nact file-start\nact replace\nanswer l\nanswer L\nbar\nbutton 1\nbar\nstate\nact file-start\nstate\n")
+    check(out[0].startswith("at 1 22 of 2 paragraphs, 1 pages, Body") and "chosen" in out[1] and out[1].startswith("at 0 6 ") and out[2].startswith("at 0 0 of 2 paragraphs, 1 pages, Heading 1")
+          and out[3].startswith("at 0 6 of 2 paragraphs, 1 pages, Body"), "the window: typing, the arrows, a word chosen, bold, a heading, undone: %s" % [x[:40] for x in out[:4]])
+    check(out[4].startswith("at 1 16 of 2 paragraphs, 1 pages, chosen") and out[5].endswith('"Second line here."') and out[6] == 'bar Replace "l" with "L"? [buttons]' and out[7] == "bar Replaced 4"
+          and out[8].endswith('"Second Line here."') and out[9].endswith('"HeLLo worLd. This is typed."'), "the window: found without regard to capitals, typed over, replaced from the cursor on: %s" % out[4:10])
+    # what a key draws: a letter typed in a long paragraph of a long document, against the whole view drawn
+    rng = random.Random(77)
+    body = "".join("type %s\\n\n" % para_text(rng, 90) for _ in range(30))
+    out = view(body + "act file-start\nact down\nact down\nact down\nact line-end\nrepaint\norders\ntype x\norders\ntype y\norders\nact left\norders\nact down\norders\nrepaint\norders\nact file-end\ntype z\norders\n")
+    n = [int(x.split()[1]) for x in out if x.startswith("orders ")]
+    check(len(n) == 7 and n[1] <= 12 and n[2] <= 12 and n[3] <= 60 and n[4] <= 60 and n[5] > 300 and n[6] <= 400,
+          "the window: a letter at a line's end draws %d and %d orders, the cursor moved %d and %d, the whole view %d: only what changed is drawn" % (n[1], n[2], n[3], n[4], n[5]))
+    out = view(body + "act file-start\nrepaint\norders\n" + "act down\n" * 60 + "orders\nstate\n")
+    n = [int(x.split()[1]) for x in out if x.startswith("orders ")]
+    check(len(n) == 2 and n[1] < 12 * n[0] and "top 0 " not in out[-1], "the window: 60 lines down, scrolled by copies, drew %d orders where the whole view is %d" % (n[1], n[0]))
+    # files through the choosers, read back by the other program of the tests
+    out = view("type A title\\nSome text with a ta\\tb.\\nitem\nact bullets\nact up\nact up\nact title\nact file-end\nact table\nanswer 2 2\ntype one\\ttwo\\tthree\\tfour\n"
+               "choose $H/v.zwrite\nact save\nbar\nchoose $H/v.docx\nact save-as-docx\nbar\nchoose $H/v.odt\nact save-as-odt\nbar\nchoose $H/v.md\nact save-as-markdown\nbar\nchoose $H/v.txt\nact save-as-text\nbar\n"
+               "choose $H/v.pdf\nact pdf\nbar\nact new\nstate\nopen $H/v.docx\nstate\nact file-end\nstate\nparts\n")
+    bars = [x for x in out if x.startswith("bar ")]
+    check(bars == ["bar Saved v.zwrite", "bar Saved v.docx", "bar Saved v.odt", "bar Saved as Markdown: headings, lists, bold and italic; the other looks are not in the file", "bar Saved as plain text: without any looks", "bar v.pdf: 1 page"],
+          "the window: saved as its own, for Word, for LibreOffice, as Markdown, as text, as a PDF: %s" % [x[4:20] for x in bars])
+    check(out[-4].startswith("at 0 0 of 1 paragraphs") and out[-3].startswith("at 0 0 of 8 paragraphs, 1 pages, Title") and "in a cell" in out[-2] and out[-1] == "parts 0 fonts 0" or out[-1].startswith("parts 0"),
+          "the window: a new document, the .docx opened again, the parts given back: %s" % out[-4:])
+    h = T + "/home"
+    texts = [run("load %s/v.zwrite\ntext\n" % h), run("open %s/v.docx\ntext\n" % h), run("open %s/v.odt\ntext\n" % h), open(h + "/v.txt").read().split("\n") + ["--"]]
+    want_t = ["A title", "Some text with a ta\tb.", "item", "one", "two", "three", "four", "", "--"]
+    check(all(t == want_t for t in texts[:3]) and texts[3][:7] == want_t[:7], "the window: the four files hold the text, the table's cells in their order: %s" % [t[:3] for t in texts if t != want_t][:1])
+    check(open(h + "/v.md").read().startswith("# A title\n\nSome text with a ta\tb.\n\n- item\n"), "the window: the Markdown file: %r" % open(h + "/v.md").read()[:50])
+    # a file with what Write does not keep: said, asked about before it is written over
+    import shutil
+    if os.path.exists(T + "/hand.docx"):
+        shutil.copy(T + "/hand.docx", T + "/hand2.docx")
+        out = view("open %s/hand2.docx\nbar\ntype X\nact save\nbar\nbutton 2\nbar\nact save\nbutton 0\nbar\n" % T)
+        check(out[0].startswith("bar Not shown here: footnotes, comments, tracked changes") and out[1].startswith("bar hand2.docx loses what Write does not keep: footnotes") and "[buttons]" in out[1]
+              and out[3].startswith("bar Saved hand2.docx, without: footnotes"), "the window: what a .docx has that is not kept is said, asked about before saving over it (Cancel, then Save): %s" % [x[:50] for x in out])
+        t = run("open %s/hand2.docx\ntext\n" % T)
+        check(t[0] == "XPlain added", "the window: the file saved over after the question: %s" % t[:1])
+    # spelling: the checker a part, marks, the next wrong word, a suggestion taken, a word added
+    if os.path.exists(T + "/en.zsd"):
+        out = view("type This is a smal tezt with one wrng word.\nact spelling\nbar\nparts\nact file-start\nact next-misspelling\nstate\nact suggest\nbar\ntype 1\nstate\nact next-misspelling\nstate\nact add-word\nbar\nact next-misspelling\nstate\nact spelling\nparts\n",
+                   env={"WV_SPELL": ""})
+        check(out[0] == "bar Spelling is checked in English" and out[1].startswith("parts 1") and out[2].startswith("at 0 14 ") and "chosen" in out[2] and out[3].startswith('bar "smal": press  1 ')
+              and "small" in out[3], "the window: spelling on, the first wrong word chosen, what it could be: %s" % out[:4])
+        first = out[3].split("  1 ")[1].split("  2 ")[0] if "  1 " in out[3] else "?"
+        check(out[4].endswith('"This is a %s tezt with one wrng word."' % first) and "chosen" in out[5] and out[6] == 'bar "tezt" is in your own word list now' and out[7].startswith("at 0 %d " % (33 + len(first) - 4)) and out[-1].startswith("parts 0"),
+              "the window: a suggestion taken by its number, a word added to the user's list, the next wrong word after it; turned off, the part is given back: %s" % out[4:])
+    # keys at random: typing, every action, clicks, drags, the ruler, questions answered, files saved and opened
+    seeds = 6 * FUZZ
+    bad = 0
+    for sd in range(1, seeds + 1):
+        for pens in ((), ("pens",)):
+            shutil.copy(T + "/home/v.docx", T + "/keep.docx") if os.path.exists(T + "/home/v.docx") else None
+            r = view("fuzz %d 2500\nstate\n" % sd, *pens, env={"WV_SPELL": "1"} if sd % 2 else {})
+            if not r or not r[0].startswith("fuzz done") or " 0 outside" not in r[0]:
+                bad += 1
+                print("  seed %d %s: %s" % (sd, pens, r[:2]))
+    check(bad == 0, "the window: %d runs of 2500 keys, clicks and answers at random, with colours and with pens: no crash, the document in order, nothing drawn outside what was asked (%d failed)" % (2 * seeds, bad))
+
 print("write-host-test: %d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

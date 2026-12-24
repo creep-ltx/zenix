@@ -18,6 +18,9 @@
 #include <stdarg.h>
 
 #define ME "zenith-write"
+#ifndef FONT_DIR
+#define FONT_DIR "/usr/share/fonts/truetype/"
+#endif
 static const char USAGE[] = "usage: zenith-write [-v] [-at X Y] [-size W H] [FILE]\n       zenith-write -K\n";
 int wv_verbose;
 static int quit;
@@ -43,7 +46,7 @@ static int cur_after;                   /* the cursor at a line's end stands at 
 char wv_path[256];
 static char left_out[700];
 static int busy;
-static unsigned key_t, key_e, last_key;
+static unsigned key_at, key_e, last_key;
 static int zoom_mode = 0, zoom_pct = 100;       /* 0 the paper's width fitted, 1 the text's, 2 zoom_pct */
 static int ruler_on = 1, tools_on = -1, status_due = 1;
 static int words_n = -1;
@@ -137,7 +140,7 @@ const char *wv_face_path(int i)
 {
     static char p[80];
     if (i < 0 || i >= WFA_N || !face_file[i] || !face_ok[i]) i = (i & 1) && face_ok[WFA_SANS_B] && i != WFA_MONO_B ? WFA_SANS_B : i == WFA_MONO_B ? WFA_MONO : WFA_SANS;
-    snprintf(p, sizeof p, "/usr/share/fonts/truetype/%s.ttf", face_file[i]);
+    snprintf(p, sizeof p, FONT_DIR "%s.ttf", face_file[i]);
     return p;
 }
 /* a face read when a document first needs it (Go at the start: about 130 KB of file, kept only while it is read) */
@@ -147,7 +150,7 @@ static void face_load(int i)
     unsigned n;
     unsigned t0 = sys_hrtime();
     if (i < 0 || i >= WFA_N || !face_file[i] || face_ok[i]) return;
-    snprintf(p, sizeof p, "/usr/share/fonts/truetype/%s.ttf", face_file[i]);
+    snprintf(p, sizeof p, FONT_DIR "%s.ttf", face_file[i]);
     char *d = zslurp(p, 4u << 20, &n);
     face_ok[i] = d && !wf_load((const unsigned char *)d, n, &faces[i]) ? 1 : -1;
     free(d);
@@ -1022,7 +1025,7 @@ static unsigned serial_now(char **text, int *len)
     memset(&c, 0, sizeof c);
     c.size = sizeof c;
     if (text) { *text = 0; *len = 0; }
-    if (dpy_call(DPY_CLIP, CLIP_GET, (unsigned)&c, 0, 0) < 0) return 0;         /* (the chipset's server has none) */
+    if (dpy_call(DPY_CLIP, CLIP_GET, (unsigned)(unsigned long)&c, 0, 0) < 0) return 0;         /* (the chipset's server has none) */
     if (text && !strcmp(c.type, CLIP_TEXT) && c.len && (*text = malloc(c.len + 1))) {
         unsigned l;
         char tyy[16];
@@ -1098,6 +1101,7 @@ static const char *want_ext = ".zwrite";
 static void newdoc(struct wdoc *d, const char *p, struct wpos at)
 {
     wl_free(&L);
+    wv_obj_forget();                    /* (its pictures made for the screen) */
     wd_free(D);
     D = d;
     lay_attach();
@@ -1645,7 +1649,8 @@ static void act(int a)
         break;
     case A_BREAK: { char b = WD_BREAK; type_text(&b, 1); break; }
     case A_PAGE:
-        if (cur.o > 0 || sel_any()) newline();
+        if (sel_any()) { struct wpos x, y; sel_get(&x, &y); go(x, 0, 0); }      /* (before what is chosen; nothing is taken away) */
+        if (cur.o > 0) newline();
         f = D->pf[D->p[cur.p]->pf];
         f.flags ^= WP_PAGE;
         para_fmt(&f, WF_PAGE);
@@ -1775,7 +1780,7 @@ static int keyhook(struct dpyev *e)
     if (busy) return e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e);
-    key_t = sys_hrtime();
+    key_at = sys_hrtime();
     if (win->focus == bar) return 0;    /* (a question: its buttons) */
     const struct kbind *b = 0;
     if (k) {
@@ -1804,7 +1809,7 @@ static int keyhook(struct dpyev *e)
     if (wv_spell_key(c)) return 1;
     wantx = -1;
     type_text((const char *)e->ch, n);
-    key_e = sys_hrtime() - key_t;
+    key_e = sys_hrtime() - key_at;
     last_key = sys_ticks();
     show_title();
     return 1;
@@ -1911,6 +1916,20 @@ static void status(void)
     if (strcmp(t, stat_t)) { strcpy(stat_t, t); zt_settext(stat_l, stat_t); }
 }
 
+#ifdef WRITE_HOST                       /* tools/write-view-test.c runs the window on the PC, without a display */
+void wv_test_act(int a) { if (a > 0 && a < A_N) act(a); }
+void wv_test_type(const char *t, int n) { if (wv_spell_key((u8)t[0])) return; wantx = -1; type_text(t, n); }
+int wv_test_action(const char *name) { for (int i = 1; i < A_N; i++) if (!strcmp(actname[i], name)) return i; return 0; }
+const char *wv_test_name(int a) { return a > 0 && a < A_N ? actname[a] : "none"; }
+int wv_test_answer(const char *t) { if (!asking) return 0; snprintf(ask_buf, sizeof ask_buf, "%s", t); take_answer(); return 1; }
+struct zt_w *wv_test_view(void) { return view; }
+struct zt_w *wv_test_ruler(void) { return ruler; }
+void wv_test_open(const char *p) { open_file(p); }
+void wv_test_quit(void) { quit = 1; }
+void wv_test_menu(int m, int i) { on_menu(win, m, i); }
+int wv_test_changed(void) { return changed(); }
+#define main write_main
+#endif
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -1935,7 +1954,7 @@ int main(int argc, char **argv)
     if (K.bad[0]) dprintf(2, "%s: keys: %s\n", ME, K.bad);
     face_file_tried[WFA_SANS] = 1;
     face_load(WFA_SANS);
-    if (!face_ok[WFA_SANS]) { dprintf(2, "%s: /usr/share/fonts/truetype/go.ttf: %s\n", ME, zwhy("not there")); zt_end(); return 1; }
+    if (!face_ok[WFA_SANS]) { dprintf(2, "%s: " FONT_DIR "go.ttf: %s\n", ME, zwhy("not there")); zt_end(); return 1; }
     if (!(D = wd_new())) { dprintf(2, "%s: not enough memory\n", ME); zt_end(); return 1; }
     lay_attach();
     colours();
@@ -1983,12 +2002,12 @@ int main(int argc, char **argv)
         if (bar->flags & ZWF_HIDE) more_off();
         if (zt_step(more_pages || (words_n < 0 && sys_ticks() - words_at > 60) ? (more_pages ? 0 : 30) : 50) < 0) break;
         if (asking && win->focus != ask_f) answered();
-        if (key_t && wv_verbose) {
+        if (key_at && wv_verbose) {
             dpy_flush();
-            say("key to screen %u us%s%.0u", usec(sys_hrtime() - key_t), key_e ? " typed, the document and its lines " : "", key_e ? usec(key_e) : 0);
+            say("key to screen %u us%s%.0u", usec(sys_hrtime() - key_at), key_e ? " typed, the document and its lines " : "", key_e ? usec(key_e) : 0);
             key_e = 0;
         }
-        if (key_t) { key_t = 0; words_at = sys_ticks(); continue; }
+        if (key_at) { key_at = 0; words_at = sys_ticks(); continue; }
         if (D->paged < D->np) {         /* the rest of the pages, a slice at a time while nothing else is asked */
             unsigned s0 = sys_hrtime();
             while (D->paged < D->np && sys_hrtime() - s0 < 14180u) wl_paginate(&L, D->paged, 4);
@@ -2002,6 +2021,7 @@ int main(int argc, char **argv)
         }
     }
     zx_size_save(ME, win->w, win->h);
+    wv_obj_forget();
     say("closed");
     zt_end();
     return 0;
