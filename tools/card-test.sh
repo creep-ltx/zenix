@@ -30,7 +30,7 @@ CARD="graphics_card=picasso-ii+;graphics_card_memory=2048;window_width=800;windo
 
 build() {       # build DIR [make variables]
     rm -rf "$1"
-    make -s -j8 BUILD="$1" $2 "$1/zenix.adf" "$1/zenix.hdf" >"$1.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$1" $2 "$1/zenix.adf" "$1/zenix.hdf" >"$1.log" 2>&1 ||
         { echo "FAIL build $1:"; grep -v 'RWX permissions' "$1.log" | tail -15; exit 1; }
 }
 emu() {         # emu NAME BUILD [extra fsuae settings]: the script $OUT/NAME-script.txt, the serial log cleaned
@@ -314,7 +314,7 @@ EOS
 zenith_run() {
     local n=zenith L B=$OUT/build-zenith
     build "$B" "DIWV=0x38"
-    make -s -j8 BUILD="$B" DIWV=0x38 "$B/displayd-zenith.zx" "$B/ztgallery.zx" "$B/zenith.zx" >>"$B.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/displayd-zenith.zx" "$B/ztgallery.zx" "$B/zenith.zx" >>"$B.log" 2>&1 ||
         { echo "FAIL build zenith:"; tail -15 "$B.log"; pass=0; return; }
     tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; pass=0; return; }
     e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >/dev/null 2>&1 ||

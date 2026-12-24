@@ -54,6 +54,16 @@ LIBGCC  := $(shell $(TOOLPREFIX)gcc -mcpu=68060 -msoft-float -print-libgcc-file-
 # float-returning helpers differ, and the FPU C library carries those (libc/zenix/fltdi.c).
 FPU     ?=
 UFLOAT  := $(if $(FPU),-m68881 -fexcess-precision=standard -fno-jump-tables -frecord-gcc-switches,-msoft-float)
+# The switches above are compiler options, which make does not see change. tools/swcheck.py keeps them in
+# $(BUILD)/.switches: when DIWV, GFXDEPTH, CARDTEST, DIAG or UDIAG differ from the directory's, the objects that can
+# see the changed macro are deleted and so rebuilt (a test seeds its directory from the shared build and rebuilds a
+# handful); ZVNUM, ZVSTR, FPU and RELEASE are refused there: a build directory of its own.
+ifeq ($(filter clean,$(MAKECMDGOALS)),)
+SWERR := $(shell python3 tools/swcheck.py '$(BUILD)' 'DIWV=$(DIWV)' 'GFXDEPTH=$(GFXDEPTH)' 'CARDTEST=$(CARDTEST)' 'DIAG=$(DIAG)' 'UDIAG=$(UDIAG)' 'ZVNUM=$(ZVNUM)' 'ZVSTR=$(ZVSTR)' 'FPU=$(FPU)' 'RELEASE=$(RELEASE)')
+ifneq ($(SWERR),)
+$(error $(SWERR))
+endif
+endif
 
 KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/chips.o $(BUILD)/dbg.o $(BUILD)/card.o $(BUILD)/gfpu.o $(BUILD)/embed.o
 

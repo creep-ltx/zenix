@@ -82,7 +82,7 @@ sleep 8
 send cat /tmp/z1.log /tmp/z2.log /tmp/d2.log /tmp/z3.log /tmp/z4.log; cp /tmp/s0 /etc/zdesk/screen; echo ttf-end-$((40+2))\r
 wait ttf-end-42 30
 EOS
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 1500 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/f" >/dev/null 2>&1

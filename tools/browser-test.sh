@@ -38,7 +38,7 @@ B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 rm -f "$B/zenix.hdf"                    # (a fresh root: no settings, keyring or cookies from an earlier run)
 python3 -c 'import cryptography, PIL, numpy' 2>/dev/null || { echo "FAIL Python's cryptography, PIL or numpy is missing"; exit 1; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/zenith-web-js-part" "$B/zenith-web-js-fpu-part" \
     "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }

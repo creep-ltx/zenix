@@ -61,7 +61,7 @@ O=$OUT/old
 if [ ! -f "$O/build/zenix.hdf" ] || [ "$(cat "$O/commit" 2>/dev/null)" != "$(git rev-parse "$OLD")" ]; then
     rm -rf "$O"; mkdir -p "$O/src"
     git archive "$OLD" | tar -x -C "$O/src" || { echo "FAIL git archive $OLD"; exit 1; }
-    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$OLD") make -s -C "$O/src" BUILD="$O/build" -j8 \
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$OLD") make -s -C "$O/src" BUILD="$O/build" -j"${ZENIX_JOBS:-4}" \
         "$O/build/zenixboot" "$O/build/kernel.bin" "$O/build/zenix.hdf" "$O/build/pkg/list" >"$OUT/make-old.log" 2>&1 ||
         { tail "$OUT/make-old.log"; echo "FAIL the build of $OLD"; exit 1; }
     git rev-parse "$OLD" >"$O/commit"
@@ -339,7 +339,7 @@ part_z() {
     local n=z d=$OUT/z; rm -rf $d; mkdir -p $d/boot/S $d/boot/Zenix
     local VZ=$V0 BZ=$OUT/bz P Z=zenixfs/build/zenixfs-tool
     conf_files 8097
-    make -s -j8 BUILD=$BZ ZVNUM=$VZ all $BZ/kernel-zfs.bin $BZ/zenixboot $BZ/pkg/list >>"$OUT/make.log" 2>&1 || { R "FAIL z: build"; return; }
+    tools/seed-make.sh -s BUILD=$BZ ZVNUM=$VZ all $BZ/kernel-zfs.bin $BZ/zenixboot $BZ/pkg/list >>"$OUT/make.log" 2>&1 || { R "FAIL z: build"; return; }
     P=$(make -s BUILD=$BZ -f Makefile --eval 'pa:;@echo $(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)' pa 2>/dev/null)
     PKGDB=1 RAWIMG=1 tools/mkroot-zenixfs.sh $d/root.img $BZ "$P" 48 >/dev/null || { R "FAIL z: the root"; return; }
     $Z mkdir $d/root.img /etc/network
@@ -395,7 +395,7 @@ obuild() {      # DIR COMMIT VNUM TARGETS...: a build of an older commit, kept (
     if [ ! -f "$o/build/pkg/list" ] || [ "$(cat "$o/commit" 2>/dev/null)" != "$(git rev-parse "$c") $v" ]; then
         rm -rf "$o"; mkdir -p "$o/src"
         git archive "$c" | tar -x -C "$o/src" || return 1
-        SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$c") make -s -C "$o/src" BUILD="$o/build" ZVNUM=$v -j8 \
+        SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$c") make -s -C "$o/src" BUILD="$o/build" ZVNUM=$v -j"${ZENIX_JOBS:-4}" \
             "${@/#/$o/build/}" >"$o/make.log" 2>&1 || { tail "$o/make.log"; return 1; }
         echo "$(git rev-parse "$c") $v" >"$o/commit"
     fi

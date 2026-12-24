@@ -24,7 +24,7 @@ B=${OFF_BUILD:-$OUT/build}           # (OFF_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$OFF_BUILD" ] || trap 'rm -rf "$B"' EXIT
 PARTS=${OFF_PART:-rtg files filter chart small chip}
 [ -n "$OFF_BUILD" ] && rm -f "$B/zenix.hdf"
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" "$B/zenith-office-files" "$B/zenith-office-filt" "$B/zenith-office-chart" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }

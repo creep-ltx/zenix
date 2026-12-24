@@ -271,7 +271,7 @@ run_job() {
     [ "$j" = --cmd ] && { printf '%s\n' "${cmd[@]}"; return; }     # check_lists asks what a test would run
     mkdir -p "$RUN/$j" "$RUN/$j.tmp"
     case " $EMU " in *" $t "*)                 # its own copy of the images: a test writes to its disks
-        cp -a "$RUN/build" "$RUN/$j.build" || { echo "check: could not copy the build" >"$RUN/$j.log"; echo "1 0" >"$RUN/$j.res"; return; }
+        cp -a --reflink=auto "$RUN/build" "$RUN/$j.build" || { echo "check: could not copy the build" >"$RUN/$j.log"; echo "1 0" >"$RUN/$j.res"; return; }
         env=(ZENIX_BUILD="$RUN/$j.build")
         if [ "$MODE" = fast ]; then
             why=$(stock_reason "$t" "$@")
@@ -355,14 +355,19 @@ check_lists() {
 check_lists || { DONE=1; free_images; rmdir "$RUN" 2>/dev/null; exit 2; }
 if [ "$LISTS_ONLY" = 1 ]; then DONE=1; rmdir "$RUN" 2>/dev/null; echo "check: the lists are sound ($(echo $HOST | wc -w) host tests, $(echo $EMU | wc -w) emulator tests)"; exit 0; fi
 
+# ZENIX_JOBS: the one job limit of every build of the run (this one and the tests' own, tools/seed-make.sh); default 4.
+# Before 2026-12-24 this build had no -j (341 s against 81 s, audit SYS-04) and 54 test scripts a fixed -j8 each.
+export ZENIX_JOBS=${ZENIX_JOBS:-4}
+# one TEST key for every build of the run (the tests' own build directories too): the tree's build/sign-test
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}
 echo "check: building every image (log $RUN/build.log)"
-if ! make -s all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
+if ! make -s -j"$ZENIX_JOBS" all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
    ! make -s -C zenixfs build/zenixfs-tool >>"$RUN/build.log" 2>&1; then
     grep -v 'RWX permissions' "$RUN/build.log" | tail -20
     echo "check: build FAILED"; DONE=1; free_images; exit 1
 fi
 # a snapshot of it: every emulator test copies this one, so a build made in the tree meanwhile changes no test's images
-cp -a build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
+cp -a --reflink=auto build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
 
 if [ $MODE = fast ]; then echo "check: fast mode: the emulator tests in FS-UAE's warp mode, except the ones in STOCK"
 else echo "check: stock mode: every emulator test at stock speed"; fi

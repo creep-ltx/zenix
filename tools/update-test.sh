@@ -450,7 +450,7 @@ setup_sig() {
     # a release key made for this test only (never a real one), and a release build of zenixboot that trusts it
     openssl genpkey -algorithm ed25519 -out $k/rel.key 2>/dev/null && openssl pkey -in $k/rel.key -pubout -out $k/pub/zenix-release-test.pub 2>/dev/null ||
         { check $n "a release key for the test (openssl)" bad; return; }
-    make -s -j8 BUILD=$OUT/rel RELEASE=1 RELEASE_KEYS=$k/pub $OUT/rel/zenixboot >$d/make.log 2>&1 || { check $n "the release build of zenixboot" bad; return; }
+    tools/seed-make.sh -s BUILD=$OUT/rel RELEASE=1 RELEASE_KEYS=$k/pub $OUT/rel/zenixboot >$d/make.log 2>&1 || { check $n "the release build of zenixboot" bad; return; }
     local relid; relid=$(python3 tools/zsign.py keyid $k/pub/zenix-release-test.pub)
     python3 tools/mkzup.py bundle $d/rel.zup --channel testing --kernel $OUT/b2/kernel.bin $P zup base zenix-tests >/dev/null &&
         sign $d/rel.zup $k/rel.key || { check $n "a release bundle signed by the release key" bad; return; }

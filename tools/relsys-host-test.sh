@@ -26,7 +26,7 @@ copy() {                       # the tree as git sees it (the working copy's fil
 release() {                    # SRC BUILD ZVNUM EPOCH: one release build and its publication
     local s
     s=$(python3 tools/mkrepo.py nextsys "$R" test) || return 1
-    SOURCE_DATE_EPOCH=$4 make -s -C "$1" -j8 RELEASE=1 BUILD="$2" ZVNUM=$3 ZVSTR="$s" \
+    SOURCE_DATE_EPOCH=$4 make -s -C "$1" -j"${ZENIX_JOBS:-4}" RELEASE=1 BUILD="$2" ZVNUM=$3 ZVSTR="$s" \
         "$2/kernel.bin" "$2/kernel-zfs.bin" "$2/pkg/list" >"$2.make.log" 2>&1 || { tail -20 "$2.make.log"; return 1; }
     python3 tools/mkrepo.py add "$R" test "$2" --key "$KEY" --date $(( $3 / 100 )) >"$2.add.log" 2>&1 ||
         { cat "$2.add.log"; return 1; }

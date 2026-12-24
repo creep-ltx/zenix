@@ -25,7 +25,7 @@ B=$OUT/build
 trap 'rm -rf "$B"' EXIT
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 # the moves a record of DX counts makes, one frame each (tools/mouse-host-test.c's arithmetic, kernel/pointer.h):
 # "expect P0 THR MULT GAIN LIM D..." -> the places, in units, after each
