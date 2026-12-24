@@ -215,7 +215,7 @@ pointers.
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the
   root is mounted; the working directory's own text too; -ENAMETOOLONG beyond, never cut; also where a link's target
   plus the rest of a path would be longer, DESIGN D26; architecture.md section 7, "Paths"), names in a folder of at most
-  63 bytes (`udirent`: FFS and PFS3 list a longer one by its start and a number, which opens it), a mount point of at
+  63 bytes (`udirent`: a longer one - on a volume written elsewhere - is listed by its start, `~` and a number, and that name opens, renames and removes it: ext2 and ZenixFS by the inode number in hexadecimal since audit 2026-12-24 FS-08, FFS, PFS3 and ISO 9660 as said below; no name over 63 bytes can be made), a mount point of at
   most 47,
   40 symbolic links followed in one path once anything but the root is mounted (and always by `chdir`, `mount` and
   `realpath`; -ELOOP beyond; with only the root mounted the server's own rule: 8 nested), link targets of at most 255

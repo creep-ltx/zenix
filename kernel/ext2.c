@@ -737,6 +737,40 @@ static int dirent_bad(const u8 *e, u32 left)
            (ino && ino < first_ino && ino != 2);
 }
 
+/* Audit 2026-12-24 FS-08: a name of more than 63 bytes (a volume written elsewhere) does not fit a listing's entry.
+ * It was listed cut to 63 bytes, a name nothing could open or remove. It is listed as its start, '~' and its inode
+ * number in hexadecimal (as the FFS, PFS3 and ISO 9660 servers do), and that name finds it: in a path, to remove it,
+ * to rename it. The start ends at a whole UTF-8 character. OUT has 64 bytes; returns the length */
+static u32 long_alias(const u8 *e, char *out)
+{
+    u32 ino = rd32(e), nh = 1, pre, i;
+    while (nh < 8 && ino >> (4 * nh))
+        nh++;
+    pre = 62 - nh;
+    while (pre && (e[8 + pre] & 0xC0) == 0x80)
+        pre--;
+    memcpy(out, e + 8, pre);
+    out[pre++] = '~';
+    for (i = nh; i-- > 0;)
+        out[pre++] = "0123456789abcdef"[(ino >> (4 * i)) & 15];
+    out[pre] = 0;
+    return pre;
+}
+/* is the entry at e (checked, in use) called name? By its own name, or - a name over 63 bytes - as it is listed */
+static int ent_is(const u8 *e, const char *name, u32 len)
+{
+    u32 nl = e[6];
+    char a[64];
+    if (nl > 63) {
+        if (len != nl && (len > 63 || long_alias(e, a) != len || memcmp_(a, name, len)))
+            return 0;
+        if (len != nl)
+            return 1;
+    } else if (nl != len)
+        return 0;
+    return !memcmp_(e + 8, name, len);
+}
+
 /* next live directory entry at/after byte offset *cookie, parsed in place in
  * the cache (one block lookup per call, not per field); returns 1, 0 at the
  * end, -5 on a damaged directory */
@@ -769,9 +803,11 @@ int ext2_readdir(const struct inode *dir, u32 *cookie, struct udirent *out)
             continue;
         u32 nl = e[6];
         if (nl > sizeof out->name - 1)
-            nl = sizeof out->name - 1;
-        memcpy(out->name, e + 8, nl);
-        out->name[nl] = 0;
+            long_alias(e, out->name);           /* (FS-08) */
+        else {
+            memcpy(out->name, e + 8, nl);
+            out->name[nl] = 0;
+        }
         out->ino = ino;
         out->type = (f_incompat & INCOMPAT_FILETYPE) ? e[7] : 0;
         *cookie = off;
@@ -794,14 +830,9 @@ int ext2_lookup(const struct inode *dir, const char *name, u32 len, u32 *ino)
             if (dirent_bad(p + o, bsize - o))
                 return damaged("directory entry in inode", dir->ino);
             u32 rl = rd16(p + o + 4);
-            if (p[o + 6] == len && rd32(p + o) != 0) {
-                u32 i = 0;
-                while (i < len && p[o + 8 + i] == (u8)name[i])
-                    i++;
-                if (i == len) {
-                    *ino = rd32(p + o);
-                    return 0;
-                }
+            if (rd32(p + o) != 0 && ent_is(p + o, name, len)) {
+                *ino = rd32(p + o);
+                return 0;
             }
             o += rl;
         }
@@ -1520,8 +1551,8 @@ static int dir_change(struct inode *dir, const char *name, u32 len, u32 *ino_out
         for (u32 o = 0; o + 8 <= bsize;) {
             if (dirent_bad(dbuf + o, bsize - o))
                 return damaged("directory entry in inode", dir->ino);
-            u32 eino = rd32(dbuf + o), rl = rd16(dbuf + o + 4), nl = dbuf[o + 6];
-            if (eino && nl == len && !memcmp_(dbuf + o + 8, name, len)) {
+            u32 eino = rd32(dbuf + o), rl = rd16(dbuf + o + 4);
+            if (eino && ent_is(dbuf + o, name, len)) {
                 *ino_out = eino;
                 if (newino) {
                     wr32(dbuf + o, newino);

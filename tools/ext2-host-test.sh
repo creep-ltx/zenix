@@ -313,6 +313,26 @@ fsd $T/w-plain.img $T/ra.txt $T/out
 [ "$(grep -c '^lsat -> 1 ' $T/out)" = 2 ] && [ "$(grep -c '^lsat -> -22' $T/out)" = 2 ] && ! grep -q damaged $T/out && grep -q '^ls -> .* n400' $T/out &&
     check "FS-09: readdir at a place inside an entry is -EINVAL (no damage said, the volume stays writable), at an entry's start it reads" ok || { check "FS-09: readdir at a place inside an entry" bad; cut -c1-200 $T/out; }
 
+# ---- audit 2026-12-24 FS-08: names of more than 63 bytes (a volume written on a PC) ----
+# They were listed cut to 63 bytes: a name that opened nothing, so rm -r of their directory could not finish. Now
+# listed as START~INODE (hexadecimal), and that name opens, renames and removes them
+L1=a-very-long-file-name-of-seventy-two-bytes-0123456789-0123456789-0123456.txt
+L2=$(printf 'r\303\244ksm\303\266rg\303\245s-%.0s' 1 2 3 4 5 6)and-more        # UTF-8: the cut may not split a character
+mkdir -p $T/ln/dir/$L2; echo long-one > $T/ln/dir/$L1; echo inner > $T/ln/dir/$L2/inner; echo short > $T/ln/dir/short
+rm -f $T/ln.img; mke2fs -q -F -t ext2 -b 1024 -d $T/ln $T/ln.img 4M || exit 1
+i1=$(printf '%x' $(debugfs -R "stat /dir/$L1" $T/ln.img 2>/dev/null | sed -n 's/^Inode: \([0-9]*\).*/\1/p'))
+i2=$(printf '%x' $(debugfs -R "stat /dir/$L2" $T/ln.img 2>/dev/null | sed -n 's/^Inode: \([0-9]*\).*/\1/p'))
+A1="${L1:0:$((62 - ${#i1}))}~$i1"
+A2=$(python3 -c "import sys; b = sys.argv[1].encode()[:62 - len(sys.argv[2])]; print(b.decode(errors='ignore') + '~' + sys.argv[2])" "$L2" $i2)
+printf 'mount\nls /dir\nopen /dir/%s r\nread %%1 0 20\nstat /dir/%s\nopen /dir/%s r\nopen /dir/%s/inner r\nread %%3 0 20\nrename /dir/%s /dir/renamed\nunlink /dir/%s/inner\nrmdir /dir/%s\nunlink /dir/%s\nunlink /dir/renamed\nls /dir\nunlink /dir/short\nrmdir /dir\nquit\n' \
+    "$A1" "$A1" "$L1" "$A2" "$A1" "$A2" "$A2" "$A1" > $T/ln.txt
+fsd $T/ln.img $T/ln.txt $T/out
+grep -q "^ls -> .* $A1 " $T/out && grep -q "^ls -> .* $A2 " $T/out && grep -q '^read -> 9 long-one' $T/out && grep -q '^read -> 6 inner' $T/out &&
+    [ "$(grep -c '^open -> [0-9]' $T/out)" = 3 ] && grep -q '^rename -> 0' $T/out && [ "$(grep -c '^unlink -> 0' $T/out)" = 3 ] && grep -q '^unlink -> -2' $T/out &&
+    [ "$(grep -c '^rmdir -> 0' $T/out)" = 2 ] && grep -q '^ls -> \. \.\. short (' $T/out && clean $T/ln.img &&
+    check "FS-08: names of 72 and 96 bytes are listed as START~INODE (whole UTF-8 characters); that name and the full name open them; rename, rm and rmdir work; e2fsck clean" ok ||
+    { check "FS-08: names over 63 bytes" bad; cat $T/out; echo "$A1 $A2"; }
+
 # ---- C1: removing fast symlinks frees nothing ----
 cp $T/rev0.img $T/sym.img
 free0=$(dumpe2fs -h $T/sym.img 2>/dev/null | awk '/^Free blocks/ {print $3}')

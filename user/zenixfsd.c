@@ -59,6 +59,47 @@ static int stoplinks;
 static const char *lk_path;
 static uint32_t lk_s, lk_e, lk_ino;
 
+/* Audit 2026-12-24 FS-08: a name of more than 63 bytes (put there by zenixfs-tool on a PC) does not fit a listing's
+ * entry. It was not listed at all, so its directory could never be emptied. It is listed as its start, '~' and its
+ * inode number in hexadecimal (as ext2, FFS, PFS3 and ISO 9660 list theirs), and that name finds it. The start ends
+ * at a whole UTF-8 character. OUT has 64 bytes; returns the length */
+static int long_alias(const char *nm, uint32_t ino, char *out)
+{
+    int nh = 1, pre;
+    while (nh < 8 && ino >> (4 * nh)) nh++;
+    pre = 62 - nh;
+    while (pre && ((unsigned char)nm[pre] & 0xC0) == 0x80) pre--;
+    memcpy(out, nm, (u32)pre);
+    out[pre++] = '~';
+    for (int i = nh; i-- > 0;) out[pre++] = "0123456789abcdef"[(ino >> (4 * i)) & 15];
+    out[pre] = 0;
+    return pre;
+}
+/* zenixfs_lookup, and when no entry is called *NAME but one is listed so (above): that entry, and *NAME / *LEN become
+ * its own name (in SLOT's buffer, for the request's later calls) */
+static char longname[2][ZENIXFS_NAME_MAX + 1];
+static __attribute__((noinline)) int lookup(uint32_t dir, const char **name, int *len, int slot, uint32_t *ino)
+{
+    int r = zenixfs_lookup(fs, dir, *name, *len, ino), t = *len;
+    uint32_t key = 0, sh = 0, i;
+    if (r != -ENOENT || t > 63) return r;
+    while (t && (*name)[t - 1] != '~' && sh < 32) {
+        unsigned ch = (unsigned char)(*name)[--t], v = ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= '0' && ch <= '9' ? ch - '0' : 99;
+        if (v > 15) return r;
+        key |= v << sh; sh += 4;
+    }
+    if (t < 2 || !sh || (*name)[t - 1] != '~') return r;
+    uint64_t cookie = 0;
+    uint8_t type;
+    char a[64], *nm = longname[slot];
+    while (zenixfs_readdir(fs, dir, &cookie, nm, &i, &type) > 0)
+        if (i == key && strlen(nm) > 63 && long_alias(nm, i, a) == *len && !memcmp(a, *name, (u32)*len)) {
+            *name = nm; *len = (int)strlen(nm); *ino = i;
+            return 0;
+        }
+    return r;
+}
+
 static int namei(uint32_t cwd, const char *path, int follow_last, int depth, uint32_t *out)
 {
     uint32_t cur = path[0] == '/' ? ROOT : cwd;
@@ -79,7 +120,9 @@ static int namei(uint32_t cwd, const char *path, int follow_last, int depth, uin
         if (!access_ok(&dn, FSP_X)) return -EACCES;
         uint32_t ino;
         if (e - p > 255) return -ENAMETOOLONG;
-        if ((r = zenixfs_lookup(fs, cur, p, (int)(e - p), &ino))) return r;
+        const char *cn = p;
+        int cl = (int)(e - p);
+        if ((r = lookup(cur, &cn, &cl, 0, &ino))) return r;
         struct zenixfs_inode in;
         if ((r = zenixfs_getattr(fs, ino, &in))) return r;
         if (is_lnk(&in) && (!last || follow_last)) {
@@ -122,6 +165,9 @@ static int parent(uint32_t cwd, const char *path, uint32_t *dir, const char **na
     *len = n - s;
     int r = namei(cwd, dpath, 1, 0, dir);
     if (r == -FS_LINKED) lk_path = path;              /* dpath is a copy of PATH's start: the same offsets */
+    static int slot;                                  /* (a rename has two names) */
+    uint32_t t;
+    if (!r) lookup(*dir, name, len, slot ^= 1, &t);   /* FS-08: the name a long one is listed by is that entry */
     return r;
 }
 
@@ -150,7 +196,7 @@ static void fill_stat(uint32_t ino, const struct zenixfs_inode *in, struct ustat
     st->mtime = (u32)in->mtime; st->uid = in->uid; st->gid = in->gid; st->links = in->nlink;
 }
 
-/* DESIGN D49: FS_READDIRS, FS_READDIR's records in a batch (names over 63 bytes left out, as there), each with
+/* DESIGN D49: FS_READDIRS, FS_READDIR's records in a batch (names over 63 bytes as there: FS-08), each with
  * FS_LSTAT's answer for its name when the caller may search the directory; none for "." and ".." (their lstat is the
  * path's text, D26) */
 static __attribute__((noinline)) int readdirs(struct umsg *m)
@@ -167,7 +213,7 @@ static __attribute__((noinline)) int readdirs(struct umsg *m)
     for (;;) {
         at = cookie;
         if ((r = zenixfs_readdir(fs, m->a[0], &cookie, nm, &ino, &type)) <= 0) break;
-        if (strlen(nm) > 63) continue;              /* longer names (from other systems' volumes) do not fit a record */
+        if (strlen(nm) > 63) long_alias(nm, ino, nm);   /* (FS-08: by its start and number) */
         if (!nm[0]) continue;                       /* an empty name (damage) is never listed */
         if (used && (m->kflags & UMSG_CANCEL)) { cookie = at; break; }   /* a killed client: what is written */
         struct udirx *e = udirx_put((char *)m->a[2], q->size, &used, nm, ino, udirx_type((unsigned)type << 12), (u32)cookie);
@@ -316,11 +362,10 @@ static int handle1(struct umsg *m)
             r = zenixfs_readdir(fs, m->a[0], &cookie, nm, &ino, &type);
             if (r < 0) return r;
             if (r == 0) break;
-            if (strlen(nm) < sizeof ud->name) {         /* longer names (from other systems' volumes) do not fit a udirent */
-                ud->ino = ino; ud->type = udirx_type((unsigned)type << 12);   /* the library's DT_ numbers as ext2's (D49 review) */
-                strcpy(ud->name, nm);
-                break;
-            }
+            if (strlen(nm) >= sizeof ud->name) long_alias(nm, ino, nm);   /* (FS-08: by its start and number) */
+            ud->ino = ino; ud->type = udirx_type((unsigned)type << 12);   /* the library's DT_ numbers as ext2's (D49 review) */
+            strcpy(ud->name, nm);
+            break;
         }
         *(u32 *)m->a[3] = (u32)cookie;
         return r;
