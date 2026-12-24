@@ -158,7 +158,7 @@ void prio_recalc(struct proc *p)
 }
 
 /* the base priority (nice) of p; its effective level follows, keeping a boost it has while serving */
-int proc_renice(struct proc *p, int nice)
+KCOLD int proc_renice(struct proc *p, int nice)
 {
     if (nice < NICE_MIN)
         nice = NICE_MIN;
@@ -1553,7 +1553,7 @@ int proc_wait(int pid, int flags)
 /* Free zombies nobody will wait for: the parent is gone or is itself a zombie (it can never wait). Called by the idle
  * loop, by every process exit (for its own children) and before a spawn looks for a free slot, so a busy machine that
  * never idles does not fill its process table with them. A process never frees itself (it runs on its kernel stack). */
-void proc_reap_orphans(void)
+KCOLD void proc_reap_orphans(void)
 {
     for (int pass = 0; pass < 2; pass++)            /* a second pass for the children of zombies freed in the first */
         for (int i = 1; i < nproc; i++) {

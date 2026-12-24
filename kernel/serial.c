@@ -160,7 +160,7 @@ void serial_putc(char c)
     put_or_drop((u8)c);
 }
 
-void serial_flush(void)
+KCOLD void serial_flush(void)
 {
     while (serial_tx_pending())
         serial_tx_drain();
@@ -307,7 +307,7 @@ void serial_work(void)
 }
 
 /* /dev/ttyS0 (DESIGN D12) */
-long serdev_open(void)
+KCOLD long serdev_open(void)
 {
     if (serdev)
         return -EBUSY;

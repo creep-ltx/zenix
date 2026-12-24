@@ -490,7 +490,7 @@ void mem_free(void *p)
     free_blk(r, b);
 }
 
-void mem_set_owner(void *p, u32 owner)
+KCOLD void mem_set_owner(void *p, u32 owner)
 {
     struct mblk *b = (struct mblk *)p - 1;
     struct range *r = range_of((u32)b);

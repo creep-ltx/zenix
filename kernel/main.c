@@ -134,7 +134,7 @@ void panic(const char *why)
 
 /* any exception without its own handler; register block protocol as in
  * start.S. M0: report and stop. */
-void exc_c(u32 *rb)
+KCOLD void exc_c(u32 *rb)
 {
     u8 *frame = (u8 *)rb + 60;
     u16 sr = *(u16 *)frame;
@@ -237,7 +237,7 @@ void irq1_c(u32 fv)
  * interrupt only takes note, audit B4). */
 static volatile u8 irq_other_seen;      /* bit v - 24 */
 
-void irq_other_c(u32 fv)
+KCOLD void irq_other_c(u32 fv)
 {
     u32 vec = (fv & 0xFFF) >> 2;
     if (vec < 24 || vec > 31)
