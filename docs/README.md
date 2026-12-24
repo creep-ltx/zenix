@@ -236,9 +236,26 @@ also when it is killed, and the serial tap removes its port's link. A job starts
 `ZENIX_MIN_TMP_MB` (default 2048) MB free; else check.sh waits up to 5 minutes, saying why, and then marks the job
 "not started" (a FAIL in the table, with the reason) rather than letting it fail on "No space left".
 
+**The build under the tests** (2026-12-24, the audit's SYS-01, -02, -04, -05, -06, -12). Every compile goes through
+`tools/depcc.sh`, which has the compiler write each object's real headers beside it (`OBJECT.dep`, the build
+directory written as `$(BUILD)`); the Makefile includes them, so a changed header rebuilds every object that read
+it. The switches that are compiler options (`DIWV`, `GFXDEPTH`, `CARDTEST`, `DIAG`, `UDIAG`) are recorded in
+`BUILD/.switches` (`tools/swcheck.py`): a build directory used with another value has the objects that can see the
+changed macro rebuilt; `ZVNUM`, `ZVSTR`, `FPU` and `RELEASE` still need a directory of their own, and are refused
+with one line otherwise. A test that needs its own build (most of them `DIWV=0x38`, for the screenshots) calls
+`tools/seed-make.sh` in place of `make -jN`: its directory starts as a copy of the build check.sh gave the job
+(`ZENIX_BUILD`), and a handful of objects are compiled instead of the whole system. `ZENIX_JOBS` (default 4) is the
+one job limit of check.sh's build and of every test's. `ZSIGN_TEST_DIR` (check.sh: the tree's `build/sign-test`) is
+the one TEST key of a run; a build by hand keeps its key in its own directory (`BUILD/sign-test`).
+`tools/check.sh --check-lists` (run by docs-check) checks the lists themselves: every name has its script (asked of
+the same table that runs it), and every `tools/*-test.sh` is in a list or in `NOTRUN` with its reason. A line
+starting with `SKIP` is counted: a test that skipped itself is a SKIP in the table, never a PASS, and the last line
+says how many passed, were skipped and failed.
+
 | Test | What it checks |
 |---|---|
 | docs-check | the documentation rules above |
+| build-host-test | the build system itself, nothing compiled (`make -n` on the finished build): every object has its dependency file; a change of each of 14 headers (kernel/errno.h, usys.h, libz.h, zt.h, one of each imported library ...) rebuilds every object that read it; `tools/mklib.py` runs once for its five files; `tools/swcheck.py` (a changed DIWV or UDIAG deletes exactly the objects that can see the macro, FPU and ZVNUM are refused) and `tools/depcc.sh` on made-up files |
 | ext2-host-test, disk-host-test | the ext2 server, `fsck.ext2`, `mkfs.ext2`, `fdisk` and `diskd` built for the PC, against image files and `e2fsck`, with a fuzz loop; the clean mark (DESIGN D17): a workload cut after each block write never leaves something on a volume that says clean, every block write comes after the mark, `fsck.ext2 -y` repairs each cut in one run and finishes a repair that was itself cut |
 | relsys-host-test | D86: two full release builds (the release script's way: a new ZVNUM, ZVSTR from `mkrepo.py nextsys`), the second with one app's file changed and a later commit in the same month, published to a test channel: only that app's package changes, the system keeps its number and string |
 | zup-host-test | the updates (DESIGN D15) on the PC: the packages and the bundle of the build (`tools/mkzup.py`), every kind of damaged bundle refused; `zup` built for the PC: refusals before any change, a power cut before each change, the three-way compare of config files, the way back; `zup` on the real ext2 server with a power cut after each block write (at worst leaks, `tools/e2safe.py`; each repaired by one `fsck.ext2 -y`) |
