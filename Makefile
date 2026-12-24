@@ -963,6 +963,9 @@ $(BUILD)/zx-pdfdraw.no: display/ztools/pdfdraw.c $(PDFH) user/libz.h | $(BUILD)
 $(BUILD)/zx-pdfrast.no: display/ztools/pdfrast.c $(PDFH) user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
 $(BUILD)/zx-pdf.no: $(PDFH) display/imgload.h
+# its stack 24 KB (audit 2026-12-24, desktop-03): forms inside forms and objects found through objects are held to
+# counted depths (tools/stack-limits.txt) that sum to 15 KB under a painted page; the default 16 KB left no margin
+STACK_zenith-pdf := 24576
 $(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
 	$(ZLLINK)
 # a test program only (tools/png68k-test.sh): the PNG's time on the 68020, zdefl's levels against batch 1's tdefl
