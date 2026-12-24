@@ -613,10 +613,15 @@ def test_fuzz(rounds):
             per[kind][2] += 1
         if rd and not rd % 100:
             print(f"fuzz: {rd} rounds, {crashes} crashes, {hangs} hangs, {refused} refused, {errors} answered EIO", flush=True)
-        if not rd % 50 and os.getloadavg()[0] > 16:
-            print("load above 16: stopping the fuzz run early", flush=True)
-            break
+        if not rd % 50:                                    # audit 2026-12-24 FS-02: a busy PC is waited for; the run
+            waited = 0                                     # used to stop here after one volume, and still pass
+            while os.getloadavg()[0] > 16:
+                if not waited % 300:
+                    print(f"fuzz: load above 16 at round {rd}: waiting", flush=True)
+                time.sleep(10)
+                waited += 10
     print(f"fuzz: {done} rounds: {refused} refused at mount, {errors} answered EIO, {ran} neither; per kind (refused, EIO, neither): {per}; slowest {slowest[0]:.1f} s (round {slowest[1]}, kind {slowest[2]}, FAT{slowest[3]})", flush=True)
+    check(f"fuzz: every one of the {rounds} rounds ran ({done})", done == rounds)
     check(f"fuzz: {done} damaged volumes, no crash", crashes == 0, first)
     check("fuzz: no hang", hangs == 0, first)
     check(f"fuzz: the damage reached the walks ({errors} volumes answered EIO after mounting)", errors >= done // 6)
