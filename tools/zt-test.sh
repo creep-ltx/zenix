@@ -251,8 +251,13 @@ setline @ztgallery row-spacing 0
 theme slate
 sleep 50
 dump /root/zt/k-slate.raw
+setline button-style picture
+theme slate
+theme daylight
 setline title-align left
 setline gadgets left
+theme daylight
+theme slate
 theme daylight
 setline title-align theme
 setline gadgets theme
@@ -551,11 +556,23 @@ check(len(tg) >= 2 and tg[0][0] == 1 and tg[-1][0] == 0 and all(a >= 128 for a i
       all(b < 128 and b == a - 128 for a, b in zip(tg[0][1:], tg[-1][1:])),
       'look: "title-align left" and "gadgets left": Daylight\'s title at the left, its gadgets as far from the left '
       'edge as they were from the right (%s)' % (tg[:1] + tg[-1:]))
-sl, dl = th.get('slate'), th.get('daylight')
+sg = re.findall(r'ztgallery: theme slate 0 \(Slate, \d+ parts found\) centre (\d) gadgets (\d+) (\d+) (\d+)',
+                open(sys.argv[1], errors='replace').read())
+check(len(sg) >= 3 and tg and [int(x) for x in sg[-1]] == tg[0],
+      'look: ... and only under Daylight, where they were chosen: Slate keeps its own places (%s)' % sg[-1:])
+# the parts the kit did not find, by name, at each switch (a style's parts are drawn from the colours: not looked for)
+ms_ = {}
+for m in re.finditer(r'ztgallery: missing (\w+):([^\r\n]*)', open(sys.argv[1], errors='replace').read()):
+    ms_.setdefault(m.group(1), []).append(set(m.group(2).split()))
+own = [s - ms_['daylight'][0] for s in ms_.get('slate', [])] if ms_.get('daylight') else []
+check(own and own[0] and all(p.startswith('button-') for p in own[0]),
+      'look: Slate\'s own "button-style flat" counts: only its buttons are drawn without their pictures (%s)' %
+      ' '.join(sorted(own[0]) if own else '?'))
+sl, dl = th.get('slate'), th.get('daylight')    # (Slate's last: under the user's "button-style picture")
 ts = near(out + '/k-slate.raw', 0x26313B) + near(out + '/k-slate.raw', 0x535E67)   # (the bands' ends: active, inactive)
 check(sl and dl and sl[0] == 0 and sl[1] == 'Slate' and sl[2] == dl[2] and ts > 200,
-      'look: the sample theme Slate (over Daylight, its own title bands and borders) has all of Daylight\'s parts and '
-      'its dark title bars (%s %s, %d pixels)' % (sl, dl, ts))
+      'look: the sample theme Slate (over Daylight, its own title bands and borders) has all of Daylight\'s parts '
+      '(its buttons\' too, with "button-style picture") and its dark title bars (%s %s, %d pixels)' % (sl, dl, ts))
 ms = st.get('mine')
 check(ms and ms[4] == 5 and ms[0] == 0, 'look: a theme\'s own look line ("scrollbar-style thin") is its default, the user\'s '
       'lines still win (button-style picture) (%s)' % (ms and ms[:5]))
