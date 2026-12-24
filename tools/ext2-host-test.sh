@@ -481,6 +481,12 @@ for kind in rev0 plain plain4k; do
     repair $T/f.img && check "fsck.ext2 -y repairs it, host e2fsck agrees ($kind)" ok || { check "fsck.ext2 -y repairs it ($kind)" bad; cat $T/e2fsck.log | head; }
     debugfs -R "cat /bin/ls" $T/f.img 2>/dev/null | cmp -s - $T/bad/bin/ls && check "the file whose bitmap bit was lost is kept ($kind)" ok || check "the file whose bitmap bit was lost is kept ($kind)" bad
 done
+# a volume with the resize inode's block and no reserved group-table blocks (mke2fs -b 4096 on 12 MB): fsck.ext2 called
+# that a damaged resize inode, so it repaired nothing on such a volume (found by tools/ext2-cut-test.py, 2026-12-24)
+rm -f $T/rs.img; mke2fs -q -F -t ext2 -b 4096 -N 256 -d $T/bad/home $T/rs.img 12M
+HOSTDISK=$T/rs.img $T/fsck hd0 > $T/fsck.log 2>&1 && grep -q "fsck.ext2: clean" $T/fsck.log && check "fsck.ext2: a fresh 12 MB volume of 4 KB blocks (resize inode, no reserved blocks) is clean" ok || { check "fsck.ext2: a fresh 12 MB volume of 4 KB blocks is clean" bad; tail -5 $T/fsck.log; }
+debugfs -w -R "sif readme.txt links_count 3" $T/rs.img >/dev/null 2>&1
+repair $T/rs.img && check "fsck.ext2 -y repairs a link count on it, host e2fsck agrees" ok || { check "fsck.ext2 -y on the 12 MB volume of 4 KB blocks" bad; tail -5 $T/fsck0.log; }
 # a crash while an unlinked file was open (from the C5 test above)
 repair $T/open2.img && check "fsck.ext2 -y reclaims the inode of an unlinked open file after a crash" ok || check "fsck.ext2 reclaims an unlinked open file" bad
 # more than 255 links (300 subdirectories)

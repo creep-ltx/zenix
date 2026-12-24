@@ -299,8 +299,8 @@ static int check_resize(u8 *in)
     static u8 dind[4096], rb[4096];
     u32 per = bsize / 4, d = L32(in + 40 + 13 * 4), bad = 0;
     for (int i = 0; i < 15; i++) if (i != 13 && L32(in + 40 + i * 4)) bad = 1;
-    if (!rsv_gdt) { if (d) bad = 1; }
-    else if (!d) bad = 1;
+    if (!d) { if (rsv_gdt) bad = 1; }    /* (a small volume has the block and no reserved blocks: mke2fs -b 4096 on
+                                          * 12 MB. fsck.ext2 called that damage and repaired nothing on such a volume) */
     else {
         walk_cb = claim; walk_ino = 7;
         if (!claim(d, 1, 7)) return 0;
