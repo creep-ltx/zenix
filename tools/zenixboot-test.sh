@@ -17,7 +17,7 @@
 #                runs zenixboot; Zenix's `reboot` goes through the menu again, and the second boot must show the first
 #                as the previous one (`dmesg -p`): the menu takes the whole klog area, so the free-memory header exec
 #                writes after an allocation never lands in a log slot (D15 step 0)
-#   errors       A1200 3.1, a Startup-Sequence that runs zenixboot five times: a missing kernel, two bad RAM disks
+#   errors       A1200 3.1, a Startup-Sequence that runs zenixboot six times: a missing kernel, a damaged one, two bad RAM disks
 #                (each an error, back to AmigaOS), CHECK (loads, checks, returns), then RAM=ramdisk (Zenix with its
 #                root in RAM); the last two with RTG (DESIGN D43), which finds no Picasso96 there, says so and goes on
 #   dcache       A1200 3.1 with a 68060 and 64 MB of 32-bit fast RAM (DESIGN D37): zenixboot DCACHE=maybe is refused,
@@ -45,13 +45,22 @@ has() { grep -aq -- "$2" "$OUT/$1.log" && echo ok || echo bad; }
 cat >"$OUT/errors-ss" <<'EOF'
 FailAt 21
 SYS:zenixboot nosuchkernel
+SYS:zenixboot badsum
 SYS:zenixboot RAM=S/Startup-Sequence
 SYS:zenixboot RAM=zenixboot
 SYS:zenixboot CHECK RTG
 SYS:zenixboot RAM=ramdisk RTG
 EOF
+# (audit 2026-12-24 DRV-18) a kernel with one byte of its relocation table changed: its header is right, its sum not
+python3 - "$B/kernel.bin" "$OUT/badsum" <<'PY' || { echo "FAIL the damaged kernel"; exit 1; }
+import struct, sys
+d = bytearray(open(sys.argv[1], "rb").read())
+assert d[-8:-4] == b"ZSUM", "kernel.bin does not end with its sum (tools/mkzexe.py --delta)"
+d[struct.unpack(">I", d[20:24])[0] + 9] ^= 0x10
+open(sys.argv[2], "wb").write(d)
+PY
 python3 tools/mkffs.py "$OUT/errors-ffs.img" 16632K ZenixBoot "$OUT/errors-ss=S/Startup-Sequence" \
-    "$B/zenixboot=zenixboot" "$B/kernel.bin=zenix" "$B/root-ram.img=ramdisk" >/dev/null || { echo "FAIL mkffs"; exit 1; }
+    "$B/zenixboot=zenixboot" "$B/kernel.bin=zenix" "$B/root-ram.img=ramdisk" "$OUT/badsum=badsum" >/dev/null || { echo "FAIL mkffs"; exit 1; }
 python3 tools/mkrdb-multi.py "$OUT/errors.hdf" "$OUT/errors-ffs.img:ffs:ZB0:boot" >/dev/null || { echo "FAIL mkrdb"; exit 1; }
 if command -v xdftool >/dev/null; then       # a second opinion on the FFS writer where amitools is installed (dev only)
     xdftool "$B/zenix-boot.hdf" open part=ZB0 + read zenix "$OUT/zenix.back" >/dev/null 2>&1 && cmp -s "$OUT/zenix.back" "$B/kernel.bin" \
@@ -154,6 +163,7 @@ for s in $SETUPS; do
     errors)
         conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/errors.hdf"; run $s 150 tools/tests/zenixboot-test.txt
         check "$s: a missing kernel is an AmigaOS error, back to the shell" "$(has $s 'zenixboot: nosuchkernel: AmigaOS error 205')"
+        check "$s: a kernel file whose checksum is wrong is not started (DRV-18)" "$(has $s 'zenixboot: badsum is damaged (its checksum is wrong): not started')"
         check "$s: a RAM disk that is too small is refused" "$(has $s 'S/Startup-Sequence is too small to be a RAM-disk image')"
         check "$s: a RAM disk that is not ext2 is refused after loading (the screen comes back)" "$(has $s 'zenixboot is not an ext2 filesystem image')"
         check "$s: CHECK loads and checks everything and returns" "$(has $s 'CHECK: everything is loaded and checked')"

@@ -32,7 +32,9 @@ The kernel image (--delta, kernel.bin only; start.S relocates it): the table is 
 between successive relocated words, in units of 2 bytes, from offset 0: a byte 1-127 is one distance; a byte with
 bit 7 set is the top 7 bits of a 23-bit distance whose low 16 bits follow (big-endian); a 0 byte ends the table.
 The stream is padded with zeros to a multiple of 4, and nreloc is its length in longwords (so a loader that checks
-nreloc * 4 against the file - zenixboot - accepts it). About a quarter of the plain table's size.
+nreloc * 4 against the file - zenixboot - accepts it). About a quarter of the plain table's size. The kernel file
+ends with 8 more bytes, "ZSUM" and the sum of everything before them (ksum below): zenixboot refuses a file whose
+sum is wrong and starts the previous kernel (audit 2026-12-24 DRV-18); tools/kopts.py writes it anew.
 
 ZEX2 (DESIGN D13, docs/d13-shared-code.md section 4): a program with shared code. Linked with link/pure.ld from
 objects built with -msep-data (tools/purecc.sh): code and constants first (the shared part, one copy for every
@@ -68,6 +70,15 @@ STACK_DEFAULT = 0
 
 def run(*a):
     return subprocess.run(a, check=True, capture_output=True, text=True).stdout
+
+
+def ksum(data):
+    """the kernel file's sum (boot/zenixboot.c kernel_ok, tools/kopts.py): every big-endian long added to the sum
+    rotated left by one"""
+    s = 0
+    for (w,) in struct.iter_unpack(">I", data):
+        s = (((s << 1) | (s >> 31)) + w) & 0xFFFFFFFF
+    return s
 
 
 def delta_table(relocs):
@@ -247,6 +258,8 @@ def main():
         table += b"".join(struct.pack(">II", p, v) for p, v in imports)
     else:
         img[28:32] = struct.pack(">I", syms.get("stage0_blob", 0))
+    if delta:                               # audit 2026-12-24 DRV-18: the kernel file's own sum (zenixboot checks it)
+        table += b"ZSUM" + struct.pack(">I", ksum(bytes(img) + table))
     note = ""
     if split and nosplit:
         note = f"; one block: {nosplit}"
