@@ -15,6 +15,7 @@
 #include "../kernel/mem.c"                      /* (kernel.h declares memset and memcpy; no string.h: -m32 types) */
 
 void exit(int) __attribute__((noreturn));
+u32 tk_bss[4];                          /* the kernel's variables, for mem_sum_used (its image: none here) */
 void kprintf(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
 static jmp_buf pjmp;                            /* section 9: a panic that is the wanted answer comes back here */
 static int pwant;
@@ -306,6 +307,9 @@ int main(void)
         u32 s3 = mem_sum_used(9);
         kern[7] ^= 0x80; ((struct mblk *)other - 1)->owner = 6;
         u32 s4 = mem_sum_used(9);
+        ((struct mblk *)other - 1)->owner = 5; tk_bss[2] ^= 4;
+        EXPECT_TRUE(mem_sum_used(9) != s0, "ZINE-02: one bit in the kernel's variables: the sum differs");
+        tk_bss[2] ^= 4;
         EXPECT_TRUE(s1 == s0, "ZINE-01: the sum does not see the session's own blocks or free memory");
         EXPECT_TRUE(s2 != s0 && s3 != s0 && s4 != s0, "ZINE-01: one bit in another process's block, in a kernel block, in a header: the sum differs");
         munmap((void *)R, 0x100000);

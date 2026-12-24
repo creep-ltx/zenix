@@ -548,13 +548,16 @@ KMMU u32 mem_sane(void)
 
 /* Audit 2026-12-24 ZINE-01 (docs/d29-zine.md 4.4, 9.5): one sum over everything Zenix has in fast RAM that an Amiga
  * program in a take-over has no business with: every block in use, header and contents, but those of SKIP (the zine
- * process: the session's own memory, the kernel stack this runs on), and the kernel's code and constants. Free
+ * process: the session's own memory, the kernel stack this runs on), and the kernel's image and variables. Free
  * blocks are the program's to use and chip RAM is saved and put back by ZINE's blob: neither is summed. Taken with
  * interrupts masked just before the hand-over and again just after: equal, or Zenix's memory was written. */
-extern const u32 _start[], __kro_end[];
+extern const u32 _start[], __kdat_end[];
+extern u32 __bss_start[], __bss_end[];
 KCOLD u32 mem_sum_used(u32 skip)
 {
-    u32 s = seg_sum((u32)_start, (u32)__kro_end - (u32)_start);
+    /* (the kernel's code, constants and data; the spans after them that stayed are blocks in use) */
+    u32 s = seg_sum((u32)_start, (u32)__kdat_end - (u32)_start) +
+            seg_sum((u32)__bss_start, (u32)__bss_end - (u32)__bss_start);
     for (int i = 0; i < nranges; i++) {
         const struct range *r = &ranges[i];
         if (r->chip)

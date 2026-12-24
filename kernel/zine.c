@@ -120,7 +120,12 @@ static u32 rtc_ms(void)
 /* what go() below sums; the running process's table of regions is a block of its own (D129), so it is summed by itself */
 static u32 zsum(void)
 {
-    return mem_sum_used((u32)current->pid) + seg_sum((u32)current->reg, current->nreg * (u32)sizeof(struct preg));
+    u32 k = zine_ksp, t = zine_secs;    /* (the kernel's variables are in the sum; these two the session's end sets) */
+    zine_ksp = zine_secs = 0;
+    u32 s = mem_sum_used((u32)current->pid) + seg_sum((u32)current->reg, current->nreg * (u32)sizeof(struct preg));
+    zine_ksp = k;
+    zine_secs = t;
+    return s;
 }
 
 static long go(const struct uzine_go *g)
