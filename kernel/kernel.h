@@ -190,6 +190,7 @@ extern u16 lim_uprocs;          /* processes one user who is not root may have a
 struct proc;
 struct proc *proc_owning(u32 data);     /* proc.c: the live process whose own block starts at data, or 0 */
 int proc_blame(struct proc *p, const char *what);       /* proc.c: said and ended -> 1; pid 1 or none: 0 */
+u32 mem_sum_used(u32 skip);             /* mem.c (ZINE-01): the sum of Zenix's used fast RAM and the kernel's code */
 void *kmalloc_u(u32 n);         /* kmalloc for a request of the running process: with MEM_KEEP unless it is root's */
 long lim_call(u32 which, u32 v);        /* proc.c: SYS_limit */
 void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem);

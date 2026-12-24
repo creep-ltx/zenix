@@ -56,6 +56,15 @@ DESCRIPTION
     the machine is reset (the disks were written out first) and the next
     boot says so. This finds damage; it cannot promise there is none.
 
+    On every machine, with memory protection or without, the kernel
+    also sums everything Zenix has in use in fast RAM (but zine's own
+    memory) and its own code just before the program gets the machine
+    and again just after. If the two differ, the program wrote into
+    Zenix's memory: "zine: Zenix's memory was changed ...", nothing is
+    written to any disk, and the machine is reset. The sums take about
+    a second each for 3 MB in use on a 14 MHz 68020. Not summed: chip
+    RAM (saved and put back), free memory, the kernel's own variables.
+
     On a 68040 or 68060 (and the PiStorm's Emu68) a 68030 MMU
     instruction an old program uses to switch the MMU off (PMOVE,
     PFLUSH, PTEST) is taken as a no-op, as the MMU is off. On a 68040

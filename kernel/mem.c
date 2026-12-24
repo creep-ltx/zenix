@@ -533,6 +533,32 @@ KMMU u32 mem_sane(void)
     return 0;
 }
 
+/* Audit 2026-12-24 ZINE-01 (docs/d29-zine.md 4.4, 9.5): one sum over everything Zenix has in fast RAM that an Amiga
+ * program in a take-over has no business with: every block in use, header and contents, but those of SKIP (the zine
+ * process: the session's own memory, the kernel stack this runs on), and the kernel's code and constants. Free
+ * blocks are the program's to use and chip RAM is saved and put back by ZINE's blob: neither is summed. Taken with
+ * interrupts masked just before the hand-over and again just after: equal, or Zenix's memory was written. */
+extern const u32 _start[], __kro_end[];
+KCOLD u32 mem_sum_used(u32 skip)
+{
+    u32 s = seg_sum((u32)_start, (u32)__kro_end - (u32)_start);
+    for (int i = 0; i < nranges; i++) {
+        const struct range *r = &ranges[i];
+        if (r->chip)
+            continue;
+        for (u32 a = r->lo; a < r->hi; ) {
+            const struct mblk *b = (const struct mblk *)a;
+            u32 n = SZ(b);
+            if (b->magic != MAGIC || n < HDR || (n & 15) || n > r->hi - a)
+                return s ^ a ^ 0x5A5A5A5Au;     /* (a broken chain: a sum the other reading will not match) */
+            if (USED(b) && b->owner != skip)
+                s = ((s << 1) | (s >> 31)) + seg_sum(a, n);
+            a += n;
+        }
+    }
+    return s;
+}
+
 /* D41: whose block holds a (a fault's line): its owner, *used 0 for a free block; MEM_NOT_POOL outside the pools */
 KCOLD u32 mem_owner_of(u32 a, int *used)
 {

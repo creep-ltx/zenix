@@ -176,10 +176,21 @@ static long go(const struct uzine_go *g)
     a.hr_at = hr_time();
     blk_zine(a.ide);
     mmu_hand(0);                        /* D41 11: the program expects no translation; the blob saves what it finds */
+    /* Audit 2026-12-24 ZINE-01: the sums d29 4.4 and 9.5 promise, on every machine (without memory protection there
+     * was no check at all after a take-over: the file servers were let go and wrote to the disks from whatever the
+     * program had left of their memory). Everything Zenix has in use in fast RAM but this process's own memory, and
+     * the kernel's code: summed here, interrupts masked, nothing allocated or freed until it is summed again right
+     * after the program gave the machine back. Not equal: nothing is written (every other process's file requests
+     * are still held, the disks were synced before), the reason kept for the next boot's log, a reset. About 0.35
+     * microseconds a byte on a 14 MHz 68020 (estimate): a second for 3 MB in use, before and after. */
+    u32 zs = mem_sum_used((u32)current->pid);
     long r = zine_enter(g->blob, &a);
+    int zbad = mem_sum_used((u32)current->pid) != zs;
+    if (zbad)
+        kprintf("zine: Zenix's memory was changed while the Amiga program had the machine: nothing is written, restarting\n");
     fpu_resumed();                      /* D105 5.4: what the session left in the FPU goes */
     seg_doubt++;                        /* K-09: shared code is summed again at its next reuse (protection was off) */
-    if (mmu_hand(1)) {                  /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
+    if (mmu_hand(1) || zbad) {          /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
         klog_set_reason(KLOG_END_ZINE_DAMAGED);
         serial_flush();
         machine_reset();                /* (the boot note still says Zenix: the boot menu starts it again) */

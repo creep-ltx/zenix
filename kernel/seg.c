@@ -24,6 +24,13 @@ __attribute__((optimize("O2"))) u32 seg_sum(u32 code, u32 size)     /* the one l
 {
     const u32 *w = (const u32 *)code, *e = w + size / 4;
     u32 s = 0;
+    while (e - w >= 4) {                /* (four a round: the same sum, less of the loop: ZINE-01 sums megabytes) */
+        s = ((s << 1) | (s >> 31)) + w[0];
+        s = ((s << 1) | (s >> 31)) + w[1];
+        s = ((s << 1) | (s >> 31)) + w[2];
+        s = ((s << 1) | (s >> 31)) + w[3];
+        w += 4;
+    }
     while (w < e) {
         u32 v = *w++;
         s = ((s << 1) | (s >> 31)) + v;

@@ -197,6 +197,21 @@ says how much Zenix holds.
 
 ### 4.4 The checksums
 
+**As built (2026-12-24, after the audit's finding ZINE-01: until then no sum existed, and on a machine without memory
+protection nothing at all was checked after a take-over).** The kernel does it, not the blob (`kernel/zine.c`,
+`mem_sum_used` in `kernel/mem.c`): one add-and-rotate sum (the shared code's, `seg_sum`) over every block in use in
+fast RAM, header and contents, except the zine process's own (the session's memory, the saved chip pieces, the
+kernel stack the hand-over runs on), and over the kernel's code and constants. Taken with interrupts masked right
+before the program gets the machine and again right after it gave it back, before anything is allocated or freed;
+on every machine, with memory protection or without. Not equal: the line "zine: Zenix's memory was changed ...",
+the damaged path of 9.4 (the reason kept for the next boot's log, a reset); nothing was written in between, because
+every other process's file requests are held from the sync to the resume. Not summed: free memory (it is the
+program's), chip RAM (saved and put back by the blob; the saved pieces themselves are the zine process's and so not
+checked), the kernel's writable data and BSS, the klog area. Cost: about 0.35 microseconds a byte on a 14 MHz 68020
+(estimate: a second for 3 MB in use, before and after); nothing to speak of on a 68060 or Emu68. It catches
+accidents, not intent. Run in an emulator: not yet (2026-12-24). What follows is the first design, kept for the
+record; it is not what was built.
+
 Taken after the processes are stopped and the drivers are quiet, checked on every way back before any Zenix code runs
 or any Zenix memory is written: a CRC32 of every used Zenix block in every pool, the kernel image and BSS, the RAM disk
 (if any), the klog area, the saved chip pieces and the free-header table, and the blob's code; the table of sums has its
