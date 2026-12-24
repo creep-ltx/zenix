@@ -339,6 +339,39 @@ def test_refuse():
         rc, o = run(good, "mount\nopen /a r\nstat /a\nls /\n")
         ls = lines(o)
         check(f"an entry's anode number {what}: an I/O error, nothing that looks like an answer", ls[1].endswith("-5") and ls[2].endswith("-5") and rc == 0, o)
+    # (audit 2026-12-24 round 2) the disk answers an error in the middle: the image file ends early, the device's size says
+    # otherwise. One block of a directory unreadable: the rest is listed and the listing ends in an I/O error, a missing name
+    # is an I/O error; data unreadable from a file's fifth block: what could be read, then an I/O error. Never "no more names"
+    v = Volume(16384, reserved=2000)
+    for i in range(120):
+        v.add_file(f"Lots/en-fil-med-ett-ganska-langt-namn-{i:03}", b"z")
+    v.add_file("half", pat(8 * 512, 9))
+    d = bytearray(v.image())
+    lots, half = v.find("Lots"), v.find("half")
+    raw = v.anodes[lots.an][2]                              # the directory's second block: its anode, split in two parts
+    second = (raw >> 16) * v.apb + (raw & 0xFFFF)
+    ab = next(b for b in sorted(v.blocks) if d[b * 512:b * 512 + 2] == b"AB" and struct.unpack(">I", d[b * 512 + 8:b * 512 + 12])[0] == raw >> 16)
+    far = v.res_first + 2 * 1500
+    old = v.anodes[second][1]
+    d[far * 512:far * 512 + 1024] = d[old * 512:old * 512 + 1024]
+    struct.pack_into(">I", d, ab * 512 + 16 + 12 * (raw & 0xFFFF) + 4, far)
+    open(good, "wb").write(d)
+    rc, o = run(good, "mount\nls /Lots\n")
+    whole = "(120, 0)" in o
+    hb = v.anodes[half.an][1]
+    for cut, script, what in ((far, "mount\nls /Lots\nstat /Lots/nope\nstat /Lots/en-fil-med-ett-ganska-langt-namn-119\nstat /Lots/en-fil-med-ett-ganska-langt-namn-000\nrdx /Lots 2048\n", "dir"),
+                              (hb + 4, "mount\nopen /half r\nread %1 0 4096\nread %1 2048 1000\nread %1 1000 2000\nfstat %1\n", "data")):
+        open(good, "wb").write(d[:cut * 512])
+        rc, o = run(good, script, env=dict(HOSTDISK_SECTORS="16384"))
+        ls = lines(o)
+        if what == "dir":
+            n = int(re.search(r"\((\d+), (-?\d+)\)", ls[1]).group(1)) if "(" in ls[1] else -1
+            check("a read error in the middle of a directory: the rest listed, then an I/O error; a missing name is one too; FS_READDIRS as FS_READDIR",
+                  whole and rc == 0 and "mount -> 0" in o and 60 < n < 120 and ", -5)" in ls[1] and ls[2].endswith("-5") and " -> 0 " in ls[3] and " -> 0 " in ls[4]
+                  and "ended" not in o and "records, one by one" not in o, o[-600:])
+        else:
+            check("a read error in the middle of a file: the bytes before it, then an I/O error",
+                  rc == 0 and ls[2].startswith("read -> 2048") and ls[3].endswith("-5") and ls[4].startswith("read -> 1048") and "size 4096" in ls[5], o[:300] + o[-300:])
     # reformatted with smaller blocks: an older volume's root further on must not win over the new one
     big = Volume(16384, bs=4096, rb=4096, super_=True, name="Gammal")
     big.add_file("gammal.txt", b"old\n")
@@ -376,12 +409,30 @@ def fuzz():
         v2.add_file("L" * 100, b"long\n")
         d = v2.image()
         images.append((d, v2))
-    script = "mount\nstatfs\ntree / 400 8\nstat /Mapp/big\nopen /hl r\nread %1 0 4096\nread %1 60000 10\nfstat %1\nclose %1\nls /\nls /Mapp\nstat /Mapp/Under/up\nstat /Mapp/Under/rot\nstat /Mapp/Under/vol\nstat /Mapp/Under/.\nstat /Mapp/./Under/../Under/\nstat /dhl/.\nunlink /Mapp/big\nmkdir /Mapp/Under/up/n\nrename /sl /x\nopen /Mapp/nothing c\nreadlink /sl\nlinks on\nopen /sl r\nstat /Mapp/Under/up/x\nlinks off\nopen /dhl/up/.. r\nchdir /Mapp/Under/../..\nstat /" + "L" * 100 + "\nread 77 0 10\nfstat 5\nquit\n"
+    script = "mount\nstatfs\ntree / 400 8\nstat /Mapp/big\nopen /hl r\nread %1 0 4096\nread %1 60000 10\nfstat %1\nclose %1\nls /\nls /Mapp\nstat /Mapp/Under/up\nstat /Mapp/Under/rot\nstat /Mapp/Under/vol\nstat /Mapp/Under/.\nstat /Mapp/./Under/../Under/\nstat /dhl/.\nunlink /Mapp/big\nmkdir /Mapp/Under/up/n\nrename /sl /x\nopen /Mapp/nothing c\nreadlink /sl\nlinks on\nopen /sl r\nstat /Mapp/Under/up/x\nlinks off\nopen /dhl/up/.. r\nchdir /Mapp/Under/../..\nstat /" + "L" * 100 + "\nread 77 0 10\nfstat 5\n"
+    # (audit 2026-12-24 round 2) what the run above never asked: FS_READDIRS (rdx: the batch against one by one, nothing written
+    # past the buffer, every answer moving on), a rollover file, a read far past the end, and after it listings sought to places
+    # of the round's own choosing, as a program's lseek gives them
+    script += "rdx /Lots 0\nrdx /Mapp 2048\nopen /ro r\nread %2 0 100\nread %2 5 2\nread %1 4294967000 4096\nreadlink /Mapp/Under/rot\nreadlink /Mapp/Under/vol\nstat /sl\n"
     rng = random.Random(0x50F5)
     p = os.path.join(T, "fuzz.img")
-    bad = hangs = mounted = 0
+    bad = hangs = mounted = ran = slow = 0
     first = None
     t0 = time.time()
+
+    def nodes(n):
+        for c in n.children:
+            yield c
+            yield from nodes(c)
+
+    def entries(d, v, b):
+        """where the entries of directory block b start"""
+        o, offs = 20, []
+        while o + 2 <= v.rb and d[b * v.bs + o]:
+            offs.append(o)
+            o += d[b * v.bs + o]
+        return offs
+
     for rnd in range(ROUNDS):
         base, v = images[rnd % len(images)]
         d = bytearray(base)
@@ -389,12 +440,22 @@ def fuzz():
         rootat = 2 * bs
         res_blocks = sorted(b for b in v.blocks if v.res_first <= b <= v.res_last and b != 2)
         data_blocks = sorted(b for b in v.blocks if b > v.res_last)
+        every = list(nodes(v.root))
+        softs = [n for n in every if n.kind == 3]
+        ext = struct.unpack(">I", base[rootat + 88:rootat + 92])[0]
+
+        def an_at(an):
+            """where anode AN lies in the image (its anode block is found by its sequence number)"""
+            for b in res_blocks:
+                if d[b * bs:b * bs + 2] == b"AB" and struct.unpack(">I", d[b * bs + 8:b * bs + 12])[0] == an // v.apb:
+                    return b * bs + 16 + 12 * (an % v.apb)
+            return None
 
         def word():
             return rng.choice([0, 1, 2, 3, 5, 0xFF, 0xFFFF, 0x10000, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, v.res_first, v.res_last, v.nblocks, v.nblocks - 1, rng.getrandbits(32), rng.randrange(v.nblocks), rng.randrange(v.next_an) if v.next_an else 0, (rng.randrange(4) << 16) | rng.randrange(90)])
 
         for _ in range(rng.choice([1, 1, 1, 2, 3, 6, 20])):
-            what = rng.randrange(13)
+            what = rng.randrange(19)
             if what == 0:                                  # a field of the root
                 at = rootat + rng.choice([0, 4, 52, 56, 60, 64, 66, 68, 84, 88, 116, 120])
                 if rng.random() < 0.5 or at - rootat in (64, 66):
@@ -461,28 +522,82 @@ def fuzz():
             elif what == 11 and data_blocks:               # a soft link's text
                 b = rng.choice(data_blocks)
                 d[b * bs:b * bs + 32] = rng.randbytes(32) if rng.random() < 0.5 else (b"/" * 31 + b":")
+            elif what == 13:                               # an entry given another object's anode (two names for one thing, a
+                dbl = [b for b in res_blocks if d[b * bs:b * bs + 2] == b"DB" and entries(d, v, b)]   # directory inside itself)
+                if dbl:
+                    b = rng.choice(dbl)
+                    at = b * bs + rng.choice(entries(d, v, b))
+                    d[at + 2:at + 6] = struct.pack(">I", v.raw_an(rng.choice([5, 5] + [n.an for n in every])))
+                    if rng.random() < 0.5:
+                        d[at + 1] = rng.choice([2, 3, 4, 0xFD, 0xFC, 0xF0])
+            elif what == 14:                               # an object's chain goes on into another object's (or its own start)
+                a1, a2 = rng.choice(every), rng.choice(every)
+                at = an_at(a1.an)
+                if at is not None:
+                    d[at + 8:at + 12] = struct.pack(">I", v.raw_an(rng.choice([a2.an, a1.an, 5])))
+                    if rng.random() < 0.3:
+                        d[at:at + 4] = struct.pack(">I", rng.choice([0, 1, 1, v.nblocks, 0xFFFFFFFF]))
+            elif what == 15 and softs:                     # a soft link's own text and the length its entry says: long, all
+                n = rng.choice(softs)                      # slashes (each is ../), colons, this volume's name, two-byte letters
+                at = an_at(n.an)
+                if at is not None:
+                    blk = struct.unpack(">I", d[at + 4:at + 8])[0]
+                    text = rng.choice([b"/" * 300, b"\xe5" * 300, b":" + b"/" * 90 + b"x", b"Pfstest:" + b"a/" * 130, b"Pfstest:", b":", b"a" * 255,
+                                       b"a" * 256, b"//" + b"\xf6/" * 100, b"\0", b"Mapp/Under/up", b"/dhl/up", rng.randbytes(300)])[:bs]
+                    if blk < v.nblocks:
+                        d[blk * bs:blk * bs + len(text)] = text
+                    for b in res_blocks:                   # ... and its size in the entry
+                        if d[b * bs:b * bs + 2] != b"DB":
+                            continue
+                        for o in entries(d, v, b):
+                            if d[b * bs + o + 1] == 3 and rng.random() < 0.5:
+                                d[b * bs + o + 6:b * bs + o + 10] = struct.pack(">I", rng.choice([len(text), 0, 1, 255, 256, bs, bs + 1, 0xFFFFFFFF]))
+            elif what == 16:                               # the extension: its id, the super blocks, the postponed operation
+                at = ext * bs + rng.choice([0, 28, 56] + [64 + 4 * i for i in range(16)])
+                d[at:at + 4] = struct.pack(">I", word())
+            elif what == 17:                               # an entry's size: a file longer than its chain, a rollover's circle
+                dbl = [b for b in res_blocks if d[b * bs:b * bs + 2] == b"DB" and entries(d, v, b)]
+                if dbl:
+                    b = rng.choice(dbl)
+                    at = b * bs + rng.choice(entries(d, v, b))
+                    d[at + 6:at + 10] = struct.pack(">I", rng.choice([0, 1, bs - 1, bs, bs + 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, rng.getrandbits(20)]))
+            elif what == 18:                               # a directory block of another directory in this one's chain, or its own twice
+                dirs = [n for n in every if n.kind == 2] + [v.root]
+                a1, a2 = rng.choice(dirs), rng.choice(dirs)
+                at, at2 = an_at(a1.an), an_at(a2.an)
+                if at is not None and at2 is not None:
+                    d[at + 4:at + 8] = d[at2 + 4:at2 + 8]
             else:                                          # any byte at all
                 for _ in range(rng.randrange(1, 12)):
                     d[rng.randrange(min(len(d), (v.res_last + 1) * bs))] = rng.getrandbits(8)
         open(p, "wb").write(d)
         before = hashlib.sha256(d).digest()
+        seek = "".join(f"lsat {rng.choice(['/', '/Lots', '/Mapp'])} {rng.choice([rng.randrange(1, rb // 2), rng.randrange(1 << 11, 8 << 11), rng.getrandbits(32)])}\n" for _ in range(12))
         try:
-            rc, o = run(p, script, timeout=25, exe=EXE)
+            try:
+                rc, o = run(p, script + seek + "quit\n", timeout=25, exe=EXE)
+            except subprocess.TimeoutExpired:              # a busy PC is not a hang: once more, with time to spare
+                slow += 1
+                rc, o = run(p, script + seek + "quit\n", timeout=300, exe=EXE)
         except subprocess.TimeoutExpired:
             hangs += 1
+            ran += 1
             if not first:
                 first = f"hang in round {rnd}"
                 shutil.copy(p, os.path.join(tempfile.gettempdir(), "zenix-pfs3-fuzz-hang.img"))
             continue
+        ran += 1
         if "mount -> 0" in o:
             mounted += 1
-        if rc or "AddressSanitizer" in o or "runtime error" in o or hashlib.sha256(open(p, "rb").read()).digest() != before:
+        # FS_READDIRS' own faults (a difference from the one-by-one listing can be the damage; these three never are)
+        rdx = re.search(r"rdx-bad [^\n]*(wrote past|: answer |a bad record)[^\n]*", o)
+        if rc or "AddressSanitizer" in o or "runtime error" in o or rdx or ("mount -> 0" in o and "quit -> 0" not in o) or hashlib.sha256(open(p, "rb").read()).digest() != before:
             bad += 1
             if not first:
-                first = f"round {rnd} rc {rc}\n{o[-1500:]}"
+                first = f"round {rnd} rc {rc}\n{rdx.group(0) if rdx else ''}\n{o[-1500:]}"
                 shutil.copy(p, os.path.join(tempfile.gettempdir(), "zenix-pfs3-fuzz-bad.img"))
-    print(f"fuzz: {ROUNDS} damaged volumes, {mounted} still mounted, {bad} crashes, {hangs} hangs, {time.time() - t0:.0f} s", flush=True)
-    check(f"fuzz: {ROUNDS} damaged volumes under ASAN + UBSAN: no crash, no hang, never written", not bad and not hangs and mounted > ROUNDS // 4, first)
+    print(f"fuzz: {ran} of {ROUNDS} damaged volumes run, {mounted} still mounted, {bad} crashes, {hangs} hangs, {slow} run twice (a busy PC), {time.time() - t0:.0f} s", flush=True)
+    check(f"fuzz: {ROUNDS} damaged volumes under ASAN + UBSAN: every one run, no crash, no hang, never written", ran == ROUNDS and not bad and not hangs and mounted > ROUNDS // 4, first)
 
 
 def main():

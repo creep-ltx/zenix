@@ -487,15 +487,21 @@ static const u8 *data_block(u32 b)
 /* N bytes at byte P of the file as the disk has it. The bytes read, or -EIO */
 static int phys_read(struct ofile *o, u32 p, u8 *buf, u32 n)
 {
-    u32 done = 0;
+    u32 done = 0, one = 0;
     while (done < n) {
         u32 idx = p / BS, in = p % BS, left = n - done, b, run;
         int r = block_at(o, idx, &b, &run);
         if (r) return done ? (int)done : r;
         if (!in && left >= BS && !((u32)(buf + done) & 1)) {   /* whole blocks go straight to the caller */
-            u32 cnt = left / BS;
+            u32 cnt = one ? 1 : left / BS;
             if (cnt > run) cnt = run;
-            if (dread(b, cnt, buf + done)) return done ? (int)done : -EIO;
+            if (dread(b, cnt, buf + done)) {
+                /* (audit 2026-12-24 FS2-P02) an error somewhere in these blocks: one at a time from here, so the answer is
+                 * every byte before the bad block, not none of a request that may be 128 KB */
+                if (cnt == 1) return done ? (int)done : -EIO;
+                one = 1;
+                continue;
+            }
             done += cnt * BS; p += cnt * BS;
             continue;
         }
