@@ -308,6 +308,8 @@ void kwork(void)
         kbd_work();
         rnd_work();                     /* the entropy samples into the pool (D19) */
         gcon_work();                    /* D38: the pointer's records, a release's deadline */
+        audio_work();
+        sock_work();
         irq_other_report();
     }
     busy = 0;

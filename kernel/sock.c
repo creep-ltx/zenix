@@ -51,6 +51,7 @@ static u32 call_name[NPROC_MAX], call_new[NPROC_MAX];
 #define NET_HUNG_IDLE 3000u             /* 30 s asleep without a reply while calls wait */
 static struct proc *net_srv;            /* the running server (sock_server_started), 0 when none */
 static u32 net_inflight, net_cpu, net_idle;
+static volatile u8 net_kill;            /* the watchdog decided (the tick): sock_work ends the server (DRV-16) */
 static u8 net_hung;                     /* the watchdog ended it: 1 running, 2 asleep (sock_server_gone says so) */
 
 void sock_server_started(void)
@@ -68,8 +69,21 @@ void sock_tick(void)                    /* the level-2 interrupt, every tick: co
         net_cpu++;
     else if (n->state == P_SLEEP || n->state == P_EV)
         net_idle++;
-    if (net_cpu >= NET_HUNG_CPU || net_idle >= NET_HUNG_IDLE) {
+    if ((net_cpu >= NET_HUNG_CPU || net_idle >= NET_HUNG_IDLE) && !net_hung) {
         net_hung = net_cpu >= NET_HUNG_CPU ? 1 : 2;
+        net_kill = 1;                   /* kwork ends it (sock_work): proc_kill edits a port's queue, which process
+                                         * context edits unmasked (audit 2026-12-24 DRV-16) */
+        kwork_pending = 1;
+    }
+}
+
+void sock_work(void)                    /* kwork */
+{
+    struct proc *n = net_srv;
+    if (!net_kill)
+        return;
+    net_kill = 0;
+    if (n && !n->killed) {
         proc_kill(n);
         proc_kill(n);                   /* twice: at once, also in the middle of a request (D11 5.6) */
     }
