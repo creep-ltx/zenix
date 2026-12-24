@@ -136,7 +136,7 @@ if [ "$1" = --stock-reason ]; then shift; stock_reason "$@"; exit 0; fi
 mkdir -p "${ZENIX_CHECK_TMP:-/tmp}" || exit 1
 RUN=$(mktemp -d "${ZENIX_CHECK_TMP:-/tmp}/zenix-check.XXXXXX") || exit 1
 
-load_ok() { awk '{ exit ($1 > 16) }' /proc/loadavg; }
+load_ok() { awk -v m="${ZENIX_LOAD_MAX:-16}" '{ exit ($1 > m) }' /proc/loadavg; }      # (ZENIX_LOAD_MAX: as tools/run-test.sh)
 JOBS=${ZENIX_EMU_SLOTS:-6}
 MIN_TMP_MB=${ZENIX_MIN_TMP_MB:-2048}
 # The emulator tests start longest first (from a run on 2026-10-26), so the long ones do not end up last. The two
