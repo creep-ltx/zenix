@@ -67,6 +67,7 @@
 #include "netsurf/plotters.h"
 #include "netsurf/mouse.h"
 #include "netsurf/keypress.h"
+#include "netsurf/clipboard.h"
 #include "netsurf/content.h"
 #include <nsutils/time.h>
 #include "css/utils.h"
@@ -534,6 +535,7 @@ static browser_mouse_state mods(unsigned q)
            (q & (GQ_LALT | GQ_RALT) ? BROWSER_MOUSE_MOD_3 : 0);
 }
 
+static int drag_st, drag_x, drag_y;     /* the left button on the page: 1 held, 2 dragging; where it went down */
 static int canvas_input(struct zt_w *w, const struct dpyev *e)
 {
     (void)w;
@@ -554,6 +556,15 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
         }
         if (b != 1 && b != 3)           /* (the right button is the menus') */
             return 1;
+        /* (audit 2026-12-24, desktop-08) the left button held and moved is a drag, as NetSurf's other front ends tell
+         * it: the page's text is chosen (and copied with the keys file's "copy"). Without it nothing could be chosen. */
+        if (b == 1 && !up) { drag_st = 1; drag_x = px; drag_y = py; }
+        if (b == 1 && up && drag_st == 2) {
+            drag_st = 0;
+            browser_window_mouse_track(G->bw, mods(e->qual), px, py);   /* (no button: the drag ends there) */
+            return 1;
+        }
+        if (b == 1 && up) drag_st = 0;
         browser_mouse_state st = up ? (b == 1 ? BROWSER_MOUSE_CLICK_1 : BROWSER_MOUSE_CLICK_2)
                                     : (b == 1 ? BROWSER_MOUSE_PRESS_1 : BROWSER_MOUSE_PRESS_2);
         browser_window_mouse_click(G->bw, st | mods(e->qual), px, py);
@@ -567,7 +578,12 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
                 scroll_to(G->sx, (int)((long)(e->y - sb_drag - canvas->y) * range / (canvas->h - th)));
             return 1;
         }
-        browser_window_mouse_track(G->bw, BROWSER_MOUSE_HOVER | mods(e->qual), px, py);
+        if (drag_st == 1 && (px - drag_x > 4 || drag_x - px > 4 || py - drag_y > 4 || drag_y - py > 4)) {
+            drag_st = 2;
+            browser_window_mouse_click(G->bw, BROWSER_MOUSE_DRAG_1 | mods(e->qual), drag_x, drag_y);
+        }
+        browser_window_mouse_track(G->bw, (drag_st == 2 ? BROWSER_MOUSE_HOLDING_1 | BROWSER_MOUSE_DRAG_ON : BROWSER_MOUSE_HOVER) |
+                                   mods(e->qual), px, py);
         return 1;
     }
     return 0;
@@ -1141,6 +1157,15 @@ static int hook(struct dpyev *e)
         typing_key(k, e->qual) && page_key(k, e))
         return 1;
     const struct kbind *b = keys_find(&K, k, 0);
+    if (b && (b->act == A_COPY || b->act == A_PASTE || b->act == A_CUT)) {
+        /* (audit 2026-12-24, desktop-08: this engine had no clipboard) the kit's own fields copy and paste for
+         * themselves; else the page's: what is chosen copied or cut, the clipboard into its text field */
+        if (Z->focus && Z->focus->kind == ZW_FIELD)
+            return 0;
+        browser_window_key_press(G->bw, b->act == A_COPY ? NS_KEY_COPY_SELECTION : b->act == A_PASTE ? NS_KEY_PASTE :
+                                 NS_KEY_CUT_SELECTION);
+        return 1;
+    }
     if (!b || b->act == A_NONE || b->act >= A_SOUND)    /* (D124: those are external rendering's: the key as before) */
         return 0;
     act(b->act, b->arg);
@@ -1511,6 +1536,31 @@ static struct gui_window_table window_table = {
 static void misc_quit(void) { quitting = true; }
 static struct gui_misc_table misc_table = { .schedule = schedule, .quit = misc_quit, .login = zauth_login };
 
+/* ---- the clipboard (audit 2026-12-24, desktop-08): the session's, as text ---- */
+static void clip_get(char **buffer, size_t *length)
+{
+    char type[16];
+    unsigned len = 0;
+    *buffer = 0;
+    *length = 0;
+    if (dpy_clip_get(type, 0, 0, &len) < 0 || strcmp(type, CLIP_TEXT) || !len || len > (256u << 10))
+        return;
+    char *b = malloc(len);
+    int r = b ? dpy_clip_get(type, b, len, 0) : -1;
+    if (r <= 0) { free(b); return; }
+    *buffer = b;
+    *length = (size_t)r;
+}
+static void clip_set(const char *buffer, size_t length, nsclipboard_styles styles[], int n_styles)
+{
+    (void)styles; (void)n_styles;
+    int r = length ? dpy_clip_set(CLIP_TEXT, buffer, (unsigned)length) : 0;
+    if (r < 0) zweb_status("The clipboard could not be set: %s", strerror(-r));
+    else if (length) zweb_status("Copied %d bytes", (int)length);
+    zweb_log("clipboard: %d bytes from the page (%d)", (int)length, r);
+}
+static struct gui_clipboard_table clipboard_table = { .get = clip_get, .set = clip_set };
+
 static const char *ft_filetype(const char *path)
 {
     const char *e = strrchr(path, '.');
@@ -1728,7 +1778,7 @@ int main(int argc, char **argv)
     mem_report("at start");
     struct netsurf_table t = {
         .misc = &misc_table, .window = &window_table, .fetch = &fetch_table, .bitmap = zweb_bitmap,
-        .layout = zweb_layout, .download = zweb_download,
+        .layout = zweb_layout, .download = zweb_download, .clipboard = &clipboard_table,
     };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(set_defaults, &nsoptions, &nsoptions_default) != NSERROR_OK) {
         dprintf(2, PROG ": NetSurf could not start\n");

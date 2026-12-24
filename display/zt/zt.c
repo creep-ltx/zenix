@@ -1802,12 +1802,49 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
     int c = w->cur;
     if (e->qual & (GQ_LAMIGA | GQ_RAMIGA)) {    /* (an Amiga key's shortcut is the menus', never text; Amiga+X empties
-                                                 * the field, as an AmigaOS string gadget: wasabi's `ui set` uses it) */
-        if (e->ch[0] != 'x' && e->ch[0] != 'X')
+                                                 * the field, as an AmigaOS string gadget: wasabi's `ui set` uses it;
+                                                 * Amiga+C and Amiga+V copy and paste as Ctrl does, below) */
+        int ch = e->ch[0] | 32;
+        k = ch == 'x' ? 24 : ch == 'c' ? 3 : ch == 'v' ? 22 : 0;
+        if (!k)
             return 0;
-        w->len = w->cur = 0;
-        w->top = 0;
-        w->buf[0] = 0;
+    }
+    /* (audit 2026-12-24, desktop-08) the clipboard in every field: Ctrl-C copies the field's text, Ctrl-X cuts it
+     * (never a password's stars: those only empty), Ctrl-V puts the clipboard's text in at the cursor, to its first
+     * line's end and as far as it fits (over a text chosen with Ctrl-A) */
+    if (k == 3 || k == 24) {
+        if (!(w->xflags & ZWX_SECRET) && w->len)
+            dpy_clip_set(CLIP_TEXT, w->buf, w->len);
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        if (k == 24) {
+            w->len = w->cur = 0;
+            w->top = 0;
+            w->buf[0] = 0;
+        }
+        edited(w);
+        return 1;
+    }
+    if (k == 22) {
+        if (w->xflags & ZWX_ALL)
+            w->len = 0, c = 0, w->top = 0;
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        char type[16];
+        int room = w->cap - 1 - w->len, n;
+        memmove(w->buf + c + room, w->buf + c, (unsigned)(w->len - c));   /* (the clipboard read into the gap) */
+        n = room > 0 ? dpy_clip_get(type, w->buf + c, (unsigned)room, 0) : 0;
+        if (n < 0 || strcmp(type, CLIP_TEXT))
+            n = 0;
+        for (int i = 0; i < n; i++)
+            if ((unsigned char)w->buf[c + i] < 0x20) { n = i; break; }
+        while (n > 0 && n == room && ((unsigned char)w->buf[c + n - 1] & 0x80)) {    /* (cut short: no half character) */
+            int lead = ((unsigned char)w->buf[c + n - 1] & 0xC0) == 0xC0;
+            n--;
+            if (lead) break;
+        }
+        memmove(w->buf + c + n, w->buf + c + room, (unsigned)(w->len - c));
+        w->len = (unsigned short)(w->len + n);
+        w->buf[w->len] = 0;
+        w->cur = (unsigned short)(c + n);
         edited(w);
         return 1;
     }

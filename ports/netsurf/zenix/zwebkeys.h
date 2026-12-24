@@ -7,7 +7,8 @@
 enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_CLOSETAB, A_NEXTTAB, A_PREVTAB,
        A_TAB, A_BMADD, A_BOOKMARKS, A_HISTORY, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_PGUP, A_PGDN, A_TOP, A_END,
        A_DOWNLOADS, A_HELP, A_QUIT, A_JSRELOAD, A_JSSTOP, A_JSSET, A_OPTIONS, A_RSWITCH, A_RSITE,
-       A_SOUND, A_VOLDN, A_VOLUP, A_COPY, A_PASTE, A_CUT, A_N };    /* (D124: the last six, zremote.c's only) */
+       A_SOUND, A_VOLDN, A_VOLUP, A_COPY, A_PASTE, A_CUT, A_N };    /* (D124: sound and volume are zremote.c's only;
+                                                                  * copy, paste and cut both engines') */
 static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
     "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
     "page_up", "page_down", "top", "end", "downloads", "help", "quit", "javascript_reload", "stop_scripts",

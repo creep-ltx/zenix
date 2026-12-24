@@ -82,6 +82,8 @@
  *                        0.8 s without any)
  *   cpu SECS [TAG]       the idle process's share of SECS seconds and each process's ticks in them, this program
  *                        asleep meanwhile: "ztgallery: cpu TAG: busy B% of T ticks; ran: NAME N ..."
+ *   clip [TAG]           the clipboard: "ztgallery: clip TAG: R type 'T' len L 'TEXT'" (R < 0: none)
+ *   clipset WORD...      the clipboard set to the words (CLIP_TEXT)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -1558,6 +1560,20 @@ static void command(char *line)
         }
         b[o] = 0;
         say("ztgallery: cpu %s: busy %u%% of %u ticks; ran:%s (an emulator's figures)\n", n >= 3 ? w[2] : "", dt ? 100 - idle * 100 / dt : 0, dt, b);
+    } else if (!strcmp(w[0], "clip")) {                /* (audit 2026-12-24) the clipboard as a program gets it */
+        char type[16] = "", b[200];
+        unsigned len = 0;
+        int r = dpy_clip_get(type, b, sizeof b - 1, &len);
+        b[r > 0 ? r : 0] = 0;
+        for (char *q = b; *q; q++)
+            if ((u8)*q < 32) *q = ' ';
+        say("ztgallery: clip %s: %d type '%s' len %u '%s'\n", n >= 2 ? w[1] : "", r, r >= 0 ? type : "", len, b);
+    } else if (!strcmp(w[0], "clipset") && n >= 2) {   /* ... and set: the rest of the line, words joined by a space */
+        char b[200];
+        int o = 0;
+        for (int k = 1; k < n && o < (int)sizeof b - 2; k++)
+            o += snprintf(b + o, sizeof b - (u32)o, "%s%s", k > 1 ? " " : "", w[k]);
+        say("ztgallery: clipset: %d\n", dpy_clip_set(CLIP_TEXT, b, (unsigned)o));
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
     else if (!strcmp(w[0], "waitpixel") && n >= 5) {   /* until the screen's pixel X, Y is RRGGBB (within TOL a
                                                          * channel, 8), at most SECS: another program's drawing waited
