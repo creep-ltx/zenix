@@ -48,6 +48,13 @@ int proc_blame(struct proc *p, const char *what)
     return 1;
 }
 u32 klog_area_base(void) { return 0; }
+u32 seg_sum(u32 code, u32 size)                 /* kernel/seg.c's sum (the model's "kernel code" is empty: tools/mem-test.sh) */
+{
+    u32 s = 0;
+    for (const u32 *w = (const u32 *)code, *e = w + size / 4; w < e; w++)
+        s = ((s << 1) | (s >> 31)) + *w;
+    return s;
+}
 u8 mmu_on;                                      /* D41: off but in the D45 section 13 case */
 static int cd_there, flushes, disarms, freed_hooks, disarm_early;
 static u32 *mmu_span_word;                      /* a word inside the MMU span: still unfilled when the disarm comes? */
@@ -278,6 +285,29 @@ int main(void)
         EXPECT_TRUE(z && !((u32)z & 4095) && zc == 0, "K2-01: protection on, MEM_ZERO: both pages of a 5,000-byte region are zero");
         EXPECT_TRUE(t && th >= 4990 && tt == 0, "K2-01: MEM_ZTAIL: the bytes asked for untouched (the loader fills them), the page's rest zero");
         EXPECT_TRUE(n && nn >= 4990, "K2-01: protection off: nothing is cleared (it would protect nothing)");
+        munmap((void *)R, 0x100000);
+    }
+
+    /* 8c. audit 2026-12-24 ZINE-01: the sum over Zenix's used fast RAM changes when another owner's block or its
+     * header is written, not for the skipped owner's blocks nor for free memory */
+    {
+        const u32 R = 0x30000000u;
+        pool(R, R + 0x100000);
+        u8 *mine = mem_alloc(4096, 0, 9), *other = mem_alloc(4096, 0, 5), *kern = mem_alloc(512, 0, 0);
+        memset(mine, 1, 4096); memset(other, 2, 4096); memset(kern, 3, 512);
+        u8 *fr = mem_alloc(4096, 0, 5);
+        mem_free(fr);
+        u32 s0 = mem_sum_used(9);
+        mine[100] ^= 0xFF; fr[200] ^= 0xFF;
+        u32 s1 = mem_sum_used(9);
+        other[100] ^= 1;
+        u32 s2 = mem_sum_used(9);
+        other[100] ^= 1; kern[7] ^= 0x80;
+        u32 s3 = mem_sum_used(9);
+        kern[7] ^= 0x80; ((struct mblk *)other - 1)->owner = 6;
+        u32 s4 = mem_sum_used(9);
+        EXPECT_TRUE(s1 == s0, "ZINE-01: the sum does not see the session's own blocks or free memory");
+        EXPECT_TRUE(s2 != s0 && s3 != s0 && s4 != s0, "ZINE-01: one bit in another process's block, in a kernel block, in a header: the sum differs");
         munmap((void *)R, 0x100000);
     }
 
