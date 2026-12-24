@@ -863,6 +863,9 @@ static void form_remember(void)
     say("remember %s", f_rem->value ? "on" : "off");
 }
 static void form_cancel(struct zt_w *w) { (void)w; if (F) { zt_close(F); F = 0; } say("form cancelled"); }
+/* (audit 2026-12-24, desktop-13: the form's close gadget did nothing; no handler means zt_quit, which this
+ * program's loop does not look at) */
+static void form_closed(struct zt_win *w) { (void)w; form_cancel(0); }
 static void form_ok(struct zt_w *w)
 {
     (void)w;
@@ -960,7 +963,7 @@ static void form_open(struct net *t, const char *why)
     zt_add(h, zt_button("Connect", form_ok))->flags |= ZWF_DEFAULT;
     F = zt_window(t ? "Network" : "Connect to a network", root, zt_px(120), 0);
     if (!F) { info(ZTI_ERROR, "The form could not open: %s", zwhy("refused")); return; }
-    F->close = 0;
+    F->close = form_closed;
     F->focus = f_server;
     zt_draw(f_server);
     (void)f_own;
