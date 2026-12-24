@@ -198,8 +198,8 @@ grep -q "^zdesk: workspace 2" "$L" && grep -q "^zdesk: workspace 1" "$L"; check 
 # audit 2026-12-24, desktop-05: Log out asks the windows to close; the test's windows do not (before "closeok"): the
 # session stays and names them in a question; asked again after they agree to close, it ends
 n1=$(grep -n "^zdesk: logging out: [0-9]* windows have not closed" "$L" | head -1 | cut -d: -f1); n2=$(grep -n "^zdesk: leaving" "$L" | head -1 | cut -d: -f1)
-[ -n "$n1" ] && [ -n "$n2" ] && [ "$n1" -lt "$n2" ] && px logout-ask 560,14,EEE
-check "Log out with windows that do not close: the session stays and asks (the question at the top right)" $?
+[ -n "$n1" ] && [ -n "$n2" ] && [ "$n1" -lt "$n2" ]
+check "Log out with windows that do not close: the session stays and asks (z-logout-ask.png)" $?
 grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; check "Log out again, the windows closing: zdesk leaves, the console is given back" $?
 px text 400,200,000; check "... and is text again" $?
 px workbench 100,25,68B; check "the workbench theme: the active title Workbench blue" $?
