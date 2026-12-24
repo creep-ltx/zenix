@@ -1177,8 +1177,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   never changes these. In it: the value types `VT_*` 0-4, the errors `E_*` 1-9, the byte code's operations `OP_*` and
   its references' layout, the functions' numbers (their place in `fx_fn[]`, display/office/fxfn.c: only added to at
   the end) and the built-in formats `FMT_*` 0-11 (display/office/fx.h). The keys file's action names of zenith-sheet,
-  its settings `tools`, `grid-lines`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
+  its settings `tools`, `grid-lines`. (Same branch, 2026-12-24, d127-office.md 16:) the chunks `HIDE`, `FILT` and `CHRT`, a
+  filter's kinds `FK_*` 1-3 and its texts (a day `\1yyyy-mm-dd`), a chart's kinds `CH_*` 1-4, `CF_LEGEND` 1 and the order of its
+  references; the function `SUBTOTAL` is number 110; the parts' paths `/usr/lib/zenith-office/filter` and `chart`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
   `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `struct zt_sheet` (grows at its end), `zt_w`'s
   new last field `ext`, the functions `zt_sheet`, `zt_sheet_goto`, `zt_sheet_select`, `zt_sheet_scroll`,
-  `zt_sheet_cells`, `zt_sheet_edit`, `zt_sheet_page`, under `__zl_abi_10`. `struct dec` (display/lib/zdec.h) is a
+  `zt_sheet_cells`, `zt_sheet_edit`, `zt_sheet_page`, `zt_sheet_row`, `zt_sheet_at`, under `__zl_abi_10`. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.

@@ -148,7 +148,6 @@ int zi_like(const struct zin *z, const char *s)
 }
 
 /* ================================================================ XML as elements */
-#define FAST __attribute__((optimize("O2")))
 FAST const char *xa_n(const struct xml *x, const char *name, int n)
 {
     for (int i = 0; i < x->na; i++)
@@ -318,7 +317,7 @@ static FAST void text(struct xml *x, const char *s, int n)
 }
 void zx_begin(struct xml *x)
 {
-    x->depth = x->skip = x->na = x->err = x->nn = x->roots = 0;
+    x->depth = x->skip = x->na = x->err = x->nn = x->roots = x->in = 0;
     x->to = 0;
 }
 int zx_end(struct xml *x)
@@ -349,6 +348,7 @@ FAST int zx_feed(struct xml *x, const char *p, int n)
                 if (decode(x->to, x->part.p, k) != k) x->err = -EINVAL;
             } else if ((k = tag_end(x->part.p, x->part.n, &x->pos, &x->quote))) { x->part.n = 0; if (tag(x, x->part.p, k) && !x->err) x->err = -EINVAL; }
         } else if (*p == '<') {
+            if (x->in && x->depth == x->in && e - p > 8 && p[2] == ' ' && (k = x->quick(x, p, e))) { p += k; if (x->err) break; continue; }
             x->pos = 1;
             x->quote = 0;
             const char *q = p + 1;
@@ -406,12 +406,32 @@ int zd_milli(const char *s, const char **end)
     if (end) *end = s;
     return neg ? -v : v;
 }
-int zd_num(const char *s, int n, int round, struct val *v)
+FAST int zd_num(const char *s, int n, int round, struct val *v)
 {
     int i = 0, err = 0, neg = 0;
     while (n && (u8)s[n - 1] <= ' ') n--;
     while (i < n && (u8)s[i] <= ' ') i++;
     if (i < n && (s[i] == '-' || s[i] == '+')) neg = s[i++] == '-';
+    if (i < n && n - i < 11) {                   /* nine digits and a point: most numbers, without the general way */
+        const char *p = s + i, *e = s + n;
+        unsigned m = 0;
+        int d = 0, frac = -1;
+        for (; p < e && d < 9; p++) {
+            unsigned c = (unsigned)(*p - '0');
+            if (c < 10) { m = (m << 3) + (m << 1) + c; d++; frac += frac >= 0; }
+            else if (*p == '.' && frac < 0) frac = 0;
+            else break;
+        }
+        if (p == e && d) {
+            while (frac > 0) { unsigned q = m / 10; if (q * 10 != m) break; m = q; frac--; }    /* (12.50 is 12.5) */
+            v->m = m;
+            v->d.e = (short)(m && frac > 0 ? -frac : 0);
+            if (m && frac <= 0 && !(m % 10)) dec_strip(&v->d);
+            v->neg = (u8)(neg && m);
+            v->t = VT_NUM;
+            return 1;
+        }
+    }
     v_int(v, 0);
     if (i >= n || dec_parse(s + i, n - i, '.', &v->d, &err) != n - i || err) return 0;
     int k = dec_ndig(v->m);
@@ -657,12 +677,16 @@ static int pure(struct zform *f, struct zname *k)
     if (!(k->text = strdup(f->u.p))) { k->text = strdup(""); return 0; }
     return k->ok = fx_toklen(f->code) == n ? 1 : 2;     /* (2: more than one part, it gets brackets) */
 }
-int zf_compile(struct zform *f, const char *t, int sh)
+FAST int zf_compile(struct zform *f, const char *t, int sh)
 {
     static const char *const pre[] = { "_xlfn.", "_xlws.", "_xludf.", "COM.MICROSOFT.", "ORG.LIBREOFFICE.", "ORG.OPENOFFICE." };
     struct sb *o = &f->t;
-    sb_zero(o);
+    const char *a = t;
+    if (!f->nnm && !f->nfull) while (*a && *a != '\'' && *a != '_' && *a != '!' && *a != '{' && !(*a & 0x80) && !(*a == '.' && isl(a[1]))) a++;
+    else while (*a) a++;
+    if (!*a && !f->nnm && !f->nfull && a - t <= FX_TEXT) goto plain;    /* (nothing in it to change: most formulas) */
     if (strlen(t) > 4 * FX_TEXT) return 0;
+    sb_zero(o);
     for (const char *p = t; *p && o->n <= 2 * FX_TEXT; ) {
         int c = (u8)*p;
         if (c == '"') {
@@ -681,7 +705,7 @@ int zf_compile(struct zform *f, const char *t, int sh)
             continue;
         }
         if (isl(c) || c == '_' || c >= 0x80 || c == '\\') {
-            if (c == '_' || c == 'C' || c == 'O') for (int i = 0; i < 6; i++) { int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
+            if (c == '_' || c == 'C' || c == 'O') for (int i = 0; i < 6; i++) { if (low((u8)p[1]) != low((u8)pre[i][1])) continue; int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
             const char *q = p, *e;
             while (wordc((u8)*p)) p++;
             if (p == q) continue;
@@ -708,7 +732,9 @@ int zf_compile(struct zform *f, const char *t, int sh)
         p++;
     }
     if (o->err || f->u.err) return 0;
-    int vol, n = fx_compile(f->j->b, o->p, f->code, FX_CODE, &vol);
+    t = o->p;
+plain: ;
+    int vol, n = fx_compile(f->j->b, t, f->code, FX_CODE, &vol);
     if (n <= 0) return 0;
     for (int i = 0; i < n; i += fx_toklen(f->code + i)) if (f->code[i] == OP_NAME || f->code[i] == OP_XFN) return 0;
     return n;

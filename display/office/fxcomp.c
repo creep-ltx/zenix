@@ -43,7 +43,7 @@ static int putnum(char *o, int v)
 int fx_refname(int r, int c, char *o) { int n = fx_colname(c, o); return n + putnum(o + n, r + 1); }
 
 /* one corner: a column's letters and/or a row's number, each with a $ before it -> its bytes; *has 1 col, 2 row */
-static int corner(const char *s, int n, unsigned *col, unsigned *row, int *has)
+FAST static int corner(const char *s, int n, unsigned *col, unsigned *row, int *has)
 {
     int i = 0, c = 0, r = 0, k = 0;
     *col = *row = 0;
@@ -72,7 +72,7 @@ static int corner(const char *s, int n, unsigned *col, unsigned *row, int *has)
     return i;
 }
 /* a reference or an area at s -> its bytes (0: none); one[2] its corners as the code has them, *two: an area */
-static int refs(const char *s, int n, unsigned col[2], unsigned row[2], int *two)
+FAST static int refs(const char *s, int n, unsigned col[2], unsigned row[2], int *two)
 {
     int h, h2, i = corner(s, n, &col[0], &row[0], &h);
     if (!i) return 0;
@@ -522,10 +522,12 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
 }
 
 /* ================================================================ a code from a file */
-int fx_check(const u8 *c, int len, int nsheets)
+int fx_volatile;
+FAST int fx_check(const u8 *c, int len, int nsheets)
 {
     struct { u16 to, d; u8 kind, st; } op[FX_NEST];     /* IFs and IFERRORs begun: where they jump, the values below */
     int no_ = 0, d = 0, floor = 0, i = 0;
+    fx_volatile = 0;
     if (len <= 0 || len > FX_CODE) return -EINVAL;
     while (i < len) {
         const u8 *p = c + i;
@@ -560,6 +562,7 @@ int fx_check(const u8 *c, int len, int nsheets)
         case OP_FN: {
             if (p[1] >= fx_nfn || p[2] < fx_fn[p[1]].min || p[2] > fx_fn[p[1]].max) return -EINVAL;
             in = p[2];
+            fx_volatile |= fx_fn[p[1]].flags & FNF_VOL;
             if (p[1] <= FN_IFNA) {      /* it closes the jumps of its arguments */
                 if (!no_) return -EINVAL;
                 no_--;

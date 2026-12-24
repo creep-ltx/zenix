@@ -467,6 +467,7 @@ static void sh_open(struct xml *x, const char *el)
     else if (is(el, "rPr")) left(L_RICH);
     else if (is(el, "row")) {
         X->r = xa_int(x, "r", X->r + 2) - 1;
+        x->in = x->depth;               /* (its cells: quick_cell) */
         X->c = -1;
         if (xa_on(x, "hidden", 0) && X->r >= 0 && X->r < FX_ROWS && bk_rawhide(X->b->sh[X->sh], X->r, X->r)) { x->err = -ENOMEM; return; }
         if (xa_on(x, "customHeight", 0)) left(L_HEIGHT);
@@ -506,6 +507,66 @@ static void sh_open(struct xml *x, const char *el)
     else if (is(el, "sheetProtection")) left(L_PROTECT);
     else if (is(el, "tablePart")) left(L_TABLES);
     else if (is(el, "rowBreaks") || is(el, "colBreaks")) left(L_PRINT);
+}
+/* <c r="B7" s="3"><f>A1*2</f><v>12</v></c>, whole and written so: most of a file, read in one go. Anything else in it, or
+ * its end in the next piece: 0, and it comes element by element as all the rest */
+FAST static int quick_cell(struct xml *x, const char *p, const char *e)
+{
+    const char *q = p + 3, *f = 0, *fe = 0, *v = 0, *ve = 0;
+    int r = X->r, c = X->c + 1, s = 0, type = 'n';
+    if (p[1] != 'c') return 0;
+    while (q < e && *q != '>') {
+        if (e - q < 5) return 0;
+        if (*q == '/' && q[1] == '>') break;
+        char a = *q;
+        if (q[1] != '=' || q[2] != '"') return 0;
+        q += 3;
+        if (a == 'r') {
+            int k = 0, n = 0;
+            for (; q < e && *q >= 'A' && *q <= 'Z'; q++) if (k <= FX_COLS) k = (k << 4) + (k << 3) + (k << 1) + *q - 'A' + 1;
+            for (; q < e && *q >= '0' && *q <= '9'; q++) if (n <= FX_ROWS) n = (n << 3) + (n << 1) + *q - '0';
+            if (!k || !n || k > FX_COLS || n > FX_ROWS) return 0;
+            c = k - 1;
+            r = n - 1;
+        } else if (a == 's') for (; q < e && *q >= '0' && *q <= '9'; q++) { if (s > 100000) return 0; s = s * 10 + *q - '0'; }
+        else if (a == 't') { type = *q++; if (type != 's' && type != 'b' && type != 'n') return 0; }
+        else return 0;
+        if (q >= e || *q != '"') return 0;
+        if (++q < e && *q == ' ') q++;
+    }
+    if (e - q < 2) return 0;
+    if (*q == '/') q += 2;
+    else {
+        q++;
+        if (e - q > 4 && q[0] == '<' && q[1] == 'f' && q[2] == '>') {
+            for (f = q += 3; q < e && *q != '<' && *q != '&'; q++) ;
+            if (e - q < 5 || gu32((const u8 *)q) != 0x3C2F663E) return 0;
+            fe = q;
+            q += 4;
+        }
+        if (e - q > 4 && q[0] == '<' && q[1] == 'v' && q[2] == '>') {
+            for (v = q += 3; q < e && *q != '<' && *q != '&'; q++) ;
+            if (e - q < 5 || gu32((const u8 *)q) != 0x3C2F763E) return 0;
+            ve = q;
+            q += 4;
+        }
+        if (e - q < 4 || gu32((const u8 *)q) != 0x3C2F633E) return 0;
+        q += 4;
+    }
+    X->r = r;
+    X->c = c;
+    X->type = (char)type;
+    X->st_n = 0;
+    if (s < X->nxf) { X->st_n = X->xf[s].st; X->j->left |= X->xf[s].lose; }
+    X->has_f = f != 0;
+    X->has_v = v != 0;
+    X->ftype = 'n';
+    X->F.n = X->V.n = 0;
+    if (f) sb_put(&X->F, f, (int)(fe - f));
+    if (v) sb_put(&X->V, v, (int)(ve - v));
+    if (X->F.err || X->V.err) x->err = -ENOMEM;
+    else cell(x);
+    return (int)(q - p);
 }
 static void sh_close(struct xml *x, const char *el)
 {
@@ -673,6 +734,7 @@ static int read_all(void)
         X->r = X->c = -1;
         X->phon = 0;
         X->fcol = -3;
+        X->x.quick = quick_cell;
         for (int k = 0; k < X->nsf; k++) free(X->sf[k].code);
         X->nsf = 0;
         if ((r = part(p, sh_open, sh_close))) { if (r == -ENOENT) snprintf(X->j->why, sizeof X->j->why, "damaged (a sheet is missing)"); return r; }

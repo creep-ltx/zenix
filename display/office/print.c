@@ -75,7 +75,7 @@ static int c_textw(struct chdraw *d, int bold, const char *s, int n) { return pw
 static void c_text(struct chdraw *d, int bold, int x, int y, unsigned c, const char *s, int n) { pw_text(P, fnt[bold], d->th * 4 / 5, x, y + d->th * 4 / 5, c & 0xFFFFFF, s, n); }
 static void chart_on(struct book *b, struct pdfjob *j, const struct chart *c, int x, int y, int w, int h, int sc)
 {
-    struct chdraw d = { c_fill, c_poly, c_text, c_textw, 11000 * sc / 1000, 600 * sc / 1000, 0, 0, 0xFFFFFF, 0xC0C4CC, { { 0, 0, 0 } }, 0 };
+    struct chdraw d = { c_fill, c_poly, c_text, c_textw, 11000 * sc / 1000, 600 * sc / 1000, 0, 0, 0xFFFFFF, 0xC0C4CC, { { 0, 0, 0 } }, 0, 1 };
     for (int i = 0; i < CH_PENS; i++) d.look[i] = (struct chlook){ ch_hue[i & 7], 0xFFFFFF, (u8)(i >> 3) };
     j->chart(b, j->sh, c, &d, x, y, w, h);
 }

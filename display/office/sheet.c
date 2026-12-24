@@ -355,7 +355,7 @@ static void touch(struct book *b, int sh, int r, int c)
     tq[ntq].r = r;
     tq[ntq++].c = c;
 }
-static void rows_shown(void) { G.hid = H->hid; G.nhid = H->nhid; }      /* (a step may have moved the sheet's bits) */
+static void rows_shown(void) { G.hid = H->hid; G.nhid = H->nhid; G.over = H->nch ? over : 0; }        /* (a step may have moved the sheet's bits) */
 static void redraw_touched(void)
 {
     sp.r = -1;
@@ -688,6 +688,8 @@ static void newbook(struct book *b, const char *p)
     leave();
     bk_free(B);
     B = b;
+    S = 0;
+    H = B->sh[0];                       /* (touch looks at it) */
     B->touch = touch;
     snprintf(path, sizeof path, "%s", p);
     left_out[0] = 0;
@@ -1713,7 +1715,6 @@ int main(int argc, char **argv)
     G.typed = on_typed;
     G.press = on_press;
     G.drag = on_drag;
-    G.over = over;
     grid = chh.grid = zt_add(root, zt_sheet(&G, on_open));
     struct zt_w *fo = zt_add(root, zt_hbox());
     fo->flags |= ZWF_FILL;

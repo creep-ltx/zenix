@@ -60,15 +60,18 @@ static int name_of(const u8 *tok, int i, char *t, int cap)
     return n ? n : snprintf(t, (size_t)cap, "Series %d", i + 1);
 }
 
+#define WIDE (D->wide > 1 ? D->wide : 1)
 /* ================================================================ shapes */
 static void fill(int x, int y, int w, int h, unsigned c) { if (w > 0 && h > 0) D->fill(D, x, y, w, h, c); }
 static void box(int x, int y, int w, int h, const struct chlook *k)     /* a column, a legend's field */
 {
-    int p = D->px;
+    int p = D->px, pat = k->pat;
     if (w <= 0 || h <= 0) return;
     fill(x, y, w, h, k->a);
-    if (!k->pat) return;
-    if (k->pat == 1) for (int i = 2 * p; i < h; i += 4 * p) fill(x, y + i, w, h - i < 2 * p ? h - i : 2 * p, k->b);
+    if (!pat) return;
+    if (pat == 1 && h < 6 * p) pat = 2;         /* (too thin for lines that way) */
+    else if (pat == 2 && w < 6 * p) pat = 1;
+    if (pat == 1) for (int i = 2 * p; i < h; i += 4 * p) fill(x, y + i, w, h - i < 2 * p ? h - i : 2 * p, k->b);
     else for (int i = 2 * p; i < w; i += 4 * p) fill(x + i, y, w - i < 2 * p ? w - i : 2 * p, h, k->b);
     if (w < 6 * p || h < 4 * p) return;
     fill(x, y, w, p, k->a);             /* (its edge is whole) */
@@ -99,6 +102,7 @@ static void line(int x0, int y0, int x1, int y1, int t, unsigned c)
         return;
     }
     if (flat ? dx < 0 : dy < 0) { int q = x0; x0 = x1; x1 = q; q = y0; y0 = y1; y1 = q; dx = -dx; dy = -dy; }
+    if (WIDE > 1 && flat && t > 1) t /= 2;      /* (as thick to the eye as one that stands) */
     int n = flat ? dx : dy, m = flat ? dy : dx, a = flat ? x0 : y0, o = flat ? y0 : x0;
     /* the middle in 1/256 pixel at each step; steps with the same edges are one fill */
     int l0 = 0, was0 = 0, was1 = 0;
@@ -133,7 +137,8 @@ static void mark(int k, int x, int y, unsigned c)
         return;
     }
     int z = D->th > 22 ? 2 : 1;
-    for (int i = 0; i < 9; i++) fill(x - rows[k][i] * z / 2, y + (i - 4) * z, rows[k][i] * z, z, c);
+    if (WIDE > 1) for (int j = 0; j < 7; j++) { int w = rows[k][j * 4 / 3] * 3 / 2; fill(x - w / 2, y + j - 3, w, 1, c); }      /* (7 rows of high pixels) */
+    else for (int i = 0; i < 9; i++) fill(x - rows[k][i] * z / 2, y + (i - 4) * z, rows[k][i] * z, z, c);
 }
 /* the part of a disc between two directions (1/16384), a turn of a half at most */
 static int up_div(int a, int b) { if (b < 0) { a = -a; b = -b; } return a > 0 ? (a + b - 1) / b : -(-a / b); }
@@ -152,8 +157,8 @@ static void wedge(int cx, int cy, int r, const int a[2], const int b[2], const s
             else { int e = up_div(qu * V - qv, 2 * qv); if (qv > 0) { if (e > lo) lo = e; } else if (e < hi) hi = e; }
             if (!ok || hi <= lo) continue;
             unsigned c = side || (k->pat == 1 && (v & 3) > 1) ? k->b : k->a;
-            if (side) fill(cx + v, cy + lo, 1, hi - lo, c);
-            else fill(cx + lo, cy + v, hi - lo, 1, c);
+            if (side) fill(cx + v * WIDE, cy + lo, WIDE, hi - lo, c);
+            else fill(cx + lo * WIDE, cy + v, (hi - lo) * WIDE, 1, c);
         }
 }
 static void rim(int cx, int cy, int r)  /* the disc's edge made soft: the ground over it, by how much of a pixel lies outside */
@@ -267,7 +272,7 @@ static void key_mark(int kind, int i, int x, int y, int w)      /* a series besi
 /* names in rows from y down (measure: only counted) -> the rows' height */
 static int legend(int kind, const char (*nm)[64], int n, int x, int y, int w, int column, int measure)
 {
-    int sw = D->th * (kind == CH_LINE ? 5 : 3) / 3, gap = D->th / 3, rh = D->th + gap, at = 0, rows = 0;
+    int sw = D->th * (kind == CH_LINE ? 5 : 3) / 3 * WIDE, gap = D->th / 3 * WIDE, rh = D->th + D->th / 3, at = 0, rows = 0;
     while (at < n) {
         int e = at, sum = 0;
         while (e < n) {                 /* as many beside each other as there is room for */
@@ -323,7 +328,7 @@ static void pie(int x, int y, int w, int h, int with)
     int lw = 0, lh = 0;
     if (with && 4 * w > 5 * h) {        /* the names at its right, or below it */
         for (i = 0; i < n; i++) { int q = tw(0, nm[i], (int)strlen(nm[i])); if (q > lw) lw = q; }
-        lw += D->th * 4 / 3 + gap;
+        lw += D->th * 4 / 3 * WIDE + gap;
         if (lw > w / 2) lw = w / 2;
         lh = legend(CH_PIE, (const char (*)[64])nm, n, 0, 0, lw, 1, 1);
         if (lh > h) lh = 0, lw = 0;
@@ -336,7 +341,7 @@ static void pie(int x, int y, int w, int h, int with)
         else legend(CH_PIE, (const char (*)[64])nm, n, x, y + h - lh, w, 0, 0);
     }
     h -= lh ? lh + gap : 0;
-    int r = (w < h ? w : h) / 2 - D->px, cx = x + w / 2, cy = y + h / 2, big = 1;
+    int r = (w / WIDE < h ? w / WIDE : h) / 2 - D->px, cx = x + w / 2, cy = y + h / 2, big = 1;
     if (r < 4 * D->px) return;
     if (!D->poly && r > 1000) r = 1000;
     while (r / big > 100) big++;
@@ -381,12 +386,12 @@ static void pie(int x, int y, int w, int h, int with)
         if (D->poly) D->poly(D, p, c / 2, look->a);
     }
     if (n > 1) for (i = 0; i < n; i++)  /* the ground between them */
-        line(cx, cy, cx + (int)((long long)(r + D->px) * dir[i][0] / 16384), cy + (int)((long long)(r + D->px) * dir[i][1] / 16384), D->alpha || D->poly ? 2 * D->px : D->px, D->bg);
+        line(cx, cy, cx + (int)((long long)(r + D->px) * WIDE * dir[i][0] / 16384), cy + (int)((long long)(r + D->px) * dir[i][1] / 16384), D->alpha || D->poly ? 2 * D->px : D->px, D->bg);
     if (D->alpha) rim(cx, cy, r);
 }
 static void plot(const struct chart *c, int x, int y, int w, int h)     /* columns, bars, lines and their axes */
 {
-    int bar = c->kind == CH_BAR, px = D->px, gap = D->th / 3, any = 0;
+    int bar = c->kind == CH_BAR, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
     struct dec lo = dec_of(0), hi = lo, step, t;
     char s[128];
     if (!np) return;
@@ -415,8 +420,16 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
     struct along l;
     for (int i = 0; i < ns && !k0; i++) { begin(&l, S[i].tok[2]); while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0; }
     ax_format(k0 ? B->fmt[B->style[k0->style].fmt] : "General", &step);
-    t = lo;
-    for (int i = 0; i <= nt; i++, dec_add(&t, &step)) { int q = tw(0, s, ax_text(&t, s)); if (q > lab) lab = q; }
+    for (int again = 0; ; again++) {
+        lab = 0;
+        t = lo;
+        for (int i = 0; i <= nt; i++, dec_add(&t, &step)) { int q = tw(0, s, ax_text(&t, s)); if (q > lab) lab = q; }
+        if (!bar || again || (lab + 2 * side) * nt <= len * 2 / 3) break;
+        if (!(nt = steps(&lo, &hi, len * 2 / 3 / (lab + 2 * side), &step))) return;       /* (numbers too wide to stand beside each other so close) */
+        ax_lo = lo;
+        ax_span = hi;
+        dec_sub(&ax_span, &lo);
+    }
     /* the labels of the points: how wide the widest is */
     const struct cell *k = 0;
     int texts = 0;
@@ -427,7 +440,7 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         texts |= k && k->v.t == VT_STR;
     }
     if (bar && clab > w / 3) clab = w / 3;
-    int x0 = x + (bar ? clab : lab) + gap, x1 = x + w - (bar ? lab / 2 : 0), y0 = y + (bar ? 0 : D->th / 2), y1 = y + h - D->th - gap;
+    int x0 = x + (bar ? clab : lab) + side, x1 = x + w - (bar ? lab / 2 : 0), y0 = y + (bar ? 0 : D->th / 2), y1 = y + h - D->th - gap;
     if (x1 - x0 < 4 * px || y1 - y0 < 4 * px) return;
     len = bar ? x1 - x0 : y1 - y0;
     /* the lines across and their numbers */
@@ -436,7 +449,7 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         int p = pos(&t, len), n = ax_text(&t, s), q = tw(0, s, n);
         unsigned col = t.m ? D->line : D->fg;
         if (bar) { fill(x0 + p, y0, px, y1 - y0, col); D->text(D, 0, x0 + p - q / 2, y1 + gap, D->fg, s, n); }
-        else { fill(x0, y1 - p, x1 - x0, px, col); D->text(D, 0, x0 - gap - q, y1 - p - D->th / 2, D->fg, s, n); }
+        else { fill(x0, y1 - p, x1 - x0, px, col); D->text(D, 0, x0 - side - q, y1 - p - D->th / 2, D->fg, s, n); }
     }
     struct dec z = dec_of(0);
     int zero = pos(&z, len), room = bar ? y1 - y0 : x1 - x0;
@@ -444,16 +457,16 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
     /* the points' labels: all of them, cut when they are few texts, else every second, third ... */
     int slot = room / np, every = 1;
     if (bar) { while (every * slot < D->th && every < np) every++; }
-    else if (clab + gap > slot && !(texts && np <= 12 && slot > 3 * D->th / 2)) every = slot ? (clab + gap + slot - 1) / slot : np;
+    else if (clab + side > slot && !(texts && np <= 12 && slot > 3 * D->th / 2)) every = slot ? (clab + side + slot - 1) / slot : np;
     if (every < 1) every = 1;
-    if (!slot && room) every = np / (room / (bar ? D->th : clab + gap + 1) + 1) + 1;
+    if (!slot && room) every = np / (room / (bar ? D->th : clab + side + 1) + 1) + 1;
     begin(&l, cats);
     for (int i = 0; i < np; i++) {
         int n = next(&l, &k) ? cell_text(k, s, 80) : cats[0] == OP_MISS ? snprintf(s, sizeof s, "%d", i + 1) : 0, mid = (SLOT(i) + SLOT(i + 1)) / 2;
         if (i % every || !n) continue;
         n = cut(0, s, n, bar ? clab : every > 1 ? clab : slot - gap / 2);
         int q = tw(0, s, n);
-        if (bar) D->text(D, 0, x0 - gap - q, mid - D->th / 2, D->fg, s, n);
+        if (bar) D->text(D, 0, x0 - side - q, mid - D->th / 2, D->fg, s, n);
         else if (mid + q / 2 <= x + w + px) D->text(D, 0, mid - q / 2 < x ? x : mid - q / 2, y1 + gap, D->fg, s, n);
     }
     if (c->kind == CH_LINE) {
@@ -474,11 +487,11 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         return;
     }
     for (int p = 0; p < np; p++) {
-        int a = SLOT(p), full = SLOT(p + 1) - a, side = full / 8, bw = (full - 2 * side) / ns, sp = bw >= 5 * px ? px : 0;
-        if (bw < px) { bw = px; side = 0; }
+        int a = SLOT(p), full = SLOT(p + 1) - a, edge = full / 8, bw = (full - 2 * edge) / ns, sp = bw >= 5 * px ? px : 0;
+        if (bw < px) { bw = px; edge = 0; }
         for (int i = 0; i < ns; i++) {
             if (p >= S[i].n || !S[i].has[p]) continue;
-            int v = pos(&S[i].v[p], len), from = v < zero ? v : zero, to = v < zero ? zero : v, at = a + side + i * bw;
+            int v = pos(&S[i].v[p], len), from = v < zero ? v : zero, to = v < zero ? zero : v, at = a + edge + i * bw;
             if (at >= SLOT(p + 1) && full) break;
             if (bar) box(x0 + from, at, to - from, bw - sp, &D->look[i % CH_PENS]);
             else box(at, y1 - to, bw - sp, to - from, &D->look[i % CH_PENS]);
@@ -575,7 +588,7 @@ static void look_up(void)
 {
     unsigned bg = zt_th.col[ZC_FIELD], fg = zt_th.col[ZC_FIELD_TEXT];
     int dark = light(bg) < 110;
-    scr = (struct chdraw){ s_fill, 0, s_text, s_textw, zt_font[ZF_SMALL].height, 1, 0, fg | OPAQUE, bg | OPAQUE, zt_th.col[ZC_BORDER] | OPAQUE, { { 0, 0, 0 } }, 0 };
+    scr = (struct chdraw){ s_fill, 0, s_text, s_textw, zt_font[ZF_SMALL].height, 1, 0, fg | OPAQUE, bg | OPAQUE, zt_th.col[ZC_BORDER] | OPAQUE, { { 0, 0, 0 } }, 0, dpy_w > 2 * dpy_h ? 2 : 1 };
     ready = 1;
     if (zt_rgb) {
         scr.alpha = (zt_caps.flags & DPYCAP_ALPHA) != 0;

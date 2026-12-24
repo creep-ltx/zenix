@@ -540,10 +540,9 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-From step 1: charts, filters, replace, merged cells, wrapped text, names for areas, conditional colours, borders and
+(Charts and filters: section 16.) From step 1: replace, merged cells, wrapped text, names for areas, conditional colours, borders and
 colours in the menus (the document and the drawing have them), autosave, a print area and page setup, the function
-parts. A filter hides rows, and `zt_sheet` counts rows by one height: rows that are not shown come first (the grid, the
-document, `.xlsx` and `.ods` keep them then too), charts after.
+parts.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 
@@ -635,3 +634,116 @@ values of the originals: the same but for random numbers, formulas LibreOffice c
 and two calendars it reads differently itself. `tools/office-test.sh` in FS-UAE: the part `files` (open, the question,
 save, save for LibreOffice, a zip bomb, 10,000 cells each way, the saved ones read on the PC by both programs), zdesk
 at 4 colours too, and `floor` for 4 MB. Never opened in Excel itself, never run on a real Amiga.
+
+## 16. As built: hidden rows, filters, charts (2026-12-24, branch office-found)
+
+### 16.1 Rows that are not shown
+
+A sheet has one bit a row, and no bits at all while every row is shown: every function of the grid that walks rows
+(`display/zt/ztsheet.c`) then does the addition it did before, after one comparison. With bits, a count of shown rows
+goes 32 at a time: 10,000 rows are 313 words. The grid is given the program's bits (`hid`, `nhid`) and passes over the rows in
+drawing, scrolling, the bar's thumb, areas, page keys, the pointer and the rows that stay in view; a mark on the accent colour under
+a row's number says that rows are missing below it. `tools/host/ztsheet-test.sh` runs the grid on the PC: after each of
+thousands of random moves the picture made by copies and parts must be the whole one. It found two older faults (the
+cursor's frame left behind by a scroll sideways; the chosen colour in rows that stay when the area began below them).
+
+### 16.2 Filters
+
+`display/office/filter.c`. A filter is an area whose first row is the headings, and a condition for some columns: values
+(the texts the cells show, days as days), one or two conditions as COUNTIF writes them, or the largest or smallest
+n (or n in 100). Taking the block around the cursor leaves out a last line with a SUBTOTAL; applied again it takes in
+new rows below. A row is the filter's when it lies in its area and some column has a condition, else hidden by hand: files
+of other programs say no more either. **What was chosen, as Excel does unless said:**
+
+| | Rows the filter hides |
+|---|---|
+| Copy, the clipboard's text | left out. Cut and paste moves all of them |
+| Clear, a look, fill down, one row or cell pasted into many, deleting rows | left alone |
+| A block of rows pasted | goes in row after row, hidden ones too: said in the bar (Excel does not say it) |
+| Sort | they stay where they are; with the cursor in the filter's area its rows are sorted |
+| The bottom line's sum, Find, the arrows, Ctrl+arrow, the PDF | passed over |
+| Formulas | counted, but for SUBTOTAL 1-11; 101-111 pass over rows hidden by hand too |
+| CSV | written |
+| A chart | not in it |
+
+Applied at once and at "Filter again", not at each change of a cell (as Excel). Conditions are kept with a decimal point and
+days as numbers, so a document means the same with another decimal sign. The question's window is a part (7.9 KB, loaded for it); this
+window waits while it is open.
+
+### 16.3 Charts
+
+- **What a document keeps** (`chart.c`, 2 KB in the program) is a kind, a title and references written as a formula's byte code: the
+  cells the chart lies on, then for each series its name, labels and values. So rows put in, cells moved and sheets
+  taken out change it by the code that changes formulas, and undo keeps the whole thing. A chart lies on whole cells: it
+  shrinks when its rows are hidden, as Excel's do.
+- **The part `/usr/lib/zenith-office/chart`** (`chart.h`; 26 KB of memory) draws them, makes them from an area and moves them. It is loaded
+  when a chart is to be drawn or asked for and given back when the document has none.
+- **One drawing for screen and paper:** whole numbers in the target's unit, everything a fill; paper also takes shapes of
+  points. The angles come from the exact decimals' sine, no floating point. In full colour the lines and a pie's rim have
+  soft edges where the server blends. The eight colours were checked for colour-blind eyes and have a second set for dark themes.
+- **Few pens:** each colour's nearest pen of the screen while it is near enough and free, then the pens left that stand out from the
+  ground, then the same with lines lying or standing in them; a line's marks differ by shape on every screen.
+- **The axis** goes from and to a multiple of 1, 2 or 5 times a power of ten, from nothing unless lines stay far from it, and
+  writes numbers as the cells do with the decimals its steps need. Labels are thinned out, or cut when they are few texts.
+- **Live:** a cell that a series reads makes only the chart's rectangle draw again.
+- **Bars** start at the top, as they are read; the files say so (Excel's own start at the bottom).
+
+### 16.4 In files
+
+`FORM ZSHT` (version 1, chunks added; an older Sheet passes over them): `HIDE`: a u32 for each 32 rows, the first
+row the lowest bit. `FILT`: four u32 (first row and column, last row and column), then for each condition: u16 column, u8 kind (1 values, 2
+conditions, 3 the largest), u8 both hold, u8 flags of kind 3 (1 the smallest, 2 per cent), u8 0, u16 how many texts (or rows), u32
+their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie), u8 flags (1
+names shown), u8 series, u8 the title's length, u16 the code's, the title, the code.
+
+`.xlsx`: `autoFilter`, `hidden`, drawings and charts with their relations. `.ods`: database ranges, a row's `visibility`, `Object N` for each
+chart. Both ways, through LibreOffice too: places, series, titles and names came back the same. A chart of another kind,
+with series piled up, two kinds in one, or values that are not one area of cells is named as left out ("charts of
+other kinds"); axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
+some conditions in some directions (the test lists them); the rows hidden were right in all of them.
+
+### 16.5 Sizes and speed
+
+| | Bytes, before | now |
+|---|---|---|
+| `zenith-sheet` on disk; in memory with its data | 145,112; 198,884 | 167,704; 218,176 |
+| libzt.1, the shared image | 128,672 | 130,752 |
+| the filter's question, loaded for it | | 7,968 on disk, 6,592 in memory |
+| the charts' part, loaded for a document with one | | 24,044 on disk, 26,368 in memory |
+| the files part, loaded while a file is read or written | 96,652; 87,028 | 133,232; 118,744 |
+| the PDF part | 26,680 | 27,828 |
+
+A sheet without a chart has none of the drawing in memory; what charts are in a document (undo, moved references) and their place on the
+sheet are about 5 KB of the program, the filters and SUBTOTAL about 9, opening faster about 2. The files part's readers and
+writers of charts and filters are 30 KB.
+
+Opening (FS-UAE's 68030 at 50 MHz, an emulator's figures, 14.5 says how; 10,000 cells, 2,500 of them formulas):
+
+| | before | now | Target |
+|---|---|---|---|
+| own format | 1.5 s | 1.05 s | 1 s: missed by 50 ms |
+| `.xlsx` | 6.5 s | 4.1 s | 3 s: missed |
+| `.ods` | 10.6 s | 10.0 s | |
+| 1,000 formulas; 1,000 sums | 79; 95 ms | 80; 96 ms | |
+| a key typed into a cell; the cursor down a cell | 11; 20.5 ms | 11-12; 21.1 ms (20.9 for the commit before, run the same way) | |
+
+What helped, by a profile of the 68k code in a processor simulator (Musashi): the document's cells are read where they lie, a cell's
+length tested once, into 32 cells found once; a formula's references go into the same tile as the last ones without a search; one
+look checks a code and finds what must be computed at each opening. In an `.xlsx` a cell written the usual way (`<c r s t><f><v>`)
+whole in one piece is taken in one go; anything unusual in it comes element by element as before. Every check of the file is
+still made. Of the 3.2 s of computing that are left a third is unpacking and check sums, the rest is spread thin; the part is read from the disk first.
+A condition on 2,500 rows takes about 130 ms, a list of values 430 (the simulator's cycles at 50 MHz).
+
+### 16.6 Tests
+
+`tools/office-host-test.sh`, 172 checks on the PC: filters against the same thing done in Python; rows and columns put in and taken out,
+undo; `.xlsx` and `.ods` with ten filters and five charts, read back and through LibreOffice 26.8 to both and back; charts as other
+programs make them; the drawing's orders made into pictures: columns as high as their numbers, slices as large as their share,
+nothing outside the chart, series told apart on 4, 8 and 16 pens; damaged copies of documents, and of the files' XML, with both.
+`tools/host/ztsheet-test.sh`: the grid (16.1). `tools/office-test.sh`: the parts `filter` and `chart` on the card, charts and a filter's question
+on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the simulator gave the bytes the PC gives. Never run on a real Amiga.
+
+### 16.7 Not built
+
+Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
+slice's share is written beside its name instead.

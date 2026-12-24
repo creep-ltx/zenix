@@ -74,11 +74,13 @@ zenix/
 - **`display/office/`, Zenith Office (DESIGN D127, docs/d127-office.md "As built"):** the core each program links
   what it uses of: `fx.h` (all its calls), `fxcomp.c` (formulas to byte code and back), `fxeval.c` (the machine),
   `fxfn.c` (the functions), `recalc.c` (who reads whom, what is computed when), `book.c` (sheets, cells, undo),
-  `numfmt.c` (numbers and dates as text), `iff.c`, `bookio.c` (the documents, CSV); `sheet.c`, the program
-  zenith-sheet; its part `/usr/lib/zenith-office/pdf`: `print.c` (a sheet on pages), `pdfw.c` (PDF written);
+  `numfmt.c` (numbers and dates as text), `filter.c` (rows not shown, filters), `chart.c` (what a document keeps of a
+  chart), `iff.c`, `bookio.c` (the documents, CSV); `sheet.c`, the program zenith-sheet; its part `/usr/lib/zenith-office/pdf`: `print.c` (a sheet on pages), `pdfw.c` (PDF written);
   its part `/usr/lib/zenith-office/files` (`zdoc.h`): `xlsx.c`, `ods.c` (Excel's and LibreOffice's files read and
   written), `zdoc.c` (what they share: the zip file, an XML reader, other programs' formulas, what is left out) with
-  Ahiru's zip reader. Shared with other programs: `display/lib/zdec.c`,
+  Ahiru's zip reader; its part `/usr/lib/zenith-office/filter`: `filtui.c` (a filter's question); its part
+  `/usr/lib/zenith-office/chart` (`chart.h`): `chdraw.c` (charts drawn, on screen and paper), `chedit.c` (made and moved),
+  `chartui.c` (their window). Shared with other programs: `display/lib/zdec.c`,
   `zdecfn.c` (exact decimals: zenith-calc too), `display/lib/zpart.c` (parts loaded on demand: zenith-web too),
   `display/zt/ztsheet.c` (libzt's sheet grid).
 - **`libc/`, the standard C library (DESIGN D27, docs/d27-c-library.md):** `picolibc/` picolibc 1.8.10, only the files

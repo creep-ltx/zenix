@@ -17,7 +17,7 @@ struct zt_theme zt_th;
 struct dpyfont zt_font[ZF_N];
 struct dpycaps zt_caps;
 int zt_rgb;
-unsigned short dpy_depth;
+unsigned short dpy_depth, dpy_w, dpy_h;
 static FILE *ops;
 void dpy_rfill(int win, int x, int y, int w, int h, unsigned c) { (void)win; fprintf(ops, "f %d %d %d %d %08x\n", x, y, w, h, c); }
 void dpy_fill(int win, int x, int y, int w, int h, int pen) { (void)win; fprintf(ops, "f %d %d %d %d ff%06x\n", x, y, w, h, zt_th.classic[pen]); }
@@ -44,6 +44,8 @@ static void run_draw(const struct book *b, int sh, int n, int w, int h, int mode
     zt_font[ZF_SMALL].height = zt_font[ZF_BOLD].height = 13;
     zt_rgb = mode < 4;
     zt_caps.flags = mode == 2 ? 0 : DPYCAP_ALPHA;
+    dpy_w = 640;
+    dpy_h = mode == 4 || mode == 8 ? 256 : 512;         /* (few pens: pixels twice as high as wide) */
     dpy_depth = (unsigned short)(mode == 16 ? 4 : mode == 8 ? 3 : 2);
     for (int i = 0; i < 16; i++) zt_th.classic[i] = mode == 4 ? light4[i & 3] : pens[mode == 8 ? i & 7 : i];
     if (!(ops = fopen(file, "w"))) return;

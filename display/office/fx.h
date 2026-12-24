@@ -18,6 +18,7 @@
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned long long u64;
+#define FAST __attribute__((optimize("O2")))    /* (a document's opening waits for it) */
 
 #define FX_ROWS 1048576                 /* as Excel's: A1 .. XFD1048576 */
 #define FX_COLS 16384
@@ -203,6 +204,7 @@ extern int fx_errpos;
 int bk_set(struct book *b, int sh, int r, int c, const struct val *v, const u8 *code, int len, int style);    /* style -1: kept */
 /* a file's cell, straight in: no undo, no index, nothing computed (bk_reindex after) */
 int bk_put(struct book *b, int sh, int r, int c, const struct val *v, const u8 *code, int len, int style);
+struct form *bk_form(struct cell *k, int sh, int r, int c, const u8 *code, int len, int vol);  /* a sound code becomes k's formula (vol -1: looked up); 0: no memory */
 int bk_addfmt(struct book *b, const char *code, int at);        /* a file's format and style: given its number */
 int bk_addstyle(struct book *b, const struct style *s);
 int bk_style(struct book *b, int sh, int r, int c, int style);
@@ -308,6 +310,7 @@ void bk_each_form(struct book *b, void (*fn)(struct book *, struct form *));
 /* the text after "=" -> code (cap bytes) -> its length, -EINVAL (fx_errtext, fx_errpos), -E2BIG */
 int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol);
 int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap);   /* -> the length (without "="), -1 */
+extern int fx_volatile;                 /* fx_check's: the code has a TODAY, a RAND .. in it */
 int fx_check(const u8 *code, int len, int nsheets);     /* a byte code from a file: 0 sound, -EINVAL */
 void fx_offset(u8 *code, int len, int dr, int dc);      /* copied dr, dc away: the relative ones move */
 /* rows (col 0) or columns put in (n > 0) or taken out at `at` of sheet sh, seen from sheet own -> 1 changed */

@@ -535,7 +535,7 @@ or repeating counter, a joystick and a pointer moved by a program earn nothing. 
 clock against the beam are mixed in without credit: a remote party times the first, and for the second no test on the
 machine can tell drift from noise. The note: [d126-entropy.md](d126-entropy.md).
 
-## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved 2026-12-18 and 2026-12-23; the foundations and Sheet's first version built 2026-12-24, branch office-found)
+## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved 2026-12-18 and 2026-12-23; the foundations and Sheet built 2026-12-24: files of other programs, filters, charts; branch office-found)
 Four Zenith programs (Sheet, Budget, Base, Write) made of ZT's classes, on Zenith and zdesk alike, sharing one core
 compiled into each (exact decimal numbers from zenith-calc, a formula engine of byte code with recalculation of only
 what changed, IFF document files, PDF out with embedded font subsets) and optional ZPT1 parts loaded on demand (ODS,

@@ -42,6 +42,10 @@ int zi_xml(struct zin *z, const char *name, struct xml *x);
 struct xml {
     void (*open)(struct xml *x, const char *el);        /* an element with all its attributes (xa) */
     void (*close)(struct xml *x, const char *el);
+    /* asked first at a tag of one letter that lies in the piece p..e with all that follows: -> the bytes it dealt with,
+     * 0 none (then it comes as any element). Only for elements inside the one at depth `in` */
+    int (*quick)(struct xml *x, const char *p, const char *e);
+    int in;
     void *u;                            /* the caller's */
     struct sb *to;                      /* texts are put here (0: nowhere) */
     int strip;                          /* names without their prefix (x:c is c) */

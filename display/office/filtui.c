@@ -262,7 +262,7 @@ static int ask(struct filterjob *j)
     page[0]->flags |= ZWF_FILL | ZWF_GROW;
     view = zt_add(page[0], zt_docview(paint, input, 0));
     view->flags |= ZWF_FILL | ZWF_GROW;
-    view->sw = (short)(108 * T.unit);       /* (as wide as the conditions beside each other: the pages share the window) */
+    view->sw = (short)(130 * T.unit);       /* (as wide as the conditions beside each other: the pages share the window) */
     view->sh = (short)(T.row * (low ? 6 : 10));
     page[1] = zt_add(root, zt_hbox());
     page[1]->flags |= ZWF_FILL | ZWF_HIDE;
@@ -272,7 +272,6 @@ static int ask(struct filterjob *j)
         struct zt_w *l = zt_add(b, zt_list(NOPS, op_name, 0)), *f;
         zt_rows(l, low ? 6 : 8);
         l->value = !i;
-        l->sw = (short)(38 * T.unit);
         f = field(b, i ? t2 : t1, sizeof t1);
         if (i) { op2 = l; f2 = f; } else {
             op1 = l;

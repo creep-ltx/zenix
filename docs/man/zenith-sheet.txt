@@ -37,8 +37,8 @@ DESCRIPTION
     SUBSTITUTE REPLACE REPT CONCAT CONCATENATE TEXTJOIN EXACT CHAR CODE
     VALUE TEXT; DATE YEAR MONTH DAY HOUR MINUTE SECOND TIME TODAY NOW
     WEEKDAY ISOWEEKNUM EDATE EOMONTH DAYS DATEVALUE; VLOOKUP HLOOKUP
-    XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; SUBTOTAL; ISBLANK ISNUMBER ISTEXT
-    ISLOGICAL ISERROR ISNA ISEVEN ISODD NA.
+    XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; SUBTOTAL;
+    ISBLANK ISNUMBER ISTEXT ISLOGICAL ISERROR ISNA ISEVEN ISODD NA.
 
     Areas: Shift and the arrows, or a drag; a click on a header chooses a
     column or a row. The line at the bottom shows the area's sum, average
@@ -113,8 +113,9 @@ DESCRIPTION
     Alt+G to A1, Alt+E to the last cell, F5 go to a place, F6 the next
     sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
     the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
-    percent, Alt+D date, Alt+S sort up, Ctrl+L filter, Alt+K chart, Ctrl+P a PDF, Ctrl+S save,
-    Alt+X save for Excel, Alt+O for LibreOffice, Ctrl+W close.
+    percent, Alt+D date, Alt+S sort up, Ctrl+L filter, Alt+K chart, Ctrl+P
+    a PDF, Ctrl+S save, Alt+X save for Excel, Alt+O for LibreOffice,
+    Ctrl+W close.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)
@@ -158,7 +159,8 @@ NOTES
 
     A filter's list shows the first 5000 different values. A chart has at
     most 64 series and 4096 points in each; a pie shows its first 11
-    parts and the rest as one, and no negative ones.
+    parts and the rest as one, and no negative ones. Copying cells does
+    not copy a chart that lies on them.
 
     Not there yet: replacing, merged cells, more than one text line in a
     cell, names for areas, the financial and statistical functions, lists

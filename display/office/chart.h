@@ -16,6 +16,7 @@ struct chdraw {                         /* where a chart is drawn */
     unsigned fg, bg, line;
     struct chlook look[CH_PENS];
     int win;                            /* (the screen's) */
+    int wide;                           /* 2: a pixel is twice as high as wide (640 x 256), else 0 or 1 */
 };
 struct chartjob {
     struct book *b;

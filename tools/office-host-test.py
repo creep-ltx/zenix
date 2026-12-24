@@ -670,7 +670,7 @@ def part_chart():
         n, texts, _, px = picture("%s/d0-%d" % (T, m), W, H)
         for t in texts:
             if t[2] in ("Rent", "Food", "Electricity", "Travel"):
-                looks.append(tuple(px[y][t[0] - 8] for y in range(t[1], t[1] + 13)))
+                looks.append(tuple(px[y][t[0] - (8 if m == 16 else 20)] for y in range(t[1], t[1] + 13)))
         check(len(set(looks)) == 4, "chart: four series look apart on %d pens" % m)
     n = picture(T + "/d3-2", W, H)[0]
     hue = ["2a78d6", "eb6834", "1baf7a", "eda100", "e87ba4", "008300"]

@@ -13,14 +13,17 @@ const u16 bk_off[CHUNK] = { O(0), O(1), O(2), O(3), O(4), O(5), O(6), O(7), O(8)
 #ifdef __mc68000__
 _Static_assert(sizeof(struct cell) == 18, "bk_off");
 #endif
-struct tile { struct tile *next; struct form **f; int tr; u16 tc; u8 sh; int n, cap; };
+struct tile { struct tile *next; const struct book *b; struct form **f; int tr; u16 tc; u8 sh; int n, cap; };
 
 /* ================================================================ who reads whom */
 static unsigned hash(int sh, int tr, int tc) { return (unsigned)(tr + tc * 37 + sh * 101) & 511; }
+static struct tile *near;               /* the one found last (the next reference is in it more often than not) */
 static struct tile *tile_at(const struct book *b, int sh, int tr, int tc)
 {
+    if (near && near->tr == tr && near->tc == tc && near->sh == sh && near->b == b) return near;
     struct tile *t = b->tile[hash(sh, tr, tc)];
     while (t && (t->tr != tr || t->tc != tc || t->sh != sh)) t = t->next;
+    if (t) near = t;
     return t;
 }
 static int add_to(struct form ***v, int *n, int *cap, struct form *f)
@@ -40,13 +43,36 @@ static void del_from(struct form **v, int *n, const struct form *f)
 {
     for (int i = *n - 1; i >= 0; i--) if (v[i] == f) { v[i] = v[--*n]; }
 }
+static int tile_with(struct book *b, struct form *f, int sh, int tr, int tc, int add)
+{
+    struct tile *q = tile_at(b, sh, tr, tc);
+    if (!q) {
+        if (!add) return 0;
+        if (!(q = calloc(1, sizeof *q))) return -ENOMEM;
+        q->b = b;
+        q->tr = tr;
+        q->tc = (u16)tc;
+        q->sh = (u8)sh;
+        unsigned h = hash(sh, tr, tc);
+        q->next = b->tile[h];
+        b->tile[h] = q;
+    }
+    if (add) return add_to(&q->f, &q->n, &q->cap, f);
+    del_from(q->f, &q->n, f);
+    return 0;
+}
 int bk_index(struct book *b, struct form *f, int add)
 {
     int r = 0;
-    for (int i = 0; i < f->len; i += fx_toklen(f->code + i)) {
-        const u8 *t = f->code + i;
+    for (const u8 *t = f->code, *end = t + f->len; t < end; t += fx_toklen(t)) {
         struct area a;
-        if ((t[0] != OP_REF && t[0] != OP_REFR && t[0] != OP_AREA) || !fx_area(t, f->sheet, &a)) continue;
+        if (t[0] == OP_REF || t[0] == OP_REFR) {        /* one cell: one tile */
+            unsigned x = gu32(t + 3);
+            int s = (int)(x >> 24);
+            if (s != FXS_GONE && tile_with(b, f, s == FXS_OWN ? f->sheet : s - 1, (int)(x & 0xFFFFFF) >> TR, (int)(gu16(t + 1) & FXR_COL) >> TC, add)) r = -ENOMEM;
+            continue;
+        }
+        if (t[0] != OP_AREA || !fx_area(t, f->sheet, &a)) continue;
         int r0 = a.r0 >> TR, r1 = a.r1 >> TR, c0 = a.c0 >> TC, c1 = a.c1 >> TC;
         if ((r1 - r0 + 1) > WIDE || (c1 - c0 + 1) > WIDE || (r1 - r0 + 1) * (c1 - c0 + 1) > WIDE) {
             if (add) { if (add_to(&b->wide, &b->nwide, &b->cwide, f)) r = -ENOMEM; }
@@ -54,27 +80,14 @@ int bk_index(struct book *b, struct form *f, int add)
             continue;
         }
         for (int c = c0; c <= c1; c++)
-            for (int k = r0; k <= r1; k++) {
-                struct tile *q = tile_at(b, a.sh, k, c);
-                if (!q) {
-                    if (!add) continue;
-                    if (!(q = calloc(1, sizeof *q))) { r = -ENOMEM; continue; }
-                    q->tr = k;
-                    q->tc = (u16)c;
-                    q->sh = (u8)a.sh;
-                    unsigned h = hash(a.sh, k, c);
-                    q->next = b->tile[h];
-                    b->tile[h] = q;
-                }
-                if (add) { if (add_to(&q->f, &q->n, &q->cap, f)) r = -ENOMEM; }
-                else del_from(q->f, &q->n, f);
-            }
+            for (int k = r0; k <= r1; k++) if (tile_with(b, f, a.sh, k, c, add)) r = -ENOMEM;
     }
     if (r) b->err = r;
     return r;
 }
 static void index_clear(struct book *b)
 {
+    near = 0;
     for (int i = 0; i < 512; i++)
         while (b->tile[i]) { struct tile *t = b->tile[i]; b->tile[i] = t->next; free(t->f); free(t); }
     b->nwide = 0;

@@ -307,13 +307,17 @@ static struct form *form_new(const u8 *code, int len, int vol)
 {
     struct form *f = malloc(sizeof *f + (size_t)len);
     if (!f) return 0;
-    memset(f, 0, sizeof *f);
+    f->next = f->prev = 0;
+    f->cell = 0;
+    f->row = 0;
+    f->col = 0;
+    f->sheet = 0;
     f->len = (u16)len;
     f->flags = vol ? FF_VOL : 0;
     memcpy(f->code, code, (size_t)len);
     return f;
 }
-static int is_vol(const u8 *code, int len)
+FAST static int is_vol(const u8 *code, int len)
 {
     for (int i = 0; i < len; i += fx_toklen(code + i)) if (code[i] == OP_FN && fx_fn[code[i + 1]].flags & FNF_VOL) return 1;
     return 0;
@@ -332,19 +336,23 @@ int bk_set(struct book *b, int sh, int r, int c, const struct val *v, const u8 *
     if (!k && e->v.t == VT_EMPTY && !e->f && !e->style) { uent_free(e); return 0; }
     return change(b, e);
 }
+struct form *bk_form(struct cell *k, int sh, int r, int c, const u8 *code, int len, int vol)
+{
+    struct form *f = form_new(code, len, vol < 0 ? is_vol(code, len) : vol);
+    if (!f) return 0;
+    f->cell = k;
+    f->sheet = (u8)sh;
+    f->row = (unsigned)r;
+    f->col = (u16)c;
+    return k->f = f;
+}
 int bk_put(struct book *b, int sh, int r, int c, const struct val *v, const u8 *code, int len, int style)
 {
     struct cell *k = bk_make(b, sh, r, c);
     if (!k) return -ENOMEM;
     if (filled(k)) return -EINVAL;      /* (a cell given twice) */
     if (val_dup(&k->v, v)) { v_empty(&k->v); return -ENOMEM; }
-    if (code) {
-        if (!(k->f = form_new(code, len, is_vol(code, len)))) { val_free(&k->v); return -ENOMEM; }
-        k->f->cell = k;
-        k->f->sheet = (u8)sh;
-        k->f->row = (unsigned)r;
-        k->f->col = (u16)c;
-    }
+    if (code && !bk_form(k, sh, r, c, code, len, -1)) { val_free(&k->v); return -ENOMEM; }
     k->style = (u16)style;
     if (filled(k)) chunk_of(b, sh, r, c)->used++;
     return 0;

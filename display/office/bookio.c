@@ -110,50 +110,71 @@ int bk_pack(struct book *b, u8 **out)
     return n;
 }
 
-static int cells(struct book *b, int sh, struct iffr *r, int nsheets)
+/* the runs of cells: most of a document, so read from where they lie, a cell's length tested once */
+FAST static int cells(struct book *b, int sh, struct iffr *r, int nsheets)
 {
-    while (r->p < r->end) {
-        int c = (int)ir_16(r), row = (int)ir_32(r), n = (int)ir_16(r);
-        if (r->err || c >= FX_COLS || row < 0 || row >= FX_ROWS || n > FX_ROWS - row) return -EINVAL;
+    const u8 *p = r->p, *end = r->end;
+    while (p < end) {
+        if (end - p < 8) return -EINVAL;
+        int c = (int)gu16(p), row = (int)gu32(p + 2), n = (int)gu16(p + 6);
+        struct chunk *h = 0;
+        p += 8;
+        if (c >= FX_COLS || row < 0 || row >= FX_ROWS || n > FX_ROWS - row) return -EINVAL;
         for (; n > 0; n--, row++) {
-            struct val v;
-            unsigned st = ir_16(r), t = ir_8(r);
-            const u8 *code = 0;
-            int len = 0;
-            v_empty(&v);
-            v.t = (u8)(t & 7);
-            switch (v.t) {
+            if (end - p < 3) return -EINVAL;
+            unsigned st = gu16(p), t = p[2];
+            p += 3;
+            if (!h || !((unsigned)row % CHUNK)) {
+                if (!bk_make(b, sh, row, c)) return -ENOMEM;
+                h = chunk_of(b, sh, row, c);
+            }
+            struct cell *k = CELL_AT(h, (unsigned)row % CHUNK);
+            if (k->v.t != VT_EMPTY || k->f || k->style) return -EINVAL;         /* (a cell given twice) */
+            switch (t & 7) {
             case VT_EMPTY: break;
-            case VT_NUM:
-                v.m = (u64)ir_32(r) << 32;
-                v.m |= ir_32(r);
-                v.d.e = (short)ir_16(r);
-                v.neg = (t & 0x40) != 0;
-                if (v.m >= 1000000000000000000ULL || v.d.e > DEC_EMAX || v.d.e < -DEC_EMAX - 18) return -EINVAL;
-                if (!v.m) v_int(&v, 0);
-                break;
-            case VT_STR: {
-                unsigned k = ir_16(r);
-                const u8 *s = k <= FX_STR ? ir_get(r, k) : 0;
-                if (!s) return -EINVAL;
-                v_str(&v, (const char *)s, (int)k);
+            case VT_NUM: {
+                if (end - p < 10) return -EINVAL;
+                u64 m = (u64)gu32(p) << 32 | gu32(p + 4);
+                int e = (short)gu16(p + 8);
+                p += 10;
+                if (m >= 1000000000000000000ULL || e > DEC_EMAX || e < -DEC_EMAX - 18) return -EINVAL;
+                k->v.m = m;
+                k->v.d.e = (short)(m ? e : 0);
+                k->v.neg = m && t & 0x40;
                 break;
             }
-            case VT_BOOL: v.i = ir_8(r) != 0; break;
-            case VT_ERR: v.i = (int)ir_8(r); if (!v.i || v.i >= E_N) return -EINVAL; break;
+            case VT_STR: {
+                int l = end - p < 2 ? -1 : (int)gu16(p);
+                if (l < 0 || l > FX_STR || end - p - 2 < l) return -EINVAL;
+                char *s = malloc((size_t)l + 1);
+                if (!s) return -ENOMEM;
+                memcpy(s, p + 2, (size_t)l);
+                s[l] = 0;
+                p += 2 + l;
+                v_str(&k->v, s, l);
+                break;
+            }
+            case VT_BOOL: case VT_ERR:
+                if (p == end || ((t & 7) == VT_ERR && (!*p || *p >= E_N))) return -EINVAL;
+                k->v.i = (t & 7) == VT_ERR ? *p : *p != 0;
+                p++;
+                break;
             default: return -EINVAL;
             }
+            k->v.t = (u8)(t & 7);
             if (t & 0x80) {
-                len = (int)ir_16(r);
-                code = ir_get(r, (unsigned)len);
-                if (code && fx_check(code, len, nsheets)) { code = 0; len = 0; bk_left++; }     /* (a later Sheet's: its value stays) */
+                int l = end - p < 2 ? -1 : (int)gu16(p);
+                if (l < 0 || end - p - 2 < l) return -EINVAL;
+                p += 2;
+                if (fx_check(p, l, nsheets)) bk_left++;         /* (a later Sheet's: its value stays) */
+                else if (!bk_form(k, sh, row, c, p, l, fx_volatile != 0)) return -ENOMEM;
+                p += l;
             }
-            if (r->err) return -EINVAL;
-            if (st >= (unsigned)b->nstyle) st = 0;
-            int e = bk_put(b, sh, row, c, &v, code, len, (int)st);
-            if (e) return e;
+            if (st < (unsigned)b->nstyle) k->style = (u16)st;
+            if (k->v.t != VT_EMPTY || k->f || k->style) h->used++;
         }
     }
+    r->p = p;
     return 0;
 }
 static int filter(struct sheet *h, struct iffr *r)
