@@ -748,3 +748,93 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
+
+## 17. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
+
+6.3 says what Base is for; 4.3 that it keeps its records in a store of its own. This section decides what those left open
+(17.1-17.5, *proposed* when written, then built as written unless 17.9 says otherwise) and says what was built and measured (17.6 on).
+
+### 17.1 In plain words
+
+- **A database is one file, `NAME.zbase`, and it is always saved.** There is no Save: a record is on the disk when its
+  field is left. Undo takes changes back (17.4).
+- **A power cut never breaks the file.** Before a page of the file is changed, its old contents are written to a small
+  file beside it (`NAME.zbase-j`, the journal) and that file is on the disk first. A cut at any moment leaves either the
+  record as it was or as it became; the half-done change is taken back when the file is opened next. The journal is removed when Base closes the file.
+- **Nothing but what is on the screen is in memory.** A table of 100,000 records opens as fast as one of 10: the rows shown are
+  read by their number in the order (17.3), 128 KB of pages are kept, and that is all.
+- **Sorting makes an index and keeps it.** The first sort by a field reads the table once; after that the order is there at once and is kept
+  right with every change.
+- **Queries are built from the table, without a language:** put the cursor on a value and say "only this", "not this", "at least this",
+  "contains..."; each adds a condition, all of them or any of them must hold; a query is saved under a name. Totals (count, sum,
+  average, least, largest) for each value of a field are one more command.
+
+### 17.2 The file (frozen: docs/frozen-interfaces.md)
+
+4 KB pages, big-endian. Each page ends in a checksum over its bytes and its own number, so a page that rotted, or lies in
+the wrong place, is noticed when it is read and said ("the file is damaged"), never trusted.
+
+- **Page 0, the header:** `FORM`, u32 4088, `ZBAS`, `HEAD` (IFF's first words: 5.3), u16 version 1, u16 12 (the page size's
+  power of two), u32 pages in use, u32 first free page, u32 free pages, u32 the catalog's tree, u32 the file's id, u32 a count
+  of the steps saved. The file's length on the disk may be more than its pages in use (a step taken back leaves pages behind
+  the end; they are used again).
+- **Every other page:** u8 kind (1 a leaf, 2 an inner page, 3 a long value's page, 4 free), u8 0, u16 cells, u16 where the
+  cells' bytes begin, u16 bytes lost between them, u32 one word (a tree's first page: its owner's; a long value's and a free
+  page: the next page), then the cells' places (u16 each, sorted by key), the cells from the end downwards.
+- **Trees** are B+trees whose inner pages count: a leaf's cell is u8 key length, u16 value length, key, value (bit 15 of the
+  length: the value, longer than 1000 bytes, lies in pages of its own, and the cell has u32 its length and u32 its first page);
+  an inner page's cell is u32 child, **u32 the keys under that child**, u8 key length, the smallest key that may lie under
+  it. So "the 70,000th row in this order" and "which row is this record" are each one walk down the tree (3 pages for 100,000 records):
+  that is what lets the grid show any part of a big table without reading the rest. Keys are bytes compared as bytes, 64 at most.
+  A tree's first page never moves (when it splits its halves go to new pages), so a tree is named by one number for good.
+  A page that empties is given back; half-empty pages are not joined (a table that shrank much keeps its pages for its next records).
+- **The catalog** is a tree: `T` and a table's number -> its description (name, its records' tree, each field's number, kind, name, column
+  width, decimals, its index's tree, a choice's list, a link's table and shown field; the field shown first, the sort); `Q` and a query's number ->
+  the query (table, the conditions, all or any, the sort, the totals' field); `N` -> the last table number given (numbers are never used twice: links name tables by them).
+- **A table's records** are a tree of u32 record number -> the record: for each field that has a value u8 field number, u8 kind, the value
+  (1 text: u16 length, UTF-8; 2 number: u8 sign and length, s16 power of ten, the digits' bytes: 4.2's exact decimal; 3 date: s32 days as Sheet
+  counts them; 4 yes/no: u8; 5 link: u32 the other table's record number). The kind is with each value: a field whose kind is
+  changed reads its old values as the new kind (a text "1974" is the number 1974; what cannot be read as it shows empty and comes back with the old kind), with no pass over the records. The tree's own word is the last record number given.
+- **An index** is a tree of keys alone: a byte (0x10; 0xF0 for records where the field is empty, so they are last in both directions),
+  the value in a form that sorts as bytes (a text's first 40 bytes without case, Swedish å ä ö in their order; a number as sign, exponent and
+  18 digits; a date; yes/no; a link by the text it shows), then the record number. An index over a link is dropped when the linked table changes and made again at the next use.
+
+**Limits (each said when met):** a file 2 GB; 32 tables at a time, 255 over a file's life; 64 fields a table at a time, 249 over its life; a text 32,767 bytes;
+a record 66,000 bytes; a choice list 2,000 bytes; 64 saved queries of 8 conditions; 2,000 groups in totals; names 31 bytes.
+
+### 17.3 Crash safety, exactly
+
+A **step** (a record written with its index keys, a field added, an import's 200 rows) is all or nothing:
+
+1. the first time a page is to change in a step, its bytes as the file has them are appended to the journal, with its number and a checksum that
+   also covers a number drawn for the step;
+2. before any changed page is written to the file, the journal's pages of this step get a header (the file's id, the step's number, how many pages the file had, the
+   count of saved steps, how many pages follow, a checksum) and **the journal is synced**;
+3. the changed pages are written, the header page last, and **the file is synced**;
+4. the journal's first header is overwritten with zeros and **synced** again: the step is saved.
+
+At open, a journal whose first header is sound and belongs to this file in this state is played back: its pages are written back group by group (a
+group only when every page of it is sound: a group that is not whole on the disk was never followed by writes to the file), the file is synced,
+the journal spoiled. This holds whichever of the writes not yet synced reach the disk and in whatever order, not only when writes stop in the order made:
+the test loses a random half of them (17.8). A long step that fills the cache writes pages early by the same rule (one more journal group, synced, first).
+Zenix has no sync of one file: `sync()` is called, three times a step (*measured*: 17.7).
+
+### 17.4 Memory, speed, undo
+
+- **The page cache** is 32 pages (128 KB) on a machine with less than 8 MB free, 256 pages (1 MB) otherwise (`cache-pages` in the settings sets it).
+  Beside it: one record being edited (33 KB of text at most), the 48 rows last drawn, a sort's keys while an index is made (1 MB when there is room,
+  less down to 16 KB otherwise: then more passes), a query's answer (4 bytes a row), undo.
+- **An index is made** by reading the table once in the order entered, sorting the keys a heap at a time and putting each heap into the tree in order:
+  the tree's pages are written a few times each, not once per key.
+- **A query** reads the table once in the order entered (no index is used to choose rows in this version); a condition on a linked record's text reads the linked
+  table once first. Its rows are sorted in memory, or, when they are more than the sort's memory holds, by walking the sort field's index with the chosen records marked.
+- **Find** reads the table once and marks the records that have the text in any field; "next" then walks the shown order to the next marked one.
+- **Undo** keeps, for each of the last changes, the record as it was (256 KB at most, the oldest go first); a step of many records (rows deleted, a paste) is undone whole.
+  Changes to tables and fields are asked about first and are not undone.
+
+### 17.5 What the program is
+
+One window made of the kit's classes: tools, a line that shows the cursor's field whole (and where questions are answered), the sheet grid (5.4: the table's rows under the
+fields' names; or one record as a form, a field a row; or a query's totals), the tables' names, a status line. Other programs' files (Sheet's own, .xlsx, .ods) and
+PDF go through one part loaded for the moment, `/usr/lib/zenith-office/sheets`: it holds Sheet's cells and formula engine (which the existing parts `files` and `pdf` need from
+their program) and loads those two itself, so Base carries none of it.

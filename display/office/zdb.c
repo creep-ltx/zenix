@@ -28,6 +28,7 @@ static inline unsigned g16(const u8 *p) { return (unsigned)p[0] << 8 | p[1]; }
 static inline void p16(u8 *p, unsigned v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
 static inline unsigned g32(const u8 *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 static inline void p32(u8 *p, unsigned v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+#define ZDB_INLINES
 #ifdef __mc68000__
 #define W32(p) (*(const unsigned *)(p))         /* (the pages are malloc's: even) */
 #else

@@ -114,6 +114,7 @@ struct zbase {
     int (*step)(int done, int of);      /* told now and then during long work; 1: stop (0: nobody) */
     /* a calculated field's value: the formula engine's, when the program has loaded it (0: such fields are empty) */
     int (*calc)(struct zbase *b, struct ztable *t, const struct zfield *f, const u8 *rec, int len, struct zval *v, char *buf, int cap);
+    int (*today)(void);                 /* the day's number here (0: "today" is not understood) */
     char why[120];                      /* the last failure in words */
 };
 struct zbase *zb_open(const struct zdb_io *io, int cache, int create, unsigned seed, int *err);
@@ -153,11 +154,13 @@ struct zview {
     unsigned *ids; int n;               /* ids 0: all, through the tree */
     int sort, desc;                     /* the field's place (-1: as entered); its index is the order */
     int nfull;                          /* all rows: how many have the sort field filled in (the empty ones are last either way) */
-    struct btcur cur; int cur_row;      /* the row last looked at */
+    struct btcur cur; int cur_rank;     /* the key last looked at (-1: none) */
+    unsigned seq;                       /* the store's count of changes when n and nfull were read */
 };
 int zv_open(struct zview *v, struct zbase *b, int t, int sortfield, int desc);  /* all rows (an index is made when the field has none) */
 int zv_run(struct zview *v, struct zbase *b, const struct zquery *q);   /* the rows the query chooses, sorted as it says */
 void zv_free(struct zview *v);
+int zv_count(struct zview *v);          /* its rows now */
 int zv_id(struct zview *v, int row, unsigned *id);      /* -> 1, 0: no such row, -errno */
 int zv_row(struct zview *v, unsigned id, const u8 *rec, int len);       /* where a record is shown (all rows only) -> its row, -1 */
 /* the records that have `what` in a field shown (without case): a bit a record's number -> how many; *bits malloc's, *nbits its bits */
@@ -170,7 +173,7 @@ int zq_words(struct zbase *b, const struct zquery *q, char *o, int cap);        
 
 /* totals: a row for each value of the group field (one row when there is none), sorted; for every number field its
  * sum, average, least and largest */
-struct ztotrow { char *key; int n; struct dec *sum, *min, *max; int *cnt; };
+struct ztotrow { char *key; int n; struct dec *sum, *min, *max; int *cnt; u8 sk[ZDB_KEY]; int skn; };
 struct ztotals { int nrow, nnum; u8 *fid; struct ztotrow *row; int more; };       /* more: groups past ZB_GROUPS were left out */
 int zq_totals(struct zbase *b, struct zview *v, int groupfid, struct ztotals *o);
 void zq_totals_free(struct ztotals *o);
@@ -185,3 +188,4 @@ int zb_day(int y, int m, int d);        /* days since 1899-12-30, as Sheet count
 void zb_ymd(int day, int *y, int *m, int *d);
 int zb_template(struct zbase *b, int which);    /* 0 addresses, 1 a collection, 2 an inventory: its tables made -> 0 */
 extern const char *const zb_templates[3];
+extern int zb_sortmem;
