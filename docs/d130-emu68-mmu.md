@@ -78,9 +78,10 @@ More than removing one line:
    ignore the `CM` bits.
 3. `mmu_setup` refuses a board above 16 MB outside the fast RAM's block. Where the Pi's devices and the A1200's fast
    RAM fall in that test under Emu68 has to be read from a real boot log.
-4. **The Pi's drivers have never run under protection** (D60 6.2: "unchanged (Emu68 has no MMU)"): `genet`, `usbd`, the
-   SD card's and the Pi's graphics parts. Each needs its claim's registers and DMA memory in its tree. This is
-   probably the larger part of Zenix's work.
+4. **`genet` and `usbd` have never run under protection.** They are processes; the claims and DMA memory they already
+   use (`DRV_CLAIM`, `DRV_DMAMEM`, D60 6.2) give their pages in general, so perhaps nothing has to change: run them and
+   fix what faults. The SD card (`emmc.c`) and the graphics card part (`card.c`) are in the kernel, which the user view
+   does not restrict. (Corrected 2026-12-24: revision 1 counted those two in and called this the larger part.)
 
 ## 7. The build, in stages
 
@@ -89,7 +90,7 @@ More than removing one line:
 | 0 | Unmodified Emu68 built here boots the A1200: AmigaOS, NVMe, network, USB, the C790 picture, Zenix | The partner's A1200, as today |
 | 1 | Registers, the software walk, `MOVES`, the flushes; translation has no other effect | Small 68k programs in Emu68's `virt` target under QEMU, if that target runs (not tried) |
 | 2 | The user view, the fill, the view changes, vector 2 | The same, then the probe passing on the A1200 |
-| 3 | Zenix's side: the probe under Emu68, the Pi's drivers | `tools/mmu-test.sh`'s cases on the A1200; network, USB and the desktop with protection on |
+| 3 | Zenix's side: the probe under Emu68, `genet` and `usbd` | `tools/mmu-test.sh`'s cases on the A1200; network, USB and the desktop with protection on |
 | 4 | The exact PC; the speed measured; section 4 item 8's check decided | `bench mmu`, `zdb` on a crash |
 
 FS-UAE and Amiberry cannot run Emu68, so stages 0, 2 and 3 need the partner's A1200. The way back is always the working
