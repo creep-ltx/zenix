@@ -1,6 +1,6 @@
 # D130: memory protection on the PiStorm, with a private Emu68 that has enough of an MMU
 
-Revision 1, 2026-12-24. **Proposed: nothing built, not reviewed.** The partner asked for it on 2026-12-24 (a private
+Revision 1, 2026-12-24. **Approved as a feature 2026-12-24 (section 8); nothing built in Zenix, not reviewed.** The partner asked for it on 2026-12-24 (a private
 Emu68 for their own PiStorm A1200, for Zenix's memory protection). Written from reading D41, D60, `kernel/mmu.c` and
 Emu68's source (upstream 61a61f7); nothing in it has been run. Number: D128 and D129 are in use on other branches.
 
@@ -95,7 +95,9 @@ More than removing one line:
 FS-UAE and Amiberry cannot run Emu68, so stages 0, 2 and 3 need the partner's A1200. The way back is always the working
 kernel file, still on the card, and one line in `config.txt`. Behaviour is compared with D60's tests in the emulators.
 
-## 8. Questions for the partner
+## 8. Approval
 
-1. Approval: this is a new item under the feature halt. Stage 0 touches no Zenix code.
-2. Its place in the order of work, since stage 3 changes the kernel and four drivers.
+Approved by the partner 2026-12-24 ("Yes", asked: "Do you approve this as a new Zenix feature, and when should it be
+done?", with the advice to do stage 0 now and decide on the rest once it works). Taken as: the feature is approved,
+stage 0 now; its place in the order of work is asked again after stage 0. The main session records it in
+docs/decisions.md when this branch is merged.
