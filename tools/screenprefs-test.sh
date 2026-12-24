@@ -247,10 +247,10 @@ if [ "$PART" = cli ]; then
 video pal (pal ntsc)
 console hires 640x256 80x32 *
 console hires-lace 640x512 80x64
-desktop hires 640x256 depth 3,4 *
-desktop hires-lace 640x512 depth 3,4
-desktop superhires 1280x256 depth 3,4
-desktop superhires-lace 1280x512 depth 3,4
+desktop hires 640x256 depth 2,3,4 *
+desktop hires-lace 640x512 depth 2,3,4
+desktop superhires 1280x256 depth 2,3,4
+desktop superhires-lace 1280x512 depth 2,3,4
 rtg front * (no graphics card in use)
 EOW
     after list-0 8 > "$OUT/list.got"

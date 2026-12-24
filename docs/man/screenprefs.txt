@@ -10,7 +10,7 @@ SYNOPSIS
     screenprefs [-s] [-y] video pal|ntsc|auto
     screenprefs [-s] [-y] console [hires|hires-lace] [colours N]
                 [font NAME]
-    screenprefs [-s] [-y] desktop [MODE] [auto|3|4]
+    screenprefs [-s] [-y] desktop [MODE] [auto|2|3|4]
                 [font NAME SIZE|builtin]
     screenprefs -s rtg front|WIDTHxHEIGHT[xBITS]
     screenprefs [-s] [-y] console-card off|auto|WIDTHxHEIGHT
@@ -150,7 +150,7 @@ FILES
         video auto|pal|ntsc, console hires|hires-lace,
         console-colours auto|2|4|8|16, console-font auto|none|NAME,
         desktop hires|hires-lace|superhires|superhires-lace,
-        desktop-depth auto|3|4, desktop-font NAME SIZE|builtin,
+        desktop-depth auto|2|3|4, desktop-font NAME SIZE|builtin,
         rtg front|WIDTHxHEIGHT[xBITS],
         console-card off|auto|WIDTHxHEIGHT,
         desktop-card off|auto|WIDTHxHEIGHT[xBITS],

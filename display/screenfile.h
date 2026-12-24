@@ -25,7 +25,7 @@ struct dpyscreen {
     int mode;                   /* DPYM_HIRES, DPYM_LACE, DPYM_SHRES, DPYM_SHRES_LACE ("auto" and no line: hires) */
     char font[32];              /* "font NAME SIZE": NAME; "" the 8 x 8 ("font builtin", "font topaz 8", no line) */
     int size;                   /* SIZE (0 with the 8 x 8) */
-    int depth;                  /* desktop-depth: 3 or 4 (0: auto, the machine's) */
+    int depth;                  /* desktop-depth: 2, 3 or 4 (0: auto, the machine's) */
     int found;                  /* SF_* */
     /* the system's lines (D62), read but used only by screenprefs and init (which reads them itself) */
     int video;                  /* 0 auto, 1 PAL, 2 NTSC */

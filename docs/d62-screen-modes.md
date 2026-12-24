@@ -70,8 +70,9 @@ with two or more planes, so no test here could check them): section 12.
 | AGA (A1200, A4000) | PAL or NTSC | the same, 2-16 colours | hires, hires-lace, super-hires 1280 x 256 (NTSC 200), super-hires-lace 1280 x 512 (400); 8 or 16 colours | - |
 | With a Picasso96 card (zenixboot RTG) | as above | as above | the card's size and format | the size asked for at the next start |
 
-- **Depth on the desktop:** 3 or 4 planes (8 or 16 colours). Fewer would need themes made for 4 or 2 pens (zdesk maps
-  16 pens to 8 with `map8`; there is no map to 4): not offered. OCS and ECS keep 3 (4 hires planes at the 16-bit
+- **Depth on the desktop:** 2, 3 or 4 planes (4, 8 or 16 colours). zdesk maps 16 pens to 8 with the theme's `map8`; to 4
+  (since 2026-12-24, decisions 2026-12-23) each pen is the nearest of the theme's `four` (else the first four), and what stands on a pen that became
+  its own takes the one that stands out most. OCS and ECS keep 3 (4 hires planes at the 16-bit
   fetch take every bus slot of the picture's lines, D38 6.1).
 - **Super-hires is AGA's only here:** at the 64-bit fetch (FMODE 3) 4 planes of 1280 pixels cost what 8 hires planes
   do (80 of a line's slots); an ECS Denise shows super-hires with 2 planes only, which the 8- and 16-pen themes do not
@@ -105,7 +106,7 @@ console hires|hires-lace
 console-colours auto|2|4|8|16
 console-font auto|none|NAME             # /usr/share/consolefonts/NAME.zcf
 desktop hires|hires-lace|superhires|superhires-lace
-desktop-depth auto|3|4
+desktop-depth auto|2|3|4
 desktop-font NAME SIZE|builtin
 rtg front|WIDTHxHEIGHT[xBITS]           # the card's size at the next start (BITS 16, 24, 32)
 ```

@@ -62,21 +62,66 @@ void zt_icon_draw(int win, int id, int size, int x, int y)
 }
 
 /* ---- the pens, for a server without Zenith's drawing ---- */
-static int pen_of(unsigned c)
+static struct { unsigned rgb; int pen; } own[2] = { { 0, -1 }, { 0, -1 } };       /* a role's pen that is not the nearest: lines, what is chosen */
+static struct { unsigned rgb; int pen; } known[16];     /* the last answers (48 products each on a 68020): pens_read forgets them */
+static int pen_not(unsigned c, unsigned without, int far)        /* the nearest pen to c but those of the mask; far: the farthest */
 {
     int best = 0;
     unsigned bd = ~0u;
     for (int i = 0; i < 16; i++) {
+        if (without >> i & 1)
+            continue;
         unsigned p = zt_th.classic[i];
         int dr = (int)(p >> 16 & 255) - (int)(c >> 16 & 255), dg = (int)(p >> 8 & 255) - (int)(c >> 8 & 255),
             db = (int)(p & 255) - (int)(c & 255);
         unsigned d = (unsigned)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+        if (far)
+            d = 0xFFFFFFu - d;
         if (d < bd)
             bd = d, best = i;
     }
     return best;
 }
+static int pen_of(unsigned c)
+{
+    int h = (int)((c ^ c >> 7 ^ c >> 13) & 15);
+    if (known[h].rgb == c && known[h].pen >= 0)
+        return known[h].pen;
+    int p = pen_not(c, 0, 0);
+    for (int i = 0; i < 2; i++)
+        if (own[i].pen >= 0 && own[i].rgb == c)
+            p = own[i].pen;
+    known[h].rgb = c;
+    known[h].pen = p;
+    return p;
+}
 
+/* the screen's own colours (the desktop's theme gives them), not the kit theme's: the nearest pen is chosen among those
+ * that are there; a screen of 4 or 8 pens shows the first ones again for the rest */
+static void pens_read(void)
+{
+    unsigned short p[16];
+    if (zt_rgb)
+        return;
+    int d = dpy_palette(p, 16), m = d > 0 && d < 4 ? (1 << d) - 1 : 15;
+    for (int i = 0; i < 16 && d > 0; i++) {
+        unsigned c = p[i & m];
+        zt_th.classic[i] = ((c >> 8 & 15) << 16 | (c >> 4 & 15) << 8 | (c & 15)) * 17;
+    }
+    /* few colours: a line, or what is chosen, must not become the ground it lies on */
+    own[0].pen = own[1].pen = -1;
+    memset(known, 0xFF, sizeof known);
+    int f = pen_not(zt_th.col[ZC_FIELD], 0, 0), w = pen_not(zt_th.col[ZC_WINDOW], 0, 0);
+    static const unsigned char role[2] = { ZC_BORDER, ZC_SELECT };
+    for (int i = 0; i < 2; i++) {
+        unsigned c = zt_th.col[role[i]];
+        int q = pen_not(c, 0, 0);
+        if (q != f && q != w)
+            continue;
+        own[i].rgb = c;
+        own[i].pen = pen_not(i ? zt_th.col[ZC_SELECT_TEXT] : c, 1u << f | 1u << w | ~0u << (m + 1), i);     /* (chosen: what its text stands out from) */
+    }
+}
 /* D127: a server of pens draws each text on a box: the pen lying under a text that asks for none (bg -1) is the last
  * fill's that holds its start. The fills last made are kept, lines aside; the largest stays when room is needed */
 #define NUNDER 24
@@ -364,6 +409,7 @@ static void theme_load(void)
     }
     fonts_free_old(old);
     free(old);
+    pens_read();
 #ifdef ZT_PROFILE
     kprof[7] += sys_hrtime() - tf;
 #endif
@@ -2088,6 +2134,8 @@ static void event(struct dpyev *e)
     if (e->type == EV_SCREEN) {
         if (e->code == DPYS_THEME || e->code == DPYS_FONT)
             zt_reload();
+        else
+            pens_read();                /* (a new depth: other pens) */
         return;
     }
     struct zt_win *z = win_of(e->win);
@@ -2105,6 +2153,7 @@ static void event(struct dpyev *e)
     }
     switch (e->type) {
     case EV_EXPOSE:
+        pens_read();                    /* (the desktop's theme may have changed them) */
         damage(z, e->x, e->y, e->w, e->h);
         break;
     case EV_RESIZE:

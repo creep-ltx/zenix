@@ -2,7 +2,7 @@
 /* The screen file's reader (display/screenfile.h; the format in docs/d62-screen-modes.md 6, before it
  * docs/d38-desktop.md "Screen modes" and "Fonts"; frozen in docs/frozen-interfaces.md): "video auto|pal|ntsc",
  * "console hires|hires-lace|auto", "console-colours auto|2|4|8|16", "console-font auto|none|NAME",
- * "desktop hires|hires-lace|superhires|superhires-lace|auto", "desktop-depth auto|3|4", "desktop-font NAME SIZE|builtin",
+ * "desktop hires|hires-lace|superhires|superhires-lace|auto", "desktop-depth auto|2|3|4", "desktop-font NAME SIZE|builtin",
  * "rtg front|WxH|WxHxBITS", "pi off|WxHxBITS" (D63: BITS 8, 16, 32), "console-card off|auto|WxH" and "desktop-card off|auto|WxH[xBITS]" (D65), "console-cell auto|8x8|8x16|16x16|16x32" and "desktop-scale auto|1|1.5|2|3|4" (D66); the older desktop file's "mode ..." and "font ..."; "# comments". Linked into displayd and
  * screenprefs. Cold code: -Os. */
 #include "libz.h"
@@ -123,7 +123,7 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
             strcpy(s->font, w[1]);
             s->size = v;
             s->found |= SF_DESKTOP;
-        } else if (k == 2 && !strcmp(key, "desktop-depth") && (!strcmp(w[1], "auto") || !strcmp(w[1], "3") ||
+        } else if (k == 2 && !strcmp(key, "desktop-depth") && (!strcmp(w[1], "auto") || !strcmp(w[1], "2") || !strcmp(w[1], "3") ||
                                                                !strcmp(w[1], "4")))
             s->depth = w[1][0] == 'a' ? 0 : w[1][0] - '0', s->found |= SF_DESKTOP;
         else if (k == 2 && !strcmp(key, "video") && (!strcmp(w[1], "auto") || !strcmp(w[1], "pal") ||

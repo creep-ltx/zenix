@@ -988,9 +988,9 @@ static int mode_file(void)
 static int m_lace(int m) { return m == DPYM_LACE || m == DPYM_SHRES_LACE; }
 static int m_shres(int m) { return m == DPYM_SHRES || m == DPYM_SHRES_LACE; }
 static int cur_mode(void) { return shres ? DPYM_SHRES + lace : lace; }
-/* the depths the chips take in hires (D38 6.1): AGA 3 or 4 at the 64-bit fetch, OCS/ECS 3 (4 at the 16-bit fetch
+/* the depths the chips take in hires (D38 6.1; the partner 2026-12-23: 4 colours too, 2 planes on every chipset): AGA 3 or 4 at the 64-bit fetch, OCS/ECS 3 (4 at the 16-bit fetch
  * would take every bus slot of the picture's lines); super-hires (D62) is AGA's, 3 or 4 at the 64-bit fetch */
-static int depth_ok(int d) { return d == 3 || (d == 4 && aga); }
+static int depth_ok(int d) { return d == 2 || d == 3 || (d == 4 && aga); }
 /* the screen's bitmap for a mode: 0, -ENOMEM (no chip RAM; a screen bigger than hires also when less than LACE_SPARE
  * would be left) */
 static int mode_alloc(struct bm *b, int m, int depth)

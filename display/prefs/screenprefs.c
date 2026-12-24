@@ -152,7 +152,7 @@ static struct prefswin pw;
 /* a choice: each row's value (an index into its list, or the value itself where noted) */
 struct choice {
     int v[NR];                          /* video 0 auto, 1 PAL, 2 NTSC; console 0/1; colours an index of ccols;
-                                         * fonts, themes, rtg an index; desktop a DPYM_*; depth 0 auto, 3, 4 */
+                                         * fonts, themes, rtg an index; desktop a DPYM_*; depth 0 auto, 2, 3, 4 */
 };
 static struct choice was, now, sel;     /* in effect at the start (Cancel's), applied now, shown */
 static char run_was[160];               /* /var/run/console at the start ("": none) */
@@ -828,7 +828,7 @@ static int chip_modes(struct smode *m, int max)
         m[n].w = (short)(k >= DPYM_SHRES ? 1280 : 640);
         m[n].h = (short)(lines_now() << (k == DPYM_LACE || k == DPYM_SHRES_LACE));
         m[n].bits = 0;
-        m[n].dmin = 3;
+        m[n].dmin = 2;
         m[n].dmax = (unsigned char)(aga() ? 4 : 3);
         m[n++].next = 0;
     }
@@ -988,9 +988,10 @@ static void cycle(int i, int d)
         break;
     }
     case R_DDEPTH: {
-        static const int ds[3] = { 0, 3, 4 };
-        int n = aga() ? 3 : 2, k = *v == 3 ? 1 : *v == 4 ? 2 : 0;
-        *v = ds[(k + d + n) % n];
+        static const int ds[2][4] = { { 0, 3, 2 }, { 0, 3, 4, 2 } };
+        int n = aga() ? 4 : 3, k = 0;
+        for (int j = 0; j < n; j++) if (ds[n - 3][j] == *v) k = j;
+        *v = ds[n - 3][(k + d + n) % n];
         break;
     }
     case R_DFONT: *v = (*v + d + nfonts) % nfonts; break;
@@ -1554,7 +1555,7 @@ static void list(void)
         for (int i = 0; i < n; i++) {
             if (md[i].name)
                 oprintf("%s %s %dx%d depth %d%s%s\n", pv->display, md[i].name, md[i].w, md[i].h, md[i].dmin,
-                        md[i].dmax > md[i].dmin ? ",4" : "", cur == md[i].id ? " *" : "");
+                        md[i].dmax == 4 ? ",3,4" : md[i].dmax == 3 ? ",3" : "", cur == md[i].id ? " *" : "");
             else
                 oprintf("%s %dx%dx%d (zenixboot RTGMODE=%dx%dx%d)%s\n", pv->display, md[i].w, md[i].h, md[i].bits,
                         md[i].w, md[i].h, md[i].bits, cur == md[i].id ? " *" : "");
@@ -1663,7 +1664,7 @@ static int words(int which, int argc, char **argv)
                 int f = font_find(w, atoi(argv[i]));
                 ok = f > 0 && (sel.v[R_DFONT] = f, 1);
             }
-        } else if (which == R_DMODE && (!strcmp(w, "auto") || !strcmp(w, "3") || !strcmp(w, "4"))) {
+        } else if (which == R_DMODE && (!strcmp(w, "auto") || !strcmp(w, "2") || !strcmp(w, "3") || !strcmp(w, "4"))) {
             sel.v[R_DDEPTH] = w[0] == 'a' ? 0 : w[0] - '0';
             ok = 1;
         } else if (which == R_DMODE) {

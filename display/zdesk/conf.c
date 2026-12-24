@@ -12,10 +12,45 @@ int nmenu_items, nicons;
 struct block blocks[NBLOCK];
 int nblocks;
 
+int pen_shown(int p) { p &= 15; return depth >= 4 ? p : depth == 3 ? th.map8[p] : th.map4[p]; }
+static int light(int p) { int c = th.st.palette[th.four[p]]; return 3 * (c >> 8 & 15) + 6 * (c >> 4 & 15) + (c & 15); }
+int pen_over(int p, int bg)
+{
+    int q = pen_shown(p), best = 0;
+    if (depth != 2 || q != bg) return q;
+    for (int i = 1; i < 4; i++)         /* 4 colours, and both became one: the one that stands out most */
+        if ((light(i) - light(bg)) * (light(i) - light(bg)) > (light(best) - light(bg)) * (light(best) - light(bg))) best = i;
+    return best;
+}
 int pen(int role)
 {
-    int p = th.role[role];
-    return p == 255 ? 255 : depth < 4 ? th.map8[p & 15] : p;
+    static const u8 on[R_N] = {         /* what a role stands on, + 1 */
+        [R_BARLINE] = R_BAR + 1, [R_BARFG] = R_BAR + 1, [R_LOGO] = R_BAR + 1, [R_BARDIM] = R_BAR + 1, [R_CLOCK] = R_BAR + 1, [R_BARCURBG] = R_BAR + 1,
+        [R_BARCUR] = R_BARCURBG + 1, [R_ICONFG] = R_DESK + 1, [R_WINFG] = R_WINBG + 1, [R_BTNFG] = R_BTN + 1, [R_MENUFG] = R_MENUBG + 1,
+        [R_SELBG] = R_MENUBG + 1, [R_SELFG] = R_SELBG + 1 };
+    int p = th.role[role], b = on[role] - 1;
+    if (p == 255) return 255;
+    if (b < 0 || depth != 2 || th.role[b] == 255 || th.role[b] == p) return pen_shown(p);
+    return pen_over(p, b == R_BARCURBG || b == R_SELBG ? pen(b) : pen_shown(th.role[b]));        /* (two deep at most) */
+}
+/* four colours stand for all: each other one is the nearest of them */
+static void map4(void)
+{
+    for (int i = 0; i < 16; i++) {
+        int c = th.st.palette[i], best = 0, bd = 1 << 30;
+        for (int k = 0; k < 4; k++) {
+            int q = th.st.palette[th.four[k]], r = (c >> 8 & 15) - (q >> 8 & 15), g = (c >> 4 & 15) - (q >> 4 & 15), b = (c & 15) - (q & 15);
+            int d = 3 * r * r + 4 * g * g + 2 * b * b;
+            if (d < bd) { bd = d; best = k; }
+        }
+        th.map4[i] = (u8)best;
+    }
+}
+void pens_palette(struct dpystyle *st)
+{
+    if (depth >= 4) return;
+    for (int i = 0; i < 16; i++)
+        st->palette[i] = depth == 2 ? th.st.palette[th.four[i < 4 ? i : th.map4[i]]] : th.st.palette[i < 8 ? i : th.map8[i]];
 }
 
 const char *conf_file(const char *name, char *buf)
@@ -101,6 +136,8 @@ static int theme_load(const char *name)
             for (int i = 0; i < 16; i++) th.st.palette[i] = (u16)hex12(w[i + 1]);
         } else if (!strcmp(w[0], "map8") && n == 17) {
             for (int i = 0; i < 16; i++) th.map8[i] = (u8)(atoi(w[i + 1]) & 7);
+        } else if (!strcmp(w[0], "four") && n == 5) {
+            for (int i = 0; i < 4; i++) th.four[i] = (u8)(atoi(w[i + 1]) & 15);
         } else if (!strcmp(w[0], "frame") && n == 9) {
             th.st.left = (u8)atoi(w[1]); th.st.right = (u8)atoi(w[2]); th.st.top = (u8)atoi(w[3]);
             th.st.bottom = (u8)atoi(w[4]); th.st.title = (u8)atoi(w[5]); th.st.bevel = (u8)atoi(w[6]);
@@ -347,7 +384,7 @@ static int screen_words(const char *path, char *b, int *mode, int *depth, char *
         if (n == 2 && (!strcmp(w[0], "mode") || !strcmp(w[0], "desktop")) && (m >= 0 || !strcmp(w[1], "auto")))
             *mode = m < 0 ? DPYM_HIRES : m, got = 1;
         else if (n == 2 && !strcmp(w[0], "desktop-depth"))
-            *depth = w[1][0] == '3' || w[1][0] == '4' ? w[1][0] - '0' : 0, got = 1;
+            *depth = w[1][0] >= '2' && w[1][0] <= '4' ? w[1][0] - '0' : 0, got = 1;
         else if (n == 2 && !strcmp(w[0], "desktop-scale") && scaleword(w[1]) >= 0)
             *scale = scaleword(w[1]), got = 1;         /* (D66) */
         else if (n == 2 && (!strcmp(w[0], "font") || !strcmp(w[0], "desktop-font")))
@@ -384,12 +421,13 @@ int conf_theme(const char *theme)
     th.role[R_LABELBG] = 255;
     th.menus = M_CLICK | M_HOLD;
     th.drag = -1;
-    for (int i = 0; i < 16; i++) th.map8[i] = (u8)(i & 7);
+    for (int i = 0; i < 16; i++) { th.map8[i] = (u8)(i & 7); th.four[i & 3] = (u8)(i & 3); }
     strcpy(th.bar[0], "zenix menus");
     strcpy(th.bar[1], "windows");
     strcpy(th.bar[2], "memory clock");
     if (theme_load(name) < 0 && (!strcmp(name, "flat") || theme_load("flat") < 0))
         return -1;
+    map4();
     return 0;
 }
 

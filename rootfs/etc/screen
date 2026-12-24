@@ -11,7 +11,7 @@
 # console-font auto|none|NAME: the Unicode font, /usr/share/consolefonts/NAME.zcf (auto: zenix-8x8).
 # desktop hires|hires-lace|superhires|superhires-lace: 640 or 1280 (AGA) across, 256 lines (NTSC 200), twice that
 #   interlaced; a screen bigger than hires needs its chip RAM and 512 KB more free (else hires).
-# desktop-depth auto|3|4: 8 or 16 colours (4: AGA); auto: 16 on AGA, 8 on OCS and ECS.
+# desktop-depth auto|2|3|4: 4, 8 or 16 colours (4: AGA); auto: 16 on AGA, 8 on OCS and ECS.
 # desktop-font NAME SIZE|builtin: an AmigaOS bitmap font in /usr/share/fonts/amiga (or a TrueType font in
 #   /usr/share/fonts/truetype); builtin: Topaz 8. Terminals always use the 8 x 8.
 # rtg front|WIDTHxHEIGHT[xBITS]: on a graphics card (zenixboot RTG), the size the desktop asks Picasso96 for at the

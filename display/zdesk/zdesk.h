@@ -19,6 +19,8 @@ struct theme {
     struct dpystyle st;
     u8 role[R_N];               /* 255: none (R_LABELBG) */
     u8 map8[16];                /* a pen as 8 colours show it */
+    u8 four[4];                 /* the pens whose colours a screen of 4 shows (0 1 2 3) */
+    u8 map4[16];                /* ... each pen as one of those: the nearest */
     u8 menus;                   /* M_CLICK | M_HOLD */
     int drag;                   /* -1: by the CPU */
     u8 gadw[NGAD], gadh[NGAD];  /* the gadgets' art */
@@ -27,6 +29,9 @@ struct theme {
 };
 extern struct theme th;
 int pen(int role);              /* a role's pen on this screen */
+int pen_shown(int p);           /* one of the 16 pens as this screen's depth shows it */
+void pens_palette(struct dpystyle *st);     /* st's palette as this depth has it */
+int pen_over(int p, int bg);    /* the same for what stands on the pen bg (shown): never bg itself when the two differ */
 
 /* ---- settings (conf.c) ---- */
 #include "wmkeys.h"

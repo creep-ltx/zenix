@@ -273,7 +273,7 @@ static void bars(struct zt_w *w, const struct geo *g)
         clip(id, x, g->y1, g->x1, g->y1 + sb);
         zt_fill(id, x, g->y1, g->x1 - x, sb, T.col[ZC_WINDOW]);
         n = thumb(g->x1 - x, cols_in(w, g), hall(w, g), s->left - s->fc, &at);
-        unsigned c = mix(T.col[ZC_BORDER], T.col[ZC_DIM], drag == DR_HBAR ? 160 : 50);  /* (the themes' thumbs stand upright: drawn) */
+        unsigned c = !zt_rgb && drag != DR_HBAR ? T.col[ZC_BORDER] : mix(T.col[ZC_BORDER], T.col[ZC_DIM], drag == DR_HBAR ? 160 : 50);  /* (the themes' thumbs stand upright: drawn) */
         int in = sb > 8;
         zt_fill(id, x + at + 1, g->y1 + in, n - 2, sb - 2 * in, c);
         zt_fill(id, x + at, g->y1 + in + 1, n, sb - 2 * in - 2, c);

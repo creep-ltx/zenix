@@ -334,8 +334,7 @@ static int greeter_up(void)
     if ((r = dpy_call(DPY_WM_HELLO, 0, 0, 0, 0)) < 0)
         return r;
     struct dpystyle st = th.st;                         /* the theme's colours (no frames: the greeter has none) */
-    if (depth < 4)
-        for (int i = 8; i < 16; i++) st.palette[i] = st.palette[th.map8[i]];
+    pens_palette(&st);
     dpy_call(DPY_WM_STYLE, (u32)&st, 0, 0, 0);
     if ((win = dpy_window(WK_DESKTOP, "dlogin", 0, 0, dpy_w, dpy_h, 0)) < 0)
         return win;

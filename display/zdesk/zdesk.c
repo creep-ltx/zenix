@@ -521,12 +521,12 @@ static void restyle(void)
     int r;
     if (depth < 4) {
         for (int i = 0; i < 2; i++) {
-            st.border[i] = th.map8[st.border[i] & 15];
-            st.bar[i] = th.map8[st.bar[i] & 15];
-            st.text[i] = th.map8[st.text[i] & 15];
+            st.border[i] = (u8)pen_shown(st.border[i]);
+            st.bar[i] = (u8)pen_shown(st.bar[i]);
+            st.text[i] = (u8)pen_over(st.text[i], st.bar[i]);
         }
-        st.light = th.map8[st.light & 15]; st.dark = th.map8[st.dark & 15];
-        st.shadowc = th.map8[st.shadowc & 15]; st.stripes = st.stripes ? th.map8[st.stripes & 15] : 0;
+        st.light = (u8)pen_shown(st.light); st.dark = (u8)pen_shown(st.dark);
+        st.shadowc = (u8)pen_shown(st.shadowc); st.stripes = st.stripes ? (u8)pen_shown(st.stripes) : 0;
     }
     for (int g = 0; g < NGAD; g++) {
         if (!th.gadh[g]) {
@@ -544,7 +544,7 @@ static void restyle(void)
                 if (c == '.' || c == ' ')
                     continue;
                 int p = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : 1;
-                if (depth < 4) p = th.map8[p];
+                p = pen_shown(p);
                 for (int pl = 0; pl < depth; pl++)
                     if (p >> pl & 1)
                         buf[(pl * th.gadh[g] + y) * wpr + (x >> 3)] |= (u8)(0x80 >> (x & 7));
@@ -561,8 +561,7 @@ static void restyle(void)
     } else
         st.drag = (u8)th.drag;
     ndrag = st.drag;
-    if (depth < 4)
-        for (int i = 8; i < 16; i++) st.palette[i] = st.palette[th.map8[i]];
+    pens_palette(&st);
     if ((r = dpy_call(DPY_WM_STYLE, (u32)&st, 0, 0, 0)) < 0)
         dprintf(2, "zdesk: the theme %s's frame was refused (%d): the server's own is used\n", th.name, r);
 }

@@ -100,6 +100,8 @@ THEMES
     flat (the default, look (a)), workbench (b) and platinum (e), in
     /etc/zdesk/themes. A theme file has these lines: palette with 16
     12-bit colours; map8 (the pen each of the 16 becomes with 8 colours);
+    four A B C D (the pens whose colours a screen of 4 shows, else 0 1 2 3;
+    the others become the nearest of them);
     frame LEFT RIGHT TOP BOTTOM TITLE BEVEL SHADOW CENTRE; pens BORDER
     BORDER-ACTIVE BAR BAR-ACTIVE TEXT TEXT-ACTIVE LIGHT DARK SHADOW
     STRIPES; role NAME PEN (desk, bar, barline, barfg, logo, barcur,

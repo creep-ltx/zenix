@@ -606,7 +606,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   4; with a[1] not 0 the answer is the mode \| the depth << 8; `DPYMD_ASK` 0xFF only asks), `EV_SCREEN`'s `x` the
   depth (0 from an older server), libdisplay's `dpy_mode2`; `/etc/screen` and `~/.config/screen/screen` (`video
   auto|pal|ntsc`, `console hires|hires-lace`, `console-colours auto|2|4|8|16`, `console-font auto|none|NAME`,
-  `desktop hires|hires-lace|superhires|superhires-lace`, `desktop-depth auto|3|4`, `desktop-font NAME SIZE|builtin`,
+  `desktop hires|hires-lace|superhires|superhires-lace`, `desktop-depth auto|2|3|4` (2 since 2026-12-24; an older zdesk or displayd says it is unknown and takes its own), `desktop-font NAME SIZE|builtin`,
   `rtg front|WIDTHxHEIGHT[xBITS]`, `#` comments; a line of a kind the file lacks falls back to the older files:
   `/etc/console`'s `colours`, `font`, `mode`, `/etc/zdesk/screen` and `~/.config/zdesk/screen`'s `mode`, `font`);
   `/var/run/console`'s `video` line (grown at its end); `screenprefs [-v] [-T|-W]`, `-l` (its lines: `video STD (...)`,
@@ -1177,7 +1177,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   never changes these. In it: the value types `VT_*` 0-4, the errors `E_*` 1-9, the byte code's operations `OP_*` and
   its references' layout, the functions' numbers (their place in `fx_fn[]`, display/office/fxfn.c: only added to at
   the end) and the built-in formats `FMT_*` 0-11 (display/office/fx.h). The keys file's action names of zenith-sheet,
-  its settings `tools`, `grid-lines`. libzt: the widget kind `ZW_SHEET`, `struct zt_sheet` (grows at its end), `zt_w`'s
+  its settings `tools`, `grid-lines`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
+  `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `struct zt_sheet` (grows at its end), `zt_w`'s
   new last field `ext`, the functions `zt_sheet`, `zt_sheet_goto`, `zt_sheet_select`, `zt_sheet_scroll`,
   `zt_sheet_cells`, `zt_sheet_edit`, `zt_sheet_page`, under `__zl_abi_10`. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
