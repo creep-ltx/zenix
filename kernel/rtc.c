@@ -138,7 +138,8 @@ KCOLD s32 rtc_call(u32 op, struct urtc *u)
     if (op == RTC_WRITE)
         for (u8 i = 0; i < 13; i++)
             n[i] = u->n[i] & 15;
-    u16 sv = irq_save();
+    u16 sv = irq_save2();               /* (levels 1-2 only, audit 2026-12-24 DRV-17: the hold may take 1.5 ms, and a
+                                         * received serial byte lasts 87 microseconds: level 5 stays on) */
     rtc_digits(n, op == RTC_WRITE, &h24, &pm);
     irq_restore(sv);
     if (op == RTC_READ) {
