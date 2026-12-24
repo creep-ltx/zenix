@@ -117,10 +117,13 @@ def script(part):
         s += alt("f", 300) + typ("Label\n") + ["sleep 900"] + dump("rtg-kind", w, h) + key(RET, pause=900) + typ("Kling Klang\n") + ["sleep 300"] + dump("rtg-field", w, h)
         s += alt("q", 900) + key(RET, pause=900) + dump("rtg-saved", w, h) + alt("a", 600)
         s += click(430, 190) + typ("1982\n") + click(61, 79, 900) + click(61, 79, 900)      # the pointer: the third row's year; the tool Form, twice
+        s += key(F7, pause=700) + ctrl("p", 900) + key(RET, pause=6000) + key(F7, pause=700)      # one record's form as PDF
         for k in (ctrl("e", 900), alt("e", 900), alt("x", 900), alt("o", 900), ctrl("p", 900)):
             s += k + key(RET, pause=6000)
         s += ctrl("w", 1200)
         s += [RUN + " /collection.zbase /root/zb/towns.csv", "sleep 5000"] + dump("rtg-read", w, h) + key(RIGHT) + alt("z", 800) + ctrl("w", 1200)
+        for n in ("zsheet", "xlsx", "ods"):       # what was written for the other programs read back into new tables
+            s += [RUN + " /collection.zbase /Records." + n, "sleep 9000"] + ctrl("w", 1200)
         s += [RUN, "sleep 4000"] + key(F6, pause=600) + dump("rtg-again", w, h) + ctrl("w", 1200)
     elif part in ("big", "speed"):
         v = " -v" if part == "speed" else ""
@@ -222,7 +225,13 @@ def run_check(out, serial, parts):
             r = subprocess.run(["pdftotext", "-layout", out + "/Records.pdf", "-"], capture_output=True, text=True)
             check("Computer World" in r.stdout and "Kling Klang" in r.stdout and "99.90" in r.stdout and not r.stderr, "rtg: poppler reads the Amiga's PDF %s" % r.stderr[:100])
         check(has("read towns.csv: 3 records, 4 fields") and has("sorted by People down"), "rtg: a CSV read into a new table of the database, sorted")
-        check(sum(x.startswith("opened collection.zbase: 3 tables") for x in say) >= 1 and sum(x == "closed" for x in say) >= 3, "rtg: started without a name, the database used last is opened")
+        check(has("pdf Records.pdf: 11 rows"), "rtg: one record's form as a PDF")
+        check(all(has("read Records.%s: 3 records, 11 fields" % n) for n in ("zsheet", "xlsx", "ods")), "rtg: Sheet's document, an .xlsx and an .ods read into new tables")
+        check(sum(x.startswith("opened collection.zbase: 6 tables") for x in say) >= 1 and sum(x == "closed" for x in say) >= 6, "rtg: started without a name, the database used last is opened")
+        o = base(prog, [("open", out + "/collection.zbase"), ("tables",), ("show", "Records 2", "", 0), ("show", "Records 3", "", 0), ("show", "Records 4", "", 0)]) if os.path.exists(out + "/collection.zbase") else []
+        k = [x for x in o if x.startswith("Records 2:")]
+        check(bool(k) and k[0].startswith("Records 2: Title(Text) Artist(Text) Year(Number) Format(Text) Genre(Text) Rating(Number) Bought(Date) Price(Number) Lent out(Yes or no) Notes(Text) Label(Text) [3]") and
+              o.count("1|Arrival|abba|1976|LP|Pop|4|2001-12-24|45|||") == 3 and o.count("3|Computer World|Kraftwerk|1982|CD|Synth|5||99.9|||Kling Klang") == 3, "rtg: the three tables read back hold what was written, their kinds found: %s" % (k[:1] + [x for x in o if x.startswith("1|")]))
         o = base(prog, [("open", out + "/collection.zbase"), ("show", "towns", "People", 1)]) if os.path.exists(out + "/collection.zbase") else []
         check(o[2:5] == ["2|Malmö|357377|1275-01-01|No", "1|Umeå|91916|1622-06-22|Yes", "3|Kiruna|17002|1900-04-27|Yes"], "rtg: the table read from the CSV, its kinds found: %s" % o[2:5])
         for n in ("rtg-table", "rtg-form", "rtg-totals", "rtg-query", "rtg-choose"):
