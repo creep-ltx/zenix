@@ -219,6 +219,10 @@ pointers.
   rebuilt and the program ended where the kernel can be certain (architecture.md 5, audit 2026-12-24 K-02);
   otherwise the system stops with "mem: heap corrupt" and the names it knows. What else the program overwrote is
   not found.
+- A program's stack: the kernel guards the main stack only (its guard words and bounds, checked at every system
+  call, tick and switch). A program may run on stacks in memory it asked for (coroutines, a thread library: allowed
+  since the audit of 2026-12-24, K-03; before, it was ended as "overflowed its user stack"); such a stack has no
+  guard of the kernel's. No `sigaltstack`: a handler runs on the stack the program is on.
 - Kept for root (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10): a user who is not root is refused
   memory that would leave less than the reserve free (1/64 of the memory, 48 to 256 KB; `/etc/limits` `reserve KB`),
   has at most three quarters of the process slots (`processes N`), and never gets the last 4 process slots, 8 open

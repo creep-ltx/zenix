@@ -12,7 +12,8 @@ int main(void)
         return 2;
     }
     u32 t0 = sys_ticks(), n = 0;
-    volatile u32 x = 0;
+    volatile u32 x = 0;     /* (work the compiler keeps) */
+    (void)x;
     while (sys_ticks() - t0 < 100) {            /* (ticks come at about half their rate while it lasts) */
         for (int i = 0; i < 1000; i++)
             x += (u32)i;

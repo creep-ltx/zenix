@@ -1533,11 +1533,14 @@ void proc_reap_orphans(void)
 }
 
 /* ---- D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode, its kernel part ---- */
-/* usp lies in one of the guest's regions (its tasks' stacks): stack_bad accepts it */
+/* usp lies in one of the process's own regions: stack_bad accepts it. First for ZINE's guests (their tasks' stacks,
+ * D57); since the audit of 2026-12-24 (K-03) for every program: a coroutine or thread library runs its stacks in
+ * memory it asked for, and such a program was ended as "overflowed its user stack" at its next system call or tick.
+ * The main stack's guard and bounds are checked as before whenever the stack pointer is in or near it (the memory
+ * below the main stack is the program's bss or a block's header, never a region), and never the program's own code
+ * or stack block. A stack in a region has no guard of the kernel's: its overflow is the program's to guard. */
 int guest_stack(const struct proc *p, u32 usp)
 {
-    if (!p->g4)
-        return 0;
     int i = reg_at(p, usp);             /* (its end counts: an empty stack) */
     return i >= 0 && p->reg[i].base != p->xcode && p->reg[i].base != p->sblk && usp > p->reg[i].base + 16;
 }
