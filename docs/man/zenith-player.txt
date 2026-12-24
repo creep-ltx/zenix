@@ -54,8 +54,8 @@ OPTIONS
 KEYS
     Space or p play and pause, Left and Right 5 s back and on (with
     Shift 30 s), Up/+ and Down/- the volume, m sound off and on, f or
-    Return full screen, x the picture's size, o or Ctrl+O open a file, ? or Help
-    or F1 the keys, q or Ctrl+C quit, Esc leaves full screen.
+    Return full screen, x the picture's size, o or Ctrl+O open a file,
+    ? or Help or F1 the keys, q or Ctrl+C quit, Esc leaves full screen.
 
 EXIT STATUS
     0 ended normally; 1 no display, no window, or -B could not read the

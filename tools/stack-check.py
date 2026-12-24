@@ -3,7 +3,7 @@
 """Recursion against the 68k's small stacks (audit 2026-12-24, desktop-03, -04 and section 6: two parsers of outside
 data called themselves without a limit on a 16 KB stack, and no test saw it, because every parser test runs on the PC
 with 8 MB). This compiles the desktop's code for the 68k with gcc's -fstack-usage and -fcallgraph-info, finds every
-group of functions that can call itself (a cycle in the call graph) and holds each against tools/stack-limits.txt:
+group of functions that can call itself (a cycle in the call graph) and holds each against tools/stack-limits.tab:
 
     FILE FUNCTION LEVELS STACK   # why the depth is bounded, and where the code says so
 
@@ -119,13 +119,13 @@ def main():
                         sccs.append(sorted(c))
     scc_of = {v: i for i, c in enumerate(sccs) for v in c}
     limits, fails, used = [], 0, set()
-    lf = os.path.join(ROOT, "tools/stack-limits.txt")
+    lf = os.path.join(ROOT, "tools/stack-limits.tab")
     for ln, line in enumerate(open(lf), 1):
         w = line.split("#")[0].split()
         if not w:
             continue
         if len(w) != 4:
-            print("FAIL tools/stack-limits.txt:%d: FILE FUNCTION LEVELS STACK wanted" % ln); fails += 1; continue
+            print("FAIL tools/stack-limits.tab:%d: FILE FUNCTION LEVELS STACK wanted" % ln); fails += 1; continue
         limits.append((w[0], w[1], int(w[2]), int(w[3]), ln))
     lim_of = {}
     for i, c in enumerate(sccs):
@@ -165,7 +165,7 @@ def main():
         names = ", ".join("%s(%d)" % (label[v], size[v]) for v in c)
         unit = unit_of[c[0]]
         if not lim:
-            print("FAIL %s: recursion without a line in tools/stack-limits.txt: %d bytes a level (+ %d below): %s" %
+            print("FAIL %s: recursion without a line in tools/stack-limits.tab: %d bytes a level (+ %d below): %s" %
                   (unit, frames, deepest, names)); fails += 1
             continue
         ab = min([ABOVES[k] for k in ABOVES if unit.startswith(k)] or [ABOVE])
@@ -189,14 +189,14 @@ def main():
             print("FAIL %s: the chain of calls under %s is %d bytes + %d above, more than the stack's %d" % (u, fn, c, ab, stk)); fails += 1
     for k, (lfile, fn, lev, stk, ln) in enumerate(limits):
         if k not in used:
-            print("FAIL tools/stack-limits.txt:%d: %s %s is in no cycle any more: delete the line" % (ln, lfile, fn)); fails += 1
+            print("FAIL tools/stack-limits.tab:%d: %s %s is in no cycle any more: delete the line" % (ln, lfile, fn)); fails += 1
     if verbose:
         for unit, need, lim, frames, deepest, names in sorted(rows):
             print("  %-28s %2d x %5d + %5d + %d = %6d of %6d  %s" % (unit, lim[0], frames, deepest, ABOVE, need, lim[1], names[:150]))
     for f in nobuild:
         print("FAIL %s does not compile with the check's flags (tools/stack-check.py FLAGS)" % f); fails += 1
     if not fails:
-        print("PASS %d files, %d functions, %d cycles, each within its stack (tools/stack-limits.txt)" % (len(files) - len(nobuild), len(size), len(sccs)))
+        print("PASS %d files, %d functions, %d cycles, each within its stack (tools/stack-limits.tab)" % (len(files) - len(nobuild), len(size), len(sccs)))
     return 1 if fails else 0
 
 if __name__ == "__main__":
