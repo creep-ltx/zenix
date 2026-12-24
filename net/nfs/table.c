@@ -75,7 +75,7 @@ static void node_drop(u16 i)
 
 static int held(const struct node *p)
 {
-    return p->pins || p->opens || p->unsaved || p->commit_at || (p->flags & (NF_STALE | NF_ROOT));
+    return p->pins || p->opens || p->unsaved || p->commit_at || p->cin || (p->flags & (NF_STALE | NF_ROOT));
 }
 
 /* a free slot; when none, the clock hand drops a cache entry nobody holds */

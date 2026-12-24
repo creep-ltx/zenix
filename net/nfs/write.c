@@ -65,7 +65,7 @@ static void piece_free(int i)
     struct piece *p = &N.pieces[i];
     if (!p->state) return;
     struct node *n = nd(p->node);
-    if (n && n->unsaved) n->unsaved--;
+    if (n && n->unsaved && !--n->unsaved) n->commit_at = 0;   /* (a timer without a piece would hold the node for ever) */
     N.unsaved_bytes -= p->len;
     zfree(p->data, p->len);
     p->data = 0;
