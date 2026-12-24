@@ -128,7 +128,8 @@ struct srv {
     int pings;
     unsigned char rx[128];
     int rxn;
-    unsigned char nonce[16];
+    unsigned char nonce[16];            /* S_HELLO's */
+    unsigned char cnonce[16];           /* ours, new for every hello (protocol 2: the seal's keys hang on both) */
     const char *why;
 };
 static struct srv S[NSRV];
@@ -235,7 +236,10 @@ static int ping_all(int skip)
                 if (len < 1 || len > 120) { s->st = -1; s->why = "not a render server"; break; }
                 if ((unsigned long)s->rxn < len + 4) break;
                 int t = s->rx[4];
-                if (t == S_HELLO && s->st == 2 && len >= 1 + 4 + 2 + 2 + 16 && get32(s->rx + 5) == MAGIC_S) {
+                if (t == S_HELLO && s->st == 2 && len >= 1 + 4 + 2 + 2 + 16 && get32(s->rx + 5) == MAGIC_S && get16(s->rx + 9) != ZR_PROTO) {
+                    /* (said in words: a server of protocol 1 derives the seal's keys from its own nonce alone) */
+                    s->st = -1; s->why = get16(s->rx + 9) < ZR_PROTO ? "an older zenith-render: update it on the PC" : "a newer zenith-render: update Zenith Web";
+                } else if (t == S_HELLO && s->st == 2 && len >= 1 + 4 + 2 + 2 + 16 && get32(s->rx + 5) == MAGIC_S) {
                     memcpy(s->nonce, s->rx + 13, 16);
                     s->st = 3;
                 } else if (t == S_PONG && s->st == 3 && s->pings < 3) {
@@ -395,9 +399,17 @@ static int hello(struct srv *s)
     int k = 0;
     asked_seal = seal_wanted();
     put32(b, MAGIC_C); k = 4;
-    put16(b + k, 1); k += 2;
+    put16(b + k, ZR_PROTO); k += 2;
     put16(b + k, 3 | CF_D124 | (unsigned)asked_seal); k += 2;    /* (the codings: 1 runs, 2 LZ4; D124) */
     proof(s->token, s->nonce, b + k); k += 32;
+    {   /* our own 16 random bytes, new for every hello: without them no hello (a nonce that repeats would bring
+         * the replayed S_HELLO's key stream back, audit 2026-12-24 userland-05) */
+        int rf = open("/dev/random", O_RDONLY), got = 0;
+        while (rf >= 0 && got < 16) { int r = (int)read(rf, s->cnonce + got, (size_t)(16 - got)); if (r <= 0) break; got += r; }
+        if (rf >= 0) close(rf);
+        if (got < 16) { zweb_log("hello to %s: no random bytes for the link's keys", s->name); close(s->fd); s->fd = -1; return -1; }
+    }
+    memcpy(b + k, s->cnonce, 16); k += 16;
     view_size();
     put16(b + k, (unsigned)vw); k += 2;
     put16(b + k, (unsigned)vh); k += 2;
@@ -757,7 +769,7 @@ static int handle(int t, const unsigned char *p, int n)
         connected = zr_connected = 1;
         d124 = (wf & SW_D124) != 0;
         seal_level = wf & (SW_SEALPRIV | SW_SEALALL);
-        if (seal_level && cur_srv >= 0) zrs_keys(S[cur_srv].token, S[cur_srv].nonce);
+        if (seal_level && cur_srv >= 0) zrs_keys(S[cur_srv].token, S[cur_srv].nonce, S[cur_srv].cnonce);
         zweb_log("welcome: session %lu, D124 %d, sealed %d", n >= 4 ? get32(p) : 0, d124, seal_level);
         if (d124) zrsnd_start();
         if (page_url[0]) send_text(C_OPEN, 0, 0, page_url);

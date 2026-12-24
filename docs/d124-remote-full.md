@@ -150,7 +150,7 @@ picture when it is early, and pieces are dropped when it is more than 150 ms lat
 020 a whole frame can take longer: then the sound stays at most 1 s behind live and the pictures are what they are).
 With no picture moving, the sound plays as soon as it comes (the least delay).
 
-## 7. The protocol: what grows (still version 1)
+## 7. The protocol: what grows (version 1 as designed; version 2 since 2026-12-24, section 8's keys)
 
 Old viewers and old servers keep working: a new viewer says it knows D124's messages with a hello flag; the server
 sends them only to such a viewer, and old servers skip the new messages by their length (D119 5).
@@ -200,8 +200,15 @@ X25519/ECDSA handshake is 5-25 s on the emulated stock 68020 (D21's figures), th
 process (another copy of every frame), and a certificate to pin would need its own setup on the server. The seal uses
 the token instead, as TLS 1.3's PSK-only mode does:
 
-- **Keys:** `K_c = HMAC-SHA256(token, "zenith-render seal C" || nonce)`, `K_s = HMAC-SHA256(token, "zenith-render seal
-  S" || nonce)`; the nonce is `S_HELLO`'s 16 random bytes, fresh for every connection, so the keys are too. `K_c`
+- **Keys (protocol 2, 2026-12-24):** `K_c = HMAC-SHA256(token, "zenith-render seal C" || nonce || cnonce)`, `K_s =
+  HMAC-SHA256(token, "zenith-render seal S" || nonce || cnonce)`; nonce is `S_HELLO`'s 16 random bytes, cnonce the 16
+  random bytes the viewer puts into `C_HELLO` after the proof, both fresh for every connection, so the keys are too.
+  (As designed, protocol 1, the keys hung on the server's nonce alone: someone who had recorded a session could answer
+  the viewer with the recorded `S_HELLO`, and the viewer then sealed what was typed with the recorded session's keys
+  and counts, one key stream for two texts: audit 2026-12-24 userland-05. The version went from 1 to 2 with the
+  change; a viewer and a server of different versions refuse each other in words: the server with `S_REFUSE` "protocol
+  version 1 (this server speaks 2: update the older of Zenith Web and zenith-render)", the viewer with "an older
+  zenith-render: update it on the PC". Tests: `go test` TestSealReplayedHello, tools/host/zrseal-test.sh.) `K_c`
   seals what the client sends, `K_s` what the server sends.
 - **A sealed message:** its type byte has the top bit set (types are below 128); the payload is ChaCha20-Poly1305
   (RFC 8439) of the plain payload, the 16-byte tag after it, the length counting both; the 12-byte nonce is 4 zero bytes
