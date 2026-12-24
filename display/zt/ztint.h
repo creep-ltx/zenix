@@ -19,6 +19,7 @@ void zt__styles(const unsigned char *st);       /* (D112 step 5, zt.c) the frame
 void zt__relayout(struct zt_win *z);            /* laid out again, drawn whole */
 /* the rectangle being drawn now (window coords x0, y0, x1, y1; x1 0: all of it): rows outside it are skipped (D72 6) */
 extern short zt__clip[4];
+extern int zt__ntimed;                         /* (ztw.c) inline bars that go by themselves at a time */
 static inline int zt__seen(int y, int h)        /* a row from y of height h meets the rectangle being drawn */
 {
     return !zt__clip[2] || (y < zt__clip[3] && y + h > zt__clip[1]);

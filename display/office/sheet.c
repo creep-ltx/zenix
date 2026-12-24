@@ -1742,7 +1742,7 @@ int main(int argc, char **argv)
         if (filt_over) filter_gone();   /* (its window closed in the last pass: nothing of it is left) */
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
-        if (zt_step(50) < 0) break;
+        if (zt_step(-1) < 0) break;     /* (nothing here happens by the clock: asleep until an event) */
         if (win->focus == form_f) field_all = 1;
         if (asking && win->focus != form_f) answered();         /* (a click elsewhere) */
         if (win->focus == form_f && !editing && !asking) begin(0), win->focus = form_f, typed_in = 0;

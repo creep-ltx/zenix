@@ -999,7 +999,7 @@ int main(int argc, char **argv)
         win->focus = fserver;
     vsay("window shown (%d x %d, its parts %d wide); tables at %d %d %d %d and %d %d %d %d", win->w, win->h, win->root->mw, ltbl->x, ltbl->y, ltbl->w,
          ltbl->h, rtbl->x, rtbl->y, rtbl->w, rtbl->h);
-    for (int lastw = win->w; zt_step(25) > 0;)
+    for (int lastw = win->w; zt_step(-1) > 0;)      /* (a transfer runs in its own loop: here, asleep until an event) */
         if (win->w != lastw && !busy) {   /* resized: the paths fitted again, the halves kept equal */
             lastw = win->w;
             set_paths();

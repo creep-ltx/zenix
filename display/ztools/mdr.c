@@ -937,6 +937,7 @@ int md_pics_fd(struct md_doc *d)
 {
     return d->picnow < d->npic && d->pic[d->picnow].state == 1 ? d->pic[d->picnow].L.fd : -1;
 }
+int md_pics_left(const struct md_doc *d) { return d->picnow < d->npic; }
 int md_pics_step(struct md_doc *d)
 {
     PD = d;

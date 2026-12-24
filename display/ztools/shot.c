@@ -763,7 +763,7 @@ int main(int argc, char **argv)
     zt_event_hook = toast_hook;
     zt_step(0);
     zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(state == S_TOAST && toast_until ? 20 : -1) > 0)
         if (state == S_TOAST && toast_until && (int)(sys_ticks() - toast_until) >= 0) quit = 1;
     preview_free();
     free(thumb);

@@ -1676,8 +1676,12 @@ int main(int argc, char **argv)
             sys_evwait(pf, 2, 25);
             if (zt_step(0) < 0)
                 break;
-        } else if (zt_step(busy ? 1 : 25) <= 0)
-            break;
+        } else {                        /* (idle: woken for the folder's look every two seconds, not four times
+                                         * a second: audit 2026-12-24, desktop-16) */
+            int w = busy ? 1 : pics_busy() ? 25 : (int)(last_check + 200 - sys_ticks());
+            if (zt_step(w < 1 ? 1 : w > 200 ? 200 : w) <= 0)
+                break;
+        }
         if (L.z) {                      /* a big folder: the next records, drawn a few times a second */
             list_step(256);
             if (!L.z || sys_ticks() - shown >= 25) {

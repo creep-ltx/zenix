@@ -425,7 +425,7 @@ int zt_open(const char *prog)
     if (prog && strlen(prog) < sizeof zt__prog)  /* (D112: whose "@NAME" look lines count) */
         strcpy(zt__prog, prog), strcpy(zt__own, prog);
     dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
-    theme_load();
+    KP(0, theme_load());
     return 0;
 }
 void zt_end(void)
@@ -2228,6 +2228,10 @@ int zt_step(int ticks)
     struct dpyev e;
     if (!running)
         running = 1;
+    /* (audit 2026-12-24, desktop-16) a program with nothing due waits for ever (ticks -1) and is not run at all while
+     * nothing happens; the kit's own clock is a bar that goes by itself: at most a fifth of a second while one is up */
+    if (zt__ntimed > 0 && (ticks < 0 || ticks > 20))
+        ticks = 20;
     int r = dpy_next(&e, ticks);
     while (r > 0) {
         event(&e);
@@ -2248,6 +2252,10 @@ int zt_step(int ticks)
             KP(2, win_draw(z));
     int f;
     KP(3, f = dpy_flush());
+#ifdef ZT_PROFILE                       /* (a profile build: where a program's start went, said once it has drawn) */
+    static int said;
+    if (!said && kprof[2]) { said = 1; dprintf(1, "zt: %s's start:\n", zt__own); zt_prof(); }
+#endif
     if (f < 0)
         dprintf(2, "zt: the server refused a drawing order: %s\n", zstrerror(f) ? zstrerror(f) : "?");
     if (r == -EINTR)                    /* (a signal woke the wait: the program's own business, the server is there) */
