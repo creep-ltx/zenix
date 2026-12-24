@@ -71,6 +71,14 @@ zenix/
   (the window manager: `zdesk.c` the windows, workspaces and keys, `bar.c` the bar, menus and blocks, `desk.c` the
   icons and About, `conf.c` the settings and themes), `term/` (the terminal window: `term.c`, and `model.c`, which
   builds the console's `kernel/term.c` into it unchanged). Its settings and themes: `rootfs/etc/zdesk/`.
+- **`display/office/`, Zenith Office (DESIGN D127, docs/d127-office.md "As built"):** the core each program links
+  what it uses of: `fx.h` (all its calls), `fxcomp.c` (formulas to byte code and back), `fxeval.c` (the machine),
+  `fxfn.c` (the functions), `recalc.c` (who reads whom, what is computed when), `book.c` (sheets, cells, undo),
+  `numfmt.c` (numbers and dates as text), `iff.c`, `bookio.c` (the documents, CSV); `sheet.c`, the program
+  zenith-sheet; its part `/usr/lib/zenith-office/pdf`: `print.c` (a sheet on pages), `pdfw.c` (PDF written);
+  `yxml/` (an XML reader, MIT) for the file parts to come. Shared with other programs: `display/lib/zdec.c`,
+  `zdecfn.c` (exact decimals: zenith-calc too), `display/lib/zpart.c` (parts loaded on demand: zenith-web too),
+  `display/zt/ztsheet.c` (libzt's sheet grid).
 - **`libc/`, the standard C library (DESIGN D27, docs/d27-c-library.md):** `picolibc/` picolibc 1.8.10, only the files
   built (`sources.mk`, `picolibc.h`, its licences, README); `zenix/` Zenix's port (the system layer, the streams,
   the start and exit, `strerror`, `dprintf`, directories, the 64-bit division, termios, `posix_spawn` and the

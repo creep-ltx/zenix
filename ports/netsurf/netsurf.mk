@@ -132,16 +132,20 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
 # (zslim.c, D85's page slimming: only pages without scripts, D120)
-NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zdlcore zauth zinflate zpool zset zlogin zpart
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zdlcore zauth zinflate zpool zset zlogin
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
-NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
+NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/lib/zpart.h display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
               user/zkr.h user/krproto.h display/keys.h \
               net/http/http.h display/imgload.h $(LIBC_HDRS)
-NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o $(NSB)/fe/zttfimp.o
+NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o $(NSB)/fe/zttfimp.o $(NSB)/fe/zpart.o
 $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
+# the part loader (D127: shared with Zenith Office)
+$(NSB)/fe/zpart.o: display/lib/zpart.c display/lib/zpart.h $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -c $< -o $@
 # (D116) the symbols font's glyphs (zplot.c): ttf2font's TrueType reader and rasteriser (display/ttf/ttf.c, run once
 # a glyph and size: -Os) as a part of its own, /lib/zenith-web/ttf, loaded at a page's first symbol (zpart.c, as the
 # SVG part below): both browsers hold its import table (zttfimp.c), not the rasteriser

@@ -5,6 +5,9 @@
 #include <string.h>
 #include "fx.h"
 #include "iff.h"
+#include "pdfw.h"
+#include "print.h"
+#include "yxml/yxml.h"
 
 static struct dec num(const char *s)
 {
@@ -130,6 +133,19 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             if (op[0] == 'c') bk_copy(B, B, &a, d.sh, d.r0, d.c0, d.r1 - d.r0 + 1, d.c1 - d.c0 + 1);
             else bk_move(B, &a, d.sh, d.r0, d.c0);
             if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "sort") || !strcmp(op, "sortdown")) {      /* sort A1:C9 B1 */
+            area(a1, &a);
+            area(a2, &d);
+            bk_begin(B, "sort");
+            bk_sort(B, &a, d.c0, op[4] == 'd');
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "block")) {
+            char u[16], v[16];
+            area(a1, &a);
+            bk_block(B, a.sh, a.r0, a.c0, &d);
+            fx_refname(d.r0, d.c0, u);
+            fx_refname(d.r1, d.c1, v);
+            printf("%s:%s\n", u, v);
         } else if (!strcmp(op, "addsheet")) { bk_begin(B, name); bk_sheet_add(B, a1, a2[0] ? atoi(a2) : -1); if ((r = bk_end(B))) printf("error %d\n", r); }
         else if (!strcmp(op, "delsheet")) { bk_begin(B, name); bk_sheet_del(B, atoi(a1)); if ((r = bk_end(B))) printf("error %d\n", r); }
         else if (!strcmp(op, "rename")) { bk_begin(B, name); bk_rename(B, atoi(a1), a2); if ((r = bk_end(B))) printf("error %d\n", r); }
@@ -190,6 +206,20 @@ static int run_check(const char *f)     /* damaged documents: read, computed, wr
     if (bk_pack(b, &q) >= 0) free(q);
     bk_free(b);
     puts("read");
+    return 0;
+}
+static int run_print(const char *in, const char *out, int land)
+{
+    unsigned n;
+    char *p = slurp(in, &n);
+    hold(bk_unpack((u8 *)p, n));
+    free(p);
+    if (!B) return 1;
+    pdf_fn office_pdf_start(void);
+    struct pdfjob j = { out, "budget.zsheet - Sheet1", 0, land, 42520, 1, 0, 0 };
+    int r = office_pdf_start()(B, &j);
+    printf("print %d, %d pages\n", r, j.pages);
+    bk_free(B);
     return 0;
 }
 static unsigned rs = 1;
@@ -272,6 +302,59 @@ static int run_formulas(int rounds, int seed)   /* random formula texts: compile
     bk_free(B);
     return 0;
 }
+static int fout(void *f, const void *p, unsigned n) { return fwrite(p, 1, n, f) == n ? 0 : -EIO; }
+static int run_pdf(const char *out, const char *ttf, const char *ttf2)  /* three pages, two fonts */
+{
+    unsigned n, m;
+    char *f1 = slurp(ttf, &n), *f2 = slurp(ttf2, &m);
+    FILE *f = fopen(out, "wb");
+    struct pdfw *p = pw_new(fout, f, "Prov \xc3\xa5\xc3\xa4\xc3\xb6");
+    int a = pw_font(p, (u8 *)f1, n, "Go"), b = pw_font(p, (u8 *)f2, m, "Go Mono");
+    for (int i = 0; i < 3; i++) {
+        char t[80];
+        pw_page(p, PW_A4_W, PW_A4_H);
+        pw_fill(p, 50000, 50000, 200000, 30000, 0xD7E3F7);
+        snprintf(t, sizeof t, "Sida %d: r\xc3\xa4ksm\xc3\xb6rg\xc3\xa5s (\\)", i + 1);
+        pw_text(p, a, 20000, 60000, 72000, 0, t, (int)strlen(t));
+        pw_clip(p, 50000, 100000, 100000, 20000);
+        pw_text(p, b, 10000, 60000, 112000, 0xC00000, "-1234.50 cut off at the right", 29);
+        pw_unclip(p);
+        pw_fill(p, 60000, 74000, pw_textw(p, a, 20000, t, (int)strlen(t)), 500, 0);
+    }
+    int np = pw_pages(p);
+    printf("%d pages, end %d\n", np, pw_end(p));
+    fclose(f);
+    free(f1);
+    free(f2);
+    return 0;
+}
+static int run_xml(const char *f, int rounds)     /* yxml: a document's outline; then damaged copies of it */
+{
+    static char stack[512];
+    unsigned n;
+    char *p = slurp(f, &n), *m = malloc(n + 1);
+    int ends = 0;
+    for (int i = 0; i <= rounds; i++) {
+        yxml_t x;
+        yxml_ret_t r = YXML_OK;
+        memcpy(m, p, n);
+        if (i) for (int k = 1 + (int)(rn() % 4); k; k--) m[rn() % n] = (char)(rn() % 3 ? (unsigned char)"<>&/=\"' ;!["[rn() % 11] : rn());
+        yxml_init(&x, stack, sizeof stack);
+        for (unsigned k = 0; k < n && r >= 0; k++) {
+            r = yxml_parse(&x, m[k]);
+            if (i) continue;
+            if (r == YXML_ELEMSTART) printf("<%s ", x.elem);
+            else if (r == YXML_ATTRSTART) printf("%s=", x.attr);
+            else if (r == YXML_ATTRVAL || r == YXML_CONTENT) printf("%s", x.data);
+            else if (r == YXML_ELEMEND) printf(">");
+        }
+        if (r >= 0 && yxml_eof(&x) == YXML_OK) ends++;
+        if (!i) printf("\n%s\n", ends ? "whole" : "broken");
+    }
+    free(p);
+    free(m);
+    return 0;
+}
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "dec")) return run_dec();
@@ -279,5 +362,8 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[1], "check")) return run_check(argv[2]);
     if (argc > 4 && !strcmp(argv[1], "fuzz")) return run_fuzz(argv[2], atoi(argv[3]), atoi(argv[4]));
     if (argc > 3 && !strcmp(argv[1], "formulas")) return run_formulas(atoi(argv[2]), atoi(argv[3]));
+    if (argc > 3 && !strcmp(argv[1], "xml")) return run_xml(argv[2], atoi(argv[3]));
+    if (argc > 4 && !strcmp(argv[1], "print")) return run_print(argv[2], argv[3], atoi(argv[4]));
+    if (argc > 4 && !strcmp(argv[1], "pdf")) return run_pdf(argv[2], argv[3], argv[4]);
     return 2;
 }

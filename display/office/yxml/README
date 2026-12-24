@@ -1,0 +1,3 @@
+yxml by Yoran Heling (MIT, COPYING), https://dev.yorhel.nl/yxml, fetched 2026-12-24, unchanged: the XML reader of
+Zenith Office's file parts (DESIGN D127, docs/d127-office.md): one byte at a time, no allocation, the caller's
+buffer as its stack. zenix/string.h stands in for the C library's when built with libz.

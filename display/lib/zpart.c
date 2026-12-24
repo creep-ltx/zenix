@@ -1,23 +1,31 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-web's parts loaded on demand (zpart.h; the file's format: tools/mkpart.py). Moved from zsvg.c (D113) when
- * the symbols font's rasteriser became the second part (D116). (D120, docs/d120-js-module.md 3.1) Read as it is
+/* A program's parts loaded on demand (zpart.h; the file's format: tools/mkpart.py). Moved from zsvg.c (D113) when
+ * the symbols font's rasteriser became the second part (D116), from ports/netsurf when Zenith Office became the
+ * second program with parts (D127): built with the C library (zenith-web) or libz (the rest). (D120, docs/d120-js-module.md 3.1) Read as it is
  * placed: the 32-byte header, the image straight into the part's memory, then the relocations through a 4 KB
  * buffer, so the JS part's load (about 1 MB) never holds the file twice. */
+#ifdef ZPART_HOST
 #include <fcntl.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/stat.h>
-#ifndef ZPART_HOST
-#define ZENIX_LIBC 1
-#include "usys.h"
+#define sys_open(p, f) open(p, f)
+#define sys_read(fd, b, n) read(fd, b, n)
+#define sys_close(fd) close(fd)
+#define sys_lseek(fd, o, w) lseek(fd, o, w)
+#else
+#include "libz.h"
 #endif
 #include "zpart.h"
-#include "zweb.h"
 
+typedef __UINTPTR_TYPE__ uptr;
+typedef __UINT32_TYPE__ word;
 #define PARTMAX (512u << 10)            /* a part file at most by default (the SVG part is about 40 KB, the rasteriser 9 KB) */
 #define CHUNK 4096u                     /* the relocations read this much at a time (a multiple of 8 and of 4) */
+
+#define NLOADED 8                       /* the parts whose memory zpart_unload can find */
+static struct { void *base, *entry; } loaded[NLOADED];
+void (*zpart_log)(const char *path, void *at, unsigned long mem, unsigned long entry);
 
 static unsigned long be32(const unsigned char *p)
 {
@@ -28,7 +36,7 @@ static int readall(int fd, void *b, unsigned long n)
 {
     unsigned char *p = b;
     while (n) {
-        long r = read(fd, p, n > 65536 ? 65536 : n);
+        long r = sys_read(fd, p, n > 65536 ? 65536u : (unsigned)n);
         if (r <= 0)
             return -1;
         p += r, n -= (unsigned long)r;
@@ -42,33 +50,33 @@ struct hdr { unsigned long len, image, mem, entry, nown, nimp; };
 static int open_part(const char *path, const struct zpart_imports *imp, struct hdr *h, const char **why)
 {
     unsigned long max = imp->max ? imp->max : PARTMAX;
-    int fd = open(path, O_RDONLY);
+    int fd = sys_open(path, O_RDONLY);
     *why = 0;
     if (fd < 0) {
         *why = "cannot be read";
         return -1;
     }
-    struct stat st;
     unsigned char f[32];
-    if (fstat(fd, &st) < 0 || st.st_size < 32 || (unsigned long)st.st_size > max)
+    long size = sys_lseek(fd, 0, 2);
+    if (size < 32 || (unsigned long)size > max || sys_lseek(fd, 0, 0) != 0)
         *why = "is not a part (its size)";
     else if (readall(fd, f, 32) < 0)
         *why = "cannot be read";
     if (!*why) {
-        h->len = (unsigned long)st.st_size;
+        h->len = (unsigned long)size;
         h->image = be32(f + 4), h->mem = be32(f + 8), h->entry = be32(f + 12), h->nown = be32(f + 16);
         h->nimp = be32(f + 20);
         unsigned long rest = h->len - 32;
         if (memcmp(f, "ZPT1", 4))
             *why = "is not a part";
         else if (be32(f + 24) != *imp->n || be32(f + 28) != *imp->hash)
-            *why = "was made for another build of zenith-web";
+            *why = "was made for another build of this program";
         else if (h->image < 4 || h->image > rest || h->mem < h->image || h->mem > max || h->entry >= h->image ||
                  (h->entry & 1) || h->nown > (rest - h->image) / 4 || h->nimp > (rest - h->image - 4 * h->nown) / 8)
             *why = "is damaged (its header)";
     }
     if (*why) {
-        close(fd);
+        sys_close(fd);
         return -1;
     }
     return fd;
@@ -80,7 +88,7 @@ unsigned long zpart_mem(const char *path, const struct zpart_imports *imp, const
     int fd = open_part(path, imp, &h, why);
     if (fd < 0)
         return 0;
-    close(fd);
+    sys_close(fd);
     return h.mem;
 }
 
@@ -113,12 +121,12 @@ void *zpart_load(const char *path, const struct zpart_imports *imp, const char *
                     *why = "is damaged (a relocation)";
                     break;
                 }
-                *(uint32_t *)(void *)(b + o) += pass ? (uint32_t)(uintptr_t)imp->tab[k] : (uint32_t)(uintptr_t)b;   /* (the PC's test: the low words) */
+                *(word *)(void *)(b + o) += pass ? (word)(uptr)imp->tab[k] : (word)(uptr)b;   /* (the PC's test: the low words) */
             }
             left -= n;
         }
     }
-    close(fd);
+    sys_close(fd);
     free(r);
     if (*why) {
         free(b);
@@ -127,6 +135,14 @@ void *zpart_load(const char *path, const struct zpart_imports *imp, const char *
 #ifndef ZPART_HOST
     sys3(103, 2, 0, 0);                 /* guest(GUEST_CACHE): the code just written, no stale lines or translations */
 #endif
-    zweb_log("part %s loaded at %p (%lu bytes: code at +%lu)", path, (void *)b, h.mem, h.entry);
+    if (zpart_log)
+        zpart_log(path, b, h.mem, h.entry);
+    for (int i = 0; i < NLOADED; i++)
+        if (!loaded[i].base) { loaded[i].base = b; loaded[i].entry = b + h.entry; break; }
     return b + h.entry;
+}
+void zpart_unload(void *entry)
+{
+    for (int i = 0; i < NLOADED && entry; i++)
+        if (loaded[i].entry == entry) { free(loaded[i].base); loaded[i].base = loaded[i].entry = 0; return; }
 }

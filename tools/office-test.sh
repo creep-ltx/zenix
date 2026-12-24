@@ -18,21 +18,22 @@ B=${OFF_BUILD:-$OUT/build}           # (OFF_BUILD: a build kept between runs)
 PARTS=${OFF_PART:-rtg small chip}
 [ -n "$OFF_BUILD" ] && rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-sheet.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 200M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
-cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/office -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
-    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,iff}.c || { echo "FAIL the host program"; exit 1; }
+cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/office -Idisplay/office/yxml -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,iff,pdfw,print}.c display/ztools/zdefl.c display/ttf/ttf.c display/office/yxml/yxml.c || { echo "FAIL the host program"; exit 1; }
 python3 tools/office-check.py data "$OUT/office" "$D" || { echo "FAIL the test documents"; exit 1; }
 for p in rtg small speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
 {
     echo "mkdir /root/zo"
     for f in "$D"/*; do echo "write $f /root/zo/$(basename "$f")"; done
     echo "rm /bin/zenith-sheet"; echo "write $B/zenith-sheet.zx /bin/zenith-sheet"; echo "sif /bin/zenith-sheet mode 0100755"
+    echo "mkdir /usr/lib/zenith-office"; echo "write $B/zenith-office-pdf /usr/lib/zenith-office/pdf"
     echo "write display/office/sheet.app /usr/share/zenith/apps/sheet.app"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
@@ -61,7 +62,7 @@ ZENIX_FSUAE_SET="${ZENIX_FSUAE_SET:-fast_memory=8192}" ZENIX_BUILD="$B" python3 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zo.fs-uae" "$OUT/zo-script.txt" "$OUT/zo" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zo-serial-all.txt; tr -d '\r' < "$OUT/zo.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-debugfs -R "ls -l /root/zo" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zsheet$\|\.csv$' | while read -r f; do
+debugfs -R "ls -l /root/zo" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zsheet$\|\.csv$\|\.pdf$' | while read -r f; do
     debugfs -R "dump /root/zo/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1
     case $f in
     small*.raw) python3 tools/ztmodel.py png "$OUT/$f" 640 256 4 "$OUT/${f%.raw}.png" >/dev/null 2>&1 ;;

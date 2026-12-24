@@ -1,6 +1,6 @@
 # D127: Zenith Office - a spreadsheet, a budget, a database and a word processor (design note)
 
-Revision 1, 2026-12-23, branch `office-design` (from main `01fbd988`). Design only: nothing is built. The approval is
+Revision 1, 2026-12-23, branch `office-design` (from main `01fbd988`). What is built since is section 14, "As built". The approval is
 docs/decisions.md 2026-12-18 ("An office suite for Zenith"): four Zenith programs sharing one core (the formula
 engine, file storage, PDF export written once), built in the order **spreadsheet, home budget, database, word
 processor**, after the work already in the order; each complete and usable, "not a demo"; the programs' own formats
@@ -438,3 +438,106 @@ order of work, unless the partner moves it.
   first version: said in its manual page); DOCX's variety (a reader that keeps text, styles, lists, tables and
   pictures and lists what it left out is the honest goal); the recalc target depends on the decimal multiply's
   speed, measured in step 0 before the engine is built on it.
+
+## 14. As built: the foundations and Sheet's first version (2026-12-24, branch office-found)
+
+The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) and the first part of step 1.
+
+### 14.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
+| `display/office/fx.h` | every call of the core |
+| `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
+| `fxeval.c`, `fxfn.c` | the machine; 110 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
+| `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
+| `numfmt.c` | format codes, dates, typed text as a value |
+| `iff.c`, `bookio.c` | IFF, `FORM ZSHT`, CSV and tab-separated text |
+| `sheet.c`, `sheet.app` | zenith-sheet, a package of its own |
+| `print.c`, `pdfw.c` | the part `/usr/lib/zenith-office/pdf`: a sheet on A4 pages, PDF with TrueType subsets |
+| `yxml/` | the XML reader (MIT), for the ODS and XLSX parts; nothing uses it yet |
+| `display/zt/ztsheet.c` | libzt's sheet grid (`ZW_SHEET`, `zt_sheet`, `__zl_abi_10`) |
+| `display/lib/zpart.c` | the parts loader, moved from ports/netsurf (zenith-web uses this one), with `zpart_unload` for a part that leaves nothing behind |
+
+### 14.2 Where it differs from the design
+
+- **Cells are blocks of 32 rows of one column**, not of 32 rows x 16 columns: a lone column of numbers, the usual
+  case, would have filled a sixteenth of each block.
+- **The waiting formula is found while the reader runs**, not looked for before: the run stops at the first cell that
+  is not computed yet, that one is computed and the reader begun again. Most formulas stand in the order they are
+  computed in and are run once. So a loop through the branch of an IF that is not taken is no loop, as in Excel.
+- **Comparisons are of 15 digits** (as numbers show), and a difference that all but cancels is 0: `1/3*3=1` is TRUE and
+  `1/3*3-1` is 0, though a third is not exact in decimals either.
+- **The PDF writer is a part**, not linked in: 25 KB that nobody pays for before the first PDF.
+- **The clipboard's side file** is `FORM ZSHT` with the clipboard's serial in the chunk `CLIP`. The chipset's display
+  server has no clipboard (`-ENODEV`): there the side file alone carries cells between two Sheets.
+- **The kit's texts without a background** (`zt_text`, bg -1) got a box of pen 0 on the chipset, in every program: a
+  server of pens draws no text without a box. The kit now remembers its last fills and gives the pen that lies there.
+
+### 14.3 The document, `FORM ZSHT` version 1 (frozen: docs/frozen-interfaces.md)
+
+Big-endian. `HEAD`: u16 version, u16 number of sheets, u8 the decimal sign (`.` or `,`), u8 0. `FMTS`: the format codes
+after the 12 built in, each u8 length and bytes. `STYL`: 12 bytes a style from number 1: u16 format, u8 alignment (0
+by kind, 1 left, 2 middle, 3 right), u8 flags (1 bold, 2 italic, 4 underlined, 16 32 64 128 a line above, below, left,
+right), u32 text colour, u32 ground (0x01RRGGBB, 0 the theme's). Then for each sheet: `SHET`: u8 length and name,
+eight u32 (cursor row and column, the area's other corner, first row and column shown, rows and columns kept in view);
+`COLW`: pairs of u16 column and u16 width in 1/8 digits; `CELS`: runs down the columns: u16 column, u32 row, u16 count,
+then each cell: u16 style, u8 kind (`VT_*`, 0x40 negative, 0x80 a formula follows), the value (a number: u64 and s16
+power of ten; a text: u16 length and UTF-8; yes/no and errors: u8), and a formula's u16 length and byte code. The
+values are kept, so a document shows without computing; TODAY, NOW and RAND are computed at open.
+
+### 14.4 Sizes (this build, 68k code; the budget of section 7 in brackets)
+
+| | Bytes |
+|---|---|
+| `zenith-sheet` on disk | 138,492 (120-150 KB), of it the engine (compiler, machine, functions, recalculation, decimals) 53,700 (35 KB), sheets, formats and files 27,700 (15 + 3 KB), the window 25,500 |
+| in memory | 189 KB with its data (180 KB) |
+| the PDF part | 26,680 on disk, loaded only while it writes |
+| libzt.1 | 113,904 to 126,980 bytes of image: `zt_sheet` 12,700 (6 KB) and the kit's fills remembered, paid once a session |
+| zenith-calc | 30,432 to 33,108 on disk |
+| a filled cell | 18 bytes and its text; a formula 26 and its code (7 a reference, 13 an area), and 4 for each tile it reads |
+
+The engine is over its budget by the 110 functions (22 KB); the grid by what it does itself (frozen panes, dragged
+widths, editing in place). Both are named for the next look at size.
+
+### 14.5 Speed (*measured* in FS-UAE, an emulator's figures; no real 68030 exists here)
+
+A 68030 at 50 MHz is FS-UAE's cycle-exact one with `uae_cpu_multiplier=14` (4 is the A1200's 14 MHz; a multiplier of
+7 ran 1.8 times as fast as it, 14 3.65 times). `OFF_PART=speed` with `OFF_CONF` and `ZENIX_FSUAE_SET` runs it.
+
+| | 68EC020, 14 MHz | 68030, 50 MHz | Target |
+|---|---|---|---|
+| 1,000 formulas `=A1*B1+C1`, all computed | 293 ms | 80 ms | 100 ms: met |
+| 1,000 sums `=SUM(A2:C2,D1)`, each reading the last | 423 ms | 115 ms | 100 ms: missed by 15 |
+| one cell changed, one formula reads it | 0.4 ms | 0.12 ms | |
+| a key typed into a cell, to the screen (median) | 61 ms | 17 ms | 20 ms: met; the slowest tenth 26 ms (the first letter, which opens the cell) |
+| the cursor moved a cell | 113 ms | 26 ms | a frame: missed by 6 |
+| a document of 4,000 cells opened | 2.9 s | 0.9 s | 10,000 in 1 s: about twice that |
+
+The first run took 681 and 965 ms at 14 MHz; what helped: no look before the run (one look at a cell instead of
+two), a sum's own loop down the columns, the usual addition without the general one, a table instead of a
+multiplication for a cell's place. A row scrolled takes 0.6 s at 14 MHz on the tests' pretend card, whose copy the
+processor makes; a real card's or the chipset's blitter does it (not measured).
+
+### 14.6 Tests
+
+`tools/office-host-test.sh` on the PC (AddressSanitizer, UBSan): the decimals against Python's; 248 formulas compiled,
+their text got back, 239 of them with LibreOffice's values (it computes the same sheet, headless) and 9 with Excel's where
+LibreOffice differs; undo, rows and columns, moves, sheets, sorting; loops; a chain of 20,000 formulas each waiting for
+the next; documents saved, read, cut short everywhere and damaged; CSV; random formulas and random byte codes; the PDFs
+read by poppler and Ghostscript; yxml. `tools/office-test.sh` in FS-UAE: a card in Daylight, a screen of 640 x 256,
+zdesk with 8 and 16 colours. `tools/host/zpart-test.sh`: the loader. Never run on a real Amiga.
+
+**A compiler trap found** (m68k-elf-gcc 16.1.0): `r[k] < 0 || r[k] >= 0x100000` on an `int` in memory became
+`cmpi.w #16,(a0)+`: the upper half compared, the pointer moved by 2 instead of 4, and the next element read from the
+wrong place. `=SUM(A1:C1)` filled down became `=SUM(A2:C65537)` on the 68k only, while every test on the PC passed.
+Written with the value in a register it is right. The other programs of this build were searched for the pattern: one more place, right as it is (fatd compares 16-bit characters).
+The 68k objects were then run through all the host tests in a processor simulator (Musashi, outside the repository): passed.
+
+### 14.7 Not built yet, and what comes next
+
+From step 1: charts, filters, replace, merged cells, wrapped text, names for areas, conditional colours, borders and
+colours in the menus (the document and the drawing have them), autosave, a print area and page setup, the function
+parts. Then 1b, the ODS and XLSX parts (the zip reader and writer are zenith-archive's, the XML reader is in).

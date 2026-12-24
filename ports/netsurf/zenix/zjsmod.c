@@ -24,7 +24,7 @@
 #include "html/html.h"
 #include "netsurf/browser_window.h"
 #include "zjsmod.h"
-#include "zpart.h"
+#include "../../../display/lib/zpart.h"
 #include "zweb.h"
 #include "zt.h"
 

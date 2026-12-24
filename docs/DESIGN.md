@@ -528,7 +528,7 @@ acknowledgements up to 25 a second with a half-resolution mode, a seal of the li
 shared token (everything but the pixels and sound by default), the clipboard both ways and every key passed. Still
 protocol version 1: new messages for a viewer that says it knows them. The design: [d124-remote-full.md](d124-remote-full.md).
 
-## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved as a direction 2026-12-18; design note revision 1, 2026-12-23, branch office-design; proposed, nothing built)
+## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved 2026-12-18 and 2026-12-23; the foundations and Sheet's first version built 2026-12-24, branch office-found)
 Four Zenith programs (Sheet, Budget, Base, Write) made of ZT's classes, on Zenith and zdesk alike, sharing one core
 compiled into each (exact decimal numbers from zenith-calc, a formula engine of byte code with recalculation of only
 what changed, IFF document files, PDF out with embedded font subsets) and optional ZPT1 parts loaded on demand (ODS,

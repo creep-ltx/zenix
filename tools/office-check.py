@@ -8,6 +8,7 @@
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -15,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keycodes  # noqa: E402
 
 CTRL, SHIFT, ALT = 0x63, 0x60, 0x64
-UP, DOWN, RIGHT, LEFT, ESC, F2, F9, RET, DEL, TAB = 0x4C, 0x4D, 0x4E, 0x4F, 0x45, 0x51, 0x58, 0x44, 0x46, 0x42
+UP, DOWN, RIGHT, LEFT, ESC, F2, F5, F9, RET, DEL, TAB = 0x4C, 0x4D, 0x4E, 0x4F, 0x45, 0x51, 0x54, 0x58, 0x44, 0x46, 0x42
 fails = passes = 0
 
 
@@ -160,7 +161,7 @@ def script(part):
         s += key(DOWN) * 3 + key(RIGHT) + key(DOWN, SHIFT) * 5 + key(RIGHT, SHIFT) * 2 + ["sleep 100"]
         s += dump("rtg-chosen", w, h)
         s += key(LEFT) + key(RIGHT) + typ("30000\n") + key(DOWN) * 12 + key(RIGHT) * 9 + dump("rtg-scrolled", w, h)
-        s += ctrl("s", 400) + ctrl("w", 800)
+        s += ctrl("s", 400) + ctrl("p", 500) + key(RET, pause=3000) + ["sleep 1000"] + ctrl("w", 800)
         for d in ("mul", "chain"):
             s += [run + " /root/zo/%s.zsheet" % d, "sleep 3500"]
             s += key(F9, pause=800) + key(F9, pause=800) + typ("55\n") + key(DOWN) * 25 + key(DOWN, ALT) * 3
@@ -174,7 +175,10 @@ def script(part):
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-sheet -v /root/zo/budget2.zsheet", "sleep 3000"] + dump("small-budget", w, h)
-        s += key(DOWN) * 14 + dump("small-scrolled", w, h) + ctrl("w", 500)
+        s += key(DOWN) * 14 + dump("small-scrolled", w, h)
+        s += ctrl("f") + typ("electr\n") + key(DOWN, 0x63) + ctrl("f") + typ("food\n") + key(RIGHT) * 4      # E6, in the block of rows
+        s += key(0x21, ALT) + dump("small-sorted", w, h) + key(F5) + typ("B4:B6\n") + ctrl("c") + ctrl("z")
+        s += key(LEFT) + ctrl("w", 500)
     else:
         s = []
 
@@ -236,12 +240,20 @@ def run_check(out, serial, parts):
             m = [int(re.search(r"in (\d+) us", x).group(1)) for x in say if x.startswith("computed all 1000")]
             check(len(m) >= 4, "rtg: 1000 formulas computed (%s)" % ", ".join("%.0f ms" % (v / 1000) for v in m))
             break
+        check(any(re.match(r"pdf budget.pdf in \d+ ms", x) for x in say), "rtg: a PDF made, by the part loaded for it")
+        if shutil.which("pdftotext"):
+            r = subprocess.run(["pdftotext", "-layout", out + "/budget.pdf", "-"], capture_output=True, text=True)
+            check("Household budget 2026" in r.stdout and "41,955.10" in r.stdout and not r.stderr, "rtg: poppler reads the Amiga's PDF %s" % r.stderr[:100])
         c = open(out + "/bank.csv", "rb").read().decode("utf-8", "replace") if os.path.exists(out + "/bank.csv") else ""
         check(c.replace("\r", "").split("\n")[-2:-1] == [";Summa;19787,5"] and "Lön;28450" in c, "rtg: a bank's CSV read, summed, saved %r" % c[-60:])
         p = pixels(out, "rtg-budget", 800, 600)
         check(p is not None and len({p[i] for i in range(135 * 800 + 76, 135 * 800 + 700)}) >= 2, "rtg: the grid is drawn")
     if "small" in parts:
         check(pixels(out, "small-budget", 640, 256) is not None, "small: a picture at 640 x 256")
+        check(has("found A7") and has("found A6"), "small: a text found, with and without capitals")
+        check(has("bar Undone: Sort up"), "small: the block sorted by the cursor's column, and undone")
+        i = say.index("found A6") if "found A6" in say else len(say)
+        check("bar Copied" in say[i:], "small: an area gone to by its name, copied")
     if "chip" in parts:
         check(sum("A1 '99.5' shows '99.5'" in x for x in say) >= 2 and sum("A2 '=B4*2' shows '56900'" in x for x in say) >= 2, "chip: a cell typed under zdesk at 8 and 16 colours")
         for n in ("chip8", "chip16"):

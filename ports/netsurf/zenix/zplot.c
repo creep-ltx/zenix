@@ -30,7 +30,7 @@
 #include "zweb.h"
 #include "zfont.h"
 #include "zsym.h"
-#include "zpart.h"
+#include "../../../display/lib/zpart.h"
 #include "zttf.h"
 #include "zpath.h"
 #include "../../../display/ttf/ttf.h"

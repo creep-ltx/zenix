@@ -324,6 +324,12 @@ def part_edit():
            "move A1:A2 C5:C6", "edit A3", "edit B1", "edit B2", "show B2", "show A1", "set C5 10", "show B2", "undo", "undo", "edit B2", "show B2", "show A1",
            "move A1:A3 A2:A4", "edit A4", "show A4", "show A2"],
            ["=C5+C6", "=C5", "=SUM(C5:C6)", "3", "", "12", "typing", "move", "=SUM(A1:A2)", "3", "1", "=A2+A3", "3", "1"])
+    rows = ["set A1 Name", "set B1 Age", "set A2 bo", "set B2 30", "set C2 =B2*2", "set A3 Al", "set B3 4", "set C3 =B3*2", "set A4 cy", "set C4 =B4*2",
+            "set A5 di", "set B5 30", "set C5 =B5*2+$B$2", "set E9 1"]
+    expect("edit: rows sorted by a column, their formulas with them, equal ones in their order, the empty last", rows +
+           ["block B3", "sort A2:C5 B1", "show A2", "show A3", "show A4", "show A5", "edit C2", "show C4", "edit C4", "sortdown A2:C5 A1", "show A2", "show B5",
+            "undo", "undo", "show A2", "edit C5"],
+           ["A1:C5", "Al", "bo", "di", "cy", "=B2*2", "64", "=B4*2+$B$2", "di", "4", "sort", "sort", "bo", "=B5*2+$B$2"])
     expect("edit: several sheets", ["addsheet Data", "set 1!A1 5", "set A1 =Data!A1*2", "show A1", "set 1!A1 6", "show A1", "rename 1 My-data", "edit A1",
            "addsheet First 0", "edit 1!A1", "show 1!A1", "delsheet 2", "edit 1!A1", "show 1!A1", "undo", "show 1!A1", "undo", "undo", "undo", "show A1"],
            ["10", "12", "='My-data'!A1*2", "='My-data'!A1*2", "12", "=#REF!*2", "#REF!", "delsheet", "12", "addsheet", "rename", "typing", "10"])
@@ -394,7 +400,47 @@ def part_formulas():
         check(len(r) == 1 and ", 0 wrong" in r[0], "formulas: random texts and random codes: %s" % (r[:3],))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "formulas": part_formulas}
+def part_pdf():
+    f = T + "/t.pdf"
+    r = run("pdf", "", f, "display/ttf/go.ttf", "display/ttf/go-mono.ttf")
+    d = open(f, "rb").read()
+    check(r == ["3 pages, end 0"] and d[:5] == b"%PDF-", "pdf: three pages written, %d bytes with two fonts" % len(d))
+    xref = int(d[d.rindex(b"startxref") + 10:].split()[0])
+    rows = d[xref:].split(b"\n")
+    n = int(rows[1].split()[1])
+    bad = [i for i in range(1, n) if not d[int(rows[2 + i][:10]):].startswith(b"%d 0 obj" % i)]
+    check(rows[0] == b"xref" and not bad, "pdf: its table finds every one of %d objects" % (n - 1))
+    if shutil.which("pdftotext"):
+        t = subprocess.run(["pdftotext", "-layout", f, "-"], capture_output=True, text=True)
+        check(t.stdout.count("r\u00e4ksm\u00f6rg\u00e5s (\\)") == 3 and "-1234.50" in t.stdout and not t.stderr,
+              "pdf: poppler reads the text back %s" % t.stderr[:200])
+        t = subprocess.run(["pdffonts", f], capture_output=True, text=True)
+        check(t.stdout.count("CID TrueType") == 2 and t.stdout.count("yes yes yes") == 2 and not t.stderr, "pdf: both fonts embedded as subsets, with Unicode")
+    else:
+        print("SKIPPED poppler's reading: not installed")
+    lines = ["set A%d Row %d" % (i, i) for i in range(1, 121)] + ["set B%d =A%d&\"!\"" % (i, i) for i in range(1, 121)]
+    lines += ["set C1 'A long text that goes on over the empty cells at its right", "set D3 -1234.5", "look D3:D3 1 0 C00000 0 #,##0.00", "set M5 far away"]
+    session(lines + ["save " + T + "/p.zsheet"])
+    r = run("print", "", T + "/p.zsheet", T + "/p.pdf", "0")
+    check(r == ["print 0, 2 pages"], "pdf: a sheet of 120 rows and 13 columns fitted on two pages %s" % r)
+    if shutil.which("pdftotext"):
+        t = subprocess.run(["pdftotext", "-layout", T + "/p.pdf", "-"], capture_output=True, text=True).stdout
+        check("goes on over the empty cells" in t and "-1,234.50" in t and "far away" in t and "Row 120!" in t and bool(re.search("2 ?/ ?2", t)), "pdf: the sheet's texts are on its pages")
+    if shutil.which("gs"):
+        t = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", f], capture_output=True, text=True)
+        check(not t.returncode and not t.stderr and "rror" not in t.stdout, "pdf: Ghostscript draws it without a word %s" % (t.stdout + t.stderr)[:200])
+
+
+def part_xml():
+    f = T + "/t.xml"
+    open(f, "w").write('<?xml version="1.0"?>\n<!-- c --><a x="1 &lt; 2" y="&#229;"><b>t&amp;u<![CDATA[<raw>]]></b><c/></a>')
+    r = run("xml", "", f, "20000")
+    check(r == ['<a x=1 < 2y=\u00e5<b t&u<raw>><c >>', "whole"], "xml: yxml reads elements, attributes, entities and CDATA; 20000 damaged copies without harm %s" % r)
+    open(f, "w").write("<a>" * 400 + "</a>" * 400)
+    check(run("xml", "", f, "0")[-1] == "broken", "xml: 400 elements deep in a stack of 512 bytes: refused, not overrun")
+
+
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

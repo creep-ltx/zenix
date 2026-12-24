@@ -53,6 +53,14 @@ DESCRIPTION
     to its texts; a column's edge in the header is dragged too, a double
     click there fits it. Everything done can be undone, step by step.
 
+    Sort up and Sort down order the chosen rows, or the block of filled
+    cells around the cursor (its headings stay on top), by the cursor's
+    column; formulas go along with their rows. Find (Ctrl+F, F3 the next
+    one), Go to and Rename the sheet ask in the field above the cells.
+    PDF... writes the shown sheet as a PDF, how it is printed: A4, upright
+    or on its side, made smaller to fit its width (to 45 per cent, then
+    more pages beside each other).
+
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-sheet/keys, written with the built-in keys when it is
     missing; zenith-sheet -K prints them. Some of the built-in ones:
@@ -60,7 +68,8 @@ DESCRIPTION
     Alt+G to A1, Alt+E to the last cell, F5 go to a place, F6 the next
     sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
     the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
-    percent, Alt+D date, Ctrl+S save, Ctrl+W close.
+    percent, Alt+D date, Alt+S sort up, Ctrl+P a PDF, Ctrl+S save,
+    Ctrl+W close.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)
@@ -83,6 +92,7 @@ FILES
                     numbers in full, formulas and looks left out (said).
                     Read: , ; tab or | between the values, UTF-8 or
                     Latin-1; 007 and very long numbers stay texts
+    /usr/lib/zenith-office/pdf       the PDF writer, loaded when needed
     ~/.config/zenith-sheet/keys      the keys
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
                                      window W H (kept by the program)
@@ -96,10 +106,9 @@ NOTES
     arguments; a text 32767 bytes. When memory runs out the step that
     needed it stops and says so; what was there before stays.
 
-    Not there yet: charts, PDF, sorting and filtering, finding, merged
-    cells, more than one text line in a cell, names for areas, Excel's
-    and LibreOffice's files, the financial and statistical functions,
-    lists in { }. A sheet cannot be renamed from the window yet.
+    Not there yet: charts, filters, replacing, merged cells, more than
+    one text line in a cell, names for areas, Excel's and LibreOffice's
+    files, the financial and statistical functions, lists in { }.
 
     Functions that are not exact (roots, logarithms, SIN ...) are right to
     about 16 digits.

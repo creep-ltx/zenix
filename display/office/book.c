@@ -554,6 +554,28 @@ static int style_from(struct book *b, const struct book *src, int st)
     f = bk_mkstyle(b, &s);
     return f < 0 ? 0 : f;
 }
+static void unclone(struct cell *s, int n)
+{
+    for (int i = 0; i < n; i++) { val_free(&s[i].v); form_free(s[i].f); }
+    free(s);
+}
+/* the h x w cells of u, row by row, with texts and formulas of their own (malloc's; 0 and *err) */
+static struct cell *clone(struct book *b, const struct book *src, const struct area *u, int h, int w, int *err)
+{
+    struct cell *s = (long long)h * w < 0x7FFFFFF ? calloc((size_t)(h * w) + 1, sizeof *s) : 0;
+    *err = s ? 0 : -ENOMEM;
+    for (int i = 0; i < h && !*err; i++)
+        for (int j = 0; j < w && !*err; j++) {
+            const struct cell *k = bk_cell(src, u->sh, u->r0 + i, u->c0 + j);
+            struct cell *o = &s[i * w + j];
+            if (!k) continue;
+            o->style = (u16)style_from(b, src, k->style);
+            *err = val_dup(&o->v, &k->v);
+            if (k->f && !*err && !(o->f = form_new(k->f->code, k->f->len, 0))) *err = -ENOMEM;
+        }
+    if (*err && s) { unclone(s, h * w); s = 0; }
+    return s;
+}
 int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc)
 {
     u8 *code = scratch;
@@ -563,18 +585,9 @@ int bk_copy(struct book *b, const struct book *src, const struct area *from, int
     if (c + nc > FX_COLS) nc = FX_COLS - c;
     if (uh < 0) uh = 0;
     if (uw < 0) uw = 0;
-    struct cell *s = calloc((size_t)(uh * uw) + 1, sizeof *s);  /* the source first: the target may lie over it */
-    if (!s) return b->err = -ENOMEM;
     int err = 0;
-    for (int i = 0; i < uh && !err; i++)
-        for (int j = 0; j < uw && !err; j++) {
-            const struct cell *k = bk_cell(src, u.sh, u.r0 + i, u.c0 + j);
-            struct cell *o = &s[i * uw + j];
-            if (!k) continue;
-            o->style = (u16)style_from(b, src, k->style);
-            err = val_dup(&o->v, &k->v);
-            if (k->f && !err && !(o->f = form_new(k->f->code, k->f->len, 0))) err = -ENOMEM;
-        }
+    struct cell *s = clone(b, src, &u, uh, uw, &err);   /* the source first: the target may lie over it */
+    if (!s) return b->err = err;
     struct area to = { sh, r, c, r + nr - 1, c + nc - 1 }, tu = used(b, &to);
     for (int j = 0; j < nc && !err; j++)
         for (int i = 0; i < nr && !err; i++) {
@@ -593,9 +606,75 @@ int bk_copy(struct book *b, const struct book *src, const struct area *from, int
                 else err = bk_set(b, sh, r + i, c + j, &o->v, code, o->f->len, o->style);
             } else err = bk_set(b, sh, r + i, c + j, &o->v, 0, 0, o->style);
         }
-    for (int i = 0; i < uh * uw; i++) { val_free(&s[i].v); form_free(s[i].f); }
-    free(s);
+    unclone(s, uh * uw);
     return err ? (b->err = err) : 0;
+}
+/* the rows of an area by the values of column key: numbers, texts, yes/no, errors, the empty ones last; equal ones stay
+ * in their order. Its formulas go along as copies do */
+int bk_sort(struct book *b, const struct area *a, int key, int down)
+{
+    u8 *code = scratch;
+    struct area u = used(b, a);
+    int h = u.r1 - u.r0 + 1, w = u.c1 - u.c0 + 1, err;
+    if (h < 2 || w < 1 || key < u.c0 || key > u.c1) return 0;
+    struct cell *s = clone(b, b, &u, h, w, &err);
+    int *at = s ? malloc(2 * (size_t)h * sizeof *at) : 0, *to = at + h;
+    if (!at) { if (s) unclone(s, h * w); return b->err = -ENOMEM; }
+    for (int i = 0; i < h; i++) at[i] = i;
+    for (int n = 1; n < h; n *= 2) {    /* merged: runs of n, 2n ... (no recursion) */
+        for (int l = 0; l < h; l += 2 * n) {
+            int i = l, m = l + n < h ? l + n : h, j = m, e = l + 2 * n < h ? l + 2 * n : h;
+            for (int k = l; k < e; k++) {
+                int left = j >= e;
+                if (i < m && j < e) {
+                    const struct val *x = &s[at[i] * w + key - u.c0].v, *y = &s[at[j] * w + key - u.c0].v;
+                    if (x->t == VT_EMPTY || y->t == VT_EMPTY) left = y->t == VT_EMPTY;
+                    else { int c = fx_cmp(x, y); left = down ? c >= 0 : c <= 0; }
+                }
+                to[k] = left ? at[i++] : at[j++];
+            }
+        }
+        int *t = at;
+        at = to;
+        to = t;
+    }
+    for (int i = 0; i < h && !err; i++) {
+        if (at[i] == i) continue;
+        for (int j = 0; j < w && !err; j++) {
+            const struct cell *o = &s[at[i] * w + j], *k = bk_cell(b, u.sh, u.r0 + i, u.c0 + j);
+            if (!filled(o) && (!k || !filled(k))) continue;
+            if (o->f) {
+                memcpy(code, o->f->code, o->f->len);
+                fx_offset(code, o->f->len, i - at[i], 0);
+            }
+            err = bk_set(b, u.sh, u.r0 + i, u.c0 + j, &o->v, o->f ? code : 0, o->f ? o->f->len : 0, o->style);
+        }
+    }
+    free(at < to ? at : to);
+    unclone(s, h * w);
+    return err;
+}
+/* the block of filled cells around a cell: until an empty row and an empty column on every side */
+void bk_block(const struct book *b, int sh, int r, int c, struct area *a)
+{
+    int rows, cols, more = 1;
+    bk_extent(b, sh, &rows, &cols);
+    *a = (struct area){ sh, r, c, r, c };
+    while (more) {
+        more = 0;
+        for (int side = 0; side < 4; side++) {
+            int x = side == 0 ? a->r0 - 1 : side == 1 ? a->r1 + 1 : side == 2 ? a->c0 - 1 : a->c1 + 1, any = 0;
+            if (x < 0 || x >= (side < 2 ? rows : cols)) continue;
+            int from = side < 2 ? a->c0 - 1 : a->r0 - 1, to = side < 2 ? a->c1 + 1 : a->r1 + 1;
+            for (int i = from < 0 ? 0 : from; i <= to && !any; i++) {
+                const struct cell *k = side < 2 ? bk_cell(b, sh, x, i) : bk_cell(b, sh, i, x);
+                any = k && k->v.t != VT_EMPTY;
+            }
+            if (!any) continue;
+            more = 1;
+            if (side == 0) a->r0--; else if (side == 1) a->r1++; else if (side == 2) a->c0--; else a->c1++;
+        }
+    }
 }
 int bk_move(struct book *b, const struct area *from, int sh, int r, int c)
 {
@@ -759,6 +838,23 @@ int bk_shown(const struct book *b, const struct cell *c, char *o, int cap, unsig
 {
     if (!c) { o[0] = 0; if (colour) *colour = 0; return 0; }
     return nf_format(b->fmt[b->style[c->style].fmt], &c->v, b->point, o, cap, colour);
+}
+int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int room, char *t, int cap, unsigned *colour)
+{
+    int f = b->style[k->style].flags, n = bk_shown(b, k, t, cap, colour);
+    if (k->v.t != VT_NUM || tw(ctx, f, t, n) <= room) return n;
+    if (b->style[k->style].fmt == FMT_GENERAL)
+        for (int d = 9; d > 0; d--) {
+            n = dec_text(&k->v.d, d, b->point, t);
+            if (tw(ctx, f, t, n) <= room) {
+                if (k->v.d.e >= 0 || d > 2) return n;
+                break;
+            }
+        }
+    int hw = tw(ctx, f, "#", 1);
+    for (n = 0; n < cap - 1 && (n + 1) * hw <= room; n++) t[n] = '#';
+    t[n] = 0;
+    return n;
 }
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap)
 {

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-web's part loader on the PC (DESIGN D120, docs/d120-js-module.md 3.1): ports/netsurf/zenix/zpart.c built
+/* zenith-web's part loader on the PC (DESIGN D120, docs/d120-js-module.md 3.1): display/lib/zpart.c built
  * natively against ZPT1 files written here: a good part (its own and the program's relocations, a BSS, relocations
  * past one 4 KB read), the wrong hash, a damaged header, a bad relocation, a truncated file, a file over the limit,
  * and zpart_mem's figure. usage: zpart-test DIR */
@@ -9,8 +9,8 @@
 #include <string.h>
 #include "zpart.h"
 
-int zweb_verbose;
-void zweb_log(const char *fmt, ...) { (void)fmt; }
+static int told;
+static void tell(const char *path, void *at, unsigned long mem, unsigned long entry) { told += path && at && mem > entry; }
 
 static int fails, checks;
 static void check(int ok, const char *what)
@@ -97,6 +97,16 @@ int main(int argc, char **argv)
     if (e) free(e - 4);
     snprintf(p, sizeof p, "%s/none", argv[1]);
     check(!zpart_load(p, &imp, &why) && why && strstr(why, "cannot be read"), "a missing file said");
+    zpart_log = tell;
+    for (int i = 0; i < 20; i++) {      /* (D127) loaded and unloaded: ASan sees a leak or a use after */
+        write_part(p, 1000, 10, 9, (uint32_t)th, 40, 0, 0);
+        e = zpart_load(p, &imp, &why);
+        if (!e || e[0] != e[0]) break;
+        zpart_unload(e);
+        zpart_unload(e);                /* (a second time: nothing) */
+    }
+    zpart_unload(&told);
+    check(told == 20, "20 loads told and given back");
     printf("zpart-test: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

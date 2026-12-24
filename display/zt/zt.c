@@ -103,11 +103,12 @@ static void under_add(int win, int x, int y, int w, int h, int pen)
     under[n].x0 = (short)x, under[n].y0 = (short)y, under[n].x1 = (short)(x + w), under[n].y1 = (short)(y + h);
     nunder = n + 1;
 }
-static int under_pen(int win, int x, int y)
+static int under_pen(int win, int x, int y, int h)      /* (its top line, else its middle: a text may stand half outside) */
 {
-    for (int i = nunder - 1; i >= 0; i--)
-        if (under[i].win == win && x >= under[i].x0 && x < under[i].x1 && y >= under[i].y0 && y < under[i].y1)
-            return under[i].pen;
+    for (int k = 1; k <= h / 2; k += h / 2 - 1)
+        for (int i = nunder - 1; i >= 0; i--)
+            if (under[i].win == win && x >= under[i].x0 && x < under[i].x1 && y + k >= under[i].y0 && y + k < under[i].y1)
+                return under[i].pen;
     return pen_of(zt_th.col[ZC_WINDOW]);
 }
 void zt_fill(int win, int x, int y, int w, int h, unsigned rgb)
@@ -147,7 +148,7 @@ void zt_text(int win, int f, int x, int y, unsigned fg, int bg, const char *s, i
     if (zt_rgb)
         dpy_rtext(win, &zt_font[f], x, y, fg | 0xFF000000u, bg < 0 ? 0 : (unsigned)bg | 0xFF000000u, 0, s, n);
     else
-        dpy_textf(win, &zt_font[f], x, y, pen_of(fg), bg < 0 ? under_pen(win, x + 1, y + zt_font[f].height / 2) : pen_of((unsigned)bg), 0, s, n);
+        dpy_textf(win, &zt_font[f], x, y, pen_of(fg), bg < 0 ? under_pen(win, x + 1, y, zt_font[f].height < 6 ? 6 : zt_font[f].height) : pen_of((unsigned)bg), 0, s, n);
 }
 /* a part missing from the theme (or a server without pictures): its colours, a fill and a 1-pixel edge */
 static const unsigned char flat0[ZP_N][2] = {

@@ -459,6 +459,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                     ("f", 0o644, "display/zcal/calendar.app", "/usr/share/zenith/apps/calendar.app")],
                 # DESIGN D127: Zenith Office's spreadsheet and its launcher entry
                 "zenith-sheet": [("f", 0o755, "build:zenith-sheet.zx", "/bin/zenith-sheet"),
+                                 ("d", 0o755, None, "/usr/lib/zenith-office"),
+                                 ("f", 0o644, "build:zenith-office-pdf", "/usr/lib/zenith-office/pdf"),   # (the PDF writer, loaded on demand)
                                  ("f", 0o644, "display/office/sheet.app", "/usr/share/zenith/apps/sheet.app")],
                 # DESIGN D78: Zenith Player and its launcher entry (zenith-files opens sound and .zmv files with it)
                 "zenith-player": [("f", 0o755, "build:zenith-player.zx", "/bin/zenith-player"),

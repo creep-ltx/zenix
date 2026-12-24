@@ -69,3 +69,17 @@ static inline int dir_list(const char *p, char ***out)
     *out = v;
     return n;
 }
+/* D127 (display/office/print.c) */
+static inline char *zslurp(const char *p, u32 max, u32 *len)
+{
+    int fd = open(p, O_RDONLY);
+    struct stat st;
+    char *b = 0;
+    if (fd < 0) { zerrno = errno; return 0; }
+    if (!fstat(fd, &st) && (u32)st.st_size <= max && (b = (char *)malloc((size_t)st.st_size + 1))) {
+        *len = (u32)read(fd, b, (size_t)st.st_size);
+        b[*len] = 0;
+    }
+    close(fd);
+    return b;
+}

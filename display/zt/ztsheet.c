@@ -271,10 +271,12 @@ static void bars(struct zt_w *w, const struct geo *g)
     }
     if (seen(x, g->y1, g->x1 - x, sb)) {
         clip(id, x, g->y1, g->x1, g->y1 + sb);
-        zt_fill(id, x, g->y1, g->x1 - x, sb, bg);
-        zt_part(id, ZP_TRACK, x, g->y1, g->x1 - x, sb);
+        zt_fill(id, x, g->y1, g->x1 - x, sb, T.col[ZC_WINDOW]);
         n = thumb(g->x1 - x, cols_in(w, g), hall(w, g), s->left - s->fc, &at);
-        zt_part(id, drag == DR_HBAR ? ZP_THUMB_H : ZP_THUMB, x + at, g->y1, n, sb);
+        unsigned c = mix(T.col[ZC_BORDER], T.col[ZC_DIM], drag == DR_HBAR ? 160 : 50);  /* (the themes' thumbs stand upright: drawn) */
+        int in = sb > 8;
+        zt_fill(id, x + at + 1, g->y1 + in, n - 2, sb - 2 * in, c);
+        zt_fill(id, x + at, g->y1 + in + 1, n, sb - 2 * in - 2, c);
     }
     if (seen(g->x1, g->y1, sb, sb)) {
         clip(id, g->x1, g->y1, g->x1 + sb, g->y1 + sb);

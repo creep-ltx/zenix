@@ -192,6 +192,8 @@ int bk_colw(struct book *b, int sh, int c, int w);
 /* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
 int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc);
 int bk_move(struct book *b, const struct area *from, int sh, int r, int c);      /* who read them reads them there */
+int bk_sort(struct book *b, const struct area *a, int key, int down);   /* its rows, by the column key */
+void bk_block(const struct book *b, int sh, int r, int c, struct area *a);     /* the filled cells around one */
 int bk_rename(struct book *b, int sh, const char *name);
 const char *bk_undo(struct book *b);    /* -> what was undone (0: nothing left) */
 const char *bk_redo(struct book *b);
@@ -204,6 +206,10 @@ void bk_reindex(struct book *b);        /* who reads what, made again */
 /* a cell as text: as shown (its format, at most `digits` digits when general), as edited (=formula; 15-18 digits) */
 int bk_shown(const struct book *b, const struct cell *c, char *o, int cap, unsigned *colour);
 #define BK_EDITMAX (FX_STR + 16)        /* room for any cell's text to edit */
+/* a value's text no wider than room, by tw's measure: the general format gives digits away, what cannot be cut is ### */
+typedef int (*bk_tw)(void *ctx, int flags, const char *s, int n);       /* a text's width in a style's flags (ST_BOLD) */
+int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int room, char *t, int cap, unsigned *colour);
+#define BK_COLW 88                      /* a column's width when none is set, in 1/8 of a digit: a date fits */
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
 int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
 int bk_mkfmt(struct book *b, const char *code);

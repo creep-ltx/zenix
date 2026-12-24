@@ -394,7 +394,7 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
 #include "zt.h"
 
 #define SVGPART "/lib/zenith-web/svg"
-#include "zpart.h"
+#include "../../../display/lib/zpart.h"
 extern const unsigned long zsvgimp_n, zsvgimp_hash;
 extern char *const zsvgimp_tab[];
 static const content_handler *svg_real;

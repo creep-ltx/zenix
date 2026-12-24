@@ -79,6 +79,7 @@
 #include "html/private.h"
 #include "desktop/browser_private.h"    /* (a tab's JavaScript heap: bw->jsheap, read only: zjsmod.c's record) */
 #include "zweb.h"
+#include "../../../display/lib/zpart.h"
 #include "zpool.h"
 #include "zslim.h"
 
@@ -1665,8 +1666,13 @@ static void low_memory(void)
                      : "Memory ran low: the caches were emptied. This page may lack parts (styles or pictures).");
 }
 
+static void part_log(const char *path, void *at, unsigned long mem, unsigned long entry)
+{
+    zweb_log("part %s loaded at %p (%lu bytes: code at +%lu)", path, at, mem, entry);
+}
 int main(int argc, char **argv)
 {
+    zpart_log = part_log;
     zopt(argc, argv, USAGE);
     int i = 1, handed = 0, show = 1, ax = -1, ay = -1, norender = 0;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
