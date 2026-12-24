@@ -12,6 +12,16 @@
  * WORDSYNC in ADKCON starts the DMA at the first sync word; one revolution (plus some) is read and decoded in
  * memory. A write re-encodes the whole track from the cache. Polling only (the disk-block interrupt flag is
  * read, never enabled), one operation at a time. Motors go off 3 seconds after the last use (fd_tick).
+ *
+ * The long waits sleep (audit 2026-12-24 DRV-05; until then every wait was a busy loop inside the system call, and
+ * the kernel is never preempted: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else
+ * running): the motor's spin-up and a track's DMA are waited for a tick at a time with the caller asleep (fd_nap),
+ * so other programs run meanwhile; a write sleeps until 30 ms before its known end and polls from there (the write
+ * gate must close within milliseconds of the last word). Short, exact waits stay busy: a step's 3 ms, the 15 ms
+ * settle, the side line's 1.5 ms; a long seek naps at every eighth step. The index pulse's time is credited to the
+ * random pool only when it was seen in a busy poll (a tick's poll has the tick's time, not the motor's). The caller
+ * may be ended while it sleeps here (a server killed twice): fd_exit, from proc_exit, then stops the DMA and
+ * forgets the cached track and the head's place.
  */
 #include "kernel.h"
 #include "hw.h"
@@ -86,6 +96,22 @@ static void wait_us(u32 us)
 }
 static void wait_ms(u32 ms) { wait_us(ms * 1000); }
 
+/* DRV-05: the caller asleep until the next tick while others run, again until at least MS milliseconds have passed
+ * (a signal may end a sleep early); busy for that long where it cannot sleep (the idle process: the boot) */
+static int fd_pid;                      /* who is inside fd_info or fd_rw (it may sleep there; fd_exit) */
+static void fd_nap(u32 ms)
+{
+    u32 t0 = now(), need = ms * (eclock_hz / 1000);
+    do {
+        if (current->pid == 0 || current->exiting)
+            wait_ms(ms ? ms : 1);
+        else {
+            sleep_until(ticks + 1);
+            schedule();
+        }
+    } while ((u32)(now() - t0) < need);
+}
+
 /* the CIA-B port B value: motor, select, side, direction, step */
 static u8 pb(int d, int sel, int motor, int side, int dir_in, int step)
 {
@@ -116,8 +142,12 @@ static void spin_up(int d)
         set_motor(d, 1);
         CIAB_PRB = pb(d, 1, 1, 0, 0, 0);
         u32 t0 = now();
-        while ((CIAA_PRA & A_RDY) && (u32)(now() - t0) < eclock_hz * 8 / 10)   /* ready, or 800 ms */
-            ;
+        while ((CIAA_PRA & A_RDY) && (u32)(now() - t0) < eclock_hz * 8 / 10) { /* ready, or 800 ms */
+            CIAB_PRB = 0xFF;            /* (asleep with no drive selected) */
+            fd_nap(0);
+            CIAB_PRB = pb(d, 1, 1, 0, 0, 0);
+            wait_us(20);
+        }
         CIAB_PRB = 0xFF;
     }
 }
@@ -147,8 +177,11 @@ static int recalibrate(int d)
         wait_ms(18);
     } else if (lastdir == 2)
         wait_ms(18);
-    for (int n = 0; (CIAA_PRA & A_TK0) && n < 100; n++)
+    for (int n = 0; (CIAA_PRA & A_TK0) && n < 100; n++) {
         step(d, 0, 0, CAL_STEP_MS);
+        if ((n & 7) == 7)
+            fd_nap(0);                  /* (DRV-05: a long way: the others' turn every eighth step) */
+    }
     if (CIAA_PRA & A_TK0)
         return -1;
     drv[d].cyl = 0;
@@ -169,9 +202,11 @@ static int seek(int d, int cyl, int side)
         int inward = cyl > drv[d].cyl;
         if (lastdir != inward + 1)
             wait_ms(18);                                /* a reversal needs a longer pause */
-        while (drv[d].cyl != cyl) {
+        for (int n = 1; drv[d].cyl != cyl; n++) {
             step(d, side, inward, STEP_MS);
             drv[d].cyl += inward ? 1 : -1;
+            if (!(n & 7))
+                fd_nap(0);              /* (DRV-05) */
         }
         wait_ms(15);                                    /* settle */
     }
@@ -262,7 +297,10 @@ int fd_info(u32 d)
 {
     if (d > 3)
         return 0;
+    if (busy)
+        return 0;                       /* (DRV-05: an operation asleep in another process: not ours to disturb) */
     busy = 1;
+    fd_pid = current->pid;
     int r = 0;
     if (probe((int)d)) {
         if (cdrive == (int)d)
@@ -297,10 +335,18 @@ static int dma(int write, int words, int cyl)
     DSKLEN = len;
     DSKLEN = len;                                       /* the second write starts the DMA */
     u32 t0 = now(), limit = eclock_hz / 1000 * ((write ? 20u : 300u) + (u32)words * 32u * 11u / 10000u);
+    /* DRV-05: asleep while the DMA runs. A read until the block is done (found up to a tick late: it has stopped by
+     * itself). A write until 30 ms before its end (the words at 32 us each: the DMA starts at once), then polled:
+     * the write gate is closed WRITE_TAIL_MS after the last word, never a tick late */
+    u32 wms = (u32)words * 32u / 1000u;                 /* a write's length in ms */
+    u32 nap_until = !write ? 0xFFFFFFFFu : wms > 30 ? (wms - 30) * (eclock_hz / 1000) : 0;
     (void)CIAB(CIA_ICR);                                /* an index pulse from before: not this wait's */
     while (!(INTREQR & INTF_DSKBLK)) {
+        int napped = (u32)(now() - t0) + eclock_hz / 50 < nap_until;    /* (20 ms of room: a nap is at most a tick) */
+        if (napped)
+            fd_nap(0);
         if (CIAB(CIA_ICR) & 0x10)                       /* FLG: the index pulse (CIA-B interrupts are never enabled, */
-            rnd_event(RND_CR_FLOPPY);                   /* its flags are free): when it came is the motor's jitter */
+            rnd_event(napped ? 0 : RND_CR_FLOPPY);      /* its flags are free): when it came is the motor's jitter */
         if ((u32)(now() - t0) > limit) {
             DSKLEN = 0x4000;
             return -1;
@@ -396,9 +442,10 @@ int fd_rw(u32 d, u32 lba, u32 count, void *buf, int write)
         raw = mem_alloc(RAW_BUF_WORDS * 2, MEM_CHIP, 0);
     if (!cache && (cache = kmalloc(2 * 11 * 512)))
         keep = cache + 11 * 512;
-    if (!raw || !cache)
+    if (!raw || !cache || busy)         /* (busy: an operation asleep in another process, DRV-05) */
         return -1;
     busy = 1;
+    fd_pid = current->pid;
     int rc = -1;
     if (!probe((int)d) || drv[d].changed)
         goto out;
@@ -437,6 +484,21 @@ out:
     drv[d].last_use = ticks;
     busy = 0;
     return rc;
+}
+
+/* proc_exit (DRV-05): p ended inside a floppy operation (a server killed twice, a fault): the DMA stopped, the drive
+ * let go, nothing cached or known about the head kept */
+void fd_exit(const struct proc *p)
+{
+    if (!busy || fd_pid != p->pid)
+        return;
+    DSKLEN = 0x4000;
+    deselect();
+    cdrive = -1;
+    for (int d = 0; d < 4; d++)
+        drv[d].cyl = -1;
+    busy = 0;
+    kprintf("floppy: pid %d ended inside a disk operation: stopped\n", p->pid);
 }
 
 /* from the 100 Hz tick: motors off after the idle time */

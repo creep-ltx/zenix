@@ -261,7 +261,7 @@ serial    6800   6510
 mem       6150    252
 ide       5050    560
 emmc      5350    640
-floppy    4900    160
+floppy    5000    160
 input      600     32
 audio      620     32
 a3000     2400    100

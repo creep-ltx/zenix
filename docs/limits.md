@@ -154,7 +154,11 @@ pointers.
   Amiga USB card; not yet run on a real PiStorm (docs/d46-usb.md 6.2).
 - Sound (D40): two sound streams or one module at a time (the channels are allocated, not mixed); a server's queue of
   16 frames, a bank of at most 1 MB; a module's tick within about 5 ms of its time; floppy activity can starve the
-  server (docs/d40-sound.md section 6).
+  server (docs/d40-sound.md section 6) for the floppy's short busy waits: a step's 3 ms, the 15 ms settle, a write's
+  last 30 ms, at most about 30 ms in one piece. (Until the audit of 2026-12-24, DRV-05, every floppy wait was a busy
+  loop in the kernel: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else running. Now the
+  motor's start and a track's transfer are slept through a tick at a time; a long seek gives the others a turn at
+  every eighth step. Verified in FS-UAE: `tools/floppy-test.sh`; writes on a real drive still to be checked.)
 - A graphical programs API, a mouse pointer (the mouse is only read, `input`; untested), a
   network card (the network runs over the loopback and SLIP; drivers from D19 step 7), DHCP (step 6), USB, RTG. The floppy driver is experimental: DD disks only (an HD drive or disk is not recognised), no drive-type
   ID, never run on a real drive or a Gotek.
@@ -444,8 +448,9 @@ pointers.
   at the next start); a sample ring of 32 entries (a full one drops
   samples, which then earn nothing); the generator takes a new key from the pool at most once a minute once seeded.
   The seed file is written at every start, at the pool's first seeding and by `reboot`, not at the reset warning
-  (the kernel syncs there, it does not write files). The floppy's index pulse is credited only while the driver waits
-  for a track (it polls). The sources' real behaviour on the A1200 and the RNG200 are not yet verified there.
+  (the kernel syncs there, it does not write files). The floppy's index pulse is credited only when the driver saw it in a busy
+  poll (the last 30 ms of a write since the audit of 2026-12-24: a read's wait sleeps a tick at a time, and a pulse
+  found at a tick has the tick's time, so it is mixed in for nothing). The sources' real behaviour on the A1200 and the RNG200 are not yet verified there.
 - Timer tick 100 Hz to within the E-clock's resolution (latch 7093 on PAL, 709,379 Hz: 99.997 Hz; 7158 on NTSC,
   715,909 Hz: 100.001 Hz); the high-resolution clock (`SYS_hrtime`) is CIA-B's two timers chained, an E-clock count
   that wraps after about 1.7 hours (`bench` converts it with the PAL rate).

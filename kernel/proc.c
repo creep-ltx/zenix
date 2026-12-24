@@ -1355,6 +1355,7 @@ void proc_exit(int code)
         dbg_exit(p, code);              /* D54 13-14: as a debugger and as a debugged process */
     mmu_forget(p);                      /* D41: its view never applied again (before seg_put drops its code) */
     drv_exit(p);                        /* D19 2.4: a device it claimed is stopped before anything of it is freed */
+    fd_exit(p);                         /* DRV-05: a floppy operation it slept in */
     gcon_proc_exit(p->pid);             /* D38: a console it grabbed is given back (its chip RAM goes with it) */
     card_grab_end(p->pid);              /* D65: a card picture it made without a grab (pidisplay test) is undone */
     seg_put(p->seg);                    /* D13: after exc_c's crash check; the last user frees the code */
