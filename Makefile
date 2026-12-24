@@ -56,7 +56,7 @@ FPU     ?=
 UFLOAT  := $(if $(FPU),-m68881 -fexcess-precision=standard -fno-jump-tables -frecord-gcc-switches,-msoft-float)
 # The switches above are compiler options, which make does not see change. tools/swcheck.py keeps them in
 # $(BUILD)/.switches: when DIWV, GFXDEPTH, CARDTEST, DIAG or UDIAG differ from the directory's, the objects that can
-# see the changed macro are deleted and so rebuilt (a test seeds its directory from the shared build and rebuilds a
+# see the changed macro are made old and so rebuilt (a test seeds its directory from the shared build and rebuilds a
 # handful); ZVNUM, ZVSTR, FPU and RELEASE are refused there: a build directory of its own.
 ifeq ($(filter clean,$(MAKECMDGOALS)),)
 SWERR := $(shell python3 tools/swcheck.py '$(BUILD)' 'DIWV=$(DIWV)' 'GFXDEPTH=$(GFXDEPTH)' 'CARDTEST=$(CARDTEST)' 'DIAG=$(DIAG)' 'UDIAG=$(UDIAG)' 'ZVNUM=$(ZVNUM)' 'ZVSTR=$(ZVSTR)' 'FPU=$(FPU)' 'RELEASE=$(RELEASE)')

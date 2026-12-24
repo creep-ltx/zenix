@@ -9,7 +9,7 @@
 #    read by 2,007 objects and rebuilt 49) and for one header of each imported library, the objects whose .dep names
 #    the header are all among the compiles of `make -n -W HEADER`;
 #  - one run of tools/mklib.py makes its five files (a grouped target);
-#  - tools/swcheck.py: a changed DIWV deletes exactly the objects whose sources hold DIW_V and no other, a changed
+#  - tools/swcheck.py: a changed DIWV makes exactly the objects old whose sources hold DIW_V and no other, a changed
 #    UDIAG those that hold the macro it names, a changed FPU or ZVNUM is refused, and nothing happens when nothing
 #    changed;
 #  - tools/depcc.sh: the .dep beside the object, its paths rewritten, a caller's own -MF kept.
@@ -110,14 +110,15 @@ printf '$(BUILD)/sub/other.o: %s/src/plain.h\n' "$S" >"$S/b/sub/other.o.dep"
 printf '$(BUILD)/diag.uo: %s/src/diag.c \\\n %s/src/plain.h\n' "$S" "$S" >"$S/b/diag.uo.dep"
 printf '$(BUILD)/real: %s/src/gfx.h\n' "$S" >"$S/b/sub/inner.o.dep"; : >"$S/b/sub/inner.o"     # an object that is not the target
 sw() { python3 tools/swcheck.py "$S/b" "DIWV=$1" "GFXDEPTH=" "CARDTEST=" "DIAG=" "UDIAG=$2" "ZVNUM=$3" "ZVSTR=" "FPU=$4" "RELEASE=" 2>"$T/sw.err"; }
-out=$(sw 0x2C "" "" ""); [ -z "$out" ] && [ -f "$S/b/.switches" ] && [ -f "$S/b/gfx.o" ]
-check $? "swcheck: a new directory records its switches and deletes nothing"
+old() { [ "$(stat -c %Y "$1" 2>/dev/null)" = 1 ]; }      # made old by swcheck: its time is 1970
+out=$(sw 0x2C "" "" ""); [ -z "$out" ] && [ -f "$S/b/.switches" ] && ! old "$S/b/gfx.o"
+check $? "swcheck: a new directory records its switches and touches nothing"
 out=$(sw 0x2C "" "" ""); [ -z "$out" ] && [ ! -s "$T/sw.err" ]; check $? "swcheck: the same switches again: nothing said, nothing done"
 out=$(sw 0x38 "" "" "")
-[ -z "$out" ] && [ ! -e "$S/b/gfx.o" ] && [ ! -e "$S/b/real" ] && [ ! -e "$S/b/sub/inner.o" ] && [ -f "$S/b/sub/other.o" ] && [ -f "$S/b/diag.uo" ]
-check $? "swcheck: DIWV changed: the objects (and the targets) that can see DIW_V are deleted, no other" "$(cat "$T/sw.err"; ls "$S/b" "$S/b/sub" | tr '\n' ' ')"
-out=$(sw 0x38 "-DDIAG_X=3" "" ""); [ -z "$out" ] && [ ! -e "$S/b/diag.uo" ] && [ -f "$S/b/sub/other.o" ]
-check $? "swcheck: UDIAG=-DDIAG_X=3: the object whose source holds DIAG_X is deleted, no other"
+[ -z "$out" ] && old "$S/b/gfx.o" && old "$S/b/real" && old "$S/b/sub/inner.o" && ! old "$S/b/sub/other.o" && ! old "$S/b/diag.uo"
+check $? "swcheck: DIWV changed: the objects (and the targets) that can see DIW_V are made old, no other" "$(cat "$T/sw.err"; ls "$S/b" "$S/b/sub" | tr '\n' ' ')"
+out=$(sw 0x38 "-DDIAG_X=3" "" ""); [ -z "$out" ] && old "$S/b/diag.uo" && ! old "$S/b/sub/other.o"
+check $? "swcheck: UDIAG=-DDIAG_X=3: the object whose source holds DIAG_X is made old, no other"
 out=$(sw 0x38 "-DDIAG_X=3" "" 1); [ -n "$out" ] && grep -q 'FPU=' <<<"$out" && grep -q '^FPU=$' "$S/b/.switches"
 check $? "swcheck: FPU=1 in a directory made without it is refused, the directory's record unchanged" "$out"
 out=$(sw 0x38 "-DDIAG_X=3" 2026122401 ""); [ -n "$out" ]; check $? "swcheck: another ZVNUM is refused"

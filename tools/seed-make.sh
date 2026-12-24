@@ -4,7 +4,7 @@
 # Runs make with the one job limit of the test run (ZENIX_JOBS, default 4). Before that, when the BUILD=DIR among
 # the arguments is new and tools/check.sh gave this job a finished build (ZENIX_BUILD), DIR starts as a copy of it
 # (cp --reflink=auto: no bytes copied where the file system can share them), so make rebuilds only what the test's
-# switches (DIWV=0x38, CARDTEST=1, DIAG, UDIAG, GFXDEPTH: tools/swcheck.py deletes the objects that see them) or
+# switches (DIWV=0x38, CARDTEST=1, DIAG, UDIAG, GFXDEPTH: tools/swcheck.py makes the objects that see them old) or
 # targets ask for, seconds instead of the whole system (audit 2026-12-24 SYS-04: 46 tests built everything from
 # nothing with a fixed -j8, up to 48 compilers on 16 cores). Not seeded: a build with ZVNUM, ZVSTR, FPU, RELEASE or
 # TOOLPREFIX (another system: a directory of its own from nothing), make -C (another source tree), and

@@ -8,8 +8,9 @@ The Makefile's switches (DIWV, GFXDEPTH, CARDTEST, DIAG, UDIAG, ZVNUM, ZVSTR, FP
 options, which make does not track: a build directory made with one value kept its old objects under another, so
 the rule was "a build directory of its own", and every test that needs DIWV=0x38 built the whole system from
 nothing. Now BUILD/.switches records the values, and when one differs:
-  - DIWV, GFXDEPTH, CARDTEST, DIAG, UDIAG: the objects that can see the changed macro are deleted (and so rebuilt):
-    those whose source or headers (the compiler's own list, OBJECT.dep, tools/depcc.sh) hold the macro's name;
+  - DIWV, GFXDEPTH, CARDTEST, DIAG, UDIAG: the objects that can see the changed macro are made old (their time set
+    to 1970, so make rebuilds them; deleting them does nothing, the Makefile's .SECONDARY lets a missing object
+    pass): those whose source or headers (the compiler's own list, OBJECT.dep, tools/depcc.sh) hold the macro's name;
   - ZVNUM, ZVSTR, FPU, RELEASE (they also change what scripts write, the libraries linked, the keys): refused, with
     one line that says so. A build directory of its own, or make clean.
 Prints nothing when all is well; a line on stdout is an error the Makefile stops with."""
@@ -88,7 +89,7 @@ def main():
                     continue
                 for victim in {target.strip().replace("$(BUILD)", build), dep[:-4]}:
                     try:
-                        os.unlink(victim); gone += 1
+                        os.utime(victim, (1, 1)); gone += 1
                     except OSError:
                         pass
     with open(path, "w") as f:
