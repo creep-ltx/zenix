@@ -473,6 +473,8 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 - **The PDF writer is a part**, not linked in: 25 KB that nobody pays for before the first PDF.
 - **The clipboard's side file** is `FORM ZSHT` with the clipboard's serial in the chunk `CLIP`. The chipset's display
   server has no clipboard (`-ENODEV`): there the side file alone carries cells between two Sheets.
+- **Colours a document names are made readable** in the theme's: a text too near its ground goes half way to white or
+  black (a red number on WB 1.3's blue, a light heading in Undercity). The document keeps the colour it names.
 - **The kit's texts without a background** (`zt_text`, bg -1) got a box of pen 0 on the chipset, in every program: a
   server of pens draws no text without a box. The kit now remembers its last fills and gives the pen that lies there.
 
@@ -492,11 +494,11 @@ values are kept, so a document shows without computing; TODAY, NOW and RAND are 
 
 | | Bytes |
 |---|---|
-| `zenith-sheet` on disk | 138,492 (120-150 KB), of it the engine (compiler, machine, functions, recalculation, decimals) 53,700 (35 KB), sheets, formats and files 27,700 (15 + 3 KB), the window 25,500 |
+| `zenith-sheet` on disk | 139,188 (120-150 KB), of it the engine (compiler, machine, functions, recalculation, decimals) 53,700 (35 KB), sheets, formats and files 27,700 (15 + 3 KB), the window 25,500 |
 | in memory | 189 KB with its data (180 KB) |
 | the PDF part | 26,680 on disk, loaded only while it writes |
-| libzt.1 | 113,904 to 126,980 bytes of image: `zt_sheet` 12,700 (6 KB) and the kit's fills remembered, paid once a session |
-| zenith-calc | 30,432 to 33,108 on disk |
+| libzt.1 | 113,904 to 127,664 bytes of image: `zt_sheet` 12,700 (6 KB) and the kit's fills remembered, paid once a session |
+| zenith-calc | 30,432 to 33,544 on disk |
 | a filled cell | 18 bytes and its text; a formula 26 and its code (7 a reference, 13 an area), and 4 for each tile it reads |
 
 The engine is over its budget by the 110 functions (22 KB); the grid by what it does itself (frozen panes, dragged
@@ -528,13 +530,14 @@ their text got back, 239 of them with LibreOffice's values (it computes the same
 LibreOffice differs; undo, rows and columns, moves, sheets, sorting; loops; a chain of 20,000 formulas each waiting for
 the next; documents saved, read, cut short everywhere and damaged; CSV; random formulas and random byte codes; the PDFs
 read by poppler and Ghostscript; yxml. `tools/office-test.sh` in FS-UAE: a card in Daylight, a screen of 640 x 256,
-zdesk with 8 and 16 colours. `tools/host/zpart-test.sh`: the loader. Never run on a real Amiga.
+zdesk with 8 and 16 colours (`OFF_THEME` another theme: looked at in WB 1.3 and Undercity). `tools/host/zpart-test.sh`: the loader. Never run on a real Amiga.
 
 **A compiler trap found** (m68k-elf-gcc 16.1.0): `r[k] < 0 || r[k] >= 0x100000` on an `int` in memory became
 `cmpi.w #16,(a0)+`: the upper half compared, the pointer moved by 2 instead of 4, and the next element read from the
 wrong place. `=SUM(A1:C1)` filled down became `=SUM(A2:C65537)` on the 68k only, while every test on the PC passed.
 Written with the value in a register it is right. The other programs of this build were searched for the pattern: one more place, right as it is (fatd compares 16-bit characters).
-The 68k objects were then run through all the host tests in a processor simulator (Musashi, outside the repository): passed.
+The 68k objects were then run through the host tests, all but the PDF's, in a processor simulator (Musashi, outside the repository):
+passed.
 
 ### 14.7 Not built yet, and what comes next
 

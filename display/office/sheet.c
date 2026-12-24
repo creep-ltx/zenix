@@ -137,6 +137,15 @@ static int joined(struct zt_w *w, int r, int c)
     return sp.src >= 0;
 }
 static int tw_of(void *ctx, int flags, const char *s, int n) { (void)ctx; return tw(flags & ST_BOLD ? ZF_BOLD : flags & ST_ITALIC ? ZF_ITALIC : ZF_UI, s, n); }
+static int light(unsigned c) { return (int)(2 * (c >> 16 & 255) + 5 * (c >> 8 & 255) + (c & 255)) / 8; }
+/* a colour the document or a format names, made to be read on what lies behind it in any theme: too near it, it goes
+ * half way to white or black */
+static unsigned readable(unsigned fg, unsigned bg)
+{
+    int b = light(bg);
+    for (int i = 0; i < 3 && light(fg) - b < 90 && b - light(fg) < 90; i++) fg = (fg >> 1 & 0x7F7F7F) + (b < 128 ? 0x808080 : 0);
+    return fg;
+}
 static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel)
 {
     static char t[512];
@@ -144,7 +153,8 @@ static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
     const struct style *s = &B->style[k ? k->style : 0];
     int id = w->win->id, pad = zt_th.unit, f = font_of(s);
     if (s->bg && !sel) zt_fill(id, x, y, ww, hh, s->bg & 0xFFFFFF);
-    unsigned fg = sel ? zt_th.col[ZC_SELECT_TEXT] : s->fg ? s->fg & 0xFFFFFF : zt_th.col[ZC_FIELD_TEXT];
+    unsigned bg = s->bg ? s->bg & 0xFFFFFF : zt_th.col[ZC_FIELD], fg = sel ? zt_th.col[ZC_SELECT_TEXT] : s->fg ? readable(s->fg & 0xFFFFFF, bg) :
+                  s->bg ? readable(zt_th.col[ZC_FIELD_TEXT], bg) : zt_th.col[ZC_FIELD_TEXT];
     if (s->flags & 0xF0) {              /* lines around it */
         unsigned lc = zt_th.col[ZC_FIELD_TEXT];
         if (s->flags & ST_LINE_T) zt_fill(id, x, y, ww, 1, lc);
@@ -159,7 +169,7 @@ static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
         const struct cell *q = bk_cell(B, S, r, src);
         const struct style *qs = &B->style[q->style];
         for (int i = src; i < c; i++) tx -= col_w(w, i);
-        zt_text(id, font_of(qs), tx + pad, y + (hh - zt_font[ZF_UI].height + 1) / 2, sel ? fg : qs->fg ? qs->fg & 0xFFFFFF : zt_th.col[ZC_FIELD_TEXT],
+        zt_text(id, font_of(qs), tx + pad, y + (hh - zt_font[ZF_UI].height + 1) / 2, sel ? fg : qs->fg ? readable(qs->fg & 0xFFFFFF, bg) : fg,
                 -1, q->v.s, q->v.len > 1000 ? 1000 : q->v.len);
         return end > ww + 1 && empty_text(bk_cell(B, S, r, c + 1));
     }
@@ -171,7 +181,7 @@ static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
         n = k->v.len > 1000 ? 1000 : k->v.len;
         for (int i = 0; i < n; i++) if (p[i] == '\n') { n = i; break; }
     } else n = bk_fit(B, k, tw_of, 0, room, t, sizeof t, &col);
-    if (col && !sel && !s->fg) fg = col & 0xFFFFFF;
+    if (col && !sel && !s->fg) fg = readable(col & 0xFFFFFF, bg);
     int al = s->align ? s->align : k->v.t == VT_NUM ? 3 : k->v.t == VT_BOOL || k->v.t == VT_ERR ? 2 : 1, tx = x + pad, wide = 0;
     if (al != 1 || k->v.t == VT_STR) wide = tw(f, p, n);
     if (al == 3 && wide <= room) tx = x + ww - pad - wide;
