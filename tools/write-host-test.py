@@ -276,11 +276,192 @@ if want("files"):
     out = run("loadtext %s/a.txt\ntext\n" % T)
     check(out[0] == "cut 1" and out[1:5] == ["first line", "second åäö", "", "fourth"] and len(out[5]) == 65000 and len(out[6]) == 5000, "plain text read, a line of 70000 bytes cut in two and counted: %s" % out[:1])
 
-sys.path.insert(0, "tools")
-try:
-    import write_host_more
-    write_host_more.run_all(globals())
-except ImportError:
-    pass
+
+RICH = ("type The Title\\nA heading\\nBody with bold and italic words, and a tab\\there.\\nitem one\\nitem two\\ninner\\nfirst\\nsecond\\nlast åäö € — <ok> & \"quoted\"\\nline one\\vline two\n"
+        "at 0 0\nstyle Title\nat 1 0\nstyle Heading 1\nsel 2 10 2 14\nlook 4 1 0 0\nsel 2 19 2 25\nlook 8 2 0 0\nsel 2 0 2 4\nlook 66 0 30 1cc0000\nsel 2 26 2 31\nlook 176 12 0 0\n"
+        "sel 3 0 5 0\nstyle List\nat 5 0\npara 4 0 0 1 0 0 0 0 0 0 0\nsel 6 0 7 0\npara 46 0 2 0 360 0 -360 0 0 100 0\nat 8 0\npara 2305 2 0 0 0 0 0 0 0 150 2\nsel 8 0 8 4\nlook 1 0 0 0 Go Mono\n"
+        "sel 8 5 8 7\nlook 256 16 0 0\nat 9 0\npara 569 0 0 0 720 360 240 100 200 100 0\nhf 1 My document\nhf 3 &D\nhf 5 Page &P of &N\npaper 12240 15840 1440 1080 1200 1300\n")
+
+
+def lo(src, kind, outdir):
+    """LibreOffice, headless: src made into another kind -> the new file, or None"""
+    os.makedirs(outdir, exist_ok=True)
+    r = subprocess.run(["soffice", "--headless", "-env:UserInstallation=file://%s/lo-profile" % T, "--convert-to", kind, "--outdir", outdir, src], capture_output=True, timeout=300)
+    out = os.path.join(outdir, os.path.splitext(os.path.basename(src))[0] + "." + kind.split(":")[0])
+    return out if os.path.exists(out) else None
+
+
+def near(a, b):
+    """two dumps alike but for a twip or two that LibreOffice's units round away"""
+    import re
+    if len(a) != len(b):
+        return False
+    for x, y in zip(a, b):
+        nx, ny = re.findall(r"-?\d+", x), re.findall(r"-?\d+", y)
+        if re.sub(r"-?\d+", "#", x) != re.sub(r"-?\d+", "#", y) or len(nx) != len(ny) or any(abs(int(p) - int(q)) > 3 for p, q in zip(nx, ny)):
+            return False
+    return True
+
+
+if want("docs"):
+    base = run(RICH + "dump\n")
+    for kind in ("docx", "odt"):
+        out = run(RICH + "write %s/r.%s\nopen %s/r.%s\ndump\ncheck\n" % (T, kind, T, kind))
+        check(out[:-1] == base and out[-1] == "check 0", "%s: a document written and read back is the same: styles, looks, lists with levels, tabs, a page break, paper, header and footer (%d lines)" % (kind, len(base)))
+        if out[:-1] != base:
+            for x, y in zip(base, out):
+                if x != y:
+                    print("  was  %s\n  is   %s" % (x[:200], y[:200]))
+    have_lo = bool(__import__("shutil").which("soffice"))
+    if have_lo:
+        txt = lo(T + "/r.docx", "txt:Text", T + "/lo")
+        t = open(txt, encoding="utf-8-sig").read().split("\n") if txt else []
+        check(t[:4] == ["The Title", "A heading", "Body with bold and italic words, and a tab\there.", "    • item one"] and any("1. first" in x for x in t) and any("last åäö € — <ok> & \"quoted\"" in x for x in t),
+              "docx: LibreOffice reads the file Write wrote: %s" % t[:4])
+        txt = lo(T + "/r.odt", "txt:Text", T + "/lo")
+        t = open(txt, encoding="utf-8-sig").read().split("\n") if txt else []
+        check(t[:4] == ["The Title", "A heading", "Body with bold and italic words, and a tab\there.", "    • item one"] and any("2. second" in x for x in t), "odt: LibreOffice reads the file Write wrote: %s" % t[:4])
+        # through LibreOffice to the other kind and back into Write
+        for a, b in (("docx", "odt"), ("odt", "docx")):
+            f = lo(T + "/r." + a, b, T + "/lo-" + a)
+            out = run("open %s\ndump\n" % f) if f else []
+            left = [x for x in out if x.startswith("left:")]
+            out = [x for x in out if not x.startswith("left:")]
+            ok = near(out, base)
+            check(ok, "%s through LibreOffice to %s and read here: the same document%s" % (a, b, " (said: %s)" % left if left else ""))
+            if not ok:
+                for x, y in zip(base, out):
+                    if x != y:
+                        print("  was  %s\n  is   %s" % (x[:230], y[:230]))
+                print("  %d lines, %d" % (len(base), len(out)))
+    else:
+        print("  (LibreOffice is not installed: its checks are left out)")
+    # what Write does not keep is said: a file made by hand with what Word writes
+    import zipfile
+    W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    body = ('<w:p><w:r><w:t>Plain </w:t></w:r><w:ins w:id="1"><w:r><w:t>added</w:t></w:r></w:ins><w:del w:id="2"><w:r><w:delText>gone</w:delText></w:r></w:del>'
+            '<w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:commentReference w:id="0"/></w:r></w:p>'
+            '<w:p><w:r><w:t>Before</w:t><w:br w:type="page"/><w:t>After the break</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:sectPr><w:cols w:num="2"/></w:sectPr></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            '<w:r><w:t>24 Dec</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+            '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>in a box</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>'
+            '<w:tbl><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>wide</w:t></w:r></w:p></w:tc></w:tr>'
+            '<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p><w:p><w:r><w:t>b2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '<w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:rPr><w:rStyle w:val="Strong"/></w:rPr><w:t>strong quote</w:t></w:r><w:hyperlink r:id="rId5"><w:r><w:t> link</w:t></w:r></w:hyperlink></w:p>')
+    styles = ('<w:styles %s><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>'
+              '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:style>'
+              '<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720" w:right="720"/><w:jc w:val="center"/></w:pPr><w:rPr><w:i/><w:color w:val="404040"/></w:rPr></w:style>'
+              '<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/><w:rPr><w:b/></w:rPr></w:style></w:styles>' % W)
+    with zipfile.ZipFile(T + "/hand.docx", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document %s><w:body>%s<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708"/></w:sectPr></w:body></w:document>' % (W, body))
+        z.writestr("word/styles.xml", '<?xml version="1.0"?>' + styles)
+    out = run("open %s/hand.docx\ndump\ntext\n" % T)
+    said = out[0] if out else ""
+    check(all(w in said for w in ("footnotes", "comments", "tracked changes", "text boxes", "columns", "sections", "fields", "merged cells", "links")), "docx: what Write does not keep is said: %s" % said[:230])
+    d = [x for x in out if "|" in x]
+    check(len(d) == 11 and "Plain added" in d[0] and "gone" not in d[0] and " f0|" in d[1] and "]Before" in d[1] and " f2|" in d[2] and "After the break" in d[2] and "24 Dec" in d[3] and "in a box" not in "".join(d),
+          "docx: tracked changes as accepted, a page break inside a paragraph, a field's text, no text box: %s" % [x[-40:] for x in d[:4]])
+    check(len(d) == 11 and d[5].endswith(" t1.0.0|[Calibri 22 0 0 0]wide") and d[6].endswith(" t1.0.1|[Calibri 22 0 0 0]") and " t1.1.0|" in d[7] and " t1.1.1|" in d[8] and d[9].endswith(" t1.1.1|[Calibri 22 0 0 0]b2"),
+          "docx: a table's cells are paragraphs with their row and column, a row has every column: %s" % [x.split("|")[1][-7:] for x in d[5:10]])
+    check(len(d) == 11 and d[10].startswith("Quote|a1 l0.0 i720,720,0 s0,160,107") and "[Calibri 22 3 1404040 0]strong quote[Calibri 22 2 1404040 0] link" in d[10], "docx: a style based on another, a character style, the file's own font name: %s" % d[-1][:110])
+    # the same things in LibreOffice's kind
+    O = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+         'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" '
+         'xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"')
+    content = ('<office:document-content %s><office:automatic-styles><style:style style:name="P1" style:family="paragraph" style:parent-style-name="Quote"><style:paragraph-properties fo:break-before="page"/></style:style>'
+               '<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold" fo:font-size="14pt"/></style:style></office:automatic-styles><office:body><office:text>'
+               '<text:tracked-changes><text:changed-region><text:deletion><text:p>gone</text:p></text:deletion></text:changed-region></text:tracked-changes>'
+               '<text:p>Plain<text:s text:c="3"/>spaced<text:note text:note-class="footnote"><text:note-citation>1</text:note-citation><text:note-body><text:p>a note</text:p></text:note-body></text:note>'
+               '<office:annotation><text:p>a comment</text:p></office:annotation> end</text:p>'
+               '<text:p text:style-name="P1">Quoted <text:span text:style-name="T1">big bold</text:span><text:line-break/>next<text:a xlink:href="http://example.org"> link</text:a></text:p>'
+               '<text:p><draw:frame svg:width="3cm" svg:height="2cm"><draw:text-box><text:p>in a box</text:p></draw:text-box></draw:frame>beside</text:p>'
+               '<table:table><table:table-column table:number-columns-repeated="2"/><table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>wide</text:p></table:table-cell><table:covered-table-cell/></table:table-row>'
+               '<table:table-row><table:table-cell><text:p>a</text:p></table:table-cell><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row></table:table>'
+               '</office:text></office:body></office:document-content>' % O)
+    ostyles = ('<office:document-styles %s><office:styles><style:default-style style:family="paragraph"><style:text-properties style:font-name="Liberation Serif" fo:font-size="12pt"/></style:default-style>'
+               '<style:style style:name="Standard" style:family="paragraph"/><style:style style:name="Quote" style:family="paragraph" style:parent-style-name="Standard">'
+               '<style:paragraph-properties fo:margin-left="1.27cm" fo:margin-right="1.27cm" fo:text-align="center"/><style:text-properties fo:font-style="italic" fo:color="#404040"/></style:style></office:styles>'
+               '<office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21.59cm" fo:page-height="27.94cm" fo:margin-top="2cm" fo:margin-bottom="2cm" fo:margin-left="3cm" fo:margin-right="1.5cm">'
+               '<style:columns fo:column-count="2"/></style:page-layout-properties></style:page-layout></office:automatic-styles>'
+               '<office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"><style:footer><text:p>Page <text:page-number>1</text:page-number><text:tab/><text:tab/>right</text:p></style:footer></style:master-page></office:master-styles></office:document-styles>' % O)
+    with zipfile.ZipFile(T + "/hand.odt", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text", zipfile.ZIP_STORED)
+        z.writestr("content.xml", '<?xml version="1.0"?>' + content)
+        z.writestr("styles.xml", '<?xml version="1.0"?>' + ostyles)
+    out = run("open %s/hand.odt\ndump\n" % T)
+    said = out[0] if out else ""
+    check(all(w in said for w in ("footnotes", "comments", "tracked changes", "text boxes", "columns", "merged cells", "links")), "odt: what Write does not keep is said: %s" % said[:200])
+    d = [x for x in out if "|" in x]
+    check(len(d) == 7 and d[0].endswith("]Plain   spaced end") and d[1].startswith("Quote|a1 l0.0 i720,720,0") and " f2|" in d[1] and "[Liberation Serif 24 2 1404040 0]Quoted [Liberation Serif 28 3 1404040 0]big bold[Liberation Serif 24 2 1404040 0]\x0bnext link" in d[1]
+          and d[2].endswith("]beside"), "odt: spaces, a style based on another, looks in a span, a line break, a page break; no note, comment or text box: %s" % [x[-60:] for x in d[:3]])
+    check(len(d) == 7 and " t1.0.0|" in d[3] and " t1.0.1|" in d[4] and " t1.1.0|" in d[5] and " t1.1.1|" in d[6] and "paper 12240 15840 1701 850 1134 1134" in out[-3] and out[-2] == "hf3 Page &P" and out[-1] == "hf5 right", "odt: a table, the paper, the footer's parts: %s" % out[-3:])
+    # damaged copies: the XML changed and packed again, tens of thousands; the zip file itself cut and changed
+    import shutil
+    for kind, members in (("docx", "word/document.xml word/styles.xml word/numbering.xml word/_rels/document.xml.rels word/header1.xml word/footer1.xml"), ("odt", "content.xml styles.xml")):
+        for src, n in (("r", 12000 * FUZZ), ("hand", 4000 * FUZZ)):
+            d0 = "%s/x-%s-%s" % (T, src, kind)
+            shutil.rmtree(d0, ignore_errors=True)
+            with zipfile.ZipFile("%s/%s.%s" % (T, src, kind)) as z:
+                z.extractall(d0)
+            mem = " ".join(m for m in members.split() if os.path.exists(d0 + "/" + m))
+            out = run("xfuzz %s %d %d %s/fz.%s %s\n" % (d0, 7, n, T, kind, mem), timeout=6000)
+            check(len(out) == 1 and out[0].startswith("damaged %d opened" % n), "%s: %d copies with damaged XML (%s): never a crash (%s)" % (kind, n, src, out[-1:]))
+        data = open("%s/r.%s" % (T, kind), "rb").read()
+        cmd = ""
+        rng = random.Random(4)
+        for i in range(300):
+            b = bytearray(data)
+            if i % 3 == 0:
+                b = b[:rng.randrange(len(b))]
+            else:
+                for _ in range(rng.randint(1, 4)):
+                    b[rng.randrange(len(b))] = rng.randrange(256)
+            open("%s/z%d.%s" % (T, i, kind), "wb").write(b)
+            cmd += "open %s/z%d.%s\n" % (T, i, kind)
+        out = run(cmd)
+        errs = sum(1 for x in out if x.startswith("ERR "))
+        check(errs > 150 and not any("FAIL" in x for x in out), "%s: the zip file cut short or changed at 300 places: said or read (%d said)" % (kind, errs))
+    for name, text in (("a spreadsheet", {"xl/workbook.xml": "<workbook/>"}), ("no document", {"readme.txt": "x"})):
+        with zipfile.ZipFile(T + "/other.docx", "w") as z:
+            for k, v in text.items():
+                z.writestr(k, v)
+        out = run("open %s/other.docx\n" % T)
+        check(len(out) == 1 and out[0].startswith("ERR ") and ("Sheet" in out[0] or "not a document" in out[0]), "a zip file that is %s: %s" % (name, out))
+
+if want("pdf") and __import__("shutil").which("pdftotext"):
+    rng = random.Random(21)
+    cmd = RICH + "".join("type %s\\n\n" % para_text(rng, rng.randint(20, 120)) for _ in range(40)) + "pdf %s/a.pdf\n" % T + "".join("pagetext %d\n" % k for k in range(1, 12))
+    out = run(cmd)
+    pages = int(out[0].split()[1]) if out and out[0].startswith("pdf ") else 0
+    check(pages >= 4, "pdf: a document of %d pages written" % pages)
+    ours, cur_p = [], []
+    for l in out[1:]:
+        if l == "--":
+            ours.append(cur_p)
+            cur_p = []
+        else:
+            cur_p.append(l)
+    r = subprocess.run(["pdfinfo", T + "/a.pdf"], capture_output=True, text=True)
+    check(("Pages:           %d" % pages) in r.stdout and "612 x 792" in r.stdout, "pdf: poppler finds %d pages of Letter paper" % pages)
+    bad = 0
+    for k in range(pages):
+        r = subprocess.run(["pdftotext", "-f", str(k + 1), "-l", str(k + 1), "-layout", T + "/a.pdf", "-"], capture_output=True, text=True)
+        theirs = [" ".join(x.split()) for x in r.stdout.split("\n") if x.strip()]
+        mine = ["".join(x.replace("\x0b", " ").replace("\t", " ").split()) for x in ours[k] if x.strip()]         # (the letters: where poppler sees a space is its guess)
+        theirs = [x for x in theirs if x not in ("My document", "Page %d of %d" % (k + 1, pages), "2026-12-24") and not x.startswith("2026-12-24 ") and not x.startswith("• ") and not x[:2] in ("1.", "2.", "– ")] + \
+                 [x[2:].strip() for x in theirs if x.startswith("• ") or x.startswith("– ")] + [x[2:].strip() for x in theirs if x[:2] in ("1.", "2.")]
+        theirs = ["".join(x.split()) for x in theirs]
+        if sorted(mine) != sorted(theirs):
+            bad += 1
+            if bad < 3:
+                print("  page %d\n  ours   %s\n  theirs %s" % (k + 1, [x for x in mine if x not in theirs][:3], [x for x in theirs if x not in mine][:3]))
+    check(bad == 0, "pdf: every page's lines are the lines the layout has, read back by poppler (%d pages differ)" % bad)
+    r = subprocess.run(["pdffonts", T + "/a.pdf"], capture_output=True, text=True)
+    check(r.stdout.count("yes yes") >= 2 or r.stdout.count(" yes ") >= 4, "pdf: the fonts are in the file, as subsets: %s" % [x.split()[0] for x in r.stdout.split("\n")[2:] if x.strip()])
+    if __import__("shutil").which("gs"):
+        r = subprocess.run(["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=nullpage", T + "/a.pdf"], capture_output=True, text=True)
+        check(r.returncode == 0 and not r.stdout.strip() and not r.stderr.strip(), "pdf: Ghostscript reads it without a complaint %s" % (r.stdout + r.stderr)[:200])
+
 print("write-host-test: %d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

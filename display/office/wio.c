@@ -161,6 +161,26 @@ static struct wpara *para_make(struct wdoc *d, const u8 *t, int n, const struct 
     p->pf = (u16)(pf < d->npf ? pf : 0);
     return p;
 }
+/* for the readers of other programs' files: the document emptied, paragraphs put at its end, the end made sure of */
+void wd_clear(struct wdoc *d)
+{
+    for (int i = 0; i < d->np; i++) { free(d->p[i]->t); free(d->p[i]->r); free(d->p[i]->ln); free(d->p[i]); }
+    d->np = 0;
+}
+int wd_append(struct wdoc *d, const char *t, int n, const struct wrun *r, int nr, int ps, int pf, int tb, int row, int col)
+{
+    struct wpara *p = para_make(d, (const u8 *)t, n > WD_PARA ? WD_PARA : n, r, nr, ps, pf);
+    if (!p || padd(d, p)) { if (p) { free(p->t); free(p->r); free(p); } return -ENOMEM; }
+    if (tb && wd_table(d, tb)) { p->tb = (u16)tb; p->row = (u8)row; p->col = (u8)col; }
+    return 0;
+}
+int wd_done(struct wdoc *d)
+{
+    if (!d->np && wd_append(d, "", 0, 0, 0, 0, d->st[0].pf, 0, 0, 0)) return -ENOMEM;
+    d->paged = 0;
+    d->edits = d->saved = 0;
+    return 0;
+}
 struct wdoc *wd_unpack(const u8 *b, unsigned n, struct wpos *cur, int *zoom)
 {
     struct iffr r, c;
@@ -527,7 +547,7 @@ char *wd_to_text(const struct wdoc *d, int markdown, int *len)
         int kind = d->st[p->ps].kind, plain = !markdown;
         if (markdown) {
             if (i) { const struct wpf *g = &d->pf[d->p[i - 1]->pf]; tb_s(&b, f->list && g->list && !(f->list != g->list && !f->level) ? "" : "\n"); }
-            if (kind >= WS_TITLE && kind <= WS_H3) { tb_put(&b, "####", kind == WS_TITLE ? 1u : (unsigned)(kind - WS_H1 + 1)); tb_s(&b, " "); plain = 2; }
+            if (kind >= WSK_TITLE && kind <= WSK_H3) { tb_put(&b, "####", kind == WSK_TITLE ? 1u : (unsigned)(kind - WSK_H1 + 1)); tb_s(&b, " "); plain = 2; }
             if (f->list) { tb_put(&b, "      ", f->level * 2u); if (f->list == WL_NUMBER) { char t[12]; snprintf(t, sizeof t, "%d. ", ++num[f->level & 3]); tb_s(&b, t); } else tb_s(&b, "- "); }
         }
         if (f->list != WL_NUMBER) for (int j = f->list ? f->level + 1 : 0; j < 4; j++) num[j] = 0;

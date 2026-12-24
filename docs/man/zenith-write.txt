@@ -1,0 +1,157 @@
+ZENITH-WRITE(1)		Zenix manual
+
+NAME
+    zenith-write - Zenith's word processor
+
+SYNOPSIS
+    zenith-write [-v] [-at X Y] [-size W H] [FILE]
+    zenith-write -K
+
+DESCRIPTION
+    A word processor (the package zenith-write), in a window on Zenith and
+    on the classic desktop. FILE is a document (.zwrite), a Word document
+    (.docx), a LibreOffice text (.odt), a Markdown file (.md) or plain
+    text; a file dropped on the window is opened too, a picture dropped on
+    it is put into the text.
+
+    The window shows the pages as they print: the paper with its margins,
+    one page below the other. Type to write; Return begins a paragraph,
+    Alt+J a new line inside one, Alt+P a new page. The arrows move, with
+    Shift they choose, with Ctrl they go a word; Alt+Left and Alt+Right go
+    to a line's ends, Alt+Up and Alt+Down a screen, Ctrl+Up and Ctrl+Down
+    to the document's ends. A click puts the cursor, a drag chooses, a
+    double click chooses a word.
+
+    Looks of letters (menu Format): bold (Ctrl+B), italic (Ctrl+I),
+    underline (Ctrl+U), strike through, raised, lowered, bigger (Alt+B),
+    smaller (Alt+S), a size in points, the fonts Sans (Go), Serif and
+    Mono, any font by its name, four colours, a marker. They go onto what
+    is chosen, or onto what is typed next.
+
+    Paragraphs (menu Paragraph): the styles Body (F4), Title (Shift+F4)
+    and Heading 1-3 (F5, F6, Shift+F6); bullets (Alt+L) and numbers (Alt+N),
+    Tab and Shift+Tab at an item's beginning for a level in or out;
+    left (Ctrl+L), centred (Ctrl+E), right (Ctrl+T), justified (Ctrl+J);
+    indents; single, one and a half and double lines. "Make this the
+    style's look" gives the paragraph's looks to its style: every
+    paragraph of that style which still looked as the style did follows.
+    After a heading, Return begins a Body paragraph. A heading stays on
+    the page of the paragraph after it; a paragraph never leaves a single
+    line at a page's end or beginning.
+
+    The ruler shows the text's width in centimetres (inches on Letter
+    paper), the paragraph's indents and its tab stops; a press on it sets
+    a tab stop there or takes that one away. Without stops, Tab goes to
+    the next half inch.
+
+    Paper (File, Paper and margins): A4, A5 or Letter, on its side with
+    L, and four margins in millimetres: "A4 25 25 25 25". Header and
+    footer (menu Insert) are one line each of three parts, written
+    "left | middle | right"; &P is the page's number, &N the number of
+    pages, &D the day. "Page numbers" puts &P in the footer's middle.
+
+    Pictures (Insert, Picture; PNG or JPEG) stand in the line like a
+    large letter, no wider than the text. Tables (Insert, Table): rows
+    and columns of cells with thin lines; Tab goes to the next cell and
+    adds a row after the last one.
+
+    Find (Ctrl+F, F3 again, Shift+F3 back) looks without regard to
+    capitals. Replace (Ctrl+R) asks for both texts and then at each
+    place: Replace, All or Skip. Undo (Ctrl+Z) and redo (Ctrl+Y) have no
+    limit but memory; letters typed in a row are one step. Copy, cut and
+    paste (Ctrl+C, X, V) carry the looks between office programs and the
+    plain text to and from every other program. Word count (Alt+W) counts
+    the document and what is chosen; the status line shows the page, the
+    style, the font and the words.
+
+    Spelling (F7): the words the dictionary does not know get a wavy line
+    as they are typed. F8 goes to the next one; Shift+F7 shows what the
+    word could be, a number takes one; Alt+A adds the word to the user's
+    own list. The language (Swedish or English) is the document's; a
+    dictionary is a package of its own (zenith-spell-sv, zenith-spell-en).
+
+    View: the paper's width fitted to the window (Alt+F), the text's
+    width fitted (Alt+X: the usual on a screen of 640 pixels), 100, 150
+    and 200 per cent; the ruler (F9) and the tools (F10) shown or not.
+
+    PDF (Ctrl+P) is how a document is printed: the pages as the window
+    shows them, the fonts inside the file.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    FILE    the document to open
+
+EXIT STATUS
+    0 closed; 1 no display server, no window, no font or no memory; 2 a
+    usage error.
+
+FILES
+    NAME.zwrite     a document: its own format, IFF FORM ZWRT, everything
+                    kept. It is written as NAME.zwrite.new, then put in
+                    the old one's place
+    NAME.docx, NAME.odt              other programs' documents (see NOTES)
+    NAME.md         Markdown: headings, lists, bold, italic and `mono`
+                    are read and written; the other looks are left out
+                    (said)
+    NAME.txt        plain text, a paragraph a line, UTF-8 (Latin-1 is
+                    read)
+    /usr/lib/zenith-office/wpdf      the PDF writer, loaded when needed
+    /usr/lib/zenith-office/wfiles    .docx and .odt, loaded when needed
+    /usr/lib/zenith-office/spell     the spelling checker, loaded for it
+    /usr/share/hunspell/LANG.dic, LANG.aff
+                                     a language's dictionary (sv_SE,
+                                     en_US or en_GB)
+    /usr/share/fonts/truetype        the fonts: go, go-medium, go-mono;
+                                     serif and serif-bold when installed
+    ~/.config/zenith-write/keys      the keys
+    ~/.config/zenith-write/settings  ruler yes|no, tools yes|no, zoom
+                                     width|text|PERCENT, spelling yes|no,
+                                     window W H (kept by the program)
+    ~/.config/zenith-write/words     the user's own words, one a line
+    ~/.cache/zenith-office/clip-write
+                                     the text copied last, with its looks
+
+NOTES
+    A paragraph holds at most 65000 bytes; a longer one of a file is cut
+    in two, and said. A document has at most 64 named styles and 32
+    fonts' names. A paragraph has 8 tab stops; all of them set text to
+    their right. When memory runs out the step that needed it stops and
+    says so; what was there before stays.
+
+    Lines are measured in the fonts' own numbers, so a line breaks at the
+    same word at every zoom, on both desktops and in the PDF. Zenix ships
+    the Go fonts only: a document that names Times New Roman or another
+    serif font is shown in the serif font when one is installed, else in
+    Go, and its lines and pages then break at other places than in the
+    program that made it. The fonts' names are kept in the file.
+
+    From .docx and .odt are kept: paragraphs with their named styles,
+    fonts' names, sizes, bold, italic, underline, strike, raised and
+    lowered, colours and marker, alignment, indents, spacing, tab stops,
+    lists of two kinds with levels, page breaks, paper and margins, the
+    header's and footer's text with page numbers, pictures in the line
+    (PNG and JPEG), simple tables. Left out, and said when the file is
+    opened and again before it is written over: footnotes, comments,
+    tracked changes (the text as it would be when accepted is kept),
+    text boxes and drawings, columns, sections with another paper, other
+    fields, pictures beside the text (they are put in the line), merged
+    cells, tables inside tables, formulas. Word's old .doc and files
+    locked with a password are not read.
+
+    Not there yet: a view without pages, hyphenation, kerning, footnotes,
+    a table of contents, tab stops of other kinds, a table row that goes
+    on on the next page, cells merged, pictures with text beside them,
+    saving by itself now and then.
+
+EXAMPLES
+    zenith-write letter.zwrite
+    zenith-write report.docx
+    zenith-write notes.md
+
+SEE ALSO
+    zenith(1), zenith-sheet(1), zenith-edit(1), zenith-pdf(1)

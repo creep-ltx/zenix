@@ -267,8 +267,8 @@ int wd_table_new(struct wdoc *d, int ncol, const u16 *colw)
 static void styles_default(struct wdoc *d)
 {
     static const struct { const char *n; u8 kind, size, bold, before, after, next, keep; } S[] = {
-        { "Body", WS_BODY, 22, 0, 0, 6, 0, 0 }, { "Title", WS_TITLE, 52, 1, 0, 12, 0, 1 }, { "Heading 1", WS_H1, 36, 1, 16, 6, 0, 1 },
-        { "Heading 2", WS_H2, 28, 1, 12, 4, 0, 1 }, { "Heading 3", WS_H3, 24, 1, 10, 4, 0, 1 }, { "List", WS_LIST, 22, 0, 0, 3, 5, 0 } };
+        { "Body", WSK_BODY, 22, 0, 0, 6, 0, 0 }, { "Title", WSK_TITLE, 52, 1, 0, 12, 0, 1 }, { "Heading 1", WSK_H1, 36, 1, 16, 6, 0, 1 },
+        { "Heading 2", WSK_H2, 28, 1, 12, 4, 0, 1 }, { "Heading 3", WSK_H3, 24, 1, 10, 4, 0, 1 }, { "List", WSK_LIST, 22, 0, 0, 3, 5, 0 } };
     d->nst = 0;
     for (unsigned i = 0; i < sizeof S / sizeof *S; i++) {
         struct wcs c = { 0, (u8)(S[i].bold ? WC_BOLD : 0), S[i].size, 0, 0 };
@@ -278,8 +278,8 @@ static void styles_default(struct wdoc *d)
         f.after = (u16)(S[i].after * 20);
         f.line = 115;
         f.flags = (u8)(S[i].keep ? WP_KEEP : 0);
-        if (S[i].kind == WS_TITLE) f.align = WA_CENTRE;
-        if (S[i].kind == WS_LIST) { f.list = WL_BULLET; f.left = 360; f.first = -360; }
+        if (S[i].kind == WSK_TITLE) f.align = WA_CENTRE;
+        if (S[i].kind == WSK_LIST) { f.list = WL_BULLET; f.left = 360; f.first = -360; }
         struct wstyle *s = &d->st[d->nst++];
         memset(s, 0, sizeof *s);
         strcpy(s->name, S[i].n);

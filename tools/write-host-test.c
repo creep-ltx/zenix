@@ -8,15 +8,32 @@
 #include "wfont.h"
 #include "iff.h"
 #ifdef WITH_FILES
-#include "wfile.h"
+#include "wfint.h"
 #endif
 #ifdef WITH_PDF
 #include "wprint.h"
+wpdf_fn office_wpdf_start(void);
 #endif
 #ifdef WITH_SPELL
 #include "wspell.h"
 #endif
 
+#ifdef WITH_FILES
+wfile_fn office_wfiles_start(void);
+static int pic_size(const unsigned char *d, unsigned n, int *w, int *h)        /* (write.c's wv_pic_size: a PNG's, a JPEG's pixels) */
+{
+    if (n > 24 && !memcmp(d, "\x89PNG\r\n\x1a\n", 8)) { *w = d[18] << 8 | d[19]; *h = d[22] << 8 | d[23]; return *w && *h ? 0 : -1; }
+    if (n > 4 && d[0] == 0xFF && d[1] == 0xD8)
+        for (unsigned i = 2; i + 9 < n; ) {
+            unsigned m = d[i + 1], len = (unsigned)d[i + 2] << 8 | d[i + 3];
+            if (d[i] != 0xFF) return -1;
+            if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) { *h = d[i + 5] << 8 | d[i + 6]; *w = d[i + 7] << 8 | d[i + 8]; return 0; }
+            if (len < 2) break;
+            i += 2 + len;
+        }
+    return -1;
+}
+#endif
 static struct wdoc *D;
 static struct wlay L;
 static struct wface face[WFA_N];
@@ -457,6 +474,122 @@ int main(int argc, char **argv)
             if (n < 0 || wd_frag_unpack(D, p, (unsigned)n, &g)) puts("ERR clip");
             else { wd_edit(D, cur, cur, &g, &cur); wd_frag_free(&g); free(p); }
         } else if (!strcmp(line, "check")) printf("check %d\n", wd_check(D));
+#ifdef WITH_PDF
+        else if (!strcmp(line, "pdf")) {            /* the document as a PDF; pagetext N: the words of page N as the layout has them */
+            struct wpdfjob j;
+            memset(&j, 0, sizeof j);
+            j.path = arg;
+            j.title = "A test";
+            j.l = &L;
+            j.face[WFA_SANS] = FONTS "go.ttf"; j.face[WFA_SANS_B] = FONTS "go-medium.ttf"; j.face[WFA_MONO] = FONTS "go-mono.ttf";
+            j.date = "2026-12-24";
+            wl_paginate(&L, -1, 1 << 30);
+            int r = office_wpdf_start()(&j);
+            printf(r ? "ERR pdf %d\n" : "pdf %d pages\n", r ? r : j.pages);
+        } else if (!strcmp(line, "pagetext")) {
+            int pg = atoi(arg) - 1;
+            wl_paginate(&L, -1, 1 << 30);
+            for (int i = 0; i < D->np && pg >= 0 && pg < D->npg; i++) {
+                const struct wpara *p = D->p[i];
+                for (int k = 0; k < p->nl; k++) { int q, y; wl_where(&L, i, k, &q, &y); if (q == pg) { fwrite(p->t + p->ln[k].start, 1, (size_t)(p->ln[k].end - p->ln[k].start), stdout); putchar('\n'); } }
+            }
+            puts("--");
+        }
+#endif
+#ifdef WITH_FILES
+        else if (!strcmp(line, "xfuzz")) {          /* xfuzz DIR SEED COPIES TMP NAME...: a document's members (files of DIR), damaged as XML, packed, read */
+            char dir[300], tmp[300], names[12][80];
+            unsigned seed, copies, opened = 0;
+            int nn = 0, used = 0;
+            sscanf(arg, "%299s %u %u %299s%n", dir, &seed, &copies, tmp, &used);
+            for (char *q = arg + used; nn < 12 && sscanf(q, "%79s%n", names[nn], &used) == 1; q += used) nn++;
+            unsigned char *mem[12]; unsigned len[12];
+            for (int i = 0; i < nn; i++) { char f[700]; snprintf(f, sizeof f, "%s/%s", dir, names[i]); mem[i] = slurp(f, &len[i]); if (!mem[i]) { printf("ERR %s\n", f); nn = 0; } }
+            static const char *const bits[] = { "<w:tab/>", "<w:br w:type=\"page\"/>", "<w:numId w:val=\"99999\"/>", "<w:ilvl w:val=\"-5\"/>", "<w:sz w:val=\"99999999\"/>", "<w:gridCol w:w=\"0\"/>",
+                "<w:pgSz w:w=\"1\" w:h=\"99999999\"/>", "<w:ind w:left=\"-99999999\" w:hanging=\"99999999\"/>", "<w:tc/>", "<w:tr/>", "<w:tbl/>", "<w:p/>", "<w:pStyle w:val=\"Nope\"/>",
+                "<w:fldChar w:fldCharType=\"begin\"/>", "<w:fldChar w:fldCharType=\"end\"/>", "<w:drawing/>", "<a:blip r:embed=\"rIdP1\"/>", "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+                "<w:r><w:t>y</w:t></w:r>", "<w:pPr><w:tabs><w:tab w:pos=\"70000\"/></w:tabs></w:pPr>", "<w:spacing w:line=\"-1\" w:before=\"4000000000\"/>", "<w:tblGrid/>", "<w:sectPr/>", "<w:rStyle w:val=\"Heading1\"/>",
+                "<text:tab/>", "<text:s text:c=\"4000000000\"/>", "<text:line-break/>", "<text:p/>", "<text:list><text:list-item><text:p>z</text:p></text:list-item></text:list>", "<text:span text:style-name=\"T1\">q</text:span>",
+                "<table:table><table:table-column table:number-columns-repeated=\"70000\"/><table:table-row><table:table-cell><text:p>c</text:p></table:table-cell></table:table-row></table:table>",
+                "<draw:frame svg:width=\"99999cm\" svg:height=\"-1cm\"><draw:image xlink:href=\"Pictures/1.png\"/></draw:frame>", "<text:page-number/>", "<table:table-row/>", "<table:table-cell/>",
+                "<style:paragraph-properties fo:margin-left=\"-900cm\" fo:text-indent=\"900cm\" fo:line-height=\"0%\"/>", "<style:text-properties fo:font-size=\"0pt\"/>", "<text:note/>", "<text:h text:outline-level=\"99\">h</text:h>" };
+            rnd_s = seed;
+            for (unsigned it = 0; it < copies && nn; it++) {
+                static struct zout o;
+                static struct filejob fj;
+                static struct wfilejob j;
+                memset(&fj, 0, sizeof fj);
+                fj.path = tmp;
+                if (zo_open(&o, &fj)) { puts("ERR tmp"); break; }
+                int victim = (int)rnd((unsigned)nn);
+                for (int i = 0; i < nn; i++) {
+                    unsigned n = len[i];
+                    unsigned char *c = malloc(n + 2000);
+                    memcpy(c, mem[i], n);
+                    if (i == victim || rnd(4) == 0)
+                        for (int k = (int)rnd(4) + 1; k > 0 && n > 8; k--) {
+                            unsigned at = rnd(n);
+                            switch (rnd(7)) {
+                            case 0: c[at] = (unsigned char)rnd(256); break;
+                            case 1: n = at; break;
+                            case 2: case 3: case 4: {   /* a piece put in after a tag's end */
+                                const char *b = bits[rnd(sizeof bits / sizeof *bits)];
+                                unsigned bl = (unsigned)strlen(b);
+                                while (at < n && c[at] != '>') at++;
+                                if (at < n) { at++; memmove(c + at + bl, c + at, n - at); memcpy(c + at, b, bl); n += bl; }
+                            } break;
+                            case 5: {                   /* a number made enormous, or negative */
+                                while (at < n && !(c[at] >= '0' && c[at] <= '9')) at++;
+                                if (at + 1 < n && c[at - 1] == '"') { c[at] = rnd(2) ? '9' : '-'; if (c[at + 1] >= '0' && c[at + 1] <= '9') c[at + 1] = '9'; }
+                            } break;
+                            default: { unsigned l2 = rnd(60); if (at + l2 < n) { memmove(c + at, c + at + l2, n - at - l2); n -= l2; } } break;
+                            }
+                        }
+                    zo_begin(&o, names[i], (int)rnd(2));
+                    zo_put(&o, (const char *)c, (int)n);
+                    zo_end(&o);
+                    free(c);
+                }
+                if (zo_close(&o)) { puts("ERR tmp close"); break; }
+                memset(&j, 0, sizeof j);
+                j.path = tmp;
+                j.picsize = pic_size;
+                if (office_wfiles_start()(&j)) continue;
+                opened++;
+                attach(j.d);
+                if (wd_check(D)) { printf("FAIL damaged copy %u is not in order (%d)\n", it, wd_check(D)); break; }
+                wl_paginate(&L, -1, 1 << 30);
+                for (int q = 0; q < D->np && q < 40; q++) for (int k = 0; k < D->p[q]->nl; k++) { struct wwalk w; struct wseg sg; wl_walk(&w, &L, D->p[q], k); while (wl_seg(&w, &sg)) ; }
+                u8 *pk; int on = wd_pack(D, cur, 0, &pk); if (on >= 0) free(pk);
+                if (!(it % 16)) {       /* written as the other kind too */
+                    char out[320];
+                    snprintf(out, sizeof out, "%s.out", tmp);
+                    memset(&j, 0, sizeof j);
+                    j.path = out; j.write = 1; j.kind = it & 16 ? WK_ODT : WK_DOCX; j.d = D;
+                    office_wfiles_start()(&j);
+                }
+            }
+            printf("damaged %u opened %u\n", copies, opened);
+            for (int i = 0; i < nn; i++) free(mem[i]);
+            attach(wd_new());
+        }
+        else if (!strcmp(line, "open") || !strcmp(line, "write")) {     /* another program's document read; ours written as one (by the name) */
+            static struct wfilejob j;
+            memset(&j, 0, sizeof j);
+            j.path = arg;
+            j.write = line[0] == 'w';
+            j.kind = strstr(arg, ".odt") ? WK_ODT : WK_DOCX;
+            j.d = D;
+            j.picsize = pic_size;
+            if (j.write) wl_paginate(&L, -1, 1 << 30);
+            int r = office_wfiles_start()(&j);
+            if (r) printf("ERR %s\n", j.why);
+            else {
+                if (!j.write) { attach(j.d); int bad = wd_check(D); if (bad) printf("FAIL check %d\n", bad); }
+                if (j.words[0]) printf("left: %s\n", j.words);
+            }
+        }
+#endif
         else if (!strcmp(line, "dump")) dump_doc(stdout);
         else if (line[0]) printf("ERR command %s\n", line);
         fflush(stdout);

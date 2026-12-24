@@ -1185,3 +1185,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **D127 (Zenith Write, branch office-write, 2026-12-24; docs/d127-office.md 17.7 and 18):** Write's document, `IFF FORM ZWRT`
+  (display/office/wio.c): the chunks `HEAD`, `PAGE`, `FONT`, `CSTY`, `PFMT`, `STYL`, `HDFT`, `OBJS`, `TABL`, `TEXT`, `VIEW` with
+  their fields' order (d127-office.md 17.7); unknown chunks are passed over, a later version adds chunks and never changes
+  these. In it: a character style's flags (1 bold, 2 italic, 4 underline, 8 strike, 16 raised, 32 lowered, 64 an object), a
+  paragraph format's alignment 0-3, list kinds 0-2 and flags (1 keep with the next, 2 a new page before), a style's kinds 0-6,
+  an object's kind 1 (a picture: the bytes of a PNG or JPEG file), the characters U+0009 (a tab), U+000B (a line break) and
+  U+FFFC (an object) in a paragraph's text, the header's and footer's codes `&P`, `&N`, `&D`; all lengths in twips. The
+  clipboard's side file `~/.cache/zenith-office/clip-write` (four bytes of the clipboard's serial, then a `FORM ZWRT` whose
+  `HEAD` flags have bit 0). The keys file's action names of zenith-write, its settings `ruler`, `tools`, `zoom`, `spelling`; the
+  parts' paths `/usr/lib/zenith-office/wpdf`, `wfiles` and `spell`; the user's word list `~/.config/zenith-write/words`; the
+  dictionaries' place `/usr/share/hunspell/`; the serif font's file names `serif.ttf` and `serif-bold.ttf` in
+  `/usr/share/fonts/truetype`. `pdfw.h`'s `pw_image` is a source interface only.

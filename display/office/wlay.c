@@ -58,7 +58,12 @@ const struct wmetric *wl_metric(struct wlay *l, int cs)
     if (!m) return 0;
     int fam = l->family && c->font < d->nfont ? l->family(d->font[c->font]) : 0;
     int fi = (fam == 1 ? WFA_MONO : fam == 2 ? WFA_SERIF : WFA_SANS) + ((c->flags & WC_BOLD) != 0);
-    const struct wface *f = l->face[fi] ? l->face[fi] : l->face[fi & ~1] ? l->face[fi & ~1] : l->face[(c->flags & WC_BOLD) && l->face[WFA_SANS_B] ? WFA_SANS_B : WFA_SANS];
+    /* the face, read when first wanted; one that is not there: its upright one, else the sans */
+#define FACE(i) (l->face[i] ? l->face[i] : l->want ? l->want(l, (i)) : 0)
+    const struct wface *f = FACE(fi);
+    if (!f && (fi & 1) && fi != WFA_SANS_B) f = FACE(fi & ~1);
+    if (!f && (c->flags & WC_BOLD)) f = FACE(WFA_SANS_B);
+    if (!f) f = l->face[WFA_SANS];
     int size = (c->size < 2 ? 2 : c->size > 800 ? 800 : c->size) * 500;
     if (c->flags & (WC_SUPER | WC_SUB)) size = size * 3 / 5;
     m->f = f;
@@ -96,6 +101,7 @@ static void indents(const struct wlay *l, const struct wpara *p, int *left, int 
     if (le + fi < 0) fi = -le;
     if (w - le - ri < 360) { le = 0; ri = 0; fi = 0; }  /* (indents wider than the column: none) */
     if (w - le - ri - fi < 360) fi = 0;
+    if (f->list) fi = 0;                /* (a list's first line begins where the others do: its label hangs before it) */
     *left = le * MP;
     *first = fi * MP;
     *avail = (w - le - ri) * MP;
@@ -137,13 +143,29 @@ int wl_break(struct wlay *l, struct wpara *p)
         int asc = 0, desc = 0, lh = 0, sp = 0, spw = 0, tabs = 0, forced = 0;
         int brk = -1, b_w = 0, b_asc = 0, b_desc = 0, b_lh = 0, b_sp = 0;       /* the last place the line may end, and the line up to it */
         int end = -1;
+        const struct wmetric *m = 0, *counted = 0;
+        int rend = -1, isobj = 0;
         while (o < p->n) {
-            while (run + 1 < p->nr && p->r[run + 1].at <= o) run++;
-            const struct wmetric *m = wl_metric(l, p->r[run].cs);
-            if (!m) { free(ln); return -ENOMEM; }
-            int k, a, ma = m->asc, md = m->desc, mh = m->lineh;
-            unsigned cp = wd_utf8(p->t + o, p->n - o, &k);
-            if (cp == WD_BREAK) { o += k; end = o; forced = 1; if (m->asc > asc) asc = m->asc; if (m->desc > desc) desc = m->desc; if (m->lineh > lh) lh = m->lineh; break; }
+            if (o >= rend) {            /* another run: its font's numbers */
+                while (run + 1 < p->nr && p->r[run + 1].at <= o) run++;
+                rend = run + 1 < p->nr ? p->r[run + 1].at : p->n;
+                if (!(m = wl_metric(l, p->r[run].cs))) { free(ln); return -ENOMEM; }
+                isobj = d->cs[p->r[run].cs].flags & WC_OBJ;
+            }
+            int k = 1, a, ma = m->asc, md = m->desc, mh = m->lineh;
+            unsigned cp = (u8)p->t[o];
+            if (cp > 0x20 && cp < 0x7F && cp != '-') {         /* a letter of the plain kind: most of them */
+                a = m->adv[cp - 0x20];
+                if (x + a <= room || o == start) {
+                    x += a;
+                    o++;
+                    wns = x;
+                    spw = sp;
+                    if (m != counted) { counted = m; if (ma > asc) asc = ma; if (md > desc) desc = md; if (mh > lh) lh = mh; }
+                    continue;
+                }
+            } else if (cp >= 0x80) cp = wd_utf8(p->t + o, p->n - o, &k);
+            if (cp == WD_BREAK) { o += k; end = o; forced = 1; if (ma > asc) asc = ma; if (md > desc) desc = md; if (mh > lh) lh = mh; break; }
             if (cp == ' ') {
                 x += m->adv[0];
                 o += k;
@@ -155,7 +177,7 @@ int wl_break(struct wlay *l, struct wpara *p)
                 continue;
             }
             if (cp == '\t') { a = tab_next(pf, lead + x) - (lead + x); tabs = 1; }
-            else if (cp == WD_OBJ && (d->cs[p->r[run].cs].flags & WC_OBJ)) { int oh; obj_size(l, d->cs[p->r[run].cs].col, room, &a, &oh); ma = oh; md = 0; mh = oh + 40; }
+            else if (cp == WD_OBJ && isobj) { int oh; obj_size(l, d->cs[p->r[run].cs].col, room, &a, &oh); ma = oh; md = 0; mh = oh + 40; }
             else a = wl_adv(m, cp);
             if (x + a > room && o > start) {    /* it does not fit: the line ends at the last place it may, else here */
                 if (brk > start) { end = brk; wns = b_w; asc = b_asc; desc = b_desc; lh = b_lh; spw = b_sp; }

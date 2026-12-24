@@ -24,6 +24,7 @@ struct pdfw {
     int *page; int npage, cpage;
     struct buf c;                       /* the page's contents */
     int w, h, open, nfont;
+    int img[PW_IMGS], nimg;             /* the open page's pictures (their objects) */
     unsigned rgb; int haverg;
     char title[200];
     struct font f[PW_FONTS];
@@ -175,7 +176,14 @@ static void page_end(struct pdfw *p)
     bstr(&b, "] /Resources << /Font << ");
     for (int i = 0; i < p->nfont; i++) { char t[32]; snprintf(t, sizeof t, "/F%d %d 0 R ", i, p->f[i].obj); bstr(&b, t); }
     char t[48];
-    snprintf(t, sizeof t, ">> >> /Contents %d 0 R >>\nendobj\n", co);
+    bstr(&b, ">> ");
+    if (p->nimg) {                      /* (zenith-write's pictures) */
+        bstr(&b, "/XObject << ");
+        for (int i = 0; i < p->nimg; i++) { snprintf(t, sizeof t, "/I%d %d 0 R ", p->img[i], p->img[i]); bstr(&b, t); }
+        bstr(&b, ">> ");
+        p->nimg = 0;
+    }
+    snprintf(t, sizeof t, ">> /Contents %d 0 R >>\nendobj\n", co);
     bstr(&b, t);
     if (b.err) p->err = p->err ? p->err : b.err;
     else { obj(p, pg); put(p, b.p, b.n); }
@@ -194,6 +202,24 @@ static void colour(struct pdfw *p, unsigned rgb)
 }
 static void rect(struct pdfw *p, int x, int y, int w, int h) { bnum(&p->c, x); bnum(&p->c, p->h - y - h); bnum(&p->c, w); bnum(&p->c, h); bstr(&p->c, "re "); }
 void pw_fill(struct pdfw *p, int x, int y, int w, int h, unsigned rgb) { colour(p, rgb); rect(p, x, y, w, h); bstr(&p->c, "f\n"); }
+void pw_image(struct pdfw *p, int x, int y, int w, int h, const unsigned *rgb, int iw, int ih)
+{
+    char t[140];
+    if (p->nimg >= PW_IMGS || iw <= 0 || ih <= 0 || iw > 8192 || ih > 8192 || p->err) return;
+    unsigned n = (unsigned)iw * (unsigned)ih;
+    u8 *d = malloc(n * 3);
+    if (!d) { p->err = -ENOMEM; return; }
+    for (unsigned i = 0; i < n; i++) { d[3 * i] = (u8)(rgb[i] >> 16); d[3 * i + 1] = (u8)(rgb[i] >> 8); d[3 * i + 2] = (u8)rgb[i]; }
+    int o = obj_new(p);
+    snprintf(t, sizeof t, "/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 ", iw, ih);
+    stream(p, o, t, d, n * 3);
+    free(d);
+    p->img[p->nimg++] = o;
+    bstr(&p->c, "q ");
+    bnum(&p->c, w); bstr(&p->c, "0 0 "); bnum(&p->c, h); bnum(&p->c, x); bnum(&p->c, p->h - y - h);
+    snprintf(t, sizeof t, "cm /I%d Do Q\n", o);
+    bstr(&p->c, t);
+}
 void pw_poly(struct pdfw *p, const int *xy, int n, unsigned rgb)
 {
     colour(p, rgb);

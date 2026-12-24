@@ -34,7 +34,7 @@ struct wpf {                            /* a paragraph's format: 32 bytes */
     u8 ntab, pad;
     u16 tab[WD_TABS];                   /* twips from the left margin; the top two bits the kind */
 };
-enum { WS_OWN, WS_BODY, WS_TITLE, WS_H1, WS_H2, WS_H3, WS_LIST };
+enum { WSK_OWN, WSK_BODY, WSK_TITLE, WSK_H1, WSK_H2, WSK_H3, WSK_LIST };
 struct wstyle { char name[24]; u16 cs, pf; u8 next, kind; };
 
 struct wrun { u16 at, cs; };
@@ -159,6 +159,7 @@ struct wmetric {                        /* a character style measured: made when
 struct wlay {
     struct wdoc *d;
     const struct wface *face[WFA_N];    /* set by the program; 0: WFA_SANS's */
+    const struct wface *(*want)(struct wlay *l, int face);      /* asked once for a face that is not set (0: nobody) -> it, 0 */
     int (*family)(const char *name);    /* a font's name -> 0 sans, 1 mono, 2 serif (0: all sans) */
     struct wmetric **m; int nm;         /* by character style */
     int textw;                          /* the column's width, twips (from the setup) */
@@ -197,4 +198,8 @@ char *wd_to_text(const struct wdoc *d, int markdown, int *len);
 /* a piece as a small FORM ZWRT (the clipboard's rich form) and back, into another document's tables */
 int wd_frag_pack(const struct wdoc *d, const struct wfrag *f, u8 **out);
 int wd_frag_unpack(struct wdoc *d, const u8 *p, unsigned n, struct wfrag *f);
+/* for the readers of other programs' files (docx.c, odt.c) */
+void wd_clear(struct wdoc *d);          /* no paragraphs (until wd_done) */
+int wd_append(struct wdoc *d, const char *t, int n, const struct wrun *r, int nr, int ps, int pf, int tb, int row, int col);   /* 0, -ENOMEM */
+int wd_done(struct wdoc *d);            /* one paragraph at least */
 int wd_check(const struct wdoc *d);     /* the tests': everything in the document is in order -> 0, or a line number */

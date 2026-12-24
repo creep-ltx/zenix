@@ -7,6 +7,7 @@
 #include "../ttf/ttf.h"
 
 #define PW_FONTS 8
+#define PW_IMGS 24                      /* pictures on one page */
 struct pdfw;
 #define PW_A4_W 595276
 #define PW_A4_H 841890
@@ -20,6 +21,8 @@ void pw_page(struct pdfw *p, int w, int h);     /* a new page (the last one ends
 void pw_text(struct pdfw *p, int font, int size, int x, int y, unsigned rgb, const char *s, int n);     /* y: the
                                          * baseline; size below 0: that size, slanted 12 degrees */
 void pw_fill(struct pdfw *p, int x, int y, int w, int h, unsigned rgb);
+/* a picture of iw x ih pixels (0x00RRGGBB) in the box x, y, w, h (zenith-write's; at most PW_IMGS a page) */
+void pw_image(struct pdfw *p, int x, int y, int w, int h, const unsigned *rgb, int iw, int ih);
 void pw_poly(struct pdfw *p, const int *xy, int n, unsigned rgb);        /* a filled shape of n points */
 void pw_clip(struct pdfw *p, int x, int y, int w, int h);       /* until pw_unclip: only what is inside shows */
 void pw_unclip(struct pdfw *p);
