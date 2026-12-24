@@ -568,7 +568,7 @@ static int fill_mem(const void *ctx, u8 *base, const struct zexe *h)
     return 0;
 }
 /* ... or straight from the file system: no buffer holding the whole file, so a spawn needs only the process's own
- * memory (plus the relocation table on the kernel heap: a few KB for most programs, never more than half the image) */
+ * memory (plus the relocation table on the kernel heap: a few KB for most programs, never more than twice the image: at most one entry of 4 bytes for every 2 bytes of it) */
 static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
 {
     const struct exec_src *x = ctx;
@@ -640,7 +640,7 @@ const char *zexe_bad(const struct zexe *h, u32 fsize)
     if (h->nreloc && h->image_size < 4)
         return "relocations in an empty image";
     if (h->nreloc > h->image_size / 2)  /* each names its own even word: more is no linker's (the table's kernel-heap
-                                         * block is never bigger than the image) */
+                                         * block is at most twice the image) */
         return "too many relocations";
     if (h->mem_size < h->image_size || h->mem_size > ZEXE_MEM_MAX)
         return "memory size impossible";
@@ -685,7 +685,7 @@ static const char *zexl_bad(const struct zexl *h, u32 fsize)
         return bad;
     u32 at = h->reloc_off + h->nreloc * 4;              /* inside the file (zexe_bad): no wrap */
     if (h->nimp > (fsize - at) / 8 || h->nimp > h->image_size / 4)   /* (each a distinct long word: the kernel heap's
-                                                                   * table is never more than the image) */
+                                                                   * table is at most twice the image) */
         return "bad imports";
     if (h->lib[0] != '/' || h->lib[23])
         return "no library path";     /* (any path: the library runs in the program's own process, as its code) */
