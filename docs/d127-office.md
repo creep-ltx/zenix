@@ -748,3 +748,45 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
+
+## 17. Budget: as planned (2026-12-24, branch office-budget)
+
+Section 6.2 in detail, decided before the building; section 18 says what was built. For a household, not for an
+accountant: money in, money out, what was meant to be spent, what is left.
+
+- **Its data is its own, in memory, not a Base store and not Sheet's formulas** (6.2 had both): Base's store does
+  not exist yet, and a year of a household is a few thousand transactions of 22 bytes. Sums are plain additions of
+  whole numbers. The formula engine is not linked into the program at all: it is in the part that makes sheets (below).
+- **Amounts are whole numbers of the smallest unit** (öre: 64 bits, two decimals by default, 0-3 by the document):
+  exact, and one `add`/`addx` on a 68k. Typed and imported text goes through `dec_parse` (4.2), rounded once.
+- **Dates are days** in Sheet's count (1900 system), never times. Today is Sheet's `now()`, the clock's zone.
+- **What a document holds:** accounts (bank, cash, savings, card; an opening balance), categories (income or
+  expense, a budget a month, another for single months), transactions (day, amount, category, account, note; a
+  transfer names a second account and is neither income nor expense), recurring items (weekly, monthly, yearly,
+  every n; entered as transactions when their day has come, at opening and on demand, at most 60 an item at once),
+  rules (a text found in a bank's note gives a category; the longest wins), and what was learnt of each bank's file
+  (its heading line: which account it goes to).
+- **Rules are learnt:** giving a category to an imported transaction remembers its note's first words, and gives the
+  category to the other imported ones without one that have them. One step, undone whole.
+- **Bank files (CSV):** UTF-8 or Latin-1, `;` `,` or tab, lines before the headings passed over, the date, amount and
+  text columns found by their headings (Swedish and English) or by what they hold, dates as 2026-12-24, 20261224,
+  24.12.2026, 24/12/2026, amounts with a comma or a point, spaces between thousands, a minus of any kind. A row
+  already there (same day, amount, note, account) is left out, so overlapping statements can be read again.
+  Nothing unsure is guessed silently: a file without a date and an amount column is refused, in words.
+- **The window:** seven views chosen by segments or keys: Month (each category's outcome against its budget as a
+  bar, read without colour too: an over-spent bar is striped and says by how much), Year (categories by months),
+  Transactions (the month's, the year's or all; a table of the kit's, any column sorted, a text found), Accounts
+  (balances), Recurring, Categories, Rules. One form line below, shown while a row is added or changed. Everything
+  undone and redone without limit; every key from the keys file.
+- **Useful when empty:** a first start makes a document with four accounts and a Swedish household's usual
+  categories (in English, as the whole program), at `~/budget.zbudget`; no questions.
+- **Out:** CSV of the transactions shown; and a month or a year **as a sheet**, made by a part
+  (`/usr/lib/zenith-office/budget`) that holds Sheet's core: it builds a book (sums as formulas) and writes Sheet's
+  own `.zsheet`, or hands it to the existing parts `files` (`.xlsx`, `.ods`) and `pdf` (the report printed). A part
+  that loads parts: it carries their tables. The program pays nothing for any of it until a report is made.
+- **The file:** `FORM ZBGT`, chunks `HEAD ACCT CATS BUDG TXNS RECU RULE BANK`; saved as Sheet's are (a new file,
+  renamed).
+- **Budgets:** the program under 60 KB on disk (section 7 had 80-100), the part about 80 KB, 10,000 transactions
+  under 400 KB of memory, opened within a second and scrolled a row a frame on the 68030/50.
+- **Later:** a year's chart, savings goals, split payments (each its own step after the first version), loans,
+  several currencies, OFX/CAMT.
