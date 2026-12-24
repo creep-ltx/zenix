@@ -1302,7 +1302,7 @@ void op_reply(int o, struct call *c, struct res *r)
         ch->start = (u32)c->off; ch->n = 0; ch->eof = 0;
         u32 pos = (u32)c->off;
         u64 fid, ck = c->cookie;
-        const u8 *nm; u32 nl;
+        const u8 *nm; u32 nl, out = 0;
         int plus = c->proc == P3_READDIRPLUS, more;
         struct xdr x = r->dir;
         struct res er;
@@ -1310,8 +1310,8 @@ void op_reply(int o, struct call *c, struct res *r)
         while ((more = dec_dirent(&x, plus, &fid, &nm, &nl, &ck, &er)) > 0) {
             int ok = nl > 0;
             for (u32 i = 0; i < nl; i++) if (!nm[i] || nm[i] == '/') ok = 0;
-            if (!ok) { if (!rt->logged) lg("a name with a NUL or / from the NAS: left out", 0, -1, 0); rt->logged = 1; continue; }
-            if (nl > 63) { if (!rt->logged) lg("a name longer than 63 bytes: left out of the listing", 0, -1, 0); rt->logged = 1; continue; }
+            if (!ok) { if (!rt->logged) lg("a name with a NUL or / from the NAS: left out", 0, -1, 0); rt->logged = 1; out++; continue; }
+            if (nl > 63) { if (!rt->logged) lg("a name longer than 63 bytes: left out of the listing", 0, -1, 0); rt->logged = 1; out++; continue; }
             struct nfs_udirent *ue = &ch->e[ch->n];
             u32 ino;
             int child = -1;
@@ -1333,7 +1333,16 @@ void op_reply(int o, struct call *c, struct res *r)
         }
         if (more < 0) { lg("a malformed directory listing", 0, -1, 0); op->err = -EIO; ch->valid = 0; break; }
         if (more == 0) ch->eof = (u8)er.eof;
-        if (more == 0 && !er.eof && !ch->n) ch->eof = 1;   /* nothing and no end: taken as the end (no endless asking) */
+        if (more == 0 && !er.eof && !ch->n) {
+            /* only names left out, and more to come: the listing goes on after them, from the same position (the
+             * next turn asks again; ++op->step bounds it). Nothing at all and no end: taken as the end */
+            if (out && ck != c->cookie) {
+                for (int i = 0; i < rt->n; i++) if (rt->pos[i] == (u32)c->off) rt->cookie[i] = ck;
+                ch->valid = 0;
+                break;
+            }
+            ch->eof = 1;
+        }
         if (!ch->eof && rt->n < RD_STARTS && pos > rt->pos[rt->n - 1]) { rt->pos[rt->n] = pos; rt->cookie[rt->n] = ck; rt->n++; }
         else if (!ch->eof && pos > rt->pos[rt->n - 1]) { rt->pos[rt->n - 1] = pos; rt->cookie[rt->n - 1] = ck; }
         break;

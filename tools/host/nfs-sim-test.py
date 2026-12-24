@@ -358,6 +358,20 @@ def t_bigdir():
     ok(c.cmd("readdir %d 302" % ino).startswith("0 "), "past the end: 0")
     r40 = c.cmd("readdir %d 42" % ino)
     ok(" f040 " in r40, "position 42 is f040 (after . and ..): " + r40)
+    # a run of names too long to show (over 63 bytes) fills whole answers: the names after it are still listed
+    # (audit 2026-12-24 round 2, FS2-N04)
+    sim.mkdir("long")
+    for i in range(5):
+        sim.put_file("long/a%d" % i, b"")
+        sim.put_file("long/z%d" % i, b"")
+    for i in range(60):
+        sim.put_file("long/m%02d-%s" % (i, "x" * 90), b"")
+    c.all = []
+    r = c.cmd("ls long")
+    got = sorted(l.split()[0] for l in c.all if l.startswith("  "))
+    ok(res(r) == 0 and got == [".", ".."] + ["a%d" % i for i in range(5)] + ["z%d" % i for i in range(5)],
+       "60 names over 63 bytes in a row are left out, the names after them are listed: %s %s" % (r, got))
+    ok(any("longer than 63 bytes" in l for l in c.logs()), "and the log says names were left out")
     # a bad cookie mid-listing: the listing starts again and skips to the position
     sim.fault("badcookie", 1)
     r = c.cmd("readdir %d 250" % ino)
