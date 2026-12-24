@@ -678,7 +678,7 @@ slotmask mmu_winners;                   /* (resident) bit n: procs[n] holds a wi
 struct inbox { u32 pg[NIBPG]; slotmask busy; u8 rr, npg; u8 used[NPROC_MAX]; struct krec *rec[NPROC_MAX]; };   /* used: the end
                                          * of the copies of a request it never saw, in longs (cleared before the slot
                                          * is used again); npg: its pages; rec: the request whose copy a slot holds */
-struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 idp, pown, kept, pad[3]; };    /* b: its bounce pages
+struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 idp, pown, kept, gone, pad[2]; };    /* b: its bounce pages
                                          * (bncs[]); idp: its part pages that are wholly the client's own memory are
                                          * mapped as they are (a service's window, D60 stage 3); pown: bit 1 its first
                                          * page, bit 2 its last, mapped so by it; kept: made at the receive (stage 6:
@@ -1191,7 +1191,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static void win_drop_i(struct 
             u32 lo, hi;
             wpart(w, p, &lo, &hi);
             if (nb < w->nb && bncs[w->b[nb]].lp == p)
-                bnc_put(w->b[nb++], lo, hi, back && w->wr && !w->sync);
+                bnc_put(w->b[nb++], lo, hi, back && w->wr && !w->sync && !w->gone);
             else if (t->root && !own_page(s, p) && (wwhole(w, p) || (w->pown & wbit(w, p))) &&
                      dget(t->root, p) == (p | D_PAGE | cmode(p) | D_VALID | (w->wr ? 0 : D_WP))) {
                 dkeep = 1;              /* D60 stage 3: a server's tree keeps the tables of its clients' memory (as
@@ -1237,6 +1237,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static int win_make_i(struct k
     w->srv = (u8)si;
     w->wr = (u8)wr;
     w->sync = 0;
+    w->gone = 0;
     w->nb = 0;
     w->idp = (u8)own;                   /* (s is current: give and peer run in the server) */
     w->kept = gown >= 0;                /* (made by mmu_give_: the next receive can take it over) */
@@ -1333,7 +1334,9 @@ KMMU static void wsync(struct win *w, int out)
         u32 lo, hi;
         wpart(w, b->lp, &lo, &hi);
         void *in = (void *)(b->pp + (lo & PGM));
-        if (out)
+        if (w->gone)
+            ;                           /* (K2-02: the client's block was freed: nothing goes there, nothing comes) */
+        else if (out)
             mmu_fcpy((void *)lo, in, hi - lo);
         else
             mmu_fcpy(in, (const void *)lo, hi - lo);
@@ -2435,6 +2438,12 @@ KMMU static void mmu_freed_(u32 data, u32 len, u32 owner)
     for (int i = 0; i < NSHMT; i++)
         if (shms[i].size && shms[i].base - data < len)
             shms[i].size = 0;
+    /* audit 2026-12-24 K2-02: a window that lies on the freed block never copies its part pages back into it (the
+     * block is somebody else's by the time its request is answered). Reachable only when a driver's DMA memory that
+     * a client took by SYS_shm is freed while a request with a buffer in it is still held */
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].k && wins[i].n && wins[i].a < data + len && wins[i].a + wins[i].n > data)
+            wins[i].gone = 1;
     leave(s);
 }
 
