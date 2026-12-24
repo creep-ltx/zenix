@@ -237,20 +237,7 @@ static int put(char **b, size_t *n, size_t *cap, const char *s, size_t len)
 }
 #define PUTS(s) put(&b, &n, &cap, (s), strlen(s))
 
-static void base64(const char *s, char *o, size_t room)
-{
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    size_t n = strlen(s), k = 0;
-    for (size_t i = 0; i < n && k + 5 < room; i += 3) {
-        unsigned v = (unsigned char)s[i] << 16 | (i + 1 < n ? (unsigned char)s[i + 1] << 8 : 0) |
-                     (i + 2 < n ? (unsigned char)s[i + 2] : 0);
-        o[k++] = t[v >> 18 & 63];
-        o[k++] = t[v >> 12 & 63];
-        o[k++] = i + 1 < n ? t[v >> 6 & 63] : '=';
-        o[k++] = i + 2 < n ? t[v & 63] : '=';
-    }
-    o[k] = 0;
-}
+int zb64enc(const void *in, unsigned n, char *out);   /* libz's (user/zenc.c) */
 
 static const char *mp_boundary = "----zenithweb0d82zenixform";
 
@@ -305,7 +292,7 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
     const char *auth = urldb_get_auth_details(f->url, NULL);
     if (auth && strlen(auth) < 300) {
         char b64[408];
-        base64(auth, b64, sizeof b64);
+        zb64enc(auth, (unsigned)strlen(auth), b64);       /* at most 400 characters */
         r |= PUTS("Authorization: Basic ") | PUTS(b64) | PUTS("\r\n");
     }
     if (body) {

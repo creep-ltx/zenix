@@ -234,7 +234,7 @@ static void words(struct sb *b, const char *s)
         u32 k = n - i < 45 ? n - i : 45;
         while (k < n - i && k && ((u8)s[i + k] & 0xC0) == 0x80) k--;
         char e[64];
-        b64_encode((const u8 *)s + i, (int)k, e);
+        zb64enc((const u8 *)s + i, (int)k, e);
         sb_printf(b, "%s=?UTF-8?B?%s?=", i ? "\r\n " : "", e);
         i += k;
     }
@@ -503,7 +503,7 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
         char line[80];
         for (u32 o = 0; o < att[i].len; o += 57) {
             u32 k = att[i].len - o < 57 ? att[i].len - o : 57;
-            int l = b64_encode((const unsigned char *)att[i].data + o, (int)k, line);
+            int l = zb64enc((const unsigned char *)att[i].data + o, (int)k, line);
             sb_put(&out, line, (u32)l);
             sb_puts(&out, "\r\n");
         }

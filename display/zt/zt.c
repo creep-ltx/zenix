@@ -171,9 +171,9 @@ void zt_fill(int win, int x, int y, int w, int h, unsigned rgb)
 int zt_cpu_fast(void)
 {
     u32 zi[8] = { 0 };
-    if (sys3(93, 0, (u32)zi, sizeof zi) < 0)
+    if (sys_machine(zi, 8) < 0)
         return 0;
-    return (zi[2] & 0x88) || (zi[0] >= 32 && (zi[7] & 1));
+    return (zi[UZI_ATTN] & UZA_FASTCPU) || uzi_emu68(zi);
 }
 int zt_textw(int f, const char *s, int n)
 {

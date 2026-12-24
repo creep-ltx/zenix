@@ -558,7 +558,7 @@ static void default_style(void)
     /* drags: the outline on a 68020/68030, the whole window on a 68040/68060 (and Emu68, which says 68040): D38
      * question 3's default, from the CPU AmigaOS found (exec's AttnFlags, through ZINE_INFO) */
     u32 zi[7];
-    style.drag = sys3(93, 0, (u32)zi, sizeof zi) == 0 && (zi[2] & 0x88) ? 0 : DRAG_OUTLINE;
+    style.drag = sys_machine(zi, 7) == 0 && (zi[UZI_ATTN] & UZA_FASTCPU) ? 0 : DRAG_OUTLINE;
 }
 static int pf2_pen = -1;                /* a lifted window's stand-in for pen 0 (D38 "Dragging with the chips") */
 static int cop_ptr;                     /* the pointer's colours 17-19 in the Copper lists (D61) */

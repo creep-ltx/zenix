@@ -24,7 +24,7 @@ bad() { echo "FAIL mail-test: $*"; fails=$((fails + 1)); }
 
 part_units() {
     # shellcheck disable=SC2086
-    $HOSTCC $HCFLAGS $SAN -o "$OUT/mail-core-test" tools/host/mail-core-test.c net/mail/*.c 2>"$OUT/core.build.log" ||
+    $HOSTCC $HCFLAGS $SAN -o "$OUT/mail-core-test" tools/host/mail-core-test.c net/mail/*.c user/zenc.c 2>"$OUT/core.build.log" ||
         { tail -20 "$OUT/core.build.log"; bad "mail-core-test does not build"; return; }
     "$OUT/mail-core-test" || bad "units"
 }
@@ -36,7 +36,7 @@ part_sessions() {
     if [ ! -x "$OUT/mail-client" ] || [ -n "$(find tools/host/mail-client.c net/mail crypto -newer "$OUT/mail-client" -print -quit)" ]; then
         # shellcheck disable=SC2086
         $HOSTCC $HCFLAGS $SAN $BRDEF -Icrypto/bearssl/inc -Icrypto/bearssl/src -o "$OUT/mail-client" \
-            tools/host/mail-client.c net/mail/*.c $lib crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c \
+            tools/host/mail-client.c net/mail/*.c user/zenc.c $lib crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c \
             2>"$OUT/client.build.log" || { tail -20 "$OUT/client.build.log"; bad "mail-client does not build"; return; }
     fi
     rm -f "$OUT"/servers.log "$OUT"/*.out

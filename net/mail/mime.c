@@ -193,41 +193,6 @@ void mime_text(struct sb *b, const char *in, u32 n, const char *charset) { text_
 void mime_keep(struct sb *b, const char *in, u32 n) { text_x(b, in, n, "", 1); }
 
 /* ---- transfer encodings ---- */
-static int b64v(int c)
-{
-    return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 :
-           c == '+' ? 62 : c == '/' ? 63 : -1;
-}
-u32 b64_decode(const char *in, u32 n, char *out)
-{
-    u32 o = 0, bits = 0, nb = 0;
-    for (u32 i = 0; i < n; i++) {
-        if (in[i] == '=') break;
-        int v = b64v((u8)in[i]);
-        if (v < 0) continue;
-        bits = bits << 6 | (u32)v;
-        nb += 6;
-        if (nb >= 8) {
-            nb -= 8;
-            out[o++] = (char)(bits >> nb);
-        }
-    }
-    return o;
-}
-int b64_encode(const unsigned char *in, int n, char *out)
-{
-    static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    int o = 0;
-    for (int i = 0; i < n; i += 3) {
-        u32 v = (u32)in[i] << 16 | (i + 1 < n ? (u32)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
-        out[o++] = a[v >> 18];
-        out[o++] = a[v >> 12 & 63];
-        out[o++] = i + 1 < n ? a[v >> 6 & 63] : '=';
-        out[o++] = i + 2 < n ? a[v & 63] : '=';
-    }
-    out[o] = 0;
-    return o;
-}
 static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 u32 qp_decode(const char *in, u32 n, char *out, int hdr)
 {
@@ -324,7 +289,7 @@ char *mime_hdecode(const char *v, u32 n)
                     char *st = strchr(cs, '*');     /* RFC 2231's language */
                     if (st) *st = 0;
                     if (dec) {
-                        u32 dn = (v[c1 + 1] | 32) == 'b' ? b64_decode(v + t0, t1 - t0, dec) : qp_decode(v + t0, t1 - t0, dec, 1);
+                        u32 dn = (v[c1 + 1] | 32) == 'b' ? zb64dec(v + t0, t1 - t0, dec) : qp_decode(v + t0, t1 - t0, dec, 1);
                         mime_text(&b, dec, dn, cs);
                         free(dec);
                     }
@@ -722,7 +687,7 @@ static char *decode(int enc, const char *b, u32 n, u32 *on)
 {
     char *o = malloc(n + 4);
     if (!o) return 0;
-    *on = enc == ENC_B64 ? b64_decode(b, n, o) : enc == ENC_QP ? qp_decode(b, n, o, 0) : (memcpy(o, b, n), n);
+    *on = enc == ENC_B64 ? zb64dec(b, n, o) : enc == ENC_QP ? qp_decode(b, n, o, 0) : (memcpy(o, b, n), n);
     return o;
 }
 char *mime_decode_part(const struct mpart *p, u32 *n) { return decode(p->enc, p->body, p->len, n); }

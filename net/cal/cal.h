@@ -148,8 +148,9 @@ int dav_resolve(struct http_url *u, const struct http_url *base, const char *hre
 void dav_hnorm(char *out, int cap, const char *href);
 /* a URL's text ("https://host[:port]/path") */
 void dav_urltext(char *out, int cap, const struct http_url *u);
-/* the base64 of n bytes (net/mail/mime.c's, shared) */
-int b64_encode(const unsigned char *in, int n, char *out);
+#ifdef CAL_HOST
+int zb64enc(const void *in, unsigned n, char *out);         /* base64, 0-ended: 4 * ((n + 2) / 3) + 1 bytes (user/zenc.c) */
+#endif
 
 /* the accounts file (docs/d80-calendar.md 4.3) */
 struct cal_acct {

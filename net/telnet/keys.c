@@ -3,6 +3,7 @@
  * mode passes the keys through (the console sends UTF-8 itself); a BBS mode whose console sends UTF-8 (no 8-bit mode:
  * the PC font refused, the rules refused) decodes them first, so a Swedish letter is one Latin-1 key again. */
 #include "telnet.h"
+int zu8cp(const void *s, unsigned n, unsigned *cp);   /* libz's (user/zenc.c) */
 
 static unsigned char held[4];           /* a UTF-8 character split between two calls (one telnet a process) */
 static int nheld;
@@ -11,23 +12,11 @@ static int nheld;
  * is not UTF-8 is itself (Latin-1) */
 static int u8(const unsigned char *in, long n, unsigned long *cp)
 {
-    unsigned char c = in[0];
-    int k = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 1;
-    unsigned char lo = c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80, hi = c == 0xED ? 0x9F : c == 0xF4 ? 0x8F : 0xBF;
+    unsigned c = in[0];
+    int k = zu8cp(in, (unsigned)n, &c);
+    if (!k) { c = in[0]; k = 1; }
     *cp = c;
-    if (k == 1)
-        return 1;
-    for (int i = 1; i < k; i++) {
-        if (i >= n)
-            return 0;
-        if (i == 1 ? in[1] < lo || in[1] > hi : (in[i] & 0xC0) != 0x80)
-            return 1;
-    }
-    *cp = k == 2 ? (unsigned long)(c & 0x1F) << 6 | (in[1] & 0x3F) :
-          k == 3 ? (unsigned long)(c & 0x0F) << 12 | (unsigned long)(in[1] & 0x3F) << 6 | (in[2] & 0x3F) :
-          (unsigned long)(c & 0x07) << 18 | (unsigned long)(in[1] & 0x3F) << 12 | (unsigned long)(in[2] & 0x3F) << 6 |
-          (in[3] & 0x3F);
-    return k;
+    return k < 0 ? 0 : k;
 }
 
 /* one key's code point for a BBS mode -> out; returns the bytes written */

@@ -58,16 +58,6 @@ static u8 *slurp(const char *path, u32 *len, struct ustat *st)
     return b;
 }
 
-static u32 crc32(const u8 *p, u32 n)
-{
-    u32 c = 0xFFFFFFFFu;
-    while (n--) {
-        c ^= *p++;
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
-    }
-    return ~c;
-}
 
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 
@@ -83,7 +73,7 @@ static u32 load_blob(u32 *size)
         die("zine: " BLOB " is damaged (%s)", "not ZINE's blob");
     u32 want = be32(f + ZINB_OFF + 8);
     f[ZINB_OFF + 8] = f[ZINB_OFF + 9] = f[ZINB_OFF + 10] = f[ZINB_OFF + 11] = 0;
-    if (crc32(f, len) != want)
+    if (zcrc32s(0, f, len) != want)
         die("zine: " BLOB " is damaged (%s)", "its checksum is wrong");
     if (be32(f + ZINB_OFF + 4) != ZINE_LAYOUT)
         die("zine: ZINE's files and %s are from different versions: finish the update first", "/bin/zine");

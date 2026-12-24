@@ -14,7 +14,7 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-cal.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 CC=${HOSTCC:-cc}
 FLAGS="-DHOST -DCAL_HOST -DMAIL_HOST -std=gnu99 -g -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all"
-CORE="net/cal/ical.c net/cal/dav.c net/cal/sync.c display/zenith/zclock.c display/zenith/ics.c net/http/http.c net/mail/compose.c net/mail/mime.c net/mail/proto.c"
+CORE="net/cal/ical.c net/cal/dav.c net/cal/sync.c display/zenith/zclock.c display/zenith/ics.c net/http/http.c net/mail/compose.c net/mail/mime.c net/mail/proto.c user/zenc.c"
 fails=0
 bad() { echo "FAIL cal-host-test: $*"; fails=$((fails + 1)); }
 

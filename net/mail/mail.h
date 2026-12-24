@@ -147,9 +147,11 @@ u32 mime_date(const char *v);                               /* an RFC 5322 date 
 void mime_text(struct sb *b, const char *in, u32 n, const char *charset);
 void mime_keep(struct sb *b, const char *in, u32 n);         /* the same as UTF-8 (else ISO-8859-1), tabs kept */
 void mime_html(struct sb *b, const char *in, u32 n);        /* clean UTF-8 HTML made text */
-u32 b64_decode(const char *in, u32 n, char *out);           /* out: n * 3 / 4 + 3 bytes at least */
+#ifdef MAIL_HOST
+unsigned zb64dec(const char *in, unsigned n, void *out);    /* out: n * 3 / 4 + 3 bytes at least (user/zenc.c) */
+int zb64enc(const void *in, unsigned n, char *out);         /* base64, 0-ended: 4 * ((n + 2) / 3) + 1 bytes (user/zenc.c) */
+#endif
 u32 qp_decode(const char *in, u32 n, char *out, int hdr);   /* hdr: '_' a space (RFC 2047 Q) */
-int b64_encode(const unsigned char *in, int n, char *out);  /* 4 * ((n + 2) / 3) + 1 bytes */
 
 /* ---- a message written ---- */
 struct maddr { char *name, *addr; };

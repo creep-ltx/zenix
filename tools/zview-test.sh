@@ -29,7 +29,7 @@ tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/dis
     "$B/img-ilbm.zx" "$B/img-gif.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 cc -O2 -fwrapv -fno-strict-aliasing -Iuser/miniz -Idisplay/img -o "$OUT/imghost" tools/img-host-test.c display/img/jpeg.c display/img/bmp.c \
-    display/img/imgrows.c display/img/imgkind.c display/img/imgscale.c display/img/png.c display/img/pic.c \
+    display/img/imgrows.c display/img/imgkind.c display/img/imgscale.c display/img/png.c user/zcrc.c display/img/pic.c \
     user/miniz/miniz_tinfl.c 2>"$OUT/cc.log" || { echo "FAIL the host decoder"; cat "$OUT/cc.log"; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/resize.log" 2>&1 ||

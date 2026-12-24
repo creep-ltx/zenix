@@ -28,7 +28,7 @@ unshare --map-root-user --map-auto -nm true 2>/dev/null || { echo "FAIL unshare 
 BRDEF="-DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0"
 # shellcheck disable=SC2086
 cc -std=gnu99 -O1 -DMAIL_HOST $BRDEF -Icrypto/bearssl/inc -Icrypto/bearssl/src -o $OUT/mail-client tools/host/mail-client.c \
-    net/mail/*.c crypto/zc/*.c $(find crypto/bearssl/src -name '*.c') crypto/monocypher/monocypher.c \
+    net/mail/*.c user/zenc.c crypto/zc/*.c $(find crypto/bearssl/src -name '*.c') crypto/monocypher/monocypher.c \
     crypto/monocypher/monocypher-ed25519.c 2>$OUT/client.build.log || { echo "FAIL tools/host/mail-client does not build"; exit 1; }
 T=$OUT/ns; rm -rf "$T"; mkdir -p "$T"
 head -c 64 /dev/urandom > $OUT/seed

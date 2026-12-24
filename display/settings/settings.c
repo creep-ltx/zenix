@@ -31,8 +31,6 @@
 
 typedef unsigned char u8;
 typedef unsigned short u16;
-#define ZINE_INFO 0                     /* (kernel/zine.h's: SYS_zine 93's machine record, as libzt asks it) */
-#define UZI_EMU68 1
 
 static int verbose, win = -1, W, H, quit;
 
@@ -431,7 +429,7 @@ static void keymaps_read(void)
     struct ukeymap k;
     memset(&k, 0, sizeof k);
     k.size = sizeof k;
-    if (sys3(89, CON_KEYMAP, (u32)&k, KMAP_GET) == 0) {
+    if (sys_conkeymap(&k, KMAP_GET) == 0) {
         rdelay = k.delay * 10;
         rrate = (100 + k.rate / 2) / k.rate;
     }
@@ -877,12 +875,12 @@ static void build_pane(int p)
         add(RK_BIG, 0, "Zenix", sys_update(UPD_INFO, (u32)&u, sizeof u) == 0 ? (u.kver[15] = 0, u.kver) : "");
         u32 zi[8];
         memset(zi, 0, sizeof zi);
-        sys3(93, ZINE_INFO, (u32)zi, sizeof zi);   /* size, layout, attn, chip total/free, fast total/free, machine */
-        u32 at = zi[2];
-        const char *cpu = at & 0x80 ? "68060" : at & 8 ? "68040" : at & 4 ? "68030" : at & 2 ? "68020" : "68000";
-        snprintf(b, sizeof b, "%s%s", cpu, zi[7] & UZI_EMU68 ? " (Emu68 on a PiStorm)" : "");
+        sys_machine(zi, 8);
+        u32 at = zi[UZI_ATTN];
+        const char *cpu = at & UZA_68060 ? "68060" : at & UZA_68040 ? "68040" : at & UZA_68030 ? "68030" : at & UZA_68020 ? "68020" : "68000";
+        snprintf(b, sizeof b, "%s%s", cpu, zi[UZI_MACHINE] & UZI_EMU68 ? " (Emu68 on a PiStorm)" : "");
         add(RK_INFO, 0, "Processor", b);
-        add(RK_INFO, 0, "Maths", at & 0x40 ? "the 68040/060's own FPU" : at & 0x20 ? "68882" : at & 0x10 ? "68881" :
+        add(RK_INFO, 0, "Maths", at & UZA_FPU40 ? "the 68040/060's own FPU" : at & UZA_68882 ? "68882" : at & UZA_68881 ? "68881" :
             "none (in software)");
         u32 mi[5];
         int prot = sys_meminfo5(mi) == 0 ? (int)mi[4] : 0;
