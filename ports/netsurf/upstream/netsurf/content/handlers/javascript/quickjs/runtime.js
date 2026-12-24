@@ -3332,7 +3332,7 @@ if (typeof global.Intl === 'undefined') {
 			if (o.minute) { if (o.hour) lit(':'); part('minute', pad2(mi)); }
 			if (o.second) { lit(':'); part('second', pad2(se)); }
 			if (h12 && o.hour) { lit(' '); part('dayPeriod', h < 12 ? 'AM' : 'PM'); }
-			if (o.timeZoneName) { lit(' '); part('timeZoneName', utc ? 'UTC' : 'GMT' + (d.getTimezoneOffset() > 0 ? '-' : '+') + Math.abs(d.getTimezoneOffset() / 60)); }
+			if (o.timeZoneName) { lit(' '); part('timeZoneName', utc || !d.getTimezoneOffset() ? 'UTC' : 'GMT' + (d.getTimezoneOffset() > 0 ? '-' : '+') + (Math.abs(d.getTimezoneOffset()) / 60 | 0) + (d.getTimezoneOffset() % 60 ? ':' + pad2(Math.abs(d.getTimezoneOffset() % 60)) : '')); }
 		}
 		return parts;
 	};
@@ -3340,8 +3340,16 @@ if (typeof global.Intl === 'undefined') {
 		return this.formatToParts(d).map(function (p) { return p.value; }).join('');
 	};
 	Intl.DateTimeFormat.prototype.formatRange = function (a, b) { return this.format(a) + ' – ' + this.format(b); };
+	/* (Zenix patch 0045) a zone with this machine's clock, winter and summer: pages send the name to their server */
+	var zoneName = function () {
+		var y = new Date().getFullYear(), a = new Date(y, 0, 1).getTimezoneOffset(), b = new Date(y, 6, 1).getTimezoneOffset();
+		var n = { '0,0': 'UTC', '0,-60': 'Europe/London', '-60,-120': 'Europe/Stockholm', '-120,-180': 'Europe/Helsinki',
+			'300,240': 'America/New_York', '360,300': 'America/Chicago', '420,360': 'America/Denver', '480,420': 'America/Los_Angeles',
+			'-330,-330': 'Asia/Kolkata', '-540,-540': 'Asia/Tokyo', '-660,-600': 'Australia/Sydney', '-780,-720': 'Pacific/Auckland' }[a + ',' + b];
+		return n || 'Etc/GMT' + (a < 0 ? '-' : '+') + (Math.abs(a) / 60 | 0);
+	};
 	Intl.DateTimeFormat.prototype.resolvedOptions = function () {
-		return { locale: this._l.tag, timeZone: this._o.timeZone || 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
+		return { locale: this._l.tag, timeZone: this._o.timeZone || zoneName(), calendar: 'gregory', numberingSystem: 'latn' };
 	};
 	Intl.DateTimeFormat.supportedLocalesOf = Intl.NumberFormat.supportedLocalesOf;
 	var fold = function (s, accents) {

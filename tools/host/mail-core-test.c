@@ -41,6 +41,8 @@ static void parse(struct mmsg *m, const char *raw)
     }
 }
 
+static u32 plus_hour(u32 t) { return t + 3600; }
+static u32 minus_330(u32 t) { return t - 12600; }
 int main(void)
 {
     char b[4096];
@@ -176,6 +178,21 @@ int main(void)
     k = addr_parse("a@b\r\nRCPT TO:<x@example.org>", a, 8, b, sizeof b, err, sizeof err);
     CHECK(k == 1 && !strcmp(a[0].addr, "x@example.org") && !strchr(a[0].name, '\r') && !strchr(a[0].name, '\n'),
           "a line break in a name: made a space");
+    /* D128: with the program's zone (here UTC + 1 h) a message's date is local time, whatever its sender's; one sent too */
+    mail_local = plus_hour;
+    {
+        struct mmsg m;
+        static const char raw[] = "From: a@b\r\nDate: Tue, 17 Nov 2026 18:36:14 -0530\r\nSubject: x\r\n\r\nhi\r\n", odd[] = "Date: some day\r\n\r\nhi\r\n";
+        CHECK(mime_parse(&m, raw, sizeof raw - 1) == 0 && !strcmp(m.date, "Wed, 18 Nov 2026 01:06:14 +0100"), "a sender's date in local time");
+        mime_free(&m);
+        CHECK(mime_parse(&m, odd, sizeof odd - 1) == 0 && !strcmp(m.date, "some day"), "a date nobody can read stays");
+        mime_free(&m);
+        char b[48];
+        mail_local = minus_330;
+        mail_datestr(1794945974u, b, sizeof b);
+        CHECK(!strcmp(b, "Tue, 17 Nov 2026 16:36:14 -0330"), "a date sent: local time and its offset");
+    }
+    mail_local = 0;
     /* the message written */
     char *rc[60], rb[2000], from[300];
     int nr;

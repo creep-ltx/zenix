@@ -100,6 +100,8 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            whole path as one shape, docs/d94-render.md section 25).
            0044 the space before a text that starts an inline kept across the inline's start (CSS 2.1 16.6.1: Hacker
            News's "Caught (space.com)" ran together; section 25).
+           0045 JavaScript's local time near a daylight saving change, the offset in one step, the zone's name for
+           Intl (DESIGN D128, docs/d128-local-time.md).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

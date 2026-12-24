@@ -49,7 +49,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
 done
 cat /root/zc/seed > /dev/random
 EOF2
-echo "date -s \"$CAL_TODAY 12:00:00\"" >> "$D/setup.sh"
+echo "date -u -s \"$CAL_TODAY 12:00:00\"" >> "$D/setup.sh"
 echo "echo setup-done" >> "$D/setup.sh"
 {
     echo "mkdir /root/zc"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"

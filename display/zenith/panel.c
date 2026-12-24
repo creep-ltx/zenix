@@ -282,6 +282,11 @@ void panel_tick(void)
     u32 now = sys_time();
     if (clock_key(now) == shown_at || panel_id <= 0)
         return;
+    static u32 zone;                    /* (D128: a zone changed without a word to the session: /etc/clock) */
+    if (ztz_gen() != zone) {
+        zone = ztz_gen();
+        zc_cfg_read(&clock_cfg);
+    }
     int day_changed = clock_key(now) / (clock_cfg.secs ? 86400u : 1440u) != shown_at / (clock_cfg.secs ? 86400u : 1440u);
     tick_seen = sys_ticks();
     char clock[96];

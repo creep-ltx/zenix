@@ -296,7 +296,7 @@ static char home_pics[ZPATH_MAX];
 static void default_name(void)
 {
     struct zdt t;
-    zdate(sys_time(), &t);
+    zldate(sys_time(), &t);
     snprintf(namebuf, sizeof namebuf, "Screenshot %04d-%02d-%02d %02d.%02d.%02d.png", t.year, t.mon, t.day, t.hour,
              t.min, t.sec);
     name_f->len = (unsigned short)strlen(namebuf);

@@ -38,6 +38,7 @@ struct zdt { int year, mon, day, hour, min, sec, wday, yday; };
 static long zdays(int y, int m, int d);
 #define ZDATE_LINK static __attribute__((unused))
 #include "zdate.h"
+#include "ztz.h"                        /* (user/ztz.c linked: TZ) */
 static const char *zprog = "unlha";
 static __attribute__((noreturn)) void zusage(const char *u) { fputs(u, stderr); exit(2); }
 static __attribute__((noreturn)) void zbadopt(const char *o, const char *u)
@@ -275,7 +276,7 @@ static int member(void *ctx, const struct arcent *e)
         if (r) {
             sys_unlink(pathbuf);        /* what failed its check does not stay */
         } else {
-            if (e->days || e->mins || e->ticks) sys_utimes(pathbuf, epoch(e));
+            if (e->days || e->mins || e->ticks) sys_utimes(pathbuf, zutc(epoch(e)));     /* (local time: D128) */
             sys_chmod(pathbuf, modeof(e, lha));
         }
     }

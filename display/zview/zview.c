@@ -387,7 +387,7 @@ static void draw_info(void)
     fmt_size(a, sizeof a, P.fsize);
     ROW("File", "%s", a);
     struct zdt dt;
-    zdate(P.mtime, &dt);
+    zldate(P.mtime, &dt);
     snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", dt.year, dt.mon, dt.day, dt.hour, dt.min);
     ROW("Changed", "%s", b);
     ROW("Decoded", "%d x %d%s%s", P.bw, P.bh, P.shrink ? ", at 1/" : "",

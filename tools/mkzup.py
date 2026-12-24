@@ -585,16 +585,16 @@ def std_packages(build, uapps):
     drvs = os.environ.get("NETDRVS", "").split()
     if drvs:
         base += [("d", 0o755, 0, 0, None, "/sbin/net")] + [("f", 0o755, 0, 0, zx("drv-" + d), "/sbin/net/" + d) for d in drvs]
+    # DESIGN D128: the time zones by name, which every program that shows a time may read
+    base += [("d", 0o755, 0, 0, None, "/lib"), ("f", 0o644, 0, 0, os.path.join(ROOT, "rootfs", "lib", "zones"), "/lib/zones")]
     # DESIGN D65: the graphics cards' drivers, kernel code: with the base (the kernel's CARD_LAYOUT comes with it)
     cards = sorted(f for f in os.listdir(build) if f.endswith(".card"))
     if cards:
-        base += [("d", 0o755, 0, 0, None, "/lib"), ("d", 0o755, 0, 0, None, "/lib/card")]
+        base += [("d", 0o755, 0, 0, None, "/lib/card")]
         base += [("f", 0o644, 0, 0, os.path.join(build, f), "/lib/card/" + f) for f in cards]
     # DESIGN D68: the debugger's kernel part, pinned to this build's kernel by its hash: with the base, so it travels in
     # the system bundle with the kernel (one boot's transaction, the previous set too)
     if os.path.exists(os.path.join(build, "dbg.kmod")):
-        if ("d", 0o755, 0, 0, None, "/lib") not in base:
-            base += [("d", 0o755, 0, 0, None, "/lib")]
         base += [("d", 0o755, 0, 0, None, "/lib/zdb"), ("f", 0o644, 0, 0, os.path.join(build, "dbg.kmod"), "/lib/zdb/dbg.kmod")]
     base += [("d", 0o755, 0, 0, None, d) for d in ("/usr", "/usr/share", "/usr/share/licenses")]
     base += [("f", 0o644, 0, 0, os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
