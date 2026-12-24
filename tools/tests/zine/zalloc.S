@@ -2,6 +2,8 @@
 /* zalloc: 1 MB of fast RAM and 256 KB of chip RAM from AllocMem, every long of both written and read back, both
  * freed, AvailMem the same as at the start. Returns 0, or 10 + the step that went wrong. "zalloc b" (16.22) frees
  * 64 bytes at $F80000 (the ROM: in no memory list): ZINE names the block, then exec's AN_BadFreeAddr ends it.
+ * "zalloc c" (audit 2026-12-24 ZINE-08) frees 64 bytes at the start of the fast region's memory header: Zenix's own
+ * memory, never the program's: the same line and alert.
  * Then a pool (16.22): CreatePool(MEMF_CLEAR, 4096, 1024); 316 and 100 bytes from it lie next to each other in one
  * puddle (the second 320 bytes after the first: no bookkeeping between them), cleared; a long written 4 bytes before
  * the second (Signals' write) breaks nothing; 2000 bytes (above the threshold) come from elsewhere; all three freed,
@@ -17,6 +19,18 @@
     cmp.b   #0x62,(%a0)             /* "b": a block in no memory list freed */
     bne.s   0f
     move.l  #0xF80000,%a1
+    moveq   #64,%d0
+    jsr     LVO_FreeMem(%a6)
+0:  cmp.b   #0x63,(%a0)             /* "c": inside a memory list's bounds, but Zenix's */
+    bne.s   0f
+    move.l  322(%a6),%a2            /* MemList's first header */
+1:  tst.l   (%a2)
+    beq.s   0f
+    btst    #2,15(%a2)              /* mh_Attributes: MEMF_FAST */
+    bne.s   2f
+    move.l  (%a2),%a2
+    bra.s   1b
+2:  move.l  20(%a2),%a1             /* mh_Lower */
     moveq   #64,%d0
     jsr     LVO_FreeMem(%a6)
 0:  moveq   #0,%d1
