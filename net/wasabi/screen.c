@@ -44,6 +44,12 @@ static int text_read(struct conn *c, int *err)
         *err = e;
         return 0;
     }
+    if ((uint32_t)h.rows * h.cols != cells) {               /* the console changed its size between the two reads (a
+                                                             * font, a screen mode): the cells read are the old size's
+                                                             * and the loops below would run past them (userland-42) */
+        *err = -EAGAIN;
+        return 0;
+    }
     uint8_t *o = (uint8_t *)c->buf;
     put16(o, h.rows); put16(o + 2, h.cols); put16(o + 4, h.crow); put16(o + 6, h.ccol);
     put32(o + 8, h.changes);
