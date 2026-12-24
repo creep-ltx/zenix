@@ -733,7 +733,7 @@ $(BUILD)/zl/tinfl.po: user/miniz/miniz_tinfl.c tools/purecc.sh | $(BUILD)/zl
 	tools/purecc.sh $(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -c $< -o $@
 $(BUILD)/zl/libdisplay.po: display/lib/libdisplay.c display/display.h display/proto.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)/zl
 	tools/purecc.sh $(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/zl/libzt-hdr.S $(BUILD)/zl/libzt.ext.ld $(ZLIMP) $(BUILD)/zl/libzt.list $(BUILD)/zl/libzt-abi.h: display/zt/libzt.exports tools/mklib.py | $(BUILD)/zl
+$(BUILD)/zl/libzt-hdr.S $(BUILD)/zl/libzt.ext.ld $(ZLIMP) $(BUILD)/zl/libzt.list $(BUILD)/zl/libzt-abi.h &: display/zt/libzt.exports tools/mklib.py | $(BUILD)/zl
 	python3 tools/mklib.py $< $(BUILD)/zl libzt 1
 $(BUILD)/zl/libzt-hdr.o: $(BUILD)/zl/libzt-hdr.S
 	$(CC) $(ASFLAGS) $< -o $@
