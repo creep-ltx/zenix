@@ -482,6 +482,29 @@ if os.path.exists(t + "/zt32"):
     open(mdf, "w").write("".join("%s- item %d\n" % ("  " * i, i) for i in range(200)) + "\n" + ">" * 300 + " quoted\n" + "*" * 500 + "x" + "*" * 500 + "\n" + "[" * 400 + "a" + "](b)" * 400 + "\n")
     rc, o = small(16384, ["md", mdf])
     check(rc == 0, "markdown on a 16 KB stack: lists 200 deep, 300 quote marks, 500 stars, 400 brackets laid out (exit %d)" % rc)
+# audit 2026-12-24, section 6: the Markdown layout was not fuzzed: mutated copies of a document with every construct
+mdsrc = ("# Head\n\nText with *stars*, **bold**, `code`, a [link](http://x/y) and ![pic](nopic.png).\n\n"
+         "> quoted\n>> deeper\n\n- one\n  - two\n    1. three\n- [x] done\n\n```\ncode block\n```\n\n"
+         "| a | b |\n|---|--:|\n| 1 | 2 |\n\n---\n\n    indented\n\nLast &amp; line\\\nbreak\n").encode()
+random.seed(11)
+badm = []
+for k in range(rounds * 2):
+    b = bytearray(mdsrc * random.choice((1, 1, 3)))
+    for _ in range(random.randint(1, 25)):
+        i = random.randrange(len(b))
+        r = random.random()
+        if r < 0.5: b[i] = random.choice(b"#>*_`[]()!|-\n \t\\&0123456789" + bytes([0, 255, 0xC3, 0xA5]))
+        elif r < 0.75: b[i:i] = bytes([b[i]]) * random.choice((2, 30, 300))
+        else: del b[i:i + random.randint(1, 40)]
+    f = os.path.join(t, "fz.md")
+    open(f, "wb").write(b)
+    try:
+        r = subprocess.run([t + "/zt", "md", f], capture_output=True, text=True, errors="replace", timeout=60)
+        if "Sanitizer" in r.stderr or "runtime error" in r.stderr or r.returncode:
+            badm.append((k, r.stderr[:600])); break
+    except subprocess.TimeoutExpired:
+        badm.append((k, "hang")); break
+check(not badm, "fuzz: %d mutated copies of a Markdown document parsed and laid out under the sanitizers %s" % (rounds * 2, badm[:1]))
 # D88: Amiga Programs' catalogue lines (display/ztools/amicat.c): each kind, zine install's quoting, the shell's lines
 hk = os.path.join(t, "demo"); open(hk, "wb").write(b"\0\0\x03\xf3rest")
 nh = os.path.join(t, "text"); open(nh, "wb").write(b"#!/bin/sh\n")
