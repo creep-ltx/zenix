@@ -336,7 +336,8 @@ verifier. nfscd gives the kernel **the entry's position** as its cookie and keep
 small, 64 large), a table of (position -> NFS cookie) at each chunk's start and the last chunk, so any position can be
 asked for again with one call. If the directory's change time moved between two calls, or the NAS refuses the cookie
 verifier (`NFS3ERR_BAD_COOKIE`), the listing restarts from the start and skips to the position: an entry may be seen
-twice or missed, as on every NFS client; said. `READDIRPLUS`'s attributes and handles fill the handle table and the name
+twice or missed, as on every NFS client; said. A position past the directory's end (it shrank under the listing) is
+answered as the end (audit 2026-12-24 round 2, FS2-N05: before, 200 calls to the NAS and then -EIO). `READDIRPLUS`'s attributes and handles fill the handle table and the name
 cache (sized together, so `ls -l` of a directory of up to 256 entries on the small profile needs no `LOOKUP` or
 `GETATTR` per file). **A name longer than 63 bytes** cannot be shown (`udirent.name[64]`, frozen): it is left out and the
 log says so once per directory. The names after it are still listed: an answer that held only names left out is

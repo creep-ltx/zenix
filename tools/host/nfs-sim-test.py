@@ -356,6 +356,10 @@ def t_bigdir():
         want.setdefault(pos, r)
         ok(want[pos] == r, "readdir at position %d again: %s / %s" % (pos, r, want[pos]))
     ok(c.cmd("readdir %d 302" % ino).startswith("0 "), "past the end: 0")
+    n0 = len(sim.log)
+    r = c.cmd("readdir %d 400" % ino)
+    ok(r.startswith("0 ") and len(sim.log) - n0 < 20 and not any("does not settle" in l for l in c.logs()),
+       "a position far past the end is the end too, without asking the NAS 200 times (audit FS2-N05): %s, %d calls" % (r, len(sim.log) - n0))
     r40 = c.cmd("readdir %d 42" % ino)
     ok(" f040 " in r40, "position 42 is f040 (after . and ..): " + r40)
     # a run of names too long to show (over 63 bytes) fills whole answers: the names after it are still listed

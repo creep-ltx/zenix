@@ -1036,7 +1036,8 @@ static void run(int o)
                     if (used) { q->next = at; op_finish(o, (int)used); return; }
                     op->pos = at;                    /* only empty names: on past them */
                 }
-                if (op->type == FS_READDIRS && op->pos == ch->start + ch->n && ch->eof) {
+                /* at the end, or past it (the directory shrank under the listing, or a seek): the end */
+                if (op->type == FS_READDIRS && op->pos >= ch->start + ch->n && ch->eof) {
                     ((struct fsrdx *)op->a[3])->next = op->pos;
                     op_finish(o, 0);
                     return;
@@ -1048,7 +1049,7 @@ static void run(int o)
                     op_finish(o, 1);
                     return;
                 }
-                if (op->pos == ch->start + ch->n && ch->eof) {
+                if (op->pos >= ch->start + ch->n && ch->eof) {
                     if (op->a[3]) *(u32 *)op->a[3] = op->pos;
                     op_finish(o, 0);
                     return;
