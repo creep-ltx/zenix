@@ -260,8 +260,9 @@ static struct client *cls[NCL] = { [0 ... NCL - 1] = &nocl };
 #ifdef ZENITH
 #define IMG_WM 288                      /* D70: a theme's parts and icons (D73: 41 icons at two sizes and 59 parts,
                                          * twice while a theme replaces another): the window manager's, kept for it */
-#define IMG_PERCL 64                    /* a program's own images at once (thumbnails, a page's bands) */
-#define NIMG (IMG_WM + 160)             /* ... and all the programs' together: 160 (audit 2026-12-24, desktop-11: one
+#define IMG_PERCL 128                   /* a program's own images at once (zenith-pdf: 64 thumbnails and a band; a
+                                         * Markdown page: 32 strips a picture; Files: a view of thumbnails) */
+#define NIMG (IMG_WM + 256)             /* ... and all the programs' together: 256 (audit 2026-12-24, desktop-11: one
                                          * program could take all 320 slots, and the session's next theme switch then
                                          * left the frames flat and the icons missing for everyone) */
 #else

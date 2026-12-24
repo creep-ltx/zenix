@@ -194,7 +194,7 @@ NOTES
     scandoubler shows it steady). At most 32 windows (64 when more
     than 12 MB of fast RAM are free as the server starts), 32 client
     programs and 48 images (64 KB of chip RAM a program; Zenith's
-    server: 448, 288 of them the window manager's theme's, 64 a
+    server: 544, 288 of them the window manager's theme's, 128 a
     program); a window's
     visible part is at most 24 rectangles (more: the change is painted
     whole and the programs asked to draw). A program's events go only

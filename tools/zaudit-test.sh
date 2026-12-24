@@ -10,7 +10,7 @@
 #  01  user's program copies; the session becomes guest's (DPY_SESSION, as dlogin's next login): the clipboard is empty
 #  15  ... and user's program, dropped by the server, has ended (it ran on unseen)
 #  12  twenty calculators at once: twenty windows (sixteen programs was the ceiling)
-#  11  400 one-pixel pictures asked by one program: 64 given; the theme switch after it still has its pictures
+#  11  400 one-pixel pictures asked by one program: 128 given; the theme switch after it still has its pictures
 #  02  the launcher runs /bin/false: a notice on the screen says it could not start
 #  08  the launcher's field: typed text copied with Ctrl-C is the clipboard; a clipboard pasted with Ctrl-V is run
 #  13  zenith-irc's "Connect to a network" form: the session's close (Amiga+Q) closes it
@@ -158,7 +158,7 @@ EOS
     check "17: Down scrolls by copying: only the rows that came in are drawn (rows $sc)" $?
     nt=$(grep -a 'ztgallery: order' "$L" | sed -n 2p | tr '|' '\n' | grep -c 'Calculator')
     [ "$nt" -ge 20 ]; check "12: twenty calculators at once: $nt windows (sixteen programs was the ceiling)" $?
-    grep -aq 'ztgallery: imgflood 400: 64 made' "$L"; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $?
+    grep -aq 'ztgallery: imgflood 400: 128 made' "$L"; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $?
     grep -aq "ztgallery: clip field: [0-9]* type 'text' len 19 'copied-by-the-field'" "$L"; check "08: Ctrl-C in the launcher's field: the clipboard has its text" $?
     grep -aq 'zenith: notice: false could not start' "$L"; check "08, 02: the clipboard pasted into the launcher with Ctrl-V and run; /bin/false: a notice says it could not start" $?
     [ -s "$OUT/za-notice.png" ]; check "02: the notice's screenshot (za-notice.png)" $?
