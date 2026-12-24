@@ -82,6 +82,7 @@
  *                        0.8 s without any)
  *   cpu SECS [TAG]       the idle process's share of SECS seconds and each process's ticks in them, this program
  *                        asleep meanwhile: "ztgallery: cpu TAG: busy B% of T ticks; ran: NAME N ..."
+ *   imgflood N           N pictures of one pixel asked of the server: "ztgallery: imgflood N: M made", then freed
  *   clip [TAG]           the clipboard: "ztgallery: clip TAG: R type 'T' len L 'TEXT'" (R < 0: none)
  *   clipset WORD...      the clipboard set to the words (CLIP_TEXT)
  *   quit */
@@ -1560,6 +1561,19 @@ static void command(char *line)
         }
         b[o] = 0;
         say("ztgallery: cpu %s: busy %u%% of %u ticks; ran:%s (an emulator's figures)\n", n >= 3 ? w[2] : "", dt ? 100 - idle * 100 / dt : 0, dt, b);
+    } else if (!strcmp(w[0], "imgflood") && n >= 2) {  /* (audit 2026-12-24, desktop-11) N pictures of one pixel asked
+                                                         * of the server, as a leaking program would: how many it gave */
+        static int ids[512];
+        int want = atoi(w[1]), got = 0;
+        unsigned px = 0xFF336699u;
+        for (int k = 0; k < want && k < 512; k++) {
+            int id = dpy_image_argb(1, 1, &px);
+            if (id <= 0) break;
+            ids[got++] = id;
+        }
+        say("ztgallery: imgflood %d: %d made\n", want, got);
+        for (int k = 0; k < got; k++)
+            dpy_image_free(ids[k]);
     } else if (!strcmp(w[0], "clip")) {                /* (audit 2026-12-24) the clipboard as a program gets it */
         char type[16] = "", b[200];
         unsigned len = 0;
