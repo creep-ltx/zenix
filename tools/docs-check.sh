@@ -6,7 +6,7 @@
 #   tools/docs-check.sh --commit REV   the same check for a commit already made (e.g. after a merge: --commit HEAD)
 # Rules (see CLAUDE.md): every program has a manual page in docs/man and a row in docs/commands.md; manual pages
 # fit 78 columns; docs/features.md exists; no documentation files outside docs/ (README.md and CLAUDE.md excepted);
-# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
+# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; docs/DESIGN.md's index has a row for every decision number cited; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
 # the documents state - "N programs", "N commands", "N system calls", "N emulated setups" (the audit, a record of
 # its day, excepted) - match the Makefile's UAPPS, the SYS_ numbers in kernel/kernel.h and the matrix configs;
 # with --staged, a changed program (zenixboot, the AmigaOS boot program in boot/, too) needs its manual page changed in
@@ -50,6 +50,22 @@ for top in ports display; do
     for d in $(git ls-files "$top" | awk -F/ 'NF > 2 { print $2 }' | sort -u); do
         echo "$sec" | grep -qF "\`$d/\`" || bad "docs/source-tree.md's section \"$top/\" does not name the folder $top/$d/"
     done
+done
+
+# docs/DESIGN.md's index has a row for every decision number: each number cited in the documents, CLAUDE.md, README.md,
+# the Makefile, tools/ and Zenix's own sources, and each docs/dNN-*.md file in its number's row (audit 2026-12-24 SYS-08:
+# eight numbers were cited and defined nowhere). Not looked at: the audits (docs/audit-*, records of their day),
+# other projects' files (upstream/, picolibc, lwIP, BearSSL, Monocypher, OpenSSH, Motorola's packages), archive/, and
+# D0 (the 68k's register).
+idx=$(sed -n '/^## Index of every decision/,/^## Goal/p' docs/DESIGN.md)
+for n in $(git grep -I -ohwE 'D[1-9][0-9]{0,2}' -- . ':!docs/audit-*' ':!archive' ':!ports/*/upstream/*' ':!libc/picolibc' \
+        ':!net/lwip' ':!crypto/bearssl' ':!crypto/monocypher' ':!crypto/openssh' ':!user/zine/msp' | sort -u); do
+    echo "$idx" | grep -q "^| $n | " ||
+        bad "$n is cited ($(git grep -I -lwE "$n" -- . ':!docs/audit-*' ':!archive' | head -3 | tr '\n' ' ')) but docs/DESIGN.md's index has no row for it"
+done
+for f in docs/d[0-9]*-*.md; do
+    b=$(basename "$f"); n=$(echo "$b" | sed 's/^d\([0-9]*\)-.*/\1/')
+    echo "$idx" | grep "^| D$n | " | grep -qF "]($b)" || bad "docs/DESIGN.md's index does not name $b in D$n's row"
 done
 
 # docs/README.md is the index of every document
