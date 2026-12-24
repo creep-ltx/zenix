@@ -398,5 +398,76 @@ for name in ("handelsbanken, Latin-1", "lines before the headings (Swedbank)", "
     out = run([cmd("fuzzcsv", bank("f.csv", styles[name]), FUZZ, 3)])
     check(out and out[0].startswith("fuzzcsv "), "%d damaged copies of a bank's file read (%s still read): %s" % (FUZZ, out[0].split()[-1] if out else "?", name), out)
 
+# ---------------------------------------------------------------- a month and a year as a sheet, by the part and Sheet's parts
+import shutil  # noqa: E402
+
+
+def office(verb, name, lines):
+    r = subprocess.run([T + "/office", "sheet"], input="%s %s/%s\n%s\n" % (verb, T, name, "\n".join(lines)), capture_output=True, text=True)
+    return r.stdout.split("\n")[:-1]
+
+
+rep = ["new\t1", cmd("catset", 6, "Food", 0, 4500), cmd("catset", 1, "Salary", 1, 28000), cmd("catset", 4, "Rent and housing", 0, 8000), cmd("bud", 6, 2026 * 12 + 11, 5000, 1),
+       cmd("acctset", 1, "Bank account", 0, "1000,50")]
+rt = []
+for m in range(1, 13):
+    rt += [(day(2026, m, 25), Decimal(28000), 1, 1, 0, "Salary"), (day(2026, m, 1), Decimal(-8000), 4, 1, 0, "Rent åäö"), (day(2026, m, 20), Decimal(-1500), 0, 1, 3, "To savings")]
+    rt += [(day(2026, m, 3 + 4 * k), -Decimal(40000 + m * 1111 + k * 707) / 100, 6, 1, 0, "Groceries %d" % k) for k in range(6)]
+    rt += [(day(2026, m, 9), Decimal("-99.90"), 0, 4, 0, "Something")]
+rt += [(day(2025, 12, 31), Decimal(-77), 6, 1, 0, "last year"), (day(2027, 1, 1), Decimal(-88), 6, 1, 0, "next year")]
+rep += [cmd("txn", d, a, c, ac, to, 0, n) for d, a, c, ac, to, n in rt]
+kinds = {"zsheet": 0, "xlsx": 1, "ods": 2, "pdf": 3}
+out = run(rep + [cmd("report", "%s/m.%s" % (T, e), k, 2026, 12, day(2026, 12, 24)) for e, k in kinds.items()] + [cmd("report", "%s/y.%s" % (T, e), k, 2026, 0, day(2026, 12, 24)) for e, k in kinds.items()] +
+          [cmd("report", "%s/e.zsheet" % T, 0, 2031, 5, today), cmd("report", "/nowhere/x.zsheet", 0, 2026, 5, today), cmd("report", "/nowhere/x.pdf", 3, 2026, 5, today), cmd("report", "/nowhere/x.xlsx", 1, 2026, 5, today)])
+got = [o for o in out if o.startswith("report")]
+check(got[:8] == ["report 0 0 |0", "report 0 0 |0", "report 0 0 |0", "report 0 1 |0", "report 0 0 |0", "report 0 0 |0", "report 0 0 |0", "report 0 1 |0"] and got[8] == "report 0 0 |0",
+      "a month and a year written as Sheet's document, .xlsx, .ods and PDF; every part it loaded given back", got)
+check(all(g.startswith("report -") and g.endswith("|0") for g in got[9:]) and len(got) == 12, "a place that cannot be written is an error, nothing left loaded", got[9:])
+food12 = -sum(a for d, a, c, ac, to, n in rt if c == 6 and day(2026, 12, 1) <= d <= day(2026, 12, 31))
+foody = -sum(a for d, a, c, ac, to, n in rt if c == 6 and day(2026, 1, 1) <= d <= day(2026, 12, 31))
+out12 = -sum(a for d, a, c, ac, to, n in rt if not to and a < 0 and day(2026, 12, 1) <= d <= day(2026, 12, 31))
+bank = Decimal("1000.50") + sum(a for d, a, c, ac, to, n in rt if ac == 1 and d <= day(2026, 12, 24))
+for e, verb in (("zsheet", "load"), ("xlsx", "read"), ("ods", "read")):
+    def f2(v, own=(e == "zsheet")):     # (Sheet's own document keeps the budget's decimal comma)
+        t = "{:,.2f}".format(v)
+        return t.replace(",", " ").replace(".", ",") if own else t
+    a = office(verb, "m." + e, ["show A%d" % i for i in range(1, 30)])[-29:]
+    want = ["Budget December 2026", "", "Category", "Salary", "Income", "", "Rent and housing", "Food", "Without a category", "Expenses", "", "Left of the month", "", "Accounts", "Bank account", "Cash", "Savings account", "Card", "Together"]
+    check(a[:19] == want, "the month's sheet (%s): its lines" % e, a[:20])
+    b = office(verb, "m." + e, ["show B8", "show C8", "show D8", "edit D8", "edit C10", "show C10", "show C9", "edit B12", "show C12", "show B15", "edit B19", "show B19", "show B14", "show B5", "show D5", "show B9"])[-16:]
+    check(b == [f2(5000), f2(food12), f2(5000 - food12), "=B8-C8", "=SUM(C7:C9)", f2(out12), f2(Decimal("99.90")), "=B5-B10", f2(28000 - out12), f2(bank), "=SUM(B15:B18)", f2(bank + 18000 - 12 * Decimal("99.90")), "2026-12-24", f2(28000), f2(0), ""],
+          "the month's sheet (%s): this month's own budget, the outcome, sums and what is left as formulas, the accounts at today" % e, b)
+    c = office(verb, "m." + e, ["show 1!%s%d" % (col, r) for r in (1, 2, 5, 10) for col in "ABCDE"])[-20:]
+    dec = sorted([x for x in rt if day(2026, 12, 1) <= x[0] <= day(2026, 12, 31)], key=lambda x: x[0])
+    wantc = ["Day", "Amount", "Category", "Account", "Note"]
+    for i in (0, 3, 8):
+        d, am, cc, ac, to, n = dec[i]
+        wantc += [str(EPOCH + datetime.timedelta(d)), f2(am), "> Savings account" if to else ["", "Salary", "", "", "Rent and housing", "", "Food"][cc], ["", "Bank account", "", "", "Card"][ac], n]
+    check(c == wantc, "the month's sheet (%s): its second sheet, the transactions" % e, (c, wantc))
+    a = office(verb, "y." + e, ["show A%d" % i for i in range(1, 12)] + ["show %s3" % x for x in "BMNO"] + ["show M8", "show N8", "edit N8", "show O8", "edit M10", "show M10", "show N7", "edit F12", "show N12", "show O4"])[-25:]
+    check(a[:11] == ["Budget 2026", "", "Category", "Salary", "Income", "", "Rent and housing", "Food", "Without a category", "Expenses", ""] and
+          a[11:] == ["Jan", "Dec", "Year", "Budget", f2(food12), f2(foody), "=SUM(B8:M8)", f2(54500), "=SUM(M7:M9)", f2(out12), f2(96000), "=F5-F10", f2(28000 * 12 - sum(-a for d, a, c, ac, to, n in rt if not to and a < 0 and day(2026, 1, 1) <= d <= day(2026, 12, 31))), f2(336000)],
+          "the year's sheet (%s): twelve months, the year's sums as formulas, the year's budgets (a month's own counted)" % e, a)
+a = office("load", "e.zsheet", ["show A%d" % i for i in range(1, 11)] + ["show B5", "show C5", "show C7", "show C11"])[-14:]
+check(a == ["Budget May 2031", "", "Category", "Salary", "Income", "", "Rent and housing", "Food", "Expenses", "", "28 000,00", "0,00", "0,00", "0,00"], "a month with budgets and nothing else in it", a)
+f2 = "{:,.2f}".format
+if shutil.which("pdftotext"):
+    r = subprocess.run(["pdftotext", "-layout", T + "/m.pdf", "-"], capture_output=True, text=True)
+    check(all(x in r.stdout for x in ("Budget December 2026", "Food", f2(food12).replace(",", " ").replace(".", ","), "Left of the month", "Rent åäö", "> Savings account", "2026-12-23")) and not r.stderr,
+          "the month printed: read by poppler, the transactions below the sums", r.stdout[:300] + r.stderr)
+    r = subprocess.run(["pdftotext", "-layout", T + "/y.pdf", "-"], capture_output=True, text=True)
+    check(all(x in r.stdout for x in ("Budget 2026", "Jan", "Dec", "Left of the year", "Savings account")) and "Groceries" not in r.stdout and not r.stderr, "the year printed on its side, without the lines", r.stdout[:300] + r.stderr)
+else:
+    print("  (no pdftotext: the PDFs were not read)")
+if shutil.which("soffice"):
+    env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+    for n in ("m.xlsx", "y.ods"):
+        subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % os.path.abspath(T), "--headless", "--convert-to", "csv", "--outdir", T + "/lo", T + "/" + n], env=env, capture_output=True, timeout=240)
+        fcsv = "%s/lo/%s.csv" % (T, n.split(".")[0])
+        x = open(fcsv, encoding="utf-8", errors="replace").read() if os.path.exists(fcsv) else ""
+        check(("Budget December 2026" if n[0] == "m" else "Budget 2026") in x and "Food" in x and ("%.2f" % food12).replace(".", ",") in x.replace(".", ",").replace(" ", "").replace(" ", ""), "LibreOffice opens %s and has the same food" % n, x[:400])
+else:
+    print("  (no LibreOffice: the reports were not opened in it)")
+
 print("budget-host-test: %d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

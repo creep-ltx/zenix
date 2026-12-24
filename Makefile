@@ -910,6 +910,15 @@ $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
+# D127 6.2 (docs/d127-office.md 17-18): zenith-budget, the home budget: its document (bgt, bgtcsv) and its window; a month
+# or a year as a sheet or a PDF is made by its part `budget`, which holds Sheet's core and the tables of Sheet's parts
+$(BUILD)/zo-budget.no $(BUILD)/zo-bgt.no $(BUILD)/zo-bgtcsv.no $(BUILD)/zo-bgtout.no: display/office/bgt.h display/office/bgtout.h
+$(BUILD)/zo-budget.no: display/lib/zpart.h
+$(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv bgtout budgetimp): UCFLAGS += -ffixed-a5
+$(BUILD)/zo-bgtout.no: display/office/zdoc.h display/office/print.h display/lib/zpart.h
+$(eval $(call OFFPART,budget,office_budget_start,$(BUILD)/zo-bgtout.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
+$(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff budgetimp) $(BUILD)/zpart.no $(BUILD)/zn-zclock.no $(ZXCOMMON)
+	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h

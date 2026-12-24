@@ -9,7 +9,12 @@ T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-budget-host.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 SAN="-Wall -Wextra -Wno-format-truncation -Wno-unused-parameter -O1 -g -fno-strict-aliasing -fsanitize=address,undefined -fno-sanitize-recover=all"
 # shellcheck disable=SC2086
-cc $SAN -Itools/host/ztools -Iuser -Idisplay/office -o "$T/budget" tools/budget-host-test.c display/office/{bgt,bgtcsv,iff}.c \
-    2>"$T/cc.log" || { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
+cc $SAN -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$T/budget" tools/budget-host-test.c display/office/{bgt,bgtcsv,bgtout}.c \
+    display/lib/zdec.c display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,zdoc,xlsx,ods}.c \
+    display/ztools/zdefl.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c 2>"$T/cc.log" || { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
 [ -s "$T/cc.log" ] && { echo "FAIL warnings"; cat "$T/cc.log"; }
+# Sheet's own program on the PC reads what the reports' part wrote (tools/office-host-test.c)
+cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$T/office" tools/office-host-test.c display/lib/zdec.c \
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c ||
+    { echo "FAIL the office host program"; exit 1; }
 python3 tools/budget-host-test.py "$T" "$@"

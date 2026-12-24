@@ -6,6 +6,26 @@
 #include <string.h>
 #include "bgt.h"
 #include "iff.h"
+#include "bgtout.h"
+#include "fx.h"
+#include "print.h"
+#include "zdoc.h"
+#include "../display/lib/zpart.h"
+
+/* the part that makes sheets, and the parts it loads, are in this program: the loader hands their entries out */
+const unsigned long filesimp_n, filesimp_hash, pdfimp_n, pdfimp_hash;
+char *const filesimp_tab[1], *const pdfimp_tab[1];
+pdf_fn office_pdf_start(void);
+file_fn office_files_start(void);
+bgout_fn office_budget_start(void);
+static int loads, unloads;
+void *zpart_load(const char *path, const struct zpart_imports *imp, const char **why)
+{
+    (void)imp; (void)why;
+    loads++;
+    return strstr(path, "/pdf") ? (void *)office_pdf_start : (void *)office_files_start;
+}
+void zpart_unload(void *entry) { (void)entry; unloads++; }
 
 static struct budget *B;
 static char *slurp(const char *p, unsigned *n)
@@ -191,6 +211,18 @@ int main(void)
             free(d);
             if (b) { bg_free(B); B = b; printf("load 0\n"); }
             else printf("load -1 %s\n", bg_why);
+        }
+        else if (!strcmp(c, "report")) {        /* file kind year month today */
+            struct bgjob j;
+            memset(&j, 0, sizeof j);
+            j.b = B;
+            j.path = a[1];
+            j.kind = atoi(a[2]);
+            j.year = atoi(a[3]);
+            j.month = atoi(a[4]);
+            j.today = atoi(a[5]);
+            int r = office_budget_start()(&j);
+            printf("report %d %d %s|%d\n", r, j.pages, j.why, loads - unloads);
         }
         else if (!strcmp(c, "dump")) { FILE *f = a[1][0] ? fopen(a[1], "w") : stdout; dump(f); if (f != stdout) fclose(f); else puts("."); }
         else if (!strcmp(c, "count")) printf("count %d %d %d %d %d\n", BG_N(B, BO_TXN), BG_N(B, BO_ACCT), BG_N(B, BO_CAT), BG_N(B, BO_REC), BG_N(B, BO_RULE));

@@ -113,7 +113,7 @@ int bg_import(struct budget *b, char *data, unsigned n, int acct, int def, struc
     if (n >= 3 && (u8)p[0] == 0xEF && (u8)p[1] == 0xBB && (u8)p[2] == 0xBF) { p += 3; n -= 3; }
     end = p + n;
     if (n >= 4 && !memcmp(p, "PK\3\4", 4)) NO("this is a zip file or an Excel document, not CSV: save it as CSV in the bank's page");
-    if (memchr(p, 0, n)) NO("this is not a text file");
+    for (unsigned i = 0; i < n; i++) if (!p[i]) NO("this is not a text file");
     latin = !utf8_ok((const u8 *)p, n);
     /* the sign between the fields: the one most lines have */
     for (q = p; q < end && lines < 30; lines++) {
