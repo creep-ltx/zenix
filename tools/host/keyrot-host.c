@@ -143,7 +143,7 @@ int main(int argc, char **argv)
                 unsigned what = rnd(8);
                 if (what < 3) b[rnd((unsigned)m)] ^= (u8)(1u << rnd(8));
                 else if (what == 3) b[rnd((unsigned)m)] = (u8)rnd(256);
-                else if (what == 4) m = rnd((unsigned)n + 1) ? rnd((unsigned)n + 1) : 1;                 /* cut anywhere */
+                else if (what == 4) m = 1 + rnd((unsigned)n);                /* cut anywhere */
                 else if (what == 5) m = (1 + rnd((unsigned)nrec)) * ZC_KEYS_REC;                        /* cut at a record */
                 else if (what == 6) { unsigned i = rnd((unsigned)nrec), j = rnd((unsigned)nrec);       /* a record over another */
                     if (i * ZC_KEYS_REC < m && j * ZC_KEYS_REC < m) memmove(b + i * ZC_KEYS_REC, good + j * ZC_KEYS_REC, ZC_KEYS_REC); }

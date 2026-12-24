@@ -41,7 +41,7 @@ no() { local w=$1 rc; shift; "$@" >"$W/last" 2>&1; rc=$?; if [ $rc = 1 ]; then o
 same() { if cmp -s "$2" "$3"; then ok "$1"; else bad "$1"; fi; }
 
 # shellcheck disable=SC2046
-$HOSTCC -std=gnu99 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer \
+$HOSTCC -std=gnu99 -g -O1 -Wall -Wextra -Werror -ffunction-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer \
     -DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -Icrypto/bearssl/inc -Icrypto/bearssl/src \
     -o "$H" tools/host/keyrot-host.c crypto/zc/zc_keys.c crypto/zc/zc_sig.c crypto/zc/zc_verify.c \
     crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c \
