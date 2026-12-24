@@ -72,7 +72,7 @@ also libdeflate (its library, for `make demo`'s packer). For the tests you also 
 ```sh
 make              # build/zenix.adf (boot floppy) and build/zenix.hdf (root disk)
 make run          # boot it in an FS-UAE window
-make check        # every test, host and emulator (about 1.5 hours)
+make check        # every test, host and emulator (about 4 hours: 238 minutes when last measured, 2026-11-17)
 ```
 
 For a PiStorm SD card, `tools/mkdualcard.sh` builds a card image with the boot menu, an AmigaOS partition and Zenix.

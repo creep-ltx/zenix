@@ -173,12 +173,15 @@ takes slot 0 with `flock /tmp/zenix-emulator.lock COMMAND` and keeps one place i
 folder for FS-UAE's save states (a floppy's writes are kept there under the config's name, which runs share).
 
 **The gate: `make check`** (also `make test`, `tools/check.sh`). It builds every image once and keeps a copy, runs
-the host tests (seconds), then the emulator tests side by side, up to `ZENIX_EMU_SLOTS` (6) at once and the longest
+the host tests, then the emulator tests side by side, up to `ZENIX_EMU_SLOTS` (6) at once and the longest
 first (`svc-test` and `matrix` as three and two jobs, each with some of their parts), each with its own serial port,
 output directory and copy of the build directory (`ZENIX_BUILD`: the tests write to their disks, so none shares an
 image file), and prints a table in the order of the list (test, PASS/FAIL, time, details; the logs stay in
-`/tmp/zenix-check.*`, a failed test's images too). It fails if any test fails. A full run took 26 minutes on
-2026-10-26 (the tests' own times add up to 2 h 44 min). Every test script reads its build directory from
+`/tmp/zenix-check.*`, a failed test's images too). It fails if any test fails. How long it takes, as last measured (not
+a promise): the last full run on record took 238 minutes on 2026-11-17 (154 tests, 3 emulators at a time;
+[audit-2026-11-14-full.md](audit-2026-11-14-full.md)); the host tests alone (`tools/check.sh host`, 90 tests) took 59
+minutes on a busy PC on 2026-12-24, their own times adding up to 3,536 s (the audit of 2026-12-24). The 26 minutes
+of 2026-10-26 were for that day's much smaller suite. Every test script reads its build directory from
 `ZENIX_BUILD` (default `build/`) and its output directory from `ZENIX_OUT`, so it can run beside others.
 `tools/check.sh host` runs only the host tests, `tools/check.sh NAME...` only the named ones (e.g. `matrix users-test`).
 Not run by it: `stage0-68k-test` when the Python module `unicorn` is missing (shown as skipped).

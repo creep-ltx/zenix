@@ -2419,8 +2419,8 @@ run: all
 	ZENIX_BUILD=$(abspath $(BUILD)) python3 tools/fsuae_conf.py fsuae/a1200-020.fs-uae $(BUILD)/run.fs-uae
 	fs-uae $(BUILD)/run.fs-uae
 
-# the gate: build every image, run the host tests and then every strong emulator test one at a time, print a table, fail
-# if anything failed (tools/check.sh; about 1.5 hours; docs/README.md "Testing"). Uses build/ of this tree.
+# the gate: build every image, run the host tests and then every strong emulator test (ZENIX_EMU_SLOTS at once), print a table, fail
+# if anything failed (tools/check.sh; the last full run on record: 238 minutes, 2026-11-17; docs/README.md "Testing"). Uses build/ of this tree.
 check:
 	tools/check.sh
 test: check
