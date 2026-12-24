@@ -689,17 +689,30 @@ static int copy_from_floppies(int zenixfs)
     return 0;
 }
 
+/* The bundles are fetched into a folder of their own, emptied first, and exactly those are installed; then they move
+ * into the new system's cache. (They were fetched into the cache itself: with a kept root that is the old system's
+ * cache, and every .zup in it was installed too, older versions and all, checked by nothing but their own sums:
+ * audit 2026-12-24 userland-28.) */
 static int copy_from_network(int zenixfs)
 {
-    static char dir[64];
-    snprintf(dir, sizeof dir, ZI "/var/cache/zpkg/pkg");
-    int r = mkdir_p(dir);
+    static char dir[64], cache[64];
+    snprintf(cache, sizeof cache, ZI "/var/cache/zpkg/pkg");
+    snprintf(dir, sizeof dir, ZI "/var/cache/zpkg/zinstall.new");
+    int r = mkdir_p(cache);
+    if (!r) r = mkdir_p(dir);
     if (r) { say("zinstall: cannot make %s (%d)\n", dir, r); return r; }
+    char **names;
+    int n = dir_list(dir, &names);
+    static char path[128], to[128];
+    for (int i = 0; i < n; i++) {                       /* (left by an install that was cut off) */
+        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+        if (sys_unlink(path) < 0) { say("zinstall: %s is in the way and cannot be removed\n", path); dir_free(names, n); return -EIO; }
+    }
+    if (n >= 0) dir_free(names, n);
     say("Downloading Zenix with zpkg...\n");
     r = run("/bin/zpkg", "--fetch", dir, zenixfs ? "--zfs" : 0);
     if (r) { say("zinstall: zpkg could not fetch them (%d)\n", r); return -EIO; }
-    char **names;
-    int n = dir_list(dir, &names);
+    n = dir_list(dir, &names);
     if (n < 0) return -EIO;
     /* the system first, then the rest in order: a manifest's files need its folders, and the base package has the common ones */
     for (int pass = 0; pass < 2; pass++)
@@ -709,7 +722,6 @@ static int copy_from_network(int zenixfs)
             if (l < 5 || strcmp(f + l - 4, ".zup")) continue;
             int sys = (!strncmp(f, "zenix-", 6) && isdigit((unsigned char)f[6])) || (!strncmp(f, "zenixz-", 7) && isdigit((unsigned char)f[7]));
             if ((pass == 0) != (sys == 1)) continue;
-            static char path[128];
             snprintf(path, sizeof path, "%s/%s", dir, f);
             struct ustat st;
             int fd = sys_open(path, O_RDONLY);
@@ -720,7 +732,14 @@ static int copy_from_network(int zenixfs)
             src_fd = -1;
             if (r) { say("zinstall: %s: failed (%d)\n", f, r); dir_free(names, n); return r; }
         }
+    for (int i = 0; i < n; i++) {                       /* into the cache, where zpkg looks for them */
+        snprintf(path, sizeof path, "%s/%s", dir, names[i]);
+        snprintf(to, sizeof to, "%s/%s", cache, names[i]);
+        sys_unlink(to);
+        if (sys_rename(path, to) < 0) sys_unlink(path);
+    }
     dir_free(names, n);
+    sys_rmdir(dir);
     return 0;
 }
 
@@ -1106,12 +1125,22 @@ static int partition_step(struct tdisk *d)
         else say("Not marked.\n");
     }
 }
+/* the partition a NAME of the command line means: its device name (ide0p2), else its label when exactly one has it.
+ * -1 none, -2 a label two partitions have. (The last partition whose label OR device name matched was taken: one
+ * labelled "ide0p2" stood in for that device, audit 2026-12-24 userland-31.) */
+static int part_named(const struct tdisk *d, const char *name)
+{
+    int k = -1;
+    for (int i = 0; i < d->nparts; i++) if (!strcmp(d->part[i].dev, name)) return i;
+    for (int i = 0; i < d->nparts; i++) if (!strcmp(d->part[i].label, name)) { if (k >= 0) return -2; k = i; }
+    return k;
+}
+static const char TWO_LABELS[] = "two partitions have this label: give the device name (as in the list)";
 static int mark_deletes(struct tdisk *d)       /* --delete NAME: 0, or -1 with the reason said */
 {
     for (int j = 0; j < nopt_delete; j++) {
-        int k = -1;
-        for (int i = 0; i < d->nparts; i++) if (!strcmp(d->part[i].label, opt_delete[j]) || !strcmp(d->part[i].dev, opt_delete[j])) k = i;
-        const char *w = k < 0 ? "no such partition" : t_del_refused(d, k);
+        int k = part_named(d, opt_delete[j]);
+        const char *w = k == -2 ? TWO_LABELS : k < 0 ? "no such partition" : t_del_refused(d, k);
         if (w) { say("zinstall: --delete %s: %s\n", opt_delete[j], w); return -1; }
         d->part[k].del = 1;
     }
@@ -1393,8 +1422,8 @@ static int role_opt(const struct tdisk *d, int role, const char *spec)
     const char *c = strchr(spec, ':');
     if (c) r->how = !strncmp(spec, "keep:", 5) ? TM_KEEP : !strncmp(spec, "format:", 7) ? TM_FORMAT : TM_NONE;
     if (!c || r->how == TM_NONE) { say("zinstall: %s: keep:NAME, format:NAME or none\n", spec); return -1; }
-    for (int i = 0; i < d->nparts; i++) if (!strcmp(d->part[i].label, c + 1) || !strcmp(d->part[i].dev, c + 1)) r->part = i;
-    if (r->part < 0) { say("zinstall: %s: no such partition\n", c + 1); return -1; }
+    r->part = part_named(d, c + 1);
+    if (r->part < 0) { say("zinstall: %s: %s\n", c + 1, r->part == -2 ? TWO_LABELS : "no such partition"); r->part = -1; return -1; }
     return 0;
 }
 /* the person chooses: 0 chosen, 1 stopped (q), -1 end of input */
