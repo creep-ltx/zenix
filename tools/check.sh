@@ -22,7 +22,7 @@
 # (default 2048) MB free: else check.sh waits up to 5 minutes, saying why, then marks the job as not started.
 # A test fails if it exits non-zero or prints a line starting with FAIL (matrix.sh reports per machine that way), or
 # if a `wait` in one of its serial scripts timed out or was cut short by the end of the run (ZENIX_TIMEOUTS,
-# tools/serial-tap.py; a `waitopt` may time out).
+# tools/serial-tap.py; a `waitopt` may time out). A line starting with SKIP is counted: a test with SKIP lines and no PASS line shows as SKIP, one that skipped a part says how many (audit SYS-06).
 # Needs for zinstall-test: e2fsck, sfdisk, debugfs, amitools' xdftool if installed, and part n the namespaces as zpkg-emu-test.
 # Not run, on purpose: stage0-68k-test when the Python module unicorn is missing (named as skipped), audio/klog/joystick (weak or
 # covered by diag-test). Needs ZENIX_KICKSTART_DIR (tools/fsuae_conf.py) and, for kbd-test, zine-input-test, zine-guest-test, cu-test, diag-test, colour-test, colourtools-test, gcon-test, dpy-test, luagame-test, zdesk-test, zdesk-draw-test, drag-test, lace-test, font-test, ttf-test, screenprefs-test, files-test, show-test, screen-test, intro-test, dlogin-test, zine-desk-test and
@@ -304,19 +304,28 @@ jobs_of() {    # the job names of a test: NAME, or NAME.1 NAME.2 ... when it is 
 }
 # row TEST: its line in the table, from its jobs' results (a test fails if a job exits non-zero or prints a FAIL line)
 row() {
-    local t=$1 j rc secs sum=0 res=PASS npass=0 nfail=0 bad=0 detail last=""
-    if [ "$t" = stage0-68k-test ] && [ ! -f "$RUN/$t.res" ]; then printf '%-16s %-8s %6s  %s\n' "$t" SKIPPED - "Python module unicorn missing"; return 0; fi
+    local t=$1 j rc secs sum=0 res=PASS npass=0 nfail=0 nskip=0 bad=0 detail last="" skipline=""
+    if [ "$t" = stage0-68k-test ] && [ ! -f "$RUN/$t.res" ]; then printf '%-16s %-8s %6s  %s\n' "$t" SKIP - "Python module unicorn missing"; echo "@skipped"; return 0; fi
     for j in $(jobs_of "$t"); do
         [ -f "$RUN/$j.res" ] || { printf '%-16s %-8s %6s  %s\n' "$t" FAIL - "no result for $j (stopped?)"; return 1; }
         read -r rc secs <"$RUN/$j.res"; sum=$((sum + secs))
         [ "$rc" = 0 ] || bad=$rc
         npass=$((npass + $(grep -ac '^PASS' "$RUN/$j.log"))); nfail=$((nfail + $(grep -ac '^FAIL' "$RUN/$j.log")))
+        nskip=$((nskip + $(grep -ac '^SKIP' "$RUN/$j.log"))); [ -n "$skipline" ] || skipline=$(grep -a -m1 '^SKIP' "$RUN/$j.log" | cut -c1-60)
         last=$(grep -av '^check: ran in fast mode' "$RUN/$j.log" | tail -n 1 | cut -c1-48)
     done
     { [ "$bad" = 0 ] && [ "$nfail" = 0 ]; } || res=FAIL
     if [ "$npass" -gt 0 ]; then detail="$npass checks passed"; else detail="last line: $last"; fi
+    # a test that skipped itself, or a part (a line starting with SKIP: a tool, a module, the network is missing), says
+    # so in the table: with no PASS line beside it the whole test is a SKIP, never a PASS (audit 2026-12-24 SYS-06)
+    if [ "$nskip" -gt 0 ]; then
+        if [ $res = PASS ] && [ "$npass" = 0 ]; then res=SKIP; detail=$skipline
+        else detail="$detail, $nskip skipped ($skipline)"; fi
+    fi
     [ "$nfail" = 0 ] || detail="$nfail FAIL lines, $detail"; [ "$bad" = 0 ] || detail="exit $bad, $detail"
     printf '%-16s %-8s %5ss  %s\n' "$t" "$res" "$sum" "$detail"
+    [ $res = SKIP ] && { echo "@skipped"; return 0; }
+    [ "$nskip" -gt 0 ] && echo "@partskipped"
     [ $res = PASS ] && return 0
     for j in $(jobs_of "$t"); do grep -a '^FAIL' "$RUN/$j.log"; done | head -5 | sed 's/^/    /'
     return 1
@@ -409,7 +418,10 @@ W=$(( $(date +%s) - T0 ))
     printf '%-16s %-8s %6s  %s\n' test result time detail
     for t in $LIST; do row "$t" || echo "@failed"; done
 } >"$RUN/summary.raw"
-failed=$(grep -cx '@failed' "$RUN/summary.raw"); grep -vx '@failed' "$RUN/summary.raw" >"$RUN/summary.txt"; rm -f "${RUN:?}/summary.raw"
+failed=$(grep -cx '@failed' "$RUN/summary.raw"); skipped=$(grep -cx '@skipped' "$RUN/summary.raw"); part=$(grep -cx '@partskipped' "$RUN/summary.raw")
+grep -vx '@failed\|@skipped\|@partskipped' "$RUN/summary.raw" >"$RUN/summary.txt"; rm -f "${RUN:?}/summary.raw"
+total=$(echo $LIST | wc -w)
+echo "check: $((total - failed - skipped)) passed, $skipped skipped, $failed failed of $total; $part of the passed skipped a part" >>"$RUN/summary.txt"
 cat "$RUN/summary.txt"
 # every test passed: the run leaves its summary and one log (the build's and every job's, in the table's order)
 if [ "$failed" = 0 ]; then
@@ -417,7 +429,9 @@ if [ "$failed" = 0 ]; then
       for t in $LIST; do for j in $(jobs_of "$t"); do [ -f "$RUN/$j.log" ] && { echo "=== $j"; cat "$RUN/$j.log"; }; done; done
     } >"$RUN/check.log"
     find "${RUN:?}" -mindepth 1 -maxdepth 1 ! -name check.log ! -name summary.txt -exec rm -rf {} +
-    echo "check: all passed (left: $RUN/check.log and summary.txt)"; exit 0
+    if [ "$skipped" = 0 ]; then echo "check: all passed (left: $RUN/check.log and summary.txt)"
+    else echo "check: none failed, $skipped SKIPPED: not all passed (left: $RUN/check.log and summary.txt)"; fi
+    exit 0
 fi
 # many failed (often the full /tmp itself, 2026-11-01: 45 at once): their images go too, the logs stay
 if [ "$failed" -gt 2 ]; then free_images; else rm -rf "${RUN:?}"/*.ser* "${RUN:?}"/*.pid; fi
