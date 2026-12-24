@@ -300,7 +300,7 @@ L, F, A = run("svg")
 paths = [l.split() for l in L if l.startswith("path ")]
 check(any(p[4] == "1000000" for p in paths) and any(p[4] == "c02020" for p in paths),
       "inline <svg> drawn: the filled square and the red circle %s" % paths[:3])
-check(any(p[4] == "204080" for p in paths),
+check(any(p[4] == "b030c0" for p in paths),
       "an <svg> a script made (as Lucide does) drawn, its currentColor the text's colour %s" % paths)
 L, F, A = run("low")
 check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skriptet" not in texts(F),
