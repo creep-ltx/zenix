@@ -467,6 +467,83 @@ def main():
               f"file whole, a PC's fsck.exfat -y leaves each clean", stats["bad"] == 0, stats)
         stats = {"cuts": 0, "bad": 0}
 
+    # ---- audit 2026-12-24 FS-05: a file whose stream names the volume's own clusters ----
+    # (the allocation bitmap's, the up-case table's: removing the file freed them - the next file's data then lands on
+    # the bitmap - and writing it wrote over them). Now such a stream is damage: EIO, no more changes, the tables whole
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("exfat_img", os.path.join(os.path.dirname(os.path.abspath(__file__)), "exfat-img.py"))
+    xi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(xi)
+
+    def sysvol(kind):
+        """a volume with /victim.bin (and /keep.txt); KIND: how victim's stream is made to name the tables' clusters"""
+        im = os.path.join(T, "sys.img")
+        mkfs(im, 16 << 20)
+        xi.build(im, [("/keep.txt", b"keep\n", {}), ("/victim.bin", b"V" * 9000, {"nofat": kind == "run"}), ("/other.bin", b"O" * 3000, {})])
+        v = xi.Volume(im)
+        up_first = None
+        rootd = bytearray(b"".join(v.rd(v.cl(c), v.cb) for c in v.root_chain))
+        for o in range(0, len(rootd), 32):
+            if rootd[o] == 0x82:
+                up_first = struct.unpack_from("<I", rootd, o + 20)[0]
+        info = dict(bm=v.bm_first, up=up_first, cb=v.cb, heap=v.heap, fat=v.fat)
+        o = 0
+        while o < len(rootd):                               # victim's set: its stream entry's first cluster, the checksum
+            if rootd[o] == 0x85:
+                n = rootd[o + 1]
+                st = rootd[o:o + 32 * (n + 1)]
+                name = b"".join(st[64 + 32 * k + 2:64 + 32 * k + 32] for k in range(n - 1)).decode("utf-16-le")[:st[32 + 3]]
+                if name == "victim.bin":
+                    first = struct.unpack_from("<I", st, 32 + 20)[0]
+                    if kind == "first":                     # its first cluster is the bitmap's
+                        struct.pack_into("<I", st, 32 + 20, v.bm_first)
+                    elif kind == "run":                     # a contiguous run from the bitmap's first over the up-case table
+                        struct.pack_into("<I", st, 32 + 20, v.bm_first)
+                    elif kind == "chain":                   # its chain's second cluster is the bitmap's
+                        v.wr(v.fat + first * 4, struct.pack("<I", v.bm_first))
+                    struct.pack_into("<H", st, 2, xi._sum16(st))
+                    rootd[o:o + len(st)] = st
+                o += 32 * (n + 1)
+            else:
+                o += 32
+        if kind == "bit":                                   # the bitmap says its own first cluster is free
+            v.close()
+            v = xi.Volume(im)
+            b0 = bytearray(v.rd(v.cl(v.bm_first), 512))
+            b0[(v.bm_first - 2) // 8] &= ~(1 << ((v.bm_first - 2) % 8))
+            v.wr(v.cl(v.bm_first), bytes(b0))
+            v.f.close()
+            return im, info
+        v.put(v.root_chain, bytes(rootd))
+        v.close()
+        return im, info
+
+    def tables(im, info):
+        d = open(im, "rb").read()
+        bm = info["heap"] + (info["bm"] - 2) * info["cb"]
+        up = info["heap"] + (info["up"] - 2) * info["cb"]
+        own = d[bm + (info["bm"] - 2) // 8] >> ((info["bm"] - 2) % 8) & 1, d[bm + (info["up"] - 2) // 8] >> ((info["up"] - 2) % 8) & 1
+        return own, d[bm:bm + info["cb"]], d[up:up + 4096]
+
+    for kind, sc, what in (
+            ("first", "mount\nunlink /victim.bin\nopen /n1 wc\nwrite %1 0 @20000\nclose %1\numount\n", "a file whose first cluster is the bitmap's, removed"),
+            ("first", "mount\nopen /victim.bin rw\nwrite %1 0 @4096\nclose %1\nopen /n1 wc\numount\n", "... written"),
+            ("chain", "mount\nopen /victim.bin rw\nread %1 5000 100\nwrite %1 5000 @3000\nclose %1\nunlink /victim.bin\nopen /n1 wc\nwrite %2 0 @20000\numount\n",
+             "a file whose chain runs into the bitmap, read, written and removed"),
+            ("run", "mount\nunlink /victim.bin\nopen /n1 wc\nwrite %1 0 @20000\numount\n", "a contiguous file that runs into the up-case table, removed"),
+            ("bit", "mount\nopen /n1 wc\n" + "".join(f"write %1 {k * 200000} @200000\n" for k in range(90)) + "umount\n",
+             "a bitmap that says its own cluster is free, and the volume filled")):
+        im, info = sysvol(kind)
+        own0, bm0, up0 = tables(im, info)
+        rc, out = run(im, sc)
+        own1, bm1, up1 = tables(im, info)
+        intact = own1 == (1, 1) if kind != "bit" else b"abcdefghijklmnopqrstuvw" not in bm1    # (bit: no file's bytes on the bitmap)
+        ok = rc == 0 and "runtime error" not in out and "ERROR" not in out and intact and up1 == up0
+        said = "volume's own tables" in out
+        rc2, out2 = run(im, "mount ro\nopen /keep.txt r\nread %1 0 5\nopen /other.bin r\nread %2 0 4\nquit\n", env={"HOSTDISK_RDONLY": "1"})
+        check(f"FS-05: {what}: the bitmap's and the up-case table's clusters stay used and unwritten, the damage is said, the other files read",
+              ok and said and "read -> 5 keep" in out2 and "read -> 4 OOOO" in out2, out[-900:] + out2[-300:] + repr((own0, own1)))
+
     print(f"exfat-write-test: {passes} passed, {fails} failed")
     if fails:
         print("kept for a look:", T)

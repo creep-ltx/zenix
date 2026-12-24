@@ -237,6 +237,25 @@ static int cache_range(u32 lba, u32 n, int writing)
 
 /* ---- clusters ---- */
 static int clus_ok(u32 c) { return c >= 2 && c - 2 < nclus; }
+/* Audit 2026-12-24 FS-05: the volume's own clusters - the allocation bitmap's run, the up-case table's run, the root
+ * directory's first cluster - are no file's. A damaged entry or chain that names one would, when the file is removed,
+ * free the bitmap's own clusters (the next file's data then lands on the bitmap), or, when it is written, write
+ * over them. A stream that reaches one is damage: EIO, and no more changes are made to the volume. Both tables must
+ * be in one piece for this (they are, as every formatter writes them): a volume where they are not is read-only */
+static u32 sys_first[2], sys_n[2], sys_root;
+static int sys_clus(u32 c) { return c - sys_first[0] < sys_n[0] || c - sys_first[1] < sys_n[1] || c == sys_root; }
+static int sys_run(u32 first, u32 n)   /* does [first, first + n) hold one? */
+{
+    for (int i = 0; i < 2; i++)
+        if (sys_n[i] && (sys_first[i] - first < n || first - sys_first[i] < sys_n[i])) return 1;
+    return sys_root - first < n;
+}
+static int sys_damage(u32 c)
+{
+    if (!broken) dprintf(1, "exfatd: %s: damaged: cluster %u of the volume's own tables is named as a file's: no more changes are made. Check the volume on a PC\n", devname, c);
+    broken = 1;
+    return -EIO;
+}
 static u32 clus_lba(u32 c) { return heap_lba + ((c - 2) << (cb - 9)); }
 /* the cluster after C in its chain into *NX. 0, or -EIO: free, bad, out of range or the end (a chain shorter than its
  * length) */
@@ -261,7 +280,7 @@ static int fat_set(u32 c, u32 v)
  * order costs one FAT entry per cluster */
 struct stream {
     u32 first, nclu, size, vdl;        /* first cluster (0: none), clusters, bytes, valid data length (bytes) */
-    u8 nofat, pad[3];
+    u8 nofat, sys, pad[2];             /* sys: the bitmap's, the up-case table's or the root's own stream (FS-05) */
     u32 cidx, ccl;                     /* the cursor: the cluster of index cidx is ccl */
 };
 /* the cluster of index IDX into *CL. With RUN: how many clusters from it lie one after the other on the disk, at most
@@ -278,6 +297,7 @@ static int stream_clus(struct stream *s, u32 idx, u32 *cl, u32 *run)
     while (s->cidx < idx) {
         u32 nx;
         int r = fat_next(s->ccl, &nx);
+        if (!r && !s->sys && sys_clus(nx)) r = sys_damage(nx);
         if (r) { s->ccl = 0; return r; }
         s->ccl = nx; s->cidx++;
     }
@@ -288,6 +308,7 @@ static int stream_clus(struct stream *s, u32 idx, u32 *cl, u32 *run)
         while (n < want) {
             u32 nx;
             int r = fat_next(s->ccl, &nx);
+            if (!r && !s->sys && sys_clus(nx)) r = sys_damage(nx);
             if (r) { s->ccl = 0; return r; }
             if (nx != s->ccl + 1) break;
             s->ccl = nx; s->cidx++; n++;
@@ -339,6 +360,7 @@ static int bm_get(u32 c)
 static int bm_put(u32 c, int used)
 {
     u32 at;
+    if (sys_clus(c)) return sys_damage(c);     /* (FS-05) neither given out nor given back, whatever named it */
     u8 *p = bm_byte(c, 1, &at);
     if (!p) return err();
     u8 bit = (u8)(1u << ((c - 2) & 7));
@@ -448,9 +470,10 @@ static int set_read(struct stream *d, u32 off, ent_t *e, u32 want_len, int want_
     struct stream *st = &e->s;
     st->first = first; st->nofat = (flags & 2) && first; st->size = (u32)len; st->vdl = (u32)vdl;
     st->nclu = len ? (u32)((len + (1u << cb) - 1) >> cb) : 0;
-    st->cidx = 0; st->ccl = 0;
+    st->cidx = 0; st->ccl = 0; st->sys = 0;
     if (e->big) st->nclu = 0;                               /* never read: nothing past 4 GB can be asked for */
     if ((flags & 2) && first && (u64)first - 2 + e->alloc > nclus) return -EIO;   /* a contiguous run past the heap */
+    if (first && ((flags & 2) ? sys_run(first, e->alloc ? e->alloc : 1) : sys_clus(first))) return sys_damage(first);   /* FS-05 */
     e->mtime = ex_time(ts, ms, utc);
     e->nlen = nl;
     return 0;
@@ -1013,6 +1036,7 @@ static int name_hash(const u16 *nm, u32 n)
         struct stream us;
         memset(&us, 0, sizeof us);
         us.first = up_first; us.size = us.vdl = up_len; us.nclu = (up_len + (1u << cb) - 1) >> cb; us.nofat = up_nofat;
+        us.sys = 1;
         u32 pos = 0, ch = 0;
         int count = 0;
         while (pos + 2 <= up_len && ch <= maxc) {
@@ -1813,7 +1837,8 @@ static int try_mount(const char *name, int restart)
     if (!readonly && !(di.caps & (DISKCAP_FLUSH | DISKCAP_RAM)))
         why("the disk cannot flush its write cache: a power cut may damage the volume if the disk reorders writes");
     /* the root directory: its chain's length (spec 3.1.10), at most 256 MB */
-    rootst.first = root_clus; rootst.nofat = 0; rootst.cidx = 0; rootst.ccl = 0;
+    rootst.first = root_clus; rootst.nofat = 0; rootst.cidx = 0; rootst.ccl = 0; rootst.sys = 1;
+    sys_n[0] = sys_n[1] = 0; sys_root = 0;
     {
         u32 c = root_clus, n = 1, maxn = (DIR_MAX >> cb) ? DIR_MAX >> cb : 1;
         for (;;) {
@@ -1860,6 +1885,28 @@ static int try_mount(const char *name, int restart)
         if (fs && !g32(fs + (bm_first & 127) * 4)) bmst.nofat = 1;
         fs = sect(fat_lba + (up_first >> 7));
         if (fs && !g32(fs + (up_first & 127) * 4)) up_nofat = 1;
+    }
+    bmst.sys = 1;
+    {                                                 /* FS-05: the two tables' runs and the root's first cluster */
+        u32 f[2] = { bm_first, up_first }, n[2] = { bmst.nclu, (u32)(((u64)up_len + (1u << cb) - 1) >> cb) };
+        int nf[2] = { bmst.nofat, up_nofat }, split = 0;
+        for (int i = 0; i < 2; i++) {
+            if (n[i] > nclus || f[i] - 2 > nclus - n[i]) { why(i ? "its up-case table runs past the volume" : "its allocation bitmap runs past the volume"); goto no; }
+            u32 c = f[i];
+            for (u32 k = 1; k < n[i] && !nf[i] && !split; k++) {
+                u32 nx;
+                if (fat_next(c, &nx) || nx != c + 1) split = 1;
+                c = nx;
+            }
+        }
+        if (f[0] - f[1] < n[1] || f[1] - f[0] < n[0] || root_clus - f[0] < n[0] || root_clus - f[1] < n[1]) {
+            why("its allocation bitmap, up-case table and root directory share clusters"); goto no;
+        }
+        sys_first[0] = f[0]; sys_n[0] = n[0]; sys_first[1] = f[1]; sys_n[1] = n[1]; sys_root = root_clus;
+        if (split && !readonly) {
+            dprintf(1, "exfatd: %s: its allocation bitmap or up-case table is not in one piece: mounted read-only\n", name);
+            readonly = 1; health |= FSH_DIRTY;
+        }
     }
     return 0;
 no:
