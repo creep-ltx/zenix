@@ -567,6 +567,18 @@ it=$(dumpe2fs $T/gt.img 2>/dev/null | sed -n 's/^ *Inode table at \([0-9]*\)-.*/
 debugfs -w -R "set_bg 0 block_bitmap $((it + 3))" $T/gt.img >/dev/null 2>&1; sum1=$(sha256sum < $T/gt.img)
 HOSTDISK=$T/gt.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
 [ $rc = 8 ] && grep -q "lie on each other" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/gt.img)" ] && check "fsck.ext2 -y refuses a group whose bitmap lies inside its inode table, and writes nothing" ok || { check "fsck.ext2 and a bitmap inside the inode table (exit $rc)" bad; tail -3 $T/fsck.log; }
+# the resize_inode feature bit lost, its reserved blocks still there (found by tools/ext2-fuzz.py): fsck.ext2 -y marked
+# those blocks free. It repairs nothing now (exit 4)
+rm -f $T/rz.img; mke2fs -q -F -t ext2 -b 1024 -N 512 -d $T/bad/home $T/rz.img 8M
+python3 -I - $T/rz.img <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+struct.pack_into('<I', d, 1024 + 92, struct.unpack_from('<I', d, 1024 + 92)[0] & ~0x10)    # COMPAT_RESIZE_INODE
+open(sys.argv[1], 'wb').write(d)
+PY
+sum1=$(sha256sum < $T/rz.img)
+HOSTDISK=$T/rz.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 4 ] && grep -q "nothing was changed" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/rz.img)" ] && check "fsck.ext2 -y: the resize feature bit lost but its blocks there: nothing changed" ok || { check "fsck.ext2 and a lost resize feature bit (exit $rc)" bad; tail -3 $T/fsck.log; }
 # refuses ext3 / ext4
 HOSTDISK=$T/ext3.img $T/fsck hd0 > $T/fsck.log 2>&1; [ $? = 8 ] && grep -q "journal" $T/fsck.log && check "fsck.ext2 refuses ext3 (journal)" ok || check "fsck.ext2 refuses ext3" bad
 # mkfs.ext2 on a device full of old data: e2fsck clean (the inode tables are zeroed)

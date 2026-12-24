@@ -380,6 +380,11 @@ static int run(void)
                 sb_(usedi, ino);
                 if (ino == 7 && (compat & COMPAT_RESIZE) && live) {
                     if (check_resize(in)) return 8;
+                } else if (ino == 7 && !(compat & COMPAT_RESIZE) && (L32(in + 40 + 13 * 4) || L16(sb + 206))) {
+                    /* (found by tools/ext2-fuzz.py) the feature bit gone, the reserved blocks still there: they are
+                     * not free, and whether the bit or the inode is wrong is not fsck.ext2's to guess */
+                    problem("  the resize inode holds blocks but the superblock says there is none (e2fsck decides)");
+                    unfixable++;
                 } else if (live && ino == 1) {
                     u8 copy[128];                                /* the bad-blocks inode: its blocks are in use */
                     memcpy(copy, in, 128);
