@@ -7,7 +7,16 @@ crypto library (DESIGN D21, docs/d21-crypto-ssh-https.md section 3.2). Upstream:
 Licence: MIT, in LICENSE (upstream's LICENSE.txt, renamed: the project keeps .txt and .md files in docs/ only);
 it travels with every binary that contains BearSSL.
 
-Only the files Zenix uses were taken, unchanged (no local patches yet):
+Only the files Zenix uses were taken, unchanged but for ONE local change, kept as crypto/bearssl-local.patch (the
+test checks that the file is upstream's plus exactly that patch):
+  src/ssl/ssl_hs_client.c   the ClientHello's supported groups: X25519 first, then by rising number. Upstream's
+                          source (ssl_hs_client.t0) means to do that ("Right now we send Curve25519 first") but
+                          tests the loop's counter instead of the curves (`supported-curves 0 dup 0x20000000 and`),
+                          so P-256 went out first and every server that follows the client's order chose it: 16.6 s
+                          of key exchange on a stock A1200 where X25519 takes 9.8 s (FS-UAE; audit 2026-12-24
+                          userland-01). The patch moves two bytes of the compiled code (the counter's "0" to after
+                          the block); no address changes. Worth sending upstream.
+The files:
   inc/                    every public header (bearssl.h includes them all)
   src/                    config.h inner.h
   src/aead/               gcm
@@ -29,10 +38,11 @@ The implementations are the ones D21 3.2 names: aes_ct, ghash_ctmul32, poly1305_
 only), rsa_i15, ec_p256_m15, ec_prime_i15, ec_c25519_m15 (through ec_all_m15), ecdsa_i15. The list is what a
 program using all of D21's BearSSL parts links (the TLS 1.2 client of 3.3, x509_minimal and the decoder, PEM,
 ssh's step-3b set: RSA and P-256 verification, AES-GCM, AES-CTR for key files, HMAC-SHA1 for hashed known_hosts).
-Not taken: the T0 compiler and its .t0 sources (ssl_hs_client.c and x509_minimal.c are its output, kept as
-upstream ships them), the other implementations, the server side, samples, tools and tests.
+Not taken: the T0 compiler and its .t0 sources (ssl_hs_client.c and x509_minimal.c are its output; ssl_hs_client.c
+with the one change above), the other implementations, the server side, samples, tools and tests.
 
 Zenix's own code lives beside this folder, never in it: crypto/zc/. The tests are tools/host/crypto-test.sh
 (it checks every file here against the pinned upstream commit when the upstream tree is at hand: BEARSSL_SRC).
 
-A new BearSSL commit: take the same files from it, run tools/host/crypto-test.sh, and change the commit above.
+A new BearSSL commit: take the same files from it, apply crypto/bearssl-local.patch if upstream still has the fault
+(tools/host/tls-test.sh units reads the ClientHello), run tools/host/crypto-test.sh, and change the commit above.
