@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.." || exit 1
 ROUNDS=${1:-150}
 T=$(mktemp -d "${TMPDIR:-/tmp}/zext2.XXXXXX")
 trap 'rm -rf $T' EXIT
-CF="-m32 -DZHOST -DFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation"
+CF="-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation"
 SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
 gcc $CF -o $T/fsd tools/host/fsd-host.c tools/host/hostdisk.c kernel/ext2.c || { echo "FAIL build fsd-host"; exit 1; }
 gcc $CF $SAN -o $T/fsd-asan tools/host/fsd-host.c tools/host/hostdisk.c kernel/ext2.c || { echo "FAIL build fsd-host (asan)"; exit 1; }
@@ -475,6 +475,33 @@ debugfs -w -R "sif /bin/ls block[0] $b" $T/u.img >/dev/null 2>&1; debugfs -w -R 
 sum1=$(sha256sum < $T/u.img)
 HOSTDISK=$T/u.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
 [ $rc = 4 ] && grep -q "nothing was changed" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/u.img)" ] && check "fsck.ext2 -y refuses a duplicate block and writes nothing" ok || { check "fsck.ext2 refuses unrepairable damage" bad; tail -3 $T/fsck.log; }
+# audit 2026-12-24 FS-03: a superblock that claims 0xFFFFFFFF inodes (196611 groups of 21845, 4 KB blocks, 768 GB) made
+# every per-inode array 0 or 1 bytes long and pass 1 wrote past them, also without -y. Refused now: on a device smaller
+# than the superblock says (16 MB), and on one as large as it says (a sparse file) for the count alone
+python3 -I - $T/nin.img <<'PY'
+import struct, sys
+bs = 4096; ipg = 21845; ng = 196611; bpg = 1024
+img = bytearray(16 << 20); sb = bytearray(1024)
+struct.pack_into("<IIIII", sb, 0, ipg * ng, ng * bpg, 0, 0, ipg * ng - 20)
+struct.pack_into("<IIIIII", sb, 20, 0, 2, 2, bpg, bpg, ipg)
+struct.pack_into("<HH", sb, 56, 0xEF53, 1); struct.pack_into("<I", sb, 76, 1); struct.pack_into("<IH", sb, 84, 11, 128)
+img[1024:2048] = sb
+for g in range(ng):
+    off = bs + g * 32
+    if off + 32 > len(img): img.extend(bytes(off + 32 - len(img)))
+    struct.pack_into("<III", img, off, g * bpg + 1, g * bpg + 2, g * bpg + 3)
+open(sys.argv[1], "wb").write(img)
+PY
+HOSTDISK=$T/nin.img $T/fsck -n hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 8 ] && grep -q "more than hd0 holds" $T/fsck.log && check "FS-03: fsck.ext2 refuses a superblock that says more blocks than the device has" ok || { check "FS-03: a superblock larger than its device (exit $rc)" bad; grep -m3 -E "ERROR|fsck" $T/fsck.log; }
+if truncate -s $((196611 * 1024 * 4096)) $T/nin.img 2>/dev/null; then
+    HOSTDISK=$T/nin.img $T/fsck -n hd0 > $T/fsck.log 2>&1; rc=$?
+    [ $rc = 8 ] && grep -q "more than fsck.ext2 can check" $T/fsck.log && check "FS-03: ... and one that says 0xFFFFFFFF inodes on a device that large" ok || { check "FS-03: 0xFFFFFFFF inodes (exit $rc)" bad; grep -m3 -E "ERROR|fsck" $T/fsck.log; }
+    printf 'mount\n' > $T/m.txt; fsd $T/nin.img $T/m.txt $T/out; grep -q "mount -> -1" $T/out && check "FS-03: ... the server refuses that volume too" ok || { check "FS-03: the server and 0xFFFFFFFF inodes" bad; cat $T/out; }
+else
+    echo "SKIP FS-03: no 768 GB sparse file here"
+fi
+rm -f $T/nin.img
 # refuses ext3 / ext4
 HOSTDISK=$T/ext3.img $T/fsck hd0 > $T/fsck.log 2>&1; [ $? = 8 ] && grep -q "journal" $T/fsck.log && check "fsck.ext2 refuses ext3 (journal)" ok || check "fsck.ext2 refuses ext3" bad
 # mkfs.ext2 on a device full of old data: e2fsck clean (the inode tables are zeroed)

@@ -339,8 +339,12 @@ int ext2_mount_as(int mode)
         total_blocks = 0;
         return refuse("damaged superblock (sizes)");
     }
+    if (total_blocks > 0xFFFFFFFFu - blocks_per_group) {
+        total_blocks = 0;
+        return refuse("damaged superblock (sizes)");
+    }
     ngroups = (total_blocks - first_data_block + blocks_per_group - 1) / blocks_per_group;
-    if (ninodes / ninodes_per_group != ngroups || ninodes % ninodes_per_group) {
+    if (ngroups > 0x03FFFFFFu || ninodes / ninodes_per_group != ngroups || ninodes % ninodes_per_group) {
         total_blocks = 0;
         return refuse("damaged superblock (inode count)");
     }
