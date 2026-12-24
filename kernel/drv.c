@@ -635,9 +635,9 @@ long drv_sys(u32 opw, u32 a, u32 b)
     const struct hwinfo *h = hw();
     int usb = svc_pid("usb") == current->pid;
     if (op == DRV_HOLD)
-        return dma_hold(a, b);
+        return dma_hold(a, b);          /* D69 11b: the disk server's, before every other gate */
     if (op == DRV_TESTFB)
-        return testfb(a, b);            /* (root's, before the drivers' gate) */          /* D69 11b: the disk server's, before every other gate */
+        return testfb(a, b);            /* (root's, before the drivers' gate) */
     int dpy = op == DRV_HWINFO && svc_is("display");  /* D60 stage 3: the display server reads the whole table (D43's
                                          * fb after the drivers' part) through the kernel, not at 0x1100 */
     if (dpy) {
