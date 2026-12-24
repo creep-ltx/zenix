@@ -13,7 +13,12 @@ BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 OUT=${ZENIX_OUT:-/tmp/zenix-zine}; mkdir -p $OUT
-ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 400 tools/tests/zine-null-test.txt > $OUT/serial.log 2>&1
+# the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
+NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
+off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
+withpoke() { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/" > "$2"; }
+withpoke tools/tests/zine-null-test.txt "$OUT/zine-null.txt"
+ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 640 "$OUT/zine-null.txt" > $OUT/serial.log 2>&1
 L=$OUT/serial.log
 pass=1
 ok() { echo "PASS $1"; }
@@ -145,13 +150,15 @@ echo "$log" | grep -aq '^zgroup2=7' && ok "after gpasswd -a user zine the user r
 echo "$log" | grep -aq '^zgroup3=7' && ok "zine reads a 640 program of the group zine for a user in it as a supplementary group" || no "zine group, a group-readable program: $(echo "$log" | grep -a 'zgroup3' | tail -1)"
 echo "$log" | grep -aq '^zgroup4=1' && ok "zine refuses a 640 program of root's group to that user (it reads only what the user may)" || no "zine group, root's group: $(echo "$log" | grep -a 'zgroup4' | tail -1)"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
+# audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
+echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&
+    echo "$log" | grep -aq "=== previous boot ([0-9]*) ended here after ZINE: the Amiga program wrote over Zenix's memory" &&
+    ! echo "$log" | grep -aq '^poke-rc=' && echo "$log" | grep -aq '^zdmg-done' &&
+    ok "68020, no memory protection: a stray write into Zenix found by the sum, the machine reset, the next boot says why" ||
+    no "68020 damaged path: $(echo "$log" | grep -a 'was changed\|previous boot\|poke-rc' | tail -3)"
 # 16.4/16.5 on a 68040 with its FPU (the matrix's A1200 040 with FS-UAE's 68040 FPU, fsuae/zine): the MMU's registers
 # saved and put back around each session, the 68030 MMU instructions as no-ops; 16.14: FSIN and zfpux's 36 other
 # instructions the 040 lacks (as a real one) emulated by Motorola's package (/lib/zine/sp040), every answer right
-# the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
-NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
-off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
-withpoke() { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/" > "$2"; }
 damaged() {     # damaged NAME LOG: the stray write found, the machine reset, the next boot says why
     echo "$2" | grep -aq "^mmu: after ZINE: Zenix's memory is damaged (code)" &&
         echo "$2" | grep -aq "=== previous boot ([0-9]*) ended here after ZINE: the Amiga program wrote over Zenix's memory" &&

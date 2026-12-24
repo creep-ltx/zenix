@@ -119,7 +119,7 @@ long zb_prepare(const struct zine_args *a)
     Z.a = *a;
     struct zine_blk *b = (struct zine_blk *)a->blk;
     Z.blk = b;
-    if (a->layout != ZINE_LAYOUT || b->magic != ZB_MAGIC || a->blk_size < sizeof *b)
+    if ((a->layout & ~ZINE_PLAN) != ZINE_LAYOUT || b->magic != ZB_MAGIC || a->blk_size < sizeof *b)
         return -ZE_INVAL;
     const struct bootinfo *bi = (const struct bootinfo *)0x1000;
     Z.attn = bi->attn;
@@ -215,7 +215,7 @@ long zb_prepare(const struct zine_args *a)
         Z.nchunk = o.nchunk;
         b->fast_free = o.fast_free, b->fast_largest = o.fast_largest;
     }
-    return 0;
+    return (a->layout & ZINE_PLAN) != 0;    /* (the plan alone, ZINE-09: 1, the way back without a session) */
 small:
     b->need = (u32)(p - (u8 *)a->blk) + (u32)(p - (u8 *)a->blk) / 4 + AREA + STACK + (64u << 10);
     return -ZE_NOMEM;
@@ -781,6 +781,8 @@ void zb_back(void)
     struct zine_blk *b = Z.blk;
     if (Z.attn & 0x0088)
         zb_mmu_back(Z.mmu);             /* first: a program's translation must not stand while Zenix's memory returns */
+    else if (Z.attn & 0x0004)
+        zb_mmu030_off();                /* (audit 2026-12-24 ZINE-05: nor a 68030's) */
     extern u32 zb_tracing;
     if (zb_tracing) {
         zb_screen_report();
