@@ -196,9 +196,23 @@ static int same_n(const char *a, const char *b, int n)  /* the first n bytes of 
 }
 int bg_has(const char *text, const char *what)
 {
-    int n = (int)strlen(what);
+    /* what, without its case, once; then the text walked with a look at the first character only (a document of
+     * 10000 notes is looked through at each search) */
+    short w[96];
+    int n = 0, st;
+    for (const u8 *q = (const u8 *)what; *q && n < 96; q += st) w[n++] = (short)bg_fold(q, &st);
     if (!n) return 1;
-    for (; *text; text++) if (same_n(text, what, n)) return 1;
+    for (const u8 *p = (const u8 *)text; *p; ) {
+        int c = *p < 0x80 ? (*p >= 'A' && *p <= 'Z' ? *p + 32 : *p) : bg_fold(p, &st);
+        const u8 *next = p + (*p < 0x80 ? 1 : st);
+        if (c == w[0]) {
+            const u8 *q = next;
+            int k = 1;
+            for (; k < n && *q && bg_fold(q, &st) == w[k]; k++) q += st;
+            if (k == n) return 1;
+        }
+        p = next;
+    }
     return 0;
 }
 static int name_ok(char o[BG_NAME], const char *s)      /* trimmed, cut at a whole character -> its length */

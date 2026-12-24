@@ -260,6 +260,14 @@ static s64 year_val(int row, int col)   /* a column's number: a month or a quart
     if (col == 4) return year_month(row, 12);
     return year_month(row, col * 3) + year_month(row, col * 3 + 1) + year_month(row, col * 3 + 2);
 }
+static int year_over(int row, int col)  /* an expense's month or quarter over its budget */
+{
+    int c = yrow[row], last = yq ? 5 : 13;
+    s64 b = 0;
+    if (c <= 0 || col >= last || BG_CAT(B)[c].kind != BC_EXPENSE) return 0;
+    for (int m = yq ? (col - 1) * 3 : col - 1, e = yq ? m + 3 : m + 1; m < e; m++) b += bg_budget(B, c, ym / 12 * 12 + m);
+    return b && year_val(row, col - 1) > b;
+}
 static const char *year_cell(struct zt_w *w, int row, int col)
 {
     (void)w;
@@ -267,21 +275,19 @@ static const char *year_cell(struct zt_w *w, int row, int col)
     int c = yrow[row];
     if (!col) return c == -1 ? "Income" : c == -2 ? "Expenses" : c == -3 ? "Left" : c ? cat_name(c) : "Without a category";
     s64 v = year_val(row, col - 1);
-    return v || c < 0 ? whole(v) : "";
+    if (!v && c >= 0) return "";
+    if (!year_over(row, col)) return whole(v);
+    static char t[44];                  /* over its budget: a mark beside the number, for screens where red is no colour */
+    snprintf(t, sizeof t, "%s!", whole(v));
+    return t;
 }
 static int year_font(struct zt_w *w, int row, int col) { (void)w; (void)col; return row < nyrow && yrow[row] < 0 ? ZF_BOLD : 0; }
 static unsigned year_colour(struct zt_w *w, int row, int col)
 {
     (void)w;
     if (row >= nyrow || !col) return 0;
-    int c = yrow[row], last = yq ? 5 : 13;
-    if (c == -3) return year_val(row, col - 1) < 0 ? zt_th.col[ZC_DANGER] : 0;
-    if (c > 0 && col < last && BG_CAT(B)[c].kind == BC_EXPENSE) {      /* over its budget */
-        s64 b = 0;
-        for (int m = yq ? (col - 1) * 3 : col - 1, e = yq ? m + 3 : m + 1; m < e; m++) b += bg_budget(B, c, ym / 12 * 12 + m);
-        if (b && year_val(row, col - 1) > b) return zt_th.col[ZC_DANGER];
-    }
-    return 0;
+    if (yrow[row] == -3) return year_val(row, col - 1) < 0 ? zt_th.col[ZC_DANGER] : 0;
+    return year_over(row, col) ? zt_th.col[ZC_DANGER] : 0;
 }
 static struct zt_w *ytab[2];            /* the year's two tables: months, quarters */
 static int year_fits(void)              /* twelve months' numbers have room in the window */
@@ -291,14 +297,14 @@ static int year_fits(void)              /* twelve months' numbers have room in t
     for (int r = 0; r < nyrow; r++) for (int m = 0; m < 12; m++) { s64 v = year_month(r, m); if (v < 0) v = -v; if (v > big) big = v; }
     int digits = bg_money(big, 0, '.', 0, t) + (B->decimals ? -B->decimals : 0), u = zt_th.unit;
     if (digits < 3) digits = 3;
-    return (win->w - 30 * u - 16 * u - zt_th.scrollbar - 4 * u) / 12 >= (digits + 1) * zt_font[ZF_UI].adv['0'] + 3 * u;
+    return (win->w - 30 * u - 16 * u - zt_th.scrollbar - 4 * u) / 12 >= digits * zt_font[ZF_UI].adv['0'] + 8;
 }
 
 /* ---- the transactions: the month's, the year's or all, the ones a text is found in ---- */
 static int *shown, nshown, cshown;
 static char findt[80];
 static int sortcol, sortdesc = 1;
-static int find_digit;                  /* the text looked for has a digit: days and amounts are looked at too */
+static int find_digit;                  /* the text looked for is digits: days and amounts are looked at too */
 static int txn_has(const struct bg_txn *t, const char *what)
 {
     char d[12];
@@ -334,8 +340,8 @@ static void txn_make(void)
     if (findt[0]) {                     /* a name is looked at once, not once a line */
         static u8 chit[BG_CATS], ahit[BG_ACCTS];
         int nc = BG_N(B, BO_CAT), na = BG_N(B, BO_ACCT);
-        find_digit = 0;
-        for (const char *q = findt; *q; q++) find_digit |= *q >= '0' && *q <= '9';
+        find_digit = 1;                 /* only digits and their signs: a day or an amount may be meant */
+        for (const char *q = findt; *q; q++) if (!strchr("0123456789-., ", *q)) find_digit = 0;
         for (int i = 0; i < nc; i++) chit[i] = (u8)(i && BG_CAT(B)[i].used && bg_has(BG_CAT(B)[i].name, findt));
         for (int i = 0; i < na; i++) ahit[i] = (u8)(i && BG_ACCT(B)[i].used && bg_has(BG_ACCT(B)[i].name, findt));
         for (int i = a; i < e; i++) {

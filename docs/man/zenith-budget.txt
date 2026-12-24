@@ -23,13 +23,14 @@ DESCRIPTION
                 budget; what is left is then negative. Return on a
                 category sets its budget: for this month alone, and for
                 every month. Del takes the month's own budget away.
-    Year        the categories down, the twelve months across, the year's
-                sums. A month over its budget is red.
+    Year        the categories down, the twelve months across (the four
+                quarters where a window is too narrow), the year's sums.
+                A number over its budget is red and has a ! after it.
     Transactions
                 the lines of the month, the year or all (F3), newest
                 first; a click on a heading sorts by it. Ctrl+F or /
-                finds a text in the notes, categories, accounts, days
-                and amounts; Esc shows all again.
+                finds a text in the notes, categories and accounts,
+                digits in the days and amounts too; Esc shows all again.
     Accounts    their balances today.
     Recurring   what comes again: rent, salary, subscriptions.
     Categories  their names, kinds and usual budgets.
