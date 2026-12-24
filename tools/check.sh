@@ -49,6 +49,8 @@ if [ -z "$MODE" ]; then case "${ZENIX_FAST-}" in "") MODE=$DEFMODE ;; 0) MODE=st
 # part is a machine), that run at stock speed in fast mode too, each with its reason. A job holding one of them runs
 # at stock speed as a whole. This is the one list of them (docs/README.md "Fast mode" points here).
 declare -A STOCK
+STOCK[zstart-test]="the start times and idle figures for the docs (time inside Zenix), taken at stock speed as every figure there"
+STOCK[zaudit-test]="its classic part's screenshot by the cage rig (shot.py) at a time on the PC's clock"
 STOCK[kbd-test]="the cage rig types with wtype in the PC's time: a held key's repeat, typing during output"
 STOCK[cu-test]="the cage rig types in the PC's time; the other end of the serial line is the PC"
 STOCK[diag-test]="screenshots by the cage rig at times on the PC's clock"
