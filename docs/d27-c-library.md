@@ -129,7 +129,8 @@ it is cold next to the system call it feeds.
   permissive ones), listed file by file in its machine-readable `COPYING.picolibc`; its README says no GPL-related
   newlib parts are left. The only GPL/AGPL files in its tree are two `printf` test files and a cross-file helper
   script, none of them built or vendored. GPL-2.0-compatible; the notice ships as `/usr/share/licenses/picolibc` in
-  every full image and the base package, as lwIP's does (D19).
+  every image and the base package, as lwIP's does (D19): since 2026-12-24 the stanzas of the files Zenix builds and
+  the licence texts they name (124 KB, `tools/picolibc-notice.py`), not the whole 237 KB list.
 - **newlib:** 57 licence sections in `COPYING.NEWLIB`, permissive for the m68k-elf build (the LGPL parts are for Linux
   targets only); compatible too, but the bookkeeping is newlib's own, not file by file.
 - The port's files (`libc/zenix/`, section 12) are new, `GPL-2.0-only`.

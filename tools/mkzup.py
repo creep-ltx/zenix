@@ -597,7 +597,11 @@ def std_packages(build, uapps):
             base += [("d", 0o755, 0, 0, None, "/lib")]
         base += [("d", 0o755, 0, 0, None, "/lib/zdb"), ("f", 0o644, 0, 0, os.path.join(build, "dbg.kmod"), "/lib/zdb/dbg.kmod")]
     base += [("d", 0o755, 0, 0, None, d) for d in ("/usr", "/usr/share", "/usr/share/licenses")]
-    base += [("f", 0o644, 0, 0, os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
+    # picolibc's notice cut to the files Zenix builds, as tools/mkroot.sh writes it (tools/picolibc-notice.py's head says
+    # what the licences ask: 124 KB instead of the whole of picolibc's 237 KB list, a third of this package)
+    notice = os.path.join(build, "picolibc.notice")
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools/picolibc-notice.py"), os.path.join(ROOT, "libc/picolibc"), notice], check=True)
+    base += [("f", 0o644, 0, 0, notice if n == "picolibc" else os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
     base += [("d", 0o755, 0, 0, None, "/usr/share/consolefonts"),
              ("f", 0o644, 0, 0, os.path.join(build, FONT), "/usr/share/consolefonts/" + FONT),
              ("f", 0o644, 0, 0, os.path.join(build, UFONT), "/usr/share/consolefonts/" + UFONT)]
