@@ -753,7 +753,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio iff pdfw print pdfimp xlsx ods zdoc filesimp) $(BUILD)/zpart.no $(BUILD)/yxml.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio iff pdfw print pdfimp xlsx ods zdoc arczip filesimp) $(BUILD)/zpart.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -878,8 +878,6 @@ $(BUILD)/zpart.no: display/lib/zpart.c display/lib/zpart.h user/libz.h user/usys
 $(BUILD)/zo-pdfw.no: display/office/pdfw.h display/ztools/zdefl.h display/ttf/ttf.h
 $(BUILD)/zo-print.no: display/office/print.h display/office/pdfw.h
 $(BUILD)/zo-sheet.no: display/office/print.h display/lib/zpart.h
-$(BUILD)/yxml.no: display/office/yxml/yxml.c display/office/yxml/yxml.h user/libz.h | $(BUILD)
-	$(CC) $(UCFLAGS) -Iuser -Idisplay/office/yxml/zenix -Idisplay/office/yxml -Os -Wno-unused-parameter -c $< -o $@
 # the PDF writer, a part loaded when a PDF is made (/usr/lib/zenith-office/pdf, ZPT1: tools/mkpart.py, as zenith-web's):
 # linked at 0 with the program's functions left open; the program holds their table (zo-pdfimp.c, from the part's list)
 OFFPDF := $(BUILD)/zo-pdfw.no $(BUILD)/zo-print.no $(BUILD)/zx-zdefl.no $(BUILD)/ttf-ttf.no      # (the entry not first: mkpart.py takes 0 for none)
@@ -896,9 +894,11 @@ $(BUILD)/zenith-office-pdf: $(BUILD)/zo-pdfpart.elf $(BUILD)/zo-pdfpart.names to
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(BUILD)/zo-pdfpart.names $@
 # other programs' documents (.xlsx, .ods) read and written: the second part (/usr/lib/zenith-office/files)
-OFFFILES := $(patsubst %,$(BUILD)/zo-%.no,xlsx ods zdoc) $(BUILD)/yxml.no $(BUILD)/arc-zip.uo $(BUILD)/zx-zdefl.no      # (the entry not first)
-$(BUILD)/zo-xlsx.no $(BUILD)/zo-ods.no $(BUILD)/zo-zdoc.no: $(BUILD)/zo-%.no: display/office/%.c display/office/zdoc.h display/office/zdocint.h display/office/yxml/yxml.h display/ztools/zdefl.h ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h $(OFFHDRS) | $(BUILD)
-	$(CC) $(UCFLAGS) -Iuser -Idisplay/office/yxml $(ARC_FLAGS) -Os -c $< -o $@
+OFFFILES := $(patsubst %,$(BUILD)/zo-%.no,xlsx ods zdoc arczip) $(BUILD)/zx-zdefl.no      # (the entry not first)
+$(BUILD)/zo-xlsx.no $(BUILD)/zo-ods.no $(BUILD)/zo-zdoc.no: $(BUILD)/zo-%.no: display/office/%.c display/office/zdoc.h display/office/zdocint.h display/ztools/zdefl.h ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h $(OFFHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser $(ARC_FLAGS) -Os -c $< -o $@
+$(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h | $(BUILD)      # (-O2: a document's opening waits for it)
+	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -O2 -c $< -o $@
 $(BUILD)/zo-filespart.elf: $(OFFFILES) link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end \
 	    -Wl,-e,office_files_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(OFFFILES) $(LIBGCC) -o $@

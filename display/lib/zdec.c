@@ -23,6 +23,7 @@ static const u64 P10[20] = {
     10000000000000000ULL, 100000000000000000ULL, 1000000000000000000ULL, 10000000000000000000ULL,
 };
 #define E18 1000000000000000000ULL
+const u32 dec_p10s[4] = { 1, 10, 100, 1000 };
 
 int dec_ndig(u64 m)
 {
@@ -295,12 +296,21 @@ COLD int dec_powi(struct dec *a, int n)
 COLD int dec_parse(const char *s, int n, char point, struct dec *d, int *err)
 {
     int i = 0, any = 0, frac = 0, e = 0, rnd = -1;
-    u64 m = 0;
+    u32 v = 0;
+    for (int k = 0; i < n; i++) {       /* the first nine digits in 32 bits: most numbers end there */
+        char c = s[i];
+        if (c == point && !frac) { frac = 1; continue; }
+        if (c < '0' || c > '9' || k == 9) break;
+        v = v * 10 + (u32)(c - '0');
+        any = 1;
+        k++;
+        if (frac) e--;
+    }
+    u64 m = v;
     for (; i < n; i++) {
         char c = s[i];
         if (c == point && !frac) { frac = 1; continue; }
         if (c < '0' || c > '9') break;
-        any = 1;
         if (m < P10[17]) { m = (m << 3) + (m << 1) + (u32)(c - '0'); if (frac) e--; }
         else {
             if (rnd < 0) rnd = c >= '5';        /* the 19th digit rounds */

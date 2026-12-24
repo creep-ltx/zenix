@@ -159,6 +159,12 @@ static void snap(struct val *r, const struct dec *a, const struct dec *b)
     if (dec_ndig(r->m) + r->d.e < dec_ndig(b->m) + b->e - 15) v_int(r, 0);
 }
 static struct val st[FX_STACK];
+#ifdef __mc68000__                      /* (12 bytes a line: shifts, a 68030 multiplies in 28-44 cycles) */
+_Static_assert(sizeof(struct fndef) == 12, "FNDEF_AT");
+#define FNDEF_AT(i) (((unsigned)(i) << 2) + ((unsigned)(i) << 3))
+#else
+#define FNDEF_AT(i) ((unsigned)(i) * sizeof(struct fndef))
+#endif
 
 int fx_waits(struct fxctx *x, const u8 *p)
 {
@@ -300,7 +306,7 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             else i = (int)gu16(p + 2);
             break;
         case OP_FN: {
-            const struct fndef *f = &fx_fn[p[1]];
+            const struct fndef *f = (const struct fndef *)((const char *)fx_fn + FNDEF_AT(p[1]));
             int n = p[2];
             i += 3;
             if (p[1] <= FN_IFNA) {      /* (the branch not taken's end: its value is there already) */

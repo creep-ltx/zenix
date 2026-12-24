@@ -183,6 +183,7 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
 static int change(struct book *b, struct uent *e)
 {
     int r = apply(b, e);
+    if (e->kind != U_CELL && b->touch) b->touch(b, e->sh, -1, 0);
     if (r) { b->err = r; uent_free(e); return r; }
     if (b->cur) { e->next = b->cur->e; b->cur->e = e; }
     else uent_free(e);
@@ -233,6 +234,7 @@ static const char *back(struct book *b, struct ustep **from, struct ustep **to)
         struct uent *n = e->next;
         int r = apply(b, e);
         if (r) b->err = r;
+        if (e->kind != U_CELL && b->touch) b->touch(b, e->sh, -1, 0);
         e->next = done;
         done = e;
         e = n;

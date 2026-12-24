@@ -242,8 +242,8 @@ static int ntq, tq_all;
 static void touch(struct book *b, int sh, int r, int c)
 {
     (void)b;
-    if (sh != S || tq_all) return;
-    if (ntq == NTOUCH) { tq_all = 1; return; }
+    if ((sh != S && r >= 0) || tq_all) return;
+    if (r < 0 || ntq == NTOUCH) { tq_all = 1; return; }
     tq[ntq].r = r;
     tq[ntq++].c = c;
 }
@@ -273,12 +273,22 @@ static void label(struct zt_w *w, char *buf, int cap, const char *t)    /* drawn
     snprintf(buf, (size_t)cap, "%s", t);
     zt_settext(w, buf);
 }
+/* the field as far as its text goes, or went: the rest of a wide field is most of what a key would draw */
+static int field_all;                   /* the kit drew in it (the keys were there): how far is not known here */
+static void field_draw(void)
+{
+    static int was;
+    int w = form_f->top ? form_f->w : tw(ZF_UI, ebuf, form_f->len) + 4 * zt_th.unit + 4, m = w > was ? w : was;
+    was = w;
+    if (field_all || (win && win->focus == form_f)) { zt_draw(form_f); field_all = 0; }
+    else zt_draw_part(form_f, form_f->x, form_f->y, m < form_f->w ? m : form_f->w, form_f->h);
+}
 static void field_show(void)
 {
     form_f->len = (unsigned short)strlen(ebuf);
     form_f->cur = editing ? grid->cur : 0;
     if (!editing) form_f->top = 0;
-    zt_draw(form_f);
+    field_draw();
 }
 static void cell_show(void)
 {
@@ -437,7 +447,7 @@ static void on_typed(struct zt_w *w)    /* the text edited in the cell: the fiel
     if (!editing) return;
     form_f->len = grid->len;
     form_f->cur = grid->cur;
-    if (win->focus != form_f) zt_draw(form_f);
+    if (win->focus != form_f) field_draw();
 }
 static int on_ended(struct zt_w *w, int how) { (void)w; (void)how; return commit(); }
 static void on_open(struct zt_w *w) { (void)w; begin(0); }
@@ -493,8 +503,6 @@ static void on_resize(struct zt_w *w, int c, int px)
         bk_begin(B, "Column width");
         bk_colw(B, S, c, u > 1200 ? 1200 : u);
         done();
-        sp.r = -1;
-        zt_draw(w);
         return;
     }
     if (!px) {                          /* let go: one step of the whole drag */
@@ -503,12 +511,13 @@ static void on_resize(struct zt_w *w, int c, int px)
         H->colw[col] = (u16)before;
         bk_begin(B, "Column width");
         bk_colw(B, S, col, u);
+        tq_all = 0;                     /* (drawn while it was dragged) */
         col = -1;
         done();
         return;
     }
     if (c != col) {
-        if (c >= H->ncolw) { bk_colw(B, S, c, BK_COLW); if (c >= H->ncolw) return; }
+        if (c >= H->ncolw) { bk_colw(B, S, c, BK_COLW); tq_all = 0; if (c >= H->ncolw) return; }
         col = c;
         before = H->colw[c];
     }
@@ -1048,7 +1057,12 @@ static void again(const char *w, const char *how)       /* after undo or redo */
 {
     if (!w) { info(ZTI_INFO, 300, "Nothing to %s", how); return; }
     if (S >= B->nsh || B->sh[S] != H) sheet_show(S);
-    else { tq_all = 1; redraw_touched(); tabs_show(); cell_show(); }
+    else {
+        int all = tq_all;               /* (sheets named or put in: the tabs too) */
+        redraw_touched();
+        if (all) tabs_show();
+        cell_show();
+    }
     show_title();
     if (B->err) info(ZTI_ERROR, 0, "Not all of it: %s", why(B->err));
     else info(ZTI_INFO, 200, "%s: %s", how[0] == 'u' ? "Undone" : "Done again", w);
@@ -1070,6 +1084,7 @@ static void ask_field(int q, const char *text, const char *words)
     form_f->top = 0;
     form_f->xflags |= ZWX_ALL;
     win->focus = form_f;
+    field_all = 1;
     label(name_l, name_t, sizeof name_t, words);
     zt_draw(form_f);
 }
@@ -1147,6 +1162,19 @@ static void sort(int down)              /* the chosen rows, or the block around 
     bk_sort(B, &a, key, down);
     tq_all = 1;
     done();
+}
+static void act(int a);
+static void act_timed(int a)            /* (-v -v: where a key's time goes: the program's own, the drawing, the status line's) */
+{
+    unsigned t0 = sys_hrtime(), t1, t2, t3;
+    act(a);
+    t1 = sys_hrtime();
+    dpy_flush();
+    t2 = sys_hrtime();
+    if (status_due) status();
+    t3 = sys_hrtime();
+    dpy_flush();
+    say("%s: %u us, drawn %u, status %u, drawn %u", actname[a], usec(t1 - t0), usec(t2 - t1), usec(t3 - t2), usec(sys_hrtime() - t3));
 }
 static void act(int a)
 {
@@ -1305,7 +1333,7 @@ static int keyhook(struct dpyev *e)
         return 0;                       /* (the line editor's) */
     }
     if (win->focus == form_f) return 0; /* (the click there begins the editing: the main loop) */
-    if (a) { act(a); return 1; }
+    if (a) { if (verbose > 1) act_timed(a); else act(a); return 1; }
     int c = (u8)e->ch[0];
     if (c < 0x20 || c == 0x7F || (e->qual & (GQ_LAMIGA | GQ_RAMIGA | GQ_CTRL))) return 0;
     begin(1);
@@ -1422,6 +1450,7 @@ int main(int argc, char **argv)
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
         if (zt_step(50) < 0) break;
+        if (win->focus == form_f) field_all = 1;
         if (asking && win->focus != form_f) answered();         /* (a click elsewhere) */
         if (win->focus == form_f && !editing && !asking) begin(0), win->focus = form_f, typed_in = 0;
         if (editing && win->focus == form_f && (form_f->len != grid->len || form_f->cur != grid->cur)) {   /* typed in the field: the cell shows it */

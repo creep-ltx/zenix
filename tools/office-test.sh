@@ -7,7 +7,9 @@
 #          bomb, 10000 cells timed; the saved ones read on the PC, by LibreOffice too
 #   small  the same card of 640 x 256: a document opened, moved about in
 #   speed  (asked for only) 1000 formulas computed, keys timed: with OFF_CONF another processor's figures
-#   chip   zdesk on the chipset, 8 and 16 colours: the document opened, a cell typed (photographs of the screen)
+#   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk, 10000 cells of an
+#          .xlsx changed and saved, a document too large
+#   chip   zdesk on the chipset, 4, 8 and 16 colours: the document opened, a cell typed (photographs of the screen)
 # ztgallery -s drives the first two by keys and clicks; zenith-sheet's -v lines and the pictures are checked by
 # tools/office-check.py. The documents are made on the PC by tools/office-host-test.c's program.
 # usage: tools/office-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg files small chip" only those;
@@ -28,8 +30,8 @@ e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 200M >"$OUT/
     { echo "FAIL the image could not be grown"; exit 1; }
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
-cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/office -Idisplay/office/yxml -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
-    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,iff,pdfw,print,zdoc,xlsx,ods}.c display/ztools/zdefl.c display/ttf/ttf.c display/office/yxml/yxml.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
+cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,iff,pdfw,print,zdoc,xlsx,ods}.c display/ztools/zdefl.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
 python3 tools/office-check.py data "$OUT/office" "$D" || { echo "FAIL the test documents"; exit 1; }
 for p in rtg small files speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
 {
@@ -53,7 +55,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send ztgallery -fb ${wh}x4 -s /root/zo/s-$p.txt\\r"
             echo "wait zenith: leaving 3000"
             echo "sleep 6" ;;
-        chip) python3 tools/office-check.py script chip ;;
+        chip|floor) python3 tools/office-check.py script $p ;;
         esac
         echo "send sync; echo zo-$p-\$((40+2))\\r"
         echo "wait zo-$p-42 60"

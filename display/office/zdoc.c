@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* What the readers and writers of other programs' documents share (zdocint.h), and the part's entry. The zip file is
- * read by Ahiru's reader (zenith-archive's too) a piece at a time, its XML goes through yxml as it is unpacked: a
- * document is never in memory twice. */
+ * read by Ahiru's reader (zenith-archive's too) a piece at a time, its XML taken apart as it is unpacked: a document
+ * is never in memory twice. */
 #include "zdocint.h"
 #include "../ztools/zdefl.h"
 #include "zip.h"
@@ -99,7 +99,7 @@ static long rd(void *ctx, unsigned long off, void *buf, long n)
     }
     z->got += (unsigned long)k;
     int pct = z->src.size > 1000 ? (int)(z->got / (z->src.size / 100)) : 100;
-    if (z->j->step && pct >= z->pct + 5) { z->pct = pct; z->j->step(pct > 99 ? 99 : pct); }
+    if (z->j->step && pct >= z->pct + 10) { z->pct = pct; z->j->step(pct > 99 ? 99 : pct); }
     return k;
 }
 #define MEMBERS 4000
@@ -148,81 +148,225 @@ int zi_like(const struct zin *z, const char *s)
 }
 
 /* ================================================================ XML as elements */
-const char *xa(const struct xml *x, const char *name)
+#define FAST __attribute__((optimize("O2")))
+FAST const char *xa_n(const struct xml *x, const char *name, int n)
 {
-    if (x->a.err) return 0;
-    for (int i = 0; i < x->na; i++) if (!strcmp(x->a.p + x->at[i][0], name)) return x->a.p + x->at[i][1];
+    for (int i = 0; i < x->na; i++)
+        if (x->at[i].n == n) {
+            const char *p = x->at[i].name;
+            int k = n - 1;              /* (from the end: many begin alike) */
+            while (k >= 0 && p[k] == name[k]) k--;
+            if (k < 0) return x->a.p + x->at[i].at;
+        }
     return 0;
 }
-int xa_int(const struct xml *x, const char *name, int none)
+int xa_num(const char *s, int none)
 {
-    const char *s = xa(x, name);
     int v = 0, neg = 0;
     if (!s || !*s) return none;
     if (*s == '-') { neg = 1; s++; }
     for (; isd((u8)*s); s++) if (v < 200000000) v = v * 10 + *s - '0';
     return neg ? -v : v;
 }
-int xa_on(const struct xml *x, const char *name, int none)
+int xa_yes(const char *s, int none) { return s ? *s == '1' || low(*s) == 't' || samez(s, "on") : none; }
+/* text with its &lt; and &#228; as what they stand for, into o; a & without its ; ends it -> the bytes taken, -1 wrong */
+static FAST int decode(struct sb *o, const char *s, int n)
 {
-    const char *s = xa(x, name);
-    return s ? *s == '1' || low(*s) == 't' || samez(s, "on") : none;
-}
-static const char *bare(const struct xml *x, const char *s)
-{
-    const char *c = x->strip ? strrchr(s, ':') : 0;
-    return c ? c + 1 : s;
-}
-static void tell(struct xml *x)         /* the element waiting for its last attribute */
-{
-    if (!x->pend) return;
-    x->pend = 0;
-    if (x->skip && x->depth > x->skip) return;
-    x->skip = 0;
-    x->open(x, bare(x, x->nm[x->depth]));
-}
-static int feed(struct xml *x, const u8 *p, long n)
-{
-    for (const u8 *e = p + n; p < e && !x->err; p++) {
-        int r = yxml_parse(&x->y, *p);
-        if (r == YXML_OK) continue;
-        switch (r) {
-        case YXML_CONTENT:
-            tell(x);
-            if (x->to && !(x->skip && x->depth > x->skip)) sb_puts(x->to, x->y.data);
-            break;
-        case YXML_ELEMSTART:
-            tell(x);
-            if (x->depth == XDEEP) { x->err = -E2BIG; break; }
-            x->nm[++x->depth] = x->y.elem;
-            x->pend = 1;
-            x->na = x->a.n = 0;
-            break;
-        case YXML_ELEMEND:
-            tell(x);
-            if (!(x->skip && x->depth > x->skip)) x->close(x, bare(x, x->nm[x->depth]));
-            x->depth--;
-            break;
-        case YXML_ATTRSTART:
-            x->inat = 0;
-            if (x->na < XATTRS && x->a.n < 200000) {
-                x->inat = 1;
-                x->at[x->na][0] = x->a.n;
-                sb_puts(&x->a, bare(x, x->y.attr));
-                sb_c(&x->a, 0);
-                x->at[x->na][1] = x->a.n;
+    int a = 0, i = 0;
+    for (;;) {
+        while (i < n && s[i] != '&') i++;
+        if (i > a) sb_put(o, s + a, i - a);
+        if (i == n) return n;
+        int k = i + 1, c = 0;
+        while (k < n && s[k] != ';' && k - i < 12) k++;
+        if (k == n) return i;
+        if (s[k] != ';') return -1;
+        const char *e = s + i + 1;
+        int m = k - i - 1;
+        if (m > 1 && *e == '#') {
+            int hx = e[1] == 'x', q = 1 + hx;
+            for (; q < m; q++) {
+                int d = isd((u8)e[q]) ? e[q] - '0' : hx && low(e[q]) >= 'a' && low(e[q]) <= 'f' ? low(e[q]) - 'a' + 10 : -1;
+                if (d < 0) return -1;
+                c = c * (hx ? 16 : 10) + d;
+                if (c > 0x10FFFF) return -1;
             }
-            break;
-        case YXML_ATTRVAL: if (x->inat && x->a.n < 200000) sb_puts(&x->a, x->y.data); break;
-        case YXML_ATTREND: if (x->inat) { sb_c(&x->a, 0); x->na++; } break;
-        case YXML_PISTART: case YXML_PICONTENT: case YXML_PIEND: break;
-        default: x->err = r == YXML_ESTACK ? -E2BIG : -EINVAL;
+            if (!c) return -1;
+        } else c = m == 2 && e[1] == 't' ? *e == 'l' ? '<' : *e == 'g' ? '>' : 0 : m == 3 && !memcmp(e, "amp", 3) ? '&' :
+                 m == 4 && !memcmp(e, "quot", 4) ? '"' : m == 4 && !memcmp(e, "apos", 4) ? '\'' : 0;
+        if (!c) return -1;
+        if (c < 0x80) sb_c(o, c);
+        else {
+            char u[4];
+            int q = 0;
+            if (c < 0x800) u[q++] = (char)(0xC0 | c >> 6);
+            else {
+                if (c < 0x10000) u[q++] = (char)(0xE0 | c >> 12);
+                else { u[q++] = (char)(0xF0 | c >> 18); u[q++] = (char)(0x80 | (c >> 12 & 63)); }
+                u[q++] = (char)(0x80 | (c >> 6 & 63));
+            }
+            u[q++] = (char)(0x80 | (c & 63));
+            sb_put(o, u, q);
         }
-        if (x->a.err || (x->to && x->to->err)) x->err = -ENOMEM;
+        a = i = k + 1;
+    }
+}
+/* what ends a name, by one look: 1 white space, 2 = / */
+static const u8 cls[64] = { [' '] = 1, ['\n'] = 1, ['\t'] = 1, ['\r'] = 1, ['='] = 2, ['/'] = 2 };
+#define CLS(c) ((u8)(c) < 64 ? cls[(u8)(c)] : 0)
+#define blank(c) (CLS(c) == 1)
+static int hears(const struct xml *x) { return !(x->skip && x->depth > x->skip); }
+static const char *bare(struct xml *x)  /* the innermost element's name, x->len long */
+{
+    const char *s = x->ns + x->nat[x->depth];
+    x->len = x->nn - x->nat[x->depth] - 1;
+    if (x->strip) for (int i = 0; i < x->len; i++) if (s[i] == ':') { x->len -= i + 1; return s + i + 1; }
+    return s;
+}
+static void ends(struct xml *x)
+{
+    if (hears(x)) x->close(x, bare(x));
+    x->nn = x->nat[x->depth--];
+}
+/* a whole tag, s[0] '<' to s[n - 1] '>'; that > stands in a value's quotes: nothing done, -1 */
+static FAST int tag(struct xml *x, const char *s, int n)
+{
+    int i = 1, a;
+    if (s[1] == '?' || s[1] == '!') {
+        if (n > 11 && !memcmp(s, "<![CDATA[", 9) && x->to && hears(x)) sb_put(x->to, s + 9, n - 12);
+        return 0;
+    }
+    if (s[1] == '/') {
+        for (i = a = 2; i < n - 1 && !blank((u8)s[i]); i++) ;
+        const char *m = x->ns + x->nat[x->depth];
+        if (!x->depth || memcmp(m, s + a, (size_t)(i - a)) || m[i - a]) { x->err = -EINVAL; return 0; }
+        ends(x);
+        return 0;
+    }
+    for (a = 1; i < n - 1 && !CLS(s[i]); i++) ;
+    if (x->depth == XDEEP || x->nn + i - a + 1 > (int)sizeof x->ns) { x->err = -E2BIG; return 0; }
+    if (i == a || (!x->depth && x->roots)) { x->err = -EINVAL; return 0; }
+    int was = x->skip;
+    x->nat[++x->depth] = x->nn;
+    memcpy(x->ns + x->nn, s + a, (size_t)(i - a));
+    x->nn += i - a;
+    x->ns[x->nn++] = 0;
+    x->na = x->a.n = 0;
+    if (x->skip && x->depth <= x->skip) x->skip = 0;
+    if (hears(x)) {
+        if (!room(&x->a, n + 2 * XATTRS)) { x->err = -ENOMEM; return 0; }
+        for (;;) {
+            while (blank((u8)s[i])) i++;
+            if (i >= n - 1 || s[i] == '/') break;
+            for (a = i; i < n - 1 && !CLS(s[i]); i++) if (s[i] == ':' && x->strip) a = i + 1;
+            int e = i;
+            while (blank((u8)s[i])) i++;
+            if (s[i] != '=') { x->err = -EINVAL; return 0; }
+            for (i++; blank((u8)s[i]); i++) ;
+            int q = s[i];
+            if (q != '"' && q != '\'') { x->err = -EINVAL; return 0; }
+            int v = ++i;
+            while (i < n - 1 && s[i] != q) i++;
+            if (s[i] != q) { x->skip = was; x->nn = x->nat[x->depth--]; return -1; }
+            if (x->na < XATTRS) {       /* (what stands for a character is longer than it: the room is there) */
+                char *o = x->a.p + x->a.n;
+                x->at[x->na].name = s + a;
+                x->at[x->na].n = e - a;
+                x->at[x->na++].at = x->a.n;
+                for (a = v; a < i && s[a] != '&'; ) *o++ = s[a++];
+                x->a.n = (int)(o - x->a.p);
+                if (a < i && decode(&x->a, s + a, i - a) != i - a) { x->err = -EINVAL; return 0; }
+                x->a.p[x->a.n++] = 0;
+            }
+            i++;
+        }
+        if (x->a.err) { x->err = -ENOMEM; return 0; }
+        x->roots = 1;
+        x->open(x, bare(x));
+    }
+    if (s[n - 2] == '/') ends(x);
+    return 0;
+}
+/* the end of the tag at s, looked for from *pos on (kept: a piece at a time) -> its length, 0 not there yet */
+static FAST int tag_end(const char *s, int n, int *pos, int *quote)
+{
+    int i = *pos, q = *quote;
+    if (n < 2) return 0;
+    if (s[1] == '!' || s[1] == '?') {   /* <!-- -->, <![CDATA[ ]]>, <? ?>, <!DOCTYPE [ ]> */
+        if (n < 4) return 0;
+        for (i = i < 3 ? 3 : i; i < n; i++) {
+            if (s[1] == '!' && s[2] != '-' && s[2] != '[') { if (s[i] == '[') q++; else if (s[i] == ']') q--; }
+            if (s[i] != '>') continue;
+            if (s[1] == '?' ? s[i - 1] == '?' : s[2] == '-' ? i > 5 && s[i - 1] == '-' && s[i - 2] == '-' : s[2] == '[' ? s[i - 1] == ']' && s[i - 2] == ']' : q <= 0) return i + 1;
+        }
+    } else for (; i < n; i++) {
+        int c = s[i];
+        if (q) { if (c == q) q = 0; }
+        else if (c == '>') return i + 1;
+        else if (c == '"' || c == '\'') q = c;
+    }
+    *pos = i;
+    *quote = q;
+    return 0;
+}
+static FAST void text(struct xml *x, const char *s, int n)
+{
+    if (!x->to || !hears(x)) return;
+    int k = decode(x->to, s, n);
+    if (k < 0) x->err = -EINVAL;
+    else if (k < n) sb_put(&x->part, s + k, n - k);     /* (its & ends in the next piece) */
+}
+void zx_begin(struct xml *x)
+{
+    x->depth = x->skip = x->na = x->err = x->nn = x->roots = 0;
+    x->to = 0;
+}
+int zx_end(struct xml *x)
+{
+    int cut = x->depth || !x->roots || x->part.n;
+    sb_free(&x->a);
+    sb_free(&x->part);
+    return cut;
+}
+FAST int zx_feed(struct xml *x, const char *p, int n)
+{
+    const char *e = p + n;
+    while (p < e && !x->err) {
+        int k;
+        if (x->part.n) {                /* the rest of what the last piece began */
+            int amp = x->part.p[0] == '&', stop = amp ? ';' : '>';
+            const char *q = p;
+            while (q < e && *q != stop && !(amp && *q == '<')) q++;
+            if (q < e && *q == stop) q++;
+            if (x->part.n + (int)(q - p) > (amp ? 40 : XTAG)) { x->err = amp ? -EINVAL : -E2BIG; break; }
+            sb_put(&x->part, p, (int)(q - p));
+            p = q;
+            if (x->part.err) { x->err = -ENOMEM; break; }
+            if (amp) {
+                if (x->part.p[x->part.n - 1] != ';') { if (q < e) x->err = -EINVAL; continue; }
+                k = x->part.n;
+                x->part.n = 0;
+                if (decode(x->to, x->part.p, k) != k) x->err = -EINVAL;
+            } else if ((k = tag_end(x->part.p, x->part.n, &x->pos, &x->quote))) { x->part.n = 0; if (tag(x, x->part.p, k) && !x->err) x->err = -EINVAL; }
+        } else if (*p == '<') {
+            x->pos = 1;
+            x->quote = 0;
+            const char *q = p + 1;
+            while (q < e && *q != '>') q++;     /* (a > within quotes is rare: seen when the tag is read) */
+            if (q < e && p[1] != '!' && p[1] != '?' && !tag(x, p, (int)(q - p) + 1)) p = q + 1;
+            else if ((k = tag_end(p, (int)(e - p), &x->pos, &x->quote))) { if (tag(x, p, k) && !x->err) x->err = -EINVAL; p += k; }
+            else { sb_put(&x->part, p, (int)(e - p)); p = e; }
+        } else {
+            const char *q = p;
+            while (q < e && *q != '<') q++;
+            text(x, p, (int)(q - p));
+            p = q;
+        }
+        if (x->a.err || x->part.err || (x->to && x->to->err)) x->err = -ENOMEM;
     }
     return !x->err;
 }
-static int sink(void *ctx, const void *p, long n) { return feed(ctx, p, n); }
+static int sink(void *ctx, const void *p, long n) { return zx_feed(ctx, p, (int)n); }
 /* a zip bomb: 16 MB and more that were packed 200 times smaller, or 256 MB in all (a sheet's XML packs 10 to 40 times) */
 #define BIG (16ul << 20)
 #define ALL (256ul << 20)
@@ -235,18 +379,15 @@ int zi_xml(struct zin *z, const char *name, struct xml *x)
     z->total += e->size;
     if ((e->size > BIG && e->size / 200 > e->packed) || e->size > ALL || z->total > ALL)
         return fail(z->j, -EFBIG, "a small file that unpacks to an enormous one: not opened");
-    yxml_init(&x->y, x->stack, sizeof x->stack);
-    x->depth = x->skip = x->pend = x->na = x->err = 0;
-    x->to = 0;
-    x->a.n = x->a.err = 0;
+    zx_begin(x);
     int r = zip_extract(&z->src, e, &s);
-    sb_free(&x->a);
+    int cut = zx_end(x);
     if (x->err == -ENOMEM || r == ARC_ENOMEM) return fail(z->j, -ENOMEM, "not enough memory for this document");
     if (x->err == -E2BIG) return fail(z->j, -EINVAL, "damaged (its XML is nested too deeply)");
     if (x->err) return fail(z->j, x->err, "damaged (its XML)");
     if (r == ARC_EUNSUP) return fail(z->j, -EINVAL, "locked with a password, or packed in a way not known here");
     if (r == ARC_ECRC) return fail(z->j, -EINVAL, "damaged (a wrong check sum)");
-    if (r || yxml_eof(&x->y) != YXML_OK) return fail(z->j, -EINVAL, "damaged (cut short)");
+    if (r || cut) return fail(z->j, -EINVAL, "damaged (cut short)");
     return 0;
 }
 
@@ -433,7 +574,7 @@ int zf_compile(struct zform *f, const char *t, int sh)
             continue;
         }
         if (isl(c) || c == '_' || c >= 0x80 || c == '\\') {
-            for (int i = 0; i < 6; i++) { int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
+            if (c == '_' || c == 'C' || c == 'O') for (int i = 0; i < 6; i++) { int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
             const char *q = p, *e;
             while (wordc((u8)*p)) p++;
             if (p == q) continue;
@@ -653,8 +794,14 @@ int zo_close(struct zout *o)
     if (o->err) sys_unlink(t);
     return o->err;
 }
-void zo_put(struct zout *o, const char *t, int n)
+FAST void zo_put(struct zout *o, const char *t, int n)
 {
+    if (n < (int)sizeof o->b - o->bn) {
+        char *d = o->b + o->bn;
+        o->bn += n;
+        while (n-- > 0) *d++ = *t++;
+        return;
+    }
     while (n > 0) {
         int k = (int)sizeof o->b - o->bn;
         if (k > n) k = n;
@@ -666,6 +813,15 @@ void zo_put(struct zout *o, const char *t, int n)
     }
 }
 void zo_s(struct zout *o, const char *t) { zo_put(o, t, (int)strlen(t)); }
+void zo_3(struct zout *o, const char *a, const char *b, const char *c) { zo_s(o, a); zo_s(o, b); zo_s(o, c); }
+void zo_d(struct zout *o, const char *a, int v, const char *c)
+{
+    char t[12];
+    int k = 11;
+    t[k] = 0;
+    do t[--k] = (char)('0' + v % 10); while ((v /= 10) > 0);
+    zo_3(o, a, t + k, c);
+}
 void zo_f(struct zout *o, const char *fmt, ...)
 {
     char t[300];
@@ -675,11 +831,12 @@ void zo_f(struct zout *o, const char *fmt, ...)
     va_end(ap);
     zo_s(o, t);
 }
-void zo_esc(struct zout *o, const char *t, int n, int xls)
+FAST void zo_esc(struct zout *o, const char *t, int n, int xls)
 {
     int a = 0;
     for (int i = 0; i < n; i++) {
         int c = (u8)t[i];
+        if (c > '>' && c != '_') continue;
         const char *w = c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : c == '\n' ? "&#10;" : c == '\t' ? "&#9;" : 0;
         int esc = xls && c == '_' && i + 6 < n && t[i + 1] == 'x' && t[i + 6] == '_';   /* (a text that looks like one) */
         if (!w && c >= ' ' && !esc) continue;

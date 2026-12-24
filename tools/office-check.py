@@ -3,7 +3,7 @@
 """tools/office-test.sh's documents, scripts and checks (DESIGN D127, docs/d127-office.md 10).
 
     office-check.py data OFFICE DIR          the documents, made by tools/office-host-test.c's program OFFICE
-    office-check.py script rtg|small|speed|chip    ztgallery's script for a run on a card, serial-tap's for the chipset
+    office-check.py script rtg|small|files|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     office-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import os
@@ -120,6 +120,10 @@ def data(office, d):
     with zipfile.ZipFile(d + "/plain.xlsx") as i, zipfile.ZipFile(d + "/bomb.xlsx", "w", zipfile.ZIP_DEFLATED) as o:
         for n in i.namelist():
             o.writestr(n, b" " * (17 << 20) if n.endswith("sheet1.xml") else i.read(n))
+    with zipfile.ZipFile(d + "/plain.xlsx") as i, zipfile.ZipFile(d + "/huge.xlsx", "w", zipfile.ZIP_DEFLATED) as o:     # 300000 cells: more than 4 MB hold
+        for n in i.namelist():
+            o.writestr(n, "<worksheet><sheetData>" + ("<row>" + "<c><v>%d</v></c>" * 10 + "</row>") * 30000 % tuple(k % 1000 for k in range(300000)) + "</sheetData></worksheet>"
+                       if n.endswith("sheet1.xml") else i.read(n))
     os.remove(d + "/plain.xlsx")
 
 
@@ -201,8 +205,9 @@ def script(part):
             s += [run + " /root/zo/ten.%s" % k, "sleep %d" % (2500 if k == "zsheet" else 7000)] + typ("5\n") + ctrl("s", 6000) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
-            s += ["run /bin/zenith-sheet -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
-            s += key(F9, pause=800) + key(F9, pause=800) + typ("55\n") + typ("12345") + key(ESC) + key(DOWN) * 6 + ctrl("z", 300) + ctrl("w", 800)
+            s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
+            s += key(F9, pause=800) + key(F9, pause=800) + typ("55\n") + typ("12345") + key(ESC) + typ("12345") + key(ESC) + key(DOWN) * 6 + key(RIGHT) * 3 + key(UP) * 4
+            s += ctrl("z", 300) + ctrl("w", 800)
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-sheet -v /root/zo/budget2.zsheet", "sleep 3000"] + dump("small-budget", w, h)
@@ -215,7 +220,14 @@ def script(part):
 
         def keys(t):
             return ["send gcontest keys %s\\r" % line for line in keycodes.codes(t, "sv", 40).split("\n") if line]
-        for depth, n in ((3, "8"), (4, "16")):
+        if part == "floor":             # zdesk, 8 colours: 10000 cells of another program's, one changed, saved; then more than there is room for
+            s += ["send echo desktop-depth 3 > /etc/screen; kill $(pgrep displayd); sleep 3; zdesk -v > /tmp/zdf.log 2>&1 &\\r", "sleep 14", "send free\\r", "sleep 3",
+                  "send zenith-sheet -v /root/zo/ten.xlsx > /tmp/zf.log 2>&1 &\\r", "sleep 90", "send free\\r", "sleep 3"]
+            s += [x for line in keys("41\n") for x in (line, "sleep 5")] + ["shot floor", "send gcontest keys 63 21 a1 e3\\r", "sleep 75"]
+            s += ["send zenith-sheet -v /root/zo/huge.xlsx > /tmp/zh.log 2>&1 &\\r", "sleep 240", "shot floor-huge", "send free\\r", "sleep 3",
+                  "send cat /tmp/zf.log /tmp/zh.log\\r", "sleep 4"]
+            return "\n".join(s)
+        for depth, n in ((2, "4"), (3, "8"), (4, "16")):
             s += ["send echo desktop-depth %d > /etc/screen; kill $(pgrep displayd); sleep 3; zdesk -v > /tmp/zd%s.log 2>&1 &\\r" % (depth, n), "sleep 14",
                   "send zenith-sheet -v /root/zo/budget2.zsheet > /tmp/zs%s.log 2>&1 &\\r" % n, "sleep 25", "shot chip%s" % n]
             for t in ("99.5\n", "=B4*2\n"):
@@ -307,9 +319,15 @@ def run_check(out, serial, parts):
         check(has("bar Undone: Sort up"), "small: the block sorted by the cursor's column, and undone")
         i = say.index("found A6") if "found A6" in say else len(say)
         check("bar Copied" in say[i:], "small: an area gone to by its name, copied")
+    if "floor" in parts:
+        check(any(re.match(r"opened ten.xlsx: 1 sheets, 2500 rows, 4 columns", x) for x in say) and has("A1 '41' shows '41'") and has("saved ten.xlsx in"),
+              "floor: 10000 cells of an .xlsx opened, one changed, saved")
+        check(has("huge.xlsx: not enough memory for this document"), "floor: a document too large for the machine: said, nothing else harmed")
+        for m in re.finditer(r"(?m)^(?:Mem|Fast|Chip|fast|chip|total|free).*$", log):
+            print("  " + m.group(0))
     if "chip" in parts:
-        check(sum("A1 '99.5' shows '99.5'" in x for x in say) >= 2 and sum("A2 '=B4*2' shows '56900'" in x for x in say) >= 2, "chip: a cell typed under zdesk at 8 and 16 colours")
-        for n in ("chip8", "chip16"):
+        check(sum("A1 '99.5' shows '99.5'" in x for x in say) >= 3 and sum("A2 '=B4*2' shows '56900'" in x for x in say) >= 3, "chip: a cell typed under zdesk at 4, 8 and 16 colours")
+        for n in ("chip4", "chip8", "chip16"):
             check(os.path.exists("%s/zo-%s.png" % (out, n)), "chip: a photograph of the screen, %s colours" % n[4:])
     check("displayd: refused" not in log and "refused a drawing order" not in log, "no drawing order refused")
 

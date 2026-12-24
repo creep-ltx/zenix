@@ -18,6 +18,21 @@ enum { DEC_OK, DEC_DIV0 = 2, DEC_RANGE, DEC_DOMAIN };   /* (calcnum.h's CE_*: th
 
 /* a = a op b -> DEC_* (a unchanged in meaning when not DEC_OK; t is kept) */
 int dec_add(struct dec *a, const struct dec *b);
+/* dec_add's usual step without the call, for a sum's loop: the same sign, places that differ by 0-3, everything short */
+extern const unsigned dec_p10s[4];
+static inline __attribute__((always_inline)) int dec_add_in(struct dec *a, const struct dec *b)
+{
+    int k = b->e - a->e;
+    if (!a->m) { a->m = b->m; a->e = b->e; a->neg = b->neg; return DEC_OK; }     /* (the first of them) */
+    if ((unsigned)k < 4 && a->neg == b->neg) {
+        unsigned hi = (unsigned)(a->m >> 32), v = (unsigned)b->m;
+        if (!(unsigned)(b->m >> 32) && hi < 0x00100000u) {
+            if (!k) { a->m += v; return DEC_OK; }
+            if (v < 0x10000u) { a->m += v * dec_p10s[k]; return DEC_OK; }
+        }
+    }
+    return dec_add(a, b);
+}
 int dec_sub(struct dec *a, const struct dec *b);
 int dec_mul(struct dec *a, const struct dec *b);
 int dec_div(struct dec *a, const struct dec *b);

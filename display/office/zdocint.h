@@ -3,7 +3,6 @@
  * other programs. Everything read is untrusted: each size has a limit, nothing here calls itself. */
 #pragma once
 #include "zdoc.h"
-#include "yxml.h"
 #include "arc.h"
 
 /* ---- a text that grows ---- */
@@ -35,10 +34,12 @@ int zi_like(const struct zin *z, const char *start);    /* how many members begi
 int zi_xml(struct zin *z, const char *name, struct xml *x);
 
 /* ---- XML as elements ---- */
+/* read a tag at a time from the pieces the zip reader gives (up to 32 KB): a tag is taken where it lies, only one that
+ * two pieces share is put together first. A tenth of the time of a reader that takes byte after byte */
 #define XATTRS 48
 #define XDEEP 100                       /* elements inside each other */
+#define XTAG (256 << 10)                /* the longest tag */
 struct xml {
-    yxml_t y;
     void (*open)(struct xml *x, const char *el);        /* an element with all its attributes (xa) */
     void (*close)(struct xml *x, const char *el);
     void *u;                            /* the caller's */
@@ -46,14 +47,24 @@ struct xml {
     int strip;                          /* names without their prefix (x:c is c) */
     int depth, skip;                    /* skip: elements below this depth are passed over (0: none are) */
     int err;                            /* set by the caller: stop with it */
-    struct sb a;                        /* the attributes: name NUL value NUL */
-    int na, at[XATTRS][2], pend, inat;
-    const char *nm[XDEEP + 1];          /* the open elements' names (yxml moves its own pointer while it reads </x>) */
-    unsigned char stack[4096];
+    struct sb a;                        /* the attributes' values, a NUL after each */
+    int na;
+    struct { const char *name; int n, at; } at[XATTRS];     /* the name (n bytes, where it lies in the file's piece), its value in a */
+    int len;                            /* the length of the name open and close are told */
+    struct sb part;                     /* a tag (or & and what follows) whose end is in the next piece */
+    int pos, quote, roots;              /* how far it was looked through */
+    int nn, nat[XDEEP + 1];             /* the open elements' names in ns */
+    char ns[2048];
 };
-const char *xa(const struct xml *x, const char *name);  /* an attribute of the element just opened; 0: none */
-int xa_int(const struct xml *x, const char *name, int none);
-int xa_on(const struct xml *x, const char *name, int none);     /* "1", "true" ... */
+void zx_begin(struct xml *x);           /* (zi_xml's steps, for the tests too) */
+int zx_feed(struct xml *x, const char *p, int n);       /* -> 1 go on, 0 stop: x->err */
+int zx_end(struct xml *x);              /* -> 1: it was cut short */
+const char *xa_n(const struct xml *x, const char *name, int n);
+#define xa(x, name) xa_n(x, "" name, (int)sizeof(name) - 1)        /* an attribute of the element just opened; 0: none */
+int xa_num(const char *s, int none);
+int xa_yes(const char *s, int none);
+#define xa_int(x, name, none) xa_num(xa(x, name), none)
+#define xa_on(x, name, none) xa_yes(xa(x, name), none)     /* "1", "true" ... */
 
 /* ---- numbers, formulas, names ---- */
 int zd_milli(const char *s, const char **end);  /* "2.5cm" -> 2500, *end at "cm"; within +-2000000000 */
@@ -100,6 +111,9 @@ void zo_begin(struct zout *o, const char *name, int stored);
 void zo_end(struct zout *o);
 void zo_put(struct zout *o, const char *t, int n);
 void zo_s(struct zout *o, const char *t);
+/* a text between two others, a number between two: what each cell has, without printf */
+void zo_3(struct zout *o, const char *a, const char *b, const char *c);
+void zo_d(struct zout *o, const char *a, int v, const char *c);
 void zo_f(struct zout *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));  /* 300 bytes at most */
 void zo_esc(struct zout *o, const char *t, int n, int xls);     /* text as XML has it; xls: _x0007_ for what XML has not */
 int zo_close(struct zout *o);           /* -> 0, -errno (the file gone) */

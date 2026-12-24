@@ -41,7 +41,8 @@ struct os {
 };
 static struct os *X;
 
-static int is(const char *a, const char *b) { return a && !strcmp(a, b); }
+#define is(a, b) ({ const char *a_ = (a); a_ && *a_ == *(b) && !strcmp(a_, b); })      /* (most differ in their first letter) */
+#define el_is(name) (X->x.len == (int)sizeof(name) - 1 && !memcmp(el, name, sizeof(name) - 1))  /* (the prefixes are long and few) */
 static void left(int l) { zd_left(X->j, l); }
 static int part(const char *name, void (*open)(struct xml *, const char *), void (*close)(struct xml *, const char *))
 {
@@ -98,9 +99,9 @@ static int number_open(struct xml *x, const char *el)
             }
         return 0;
     }
-    if (is(el, "number:text") || is(el, "number:currency-symbol")) { sb_zero(&X->u); x->to = &X->u; return 1; }
+    if (el_is("number:text") || el_is("number:currency-symbol")) { sb_zero(&X->u); x->to = &X->u; return 1; }
     int lng = is(xa(x, "number:style"), "long");
-    if (is(el, "style:map")) {
+    if (el_is("style:map")) {
         const char *c = xa(x, "style:condition"), *to = xa(x, "style:apply-style-name");
         if (X->nmap >= 4 || !c || !to) return 1;
         char k = is(c, "value()>=0") ? 'g' : is(c, "value()>0") ? '>' : is(c, "value()<0") ? '<' : is(c, "value()=0") ? '0' : '?';
@@ -109,13 +110,13 @@ static int number_open(struct xml *x, const char *el)
         return 1;
     }
     unlit();
-    if (is(el, "style:text-properties")) {
+    if (el_is("style:text-properties")) {
         static const struct { const char *c, *n; } cs[] = { { "#ff0000", "[Red]" }, { "#0000ff", "[Blue]" }, { "#00ff00", "[Green]" }, { "#008000", "[Green]" },
             { "#ffff00", "[Yellow]" }, { "#00ffff", "[Cyan]" }, { "#ff00ff", "[Magenta]" }, { "#000000", "[Black]" }, { "#ffffff", "[White]" } };
         const char *c = xa(x, "fo:color");
         for (int i = 0; c && i < 9; i++) if (is(c, cs[i].c)) { sb_puts(s, cs[i].n); c = 0; }
         if (c) X->nlose = 1;
-    } else if (is(el, "number:number") || is(el, "number:scientific-number")) {
+    } else if (el_is("number:number") || el_is("number:scientific-number")) {
         int d = xa_int(x, "number:decimal-places", -1), md = xa_int(x, "number:min-decimal-places", d), mi = xa_int(x, "number:min-integer-digits", 1);
         int sci = el[7] == 's', ez = xa_int(x, "number:min-exponent-digits", 2);
         const char *f = xa(x, "number:display-factor");
@@ -128,24 +129,24 @@ static int number_open(struct xml *x, const char *el)
         if (d > 0) { sb_c(s, '.'); for (int i = 0; i < d; i++) sb_c(s, i < md ? '0' : '#'); }
         for (int k = f ? zd_milli(f, 0) / 1000 : 1; k >= 1000; k /= 1000) sb_c(s, ',');
         if (sci) { sb_puts(s, "E+"); times('0', ez < 1 ? 1 : ez > 4 ? 4 : ez); }
-    } else if (is(el, "number:fraction")) { sb_puts(s, "General"); X->nlose = 1; }
-    else if (is(el, "number:text-content")) sb_c(s, '@');
-    else if (is(el, "number:boolean")) sb_puts(s, "General");
-    else if (is(el, "number:year")) sb_puts(s, lng ? "yyyy" : "yy");
-    else if (is(el, "number:month")) sb_puts(s, is(xa(x, "number:textual"), "true") ? lng ? "mmmm" : "mmm" : lng ? "mm" : "m");
-    else if (is(el, "number:day")) sb_puts(s, lng ? "dd" : "d");
-    else if (is(el, "number:day-of-week")) sb_puts(s, lng ? "dddd" : "ddd");
-    else if (is(el, "number:hours")) { sb_puts(s, X->over ? "[h]" : lng ? "hh" : "h"); X->over = 0; }
-    else if (is(el, "number:minutes")) sb_puts(s, lng ? "mm" : "m");
-    else if (is(el, "number:seconds")) { sb_puts(s, lng ? "ss" : "s"); if (xa_int(x, "number:decimal-places", 0)) X->nlose = 1; }
-    else if (is(el, "number:am-pm")) sb_puts(s, "AM/PM");
-    else if (!is(el, "number:fill-character")) X->nlose = 1;
+    } else if (el_is("number:fraction")) { sb_puts(s, "General"); X->nlose = 1; }
+    else if (el_is("number:text-content")) sb_c(s, '@');
+    else if (el_is("number:boolean")) sb_puts(s, "General");
+    else if (el_is("number:year")) sb_puts(s, lng ? "yyyy" : "yy");
+    else if (el_is("number:month")) sb_puts(s, is(xa(x, "number:textual"), "true") ? lng ? "mmmm" : "mmm" : lng ? "mm" : "m");
+    else if (el_is("number:day")) sb_puts(s, lng ? "dd" : "d");
+    else if (el_is("number:day-of-week")) sb_puts(s, lng ? "dddd" : "ddd");
+    else if (el_is("number:hours")) { sb_puts(s, X->over ? "[h]" : lng ? "hh" : "h"); X->over = 0; }
+    else if (el_is("number:minutes")) sb_puts(s, lng ? "mm" : "m");
+    else if (el_is("number:seconds")) { sb_puts(s, lng ? "ss" : "s"); if (xa_int(x, "number:decimal-places", 0)) X->nlose = 1; }
+    else if (el_is("number:am-pm")) sb_puts(s, "AM/PM");
+    else if (!el_is("number:fill-character")) X->nlose = 1;
     return 1;
 }
 static int number_close(struct xml *x, const char *el)
 {
     if (!X->ntype) return 0;
-    if (is(el, "number:text") || is(el, "number:currency-symbol")) {
+    if (el_is("number:text") || el_is("number:currency-symbol")) {
         x->to = 0;
         for (int i = 0; i < X->u.n; i++) lit((u8)X->u.p[i]);
         return 1;
@@ -214,7 +215,7 @@ static int style_open(struct xml *x, const char *el)
 {
     const char *v;
     struct style *s = &X->st;
-    if (is(el, "style:style") || is(el, "style:default-style")) {
+    if (el_is("style:style") || el_is("style:default-style")) {
         v = xa(x, "style:family");
         char fam = is(v, "table-cell") ? 'c' : is(v, "table-column") ? 'w' : is(v, "table-row") ? 'r' : is(v, "table") ? 't' : 0;
         const struct look *up = look_of(xa(x, "style:parent-style-name"), fam);
@@ -238,7 +239,7 @@ static int style_open(struct xml *x, const char *el)
         return 1;
     }
     if (!X->cur.fam) return 0;
-    if (is(el, "style:table-cell-properties")) {
+    if (el_is("style:table-cell-properties")) {
         if ((v = xa(x, "fo:background-color"))) s->bg = hex6(v);
         if ((v = xa(x, "fo:border"))) line(v, 0xF0);
         line(xa(x, "fo:border-top"), ST_LINE_T);
@@ -249,7 +250,7 @@ static int style_open(struct xml *x, const char *el)
         if (is(xa(x, "fo:wrap-option"), "wrap")) X->cur.lose |= 1u << L_WRAP;
         v = xa(x, "style:vertical-align");
         if (is(v, "top") || is(v, "middle") || xa_int(x, "style:rotation-angle", 0)) X->cur.lose |= 1u << L_ALIGN;
-    } else if (is(el, "style:text-properties")) {
+    } else if (el_is("style:text-properties")) {
         if ((v = xa(x, "fo:font-weight"))) s->flags = (u8)((s->flags & ~ST_BOLD) | (is(v, "bold") || (*v >= '6' && *v <= '9') ? ST_BOLD : 0));
         if ((v = xa(x, "fo:font-style"))) s->flags = (u8)((s->flags & ~ST_ITALIC) | (is(v, "normal") ? 0 : ST_ITALIC));
         if ((v = xa(x, "style:text-underline-style"))) s->flags = (u8)((s->flags & ~ST_UNDER) | (is(v, "none") ? 0 : ST_UNDER));
@@ -260,19 +261,19 @@ static int style_open(struct xml *x, const char *el)
             if (z) snprintf(X->fsize, sizeof X->fsize, "%s", z);
             if (f) snprintf(X->face, sizeof X->face, "%s", f);
         } else if ((z && !is(z, X->fsize[0] ? X->fsize : "10pt")) || (f && X->face[0] && strncmp(f, X->face, sizeof X->face - 1))) X->cur.lose |= 1u << L_FONT;
-    } else if (is(el, "style:paragraph-properties")) {
+    } else if (el_is("style:paragraph-properties")) {
         if ((v = xa(x, "fo:text-align"))) s->align = (u8)(is(v, "end") || is(v, "right") ? 3 : is(v, "center") ? 2 : 1);
         if ((v = xa(x, "fo:margin-left")) && zd_milli(v, 0)) X->cur.lose |= 1u << L_ALIGN;
-    } else if (is(el, "style:table-column-properties")) { if ((v = xa(x, "style:column-width"))) X->cur.width = (u16)zd_width_u(inch(v)); }
-    else if (is(el, "style:table-row-properties")) { if (is(xa(x, "style:use-optimal-row-height"), "false")) X->cur.lose |= 1u << L_HEIGHT; }
-    else if (is(el, "style:table-properties")) { if (is(xa(x, "table:display"), "false")) X->cur.lose |= 1u << L_HIDDEN; }
-    else if (is(el, "style:map")) X->cur.lose |= 1u << L_COND;
+    } else if (el_is("style:table-column-properties")) { if ((v = xa(x, "style:column-width"))) X->cur.width = (u16)zd_width_u(inch(v)); }
+    else if (el_is("style:table-row-properties")) { if (is(xa(x, "style:use-optimal-row-height"), "false")) X->cur.lose |= 1u << L_HEIGHT; }
+    else if (el_is("style:table-properties")) { if (is(xa(x, "table:display"), "false")) X->cur.lose |= 1u << L_HIDDEN; }
+    else if (el_is("style:map")) X->cur.lose |= 1u << L_COND;
     else return 0;
     return 1;
 }
 static int style_close(struct xml *x, const char *el)
 {
-    if (!is(el, "style:style") && !is(el, "style:default-style")) return 0;
+    if (!el_is("style:style") && !el_is("style:default-style")) return 0;
     if (X->cur.fam && el[6] == 's') {
         int n = X->cur.fam == 'c' ? bk_mkstyle(X->b, &X->st) : 0;
         if (zd_grow(&X->look, X->nlook, sizeof *X->look)) { x->err = -ENOMEM; return 1; }
@@ -484,17 +485,18 @@ static void row_end(struct xml *x)      /* a row that stands for many */
     X->r = X->rr > FX_ROWS - X->r ? FX_ROWS : X->r + X->rr;
     if (e) x->err = e;
 }
-static int rep(const struct xml *x, const char *a) { int n = xa_int(x, a, 1); return n < 1 ? 1 : n > FX_ROWS ? FX_ROWS : n; }
+static int rep_(int n) { return n < 1 ? 1 : n > FX_ROWS ? FX_ROWS : n; }
+#define rep(x, a) rep_(xa_int(x, a, 1))
 static void ct_open(struct xml *x, const char *el)
 {
     const char *v;
     if (X->sh < 0 && (number_open(x, el) || style_open(x, el))) return;
     if (X->away) {
-        if (is(el, "draw:object")) { X->frame = 1; left(L_CHART); }
-        else if (is(el, "draw:image") && !X->frame) left(L_PICTURE);
+        if (el_is("draw:object")) { X->frame = 1; left(L_CHART); }
+        else if (el_is("draw:image") && !X->frame) left(L_PICTURE);
         return;
     }
-    if (is(el, "table:table-cell") || is(el, "table:covered-table-cell")) {
+    if (el_is("table:table-cell") || el_is("table:covered-table-cell")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 'c');
         X->fst = l ? l->st : -1;
         if (l) X->j->left |= l->lose;
@@ -512,13 +514,13 @@ static void ct_open(struct xml *x, const char *el)
         if (w) { X->has_v = 1; sb_puts(&X->V, w); }
         if (xa_int(x, "table:number-columns-spanned", 1) > 1 || xa_int(x, "table:number-rows-spanned", 1) > 1) left(L_MERGE);
         if (xa(x, "table:content-validation-name")) left(L_VALID);
-    } else if (is(el, "text:p")) { if (X->npar++) sb_c(&X->T, 3); x->to = &X->T; }
-    else if (is(el, "text:s")) { for (int n = xa_int(x, "text:c", 1); n > 0 && X->T.n < 2 * FX_STR; n--) sb_c(&X->T, 1); }
-    else if (is(el, "text:tab")) sb_c(&X->T, 2);
-    else if (is(el, "text:line-break")) sb_c(&X->T, 3);
-    else if (is(el, "text:span")) { if (xa(x, "text:style-name")) left(L_RICH); }
-    else if (is(el, "text:a")) left(L_LINK);
-    else if (is(el, "table:table-row")) {
+    } else if (el_is("text:p")) { if (X->npar++) sb_c(&X->T, 3); x->to = &X->T; }
+    else if (el_is("text:s")) { for (int n = xa_int(x, "text:c", 1); n > 0 && X->T.n < 2 * FX_STR; n--) sb_c(&X->T, 1); }
+    else if (el_is("text:tab")) sb_c(&X->T, 2);
+    else if (el_is("text:line-break")) sb_c(&X->T, 3);
+    else if (el_is("text:span")) { if (xa(x, "text:style-name")) left(L_RICH); }
+    else if (el_is("text:a")) left(L_LINK);
+    else if (el_is("table:table-row")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 'r');
         if (l) X->j->left |= l->lose;
         l = look_of(xa(x, "table:default-cell-style-name"), 'c');
@@ -526,7 +528,7 @@ static void ct_open(struct xml *x, const char *el)
         X->rr = rep(x, "table:number-rows-repeated");
         X->c = X->nat = 0;
         if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(is(v, "filter") ? L_FILTER : L_HIDDEN);
-    } else if (is(el, "table:table-column")) {
+    } else if (el_is("table:table-column")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 'w');
         int n = rep(x, "table:number-columns-repeated");
         if (l && l->width && l->width != BK_COLW && (n <= 200 || X->ncols + n < FX_COLS - 2000))
@@ -540,7 +542,7 @@ static void ct_open(struct xml *x, const char *el)
         X->ncols += n;
         if (X->ncols > FX_COLS) X->ncols = FX_COLS;
         if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(L_HIDDEN);
-    } else if (is(el, "table:table")) {
+    } else if (el_is("table:table")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 't');
         if (l) X->j->left |= l->lose;
         v = xa(x, "table:name");
@@ -551,35 +553,35 @@ static void ct_open(struct xml *x, const char *el)
         X->r = X->ncols = X->ncs = 0;
         if (is(xa(x, "table:protected"), "true")) left(L_PROTECT);
         if (xa(x, "table:print-ranges")) left(L_PRINT);
-    } else if (is(el, "table:named-range") || is(el, "table:named-expression")) {
+    } else if (el_is("table:named-range") || el_is("table:named-expression")) {
         const char *n = xa(x, "table:name");
-        v = xa(x, el[12] == 'r' ? "table:cell-range-address" : "table:expression");
+        v = el[12] == 'r' ? xa(x, "table:cell-range-address") : xa(x, "table:expression");
         if (!n || !v) return;
         sb_zero(&X->V);
         if (el[12] == 'r') { sb_puts(&X->V, "of:=["); sb_puts(&X->V, v); sb_c(&X->V, ']'); } else sb_puts(&X->V, v);
         if (X->V.p && of_text(X->V.p, &X->u) && zf_name(&X->f, n, X->u.p, X->tab ? X->sh : -1)) x->err = -ENOMEM;
-    } else if (is(el, "office:annotation")) { left(L_COMMENT); X->away = x->depth; }
-    else if (is(el, "table:shapes") || !strncmp(el, "draw:", 5)) {
+    } else if (el_is("office:annotation")) { left(L_COMMENT); X->away = x->depth; }
+    else if (el_is("table:shapes") || !strncmp(el, "draw:", 5)) {
         X->away = x->depth;
         X->frame = 0;
-        if (is(el, "draw:object")) { X->frame = 1; left(L_CHART); }
-        else if (!is(el, "table:shapes") && !is(el, "draw:frame")) left(L_PICTURE);
-    } else if (is(el, "table:tracked-changes")) x->skip = x->depth;
-    else if (is(el, "table:content-validation")) left(L_VALID);
-    else if (is(el, "calcext:conditional-format")) left(L_COND);
-    else if (is(el, "table:data-pilot-table")) left(L_PIVOT);
-    else if (is(el, "table:database-range")) { if (is(xa(x, "table:display-filter-buttons"), "true")) left(L_FILTER); }
+        if (el_is("draw:object")) { X->frame = 1; left(L_CHART); }
+        else if (!el_is("table:shapes") && !el_is("draw:frame")) left(L_PICTURE);
+    } else if (el_is("table:tracked-changes")) x->skip = x->depth;
+    else if (el_is("table:content-validation")) left(L_VALID);
+    else if (el_is("calcext:conditional-format")) left(L_COND);
+    else if (el_is("table:data-pilot-table")) left(L_PIVOT);
+    else if (el_is("table:database-range")) { if (is(xa(x, "table:display-filter-buttons"), "true")) left(L_FILTER); }
 }
 static void ct_close(struct xml *x, const char *el)
 {
     if (X->sh < 0 && (number_close(x, el) || style_close(x, el))) return;
     if (X->away) { if (x->depth == X->away) X->away = 0; return; }
-    if (is(el, "table:table-cell") || is(el, "table:covered-table-cell")) { if (X->sh >= 0 && X->tab) cell(x); }
-    else if (is(el, "table:table-row")) { if (X->tab) row_end(x); }
-    else if (is(el, "text:p")) x->to = 0;
-    else if (is(el, "table:table")) X->tab = 0;
+    if (el_is("table:table-cell") || el_is("table:covered-table-cell")) { if (X->sh >= 0 && X->tab) cell(x); }
+    else if (el_is("table:table-row")) { if (X->tab) row_end(x); }
+    else if (el_is("text:p")) x->to = 0;
+    else if (el_is("table:table")) X->tab = 0;
 }
-static void mt_open(struct xml *x, const char *el) { x->to = is(el, "meta:generator") ? &X->V : 0; }
+static void mt_open(struct xml *x, const char *el) { x->to = el_is("meta:generator") ? &X->V : 0; }
 static void mt_close(struct xml *x, const char *el) { (void)el; x->to = 0; }
 
 /* the panes that stay, the cursor (settings.xml, LibreOffice's own part of it) */
@@ -587,15 +589,15 @@ static void se_open(struct xml *x, const char *el)
 {
     static const char *const names[6] = { "HorizontalSplitMode", "VerticalSplitMode", "HorizontalSplitPosition", "VerticalSplitPosition", "CursorPositionX", "CursorPositionY" };
     const char *n = xa(x, "config:name");
-    if (is(el, "config:config-item-map-named")) X->tab = is(n, "Tables");
-    else if (is(el, "config:config-item-map-entry") && X->tab) {
+    if (el_is("config:config-item-map-named")) X->tab = is(n, "Tables");
+    else if (el_is("config:config-item-map-entry") && X->tab) {
         X->sh = -1;
         memset(X->vals, 0, sizeof X->vals);
         for (int i = 0; n && i < X->b->nsh; i++) {
             const char *f = i < X->f.nfull && X->f.full[i] ? X->f.full[i] : X->b->sh[i]->name;
             if (!strcmp(f, n)) X->sh = i;
         }
-    } else if (is(el, "config:config-item") && X->tab && X->sh >= 0) {
+    } else if (el_is("config:config-item") && X->tab && X->sh >= 0) {
         X->ncs = -1;
         for (int i = 0; i < 6; i++) if (is(n, names[i])) X->ncs = i;
         if (X->ncs >= 0) { sb_zero(&X->V); x->to = &X->V; }
@@ -603,15 +605,15 @@ static void se_open(struct xml *x, const char *el)
 }
 static void se_close(struct xml *x, const char *el)
 {
-    if (is(el, "config:config-item") && x->to) { x->to = 0; if (X->V.p) X->vals[X->ncs] = zd_milli(X->V.p, 0) / 1000; }
-    else if (is(el, "config:config-item-map-entry") && X->tab && X->sh >= 0) {
+    if (el_is("config:config-item") && x->to) { x->to = 0; if (X->V.p) X->vals[X->ncs] = zd_milli(X->V.p, 0) / 1000; }
+    else if (el_is("config:config-item-map-entry") && X->tab && X->sh >= 0) {
         struct sheet *h = X->b->sh[X->sh];
         const int *v = X->vals;
         if (v[0] == 2 && v[2] > 0 && v[2] <= 50) h->fc = h->left = v[2];
         if (v[1] == 2 && v[3] > 0 && v[3] <= 200) h->fr = h->top = v[3];
         if (v[4] >= 0 && v[4] < FX_COLS && v[5] >= 0 && v[5] < FX_ROWS) { h->cc = h->ac = v[4]; h->cr = h->ar = v[5]; }
         X->sh = -1;
-    } else if (is(el, "config:config-item-map-named")) X->tab = 0;
+    } else if (el_is("config:config-item-map-named")) X->tab = 0;
 }
 int ods_read(struct filejob *j)
 {
@@ -887,7 +889,7 @@ static int when(const struct cell *k, char *t, int cap, int *time)
 static void cell_out(struct zout *o, struct book *b, const struct cell *k, struct sb *f, char *t)
 {
     zo_s(o, "<table:table-cell");
-    if (k->style) zo_f(o, " table:style-name=\"ce%d\"", k->style);
+    if (k->style) zo_d(o, " table:style-name=\"ce", k->style, "\"");
     if (k->f) {
         if (fx_text(b, k->f->code, k->f->len, t, 2 * BK_EDITMAX) > 0) {
             zf_out(t, f, 1);
@@ -904,7 +906,7 @@ static void cell_out(struct zout *o, struct book *b, const struct cell *k, struc
     case VT_EMPTY: zo_s(o, "/>"); return;
     case VT_NUM:
         if (nf_isdate(b->fmt[b->style[k->style].fmt]) && when(k, d, sizeof d, &time)) zo_f(o, " office:value-type=\"%s\" office:%s-value=\"%s\">", time ? "time" : "date", time ? "time" : "date", d);
-        else { dec_text(&q, 18, '.', d); zo_f(o, " office:value-type=\"float\" office:value=\"%s\">", d); }
+        else { dec_text(&q, 18, '.', d); zo_3(o, " office:value-type=\"float\" office:value=\"", d, "\">"); }
         break;
     case VT_BOOL: zo_f(o, " office:value-type=\"boolean\" office:boolean-value=\"%s\">", k->v.i ? "true" : "false"); break;
     case VT_ERR:
@@ -939,7 +941,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         zo_s(o, "<table:table-row>");
         for (int e = 0; (k = wk_cell(&w, &c)); e = c + 1) {
             if (c - e == 1) zo_s(o, "<table:table-cell/>");
-            else if (c > e) zo_f(o, "<table:table-cell table:number-columns-repeated=\"%d\"/>", c - e);
+            else if (c > e) zo_d(o, "<table:table-cell table:number-columns-repeated=\"", c - e, "\"/>");
             cell_out(o, b, k, f, t);
         }
         zo_s(o, "</table:table-row>");

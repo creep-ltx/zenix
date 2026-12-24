@@ -133,7 +133,8 @@ struct book {
     struct form *dirty, *dirty_end;
     struct tile *tile[512];             /* who reads what (book.c) */
     struct form **wide; int nwide, cwide;   /* formulas that read big areas */
-    /* the program's, told of every cell whose value or look changed (0: nobody) */
+    /* the program's, told of every cell whose value or look changed; row -1: rows, columns, widths or the sheets did
+     * (0: nobody) */
     void (*touch)(struct book *b, int sh, int r, int c);
     int (*now)(int *day, int *sec);     /* the local time: days since 1899-12-30, seconds since midnight */
     unsigned rnd;                       /* RAND's state */

@@ -43,7 +43,7 @@ struct xs {
 };
 static struct xs *X;                    /* (one file at a time) */
 
-static int is(const char *a, const char *b) { return a && !strcmp(a, b); }
+#define is(a, b) ({ const char *a_ = (a); a_ && *a_ == *(b) && !strcmp(a_, b); })      /* (most differ in their first letter) */
 static int ends(const char *s, const char *e) { int n = (int)strlen(s), k = (int)strlen(e); return n >= k && !strcmp(s + n - k, e); }
 static void left(int l) { zd_left(X->j, l); }
 static void none(struct xml *x, const char *el) { (void)x; (void)el; }
@@ -276,7 +276,7 @@ static void th_open(struct xml *x, const char *el)
 {
     if (is(el, "clrScheme")) X->in_scheme = 1;
     else if (X->in_scheme && X->ntheme < 12 && (is(el, "srgbClr") || is(el, "sysClr"))) {
-        const char *v = xa(x, *el == 's' && el[1] == 'y' ? "lastClr" : "val");
+        const char *v = *el == 's' && el[1] == 'y' ? xa(x, "lastClr") : xa(x, "val");
         X->theme[X->ntheme++] = v ? hex(v) : 0;
     }
 }
@@ -326,11 +326,13 @@ static void ss_close(struct xml *x, const char *el)
 /* ================================================================ a sheet */
 static int place(const char *s, int *r, int *c)
 {
-    struct area a;
-    int n = s ? (int)strlen(s) : 0;
-    if (!n || fx_parse_area(s, n, &a) != n || a.r0 != a.r1 || a.c0 != a.c1) return 0;
-    *r = a.r0;
-    *c = a.c0;
+    int x = 0, y = 0;                   /* (each cell has one: the short way) */
+    if (!s) return 0;
+    for (; *s >= 'A' && *s <= 'Z'; s++) if (x < FX_COLS) x = x * 26 + *s - 'A' + 1;
+    for (; *s >= '0' && *s <= '9'; s++) if (y < FX_ROWS) y = y * 10 + *s - '0';
+    if (*s || !x || !y || x > FX_COLS || y > FX_ROWS) return 0;
+    *r = y - 1;
+    *c = x - 1;
     return 1;
 }
 static void text_val(struct val *v, char *s, int n)
@@ -652,11 +654,11 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     zo_s(o, any ? "</cols><sheetData>" : "<sheetData>");
     while ((r = wk_row(&w)) >= 0 && !o->err) {
         const struct cell *k;
-        zo_f(o, "<row r=\"%d\">", r + 1);
+        zo_d(o, "<row r=\"", r + 1, "\">");
         while ((k = wk_cell(&w, &c))) {
             fx_refname(r, c, nm);
-            zo_f(o, "<c r=\"%s\"", nm);
-            if (k->style) zo_f(o, " s=\"%d\"", k->style);
+            zo_3(o, "<c r=\"", nm, "\"");
+            if (k->style) zo_d(o, " s=\"", k->style, "\"");
             int ty = k->v.t;
             zo_s(o, ty == VT_BOOL ? " t=\"b\"" : ty == VT_ERR ? " t=\"e\"" : ty == VT_STR ? k->f ? " t=\"str\"" : " t=\"inlineStr\"" : "");
             if (ty == VT_EMPTY && !k->f) { zo_s(o, "/>"); continue; }
@@ -675,7 +677,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
                 char d[48];
                 struct dec q = k->v.d;
                 dec_text(&q, 18, '.', d);
-                zo_f(o, "<v>%s</v>", d);
+                zo_3(o, "<v>", d, "</v>");
                 break;
             }
             case VT_BOOL: zo_f(o, "<v>%d</v>", k->v.i); break;

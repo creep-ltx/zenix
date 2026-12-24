@@ -433,11 +433,17 @@ def part_pdf():
 
 def part_xml():
     f = T + "/t.xml"
-    open(f, "w").write('<?xml version="1.0"?>\n<!-- c --><a x="1 &lt; 2" y="&#229;"><b>t&amp;u<![CDATA[<raw>]]></b><c/></a>')
-    r = run("xml", "", f, "20000")
-    check(r == ['<a x=1 < 2y=\u00e5<b t&u<raw>><c >>', "whole"], "xml: yxml reads elements, attributes, entities and CDATA; 20000 damaged copies without harm %s" % r)
-    open(f, "w").write("<a>" * 400 + "</a>" * 400)
-    check(run("xml", "", f, "0")[-1] == "broken", "xml: 400 elements deep in a stack of 512 bytes: refused, not overrun")
+    open(f, "w").write('<?xml version="1.0"?>\n<!-- c > -- --><!DOCTYPE a [ <!ENTITY b "c"> ]><a x="1 &lt; 2>" y = \'&#229;&#x1F600;"\' ><b>t&amp;u<![CDATA[<raw>&]]></b><c /><skip z="1"><d/>no</skip>e</a>\n')
+    r = run("xml", "", f, "40000")
+    want = '<a x=1 < 2> y=\u00e5\U0001f600"><b>\'t&u<raw>&\'</b><c></c><skip z=1>\'no\'</skip>\'e\'</a>'
+    check(r == [want, "0", "0 pieces odd"],
+          "xml: elements, attributes, entities, CDATA, comments, the same in pieces of 1 to 39 bytes; 40000 damaged copies without harm %s" % r)
+    for t, w, what in (("<a>" * 101 + "</a>" * 101, "-7", "101 elements deep refused"), ("<a>" * 100 + "</a>" * 100, "0", "100 are not"), ("<a><b></a></b>", "-22", "tags crossed"),
+                       ("<a>&nosuch;</a>", "-22", "an entity nobody declared"), ("<a><b>", "1", "cut short"), ("<a/><b/>", "-22", "two roots"),
+                       ("<a x=1/>", "-22", "a value without quotes"), ("", "1", "nothing"), ("<a>&#0;</a>", "-22", "the character 0"), ("<a>x & y</a>", "-22", "a & alone")):
+        open(f, "w").write(t)
+        r = run("xml", "", f, "0")
+        check(r[1:] == [w, "0 pieces odd"], "xml: %s %s" % (what, r[1:]))
 
 
 # ---------------------------------------------------------------- .xlsx and .ods
@@ -580,7 +586,7 @@ def part_other():
         check(words in g, "hostile: %s: %s" % (what, g[:150]))
     says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": b"<worksheet><sheetData>" + b" " * (20 << 20)}), "enormous", "a sheet of 20 MB of nothing in 20 KB")
     says(dict(FILES_XLSX, **{"xl/sharedStrings.xml": "<sst>" * 5000}), "too deeply", "XML 5000 deep")
-    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><" + "x" * 100000}), "too deeply", "a name of 100000 letters")
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><" + "x" * 100000 + ">"}), "too deeply", "a name of 100000 letters")
     says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><sheetData><row></sheetData>"}), "damaged", "tags that do not match")
     says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><sheetData>"}), "cut short", "a sheet that ends in the middle")
     says({k: v for k, v in FILES_XLSX.items() if "one" not in k}, "missing", "a sheet that is not there")

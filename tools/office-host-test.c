@@ -8,7 +8,7 @@
 #include "pdfw.h"
 #include "print.h"
 #include "zdoc.h"
-#include "yxml/yxml.h"
+#include "zdocint.h"
 
 static struct dec num(const char *s)
 {
@@ -390,31 +390,58 @@ static int run_pdf(const char *out, const char *ttf, const char *ttf2)  /* three
     free(f2);
     return 0;
 }
-static int run_xml(const char *f, int rounds)     /* yxml: a document's outline; then damaged copies of it */
+/* the XML reader: a document's outline, the same in pieces of any size; then damaged copies of it */
+static struct sb outline, words;
+static void x_words(void) { if (words.n) { sb_puts(&outline, "'"); sb_put(&outline, words.p, words.n); sb_puts(&outline, "'"); words.n = 0; } }
+static void x_open(struct xml *x, const char *el)
 {
-    static char stack[512];
+    x_words();
+    sb_puts(&outline, "<");
+    sb_puts(&outline, el);
+    for (int i = 0; i < x->na; i++) { sb_puts(&outline, " "); sb_put(&outline, x->at[i].name, x->at[i].n); sb_puts(&outline, "="); sb_puts(&outline, x->a.p + x->at[i].at); }
+    sb_puts(&outline, ">");
+    x->to = &words;
+    if (!strcmp(el, "skip")) x->skip = x->depth;
+}
+static void x_close(struct xml *x, const char *el) { (void)x; x_words(); sb_puts(&outline, "</"); sb_puts(&outline, el); sb_puts(&outline, ">"); }
+static int outline_of(const char *p, unsigned n, unsigned piece)
+{
+    static struct xml x;
+    sb_zero(&outline);
+    words.n = 0;
+    x.open = x_open;
+    x.close = x_close;
+    zx_begin(&x);
+    int go = 1;
+    for (unsigned k = 0; k < n && go; k += piece) {
+        unsigned m = n - k < piece ? n - k : piece;
+        char *c = malloc(m);            /* (its own memory: a byte past it is seen) */
+        memcpy(c, p + k, m);
+        go = zx_feed(&x, c, (int)m);
+        free(c);
+    }
+    return zx_end(&x) ? x.err ? x.err : 1 : x.err;
+}
+static int run_xml(const char *f, int rounds)
+{
     unsigned n;
     char *p = slurp(f, &n), *m = malloc(n + 1);
-    int ends = 0;
-    for (int i = 0; i <= rounds; i++) {
-        yxml_t x;
-        yxml_ret_t r = YXML_OK;
+    int r = outline_of(p, n, n), odd = 0;
+    puts(outline.p);
+    printf("%d\n", r);
+    char *all = strdup(outline.p);
+    for (unsigned k = 1; k < 40; k++) if (outline_of(p, n, k) != r || (!r && strcmp(outline.p, all))) odd++;
+    printf("%d pieces odd\n", odd);
+    for (int i = 0; i < rounds; i++) {
         memcpy(m, p, n);
-        if (i) for (int k = 1 + (int)(rn() % 4); k; k--) m[rn() % n] = (char)(rn() % 3 ? (unsigned char)"<>&/=\"' ;!["[rn() % 11] : rn());
-        yxml_init(&x, stack, sizeof stack);
-        for (unsigned k = 0; k < n && r >= 0; k++) {
-            r = yxml_parse(&x, m[k]);
-            if (i) continue;
-            if (r == YXML_ELEMSTART) printf("<%s ", x.elem);
-            else if (r == YXML_ATTRSTART) printf("%s=", x.attr);
-            else if (r == YXML_ATTRVAL || r == YXML_CONTENT) printf("%s", x.data);
-            else if (r == YXML_ELEMEND) printf(">");
-        }
-        if (r >= 0 && yxml_eof(&x) == YXML_OK) ends++;
-        if (!i) printf("\n%s\n", ends ? "whole" : "broken");
+        for (int k = 1 + (int)(rn() % 4); k; k--) m[rn() % n] = (char)(rn() % 3 ? (unsigned char)"<>&/=\"' ;!["[rn() % 11] : rn());
+        outline_of(m, n, 1 + rn() % n);
     }
+    free(all);
     free(p);
     free(m);
+    sb_free(&outline);
+    sb_free(&words);
     return 0;
 }
 int main(int argc, char **argv)

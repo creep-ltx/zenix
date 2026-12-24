@@ -94,6 +94,23 @@ static int add_area(struct fxctx *x, const struct val *v, struct dec *sum, int *
     }
     if (!fx_area(v->p, x->sh, &a) || (x->hp == v->p && fx_waits(x, v->p))) return -E_REF;      /* (waited here before: looked at first) */
     const struct sheet *s = x->b->sh[a.sh];
+    if (a.r0 == a.r1) {                 /* cells beside each other: one of each column */
+        int i = (int)((unsigned)a.r0 / CHUNK), o = bk_off[(unsigned)a.r0 % CHUNK], m = (a.c1 < s->ncol ? a.c1 : s->ncol - 1) - a.c0;
+        for (const struct column *col = &s->col[a.c0]; m >= 0; m--, col++) {
+            const struct chunk *h = i < col->n ? col->ch[i] : 0;
+            if (!h) continue;
+#ifdef __mc68000__
+            const struct cell *q = (const struct cell *)((const char *)h->c + o);
+#else
+            const struct cell *q = &h->c[(unsigned)a.r0 % CHUNK];
+            (void)o;
+#endif
+            if (h->dirty && fx_dirty(x, q)) return -E_CYCLE;
+            if (q->v.t == VT_NUM) { ++*k; if (dec_add_in(sum, &q->v.d)) return -E_NUM; }
+            else if (q->v.t == VT_ERR) return -q->v.i;
+        }
+        return 0;
+    }
     int i0 = (int)((unsigned)a.r0 / CHUNK), i1 = (int)((unsigned)a.r1 / CHUNK), n = (a.c1 < s->ncol ? a.c1 : s->ncol - 1) - a.c0;
     for (const struct column *col = &s->col[a.c0]; n >= 0; n--, col++)
         for (int i = i0; i <= i1 && i < col->n; i++) {
@@ -102,7 +119,7 @@ static int add_area(struct fxctx *x, const struct val *v, struct dec *sum, int *
             if (h->dirty && fx_waits(x, v->p)) return -E_CYCLE;
             const struct cell *q = CELL_AT(h, i == i0 ? (unsigned)a.r0 % CHUNK : 0), *e = CELL_AT(h, i == i1 ? (unsigned)a.r1 % CHUNK : CHUNK - 1);
             for (; q <= e; q++) {
-                if (q->v.t == VT_NUM) { ++*k; if (dec_add(sum, &q->v.d)) return -E_NUM; }
+                if (q->v.t == VT_NUM) { ++*k; if (dec_add_in(sum, &q->v.d)) return -E_NUM; }
                 else if (q->v.t == VT_ERR) return -q->v.i;
             }
         }
