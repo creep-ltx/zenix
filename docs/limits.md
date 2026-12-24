@@ -126,7 +126,7 @@ pointers.
   tty's session leader only, DESIGN D20 7.2); SIGQUIT, SIGTTIN and SIGTTOU are never generated (SIGHUP at a pty's
   hang-up and SIGWINCH at its size change are); `poll` takes at most 32 items, `select` 32 descriptors; a signal
   frame needs 84 bytes of stack and leaves 512 bytes above the stack guard, or the process is killed.
-- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows (64 when more than 12 MB of fast RAM are free as the server starts), 32 client programs (each one's record made when it connects), 48 images (320 in Zenith's server, 64 a program there);
+- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows (64 when more than 12 MB of fast RAM are free as the server starts), 32 client programs (each one's record made when it connects), 48 images (448 in Zenith's server: 288 kept for the window manager's theme, 64 a program);
   screens of their own (D55): 4, one a program, 1,024 Copper instructions a list (at most 4,032 Copper moves once
   translated), 160 KB of displayd's chip RAM for their lists, 4 held plane regions;
   a window's visible part at most 24 rectangles (more: the change is painted whole and its windows asked to draw);
