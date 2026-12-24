@@ -189,4 +189,4 @@ int zb_day(int y, int m, int d);        /* days since 1899-12-30, as Sheet count
 void zb_ymd(int day, int *y, int *m, int *d);
 int zb_template(struct zbase *b, int which);    /* 0 addresses, 1 a collection, 2 an inventory: its tables made -> 0 */
 extern const char *const zb_templates[3];
-extern int zb_sortmem;
+extern int zb_sortmem, zb_heaps;        /* the memory a sort may take; the heaps of keys the last index was made of */

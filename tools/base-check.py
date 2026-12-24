@@ -127,14 +127,17 @@ def script(part):
         s += [RUN, "sleep 4000"] + key(F6, pause=600) + dump("rtg-again", w, h) + ctrl("w", 1200)
     elif part in ("big", "speed"):
         v = " -v" if part == "speed" else ""
-        s += [RUN + v + " /root/zb/big.zbase", "sleep 5000"] + key(F6, pause=3000) + key(DOWN, CTRL, 2500) + dump("big-end", w, h)
-        s += key(UP, CTRL, 1500) + key(DOWN) * 8 + key(DOWN, ALT, 800) * 3 + key(UP) * 4
-        s += alt("s", 4000) + key(DOWN, CTRL, 2500) + dump("big-title", w, h) + key(UP, CTRL, 1500)       # by Title: its index is there
-        s += key(RIGHT) * 2 + ["key 0x%02x 0x%02x" % (keycodes.keymap("sv")[0].index(ord("s")), ALT), "sleep 300000"] + dump("big-year", w, h)       # by Year: its index is made
-        s += typ("12345\n") + ["sleep 3000"] + key(UP) + typ("77\n") + ["sleep 3000"] + ctrl("z", 3000)
-        s += ctrl("f", 300) + typ("zorro copper 9\n") + ["sleep 200000"] + key(F3, pause=3000) + dump("big-found", w, h)
-        s += key(RIGHT) + ["key 0x%02x 0x%02x" % (keycodes.keymap("sv")[0].index(ord("l")), CTRL), "sleep 250000"] + dump("big-query", w, h)
-        s += ["key 0x%02x 0x%02x" % (keycodes.keymap("sv")[0].index(ord("t")), ALT), "sleep 150000"] + dump("big-totals", w, h) + ctrl("w", 1500)
+        ks = keycodes.keymap("sv")[0]
+        s += [RUN + v + " /root/zb/big.zbase", "sleep 6000"] + key(F6, pause=4000) + key(DOWN, CTRL, 4000) + dump("big-end", w, h)
+        s += key(UP, CTRL, 2500) + key(DOWN) * 8 + key(DOWN, ALT, 1500) * 3 + key(UP) * 4
+        s += alt("s", 8000) + key(DOWN, CTRL, 4000) + dump("big-title", w, h) + key(UP, CTRL, 3000)       # by Title: its index is there
+        s += key(RIGHT) * 2 + typ("12345\n") + ["sleep 9000"] + key(UP) + typ("77\n") + ["sleep 5000"] + ctrl("z", 6000) + dump("big-typed", w, h)
+        if part == "speed":             # what reads all 100,000: sleeps as long as a 14 MHz 68EC020 needs
+            s += ["key 0x%02x 0x%02x" % (ks.index(ord("s")), ALT), "sleep 2400000"] + dump("big-year", w, h)       # by Year: its index is made
+            s += ctrl("f", 300) + typ("zorro copper 9\n") + ["sleep 500000"] + key(F3, pause=5000) + dump("big-found", w, h)
+            s += key(RIGHT) + ["key 0x%02x 0x%02x" % (ks.index(ord("l")), CTRL), "sleep 200000"] + dump("big-query", w, h)
+            s += ["key 0x%02x 0x%02x" % (ks.index(ord("t")), ALT), "sleep 300000"] + dump("big-totals", w, h)
+        s += ctrl("w", 2500)
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-base -v /root/zb/coll.zbase", "sleep 4000"] + key(F6, pause=800) + dump("small-table", w, h)
@@ -239,10 +242,11 @@ def run_check(out, serial, parts):
     if "big" in parts or "speed" in parts:
         m = rx(r"opened big.zbase: 2 tables, (\d+) pages in (\d+) ms")
         check(bool(m) and has("table Records: 100000 records"), "big: 100,000 records opened%s" % (" in %s ms (%s pages; an emulator's figure)" % (m[0].group(2), m[0].group(1)) if m else ""))
-        t = {k: rx(r"%s.* in (\d+) ms" % k) for k in ("sorted by Title", "sorted by Year", "find 'zorro copper 9': \\d+ records", "query: \\d+ of 100000 records", "totals: \\d+ of 100000 records", "record 1000\\d+ Year '12345' shows '12345'")}
-        for k, v in t.items():
+        heavy = ("sorted by Year", "find 'zorro copper 9': \\d+ records", "query: \\d+ of 100000 records", "totals: \\d+ of 100000 records") if "speed" in parts else ()
+        for k in ("sorted by Title", "record \\d+ Year '12345' shows '12345'") + heavy:
+            v = rx(r"%s.* in (\d+) ms" % k)
             check(bool(v), "big: %s%s" % (k.replace("\\d+", "N"), ": %s ms (an emulator's figure)" % v[0].group(1) if v else ""))
-        check(has("undid 1 record") and drawn(out, "big-end") and drawn(out, "big-year"), "big: a record changed and the change undone; the pictures are drawn")
+        check(has("undid 1 record") and drawn(out, "big-end") and drawn(out, "big-typed"), "big: a record changed and the change undone; the pictures are drawn")
     if "small" in parts:
         check(has("table Records: 5 records, 10 fields") and has("query: 3 of 5 records") and has("totals: 3 of 5 records"), "small: a database made on the PC opened on 640 x 256, a query, its totals")
         for n in ("small-table", "small-form", "small-totals"):

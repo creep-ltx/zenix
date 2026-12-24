@@ -318,6 +318,7 @@ static int reopen(unsigned keep)
     int r, sf = -1;
     if (!have()) { shape(); zt_draw(grid); return 0; }
     for (int i = 0; i < TP->nf; i++) if (TP->f[i].id == TP->sort) sf = i;
+    rc_seq = B->db->seq - 1;            /* (the rows kept are another view's) */
     zv_free(&V);
     zq_totals_free(&TOT);
     Q.table = (u8)TP->id;
@@ -681,7 +682,8 @@ static void sort_by(int dir)            /* 0: as entered */
     TP->desc = dir < 0;
     zb_table_save(B, T);
     reopen(id);
-    say("sorted by %s%s in %u ms", dir ? TP->f[f].name : "nothing", dir < 0 ? " down" : "", (sys_hrtime() - t0) / 709u);
+    say("sorted by %s%s in %u ms (%d heaps of keys sorted for a new index)", dir ? TP->f[f].name : "nothing", dir < 0 ? " down" : "", (sys_hrtime() - t0) / 709u, zb_heaps);
+    zb_heaps = 0;
 }
 
 /* ---- records ---- */

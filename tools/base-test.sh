@@ -6,10 +6,11 @@
 #          typed (a link by its name's beginning, a choice, yes and no by the space bar), sorted, a query built from the
 #          cells, totals, one record as a form, undo, find, a field added, written as CSV, for Sheet, Excel and
 #          LibreOffice and as PDF; opened again; a CSV read into a new table
-#   big    100,000 records made on the PC: opened, the last row shown, sorted by a field that has no index yet, found, a query
+#   big    100,000 records made on the PC: opened, the last row shown, sorted by a field that has its index, a record changed
 #   small  the same card of 640 x 256: the database opened, the form, a query
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: a database opened, a record typed, the form (photographs of the screen)
-#   speed  (asked for only) the big database's times with every key timed: BASE_CONF another processor's figures
+#   speed  (asked for only, BASE_LIMIT=12000) the big database: an index made, find, a query, totals, each key timed; BASE_CONF another
+#          processor's figures
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk and the big database
 # ztgallery -s drives the card's parts by keys and clicks; zenith-base's -v lines, the files it wrote and the pictures are
 # checked by tools/base-check.py. The databases are made on the PC by tools/base-host-test.c's program.
@@ -54,7 +55,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send mkdir -p /.config/zenith; echo theme ${BASE_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
             echo "send ztgallery -fb ${wh}x4 -s /root/zb/s-$p.txt\\r"
-            echo "wait zenith: leaving 4000"
+            echo "wait zenith: leaving $([ $p = speed ] && echo 9000 || echo 3000)"
             echo "sleep 6" ;;
         chip|floor) python3 tools/base-check.py script $p ;;
         esac
@@ -65,11 +66,11 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 } > "$OUT/zb-script.txt"
 ZENIX_FSUAE_SET="${ZENIX_FSUAE_SET:-fast_memory=8192}" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${BASE_CONF:-fsuae/a1200-020-fast.fs-uae}" \
     "$OUT/zb.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=7000 timeout -k 20 7100 python3 tools/shot.py "$OUT/zb.fs-uae" "$OUT/zb-script.txt" "$OUT/zb" \
+ZOOMOUT=0 SHOT_LIMIT=${BASE_LIMIT:-7000} timeout -k 20 $((${BASE_LIMIT:-7000} + 100)) python3 tools/shot.py "$OUT/zb.fs-uae" "$OUT/zb-script.txt" "$OUT/zb" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zb-serial-all.txt; tr -d '\r' < "$OUT/zb.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for dir in /root/zb /; do
-    debugfs -R "ls -l $dir" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zbase$\|\.zbase-j$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$\|\.zsheet$' | while read -r f; do
+for dir in /root/zb ""; do
+    debugfs -R "ls -l ${dir:-/}" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zbase$\|\.zbase-j$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$\|\.zsheet$' | while read -r f; do
         [ "$f" = big.zbase ] && continue
         debugfs -R "dump $dir/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1
         case $f in

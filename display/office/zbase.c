@@ -23,7 +23,7 @@ static inline void p32(u8 *p, unsigned v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v 
 #define ckey zb_ckey
 #define scan zb_scan
 #endif
-int zb_sortmem = 1 << 20;               /* the memory a sort may take */
+int zb_sortmem = 1 << 20, zb_heaps;
 
 const char *zb_why(int e)
 {
@@ -82,7 +82,9 @@ static int tcmp(const char *a, int an, const char *b, int bn)
 static int thas(const char *h, int hn, const char *s, int n, int begins)      /* s inside h (begins: at its start) */
 {
     if (!n) return 1;
+    u8 first = fold(0, (u8)s[0]);
     for (int i = 0; i + n <= hn; i++) {
+        if ((u8)s[0] < 0x80 && fold(0, (u8)h[i]) != first) { if (begins) break; continue; }     /* (the usual case, without a call) */
         if (!tcmp(h + i, n, s, n)) return 1;
         if (begins) break;
     }
@@ -744,6 +746,7 @@ struct ixbuild { struct zbase *b; struct ztable *t; struct zfield *f; struct sor
 static int ix_flush(struct ixbuild *x)
 {
     shellsort(x->s.off, x->s.n, x->s.keys);
+    zb_heaps += x->s.n > 0;
     for (int i = 0; i < x->s.n; i++) {
         const u8 *k = x->s.keys + x->s.off[i];
         int r = bt_put(x->b->db, x->root, k + 1, k[0], "", 0);
@@ -1134,13 +1137,14 @@ int zq_words(struct zbase *b, const struct zquery *q, char *o, int cap)
 }
 
 /* ================================================================ totals */
-struct totctx { struct zbase *b; struct ztable *t; const struct zfield *g; struct ztotals *o; short *slot; };
+struct totctx { struct zbase *b; struct ztable *t; const struct zfield *g; struct ztotals *o; short *slot; u8 *bits; unsigned nbits; };
 static int tot_rec(void *ctx, unsigned id, const u8 *rec, int len)
 {
     struct totctx *x = ctx;
     struct ztotals *o = x->o;
     char key[200], buf[48];
     int n, i;
+    if (x->bits && !(id < x->nbits && x->bits[id >> 3] >> (id & 7) & 1)) return 0;
     key[0] = 0;
     n = x->g ? (int)strlen(key + 0 * zb_text(x->b, x->t, x->g, rec, len, key, sizeof key)) : 0;        /* (up to a NUL inside a damaged text) */
     unsigned h = 2166136261u;
@@ -1187,7 +1191,7 @@ void zq_totals_free(struct ztotals *o)
 int zq_totals(struct zbase *b, struct zview *v, int groupfid, struct ztotals *o)
 {
     struct ztable *T = b->t[v->t];
-    struct totctx x = { b, T, groupfid ? zb_field(T, groupfid) : 0, o, malloc(4096 * sizeof(short)) };
+    struct totctx x = { b, T, groupfid ? zb_field(T, groupfid) : 0, o, malloc(4096 * sizeof(short)), 0, 0 };
     int r = 0;
     memset(o, 0, sizeof *o);
     o->fid = calloc((size_t)T->nf + 1, 1);
@@ -1195,15 +1199,13 @@ int zq_totals(struct zbase *b, struct zview *v, int groupfid, struct ztotals *o)
     if (!x.slot || !o->fid || !o->row) { free(x.slot); zq_totals_free(o); return -ENOMEM; }
     memset(x.slot, -1, 4096 * sizeof(short));
     for (int i = 0; i < T->nf; i++) if (T->f[i].kind == ZFK_NUM || T->f[i].kind == ZFK_CALC) o->fid[o->nnum++] = T->f[i].id;
-    if (!v->ids) r = scan(b, v->t, tot_rec, &x);
-    else for (int i = 0; i < v->n && r >= 0; i++) {
-        u8 sm[600], *big;
-        const u8 *rec;
-        int n = readtmp(b, v->t, v->ids[i], sm, sizeof sm, &big, &rec);
-        if (n >= 0) r = tot_rec(&x, v->ids[i], rec, n);
-        free(big);
-        if (!(i & 255) && b->step && b->step(i, v->n)) r = -EINTR;
+    if (v->ids) {                       /* a query's rows: the table read in its order, the chosen records marked */
+        x.nbits = bt_user(b->db, T->root) + 1;
+        if (!(x.bits = calloc(1, x.nbits / 8 + 1))) r = -ENOMEM;
+        for (int i = 0; i < v->n && !r; i++) if (v->ids[i] < x.nbits) x.bits[v->ids[i] >> 3] |= (u8)(1 << (v->ids[i] & 7));
     }
+    if (!r) r = scan(b, v->t, tot_rec, &x);
+    free(x.bits);
     free(x.slot);
     if (r < 0) { zq_totals_free(o); return r; }
     for (int gap = o->nrow / 2; gap > 0; gap = gap == 2 ? 1 : gap * 5 / 11)     /* the groups in their field's order */
