@@ -182,6 +182,12 @@ static inline int sys_settime_checked(u32 t) { return sys3(59, t, 1, 0); }
 static inline int sys_settime_local(u32 t) { return sys3(59, t, 2, 0); }
 /* D121: the battery clock's digits now (struct urtc, kernel/rtcdigits.h) -> 0; -ENODEV none found at boot; an older
  * kernel -ENOSYS. Writing them is root's. */
+/* audit 2026-12-24 K-04, K-05: the limits. which: LIM_RESERVE the KB of memory kept for root, LIM_UPROCS the
+ * processes one user may have; value LIM_ASK only asks; -> the value now (-ENOSYS (-38) from a kernel before) */
+#define LIM_RESERVE 0
+#define LIM_UPROCS  1
+#define LIM_ASK 0xFFFFFFFFu
+static inline int sys_limit(u32 which, u32 value) { return sys3(106, which, value, 0); }
 static inline int sys_rtc_read(void *u) { return sys3(105, 0, (u32)u, 0); }
 static inline int sys_rtc_write(const void *u) { return sys3(105, 1, (u32)u, 0); }
 /* who set the time this boot: CLOCK_RTC, CLOCK_NET (negative from a kernel before them) */

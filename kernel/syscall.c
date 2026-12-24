@@ -378,6 +378,9 @@ void syscall_c(u32 *rb)
     case SYS_guest:                     /* D57 12.3: ZINE's guest mode (proc.c) */
         r = guest_call(a1, a2, a3);
         break;
+    case SYS_limit:                     /* K-04, K-05: the memory kept for root, a user's processes (proc.c) */
+        r = (s32)lim_call(a1, a2);
+        break;
     case SYS_rtc:                       /* D121: the battery clock now (rtc.c); writing is root's */
         if (a1 == RTC_WRITE && current->uid != 0) r = -EPERM;
         else if (!(a1 == RTC_WRITE ? user_ok_rd(current, a2, sizeof(struct urtc)) : user_ok_wr(current, a2, sizeof(struct urtc))))
@@ -648,7 +651,8 @@ void syscall_c(u32 *rb)
             break;                      /* a2: MEMA_CHIP chip RAM (D38), MEMA_LOW ending below 16 MB (d29 16.19); its
                                          * other bits are ignored, as all of a2 was */
         if (!reg_room(current)) {       /* (D129: its table of regions, at most NREG_MAX) */
-            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER,
+            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER |
+                                    (current->uid ? MEM_KEEP : 0),      /* K-05: a user leaves root's reserve */
                                 (u32)current->pid);             /* D41: whole pages while protection is on */
             if (m) {
                 reg_add(current, (u32)m, a1);

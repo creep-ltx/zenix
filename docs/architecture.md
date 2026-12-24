@@ -1082,13 +1082,14 @@ pattern (section 6).
 
 ## 7. System calls (`kernel/syscall.c`)
 
-`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 102 system calls (the numbers and
-a line on each are in `kernel/kernel.h`; numbers 1-104, of which 39, 40 and 68 are unused; the next free number is
+`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 103 system calls (the numbers and
+a line on each are in `kernel/kernel.h`; numbers 1-106, of which 39, 40 and 68 are unused; the next free number is
 claimed in docs/claims.md first): the network (`sock`, `netsrv`, `drv`: section 11, "Sockets" and "The network's drivers"), files (`open close read write lseek readdir readdirs stat fstat lstat chdir getcwd mkdir unlink
 rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`, and `statfs`, which takes a mount
 index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below, and `fpu`, the FPU's: section 6),
 events and signals (`evwait sigaction sigprocmask sigreturn alarm`, section 6), the machine (`reboot`,
-`update`), services (`svc`), memory (`memalloc memfree meminfo`),
+`update`), services (`svc`), memory (`memalloc memfree meminfo`), the limits (`limit`: the memory kept for root and
+the processes one user may have, docs/d129-process-memory.md 10),
 time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9), with 3 the microseconds into the current second (D96, `gettimeofday`); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
 2106: the base the battery clock or `settime` gave plus the whole seconds the tick counts itself, `kernel/clock.h`, so
 it does not jump back when the 32-bit tick count wraps after 497 days; audit 2026-10-26 F8), terminal (`ttymode ttyinfo ttyctl ttyintr setfg ttymirror`, and `console`, the

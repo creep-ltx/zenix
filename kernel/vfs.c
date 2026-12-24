@@ -23,6 +23,13 @@ static void strncpy_(char *d, const char *s, u32 n) { u32 i = 0; for (; i < n &&
 
 struct file *file_new(int type)
 {
+    if (current->uid && !current->svc_depth) {      /* K-04: the last KEEP_FILES open files are root's */
+        int nfree = 0;
+        for (int i = 0; i < NFILE; i++)
+            nfree += files[i].type == FT_NONE;
+        if (nfree <= KEEP_FILES)
+            return 0;
+    }
     for (int i = 0; i < NFILE; i++)
         if (files[i].type == FT_NONE) {
             memset(&files[i], 0, sizeof files[i]);
@@ -206,7 +213,7 @@ long vfs_pipe(int fds[2], u32 flags)
 {
     if (flags & ~(u32)O_NONBLOCK)
         return -EINVAL;                 /* pipe2's flags: only O_NONBLOCK (both ends, as Linux) */
-    struct pipe *p = kmalloc(sizeof *p);
+    struct pipe *p = kmalloc_u(sizeof *p);          /* (K-05: not out of root's reserve) */
     struct file *r = file_new(FT_PIPE_R), *w = file_new(FT_PIPE_W);
     if (!p || !r || !w) {
         if (r) r->type = FT_NONE;

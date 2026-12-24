@@ -210,6 +210,11 @@ pointers.
   2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
   (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
+- Kept for root (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10): a user who is not root is refused
+  memory that would leave less than the reserve free (1/64 of the memory, 48 to 256 KB; `/etc/limits` `reserve KB`),
+  has at most three quarters of the process slots (`processes N`), and never gets the last 4 process slots, 8 open
+  files, 2 ordinary message ports or the last pseudo-terminal. There is no limit on the memory one user's processes
+  hold together beyond that, none on CPU time, and none of this stops root's own programs from taking everything.
 - 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the

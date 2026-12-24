@@ -550,9 +550,16 @@ long pty_alloc(void)
         memset(dead, 0, sizeof *dead);
         dead->hup = 1;
     }
+    if (current->uid) {                 /* K-04: the last KEEP_PTYS pseudo-terminal is root's */
+        int nfree = 0;
+        for (int i = PTY_FIRST; i < NTTY; i++)
+            nfree += !tt[i];
+        if (nfree <= KEEP_PTYS)
+            return -EAGAIN;
+    }
     for (int i = PTY_FIRST; i < NTTY; i++)
         if (!tt[i]) {
-            struct tty *t = kmalloc(sizeof *t + OSZ);
+            struct tty *t = kmalloc_u(sizeof *t + OSZ);
             if (!t)
                 return -ENOMEM;
             memset(t, 0, sizeof *t);

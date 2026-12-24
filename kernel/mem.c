@@ -302,7 +302,11 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
     u32 need = ((n + 15) & ~15u) + HDR;
     u32 limit = (flags & MEM_LOW16M) ? 0x01000000u : (flags & MEM_LOW1G) ? 0x40000000u : 0;
     int pg = (flags & MEM_USER) && mmu_on;
-    for (int pass = 0; pass < 2; pass++) {
+    /* K-04, K-05: a user's request never takes the last mem_keep bytes: root can still start a program then. With
+     * protection on the kernel's own blocks must be fast RAM (below), so a quarter of it is kept there as well */
+    if ((flags & MEM_KEEP) && freeb[0] + freeb[1] < need + mem_keep)
+        return 0;
+    for (int pass = (flags & MEM_KEEP) && mmu_on && !(flags & MEM_CHIP) && freeb[0] < need + mem_keep / 4; pass < 2; pass++) {
         /* pass 0: the wanted pool; pass 1: the other, unless chip-only */
         int want_chip = (flags & MEM_CHIP) ? 1 : 0;
         if (pass == 1) {
@@ -508,7 +512,9 @@ void mem_totals(u32 *chip, u32 *fast)
         *(ranges[i].chip ? chip : fast) += ranges[i].hi - ranges[i].lo;
 }
 
+u32 mem_keep;
 void *kmalloc(u32 n) { return mem_alloc(n, 0, 0); }
+void *kmalloc_u(u32 n) { return mem_alloc(n, current->uid ? MEM_KEEP : 0, 0); }
 void kfree(void *p) { mem_free(p); }
 
 /* DESIGN D45: called once, by the idle loop when kmain has handed over to it (nothing has been scheduled yet; no

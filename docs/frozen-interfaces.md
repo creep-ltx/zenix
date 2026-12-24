@@ -994,6 +994,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   before, where the limit is 16); the limit may only grow. `struct udbginfo` grows by `xcode`, `xsize` at its end
   (36 bytes; 0, 0 for a program in one block): a split program's own code block. The kernel log's line
   `[kernel] pid N split: code ADDR SIZE` before a crash's register line (zdb -c reads it).
+- **The limits (audit 2026-12-24 K-04, K-05, branch fixkern; docs/d129-process-memory.md 10):** system call 106
+  `limit(which, value)`: `LIM_RESERVE` 0 (the KB of memory only root's processes and the kernel may take; 0-65536),
+  `LIM_UPROCS` 1 (the processes one user who is not root may have at a time; 1 to the number of process slots); the
+  value `LIM_ASK` (0xFFFFFFFF) only asks; the answer is the value now; setting is root's (-EPERM), an impossible
+  value or `which` -EINVAL; new `which` numbers may be added. `/etc/limits`: lines `reserve KB` and `processes N`
+  (`#` comments; read by init at every start, no file: the kernel's defaults). What a refused user sees is what a
+  full machine always answered: 0 from `SYS_memalloc`, -ENOMEM, -EAGAIN (a spawn), -ENFILE, -EAGAIN (a pty), the
+  port call's "no free port". The defaults and the tables' kept slots (4 processes, 8 open files, 2 ports, 1
+  pseudo-terminal) are not frozen.
 - **D74 (the Zenith developer environment, branch d74-dev, 2026-12-15; docs/d74-zenith-dev.md 3.5 and 7):** the developer kit ships, so what D72 kept "not frozen yet" is frozen now: `/lib/libzt.1`'s export list (display/zt/libzt.exports: a line is a slot for ever, append only, a removed function keeps its slot pointing at a stub that says so), the meaning of every exported function, the layouts of the exported data and of the structs a program reaches into (`zt_w`, `zt_win`, `zt_theme`, `zt_prefs`, `zt_dmg`, `zt_col`, `dpyfont`, `dpycaps`, `dpyev`: they grow only at their end and only where the kit allocates them; `zt_theme` and `zt_prefs` keep their size), the version marks `__zl_abi_N`, the widget kinds, font roles and flags of zt.h; a break takes `/lib/libzt.2`. Also frozen: the `PROG.dbg` format (`ZDBG 1`; new line kinds may be added, readers skip kinds they do not know), the paths `/usr/include/zenith/` (the source tree's layout below it), `/usr/lib/zenith/crt0-zl.o` and `libzt.imp.ld` (lines `NAME = 0xE0000000 + slot << 16;`), tcc's `-zenith`, zdb's `-O`, the Lua module `zt`'s names (grow only), the template's Makefile targets (`all`, `run`, `debug`, `install`, `clean`).
 - **D72 (the kit as a shared library, branch d72-kit, 2026-12-15; docs/d72-zenith-kit.md 2.3-2.5):** the program
   file `ZEXL` (magic 0x5A45584C: ZEXE's first seven words - its image and relocations - then `+28 nimp` and `+32

@@ -167,6 +167,17 @@ extern u8 cache_dmode;               /* CACHE_D_*: what the data cache does (Emu
 #define MEM_LOW1G    4u         /* fast RAM ending below 1 GB: what the Pi 4's VideoCore can read (the mailbox) */
 #define MEM_USER     8u         /* DESIGN D41: a process's own memory: whole pages while memory protection is on */
 #define MEM_LOW16M  16u         /* ending below 16 MB, the 24-bit addresses (SYS_memalloc's MEMA_LOW, d29 16.19) */
+#define MEM_KEEP    32u         /* a request of a user who is not root: refused when it would leave less than mem_keep
+                                 * bytes free (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10) */
+extern u32 mem_keep;            /* bytes of memory only root's processes and the kernel may take (SYS_limit) */
+extern u16 lim_uprocs;          /* processes one user who is not root may have at a time (SYS_limit) */
+/* what the tables keep back for root (a user's request is refused while no more than this is free) */
+#define KEEP_PROCS 4
+#define KEEP_FILES 8
+#define KEEP_PORTS 2
+#define KEEP_PTYS  1
+void *kmalloc_u(u32 n);         /* kmalloc for a request of the running process: with MEM_KEEP unless it is root's */
+long lim_call(u32 which, u32 v);        /* proc.c: SYS_limit */
 void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem);
 /* DESIGN D15: the update bundle zenixboot left in memory (bootinfo +0x78..+0x80), checked and reserved by mem_init as
  * a block in use, given back by SYS_update RELEASE; SYS_update itself is in syscall.c */
@@ -1336,6 +1347,12 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define FK_EMU68        5
 #define FPUI_USABLE 0x100    /* FPU_ON would succeed (an FPU, and on a real 68040/060 its FPSP part loaded) */
 #define FPUI_NEEDSP 0x200    /* a real 68040/060 whose FPSP part is not loaded yet */
+/* Audit 2026-12-24 K-04, K-05 (docs/d129-process-memory.md 10): limit(which, value) -> the value now; a value other
+ * than LIM_ASK sets it (root; -EPERM, -EINVAL) */
+#define SYS_limit      106
+#define LIM_RESERVE     0    /* KB of memory only root's processes and the kernel may take (at most 65536) */
+#define LIM_UPROCS      1    /* processes one user who is not root may have at a time (1 .. the process slots) */
+#define LIM_ASK 0xFFFFFFFFu
 /* DESIGN D121 (docs/d121-time.md 4): the battery clock now. rtc(op, t) */
 #define SYS_rtc        105
 #define RTC_READ        0    /* a2 a struct urtc (rtcdigits.h) filled: the digits now, the hour form, the chip; any process */

@@ -77,6 +77,11 @@ static void setting(const char *f, int scr, char *w, char *v)
     char *x = v;
     while (*x && *x != ' ' && *x != '\t' && *x != '\r') x++;
     *x = 0;
+    if (scr == 2) {     /* /etc/limits (audit 2026-12-24 K-04, K-05): "reserve KB", "processes N" */
+        int which = !strcmp(w, "reserve") ? LIM_RESERVE : !strcmp(w, "processes") ? LIM_UPROCS : -1;
+        if (which < 0 || *v < '0' || *v > '9' || sys_limit((u32)which, (u32)atoi(v)) < 0) bad(f, w, v);
+        return;
+    }
     if (!strcmp(w, scr ? "console-font" : "font")) {    /* D28: one word, a plain name (no path) */
         if (!*v || strchr(v, '/') || x - v > (int)sizeof ufont - 1) bad(f, w, v);
         else strcpy(ufont, v);
@@ -130,6 +135,7 @@ static void console_setup(void)
 {
     settings("/etc/console", 0);
     settings("/etc/screen", 1);
+    settings("/etc/limits", 2);         /* (no file: the kernel's defaults) */
     if (colours) {
         int r = sys_console(CON_COLOURS, colours);
         if (r < 0) dprintf(1, "init: the console's colours %d: %s, staying at %d\n", colours, zstrerror(r), sys_console(CON_COLOURS, 0));

@@ -134,6 +134,32 @@ A ZEXE or ZEXL file may end with 16 more bytes, directly after its relocation ta
 - A split program: two more kernel blocks (32 bytes; with protection up to two pages).
 - Starting a program: one more read of 16 bytes from the file for a ZEXE/ZEXL program of 64 KB or more.
 
+## 10. Limits for users, and something kept for root (audit findings K-04, K-05)
+
+(Numbered 10 so that section 9, "as built", stays the last word on sections 1-8.)
+
+Before: nothing limited what one user may take. A single program of any user could take every byte, process slot or
+open file; root could then not even start `ps` or `kill` (*verified* on the old kernel: with memory full, root's
+spawn of `/bin/true` answered -ENOMEM). Now, with as little machinery as does the job:
+
+- **Memory:** `mem_keep` bytes are kept for root and the kernel: a request made for a user who is not root
+  (`SYS_memalloc`, the blocks of a program he starts, his table of regions, a pipe, a pseudo-terminal) is refused when
+  it would leave less than that free in all (chip and fast). With memory protection on, the kernel's own blocks must
+  be fast RAM, so a quarter of the reserve is also kept in the fast pool. The default is 1/64 of the machine's
+  memory, at least 48 KB and at most 256 KB (2 MB: 48 KB; 6 MB: 96 KB; 10 MB: 160 KB): enough for a login, a shell,
+  `ps` and `kill`. Root is the effective user id 0; a server started by the service manager is root's.
+- **Processes:** the last 4 slots are root's, and one user has at most `lim_uprocs` processes (three quarters of the
+  slots: 48 of 64, 24 of 32), counted by real user id at each spawn.
+- **Tables:** the last 8 of the 64 open files, 2 of the 16 ordinary ports and 1 of the 8 pseudo-terminals are root's
+  (sockets already kept 4).
+- **Changing them:** system call 106 `limit(which, value)` (root sets, anyone asks); init reads `/etc/limits`
+  (`reserve KB`, `processes N`) at every start. No new command.
+- **Said, not silent:** the refused call fails as on a full machine; the kernel log names the user and what he met
+  (`limit: uid N (pid, name): ...`), at most once a minute.
+- **Not built** (said in docs/limits.md): a cap on the memory all of one user's processes hold together (it needs a
+  sum over every process at every request; the reserve covers the rescue), CPU time limits, anything against root's
+  own programs.
+
 ## 9. As built
 
 (filled in with the measurements when the code and the tests are done)

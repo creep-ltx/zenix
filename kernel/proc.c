@@ -284,6 +284,42 @@ KINIT void proc_alloc(const struct bootinfo *bi)
     nproc = (int)want;
     memset(procs, 0, want * sizeof *procs);
     kprintf("proc: %d process slots, %u bytes\n", nproc, want * (u32)sizeof *procs);
+    /* K-04, K-05: the limits' defaults (SYS_limit changes them; init reads /etc/limits): 1/64 of the memory, 48 to 256
+     * KB, kept for root; a user's processes at most three quarters of the slots */
+    mem_totals(&chip, &fast);
+    u32 k = (chip + fast) / 64;
+    mem_keep = (k < (48u << 10) ? 48u << 10 : k > (256u << 10) ? 256u << 10 : k) & ~1023u;
+    lim_uprocs = (u16)(want * 3 / 4);
+}
+
+u16 lim_uprocs;
+static u32 lim_told;                    /* the tick of the last "limit reached" line (at most one a minute) */
+
+/* a limit refused a user's request: said in the kernel log, not at every try */
+__attribute__((cold, optimize("Os"))) static void lim_say(const struct proc *p, const char *what)
+{
+    if (lim_told && ticks - lim_told < 6000)
+        return;
+    lim_told = ticks | 1;
+    kprintf("limit: uid %u (pid %d, %s): %s\n", p->ruid, p->pid, p->name, what);
+}
+
+__attribute__((cold, optimize("Os"))) long lim_call(u32 which, u32 v)
+{
+    if (which > LIM_UPROCS)
+        return -EINVAL;
+    if (v != LIM_ASK) {
+        if (current->uid != 0)
+            return -EPERM;
+        if (which == LIM_RESERVE ? v > 65536 : v < 1 || v > (u32)nproc)
+            return -EINVAL;
+        if (which == LIM_RESERVE)
+            mem_keep = v << 10;
+        else
+            lim_uprocs = (u16)v;
+        kprintf("limits: %u KB of memory kept for root, at most %u processes a user\n", mem_keep >> 10, lim_uprocs);
+    }
+    return which == LIM_RESERVE ? (long)(mem_keep >> 10) : lim_uprocs;
 }
 
 KINIT void proc_init(void)         /* the boot: once, size first (proc_alloc) */
@@ -341,7 +377,7 @@ __attribute__((cold, optimize("Os"))) int reg_room(struct proc *p)
     if (p->nreg < p->creg)
         return 0;
     u32 n = p->creg ? p->creg * 2u : REG_FIRST;
-    struct preg *t = p->nreg < NREG_MAX ? mem_alloc(n * sizeof *t, 0, (u32)p->pid) : 0;
+    struct preg *t = p->nreg < NREG_MAX ? mem_alloc(n * sizeof *t, p->uid ? MEM_KEEP : 0, (u32)p->pid) : 0;
     if (!t)
         return -ENOMEM;
     memcpy(t, p->reg, p->nreg * sizeof *t);
@@ -781,9 +817,10 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     u32 span = pmem - tsa + lmem + (big ? 0 : stsz);
     if (!span)
         span = 16;                      /* (a split program without data: the record still names a block) */
-    u8 *base = mem_alloc(span, MEM_USER, (u32)pid);    /* D41: whole pages while protection is on (D60: services too) */
-    u8 *xc = ts ? mem_alloc(ts, MEM_USER, (u32)pid) : 0;
-    u8 *sb = big ? mem_alloc(stsz, MEM_USER, (u32)pid) : 0;
+    u32 mf = MEM_USER | (parent && parent->uid ? MEM_KEEP : 0);     /* K-05: a user's program leaves root's reserve */
+    u8 *base = mem_alloc(span, mf, (u32)pid);           /* D41: whole pages while protection is on (D60: services too) */
+    u8 *xc = ts ? mem_alloc(ts, mf, (u32)pid) : 0;
+    u8 *sb = big ? mem_alloc(stsz, mf, (u32)pid) : 0;
     struct preg *rt = mem_alloc(REG_FIRST * sizeof *rt, 0, (u32)pid);
     u32 *ks = mem_alloc(KSTACK, 0, (u32)pid);
     u32 envlen = parent ? parent->envlen : 0;
@@ -830,11 +867,19 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
                                  * (another program ran at this address before) may run instead */
     struct proc *p = 0;
     proc_reap_orphans();                /* zombies nobody will wait for give their slots back first */
-    for (int i = 1; i < nproc; i++)
+    int nfree = 0, mine = 0;
+    for (int i = nproc - 1; i > 0; i--)
         if (procs[i].state == P_FREE) {
-            p = &procs[i];
-            break;
-        }
+            p = &procs[i];              /* (the lowest free one, as before) */
+            nfree++;
+        } else if (parent && procs[i].ruid == parent->ruid)
+            mine++;
+    /* K-04: the last KEEP_PROCS slots are root's, and one user has at most lim_uprocs processes */
+    if (p && parent && parent->uid && (nfree <= KEEP_PROCS || mine >= lim_uprocs)) {
+        lim_say(parent, nfree <= KEEP_PROCS ? "the last process slots are kept for root" :
+                                              "as many processes as one user may have");
+        p = 0;
+    }
     if (!p) {
         mem_free_owner((u32)pid);
         seg_put(seg);

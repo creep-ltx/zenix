@@ -61,6 +61,13 @@ KCOLD int port_create(const char *name, int owner)
         return i < NSVC && svc_handover(i) ? PORT_ID(i) : -EBUSY;
     if (reserved(name) && current->uid != 0)
         return -EACCES;                 /* (D60 stage 3: its server is confined as every process) */
+    if (current->uid) {                 /* K-04: the last KEEP_PORTS ordinary ports are root's */
+        int nfree = 0;
+        for (i = NSVC; i < NPORT; i++)
+            nfree += !ports[i].used;
+        if (nfree <= KEEP_PORTS)
+            return -2;
+    }
     for (i = NSVC; i < NPORT; i++)
         if (!ports[i].used) {
             u32 gen = (ports[i].gen + 1) & 0x7FFFFF;          /* positive port numbers: 23 bits of generation */

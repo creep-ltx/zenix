@@ -7,6 +7,9 @@
 #   split      D129 on the 68020 (no protection): a program in several blocks, the split record's refusals, 200 regions
 #   split040   the same on the 68040 with memory protection on
 #   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
+#   oom        K-04, K-05, K-14: the limits (memory kept for root, a user's processes, the tables' last slots), and
+#              a console's first use with memory full (the switch refused, no panic)
+#   oom040     the same with memory protection on
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
@@ -126,13 +129,43 @@ EOS
     grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $name: a panic or a damaged heap in the log"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 exit
+oom_part() {        # oom_part NAME CONFIG
+    prog limtest 16384 --split
+    disk "$1"
+    put "$OUT/limtest.zx" /tests/limtest
+    cat > "$D/script.txt" <<'EOS'
+wait zenix:/# 120
+sleep 1
+send /tests/limtest 2>&1 | tee /tmp/lim.out; echo status=$? >> /tmp/lim.out; echo lim-ended\r
+wait memory is full: switch consoles now 240
+send \x1d8
+sleep 1
+send \x1d1
+wait (?m)^lim-ended$ 60
+send dmesg > /tmp/dmesg.out; free >> /tmp/dmesg.out; sync; echo finished-oom\r
+wait (?m)^finished-oom$ 60
+stop
+EOS
+    run "$2" 600
+    get /tmp/lim.out > "$D/lim.out"; get /tmp/dmesg.out > "$D/dmesg.out"
+    cat "$D/lim.out"
+    count "$1 (limits, full memory)" "$D/lim.out" 12
+    grep -q 'holder has [0-9]* files, then -23' "$D/lim.out" || { echo "FAIL: $1: no holder met the open-file table's limit"; fail=1; }
+    grep -q 'console 9: no memory' "$D/dmesg.out" && grep -q 'console 8: no memory' "$D/dmesg.out" ||
+        { echo "FAIL: $1: the refused consoles are not in the kernel log"; fail=1; }
+    grep -q '^limit: uid 1000' "$D/dmesg.out" || { echo "FAIL: $1: the limit reached is not in the kernel log"; fail=1; }
+    grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $1: a panic in the log"; fail=1; }
+}
+
+[ $# = 0 ] && set -- split split040 exit oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
     split040) split_part split040 fsuae/matrix/a1200-040.fs-uae ;;
     exit)     prog exittest 16384 --split; disk exit; put "$OUT/exittest.zx" /tests/exittest
               simple_part exit fsuae/a1200-020-fast.fs-uae 240 1 /tests/exittest ;;
+    oom)      oom_part oom fsuae/a1200-020-fast.fs-uae ;;
+    oom040)   oom_part oom040 fsuae/matrix/a1200-040.fs-uae ;;
     *) echo "kern-test: no part $part"; exit 2 ;;
     esac
 done
