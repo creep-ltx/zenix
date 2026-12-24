@@ -36,7 +36,7 @@ u32 tt_clock_floor(u32 build_date)
 void tt_civil(u32 t, int *y, int *m, int *d)
 {
     struct zdt z;
-    zdate(t, &z);
+    zldate(t, &z);
     *y = z.year;
     *m = z.mon;
     *d = z.day;

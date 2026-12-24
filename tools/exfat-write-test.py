@@ -35,7 +35,7 @@ def check(name, ok, extra=""):
 
 
 def run(img, script, env=None, timeout=300):
-    e = dict(os.environ, HOSTDISK=img, HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img, HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
     if env:
         e.update(env)
     r = subprocess.run([EXE], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e, timeout=timeout)
@@ -175,10 +175,42 @@ def main():
     if not shutil.which("mkfs.exfat") or not shutil.which("fsck.exfat"):
         print("SKIP exfat-write-test: no mkfs.exfat / fsck.exfat (exfatprogs)")
         return 0
-    r = subprocess.run(["gcc"] + CF + SAN + ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "-o", EXE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    r = subprocess.run(["gcc"] + CF + SAN + ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c", "-o", EXE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if r.returncode:
         print("FAIL build:", r.stdout.decode(errors="replace")[-3000:])
         return 1
+
+    # ---- dates (DESIGN D128): local time with its offset in quarters of an hour, as Windows and Linux write them; a stamp
+    # without an offset (a camera's) is local time ----
+    import calendar, struct
+    img = os.path.join(T, "d.img")
+    mkfs(img, 16 << 20, "-L", "STICK")
+    wt, su = calendar.timegm((2026, 1, 15, 11, 20, 31)), calendar.timegm((2026, 7, 14, 12, 0, 22))
+    sto = {"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"}
+    dates = f"stat /w\nstat /s\numount\nquit\n"
+    rc, out, *_ = run(img, f"mount rw\nopen /w wc\nclose %1\nopen /s wc\nclose %2\nutimes /w {wt}\nutimes /s {su}\n" + dates, env=sto)
+    raw = bytearray(open(img, "rb").read())
+    sets = [i for i in range(0, len(raw) - 96, 32) if raw[i] == 0x85 and raw[i + 32] == 0xC0 and raw[i + 64] == 0xC1 and raw[i + 66:i + 70] in (b"w\0\0\0", b"s\0\0\0")]
+    def stamp(i):
+        v = struct.unpack_from("<I", raw, i + 12)[0]
+        return (chr(raw[i + 66]), 1980 + (v >> 25), v >> 21 & 15, v >> 16 & 31, v >> 11 & 31, v >> 5 & 63, (v & 31) * 2 + raw[i + 21] // 100, raw[i + 23])
+    got = sorted(stamp(i) for i in sets)
+    check("dates: in Stockholm's local time with its offset, summer + 2 h, winter + 1 h",
+          got == [("s", 2026, 7, 14, 14, 0, 22, 0x88), ("w", 2026, 1, 15, 12, 20, 31, 0x84)], (got, out))
+    check("dates: read back as set", f"mtime {wt}" in out and f"mtime {su}" in out, out)
+    rc, out, *_ = run(img, "mount ro\n" + dates, env={"TZ": "EST5EDT,M3.2.0,M11.1.0"})
+    check("dates: the same moments with another zone here (the offset is in the stamp)", f"mtime {wt}" in out and f"mtime {su}" in out, out)
+    for i in sets:                                         # the offset taken out, the set's checksum made again
+        raw[i + 23] = 0
+        n = (raw[i + 1] + 1) * 32
+        c = 0
+        for k in range(n):
+            if k not in (2, 3):
+                c = ((c << 15 | c >> 1) + raw[i + k]) & 0xFFFF
+        struct.pack_into("<H", raw, i + 2, c)
+    open(img, "wb").write(raw)
+    rc, out, *_ = run(img, "mount ro\n" + dates, env=sto)
+    check("dates: without an offset they are local time", f"mtime {wt}" in out and f"mtime {su}" in out, out)
 
     # ---- the main workload on a 64 MB volume ----
     img = os.path.join(T, "v.img")

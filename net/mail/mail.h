@@ -173,7 +173,11 @@ char *mail_cfg_set(const char *text, const char *const *key, const char *const *
 /* the text the editor starts with: new (m 0), a reply (all: to everyone), a forward */
 enum { DRAFT_NEW, DRAFT_REPLY, DRAFT_ALL, DRAFT_FWD };
 char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *to);
-void mail_civil(u32 t, int *y, int *mo, int *d, int *h, int *mi, int *s, int *wd);   /* UTC */
+void mail_civil(u32 t, int *y, int *mo, int *d, int *h, int *mi, int *s, int *wd);   /* (t as it is: UTC, or local seconds) */
+/* UTC -> local seconds (libz's zlocal, set by the program; 0: UTC): with it mime_parse gives a message's date in local
+ * time, and a message built carries the local time and its offset (DESIGN D128) */
+extern u32 (*mail_local)(u32);
+void mail_datestr(u32 t, char *out, int cap);               /* the second t as a Date line has it, by mail_local */
 int mail_clean(const char *in, u32 n, char *out, int cap);  /* one line clean (UTF-8, no controls): its length */
 
 #endif

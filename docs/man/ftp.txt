@@ -42,7 +42,9 @@ NOTES
     FTPS (port 990). Each data connection in FTPS is a new TLS handshake
     (up to a minute on a 68020), and no TLS session is resumed: a server
     that demands it (vsftpd's require_ssl_reuse) refuses the data
-    connection. Files under 4 GB. Plain FTP sends the password in the
+    connection. Files under 4 GB. ls -l shows local
+    time (date(1)); a server without MLSD does not say its zone, and its
+    times are taken as UTC, as lftp does. Plain FTP sends the password in the
     clear: use -s or sftp(1) outside your own network.
 
 EXAMPLES

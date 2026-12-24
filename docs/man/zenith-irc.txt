@@ -101,7 +101,7 @@ NOTES
     member list shows as many as fit, then "and N more". Not done: DCC,
     logs to files, IRCv3's extras beyond SASL, SASL EXTERNAL, links
     opened in a browser, a scroll bar (Shift+Up/Down read back), the
-    mouse in the member list beyond a double click. Times are UTC. Run in
+    mouse in the member list beyond a double click. Times are local. Run in
     FS-UAE only so far, never on a real card. DESIGN D77
     (docs/d77-zenith-irc.md).
 

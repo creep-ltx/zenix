@@ -8,7 +8,7 @@ import os, random, re, resource, shutil, signal, struct, subprocess, sys, tempfi
 
 CF = "-m32 -DZHOST -DZFSD -DFATD -Wall -Wextra -Wno-builtin-declaration-mismatch -Wno-unused-function -O1 -g -Iuser".split()
 SAN = "-fsanitize=address,undefined -fno-sanitize-recover=undefined".split()
-SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c"]
+SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]
 fails = passes = 0
 T = tempfile.mkdtemp(prefix="zenix-fathost.")
 ENV8 = dict(os.environ, LC_ALL="C.UTF-8", MTOOLS_SKIP_CHECK="1", MTOOLS_NO_VFAT="", MTOOLSRC="/dev/null")
@@ -39,7 +39,7 @@ def mkimg(bits, mb=None, extra=(), kb=None, name="i.img"):
 
 
 def run(img, script, exe=os.environ.get("FAT_EXE", "fatd"), env=None, timeout=120):
-    e = dict(os.environ, HOSTDISK=img)
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img)
     e.update(env or {})
     r = subprocess.run([os.path.join(T, exe)], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        env=e, timeout=timeout)
@@ -134,6 +134,25 @@ def test_readwrite():
         ok, fo = fsck(img)
         check(f"{label}: fsck.fat still finds nothing", ok, fo)
         check(f"{label}: other systems see the case change and the overwrite", mget(img, "big.bin") == b"short" and mget(img, "Nya/LOWER.txt") == b"upper")
+
+
+def test_dates():
+    """DESIGN D128: FAT's dates are local time: what mtools (local time too) reads is what was set, winter and summer, and back"""
+    import calendar
+    w, s = calendar.timegm((2026, 1, 15, 11, 20, 30)), calendar.timegm((2026, 7, 14, 12, 0, 22))
+    tz = {"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"}
+    img = mkimg(16, mb=16)
+    rc, o = run(img, f"mount\nopen /winter wc\nclose %1\nopen /summer wc\nclose %2\nutimes /winter {w}\nutimes /summer {s}\nstat /winter\nstat /summer\nsync\n", env=tz)
+    raw = open(img, "rb").read()
+    def field(n):
+        at = raw.index(n.upper().encode().ljust(11)) if n.upper().encode().ljust(11) in raw else raw.index(n.encode().ljust(11))
+        t, d = struct.unpack("<HH", raw[at + 22:at + 26])
+        return (1980 + (d >> 9), d >> 5 & 15, d & 31, t >> 11, t >> 5 & 63, (t & 31) * 2)
+    check("dates: on the volume in Stockholm's local time, winter 12:20:30 and summer 14:00:22", field("winter") == (2026, 1, 15, 12, 20, 30) and field("summer") == (2026, 7, 14, 14, 0, 22), (o, field("winter"), field("summer")))
+    check("dates: read back as set", f"mtime {w}" in o and f"mtime {s}" in o, o)
+    p = os.path.join(T, "summer.out")
+    subprocess.run(["mcopy", "-m", "-n", "-i", img, "::summer", p], env=dict(ENV8, TZ="Europe/Stockholm"))
+    check("dates: mtools in the same zone gives the same time", os.path.exists(p) and int(os.stat(p).st_mtime) == s, os.path.exists(p) and os.stat(p).st_mtime)
 
 
 def test_refusals():
@@ -688,8 +707,9 @@ def main():
     if subprocess.run(["gcc"] + CF + SAN + ["-o", os.path.join(T, "fatd-asan")] + SRC).returncode:
         print("FAIL build (asan)")
         return 1
-    only = os.environ.get("FAT_ONLY", "readwrite refusals readonly limits dirty cuts rdx rewrite fuzz").split()
+    only = os.environ.get("FAT_ONLY", "readwrite dates refusals readonly limits dirty cuts rdx rewrite fuzz").split()
     if "readwrite" in only: test_readwrite()
+    if "dates" in only: test_dates()
     if "refusals" in only: test_refusals()
     if "readonly" in only: test_readonly()
     if "limits" in only: test_limits()

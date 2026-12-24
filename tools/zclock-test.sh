@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # The panel's clock and its calendar pop-up (DESIGN D73, docs/d73-zenith-clock.md 8) in FS-UAE through the cage rig, as
 # tools/zsession-test.sh runs Zenith's session (an A1200, 68EC020, 8 MB fast RAM, a pretend card at 32 bits):
-#  - the clock set by `date -s` to 2026-12-15 13:04:50 UTC; the settings name Europe/Stockholm, the long date, the week
+#  - the clock set by `date -u -s` to 2026-12-15 13:04:50 UTC; the settings name Europe/Stockholm, the long date, the week
 #    number and seconds: the session says the text it drew ("Tuesday 15 December 2026  Week 51  14:04:5x")
 #  - two dumps a second and a half apart: the seconds changed, and every changed pixel is inside the clock's own area
 #  - a click on the clock opens the calendar (2026-12, today the 15th, week 51); the store (~/.local/share/calendar: a
@@ -114,7 +114,7 @@ EOF
 cat >"$OUT/zc-script.txt" <<EOS
 wait zenix:/# 150
 sleep 2
-send date -s "2026-12-15 13:04:50"\r
+send date -u -s "2026-12-15 13:04:50"; date "+zc-date %H:%M"\r
 sleep 1
 send ztgallery -fb 800x600x4 -s /root/zc/s.txt\r
 wait zenith: leaving 2400
@@ -142,6 +142,8 @@ CL=$(grep -a 'zenith: clock "' "$L" | head -1)
 echo "  $CL"
 echo "$CL" | grep -q '"Tuesday 15 December 2026  Week 51  14:[01][0-9]:[0-9][0-9]" at [0-9]* [0-9]*, zone Europe/Stockholm'
 check "the clock: the long date, the ISO week and seconds in Stockholm's time (13:04 UTC is 14:04 CET)" $?
+DT=$(grep -a '^zc-date ' "$L" | head -1 | cut -d' ' -f2)
+[ "$DT" = 14:04 ]; check "date(1) says the panel's local time (D128: $DT)" $?
 CX=$(echo "$CL" | sed -n 's/.*" at \([0-9]*\) \([0-9]*\),.*/\1/p'); CW=$(echo "$CL" | sed -n 's/.*" at \([0-9]*\) \([0-9]*\),.*/\2/p')
 r=$(python3 - "$OUT/c0.raw" "$OUT/c1.raw" 800 "${CX:-0}" "${CW:-0}" <<'EOF'
 import sys

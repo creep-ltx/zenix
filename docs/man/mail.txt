@@ -22,7 +22,7 @@ DESCRIPTION
 
     The index lists the newest messages first (at most "limit", 300 by
     default): a mark (N unread, D deleted, r answered), + for a message
-    with attachments, the date (the time for today's; UTC), who sent it,
+    with attachments, the date (the time for today's), who sent it,
     the subject. Unread messages are bold, the cursor's row reversed.
 
     A message shows Date, From, To, Cc, Reply-To (when it differs) and
@@ -173,8 +173,10 @@ NOTES
     server's order, S/MIME and PGP, OAuth2 logins (servers that need it,
     such as Gmail without an app password, refuse LOGIN), format=flowed,
     charsets beyond the four above, IMAP IDLE (new mail shows at $), POP3
-    read marks. A message's text over 1 MB is cut and said. Times are UTC
-    (Zenix has no time zones yet). Never run on the real A1200 yet.
+    read marks. A message's text over 1 MB is cut and said. Dates
+    are local time (date(1)) whatever the sender's zone, but "all headers"
+    shows them as they came; a message sent carries local time and its
+    offset. Never run on the real A1200 yet.
     DESIGN D59 (docs/d59-mail.md).
 
 SEE ALSO
