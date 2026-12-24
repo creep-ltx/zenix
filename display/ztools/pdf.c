@@ -198,6 +198,11 @@ static void paint_page(struct zt_w *w, int x0, int y0, int ww, int hh)
     }
     int pw_, ph_;
     struct ptext *t;
+    if (!(zt_caps.flags & (DPYCAP_ALPHA | DPYCAP_PIXELS32))) {      /* (a server that takes neither: said, not grey) */
+        const char *m = "This display cannot show a PDF's pages (the display server is too old).";
+        zt_text(id, ZF_UI, vx + 4 * U4, vy + 6 * U4, zt_th.col[ZC_DANGER], (int)bg, m, (int)strlen(m));
+        return;
+    }
     struct pdl *d = list_of(page, scale, &pw_, &ph_, &t);
     if (!d) {
         const char *m = P.why[0] ? P.why : "This page could not be read.";
@@ -228,6 +233,27 @@ static void paint_page(struct zt_w *w, int x0, int y0, int ww, int hh)
                              ((((o >> 8) & 255) + ((c >> 8) & 255)) / 2) << 8 | (((o & 255) + (c & 255)) / 2);
                     }
             }
+        if (!(zt_caps.flags & DPYCAP_ALPHA)) {  /* the classic desktop (audit 2026-12-24, desktop-19: the page stayed
+                                                 * an empty grey there): the rows straight from this memory, the
+                                                 * server makes the screen's pens of them (DPY_PIXELS, D113) */
+            struct dpypixels q;
+            memset(&q, 0, sizeof q);
+            q.size = DPYPIXELS_D111;
+            q.format = PIXF_ARGB32;
+            q.scale = 1;
+            q.data = (unsigned)buf;
+            q.bpr = (unsigned short)(pw_ * 4);
+            q.w = (unsigned short)cw, q.h = (unsigned short)n;
+            q.dx = (short)px, q.dy = (short)(py + y);
+            int cx0 = x0 > vx ? x0 : vx, cx1 = x0 + ww < right ? x0 + ww : right;
+            int cy0 = y0 > vy ? y0 : vy, cy1 = y0 + hh < vy + w->h ? y0 + hh : vy + w->h;
+            if (cx1 > cx0 && cy1 > cy0) {
+                q.cx = (short)cx0, q.cy = (short)cy0, q.cw = (unsigned short)(cx1 - cx0), q.ch = (unsigned short)(cy1 - cy0);
+                dpy_flush();
+                dpy_call(DPY_PIXELS, (unsigned)id, (unsigned)&q, 0, 0);
+            }
+            continue;
+        }
         int iid = dpy_image_argb(pw_, n, buf);
         if (iid > 0) {
             dpy_rimage(id, iid, 0, 0, cw, n, px, py + y, 255);
@@ -287,6 +313,7 @@ static int side_input(struct zt_w *w, const struct dpyev *e)
 static int make_thumb(void)             /* one missing thumbnail of a page in view -> 1 made */
 {
     if ((side->flags & ZWF_HIDE) || !have || sidew() <= 6 * U4) return 0;
+    if (!(zt_caps.flags & DPYCAP_ALPHA)) return 0;      /* (the classic desktop keeps no pictures: the pages' numbers) */
     int rh = th_h(), sw = sidew();
     for (u32 pg = (u32)(side_top / rh); pg < P.npages && (int)pg * rh - side_top < side->h; pg++) {
         if (thumb_of(pg) >= 0) continue;
@@ -576,7 +603,9 @@ static void on_drop(struct zt_win *w, const char *paths)
     chose(p);
 }
 static int idle_n;
-static void idle(void)
+/* after each pass -> 1: there is more to do without an event (the loop wakes in a fifth of a second), 0: nothing
+ * (it sleeps until one). It woke five times a second for ever (audit 2026-12-24, desktop-16). */
+static int idle(void)
 {
     if (vw() != laid_w || vh() != laid_h) { relay(1); view_dirty = 1; zt_draw(side); set_status(); }
     if (strcmp(findbuf, found)) {       /* the find field changed: the marks (the page drawn again only when they do) */
@@ -587,11 +616,12 @@ static void idle(void)
         else if (was) view_dirty = 1;
         set_status();
     }
-    if (++idle_n < 3) return;           /* (the user first: the sidebar and the next page after a pause) */
+    if (++idle_n < 3) return 1;         /* (the user first: the sidebar and the next page after a pause) */
     idle_n = 0;
-    if (make_thumb()) { zt_draw(side); return; }
+    if (make_thumb()) { zt_draw(side); idle_n = 2; return 1; }  /* (the next one at the next wake) */
     int w, h;
     if (have && page + 1 < P.npages) list_of(page + 1, scale, &w, &h, 0);   /* the next page read ahead */
+    return 0;
 }
 static void setting(const char *k, const char *v)
 {
@@ -668,9 +698,11 @@ int main(int argc, char **argv)
     relay(0);                           /* (laid out by zt_window_at: the page's scale now; one pass draws all) */
     set_status();
     zt_step(0);
+    view_dirty = 0;                     /* (that pass drew the page: it was drawn a second time right after, 9 s on a
+                                         * 14 MHz machine, audit 2026-12-24, desktop-17) */
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(20) > 0) {
-        idle();
+    for (int more = 1; !quit && zt_step(more ? 20 : -1) > 0;) {
+        more = idle();
         if (view_dirty) { view_dirty = 0; zt_draw(view); }
     }
     zx_setting_set("fit", fit == FIT_PAGE ? "page" : fit == FIT_ZOOM ? "zoom" : "width");
