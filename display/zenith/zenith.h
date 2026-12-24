@@ -37,7 +37,12 @@ void unminimise(int id);
 void iconify(int id);                   /* D122: hidden, an icon on the desktop (docs/d122-workbench-themes.md 3.2) */
 void workspace(int n);
 void run(const char *cmd);              /* a command line through /bin/sh -c */
-void logout(void);
+void logout(void);                      /* leave.c: the programs' windows asked to close; the end with the last */
+extern int leaving;
+int leave_win(int id);                  /* the window listing what did not close */
+int leave_wait(int ticks);              /* the loop's wait while logging out */
+void leave_poll(void);                  /* each pass: the last window gone ends the session; the list after 2 s */
+void leave_kill(int sig);               /* the session's end: the programs asked, signalled */
 void theme_switch(const char *name);    /* the user's theme from now on, live */
 int own_win(int id);                    /* a window of the session's own (panel, desktop, menus, launcher) */
 void place_own(int id, int w, int h);   /* one of the session's own windows centred under the panel and focused */

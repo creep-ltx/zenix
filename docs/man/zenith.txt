@@ -77,8 +77,15 @@ DESCRIPTION
     until it has come).
 
     Log out (the Zenith menu, the keys file's logout, SIGINT or SIGTERM)
-    asks every program on the desktop to end; then the login screen comes
-    back, or the console is text again.
+    asks every window on the desktop to close, as its close gadget does:
+    a program with unsaved work asks its own question (Save, Discard,
+    Cancel). The session ends when the last window has gone; then the
+    login screen comes back, or the console is text again. Windows still
+    open after two seconds are brought to this workspace and listed in a
+    small window with "Stay" and "Log out anyway": only "Log out anyway"
+    (or a second SIGINT or SIGTERM) ends programs that did not close, and
+    what is not saved in them is lost. Log out chosen again asks the
+    windows again.
 
 OPTIONS
     -theme NAME  this theme instead of the setting's (it is not saved)

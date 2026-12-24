@@ -44,7 +44,7 @@ static void title_of(struct zw *w)
         w->pid = in.pid;
     }
 }
-int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id)); }
+int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id) || leave_win(id)); }
 
 void focus_win(int id)
 {
@@ -623,15 +623,12 @@ static void start_programs(void)
     }
 }
 
-/* ---- leaving ---- */
-void logout(void) { quit = 1; }
+/* ---- leaving (leave.c: Log out asks the programs' windows to close; this is the end after it) ---- */
 static void end_session(void)
 {
     menu_close();
     cal_close();
-    for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
-        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGTERM);
+    leave_kill(SIGTERM);                /* what is still there (Log out anyway, or the server gone) is asked to end */
     if (mouse0_ok)                      /* (the mouse as the session found it) */
         dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_SET, 0, 0);
     if (scale0 > 0 && (scale0 & 0xFF) != 2)     /* (and the desktop's scale) */
@@ -641,12 +638,13 @@ static void end_session(void)
         reap();
         sys_sleep(5);
     }
-    for (int i = 0; i < NZW; i++)
-        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGKILL);
+    leave_kill(SIGKILL);
     reap();
 }
-static void on_signal(int sig) { (void)sig; quit = 1; }
+/* SIGINT or SIGTERM: Log out, as the menu's (the programs are asked); a second one ends the session now */
+static volatile int sigs;
+static int sig_seen;
+static void on_signal(int sig) { (void)sig; sigs++; }
 
 static const char USAGE[] = "usage: zenith [-v] [-theme NAME]\n       zenith -K\n";
 int main(int argc, char **argv)
@@ -763,9 +761,17 @@ int main(int argc, char **argv)
     dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
             napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
     while (!quit) {
-        int s = zt_step(desk_busy() ? 2 : panel_wait());
+        int s = zt_step(desk_busy() ? 2 : leave_wait(panel_wait()));
         if (s <= 0)
             break;                      /* the server is gone */
+        if (sigs) {
+            if (sigs > 1 || sig_seen)
+                break;
+            sig_seen = 1;
+            sigs = 0;
+            logout();
+        }
+        leave_poll();
         if (hup)
             settings_again();
         desk_step();

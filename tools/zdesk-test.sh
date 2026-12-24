@@ -15,7 +15,8 @@
 #  - the terminal: a shell on a pty; ls and echo typed into it, their output in a file the test reads; a key's echo
 #    drawn within 30 ms (dpytest echo, D125)
 #  - the keys: minimise, workspace 2 and back, a window sent to workspace 3, close (EV_CLOSE to the program), next
-#  - Log out from the menu: every program ends, displayd ends, the console is text again
+#  - Log out from the menu: the windows are asked to close; the test's do not, so the session stays and asks
+#    (desktop-05 of 2026-12-24); again when they do: every program ends, displayd ends, the console is text again
 #  - the themes workbench and platinum: the title bars in their colours
 # Printed (emulator figures): the memory of displayd, zdesk and term, and a raise's and a move's round trip.
 cd "$(dirname "$0")/.." || exit 1
@@ -118,6 +119,13 @@ shot before-logout
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
+sleep 6
+shot logout-ask
+send echo closeok >> /tmp/c\r
+sleep 2
+send gcontest keys 66 40 c0 e6\r
+sleep 1
+send gcontest keys 4c cc 44 c4\r
 sleep 8
 shot text
 send ps\r
@@ -129,6 +137,8 @@ sleep 3
 send echo win A 200 80 4 >> /tmp/c\r
 sleep 3
 shot workbench
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -140,6 +150,8 @@ sleep 3
 send echo win A 200 80 4 >> /tmp/c\r
 sleep 3
 shot platinum
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -153,7 +165,7 @@ make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log"
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/z.serial.log" > "$L"
-for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed ws2 before-logout text workbench platinum; do
+for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed ws2 before-logout logout-ask text workbench platinum; do
     [ -f "$OUT/z-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/z.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/z-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -183,7 +195,12 @@ px twoterms 300,100,112; check "the terminal minimised, a double click on the Sh
 px ws2 300,100,344 150,150,344; check "minimised, then workspace 2: nothing but the desktop" $?
 grep -q "^ev 7 " "$L"; check "Amiga+Q on a dpytest window: its program gets EV_CLOSE" $?
 grep -q "^zdesk: workspace 2" "$L" && grep -q "^zdesk: workspace 1" "$L"; check "the workspaces switched by the keys" $?
-grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; check "Log out: zdesk leaves, the console is given back" $?
+# audit 2026-12-24, desktop-05: Log out asks the windows to close; the test's windows do not (before "closeok"): the
+# session stays and names them in a question; asked again after they agree to close, it ends
+n1=$(grep -n "^zdesk: logging out: [0-9]* windows have not closed" "$L" | head -1 | cut -d: -f1); n2=$(grep -n "^zdesk: leaving" "$L" | head -1 | cut -d: -f1)
+[ -n "$n1" ] && [ -n "$n2" ] && [ "$n1" -lt "$n2" ] && px logout-ask 560,14,EEE
+check "Log out with windows that do not close: the session stays and asks (the question at the top right)" $?
+grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; check "Log out again, the windows closing: zdesk leaves, the console is given back" $?
 px text 400,200,000; check "... and is text again" $?
 px workbench 100,25,68B; check "the workbench theme: the active title Workbench blue" $?
 px platinum 100,22,DDD 400,200,67A; check "the platinum theme: the active title platinum, the desktop blue" $?

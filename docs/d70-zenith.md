@@ -1078,7 +1078,9 @@ text login stays the other way in. Cost: dlogin +2,492 bytes (the walker and the
   Mouse settings), Up/Down choose, Return runs, Esc closes; nothing listed: what was typed runs as a command line. The
   kit's text field now passes the keys it has no use for (Up, Down, Esc) to its window.
 - **The Theme sub-menu** switches the theme live (the kit's setting written with the user's other lines kept).
-- **Log out** asks every program to end, gives the frames back and leaves; dlogin's greeter comes back.
+- **Log out** asks every window to close (the programs ask about unsaved work themselves; what stays open after two
+  seconds is listed with "Stay" and "Log out anyway": `leave.c`, 2026-12-24), gives the frames back and leaves;
+  dlogin's greeter comes back.
 - Notifications (`zenith-notify`, the port `zenith`) and desktop icons are not built (not asked for this stage).
 
 ### 22.4 The proof
