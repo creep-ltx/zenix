@@ -1004,3 +1004,75 @@ URL); `sntp` 15,420. Neither links `time`, `__divdi3` or `__moddi3`.
   `.sig`, the bundle rule refuses an empty test key, `RELEASE` other than 1 is an error. Accepted: a stored
   `sigdigest` is not tied to the key set (a key dropped from a hand-installed zenixboot during a trial lets that one
   trial's bundle go on being handed over; zenixboot is changed only by hand, with the owner).
+
+## Amendment 1 (2026-12-24, audit SYS-03): the key list, a signed hand-over from one release key to the next
+
+**The gap in 6.3.** `zpkg`'s keys travel in its package, but zenixboot is never updated by a bundle: an installed
+machine could take a system signed by a new key only after a new zenixboot was put on its card by hand. And a key
+could not be retired at all without that. No test installed anything signed by a second key.
+
+**The key list** (frozen once shipped) is a file of 1 to 16 **records** of 220 bytes, each the whole new list of
+trusted keys, signed by the key that hands over:
+
+| Bytes | What |
+|---|---|
+| 0-3 | `ZKL1` |
+| 4 | the format, 1 |
+| 5 | the number of keys, 1 to 4 |
+| 6-7 | zero |
+| 8-11 | the record's number, big-endian: 1 for the first record of the file, 2 for the next, ... |
+| 12-139 | four 32-byte Ed25519 public keys; the unused ones all zero |
+| 140-219 | a `.sig` of 6.2 (80 bytes) over the label `Zenix key list v1`, a NUL and SHA-256 of bytes 0-139 |
+
+**The rules** (`zc_keys_walk`, `crypto/zc/zc_keys.c`: one function for zenixboot, `zpkg` and the PC's tests; no new
+cryptography, the check is 6.2's):
+
+1. A program starts from its **built-in keys** and reads the records in order. Each record must be signed by the
+   **first key of the list as it stands** (the hand-over key), and then replaces the whole list. Only the first key
+   hands over, so a stolen second key (the one a PC holds for the weekly signing, say) can sign releases until it is
+   retired, but can never take the list over. Every key of the list verifies releases.
+2. A record's number is its place in the file, and it is signed: records cannot be dropped from the middle, swapped
+   or repeated (which would bring a retired key back). A record with no key, more than 4, a wrong size or a wrong
+   number makes the **whole file** refused.
+3. Records at the start that the built-in first key did not sign are passed over (a newer `zpkg` whose built-in keys
+   are already a later list: 6.3's "keys travel in its package" still holds). After the first record that applies,
+   every record must verify, else the whole file is refused.
+4. **A refused or damaged file means the built-in keys, never no key:** a machine cannot be locked out by a bad
+   file. (It also means: whoever can damage the file brings the built-in keys back; that someone can write the
+   machine's disk and owns it anyway, 9.1.)
+5. **A hand-over signed by a retired key** fails rule 1. **A list of no keys** fails rule 2 (and `zsign.py` never
+   makes one). **The limit of 4** is the list's, of 16 the file's (after 16 hand-overs: a new zenixboot by hand and
+   new built-in keys, as 6.3).
+
+**Where it lives, so that everyone agrees.** One file, copied, each copy checked in full by its reader:
+
+- **The repository:** `CHANNEL/keys`, beside `latest` (it only grows). The signed list names it: a header line
+  `keys N` (N records; an older `zpkg` ignores the line: growth).
+- **`zpkg`:** `/var/lib/zpkg/keys`, written as `.new` and renamed. Fetched when the list's signature names a key
+  `zpkg` does not know, or when the verified list says `keys N` with N above the records stored; by the cable
+  `zpkg --keys FILE`. **A new file is taken only when it verifies from the built-in keys and continues the stored
+  one** (the stored bytes are its start, and it is longer): a replayed older file, a file of another history and a
+  file that changes nothing are refused and nothing is written. A stored file that does not verify counts as none.
+  It is walked again at every run that checks a signature (rule 4 for free; one Ed25519 check a record, at the
+  moments a signature is checked anyway).
+- **zenixboot:** `Zenix/zenix-keys` on the boot partition. `zpkg` writes its stored file there **with every system
+  update it puts on the boot partition, before the `.sig` and the bundle** (the old file or the new one after a cut:
+  `zp_boot_replace`); zenixboot walks it before it checks the bundle's signature, on the same stack. An update
+  copied by hand takes the file along (the card package).
+- **`zup` checks no signature** (it installs only what `zpkg` or zenixboot verified): unchanged.
+
+**A power cut** leaves, in every order, files that are each whole and each checked by their reader. The worst case
+is a boot partition whose key list is newer than `zpkg`'s stored one (harmless: the list only grows) or older (the
+next `zpkg -Syu` writes it again before the bundle).
+
+**What it does not do.** A machine that has not heard of a hand-over still trusts the old list; a thief who holds a
+retired key **and** sits between that machine and the server can keep it there (it never sees the newer list). The
+signed `keys N` line and the list's expiry (D22 5.3) bound this for a machine that reaches the real server once.
+Pool files signed by a key that is retired later must be signed again (their `.sig` only), or zenixboot and
+`zpkg -U` refuse them; `mkrepo.py check` says which.
+
+**On the PC:** `tools/zsign.py handover` adds a record to a key list file, `zsign.py keys` shows and checks one;
+`mkrepo.py keys REPO CHANNEL FILE` publishes it. The steps of a rotation are in `docs/key-protection.md`.
+
+**Cost:** one more Ed25519 check for every record, when a signature is checked (6.6: 6-9 s each on the stock A1200,
+an estimate). The sizes are in the as-built lines below.
