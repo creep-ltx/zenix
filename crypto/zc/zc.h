@@ -111,7 +111,8 @@ int zc_sig_message(unsigned char *msg, const char *label, const unsigned char di
    caller goes on with its built-in keys. */
 int zc_keys_walk(const unsigned char *p, size_t n, unsigned char (*keys)[32], int *nkeys);
 /* zpkg's rule for a file it is given: nw must verify from the built-in keys (keys, *nkeys: in and out as above), apply
-   at least one record and continue old (on bytes, 0: none stored; the caller walked it): 0, or < 0 and nothing changed */
+   at least one record and continue old (the stored file, on bytes, 0: none; one that does not verify counts as none):
+   0, or < 0 and nothing changed */
 int zc_keys_take(const unsigned char *old, size_t on, const unsigned char *nw, size_t nn, unsigned char (*keys)[32],
                  int *nkeys);
 

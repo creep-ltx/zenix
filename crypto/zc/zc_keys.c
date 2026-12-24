@@ -49,8 +49,14 @@ int zc_keys_walk(const unsigned char *p, size_t n, unsigned char (*keys)[32], in
 int zc_keys_take(const unsigned char *old, size_t on, const unsigned char *nw, size_t nn, unsigned char (*keys)[32],
                  int *nkeys)
 {
-    int r;
+    unsigned char k[ZC_KEYS_MAX][32];
+    int nk = *nkeys, r;
 
+    if (nk < 1 || nk > ZC_KEYS_MAX)
+        return ZC_KEYS_EFORMAT;
+    memcpy(k, keys, (size_t)nk * 32);
+    if (on && zc_keys_walk(old, on, k, &nk) < 0)
+        on = 0;                         /* a stored file that does not verify counts as none */
     if (nn <= on || (on && memcmp(old, nw, on) != 0))
         return ZC_KEYS_EOLD;
     r = zc_keys_walk(nw, nn, keys, nkeys);
