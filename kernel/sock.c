@@ -57,7 +57,7 @@ static u8 net_hung;                     /* the watchdog ended it: 1 running, 2 a
 void sock_server_started(void)
 {
     net_srv = current;
-    net_cpu = net_idle = 0;
+    net_cpu = net_idle = net_kill = 0;
 }
 
 void sock_tick(void)                    /* the level-2 interrupt, every tick: counts only */
