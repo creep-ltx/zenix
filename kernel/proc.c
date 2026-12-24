@@ -1269,7 +1269,7 @@ void schedule(void)
         if (__builtin_expect(fpu_kind == FK_060, 0) && dfp_now != (n->fpu == 0))
             fpu_dfp(n->fpu == 0);
         if (__builtin_expect(n->g4 != 0, 0))
-            guest_put4(n->g4);          /* D57 K1: its ExecBase at address 4 */
+            guest_put4(n->g0 ? 0 : n->g4);      /* D57 K1: its ExecBase at address 4 */
         else if (__builtin_expect(old->g4 != 0, 0))
             guest_put4(0);              /* never left there for a reset to find (12.3) */
         current = n;
@@ -1428,6 +1428,8 @@ void proc_exit(int code)
         irq_restore(s);
         kfree(f);
     }
+    mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
+    p->g0 = 0;
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1790,6 +1792,10 @@ long guest_call(u32 op, u32 a, u32 b)
         cache_flush_code();
         return 0;
     }
+#ifdef DIAG_IRQSTORM                    /* (tools/kern-test.sh guest4: what a reset would find at address 4) */
+    if (op == 0x570004)
+        return *(volatile s32 *)4;
+#endif
     if (op != GUEST_ON || c->g4 || !a || (a & 1) || !user_ok_wr(c, a, 616))
         return -EINVAL;
     if (*(const u32 *)(a + 38) == ~a)   /* ChkBase: a valid ExecBase is refused */
@@ -1803,13 +1809,27 @@ long guest_call(u32 op, u32 a, u32 b)
     u8 *f = 0;
     if (fpu_kind && !c->fpu && !(f = fpu_area()))
         return -ENOMEM;                 /* K3, D105 5.3: every guest is an FPU user on a machine with an FPU */
-    if (mmu_grant(c, 0, MMU_PG, G_RO) < 0) {    /* K1 under D60: page 0, read only */
-        kfree(f);
-        return -ENOMEM;
+    /* K1 under D60: page 0, read only: a page of its own that holds nothing but the long at 4. Never the real one
+     * (audit 2026-12-24 ZINE-03): a keyboard without the reset warning (A500, A600, A1200) resets at once, and the ROM
+     * would believe an ExecBase the guest had finished after this call: its ColdCapture run in supervisor mode */
+    if (mmu_on) {
+        u32 *z = mem_alloc(MMU_PG, MEM_USER, 0);
+        if (z) {
+            memset(z, 0, MMU_PG);
+            z[1] = a;
+            cache_push_range((u32)z, (u32)z + MMU_PG);
+        }
+        c->g0 = (u32)z;
+        if (!z || mmu_grant(c, 0, MMU_PG, G_RO) < 0) {
+            mem_free(z);
+            c->g0 = 0;
+            kfree(f);
+            return -ENOMEM;
+        }
     }
     u16 s = irq_save();
     c->g4 = a;
-    guest_put4(a);
+    guest_put4(c->g0 ? 0 : a);
     if (f)
         fpu_adopt(c, f);                /* the FPU taken last, when nothing can fail any more (review A) */
     irq_restore(s);

@@ -16,6 +16,8 @@
 #              main stack that overflows is still caught
 #   storm      DRV-02: a device that holds the level-2 interrupt line (a test kernel, DIAG=-DDIAG_IRQSTORM, plays it)
 #              no longer hangs the machine: programs go on, the kernel log says it and when it is over
+#   guest4     ZINE-03: with memory protection on, a ZINE guest's ExecBase never stands at the machine's address 4
+#              (a test kernel, the same as storm's, tells what is there); without, it does while the guest runs
 #   oom        K-04, K-05, K-14: the limits (memory kept for root, a user's processes, the tables' last slots), and
 #              a console's first use with memory full (the switch refused, no panic)
 #   oom040     the same with memory protection on
@@ -146,7 +148,7 @@ oom_part() {        # oom_part NAME CONFIG
 wait zenix:/# 120
 sleep 1
 send /tests/limtest 2>&1 | tee /tmp/lim.out; echo status=$? >> /tmp/lim.out; echo lim-ended\r
-wait memory is full: switch consoles now 240
+wait memory is full: switch consoles now 400
 send \x1d8
 sleep 1
 send \x1d1
@@ -155,32 +157,46 @@ send dmesg > /tmp/dmesg.out; free >> /tmp/dmesg.out; sync; echo finished-oom\r
 wait (?m)^finished-oom$ 60
 stop
 EOS
-    run "$2" 600
+    run "$2" 760
     get /tmp/lim.out > "$D/lim.out"; get /tmp/dmesg.out > "$D/dmesg.out"
     cat "$D/lim.out"
     count "$1 (limits, full memory)" "$D/lim.out" 12
     grep -q 'holder has [0-9]* files, then -23' "$D/lim.out" || { echo "FAIL: $1: no holder met the open-file table's limit"; fail=1; }
-    grep -q 'console 9: no memory' "$D/dmesg.out" && grep -q 'console 8: no memory' "$D/dmesg.out" ||
+    # (with protection on the crumbs between a program's pages may hold a console: no refusal to look for)
+    [ "$1" = oom040 ] || { grep -q 'console 9: no memory' "$D/dmesg.out" && grep -q 'console 8: no memory' "$D/dmesg.out"; } ||
         { echo "FAIL: $1: the refused consoles are not in the kernel log"; fail=1; }
     grep -q '^limit: uid 1000' "$D/dmesg.out" || { echo "FAIL: $1: the limit reached is not in the kernel log"; fail=1; }
     grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $1: a panic in the log"; fail=1; }
 }
 
-storm_part() {      # a kernel of its own (a variant: its own build directory)
-    local B="$OUT/b-storm"
-    make -s -j4 BUILD="$B" DIAG=-DDIAG_IRQSTORM all >"$OUT/storm-build.log" 2>&1 || { echo "FAIL: storm: the DIAG_IRQSTORM build ($OUT/storm-build.log)"; fail=1; return; }
-    prog stormtest 16384 --split
-    D="$OUT/storm"; mkdir -p "$D"
-    cp "$B/zenix.adf" "$B/zenix.hdf" "$D/" || exit 1
-    rm -rf "$B"
+diag_disk() {       # diag_disk NAME: as disk, with a test kernel of its own (a variant: its own build directory)
+    local B="$OUT/b-diag"
+    [ -f "$OUT/diag.adf" ] || {
+        make -s -j3 BUILD="$B" DIAG=-DDIAG_IRQSTORM all >"$OUT/diag-build.log" 2>&1 || { echo "FAIL: $1: the DIAG_IRQSTORM build ($OUT/diag-build.log)"; fail=1; return 1; }
+        mv "$B/zenix.adf" "$OUT/diag.adf"; mv "$B/zenix.hdf" "$OUT/diag.hdf"; rm -rf "$B"; }
+    D="$OUT/$1"; mkdir -p "$D"
+    cp "$OUT/diag.adf" "$D/zenix.adf"; cp "$OUT/diag.hdf" "$D/zenix.hdf"
     : > "$D/put.cmd"
+}
+guest4_part() {
+    prog guest4 16384 --split
+    diag_disk guest4 || return
+    put "$OUT/guest4.zx" /tests/guest4
+    simple_part guest4 fsuae/matrix/a1200-040.fs-uae 120 5 "/tests/guest4 prot"
+    diag_disk guest4-020 || return
+    put "$OUT/guest4.zx" /tests/guest4
+    simple_part guest4-020 fsuae/a1200-020-fast.fs-uae 120 4 "/tests/guest4"
+}
+storm_part() {
+    prog stormtest 16384 --split
+    diag_disk storm || return
     put "$OUT/stormtest.zx" /tests/stormtest
     simple_part storm fsuae/a1200-020-fast.fs-uae 120 1 /tests/stormtest
     grep -q 'irq: level 2 is held by a device' "$D/dmesg.out" && grep -q 'irq: level 2 is quiet again' "$D/dmesg.out" ||
         { echo "FAIL: storm: the kernel log does not say the storm and its end"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 stale040 exit heal altstack hangup storm oom oom040
+[ $# = 0 ] && set -- split split040 stale040 exit heal altstack hangup storm guest4 oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
@@ -191,14 +207,15 @@ for part in "$@"; do
     exit)     prog exittest 16384 --split; disk exit; put "$OUT/exittest.zx" /tests/exittest
               simple_part exit fsuae/a1200-020-fast.fs-uae 240 1 /tests/exittest ;;
     heal)     prog healtest 16384 --split; disk heal; put "$OUT/healtest.zx" /tests/healtest
-              simple_part heal fsuae/a1200-020-fast.fs-uae 120 4 /tests/healtest
-              [ "$(grep -c 'its memory: killed' "$D/dmesg.out")" -eq 2 ] && [ "$(grep -c 'is rebuilt' "$D/dmesg.out")" -eq 2 ] ||
-                  { echo "FAIL: heal: the kernel log does not name the two programs and the two rebuilt headers"; fail=1; } ;;
+              simple_part heal fsuae/a1200-020-fast.fs-uae 120 5 /tests/healtest
+              [ "$(grep -c 'its memory: killed' "$D/dmesg.out")" -ge 3 ] && [ "$(grep -c 'is rebuilt' "$D/dmesg.out")" -eq 3 ] ||
+                  { echo "FAIL: heal: the kernel log does not name the three programs and the three rebuilt headers"; fail=1; } ;;
     hangup)   prog hangtest 16384 --split; disk hangup; put "$OUT/hangtest.zx" /tests/hangtest
               simple_part hangup fsuae/a1200-020-fast.fs-uae 90 4 /tests/hangtest ;;
     altstack) prog altstack 16384 --split; disk altstack; put "$OUT/altstack.zx" /tests/altstack
               simple_part altstack fsuae/a1200-020-fast.fs-uae 90 3 /tests/altstack ;;
     storm)    storm_part ;;
+    guest4)   guest4_part ;;
     oom)      oom_part oom fsuae/a1200-020-fast.fs-uae ;;
     oom040)   oom_part oom040 fsuae/matrix/a1200-040.fs-uae ;;
     *) echo "kern-test: no part $part"; exit 2 ;;

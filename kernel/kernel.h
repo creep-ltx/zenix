@@ -693,6 +693,8 @@ struct proc {                   /* start.S relies on the first three: */
     struct umsg *srv_msg;       /* K-10 (ipc.c): the request it took last as a server, and whose it is */
     struct proc *srv_cli;
     u32 g4;                     /* K1: the long written at address 4 while it runs (0: not a guest) */
+    u32 g0;                     /* ZINE-03: with protection on, the page of the kernel's its tree shows at address 0 (g4 in
+                                 * it, read only): the real address 4 stays 0. 0: without protection */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
