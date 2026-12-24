@@ -813,6 +813,41 @@ env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=6000 timeout 180 "$T/browser-host
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=3000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/sop.html?http://127.0.0.1:$PB" 800 > "$T/sopf.txt" 2>> "$T/sop.err"
 exec 8>&-; wait "$SOP" 2>/dev/null
+# patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
+# picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never
+# ends stopped by the time limit, the script after it run
+python3 - "$P" <<'EOP'
+import base64, sys
+p = sys.argv[1]
+def page(n, body): open("%s/nest-%s.html" % (p, n), "w").write("<!DOCTYPE html><html><head><title>%s</title></head><body>%s<p>AFTERNEST</p></body></html>" % (n, body))
+page("div", "".join("<div>%s" % ("DEPTH%d" % i if i in (50, 110, 130, 4000) else "") for i in range(5000)) + "</div>" * 5000)
+page("table", "<table><tr><td>" * 800 + "INNER" + "</td></tr></table>" * 800)
+page("cell", '<div style="display:table-cell">' * 800 + "INNER" + "</div>" * 800)
+page("inline", "<b>" * 5000 + "BOLDINNER" + "</b>" * 5000)
+def svg(k): return base64.b64encode(('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="2" y="2" '
+    'width="20" height="20" fill="#c02020"/>' + '<g fill="#30a050">' * k + '<rect x="0" y="0" width="9" height="9"/>' + "</g>" * k +
+    "</svg>").encode()).decode()
+for n, k in (("svg", 3000), ("svg20", 20)):         # (in the page: this front end takes no .svg file from the disk)
+    page(n, '<img src="data:image/svg+xml;base64,%s" width="24" height="24">' % svg(k))
+open(p + "/nest-jobs.html", "w").write('<!DOCTYPE html><html><head><title>start</title></head><body><p id="o">x</p><script>'
+    'Promise.resolve().then(function () { document.getElementById("o").textContent = "JOBSRUN"; });</script><script>'
+    'function f() { Promise.resolve().then(f); } f(); (async function () { for (;;) await 0; })();</script>'
+    '<script>document.title = "NEXTRAN";</script></body></html>')
+EOP
+for n in div table cell inline svg svg20; do
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host" "$PWD/$R" "file://$P/nest-$n.html" 800 > "$T/nest-$n.txt" 2> "$T/nest-$n.err"
+    r=$?; [ $r = 0 ] && grep -q "'AFTERNEST'" "$T/nest-$n.txt"
+    check $? "a page of nested $n without an end is drawn, and what comes after them (status $r)" "$(grep -m1 ERROR "$T/nest-$n.err")"
+done
+grep -q "'DEPTH50'" "$T/nest-div.txt" && grep -q "'DEPTH110'" "$T/nest-div.txt" && ! grep -q "'DEPTH130'" "$T/nest-div.txt"
+check $? "110 nested <div> are drawn, 130 not"
+grep -q "'BOLDINNER'" "$T/nest-inline.txt"; check $? "nested inline elements keep their text"
+grep -q '^path.*c02020' "$T/nest-svg.txt" && ! grep -q '^path.*30a050' "$T/nest-svg.txt" && grep -q '^path.*30a050' "$T/nest-svg20.txt"
+check $? "a picture's shapes in 20 groups are drawn, those in 3000 left out, the rest of it drawn"
+s0=$SECONDS; env ZJS_LIMIT=2000 ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+    "file://$P/nest-jobs.html" 800 > "$T/nest-jobs.txt" 2> "$T/nest-jobs.err"
+r=$?; [ $r = 0 ] && grep -q "'JOBSRUN'" "$T/nest-jobs.txt" && grep -q '^title NEXTRAN' "$T/nest-jobs.txt"
+check $? "a promise chain without an end is stopped, the next script runs ($((SECONDS - s0)) s, status $r)" "$(tail -2 "$T/nest-jobs.err")"
 python3 - "$T" <<'EOP'
 import re, sys
 t = sys.argv[1]

@@ -28,6 +28,7 @@
 #include <string.h>
 #include <dom/dom.h>
 
+#include "utils/log.h"	/* (Zenix patch 0047) */
 #include "utils/errors.h"
 #include "utils/nsoption.h"
 #include "utils/corestrings.h"
@@ -744,6 +745,34 @@ static inline bool box__containing_block_is_flex(
  * \param convert_children  Whether to convert children
  * \return  true on success, false on memory exhaustion
  */
+/**
+ * (Zenix patch 0047) Boxes inside each other are drawn and laid out by calls
+ * inside each other, about 700 bytes of stack a box (html_redraw_box 584,
+ * html_redraw_box_children 88), and the browser's stack is 128 KB: past 120
+ * boxes an element's contents are left out.  A table's part without the parts
+ * around it counts for those too: box_normalise makes them.
+ */
+#define BOX_NEST_MAX 120
+
+static bool box_nests_too_deep(const struct box *box, const struct box *parent)
+{
+	int n = 0;
+
+	for (; parent != NULL && n <= BOX_NEST_MAX;
+			box = parent, parent = parent->parent) {
+		n++;
+		if (box->type == BOX_TABLE_CELL && parent->type != BOX_TABLE_ROW)
+			n += 3;
+		else if (box->type == BOX_TABLE_ROW &&
+				parent->type != BOX_TABLE_ROW_GROUP)
+			n += 2;
+		else if (box->type == BOX_TABLE_ROW_GROUP &&
+				parent->type != BOX_TABLE)
+			n++;
+	}
+	return n > BOX_NEST_MAX;
+}
+
 static bool
 box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 {
@@ -1035,6 +1064,11 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 		}
 	}
 
+	if (*convert_children && box->type != BOX_INLINE &&
+			box_nests_too_deep(box, props.containing_block)) {
+		NSLOG(netsurf, INFO, "boxes nested too deeply: contents left out");
+		*convert_children = false;
+	}
 	if (*convert_children)
 		box->flags |= CONVERT_CHILDREN;
 
