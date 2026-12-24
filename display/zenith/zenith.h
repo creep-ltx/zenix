@@ -47,6 +47,15 @@ void theme_switch(const char *name);    /* the user's theme from now on, live */
 int own_win(int id);                    /* a window of the session's own (panel, desktop, menus, launcher) */
 void place_own(int id, int w, int h);   /* one of the session's own windows centred under the panel and focused */
 
+/* ---- a program that could not start (notice.c) ---- */
+void notice(const char *a, const char *b);      /* a small window: two lines and OK */
+int notice_win(int id);
+void started(const char *cmd, int pid, int err, int sh);     /* run()'s: pid < 0 not loaded (err the reason), else
+                                         * watched; sh: started through /bin/sh */
+void started_window(int pid);           /* a window of pid's appeared */
+void started_poll(void);
+int started_any(void);
+
 /* ---- the panel and its menus (panel.c) ---- */
 void panel_open(void);
 void panel_place(void);                 /* the panel's height from the theme's font, its width the screen's */

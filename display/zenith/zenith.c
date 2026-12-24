@@ -44,7 +44,7 @@ static void title_of(struct zw *w)
         w->pid = in.pid;
     }
 }
-int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id) || leave_win(id)); }
+int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id) || leave_win(id) || notice_win(id)); }
 
 void focus_win(int id)
 {
@@ -97,6 +97,7 @@ void run(const char *cmd)
             dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
         else if (verbose)
             dprintf(1, "zenith: run %s\n", cmd);
+        started(cmd, pid, pid, 0);      /* (notice.c: one that cannot start says so on the screen) */
         return;
     }
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
@@ -105,10 +106,12 @@ void run(const char *cmd)
         dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
     else if (verbose)
         dprintf(1, "zenith: run %s\n", cmd);
+    started(cmd, pid, pid, 1);
 }
 static void reap(void)
 {
-    while (sys_waitnb(-1) >= 0)
+    started_poll();                     /* the programs just started first: their status is wanted */
+    while (!started_any() && sys_waitnb(-1) >= 0)   /* (any child: only while none of those is watched) */
         ;
 }
 
@@ -379,6 +382,7 @@ static int wm_event(struct dpyev *e)
         if (!w)
             return 1;
         title_of(w);
+        started_window(w->pid);
         if (e->arg & 0x100) {           /* there before the session: on this workspace as it is */
             focus_win(w->id);
             panel_draw();

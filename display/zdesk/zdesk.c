@@ -79,14 +79,43 @@ static void focus_other(int gone)
 /* the programs run() started, reaped by their pids while an Amiga menu program is watched (D57 18: the general
  * reap, any child, would take that program's status before ami_tick asks for it) */
 #define NRUN 16
-static int runpids[NRUN];
-static void run_note(int pid)
+/* (audit 2026-12-24, desktop-02) what run() started is watched for fifteen seconds: one that ends in that time with a
+ * status other than 0, before any new window appeared, is named in a notice (a program that could not be loaded:
+ * with the kernel's reason). Before, the click on the menu or the icon simply did nothing. */
+static struct { int pid; u32 t0, wins; char name[24]; } runs[NRUN];
+static u32 wins_new;                    /* windows of programs that appeared so far */
+static void run_name(const char *cmd, char *out, u32 cap)
+{
+    const char *b = cmd;
+    u32 n = 0;
+    for (const char *q = cmd; *q && *q != ' '; q++)
+        if (*q == '/') b = q + 1;
+    while (b[n] && b[n] != ' ') n++;
+    snprintf(out, cap, "%.*s", (int)(n < cap - 1 ? n : cap - 1), b);
+}
+static void run_note(int pid, const char *cmd)
 {
     for (int i = 0; i < NRUN; i++)
-        if (!runpids[i]) {
-            runpids[i] = pid;
+        if (!runs[i].pid) {
+            runs[i].pid = pid;
+            runs[i].t0 = sys_ticks();
+            runs[i].wins = wins_new;
+            run_name(cmd, runs[i].name, sizeof runs[i].name);
             return;
         }
+}
+static void run_ended(int i, int st)
+{
+    char t[120];
+    if (st <= 0 || quit || (u32)(sys_ticks() - runs[i].t0) > 1500 || runs[i].wins != wins_new)
+        return;
+    if (st >= 128)
+        snprintf(t, sizeof t, "%s was ended by a fault or a signal (status %d).", runs[i].name, st);
+    else
+        snprintf(t, sizeof t, "%s ended with an error (status %d).\nIts words are in the log.", runs[i].name, st);
+    if (verbose)
+        dprintf(1, "zdesk: notice %s: status %d\n", runs[i].name, st);
+    notice("Could not start", t);
 }
 void run(const char *cmd)
 {
@@ -94,10 +123,14 @@ void run(const char *cmd)
         return;
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
     int pid = sys_spawn("/bin/sh", argv, 0);
-    if (pid < 0)
+    if (pid < 0) {
+        char t[120], nm[24];
         dprintf(2, "zdesk: %s: %s\n", cmd, zwhy("cannot start"));
-    else
-        run_note(pid);
+        run_name(cmd, nm, sizeof nm);
+        snprintf(t, sizeof t, "%s: %s", nm, zwhy("the program could not be loaded"));
+        notice("Could not start", t);
+    } else
+        run_note(pid, cmd);
 }
 /* an Amiga program from the Amiga menu (D57 18): its error output through a pipe of zdesk's, passed on to zdesk's
  * own error output as it comes (as before), its last 512 bytes kept; when it ends with an error (a status other than
@@ -223,9 +256,13 @@ static void reap(void)
     int watched = 0;
     for (int i = 0; i < NAMI; i++)
         watched |= amis[i].pid != 0;
-    for (int i = 0; i < NRUN; i++)
-        if (runpids[i] && sys_waitnb(runpids[i]) != -2)
-            runpids[i] = 0;
+    for (int i = 0; i < NRUN; i++) {
+        int st;
+        if (runs[i].pid && (st = sys_waitnb(runs[i].pid)) != -2) {
+            run_ended(i, st);
+            runs[i].pid = 0;
+        }
+    }
     while (!watched && sys_waitnb(-1) >= 0)     /* the other programs it started that ended (any child: only while no
                                                  * Amiga menu program's status is waited for) */
         ;
@@ -427,6 +464,8 @@ static void event(const struct dpyev *e)
         if (!w)
             break;
         title_of(w);
+        if (!w->own)
+            wins_new++;                 /* (a program's window: what run() watches has started) */
         if (e->arg & 0x100) {           /* there before zdesk: on this workspace as it is */
             focus_win(w->id);
             break;

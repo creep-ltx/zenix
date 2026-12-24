@@ -418,8 +418,10 @@ static char zt__own[24];               /* (zt_open's name: zt_look_as(0) goes ba
 int zt_open(const char *prog)
 {
     int r = dpy_open(prog);
-    if (r < 0)
+    if (r < 0) {
+        zerrno = -r;                    /* (the server's reason is what zwhy says: it said a stale "no such file") */
         return r;
+    }
     if (prog && strlen(prog) < sizeof zt__prog)  /* (D112: whose "@NAME" look lines count) */
         strcpy(zt__prog, prog), strcpy(zt__own, prog);
     dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
