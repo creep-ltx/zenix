@@ -288,14 +288,20 @@ u32 rnd_mouse(u16 v, u32 tick, u32 now)
     return cr;
 }
 
-/* n bytes of output. Before the first seeding every read reseeds from what the pool has (the best there is); after it,
- * at most once a minute, and only when something new was mixed. Fast key erasure: the first block's first half is the
+/* n bytes of output. Before the first seeding the output's key is taken from the pool three times only: at the first
+ * read (the best there is), when the pool's credit passes 128 bits, and at the seeding (audit 2026-12-24 CON-05: it
+ * was taken at every read, so a program reading between two samples saw output that depended on one new sample at a
+ * time and could search that sample's few unknown bits by itself; the pool then never held 256 bits unknown to it).
+ * After the seeding at most once a minute, and only when something new was mixed. Fast key erasure: the first block's first half is the
  * next key, its second half and the following blocks (from the old key, kept only here) the output */
 void rnd_bytes(void *out, u32 n, u32 now)
 {
-    if (pool_new && (!rnd_seeded || now - reseed_at >= RND_RESEED_TICKS)) {
+    static u8 early;                    /* 1 keyed from the boot's state, 2 at 128 bits of credit, 3 seeded */
+    u8 want = rnd_seeded ? 3 : rnd_credit8 >= 128 * 8 ? 2 : 1;
+    if (pool_new && (early < want || (rnd_seeded && now - reseed_at >= RND_RESEED_TICKS))) {
         reseed();
         reseed_at = now;
+        early = want;
     }
     static const u8 nonce[12];
     u8 blk[64], key[32];

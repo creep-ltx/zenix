@@ -1013,13 +1013,15 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
             char b[16];
             int k = 0;
             b[k++] = 27; b[k++] = '[';
-            int r = t->cy + 1, cc = t->cx + 1;
-            if (r >= 10) b[k++] = (char)('0' + r / 10);
-            b[k++] = (char)('0' + r % 10);
-            b[k++] = ';';
-            if (cc >= 10) b[k++] = (char)('0' + cc / 10);
-            b[k++] = (char)('0' + cc % 10);
-            b[k++] = 'R'; b[k] = 0;
+            /* (audit 2026-12-24 CON-04: two digits at most gave "ESC[5;:0R" for column 100; a card's console has 100
+             * columns by default and up to 128 x 100) */
+            for (int i = 0, v = t->cy + 1; i < 2; i++, v = t->cx + 1) {
+                if (v >= 100) b[k++] = (char)('0' + v / 100);
+                if (v >= 10) b[k++] = (char)('0' + v / 10 % 10);
+                b[k++] = (char)('0' + v % 10);
+                b[k++] = i ? 'R' : ';';
+            }
+            b[k] = 0;
             tty_inject(t->con, b);          /* the asking program's console, not the one on screen (audit3 B9) */
         }
         break;
