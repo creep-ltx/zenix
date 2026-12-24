@@ -289,7 +289,7 @@ static int spell_open(void)
 {
     static const struct zpart_imports imp = { &spellimp_n, &spellimp_hash, spellimp_tab, 0 };
     const char *w, *lang = !strcmp(D->su.lang, "sv") ? "sv" : "en", *home = getenv("HOME");
-    char f[80], u[300];
+    char f[300], u[300];
     if (!sp_entry) {
         spell_fn start = (spell_fn)zpart_load(SPELL_PART, &imp, &w);
         if (!start) { wv_info(ZTI_ERROR, 0, "No spelling: " SPELL_PART " %s (the package zenith-write brings it)", w); return -1; }
