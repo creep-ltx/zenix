@@ -12,11 +12,15 @@ Only the files Zenix builds or tests were taken, unchanged except for the local 
   src/core/ipv4/*.c       dhcp etharp icmp ip4 ip4_addr ip4_frag (no acd, autoip, igmp)
   src/netif/              ethernet.c slipif.c
   src/include/lwip/       every header except apps/ (several are included whatever the options say)
-  src/include/netif/      etharp.h ethernet.h slipif.h ppp/ppp_opts.h ppp_impl.h pppoe.h (included
+  src/include/netif/      etharp.h ethernet.h slipif.h ppp/ppp_opts.h ppp_impl.h (included
                           whatever PPP_SUPPORT says; empty without PPP)
   test/unit/              lwip_check.h and the suites for the parts Zenix uses (core tcp udp ip4 etharp dhcp)
   test/fuzz/              README and the sample inputs (seeds for tools/host/lwip-fuzz)
 Not taken: IPv6, PPP, the sockets/netconn layers (they need threads), the apps, contrib/.
+Never take src/include/netif/ppp/pppoe.h (nor any other PPP file) at an update: its notice is the NetBSD
+Foundation's 4-clause BSD licence with the advertising clause, not lwIP's BSD-3-Clause, and nothing includes it
+without PPPOE_SUPPORT (ethernet.c's include is inside #if PPPOE_SUPPORT, 0 by default in ppp_opts.h). It was in
+this folder until the audit of 2026-12-24 (SYS-15); tools/docs-check.sh fails if the clause comes back.
 
 Zenix's own files live beside this folder, never in it: net/port/ (lwipopts.h, arch/cc.h, the random numbers
 and the ISN hook), net/netd/ (netd's own code). The tests are tools/host/net-test.sh.

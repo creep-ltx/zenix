@@ -76,6 +76,13 @@ for d in $(git ls-files ports crypto | awk -F/ 'NF > 2 { print $1 "/" $2 }' | so
     echo "$lic" | grep -qF "\`$d" || bad "README.md's Licence table does not name $d"
 done
 
+# no BSD advertising clause in the tree (GPL-2.0-incompatible; audit 2026-12-24 SYS-15: lwIP's pppoe.h, not built, had
+# one). The words may stand only here, in the audits, and in NetSurf's about:licence page, which quotes OpenSSL's
+# licence as a text (no OpenSSL code is in the tree: the browser's TLS is BearSSL).
+adv=$(git grep -I -l 'All advertising materials mentioning' -- . ':!tools/docs-check.sh' ':!docs/audit-*' \
+    ':!ports/netsurf/upstream/netsurf/resources/licence.html')
+[ -z "$adv" ] || bad "a BSD advertising clause (4-clause licence) in: $adv"
+
 # docs/README.md is the index of every document
 for f in docs/*.md; do
     b=$(basename "$f"); [ "$b" = README.md ] && continue
