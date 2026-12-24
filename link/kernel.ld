@@ -14,7 +14,8 @@ SECTIONS
     __kro_end = .;                  /* D60 7.3: the end of what ZINE's check sums (from _start) */
     .data : { *(.data*) }
     . = ALIGN(4);
-    __kdat_end = .;                 /* ... and of what mem_sum_used sums (with the variables, __bss_start on) */
+    __kdat_last = . - 4;            /* ... and the last long of what mem_sum_used sums (with the variables, __bss_start
+                                     * on); the address after it may be the boot span's (tools/check-init.py) */
     /* DESIGN D45 (docs/d45-boot-memory.md): the spans given back to the pool after the boot. Each starts with 32 bytes
      * for the pool's block header; tools/check-init.py checks that nothing outside reaches into them. The boot's: its
      * code, stage0 (called on the loaded file under AmigaOS, found by the ZEXE header's +28), then the embedded boot

@@ -551,12 +551,12 @@ KMMU u32 mem_sane(void)
  * process: the session's own memory, the kernel stack this runs on), and the kernel's image and variables. Free
  * blocks are the program's to use and chip RAM is saved and put back by ZINE's blob: neither is summed. Taken with
  * interrupts masked just before the hand-over and again just after: equal, or Zenix's memory was written. */
-extern const u32 _start[], __kdat_end[];
+extern const u32 _start[], __kdat_last[];
 extern u32 __bss_start[], __bss_end[];
 KCOLD u32 mem_sum_used(u32 skip)
 {
     /* (the kernel's code, constants and data; the spans after them that stayed are blocks in use) */
-    u32 s = seg_sum((u32)_start, (u32)__kdat_end - (u32)_start) +
+    u32 s = seg_sum((u32)_start, (u32)(__kdat_last + 1) - (u32)_start) +
             seg_sum((u32)__bss_start, (u32)__bss_end - (u32)__bss_start);
     for (int i = 0; i < nranges; i++) {
         const struct range *r = &ranges[i];
