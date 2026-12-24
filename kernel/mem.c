@@ -428,9 +428,10 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
                         return 0;
                     }
                 }
-                /* ... and three quarters of the reserve stay in one piece: root's program did not start out of 92 KB
-                 * in scraps (kern-test oom). Looked for only when the memory is nearly full */
-                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep && !mem_piece(mem_keep / 4 * 3)) {
+                /* ... and three quarters of the reserve, at most 64 KB (a shell, ps, kill), stay in one piece: root's
+                 * program did not start out of 92 KB in scraps (kern-test oom). Looked for only when the memory is
+                 * nearly full. (Not more: 120 KB kept the browser off an 8 MB machine: browser-test's low part) */
+                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep && !mem_piece(mem_keep > 0x15555 ? 0x10000 : mem_keep / 4 * 3)) {
                     mem_free(p);
                     return 0;
                 }

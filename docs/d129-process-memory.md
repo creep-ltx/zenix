@@ -148,7 +148,7 @@ spawn of `/bin/true` answered -ENOMEM). Now, with as little machinery as does th
 - **Memory:** `mem_keep` bytes are kept for root and the kernel: a request made for a user who is not root
   (`SYS_memalloc`, the blocks of a program he starts, his table of regions, a pipe, a pseudo-terminal) is refused when
   it would leave less than that free in all (chip and fast), and, when less than four reserves are free, when no
-  piece of three quarters of it would be left (92 KB in scraps did not start root's program: kern-test oom). With memory protection on, the kernel's own blocks must
+  piece of three quarters of it, at most 64 KB, would be left (92 KB in scraps did not start root's program: kern-test oom). With memory protection on, the kernel's own blocks must
   be fast RAM, so a quarter of the reserve is also kept in the fast pool. The default is 1/64 of the machine's
   memory, at least 48 KB and at most 256 KB (2 MB: 48 KB; 6 MB: 96 KB; 10 MB: 160 KB): enough for a login, a shell,
   `ps` and `kill`. Root is the effective user id 0; a server started by the service manager is root's.
