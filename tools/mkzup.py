@@ -293,8 +293,8 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-sheet", "Zenith Sheet: a spreadsheet with exact decimal numbers", ""),    # D127
     ("zenith-write", "Zenith Write: a word processor (pages, styles, .docx and .odt, PDF)", ""),    # D127
-    ("zenith-spell-sv", "Swedish for Zenith Office's spelling (Den stora svenska ordlistan, LGPL 3)", ""),    # D127
-    ("zenith-spell-en", "English for Zenith Office's spelling (SCOWL's en_US, a BSD-like licence)", ""),    # D127
+    ("zenith-spell-sv", "Swedish spelling for Zenith Office (Den stora svenska ordlistan)", ""),    # D127
+    ("zenith-spell-en", "English spelling for Zenith Office (SCOWL's en_US list)", ""),    # D127
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),

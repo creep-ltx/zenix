@@ -341,6 +341,19 @@ static void place_of(struct wpos a, int after, struct place *pl)
     pl->y = ty(D->su.mt + y);
     pl->h = ty(D->su.mt + y + p->ln[ln].h) - pl->y;
     pl->x = tx(D->su.ml) + mx(wl_x(&L, p, ln, a.o));
+    if (!(zt_rgb && (zt_caps.flags & DPYCAP_FRAC))) {  /* whole-pixel fonts: inside a word the cursor stands where the server puts the letters */
+        struct wwalk w;
+        struct wseg s;
+        wl_walk(&w, &L, p, ln);
+        while (wl_seg(&w, &s)) {
+            if (s.kind || a.o <= s.o || a.o >= s.o + s.n) { if (s.o >= a.o) break; continue; }
+            int k = cs_font(s.cs), px = 0, j;
+            if (k < 0) break;
+            for (int o = s.o; o < a.o; o += j) { unsigned c = wd_utf8(p->t + o, a.o - o, &j); px += c < 256 ? sf[k].f.adv[c] : sf[k].f.other; }
+            pl->x = tx(D->su.ml) + mx(s.x) + px;
+            break;
+        }
+    }
     if (p->tb) pl->x += wv_cell_x(p);
 }
 static int win_y(int page, int y) { return view->y + page_top(page) + y - view->top; }
