@@ -24,7 +24,7 @@ for line in txt.splitlines():
         continue
     if not a:
         continue
-    if a[0].endswith("gcc") and "-T" in a and a[a.index("-T") + 1] in ("link/user.ld", "link/pure.ld") \
+    if a[0].endswith(("gcc", "depcc.sh")) and "-T" in a and a[a.index("-T") + 1] in ("link/user.ld", "link/pure.ld") \
             and "-o" in a:
         out = a[a.index("-o") + 1]
         if any(x.endswith("libzt-hdr.o") for x in a):

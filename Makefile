@@ -6,7 +6,12 @@ ifeq ($(origin TOOLPREFIX),undefined)
 TOOLPREFIX := $(if $(shell command -v m68k-elf-gcc 2>/dev/null),m68k-elf-,$(HOME)/opt/m68k-elf/bin/m68k-elf-)
 endif
 export TOOLPREFIX
-CC      := $(TOOLPREFIX)gcc
+# every compile goes through tools/depcc.sh: the compiler with "-MMD -MP -MF OUT.dep" added, so each object's real
+# headers are written beside it and included at the end of this file (audit 2026-12-24 SYS-02). DEPTO: for the few
+# recipes whose object is not the rule's target (the dependency is the target's): $(CC) ... -o X.o $(DEPTO) X.o.dep
+CC      := tools/depcc.sh
+DEPTO    = -MMD -MP -MT $@ -MF
+export ZENIX_DEPBASE = $(BUILD)
 OBJCOPY := $(TOOLPREFIX)objcopy
 BUILD   := build
 
@@ -41,7 +46,7 @@ ASFLAGS += $(DIAG)
 UDIAG   ?=
 # libgcc's 64-bit helpers (__udivdi3, __muldi3) in the default multilib use the 64-bit mulu.l/divu.l themselves; the
 # 68060 multilib's do not and run on every 68020+, so that one is linked (the check below covers it too)
-LIBGCC  := $(shell $(CC) -mcpu=68060 -msoft-float -print-libgcc-file-name 2>/dev/null)
+LIBGCC  := $(shell $(TOOLPREFIX)gcc -mcpu=68060 -msoft-float -print-libgcc-file-name 2>/dev/null)
 # DESIGN D105 (docs/d105-fpu.md 8): FPU=1 builds the programs and the C library for the FPU (in a build directory of
 # its own: not tracked as a dependency; the kernel stays soft-float): -m68881 (every 68881/2, 68040, 68060 and Emu68
 # runs what gcc emits for -m68020-60 -m68881: 8.1), each operation rounded as C says (8.2), no jump tables in the code
@@ -2163,8 +2168,8 @@ GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexx
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
-	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o
-	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o
+	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
+	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o $(DEPTO) $(BUILD)/zlibs/$*-lc.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/$*-c.o
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/$*.S -o $(BUILD)/zlibs/$*-s.o
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
@@ -2173,8 +2178,8 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.
 GUESTDEVS := clipboard
 $(BUILD)/zlibs/%.device: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
-	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o
-	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o
+	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
+	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o $(DEPTO) $(BUILD)/zlibs/$*-lc.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/$*-c.o
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/$*.S -o $(BUILD)/zlibs/$*-s.o
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
@@ -2183,10 +2188,10 @@ $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTDEVS:%=$(BUI
 # diskfont (15.5): take-over's bfont.c built with ZFONT_LIB (its files through dos) and the desktop's font reader
 $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook.h user/zine/bfont.c display/server/amifont.c display/server/amifont.h user/zine/libs/diskfont.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
-	$(CC) $(ZLCF) -c user/zine/libs/diskfont.c -o $(BUILD)/zlibs/diskfont-c.o
-	$(CC) $(ZLCF) -DZFONT_LIB -Iuser/zine -c user/zine/bfont.c -o $(BUILD)/zlibs/diskfont-b.o
-	$(CC) $(ZLCF) -c display/server/amifont.c -o $(BUILD)/zlibs/diskfont-a.o
-	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/diskfont-lc.o
+	$(CC) $(ZLCF) -c user/zine/libs/diskfont.c -o $(BUILD)/zlibs/diskfont-c.o $(DEPTO) $(BUILD)/zlibs/diskfont-c.o.dep
+	$(CC) $(ZLCF) -DZFONT_LIB -Iuser/zine -c user/zine/bfont.c -o $(BUILD)/zlibs/diskfont-b.o $(DEPTO) $(BUILD)/zlibs/diskfont-b.o.dep
+	$(CC) $(ZLCF) -c display/server/amifont.c -o $(BUILD)/zlibs/diskfont-a.o $(DEPTO) $(BUILD)/zlibs/diskfont-a.o.dep
+	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/diskfont-lc.o $(DEPTO) $(BUILD)/zlibs/diskfont-lc.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/diskfont-c.o
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/diskfont-b.o
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/diskfont-a.o
@@ -2198,7 +2203,7 @@ GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggad.c -o $(BUILD)/zinetests/ggad-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggad.c -o $(BUILD)/zinetests/ggad-c.o $(DEPTO) $(BUILD)/zinetests/ggad-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/ggad-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggad-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggad-s.o $(BUILD)/zinetests/ggad-c.o -o $(BUILD)/zinetests/ggad.o
@@ -2206,14 +2211,14 @@ $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/
 # ggfx (14.8) in C, built as ggad is (its start and lcall from ggadc.S)
 $(BUILD)/zinetests/ggfx: tools/tests/zine/ggfx.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggfx.c -o $(BUILD)/zinetests/ggfx-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggfx.c -o $(BUILD)/zinetests/ggfx-c.o $(DEPTO) $(BUILD)/zinetests/ggfx-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/ggfx-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggfx-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggfx-s.o $(BUILD)/zinetests/ggfx-c.o -o $(BUILD)/zinetests/ggfx.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggfx.o $@
 $(BUILD)/zinetests/gasl: tools/tests/zine/gasl.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gasl.c -o $(BUILD)/zinetests/gasl-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gasl.c -o $(BUILD)/zinetests/gasl-c.o $(DEPTO) $(BUILD)/zinetests/gasl-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gasl-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gasl-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gasl-s.o $(BUILD)/zinetests/gasl-c.o -o $(BUILD)/zinetests/gasl.o
@@ -2221,7 +2226,7 @@ $(BUILD)/zinetests/gasl: tools/tests/zine/gasl.c tools/tests/zine/ggadc.S tools/
 # gcon (19.6): console windows, in C, built as gasl is
 $(BUILD)/zinetests/gcon: tools/tests/zine/gcon.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gcon.c -o $(BUILD)/zinetests/gcon-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gcon.c -o $(BUILD)/zinetests/gcon-c.o $(DEPTO) $(BUILD)/zinetests/gcon-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gcon-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gcon-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gcon-s.o $(BUILD)/zinetests/gcon-c.o -o $(BUILD)/zinetests/gcon.o
@@ -2229,7 +2234,7 @@ $(BUILD)/zinetests/gcon: tools/tests/zine/gcon.c tools/tests/zine/ggadc.S tools/
 # gscreen (20.9): custom screens, in C, built as gcon is
 $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gscreen.c -o $(BUILD)/zinetests/gscreen-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gscreen.c -o $(BUILD)/zinetests/gscreen-c.o $(DEPTO) $(BUILD)/zinetests/gscreen-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gscreen-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gscreen-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
@@ -2237,7 +2242,7 @@ $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S 
 # gdbuf (21.1) and gsmore (21.2-21.5): built as gscreen is
 $(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o $(DEPTO) $(BUILD)/zinetests/$*-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/$*-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/$*-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/$*-s.o $(BUILD)/zinetests/$*-c.o -o $(BUILD)/zinetests/$*.o
@@ -2245,7 +2250,7 @@ $(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore: $(BUILD)/zinetests/%: tools/
 # gmui38 (17.10) in C, built as gboopsi is
 $(BUILD)/zinetests/gmui38: tools/tests/zine/gmui38.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gmui38.c -o $(BUILD)/zinetests/gmui38-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gmui38.c -o $(BUILD)/zinetests/gmui38-c.o $(DEPTO) $(BUILD)/zinetests/gmui38-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gmui38-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gmui38-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gmui38-s.o $(BUILD)/zinetests/gmui38-c.o -o $(BUILD)/zinetests/gmui38.o
@@ -2253,7 +2258,7 @@ $(BUILD)/zinetests/gmui38: tools/tests/zine/gmui38.c tools/tests/zine/ggadc.S to
 # gboopsi (16.10) in C, built as ggfx is
 $(BUILD)/zinetests/gboopsi: tools/tests/zine/gboopsi.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gboopsi.c -o $(BUILD)/zinetests/gboopsi-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gboopsi.c -o $(BUILD)/zinetests/gboopsi-c.o $(DEPTO) $(BUILD)/zinetests/gboopsi-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gboopsi-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gboopsi-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gboopsi-s.o $(BUILD)/zinetests/gboopsi-c.o -o $(BUILD)/zinetests/gboopsi.o
@@ -2431,3 +2436,11 @@ clean:
 .SECONDARY:
 .DELETE_ON_ERROR:           # a recipe that fails leaves no half-written target behind for the next make to trust
 .PHONY: all run test check clean packages bundle install-floppies FORCE
+
+# The headers every object was really made from, written by the compiler at the object's last compile (tools/depcc.sh:
+# OBJECT.dep, each header also as a target of its own, so a deleted header is no error). A changed header rebuilds
+# every object that read it, whatever the rules' own header lists say; those lists stay for the first build, when
+# no .dep exists yet and a generated header must be made before its readers.
+# (the empty rule: make must not try to remake these included files by its built-in rules, 4,000 searches a run)
+%.dep: ;
+-include $(shell find $(BUILD) -name '*.dep' 2>/dev/null)
