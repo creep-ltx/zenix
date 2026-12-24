@@ -436,6 +436,10 @@ static struct range *range_of(u32 a)
 /* free a block, merge with free neighbours; returns the merged block */
 static struct mblk *free_blk(struct range *r, struct mblk *b)
 {
+    struct mblk *nx = next_of(r, b);
+    if (nx)
+        check_blk(r, nx);                       /* (D60 6.3: its size, before it is added; K-02: while b still says who
+                                                 * has it, the one who may have written past its end) */
     if (__builtin_expect(aud_valid, 0))
         drv_freed((u32)(b + 1), (u32)b + SZ(b));        /* D60 6.2: a channel playing from it stops first */
     if (__builtin_expect(cbl_on, 0))
@@ -445,9 +449,6 @@ static struct mblk *free_blk(struct range *r, struct mblk *b)
     b->size &= ~1u;
     b->owner = 0;
     *(u32 *)(b + 1) = FREEMARK;                 /* (heal: a free block is told by it) */
-    struct mblk *nx = next_of(r, b);
-    if (nx)
-        check_blk(r, nx);                       /* (D60 6.3: its size, before it is added) */
     if (nx && !USED(nx)) {                      /* merge forward */
         nx->magic = 0;                          /* (heal: no header that is none any more left in free memory) */
         b->size += SZ(nx);

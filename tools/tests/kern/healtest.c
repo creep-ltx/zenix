@@ -4,6 +4,7 @@
  * only (with it the header is not the program's to reach). tools/kern-test.sh part heal.
  *   healtest            the checks ("healtest NAME: PASS/FAIL (...)")
  *   healtest _over      writes 8 bytes past the end of a region, then asks for memory (must be ended: status 139)
+ *   healtest _end       writes 16 bytes past a region's end and ends: found when its memory is freed (named, no panic)
  *   healtest _under     writes 8 bytes below the start of a region, then frees it (139) */
 #include "libz.h"
 
@@ -40,7 +41,9 @@ int main(int argc, char **argv)
             return 77;                          /* (no two in a row: nothing tried) */
         if (!strcmp(argv[1], "_over")) {
             memset(a + 4096, 0xEE, 8);
-            sys_memalloc(64);                   /* (the kernel walks the blocks and finds it) */
+            sys_memalloc(4096);                 /* (no hole below b takes it, or b would lie there: the walk meets b) */
+        } else if (!strcmp(argv[1], "_end")) {
+            memset(a + 4096, 0xEE, 16);         /* (its whole header; found while the memory is freed at the end) */
         } else if (!strcmp(argv[1], "_under")) {
             memset(b - 8, 0xDD, 8);
             sys_memfree(b);
@@ -53,6 +56,8 @@ int main(int argc, char **argv)
     result("past the end", st == 139, "a program that wrote 8 bytes past a region's end: status %d (wanted 139)", st);
     st = run(argv[0], "_under");
     result("below the start", st == 139, "a program that wrote 8 bytes below a region's start: status %d (wanted 139)", st);
+    st = run(argv[0], "_end");
+    result("at its end", st == 0, "a program that wrote 16 bytes past a region's end and ended: status %d (wanted 0)", st);
     st = run(argv[0], "_none");
     void *p = sys_memalloc(100000);
     result("the system goes on", st == 0 && p && sys_memfree(p) == 0, "a program after them runs (%d), memory is given and taken", st);

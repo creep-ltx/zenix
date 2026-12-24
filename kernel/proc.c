@@ -449,7 +449,7 @@ __attribute__((cold, optimize("Os"))) struct proc *proc_owning(u32 data)
 {
     for (int i = 1; i < nproc; i++) {
         struct proc *p = &procs[i];
-        if (p->state == P_FREE || p->state == P_ZOMBIE)
+        if (p->state == P_FREE)         /* (one that ends is a zombie while its memory is freed: found too) */
             continue;
         int j = reg_below(p, data);
         if ((p->span && p->base == data) || (j >= 0 && p->reg[j].base == data))
