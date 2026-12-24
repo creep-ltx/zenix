@@ -228,6 +228,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_end(B);
         } else if (!strcmp(op, "width")) { bk_begin(B, op); bk_colw(B, 0, atoi(a1), atoi(a2)); bk_end(B); }
         else if (!strcmp(op, "all")) all();
+        else if (!strcmp(op, "wksteps")) { printf("%u\n", wk_steps); wk_steps = 0; }
         else if (!strcmp(op, "evals")) { printf("%u %d\n", B->evals, touched); B->evals = 0; touched = 0; }
         else if (!strcmp(op, "recalc")) { bk_recalc_all(B, 0); }
         else if (!strcmp(op, "save")) { u8 *p; int n = bk_pack(B, &p); r = n < 0 ? n : iff_save(a1, p, (unsigned)n); if (r) printf("error %d\n", r); else free(p); }
