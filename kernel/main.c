@@ -198,6 +198,17 @@ void irq5_c(void)
     serial_rx_isr();
 }
 
+void irq_other_c(u32 fv);
+/* level 1: Paula's transmit buffer empty (audit 2026-12-24 DRV-03: the send ring's drain); any other level-1 request
+ * (none is enabled) as before: logged once, its level switched off */
+void irq1_c(u32 fv)
+{
+    if (INTREQR & INTENAR & INTF_TBE)
+        serial_tx_isr();
+    else
+        irq_other_c(fv);
+}
+
 /* Vectors 24-31 without a handler of their own (start.S irq_other_entry): a spurious interrupt (24), a level 1, 4 or
  * 6 request although none of their sources is enabled, or the NMI (31). A Paula level is switched off in INTENA so a
  * stuck source cannot keep interrupting (its INTREQ bits are left alone: the floppy and sound drivers poll them),
@@ -384,6 +395,7 @@ KINIT static void vectors_init(void)
         vector_table[i] = (u32)exc_common;
     for (int i = 24; i <= 31; i++)
         vector_table[i] = (u32)irq_other_entry;     /* spurious, levels 1-7: logged once and returned from */
+    vector_table[25] = (u32)irq1_entry;     /* level 1: serial transmit (DRV-03) */
     vector_table[26] = (u32)irq2_entry;     /* level 2: CIA-A tick */
     vector_table[27] = (u32)irq3_entry;     /* level 3: vertical blank */
     vector_table[29] = (u32)irq5_entry;     /* level 5: serial receive */
@@ -421,7 +433,7 @@ KINIT static void timer_init(void)
     CIAA(CIA_ICR) = 0x89;               /* timer A and the serial port (the keyboard: its byte is taken at once, not
                                          * at the next tick - hand-off item K5) */
     INTREQ = INTF_PORTS;
-    INTENA = INTF_SETCLR | INTF_INTEN | INTF_PORTS | INTF_RBF;
+    INTENA = INTF_SETCLR | INTF_INTEN | INTF_PORTS | INTF_RBF | INTF_TBE;
     CIAA(CIA_CRA) = 0x11;               /* start, continuous */
     kbd_init();                         /* one handshake: the keyboard may still wait for one (K2) */
 }

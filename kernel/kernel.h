@@ -69,6 +69,8 @@ void serial_flush(void);
 int serial_tx_pending(void);
 void serial_tx_drain(void);
 void serial_rx_isr(void);               /* level 5: queues the byte only */
+void serial_tx_isr(void);               /* level 1 (DRV-03): Paula's transmit buffer is empty: the ring's next bytes */
+void irq1_entry(void);
 void serial_work(void);                 /* process context: the queued bytes to the tty, the 0x1d test hook */
 void irq5_c(void);
 /* /dev/ttyS0 (DESIGN D12): one process at a time owns the port; then the console copy, the kernel log's copy and the

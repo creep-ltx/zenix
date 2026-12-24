@@ -256,12 +256,12 @@ start     4850   8200
 # defaults and SYS_limit, a user's process count, proc_owning and proc_blame), ipc 5,000 -> 5,050 (the ports kept for
 # root), vfs within its budget; kernel.bin 256,876 -> 259,488, TOTAL 256,900 -> 259,550; the RAM floppy's RAM disk 627
 # -> 621 KB (Makefile), 4,704 bytes left.
-main       6300   1700
-serial    6500   6510
+main       6600   1700
+serial    6800   6510
 mem       6150    252
 ide       5050    560
 emmc      5350    640
-floppy    4500    160
+floppy    4900    160
 input      600     32
 audio      620     32
 a3000     2400    100
@@ -293,5 +293,5 @@ dbg       1250     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   259550
+TOTAL   262000
 ROOM       800

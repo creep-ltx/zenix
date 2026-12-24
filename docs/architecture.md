@@ -883,7 +883,7 @@ pattern (section 6).
   and a timeout in ticks (-1: none, 0: only look); an item with `POLLPORT` names a port the caller owns (`POLLIN`: a
   message is queued; `POLLPRI`, when asked for: a message sent to it was cancelled since the last `POLLPRI` it
   reported, DESIGN D23, below). It returns how many items are ready, 0 at the timeout, -EINTR when a handler is due (never
-  restarted). ttys are always writable (the tick empties their send rings); `/dev/ttyS0` is writable when 1 KB of its
+  restarted). ttys are always writable; `/dev/ttyS0` is writable when 1 KB of its
   4 KB send ring is free (DESIGN D19 5.3: a truthful `POLLOUT` for netd; the drain that makes the room wakes the
   waiter through kwork); files and `/dev/null`
   never wait; a pipe's read end gives `POLLHUP` when no writer is left, its write end `POLLERR` when no reader is.

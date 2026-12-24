@@ -454,7 +454,10 @@ pointers.
   block allocators of ext2.c. `zwhy` shows no text for -1 (EPERM, 1) for that reason: the caller's own words appear.
 - Input rings between the interrupts and `kwork`: 128 keyboard codes, 1024 serial bytes; a tty queue holds 1024
   bytes of typed input that no program has read yet. Anything dropped is counted on the kernel log.
-- Serial send ring: 4 KB, drained at about 11.5 KB/s (115200 baud). Until the port has received a byte since boot,
+- Serial send ring: 4 KB, drained at about 11.5 KB/s (115200 baud) by Paula's transmit interrupt (level 1, one
+  interrupt a byte or two while it sends: audit 2026-12-24 DRV-03; before, only the idle loop drained it, so a program
+  that kept the CPU all but stopped the sending). FS-UAE's serial port never raises that interrupt: there the idle
+  loop still does it, so this is verified on the PC against a model and must be seen on a real Amiga. Until the port has received a byte since boot,
   console output that does not fit is dropped (counted on the kernel log); after that the console waits for it.
 - Keyboard: 500 ms repeat delay, 33 repeats per second until `/etc/keymap` says otherwise (50-2500 ms, 2-100 a
   second, D70 stage 12); keymaps `sv` (built into the kernel), `us`, `gb`, `de` in `/usr/share/keymaps`, any other in
