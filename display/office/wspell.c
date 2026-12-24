@@ -163,20 +163,20 @@ static unsigned lookup(struct spell *s, const u8 *w, unsigned n)
     }
     unsigned len;
     const u8 *p = block(s, lo, &len), *e;
-    u8 cur[256];
-    unsigned cn = 0;
+    unsigned m = 0;                     /* the bytes the word before shares with w (it stands before w in the order) */
     if (!p) return 0;
     for (e = p + len; p + 2 <= e; ) {
-        unsigned pre = p[0], suf = p[1];
-        if (pre > cn || pre + suf > 255 || p + 2 + suf + 1 > e) return 0;
-        memcpy(cur + pre, p + 2, suf);
-        cn = pre + suf;
+        unsigned pre = p[0], suf = p[1], k = 0;
+        const u8 *b = p + 2;
+        if (p + 2 + suf + 1 > e) return 0;
         p += 2 + suf;
         unsigned set = *p++;
         if (set == 255) { if (p + 2 > e) return 0; set = g16(p); p += 2; }
-        int c = cmp(cur, cn, w, n);
-        if (!c) return set < s->nset ? set + 1 : 1;
-        if (c > 0) return 0;
+        if (pre > m) continue;          /* (it differs from w where the word before did: no byte of it is looked at) */
+        while (k < suf && pre + k < n && b[k] == w[pre + k]) k++;
+        m = pre + k;
+        if (k == suf && m == n) return set < s->nset ? set + 1 : 1;
+        if (k < suf && (m == n || b[k] > w[m])) return 0;       /* past where w would stand */
     }
     return 0;
 }
@@ -449,8 +449,8 @@ static int sp_suggest(struct spell *s, const char *word, int len, char out[][SPE
             memcpy(c, w, n); memcpy(c + i, w + i + k, k2); memcpy(c + i + k2, w + i, k);
             offer(&g, c, n);
         }
-        /* a letter too many */
-        for (unsigned i = 0; i < n; i += k) { u8get(w + i, n - i, &k); memcpy(c, w, i); memcpy(c + i, w + i + k, n - i - k); offer(&g, c, n - k); }
+        /* a letter too many: from the word's end (a word's first letter is seldom the wrong one) */
+        for (unsigned i = n; i > 0; ) { i--; while (i > 0 && (w[i] & 0xC0) == 0x80) i--; u8get(w + i, n - i, &k); memcpy(c, w, i); memcpy(c + i, w + i + k, n - i - k); offer(&g, c, n - k); }
         /* a letter that should stand twice */
         for (unsigned i = 0; i < n; i += k) { u8get(w + i, n - i, &k); memcpy(c, w, i + k); memcpy(c + i + k, w + i, n - i); offer(&g, c, n + k); }
         /* a letter missing, then a wrong letter: the dictionary's letters, the most usual first */

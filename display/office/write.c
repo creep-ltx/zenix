@@ -308,6 +308,9 @@ static int total_h(void)
     if (D->paged < D->np && D->paged > 0) n = (int)((long long)n * D->np / D->paged) + 1;      /* (a guess until all are found) */
     return GAP + n * (PH + GAP);
 }
+struct place { int page, x, y, h, line; };       /* x, y: pixels on the paper's page */
+/* the cursor's place is asked for several times a key: worked out once until something changes */
+static struct { struct wpos a; int after, ok; unsigned edits; struct place pl; } cplace;
 static void zoom_set(void)
 {
     int w = vieww() - 2 * GAP, textw = D->su.pw - D->su.ml - D->su.mr, ox = ZX, oy = ZY;
@@ -323,11 +326,13 @@ static void zoom_set(void)
     PH = ty(D->su.ph);
     GAP = zt_th.unit * 3;
     hscroll = 0;
+    cplace.ok = 0;
     if (ZX != ox || ZY != oy || !csf) { sf_drop(); wv_obj_forget(); }
     else { free(csf); csf = 0; ncsf = 0; }         /* (the styles may be others: asked again; the server's fonts stay) */
 }
 /* no memory to lay out more: said once; what is laid out is shown, and typed in */
 static int lay_failed;
+static unsigned doc_t;                  /* (-v) when the document came */
 static void short_of_memory(void)
 {
     if (lay_failed) return;
@@ -340,7 +345,6 @@ static void pages_to(int page)
     while (D->paged < D->np && D->npg <= page + 1)
         if (wl_paginate(&L, D->paged, 6) < 0) { short_of_memory(); break; }
 }
-struct place { int page, x, y, h, line; };       /* x, y: pixels on the paper's page */
 static void place_of(struct wpos a, int after, struct place *pl)
 {
     struct wpara *p = D->p[a.p];
@@ -524,10 +528,18 @@ static void draw_hf(int page, int px, int py)
         text_out(k, cs, x, y, ink_c, t, n);
     }
 }
+static void caret_place(struct place *pl)
+{
+    if (!cplace.ok || wd_cmp(cplace.a, cur) || cplace.after != cur_after || cplace.edits != D->edits) {
+        place_of(cur, cur_after, &cplace.pl);
+        cplace.a = cur; cplace.after = cur_after; cplace.edits = D->edits; cplace.ok = 1;
+    }
+    *pl = cplace.pl;
+}
 static void caret_rect(int *x, int *y, int *w, int *h)
 {
     struct place pl;
-    place_of(cur, cur_after, &pl);
+    caret_place(&pl);
     *x = paper_x() + pl.x - 1;
     *y = win_y(pl.page, pl.y);
     *w = zt_rgb && zt_th.q > 2 ? 3 : 2;
@@ -650,7 +662,7 @@ static void resized(void)
 static void show_cursor(void)
 {
     struct place pl;
-    place_of(cur, cur_after, &pl);
+    caret_place(&pl);
     int y = page_top(pl.page) + pl.y, top = view->top, m = zt_th.unit * 2;
     total_set();
     if (y - m < top) top = y - m;
@@ -722,6 +734,7 @@ void wv_damage_para(int para) { for (int k = 0; k < D->p[para]->nl; k++) damage_
 /* ---- a change shown: only the lines that differ when the paragraph is as high as before ---- */
 #define KEEP 48
 static struct { int p, nl, h, paged, eo; struct wline ln[KEEP]; u16 pf; } was;
+static struct { int ok, x, y0, y1; } cov;        /* what the last after_edit asked to be drawn of the line typed in: from x to its end */
 static void before_edit(int para, int o)
 {
     struct wpara *p = D->p[para];
@@ -736,6 +749,8 @@ static void after_edit(int para, int delta)
 {
     struct wpara *p = D->p[para];
     words_n = -1;
+    cov.ok = 0;
+    cplace.ok = 0;
     if (D->changed_from < 0) { wv_relayout(); return; }
     D->changed_from = D->np;
     if (was.p != para || p->pf != was.pf) { total_set(); damage_from(para, 0); return; }
@@ -765,12 +780,14 @@ static void after_edit(int para, int delta)
             wl_where(&L, para, i, &pg, &y);
             int x = paper_x() + tx(D->su.ml) + mx(wl_x(&L, p, i, from)) - 3, y0 = ty(D->su.mt + y), y1 = ty(D->su.mt + y + b->h);
             damage_rect(x, win_y(pg, y0), view->x + vieww() - x, y1 - y0 + 1);
+            cov.ok = 1; cov.x = x; cov.y0 = win_y(pg, y0); cov.y1 = cov.y0 + y1 - y0 + 1;
         } else damage_line(para, i);
     }
 }
 void wv_relayout(void)                  /* everything measured and found again (the paper, a style, the zoom) */
 {
     lay_failed = 0;
+    cplace.ok = 0;
     wl_reset(&L);
     D->changed_from = D->np;
     zoom_set();
@@ -790,6 +807,7 @@ static void after_change(int first)
 {
     words_n = -1;
     lay_failed = 0;
+    cplace.ok = 0;
     if (D->changed_from < 0) { wv_relayout(); return; }
     D->changed_from = D->np;
     if (cur.p >= D->np) cur = wd_end(D);
@@ -846,15 +864,19 @@ static void type_text(const char *t, int n)
     else if (!(D->undo && last_key && sys_ticks() - last_key < 300)) wd_begin(D);       /* (letters typed in a row are one step; a pause ends it) */
     if (t[0] == ' ') wd_begin(D);
     before_edit(cur.p, cur.o);
-    caret_damage();
+    int ox, oy, ow, oh, otop = view->top;
+    caret_rect(&ox, &oy, &ow, &oh);
     if (fail(wd_type(D, cur, t, n, cs, &cur))) return;
     anc = cur;
     cur_after = 0;
     pend = cs;
     after_edit(cur.p, n);
     if (wv_spell_on) wv_spell_typed(cur.p, cur.o - n, n);
+    /* the old and the new cursor: drawn with the line when they lie in what is drawn of it anyway */
+    if (!(cov.ok && oy >= cov.y0 && oy + oh <= cov.y1 && ox >= cov.x)) damage_rect(ox - 1, oy, ow + 2, oh);
     show_cursor();
-    caret_damage();
+    caret_rect(&ox, &oy, &ow, &oh);
+    if (!(cov.ok && view->top == otop && oy >= cov.y0 && oy + oh <= cov.y1 && ox >= cov.x)) damage_rect(ox - 1, oy, ow + 2, oh);
     status_due = 1;
     pend = -1;
 }
@@ -1148,6 +1170,7 @@ static void newdoc(struct wdoc *d, const char *p, struct wpos at)
     left_out[0] = 0;
     wd_forget(D);
     D->saved = D->edits;
+    doc_t = sys_hrtime();
     wv_relayout();
     wv_spell_newdoc();
     moved();
@@ -1941,7 +1964,7 @@ static void status(void)
     static char t[200];
     struct place pl;
     status_due = 0;
-    place_of(cur, cur_after, &pl);
+    caret_place(&pl);
     const struct wcs *c = &D->cs[cs_now()];
     const struct wpara *p = D->p[cur.p];
     char pages[24] = "", words[32] = "";
@@ -2036,7 +2059,7 @@ int main(int argc, char **argv)
         resized();
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
-        if (zt_step(more_pages || (words_n < 0 && sys_ticks() - words_at > 60) ? (more_pages ? 0 : 30) : 50) < 0) break;
+        if (zt_step(more_pages ? 0 : 50) < 0) break;
         if (asking && win->focus != ask_f) answered();
         if (key_at && wv_verbose) {
             dpy_flush();
@@ -2048,9 +2071,9 @@ int main(int argc, char **argv)
             unsigned s0 = sys_hrtime();
             while (D->paged < D->np && sys_hrtime() - s0 < 14180u)
                 if (wl_paginate(&L, D->paged, 4) < 0) { short_of_memory(); break; }
-            if (D->paged >= D->np) { total_set(); status_due = 1; say("pages %d", D->npg); }
+            if (D->paged >= D->np) { total_set(); status_due = 1; say("pages %d", D->npg); say("all pages found %u ms after the document was there", (sys_hrtime() - doc_t) / 709u); }
         } else if (wv_spell_on && sys_ticks() - words_at > 35 && (wv_spell_idle(), 0)) {
-        } else if (words_n < 0 && sys_ticks() - words_at > 60) {
+        } else if (words_n < 0 && sys_ticks() - words_at > 60 && D->np <= 400) {   /* (a long document's words are counted when asked: Alt+W) */
             int ch;
             struct wpos z = { 0, 0 };
             wd_words(D, z, wd_end(D), &words_n, &ch);

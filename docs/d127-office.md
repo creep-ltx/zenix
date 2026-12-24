@@ -936,7 +936,45 @@ reading (`WL_*`, wfile.h) and said in words when the file opens, again as a ques
 after. LibreOffice 26.8 reads both kinds as Write wrote them and gives back the same document through the other kind
 (but a twip or two of rounding). Never opened in Word itself.
 
-### 18.5 Tests
+### 18.5 Sizes and speed
+
+| | Bytes |
+|---|---|
+| `zenith-write` on disk; in memory with its data | 127,700; 134,900 (budget 130-160 KB; 200 KB) |
+| the PDF part `wpdf`, loaded while a PDF is written | 27,212 on disk, 26,056 in memory |
+| the files part `wfiles`, loaded while a `.docx` or `.odt` is read or written | 87,364 on disk, 90,480 in memory |
+| the spelling part, loaded while spelling is on | 9,704 on disk, 8,848 in memory; with a dictionary open 19 KB more (English), 97 KB (Swedish) |
+| the dictionaries (packages of their own) | Swedish 2,092,806, English 317,576 on disk |
+| libzt.1, the kernel, the servers | unchanged: nothing of Write is in them |
+| Sheet's PDF part | 28,184 (was 27,828): the writer's page now names its pictures |
+| a document in memory | its text, 4 bytes a run, 44 bytes and three pieces of memory a paragraph, 16 bytes a line laid out |
+
+Speed, *measured* in FS-UAE's cycle-exact 68EC020 at 14 MHz with 8 MB (the A1200; an emulator's figures, taken on a PC
+that was busy with other work; 14.5 says how a 68030 at 50 MHz compares: about 3.65 times as fast). No 68030 run was made.
+
+| | 68EC020, 14 MHz | Target (8), on the 68030/50 |
+|---|---|---|
+| start to the empty window | 4.2 s, of it Go's widths read 0.19 s | the kit's start + 0.3 s |
+| a letter typed, to the screen (median; the fastest) | 70-75 ms; 50 ms: before the last round of work on it (below), not measured after | 20 ms: 70 ms is 19 ms there, so on the edge |
+| ... of it the document and its lines; the drawing | 10-30 ms (a long paragraph the more); 4-24 ms in three calls | |
+| 99 pages (872 paragraphs, 343 KB) opened: read and the first page laid out; the window shown | 2.5-3.9 s; 8.8-10.5 s after the program's start | first page within 1 s of choosing: about met at 50 MHz |
+| ... all its pages found, while the program waits | found (99); not timed in that run | 3 s |
+| ... saved | 61 s: the disk (ext2 writes 14 KB a second there, 15.2) | |
+| ... as a PDF | 278 s, 2.8 s a page | 50 pages in 10 s: missed many times over |
+| a `.docx` of 17 paragraphs with a picture and a table opened; saved; saved as `.odt` | 2.9 s; 7.3 s; 5.6 s | |
+| a dictionary opened: English, Swedish | 0.08 s, 0.29 s | |
+| suggestions for a wrong word: English, Swedish | 4.0 s, 11.7 s (before look-ups were made faster, below) | |
+| a document's first showing with sizes of a font never used before | 13-28 s once: the display server draws each new size and keeps it on the disk | |
+
+After that run a key's work was cut (not measured again, the PC being too busy for more emulator runs): the line
+walker takes plain letters without a call (a profile on the PC: 3.0 million calls of the UTF-8 reader for 8,300 keys
+became 0.87 million), the cursor's place is worked out once a key instead of three or four times, the old and new
+cursor are drawn with the line's changed part instead of in rectangles of their own, and a dictionary block is
+searched without copying its words. **Named for the next look at speed:** the PDF (a text order a word, each made
+by `snprintf`; a line's words of one look could go as one order with their gaps), a long document's save (the disk),
+suggestions in Swedish.
+
+### 18.6 Tests
 
 `tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 87 checks: 300 runs of 500 random changes beside a
 model of a byte and its style, everything undone and redone; lines against a second breaker written in Python that

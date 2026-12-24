@@ -282,6 +282,8 @@ int wl_seg(struct wwalk *w, struct wseg *s)
     } else {
         int n = 0, x = 0;
         while (o + n < lim) {
+            unsigned c = (u8)p->t[o + n];
+            if (c > 0x20 && c < 0x7F) { x += m->adv[c - 0x20]; n++; k = 1; continue; }       /* (the plain letters: most of a text) */
             cp = wd_utf8(p->t + o + n, lim - o - n, &k);
             if (cp == ' ' || cp == '\t' || cp == WD_BREAK || cp == WD_OBJ) break;
             x += wl_adv(m, cp);
@@ -305,7 +307,7 @@ int wl_x(struct wlay *l, const struct wpara *p, int line, int o)
         if (s.kind == 0) {
             const struct wmetric *m = wl_metric(l, s.cs);
             int x = s.x, k;
-            for (int i = s.o; i < o && m; i += k) x += wl_adv(m, wd_utf8(p->t + i, s.o + s.n - i, &k));
+            for (int i = s.o; i < o && m; i += k) { unsigned c = (u8)p->t[i]; if (c > 0x20 && c < 0x7F) { x += m->adv[c - 0x20]; k = 1; } else x += wl_adv(m, wd_utf8(p->t + i, s.o + s.n - i, &k)); }
             return x;
         }
         return s.x + (s.kind == 3 && s.n ? s.w * (o - s.o) / s.n : 0);

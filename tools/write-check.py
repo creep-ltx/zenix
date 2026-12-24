@@ -253,9 +253,9 @@ def run_check(out, serial, parts):
     has = lambda x: any(x in y for y in say)
     if "rtg" in parts:
         t = ask(out, "typed.zwrite", "text\ndump")
-        check(t[:6] == ["A letter", "Dear all, this is typed in Write. Bold words and plain ones again.", "one", "two", "three", ""], "rtg: a letter typed and saved: %s" % t[:6])
+        check(t[:6] == ["A letter", "Dear all, this is typed in Write. Bold words and plain ones again.", "one", "two", "three", "The end."], "rtg: a letter typed and saved; Return in an empty list item ends the list: %s" % t[:6])
         d = [x for x in t if "|" in x]
-        check(len(d) > 6 and d[0].startswith("Heading 1|") and "[Go 22 1 0 0]Bold words[Go 22 0 0 0] and plain" in d[1] and all(" l1.0 " in x for x in d[2:5]) and "[Go 22 2 0 0]end." in d[6],
+        check(len(d) >= 6 and d[0].startswith("Heading 1|") and "[Go 22 1 0 0]Bold words[Go 22 0 0 0] and plain" in d[1] and all(" l1.0 " in x for x in d[2:5]) and " l0.0 " in d[5] and "[Go 22 2 0 0]end." in d[5],
               "rtg: its heading, bold words, list and italic end are in the file: %s" % [x[:60] for x in d[:7]])
         check(has("bar Saved typed.zwrite") and has("bar typed.pdf: 1 page"), "rtg: saved through the chooser, and as a PDF")
         pdf = out + "/typed.pdf"
@@ -265,7 +265,7 @@ def run_check(out, serial, parts):
         else:
             check(False, "rtg: typed.pdf is not there")
         t = ask(out, "letter.zwrite", "text")
-        check(len(t) > 20 and "Dear everybody" in t[2] and "XYZ" in "".join(t) and "red house" in "".join(t), "rtg: a word chosen and typed over, a click and typing, a word found and typed over: %s" % t[2][:50])
+        check(len(t) >= 19 and "Dear everybody" in t[2] and "XYZ" in "".join(t) and "red house" in "".join(t), "rtg: a word chosen and typed over, a click and typing, a word found and typed over: %s" % t[2][:50])
         check("\n".join(t).count("Midsummer at the lake") == 2, "rtg: everything copied and pasted at the end: %s" % [x[:24] for x in t if x.startswith("Mid")])
         check(has("bar Saved notes.md") or has("bar Saved as Markdown"), "rtg: a Markdown file opened, changed, saved")
         try:
