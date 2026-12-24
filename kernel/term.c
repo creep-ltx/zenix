@@ -194,7 +194,7 @@ int con_ready(int w)
         return 1;
     if (!(told & (1u << w))) {
         told |= (u16)(1u << w);
-        kprintf("console %d: no memory for it (%u bytes): not opened\n", w, grid_bytes(trows, COLS) + (u32)sizeof(struct term));
+        kprintf("console %d: no memory for it\n", w);
     }
     return 0;
 }

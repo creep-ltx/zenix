@@ -251,9 +251,9 @@ KCOLD static int heal(const struct range *r, struct mblk *b)
     int back = b->magic != MAGIC || (p ? b->owner != (u32)p->pid :
                                          b->owner != 0 && (b->owner >= 0x80000000u || !proc_by_pid((int)b->owner)));
     if (q)
-        kprintf("mem: the block before it (%p) is pid %d's (%s)\n", (u32)(pv + 1), q->pid, q->name);
+        kprintf("mem: before it: pid %d (%s)\n", q->pid, q->name);
     if (p)
-        kprintf("mem: the block itself is pid %d's (%s)\n", p->pid, p->name);
+        kprintf("mem: its owner: pid %d (%s)\n", p->pid, p->name);
     if (!n || (!p && back))
         return 0;
     int kq = pv && USED(pv) && !q;              /* the block before is the kernel's (or a segment's): never blamed */
@@ -267,7 +267,7 @@ KCOLD static int heal(const struct range *r, struct mblk *b)
     if (p)
         b->owner = (u32)p->pid;
     b->magic = MAGIC;
-    kprintf("mem: the block header at %p is rebuilt (%u bytes, %s)\n", (u32)b, n, USED(b) ? "in use" : "free");
+    kprintf("mem: header %p is rebuilt (%u bytes, %s)\n", (u32)b, n, USED(b) ? "in use" : "free");
     return 1;
 }
 

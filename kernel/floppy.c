@@ -502,7 +502,7 @@ void fd_exit(const struct proc *p)
     for (int d = 0; d < 4; d++)
         drv[d].cyl = -1;
     busy = 0;
-    kprintf("floppy: pid %d ended inside a disk operation: stopped\n", p->pid);
+    kprintf("floppy: its user ended: stopped\n");
 }
 
 /* from the 100 Hz tick: motors off after the idle time */

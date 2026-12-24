@@ -97,7 +97,7 @@ KCOLD void rtc_check(void)
     rtc_pending = 0;
     if (nib(0) != rtc_s0 && nib(0) <= 9)
         return;
-    kprintf("clock: the battery clock's seconds do not move: no clock; the time it gave is taken back\n");
+    kprintf("clock: the battery clock stands still: not used\n");
     rtc_kind = 0;
     rtc_ok = 0;
     u16 sv = irq_save();

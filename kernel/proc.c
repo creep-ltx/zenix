@@ -255,7 +255,7 @@ static u32 ks_used(const struct proc *p)        /* bytes, to a step; KS_TOP: no 
     return KS_TOP;
 }
 
-static void ks_report(const struct proc *p)     /* its stack is about to be freed */
+__attribute__((noinline, cold, optimize("Os"))) static void ks_report(const struct proc *p)      /* its stack is about to be freed */
 {
     u32 n = ks_used(p);
     if (n > ks_peak) {
@@ -359,7 +359,6 @@ __attribute__((cold, optimize("Os"))) long lim_call(u32 which, u32 v)
             mem_keep = v << 10;
         else
             lim_uprocs = (u16)v;
-        kprintf("limits: %u KB of memory kept for root, at most %u processes a user\n", mem_keep >> 10, lim_uprocs);
     }
     return which == LIM_RESERVE ? (long)(mem_keep >> 10) : lim_uprocs;
 }
@@ -399,7 +398,7 @@ int reg_below(const struct proc *p, u32 a)      /* the last entry starting at or
     return lo - 1;
 }
 
-int reg_at(const struct proc *p, u32 a)
+__attribute__((noinline)) int reg_at(const struct proc *p, u32 a)        /* (one copy: every pointer check would inline it) */
 {
     int i = reg_below(p, a);
     return i >= 0 && a - p->reg[i].base <= p->reg[i].size ? i : -1;
@@ -948,8 +947,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
             mine++;
     /* K-04: the last KEEP_PROCS slots are root's, and one user has at most lim_uprocs processes */
     if (p && parent && parent->uid && (nfree <= KEEP_PROCS || mine >= lim_uprocs)) {
-        lim_say(parent, nfree <= KEEP_PROCS ? "the last process slots are kept for root" :
-                                              "as many processes as one user may have");
+        lim_say(parent, nfree <= KEEP_PROCS ? "the last slots are root's" : "its processes' limit");
         p = 0;
     }
     if (!p) {
@@ -1489,6 +1487,8 @@ void proc_handover(int pid)
  * the kernel stack if no pass has freed it yet) */
 static void proc_free(struct proc *c)
 {
+    if (c->kstk)
+        ks_report(c);                   /* (K-07: its kernel stack goes below, not yet freed by a pass) */
     mem_free_owner((u32)c->pid);
     mem_free_owner(REAP_OWNER(c->pid));
     c->state = P_FREE;
@@ -1888,7 +1888,7 @@ __attribute__((cold, optimize("Os"))) void proc_dump(int self)
         if (p->pid)
             kd_stack(p, p == current ? sp : (u32)p->ksp);
     }
-    kprintf("kdump: end (the deepest kernel stack of an ended process so far: %u of %u bytes)\n", ks_peak, KSTACK);
+    kprintf("kdump: end (deepest ended kstack %u)\n", ks_peak);
 }
 
 /* the tick (sched_tick): one process in kernel code at 1000 ticks in a row, no switch between, no idle */

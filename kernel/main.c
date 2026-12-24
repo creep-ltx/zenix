@@ -259,8 +259,7 @@ static void irq_other_report(void)
     static u8 told, storm_told;
     if (irq2_storm && !storm_told) {
         storm_told = 1;
-        kprintf("irq: level 2 is held by a device without a handler (a Zorro board AmigaOS left running?): looked at "
-                "once a frame, the clock runs slow\n");
+        kprintf("irq: level 2 is held by a device nobody handles: looked at once a frame, the clock runs slow\n");
     } else if (!irq2_storm && storm_told) {
         storm_told = 0;
         kprintf("irq: level 2 is quiet again\n");
