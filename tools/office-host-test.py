@@ -598,6 +598,7 @@ def part_other():
     f = T + "/bad.ods"
     says({"mimetype": "x", "content.xml": body % rows((1048576, 16384))}, "not enough memory", "17 thousand million cells in one line")
     says({"mimetype": "x", "content.xml": body % ('<table:table-row table:number-rows-repeated="1000000"/>' * 5000 + rows((2, 2)))}, "read 0", "rows far below the last one")
+    says({"mimetype": "x", "content.xml": (body % rows((1, 1))).replace("<table:table ", '<table:table-column table:default-cell-style-name="x"/><table:table-row/><table:table ')}, "read 0", "a column before the first sheet")
     # the directory says a size that is not the data's
     good = {"xlsx": T + "/x.xlsx", "ods": T + "/x.ods"}
     for k, g in good.items():

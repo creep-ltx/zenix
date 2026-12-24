@@ -726,7 +726,7 @@ int xlsx_write(struct filejob *j)
         zo_esc(o, b->sh[i]->name, (int)strlen(b->sh[i]->name), 0);
         zo_f(o, "\" sheetId=\"%d\" r:id=\"rId%d\"/>", i + 1, i + 1);
     }
-    zo_s(o, "</sheets><calcPr calcId=\"0\" fullCalcOnLoad=\"1\"/></workbook>");
+    zo_s(o, "</sheets><calcPr fullCalcOnLoad=\"1\"/></workbook>");
     zo_end(o);
     zo_begin(o, "xl/_rels/workbook.xml.rels", 0);
     zo_s(o, XMLHEAD "<Relationships " NS "package/2006/relationships\">");

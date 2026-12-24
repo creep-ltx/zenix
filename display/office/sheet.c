@@ -682,6 +682,7 @@ static int save_to(const char *p)
     if (n >= 0) free(d);
     if (r) { info(ZTI_ERROR, 0, "%s was not saved: %s", base_of(p), why(r)); return 0; }
     if (p != path) snprintf(path, sizeof path, "%s", p);
+    left_out[0] = 0;                    /* (another file: the one it came from is as it was) */
     B->saved = B->edits;
     show_title();
     if (csv) info(ZTI_WARN, 800, "Saved as CSV: this sheet's values, without formulas and looks");

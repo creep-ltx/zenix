@@ -529,6 +529,7 @@ static void ct_open(struct xml *x, const char *el)
         X->c = X->nat = 0;
         if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(is(v, "filter") ? L_FILTER : L_HIDDEN);
     } else if (el_is("table:table-column")) {
+        if (!X->tab) return;            /* (outside every sheet) */
         const struct look *l = look_of(xa(x, "table:style-name"), 'w');
         int n = rep(x, "table:number-columns-repeated");
         if (l && l->width && l->width != BK_COLW && (n <= 200 || X->ncols + n < FX_COLS - 2000))
