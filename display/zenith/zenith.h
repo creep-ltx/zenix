@@ -101,6 +101,8 @@ void cal_keyboard(void);                /* panel.c: the desktop key "calendar": 
 void desk_open(void);
 void desk_drop(int handle);             /* D70 stage 9: files dropped on the desktop: opened (zenith-files -o) */
 void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
+int desk_art(void);                     /* the theme's art over the wallpaper: 0 on a machine short of memory */
+int desk_resized(void);                 /* a new screen size: 1 when the theme must be published again for it */
 void desk_draw(int x, int y, int w, int h);
 int desk_busy(void);                    /* D70 stage 12: the user's wallpaper picture is being decoded */
 void desk_icons(void);                  /* D122: the iconified windows' icons changed: their column drawn again */

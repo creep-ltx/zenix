@@ -368,6 +368,7 @@ static void frame_click(const struct dpyev *e)
     default: focus_win(e->win); break;
     }
 }
+static int publish(const char *name);
 static int wm_event(struct dpyev *e)
 {
     if (verbose > 1 && e->type != EV_EXPOSE && e->type != EV_MOTION)
@@ -447,8 +448,12 @@ static int wm_event(struct dpyev *e)
         return 1;
     case EV_SCREEN:                     /* a new mode (the screen's size): the panel and the wallpaper follow; the kit
                                          * reads the theme again on DPYS_THEME/DPYS_FONT (theme_hook below) */
-        if (!(e->code & (DPYS_THEME | DPYS_FONT)))
-            screen_changed();
+        if (!(e->code & (DPYS_THEME | DPYS_FONT))) {
+            if (desk_resized())
+                publish(zt_th.name);    /* (the wallpaper's pictures were given back: read again, then theme_hook) */
+            else
+                screen_changed();
+        }
         return 0;
     }
     if ((int)e->win == desk_id && desk_id > 0) {
@@ -510,6 +515,8 @@ static int publish(const char *name)
 {
     struct zt_theme t;
     int r = zt_theme_read(&t, name, 0);
+    if (r >= 0 && !desk_art())
+        t.wallart[0] = 0;               /* (short of memory: the art is not read at all, desk.c) */
     if (r >= 0)
         r = zt_theme_publish(&t);
     if (r < 0)

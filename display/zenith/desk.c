@@ -145,6 +145,26 @@ void desk_step(void)
 }
 static unsigned *gcol;                  /* the gradient's rows (the art's background) */
 
+/* (audit 2026-12-24, desktop-14; docs/d70-zenith.md 12: "the wallpaper is a solid colour or a pattern below 24 MB")
+ * The theme's art, a picture laid over the wallpaper's bottom (Daylight's: 344 KB in the server and as much read by
+ * the publisher), is left out on a machine short of memory: one with less than 14 MB of fast RAM free as the session
+ * starts (a machine of 16 MB with a card; one of 24 MB has about 18 free then). The gradient (one column of pixels)
+ * or the theme's tile stays; a picture the user chose in Settings is the user's choice. */
+static int wall_gone;                   /* the publisher's tile and art were given back (desk_theme) */
+int desk_art(void)
+{
+    static int art = -1;
+    if (art < 0) {
+        u32 mi[4] = { 0, 0, 0, 0 };
+        sys_meminfo(mi);
+        art = mi[1] >= (14u << 20);
+        if (!art)
+            dprintf(1, "zenith: %u KB of fast RAM free: the wallpaper without the theme's picture\n", mi[1] >> 10);
+    }
+    return art;
+}
+/* the screen has a new size: 1 when the theme must be published again for the wallpaper's pictures */
+int desk_resized(void) { return wall_gone && (zt_th.wallkind == 2 || (zt_th.wallart[0] && desk_art())); }
 static void wall_free(void)
 {
     if (grad_id > 0)
@@ -266,10 +286,19 @@ void desk_theme(void)
         if (tile_id <= 0 || tile_w <= 0 || tile_h <= 0)
             tile_id = 0;
     }
-    if (zt_th.wallart[0])
+    if (zt_th.wallart[0] && desk_art())
         art_make();
     free(gcol);                         /* (only the art's background) */
     gcol = 0;
+    /* (audit 2026-12-24, desktop-14) the theme's tile and art as the publisher read them are in the server now: their
+     * source (Daylight's art: 344 KB of the session's heap for as long as it ran) is given back; a new screen size
+     * publishes the theme again to have them (desk_resized) */
+    for (int k = 0; k < 2; k++) {
+        if (zt_wall_px[k])
+            wall_gone = 1;
+        free(zt_wall_px[k]);
+        zt_wall_px[k] = 0;
+    }
 }
 static void desk_wall(int x, int y, int w, int h)     /* the wallpaper's part x, y, w, h */
 {

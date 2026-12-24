@@ -509,7 +509,13 @@ At 1024 x 768, Zenith session, three programs open (estimates; stage 2-9 measure
 **Minimum: a 68030 (or better) with 16 MB of fast RAM and a graphics card with a Zenix driver at 15/16/24/32 bits
 (or a D43 hand-over card), at 800 x 600 or 1024 x 768.** Recommended: a 68040/060 with 32 MB. The PiStorm (its
 VideoCore, 16 or 32 bits) meets both; its speed figures are Emu68's and not those of a 68k (CLAUDE.md). The wallpaper
-is a solid colour or a pattern below 24 MB (a setting's default).
+is a solid colour or a pattern below 24 MB. (As built, 2026-12-24: the session never made a screen-sized picture of
+the theme's wallpaper: a gradient is one column of pixels stretched, a tile one small picture. What costs memory is
+the theme's art over the wallpaper's bottom (Daylight's: 344 KB in the server), and that is left out, and never
+read, when less than 14 MB of fast RAM are free as the session starts: a 16 MB machine; one of 24 MB has about 18 MB
+free then. The source pixels the publisher read are given back once the server has the pictures, 344 KB of the
+session's heap, and read again when the screen's size changes. A picture the user chooses in Settings is as large
+as the screen on any machine: the user's choice. Nothing checks the 16 MB minimum: the session starts on less.)
 
 ## 13. Packages and sizes
 
