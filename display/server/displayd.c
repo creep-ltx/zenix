@@ -1011,8 +1011,8 @@ static int mode_alloc(struct bm *b, int m, int depth)
 }
 
 /* ---- D43: a graphics card's screen (docs/d43-rtg.md 3-5): the one zenixboot RTG took over from AmigaOS ---- */
-static struct hwfb *test_card;          /* a test's pretend card's record: cleared when we end (the card is ours) */
 #ifndef NO_RTG
+static struct hwfb *test_card;          /* a test's pretend card's record: cleared when we end (the card is ours) */
 static u32 hvs_reg, hvs_on, hvs_off;    /* the Pi's SCALER_DISPLIST1 and its two values (HWFB_HVS), 0: none */
 static void hvs_show(int on)            /* the HDMI shows the card's picture (1) or the chipset's (0) */
 {
@@ -3953,10 +3953,12 @@ int main(int argc, char **argv)
     }
     blit_idle();
     hvs_show(0);
+#ifndef NO_RTG                          /* (the demo floppy's server has no card, and no test_record: it did not build) */
     if (test_card) {
         test_card->magic = 0;           /* its memory goes with us: no later server may take it */
         test_record(test_card);         /* (the kernel's record too) */
     }
+#endif
     if (gfd >= 0)
         sys_close(gfd);                 /* the console is text again */
     return 0;
