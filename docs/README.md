@@ -11,6 +11,7 @@
 | [claims.md](claims.md) | The numbers in use or reserved: system calls, message types, ports, error numbers; claim one here before using it. |
 | [frozen-interfaces.md](frozen-interfaces.md) | What never changes meaning (system calls, structs, messages, file and config formats): read before changing an interface. |
 | [limits.md](limits.md) | What is missing, what is unmeasured, the hard numbers (limits), and the honest no-MMU limit. |
+| [budgets.md](budgets.md) | Every size budget in the tree (the kernel and its 38 parts, the C library's table, mail, irc, the calendar programs, the allocator's peaks, the floppies): measured, ceiling, room, and each one's history of raises; where the kernel's 49 KB since 2026-11-14 went and what could be given back; the proposal of a measured size that moves freely and a ceiling only the partner raises. |
 | [commands.md](commands.md) | The command index (every program, with a link to its manual page in `man/`, the pages `man` shows). |
 | [vs-amigaos.md](vs-amigaos.md) | Zenix next to AmigaOS: what is the same, what is different, what Zenix gives up and gains. |
 | [vs-unix-linux.md](vs-unix-linux.md) | Zenix next to Unix and Linux (and no-MMU Linux, Fuzix, Minix 3, QNX): where it behaves like a Unix and where it cannot. |
@@ -116,7 +117,7 @@
 | [network-serial.md](network-serial.md) | How to connect an Amiga (the stock A1200 too) to a Linux PC with a null-modem cable: SLIP, `zenix-slirp` on the PC, `/etc/network/interfaces`, `ifup`, `ping`; plain words. |
 | [card-package.md](card-package.md) | The owner's card package (DESIGN D15 step 6): the new Zenix onto the dual-boot card (the boot partition from AmigaOS, the root once from the PC with `tools/write-root.sh`, the "Zenix (previous)" line, a trial update and the way back) and the DoM image; built by `tools/mkcardpkg.sh`, whose `README.md` is this text. |
 | [weekend-2026-10-30.md](weekend-2026-10-30.md) | The owner's weekend of 2026-10-30/31 in one checklist: the card update, the serial cable (`cu`, SLIP), the Ethernet, ssh and telnet, the measurements (memory, the console's colours and scrolling, crypto, ssh, the disk check), the DoM on the stock A1200 and the 060, what to send back. |
-| [DESIGN.md](DESIGN.md) | The numbered design decisions D1-D13 and where each one stands. |
+| [DESIGN.md](DESIGN.md) | The index of every decision number (D1-D127: what it is, in one line, and the file that describes it), then the decisions D1-D65 and some later ones in a paragraph each. |
 | [d11-service-manager.md](d11-service-manager.md) | The full design note of DESIGN D11, the service manager (servers started on first use and started again when they die): approved; built: steps 0-5 (the core) merged, steps 6-9 (mounts, `/etc/svctab`, the servers' output in the kernel log) on branch d11; section 15 says where the code differs. |
 | [ROADMAP.md](ROADMAP.md) | Vision, principles and the phased plan. |
 | [audit-2026-10-22.md](audit-2026-10-22.md) | The audit of 2026-10-22: the work list of the hardening round (batches A-E), each item marked with its fix. |
