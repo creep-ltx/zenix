@@ -127,6 +127,8 @@ Dates are `u32` as `SYS_time`'s; before 1970 or past 2106 in local time is held 
   now as Node), and `Intl` said the zone was UTC. Its `resolvedOptions().timeZone` now names a zone with the machine's winter and
   summer offsets, not always the very one set. A page's own `timeZone` option for a named place is still not followed
   (local time shown).
+- **The interface level** (`ZENIX_ABI`, D76) is 6: a package built now needs a system with `/lib/zones` and libzt.1's new exports, so it
+  waits for it instead of showing UTC on an older one. The size checks of `mail` (90 -> 96 KB) and `irc` (60 -> 62 KB) are raised.
 - **Not converted, on purpose:** the package list's dates (`zpkg`, whole days in UTC, compared, not a time of day), mail's
   "all headers", the kernel's boot line with the battery clock's digits as they are, `date +%s`.
 - **What the user sees change:** files Zenix wrote on FFS or FAT volumes with an older version (section 5; its exFAT
