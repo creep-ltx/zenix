@@ -58,8 +58,8 @@ KINIT static void add_range(u32 lo, u32 hi, int chip)
     b->size = hi - lo;
     b->prev = 0;
     b->owner = 0;
-    b->magic = MAGIC;
-    *(u32 *)(b + 1) = FREEMARK;
+    b->magic = MAGIC;                   /* (no free mark in a range's first block: the update bundle zenixboot left may
+                                         * start right there, upd_reserve; heal then just does not know it as free) */
     ranges[nranges++] = (struct range){ lo, hi, chip };
     fast_pool |= !chip;
     freeb[chip] += hi - lo;
@@ -242,6 +242,18 @@ KCOLD static int heal(const struct range *r, struct mblk *b)
     }
     if (!n && a + HDR > r->hi)
         n = r->hi - (u32)b;
+    /* ... and from that header on every block to the range's end must be sound, back links too: memory that is not
+     * cleared (a warm restart's, a region's) may hold a header of an earlier time that happens to name b; its chain
+     * does not lead through today's blocks */
+    for (u32 c = (u32)b + n, pvn = n; n && c < r->hi; ) {
+        const struct mblk *x = (const struct mblk *)c;
+        if (x->magic != MAGIC || x->prev != pvn || SZ(x) < HDR || (SZ(x) & 15) || SZ(x) > r->hi - c)
+            n = 0;
+        else {
+            pvn = SZ(x);
+            c += pvn;
+        }
+    }
     u32 pvs = pv ? SZ(pv) : 0;
     struct proc *q = pv && USED(pv) && pv->owner && pv->owner < 0x80000000u ? proc_by_pid((int)pv->owner) : 0;
     struct proc *p = n ? proc_owning((u32)(b + 1)) : 0;
