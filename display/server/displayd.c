@@ -2472,6 +2472,26 @@ static void drop(int cl)
     dnd_drop_client(cl);                /* D70 stage 9: its drag, its data */
 #endif
 }
+/* Another user's session: nothing the last one copied or dragged is kept (audit 2026-12-24, desktop-01: the next
+ * user's programs could paste it, a password from the keyring's page too). The serial moves on, so a program of
+ * root's that is still here sees the clipboard change. */
+static void session_forget(void)
+{
+#ifdef ZENITH
+    if (dnd.on)
+        dnd_end(0);
+    free(dnd.data);
+    dnd.data = 0;
+    dnd.len = 0;
+    dnd.valid = 0;
+    free(clip.data);
+    clip.data = 0;
+    clip.len = 0;
+    clip.type[0] = 0;
+    if (clip.serial && !++clip.serial)
+        clip.serial = 1;
+#endif
+}
 static int hello(struct umsg *m)
 {
     struct dpyhello *h = (struct dpyhello *)m->a[0];
@@ -3625,6 +3645,8 @@ static int req(struct umsg *m)
             return -EBUSY;              /* a login manager of another console: this desktop is not its */
         if (a[0] > 0xFFFF)
             return -EINVAL;
+        if (session_uid != (int)a[0])
+            session_forget();           /* (the last user's clipboard and drag are not the next one's) */
         session_uid = (int)a[0];
         for (int i = 0; i < NCL; i++)   /* the last session's programs leave with it (no fake greeter over dlogin's) */
             if (cls[i].used && cls[i].uid != 0 && cls[i].uid != session_uid)
