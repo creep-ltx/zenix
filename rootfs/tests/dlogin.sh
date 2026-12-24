@@ -3,7 +3,7 @@
 # console through CON_INPUT (gcontest keys, on console 2's descriptor: raw keys go to whatever console is shown) and
 # says each step on the serial port, where the test's script waits for it and takes a screenshot.
 k() { gcontest keys "$@" < /dev/tty2 > /dev/null; }
-say() { echo "dlt-time-$1 $(date +%H:%M)" > /dev/ttyS0; echo "dlt-$1" > /dev/ttyS0; sleep 4; }
+say() { echo "dlt-time-$1 $(date -u +%H:%M)" > /dev/ttyS0; echo "dlt-$1" > /dev/ttyS0; sleep 4; }
 sleep 20
 say greeter
 k 24 a4 16 96 12 92 21 a1 14 94 44 c4

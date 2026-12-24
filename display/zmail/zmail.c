@@ -1064,6 +1064,15 @@ static void form_done(int saved)
 
 static void closing(struct zt_win *z) { (void)z; zt_quit(); }
 
+static void zone_check(void)            /* the zone changed in Settings, or the day: the dates drawn anew (D128) */
+{
+    static u32 zone;
+    u32 g = ztz_gen();
+    if (g != zone && zone) zc_cfg_read(&clock);
+    long day = zc_day(zc_tolocal(&clock.tz, (zc_t)sys_time()));
+    if ((g != zone && zone) || day != today) { today = day; zt_draw(tbl); }
+    zone = g;
+}
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -1089,6 +1098,7 @@ int main(int argc, char **argv)
     settings_read();
     zc_cfg_default(&clock);
     zc_cfg_read(&clock);
+    mail_local = zlocal;
     today = zc_day(zc_tolocal(&clock.tz, (zc_t)sys_time()));
     if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
     zt_event_hook = hold;
@@ -1175,6 +1185,7 @@ int main(int argc, char **argv)
             w = w < 1 ? 1 : w > 6000 ? 6000 : w;
         }
         if (zm_step(w) <= 0) break;
+        zone_check();
     }
     /* the end: deleted messages removed */
     int nd = 0;

@@ -28,7 +28,7 @@ budget "a raw program (read/write only)" ${Z[raw]} 600
 budget "hello without streams (dprintf)" ${Z[hellofd]} 2800
 budget "hello without streams (oputs)" ${Z[hellooputs]} 2800
 # (2026-10-30, the allocator of docs/d27-c-library.md "The allocator": about 0.7 KB more of malloc's code in each)
-budget "hello with printf" ${Z[hello]} 8450   # +124 B: the allocator's chunks past 4 MB, a heap past 13 MB (de796b67, 2026-12-17: aminet.net in zenith-web; set honestly by D97); +164 B: fflush(NULL) done right, the exit flush walks the open streams (D52 9, 2026-11-13); +380 B: audit B3-11 (the allocator keeps its quick lists after growing) and the environment fix (2026-10-30)
+budget "hello with printf" ${Z[hello]} 8530   # +80 B: a chunk over 256 KB takes at most half the free memory (52f16365, 2026-12-21); +124 B: the allocator's chunks past 4 MB, a heap past 13 MB (de796b67, 2026-12-17: aminet.net in zenith-web; set honestly by D97); +164 B: fflush(NULL) done right, the exit flush walks the open streams (D52 9, 2026-11-13); +380 B: audit B3-11 (the allocator keeps its quick lists after growing) and the environment fix (2026-10-30)
 budget "a stdio + malloc + qsort tool" ${Z[sort]} 12100   # +124 B: the same heap growth (de796b67, D97); +188 B: the same fflush (D52 9, 2026-11-13)
 budget "the time functions, over hello" $((Z[time] - Z[hello])) 14300
 budget "floating point, over hello" $((Z[float] - Z[hello])) 16300

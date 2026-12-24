@@ -317,7 +317,7 @@ static void datestr(u32 t, char *o)
     static const char mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     u32 now = sys_time();
     struct zdt z;
-    zdate(t, &z);
+    zldate(t, &z);
     int old = t + 183u * 86400 < now || t > now + 86400;
     if (old)
         snprintf(o, 16, "%.3s %2d  %d", mon + (z.mon - 1) * 3, z.day, z.year);

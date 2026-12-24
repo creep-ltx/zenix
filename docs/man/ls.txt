@@ -55,7 +55,8 @@ COLOURS
 LONG FORMAT
     -rwxr-xr-x 1 root root 5120 Oct 22 12:51 sh
     The date shows the time of day for recent files and the year for files
-    older than about six months.
+    older than about six months, local time by the zone set (date(1)): a
+    file of the summer in summer time, one of the winter in winter time.
 
 EXAMPLES
     ls -l /bin             long list of the programs

@@ -359,7 +359,7 @@ static void draw_cell(int k)
         }
         if (wide) {
             struct zdt d;
-            zdate(e->mtime, &d);
+            zldate(e->mtime, &d);
             snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
             int dx = cx + namew + 20 * U;
             zt_text(win, ZF_UI, dx, ty(ZF_UI, y, ch), sel ? fg : C(ZC_DIM), tb, b, (int)strlen(b));

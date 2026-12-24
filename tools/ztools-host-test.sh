@@ -14,9 +14,10 @@ cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-ztools-host.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 SAN="-Wall -Wextra -Wno-format-truncation -O1 -g -fno-strict-aliasing -fsanitize=address,undefined -fno-sanitize-recover=all"
-cc $SAN -Itools/host/ztools -Iuser/miniz -Iuser -Iports/ahiru/upstream/core -o "$T/zt" tools/ztools-host-test.c \
+export TZ=Europe/Stockholm           # (user/ztz.c: the archives' local dates, D128)
+cc $SAN -DZHOST -Itools/host/ztools -Iuser/miniz -Iuser -Iports/ahiru/upstream/core -o "$T/zt" tools/ztools-host-test.c \
     display/ztools/calcnum.c display/lib/zdec.c display/lib/zdecfn.c display/ztools/pngw.c display/ztools/zdefl.c display/ztools/mdr.c display/ztools/arcz.c \
-    user/arcread.c user/arclha.c user/arclzx.c ports/ahiru/upstream/core/arc.c ports/ahiru/upstream/core/zip.c \
+    user/ztz.c user/arcread.c user/arclha.c user/arclzx.c ports/ahiru/upstream/core/arc.c ports/ahiru/upstream/core/zip.c \
     user/miniz/miniz_tinfl.c display/ztools/pdfobj.c display/ztools/pdfdraw.c display/ztools/pdfrast.c display/ttf/ttf.c display/ztools/amicat.c \
     2>"$T/cc.log" ||
     { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }

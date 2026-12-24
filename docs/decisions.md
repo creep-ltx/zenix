@@ -560,3 +560,10 @@ The partner approved the proposal of d94-render.md section 25 item 3: the mouse 
 bits a second), the CPU's clock against the beam only if it can be shown sound, network frames mixed without credit.
 Built 2026-12-24 (docs/d126-entropy.md). Chosen while building: the mouse is judged by the second, not by the tick; the
 CPU's clock earns nothing, because a noiseless model of two drifting clocks passes the test that was to guard it.
+
+## 2026-12-24: Local time everywhere, D128 (partner)
+
+With the machine set to Swedish time, daylight saving on or off, every date and time anywhere on it is shown in correct
+local time; no mix of UTC and local. The one exception is a person asking for another place's time, who then gets that place's.
+Inside (kernel, disks, protocols) times stay UTC. Delegated to Claude: the lookup's order with `TZ` first, `date -u`,
+the names in `/lib/zones`, and the drivers of AmigaOS's volumes converting with the machine's zone (docs/d128-local-time.md).

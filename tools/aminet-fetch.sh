@@ -25,7 +25,7 @@ if ! good; then
 fi
 U=$C/unlha
 if [ ! -x "$U" ] || [ user/unlha.c -nt "$U" ] || [ user/arclha.c -nt "$U" ]; then
-    gcc -O1 -DZHOST -D_FILE_OFFSET_BITS=64 -Iports/ahiru/upstream/core -Iuser user/unlha.c user/arcread.c user/arclha.c \
+    gcc -O1 -DZHOST -D_FILE_OFFSET_BITS=64 -Iports/ahiru/upstream/core -Iuser user/unlha.c user/ztz.c user/arcread.c user/arclha.c \
         user/arclzx.c ports/ahiru/upstream/core/arc.c -o "$U.new" 2>"$C/unlha.log" && mv "$U.new" "$U" ||
         { echo "aminet-fetch: unlha did not build for the PC (see $C/unlha.log)" >&2; exit 2; }
 fi

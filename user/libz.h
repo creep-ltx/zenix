@@ -101,6 +101,11 @@ const char *zprogname(void);                          /* argv[0]'s last part, as
 struct zdt { int year, mon, day, hour, min, sec, wday, yday; };  /* mon 1-12, day 1-31, wday 0 = Sunday, yday 0-365 */
 void zdate(u32 t, struct zdt *d);                     /* seconds since 1970 (UTC, to 2106) as a date */
 long zdays(int y, int m, int d);                      /* the days from 1970-01-01 to a date (m 1-12) */
+/* local time (DESIGN D128, user/ztz.h: the zone's lookup; every time shown goes through these): */
+u32 zlocal(u32 t);                                    /* UTC -> local seconds, for zdate */
+void zldate(u32 t, struct zdt *d);                    /* zdate of the local time */
+u32 zutc(u32 l);                                      /* local seconds (a time typed) -> UTC */
+const char *zlzone(u32 t);                            /* "CET", "CEST", "+0530" (until the next call) */
 char *zslurp(const char *path, u32 max, u32 *len);    /* the whole file, malloc'd and NUL-terminated; 0 and zerrno
                                                        * (EFBIG: more than max bytes, refused, never cut) */
 int zdbgload(void);                                   /* D68: the debugger's kernel part loaded: 0; 1 the file

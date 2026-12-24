@@ -117,11 +117,10 @@ THEMES
 
 NOTES
     The clock is in the user's time zone (~/.config/zenith/settings),
-    else the machine's (/etc/zenith, /etc/clock: hwclock(8)), read when
-    the desktop starts. Files on the desktop are not there yet; icons
-    only start commands. The bar's command blocks run through
-    /bin/sh -c and are ended when they take longer than their interval
-    (at least 10 s).
+    else the machine's (date(1), "TIME ZONE"). Files on the desktop are not
+    there yet; icons only start commands. The bar's command blocks run
+    through /bin/sh -c and are ended when they take longer than their
+    interval (at least 10 s).
 
 SEE ALSO
     term(1), files(1), screenprefs(1), displayd(8)

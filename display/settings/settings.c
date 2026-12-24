@@ -436,9 +436,25 @@ static void keymaps_read(void)
         rrate = (100 + k.rate / 2) / k.rate;
     }
 }
+static char *zones[100];                /* the names /lib/zones offers */
+static int nzones;
+static int zone_each(void *u, const char *n)
+{
+    (void)u;
+    if (nzones == 100 || !(zones[nzones] = strdup(n))) return 1;
+    nzones++;
+    return 0;
+}
+static int tz_row(void)                 /* CC's zone among them, nzones when it is not */
+{
+    if (!nzones) zc_zone_names(zone_each, 0);
+    for (int i = 0; i < nzones; i++)
+        if (!strcmp(zones[i], CC.tzname)) return i;
+    return nzones;
+}
 static void time_fields(void)
 {
-    zc_cfg_read(&CC);                   /* (D73: the fields are the clock's zone's local time) */
+    zc_cfg_saved(&CC);                  /* (D73: the fields are the clock's zone's local time) */
     zc_t l = zc_tolocal(&CC.tz, sys_time());
     long day = zc_day(l), sec = (long)(l - (zc_t)day * 86400);
     int y, mo, d;
@@ -963,7 +979,7 @@ static int nvals(int id)
     case I_MBUTTONS: return 2;
     case I_MDCLICK: return 20;          /* 0.15 .. 1.1 s */
     case I_SHADOWS: return 2;
-    case I_TZ: return zc_nzones + (getv(I_TZ) == zc_nzones);  /* (a zone of the user's own, not in the list: kept) */
+    case I_TZ: { int r = tz_row(); return nzones + (r == nzones); }  /* (a zone of the user's own, not in the list: kept) */
     case I_CDATE: return 3;
     case I_CORDER: case I_CHOURS: case I_CSECS: case I_CWEEK: return 2;
     case I_WSTART: return 3;
@@ -1017,8 +1033,7 @@ static int getv(int id)
     case I_MBUTTONS: return ms.flags & DPYMF_SWAP ? 1 : 0;
     case I_MDCLICK: { int v = (ms.dclick - 15 + 2) / 5; return v < 0 ? 0 : v > 19 ? 19 : v; }
     case I_TZ:
-        for (int i = 0; i < zc_nzones; i++) if (!strcmp(zc_zone_name(i), CC.tzname)) return i;
-        return zc_nzones;
+        return tz_row();
     case I_CDATE: return CC.date;
     case I_CORDER: return CC.md;
     case I_CHOURS: return CC.h12;
@@ -1071,7 +1086,7 @@ static const char *vname(int id, int i, char *b)
     case I_RRATE: snprintf(b, 16, "%d.%d/s", (10 + 5 * i) / 2, (10 + 5 * i) % 2 * 5); return b;
     case I_MSPEED: snprintf(b, 16, "%u %%", speeds[i]); return b;
     case I_MDCLICK: snprintf(b, 16, "%d.%02d s", (15 + 5 * i) / 100, (15 + 5 * i) % 100); return b;
-    case I_TZ: return i < zc_nzones ? zc_zone_name(i) : CC.tzname;
+    case I_TZ: return i < nzones ? zones[i] : CC.tzname;
     case I_CDATE: { static const char *const cd[3] = { "Off", "Short", "Long" }; return cd[i]; }
     case I_CORDER: return i ? "Dec 15" : "15 Dec";
     case I_CHOURS: return i ? "12-hour" : "24-hour";
@@ -1162,8 +1177,8 @@ static void setv(int id, int v)
     case I_MBUTTONS: ms.flags = (u8)(v ? ms.flags | DPYMF_SWAP : ms.flags & ~DPYMF_SWAP); mouse_save(); break;
     case I_MDCLICK: ms.dclick = (u16)(15 + 5 * v); mouse_save(); break;
     case I_TZ:
-        if (v < zc_nzones) {
-            zc_cfg_line(&CC, "time-zone", zc_zone_name(v));
+        if (v < nzones) {
+            zc_cfg_line(&CC, "time-zone", zones[v]);
             clock_save(ZCK_TZ);
             if (root())
                 machine_save(ZCK_TZ);   /* (D121: root's zone is the machine's) */

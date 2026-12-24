@@ -199,7 +199,7 @@ static const char *cell(struct zt_w *w, int row, int col)
     if (col == 1) return size_text(e, b[k]);
     if (!e->mtime) return "";
     struct zdt d;
-    zdate(e->mtime, &d);
+    zldate(e->mtime, &d);
     snprintf(b[k], sizeof b[k], "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
     return b[k];
 }

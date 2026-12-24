@@ -47,7 +47,7 @@ part_size() {
     local b=${ZENIX_BUILD:-build}
     if [ -f "$b/mail.zx" ]; then
         echo "mail-test: size: mail $(stat -c %s "$b/mail.zx") bytes (a ZEXE file; /lib/tls/tlspipe is the package tls)"
-        [ "$(stat -c %s "$b/mail.zx")" -le 92160 ] || bad "mail is over 90 KB"
+        [ "$(stat -c %s "$b/mail.zx")" -le 98304 ] || bad "mail is over 96 KB (local time, D128: + 4.6 KB)"
     else
         echo "SKIPPED mail-test: size (make first)"
     fi

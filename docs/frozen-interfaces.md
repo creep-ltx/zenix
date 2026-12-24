@@ -254,7 +254,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   others -EINVAL; 2 (D121, 2026-12-21) the battery clock's boot time corrected from local time (once a boot, while the
   bits are `CLOCK_RTC` alone; keeps it, adds `CLOCK_LOCAL` 4; else -EALREADY). `SYS_rtc` 105 (D121) with `struct
   urtc` (16 bytes: `n[13]` the digits in kernel/rtcdigits.h's order, `h24`, `pm`, `kind` `RTCK_MSM6242` 1 /
-  `RTCK_RP5C01` 2), ops `RTC_READ` 0 and `RTC_WRITE` 1. `/etc/clock` (D121: `time-zone`, `daylight-saving
+  `RTCK_RP5C01` 2), ops `RTC_READ` 0 and `RTC_WRITE` 1. `/lib/zones` (D128: lines `RULE<tab>NAME<tab>NAME...`, a line
+  starting with `-` read but not offered, `#` comments) and the lookup's order `TZ`, `~/.config/zenith/settings`,
+  `/etc/zenith`, `/etc/clock`; `struct zc_rule` and `struct ztz_found` (user/ztz.h, passed to libzt.1's exports). `/etc/clock` (D121: `time-zone`, `daylight-saving
   auto|on|off`, `battery-clock local|utc`). `/var/lib/clock` (`zenix-clock 1 SECONDS`) and `/etc/sntp` (D21 8.3;
   D121 added the words `sync on|off`, `every HOURS` 0-168, `write-battery-clock yes|no`); the anchors file
   `/etc/ssl/anchors` (`ZTA1`, D21 8.1) and the folder `/etc/ssl/local/` for PEM roots.
