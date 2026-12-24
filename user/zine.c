@@ -757,8 +757,8 @@ int main(int argc, char **argv)
      * data files into memory of its own, so as much again stays for that). Over that: archives and disk images left
      * out first, then the largest files until the rest fits; each left out file is named (the first 5). */
     u32 dl = (u32)(name - path);
-    if (dl >= sizeof W.path - 64)
-        dl = 0;
+    if (dl >= sizeof W.path - 64)       /* audit 2026-12-24 ZINE-11: it silently took the current directory instead */
+        die("zine: %s: the program's path is too long", path);
     memcpy(W.path, path, dl);
     W.path[dl] = 0;
     if (!dl)
@@ -997,6 +997,9 @@ int main(int argc, char **argv)
     default:
         die("zine: the hand-over failed (%s)", zstrerror(r) ? zstrerror(r) : "unknown error");
     }
+    if (b->outlen > ZB_OUTMAX)          /* audit 2026-12-24 ZINE-10: the block was in the program's reach: its count is
+                                         * not trusted (it made zine print its own memory past the block) */
+        b->outlen = ZB_OUTMAX;
     if (b->outlen)
         sys_write(1, b->out, b->outlen);
     if (b->outlen && b->out[b->outlen - 1] != '\n')
