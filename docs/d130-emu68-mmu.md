@@ -1,0 +1,101 @@
+# D130: memory protection on the PiStorm, with a private Emu68 that has enough of an MMU
+
+Revision 1, 2026-12-24. **Proposed: nothing built, not reviewed.** The partner asked for it on 2026-12-24 (a private
+Emu68 for their own PiStorm A1200, for Zenix's memory protection). Written from reading D41, D60, `kernel/mmu.c` and
+Emu68's source (upstream 61a61f7); nothing in it has been run. Number: D128 and D129 are in use on other branches.
+
+## 1. What the partner gets, in plain words
+
+Today the PiStorm A1200 runs Zenix without memory protection, because Emu68 has no MMU. With this, a program there
+that touches memory that is not its own is stopped, as on a 68030, 68040 or 68060 (D60). It needs a special Emu68
+file on the SD card. With an ordinary Emu68, Zenix runs as it does today.
+
+## 2. Limits
+
+- **Nothing in Zenix may depend on it** (CLAUDE.md, target hardware). Zenix sees a 68040 whose MMU passes the probe.
+- **It is not a complete 68040 MMU**: no restart of a faulted instruction, no used/modified bits, no `PTEST`. Linux,
+  NetBSD, MuForce and VMM would not work on it.
+- **Private**: Emu68's AGENTS.md says pull requests for 68040 MMU emulation, "or parts of it, will not be merged".
+- **DMA is not checked** (D60 6.3). The Pi's network and USB controllers can reach all memory, so their drivers
+  stay trusted.
+
+## 3. What Zenix asks of the MMU, and what that means for Emu68
+
+| Zenix (read) | Emu68 (proposed) |
+|---|---|
+| A user fault kills the process (`exc_c`, main.c); its frame is never returned from | No instruction restart, no write-backs. Registers may be half updated at the fault: only the crash report sees it |
+| The fault line reads the format 7 frame: address +0x14, SSW +0x0C (RW 0x100, TM) | A 60-byte format 7 frame with those fields right and the rest zero |
+| One tree per process: `URP` and `PFLUSHAN` at a switch (D60 4) | A shadow table for the user view, emptied at a switch, or one kept per root (section 5) |
+| Identity mapped, except bounce pages: a server sees a copy page at the client's address (D60 5.3) | The shadow entry takes the descriptor's physical address. It is data only: translated code is keyed by 68k address, and no program runs from a bounce page |
+| Window and page changes: `PFLUSH (An)` with `DFC` 1; otherwise `PFLUSHA`, `PFLUSHAN` | All three empty shadow entries. A single page can be done exactly |
+| U and M preset, W for read only, G for shared code, 4 KB pages | U, M and G can be ignored. W gives a read-only entry. The ARM page is 4 KB too |
+| The kernel runs through the windows, supervisor only (D41 4) | Supervisor accesses keep today's full table. Difference from a 68040: a stray kernel access is not caught through `SRP` |
+| The probe reads two pages with `MOVES` as user data, and its fault is caught and returned from | `MOVES` with a user function code goes through a software walk, with an exact PC |
+
+## 4. The Emu68 side
+
+1. **Registers.** `TC`'s E bit is kept. `TC`, `URP`, `SRP`, `ITT0/1`, `DTT0/1` and the flushes take effect, in the
+   translator and in the interpreter.
+2. **Two views of the 68k's half of the address space (`TTBR0`).** The full one is today's table. The user one starts
+   empty, is used only in user mode with E set, and has its own ASID. A user access that a transparent window
+   matches (its S field) is allowed as in the full view.
+3. **Filling the user view.** An ARM abort there walks the 68k tree. A valid page of ordinary RAM gets an ARM entry
+   and the ARM instruction runs again, unseen by the 68k. A valid page of chip RAM or registers gets no entry: the
+   handler makes the bus access as today, at the translated address. An invalid page, or a write to a W page, is a
+   68k fault.
+4. **Changing views.** At every change of the S bit: exceptions, interrupts, `RTE`, and `MOVE`, `ANDI`, `ORI`, `EORI`
+   to `SR`. A missed place is a hole or a crash, so each is listed from the source and tested.
+5. **Leaving a translated block at a fault.** The 68k's data and address registers and `SR` are in fixed ARM
+   registers. The handler drops the block, resets the ARM stack to the main loop's, clears the exclusive monitor,
+   builds the frame and goes to vector 2. To check in the source first: that no block keeps a newer A7 or S bit
+   anywhere else at a memory access.
+6. **The PC in the frame.** The translator writes the PC late, so it can be some instructions behind. The kernel's
+   crash line, `zdb` and the shared-code check use it, so stage 4 makes it exact: the faulting block is translated
+   again, recording which ARM instruction belongs to which 68k instruction. That costs nothing while no fault happens.
+7. **Emu68's own handlers** (chip RAM, misaligned and exclusive accesses, the C helpers for FPU operands) must check
+   the user's view too, never reach memory through the full one for a user.
+8. **Instruction fetches.** The translator reads code through the full view and checks the page in the tree when it
+   translates for user mode. **Hole:** a block already translated for one program is found by its address, so a jump
+   from another program into it is not stopped at the jump. Its data accesses are still the jumper's own. The fix, if
+   wanted, is a check of the page at the block lookup in user mode, whose cost has to be measured.
+
+## 5. Speed
+
+Not known; to be measured on the PiStorm, protection on and off, same Emu68 build. The costs to expect: a view change
+at each system call and interrupt, and an abort for each page first touched after a switch between programs. If the
+second one shows, the last few roots keep their shadow tables, each with an ASID, and `URP` picks one. `PFLUSHAN` after
+every `URP` write stands in the way of that, since it cannot be told from a flush that matters without a rule for it.
+These figures say nothing about a real 68k (CLAUDE.md).
+
+## 6. The Zenix side
+
+More than removing one line:
+
+1. `mmu_setup` stops at `HW_DT` ("Emu68"). It would go on to the probe instead. An ordinary Emu68 is expected to fail
+   it (E reads back 0, reads are untranslated): to be tested, since that is the partner's machine today.
+2. `cache_setup` leaves the data cache off under Emu68 (its own), so `cache_dmode` is off, the descriptors need no push
+   and the pages are write-through cachable. The shadow table must use Emu68's own memory type for each page and
+   ignore the `CM` bits.
+3. `mmu_setup` refuses a board above 16 MB outside the fast RAM's block. Where the Pi's devices and the A1200's fast
+   RAM fall in that test under Emu68 has to be read from a real boot log.
+4. **The Pi's drivers have never run under protection** (D60 6.2: "unchanged (Emu68 has no MMU)"): `genet`, `usbd`, the
+   SD card's and the Pi's graphics parts. Each needs its claim's registers and DMA memory in its tree. This is
+   probably the larger part of Zenix's work.
+
+## 7. The build, in stages
+
+| Stage | What | Shown by |
+|---|---|---|
+| 0 | Unmodified Emu68 built here boots the A1200: AmigaOS, NVMe, network, USB, the C790 picture, Zenix | The partner's A1200, as today |
+| 1 | Registers, the software walk, `MOVES`, the flushes; translation has no other effect | Small 68k programs in Emu68's `virt` target under QEMU, if that target runs (not tried) |
+| 2 | The user view, the fill, the view changes, vector 2 | The same, then the probe passing on the A1200 |
+| 3 | Zenix's side: the probe under Emu68, the Pi's drivers | `tools/mmu-test.sh`'s cases on the A1200; network, USB and the desktop with protection on |
+| 4 | The exact PC; the speed measured; section 4 item 8's check decided | `bench mmu`, `zdb` on a crash |
+
+FS-UAE and Amiberry cannot run Emu68, so stages 0, 2 and 3 need the partner's A1200. The way back is always the working
+kernel file, still on the card, and one line in `config.txt`. Behaviour is compared with D60's tests in the emulators.
+
+## 8. Questions for the partner
+
+1. Approval: this is a new item under the feature halt. Stage 0 touches no Zenix code.
+2. Its place in the order of work, since stage 3 changes the kernel and four drivers.
