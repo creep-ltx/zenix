@@ -122,7 +122,7 @@ static int make(struct wpdfjob *j)
     for (int i = 0; i < WFA_N; i++) { fnt[i] = -1; ttf[i] = 0; }
     int fb;
     const struct wmetric *m0 = wl_metric(l, d->st[0].cs);
-    if (!m0 || font_of(m0, &fb) < 0) { free(ttf[0]); return -ENOENT; }
+    if (!m0 || font_of(m0, &fb) < 0) { for (int i = 0; i < WFA_N; i++) { free(ttf[i]); ttf[i] = 0; } pw_end(P); return m0 ? -ENOENT : -ENOMEM; }
     for (int pg = 0; pg < d->npg; pg++) {
         pw_page(P, d->su.pw * MP, d->su.ph * MP);
         if (j->page) j->page(pg + 1, d->npg);

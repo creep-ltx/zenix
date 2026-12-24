@@ -45,6 +45,7 @@ struct wline {                          /* a line of a paragraph laid out */
     u16 nsp;                            /* the spaces a justified line stretches */
     u8 last, pad;                       /* the paragraph's last, or ended by a break: never stretched */
 };
+extern const struct wline wd_noline;    /* the one line of a paragraph there was no memory to lay out */
 struct wpara {
     char *t;                            /* never 0; not NUL-ended */
     struct wrun *r;                     /* r[0].at == 0 */
@@ -53,7 +54,7 @@ struct wpara {
     u16 tb;                             /* a table's number (0: none), and the cell */
     u8 row, col;
     /* wlay.c's */
-    struct wline *ln;
+    const struct wline *ln;
     u16 nl, page, num;                  /* lines (0: not laid out), the page of its first line, its number in a list */
     u8 spell, pad;                      /* the spelling's marks are there (write.c) */
     int h, y;                           /* twips: its height with the space around it; its top on its page */
@@ -98,6 +99,7 @@ struct wdoc {
 /* ---- wdoc.c ---- */
 struct wdoc *wd_new(void);              /* one empty Body paragraph, A4 */
 void wd_free(struct wdoc *d);
+void wd_lines_free(struct wpara *p);     /* its lines let go (nl 0: not laid out) */
 int wd_cs(struct wdoc *d, const struct wcs *c);         /* the style's number (put in when new), -ENOMEM */
 int wd_pf(struct wdoc *d, const struct wpf *f);
 int wd_font(struct wdoc *d, const char *name);          /* the font's number (WD_FONTS full: 0) */
@@ -173,7 +175,7 @@ int wl_adv(const struct wmetric *m, unsigned cp);       /* 1/1000 point */
 int wl_break(struct wlay *l, struct wpara *p);  /* p's lines (again) -> 0, -ENOMEM; p->h set */
 int wl_colw(const struct wlay *l, const struct wpara *p);       /* the width p's lines have, twips (a cell's, else the column's) */
 /* pages found for more paragraphs: until paragraph `until` is placed (-1: all of them) or `budget` paragraphs were
- * laid out -> 1 when every paragraph is placed */
+ * laid out -> 1 when every paragraph is placed, 0 more are left, -ENOMEM (what is placed stays) */
 int wl_paginate(struct wlay *l, int until, int budget);
 int wl_bodyh(const struct wlay *l);
 #define WL_CELLPAD 40                   /* twips above and below a table cell's text (100 at its sides) */

@@ -29,9 +29,11 @@ void wl_reset(struct wlay *l)
 {
     struct wdoc *d = l->d;
     metrics_free(l);
-    for (int i = 0; i < d->np; i++) { free(d->p[i]->ln); d->p[i]->ln = 0; d->p[i]->nl = 0; }
+    for (int i = 0; i < d->np; i++) wd_lines_free(d->p[i]);
     d->paged = 0;
-    d->npg = 0;
+    d->npg = 1;                         /* (wd_new made room for it) */
+    d->pg[0].p = 0;
+    d->pg[0].line = 0;
     l->textw = d->su.pw - d->su.ml - d->su.mr;
     if (l->textw < 720) l->textw = 720;
 }
@@ -135,7 +137,7 @@ int wl_break(struct wlay *l, struct wpara *p)
     const struct wpf *pf = &d->pf[p->pf];
     int left, first, avail, cap = 4, nl = 0;
     struct wline *ln = malloc((unsigned)cap * sizeof *ln);
-    if (!ln) return -ENOMEM;
+    if (!ln) goto nomem;
     indents(l, p, &left, &first, &avail);
     int o = 0, run = 0, total = 0;
     do {
@@ -149,7 +151,7 @@ int wl_break(struct wlay *l, struct wpara *p)
             if (o >= rend) {            /* another run: its font's numbers */
                 while (run + 1 < p->nr && p->r[run + 1].at <= o) run++;
                 rend = run + 1 < p->nr ? p->r[run + 1].at : p->n;
-                if (!(m = wl_metric(l, p->r[run].cs))) { free(ln); return -ENOMEM; }
+                if (!(m = wl_metric(l, p->r[run].cs))) goto nomem;
                 isobj = d->cs[p->r[run].cs].flags & WC_OBJ;
             }
             int k = 1, a, ma = m->asc, md = m->desc, mh = m->lineh;
@@ -198,13 +200,13 @@ int wl_break(struct wlay *l, struct wpara *p)
         if (end < 0) end = p->n;
         if (!lh) {                      /* an empty line: the style's that stands there */
             const struct wmetric *m = wl_metric(l, p->r[wd_run(p, start < p->n ? start : p->n ? p->n - 1 : 0)].cs);
-            if (!m) { free(ln); return -ENOMEM; }
+            if (!m) goto nomem;
             asc = m->asc; desc = m->desc; lh = m->lineh;
         }
         if (nl >= cap) {
             cap *= 2;
             struct wline *q = cap > 20000 ? 0 : realloc(ln, (unsigned)cap * sizeof *ln);
-            if (!q) { free(ln); return -ENOMEM; }
+            if (!q) goto nomem;
             ln = q;
         }
         int h = lh * (pf->line < 50 ? 100 : pf->line > 400 ? 400 : pf->line) / 100;
@@ -220,11 +222,18 @@ int wl_break(struct wlay *l, struct wpara *p)
         L->pad = 0;
         total += L->h;
     } while (o < p->n || (p->n && nl && ln[nl - 1].last && ln[nl - 1].end == p->n && (u8)p->t[p->n - 1] == WD_BREAK && ln[nl - 1].start != p->n));
-    free(p->ln);
+    wd_lines_free(p);
     p->ln = ln;
     p->nl = (u16)nl;
     p->h = pf->before + total + pf->after;
     return 0;
+nomem:                                  /* it shows as one empty line until it is laid out again */
+    free(ln);
+    wd_lines_free(p);
+    p->ln = &wd_noline;
+    p->nl = 1;
+    p->h = pf->before + wd_noline.h + pf->after;
+    return -ENOMEM;
 }
 
 /* ================================================================ a line walked */
@@ -407,7 +416,7 @@ static int place(struct wlay *l, int k, int *page, int *y, int set)
         *y = yy + rowh;
         return 0;
     }
-    if (!p->nl && wl_break(l, p)) return -ENOMEM;
+    if ((!p->nl || p->ln == &wd_noline) && wl_break(l, p)) return -ENOMEM;       /* (one there was no memory for: tried again) */
     if (set && f->list == WL_NUMBER) {
         int n = 1;
         for (int j = k - 1; j >= 0; j--) {
@@ -467,9 +476,9 @@ int wl_paginate(struct wlay *l, int until, int budget)
     if (k > 0) {
         page = d->p[k - 1]->page;
         y = d->p[k - 1]->y;
-        if (place(l, k - 1, &page, &y, 0)) return 0;
+        if (place(l, k - 1, &page, &y, 0)) return -ENOMEM;
     }
-    if (!d->npg || k == 0) { if (page_add(d, 0, 0, 0)) return 0; }
+    if (!d->npg || k == 0) { if (page_add(d, 0, 0, 0)) return -ENOMEM; }
     /* the pages' list as far as it is still right */
     {
         int keep = k > 0 ? page + 1 : 1;
@@ -477,7 +486,7 @@ int wl_paginate(struct wlay *l, int until, int budget)
     }
     for (; k < d->np; k++) {
         int had = d->p[k]->nl != 0;
-        if (place(l, k, &page, &y, 1)) return 0;
+        if (place(l, k, &page, &y, 1)) return -ENOMEM;
         d->paged = k + 1;
         if (!had) budget--;
         if ((until >= 0 && k >= until && budget <= 0) || (until < 0 && budget <= 0)) break;

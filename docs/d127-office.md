@@ -938,7 +938,7 @@ after. LibreOffice 26.8 reads both kinds as Write wrote them and gives back the 
 
 ### 18.5 Tests
 
-`tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 80 checks: 300 runs of 500 random changes beside a
+`tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 87 checks: 300 runs of 500 random changes beside a
 model of a byte and its style, everything undone and redone; lines against a second breaker written in Python that
 reads the font anew (235 paragraphs on five papers, the same breaks and widths to the 1/1000 point); justified lines,
 tabs, breaks, tall runs, every character's place and back; 400 paragraphs on 58 pages with no line alone and no
@@ -948,6 +948,19 @@ through LibreOffice both ways, two files made by hand with what Write does not k
 (packed again by the test, so the damage reaches the readers) and 600 damaged zip files; the PDF's pages read back by
 poppler line for line, its fonts, Ghostscript; tables' rows and pages; the checker on a small dictionary with every
 rule it knows, 20,000 damaged dictionaries, and beside Hunspell itself on 4,229 English and 3,000 Swedish words (one
-judged otherwise). `WRITE_FUZZ=N` multiplies the random runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
+judged otherwise). **The window itself runs on the PC too** (`tools/write-view-test.c`): `write.c` and `wextra.c` as
+they are, on stand-ins for the kit, the display library and the parts' loader that check every drawing order. So what
+a key draws is a number (a letter at a line's end: 12 orders where the whole view is 315; sixty lines down by
+copies: 7 % of sixty whole views), the questions and choosers are answered by the test, the files the window saves
+are read back, and 12 runs of 2,500 keys, clicks, drags and answers at random must leave the document in order with
+nothing drawn outside what was asked; a third of those runs have allocations that fail now and then. It found two faults before the first emulator run of them: a style applied
+through a pointer into the looks' table, which had moved when the table grew (freed memory read: on an Amiga, wrong
+looks or worse), and a picture's screen copy kept after its document. **When memory runs out:** sixteen things (an edit, looks, a format, the setup, undo, the pages, each file kind read and
+written, the PDF, the checker) are done again and again with the first, second, third ... allocation failing, until each
+gets through (520 failures): the document must stay in order, an edit that said no must have changed nothing, and
+nothing may be left behind. That found a paragraph without lines after a failed layout (a crash at the next key; a
+paragraph now always has a line, a document a page), a loop that never ended when pages could not be found, and two
+pieces of memory not given back (Markdown's reader, the PDF without its font). `WRITE_FUZZ=N` multiplies the random
+runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
 `spell`, `small` on a card, `chip` on zdesk at 4, 8 and 16 colours, `speed` and `floor` when asked for. Never run on a
 real Amiga.

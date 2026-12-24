@@ -36,6 +36,23 @@ static int pic_size(const unsigned char *d, unsigned n, int *w, int *h)        /
     return -1;
 }
 #endif
+/* the allocations of everything built here (tools/write-host-build.sh): the Nth from now fails when fail_in is N */
+#undef malloc
+#undef calloc
+#undef realloc
+static int fail_in, failed;
+extern void *malloc(size_t n);          /* (the C library's own, which the build's -Dmalloc= took the names of) */
+extern void *calloc(size_t a, size_t b);
+extern void *realloc(void *p, size_t n);
+void *t_malloc(size_t n);
+void *t_calloc(size_t a, size_t b);
+void *t_realloc(void *p, size_t n);
+void *t_malloc(size_t n) { if (fail_in && !--fail_in) { failed++; return 0; } return malloc(n); }
+void *t_calloc(size_t a, size_t b) { if (fail_in && !--fail_in) { failed++; return 0; } return calloc(a, b); }
+void *t_realloc(void *p, size_t n) { if (fail_in && !--fail_in) { failed++; return 0; } return realloc(p, n); }
+#define malloc t_malloc
+#define calloc t_calloc
+#define realloc t_realloc
 static struct wdoc *D;
 static struct wlay L;
 static struct wface face[WFA_N];
@@ -514,6 +531,75 @@ int main(int argc, char **argv)
                 anchor = cur;
             }
         }
+#if defined WITH_SPELL && defined WITH_FILES && defined WITH_PDF
+        else if (!strcmp(line, "nomem")) {          /* nomem DIR: each thing done again and again, the 1st, 2nd, 3rd ... allocation failing, until it gets through */
+            static const char *const kinds[] = { "edit", "looks", "format", "setup", "undo", "pages", "pack", "unpack", "text", "piece", "docx", "odt", "todocx", "toodt", "pdf", "spell" };
+            char dir[300], f[340];
+            sscanf(arg, "%299s", dir);
+            unsigned n;
+            snprintf(f, sizeof f, "%s/r.zwrite", dir);
+            unsigned char *zw = slurp(f, &n);
+            for (unsigned kind = 0; kind < sizeof kinds / sizeof *kinds && zw; kind++) {
+                int k, got = 0, cuts = 0;
+                for (k = 1; k < 6000; k++) {
+                    struct wpos c0 = { 0, 0 };
+                    fail_in = 0;
+                    struct wdoc *nd = wd_unpack(zw, n, &c0, 0);
+                    if (!nd) { puts("FAIL nomem: the document"); break; }
+                    attach(nd);
+                    wl_paginate(&L, -1, 1 << 30);
+                    wd_begin(D);
+                    struct wpos a = { 2, 3 }, b = { 4, 2 }, e;
+                    if (kind == 4) { wd_edit(D, a, b, 0, &e); wd_begin(D); wd_type(D, a, "xy", 2, 0, &e); }
+                    struct wfrag piece = { 0, 0 };
+                    if (kind == 0) { struct wpos p0 = { 0, 2 }, p1 = { 3, 4 }; wd_copy(D, p0, p1, &piece); }
+                    char *before = kind < 5 ? snap() : 0;
+                    int r = 0, before_edits = (int)D->edits;
+                    failed = 0;
+                    fail_in = k;
+                    switch (kind) {
+                    case 0: r = wd_edit(D, a, b, &piece, &e); break;
+                    case 1: { struct wcs cs = { 0, WC_BOLD | WC_UNDER, 31, 0x01123456, 0 }; r = wd_looks(D, a, b, &cs, WM_BOLD | WM_SIZE | WM_COL | WM_UNDER); } break;
+                    case 2: { struct wpf pf; memset(&pf, 0, sizeof pf); pf.align = 3; pf.left = 333; r = wd_para_set(D, 1, 5, 1, &pf, WF_ALIGN | WF_LEFT); } break;
+                    case 3: { struct wsetup su = D->su; su.ml = 2000; r = wd_setup(D, &su); wl_reset(&L); } break;
+                    case 4: if (!wd_undo(D, &e)) r = -1; if (!wd_undo(D, &e)) r = -1; if (!wd_redo(D, &e)) r = -1; break;
+                    case 5: wl_reset(&L); r = wl_paginate(&L, -1, 1 << 30) < 0 ? -1 : 0; for (int q = 0; q < D->np; q++) if (D->p[q]->nl) { struct wwalk w; struct wseg sg; wl_walk(&w, &L, D->p[q], 0); while (wl_seg(&w, &sg)) ; } break;
+                    case 6: { u8 *o; r = wd_pack(D, cur, 0, &o); if (r >= 0) free(o); } break;
+                    case 7: { struct wdoc *x = wd_unpack(zw, n, 0, 0); r = x ? 0 : -1; wd_free(x); } break;
+                    case 8: { int tn; char *t = wd_to_text(D, 1, &tn); r = t ? 0 : -1; if (t) { struct wdoc *x = wd_from_text(t, (unsigned)tn, 1); if (!x) r = -1; wd_free(x); } free(t); } break;
+                    case 9: { struct wfrag fr, g; u8 *o; r = wd_copy(D, a, b, &fr); if (!r) { int on = wd_frag_pack(D, &fr, &o); wd_frag_free(&fr); r = on < 0 ? on : wd_frag_unpack(D, o, (unsigned)on, &g); if (on >= 0) free(o); if (!r) wd_frag_free(&g); } } break;
+                    case 10: case 11: case 12: case 13: {
+                        static struct wfilejob j;
+                        memset(&j, 0, sizeof j);
+                        snprintf(f, sizeof f, "%s/%s.%s", dir, kind < 12 ? "r" : "nm", kind & 1 ? "odt" : "docx");
+                        j.path = f; j.write = kind >= 12; j.kind = kind & 1 ? WK_ODT : WK_DOCX; j.d = D; j.picsize = pic_size;
+                        r = office_wfiles_start()(&j);
+                        if (!r && !j.write) wd_free(j.d);
+                    } break;
+                    case 14: { struct wpdfjob j; memset(&j, 0, sizeof j); snprintf(f, sizeof f, "%s/nm.pdf", dir); j.path = f; j.title = "t"; j.l = &L; j.face[WFA_SANS] = FONTS "go.ttf"; j.face[WFA_SANS_B] = FONTS "go-medium.ttf"; j.face[WFA_MONO] = FONTS "go-mono.ttf"; j.date = "x"; r = office_wpdf_start()(&j); } break;
+                    default: { const char *why; char out[4][SPELL_WORD]; snprintf(f, sizeof f, "%s/t.zsd", dir); struct spell *sp = office_spell_start()->open(f, 0, &why); r = sp ? 0 : -1; if (sp) { office_spell_start()->check(sp, "husbil", 6); office_spell_start()->suggest(sp, "walkk", 5, out, 4); office_spell_start()->add(sp, "zz", 2); office_spell_start()->close(sp); } } break;
+                    }
+                    int reached = !fail_in || failed;
+                    wd_frag_free(&piece);
+                    fail_in = 0;
+                    D->nomem = 0;
+                    if (wd_check(D)) { printf("FAIL nomem %s %d: the document is not in order (%d)\n", kinds[kind], k, wd_check(D)); break; }
+                    /* an edit that said no has changed nothing */
+                    if (before && r < 0 && kind < 3) { char *now = snap(); if (strcmp(now, before) || (int)D->edits != before_edits) { printf("FAIL nomem %s %d: said no and changed the document\n", kinds[kind], k); free(now); free(before); break; } free(now); }
+                    free(before);
+                    if (r < 0) cuts++;
+                    /* and it can be laid out and walked after */
+                    if (kind == 3 || kind == 5) wl_reset(&L);
+                    if (wl_paginate(&L, -1, 1 << 30) != 1) { printf("FAIL nomem %s %d: not laid out after\n", kinds[kind], k); break; }
+                    for (int q = 0; q < D->np; q++) if (!D->p[q]->nl || D->p[q]->ln == &wd_noline) { printf("FAIL nomem %s %d: a paragraph without its lines after\n", kinds[kind], k); k = 9000; break; }
+                    if (!reached) { got = 1; break; }
+                }
+                printf("nomem %s: %s after %d allocations, %d said no\n", kinds[kind], got ? "through" : "NOT through", k - 1, cuts);
+            }
+            free(zw);
+            attach(wd_new());
+        }
+#endif
 #ifdef WITH_SPELL
         else if (!strcmp(line, "dict")) {           /* dict FILE [USERWORDS]: a dictionary opened */
             char f[300], u[300] = "";

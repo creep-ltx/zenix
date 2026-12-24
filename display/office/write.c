@@ -323,17 +323,26 @@ static void zoom_set(void)
     if (ZX != ox || ZY != oy || !csf) { sf_drop(); wv_obj_forget(); }
     else { free(csf); csf = 0; ncsf = 0; }         /* (the styles may be others: asked again; the server's fonts stay) */
 }
+/* no memory to lay out more: said once; what is laid out is shown, and typed in */
+static int lay_failed;
+static void short_of_memory(void)
+{
+    if (lay_failed) return;
+    lay_failed = 1;
+    info(ZTI_ERROR, 0, "Not enough memory to lay out all of the document: what follows is not shown right");
+}
 /* pages found as far as page `page` is whole */
 static void pages_to(int page)
 {
-    while (D->paged < D->np && D->npg <= page + 1) wl_paginate(&L, D->paged, 6);
+    while (D->paged < D->np && D->npg <= page + 1)
+        if (wl_paginate(&L, D->paged, 6) < 0) { short_of_memory(); break; }
 }
 struct place { int page, x, y, h, line; };       /* x, y: pixels on the paper's page */
 static void place_of(struct wpos a, int after, struct place *pl)
 {
     struct wpara *p = D->p[a.p];
-    if (D->paged <= a.p) wl_paginate(&L, a.p, 0);
-    if (!p->nl) wl_break(&L, p);
+    if (D->paged <= a.p && wl_paginate(&L, a.p, 0) < 0) short_of_memory();
+    if (!p->nl) wl_break(&L, p);         /* (with or without memory it has a line after this) */
     int ln = wl_line_of(p, a.o, after), pg, y;
     wl_where(&L, a.p, ln, &pg, &y);
     pl->page = pg;
@@ -409,7 +418,7 @@ static void damage_from(int para, int line)
 {
     int pg, y;
     if (para >= D->np) { damage_all(); return; }
-    if (D->paged <= para) wl_paginate(&L, para, 0);
+    if (D->paged <= para && wl_paginate(&L, para, 0) < 0) short_of_memory();
     if (line >= D->p[para]->nl) line = D->p[para]->nl ? D->p[para]->nl - 1 : 0;
     wl_where(&L, para, line, &pg, &y);
     int wy = win_y(pg, ty(D->su.mt + y));
@@ -750,6 +759,7 @@ static void after_edit(int para, int delta)
 }
 void wv_relayout(void)                  /* everything measured and found again (the paper, a style, the zoom) */
 {
+    lay_failed = 0;
     wl_reset(&L);
     D->changed_from = D->np;
     zoom_set();
@@ -768,6 +778,7 @@ void wv_relayout(void)                  /* everything measured and found again (
 static void after_change(int first)
 {
     words_n = -1;
+    lay_failed = 0;
     if (D->changed_from < 0) { wv_relayout(); return; }
     D->changed_from = D->np;
     if (cur.p >= D->np) cur = wd_end(D);
@@ -927,7 +938,7 @@ static void up_down(int d, int keep, int pagewise)
         damage_all();
     } else {
         int ln = pl.line + d, pi = cur.p;
-        if (ln < 0) { if (pi == 0) { a.o = 0; goto set; } pi--; if (D->paged <= pi) wl_paginate(&L, pi, 0); ln = D->p[pi]->nl - 1; }
+        if (ln < 0) { if (pi == 0) { a.o = 0; goto set; } pi--; if (D->paged <= pi) wl_paginate(&L, pi, 0); if (!D->p[pi]->nl) wl_break(&L, D->p[pi]); ln = D->p[pi]->nl - 1; }
         else if (ln >= p->nl) { if (pi + 1 >= D->np) { a.o = p->n; goto set; } pi++; if (D->paged <= pi) wl_paginate(&L, pi, 0); if (!D->p[pi]->nl) wl_break(&L, D->p[pi]); ln = 0; }
         a.p = pi;
         a.o = wl_at(&L, D->p[pi], ln, wantx - (D->p[pi]->tb ? wv_cell_x(D->p[pi]) * 15625 / ZX * 64 : 0));
@@ -2009,7 +2020,7 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d, %d%% of a point a pixel, %d pages)", (sys_hrtime() - t0) / 709u, win->w, win->h, ZX * 100 / 1333, D->npg);
     while (!quit) {
-        int more_pages = D->paged < D->np;
+        int more_pages = D->paged < D->np && !lay_failed;
         resized();
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
@@ -2021,9 +2032,10 @@ int main(int argc, char **argv)
             key_e = 0;
         }
         if (key_at) { key_at = 0; words_at = sys_ticks(); continue; }
-        if (D->paged < D->np) {         /* the rest of the pages, a slice at a time while nothing else is asked */
+        if (D->paged < D->np && !lay_failed) {  /* the rest of the pages, a slice at a time while nothing else is asked */
             unsigned s0 = sys_hrtime();
-            while (D->paged < D->np && sys_hrtime() - s0 < 14180u) wl_paginate(&L, D->paged, 4);
+            while (D->paged < D->np && sys_hrtime() - s0 < 14180u)
+                if (wl_paginate(&L, D->paged, 4) < 0) { short_of_memory(); break; }
             if (D->paged >= D->np) { total_set(); status_due = 1; say("pages %d", D->npg); }
         } else if (wv_spell_on && sys_ticks() - words_at > 35 && (wv_spell_idle(), 0)) {
         } else if (words_n < 0 && sys_ticks() - words_at > 60) {

@@ -620,6 +620,13 @@ bad/!
         check(len(differ) * 200 <= len(words), "spell: %s: %d words judged as Hunspell judges them but %d (%s); %s" % (lang, len(words), len(differ), " ".join(differ[:8]), out[-1]))
 
 
+if want("nomem"):
+    out = run(RICH + "save %s/r.zwrite\nwrite %s/r.docx\nwrite %s/r.odt\nnomem %s\n" % (T, T, T, T), timeout=3000)
+    got = [x for x in out if x.startswith("nomem ")]
+    check(len(got) == 16 and all(": through after " in x for x in got) and not any("FAIL" in x for x in out),
+          "no memory: 16 things done with the 1st, 2nd, 3rd ... allocation failing until each gets through (%d failures in all): the document stays in order, an edit that says no changes nothing, nothing is lost or left behind: %s"
+          % (sum(int(x.split()[-3]) for x in got), [x for x in out if "FAIL" in x or "NOT" in x][:2]))
+
 def view(text, *args, env=None, timeout=1800):
     """the window on the PC (tools/write-view-test.c) in a folder of its own -> its lines"""
     import shutil
@@ -649,9 +656,9 @@ if want("view") and os.path.exists(T + "/wview"):
     n = [int(x.split()[1]) for x in out if x.startswith("orders ")]
     check(len(n) == 7 and n[1] <= 12 and n[2] <= 12 and n[3] <= 60 and n[4] <= 60 and n[5] > 300 and n[6] <= 400,
           "the window: a letter at a line's end draws %d and %d orders, the cursor moved %d and %d, the whole view %d: only what changed is drawn" % (n[1], n[2], n[3], n[4], n[5]))
-    out = view(body + "act file-start\nrepaint\norders\n" + "act down\n" * 60 + "orders\nstate\n")
+    out = view(body + "act file-start\norders\nrepaint\norders\n" + "act down\n" * 60 + "orders\nstate\n")
     n = [int(x.split()[1]) for x in out if x.startswith("orders ")]
-    check(len(n) == 2 and n[1] < 12 * n[0] and "top 0 " not in out[-1], "the window: 60 lines down, scrolled by copies, drew %d orders where the whole view is %d" % (n[1], n[0]))
+    check(len(n) == 3 and n[2] < 12 * n[1] and "top 0 " not in out[-1], "the window: 60 lines down, scrolled by copies, drew %d orders where the whole view is %d each time" % (n[2], n[1]))
     # files through the choosers, read back by the other program of the tests
     out = view("type A title\\nSome text with a ta\\tb.\\nitem\nact bullets\nact up\nact up\nact title\nact file-end\nact table\nanswer 2 2\ntype one\\ttwo\\tthree\\tfour\n"
                "choose $H/v.zwrite\nact save\nbar\nchoose $H/v.docx\nact save-as-docx\nbar\nchoose $H/v.odt\nact save-as-odt\nbar\nchoose $H/v.md\nact save-as-markdown\nbar\nchoose $H/v.txt\nact save-as-text\nbar\n"
@@ -690,11 +697,12 @@ if want("view") and os.path.exists(T + "/wview"):
     for sd in range(1, seeds + 1):
         for pens in ((), ("pens",)):
             shutil.copy(T + "/home/v.docx", T + "/keep.docx") if os.path.exists(T + "/home/v.docx") else None
-            r = view("fuzz %d 2500\nstate\n" % sd, *pens, env={"WV_SPELL": "1"} if sd % 2 else {})
+            short = "type Some text to begin with.\\nA second paragraph of it.\nnomem %d\n" % (30 + 20 * sd) if sd % 3 == 0 else ""       # (every third run: allocations fail now and then)
+            r = view(short + "fuzz %d 2500\nstate\n" % sd, *pens, env={"WV_SPELL": "1"} if sd % 2 else {})
             if not r or not r[0].startswith("fuzz done") or " 0 outside" not in r[0]:
                 bad += 1
                 print("  seed %d %s: %s" % (sd, pens, r[:2]))
-    check(bad == 0, "the window: %d runs of 2500 keys, clicks and answers at random, with colours and with pens: no crash, the document in order, nothing drawn outside what was asked (%d failed)" % (2 * seeds, bad))
+    check(bad == 0, "the window: %d runs of 2500 keys, clicks and answers at random, with colours and with pens, a third of them with memory that runs out now and then: no crash, the document in order, nothing drawn outside what was asked (%d failed)" % (2 * seeds, bad))
 
 print("write-host-test: %d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

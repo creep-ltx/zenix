@@ -18,6 +18,22 @@
 #include "../display/imgload.h"
 #include "../display/zenith/zclock.h"
 
+/* the allocations of everything built here (tools/write-host-build.sh): with `nomem N` each fails once in N times */
+#undef malloc
+#undef calloc
+#undef realloc
+extern void *malloc(size_t n);
+extern void *calloc(size_t a, size_t b);
+extern void *realloc(void *p, size_t n);
+static unsigned fail_one_in, fail_rs = 12345, fail_count;
+static int fail_now(void) { if (!fail_one_in) return 0; fail_rs = fail_rs * 1103515245u + 12345u; if ((fail_rs >> 8) % fail_one_in) return 0; fail_count++; return 1; }
+void *t_malloc(size_t n);
+void *t_calloc(size_t a, size_t b);
+void *t_realloc(void *p, size_t n);
+void *t_malloc(size_t n) { return fail_now() ? 0 : malloc(n); }
+void *t_calloc(size_t a, size_t b) { return fail_now() ? 0 : calloc(a, b); }
+void *t_realloc(void *p, size_t n) { return fail_now() ? 0 : realloc(p, n); }
+
 /* ---- what write.c gives the test (WRITE_HOST) ---- */
 int write_main(int argc, char **argv);
 void wv_test_act(int a);
@@ -342,7 +358,7 @@ static int step1(void)
     if (fuzz_left > 0) {
         fuzz_left--;
         one_random();
-        if (!fuzz_left) { strcpy(choose_next, "-"); printf("fuzz done: %d drawing orders, %d outside\n", orders, outside); }
+        if (!fuzz_left) { strcpy(choose_next, "-"); fail_one_in = 0; printf("fuzz done: %d drawing orders, %d outside, %u allocations failed\n", orders, outside, fail_count); }
         return 1;
     }
     if (quit_asked) { wv_test_quit(); return 1; }
@@ -372,6 +388,7 @@ static int step1(void)
         else if (!strcmp(line, "repaint")) { zt_draw(docv); if (rulerw) zt_draw(rulerw); }
         else if (!strcmp(line, "fuzz")) { unsigned s = 1; int n = 100; sscanf(arg, "%u %d", &s, &n); rs = s * 2654435761u + 1; fuzz_left = n; return 1; }
         else if (!strcmp(line, "parts")) printf("parts %d fonts %d\n", parts_loaded, fonts_held);
+        else if (!strcmp(line, "nomem")) { fail_one_in = (unsigned)atoi(arg); if (!fail_one_in) printf("nomem: %u allocations failed\n", fail_count); }
         else if (line[0]) printf("ERR command %s\n", line);
         fflush(stdout);
         return 1;

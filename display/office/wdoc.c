@@ -37,10 +37,20 @@ unsigned wd_lower(unsigned c)
 }
 
 /* ================================================================ paragraphs */
+/* a paragraph whose lines could not be made (no memory) shows as this one empty line: every paragraph that is laid
+ * out has a line, whatever happens */
+const struct wline wd_noline = { 0, 0, 0, 200, 240, 0, 1, 0 };
+void wd_lines_free(struct wpara *p)
+{
+    if (p->ln != &wd_noline) free((void *)p->ln);
+    p->ln = 0;
+    p->nl = 0;
+}
 static void pfree(struct wpara *p)
 {
     if (!p) return;
-    free(p->t); free(p->r); free(p->ln); free(p);
+    wd_lines_free(p);
+    free(p->t); free(p->r); free(p);
 }
 static struct wpara *pnew(int cap, int rcap)
 {
@@ -102,9 +112,7 @@ static void pnorm(struct wpara *p)
 }
 static void pdirty(struct wpara *p)
 {
-    free(p->ln);
-    p->ln = 0;
-    p->nl = 0;
+    wd_lines_free(p);
     p->spell = 0;
 }
 /* bytes o0..o1 taken out (room is never needed) */
@@ -302,8 +310,11 @@ struct wdoc *wd_new(void)
     d->su.first = 1;
     strcpy(d->su.lang, "en");
     d->p = malloc(16 * sizeof *d->p);
+    d->pg = calloc(16, sizeof *d->pg);      /* (a first page there always is) */
     struct wpara *p = pnew(0, 0);
-    if (!d->p || !p || d->nomem) { free(p); wd_free(d); return 0; }
+    if (!d->p || !d->pg || !p || d->nomem) { pfree(p); wd_free(d); return 0; }
+    d->pgcap = 16;
+    d->npg = 1;
     d->cap = 16;
     d->p[0] = p;
     d->np = 1;

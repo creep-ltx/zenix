@@ -164,7 +164,7 @@ static struct wpara *para_make(struct wdoc *d, const u8 *t, int n, const struct 
 /* for the readers of other programs' files: the document emptied, paragraphs put at its end, the end made sure of */
 void wd_clear(struct wdoc *d)
 {
-    for (int i = 0; i < d->np; i++) { free(d->p[i]->t); free(d->p[i]->r); free(d->p[i]->ln); free(d->p[i]); }
+    for (int i = 0; i < d->np; i++) { wd_lines_free(d->p[i]); free(d->p[i]->t); free(d->p[i]->r); free(d->p[i]); }
     d->np = 0;
 }
 int wd_append(struct wdoc *d, const char *t, int n, const struct wrun *r, int nr, int ps, int pf, int tb, int row, int col)
@@ -461,7 +461,7 @@ struct wdoc *wd_from_text(const char *t, unsigned n, int markdown)
     unsigned k = 0;
     struct tb join = { 0, 0, 0, 0 };
     int jps = 0, jpf = 0, code = 0;
-#define FLUSH() do { if (flush_join(d, &join, jps, jpf)) { free(join.p); return fail(d, "not enough memory"); } } while (0)
+#define FLUSH() do { if (flush_join(d, &join, jps, jpf)) goto nomem; } while (0)
     for (unsigned i = 0; i <= n; i++) {
         if (i < n && t[i] != '\n') continue;
         unsigned len = i - k;
@@ -475,7 +475,7 @@ struct wdoc *wd_from_text(const char *t, unsigned n, int markdown)
                 while (m == WD_PARA && m > WD_PARA - 4 && ((u8)s[a + m] & 0xC0) == 0x80) m--;
                 struct wrun r = { 0, d->st[0].cs };
                 struct wpara *q = para_make(d, (const u8 *)s + a, (int)m, &r, 1, 0, d->st[0].pf);
-                if (!q || padd(d, q)) return fail(d, "not enough memory");
+                if (!q || padd(d, q)) goto nomem;
                 if (a) wd_cut++;
                 if (m < WD_PARA) break;
                 a -= WD_PARA - m;
@@ -489,7 +489,7 @@ struct wdoc *wd_from_text(const char *t, unsigned n, int markdown)
             int cs = wd_cs(d, &c);
             struct wrun r = { 0, (u16)(cs < 0 ? 0 : cs) };
             struct wpara *q = para_make(d, (const u8 *)s, (int)(len > WD_PARA ? WD_PARA : len), &r, 1, 0, d->st[0].pf);
-            if (!q || padd(d, q)) return fail(d, "not enough memory");
+            if (!q || padd(d, q)) goto nomem;
             continue;
         }
         unsigned a = 0;
@@ -503,7 +503,7 @@ struct wdoc *wd_from_text(const char *t, unsigned n, int markdown)
             a += (unsigned)h + 1;
             while (len > a && (s[len - 1] == '#' || s[len - 1] == ' ')) len--;
             struct wpara *q = md_para(d, s + a, (int)(len - a), ps, d->st[ps].pf);
-            if (!q || padd(d, q)) return fail(d, "not enough memory");
+            if (!q || padd(d, q)) goto nomem;
             continue;
         }
         int num = 0;
@@ -518,24 +518,27 @@ struct wdoc *wd_from_text(const char *t, unsigned n, int markdown)
             int pf = wd_pf(d, &f);
             a = num ? b + 2 : a + 2;
             struct wpara *q = md_para(d, s + a, (int)(len - a), 5, pf < 0 ? 0 : pf);
-            if (!q || padd(d, q)) return fail(d, "not enough memory");
+            if (!q || padd(d, q)) goto nomem;
             continue;
         }
         /* a paragraph's next line: joined with a space; two spaces at a line's end are a break */
         if (join.n) { char c = (char)(join.n >= 2 && join.p[join.n - 1] == ' ' && join.p[join.n - 2] == ' ' ? WD_BREAK : ' '); while (join.n && join.p[join.n - 1] == ' ') join.n--; tb_put(&join, &c, 1); }
         else { jps = 0; jpf = d->st[0].pf; }
         tb_put(&join, s + a, len - a);
-        if (join.err) { free(join.p); return fail(d, "not enough memory"); }
+        if (join.err) goto nomem;
     }
     FLUSH();
     free(join.p);
     if (!d->np) {
         struct wrun r = { 0, d->st[0].cs };
         struct wpara *q = para_make(d, (const u8 *)"", 0, &r, 1, 0, d->st[0].pf);
-        if (!q || padd(d, q)) return fail(d, "not enough memory");
+        if (!q || padd(d, q)) goto nomem;
     }
     d->edits = d->saved = 0;
     return d;
+nomem:
+    free(join.p);
+    return fail(d, "not enough memory");
 }
 char *wd_to_text(const struct wdoc *d, int markdown, int *len)
 {
