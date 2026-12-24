@@ -110,7 +110,7 @@ r=$?
 # D70 stage 9: each theme's pack.1x (display/img/zpk.c) decodes to exactly its PNGs' premultiplied pixels, under
 # AddressSanitizer and UBSan, with mutations refused or kept inside their pictures (tools/zpk-host-test.c)
 cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iuser/miniz -Idisplay/img \
-    -o "$T/zpk-host-test" tools/zpk-host-test.c display/img/zpk.c display/img/png.c user/miniz/miniz_tinfl.c \
+    -o "$T/zpk-host-test" tools/zpk-host-test.c display/img/zpk.c display/img/png.c user/zcrc.c user/miniz/miniz_tinfl.c \
     2>"$T/cc.log" || { echo "FAIL the pack test's host build"; cat "$T/cc.log"; exit 1; }
 grep -v miniz "$T/cc.log" | grep -q warning && { echo "FAIL warnings:"; grep -v miniz "$T/cc.log"; exit 1; }
 for d in display/zt/themes/*/; do "$T/zpk-host-test" "${d%/}" || r=1; done

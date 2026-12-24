@@ -1328,21 +1328,6 @@ static void build(int ax, int ay, int ww, int wh)
 }
 
 /* ================================================================ -B: decode every frame, time it */
-static unsigned crc_t[256];
-static unsigned crc(unsigned c, const unsigned char *p, unsigned n)
-{
-    if (!crc_t[1])
-        for (unsigned i = 0; i < 256; i++) {
-            unsigned v = i;
-            for (int k = 0; k < 8; k++)
-                v = v >> 1 ^ (0xEDB88320u & (0u - (v & 1)));
-            crc_t[i] = v;
-        }
-    c = ~c;
-    while (n--)
-        c = crc_t[(c ^ *p++) & 255] ^ c >> 8;
-    return ~c;
-}
 static int bench(const char *path, int usec)
 {
     u32 len;
@@ -1388,7 +1373,7 @@ static int bench(const char *path, int usec)
                 dec += t;
                 if (t < dmin) dmin = t;
                 if (t > dmax) dmax = t;
-                dprintf(1, "%u %08x\n", fno, crc(0, frame, fbs));
+                dprintf(1, "%u %08x\n", fno, zcrc32(0, frame, fbs));
             }
             n++;
         } else if (tag == ZMV_AUD && H.codec) {
@@ -1396,7 +1381,7 @@ static int bench(const char *path, int usec)
             int r = zmv_audio(&H, d, l, as, H.pktmax * 2 + 16);
             adec += sys_hrtime() - t;
             if (r > 0)
-                acrc = crc(acrc, (const unsigned char *)as, (unsigned)r * H.chans);
+                acrc = zcrc32(acrc, as, (unsigned)r * H.chans);
         }
         p += (unsigned)k;
     }

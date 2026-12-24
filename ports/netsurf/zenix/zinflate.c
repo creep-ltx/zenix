@@ -17,19 +17,7 @@ struct zinflate {
     unsigned char win[TINFL_LZ_DICT_SIZE];
 };
 
-static unsigned crc32(unsigned c, const unsigned char *p, size_t n)
-{
-    static const unsigned t[16] = { 0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
-        0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278,
-        0xBDBDF21C };
-    c = ~c;
-    while (n--) {
-        c ^= *p++;
-        c = c >> 4 ^ t[c & 15];
-        c = c >> 4 ^ t[c & 15];
-    }
-    return ~c;
-}
+unsigned zcrc32(unsigned crc, const void *p, unsigned n);   /* libz's (user/zcrc.c), through /lib/libzt.1 */
 
 /* gzip's trailer: its bytes gathered; at the end (more false) checked -> ZINF_OK, ZINF_BAD */
 static int trailer(struct zinflate *z, int enc, const unsigned char *in, size_t left, bool more)
@@ -111,7 +99,7 @@ int zinflate(struct zinflate **zp, int enc, const unsigned char *in, size_t left
         left -= ib;
         if (ob) {
             if (enc == 1) {
-                z->crc = crc32(z->crc, z->win + z->wpos, ob);
+                z->crc = zcrc32(z->crc, z->win + z->wpos, (unsigned)ob);
                 z->size += (unsigned)ob;
             }
             if (out(u, z->win + z->wpos, ob))

@@ -275,3 +275,5 @@ zt__arw
 zt__arrows
 zt__arrow_at
 __zl_abi_10
+# audit 2026-12-24 SYS-09: the one CRC-32 (user/zcrc.c), its table constant data here
+zcrc32

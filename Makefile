@@ -1991,11 +1991,13 @@ $(BUILD)/libz-main.uo: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/
 	$(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
 $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(LIBZ_SHARED:%=$(BUILD)/%.po): user/zshare.h user/zpw.h user/zdate.h
 $(BUILD)/zsock.uo $(BUILD)/zsock.po: user/socket.h kernel/netproto.h
-$(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo)
+$(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(BUILD)/zcrc.uo
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@
 $(BUILD)/libz-main.po: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/cwidth.h $(BUILD)/conwidth.h tools/purecc.sh | $(BUILD)
 	tools/purecc.sh $(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
-$(BUILD)/libz.po: $(BUILD)/libz-main.po $(LIBZ_SHARED:%=$(BUILD)/%.po)
+# the CRC-32's table as constant data in a library's shared code, not in every process's bss (user/zcrc.c)
+$(BUILD)/zcrc.po: UCFLAGS += -DZCRC_ROM
+$(BUILD)/libz.po: $(BUILD)/libz-main.po $(LIBZ_SHARED:%=$(BUILD)/%.po) $(BUILD)/zcrc.po
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@
 # DESIGN D54: the program tools/zdb-test.sh debugs keeps a frame pointer (zdb's bt walks a6), its ZEX2 build too
 $(BUILD)/dbgtest.uo $(BUILD)/dbgtest.po: UCFLAGS += -fno-omit-frame-pointer -fno-optimize-sibling-calls

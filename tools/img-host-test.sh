@@ -12,7 +12,7 @@ for t in djpeg cjpeg; do command -v $t >/dev/null || { echo "FAIL $t is missing 
 SAN="-Wall -Wextra -O1 -g -fno-strict-aliasing -fsanitize=address,undefined -fno-sanitize-recover=all -Iuser/miniz -Idisplay/img"
 cc $SAN -fwrapv -c display/img/jpeg.c -o "$T/jpeg.o" 2>"$T/cc.log" &&
     cc $SAN -o "$T/img-host-test" tools/img-host-test.c "$T/jpeg.o" display/img/bmp.c display/img/imgrows.c \
-    display/img/imgkind.c display/img/imgscale.c display/img/png.c display/img/pic.c user/miniz/miniz_tinfl.c 2>>"$T/cc.log" ||
+    display/img/imgkind.c display/img/imgscale.c display/img/png.c user/zcrc.c display/img/pic.c user/miniz/miniz_tinfl.c 2>>"$T/cc.log" ||
     { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
 grep -v miniz "$T/cc.log" | grep -q warning && { echo "FAIL warnings:"; grep -v miniz "$T/cc.log"; exit 1; }
 export ASAN_OPTIONS=detect_leaks=0

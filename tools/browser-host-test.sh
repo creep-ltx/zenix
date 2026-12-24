@@ -149,7 +149,7 @@ cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/z
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
-    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
+    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
@@ -619,7 +619,7 @@ mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
+       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
@@ -927,7 +927,7 @@ int main(int argc, char **argv)
 }
 EOC
 cc -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$NS/zenix -Iuser/miniz -o "$T/zi" \
-    "$T/zi.c" $NS/zenix/zinflate.c user/miniz/miniz_tinfl.c 2>"$T/zi.log"
+    "$T/zi.c" $NS/zenix/zinflate.c user/zcrc.c user/miniz/miniz_tinfl.c 2>"$T/zi.log"
 check $? "zinflate.c built for the PC" "$(head -3 "$T/zi.log")"
 python3 - "$T" <<'EOP'
 import gzip, os, struct, sys, zlib

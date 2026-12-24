@@ -20,16 +20,6 @@ static const char USAGE[] = "usage: gfxcard\n";
 
 static int card(u32 req, struct ucard *u) { return sys3(89, CON_CARD, (u32)u, req); }
 
-static u32 crc32(const u8 *p, u32 n)
-{
-    u32 c = 0xFFFFFFFFu;
-    while (n--) {
-        c ^= *p++;
-        for (int k = 0; k < 8; k++)
-            c = (c >> 1) ^ (0xEDB88320u & -(c & 1));
-    }
-    return ~c;
-}
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 
 /* one driver file: its CRC, then the kernel -> 0 loaded, 1 not this machine's card, -1 refused (said) */
@@ -48,7 +38,7 @@ static int try_load(const char *path)
     }
     u32 want = be32(f + 40);
     f[40] = f[41] = f[42] = f[43] = 0;
-    if (crc32(f, len) != want) {
+    if (zcrc32s(0, f, len) != want) {
         dprintf(2, "gfxcard: %s: %s\n", path, "damaged (its checksum is wrong)");
         goto out;
     }

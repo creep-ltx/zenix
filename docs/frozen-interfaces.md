@@ -1185,3 +1185,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **Audit 2026-12-24 SYS-09 (the copied helpers, branch fixsys-dup):** libzt's export `zcrc32` (appended to
+  display/zt/libzt.exports; libz's CRC-32, user/zcrc.c: `unsigned zcrc32(unsigned crc, const void *p, unsigned n)`,
+  start with 0, the result fed back in to go on). No layout changed, so no new `__zl_abi_N`: a program that calls it
+  is refused by an older library through its slot count (kernel/proc.c).

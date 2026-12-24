@@ -11,7 +11,7 @@ trap 'rm -rf "$T"' EXIT
 for t in ffmpeg ffprobe; do command -v $t >/dev/null || { echo "FAIL zmv-host-test: $t is missing"; exit 1; }; done
 python3 -c 'import numpy' 2>/dev/null || { echo "FAIL zmv-host-test: Python's numpy is missing"; exit 1; }
 cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o "$T/zmv-host-test" \
-    tools/zmv-host-test.c user/zmv.c || { echo "FAIL zmv-host-test: the host build"; exit 1; }
+    tools/zmv-host-test.c user/zmv.c user/zcrc.c || { echo "FAIL zmv-host-test: the host build"; exit 1; }
 "$T/zmv-host-test" hostile || exit 1
 # the films: moving test pictures with a tone, a still picture (one keyframe, then SKIP), cuts every second, an odd
 # size (padding blocks), noise (the RAW blocks' worst case), and a film without sound
