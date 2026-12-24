@@ -86,8 +86,16 @@ KCOLD static void rtc_digits(u8 n[13], int wr, int *h24, u8 *pm)
 }
 
 u8 rtc_pending;                         /* DRV-09: the boot's clock has not been seen to tick yet (rtc_check) */
-static u32 rtc_s0;                      /* the clock's five lowest digits at the boot's reading */
+static u32 rtc_s0;                      /* dig5 at the boot's reading */
 static u32 rtc_t0;
+
+KCOLD static u32 dig5(void)
+{
+    u32 v = 0;
+    for (u8 i = 0; i < 5; i++)
+        v = v << 4 | nib(i);
+    return v;
+}
 
 /* the idle loop, while rtc_pending: 1.3 s after the boot read the clock, did its seconds digit move? */
 KCOLD void rtc_check(void)
@@ -97,8 +105,7 @@ KCOLD void rtc_check(void)
     rtc_pending = 0;
     /* (seconds, tens of seconds, minutes, tens of minutes and hours together: the first idle moment may be exactly
      * 10 s after the boot's reading, when the seconds digit alone is the same again) */
-    u32 now5 = nib(0) | (u32)nib(1) << 4 | (u32)nib(2) << 8 | (u32)nib(3) << 12 | (u32)nib(4) << 16;
-    if (now5 != rtc_s0 && nib(0) <= 9)
+    if (dig5() != rtc_s0 && nib(0) <= 9)
         return;
     kprintf("clock: the battery clock stands still: not used\n");
     rtc_kind = 0;
@@ -137,7 +144,7 @@ KINIT u32 rtc_read(void)
         for (i = 0; i < 120 && nib(0) == s; i++) wait_lines(160);   /* up to 1.2 s, read only */
         if (nib(0) == s || nib(0) > 9) goto none;
     } else {
-        rtc_s0 = nib(0) | (u32)nib(1) << 4 | (u32)nib(2) << 8 | (u32)nib(3) << 12 | (u32)nib(4) << 16;
+        rtc_s0 = dig5();
         rtc_t0 = hr_time();
         rtc_pending = 1;
     }
