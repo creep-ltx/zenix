@@ -228,6 +228,7 @@ u32 zu8prev(const char *s, u32 pos);            /* where the character before po
 int zu8width(u32 c);                            /* a code point's columns: -1, 0, 1 or 2 */
 int zu8cols(const char *s, u32 n);              /* the columns of n bytes */
 u32 zu8fit(const char *s, u32 n, int cols);     /* the bytes of whole characters that fit in cols columns */
+u32 zname_tty(const char *s, char *out, u32 cap);   /* a name for a terminal: each control character a '?' -> length */
 
 /* pseudo-terminals (DESIGN D20 7.2, user/zpty.c): /dev/ptmx and /dev/pts/N; the window size through ioctl (zsock.c) */
 #ifndef TIOCGWINSZ
