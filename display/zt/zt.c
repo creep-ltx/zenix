@@ -77,14 +77,50 @@ static int pen_of(unsigned c)
     return best;
 }
 
+/* D127: a server of pens draws each text on a box: the pen lying under a text that asks for none (bg -1) is the last
+ * fill's that holds its start. The fills last made are kept, lines aside; the largest stays when room is needed */
+#define NUNDER 24
+static struct { int win; short x0, y0, x1, y1; unsigned char pen; } under[NUNDER];
+static int nunder;
+static void under_add(int win, int x, int y, int w, int h, int pen)
+{
+    int n = 0, big = 0;
+    long most = 0;
+    if (w < 4 || h < 4)
+        return;
+    for (int i = 0; i < nunder; i++)    /* the ones it covers go */
+        if (under[i].win != win || under[i].x0 < x || under[i].y0 < y || under[i].x1 > x + w || under[i].y1 > y + h)
+            under[n++] = under[i];
+    if (n == NUNDER) {
+        for (int i = 0; i < n; i++) {
+            long a = (long)(under[i].x1 - under[i].x0) * (under[i].y1 - under[i].y0);
+            if (a > most) most = a, big = i;
+        }
+        int out = big ? 0 : 1;
+        memmove(&under[out], &under[out + 1], sizeof under[0] * (unsigned)(--n - out));
+    }
+    under[n].win = win, under[n].pen = (unsigned char)pen;
+    under[n].x0 = (short)x, under[n].y0 = (short)y, under[n].x1 = (short)(x + w), under[n].y1 = (short)(y + h);
+    nunder = n + 1;
+}
+static int under_pen(int win, int x, int y)
+{
+    for (int i = nunder - 1; i >= 0; i--)
+        if (under[i].win == win && x >= under[i].x0 && x < under[i].x1 && y >= under[i].y0 && y < under[i].y1)
+            return under[i].pen;
+    return pen_of(zt_th.col[ZC_WINDOW]);
+}
 void zt_fill(int win, int x, int y, int w, int h, unsigned rgb)
 {
     if (w <= 0 || h <= 0)
         return;
     if (zt_rgb)
         dpy_rfill(win, x, y, w, h, rgb | 0xFF000000u);
-    else
-        dpy_fill(win, x, y, w, h, pen_of(rgb));
+    else {
+        int p = pen_of(rgb);
+        under_add(win, x, y, w, h, p);
+        dpy_fill(win, x, y, w, h, p);
+    }
 }
 int zt_cpu_fast(void)
 {
@@ -111,7 +147,7 @@ void zt_text(int win, int f, int x, int y, unsigned fg, int bg, const char *s, i
     if (zt_rgb)
         dpy_rtext(win, &zt_font[f], x, y, fg | 0xFF000000u, bg < 0 ? 0 : (unsigned)bg | 0xFF000000u, 0, s, n);
     else
-        dpy_textf(win, &zt_font[f], x, y, pen_of(fg), bg < 0 ? 0 : pen_of((unsigned)bg), 0, s, n);
+        dpy_textf(win, &zt_font[f], x, y, pen_of(fg), bg < 0 ? under_pen(win, x + 1, y + zt_font[f].height / 2) : pen_of((unsigned)bg), 0, s, n);
 }
 /* a part missing from the theme (or a server without pictures): its colours, a fill and a 1-pixel edge */
 static const unsigned char flat0[ZP_N][2] = {
@@ -464,7 +500,7 @@ static int focusable(const struct zt_w *w)
 {
     return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && !(w->xflags & ZWX_OVER) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
            w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
-           w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input) ||
+           w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || w->kind == ZW_SHEET || (w->kind == ZW_CANVAS && w->input) ||
            (w->kind == ZW_INFOBAR && w->nlab && w->text));
 }
 static int tab_h(void) { return zt_th.control + 2; }
@@ -854,7 +890,7 @@ static void draw_one(struct zt_w *w)
         gp = gp->parent;
     int cls = gp ? ZTBG_GROUP : ZTBG_WINDOW, pic = bg_id(cls) != 0, tb = pic ? -1 : (int)bg;
     int ax = gp ? gp->x + 1 : 0, ay = gp ? gp->y + 1 : 0, aw = gp ? gp->w - 2 : z->w, ah = gp ? gp->h - 2 : z->h;
-    if (w->kind != ZW_TABS && !(pic && zt_bg_draw(id, cls, ax, ay, aw, ah, x - ring, y - ring, W + 2 * ring, H + 2 * ring)))
+    if (w->kind != ZW_TABS && w->kind != ZW_SHEET && !(pic && zt_bg_draw(id, cls, ax, ay, aw, ah, x - ring, y - ring, W + 2 * ring, H + 2 * ring)))
         zt_fill(id, x - ring, y - ring, W + 2 * ring, H + 2 * ring, bg);
     switch (w->kind) {
     case ZW_LABEL: case ZW_HEAD: {
@@ -1130,7 +1166,7 @@ static int own_canvas(const struct zt_w *w, short r[4])
     for (; w; w = w->next) {
         if (w->flags & ZWF_HIDE)
             continue;
-        if (w->kind == ZW_CANVAS && (w->xflags & ZWX_OWN)) {
+        if ((w->kind == ZW_CANVAS && (w->xflags & ZWX_OWN)) || w->kind == ZW_SHEET) {     /* (D127: so does a sheet) */
             r[0] = w->x, r[1] = w->y, r[2] = (short)(w->x + w->w), r[3] = (short)(w->y + w->h);
             return 1;
         }
@@ -1464,7 +1500,7 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
     struct zt_w *o = z->hot;
     z->hot = w;
     int rows = w && (w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT ||
-                     w->kind == ZW_INFOBAR);     /* (D70 29: a row's hover is that row drawn again) */
+                     w->kind == ZW_INFOBAR || w->kind == ZW_SHEET);     /* (D70 29: a row's hover is that row drawn again) */
     if (o && o != w) {
         int od = o->down;
         o->hot = 0;
@@ -1487,14 +1523,19 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
             zt_draw(w);
     }
 }
+static void mark(struct zt_w *w)        /* the focus came or went: drawn so (a sheet's cursor is its mark already) */
+{
+    if (w->kind == ZW_SHEET) zts_focus(w);
+    else zt_draw(w);
+}
 static void set_focus(struct zt_win *z, struct zt_w *w)
 {
     if (z->focus == w)
         return;
     struct zt_w *o = z->focus;
     z->focus = w;
-    if (o) zt_draw(o);
-    if (w) zt_draw(w);
+    if (o) mark(o);
+    if (w) mark(w);
 }
 static struct zt_w *walk(struct zt_w *w, struct zt_w *after, int *seen, struct zt_w **first, struct zt_w **prev)
 {
@@ -1706,8 +1747,9 @@ static void release(struct zt_win *z, int x, int y)
     if (!z->gone)                       /* (the callback may have closed the window) */
         set_hot(z, under, x, y);
 }
+static void edited(struct zt_w *w) { if (w->kind == ZW_SHEET) zts_edited(w); else zt_draw(w); }     /* (D127: a sheet's cell) */
 /* a key in a text field -> 1 taken, 0 not (Up, Down, Esc and other keys a field has no use for: the window's) */
-static int field_key(struct zt_w *w, int k, const struct dpyev *e)
+int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
     int c = w->cur;
     if (e->qual & (GQ_LAMIGA | GQ_RAMIGA)) {    /* (an Amiga key's shortcut is the menus', never text; Amiga+X empties
@@ -1717,13 +1759,13 @@ static int field_key(struct zt_w *w, int k, const struct dpyev *e)
         w->len = w->cur = 0;
         w->top = 0;
         w->buf[0] = 0;
-        zt_draw(w);
+        edited(w);
         return 1;
     }
     if (k == 1) {                       /* Ctrl-A: the whole text chosen, as a modern field (Shift-Left: the start) */
         w->xflags |= ZWX_ALL;
         w->cur = w->len;
-        zt_draw(w);
+        edited(w);
         return 1;
     }
     if (w->xflags & ZWX_ALL) {          /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
@@ -1735,7 +1777,7 @@ static int field_key(struct zt_w *w, int k, const struct dpyev *e)
             w->buf[0] = 0;
             c = 0;
             if (k == 8 || k == 127) {
-                zt_draw(w);
+                edited(w);
                 return 1;
             }
         }
@@ -1770,7 +1812,7 @@ static int field_key(struct zt_w *w, int k, const struct dpyev *e)
     }
     w->buf[w->len] = 0;
     w->cur = (unsigned short)(c > w->len ? w->len : c);
-    zt_draw(w);
+    edited(w);
     return 1;
 }
 static void key(struct zt_win *z, const struct dpyev *e)
@@ -1779,6 +1821,10 @@ static void key(struct zt_win *z, const struct dpyev *e)
         return;                         /* (a key let go) */
     int k = keys_code(e), sh = (e->qual & (GQ_LSHIFT | GQ_RSHIFT)) != 0;
     struct zt_w *f = z->focus;
+    if (k == 9 && f && f->kind == ZW_SHEET && z->key) {          /* (D127: Tab moves in a sheet: the program's) */
+        z->key(z, k);
+        return;
+    }
     if (k == 9) {
         focus_next(z, sh);
         return;
@@ -1788,7 +1834,7 @@ static void key(struct zt_win *z, const struct dpyev *e)
     if (f && !(f->flags & ZWF_OFF)) {
         switch (f->kind) {
         case ZW_FIELD:
-            if (field_key(f, k, e))
+            if (zt__field_key(f, k, e))
                 return;
             break;
         case ZW_LIST:
@@ -1964,6 +2010,12 @@ static void ui_tree(struct ui_out *o, struct zt_w *w)
         }
         break;
     }
+    case ZW_SHEET: {                    /* (D127) the cursor's cell */
+        const struct zt_sheet *g = w->ext;
+        snprintf(v, sizeof v, "%d %d", g->cr + 1, g->cc + 1);
+        ui_line(o, "sheet", w->x, w->y, w->w, w->h, fl, named, v);
+        break;
+    }
     case ZW_TABS: {
         int tx = w->x, n = 0;
         for (struct zt_w *p = w->child; p; p = p->next, n++) {
@@ -2062,7 +2114,7 @@ static void event(struct dpyev *e)
     case EV_FOCUS:
         z->active = (unsigned char)e->arg;
         if (z->focus)
-            zt_draw(z->focus);
+            mark(z->focus);
         break;
     case EV_ENTER:
         if (!e->arg && !z->press)

@@ -1,0 +1,1146 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith-sheet: Zenith's spreadsheet (DESIGN D127 6.1, docs/d127-office.md; docs/man/zenith-sheet.txt). The window
+ * is made of the kit's classes: the tools, the formula's field, the sheet grid (zt_sheet), the sheets' names and a
+ * status line; only the cells' contents are drawn here. The sheets, formulas and files are the office core's (fx.h). */
+#include "libz.h"
+#include "../zt/zt.h"
+#include "../keys.h"
+#include "../ztools/zx.h"
+#include "fx.h"
+#include "iff.h"
+#include "../zenith/zclock.h"
+#include <stdarg.h>
+
+#define ME "zenith-sheet"
+static const char USAGE[] = "usage: zenith-sheet [-v] [-at X Y] [-size W H] [FILE]\n       zenith-sheet -K\n";
+static int verbose, quit;
+static void say(const char *fmt, ...)
+{
+    if (!verbose) return;
+    char b[400];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    dprintf(1, "%s: %s\n", ME, b);
+}
+
+/* ================================================================ the state */
+static struct book *B, *clip;           /* the document; what was copied last */
+static int S;                           /* the sheet shown */
+static struct sheet *H;                 /* B->sh[S] */
+static struct area clip_a;              /* the copied area (its places in the sheet it came from) */
+static int clip_cut;                    /* it is moved when pasted (its sheet: clip_a.sh) */
+static unsigned clip_serial;
+static char path[256];
+static char ebuf[BK_EDITMAX];           /* the cursor's cell as text: the field and the cell edited in place share it */
+static int editing, typed_in;           /* a cell is edited; begun by typing (the arrows then go to the next cell) */
+static int pick_at = -1, pick_n;        /* the reference just picked with the pointer: its place in the text */
+static int lines_on = 1, tools_on = -1, status_due = 1, want_sep;
+static unsigned key_t;                  /* (-v) when a key came: its time to the screen said */
+
+static struct zt_win *win;
+static struct zt_w *toolbar, *name_l, *form_f, *bar, *grid, *tabs, *stat_l;
+static struct zt_sheet G;
+static char name_t[24], stat_t[160], title[300];
+static const char *tab_name[FX_SHEETS];
+
+static unsigned usec(unsigned t) { return t < 4000000u ? t * 1000u / 709u : t / 709u * 1000u; }     /* the E-clock's ticks */
+static void info(int kind, int ticks, const char *fmt, ...)
+{
+    static char m[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(m, sizeof m, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, m, 0, 0, 0);
+    if (ticks) zt_info_timeout(bar, ticks);
+    say("bar %s", m);
+}
+static const char *why(int e) { return e == -ENOMEM ? "not enough memory" : zstrerror(e) ? zstrerror(e) : "failed"; }
+static const char *base_of(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
+static int changed(void) { return B->edits != B->saved; }
+static void show_title(void)
+{
+    static char t[300];
+    snprintf(t, sizeof t, "%s%s - Sheet", changed() ? "*" : "", path[0] ? base_of(path) : "Untitled");
+    if (!win || !strcmp(t, title)) return;
+    strcpy(title, t);
+    dpy_title(win->id, title);
+}
+
+/* ================================================================ the cells drawn */
+static short latin[96];                 /* the widths of U+00A0-00FF in the UI font (asked once: the server is asked for them) */
+static int latin_ok;
+static int tw(int f, const char *s, int n)
+{
+    int w = 0;
+    if (f != ZF_UI) return zt_textw(f, s, n);
+    for (int i = 0; i < n; i++) {
+        u8 c = (u8)s[i];
+        if (c < 0x80) { w += zt_font[ZF_UI].adv[c]; continue; }
+        if ((c == 0xC2 || c == 0xC3) && i + 1 < n) {
+            int k = ((c & 3) << 6 | ((u8)s[i + 1] & 63)) - 0xA0;
+            if (k < 0) k = 0;
+            if (!latin_ok) { memset(latin, -1, sizeof latin); latin_ok = 1; }
+            if (latin[k] < 0) latin[k] = (short)zt_textw(ZF_UI, s + i, 2);
+            w += latin[k];
+            i++;
+            continue;
+        }
+        return w + zt_textw(ZF_UI, s + i, n - i);
+    }
+    return w;
+}
+#define COLW 88                         /* a column's width when none is set, in 1/8 of a digit: a date fits */
+static int col_w(struct zt_w *w, int c)
+{
+    (void)w;
+    int u = c < H->ncolw && H->colw[c] ? H->colw[c] : COLW;
+    return u * zt_font[ZF_UI].adv['0'] / 8 + 2 * zt_th.unit;
+}
+static int font_of(const struct style *s) { return s->flags & ST_BOLD ? ZF_BOLD : s->flags & ST_ITALIC ? ZF_ITALIC : ZF_UI; }
+static int empty_text(const struct cell *k) { return !k || (k->v.t == VT_EMPTY && !k->f); }
+static int left_text(const struct cell *k)      /* a text that may go on into the empty cells at its right */
+{
+    return k && k->v.t == VT_STR && k->v.len && B->style[k->style].align < 2;
+}
+/* the row last looked at: which cell's text reaches into (r, c): its column (-1 none), its right end in pixels from
+ * the left edge of c. The grid asks from left to right: one look serves a row */
+static struct { int r, c, src, end; } sp = { -1, 0, 0, 0 };
+static void spill(int r, int c)
+{
+    if (sp.r == r && sp.c == c) return;
+    int src = -1, end = 0, k = c - 1, w = 0;
+    if (sp.r == r && sp.c == c - 1 && empty_text(bk_cell(B, S, r, k))) {
+        src = sp.src;
+        end = src >= 0 ? sp.end - col_w(0, k) : 0;
+    } else {
+        for (; k >= 0 && k > c - 40; k--) {
+            w += col_w(0, k);
+            const struct cell *q = bk_cell(B, S, r, k);
+            if (empty_text(q)) continue;
+            if (left_text(q)) { src = k; end = zt_th.unit + tw(font_of(&B->style[q->style]), q->v.s, q->v.len) - w; }
+            break;
+        }
+    }
+    if (end <= 0) src = -1;
+    sp.r = r, sp.c = c, sp.src = src, sp.end = end;
+}
+static int joined(struct zt_w *w, int r, int c)
+{
+    (void)w;
+    if (!empty_text(bk_cell(B, S, r, c))) return 0;
+    spill(r, c);
+    return sp.src >= 0;
+}
+/* a value's text in at most room pixels (the general format gives digits away; what cannot be cut is ###) */
+static int fit(const struct cell *k, int f, int room, char *t, int cap, unsigned *col)
+{
+    int n = bk_shown(B, k, t, cap, col);
+    if (k->v.t != VT_NUM || tw(f, t, n) <= room) return n;
+    if (B->style[k->style].fmt == FMT_GENERAL)
+        for (int d = 9; d > 0; d--) {
+            n = dec_text(&k->v.d, d, B->point, t);
+            if (tw(f, t, n) <= room) {
+                if (k->v.d.e >= 0 || d > 2) return n;
+                break;
+            }
+        }
+    int hw = zt_font[f].adv['#'];
+    for (n = 0; n < cap - 1 && (n + 1) * hw <= room; n++) t[n] = '#';
+    t[n] = 0;
+    return n;
+}
+static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel)
+{
+    static char t[512];
+    const struct cell *k = bk_cell(B, S, r, c);
+    const struct style *s = &B->style[k ? k->style : 0];
+    int id = w->win->id, pad = zt_th.unit, f = font_of(s);
+    if (s->bg && !sel) zt_fill(id, x, y, ww, hh, s->bg & 0xFFFFFF);
+    unsigned fg = sel ? zt_th.col[ZC_SELECT_TEXT] : s->fg ? s->fg & 0xFFFFFF : zt_th.col[ZC_FIELD_TEXT];
+    if (s->flags & 0xF0) {              /* lines around it */
+        unsigned lc = zt_th.col[ZC_FIELD_TEXT];
+        if (s->flags & ST_LINE_T) zt_fill(id, x, y, ww, 1, lc);
+        if (s->flags & ST_LINE_B) zt_fill(id, x, y + hh - 1, ww, 1, lc);
+        if (s->flags & ST_LINE_L) zt_fill(id, x, y, 1, hh, lc);
+        if (s->flags & ST_LINE_R) zt_fill(id, x + ww - 1, y, 1, hh, lc);
+    }
+    if (empty_text(k)) {                /* the rest of a long text at the left */
+        spill(r, c);
+        if (sp.src < 0) return 0;
+        int src = sp.src, end = sp.end, tx = x;
+        const struct cell *q = bk_cell(B, S, r, src);
+        const struct style *qs = &B->style[q->style];
+        for (int i = src; i < c; i++) tx -= col_w(w, i);
+        zt_text(id, font_of(qs), tx + pad, y + (hh - zt_font[ZF_UI].height + 1) / 2, sel ? fg : qs->fg ? qs->fg & 0xFFFFFF : zt_th.col[ZC_FIELD_TEXT],
+                -1, q->v.s, q->v.len > 1000 ? 1000 : q->v.len);
+        return end > ww + 1 && empty_text(bk_cell(B, S, r, c + 1));
+    }
+    unsigned col = 0;
+    int room = ww - 2 * pad, n;
+    const char *p = t;
+    if (k->v.t == VT_STR && B->style[k->style].fmt < FMT_N) {
+        p = k->v.s;
+        n = k->v.len > 1000 ? 1000 : k->v.len;
+        for (int i = 0; i < n; i++) if (p[i] == '\n') { n = i; break; }
+    } else n = fit(k, f, room, t, sizeof t, &col);
+    if (col && !sel && !s->fg) fg = col & 0xFFFFFF;
+    int al = s->align ? s->align : k->v.t == VT_NUM ? 3 : k->v.t == VT_BOOL || k->v.t == VT_ERR ? 2 : 1, tx = x + pad, wide = 0;
+    if (al != 1 || k->v.t == VT_STR) wide = tw(f, p, n);
+    if (al == 3 && wide <= room) tx = x + ww - pad - wide;
+    if (al == 2 && wide <= room) tx = x + (ww - wide) / 2;
+    int ty = y + (hh - zt_font[ZF_UI].height + 1) / 2;
+    zt_text(id, f, tx, ty, fg, -1, p, n);
+    if (s->flags & ST_UNDER) zt_fill(id, tx, ty + zt_font[ZF_UI].height - 1, wide ? wide : tw(f, p, n), 1, fg);
+    return al == 1 && k->v.t == VT_STR && wide > room + pad && c + 1 < FX_COLS && empty_text(bk_cell(B, S, r, c + 1));
+}
+
+/* ---- what changed is drawn: the book tells every cell ---- */
+#define NTOUCH 48
+static struct { int r, c; } tq[NTOUCH];
+static int ntq, tq_all;
+static void touch(struct book *b, int sh, int r, int c)
+{
+    (void)b;
+    if (sh != S || tq_all) return;
+    if (ntq == NTOUCH) { tq_all = 1; return; }
+    tq[ntq].r = r;
+    tq[ntq++].c = c;
+}
+static void redraw_touched(void)
+{
+    sp.r = -1;
+    if (tq_all) zt_draw(grid);
+    else for (int i = 0; i < ntq; i++) {        /* with the empty cells its text may have covered, or covers now */
+        int a = tq[i].c, e = a, r = tq[i].r;
+        while (e + 1 < FX_COLS && e < a + 40 && empty_text(bk_cell(B, S, r, e + 1))) e++;
+        while (a > 0 && a > tq[i].c - 40 && empty_text(bk_cell(B, S, r, a))) a--;
+        const struct cell *k = bk_cell(B, S, r, a);
+        if (!left_text(k)) a = tq[i].c;
+        zt_sheet_cells(grid, r, a, r, e);
+    }
+    ntq = tq_all = 0;
+    int rows, cols;
+    bk_extent(B, S, &rows, &cols);
+    if (rows != G.urows || cols != G.ucols) { G.urows = rows; G.ucols = cols; }
+    status_due = 1;
+}
+
+/* ================================================================ the cursor's cell: its name, its text */
+static void label(struct zt_w *w, char *buf, int cap, const char *t)    /* drawn only when it says something new */
+{
+    if (!strcmp(buf, t)) return;
+    snprintf(buf, (size_t)cap, "%s", t);
+    zt_settext(w, buf);
+}
+static void field_show(void)
+{
+    form_f->len = (unsigned short)strlen(ebuf);
+    form_f->cur = editing ? grid->cur : 0;
+    if (!editing) form_f->top = 0;
+    zt_draw(form_f);
+}
+static void cell_show(void)
+{
+    char a[16], t[40];
+    fx_refname(G.cr, G.cc, a);
+    int nr = G.ar - G.cr, nc = G.ac - G.cc;
+    nr = nr < 0 ? -nr : nr;
+    nc = nc < 0 ? -nc : nc;
+    if (nr || nc) snprintf(t, sizeof t, "%s %dx%d", a, nr + 1, nc + 1);
+    else snprintf(t, sizeof t, "%s", a);
+    label(name_l, name_t, sizeof name_t, t);
+    if (editing) return;
+    const struct cell *k = bk_cell(B, S, G.cr, G.cc);
+    if (empty_text(k) && !ebuf[0] && !form_f->len) return;
+    bk_edit_text(B, k, ebuf, sizeof ebuf);
+    field_show();
+}
+static void moved(struct zt_w *w)
+{
+    (void)w;
+    cell_show();
+    status_due = 1;
+    if (verbose > 1) say("cursor %s", name_t);
+}
+static struct area chosen(void)
+{
+    struct area a = { S, G.cr < G.ar ? G.cr : G.ar, G.cc < G.ac ? G.cc : G.ac, G.cr < G.ar ? G.ar : G.cr, G.cc < G.ac ? G.ac : G.cc };
+    return a;
+}
+static void status(void)                /* the chosen cells' sum, mean and number */
+{
+    struct area a = chosen();
+    int rows, cols, n = 0, any = 0;
+    struct dec sum = dec_of(0);
+    char x[160];
+    status_due = 0;
+    if (editing) {
+        label(stat_l, stat_t, sizeof stat_t, ebuf[0] == '=' ? "Return: take it   Esc: leave it   click a cell: its name" : "Return: take it   Esc: leave it");
+        return;
+    }
+    bk_extent(B, S, &rows, &cols);
+    if (a.r0 != a.r1 || a.c0 != a.c1)
+        for (int c = a.c0; c <= a.c1 && c < cols; c++)
+            for (int r = a.r0; r <= a.r1 && r < rows; r++) {
+                const struct cell *k = bk_cell(B, S, r, c);
+                if (!k) { r |= CHUNK - 1; continue; }
+                if (k->v.t != VT_EMPTY) any++;
+                if (k->v.t == VT_NUM) { n++; dec_add(&sum, &k->v.d); }
+            }
+    if (n > 1) {
+        struct dec m = sum, d = dec_of(n);
+        char t[40], u[40];
+        dec_div(&m, &d);
+        dec_text(&sum, 12, B->point, t);
+        dec_text(&m, 8, B->point, u);
+        snprintf(x, sizeof x, "Sum %s   Average %s   Count %d", t, u, any);
+    } else if (any > 1) snprintf(x, sizeof x, "Count %d", any);
+    else {
+        char e[40], l[16];
+        fx_colname(cols ? cols - 1 : 0, l);
+        if (cols) snprintf(e, sizeof e, "A1:%s%d", l, rows);
+        else strcpy(e, "Empty");
+        snprintf(x, sizeof x, "%s", e);
+    }
+    label(stat_l, stat_t, sizeof stat_t, x);
+}
+static void tabs_show(void)
+{
+    for (int i = 0; i < B->nsh; i++) tab_name[i] = B->sh[i]->name;
+    tabs->nlab = B->nsh;
+    tabs->value = S;
+    if (win) zt_relayout(win);
+}
+static void keep_view(void)             /* the grid's place into the sheet */
+{
+    H->cr = G.cr; H->cc = G.cc; H->ar = G.ar; H->ac = G.ac; H->top = G.top; H->left = G.left; H->fr = G.fr; H->fc = G.fc;
+}
+static void sheet_show(int n)
+{
+    S = n < 0 ? 0 : n >= B->nsh ? B->nsh - 1 : n;
+    H = B->sh[S];
+    G.cr = H->cr; G.cc = H->cc; G.ar = H->ar; G.ac = H->ac; G.top = H->top; G.left = H->left; G.fr = H->fr; G.fc = H->fc;
+    bk_extent(B, S, &G.urows, &G.ucols);
+    ntq = tq_all = 0;
+    sp.r = -1;
+    cell_show();
+    tabs_show();
+    zt_draw(grid);
+    status_due = 1;
+}
+
+/* ================================================================ steps */
+static int done(void)                   /* a step ends: what it changed drawn, its failure said */
+{
+    unsigned t0 = sys_hrtime(), n = B->evals;
+    int e = bk_end(B);
+    unsigned t = usec(sys_hrtime() - t0);
+    if (B->evals != n) say("computed %u formulas in %u us", B->evals - n, t);
+    redraw_touched();
+    cell_show();
+    show_title();
+    if (e) info(ZTI_ERROR, 0, "Not all of it was done: %s", e == -ENOSPC ? "the last rows or columns are in use" : why(e));
+    return e;
+}
+static int commit(void)                 /* the edited text taken -> 0: it is wrong and stays open */
+{
+    if (!editing) return 1;
+    int had = !(bar->flags & ZWF_HIDE);
+    bk_begin(B, "Typing");
+    int e = bk_input(B, S, G.cr, G.cc, ebuf);
+    if (e == -EINVAL) {
+        bk_end(B);
+        info(ZTI_ERROR, 0, "%s", fx_errtext);
+        grid->cur = (unsigned short)(fx_errpos + 1 > grid->len ? grid->len : fx_errpos + 1);
+        zt_sheet_edit(grid, ebuf, sizeof ebuf, 0);
+        win->focus = grid;
+        return 0;
+    }
+    editing = 0;
+    zt_sheet_edit(grid, 0, 0, 0);
+    done();
+    if (had && bar->group == ZTI_ERROR && !e) zt_info(bar, 0, 0, 0, 0, 0);
+    if (win->focus == form_f) win->focus = grid;
+    if (verbose) {
+        char a[16], v[80];
+        const struct cell *k = bk_cell(B, S, G.cr, G.cc);
+        fx_refname(G.cr, G.cc, a);
+        bk_shown(B, k, v, sizeof v, 0);
+        say("%s '%.80s' shows '%s'", a, ebuf, v);
+    }
+    return 1;
+}
+static void leave(void)                 /* Esc: the cell as it was */
+{
+    if (!editing) return;
+    editing = 0;
+    zt_sheet_edit(grid, 0, 0, 0);
+    if (win->focus == form_f) win->focus = grid;
+    if (!(bar->flags & ZWF_HIDE)) zt_info(bar, 0, 0, 0, 0, 0);
+    cell_show();
+    status_due = 1;
+}
+static void begin(int fresh)            /* fresh: a letter typed, the old text goes */
+{
+    if (editing) return;
+    if (fresh) ebuf[0] = 0;
+    editing = 1;
+    typed_in = fresh;
+    pick_at = -1;
+    zt_sheet_edit(grid, ebuf, sizeof ebuf, 0);
+    status_due = 1;
+}
+static void on_typed(struct zt_w *w)    /* the text edited in the cell: the field shows it too */
+{
+    (void)w;
+    if (!editing) return;
+    form_f->len = grid->len;
+    form_f->cur = grid->cur;
+    if (win->focus != form_f) zt_draw(form_f);
+}
+static int on_ended(struct zt_w *w, int how) { (void)w; (void)how; return commit(); }
+static void on_open(struct zt_w *w) { (void)w; begin(0); }
+static int wants_ref(void)              /* a formula, and the cursor where a value is wanted */
+{
+    if (ebuf[0] != '=') return 0;
+    int i = grid->cur;
+    if (pick_at >= 0 && pick_at + pick_n == i) return 1;
+    while (i > 1 && ebuf[i - 1] == ' ') i--;
+    return i == 1 || strchr("=+-*/^&(,;<>:", ebuf[i - 1]) != 0;
+}
+static int pr0, pc0;                    /* where the picking began */
+static void put_ref(int r, int c, int drag)
+{
+    char t[40];
+    int n;
+    if (!drag || pick_at < 0) { pr0 = r; pc0 = c; if (pick_at < 0 || pick_at + pick_n != grid->cur) { pick_at = grid->cur; pick_n = 0; } }
+    int r0 = r < pr0 ? r : pr0, r1 = r < pr0 ? pr0 : r, c0 = c < pc0 ? c : pc0, c1 = c < pc0 ? pc0 : c;
+    n = fx_refname(r0, c0, t);
+    if (r0 != r1 || c0 != c1) { t[n++] = ':'; n += fx_refname(r1, c1, t + n); }
+    int len = grid->len, was = pick_n;
+    if (len - pick_n + n + 1 > (int)sizeof ebuf) return;
+    memmove(ebuf + pick_at + n, ebuf + pick_at + pick_n, (size_t)(len - pick_at - pick_n + 1));
+    memcpy(ebuf + pick_at, t, (size_t)n);
+    pick_n = n;
+    grid->len = (unsigned short)(len - was + n);
+    grid->cur = (unsigned short)(pick_at + n);
+    zt_sheet_edit(grid, 0, -1, 0);
+}
+static int on_pick(struct zt_w *w, int r, int c, int drag)
+{
+    (void)w;
+    if (!editing || (!drag && !wants_ref())) return 0;
+    put_ref(r, c, drag);
+    return 1;
+}
+static void on_resize(struct zt_w *w, int c, int px)
+{
+    static int before = -1, col = -1;
+    int cw = zt_font[ZF_UI].adv['0'], pad = 2 * zt_th.unit, u;
+    if (px == -1) {                     /* what fits the widest text */
+        int rows, cols, most = 0;
+        static char t[512];
+        bk_extent(B, S, &rows, &cols);
+        for (int r = 0; r < rows; r++) {
+            const struct cell *k = bk_cell(B, S, r, c);
+            if (!k) { r |= CHUNK - 1; continue; }
+            if (k->v.t == VT_EMPTY) continue;
+            int n = bk_shown(B, k, t, sizeof t, 0), v = tw(font_of(&B->style[k->style]), t, n);
+            if (v > most) most = v;
+        }
+        u = most ? ((most + zt_th.unit + 1) * 8 + cw - 1) / cw : COLW;
+        bk_begin(B, "Column width");
+        bk_colw(B, S, c, u > 1200 ? 1200 : u);
+        done();
+        sp.r = -1;
+        zt_draw(w);
+        return;
+    }
+    if (!px) {                          /* let go: one step of the whole drag */
+        if (col < 0) return;
+        u = H->colw[col];
+        H->colw[col] = (u16)before;
+        bk_begin(B, "Column width");
+        bk_colw(B, S, col, u);
+        col = -1;
+        done();
+        return;
+    }
+    if (c != col) {
+        if (c >= H->ncolw) { bk_colw(B, S, c, COLW); if (c >= H->ncolw) return; }
+        col = c;
+        before = H->colw[c];
+    }
+    u = ((px - pad) * 8 + cw / 2) / cw;
+    H->colw[c] = (u16)(u < 4 ? 4 : u > 1200 ? 1200 : u);
+    sp.r = -1;
+}
+
+/* ================================================================ files */
+static void newbook(struct book *b, const char *p)
+{
+    leave();
+    bk_free(B);
+    B = b;
+    B->touch = touch;
+    snprintf(path, sizeof path, "%s", p);
+    bk_recalc_all(B, 1);
+    sheet_show(0);
+    show_title();
+}
+static int now(int *day, int *sec)
+{
+    struct zc_cfg c;                    /* (the clock's zone, as the panel shows it) */
+    zc_cfg_default(&c);
+    zc_cfg_read(&c);
+    zc_t t = zc_tolocal(&c.tz, (zc_t)sys_time());
+    *day = (int)(t / 86400) + 25569;
+    *sec = (int)(t % 86400);
+    return 0;
+}
+static int is_csv(const char *p)
+{
+    const char *e = strrchr(base_of(p), '.');
+    return e && (!strcmp(e, ".csv") || !strcmp(e, ".tsv") || !strcmp(e, ".txt") || !strcmp(e, ".CSV"));
+}
+static void open_file(const char *p)
+{
+    unsigned n = 0, t0 = sys_hrtime();
+    char *d = zslurp(p, 16u << 20, &n);
+    if (!d) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); return; }
+    if (n >= 12 && !memcmp(d, "FORM", 4)) {
+        struct book *b = bk_unpack((u8 *)d, n);
+        free(d);
+        if (!b) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), bk_why); return; }
+        b->now = now;
+        newbook(b, p);
+        if (bk_left) info(ZTI_WARN, 0, "%d formulas are from a later Sheet: their values are kept, not computed", bk_left);
+    } else {
+        struct book *b = bk_new();
+        int r = -ENOMEM, sep = csv_guess(d, n);
+        if (b) { b->now = now; r = csv_read(b, 0, d, n, (char)sep); bk_forget(b); bk_settled(b); b->edits = b->saved = 0; }
+        free(d);
+        if (r < 0 && r != -E2BIG) { bk_free(b); info(ZTI_ERROR, 0, "%s: %s", base_of(p), why(r)); return; }
+        want_sep = sep;
+        newbook(b, p);
+        if (r == -E2BIG) info(ZTI_WARN, 0, "%s has more than 1048576 rows: the rest was left out", base_of(p));
+    }
+    int rows, cols;
+    bk_extent(B, S, &rows, &cols);
+    say("opened %s: %d sheets, %d rows, %d columns in %u ms", base_of(p), B->nsh, rows, cols, (sys_hrtime() - t0) / 709u);
+}
+static int save_to(const char *p)
+{
+    void *d;
+    int n, csv = is_csv(p);
+    keep_view();
+    unsigned t0 = sys_hrtime();
+    if (csv) n = csv_write(B, S, (char)(!strcmp(strrchr(p, '.'), ".tsv") ? '\t' : want_sep ? want_sep : B->point == ',' ? ';' : ','), (char **)&d);
+    else n = bk_pack(B, (u8 **)&d);
+    int r = n < 0 ? n : iff_save(p, d, (unsigned)n);
+    if (n >= 0) free(d);
+    if (r) { info(ZTI_ERROR, 0, "%s was not saved: %s", base_of(p), why(r)); return 0; }
+    if (p != path) snprintf(path, sizeof path, "%s", p);
+    B->saved = B->edits;
+    show_title();
+    if (csv) info(ZTI_WARN, 800, "Saved as CSV: this sheet's values, without formulas and looks");
+    else info(ZTI_OK, 300, "Saved %s", base_of(p));
+    say("saved %s: %d bytes in %u ms", base_of(p), n, (sys_hrtime() - t0) / 709u);
+    return 1;
+}
+static void (*after)(void);             /* what waits for the document to be saved or let go */
+static void saved_as(const char *p)
+{
+    void (*f)(void) = after;
+    after = 0;
+    if (!p) return;
+    char t[256];
+    snprintf(t, sizeof t, "%s%s", p, strchr(base_of(p), '.') ? "" : ".zsheet");
+    if (save_to(t) && f) f();
+}
+static const char *dir_now(void)
+{
+    static char d[256];
+    if (path[0] && strrchr(path, '/')) { snprintf(d, sizeof d, "%s", path); char *s = strrchr(d, '/'); s[s == d] = 0; return d; }
+    const char *h = getenv("HOME");
+    return h ? h : "/";
+}
+static void save_as(void) { zt_choose("Save as", dir_now(), path[0] ? base_of(path) : "untitled.zsheet", 1, saved_as); }
+static void save(void)
+{
+    if (!path[0]) { save_as(); return; }
+    void (*f)(void) = after;
+    after = 0;
+    if (save_to(path) && f) f();
+}
+static void ask_answer(struct zt_w *w)
+{
+    int v = w->value;
+    void (*f)(void) = after;
+    zt_info(bar, 0, 0, 0, 0, 0);
+    if (v == 0) { save(); return; }
+    after = 0;
+    if (v == 1 && f) f();
+}
+static void unless_changed(void (*f)(void))     /* f, after the question when there is something to lose */
+{
+    static const char *const b[] = { "Save", "Do not save", "Cancel" };
+    if (!commit()) return;
+    if (!changed()) { f(); return; }
+    after = f;
+    zt_info(bar, ZTI_WARN, "The document has changes that are not saved", b, 3, ask_answer);
+}
+static void do_quit(void) { quit = 1; }
+static void do_new(void)
+{
+    struct book *b = bk_new();
+    if (!b) { info(ZTI_ERROR, 0, "Not enough memory"); return; }
+    b->now = now;
+    want_sep = 0;
+    newbook(b, "");
+}
+static void opened(const char *p) { if (p) open_file(p); }
+static void do_open(void) { zt_choose("Open", dir_now(), 0, 0, opened); }
+static char drop_p[256];
+static void do_drop(void) { open_file(drop_p); }
+static void on_drop(struct zt_win *w, const char *paths)
+{
+    (void)w;
+    snprintf(drop_p, sizeof drop_p, "%s", paths);
+    char *n = strchr(drop_p, '\n');
+    if (n) *n = 0;
+    unless_changed(do_drop);
+}
+
+/* ================================================================ the clipboard */
+static char *side_file(void)            /* cells with their formulas and looks, for the office programs */
+{
+    static char p[300];
+    const char *h = getenv("HOME");
+    snprintf(p, sizeof p, "%s/.cache", h ? h : "");
+    sys_mkdir(p);
+    strcat(p, "/zenith-office");
+    sys_mkdir(p);
+    strcat(p, "/clip");
+    return p;
+}
+static unsigned serial_now(char **text, int *len)       /* the clipboard's serial (0: there is none), its text */
+{
+    struct dpyclip c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    if (text) { *text = 0; *len = 0; }
+    if (dpy_call(DPY_CLIP, CLIP_GET, (unsigned)&c, 0, 0) < 0) return 0;         /* (the chipset's server has none) */
+    if (text) {
+        if (!strcmp(c.type, CLIP_TEXT) && c.len && (*text = malloc(c.len + 1))) {
+            unsigned l;
+            char ty[16];
+            int n = dpy_clip_get(ty, *text, c.len, &l);
+            *len = n < 0 ? 0 : n;
+            (*text)[*len] = 0;
+        }
+    }
+    return c.serial;
+}
+static void copy(int cut)
+{
+    struct area a = chosen();
+    char *t;
+    int n = bk_tsv(B, &a, &t);
+    if (n < 0) { info(ZTI_ERROR, 0, "Not copied: %s", why(n)); return; }
+    bk_free(clip);
+    if (!(clip = bk_new())) { free(t); info(ZTI_ERROR, 0, "Not copied: not enough memory"); return; }
+    clip->point = B->point;
+    bk_begin(clip, "");
+    struct area u = a;                  /* (whole columns: as far as they are used) */
+    int rows, cols;
+    bk_extent(B, S, &rows, &cols);
+    if (u.r1 >= rows) u.r1 = rows > u.r0 ? rows - 1 : u.r0;
+    if (u.c1 >= cols) u.c1 = cols > u.c0 ? cols - 1 : u.c0;
+    int e = bk_copy(clip, B, &u, 0, u.r0, u.c0, u.r1 - u.r0 + 1, u.c1 - u.c0 + 1);
+    clip->cur = 0;                      /* (its undo is not wanted; its formulas are never computed here) */
+    bk_settled(clip);
+    clip_a = u;
+    clip_cut = cut;
+    int r = dpy_clip_set(CLIP_TEXT, t, (unsigned)n);
+    free(t);
+    clip_serial = r > 0 ? (unsigned)r : 0;
+    clip->clip = clip_serial;
+    clip->sh[0]->cr = u.r0; clip->sh[0]->cc = u.c0; clip->sh[0]->ar = u.r1; clip->sh[0]->ac = u.c1;
+    u8 *p;
+    int m = e ? -1 : bk_pack(clip, &p);
+    if (m >= 0) { iff_save(side_file(), p, (unsigned)m); free(p); }
+    if (e) info(ZTI_ERROR, 0, "Not all of it was copied: %s", why(e));
+    else info(ZTI_OK, 300, cut ? "Cut: it moves where it is pasted" : "Copied");
+}
+static void paste(void)
+{
+    char *t = 0;
+    int n = 0;
+    unsigned s = serial_now(&t, &n);
+    struct book *src = clip, *tmp = 0;
+    struct area a = clip_a, to = chosen();
+    if (!clip || s != clip_serial) {    /* somebody else's: an office program's cells, else text */
+        unsigned m = 0;
+        char *d = zslurp(side_file(), 16u << 20, &m);
+        clip_cut = 0;
+        src = tmp = d ? bk_unpack((u8 *)d, m) : 0;
+        free(d);
+        if (tmp && tmp->clip == s) {
+            const struct sheet *h = tmp->sh[0];
+            a = (struct area){ 0, h->cr, h->cc, h->ar < h->cr ? h->cr : h->ar, h->ac < h->cc ? h->cc : h->ac };
+        } else {
+            bk_free(tmp);
+            src = tmp = 0;
+            if (!n) { free(t); info(ZTI_ERROR, 300, "The clipboard is empty"); return; }
+            if (!(src = tmp = bk_new()) || (n = csv_read(tmp, 0, t, (unsigned)n, '\t')) < 0) {
+                free(t);
+                bk_free(tmp);
+                info(ZTI_ERROR, 0, "Not pasted: %s", tmp ? why(n) : "not enough memory");
+                return;
+            }
+            int rows, cols;
+            bk_extent(tmp, 0, &rows, &cols);
+            a = (struct area){ 0, 0, 0, rows ? rows - 1 : 0, cols ? cols - 1 : 0 };
+        }
+    }
+    free(t);
+    int h = a.r1 - a.r0 + 1, w = a.c1 - a.c0 + 1, nr = to.r1 - to.r0 + 1, nc = to.c1 - to.c0 + 1;
+    if (nr % h || nr < h) nr = h;       /* (a chosen area some times as large is filled) */
+    if (nc % w || nc < w) nc = w;
+    bk_begin(B, "Paste");
+    if (clip_cut && src == clip) { bk_move(B, &clip_a, S, to.r0, to.c0); clip_cut = 0; }
+    else { a.sh = 0; bk_copy(B, src, &a, S, to.r0, to.c0, nr, nc); }
+    done();
+    bk_free(tmp);
+    if (to.r0 + h > 1 || w > 1) { zt_sheet_goto(grid, to.r0, to.c0, 0); zt_sheet_goto(grid, to.r0 + nr - 1, to.c0 + nc - 1, 2); }
+}
+
+/* ================================================================ what the keys and menus do */
+enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT, A_PGUP, A_PGDN, A_PGLEFT, A_PGRIGHT, A_EUP, A_EDOWN,
+       A_ELEFT, A_ERIGHT, A_SEUP, A_SEDOWN, A_SELEFT, A_SERIGHT, A_START, A_LAST, A_ALL, A_EDIT, A_ENTER, A_NEXT, A_PREV, A_CANCEL, A_CLEAR,
+       A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_FILLD, A_FILLR, A_SUM, A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_BOLD, A_ITALIC, A_UNDER,
+       A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
+       A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_N };
+static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
+    "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
+    "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
+    "cut", "copy", "paste", "fill-down", "fill-right", "sum", "new", "open", "save", "save-as", "close", "bold", "italic", "underline",
+    "align-left", "align-middle", "align-right", "general", "number", "thousands", "percent", "date", "time", "insert-row", "insert-column",
+    "delete-row", "delete-column", "insert-sheet", "delete-sheet", "next-sheet", "previous-sheet", "fit-column", "freeze", "grid-lines", "tools",
+    "recalculate", "go-to", "help" };
+static const char defaults[] =
+    "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
+    "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
+    "<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> select-up\n<S-Down> select-down\n<S-Left> select-left\n<S-Right> select-right\n"
+    "<M-Up> page-up\n<M-Down> page-down\n<M-Left> page-left\n<M-Right> page-right\n<C-Up> edge-up\n<C-Down> edge-down\n<C-Left> edge-left\n"
+    "<C-Right> edge-right\n<C-S-Up> select-edge-up\n<C-S-Down> select-edge-down\n<C-S-Left> select-edge-left\n<C-S-Right> select-edge-right\n"
+    "<Return> enter\n<Tab> next\n<S-Tab> previous\n<Esc> cancel\n<Del> clear\n<BS> clear\n<F1> help\n<Help> help\n<F2> edit\n<F5> go-to\n"
+    "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
+    "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
+    "<C-e> sum\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
+    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n";
+static struct kbind binds[112];
+static struct keyset K = { actname, A_N, binds, 0, 112, "" };
+
+/* the end of the filled cells that way, or of the empty ones: Ctrl+arrow */
+static void edge(int dr, int dc, int ext)
+{
+    int r = ext ? G.ar : G.cr, c = ext ? G.ac : G.cc, rows, cols;
+    bk_extent(B, S, &rows, &cols);
+#define FULL(r_, c_) (!empty_text(bk_cell(B, S, (r_), (c_))))
+    int far = dr ? (dr > 0 ? FX_ROWS - 1 : 0) : (dc > 0 ? FX_COLS - 1 : 0), used = dr ? rows - 1 : cols - 1;
+    int *p = dr ? &r : &c, d = dr + dc;
+    if (*p == far) return;
+    int on = FULL(r, c) && FULL(r + dr, c + dc);
+    for (;;) {
+        *p += d;
+        if (*p == far || (d > 0 && *p > used)) { *p = d > 0 && *p > used ? far : *p; break; }
+        if (on ? !FULL(r, c) : FULL(r, c)) { if (on) *p -= d; break; }
+    }
+    if (*p == far && d > 0 && on) *p = used;
+    zt_sheet_goto(grid, r, c, ext);
+}
+static void restyle(const char *what, void (*fn)(struct style *, int), int arg)   /* the chosen cells' looks */
+{
+    struct area a = chosen();
+    if ((long)(a.r1 - a.r0 + 1) * (a.c1 - a.c0 + 1) > 20000) {  /* whole columns: their used cells, with a word */
+        int rows, cols;
+        bk_extent(B, S, &rows, &cols);
+        if (a.r1 >= rows) a.r1 = rows - 1;
+        if (a.c1 >= cols) a.c1 = cols - 1;
+        if (a.r1 < a.r0 || a.c1 < a.c0) { info(ZTI_INFO, 500, "There are no cells there yet to give a look"); return; }
+    }
+    bk_begin(B, what);
+    for (int c = a.c0; c <= a.c1; c++)
+        for (int r = a.r0; r <= a.r1 && !B->err; r++) {
+            const struct cell *k = bk_cell(B, S, r, c);
+            struct style s = B->style[k ? k->style : 0];
+            fn(&s, arg);
+            int n = bk_mkstyle(B, &s);
+            if (n < 0) { B->err = n; break; }
+            bk_style(B, S, r, c, n);
+        }
+    done();
+}
+static void st_flag(struct style *s, int f) { if (f > 0) s->flags |= (u8)f; else s->flags &= (u8)~-f; }
+static void st_align(struct style *s, int a) { s->align = (u8)a; }
+static void st_fmt(struct style *s, int f) { s->fmt = (u16)f; }
+static void flag(const char *what, int f)       /* on, or off when the cursor's cell has it */
+{
+    const struct cell *k = bk_cell(B, S, G.cr, G.cc);
+    restyle(what, st_flag, B->style[k ? k->style : 0].flags & f ? -f : f);
+}
+static void fill(int right)             /* the first row (column) of the area into the rest; one cell: from its neighbour */
+{
+    struct area a = chosen(), f;
+    if (right ? a.c0 == a.c1 : a.r0 == a.r1) { if (right) { if (!a.c0) return; a.c0--; } else { if (!a.r0) return; a.r0--; } }
+    f = a;
+    if (right) { f.c1 = f.c0; a.c0++; } else { f.r1 = f.r0; a.r0++; }
+    if ((long)(a.r1 - a.r0 + 1) * (a.c1 - a.c0 + 1) > 200000) { info(ZTI_ERROR, 0, "That is too large an area to fill"); return; }
+    bk_begin(B, right ? "Fill right" : "Fill down");
+    bk_copy(B, B, &f, S, a.r0, a.c0, a.r1 - a.r0 + 1, a.c1 - a.c0 + 1);
+    done();
+}
+static void sum(void)                   /* =SUM( of the numbers above, or at the left ) */
+{
+    int r = G.cr, c = G.cc, a;
+    char t[40];
+    const struct cell *k;
+#define ISNUM(r_, c_) ((k = bk_cell(B, S, (r_), (c_))) && k->v.t == VT_NUM)
+    for (a = r; a > 0 && ISNUM(a - 1, c); a--) ;
+    strcpy(t, "=SUM(");
+    int n = 5;
+    if (a < r) { n += fx_refname(a, c, t + n); t[n++] = ':'; n += fx_refname(r - 1, c, t + n); }
+    else {
+        for (a = c; a > 0 && ISNUM(r, a - 1); a--) ;
+        if (a < c) { n += fx_refname(r, a, t + n); t[n++] = ':'; n += fx_refname(r, c - 1, t + n); }
+    }
+    strcpy(t + n, ")");
+    begin(1);
+    strcpy(ebuf, t);
+    zt_sheet_edit(grid, ebuf, sizeof ebuf, 0);
+    if (n == 5) { grid->cur = 5; zt_sheet_edit(grid, 0, -1, 0); typed_in = 0; }     /* (no numbers near: the area is picked) */
+}
+static void lines(int col, int out)
+{
+    struct area a = chosen();
+    int at = col ? a.c0 : a.r0, n = (col ? a.c1 : a.r1) - at + 1;
+    if (n > 5000) { info(ZTI_ERROR, 300, "Choose fewer rows or columns"); return; }
+    static const char *const w[4] = { "Insert rows", "Insert columns", "Delete rows", "Delete columns" };
+    bk_begin(B, w[col + 2 * out]);
+    bk_lines(B, S, col, at, out ? -n : n);
+    tq_all = 1;
+    done();
+}
+static void add_sheet(void)
+{
+    char t[24];
+    int n = B->nsh + 1;
+    do snprintf(t, sizeof t, "Sheet%d", n++); while (bk_sheet_find(B, t, (int)strlen(t)) >= 0);
+    keep_view();
+    bk_begin(B, "Insert a sheet");
+    int r = bk_sheet_add(B, t, S + 1);
+    if (!done() && r >= 0) sheet_show(r);
+}
+static void again(const char *w, const char *how)       /* after undo or redo */
+{
+    if (!w) { info(ZTI_INFO, 300, "Nothing to %s", how); return; }
+    if (S >= B->nsh || B->sh[S] != H) sheet_show(S);
+    else { tq_all = 1; redraw_touched(); tabs_show(); cell_show(); }
+    show_title();
+    if (B->err) info(ZTI_ERROR, 0, "Not all of it: %s", why(B->err));
+    else info(ZTI_INFO, 200, "%s: %s", how[0] == 'u' ? "Undone" : "Done again", w);
+}
+static void show_tools(int on)
+{
+    toolbar->flags = (u8)(on ? toolbar->flags & ~ZWF_HIDE : toolbar->flags | ZWF_HIDE);
+    if (win) zt_relayout(win);
+}
+static void go_to(void)                 /* the place is typed in the cell's field */
+{
+    info(ZTI_INFO, 500, "Type a place (B12, or C1:C9) and Return");
+    begin(1);
+    typed_in = 2;
+}
+static void act(int a)
+{
+    if (editing && a > A_CLEAR && !commit()) return;
+    int p, q;
+    switch (a) {
+    case A_UP: zt_sheet_goto(grid, G.cr - 1, G.cc, 0); break;
+    case A_DOWN: zt_sheet_goto(grid, G.cr + 1, G.cc, 0); break;
+    case A_LEFT: zt_sheet_goto(grid, G.cr, G.cc - 1, 0); break;
+    case A_RIGHT: zt_sheet_goto(grid, G.cr, G.cc + 1, 0); break;
+    case A_SUP: zt_sheet_goto(grid, G.ar - 1, G.ac, 1); break;
+    case A_SDOWN: zt_sheet_goto(grid, G.ar + 1, G.ac, 1); break;
+    case A_SLEFT: zt_sheet_goto(grid, G.ar, G.ac - 1, 1); break;
+    case A_SRIGHT: zt_sheet_goto(grid, G.ar, G.ac + 1, 1); break;
+    case A_PGUP: case A_PGDN:
+        p = zt_sheet_page(grid, 0) * (a == A_PGUP ? -1 : 1);
+        zt_sheet_scroll(grid, G.top + p, G.left);
+        zt_sheet_goto(grid, G.cr + p, G.cc, 0);
+        break;
+    case A_PGLEFT: case A_PGRIGHT:
+        zt_sheet_page(grid, &q);
+        if (a == A_PGLEFT) q = -q;
+        zt_sheet_scroll(grid, G.top, G.left + q);
+        zt_sheet_goto(grid, G.cr, G.cc + q, 0);
+        break;
+    case A_EUP: edge(-1, 0, 0); break;
+    case A_EDOWN: edge(1, 0, 0); break;
+    case A_ELEFT: edge(0, -1, 0); break;
+    case A_ERIGHT: edge(0, 1, 0); break;
+    case A_SEUP: edge(-1, 0, 1); break;
+    case A_SEDOWN: edge(1, 0, 1); break;
+    case A_SELEFT: edge(0, -1, 1); break;
+    case A_SERIGHT: edge(0, 1, 1); break;
+    case A_START: zt_sheet_goto(grid, 0, 0, 0); break;
+    case A_LAST: { int r, c; bk_extent(B, S, &r, &c); zt_sheet_goto(grid, r ? r - 1 : 0, c ? c - 1 : 0, 0); break; }
+    case A_ALL: { int r, c; bk_extent(B, S, &r, &c); zt_sheet_select(grid, 0, 0, r ? r - 1 : 0, c ? c - 1 : 0); break; }
+    case A_EDIT: begin(0); break;
+    case A_ENTER: zt_sheet_goto(grid, G.cr + 1, G.cc, 0); break;
+    case A_NEXT: zt_sheet_goto(grid, G.cr, G.cc + 1, 0); break;
+    case A_PREV: zt_sheet_goto(grid, G.cr, G.cc - 1, 0); break;
+    case A_CANCEL: zt_info(bar, 0, 0, 0, 0, 0); if (G.ar != G.cr || G.ac != G.cc) zt_sheet_goto(grid, G.cr, G.cc, 0); clip_cut = 0; break;
+    case A_CLEAR: { struct area s = chosen(); bk_begin(B, "Clear"); bk_clear(B, &s); done(); break; }
+    case A_UNDO: again(bk_undo(B), "undo"); break;
+    case A_REDO: again(bk_redo(B), "redo"); break;
+    case A_CUT: copy(1); break;
+    case A_COPY: copy(0); break;
+    case A_PASTE: paste(); break;
+    case A_FILLD: fill(0); break;
+    case A_FILLR: fill(1); break;
+    case A_SUM: sum(); break;
+    case A_NEW: unless_changed(do_new); break;
+    case A_OPEN: unless_changed(do_open); break;
+    case A_SAVE: after = 0; save(); break;
+    case A_SAVEAS: after = 0; save_as(); break;
+    case A_CLOSE: unless_changed(do_quit); break;
+    case A_BOLD: flag("Bold", ST_BOLD); break;
+    case A_ITALIC: flag("Italic", ST_ITALIC); break;
+    case A_UNDER: flag("Underline", ST_UNDER); break;
+    case A_LEFTT: restyle("Align left", st_align, 1); break;
+    case A_MIDDLE: restyle("Align in the middle", st_align, 2); break;
+    case A_RIGHTT: restyle("Align right", st_align, 3); break;
+    case A_GENERAL: restyle("General format", st_fmt, FMT_GENERAL); break;
+    case A_NUMBER: restyle("Two decimals", st_fmt, FMT_00); break;
+    case A_THOUSANDS: restyle("Thousands", st_fmt, FMT_K00); break;
+    case A_PERCENT: restyle("Percent", st_fmt, FMT_PCT); break;
+    case A_DATE: restyle("Date", st_fmt, FMT_DATE); break;
+    case A_TIME: restyle("Time", st_fmt, FMT_TIME); break;
+    case A_ROWIN: lines(0, 0); break;
+    case A_COLIN: lines(1, 0); break;
+    case A_ROWOUT: lines(0, 1); break;
+    case A_COLOUT: lines(1, 1); break;
+    case A_SHEETIN: add_sheet(); break;
+    case A_SHEETOUT:
+        if (B->nsh < 2) { info(ZTI_INFO, 300, "A document has at least one sheet"); break; }
+        bk_begin(B, "Delete a sheet");
+        bk_sheet_del(B, S);
+        done();
+        sheet_show(S);
+        break;
+    case A_SHEETNEXT: case A_SHEETPREV: keep_view(); sheet_show((S + (a == A_SHEETNEXT ? 1 : B->nsh - 1)) % B->nsh); break;
+    case A_FIT: { struct area s = chosen(); for (int c = s.c0; c <= s.c1 && c < s.c0 + 200; c++) on_resize(grid, c, -1); break; }
+    case A_FREEZE:
+        if (G.fr || G.fc) G.fr = G.fc = 0;
+        else { G.fr = G.cr < 100 ? G.cr : 0; G.fc = G.cc < 30 ? G.cc : 0; G.top = G.fr; G.left = G.fc; }
+        if (G.fr + G.fc) info(ZTI_INFO, 400, "The rows above and the columns at the left of the cursor stay in view");
+        zt_draw(grid);
+        break;
+    case A_LINES: G.lines = !G.lines; zt_draw(grid); zx_setting_set("grid-lines", G.lines ? "yes" : "no"); break;
+    case A_TOOLS: tools_on = (toolbar->flags & ZWF_HIDE) != 0; show_tools(tools_on); zx_setting_set("tools", tools_on ? "yes" : "no"); break;
+    case A_CALC: {
+        unsigned t0 = sys_hrtime(), n = B->evals;
+        int e = bk_recalc_all(B, 0);
+        unsigned t = sys_hrtime() - t0;
+        say("computed all %u formulas in %u us", B->evals - n, usec(t));
+        redraw_touched();
+        cell_show();
+        if (e) info(ZTI_ERROR, 0, "Not all of it was computed: %s", why(e));
+        break;
+    }
+    case A_GOTO: go_to(); break;
+    case A_HELP: info(ZTI_INFO, 2000, "Type to fill a cell, = begins a formula; F2 edit, Ctrl+Z undo, Ctrl+E sum, Ctrl+D fill down; all keys: man zenith-sheet"); break;
+    }
+}
+static void take_place(void)            /* go-to's text */
+{
+    struct area a;
+    int n = (int)strlen(ebuf), k = fx_parse_area(ebuf, n, &a);
+    leave();
+    if (!k || k != n) { info(ZTI_ERROR, 400, "Not a cell or an area"); return; }
+    zt_sheet_goto(grid, a.r0, a.c0, 0);
+    if (a.r1 != a.r0 || a.c1 != a.c0) zt_sheet_goto(grid, a.r1, a.c1, 2);
+}
+static int prefix;
+static int keyhook(struct dpyev *e)
+{
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
+    int k = keys_code(e);
+    key_t = sys_hrtime();
+    if (win->focus == bar) return 0;    /* (a question: its buttons) */
+    if (win->focus != grid && win->focus != form_f) win->focus = grid;
+    const struct kbind *b = 0;
+    if (k) {
+        if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+        else if (!editing && keys_prefix(&K, k)) { prefix = k; return 1; }
+        else b = keys_find(&K, k, 0);
+    }
+    int a = b ? b->act : 0;
+    if (editing) {
+        if (a == A_CANCEL) { leave(); return 1; }
+        if (typed_in == 2) { if (a == A_ENTER) { take_place(); return 1; } return 0; }
+        if (a == A_ENTER || a == A_NEXT || a == A_PREV) { if (commit()) act(a); return 1; }
+        if (a >= A_UP && a <= A_RIGHT && win->focus == grid) {
+            if (wants_ref()) {          /* the arrows pick a cell for the formula */
+                int r = pick_at >= 0 && pick_at + pick_n == grid->cur ? pr0 : G.cr, c = pick_at >= 0 && pick_at + pick_n == grid->cur ? pc0 : G.cc;
+                r += a == A_UP ? -1 : a == A_DOWN; c += a == A_LEFT ? -1 : a == A_RIGHT;
+                if (r >= 0 && c >= 0 && r < FX_ROWS && c < FX_COLS) put_ref(r, c, 0);
+                return 1;
+            }
+            if (typed_in || a == A_UP || a == A_DOWN) { if (commit()) act(a); return 1; }
+            return 0;
+        }
+        if (a == A_SAVE || a == A_CLOSE || a == A_OPEN || a == A_NEW || a == A_UNDO) { if (a == A_UNDO) leave(); else act(a); return 1; }
+        pick_at = -1;
+        return 0;                       /* (the line editor's) */
+    }
+    if (win->focus == form_f) return 0; /* (the click there begins the editing: the main loop) */
+    if (a) { act(a); return 1; }
+    int c = (u8)e->ch[0];
+    if (c < 0x20 || c == 0x7F || (e->qual & (GQ_LAMIGA | GQ_RAMIGA | GQ_CTRL))) return 0;
+    begin(1);
+    return 0;                           /* (the kit puts the letter in) */
+}
+static void on_menu(struct zt_win *w, int m, int item)
+{
+    (void)w;
+    static const u8 map[5][12] = {
+        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE },
+        { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_GOTO },
+        { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT },
+        { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME },
+        { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
+    if (m >= 0 && m < 5 && item >= 0 && item < 12 && map[m][item]) act(map[m][item]);
+}
+static const char MENUS[] =
+    "File\tNew\tOpen...\tSave\tSave as...\tClose\n"
+    "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tGo to...\n"
+    "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\n"
+    "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\n"
+    "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";
+static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }
+static void b_act(struct zt_w *w) { act((int)(long)w->user); if (win->focus != bar) win->focus = grid; }
+static void tab_chosen(struct zt_w *w)
+{
+    int v = w->value;
+    win->focus = grid;
+    if (!commit()) { w->value = S; zt_draw(w); return; }
+    keep_view();
+    sheet_show(v);
+}
+static void f_return(struct zt_w *w) { (void)w; if (editing && commit()) act(A_ENTER); }
+static void theme_changed(void) { latin_ok = 0; sp.r = -1; }
+static void setting(const char *k, const char *v)
+{
+    if (!strcmp(k, "grid-lines")) lines_on = strcmp(v, "no") != 0;
+    else if (!strcmp(k, "tools")) tools_on = strcmp(v, "no") != 0;
+}
+
+int main(int argc, char **argv)
+{
+    zopt(argc, argv, USAGE);
+    int a = 1, ax = -1, ay = -1, ww = 0, wh = 0;
+    if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
+    for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
+        if (!strcmp(argv[a], "-v")) verbose++;
+        else if (!strcmp(argv[a], "-at") && a + 2 < argc) { ax = atoi(argv[a + 1]); ay = atoi(argv[a + 2]); a += 2; }
+        else if (!strcmp(argv[a], "-size") && a + 2 < argc) { ww = atoi(argv[a + 1]); wh = atoi(argv[a + 2]); a += 2; }
+        else if (!strcmp(argv[a], "--")) { a++; break; }
+        else zbadopt(argv[a], USAGE);
+    }
+    if (argc - a > 1) zusage(USAGE);
+    unsigned t0 = sys_hrtime();
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    int u = zt_th.unit, sw = dpy_w >= 800 ? 190 * u : dpy_w - 24, sh = dpy_h >= 560 ? 120 * u : dpy_h - (dpy_h < 300 ? 60 : 110);
+    zx_kit_app(ME, setting, &sw, &sh);
+    if (ww <= 0) ww = sw > dpy_w - 16 ? dpy_w - 16 : sw;
+    if (wh <= 0) wh = sh > dpy_h - 50 ? dpy_h - 50 : sh;
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: keys: %s\n", ME, K.bad);
+    if (!(B = bk_new())) { dprintf(2, "%s: not enough memory\n", ME); zt_end(); return 1; }
+    B->touch = touch;
+    B->now = now;
+    H = B->sh[0];
+
+    struct zt_w *root = zt_vbox();
+    toolbar = zt_add(root, zt_hbox());
+    static const struct { const char *t; int a; } tb[] = { { "Open", A_OPEN }, { "Save", A_SAVE }, { "Undo", A_UNDO }, { "Redo", A_REDO },
+        { "Sum", A_SUM }, { "Bold", A_BOLD }, { "0.00", A_THOUSANDS }, { "%", A_PERCENT }, { "+ Row", A_ROWIN }, { "+ Column", A_COLIN } };
+    for (int i = 0; i < (int)(sizeof tb / sizeof *tb); i++) zt_add(toolbar, zt_button(tb[i].t, b_act))->user = (void *)(long)tb[i].a;
+    struct zt_w *fr = zt_add(root, zt_hbox());
+    fr->flags |= ZWF_FILL;
+    name_l = zt_add(fr, zt_label("A1"));
+    name_l->sw = (short)(zt_textw(ZF_UI, "AA10000", 7) + 2 * u);
+    form_f = zt_add(fr, zt_field(ebuf, sizeof ebuf > 65535 ? 65535 : sizeof ebuf, f_return));
+    form_f->flags |= ZWF_GROW;
+    bar = zt_add(root, zt_infobar());
+    G.rows = FX_ROWS;
+    G.cols = FX_COLS;
+    G.lines = (u8)lines_on;
+    G.colw = col_w;
+    G.cell = draw_cell;
+    G.joined = joined;
+    G.moved = moved;
+    G.resize = on_resize;
+    G.pick = on_pick;
+    G.ended = on_ended;
+    G.typed = on_typed;
+    grid = zt_add(root, zt_sheet(&G, on_open));
+    struct zt_w *fo = zt_add(root, zt_hbox());
+    fo->flags |= ZWF_FILL;
+    tab_name[0] = "Sheet1";
+    tabs = zt_add(fo, zt_segment(tab_name, 1, 0, tab_chosen));
+    stat_l = zt_add(fo, zt_label(""));
+    stat_l->flags |= ZWF_GROW | ZWF_RIGHT | ZWF_DIM | ZWF_SMALL;
+    if (tools_on < 0 ? wh < 260 : !tools_on) toolbar->flags |= ZWF_HIDE;
+    strcpy(title, "Untitled - Sheet");
+    win = zt_window_at(title, root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = grid;
+    zt_event_hook = keyhook;
+    zt_theme_hook = theme_changed;
+    zt_menu(win, MENUS);
+    zt_accept_drops(win, on_drop);
+    cell_show();
+    if (a < argc) open_file(argv[a]);
+    zt_step(0);
+    say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
+    while (!quit) {
+        if (status_due) status();
+        if (zt_step(50) < 0) break;
+        if (win->focus == form_f && !editing) begin(0), win->focus = form_f, typed_in = 0;
+        if (win->focus == form_f && (form_f->len != grid->len || form_f->cur != grid->cur)) {   /* typed in the field: the cell shows it */
+            grid->len = form_f->len;
+            grid->cur = form_f->cur;
+            zt_sheet_edit(grid, 0, -1, 0);
+            dpy_flush();
+        }
+        if (key_t && verbose) {
+            unsigned t = sys_hrtime() - key_t;
+            say("key to screen %u us%s", usec(t), editing ? " (typing)" : "");
+        }
+        key_t = 0;
+    }
+    zx_size_save(ME, win->w, win->h);
+    say("closed");
+    zt_end();
+    return 0;
+}

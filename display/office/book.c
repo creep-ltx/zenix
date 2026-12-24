@@ -1,14 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The office suite's sheets (fx.h): cells kept 32 of a column at a time only where something is, who reads whom (an
- * index by tiles of 16 rows and 8 columns), recalculation of what changed in dependency order with a stack of its
- * own on the heap, and a log of steps for undo and redo: every change goes through swap(), which keeps what was
- * there, so undoing is the same operation again. */
+/* The office suite's sheets (fx.h): cells kept 32 of a column at a time only where something is, and a log of steps
+ * for undo and redo: every change goes through swap(), which keeps what was there, so undoing is the same operation
+ * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
-
-#define TR 4                            /* a tile: 16 rows, 8 columns */
-#define TC 3
-#define WIDE 64                         /* an area over more tiles than this is kept in one list instead */
-struct tile { struct tile *next; struct form **f; int tr; u16 tc; u8 sh; int n, cap; };
 
 enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME };
 struct uent {                           /* one change: what was there before */
@@ -22,17 +16,6 @@ struct uent {                           /* one change: what was there before */
 struct ustep { struct ustep *next; const char *what; struct uent *e; };
 
 /* ================================================================ cells */
-struct cell *bk_cell(const struct book *b, int sh, int r, int c)
-{
-    if (sh >= b->nsh) return 0;
-    const struct sheet *s = b->sh[sh];
-    if (c >= s->ncol) return 0;
-    const struct column *k = &s->col[c];
-    int i = (int)((unsigned)r / CHUNK);
-    if (i >= k->n || !k->ch[i]) return 0;
-    return &k->ch[i]->c[(unsigned)r % CHUNK];
-}
-static struct chunk *chunk_of(const struct book *b, int sh, int r, int c) { return b->sh[sh]->col[c].ch[r / CHUNK]; }
 struct cell *bk_make(struct book *b, int sh, int r, int c)
 {
     struct sheet *s = b->sh[sh];
@@ -58,8 +41,8 @@ struct cell *bk_make(struct book *b, int sh, int r, int c)
     return &k->ch[i]->c[r % CHUNK];
 }
 static int filled(const struct cell *c) { return c->v.t != VT_EMPTY || c->f || c->style; }
-static void val_free(struct val *v) { if (v->t == VT_STR) free((void *)v->s); v_empty(v); }
-static int val_dup(struct val *o, const struct val *v)  /* a copy with a text of its own */
+void val_free(struct val *v) { if (v->t == VT_STR) free((void *)v->s); v_empty(v); }
+int val_dup(struct val *o, const struct val *v)  /* a copy with a text of its own */
 {
     *o = *v;
     if (v->t != VT_STR) return 0;
@@ -87,241 +70,9 @@ void bk_extent(const struct book *b, int sh, int *rows, int *cols)
         }
 }
 
-/* ================================================================ who reads whom */
-static unsigned hash(int sh, int tr, int tc) { return (unsigned)(tr + tc * 37 + sh * 101) & 511; }
-static struct tile *tile_at(const struct book *b, int sh, int tr, int tc)
-{
-    struct tile *t = b->tile[hash(sh, tr, tc)];
-    while (t && (t->tr != tr || t->tc != tc || t->sh != sh)) t = t->next;
-    return t;
-}
-static int add_to(struct form ***v, int *n, int *cap, struct form *f)
-{
-    if (*n && (*v)[*n - 1] == f) return 0;              /* (its references come one after another) */
-    if (*n == *cap) {
-        int c = *cap ? *cap * 2 : 4;
-        struct form **p = realloc(*v, (size_t)c * sizeof *p);
-        if (!p) return -ENOMEM;
-        *v = p;
-        *cap = c;
-    }
-    (*v)[(*n)++] = f;
-    return 0;
-}
-static void del_from(struct form **v, int *n, const struct form *f)
-{
-    for (int i = *n - 1; i >= 0; i--) if (v[i] == f) { v[i] = v[--*n]; }
-}
-static int index_form(struct book *b, struct form *f, int add)
-{
-    int r = 0;
-    for (int i = 0; i < f->len; i += fx_toklen(f->code + i)) {
-        const u8 *t = f->code + i;
-        struct area a;
-        if ((t[0] != OP_REF && t[0] != OP_REFR && t[0] != OP_AREA) || !fx_area(t, f->sheet, &a)) continue;
-        int r0 = a.r0 >> TR, r1 = a.r1 >> TR, c0 = a.c0 >> TC, c1 = a.c1 >> TC;
-        if ((r1 - r0 + 1) > WIDE || (c1 - c0 + 1) > WIDE || (r1 - r0 + 1) * (c1 - c0 + 1) > WIDE) {
-            if (add) { if (add_to(&b->wide, &b->nwide, &b->cwide, f)) r = -ENOMEM; }
-            else del_from(b->wide, &b->nwide, f);
-            continue;
-        }
-        for (int c = c0; c <= c1; c++)
-            for (int k = r0; k <= r1; k++) {
-                struct tile *q = tile_at(b, a.sh, k, c);
-                if (!q) {
-                    if (!add) continue;
-                    if (!(q = calloc(1, sizeof *q))) { r = -ENOMEM; continue; }
-                    q->tr = k;
-                    q->tc = (u16)c;
-                    q->sh = (u8)a.sh;
-                    unsigned h = hash(a.sh, k, c);
-                    q->next = b->tile[h];
-                    b->tile[h] = q;
-                }
-                if (add) { if (add_to(&q->f, &q->n, &q->cap, f)) r = -ENOMEM; }
-                else del_from(q->f, &q->n, f);
-            }
-    }
-    if (r) b->err = r;
-    return r;
-}
-static void index_clear(struct book *b)
-{
-    for (int i = 0; i < 512; i++)
-        while (b->tile[i]) { struct tile *t = b->tile[i]; b->tile[i] = t->next; free(t->f); free(t); }
-    b->nwide = 0;
-}
-static void each_form(struct book *b, void (*fn)(struct book *, struct form *))
-{
-    for (int s = 0; s < b->nsh; s++)
-        for (int c = 0; c < b->sh[s]->ncol; c++)
-            for (int i = 0; i < b->sh[s]->col[c].n; i++) {
-                struct chunk *k = b->sh[s]->col[c].ch[i];
-                if (k) for (int j = 0; j < CHUNK; j++) if (k->c[j].f) fn(b, k->c[j].f);
-            }
-}
-static void index_one(struct book *b, struct form *f) { index_form(b, f, 1); }
-void bk_reindex(struct book *b) { index_clear(b); each_form(b, index_one); }
-
-static void dirty_on(struct book *b, struct form *f)
-{
-    if (f->flags & FF_DIRTY) return;
-    f->flags |= FF_DIRTY;
-    f->next = 0;
-    f->prev = b->dirty_end;
-    if (b->dirty_end) b->dirty_end->next = f;
-    else b->dirty = f;
-    b->dirty_end = f;
-    chunk_of(b, f->sheet, (int)f->row, f->col)->dirty++;
-}
-static void dirty_off(struct book *b, struct form *f)
-{
-    if (!(f->flags & FF_DIRTY)) return;
-    f->flags &= (u8)~FF_DIRTY;
-    if (f->prev) f->prev->next = f->next;
-    else b->dirty = f->next;
-    if (f->next) f->next->prev = f->prev;
-    else b->dirty_end = f->prev;
-    chunk_of(b, f->sheet, (int)f->row, f->col)->dirty--;
-}
-static int reads(const struct form *f, int sh, int r, int c)
-{
-    for (int i = 0; i < f->len; i += fx_toklen(f->code + i)) {
-        const u8 *t = f->code + i;
-        struct area a;
-        if (t[0] < OP_REF || t[0] > OP_AREA || !fx_area(t, f->sheet, &a)) continue;
-        if (r >= a.r0 && r <= a.r1 && c >= a.c0 && c <= a.c1 && a.sh == sh) return 1;
-    }
-    return 0;
-}
-/* the readers of a cell, their readers ... join the list (the list itself is the queue) */
-static void spread(struct book *b, int sh, int r, int c)
-{
-    struct form *q = b->dirty_end;
-    for (;;) {
-        struct tile *t = tile_at(b, sh, r >> TR, c >> TC);
-        if (t) for (int i = 0; i < t->n; i++) if (!(t->f[i]->flags & FF_DIRTY) && reads(t->f[i], sh, r, c)) dirty_on(b, t->f[i]);
-        for (int i = 0; i < b->nwide; i++) if (!(b->wide[i]->flags & FF_DIRTY) && reads(b->wide[i], sh, r, c)) dirty_on(b, b->wide[i]);
-        q = q ? q->next : b->dirty;
-        if (!q) return;
-        sh = q->sheet;
-        r = (int)q->row;
-        c = q->col;
-    }
-}
-
-/* ================================================================ recalculation */
-struct frame { struct form *f; int r; u16 pc, c; };     /* a formula waiting for one it reads: where the look was */
-static struct frame *fr;
-static int nfr, cfr;
-static int frame(struct form *f)
-{
-    if (nfr == cfr) {
-        int c = cfr ? cfr * 2 : 32;
-        struct frame *p = realloc(fr, (size_t)c * sizeof *p);
-        if (!p) return -ENOMEM;
-        fr = p;
-        cfr = c;
-    }
-    fr[nfr++] = (struct frame){ f, -1, 0, 0 };
-    f->flags |= FF_BUSY;
-    return 0;
-}
-static void cycle(const struct form *f)         /* met again: everyone from it up is in the loop */
-{
-    int i = nfr - 1;
-    while (i >= 0 && fr[i].f != f) i--;
-    for (; i >= 0 && i < nfr; i++) fr[i].f->flags |= FF_CYCLE;
-}
-/* the next formula the top frame reads that is not computed yet -> it, 0: all are */
-static struct form *waits(struct book *b, struct frame *t)
-{
-    const struct form *f = t->f;
-    for (; t->pc < f->len; t->pc = (u16)(t->pc + fx_toklen(f->code + t->pc)), t->r = -1) {
-        const u8 *p = f->code + t->pc;
-        struct area a;
-        if (p[0] < OP_REF || p[0] > OP_AREA || !fx_area(p, f->sheet, &a) || a.sh >= b->nsh) continue;
-        const struct sheet *s = b->sh[a.sh];
-        int c = a.c0, r = a.r0;
-        if (t->r >= 0) { r = t->r; c = t->c; }
-        for (; c <= a.c1 && c < s->ncol; c++, r = a.r0) {
-            const struct column *k = &s->col[c];
-            while (r <= a.r1 && r / CHUNK < k->n) {
-                const struct chunk *h = k->ch[r / CHUNK];
-                if (!h || !h->dirty) { r = (r / CHUNK + 1) * CHUNK; continue; }
-                struct form *g = h->c[r % CHUNK].f;
-                if (g && g->flags & FF_DIRTY) {
-                    if (g->flags & FF_BUSY) cycle(g);
-                    else { t->r = r; t->c = (u16)c; return g; }
-                }
-                r++;
-            }
-        }
-    }
-    return 0;
-}
-static int same(const struct val *a, const struct val *b)
-{
-    if (a->t != b->t) return 0;
-    if (a->t == VT_NUM) return a->m == b->m && a->d.e == b->d.e && a->neg == b->neg;
-    if (a->t == VT_STR) return a->len == b->len && !memcmp(a->s, b->s, (size_t)a->len);
-    return a->t == VT_EMPTY || a->i == b->i;
-}
-static int compute(struct book *b, struct form *first)
-{
-    nfr = 0;
-    if (frame(first)) return -ENOMEM;
-    while (nfr) {
-        struct frame *t = &fr[nfr - 1];
-        struct form *g = waits(b, t), *f = t->f;
-        if (g) {
-            if (!frame(g)) continue;
-            while (nfr) fr[--nfr].f->flags &= (u8)~(FF_BUSY | FF_CYCLE);        /* (they stay waiting: said) */
-            return -ENOMEM;
-        }
-        struct val v;
-        if (f->flags & FF_CYCLE) v_err(&v, E_CYCLE);
-        else {
-            struct fxctx x = { b, f->sheet, (int)f->row, f->col };
-            fx_eval(&x, f->code, f->len, &v);
-        }
-        b->evals++;
-        if (!same(&v, &f->cell->v)) {
-            struct val o;
-            val_dup(&o, &v);            /* (no memory: the cell says #MEM!) */
-            val_free(&f->cell->v);
-            f->cell->v = o;
-            if (b->touch) b->touch(b, f->sheet, (int)f->row, f->col);
-        }
-        fx_tmp_reset(b);
-        dirty_off(b, f);
-        f->flags &= (u8)~(FF_BUSY | FF_CYCLE);
-        nfr--;
-    }
-    return 0;
-}
-int bk_recalc(struct book *b)
-{
-    int r = 0;
-    while (b->dirty && !r) r = compute(b, b->dirty);
-    if (cfr > 1024) { free(fr); fr = 0; cfr = 0; }
-    return r;
-}
-static void volatile_on(struct book *b, struct form *f)
-{
-    if (f->flags & FF_VOL && !(f->flags & FF_DIRTY)) { dirty_on(b, f); spread(b, f->sheet, (int)f->row, f->col); }
-}
-int bk_recalc_all(struct book *b, int only_volatile)
-{
-    each_form(b, only_volatile ? volatile_on : dirty_on);
-    return bk_recalc(b);
-}
-
-void bk_settled(struct book *b) { while (b->dirty) dirty_off(b, b->dirty); }
-
 /* ================================================================ one change, and what was there */
 static void form_free(struct form *f) { free(f); }
-static void unhook(struct book *b, struct form *f) { dirty_off(b, f); index_form(b, f, 0); f->cell = 0; }
+static void unhook(struct book *b, struct form *f) { bk_dirty_off(b, f); bk_index(b, f, 0); f->cell = 0; }
 static void hook(struct book *b, struct form *f, struct cell *c, int sh, int r, int col)
 {
     f->cell = c;
@@ -329,8 +80,8 @@ static void hook(struct book *b, struct form *f, struct cell *c, int sh, int r, 
     f->row = (unsigned)r;
     f->col = (u16)col;
     f->flags &= FF_VOL;
-    index_form(b, f, 1);
-    dirty_on(b, f);
+    bk_index(b, f, 1);
+    bk_dirty_on(b, f);
 }
 /* the cell's contents and the entry's change places; its readers wait for a computation */
 static int swap(struct book *b, struct uent *e)
@@ -342,7 +93,7 @@ static int swap(struct book *b, struct uent *e)
     struct cell o = *k;
     had = filled(k);
     if (o.f) unhook(b, o.f);
-    int moved = o.f || e->f || !same(&o.v, &e->v);
+    int moved = o.f || e->f || !val_same(&o.v, &e->v);
     k->v = e->v;
     k->f = e->f;
     k->style = e->style;
@@ -352,7 +103,7 @@ static int swap(struct book *b, struct uent *e)
     has = filled(k);
     h->used = (u8)(h->used + has - had);
     if (k->f) hook(b, k->f, k, sh, r, c);
-    if (moved) spread(b, sh, r, c);
+    if (moved) bk_spread(b, sh, r, c);
     if (b->touch) b->touch(b, sh, r, c);
     if (!h->used) { b->sh[sh]->col[c].ch[r / CHUNK] = 0; free(h); }
     return 0;
@@ -784,7 +535,7 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
     }
     A[0] = sh; A[1] = col; A[2] = at; A[3] = n;
     RW.fn = rw_lines;
-    each_form(b, rewrite);
+    bk_each_form(b, rewrite);
     if (b->err) return b->err;
     struct uent *e = ent(b, U_LINES, sh, at, 0);
     if (!e) return -ENOMEM;
@@ -882,7 +633,7 @@ int bk_move(struct book *b, const struct area *from, int sh, int r, int c)
     AR = *from;
     A[0] = sh; A[1] = dr; A[2] = dc;
     RW.fn = rw_moved;
-    each_form(b, rewrite);
+    bk_each_form(b, rewrite);
     return b->err;
 }
 
@@ -912,7 +663,7 @@ static int sheet_now(struct book *b, struct uent *e)
         struct sheet *s = b->sh[at];
         for (int c = 0; c < s->ncol; c++)       /* its formulas leave the lists */
             for (int i = 0; i < s->col[c].n; i++)
-                if (s->col[c].ch[i]) for (int j = 0; j < CHUNK; j++) if (s->col[c].ch[i]->c[j].f) dirty_off(b, s->col[c].ch[i]->c[j].f);
+                if (s->col[c].ch[i]) for (int j = 0; j < CHUNK; j++) if (s->col[c].ch[i]->c[j].f) bk_dirty_off(b, s->col[c].ch[i]->c[j].f);
         memmove(b->sh + at, b->sh + at + 1, (size_t)(b->nsh - at - 1) * sizeof *b->sh);
         b->nsh--;
         e->s = s;
@@ -924,7 +675,7 @@ static int sheet_now(struct book *b, struct uent *e)
                 if (h) for (int j = 0; j < CHUNK; j++) if (h->c[j].f) h->c[j].f->sheet = (u8)k;
             }
     bk_reindex(b);
-    each_form(b, dirty_on);
+    bk_each_form(b, bk_dirty_on);
     return b->err;
 }
 int bk_sheet_add(struct book *b, const char *name, int at)
@@ -937,7 +688,7 @@ int bk_sheet_add(struct book *b, const char *name, int at)
     if (!e) { free(s); return b->err = -ENOMEM; }
     strcpy(s->name, name);
     s->fr = s->fc = 0;
-    if (b->nsh && at < b->nsh) { A[0] = at; A[1] = 1; RW.fn = rw_sheets; each_form(b, rewrite); }
+    if (b->nsh && at < b->nsh) { A[0] = at; A[1] = 1; RW.fn = rw_sheets; bk_each_form(b, rewrite); }
     e->s = s;
     e->n = at;
     int r = change(b, e);
@@ -948,7 +699,7 @@ int bk_sheet_del(struct book *b, int sh)
     if (b->nsh < 2 || sh < 0 || sh >= b->nsh) return b->err = -EINVAL;
     A[0] = sh; A[1] = -1;
     RW.fn = rw_sheets;
-    each_form(b, rewrite);
+    bk_each_form(b, rewrite);
     struct uent *e = ent(b, U_SHEET, 0, 0, 0);
     if (!e) return b->err;
     e->n = sh;
@@ -1085,8 +836,7 @@ void bk_free(struct book *b)
         e->s = b->sh[i];
         uent_free(e);
     }
-    index_clear(b);
-    free(b->wide);
+    bk_unindex(b);
     fx_tmp_free(b);
     for (int i = 0; i < b->nfmt; i++) free(b->fmt[i]);
     free(b->fmt);

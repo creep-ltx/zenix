@@ -12,6 +12,7 @@
 #define ID_SHET IFF_ID('S', 'H', 'E', 'T')
 #define ID_COLW IFF_ID('C', 'O', 'L', 'W')
 #define ID_CELS IFF_ID('C', 'E', 'L', 'S')
+#define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
 
 const char *bk_why = "";
@@ -37,6 +38,7 @@ int bk_pack(struct book *b, u8 **out)
     iw_16(&w, (unsigned)b->nsh);
     iw_8(&w, (unsigned)b->point);
     iw_8(&w, 0);
+    if (b->clip) { iw_chunk(&w, ID_CLIP); iw_32(&w, b->clip); }
     iw_chunk(&w, ID_FMTS);              /* the format codes after the built-in ones */
     for (int i = FMT_N; i < b->nfmt; i++) {
         unsigned n = (unsigned)strlen(b->fmt[i]);
@@ -159,6 +161,8 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 t[m] = 0;
                 e = bk_addfmt(b, t, i);
             }
+        } else if (id == ID_CLIP) {
+            b->clip = ir_32(&k);
         } else if (id == ID_STYL) {
             while (k.p < k.end && !e) {
                 struct style s;
@@ -316,10 +320,11 @@ int csv_read(struct book *b, int sh, char *p, unsigned n, char sep)
 static int cells_text(const struct book *b, const struct area *a, char sep, const char *eol, int full, char **out)
 {
     struct iffw w;                      /* (its growing buffer) */
-    char *t = malloc(BK_EDITMAX);
+    char *t = malloc(BK_EDITMAX), point = b->point;
+    if (full && sep == ';') ((struct book *)b)->point = ',';   /* (such files have decimal commas) */
     memset(&w, 0, sizeof w);
     *out = 0;
-    if (!t) return -ENOMEM;
+    if (!t) { ((struct book *)b)->point = point; return -ENOMEM; }
     for (int r = a->r0; r <= a->r1; r++) {
         for (int c = a->c0; c <= a->c1; c++) {
             const struct cell *k = bk_cell(b, a->sh, r, c);
@@ -346,6 +351,7 @@ static int cells_text(const struct book *b, const struct area *a, char sep, cons
         if (r < a->r1 || full) iw_put(&w, eol, (unsigned)strlen(eol));
     }
     free(t);
+    ((struct book *)b)->point = point;
     unsigned len = w.n;
     iw_8(&w, 0);
     if (w.err || len > 0x7FFFFFFF) { free(w.p); return -ENOMEM; }

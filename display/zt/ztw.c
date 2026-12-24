@@ -501,6 +501,7 @@ void ztw_measure(struct zt_w *w, int *mw, int *mh)
         break;
     }
     case ZW_CANVAS: *mw = *mh = 0; break;
+    case ZW_SHEET: zts_measure(w, mw, mh); break;
     }
 }
 void ztw_draw(struct zt_w *w, int foc, unsigned bg)
@@ -509,6 +510,7 @@ void ztw_draw(struct zt_w *w, int foc, unsigned bg)
     case ZW_TABLE: table_draw(w, foc); break;
     case ZW_SEGMENT: seg_draw(w, foc); break;
     case ZW_INFOBAR: bar_draw(w, bg, foc); break;
+    case ZW_SHEET: zts_draw(w, foc); break;
     case ZW_CANVAS:
         canvas_draw(w);
         if (foc)
@@ -679,11 +681,13 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         if (!w->input)
             z->press = 0;
         return;
+    case ZW_SHEET: zts_press(z, w, x, y, dbl); return;
     }
 }
 void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    if (w->kind == ZW_SHEET) { zts_motion(w, e); return; }
     if (w->kind == ZW_TABLE && (w->xflags & ZWX_PEND)) {    /* (D112) a pressed row dragged: the program's drag */
         int d = 4 * T.unit;
         if (e->x - drag_dx > d || drag_dx - e->x > d || e->y - drag_dy > d || drag_dy - e->y > d) {
@@ -724,6 +728,7 @@ void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    if (w->kind == ZW_SHEET) { zts_release(w); return; }
     w->xflags &= (unsigned char)~ZWX_PEND;
     if (w->kind == ZW_TABLE) {
         int was = w->down;
@@ -750,6 +755,7 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
 {
     (void)z;
+    if (f->kind == ZW_SHEET) return zts_key(f, k, e);
     if (f->kind == ZW_INFOBAR && f->nlab) {     /* (D112) its buttons by the keys: Left, Right, Return or Space */
         if (k == ZK_LEFT || k == ZK_RIGHT) {
             int c = f->cur + (k == ZK_LEFT ? -1 : 1);

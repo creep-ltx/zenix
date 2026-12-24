@@ -43,3 +43,14 @@ void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e);     /*
 void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e);
 int ztw_key(struct zt_win *z, struct zt_w *w, int k, const struct dpyev *e);  /* -> 1 taken */
 void ztw_tick(struct zt_w *root);               /* inline bars whose time is up hidden */
+
+/* ztsheet.c's (D127), for ZW_SHEET; ztw.c hands on */
+void zts_measure(struct zt_w *w, int *mw, int *mh);
+void zts_draw(struct zt_w *w, int foc);
+void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl);
+void zts_motion(struct zt_w *w, const struct dpyev *e);
+void zts_release(struct zt_w *w);
+int zts_key(struct zt_w *w, int k, const struct dpyev *e);
+void zts_edited(struct zt_w *w);
+void zts_focus(struct zt_w *w);
+int zt__field_key(struct zt_w *w, int k, const struct dpyev *e);        /* (zt.c) a line editor's key into w->buf */

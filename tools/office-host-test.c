@@ -97,12 +97,12 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
     hold(bk_new());
     while (fgets(line, sizeof line, stdin)) {
         line[strcspn(line, "\n")] = 0;
-        char op[16] = "", a1[64] = "", a2[64] = "";
+        char op[16] = "", a1[512] = "", a2[512] = "";
         struct area a = { 0, 0, 0, 0, 0 }, d = a;
         int used = 0, r = 0;
         if (sscanf(line, "%15s %n", op, &used) < 1) continue;
         char *rest = line + used;
-        sscanf(rest, "%63s %63s", a1, a2);
+        sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt" };
         const char *name = op;
         for (int i = 0; i < 9; i++) if (!strcmp(op, names[i])) name = names[i];
@@ -141,7 +141,18 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_begin(B, name);
             bk_style(B, a.sh, a.r0, a.c0, bk_mkstyle(B, &s));
             bk_end(B);
-        } else if (!strcmp(op, "all")) all();
+        } else if (!strcmp(op, "look")) {       /* look A1:B2 FLAGS ALIGN FG BG FORMAT: the cells' looks */
+            unsigned fl, al, fg, bg;
+            char code[100] = "General";
+            sscanf(rest, "%511s %u %u %x %x %99[^\n]", a1, &fl, &al, &fg, &bg, code);
+            area(a1, &a);
+            struct style s = { (u16)bk_mkfmt(B, code), (u8)al, (u8)fl, fg, bg };
+            int n = bk_mkstyle(B, &s);
+            bk_begin(B, op);
+            for (int c = a.c0; c <= a.c1; c++) for (int q = a.r0; q <= a.r1; q++) bk_style(B, a.sh, q, c, n);
+            bk_end(B);
+        } else if (!strcmp(op, "width")) { bk_begin(B, op); bk_colw(B, 0, atoi(a1), atoi(a2)); bk_end(B); }
+        else if (!strcmp(op, "all")) all();
         else if (!strcmp(op, "evals")) { printf("%u %d\n", B->evals, touched); B->evals = 0; touched = 0; }
         else if (!strcmp(op, "recalc")) { bk_recalc_all(B, 0); }
         else if (!strcmp(op, "save")) { u8 *p; int n = bk_pack(B, &p); r = n < 0 ? n : iff_save(a1, p, (unsigned)n); if (r) printf("error %d\n", r); else free(p); }
@@ -251,7 +262,7 @@ static int run_formulas(int rounds, int seed)   /* random formula texts: compile
         for (int j = 0; j < n; j++) c1[j] = (u8)(rn() % 3 ? rn() % 40 : rn());
         if (fx_check(c1, n, B->nsh)) continue;
         ran++;
-        struct fxctx x = { B, 0, 5, 5 };
+        struct fxctx x = { B, 0, 5, 5, 0, 0, -1, 0, 0 };
         struct val v;
         fx_eval(&x, c1, n, &v);
         fx_text(B, c1, n, u, sizeof u);

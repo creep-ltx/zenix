@@ -714,7 +714,7 @@ $(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinf
 # programs are ZEXL: their own code private (built with -ffixed-a5), bound to the library's exports by the kernel at
 # load (crt0-zl.S, build/zl/libzt.imp.ld); no libz of their own; the constructor arrays' bounds asked for so mkzexe
 # can refuse a program that has one (_zlstart runs none)
-ZLPO := $(patsubst %,$(BUILD)/zl/zt-%.po,zt ztw theme choose zlstart) $(patsubst %,$(BUILD)/zl/%.po,zpk keys png tinfl libdisplay)
+ZLPO := $(patsubst %,$(BUILD)/zl/zt-%.po,zt ztw ztsheet theme choose zlstart) $(patsubst %,$(BUILD)/zl/%.po,zpk keys png tinfl libdisplay)
 ZLIMP := $(BUILD)/zl/libzt.imp.ld
 ZLDEPS := $(BUILD)/crt0-zl.o $(ZLIMP) $(BUILD)/libzt.1 link/user.ld
 ZLARRAYS := -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end
@@ -753,14 +753,14 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio iff)
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/zltest.uelf: $(BUILD)/zltest.uo $(ZLDEPS)
 	$(ZLLINK)
-ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-ztw.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
+ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-ztw.no $(BUILD)/zt-ztsheet.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
 $(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/zt/ztint.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
 # a theme's pack of decoded pictures (display/img/zpk.h, D70 stage 9): its decoder is hot, -O2
@@ -867,6 +867,14 @@ ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
+# DESIGN D127 (docs/d127-office.md): Zenith Office (display/office/): the core (formulas, sheets, files) compiled into
+# each program; zenith-sheet the spreadsheet. The formula machine and the cells are the recalculation: -O2, the rest -Os
+OFFCORE := $(patsubst %,$(BUILD)/zo-%.no,fxcomp fxeval fxfn numfmt book recalc bookio iff) $(BUILD)/zdec.no $(BUILD)/zdecfn.no
+OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
+$(BUILD)/zo-%.no: display/office/%.c $(OFFHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(if $(filter fxeval recalc,$*),-O2,-Os) -c $< -o $@
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(OFFCORE) $(BUILD)/zn-zclock.no $(ZXCOMMON)
+	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h
@@ -2313,7 +2321,7 @@ $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
 # DESIGN D105 9, D120 (docs/d120-js-module.md 3.3): zenith-web's JavaScript part built for the FPU (the package
 # zenith-web-js-fpu, /usr/lib/fpu/zenith-web/js): made by netsurf.mk in $(BUILD)/fpu, held to tools/check-fpu.py
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx display/office/sheet.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

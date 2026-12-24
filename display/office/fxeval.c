@@ -159,15 +159,43 @@ static void snap(struct val *r, const struct dec *a, const struct dec *b)
 }
 static struct val st[FX_STACK];
 
+/* a formula in the area at p that is not computed yet (x->wait, x->loop) -> 1 */
+static int waits(struct fxctx *x, const u8 *p, int pc)
+{
+    struct area a;
+    if (!fx_area(p, x->sh, &a) || a.sh >= x->b->nsh) return 0;
+    const struct sheet *s = x->b->sh[a.sh];
+    int c = a.c0, r = a.r0;
+    if (x->hpc == pc) { r = x->hr; c = x->hc; }
+    int i0 = (int)((unsigned)r / CHUNK), i1 = (int)((unsigned)a.r1 / CHUNK);
+    for (; c <= a.c1 && c < s->ncol; c++, r = a.r0, i0 = (int)((unsigned)r / CHUNK)) {
+        const struct column *k = &s->col[c];
+        for (int i = i0; i <= i1 && i < k->n; i++, r = i * CHUNK) {
+            const struct chunk *h = k->ch[i];
+            if (!h || !h->dirty) continue;
+            for (; r <= a.r1 && r / CHUNK == i; r++) {
+                struct form *f = h->c[r % CHUNK].f;
+                if (!f || !(f->flags & FF_DIRTY)) continue;
+                x->hpc = pc;
+                x->hr = r;
+                x->hc = c;
+                if (f->flags & FF_BUSY) x->loop = f;
+                else x->wait = f;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
 {
     struct book *b = x->b;
-    int sp = 0;
+    struct val *sp = st;                /* the next free place */
     for (int i = 0; i < len;) {
         const u8 *p = code + i;
         int op = p[0];
         if (op >= OP_ADD && op <= OP_GE) {
-            struct val *a = &st[sp - 2], *c = &st[sp - 1];
+            struct val *a = sp - 2, *c = sp - 1;
             int e = 0;
             sp--;
             i++;
@@ -178,7 +206,7 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
                 case OP_ADD: case OP_SUB: {
                     struct dec was = a->d;
                     e = op == OP_ADD ? dec_add(&a->d, &c->d) : dec_sub(&a->d, &c->d);
-                    if ((was.m | c->m) >> 53) snap(a, &was, &c->d);
+                    if ((unsigned)((was.m | c->m) >> 32) >> 21) snap(a, &was, &c->d);
                     break;
                 }
                 case OP_MUL: e = dec_mul(&a->d, &c->d); break;
@@ -212,43 +240,45 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
         }
         switch (op) {
         case OP_REF: {
-            int sh, r, c;
-            fx_ref(p + 1, x->sh, &sh, &r, &c);
+            unsigned w = gu32(p + 3);
+            int sh = (int)(w >> 24);
             i += 7;
-            if (sh < 0) { v_err(&st[sp++], E_REF); break; }
-            const struct cell *k = bk_cell(b, sh, r, c);
-            if (k) st[sp++] = k->v;
-            else v_empty(&st[sp++]);
+            if (sh == FXS_GONE) { v_err(sp++, E_REF); break; }
+            const struct cell *k = bk_cell(b, sh ? sh - 1 : x->sh, (int)(w & 0xFFFFFF), (int)(gu16(p + 1) & FXR_COL));
+            if (!k) { v_empty(sp++); break; }
+            if (k->f && k->f->flags & FF_DIRTY) { if (k->f->flags & FF_BUSY) x->loop = k->f; else x->wait = k->f; return; }
+            *sp++ = k->v;
             break;
         }
         case OP_REFR: case OP_AREA:
-            v_empty(&st[sp]);
-            st[sp].p = p;
-            st[sp++].t = VT_AREA;
+            if (waits(x, p, i)) return;
+            v_empty(sp);
+            sp->p = p;
+            (sp++)->t = VT_AREA;
             i += op == OP_AREA ? 13 : 7;
             break;
         case OP_INT:
-            st[sp].m = gu16(p + 1);
-            st[sp].d.e = 0;
-            st[sp].neg = 0;
-            st[sp++].t = VT_NUM;
+            sp->m = gu16(p + 1);
+            sp->d.e = 0;
+            sp->neg = 0;
+            (sp++)->t = VT_NUM;
             i += 3;
             break;
         case OP_NUM:
-            st[sp].m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
-            st[sp].d.e = (short)gu16(p + 9);
-            st[sp].neg = 0;
-            st[sp++].t = VT_NUM;
+            sp->m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
+            sp->d.e = (short)gu16(p + 9);
+            sp->neg = 0;
+            (sp++)->t = VT_NUM;
             i += 11;
             break;
-        case OP_STR: v_str(&st[sp++], (const char *)p + 2, p[1]); i += 2 + p[1]; break;
-        case OP_BOOL: v_bool(&st[sp++], p[1]); i += 2; break;
-        case OP_ERR: v_err(&st[sp++], p[1]); i += 2; break;
-        case OP_NAME: v_err(&st[sp++], E_NAME); i += 2 + p[1]; break;
-        case OP_MISS: v_empty(&st[sp]); st[sp++].t = VT_MISS; i++; break;
+        case OP_STR: v_str(sp++, (const char *)p + 2, p[1]); i += 2 + p[1]; break;
+        case OP_BOOL: v_bool(sp++, p[1]); i += 2; break;
+        case OP_ERR: v_err(sp++, p[1]); i += 2; break;
+        case OP_NAME: v_err(sp++, E_NAME); i += 2 + p[1]; break;
+        case OP_MISS: v_empty(sp); (sp++)->t = VT_MISS; i++; break;
         case OP_PAREN: i++; break;
         case OP_NEG: case OP_PLUS: case OP_PCT: {
-            struct val *a = &st[sp - 1];
+            struct val *a = sp - 1;
             i++;
             if (op == OP_PLUS) break;
             int e = fx_num(x, a);
@@ -259,19 +289,19 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             break;
         }
         case OP_JZ: {
-            struct val *a = &st[--sp];
+            struct val *a = --sp;
             int e = fx_boolv(x, a);
             i += 3;
             if (e) {                    /* the condition is an error: IF is it (its end is in the jump before the else) */
-                v_err(&st[sp++], e);
+                v_err(sp++, e);
                 i = (int)gu16(code + gu16(p + 1) - 2);
             } else if (!a->i) i = (int)gu16(p + 1);
             break;
         }
         case OP_JMP: i = (int)gu16(p + 1); break;
         case OP_JNE:
-            fx_deref(x, &st[sp - 1]);
-            if (st[sp - 1].t == VT_ERR && (p[1] == 1 || st[sp - 1].i == E_NA)) { sp--; i += 4; }
+            fx_deref(x, sp - 1);
+            if (sp[-1].t == VT_ERR && (p[1] == 1 || sp[-1].i == E_NA)) { sp--; i += 4; }
             else i = (int)gu16(p + 2);
             break;
         case OP_FN: {
@@ -279,10 +309,10 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             int n = p[2];
             i += 3;
             if (p[1] <= FN_IFNA) {      /* (the branch not taken's end: its value is there already) */
-                if (p[1] == FN_IF && n == 2) v_bool(&st[sp++], 0);
+                if (p[1] == FN_IF && n == 2) v_bool(sp++, 0);
                 break;
             }
-            struct val *a = &st[sp - n], r;
+            struct val *a = sp - n, r;
             sp -= n;
             int e = 0;
             if (!(f->flags & FNF_ERR))
@@ -290,10 +320,10 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             v_empty(&r);
             if (e) v_err(&r, e);
             else f->fn(x, a, n, &r);
-            st[sp++] = r;
+            *sp++ = r;
             break;
         }
-        case OP_XFN: sp -= p[1]; v_err(&st[sp++], E_NAME); i += 3 + p[2]; break;
+        case OP_XFN: sp -= p[1]; v_err(sp++, E_NAME); i += 3 + p[2]; break;
         default: v_err(out, E_VALUE); return;           /* (never: the code is checked) */
         }
     }

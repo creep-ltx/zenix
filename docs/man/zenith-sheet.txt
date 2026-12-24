@@ -1,0 +1,112 @@
+ZENITH-SHEET(1)		Zenix manual
+
+NAME
+    zenith-sheet - Zenith's spreadsheet
+
+SYNOPSIS
+    zenith-sheet [-v] [-at X Y] [-size W H] [FILE]
+    zenith-sheet -K
+
+DESCRIPTION
+    A spreadsheet (the package zenith-sheet), in a window on Zenith and on
+    the classic desktop. FILE is a document (.zsheet) or a CSV file; a file
+    dropped on the window is opened too.
+
+    Cells: type, then Return (down), Tab (right) or an arrow. A number may
+    be written 12, 1,234.5, 1 234,5, 3,5 or 12%; a date 2026-12-24 or
+    24/12/2026, a time 13:45; ' before a text keeps it a text ('007). F2,
+    a double click or a click in the field above the cells edits a cell;
+    Esc leaves it as it was.
+
+    Formulas begin with =, in Excel's language with the English names:
+    =SUM(A1:B7)*2, =IF(C3>100,"much","little"), =Sheet2!A1, $A$1 for a
+    place that stays when the formula is copied, A:A for a whole column.
+    While a formula is typed, a click on a cell, a drag over an area or
+    the arrows put its name in. Numbers are exact decimals of 18 digits,
+    so 0.1+0.2 is 0.3. A change computes only what depends on it; a
+    formula that depends on itself shows #CYCLE!. The other errors are
+    Excel's: #DIV/0! #VALUE! #REF! #NAME? #NUM! #N/A.
+
+    Functions: SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT
+    SUMPRODUCT MEDIAN LARGE SMALL SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF
+    AVERAGEIFS; IF IFS IFERROR IFNA SWITCH CHOOSE AND OR XOR NOT TRUE
+    FALSE; ROUND ROUNDUP ROUNDDOWN INT TRUNC CEILING FLOOR MOD ABS SIGN
+    SQRT POWER EXP LN LOG LOG10 PI SIN COS TAN ASIN ACOS ATAN RAND
+    RANDBETWEEN; LEN LEFT RIGHT MID UPPER LOWER PROPER TRIM FIND SEARCH
+    SUBSTITUTE REPLACE REPT CONCAT CONCATENATE TEXTJOIN EXACT CHAR CODE
+    VALUE TEXT; DATE YEAR MONTH DAY HOUR MINUTE SECOND TIME TODAY NOW
+    WEEKDAY ISOWEEKNUM EDATE EOMONTH DAYS DATEVALUE; VLOOKUP HLOOKUP
+    XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; ISBLANK ISNUMBER ISTEXT
+    ISLOGICAL ISERROR ISNA ISEVEN ISODD NA.
+
+    Areas: Shift and the arrows, or a drag; a click on a header chooses a
+    column or a row. The line at the bottom shows the area's sum, average
+    and count. Copy and paste move the formulas' references along; cut and
+    paste moves the cells, and formulas that read them read them there.
+    Other programs get and give the clipboard's text, a line a row, tabs
+    between the cells. Fill down (Ctrl+D) and fill right (Ctrl+R) copy the
+    area's first row or column into the rest of it.
+
+    The menus put in and take out rows, columns and sheets, give the
+    chosen cells a format and a look, keep rows and columns in view
+    (Freeze: those above and at the left of the cursor) and fit a column
+    to its texts; a column's edge in the header is dragged too, a double
+    click there fits it. Everything done can be undone, step by step.
+
+    Keys: every key is the keys file's (KEYS ACTION a line),
+    ~/.config/zenith-sheet/keys, written with the built-in keys when it is
+    missing; zenith-sheet -K prints them. Some of the built-in ones:
+    Ctrl+arrow to the end of the filled cells, Alt+Up and Alt+Down a page,
+    Alt+G to A1, Alt+E to the last cell, F5 go to a place, F6 the next
+    sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
+    the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
+    percent, Alt+D date, Ctrl+S save, Ctrl+W close.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    FILE    the document or the CSV file to open
+
+EXIT STATUS
+    0 closed; 1 no display server, no window or no memory; 2 a usage
+    error.
+
+FILES
+    NAME.zsheet     a document: its own format, IFF FORM ZSHT, everything
+                    kept. It is written as NAME.zsheet.new, then put in
+                    the old one's place
+    NAME.csv        the shown sheet's values, separated as the file was;
+                    numbers in full, formulas and looks left out (said).
+                    Read: , ; tab or | between the values, UTF-8 or
+                    Latin-1; 007 and very long numbers stay texts
+    ~/.config/zenith-sheet/keys      the keys
+    ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
+                                     window W H (kept by the program)
+    ~/.cache/zenith-office/clip      the cells copied last, with their
+                                     formulas and looks
+
+NOTES
+    At most 1048576 rows, 16384 columns and 250 sheets, as memory allows:
+    a filled cell takes about 20 bytes, a formula about 60 more. A
+    formula is at most 8192 characters, 64 levels deep, with 255
+    arguments; a text 32767 bytes. When memory runs out the step that
+    needed it stops and says so; what was there before stays.
+
+    Not there yet: charts, PDF, sorting and filtering, finding, merged
+    cells, more than one text line in a cell, names for areas, Excel's
+    and LibreOffice's files, the financial and statistical functions,
+    lists in { }. A sheet cannot be renamed from the window yet.
+
+    Functions that are not exact (roots, logarithms, SIN ...) are right to
+    about 16 digits.
+
+EXAMPLES
+    zenith-sheet budget.zsheet
+    zenith-sheet bank.csv
+
+SEE ALSO
+    zenith(1), zenith-calc(1), zenith-files(1)

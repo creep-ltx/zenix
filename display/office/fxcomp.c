@@ -410,20 +410,11 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
 }
 
 /* ================================================================ code -> text */
-int fx_toklen(const u8 *p)
-{
-    switch (p[0]) {
-    case OP_NUM: return 11;
-    case OP_INT: case OP_JZ: case OP_JMP: case OP_FN: return 3;
-    case OP_STR: case OP_NAME: return 2 + p[1];
-    case OP_BOOL: case OP_ERR: return 2;
-    case OP_REF: case OP_REFR: return 7;
-    case OP_AREA: return 13;
-    case OP_XFN: return 3 + p[2];
-    case OP_JNE: return 4;
-    }
-    return 1;
-}
+/* a token's length by its first byte; 0x80 + k: k bytes and as many as its byte k - 1 says */
+const u8 fx_len[37] = {
+    [0] = 1, [OP_NUM] = 11, [OP_INT] = 3, [OP_STR] = 0x82, [OP_BOOL] = 2, [OP_ERR] = 2, [OP_MISS] = 1, [OP_PAREN] = 1, [OP_REF] = 7,
+    [OP_REFR] = 7, [OP_AREA] = 13, [OP_NAME] = 0x82, [12 ... 31] = 1, [OP_FN] = 3, [OP_XFN] = 0x83, [OP_JZ] = 3, [OP_JMP] = 3, [OP_JNE] = 4,
+};
 static char *O;
 static int no, ocap;
 static void ins(int at, const char *t, int n)
@@ -607,21 +598,6 @@ int fx_check(const u8 *c, int len, int nsheets)
 }
 
 /* ================================================================ references moved */
-void fx_ref(const u8 *p, int own, int *sh, int *r, int *c)
-{
-    unsigned x = gu32(p + 2);
-    int s = (int)(x >> 24);
-    *sh = s == FXS_OWN ? own : s == FXS_GONE ? -1 : s - 1;
-    *r = (int)(x & 0xFFFFFF);
-    *c = (int)(gu16(p) & FXR_COL);
-}
-int fx_area(const u8 *tok, int own, struct area *a)
-{
-    fx_ref(tok + 1, own, &a->sh, &a->r0, &a->c0);
-    if (tok[0] == OP_AREA) { a->r1 = (int)gu32(tok + 9); a->c1 = (int)(gu16(tok + 7) & FXR_COL); }
-    else { a->r1 = a->r0; a->c1 = a->c0; }
-    return a->sh >= 0;
-}
 static int isref(int op) { return op == OP_REF || op == OP_REFR || op == OP_AREA; }
 static void setcorner(u8 *p, int r, int c, int keep)    /* (keep: the sheet byte) */
 {
@@ -643,9 +619,12 @@ void fx_offset(u8 *code, int len, int dr, int dc)
         if (two) { wholer = !r[0] && r[1] == FX_ROWS - 1; wholec = !c[0] && c[1] == FX_COLS - 1; }
         for (int k = 0; k <= two; k++) {
             unsigned f = gu16(t + 1 + 6 * k);
-            if (!(f & FXR_RABS) && !wholer) r[k] += dr;
-            if (!(f & FXR_CABS) && !wholec) c[k] += dc;
-            if (r[k] < 0 || r[k] >= FX_ROWS || c[k] < 0 || c[k] >= FX_COLS) bad_ = 1;
+            int nr = r[k], ncol = c[k];     /* (tested in registers: gcc 16.1's m68k reads r[k] by half and steps by 2) */
+            if (!(f & FXR_RABS) && !wholer) nr += dr;
+            if (!(f & FXR_CABS) && !wholec) ncol += dc;
+            if (nr < 0 || nr >= FX_ROWS || ncol < 0 || ncol >= FX_COLS) bad_ = 1;
+            r[k] = nr;
+            c[k] = ncol;
         }
         if (bad_) { gone(t); continue; }
         if (two && (r[0] > r[1] || c[0] > c[1])) {      /* ($ and not: the corners passed each other) */

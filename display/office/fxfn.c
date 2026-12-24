@@ -80,6 +80,25 @@ static int each_num(struct each *e, struct val *o)
     }
     return 0;
 }
+/* an area's numbers added: the shortest way, down the columns -> 0, -E_*; *k counts them */
+static int add_area(struct fxctx *x, const struct val *v, struct dec *sum, int *k)
+{
+    struct area a;
+    if (!fx_area(v->p, x->sh, &a)) return -E_REF;
+    const struct sheet *s = x->b->sh[a.sh];
+    int i0 = (int)((unsigned)a.r0 / CHUNK), i1 = (int)((unsigned)a.r1 / CHUNK), n = (a.c1 < s->ncol ? a.c1 : s->ncol - 1) - a.c0;
+    for (const struct column *col = &s->col[a.c0]; n >= 0; n--, col++)
+        for (int i = i0; i <= i1 && i < col->n; i++) {
+            const struct chunk *h = col->ch[i];
+            if (!h || !h->used) continue;
+            const struct cell *q = CELL_AT(h, i == i0 ? (unsigned)a.r0 % CHUNK : 0), *e = CELL_AT(h, i == i1 ? (unsigned)a.r1 % CHUNK : CHUNK - 1);
+            for (; q <= e; q++) {
+                if (q->v.t == VT_NUM) { ++*k; if (dec_add(sum, &q->v.d)) return -E_NUM; }
+                else if (q->v.t == VT_ERR) return -q->v.i;
+            }
+        }
+    return 0;
+}
 static int area_of(struct fxctx *x, const struct val *v, struct area *a) { return v->t == VT_AREA && fx_area(v->p, x->sh, a); }
 static void at(struct fxctx *x, const struct area *a, int r, int c, struct val *v)
 {
@@ -98,16 +117,20 @@ static int rows_used(struct fxctx *x, const struct area *a)
 }
 
 /* ================================================================ sums */
-FN(f_sum)
+static int total(struct fxctx *x, struct val *a, int n, struct val *out)        /* -> how many, -1: out is an error */
 {
-    struct each e;
-    struct val v;
-    int r;
+    int k = 0;
     v_int(out, 0);
-    each_init(&e, x, a, n);
-    while ((r = each_num(&e, &v)) > 0) if ((r = dec_add(&out->d, &v.d))) ERR(E_NUM);
-    if (r < 0) v_err(out, -r);
+    for (int i = 0; i < n; i++) {
+        int e;
+        if (a[i].t == VT_AREA) e = add_area(x, &a[i], &out->d, &k);
+        else if (a[i].t == VT_EMPTY) continue;
+        else if (!(e = -fx_num(x, &a[i]))) { k++; e = dec_add(&out->d, &a[i].d) ? -E_NUM : 0; }
+        if (e) { v_err(out, -e); return -1; }
+    }
+    return k;
 }
+FN(f_sum) { total(x, a, n, out); }
 FN(f_product)
 {
     struct each e;
@@ -121,16 +144,11 @@ FN(f_product)
 }
 FN(f_average)
 {
-    struct each e;
-    struct val v;
-    int r, k = 0;
-    v_int(out, 0);
-    each_init(&e, x, a, n);
-    while ((r = each_num(&e, &v)) > 0) { k++; if ((r = dec_add(&out->d, &v.d))) ERR(E_NUM); }
-    if (r < 0) ERR(-r);
+    int k = total(x, a, n, out);
+    if (!k) ERR(E_DIV0);
+    if (k < 0) return;
     struct dec d = dec_of(k);
     DONE(dec_div(&out->d, &d));
-    if (!k) v_err(out, E_DIV0);
 }
 static void minmax(struct fxctx *x, struct val *a, int n, struct val *out, int s)
 {

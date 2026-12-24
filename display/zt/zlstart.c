@@ -33,3 +33,4 @@ const unsigned char __zl_abi_8 = 8;
 /* D124 (docs/d124-remote-full.md 10): the canvas flag ZWX_OWN honoured (the kit never fills such a canvas first): a
  * program that sets it on an older library would see its picture wiped at the kit's redraws */
 const unsigned char __zl_abi_9 = 9;
+const unsigned char __zl_abi_10 = 10;   /* D127: the sheet grid (ZW_SHEET), zt_w.ext */

@@ -5,7 +5,8 @@
  *   fxcomp.c   text -> byte code -> text, references moved, a foreign byte code checked
  *   fxeval.c   the byte code run; the operators; fxfn.c the functions
  *   numfmt.c   numbers, dates and times as text by a format code; typed text as a value
- *   book.c     sheets, cells, who depends on whom, recalculation, undo, rows and columns inserted and removed
+ *   book.c     sheets, cells, undo, rows and columns inserted and removed
+ *   recalc.c   who depends on whom, recalculation
  *   bookio.c   the native file (FORM ZSHT) and CSV
  * Built on the PC too (tools/office-host-test.sh). No recursion anywhere: the 68k's stacks are small. */
 #pragma once
@@ -144,11 +145,28 @@ struct book {
     /* the area where a formula's texts live while it runs */
     struct tmpblk *tmp;
     int err;                            /* -errno of the last failure inside a step */
+    unsigned clip;                      /* the clipboard's file: the clipboard's serial (0: a document) */
 };
 
+/* a chunk's cell i: the place from a table (18 bytes each: the compiler would multiply, 44 cycles on a 68030) */
+extern const u16 bk_off[CHUNK];
+#ifdef __mc68000__
+#define CELL_AT(h, i) ((struct cell *)((char *)(h)->c + bk_off[i]))
+#else
+#define CELL_AT(h, i) (&(h)->c[i])
+#endif
+static inline struct cell *bk_cell(const struct book *b, int sh, int r, int c)        /* 0: nothing there */
+{
+    if (sh >= b->nsh) return 0;
+    const struct sheet *s = b->sh[sh];
+    if (c >= s->ncol) return 0;
+    const struct column *k = &s->col[c];
+    int i = (int)((unsigned)r / CHUNK);
+    if (i >= k->n || !k->ch[i]) return 0;
+    return CELL_AT(k->ch[i], (unsigned)r % CHUNK);
+}
 struct book *bk_new(void);              /* one empty sheet; 0: no memory */
 void bk_free(struct book *b);
-struct cell *bk_cell(const struct book *b, int sh, int r, int c);      /* 0: nothing there */
 struct cell *bk_make(struct book *b, int sh, int r, int c);            /* 0: no memory */
 int bk_sheet_add(struct book *b, const char *name, int at);            /* -> its number, -errno; at -1: the end */
 int bk_sheet_del(struct book *b, int sh);
@@ -190,16 +208,23 @@ int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap); 
 int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
 int bk_mkfmt(struct book *b, const char *code);
 
+/* between book.c and recalc.c */
+static inline struct chunk *chunk_of(const struct book *b, int sh, int r, int c) { return b->sh[sh]->col[c].ch[(unsigned)r / CHUNK]; }
+int val_dup(struct val *o, const struct val *v);
+void val_free(struct val *v);
+int val_same(const struct val *a, const struct val *b);
+int bk_index(struct book *b, struct form *f, int add);  /* what f reads into the index, or out */
+void bk_unindex(struct book *b);
+void bk_dirty_on(struct book *b, struct form *f);
+void bk_dirty_off(struct book *b, struct form *f);
+void bk_spread(struct book *b, int sh, int r, int c);   /* the readers of a cell, and theirs, wait */
+void bk_each_form(struct book *b, void (*fn)(struct book *, struct form *));
+
 /* ---- formulas (fxcomp.c) ---- */
 /* the text after "=" -> code (cap bytes) -> its length, -EINVAL (fx_errtext, fx_errpos), -E2BIG */
 int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol);
 int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap);   /* -> the length (without "="), -1 */
 int fx_check(const u8 *code, int len, int nsheets);     /* a byte code from a file: 0 sound, -EINVAL */
-/* the token at p -> its length in bytes (the code is sound) */
-int fx_toklen(const u8 *p);
-/* a reference or an area at a token's operand */
-void fx_ref(const u8 *p, int own, int *sh, int *r, int *c);
-int fx_area(const u8 *tok, int own, struct area *a);    /* OP_REF, OP_REFR or OP_AREA at tok; 0: gone (#REF!) */
 void fx_offset(u8 *code, int len, int dr, int dc);      /* copied dr, dc away: the relative ones move */
 /* rows (col 0) or columns put in (n > 0) or taken out at `at` of sheet sh, seen from sheet own -> 1 changed */
 int fx_lines(u8 *code, int len, int own, int sh, int col, int at, int n);
@@ -210,21 +235,46 @@ int fx_refname(int r, int c, char *o);  /* B7 */
 /* a reference's text at s ("B7", "$A$1", "C1:D4", "A:A") -> the bytes taken, 0 none */
 int fx_parse_area(const char *s, int n, struct area *a);
 
-static inline unsigned gu16(const u8 *p) { return (unsigned)p[0] << 8 | p[1]; }
+/* the token at p -> its length in bytes (the code is sound) */
+extern const u8 fx_len[37];
+static inline int fx_toklen(const u8 *p) { int n = p[0] < 37 ? fx_len[p[0]] : 1; return n < 0x80 ? n : (n & 7) + p[(n & 7) - 1]; }
 static inline void pu16(u8 *p, unsigned v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
 #ifdef __mc68000__                      /* (a 68020 reads a long anywhere) */
-static inline unsigned gu32(const u8 *p) { return *(const __attribute__((aligned(1), may_alias)) unsigned *)p; }
+static inline unsigned gu16(const u8 *p) { unsigned short v; __asm__("move.w %1,%0" : "=d" (v) : "m" (*(const u8 (*)[2])p)); return v; }
+static inline unsigned gu32(const u8 *p) { unsigned v; __asm__("move.l %1,%0" : "=d" (v) : "m" (*(const u8 (*)[4])p)); return v; }
 #else
+static inline unsigned gu16(const u8 *p) { return (unsigned)p[0] << 8 | p[1]; }
 static inline unsigned gu32(const u8 *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 #endif
 static inline void pu32(u8 *p, unsigned v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+/* a reference at a token's operand; an OP_REF, OP_REFR or OP_AREA token -> 0: gone (#REF!) */
+static inline void fx_ref(const u8 *p, int own, int *sh, int *r, int *c)
+{
+    unsigned x = gu32(p + 2);
+    int s = (int)(x >> 24);
+    *sh = s == FXS_OWN ? own : s == FXS_GONE ? -1 : s - 1;
+    *r = (int)(x & 0xFFFFFF);
+    *c = (int)(gu16(p) & FXR_COL);
+}
+static inline int fx_area(const u8 *tok, int own, struct area *a)
+{
+    fx_ref(tok + 1, own, &a->sh, &a->r0, &a->c0);
+    if (tok[0] == OP_AREA) { a->r1 = (int)gu32(tok + 9); a->c1 = (int)(gu16(tok + 7) & FXR_COL); }
+    else { a->r1 = a->r0; a->c1 = a->c0; }
+    return a->sh >= 0;
+}
 
 /* ---- running (fxeval.c, fxfn.c) ---- */
 struct fxctx {
     struct book *b;
     int sh, r, c;                       /* the formula's cell */
+    /* a cell it reads is not computed yet: the run stops there. wait: that one goes first, then this again (the look
+     * into a big area goes on from hint); loop: it is being computed, by way of this one */
+    struct form *wait, *loop;
+    int hpc, hr, hc;
 };
-void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out);  /* never an area or a missing argument */
+/* -> out, never an area or a missing argument; or x->wait or x->loop */
+void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out);
 void *fx_tmp(struct book *b, unsigned n);       /* memory until the formula ends; 0: none */
 void fx_tmp_reset(struct book *b);
 void fx_tmp_free(struct book *b);

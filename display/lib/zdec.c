@@ -83,7 +83,7 @@ static int norm(struct dec *d)
         d->e++;
     }
     if (!d->m) { d->e = 0; d->neg = 0; return DEC_OK; }
-    if (d->m >> 32 && !(d->m & 1)) dec_strip(d);        /* (long mantissas kept short: the short ways next time) */
+    if ((u32)(d->m >> 32) >> 16 && !((u32)d->m & 1)) dec_strip(d);      /* (long mantissas kept short: the short ways next time) */
     if (d->e > DEC_EMAX - 18 || d->e < -DEC_EMAX) {
         int t = d->e + dec_ndig(d->m);
         if (t > DEC_EMAX) return DEC_RANGE;
@@ -123,8 +123,10 @@ static int add(struct dec *a, const struct dec *b, int bneg)
     int e = a->e, k = a->e - b->e;
     if (k) {
         u64 *hi = k > 0 ? &am : &bm, *lo = k > 0 ? &bm : &am;   /* the larger exponent's, the smaller's */
-        int s = k > 0 ? k : -k, he = k > 0 ? a->e : b->e, room = 18 - dec_ndig(*hi);
-        if (s <= room) { *hi = up10(*hi, s); e = he - s; }
+        int s = k > 0 ? k : -k, he = k > 0 ? a->e : b->e, room;
+        u64 p;
+        if (s <= 9 && !(*hi >> 32) && (p = m32((u32)*hi, (u32)P10[s])) < E18) { *hi = p; e = he - s; }      /* (money and whole numbers) */
+        else if (s <= (room = 18 - dec_ndig(*hi))) { *hi = up10(*hi, s); e = he - s; }
         else {
             *hi = up10(*hi, room);
             *lo = down10(*lo, s - room, 1, 0);
