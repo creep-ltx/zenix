@@ -237,3 +237,17 @@ from this branch's code; *measured* from its build; *verified* from a test that 
   13 checks PASS at stock speed.
 - **On the A1200 after the update:** reboot, then `dmesg | grep sntp` should show "the network came up after N s" and
   "the clock set from ..."; `ls -l /var/lib/clock` newer than the boot when the answer was trusted.
+
+## 11. Fix: the clocks outside Zenith were still UTC (2026-12-24)
+
+- **Found on the A1200:** the graphical login said 19:12, the desktop 20:12. *Cause:* only Zenith's programs read the
+  zone; dlogin's greeter and zdesk's bar printed `SYS_time` modulo a day (both manual pages said "The clock is UTC").
+- **Fix:** dlogin reads the machine's zone each time the greeter comes up (`zc_cfg_machine`: `/etc/zenith`, then
+  `/etc/clock`; nobody has logged in, so never a user's file), zdesk the user's, as Zenith does (`zc_cfg_read`), when
+  the desktop starts. Both link zclock.c: 8.1 KB more in memory each (dlogin 38,082 -> 46,160 bytes, zdesk 72,565 ->
+  80,659).
+- **Checked:** tools/dlogin-test.sh reads both clocks off the screenshots with the machine at UTC + 5:30.
+- **Still UTC, as section 3.1 leaves them** (a system-wide zone is a step of its own): `date`, `ls`, `cal`, `irc`,
+  `mail`, the transfer clients' listings and the C library; in the desktop Zenith IRC's times and the files' dates in Zenith
+  Files, View, Transfer, Archive and zdesk's `files`, and Screenshot's file names. No other place shows a time before
+  a login: the text login and the boot's messages have none.

@@ -92,7 +92,7 @@ struct hf {
     struct zinflate *inf;
     unsigned long last;                 /* when the server last gave something (ms) */
     unsigned long began;                /* (D117, -v) when it started (ms) */
-    unsigned long got;                  /* (D117, -v) the body's bytes */
+    unsigned long got;                  /* (D117, -v) the body's bytes, a gzip or deflate one's unpacked */
     struct hf *next;
 };
 
@@ -404,6 +404,7 @@ static int inflate_out(void *u, const unsigned char *p, size_t n)
 {
     struct hf *f = u;
     fetch_msg m;
+    f->got += n;
     m.type = FETCH_DATA;
     m.data.header_or_data.buf = p;
     m.data.header_or_data.len = n;

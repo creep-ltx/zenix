@@ -34,6 +34,10 @@ tools/colour-test.py columns found ("x0 x1 yc h": an Amiga pixel is (x1 - x0 + 1
                                          frames) shows two pens or a band not the box's
   dpy-test.py truesize SHOT GEOM OUT     the screen as the Amiga has it, 640 x LINES, each pixel sampled at its middle
                                          (the true-size picture for the partner)
+  dpy-test.py clock SHOT GEOM DIGITS X,Y,W,H HH:MM [ADD]
+                                         the time drawn somewhere in the rectangle (five 8 x 8 cells) read against
+                                         the shot DIGITS, whose first text line is "0123456789:" in the same font;
+                                         it must be HH:MM plus ADD minutes, or a minute later (the shot comes after)
 Prints what it found and exits 1 on a failure."""
 import os
 import sys
@@ -216,7 +220,47 @@ def truesize(a):
     return 0
 
 
+def clock(a):
+    import numpy as np
+    x0g, pw, top, lh = geometry(a[1])
+
+    def shot(path):                     # the screenshot's brightness
+        return np.asarray(Image.open(path).convert("L"), float)
+
+    def cell(P, x, y):                  # an 8 x 8 cell, each Amiga pixel at 3 places across it, made even in contrast
+        c = np.array([P[min(int(top + (y + j + 0.5) * lh), P.shape[0] - 1), int(x0g + (x + (i + 0.5) / 3) * pw)]
+                      for j in range(8) for i in range(24)])
+        return (c - c.mean()) / (c.std() * len(c) ** 0.5) if c.max() - c.min() > 60 else None
+
+    def read(P, x, y):                  # the most alike digit, when alike enough
+        c = cell(P, x, y)
+        return max(((float(c @ r), d) for d, r in ref)) if c is not None else (0, "?")
+    P, R = shot(a[0]), shot(a[2])
+    ref = [(d, cell(R, i * 8, 0)) for i, d in enumerate("0123456789:")]
+    if any(r is None for _, r in ref):
+        print("clock: the digits' shot has no 0123456789: on its first line")
+        return 1
+    x0, y0, x1, y1 = rect(a[3])
+    h, m = (int(v) for v in a[4].split(":"))
+    want = [(h * 60 + m + int(a[5] if len(a) > 5 else 0) + k) % 1440 for k in (0, 1)]
+    best = (0, "", 0, 0)
+    for y in range(y0, y1 - 7):
+        for x in range(x0, x1 - 39):
+            t = [read(P, x + 8 * i, y) for i in range(5)]
+            s = "".join(d for _, d in t)
+            if s[2] == ":" and "?" not in s and s.count(":") == 1:
+                best = max(best, (min(c for c, _ in t), s, x, y))
+    if best[0] < 0.6:
+        print(f"clock: no time found (best {best})")
+        return 1
+    got = int(best[1][:2]) * 60 + int(best[1][3:])
+    print(f"clock: {best[1]} at {best[2]},{best[3]} (alike {best[0]:.2f}), wanted {want[0] // 60:02}:{want[0] % 60:02} or a minute later")
+    return 0 if got in want else 1
+
+
 def main(a):
+    if a[0] == "clock":
+        return clock(a[1:])
     if a[0] == "differ":
         return differ(a[1:])
     if a[0] == "samerect":

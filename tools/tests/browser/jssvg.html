@@ -3,14 +3,16 @@
 <style>
 body { background: #e8f0e0; font-family: sans-serif; margin: 8px; color: #204080; }
 .icon { width: 48px; height: 48px; }
+.own { color: #b030c0; }
 </style></head>
 <body>
 <h1>SVG</h1>
 <!-- an inline <svg> in the page: a filled square, a red circle drawn as a stroke -->
 <p><svg class="icon" width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#30a050"/></svg>
 <svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c02020" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></p>
-<!-- one made by a script as Lucide makes its icons: createElementNS, stroke="currentColor" (the text's colour) -->
-<p id="here">Ikon: <i id="ph"></i></p>
+<!-- one made by a script as Lucide makes its icons: createElementNS, stroke="currentColor" (the text's colour: the
+     icon's alone in the page, so a test can count its pixels) -->
+<p id="here">Ikon: <b class="own"><i id="ph"></i></b></p>
 <script>
 var ns = 'http://www.w3.org/2000/svg';
 var s = document.createElementNS(ns, 'svg');

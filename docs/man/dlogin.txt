@@ -90,8 +90,9 @@ FILES
 NOTES
     It says "dlogin: GUEST (uid N) logged in: SESSION", "...'s session
     ended", "login incorrect" (never the name or password typed) and
-    "root refused" in the kernel log. The clock is UTC. A user's programs
-    still running after the session ends (with no window) are not ended:
+    "root refused" in the kernel log. The clock is in the machine's time
+    zone (/etc/zenith, /etc/clock: hwclock(8)). A user's programs still
+    running after the session ends (with no window) are not ended:
     they can no longer use the screen while the greeter or another user's
     session has it (they can again when the same user logs in again), and
     without an MMU any program can read any memory, the greeter's too.

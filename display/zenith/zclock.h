@@ -76,6 +76,7 @@ void zc_cfg_out(const struct zc_cfg *c, int b, char *out, int cap);
 /* ~/.config/zenith/settings, else /etc/zenith, else (D121) /etc/clock, key by key -> keys found; daylight-saving is
  * taken only with its file's zone or a later file's (a user's zone without the line is auto) */
 int zc_cfg_read(struct zc_cfg *c);
+int zc_cfg_machine(struct zc_cfg *c);   /* the same without a user's file: before anyone has logged in (dlogin) */
 /* D121: one file's lines into c (keys in `skip` passed over) -> the keys it set; -errno when it cannot be read */
 int zc_cfg_file(struct zc_cfg *c, const char *path, int skip);
 #define ZC_CLOCKFILE "/etc/clock"       /* D121: the machine's zone, daylight saving and battery clock */

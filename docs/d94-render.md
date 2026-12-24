@@ -1515,6 +1515,9 @@ PC: browser-render.sh says SKIP), tools/webopt-test.sh, the A1200.
 **Found, not fixed** (for the next round): in FS-UAE the icon jssvg.html's script makes (Lucide's way:
 createElementNS, `replaceWith`) is not drawn after the page is done (round 13's screenshot shows the same; the PC's
 front end with JavaScript draws it): browser-test only counts the two inline pictures' colours, so it passed.
+**Not a fault** (2026-12-24): the test loads that page right after turning "Always use JavaScript" off, so its script
+never runs; with scripts (F6) the icon is drawn on the 68020 too. browser-test now does both and counts the icon's own
+colour: none without scripts, its line with them.
 
 **Sizes** (68k, against main's c0de3505): zenith-web 1,331,728 -> 1,332,760 (+1,032), its SVG part 38,072 ->
 49,352 (+11,280: zpath.c and patch 0043), tlspipe 105,360 -> 109,920 (+4,560: the

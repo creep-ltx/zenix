@@ -11,6 +11,7 @@
 #  - the Text console session: guest's shell on the console (`id` typed there), its exit: the greeter again
 #  - each user's last session (/var/lib/dlogin.last): the greeter after a login preselects that session; a name typed
 #    preselects that user's own
+#  - the greeter's clock and zdesk's in the machine's time zone (/etc/clock, here UTC + 5:30: D121)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-dlogin-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d /tmp/zenix-dlogin.XXXXXX)}; mkdir -p "$OUT"
@@ -28,6 +29,9 @@ sleep 5
 shot columns
 send q
 sleep 2
+send clear; echo 0123456789:\r
+sleep 2
+shot digits
 send passwd guest\r
 sleep 2
 send secret\r
@@ -35,6 +39,8 @@ sleep 1
 send secret\r
 sleep 3
 send echo acceleration none > /etc/zdesk/mouse; echo speed 200 >> /etc/zdesk/mouse; echo login graphical >> /etc/console\r
+sleep 1
+send echo time-zone IST-5:30 > /etc/clock; echo battery-clock utc >> /etc/clock\r
 sleep 1
 send mkdir /etc/dlogin.d; echo 'session More desk = /bin/zdesk' > /etc/dlogin.d/a-more; echo 'session Gone = /bin/nothere' > /etc/dlogin.d/b-bad; echo 'nonsense' >> /etc/dlogin.d/b-bad; echo 'session Desktop = /bin/zdesk' > /etc/dlogin.d/c-dup; echo 'session X = /bin/zdesk' > /etc/dlogin.d/bad.name\r
 sleep 1
@@ -48,7 +54,7 @@ make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log"
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1200 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/d" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/d.serial.log" > "$L"
-for s in columns greeter typed wrong desk back rootref textsession back2; do
+for s in columns digits greeter typed wrong desk back rootref textsession back2; do
     [ -f "$OUT/d-$s.png" ] || { echo "FAIL no screenshot $s (see $OUT/d.serial.log)"; exit 1; }
 done
 python3 tools/colour-test.py columns "$OUT/d-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
@@ -58,10 +64,15 @@ dt() { python3 tools/dpy-test.py "$@"; }
 MSG=160,164,320,8; CLOCK=580,0,60,14
 px greeter 20,100,344 155,75,EEE 600,240,344
 check "/etc/console login graphical: after a reboot init starts dlogin on console 1, the greeter (the flat theme)" $?
+now() { grep -m1 "^dlt-time-$1 " "$L" | cut -d' ' -f2; }     # (date, UTC, just before the shot)
+r=$(dt clock "$OUT/d-greeter.png" "$OUT/geom" "$OUT/d-digits.png" $CLOCK "$(now greeter)" 330); rc=$?
+check "the greeter's clock is in the machine's time zone (/etc/clock; $r)" $rc
 dt same "$OUT/d-typed.png" "$OUT/d-wrong.png" "$OUT/geom" -x $CLOCK -in $MSG
 check "a wrong password: \"Login incorrect\", only the message line changed" $?
 grep -q "dlogin: login incorrect$" "$L"; check "... and dlogin says so (no name, no password in its log)" $?
 px desk 300,5,112 400,200,344; check "guest's password: the desktop (zdesk's bar and desk)" $?
+r=$(dt clock "$OUT/d-desk.png" "$OUT/geom" "$OUT/d-digits.png" 320,0,320,14 "$(now desk)" 330); rc=$?
+check "the desktop's clock too, the same zone ($r)" $rc
 grep -q "dlogin: guest (uid 1001) logged in: Desktop$" "$L"; check "... dlogin started guest's Desktop session" $?
 grep -q "^dlt-ids uid=1001(guest)" "$L"; check "... a terminal in it runs as guest (id: uid 1001), never root" $?
 grep -q "dlogin: guest's session ended$" "$L" && px back 155,75,EEE 20,100,344; check "Log out: the greeter again" $?

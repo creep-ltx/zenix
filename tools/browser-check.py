@@ -148,6 +148,7 @@ CLICKBLOCK = (IN[0] + 143, IN[1] + 260)
 JSBTN = (PAGE[0] + 168, PAGE[1] + 307)  # js.html's button (its first run's dump; D94: 16-pixel text)
 JSSEND = (PAGE[0] + 258, PAGE[1] + 81)  # jsform.html's Skicka (D107: its middle; Firefox's narrower padding)
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
+SVGICON = (IN[0] + 53, IN[1] + 152)     # jssvg.html's icon, its line's left side (from a run's dump)
 F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
 REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
@@ -206,6 +207,8 @@ def jspart(hp, sp):
     s += [SF6, "sleep 90000"] + jsdump("off")               # (the setting off: the page again without its scripts)
     # D113: zenith-web's SVG part, loaded on demand (d94-render.md section 21): no page before this one had an SVG
     s += go(h + "jssvg.html", 1000) + until(600, PAGEBG, "e8f0e0") + ["sleep 3000"] + jsdump("svg-web")
+    # (scripts are off there: the icon its script makes is not in the page; F6: the page again with them, the icon drawn)
+    s += [F6] + until(600, SVGICON, "b030c0") + ["sleep 500"] + jsdump("svg-js")
     s += ctrl("q", 3000)
     return s
 
@@ -480,6 +483,9 @@ def steptwo(out, v1, v2, req, serial_text):
     # gzip
     check(any(r.startswith("http GET /gzip.html 200") and "enc=gzip" in r for r in req), "the gzip page sent gzip-coded")
     check(has(v1, "zenith-web: title Packed page"), "the gzip page inflated and shown (its title)")
+    size = os.path.getsize(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "browser", "gzip.html"))
+    said = [m.group(1) for m in (re.search(r"fetch http://rsa\.test:\d+/gzip\.html: done, (\d+) bytes in ", l) for l in v1) if m]
+    check(said and set(said) == {str(size)}, "a gzip page's fetch says its unpacked size (%s of %d bytes)" % (said, size))
     # forms
     check(any(r.startswith("http GET /get.html?q=s%C3%B6k 200") for r in req), "the GET form sent (q=sök)")
     want = "namn=R%C3%A4ksm%C3%B6rg%C3%A5s+%C3%A5%C3%A4%C3%B6&dold=1"
@@ -643,14 +649,17 @@ def jschecks(out, lines, req, serial_text):
                              ("loop", (0x20, 0x80, 0x80), 8000),
                              ("loop", (0xd0, 0xe0, 0xf0), 20000), ("back", (0xf0, 0xf0, 0xd0), 20000),
                              ("back", (0x40, 0xa0, 0x40), -1),
-                             ("svg-web", (0x30, 0xa0, 0x50), 1200), ("svg-web", (0xc0, 0x20, 0x20), 150)]:
+                             ("svg-web", (0x30, 0xa0, 0x50), 1200), ("svg-web", (0xc0, 0x20, 0x20), 150),
+                             # (the icon's own colour, only its script gives it: none without scripts, F6's page with)
+                             ("svg-web", (0xb0, 0x30, 0xc0), -1), ("svg-js", (0xb0, 0x30, 0xc0), 50),
+                             ("svg-js", (0x30, 0xa0, 0x50), 1200)]:
         raw = os.path.join(out, "zwjs-%s.raw" % name)
         if not os.path.exists(raw):
             check(False, "the screenshot zwjs-%s was taken" % name)
             continue
         n = count(raw, rgb)
         if least < 0:
-            check(n < 500, "zwjs-%s: no %s (%d pixels): no script ran" % (name, rgb, n))
+            check(n < (20 if name == "svg-web" else 500), "zwjs-%s: no %s (%d pixels): no script ran" % (name, rgb, n))
         else:
             check(n >= least, "zwjs-%s: %s %d pixels (at least %d)" % (name, rgb, n, least))
 

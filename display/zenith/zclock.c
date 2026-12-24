@@ -441,12 +441,11 @@ int zc_cfg_file(struct zc_cfg *c, const char *path, int skip)
     free(t);
     return here;
 }
-int zc_cfg_read(struct zc_cfg *c)
+static int cfg_files(struct zc_cfg *c, const char *h)
 {
     zc_cfg_default(c);
     int seen = 0;
     char path[160];
-    const char *h = getenv("HOME");
     for (int f = 0; f < 3; f++) {
         if (f == 0 && (!h || strlen(h) > 120))
             continue;
@@ -462,6 +461,8 @@ int zc_cfg_read(struct zc_cfg *c)
     }
     return seen;
 }
+int zc_cfg_read(struct zc_cfg *c) { return cfg_files(c, getenv("HOME")); }
+int zc_cfg_machine(struct zc_cfg *c) { return cfg_files(c, 0); }
 #endif
 
 /* ---------------------------------------------------------------- texts */

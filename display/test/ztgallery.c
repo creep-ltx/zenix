@@ -1097,8 +1097,14 @@ static int theme_set(const char *name)
     if (r >= 0)
         r = zt_theme_publish(&t);
     settle();
+    char miss[200];                     /* the parts the kit did not find, by name (zt-test compares two themes') */
+    int n = zt_theme_find(&zt_th), k = snprintf(miss, sizeof miss, "ztgallery: missing %s:", name);
+    for (int i = 0; i < ZP_N; i++)
+        if (!zt_th.part[i].id && k < (int)sizeof miss - 24)
+            k += snprintf(miss + k, sizeof miss - (u32)k, " %s", zt_partname[i]);
     say("ztgallery: theme %s %d (%s, %d parts found) centre %d gadgets %d %d %d\n", name, r, zt_th.title,
-        zt_theme_find(&zt_th), t.centre, t.gadx[0], t.gadx[1], t.gadx[2]);
+        n, t.centre, t.gadx[0], t.gadx[1], t.gadx[2]);
+    say("%s\n", miss);
     return r;
 }
 static u32 us_of(u32 t) { return t / 709u * 1000u + t % 709u * 1000u / 709u; }
