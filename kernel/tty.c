@@ -633,19 +633,19 @@ static void hangup(int i, struct tty *t)
  * terminal (TTY_GONE); every descriptor of the console such a process holds, and any other process's but the
  * spared ones', goes dead (reads end, writes -EIO); a reader asleep on it wakes to the end; the console itself is as
  * new (mode, foreground, typed input, font, rules, screen, scrollback). Spared: the caller, init, a server the kernel
- * started and what it started (they are of no session), and root's programs that init itself started, with what
- * they started (the daemons). A root session's own left-behind programs whose shell has ended are hung up too. */
+ * started and what it started (they are of no session), and every program whose real user is root (the daemons,
+ * what the boot left running, root's own jobs). A set-user-id program a user started keeps the user's real id and is
+ * hung up. */
 static int spared(const struct proc *p)
 {
-    if (p == current || p->pid <= 1)
-        return 1;
-    for (int d = 0; d < 8; d++) {       /* up the parents, to the one the kernel or init started */
+    if (p == current || p->pid <= 1 || p->ruid == 0)
+        return 1;                       /* root's own: init's daemons and what a boot script left running (sntp
+                                         * waiting for the network has no living parent), and root's own left-behind
+                                         * jobs: the next login's keys are no secret from root */
+    for (int d = 0; d < 8; d++) {       /* up the parents: a server the kernel started (no parent), and what it started */
         if (p->ppid == 0)
-            return 1;                   /* a service's server (and what it started) */
-        if (p->ppid == 1)
-            return p->ruid == 0;        /* init's own: a daemon and what it started (root's). A session's programs
-                                         * are a user's, or their shell has ended and they have no living parent */
-        if (!(p = proc_by_pid(p->ppid)))
+            return 1;
+        if (p->ppid == 1 || !(p = proc_by_pid(p->ppid)))
             return 0;
     }
     return 0;
