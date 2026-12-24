@@ -1,0 +1,465 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith-write's core on the PC (DESIGN D127, docs/d127-office.md 17; tools/write-host-test.sh): commands on stdin,
+ * answers on stdout. `fuzz SEED N` changes a document at random beside a simple model of it. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "wdoc.h"
+#include "wfont.h"
+#include "iff.h"
+#ifdef WITH_FILES
+#include "wfile.h"
+#endif
+#ifdef WITH_PDF
+#include "wprint.h"
+#endif
+#ifdef WITH_SPELL
+#include "wspell.h"
+#endif
+
+static struct wdoc *D;
+static struct wlay L;
+static struct wface face[WFA_N];
+static struct wpos cur, anchor;
+static unsigned char *slurp(const char *p, unsigned *n)
+{
+    FILE *f = fopen(p, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END);
+    long l = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *d = malloc((size_t)l + 1);
+    *n = (unsigned)fread(d, 1, (size_t)l, f);
+    d[*n] = 0;
+    fclose(f);
+    return d;
+}
+static int family(const char *n)
+{
+    return strstr(n, "Mono") || strstr(n, "Courier") ? 1 : strstr(n, "Serif") || strstr(n, "Times") ? 2 : 0;
+}
+static void fonts(void)
+{
+    static const char *const file[WFA_N] = { "go.ttf", "go-medium.ttf", "go-mono.ttf", 0, 0, 0 };
+    for (int i = 0; i < WFA_N; i++) {
+        char p[300];
+        unsigned n;
+        if (!file[i]) continue;
+        snprintf(p, sizeof p, FONTS "%s", file[i]);
+        unsigned char *d = slurp(p, &n);
+        if (!d || wf_load(d, n, &face[i])) { fprintf(stderr, "font %s\n", p); exit(1); }
+        free(d);
+    }
+}
+static void attach(struct wdoc *d)
+{
+    if (D) { wl_free(&L); wd_free(D); }
+    D = d;
+    wl_init(&L, D);
+    for (int i = 0; i < WFA_N; i++) L.face[i] = face[i].upem ? &face[i] : 0;
+    L.family = family;
+    cur.p = cur.o = 0;
+    anchor = cur;
+}
+
+static void dump_doc(FILE *o);
+/* ================================================================ the model: a byte and its style, one by one */
+struct mp { unsigned char *t; unsigned short *cs; int n; unsigned short ps, pf; };
+static struct mp *M;
+static int MN;
+static unsigned rnd_s;
+static unsigned rnd(unsigned n) { rnd_s = rnd_s * 1103515245u + 12345u; return (rnd_s >> 8) % (n ? n : 1); }
+static void m_from_doc(void)
+{
+    for (int i = 0; i < MN; i++) { free(M[i].t); free(M[i].cs); }
+    free(M);
+    MN = D->np;
+    M = calloc((size_t)MN, sizeof *M);
+    for (int i = 0; i < MN; i++) {
+        const struct wpara *p = D->p[i];
+        M[i].t = malloc(p->n + 1u); M[i].cs = malloc((p->n + 1u) * 2);
+        memcpy(M[i].t, p->t, p->n);
+        for (int o = 0; o < p->n; o++) M[i].cs[o] = p->r[wd_run(p, o)].cs;
+        M[i].n = p->n; M[i].ps = p->ps; M[i].pf = p->pf;
+    }
+}
+static int m_same(void)
+{
+    if (MN != D->np) return 0;
+    for (int i = 0; i < MN; i++) {
+        const struct wpara *p = D->p[i];
+        if (M[i].n != p->n || memcmp(M[i].t, p->t, p->n) || M[i].ps != p->ps || M[i].pf != p->pf) return 0;
+        for (int o = 0; o < p->n; o++) if (M[i].cs[o] != p->r[wd_run(p, o)].cs) return 0;
+    }
+    return 1;
+}
+static void m_replace(struct wpos a, struct wpos b, const struct wfrag *in)
+{
+    int n = in->n, k = 0;
+    struct mp *N = calloc((size_t)(MN + n + 1), sizeof *N);
+    for (int i = 0; i < a.p; i++) N[k++] = M[i];
+    for (int i = 0; i < n; i++) {
+        const struct wfpara *f = &in->p[i];
+        int head = i == 0 ? a.o : 0, tail = i == n - 1 ? M[b.p].n - b.o : 0, len = head + f->n + tail;
+        struct mp q = { malloc((size_t)len + 1), malloc(((size_t)len + 1) * 2), len, i ? f->ps : M[a.p].ps, i ? f->pf : M[a.p].pf };
+        if (head) { memcpy(q.t, M[a.p].t, (size_t)head); memcpy(q.cs, M[a.p].cs, (size_t)head * 2); }
+        memcpy(q.t + head, f->t, f->n);
+        for (int o = 0; o < f->n; o++) { int r = 0; while (r + 1 < f->nr && f->r[r + 1].at <= o) r++; q.cs[head + o] = f->r[r].cs; }
+        if (tail) { memcpy(q.t + head + f->n, M[b.p].t + b.o, (size_t)tail); memcpy(q.cs + head + f->n, M[b.p].cs + b.o, (size_t)tail * 2); }
+        N[k++] = q;
+    }
+    for (int i = a.p; i <= b.p; i++) { free(M[i].t); free(M[i].cs); }
+    for (int i = b.p + 1; i < MN; i++) N[k++] = M[i];
+    free(M);
+    M = N;
+    MN = k;
+}
+static char *snap(void)                 /* the whole document as bytes: what undo must bring back exactly */
+{
+    u8 *p;
+    struct wpos z = { 0, 0 };
+    int n = wd_pack(D, z, 0, &p);
+    if (n < 0) { puts("FAIL pack"); exit(1); }
+    char *s = malloc((size_t)n * 2 + 1);
+    for (int i = 0; i < n; i++) sprintf(s + 2 * i, "%02x", p[i]);
+    free(p);
+    return s;
+}
+static struct wpos rpos(void)
+{
+    struct wpos a = { (int)rnd((unsigned)D->np), 0 };
+    a.o = (int)rnd(D->p[a.p]->n + 1u);
+    return a;
+}
+static int fuzz(unsigned seed, int steps)
+{
+    static const char *const bits[] = { "a", "b", " ", "lorem", "\xC3\xA5", "-", "\t", "xyz ", "W" };
+    int pool[6];
+    rnd_s = seed;
+    attach(wd_new());
+    for (int i = 0; i < 6; i++) { struct wcs c = { 0, (u8)(i & 3), (u16)(20 + 2 * i), i == 5 ? 0x01FF0000u : 0, 0 }; pool[i] = wd_cs(D, &c); }
+    m_from_doc();
+    char *first = snap();
+    for (int s = 0; s < steps; s++) {
+        unsigned op = rnd(100);
+        if (getenv("WDBG")) { printf("-- step %d op %u\n", s, op); dump_doc(stdout); }
+        if (rnd(3)) wd_begin(D);
+        if (op < 45) {                  /* a stretch replaced by a piece */
+            struct wpos a = rpos(), b = rnd(4) ? a : rpos(), e;
+            if (wd_cmp(a, b) > 0) { struct wpos t = a; a = b; b = t; }
+            if (b.p - a.p > 3) { b.p = a.p; b.o = D->p[a.p]->n; if (a.o > b.o) a.o = b.o; }
+            struct wfrag f;
+            f.n = (int)(1 + (rnd(5) == 0) + (rnd(9) == 0));
+            f.p = calloc((size_t)f.n, sizeof *f.p);
+            for (int i = 0; i < f.n; i++) {
+                char t[80];
+                struct wrun r[12];
+                int n = 0, nr = 0, pieces = (int)rnd(5);
+                r[0].at = 0; r[0].cs = (u16)pool[rnd(6)]; nr = 1;
+                for (int k = 0; k < pieces; k++) {
+                    const char *w = bits[rnd(9)];
+                    if (k && rnd(3) == 0 && n) { r[nr].at = (u16)n; r[nr].cs = (u16)pool[rnd(6)]; if (r[nr].cs != r[nr - 1].cs) nr++; }
+                    strcpy(t + n, w);
+                    n += (int)strlen(w);
+                }
+                if (nr > 1 && r[nr - 1].at >= n) nr--;
+                f.p[i].t = malloc((size_t)n + 1); memcpy(f.p[i].t, t, (size_t)n);
+                f.p[i].r = malloc(sizeof r); memcpy(f.p[i].r, r, sizeof r);
+                f.p[i].n = (u16)n; f.p[i].nr = (u16)nr;
+                f.p[i].ps = (u16)rnd((unsigned)D->nst); f.p[i].pf = (u16)rnd((unsigned)D->npf);
+            }
+            if (wd_edit(D, a, b, &f, &e) == 0) m_replace(a, b, &f);
+            wd_frag_free(&f);
+        } else if (op < 65) {           /* typed */
+            struct wpos a = rpos(), e;
+            for (int k = (int)rnd(6) + 1; k > 0; k--) {
+                const char *w = bits[rnd(9)];
+                int cs = pool[rnd(2)];
+                struct wrun r = { 0, (u16)cs };
+                struct wfpara fp = { (char *)w, &r, (u16)strlen(w), 1, 0, 0, 0, 0, 0 };
+                struct wfrag f = { 1, &fp };
+                if (wd_type(D, a, w, (int)strlen(w), cs, &e)) break;
+                m_replace(a, a, &f);
+                a = e;
+            }
+        } else if (op < 78) {           /* looks */
+            struct wpos a = rpos(), b = rpos();
+            if (wd_cmp(a, b) > 0) { struct wpos t = a; a = b; b = t; }
+            struct wcs set = { 0, (u8)rnd(64), (u16)(16 + rnd(20)), rnd(2) ? 0x0100FF00u : 0, 0 };
+            unsigned mask = rnd(1024);
+            if (wd_looks(D, a, b, &set, mask) == 0)
+                for (int i = a.p; i <= b.p; i++)
+                    for (int o = i == a.p ? a.o : 0; o < (i == b.p ? b.o : M[i].n); o++) {
+                        struct wcs c = D->cs[M[i].cs[o]];
+                        if (mask & WM_FONT) c.font = set.font;
+                        if (mask & WM_SIZE) c.size = set.size;
+                        if (mask & WM_COL) c.col = set.col;
+                        if (mask & WM_HI) c.hi = set.hi;
+                        static const unsigned short bm[6][2] = { { WM_BOLD, WC_BOLD }, { WM_ITALIC, WC_ITALIC }, { WM_UNDER, WC_UNDER }, { WM_STRIKE, WC_STRIKE }, { WM_SUPER, WC_SUPER }, { WM_SUB, WC_SUB } };
+                        for (int j = 0; j < 6; j++) if (mask & bm[j][0]) c.flags = (u8)((c.flags & ~bm[j][1]) | (set.flags & bm[j][1]));
+                        M[i].cs[o] = (unsigned short)wd_cs(D, &c);
+                    }
+        } else if (op < 88) {           /* a paragraph's format */
+            int a = (int)rnd((unsigned)D->np), b = a + (int)rnd(3), ps = rnd(2) ? (int)rnd((unsigned)D->nst) : -1;
+            struct wpf f;
+            memset(&f, 0, sizeof f);
+            f.align = (u8)rnd(4); f.left = (short)(rnd(4) * 360); f.line = (u16)(100 + rnd(3) * 50); f.list = (u8)rnd(3);
+            unsigned mask = (unsigned[]){ WF_ALIGN, WF_LEFT | WF_LINE, WF_LIST, WF_ALL }[rnd(4)];
+            if (b >= D->np) b = D->np - 1;
+            if (wd_para_set(D, a, b, ps, &f, mask) == 0)
+                for (int i = a; i <= b; i++) { M[i].ps = D->p[i]->ps; M[i].pf = D->p[i]->pf; }      /* (the format's number is the store's; its fields are checked below) */
+            for (int i = a; i <= b; i++) {
+                const struct wpf *g = &D->pf[D->p[i]->pf];
+                if (((mask & WF_ALIGN) && g->align != f.align) || ((mask & WF_LEFT) && g->left != f.left) || ((mask & WF_LIST) && g->list != f.list) || (ps >= 0 && D->p[i]->ps != ps)) { printf("FAIL format seed %u step %d\n", seed, s); return 1; }
+            }
+        } else if (op < 94) {           /* some steps back, and some forward again */
+            struct wpos at;
+            int n = (int)rnd(4) + 1, did = 0;
+            for (int k = 0; k < n; k++) did += wd_undo(D, &at);
+            if (rnd(2)) for (int k = 0; k < did; k++) wd_redo(D, &at);
+            m_from_doc();               /* (what it should be is checked whole, below) */
+        } else {                        /* everything undone is the first document; everything redone the last */
+            char *now = snap(), *x;
+            int n = 0, m = 0;
+            while (wd_undo(D, 0)) n++;
+            x = snap();
+            if (strcmp(x, first)) { if (getenv("WDBG")) dump_doc(stdout); printf("FAIL undo seed %u step %d: all undone is not the beginning\n", seed, s); return 1; }
+            free(x);
+            while (m < n && wd_redo(D, 0)) m++;        /* (as many as were undone: more may wait from before) */
+            x = snap();
+            if (strcmp(x, now) || n != m) { if (getenv("WDBG")) { dump_doc(stdout); printf("n %d m %d\n", n, m); } printf("FAIL redo seed %u step %d\n", seed, s); return 1; }
+            free(x); free(now);
+        }
+        int bad = wd_check(D);
+        if (bad) { printf("FAIL check seed %u step %d: wdoc.c line %d\n", seed, s, bad); return 1; }
+        if (!m_same()) { printf("FAIL model seed %u step %d (op %u)\n", seed, s, op); return 1; }
+        if (rnd(7) == 0) {              /* laid out and put on pages now and then: every byte in one line, pages in order */
+            wl_paginate(&L, -1, 1 << 30);
+            int pg = 0;
+            for (int i = 0; i < D->np; i++) {
+                const struct wpara *p = D->p[i];
+                int o = 0;
+                if (!p->nl || p->page < pg) { printf("FAIL pages seed %u step %d\n", seed, s); return 1; }
+                pg = p->page;
+                for (int k = 0; k < p->nl; k++) { if (p->ln[k].start != o || p->ln[k].end < o) { printf("FAIL lines seed %u step %d\n", seed, s); return 1; } o = p->ln[k].end; }
+                if (o != p->n) { printf("FAIL lines' end seed %u step %d\n", seed, s); return 1; }
+                for (int k = 0; k < p->nl; k++) {
+                    struct wwalk w; struct wseg sg; int at = p->ln[k].start;
+                    wl_walk(&w, &L, p, k);
+                    while (wl_seg(&w, &sg)) { if (sg.o != at || sg.n <= 0) { printf("FAIL walk seed %u step %d\n", seed, s); return 1; } at += sg.n; }
+                    if (at != p->ln[k].end) { printf("FAIL walk's end seed %u step %d\n", seed, s); return 1; }
+                }
+            }
+        }
+    }
+    free(first);
+    return 0;
+}
+
+static void dump_doc(FILE *o)
+{
+    for (int i = 0; i < D->np; i++) {
+        const struct wpara *p = D->p[i];
+        const struct wpf *f = &D->pf[p->pf];
+        fprintf(o, "%s|a%d l%d.%d i%d,%d,%d s%d,%d,%d f%d", D->st[p->ps].name, f->align, f->list, f->level, f->left, f->right, f->first, f->before, f->after, f->line, f->flags);
+        if (p->tb) fprintf(o, " t%d.%d.%d", p->tb, p->row, p->col);
+        for (int k = 0; k < f->ntab; k++) fprintf(o, " T%d", f->tab[k]);
+        fprintf(o, "|");
+        for (int k = 0; k < p->nr; k++) {
+            const struct wcs *c = &D->cs[p->r[k].cs];
+            int e = k + 1 < p->nr ? p->r[k + 1].at : p->n;
+            if (c->flags & WC_OBJ) fprintf(o, "[obj %ux%u %u bytes]", D->obj[c->col - 1].w, D->obj[c->col - 1].h, D->obj[c->col - 1].len);
+            else fprintf(o, "[%s %d %d %x %x]%.*s", D->font[c->font], c->size, c->flags, c->col, c->hi, e - p->r[k].at, p->t + p->r[k].at);
+        }
+        fprintf(o, "\n");
+    }
+    fprintf(o, "paper %d %d %d %d %d %d %d %d %d %d %s\n", D->su.pw, D->su.ph, D->su.ml, D->su.mr, D->su.mt, D->su.mb, D->su.hd, D->su.fd, D->su.landscape, D->su.first, D->su.lang);
+    for (int i = 0; i < 6; i++) if (D->su.hf[i][0]) fprintf(o, "hf%d %s\n", i, D->su.hf[i]);
+        }
+/* ================================================================ commands */
+static char *unesc(char *s)
+{
+    char *o = s, *r = s;
+    for (; *s; s++) {
+        if (*s == '\\' && s[1] == 'n') { *o++ = '\n'; s++; }
+        else if (*s == '\\' && s[1] == 't') { *o++ = '\t'; s++; }
+        else if (*s == '\\' && s[1] == 'v') { *o++ = WD_BREAK; s++; }
+        else *o++ = *s;
+    }
+    *o = 0;
+    return r;
+}
+static void sel(struct wpos *a, struct wpos *b) { *a = anchor; *b = cur; if (wd_cmp(*a, *b) > 0) { *a = cur; *b = anchor; } }
+static void lines_out(void)
+{
+    wl_paginate(&L, -1, 1 << 30);
+    for (int i = 0; i < D->np; i++) {
+        const struct wpara *p = D->p[i];
+        printf("p%d page %d y %d h %d:", i, p->page + 1, p->y, p->h);
+        for (int k = 0; k < p->nl; k++) { int pg, y; wl_where(&L, i, k, &pg, &y); printf(" %d-%d/%d/%d/%d/%d", p->ln[k].start, p->ln[k].end, p->ln[k].w, p->ln[k].h, pg + 1, y); }
+        printf("\n");
+    }
+    printf("pages %d\n", D->npg);
+}
+int main(int argc, char **argv)
+{
+    static char line[1 << 20];
+    (void)argc; (void)argv;
+    fonts();
+    attach(wd_new());
+    while (fgets(line, sizeof line, stdin)) {
+        char *a = line + strcspn(line, " \n"), *arg = *a == ' ' ? a + 1 : a;
+        *a = 0;
+        arg[strcspn(arg, "\n")] = 0;
+        struct wpos s0, s1;
+        sel(&s0, &s1);
+        if (!strcmp(line, "fuzz")) {
+            unsigned seed, n, steps;
+            int bad = 0;
+            sscanf(arg, "%u %u %u", &seed, &n, &steps);
+            for (unsigned i = 0; i < n && !bad; i++) bad = fuzz(seed + i, (int)steps);
+            if (!bad) printf("ok %u\n", n);
+            attach(wd_new());
+        } else if (!strcmp(line, "new")) attach(wd_new());
+        else if (!strcmp(line, "type")) {
+            unesc(arg);
+            wd_begin(D);
+            for (char *t = arg; *t;) {
+                int n = (int)strcspn(t, "\n");
+                if (n) { if (wd_type(D, cur, t, n, wd_cs_at(D, cur), &cur)) puts("ERR type"); t += n; }
+                if (*t == '\n') {
+                    struct wrun r = { 0, (u16)wd_cs_at(D, cur) };
+                    const struct wpara *p = D->p[cur.p];
+                    int next = cur.o == p->n ? D->st[p->ps].next : p->ps, same = next == p->ps;
+                    struct wfpara fp[2] = { { (char *)"", &r, 0, 1, 0, 0, 0, 0, 0 }, { (char *)"", &r, 0, 1, (u16)next, same ? p->pf : D->st[next].pf, 0, 0, 0 } };
+                    if (!same) r.cs = D->st[next].cs;
+                    struct wfrag f = { 2, fp };
+                    wd_edit(D, cur, cur, &f, &cur);
+                    t++;
+                }
+            }
+            anchor = cur;
+        } else if (!strcmp(line, "at")) { sscanf(arg, "%d %d", &cur.p, &cur.o); anchor = cur; }
+        else if (!strcmp(line, "sel")) sscanf(arg, "%d %d %d %d", &anchor.p, &anchor.o, &cur.p, &cur.o);
+        else if (!strcmp(line, "del")) { wd_begin(D); wd_edit(D, s0, s1, 0, &cur); anchor = cur; }
+        else if (!strcmp(line, "look")) {           /* look MASK FLAGS SIZE COLOUR FONT */
+            unsigned mask, flags, size, col;
+            char font[64] = "Go";
+            sscanf(arg, "%u %u %u %x %63[^\n]", &mask, &flags, &size, &col, font);
+            struct wcs c = { (u8)wd_font(D, font), (u8)flags, (u16)size, col, 0 };
+            wd_begin(D);
+            if (wd_looks(D, s0, s1, &c, mask)) puts("ERR look");
+        } else if (!strcmp(line, "style")) {
+            int k = wd_style(D, arg);
+            if (k < 0) puts("ERR style");
+            else {
+                wd_begin(D);
+                wd_para_set(D, s0.p, s1.p, k, &D->pf[D->st[k].pf], WF_ALL);
+                struct wpos a = { s0.p, 0 }, b = { s1.p, D->p[s1.p]->n };
+                wd_looks(D, a, b, &D->cs[D->st[k].cs], WM_FONT | WM_SIZE | WM_BOLD | WM_ITALIC | WM_COL);
+            }
+        } else if (!strcmp(line, "para")) {         /* para MASK ALIGN LIST LEVEL LEFT RIGHT FIRST BEFORE AFTER LINE FLAGS */
+            struct wpf f;
+            unsigned mask;
+            int v[10] = { 0 };
+            memset(&f, 0, sizeof f);
+            sscanf(arg, "%u %d %d %d %d %d %d %d %d %d %d", &mask, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9]);
+            f.align = (u8)v[0]; f.list = (u8)v[1]; f.level = (u8)v[2]; f.left = (short)v[3]; f.right = (short)v[4]; f.first = (short)v[5];
+            f.before = (u16)v[6]; f.after = (u16)v[7]; f.line = (u16)v[8]; f.flags = (u8)v[9];
+            wd_begin(D);
+            wd_para_set(D, s0.p, s1.p, -1, &f, mask);
+        } else if (!strcmp(line, "paper")) {
+            struct wsetup s = D->su;
+            sscanf(arg, "%d %d %d %d %d %d", &s.pw, &s.ph, &s.ml, &s.mr, &s.mt, &s.mb);
+            wd_begin(D);
+            wd_setup(D, &s);
+            wl_reset(&L);
+        } else if (!strcmp(line, "hf")) { int k = atoi(arg); char *t = strchr(arg, ' '); if (k >= 0 && k < 6) snprintf(D->su.hf[k], sizeof D->su.hf[0], "%s", t ? t + 1 : ""); }
+        else if (!strcmp(line, "undo")) { if (!wd_undo(D, &cur)) puts("nothing"); anchor = cur; if (D->changed_from < 0) { wl_reset(&L); D->changed_from = D->np; } }
+        else if (!strcmp(line, "redo")) { if (!wd_redo(D, &cur)) puts("nothing"); anchor = cur; if (D->changed_from < 0) { wl_reset(&L); D->changed_from = D->np; } }
+        else if (!strcmp(line, "lines")) lines_out();
+        else if (!strcmp(line, "x")) {              /* x PARA BYTE: where the byte stands */
+            int p, o, pg, y;
+            sscanf(arg, "%d %d", &p, &o);
+            wl_paginate(&L, -1, 1 << 30);
+            int ln = wl_line_of(D->p[p], o, 0);
+            wl_where(&L, p, ln, &pg, &y);
+            int x = wl_x(&L, D->p[p], ln, o);
+            printf("line %d page %d y %d x %d back %d\n", ln, pg + 1, y, x, wl_at(&L, D->p[p], ln, x));
+        } else if (!strcmp(line, "segs")) {         /* a paragraph's pieces, line by line */
+            int p = atoi(arg);
+            wl_paginate(&L, -1, 1 << 30);
+            for (int k = 0; k < D->p[p]->nl; k++) {
+                struct wwalk w; struct wseg sg;
+                wl_walk(&w, &L, D->p[p], k);
+                while (wl_seg(&w, &sg)) printf("%d:%d+%d@%d/%d ", sg.kind, sg.o, sg.n, sg.x, sg.w);
+                printf("\n");
+            }
+        } else if (!strcmp(line, "text") || !strcmp(line, "md")) {
+            int n;
+            wl_paginate(&L, -1, 1 << 30);
+            char *t = wd_to_text(D, line[0] == 'm', &n);
+            fwrite(t, 1, (size_t)n, stdout);
+            puts("--");
+            free(t);
+        } else if (!strcmp(line, "words")) { int w, c; struct wpos z = { 0, 0 }; wd_words(D, wd_cmp(s0, s1) ? s0 : z, wd_cmp(s0, s1) ? s1 : wd_end(D), &w, &c); printf("%d words %d characters\n", w, c); }
+        else if (!strcmp(line, "find")) {
+            struct wpos at; int n;
+            if (wd_find(D, arg, cur, 0, 1, &at, &n)) { printf("found %d %d +%d\n", at.p, at.o, n); anchor = at; cur = at; cur.o += n; } else puts("not found");
+        } else if (!strcmp(line, "save")) {
+            u8 *p;
+            int n = wd_pack(D, cur, 100, &p);
+            if (n < 0 || iff_save(arg, p, (unsigned)n)) puts("ERR save");
+            else free(p);
+        } else if (!strcmp(line, "load") || !strcmp(line, "loadtext") || !strcmp(line, "loadmd")) {
+            unsigned n;
+            unsigned char *d = slurp(arg, &n);
+            struct wpos c = { 0, 0 };
+            struct wdoc *nd = !d ? 0 : line[4] == 0 ? wd_unpack(d, n, &c, 0) : wd_from_text((char *)d, n, line[4] == 'm');
+            free(d);
+            if (!nd) printf("ERR %s\n", wd_why);
+            else { attach(nd); cur = anchor = c; int bad = wd_check(D); if (bad) printf("FAIL check %d\n", bad); if (wd_cut) printf("cut %d\n", wd_cut); }
+        } else if (!strcmp(line, "damage")) {       /* damage FILE SEED COPIES: each read, laid out, written; never a crash */
+            char f[300];
+            unsigned seed, copies, n, opened = 0;
+            sscanf(arg, "%299s %u %u", f, &seed, &copies);
+            unsigned char *d = slurp(f, &n), *c = malloc(n + 64);
+            rnd_s = seed;
+            for (unsigned i = 0; i < copies && d; i++) {
+                unsigned m = n;
+                memcpy(c, d, n);
+                switch (rnd(4)) {
+                case 0: for (int k = (int)rnd(4) + 1; k > 0; k--) c[rnd(n)] = (unsigned char)rnd(256); break;
+                case 1: m = rnd(n); break;
+                case 2: { unsigned at = rnd(n), len = rnd(40); if (at + len > n) len = n - at; memset(c + at, (int)rnd(2) * 255, len); } break;
+                default: { unsigned at = rnd(n - 4); unsigned v = rnd(3) ? rnd(70000) : 0xFFFFFFF0u + rnd(16); c[at] = (unsigned char)(v >> 24); c[at + 1] = (unsigned char)(v >> 16); c[at + 2] = (unsigned char)(v >> 8); c[at + 3] = (unsigned char)v; } break;
+                }
+                struct wdoc *nd = wd_unpack(c, m, &cur, 0);
+                if (!nd) continue;
+                opened++;
+                attach(nd);
+                if (wd_check(D)) { printf("FAIL damaged copy %u is not in order (%d)\n", i, wd_check(D)); break; }
+                wl_paginate(&L, -1, 1 << 30);
+                for (int j = 0; j < D->np && j < 50; j++) for (int k = 0; k < D->p[j]->nl; k++) { struct wwalk w; struct wseg sg; wl_walk(&w, &L, D->p[j], k); while (wl_seg(&w, &sg)) ; }
+                u8 *o; int on = wd_pack(D, cur, 0, &o); if (on >= 0) free(o);
+                int tn; char *t = wd_to_text(D, 1, &tn); free(t);
+            }
+            printf("damaged %u opened %u\n", copies, opened);
+            free(d); free(c);
+            attach(wd_new());
+        } else if (!strcmp(line, "clip")) {         /* the chosen stretch as the clipboard's piece, put in at the end of a new document */
+            struct wfrag f, g;
+            u8 *p;
+            wd_copy(D, s0, s1, &f);
+            int n = wd_frag_pack(D, &f, &p);
+            wd_frag_free(&f);
+            attach(wd_new());
+            if (n < 0 || wd_frag_unpack(D, p, (unsigned)n, &g)) puts("ERR clip");
+            else { wd_edit(D, cur, cur, &g, &cur); wd_frag_free(&g); free(p); }
+        } else if (!strcmp(line, "check")) printf("check %d\n", wd_check(D));
+        else if (!strcmp(line, "dump")) dump_doc(stdout);
+        else if (line[0]) printf("ERR command %s\n", line);
+        fflush(stdout);
+    }
+    return 0;
+}
