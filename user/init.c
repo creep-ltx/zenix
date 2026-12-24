@@ -442,12 +442,12 @@ static u32 sync_due(void)
  * serve; then the door is closed: no kernel code is loaded after this, by anyone */
 static void card_setup(void)
 {
-    if (sys3(89, CON_CARD, 0, CARD_PROBE) > 0) {
+    if (sys_concard(-1, 0, CARD_PROBE) > 0) {
         char *ga[] = { "/sbin/gfxcard", 0 };
         int gp = sys_spawn("/sbin/gfxcard", ga, 0);
         if (gp >= 0) sys_wait(gp);
     }
-    sys3(89, CON_CARD, 0, CARD_CLOSE);
+    sys_concard(-1, 0, CARD_CLOSE);
 }
 
 /* DESIGN D70 stage 12 (docs/d70-zenith.md 28.2): /etc/keymap's keymap and repeat, by /bin/keymap -b (a separately

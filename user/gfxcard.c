@@ -18,7 +18,7 @@ static const char USAGE[] = "usage: gfxcard\n";
 #define CARD_DIR "/lib/card"
 #define CARD_MAX (64u << 10)
 
-static int card(u32 req, struct ucard *u) { return sys3(89, CON_CARD, (u32)u, req); }
+static int card(u32 req, struct ucard *u) { return sys_concard(-1, u, req); }
 
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 

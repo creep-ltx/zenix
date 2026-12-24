@@ -1188,4 +1188,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **Audit 2026-12-24 SYS-09 (the copied helpers, branch fixsys-dup):** libzt's export `zcrc32` (appended to
   display/zt/libzt.exports; libz's CRC-32, user/zcrc.c: `unsigned zcrc32(unsigned crc, const void *p, unsigned n)`,
   start with 0, the result fed back in to go on). No layout changed, so no new `__zl_abi_N`: a program that calls it
-  is refused by an older library through its slot count (kernel/proc.c).
+  is refused by an older library through its slot count (kernel/proc.c). libz's `zcrc32s`, `zb64enc`, `zb64dec`,
+  `zb64val` and `zu8cp` (user/zenc.c) and user/usys.h's `sys_concard`, `sys_conkeymap`, `sys_machine` are source
+  interfaces only (linked into each program, or inline): no program binds to them.

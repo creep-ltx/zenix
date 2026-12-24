@@ -557,7 +557,7 @@ static void restyle(void)
     }
     if (th.drag < 0) {                  /* D38 question 3: by the CPU */
         u32 zi[7];
-        st.drag = sys3(93, 0, (u32)zi, sizeof zi) == 0 && (zi[2] & 0x88) ? 0 : DRAG_OUTLINE;
+        st.drag = sys_machine(zi, 7) == 0 && (zi[UZI_ATTN] & UZA_FASTCPU) ? 0 : DRAG_OUTLINE;
     } else
         st.drag = (u8)th.drag;
     ndrag = st.drag;

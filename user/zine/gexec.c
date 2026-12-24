@@ -83,7 +83,7 @@ int gx_mem_init(void)
 {
     u32 zi[7] = { 0 }, mi[4] = { 0 };   /* zine's ZINE_INFO (struct uzine_info: fast_total at 20); without it meminfo's
                                          * free fast RAM (its first two longs are free chip and free fast RAM) */
-    nofast = sys3(93, 0, (u32)zi, sizeof zi) >= 0 ? zi[5] == 0 : sys_meminfo(mi) >= 0 && mi[1] == 0;
+    nofast = sys_machine(zi, 7) >= 0 ? zi[UZI_FAST] == 0 : sys_meminfo(mi) >= 0 && mi[1] == 0;
     if (nofast)
         fast_step = 32768;
     return region(fast_step, MEMF_FAST, 0) ? 0 : -ENOMEM;
@@ -191,7 +191,7 @@ u32 g_AvailMem(u32 attrs)
      * fast total, fast free (struct uzine_info); meminfo's first longs are the free chip and fast RAM, not totals
      * (found 2026-12-07 by MUImem's figures: "in use" came out negative) */
     u32 zi[7] = { 0 };
-    if (sys3(93, 0, (u32)zi, sizeof zi) < 0) {
+    if (sys_machine(zi, 7) < 0) {
         sys_meminfo(mi);
         zi[3] = zi[4] = mi[0], zi[5] = zi[6] = mi[1];
     }

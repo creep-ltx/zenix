@@ -204,11 +204,11 @@ void bar_draw(void)
 const char *cpu_name(void)
 {
     u32 zi[8] = { 0 };
-    if (sys3(93, 0, (u32)zi, sizeof zi) < 0)
+    if (sys_machine(zi, 8) < 0)
         return "68020";
-    u32 a = zi[2];
-    const char *c = a & 0x80 ? "68060" : a & 0x08 ? "68040" : a & 0x04 ? "68030" : "68020";
-    if (zi[0] >= 32 && (zi[7] & 1)) {   /* UZI_EMU68: the 68k is Emu68's (a PiStorm) */
+    u32 a = zi[UZI_ATTN];
+    const char *c = a & UZA_68060 ? "68060" : a & UZA_68040 ? "68040" : a & UZA_68030 ? "68030" : "68020";
+    if (uzi_emu68(zi)) {                /* the 68k is Emu68's (a PiStorm) */
         static char e[20];
         sprintf(e, "Emu68 %s", c);
         return e;

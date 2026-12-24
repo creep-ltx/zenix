@@ -407,6 +407,27 @@ static inline int sys_conmouseset(int gfd, const struct umouse *m) { return sys3
 #define GEV_GONE 6
 static inline int sys_vblank(u32 want) { return sys3(89, CON_VBLANK, want, 0); }
 static inline int sys_conhold(int gfd, int pid, u32 base) { return sys3(89, CON_HOLD | (u32)(gfd + 1) << 8, (u32)pid, base); }
+/* the console call's card and keymap ops (kernel/cardproto.h's CON_CARD 14 with its struct ucard and requests, gfd the
+ * holder's grab or -1; kernel/keymapproto.h's CON_KEYMAP 17 with its struct ukeymap and KMAP_ ops), written once */
+struct ucard;
+struct ukeymap;
+static inline int sys_concard(int gfd, struct ucard *u, u32 req) { return sys3(89, 14 | (u32)(gfd + 1) << 8, (u32)u, req); }
+static inline int sys_conkeymap(struct ukeymap *k, int op) { return sys3(89, 17, (u32)k, (u32)op); }
+/* the machine as the kernel found it (call 93's ZINE_INFO, any process; kernel/zine.h's struct uzine_info as words:
+ * UZI_SIZE the bytes filled, the layout, UZI_ATTN exec's AttnFlags, chip total and free, fast total and free, and
+ * with 8 words UZI_MACHINE): n words of zi filled -> 0 */
+enum { UZI_SIZE, UZI_LAYOUT, UZI_ATTN, UZI_CHIP, UZI_CHIPFREE, UZI_FAST, UZI_FASTFREE, UZI_MACHINE };
+#define UZA_68020 0x02          /* UZI_ATTN's bits */
+#define UZA_68030 0x04
+#define UZA_68040 0x08
+#define UZA_68881 0x10
+#define UZA_68882 0x20
+#define UZA_FPU40 0x40
+#define UZA_68060 0x80
+#define UZA_FASTCPU (UZA_68040 | UZA_68060)     /* whole-window drags (D38 question 3); Emu68 says 68040 */
+#define UZI_EMU68 1             /* UZI_MACHINE: the 68k is Emu68's (a PiStorm) */
+static inline int sys_machine(u32 *zi, int n) { return sys3(93, 0, (u32)zi, (u32)n * 4); }
+static inline int uzi_emu68(const u32 *zi) { return zi[UZI_SIZE] >= 32 && (zi[UZI_MACHINE] & UZI_EMU68); }
 /* DESIGN D38 step 3: serving clients that are not the kernel (kernel/kernel.h has the contract) */
 #define PEER_CTTY 1             /* the client's controlling tty */
 #define PEER_RD 2               /* struct upeermem: those bytes are the client's to read -> 0, else -EFAULT */
