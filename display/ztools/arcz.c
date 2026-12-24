@@ -761,10 +761,23 @@ static int packed_already(const char *n)
     for (int i = 0; ext[i]; i++) if (ends(n, ext[i])) return 1;
     return 0;
 }
+/* a folder is this function again for each member: AZW_DEPTH folders inside each other and no more (a level is 124
+ * bytes of a 16 KB stack with 4.7 KB of the packer below it; audit 2026-12-24, tools/stack-check.py) */
+#define AZW_DEPTH 24
+static int azw_depth;
+static int azw_file1(struct azw *w, const char *name, const char *path);
 int azw_file(struct azw *w, const char *name, const char *path)
 {
-    struct ustat st;
     if (w->err) return w->err;
+    if (azw_depth >= AZW_DEPTH) { snprintf(azw_failed, sizeof azw_failed, "%s (more than %d folders deep)", path, AZW_DEPTH); return -ELOOP; }
+    azw_depth++;
+    int r = azw_file1(w, name, path);
+    azw_depth--;
+    return r;
+}
+static int azw_file1(struct azw *w, const char *name, const char *path)
+{
+    struct ustat st;
     if (sys_lstat(path, &st) < 0) { snprintf(azw_failed, sizeof azw_failed, "%s", path); return -ENOENT; }
     u32 t = st.mode & 0170000;
     if (t == 0040000) {
