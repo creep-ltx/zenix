@@ -360,11 +360,11 @@ def checks(out, serial, tools):
         for k in range(n if len(runs) == 4 * n else 0):
             # each gadget as (at the left?, how far from that edge); the window may grow with the page shown
             a, d, b, c = ({g: (l < r, min(l, r)) for g, (l, r) in v.items()} for v in runs[4 * k:4 * k + 4])
-            out = min(v for _, v in a.values())             # (the outermost's distance)
+            edge = min(v for _, v in a.values())            # (the outermost's distance)
             for want, now in ((True, b), (False, d)):
                 kept = [g for g in a if a[g][0] == want]    # (there by the theme already: Heritage's close, at the left)
                 at = sorted(v for _, v in now.values())
-                check(len(now) == 3 and all(w == want for w, _ in now.values()) and at[0] == out and
+                check(len(now) == 3 and all(w == want for w, _ in now.values()) and at[0] == edge and
                       all(q - p >= 18 for p, q in zip(at, at[1:])) and all(now[g] == a[g] for g in kept) and
                       (kept or all(now[g][1] == a[g][1] for g in a)),
                       "look: %s: every window gadget there, mirrored, none on another or past the edge (%s)" %
