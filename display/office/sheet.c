@@ -9,6 +9,7 @@
 #include "fx.h"
 #include "iff.h"
 #include "print.h"
+#include "zdoc.h"
 #include "../lib/zpart.h"
 #include "../zenith/zclock.h"
 #include <stdarg.h>
@@ -40,15 +41,26 @@ static int editing, typed_in;           /* a cell is edited; begun by typing (th
 static int pick_at = -1, pick_n;        /* the reference just picked with the pointer: its place in the text */
 static int landscape;                   /* the PDF's pages lie on their side */
 static int lines_on = 1, tools_on = -1, status_due = 1, want_sep;
+static char left_out[700];              /* what of the opened file is not in the document: said again before it is written over */
+static int busy;                        /* a file is read or written: the window is drawn, keys and clicks wait */
 static unsigned key_t;                  /* (-v) when a key came: its time to the screen said */
 
 static struct zt_win *win;
+#define MORE 5
+static struct zt_w *more[MORE];         /* the rest of a message longer than the bar, a line each */
+static char more_t[MORE][200];
 static struct zt_w *toolbar, *name_l, *form_f, *bar, *grid, *tabs, *stat_l;
 static struct zt_sheet G;
 static char name_t[24], stat_t[160], title[300];
 static const char *tab_name[FX_SHEETS];
 
 static unsigned usec(unsigned t) { return t < 4000000u ? t * 1000u / 709u : t / 709u * 1000u; }     /* the E-clock's ticks */
+static void more_off(void)
+{
+    if (!more[0] || more[0]->flags & ZWF_HIDE) return;
+    for (int i = 0; i < MORE; i++) more[i]->flags |= ZWF_HIDE;
+    if (win) zt_relayout(win);
+}
 static void info(int kind, int ticks, const char *fmt, ...)
 {
     static char m[300];
@@ -56,9 +68,40 @@ static void info(int kind, int ticks, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(m, sizeof m, fmt, ap);
     va_end(ap);
+    more_off();
     zt_info(bar, kind, m, 0, 0, 0);
     if (ticks) zt_info_timeout(bar, ticks);
     say("bar %s", m);
+}
+/* a message of any length: as much as fits beside the buttons in the bar, the rest in lines below it */
+static void info_long(int kind, const char *t, const char *const *b, int nb, zt_cb fn)
+{
+    int room = win->w - 8 * zt_th.unit, line = -1;
+    char first[200] = "";
+    for (int i = 0; i < nb; i++) { int w = zt_textw(ZF_BOLD, b[i], (int)strlen(b[i])) + 4 * zt_th.pad + zt_th.gap; room -= w < 18 * zt_th.unit ? 18 * zt_th.unit : w; }
+    say("bar %s", t);
+    for (int i = 0; i < MORE; i++) { more_t[i][0] = 0; more[i]->flags |= ZWF_HIDE; }
+    while (*t && line < MORE) {
+        if (line == MORE - 1) room -= zt_textw(ZF_UI, " ...", 4);
+        int n = 0, cut = 0;
+        while (t[n] && n < 190) {       /* whole words */
+            int k = n + 1;
+            while (t[k] && t[k] != ' ') k++;
+            if (k > 190 || zt_textw(ZF_UI, t, k) > room) break;
+            cut = n = k;
+        }
+        if (!cut) for (cut = 1; cut < 190 && t[cut] && zt_textw(ZF_UI, t, cut + 1) <= room; cut++) ;
+        while (((u8)t[cut] & 0xC0) == 0x80) cut--;
+        snprintf(line < 0 ? first : more_t[line], 200, "%.*s", cut, t);
+        if (line >= 0) more[line]->flags &= (u8)~ZWF_HIDE;
+        t += cut;
+        while (*t == ' ') t++;
+        line++;
+        room = win->w - 8 * zt_th.unit;
+    }
+    if (*t) strcpy(more_t[MORE - 1] + (strlen(more_t[MORE - 1]) > 190 ? 190 : strlen(more_t[MORE - 1])), " ...");     /* (a very small window) */
+    zt_info(bar, kind, first, b, nb, fn);
+    zt_relayout(win);
 }
 static const char *why(int e) { return e == -ENOMEM ? "not enough memory" : zstrerror(e) ? zstrerror(e) : "failed"; }
 static const char *base_of(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
@@ -475,6 +518,41 @@ static void on_resize(struct zt_w *w, int c, int px)
 }
 
 /* ================================================================ files */
+/* other programs' documents: their reader and writer is a part of the program, loaded for a file and given back after */
+extern const unsigned long filesimp_n, filesimp_hash;
+extern char *const filesimp_tab[];
+static const char *file_name;
+static void file_step(int pct)
+{
+    char t[120];
+    snprintf(t, sizeof t, "%s %.80s: %d%%", busy == 1 ? "Reading" : "Writing", file_name, pct);
+    zt_info(bar, ZTI_INFO, t, 0, 0, 0);
+    zt_step(0);
+}
+static int other_file(struct filejob *j)
+{
+    static const struct zpart_imports imp = { &filesimp_n, &filesimp_hash, filesimp_tab, 0 };
+    const char *w;
+    file_fn (*start)(void) = (file_fn (*)(void))zpart_load(FILES_PART, &imp, &w);
+    if (!start) { snprintf(j->why, sizeof j->why, FILES_PART " %s", w); return -ENOENT; }
+    file_name = strrchr(j->path, '/') ? strrchr(j->path, '/') + 1 : j->path;
+    j->step = file_step;
+    more_off();
+    busy = j->write ? 2 : 1;
+    int r = start()(j);
+    busy = 0;
+    zpart_unload((void *)start);
+    if (!(bar->flags & ZWF_HIDE)) zt_info(bar, 0, 0, 0, 0, 0);
+    return r;
+}
+static int kind_of(const char *p)       /* by the name: ZD_* */
+{
+    const char *e = strrchr(base_of(p), '.');
+    char t[6];
+    if (!e || strlen(e) > 5) return ZD_NONE;
+    for (int i = 0; i < 6; i++) { t[i] = (char)tolower((u8)e[i]); if (!e[i]) break; }
+    return !strcmp(t, ".xlsx") ? ZD_XLSX : !strcmp(t, ".ods") ? ZD_ODS : ZD_NONE;
+}
 static void newbook(struct book *b, const char *p)
 {
     leave();
@@ -482,6 +560,7 @@ static void newbook(struct book *b, const char *p)
     B = b;
     B->touch = touch;
     snprintf(path, sizeof path, "%s", p);
+    left_out[0] = 0;
     bk_recalc_all(B, 1);
     sheet_show(0);
     show_title();
@@ -501,9 +580,40 @@ static int is_csv(const char *p)
     const char *e = strrchr(base_of(p), '.');
     return e && (!strcmp(e, ".csv") || !strcmp(e, ".tsv") || !strcmp(e, ".txt") || !strcmp(e, ".CSV"));
 }
+static void opened_other(const char *p, int kind)
+{
+    static char t[900];
+    unsigned t0 = sys_hrtime();
+    int rows, cols;
+    struct filejob j;
+    memset(&j, 0, sizeof j);
+    j.path = p;
+    j.kind = kind;
+    int r = other_file(&j);
+    if (r) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), j.why); return; }
+    j.b->now = now;
+    want_sep = 0;
+    newbook(j.b, p);
+    if (j.calc) { bk_recalc_all(B, 0); redraw_touched(); cell_show(); }
+    snprintf(left_out, sizeof left_out, "%s", j.words);
+    if (left_out[0]) {
+        snprintf(t, sizeof t, "Not shown here: %s", left_out);
+        info_long(ZTI_WARN, t, 0, 0, 0);
+    }
+    bk_extent(B, S, &rows, &cols);
+    say("opened %s: %d sheets, %d rows, %d columns in %u ms", base_of(p), B->nsh, rows, cols, (sys_hrtime() - t0) / 709u);
+}
 static void open_file(const char *p)
 {
     unsigned n = 0, t0 = sys_hrtime();
+    u8 h[40];
+    int fd = sys_open(p, O_RDONLY), k = fd < 0 ? 0 : sys_read(fd, h, sizeof h);
+    if (fd >= 0) sys_close(fd);
+    if (k == sizeof h && h[0] == 'P' && h[1] == 'K' && h[2] == 3 && h[3] == 4) { opened_other(p, !memcmp(h + 30, "mimetype", 8) ? ZD_ODS : ZD_XLSX); return; }
+    if (k >= 4 && h[0] == 0xD0 && h[1] == 0xCF && h[2] == 0x11 && h[3] == 0xE0) {
+        info(ZTI_ERROR, 0, "%s: Excel's old kind (.xls), or locked with a password: not read here", base_of(p));
+        return;
+    }
     char *d = zslurp(p, 16u << 20, &n);
     if (!d) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); return; }
     if (n >= 12 && !memcmp(d, "FORM", 4)) {
@@ -527,8 +637,32 @@ static void open_file(const char *p)
     bk_extent(B, S, &rows, &cols);
     say("opened %s: %d sheets, %d rows, %d columns in %u ms", base_of(p), B->nsh, rows, cols, (sys_hrtime() - t0) / 709u);
 }
+static int saved_other(const char *p, int kind)
+{
+    static char t[900];
+    struct filejob j;
+    unsigned t0 = sys_hrtime();
+    memset(&j, 0, sizeof j);
+    j.path = p;
+    j.kind = kind;
+    j.write = 1;
+    j.b = B;
+    int r = other_file(&j);
+    if (r) { info(ZTI_ERROR, 0, "%s was not saved: %s", base_of(p), j.why); return 0; }
+    if (p != path) snprintf(path, sizeof path, "%s", p);
+    B->saved = B->edits;
+    show_title();
+    if (j.words[0] || left_out[0]) {
+        snprintf(t, sizeof t, "Saved %s, without: %s%s%s", base_of(p), left_out, j.words[0] && left_out[0] ? ", " : "", j.words);
+        info_long(ZTI_WARN, t, 0, 0, 0);
+    } else info(ZTI_OK, 300, "Saved %s", base_of(p));
+    left_out[0] = 0;                    /* (the file has none of it any more) */
+    say("saved %s in %u ms", base_of(p), (sys_hrtime() - t0) / 709u);
+    return 1;
+}
 static int save_to(const char *p)
 {
+    if (kind_of(p)) { keep_view(); return saved_other(p, kind_of(p)); }
     void *d;
     int n, csv = is_csv(p);
     keep_view();
@@ -547,13 +681,16 @@ static int save_to(const char *p)
     return 1;
 }
 static void (*after)(void);             /* what waits for the document to be saved or let go */
+static void save(void);
+static const char *want_ext = ".zsheet";
 static void saved_as(const char *p)
 {
     void (*f)(void) = after;
-    after = 0;
-    if (!p) return;
+    if (!p) { after = 0; return; }
     char t[256];
-    snprintf(t, sizeof t, "%s%s", p, strchr(base_of(p), '.') ? "" : ".zsheet");
+    snprintf(t, sizeof t, "%s%s", p, strchr(base_of(p), '.') ? "" : want_ext);
+    if (left_out[0] && !strcmp(t, path)) { save(); return; }    /* (over the file it came from: asked) */
+    after = 0;
     if (save_to(t) && f) f();
 }
 /* a PDF: how a sheet is printed. The writer is a part of the program, loaded for it and given back after */
@@ -590,7 +727,14 @@ static const char *dir_now(void)
     const char *h = getenv("HOME");
     return h ? h : "/";
 }
-static void save_as(void) { zt_choose("Save as", dir_now(), path[0] ? base_of(path) : "untitled.zsheet", 1, saved_as); }
+static void save_as(const char *ext)    /* 0: the name it has */
+{
+    char t[220];
+    snprintf(t, sizeof t, "%.200s", path[0] ? base_of(path) : "untitled.zsheet");
+    want_ext = ext ? ext : ".zsheet";
+    if (ext) { char *d = strrchr(t, '.'); strcpy(d ? d : t + strlen(t), ext); }
+    zt_choose("Save as", dir_now(), t, 1, saved_as);
+}
 static void pdf(void)
 {
     char t[200];
@@ -600,12 +744,29 @@ static void pdf(void)
     strcat(t, ".pdf");
     zt_choose(landscape ? "PDF of this sheet, on its side" : "PDF of this sheet", dir_now(), t, 1, pdf_to);
 }
-static void save(void)
+static void save_now(void)
 {
-    if (!path[0]) { save_as(); return; }
     void (*f)(void) = after;
     after = 0;
     if (save_to(path) && f) f();
+}
+static void save_answer(struct zt_w *w)
+{
+    int v = w->value;
+    more_off();
+    zt_info(bar, 0, 0, 0, 0, 0);
+    if (v == 0) save_now();
+    else if (v == 1) save_as(".zsheet");
+    else after = 0;
+}
+static void save(void)
+{
+    static const char *const b[] = { "Save", "Save as Sheet's...", "Cancel" };
+    static char t[900];
+    if (!path[0]) { save_as(0); return; }
+    if (!left_out[0]) { save_now(); return; }
+    snprintf(t, sizeof t, "%s loses what Sheet does not keep: %s", base_of(path), left_out);
+    info_long(ZTI_WARN, t, b, 3, save_answer);
 }
 static void ask_answer(struct zt_w *w)
 {
@@ -622,6 +783,7 @@ static void unless_changed(void (*f)(void))     /* f, after the question when th
     if (!commit()) return;
     if (!changed()) { f(); return; }
     after = f;
+    more_off();
     zt_info(bar, ZTI_WARN, "The document has changes that are not saved", b, 3, ask_answer);
 }
 static void do_quit(void) { quit = 1; }
@@ -757,7 +919,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_FILLD, A_FILLR, A_SUM, A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_BOLD, A_ITALIC, A_UNDER,
        A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
-       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_N };
+       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -765,7 +927,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "align-left", "align-middle", "align-right", "general", "number", "thousands", "percent", "date", "time", "insert-row", "insert-column",
     "delete-row", "delete-column", "insert-sheet", "delete-sheet", "next-sheet", "previous-sheet", "fit-column", "freeze", "grid-lines", "tools",
     "recalculate", "go-to", "help", "pdf", "pdf-landscape",
-    "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain" };
+    "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain", "save-as-xlsx", "save-as-ods" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -776,7 +938,7 @@ static const char defaults[] =
     "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
     "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
     "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
-    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n";
+    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n";
 static struct kbind binds[112];
 static struct keyset K = { actname, A_N, binds, 0, 112, "" };
 
@@ -920,7 +1082,7 @@ static void answered(void)              /* the field shows the cell again */
 }
 static int holds(const struct cell *k, const char *what)        /* its shown text has it in it, without case */
 {
-    static char t[600];
+    static char t[900];
     struct val a, b;
     int m = (int)strlen(what), n;
     if (empty_text(k)) return 0;
@@ -1038,7 +1200,9 @@ static void act(int a)
     case A_NEW: unless_changed(do_new); break;
     case A_OPEN: unless_changed(do_open); break;
     case A_SAVE: after = 0; save(); break;
-    case A_SAVEAS: after = 0; save_as(); break;
+    case A_SAVEAS: after = 0; save_as(0); break;
+    case A_SAVEXLSX: after = 0; save_as(".xlsx"); break;
+    case A_SAVEODS: after = 0; save_as(".ods"); break;
     case A_CLOSE: unless_changed(do_quit); break;
     case A_BOLD: flag("Bold", ST_BOLD); break;
     case A_ITALIC: flag("Italic", ST_ITALIC); break;
@@ -1104,6 +1268,7 @@ static void act(int a)
 static int prefix;
 static int keyhook(struct dpyev *e)
 {
+    if (busy) return e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_t = sys_hrtime();
@@ -1150,7 +1315,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
     static const u8 map[5][17] = {
-        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_PDF, A_PDFSIDE, A_CLOSE },
+        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_GOTO, A_SORTUP, A_SORTDOWN },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
@@ -1158,7 +1323,7 @@ static void on_menu(struct zt_win *w, int m, int item)
     if (m >= 0 && m < 5 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
 }
 static const char MENUS[] =
-    "File\tNew\tOpen...\tSave\tSave as...\tPDF...\tPDF on its side...\tClose\n"
+    "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tGo to...\tSort up\tSort down\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
@@ -1219,6 +1384,7 @@ int main(int argc, char **argv)
     form_f = zt_add(fr, zt_field(ebuf, sizeof ebuf > 65535 ? 65535 : sizeof ebuf, f_return));
     form_f->flags |= ZWF_GROW;
     bar = zt_add(root, zt_infobar());
+    for (int i = 0; i < MORE; i++) { more[i] = zt_add(root, zt_label(more_t[i])); more[i]->flags |= ZWF_HIDE; }
     G.rows = FX_ROWS;
     G.cols = FX_COLS;
     G.lines = (u8)lines_on;
@@ -1254,6 +1420,7 @@ int main(int argc, char **argv)
     say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
     while (!quit) {
         if (status_due) status();
+        if (bar->flags & ZWF_HIDE) more_off();
         if (zt_step(50) < 0) break;
         if (asking && win->focus != form_f) answered();         /* (a click elsewhere) */
         if (win->focus == form_f && !editing && !asking) begin(0), win->focus = form_f, typed_in = 0;

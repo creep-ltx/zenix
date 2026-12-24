@@ -9,8 +9,9 @@ SYNOPSIS
 
 DESCRIPTION
     A spreadsheet (the package zenith-sheet), in a window on Zenith and on
-    the classic desktop. FILE is a document (.zsheet) or a CSV file; a file
-    dropped on the window is opened too.
+    the classic desktop. FILE is a document (.zsheet), an Excel workbook
+    (.xlsx), a LibreOffice sheet (.ods) or a CSV file; a file dropped on
+    the window is opened too.
 
     Cells: type, then Return (down), Tab (right) or an arrow. A number may
     be written 12, 1,234.5, 1 234,5, 3,5 or 12%; a date 2026-12-24 or
@@ -61,6 +62,17 @@ DESCRIPTION
     or on its side, made smaller to fit its width (to 45 per cent, then
     more pages beside each other).
 
+    Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
+    under their own names: values, formulas, number formats, bold, italic,
+    underlined, colours, lines, alignment, column widths, the rows and
+    columns that stay in view, all the sheets. Save for Excel and Save for
+    LibreOffice give a document such a name; so does Save as with a name
+    that ends in .xlsx or .ods. What such a file has that Sheet does not
+    keep (charts, pictures, merged cells, comments, filters ...) is said
+    when it is opened, and asked about before the file is written over;
+    Save as Sheet's leaves the file alone. A formula with a function Sheet
+    does not have keeps its value and is counted among them.
+
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-sheet/keys, written with the built-in keys when it is
     missing; zenith-sheet -K prints them. Some of the built-in ones:
@@ -69,7 +81,7 @@ DESCRIPTION
     sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
     the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
     percent, Alt+D date, Alt+S sort up, Ctrl+P a PDF, Ctrl+S save,
-    Ctrl+W close.
+    Alt+X save for Excel, Alt+O for LibreOffice, Ctrl+W close.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)
@@ -92,7 +104,10 @@ FILES
                     numbers in full, formulas and looks left out (said).
                     Read: , ; tab or | between the values, UTF-8 or
                     Latin-1; 007 and very long numbers stay texts
+    NAME.xlsx, NAME.ods              other programs' documents, written as
+                    NAME.new and put in the old one's place
     /usr/lib/zenith-office/pdf       the PDF writer, loaded when needed
+    /usr/lib/zenith-office/files     .xlsx and .ods, loaded when needed
     ~/.config/zenith-sheet/keys      the keys
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
                                      window W H (kept by the program)
@@ -107,8 +122,15 @@ NOTES
     needed it stops and says so; what was there before stays.
 
     Not there yet: charts, filters, replacing, merged cells, more than
-    one text line in a cell, names for areas, Excel's and LibreOffice's
-    files, the financial and statistical functions, lists in { }.
+    one text line in a cell, names for areas, the financial and
+    statistical functions, lists in { }.
+
+    From .xlsx and .ods: a formula's names for cells become the cells;
+    formats Sheet does not have (fractions, conditions) show as plain
+    numbers; texts end at 32767 bytes, sheets' names at 31.
+    Other programs count in 15 digits and may round longer numbers. A file
+    that would unpack to more than 256 MB is refused. Excel's old .xls,
+    .xlsb and files locked with a password are not read.
 
     Functions that are not exact (roots, logarithms, SIN ...) are right to
     about 16 digits.
@@ -116,6 +138,7 @@ NOTES
 EXAMPLES
     zenith-sheet budget.zsheet
     zenith-sheet bank.csv
+    zenith-sheet accounts.xlsx
 
 SEE ALSO
     zenith(1), zenith-calc(1), zenith-files(1)

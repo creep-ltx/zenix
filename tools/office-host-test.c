@@ -7,6 +7,7 @@
 #include "iff.h"
 #include "pdfw.h"
 #include "print.h"
+#include "zdoc.h"
 #include "yxml/yxml.h"
 
 static struct dec num(const char *s)
@@ -94,6 +95,18 @@ static void all(void)                   /* every filled cell: its place, its tex
             }
     }
 }
+static int kind_of(const char *f) { const char *e = strrchr(f, '.'); return e && !strcmp(e, ".ods") ? ZD_ODS : ZD_XLSX; }
+static struct filejob job;
+file_fn office_files_start(void);
+static int other(const char *f, int write)      /* a file of another program read or written -> 0, -errno (job says what) */
+{
+    memset(&job, 0, sizeof job);
+    job.path = f;
+    job.kind = kind_of(f);
+    job.write = write;
+    job.b = write ? B : 0;
+    return office_files_start()(&job);
+}
 static int run_sheet(void)              /* commands, one a line: a small Sheet without a window */
 {
     static char line[70000], t[BK_EDITMAX];
@@ -178,7 +191,22 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             struct book *b = bk_unpack((u8 *)p, n);
             free(p);
             if (b) { bk_free(B); hold(b); } else puts(bk_why);
-        } else if (!strcmp(op, "csv")) {
+        } else if (!strcmp(op, "read") || !strcmp(op, "write")) {        /* another program's file */
+            r = other(a1, op[0] == 'w');
+            printf("%s %d %s|%s|%d %d\n", op, r, job.why, job.words, job.nformula, job.calc);
+            if (op[0] == 'r' && !r) { bk_free(B); hold(job.b); if (job.calc) bk_recalc_all(B, 0); }
+        } else if (!strcmp(op, "looks")) {      /* looks A1: what the cell looks like; widths, panes */
+            area(a1, &a);
+            const struct cell *k = bk_cell(B, a.sh, a.r0, a.c0);
+            const struct style *s = &B->style[k ? k->style : 0];
+            printf("%d %d %x %x %s\n", s->flags, s->align, s->fg, s->bg, B->fmt[s->fmt]);
+        } else if (!strcmp(op, "view")) {
+            const struct sheet *h = B->sh[atoi(a1)];
+            printf("%d %d %d %d", h->fr, h->fc, h->cr, h->cc);
+            for (int i = 0; i < h->ncolw; i++) printf(" %d", h->colw[i]);
+            puts("");
+        } else if (!strcmp(op, "freeze")) { B->sh[0]->fr = atoi(a1); B->sh[0]->fc = atoi(a2); }
+        else if (!strcmp(op, "csv")) {
             unsigned n;
             char *p = slurp(a1, &n);
             bk_free(B);
@@ -253,6 +281,40 @@ static int run_fuzz(const char *f, int rounds, int seed)        /* mutated copie
         bk_end(b);
         bk_undo(b);
         bk_free(b);
+    }
+    printf("%d of %d read\n", ok, rounds);
+    free(p);
+    free(m);
+    return 0;
+}
+/* damaged zip files: bytes changed anywhere, or (in the packed XML) the document unpacked, changed, packed again by the test */
+static int run_zfuzz(const char *f, int rounds, int seed, const char *tmp)
+{
+    unsigned n;
+    char *p = slurp(f, &n), *m = malloc(n + 1);
+    int ok = 0;
+    rs = (unsigned)seed * 2654435761u + 1;
+    if (!p || !n) return 1;
+    for (int i = 0; i < rounds; i++) {
+        memcpy(m, p, n);
+        unsigned len = n;
+        for (unsigned k = 1 + rn() % 5; k; k--) {
+            unsigned at = rn() % n;
+            switch (rn() % 4) {
+            case 0: m[at] = (char)rn(); break;
+            case 1: m[at] ^= (char)(1u << (rn() & 7)); break;
+            case 2: m[at] = (char)(rn() & 1 ? 0xFF : 0); break;
+            case 3: if (!(rn() & 7)) len = at; break;
+            }
+        }
+        FILE *o = fopen(tmp, "wb");
+        fwrite(m, 1, len, o);
+        fclose(o);
+        if (other(tmp, 0)) continue;
+        ok++;
+        hold(job.b);
+        bk_recalc_all(B, 0);
+        bk_free(B);
     }
     printf("%d of %d read\n", ok, rounds);
     free(p);
@@ -361,6 +423,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "sheet")) return run_sheet();
     if (argc > 2 && !strcmp(argv[1], "check")) return run_check(argv[2]);
     if (argc > 4 && !strcmp(argv[1], "fuzz")) return run_fuzz(argv[2], atoi(argv[3]), atoi(argv[4]));
+    if (argc > 5 && !strcmp(argv[1], "zfuzz")) return run_zfuzz(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]);
     if (argc > 3 && !strcmp(argv[1], "formulas")) return run_formulas(atoi(argv[2]), atoi(argv[3]));
     if (argc > 3 && !strcmp(argv[1], "xml")) return run_xml(argv[2], atoi(argv[3]));
     if (argc > 4 && !strcmp(argv[1], "print")) return run_print(argv[2], argv[3], atoi(argv[4]));

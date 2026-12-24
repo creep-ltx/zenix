@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import keycodes  # noqa: E402
@@ -101,6 +102,27 @@ def data(office, d):
         f.write("Datum;Text;Belopp\r\n2026-12-01;Hyra;-8 250,00\r\n2026-12-03;Matköp;-412,50\r\n2026-12-24;Lön;28 450,00\r\n".encode("latin-1"))
 
 
+    # other programs' files: 10000 cells, a quarter of them formulas; one with things Sheet does not keep; a zip bomb
+    r = subprocess.run([office, "sheet"], input="\n".join(t[:0] + ["set %s%d %d.%02d" % (c, i, i * 7 % 997, i % 100) for i in range(1, 2501) for c in "ABC"] +
+                       ["set D1 =A1*B1+C1", "copy D1:D1 D2:D2500", "look D1:D2500 1 0 0 0 #,##0.00", "save %s/ten.zsheet" % d, "write %s/ten.xlsx" % d, "write %s/ten.ods" % d]) + "\n",
+                       capture_output=True, text=True)
+    if r.stdout != "write 0 ||0 0\n" * 2:
+        sys.exit("office-check: ten: %s %s" % (r.stdout[:300], r.stderr[-300:]))
+    subprocess.run([office, "sheet"], input=BUDGET + "\nwrite %s/plain.xlsx\n" % d, capture_output=True, text=True)
+    with zipfile.ZipFile(d + "/plain.xlsx") as i, zipfile.ZipFile(d + "/other.xlsx", "w", zipfile.ZIP_DEFLATED) as o:
+        for n in i.namelist():
+            x = i.read(n)
+            if n.endswith("sheet1.xml"):
+                x = x.replace(b"</sheetData>", b'</sheetData><autoFilter ref="A3:F9"/><mergeCells><mergeCell ref="A16:F16"/></mergeCells><conditionalFormatting/>')
+            o.writestr(n, x)
+        for n in ("xl/charts/chart1.xml", "xl/media/image1.png", "xl/comments1.xml"):
+            o.writestr(n, "x")
+    with zipfile.ZipFile(d + "/plain.xlsx") as i, zipfile.ZipFile(d + "/bomb.xlsx", "w", zipfile.ZIP_DEFLATED) as o:
+        for n in i.namelist():
+            o.writestr(n, b" " * (17 << 20) if n.endswith("sheet1.xml") else i.read(n))
+    os.remove(d + "/plain.xlsx")
+
+
 def typ(text, wait=30):
     normal, shifted = keycodes.keymap("sv")
     out = []
@@ -168,6 +190,15 @@ def script(part):
             s += dump("rtg-%s" % d, w, h) + ctrl("z", 300) + ctrl("w", 800)
         s += [run + " /root/zo/bank.csv", "sleep 3000"] + dump("rtg-bank", w, h)
         s += key(DOWN) * 4 + key(RIGHT) + typ("Summa\t=SUM(C2:C4)\n") + ctrl("s", 400) + ctrl("w", 500)
+    elif part == "files":
+        w, h = 800, 600
+        run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480"
+        s += [run + " /root/zo/other.xlsx", "sleep 4000"] + dump("files-left", w, h)
+        s += key(DOWN) * 3 + key(RIGHT) + typ("30000\n") + ctrl("s", 400) + dump("files-ask", w, h) + key(LEFT) * 2 + key(RET, pause=3000) + dump("files-saved", w, h)
+        s += typ("7\n") + key(0x18, ALT, 600) + dump("files-as", w, h) + key(RET, pause=3500) + ctrl("w", 800)      # Alt+O: LibreOffice's
+        s += [run + " /root/zo/bomb.xlsx", "sleep 3500"] + dump("files-bomb", w, h) + ctrl("w", 800)
+        for k in ("zsheet", "xlsx", "ods"):
+            s += [run + " /root/zo/ten.%s" % k, "sleep %d" % (2500 if k == "zsheet" else 7000)] + typ("5\n") + ctrl("s", 6000) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -248,6 +279,28 @@ def run_check(out, serial, parts):
         check(c.replace("\r", "").split("\n")[-2:-1] == [";Summa;19787,5"] and "Lön;28450" in c, "rtg: a bank's CSV read, summed, saved %r" % c[-60:])
         p = pixels(out, "rtg-budget", 800, 600)
         check(p is not None and len({p[i] for i in range(135 * 800 + 76, 135 * 800 + 700)}) >= 2, "rtg: the grid is drawn")
+    if "files" in parts:
+        left = "merged cells (shown apart), colours by conditions, filters"
+        check(has("bar Not shown here: charts, pictures, comments, " + left), "files: an Excel file opened, what is not shown said")
+        check(has("bar other.xlsx loses what Sheet does not keep: charts"), "files: asked before it is written over")
+        check(has("bar Saved other.xlsx, without: charts, pictures, comments, " + left) and has("saved other.xlsx in"), "files: saved, and said again")
+        check(has("bar Saved other.ods") and has("saved other.ods in"), "files: saved for LibreOffice")
+        check(has("bomb.xlsx: a small file that unpacks to an enormous one"), "files: a zip bomb refused")
+        check(sum(bool(re.match(r"opened ten\.\w+: 1 sheets, 2500 rows, 4 columns", x)) for x in say) == 3, "files: 10000 cells opened from each format")
+        check(sum(bool(re.match(r"saved ten\.\w+", x)) for x in say) == 3, "files: ... and saved")
+        for n, lines, want in (("other.xlsx", "edit B4\nshow B11\nshow E11\nedit E11\nshow B14", ["30000", "14,248.25", "41,955.10", "=SUM(B11:D11)", "2026-01-25"]),
+                               ("other.ods", "edit B5\nshow B11\nedit E11", ["7", "22,505.25", "=SUM(B11:D11)"]),
+                               ("ten.xlsx", "edit A1\nedit D2500\nshow D2500", None), ("ten.ods", "edit A1\nedit D2500\nshow D2500", None)):
+            r = subprocess.run([out + "/office", "sheet"], input="read %s/%s\n%s\n" % (out, n, lines), capture_output=True, text=True)
+            a = r.stdout.split("\n")[:-1]
+            check(a[:1] == ["read 0 ||0 0"] and (a[1:] == want if want else a[1:3] == ["5", "=A2500*B2500+C2500"]), "files: the Amiga's %s read on the PC %s" % (n, a))
+            if shutil.which("soffice"):
+                e = dict(os.environ, HOME=out, SAL_USE_VCLPLUGIN="svp")
+                subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % os.path.abspath(out), "--headless", "--convert-to", "csv", "--outdir", out + "/lo-" + n, out + "/" + n],
+                               env=e, capture_output=True, timeout=180)
+                f = "%s/lo-%s/%s.csv" % (out, n, n.split(".")[0])
+                x = open(f, encoding="utf-8", errors="replace").read() if os.path.exists(f) else ""
+                check(("Household budget 2026" if want else "\n") in x and len(x) > 200, "files: LibreOffice opens the Amiga's %s" % n)
     if "small" in parts:
         check(pixels(out, "small-budget", 640, 256) is not None, "small: a picture at 640 x 256")
         check(has("found A7") and has("found A6"), "small: a text found, with and without capitals")

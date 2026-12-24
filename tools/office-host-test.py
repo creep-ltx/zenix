@@ -440,7 +440,214 @@ def part_xml():
     check(run("xml", "", f, "0")[-1] == "broken", "xml: 400 elements deep in a stack of 512 bytes: refused, not overrun")
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
+# ---------------------------------------------------------------- .xlsx and .ods
+RICH = ["set A1 Household & \"budget\" <x>", "set A2   two  spaces ", "set A3 'räka _x000D_ €", "set B1 1.5", "set B2 0.123456789012345678",
+        "set B3 =SUM(B1:B2)*2", "set B4 =IF(B1>1,\"yes\",\"no\")", "set C1 2026-12-24", "set C2 13:45", "set C3 2026-12-24 13:45", "set C4 12.5%",
+        "set C5 TRUE", "set C6 =1/0", "set C7 =IFNA(#N/A,\"gone\")", "set C8 =XLOOKUP(1.5,B1:B3,A1:A3,\"none\",0)", "set C9 =CONCAT(\"a\",B4,\"[x],;\")",
+        "addsheet My~data", "set 1!A1 42", "set 1!Z40 far", "set D1 ='My~data'!A1*2", "set D2 =SUM('My~data'!$A$1:B$2,A:A,3:4)",
+        "set D3 -5", "fmt D3 #,##0.00;[Red]-#,##0.00", "set D4 1234.5", "fmt D4 #,##0.00 \"kr\"", "set D5 1234567", "fmt D5 0.00E+00", "set D6 46380",
+        "fmt D6 ddd d mmmm yyyy", "set D7 1.5", "fmt D7 [h]:mm:ss", "set D8 0", "fmt D8 0.0;(0.0);\"nil\"", "set D9 -1E-30", "look A5:C5 113 2 0 1D7E3F7 General",
+        "look A6:A6 6 3 1C00000 0 General", "look B7:B7 1 1 100FF00 1000000 0.00%", "width 0 200", "width 3 61", "freeze 2 1"]
+LOOKS = ["looks A5", "looks C5", "looks A6", "looks B7", "looks D3", "looks D4", "looks D5", "looks D6", "looks D7", "looks D8", "view 0"]
+
+
+def zipped(path, files):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, d in files.items():
+            z.writestr(n, d)
+
+
+REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+FILES_XLSX = {  # by hand: what other programs write and Sheet does not
+    "[Content_Types].xml": "<Types/>",
+    "_rels/.rels": '<Relationships><Relationship Id="a" Type="%s/officeDocument" Target="/xl/workbook.xml"/></Relationships>' % REL,
+    "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="r1" Type="%s/worksheet" Target="worksheets/one.xml"/><Relationship Id="r2" Type="%s/worksheet" Target="/xl/worksheets/two.xml"/><Relationship Id="r3" Type="%s/styles" Target="styles.xml"/><Relationship Id="r4" Type="%s/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="r5" Type="%s/theme" Target="theme/theme1.xml"/><Relationship Id="r6" Type="%s/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>' % ((REL,) * 6),
+    "xl/workbook.xml": '<x:workbook xmlns:x="m" xmlns:r="%s"><x:sheets><x:sheet name="A chart" sheetId="9" r:id="r6"/><x:sheet name="First" sheetId="1" r:id="r1"/><x:sheet name="A name of more than thirty-one bytes: åäö [2]" sheetId="2" state="hidden" r:id="r2"/></x:sheets><x:definedNames><x:definedName name="Rate">First!$B$1</x:definedName><x:definedName name="Rows">\'A name of more than thirty-one bytes: åäö [2]\'!$A$1:$A$3</x:definedName><x:definedName name="Below">First!A2</x:definedName><x:definedName name="_xlnm.Print_Area" localSheetId="1">First!$A$1:$B$9</x:definedName></x:definedNames></x:workbook>' % REL,
+    "xl/theme/theme1.xml": '<a:theme xmlns:a="t"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme></a:themeElements></a:theme>',
+    "xl/styles.xml": '<styleSheet><numFmts count="1"><numFmt numFmtId="170" formatCode="[$€-407]\\ #,##0.00"/></numFmts><fonts><font><sz val="11"/><color theme="1"/><name val="Calibri"/></font><font><b/><i val="0"/><sz val="11"/><color theme="4" tint="-0.5"/><name val="Calibri"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.5"/></patternFill></fill></fills><borders><border/><border><left/><bottom style="medium"><color auto="1"/></bottom></border></borders><cellStyleXfs><xf fontId="1"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="170" fontId="1" fillId="2" borderId="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="12"/></cellXfs><dxfs><dxf><font><b/></font></dxf></dxfs></styleSheet>',
+    "xl/sharedStrings.xml": '<sst><si><t>plain</t></si><si><r><rPr><b/></rPr><t xml:space="preserve">two </t></r><r><t>looks</t></r><rPh sb="0" eb="1"><t>NO</t></rPh></si><si><t>line_x000D_\nfeed _x005F_x000D_</t></si></sst>',
+    "xl/charts/chart1.xml": "<c/>", "xl/comments1.xml": "<c/>", "xl/vbaProject.bin": "x", "xl/media/image1.png": "x",
+    "xl/worksheets/one.xml": '<worksheet><sheetViews><sheetView><pane ySplit="1" state="frozen"/></sheetView></sheetViews><cols><col min="2" max="3" width="20.71"/><col min="4" max="16384" width="9"/></cols><sheetData>'
+    '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>28.120000000000001</v></c><c t="s"><v>1</v></c><c r="D1" s="2"><v>2</v></c><c r="E1" s="1"><v>46380</v></c><c r="F1" s="3"><v>0.5</v></c></row>'
+    '<row><c r="A2"><f t="shared" ref="A2:A4" si="0">B1*2+$B$1</f><v>84.36</v></c><c r="C2" t="str"><f>UNKNOWN(1)</f><v>kept</v></c><c r="D2" t="e"><f>1/0</f><v>#DIV/0!</v></c><c r="E2"><f t="array" ref="E2:E3">B1:B2*2</f><v>56</v></c></row>'
+    '<row r="3"><c r="A3"><f t="shared" si="0"/><v>1</v></c><c r="B3"><f>Rate*2</f><v>56.24</v></c><c r="C3"><f>SUM(Rows)+1</f><v>7</v></c><c r="D3"><f>Below</f><v>3</v></c><c r="E3" t="s"><v>2</v></c></row>'
+    '<row r="4" hidden="1"><c r="A4"><f t="shared" si="0"/><v>1</v></c><c r="B4" t="b"><v>1</v></c><c r="C4"><f>_xlfn.IFNA(5,_xlfn.XOR(TRUE,FALSE))</f><v>5</v></c></row></sheetData>'
+    '<mergeCells><mergeCell ref="A9:B9"/></mergeCells><conditionalFormatting/><dataValidations><dataValidation/></dataValidations><hyperlinks><hyperlink/></hyperlinks><autoFilter/></worksheet>',
+    "xl/worksheets/two.xml": '<worksheet><sheetData><row><c><v>1</v></c></row><row><c><v>2</v></c></row><row><c><v>3</v></c><c r="ZZZZ1"><v>3</v></c><c r="B2000000"><v>3</v></c></row></sheetData></worksheet>',
+}
+ONS = 'xmlns:office="o" xmlns:table="t" xmlns:text="x" xmlns:style="s" xmlns:fo="f" xmlns:number="n" xmlns:draw="d" xmlns:dc="c" xmlns:calcext="e"'
+FILES_ODS = {
+    "mimetype": "application/vnd.oasis.opendocument.spreadsheet",
+    "content.xml": '<office:document-content %s><office:automatic-styles><number:date-style style:name="N1"><number:day/><number:text>/</number:text><number:month/><number:text> </number:text><number:year number:style="long"/></number:date-style>'
+    '<number:currency-style style:name="N2P0" style:volatile="true"><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/><number:text> </number:text><number:currency-symbol>kr</number:currency-symbol></number:currency-style>'
+    '<number:currency-style style:name="N2"><style:text-properties fo:color="#ff0000"/><number:text>-</number:text><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/><number:text> </number:text><number:currency-symbol>kr</number:currency-symbol><style:map style:condition="value()&gt;=0" style:apply-style-name="N2P0"/></number:currency-style>'
+    '<style:style style:name="co1" style:family="table-column"><style:table-column-properties style:column-width="1in"/></style:style>'
+    '<style:style style:name="ce1" style:family="table-cell" style:data-style-name="N1"><style:text-properties fo:font-weight="bold"/></style:style>'
+    '<style:style style:name="ce2" style:family="table-cell" style:parent-style-name="ce1" style:data-style-name="N2"><style:table-cell-properties fo:border="0.06pt solid #000000" fo:border-left="none"/><style:paragraph-properties fo:text-align="end"/></style:style>'
+    '</office:automatic-styles><office:body><office:spreadsheet><table:tracked-changes><table:table-cell><text:p>gone</text:p></table:table-cell></table:tracked-changes>'
+    '<table:table table:name="One"><table:shapes><draw:frame><draw:object/><draw:image/></draw:frame></table:shapes><table:table-column table:style-name="co1" table:default-cell-style-name="ce1"/><table:table-column table:number-columns-repeated="16383"/>'
+    '<table:table-row><table:table-cell office:value-type="date" office:date-value="2026-12-24T06:00:00.5"><office:annotation><dc:creator>x</dc:creator><text:p>a note</text:p></office:annotation><text:p>x</text:p></table:table-cell>'
+    '<table:table-cell table:style-name="ce2" office:value-type="currency" office:value="-1234.5"/><table:table-cell office:value-type="string"><text:p> a  b<text:s text:c="2"/><text:span>c</text:span></text:p><text:p>second<text:tab/>x</text:p></table:table-cell>'
+    '<table:table-cell table:formula="of:=SUM([$Two.A1:.A3];[.B1])*[Two.$A$1]" office:value-type="float" office:value="-1228.5"/><table:table-cell table:formula="of:=Later*2" office:value-type="float" office:value="4"/></table:table-row>'
+    '<table:table-row table:number-rows-repeated="3"><table:table-cell table:number-columns-repeated="2" office:value-type="float" office:value="7"/><table:covered-table-cell/><table:table-cell office:value-type="time" office:time-value="-PT0H00M01S"/></table:table-row>'
+    '<table:table-row table:number-rows-repeated="1048000"><table:table-cell table:style-name="ce2" table:number-columns-repeated="16384"/></table:table-row></table:table>'
+    '<table:table table:name="Two"><table:table-row><table:table-cell office:value-type="float" office:value="1"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="2"/></table:table-row><table:table-row><table:table-cell office:value-type="float" office:value="3" table:number-columns-spanned="2"/><table:table-cell office:value-type="boolean" office:boolean-value="true"/><table:table-cell table:formula="of:=\'file:///x.ods\'#$A.A1" office:value-type="percentage" office:value="0.5"/></table:table-row></table:table>'
+    '<table:named-expressions><table:named-range table:name="Later" table:cell-range-address="$Two.$A$2" table:base-cell-address="$One.$A$1"/></table:named-expressions></office:spreadsheet></office:body></office:document-content>' % ONS,
+}
+
+
+def part_other():
+    if not shutil.which("soffice"):
+        print("SKIPPED LibreOffice's side of .xlsx and .ods: not installed")
+    first = [x for x in session(RICH + ["all"])]
+    looks = session(RICH + LOOKS)
+    texts = [x.rsplit("|", 1)[0] for x in first]
+    for k in ("xlsx", "ods"):
+        f = "%s/x.%s" % (T, k)
+        got = session(RICH + ["write " + f])
+        check(got == ["write 0 ||0 0"], "%s: written, nothing left out %s" % (k, got))
+        got = session(["read " + f, "all"])
+        check(got[0] == "read 0 ||0 0" and [x.rsplit("|", 1)[0] for x in got[1:]] == texts,
+              "%s: every text, number of 18 digits, date and formula read back (%d lines) %s" % (k, len(texts), [x for x in zip(got[1:], texts) if x[0].rsplit("|", 1)[0] != x[1]][:3]))
+        got = session(["read " + f] + LOOKS)[1:]
+        check(got[:-1] == looks[:-1] and got[-1].split()[:8] == looks[-1].split()[:8], "%s: looks, formats, widths and panes too %s" % (k, [x for x in zip(got, looks) if x[0] != x[1]][:3]))
+        got = session(["set A1 1", "addsheet a:b", "addsheet a?b", "set A2 ='a:b'!A1+'a?b'!A1", "write " + f, "edit A2", "read " + f, "edit A2"])
+        check(got == ["write 0 |some sheets' names (changed)|0 0", "='a:b'!A1+'a?b'!A1", "read 0 ||0 0", "=a_b!A1+'a_b~2'!A1"],
+              "%s: names of sheets others do not take: changed in the file, with the formulas, and said %s" % (k, got))
+    if shutil.which("soffice"):
+        session(RICH + ["write %s/x.xlsx" % T, "write %s/x.ods" % T])
+        env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+
+        def convert(to, f, d):
+            os.makedirs(d, exist_ok=True)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, f], env=env, capture_output=True, timeout=180)
+        fifteen = [re.sub(r"0\.123456789012345678", "0.123456789012346", x) for x in texts]
+        for k in ("xlsx", "ods"):
+            f = "%s/x.%s" % (T, k)
+            lo = office_csv(f)
+            bad = []
+            for ref in ("A1", "A2", "B1", "B3", "B4", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"):
+                c, r = ord(ref[0]) - 65, int(ref[1:]) - 1
+                w = lo[r][c] if r < len(lo) and c < len(lo[r]) else ""
+                ours = session(RICH + ["show " + ref])[0]
+                if not alike(ours, w):
+                    bad.append((ref, ours, w))
+            check(not bad, "%s: LibreOffice shows the same in 22 cells %s" % (k, bad[:4]))
+            for to in ("xlsx", "ods"):
+                convert(to, f, T + "/back" + k)
+                g = "%s/back%s/x.%s" % (T, k, to)
+                got = session(["read " + g, "all"])
+                b = [x.rsplit("|", 1)[0].replace("|=TRUE()|", "|TRUE|") for x in got[1:]]
+                odd = [x for x in zip(b, fifteen) if x[0] != x[1]]
+                check(got[0] == "read 0 ||0 0" and len(b) == len(fifteen) and not odd, "%s: through LibreOffice to .%s and back: the same cells %s %s" % (k, to, got[0], odd[:3]))
+                got = session(["read " + g] + LOOKS)[1:]
+                same = lambda s: s.lower().replace("\\", "").replace("\"", "")
+                odd = [x for x in zip(got[:-1], looks[:-1]) if same(x[0]) != same(x[1])]
+                check(not odd, "%s: ... to .%s: the same looks %s" % (k, to, odd[:3]))
+    f = T + "/hand.xlsx"
+    zipped(f, FILES_XLSX)
+    got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
+    want = ["read 0 |charts, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, filters, links, "
+            "lines broken within cells, hiding (all is shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+            "formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
+            "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
+            "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=First!$B$1*2|56.24|0",
+            "C3|=SUM('A name of more than thirty-one '!$A$1:$A$3)+1|7|0", "D3|3|3|0", "E3|line", "feed _x000D_|line", "feed _x000D_|0",
+            "A4|=B3*2+$B$1|1|0", "B4|TRUE|TRUE|0", "C4|=IFNA(5,XOR(TRUE,FALSE))|5|0", "sheet A name of more than thirty-one  3 1", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0"]
+    check(got[:len(want)] == want, "xlsx: a file made by hand: shared formulas, names, a prefix, texts in parts, what is left out said %s" % [x for x in zip(got, want) if x[0] != x[1]][:3])
+    got = got[len(want):]
+    check(got[:3] == ["33 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Two!$A$1:$A$3)+1",
+          "xlsx: ... theme colours, a border, a width, a frozen row %s" % got)
+    f = T + "/hand.ods"
+    zipped(f, FILES_ODS)
+    got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1"])
+    want = ["read 0 |charts, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), looks of whole rows and columns|1 0",
+            "sheet One 4 5", "A1|2026-12-24 06:00|24/12 2026|1", "B1|-1234.5|-1,234.50 kr|2", "C1|a b  c", "second\tx|a b  c", "second\tx|0",
+            "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Two!$A$2*2|4|0"]
+    want += [x for r in (2, 3, 4) for x in ("A%d|1900-01-07|7/1 1900|1" % r, "B%d|7|7|0" % r, "D%d|" % r)]
+    want += ["sheet Two 3 3", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0", "B3|TRUE|TRUE|0", "C3|0.5|0.5|0"]
+    cut = [x[:3] if re.match(r"D[234]\|", x) else x for x in got]
+    check(cut[:len(want)] == want, "ods: a file made by hand: repeated rows, a sheet and a name that come later, notes left out %s" % [x for x in zip(cut, want) if x[0] != x[1]][:4])
+    got = got[len(want):]
+    check(got[0] == "1 0 0 0 d/m yyyy" and got[1] == "177 3 0 0 #,##0.00 \"kr\";[Red]-#,##0.00 \"kr\"" and got[2].split()[4:5] == ["104"] and got[3:] == ["-12195", "4"],
+          "ods: ... a currency's two looks, a border on three sides, a width; it computes on %s" % got)
+    # ---- files made to harm
+    f = T + "/bad.xlsx"
+
+    def says(files, words, what):
+        zipped(f, files)
+        g = session(["read " + f])[0]
+        check(words in g, "hostile: %s: %s" % (what, g[:150]))
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": b"<worksheet><sheetData>" + b" " * (20 << 20)}), "enormous", "a sheet of 20 MB of nothing in 20 KB")
+    says(dict(FILES_XLSX, **{"xl/sharedStrings.xml": "<sst>" * 5000}), "too deeply", "XML 5000 deep")
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><" + "x" * 100000}), "too deeply", "a name of 100000 letters")
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><sheetData><row></sheetData>"}), "damaged", "tags that do not match")
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": "<worksheet><sheetData>"}), "cut short", "a sheet that ends in the middle")
+    says({k: v for k, v in FILES_XLSX.items() if "one" not in k}, "missing", "a sheet that is not there")
+    says({"a.txt": "x"}, "not an Excel", "a zip file of something else")
+    odd = '<worksheet><sheetData><row r="99999999999"><c r="A1"><v>1</v></c><c r="A0"><v>1</v></c><c r="A99999999999999"><v>1</v></c><c r="XFE1"><v>1</v></c><c r="-1"><v>1</v></c><c r="A1"><v>2</v></c><c r="B2" s="-5" t="s"><v>99999999999</v></c><c r="B3" s="70000" t="q"/><c r="B4"><f t="shared" si="4000000000"/></c><c r="B5"><f t="shared" si="-7">1</f></c><c r="B6"><v>1e999999999</v></c></row></sheetData></worksheet>'
+    says(dict(FILES_XLSX, **{"xl/worksheets/one.xml": odd}), "read 0", "cells at impossible places, numbers past every table")
+    rows = lambda n: '<table:table-row table:number-rows-repeated="%d"><table:table-cell office:value-type="float" office:value="1" table:number-columns-repeated="%d"/></table:table-row>' % n
+    body = '<office:document-content %s><office:body><office:spreadsheet><table:table table:name="One">%%s</table:table></office:spreadsheet></office:body></office:document-content>' % ONS
+    f = T + "/bad.ods"
+    says({"mimetype": "x", "content.xml": body % rows((1048576, 16384))}, "not enough memory", "17 thousand million cells in one line")
+    says({"mimetype": "x", "content.xml": body % ('<table:table-row table:number-rows-repeated="1000000"/>' * 5000 + rows((2, 2)))}, "read 0", "rows far below the last one")
+    # the directory says a size that is not the data's
+    good = {"xlsx": T + "/x.xlsx", "ods": T + "/x.ods"}
+    for k, g in good.items():
+        session(RICH + ["write " + g])
+        d = open(g, "rb").read()
+        at = d.index(b"PK\1\2")
+        big = d[:at + 24] + b"\xff\xff\xff\x7f" + d[at + 28:]
+        open("%s/big.%s" % (T, k), "wb").write(big)
+        got = session(["read %s/big.%s" % (T, k)])[0]
+        check(got.startswith(("read -", "read 0")), "hostile: %s: a member that says it is 2 GB: %s" % (k, got[:100]))
+        bad = []
+        lines = []
+        for n in range(0, len(d) - 1, max(1, len(d) // 150)):
+            open("%s/cut%d.%s" % (T, n, k), "wb").write(d[:n])
+            lines.append("read %s/cut%d.%s" % (T, n, k))
+        got = session(lines)
+        check(len(got) == len(lines) and all(x.startswith("read -") for x in got), "hostile: %s: cut short at %d places, refused each time" % (k, len(lines)))
+        n = os.environ.get("ZOFF_FUZZ", "400")
+        got = run("zfuzz", "", g, n, "5", "%s/z.%s" % (T, k))
+        check(len(got) == 1, "hostile: %s: %s damaged copies of the file: no crash (%s)" % (k, n, got))
+        # the XML itself changed, the zip file whole
+        src = zipfile.ZipFile(g)
+        files = {i: src.read(i) for i in src.namelist()}
+        for hand in ({}, FILES_XLSX if k == "xlsx" else FILES_ODS):
+            base = {a: (b.encode() if isinstance(b, str) else b) for a, b in (hand or files).items()}
+            lines = []
+            for i in range(int(n) // 2):
+                fs = dict(base)
+                nm = random.choice([a for a in fs if a.endswith((".xml", ".rels"))])
+                m = bytearray(fs[nm])
+                for _ in range(random.randrange(1, 5)):
+                    at = random.randrange(len(m))
+                    how = random.randrange(4)
+                    if how == 0:
+                        m[at] = random.choice(b"0123456789<>\"/ -aZ$!:.&;[]")
+                    elif how == 1:
+                        a, b = sorted((at, min(len(m), at + random.randrange(1, 60))))
+                        m[a:b] = m[a:b] * 3
+                    elif how == 2:
+                        del m[at:at + random.randrange(1, 30)]
+                        m = m or bytearray(b"<a/>")
+                    else:
+                        q = re.compile(rb"\d+").search(m, at)
+                        if q:
+                            m[q.start():q.end()] = random.choice([b"4294967295", b"-1", b"2147483647", b"0", b"1048577", b"16385", b"1e400"])
+                fs[nm] = bytes(m)
+                p = "%s/m%d.%s" % (T, i, k)
+                with zipfile.ZipFile(p, "w") as z:
+                    for a, b in fs.items():
+                        z.writestr(a, b)
+                lines += ["read " + p, "recalc"]
+            got = session(lines)
+            check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
+
+
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

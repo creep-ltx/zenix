@@ -76,7 +76,9 @@ zenix/
   `fxfn.c` (the functions), `recalc.c` (who reads whom, what is computed when), `book.c` (sheets, cells, undo),
   `numfmt.c` (numbers and dates as text), `iff.c`, `bookio.c` (the documents, CSV); `sheet.c`, the program
   zenith-sheet; its part `/usr/lib/zenith-office/pdf`: `print.c` (a sheet on pages), `pdfw.c` (PDF written);
-  `yxml/` (an XML reader, MIT) for the file parts to come. Shared with other programs: `display/lib/zdec.c`,
+  its part `/usr/lib/zenith-office/files` (`zdoc.h`): `xlsx.c`, `ods.c` (Excel's and LibreOffice's files read and
+  written), `zdoc.c` (what they share: the zip file, XML as elements, other programs' formulas, what is left out) with
+  `yxml/` (an XML reader, MIT) and Ahiru's zip reader. Shared with other programs: `display/lib/zdec.c`,
   `zdecfn.c` (exact decimals: zenith-calc too), `display/lib/zpart.c` (parts loaded on demand: zenith-web too),
   `display/zt/ztsheet.c` (libzt's sheet grid).
 - **`libc/`, the standard C library (DESIGN D27, docs/d27-c-library.md):** `picolibc/` picolibc 1.8.10, only the files

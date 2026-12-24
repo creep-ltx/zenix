@@ -3,4 +3,4 @@
 name Sheet
 exec zenith-sheet
 icon document
-types zsheet csv tsv
+types zsheet xlsx ods csv tsv

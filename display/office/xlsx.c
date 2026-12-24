@@ -1,0 +1,744 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Excel's workbooks (zdoc.h), written from ECMA-376 (Office Open XML, transitional): the workbook's list of sheets and
+ * names, the styles, the texts shared by all sheets, then each sheet as it streams by. */
+#include "zdocint.h"
+
+struct font { unsigned fg; u8 flags, big; };
+struct fill { unsigned bg; };
+struct shared { int r, c, n; u8 *code; };       /* a formula many cells share: its first cell's */
+struct xs {
+    struct filejob *j;
+    struct book *b;
+    struct zin z;
+    struct xml x;
+    struct zform f;
+    /* the workbook: where its parts are */
+    char base[80];                      /* "xl/" */
+    struct { char *id, *to; u8 sheet; } *rel; int nrel;
+    struct { char *id; int sh; } *tab; int ntab;        /* the file's sheets (sh -1: a chart's own) */
+    int d1904, exact;                   /* exact: Sheet wrote it, numbers have 18 digits */
+    char *defname; int defsheet;
+    /* the styles */
+    char sect;                          /* 'f' fonts, 'l' fills, 'b' borders, 'x' cellXfs, 'n' numFmts, 0 elsewhere */
+    char side;
+    struct { int id; char *code; } *fmt; int nfmt;
+    struct font *font; int nfont;
+    struct fill *fill; int nfill;
+    u8 *border; int nborder;
+    struct xf { unsigned lose; u16 st; } *xf; int nxf;  /* the cells' looks: the book's number, what of it is left out */
+    unsigned was;
+    struct style st;
+    unsigned theme[12]; int ntheme, in_scheme;
+    char face[40]; int size;            /* the first font's */
+    /* the shared texts */
+    struct sb txt;                      /* all of them, NUL between */
+    int *str; int nstr;
+    int phon;                           /* inside <rPh>: not the text's */
+    /* a sheet */
+    int sh, r, c, st_n, colfar;
+    char type, ftype;                   /* the cell's t=, the formula's */
+    int si, has_f, has_v;
+    struct sb F, V;
+    struct shared *sf; int nsf;
+};
+static struct xs *X;                    /* (one file at a time) */
+
+static int is(const char *a, const char *b) { return a && !strcmp(a, b); }
+static int ends(const char *s, const char *e) { int n = (int)strlen(s), k = (int)strlen(e); return n >= k && !strcmp(s + n - k, e); }
+static void left(int l) { zd_left(X->j, l); }
+static void none(struct xml *x, const char *el) { (void)x; (void)el; }
+static int part(const char *name, void (*open)(struct xml *, const char *), void (*close)(struct xml *, const char *))
+{
+    X->x.open = open;
+    X->x.close = close;
+    X->x.strip = 1;
+    return zi_xml(&X->z, name, &X->x);
+}
+/* a relation's target from the folder dir -> the member's name */
+static void target(const char *dir, const char *to, char *o, int cap)
+{
+    if (*to == '/') { snprintf(o, (size_t)cap, "%s", to + 1); return; }
+    int n = (int)strlen(dir);
+    while (!strncmp(to, "../", 3)) { to += 3; if (n) for (n--; n && dir[n - 1] != '/'; n--) ; }
+    snprintf(o, (size_t)cap, "%.*s%s", n, dir, to);
+}
+
+/* ================================================================ the workbook */
+static void rel_open(struct xml *x, const char *el)
+{
+    if (!is(el, "Relationship")) return;
+    const char *id = xa(x, "Id"), *to = xa(x, "Target"), *ty = xa(x, "Type");
+    if (!id || !to || !ty) return;
+    if (zd_grow(&X->rel, X->nrel, sizeof *X->rel)) { x->err = -ENOMEM; return; }
+    X->rel[X->nrel].id = strdup(id);
+    X->rel[X->nrel].to = strdup(to);
+    X->rel[X->nrel].sheet = (u8)(ends(ty, "/worksheet") ? 1 : ends(ty, "/officeDocument") ? 2 : ends(ty, "/sharedStrings") ? 3 : ends(ty, "/styles") ? 4 : ends(ty, "/theme") ? 5 : 0);
+    if (ends(ty, "/externalLink")) left(L_FORMULA);
+    if (!X->rel[X->nrel].id || !X->rel[X->nrel].to) x->err = -ENOMEM;
+    X->nrel++;
+}
+static const char *rel_of(int kind) { for (int i = 0; i < X->nrel; i++) if (X->rel[i].sheet == kind) return X->rel[i].to; return 0; }
+static void rels_free(void)
+{
+    for (int i = 0; i < X->nrel; i++) { free(X->rel[i].id); free(X->rel[i].to); }
+    X->nrel = 0;
+}
+static void wb_open(struct xml *x, const char *el)
+{
+    if (is(el, "workbookPr")) X->d1904 = xa_on(x, "date1904", 0);
+    else if (is(el, "sheet")) {
+        const char *nm = xa(x, "name"), *id = xa(x, "id"), *st = xa(x, "state");
+        int sheet = 0;
+        for (int i = 0; id && i < X->nrel; i++) if (is(X->rel[i].id, id)) sheet = X->rel[i].sheet == 1;
+        if (zd_grow(&X->tab, X->ntab, sizeof *X->tab)) { x->err = -ENOMEM; return; }
+        X->tab[X->ntab].id = strdup(id ? id : "");
+        X->tab[X->ntab].sh = -1;
+        if (!sheet) left(L_CHART);      /* (a sheet that is one chart, a dialog) */
+        else {
+            int n = 0;
+            for (int i = 0; i < X->ntab; i++) n += X->tab[i].sh >= 0;
+            int r = n < FX_SHEETS ? zf_sheet(&X->f, n, nm ? nm : "") : -E2BIG;
+            if (r) { x->err = r; return; }
+            X->tab[X->ntab].sh = n;
+            if (st && !is(st, "visible")) left(L_HIDDEN);
+        }
+        X->ntab++;
+    } else if (is(el, "definedName")) {
+        const char *nm = xa(x, "name");
+        int s = xa_int(x, "localSheetId", -1);
+        free(X->defname);
+        X->defname = nm ? strdup(nm) : 0;
+        X->defsheet = s >= 0 && s < X->ntab ? X->tab[s].sh : -1;
+        sb_zero(&X->V);
+        x->to = &X->V;
+    } else if (is(el, "workbookProtection") && xa_on(x, "lockStructure", 0)) left(L_PROTECT);
+    else if (is(el, "pivotCache")) left(L_PIVOT);
+}
+static void wb_close(struct xml *x, const char *el)
+{
+    if (!is(el, "definedName")) return;
+    x->to = 0;
+    const char *n = X->defname;
+    if (!n || !X->V.p) return;
+    if (!strncmp(n, "_xlnm.", 6)) { if (!strncmp(n + 6, "Print", 5)) left(L_PRINT); return; }
+    if (zf_name(&X->f, n, X->V.p, X->defsheet)) x->err = -ENOMEM;
+}
+static void app_open(struct xml *x, const char *el) { x->to = is(el, "Application") ? &X->V : 0; }
+static void app_close(struct xml *x, const char *el) { (void)el; x->to = 0; }
+
+/* ================================================================ the styles */
+static const unsigned pal[56] = {       /* the colours by number (18.8.27), from 8 */
+    0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000, 0x008000, 0x000080, 0x808000, 0x800080, 0x008080,
+    0xC0C0C0, 0x808080, 0x9999FF, 0x993366, 0xFFFFCC, 0xCCFFFF, 0x660066, 0xFF8080, 0x0066CC, 0xCCCCFF, 0x000080, 0xFF00FF, 0xFFFF00, 0x00FFFF,
+    0x800080, 0x800000, 0x008080, 0x0000FF, 0x00CCFF, 0xCCFFFF, 0xCCFFCC, 0xFFFF99, 0x99CCFF, 0xFF99CC, 0xCC99FF, 0xFFCC99, 0x3366FF, 0x33CCCC,
+    0x99CC00, 0xFFCC00, 0xFF9900, 0xFF6600, 0x666699, 0x969696, 0x003366, 0x339966, 0x003300, 0x333300, 0x993300, 0x993366, 0x333399, 0x333333 };
+static unsigned hex(const char *s)
+{
+    unsigned v = 0;
+    for (; *s; s++) { int c = *s | 32; v = v << 4 | (unsigned)(c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= '0' && c <= '9' ? c - '0' : 0); }
+    return v & 0xFFFFFF;
+}
+static unsigned colour(const struct xml *x)     /* -> 0x01RRGGBB, 0: the usual one */
+{
+    static const u8 order[12] = { 1, 0, 3, 2, 4, 5, 6, 7, 8, 9, 10, 11 };       /* (the numbers swap dark and light) */
+    const char *s = xa(x, "rgb");
+    int t = xa_int(x, "theme", -1), i = xa_int(x, "indexed", -1);
+    unsigned v;
+    if (s) v = hex(s);
+    else if (t >= 0 && t < 12 && order[t] < X->ntheme) v = X->theme[order[t]];
+    else if (i >= 0 && i < 64) v = pal[i < 8 ? i : i - 8];
+    else return 0;
+    if ((s = xa(x, "tint"))) {          /* lighter or darker by a part */
+        int m = strchr(s, 'E') || strchr(s, 'e') ? 0 : zd_milli(s, 0);
+        unsigned o = 0;
+        if (m > 1000) m = 1000;
+        if (m < -1000) m = -1000;
+        for (int k = 16; k >= 0; k -= 8) {
+            int c = (int)(v >> k & 255);
+            c = m < 0 ? c * (1000 + m) / 1000 : c + (255 - c) * m / 1000;
+            o |= (unsigned)c << k;
+        }
+        v = o;
+    }
+    return 0x01000000u | v;
+}
+static const char *builtin(int id)      /* the formats that have a number only (18.8.30) */
+{
+    switch (id) {
+    case 0: return "General"; case 1: return "0"; case 2: return "0.00"; case 3: return "#,##0"; case 4: return "#,##0.00";
+    case 5: case 6: return "#,##0;[Red]-#,##0"; case 7: case 8: return "#,##0.00;[Red]-#,##0.00";
+    case 9: return "0%"; case 10: return "0.00%"; case 11: return "0.00E+00"; case 12: return "# ?/?"; case 13: return "# ?\?/?\?";
+    case 14: return "yyyy-mm-dd"; case 15: return "d-mmm-yy"; case 16: return "d-mmm"; case 17: return "mmm-yy"; case 18: return "h:mm AM/PM";
+    case 19: return "h:mm:ss AM/PM"; case 20: return "hh:mm"; case 21: return "hh:mm:ss"; case 22: return "yyyy-mm-dd hh:mm";
+    case 37: return "#,##0;-#,##0"; case 38: return "#,##0;[Red]-#,##0"; case 39: return "#,##0.00;-#,##0.00"; case 40: return "#,##0.00;[Red]-#,##0.00";
+    case 41: case 42: return "#,##0"; case 43: case 44: return "#,##0.00"; case 45: return "mm:ss"; case 46: return "[h]:mm:ss"; case 47: return "mm:ss.0";
+    case 48: return "##0.0E+0"; case 49: return "@";
+    }
+    return "General";
+}
+static void st_open(struct xml *x, const char *el)
+{
+    if (x->depth == 2) {
+        X->sect = is(el, "fonts") ? 'f' : is(el, "fills") ? 'l' : is(el, "borders") ? 'b' : is(el, "cellXfs") ? 'x' : is(el, "numFmts") ? 'n' : 0;
+        if (is(el, "tableStyles") && xa_int(x, "count", 0)) left(L_TABLES);
+        return;
+    }
+    const char *v = xa(x, "val");
+    switch (X->sect) {
+    case 'n':
+        if (is(el, "numFmt")) {
+            const char *c = xa(x, "formatCode");
+            if (zd_grow(&X->fmt, X->nfmt, sizeof *X->fmt)) { x->err = -ENOMEM; return; }
+            X->fmt[X->nfmt].id = xa_int(x, "numFmtId", 0);
+            if (!(X->fmt[X->nfmt].code = strdup(c ? c : "General"))) x->err = -ENOMEM;
+            X->nfmt++;
+        }
+        break;
+    case 'f': {
+        if (is(el, "font")) {
+            if (zd_grow(&X->font, X->nfont, sizeof *X->font)) { x->err = -ENOMEM; return; }
+            X->font[X->nfont++] = (struct font){ 0, 0, 0 };
+            return;
+        }
+        struct font *f = X->nfont ? &X->font[X->nfont - 1] : 0;
+        if (!f) return;
+        if (is(el, "b")) { if (xa_on(x, "val", 1)) f->flags |= ST_BOLD; }
+        else if (is(el, "i")) { if (xa_on(x, "val", 1)) f->flags |= ST_ITALIC; }
+        else if (is(el, "u")) { if (!is(v, "none")) f->flags |= ST_UNDER; }
+        else if (is(el, "strike") || is(el, "vertAlign")) { if (!v || (*v != '0' && *v != 'f' && !is(v, "baseline"))) f->big |= 2; }
+        else if (is(el, "color")) { f->fg = colour(x); if (f->fg == 0x01000000) f->fg = 0; }
+        else if (is(el, "sz") && v) { int s = zd_milli(v, 0); if (X->nfont == 1) X->size = s; else if (s != X->size) f->big |= 1; }
+        else if (is(el, "name") && v) { if (X->nfont == 1) snprintf(X->face, sizeof X->face, "%s", v); else if (strncmp(v, X->face, sizeof X->face - 1)) f->big |= 1; }
+        break;
+    }
+    case 'l':
+        if (is(el, "fill")) {
+            if (zd_grow(&X->fill, X->nfill, sizeof *X->fill)) { x->err = -ENOMEM; return; }
+            X->fill[X->nfill++].bg = 0;
+            X->side = 0;
+        } else if (is(el, "patternFill")) { v = xa(x, "patternType"); X->side = !v || is(v, "none") ? 0 : is(v, "solid") ? 's' : 'p'; }
+        else if (is(el, "gradientFill")) X->side = 'p';
+        else if ((is(el, "fgColor") || is(el, "color")) && X->side && X->nfill) {
+            struct fill *f = &X->fill[X->nfill - 1];
+            unsigned c = colour(x);
+            if (c) f->bg = c | (X->side == 'p' ? 0x02000000 : 0);
+        }
+        break;
+    case 'b':
+        if (is(el, "border")) {
+            if (zd_grow(&X->border, X->nborder, sizeof *X->border)) { x->err = -ENOMEM; return; }
+            X->border[X->nborder++] = 0;
+        } else if (X->nborder) {
+            u8 *f = &X->border[X->nborder - 1];
+            v = xa(x, "style");
+            int s = is(el, "left") || is(el, "start") ? ST_LINE_L : is(el, "right") || is(el, "end") ? ST_LINE_R : is(el, "top") ? ST_LINE_T : is(el, "bottom") ? ST_LINE_B : 0;
+            if (v && !is(v, "none") && *v) { *f |= (u8)s; if (!s || (!is(v, "thin") && !is(v, "hair"))) *f |= 1; }
+            else if (is(el, "color")) { unsigned c = colour(x); if (c && c != 0x01000000) *f |= 1; }
+        }
+        break;
+    case 'x':
+        if (is(el, "xf")) {
+            int id = xa_int(x, "numFmtId", 0), fo = xa_int(x, "fontId", 0), fi = xa_int(x, "fillId", 0), bo = xa_int(x, "borderId", 0);
+            const char *code = 0;
+            X->was = X->j->left;        /* (what it loses is said when a cell has it) */
+            X->j->left = 0;
+            memset(&X->st, 0, sizeof X->st);
+            for (int i = 0; i < X->nfmt; i++) if (X->fmt[i].id == id) code = X->fmt[i].code;
+            X->st.fmt = (u16)zd_format(X->j, code ? code : builtin(id));
+            if (fo >= 0 && fo < X->nfont) {
+                X->st.flags = X->font[fo].flags;
+                X->st.fg = X->font[fo].fg;
+                if (X->font[fo].big & 1) left(L_FONT);
+                if (X->font[fo].big & 2) left(L_STRIKE);
+            }
+            if (fi >= 0 && fi < X->nfill) { X->st.bg = X->fill[fi].bg & 0x01FFFFFF; if (X->fill[fi].bg >> 25) left(L_LINES); }
+            if (bo >= 0 && bo < X->nborder) { X->st.flags |= X->border[bo] & 0xF0; if (X->border[bo] & 1) left(L_LINES); }
+        } else if (is(el, "alignment")) {
+            v = xa(x, "horizontal");
+            if (v && !is(v, "general")) X->st.align = (u8)(is(v, "right") ? 3 : is(v, "center") || is(v, "centerContinuous") || is(v, "distributed") ? 2 : 1);
+            if (xa_on(x, "wrapText", 0)) left(L_WRAP);
+            v = xa(x, "vertical");
+            if (xa_int(x, "textRotation", 0) || xa_int(x, "indent", 0) || is(v, "top") || is(v, "center")) left(L_ALIGN);
+        }
+        break;
+    }
+}
+static void st_close(struct xml *x, const char *el)
+{
+    if (X->sect != 'x' || !is(el, "xf")) return;
+    int n = bk_mkstyle(X->b, &X->st);
+    if (zd_grow(&X->xf, X->nxf, sizeof *X->xf)) { x->err = -ENOMEM; return; }
+    X->xf[X->nxf].lose = X->j->left;
+    X->xf[X->nxf++].st = (u16)(n < 0 ? 0 : n);
+    X->j->left = X->was;
+}
+static void th_open(struct xml *x, const char *el)
+{
+    if (is(el, "clrScheme")) X->in_scheme = 1;
+    else if (X->in_scheme && X->ntheme < 12 && (is(el, "srgbClr") || is(el, "sysClr"))) {
+        const char *v = xa(x, *el == 's' && el[1] == 'y' ? "lastClr" : "val");
+        X->theme[X->ntheme++] = v ? hex(v) : 0;
+    }
+}
+static void th_close(struct xml *x, const char *el) { (void)x; if (is(el, "clrScheme")) X->in_scheme = 0; }
+
+/* ================================================================ texts */
+static int unescape(char *s, int n)     /* _x000D_ is one character -> the length */
+{
+    int o = 0;
+    for (int i = 0; i < n; ) {
+        if (s[i] == '_' && i + 6 < n && s[i + 1] == 'x' && s[i + 6] == '_') {
+            int k = 2;
+            while (k < 6 && isalnum((u8)s[i + k]) && (s[i + k] | 32) <= 'f') k++;
+            char h[5];
+            memcpy(h, s + i + 2, 4);
+            h[4] = 0;
+            unsigned c = hex(h);
+            if (k == 6 && c < 0x80) { if (c && c != '\r') s[o++] = (char)c; i += 7; continue; }
+        }
+        if (s[i] != '\r') s[o++] = s[i];
+        i++;
+    }
+    return o;
+}
+static void ss_open(struct xml *x, const char *el)
+{
+    if (is(el, "si")) {
+        if (zd_grow(&X->str, X->nstr, sizeof *X->str)) { x->err = -ENOMEM; return; }
+        X->str[X->nstr++] = X->txt.n;
+        X->phon = 0;
+    } else if (is(el, "rPh")) X->phon = 1;
+    else if (is(el, "rPr")) left(L_RICH);
+    else if (is(el, "t") && X->nstr && !X->phon) x->to = &X->txt;
+}
+static void ss_close(struct xml *x, const char *el)
+{
+    if (is(el, "t")) x->to = 0;
+    else if (is(el, "rPh")) X->phon = 0;
+    else if (is(el, "si") && X->nstr) {
+        int a = X->str[X->nstr - 1];
+        if (X->txt.p) X->txt.n = a + unescape(X->txt.p + a, X->txt.n - a);
+        sb_c(&X->txt, 0);
+        if (X->txt.err) x->err = -ENOMEM;
+    }
+}
+
+/* ================================================================ a sheet */
+static int place(const char *s, int *r, int *c)
+{
+    struct area a;
+    int n = s ? (int)strlen(s) : 0;
+    if (!n || fx_parse_area(s, n, &a) != n || a.r0 != a.r1 || a.c0 != a.c1) return 0;
+    *r = a.r0;
+    *c = a.c0;
+    return 1;
+}
+static void text_val(struct val *v, char *s, int n)
+{
+    if (n > FX_STR) { n = FX_STR; while (n && ((u8)s[n] & 0xC0) == 0x80) n--; left(L_LONG); }
+    for (int i = 0; i < n; i++) if (!s[i]) s[i] = ' ';
+    v_str(v, s, n);
+}
+static void cell(struct xml *x)         /* the cell that ended, into the book */
+{
+    struct val v;
+    int len = 0, r = X->r, c = X->c, st = X->st_n;
+    if (r < 0 || r >= FX_ROWS || c < 0 || c >= FX_COLS) { left(L_PLACE); return; }
+    char *t = X->has_v && X->V.p ? X->V.p : (char *)"";
+    int n = X->has_v ? X->V.n : 0;
+    v_empty(&v);
+    switch (X->type) {
+    case 's': {
+        int i = 0;
+        for (int k = 0; k < n && t[k] >= '0' && t[k] <= '9' && i < 200000000; k++) i = i * 10 + t[k] - '0';
+        if (n && i < X->nstr) { char *s = X->txt.p + X->str[i]; text_val(&v, s, (i + 1 < X->nstr ? X->str[i + 1] : X->txt.n) - X->str[i] - 1); }
+        break;
+    }
+    case 't': if (X->has_v) text_val(&v, t, unescape(t, n)); break;
+    case 'b': v_bool(&v, *t == '1' || (*t | 32) == 't'); break;
+    case 'e':
+        for (int e = 1; e < E_N; e++) if (!strcmp(fx_errname[e], t)) v_err(&v, e);
+        if (v.t != VT_ERR) v_err(&v, E_VALUE);
+        break;
+    case 'd': if (n) { for (int k = 0; k < n; k++) if (t[k] == 'Z') n = k; nf_input(t, n, '.', &v); } break;
+    default:
+        if (n && !zd_num(t, n, !X->exact, &v)) text_val(&v, t, n);
+        else if (n && X->d1904 && nf_isdate(X->b->fmt[X->b->style[st].fmt])) { struct dec d = dec_of(1462); dec_add(&v.d, &d); }
+    }
+    const u8 *code = 0;
+    if (X->has_f) {
+        code = X->f.code;
+        if (X->ftype == 'a') ;          /* (one formula for an area: its values stay) */
+        else if (X->F.n) {
+            len = zf_compile(&X->f, X->F.p, X->sh);
+            if (X->ftype == 's' && X->si >= 0 && X->si < 1000000) {     /* the first of many: kept for the others */
+                while (X->nsf <= X->si) {
+                    if (zd_grow(&X->sf, X->nsf, sizeof *X->sf)) { x->err = -ENOMEM; return; }
+                    X->sf[X->nsf++] = (struct shared){ 0, 0, 0, 0 };
+                }
+                struct shared *s = &X->sf[X->si];
+                free(s->code);
+                s->code = len ? malloc((size_t)len) : 0;
+                s->r = r;
+                s->c = c;
+                s->n = s->code ? len : 0;
+                if (s->code) memcpy(s->code, code, (size_t)len);
+            }
+        } else if (X->ftype == 's' && X->si >= 0 && X->si < X->nsf && X->sf[X->si].n) {
+            struct shared *s = &X->sf[X->si];
+            memcpy(X->f.code, s->code, (size_t)s->n);
+            len = s->n;
+            fx_offset(X->f.code, len, r - s->r, c - s->c);
+        }
+        if (!len) { code = 0; X->j->nformula++; left(L_FORMULA); }
+        else if (!X->has_v && X->type != 't') X->j->calc = 1;
+    }
+    if (v.t == VT_EMPTY && !code && !st) return;
+    int e = bk_put(X->b, X->sh, r, c, &v, code, len, st);
+    if (e == -ENOMEM) x->err = e;       /* (a cell given twice: the first one stays) */
+}
+static void sh_open(struct xml *x, const char *el)
+{
+    const char *v;
+    if (is(el, "c")) {
+        int r, c;
+        X->c++;
+        if ((v = xa(x, "r"))) { if (place(v, &r, &c)) { X->r = r; X->c = c; } else X->c = -1; }
+        v = xa(x, "t");
+        X->type = !v || is(v, "n") ? 'n' : is(v, "s") ? 's' : is(v, "b") ? 'b' : is(v, "e") ? 'e' : is(v, "d") ? 'd' : 't';
+        int s = xa_int(x, "s", 0);
+        X->st_n = 0;
+        if (s >= 0 && s < X->nxf) { X->st_n = X->xf[s].st; X->j->left |= X->xf[s].lose; }
+        X->has_f = X->has_v = 0;
+        X->F.n = X->V.n = 0;
+    } else if (is(el, "v")) { X->has_v = 1; sb_zero(&X->V); x->to = &X->V; }
+    else if (is(el, "f")) {
+        v = xa(x, "t");
+        X->has_f = 1;
+        X->ftype = !v || is(v, "normal") ? 'n' : is(v, "shared") ? 's' : 'a';
+        X->si = xa_int(x, "si", -1);
+        sb_zero(&X->F);
+        x->to = &X->F;
+    } else if (is(el, "t")) { if (!X->phon) { X->has_v = 1; x->to = &X->V; } }
+    else if (is(el, "rPh")) X->phon = 1;
+    else if (is(el, "rPr")) left(L_RICH);
+    else if (is(el, "row")) {
+        X->r = xa_int(x, "r", X->r + 2) - 1;
+        X->c = -1;
+        if (xa_on(x, "hidden", 0)) left(L_HIDDEN);
+        if (xa_on(x, "customHeight", 0)) left(L_HEIGHT);
+        int s = xa_on(x, "customFormat", 0) ? xa_int(x, "s", 0) : 0;
+        if (s > 0 && s < X->nxf && zd_shown_look(X->b, X->xf[s].st)) left(L_AREAS);
+    } else if (is(el, "col")) {
+        int a = xa_int(x, "min", 0), b = xa_int(x, "max", 0), s = xa_int(x, "style", 0);
+        if (xa_on(x, "hidden", 0)) left(L_HIDDEN);
+        if (s > 0 && s < X->nxf && zd_shown_look(X->b, X->xf[s].st)) left(L_AREAS);
+        if (a < 1 || b < a || b > FX_COLS || !(v = xa(x, "width"))) return;
+        if (b == FX_COLS && b - a > 200) return;        /* (all the rest: no column anybody uses) */
+        int u = (zd_milli(v, 0) * 8 - 5714 + 500) / 1000;
+        for (; a <= b; a++) if (bk_colw(X->b, X->sh, a - 1, u < 4 ? 4 : u > 2000 ? 2000 : u)) { x->err = -ENOMEM; return; }
+        bk_forget(X->b);
+    } else if (is(el, "pane")) {
+        if ((v = xa(x, "state")) && !strncmp(v, "frozen", 6)) {
+            struct sheet *h = X->b->sh[X->sh];
+            const char *xs = xa(x, "xSplit"), *ys = xa(x, "ySplit");
+            int c = xs ? zd_milli(xs, 0) / 1000 : 0, r = ys ? zd_milli(ys, 0) / 1000 : 0;
+            if (r >= 0 && r <= 200) h->fr = h->top = r;
+            if (c >= 0 && c <= 50) h->fc = h->left = c;
+        }
+    } else if (is(el, "selection")) {
+        struct sheet *h = X->b->sh[X->sh];
+        int r, c;
+        if (place(xa(x, "activeCell"), &r, &c)) { h->cr = h->ar = r; h->cc = h->ac = c; }
+    } else if (is(el, "mergeCell")) left(L_MERGE);
+    else if (is(el, "conditionalFormatting")) left(L_COND);
+    else if (is(el, "dataValidation")) left(L_VALID);
+    else if (is(el, "autoFilter")) left(L_FILTER);
+    else if (is(el, "hyperlink")) left(L_LINK);
+    else if (is(el, "sheetProtection")) left(L_PROTECT);
+    else if (is(el, "tablePart")) left(L_TABLES);
+    else if (is(el, "rowBreaks") || is(el, "colBreaks")) left(L_PRINT);
+}
+static void sh_close(struct xml *x, const char *el)
+{
+    if (is(el, "c")) cell(x);
+    else if (is(el, "v") || is(el, "f") || is(el, "t")) x->to = 0;
+    else if (is(el, "rPh")) X->phon = 0;
+}
+
+static int read_all(void)
+{
+    char dir[80] = "", p[300];
+    const char *w;
+    struct zin *z = &X->z;
+    int r;
+    /* where the workbook is, then its parts */
+    if ((r = part("_rels/.rels", rel_open, none)) && r != -ENOENT) return r;
+    w = rel_of(2);
+    target("", w ? w : "xl/workbook.xml", p, sizeof p);
+    rels_free();
+    char *s = strrchr(p, '/');
+    char wb[300];
+    snprintf(wb, sizeof wb, "%s", p);
+    if (s && s - p < 70) { memcpy(dir, p, (size_t)(s - p + 1)); dir[s - p + 1] = 0; }
+    if (zi_find(z, wb) < 0) {
+        if (zi_like(z, "EncryptedPackage")) snprintf(X->j->why, sizeof X->j->why, "locked with a password");
+        else snprintf(X->j->why, sizeof X->j->why, "%s", zi_find(z, "mimetype") >= 0 ? "a document of another program" : "not an Excel document");
+        return -EINVAL;
+    }
+    if (strstr(wb, ".bin")) { snprintf(X->j->why, sizeof X->j->why, "Excel's binary kind (.xlsb): not read here"); return -EINVAL; }
+    snprintf(p, sizeof p, "%s_rels/%s.rels", dir, s ? wb + strlen(dir) : wb);
+    if ((r = part(p, rel_open, none)) && r != -ENOENT) return r;
+    sb_zero(&X->V);
+    if (!part("docProps/app.xml", app_open, app_close)) X->exact = X->V.p && !strcmp(X->V.p, "Zenith Sheet");
+    X->j->why[0] = 0;
+    if (zi_like(z, "xl/vbaProject")) left(L_MACRO);
+    if (zi_like(z, "xl/charts/chart") || zi_like(z, "xl/chartsheets/")) left(L_CHART);
+    if (zi_like(z, "xl/media/") || zi_like(z, "xl/diagrams/") || zi_like(z, "xl/embeddings/")) left(L_PICTURE);
+    if (zi_like(z, "xl/comments") || zi_like(z, "xl/threadedComments/")) left(L_COMMENT);
+    if (zi_like(z, "xl/pivotTables/")) left(L_PIVOT);
+    if ((r = part(wb, wb_open, wb_close))) return r;
+    if (!X->ntab) { snprintf(X->j->why, sizeof X->j->why, "damaged (no sheets in it)"); return -EINVAL; }
+    if ((w = rel_of(5))) { target(dir, w, p, sizeof p); if ((r = part(p, th_open, th_close)) && r != -ENOENT) return r; }
+    if ((w = rel_of(4))) { target(dir, w, p, sizeof p); if ((r = part(p, st_open, st_close)) && r != -ENOENT) return r; }
+    if ((w = rel_of(3))) { target(dir, w, p, sizeof p); if ((r = part(p, ss_open, ss_close)) && r != -ENOENT) return r; }
+    for (int i = 0; i < X->ntab; i++) {
+        if (X->tab[i].sh < 0) continue;
+        w = 0;
+        for (int k = 0; k < X->nrel; k++) if (is(X->rel[k].id, X->tab[i].id)) w = X->rel[k].to;
+        target(dir, w, p, sizeof p);
+        X->sh = X->tab[i].sh;
+        X->r = X->c = -1;
+        X->phon = 0;
+        for (int k = 0; k < X->nsf; k++) free(X->sf[k].code);
+        X->nsf = 0;
+        if ((r = part(p, sh_open, sh_close))) { if (r == -ENOENT) snprintf(X->j->why, sizeof X->j->why, "damaged (a sheet is missing)"); return r; }
+    }
+    return 0;
+}
+int xlsx_read(struct filejob *j)
+{
+    if (!(X = calloc(1, sizeof *X))) return -ENOMEM;
+    X->j = j;
+    X->b = j->b;
+    int r = zf_init(&X->f, j);
+    if (!r) r = zi_open(&X->z, j);
+    if (!r) { r = read_all(); zi_close(&X->z); }
+    rels_free();
+    free(X->rel);
+    for (int i = 0; i < X->ntab; i++) free(X->tab[i].id);
+    free(X->tab);
+    free(X->defname);
+    for (int i = 0; i < X->nfmt; i++) free(X->fmt[i].code);
+    free(X->fmt);
+    free(X->font);
+    free(X->fill);
+    free(X->border);
+    free(X->xf);
+    free(X->str);
+    for (int i = 0; i < X->nsf; i++) free(X->sf[i].code);
+    free(X->sf);
+    sb_free(&X->txt);
+    sb_free(&X->F);
+    sb_free(&X->V);
+    zf_free(&X->f);
+    free(X);
+    X = 0;
+    return r;
+}
+
+/* ================================================================ writing */
+#define NS "xmlns=\"http://schemas.openxmlformats.org/"
+#define NR "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+#define CT "application/vnd.openxmlformats-officedocument.spreadsheetml."
+#define RT "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+struct look { u16 font, fill; };        /* a style's numbers in the file */
+static void colour_out(struct zout *o, const char *el, unsigned c) { zo_f(o, "<%s rgb=\"FF%06X\"/>", el, c & 0xFFFFFF); }
+static int styles_out(struct zout *o, const struct book *b)
+{
+    static const u8 num[FMT_N] = { 0, 1, 2, 3, 4, 9, 10, 11, 164, 165, 166, 49 };
+    struct look *l = calloc((size_t)b->nstyle + 1, sizeof *l);
+    int nf = 0, nb = 2;
+    if (!l) return -ENOMEM;
+    for (int i = 0; i < b->nstyle; i++) {       /* equal fonts and grounds once: Excel takes 1024 fonts */
+        const struct style *s = &b->style[i], *p;
+        int k;
+        for (k = 0; k < i; k++) { p = &b->style[k]; if ((p->flags & 7) == (s->flags & 7) && p->fg == s->fg) break; }
+        l[i].font = k < i ? l[k].font : (u16)nf++;
+        for (k = 0; k < i; k++) if (b->style[k].bg == s->bg) break;
+        l[i].fill = !s->bg ? 0 : k < i ? l[k].fill : (u16)nb++;
+    }
+    zo_begin(o, "xl/styles.xml", 0);
+    zo_s(o, XMLHEAD "<styleSheet " NS "spreadsheetml/2006/main\">");
+    zo_f(o, "<numFmts count=\"%d\">", 3 + b->nfmt - FMT_N);
+    for (int i = FMT_DATE; i < b->nfmt; i++) {
+        if (i == FMT_TEXT) continue;
+        zo_f(o, "<numFmt numFmtId=\"%d\" formatCode=\"", 164 + i - FMT_DATE);
+        zo_esc(o, b->fmt[i], (int)strlen(b->fmt[i]), 0);
+        zo_s(o, "\"/>");
+    }
+    zo_f(o, "</numFmts><fonts count=\"%d\">", nf);
+    for (int i = 0, k = 0; i < b->nstyle; i++) {
+        const struct style *s = &b->style[i];
+        if (l[i].font != k) continue;
+        k++;
+        zo_f(o, "<font>%s%s%s<sz val=\"10\"/>", s->flags & ST_BOLD ? "<b/>" : "", s->flags & ST_ITALIC ? "<i/>" : "", s->flags & ST_UNDER ? "<u/>" : "");
+        if (s->fg) colour_out(o, "color", s->fg);
+        zo_s(o, "<name val=\"Arial\"/><family val=\"2\"/></font>");
+    }
+    zo_f(o, "</fonts><fills count=\"%d\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>", nb);
+    for (int i = 0, k = 2; i < b->nstyle; i++) {
+        if (l[i].fill != k) continue;
+        k++;
+        zo_s(o, "<fill><patternFill patternType=\"solid\">");
+        colour_out(o, "fgColor", b->style[i].bg);
+        zo_s(o, "<bgColor indexed=\"64\"/></patternFill></fill>");
+    }
+    zo_s(o, "</fills><borders count=\"16\">");
+    for (int i = 0; i < 16; i++) {
+        static const struct { const char *n; u8 f; } side[4] = { { "left", ST_LINE_L }, { "right", ST_LINE_R }, { "top", ST_LINE_T }, { "bottom", ST_LINE_B } };
+        zo_s(o, "<border>");
+        for (int k = 0; k < 4; k++) {
+            if (i << 4 & side[k].f) zo_f(o, "<%s style=\"thin\"><color auto=\"1\"/></%s>", side[k].n, side[k].n);
+            else zo_f(o, "<%s/>", side[k].n);
+        }
+        zo_s(o, "<diagonal/></border>");
+    }
+    zo_f(o, "</borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"%d\">", b->nstyle);
+    for (int i = 0; i < b->nstyle; i++) {
+        static const char *const al[4] = { "", "left", "center", "right" };
+        const struct style *s = &b->style[i];
+        int f = s->fmt < FMT_N ? num[s->fmt] : 164 + s->fmt - FMT_DATE;
+        zo_f(o, "<xf numFmtId=\"%d\" fontId=\"%d\" fillId=\"%d\" borderId=\"%d\" xfId=\"0\"%s%s%s%s", f, l[i].font, l[i].fill, s->flags >> 4,
+             f ? " applyNumberFormat=\"1\"" : "", l[i].font ? " applyFont=\"1\"" : "", s->bg ? " applyFill=\"1\"" : "", s->flags >> 4 ? " applyBorder=\"1\"" : "");
+        if (s->align) zo_f(o, " applyAlignment=\"1\"><alignment horizontal=\"%s\"/></xf>", al[s->align & 3]);
+        else zo_s(o, "/>");
+    }
+    zo_s(o, "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
+    zo_end(o);
+    free(l);
+    return 0;
+}
+static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t)
+{
+    const struct sheet *h = b->sh[sh];
+    struct walk w;
+    char nm[16];
+    int r, c;
+    if (wk_open(&w, b, sh)) return -ENOMEM;
+    snprintf(nm, sizeof nm, "%d", sh + 1);
+    snprintf(t, 60, "xl/worksheets/sheet%d.xml", sh + 1);
+    zo_begin(o, t, 0);
+    zo_f(o, XMLHEAD "<worksheet " NS "spreadsheetml/2006/main\"><sheetViews><sheetView %sworkbookViewId=\"0\">", sh ? "" : "tabSelected=\"1\" ");
+    const char *pane = "";
+    if (h->fr || h->fc) {
+        fx_refname(h->top > h->fr ? h->top : h->fr, h->left > h->fc ? h->left : h->fc, nm);
+        zo_s(o, "<pane ");
+        if (h->fc) zo_f(o, "xSplit=\"%d\" ", h->fc);
+        if (h->fr) zo_f(o, "ySplit=\"%d\" ", h->fr);
+        pane = h->fr && h->fc ? "bottomRight" : h->fr ? "bottomLeft" : "topRight";
+        zo_f(o, "topLeftCell=\"%s\" activePane=\"%s\" state=\"frozen\"/>", nm, pane);
+    }
+    fx_refname(h->cr, h->cc, nm);
+    zo_f(o, "<selection %s%s%sactiveCell=\"%s\" sqref=\"%s\"/>", *pane ? "pane=\"" : "", pane, *pane ? "\" " : "", nm, nm);
+    zo_s(o, "</sheetView></sheetViews><sheetFormatPr defaultColWidth=\"11.71\" defaultRowHeight=\"13\"/>");
+    int any = 0;
+    for (c = 0; c < h->ncolw; c++)
+        if (h->colw[c]) {
+            int m = h->colw[c] * 125 + 714;
+            if (!any++) zo_s(o, "<cols>");
+            zo_f(o, "<col min=\"%d\" max=\"%d\" width=\"%d.%03d\" customWidth=\"1\"/>", c + 1, c + 1, m / 1000, m % 1000);
+        }
+    zo_s(o, any ? "</cols><sheetData>" : "<sheetData>");
+    while ((r = wk_row(&w)) >= 0 && !o->err) {
+        const struct cell *k;
+        zo_f(o, "<row r=\"%d\">", r + 1);
+        while ((k = wk_cell(&w, &c))) {
+            fx_refname(r, c, nm);
+            zo_f(o, "<c r=\"%s\"", nm);
+            if (k->style) zo_f(o, " s=\"%d\"", k->style);
+            int ty = k->v.t;
+            zo_s(o, ty == VT_BOOL ? " t=\"b\"" : ty == VT_ERR ? " t=\"e\"" : ty == VT_STR ? k->f ? " t=\"str\"" : " t=\"inlineStr\"" : "");
+            if (ty == VT_EMPTY && !k->f) { zo_s(o, "/>"); continue; }
+            zo_s(o, ">");
+            if (k->f) {
+                if (fx_text(b, k->f->code, k->f->len, t, 2 * BK_EDITMAX) > 0) {
+                    zf_out(t, f, 0);
+                    if (f->err) { o->err = f->err; break; }
+                    zo_s(o, "<f>");
+                    zo_esc(o, f->p, f->n, 0);
+                    zo_s(o, "</f>");
+                } else zd_left(o->j, L_FORMULA);
+            }
+            switch (ty) {
+            case VT_NUM: {
+                char d[48];
+                struct dec q = k->v.d;
+                dec_text(&q, 18, '.', d);
+                zo_f(o, "<v>%s</v>", d);
+                break;
+            }
+            case VT_BOOL: zo_f(o, "<v>%d</v>", k->v.i); break;
+            case VT_ERR: zo_f(o, "<v>%s</v>", fx_errname[k->v.i >= E_CYCLE ? E_NUM : k->v.i]); break;
+            case VT_STR:
+                zo_s(o, k->f ? "<v>" : "<is><t xml:space=\"preserve\">");
+                zo_esc(o, k->v.s, k->v.len, 1);
+                zo_s(o, k->f ? "</v>" : "</t></is>");
+            }
+            zo_s(o, "</c>");
+        }
+        zo_s(o, "</row>");
+    }
+    zo_s(o, "</sheetData></worksheet>");
+    zo_end(o);
+    wk_close(&w);
+    return 0;
+}
+int xlsx_write(struct filejob *j)
+{
+    struct book *b = j->b;
+    struct zout *o = calloc(1, sizeof *o);
+    char *t = malloc(2 * BK_EDITMAX);
+    struct sb f = { 0, 0, 0, 0 };
+    int e = -ENOMEM;
+    if (!o || !t || (e = zo_open(o, j))) { free(o); free(t); return e; }
+    zo_begin(o, "[Content_Types].xml", 0);
+    zo_s(o, XMLHEAD "<Types " NS "package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+         "<Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"" CT "sheet.main+xml\"/>"
+         "<Override PartName=\"/xl/styles.xml\" ContentType=\"" CT "styles+xml\"/>"
+         "<Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
+    for (int i = 1; i <= b->nsh; i++) zo_f(o, "<Override PartName=\"/xl/worksheets/sheet%d.xml\" ContentType=\"" CT "worksheet+xml\"/>", i);
+    zo_s(o, "</Types>");
+    zo_end(o);
+    zo_begin(o, "_rels/.rels", 0);
+    zo_s(o, XMLHEAD "<Relationships " NS "package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" RT "officeDocument\" Target=\"xl/workbook.xml\"/>"
+         "<Relationship Id=\"rId2\" Type=\"" RT "extended-properties\" Target=\"docProps/app.xml\"/></Relationships>");
+    zo_end(o);
+    zo_begin(o, "docProps/app.xml", 0);
+    zo_s(o, XMLHEAD "<Properties " NS "officeDocument/2006/extended-properties\"><Application>Zenith Sheet</Application></Properties>");
+    zo_end(o);
+    zo_begin(o, "xl/workbook.xml", 0);
+    zo_s(o, XMLHEAD "<workbook " NS "spreadsheetml/2006/main\" " NR "><bookViews><workbookView/></bookViews><sheets>");
+    for (int i = 0; i < b->nsh; i++) {
+        zo_s(o, "<sheet name=\"");
+        zo_esc(o, b->sh[i]->name, (int)strlen(b->sh[i]->name), 0);
+        zo_f(o, "\" sheetId=\"%d\" r:id=\"rId%d\"/>", i + 1, i + 1);
+    }
+    zo_s(o, "</sheets><calcPr calcId=\"0\" fullCalcOnLoad=\"1\"/></workbook>");
+    zo_end(o);
+    zo_begin(o, "xl/_rels/workbook.xml.rels", 0);
+    zo_s(o, XMLHEAD "<Relationships " NS "package/2006/relationships\">");
+    for (int i = 1; i <= b->nsh; i++) zo_f(o, "<Relationship Id=\"rId%d\" Type=\"" RT "worksheet\" Target=\"worksheets/sheet%d.xml\"/>", i, i);
+    zo_f(o, "<Relationship Id=\"rId%d\" Type=\"" RT "styles\" Target=\"styles.xml\"/></Relationships>", b->nsh + 1);
+    zo_end(o);
+    if ((e = styles_out(o, b)) && !o->err) o->err = e;
+    for (int i = 0; i < b->nsh && !o->err; i++) {
+        if (j->step) j->step(i * 100 / b->nsh);
+        if ((e = sheet_out(o, b, i, &f, t)) && !o->err) o->err = e;
+    }
+    e = zo_close(o);
+    sb_free(&f);
+    free(o);
+    free(t);
+    return e;
+}
