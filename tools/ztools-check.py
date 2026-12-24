@@ -6,6 +6,7 @@
     ztools-check.py check OUT SERIAL TOOL...   the checks of the serial output and the dumps
 """
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -307,6 +308,13 @@ def look(theme, w, h):
     s += ["run /bin/zenith-look -v -at 40 50 -size %d %d zenith-edit" % (min(620, w - 80), min(400, h - 90)), "sleep 3500"]
     s += key(0x42, None, 400) + typ("Go 12\n") + ["sleep 1500"]
     s += ctrl("d") + ["sleep 1500"] + ctrl("q") + ["sleep 800"]
+    # the window gadgets chosen as a user does: the category Windows (the eighth: Down from
+    # none), Tab to its third row (Gadgets:
+    # Theme's | Right | Left), Right twice; the gadgets' places as the server has them each time, then back
+    s += ["run /bin/zenith-look -v -at 40 50 -size %d %d" % (min(620, w - 80), min(400, h - 90)), "sleep 3500", "gadgets Look"]
+    s += key(0x4D, None, 200) * 8 + key(0x42, None, 200) * 3 + (key(0x4E, None, 3000) + ["gadgets Look"]) * 2
+    s += dump("look-%s-left" % theme, w, h)
+    s += key(0x4F, None, 3000) * 2 + ["gadgets Look"] + ctrl("q") + ["sleep 800"]
     return s
 
 
@@ -332,6 +340,36 @@ def checks(out, serial, tools):
               "look: the window drawn in that program's look (zt_look_as: its 12-line text)")
         check("zenith-look: defaults: 48 keys removed for zenith-edit" in log,
               "look: Defaults removed that program's look lines only (48 keys: 26 rows, D122's scroll-arrows among them, and 22 colours)")
+        # (a run a theme: the gadgets as the server has them at the start, with Left chosen, with the theme's again)
+        runs, cur = [], None
+        for ln in log.replace("\r", "").split("\n"):
+            m = re.search(r"ztgallery: (gadget|frame) Look (.*)$", ln)
+            if not m:
+                continue
+            if m.group(1) == "gadget":
+                cur = cur or []
+                if m.group(2).split()[0] in ("title", "size"):
+                    continue
+                cur.append((m.group(2).split()[0], int(m.group(2).split()[1]), int(m.group(2).split()[3])))
+            elif cur:
+                x, _, fw, _ = (int(v) for v in m.group(2).split()[-4:])
+                runs.append({n: (gx - x, x + fw - gx - gw) for n, gx, gw in cur})
+                cur = None
+        n = log.count("zenith-look: set gadgets left, the theme ")
+        check(n >= 1 and len(runs) == 4 * n, "look: Gadgets set to Left by keys on the Windows page (%d runs, %d lists)" % (n, len(runs)))
+        for k in range(n if len(runs) == 4 * n else 0):
+            # each gadget as (at the left?, how far from that edge); the window may grow with the page shown
+            a, d, b, c = ({g: (l < r, min(l, r)) for g, (l, r) in v.items()} for v in runs[4 * k:4 * k + 4])
+            out = min(v for _, v in a.values())             # (the outermost's distance)
+            for want, now in ((True, b), (False, d)):
+                kept = [g for g in a if a[g][0] == want]    # (there by the theme already: Heritage's close, at the left)
+                at = sorted(v for _, v in now.values())
+                check(len(now) == 3 and all(w == want for w, _ in now.values()) and at[0] == out and
+                      all(q - p >= 18 for p, q in zip(at, at[1:])) and all(now[g] == a[g] for g in kept) and
+                      (kept or all(now[g][1] == a[g][1] for g in a)),
+                      "look: %s: every window gadget there, mirrored, none on another or past the edge (%s)" %
+                      ("Left" if want else "Right", ", ".join("%s %d" % (g, v) for g, (_, v) in now.items())))
+            check(c == a, "look: Theme's: the gadgets at the theme's places again")
     if "calc" in tools:
         n = log.count("zenith-calc: = 12*(3+4)-5/2 -> 81.5")
         check(n >= 1, "calc: 12*(3+4)-5/2 = 81.5 (%d runs)" % n)
@@ -344,7 +382,6 @@ def checks(out, serial, tools):
             if os.path.exists(p):
                 check(os.path.getsize(p) > 0, "calc: a screenshot in %s" % t)
     if "monitor" in tools:
-        import re
         m = re.search(r"zenith-monitor: (\d+) processes:(.*)", log)
         check(m is not None and "zenith" in m.group(2).split() and "ztgallery" in m.group(2).split(),
               "monitor: the processes listed (zenith, ztgallery among %s)" % (m.group(1) if m else "?"))
@@ -355,7 +392,6 @@ def checks(out, serial, tools):
         check(e is not None and ("zenith-monitor: gone %s" % e.group(1)) in log,
               "monitor: sleep found by the search, ended from the window after the question, gone")
     if "software" in tools:
-        import re
         m = re.search(r"zenith-software: lists read in (\d+) ms: (\d+) installed, (\d+) in the list \(([^)]*)\), (\d+) updates", log)
         check(m is not None and int(m.group(2)) >= 10, "software: the installed packages read through zpkg -Q (%s)" % (str(m.groups()) if m else "?"))
         check(re.search(r"zenith-software: details \w+: read", log) is not None, "software: a package's details (zpkg -Qi)")
@@ -366,7 +402,6 @@ def checks(out, serial, tools):
               re.search(r"zenith-software: bar Checking for updates did not finish \(Ctrl\+L shows why\)", log) is not None,
               "software: Check for updates ran zpkg -Sy (root: itself) and its error is shown in the window")
     if "mdview" in tools:
-        import re
         m = re.search(r"zenith-mdview: opened /root/zx/readme.md: (\d+) bytes, laid out (\d+)x(\d+) in (\d+) ms", log)
         check(m is not None, "mdview: the test document laid out (%s)" % (str(m.groups()) if m else "?"))
         check("zenith-mdview: text: Test document |Some italic and bold text with code and a link" in log,
@@ -376,7 +411,6 @@ def checks(out, serial, tools):
               "mdview: Tab and Return followed the link to the second document")
         check(log.count("zenith-mdview: opened /root/zx/readme.md") >= 2, "mdview: Backspace went back to the first")
     if "help" in tools:
-        import re
         m = re.search(r"zenith-help: (\d+) manual pages, (\d+) documents, (\d+) fonts", log)
         check(m is not None and int(m.group(1)) > 100 and int(m.group(3)) >= 3,
               "help: the manual pages and fonts listed (%s)" % (str(m.groups()) if m else "?"))
@@ -388,7 +422,6 @@ def checks(out, serial, tools):
               re.search(r"zenith-help: font \S+: [1-9] sizes loaded", log) is not None, "help: the fonts view's samples")
         check("zenith-help: install ended: status 0" in log, "help: a .ttf installed (root: cp itself)")
     if "archive" in tools:
-        import re
         check(re.search(r"zenith-archive: opened /root/zx/test.zip \(zip\): 4 members", log) is not None,
               "archive: the zip listed (4 members)")
         check(re.search(r'zenith-archive: folder "docs": 2 items', log) is not None, "archive: into the folder docs (2 items)")
@@ -409,7 +442,6 @@ def checks(out, serial, tools):
         p = os.path.join(out, "extracted-todo.txt")
         check(os.path.exists(p) and open(p, "rb").read() == b"one\ntwo\n", "archive: an extracted file the same as packed")
     if "connect" in tools:
-        import re
         check("zenith-connect: added music nas.local:/volume1/music" in log and
               "zenith-connect: added photos nas.local:/volume1/photos" in log, "connect: two places added")
         check(re.search(r"zenith-connect: job Connecting to music: mount -t nfs nas.local:/volume1/music /Network/music", log)
@@ -422,7 +454,6 @@ def checks(out, serial, tools):
         check("nfs photos nas.local:/volume1/photos" in pl and "nfs music" not in pl,
               "connect: the places file keeps photos, not music (%s)" % pl.strip().replace("\n", " | ")[:120])
     if "pdf" in tools:
-        import re
         check(re.search(r"zenith-pdf: opened /root/zx/test.pdf: 2 pages", log) is not None, "pdf: the test PDF opened (2 pages)")
         check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, \d+ characters", log) is not None, "pdf: page 1 read")
         check(re.search(r"zenith-pdf: drawn rows \d+-\d+ of page 1 in \d+ ms", log) is not None, "pdf: page 1 drawn")
@@ -432,7 +463,6 @@ def checks(out, serial, tools):
             check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, [1-9]\d+ characters", log) is not None,
                   "pdf: the embedded TrueType document read")
     if "shot" in tools:
-        import re
         m = re.findall(r"zenith-shot: saved (/Pictures/Screenshot [-0-9 .]+\.png) \((\d+) bytes, (\d+)x(\d+)\)", log)
         check(len(m) >= 2, "shot: saved as PNG in ~/Pictures (%d)" % len(m))
         check("zenith-shot: took the screen 800x600" in log, "shot: the whole screen through the server's reads for the desktop's user")

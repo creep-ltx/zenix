@@ -588,7 +588,7 @@ static int band_y0, band_y1, band_dh;
  * between gadgets laid out by window-gadgets, and that line's gadgets (xg_n LK_NONE: none), as last read, for the
  * publisher (its pictures are read there only: no struct zt_theme part, D74) */
 static u8 xg_x[4], xg_gap, xg_ord[XG_N], xg_textbg;    /* (xg_textbg: "title-textbg yes", DS2_TEXTBG) */
-static signed char xg_n = LK_NONE;
+static signed char xg_n = LK_NONE, xg_side = LK_NONE;   /* (xg_side: the line "gadgets", 1 left, 0 right) */
 static struct lookbg bgspec[ZTBG_N];    /* (D112 step 7) the global background lines as last read, for the publisher */
 static u16 bgpub[ZTBG_N];               /* the pictures this publisher named */
 static const char *const bgname_[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
@@ -714,7 +714,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
     memset(xg_x, 0, sizeof xg_x);       /* (D122) */
     xg_textbg = 0;
     xg_gap = 2;
-    xg_n = LK_NONE;
+    xg_n = xg_side = LK_NONE;
     t->q = (u8)(q == 3 || q == 4 ? q : 2);
     memcpy(t->col, defcol, sizeof defcol);
     for (int i = 0; i < 16; i++)
@@ -1165,11 +1165,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         const struct lookset *g = &tp->ls[0];
         if (g->talign != LK_NONE)
             t->centre = (u8)g->talign;
-        for (int i = 0; g->gside != LK_NONE && i < XG_N; i++) { /* (each gadget as far from the other edge) */
-            u8 *px = i < 3 ? &t->gadx[i] : &xg_x[i - 3];
-            if (*px && (*px >= 128) == (g->gside == 1))
-                *px = (u8)(*px >= 128 ? *px - 128 : 128 + *px);
-        }
+        xg_side = g->gside;             /* (the gadgets' side: moved by the publisher, which knows their widths) */
         xg_n = g->ngad;                 /* (D122: the user's gadgets, laid out by the publisher) */
         memcpy(xg_ord, g->gad, sizeof xg_ord);
     }
@@ -1697,6 +1693,46 @@ static int pal8_read(const struct zt_theme *t, unsigned *tab, int *lim)
 int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
 static unsigned short rgb12(unsigned v) { return (unsigned short)((v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)); }
 
+/* the line "gadgets left|right" (D112 step 5): the gadgets the theme has on the other side moved over, mirrored: the
+ * outermost as far from its new edge as it was from the old one, the room between them as it was; where the theme has
+ * gadgets on that side already, after those. Until 2026-12-24 only the number of pixels changed sides, but it is to a
+ * gadget's near edge from the left and to its far edge from the right: Daylight's stood 20 pixels in with "left", and
+ * "right" drew the close gadget of Heritage and the WB themes past the window's edge */
+static void gadgets_side(const struct zt_theme *t, struct dpystyle2 *s2, const int *xw)
+{
+    if (xg_side == LK_NONE)
+        return;
+    int at = -1, was = 0;               /* the next one's gap from the new edge; where the last one ended, in the old gaps */
+    u8 *pl[XG_N];
+    int gw[XG_N], n = 0;
+    for (int i = 0; i < XG_N; i++) {
+        u8 *p = i < 3 ? &s2->gadx[i] : &s2->gadx2[i - 3];
+        int w = i < 3 ? (s2->gad[3 * i] ? t->part[ZP_GAD + 3 * i].w : 0) : xw[3 * (i - 3)];
+        if (!*p || !w)
+            continue;
+        if ((*p < 128) == (xg_side == 1)) {     /* (on that side already: its inner edge) */
+            int in = *p < 128 ? *p + w : *p - 128;
+            if (in + xg_gap > at) at = in + xg_gap;
+            continue;
+        }
+        int k = n++;                    /* (in the order from the old edge inwards) */
+        int gap = *p < 128 ? *p : *p - 128 - w;
+        for (; k > 0 && (*pl[k - 1] < 128 ? *pl[k - 1] : *pl[k - 1] - 128 - gw[k - 1]) > gap; k--)
+            pl[k] = pl[k - 1], gw[k] = gw[k - 1];
+        pl[k] = p;
+        gw[k] = w;
+    }
+    for (int k = 0; k < n; k++) {
+        int gap = *pl[k] < 128 ? *pl[k] : *pl[k] - 128 - gw[k];
+        if (k) at += gap > was ? gap - was : 0;
+        else if (at < 0) at = gap;
+        was = gap + gw[k];
+        if (at < 0) at = 0;
+        if (at + gw[k] <= 127)          /* (no room in the style's number: left where it was) */
+            *pl[k] = (u8)(xg_side == 1 ? (at ? at : 1) : 128 + at + gw[k]);
+        at += gw[k];
+    }
+}
 /* D122 (docs/d122-workbench-themes.md 3.3): the user's window-gadgets line laid out: the gadgets named, on their side,
  * in their order, from the theme's outermost place on each side, each its picture's width + gadget-gap apart; the
  * others hidden. A gadget the theme has no picture for is left out. No line: the theme's places */
@@ -1900,7 +1936,9 @@ int zt_theme_publish(struct zt_theme *t)
         s2.gadx[i] = (u8)(t->gadx[i] >= 128 ? 128 + (t->gadx[i] - 128) * m : t->gadx[i] * m);
     for (int i = 0; i < 4; i++)
         s2.gadx2[i] = now[PUB_XG + 3 * i] ? xg_x[i] : 0;
+    gadgets_side(t, &s2, xw);
     gadgets_lay(t, &s2, xw);
+    memcpy(t->gadx, s2.gadx, 3);        /* (as published: ztgallery says them) */
     /* the title's font: the table's, held by this program for as long as it is the manager */
     static int tfont;
     struct dpyfont fi;

@@ -553,7 +553,7 @@ for ln in open(sys.argv[1], errors='replace'):
     if m:
         tg.append([int(x) for x in m.groups()])
 check(len(tg) >= 2 and tg[0][0] == 1 and tg[-1][0] == 0 and all(a >= 128 for a in tg[0][1:]) and
-      all(b < 128 and b == a - 128 for a, b in zip(tg[0][1:], tg[-1][1:])),
+      all(b == a - 128 - 20 for a, b in zip(tg[0][1:], tg[-1][1:])),     # (from the right: to a gadget's far edge, 20 on)
       'look: "title-align left" and "gadgets left": Daylight\'s title at the left, its gadgets as far from the left '
       'edge as they were from the right (%s)' % (tg[:1] + tg[-1:]))
 sg = re.findall(r'ztgallery: theme slate 0 \(Slate, \d+ parts found\) centre (\d) gadgets (\d+) (\d+) (\d+)',

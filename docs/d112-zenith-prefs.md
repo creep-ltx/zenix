@@ -677,6 +677,12 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   place, and each gadget moved to the other side as far from that edge as it was from its own (Amiga-style: close
   at the left). Read into the published theme (`t->centre`, `t->gadx`), so in `psum`. zt-test: Daylight's title at
   the left and its three gadgets mirrored. Look's Windows page has both.
+  (2026-12-24) Mirrored by the publisher now (theme.c `gadgets_side`), which knows the pictures' widths: before,
+  only the number changed sides, but it is to a gadget's near edge from the left and its far edge from the right, so
+  Daylight's gadgets stood 20 pixels in with `left` and `right` drew the close gadget of Heritage and the WB themes
+  past the window's edge. Gadgets the theme has on the chosen side stay; the others follow them. Both lines belong to
+  the theme in use (D123). ztools-test chooses Right, Left and Theme's by keys on the Windows page and reads the
+  gadgets' places from the server.
 - Not yet: `border` (the rest of step 5: the frame picture's edges at another width).
 
 ### 11.6 Step 6: the panel at the bottom (2026-12-19)
