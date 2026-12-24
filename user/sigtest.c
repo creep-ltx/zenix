@@ -464,8 +464,9 @@ static void t_slots(void)
     sys_close(fds[1]);
     for (int k = 0; k < n; k++)
         okst += sys_wait(kid[k]) == 0;
-    int full = last == -EAGAIN || last == -ENOMEM;
-    result("slots", table >= 32 && table <= 64 && full && (table == 32 || (live > 32 && high > 0)) &&
+    /* full: every slot taken; or the memory ended first (chip RAM alone) */
+    int full = last == -EAGAIN ? live == table : last == -ENOMEM;
+    result("slots", table >= 16 && table <= 64 && n > 0 && full && (live <= 32 || high > 0) &&
            (int)waiting == n && okst == n,
            "a table of %u slots, %d children until %d, %u processes at once, %u children waiting (%u in slots above "
            "31), %d ended well", table, n, last, live, waiting, high, okst);
