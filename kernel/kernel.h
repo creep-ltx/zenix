@@ -173,6 +173,13 @@ extern u8 cache_dmode;               /* CACHE_D_*: what the data cache does (Emu
 #define MEM_LOW16M  16u         /* ending below 16 MB, the 24-bit addresses (SYS_memalloc's MEMA_LOW, d29 16.19) */
 #define MEM_KEEP    32u         /* a request of a user who is not root: refused when it would leave less than mem_keep
                                  * bytes free (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10) */
+/* Audit 2026-12-24 K2-01: with memory protection on a process sees its blocks' whole pages, and what the last
+ * owner (another user's program, the kernel) left in them. So a block handed to a process is cleared on the way out:
+ * MEM_ZERO all of its pages (a region SYS_memalloc gives, a driver's DMA memory), MEM_ZTAIL only what follows the
+ * bytes asked for up to the page's end (a program's blocks: the loader fills or clears the rest itself). Both do
+ * nothing without protection: every byte of the machine is readable there anyway. */
+#define MEM_ZERO    64u
+#define MEM_ZTAIL  128u
 extern u32 mem_keep;            /* bytes of memory only root's processes and the kernel may take (SYS_limit) */
 extern u16 lim_uprocs;          /* processes one user who is not root may have at a time (SYS_limit) */
 /* what the tables keep back for root (a user's request is refused while no more than this is free) */

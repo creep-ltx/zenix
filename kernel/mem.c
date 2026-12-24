@@ -395,9 +395,16 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
             if (p) {
                 /* pg holds mmu_on: the table directly, not the gate (D45 13.5); valid at once in its owner's tree, or no
                  * block when no table could be made for it (D60) */
-                if (__builtin_expect(pg, 0) && mmu_ops->block((u32)p, n, owner)) {
-                    mem_free(p);
-                    return 0;
+                if (__builtin_expect(pg, 0)) {
+                    u32 pn = (n + MMU_PG - 1) & ~(MMU_PG - 1);
+                    if (flags & MEM_ZERO)               /* K2-01: nothing of the last owner's reaches a process */
+                        memset(p, 0, pn);
+                    else if (flags & MEM_ZTAIL)
+                        memset((u8 *)p + n, 0, pn - n);
+                    if (mmu_ops->block((u32)p, n, owner)) {
+                        mem_free(p);
+                        return 0;
+                    }
                 }
                 return p;
             }

@@ -773,7 +773,7 @@ static int fill_v2(struct exec_src *x, u8 *data, const struct zex2 *h, u32 pid, 
     u32 ts = h->text_size, nrel = h->nrel_code + h->nrel_data, rsz = nrel * 4;     /* checked: no wrap */
     u8 *own = 0;
     if (!*segp) {
-        if (!(own = mem_alloc(ts, MEM_USER, pid)))
+        if (!(own = mem_alloc(ts, MEM_USER | MEM_ZTAIL, pid)))      /* (K2-01: the last page's rest) */
             return -ENOMEM;
         if (fs_exec_read(x, 0, own, ts))
             return -EIO;
@@ -887,7 +887,8 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     u32 span = pmem - tsa + lmem + (big ? 0 : stsz);
     if (!span)
         span = 16;                      /* (a split program without data: the record still names a block) */
-    u32 mf = MEM_USER | (parent && parent->uid ? MEM_KEEP : 0);     /* K-05: a user's program leaves root's reserve */
+    u32 mf = MEM_USER | MEM_ZTAIL | (parent && parent->uid ? MEM_KEEP : 0);    /* K-05: a user's program leaves
+                                                 * root's reserve; K2-01: each block's last page cleared past its bytes */
     u8 *base = mem_alloc(span, mf, (u32)pid);           /* D41: whole pages while protection is on (D60: services too) */
     u8 *xc = ts ? mem_alloc(ts, mf, (u32)pid) : 0;
     u8 *sb = big ? mem_alloc(stsz, mf, (u32)pid) : 0;

@@ -146,7 +146,7 @@ SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
 SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
-SPLIT[kern-test]="split split040|exit heal altstack|oom oom040|storm"   # the audit of 2026-12-24's kernel fixes (D129, K-01..K-14, DRV-02)
+SPLIT[kern-test]="split split040 stale040|exit heal altstack|oom oom040|storm"   # the audit of 2026-12-24's kernel fixes (D129, K-01..K-14, DRV-02)
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
 SPLIT[fpu-test]="881|030|none"                      # D105: a 68020 + 68881 (lazy), a 68030 + 68882 with protection, no FPU
 SPLIT[mmubench-test]="030|040|060"                  # D60 9.4: the cost of protection, one job per CPU

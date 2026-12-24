@@ -258,6 +258,29 @@ int main(void)
         munmap((void *)C, 0x40000);
     }
 
+    /* 8b. audit 2026-12-24 K2-01: with protection on, a block handed to a process shows nothing of its last owner:
+     * MEM_ZERO clears its whole pages (SYS_memalloc), MEM_ZTAIL what follows the bytes asked for (a program's blocks,
+     * whose loader fills the rest); without protection neither touches it (every byte is readable there anyway) */
+    {
+        const u32 R = 0x30000000u;
+        pool(R, R + 0x100000);
+        memset((void *)(R + 64), 0x5E, 0x100000 - 128);     /* what an earlier owner left (the first block's header kept) */
+        *(u32 *)(R + 16) = FREEMARK;
+        mmu_on = 2;
+        u8 *z = mem_alloc(5000, MEM_USER | MEM_ZERO, 7), *t = mem_alloc(5000, MEM_USER | MEM_ZTAIL, 7);
+        mmu_on = 0;
+        u8 *n = mem_alloc(5000, MEM_USER | MEM_ZERO, 7);
+        int zc = 0, th = 0, tt = 0, nn = 0;
+        for (u32 i = 0; z && i < 8192; i++) zc += z[i] != 0;
+        for (u32 i = 0; t && i < 5000; i++) th += t[i] == 0x5E;
+        for (u32 i = 5000; t && i < 8192; i++) tt += t[i] != 0;
+        for (u32 i = 4; n && i < 5000; i++) nn += n[i] == 0x5E;
+        EXPECT_TRUE(z && !((u32)z & 4095) && zc == 0, "K2-01: protection on, MEM_ZERO: both pages of a 5,000-byte region are zero");
+        EXPECT_TRUE(t && th >= 4990 && tt == 0, "K2-01: MEM_ZTAIL: the bytes asked for untouched (the loader fills them), the page's rest zero");
+        EXPECT_TRUE(n && nn >= 4990, "K2-01: protection off: nothing is cleared (it would protect nothing)");
+        munmap((void *)R, 0x100000);
+    }
+
     /* 9. audit 2026-12-24 K-02: a block header a program overwrote is rebuilt where that is certain and the program
      * named and ended; anything else stops the system as before, with the names known */
     {

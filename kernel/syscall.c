@@ -656,7 +656,7 @@ void syscall_c(u32 *rb)
             break;                      /* a2: MEMA_CHIP chip RAM (D38), MEMA_LOW ending below 16 MB (d29 16.19); its
                                          * other bits are ignored, as all of a2 was */
         if (!reg_room(current)) {       /* (D129: its table of regions, at most NREG_MAX) */
-            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER |
+            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER | MEM_ZERO |
                                     (current->uid ? MEM_KEEP : 0),      /* K-05: a user leaves root's reserve */
                                 (u32)current->pid);             /* D41: whole pages while protection is on */
             if (m) {

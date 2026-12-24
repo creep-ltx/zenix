@@ -6,6 +6,7 @@
 #   tools/kern-test.sh [PART...]      (default: every part)
 #   split      D129 on the 68020 (no protection): a program in several blocks, the split record's refusals, 200 regions
 #   split040   the same on the 68040 with memory protection on
+#   stale040   K2-01: with memory protection on, a fresh region shows nothing an earlier program (root's) left
 #   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
 #   heal       K-02: a program that writes just outside its memory block is named and ended, the damaged block
 #              header rebuilt, the system goes on (68020: without protection)
@@ -177,11 +178,14 @@ storm_part() {      # a kernel of its own (a variant: its own build directory)
         { echo "FAIL: storm: the kernel log does not say the storm and its end"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 exit heal altstack storm oom oom040
+[ $# = 0 ] && set -- split split040 stale040 exit heal altstack storm oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
     split040) split_part split040 fsuae/matrix/a1200-040.fs-uae ;;
+    stale040) prog stale 16384 --split; disk stale040; put "$OUT/stale.zx" /tests/stale
+              simple_part stale040 fsuae/matrix/a1200-040.fs-uae 120 1 "/tests/stale fill >/dev/null; /bin/sudo -u user /tests/stale look"
+              grep -q 'mmu: memory protection on' "$D/dmesg.out" || { echo "FAIL: stale040: memory protection is not on"; fail=1; } ;;
     exit)     prog exittest 16384 --split; disk exit; put "$OUT/exittest.zx" /tests/exittest
               simple_part exit fsuae/a1200-020-fast.fs-uae 240 1 /tests/exittest ;;
     heal)     prog healtest 16384 --split; disk heal; put "$OUT/healtest.zx" /tests/healtest

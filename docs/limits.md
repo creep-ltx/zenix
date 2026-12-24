@@ -70,6 +70,14 @@ RAM disk's copy form; an old filesystem, display, sound or USB server does, thro
 grants 32 in all (shared regions taken may use 20 of them: 12 stay for claims and the display's grab), `SYS_shm` 8
 offers and 8 holds a process and 24 in all, `SYS_callv` 4 buffers, a request's
 windows 8 (those of a request that share a page become one).
+Fresh memory (audit 2026-12-24 K2-01): with protection on, a region `SYS_memalloc` gives, a driver's DMA memory and
+a bounce page are cleared, and the rest of the last page of each of a program's blocks is; until then a process saw
+what the last owner (another user's program, the kernel's heap) had left there: protection held for addresses, not
+for contents. The cost is 1,024 long words written a page, only on machines with an MMU: about 0.4 ms a page on a
+25 MHz 68030 and 0.05 ms on a 50 MHz 68060 (estimates), so 25 ms or 3 ms for one of `malloc`'s 256 KB chunks; a
+program's start pays for at most three pages more (its zeroed memory and stack were always cleared). Without
+protection nothing is cleared (every byte of the machine is readable there anyway; the 14 MHz A1200 pays nothing).
+Memory is not cleared when it is freed: what a program left is gone when the next process is given it, not before.
 Since stage 5 (2026-11-23): ZINE's check after a session (the kernel's code and read-only data against a sum, its
 records for consistency, every tree made again) finds damage; it cannot promise there is none (a record rewritten
 into another consistent state passes), and on the damaged path the kernel's own code still runs to reset the machine.

@@ -713,7 +713,7 @@ long drv_sys(u32 opw, u32 a, u32 b)
         if (!b || b > DMA_MAX)
             return -EINVAL;
         u32 n = (b + 63) & ~63u;
-        void *blk = mem_alloc(n + 64, (h && (h->flags & HW_DT) ? MEM_FASTONLY : 0) | MEM_USER, DRV_OWNER(c - claims));
+        void *blk = mem_alloc(n + 64, (h && (h->flags & HW_DT) ? MEM_FASTONLY : 0) | MEM_USER | MEM_ZERO, DRV_OWNER(c - claims));
                                         /* D46: the Pi's DMA reaches Emu68's RAM only, never chip RAM; D60: whole pages
                                          * with protection on, valid in the driver's tree */
         if (!blk)

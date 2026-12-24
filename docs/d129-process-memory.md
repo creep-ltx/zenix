@@ -160,6 +160,26 @@ spawn of `/bin/true` answered -ENOMEM). Now, with as little machinery as does th
   sum over every process at every request; the reserve covers the rescue), CPU time limits, anything against root's
   own programs.
 
-## 9. As built
+## 9. As built (2026-12-24)
 
-(filled in with the measurements when the code and the tests are done)
+Built as sections 3 to 7 say. What differs from the first draft: the split point is not aligned and the link script
+is not changed (the data block starts at the split address rounded down to 16); `ZENIX_ABI` is 7 (6 is the
+local-time branch's).
+
+**Programs:** 229 of the 244 ZEXE/ZEXL programs in the build carry the record; the 15 without are the boot programs,
+the programs built into the kernel, ZINE's blob and the file-system servers with rules of their own (their stack is
+still split off when they are big). No program was refused a record by mkzexe.py (no PC-relative reference between
+the parts, no read-only section above a writable one). `zenith-web`: one piece of 1,503,660 bytes + 128 KB of stack
+before; now code 1,169,320, data 334,340 (with libzt's), stack.
+
+**Measured (FS-UAE figures are the emulator's):**
+- *verified, FS-UAE 68020 without protection* (`tools/kern-test.sh split`, 32 checks): with memory cut up so that no
+  free piece is over 100 KB, a 378 KB program is refused (-ENOMEM); with three free pieces of 200 KB it starts
+  (before: it needed 378 KB in one piece); 200 regions of 4 KB taken, written and given back; five damaged records
+  refused, each said in the kernel log; a file with a wrong magic, a cut record or none runs in one block.
+- *verified on the PC* (`tools/zmalloc-test.sh`): the allocator with 1,024 regions: 2.9 MB of 16-200 byte blocks
+  hold 3,447 KB in 23 regions, the biggest 256 KB (with 16 regions: 7,455 KB in 14, the biggest 4,970 KB); a million
+  random calls hold 8,488 KB at the peak instead of 11,821 KB; the ten recorded programs' traces within their
+  budgets with either limit.
+- The kernel: `proc.o` + 1.75 KB for the loader and the table; a slot of the process table 104 bytes smaller.
+- MEASUREMENTS-PENDING

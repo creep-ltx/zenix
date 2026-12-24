@@ -974,7 +974,8 @@ KMMU static int bnc_get(int si, u32 lp, u32 lo, u32 hi, int wr)
     u32 pp = nbpool ? bpool[--nbpool] : 0;
     if (!pp) {
         PF(pf_bn++;)
-        void *n = mem_alloc(MMU_PG, MEM_USER, 0);   /* page-aligned (protection is on), fast RAM first; the kernel's */
+        void *n = mem_alloc(MMU_PG, MEM_USER | MEM_ZERO, 0);    /* page-aligned (protection is on), fast RAM first; the
+                                                 * kernel's; cleared (K2-01: a server sees the whole page) */
         if (!n)
             return -1;
         pp = (u32)n;
