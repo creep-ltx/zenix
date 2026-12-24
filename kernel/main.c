@@ -324,12 +324,17 @@ void irq2_c(u32 *rb)
     INTREQ = INTF_PORTS;
     if ((icr & 0x1F) || ide_stray_irq())        /* not the CIA: Gayle's IDE latch (it shares level 2) */
         irq2_none = 0;
-    else if (++irq2_none >= 64) {       /* DRV-02: nobody's, again and again: off until the next frame */
+    else if (++irq2_none >= 64 && (INTENAR & INTF_VERTB)) {     /* DRV-02: nobody's, again and again: off until the
+                                         * next frame (only where the vertical blank's interrupt is there to switch
+                                         * it on again: not on a machine without a display) */
         irq2_none = 0;
         if (!irq2_storm)
             kwork_pending = 1;
+        INTENA = INTF_PORTS;            /* off first, marked after: a vertical blank that comes between the two finds
+                                         * the old mark and at worst calls it quiet; the mark below then stands, and
+                                         * the next one switches PORTS on (marked first, it switched PORTS on here
+                                         * and this line switched it off for good) */
         irq2_storm = 2;
-        INTENA = INTF_PORTS;
     }
 #ifdef DIAG_IRQSTORM
     if (diag_storm)
