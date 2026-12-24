@@ -906,8 +906,10 @@ static int get_password(const char *what, const char *file, char out[100])
         if (read_secret(prompt, out, 100)) return -1;
         if (!out[0]) { say("A password is needed. Try again.\n"); continue; }
         sys_ttymode(TTY_RAW | TTY_NOSIG);
-        if (read_secret("Type it again to check: ", again, sizeof again)) return -1;
-        if (!strcmp(out, again)) return 0;
+        int r2 = read_secret("Type it again to check: ", again, sizeof again), same = !r2 && !strcmp(out, again);
+        for (volatile char *w = again; w < again + sizeof again; w++) *w = 0;   /* (the second copy never stays in memory: userland-34) */
+        if (r2) return -1;
+        if (same) return 0;
         say("The two did not match. Try again.\n");
     }
 }
@@ -1905,8 +1907,15 @@ again_options:;
         if (want.layout == -2) { say("zinstall: --layout: recommended, one or custom\n"); return 2; }
         if (want.layout == TL_CUSTOM) {
             if (!opt_rootsize) { say("zinstall: --layout custom needs --root-size MB (and --home-size MB, 0 for none)\n"); return 2; }
-            want.root = (u32)strtoul(opt_rootsize, 0, 10) * 2048;
-            want.home = opt_homesize ? (u32)strtoul(opt_homesize, 0, 10) * 2048 : 0;
+            /* whole numbers of megabytes that fit 32 bits of sectors (audit 2026-12-24 userland-32: 2097184 wrapped
+             * to a 32 MB root, and "40x" was 40) */
+            char *e1 = (char *)opt_rootsize, *e2 = 0;
+            u32 rmb = (u32)strtoul(opt_rootsize, &e1, 10), hmb = opt_homesize ? (u32)strtoul(opt_homesize, &e2, 10) : 0;
+            if (!*opt_rootsize || *e1 || (e2 && (!*opt_homesize || *e2)) || rmb >= 0x200000u || hmb >= 0x200000u) {
+                say("zinstall: --root-size and --home-size: whole megabytes, less than 2097152\n"); return 2;
+            }
+            want.root = rmb * 2048;
+            want.home = hmb * 2048;
         }
     } else {
         static struct t_plan trial;
