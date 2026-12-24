@@ -21,7 +21,8 @@ E2=$((E1 + 10 * 86400))
 V1=2026120601 V2=2026121601
 
 copy() {                       # the tree as git sees it (the working copy's files) into $1
-    mkdir -p "$1" && git ls-files -z | tar --null -T - -cf - | tar -x -C "$1"
+    mkdir -p "$1" && { git ls-files -z 2>/dev/null || find . \( -path ./build -o -path ./.git \) -prune -o -type f -print0; } |
+        tar --null -T - -cf - | tar -x -C "$1"      # (no .git, a source archive: every file but the build's)
 }
 release() {                    # SRC BUILD ZVNUM EPOCH: one release build and its publication
     local s

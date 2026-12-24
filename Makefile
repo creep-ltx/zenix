@@ -1372,6 +1372,10 @@ endif
 ifdef RELEASE
 export ZENIX_RELEASE := 1
 endif
+# The TEST key of a build is in its own directory ($(BUILD)/sign-test), unless the environment names one
+# (ZSIGN_TEST_DIR: tools/check.sh and the tests that sign give every build of a run one key). Before 2026-12-24 a
+# build with BUILD=/elsewhere still wrote build/sign-test into the source tree (audit SYS-12).
+export ZSIGN_TEST_DIR ?= $(abspath $(BUILD))/sign-test
 $(BUILD)/zpkgkeys.h: tools/zsign.py FORCE | $(BUILD)
 	@python3 tools/zsign.py cheader $@ $(if $(RELEASE),--release $(RELEASE_KEYS))
 $(BUILD)/cr/user/zpkg/index.o $(BUILD)/cr/user/zpkg/resolve.o $(BUILD)/cr/user/zpkg/bootfs.o: user/zpkg/zpkg.h

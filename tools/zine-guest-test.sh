@@ -51,6 +51,7 @@
 #     two screens in turn)
 # usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j]   (default: all twelve). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
 PARTS="${*:-a b c d e g h m f k s j}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"

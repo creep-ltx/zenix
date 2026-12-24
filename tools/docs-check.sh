@@ -13,6 +13,11 @@
 # the same commit.
 cd "$(dirname "$0")/.." || exit 1
 fail=0
+# the tree's files: git's list, or in a source archive (no .git: audit 2026-12-24 SYS-12) every file but the build's
+if git rev-parse --git-dir >/dev/null 2>&1; then lsfiles() { git ls-files -- "$@"; }
+else lsfiles() { local p args=(); for p in "$@"; do case "$p" in \**) args+=(-o -name "$p") ;; */*) args+=(-o -path "./$p") ;; *) args+=(-o -path "./$p") ;; esac; done
+         find . \( -path ./build -o -path ./.git \) -prune -o -type f \( "${args[@]:1}" \) -print | sed 's#^\./##' | sort; }
+fi
 bad() { echo "docs-check: $*"; fail=1; }
 
 progs=$(sed -n '/^UAPPS/,/^UCFLAGS/p' Makefile | tr '\\\n' '  ' | sed 's/UAPPS *:=//; s/UCFLAGS.*//')
@@ -36,7 +41,7 @@ done
 # stopped every full run after its build, unseen for weeks)
 lists=$(tools/check.sh --check-lists 2>&1) || bad "tools/check.sh's lists: $lists"
 # no merge conflict markers left in any tracked text file (a conflicted merge was once committed and pushed, 2026-10-27)
-for f in $(git ls-files -- '*.md' '*.txt' '*.c' '*.h' '*.S' '*.sh' '*.py' Makefile); do
+for f in $(lsfiles '*.md' '*.txt' '*.c' '*.h' '*.S' '*.sh' '*.py' Makefile); do
     /usr/bin/grep -qE '^(<<<<<<< |>>>>>>> )' "$f" && bad "$f: merge conflict markers"
 done
 
@@ -55,7 +60,7 @@ done
 # the counts written in the documents
 nprog=$(echo $progs | wc -w)
 nsys=$(grep -cE '^#define SYS_[a-z_0-9]+ +[0-9]+' kernel/kernel.h)
-nmat=$(git ls-files 'fsuae/*.fs-uae' 'fsuae/matrix/*.fs-uae' | grep -v '^fsuae/tools/\|^fsuae/demo/\|^fsuae/zine/\|^fsuae/fpu/\|^fsuae/ide-speed/' | sed 's#.*/##; s#\.fs-uae$##' | grep -vxc 'mounts\|zroot')
+nmat=$(lsfiles 'fsuae/*.fs-uae' 'fsuae/matrix/*.fs-uae' | grep -v '^fsuae/tools/\|^fsuae/demo/\|^fsuae/zine/\|^fsuae/fpu/\|^fsuae/ide-speed/' | sed 's#.*/##; s#\.fs-uae$##' | grep -vxc 'mounts\|zroot')
 count() {    # count <what> <regex with the number as group 1> <real number>
     for f in README.md docs/*.md; do
         case "$f" in docs/audit-*) continue;; esac
@@ -75,7 +80,7 @@ for f in docs/decisions.md docs/claims.md docs/frozen-interfaces.md; do
     [ -f "$f" ] || bad "$f is missing (CLAUDE.md points to it)"
     grep -qF "$f" CLAUDE.md || bad "CLAUDE.md no longer names $f"
 done
-stray=$(git ls-files '*.md' '*.txt' | grep -v '^docs/\|^rootfs/\|^tools/tests/\|^archive/\|^README.md$\|^CLAUDE.md$')
+stray=$(lsfiles '*.md' '*.txt' | grep -v '^docs/\|^rootfs/\|^tools/tests/\|^archive/\|^README.md$\|^CLAUDE.md$')
 [ -z "$stray" ] || bad "documentation outside docs/: $stray"
 
 if [ "$1" = "--staged" ] || [ "$1" = "--commit" ]; then

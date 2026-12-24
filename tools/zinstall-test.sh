@@ -32,6 +32,7 @@
 # usage: tools/zinstall-test.sh [PART...]   (ZENIX_SERIAL, ZENIX_OUT, ZENIX_BUILD as the other tests)
 # Big images are emptied by truncate when a part ends; the output folder itself is check.sh's to clear.
 cd "$(dirname "$0")/.." || exit 1
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
 BD=${ZENIX_BUILD:-build}
 OUT=${ZENIX_OUT:-/tmp/zenix-zinstall}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 SER=${ZENIX_SERIAL:-/tmp/zenix-zinstall-serial}

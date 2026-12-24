@@ -15,6 +15,7 @@
 #     m   the same on 1 MB of chip RAM (SLIP: the A2065's buffers leave the 1 MB machine too little), free during -S
 # Needs debugfs, e2fsck, openssl, unprivileged user namespaces (wget-test's), libslirp (part s, as slip-test).
 cd "$(dirname "$0")/.." || exit 1
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
 grep() { /usr/bin/grep "$@"; }
 BD=${ZENIX_BUILD:-build}
 OUT=${ZENIX_OUT:-/tmp/zenix-zpkg}; mkdir -p "$OUT"
@@ -24,7 +25,7 @@ for t in openssl debugfs e2fsck; do command -v $t >/dev/null || { echo "FAIL $t 
 unshare --map-root-user --map-auto -nm true 2>/dev/null || { echo "FAIL unshare --map-root-user --map-auto fails (newuidmap, /etc/subuid)"; exit 1; }
 pass=1
 V1=$(sed -n 's/^#define ZENIX_VNUM \([0-9]*\)u$/\1/p' kernel/version.h); V2=$((V1 + 1))
-KEY=build/sign-test/zenix-test.key
+KEY=$ZSIGN_TEST_DIR/zenix-test.key
 python3 tools/zsign.py testkey >/dev/null || { echo "FAIL the test key"; exit 1; }
 
 # ---- the repository: r1 (this build), then r (and the second build) ----
@@ -63,7 +64,7 @@ W=$OUT/www; rm -rf $W; mkdir -p $W
 today=$(date +%Y%m%d)
 python3 tools/mkrepo.py add $W/r1 test $BD --key $KEY --date $today >$OUT/repo.log 2>&1 &&
     cp -a $W/r1 $W/r && python3 tools/mkrepo.py add $W/r test $OUT/b2 --key $KEY --date $today >>$OUT/repo.log 2>&1 &&
-    python3 tools/mkrepo.py check $W/r --test-pub build/sign-test/zenix-test.pub >>$OUT/repo.log 2>&1 || { cat $OUT/repo.log; echo "FAIL the repository"; exit 1; }
+    python3 tools/mkrepo.py check $W/r --test-pub $ZSIGN_TEST_DIR/zenix-test.pub >>$OUT/repo.log 2>&1 || { cat $OUT/repo.log; echo "FAIL the repository"; exit 1; }
 ZT=$(ls $W/r/pool | grep '^zenix-tests-.*\.zup$' | sort | head -1); ZTV=${ZT#zenix-tests-}; ZTV=${ZTV%.zup}
 EXTRA=$(ls $W/r/pool | grep '^extra-.*\.zup$');
 # a key this build does not know (made for the test, never kept): its signature over the extra package
