@@ -5,6 +5,7 @@
  * writes a disk but through those two and the programs mkfs.ext2, mkfs.zenixfs and the filesystem servers, on the
  * partitions found by their exact place after the table was changed. */
 #include "libz.h"
+#include "ztz.h"
 #include "pw.h"
 #include "../kernel/diskproto.h"
 #include "zpkgfmt.h"
@@ -833,7 +834,8 @@ static int write_boot(const struct t_plan *pl, const char *dev)
 {
     bp_h = dopen(dev, DISK_RAW);
     if (bp_h < 0) { say("zinstall: cannot open %s (%d)\n", dev, bp_h); return -1; }
-    u32 t = zlocal(sys_time());             /* (AmigaOS's datestamps are local time: D128) */
+    ztz_who(ZTZ_CLOCK);                 /* AmigaOS's datestamps: local time, the machine's zone (D128) */
+    u32 t = zlocal(sys_time());
     u32 days = t > 252460800u ? (t - 252460800u) / 86400 : 0, mins = t > 252460800u ? (t - 252460800u) % 86400 / 60 : 0;
     if (ffsw_begin(&bpio, pl->nw[R_BOOT].sectors, "ZenixBoot", days, mins)) goto bad;
     static char conf[512];
@@ -1361,6 +1363,7 @@ static int write_boot_keep(const struct t_part *p)
         if (kfd >= 0) sys_close(kfd);
         return -1;
     }
+    ztz_who(ZTZ_CLOCK);                 /* (as in write_boot) */
     u32 t = zlocal(sys_time()), s = t > 252460800u ? t - 252460800u : 0;
     zp_u32 date[3] = { s / 86400, s % 86400 / 60, s % 60 * 50 };
     int r = bk_write(&f, zs.size, kb_src, &zfd, ks.size, kb_src, &kfd, date, &why);

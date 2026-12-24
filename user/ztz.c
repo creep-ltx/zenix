@@ -488,15 +488,21 @@ u32 ztz_gen(void)
 #endif
     if (Z.ok && t - Z.seen < FRESH && !look)
         return Z.gen;
-    s = files_sig();
     Z.seen = t;
-    if (!Z.ok || s != Z.sig) {
+    if (!Z.ok) {                        /* (the first look: a program of a moment never asks what the files are) */
+        Z.sig = look ? files_sig() : 0;
+    } else if ((s = files_sig()) == Z.sig)
+        return Z.gen;
+    else
         Z.sig = s;
-        Z.ok = 1;
+    struct ztz_found f;
+    ztz_look(&f, Z.who);
+    if (!Z.ok || memcmp(&f, &Z.f, sizeof f)) {
+        Z.f = f;
         Z.lo = Z.hi = 0;
         Z.gen++;
-        ztz_look(&Z.f, Z.who);
     }
+    Z.ok = 1;
     return Z.gen;
 }
 const struct ztz_found *ztz_now(void) { ztz_gen(); return &Z.f; }

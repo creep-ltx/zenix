@@ -110,3 +110,24 @@ Dates are `u32` as `SYS_time`'s; before 1970 or past 2106 in local time is held 
   and a winter file, `touch` after `date -s`, a PFS3, an FFS and a FAT volume with stamps AmigaOS's tools wrote, the C library through Lua, the panel's clock;
   then the zone changed while programs run.
 - The programs' own tests grow where they show a time.
+
+## 8. As built (2026-12-24)
+
+- **As designed**, but the code is larger than planned: about 4.5 KB in each program that shows a time (the first form
+  was 10-11 KB: malloc, the environment's store, printf and 64-bit sums came with it; it now reads its files by lines
+  on the stack and counts in 32 bits). The stack it needs: about 2.5 KB.
+- **Sizes** (*measured*, files on the disk, against main 52d94bad): `date` 7,904 -> 12,856 bytes, `ls` 26,896 -> 31,340,
+  `stat` 4,644 -> 9,980, `cal`, `irc`, `mail`, `sftp`, `ftp`, `unlha`, `zpkg`, `zinstall`, `wasabid`, `tlspipe`, `zine` and the four
+  drivers + 4.1 to 4.7 KB each; libzt.1 + 6.0 KB; the session, Settings, Mail and Calendar - 6.6 to 7.0 KB each,
+  `zdesk`, `dlogin` and `hwclock` - 4.6 to 5.3 KB, `lua` - 2 KB, zenith-web + 2.9 KB and its scripts' part + 0.9 KB. All programs together
+  + 62 KB, and `/lib/zones` 3.1 KB. The kernel is unchanged.
+- **Speed** (FS-UAE's stock A1200 with fast RAM: an emulator's figures): `ls -l` of 500 files 1.98 -> 2.04 s, of one file
+  0.10 -> 0.14 s: the lookup, once a run.
+- **Found on the way:** a Date made from local fields in JavaScript was an hour off just after a change (patch 0045,
+  now as Node), and `Intl` said the zone was UTC. Its `resolvedOptions().timeZone` now names a zone with the machine's winter and
+  summer offsets, not always the very one set. A page's own `timeZone` option for a named place is still not followed
+  (local time shown).
+- **Not converted, on purpose:** the package list's dates (`zpkg`, whole days in UTC, compared, not a time of day), mail's
+  "all headers", the kernel's boot line with the battery clock's digits as they are, `date +%s`.
+- **What the user sees change:** files Zenix wrote on FFS or FAT volumes with an older version (section 5; its exFAT
+  stamps carried their offset, 0, and stay right).
