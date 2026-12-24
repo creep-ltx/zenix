@@ -123,6 +123,9 @@ static void props(struct ox *c, struct xml *x, const char *el, struct ostyle *s)
         }
         if ((v = xa(x, "text-position")) != 0) { r->mask |= WM_SUPER | WM_SUB; r->c.flags = (u8)((r->c.flags & ~(WC_SUPER | WC_SUB)) | (!strncmp(v, "super", 5) || (v[0] >= '1' && v[0] <= '9') ? WC_SUPER : !strncmp(v, "sub", 3) || v[0] == '-' ? WC_SUB : 0)); }
         if ((v = xa(x, "text-transform")) != 0 && !is(v, "none")) wb_left(c->b, WL_CAPS);
+        if ((v = xa(x, "language")) != 0 && !c->content && !s->name[0] && s->para == 1) {     /* the default style's: the document's language */
+            if (!strncmp(v, "sv", 2)) strcpy(c->d->su.lang, "sv"); else if (!strncmp(v, "en", 2)) strcpy(c->d->su.lang, "en");
+        }
     } else if (is(el, "table-column-properties")) { s->colw = tw(xa(x, "column-width"), 1440); s->colw_set = 1; }
     else if (is(el, "table-cell-properties") && xa(x, "background-color")) wb_left(c->b, WL_BORDER);
 }

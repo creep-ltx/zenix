@@ -34,10 +34,12 @@ struct dx {
     int pb_only;                        /* the paragraph is a page break and nothing else */
     int ex_w, ex_h, anchored;           /* a drawing's size (twips) */
     char hdr[20], ftr[20];              /* the section's default header and footer (ids) */
+    char theme[2][32];                  /* the theme's fonts: for text, for headings */
+    int theme_at;
     int hf, hfpart, hfpara;             /* reading one: 0 the header, 3 the footer; the part (0-2) text goes to */
     int sect_seen;
 };
-enum { M_RELS, M_STYLES, M_NUM, M_DOC, M_HF };
+enum { M_RELS, M_STYLES, M_NUM, M_DOC, M_HF, M_THEME };
 static int is(const char *a, const char *b) { return !strcmp(a, b); }
 static int on(struct xml *x) { const char *v = xa(x, "val"); return !v || xa_yes(v, 1); }       /* <w:b/> and <w:b w:val="1"/> */
 static int twips(const char *s, int none) { return s ? xa_num(s, none) : none; }
@@ -58,9 +60,12 @@ static void rprop(struct dx *c, struct xml *x, const char *el, struct rp *r)
     else if (is(el, "sz") && v) { int s = xa_num(v, 0); if (s >= 2 && s <= 800) { r->mask |= WM_SIZE; r->c.size = (u16)s; } }
     else if (is(el, "color") && v) { r->mask |= WM_COL; r->c.col = wb_colour(v); }
     else if (is(el, "rFonts")) {
-        const char *f = xa(x, "ascii");
+        const char *f = xa(x, "ascii"), *th = xa(x, "asciiTheme");
         if (!f) f = xa(x, "hAnsi");
+        if (!f && th) f = c->theme[!strncmp(th, "major", 5)];   /* (the theme's font: nearly every file of Word's names its fonts so) */
         if (f && *f) { r->mask |= WM_FONT; snprintf(r->font, sizeof r->font, "%s", f); }
+    } else if (is(el, "lang") && v && c->mode == M_STYLES && c->cur == -2) {    /* the document's language: the spelling's */
+        if (!strncmp(v, "sv", 2)) strcpy(c->d->su.lang, "sv"); else if (!strncmp(v, "en", 2)) strcpy(c->d->su.lang, "en");
     } else if (is(el, "highlight") && v) {
         static const struct { const char *n; unsigned c; } H[] = { { "yellow", 0xFFFF00 }, { "green", 0x00FF00 }, { "cyan", 0x00FFFF }, { "magenta", 0xFF00FF }, { "blue", 0x0000FF },
             { "red", 0xFF0000 }, { "darkBlue", 0x000080 }, { "darkCyan", 0x008080 }, { "darkGreen", 0x008000 }, { "darkMagenta", 0x800080 }, { "darkRed", 0x800000 }, { "darkYellow", 0x808000 },
@@ -224,6 +229,12 @@ static void d_open(struct xml *x, const char *el)
         }
         return;
     }
+    if (c->mode == M_THEME) {
+        if (is(el, "minorFont")) c->theme_at = 1;
+        else if (is(el, "majorFont")) c->theme_at = 2;
+        else if (is(el, "latin") && c->theme_at) { const char *t = xa(x, "typeface"); if (t && *t && strlen(t) < 32) strcpy(c->theme[c->theme_at - 1], t); c->theme_at = 0; }
+        return;
+    }
     if (c->mode == M_NUM) {
         const char *v = xa(x, "val");
         if (is(el, "abstractNum") && c->nabs < NNUM) { c->curabs = c->nabs++; c->abs[c->curabs].id = xa_int(x, "abstractNumId", -1); memset(c->abs[c->curabs].fmt, 2, 4); c->curlvl = -1; }
@@ -349,7 +360,7 @@ static void d_open(struct xml *x, const char *el)
 static void d_close(struct xml *x, const char *el)
 {
     struct dx *c = x->u;
-    if (c->mode == M_RELS) return;
+    if (c->mode == M_RELS || c->mode == M_THEME) return;
     if (c->mode == M_NUM) { if (is(el, "num")) c->curnum = -1; else if (is(el, "abstractNum")) c->curabs = -1; return; }
     if (is(el, "rPr")) { c->in_rpr = 0; return; }
     if (is(el, "pPr")) { c->in_ppr = 0; c->in_tabs = 0; return; }
@@ -404,6 +415,10 @@ int docx_read(struct wbuild *b)
     strcpy(c->rdef.font, "Times New Roman");
     c->pdef.f.line = 100;
     r = member(c, &x, "word/_rels/document.xml.rels", M_RELS);
+    if (r && r != -ENOENT) goto out;
+    strcpy(c->theme[0], "Calibri");
+    strcpy(c->theme[1], "Calibri Light");
+    r = member(c, &x, "word/theme/theme1.xml", M_THEME);
     if (r && r != -ENOENT) goto out;
     r = member(c, &x, "word/numbering.xml", M_NUM);
     if (r && r != -ENOENT) goto out;
