@@ -263,6 +263,9 @@ int zp_index_parse(struct zp_index *ix, char *text, size_t len, const char **why
                 if (bit != H_SERIAL && zp_days(*v) < 0)
                     BAD("a date that is not a date");
                 have |= bit;
+            } else if (!strcmp(w[0], "keys")) {         /* (an older zpkg ignores it: growth) */
+                if (nw != 2 || ix->keys || num(w[1], &ix->keys) || !ix->keys || ix->keys > 16)
+                    BAD("a bad keys line");
             } else if (!strcmp(w[0], "system")) {
                 struct zp_system *s = &ix->sys;
                 if (nw != 8 || (have & H_SYSTEM) || num(w[1], &s->vnum) || !vstr_ok(w[2]) || num(w[4], &s->fsize) ||

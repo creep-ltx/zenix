@@ -1076,3 +1076,24 @@ Pool files signed by a key that is retired later must be signed again (their `.s
 
 **Cost:** one more Ed25519 check for every record, when a signature is checked (6.6: 6-9 s each on the stock A1200,
 an estimate). The sizes are in the as-built lines below.
+
+### As built (branch fixsys-key, 2026-12-24; on the PC only, with test keys)
+
+- **The code:** `crypto/zc/zc_keys.c` (`zc_keys_walk`, and `zc_keys_take`: zpkg's rule for a file it is given);
+  `user/zpkg.c` (the keys walked once a run when a signature is first checked; `CHANNEL/keys` fetched on an unknown
+  key or a larger `keys N`; `--keys FILE`; the file written to the boot partition before an update's `.sig`);
+  `user/zpkg/index.c` (`keys N`); `boot/zenixboot.c` 0.3b2 (`Zenix/zenix-keys` read into memory allocated with the
+  check's stack, walked on that stack; said on the screen). `zup` and the kernel are unchanged, byte for byte.
+- **Sizes (*measured*, test build):** `zpkg.zx` 126,900 -> 129,840 bytes (+2,940: 2,520 of code and text, the rest
+  relocations). zenixboot's code +810 bytes (47,592 -> 48,400 linked, before the buffer moved out of the file); its
+  key list buffer is allocated, not in the file. `zup.zx` 66,544 and `kernel.bin` 254,792: the same bytes.
+- **The stack in zenixboot** is *computed, not measured*: the walk adds about 430 bytes (128 of keys, 128 of the
+  list being made, a SHA-256 state) above the 2,412 of the check, inside the 6,144 with its 512-byte guard; the
+  guard is checked at run time as before. FS-UAE's figure is still to be read.
+- **On the PC:** `tools/zsign.py handover` and `keys`, `--passin`, the refusal of a key file others can read;
+  `tools/mkrepo.py keys`, the list's `keys N`, a snapshot takes the file along, `check` follows the hand-overs and
+  names what a retired key signed.
+- **Tests:** `tools/host/keyrot-test.sh` (`keyrot-host-test` in `tools/check.sh`): 115 checks, the machine built from
+  `zc_keys.c` and `zc_sig.c`; `tools/host/zpkg-test.sh` core (the `keys` line) and repo (mkrepo's side);
+  `tools/zpkg-emu-test.sh k` (zpkg itself in FS-UAE: written, **not run yet**). **Not tested at all yet:** zenixboot
+  reading the file, and zpkg writing it to the boot partition (a `sysupdate-test` across a hand-over).

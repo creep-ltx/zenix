@@ -479,6 +479,49 @@ fail:
     return rc < 0 ? rc : -EIO;
 }
 
+/* ---- the keys (DESIGN D21 amendment 1): the built-in ones, then the stored key list's hand-overs. Walked once a run,
+ * when a signature is first checked; a stored list that does not verify means the built-in keys (never no key) ---- */
+#define KEYS DB "/keys"
+static u8 keys[ZC_KEYS_MAX][32];
+static int nkeys;
+static u8 *keylist;                     /* the stored list as it verified (keylen bytes; 0: none) */
+static u32 keylen;
+static void trust_keys(void)
+{
+    if (nkeys) return;
+    memcpy(keys, zpkg_keys, sizeof zpkg_keys);
+    nkeys = ZPKG_NKEYS;
+    keylist = (u8 *)zslurp(KEYS, ZC_KEYS_FILEMAX, &keylen);
+    if (!keylist) keylen = 0;
+    if (keylen && zc_keys_walk(keylist, keylen, keys, &nkeys) < 0) {
+        say("~the stored key list (%s) is damaged: the built-in keys are used (zpkg -Sy fetches it again)", KEYS);
+        keylen = 0;
+    }
+}
+/* a key list given to zpkg (a server's, or --keys FILE): taken when it verifies from the built-in keys and continues
+ * the stored one. 0, or why not (nothing changed) */
+static const char *keys_take(const char *file)
+{
+    u8 k[ZC_KEYS_MAX][32];
+    int nk = ZPKG_NKEYS;
+    u32 n;
+    u8 *nw = (u8 *)zslurp(file, ZC_KEYS_FILEMAX, &n);
+    trust_keys();
+    memcpy(k, zpkg_keys, sizeof zpkg_keys);
+    int r = nw ? zc_keys_take(keylist, keylen, nw, n, k, &nk) : ZC_KEYS_EFORMAT;
+    if (r == 0 && write_atomic(KEYS, nw, n)) r = -EIO;
+    if (r) {
+        free(nw);
+        return r == ZC_KEYS_EOLD ? "it does not continue the key list stored here (the same one, an older one, or another)"
+             : r == ZC_KEYS_ESIG ? "not signed by the key that hands over" : r == -EIO ? "cannot store it" : "not a key list";
+    }
+    free(keylist);
+    keylist = nw; keylen = n; nkeys = nk;
+    memcpy(keys, k, sizeof k);
+    say("+a new key list: %u hand-over%s, %d key%s trusted now", n / ZC_KEYS_REC, n == ZC_KEYS_REC ? "" : "s", nk, nk == 1 ? "" : "s");
+    return 0;
+}
+
 /* ---- the list: -Sy (4.3, 5.1-5.3) ---- */
 static struct zp_index ix;
 static char *ixtext;
@@ -562,6 +605,20 @@ static int use_stored(void)                                 /* its expiry, at ev
     if (warn & ZP_W_UNCHECKED) say("~snapshot %s: its age and expiry are not checked", snapshot);
     return 0;
 }
+/* DIR/keys of a server (in SYNC): 0 taken, or 1 (said unless the server has none) */
+static int keys_fetch(const char *base, const char *dir)
+{
+    char url[512];
+    u8 d[32];
+    u32 size;
+    const char *why = "";
+    snprintf(url, sizeof url, "%s/%s/keys", base, dir);
+    if (fetch(url, "keys.tmp", ZC_KEYS_FILEMAX, 0, d, &size, &why) < 0) { sys_unlink("keys.tmp"); return 1; }
+    why = keys_take("keys.tmp");
+    sys_unlink("keys.tmp");
+    if (why) say("~%s: its key list is refused: %s", base, why);
+    return why != 0;
+}
 static int sync_list(void)
 {
     char url[512], dir[48];
@@ -599,8 +656,14 @@ static int sync_list(void)
             say("!%s: the list: %s", base, why); free(sig); sys_unlink("index.tmp"); continue;
         }
         /* the signature over the bytes fetched, before a line is parsed (5.1) */
-        int which = -1, rc = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_INDEX, digest, zpkg_keys, ZPKG_NKEYS, &which);
-        if (rc != ZC_SIG_OK) { say("!%s: the list's signature does not verify: refused", base); free(sig); sys_unlink("index.tmp"); continue; }
+        trust_keys();
+        int rc = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_INDEX, digest, keys, nkeys, 0);
+        if (rc == ZC_SIG_EKEY && keys_fetch(base, dir) == 0)    /* a key not known here: the server's key list, once */
+            rc = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_INDEX, digest, keys, nkeys, 0);
+        if (rc != ZC_SIG_OK) {
+            say("!%s: the list's signature %s: refused", base, rc == ZC_SIG_EKEY ? "is by a key this system does not trust" : "does not verify");
+            free(sig); sys_unlink("index.tmp"); continue;
+        }
         char *list = zslurp("index.tmp", ZP_INDEX_MAX, &n), *copy = list ? malloc(n + 1) : 0;
         sys_unlink("index.tmp");
         struct zp_index nx;
@@ -610,6 +673,15 @@ static int sync_list(void)
         if (zp_index_parse(&nx, copy, n, &why)) { say("!%s: the list is refused: %s", base, why); free(copy); free(list); free(sig); continue; }
         sys_for_root(&nx);
         if (nx.serial != serial) { say("!%s: the list's serial is not latest's", base); zp_index_free(&nx); free(copy); free(list); free(sig); continue; }
+        /* the list names a longer key list than the one here (a key added or retired): fetched now; the list must
+         * still verify with it (D21 amendment 1) */
+        if (nx.keys > keylen / ZC_KEYS_REC &&
+            (keys_fetch(base, dir) || nx.keys > keylen / ZC_KEYS_REC ||
+             zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_INDEX, digest, keys, nkeys, 0) != ZC_SIG_OK)) {
+            say("!%s: the list names key list %u: this server does not give it, or it retires the list's own key: refused", base, nx.keys);
+            zp_index_free(&nx); free(copy); free(list); free(sig);
+            continue;
+        }
         rc = zp_index_check(&nx, &tr, &warn, &why);
         if (rc) {
             if (rc == ZP_EEXPIRED) say("!%s: the package list expired on %u, and the clock says %u%s", base, nx.expires, zp_today(&tr),
@@ -859,7 +931,7 @@ static void say_running(const char *name)
  * Zenix/zenix-update.zup and its .sig (D15, D21 6.4). zpkg writes those two files there itself: the partition is
  * found (exactly one FFS partition of the RDB with a Zenix folder holding a kernel), the whole volume checked, the
  * .sig and then the bundle written as new files in the safe order, then read back from the disk and checked. */
-static const char B_ZUP[] = "zenix-update.zup", B_SIG[] = "zenix-update.zup.sig";
+static const char B_ZUP[] = "zenix-update.zup", B_SIG[] = "zenix-update.zup.sig", B_KEYS[] = "zenix-keys";
 static int dport = -1;
 struct dpart { int h; };
 static int dmsg(u32 type, u32 a0, u32 a1, u32 a2, u32 a3)
@@ -1178,7 +1250,9 @@ static int system_put(const char *file, int verified)
     int havesig = zp_boot_find(&v, B_SIG, &bf, &why) == 0;
     if (havesig) zp_boot_file_free(&bf);
     /* room for both files, and for zenixboot's own steps after them (zenix.new, the state file) */
-    u32 need = zp_boot_blocks(size) + (havesig ? 0 : zp_boot_blocks(ZC_SIG_SIZE)) + zp_boot_blocks(ksize) + 16;
+    trust_keys();
+    u32 need = zp_boot_blocks(size) + (havesig ? 0 : zp_boot_blocks(ZC_SIG_SIZE)) + zp_boot_blocks(ksize) + 16 +
+               (keylen ? zp_boot_blocks(keylen) : 0);
     if (v.nfree < need) {
         say("!%s: the boot partition has %u KB free, the update needs %u KB there: nothing written", bp.name, v.nfree / 2, need / 2);
         goto out;
@@ -1187,6 +1261,11 @@ static int system_put(const char *file, int verified)
     zp_u32 date[3];
     boot_date(date);
     say("writing Zenix %s (%u) to the boot partition (%s, Zenix/%s, %u KB)", b.vstr, b.vnum, bp.name, B_ZUP, (size + 1023) / 1024);
+    /* zenixboot's copy of the key list first (D21 amendment 1): the old file or the new one after a cut, each whole */
+    if (keylen && zp_boot_replace(&v, B_KEYS, keylen, mem_src, keylist, date, &why)) {
+        say("!%s: Zenix/%s: %s: nothing more written", bp.name, B_KEYS, why);
+        goto out;
+    }
     if (havesig) {                                          /* left by a cut between the two files: its one block again */
         int r = zp_boot_find(&v, B_SIG, &bf, &why);
         r = r ? r : bf.size == ZC_SIG_SIZE ? zp_boot_pwrite(&v, &bf, 0, sig, ZC_SIG_SIZE) : -EINVAL;
@@ -1605,9 +1684,14 @@ static int verify_file(const char *file, struct zf_bundle *b, char pname[25], in
     if (!sig || n != ZC_SIG_SIZE) { free(sig); say("!%s: no signature (%s, 80 bytes): refused", file, sigf); return -EPERM; }
     int r = read_head(file, b, pname, sys);
     if (r) { free(sig); say("!%s: not a bundle zpkg takes%s", file, r == -EPERM ? " (a system bundle with packages outside the base group)" : ""); return -EINVAL; }
-    r = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_BUNDLE, b->p + 64, zpkg_keys, ZPKG_NKEYS, 0);
+    trust_keys();
+    r = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_BUNDLE, b->p + 64, keys, nkeys, 0);
     free(sig);
-    if (r != ZC_SIG_OK) { say("!%s: the signature does not verify: refused", file); return -EPERM; }
+    if (r != ZC_SIG_OK) {
+        say(r == ZC_SIG_EKEY ? "!%s: signed by a key this system does not trust (a newer key list? zpkg -Sy, or zpkg --keys FILE): refused"
+                             : "!%s: the signature does not verify: refused", file);
+        return -EPERM;
+    }
     if (zp_channel_class(b->channel) != ZPKG_KEYCLASS) { say("!%s: its channel %s does not fit this build's key: refused", file, b->channel); return -EPERM; }
     return 0;
 }
@@ -1917,7 +2001,7 @@ static int cmd_query(char **names, int n, char what)
 static const char USAGE[] = "usage: zpkg -Sy | -Syu | -Syuu | -S NAME... | -Sw NAME... | -Ss WORD... | -Si NAME... | -Sl[n] | -Sc\n"
            "       zpkg -Q [NAME...] | -Qi NAME... | -Ql NAME... | -Qo PATH... | -Qu\n"
            "       zpkg -R[s][n] NAME... | -U FILE... | --back NAME\n"
-           "       zpkg --fetch DIR [--zfs] | --staged\n"
+           "       zpkg --fetch DIR [--zfs] | --staged | --keys FILE\n"
            "  options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL  --ram  --yes  --all  --color[=when]\n"
            "  (man zpkg)\n";
 static int usage(void)
@@ -1930,7 +2014,7 @@ int main(int argc, char **argv)
     zopt(argc, argv, USAGE);
     char *args[64];
     int na = 0, ignore = 0, ram = 0, yes = 0, cmode = 2;
-    const char *op = 0, *back = 0, *reset = 0, *fetchdir = 0;
+    const char *op = 0, *back = 0, *reset = 0, *fetchdir = 0, *keysfile = 0;
     int fetchz = 0, staged = 0;
     signal(SIGPIPE, SIG_IGN);
     sys_umask(022);                     /* not the caller's (sudo keeps it): the cache, lists and downloads are never
@@ -1942,6 +2026,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--back") && i + 1 < argc) back = argv[++i];
         else if (!strcmp(argv[i], "--reset-serial") && i + 1 < argc) reset = argv[++i];
         else if (!strcmp(argv[i], "--fetch") && i + 1 < argc) fetchdir = argv[++i];
+        else if (!strcmp(argv[i], "--keys") && i + 1 < argc) keysfile = argv[++i];
         else if (!strcmp(argv[i], "--zfs")) fetchz = 1;
         else if (!strcmp(argv[i], "--staged")) staged = 1;
         else if (!strcmp(argv[i], "--ignore-expiry")) ignore = 1;
@@ -1959,7 +2044,7 @@ int main(int argc, char **argv)
         zcolor(ZC_ERROR, c_err); zcolor(ZC_WARNING, c_warn); zcolor(ZC_OK, c_ok);
         if (zcolor(ZC_NAME, c_nm)) nm_off = "\033[m";
     }
-    if (!op && !back && !reset && !fetchdir && !staged) return usage();
+    if (!op && !back && !reset && !fetchdir && !staged && !keysfile) return usage();
     char kind = op ? op[0] : 0;
     int y = 0, u = 0, w = 0, s = 0, inf = 0, c = 0, l = 0, o = 0, nn = 0, qu = 0;
     for (const char *p = op ? op + 1 : ""; *p; p++)
@@ -1987,7 +2072,7 @@ int main(int argc, char **argv)
     struct ustat st;
     if (staged && sys_stat(STAGE, &st) < 0) return 0;  /* (init asks at every start: nothing staged, nothing to do) */
     if (sys_stat(DB, &st) < 0) { say("!no package database here (%s): zpkg changes nothing", DB); return 1; }  /* (init asks at every start: nothing staged, nothing to do) */
-    int changing = staged || back || reset || fetchdir || kind == 'R' || kind == 'U' || (kind == 'S' && !s && !inf && !l);
+    int changing = staged || back || reset || fetchdir || keysfile || kind == 'R' || kind == 'U' || (kind == 'S' && !s && !inf && !l);
     if (changing && sys_getuid() != 0) { say("!only root changes packages (try sudo)"); return 1; }
     if (changing) {
         u32 m[4];
@@ -2006,6 +2091,9 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, SYNC "/%s.index", reset);
         if (!zf_name_ok(reset) && strncmp(reset, "snapshot-", 9)) { say("!%s: not a channel", reset); rc = 2; }
         else { sys_unlink(p); say("THE STORED LIST OF %s IS GONE: the next zpkg -Sy takes any list signed for it, also an older one", reset); }
+    } else if (keysfile) {
+        const char *why = keys_take(keysfile);
+        if (why) { say("!%s: %s: refused", keysfile, why); rc = 1; }
     } else if (staged) rc = cmd_staged();
     else if (fetchdir) rc = cmd_fetch(fetchdir, fetchz);
     else if (back) rc = cmd_back(back, yes, ram);

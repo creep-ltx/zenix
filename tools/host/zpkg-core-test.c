@@ -273,6 +273,17 @@ static void t_trust(void)
               "snapshot names: no path, no leading mark, no .part");
         CHECK(parse(buf, &ix, &why) == 0 && !strcmp(ix.snapshot, "A0._-zzzzzzzzzzzzzzzzzzzzzzzzzzz"),
               "a 32-character snapshot name");
+        /* DESIGN D21 amendment 1: "keys N", the records of the channel's key list */
+        CHECK(ix.keys == 0, "a list without a keys line names no key list");
+        static const char *badkeys[] = { "keys\n", "keys 0\n", "keys 17\n", "keys x\n", "keys 1 2\n", "keys 1\nkeys 1\n" };
+        for (size_t k = 0; k < sizeof badkeys / sizeof *badkeys; k++) {
+            snprintf(buf, sizeof buf, "zpkgindex 1\nchannel stable\n%sserial 2026110301\ndate 20261103\n"
+                     "expires 20270102\nsystem 2026110301 0.3b7 zenix-2026110301.zup 412160 " SHA " min 0\n", badkeys[k]);
+            CHECK(parse(buf, &ix, &why) != 0, "a bad keys line is refused");
+        }
+        snprintf(buf, sizeof buf, "zpkgindex 1\nchannel stable\nserial 2026110301\ndate 20261103\nexpires 20270102\n"
+                 "keys 16\nsystem 2026110301 0.3b7 zenix-2026110301.zup 412160 " SHA " min 0\n");
+        CHECK(parse(buf, &ix, &why) == 0 && ix.keys == 16, "keys 16 is read");
         zp_index_free(&ix);
     }
     /* a serial above its date, a serial below a version it names */

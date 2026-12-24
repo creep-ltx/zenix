@@ -346,6 +346,49 @@ def part_repo(out, core):
         rc, msg = check(sw, "--today", "20261101")
         ok("check finds %s" % what, rc != 0 and want in msg, msg)
     shutil.rmtree(sw, ignore_errors=True)
+    # the key list (DESIGN D21 amendment 1), on a copy: a second release key handed over to, then the first retired
+    kr = os.path.join(out, "keyrot")
+    shutil.rmtree(kr, ignore_errors=True)
+    shutil.copytree(rel, kr)
+    rkey2, rpub2, kl = os.path.join(out, "release2.key"), os.path.join(out, "release2.pub"), os.path.join(out, "keys.list")
+    if os.path.exists(kl):
+        os.unlink(kl)
+    if not os.path.exists(rkey2):
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519", "-out", rkey2], check=True, stderr=subprocess.PIPE)
+        os.chmod(rkey2, 0o600)
+        subprocess.run(["openssl", "pkey", "-in", rkey2, "-pubout", "-out", rpub2], check=True)
+    rc, msg = mr("resign", kr, "stable", "--date", "20261102", key=rkey2)
+    rc2, msg2 = check(kr, "--today", "20261102")
+    ok("keys: a list signed by a second key nobody handed over to is found by check", rc == 0 and rc2 != 0 and "stable/index" in msg2, msg + msg2)
+    rc, msg = py("zsign.py", "handover", "--key", rkey, kl, rpub, rpub2, env=env)
+    rc2, msg2 = py("mkrepo.py", "keys", kr, "stable", kl, env=env)
+    ok("keys: zsign.py handover, mkrepo.py keys publishes it as stable/keys", rc == 0 and rc2 == 0 and
+       open(os.path.join(kr, "stable", "keys"), "rb").read() == open(kl, "rb").read(), msg + msg2)
+    rc, msg = py("mkrepo.py", "keys", kr, "stable", kl, env=env)
+    ok("keys: the same key list again is refused (a published one only grows)", rc != 0 and "only grows" in msg, msg)
+    rc, msg = check(kr, "--today", "20261102")
+    ok("keys: check says the list does not name the key list yet", rc != 0 and "names key list 0" in msg, msg)
+    rc, msg = mr("resign", kr, "stable", "--date", "20261103", key=rkey2)
+    kix = index(kr, "stable") if rc == 0 else {}
+    rc2, msg2 = check(kr, "--today", "20261103")
+    ok("keys: resign with the second key: the list says keys 1, and check follows the hand-over from the first key",
+       rc == 0 and kix.get("keys") == 1 and rc2 == 0, msg + msg2)
+    rc2, out2 = run(core, "index", os.path.join(kr, "stable", "index-%d" % kix.get("serial", 0)))
+    ok("keys: the C parser reads that list", rc2 == 0 and out2.startswith("ok stable"), out2)
+    rc, msg = mr("snapshot", kr, "stable", "2026.12", key=rkey2)
+    ok("keys: a snapshot takes the key list along", rc == 0 and
+       open(os.path.join(kr, "snapshots", "2026.12", "keys"), "rb").read() == open(kl, "rb").read(), msg)
+    rc, msg = py("zsign.py", "handover", "--key", rkey, kl, rpub2, env=env)
+    rc2, msg2 = py("mkrepo.py", "keys", kr, "stable", kl, env=env)
+    rc3, msg3 = mr("resign", kr, "stable", "--date", "20261104", key=rkey2)
+    rc4, msg4 = check(kr, "--today", "20261104")
+    ok("keys: the first key retired: check names the pool files it signed (to be signed again)",
+       rc == 0 and rc2 == 0 and rc3 == 0 and index(kr, "stable").get("keys") == 2 and rc4 != 0 and
+       "pool/" in msg4 and "signature" in msg4 and "stable/index" not in msg4, msg + msg2 + msg3 + msg4)
+    rc, msg = mr("resign", kr, "stable", "--date", "20261105", key=rkey)
+    rc2, msg2 = check(kr, "--today", "20261105")
+    ok("keys: a list signed by the retired key is found by check", rc == 0 and rc2 != 0 and "stable/index" in msg2, msg + msg2)
+    shutil.rmtree(kr, ignore_errors=True)
     rc, msg = check(rel, "--today", "20270601")
     ok("check: expired channel lists are named; a snapshot's expiry is not checked",
        rc != 0 and "testing: expired" in msg and "stable: expired" in msg and "snapshots/2026.11: expired" not in msg, msg)

@@ -101,6 +101,7 @@ STOCK[update-test:powercut]="the cut: the emulator killed some seconds of the PC
 STOCK[update-test:zfscut]="the same cut on a ZenixFS root"
 STOCK[zpkg-emu-test:e]="downloads from a server on the PC: in warp mode zpkg's time-outs (emulated seconds) end before the PC's server answers"
 STOCK[zpkg-emu-test:s]="the same over SLIP"
+STOCK[zpkg-emu-test:k]="the same (the key list, not in the default run)"
 STOCK[sysupdate-test:z]="the same downloads (zpkg -Syu over the A2065)"
 STOCK[sysupdate-test:b]="the same downloads; D76 fetches the next list right after a cold start's boot-partition write (a connect timed out in warp mode, 2026-12-15)"
 STOCK[eth-test:e]="UDP echo and DNS from servers on the PC over the A2065: the Amiga's time-outs run in emulated seconds"

@@ -27,8 +27,8 @@ typedef unsigned char u8;
 #include "zpkgkeys.h"                   /* the build's trusted public keys (tools/zsign.py cheader, D21 6.3): the TEST
                                            key in a test build, tools/keys/zenix-release-*.pub with RELEASE=1 */
 
-#define ZB_VERSION "0.3b1"
-#define ZB_DATE "28.10.2026"
+#define ZB_VERSION "0.3b2"
+#define ZB_DATE "24.12.2026"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: zenixboot " ZB_VERSION " (" ZB_DATE ")";
 
 /* the same numbers as boot/handoff.S */
@@ -456,11 +456,19 @@ static const char *bundle_check(const u8 *p, u32 len, int full)
 static int unsigned_ok;                 /* UNSIGNED_OK given to a test build: a missing .sig is accepted */
 static int sig_reused;                  /* sig_check found the trial's verified digest (sigdigest): nothing checked */
 static const char NOMEM[] = "not enough memory for it";
-struct sigrun { const u8 *sig; int which; };
+/* the key list (DESIGN D21 amendment 1): Zenix/zenix-keys, the signed hand-overs from the built-in keys to the ones
+ * of today; zpkg writes it with an update. Walked on the check's stack before the signature; a file that does not
+ * verify means the built-in keys */
+#define KLIST_MAX (ZC_KEYS_FILEMAX + 1) /* one byte more: a longer file is seen, and refused by its size */
+struct sigrun { const u8 *sig, *klist; long klen; int which; int krc; };
 static long sig_run(void *a)
 {
+    u8 keys[ZC_KEYS_MAX][32];
     struct sigrun *r = a;
-    return zc_sig_verify(r->sig, ZC_SIG_SIZE, ZC_SIG_LABEL_BUNDLE, bdig, zpkg_keys, ZPKG_NKEYS, &r->which);
+    int nk = ZPKG_NKEYS;
+    memcpy(keys, zpkg_keys, sizeof zpkg_keys);
+    r->krc = r->klen > 0 ? zc_keys_walk(r->klist, (u32)r->klen, keys, &nk) : 0;
+    return zc_sig_verify(r->sig, ZC_SIG_SIZE, ZC_SIG_LABEL_BUNDLE, bdig, keys, nk, &r->which);
 }
 /* after bundle_check. 0 (verified, or verified at the trial's first start: sigdigest), NOMEM, or a reason */
 static const char *sig_check(int trial)
@@ -490,18 +498,23 @@ static const char *sig_check(int trial)
     n = Read(fh, sig, sizeof sig);
     Close(fh);
     if (n != ZC_SIG_SIZE) return "its signature (Zenix/zenix-update.zup.sig) is not 80 bytes";
-    u8 *stk = AllocMem(SIG_STACK, 0);
+    u8 *stk = AllocMem(SIG_STACK + KLIST_MAX, 0), *klist = stk + SIG_STACK;     /* the stack, and above it the key list */
     if (!stk) return NOMEM;
+    long klen = 0;
+    if ((fh = Open("zenix-keys", MODE_OLDFILE))) { klen = Read(fh, klist, KLIST_MAX); Close(fh); }
     memset(stk, 0xA5, SIG_STACK);       /* the guard: its lowest SIG_GUARD bytes must stay untouched */
     long t0[3], t1[3];
     say("zenixboot: update: checking its signature\n", 0, 0, 0);
     DateStamp(t0);
-    struct sigrun r = { sig, -1 };
+    struct sigrun r = { sig, klist, klen, -1, 0 };
     long rc = zb_onstack(sig_run, &r, stk, SIG_STACK);
     DateStamp(t1);
+    if (klen > 0)
+        say(r.krc < 0 ? "zenixboot: update: the key list (Zenix/zenix-keys) is refused: the built-in keys are used\n"
+                      : "zenixboot: update: the key list: %ld hand-overs applied\n", r.krc, 0, 0);
     u32 low = 16;                       /* (StackSwap puts a mark of its own at the stack's lowest bytes) */
     while (low < SIG_STACK && stk[low] == 0xA5) low++;
-    FreeMem(stk, SIG_STACK);
+    FreeMem(stk, SIG_STACK + KLIST_MAX);
     say("zenixboot: update: the check used %ld of its %ld bytes of stack\n", (long)(SIG_STACK - low), SIG_STACK, 0);
     if (low < SIG_GUARD) return "its check overran its stack (zenixboot's SIG_STACK is too small): not trusted";
     char *p = put_s(why, KEY_RELEASE ? "release key " : "test key ");
