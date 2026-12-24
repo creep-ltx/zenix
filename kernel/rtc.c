@@ -101,7 +101,7 @@ KCOLD void rtc_check(void)
     rtc_kind = 0;
     rtc_ok = 0;
     u16 sv = irq_save();
-    if (!(wclock.trust & CLOCK_NET))    /* (not a time set since: by hand or from the network) */
+    if ((wclock.trust & (CLOCK_RTC | CLOCK_NET)) == CLOCK_RTC)     /* (not a time set since, by hand or the network) */
         wclock.base = 0;
     wclock.trust &= (u8)~CLOCK_RTC;
     irq_restore(sv);
