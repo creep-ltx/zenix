@@ -374,7 +374,7 @@ after:
 static int node_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, zu32 start, const char *name,
                    struct zh_info *inf, char *msg, zu32 cap)
 {
-    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, start, 1, hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, start, 1, hlen, rd, 0, 0, 0 };
     if (cap)
         msg[0] = 0;
     if (start > len)
@@ -397,7 +397,7 @@ int zh_check_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
 {
     if (hlen > len)
         hlen = len;
-    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, 0, 0, hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, 0, 0, hlen, rd, 0, 0, 0 };
     if (cap)
         msg[0] = 0;
     int e = walk(&w, inf);
@@ -446,7 +446,7 @@ static int load(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
         zput32(work[i].p, work[i].size);
         zput32(work[i].p + 4, i + 1 < n ? (work[i + 1].addr + 4) >> 2 : 0);
     }
-    struct walk w = { f, len, 0, "", { 0, 0, 0 }, inf, work, tab, inf->start, node, hlen > len ? len : hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, "", { 0, 0, 0 }, inf, work, tab, inf->start, node, hlen > len ? len : hlen, rd, 0, 0, 0 };
     int e = walk(&w, 0);
     if (e) {
         for (i = 0; i < n; i++)
