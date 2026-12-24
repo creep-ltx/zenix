@@ -269,6 +269,16 @@ void desk_theme(void)
     wp = np;
     if (again)
         pic_start();
+    /* (the pictures already made of this theme at this size, their source given back below: kept. A publish leaves
+     * its source, so a changed theme never comes here; the session's start does, by the theme's own event) */
+    static char made[24];
+    static int made_w, made_h;
+    if (wall_gone && !zt_wall_px[0] && !zt_wall_px[1] && (zt_th.wallkind == 2 || zt_th.wallart[0]) &&
+        !strcmp(made, zt_th.name) && made_w == dpy_w && made_h == dpy_h)
+        return;
+    strcpy(made, zt_th.name);
+    made_w = dpy_w;
+    made_h = dpy_h;
     wall_free();
     if (zt_th.wallkind == 1) {
         int H = dpy_h > 1 ? dpy_h : 2;
