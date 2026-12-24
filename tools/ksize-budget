@@ -252,7 +252,7 @@ start     4850   8200
 # floppy). The process table is 104 bytes a slot smaller (64 slots: 6.7 KB less memory in use from the boot on).
 main       6300   1700
 serial    6500   6510
-mem       4900    248
+mem       5100    252
 ide       5050    560
 emmc      5350    640
 floppy    4500    160
@@ -261,15 +261,15 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc     18200    500
+proc     18750    500
 syscall   8050      0
 vfs      12100   1600
-tty       6000    100
+tty       6100    100
 gfx      10000   2450
-term     15550    460
+term     15750    460
 confont   3100     32
 kbd       4300    450
-ipc       5000   2350
+ipc       5050   2350
 svc       5600   1420
 seg       1400    420
 event      800      0
@@ -287,5 +287,5 @@ dbg       1250     24
 dbgmod    3700     20
 mmu      25850    360
 embed    51600      0
-TOTAL   256900
+TOTAL   258250
 ROOM       800

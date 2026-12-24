@@ -763,6 +763,8 @@ static long open_device(const char *path, int flags)
         type = FT_TTY;
         if (current->uid != 0 && con != tty_of(current))
             return -EACCES;                  /* another console: root only */
+        if (!con_ready(con))
+            return -ENOMEM;                  /* audit 2026-12-24 K-14: a console never used, and no memory for it */
     }
     struct file *f = file_new(type);
     if (!f) {

@@ -153,13 +153,20 @@ static void set_grid(struct term *t, u8 *g)     /* the grids of trows rows in bl
     t->rx = (u16 *)(g + 3 * t->n);
 }
 
-static struct term *get(int w)
+/* Console w's record and grids, made at its first use (about 13 KB). With memory full (audit 2026-12-24 K-14: this was
+ * a panic, so any program that took the memory and a press of Amiga+Fn stopped the machine): 0, and the callers that
+ * can refuse do (con_ready: the switch, the open of /dev/ttyN). get() itself never fails: the few paths left write to
+ * console 1 instead, whose record the boot made (a panic only there, when the machine has no memory at boot). */
+static struct term *make(int w)
 {
     if (!wsp[w]) {
         struct term *t = kmalloc(sizeof *t);
         u8 *g = kmalloc(grid_bytes(trows, COLS));
-        if (!t || !g)
-            panic("term: out of memory");
+        if (!t || !g) {
+            kfree(t);
+            kfree(g);
+            return 0;
+        }
         memset(t, 0, sizeof *t);
         set_grid(t, g);
         t->con = (u8)w;
@@ -167,6 +174,29 @@ static struct term *get(int w)
         wsp[w] = t;
     }
     return wsp[w];
+}
+
+static struct term *get(int w)
+{
+    struct term *t = make(w);
+    if (!t && !(t = wsp[1]))
+        panic("term: out of memory");
+    return t;
+}
+
+/* console w can be used: its record and its tty exist or could be made now (0: no memory, said once a console) */
+int con_ready(int w)
+{
+    static u16 told;
+    if (w < 1 || w > NCONS)
+        return 0;
+    if (make(w) && tty_ready(w))
+        return 1;
+    if (!(told & (1u << w))) {
+        told |= (u16)(1u << w);
+        kprintf("console %d: no memory for it (%u bytes): not opened\n", w, grid_bytes(trows, COLS) + (u32)sizeof(struct term));
+    }
+    return 0;
 }
 
 /* the colour of an erased cell: the default foreground on the current background */
@@ -1400,6 +1430,10 @@ void con_switch(int w)
 {
     if (w < 1 || w > NCONS)
         return;
+    if (!con_ready(w)) {                /* K-14: memory is full: the console shown stays, the bell says no */
+        beep(880, 80);
+        return;
+    }
     if (!con_in_use(w))
         init_ask(w);
     if (w == con_cur)

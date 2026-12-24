@@ -68,11 +68,21 @@ static struct tty *get(int i)
         i = 1;
     if (!tt[i]) {
         tt[i] = kmalloc(sizeof *tt[i]);
-        if (!tt[i])
-            panic("tty: out of memory");
+        if (!tt[i]) {                   /* audit 2026-12-24 K-14: no panic: the callers that can refuse asked
+                                         * tty_ready first; the rest act on console 1's (made at the boot) */
+            if (!tt[1])
+                panic("tty: out of memory");
+            return tt[1];
+        }
         memset(tt[i], 0, sizeof *tt[i]);
     }
     return tt[i];
+}
+
+/* console i's tty exists or could be made now (con_ready, term.c) */
+int tty_ready(int i)
+{
+    return i >= 1 && i <= NCONS && get(i) == tt[i] && tt[i];
 }
 
 void tty_init(void) { }

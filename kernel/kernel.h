@@ -229,6 +229,8 @@ int term_regrid(int rows, int cols);    /* D28 22, D65: every console's grids fo
                                          * (trows, tcols changed): the text moved into them, the old ones freed */
 void tty_winch_consoles(void);          /* SIGWINCH to each console's foreground (its size changed) */
 void term_redraw(void);                 /* the console shown, drawn again from its grid (a new depth) */
+int con_ready(int w);                   /* console w's record and tty exist or could be made (0: no memory: K-14) */
+int tty_ready(int i);
 /* DESIGN D20: a console's loaded 8-bit font (256 glyphs of 8 x 8, PSF1) and the console rules */
 struct gfont;
 struct gfont *gfx_font_new(const u8 *glyphs);   /* 2,048 bytes copied (and the table for planes) -> 0 no memory */
