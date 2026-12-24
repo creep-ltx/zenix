@@ -748,3 +748,114 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
+
+## 17. Write: the design where 6.4 leaves things open (2026-12-24, branch office-write; *proposed*, section 18 says what was built)
+
+Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4 say holds; this section fixes the rest.
+
+### 17.1 The text store (`display/office/wdoc.c`, `wdoc.h`)
+
+- **A document is a list of paragraphs** (an array of pointers: a paragraph put in or taken out moves 4 bytes for each
+  one after it; 100 pages are about 1,500). **A paragraph is its UTF-8 text in one piece of memory with some spare room**
+  (not a gap buffer each, as 5.3 had it: a paragraph is seldom over 1 KB, and moving that for a key costs less than the
+  gap's bookkeeping), **a run table** (where a character style begins: 4 bytes a run) and two numbers: its named
+  style and its format. A paragraph holds at most 65,535 bytes; a longer one of a file is cut in two, and said.
+- **Character styles and paragraph formats are kept once each in two tables of the document** and named by their
+  number, as Sheet's cell styles: a character style is font, size (half points), bold, italic, underline, strike, raised,
+  lowered, colour and marker colour (12 bytes); a paragraph format is alignment, indents, space before and after, line
+  spacing, list kind and level, tab stops (8), "keep with the next", "a new page before" (32 bytes). The tables only grow
+  while a document is open and are written anew when it is saved.
+- **Named styles** (Body, Title, Heading 1-3, List, and a document's own; 64 at most) are a name, a character style, a
+  paragraph format and the style that follows after Return. A paragraph carries its style's number as a label and its own format:
+  applying a style sets both; changing a style changes every paragraph and run that still has the style's own looks.
+  Files of other programs get the style and only what differs from it.
+- **Inside the text:** a tab is U+0009, a line break inside a paragraph U+000B, a picture U+FFFC whose run names the
+  picture's number in the document's list of objects (the file's own bytes, PNG or JPEG, kept as they came, and a size
+  on paper). A page break is the paragraph format's "a new page before". A table is paragraphs that carry a table's number, a row
+  and a column (17.6).
+- **One way to change a document:** `wd_replace(from, to, piece)` puts a piece (some text with its runs, or several
+  paragraphs) in place of a stretch and gives back what was there. A paragraph's looks belong to its beginning: joining two
+  keeps the first one's, as LibreOffice does. Typing, deleting, pasting, bold on a stretch and replace-all are all this
+  one call; a paragraph's format and the document's setup (paper, styles, header) have a second and third step kind.
+- **Undo is a list of such steps**, each holding what was there before (zenith-edit's way), letters typed in a row one
+  step; undoing a step makes the step that redoes it. Without limit but memory: when an allocation fails the oldest steps go first.
+- **Memory:** the text, 4 bytes a run, 44 bytes and three pieces of memory a paragraph, 16 bytes a laid-out line. A
+  100-page document (50,000 words, 300 KB of text, 1,500 paragraphs, 4,500 lines) is about 300 + 12 + 100 + 72 = under 500 KB.
+
+### 17.2 Fonts and measuring (`wlay.c`)
+
+- **Everything is measured in the font's own numbers**, never in pixels: an advance is the font's units times the size,
+  kept in 1/1000 point; heights and paper sizes are in twips (1/20 point, Word's unit). So a line breaks at the same
+  place on a card at any zoom, on the chipset, and in the PDF.
+- **Write reads each font's widths once** (the characters the display server's fonts have: Latin, Greek, Cyrillic,
+  punctuation, about 3.5 KB a face) with the TrueType reader, then gives the file back. No kerning (the reader has none).
+- **The faces:** sans (Go; bold is Go Medium), mono (Go Mono), and serif when a font named for it is installed
+  (Liberation Serif, 4.6: the package is still a question); italic is the upright face slanted, as the kit's. A file's font names are kept; "Times New
+  Roman" and its like are shown in the serif, "Courier" in the mono, the rest in the sans. Without Liberation a Word
+  file's lines break at other words than in Word: said in the manual page.
+- **On the screen** the display server draws the text from its own font table, at the size in lines nearest to the
+  zoom; Write places each word where the layout has it, so the rounding of a pixel font never adds up along a line.
+  A client may hold 12 table fonts and the kit has 7: Write keeps the last-used few and gives back the one unused longest, as zenith-web.
+
+### 17.3 Lines and pages
+
+- **Lines** are broken first-fit (as Word and LibreOffice): at spaces and after hyphens; a word longer than the line is cut at a character;
+  spaces at a line's end hang outside the measure; a tab goes to the paragraph's next stop, else to the next half inch.
+  Justified lines spread their spare room over the spaces, but not on a paragraph's last line. A line is as high as its
+  tallest run (the font's ascent, descent and gap) times the line spacing.
+- **A paragraph keeps its lines** (16 bytes each: where it begins and ends, its width, height, ascent, spaces). What is
+  inside a line (each word's place) is worked out again when the line is drawn, clicked or printed, by one walker.
+- **Pages:** paragraphs are put down the page; a paragraph that does not fit goes on line by line on the next, but
+  never leaves one line alone at a page's end or beginning when it has more (widows and orphans, as Word's default), and a
+  heading stays with the paragraph after it. Headers and footers are one line each of three parts (left, middle,
+  right; `&P` the page, `&N` the pages, `&D` the date), which is what Word's and LibreOffice's default header is made
+  of (two tab stops).
+- **What is laid out when:** a paragraph's lines are made when something first needs them; the page of each paragraph is
+  known for a beginning of the document that grows: at once up to the page shown, the rest in slices of 20 ms while the
+  program waits, the page count in the status line when it is done. A key re-breaks its one paragraph; when the lines
+  are as high as before, nothing after it is touched and only the lines that differ are drawn; when the paragraph grew or shrank, the pages
+  after it are found again up to the view at once and the rest while waiting.
+
+### 17.4 Drawing
+
+The page view is a `zt_docview` (5.5): the paper in the theme's field colour with a rim, text in the document's colours made readable on it (as
+Sheet's cells), the cursor a bar, what is chosen on the theme's selection colour. Zoom: the paper's width fitted to the
+window, the text's width fitted (the usual on a 640-pixel screen: an 11-point body is then 8 lines high), or 100-200 %.
+On the chipset the pixel is taller than wide: the two directions have their own scale and the fonts are the server's
+1-bit ones in pens. Pictures are scaled by Write to the zoom and given to the server once.
+
+### 17.5 Files
+
+- **`FORM ZWRT`** (17.7), saved whole to a new file that replaces the old.
+- **Plain text and Markdown** in the program (headings, lists, bold, italic, code as mono; a paragraph a line of plain text).
+- **`.docx` and `.odt`** by a part, `/usr/lib/zenith-office/wfiles`, on Sheet's zip and XML code (`zdoc.c`), loaded for a file and
+  given back. Kept both ways: paragraphs, named styles, fonts' names, sizes, the looks of 17.1, lists, tabs, page breaks, paper and
+  margins, the header's and footer's text and page numbers, pictures in line, simple tables. Left out, counted and said at opening and
+  before the file is written over (Sheet's question): footnotes, comments, tracked changes (the final text is kept), text boxes and
+  shapes, columns, sections with other paper, fields other than page numbers, pictures beside text (put in line), merged cells.
+- **PDF** by a part of its own, `/usr/lib/zenith-office/wpdf` (the writer `pdfw.c` and Write's pages), because Sheet's PDF part
+  carries Sheet's code.
+
+### 17.6 Tables, spelling, the clipboard
+
+- **A table** is a list of column widths in the document and paragraphs that name it, their row and their column; a row is as
+  high as its tallest cell and is not broken across pages; cells have thin lines around them. The cursor walks through cells as
+  through paragraphs; Tab goes to the next cell.
+- **Spelling** is the part `/usr/lib/zenith-office/spell` (4.5): a `.dic` and `.aff` from `/usr/share/hunspell/` read into one table (the words
+  sorted, front-coded in blocks, each with its flags; the affix rules), a word checked by stripping affixes; suggestions
+  from the REP table and one-edit variants; a user's word list in `~/.config/zenith-write/words`; the language a setting of the document.
+  Only the lines in view are checked, a paragraph's result kept until it changes.
+- **The clipboard** is 5.6: plain text for everybody, and the piece as `FORM ZWRT` in `~/.cache/zenith-office/clip-write` with the clipboard's serial.
+
+### 17.7 `FORM ZWRT` version 1
+
+Big-endian. `HEAD`: u16 version 1, u16 flags, u32 paragraphs, 4 char the language ("sv", "en"). `PAGE`: u32 paper width, height, the four margins
+(left, right, top, bottom), header and footer distance, all twips; u8 landscape, u8 the first page's number shown (0: none on page 1). `FONT`: the
+fonts' names, each u8 length and bytes. `CSTY`: 12 bytes a character style: u8 font, u8 flags (1 bold, 2 italic, 4 underline, 8 strike, 16 raised, 32
+lowered, 64 an object), u16 size in half points, u32 colour (0 the theme's text, else 0x01RRGGBB; an object: its number), u32 marker colour. `PFMT`: 32 bytes a paragraph format: u8 alignment
+(0 left, 1 middle, 2 right, 3 both), u8 list (0, 1 bullets, 2 numbers), u8 level, u8 flags (1 keep with the next, 2 a new page before), s16 left, right and
+first-line indent, u16 space before and after, u16 line spacing in percent, u8 tab stops, u8 0, 8 u16 stops (the top two bits: 0 left, 1 middle, 2 right, 3 decimal),
+all twips. `STYL`: each named style: u8 length and name, u16 character style, u16 paragraph format, u8 next, u8 kind (0 the document's own, 1 Body, 2 Title, 3-5 Heading 1-3, 6 List).
+`HDFT`: six texts, each u16 length and bytes: the header's left, middle, right, the footer's. `OBJS`, one an object: u8 kind (1 a picture), u8 0, u16 width and height on paper (twips), u32 length and the file's bytes.
+`TABL`, one a table: u16 its number, u16 columns, then their widths in twips. `TEXT` (may come several times; each holds whole paragraphs): for each paragraph u16 style, u16
+format, u16 table (0: none), u8 row, u8 column, u16 bytes of text, u16 runs, the runs (u16 where, u16 character style), the text. `VIEW`: u32 the cursor's paragraph and byte, u16 zoom.
