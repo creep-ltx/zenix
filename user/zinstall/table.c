@@ -477,8 +477,15 @@ static int mbr_gap(const struct tdisk *d, t_u32 *st, t_u32 *num, int *slot)
             if (p->start <= at && at - p->start < p->sectors) jump = p->start + p->sectors;
             else if (p->start > at && p->start < next) next = p->start;
         }
-        if (jump) { at = jump; if (at % 2048) { if (at > 0xFFFFFFFFu - 2048) break; at += 2048 - at % 2048; }   /* (no wrap to 0 at 2 TiB: userland-33) */
-                    if (at >= d->sectors) break; continue; }
+        if (jump) {
+            at = jump;
+            if (at % 2048) {                            /* (no wrap to 0 at 2 TiB: userland-33) */
+                if (at > 0xFFFFFFFFu - 2048) break;
+                at += 2048 - at % 2048;
+            }
+            if (at >= d->sectors) break;
+            continue;
+        }
         t_u32 n = next - at;
         if (n > best) { best = n; best_st = at; }
         if (next >= d->sectors) break;
