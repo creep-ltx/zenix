@@ -1,0 +1,131 @@
+ZENITH-BASE(1)		Zenix manual
+
+NAME
+    zenith-base - Zenith's database
+
+SYNOPSIS
+    zenith-base [-v] [-at X Y] [-size W H] [FILE [CSV-OR-SHEET]]
+    zenith-base -K
+
+DESCRIPTION
+    A database for a home (the package zenith-base): addresses, a record
+    collection, an inventory, a logbook; in a window on Zenith and on the
+    classic desktop. FILE is a database (.zbase); without one the
+    database used last is opened, or a new one is offered: from a
+    template (addresses, a collection, an inventory) or empty. A second
+    file, CSV or a sheet (.zsheet, .xlsx, .ods), is read into a new
+    table of FILE.
+
+    A database is always saved: a record is on the disk when its field
+    is left, and there is no Save. A power cut never breaks the file
+    (NOTES). Undo (Ctrl+Z) takes changes to records back, Ctrl+Y does
+    them again.
+
+    Tables. A database has up to 32 tables, shown by name below the
+    rows (F6 the next). Table - New table makes one, From a template
+    adds a template's tables. A table's fields are added, renamed, moved
+    and removed in the menu Table. A field is one of: Text; Number (an
+    exact decimal of 18 digits; Decimals sets how many are shown); Date
+    (typed 2026-12-24 or 24/12/2026; "today"); Yes or no (the space bar
+    turns it); Choice (a list; a value typed that is not in it is added
+    to it); Long text; Link (a record of another table, shown by that
+    table's first field: type the beginning of its name, or F4 for the
+    list). A field's kind can be changed: its values are read as the new
+    kind, and what cannot be shows empty until the kind is changed back.
+
+    Records. Type into a field, then Tab (the next field, and after the
+    last one the next record), Return (down) or an arrow; the row below
+    the last record is a new one. F2 or a double click edits a field, F4
+    picks a choice's or a link's value from its list, Esc leaves a field
+    as it was, Del empties it. Ctrl+D deletes the record, or the rows
+    chosen (Shift and the arrows). Ctrl+C copies the chosen fields as
+    text with tabs between, Ctrl+V pastes such text into the records
+    from the cursor on, new records after the last.
+
+    The form (F7) shows one record, a field a row, in the fields' order;
+    Alt+Down and Alt+Up are the next and the previous record, Ctrl+N a
+    new one.
+
+    Order. Alt+S sorts the rows by the cursor's field, Alt+Z the other
+    way round (empty fields are last both ways; texts without regard to
+    case). The first sort by a field reads the table once and keeps an
+    index; after that the order is there at once.
+
+    Queries. With the cursor on a value: Ctrl+L shows only the records
+    with that value; the menu Query has Not this value, At least this,
+    At most this, Contains... (Ctrl+K), Is empty. Each adds a condition;
+    all of them must hold, or any one (Any or all conditions). Alt+A
+    shows all records again. Ctrl+S keeps the query under a name; Alt+Q
+    lists the kept ones. Alt+T shows totals for each value of the
+    cursor's field: how many records, and of every number field the sum,
+    the average, the least and the largest; Totals of all gives one row.
+    Esc goes back to the records.
+
+    Find (Ctrl+F) looks in every field, without regard to case; F3 is
+    the next record that has the text. F5 goes to a record by its row's
+    number.
+
+    Other programs. File - Write as CSV (Ctrl+E), for Sheet (Alt+E, a
+    .zsheet document), for Excel (Alt+X, .xlsx) and for LibreOffice
+    (Alt+O, .ods) write what is shown: the table's rows in their order,
+    a query's rows, the totals, or the form. PDF (Ctrl+P) prints the
+    same on A4 pages. File - Read a CSV file or a sheet (Alt+I) makes a
+    new table: the fields' names from the first line when it has no
+    numbers, their kinds from what the columns hold (a number that
+    begins with 0, as a postcode, stays a text).
+
+    Every key can be changed: the file ~/.config/zenith-base/keys, lines
+    "KEYS ACTION" as zenith-base -K prints them.
+
+OPTIONS
+    -v          what is done is said on the output (the tests read it);
+                twice: with each key's time
+    -at X Y     the window's place
+    -size W H   its size
+    -K          print the built-in keys and their actions
+
+EXIT STATUS
+    0, or 1 when there is no desktop; 2 for a wrong command line.
+
+FILES
+    NAME.zbase                      a database (docs/frozen-interfaces.md)
+    NAME.zbase-j                    its journal, while it is open
+    ~/.config/zenith-base/keys      the keys
+    ~/.config/zenith-base/settings  "tools no" hides the tools,
+                "decimal-sign ," shows numbers with a comma,
+                "cache-pages N" the pages of 4 KB kept in memory (32 on
+                a small machine, 256 otherwise), "last FILE" the
+                database opened without a name
+    /usr/lib/zenith-office/sheets   the part loaded to write and read
+                sheets and PDF (with zenith-sheet's parts files and pdf)
+
+NOTES
+    Limits: a file of 2 GB; 32 tables; 64 fields a table; a text of
+    32,767 bytes; a record of 66,000 bytes; 64 kept queries of 8
+    conditions; totals of 2,000 groups; names of 31 bytes. Texts sort by
+    their first 40 bytes. A link's column sorts by the text it shows.
+
+    Safety: before a page of the file is changed its old contents are
+    written to the journal and synced; a journal found at opening is
+    played back, so the database is as it was before the change that
+    was cut off. A page that cannot be read back as it was written (a
+    failing disk) is said as "the file is damaged", never shown wrong.
+
+    Memory: the records are not read into memory; 128 KB of the file's
+    pages are kept (1 MB when 8 MB are free), so a table of 100,000
+    records opens as fast as a small one. A query and Find read the
+    table once (Esc stops them). Writing for Sheet, Excel, LibreOffice
+    and PDF builds the rows in memory first: on a small machine a large
+    table is refused with "not enough memory"; CSV has no such limit.
+
+    Not there: a query language, reports with a layout of their own, a
+    form designer, calculated fields, pictures in records, several
+    windows on one file, changing a link's table. Changes to tables and
+    fields are asked about and are not undone.
+
+EXAMPLES
+    zenith-base                     the database used last, or a new one
+    zenith-base music.zbase lp.csv  lp.csv read into a new table "lp"
+
+SEE ALSO
+    zenith-sheet(1), zenith(1)

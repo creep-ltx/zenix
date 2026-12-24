@@ -910,6 +910,18 @@ $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
+# D127 17 (docs/d127-office.md): zenith-base, the database: the record store (zdb.c: its trees are every look at a row,
+# -O2) and its tables (zbase.c), the window (base.c); Sheet's files, other programs' and PDF by the part `sheets`
+# (basex.c with the office core, which loads the parts files and pdf itself). The package zenith-base (tools/mkzup.py)
+BASEHDRS := display/office/zdb.h display/office/basex.h display/lib/zdec.h display/lib/zpart.h display/zt/zt.h display/zt/ztsheet.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
+$(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zo-base.no: $(BUILD)/zo-%.no: display/office/%.c $(BASEHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt $(if $(filter zdb,$*),-O2,-Os) -c $< -o $@
+$(BUILD)/zo-basex.no $(BUILD)/zo-sheetsimp.no: UCFLAGS += -ffixed-a5
+$(BUILD)/zo-basex.no: display/office/basex.h display/office/zdb.h display/office/zdoc.h display/office/print.h display/lib/zpart.h
+$(eval $(call OFFPART,sheets,office_sheets_start,$(BUILD)/zo-basex.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
+$(BUILD)/zenith-base.uelf: $(BUILD)/zo-base.no $(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zt-ztsheet.no $(BUILD)/zdec.no $(BUILD)/zpart.no $(BUILD)/zo-sheetsimp.no $(BUILD)/zn-zclock.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-base.zx $(BUILD)/zenith-office-sheets display/office/base.app      # (the package zenith-base)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h

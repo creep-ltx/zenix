@@ -197,7 +197,12 @@ static void heads(struct zt_w *w, const struct geo *g)
                 while (k) { b[n++] = (char)('A' + (k - 1) % 26); k = (k - 1) / 26; }
                 for (int i = 0; i < n; i++) t[i] = b[n - 1 - i];
                 t[n] = 0;
-                head(id, cx, y, v - 1, s->hh - 1, t, c >= c0 && c <= c1);
+                const char *name = t;
+                int mark = s->head ? s->head(w, c, &name) : 0, on = c >= c0 && c <= c1;
+                head(id, cx, y, v - 1, s->hh - 1, name, on);
+                if (mark && seen(cx, y, v, s->hh))        /* sorted by it: a small arrow at its right */
+                    for (int k = 0, m = (s->hh / 3) | 1; 2 * k < m; k++)
+                        zt_fill(id, cx + v - 3 - m + k, y + s->hh / 2 + (mark == 1 ? m / 4 - k : k - m / 4), m - 2 * k, 1, on ? T.col[ZC_SELECT_TEXT] : T.col[ZC_TEXT]);
                 cx += v;
                 if (seen(cx - 1, y, 1, s->hh)) zt_fill(id, cx - 1, y, 1, s->hh, line);
             }

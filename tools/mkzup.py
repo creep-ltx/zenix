@@ -292,6 +292,7 @@ FAMILIES = [
     ("zenith-transfer", "Zenith Transfer: files to and from a server (SFTP, FTP, FTPS)", ""),
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-sheet", "Zenith Sheet: a spreadsheet with exact decimal numbers", ""),    # D127
+    ("zenith-base", "Zenith Base: a database for a home, with templates and queries", ""),    # D127 17
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
@@ -458,6 +459,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                     ("f", 0o755, "build:calsync.zx", "/bin/calsync"),
                                     ("f", 0o644, "display/zcal/calendar.app", "/usr/share/zenith/apps/calendar.app")],
                 # DESIGN D127: Zenith Office's spreadsheet and its launcher entry
+                "zenith-base": [("f", 0o755, "build:zenith-base.zx", "/bin/zenith-base"),          # (D127 17; the parts files and pdf are zenith-sheet's)
+                                ("f", 0o644, "build:zenith-office-sheets", "/usr/lib/zenith-office/sheets"),
+                                ("f", 0o644, "display/office/base.app", "/usr/share/zenith/apps/base.app")],
                 "zenith-sheet": [("f", 0o755, "build:zenith-sheet.zx", "/bin/zenith-sheet"),
                                  ("d", 0o755, None, "/usr/lib/zenith-office"),
                                  ("f", 0o644, "build:zenith-office-pdf", "/usr/lib/zenith-office/pdf"),   # (the PDF writer, loaded on demand)
@@ -512,6 +516,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
+               "zenith-base": ["zenith-sheet"],
                "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"],
                "zenith-web-js-fpu": ["zenith-web-js"]}
 

@@ -130,6 +130,7 @@ int zb_field_del(struct zbase *b, int t, int f);
 int zb_field_move(struct zbase *b, int t, int f, int to);
 int zb_field_set(struct zbase *b, int t, int f, const char *name, int kind);    /* renamed (0: kept), another kind (0: kept) */
 int zb_choice_add(struct zbase *b, int t, int f, const char *s, int n);
+int zb_choices_set(struct zbase *b, int t, int f, const char *s, int n);     /* the whole list, commas between */
 int zb_index(struct zbase *b, int t, int f, int on);    /* its index made (all records read once) or dropped */
 struct zfield *zb_field(struct ztable *t, int fid);     /* by its id; 0: none */
 int zb_table_find(const struct zbase *b, unsigned id);  /* -> its place, -1 */

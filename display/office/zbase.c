@@ -67,6 +67,7 @@ static inline u8 fold(u8 prev, u8 c)
     if (c <= 0x9E && c != 0x97) c = (u8)(c + 0x20);
     return c == 0xA4 ? 0xA5 : c == 0xA5 ? 0xA4 : c;
 }
+static int zhas(const char *s, char c, size_t n) { for (size_t i = 0; i < n; i++) if (s[i] == c) return 1; return 0; }
 static int tcmp(const char *a, int an, const char *b, int bn)
 {
     u8 pa = 0, pb = 0;
@@ -95,7 +96,7 @@ static int numparse(const char *s, int n, struct dec *d)
     while (n && s[n - 1] == ' ') n--;
     if (n && (*s == '-' || *s == '+')) { neg = *s == '-'; s++; n--; }
     if (!n || n > 60) return 0;
-    if (memchr(s, ',', (size_t)n) && !memchr(s, '.', (size_t)n)) point = ',';
+    if (zhas(s, ',', (size_t)n) && !zhas(s, '.', (size_t)n)) point = ',';
     k = dec_parse(s, n, point, d, &err);
     if (k != n || err) return 0;
     d->neg = (u8)(neg && d->m);
@@ -142,7 +143,7 @@ static int numtext(const struct zbase *b, const struct dec *d0, int places, char
     struct dec d = *d0;
     if (places != 255) dec_round(&d, places, 0);
     int n = dec_text(&d, DEC_DIGITS, b->point, o), frac = -1;
-    if (places == 255 || !places || places > 12 || memchr(o, 'E', (size_t)n)) return n;
+    if (places == 255 || !places || places > 12 || zhas(o, 'E', (size_t)n)) return n;
     for (int i = 0; i < n; i++) if (o[i] == b->point) frac = n - 1 - i;
     if (frac < 0) { o[n++] = b->point; frac = 0; }
     while (frac++ < places) o[n++] = '0';
@@ -601,13 +602,23 @@ int zb_choice_add(struct zbase *b, int t, int f, const char *s, int n)
     struct zfield *F = &b->t[t]->f[f];
     int len = choices_len(F->choices);
     for (const char *c = F->choices; c && *c; c += strlen(c) + 1) if (!tcmp(c, (int)strlen(c), s, n)) return 0;
-    if (len + n + 2 > ZB_CHOICES || memchr(s, ',', (size_t)n)) return 0;       /* (the list is full: the value is kept all the same) */
+    if (len + n + 2 > ZB_CHOICES || zhas(s, ',', (size_t)n)) return 0;       /* (the list is full: the value is kept all the same) */
     char *c = realloc(F->choices, (size_t)(len + n + 3));
     if (!c) return -ENOMEM;
     memcpy(c + len, s, (size_t)n);
     c[len + n] = c[len + n + 1] = 0;
     F->choices = c;
     return zb_table_save(b, t);
+}
+int zb_choices_set(struct zbase *b, int t, int f, const char *s, int n)
+{
+    struct zfield *F = &b->t[t]->f[f];
+    if (n > ZB_CHOICES) return -E2BIG;
+    char *c = choices_make(s, n);
+    if (!c) return -ENOMEM;
+    free(F->choices);
+    F->choices = c;
+    return undone(b, zb_table_save(b, t));
 }
 int zb_field_del(struct zbase *b, int t, int f)
 {
