@@ -538,6 +538,33 @@ def t_walk():
     sim.stop()
 
 
+def t_full():
+    """every request slot held by a program waiting on a NAS that is gone: mount's list, df, sync and umount still
+    never hang (5.3; audit 2026-12-24 round 2, FS2-N10)"""
+    sim = new_sim()
+    sim.put_file("f.txt", b"f")
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    c.cmd("statfs")
+    sim.fault("blackhole", True)
+    ids = [c.cmd("bg stat f.txt").split()[-1] for i in range(8)]     # the small profile's 8 slots, all waiting
+    c.cmd("sleep 3000")
+    ok(any("not answering" in l for l in c.logs()), "the NAS is not answering")
+    t0 = time.time()
+    r = c.cmd("statfs", wait=20)
+    ok(res(r) == 0 and "bsize=1024" in r, "statfs with every slot held: the last known sizes, at once: " + r)
+    r = c.cmd("stat /", wait=20)
+    ok(res(r) == 0 and field(r, "ino") == "2", "stat of the export's root too: " + r)
+    r = c.cmd("sync", wait=20)
+    ok(res(r) == 0, "sync (nothing unsaved): 0 at once: " + r)
+    r = c.cmd("quit", wait=30)
+    ok(res(r) == 0 and time.time() - t0 < 25, "umount: answered (%.1f s for the four): %s" % (time.time() - t0, r))
+    rs = [res(c.cmd("wait " + i, wait=20)) for i in ids]
+    ok(rs == [-5] * 8, "and the eight waiting requests end with -EIO: %s" % rs)
+    c.end()
+    sim.stop()
+
+
 def put_get_with(fault, value=1, codes="t2", proc=None, large=False):
     t0 = time.time()
     sim = new_sim()
@@ -1087,7 +1114,7 @@ SCENARIOS = {
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,
-    "silly": t_silly, "inos": t_inos, "lost": t_lost, "walk": t_walk,
+    "silly": t_silly, "inos": t_inos, "lost": t_lost, "walk": t_walk, "full": t_full,
 }
 
 

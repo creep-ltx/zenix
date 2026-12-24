@@ -210,7 +210,9 @@ static uint32_t send_req(uint32_t type, uintptr_t a0, uintptr_t a1, uintptr_t a2
     /* as nfscd: a message stays queued on the port while the core has no free slot (NFS_P_TAKE); FS_CLOSE and a
      * cancelled message are taken at once (they need none) */
     uint32_t t, start = nfs_now();
-    while (type != FS_CLOSE && !cancelled && !(nfs_poll(&t) & (NFS_P_TAKE | NFS_P_DONE)) && nfs_now() - start < 60000) turn(100);
+    int b;
+    while (type != FS_CLOSE && !cancelled && !((b = nfs_poll(&t)) & (NFS_P_TAKE | NFS_P_DONE)) &&
+           !((b & NFS_P_GONE) && nfs_bounded(type, a0)) && nfs_now() - start < 60000) turn(100);
     nfs_request(&r);
     return r.id;
 }

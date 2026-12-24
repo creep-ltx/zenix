@@ -1467,7 +1467,8 @@ only by an id, and the link is cut at the reply. A message the core has no slot 
 `FS_CLOSE` and a cancelled message go to the core at once. On `POLLPRI` every held message newly marked
 `UMSG_CANCEL` is cancelled in the core (a killed client: -EINTR within one turn). `hard` (default): a request is tried
 until the NAS answers; `soft`: -EIO after the retries; while the NAS is "not answering" `STATFS`, the root's stat and
-`FS_SYNC` answer from the cache at once. It binds a privileged source port (665-1023, random at its start) and closes
+`FS_SYNC` answer from the cache at once, and they and `FS_QUIT` are then taken even when every slot is held by a
+request waiting on the NAS (D23 5.3). It binds a privileged source port (665-1023, random at its start) and closes
 every connection by abort (`SO_LINGER {1, 0}`), so each reconnect comes from the same port (the NAS's duplicate
 request cache matches it, D23 3.4); the next port only when another program holds that one. Writes (D23 7): `FS_WRITE`
 is copied into the unsaved buffer (32 KB on the small profile) and sent as UNSTABLE `WRITE`s, answered when the NAS

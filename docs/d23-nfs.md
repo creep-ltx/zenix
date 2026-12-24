@@ -295,7 +295,11 @@ So **a killed program waiting on a dead NAS ends within one turn of nfscd's loop
   errors on files may then lose data; said in `mount`'s page (Linux says the same).
 - **While the NAS is "not answering"**, whatever the mode: `STATFS` and `STAT` of the export's root are answered from
   the cache (so `mount`'s list and `df`, which stat every mount, never hang), and `FS_SYNC` answers -EIO at once with a
-  log line, keeping the unsaved data (so `sync`, `zup`'s sync in an update and `reboot` never hang on it).
+  log line, keeping the unsaved data (so `sync`, `zup`'s sync in an update and `reboot` never hang on it). This holds
+  also when every request slot (8 small, 32 large) is held by a program waiting on the NAS: these requests and
+  `FS_QUIT` are then taken without a free slot (`NFS_P_GONE`, `nfs_bounded`); `FS_QUIT` takes the slot of one of the
+  waiting requests, which it would end with -EIO anyway (audit 2026-12-24 round 2, FS2-N10: before, they waited in
+  nfscd's queue for a slot, so `df`, `sync` and `umount` hung behind eight hung programs).
 - **Not answering is never a crash:** nfscd stays up, its D11 entry stays running, nothing counts toward D11's five ends.
 
 ### 5.4 Reboot and the reset warning (kernel change 2, section 12)

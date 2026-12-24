@@ -399,6 +399,7 @@ void ops_timers(u32 now);
 u32 ops_next(u32 now);
 void ops_notanswering(void);
 void ops_poke(void);
+int op_noslot(const struct nfs_req *r);  /* a bounded request while every slot is held and the NAS is gone: answered */
 void silly_reply(struct call *c, struct res *r);   /* CP_SRENAME, CP_SREMOVE */
 void silly_kick(void);                   /* remove the unlinked files that are closed and saved */
 int silly_left(void);                    /* entries still on the NAS (FS_QUIT waits for them) */

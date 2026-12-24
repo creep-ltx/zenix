@@ -214,7 +214,9 @@ DESCRIPTION
                  seconds (0: asked every time; default 3-60).
       rw, defaults, async: accepted, the defaults.
     While the NAS does not answer, mount's list, df and sync never wait
-    (the last known sizes; sync tells of unsaved data in dmesg).
+    (the last known sizes; sync tells of unsaved data in dmesg), and
+    neither does umount, however many programs wait on the NAS: umount
+    ends their requests with an I/O error.
     An NFS mount may not be on /, /bin, /sbin, /etc or anything below
     them: the network's own programs and files live there. In
     /etc/fstab the type is nfs (options: those of -o); mount -a mounts

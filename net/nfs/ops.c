@@ -447,6 +447,33 @@ static void statfs_answer(uintptr_t dst)
     if (dst) memcpy((void *)dst, &N.sfs, sizeof N.sfs);
 }
 
+int nfs_bounded(uint32_t type, uintptr_t a0)
+{
+    return type == FS_QUIT || type == FS_SYNC || type == FS_STATFS || (type == FS_FSTAT && (u32)a0 == 2) ||
+           ((type == FS_STAT || type == FS_LSTAT) && path_is_root(a0));
+}
+
+/* such a request while the NAS is not answering and every slot is held by a request waiting on it: answered as
+ * op_start answers it then (5.3), without a slot. 0: FS_QUIT, which needs one (nfs_request makes it) */
+int op_noslot(const struct nfs_req *r)
+{
+    long res = 0;
+    switch (r->type) {
+    case FS_STATFS: statfs_answer(r->a[0]); break;
+    case FS_STAT: case FS_LSTAT: root_stat_cached(r->a[2]); break;
+    case FS_FSTAT: root_stat_cached(r->a[1]); break;
+    case FS_SYNC:
+        if (N.unsaved_bytes) {
+            lg("sync: the NAS is not answering: ", 0, (long)(N.unsaved_bytes + 1023) / 1024, " KB kept unsaved (-EIO)");
+            res = -EIO;
+        }
+        break;
+    default: return 0;
+    }
+    nfs_answer(r->id, res);
+    return 1;
+}
+
 /* ---- the requests ---- */
 static void run(int o);
 
