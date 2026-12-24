@@ -12,7 +12,7 @@ struct ox {
     struct wbuild *b;
     struct wdoc *d;
     int content;                        /* reading content.xml (0: styles.xml) */
-    struct ostyle *st; int nst, cur;
+    struct ostyle *st; int nst, cst, cur;  /* (as many as the file has, NSTY at most: a letter has twenty) */
     struct { char name[32]; u8 kind[4]; } *ls; int nls, curls;
     struct { char name[32]; int w, h, m[4], hf[2], land, set; } pl[8]; int npl, curpl;
     char master_pl[32];
@@ -206,6 +206,13 @@ static void o_open(struct xml *x, const char *el)
         int para = fam && is(fam, "paragraph"), keep = fam && (para || is(fam, "text") || is(fam, "table-column"));
         c->cur = -1;
         if (!keep || !n || strlen(n) >= 48 || c->nst >= NSTY) return;
+        if (c->nst >= c->cst) {
+            int cap = c->cst ? c->cst * 2 : 32;
+            struct ostyle *q = realloc(c->st, (unsigned)cap * sizeof *q);
+            if (!q) { x->err = -ENOMEM; return; }
+            c->st = q;
+            c->cst = cap;
+        }
         struct ostyle *s = &c->st[c->cur = c->nst++];
         memset(s, 0, sizeof *s);
         strcpy(s->name, n);
@@ -388,9 +395,8 @@ int odt_read(struct wbuild *b)
     if (!c) return r;
     c->b = b;
     c->d = b->d;
-    c->st = calloc(NSTY, sizeof *c->st);
     c->ls = calloc(NLS, sizeof *c->ls);
-    if (!c->st || !c->ls) goto out;
+    if (!c->ls) goto out;
     c->cur = c->curls = c->curpl = -1;
     memset(&x, 0, sizeof x);
     x.open = o_open;

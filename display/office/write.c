@@ -304,7 +304,7 @@ static int total_h(void)
 }
 static void zoom_set(void)
 {
-    int w = vieww() - 2 * GAP, textw = D->su.pw - D->su.ml - D->su.mr;
+    int w = vieww() - 2 * GAP, textw = D->su.pw - D->su.ml - D->su.mr, ox = ZX, oy = ZY;
     tall = !zt_rgb && dpy_w > 2 * dpy_h;
     if (w < 100) w = 100;
     if (zoom_mode == 0) ZX = w * 20000 / D->su.pw;
@@ -317,8 +317,8 @@ static void zoom_set(void)
     PH = ty(D->su.ph);
     GAP = zt_th.unit * 3;
     hscroll = 0;
-    sf_drop();
-    wv_obj_forget();
+    if (ZX != ox || ZY != oy || !csf) { sf_drop(); wv_obj_forget(); }
+    else { free(csf); csf = 0; ncsf = 0; }         /* (the styles may be others: asked again; the server's fonts stay) */
 }
 /* pages found as far as page `page` is whole */
 static void pages_to(int page)
@@ -592,16 +592,21 @@ static int last_total = -1, ruler_pf = -1;
 static void total_set(void)
 {
     int t = total_h();
-    if (t != last_total) { last_total = t; zt_docview_set(view, t, view->top); }
+    if (t == last_total) return;
+    last_total = t;
+    view->count = t;                    /* (the kit's zt_docview_set would draw the whole view again: only its bar is another) */
+    int most = t - view->h, top = view->top > most ? most : view->top;
+    if (top < 0) top = 0;
+    if (top != view->top) { view->top = top; zt_draw(view); }
+    else zt_draw_part(view, view->x + vieww(), view->y, zt_th.scrollbar, view->h);
 }
 static void resized(void)
 {
     static int lw = -1, lh = -1;
     if (view->w == lw && view->h == lh) return;
-    int had = lw;
+    int wide = view->w != lw;
     lw = view->w; lh = view->h;
-    if (had >= 0 && zoom_mode == 2) return;
-    zoom_set();
+    if (wide) zoom_set();               /* (a window as wide as before: the same scale, the same fonts) */
     last_total = -1;
     total_set();
 }
@@ -653,12 +658,14 @@ static void moved(void)                 /* after the cursor went somewhere */
 static void go(struct wpos a, int keep, int after)
 {
     struct wpos oc = cur, oa = anc;
-    int had = sel_any();
-    if (!had) caret_damage();
+    int had = sel_any(), ox = 0, oy = 0, ow = 0, oh = 0, otop = view->top;
+    if (!had) caret_rect(&ox, &oy, &ow, &oh);
     cur = a;
     cur_after = after;
     if (!keep) anc = a;
     pend = -1;
+    moved();                            /* (first: a scroll by a copy wants nothing else waiting to be drawn) */
+    if (!had) damage_rect(ox - 1, oy - (view->top - otop), ow + 2, oh);
     if (had || sel_any()) {             /* the lines between the old cursor and the new one changed their colour */
         struct wpos lo = wd_cmp(oc, cur) < 0 ? oc : cur, hi = wd_cmp(oc, cur) < 0 ? cur : oc;
         if (!keep && had) { if (wd_cmp(oa, lo) < 0) lo = oa; if (wd_cmp(oa, hi) > 0) hi = oa; }
@@ -670,7 +677,6 @@ static void go(struct wpos a, int keep, int after)
             for (int k = l0; k <= l1; k++) damage_line(i, k);
         }
     }
-    moved();
     if (!sel_any()) caret_damage();
 }
 
@@ -782,10 +788,7 @@ static int sel_whole(void)
     struct wpos a, b;
     sel_get(&a, &b);
     const struct wpara *p = D->p[a.p], *q = D->p[b.p];
-    if (p->tb == q->tb && (!p->tb || (p->row == q->row && p->col == q->col))) {
-        if (p->tb || a.p == b.p) return 1;
-        return 1;
-    }
+    if (p->tb == q->tb && (!p->tb || (p->row == q->row && p->col == q->col))) return 1;
     info(ZTI_WARN, 600, "What is chosen begins or ends inside a table: choose inside one cell, or from before the table to after it");
     return 0;
 }
@@ -1077,6 +1080,7 @@ static void paste(void)
     if (fail(r)) return;
     if (D->p[cur.p]->tb) for (int i = 1; i < f.n; i++) { f.p[i].tb = D->p[cur.p]->tb; f.p[i].row = D->p[cur.p]->row; f.p[i].col = D->p[cur.p]->col; }
     struct wpos a, b;
+    if (sel_any() && !sel_whole()) { wd_frag_free(&f); return; }
     sel_get(&a, &b);
     wd_begin(D);
     r = wd_edit(D, a, b, &f, &cur);
@@ -1557,7 +1561,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SAVEDOCX, A_SAVEODT, A_SAVETXT, A_SAVEMD, A_PDF, A_CLOSE, A_FIND, A_FINDNEXT, A_FINDPREV, A_REPLACE, A_BOLD, A_ITALIC, A_UNDER, A_STRIKE, A_SUPER, A_SUB, A_BIGGER, A_SMALLER,
        A_SIZE, A_SANS, A_SERIF, A_MONO, A_FONT, A_BLACK, A_RED, A_BLUE, A_GREEN, A_MARK, A_PLAIN, A_BODY, A_TITLE, A_H1, A_H2, A_H3, A_BULLETS, A_NUMBERS, A_ALEFT, A_ACENTRE,
        A_ARIGHT, A_ABOTH, A_INDENT, A_OUTDENT, A_LINE1, A_LINE15, A_LINE2, A_STYLEFROM, A_PAPER, A_HEADER, A_FOOTER, A_PAGENUM, A_PICTURE, A_TABLE, A_ROWIN, A_ROWOUT, A_WORDS, A_GOTO,
-       A_SPELL, A_SWEDISH, A_ENGLISH, A_NEXTWRONG, A_SUGGEST, A_ADDWORD, A_FITW, A_FITT, A_Z100, A_Z150, A_Z200, A_RULER, A_TOOLS, A_HELP, A_DELWORD, A_N };
+       A_SPELL, A_SWEDISH, A_ENGLISH, A_NEXTWRONG, A_SUGGEST, A_ADDWORD, A_FITW, A_FITT, A_Z100, A_Z150, A_Z200, A_RULER, A_TOOLS, A_HELP, A_DELWORD, A_SPACEMORE, A_SPACELESS, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right", "word-left", "word-right",
     "select-word-left", "select-word-right", "line-start", "line-end", "page-up", "page-down", "file-start", "file-end", "newline", "backspace", "delete", "tab", "back-tab", "cancel",
     "line-break", "page-break", "select-all", "copy", "cut", "paste", "undo", "redo", "new", "open", "save", "save-as", "save-as-docx", "save-as-odt", "save-as-text", "save-as-markdown",
@@ -1565,7 +1569,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "black", "red", "blue", "green", "marker", "plain", "body", "title", "heading-1", "heading-2", "heading-3", "bullets", "numbers", "left-aligned", "centred", "right-aligned", "justified",
     "indent", "outdent", "line-single", "line-one-half", "line-double", "style-from-here", "paper", "header", "footer", "page-numbers", "picture", "table", "insert-row", "delete-row",
     "word-count", "go-to-page", "spelling", "swedish", "english", "next-misspelling", "suggest", "add-word", "fit-width", "fit-text", "zoom-100", "zoom-150", "zoom-200", "ruler", "tools", "help",
-    "delete-word" };
+    "delete-word", "space-more", "space-less" };
 static const char defaults[] =
     "# zenith-write's keys (docs/man/zenith-write.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n# Other keys are typed into the text.\n[main]\n"
     "<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> select-up\n<S-Down> select-down\n<S-Left> select-left\n<S-Right> select-right\n"
@@ -1692,6 +1696,13 @@ static void act(int a)
     case A_INDENT: indent(1); break;
     case A_OUTDENT: indent(-1); break;
     case A_LINE1: case A_LINE15: case A_LINE2: f.line = (u16)(a == A_LINE1 ? 100 : a == A_LINE15 ? 150 : 200); para_fmt(&f, WF_LINE); break;
+    case A_SPACEMORE: case A_SPACELESS: {
+        int v = D->pf[D->p[cur.p]->pf].after + (a == A_SPACEMORE ? 60 : -60);
+        f.after = (u16)(v < 0 ? 0 : v > 1440 ? 1440 : v);
+        para_fmt(&f, WF_AFTER);
+        info(ZTI_INFO, 150, "%d.%d points after the paragraph", f.after / 20, f.after % 20 / 2);
+        break;
+    }
     case A_STYLEFROM: {                 /* the paragraph's looks become its style's: every paragraph of the style follows */
         int k = D->p[cur.p]->ps, ocs = D->st[k].cs, opf = D->st[k].pf, ncs = wd_cs_at(D, cur), npf = D->p[cur.p]->pf;
         wd_begin(D);
@@ -1859,7 +1870,7 @@ static void on_menu(struct zt_win *w, int m, int item)
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO, A_WORDS },
         { A_PAGE, A_BREAK, A_PICTURE, A_TABLE, A_ROWIN, A_ROWOUT, A_HEADER, A_FOOTER, A_PAGENUM },
         { A_BOLD, A_ITALIC, A_UNDER, A_STRIKE, A_SUPER, A_SUB, A_BIGGER, A_SMALLER, A_SIZE, A_SANS, A_SERIF, A_MONO, A_FONT, A_BLACK, A_RED, A_BLUE, A_GREEN, A_MARK, A_PLAIN },
-        { A_BODY, A_TITLE, A_H1, A_H2, A_H3, A_BULLETS, A_NUMBERS, A_ALEFT, A_ACENTRE, A_ARIGHT, A_ABOTH, A_INDENT, A_OUTDENT, A_LINE1, A_LINE15, A_LINE2, A_STYLEFROM },
+        { A_BODY, A_TITLE, A_H1, A_H2, A_H3, A_BULLETS, A_NUMBERS, A_ALEFT, A_ACENTRE, A_ARIGHT, A_ABOTH, A_INDENT, A_OUTDENT, A_LINE1, A_LINE15, A_LINE2, A_SPACEMORE, A_SPACELESS, A_STYLEFROM },
         { A_SPELL, A_NEXTWRONG, A_SUGGEST, A_ADDWORD, A_SWEDISH, A_ENGLISH },
         { A_FITW, A_FITT, A_Z100, A_Z150, A_Z200, A_RULER, A_TOOLS, A_HELP } };
     if (busy) return;
@@ -1870,7 +1881,7 @@ static const char MENUS[] =
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tSelect all\tFind...\tFind next\tReplace...\tGo to page...\tWord count\n"
     "Insert\tPage break\tLine break\tPicture...\tTable...\tTable row\tDelete table row\tHeader...\tFooter...\tPage numbers\n"
     "Format\tBold\tItalic\tUnderline\tStrike through\tRaised\tLowered\tBigger\tSmaller\tSize...\tSans\tSerif\tMono\tFont...\tBlack\tRed\tBlue\tGreen\tMarker\tPlain\n"
-    "Paragraph\tBody\tTitle\tHeading 1\tHeading 2\tHeading 3\tBullets\tNumbers\tLeft\tCentre\tRight\tJustified\tIndent more\tIndent less\tSingle lines\tOne and a half\tDouble lines\tMake this the style's look\n"
+    "Paragraph\tBody\tTitle\tHeading 1\tHeading 2\tHeading 3\tBullets\tNumbers\tLeft\tCentre\tRight\tJustified\tIndent more\tIndent less\tSingle lines\tOne and a half\tDouble lines\tMore space after\tLess space after\tMake this the style's look\n"
     "Spelling\tCheck while typing\tNext misspelling\tSuggestions\tAdd the word\tSwedish\tEnglish\n"
     "View\tFit the paper\tFit the text\t100%\t150%\t200%\tRuler\tTools\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; if (!busy) act(A_CLOSE); }

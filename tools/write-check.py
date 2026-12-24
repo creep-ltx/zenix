@@ -9,6 +9,7 @@
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 
@@ -90,11 +91,27 @@ def data(write, d):
     make(write, d, "long.zwrite", long_doc())
     make(write, d, "ten.zwrite", long_doc(10))
     open(d + "/notes.md", "w").write("# Notes\n\nA **bold** start and an *italic* end.\n\n- one\n- two\n\nDone.\n")
-    try:
-        import write_check_more
-        write_check_more.data(write, d)
-    except ImportError:
-        pass
+    # a picture: 160 x 100, a slope of colours with a dark frame
+    import struct
+    import zlib
+    rows = b""
+    for y in range(100):
+        rows += b"\0" + b"".join(bytes((20, 20, 20)) if x < 4 or x > 155 or y < 4 or y > 95 else bytes((x * 255 // 160, 120, 255 - y * 2)) for x in range(160))
+    def chunk(t, b):
+        return struct.pack(">I", len(b)) + t + b + struct.pack(">I", zlib.crc32(t + b))
+    open(d + "/pic.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 160, 100, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    rich = LETTER + "at 2 0\npicture %s/pic.png 2400 1500\nat 9 8\ntable 2 3\ntype first cell\nat 11 0\ntype second\nat 14 0\ntype below it\n" % d
+    r = subprocess.run([write], input=(rich + "write %s/rich.docx\nwrite %s/rich.odt\nsave %s/rich.zwrite\n" % (d, d, d)).encode(), capture_output=True)
+    if r.returncode or r.stdout.strip() or r.stderr.strip():
+        sys.exit("write-check: rich: %s %s" % (r.stdout[:300], r.stderr[-300:]))
+    import zipfile
+    W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    body = ('<w:p><w:r><w:t>A document from elsewhere</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>'
+            '<w:p><w:r><w:t>With a comment</w:t></w:r><w:r><w:commentReference w:id="0"/></w:r><w:ins w:id="1"><w:r><w:t> and a change.</w:t></w:r></w:ins></w:p>')
+    with zipfile.ZipFile(d + "/hand.docx", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", '<?xml version="1.0"?><w:document %s><w:body>%s<w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>' % (W, body))
+    make(write, d, "svenska.zwrite", "lang sv\ntype En svensk text\\nDet h\u00e4r \u00e4r en text om en j\u00e4rnv\u00e4gsstation och ett sjukhus, med ett felstavat ordd och ett till: hjelp.\nat 0 0\nstyle Heading 1")
 
 
 def typ(text, wait=30):
@@ -166,13 +183,20 @@ def script(part):
         s += key(DOWN, ALT, 600) * 3 + typ("typing in the middle of a paragraph ", 40) + key(RET, pause=600) + key(BS, pause=600)
         s += key(DOWN, CTRL, 6000) + typ("the end ", 40) + ctrl("s", 9000) + ctrl("p", 600) + key(RET, pause=20000) + ["sleep 3000"] + ctrl("w", 800)
         s += [run + " /root/zw/ten.zwrite", "sleep 5000"] + typ("ten pages ", 40) + ctrl("w", 300) + key(LEFT) + key(RET, pause=600)
+    elif part == "files":
+        s += [run + " /root/zw/rich.docx", "sleep 9000"] + dump("files-docx", w, h)
+        s += key(DOWN, CTRL, 600) + typ(" Added on the Amiga.") + dump("files-docx-end", w, h) + ctrl("s", 6000) + alt("q", 800) + key(RET, pause=6000) + ctrl("w", 600)
+        s += [run + " /root/zw/hand.docx", "sleep 7000"] + dump("files-hand", w, h) + typ("X") + ctrl("s", 1200) + dump("files-ask", w, h) + key(RET, pause=5000) + ctrl("w", 600)
+        s += [run + " /root/zw/rich.zwrite", "sleep 5000"] + dump("files-picture", w, h)
+        s += key(DOWN, CTRL, 600) + alt("y", 600) + typ("2 2") + key(RET, pause=1200) + typ("one") + key(TAB, pause=300) + typ("two") + key(TAB, pause=300) + typ("three") + key(TAB, pause=300) + typ("four") + key(TAB, pause=600) + typ("a new row")
+        s += dump("files-table", w, h) + ctrl("s", 3000) + ctrl("p", 800) + key(RET, pause=9000) + ["sleep 2000"] + ctrl("w", 600)
+    elif part == "spell":
+        s += [run + " /root/zw/letter.zwrite", "sleep 4000"] + key(F7, pause=2500) + key(DOWN, CTRL, 600) + typ(" Thiss is a smal tezt.", 40) + ["sleep 1500"] + dump("spell-marks", w, h)
+        s += key(UP, CTRL, 600) + key(F8, pause=1500) + key(F7, SHIFT, 4000) + dump("spell-suggest", w, h) + typ("1") + ["sleep 600"]
+        s += key(F8, pause=1500) + alt("a", 1500) + key(F8, pause=1500) + dump("spell-next", w, h) + ctrl("s", 2000) + ctrl("w", 600)
+        s += [run + " /root/zw/svenska.zwrite", "sleep 6000"] + dump("spell-sv", w, h) + key(F8, pause=2500) + key(F7, SHIFT, 6000) + dump("spell-sv-suggest", w, h) + typ("1") + ["sleep 600"] + ctrl("s", 2000) + ctrl("w", 600)
     else:
-        try:
-            import write_check_more
-            more = write_check_more.script(part, globals())
-        except ImportError:
-            more = None
-        if more is None:
+        if True:
             s = []
 
             def keys(t):
@@ -192,7 +216,6 @@ def script(part):
                 s += ["send gcontest keys 63 4d cd e3\\r", "sleep 8"] + [x for line in keys(" Bye.") for x in (line, "sleep 5")] + ["shot chip%s-end" % n]
                 s += ["send gcontest keys 63 21 a1 e3\\r", "sleep 10", "send gcontest keys 63 11 91 e3\\r", "sleep 6", "send cat /tmp/zs%s.log\\r" % n, "sleep 3"]
             return "\n".join(s)
-        s += more
     s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     return "\n".join(s)
 
@@ -272,11 +295,62 @@ def run_check(out, serial, parts):
         check(has("opened long.zwrite") and has("saved letter.zwrite"), "floor: a letter changed and saved, 100 pages opened on 4 MB")
         for m in re.finditer(r"(?m)^(?:Mem|Fast|Chip|fast|chip|total|free).*$", log):
             print("  floor: " + m.group(0))
-    try:
-        import write_check_more
-        write_check_more.check(out, say, log, parts, globals())
-    except ImportError:
-        pass
+    if "files" in parts:
+        t = ask(out, "rich.zwrite", "open %s/rich.docx\ntext\ndump\nopen %s/rich.odt\ntext" % (out, out))
+        k = t.index("--") if "--" in t else 0
+        check(k > 8 and t[0] == "Midsummer at the lake" and any(x.endswith("Welcome! Added on the Amiga.") or "Added on the Amiga." in x for x in t[:k]) and "first cell" in t[:k] and "below it" in t[:k],
+              "files: a .docx opened, typed in and saved on the Amiga is read here: %s" % t[k - 3:k])
+        d = [x for x in t if "|" in x]
+        check(any("[obj 2400x1500 " in x for x in d) and sum(" t1.0." in x for x in d) == 3 and any(x.startswith("Title|") for x in d), "files: its picture, its table and its styles are in the saved file")
+        t2 = t[t.index("--") + 1:] if "--" in t else []
+        t2 = t2[len([x for x in t2 if "|" in x or x.startswith("paper") or x.startswith("hf")]):]
+        check("Added on the Amiga." in " ".join(t2) and "first cell" in t2, "files: saved for LibreOffice from the same window: %s" % [x for x in t2 if "Amiga" in x][:1])
+        check(any("Not shown here: footnotes, comments, tracked changes" in x for x in say) and any("hand.docx loses what Write does not keep: footnotes" in x for x in say) and any("Saved hand.docx" in x for x in say),
+              "files: what a file has that Write does not keep is said at opening, asked about before saving over it")
+        t = ask(out, "rich.zwrite", "open %s/hand.docx\ntext" % out)
+        check(t[:2] == ["XA document from elsewhere", "With a comment and a change."], "files: that file saved over: %s" % t[:2])
+        if shutil.which("soffice"):
+            r = subprocess.run(["soffice", "--headless", "-env:UserInstallation=file://%s/lo-profile" % out, "--convert-to", "txt:Text", "--outdir", out + "/lo", out + "/rich.docx"], capture_output=True, timeout=300)
+            try:
+                lt = open(out + "/lo/rich.txt", encoding="utf-8-sig").read()
+            except OSError:
+                lt = ""
+            check("Midsummer at the lake" in lt and "Added on the Amiga." in lt and "first cell" in lt, "files: LibreOffice reads the .docx the Amiga saved")
+        t = ask(out, "rich.zwrite", "text\ndump")
+        d = [x for x in t if "|" in x]
+        cells = [x.split("|")[-1].split("]")[-1] for x in d if " t2." in x]
+        check(cells == ["one", "two", "three", "four", "a new row", ""], "files: a table made on the Amiga, Tab from cell to cell, a row added after the last: %s" % cells)
+        pdf = out + "/rich.pdf"
+        if os.path.exists(pdf):
+            r = subprocess.run(["pdftotext", "-layout", pdf, "-"], capture_output=True, text=True)
+            r2 = subprocess.run(["pdfimages", "-list", pdf], capture_output=True, text=True)
+            check("Midsummer at the lake" in r.stdout and "a new row" in r.stdout and " image " in r2.stdout, "files: the PDF has the text, the table's words and the picture")
+        else:
+            check(False, "files: rich.pdf is not there")
+        px = pixels(out, "files-picture", 800, 600)
+        col = sum(1 for p in px if p[1] == 120 and p[0] != p[2]) if px else 0
+        check(col > 3000, "files: the picture is on the screen (%d of its pixels)" % col)
+        for n in ("files-docx", "files-docx-end", "files-hand", "files-ask", "files-table"):
+            px = pixels(out, n, 800, 600)
+            check(px is not None and ink(px, 800, 60, 160, 760, 520) > 300, "files: the picture %s has text" % n)
+    if "spell" in parts:
+        check(has("bar Spelling is checked in English") and any(re.match(r"spelling en: \d+ bytes in \d+ ms", x) for x in say), "spell: turned on, the English dictionary opened")
+        px = pixels(out, "spell-marks", 800, 600)
+        red = sum(1 for p in px if p[0] > 180 and p[1] < 80 and p[2] < 80) if px else 0
+        check(red > 40, "spell: wrong words have a wavy red line (%d red pixels)" % red)
+        check(any(re.match(r"suggest Thiss: [1-9]\d* in \d+ ms", x) for x in say) and has("bar This"), "spell: the next wrong word found, suggestions shown, the first taken")
+        check(has("is in your own word list now"), "spell: a word added to the user's list")
+        t = ask(out, "letter.zwrite", "text")
+        check(any("This is a smal" in x for x in t), "spell: the corrected text is in the saved file: %s" % [x[-40:] for x in t if "smal" in x])
+        check(any(re.match(r"spelling sv: \d+ bytes in \d+ ms", x) for x in say), "spell: a Swedish document opens the Swedish dictionary")
+        px = pixels(out, "spell-sv", 800, 600)
+        red = sum(1 for p in px if p[0] > 180 and p[1] < 80 and p[2] < 80) if px else 0
+        check(red > 20, "spell: its two wrong words are marked (%d red pixels)" % red)
+        t = ask(out, "svenska.zwrite", "text")
+        check(any("ett felstavat ord och" in x or "ett felstavat ordet och" in x or ("ordd" not in x and "felstavat" in x) for x in t), "spell: a Swedish suggestion taken: %s" % [x[40:110] for x in t if "felstavat" in x])
+        for x in say:
+            if x.startswith("spelling") or x.startswith("suggest"):
+                print("  spell: " + x)
     print("write-check: %d passed, %d failed" % (passes, fails))
     return 1 if fails else 0
 

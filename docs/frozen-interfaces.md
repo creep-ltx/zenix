@@ -1195,5 +1195,5 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   clipboard's side file `~/.cache/zenith-office/clip-write` (four bytes of the clipboard's serial, then a `FORM ZWRT` whose
   `HEAD` flags have bit 0). The keys file's action names of zenith-write, its settings `ruler`, `tools`, `zoom`, `spelling`; the
   parts' paths `/usr/lib/zenith-office/wpdf`, `wfiles` and `spell`; the user's word list `~/.config/zenith-write/words`; the
-  dictionaries' place `/usr/share/hunspell/`; the serif font's file names `serif.ttf` and `serif-bold.ttf` in
+  packed dictionaries `/usr/share/zenith-spell/LANG.zsd` and their format ZSD1 (tools/mkspell.py's head comment); the serif font's file names `serif.ttf` and `serif-bold.ttf` in
   `/usr/share/fonts/truetype`. `pdfw.h`'s `pw_image` is a source interface only.

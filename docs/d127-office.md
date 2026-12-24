@@ -859,3 +859,95 @@ all twips. `STYL`: each named style: u8 length and name, u16 character style, u1
 `HDFT`: six texts, each u16 length and bytes: the header's left, middle, right, the footer's. `OBJS`, one an object: u8 kind (1 a picture), u8 0, u16 width and height on paper (twips), u32 length and the file's bytes.
 `TABL`, one a table: u16 its number, u16 columns, then their widths in twips. `TEXT` (may come several times; each holds whole paragraphs): for each paragraph u16 style, u16
 format, u16 table (0: none), u8 row, u8 column, u16 bytes of text, u16 runs, the runs (u16 where, u16 character style), the text. `VIEW`: u32 the cursor's paragraph and byte, u16 zoom.
+
+## 18. As built: Write's first version (2026-12-24, branch office-write)
+
+Section 17 was the plan; this is what stands. All five stages were built: the text store, lines, pages, the window,
+its own files and the PDF (1); styles, lists, headers and footers, pictures (2); `.docx` and `.odt` (3); spelling (4);
+tables (5).
+
+### 18.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/office/wdoc.h` | every call of the document, the layout and the files |
+| `wdoc.c` | the text store (17.1): paragraphs, runs, the two tables of looks, named styles, objects, tables' columns; `wd_replace`; undo and redo; counting and finding |
+| `wlay.c` | fonts' numbers into widths, the line breaker, a line walked piece by piece, pages with their rules, a table's rows (-O2: it is a key's time) |
+| `wio.c` | `FORM ZWRT` written and read, a piece for the clipboard, plain text, Markdown |
+| `wfont.c` | a face's widths from its `.ttf` (display/ttf's reader), the file given back after |
+| `write.c`, `wview.h` | zenith-write: the window, what is where on the screen, the cursor, keys, menus, files, questions |
+| `wextra.c` | pictures (through the decoder programs of display/img), tables in the window, the spelling's side in the window |
+| `wprint.c`, `wprint.h` | the part `/usr/lib/zenith-office/wpdf`: the program's own lines and pages given to `pdfw.c` (which got `pw_image`) |
+| `wzip.c`, `docx.c`, `odt.c`, `wfile.h`, `wfint.h` | the part `/usr/lib/zenith-office/wfiles`: both kinds read and written, on `zdoc.c`'s zip and XML code |
+| `wspell.c`, `wspell.h` | the part `/usr/lib/zenith-office/spell`: the checker |
+| `tools/mkspell.py` | a Hunspell dictionary packed for the checker (ZSD1); `display/office/dict/`: the Swedish and the English one, as they came |
+
+### 18.2 Where it differs from sections 4-6 and 17
+
+- **A paragraph's text is one piece of memory, not a gap buffer** (17.1 says why); the document is still 5.3's.
+- **The dictionaries are packed on the PC, and stay on the disk** (4.5 had them read as `.dic` and `.aff` into 0.5-1.5 MB of
+  memory): the Swedish list is 3.9 MB of text and 269,270 words, which a 14 MHz machine would read for most of a minute
+  at every start. `tools/mkspell.py` sorts the words, packs them in blocks of 128 (each word as what it shares with the
+  one before, its own letters, its flag set's number) and writes the affix rules as a table: 2.09 MB for Swedish, 318 KB
+  for English. The checker keeps the blocks' first words, the flag sets and the rules in memory (74 KB Swedish, 14 KB
+  English) and the 24 blocks used last (about 20 KB); a word looked up reads one block of about 1 KB when it is not
+  among them. A language is a `.aff` and a `.dic` in `display/office/dict/`, a line in the Makefile, a package.
+- **The checker is our own and does less than Hunspell** (4.5 said so): a word of the list; with one suffix, one prefix,
+  or both where the rules cross; made of words by the compound flags (first, middle, last part, affixes inside where
+  the dictionary permits, the least letters and most words, no word twice, three letters alike not written, or written
+  double); parts between hyphens; capitals at a sentence's beginning and in headings; the user's own words. Not: rules by
+  pattern (`COMPOUNDRULE`: 1st, 2nd), two suffixes on a word, `ICONV`/`MAP` tables, `KEEPCASE`. Suggestions: the
+  dictionary's `REP` table, a capital, two letters swapped, a letter too many, a wrong or missing letter of the `TRY`
+  line, two words run together; words of the list before compounds.
+- **Markdown has a small reader and writer of its own** in `wio.c` (6.4 named `mdr.c`): that file is zenith-mdview's
+  layout and would bring the viewer's drawing with it.
+- **Sheet's PDF part carries Sheet**, so Write has its own (`wpdf`, 27 KB) around the same writer `pdfw.c`.
+- **`.docx` and `.odt` are one part**, as `.xlsx` and `.ods` are (15.1), not the four of 5.7.
+- **Headers and footers are three texts each** (17.3), not paragraphs: a second line or a picture in a file's header is
+  said and left out.
+- **A document opens at its beginning**, the cursor's place in `VIEW` is written but not followed: only the first page
+  is then laid out before the window shows.
+- **Not built of 6.4's first version:** a draft view without pages, merged cells, pictures with text beside them,
+  section breaks, the date in a header as its own setting (`&D` is there), find by style, autosave and recovery, RTF.
+  A table row is not parted across pages; a paragraph has left tab stops only.
+- **No serif font is shipped** (4.6's Liberation package is still a question): Write looks for `serif.ttf` and
+  `serif-bold.ttf` in `/usr/share/fonts/truetype` and shows serif names in Go without them. Italic is the upright face
+  slanted on a card; the chipset's fonts have no slanted form, italic text is shown upright there (and is italic in
+  the PDF).
+
+### 18.3 How a key is kept short
+
+A typed letter goes into its paragraph (bytes moved inside one piece of memory, the runs after it shifted), the
+paragraph's lines are broken again (a table look-up a letter), and the new lines are compared with the old ones: when
+they are as many and as high, no page is found again and only the lines whose words changed are drawn, a left-aligned
+line only from the word that changed to its end. The cursor is a bar drawn with them. Scrolling by the arrows copies
+what stays and draws the new strip. The status line's word count waits until the keys rest; so does the spelling,
+which then looks at the one paragraph typed in.
+
+### 18.4 The files, what is kept and what is said
+
+`.docx`: `word/document.xml`, `styles.xml` (styles based on each other worked out, Word's own names for Normal,
+Title, heading 1-3 and List Paragraph matched to ours, the others added: 64 at most), `numbering.xml` (a list is
+bullets or numbers by its level's `numFmt`; `none` is no list), the relations, the default header and footer. `.odt`:
+`styles.xml` and `content.xml` (common and automatic styles with their parents, list styles, the first master page's
+paper, header and footer, font faces). Written: everything of 17.1, a numbered list that begins anew as a list of its
+own, pictures as their own files, tables with thin lines. Twenty-one kinds of what is left out are counted while
+reading (`WL_*`, wfile.h) and said in words when the file opens, again as a question before it is written over, and
+after. LibreOffice 26.8 reads both kinds as Write wrote them and gives back the same document through the other kind
+(but a twip or two of rounding). Never opened in Word itself.
+
+### 18.5 Tests
+
+`tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 80 checks: 300 runs of 500 random changes beside a
+model of a byte and its style, everything undone and redone; lines against a second breaker written in Python that
+reads the font anew (235 paragraphs on five papers, the same breaks and widths to the 1/1000 point); justified lines,
+tabs, breaks, tall runs, every character's place and back; 400 paragraphs on 58 pages with no line alone and no
+heading parted; pages found again after a change against pages found from the beginning; `FORM ZWRT` there and back,
+20,000 damaged copies, cut at 150 places; the clipboard's piece; Markdown and text; `.docx` and `.odt` there and back,
+through LibreOffice both ways, two files made by hand with what Write does not keep, 32,000 copies with damaged XML
+(packed again by the test, so the damage reaches the readers) and 600 damaged zip files; the PDF's pages read back by
+poppler line for line, its fonts, Ghostscript; tables' rows and pages; the checker on a small dictionary with every
+rule it knows, 20,000 damaged dictionaries, and beside Hunspell itself on 4,229 English and 3,000 Swedish words (one
+judged otherwise). `WRITE_FUZZ=N` multiplies the random runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
+`spell`, `small` on a card, `chip` on zdesk at 4, 8 and 16 colours, `speed` and `floor` when asked for. Never run on a
+real Amiga.

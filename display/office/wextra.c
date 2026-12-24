@@ -390,6 +390,7 @@ int wv_spell_key(int c)                 /* a number while suggestions are shown:
     menu.n = 0;
     wv_put(menu.a, menu.b, menu.w[k], (int)strlen(menu.w[k]));
     wv_info(ZTI_OK, 200, "%s", menu.w[k]);
+    pend = D->p[cur.p];
     return 1;
 }
 void wv_spell_add(void)
