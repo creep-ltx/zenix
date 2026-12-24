@@ -68,6 +68,11 @@ static int try_mount(const char *name, int mode, int share)
 {
     fs_dev = disk_open(name, 0);
     if (fs_dev < 0 || !ext2_probe()) return -1;
+    struct diskinfo di;
+    struct umsg im;
+    im.type = DISK_INFOSZ; im.a[0] = (u32)fs_dev; im.a[1] = (u32)&di; im.a[2] = sizeof di;
+    ext2_dev_sectors = disk_call(disk_port, &im) ? 0 : di.sectors;   /* a superblock larger than its device is refused */
+    ext2_guard = 1;                                     /* damage met later: read-only from then on (FS-01) */
     if (ext2_mount_as(mode)) {
         dprintf(1, "fsd: %s: %s\n", name, ext2_why);
         return -1;

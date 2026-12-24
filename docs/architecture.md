@@ -1702,7 +1702,18 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   inode is cleared whole (with `i_extra_isize` as the superblock asks), extended-attribute blocks are released
   (reference count) with their inode, the reserved inodes below `s_first_ino` are never handed out.
 - **A damaged disk** fails requests, it never crashes the server or makes it write outside the volume: every block
-  number from the disk is checked against the volume in one place (the block cache), directory entries are checked
+  number from the disk is checked against the volume in one place (the block cache), and - audit 2026-12-24 FS-01 -
+  every block number of a file (from its inode or an indirect block), every block the bitmap offers and every block
+  about to be freed against the volume's own tables (`data_ok`: the superblock and group table and their copies, each
+  group's two bitmaps and its inode table): a file never reads, writes or frees one of those ("ext2: damaged: a file's
+  block number is outside the data area", "... the block bitmap says a block of the volume's tables is free"; the
+  request fails with EIO). An inode the bitmap offers while it still has names is not handed out, and no name may be a
+  reserved inode's (below `s_first_ino`, except the root). A superblock that says the volume is larger than its device
+  (or than 2^32 sectors), or a group whose bitmaps or inode table overlap each other or the group table's copy, is
+  refused at the mount. **After the first damage met, the server writes nothing more to the volume** (`ext2_guard`:
+  "ext2: this volume is damaged: nothing more is written to it. Check it with fsck.ext2"; every change is then -EROFS
+  and the volume stays marked "needs a check", so a root is checked at the next start): what was half done stays as
+  a power cut would leave it. Directory entries are checked
   (length, name length, inode number) wherever they are parsed, freeing a block or inode that is out of range or
   already free is refused (reported as `ext2: damaged: ...`, at most 20 lines per mount) instead of corrupting the
   counters, and freeing a file visits at most as many blocks as the inode says it owns. Fast symbolic links and
