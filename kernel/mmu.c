@@ -65,10 +65,13 @@ void mmu_pflush(const u32 *a, u32 n);           /* MMU_PFLUSH_PAGES: PFLUSH (An)
 void mmu_root(u32 root, u32 fam);               /* the switch: URP and PFLUSHAN on 040/060, CRP (which flushes) on 030 */
 u32 mmu_probe_hw(const struct mregs *m, u32 t, u32 r);
 u32 mmu_fpu(void);                              /* 1: an FPU (a full 68040) */
+u32 mmu_emu68(u32 bit);                         /* D130: Emu68's JITCTRL2 bit 16 (EMU_MMU or 0); 0: no such register */
+#define EMU_MMU 0x10000u
 long cpu_pcr(void);                             /* start.S: the 68060's PCR, -1 on a 68040 */
 
 u8 mmu_on;
 static u8 fam;                  /* 1: 68030; 2: 68040/68060 */
+static u8 emu;                  /* D130: under Emu68 (its MMU is unlocked while it is used, the probe on) */
 static u8 mode;                 /* the windows now: 0 every access (the boot, before the first process), 1 supervisor only */
 static u8 dpush;                /* the table writes must be pushed (a 040/060 with the data cache on) */
 static u32 tbytes;              /* the pool's bytes */
@@ -283,6 +286,24 @@ __asm__(
     "    bsr     mt_on\n"
     "    clr.l   -(%sp)\n"
     "    .word   0xF35F\n"               /* frestore (sp)+: the null state (mt_trap drops the long on a trap) */
+    "    moveq   #1,%d2\n"
+    "1:  bsr     mt_off\n"
+    "    move.l  %d2,%d0\n"
+    "    movem.l (%sp)+,%d2/%a2-%a3\n"
+    "    rts\n"
+    /* u32 mmu_emu68(u32 bit): D130 (docs/d130-emu68-mmu.md 7.1): bit 16 of Emu68's own control register JITCTRL2
+     * (MOVEC 0x1E0) lets TC's E bit be set, in the partner's Emu68 only; any other keeps the bit and ignores it. Bits
+     * 29-31 are requests when written (interrupts cleared or raised): never written back. 0: no such register */
+    "mmu_emu68:\n"
+    "    movem.l %d2/%a2-%a3,-(%sp)\n"
+    "    move.l  16(%sp),%d1\n"
+    "    moveq   #0,%d2\n"
+    "    lea     1f(%pc),%a0\n"
+    "    bsr     mt_on\n"
+    "    .long   0x4E7A01E0\n"          /* movec jitctrl2,d0 */
+    "    and.l   #0x1FFEFFFF,%d0\n"
+    "    or.l    %d1,%d0\n"
+    "    .long   0x4E7B01E0\n"          /* movec d0,jitctrl2 */
     "    moveq   #1,%d2\n"
     "1:  bsr     mt_off\n"
     "    move.l  %d2,%d0\n"
@@ -2582,6 +2603,8 @@ KMMU static void mmu_before_reset_(void)
     struct mregs z = off;               /* D37's windows; cache_reset_state clears them after the cache is off */
     z.tc = fam == 2 ? off.tc & ~0x8000u : 0;
     mmu_regs_load(&z);
+    if (emu)                            /* the next system (AmigaOS) finds no MMU, as with any Emu68 */
+        mmu_emu68(0);
     mmu_on = 0;
 }
 
@@ -2607,10 +2630,14 @@ KINIT void mmu_setup(const struct bootinfo *bi)
         return (void)off_why("no MMU on a 68020");
     if (hw->magic != HWINFO_MAGIC)
         return (void)off_why("no hardware table");
-    if (hw->flags & HW_DT)
-        return (void)off_why("Emu68");
     fam = (bi->attn & 0x88) ? 2 : 1;
     on.fam = off.fam = fam;
+    if (hw->flags & HW_DT) {            /* Emu68 (D130): a 68040 whose MMU, if it has one, is locked until asked for. An
+                                         * Emu68 without one goes on to the probe and fails it, changing nothing */
+        if (fam != 2)
+            return (void)off_why("Emu68");
+        emu = 1;
+    }
     if (fam == 2 && !want)              /* a 68040/060 not asked: no MMU register read (an EC060 has none: audit A6-11);
                                          * the 68030's cleanup below runs on every boot */
         goto not_asked;
@@ -2656,12 +2683,17 @@ not_asked:
             dtt1 = (u32)base << 24 | (u32)mask << 16 | 0xC000u |
                    (cache_dmode == CACHE_D_CB && pk == 0 ? CM_CB : cache_dmode == CACHE_D_WT && pk == 0 ? 0 : CM_INH);
         for (unsigned u = 1; u < 256; u++)
-            if (cp_bit(io, u) && (pk == CP_NOFAST || (u & ~mask) != base)) {
+            if (!emu && cp_bit(io, u) && (pk == CP_NOFAST || (u & ~mask) != base)) {
                 kprintf("mmu: memory protection off: a board above 16 MB at %p\n", u << 24);
                 return;
             }
         win[0][0] = 0x0000C040u;        /* DTT0: the first 16 MB, inhibited, every access */
         win[0][1] = dtt1;
+        if (emu) {                      /* D130: fast RAM from 16 MB to 2 GB in pieces and the Pi's devices above 2 GB: a
+                                         * window for each half. Emu68 knows each address's cache mode itself */
+            win[0][0] = 0x807FC040u;
+            win[0][1] = 0x007FC000u;
+        }
         win[0][2] = 0x00FFC000u;        /* ITT0: every address, cachable, every access */
         for (int i = 0; i < 3; i++)     /* protected mode: S = 01, supervisor accesses only */
             win[1][i] = win[0][i] ? (win[0][i] & ~0x6000u) | 0x2000u : 0;
@@ -2714,7 +2746,7 @@ not_asked:
         m.dtt1 = win[1][1];
         m.itt0 = win[1][2];
     }
-    u32 res = mmu_probe_hw(&m, T, R);
+    u32 res = emu && !mmu_emu68(EMU_MMU) ? 0 : mmu_probe_hw(&m, T, R);
     krt[T >> 25] = 0;
     if (dpush)
         cache_push_range((u32)krt, (u32)krt + 512);
@@ -2723,11 +2755,15 @@ not_asked:
     trees = res == 3 ? mem_alloc(nproc * sizeof *trees, 0, 0) : 0;
     if (!trees) {
         mmu_regs_load(&off);
+        if (emu)
+            mmu_emu68(0);
         mem_free(kblk);
         mem_free(trees);
         trees = 0;
         if (res == 3)
             return (void)off_why("out of memory for the tables");
+        if (emu)                        /* every Emu68 but the partner's own */
+            return (void)off_why("Emu68");
         kprintf("mmu: memory protection off: no MMU (the probe found none: %u)\n", res);
         return;
     }
@@ -2739,6 +2775,8 @@ not_asked:
     u8 *s2 = res == 3 ? mem_alloc(rb + ib + wb + bb + gb + sb, 0, 0) : 0;
     if (!s2) {
         mmu_regs_load(&off);
+        if (emu)
+            mmu_emu68(0);
         mem_free(kblk);
         mem_free(trees);
         trees = 0;
@@ -2754,6 +2792,8 @@ not_asked:
     bncs = (struct bnc *)(s2 + rb + ib + wb);
     if (mmu_regs_load(&on)) {
         mmu_regs_load(&off);
+        if (emu)
+            mmu_emu68(0);
         mem_free(kblk);
         mem_free(s2);
         mem_free(trees);
