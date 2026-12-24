@@ -1349,7 +1349,10 @@ struct ucallbuf { u32 addr, len, flags; };
 struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
 /* D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode. guest(op, a, b) */
 #define SYS_guest      103
-#define GUEST_ON        1    /* a: the long for address 4 (in the caller's memory, not a valid ExecBase) -> AttnFlags */
+#define GUEST_ON        1    /* a: the long for address 4 (in the caller's memory, not a valid ExecBase) -> AttnFlags.
+                              * Open to every process on purpose (a guest is an ordinary user's program): what it
+                              * gives is its own faults as signals, page 0 read only and its long at address 4 (audit
+                              * 2026-12-24 ZINE-04; ZINE-03, the long a keyboard reset may find there, is open) */
 #define GUEST_CACHE     2    /* the caches flushed as after a program's load -> 0 (any process) */
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */

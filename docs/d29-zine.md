@@ -1,5 +1,14 @@
 # D29: ZINE, AmigaOS programs on Zenix (design note, revision 3)
 
+**What was built differs from this note in places (audit 2026-12-24, ZINE-13; read section 16 and the manual page
+`man/zine.txt` for what is there):** `/bin/zine` is set-user-id root and the kernel checks root and the console
+alone (not "no set-user-id", not the group); the ZINE block is zine's own `SYS_memalloc` region and the walk of the
+pools is the blob's (7.2 steps 3-5 and 9 describe a kernel-made block, held writes and a second walk that do not
+exist); the checksums are section 4.4's "as built" paragraph (the kernel's, built 2026-12-24), not the CRC32 table;
+path B (9.3, the reset capture) was dropped by decision: a program that hangs has no way back but a reset; a 68030
+program's own translation is not switched off on the way back (9.1 step 2 says it is: ZINE-05, open); the answer
+comes back in `struct zine_blk`, there is no `struct uzine_result`; the blob is 147 KB, not 24-32 KB.
+
 Status: **revision 3, 2026-10-30: a new design, after two independent reviews (section 18), every finding worked in.**
 Approved by the owner on 2026-10-29 and 2026-10-30 ([decisions.md](decisions.md), the entries "Amiga demos on Zenix" to
 "ZINE runs the program under Zenix, no restarts"); ROADMAP block 3½. It replaces revisions 1-2 (a warm restart into the
