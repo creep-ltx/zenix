@@ -3,6 +3,7 @@
 # wasabid's core on the PC (DESIGN D24 12.1, step 0 of section 14), no emulator, no root:
 #   tools/host/wasabi-test.sh [PART...]   parts: core check size (default: all of them)
 #                                         fuzz [SECONDS]: the whole core under libFuzzer (not in the default run)
+#                                         fuzz13 [SECONDS]: the TLS 1.3 server before the client is known, the same way
 # core    net/wasabi/pure.c (tools/host/wasabi-core-test.c): /etc/wasabid.conf and its refusals, the address filter,
 #         the frame receiver, the payload fields, AmigaDOS's bits and DateStamps, PUT's modes, the guard's names,
 #         ERR's codes (decision 2), the formatter
@@ -26,7 +27,7 @@ SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-fram
 HCFLAGS="-std=gnu99 -g -O1 -Wall -Wextra -Werror"
 WSB_SRC="net/wasabi/core.c net/wasabi/files.c net/wasabi/info.c net/wasabi/pure.c net/wasabi/run.c net/wasabi/screen.c net/wasabi/desk.c net/wasabi/tlsio.c display/lib/menutext.c"
 # the encryption's primitives (third-party code and crypto/zc: built apart, without -Werror)
-CR_SRC="crypto/zc/zc_tls13s.c crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c crypto/bearssl/src/hash/sha2small.c crypto/bearssl/src/codec/dec32be.c crypto/bearssl/src/codec/enc32be.c"
+CR_SRC="crypto/zc/zc_tls13s.c crypto/zc/zc_ed25519.c crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c crypto/bearssl/src/hash/sha2small.c crypto/bearssl/src/codec/dec32be.c crypto/bearssl/src/codec/enc32be.c"
 CR_INC="-Icrypto/bearssl/inc -Icrypto/bearssl/src"
 fails=0
 say() { echo "wasabi-test: $*"; }
@@ -115,6 +116,24 @@ part_fuzz() {
     fi
 }
 
+# the TLS 1.3 server before the client is known (tools/host/tls13-fuzz.c; audit 2026-12-24): an Ed25519 CA and a
+# certificate under it made here with openssl, as C arrays in the work folder
+part_fuzz13() {
+    local secs=$1 d="$OUT/fuzz13" n
+    command -v openssl >/dev/null || { echo "SKIPPED wasabi-test: fuzz13 (no openssl)"; return; }
+    mkdir -p "$d"
+    ( cd "$d" && openssl genpkey -algorithm ed25519 -out ca.key 2>/dev/null && openssl genpkey -algorithm ed25519 -out a.key 2>/dev/null &&
+      openssl req -new -x509 -key ca.key -subj "/CN=fuzz ca" -days 30 -outform DER -out ca.der 2>/dev/null &&
+      openssl req -new -key a.key -subj "/CN=amiga" -out a.csr 2>/dev/null &&
+      openssl x509 -req -in a.csr -CA ca.der -CAform DER -CAkey ca.key -CAcreateserial -days 30 -outform DER -out a.der 2>/dev/null &&
+      openssl pkcs8 -topk8 -nocrypt -in a.key -outform DER -out a.p8 2>/dev/null ) || { bad "fuzz13: openssl could not make the test keys"; return; }
+    for n in CA:ca.der CERT:a.der P8:a.p8; do
+        printf 'static const unsigned char %s[] = { %s };\n' "${n%%:*}" "$(od -An -v -tu1 "$d/${n#*:}" | tr -s ' \n' ' ' | sed 's/^ //; s/ $//; s/ /,/g')"
+    done >"$d/keys.h"
+    tools/host/fuzz-one.sh tls13-fuzz "$secs" "$d" tools/host/fuzz-seeds/tls13 4000 -I"$d" -Icrypto/zc $CR_INC tools/host/tls13-fuzz.c $CR_SRC
+    case $? in 0|77) ;; *) fails=$((fails + 1)) ;; esac
+}
+
 parts=("$@")
 [ ${#parts[@]} = 0 ] && parts=(core check size)
 for ((i = 0; i < ${#parts[@]}; i++)); do
@@ -122,6 +141,7 @@ for ((i = 0; i < ${#parts[@]}; i++)); do
     case "$p" in
     core|check|size) "part_$p" ;;
     fuzz) if [[ "${parts[i + 1]:-}" =~ ^[0-9]+$ ]]; then part_fuzz "${parts[i + 1]}"; i=$((i + 1)); else part_fuzz 60; fi ;;
+    fuzz13) if [[ "${parts[i + 1]:-}" =~ ^[0-9]+$ ]]; then part_fuzz13 "${parts[i + 1]}"; i=$((i + 1)); else part_fuzz13 60; fi ;;
     *) echo "wasabi-test: no part called $p"; exit 2 ;;
     esac
 done
