@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The window that asks for a chart, or about one (chart.h). */
 #include "libz.h"
-#include "../zt/zt.h"
+#include "../zt/ztsheet.h"
 #include "chart.h"
 
 static struct chartjob J;

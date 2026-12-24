@@ -3,7 +3,7 @@
  * is made of the kit's classes: the tools, the formula's field, the sheet grid (zt_sheet), the sheets' names and a
  * status line; only the cells' contents are drawn here. The sheets, formulas and files are the office core's (fx.h). */
 #include "libz.h"
-#include "../zt/zt.h"
+#include "../zt/ztsheet.h"
 #include "../keys.h"
 #include "../ztools/zx.h"
 #include "fx.h"

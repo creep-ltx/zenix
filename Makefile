@@ -714,7 +714,7 @@ $(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinf
 # programs are ZEXL: their own code private (built with -ffixed-a5), bound to the library's exports by the kernel at
 # load (crt0-zl.S, build/zl/libzt.imp.ld); no libz of their own; the constructor arrays' bounds asked for so mkzexe
 # can refuse a program that has one (_zlstart runs none)
-ZLPO := $(patsubst %,$(BUILD)/zl/zt-%.po,zt ztw ztsheet theme choose zlstart) $(patsubst %,$(BUILD)/zl/%.po,zpk keys png tinfl libdisplay)
+ZLPO := $(patsubst %,$(BUILD)/zl/zt-%.po,zt ztw theme choose zlstart) $(patsubst %,$(BUILD)/zl/%.po,zpk keys png tinfl libdisplay)
 ZLIMP := $(BUILD)/zl/libzt.imp.ld
 ZLDEPS := $(BUILD)/crt0-zl.o $(ZLIMP) $(BUILD)/libzt.1 link/user.ld
 ZLARRAYS := -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end
@@ -753,14 +753,14 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/zltest.uelf: $(BUILD)/zltest.uo $(ZLDEPS)
 	$(ZLLINK)
-ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-ztw.no $(BUILD)/zt-ztsheet.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
+ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-ztw.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
 $(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/zt/ztint.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
 # a theme's pack of decoded pictures (display/img/zpk.h, D70 stage 9): its decoder is hot, -O2
@@ -870,7 +870,7 @@ $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/z
 # DESIGN D127 (docs/d127-office.md): Zenith Office (display/office/): the core (formulas, sheets, files) compiled into
 # each program; zenith-sheet the spreadsheet. The formula machine and the cells are the recalculation: -O2, the rest -Os
 OFFCORE := $(patsubst %,$(BUILD)/zo-%.no,fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff) $(BUILD)/zdec.no $(BUILD)/zdecfn.no
-OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
+OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/zt/ztsheet.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
 $(BUILD)/zo-%.no: display/office/%.c $(OFFHDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(if $(filter fxeval recalc,$*),-O2,-Os) -c $< -o $@
 $(BUILD)/zpart.no: display/lib/zpart.c display/lib/zpart.h user/libz.h user/usys.h | $(BUILD)
@@ -907,7 +907,8 @@ $(BUILD)/zo-xlsx.no $(BUILD)/zo-ods.no $(BUILD)/zo-zdoc.no: $(BUILD)/zo-%.no: di
 $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h | $(BUILD)      # (-O2: a document's opening waits for it)
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -O2 -c $< -o $@
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
+$(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)

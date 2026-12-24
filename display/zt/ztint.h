@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* libzt's inside (DESIGN D72): what zt.c and ztw.c (the table, segments, inline bar and canvas) share. Never in the
- * library's export list: a program sees zt.h only. */
+/* libzt's inside (DESIGN D72): what zt.c and ztw.c (the table, segments, inline bar and canvas) share. In the
+ * library's export list only what the sheet grid uses (ztsheet.c, linked into its programs): a program sees zt.h. */
 #pragma once
 #include "zt.h"
 
@@ -44,13 +44,18 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e);
 int ztw_key(struct zt_win *z, struct zt_w *w, int k, const struct dpyev *e);  /* -> 1 taken */
 void ztw_tick(struct zt_w *root);               /* inline bars whose time is up hidden */
 
-/* ztsheet.c's (D127), for ZW_SHEET; ztw.c hands on */
-void zts_measure(struct zt_w *w, int *mw, int *mh);
-void zts_draw(struct zt_w *w, int foc);
-void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl);
-void zts_motion(struct zt_w *w, const struct dpyev *e);
-void zts_release(struct zt_w *w);
-int zts_key(struct zt_w *w, int k, const struct dpyev *e);
-void zts_edited(struct zt_w *w);
-void zts_focus(struct zt_w *w);
+/* the sheet grid's (D127, ztsheet.c), for ZW_SHEET. Its code is the program's (ztsheet.h), so the kit reaches it by the
+ * table its struct zt_sheet begins with */
+struct zts_ops {
+    void (*measure)(struct zt_w *w, int *mw, int *mh);
+    void (*draw)(struct zt_w *w, int foc);
+    void (*press)(struct zt_win *z, struct zt_w *w, int x, int y, int dbl);
+    void (*motion)(struct zt_w *w, const struct dpyev *e);
+    void (*release)(struct zt_w *w);
+    int (*key)(struct zt_w *w, int k, const struct dpyev *e);
+    void (*edited)(struct zt_w *w);
+    void (*focus)(struct zt_w *w);
+    void (*state)(const struct zt_w *w, char *v, int cap);      /* the cursor's cell, for zt_ui's list */
+};
+#define ZTS(w) (*(const struct zts_ops *const *)(w)->ext)
 int zt__field_key(struct zt_w *w, int k, const struct dpyev *e);        /* (zt.c) a line editor's key into w->buf */

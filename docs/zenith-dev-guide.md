@@ -98,7 +98,6 @@ kept in one line. Flags: `ZWF_GROW` (takes spare room), `ZWF_FILL` (as wide or t
 | canvas | `zt_canvas(w, h, paint, input)` | your own drawing (section 4) |
 | file chooser | `zt_choose(title, dir, name, save, done)` | a window of its own; `done(path)` or `done(0)` |
 | document view | `zt_docview(paint, input, fn)`, `zt_docview_set(w, total, top)` | a canvas with the kit's scroll bar: a page, a text (D112) |
-| sheet grid | `zt_sheet(&s, fn)`, `zt_sheet_goto`, `zt_sheet_cells`, `zt_sheet_edit` | rows and columns with headers, a cursor, a chosen area, cells edited in place; `s.cell` draws a cell's contents (D127; zt.h has the struct) |
 
 Changing a widget: `zt_settext`, `zt_set` (a value, a list's choice, a tab), `zt_setcount` (a list's rows),
 `zt_enable`, `zt_draw` (draw it again), `zt_rows(w, n)` (a list or a table n rows high, for small windows), and for a

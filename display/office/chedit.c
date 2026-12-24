@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Charts made of an area of cells, and moved about by the keys and the pointer (chart.h). */
 #include "libz.h"
-#include "../zt/zt.h"
+#include "../zt/ztsheet.h"
 #include "chart.h"
 
 static int ch_put_place(u8 *p, const struct area *a)    /* (an area even when it is one cell) */
