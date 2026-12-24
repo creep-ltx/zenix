@@ -7,6 +7,7 @@
  * also work from the keyboard (Amiga+Space, the arrows, Return, Esc). */
 #include "zdesk.h"
 #include "../menutext.h"
+#include "../zenith/zclock.h"
 #include "socket.h"
 
 /* ---- the hit areas the last drawing left ---- */
@@ -295,6 +296,7 @@ int bar_wait(void)
     }
     return w;
 }
+static struct zc_rule zone;             /* the clock's time zone (D121), as zc_cfg_read finds it */
 void bar_tick(void)
 {
     int changed = 0;
@@ -323,7 +325,8 @@ void bar_tick(void)
         k->due = now + (u32)k->every * 100;
         t[0] = 0;
         if (k->kind == B_CLOCK) {
-            u32 s = sys_time() % 86400;
+            zc_t l = zc_tolocal(&zone, (zc_t)sys_time());      /* (D121: local time, as Zenith's panel) */
+            u32 s = (u32)(l - (zc_t)zc_day(l) * 86400);
             sprintf(t, "%02u:%02u", s / 3600, s / 60 % 60);
             if (k->every == 1)          /* (D125: looked at again when the minute changes, not every second) */
                 k->due = now + (60 - s % 60) * 100;
@@ -943,6 +946,9 @@ void bar_event(const struct dpyev *e)
 void bar_init(void)
 {
     u32 now = sys_ticks();
+    struct zc_cfg c;
+    zc_cfg_read(&c);
+    zone = c.tz;
     for (int i = 0; i < nblocks; i++)
         blocks[i].due = now;
     bar_tick();
