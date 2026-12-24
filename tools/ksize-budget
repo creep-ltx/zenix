@@ -273,7 +273,7 @@ input      600     32
 audio      660     36
 a3000     2400    100
 blk        460     16
-rtc       2150      4
+rtc       2350     12
 proc     19700    504
 syscall   8150      0
 vfs      12300   1600

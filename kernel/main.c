@@ -431,6 +431,8 @@ static __attribute__((noreturn, noinline)) void idle_loop(void)
     mem_boot_release();         /* D45: kmain is done (it called us and is never returned to): its span to the pool */
     for (;;) {
         proc_reap_orphans();
+        if (__builtin_expect(rtc_pending, 0))
+            rtc_check();        /* DRV-09: the boot's clock, seen to tick? */
         kwork();                /* queued input first: it may wake a reader */
         schedule();             /* run anything ready; returns when idle */
         serial_tx_drain();
