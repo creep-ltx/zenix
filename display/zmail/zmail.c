@@ -1028,9 +1028,9 @@ int zm_step(int ticks)
         if (!nw) view = V_LIST;
         apply_view();
     }
-    /* a choice in the list that rests a quarter of a second is read (wide); a folder chosen is opened */
+    /* a choice in the list that rests half a second is read (wide: longer than the time between two steps down the list); a folder chosen is opened */
     if (tbl->value != last_row) { last_row = tbl->value; row_t = sys_ticks(); rest = 1; set_buttons(); }
-    if (rest && narrow <= 0 && sys_ticks() - row_t >= 25) {
+    if (rest && narrow <= 0 && sys_ticks() - row_t >= 50) {
         rest = 0;
         int i = msg_at(tbl->value);
         if (i >= 0 && (!pmok || S.m[i].uid != puid)) op_read(tbl->value);
@@ -1176,7 +1176,7 @@ int main(int argc, char **argv)
         op_open();
     last_check = sys_ticks();
     /* (audit 2026-12-24, desktop-16: it woke four times a second) woken by the clock only for what is due: a chosen
-     * row's quarter second of rest, the next look for new mail; else a minute, or an event */
+     * row's half second of rest, the next look for new mail; else a minute, or an event */
     for (;;) {
         int w = 6000;                   /* (once a minute at least: the dates follow midnight and the zone, D128) */
         if (rest) w = 5;
