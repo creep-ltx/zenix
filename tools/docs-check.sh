@@ -137,10 +137,10 @@ cnt=$( { count programs '(^|[ (])[0-9]+ programs\b' "$nprog"; count programs '(^
 
 # audit 2026-12-24 SYS-09: a helper is written once (CLAUDE.md "Shared code": libz, never a private copy). The
 # tell-tale constant of a copy fails outside the files that keep their own, each for its reason: CRC-32's polynomial
-# (user/zcrc.c the one and user/libz.h its inline for one small file; user/xfer/zmodem.c CTerm's engine, a byte at a
+# (boot/demounpack.c the demo floppy's loader, boot code without libz; user/zcrc.c the one and user/libz.h its inline for one small file; user/xfer/zmodem.c CTerm's engine, a byte at a
 # time beside its CRC-16) and base64's alphabet
 # (user/zenc.c the one; net/ssh/wire.c ssh's strict, bounded pair for key files). Not looked at: the PC's tools and
-# test models (tools/) and other people's source (the imports below). After the local-time merge (D128): 146097, the
+# test models (tools/) and other people's source (the imports below). After the local-time branch is merged: 146097, the
 # days of 400 years, with user/ztz.c the one and kernel/rtcdigits.h the kernel's
 once() {    # once <what and where the one is> <the constant> <the files that may hold it, a regex>
     for f in $(git grep -lIiF -e "$2" -- '*.c' '*.h' '*.S' ':!tools/' ':!libc/picolibc/' ':!net/lwip/' ':!crypto/bearssl/' \
@@ -148,7 +148,7 @@ once() {    # once <what and where the one is> <the constant> <the files that ma
         bad "$f has its own $1"
     done
 }
-once "CRC-32: call libz's zcrc32 (user/zcrc.c)" edb88320 'user/zcrc\.c|user/libz\.h|user/xfer/zmodem\.c'
+once "CRC-32: call libz's zcrc32 (user/zcrc.c)" edb88320 'user/zcrc\.c|user/libz\.h|user/xfer/zmodem\.c|boot/demounpack\.c'
 once "base64: call libz's zb64enc, zb64dec (user/zenc.c)" 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/' \
      'user/zenc\.c|net/ssh/wire\.c'
 
