@@ -183,7 +183,7 @@ def emulator_slot():
             except OSError:
                 f.close()
                 continue
-            while float(open("/proc/loadavg").read().split()[0]) > 16:
+            while float(open("/proc/loadavg").read().split()[0]) > float(os.environ.get("ZENIX_LOAD_MAX", "16")):
                 time.sleep(30)
             _held = _Slot(f)
             return _held
