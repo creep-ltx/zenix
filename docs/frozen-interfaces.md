@@ -1182,7 +1182,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   its settings `tools`, `grid-lines`. (Same branch, 2026-12-24, d127-office.md 16:) the chunks `HIDE`, `FILT` and `CHRT`, a
   filter's kinds `FK_*` 1-3 and its texts (a day `\1yyyy-mm-dd`), a chart's kinds `CH_*` 1-4, `CF_LEGEND` 1 and the order of its
   references; the function `SUBTOTAL` is number 110; the parts' paths `/usr/lib/zenith-office/filter` and `chart`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
-  `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `struct zt_sheet` (grows at its end), `zt_w`'s
-  new last field `ext`, the functions `zt_sheet`, `zt_sheet_goto`, `zt_sheet_select`, `zt_sheet_scroll`,
-  `zt_sheet_cells`, `zt_sheet_edit`, `zt_sheet_page`, `zt_sheet_row`, `zt_sheet_at`, under `__zl_abi_10`. `struct dec` (display/lib/zdec.h) is a
+  `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `zt_w`'s
+  new last field `ext`, whose struct begins with the grid's `struct zts_ops` (display/zt/ztint.h; grows at its end), and the hooks the
+  grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
+  itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.

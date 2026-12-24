@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* libzt's sheet grid (DESIGN D127, docs/d127-office.md 5.4): rows and columns with their headers, a cursor, an area
+/* The sheet grid of the kit's programs that show one (DESIGN D127, docs/d127-office.md 5.4): rows and columns with their headers, a cursor, an area
  * chosen, rows and columns that stay in view, widths dragged with the mouse, a cell's text edited in place, scroll
  * bars. The cells' contents are the program's: cell() draws one, inside its clip. Drawn with D70 29's model: a cursor
  * move draws two cells and the headers' marks, a scroll copies what stays and draws the strip that came in. */
 #include "libz.h"
 #include "ztint.h"
+#include "ztsheet.h"
 #include "../keys.h"
 
 #define T zt_th
 #define G(w) ((struct zt_sheet *)(w)->ext)
 enum { DR_NONE, DR_SELECT, DR_COLS, DR_ROWS, DR_WIDTH, DR_VBAR, DR_HBAR, DR_PICK, DR_OWN };
+static void zts_edited(struct zt_w *w);
 static int drag, drag_c, drag_d;        /* what the pressed button does (one pointer) */
 
 static unsigned mix(unsigned a, unsigned b, int t)
@@ -363,7 +365,7 @@ static void bars(struct zt_w *w, const struct geo *g)
         zt_fill(id, g->x1, g->y1, sb, sb, bg);
     }
 }
-void zts_draw(struct zt_w *w, int foc)
+static void zts_draw(struct zt_w *w, int foc)
 {
     struct zt_sheet *s = G(w);
     struct geo g;
@@ -570,8 +572,8 @@ void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all)
     int x = col_x(w, &g, s->cc) - 1, y = row_y(w, &g, s->cr) - 1;
     again(w, &g, x, y, x + s->ew, y + s->rh + 1);
 }
-void zts_focus(struct zt_w *w) { if (G(w)->edit) zts_edited(w); }      /* the keys came or went: the edited text's cursor */
-void zts_edited(struct zt_w *w)         /* the text or its cursor changed: only its box drawn */
+static void zts_focus(struct zt_w *w) { if (G(w)->edit) zts_edited(w); }      /* the keys came or went: the edited text's cursor */
+static void zts_edited(struct zt_w *w)         /* the text or its cursor changed: only its box drawn */
 {
     struct geo g;
     int x, y, ww, hh;
@@ -581,7 +583,7 @@ void zts_edited(struct zt_w *w)         /* the text or its cursor changed: only 
     again(w, &g, x, y, x + ww, y + hh);
     if (G(w)->typed) G(w)->typed(w);
 }
-int zts_key(struct zt_w *w, int k, const struct dpyev *e)       /* -> 1 taken */
+static int zts_key(struct zt_w *w, int k, const struct dpyev *e)       /* -> 1 taken */
 {
     struct zt_sheet *s = G(w);
     struct geo g;
@@ -602,7 +604,7 @@ int zt_sheet_page(const struct zt_w *w, int *cols)
 }
 
 /* ---- the pointer ---- */
-void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
+static void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
 {
     struct zt_sheet *s = G(w);
     struct geo g;
@@ -663,7 +665,7 @@ void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
     drag = DR_SELECT;
     zt_sheet_goto(w, r, c, ext);
 }
-void zts_motion(struct zt_w *w, const struct dpyev *e)
+static void zts_motion(struct zt_w *w, const struct dpyev *e)
 {
     struct zt_sheet *s = G(w);
     struct geo g;
@@ -695,7 +697,7 @@ void zts_motion(struct zt_w *w, const struct dpyev *e)
         zt_sheet_goto(w, r, c, drag == DR_SELECT ? 1 : 2);
     }
 }
-void zts_release(struct zt_w *w)
+static void zts_release(struct zt_w *w)
 {
     int was = drag;
     struct geo g;
@@ -706,7 +708,7 @@ void zts_release(struct zt_w *w)
     if (was == DR_HBAR) zt_draw_part(w, w->x + 1, g.y1, g.x1 - w->x - 1, T.scrollbar);
     if (was == DR_WIDTH && G(w)->resize) G(w)->resize(w, drag_c, 0);     /* (it is done: kept) */
 }
-void zts_measure(struct zt_w *w, int *mw, int *mh)
+static void zts_measure(struct zt_w *w, int *mw, int *mh)
 {
     struct zt_sheet *s = G(w);
     s->rh = (short)(s->rowh > 0 ? s->rowh : zt_font[ZF_UI].height + 2 * T.unit - (T.unit > 2) + 1);
@@ -715,10 +717,13 @@ void zts_measure(struct zt_w *w, int *mw, int *mh)
     *mw = s->hw + 40 * T.unit;
     *mh = s->hh + 3 * s->rh + T.scrollbar;
 }
+static void zts_state(const struct zt_w *w, char *v, int cap) { snprintf(v, (unsigned)cap, "%d %d", G(w)->cr + 1, G(w)->cc + 1); }
+static const struct zts_ops ops = { zts_measure, zts_draw, zts_press, zts_motion, zts_release, zts_key, zts_edited, zts_focus, zts_state };
 struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open)
 {
     struct zt_w *w = zt_new(ZW_SHEET, 0);
     if (w) {
+        s->ops = &ops;
         w->ext = s;
         w->fn = open;
         w->flags = ZWF_FILL | ZWF_GROW;

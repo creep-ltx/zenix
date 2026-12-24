@@ -242,7 +242,7 @@ struct zt_w {
     void (*mark)(struct zt_w *w, int row);
     int (*marked)(struct zt_w *w, int row);
     void (*dragout)(struct zt_w *w, int row);
-    void *ext;                          /* D127 (__zl_abi_10): a sheet grid's struct zt_sheet */
+    void *ext;                          /* D127 (__zl_abi_10): a sheet grid's struct zt_sheet (ztsheet.h) */
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
@@ -315,47 +315,6 @@ void zt_docview_set(struct zt_w *w, int total, int top);
 void zt_rows(struct zt_w *w, int n);
 /* D112 10.4 A: paths dropped on window w (DND_PATHS: one a line) given to fn (0: no more drops) */
 void zt_accept_drops(struct zt_win *w, void (*fn)(struct zt_win *, const char *paths));
-/* D127 (docs/d127-office.md 5.4): a sheet grid, rows x cols cells under headers A, B .. and 1, 2 .., drawn by the
- * program: cell(w, r, c, x, y, ww, hh, sel) draws one cell's contents (its background is there: the field's colour, or
- * the select colour when sel; the drawing is clipped to it) and says 1 when its text goes on into the cell at its
- * right (no line between them; that one draws the rest). The struct is the program's, kept, zeroed at first */
-struct zt_sheet {
-    int rows, cols;                     /* how many there are */
-    int urows, ucols;                   /* how many are used (the scroll bars' reach) */
-    int cr, cc, ar, ac;                 /* the cursor's cell; the chosen area is from it to ar, ac */
-    int top, left, fr, fc;              /* the first row and column shown after the fr rows, fc columns that stay */
-    short rowh;                         /* the rows' height in pixels, 0 the font's */
-    short rh, hh, hw, ew;               /* the kit's: a row, the headers, the edited text's box */
-    unsigned char lines, edit;          /* the lines between the cells; the kit's: a cell is being edited */
-    int (*colw)(struct zt_w *w, int c); /* a column's width in pixels */
-    int (*cell)(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel);
-    int (*joined)(struct zt_w *w, int r, int c);        /* 1: the cell at its left goes on into this one (0: none does) */
-    void (*moved)(struct zt_w *w);      /* the cursor or the area changed */
-    void (*scrolled)(struct zt_w *w);
-    void (*resize)(struct zt_w *w, int c, int px);      /* a width dragged; px 0: let go; -1: a double click, what fits */
-    int (*pick)(struct zt_w *w, int r, int c, int drag);    /* a cell pressed while one is edited -> 1: used by it */
-    int (*ended)(struct zt_w *w, int how);      /* another cell pressed: the edited text to be taken -> 0: it is wrong */
-    void (*typed)(struct zt_w *w);      /* the edited text changed (w->buf, len, cur) */
-    const unsigned *hid;                /* rows that are not shown: bit r & 31 of hid[r / 32], for rows below nhid (a */
-    int nhid;                           /* multiple of 32; 0: all are shown). The program's: zt_draw after a change */
-    /* what lies over the cells (charts): drawn after the cells of each pane (bit 0: right of the columns that stay, bit
-     * 1: below the rows that stay), clipped to x0, y0 .. x1, y1, the part of it being drawn; zt_sheet_at has the places */
-    void (*over)(struct zt_w *w, int pane, int x0, int y0, int x1, int y1);
-    int (*press)(struct zt_w *w, int x, int y, int pane, int dbl);      /* a press on the cells -> 1: used, drag gets the rest */
-    void (*drag)(struct zt_w *w, int x, int y, int up);
-};
-struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open);      /* open: a double click on the cursor's cell */
-void zt_sheet_goto(struct zt_w *w, int r, int c, int extend);   /* the cursor there, in view; extend: the area up to there */
-void zt_sheet_select(struct zt_w *w, int r0, int c0, int r1, int c1);
-void zt_sheet_scroll(struct zt_w *w, int top, int left);
-void zt_sheet_cells(struct zt_w *w, int r0, int c0, int r1, int c1);    /* drawn again */
-/* the upper left corner of a cell as a pane has it: it may lie far outside the window */
-void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y);
-int zt_sheet_row(const struct zt_w *w, int r, int n);   /* the row n shown rows below r (n < 0: above), as far as there are any */
-/* the cursor's cell edited in place: its text in buf (cap bytes; w->len, w->cur, as a field), all: chosen whole; buf 0: it
- * ends, with cap -1: the program changed the text or the cursor itself, drawn again */
-void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all);
-int zt_sheet_page(const struct zt_w *w, int *cols);     /* the whole rows (and columns) shown */
 void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */
 void zt_settext(struct zt_w *w, const char *text);
 void zt_setcount(struct zt_w *w, int count);   /* a list's rows */

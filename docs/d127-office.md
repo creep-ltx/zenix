@@ -226,8 +226,9 @@ Column and row headers (letters, numbers), grid lines, the selection and the cur
 column widths and row heights dragged with the mouse, scrolling by copying what stays and drawing the new strip, the
 editing field over a cell. The cells' contents are drawn by the program in a callback (the class's content area,
 D112's rule), each cell only when its own state changed (zenith-edit's row-number trick: a number made from what the
-cell shows). In libzt, so a Lua program and the database's table view can use it too; about 6 KB (*proposed*,
-measured when built, a cost every Zenith session pays once: said in the commit).
+cell shows). Linked into each program that shows one (`display/zt/ztsheet.c`, 15 KB), not into libzt: it was there at first, and the 15 KB
+it cost every desktop kept zenith-web from starting on a machine with 8 MB (*measured* 2026-12-24, browser-test's
+small machine). libzt knows the kind `ZW_SHEET` and reaches the grid through its table `struct zts_ops`. The same goes for `zt_rich` (5.5).
 
 ### 5.5 The rich-text field: a ZT class `zt_rich`
 
@@ -457,7 +458,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `iff.c`, `bookio.c` | IFF, `FORM ZSHT`, CSV and tab-separated text |
 | `sheet.c`, `sheet.app` | zenith-sheet, a package of its own |
 | `print.c`, `pdfw.c` | the part `/usr/lib/zenith-office/pdf`: a sheet on A4 pages, PDF with TrueType subsets |
-| `display/zt/ztsheet.c` | libzt's sheet grid (`ZW_SHEET`, `zt_sheet`, `__zl_abi_10`) |
+| `display/zt/ztsheet.c` | the sheet grid (`ZW_SHEET`, `zt_sheet`), linked into the programs that show one; libzt's hooks for it `__zl_abi_10` |
 | `display/lib/zpart.c` | the parts loader, moved from ports/netsurf (zenith-web uses this one), with `zpart_unload` for a part that leaves nothing behind |
 
 ### 14.2 Where it differs from the design

@@ -3,7 +3,7 @@
  * the exact decimals' sine. On a screen everything is made of fills, with soft edges where the server blends; few pens
  * are told apart by lines in the areas and by the marks on the lines. */
 #include "libz.h"
-#include "../zt/zt.h"
+#include "../zt/ztsheet.h"
 #include "chart.h"
 
 /* ch_hue on a dark ground */

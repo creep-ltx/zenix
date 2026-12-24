@@ -82,7 +82,7 @@ zenix/
   `/usr/lib/zenith-office/chart` (`chart.h`): `chdraw.c` (charts drawn, on screen and paper), `chedit.c` (made and moved),
   `chartui.c` (their window). Shared with other programs: `display/lib/zdec.c`,
   `zdecfn.c` (exact decimals: zenith-calc too), `display/lib/zpart.c` (parts loaded on demand: zenith-web too),
-  `display/zt/ztsheet.c` (libzt's sheet grid).
+  `display/zt/ztsheet.c` (the sheet grid, linked into the programs that show one).
 - **`libc/`, the standard C library (DESIGN D27, docs/d27-c-library.md):** `picolibc/` picolibc 1.8.10, only the files
   built (`sources.mk`, `picolibc.h`, its licences, README); `zenix/` Zenix's port (the system layer, the streams,
   the start and exit, `strerror`, `dprintf`, directories, the 64-bit division, termios, `posix_spawn` and the

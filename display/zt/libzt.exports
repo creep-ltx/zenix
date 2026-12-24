@@ -266,16 +266,14 @@ zt_theme_resend
 __zl_abi_8
 # D124 (docs/d124-remote-full.md 10): the canvas flag ZWX_OWN honoured
 __zl_abi_9
-# D127 (docs/d127-office.md 5.4): the sheet grid; zt_w grew (ext)
-zt_sheet
-zt_sheet_goto
-zt_sheet_select
-zt_sheet_scroll
-zt_sheet_cells
-zt_sheet_edit
-zt_sheet_page
-zt_sheet_row
-zt_sheet_at
+# D127 (docs/d127-office.md 5.4): the sheet grid's hooks; zt_w grew (ext). The grid is the programs' own (ztsheet.c)
+zt__field_key
+zt__text_y
+zt__clip
+zt__qual
+zt__arw
+zt__arrows
+zt__arrow_at
 __zl_abi_10
 # D128 (docs/d128-local-time.md): local time, user/ztz.h: every program of the desktop shows the zone by one copy
 zlocal

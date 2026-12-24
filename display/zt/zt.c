@@ -1572,7 +1572,7 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
 }
 static void mark(struct zt_w *w)        /* the focus came or went: drawn so (a sheet's cursor is its mark already) */
 {
-    if (w->kind == ZW_SHEET) zts_focus(w);
+    if (w->kind == ZW_SHEET) ZTS(w)->focus(w);
     else zt_draw(w);
 }
 static void set_focus(struct zt_win *z, struct zt_w *w)
@@ -1794,7 +1794,7 @@ static void release(struct zt_win *z, int x, int y)
     if (!z->gone)                       /* (the callback may have closed the window) */
         set_hot(z, under, x, y);
 }
-static void edited(struct zt_w *w) { if (w->kind == ZW_SHEET) zts_edited(w); else zt_draw(w); }     /* (D127: a sheet's cell) */
+static void edited(struct zt_w *w) { if (w->kind == ZW_SHEET) ZTS(w)->edited(w); else zt_draw(w); }     /* (D127: a sheet's cell) */
 /* a key in a text field -> 1 taken, 0 not (Up, Down, Esc and other keys a field has no use for: the window's) */
 int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
@@ -2058,8 +2058,7 @@ static void ui_tree(struct ui_out *o, struct zt_w *w)
         break;
     }
     case ZW_SHEET: {                    /* (D127) the cursor's cell */
-        const struct zt_sheet *g = w->ext;
-        snprintf(v, sizeof v, "%d %d", g->cr + 1, g->cc + 1);
+        ZTS(w)->state(w, v, sizeof v);
         ui_line(o, "sheet", w->x, w->y, w->w, w->h, fl, named, v);
         break;
     }
