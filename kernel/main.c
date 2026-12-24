@@ -187,9 +187,30 @@ void exc_c(u32 *rb)
     panic("unhandled exception");
 }
 
+/* Audit 2026-12-24 DRV-02 (DESIGN D19 5.4's storm guard): level 2 is a shared, level-triggered line. A device the
+ * kernel has no handler for that holds it (a Zorro board AmigaOS left interrupting, until its driver stops it) made
+ * the level-2 handler run again the moment it returned, for ever: a machine that hangs at the boot. 64 level-2
+ * interrupts in a row without a cause switch PORTS off until the next vertical blank, which switches it on again: the
+ * line is looked at once a frame, everything else runs, and the kernel log says so (and when it is quiet again). The
+ * tick shares PORTS, so the clock runs slow while it lasts. */
+static u8 irq2_none;                    /* level-2 interrupts in a row that nothing explained */
+static volatile u8 irq2_storm;          /* 1: PORTS on, watching for a quiet frame; 2: PORTS off until the next frame */
+#ifdef DIAG_IRQSTORM                    /* a test build (tools/kern-test.sh storm): a program holds the line */
+volatile u8 diag_storm;
+#endif
+
 void irq3_c(void)
 {
     INTREQ = INTF_VERTB;
+    if (__builtin_expect(irq2_storm, 0)) {
+        if (irq2_storm == 2) {
+            irq2_storm = 1;
+            INTENA = INTF_SETCLR | INTF_PORTS;
+        } else {
+            irq2_storm = 0;             /* a frame without it: over (irq_other_report says so) */
+            kwork_pending = 1;
+        }
+    }
     gfx_vblank();
 }
 
@@ -235,7 +256,15 @@ void irq_other_c(u32 fv)
 
 static void irq_other_report(void)
 {
-    static u8 told;
+    static u8 told, storm_told;
+    if (irq2_storm && !storm_told) {
+        storm_told = 1;
+        kprintf("irq: level 2 is held by a device without a handler (a Zorro board AmigaOS left running?): looked at "
+                "once a frame, the clock runs slow\n");
+    } else if (!irq2_storm && storm_told) {
+        storm_told = 0;
+        kprintf("irq: level 2 is quiet again\n");
+    }
     u8 news = irq_other_seen & (u8)~told;
     if (!news)
         return;
@@ -292,8 +321,19 @@ void irq2_c(u32 *rb)
     u32 sr = *(u16 *)(rb + 15);
     u8 icr = CIAA(CIA_ICR);             /* read acknowledges the CIA */
     INTREQ = INTF_PORTS;
-    if (!(icr & 0x1F))
-        ide_stray_irq();                /* not the CIA: Gayle's IDE latch (it shares level 2) */
+    if ((icr & 0x1F) || ide_stray_irq())        /* not the CIA: Gayle's IDE latch (it shares level 2) */
+        irq2_none = 0;
+    else if (++irq2_none >= 64) {       /* DRV-02: nobody's, again and again: off until the next frame */
+        irq2_none = 0;
+        if (!irq2_storm)
+            kwork_pending = 1;
+        irq2_storm = 2;
+        INTENA = INTF_PORTS;
+    }
+#ifdef DIAG_IRQSTORM
+    if (diag_storm)
+        INTREQ = INTF_SETCLR | INTF_PORTS;      /* the line held: the request is there again at once */
+#endif
     if (icr & 8)
         kbd_isr();                      /* only queues the code */
     if (icr & 0x10)

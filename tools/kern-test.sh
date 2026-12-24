@@ -9,6 +9,8 @@
 #   exit       K-01, DRV-04: no tick is lost while processes with hundreds of memory blocks end (68020)
 #   heal       K-02: a program that writes just outside its memory block is named and ended, the damaged block
 #              header rebuilt, the system goes on (68020: without protection)
+#   storm      DRV-02: a device that holds the level-2 interrupt line (a test kernel, DIAG=-DDIAG_IRQSTORM, plays it)
+#              no longer hangs the machine: programs go on, the kernel log says it and when it is over
 #   oom        K-04, K-05, K-14: the limits (memory kept for root, a user's processes, the tables' last slots), and
 #              a console's first use with memory full (the switch refused, no panic)
 #   oom040     the same with memory protection on
@@ -159,7 +161,21 @@ EOS
     grep -q 'panic\|heap corrupt' "$D/dmesg.out" "$D/run.log" && { echo "FAIL: $1: a panic in the log"; fail=1; }
 }
 
-[ $# = 0 ] && set -- split split040 exit heal oom oom040
+storm_part() {      # a kernel of its own (a variant: its own build directory)
+    local B="$OUT/b-storm"
+    make -s -j4 BUILD="$B" DIAG=-DDIAG_IRQSTORM all >"$OUT/storm-build.log" 2>&1 || { echo "FAIL: storm: the DIAG_IRQSTORM build ($OUT/storm-build.log)"; fail=1; return; }
+    prog stormtest 16384 --split
+    D="$OUT/storm"; mkdir -p "$D"
+    cp "$B/zenix.adf" "$B/zenix.hdf" "$D/" || exit 1
+    rm -rf "$B"
+    : > "$D/put.cmd"
+    put "$OUT/stormtest.zx" /tests/stormtest
+    simple_part storm fsuae/a1200-020-fast.fs-uae 120 1 /tests/stormtest
+    grep -q 'irq: level 2 is held by a device' "$D/dmesg.out" && grep -q 'irq: level 2 is quiet again' "$D/dmesg.out" ||
+        { echo "FAIL: storm: the kernel log does not say the storm and its end"; fail=1; }
+}
+
+[ $# = 0 ] && set -- split split040 exit heal storm oom oom040
 for part in "$@"; do
     case "$part" in
     split)    split_part split fsuae/a1200-020-fast.fs-uae ;;
@@ -170,6 +186,7 @@ for part in "$@"; do
               simple_part heal fsuae/a1200-020-fast.fs-uae 120 4 /tests/healtest
               [ "$(grep -c 'its memory: killed' "$D/dmesg.out")" -eq 2 ] && [ "$(grep -c 'is rebuilt' "$D/dmesg.out")" -eq 2 ] ||
                   { echo "FAIL: heal: the kernel log does not name the two programs and the two rebuilt headers"; fail=1; } ;;
+    storm)    storm_part ;;
     oom)      oom_part oom fsuae/a1200-020-fast.fs-uae ;;
     oom040)   oom_part oom040 fsuae/matrix/a1200-040.fs-uae ;;
     *) echo "kern-test: no part $part"; exit 2 ;;

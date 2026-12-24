@@ -306,6 +306,13 @@ __attribute__((cold, optimize("Os"))) static void lim_say(const struct proc *p, 
 
 __attribute__((cold, optimize("Os"))) long lim_call(u32 which, u32 v)
 {
+#ifdef DIAG_IRQSTORM                    /* a test build (main.c, tools/kern-test.sh storm): level 2 held (1), let go (0) */
+    extern volatile u8 diag_storm;
+    if (which == 0x570000) {
+        diag_storm = (u8)v;
+        return 0;
+    }
+#endif
     if (which > LIM_UPROCS)
         return -EINVAL;
     if (v != LIM_ASK) {

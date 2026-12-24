@@ -358,19 +358,20 @@ int ide_gayle(void) { return gayle_found; }
 /* called by irq2_c when a level-2 interrupt had no CIA cause: the IDE interrupt latch. The drive's status is read
  * first (it drops its line, and on the A4000 that read is what clears the latch), then the Gayle latch. Counts them
  * and says so once; with gayle_quiet() and nIEN this is not expected to happen. */
-void ide_stray_irq(void)
+int ide_stray_irq(void)                 /* -> 1 when the latch was the cause */
 {
     if (!ide_irq_latch)
-        return;
+        return 0;
     u8 v = *(volatile u8 *)ide_irq_latch;
     if (!(v & 0x80))
-        return;
+        return 0;
     if (ide_base)
         (void)IDE_REG(7);
     if (ide_irq_latch == GAYLE_A1200_LATCH)
         *(volatile u8 *)ide_irq_latch = 0x7C;
     if (!stray_irqs++)
         kprintf("ide: stray IDE interrupt cleared (latch %p)\n", ide_irq_latch);
+    return 1;
 }
 
 KINIT int ide_init(void)

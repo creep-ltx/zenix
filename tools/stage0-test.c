@@ -35,6 +35,9 @@ static void gs_wr(u32 base, u32 off, u32 v)
 }
 static u32 beam;
 static u32 gs_clock(void) { return ++beam; }
+/* audit 2026-12-24 DRV-02: the words stage0 writes to an A2065's LANCE (address, value) */
+static u32 lance_log[8][2], lance_n;
+static void lance_w16(u32 a, u32 v) { if (lance_n < 8) { lance_log[lance_n][0] = a; lance_log[lance_n][1] = v; } lance_n++; }
 #include "../boot/stage0.c"
 
 static u32 start_map = 0xf20 / 2;
@@ -179,6 +182,21 @@ int main(int argc, char **argv)
     hw.genet = 0; hw.genet_stop = 0; genet_writes = 0;
     stage0_stop(&hw, 0);
     CHECK("no genet", genet_writes << 8 | hw.genet_stop, 0);
+    CHECK("no A2065: nothing written to a board", lance_n, 0);
+
+    /* DRV-02: an A2065 among the boards (and an Ameristar one) is stopped at the hand-over: CSR0 chosen, then STOP;
+     * no other board is touched; a dry run writes nothing */
+    hw.nboards = 3;
+    hw.board[0].manufacturer = 0x202; hw.board[0].product = 112; hw.board[0].addr = 0x00E90000;
+    hw.board[1].manufacturer = 0x202; hw.board[1].product = 84; hw.board[1].addr = 0x00EA0000;     /* (another card) */
+    hw.board[2].manufacturer = 0x41D; hw.board[2].product = 1; hw.board[2].addr = 0x00EB0000;
+    stage0_stop(&hw, 1);
+    CHECK("A2065: a dry run writes nothing", lance_n, 0);
+    stage0_stop(&hw, 0);
+    CHECK("A2065: two boards stopped, four words", lance_n, 4);
+    CHECK("A2065: the address port first", lance_log[0][0] << 4 | lance_log[0][1], 0x00E94002u << 4);
+    CHECK("A2065: then STOP in CSR0", lance_log[1][0] << 4 | lance_log[1][1], 0x00E94000u << 4 | 4);
+    CHECK("the Ameristar one too", lance_log[3][0] << 4 | lance_log[3][1], 0x00EB4000u << 4 | 4);
     printf(fails ? "FAILED (%d)\n" : "all ok\n", fails);
     return fails != 0;
 }

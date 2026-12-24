@@ -156,7 +156,7 @@
 # 2026-12-19 (D111, a machine that stands still): proc 14,800 -> 16,100 (proc_dump: the process table, each one's wait,
 # user PC and kernel stack on the serial port and the kernel log; the 10-s kernel-code watchdog), serial 6,300 -> 6,400
 # (its 0x1d p command); kernel.bin about + 1,200, TOTAL 249,400 -> 250,700.
-start     4850   8200
+start     4950   8200
 # 2026-11-23 (D60 stage 4): drv 3,606 -> 6,856 and bss + 85 (DRV_AUDIO and DRV_PARXFER with the plipbox's line,
 # net/drv/plipbox-line.c, 2.6 KB of it in the protection span, given back when protection is off), main + 104 and bss
 # + 576 (the boot tables' copies, kboot and khw), mem + 316 (the heap's back-link and merge checks, the kernel's blocks
@@ -256,7 +256,11 @@ start     4850   8200
 # defaults and SYS_limit, a user's process count, proc_owning and proc_blame), ipc 5,000 -> 5,050 (the ports kept for
 # root), vfs within its budget; kernel.bin 256,876 -> 259,488, TOTAL 256,900 -> 259,550; the RAM floppy's RAM disk 627
 # -> 621 KB (Makefile), 4,704 bytes left.
-main       6600   1700
+# 2026-12-24 (the audit's DRV-03, DRV-05, DRV-02): serial 6,500 -> 6,800 (6,652: the transmit interrupt), floppy 4,500
+# -> 5,000 (4,901: the sleeping waits, fd_exit), main 6,300 -> 6,900 (the level-1 handler; level 2's storm guard and its
+# two log lines), start 4,850 -> 4,950 (stage0, in the boot's span: an A2065 stopped at the hand-over); kernel.bin
+# 259,488 -> 260,888 (3,304 bytes left on the RAM floppy); TOTAL 262,000 until the audit's last fix is in.
+main       6900   1700
 serial    6800   6510
 mem       6150    252
 ide       5050    560
