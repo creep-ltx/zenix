@@ -16,10 +16,11 @@
  * The long waits sleep (audit 2026-12-24 DRV-05; until then every wait was a busy loop inside the system call, and
  * the kernel is never preempted: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else
  * running): the motor's spin-up and a track's DMA are waited for a tick at a time with the caller asleep (fd_nap),
- * so other programs run meanwhile; a write sleeps until 30 ms before its known end and polls from there (the write
- * gate must close within milliseconds of the last word). Short, exact waits stay busy: a step's 3 ms, the 15 ms
+ * so other programs run meanwhile; a write's own 220 ms stay a busy wait (the write gate must close within
+ * milliseconds of the last word, and a sleeper wakes only when it is scheduled), its verify is a read and sleeps.
+ * Short, exact waits stay busy: a step's 3 ms, the 15 ms
  * settle, the side line's 1.5 ms; a long seek naps at every eighth step. The index pulse's time is credited to the
- * random pool only when it was seen in a busy poll (a tick's poll has the tick's time, not the motor's). The caller
+ * random pool only when it was seen in a busy poll (a write's; a tick's poll has the tick's time, not the motor's). The caller
  * may be ended while it sleeps here (a server killed twice): fd_exit, from proc_exit, then stops the DMA and
  * forgets the cached track and the head's place.
  */
@@ -337,11 +338,12 @@ static int dma(int write, int words, int cyl)
     DSKLEN = len;
     DSKLEN = len;                                       /* the second write starts the DMA */
     u32 t0 = now(), limit = eclock_hz / 1000 * ((write ? 20u : 300u) + (u32)words * 32u * 11u / 10000u);
-    /* DRV-05: asleep while the DMA runs. A read until the block is done (found up to a tick late: it has stopped by
-     * itself). A write until 30 ms before its end (the words at 32 us each: the DMA starts at once), then polled:
-     * the write gate is closed WRITE_TAIL_MS after the last word, never a tick late */
-    u32 wms = (u32)words * 32u / 1000u;                 /* a write's length in ms */
-    u32 nap_until = !write ? 0xFFFFFFFFu : wms > 30 ? (wms - 30) * (eclock_hz / 1000) : 0;
+    /* DRV-05: asleep while a read's DMA runs, until the block is done (found up to a tick late: it has stopped by
+     * itself) */
+    /* (a write is never slept through: the caller comes back only when it is scheduled again, and another process's
+     * long stretch in the kernel, a big program's memory being cleared, would let the DMA end with the write gate
+     * still open: the start of the track written over. Its 220 ms stay a busy wait, as before) */
+    u32 nap_until = write ? 0 : 0xFFFFFFFFu;
     (void)CIAB(CIA_ICR);                                /* an index pulse from before: not this wait's */
     while (!(INTREQR & INTF_DSKBLK)) {
         int napped = (u32)(now() - t0) + eclock_hz / 50 < nap_until;    /* (20 ms of room: a nap is at most a tick) */
