@@ -21,6 +21,11 @@ cc $SAN -Itools/host/ztools -Iuser/miniz -Iuser -Iports/ahiru/upstream/core -o "
     2>"$T/cc.log" ||
     { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
 grep -v miniz "$T/cc.log" | grep -q warning && { echo "FAIL warnings:"; grep -v miniz "$T/cc.log"; exit 1; }
+# audit 2026-12-24 (desktop-03, -04, section 6): the same file as 32-bit code without the sanitizers, its frames about
+# the 68k's size, for the runs on the stack a Zenix program has ("zt32 -stack N ...": tools/ztools-host-test.c)
+SRC32=$(sed -n '/^cc \$SAN/,/2>"\$T\/cc.log"/p' "$0" | tr -d '\\' | tr ' ' '\n' | grep '\.c$' | tr '\n' ' ')
+if cc -m32 -Os -mpreferred-stack-boundary=2 -fno-strict-aliasing -w -Itools/host/ztools -Iuser/miniz -Iuser -Iports/ahiru/upstream/core \
+    -o "$T/zt32" $SRC32 2>"$T/cc32.log"; then :; else rm -f "$T/zt32"; echo "SKIP the small-stack runs: no 32-bit build on this PC ($(head -1 "$T/cc32.log"))"; fi
 export ASAN_OPTIONS=detect_leaks=1
 python3 - "$T" <<'PYEOF' || exit 1
 import os, random, subprocess, sys
@@ -416,6 +421,67 @@ for name, p in pdfs.items():
             bad.append((name, k, "hang")); break
     if bad: break
 check(not bad, "fuzz: %d mutated copies of each test PDF opened and drawn under the sanitizers %s" % (rounds, bad[:1]))
+# audit 2026-12-24 (desktop-03, -04): nothing typed and no file overruns the program's stack. The 32-bit build on a
+# stack of the program's size with a page below it that cannot be written: an overrun is SIGSEGV (-11)
+if os.path.exists(t + "/zt32"):
+    def small(stack, args, inp=None):
+        r = subprocess.run([t + "/zt32", "-stack", str(stack)] + args, input=inp, capture_output=True, text=True, errors="replace", timeout=120)
+        return r.returncode, r.stdout
+    deep = [("(" * 40 + "1", "error 6"), ("(" * 255, "error 6"), ("-" * 250 + "1", "error 6"), ("-" * 15 + "1", "-1"), ("-(-(-(-(-(-(-(-(1))))))))", "1"), ("2^" * 120 + "2", "error 6"),
+            ("(" * 9 + "1+1" + ")" * 9, "2"), ("-(-(-(-(-(1)))))", "-1"), ("sqrt(" * 60 + "2", "error 6"), ("((((((((((1", "error 6"),
+            ("(((((((((1", "1")]
+    rc, o = small(16384, ["calc"], "\n".join(e for e, _ in deep) + "\n")
+    got = o.split("\n")
+    badc = [(e[:20], w, g) for (e, w), g in zip(deep, got) if w != g]
+    check(rc == 0 and not badc, "calc on a 16 KB stack: 40 and 255 brackets, 250 signs, 120 powers say \"Too many brackets\" (error 6), 9 deep is computed (exit %d) %s" % (rc, badc[:2]))
+    def nestpdf(kind, n):
+        if kind == "content":           # an operand of n arrays inside each other in the page
+            c = b"0.2 0.4 0.8 rg 50 700 200 50 re f " + b"[" * n + b"1" + b"]" * n + b" TJ 0.8 0.2 0.2 rg 50 500 200 50 re f"
+            return handpdf(base[:3] + [stream(c)] + base[4:])
+        if kind == "catalog":           # the same in the catalogue
+            return handpdf([b"<< /Type /Catalog /Pages 2 0 R /X " + b"[" * n + b"1" + b"]" * n + b" >>"] + base[1:])
+        if kind == "dict":              # dictionaries inside each other in the page object
+            pg = base[2][:-2] + b"/X " + b"<< /A " * n + b"1" + b" >>" * n + b" >>"
+            return handpdf(base[:2] + [pg] + base[3:])
+        if kind == "tree":              # a page tree n levels deep
+            objs = [b"<< /Type /Catalog /Pages 2 0 R >>"]
+            for i in range(n):
+                objs.append(b"<< /Type /Pages /Kids [%d 0 R] /Count 1 >>" % (i + 3))
+            k = len(objs) + 1
+            objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>" % (k + 1))
+            objs.append(stream(b"0 0 1 rg 72 500 200 100 re f"))
+            return handpdf(objs)
+        if kind == "length":            # a stream's length through n objects that each point at the next
+            objs = base[:3] + [b"<< /Length 6 0 R >>\nstream\n0 0 1 rg 72 500 200 100 re f\nendstream", base[4]]
+            for i in range(n):
+                objs.append(b"%d 0 R" % (len(objs) + 2))
+            objs.append(b"28")
+            return handpdf(objs)
+        # forms inside each other, the innermost draws
+        objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /F1 5 0 R >> >> >>",
+                stream(b"0.2 0.4 0.8 rg 50 700 200 50 re f q /F1 Do Q")]
+        for i in range(n):
+            last = i == n - 1
+            body = b"0.8 0.2 0.2 rg 50 500 200 50 re f" if last else b"q /F%d Do Q" % (i + 2)
+            res = b"" if last else b"/Resources << /XObject << /F%d %d 0 R >> >> " % (i + 2, i + 6)
+            objs.append(stream(body, b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] " + res))
+        return handpdf(objs)
+    bads = []
+    for kind, ns in (("content", (12, 32, 200, 5000)), ("catalog", (20, 32, 500)), ("dict", (12, 40, 400)), ("form", (3, 7, 9, 40)),
+                     ("tree", (8, 40, 300)), ("length", (3, 12, 60))):
+        for n in ns:
+            f = os.path.join(Q, "nest-%s-%d.pdf" % (kind, n))
+            open(f, "wb").write(nestpdf(kind, n))
+            rc, o = small(24576, ["pdf", f, "0", "36", os.path.join(Q, "nest.ppm")])
+            if rc not in (0, 1) or (kind in ("content", "form") and n <= 7 and "drawn" not in o and "pages 1" not in o):
+                bads.append((kind, n, rc, o[:80]))
+    check(not bads, "pdf on its 24 KB stack: arrays, dictionaries, forms, page trees and lengths nested 3 to 5000 deep opened and drawn or refused, no overrun %s" % bads[:3])
+    # a document of containers inside containers (the layout's own structure)
+    mdf = os.path.join(t, "deep.md")
+    open(mdf, "w").write("".join("%s- item %d\n" % ("  " * i, i) for i in range(200)) + "\n" + ">" * 300 + " quoted\n" + "*" * 500 + "x" + "*" * 500 + "\n" + "[" * 400 + "a" + "](b)" * 400 + "\n")
+    rc, o = small(16384, ["md", mdf])
+    check(rc == 0, "markdown on a 16 KB stack: lists 200 deep, 300 quote marks, 500 stars, 400 brackets laid out (exit %d)" % rc)
 # D88: Amiga Programs' catalogue lines (display/ztools/amicat.c): each kind, zine install's quoting, the shell's lines
 hk = os.path.join(t, "demo"); open(hk, "wb").write(b"\0\0\x03\xf3rest")
 nh = os.path.join(t, "text"); open(nh, "wb").write(b"#!/bin/sh\n")

@@ -189,7 +189,7 @@ struct md_doc *md_parse(const char *text, u32 len, const char *dir)
         for (;;) {
             u32 k = i;
             while (k < n && k - i < 3 && L[k] == ' ') k++;
-            if (k < n && L[k] == '>') { q++; i = k + 1; if (i < n && L[i] == ' ') i++; } else break;
+            if (k < n && L[k] == '>') { if (q < 32) q++; i = k + 1; if (i < n && L[i] == ' ') i++; } else break;     /* (32 deep: more draws as 32; it was a byte that wrapped) */
         }
         if (fence) {                    /* inside ``` code */
             u32 k = i;
@@ -617,6 +617,7 @@ int md_layout(struct md_doc *d, int width)
     for (int k = 0; k < d->nb && !d->failed; k++) {
         struct md_blk *b = &d->b[k];
         int qx = b->quote * 5 * U, fg = b->quote ? ZC_DIM : ZC_FIELD_TEXT, y0;
+        if (qx > width / 2) qx = width / 2;     /* (quotes deeper than the window is wide: half of it stays for the text) */
         lx0 = qx;
         lmax = width - (b->quote ? 2 * U : 0);
         cx = lx0;
