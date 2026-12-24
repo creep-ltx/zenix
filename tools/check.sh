@@ -38,7 +38,9 @@ while :; do case "$1" in --fast) MODE=fast; shift ;; --stock) MODE=stock; shift 
 HOST="docs-check relsys-host-test tap-test usize-test signal-host-test mkzexe-test zup-host-test ext2-host-test disk-host-test fat-host-test ffs-host-test pfs3-host-test iso9660-host-test exfat-host-test usb-host-test arc-host-test zenixfs-test mfm-test emmc-test genet-test ne2000-test plipbox-test serial-test term-test confont-test mem-test a3000-test stage0-test stage0-68k-test net-test random-host-test sock-host-test telnet-test irc-host-test mail-host-test crypto-test clock-host-test zpkg-test tls-test nfs-test wasabi-test libc-host-test libc-size zmalloc-test dos-host-test zine-test zinstall-host-test cache-host-test mouse-host-test demoload-host-test amifont-host-test ttf-host-test sound-host-test trk-host-test rtg-host-test deep-host-test edit-host-test themes-host-test png-host-test img-host-test hvs-host-test card-host-test show-host-test lua-host-test make-host-test shebang-host-test zld-host-test kmod-host-test zas-host-test tcc-host-test games-host-test ztools-host-test zlib-host-test zdev-host-test zclock-host-test keyring-host-test zset-host-test zpart-host-test ztsheet-host-test fx-host-test cal-host-test zmv-host-test rtc-host-test browser-host-test zt-draw-check zrdec-host-test zrseal-host-test render-host-test office-host-test"
 EMU="matrix cmds-test cmds2-test users-test jobs-test signal-test pty-test gcon-test dpy-test dpy-mmu-test zdesk-test zdesk-draw-test drag-test lace-test font-test ttf-test screenprefs-test mouse-test files-test show-test readdir-test dlogin-test prio-test kbd-test con-test cu-test diag-test colour-test colourtools-test memtest mounttest rewrite-test zenixfstest fat-test ffs-test pfs3-test cd-test exfat-test arc-test paths-test zroot-test zroot-card-test ide-speed-test edit-regress disktools mbr-test floppy-test zenixboot-test svc-test pure-test update-test useradd-test rootcheck-test random-test sock-test netd-test slip-test drv-test eth-test bbs-test irc-test zirc-test mail-test time-test crypto68k-test ssh-test wget-test zpkg-emu-test sysupdate-test remote-test nfs-emu-test libc-test tui-test sumi-test maki-test markdown-test ahiru-test ctop-test zine-emu-test zine-input-test zine-guest-test zinstall-test halt-test lineedit-test scroll-test conspeed-test box-test demo-test sound-test tracker-test mmu-test mmubench-test bootmem-test rtg-test card-test zenith-test zt-test zsession-test zclock-test zfiles-test zview-test jpeg68k-test zterm-test zsettings-test keyring-test zedit-test ztools-test wbthemes-test idle-test dpyspeed-test zine-desk-test usb-test lua-test make-test shebang-test zld-test zas-test tcc-test zdb-test games-test luagame-test screen-test intro-test mmu-suite zlib-test zdev-test zmail-test transfer-test calendar-test player-test browser-test browser-jsstart-test fpu-test webopt-test weblogin-test render-test d121-test office-test"
 DEFMODE=fast
+LISTS_ONLY=0
 case "$1" in
+--check-lists) LIST="$HOST $EMU"; LISTS_ONLY=1 ;;  # only check that every listed name has its script (docs-check runs this)
 "") LIST="$HOST $EMU"; DEFMODE=stock ;;          # the full run (the nightly, before a merge): stock speed
 host) LIST="$HOST" ;;
 *) LIST="$*" ;;
@@ -118,6 +120,17 @@ STOCK[matrix:a1200-020]="the stock A1200, chip RAM only: how many logins fit, th
 STOCK[matrix:a1200-chip1m]="1 MB of chip RAM only: where memory runs out (consoles 5 and 6)"
 STOCK[matrix:a1200-rdb]="the stock A1200, chip RAM only"
 STOCK[matrix:a600-68000]="refuses a 68000 at once: nothing to gain"
+
+# NOTRUN: the test scripts in tools/ that are in neither list, each with its reason. check_lists fails on a
+# tools/*-test.sh that is in no list and not here, so a test cannot fall out of the gate unseen (audit SYS-14).
+declare -A NOTRUN
+NOTRUN[audio-test]="weak (one kernel log line after a beep); sound-test and diag-test cover the audio DMA"
+NOTRUN[klog-test]="weak (dmesg repeats the boot lines); cmds-test runs dmesg"
+NOTRUN[browser-aminet-test]="fetches aminet.net's front page from the internet: a measurement run by hand (D85)"
+NOTRUN[browser-anim-test]="a 200 s measurement of sound under script load, its figures for the docs (D118): by hand"
+NOTRUN[cardpkg-test]="the partner's card package, run before a card is written (docs/card-package.md): builds an old commit"
+NOTRUN[png68k-test]="times and sizes for the docs (D71 12), stock speed, minutes of emulated disk: by hand"
+NOTRUN[tls-speed-test]="handshake times on the stock A1200 for the docs (D94 25): a measurement, by hand"
 
 # stock_reason TEST [ARG...]: why this job runs at stock speed (nothing: it may run fast)
 stock_reason() {
@@ -208,15 +221,6 @@ trap on_exit EXIT
 trap 'on_exit; exit 130' INT
 trap 'on_exit; exit 143' TERM
 
-echo "check: building every image (log $RUN/build.log)"
-if ! make -s all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
-   ! make -s -C zenixfs build/zenixfs-tool >>"$RUN/build.log" 2>&1; then
-    grep -v 'RWX permissions' "$RUN/build.log" | tail -20
-    echo "check: build FAILED"; DONE=1; free_images; exit 1
-fi
-# a snapshot of it: every emulator test copies this one, so a build made in the tree meanwhile changes no test's images
-cp -a build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
-
 # room_ok JOB: /tmp (a RAM disk shared by every session) has MIN_TMP_MB free for the job's copies and disks; a full
 # /tmp spoils every test running at once (2026-11-03). Waits up to 5 minutes for it (running jobs end and free
 # theirs), saying why; 1 if there is still no room.
@@ -264,6 +268,7 @@ run_job() {
     confont-test) cmd=(python3 tools/mkconfont.py test) ;;
     *) cmd=("tools/$t.sh" "$@") ;;
     esac
+    [ "$j" = --cmd ] && { printf '%s\n' "${cmd[@]}"; return; }     # check_lists asks what a test would run
     mkdir -p "$RUN/$j" "$RUN/$j.tmp"
     case " $EMU " in *" $t "*)                 # its own copy of the images: a test writes to its disks
         cp -a "$RUN/build" "$RUN/$j.build" || { echo "check: could not copy the build" >"$RUN/$j.log"; echo "1 0" >"$RUN/$j.res"; return; }
@@ -317,9 +322,48 @@ row() {
     return 1
 }
 
-for t in $LIST; do
-    case "$t" in docs-check|zenixfs-test|stage0-68k-test|confont-test|net-test|telnet-test|crypto-test|zpkg-test|zine-test|nfs-test|tls-test|wasabi-test|irc-host-test|mail-host-test|fx-host-test|keyring-host-test|zset-host-test|zpart-host-test|ztsheet-host-test|zrdec-host-test) ;; *) [ -x "tools/$t.sh" ] || { echo "check: no test called $t"; DONE=1; free_images; exit 2; } ;; esac
-done
+# check_lists: every name in $LIST has something to run, before anything is built. What a test runs is asked of
+# run_job's own table (the one place a test's command is written), so a new name cannot be in a list and have no script
+# (audit 2026-12-24 SYS-01: a second list of the exceptions here fell behind three times in nine days, and the full
+# run stopped after its build). Also: no name twice, and every STOCK, SPLIT and LONGEST entry names a listed test.
+check_lists() {
+    local t w first bad=0 k seen=" "
+    for t in $LIST; do
+        case "$seen" in *" $t "*) echo "check: $t is listed twice"; bad=1 ;; esac; seen="$seen$t "
+        first=1
+        while read -r w; do
+            if [ $first = 1 ]; then first=0
+                case "$w" in env|python3|make) continue ;; esac
+                [ -f "$w" ] && [ -x "$w" ] || { echo "check: no test called $t ($w is not a program)"; bad=1; }
+                continue
+            fi
+            case "$w" in tools/*) [ -f "$w" ] || { echo "check: no test called $t ($w is missing)"; bad=1; } ;; esac
+        done < <(run_job --cmd "$t")
+    done
+    if [ "$LISTS_ONLY" = 1 ]; then
+        for k in "${!STOCK[@]}" "${!SPLIT[@]}" $LONGEST; do
+            case " $HOST $EMU " in *" ${k%%:*} "*) ;; *) echo "check: ${k%%:*} (STOCK, SPLIT or LONGEST) is in no list"; bad=1 ;; esac
+        done
+        for w in tools/*-test.sh; do
+            k=${w#tools/}; k=${k%.sh}; [ "$k" = run-test ] && continue      # the emulator runner, no test
+            case " $HOST $EMU " in *" $k "*) [ -z "${NOTRUN[$k]}" ] || { echo "check: $k is listed and in NOTRUN"; bad=1; } ;;
+            *) [ -n "${NOTRUN[$k]}" ] || { echo "check: $w is in no list (add it to HOST or EMU, or to NOTRUN with its reason)"; bad=1; } ;; esac
+        done
+    fi
+    return $bad
+}
+check_lists || { DONE=1; free_images; rmdir "$RUN" 2>/dev/null; exit 2; }
+if [ "$LISTS_ONLY" = 1 ]; then DONE=1; rmdir "$RUN" 2>/dev/null; echo "check: the lists are sound ($(echo $HOST | wc -w) host tests, $(echo $EMU | wc -w) emulator tests)"; exit 0; fi
+
+echo "check: building every image (log $RUN/build.log)"
+if ! make -s all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
+   ! make -s -C zenixfs build/zenixfs-tool >>"$RUN/build.log" 2>&1; then
+    grep -v 'RWX permissions' "$RUN/build.log" | tail -20
+    echo "check: build FAILED"; DONE=1; free_images; exit 1
+fi
+# a snapshot of it: every emulator test copies this one, so a build made in the tree meanwhile changes no test's images
+cp -a build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
+
 if [ $MODE = fast ]; then echo "check: fast mode: the emulator tests in FS-UAE's warp mode, except the ones in STOCK"
 else echo "check: stock mode: every emulator test at stock speed"; fi
 T0=$(date +%s)

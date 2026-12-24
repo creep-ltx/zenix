@@ -32,6 +32,9 @@ for f in docs/man/*.txt; do
     head -1 "$f" | grep -q "([148])" || bad "$f: first line must look like NAME(1)<tab>Zenix manual (sections 1, 4 devices, 8)"
 done
 [ -f docs/features.md ] || bad "docs/features.md is missing"
+# the gate's own lists: every test named in tools/check.sh has its script (audit 2026-12-24 SYS-01: a name without one
+# stopped every full run after its build, unseen for weeks)
+lists=$(tools/check.sh --check-lists 2>&1) || bad "tools/check.sh's lists: $lists"
 # no merge conflict markers left in any tracked text file (a conflicted merge was once committed and pushed, 2026-10-27)
 for f in $(git ls-files -- '*.md' '*.txt' '*.c' '*.h' '*.S' '*.sh' '*.py' Makefile); do
     /usr/bin/grep -qE '^(<<<<<<< |>>>>>>> )' "$f" && bad "$f: merge conflict markers"
