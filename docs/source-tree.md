@@ -1,7 +1,7 @@
 # The source tree
 
 What each folder holds and where to start reading. How the parts work together is in [architecture.md](architecture.md),
-why they work that way in [why.md](why.md). Last checked against the code: 2026-10-29.
+why they work that way in [why.md](why.md). Last checked against the code: 2026-10-29; the net/ and ports/ tables 2026-12-24.
 
 ```
 zenix/
@@ -96,6 +96,9 @@ zenix/
 - **The shell:** `sh.c`.
 - **Commands:** one file per program, `NAME.c`, each with a manual page in `docs/man/NAME.txt`. The list:
   [commands.md](commands.md).
+- **The installer's cores** are `user/zinstall/` (DESIGN D35): `table.c` (what a disk holds, what may be done, the
+  writes; no system calls, fuzzed on the PC), `ffsw.c` (a fresh FFS boot volume), `bootkeep.c`; `user/zinstall.c` is the
+  dialogue.
 - **Taken from other projects:** `miniz/` (for `gzip`) and `regex.c` (from CUtils), both MIT; `xfer/` (DESIGN D20 5:
   the Zmodem engine from CTerm, MIT, notice `xfer/LICENSE`, with Zenix's download rules in `rzrules.c`; for `rz`/`sz`,
   `rz.c`, which telnet starts by itself); `zine/msp/`: Motorola's M68060 Software Package and M68040 Floating Point
@@ -109,10 +112,17 @@ zenix/
 | `lwip/` | lwIP 2.2.1 (BSD-3, `COPYING`): only the files netd builds or tests, unchanged but for the local patches in `lwip/patches/`; `lwip/README` names the version, the files and the patches |
 | `port/` | Zenix's port of lwIP: `lwipopts.h` (the configuration), `arch/cc.h`, the counted heap and the limits set by the machine (`port.c`), ChaCha20 and the SipHash ISNs (`rand.c`), the checksum and the copy in 68020 assembler (`m68k.S`), stand-in C headers for the Zenix build (`shim/`) |
 | `drv/` | the network's drivers, user processes netd starts as `/sbin/net/NAME` (`drv.h`: what they share): `a2065.c` (the Commodore A2065, polled), `genet.c` (the CM4's Ethernet under Emu68, polled; the chip and its PHY in `genet-core.c` and `genet.h`, shared with the PC test against a model of the chip, `tools/genet-model.h`), `ne2000.c` (an NE2000 PC Card in the A600/A1200's slot, polled; the slot, the CIS and the chips in `ne2000-core.c` and `ne2000.h`, shared with the PC test against a model, `tools/ne2000-model.h`), `plipbox.c` (a plipbox on the parallel port, polled; the line protocol in `plipbox-core.c` and `plipbox.h`, shared with the PC test against a model of the box, `tools/plipbox-model.h`), `fake.c` (the driver protocol's test driver, test images only) |
-| `zinstall/` | the installer's cores (DESIGN D35): `table.c` (what a disk holds, what may be done, the writes, no system calls, fuzzed on the PC), `ffsw.c` (a fresh FFS boot volume); `user/zinstall.c` is the dialogue |
 | `telnet/` | telnet's core (DESIGN D20): the protocol with RFC 1143's options (`proto.c`), the BBS and Unix stream filter (`filter.c`), the key translation (`keys.c`), the CP437 tables (`cp437.c`); `telnet.h` is its interface; plain C with no system call, shared by `user/telnet.c` and the PC tests (`tools/host/telnet-test.sh`) |
 | `ssh/` | ssh's core (DESIGN D21 4): the transport with strict key exchange, the packets, the logins, the session channel, OpenSSH's key files, known_hosts, the config subset and the text cleaner; `ssh.h` is its interface; no system calls, shared by `user/ssh.c`, `user/ssh-keygen.c` and the PC tests |
 | `netd/` | netd's core: sockets, SLIP and loopback, names, the configuration files, the limits (`netd.h` is its interface); plain C with no system call, so netd's main program and the PC tests use the same files. `main.c` is netd's main program on Zenix (`/sbin/netd`): the operating system layer and the message loop |
+| `http/` | HTTP/1.1's client core (DESIGN D21 step 7, D22): URLs, requests, the response parser, chunked bodies, redirects and resume (`http.c`, `http.h`); no system calls, shared by wget, zpkg, the browser's fetcher and the PC tests |
+| `sntp/` | the SNTP client's core (D21): the packets, the guard against a hostile reply, `/etc/sntp` (`sntp.c`, `sntpconf.c`) |
+| `irc/` | irc's core (DESIGN D58, D77), shared by `user/irc.c` and zenith-irc: the protocol, the windows and the text cleaner (`irc.c`), the paced send queue and the connection's states (`ircnet.c`) |
+| `mail/` | mail's core (DESIGN D59), shared by `user/mail.c` and zenith-mail: MIME, charsets, HTML made text and dates (`mime.c`), IMAP, POP3 and SMTP (`proto.c`), a message written (`compose.c`) |
+| `fx/` | the file-transfer cores (DESIGN D79), shared by `ftp`, `sftp` and zenith-transfer: FTP and FTPS (`ftp.c`), SFTP over ssh's channel (`sftp.c`), the listings (`list.c`) |
+| `cal/` | calsync's core (the calendar's sync): CalDAV and its XML (`dav.c`), iCalendar (`ical.c`), the sync's rules (`sync.c`) |
+| `nfs/` | the NFSv3 client's core (`nfscd` is its server process): ONC RPC (`rpc.c`), the calls (`proto.c`, `ops.c`, `write.c`), the handle table (`table.c`) |
+| `wasabi/` | wasabid's core (the remote-control daemon, off as shipped): the protocol and the key (`core.c`, `pure.c`), TLS 1.3's glue (`tlsio.c`), files, runs, the desktop, the screen and the machine's facts (`files.c`, `run.c`, `desk.c`, `screen.c`, `info.c`) |
 
 ## crypto/: the crypto library (DESIGN D21, docs/d21-crypto-ssh-https.md)
 
@@ -139,6 +149,14 @@ the source, the commit, what the layer does and how to update.
 | `sumi/` | Sumi, the owner's text editor (roadmap block 3, MIT, TextTools), `/bin/sumi`: `upstream/` from `tools/texttools-vendor.sh`, compiled unchanged over `ports/common`; linked with `libtui-pure.a` and `libc-pure.a` as a program with shared code; `ports/sumi/README` has the source, the commit, the choices and how to update |
 | `maki/` | Maki, the owner's pager (MIT, TextTools), `/bin/maki`: as Sumi (`ports/maki/README`) |
 | `markdown/` | Markdown, the owner's Markdown viewer and editor (MIT, TextTools), `/bin/markdown`: as Sumi (`ports/markdown/README`) |
+| `ahiru/` | Ahiru, the owner's file manager (`/bin/ahiru`): as ctop over `tui/` (`ports/ahiru/README`) |
+| `ctop/` | ctop, the owner's btop-like monitor (`/bin/ctop`; `ports/ctop/README`) |
+| `lua/` | Lua 5.4, the reference interpreter (`/bin/lua`, DESIGN D52; `ports/lua/README`) |
+| `pdpmake/` | pdpmake 2.0.4, the POSIX make (`/bin/make`, D52; `ports/pdpmake/README`) |
+| `tcc/` | TinyCC with Zenix's own 68k back end (`/bin/tcc`, D52; `ports/tcc/README`) |
+| `frotz/` | Frotz, the Z-machine interpreter (the games package, D52 section 8; `ports/frotz/README`) |
+| `bsdgames/` | the BSD games (adventure, tetris, robots, ...: the games package; `ports/bsdgames/README`) |
+| `netsurf/` | NetSurf 3.11's core and its libraries with Zenith Web's front end and the remote viewer in `zenix/` (DESIGN D82, D119, D124; `ports/netsurf/README`) |
 
 ## tools/: building and testing
 

@@ -426,7 +426,10 @@ JIT): milliseconds (AmiSSL's handshake took 50-70 ms there, *measured*, knowledg
 | ML-KEM-768 (step 6) | 1-2 s | < 0.1 s |
 | ChaCha20-Poly1305 | 20-35 KB/s | 1-2 MB/s |
 
-The portable assembler (3.6) is expected to halve the public-key rows; step 2 decides.
+The portable assembler (3.6) was expected to halve the public-key rows. It will not (audit 2026-12-24, userland-03,
+built and measured in FS-UAE): MUL15 as a 16-bit `mulu.w` fails 7 of cryptotest's 83 known answers (the contract is
+"the lengths' sum at most 31", not "16 bits each") and where it computes right it is 3 to 9% faster. What would
+help is a quarter of the steps (31-bit limbs with the 68020-040's `mulu.l`: 3.6 step 3), not a cheaper multiply.
 
 *Measured* on an emulated stock A1200 (round 14, docs/d94-render.md section 25, `cryptotest time`): X25519 4.9 s,
 ECDSA P-256 verify 18 s and P-384 109 s, RSA-2048 verify 7.2 s and RSA-4096 35 s with BearSSL's constant-time code;
