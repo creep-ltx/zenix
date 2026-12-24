@@ -12,8 +12,11 @@
  * Credited, in eighths of a bit: a key press or release 8 (the keyboard's own controller has its own clock), the end
  * of a SLIP frame received (0xC0, the far machine's clock; netd's port only, after data, once a tick: serial.c) 4, the
  * floppy's index pulse while the motor runs 8 (motor speed jitter), the Pi's RNG200 (when stage0 found it) 32 bits
- * (256 eighths) a word. Mixed but credited 0: disk and SD completions,
- * mouse movement, the boot's clocks and a sparse hash of chip RAM, anything a program writes to /dev/urandom.
+ * (256 eighths) a word; the mouse, 16 for a second or more of movement that rnd_mouse finds irregular (D126).
+ * Mixed but credited 0: disk and SD completions, a network driver's received frames (a remote party times them), the
+ * beam position when the ring is emptied and during rnd_init (the CPU's clock against the beam: docs/d126-entropy.md
+ * 5 says why it earns nothing), the boot's clocks and a sparse hash of chip RAM, anything a program writes to
+ * /dev/urandom.
  * Root's write to /dev/random credits 8 bits (64 eighths) a byte: the seed file at boot (user/randseed.h decides
  * when; never on a RAM-disk, read-only or rescue root).
  *
@@ -207,6 +210,84 @@ int rnd_mix(const void *p, u32 n, u32 credit8)
     return 1;
 }
 
+/* ---- the mouse (D126, docs/d126-entropy.md 3) ----
+ * What is unpredictable is how far a hand moves the mouse from tick to tick, not when it is sampled (the tick is the
+ * beam's own crystal). So the counters' movement is rebuilt as a series, one step a tick on each axis, and a window of
+ * it earns its credit only when at least one axis alone went somewhere and was not foretold: a stuck counter, one that
+ * flips between two places, one that runs at any steady speed (whole or not: some lag up to 16 then foretells at
+ * least 15 of 17 steps), one that repeats within 16 ticks or a steady acceleration earns nothing, nor does a joystick
+ * (its switches move a counter by 1 or 2 and back). Process context (rnd_work), and only until the pool is seeded. */
+struct maxis {
+    short pos, lo, hi;                  /* the way since the window's start and how far it reached */
+    u16 hit[RND_M_LAG + 1];             /* the steps foretold: [k] as k ticks before, [0] the last two steps' line */
+    signed char h[RND_M_LAG];           /* the last steps, a ring (ms.i) */
+};
+static struct {
+    struct maxis a[2];
+    u16 last, moved, steps;             /* the last counters; the window's changed ticks, and all its ticks */
+    u8 on, i;
+    u32 tick, t0;                       /* the last sample's tick (its low 7 bits count); the window's start */
+} ms;
+
+static void maxis_step(struct maxis *a, int d)
+{
+    a->pos += d;
+    if (a->pos < a->lo) a->lo = a->pos;
+    if (a->pos > a->hi) a->hi = a->pos;
+    int p1 = a->h[(ms.i - 1) & (RND_M_LAG - 1)], p2 = a->h[(ms.i - 2) & (RND_M_LAG - 1)];
+    if (d == 2 * p1 - p2)
+        a->hit[0]++;
+    for (int k = 1; k <= RND_M_LAG; k++) {
+        int p = a->h[(ms.i - k) & (RND_M_LAG - 1)], e = d - p;
+        if (p < 0) p = -p;
+        if (e < 0) e = -e;
+        if (e <= (p + 4) >> 3)          /* about an eighth to spare: a late tick sees a steady speed a little off */
+            a->hit[k]++;
+    }
+    a->h[ms.i] = (signed char)d;
+}
+
+static int maxis_ok(const struct maxis *a)
+{
+    if (a->hi - a->lo < RND_M_SPAN)
+        return 0;
+    for (int k = 0; k <= RND_M_LAG; k++)
+        if (a->hit[k] * 4u > ms.steps * 3u)
+            return 0;
+    return 1;
+}
+
+u32 rnd_mouse(u16 v, u32 tick, u32 now)
+{
+    u32 gap = (tick - ms.tick) & 0x7F, cr = 0;
+    int dy = (signed char)((v >> 8) - (ms.last >> 8)), dx = (signed char)(v - ms.last);
+    ms.tick = tick;
+    ms.last = v;
+    if (!ms.on) {                       /* the first word: no movement known yet */
+        ms.on = 1;
+        ms.t0 = now;
+        return 0;
+    }
+    if (gap > RND_M_LAG + 1)            /* a pause: as many still ticks as the test looks back */
+        gap = RND_M_LAG + 1;
+    do {                                /* the ticks without a sample did not move */
+        int last = gap <= 1;
+        maxis_step(&ms.a[0], last ? dx : 0);
+        maxis_step(&ms.a[1], last ? dy : 0);
+        ms.i = (ms.i + 1) & (RND_M_LAG - 1);
+        ms.steps++;
+    } while (gap-- > 1);
+    if (++ms.moved < RND_M_MOVED || now - ms.t0 < RND_M_TICKS)
+        return 0;
+    if (maxis_ok(&ms.a[0]) || maxis_ok(&ms.a[1]))
+        cr = RND_CR_MOUSE;
+    for (int i = 0; i < 2; i++)         /* the next window; the steps before it stay to be compared with */
+        memset(&ms.a[i], 0, __builtin_offsetof(struct maxis, h));
+    ms.moved = ms.steps = 0;
+    ms.t0 = now;
+    return cr;
+}
+
 /* n bytes of output. Before the first seeding every read reseeds from what the pool has (the best there is); after it,
  * at most once a minute, and only when something new was mixed. Fast key erasure: the first block's first half is the
  * next key, its second half and the following blocks (from the old key, kept only here) the output */
@@ -243,7 +324,7 @@ void rnd_bytes(void *out, u32 n, u32 now)
 static volatile u16 rq[RQ];
 static volatile u8 rq_cr[RQ];
 static volatile u8 rq_head, rq_tail;
-u32 rnd_wait;                           /* the slots waiting for /dev/random (event.c) */
+slotmask rnd_wait;                         /* the slots waiting for /dev/random (event.c) */
 static u32 rng200;                      /* the Pi's RNG200 registers (hwinfo), 0 if none */
 static u32 rng200_words;                /* words taken from it; it stops counting when they repeat */
 static u32 rng200_last;
@@ -259,8 +340,8 @@ void rnd_isr(u16 v, u32 credit8)
         rq[h] = v;
         rq_cr[h] = (u8)credit8;
         rq_head = nh;
-        if (credit8 || (u8)((nh - rq_tail) % RQ) >= RQ / 2)
-            kwork_pending = 1;          /* credit is wanted soon; plain samples wait for a half-full ring */
+        if ((credit8 && credit8 < 0x80) || (u8)((nh - rq_tail) % RQ) >= RQ / 2)
+            kwork_pending = 1;          /* credit is wanted soon; plain samples and the mouse's wait: half a ring */
     }
     irq_restore(s);
 }
@@ -308,24 +389,31 @@ void rnd_seeded_now(const char *by)
 void rnd_work(void)
 {
     u16 buf[RQ];
-    u32 n = 0, cr = 0;
+    u32 n = 0, cr = 0, mcr = 0;
     /* the one consumer: the producers (rnd_isr, masked) only move the head, so the samples are taken up to the head
      * as it was and the tail moved after, with the interrupts open (masked, the copy kept the serial port's byte
      * waiting longer than its 87 microseconds on a 68020, fix-idle-slip) */
     u8 t = rq_tail, h = rq_head;
     __asm__ volatile("" ::: "memory");  /* (the samples after the head they belong to) */
     while (t != h) {
-        buf[n++] = rq[t];
-        cr += rq_cr[t];
+        u16 v = rq[t];
+        u8 c = rq_cr[t];
+        buf[n++] = v;
+        if (c < 0x80)
+            cr += c;
+        else if (!rnd_seeded)
+            mcr += rnd_mouse(v, c, ticks);
         t = (u8)((t + 1) % RQ);
     }
     __asm__ volatile("" ::: "memory");
     rq_tail = t;
     if (n) {
-        u32 tk = ticks;
-        b2s_update(&pool, &tk, 4);      /* when the batch was taken, uncredited */
+        u32 tk[2] = { ticks, VPOSL };
+        b2s_update(&pool, tk, 8);       /* when the batch was taken, by the tick and by the beam, uncredited */
         if (rnd_mix(buf, n * 2, cr))
             rnd_seeded_now(cr ? "keys, the serial line or the floppy" : "a sample");
+        if (mcr && rnd_mix(0, 0, mcr))  /* (its samples are in the pool already) */
+            rnd_seeded_now("the mouse");
     }
     if (rng200 && !rnd_seeded)
         rng200_take();
@@ -352,8 +440,13 @@ KINIT void rnd_init(const struct bootinfo *bi)
             top = bi->r[i].upper;
     if (top > 0x200000)
         top = 0x200000;
-    for (u32 a = 0x4000; a + 4 <= top; a += 4096)      /* one word per 4 KB: 2 KB hashed on a 2 MB machine */
+    for (u32 a = 0x4000; a + 4 <= top; a += 4096) {    /* one word per 4 KB: 2 KB hashed on a 2 MB machine */
         b2s_update(&pool, (const void *)a, 4);
+        if (!(a & 0xF000)) {                            /* and where the beam is by now (D126 5), 2 bytes in 64 */
+            u16 b = VHPOSR;
+            b2s_update(&pool, &b, 2);
+        }
+    }
     const struct hwinfo *hw = HWINFO_K;
     if (hw->magic == HWINFO_MAGIC && (hw->flags & HW_DT) && hw->rng200) {
         rng200 = hw->rng200;

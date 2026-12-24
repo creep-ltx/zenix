@@ -6,6 +6,8 @@
 #      file from the seeded pool (flag 1); reboot writes it once more
 #   s  the same image's next boot: the seed is credited (the pool is seeded at once, /dev/random answers), the seed
 #      file is rewritten (it differs from part f's), /dev/urandom gives other bytes than at part f's boot
+#   m  a fresh image and the emulated mouse (D126), no key touched: 150 s of a few counts to and fro earn nothing
+#      (/dev/random still waits), then movement like a hand's seeds the pool, not before 128 s of it (about 6 minutes)
 #   r  the RAM floppy with a seed file put on its RAM disk (flag 1: from a seeded boot): never credited there,
 #      /dev/random keeps waiting
 # ZENIX_SERIAL, ZENIX_BUILD and ZENIX_OUT as every emulator test. Part f types for about 10 s after the reader got its
@@ -15,12 +17,12 @@ BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all $BD/zenix-ram.adf >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 OUT=${ZENIX_OUT:-/tmp/zenix-random}; mkdir -p $OUT
 SERIAL=${ZENIX_SERIAL:-/tmp/zenix-serial}
-PARTS="${*:-f s r}"
+PARTS="${*:-f s m r}"
 want_part() { case " $PARTS " in *" $1 "*) return 0;; esac; return 1; }
 pass=1
 ok() { echo "PASS $1"; }
 bad() { echo "FAIL $1"; pass=0; }
-get() { debugfs -R "cat $1" "$OUT/root.hdf" 2>/dev/null | tr -d '\r'; }
+get() { debugfs -R "cat $1" "$OUT/${2:-root}.hdf" 2>/dev/null | tr -d '\r'; }
 has() { if grep -aqE -- "$2" <<<"$3"; then ok "$1"; else bad "$1"; fi; }
 
 if want_part f || want_part s; then
@@ -84,6 +86,38 @@ EOS
     [ "$(od -An -tx1 -j4 -N1 "$OUT/s-seed.bin" | tr -d ' ')" = 01 ] && ok "... flag 1 (the credited seed came from a seeded pool)" || bad "part s's seed flag"
     if [ -s "$OUT/f-u.txt" ] && [ -n "$(get /tmp/s-u.txt)" ] && [ "$(get /tmp/s-u.txt)" != "$(cat "$OUT/f-u.txt")" ]; then ok "two boots give different /dev/urandom bytes"; else bad "two boots' /dev/urandom: '$(cat "$OUT/f-u.txt")' and '$(get /tmp/s-u.txt)'"; fi
     e2fsck -fn "$OUT/root.hdf" > "$OUT/e2fsck-s.log" 2>&1 && ok "the host's e2fsck finds the root clean after part s" || bad "e2fsck after part s"
+fi
+
+if want_part m; then
+    rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
+    cp $BD/zenix.hdf "$OUT/root-m.hdf"
+    sed "s#../build/zenix.hdf#$OUT/root-m.hdf#; s#^joystick_port_0.*#joystick_port_0 = mouse#" fsuae/a1200-020-fast.fs-uae > "$OUT/m.fs-uae.in"
+    ZENIX_SERIAL=$SERIAL ZENIX_BUILD=$BD python3 tools/fsuae_conf.py "$OUT/m.fs-uae.in" "$OUT/m.fs-uae" || exit 1
+    cat > $OUT/m.txt <<'EOS'
+wait zenix:/# 90
+sleep 1
+send sh -c 'head -c 8 /dev/random > /tmp/m-r.bin; echo got-ra""ndom' &\r
+sleep 2
+send sh -c 'sleep 5; input -w 10 > /tmp/m-in.txt' &\r
+send echo type-no""w\r
+sleep 170
+send timeout 3 head -c 8 /dev/random > /dev/null; echo rs=$? > /tmp/m-w.txt; dmesg | grep random: > /tmp/m-k1.txt; date +%s > /tmp/m-t1.txt; echo move-no""w\r
+wait got-random 220
+sleep 1
+send date +%s > /tmp/m-t2.txt; dmesg | grep random: > /tmp/m-k2.txt; sync; echo part-m-done\r
+wait (?m)^part-m-done 30
+sleep 1
+stop
+EOS
+    rm -f "$SERIAL.stop"
+    python3 tools/random-test.py "$OUT/m.fs-uae" "$SERIAL" "$OUT/m.txt" "$OUT/m.log" 480 mouse > "$OUT/m.run" 2>&1
+    grep -q '^FAIL: serial-tap' "$OUT/m.log.tap" && { bad "part m's script: $(grep '^FAIL: serial-tap' "$OUT/m.log.tap" | head -1)"; }
+    has "150 s of the mouse to and fro: the pool still waits" '^rs=124$' "$(get /tmp/m-w.txt root-m)"
+    has "... though the counters did move" 'mouse dx -?[1-9]' "$(get /tmp/m-in.txt root-m)"
+    grep -q 'pool seeded' <<<"$(get /tmp/m-k1.txt root-m)" && bad "... the kernel seeded the pool" || ok "... and the kernel says nothing of a seed"
+    has "moved like a hand, it seeds the pool: the kernel says the mouse did" 'random: pool seeded \(256 bits\) after .*by the mouse' "$(get /tmp/m-k2.txt root-m)"
+    t=$(($(get /tmp/m-t2.txt root-m) - $(get /tmp/m-t1.txt root-m)))
+    [ "$t" -ge 128 ] && ok "... after $t s of it (at most 2 bits a second: 128 at the least)" || bad "the mouse seeded the pool in $t s"
 fi
 
 if want_part r; then

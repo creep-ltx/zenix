@@ -23,7 +23,9 @@ const u16 gfx_palette[16] = { 0x000, 0xC22, 0x2B2, 0xBB2, 0x45E, 0xB3B, 0x2BB, 0
 volatile u32 ticks;
 volatile int kwork_pending;
 volatile u8 need_resched;
-struct proc procs[NPROC];
+static struct proc proc_table[NPROC_MAX];
+struct proc *procs = proc_table;
+int nproc = NPROC_MAX;
 static struct proc me;
 struct proc *current = &me;
 

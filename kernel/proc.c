@@ -11,7 +11,8 @@
  * kernel never trusts a user pointer (user_ok_rd/wr) and contains a crashing
  * process by killing it and giving back everything it owned. */
 
-struct proc procs[NPROC];
+struct proc *procs;                     /* nproc slots, from the pool at boot (proc_alloc) */
+int nproc;
 struct proc *current;
 static int next_pid = 1;
 int ntimer;                             /* how many are in P_SLEEP, plus the alarms set (D16 rule 3) */
@@ -190,7 +191,7 @@ static void wake_sleepers(void)
     if (!ntimer || (s32)(ticks - wake_min) < 0)
         return;
     u32 next = ticks + 0x7FFFFFFFu;
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *q = &procs[i];
         if (q->alarm_on) {
             if ((s32)(ticks - q->alarm_at) >= 0) {
@@ -264,10 +265,30 @@ void stack_fail(struct proc *p, int which)
     p->killed = 2;                      /* 2: exit code 139, as for a fault */
 }
 
-KINIT void proc_init(void)         /* the boot: once, size first */
+/* The table's size (after mem_init, before mmu_setup, which sizes its own tables by it): NPROC_CHIP on a machine
+ * without fast RAM (a slot is about 420 bytes, and the 2 MB A1200 is short of chip RAM), NPROC_MAX with 1 MB of fast
+ * RAM free; zenixboot PROCS=n (or tools/kopts.py PROCS=n in the kernel file) asks for n, NPROC_MIN .. NPROC_MAX. A
+ * table that does not fit is halved until it does (never below NPROC_MIN). */
+KINIT void proc_alloc(const struct bootinfo *bi)
 {
-    memset(procs, 0, sizeof procs);
-    for (int i = 0; i < NPROC; i++)
+    u32 chip, fast, want = KOPT_PROCS(bi->kopts);
+    if (!want)
+        want = KOPT_PROCS(kopt_default[2]);
+    mem_stats(&chip, &fast);
+    if (!want)
+        want = fast >= (1u << 20) ? NPROC_MAX : NPROC_CHIP;
+    want = want < NPROC_MIN ? NPROC_MIN : want > NPROC_MAX ? NPROC_MAX : want;
+    while (!(procs = mem_alloc(want * sizeof *procs, 0, 0)))
+        if ((want /= 2) < NPROC_MIN)
+            panic("no memory for the process table");
+    nproc = (int)want;
+    memset(procs, 0, want * sizeof *procs);
+    kprintf("proc: %d process slots, %u bytes\n", nproc, want * (u32)sizeof *procs);
+}
+
+KINIT void proc_init(void)         /* the boot: once, size first (proc_alloc) */
+{
+    for (int i = 0; i < nproc; i++)
         procs[i].slot = (u8)i;          /* (kernel.h: never changes) */
     procs[0].state = P_READY;           /* pid 0: idle, runs on the boot stack */
     fpu_init(BOOTINFO_K);               /* D105: the FPU found (after mmu_setup: decision 1 reads mmu_on) */
@@ -331,7 +352,7 @@ u32 user_rd_extent(const struct proc *p, u32 ptr)
 
 struct proc *proc_by_pid(int pid)
 {
-    for (int i = 0; i < NPROC; i++)
+    for (int i = 0; i < nproc; i++)
         if (procs[i].state != P_FREE && procs[i].pid == pid)
             return &procs[i];
     return 0;
@@ -681,7 +702,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
                                  * (another program ran at this address before) may run instead */
     struct proc *p = 0;
     proc_reap_orphans();                /* zombies nobody will wait for give their slots back first */
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (procs[i].state == P_FREE) {
             p = &procs[i];
             break;
@@ -1147,7 +1168,7 @@ void proc_exit(int code)
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
     p->cwd = cwd_root;
-    for (int i = 1; i < NPROC; i++) {   /* rule 12: its stopped children go on, and SIGHUP ends them by default */
+    for (int i = 1; i < nproc; i++) {   /* rule 12: its stopped children go on, and SIGHUP ends them by default */
         struct proc *c = &procs[i];
         if (c->ppid == p->pid && (c->state == P_STOP || c->stop_req)) {
             sig_send(c, SIGCONT);
@@ -1225,7 +1246,7 @@ int proc_wait(int pid, int flags)
                     return ST_CONSOLE + n;
                 }
         }
-        for (int i = 1; i < NPROC; i++) {
+        for (int i = 1; i < nproc; i++) {
             struct proc *c = &procs[i];
             if (c->state == P_FREE || c->ppid != current->pid ||
                 (pid != -1 && c->pid != pid))
@@ -1265,7 +1286,7 @@ int proc_wait(int pid, int flags)
 void proc_reap_orphans(void)
 {
     for (int pass = 0; pass < 2; pass++)            /* a second pass for the children of zombies freed in the first */
-        for (int i = 1; i < NPROC; i++) {
+        for (int i = 1; i < nproc; i++) {
             struct proc *c = &procs[i];
             if (c->state != P_ZOMBIE || c == current)
                 continue;
@@ -1296,7 +1317,7 @@ int guest_stack(const struct proc *p, u32 usp)
  * believes: its ColdCapture would run in supervisor mode) */
 void guest_reset4(void)
 {
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (procs[i].g4) {
             guest_put4(0);
             return;
@@ -1563,7 +1584,7 @@ __attribute__((cold, optimize("Os"))) void proc_dump(int self)
     kprintf("kdump: %s at tick %u: pid %d (%s) running, chip %u KB, fast %u KB free; kernel at %p\n",
             self ? "one process in kernel code for 10 s" : "asked for", ticks, current->pid, current->name,
             chip >> 10, fast >> 10, (u32)_start);
-    for (int i = 0; i < NPROC; i++) {
+    for (int i = 0; i < nproc; i++) {
         const struct proc *p = &procs[i];
         if (p->state == P_FREE)
             continue;

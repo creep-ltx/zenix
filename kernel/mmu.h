@@ -58,12 +58,13 @@ struct krec {
 #define D_VALR  0x10
 #define D_VALW  0x20
 extern const u8 sock_dirs[];
-extern u32 mmu_winners;         /* bit n: procs[n] holds a window of a request (resident) */
+extern volatile const u32 kopt_default[3];   /* the kernel file's boot options ("ZKOPTDEF", tools/kopts.py) */
+extern slotmask mmu_winners;       /* bit n: procs[n] holds a window of a request (resident) */
 /* D60 stage 5 (resident): the boot options MMU=STRICT (old servers get no lend, 5.8) and MMU=D41 (D41's system
  * processes, section 12), set by mmu_setup */
 extern u8 mmu_strict, mmu_d41;
 extern u8 mmu_rr;               /* D60 stage 6 (resident): ipc_replyrecv's reply, its service's windows may be kept */
-extern u32 mmu_syncing;         /* bit n: procs[n] is in a system call with a window's copy page given back to its
+extern slotmask mmu_syncing;       /* bit n: procs[n] is in a system call with a window's copy page given back to its
                                  * client (D60 5.7); resident, tested at every system call's end */
 
 struct mmu_ops {

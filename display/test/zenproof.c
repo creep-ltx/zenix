@@ -20,6 +20,7 @@
 #include "libz.h"
 #include "../display.h"
 #include "../../kernel/hwinfo.h"
+#include "testfb.h"
 #include "png.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -41,23 +42,12 @@ static int fb_make(const char *spec)
     char *e;
     u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0,
         b = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0;
-    struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
-    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 2 || b > 4 || sys_getuid() != 0 ||
-        hw->magic != HWINFO_MAGIC) {
+    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 2 || b > 4 ||
+        testfb_make(w, h, b, b == 2 ? 10 : b == 3 ? 2 : 6) < 0) {  /* Picasso96's R5G6B5, R8G8B8, A8R8G8B8 */
         dprintf(2, "zenproof: -fb %s: WxHxB (root's, on a machine whose boot left its hardware table)\n", spec);
         return -1;
     }
-    fbrec = &hw->fb;
-    fbrec->magic = 0;
-    fbrec->base = 0;
-    fbrec->width = (u16)w;
-    fbrec->height = (u16)h;
-    fbrec->bpr = w * b;
-    fbrec->bpp = (u8)b;
-    fbrec->format = b == 2 ? 10 : b == 3 ? 2 : 6;  /* Picasso96's R5G6B5, R8G8B8, A8R8G8B8 */
-    fbrec->flags = HWFB_TEST;
-    fbrec->hvs = fbrec->dl_rtg = fbrec->dl_chip = 0;
-    fbrec->magic = HWFB_MAGIC;
+    fbrec = &testfb_rec;
     return 0;
 }
 
@@ -342,6 +332,8 @@ static void pbench(int k)
 
 static void dump(const char *path)
 {
+    if (fbrec)
+        testfb_sync();
     if (!fbrec || !fbrec->base) {
         say("zenproof: dump: no pretend card\n");
         return;

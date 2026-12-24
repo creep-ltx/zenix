@@ -50,7 +50,7 @@ int tt_seed32(unsigned char *b)
         return fd;
     r = sys_read(fd, b, 32);
     if (r == -EAGAIN) {
-        say("waiting for the random pool (type on the keyboard)\n");
+        say("waiting for the random pool (type on the keyboard or move the mouse)\n");
         sys_close(fd);
         if ((fd = sys_open("/dev/random", O_RDONLY)) < 0)
             return fd;

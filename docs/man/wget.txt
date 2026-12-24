@@ -57,7 +57,8 @@ FILES
                         roots, 64 KB a file
     /var/lib/clock      the newest time this machine has trusted, the
                         floor certificate dates are judged against
-    /dev/random         32 random bytes for each TLS handshake
+    /dev/random         32 random bytes for each TLS handshake (a new
+                        machine waits for keys or the mouse: random(4))
 
 EXIT STATUS
     0 every URL fetched; 1 a generic error (also -c refused); 2 the

@@ -53,7 +53,7 @@ was read for this. Marks: *read*, *verified*, *proposed*, as in D29.
 - **Screens of a program's own** (D55, `DPY_SCREEN`): a mode, a palette and planes in the program's own chip RAM it
   draws into directly, a checked Copper list in Zenix's own form, front and back with Left Amiga+N, planes held by the
   kernel while shown (`CON_HOLD`). Exactly the shape of an AmigaOS custom screen.
-- **Processes** (architecture.md 6, limits.md): one address space, `NPROC` 32, up to `NREG` 16 memory regions a
+- **Processes** (architecture.md 6, limits.md): one address space, `nproc` process slots (32 or 64), up to `NREG` 16 memory regions a
   process, **no threads**, the kernel never preempted, user processes preempted. Signals with handlers through one
   entry point (D16), `alarm`, `poll`/`evwait` on event bits. The kernel saves **no FPU state** (Zenix is
   `-msoft-float`; nothing in `kernel/` saves FP registers).

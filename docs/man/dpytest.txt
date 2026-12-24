@@ -97,11 +97,12 @@ DESCRIPTION
     connects, a pretend graphics card of W x H pixels of B bytes (2:
     R5G6B5, 3: R8G8B8, 4: A8R8G8B8) is recorded in the boot's hardware
     table, as zenixboot RTG records a real one, so the display server it
-    starts draws the desktop there. The server allocates the card in fast
-    RAM itself (it lives as long as the server draws on it) and clears
-    the record when it ends (a server running already ignores it). With
-    memory protection on (zenixboot MMU=ON) dpytest may not write the
-    table and is ended.
+    starts draws the desktop there. The record goes through the kernel
+    (SYS_drv DRV_TESTFB), so it works with memory protection on too. The
+    server allocates the card in fast RAM itself (it lives as long as the
+    server draws on it), says where it is through the kernel, shows it to
+    dpytest read only (peek reads it) and clears the record when it ends
+    (a server running already ignores it).
 
     -pi WxH[xMB] (root's; DESIGN D63, run by tools/rtg-test.sh pi and
     tools/zsettings-test.sh): a pretend Raspberry Pi whose HDMI is W x H,

@@ -164,7 +164,7 @@ static void blk(const char *what, unsigned t)
     }
 }
 /* -v: the processor's time while playing, by process (100 Hz ticks, from the kernel's counts) */
-#define CPUN 40
+#define CPUN 64                         /* the kernel's process slots at most (kernel.h NPROC_MAX) */
 static struct { unsigned pid, cpu; char name[16]; } cpu0[CPUN];
 static void cpu_take(int end)
 {

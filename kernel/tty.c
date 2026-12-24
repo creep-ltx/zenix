@@ -39,7 +39,7 @@ struct tty {
     int mode;                   /* TTY_RAW, TTY_NOSIG */
     int intr;                   /* ^C was typed with no foreground process: the shell polls this */
     int owner;                  /* pid that set the mode */
-    u32 wait;                   /* D16: the slots waiting to read (event.c) */
+    slotmask wait;              /* D16: the slots waiting to read (event.c) */
     int leader;                 /* D20 7.2: the session leader (0: none) */
     /* a pty only (D20 7.2): the output ring the master reads, who may open the slave, the size, the open ends */
     u8 *o;                      /* OSZ bytes after the struct (0: a console) */
@@ -49,8 +49,8 @@ struct tty {
     u8 mopen;                   /* the master is open */
     u8 hup;                     /* the master was closed: the slave is hung up */
     u16 sopen;                  /* open files naming the slave (dups share one) */
-    u32 wwait;                  /* slots waiting to write the slave (room in o) */
-    u32 mwait;                  /* slots waiting on the master (output to read, room in q) */
+    slotmask wwait;             /* slots waiting to write the slave (room in o) */
+    slotmask mwait;             /* slots waiting on the master (output to read, room in q) */
 };
 #define OSZ 2048                /* a pty's output ring: with q and line about 3.6 KB a pty */
 static struct tty *tt[NTTY];
@@ -522,7 +522,7 @@ long tty_read(int i, void *buf, u32 n)
 
 static int ctty_users(int i)
 {
-    for (int k = 1; k < NPROC; k++)
+    for (int k = 1; k < nproc; k++)
         if (procs[k].state != P_FREE && procs[k].state != P_ZOMBIE && procs[k].ctty == i)
             return 1;
     return 0;
@@ -598,7 +598,7 @@ static void hangup(int i, struct tty *t)
     t->mopen = 0;
     ev_wake(&t->wait);
     ev_wake(&t->wwait);
-    for (int k = 1; k < NPROC; k++) {
+    for (int k = 1; k < nproc; k++) {
         struct proc *p = &procs[k];
         if (p->state != P_FREE && p->state != P_ZOMBIE && p->ctty == i) {
             sig_send(p, SIGHUP);

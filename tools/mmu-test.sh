@@ -49,8 +49,9 @@ OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-mmu.XXXXXX")}; mkdir -p "$OU
 CPUS="${*:-020 030 040 lc040 060 lc060}"
 make -s BUILD="$BD" all 2>&1 | grep -v 'RWX permissions' | grep -i 'error\|\*\*\*'; [ "${PIPESTATUS[0]}" = 0 ] || { echo "build failed"; exit 1; }
 # a build copy per kernel default: as built (AUTO), MMU=ON, MMU=OFF
-mkb() {     # mkb NAME WORD: $OUT/build-NAME with its kernel set to WORD (none: as built)
-    local b="$OUT/build-$1"
+mkb() {     # mkb NAME WORD: $OUT/build-NAME with its kernel set to WORD (none: as built). NAME's "=" becomes "-":
+            # make reads a goal with "=" in its path as a variable, and the FPU part's own make then never ends
+    local b="$OUT/build-${1//=/-}"
     [ -d "$b" ] && return 0
     cp -a "$BD" "$b" || return 1
     if [ -n "$2" ]; then
@@ -219,7 +220,7 @@ for cpu in $CPUS; do
         continue
     fi
     mkb "${word:-auto}" "$word" || exit 1
-    B="$OUT/build-${word:-auto}"
+    B="$OUT/build-${word:-auto}"; B=${B//=/-}
     L="$OUT/$cpu.log"
     script="$OUT/script.txt"; [ "$want" = on ] || [ -n "$MMU_TEST_OFF" ] || script="$OUT/script-off.txt"
     case $word in MMU=STRICT|MMU=D41) script="$OUT/script-word.txt" ;; esac

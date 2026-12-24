@@ -66,7 +66,7 @@ struct gcon {
     u16 lbtn;
     u16 lost;                   /* input records dropped (a full ring): GEV_LOST says how many */
     u16 head, tail;
-    u32 wait;                   /* the slots polling or reading the descriptor */
+    slotmask wait;              /* the slots polling or reading the descriptor */
     struct { u32 base, size; int pid; } hold[NHOLD];   /* D55: regions a screen shows; pid 0 and base set: the owner
                                                         * ended, the block is the grab's process's until CON_HOLD 0 */
     struct ugevent q[GQN];

@@ -14,6 +14,8 @@
 # Two setups: 32 (800 x 600, A8R8G8B8) and 16 (1024 x 768, R5G6B5).
 # A third setup, pi (D63): the Pi's own picture on a pretend Pi (pi_run below); D66's auto cell and 2x desktop there.
 # usage: tools/rtg-test.sh [32] [16] [pi]     (ZENIX_SERIAL, ZENIX_BUILD, ZENIX_OUT as the other tests; ZENIX_ZENITH=1)
+# RTG_CONF=machine.fs-uae (and RTG_SET=fs-uae settings) runs 32 and 16 on another machine: e.g. the matrix 68060 with
+# RTG_SET=uae_fpu_model=68060, memory protection on (the pretend card goes through the kernel, SYS_drv DRV_TESTFB)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-rtg-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-rtg.XXXXXX")}; mkdir -p "$OUT"
@@ -122,8 +124,8 @@ sleep 4
 send echo rtg-end-\$((40+2))\r
 wait rtg-end-42 30
 EOS
-    ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
-        "$OUT/$n.fs-uae" || exit 1
+    ZENIX_FSUAE_SET="fast_memory=8192${RTG_SET:+;$RTG_SET}" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
+        "${RTG_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/$n.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=400 timeout -k 20 700 python3 tools/shot.py "$OUT/$n.fs-uae" "$OUT/$n-script.txt" "$OUT/$n" \
         >/dev/null 2>&1
     L=$OUT/$n-serial.txt; tr -d '\r' < "$OUT/$n.serial.log" > "$L"

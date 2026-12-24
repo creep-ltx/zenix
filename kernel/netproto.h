@@ -205,6 +205,14 @@ struct uroute {
 #define DRV_HOLD    11          /* DESIGN D69 11b, the disk server only (-EPERM): a: the DMA memory of the USB service's
                                  * claim, b: 1 hold it (-ENOENT no such memory, -EBUSY one held), 0 let go (-ENOENT not
                                  * held); while held the claim's end hands its block to the holder, freed at the let-go */
+#define DRV_TESTFB  12          /* root only (-EPERM), before the drivers' gate: a test's pretend card (struct hwfb,
+                                 * HWFB_TEST alone) in the kernel's hardware table and the low one. a: the record, b:
+                                 * TESTFB_SET (magic 0: none; -EBUSY over the boot's own card; -EINVAL a record that is
+                                 * not a pretend card's; a base not 0 must be the caller's own memory, -EFAULT) or
+                                 * TESTFB_GET (the record now, 32 bytes). A set without a base makes dl_chip the
+                                 * caller's pid (the display server offers the card it makes to it, read only) */
+#define TESTFB_SET  0
+#define TESTFB_GET  1
 #define DRV_PCMCIA      0xA00000u
 #define DRV_PCMCIA_SIZE 0x50000u
 #define DRV_PCMCIA_LOW  0x600000u       /* the slot's common memory starts here: no RAM may lie from here to the end */

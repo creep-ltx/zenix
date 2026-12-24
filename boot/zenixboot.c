@@ -953,8 +953,8 @@ static struct hwfb_rec *rtg_take(struct hwfb_rec *r, const u8 *hw, int take)
 
 int zb_main(void)
 {
-    static const char tmpl[] = "KERNEL,RAM/K,CHECK/S,PREVIOUS/S,UNSIGNED_OK/S,DCACHE/K,MMU/K,RTG/S,RTGMODE/K";
-    long args[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    static const char tmpl[] = "KERNEL,RAM/K,CHECK/S,PREVIOUS/S,UNSIGNED_OK/S,DCACHE/K,MMU/K,RTG/S,RTGMODE/K,PROCS/K/N";
+    long args[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     long rda, kfh = 0, rfh = 0, ksize = 0, rsize = 0;
     u8 *table = 0, *buf = 0, hdr[32];
     u32 k512, r512, total = 0, home;
@@ -999,6 +999,15 @@ int zb_main(void)
             say("zenixboot: MMU=%s: say ON, OFF, STRICT or D41 (memory protection)\n", args[6], 0, 0);
             goto out;
         }
+    }
+    if (args[9]) {                      /* the process slots (kernel.h KOPT_PROCS; 0 there: by memory) */
+        long n = *(const long *)args[9];
+        if (n < 16 || n > 64) {
+            say("zenixboot: PROCS=%ld: say 16 to 64 (process slots; without it the kernel sizes them by memory)\n",
+                n, 0, 0);
+            goto out;
+        }
+        kopts |= (u32)n << 24;
     }
     if (args[8]) {                      /* DESIGN D62: RTGMODE=WxH[xBITS] (it implies RTG) */
         if (rtg_mode_arg((const char *)args[8]) < 0) {

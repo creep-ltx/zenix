@@ -792,7 +792,10 @@ void menu_keyboard(void)
 {
     extern void grabs_set(int menu);
     if (menu_open()) {
+        int k = kbd;
         menu_close();
+        if (!k)
+            grabs_set(0);           /* (the answer the server holds the keys for: DPYK_HOLD) */
         return;
     }
     menu_show(-1, 4);

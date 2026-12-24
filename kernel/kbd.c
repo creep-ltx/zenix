@@ -556,7 +556,7 @@ void kbd_work(void)
     if (kbd_reset_state == KRS_HELD && !rw_told) {
         rw_told = 1;
         kprintf("kbd: reset warning (Ctrl-Amiga-Amiga): syncing the disks before the reset\n");
-        for (int i = 1; i < NPROC; i++)         /* init does it, in its own context (kbd_reset_flush) */
+        for (int i = 1; i < nproc; i++)         /* init does it, in its own context (kbd_reset_flush) */
             if (procs[i].wait_con)
                 ev_post(&procs[i], EV_CON);
     }

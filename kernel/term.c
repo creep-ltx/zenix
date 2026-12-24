@@ -1374,7 +1374,7 @@ int term_size(void) { return (trows << 16) | COLS; }
 /* is anyone on console w? (a live process whose controlling tty it is) */
 int con_in_use(int w)
 {
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *p = &procs[i];
         if (p->state != P_FREE && p->state != P_ZOMBIE && p->ctty == w)
             return 1;
@@ -1386,7 +1386,7 @@ int con_in_use(int w)
 static void init_ask(int bit)
 {
     con_want |= (u16)(1u << bit);
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (procs[i].wait_con)
             ev_post(&procs[i], EV_CON);
 }

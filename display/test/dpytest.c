@@ -56,6 +56,7 @@
 #include "../display.h"
 #include "../../kernel/hwinfo.h"
 #include "../../kernel/cardproto.h"
+#include "testfb.h"
 typedef unsigned short u16;
 typedef unsigned char u8;
 
@@ -99,35 +100,28 @@ static void fb_end(void)
 {
     if (fbrec && (fbrec->flags & HWFB_PI))
         return;                         /* D63: a pretend Pi's record stays for the next desktop (the test clears it) */
-    if (fbrec && !fbrec->base)
-        fbrec->magic = 0;               /* never taken: the server clears a record it took when it ends */
+    if (fbrec)
+        testfb_end();                   /* never taken: the server clears a record it took when it ends */
     fbrec = 0;
 }
+static void fb_sync(void) { if (fbrec == &testfb_rec) testfb_sync(); }   /* (the card's address once it is ours) */
 static int fb_make(const char *spec)
 {
     char *e;
     u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0,
         b = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0;
-    struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
     if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 2 || b > 4) {
         dprintf(2, "dpytest: -fb %s: WxHxB, 320-2048 x 200-2048 x 2, 3 or 4 bytes\n", spec);
         return -1;
     }
-    if (sys_getuid() != 0 || hw->magic != HWINFO_MAGIC) {
-        dprintf(2, "dpytest: -fb: root's, on a machine whose boot left its hardware table\n");
+    /* the server allocates the card and says where (the kernel's record, DRV_TESTFB) */
+    int e2 = testfb_make(w, h, b, b == 2 ? 10 : b == 3 ? 2 : 6);    /* Picasso96's R5G6B5, R8G8B8, A8R8G8B8 */
+    if (e2 < 0) {
+        dprintf(2, "dpytest: -fb: %s (root's, on a machine whose boot left its hardware table)\n",
+                zstrerror(e2) ? zstrerror(e2) : "refused");
         return -1;
     }
-    fbrec = &hw->fb;
-    fbrec->magic = 0;
-    fbrec->base = 0;                    /* the server allocates the card and writes its address here */
-    fbrec->width = (u16)w;
-    fbrec->height = (u16)h;
-    fbrec->bpr = w * b;
-    fbrec->bpp = (u8)b;
-    fbrec->format = b == 2 ? 10 : b == 3 ? 2 : 6;  /* Picasso96's R5G6B5, R8G8B8, A8R8G8B8 */
-    fbrec->flags = HWFB_TEST;
-    fbrec->hvs = fbrec->dl_rtg = fbrec->dl_chip = 0;
-    fbrec->magic = HWFB_MAGIC;
+    fbrec = &testfb_rec;
     return 0;
 }
 
@@ -526,6 +520,7 @@ static void command(char *line)
             say("dpytest: peek %u %u %s\n", x, y, hx);
             return;
         }
+        fb_sync();
         if (!fbrec || !fbrec->base || x >= fbrec->width || y >= fbrec->height) {
             say("dpytest: peek: no card, or outside it\n");
             return;
@@ -727,6 +722,7 @@ int main(int argc, char **argv)
     }
     int r = dpy_open("dpytest");
     say("dpytest: open %d screen %ux%u depth %u\n", r, dpy_w, dpy_h, dpy_depth);
+    fb_sync();
     if (fbrec && !(fbrec->flags & HWFB_PI))
         say("dpytest: card %ux%ux%u at 0x%x\n", fbrec->width, fbrec->height, fbrec->bpp, fbrec->base);
     if (r < 0) {

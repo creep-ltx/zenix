@@ -732,7 +732,10 @@ void menu_hold(int button)
 void menu_keyboard(void)
 {
     if (menu_open()) {
+        int k = kbd;
         menu_close();
+        if (!k)
+            grabs_set(0);           /* (the answer the server holds the keys for: DPYK_HOLD) */
         return;
     }
     int w, tx = pad();

@@ -196,7 +196,7 @@ pages). What changes is what the kernel trusts and what the **server** is shown.
   as today.
 - **The server's copy.** At its first `recv` a server gets an **inbox**: a page of its own memory (a `MEM_USER` block
   owned by it, valid in its tree, counted in `ps`, refused by `SYS_memfree`, never lent or offered), cut into 1 KB
-  slots; another page when it holds more requests at once, up to `NPROC` slots. `ipc_recv` copies the record's public
+  slots; another page when it holds more requests at once, up to `nproc` slots. `ipc_recv` copies the record's public
   fields (`type`, `a[]`, `uid`, `gid`, `umask`, `kflags`, `from`, the groups; `next`, `client` and `server` written 0)
   into a free slot and **returns the slot's address**. The slot's link to the request is kept in the kernel, with a
   generation: a slot is handed out again only after the others (round robin), and a second reply to an answered slot
@@ -905,7 +905,7 @@ check, run at every build of kernel.bin).
   with protection on only (5.1 estimated 76 bytes).
 - **The inbox (5.1)**: at its first receive a server gets an inbox: pages of its own memory (`MEM_USER`, owned by it,
   valid in its tree, not a region: `SYS_memfree` refuses them), cut into 1 KB slots; a page more only when every slot
-  is busy, up to NPROC slots. `ipc_recv` copies the record's public fields (`next`, `client`, `server` 0) and the
+  is busy, up to nproc slots. `ipc_recv` copies the record's public fields (`next`, `client`, `server` 0) and the
   groups into a free slot, round robin among the slots it has, and returns the slot. A reply's pointer is looked up
   among the slots of the server's inbox (`mmu_held_`). There is no generation: a reply to a slot given to a newer
   request answers that one (the same server holds both; before D60 a client's reused message did the same);

@@ -79,17 +79,16 @@ static u32 cmlo, cmhi;          /* 040/060: a page's cache mode below and above 
 /* D60 section 4: a tree per protected process, made at its first switch to user mode */
 struct tree {
     u32 *root;                  /* 0: none made (yet) */
-    u32 lent;                   /* bit n: procs[n]'s view is in this tree (this process holds that client's request) */
+    slotmask lent;              /* bit n: procs[n]'s view is in this tree (this process holds that client's request) */
     u8 upd;                     /* the update bundle is in it (a root process that asked UPD_INFO, D60 7.2) */
 };
-static struct tree *trees;      /* NPROC of them, allocated by mmu_setup */
-static u32 lentany;             /* bit n: procs[n]'s view may be lent to some tree (set at a lend, cleared by
+static struct tree *trees;      /* nproc of them, allocated by mmu_setup */
+static slotmask lentany;        /* bit n: procs[n]'s view may be lent to some tree (set at a lend, cleared by
                                  * mmu_block_ after it took the stale lends back) */
 static u32 *krt;                /* the kernel's tree: nothing valid (SRP; URP while no protected process ran) */
 static u32 *loaded;             /* the root in URP / CRP now */
 
-#define SLOT(p) (1u << (p)->slot)
-static u32 sysm;                /* MMU=D41 (D60 12): bit n, procs[n] is D41's system process (every access let through) */
+static slotmask sysm;           /* MMU=D41 (D60 12): bit n, procs[n] is D41's system process (every access let through) */
 #define D_TABLE 0x0Au           /* a table descriptor: U, resident (DT/UDT 2; the same bits on 030 and 040/060) */
 #define D_PAGE  0x18u           /* a page descriptor's fixed bits: U and M set (the table search never writes) */
 #define D_VALID 1u              /* bit 0: resident (030 DT 1, 040/060 PDT 01) */
@@ -374,8 +373,7 @@ __asm__(
  * known to have an MMU (a 68030 whose MMU passes the probe, a 68040 with an FPU, a 68060 whose PCR says 0x0430); an LC
  * or EC 040/060, which only the MMU's own instructions tell apart, only with MMU=ON. 0: off unless MMU=ON;
  * KOPT_MMU_ON: on wherever the probe passes, LC and EC parts tried too. */
-__attribute__((used, aligned(4))) static volatile const u32 kopt_default[3] = { 0x5A4B4F50u, 0x54444546u,
-                                                                               KOPT_MMU_AUTO };
+__attribute__((used, aligned(4))) volatile const u32 kopt_default[3] = { 0x5A4B4F50u, 0x54444546u, KOPT_MMU_AUTO };
 
 /* ---- the table pool (D60 section 4): units of PTSZ and 512 bytes cut from whole pages of the kernel's memory (fast
  * RAM first), aligned to their size as the manuals ask. A tree's tables go back to the pool when their last valid
@@ -625,10 +623,10 @@ KMMU static void load(u32 *r)
  * freed with the tree or with the memory) */
 KMMU static void unlend(struct tree *t, const struct proc *s, struct proc *c)
 {
-    t->lent &= ~SLOT(c);
+    sm_clr(&t->lent, c->slot);
     int keep = s->csize && s->code == c->code;
-    for (int i = 1; i < NPROC && !keep; i++)
-        if ((t->lent & (1u << i)) && procs[i].csize && procs[i].code == c->code)
+    for (int i = 1; i < nproc && !keep; i++)
+        if ((sm_has(&t->lent, i)) && procs[i].csize && procs[i].code == c->code)
             keep = 1;
     view(t->root, c, 0, !keep);
 }
@@ -641,8 +639,8 @@ KMMU static void nomem(const struct proc *p)
 
 KMMU static void lendin(struct tree *t, struct proc *c)
 {
-    t->lent |= SLOT(c);
-    lentany |= SLOT(c);
+    sm_set(&t->lent, c->slot);
+    sm_set(&lentany, c->slot);
     if (view(t->root, c, 1, 1)) {
         nomem(c);
         unlend(t, current, c);          /* not kept half made: the next request tries again */
@@ -661,7 +659,7 @@ KMMU static void lendin(struct tree *t, struct proc *c)
 #define SLOTSZ   1024u
 #define SLOTHDR  72u                    /* struct umsg and struct umsg_groups (52 + 18), then the copies */
 #define SPP      (MMU_PG / SLOTSZ)      /* slots a page */
-#define NIBPG    (NPROC / SPP)          /* an inbox's pages at most: NPROC slots */
+#define NIBPG    (NPROC_MAX / SPP)      /* an inbox's pages at most: nproc slots */
 #define PGM      (MMU_PG - 1)
 #define NWIN     32                     /* windows in use at once, every server together */
 #define WIN_REQ  8                      /* windows a request (5.3) */
@@ -673,11 +671,11 @@ KMMU static void lendin(struct tree *t, struct proc *c)
 #define KHOT     __attribute__((optimize("O2")))    /* every request runs these */
 
 _Static_assert(__builtin_offsetof(struct krec, g) == sizeof(struct umsg), "the groups follow the record's message");
-u32 mmu_syncing;                        /* (resident: mmu.h's gate at every system call's end) */
-static u32 mmu_updask;                  /* D60 7.2: bit n, procs[n] asked UPD_INFO */
+slotmask mmu_syncing;                   /* (resident: mmu.h's gate at every system call's end) */
+static slotmask mmu_updask;             /* D60 7.2: bit n, procs[n] asked UPD_INFO */
 u8 mmu_strict, mmu_d41;                 /* (resident) MMU=STRICT, MMU=D41 (D60 12), set by mmu_setup */
-u32 mmu_winners;                        /* (resident) bit n: procs[n] holds a window (SYS_call's gate) */
-struct inbox { u32 pg[NIBPG]; u32 busy; u8 rr, npg; u8 used[NPROC]; struct krec *rec[NPROC]; };   /* used: the end
+slotmask mmu_winners;                   /* (resident) bit n: procs[n] holds a window (SYS_call's gate) */
+struct inbox { u32 pg[NIBPG]; slotmask busy; u8 rr, npg; u8 used[NPROC_MAX]; struct krec *rec[NPROC_MAX]; };   /* used: the end
                                          * of the copies of a request it never saw, in longs (cleared before the slot
                                          * is used again); npg: its pages; rec: the request whose copy a slot holds */
 struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 idp, pown, kept, pad[3]; };    /* b: its bounce pages
@@ -686,9 +684,9 @@ struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 i
                                          * page, bit 2 its last, mapped so by it; kept: made at the receive (stage 6:
                                          * it may be kept for the next one, lg_add) */
 struct bnc { u32 lp, pp; u8 srv, refs, wr, pad; };     /* lp in server srv's tree maps the page pp */
-static struct krec *recs;               /* NPROC: a process's record for its call */
-static struct inbox **ibx;              /* NPROC: a server's inbox (0: it never received with protection on) */
-static u8 nwins[NPROC];                 /* windows each server holds (mmu_winners' bit while not 0) */
+static struct krec *recs;               /* nproc: a process's record for its call */
+static struct inbox **ibx;              /* nproc: a server's inbox (0: it never received with protection on) */
+static u8 nwins[NPROC_MAX];                 /* windows each server holds (mmu_winners' bit while not 0) */
 static u8 nwin_all, nbnc_all;           /* windows and bounce pages in use, every server together */
 #define WIN_USER 8                      /* windows a server that is not the system's may hold at once, */
 #define RES_WIN  12                     /* ... and windows and bounce pages kept for the system's servers (a user's */
@@ -1058,8 +1056,8 @@ KMMU static int wover(const struct win *w, u32 a, u32 n)       /* w and [a, a + 
 #define NLGR 2                          /* windows kept a service (a request's windows: one in the common case) */
 #define LGMAX 32                        /* pages a kept window at most (a bigger one is unmapped at the reply, as before) */
 struct lgr { u32 lo; u32 took; int cpid; u8 np, pad[3]; };     /* np 0: free; took: bit i, page lo + i taken over */
-static struct lgr *lgs;                 /* NPROC x NLGR */
-static u32 lgm;                         /* bit n: procs[n] has kept windows */
+static struct lgr *lgs;                 /* nproc x NLGR */
+static slotmask lgm;                    /* bit n: procs[n] has kept windows */
 u8 mmu_rr;                              /* (resident) ipc_replyrecv's reply is being made: its windows may be kept */
 
 /* descriptor d maps page p as it is (read only or not) */
@@ -1075,8 +1073,8 @@ KMMU static void lg_clear(int si, u32 p, const struct win *self)
     for (int i = 0; i < NGRANT; i++)
         if (grants[i].hi && grants[i].slot == si && p >= grants[i].lo && p < grants[i].hi)
             return;
-    for (int i = 1; t->lent && i < NPROC; i++)
-        if ((t->lent & (1u << i)) && user_ok_rd(&procs[i], p, 1))
+    for (int i = 1; t->lent && i < nproc; i++)
+        if ((sm_has(&t->lent, i)) && user_ok_rd(&procs[i], p, 1))
             return;
     for (int i = 0, left = nwins[si]; left && i < NWIN; i++) {     /* (its windows only: their count bounds it) */
         struct win *w = &wins[i];
@@ -1116,7 +1114,7 @@ KMMU static int lg_add(struct win *w, int cpid)
             g->np = (u8)np;
             g->took = 0;
             g->cpid = cpid;
-            lgm |= 1u << w->srv;
+            sm_set(&lgm, w->srv);
             return 1;
         }
     return 0;
@@ -1146,15 +1144,15 @@ KMMU static void lg_drop(int si, int keep)
             g->np = 0;
         }
     if (keep < 0)
-        lgm &= ~(1u << si);
+        sm_clr(&lgm, si);
 }
 
 /* server si's tree is gone: its list too (nothing to take out) */
 KMMU static void lg_forget(int si)
 {
-    for (int i = 0; lgs && (lgm & (1u << si)) && i < NLGR; i++)
+    for (int i = 0; lgs && (sm_has(&lgm, si)) && i < NLGR; i++)
         lgs[si * NLGR + i].np = 0;
-    lgm &= ~(1u << si);
+    sm_clr(&lgm, si);
 }
 
 /* page p is mapped as it is in client c's tree by a window c holds (a service lending c's window on, 5.6: it sees
@@ -1178,7 +1176,7 @@ KMMU static int fwd_id(const struct proc *c, u32 p, int wr)
 /* window w's pages out of its server's tree; its bounce pages' bytes back to the client when back (an RW window the
  * server answered, not handed back to the client already: sync) */
 KMMU static void win_drop(struct win *w, int back);
-KMMU static void win_drop_i(struct win *w, int back)
+KMMU __attribute__((optimize("no-function-cse"))) static void win_drop_i(struct win *w, int back)
 {
     struct tree *t = &trees[w->srv];
     const struct proc *s = &procs[w->srv];
@@ -1207,7 +1205,7 @@ KMMU static void win_drop_i(struct win *w, int back)
     w->k = 0;
     nwin_all--;
     if (!--nwins[w->srv])
-        mmu_winners &= ~(1u << w->srv);
+        sm_clr(&mmu_winners, w->srv);
 }
 
 /* [a, a + n) of request k's client lent to server s (current, protected) for the request, read and write if wr */
@@ -1215,7 +1213,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static int win_make_i(struct k
 {
     int si = (int)(s->slot);
     struct tree *t = &trees[si];
-    if (!n || (sysm & SLOT(s)))
+    if (!n || (sm_has(&sysm, s->slot)))
         return 0;                       /* (MMU=D41: a system process reaches the buffer itself, in place) */
     if (a + n <= a)
         return -EFAULT;                 /* (n > 0 here: a range that wraps or ends at 4 GB) */
@@ -1244,7 +1242,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static int win_make_i(struct k
     k->nwin++;
     nwins[si]++;
     nwin_all++;
-    mmu_winners |= SLOT(s);
+    sm_set(&mmu_winners, s->slot);
     int e = 0;
     u32 p = a & ~PGM, last = (a + n - 1) & ~PGM;
     const struct proc *c = k->m.client;
@@ -1261,7 +1259,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static int win_make_i(struct k
         int cw = (whole || w->idp) && !code && c && (user_ok_wr(c, p, MMU_PG) || (w->idp && fwd_id(c, p, wr)));
         /* stage 6: a page kept from the same client's last request, taken over when it is mapped the same way */
         u32 d = dget(t->root, p);
-        int kept = (lgm & SLOT(s)) && lg_take(si, p) && idpage(d, p);
+        int kept = (sm_has(&lgm, s->slot)) && lg_take(si, p) && idpage(d, p);
         if (!cw && own_page(s, p)) {
             if (wr) {
                 e = -EFAULT;            /* (a buffer to write in the server's own memory: not the client's) */
@@ -1361,17 +1359,17 @@ KMMU static int mmu_callok_(struct proc *p, u32 a, u32 n, int wr)
             ok = 1;
         if (in && p == current && w->wr && w->nb && !w->sync) {   /* every RW window it lies in (they may overlap) */
             wsync(w, 1);
-            mmu_syncing |= SLOT(p);
+            sm_set(&mmu_syncing, p->slot);
         }
     }
-    for (int i = 1; wr != 2 && !ok && i < NPROC; i++)      /* D60 stage 5: an old server's lent client (5.8) */
-        if ((trees[pi].lent & (1u << i)) && (wr ? user_ok_wr(&procs[i], a, n) : user_ok_rd(&procs[i], a, n)))
+    for (int i = 1; wr != 2 && !ok && i < nproc; i++)      /* D60 stage 5: an old server's lent client (5.8) */
+        if ((sm_has(&trees[pi].lent, i)) && (wr ? user_ok_wr(&procs[i], a, n) : user_ok_rd(&procs[i], a, n)))
             ok = 1;
     for (int i = 0; wr != 2 && !ok && i < NWIN; i++)        /* ... and a window that client holds (lent on, 5.6) */
-        if (wins[i].k && wins[i].srv < NPROC && (trees[pi].lent & (1u << wins[i].srv)) && a >= wins[i].a &&
+        if (wins[i].k && wins[i].srv < nproc && (sm_has(&trees[pi].lent, wins[i].srv)) && a >= wins[i].a &&
             a + n >= a && a + n <= wins[i].a + wins[i].n && (!wr || wins[i].wr))
             ok = 1;
-    if (wr != 2 && !ok && (sysm & SLOT(p))) {               /* MMU=D41: a system process, any process's memory */
+    if (wr != 2 && !ok && (sm_has(&sysm, p->slot))) {               /* MMU=D41: a system process, any process's memory */
         int u = 0;
         u32 o = mem_owner_of(a, &u);
         const struct proc *q = u && o && o < 0x80000000u ? proc_by_pid((int)o) : 0;
@@ -1392,7 +1390,7 @@ KMMU static int mmu_callok_(struct proc *p, u32 a, u32 n, int wr)
 KMMU static void mmu_unsync_(void)
 {
     int pi = (int)(current->slot);
-    if (!(mmu_syncing & SLOT(current)))
+    if (!(sm_has(&mmu_syncing, current->slot)))
         return;
     u16 s = enter();
     for (int i = 0, left = nwins[pi]; left && i < NWIN; i++)
@@ -1401,14 +1399,14 @@ KMMU static void mmu_unsync_(void)
             if (wins[i].sync)
                 wsync(&wins[i], 0);
         }
-    mmu_syncing &= ~SLOT(current);
+    sm_clr(&mmu_syncing, current->slot);
     irq_restore(s);
 }
 
 /* stage 6: ipc_replyrecv returns: the pages kept at its reply that no request took over, out (none when one came) */
 KMMU static void mmu_unkeep_(void)
 {
-    if (!(lgm & SLOT(current)))
+    if (!(sm_has(&lgm, current->slot)))
         return;
     u16 s = enter();
     lg_drop((int)(current->slot), -1);
@@ -1421,7 +1419,7 @@ KMMU static void wins_forget(int i)
     for (int j = 0; j < NWIN; j++)
         if (wins[j].k && wins[j].srv == i)
             win_drop(&wins[j], 0);
-    mmu_syncing &= ~(1u << i);
+    sm_clr(&mmu_syncing, i);
     lg_forget(i);
     if (ibx[i]) {                       /* its pages are freed with its memory */
         kfree(ibx[i]);
@@ -1442,14 +1440,14 @@ KMMU KHOT static u8 *slot_get(struct proc *s, int *k)
     }
     u32 have = (u32)ib->npg * SPP;      /* the slots of the pages it has */
     u32 j = ib->rr;
-    for (u32 n = 0; n <= have && n < NPROC; n++, j++) {
+    for (u32 n = 0; n <= have && n < (u32)nproc; n++, j++) {
         /* round robin among the slots it has (5.1: a slot is given again only after the others); a page more only when
          * every one is busy */
         if (j >= have)
             j = 0;
         if (n == have)
             j = have;
-        if (ib->busy & (1u << j))
+        if (sm_has(&ib->busy, j))
             continue;
         u32 *pg = &ib->pg[j / SPP];
         if (!*pg) {
@@ -1461,7 +1459,7 @@ KMMU KHOT static u8 *slot_get(struct proc *s, int *k)
             ib->npg++;
         }
         ib->rr = (u8)(j + 1);
-        ib->busy |= 1u << j;
+        sm_set(&ib->busy, j);
         ib->rec[j] = 0;
         *k = j;
         u8 *sl = (u8 *)(*pg + (u32)(j % SPP) * SLOTSZ);
@@ -1479,7 +1477,7 @@ KMMU KHOT static void slot_put(struct krec *k, u32 used)
     struct inbox *ib = ibx[k->srv];
     u32 j = k->sj;
     if (ib && ib->pg[j / SPP] && k->slot == ib->pg[j / SPP] + (j % SPP) * SLOTSZ) {   /* (gone with its server: no) */
-        ib->busy &= ~(1u << j);
+        sm_clr(&ib->busy, j);
         ib->rec[j] = 0;
         ib->used[j] = (u8)((used + 3) / 4);
     }
@@ -1623,7 +1621,7 @@ KMMU static int may_see(const struct proc *s, const struct proc *c)
 /* D41 8's lend, for a program's request to a protected server (D60 5.8): c's whole view in s's tree */
 KMMU static void lend_old(struct tree *t, struct proc *c)
 {
-    if (c->exiting || (t->lent & SLOT(c)))
+    if (c->exiting || (sm_has(&t->lent, c->slot)))
         return;                         /* (an ending client's calls: its memory is about to go) */
     lendin(t, c);
 }
@@ -1658,13 +1656,13 @@ KMMU KHOT static int mmu_give_i(struct krec *k, u32 *out)
     int ex = k->ex && !(mmu_d41 && c && may_see(s, c));    /* (MMU=D41: D41's whole-client lend where the debug
                                          * rule allows it; a marked port's declared buffers otherwise) */
     int may = !c || ex || (!mmu_strict && may_see(s, c));      /* (MMU=STRICT: no old server's lend, 5.8) */
-    if (!k->kp && ex && !k->ndv && !(lgm & SLOT(s)) && !(sysm & SLOT(s)) && (!c || t->root) && !(c && (t->lent & SLOT(c)))) {
+    if (!k->kp && ex && !k->ndv && !(sm_has(&lgm, s->slot)) && !(sm_has(&sysm, s->slot)) && (!c || t->root) && !(c && (sm_has(&t->lent, c->slot)))) {
         k->seen = 1;                    /* stage 6: a program's request with nothing declared to an exact server:
                                          * nothing to lend or take back, no tree changes */
         *out = (u32)sl;
         return 0;
     }
-    if (!k->kp && !ex && c && may && (t->lent & SLOT(c)) && !(lgm & SLOT(s))) {  /* (an old server's common case: the
+    if (!k->kp && !ex && c && may && (sm_has(&t->lent, c->slot)) && !(sm_has(&lgm, s->slot))) {  /* (an old server's common case: the
                                                          * client's view still lent; the rule asked again, the ids may
                                                          * have changed since) */
         k->seen = 1;
@@ -1673,17 +1671,17 @@ KMMU KHOT static int mmu_give_i(struct krec *k, u32 *out)
     }
     u16 sr = enter();
     gown = (s8)svc_any();               /* (asked once for the request's windows) */
-    if (lgm & SLOT(s))                  /* stage 6: the windows kept from the last request out, but this client's for its
+    if (sm_has(&lgm, s->slot))                  /* stage 6: the windows kept from the last request out, but this client's for its
                                          * windows (a lend of a whole client never meets one: all out first) */
         lg_drop(si, c && (k->kp || ex) ? c->pid : -1);
     if (!k->kp) {
-        if (sysm & SLOT(s))
+        if (sm_has(&sysm, s->slot))
             ;                           /* (MMU=D41: a system server sees all memory) */
         else if (c && !t->root)
             e = -ENOMEM;                /* (no tree: never given unchecked, build() would lend it) */
         else if (c && ex) {
             /* D60 5.5 (a server that asks for what it touches): exactly the buffers the client declared */
-            if (t->lent & SLOT(c))
+            if (sm_has(&t->lent, c->slot))
                 unlend(t, s, c);        /* (a lend kept from before the port was marked) */
             for (u32 i = 0; i < k->ndv && !e; i++)
                 e = win_make(k, s, k->dva[i], k->dvn[i], (k->dvw >> i) & 1);
@@ -1693,20 +1691,20 @@ KMMU KHOT static int mmu_give_i(struct krec *k, u32 *out)
             if (may)
                 lend_old(t, c);
             else {
-                if (t->lent & SLOT(c))
+                if (sm_has(&t->lent, c->slot))
                     unlend(t, s, c);    /* (a lend kept from before the client's ids changed) */
                 e = -EACCES;
             }
         }
     } else {
         u32 used = SLOTHDR;
-        if (c && (t->lent & SLOT(c)))
+        if (c && (sm_has(&t->lent, c->slot)))
             unlend(t, s, c);            /* a kernel request: exactly its buffers, not the client's last lend */
         e = declare(k, s, sl, &used, 1);
     }
     if (e)
         rec_undo(k);
-    if (lgm & SLOT(s))                  /* (what the windows did not take over, out before the server runs) */
+    if (sm_has(&lgm, s->slot))                  /* (what the windows did not take over, out before the server runs) */
         lg_drop(si, -1);
     gown = -1;
     k->seen = !e;
@@ -1843,9 +1841,9 @@ KMMU static long mmu_peer_i(struct krec *k, u32 a, u32 n, int wr)
 {
     struct proc *s = current, *c = k->m.client;
     int si = (int)(s->slot);
-    if (!n || (sysm & SLOT(s)))
+    if (!n || (sm_has(&sysm, s->slot)))
         return 0;                       /* (MMU=D41: a system process sees it already) */
-    if (!c || (trees[si].lent & SLOT(c)))
+    if (!c || (sm_has(&trees[si].lent, c->slot)))
         return 0;                       /* (an old server's whole-client lend) */
     for (int i = 0, left = k->nwin; left && i < NWIN; i++) {       /* (the request's windows only) */
         const struct win *w = &wins[i];
@@ -1955,10 +1953,10 @@ KMMU static int mmu_shmfree_(u32 base)
         return 0;
     u16 s = enter();
     int kept = shm_handover(base, pid);
-    if (kept && (lentany & SLOT(current))) {    /* an old server's lend of our view: back first (it lists the region) */
-        lentany &= ~SLOT(current);
-        for (int i = 1; i < NPROC; i++)
-            if (trees[i].lent & SLOT(current))
+    if (kept && (sm_has(&lentany, current->slot))) {    /* an old server's lend of our view: back first (it lists the region) */
+        sm_clr(&lentany, current->slot);
+        for (int i = 1; i < nproc; i++)
+            if (sm_has(&trees[i].lent, current->slot))
                 unlend(&trees[i], &procs[i], current);
     }
     if (kept) {
@@ -2087,7 +2085,7 @@ KMMU static long mmu_callv_(u32 port, u32 msg, u32 list)
     struct proc *p = current;
     if (!user_ok_wr(p, msg, sizeof(struct umsg)))
         return -EFAULT;
-    if (mmu_winners & SLOT(p))
+    if (sm_has(&mmu_winners, p->slot))
         mmu_callok_(p, 0, 0, 2);        /* (as SYS_call: its windows' copy pages are the clients' again) */
     if (!user_ok_call_rd(p, list, 4))
         return -EFAULT;
@@ -2179,7 +2177,7 @@ KMMU static int upd_map(u32 *r, int in)
     }
     return bad;
 }
-KMMU static int upd_want(const struct proc *n) { return upd_pa && n->uid == 0 && (mmu_updask & SLOT(n)); }
+KMMU static int upd_want(const struct proc *n) { return upd_pa && n->uid == 0 && (sm_has(&mmu_updask, n->slot)); }
 
 /* p's tree made (D60 section 4): its view, the bundle for root, the clients it serves */
 KMMU static void build(struct proc *n, struct tree *t)
@@ -2216,7 +2214,7 @@ KMMU static void build(struct proc *n, struct tree *t)
     for (int i = 0; i < NGRANT; i++)    /* D60 stage 3: its grants */
         if (grants[i].hi && grants[i].slot == ni && gflip(&grants[i], 1))
             nomem(n);
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (serves(&procs[i], n) && !((struct krec *)procs[i].wait_msg)->kp &&
             (!((struct krec *)procs[i].wait_msg)->ex || mmu_d41) && !mmu_strict && may_see(n, &procs[i]))
             lendin(t, &procs[i]);       /* (D41's lend: only a program's request to an old server, D60 5.8) */
@@ -2245,8 +2243,8 @@ KMMU static void drop(int i, int others)
     t->lent = 0;                                /* (the ATC entries of its global pages stay: they show a segment
                                                  * everyone may read; one freed flushes everything, mmu_freed_) */
     t->upd = 0;
-    for (int k = 1; others && k < NPROC; k++)
-        if (trees[k].lent & (1u << i))
+    for (int k = 1; others && k < nproc; k++)
+        if (sm_has(&trees[k].lent, i))
             unlend(&trees[k], &procs[k], &procs[i]);
 }
 
@@ -2258,10 +2256,10 @@ KMMU __attribute__((noinline)) static void fix(struct proc *n, struct tree *t)
         if (!t->root)
             build(n, t);
         if (t->root) {
-            for (int k = 1; t->lent && k < NPROC; k++)      /* lent clients it no longer serves, out */
-                if ((t->lent & (1u << k)) && !serves(&procs[k], n) && !calling(&procs[k], n)) {
+            for (int k = 1; t->lent && k < nproc; k++)      /* lent clients it no longer serves, out */
+                if ((sm_has(&t->lent, k)) && !serves(&procs[k], n) && !calling(&procs[k], n)) {
                     if (procs[k].state == P_FREE || procs[k].state == P_ZOMBIE)
-                        t->lent &= ~(1u << k);  /* its pages went out of every tree when they were freed */
+                        sm_clr(&t->lent, k);  /* its pages went out of every tree when they were freed */
                     else
                         unlend(t, n, &procs[k]);
                 }
@@ -2285,7 +2283,7 @@ KMMU static void mmu_switch_i(struct proc *n)
         return;
     int i = (int)(n->slot);
     struct tree *t = &trees[i];
-    if (__builtin_expect(sysm & SLOT(n), 0)) {
+    if (__builtin_expect(sm_has(&sysm, n->slot), 0)) {
         if (mode != 0) {                /* MMU=D41: a system process, the windows to every access (D41 7) */
             mode = 0;
             mmu_ttr(win[0], fam);
@@ -2325,8 +2323,8 @@ KMMU static void mmu_forget_(struct proc *p)
     int i = (int)(p->slot);
     wins_forget(i);                     /* D60: its windows */
     drop(i, 1);
-    mmu_updask &= ~SLOT(p);             /* (stage 5: the bundle asked for, D41's system mark) */
-    sysm &= ~SLOT(p);
+    sm_clr(&mmu_updask, p->slot);             /* (stage 5: the bundle asked for, D41's system mark) */
+    sm_clr(&sysm, p->slot);
     for (int j = 0; j < NGRANT; j++)    /* D60 stage 3: its grants (the tree is gone) */
         if (grants[j].slot == i)
             grants[j].hi = 0;
@@ -2341,14 +2339,14 @@ KMMU static void mmu_mark_(struct proc *p, int upd)
 {
     u16 s = enter();
     if (upd) {                          /* D60 7.2: p (root) asked UPD_INFO: the bundle in its view at once */
-        mmu_updask |= SLOT(p);
+        sm_set(&mmu_updask, p->slot);
         mmu_switch_i(p);
         return leave(s);
     }
     for (int i = 0; i < NWIN; i++)
         if (wins[i].k && wins[i].srv == (u8)(p->slot))
             win_drop(&wins[i], 1);
-    sysm |= SLOT(p);
+    sm_set(&sysm, p->slot);
     drop((int)(p->slot), 0);          /* (never loaded again: its tables back to the pool) */
     if (p == current)
         mmu_switch_i(p);
@@ -2380,10 +2378,10 @@ KMMU static int mmu_block_(u32 data, u32 len, u32 owner)
     if (!p || !trees[p->slot].root)
         return 0;                       /* no tree yet: made from p's view at its first switch */
     u16 s = enter();
-    if (lentany & SLOT(p)) {
-        lentany &= ~SLOT(p);
-        for (int i = 1; i < NPROC; i++)
-            if (trees[i].lent & SLOT(p))
+    if (sm_has(&lentany, p->slot)) {
+        sm_clr(&lentany, p->slot);
+        for (int i = 1; i < nproc; i++)
+            if (sm_has(&trees[i].lent, p->slot))
                 unlend(&trees[i], &procs[i], p);
     }
     int bad = tflip(trees[p->slot].root, data, data + len, D_VALID);
@@ -2402,7 +2400,7 @@ KMMU static void mmu_upd_gone_(void)     /* the bundle's pages (their partial en
     if (!upd_pa)
         return;
     u16 s = irq_save();
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (trees[i].upd) {
             upd_map(trees[i].root, 0);
             trees[i].upd = 0;
@@ -2424,7 +2422,7 @@ KMMU static void mmu_freed_(u32 data, u32 len, u32 owner)
     if (lo >= hi)
         return;
     u16 s = enter();
-    for (int i = 1; i < NPROC; i++)
+    for (int i = 1; i < nproc; i++)
         if (trees[i].root)
             tflip(trees[i].root, lo, hi, TIDY);
     if (owner == SEG_OWNER)
@@ -2463,10 +2461,10 @@ KMMU static const char *zine_bad(void)
                                          * graphics card's driver the same) */
     if (mem_sane())
         return "blocks";
-    for (int i = 0; i < NPROC; i++)     /* (stage 6: every lookup by slot trusts it) */
+    for (int i = 0; i < nproc; i++)     /* (stage 6: every lookup by slot trusts it) */
         if (procs[i].slot != i)
             return "slots";
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         const struct proc *p = &procs[i];
         if (p->state == P_FREE || p->state == P_ZOMBIE || p->exiting)
             continue;                   /* (an ended one's memory is freed) */
@@ -2481,18 +2479,18 @@ KMMU static const char *zine_bad(void)
     }
     for (int i = 0; i < NWIN; i++) {
         const struct win *w = &wins[i];
-        if (w->k && (w->srv >= NPROC || procs[w->srv].state == P_FREE || w->nb > WIN_BNC || w->a + w->n < w->a ||
-                     (((u32)w->k - (u32)recs) >= NPROC * sizeof *recs && !used_blk((u32)w->k, 0))))
+        if (w->k && (w->srv >= nproc || procs[w->srv].state == P_FREE || w->nb > WIN_BNC || w->a + w->n < w->a ||
+                     (((u32)w->k - (u32)recs) >= nproc * sizeof *recs && !used_blk((u32)w->k, 0))))
             return "windows";               /* (a record: one of the slots', or a nested call's from the heap) */
         for (int j = 0; w->k && j < w->nb; j++)
             if (w->b[j] >= NBNC || !bncs[w->b[j]].refs)
                 return "windows";
     }
     for (int i = 0; i < NBNC; i++)
-        if (bncs[i].refs && (bncs[i].srv >= NPROC || (bncs[i].pp & PGM) || !used_blk(bncs[i].pp, 0)))
+        if (bncs[i].refs && (bncs[i].srv >= nproc || (bncs[i].pp & PGM) || !used_blk(bncs[i].pp, 0)))
             return "windows";
     for (int i = 0; i < NGRANT; i++)    /* (a claim's registers and DMA memory, the display's grab, shared regions) */
-        if (grants[i].hi && (grants[i].slot >= NPROC || grants[i].lo >= grants[i].hi))
+        if (grants[i].hi && (grants[i].slot >= nproc || grants[i].lo >= grants[i].hi))
             return "grants";
     if (npg > cpg || nbpool > NBPOOL)
         return "tables";
@@ -2508,13 +2506,13 @@ KMMU static const char *zine_bad(void)
  * records at its process's next switch (build) */
 KMMU static void rebuild(void)
 {
-    for (int i = 0; i < NPROC; i++) {
+    for (int i = 0; i < nproc; i++) {
         trees[i].root = 0;
         trees[i].lent = 0;
         trees[i].upd = 0;
     }
     lentany = 0;
-    for (int i = 0; i < NPROC * NLGR; i++)  /* (stage 6: the kept windows were the old trees') */
+    for (int i = 0; i < nproc * NLGR; i++)  /* (stage 6: the kept windows were the old trees') */
         lgs[i].np = 0;
     lgm = 0;
     fl[0] = fl[1] = 0;
@@ -2705,7 +2703,7 @@ not_asked:
         cache_push_range((u32)krt, (u32)krt + 512);
     mem_free(pb);
     mem_free(tb);
-    trees = res == 3 ? mem_alloc(NPROC * sizeof *trees, 0, 0) : 0;
+    trees = res == 3 ? mem_alloc(nproc * sizeof *trees, 0, 0) : 0;
     if (!trees) {
         mmu_regs_load(&off);
         mem_free(kblk);
@@ -2716,11 +2714,11 @@ not_asked:
         kprintf("mmu: memory protection off: no MMU (the probe found none: %u)\n", res);
         return;
     }
-    memset(trees, 0, NPROC * sizeof *trees);
+    memset(trees, 0, nproc * sizeof *trees);
     /* D60 stage 2: the records, the inboxes' list, the windows and the bounce pages' tables (protection on only) */
-    u32 rb = NPROC * sizeof *recs, ib = NPROC * sizeof *ibx, wb = NWIN * sizeof *wins, bb = NBNC * sizeof *bncs;
+    u32 rb = nproc * sizeof *recs, ib = nproc * sizeof *ibx, wb = NWIN * sizeof *wins, bb = NBNC * sizeof *bncs;
     u32 gb = NGRANT * sizeof *grants, sb = NSHMT * sizeof *shms;    /* D60 stage 3: grants and shares */
-    sb += NPROC * NLGR * sizeof *lgs;   /* stage 6: the kept windows, after the shares */
+    sb += nproc * NLGR * sizeof *lgs;   /* stage 6: the kept windows, after the shares */
     u8 *s2 = res == 3 ? mem_alloc(rb + ib + wb + bb + gb + sb, 0, 0) : 0;
     if (!s2) {
         mmu_regs_load(&off);

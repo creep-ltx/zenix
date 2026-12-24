@@ -234,33 +234,44 @@ start     4850   8200
 # 7,800 -> 7,950 (7,900: SYS_rtc, SYS_settime 2); kernel.bin 250,860 -> 251,548, TOTAL 250,900 -> 251,600.
 # 2026-12-22 (fix-tests-clock: 150 us after a block that was not its command's last, before a write's last block and
 # the next command: FS-UAE's Gayle IDE race with a 68040): ide 4,800 -> 5,050 (4,953); TOTAL 251,600 -> 251,800.
+# 2026-12-23 (kernel-procs: the process table sized at boot, 32 slots without fast RAM, 64 with it, PROCS=n; the
+# masks of waiting slots one u64): proc bss 13,800 -> 500 (the table, 420 bytes a slot, now from the pool: 13,440
+# bytes on a chip-only machine as before, 26,880 with fast RAM), proc 16,150 -> 16,450 (proc_alloc; the table through
+# a pointer), mmu 24,700 -> 25,850 and bss 300 -> 360 (its eight slot masks and the inbox's busy mask one u64 each),
+# sock bss 1,060 -> 1,450, ipc bss 2,200 -> 2,350 (the masks, two 64-slot arrays), event, syscall, vfs, gfx, term a
+# few bytes each; kernel.bin 251,752 -> 253,472, TOTAL 251,800 -> 253,500.
+# 2026-12-23 (kernel-procs: SYS_drv DRV_TESTFB, a test's pretend card through the kernel, so the display tests' -fb
+# works with memory protection): drv 7,250 -> 7,800 (7,721); kernel.bin 253,472 -> 253,980, TOTAL 253,500 -> 254,000.
+# 2026-12-24 (D126, docs/d126-entropy.md: the mouse credited by the pool, judged a window of movement at a time): random
+# 3,800 -> 4,450 (4,363) and bss 280 -> 410 (400: two axes of 16 steps and 17 counts), input 550 -> 600 (580: the
+# tick's sample); kernel.bin 253,980 -> 254,792, TOTAL 254,000 -> 254,850 (3,256 bytes left on the RAM floppy).
 main       6300   1700
 serial    6500   6510
 mem       4900    248
 ide       5050    560
 emmc      5350    640
 floppy    4500    160
-input      550     32
+input      600     32
 audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       2150      4
-proc      16150  13800
-syscall   7950      0
-vfs      12000   1600
+proc     16450    500
+syscall   8050      0
+vfs      12100   1600
 tty       6000    100
-gfx       9900   2450
-term     15450    460
+gfx      10000   2450
+term     15550    460
 confont   3100     32
 kbd       4300    450
-ipc       5000   2200
+ipc       5000   2350
 svc       5600   1420
 seg       1400    420
-event      700      0
+event      800      0
 signal    2500      0
-random    3800    280
-sock      4700   1060
-drv       7250    724
+random    4450    410
+sock      4700   1450
+drv       7800    724
 zine      2050     16
 gfpu        300      0
 cache     1800     32
@@ -269,7 +280,7 @@ chips     7000     80
 card      4000     96
 dbg       1200     24
 dbgmod    3700     20
-mmu      24700    300
+mmu      25850    360
 embed    51600      0
-TOTAL   251800
+TOTAL   254850
 ROOM       800

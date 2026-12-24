@@ -28,21 +28,24 @@ void ev_post(struct proc *p, u32 bits)
 }
 
 /* every process registered on an object: EV_IO; the mask is emptied (a woken waiter registers again) */
-void ev_wake(u32 *mask)
+void ev_wake(slotmask *mask)
 {
-    u32 m = *mask;
+    slotmask m = *mask;
     if (!m)
         return;
     *mask = 0;
-    for (int i = 1; i < NPROC; i++)
-        if (m & (1u << i))
-            ev_post(&procs[i], EV_IO);
+    for (int w = 0; w < 2; w++) {        /* (the mask as its two longs, sm_w's: slots 0..31, then 32..63) */
+        u32 b = *sm_w(&m, w * 32);
+        for (int i = w * 32; b; i++, b >>= 1)
+            if ((b & 1) && i < nproc)
+                ev_post(&procs[i], EV_IO);
+    }
 }
 
 /* step 1 for one object: register on it and clear EV_IO */
-void ev_arm(u32 *mask)
+void ev_arm(slotmask *mask)
 {
-    *mask |= 1u << (current - procs);
+    sm_set(mask, current->slot);
     current->ev_pending &= ~EV_IO;
 }
 

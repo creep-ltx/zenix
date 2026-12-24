@@ -527,6 +527,25 @@ Colours (partner, the same day): never fewer choices than Workbench, which offer
 4 to 256 on AGA (2 to 8 bitplanes) and what the mode allows on OCS/ECS (today: 8 or 16 only), the theme mapped to
 the pens there are.
 
+## 2026-12-23: the process table by memory (main session, delegated; d70-zenith.md's known limit)
+
+32 process slots were too few for a desktop (about 25 in use with six Zenith programs open on the A1200). Chosen:
+the table sized at boot, not a bigger constant: 32 slots on a machine with chip RAM alone (no cost there: a slot is
+about 420 bytes and the 2 MB A1200 is short of memory), 64 with 1 MB of fast RAM free (26,880 bytes of fast RAM),
+zenixboot `PROCS=16..64` or `tools/kopts.py PROCS=N` to choose. 64 is the ceiling because every mask of slots (the
+objects' waiters, memory protection's lends and windows) became one 64-bit word; wider masks would cost code in the
+hot paths for a number no Amiga desktop needs yet, and every program that walks `SYS_procinfo` already stops at the
+table's end or at 64. Cost: kernel.bin 1,720 bytes larger (1,082 of them in memory protection's code, kept only with
+protection on); the BSS 13,432 bytes smaller (the table now comes from the pool).
+
+## 2026-12-23: keys typed after Amiga+Space wait for the menu (main session, delegated; d70-zenith.md's known race)
+
+The manager marks its menu key (`DPYK_HOLD` in `struct dpykey`) and the server holds what follows until the manager's
+next `DPY_WM_GRAB`. Not chosen: holding after every grabbed key (most are never answered with a grab, so typing would
+stall), and the server grabbing the menu's keys itself (it would have to know each manager's menu). The limit is three
+seconds, for a manager that hangs: half a second was tried and was too short, the menu's answer on the emulated 14 MHz
+68020 took 0.67 s after two theme switches. A manager that ends gives the keys back at once.
+
 ## 2026-12-23: Office suite answers, D127 (partner)
 
 The partner answered D127's questions: keep four programs (spreadsheet, home budget, database, word processor), the
@@ -534,3 +553,10 @@ spreadsheet first because the budget reuses its parts; modern .xlsx/.docx first,
 checking in Swedish and English; English formula names (SUM, IF); the only test machine is the PiStorm A1200, so
 68030 figures come from the emulator and are labelled as such. Delegated to Claude: Liberation fonts as an optional
 package, PDF as the first printing path, our own database format (SQLite/BeeBase files later, optional).
+
+## 2026-12-23: more sources for the random pool, D126 (partner)
+
+The partner approved the proposal of d94-render.md section 25 item 3: the mouse with a cautious credit (at most two
+bits a second), the CPU's clock against the beam only if it can be shown sound, network frames mixed without credit.
+Built 2026-12-24 (docs/d126-entropy.md). Chosen while building: the mouse is judged by the second, not by the tick; the
+CPU's clock earns nothing, because a noiseless model of two drifting clocks passes the test that was to guard it.

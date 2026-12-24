@@ -18,7 +18,9 @@ void *memcpy(void *d, const void *s, unsigned long n) { char *a = d; const char 
 void *memset(void *d, int c, unsigned long n) { char *a = d; while (n--) *a++ = (char)c; return d; }
 
 /* ---- the scheduler's model ---- */
-struct proc procs[NPROC];
+static struct proc proc_table[NPROC_MAX];
+struct proc *procs = proc_table;
+int nproc = NPROC_MAX;
 struct proc *current;
 volatile u32 ticks, wake_min;
 int ntimer;
@@ -181,12 +183,12 @@ static int bad;
 
 static void clear(void)
 {
-    memset(procs, 0, sizeof procs);
+    memset(proc_table, 0, sizeof proc_table);
     memset(files, 0, sizeof files);
     memset(ks, 0, sizeof ks);
     memset(sigs, 0, sizeof sigs);
     memset(ncalls, 0, sizeof ncalls);
-    for (int i = 0; i < NPROC; i++) procs[i].pid = i ? 100 + i : 0;
+    for (int i = 0; i < nproc; i++) { procs[i].pid = i ? 100 + i : 0; procs[i].slot = (u8)i; }
     current = &procs[1];
     procs[1].state = P_READY;
     procs[NETD].state = P_READY;

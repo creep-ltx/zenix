@@ -108,7 +108,7 @@ u8 ipc_best_client(int pid)
             for (struct umsg *m = ports[i].head; m; m = m->next)
                 if (m->client && m->client->prio < best)
                     best = m->client->prio;
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
         if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid &&
             c->prio < best)
@@ -119,7 +119,7 @@ u8 ipc_best_client(int pid)
 
 int ipc_serving(int pid)
 {
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
         if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid)
             return 1;
@@ -478,7 +478,7 @@ struct umsg *ipc_rec(struct umsg *m)
         if (!k || k->client->state != P_MSG || k->client->wait_msg != k)
             return 0;
     } else if (m) {
-        for (int i = 1; i < NPROC; i++)
+        for (int i = 1; i < nproc; i++)
             if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
                 k = m;
                 if (k->client != &procs[i])
@@ -527,7 +527,7 @@ KCOLD void ipc_proc_exit(int pid)
         ev_wake(&ports[i].evw);
         ports[i].used = 0;
     }
-    for (int i = 1; i < NPROC; i++) {
+    for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
         if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING &&
             c->wait_msg->server == pid)

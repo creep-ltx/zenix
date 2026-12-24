@@ -6,7 +6,7 @@ NAME
 SYNOPSIS
     zenixboot [KERNEL] [RAM=FILE] [CHECK] [PREVIOUS] [UNSIGNED_OK]
               [DCACHE=OFF|WT|CB] [MMU=ON|OFF|STRICT|D41] [RTG]
-              [RTGMODE=WxH[xBITS]]
+              [RTGMODE=WxH[xBITS]] [PROCS=N]
 
 DESCRIPTION
     zenixboot is an AmigaOS program, not a Zenix one. It boots Zenix on an
@@ -207,6 +207,12 @@ ARGUMENTS
                 before D60 (D41's model): the way back if full
                 protection misbehaves on new hardware; it wins over
                 STRICT
+    PROCS=N     the process table: N slots, 16 to 64 (any other number
+                is an error before anything is loaded). Without it the
+                kernel sizes the table by memory: 64 with fast RAM, 32
+                on a machine with chip RAM alone (a slot is about 420
+                bytes). tools/kopts.py PROCS=N sets the same in a kernel
+                file (for a floppy); this word wins over it
     RTG         the desktop on a graphics card (DESIGN D43): the front
                 screen, if it is a Picasso96 screen of 16, 24 or 32 bits
                 (the Workbench on an RTG card or the PiStorm's VideoCore),

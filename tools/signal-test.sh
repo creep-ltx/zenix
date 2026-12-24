@@ -11,10 +11,12 @@ rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 OUT=${ZENIX_OUT:-/tmp/zenix-signal}; mkdir -p $OUT
 tools/run-test.sh fsuae/a1200-020-fast.fs-uae 420 tools/tests/signal-test.txt 2>&1 | sed 's/\x1b\[[0-9;:]*[mK]//g' | tr -d '\r' > $OUT/run.log
 pass=1
-for t in stopsrv handler block ignore kill alarm restart chld pipe pipenb poll group cont srvcall stack forged zombie ttyread select; do
+for t in stopsrv handler block ignore kill alarm restart chld pipe pipenb poll group cont srvcall stack forged zombie slots ttyread select; do
     l=$(grep -a "^sigtest $t: " $OUT/run.log | head -1)
     case "$l" in *": PASS"*) echo "PASS ${l#sigtest }" ;; *) echo "FAIL sigtest $t: ${l:-no result}"; pass=0 ;; esac
 done
+grep -aq "^sigtest slots: PASS (a table of 64 slots, .* 64 processes at once" $OUT/run.log && echo "PASS 64 processes at once with 4 MB of fast RAM" ||
+    { echo "FAIL 64 processes at once with 4 MB of fast RAM"; pass=0; }
 # the same handlers in a program with shared code (ZEX2, DESIGN D13: the entry and libz's table reached through a5)
 for t in handler block ignore alarm restart chld cont srvcall forged; do
     l=$(grep -a "^pure $t: " $OUT/run.log | head -1)

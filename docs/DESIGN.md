@@ -528,6 +528,13 @@ acknowledgements up to 25 a second with a half-resolution mode, a seal of the li
 shared token (everything but the pixels and sound by default), the clipboard both ways and every key passed. Still
 protocol version 1: new messages for a viewer that says it knows them. The design: [d124-remote-full.md](d124-remote-full.md).
 
+## D126. More sources for the random pool (the partner, 2026-12-23; built 2026-12-24)
+A mouse moved by hand fills the pool too: at most 2 bits a second, credited a window of movement at a time and only when
+one axis went somewhere and none of 17 simple guessers foretold more than 3/4 of its steps, so a stuck, flipping, steady
+or repeating counter, a joystick and a pointer moved by a program earn nothing. Network frames' arrival and the CPU's
+clock against the beam are mixed in without credit: a remote party times the first, and for the second no test on the
+machine can tell drift from noise. The note: [d126-entropy.md](d126-entropy.md).
+
 ## D127. Zenith Office: a spreadsheet, a budget, a database and a word processor (approved 2026-12-18 and 2026-12-23; the foundations and Sheet's first version built 2026-12-24, branch office-found)
 Four Zenith programs (Sheet, Budget, Base, Write) made of ZT's classes, on Zenith and zdesk alike, sharing one core
 compiled into each (exact decimal numbers from zenith-calc, a formula engine of byte code with recalculation of only

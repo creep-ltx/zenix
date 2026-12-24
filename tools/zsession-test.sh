@@ -17,7 +17,7 @@
 #  - the right button held over a window: the menus at the panel; dragged onto the Zenith menu's Terminal and let go:
 #    a terminal starts (a new window placed by the session)
 #  - Amiga+R opens the launcher; "files" typed and Return: the Files program starts from its .app file
-#  - the Zenith menu's Log out: the session ends
+#  - the Zenith menu's Log out: the session ends (its keys typed in one burst with Amiga+Space: held for the menu)
 #  - D70 stage 7: the session twice more, on a card of 16 bits in the Picasso II's order (R5G6B5PC) and on one of 8
 #    bits (the deep screen dithered into the fixed palette), Daylight and Undercity in each, compared with the model
 #    (at 8 bits every pixel's palette index)
@@ -166,10 +166,7 @@ sleep 300
 gadgets sh
 sleep 800
 info
-key 0x40 0x66
-sleep 100
-key 0x4C
-key 0x44
+raw 66 40 C0 E6 4C CC 44 C4
 sleep 600
 EOS
 # D70 stage 7: the session again on a card of 16 bits in the Picasso II's order (R5G6B5PC: Daylight, then Undercity
@@ -357,7 +354,7 @@ check "Heritage and back to Daylight (the terminal's cells and window resized ea
 grep -aq "zenith: launcher open, $NAPPS programs" "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
-check "Log out ended the session" $?
+check "Log out ended the session (Amiga+Space, Up and Return in one burst with the terminal focused: the server held Up and Return for the menu, DPYK_HOLD)" $?
 grep -a 'zenith: connected in\|zenith: theme .* published in\|ztgallery: await \|zenith: menu drawn in\|ztgallery: open 0' "$LA" | sed 's/^/  /'
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zs-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

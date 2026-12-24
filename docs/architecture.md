@@ -303,10 +303,11 @@ handlers only store a 16-bit sample, the beam position (`VHPOSR`), in a 32-slot 
 `kwork` mixes the ring into the pool (`rnd_work`). BLAKE2s keeps its own 64-byte block, so a compression runs once a
 block is full: samples are mixed in batches. **Credited** (eighths of a bit): a key press or release 8 (the keyboard's
 own controller has its own clock), a received `0xC0` (the end of a SLIP frame: the far machine's clock; only on netd's port, after data, once a
-tick) 4, the
+tick) 4, a second or more of the mouse moved by hand 16, the
 floppy's index pulse seen while the driver waits for a track's DMA (the CIA-B FLG flag; CIA-B's interrupts are never
 enabled) 8, a word from the Pi's RNG200 (when stage0 found it; a word repeated stops its credit) 256, root's write to
-`/dev/random` 64 a byte (the seed file). **Mixed, credited 0:** disk and SD completions (`blk.c`), mouse movement,
+`/dev/random` 64 a byte (the seed file). **Mixed, credited 0:** disk and SD completions (`blk.c`), a network driver's received
+frames (`drv.c`: a remote party times them), the beam position when the ring is emptied (the CPU's clock against the beam),
 the boot's clocks, the boot information and one word of every 4 KB of chip RAM (as a cold start left it), anyone's
 write to `/dev/urandom`. At 256 credited bits the pool is **seeded** (`random: pool seeded (N bits) after T s, last
 by ...` in the log): the generator takes a new key from the pool (a hash of the pool keys the generator, another
@@ -315,8 +316,13 @@ has; after it, at most once a minute. **`/dev/urandom`** never waits; **`/dev/ra
 seeded (a handler: -EINTR, restarted with `SA_RESTART`; `O_NONBLOCK`: -EAGAIN), then is the same, and polls readable
 from then on. A read or write moves at most 4,096 bytes (limits.md). The **seed file** `/var/lib/random-seed` is boot's
 (section 9: `user/randseed.h`) and `reboot`'s; no image ships one (`mkroot.sh`, `mkroot-zenixfs.sh` and `mkzup.py`
-refuse it). Size: 3,655 bytes of code and 268 of data; the host test (`tools/random-host-test.sh`) checks BLAKE2s and
-ChaCha20 against the RFCs' vectors and the crediting rules.
+refuse it). **The mouse** (DESIGN D126, [d126-entropy.md](d126-entropy.md)): the tick puts port 1's counters in the ring when they
+changed, with the tick's number in place of a credit (`input_tick`, `RND_MOUSE`; not from `gcon`'s vertical blank, and
+nothing for `CON_INPUT`'s movement, which never touches the counters); `rnd_mouse`, in process context and only until
+the pool is seeded, rebuilds the movement tick by tick and credits a window of at least 100 ticks with 32 or more
+changes when one axis reached 16 counts and no lag of 1 to 16 ticks nor a straight line foretold more than 3/4 of
+its steps. Size: 4,363 bytes of code and 400 of data; the host test (`tools/random-host-test.sh`) checks BLAKE2s and
+ChaCha20 against the RFCs' vectors, the crediting rules and what of the mouse earns nothing.
 
 ### Kernel log (`kernel/serial.c`, `dmesg`)
 
@@ -797,8 +803,15 @@ pattern (section 6).
 
 ## 6. Processes and scheduling (`kernel/proc.c`)
 
-- A fixed table of `NPROC` = 32 `struct proc` (room for a login and a shell on each of the ten consoles, the servers,
-  init and the commands they run). State machine: `FREE, READY, SLEEP, ZOMBIE, MSG, STOP, EV` (`WAIT` and `IO` keep
+- A table of `nproc` `struct proc` (about 420 bytes each), sized once at boot by `proc_alloc` (after `mem_init`,
+  before `mmu_setup`, whose tables follow it) and taken from the pool: `NPROC_CHIP` = 32 slots on a machine without
+  fast RAM (room for a login and a shell on each of the ten consoles, the servers, init and the commands they run),
+  `NPROC_MAX` = 64 with 1 MB of fast RAM free (a desktop: about 25 are in use with six Zenith programs open); zenixboot
+  `PROCS=n` or `tools/kopts.py PROCS=n` (bootinfo `kopts` bits 24-31, `KOPT_PROCS`) asks for 16 .. 64. The boot line
+  `proc: N process slots, B bytes` says what it took. A spawn past the table is -EAGAIN; `SYS_procinfo` is -EINVAL from
+  index `nproc` on, which is how programs find the table's end. Every mask of slots (the objects' waiters below, memory
+  protection's lends and windows) is one `slotmask` (u64), set, cleared and tested one long at a time (`sm_set`,
+  `sm_clr`, `sm_has`), so 64 is the most without wider masks. State machine: `FREE, READY, SLEEP, ZOMBIE, MSG, STOP, EV` (`WAIT` and `IO` keep
   their numbers for `SYS_procinfo`, which reports a process in `EV` as `WAIT` when it waits for a child and as `IO`
   otherwise, but are no longer entered: DESIGN D16).
 - **Priorities** (DESIGN D10): the highest ready priority always runs; processes of the same priority take turns, a
@@ -840,8 +853,8 @@ pattern (section 6).
 - **Events** (DESIGN D16, `kernel/event.c`, docs/d16-events-and-signals.md). Exec's model underneath: every process has
   fixed event bits pending and bits it waits for (`EV_IO` an object it registered on changed, `EV_SIG` a signal that
   runs a handler, `EV_CHILD` a child ended or stopped, `EV_CON` init's console requests); each object a process can
-  wait on - a tty, a pipe's two ends, `/dev/ttyS0`, a port - carries a 32-bit mask of the waiting process slots
-  (`NPROC` is 32), so registering is one OR. A waker sets the bit and readies a process only if it is in the
+  wait on - a tty, a pipe's two ends, `/dev/ttyS0`, a port - carries a mask of the waiting process slots (a
+  `slotmask`, 64 bits: at most 64 slots), so registering is one OR. A waker sets the bit and readies a process only if it is in the
   event-wait state (`P_EV`, or `P_SLEEP` with bits set: a timed wait) and waits for that bit (rule 1); a stale bit in
   a mask (a process that left or died) does nothing, because every wait checks again in a loop. A wait goes in
   Exec's order: register on the objects and clear the bit, check readiness with interrupts on, then with interrupts
@@ -1965,6 +1978,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `DPYM_RTG` 2 and changes nothing. With `HWFB_HVS` the server writes `dl_chip` into the HVS's register on `GEV_RELEASE`
   and at its end, `dl_rtg` on `GEV_ACQUIRE` (the Pi's HDMI follows the consoles). Verified in FS-UAE by
   `tools/rtg-test.sh` (a pretend card, `dpytest -fb`, its pixels read back) and on the PC by `tools/rtg-host-test.sh`;
+  the pretend card goes through the kernel (`SYS_drv` `DRV_TESTFB`, root only: the record into the kernel's hardware
+  table and the low one; the server that makes the card says its address there and offers it, read only, to the
+  test that asked, `SYS_shm`), so `dpytest`, `ztgallery` and `zenproof -fb` work with memory protection on too
+  (rtg-test with `RTG_CONF` on the matrix 68060);
   never on a real card (docs/d43-rtg.md 11). The demo floppies carry a second build of the same files,
   `displayd-nortg` (`-DNO_RTG`: `rtg` the constant 0, no `fb.c`, every card branch gone; installed there as
   `/sbin/displayd`): their bootblock never writes a card record (D43 section 3). Every other image has the full one.
@@ -2021,7 +2038,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
   outline on 68020/030, the whole window on 68040/060 by exec's AttnFlags through `ZINE_INFO`), keeps nine workspaces
-  (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`), and runs the bar (a
+  (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`; the menu key with
+  `DPYK_HOLD`: the server holds the keys typed after it until the manager's next `DPY_WM_GRAB`, at most three seconds
+  and 16 keys, so a fast Amiga+Space, Down, Return reaches the menu and not the window; Zenith's session does the
+  same), and runs the bar (a
   frameless `WK_BAR` window), the desktop (`WK_DESKTOP`) and the About window. A program's menus reach the bar through
   the server (`DPY_MENU`, `DPY_WM_MENUGET`, a pick back as `EV_MENU`; since D57 step (b) the text may carry disabled
   items, check marks, separators, shortcuts and sub-items in the bytes `MNU_*` 1-6, up to `DPY_MENUBIG` 4,096 bytes,

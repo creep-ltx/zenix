@@ -16,7 +16,8 @@ DESCRIPTION
     line public key to put in another computer's ~/.ssh/authorized_keys.
     An existing FILE is never overwritten. The key is made from
     /dev/random (on a fresh machine it may wait for the random pool:
-    type on the keyboard). The comment is user@host unless -C gives one.
+    type on the keyboard or move the mouse). The comment is user@host
+    unless -C gives one.
 
     -l prints the fingerprint of a key (private or .pub): "256
     SHA256:... comment (ED25519)". -y prints the public key line of a

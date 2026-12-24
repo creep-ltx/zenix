@@ -378,7 +378,7 @@ void svc_exit(struct proc *p)
         pt->exact = 0;                          /* (D60 5.8: the next server marks it again, or is an old one) */
         pt->waiter = 0;
         struct umsg *in = 0;
-        for (int k = 1; k < NPROC; k++) {
+        for (int k = 1; k < nproc; k++) {
             struct proc *c = &procs[k];
             if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == p->pid)
                 in = c->wait_msg;

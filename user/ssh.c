@@ -122,7 +122,7 @@ static int seed(void *u, unsigned char *b, size_t n)
         return fd;
     int r = sys_read(fd, b, (u32)n);
     if (r == -EAGAIN) {
-        dprintf(2, "%s: waiting for the random pool (type on the keyboard)\n", (const char *)u);
+        dprintf(2, "%s: waiting for the random pool (type on the keyboard or move the mouse)\n", (const char *)u);
         sys_close(fd);
         fd = sys_open("/dev/random", O_RDONLY);
         if (fd < 0)

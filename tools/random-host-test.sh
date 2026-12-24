@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 # The entropy pool on the host (DESIGN D19 9.3): kernel/random.c's BLAKE2s and ChaCha20 against the RFCs' vectors, the
-# crediting rules and the seed file's rule (tools/random-host-test.c); then mkroot.sh and mkzup.py refusing a random
+# crediting rules and the seed file's rule (tools/random-host-test.c), the mouse's samples (tools/input-host-test.c); then mkroot.sh and mkzup.py refusing a random
 # seed in an image or a package.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d /tmp/zenix-random.XXXXXX)
 trap 'rm -rf "$T"' EXIT
 pass=1
-cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -o "$T/random-host-test" tools/random-host-test.c || { echo "FAIL the host build"; exit 1; }
+cc -Wall -Wextra -O1 -g -fsanitize=address,undefined -o "$T/random-host-test" tools/random-host-test.c -lm || { echo "FAIL the host build"; exit 1; }
 "$T/random-host-test" || pass=0
+# D126: what of port 1 reaches the pool (kernel/input.c): one sample a tick that moved, none for a program's movement
+cc -Wall -Wextra -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -O1 -g -fsanitize=address,undefined -o "$T/input-host-test" tools/input-host-test.c || { echo "FAIL the host build (input)"; exit 1; }
+"$T/input-host-test" || pass=0
 # mkroot.sh refuses an image with a seed: a copy of the tree's tools and rootfs with one added
 mkdir -p "$T/tree" && cp -r tools rootfs "$T/tree/" && mkdir -p "$T/tree/rootfs/var/lib" && echo x > "$T/tree/rootfs/var/lib/random-seed"
 mkdir -p "$T/b" && : > "$T/b/hello.zx"

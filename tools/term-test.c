@@ -135,7 +135,9 @@ static void read_palette(void)
 }
 
 /* ---- the rest of the kernel that term.c calls ---- */
-struct proc procs[NPROC];
+static struct proc proc_table[NPROC_MAX];
+struct proc *procs = proc_table;
+int nproc = NPROC_MAX;
 void ready(struct proc *p) { (void)p; }
 void ev_post(struct proc *p, u32 bits) { (void)p; (void)bits; }
 static int kmalloc_fail, kmallocs;    /* D28: the next allocations fail (the high plane, the pool, CON_UFONT) */

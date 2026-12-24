@@ -290,7 +290,7 @@ Logging in *to* Zenix needs D20's pseudo-terminals and a host key: a later step 
 - **The library reads only `/dev/random`** (Linux's `getrandom()` meaning since D19: it waits until the pool was
   seeded once, then never). `/dev/urandom` is never used for keys.
 - **When it would wait** (`O_NONBLOCK`, -EAGAIN) the program says why and waits in `poll`: "ssh-keygen: waiting for the
-  random pool (type on the keyboard)". With a credited seed file or the PiStorm's RNG200 this never happens after the
+  random pool (type on the keyboard or move the mouse)". With a credited seed file or the PiStorm's RNG200 this never happens after the
   first boot.
 - **Uses:** ephemeral X25519 and ML-KEM keys, `ssh-keygen`, `bcrypt_pbkdf`'s salt, ssh's per-process generator (4.2),
   BearSSL's HMAC-DRBG (32 bytes through `br_ssl_engine_inject_entropy` before the handshake). Ed25519 signing is

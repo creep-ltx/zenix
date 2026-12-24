@@ -418,6 +418,60 @@ static void t_pipe(void)
            "SIGPIPE)", st[0], st[1] == 0, zs);
 }
 
+/* ---- slots: more processes than 32 where memory allows (the table is sized at boot: 32 slots without fast RAM, 64
+ * with it). Every child waits on one pipe (half in read, half in poll), so the waiting slots' mask holds slots above
+ * 31 too; one byte a child wakes them all, each takes its own and ends. The table's end is where procinfo says
+ * -EINVAL; a spawn past it is -EAGAIN. ---- */
+static int piper_main(const char *how)
+{
+    char c = 0;
+    if (atoi(how)) {
+        struct pollfd p = { 0, POLLIN, 0 };
+        if (poll(&p, 1, -1) != 1 || !(p.revents & POLLIN))
+            return 5;
+    }
+    int r = (int)sys_read(0, &c, 1);
+    return r == 1 && c == 'x' ? 0 : 6;
+}
+#define SLOTKIDS 64
+static void t_slots(void)
+{
+    struct uproc p;
+    u32 table = 0, live = 0, high = 0, waiting = 0;
+    while (sys_procinfo(table, &p) == 0)
+        table++;
+    int fds[2], kid[SLOTKIDS], n = 0, last = 0, okst = 0;
+    sys_pipe(fds);
+    int io[3] = { fds[0], -1, -1 };
+    while (n < SLOTKIDS && (last = child3("_piper", n & 1 ? "1" : "0", io)) > 0)
+        kid[n++] = last;
+    for (int t = 0; t < 20 && (int)waiting < n; t++) {     /* every child in its wait (at most 10 s) */
+        sys_sleep(50);
+        live = waiting = high = 0;
+        for (u32 i = 0; i < table; i++)
+            if (sys_procinfo(i, &p) == 0 && p.state && p.state != 5) {
+                live++;
+                for (int k = 0; k < n; k++)
+                    if ((int)p.pid == kid[k] && p.state == 4) {
+                        waiting++;
+                        high += i >= 32;
+                    }
+            }
+    }
+    for (int k = 0; k < n; k++)
+        sys_write(fds[1], "x", 1);
+    sys_close(fds[0]);
+    sys_close(fds[1]);
+    for (int k = 0; k < n; k++)
+        okst += sys_wait(kid[k]) == 0;
+    /* full: every slot taken; or the memory ended first (chip RAM alone) */
+    int full = last == -EAGAIN ? live == table : last == -ENOMEM;
+    result("slots", table >= 16 && table <= 64 && n > 0 && full && (live <= 32 || high > 0) &&
+           (int)waiting == n && okst == n,
+           "a table of %u slots, %d children until %d, %u processes at once, %u children waiting (%u in slots above "
+           "31), %d ended well", table, n, last, live, waiting, high, okst);
+}
+
 /* ---- poll: a pipe, a port and a timeout together ---- */
 static int sender_main(const char *ticks)
 {
@@ -697,6 +751,7 @@ int main(int argc, char **argv)
         if (!strcmp(c, "_jobber")) return jobber_main();
         if (!strcmp(c, "_intr")) return intr_main();
         if (!strcmp(c, "_hog")) return hog_main();
+        if (!strcmp(c, "_piper")) return piper_main(a);
         return 99;
     }
     static const struct { const char *name; void (*fn)(void); } checks[] = {
@@ -704,6 +759,7 @@ int main(int argc, char **argv)
         { "kill", t_kill }, { "alarm", t_alarm }, { "restart", t_restart }, { "ttyread", t_ttyread },
         { "chld", t_chld }, { "pipe", t_pipe }, { "pipenb", t_pipenb }, { "poll", t_poll }, { "select", t_select }, { "group", t_group },
         { "cont", t_cont }, { "srvcall", t_srvcall }, { "stack", t_stack }, { "forged", t_forged }, { "zombie", t_zombie },
+        { "slots", t_slots },
     };
     for (int i = 1; i < argc; i++) {
         u32 k = 0;

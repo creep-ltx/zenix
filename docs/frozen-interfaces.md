@@ -275,6 +275,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   each request may rewrite (`fsl_ok`, `kernel/fsproto.h`). A server without the bit follows links as before.
 - **D37 (the 040/060 data cache, branch `cache`, 2026-11-04):** bootinfo `+0x84` `kopts`, `KOPT_DCACHE_OFF` 1 and
   `KOPT_DCACHE_WT` 2 (zenixboot `DCACHE=OFF|WT|CB`); 0, what every older loader leaves, means the defaults.
+- **The process table's size (branch kernel-procs, 2026-12-23):** bootinfo `kopts` bits 24-31, `KOPT_PROCS`: the
+  process slots asked for, 16 .. 64 (zenixboot `PROCS=N`; also in the kernel file's default long, `tools/kopts.py
+  PROCS=N`; the loader's wins); 0, what every older loader leaves, means by memory (32 without fast RAM, 64 with it).
+  `SYS_procinfo` stays -EINVAL from the table's end on (programs find the end that way, never by a number); the boot
+  line's start `proc: N process slots`.
 - **D41 (memory protection, branch `mmu`, 2026-11-12):** bootinfo `kopts` `KOPT_MMU_ON` 4 and `KOPT_MMU_OFF` 8 (both:
   off), zenixboot's `MMU=ON|OFF`; the kernel file's default options, a long after the eight bytes `ZKOPTDEF` (its bit
   4: on wherever the probe passes; bit 16, `KOPT_MMU_AUTO`, since 2026-11-17 in every build: on where the CPU is known
@@ -1159,6 +1164,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **The RTG check (branch rtg-a1200-check, 2026-12-22; docs/d70-zenith.md section 31):** the kit's xflag `ZWX_ALL` 128
   (a field's whole text chosen by Ctrl-A; Ctrl-A in a kit field chooses all, it no longer goes to the start); Zenix
   patch 0042 (ports/netsurf/patches: empty line boxes zero height); zenith -v's line "zenith: menu closed".
+- **kernel-procs (branch kernel-procs, 2026-12-23):** `SYS_drv` op 12 `DRV_TESTFB` (root only, before the drivers'
+  gate; a the `struct hwfb` record, b `TESTFB_SET` 0 or `TESTFB_GET` 1; -EPERM, -ENODEV, -EFAULT, -EINVAL, -EBUSY over
+  the boot's own card): a test's pretend card (`HWFB_TEST` alone) in the kernel's copy of the hardware table and the
+  low one; in such a record `dl_chip` is the pid of the process that asked for it (written by the kernel), to whom the
+  display server offers the card it makes read only (`SYS_shm`). The display protocol's `struct dpykey` byte 1 (was
+  padding, 0) is `flags`: `DPYK_HOLD` 1, after such a grabbed key the server holds the keys that follow (at most 16,
+  in order) until the manager's next `DPY_WM_GRAB` or three seconds, then routes them by the grabs then in force.
 - **D127 (Zenith Office, branch office-found, 2026-12-24; docs/d127-office.md, "As built"):** Sheet's document, `IFF
   FORM ZSHT` (display/office/bookio.c): the chunks `HEAD`, `FMTS`, `STYL`, `SHET`, `COLW`, `CELS` (and `CLIP` in the
   clipboard's side file) with their fields' order; unknown chunks are passed over, a later version adds chunks and

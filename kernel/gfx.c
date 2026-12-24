@@ -621,7 +621,7 @@ static u16 colour_of(int i, int depth)
 /* DESIGN D55 6: the vertical blanks counted; the interrupt only counts and asks kwork to wake the waiters (D16:
  * producers run in process context) */
 static volatile u32 vbl_n;
-static u32 vbl_wait;                    /* the slots waiting in CON_VBLANK */
+static slotmask vbl_wait;                  /* the slots waiting in CON_VBLANK */
 void gfx_vwake(void)
 {
     if (vbl_wait)
