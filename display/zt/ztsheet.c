@@ -9,7 +9,7 @@
 
 #define T zt_th
 #define G(w) ((struct zt_sheet *)(w)->ext)
-enum { DR_NONE, DR_SELECT, DR_COLS, DR_ROWS, DR_WIDTH, DR_VBAR, DR_HBAR, DR_PICK };
+enum { DR_NONE, DR_SELECT, DR_COLS, DR_ROWS, DR_WIDTH, DR_VBAR, DR_HBAR, DR_PICK, DR_OWN };
 static int drag, drag_c, drag_d;        /* what the pressed button does (one pointer) */
 
 static unsigned mix(unsigned a, unsigned b, int t)
@@ -21,6 +21,50 @@ static unsigned mix(unsigned a, unsigned b, int t)
     }
     return r;
 }
+
+/* ---- rows that are not shown (s->hid, a bit a row; none: nhid 0, and each of these is an addition) ---- */
+static int hid(const struct zt_sheet *s, int r) { return r < s->nhid && s->hid[(unsigned)r >> 5] >> (r & 31) & 1; }
+static int bits(unsigned v)
+{
+    if (!v || !~v) return v ? 32 : 0;
+    v -= v >> 1 & 0x55555555;
+    v = (v & 0x33333333) + (v >> 2 & 0x33333333);
+    v = (v + (v >> 4)) & 0x0F0F0F0F;
+    v += v >> 8;
+    return (int)((v + (v >> 16)) & 63);
+}
+static int vnum(const struct zt_sheet *s, int a, int b)         /* the rows shown from a up to b (without it) */
+{
+    int n = b - a, e = b < s->nhid ? b : s->nhid;
+    if (n <= 0) return 0;
+    while (a < e) {
+        int k = a & 31, m = 32 - k < e - a ? 32 - k : e - a;
+        n -= bits(s->hid[(unsigned)a >> 5] >> k & (m == 32 ? ~0u : (1u << m) - 1));
+        a += m;
+    }
+    return n;
+}
+static int vat(const struct zt_sheet *s, int r, int k)          /* the row shown k rows after the first one at or after r */
+{
+    while (r < s->nhid) {
+        if (!(r & 31)) { int n = 32 - bits(s->hid[(unsigned)r >> 5]); if (k >= n) { k -= n; r += 32; continue; } }
+        if (!hid(s, r) && !k--) return r;
+        r++;
+    }
+    return k < s->rows - r ? r + k : s->rows - 1;
+}
+static int vmove(const struct zt_sheet *s, int r, int n)        /* n shown rows on from r, or back (n < 0) */
+{
+    int at = r;
+    if (n >= 0) return n ? vat(s, r + 1, n - 1) : r;
+    if (r > s->nhid) { int k = r - s->nhid < -n ? r - s->nhid : -n; r -= k; n += k; at = r; }
+    while (n < 0 && r > 0) {
+        if (!(r & 31)) { int k = 32 - bits(s->hid[(unsigned)(r - 1) >> 5]); if (k < -n) { r -= 32; n += k; if (k) at = vat(s, r, 0); continue; } }
+        if (!hid(s, --r)) { at = r; n++; }
+    }
+    return at;
+}
+int zt_sheet_row(const struct zt_w *w, int r, int n) { return vmove(G(w), r, n); }
 
 /* ---- where things are ---- */
 struct geo { int x0, y0, x1, y1, fx, fy; };     /* the cells' room; where the scrolling part starts */
@@ -34,7 +78,7 @@ static void geom(const struct zt_w *w, struct geo *g)
     g->y1 = w->y + w->h - 1 - T.scrollbar;
     g->fx = g->x0;
     for (int c = 0; c < s->fc; c++) g->fx += cw(w, c);
-    g->fy = g->y0 + s->fr * s->rh;
+    g->fy = g->y0 + vnum(s, 0, s->fr) * s->rh;
 }
 static int col_of(const struct zt_w *w, const struct geo *g, int x, int *cx)    /* the column at x, its left edge */
 {
@@ -53,8 +97,8 @@ static int col_of(const struct zt_w *w, const struct geo *g, int x, int *cx)    
 static int row_of(const struct zt_w *w, const struct geo *g, int y)
 {
     const struct zt_sheet *s = G(w);
-    int r = y < g->fy ? (y - g->y0) / s->rh : s->top + (y - g->fy) / s->rh;
-    return r < 0 ? 0 : r >= s->rows ? s->rows - 1 : r;
+    int top = y >= g->fy, k = (y - (top ? g->fy : g->y0)) / s->rh;
+    return vat(s, top ? s->top : 0, k < 0 ? 0 : k);
 }
 static int col_x(const struct zt_w *w, const struct geo *g, int c)      /* its left edge (may lie outside) */
 {
@@ -65,12 +109,18 @@ static int col_x(const struct zt_w *w, const struct geo *g, int c)      /* its l
     for (; i < c && x < g->x1; i++) x += cw(w, i);
     return x;
 }
-static int row_y(const struct zt_w *w, const struct geo *g, int r)
+static int row_y(const struct zt_w *w, const struct geo *g, int r)      /* its upper edge (not shown: the next one's) */
 {
     const struct zt_sheet *s = G(w);
-    if (r < s->fr) return g->y0 + r * s->rh;
+    if (r < s->fr) return g->y0 + vnum(s, 0, r) * s->rh;
     if (r < s->top) return g->fy - 1 - s->rh;
-    return r - s->top > 4000 ? 32000 : g->fy + (r - s->top) * s->rh;
+    int n = vnum(s, s->top, r);
+    return n > 4000 ? 32000 : g->fy + n * s->rh;
+}
+static int row_end(const struct zt_w *w, const struct geo *g, int r) 
+{
+    const struct zt_sheet *s = G(w);
+    return r >= s->fr && r < s->top ? g->fy - 1 : row_y(w, g, r) + (hid(s, r) ? 0 : s->rh);
 }
 static int rows_in(const struct zt_w *w, const struct geo *g) { int n = (g->y1 - g->fy) / G(w)->rh; return n < 1 ? 1 : n; }
 static void area_of(const struct zt_sheet *s, int *r0, int *c0, int *r1, int *c1)
@@ -102,7 +152,14 @@ static int cols_in(const struct zt_w *w, const struct geo *g)
     while (c < G(w)->cols && (x += cw(w, c)) <= g->x1) { n++; c++; }
     return n < 1 ? 1 : n;
 }
-static int vall(const struct zt_w *w, const struct geo *g) { const struct zt_sheet *s = G(w); return reach(s->urows, s->top, rows_in(w, g), s->rows) - s->fr; }
+/* the right bar in shown rows: how many it goes over, *at the first one */
+static int vall(const struct zt_w *w, const struct geo *g, int *at)
+{
+    const struct zt_sheet *s = G(w);
+    int fr = vnum(s, 0, s->fr), top = fr + vnum(s, s->fr, s->top);
+    *at = top - fr;
+    return reach(vnum(s, 0, s->urows), top, rows_in(w, g), vnum(s, 0, s->rows)) - fr;
+}
 static int hall(const struct zt_w *w, const struct geo *g) { const struct zt_sheet *s = G(w); return reach(s->ucols, s->left, cols_in(w, g), s->cols) - s->fc; }
 
 /* ---- drawing ---- */
@@ -150,11 +207,13 @@ static void heads(struct zt_w *w, const struct geo *g)
         zt_fill(id, x, g->y0, s->hw, g->y1 - g->y0, T.col[ZC_GROUP]);
         for (int part = 0; part < 2; part++) {
             int r = part ? s->top : 0, end = part ? s->rows : s->fr, ry = part ? g->fy : g->y0, k = skip(ry, s->rh);
-            for (r += k, ry += k * s->rh; r < end && ry < g->y1; r++, ry += s->rh) {
+            for (r = k < vnum(s, r, end) ? vat(s, r, k) : end, ry += k * s->rh; r < end && ry < g->y1; r = vat(s, r + 1, 0), ry += s->rh) {
                 if (!seen(x, ry, s->hw, s->rh)) continue;
                 snprintf(t, sizeof t, "%d", r + 1);
                 head(id, x, ry, s->hw - 1, s->rh - 1, t, r >= r0 && r <= r1);
-                zt_fill(id, x, ry + s->rh - 1, s->hw, 1, line);
+                if (hid(s, r + 1)) zt_fill(id, x, ry + s->rh - 2, s->hw, 2, T.col[ZC_ACCENT]);  /* (rows below it are not shown) */
+                else zt_fill(id, x, ry + s->rh - 1, s->hw, 1, line);
+                if (r + 1 == s->rows) break;
             }
         }
         zt_fill(id, g->x0 - 1, g->y0, 1, g->y1 - g->y0, line);
@@ -174,14 +233,14 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
     zt_fill(id, X0, Y0, X1 - X0, Y1 - Y0, bg);
     int many = r0 != r1 || c0 != c1, ry = Y0;
     /* the area chosen, as few fills */
-    if (many && r1 >= rs && c1 >= cs) {
+    if (many && r1 >= rs && c1 >= cs && r0 < re && c0 < ce) {
         int ax = c0 < cs ? X0 : col_x(w, g, c0), ay = r0 < rs ? Y0 : row_y(w, g, r0);
-        int bx = ax, by = r1 - rs > 4000 ? Y1 : Y0 + (r1 - rs + 1) * s->rh;
+        int bx = ax, n = vnum(s, rs, r1 + 1), by = n > 4000 ? Y1 : Y0 + n * s->rh;
         for (int c = c0 < cs ? cs : c0; c <= c1 && c < ce && bx < X1; c++) bx += cw(w, c);
         if (bx > X1) bx = X1;
         if (by > Y1) by = Y1;
         if (ax < bx && ay < by) zt_fill(id, ax, ay, bx - ax, by - ay, T.col[ZC_SELECT]);
-        if (s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce) {
+        if (s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce && !hid(s, s->cr)) {
             int kx = col_x(w, g, s->cc), ky = row_y(w, g, s->cr);
             if (kx < X1 && ky < Y1) zt_fill(id, kx, ky, cw(w, s->cc) - 1, s->rh - 1, bg);
         }
@@ -189,13 +248,13 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
     if (s->lines) {
         int cx = X0;
         for (int c = cs; c < ce && cx < X1; c++) { cx += cw(w, c); if (seen(cx - 1, Y0, 1, Y1 - Y0)) zt_fill(id, cx - 1, Y0, 1, Y1 - Y0, line); }
-        int k = skip(Y0, s->rh);
+        int k = skip(Y0, s->rh), n = vnum(s, rs, re) - k;
         ry += k * s->rh;
-        for (int r = rs + k; r < re && ry < Y1 && (!zt__clip[2] || ry <= zt__clip[3]); r++) { ry += s->rh; if (seen(X0, ry - 1, X1 - X0, 1)) zt_fill(id, X0, ry - 1, X1 - X0, 1, line); }
+        for (; n > 0 && ry < Y1 && (!zt__clip[2] || ry <= zt__clip[3]); n--) { ry += s->rh; if (seen(X0, ry - 1, X1 - X0, 1)) zt_fill(id, X0, ry - 1, X1 - X0, 1, line); }
     }
     int k0 = skip(Y0, s->rh);
     ry = Y0 + k0 * s->rh;
-    for (int r = rs + k0; r < re && ry < Y1 && (!zt__clip[2] || ry < zt__clip[3]); r++, ry += s->rh) {
+    for (int r = k0 < vnum(s, rs, re) ? vat(s, rs, k0) : re; r < re && ry < Y1 && (!zt__clip[2] || ry < zt__clip[3]); r = r + 1 < s->rows ? vat(s, r + 1, 0) : re, ry += s->rh) {
         int cx = X0, join = 0;
         for (int c = cs; c < ce && cx < X1; c++) {
             int v = cw(w, c);
@@ -212,7 +271,7 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
             cx += v;
         }
     }
-    if (!s->edit && s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce) {      /* the cursor */
+    if (!s->edit && s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce && !hid(s, s->cr)) {      /* the cursor */
         int kx = col_x(w, g, s->cc) - 1, ky = row_y(w, g, s->cr) - 1, kw = cw(w, s->cc) + 1, kh = s->rh + 1, t = 2;
         unsigned a = T.col[ZC_ACCENT];
         if (kx < X1 && ky < Y1) {
@@ -223,6 +282,26 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
             zt_fill(id, kx + kw - t, ky, t, kh, a);
         }
     }
+    if (s->over) {                      /* what the program lays over the cells, as far as it is being drawn */
+        const short *k = zt__clip;
+        if (k[2]) { if (k[0] > X0) X0 = k[0]; if (k[1] > Y0) Y0 = k[1]; if (k[2] < X1) X1 = k[2]; if (k[3] < Y1) Y1 = k[3]; }
+        if (X1 <= X0 || Y1 <= Y0) return;
+        clip(id, X0, Y0, X1, Y1);
+        s->over(w, px | py << 1, X0, Y0, X1, Y1);
+    }
+}
+void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y)
+{
+    const struct zt_sheet *s = G(w);
+    struct geo g;
+    geom(w, &g);
+    int i = pane & 1 ? s->left : 0, X = pane & 1 ? g.fx : g.x0;
+    for (; i < c && X < 30000; i++) X += cw(w, i);
+    for (; i > c; i--) X -= cw(w, i - 1);
+    *x = X;
+    i = pane & 2 ? s->top : 0;
+    int n = r < i ? -vnum(s, r, i) : vnum(s, i, r);
+    *y = (pane & 2 ? g.fy : g.y0) + (n > 4000 ? 4000 : n < -4000 ? -4000 : n) * s->rh;
 }
 static void edit_box(struct zt_w *w, const struct geo *g, int *x, int *y, int *ww, int *hh)
 {
@@ -265,7 +344,8 @@ static void bars(struct zt_w *w, const struct geo *g)
         clip(id, g->x1, w->y + 1, g->x1 + sb, g->y1);
         zt_fill(id, g->x1, w->y + 1, sb, g->y1 - w->y - 1, bg);         /* (a theme's track may be see-through) */
         zt_part(id, ZP_TRACK, g->x1, w->y + 1, sb, len);
-        n = thumb(len, rows_in(w, g), vall(w, g), s->top - s->fr, &at);
+        int top, all = vall(w, g, &top);
+        n = thumb(len, rows_in(w, g), all, top, &at);
         zt_part(id, drag == DR_VBAR ? ZP_THUMB_H : ZP_THUMB, g->x1, w->y + 1 + at, sb, n);
         zt__arrows(id, g->x1, g->y1);
     }
@@ -292,6 +372,7 @@ void zts_draw(struct zt_w *w, int foc)
     geom(w, &g);
     if (s->fr && s->top < s->fr) s->top = s->fr;
     if (s->fc && s->left < s->fc) s->left = s->fc;
+    if (s->nhid) s->top = vat(s, s->top, 0);
     dpy_clip(id, 0, 0, 0, 0);
     unsigned b = T.col[ZC_BORDER];
     zt_fill(id, w->x, w->y, w->w, 1, b);
@@ -326,7 +407,7 @@ static void again_cells(struct zt_w *w, const struct geo *g, int r0, int c0, int
     if (r1 < r0 || c1 < c0) return;
     if (r0 >= s->fr && r1 < s->top) return;
     if (c0 >= s->fc && c1 < s->left) return;
-    int y0 = r0 >= s->fr && r0 < s->top ? g->fy : row_y(w, g, r0), y1 = row_y(w, g, r1) + s->rh;
+    int y0 = r0 >= s->fr && r0 < s->top ? g->fy : row_y(w, g, r0), y1 = row_end(w, g, r1);
     int x0 = c0 >= s->fc && c0 < s->left ? g->fx : col_x(w, g, c0), x1 = col_x(w, g, c1);
     if (r1 >= s->fr && r1 < s->top) y1 = g->fy;
     x1 = c1 >= s->fc && c1 < s->left ? g->fx : x1 + cw(w, c1);
@@ -335,7 +416,7 @@ static void again_cells(struct zt_w *w, const struct geo *g, int r0, int c0, int
 static void again_heads(struct zt_w *w, const struct geo *g, int r0, int c0, int r1, int c1, int rows, int cols)
 {
     const struct zt_sheet *s = G(w);
-    int y0 = r0 < s->top && r0 >= s->fr ? g->fy : row_y(w, g, r0), y1 = row_y(w, g, r1) + s->rh;
+    int y0 = r0 < s->top && r0 >= s->fr ? g->fy : row_y(w, g, r0), y1 = row_end(w, g, r1);
     int x0 = c0 < s->left && c0 >= s->fc ? g->fx : col_x(w, g, c0), x1 = col_x(w, g, c1) + cw(w, c1);
     if (cols) again(w, g, x0, w->y, x1, g->y0 - 1);
     if (rows && y1 > g->y0) again(w, g, w->x, y0, g->x0 - 1, y1);
@@ -357,7 +438,8 @@ void zt_sheet_scroll(struct zt_w *w, int top, int left)
     if (left > s->cols - 1) left = s->cols - 1;
     if (top < s->fr) top = s->fr;
     if (left < s->fc) left = s->fc;
-    int dr = top - s->top, dc = left - s->left;
+    top = vat(s, top, 0);
+    int dr = top < s->top ? -vnum(s, top, s->top) : vnum(s, s->top, top), dc = left - s->left;
     if (!dr && !dc) return;
     if (!w->win || w->w <= 0) { s->top = top; s->left = left; return; }
     geom(w, &g);
@@ -366,18 +448,21 @@ void zt_sheet_scroll(struct zt_w *w, int top, int left)
         int a = dc < 0 ? left : s->left, b = dc < 0 ? s->left : left;
         for (int c = a; c < b && dx < ww; c++) dx += cw(w, c);
     }
+    int edge = dr ? s->cr == s->top || s->cr == top : s->cc == s->left || s->cc == left;   /* (the cursor's frame lies on the line before the pane) */
     s->top = top;
     s->left = left;
     if (w->win->dirty || w->win->gone || s->edit || (dr && dc) || (dr && (dr > 1000 || dr < -1000 || d >= h)) || (dc && dx >= ww)) { zt_draw(w); return; }
     if (dr > 0) {                       /* (the row numbers go along) */
         dpy_copy(id, X, g.fy + d, g.x1 - X, h - d, X, g.fy);
         again(w, &g, X, g.y1 - d, g.x1, g.y1);
+        if (edge) again(w, &g, g.x0 - 1, g.fy - 1, g.x1, g.fy + 1);
     } else if (dr < 0) {
         dpy_copy(id, X, g.fy, g.x1 - X, h - d, X, g.fy + d);
         again(w, &g, X, g.fy - 1, g.x1, g.fy + d);
     } else if (dc > 0) {
         dpy_copy(id, g.fx + dx, Y, ww - dx, g.y1 - Y, g.fx, Y);
         again(w, &g, g.x1 - dx, Y, g.x1, g.y1);
+        if (edge) again(w, &g, g.fx - 1, g.y0 - 1, g.fx + 1, g.y1);
     } else {
         dpy_copy(id, g.fx, Y, ww - dx, g.y1 - Y, g.fx + dx, Y);
         again(w, &g, g.fx - 1, Y, g.fx + dx, g.y1);
@@ -392,8 +477,8 @@ static void show(struct zt_w *w, int r, int cc)        /* a cell in view */
     struct geo g;
     if (!w->win || w->w <= 0) return;
     geom(w, &g);
-    int top = s->top, left = s->left, n = rows_in(w, &g);
-    if (r >= s->fr) { if (r < top) top = r; else if (r >= top + n) top = r - n + 1; }
+    int top = s->top, left = s->left, n = rows_in(w, &g), k;
+    if (r >= s->fr) { if (r < top) top = r; else if ((k = vnum(s, top, r)) >= n) top = vat(s, top, k - n + 1); }
     if (cc >= s->fc) {
         if (cc < left) left = cc;
         else {
@@ -505,7 +590,7 @@ int zts_key(struct zt_w *w, int k, const struct dpyev *e)       /* -> 1 taken */
     int n = rows_in(w, &g), dr = k == ZK_UP ? -1 : k == ZK_DOWN || k == 13 ? 1 : k == ZK_SUP ? -n : k == ZK_SDOWN ? n : 0;
     int dc = k == ZK_LEFT ? -1 : k == ZK_RIGHT ? 1 : 0;
     if (!dr && !dc) return 0;
-    zt_sheet_goto(w, s->cr + dr, s->cc + dc, 0);
+    zt_sheet_goto(w, vmove(s, s->cr, dr), s->cc + dc, 0);
     return 1;
 }
 int zt_sheet_page(const struct zt_w *w, int *cols)
@@ -526,10 +611,11 @@ void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
     drag = DR_NONE;
     if (x >= g.x1 && y < g.y1) {        /* the right bar */
         int len = g.y1 - w->y - 1 - 2 * zt__arw(), ar = zt__arrow_at(y, g.y1);
-        n = thumb(len, rows_in(w, &g), vall(w, &g), s->top - s->fr, &at);
-        if (ar) zt_sheet_scroll(w, s->top + ar, s->left);
-        else if (y < w->y + 1 + at) zt_sheet_scroll(w, s->top - rows_in(w, &g), s->left);
-        else if (y >= w->y + 1 + at + n) zt_sheet_scroll(w, s->top + rows_in(w, &g), s->left);
+        int top, all = vall(w, &g, &top);
+        n = thumb(len, rows_in(w, &g), all, top, &at);
+        if (ar) zt_sheet_scroll(w, vmove(s, s->top, ar), s->left);
+        else if (y < w->y + 1 + at) zt_sheet_scroll(w, vmove(s, s->top, -rows_in(w, &g)), s->left);
+        else if (y >= w->y + 1 + at + n) zt_sheet_scroll(w, vmove(s, s->top, rows_in(w, &g)), s->left);
         else { drag = DR_VBAR; drag_d = y - at; zt_draw_part(w, g.x1, w->y + 1, sb, g.y1 - w->y - 1); return; }
         z->press = 0;
         return;
@@ -572,6 +658,7 @@ void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         if (r == s->cr && c == s->cc) return;
         if (s->ended && !s->ended(w, 0)) return;        /* (a wrong formula stays open) */
     }
+    if (s->press && s->press(w, x, y, (x >= g.fx) | (y >= g.fy) << 1, dbl)) { drag = DR_OWN; return; }
     if (dbl && r == s->cr && c == s->cc) { if (w->fn) w->fn(w); return; }
     drag = DR_SELECT;
     zt_sheet_goto(w, r, c, ext);
@@ -583,8 +670,8 @@ void zts_motion(struct zt_w *w, const struct dpyev *e)
     int cx, x = e->x, y = e->y;
     geom(w, &g);
     if (drag == DR_VBAR) {
-        int at, len = g.y1 - w->y - 1 - 2 * zt__arw(), vis = rows_in(w, &g), all = vall(w, &g), n = thumb(len, vis, all, 0, &at);
-        if (len > n && all > vis) zt_sheet_scroll(w, s->fr + (int)((long)(y - drag_d < 0 ? 0 : y - drag_d) * (all - vis) / (len - n)), s->left);
+        int at, len = g.y1 - w->y - 1 - 2 * zt__arw(), vis = rows_in(w, &g), top, all = vall(w, &g, &top), n = thumb(len, vis, all, 0, &at);
+        if (len > n && all > vis) zt_sheet_scroll(w, vat(s, s->fr, (int)((long)(y - drag_d < 0 ? 0 : y - drag_d) * (all - vis) / (len - n))), s->left);
     } else if (drag == DR_HBAR) {
         int at, len = g.x1 - w->x - 1, vis = cols_in(w, &g), all = hall(w, &g), n = thumb(len, vis, all, 0, &at);
         if (len > n && all > vis) zt_sheet_scroll(w, s->top, s->fc + (int)((long)(x - drag_d < 0 ? 0 : x - drag_d) * (all - vis) / (len - n)));
@@ -594,10 +681,12 @@ void zts_motion(struct zt_w *w, const struct dpyev *e)
         if (v == cw(w, drag_c)) return;
         s->resize(w, drag_c, v);
         again(w, &g, x0 - 1, w->y, g.x1, g.y1);
+    } else if (drag == DR_OWN) {
+        if (s->drag) s->drag(w, x, y, 0);
     } else if (drag >= DR_SELECT && drag != DR_WIDTH) {
         int r = row_of(w, &g, y < g.y0 ? g.y0 : y), c = col_of(w, &g, x < g.x0 ? g.x0 : x, &cx);
-        if (y < g.y0) r = s->top > s->fr ? s->top - 1 : 0;      /* past an edge: on by one */
-        if (y >= g.y1) r = s->top + rows_in(w, &g);
+        if (y < g.y0) r = s->top > s->fr ? vmove(s, s->top, -1) : 0;      /* past an edge: on by one */
+        if (y >= g.y1) r = vat(s, s->top, rows_in(w, &g));
         if (x >= g.x1) c = s->left + cols_in(w, &g);
         if (x < g.x0) c = s->left > s->fc ? s->left - 1 : 0;
         if (drag == DR_PICK) { if (s->pick) s->pick(w, r, c, 1); return; }
@@ -611,6 +700,7 @@ void zts_release(struct zt_w *w)
     int was = drag;
     struct geo g;
     drag = DR_NONE;
+    if (was == DR_OWN && G(w)->drag) G(w)->drag(w, 0, 0, 1);
     geom(w, &g);
     if (was == DR_VBAR) zt_draw_part(w, g.x1, w->y + 1, T.scrollbar, g.y1 - w->y - 1);
     if (was == DR_HBAR) zt_draw_part(w, w->x + 1, g.y1, g.x1 - w->x - 1, T.scrollbar);

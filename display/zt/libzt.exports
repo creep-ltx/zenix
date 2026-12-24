@@ -274,4 +274,6 @@ zt_sheet_scroll
 zt_sheet_cells
 zt_sheet_edit
 zt_sheet_page
+zt_sheet_row
+zt_sheet_at
 __zl_abi_10

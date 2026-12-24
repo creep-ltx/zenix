@@ -336,12 +336,22 @@ struct zt_sheet {
     int (*pick)(struct zt_w *w, int r, int c, int drag);    /* a cell pressed while one is edited -> 1: used by it */
     int (*ended)(struct zt_w *w, int how);      /* another cell pressed: the edited text to be taken -> 0: it is wrong */
     void (*typed)(struct zt_w *w);      /* the edited text changed (w->buf, len, cur) */
+    const unsigned *hid;                /* rows that are not shown: bit r & 31 of hid[r / 32], for rows below nhid (a */
+    int nhid;                           /* multiple of 32; 0: all are shown). The program's: zt_draw after a change */
+    /* what lies over the cells (charts): drawn after the cells of each pane (bit 0: right of the columns that stay, bit
+     * 1: below the rows that stay), clipped to x0, y0 .. x1, y1, the part of it being drawn; zt_sheet_at has the places */
+    void (*over)(struct zt_w *w, int pane, int x0, int y0, int x1, int y1);
+    int (*press)(struct zt_w *w, int x, int y, int pane, int dbl);      /* a press on the cells -> 1: used, drag gets the rest */
+    void (*drag)(struct zt_w *w, int x, int y, int up);
 };
 struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open);      /* open: a double click on the cursor's cell */
 void zt_sheet_goto(struct zt_w *w, int r, int c, int extend);   /* the cursor there, in view; extend: the area up to there */
 void zt_sheet_select(struct zt_w *w, int r0, int c0, int r1, int c1);
 void zt_sheet_scroll(struct zt_w *w, int top, int left);
 void zt_sheet_cells(struct zt_w *w, int r0, int c0, int r1, int c1);    /* drawn again */
+/* the upper left corner of a cell as a pane has it: it may lie far outside the window */
+void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y);
+int zt_sheet_row(const struct zt_w *w, int r, int n);   /* the row n shown rows below r (n < 0: above), as far as there are any */
 /* the cursor's cell edited in place: its text in buf (cap bytes; w->len, w->cur, as a field), all: chosen whole; buf 0: it
  * ends, with cap -1: the program changed the text or the cursor itself, drawn again */
 void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all);
