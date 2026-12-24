@@ -1371,7 +1371,8 @@ A mounted filesystem's server is registered by `mount` (the mount table, below).
 `FS_ROOT` (root inode, device and type names) and `FS_QUIT` (umount: sync, release the device, exit). `FS_QUIT`'s answer
 is the server's word on its last save (audit 2026-12-24 FS-04): below 0 and `umount(2)` answers -EIO after it has
 unmounted (umount(8): "unmounted, but its last changes could not be saved"); fsd, zfsd, fatd, ffsd and exfatd answer
-so, and zfsd says a failed commit of its timer once in the log and then only reads (`FS_HEALTH` 1). `fsd` (ext2) is
+so, and zfsd says a failed commit of its timer once in the log and then only reads (`FS_HEALTH` 1). A server's
+`FS_READ` count above what was asked is -EIO for the program (FS-07), as `FS_READDIRS`' was. `fsd` (ext2) is
 built into the kernel image, and so is no other filesystem server: **`zfsd` (ZenixFS) is the file `/sbin/zfsd`** (DESIGN
 D19 step 1), on every full root image and in the base package; only the kernel for a ZenixFS root, `kernel-zfs.bin` (below),
 carries a second copy inside. **Which one serves the root** is boot's choice

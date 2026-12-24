@@ -181,6 +181,7 @@ has "D26 17: a service whose program is a link into a mount starts and serves" '
 has "D26 4: a server's FS_LINKED with bits outside the table: -EIO" '^cat: /tmp/ml/x: input/output error$'
 has "D26 4: ... one to a request that never asks (a read): -EIO" '^sha256sum: /tmp/ml/f: input/output error$'
 has "D26 4: ... a valid one goes on at its text, from /" '^stat: /tmp/ml/z: no such file or directory$'
+has "audit 2026-12-24 FS-07: a server's read count beyond what was asked is -EIO for the program" '^sha256sum: /tmp/ml/g: input/output error$'
 has "audit 2026-12-24 FS-04: umount says that the server could not save its last changes" '^umount: /tmp/ml: unmounted, but its last changes could not be saved: check the volume$'
 is "FS-04: ... with status 1" cml 1
 is "D26 4: ... and that server is unmounted all the same" cmm 0

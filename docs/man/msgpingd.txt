@@ -80,7 +80,9 @@ DESCRIPTION
                 it, and unchanged to the rest; it answers its root, a
                 sync, a close and the quit (the kernel must refuse the
                 wrong ones with an I/O error: tools/mounttest.sh). Its
-                quit says that its last save failed (umount must say so).
+                quit says that its last save failed (umount must say so),
+                and a read of its /g answers one byte more than was
+                asked (the program must get an I/O error).
     -fsdir      an older filesystem server (DESIGN D49): its root lists
                 ".", ".." and n00 .. n49 through FS_READDIR only and
                 answers FS_READDIRS "not known", so programs read it

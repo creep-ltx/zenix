@@ -701,7 +701,7 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
     u32 got = 0;
     while (got < n) {
         long r = fs_call_on(x->m, FS_READ, (u32)x->ino, off + got, (u32)((u8 *)dst + got), n - got);
-        if (r <= 0)
+        if (r <= 0 || (u32)r > n - got)     /* (audit 2026-12-24 FS-07: nor more than was asked) */
             return r < 0 ? r : -EIO;        /* shorter than its size said */
         got += (u32)r;
     }
@@ -1113,6 +1113,9 @@ long vfs_read(struct file *f, void *buf, u32 n)
         if (f->flags & O_WRONLY)
             return -EBADF;                  /* opened for writing only */
         long r = fs_call_on(f->fs, FS_READ, f->ino, f->off, (u32)buf, n);
+        if (r > (long)n)
+            return -EIO;                    /* (audit 2026-12-24 FS-07) a server's count beyond what was asked is never
+                                             * the program's: it would trust it past its own buffer */
         if (r > 0)
             f->off += (u32)r;
         return r;
