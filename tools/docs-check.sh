@@ -6,7 +6,7 @@
 #   tools/docs-check.sh --commit REV   the same check for a commit already made (e.g. after a merge: --commit HEAD)
 # Rules (see CLAUDE.md): every program has a manual page in docs/man and a row in docs/commands.md; manual pages
 # fit 78 columns; docs/features.md exists; no documentation files outside docs/ (README.md and CLAUDE.md excepted);
-# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; docs/DESIGN.md's index has a row for every decision number cited; README.md's Licence table names every imported work; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
+# docs/README.md lists every docs/*.md; docs/source-tree.md names every top-level folder and every folder of ports/ and display/; docs/DESIGN.md's index has a row for every decision number cited; README.md's Licence table names every imported work; no private paths or home-network addresses; no merge conflict markers in tracked files; every relative link in README.md and docs/*.md leads to a file; the counts
 # the documents state - "N programs", "N commands", "N system calls", "N emulated setups" (the audit, a record of
 # its day, excepted) - match the Makefile's UAPPS, the SYS_ numbers in kernel/kernel.h and the matrix configs;
 # with --staged, a changed program (zenixboot, the AmigaOS boot program in boot/, too) needs its manual page changed in
@@ -82,6 +82,15 @@ done
 adv=$(git grep -I -l 'All advertising materials mentioning' -- . ':!tools/docs-check.sh' ':!docs/audit-*' \
     ':!ports/netsurf/upstream/netsurf/resources/licence.html')
 [ -z "$adv" ] || bad "a BSD advertising clause (4-clause licence) in: $adv"
+
+# no private paths or addresses in the public repository (CLAUDE.md; audit 2026-12-24 SYS-16: a NAS's folder layout,
+# two home-network addresses and two ~/Projects folders were in it): no NAS volume path, no folder of the PC's
+# projects, not the home folder of whoever runs this, and of the home-network range only the usual example net
+# 192.168.1.N (192.168.x.y as written stays free). Other projects' files are not looked at.
+priv=$(git grep -I -n -E '/volume[0-9]|~/Projects|192\.168\.(0|[2-9][0-9]*|1[0-9]+)\.[0-9]' -- . ':!tools/docs-check.sh' \
+    ':!ports/*/upstream/*' ':!libc/picolibc' ':!net/lwip' | cut -c1-120)
+[ -z "$priv" ] || bad "a private path or address (use server:/export/NAME, 192.168.1.N): $priv"
+[ -z "${HOME:-}" ] || [ "$HOME" = / ] || { priv=$(git grep -I -l -F "$HOME/" | head -5); [ -z "$priv" ] || bad "this PC's home folder is named in: $priv"; }
 
 # docs/README.md is the index of every document
 for f in docs/*.md; do

@@ -246,7 +246,7 @@ static void add_place(const char *a)
         if (dup) snprintf(name, sizeof name, "%s-%d", base, k++);
     }
     if (np >= PLACES_MAX) { info(ZTI_ERROR, 0, "At most %d places", PLACES_MAX); return; }
-    if (!places_valid("nfs", name, addr)) { info(ZTI_ERROR, 0, "Write the address as HOST:/EXPORT (for example nas:/volume1/music)"); return; }
+    if (!places_valid("nfs", name, addr)) { info(ZTI_ERROR, 0, "Write the address as HOST:/EXPORT (for example server:/export/music)"); return; }
     memset(&P[np], 0, sizeof P[np]);
     snprintf(P[np].kind, sizeof P[np].kind, "nfs");
     snprintf(P[np].name, sizeof P[np].name, "%s", name);

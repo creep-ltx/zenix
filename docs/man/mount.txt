@@ -182,7 +182,7 @@ DESCRIPTION
     NUL, COM1-COM9, LPT1-LPT9). New files are written in one piece
     (contiguous, as Windows writes them) while the free space allows.
 
-    NFS (DESIGN D23): mount -t nfs nas:/volume1/zenix /nas puts a
+    NFS (DESIGN D23): mount -t nfs nas:/export/zenix /nas puts a
     directory that a NAS or a Linux PC exports on dir (NFSv3 over TCP;
     -t nfs may be left out when the source has the form host:/export).
     The host is a name (/etc/hosts, then DNS) or an address, looked up
@@ -236,7 +236,7 @@ EXAMPLES
     mount -o uid=100,fmode=755 usb0p1 /stick
     mount ide0p3 /amiga
     mount -t ffs -o rw df0 /floppy
-    mount -t nfs nas:/volume1/zenix /nas
+    mount -t nfs nas:/export/zenix /nas
     mount -t nfs -o soft,timeo=10 192.0.2.20:/export /mnt
 
 EXIT STATUS

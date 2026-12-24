@@ -235,8 +235,8 @@ def archive(theme, w, h):
 
 def connect(theme, w, h):
     s = ["run /bin/zenith-connect -v -at 40 50 -size %d %d" % (min(600, w - 80), min(320, h - 90)), "sleep 4000"]
-    s += ctrl("n") + typ("nas.local:/volume1/music\n") + ["sleep 1500"]
-    s += ctrl("n") + typ("nas.local:/volume1/photos\n") + ["sleep 1500"]
+    s += ctrl("n") + typ("nas.local:/export/music\n") + ["sleep 1500"]
+    s += ctrl("n") + typ("nas.local:/export/photos\n") + ["sleep 1500"]
     s += dump("connect-%s-added" % theme, w, h)
     s += key(0x4C, None, 400)                   # Up: music
     s += key(0x44, None, 14000)                 # Return: connect (no NAS in the test: mount's error in the bar)
@@ -442,16 +442,16 @@ def checks(out, serial, tools):
         p = os.path.join(out, "extracted-todo.txt")
         check(os.path.exists(p) and open(p, "rb").read() == b"one\ntwo\n", "archive: an extracted file the same as packed")
     if "connect" in tools:
-        check("zenith-connect: added music nas.local:/volume1/music" in log and
-              "zenith-connect: added photos nas.local:/volume1/photos" in log, "connect: two places added")
-        check(re.search(r"zenith-connect: job Connecting to music: mount -t nfs nas.local:/volume1/music /Network/music", log)
+        check("zenith-connect: added music nas.local:/export/music" in log and
+              "zenith-connect: added photos nas.local:/export/photos" in log, "connect: two places added")
+        check(re.search(r"zenith-connect: job Connecting to music: mount -t nfs nas.local:/export/music /Network/music", log)
               is not None, "connect: Connect ran mount -t nfs into ~/Network/NAME (root: itself)")
         check(re.search(r"zenith-connect: job Connecting to music ended: status [1-9]", log) is not None,
               "connect: no NAS in the test: mount's failure shown in the window")
         check(re.search(r"zenith-connect: removed music: 0", log) is not None, "connect: a place forgotten")
         p = os.path.join(out, "places")
         pl = open(p).read() if os.path.exists(p) else ""
-        check("nfs photos nas.local:/volume1/photos" in pl and "nfs music" not in pl,
+        check("nfs photos nas.local:/export/photos" in pl and "nfs music" not in pl,
               "connect: the places file keeps photos, not music (%s)" % pl.strip().replace("\n", " | ")[:120])
     if "pdf" in tools:
         check(re.search(r"zenith-pdf: opened /root/zx/test.pdf: 2 pages", log) is not None, "pdf: the test PDF opened (2 pages)")
