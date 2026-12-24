@@ -560,6 +560,13 @@ else
     echo "SKIP FS-03: no 768 GB sparse file here"
 fi
 rm -f $T/nin.img
+# a group whose block bitmap is said to lie inside its inode table (found by tools/ext2-fuzz.py, 2026-12-24): fsck.ext2 -y
+# "repaired" such a volume by writing the bitmap there. Refused now (exit 8), nothing written
+rm -f $T/gt.img; mke2fs -q -F -t ext2 -b 1024 -N 512 -d $T/bad/home $T/gt.img 4M
+it=$(dumpe2fs $T/gt.img 2>/dev/null | sed -n 's/^ *Inode table at \([0-9]*\)-.*/\1/p' | head -1)
+debugfs -w -R "set_bg 0 block_bitmap $((it + 3))" $T/gt.img >/dev/null 2>&1; sum1=$(sha256sum < $T/gt.img)
+HOSTDISK=$T/gt.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 8 ] && grep -q "lie on each other" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/gt.img)" ] && check "fsck.ext2 -y refuses a group whose bitmap lies inside its inode table, and writes nothing" ok || { check "fsck.ext2 and a bitmap inside the inode table (exit $rc)" bad; tail -3 $T/fsck.log; }
 # refuses ext3 / ext4
 HOSTDISK=$T/ext3.img $T/fsck hd0 > $T/fsck.log 2>&1; [ $? = 8 ] && grep -q "journal" $T/fsck.log && check "fsck.ext2 refuses ext3 (journal)" ok || check "fsck.ext2 refuses ext3" bad
 # mkfs.ext2 on a device full of old data: e2fsck clean (the inode tables are zeroed)

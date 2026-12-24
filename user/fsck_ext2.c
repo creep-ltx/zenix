@@ -352,6 +352,14 @@ static int run(void)
             dprintf(1, "fsck.ext2: group %u has its tables outside the group: cannot repair\n", g);
             return 8;
         }
+        /* (found by tools/ext2-fuzz.py, 2026-12-24) nor one table on another, or on the superblock and group table
+         * copy: pass 5 would write a bitmap over the inode table it had just read */
+        int clash = tb(blockmap, bb) || bb == ib || tb(blockmap, ib);
+        for (u32 k = 0; k < itb && !clash; k++) clash = tb(blockmap, it + k) || it + k == bb || it + k == ib;
+        if (clash) {
+            dprintf(1, "fsck.ext2: group %u has tables that lie on each other: cannot repair\n", g);
+            return 8;
+        }
         sb_(blockmap, bb); sb_(blockmap, ib);
         for (u32 k = 0; k < itb; k++) sb_(blockmap, it + k);
     }
