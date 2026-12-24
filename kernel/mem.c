@@ -185,7 +185,7 @@ KINIT void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem)
     int nex = bi->ram_size ? 4 : 3;
     boot_ram_pa = bi->ram_pa;
     boot_ram_size = bi->ram_size;
-    for (int i = 0; i < bi->nregions; i++) {
+    for (int i = 0; i < bi->nregions && i < 8; i++) {
         const struct bootregion *r = &bi->r[i];
         if (r->attrs & (MEMF_CHIP | MEMF_FAST))
             add_minus(r->lower, r->upper, (r->attrs & MEMF_CHIP) != 0, ex, nex);

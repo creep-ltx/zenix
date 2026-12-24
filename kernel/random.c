@@ -435,7 +435,7 @@ KINIT void rnd_init(const struct bootinfo *bi)
     b2s_update(&pool, t, sizeof t);
     b2s_update(&pool, bi, sizeof *bi);
     u32 top = 0;
-    for (int i = 0; i < bi->nregions; i++)
+    for (int i = 0; i < bi->nregions && i < 8; i++)
         if ((bi->r[i].attrs & MEMF_CHIP) && bi->r[i].upper > top)
             top = bi->r[i].upper;
     if (top > 0x200000)

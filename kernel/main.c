@@ -526,10 +526,10 @@ KINIT void kmain(struct bootinfo *low)
     klog_init(bi);                      /* before anything prints: the previous boot's log is read from there */
     diag_stage(6, DIAG_GREEN);
     serial_init();
-    kprintf("\nZenix - 68020+, flat, no MMU\n");
+    kprintf("\nZenix - 68020+\n");     /* (memory protection: mmu.c's own line says on or off, and why) */
     kprintf("cpu: %s (attnflags %x)\n", cpu_name(bi->attn), bi->attn);
     kprintf("kernel: %u bytes at %p\n", bi->kernel_size, bi->kernel_pa);
-    for (int i = 0; i < bi->nregions; i++) {
+    for (int i = 0; i < bi->nregions && i < 8; i++) {
         struct bootregion *r = &bi->r[i];
         kprintf("  ram %p..%p %s\n", r->lower, r->upper,
                 (r->attrs & MEMF_FAST) ? "fast" :

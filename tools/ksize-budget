@@ -270,7 +270,7 @@ ide       5050    560
 emmc      5350    640
 floppy    5000    160
 input      600     32
-audio      620     32
+audio      660     36
 a3000     2400    100
 blk        460     16
 rtc       2150      4
