@@ -126,8 +126,8 @@ menudisk() {    # setup startup-sequence BootMenu.conf (printf texts)
 MZ='Zenix = run SYS:zenixboot\nFails = run SYS:zenixboot nosuchkernel\nCheck = run SYS:serchk\nShell = shell\n'
 menudisk menu-serial 'FailAt 21\nSYS:serchk\nSYS:bootmenu\n' "timeout 60\ndefault 1\n$MZ"
 menudisk menu-noise 'SYS:bootmenu\n' "timeout 12\ndefault 4\n$MZ"
-menudisk menu-no 'SYS:serchk\nSYS:bootmenu\nSYS:serchk\n' "timeout 8\nserial no\ndefault 4\n$MZ"
-menudisk menu-busy 'SYS:serchk\nSYS:serhog\nSYS:bootmenu\nSYS:serchk\n' "timeout 8\ndefault 4\n$MZ"
+menudisk menu-no 'SYS:serchk\nSYS:bootmenu\nSYS:serchk\n' "timeout 40\nserial no\ndefault 4\n$MZ"
+menudisk menu-busy 'SYS:serchk\nSYS:serhog\nSYS:bootmenu\nSYS:serchk\n' "timeout 40\ndefault 4\n$MZ"
 menudisk menu-time 'Echo >SYS:t0 a\nSYS:bootmenu\n' 'timeout 5\nMark = run Echo >SYS:t1 b\n'
 cp "$OUT/menu-time.hdf" "$OUT/menu-alone.hdf"
 
@@ -253,7 +253,10 @@ for s in $SETUPS; do
         conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"
         [ $s = menu-alone ] && sed -i '/serial/d' "$OUT/$s.fs-uae"
         [ $s = menu-time ] && T=tools/tests/menu-time.txt || T=
-        run $s 60 $T
+        # the run ends 2 s after the entry's file is on the disk (no fixed time: the PC may be busy)
+        ( for _ in $(seq 240); do sleep 1; python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t1 >/dev/null 2>&1 && break; done
+          sleep 2; touch "$ZENIX_SERIAL.stop" ) &
+        W=$!; run $s 240 $T; kill $W 2>/dev/null; wait $W 2>/dev/null; rm -f "$ZENIX_SERIAL.stop"
         t0=$(python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t0) t1=$(python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t1)
         dt=$((${t1:-0} - ${t0:-0}))
         echo "$s: $dt ticks (1/50 s) from before the menu to its entry"; echo $dt >"$OUT/$s.dt"

@@ -172,7 +172,15 @@ ARGUMENTS
     KERNEL      the kernel image to start; default Zenix/zenix (the start
                 rule above), else "zenix" in the directory zenixboot
                 itself is in (PROGDIR:). With KERNEL nothing about updates
-                is done
+                is done here. WARNING, a kernel you built yourself on an
+                installed system: Zenix's zup compares the kernel's
+                version number with the installed base's. When the base
+                is newer and the version before it is still kept, zup
+                says "the installed base is newer than the kernel" and
+                puts the root's previous version back. A build without
+                ZVNUM has the old number in kernel/version.h, so build
+                a test kernel with make ZVNUM=N, N the installed base's
+                number (zup -l shows it)
     RAM=FILE    also load FILE as the RAM disk (an ext2 image such as
                 build/root-ram.img); Zenix then uses it as its root
     CHECK       do everything up to switching AmigaOS off (load, check,
