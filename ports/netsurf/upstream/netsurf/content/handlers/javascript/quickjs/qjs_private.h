@@ -117,6 +117,7 @@ struct jsthread {
 /* set a script-runtime deadline, run fn-ish work, then clear it */
 void qjs_deadline_start(struct jsthread *thread);
 void qjs_deadline_stop(struct jsthread *thread);
+bool qjs_out_of_time(struct jsthread *thread);	/* (Zenix patch 0047) */
 
 /* log and consume the current exception */
 void qjs_dump_error(JSContext *ctx);

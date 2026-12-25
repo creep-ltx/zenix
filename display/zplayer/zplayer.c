@@ -792,7 +792,7 @@ static void canvas_paint(struct zt_w *w, int x, int y, int ww, int hh)
         return;
     }
     zt_fill(win, w->x, w->y, w->w, w->h, 0);
-    const char *l1 = kind == 2 ? mname : kind == 1 ? (fsw >= 0 ? "(full screen)" : "") : "No file: o opens one";
+    const char *l1 = kind == 2 ? mname : kind == 1 ? (fsw >= 0 ? "(full screen)" : "") : "No file: Ctrl+O opens one";
     const char *l2 = kind == 2 ? sd_desc : "";
     int fh = zt_font[ZF_UI].height, cy = w->y + w->h / 2 - fh;
     if (*l1) {
@@ -1179,7 +1179,7 @@ static const char defkeys[] =
     "# zenith-player's keys (docs/man/zenith-player.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "[main]\n<Space> play-pause\np play-pause\n<Left> seek-back\n<Right> seek-forward\n<S-Left> seek-back-more\n"
     "<S-Right> seek-forward-more\n<Up> volume-up\n+ volume-up\n<Down> volume-down\n- volume-down\nm mute\nf full\n"
-    "<Return> full\nx double\no open\n? help\n<Help> help\n<F1> help\nq quit\n<C-c> quit\n<Esc> cancel\n";
+    "<Return> full\nx double\no open\n<C-o> open\n? help\n<Help> help\n<F1> help\nq quit\n<C-c> quit\n<Esc> cancel\n";
 static struct kbind binds[48];
 static struct keyset K = { actname, A_N, binds, 0, 48, "" };
 static int prefix;

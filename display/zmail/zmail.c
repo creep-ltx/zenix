@@ -1028,9 +1028,9 @@ int zm_step(int ticks)
         if (!nw) view = V_LIST;
         apply_view();
     }
-    /* a choice in the list that rests a quarter of a second is read (wide); a folder chosen is opened */
+    /* a choice in the list that rests half a second is read (wide: longer than the time between two steps down the list); a folder chosen is opened */
     if (tbl->value != last_row) { last_row = tbl->value; row_t = sys_ticks(); rest = 1; set_buttons(); }
-    if (rest && narrow <= 0 && sys_ticks() - row_t >= 25) {
+    if (rest && narrow <= 0 && sys_ticks() - row_t >= 50) {
         rest = 0;
         int i = msg_at(tbl->value);
         if (i >= 0 && (!pmok || S.m[i].uid != puid)) op_read(tbl->value);
@@ -1064,6 +1064,15 @@ static void form_done(int saved)
 
 static void closing(struct zt_win *z) { (void)z; zt_quit(); }
 
+static void zone_check(void)            /* the zone changed in Settings, or the day: the dates drawn anew (D128) */
+{
+    static u32 zone;
+    u32 g = ztz_gen();
+    if (g != zone && zone) zc_cfg_read(&clock);
+    long day = zc_day(zc_tolocal(&clock.tz, (zc_t)sys_time()));
+    if ((g != zone && zone) || day != today) { today = day; zt_draw(tbl); }
+    zone = g;
+}
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -1089,6 +1098,7 @@ int main(int argc, char **argv)
     settings_read();
     zc_cfg_default(&clock);
     zc_cfg_read(&clock);
+    mail_local = zlocal;
     today = zc_day(zc_tolocal(&clock.tz, (zc_t)sys_time()));
     if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
     zt_event_hook = hold;
@@ -1165,7 +1175,18 @@ int main(int argc, char **argv)
     } else if (khost())
         op_open();
     last_check = sys_ticks();
-    while (zm_step(25) > 0) {}
+    /* (audit 2026-12-24, desktop-16: it woke four times a second) woken by the clock only for what is due: a chosen
+     * row's half second of rest, the next look for new mail; else a minute, or an event */
+    for (;;) {
+        int w = 6000;                   /* (once a minute at least: the dates follow midnight and the zone, D128) */
+        if (rest) w = 5;
+        else if (check_min && (logged_in || curname[0])) {
+            w = (int)(last_check + (u32)check_min * 6000 - sys_ticks());
+            w = w < 1 ? 1 : w > 6000 ? 6000 : w;
+        }
+        if (zm_step(w) <= 0) break;
+        zone_check();
+    }
     /* the end: deleted messages removed */
     int nd = 0;
     for (int j = 0; j < S.nm; j++) if (S.m[j].flags & MF_DELETED) nd++;

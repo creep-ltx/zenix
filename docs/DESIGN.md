@@ -145,6 +145,10 @@ commit messages and the branch names.
 | D125 | Zenith on the chipset - how it should draw, measured against Workbench 3.1 on a stock A1200 | [d125-zenith-chipset.md](d125-zenith-chipset.md) |
 | D126 | More sources for the random pool | this file, [d126-entropy.md](d126-entropy.md) |
 | D127 | Zenith Office: a spreadsheet, a budget, a database and a word processor | this file, [d127-office.md](d127-office.md) |
+| D128 | Local time everywhere | [d128-local-time.md](d128-local-time.md) |
+| D129 | A program in several blocks, and regions without the limit of 16 | [d129-process-memory.md](d129-process-memory.md) |
+| D130 | Memory protection on the PiStorm, with an Emu68 that has enough of an MMU | [d130-emu68-mmu.md](d130-emu68-mmu.md) |
+| D131 | The serial port: the boot menu and the console over the cable | this file |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -634,6 +638,13 @@ goes at the next pass over the table); a zombie keeps only its table entry. What
 (a stopped network driver's DMA region, which netd may still fill) is owned by `REAP_OWNER(pid)`. No interface changes.
 The design and its test (`sigtest zombie`): [d115-exit-memory.md](d115-exit-memory.md).
 
+## D128. Local time everywhere (the partner, 2026-12-24)
+Every date and time shown is the local time of the zone set, daylight saving included; another place's only when asked
+for (`TZ=America/New_York date`), UTC only by `date -u`. The kernel, the disks and the network stay UTC. One lookup
+(`user/ztz.c`: `TZ`, the user's settings, `/etc/zenith`, `/etc/clock`) in libz, the C library and libzt.1; the zones' names in
+one file, `/lib/zones`. The drivers of volumes that hold local time (FFS, PFS3, FAT, exFAT) convert with the machine's zone,
+so AmigaOS and Zenix show the same dates. The design: [d128-local-time.md](d128-local-time.md).
+
 ## D119. External rendering for Zenith Web (the partner, 2026-12-20)
 A render server on a PC or the NAS (`zenith-render`, Go, headless Firefox driven over WebDriver BiDi) draws the page;
 the Amiga's small viewer `zenith-web-remote` (in the package zenith-web, handed the pages as zenith-web hands them to
@@ -684,3 +695,29 @@ what changed, IFF document files, PDF out with embedded font subsets) and option
 XLSX, ODT, DOCX, RTF, chart, function groups, a spell checker reading Hunspell dictionaries). Base's storage is a
 record store of our own (4 KB pages, B+trees, a rollback journal), not SQLite (459 KB of 68k code measured). The
 survey of existing work, the budgets, targets, phasing and the partner's questions: [d127-office.md](d127-office.md).
+
+## D129. A program in several blocks, and regions without the limit of 16 (the audit of 2026-12-24, finding K-06; built 2026-12-24, branch fixkern)
+A program needed one free piece of memory as big as all of it (zenith-web: 1.5 MB), and a process could hold only 16
+regions, which made `malloc` take chunks of megabytes. Now a program of 64 KB or more is loaded in up to three blocks
+(code, data, stack: `tools/mkzexe.py --split` appends a record saying where the code ends, which an older kernel
+ignores), and a process holds up to 1,024 regions in a table of its own, so `malloc` grows in steps of at most 256 KB.
+Old program files and old kernels keep working with new ones. The note: [d129-process-memory.md](d129-process-memory.md).
+
+## D131. The boot menu on the serial port; the port as a keyboard switched off; pseudo-terminals per user (the partner, 2026-12-25; built 2026-12-25, branch d131-serial)
+**The menu.** `bootmenu` prints its entries once on the serial port and takes whole typed lines there: `boot N`, `stop`,
+`menu`, so "Zenix (previous)" can be chosen from another computer. One terminal at 115200 8N1 follows the menu, zenixboot
+(which sets the kernel's rate after `RawIOInit`; it was 9600) and the kernel. The port is taken as AmigaOS wants it
+(misc.resource, both units; somebody else's: no serial menu), bytes come by the RBF interrupt into a ring (a look every
+40 ms loses a burst), and everything is given back before any entry runs, the rate too. Sending never waits for a
+terminal: Paula sends without one, and a buffer that stays full means the text is dropped. Noise, digits and Return
+neither choose nor stop the countdown, because only a whole known line counts; not chosen: single keys as on the
+screen, which one noisy byte could press. After a command that came back, the menu can be asked for from the port too,
+or the screen's "Press Return" would end the serial user's way out. `serial no` in S:BootMenu.conf switches it off.
+**The port as a keyboard** (audit 2026-12-24, CON-11): what the serial port receives is typed on the console shown, with no
+login of its own. It stays on by default (the tests' cable and the rescue line); `/etc/console`'s `serial-input off` (init, at
+every start) and root's `conmirror input off|on` switch it, with the 0x1D hook. No new system call: `SYS_ttymirror`
+answers the values 2 and 3. Off drops what the consoles' queues hold, so nothing sent during the start reaches the first
+shell. The output, the log and `/dev/ttyS0` (SLIP, cu, Zmodem) are not touched.
+**Pseudo-terminals** (audit 2026-12-24, CON-08): one user owns at most 6 of the 8 (`USER_PTYS`, `NPTY` - 2): the last one is
+root's already (K-04), and one more is left so that a second user can still log in or open a window. A session counts
+for the user login gave it to.

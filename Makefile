@@ -238,8 +238,10 @@ $(BUILD)/bootmenu: $(BUILD)/bootmenu.zx tools/mkhunk.py
 
 $(BUILD)/start.o: kernel/start.S $(BUILD)/stage0.bin | $(BUILD)
 	$(CC) $(ASFLAGS) -Wa,-I$(BUILD) $< -o $@
+# -fcallgraph-info=su: each object's call graph with its frames' sizes (NAME.ci beside it; the code is not changed),
+# for the kernel stack's budget (tools/kstack-check.py, run by the kernel.bin rule: audit 2026-12-24 K-07)
 $(BUILD)/%.o: kernel/%.c $(wildcard kernel/*.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(KOPT_$*) -c $< -o $@
+	$(CC) $(CFLAGS) $(KOPT_$*) -fcallgraph-info=su -c $< -o $@
 # -Os for the kernel files that are truly cold (DESIGN D13, docs/d13-shared-code.md section 10: room for the shared
 # code): every wait in them is timed by the E-clock or a timer, none is on a hot path. The floppy's track coding
 # (mfm.h) keeps -O2 through a pragma in floppy.c. Everything else stays -O2.
@@ -304,7 +306,10 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # room for D20 step 1's 8 KB (3 blocks were free). Since D97 (2026-12-18) it is an HD floppy (1.76 MB, booted from an
 # HD drive in FS-UAE: fsuae/mounts.fs-uae), so the RAM floppy alone binds the kernel (KERNEL_MAX, ksize-check's ROOM).
 # 627 since D97 (2026-12-18): 10 KB of the RAM floppy's 48 free blocks given to the kernel (38 left).
-RAMDISK_K := 627
+# 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
+# more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
+# CON-01: 30 left).
+RAMDISK_K := 619
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -350,12 +355,13 @@ RAMDISK_K := 627
 RAMDISK_MOUNT_K := 700
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((1802240 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
-$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py
+$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py tools/kstack-check.py
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-init.py $<
 	tools/uok-check.py kernel/syscall.c
 	tools/mkzexe.py --delta $< $@
 	@KSIZE_SKIP=$(if $(DIAG)$(GFXDEPTH),1) TOOLPREFIX=$(TOOLPREFIX) tools/ksize-check.sh $(BUILD) $@ $(KERNEL_MAX) || { rm -f $@; exit 1; }
+	@python3 tools/kstack-check.py $(BUILD) || { rm -f $@; exit 1; }
 	@s=$$(wc -c < $@); echo "$@: $$s of $(KERNEL_MAX) bytes, $$(($(KERNEL_MAX) - s)) left for the kernel on the RAM floppy" \
 	    "($$(($(KERNEL_MAX_MOUNT) - s)) on the mount tests' floppy)"; \
 	    [ $$s -le $(KERNEL_MAX) ] || echo "$@: WARNING: $$((s - $(KERNEL_MAX))) bytes too big for the RAM floppy (zenix-ram.adf)"; \
@@ -408,10 +414,10 @@ MOUNTAPPS := init login sh ls ln cmp seq cat echo pwd mkdir rm cp mv df sync fdi
 # development/test image: the same, plus a small root filesystem that the bootblock loads into RAM.
 # For machines without an IDE disk (a Gotek boot) and for testing. Not part of the standard build.
 $(BUILD)/root-ram.img: $(USERZX) $(shell find rootfs -type f) tools/mkroot.sh
-	NOMAN=1 NOTESTS=1 tools/mkroot.sh $@ $(BUILD) "$(RAMAPPS)" $(RAMDISK_K)K 128
+	NOCARD=1 NOMAN=1 NOTESTS=1 tools/mkroot.sh $@ $(BUILD) "$(RAMAPPS)" $(RAMDISK_K)K 128
 
 $(BUILD)/root-mount.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh Makefile
-	LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 tools/mkroot.sh $@ $(BUILD) "$(MOUNTAPPS)" $(RAMDISK_MOUNT_K)K 128
+	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 tools/mkroot.sh $@ $(BUILD) "$(MOUNTAPPS)" $(RAMDISK_MOUNT_K)K 128
 
 $(BUILD)/zenix-mount.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root-mount.img tools/mkadf.py
 	python3 tools/mkadf.py $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $@ $(BUILD)/root-mount.img hd
@@ -421,18 +427,20 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 
 # The install floppies (DESIGN D35, tools/mkinstall.py): disk 1 boots a RAM disk with zinstall and what it runs; the rest of disk 1
 # and the other disks hold the set, package bundles one after another. RAMDISK_INSTALL_K: enough for those programs and /tmp;
-# what it takes from disk 1 is what the set does not get there (the build says how much is left).
-INSTALLAPPS := init login sh ls cat echo ps free df sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd dmesg zinstall
-RAMDISK_INSTALL_K := 632
+# what it takes from disk 1 is what the set does not get there (the build says how much is left). The kernel and it must fit
+# disk 1 (880 KB): 2026-12-25 they no longer did, so the graphics card drivers, the desktop's settings, ps, free and df
+# are not on it (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
+INSTALLAPPS := init login sh ls cat echo sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd dmesg zinstall
+RAMDISK_INSTALL_K := 612
 $(BUILD)/root-install.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh
-	NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_K)K 96
+	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_K)K 96
 # and, for a start from AmigaOS with no floppy (install/from-amigaos/: zenixboot, the kernel, zinstall-ram.img), the same programs with
 # the install set as files (tools/mkinstall.py CORE: the optional packages come by zpkg -S later): RAMDISK_INSTALL_HD_K, for a
 # machine with fast RAM (zenixboot loads it whole; kept small enough for the 4 MB minimum: 3,400 with the whole set failed,
 # FA-3). mkinstall.py fails with the numbers when the set outgrows it.
 RAMDISK_INSTALL_HD_K := 2900
 $(BUILD)/root-install-hd.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh
-	NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_HD_K)K 128
+	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_HD_K)K 128
 install-floppies: $(BUILD)/install/zenix-install-1.adf
 $(BUILD)/install/zenix-install-1.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/kernel-zfs.bin $(BUILD)/root-install.img $(BUILD)/root-install-hd.img $(BUILD)/zenixboot $(BUILD)/pkg/list tools/mkinstall.py tools/mkadf.py tools/mkzup.py
 	python3 tools/mkinstall.py $(BUILD) $(BUILD)/install
@@ -760,7 +768,7 @@ $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py to
 $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
 	$(CC) $(ASFLAGS) $(if $(FPU),-m68881 -DZENIX_FPU) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
-ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
+ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
@@ -787,10 +795,10 @@ $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D70 stage 6: zenith, Zenith's session (display/zenith/): the window manager, the panel, the launcher, over
 # libzt; zdesk's keys reader (wmkeys.c) shared. In the package zenith only (/bin/zenith), never on an image
-ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock)
+ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice)
 # D73: cal (the clock's calendar pop-up), zclock (dates, zones, the clock's texts: zenith-settings links it too); the
 # .ics reader is /lib/zenith/calday's (below), started while the pop-up is open
-$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
@@ -861,9 +869,11 @@ $(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzen
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkzenithdev.sh $(BUILD)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
-$(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h user/ztz.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zs-settings.no: user/zkr.h user/krproto.h net/sntp/sntp.h
+# (its long switch ends in a jump table that the a5 check of mkzexe reads as code)
+$(BUILD)/zs-settings.no: UCFLAGS += -fno-jump-tables
 $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/sntpconf.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D110 (docs/d110-web-options.md): zenith-web-options, Zenith Web's options window (ports/netsurf/zenix/
@@ -978,6 +988,9 @@ $(BUILD)/zx-pdfdraw.no: display/ztools/pdfdraw.c $(PDFH) user/libz.h | $(BUILD)
 $(BUILD)/zx-pdfrast.no: display/ztools/pdfrast.c $(PDFH) user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
 $(BUILD)/zx-pdf.no: $(PDFH) display/imgload.h
+# its stack 24 KB (audit 2026-12-24, desktop-03): forms inside forms and objects found through objects are held to
+# counted depths (tools/stack-limits.tab) that sum to 15 KB under a painted page; the default 16 KB left no margin
+STACK_zenith-pdf := 24576
 $(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
 	$(ZLLINK)
 # a test program only (tools/png68k-test.sh): the PNG's time on the 68020, zdefl's levels against batch 1's tdefl
@@ -993,7 +1006,7 @@ $(BUILD)/zenith-help.uelf: $(BUILD)/zx-help.no $(BUILD)/zx-mdr.no $(BUILD)/zx-zr
 	$(ZLLINK)
 # D73 10.3: /lib/zenith/calday, the calendar pop-up's .ics reader (display/zenith/calday.c, ics.c, zclock.c): a classic
 # program over libz, started by the session while the pop-up is open
-$(BUILD)/cd-%.uo: display/zenith/%.c display/zenith/ics.h display/zenith/zclock.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/cd-%.uo: display/zenith/%.c display/zenith/ics.h display/zenith/zclock.h user/ztz.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/calday.uelf: $(BUILD)/cd-calday.uo $(BUILD)/cd-ics.uo $(BUILD)/cd-zclock.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(ZXLINK)
@@ -1010,10 +1023,10 @@ $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h 
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 # zdesk (DESIGN D38 step 5): the floating window manager, its bar, desktop and settings (display/zdesk/), cold: -Os
 ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk wmkeys) $(BUILD)/keys.no $(BUILD)/menutext.no
-$(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/zenith/zclock.h display/zdesk/wmkeys.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
+$(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/zenith/zclock.h user/ztz.h display/zdesk/wmkeys.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/zdesk.uelf: $(ZDESKOBJS) $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZDESKOBJS) $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zdesk.uelf: $(ZDESKOBJS) $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZDESKOBJS) $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the mouse's settings and pointer files (DESIGN D61, display/mousefile.h): zdesk's and mouseprefs'
 $(BUILD)/mousefile.no: display/lib/mousefile.c display/mousefile.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
@@ -1077,7 +1090,7 @@ $(BUILD)/mail.uelf: $(BUILD)/mail.uo $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(MAIL
 # connection (built again with -ffixed-a5: zmc-*.no, mailconn.no), the keyring's client and the clock's time zones;
 # cold code (-Os). The package zenith-mail (tools/mkzup.py) with its launcher entry display/zmail/mail.app
 ZMAILOBJS := $(patsubst %,$(BUILD)/zm-%.no,zmail zmform zmcomp) $(patsubst %,$(BUILD)/zmc-%.no,proto mime compose) $(BUILD)/mailconn.no
-$(BUILD)/zm-%.no: display/zmail/%.c display/zmail/zmail.h net/mail/mail.h user/mailconn.h user/zkr.h display/zenith/zclock.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zm-%.no: display/zmail/%.c display/zmail/zmail.h net/mail/mail.h user/mailconn.h user/zkr.h display/zenith/zclock.h user/ztz.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zmc-%.no: net/mail/%.c net/mail/mail.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
@@ -1118,7 +1131,7 @@ $(BUILD)/zenith-transfer.uelf: $(ZTRANSOBJS) $(BUILD)/zkr.no $(ZLDEPS)
 # written) over net/http, mail's connection and the keyring's client; zenith-calendar's helper and the terminal's tool.
 # The package zenith-calendar (tools/mkzup.py); cold code (-Os)
 CALCORE := $(BUILD)/cal-ical.no $(BUILD)/cal-dav.no $(BUILD)/cal-sync.no
-$(BUILD)/cal-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/cal-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/calsync.uo: user/calsync.c net/cal/cal.h user/mailconn.h user/zkr.h user/zpw.h net/mail/mail.h net/http/http.h user/socket.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
@@ -1129,11 +1142,11 @@ $(BUILD)/calsync.uelf: $(CALSYNCOBJS) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user
 # net/cal's events written and accounts file (built again with -ffixed-a5: zcc-*.no); the sync is calsync's (above),
 # started while it runs. The package zenith-calendar with its launcher entry display/zcal/calendar.app
 ZCALOBJS := $(patsubst %,$(BUILD)/zc-%.no,zcal zcedit zcform) $(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no $(BUILD)/zcc-ics.no
-$(BUILD)/zc-%.no: display/zcal/%.c display/zcal/zcal.h net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zc-%.no: display/zcal/%.c display/zcal/zcal.h net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no: $(BUILD)/zcc-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no: $(BUILD)/zcc-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
-$(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zclock.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zclock.h user/ztz.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Os -c $< -o $@
 $(BUILD)/zenith-calendar.uelf: $(ZCALOBJS) $(BUILD)/zn-zclock.no $(ZLDEPS)
 	$(ZLLINK)
@@ -1184,10 +1197,10 @@ $(BUILD)/zintro.uelf: $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # dlogin (DESIGN D38 revision 3): the graphical login; zdesk's theme reader (conf.c) and login's password test
 # (pw_auth in sha.c) linked in, not copied
-$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/zenith/zclock.h display/display.h display/proto.h user/pw.h user/zpw.h user/zkr.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/zenith/zclock.h user/ztz.h display/display.h display/proto.h user/pw.h user/zpw.h user/zkr.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/cd-zclock.uo $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # term (DESIGN D38 step 6): the terminal window; its cell model is the console's kernel/term.c and confont.c built
 # into it unchanged (display/term/model.c: D38 5, one parser for two users), -O2 as the console's
 $(BUILD)/term-model.no: display/term/model.c display/term/model.h kernel/term.c kernel/confont.c $(wildcard kernel/*.h) $(BUILD)/conwidth.h | $(BUILD)
@@ -1243,7 +1256,7 @@ $(BUILD)/modplay.uelf: $(BUILD)/modplay.uo $(BUILD)/modrep.uo $(TRKOBJS) $(BUILD
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/modplay.uo $(BUILD)/modrep.uo $(TRKOBJS) $(BUILD)/keys.no $(BUILD)/sndlib.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the crypto library (DESIGN D21 3.5, docs/d21-crypto-ssh-https.md): BearSSL and Monocypher (only the files used,
 # crypto/*/README) and Zenix's crypto/zc/, as one archive linked with --gc-sections into the programs that use it
-# (cryptotest, ssh, ssh-keygen). Cold code at -Os; the files a handshake waits on at -O2 (D21 3.6 step 1: the curve25519
+# (cryptotest, ssh, ssh-keygen, tlspipe, wasabid, keyringd, zpkg, zenixboot). Cold code at -Os; the files a handshake waits on at -O2 (D21 3.6 step 1: the curve25519
 # and Ed25519 arithmetic, the i15 Montgomery multiply, P-256, ChaCha20, Poly1305, SHA-2)
 CRYPTO_SRCS := $(sort $(wildcard crypto/zc/*.c)) crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c \
                $(sort $(shell find crypto/bearssl/src -name '*.c')) crypto/openssh/blowfish.c crypto/openssh/bcrypt_pbkdf.c
@@ -1325,7 +1338,7 @@ $(BUILD)/init.uo: net/sntp/sntp.h
 $(BUILD)/init.uelf: $(BUILD)/init.uo $(BUILD)/sntpconf.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/init.uo $(BUILD)/sntpconf.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/hwclock.uo: UCFLAGS += -Os
-$(BUILD)/hwclock.uo: kernel/rtcdigits.h display/zenith/zclock.h
+$(BUILD)/hwclock.uo: kernel/rtcdigits.h display/zenith/zclock.h user/ztz.h
 $(BUILD)/hwclock.uelf: $(BUILD)/hwclock.uo $(BUILD)/cd-zclock.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/hwclock.uo $(BUILD)/cd-zclock.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # /var/lib/clock's reading and writing, one copy for sntp and reboot (reboot raises the floor from a trusted clock)
@@ -1360,7 +1373,7 @@ $(BUILD)/tlspipe.puelf: $(BUILD)/tlspipe.po $(BUILD)/tlstrust.po $(BUILD)/libcry
 # the clock's rules, the seed and the trust anchors of the TLS helper (user/tlstrust.h)
 $(BUILD)/tlstrust.uo: user/tlstrust.c user/tlstrust.h crypto/zc/zc_tls.h crypto/zc/zc_x509.h crypto/zc/zc_clock.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
-$(BUILD)/sntp.uo: net/sntp/sntp.h kernel/rtcdigits.h display/zenith/zclock.h
+$(BUILD)/sntp.uo: net/sntp/sntp.h kernel/rtcdigits.h display/zenith/zclock.h user/ztz.h
 # zpkg (DESIGN D22, docs/man/zpkg.txt) over its cores (user/zpkg/: the list and the trust rules, the resolver),
 # net/http/, the package formats (zpkgfmt.c), Ed25519 from the library, the clock file's code; its trusted keys built
 # in (tools/zsign.py cheader: the TEST key, or with RELEASE=1 tools/keys/zenix-release-*.pub, D21 6.3)
@@ -1431,12 +1444,12 @@ include libc/picolibc/sources.mk
 # libz's files the C library builds too (user/zshare.h; libz.uo below): the allocator, the environment, the buffered
 # output, the error texts, the signals, poll and select, the sockets, the helpers (paths, colours), the passwd parser
 # and the pseudo-terminals (DESIGN D20 7.2)
-LIBZ_SHARED := zmalloc zenv zout zerrtab zsig zpoll zsock zhelp zpw zpty zscr
+LIBZ_SHARED := zmalloc zenv zout zerrtab zsig zpoll zsock zhelp zpw zpty zscr ztz
 # the port: the system layer, the start and the end, the streams, strerror, dprintf, directories, the 64-bit division
 # (section 7: libgcc's is not pure), the terminal, processes, users, glob, regcomp (over user/regex.c, the one engine)
 LIBC_PORT = libc/zenix/sys.c libc/zenix/pathtime.c libc/zenix/start.c libc/zenix/stdio.c libc/zenix/strerror.c libc/zenix/dprintf.c libc/zenix/dirent.c \
              libc/zenix/divdi3.c libc/zenix/termios.c libc/zenix/spawn.c libc/zenix/pwd.c libc/zenix/glob.c libc/zenix/regcomp.c \
-             libc/zenix/locale.c \
+             libc/zenix/locale.c libc/zenix/tzset.c \
              user/regex.c $(LIBZ_SHARED:%=user/%.c) $(if $(FPU),libc/zenix/fltdi.c)
 LIBC_O2 := $(filter newlib/libc/machine/m68k/%,$(LIBC_SRCS)) \
            $(addprefix newlib/libc/string/,memchr.c memcmp.c memmove.c strcat.c strchr.c strcmp.c strcpy.c strcspn.c \
@@ -1506,10 +1519,10 @@ $(BUILD)/%.celf: $(BUILD)/%.co $(BUILD)/crt0.o $(BUILD)/libc.a link/user.ld
 	    $(BUILD)/crt0.o $< $(BUILD)/libc.a $(LIBGCC) -o $@
 $(LIBCAPPS:%=$(BUILD)/%.zx): $(BUILD)/%.zx: $(BUILD)/%.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
 $(BUILD)/lcs/%.zx: $(BUILD)/lcs/%.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 $(BUILD)/libc-pure.a: $(LIBC_POBJS) libc/picolibc/sources.mk tools/check-68020-60.sh
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $(LIBC_POBJS)
@@ -1575,7 +1588,7 @@ $(BUILD)/tuitest.celf: $(BUILD)/tuitest.co $(BUILD)/crt0.o $(BUILD)/libtui.a $(B
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_LDFLAGS) $(BUILD)/crt0.o $< $(BUILD)/libtui.a $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/tuitest.zx: $(BUILD)/tuitest.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the pure build of the library (D27 9 rule 4), for the programs with shared code that use it (Sumi, Maki, Markdown)
 $(BUILD)/tuip/%.o: ports/tui/zenix/%.c ports/tui/upstream/src/%.c $(TUI_HDRS) tools/purecc.sh
 	@mkdir -p $(dir $@)
@@ -1668,7 +1681,7 @@ $(BUILD)/lua.celf: $(LUA_SRCS:%=$(BUILD)/lua/%.o) $(LUAZ_OBJS) $(BUILD)/crt0.o $
 	    $(LUA_SRCS:%=$(BUILD)/lua/%.o) $(LUAZ_OBJS) $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/lua.zx: $(BUILD)/lua.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_lua)
+	tools/mkzexe.py --split $< $@ $(STACK_lua)
 # the test build with the stack probe (ports/lua/zenix/stackprobe.c): /tests/lua/luaprobe on the test images, a 256 KB
 # stack of which 240 KB are painted, so it measures what /bin/lua's stack must hold (tools/lua-test.sh)
 $(BUILD)/luap/%.o: ports/lua/upstream/src/%.c $(LIBC_HDRS) $(wildcard ports/lua/upstream/src/*.h) ports/lua/zenix/luauser.h \
@@ -1683,7 +1696,7 @@ $(BUILD)/lua-probe.celf: $(LUA_SRCS:%=$(BUILD)/luap/%.o) $(BUILD)/luap/stackprob
 	    $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/lua-probe.zx: $(BUILD)/lua-probe.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ 262144
+	tools/mkzexe.py --split $< $@ 262144
 
 # ---- zenith-lua (DESIGN D74 5, docs/d74-zenith-dev.md; docs/man/zenith-lua.txt): Lua built again as a program bound
 # to the kit's shared library (ZEXL), with the module zt (ports/lua/zenix/lzt.c). A ZEXL program's code never touches
@@ -1725,7 +1738,7 @@ $(BUILD)/zenith-lua.uelf: $(ZLUA_OBJS) $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-lua.zx: $(BUILD)/zenith-lua.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py --ctors $< $@ $(STACK_lua)
+	tools/mkzexe.py --split --ctors $< $@ $(STACK_lua)
 
 # ---- zenith-web, the web browser (DESIGN D82, docs/d82-browser.md): NetSurf's rules in their own file ----
 include ports/netsurf/netsurf.mk
@@ -1824,7 +1837,7 @@ $(BUILD)/tcc.celf: $(BUILD)/tcc/tcc.o $(BUILD)/crt0.o $(BUILD)/libc.a link/user.
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(call ZMAINZ_LD,tcc) $(BUILD)/crt0.o $(BUILD)/tcc/tcc.o $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/tcc.zx: $(BUILD)/tcc.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_tcc)
+	tools/mkzexe.py --split $< $@ $(STACK_tcc)
 # the development package's other files (DESIGN D52 section 2), staged for tools/mkzup.py's family devel
 $(BUILD)/devel/usr/lib/libc.a: $(BUILD)/libc.a $(BUILD)/libc-pure.a $(BUILD)/crt0.o $(BUILD)/crt0-pure.o link/user.ld \
                                link/pure.ld $(LIBGCC) $(LIBC_HDRS) tools/mkdevel.sh $(TCC_SRC)/.patched
@@ -1850,7 +1863,7 @@ $(BUILD)/frotz.celf: $(FROTZ_SRCS:%=$(BUILD)/frotz/%.o) $(BUILD)/crt0.o $(BUILD)
 	    $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/frotz.zx: $(BUILD)/frotz.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_frotz),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_frotz),$(STACK_DEFAULT))
 
 # ---- The BSD games (roadmap block 7 item 7; DESIGN D52 section 8; ports/bsdgames/README): twelve of NetBSD 10.2's
 # games pinned unchanged in ports/bsdgames/upstream, compiled with NetBSD's macros and the BSD calls Zenix's C library
@@ -1917,7 +1930,7 @@ $$(BUILD)/$(1).celf: $$(patsubst %,$$(BUILD)/bg/%.o,$$(or $$(BG_SRCS_$(1)),$(1)/
 	    $$(BUILD)/crt0.o $$(filter-out $$(BUILD)/crt0.o,$$(filter %.o,$$^)) $$(BUILD)/libzgames.a $$(BUILD)/libc.a $$(LIBGCC) -o $$@
 $$(BUILD)/$(1).zx: $$(BUILD)/$(1).celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$$(TOOLPREFIX) tools/check-68020-60.sh $$<
-	tools/mkzexe.py $$< $$@ $$(or $$(STACK_$(1)),$$(STACK_DEFAULT))
+	tools/mkzexe.py --split $$< $$@ $$(or $$(STACK_$(1)),$$(STACK_DEFAULT))
 endef
 $(foreach g,$(BSDGAMES),$(eval $(call BSDGAME_RULES,$(g))))
 
@@ -2011,6 +2024,9 @@ $(BUILD)/crt0.o: user/crt0.S | $(BUILD)
 $(BUILD)/libz-main.uo: user/libz.c user/libz.h user/zshare.h user/usys.h kernel/cwidth.h $(BUILD)/conwidth.h | $(BUILD)
 	$(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
 $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(LIBZ_SHARED:%=$(BUILD)/%.po): user/zshare.h user/zpw.h user/zdate.h
+# local time (DESIGN D128): cold code, a time shown costs a comparison once the zone is known
+$(BUILD)/ztz.uo $(BUILD)/ztz.po: UCFLAGS += -Os
+$(BUILD)/ztz.uo $(BUILD)/ztz.po $(BUILD)/libz-main.uo $(BUILD)/libz-main.po: user/ztz.h
 $(BUILD)/zsock.uo $(BUILD)/zsock.po: user/socket.h kernel/netproto.h
 $(BUILD)/libz.uo: $(BUILD)/libz-main.uo $(LIBZ_SHARED:%=$(BUILD)/%.uo) $(BUILD)/zcrc.uo $(BUILD)/zenc.uo
 	$(CC) -m68020-60 -nostdlib -r $^ -o $@
@@ -2035,7 +2051,7 @@ $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	    $(BUILD)/crt0.o $< $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/%.zx: $(BUILD)/%.uelf tools/mkzexe.py tools/check-68020-60.sh Makefile
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
 
 # ---- ZINE (DESIGN D29, docs/d29-zine.md): /bin/zine, its blob /lib/zine/zine.blob (the small AmigaOS, run by the
 # kernel in supervisor mode; a ZEXE image zine relocates, with a "ZINB" header and a CRC: tools/mkzblob.py) and the
@@ -2174,7 +2190,7 @@ $(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the prefix tool (15.3): /lib/zine/prefix, run by zine install/uninstall/list as the user
 $(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/libz.uo $(LIBGCC) -o $@

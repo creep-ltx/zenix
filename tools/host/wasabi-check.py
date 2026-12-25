@@ -843,6 +843,16 @@ def t_limits(d):
     for c in cs:
         c.close()
     time.sleep(0.2)
+    # a command silent for longer than those 10 s keeps its connection and its output (found on the A1200 2026-12-25:
+    # zpkg and sha256sum were cut off as soon as they had something to say)
+    c = Conn()
+    c.s.settimeout(20)
+    try:
+        r = run(c, "sleep 11; echo late")
+    except Exception as x:
+        r = (x, b"", None, None)
+    check(r[0] == b"late\n" and r[2] == 0, "RUN silent for 11 s: its output and status still come (%r)" % (r[:3],))
+    c.close()
     # a transfer that stops moving: dropped after 10 s
     c = Conn()
     c.s.sendall(struct.pack(">BI", INFO, 20)[:3])

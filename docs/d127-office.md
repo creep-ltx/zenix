@@ -451,7 +451,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
 | `display/office/fx.h` | every call of the core |
 | `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
-| `fxeval.c`, `fxfn.c` | the machine; 110 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The function groups as parts are not built |
 | `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
 | `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
 | `numfmt.c` | format codes, dates, typed text as a value |
@@ -501,7 +501,7 @@ values are kept, so a document shows without computing; TODAY, NOW and RAND are 
 | zenith-calc | 30,432 to 33,544 on disk |
 | a filled cell | 18 bytes and its text; a formula 26 and its code (7 a reference, 13 an area), and 4 for each tile it reads |
 
-The engine is over its budget by the 110 functions (22 KB); the grid by what it does itself (frozen panes, dragged
+The engine is over its budget by the 111 functions (22 KB); the grid by what it does itself (frozen panes, dragged
 widths, editing in place). Both are named for the next look at size.
 
 ### 14.5 Speed (*measured* in FS-UAE, an emulator's figures; no real 68030 exists here)

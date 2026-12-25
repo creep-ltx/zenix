@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     if (argc > 1 && argv[1][0] == '-') zbadopt(argv[1], USAGE);
-    struct zdt z; zdate(sys_time(), &z); int ty = z.year, tm = z.mon, td = z.day;
+    struct zdt z; zldate(sys_time(), &z); int ty = z.year, tm = z.mon, td = z.day;
     int y = ty, m = tm, hl = sys_isatty(1);
     if (argc == 2) y = atoi(argv[1]), m = 0;
     else if (argc >= 3) { m = atoi(argv[1]); y = atoi(argv[2]); }

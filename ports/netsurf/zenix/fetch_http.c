@@ -76,6 +76,7 @@ struct hf {
     struct fetch *parent;
     nsurl *url;
     bool only_2xx, aborted, locked, reused, gotany;
+    bool cross;                         /* (a script's request to another origin: no cookies, no login, none kept) */
     bool challenged;                    /* (a 401 with WWW-Authenticate: a login asked for) */
     bool starting, late_said;           /* (D111) in hf_start: NetSurf's fetch_start has not given the fetch out yet */
     char *late;                         /* (D111) a failure in hf_start, said at the next poll (malloc; 0: none) */
@@ -256,6 +257,9 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
                         const char **headers)
 {
     char *b = 0, *path = 0, line[HTTP_HOSTMAX + 64];
+    /* (NetSurf patch 0046: the JavaScript part's own lines to this fetcher, never sent; it lets no script give them) */
+    bool options = has_header(headers, "X-Zenix-Method");
+    f->cross = has_header(headers, "X-Zenix-Cross");
     size_t n = 0, cap = 0, plen;
     int r = 0;
     if (nsurl_get(f->url, NSURL_PATH | NSURL_QUERY, &path, &plen) != NSERROR_OK)
@@ -277,7 +281,7 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         r |= put(&body, &bn, &bcap, "--\r\n", 4);
     } else if (post_urlenc)
         r |= put(&body, &bn, &bcap, post_urlenc, strlen(post_urlenc));
-    r |= PUTS(body ? "POST " : "GET ") | PUTS(path) | PUTS(" HTTP/1.1\r\nHost: ") | PUTS(f->c.host);
+    r |= PUTS(options ? "OPTIONS " : body ? "POST " : "GET ") | PUTS(path) | PUTS(" HTTP/1.1\r\nHost: ") | PUTS(f->c.host);
     if (f->c.port != (f->c.tls ? 443 : 80)) {
         snprintf(line, sizeof line, ":%d", f->c.port);
         r |= PUTS(line);
@@ -289,7 +293,7 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         r |= PUTS("Accept-Language: ") | PUTS(zweb_set.language[0] ? zweb_set.language : "en") |
              PUTS(", *;q=0.1\r\n");        /* (D110: the setting, "en" by default) */
     r |= PUTS("Accept-Encoding: gzip, deflate\r\nConnection: keep-alive\r\n");
-    const char *auth = urldb_get_auth_details(f->url, NULL);
+    const char *auth = f->cross ? 0 : urldb_get_auth_details(f->url, NULL);
     if (auth && strlen(auth) < 300) {
         char b64[408];
         zb64enc(auth, (unsigned)strlen(auth), b64);       /* at most 400 characters */
@@ -303,13 +307,14 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         } else if (!has_header(headers, "Content-Type"))
             r |= PUTS("Content-Type: application/x-www-form-urlencoded\r\n");
     }
-    char *cookie = urldb_get_cookie(f->url, true);
+    char *cookie = f->cross ? 0 : urldb_get_cookie(f->url, true);
     if (cookie) {
         r |= PUTS("Cookie: ") | PUTS(cookie) | PUTS("\r\n");
         free(cookie);
     }
     for (int i = 0; headers && headers[i] && !r; i++)       /* NetSurf's own (If-None-Match, Referer ...) */
-        r |= PUTS(headers[i]) | PUTS("\r\n");
+        if (strncasecmp(headers[i], "X-Zenix-", 8))
+            r |= PUTS(headers[i]) | PUTS("\r\n");
     r |= PUTS("\r\n");
     if (body)
         r |= put(&b, &n, &cap, body, bn);
@@ -339,9 +344,9 @@ static void hdr(void *u, const char *name, const char *value)
     if (!strcasecmp(name, "Location")) {
         free(f->location);
         f->location = strdup(value);
-    } else if (!strcasecmp(name, "Set-Cookie") && !f->aborted)
-        fetch_set_cookie(f->parent, value);
-    else if (!strcasecmp(name, "WWW-Authenticate")) {
+    } else if (!strcasecmp(name, "Set-Cookie") && !f->aborted) {
+        if (!f->cross) fetch_set_cookie(f->parent, value);
+    } else if (!strcasecmp(name, "WWW-Authenticate")) {
         f->challenged = true;
         const char *r = strcasestr(value, "realm=\"");
         if (r) {

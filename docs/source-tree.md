@@ -1,7 +1,7 @@
 # The source tree
 
 What each folder holds and where to start reading. How the parts work together is in [architecture.md](architecture.md),
-why they work that way in [why.md](why.md). Last checked against the code: 2026-12-24; `tools/docs-check.sh` fails
+why they work that way in [why.md](why.md). Last checked against the code: 2026-12-25; `tools/docs-check.sh` fails
 when a top-level folder, a folder of `ports/` or a folder of `display/` is not named here.
 
 ```
@@ -146,13 +146,15 @@ The browser's front end is not here but with its engine: `ports/netsurf/zenix/`.
 | `drv/` | the network's drivers, user processes netd starts as `/sbin/net/NAME` (`drv.h`: what they share): `a2065.c` (the Commodore A2065, polled), `genet.c` (the CM4's Ethernet under Emu68, polled; the chip and its PHY in `genet-core.c` and `genet.h`, shared with the PC test against a model of the chip, `tools/genet-model.h`), `ne2000.c` (an NE2000 PC Card in the A600/A1200's slot, polled; the slot, the CIS and the chips in `ne2000-core.c` and `ne2000.h`, shared with the PC test against a model, `tools/ne2000-model.h`), `plipbox.c` (a plipbox on the parallel port, polled; the line protocol in `plipbox-core.c` and `plipbox.h`, shared with the PC test against a model of the box, `tools/plipbox-model.h`), `fake.c` (the driver protocol's test driver, test images only) |
 | `telnet/` | telnet's core (DESIGN D20): the protocol with RFC 1143's options (`proto.c`), the BBS and Unix stream filter (`filter.c`), the key translation (`keys.c`), the CP437 tables (`cp437.c`); `telnet.h` is its interface; plain C with no system call, shared by `user/telnet.c` and the PC tests (`tools/host/telnet-test.sh`) |
 | `ssh/` | ssh's core (DESIGN D21 4): the transport with strict key exchange, the packets, the logins, the session channel, OpenSSH's key files, known_hosts, the config subset and the text cleaner; `ssh.h` is its interface; no system calls, shared by `user/ssh.c`, `user/ssh-keygen.c` and the PC tests |
-| `http/`, `sntp/` | the HTTP/1.1 client's core (DESIGN D22 7.4: zpkg, wget, the player) and the SNTP client's (D21 8.3); no system calls, no allocation |
-| `nfs/` | nfscd's core: the NFS v3 client (DESIGN D23, docs/d23-nfs.md) |
-| `wasabi/` | wasabid's core: the remote control daemon (DESIGN D24) |
-| `irc/`, `mail/` | irc's core (DESIGN D58) and mail's (D59: settings, MIME, IMAP, POP3 and SMTP), shared with zenith-irc and zenith-mail |
-| `fx/` | file transfer's cores (DESIGN D79): FTP, SFTP, the listings; for `ftp`, `sftp` and zenith-transfer |
-| `cal/` | the calendar's core (DESIGN D80): events edited, CalDAV, the sync; for `calsync` and zenith-calendar |
 | `netd/` | netd's core: sockets, SLIP and loopback, names, the configuration files, the limits (`netd.h` is its interface); plain C with no system call, so netd's main program and the PC tests use the same files. `main.c` is netd's main program on Zenix (`/sbin/netd`): the operating system layer and the message loop |
+| `http/` | HTTP/1.1's client core (DESIGN D21 step 7, D22): URLs, requests, the response parser, chunked bodies, redirects and resume (`http.c`, `http.h`); no system calls, shared by wget, zpkg, the browser's fetcher and the PC tests |
+| `sntp/` | the SNTP client's core (D21): the packets, the guard against a hostile reply, `/etc/sntp` (`sntp.c`, `sntpconf.c`) |
+| `irc/` | irc's core (DESIGN D58, D77), shared by `user/irc.c` and zenith-irc: the protocol, the windows and the text cleaner (`irc.c`), the paced send queue and the connection's states (`ircnet.c`) |
+| `mail/` | mail's core (DESIGN D59), shared by `user/mail.c` and zenith-mail: MIME, charsets, HTML made text and dates (`mime.c`), IMAP, POP3 and SMTP (`proto.c`), a message written (`compose.c`) |
+| `fx/` | the file-transfer cores (DESIGN D79), shared by `ftp`, `sftp` and zenith-transfer: FTP and FTPS (`ftp.c`), SFTP over ssh's channel (`sftp.c`), the listings (`list.c`) |
+| `cal/` | calsync's core (the calendar's sync): CalDAV and its XML (`dav.c`), iCalendar (`ical.c`), the sync's rules (`sync.c`) |
+| `nfs/` | the NFSv3 client's core (`nfscd` is its server process): ONC RPC (`rpc.c`), the calls (`proto.c`, `ops.c`, `write.c`), the handle table (`table.c`) |
+| `wasabi/` | wasabid's core (the remote-control daemon, off as shipped): the protocol and the key (`core.c`, `pure.c`), TLS 1.3's glue (`tlsio.c`), files, runs, the desktop, the screen and the machine's facts (`files.c`, `run.c`, `desk.c`, `screen.c`, `info.c`) |
 
 ## crypto/: the crypto library (DESIGN D21, docs/d21-crypto-ssh-https.md)
 

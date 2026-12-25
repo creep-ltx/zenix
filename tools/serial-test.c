@@ -23,12 +23,15 @@ int trows = 32;
 int tcols = 80;
 u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
-void con_switch(int n) { (void)n; }
+static int switched;
+void con_switch(int n) { (void)n; switched++; }
 void term_scroll_view(int d) { (void)d; }
 void proc_dump(int self) { (void)self; }
 void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
 void tty_input(u8 c) { (void)c; typed++; }
+static int forgot;
+void tty_forget(void) { forgot++; }
 static int woken;
 void ev_wake(slotmask *mask) { (void)mask; woken++; }     /* D16: the reader's slot mask */
 void ev_arm(slotmask *mask) { (void)mask; }
@@ -267,6 +270,61 @@ int main(void)
     serdev_close();
     net_pid = 0;
     me.pid = 0;
+
+    /* audit 2026-12-24 DRV-03: Paula's transmit interrupt empties the send ring by itself: no idle loop, no putc (a
+     * program that keeps the CPU no longer stops the sending) */
+    {
+        static u8 fr[3000];
+        for (unsigned i = 0; i < sizeof fr; i++) fr[i] = (u8)(i * 31 + 7);
+        drain_all();
+        fake_wire_period = 1;
+        EXPECT_TRUE(serdev_open() == 0, "DRV-03: /dev/ttyS0 opened for the transmit interrupt's test");
+        unsigned long s0 = fake_nsent;
+        long w = serdev_write(fr, sizeof fr, 1);
+        int irqs = 0;
+        while (serial_tx_pending() && irqs < 10000) { serial_tx_isr(); irqs++; }
+        fake_look();
+        int same = fake_nsent - s0 == sizeof fr;
+        for (unsigned i = 0; same && i < sizeof fr; i++) same = fake_sent[s0 + i] == fr[i];
+        EXPECT_TRUE(w == (long)sizeof fr && same && irqs >= 1400 && irqs <= 3000,
+                    "DRV-03: 3,000 bytes in the ring go out by transmit interrupts alone, in order (at most two a time)");
+        static u8 big[4095];
+        w = serdev_write(big, sizeof big, 1);
+        kwork_pending = 0;
+        u16 pl = serdev_poll();
+        irqs = 0;
+        while (!kwork_pending && irqs < 10000) { serial_tx_isr(); irqs++; }
+        EXPECT_TRUE(w > 3000 && !(pl & POLLOUT) && kwork_pending && (serdev_poll() & POLLOUT),
+                    "DRV-03: a full ring's POLLOUT comes back through the interrupt (netd's wake), without the idle loop");
+        drain_all();
+        serdev_close();
+        kwork_pending = 0;
+    }
+
+    /* DESIGN D131, audit CON-11: the port as a keyboard switched off: nothing typed, no test hook; the console's copy
+     * goes on, and /dev/ttyS0 gets what arrives; on again: typed as before */
+    {
+        unsigned long t0 = typed;
+        serial_input(0);
+        fake_rx = 'r'; serial_rx_isr(); fake_rx = 0x1d; serial_rx_isr(); fake_rx = '3'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(typed == t0 && !switched && forgot == 1, "D131: input off: received bytes are not typed, 0x1d 3 switches nothing");
+        drain_all();
+        unsigned long s0 = fake_nsent;
+        serial_putc('Q');
+        drain_all();
+        EXPECT_TRUE(fake_nsent == s0 + 1 && fake_sent[s0] == 'Q', "D131: ... the console's copy is still sent");
+        u8 b[4];
+        serdev_open();
+        fake_rx = 'x'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(serdev_take(b, sizeof b) == 1 && b[0] == 'x', "D131: ... a program with /dev/ttyS0 open receives as ever");
+        serdev_close();
+        serial_input(1);
+        fake_rx = 'r'; serial_rx_isr(); fake_rx = 0x1d; serial_rx_isr(); fake_rx = '3'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(typed == t0 + 1 && switched == 1 && forgot == 1, "D131: on again: typed, and the test hook works");
+    }
 
     /* the kernel log after its ring wrapped (audit 2026-10-26 F10): dmesg's reading (user/klogread.h) gives the
      * 8 KB held exactly once, in order; the old reading (from 0, adding what came) repeats the oldest chunk */

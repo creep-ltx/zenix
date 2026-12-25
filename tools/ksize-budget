@@ -156,7 +156,9 @@
 # 2026-12-19 (D111, a machine that stands still): proc 14,800 -> 16,100 (proc_dump: the process table, each one's wait,
 # user PC and kernel stack on the serial port and the kernel log; the 10-s kernel-code watchdog), serial 6,300 -> 6,400
 # (its 0x1d p command); kernel.bin about + 1,200, TOTAL 249,400 -> 250,700.
-start     4850   8200
+# 2026-12-25 (28 ordinary message ports, 16 before: more than about 13 desktop programs at once; the partner agreed to
+# about 1 KB): ipc bss 2,328 -> 3,280, budget 2,350 -> 3,300.
+start     4950   8200
 # 2026-11-23 (D60 stage 4): drv 3,606 -> 6,856 and bss + 85 (DRV_AUDIO and DRV_PARXFER with the plipbox's line,
 # net/drv/plipbox-line.c, 2.6 KB of it in the protection span, given back when protection is off), main + 104 and bss
 # + 576 (the boot tables' copies, kboot and khw), mem + 316 (the heap's back-link and merge checks, the kernel's blocks
@@ -245,42 +247,60 @@ start     4850   8200
 # 2026-12-24 (D126, docs/d126-entropy.md: the mouse credited by the pool, judged a window of movement at a time): random
 # 3,800 -> 4,450 (4,363) and bss 280 -> 410 (400: two axes of 16 steps and 17 counts), input 550 -> 600 (580: the
 # tick's sample); kernel.bin 253,980 -> 254,792, TOTAL 254,000 -> 254,850 (3,256 bytes left on the RAM floppy).
-main       6300   1700
-serial    6500   6510
-mem       4900    248
+# 2026-12-24 (DESIGN D129, docs/d129-process-memory.md: a program in several blocks, a process's regions in a table of
+# its own, 1,024 of them): proc 16,450 -> 18,200 (18,114: the split loader and its record's checks, the table's five
+# functions, the binary search in user_ok_wr), dbg 1,200 -> 1,250 (1,244: the crash's split line); mmu, syscall, gcon,
+# chips within their budgets; kernel.bin 254,792 -> 256,844, TOTAL 254,850 -> 256,900 (1,204 bytes left on the RAM
+# floppy). The process table is 104 bytes a slot smaller (64 slots: 6.7 KB less memory in use from the boot on).
+# 2026-12-24 (the audit's K-14, K-04, K-05, K-02): term 15,550 -> 15,750 and tty 6,000 -> 6,100 (a console's first use
+# refused when memory is full), mem 4,900 -> 6,150 (6,101: the reserve's check; heal, which rebuilds a block header a
+# program overwrote and names the program: about 1 KB with its texts), proc 18,200 -> 19,000 (18,948: the limits'
+# defaults and SYS_limit, a user's process count, proc_owning and proc_blame), ipc 5,000 -> 5,050 (the ports kept for
+# root), vfs within its budget; kernel.bin 256,876 -> 259,488, TOTAL 256,900 -> 259,550; the RAM floppy's RAM disk 627
+# -> 621 KB (Makefile), 4,704 bytes left.
+# 2026-12-24 (the audit's DRV-03, DRV-05, DRV-02): serial 6,500 -> 6,800 (6,652: the transmit interrupt), floppy 4,500
+# -> 5,000 (4,901: the sleeping waits, fd_exit), main 6,300 -> 6,900 (the level-1 handler; level 2's storm guard and its
+# two log lines), start 4,850 -> 4,950 (stage0, in the boot's span: an A2065 stopped at the hand-over); kernel.bin
+# 259,488 -> 260,888 (3,304 bytes left on the RAM floppy); TOTAL 262,000 until the audit's last fix is in.
+# 2026-12-24 (the audit's K-03, K-07): proc 19,000 -> 19,700 and bss 500 -> 504 (the kernel stacks' marks, their report
+# and the dump's figure; fd_exit's call), vfs 12,100 -> 12,300 and syscall 8,050 -> 8,150 (mount's and umount's path
+# buffers in a kernel block); kernel.bin 260,888 -> 261,500 (2,692 bytes left on the RAM floppy).
+main      7150   1720
+serial    6700   6510
+mem       6800    252
 ide       5050    560
 emmc      5350    640
-floppy    4500    160
+floppy    4950    160
 input      600     32
-audio      620     32
+audio      700     36
 a3000     2400    100
 blk        460     16
-rtc       2150      4
-proc     16450    500
-syscall   8050      0
-vfs      12100   1600
-tty       6000    100
+rtc       2400     12
+proc     19450    504
+syscall   8300      0
+vfs      12400   1600
+tty       6500    100
 gfx      10000   2450
-term     15550    460
+term     16000    460
 confont   3100     32
 kbd       4300    450
-ipc       5000   2350
+ipc       5150   3300
 svc       5600   1420
-seg       1400    420
+seg       1550    440
 event      800      0
 signal    2500      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
-zine      2050     16
+zine      2350     16
 gfpu        300      0
 cache     1800     32
 gcon      5450     17
 chips     7000     80
 card      4000     96
-dbg       1200     24
-dbgmod    3700     20
-mmu      25850    360
-embed    51600      0
-TOTAL   254850
+dbg       1300     24
+dbgmod    3750     20
+mmu      25950    360
+embed    52000      0
+TOTAL   264300
 ROOM       800

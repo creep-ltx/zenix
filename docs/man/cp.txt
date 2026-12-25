@@ -14,7 +14,9 @@ DESCRIPTION
 
 OPTIONS
     -r, -R  copy directories and their contents
-    -p      keep the permission bits and the modification time
+    -p      keep the permission bits and the modification time, and the
+            owner when root copies; the set-user-id and set-group-id
+            bits are kept only when the owner is
     -f      accepted (no effect)
     -v      print "'source' -> 'destination'" for each file
 
@@ -27,7 +29,10 @@ EXIT STATUS
     0, 1 on any failure, 2 usage error or an unknown option.
 
 NOTES
-    Symbolic links are followed (the file they point to is copied).
+    Without -r a symbolic link is followed (the file it points to is
+    copied). With -r a link, named or found in the tree, is copied as a
+    link and never followed; what is neither a file, a directory nor a
+    link is left out and said. A directory is not copied into itself.
     A destination that is the source itself (the same name, another path
     to it, a hard link, a symbolic link to it, on any mount) is refused
     before anything is opened for writing: "cp: 'A' and 'B' are the same

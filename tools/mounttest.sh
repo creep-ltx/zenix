@@ -45,7 +45,7 @@ has "umount ends it for good (only the root's fsd left)" '^(.*# )?fsd-left=1$'
 has "... and its name is gone" 'svctest call fs\.ide0p1 1: -1 in [0-9]+ ms$'
 has "a failed mount says why" '^mount: cannot mount ide0p2: its filesystem server did not start \(see dmesg\)$'
 has "... and leaves no service (the name is free again)" 'svctest port fs\.ide0p2: [0-9]+$'
-has "ordinary ports used up" 'svctest ports: 16 made, then -2$'
+has "ordinary ports used up" 'svctest ports: 28 made, then -2$'
 [ "$(tr -d '\r' < $L | grep -acE '^(.*# )?kept-across$')" -ge 3 ] && check "... root's mount still works meanwhile; umount then mount at once with all twelve slots in use works" ok || check "... root's mount still works meanwhile; umount then mount at once with all twelve slots in use works" bad
 has "a thirteenth service is refused" 'svctest reg d10: -16$'
 has "... and mount says so" '^mount: too many filesystems mounted$'

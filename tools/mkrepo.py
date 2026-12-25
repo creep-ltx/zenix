@@ -425,6 +425,8 @@ def masked_kernel(img):
         i = img.find(b"ZVER", i + 1)
     if i < 0:
         die("the kernel has no ZVER record")
+    if img[-8:-4] == b"ZSUM":           # (mkzexe.py --delta: the file's sum, the version's bytes in it)
+        img = img[:-8]
     return img[:i + 4] + bytes(20) + img[i + 24:]
 
 

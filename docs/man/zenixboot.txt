@@ -39,8 +39,10 @@ DESCRIPTION
     are collected, magenta when AmigaOS is off: the boot colours of the
     floppy (docs/pi-first-boot.md). On an error the AmigaOS screen comes
     back with the message. Every message is also sent to the serial port
-    (9600 baud, through exec's RawPutChar), so a boot can be followed with
-    a cable.
+    (115200 baud, as bootmenu(8)'s menu before and Zenix's console after
+    it, through exec's RawPutChar), so a boot can be followed with a
+    cable. Back in AmigaOS (CHECK, an error) the port has its usual 9600
+    baud again.
 
     Besides what the boot block switches off (interrupts, DMA, the CIA
     interrupts), zenixboot also stops every floppy motor, shows no screen
@@ -168,7 +170,10 @@ SIGNATURES
     and starts the installed kernel. After that there is no previous
     version until the next update.
 
-    The start rule: Zenix/zenix; if it is missing or not a kernel, a
+    The start rule: Zenix/zenix; if it is missing, not a kernel or
+    damaged (a kernel file ends with a sum of its bytes, checked before
+    anything is started; one built before 2026-12-24 has none and is
+    taken as it is), a
     zenix.new with the state's SHA-256, then zenix.old; the one used is
     named on the screen and the serial port. The state file Zenix/state
     (text: version, the kernel's SHA-256, the verified signature's digest,
@@ -183,7 +188,15 @@ ARGUMENTS
     KERNEL      the kernel image to start; default Zenix/zenix (the start
                 rule above), else "zenix" in the directory zenixboot
                 itself is in (PROGDIR:). With KERNEL nothing about updates
-                is done
+                is done here. WARNING, a kernel you built yourself on an
+                installed system: Zenix's zup compares the kernel's
+                version number with the installed base's. When the base
+                is newer and the version before it is still kept, zup
+                says "the installed base is newer than the kernel" and
+                puts the root's previous version back. A build without
+                ZVNUM has the old number in kernel/version.h, so build
+                a test kernel with make ZVNUM=N, N the installed base's
+                number (zup -l shows it)
     RAM=FILE    also load FILE as the RAM disk (an ext2 image such as
                 build/root-ram.img); Zenix then uses it as its root
     CHECK       do everything up to switching AmigaOS off (load, check,

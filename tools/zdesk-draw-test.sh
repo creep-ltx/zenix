@@ -112,6 +112,8 @@ sleep 60
 send echo stat seq >> /tmp/c\r
 sleep 2
 shot term
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -125,6 +127,8 @@ sleep 3
 send echo info W >> /tmp/c\r
 sleep 2
 shot workbench
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -138,6 +142,8 @@ sleep 3
 send echo info ABCDEFGHIJKLMNO >> /tmp/c\r
 sleep 2
 shot platinum
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r

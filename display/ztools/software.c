@@ -698,7 +698,7 @@ int main(int argc, char **argv)
     info(ZTI_INFO, 0, "Reading the packages...");
     zt_step(0);
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(first || busy() ? 20 : -1) > 0)    /* (asleep until an event while no job runs) */
         idle();
     if (busy()) zrun_stop(&job);
     zx_setting_set("view", view == V_AVAIL ? "available" : view == V_UPD ? "updates" : "installed");

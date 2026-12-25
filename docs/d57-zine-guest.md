@@ -634,10 +634,11 @@ are given.
   keyboard's reset and a panic write 0 first. A guest could rewrite its ExecBase after `GUEST_ON` into one the ROM
   would believe at a reset (ColdCapture run in supervisor mode): so no guest's long is ever left at address 4 when a
   reset can come from the kernel (review A 2). Without an MMU any process can write address 4 anyway (D8). Nobody else reads address 4 in Zenix (*read*: kernel and servers; the boot loaders read it under AmigaOS only,
-  before Zenix). With memory protection on, `GUEST_ON` grants page 0 read only in the guest's tree (`mmu_grant(p, 0,
-  4096, G_RO)`); a guest's write there faults as any stray write. Page 0 is outside the memory pools (`mem_init`'s
-  first excluded range is 0-0x2000) and holds nothing of the kernel's: the vectors are at the kernel's VBR. A take-over
-  session writes its own ExecBase there; the next switch to a guest writes the guest's again.
+  before Zenix). With memory protection on, the guest's tree shows a page of
+  its own at address 0, read only (since the audit of 2026-12-24, ZINE-03: a kernel page, `struct proc`'s `g0`, zeros but
+  the long at 4; before, the machine's page 0): the real address 4 stays 0, so a keyboard that resets without a warning
+  never finds a guest's pointer. A guest's write there faults as any stray write. A take-over session writes its own
+  ExecBase at the real address 4; without protection the next switch to a guest writes the guest's again.
 - **K2, faults to the guest**: in `exc_c`, before the kill: a guest whose fault is vector 4 (illegal), 8
   (privilege), 10 (line A) or 11 (line F), in a frame of format 0 or 2, and that catches SIGILL without having it
   blocked, gets a signal frame built by a small function of its own (not `sig_deliver`, which delivers the lowest

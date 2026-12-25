@@ -119,12 +119,18 @@ static void test_hunk_rd(void)
             rd_reads = 0, rd_fail_at = k;
             struct halloc h3 = { 0, -1, 0, {0}, 0x00200000 };
             struct zh_ops o3 = { h_alloc, h_free, &h3 };
-            if (zh_check_rd(F, 48, FL, &rd, "prog", &b, msg, sizeof msg) == 0) {
+            int c = zh_check_rd(F, 48, FL, &rd, "prog", &b, msg, sizeof msg), chit = rd_reads > k, l = -1, lhit = 0;
+            if (c == 0) {
                 rd_reads = 0;
-                if (zh_load_rd(F, 48, FL, &rd, &b, &o3, s2, &l2) == 0)
+                l = zh_load_rd(F, 48, FL, &rd, &b, &o3, s2, &l2);
+                lhit = rd_reads > k;
+                if (l == 0)
                     free_all(s2, 3, &h3);
             }
             CHECK(h3.live == 0, "hunk rd: a failed read at %d frees everything", k);
+            /* audit 2026-12-24 ZINE-06: a read that failed is an error, never the file's end (a program whose last
+             * relocations were skipped was called loaded) */
+            CHECK(!(chit && c == 0) && !(lhit && l == 0), "hunk rd: the failed read %d is an error, not a loaded program", k);
         }
         rd_fail_at = -1;
     }

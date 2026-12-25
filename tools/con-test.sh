@@ -41,5 +41,23 @@ d1=$(echo "$uf" | cut -d: -f2) d0=$(echo "$uf" | cut -d: -f3)
 if [ -n "$d1" ] && [ "$d1" -ge 9 ] && [ "$d1" -le 15 ] && [ "${d0:-9}" -ge -1 ] && [ "${d0:-9}" -le 1 ]; then
     echo "PASS the Unicode font loaded at the first character above U+00FF (${d1} KB then, ${d0} before)"
 else echo "FAIL the Unicode font on demand: $uf"; pass=0; fi
+# DESIGN D131, audit CON-11: the serial port switched off as a keyboard, by /etc/console at the start (what was sent
+# before init read it is dropped too: the autologin's shell never sees it), by conmirror input off|on later. The
+# serial line cannot switch it on again, so /etc/profile does, after a while
+rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
+{ debugfs -R "cat /etc/console" $BD/zenix.hdf 2>/dev/null; echo "serial-input off"; } > $OUT/console-conf
+printf 'sleep 20\necho in-pro""file\nsleep 60\nconmirror input on\necho input-""on\n' > $OUT/profile    # (long sleeps: fast mode)
+for f in console-conf:console profile:profile; do
+    debugfs -w -R "rm /etc/${f#*:}" $BD/zenix.hdf >/dev/null 2>&1
+    debugfs -w -R "write $OUT/${f%:*} /etc/${f#*:}" $BD/zenix.hdf >/dev/null 2>&1
+    debugfs -w -R "sif /etc/${f#*:} uid 0" $BD/zenix.hdf >/dev/null 2>&1
+    debugfs -w -R "sif /etc/${f#*:} gid 0" $BD/zenix.hdf >/dev/null 2>&1
+done
+ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 300 tools/tests/serialin-test.txt > $OUT/serialin.log 2>&1
+S=$OUT/serialin.log
+if grep -aqx 'typed-1' $S && grep -aqx 'typed-2' $S && grep -aqx 'usage-2' $S; then echo "PASS the serial port as a keyboard: on again it types"; else echo "FAIL serial input on: $(tail -3 $S)"; pass=0; fi
+# (ghost0, sent before init read the setting, may be echoed on the console; it must never reach the shell)
+if tr -d '\r' < $S | grep -aq '^ghost0$\|ghost[1-4]'; then echo "FAIL serial input off: something was typed: $(grep -a ghost $S | head -2)"; pass=0; else echo "PASS serial input off: nothing sent before init, at the login or after conmirror input off was typed, 0x1d 2 switched no console"; fi
+grep -aq '^FAIL' $S && { grep -a '^FAIL' $S; pass=0; }
 grep -aq 'con-test-done' $L || { echo "FAIL the script did not reach its end"; pass=0; }
 exit $((1 - pass))

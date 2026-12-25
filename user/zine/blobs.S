@@ -442,6 +442,26 @@ zb_mmu_save:
     rts
 9:  move.l  %a3,%sp                 /* the instruction does not exist here: its frame dropped */
     jmp     (%a4)
+/* zb_mmu030_off(): a program's 68030 translation off: 0 to TC, TT0 and TT1, the ATC flushed. A part without these
+ * instructions traps: the vectors for it stand in page 0 with VBR 0 (the program's low memory: Zenix's comes back over
+ * it right after, and the kernel's resume sets Zenix's VBR). Interrupts are masked. */
+    .globl  zb_mmu030_off
+zb_mmu030_off:
+    lea     1f(%pc),%a0
+    move.l  %a0,0x10
+    move.l  %a0,0x2C
+    move.l  %a0,0xE0
+    moveq   #0,%d0
+    movec   %d0,%vbr
+    move.l  %sp,%a1
+    move.l  %d0,-(%sp)
+    move.l  %sp,%a0
+    .long   0xF0104000              /* pmove (a0),tc */
+    .long   0xF0100800              /* pmove (a0),tt0 */
+    .long   0xF0100C00              /* pmove (a0),tt1 */
+    .long   0xF0002400              /* pflusha */
+1:  move.l  %a1,%sp
+    rts
 /* zb_mmu_back(m): what zb_mmu_save read, written back (the data cache pushed before the mapping changes, the
  * translation cache flushed after) */
 zb_mmu_back:

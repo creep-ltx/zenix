@@ -1,0 +1,5 @@
+wait serchk: port 90
+burst stop\rboot 1\r
+waitecho serchk: port free 120
+sleep 1
+stop

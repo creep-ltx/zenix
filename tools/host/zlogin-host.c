@@ -27,6 +27,10 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
     bar_fn = fn;
     bar_n = nbtn;
 }
+void zweb_info_off(void (*fn)(struct zt_w *))
+{
+    if (fn && bar_fn == fn) { printf("bar off\n"); bar_fn = 0; }
+}
 void host_answer(int n)                 /* the step "answer N": button N of the bar pressed */
 {
     if (!bar_fn || n < 0 || n >= bar_n) { printf("no question\n"); return; }

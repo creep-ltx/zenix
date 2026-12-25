@@ -126,7 +126,7 @@ static void tost(const struct ustat *s, struct wsb_stat *st)
 {
     st->mode = s->mode;
     st->size = s->size;
-    st->mtime = s->mtime;
+    st->mtime = zlocal(s->mtime);       /* (told as an AmigaDOS datestamp only, which is local time: D128) */
     st->uid = s->uid;
 }
 int wsb_os_fstat(int fd, struct wsb_stat *st)

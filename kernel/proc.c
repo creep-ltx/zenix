@@ -158,7 +158,7 @@ void prio_recalc(struct proc *p)
 }
 
 /* the base priority (nice) of p; its effective level follows, keeping a boost it has while serving */
-int proc_renice(struct proc *p, int nice)
+KCOLD int proc_renice(struct proc *p, int nice)
 {
     if (nice < NICE_MIN)
         nice = NICE_MIN;
@@ -230,6 +230,41 @@ static int slice;
 #define KSP_SLACK   64u                 /* what switch_to and its caller still push below the C frame that checks */
 static const u32 guard_pat[GUARD_WORDS] = { STACK_GUARD0, 0xA5ACABB4u, 0x4B53545Au, 0xB4ABACA5u };   /* "ZSTK" ... */
 
+/* ---- how deep a kernel stack was used (audit 2026-12-24 K-07) ----
+ * The deepest chain of kernel calls was "about 2.1 KB" in the documents and about 2.9 KB by the audit's sum, and
+ * nothing measured it. A mark every KS_STEP bytes in the lower 3 KB of each kernel stack, written when it is made (47
+ * words); the lowest one overwritten says how deep the process went, to a step. Read when the stack is freed and in
+ * the process dump (0x1d p on the serial port); over three quarters is said in the kernel log, which fails any test
+ * (tools/serial-tap.py), long before the guard word at the bottom is reached. */
+#define KS_MARK 0x4B534D4Bu             /* "KSMK" */
+#define KS_STEP 64u
+#define KS_TOP  1024u                   /* the top 1 KB has no marks: every system call uses some of it */
+static u32 ks_peak;                     /* the deepest seen since the boot (the process dump says it) */
+
+static void ks_marks(u32 bottom)
+{
+    for (u32 a = bottom + KS_STEP; a < bottom + KSTACK - KS_TOP; a += KS_STEP)
+        *(u32 *)a = KS_MARK;
+}
+
+static u32 ks_used(const struct proc *p)        /* bytes, to a step; KS_TOP: no more than that */
+{
+    for (u32 a = p->kstk + KS_STEP; a < p->kstk + KSTACK - KS_TOP; a += KS_STEP)
+        if (*(const u32 *)a != KS_MARK)
+            return p->ktop - a;
+    return KS_TOP;
+}
+
+__attribute__((noinline, cold, optimize("Os"))) static void ks_report(const struct proc *p)      /* its stack is about to be freed */
+{
+    u32 n = ks_used(p);
+    if (n > ks_peak) {
+        ks_peak = n;
+        if (n > KSTACK * 3 / 4)
+            kprintf("kernel stack: pid %d (%s) used about %u of %u bytes: over three quarters\n", p->pid, p->name, n, KSTACK);
+    }
+}
+
 static void guard_set(u32 bottom)
 {
     u32 *g = (u32 *)bottom;
@@ -247,7 +282,7 @@ int stack_bad(const struct proc *p, u32 ksp, u32 usp)
 {
     if (!guard_ok(p->kstk) || ksp < p->kstk + GUARD_BYTES || ksp > p->ktop)
         return STK_KERNEL;
-    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->base + p->span) &&
+    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->stop) &&
                                             !guest_stack(p, usp))))
         return STK_USER;
     return 0;
@@ -284,6 +319,48 @@ KINIT void proc_alloc(const struct bootinfo *bi)
     nproc = (int)want;
     memset(procs, 0, want * sizeof *procs);
     kprintf("proc: %d process slots, %u bytes\n", nproc, want * (u32)sizeof *procs);
+    /* K-04, K-05: the limits' defaults (SYS_limit changes them; init reads /etc/limits): 1/64 of the memory, 48 to 256
+     * KB, kept for root; a user's processes at most three quarters of the slots */
+    mem_totals(&chip, &fast);
+    u32 k = (chip + fast) / 64;
+    mem_keep = (k < (48u << 10) ? 48u << 10 : k > (256u << 10) ? 256u << 10 : k) & ~1023u;
+    lim_uprocs = (u16)(want * 3 / 4);
+}
+
+u16 lim_uprocs;
+static u32 lim_told;                    /* the tick of the last "limit reached" line (at most one a minute) */
+
+/* a limit refused a user's request: said in the kernel log, not at every try */
+__attribute__((cold, optimize("Os"))) static void lim_say(const struct proc *p, const char *what)
+{
+    if (lim_told && ticks - lim_told < 6000)
+        return;
+    lim_told = ticks | 1;
+    kprintf("limit: uid %u (pid %d, %s): %s\n", p->ruid, p->pid, p->name, what);
+}
+
+__attribute__((cold, optimize("Os"))) long lim_call(u32 which, u32 v)
+{
+#ifdef DIAG_IRQSTORM                    /* a test build (main.c, tools/kern-test.sh storm): level 2 held (1), let go (0) */
+    extern volatile u8 diag_storm;
+    if (which == 0x570000) {
+        diag_storm = (u8)v;
+        return 0;
+    }
+#endif
+    if (which > LIM_UPROCS)
+        return -EINVAL;
+    if (v != LIM_ASK) {
+        if (current->uid != 0)
+            return -EPERM;
+        if (which == LIM_RESERVE ? v > 65536 : v < 1 || v > (u32)nproc)
+            return -EINVAL;
+        if (which == LIM_RESERVE)
+            mem_keep = v << 10;
+        else
+            lim_uprocs = (u16)v;
+    }
+    return which == LIM_RESERVE ? (long)(mem_keep >> 10) : lim_uprocs;
 }
 
 KINIT void proc_init(void)         /* the boot: once, size first (proc_alloc) */
@@ -305,17 +382,104 @@ KINIT void proc_init(void)         /* the boot: once, size first (proc_alloc) */
 /* User pointers (D13, docs/d13-shared-code.md section 5). What a process may hand the kernel to write into: its own
  * block and its memalloc regions. To read from: those and its code (a ZEX2 program's string literals live in the
  * shared part; nothing may ever write there: every process running the program runs that code). */
+/* D129: p's other blocks (its regions; a split program's code and stack) are a table sorted by address. The entry
+ * whose block holds a, -1 if none; an address just past a block's end counts as that block's (a pointer to the end
+ * with a length of 0 was always accepted; no two blocks touch: a header lies between) */
+int reg_below(const struct proc *p, u32 a)      /* the last entry starting at or below a, -1 if none */
+{
+    int lo = 0, hi = p->nreg;
+    while (lo < hi) {
+        int m = (lo + hi) >> 1;
+        if (p->reg[m].base <= a)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    return lo - 1;
+}
+
+__attribute__((noinline)) int reg_at(const struct proc *p, u32 a)        /* (one copy: every pointer check would inline it) */
+{
+    int i = reg_below(p, a);
+    return i >= 0 && a - p->reg[i].base <= p->reg[i].size ? i : -1;
+}
+
+/* the entry of the region SYS_memalloc gave at base (never the program's code or stack block), or -1 */
+__attribute__((optimize("Os"))) int reg_user(const struct proc *p, u32 base)
+{
+    int i = base && base != p->xcode && base != p->sblk ? reg_at(p, base) : -1;
+    return i >= 0 && p->reg[i].base == base ? i : -1;
+}
+
+/* room for one more entry (asked before the block is made, so reg_add cannot fail): the table doubled when full, a
+ * kernel block p owns */
+__attribute__((cold, optimize("Os"))) int reg_room(struct proc *p)
+{
+    if (p->nreg < p->creg)
+        return 0;
+    u32 n = p->creg ? p->creg * 2u : REG_FIRST;
+    struct preg *t = p->nreg < NREG_MAX ? mem_alloc(n * sizeof *t, p->uid ? MEM_KEEP : 0, (u32)p->pid) : 0;
+    if (!t)
+        return -ENOMEM;
+    memcpy(t, p->reg, p->nreg * sizeof *t);
+    struct preg *old = p->reg;
+    p->reg = t;
+    p->creg = (u16)n;
+    mem_free(old);
+    return 0;
+}
+
+__attribute__((optimize("Os"))) void reg_add(struct proc *p, u32 base, u32 size)
+{
+    int i = p->nreg++;
+    for (; i > 0 && p->reg[i - 1].base > base; i--)
+        p->reg[i] = p->reg[i - 1];
+    p->reg[i] = (struct preg){ base, size };
+}
+
+__attribute__((optimize("Os"))) void reg_del(struct proc *p, int i)
+{
+    for (p->nreg--; i < p->nreg; i++)
+        p->reg[i] = p->reg[i + 1];
+}
+
+/* mem.c's heal (audit 2026-12-24 K-02): the live process whose own block - its data block, a region, its code or
+ * stack block - starts at data */
+__attribute__((cold, optimize("Os"))) struct proc *proc_owning(u32 data)
+{
+    for (int i = 1; i < nproc; i++) {
+        struct proc *p = &procs[i];
+        if (p->state == P_FREE)         /* (one that ends is a zombie while its memory is freed: found too) */
+            continue;
+        int j = reg_below(p, data);
+        if ((p->span && p->base == data) || (j >= 0 && p->reg[j].base == data))
+            return p;
+    }
+    return 0;
+}
+
+/* ... and the process that damaged a block header, said and ended as for a fault (139); one that is ending anyway
+ * is only named. Not pid 1 (the system cannot go on without init: the caller stops it) */
+__attribute__((cold, optimize("Os"))) int proc_blame(struct proc *p, const char *what)
+{
+    if (!p || p->pid <= 1)
+        return 0;
+    kprintf("\n[kernel] pid %d (%s) %s: killed\n", p->pid, p->name, what);
+    if (!p->exiting && p->state != P_ZOMBIE) {
+        proc_kill(p);
+        p->killed = 2;
+    }
+    return 1;
+}
+
 int user_ok_wr(const struct proc *p, u32 ptr, u32 len)
 {
     if (ptr + len < ptr)
         return 0;
     if (ptr >= p->base && ptr + len <= p->base + p->span)
         return 1;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && ptr >= p->reg[i].base &&
-            ptr + len <= p->reg[i].base + p->reg[i].size)
-            return 1;
-    return 0;
+    int i = reg_at(p, ptr);
+    return i >= 0 && ptr + len <= p->reg[i].base + p->reg[i].size;
 }
 
 int user_ok_rd(const struct proc *p, u32 ptr, u32 len)
@@ -342,9 +506,9 @@ u32 user_rd_extent(const struct proc *p, u32 ptr)
 {
     if (ptr >= p->base && ptr < p->base + p->span)
         return p->base + p->span - ptr;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && ptr >= p->reg[i].base && ptr < p->reg[i].base + p->reg[i].size)
-            return p->reg[i].base + p->reg[i].size - ptr;
+    int i = reg_at(p, ptr);
+    if (i >= 0 && ptr < p->reg[i].base + p->reg[i].size)
+        return p->reg[i].base + p->reg[i].size - ptr;
     if (p->csize && ptr >= p->code && ptr < p->code + p->csize)
         return p->code + p->csize - ptr;
     return 0;
@@ -403,28 +567,55 @@ static int fill_mem(const void *ctx, u8 *base, const struct zexe *h)
     zexe_relocate(base, rel, h->nreloc);
     return 0;
 }
-/* ... or straight from the file system: no buffer holding the whole file, so a spawn needs only the process's own
- * memory (plus the relocation table on the kernel heap: a few KB for most programs, never more than half the image) */
+/* D129 (docs/d129-process-memory.md 4): a program with a split record, its code part (the image's first ts bytes)
+ * into the block CODE, the rest of the image into DATA. Every relocation must name a whole even word inside one of the
+ * two parts; all are checked before the first is applied. The first sp->nrel_code point into the code part. */
+struct img { u8 *code; u32 dbias, ts; };        /* where an image's bytes are: offset OFF below ts at code + OFF, from
+                                                 * ts on at dbias + OFF (dbias: the data block's address less ts
+                                                 * rounded down to 16, so every address keeps its alignment) */
+static inline u32 *img_at(const struct img *m, u32 off)
+{
+    return (u32 *)(off < m->ts ? (u32)m->code + off : m->dbias + off);
+}
+static inline int img_ok(const struct img *m, u32 off, u32 image_size)   /* a whole even word of one part */
+{
+    return off <= image_size - 4 && !(off & 1) && (off >= m->ts || off + 4 <= m->ts);
+}
+/* The relocations are read RELBUF bytes at a time, each piece checked before it is applied (a bad one fails the spawn:
+ * the blocks, written only inside, are freed): never the whole table in one piece of kernel memory (audit 2026-12-24:
+ * zenith-web's is 132 KB, and on an 8 MB machine that piece, wanted for a moment with the program's own blocks taken
+ * already, was not there: "out of memory"). ts 0: the whole image in one block. */
+#define RELBUF 8192u
+static int fill_split(const struct exec_src *x, const struct img *m, const struct zexe *h, u32 nrel_code)
+{
+    u32 ts = m->ts, n = h->nreloc, k;
+    if ((ts && fs_exec_read(x, 0, m->code, ts)) ||
+        (h->image_size > ts && fs_exec_read(x, ts, img_at(m, ts), h->image_size - ts)))
+        return -EIO;
+    memset((void *)(m->dbias + (ts & ~15u)), 0, ts & 15);      /* (the bytes before the data part in its block) */
+    for (u32 i = 0; i < sizeof *h / 4; i++)     /* the file changed since its header was read: never run a mix */
+        if (*img_at(m, i * 4) != ((const u32 *)h)[i])
+            return -EIO;
+    u32 *rel = kmalloc(n < RELBUF / 4 ? n * 4 + 4 : RELBUF);
+    int r = rel ? 0 : -ENOMEM;
+    for (u32 i = 0; !r && i < n; i += k) {
+        k = n - i < RELBUF / 4 ? n - i : RELBUF / 4;
+        if (fs_exec_read(x, h->reloc_off + i * 4, rel, k * 4))
+            r = -EIO;
+        for (u32 j = 0; !r && j < k; j++)
+            if (!img_ok(m, rel[j], h->image_size))
+                r = -ENOEXEC;
+        for (u32 j = 0; !r && j < k; j++)
+            *img_at(m, rel[j]) += i + j < nrel_code ? (u32)m->code : m->dbias;
+    }
+    kfree(rel);
+    return r;
+}
+/* a file loaded in one block (proc_load's mark of a program from a file) */
 static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
 {
-    const struct exec_src *x = ctx;
-    if (fs_exec_read(x, 0, base, h->image_size))
-        return -EIO;
-    u32 rsz = h->nreloc * 4;                    /* nreloc was checked against the file size: no wrap */
-    u32 *rel = kmalloc(rsz ? rsz : 4);
-    if (!rel)
-        return -ENOMEM;
-    if (rsz && fs_exec_read(x, h->reloc_off, rel, rsz)) {
-        kfree(rel);
-        return -EIO;
-    }
-    if (!zexe_relocs_ok(rel, h)) {
-        kfree(rel);
-        return -ENOEXEC;
-    }
-    zexe_relocate(base, rel, h->nreloc);
-    kfree(rel);
-    return 0;
+    struct img m = { 0, (u32)base, 0 };
+    return fill_split(ctx, &m, h, 0);
 }
 
 /* The ZEXE header comes from a file: every field is checked, with arithmetic that cannot wrap, before anything is
@@ -440,7 +631,7 @@ const char *zexe_bad(const struct zexe *h, u32 fsize)
     if (h->nreloc && h->image_size < 4)
         return "relocations in an empty image";
     if (h->nreloc > h->image_size / 2)  /* each names its own even word: more is no linker's (the table's kernel-heap
-                                         * block is never bigger than the image) */
+                                         * block is at most twice the image) */
         return "too many relocations";
     if (h->mem_size < h->image_size || h->mem_size > ZEXE_MEM_MAX)
         return "memory size impossible";
@@ -485,7 +676,7 @@ static const char *zexl_bad(const struct zexl *h, u32 fsize)
         return bad;
     u32 at = h->reloc_off + h->nreloc * 4;              /* inside the file (zexe_bad): no wrap */
     if (h->nimp > (fsize - at) / 8 || h->nimp > h->image_size / 4)   /* (each a distinct long word: the kernel heap's
-                                                                   * table is never more than the image) */
+                                                                   * table is at most twice the image) */
         return "bad imports";
     if (h->lib[0] != '/' || h->lib[23])
         return "no library path";     /* (any path: the library runs in the program's own process, as its code) */
@@ -515,7 +706,7 @@ static __attribute__((noinline)) int lib_open(const struct zexl *ph, const struc
 }
 /* the program's imports bound: each one checked (a whole even word of the image; a slot the library has) before it
  * is applied; where it points is the program's own business (written only into its own image) */
-static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, const struct zlb1 *lh, u32 code,
+static int lib_bind(const struct exec_src *x, const struct img *m, const struct zexl *h, const struct zlb1 *lh, u32 code,
                     u32 ldata, const char *path)
 {
     u32 n = h->nimp, *t = kmalloc(n ? n * 8 : 4), ts = lh->text_size;
@@ -536,9 +727,9 @@ static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, co
             goto out;
         }
         u32 e = ex[s];                  /* (where it points is the program's own business: written only into its image) */
-        if (at > h->image_size - 4 || (at & 1))
+        if (!img_ok(m, at, h->image_size))
             goto out;
-        *(u32 *)(base + at) = (e < ts ? code + e : ldata + e - ts) + (u32)(s32)(short)t[2 * i + 1];
+        *img_at(m, at) = (e < ts ? code + e : ldata + e - ts) + (u32)(s32)(short)t[2 * i + 1];
     }
     r = 0;
 out:
@@ -573,7 +764,7 @@ static int fill_v2(struct exec_src *x, u8 *data, const struct zex2 *h, u32 pid, 
     u32 ts = h->text_size, nrel = h->nrel_code + h->nrel_data, rsz = nrel * 4;     /* checked: no wrap */
     u8 *own = 0;
     if (!*segp) {
-        if (!(own = mem_alloc(ts, MEM_USER, pid)))
+        if (!(own = mem_alloc(ts, MEM_USER | MEM_ZTAIL, pid)))      /* (K2-01: the last page's rest) */
             return -ENOMEM;
         if (fs_exec_read(x, 0, own, ts))
             return -EIO;
@@ -622,7 +813,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         return -ENOEXEC;
     }
     u32 img = v2 ? hu->v2.data_size : h->image_size, memsz = v2 ? hu->v2.mem_size : h->mem_size;
-    struct exec_src *x = v2 || zl ? (struct exec_src *)fillctx : 0;
+    struct exec_src *x = fill == fill_fs ? (struct exec_src *)fillctx : 0;
     struct libld *L = 0;
     u32 lmem = 0;                       /* D72: the library's data part, after the program's image and bss */
     struct dbg *dd = 0;
@@ -658,25 +849,59 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         strsz += n + 1;
     }
     u32 argsz = (strsz + (u32)(argc + 1) * 4 + 8 + 15) & ~15u;
-    int pid = next_pid++;
     u32 stk = v2 ? hu->v2.stack_size : h->stack_size;
     u32 stack = stk ? stk : USTACK_DEFAULT;
     u32 pmem = (memsz + 15) & ~15u;
-    u32 span = pmem + lmem + ((stack + 15) & ~15u) + argsz;
-    u8 *base = mem_alloc(span, MEM_USER, (u32)pid);    /* D41: whole pages while protection is on (D60: services too) */
+    u32 stsz = ((stack + 15) & ~15u) + argsz;           /* the stack and the arguments */
+    /* D129: a big program's stack is a block of its own, and its code too when the file says where the code ends (a
+     * split record after its tables); a small one is one block as ever */
+    int big = pmem + lmem + stsz >= SPLIT_MIN;
+    struct zspl spl = { 0, 0, 0, 0 };
+    if (big && x && !v2) {
+        u32 at = h->reloc_off + h->nreloc * 4 + (zl ? hu->l.nimp * 8 : 0);     /* (inside the file: checked) */
+        if (fsize - at >= sizeof spl && !fs_exec_read(x, at, &spl, sizeof spl) && spl.magic == ZSPL_MAGIC) {
+            if ((spl.text_size & 1) || spl.text_size < (zl ? sizeof hu->l : sizeof *h) || spl.text_size > h->image_size ||
+                spl.nrel_code > h->nreloc || spl.zero) {
+                kprintf("exec: %s refused: %s\n", path, "bad split record");
+                if (zl) {
+                    fs_exec_close(&L->x);
+                    kfree(L);
+                }
+                seg_put(seg);
+                return -ENOEXEC;
+            }
+        } else
+            spl.text_size = 0;
+    }
+    u32 ts = spl.text_size, tsa = ts & ~15u;            /* (the data block starts at link address tsa) */
+    int pid = next_pid++;
+    u32 span = pmem - tsa + lmem + (big ? 0 : stsz);
+    if (!span)
+        span = 16;                      /* (a split program without data: the record still names a block) */
+    u32 mf = MEM_USER | MEM_ZTAIL | (parent && parent->uid ? MEM_KEEP : 0);    /* K-05: a user's program leaves
+                                                 * root's reserve; K2-01: each block's last page cleared past its bytes */
+    u8 *base = mem_alloc(span, mf, (u32)pid);           /* D41: whole pages while protection is on (D60: services too) */
+    u8 *xc = ts ? mem_alloc(ts, mf, (u32)pid) : 0;
+    u8 *sb = big ? mem_alloc(stsz, mf, (u32)pid) : 0;
+    struct preg *rt = mem_alloc(REG_FIRST * sizeof *rt, 0, (u32)pid);
     u32 *ks = mem_alloc(KSTACK, 0, (u32)pid);
     u32 envlen = parent ? parent->envlen : 0;
     char *env = envlen ? mem_alloc(envlen, 0, (u32)pid) : 0;      /* the parent cannot change it while it spawns */
     int fr = -ENOMEM;
-    if (base && ks && (!envlen || env)) {
+    struct img m = { xc, (u32)base - tsa, ts };
+    if (base && ks && rt && (!ts || xc) && (!big || sb) && (!envlen || env)) {
         /* Reading the image can block (messages to the filesystem server), and another process may spawn meanwhile:
          * so the process slot is chosen only afterwards, and nothing below blocks. */
-        fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) : fill(fillctx, base, h);
-        if (!fr)
-            memset(base + img, 0, span - img);
-        if (!fr && zl && !(fr = fill_v2(&L->x, base + pmem, (const struct zex2 *)&L->h, (u32)pid, L->path, &seg, &code,
+        fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) :
+             ts ? fill_split(x, &m, h, spl.nrel_code) : fill(fillctx, base, h);
+        if (!fr) {
+            memset(base + (img - tsa), 0, span - (img - tsa));
+            if (sb)
+                memset(sb, 0, stsz);
+        }
+        if (!fr && zl && !(fr = fill_v2(&L->x, base + pmem - tsa, (const struct zex2 *)&L->h, (u32)pid, L->path, &seg, &code,
                                         dd != 0)))
-            fr = lib_bind(x, base, &hu->l, &L->h, code, (u32)base + pmem, path);
+            fr = lib_bind(x, &m, &hu->l, &L->h, code, (u32)base + pmem - tsa, path);
     }
     u32 lts = 0;
     if (zl) {
@@ -693,20 +918,30 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         seg_put(seg);
         return fr;
     }
-    u32 ustk = (u32)base + pmem + lmem;                         /* the user stack starts above image and bss */
+    u32 ustk = sb ? (u32)sb : (u32)base + pmem + lmem;          /* the user stack starts above image and bss, or is a
+                                                                 * block of its own */
+    u32 entry = v2 ? code : ts ? (u32)xc : (u32)base;
     guard_set(ustk);
     guard_set((u32)ks);
+    ks_marks((u32)ks);
     if (dd)
-        dbg_entry(dd, v2 ? code : (u32)base);     /* D54: an ILLEGAL at its entry, before the flush */
+        dbg_entry(dd, entry);           /* D54: an ILLEGAL at its entry, before the flush */
     cache_flush_code();         /* the image is code the CPU has not seen: no stale I-cache lines or Emu68 translations
                                  * (another program ran at this address before) may run instead */
     struct proc *p = 0;
     proc_reap_orphans();                /* zombies nobody will wait for give their slots back first */
-    for (int i = 1; i < nproc; i++)
+    int nfree = 0, mine = 0;
+    for (int i = nproc - 1; i > 0; i--)
         if (procs[i].state == P_FREE) {
-            p = &procs[i];
-            break;
-        }
+            p = &procs[i];              /* (the lowest free one, as before) */
+            nfree++;
+        } else if (parent && procs[i].ruid == parent->ruid)
+            mine++;
+    /* K-04: the last KEEP_PROCS slots are root's, and one user has at most lim_uprocs processes */
+    if (p && parent && parent->uid && (nfree <= KEEP_PROCS || mine >= lim_uprocs)) {
+        lim_say(parent, nfree <= KEEP_PROCS ? "the last slots are root's" : "its processes' limit");
+        p = 0;
+    }
     if (!p) {
         mem_free_owner((u32)pid);
         seg_put(seg);
@@ -714,7 +949,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     }
 
     /* arguments at the top of the stack: usp -> argc, argv, argv[]..., strings */
-    u8 *top = base + span;
+    u8 *top = (u8 *)ustk + stsz;
     u8 *sp = top - strsz;
     u32 *vec = (u32 *)(top - argsz + 8);
     u8 *str = sp;
@@ -735,7 +970,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     *--kt = (u32)user_first_entry;
     for (int i = 0; i < 11; i++)
         *--kt = 0;
-    u32 a5 = v2 ? (u32)base : zl ? (u32)base + pmem : 0;      /* D72: the library's data part */
+    u32 a5 = v2 ? (u32)base : zl ? (u32)base + pmem - tsa : 0;     /* D72: the library's data part */
     kt[9] = a5;
 
     u8 slot = p->slot;
@@ -744,7 +979,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     mmu_slot_new(p);                                /* D41: nothing of the slot's last tree */
     p->ksp = kt;
     p->usp = (u32)usp;
-    p->entry = v2 ? code : (u32)base;
+    p->entry = entry;
     p->seg = seg;
     p->code = code;
     p->csize = v2 ? hu->v2.text_size : lts;
@@ -756,6 +991,16 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     p->kstk = (u32)ks;
     p->ktop = (u32)ks + KSTACK;
     p->ustk = ustk;
+    p->stop = (u32)top;
+    p->reg = rt;
+    p->creg = REG_FIRST;
+    p->xcode = (u32)xc;
+    p->xsize = ts;
+    p->sblk = (u32)sb;
+    if (xc)
+        reg_add(p, (u32)xc, ts);
+    if (sb)
+        reg_add(p, (u32)sb, stsz);
     p->cwd_ino = parent ? parent->cwd_ino : 2;
     p->uid = parent ? parent->uid : 0;
     p->ruid = parent ? parent->ruid : 0;
@@ -1000,7 +1245,7 @@ void schedule(void)
             kprintf("\n[kernel] pid %d (%s): saved kernel stack pointer %p outside its stack\n", n->pid, n->name, n->ksp);
             panic("a saved kernel stack pointer is outside its stack");
         }
-        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->base + n->span) &&
+        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->stop) &&
             !guest_stack(n, n->usp))      /* (D57: a guest's tasks run on stacks in its regions) */
             stack_fail(n, STK_USER);
         /* D105 5.2 (docs/d105-fpu.md): lazy FPU ownership. An FPU user's registers go in when it is not the one whose
@@ -1015,7 +1260,7 @@ void schedule(void)
         if (__builtin_expect(fpu_kind == FK_060, 0) && dfp_now != (n->fpu == 0))
             fpu_dfp(n->fpu == 0);
         if (__builtin_expect(n->g4 != 0, 0))
-            guest_put4(n->g4);          /* D57 K1: its ExecBase at address 4 */
+            guest_put4(n->g0 ? 0 : n->g4);      /* D57 K1: its ExecBase at address 4 */
         else if (__builtin_expect(old->g4 != 0, 0))
             guest_put4(0);              /* never left there for a reset to find (12.3) */
         current = n;
@@ -1129,15 +1374,21 @@ void proc_kill(struct proc *p)
 void proc_exit(int code)
 {
     if (cbl_on)
-        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends before interrupts are
-                                         * masked (its memory may be freed below) */
-    ints_off();
+        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends first (its memory may be
+                                         * freed below) */
+    /* Interrupts stay on (audit 2026-12-24 K-01, DRV-04; until then this whole function ran at level 7: the walk of
+     * every memory block below, a driver's quiesce wait of up to 20 ms and the log lines of a released claim, long
+     * enough on a 68020 to lose received serial bytes, Paula holding one, and ticks). Nothing here needs the mask: the
+     * kernel is never preempted, an interrupt only queues and readies (ready masks for itself; no interrupt allocates
+     * or frees), and the two things an interrupt shares with this function, the alarm and the FPU's owner, mask for
+     * themselves below. */
     struct proc *p = current;
     p->exiting = 1;
     if (ndbg)
         dbg_exit(p, code);              /* D54 13-14: as a debugger and as a debugged process */
     mmu_forget(p);                      /* D41: its view never applied again (before seg_put drops its code) */
     drv_exit(p);                        /* D19 2.4: a device it claimed is stopped before anything of it is freed */
+    fd_exit(p);                         /* DRV-05: a floppy operation it slept in */
     gcon_proc_exit(p->pid);             /* D38: a console it grabbed is given back (its chip RAM goes with it) */
     card_grab_end(p->pid);              /* D65: a card picture it made without a grab (pidisplay test) is undone */
     seg_put(p->seg);                    /* D13: after exc_c's crash check; the last user frees the code */
@@ -1151,9 +1402,13 @@ void proc_exit(int code)
         }
     if (tty_fgpid(tty_of(p)) == p->pid)
         tty_setfg(tty_of(p), 0, 0);     /* a single-process foreground only: a group keeps it (D16 rule 7) */
-    if (p->alarm_on) {
-        p->alarm_on = 0;
-        ntimer--;
+    {
+        u16 s = irq_save();             /* (the tick's wake_sleepers ends a due alarm the same way) */
+        if (p->alarm_on) {
+            p->alarm_on = 0;
+            ntimer--;
+        }
+        irq_restore(s);
     }
     if (p->fpu) {                       /* D105 5.4: its registers dropped from the FPU (if it owns it) and the owner
                                          * cleared before the area is freed: no pointer to a freed area remains */
@@ -1164,6 +1419,8 @@ void proc_exit(int code)
         irq_restore(s);
         kfree(f);
     }
+    mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
+    p->g0 = 0;
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1194,7 +1451,9 @@ void proc_exit(int code)
      * (the exit code, the times). Nothing below touches its user memory. */
     mem_free_owner_but((u32)p->pid, (const void *)p->kstk);
     p->span = p->ustk = 0;              /* (ps: no memory of its own; the process dump reads no stack of it) */
-    memset(p->reg, 0, sizeof p->reg);
+    p->reg = 0;                         /* (its table went with the rest) */
+    p->nreg = p->creg = 0;
+    p->xcode = p->xsize = p->sblk = 0;
     proc_reap_orphans();                /* its zombie children have nobody to wait for them now */
     schedule();
     for (;;)
@@ -1222,6 +1481,8 @@ void proc_handover(int pid)
  * the kernel stack if no pass has freed it yet) */
 static void proc_free(struct proc *c)
 {
+    if (c->kstk)
+        ks_report(c);                   /* (K-07: its kernel stack goes below, not yet freed by a pass) */
     mem_free_owner((u32)c->pid);
     mem_free_owner(REAP_OWNER(c->pid));
     c->state = P_FREE;
@@ -1283,7 +1544,7 @@ int proc_wait(int pid, int flags)
 /* Free zombies nobody will wait for: the parent is gone or is itself a zombie (it can never wait). Called by the idle
  * loop, by every process exit (for its own children) and before a spawn looks for a free slot, so a busy machine that
  * never idles does not fill its process table with them. A process never frees itself (it runs on its kernel stack). */
-void proc_reap_orphans(void)
+KCOLD void proc_reap_orphans(void)
 {
     for (int pass = 0; pass < 2; pass++)            /* a second pass for the children of zombies freed in the first */
         for (int i = 1; i < nproc; i++) {
@@ -1291,6 +1552,7 @@ void proc_reap_orphans(void)
             if (c->state != P_ZOMBIE || c == current)
                 continue;
             if (c->kstk) {              /* D115: the kernel stack its end ran on (it has switched away for good) */
+                ks_report(c);
                 mem_free((void *)c->kstk);
                 c->kstk = 0;
                 c->ksp = 0;                 /* (the process dump reads no stack of it now) */
@@ -1302,15 +1564,16 @@ void proc_reap_orphans(void)
 }
 
 /* ---- D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode, its kernel part ---- */
-/* usp lies in one of the guest's regions (its tasks' stacks): stack_bad accepts it */
+/* usp lies in one of the process's own regions: stack_bad accepts it. First for ZINE's guests (their tasks' stacks,
+ * D57); since the audit of 2026-12-24 (K-03) for every program: a coroutine or thread library runs its stacks in
+ * memory it asked for, and such a program was ended as "overflowed its user stack" at its next system call or tick.
+ * The main stack's guard and bounds are checked as before whenever the stack pointer is in or near it (the memory
+ * below the main stack is the program's bss or a block's header, never a region), and never the program's own code
+ * or stack block. A stack in a region has no guard of the kernel's: its overflow is the program's to guard. */
 int guest_stack(const struct proc *p, u32 usp)
 {
-    if (!p->g4)
-        return 0;
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && usp > p->reg[i].base + 16 && usp <= p->reg[i].base + p->reg[i].size)
-            return 1;
-    return 0;
+    int i = reg_at(p, usp);             /* (its end counts: an empty stack) */
+    return i >= 0 && p->reg[i].base != p->xcode && p->reg[i].base != p->sblk && usp > p->reg[i].base + 16;
 }
 
 /* before a reset the kernel makes: no guest's ExecBase at address 4 (a guest could have made it one the ROM
@@ -1520,6 +1783,10 @@ long guest_call(u32 op, u32 a, u32 b)
         cache_flush_code();
         return 0;
     }
+#ifdef DIAG_IRQSTORM                    /* (tools/kern-test.sh guest4: what a reset would find at address 4) */
+    if (op == 0x570004)
+        return *(volatile s32 *)4;
+#endif
     if (op != GUEST_ON || c->g4 || !a || (a & 1) || !user_ok_wr(c, a, 616))
         return -EINVAL;
     if (*(const u32 *)(a + 38) == ~a)   /* ChkBase: a valid ExecBase is refused */
@@ -1533,13 +1800,27 @@ long guest_call(u32 op, u32 a, u32 b)
     u8 *f = 0;
     if (fpu_kind && !c->fpu && !(f = fpu_area()))
         return -ENOMEM;                 /* K3, D105 5.3: every guest is an FPU user on a machine with an FPU */
-    if (mmu_grant(c, 0, MMU_PG, G_RO) < 0) {    /* K1 under D60: page 0, read only */
-        kfree(f);
-        return -ENOMEM;
+    /* K1 under D60: page 0, read only: a page of its own that holds nothing but the long at 4. Never the real one
+     * (audit 2026-12-24 ZINE-03): a keyboard without the reset warning (A500, A600, A1200) resets at once, and the ROM
+     * would believe an ExecBase the guest had finished after this call: its ColdCapture run in supervisor mode */
+    if (mmu_on) {
+        u32 *z = mem_alloc(MMU_PG, MEM_USER, 0);
+        if (z) {
+            memset(z, 0, MMU_PG);
+            z[1] = a;
+            cache_push_range((u32)z, (u32)z + MMU_PG);
+        }
+        c->g0 = (u32)z;
+        if (!z || mmu_grant(c, 0, MMU_PG, G_RO) < 0) {
+            mem_free(z);
+            c->g0 = 0;
+            kfree(f);
+            return -ENOMEM;
+        }
     }
     u16 s = irq_save();
     c->g4 = a;
-    guest_put4(a);
+    guest_put4(c->g0 ? 0 : a);
     if (f)
         fpu_adopt(c, f);                /* the FPU taken last, when nothing can fail any more (review A) */
     irq_restore(s);
@@ -1608,15 +1889,18 @@ __attribute__((cold, optimize("Os"))) void proc_dump(int self)
         if (p->pid && p->ustk) {
             const u32 *rb = (const u32 *)(p->ktop - 68);
             u16 sr = *(const u16 *)((const u8 *)rb + 60), fmt = *(const u16 *)((const u8 *)rb + 66);
-            u32 pc = *(const u32 *)((const u8 *)rb + 62), org = p->code ? p->code : p->base;
+            u32 pc = *(const u32 *)((const u8 *)rb + 62), org = p->code && pc - p->code < p->csize ? p->code :
+                                                              p->xsize ? p->xcode : p->code ? p->code : p->base;
             if (!(sr & 0x2000) && !(fmt >> 12))
                 kprintf(" upc %x (+%x)", pc, pc - org);
         }
+        if (p->pid && p->kstk)
+            kprintf(" kstack %u", ks_used(p));          /* K-07: the deepest it went, to 64 bytes (1024: no more) */
         kprintf("\n");
         if (p->pid)
             kd_stack(p, p == current ? sp : (u32)p->ksp);
     }
-    kprintf("kdump: end\n");
+    kprintf("kdump: end (deepest ended kstack %u)\n", ks_peak);
 }
 
 /* the tick (sched_tick): one process in kernel code at 1000 ticks in a row, no switch between, no idle */

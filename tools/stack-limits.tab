@@ -1,0 +1,41 @@
+# Recursion in the desktop's code and the depth each is held to (tools/stack-check.py reads this; see its head).
+# FILE FUNCTION LEVELS STACK   # why
+#
+# ---- parsers of outside data: each has a counter in the code ----
+display/ztools/calcnum.c unary 10 16384        # CALC_DEPTH: brackets, signs, powers ("Too many brackets")
+display/ztools/pdfobj.c plex_obj 25 24576      # PLEX_DEPTH 24: arrays and dictionaries inside each other
+display/ztools/pdfobj.c pdf_get 9 24576        # PDF_GET_DEPTH 8: an object found through another (p->depth)
+display/ztools/pdfobj.c walk 34 24576          # the page tree: depth > 32 ends it
+display/ztools/pdfdraw.c run 10 24576          # a form inside a form: I->depth > 8 ends it
+display/ztools/pdfdraw.c cs_comps 9 24576      # a colour space's base: I->depth < 8
+display/ttf/ttf.c glyph 7 8192                 # MAXDEPTH 6: composite glyphs (the display server's 8 KB stack too)
+net/mail/mime.c walk 9 16384                   # MAIL_DEPTH 8: multipart inside multipart
+# ---- folders inside folders: each has a counter ----
+display/ztools/arcz.c azw_file 24 16384        # AZW_DEPTH: packing a folder
+display/ztools/archive.c rm_tree 26 16384      # depth > 24
+display/ztools/archive.c sizes 18 16384        # depth > 16
+display/zfiles/ops.c count 26 16384            # depth > 24
+display/ztransfer/ztransfer.c get_one 17 16384 # DEPTH 16: a folder downloaded whole
+display/ztransfer/ztransfer.c put_one 17 16384 # DEPTH 16
+display/zenith/calday.c read_dir 2 16384       # a calendar's folder: one level
+display/ztools/help.c read_dir 4 16384         # depth < 3
+# ---- the program's own structures (no outside data decides the depth) ----
+display/zt/zt.c draw_tree 16 16384             # the kit's widget trees: a program's boxes inside boxes (the deepest
+display/zt/zt.c measure 16 16384               #   in the tree is Settings' at 7; 16 is the allowance)
+display/zt/zt.c place 16 16384
+display/zt/zt.c attach 16 16384
+display/zt/zt.c find_default 16 16384
+display/zt/zt.c hit 16 16384
+display/zt/zt.c ui_tree 16 16384
+display/zt/zt.c walk 16 16384
+display/zt/zt.c own_canvas 16 16384
+display/zt/zt.c draw_part 16 16384
+display/zt/ztw.c tick_tree 16 16384
+display/files/files.c paste 2 16384            # a copy's progress handles redraws only (handle -> act -> paste once)
+display/zenith/panel.c panel_draw 2 16384      # menu_close draws the panel, which closes no menu again
+display/zdesk/conf.c pen 3 16384               # a role's pen over what it stands on: two deep at most
+display/server/draw.c blit_rect 8 8192         # a blit wider than 64 words in pieces: 8 x 1024 pixels
+display/server/win.c win_place 3 8192          # the bar placed moves the windows once (reclamp)
+display/server/displayd.c hold_release 2 8192  # held keys let go: a key held again is not let go in the same pass
+display/server/displayd.c drv_set 2 8192       # the output's own size tried once, then the driver's default
+display/term/model.c put1 2 16384              # kernel/term.c: a broken UTF-8 sequence's byte goes through put1 once

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # mail's host tests (DESIGN D59 section 8), on the PC only, no emulator, no root, nothing beyond 127.0.0.1:
 #   tools/host/mail-test.sh [PART...]     parts: units sessions size (default: all of them)
+#                                         fuzz [SECONDS]: the core under libFuzzer (not in the default run)
 # units     tools/host/mail-core-test.c with the sanitizers: the encodings, charsets, RFC 2047 words, dates, MIME trees
 #           (also broken and too deep ones), HTML made text, attachments' names, escape sequences never through, the
 #           settings' errors, addresses, the message written, replies and forwards, modified UTF-7
@@ -47,12 +48,23 @@ part_size() {
     local b=${ZENIX_BUILD:-build}
     if [ -f "$b/mail.zx" ]; then
         echo "mail-test: size: mail $(stat -c %s "$b/mail.zx") bytes (a ZEXE file; /lib/tls/tlspipe is the package tls)"
-        [ "$(stat -c %s "$b/mail.zx")" -le 92160 ] || bad "mail is over 90 KB"
+        [ "$(stat -c %s "$b/mail.zx")" -le 98304 ] || bad "mail is over 96 KB (local time, D128: + 4.6 KB)"
     else
         echo "SKIPPED mail-test: size (make first)"
     fi
 }
 
-parts=${*:-units sessions size}
-for p in $parts; do "part_$p"; done
+# the core on any message and on hostile IMAP, POP3 and SMTP servers (tools/host/mail-fuzz.c; audit 2026-12-24 userland-06)
+part_fuzz() {
+    tools/host/fuzz-one.sh mail-fuzz "$1" "$OUT/fuzz" tools/host/fuzz-seeds/mail 4000 -DMAIL_HOST -Inet/mail \
+        tools/host/mail-fuzz.c net/mail/*.c
+    case $? in 0) ;; 77) ;; *) fails=$((fails + 1)) ;; esac
+}
+
+parts=(${*:-units sessions size})
+for ((i = 0; i < ${#parts[@]}; i++)); do
+    if [ "${parts[i]}" = fuzz ]; then
+        if [[ "${parts[i + 1]:-}" =~ ^[0-9]+$ ]]; then part_fuzz "${parts[i + 1]}"; i=$((i + 1)); else part_fuzz 60; fi
+    else "part_${parts[i]}"; fi
+done
 [ $fails = 0 ] && echo "mail-test: all parts passed" || { echo "mail-test: $fails part(s) failed"; exit 1; }

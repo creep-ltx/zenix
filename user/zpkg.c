@@ -16,6 +16,7 @@
 #include "../crypto/zc/zc.h"
 #include "../crypto/zc/zc_clock.h"
 #include "builddate.h"
+#include "ztz.h"
 #include "zpkgkeys.h"
 #include "zcolors.h"
 #include "rdb.h"
@@ -1097,6 +1098,8 @@ static int mem_src(void *u, zp_u32 off, unsigned char *buf, zp_u32 n) { memcpy(b
 static void boot_date(zp_u32 date[3])
 {
     u32 t = sys_clockbits() > 0 && (sys_clockbits() & (CLOCK_RTC | CLOCK_NET)) ? sys_time() : ZENIX_BUILD_DATE;
+    ztz_who(ZTZ_CLOCK);                 /* AmigaOS's datestamps: local time, the machine's zone (D128) */
+    t = zlocal(t);
     u32 secs = t > 252460800u ? t - 252460800u : 0;
     date[0] = secs / 86400; date[1] = secs % 86400 / 60; date[2] = secs % 60 * 50;
 }

@@ -982,6 +982,30 @@ FAST void zo_esc(struct zout *o, const char *t, int n, int xls)
 }
 
 /* ================================================================ a sheet row by row */
+/* The columns that hold anything wait in a heap, each under its next block of CHUNK rows with something in it; a
+ * block's columns are taken off the top in order and put back under their next block. So a sheet costs what it
+ * holds: the blocks that exist, whatever its extent (audit 2026-12-24, desktop-10: every block of 32 rows walked
+ * every column up to the last one, so one cell at XFD1048576 was 537 million steps, twice, at every Save as .xlsx or
+ * .ods: minutes on a 68030 with no way out). */
+unsigned wk_steps;
+static int wk_less(const struct wkcol *a, const struct wkcol *b) { return a->t < b->t || (a->t == b->t && a->c < b->c); }
+static void wk_down(struct walk *w, int i)
+{
+    for (;;) {
+        int l = 2 * i + 1, r = l + 1, m = i;
+        if (l < w->hn && wk_less(&w->h[l], &w->h[m])) m = l;
+        if (r < w->hn && wk_less(&w->h[r], &w->h[m])) m = r;
+        if (m == i) return;
+        struct wkcol x = w->h[i]; w->h[i] = w->h[m]; w->h[m] = x;
+        i = m;
+        wk_steps++;
+    }
+}
+static int wk_next(const struct sheet *s, int c, int t)     /* column c's first block from t on that is there, -1 */
+{
+    for (; t < s->col[c].n; t++, wk_steps++) if (s->col[c].ch[t]) return t;
+    return -1;
+}
 int wk_open(struct walk *w, struct book *b, int sh)
 {
     memset(w, 0, sizeof *w);
@@ -989,21 +1013,40 @@ int wk_open(struct walk *w, struct book *b, int sh)
     w->sh = sh;
     bk_extent(b, sh, &w->rows, &w->cols);
     w->row = -1;
-    return (w->c = malloc((size_t)(w->cols + 1) * sizeof *w->c)) ? 0 : -ENOMEM;
+    const struct sheet *s = b->sh[sh];
+    int live = 0;
+    for (int c = 0; c < w->cols && c < s->ncol; c++) live += s->col[c].n > 0;
+    w->c = malloc((size_t)(live + 1) * sizeof *w->c);
+    w->h = malloc((size_t)(live + 1) * sizeof *w->h);
+    if (!w->c || !w->h) { free(w->c); free(w->h); w->c = 0; w->h = 0; return -ENOMEM; }
+    for (int c = 0; c < w->cols && c < s->ncol; c++) {
+        int t = s->col[c].n > 0 ? wk_next(s, c, 0) : -1;
+        if (t >= 0) w->h[w->hn++] = (struct wkcol){ t, c };
+    }
+    for (int i = w->hn / 2 - 1; i >= 0; i--) wk_down(w, i);
+    return 0;
 }
-void wk_close(struct walk *w) { free(w->c); }
+void wk_close(struct walk *w) { free(w->c); free(w->h); }
 static int something(const struct cell *k) { return k && (k->v.t != VT_EMPTY || k->f || k->style); }
 int wk_row(struct walk *w)
 {
     const struct sheet *s = w->b->sh[w->sh];
     for (w->row++; w->row < w->rows; w->row++) {
         int t = w->row / CHUNK;
-        if (!(w->row % CHUNK)) {        /* the columns that have anything in these 32 rows */
+        if (!(w->row % CHUNK)) {        /* the columns that have anything in these 32 rows: the heap's top */
             w->n = 0;
-            for (int c = 0; c < w->cols && c < s->ncol; c++) if (t < s->col[c].n && s->col[c].ch[t]) w->c[w->n++] = c;
+            if (!w->hn) { w->row = w->rows; break; }
+            if (w->h[0].t > t) { w->row = w->h[0].t * CHUNK - 1; continue; }    /* (to the next block there is) */
+            while (w->hn && w->h[0].t <= t) {
+                int c = w->h[0].c, nt = wk_next(s, c, t + 1);
+                if (w->h[0].t == t) w->c[w->n++] = c;
+                if (nt >= 0) w->h[0].t = nt; else w->h[0] = w->h[--w->hn];
+                wk_down(w, 0);
+                wk_steps++;
+            }
             if (!w->n) { w->row |= CHUNK - 1; continue; }
         }
-        for (w->i = 0; w->i < w->n; w->i++) if (something(bk_cell(w->b, w->sh, w->row, w->c[w->i]))) return w->row;
+        for (w->i = 0; w->i < w->n; w->i++, wk_steps++) if (something(bk_cell(w->b, w->sh, w->row, w->c[w->i]))) return w->row;
     }
     return -1;
 }

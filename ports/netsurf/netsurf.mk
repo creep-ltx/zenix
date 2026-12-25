@@ -308,7 +308,7 @@ $(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-svg $(BUILD)/zenith-web-ttf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web)
+	tools/mkzexe.py --split --ctors $< $@ $(STACK_zenith-web)
 # (D120, section 8) the old name, kept for a while: /bin/zenith-web-js starts zenith-web -j with its arguments
 $(BUILD)/zenith-web-js.uo: $(NS)/zenix/zwebjs.c user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
@@ -358,5 +358,5 @@ $(BUILD)/zenith-web-remote.uelf: $(NS_RFE_OBJS) $(BUILD)/crt0-zl.o $(BUILD)/zl/l
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web-remote.zx: $(BUILD)/zenith-web-remote.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py --ctors $< $@ 16384
+	tools/mkzexe.py --split --ctors $< $@ 16384
 $(BUILD)/pkg/list: $(BUILD)/zenith-web-remote.zx

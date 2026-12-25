@@ -972,6 +972,13 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   when the medium lists hold more than 32 KB, or when the heap has a free block of 64 KB or more (memory a program
   gave back: quick blocks would pin its chunks; not the newest chunk's untouched rest, which a heap that has just
   grown always has: flushing for it at every free kept the lists empty, audit B3-11).
+- **Since DESIGN D129 (2026-12-24, docs/d129-process-memory.md 7)** the kernel gives a process 1,024 regions, not 16,
+  and the allocator asks which kernel it runs on (`sys_memalloc_nreg`: `SYS_memalloc(0, MEMA_NREG)`, 0 from an older
+  kernel). With 1,024 regions a chunk grows by 1.41 a chunk only up to 256 KB and stays there, so the heap grows in
+  steps that fit a hole of that size instead of in one piece of megabytes; "at least the heap so far" starts at 640
+  regions. Measured on the PC (`tools/zmalloc-test.sh`): 2.9 MB of small blocks hold 3,447 KB in 23 regions, the
+  biggest 256 KB (with 16 regions: 7,455 KB, the biggest 4,970 KB); the stress's peak 8,488 KB instead of 11,821 KB;
+  every recorded trace within its budget both ways. What follows is the rule for a kernel with 16 regions, unchanged.
 - A new chunk: the request with its headers, else 4 KB times 1.41 for each region the allocator holds (4, 6, 8, 12, 16
   ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far (its chunks;
   regions of their own do not count, or a program holding big blocks, as the desktop does, takes a chunk as big:

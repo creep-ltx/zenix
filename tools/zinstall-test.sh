@@ -926,13 +926,13 @@ EOS
     # FA-3: the RAM disk holds the install set, the optional packages left for zpkg -S (said at the prompt); the new root's
     # package database lists the set, no optional package
     debugfs -R 'ls -l /install' $A/zinstall-ram.img 2>/dev/null >$OUT/h.ram
-    check "h: the RAM disk holds the install set (base, zpkg, zinstall, desktop, telnet)" "$(for p in base zpkg zinstall desktop telnet; do grep -q " $p.zup" $OUT/h.ram || echo bad; done | grep -q bad && echo bad || echo ok)"
+    check "h: the RAM disk holds the install set (base, zpkg, zinstall, ssh, telnet)" "$(for p in base zpkg zinstall ssh telnet; do grep -q " $p.zup" $OUT/h.ram || echo bad; done | grep -q bad && echo bad || echo ok)"
     check "h: and no optional package (devel, games, lua, sound, irc)" "$(grep -qE ' (devel|games|lua|sound|irc|zenix-tests)\.zup' $OUT/h.ram && echo bad || echo ok)"
     check "h: the prompt says the optional programs come by zpkg -S" "$(has $OUT/h1.log 'zpkg -S NAME brings them')"
     $CK cut $d ZR0 $OUT/h-db.bin
     debugfs -R 'ls /var/lib/zpkg' $OUT/h-db.bin 2>/dev/null >$OUT/h.db
     empty $OUT/h-db.bin
-    check "h: the new root's package database lists the set (desktop, ssh) and no optional package" "$(grep -q 'desktop.manifest' $OUT/h.db && grep -q 'ssh.manifest' $OUT/h.db && ! grep -qE '(devel|games|lua)\.manifest' $OUT/h.db && echo ok || echo bad)"
+    check "h: the new root's package database lists the set (telnet, ssh) and no optional package" "$(grep -q 'telnet.manifest' $OUT/h.db && grep -q 'ssh.manifest' $OUT/h.db && ! grep -qE '(desktop|devel|games|lua)\.manifest' $OUT/h.db && echo ok || echo bad)"
     host_fs h $d ZR0 ext2
     boot_vol h $d $BD/kernel.bin
     empty $d $OUT/h-dh0.img

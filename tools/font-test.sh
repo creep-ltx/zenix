@@ -39,6 +39,8 @@ sleep 3
 send echo font >> /tmp/c; echo win A 200 60 9 200 60 >> /tmp/c\r
 sleep 3
 shot bad
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r

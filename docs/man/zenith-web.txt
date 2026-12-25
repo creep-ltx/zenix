@@ -74,9 +74,12 @@ DESCRIPTION
     (javascript_reload);
     Shift+F6 always use JavaScript, on or off (javascript); Ctrl+O the
     options window; Ctrl+Q quit. The keys file also knows stop_scripts,
-    and (external rendering only, D124) sound (F8), volume_down
-    (Shift+F8), volume_up (Shift+F9), copy (Ctrl+C), paste (Ctrl+V) and
-    cut (Ctrl+X); here those keys do what they did before.
+    copy (Ctrl+C), paste (Ctrl+V) and cut (Ctrl+X): the left button
+    held and moved over a page chooses text, copy puts it on the
+    session's clipboard, paste puts the clipboard into the page's text
+    field (in the address field and the other fields of the window the
+    same keys copy and paste the field); and (external rendering only,
+    D124) sound (F8), volume_down (Shift+F8), volume_up (Shift+F9).
     The menus (the right mouse button on the panel): Page (with
     Options...), Go, Bookmarks, JavaScript (Stop scripts, Scripts on
     this site, Always use JavaScript).

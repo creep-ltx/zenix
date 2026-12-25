@@ -140,7 +140,9 @@ int zd_u_width(int u);                  /* ... and back */
 int zc_points(const struct book *b, int sh, const u8 *tok);     /* a series' cells that are used, 200 at most */
 void zc_out(struct zout *o, const struct book *b, int sh, const u8 *tok, int ods);      /* a series' reference */
 /* a sheet's filled cells row by row, the store being by columns: 32 rows at a time */
-struct walk { struct book *b; int sh, rows, cols, row, i, n; int *c; };
+struct wkcol { int t, c; };             /* a column and its next block of rows that holds anything */
+struct walk { struct book *b; int sh, rows, cols, row, i, n; int *c; struct wkcol *h; int hn; };
+extern unsigned wk_steps;               /* the walker's steps so far (the host test holds them against the cells) */
 int wk_open(struct walk *w, struct book *b, int sh);
 int wk_row(struct walk *w);             /* the next row that has something in it, -1 none */
 const struct cell *wk_cell(struct walk *w, int *c);     /* the row's next filled cell, 0 none */

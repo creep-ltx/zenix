@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-const version = "0.1b1"
+const version = "0.1b3"
 
 type server struct {
 	token    string
@@ -140,7 +140,7 @@ func main() {
 	}
 	flag.Parse()
 	if *showVersion {
-		fmt.Println("zenith-render " + version + " (protocol 1)")
+		fmt.Printf("zenith-render %s (protocol %d)\n", version, protoVersion)
 		return
 	}
 	dir := dataDir(*data)
@@ -485,11 +485,12 @@ func parseHello(r *msgReader) (clientHello, []byte, error) {
 		return h, nil, errors.New("not a Zenith Web viewer")
 	}
 	if v := r.u16(); v != protoVersion {
-		return h, nil, fmt.Errorf("protocol version %d (this server speaks 1)", v)
+		return h, nil, fmt.Errorf("protocol version %d (this server speaks %d: update the older of Zenith Web and zenith-render)", v, protoVersion)
 	}
 	h.flags = r.u16()
 	h.codings = h.flags & 3
 	pf := append([]byte{}, r.take(32)...)
+	h.cnonce = append([]byte{}, r.take(16)...)
 	h.w, h.h = r.u16(), r.u16()
 	h.mode = r.u8()
 	np := r.u16()
@@ -574,8 +575,8 @@ func (s *server) start(c net.Conn, br *bufio.Reader, ff *bidi, h clientHello, no
 	se.send(w.done())
 	se.flush()
 	if se.seal != 0 { // (D124 section 8: from here on; the keys are new with every hello's nonce)
-		se.sealOut = &sealer{key: sealKey(s.token, 'S', nonce)}
-		se.sealIn = &sealer{key: sealKey(s.token, 'C', nonce)}
+		se.sealOut = &sealer{key: sealKey(s.token, 'S', nonce, h.cnonce)}
+		se.sealIn = &sealer{key: sealKey(s.token, 'C', nonce, h.cnonce)}
 	}
 	log.Printf("session %d: %s (%s), %dx%d, mode %d, zoom %d%%, scale %d, sealed %d", id, h.name, c.RemoteAddr(), h.w, h.h,
 		h.mode, h.zoom, se.scale, se.seal)

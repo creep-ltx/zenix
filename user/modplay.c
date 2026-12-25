@@ -291,7 +291,7 @@ static void draw_row(int r, int pat, int row, int hl)
     char b[512], cell[16];
     int n = snprintf(b, sizeof b, "%s%02X\033[0m", hl ? "\033[7m" : "", row & 0xFF);
     int w = cellw();
-    for (int c = chofs; c < t.nch && n + w + 2 < zscr_cols + 12; c++) {
+    for (int c = chofs; c < t.nch && n + w + 2 < zscr_cols + 12 && n < (int)sizeof b - 24; c++) {
         t.ops->cell(&t, pat, row, c, cell);
         cell[w] = 0;
         n += snprintf(b + n, sizeof b - (u32)n, "%s\xE2\x94\x82%s", hl ? "\033[7m" : "", cell);

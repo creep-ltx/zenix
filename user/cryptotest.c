@@ -252,6 +252,7 @@ static void say_time(const char *what, u32 best, u32 bytes)
 #define TIMED(what, bytes, body) do { u32 best_ = ~0u; for (int r_ = 0; r_ < runs; r_++) { u32 e_ = sys_hrtime(); \
     body; e_ = sys_hrtime() - e_; if (e_ < best_) best_ = e_; } say_time(what, best_, bytes); } while (0)
 
+#include "cryptoreal.h"
 static void times(int runs)
 {
     static unsigned char buf[16384 + 64];
@@ -279,7 +280,9 @@ static void times(int runs)
     zc_chapol_wipe(&c);
     /* (round 14, docs/d94-render.md section 25) a TLS handshake's arithmetic as zc_tls.c sets it up: the key exchange
      * (X25519 above, P-256), the server's signature and each certificate's in the chain (ECDSA P-256 and P-384,
-     * RSA 2048 and 4096 with e = 65537); the time does not depend on whether the signature is right */
+     * RSA 2048 and 4096 with e = 65537). The ECDSA rows check REAL signatures under real keys (cryptoreal.h; audit
+     * 2026-12-24 userland-18: r = s and the generator as the key made them 12 and 7% too fast), and say so if one does
+     * not verify; each curve has its public-key row (mulgen) beside the multiplication, as a handshake does both */
     static unsigned char big[512 + 64];
     br_sha384_context s3;
     TIMED("SHA-384 16 KB", 16384, (br_sha384_init(&s3), br_sha384_update(&s3, buf, 16384), br_sha384_out(&s3, big)));
@@ -287,19 +290,23 @@ static void times(int runs)
     static const char *const vname[2] = { "ECDSA P-256 verify (p256_m15)", "ECDSA P-384 verify (prime_i15)" };
     static const char *const vtname[2] = { "ECDSA P-256 verify (zc_ec_vt)", "ECDSA P-384 verify (zc_ec_vt)" };
     static const char *const kname[2] = { "ECDH P-256 (p256_m15)", "ECDH P-384 (prime_i15)" };
+    static const char *const ktname[2] = { "ECDH P-256 (zc_ec_vt)", "ECDH P-384 (zc_ec_vt)" };
+    static const char *const gname[2] = { "public key P-256 (zc_ec_vt mulgen)", "public key P-384 (zc_ec_vt mulgen)" };
+    static const unsigned char *const rq[2] = { rq_p256, rq_p384 }, *const rsig[2] = { rs_p256, rs_p384 }, *const rh[2] = { rh_p256, rh_p384 };
     for (int i = 0; i < 2; i++) {
-        size_t gl;
+        size_t gl = i ? 97 : 65;
         const br_ec_impl *ec = &br_ec_all_m15;
-        const unsigned char *g = ec->generator(curves[i], &gl);
-        unsigned char q[97], rs[96], h[48], sc[48];
-        memcpy(q, g, gl);
+        unsigned char q[97], sc[48];
+        u32 ok1 = 0, ok2 = 0;
+        memcpy(q, rq[i], gl);
         br_ec_public_key pub = { curves[i], q, gl };
-        memset(rs, 0x11, sizeof rs);
-        memset(h, 0x5A, sizeof h);
         memset(sc, 0x37, sizeof sc);
-        TIMED(vname[i], 0, br_ecdsa_i15_vrfy_raw(ec, h, gl == 65 ? 32 : 48, &pub, rs, gl == 65 ? 64 : 96));
-        TIMED(vtname[i], 0, br_ecdsa_i15_vrfy_raw(&zc_ec_vt, h, gl == 65 ? 32 : 48, &pub, rs, gl == 65 ? 64 : 96));
-        TIMED(kname[i], 0, (memcpy(q, g, gl), ec->mul(q, gl, sc, gl == 65 ? 32 : 48, curves[i])));
+        TIMED(vname[i], 0, ok1 = br_ecdsa_i15_vrfy_raw(ec, rh[i], gl == 65 ? 32 : 48, &pub, rsig[i], gl == 65 ? 64 : 96));
+        TIMED(vtname[i], 0, ok2 = br_ecdsa_i15_vrfy_raw(&zc_ec_vt, rh[i], gl == 65 ? 32 : 48, &pub, rsig[i], gl == 65 ? 64 : 96));
+        if (ok1 != 1 || ok2 != 1) dprintf(1, "FAIL cryptotest: the real %s signature did not verify (%u %u)\n", i ? "P-384" : "P-256", ok1, ok2);
+        TIMED(kname[i], 0, (memcpy(q, rq[i], gl), ec->mul(q, gl, sc, gl == 65 ? 32 : 48, curves[i])));
+        TIMED(ktname[i], 0, (memcpy(q, rq[i], gl), zc_ec_vt.mul(q, gl, sc, gl == 65 ? 32 : 48, curves[i])));
+        TIMED(gname[i], 0, zc_ec_vt.mulgen(q, sc, gl == 65 ? 32 : 48, curves[i]));
     }
     for (int bits = 2048; bits <= 4096; bits *= 2) {
         static unsigned char n[512];

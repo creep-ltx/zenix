@@ -43,6 +43,8 @@ sleep 1
 send zdesk -v > /tmp/z1.log 2>&1 &\r
 sleep 10
 shot bad
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -61,6 +63,8 @@ sleep 3
 send echo info Zenix >> /tmp/c\r
 sleep 3
 shot good
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -68,6 +72,8 @@ sleep 8
 send zdesk -v > /tmp/z3.log 2>&1 &\r
 wait displayd: font go 11 120
 sleep 4
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -75,6 +81,8 @@ sleep 8
 send touch /usr/share/fonts/truetype/go.ttf; zdesk -v > /tmp/z4.log 2>&1 &\r
 wait displayd: font go 11 600
 sleep 4
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r

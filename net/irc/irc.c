@@ -654,7 +654,9 @@ static void mode(struct irc *s, const struct msg *m)
     int o = 0;
     for (i = 1; i < m->np && o < (int)sizeof all - 2; i++)
         o += snprintf(all + o, sizeof all - (size_t)o, "%s%s", i > 1 ? " " : "", m->p[i]);
-    all[o] = 0;
+    /* (snprintf returns what it would have written: after one long parameter o is past the buffer. The line was
+     * `all[o] = 0`: a zero byte up to 500 bytes past `all`, audit 2026-12-24 userland-14) */
+    all[o < (int)sizeof all ? o : (int)sizeof all - 1] = 0;
     if (!is_chan(s, t)) {
         irc_print(s, 0, IRC_K_INFO, "-!- mode %s %s", t, all);
         return;

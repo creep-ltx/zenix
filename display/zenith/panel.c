@@ -282,6 +282,11 @@ void panel_tick(void)
     u32 now = sys_time();
     if (clock_key(now) == shown_at || panel_id <= 0)
         return;
+    static u32 zone;                    /* (D128: a zone changed without a word to the session: /etc/clock) */
+    if (ztz_gen() != zone) {
+        zone = ztz_gen();
+        zc_cfg_read(&clock_cfg);
+    }
     int day_changed = clock_key(now) / (clock_cfg.secs ? 86400u : 1440u) != shown_at / (clock_cfg.secs ? 86400u : 1440u);
     tick_seen = sys_ticks();
     char clock[96];
@@ -451,7 +456,9 @@ static void draw_item(int win, int w, const struct mitem *it, int i, int on, int
     }
     if (on)
         zt_part(win, ZP_MENUSEL, PU, y, w - 2 * PU, ih());
-    unsigned fg = it->off ? zt_th.col[ZC_DIM] : on ? zt_th.col[ZC_SELECT_TEXT] : zt_th.col[ZC_TEXT];
+    /* (part's id: its picture is what zt_part drew just now, not the select colour) */
+    unsigned fg = it->off ? zt_th.col[ZC_DIM] : !on ? zt_th.col[ZC_TEXT] :
+                  zt_th.col[zt_lk.menuacc && zt_th.part[ZP_MENUSEL].id ? ZC_ACCENT_TEXT : ZC_SELECT_TEXT];
     int bg = on || pic ? -1 : (int)mbg, tyy = y + (ih() - zt_font[ZF_UI].height) / 2;
     if (it->ckd)
         tick(win, mpad(), y + (ih() - 9) / 2, fg);
@@ -662,6 +669,12 @@ static void zenith_pick(int i, int j)   /* the Zenith menu: Run..., Terminal, Pr
     case 5: logout(); break;
     }
 }
+/* the item chosen only opens a sub-menu and none of that is chosen: a click on it keeps the menu, its sub-menu open */
+static int on_parent(void)
+{
+    struct mitem it;
+    return sel >= 0 && ssel < 0 && item_get(sel, &it) && it.sub && !it.off;
+}
 static void pick(void)
 {
     int m = mopen, i = sel, j = ssel;
@@ -831,11 +844,11 @@ void panel_event(const struct dpyev *e)
         if (e->type == EV_MOTION)
             track(x, y);
         if (e->type == EV_BUTTON && (e->code & 0x80) && held && (e->code & 0x7F) == held) {
+            int w, tx, b1 = held == 1;  /* (the right button let go closes the menu, the Amiga's way) */
             held = 0;
-            int w, tx;
-            if (sel >= 0)
+            if (sel >= 0 && !(b1 && on_parent()))
                 pick();
-            else if (mopen != -2 && in_panel(y) && title_at(x, &w, &tx)) {
+            else if (mopen != -2 && (sel >= 0 || (in_panel(y) && title_at(x, &w, &tx)))) {
                 sticky = 1;             /* let go on its title: the menu stays, a click picks */
                 if (!kbd) {             /* and the keys work as in a menu opened by the keyboard (Esc closes) */
                     kbd = 1;
@@ -860,7 +873,8 @@ void panel_event(const struct dpyev *e)
         return;
     if ((mwin && (int)e->win == mwin) || (swin && (int)e->win == swin)) {   /* a click in a menu that stayed */
         track(x, y);
-        pick();
+        if (!on_parent())
+            pick();
         return;
     }
     for (int i = 0; i < nhits; i++) {

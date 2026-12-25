@@ -538,7 +538,7 @@ claimed in CLAUDE.md as the rule says: `disk`, `fs` and `fs.*` become registered
   asks for it.
 
 ### 8.5 Also changed
-- `NPORT` 16 -> 28 (12 for held ports), `NSVC` 12, new (limits.md).
+- `NPORT` 16 -> 28 (12 for held ports), `NSVC` 12, new (limits.md); 40 since 2026-12-25 (28 ordinary ones).
 - Build step 8 (optional, can be left out on its own): the servers' standard output and error go to the kernel log
   instead of console 1 (a new kind of open file that `kprintf`s what is written to it). Then their messages are in
   `dmesg` and the previous-boot log next to the restart lines, and during the boot they still appear on the screen

@@ -53,13 +53,15 @@ struct uzine_map {
 /* ---- the kernel-blob interface (one build; not frozen) ---- */
 #define ZINB_MAGIC  0x5A494E42u         /* "ZINB": the blob's header, at its image offset ZINB_OFF */
 #define ZINB_OFF    32u                 /* after the ZEXE header (32 bytes): magic, layout, CRC32 of the file */
+#define ZINE_PLAN   0x80000000u         /* zine_args.layout's bit: see there (audit 2026-12-24 ZINE-09) */
 #define ZINE_LAYOUT 2u                  /* 2 (d29 16.23): ide in struct zine_args */
 
 struct zine_range { u32 lo, hi; int chip; };   /* kernel/mem.c's pool ranges, as they are in its table */
 
 /* given by the kernel to the blob's entry (on the caller's kernel stack: the blob copies what it needs first) */
 struct zine_args {
-    u32 layout;
+    u32 layout;                         /* ZINE_LAYOUT; with ZINE_PLAN set only the plan is asked for: a refusal's error, or
+                                         * not negative (an older blob says -EINVAL: it does not know the bit) */
     u32 resume;                         /* the kernel's resume routine: jump there in supervisor mode, d0 the answer,
                                          * d1 the session's seconds, with the hardware as 9.2 leaves it */
     u32 vol, vol_size, blk, blk_size;

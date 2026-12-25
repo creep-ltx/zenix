@@ -29,6 +29,7 @@ static u32 gs_rd(u32 base, u32 off) { return swap32(*(volatile u32 *)(base + off
 static void gs_wr(u32 base, u32 off, u32 v) { *(volatile u32 *)(base + off) = swap32(v); }
 /* the beam's line (VPOSR/VHPOSR, 0xDFF004: V8 in bit 16, V7-V0 in bits 15-8): moves every 64 us on PAL and NTSC */
 static u32 gs_clock(void) { return *(volatile u32 *)0xDFF004 >> 8 & 0x1FF; }
+static void lance_w16(u32 a, u32 v) { *(volatile unsigned short *)a = (unsigned short)v; }
 #endif
 struct udrvquiesce;
 #include "genet-stop.h"
@@ -238,6 +239,18 @@ void stage0_stop(struct hwinfo *hw, int dry)
         hw->genet_stop = genet_stop(hw->genet);
     if (hw->xhci && !dry)                       /* the same for the USB controller, last (DESIGN D46 3.6) */
         hw->xhci_stop = xhci_stop(hw->xhci);
+    /* Audit 2026-12-24 DRV-02: an A2065 (Commodore 0x202/112, Ameristar 0x41D/1) whose LANCE AmigaOS's network stack
+     * left receiving holds INT2 at every frame on the wire; nothing of Zenix takes that interrupt until netd's driver
+     * starts (the level-2 handler's storm guard is the net below this). CSR0 = STOP through the address port: no
+     * interrupt and no DMA until a driver starts the chip again. Any Zorro board the kernel has no driver for stays as
+     * it was. */
+    for (unsigned i = 0; !dry && i < hw->nboards && i < HW_MAXBOARDS; i++) {
+        const struct hwboard *b = &hw->board[i];
+        if ((b->manufacturer == 0x202 && b->product == 112) || (b->manufacturer == 0x41D && b->product == 1)) {
+            lance_w16(b->addr + 0x4002, 0);     /* RAP: CSR0 */
+            lance_w16(b->addr + 0x4000, 4);     /* RDP: STOP */
+        }
+    }
 }
 
 #ifndef HOST_TEST
