@@ -300,7 +300,7 @@ if full:
     w = sec("u")
     check(st("ubad") == 1 and "the signature does not verify" in w and st("urel") == 1 and st("u") == 0 and re.search(r"^extra ", w, re.M),
           "-U: a bad .sig refused, a relative name refused, a signed file installed", w)
-    check(st("unosig") == 1 and "no signature (" in w and st("uforeign") == 1 and w.count("the signature does not verify") >= 2,
+    check(st("unosig") == 1 and "no signature (" in w and st("uforeign") == 1 and "signed by a key this system does not trust" in w,
           "-U (the cable's path): a file without a .sig and one signed by a key this build does not know refused", w)
     w = sec("ref")
     check(st("rbase") == 1 and st("szup") == 1 and "part of the system" in w and st("rlib") == 1 and "is needed by an installed package (extra)" in w and
