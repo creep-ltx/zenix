@@ -782,10 +782,15 @@ def test_fuzz(rounds):
                 rwro += 1
         if rd and not rd % 100:
             print(f"fuzz: {rd} rounds, {crashes} crashes, {hangs} hangs", flush=True)
-        if not rd % 50 and os.getloadavg()[0] > 16:
-            print("load above 16: stopping the fuzz run early", flush=True)
-            break
+        if not rd % 50:                                    # audit 2026-12-24 FS-02: a busy PC is waited for; the run
+            waited = 0                                     # used to stop here after one volume, and still pass
+            while os.getloadavg()[0] > 16 and not os.environ.get("ZENIX_FUZZ_BUSY"):   # (set: one job, allowed on a busy PC)
+                if not waited % 300:
+                    print(f"fuzz: load above 16 at round {rd}: waiting", flush=True)
+                time.sleep(10)
+                waited += 10
     print(f"fuzz: {done} rounds; per kind (refused, EIO, neither, read-only run): {per}; -o rw fell to read-only {rwro} times; slowest {slowest[0]:.1f} s (round {slowest[1]}, kind {slowest[2]})", flush=True)
+    check(f"fuzz: every one of the {rounds} rounds ran ({done})", done == rounds)
     check(f"fuzz: {done} damaged volumes, three mounts each, no crash", crashes == 0, first)
     check("fuzz: no hang", hangs == 0, first)
     ei = sum(k[1] for k in per)

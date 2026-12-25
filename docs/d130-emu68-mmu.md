@@ -145,6 +145,40 @@ touched after it costs an ARM abort. Next step: keep the shadow tables of the la
 **A trap for test kernels:** a kernel built without `ZVNUM` carries 2026103000, older than the card's base, and `zup`
 then puts the previous version of the root back at boot. Build with `ZVNUM=` the installed release's number.
 
+### 7.3 Where the time goes, and what helps (2026-12-25)
+
+The partner: "make it as fast (if possible) as no MMU. We do not want a slow 030/MMU to come to a crawl."
+
+**In Emu68** (counted ARM instructions, QEMU `-icount`; MMU off, first version, now): a call into another code page and
+back 126, 219, 126; a system call 198, 304, 215; a switch of trees with a short run 491, 1,921, 949; computing and loads
+the same in all three. The first guess (section 7.2: the shadow table lost at each switch) was wrong: keeping it gained
+8% on the A1200. What cost most was code that jumps between pages (a program and libz). To be measured on the A1200.
+
+**In Zenix, on any CPU** (FS-UAE 68030, `bench mmu`, off -> on): nothing on computing (but see the ATC below); `stat`
+x1.13, `ls -laR /` x1.13, `read4k` x1.37, a server call x1.66. The price is per request: the record, the copies, the
+windows, two switches. It has not grown since November (4a786cf7 to db2dd54b measured on the 040; only pipes without
+protection became much faster).
+
+**So: fewer requests.** `cat` and `cp` moved 1 KB a request (`md5sum` too, `tar` 512 bytes). With 16 KB of their own
+memory (`zbigbuf`, libz.h; whole pages, lent as they are, no copy page), 68030, `/bin/tcc` (387 KB):
+
+| | old, off | old, on | new, off | new, on |
+|---|---|---|---|---|
+| `cat` to /dev/null | 0.60 s | 1.15 s | 0.35 s | 0.46 s |
+| pipe (`cat` into a reader) | 294 KB/s | 180 KB/s | 466 KB/s | 390 KB/s |
+| `cp` into /tmp | 11.0 s | 14.9 s | 10.0 s | 12.6 s |
+
+`tar` (12.9 -> 17.6 s) and `md5sum` (3.9 -> 4.3 s) are as they were: the same change is to be made there, and in every
+program that moves whole files.
+
+**Not in any figure here: a real 68030's address cache** (22 entries, 88 KB with 4 KB pages; about 35-45 clocks a
+search, MC68030UM 11.7). With protection off `TT0` covers everything and nothing is searched. Ways to spare it,
+*proposed*, none measured (no emulator charges it, no 68030 is among the test machines):
+1. `TT1` is free on the 030. Set to match every user *instruction* fetch (function code 2), code would never take an
+   entry and the 22 would be the data's. What it gives up: a program could run, and by PC-relative addressing read,
+   memory that is not its own. It still could not write any. A decision for the partner.
+2. 8 KB pages (`MMU_PAGE8`): twice the reach, more memory lost to rounding.
+
 ### 7.4 The A1200 again, Emu68 8f6c251 (2026-12-25)
 
 The same kernel and measurements as 7.2, one run each, the 11 stray accesses stopped again.
@@ -160,7 +194,7 @@ The same kernel and measurements as 7.2, one run each, the 11 stray accesses sto
 | big file read | 7,008 KB/s | 6,203 KB/s | 6,544 KB/s |
 | network to / from the Amiga | 18.6 / 29.3 MB/s | 5.8 / 10.3 MB/s | 11.4 / 21.2 MB/s |
 
-What is left is mostly the price per request of section 7.3 (on branch d130-speed), and the switch of trees.
+What is left is mostly the price per request of section 7.3, and the switch of trees.
 
 ### 7.5 The desktop under protection (2026-12-25, the A1200, Emu68 8f6c251)
 

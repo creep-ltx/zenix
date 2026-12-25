@@ -9,7 +9,7 @@
 # usage: bash tests/zfsd-test.sh build/zenixfs-tool    (from zenixfs/, as `make test` runs it)
 TOOL=$(realpath "${1:-build/zenixfs-tool}")
 cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d /tmp/zfsdt.XXXXXX)
+T=$(mktemp -d "${TMPDIR:-/tmp}/zfsdt.XXXXXX")
 trap 'rm -rf $T' EXIT
 gcc -m32 -DZHOST -DZFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation -fsanitize=address,undefined -fno-omit-frame-pointer \
     -o $T/zfsd tools/host/fsd-host.c tools/host/hostdisk.c user/zenixfs_disk.c zenixfs/zenixfs.c || { echo "FAIL build zfsd-host"; exit 1; }
@@ -198,6 +198,38 @@ run $T/rw.img $T/rw.txt $T/rwout
 [ "$(grep -c '^fill[wc] -> ok' $T/rwout)" = 13 ] && ! grep -q 'differs' $T/rwout && "$TOOL" fsck $T/rw.img > /dev/null 2>&1 &&
     check "fix-ext2 zfsd: files written after a delete, a rename over one and a rewrite read back as written" ok ||
     { check "fix-ext2 zfsd: a file read back wrong" bad; grep 'fill\|unlink\|rename' $T/rwout | head; }
+
+# ---- audit 2026-12-24 FS-08: names of more than 63 bytes (zenixfs-tool put on a PC) ----
+# They were not listed at all, so `rm -r` of their directory ended "directory not empty" with nothing to see. Now
+# listed as START~INODE (hexadecimal); that name opens, renames and removes them
+"$TOOL" mkfs $T/ln.img 8 > /dev/null
+L1=a-very-long-file-name-of-seventy-two-bytes-0123456789-0123456789-0123456.txt
+L2=$(printf 'r\303\244ksm\303\266rg\303\245s-%.0s' 1 2 3 4 5 6)and-more
+mkdir -p $T/ln/dir/$L2; echo long-one > $T/ln/dir/$L1; echo inner > $T/ln/dir/$L2/inner; echo short > $T/ln/dir/short
+"$TOOL" put $T/ln.img -r $T/ln/dir /dir > /dev/null || { echo "FAIL put long names"; exit 1; }
+printf 'mount\nls /dir\n' > $T/ln.txt; run $T/ln.img $T/ln.txt $T/out
+A1=$(tr ' ' '\n' < $T/out | grep '^a-very-long.*~[0-9a-f]*$'); A2=$(tr ' ' '\n' < $T/out | grep '^r.*~[0-9a-f]*$')
+printf 'mount\nopen /dir/%s r\nread %%1 0 20\nstat /dir/%s\nopen /dir/%s r\nopen /dir/%s/inner r\nread %%3 0 20\nrename /dir/%s /dir/renamed\nunlink /dir/%s/inner\nrmdir /dir/%s\nunlink /dir/%s\nunlink /dir/renamed\nls /dir\nunlink /dir/short\nrmdir /dir\nsync\n' \
+    "$A1" "$A1" "$L1" "$A2" "$A1" "$A2" "$A2" "$A1" > $T/ln.txt
+run $T/ln.img $T/ln.txt $T/out2
+[ ${#A1} -le 63 ] && [ -n "$A1" ] && [ -n "$A2" ] && [ "$(printf %s "$A2" | wc -c)" -le 63 ] && printf %s "$A2" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 &&
+    grep -q '^read -> 9 long-one' $T/out2 && grep -q '^read -> 6 inner' $T/out2 && [ "$(grep -c '^open -> [0-9]' $T/out2)" = 3 ] &&
+    grep -q '^rename -> 0' $T/out2 && [ "$(grep -c '^unlink -> 0' $T/out2)" = 3 ] && grep -q '^unlink -> -2' $T/out2 &&
+    [ "$(grep -c '^rmdir -> 0' $T/out2)" = 2 ] && grep -q '^ls -> \. \.\. short (' $T/out2 && "$TOOL" fsck $T/ln.img > /dev/null 2>&1 &&
+    check "FS-08 zfsd: names of 72 and 96 bytes are listed as START~INODE (whole UTF-8 characters); that name and the full name open them; rename, rm, rmdir work; fsck clean" ok ||
+    { check "FS-08 zfsd: names over 63 bytes" bad; cat $T/out $T/out2; }
+
+# ---- audit 2026-12-24 FS-04: a commit that fails is said, by the server and to umount ----
+# (the disk refuses every write after "cut 0": the timer's commit loses the change; it was dropped without a word and
+# umount answered 0)
+"$TOOL" mkfs $T/fc.img 8 > /dev/null
+printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncut 0\ncommit\nhealth\nopen /b wc\numount\n' > $T/fc.txt; run $T/fc.img $T/fc.txt $T/out
+grep -q '^commit -> -5' $T/out && [ "$(grep -c 'saving failed' $T/out)" = 1 ] && grep -q '^health -> 1' $T/out && grep -q '^open -> -' $T/out && grep -q '^umount -> -5' $T/out &&
+    check "FS-04 zfsd: a failed commit is said once in the log, the volume then only reads (FS_HEALTH 1), umount answers -EIO" ok ||
+    { check "FS-04 zfsd: a failed commit" bad; cat $T/out; }
+printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncommit\nhealth\numount\n' > $T/fc.txt; run $T/fc.img $T/fc.txt $T/out
+grep -q '^commit -> 0' $T/out && grep -q '^health -> 0' $T/out && grep -q '^umount -> 0' $T/out && ! grep -q 'saving failed' $T/out &&
+    check "FS-04 zfsd: ... and a commit that works says nothing" ok || { check "FS-04 zfsd: a commit that works" bad; cat $T/out; }
 
 echo "zfsd-test: $pass passed, $fail failed"
 [ $fail = 0 ]

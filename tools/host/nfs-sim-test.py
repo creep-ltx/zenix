@@ -356,8 +356,26 @@ def t_bigdir():
         want.setdefault(pos, r)
         ok(want[pos] == r, "readdir at position %d again: %s / %s" % (pos, r, want[pos]))
     ok(c.cmd("readdir %d 302" % ino).startswith("0 "), "past the end: 0")
+    n0 = len(sim.log)
+    r = c.cmd("readdir %d 400" % ino)
+    ok(r.startswith("0 ") and len(sim.log) - n0 < 20 and not any("does not settle" in l for l in c.logs()),
+       "a position far past the end is the end too, without asking the NAS 200 times (audit FS2-N05): %s, %d calls" % (r, len(sim.log) - n0))
     r40 = c.cmd("readdir %d 42" % ino)
     ok(" f040 " in r40, "position 42 is f040 (after . and ..): " + r40)
+    # a run of names too long to show (over 63 bytes) fills whole answers: the names after it are still listed
+    # (audit 2026-12-24 round 2, FS2-N04)
+    sim.mkdir("long")
+    for i in range(5):
+        sim.put_file("long/a%d" % i, b"")
+        sim.put_file("long/z%d" % i, b"")
+    for i in range(60):
+        sim.put_file("long/m%02d-%s" % (i, "x" * 90), b"")
+    c.all = []
+    r = c.cmd("ls long")
+    got = sorted(l.split()[0] for l in c.all if l.startswith("  "))
+    ok(res(r) == 0 and got == [".", ".."] + ["a%d" % i for i in range(5)] + ["z%d" % i for i in range(5)],
+       "60 names over 63 bytes in a row are left out, the names after them are listed: %s %s" % (r, got))
+    ok(any("longer than 63 bytes" in l for l in c.logs()), "and the log says names were left out")
     # a bad cookie mid-listing: the listing starts again and skips to the position
     sim.fault("badcookie", 1)
     r = c.cmd("readdir %d 250" % ino)
@@ -369,6 +387,180 @@ def t_bigdir():
     ok(res(r) == 0 and "entries=303" in r, "READDIR when READDIRPLUS is refused: " + r)
     c.cmd("close %d" % ino)
     c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
+def t_inos():
+    """inode numbers the kernel can take: FS_OPEN and FS_CHDIR answer the number, and a negative answer is an error
+    there (a 32-bit long), so no number may have the top bit set (4.4; audit 2026-12-24 round 2, FS2-N02)"""
+    sim = new_sim()
+    sim.next_fileid = 0x80000010               # a low half of 2^31 and more
+    sim.put_file("high.txt", b"high")
+    sim.next_fileid = (5 << 32) | 2            # a low half of 2: the root's number, so the probe's
+    sim.put_file("two.txt", b"two")
+    sim.next_fileid = (1 << 32) | 5000         # the same low half twice, both held open: one takes the probe's
+    sim.put_file("c1.txt", b"one")
+    sim.next_fileid = (2 << 32) | 5000
+    sim.put_file("c2.txt", b"two")
+    sim.next_fileid = 0xFFFFFFF0
+    sim.mkdir("hdir")
+    sim.next_fileid = 7000
+    c = Client()
+    c.cmd("mount")
+    seen = {}
+    for name, text in (("high.txt", "high"), ("two.txt", "two"), ("c1.txt", "one"), ("c2.txt", "two")):
+        r = c.cmd("open %s r" % name)
+        ino = res(r) or 0
+        ok(2 < ino < 0x80000000 and field(r, "ino") == str(ino), "open %s answers a number below 2^31: %s" % (name, r))
+        ok(ino not in seen, "%s has a number of its own (%d, as %s)" % (name, ino, seen.get(ino)))
+        seen[ino] = name
+        r = c.cmd("read %d 0 10" % ino)
+        ok("text=" + text in r, "and the number reads %s: %s" % (name, r))
+    r = c.cmd("chdir hdir")
+    ok(2 < (res(r) or 0) < 0x80000000, "chdir answers a number below 2^31: " + r)
+    c.all = []
+    r = c.cmd("ls /")
+    inos = [int(l.split()[1]) for l in c.all if l.startswith("  ")]
+    ok(res(r) == 0 and len(inos) == 7 and all(0 < i < 0x80000000 for i in inos), "the listing's numbers too: %s %s" % (r, inos))
+    for ino in seen:
+        c.cmd("close %d" % ino)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
+def t_lost():
+    """bytes a program was told were written, and what becomes of them when their commit goes wrong (7.3, 3.4; audit
+    2026-12-24 round 2, FS2-N03)"""
+    sim = new_sim()
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    # hard: the commit after a close is not given up when its connection breaks twice; the bytes are kept and saved
+    ino = res(c.cmd("open k.bin wc"))
+    c.cmd("write %d 0 @6000:K" % ino)
+    sim.fault("cut", 2, proc=21)
+    c.cmd("close %d" % ino)
+    left = "?"
+    for i in range(40):
+        c.cmd("sleep 500")
+        left = field(c.cmd("stats"), "unsaved")
+        if left == "0":
+            break
+    ok(left == "0" and not any("not be saved" in l for l in c.logs()) and bytes(sim.path("k.bin").committed) == b"K" * 6000,
+       "hard: a commit whose connection broke twice is tried again, nothing is dropped (unsaved %s): %s" % (left, c.logs()[-3:]))
+    ok(res(c.cmd("sync")) == 0, "and sync has nothing to report")
+    # a commit the NAS answers with an error: logged, and the next sync says -EIO, once
+    ino = res(c.cmd("open e.bin wc"))
+    c.cmd("write %d 0 @3000:E" % ino)
+    sim.fault("ioerr", 1, proc=21)
+    c.cmd("close %d" % ino)
+    c.cmd("sleep 1000")
+    ok(any("may not be saved" in l for l in c.logs()), "a commit answered with an error is logged")
+    r1, r2 = c.cmd("sync"), c.cmd("sync")
+    ok(res(r1) == -5 and res(r2) == 0, "and the next sync answers -EIO, once: %s / %s" % (r1, r2))
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+    # soft: the same two breaks end the commit, as soft says: logged, and sync says so
+    sim = new_sim()
+    c = Client("-c", "st2")
+    c.cmd("mount")
+    ino = res(c.cmd("open k.bin wc"))
+    c.cmd("write %d 0 @6000:K" % ino)
+    sim.fault("cut", 2, proc=21)
+    c.cmd("close %d" % ino)
+    c.cmd("sleep 6000")
+    r = c.cmd("sync")
+    ok(any("not be saved" in l for l in c.logs()) and res(r) == -5, "soft: given up after two breaks, logged, sync -EIO: " + r)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
+def t_walk():
+    """the path walk and symbolic links (4.5; audit 2026-12-24 round 2, FS2-N06 and FS2-N08)"""
+    sim = new_sim()
+    sim.put_file("t.txt", b"target")
+    sim.mkdir("dir")
+    sim.put_file("dir/in.txt", b"inside")
+    long = "a-symbolic-link-with-a-name-over-27-bytes"
+    sim.symlink(long, "t.txt")
+    sim.symlink(long + "-dir", "dir")
+    sim.symlink("lnk", "t.txt")
+    sim.mkdir("many")
+    for i in range(150):
+        sim.put_file("many/f%03d" % i, b"%d" % i)
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    # a link whose name the name cache does not keep (over 27 bytes) is followed: last in the path, and in the middle
+    r = c.cmd("stat " + long, wait=15)
+    ok(res(r) == 0 and field(r, "size") == "6" and field(r, "mode") == "100644", "a link with a 41-byte name is followed: " + r)
+    r = c.cmd("stat %s-dir/in.txt" % long, wait=15)
+    ok(res(r) == 0 and field(r, "size") == "6", "and one in the middle of a path: " + r)
+    r = c.cmd("lstat " + long, wait=15)
+    ok(res(r) == 0 and field(r, "mode") == "120777", "lstat shows the link itself: " + r)
+    c.end()
+    sim.stop()
+    # actimeo=0: a name used a second time is looked up again; the walk ends (audit 2026-12-24 round 2, FS2-N07)
+    sim = new_sim()
+    sim.mkdir("dir")
+    sim.put_file("dir/in.txt", b"inside")
+    c = Client("-c", "a0t2")
+    c.cmd("mount")
+    r1, r2 = c.cmd("stat dir/in.txt", wait=15), c.cmd("stat dir/in.txt", wait=15)
+    ok(res(r1) == 0 and res(r2) == 0 and field(r2, "size") == "6", "actimeo=0: the same path twice: %s / %s" % (r1, r2))
+    sim.put_file("dir/in.txt", b"longer now")
+    r = c.cmd("stat dir/in.txt", wait=15)
+    ok(field(r, "size") == "10", "and a change on the NAS is seen at once: " + r)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+    # a link's READLINK is out (its answer lost) while a big listing turns the whole handle table over: the link's
+    # slot stays the link's, and the call sent again reads the link, not the file that would have taken its slot
+    sim = new_sim()
+    sim.put_file("t.txt", b"target")
+    sim.symlink("lnk", "t.txt")
+    sim.mkdir("many")
+    for i in range(150):
+        sim.put_file("many/f%03d" % i, b"%d" % i)
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    sim.fault("drop", 1, proc=5)
+    r = c.cmd("bg stat lnk")
+    rid = r.split()[-1]
+    c.cmd("sleep 300")
+    c.cmd("ls many")
+    r = c.cmd("wait " + rid, wait=40)
+    ok(res(r) == 0, "a link read while the handle table turns over: its READLINK, sent again, still reads the link: " + r)
+    c.cmd("quit")
+    c.end()
+    sim.stop()
+
+
+def t_full():
+    """every request slot held by a program waiting on a NAS that is gone: mount's list, df, sync and umount still
+    never hang (5.3; audit 2026-12-24 round 2, FS2-N10)"""
+    sim = new_sim()
+    sim.put_file("f.txt", b"f")
+    c = Client("-c", "t2")
+    c.cmd("mount")
+    c.cmd("statfs")
+    sim.fault("blackhole", True)
+    ids = [c.cmd("bg stat f.txt").split()[-1] for i in range(8)]     # the small profile's 8 slots, all waiting
+    c.cmd("sleep 3000")
+    ok(any("not answering" in l for l in c.logs()), "the NAS is not answering")
+    t0 = time.time()
+    r = c.cmd("statfs", wait=20)
+    ok(res(r) == 0 and "bsize=1024" in r, "statfs with every slot held: the last known sizes, at once: " + r)
+    r = c.cmd("stat /", wait=20)
+    ok(res(r) == 0 and field(r, "ino") == "2", "stat of the export's root too: " + r)
+    r = c.cmd("sync", wait=20)
+    ok(res(r) == 0, "sync (nothing unsaved): 0 at once: " + r)
+    r = c.cmd("quit", wait=30)
+    ok(res(r) == 0 and time.time() - t0 < 25, "umount: answered (%.1f s for the four): %s" % (time.time() - t0, r))
+    rs = [res(c.cmd("wait " + i, wait=20)) for i in ids]
+    ok(rs == [-5] * 8, "and the eight waiting requests end with -EIO: %s" % rs)
     c.end()
     sim.stop()
 
@@ -446,6 +638,23 @@ def t_restart():
     c.cmd("sleep 1500")
     r = c.cmd("sync", wait=60)
     ok(bytes(sim.path("s.bin").committed) == b"C" * 9000, "a restart before the background commit: whole after it: %d" % len(sim.path("s.bin").committed))
+    # an older piece is never sent again over newer bytes (audit 2026-12-24 round 2, FS2-N01): after a restart, a
+    # write over a part of an unsaved range, then one over the whole of it
+    ino = res(c.cmd("open o.bin wc"))
+    c.cmd("write %d 0 @4096:a" % ino)
+    sim.fault("restart")
+    c.cmd("write %d 1000 @2000:b" % ino)
+    r = c.cmd("sync", wait=60)
+    got = bytes(sim.path("o.bin").committed)
+    ok(res(r) == 0 and got == b"a" * 1000 + b"b" * 2000 + b"a" * 1096,
+       "a restart, then a write over part of the unsaved bytes: the newer bytes stay (%s, %d a, %d b)" % (r, got.count(b"a"), got.count(b"b")))
+    c.cmd("write %d 0 @4096:c" % ino)
+    sim.fault("restart")
+    c.cmd("write %d 0 @4096:d" % ino)
+    r = c.cmd("sync", wait=60)
+    got = bytes(sim.path("o.bin").committed)
+    ok(res(r) == 0 and got == b"d" * 4096, "a restart, then a write over all of them: the newer bytes stay (%s, %d d)" % (r, got.count(b"d")))
+    c.cmd("close %d" % ino)
     c.cmd("quit")
     c.end()
     sim.stop()
@@ -502,7 +711,7 @@ def t_stale():
     ok(sim.path("new.txt").fileid == fid, "the simulator reused the fileid")
     r = c.cmd("stat new.txt")
     ok(res(r) == 0 and int(field(r, "ino")) != old, "the new file gets another number while the old one is held: %s (old %d)" % (r, old))
-    ok(int(field(r, "ino")) & 0x80000000, "from the probe (top bit set)")
+    ok(0x40000000 <= int(field(r, "ino")) < 0x80000000, "from the probe (0x40000000 and up, the top bit clear): " + r)
     ok(c.cmd("read %d 0 10" % old).startswith("-116"), "the old one reads -ESTALE")
     c.cmd("quit")
     c.end()
@@ -905,7 +1114,7 @@ SCENARIOS = {
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,
-    "silly": t_silly,
+    "silly": t_silly, "inos": t_inos, "lost": t_lost, "walk": t_walk, "full": t_full,
 }
 
 

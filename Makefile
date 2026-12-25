@@ -305,11 +305,12 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # DESIGN D19 step 1). Its RAM disk carries no test scripts (NOTESTS=1: the mount tests run none of /tests); that made
 # room for D20 step 1's 8 KB (3 blocks were free). Since D97 (2026-12-18) it is an HD floppy (1.76 MB, booted from an
 # HD drive in FS-UAE: fsuae/mounts.fs-uae), so the RAM floppy alone binds the kernel (KERNEL_MAX, ksize-check's ROOM).
+# 616 since the file-system audit's fixes (2026-12-25, branch fixfs: 2.9 KB of the built-in ext2 server).
 # 627 since D97 (2026-12-18): 10 KB of the RAM floppy's 48 free blocks given to the kernel (38 left).
 # 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
 # more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
 # CON-01: 30 left).
-RAMDISK_K := 619
+RAMDISK_K := 616
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).

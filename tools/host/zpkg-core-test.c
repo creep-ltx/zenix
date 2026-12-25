@@ -275,6 +275,7 @@ static void t_trust(void)
               "a 32-character snapshot name");
         /* DESIGN D21 amendment 1: "keys N", the records of the channel's key list */
         CHECK(ix.keys == 0, "a list without a keys line names no key list");
+        zp_index_free(&ix);
         static const char *badkeys[] = { "keys\n", "keys 0\n", "keys 17\n", "keys x\n", "keys 1 2\n", "keys 1\nkeys 1\n" };
         for (size_t k = 0; k < sizeof badkeys / sizeof *badkeys; k++) {
             snprintf(buf, sizeof buf, "zpkgindex 1\nchannel stable\n%sserial 2026110301\ndate 20261103\n"

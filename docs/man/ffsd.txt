@@ -17,7 +17,9 @@ DESCRIPTION
     Its lines in dmesg start with ffsd: a volume it refuses and why, a
     volume mounted read-only and why, lost blocks given back, a change
     a power cut left half done and now finished, a bad option, a write
-    that failed.
+    that failed. When the last changes cannot be written at umount it
+    says so there, and umount(8) says "unmounted, but its last changes
+    could not be saved".
 
     A damaged volume answers errors, never a crash: a file whose list
     of blocks loops or leaves the volume answers an I/O error when it

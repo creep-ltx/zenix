@@ -27,8 +27,10 @@ EXIT STATUS
 NOTES
     One process for each NFS mount, about 112 KB while idle on a machine
     without fast RAM (more as its cache fills, at most a 160 KB heap).
-    For now it serves reading only (D23 step 2): every change answers
-    "read-only file system".
+    While the NAS does not answer, mount's list, df, sync and umount are
+    answered at once from what nfscd knows, also when every request slot
+    (8, or 32 with fast RAM) is held by a program waiting on the NAS;
+    umount then ends those programs' requests with an I/O error.
 
 SEE ALSO
     mount(8), umount(8), dmesg(1)

@@ -51,7 +51,12 @@ DESCRIPTION
     checked first by mount -a: "mount: DEV was not unmounted cleanly:
     fsck.ext2 -y DEV", then fsck.ext2's lines; one fsck.ext2 cannot
     repair is mounted as it is and stays marked. A plain mount only warns
-    (umount it, then run fsck.ext2 -y). DESIGN D17.
+    (umount it, then run fsck.ext2 -y). DESIGN D17. A volume on which
+    damage is met while it is used ("ext2: damaged: ..." in dmesg(1): a
+    block number or name that points into the volume's own tables, a
+    broken directory) is read-only from that moment: every change
+    answers "read-only file system" until it has been unmounted and
+    checked with fsck.ext2 -y (the root: at the next start, by itself).
     ZenixFS: changes are kept in memory and committed atomically three
     seconds after the first change, at sync(1) and at umount, so a power
     cut leaves the volume as it was at the last commit (docs/zenixfs.md).
@@ -209,7 +214,9 @@ DESCRIPTION
                  seconds (0: asked every time; default 3-60).
       rw, defaults, async: accepted, the defaults.
     While the NAS does not answer, mount's list, df and sync never wait
-    (the last known sizes; sync tells of unsaved data in dmesg).
+    (the last known sizes; sync tells of unsaved data in dmesg), and
+    neither does umount, however many programs wait on the NAS: umount
+    ends their requests with an I/O error.
     An NFS mount may not be on /, /bin, /sbin, /etc or anything below
     them: the network's own programs and files live there. In
     /etc/fstab the type is nfs (options: those of -o); mount -a mounts

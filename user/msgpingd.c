@@ -15,7 +15,8 @@
  * FS_LINKED wrongly: FS_OPEN of anything but its root and /f -1025 (FSL_A1 for a one-path request: outside the table),
  * FS_READ and FS_READDIR -1024 (requests that never ask for it), anything else -1024 with the path left as it is (a
  * valid answer: the kernel goes on at that text, from /); its root opens as a directory, /f as a file; FS_ROOT 2,
- * FS_SYNC and FS_CLOSE 0, FS_QUIT ends it. -fsdir: an older filesystem server (DESIGN D49's fallback): its root lists
+ * FS_SYNC and FS_CLOSE 0, FS_QUIT ends it with -5 (its last save failed: FS-04); /g is a file whose FS_READ answers one
+ * byte more than was asked (FS-07). -fsdir: an older filesystem server (DESIGN D49's fallback): its root lists
  * ".", ".." and n00 .. n49 (inodes 10 .. 59, files) through FS_READDIR only, FS_READDIRS is -ENOSYS as every
  * request it does not know; FS_OPEN, FS_STAT, FS_LSTAT of the root or of a name, FS_FSTAT, FS_CLOSE, FS_SYNC, FS_QUIT.
  * -fswin (DESIGN D60 stage 2, tools/mmu-test.sh): a filesystem server whose files are WIN_SIZE bytes of the pattern
@@ -356,14 +357,17 @@ int main(int argc, char **argv)
         if (fs) {
             if (m->type == FS_SYNC && fs != 3) for (;;) sys_sleep(100);
             if (fs == 4 && m->type != FS_ROOT && m->type != FS_CLOSE && m->type != FS_QUIT) for (;;) sys_sleep(100);
-            if (m->type == FS_QUIT) { sys_reply(m, 0); return 0; }
+            if (m->type == FS_QUIT) { sys_reply(m, fs == 3 ? -5 : 0); return 0; }   /* (-fslinked: "my last save failed") */
             int root = fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/");
-            if (root || (fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/f"))) {
+            int g = fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/g");
+            if (root || g || (fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/f"))) {
                 u32 *st = (u32 *)m->a[3];               /* struct ustat: ino, mode, size, mtime, uid, gid, links */
                 memset(st, 0, 28);
-                st[0] = root ? 2 : 3; st[1] = root ? 040755 : 0100644; st[2] = root ? 0 : 10; st[6] = 1;
+                st[0] = root ? 2 : g ? 4 : 3; st[1] = root ? 040755 : 0100644; st[2] = root ? 0 : 10; st[6] = 1;
                 r = (int)st[0];
-            } else if (fs == 3)
+            } else if (fs == 3 && m->type == FS_READ && m->a[0] == 4)
+                r = (int)m->a[3] + 1;                   /* /g: one byte more than was asked (audit 2026-12-24 FS-07) */
+            else if (fs == 3)
                 r = m->type == FS_ROOT ? 2 : m->type == FS_SYNC || m->type == FS_CLOSE ? 0 : m->type == FS_OPEN ? -1025 : -1024;
             else
                 r = m->type == FS_ROOT && (fs == 1 || fs == 4) ? 2 : -38;

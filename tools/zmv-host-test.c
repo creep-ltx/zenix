@@ -9,6 +9,8 @@
 #include <string.h>
 #include "../user/zmv.h"
 
+unsigned zcrc32(unsigned crc, const void *p, unsigned n);        /* user/zcrc.c (libz.h is not for the PC) */
+
 static int fails, checks;
 static void ok(int c, const char *what)
 {

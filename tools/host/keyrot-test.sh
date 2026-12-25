@@ -43,7 +43,7 @@ same() { if cmp -s "$2" "$3"; then ok "$1"; else bad "$1"; fi; }
 # shellcheck disable=SC2046
 $HOSTCC -std=gnu99 -g -O1 -Wall -Wextra -Werror -ffunction-sections -Wl,--gc-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer \
     -DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -Icrypto/bearssl/inc -Icrypto/bearssl/src \
-    -o "$H" tools/host/keyrot-host.c crypto/zc/zc_keys.c crypto/zc/zc_sig.c crypto/zc/zc_verify.c \
+    -o "$H" tools/host/keyrot-host.c crypto/zc/zc_keys.c crypto/zc/zc_sig.c crypto/zc/zc_verify.c crypto/zc/zc_ed25519.c \
     crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c \
     $(find crypto/bearssl/src/hash crypto/bearssl/src/codec -name '*.c' | sort) 2>"$W/build.log" ||
     { tail -20 "$W/build.log"; echo "FAIL keyrot-test: keyrot-host does not build"; exit 1; }

@@ -112,7 +112,9 @@ request cache matches **the client's address, port and xid**, so the same port i
 answered from the cache instead of done twice. If it still comes back with "no such file" or "exists" (the cache lost
 it), the error is passed on, as Linux does, except for CREATE in exclusive mode, whose verifier proves the file is ours
 (4.5). A request whose answer was a record too big for the buffer, or that broke the connection twice, fails with -EIO
-(logged) instead of being retried for ever. No TCP keepalive (lwIP's idle time is 2 hours and netd has no option for it):
+(logged) instead of being retried for ever; **except, on a hard mount, a `WRITE` or `COMMIT` that no request waits for**
+(the commit after a close, the resend after a restart of the NAS): it is tried until answered, as "hard" says, because
+giving it up would drop bytes a program was told were written (audit 2026-12-24 round 2, FS2-N03). No TCP keepalive (lwIP's idle time is 2 hours and netd has no option for it):
 a NAS that vanished while idle is found at the next request, by `timeo`.
 
 ## 4. nfscd, the server process
@@ -195,9 +197,12 @@ pins). Rules:
 
 1. **A file is its (fileid, handle bytes)**: a Linux server reuses inode numbers after a delete, so the same fileid with
    another handle is another file.
-2. **Its number is the fileid's low 32 bits** when that number is free in the table or already belongs to the same
-   file; else (a clash, or the old file of a reused fileid still held) a number from a probe that starts at a hash of
-   the fileid with the top bit set. So numbers are the same across nfscd's restarts in the normal case (`ls -i`,
+2. **Its number is the fileid's low 32 bits** when that number is below 2^31 and free in the table or already belongs
+   to the same file; else (a clash, the old file of a reused fileid still held, or a low half of 2^31 and more) a
+   number from a probe that starts at a hash of the fileid, in 0x40000000..0x7FFFFFFF. **No number has the top bit
+   set:** `FS_OPEN` and `FS_CHDIR` answer the number, and the kernel reads a negative answer as an error (audit
+   2026-12-24 round 2, FS2-N02: the probe's numbers had the top bit set, so such a file could not be opened and its
+   table entry was never given back). So numbers are the same across nfscd's restarts in the normal case (`ls -i`,
    `find`'s loop check, D13's key), and two files are never given one number at the same time.
 3. **The export's root** is always number 2 (the kernel keeps it across restarts, D11 5.4); a fileid whose low half is 2
    takes the probe's number instead. Numbers 0 and 1 are never given.
@@ -290,7 +295,11 @@ So **a killed program waiting on a dead NAS ends within one turn of nfscd's loop
   errors on files may then lose data; said in `mount`'s page (Linux says the same).
 - **While the NAS is "not answering"**, whatever the mode: `STATFS` and `STAT` of the export's root are answered from
   the cache (so `mount`'s list and `df`, which stat every mount, never hang), and `FS_SYNC` answers -EIO at once with a
-  log line, keeping the unsaved data (so `sync`, `zup`'s sync in an update and `reboot` never hang on it).
+  log line, keeping the unsaved data (so `sync`, `zup`'s sync in an update and `reboot` never hang on it). This holds
+  also when every request slot (8 small, 32 large) is held by a program waiting on the NAS: these requests and
+  `FS_QUIT` are then taken without a free slot (`NFS_P_GONE`, `nfs_bounded`); `FS_QUIT` takes the slot of one of the
+  waiting requests, which it would end with -EIO anyway (audit 2026-12-24 round 2, FS2-N10: before, they waited in
+  nfscd's queue for a slot, so `df`, `sync` and `umount` hung behind eight hung programs).
 - **Not answering is never a crash:** nfscd stays up, its D11 entry stays running, nothing counts toward D11's five ends.
 
 ### 5.4 Reboot and the reset warning (kernel change 2, section 12)
@@ -311,7 +320,9 @@ As every NFS client: **attributes are cached** for a while (files 3 s rising to 
 directories 30-60 s: Linux's `acregmin`/`acregmax`/`acdirmin`/`acdirmax`), **names are cached** (name -> handle, per
 directory, dropped when the directory's change time moves; sized with the handle table, 6.3), and **every `FS_OPEN` asks
 `GETATTR` again** (close-to-open consistency: a file the PC changed and closed is seen whole by the next open on Zenix).
-The code `a0` turns the attribute cache off (slower, for files two machines write at once).
+The code `a0` turns the attribute cache off (slower, for files two machines write at once), and with it the name cache
+in the path walk: every name is looked up (audit 2026-12-24 round 2, FS2-N07: before, a path whose name was cached
+never came back with `a0`, the walk asked `ACCESS` for ever).
 
 D13's key takes `size` and `mtime` from that fresh `GETATTR`, so a program changed on the NAS is loaded afresh at its
 next start. **A limit, said in `mount`'s page:** a change on the NAS that keeps the size and falls in the same second as
@@ -331,10 +342,16 @@ verifier. nfscd gives the kernel **the entry's position** as its cookie and keep
 small, 64 large), a table of (position -> NFS cookie) at each chunk's start and the last chunk, so any position can be
 asked for again with one call. If the directory's change time moved between two calls, or the NAS refuses the cookie
 verifier (`NFS3ERR_BAD_COOKIE`), the listing restarts from the start and skips to the position: an entry may be seen
-twice or missed, as on every NFS client; said. `READDIRPLUS`'s attributes and handles fill the handle table and the name
+twice or missed, as on every NFS client; said. A position past the directory's end (it shrank under the listing) is
+answered as the end (audit 2026-12-24 round 2, FS2-N05: before, 200 calls to the NAS and then -EIO). `READDIRPLUS`'s attributes and handles fill the handle table and the name
 cache (sized together, so `ls -l` of a directory of up to 256 entries on the small profile needs no `LOOKUP` or
-`GETATTR` per file). **A name longer than 63 bytes** cannot be shown (`udirent.name[64]`, frozen): it is left out and the
-log says so once per directory.
+`GETATTR` per file). (The name cache keeps names of up to 27 bytes; longer ones are looked up each time. A symbolic
+link is read straight after its `LOOKUP`, pinned in the handle table until its `READLINK` is answered: audit 2026-12-24
+round 2, FS2-N06 and FS2-N08.) **A name longer than 63 bytes** cannot be shown (`udirent.name[64]`, frozen): it is left out and the
+log says so once per directory. The names after it are still listed: an answer that held only names left out is
+followed by the next one (audit 2026-12-24 round 2, FS2-N04: before, such an answer ended the listing, so a run of
+about fifteen long names hid every file after it); 200 answers without one entry to show end the request with -EIO
+and "a directory listing does not settle".
 
 ## 7. Writes and their safety
 
@@ -346,7 +363,10 @@ for the file, and copies the rest as room comes (the client's buffer stays valid
 count when every piece's `WRITE` was answered, never short except on a real error or a cancel (5.2). Each answer carries
 the NAS's **write verifier** (it changes when the NAS restarts). The bytes stay until a `COMMIT` that covers them returns
 **the same verifier** as their writes; then they are dropped. A verifier that changed means the NAS restarted and may
-have lost them: nfscd writes them again and commits again. Each unsaved range keeps **the credentials of the program
+have lost them: nfscd writes them again and commits again. Old bytes never end up over newer ones: a piece sent
+again is followed, in order, by the newer answered pieces over the same bytes, and an answered piece wholly under a
+newer answered one is dropped (audit 2026-12-24 round 2, FS2-N01: before, a write over unsaved bytes after a restart
+could be overwritten on the NAS by the resend of the older bytes). Each unsaved range keeps **the credentials of the program
 that wrote it** (uid, gid, groups), used for its `COMMIT` and any resend (a server checks permission on both; root's
 would be squashed).
 
@@ -364,9 +384,10 @@ instead (each `write` is on the NAS's disk when it returns; slower).
 process with an open file on a dead NAS would hang inside the kernel). So **nfscd answers `FS_CLOSE` at once** and
 commits that file in the background. The bytes are already on the NAS (each `write` returned only after its `WRITE` was
 answered), so another machine that opens the file sees them (close-to-open holds); only their safety on the NAS's disk
-waits for the commit. **A commit that fails is told only in the kernel log** ("nfs0: /nas/x: written data may not be
-saved: the NAS restarted and the data could not be sent again"): `file_close` gives programs no result, and `sync`
-reports only the root's. Said in `mount`'s page. (A later `fsync` would be `FS_SYNC` for one file with a result; not in
+waits for the commit. **A commit that fails is told in the kernel log** ("nfs0: written data may not be saved: the NAS
+answered the commit with error N", or "written data could not be saved: error N from the NAS" for a resend), **and
+the next `FS_SYNC` answers -EIO once** (audit 2026-12-24 round 2, FS2-N03; before, it answered 0): `file_close` gives
+programs no result, and `sync` reports only the root's. Said in `mount`'s page. (A later `fsync` would be `FS_SYNC` for one file with a result; not in
 Zenix yet.)
 
 ### 7.4 umount

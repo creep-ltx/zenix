@@ -1216,6 +1216,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **`SYS_umount` and `FS_QUIT` (audit 2026-12-24 FS-04, branch fixfs):** `FS_QUIT`'s answer, which the kernel dropped, now means "0: my last save is on the disk; below 0: it is not"; `SYS_umount` then answers -EIO *after* it has unmounted. An older `umount` prints the error's text and ends with status 1 (the mount is gone either way); an older server answers 0 as before. Nothing else changed.
 - **D131 (the serial port, branch d131-serial, 2026-12-25):** `SYS_ttymirror` 37 grew: 2 stops the typing of received bytes
   on the console (and the 0x1D hook), 3 starts it again; 0 and 1 stay the copy's; root only, -EACCES. `/etc/console`'s
   line `serial-input on|off` (init; no line: on). S:BootMenu.conf's line `serial yes|no` (bootmenu; no line: yes) and
@@ -1227,7 +1228,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   start with 0, the result fed back in to go on). No layout changed, so no new `__zl_abi_N`: a program that calls it
   is refused by an older library through its slot count (kernel/proc.c). libz's `zcrc32s`, `zb64enc`, `zb64dec`,
   `zb64val` and `zu8cp` (user/zenc.c) and user/usys.h's `sys_concard`, `sys_conkeymap`, `sys_machine` are source
-  interfaces only (linked into each program, or inline): no program binds to them. `ZENIX_ABI` is 9 (the three in
+  interfaces only (linked into each program, or inline): no program binds to them. `ZENIX_ABI` is 10 (the three in
   user/usys.h).
 - **D21 amendment 1 (the key list, audit SYS-03, branch fixsys-key, 2026-12-24):** the key list file (1-16 records of
   220 bytes: `ZKL1`, format 1, the number of keys 1-4, two zero bytes, the record's number from 1 big-endian, four 32-byte

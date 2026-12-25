@@ -1386,7 +1386,11 @@ sectors lie on the server's device, as runs from a given sector (`ext2_runs`, fr
 `0xFFFFFFFF`), so ZINE can read a big data file from the IDE drive while Zenix is paused; `zfsd` and the other servers
 answer -ENOSYS.
 A mounted filesystem's server is registered by `mount` (the mount table, below). It answers
-`FS_ROOT` (root inode, device and type names) and `FS_QUIT` (umount: sync, release the device, exit). `fsd` (ext2) is
+`FS_ROOT` (root inode, device and type names) and `FS_QUIT` (umount: sync, release the device, exit). `FS_QUIT`'s answer
+is the server's word on its last save (audit 2026-12-24 FS-04): below 0 and `umount(2)` answers -EIO after it has
+unmounted (umount(8): "unmounted, but its last changes could not be saved"); fsd, zfsd, fatd, ffsd and exfatd answer
+so, and zfsd says a failed commit of its timer once in the log and then only reads (`FS_HEALTH` 1). A server's
+`FS_READ` count above what was asked is -EIO for the program (FS-07), as `FS_READDIRS`' was. `fsd` (ext2) is
 built into the kernel image, and so is no other filesystem server: **`zfsd` (ZenixFS) is the file `/sbin/zfsd`** (DESIGN
 D19 step 1), on every full root image and in the base package; only the kernel for a ZenixFS root, `kernel-zfs.bin` (below),
 carries a second copy inside. **Which one serves the root** is boot's choice
@@ -1481,7 +1485,8 @@ only by an id, and the link is cut at the reply. A message the core has no slot 
 `FS_CLOSE` and a cancelled message go to the core at once. On `POLLPRI` every held message newly marked
 `UMSG_CANCEL` is cancelled in the core (a killed client: -EINTR within one turn). `hard` (default): a request is tried
 until the NAS answers; `soft`: -EIO after the retries; while the NAS is "not answering" `STATFS`, the root's stat and
-`FS_SYNC` answer from the cache at once. It binds a privileged source port (665-1023, random at its start) and closes
+`FS_SYNC` answer from the cache at once, and they and `FS_QUIT` are then taken even when every slot is held by a
+request waiting on the NAS (D23 5.3). It binds a privileged source port (665-1023, random at its start) and closes
 every connection by abort (`SO_LINGER {1, 0}`), so each reconnect comes from the same port (the NAS's duplicate
 request cache matches it, D23 3.4); the next port only when another program holds that one. Writes (D23 7): `FS_WRITE`
 is copied into the unsaved buffer (32 KB on the small profile) and sent as UNSTABLE `WRITE`s, answered when the NAS
@@ -1701,7 +1706,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **ext2**, revision 0/1, inodes of 128 bytes or more, 1, 2 or 4 KB blocks, read **and write** (bitmaps, group
   descriptors, direct/indirect/double-indirect blocks, growing directories, rename, hard and symbolic links, fast
   symlinks). Little-endian on disk, swapped on read/write of metadata. Write-through block cache with an MRU/hash
-  lookup and least-recently-used replacement; directory entries are parsed in place in the cache. **The cache's size
+  lookup and least-recently-used replacement (three kinds of block are held back for a moment since audit 2026-12-24
+  FS-06 - bitmaps and a file's blocks of block numbers until the request's end, the free counts until the quiet
+  second -, in an order a power cut survives: docs/d17-ext2-clean-mark.md section 15); directory entries are parsed in place in the cache. **The cache's size
   by the machine** (the 2 MB diet, DESIGN D18): one region of memory, allocated at the first block read after a
   mount: with fast RAM 48 blocks (as before), without fast RAM 24 KB (24 blocks of 1 KB), never fewer than 12 blocks.
   Measured on the host (a session's requests: logins, `ls -l /bin` twice, ten program loads, 20 files written and
@@ -1726,7 +1733,18 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   inode is cleared whole (with `i_extra_isize` as the superblock asks), extended-attribute blocks are released
   (reference count) with their inode, the reserved inodes below `s_first_ino` are never handed out.
 - **A damaged disk** fails requests, it never crashes the server or makes it write outside the volume: every block
-  number from the disk is checked against the volume in one place (the block cache), directory entries are checked
+  number from the disk is checked against the volume in one place (the block cache), and - audit 2026-12-24 FS-01 -
+  every block number of a file (from its inode or an indirect block), every block the bitmap offers and every block
+  about to be freed against the volume's own tables (`data_ok`: the superblock and group table and their copies, each
+  group's two bitmaps and its inode table): a file never reads, writes or frees one of those ("ext2: damaged: a file's
+  block number is outside the data area", "... the block bitmap says a block of the volume's tables is free"; the
+  request fails with EIO). An inode the bitmap offers while it still has names is not handed out, and no name may be a
+  reserved inode's (below `s_first_ino`, except the root). A superblock that says the volume is larger than its device
+  (or than 2^32 sectors), or a group whose bitmaps or inode table overlap each other or the group table's copy, is
+  refused at the mount. **After the first damage met, the server writes nothing more to the volume** (`ext2_guard`:
+  "ext2: this volume is damaged: nothing more is written to it. Check it with fsck.ext2"; every change is then -EROFS
+  and the volume stays marked "needs a check", so a root is checked at the next start): what was half done stays as
+  a power cut would leave it. Directory entries are checked
   (length, name length, inode number) wherever they are parsed, freeing a block or inode that is out of range or
   already free is refused (reported as `ext2: damaged: ...`, at most 20 lines per mount) instead of corrupting the
   counters, and freeing a file visits at most as many blocks as the inode says it owns. Fast symbolic links and

@@ -39,7 +39,7 @@ FLAGS = ("-m68020-60 -msoft-float -ffreestanding -fno-builtin -nostdlib -Os -w -
 def cc():
     if os.environ.get("CC68K"):
         return os.environ["CC68K"]
-    r = subprocess.run(["make", "-s", "-C", ROOT, "--eval", "print-cc:\n\t@echo $(CC)", "print-cc"], capture_output=True, text=True)
+    r = subprocess.run(["make", "-s", "-C", ROOT, "--eval", "print-cc:\n\t@echo $(TOOLPREFIX)gcc", "print-cc"], capture_output=True, text=True)
     return r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else "m68k-elf-gcc"
 
 def main():

@@ -90,7 +90,13 @@ void nfs_end(void);                              /* free everything (the tests; 
 #define NFS_P_TAKE 2                             /* the core takes new requests (a free slot) */
 #define NFS_P_DONE 4                             /* FS_QUIT done, or killed: end the process */
 #define NFS_P_CONN 8                             /* a connection is up or being made */
+#define NFS_P_GONE 16                            /* the NAS is not answering: the core takes a request nfs_bounded
+                                                  * names even without a free slot (D23 5.3: those never hang) */
 int nfs_poll(uint32_t *timeout_ms);              /* the bits above; *timeout_ms: until the next timer (~0: none) */
+/* 1 for a request that is answered at once while the NAS is not answering (FS_STATFS, FS_SYNC, FS_QUIT, a stat of the
+ * export's root). Reads a0 as a path for FS_STAT and FS_LSTAT: only for a request the core would take (the kernel's,
+ * or root's) */
+int nfs_bounded(uint32_t type, uintptr_t a0);
 
 /* counters for the tests and the log */
 struct nfs_stats {

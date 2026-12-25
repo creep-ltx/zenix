@@ -51,9 +51,15 @@ NOTES
     "mke2fs -t ext2" (filetype, sparse_super, large_file, ext_attr,
     resize_inode, dir_index). A volume with an ext3 journal or any other
     feature is refused (exit 8): use e2fsck. Link counts up to 65535.
+    A superblock that says the volume is larger than its device, or
+    that it has more than 268 million inodes, is refused (exit 8, "bad
+    superblock"): the counts are not believed before they are checked.
+    A directory whose size or block list makes no sense (a hole, more
+    blocks than the volume has) is read up to that place only.
     Tested on the host against deliberate and random damage and against
-    e2fsck (tools/ext2-host-test.sh): a repair never leaves more for e2fsck
-    to fix than there was; e2fsck checks more fields than fsck.ext2.
+    e2fsck (tools/ext2-host-test.sh, and tools/ext2-fuzz.py for long runs
+    of damage aimed at each structure): a repair never leaves more for
+    e2fsck to fix than there was; e2fsck checks more fields than fsck.ext2.
     Running out of memory is reported ("out of memory") and ends the command
     with a non-zero status; nothing is cut short silently.
 

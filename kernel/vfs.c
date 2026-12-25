@@ -740,7 +740,7 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
     u32 got = 0;
     while (got < n) {
         long r = fs_call_on(x->m, FS_READ, (u32)x->ino, off + got, (u32)((u8 *)dst + got), n - got);
-        if (r <= 0)
+        if (r <= 0 || (u32)r > n - got)     /* (audit 2026-12-24 FS-07: nor more than was asked) */
             return r < 0 ? r : -EIO;        /* shorter than its size said */
         got += (u32)r;
     }
@@ -1156,6 +1156,9 @@ long vfs_read(struct file *f, void *buf, u32 n)
         if (f->flags & O_WRONLY)
             return -EBADF;                  /* opened for writing only */
         long r = fs_call_on(f->fs, FS_READ, f->ino, f->off, (u32)buf, n);
+        if (r > (long)n)
+            return -EIO;                    /* (audit 2026-12-24 FS-07) a server's count beyond what was asked is never
+                                             * the program's: it would trust it past its own buffer */
         if (r > 0)
             f->off += (u32)r;
         return r;
@@ -1390,11 +1393,12 @@ long vfs_umount(const char *path)
     /* the mount's service goes first (D11 6.4): the server's end after FS_QUIT is final, no call starts it again */
     if (svc_sys(SVC_REMOVE, mnt[mi].pname, 0) == -EBUSY)
         return -EBUSY;                                  /* its server is being started right now */
-    fs_call_on(mi, FS_QUIT, 0, 0, 0, 0);               /* the server syncs, lets go of its device and exits */
+    long q = fs_call_on(mi, FS_QUIT, 0, 0, 0, 0);      /* the server syncs, lets go of its device and exits */
     mnt[mi].used = 0;
     nmnt--;
     perm_epoch++;                                       /* F13: the mount point's parent is another volume now */
-    return 0;
+    return q < 0 ? -EIO : 0;                            /* (audit 2026-12-24 FS-04) unmounted either way; -EIO: the
+                                                         * server could not save its last changes */
 }
 
 long vfs_mountinfo(u32 index, struct umountinfo *out)
