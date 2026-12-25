@@ -2484,6 +2484,21 @@ static void wm_gone(void)              /* the manager gone: the server places an
         if (wins[k].id && wins[k].cl != cl && !(wins[k].state & WST_SHOWN))
             win_show(k, 1, 0);
 }
+/* does client c's program still run? One that ended (a zombie whose parent has not waited counts as ended): its own
+ * slot of the table asked, the whole table only to find it once (D125: 64 calls every second for each client were a
+ * 10 ms job on a stock A1200, the idle desktop's biggest) */
+static int cl_live(struct client *c)
+{
+    struct uproc pr;
+    if (c->pslot >= 0 && sys_procinfo((u32)c->pslot, &pr) == 0 && pr.state && pr.pid == (u32)c->pid)
+        return pr.state != 5;
+    for (u32 k = 0; k < 64; k++)
+        if (sys_procinfo(k, &pr) == 0 && pr.state && pr.pid == (u32)c->pid) {
+            c->pslot = (int)k;
+            return pr.state != 5;
+        }
+    return 0;
+}
 static void drop(int cl)
 {
     struct client *c = cls[cl];
@@ -3720,10 +3735,13 @@ static int req(struct umsg *m)
         return 0;
     }
     case DPY_WM_HELLO:
-        if (wm_cl >= 0 && wm_cl != cl)
+        if (wm_cl >= 0 && wm_cl != cl && cl_live(cls[wm_cl]))
             return -EBUSY;
         if (m->uid != session_uid && m->uid != 0)
             return -EPERM;
+        if (wm_cl >= 0 && wm_cl != cl)  /* the last one's program ended less than a second ago (the main loop's look
+                                         * once a second has not dropped it yet): login started the session again */
+            drop(wm_cl);
         wm_cl = cl;
         for (int k = 0; k < norder; k++) {      /* the windows there already are the new manager's */
             struct win *x = &wins[order[k]];
@@ -3955,27 +3973,9 @@ int main(int argc, char **argv)
         }
         if ((u32)(sys_ticks() - alive_at) >= 100) {     /* once a second: a client that ended without DPY_BYE */
             alive_at = sys_ticks();
-            /* a client that ended (a zombie whose parent has not waited counts as ended): each client's own slot of
-             * the table asked, the whole table only to find it once (D125: 64 calls every second were a 10 ms job
-             * on a stock A1200, the idle desktop's biggest) */
-            struct uproc pr;
-            for (int i = 0; i < NCL; i++) {
-                struct client *c = cls[i];
-                if (!c->used)
-                    continue;
-                int live = 0;
-                if (c->pslot >= 0 && sys_procinfo((u32)c->pslot, &pr) == 0 && pr.state && pr.pid == (u32)c->pid)
-                    live = pr.state != 5;
-                else
-                    for (u32 k = 0; k < 64; k++)
-                        if (sys_procinfo(k, &pr) == 0 && pr.state && pr.pid == (u32)c->pid) {
-                            c->pslot = (int)k;
-                            live = pr.state != 5;
-                            break;
-                        }
-                if (!live)
+            for (int i = 0; i < NCL; i++)
+                if (cls[i]->used && !cl_live(cls[i]))
                     drop(i);
-            }
         }
         for (int i = 0; i < NCL; i++) {
             flush(i);
