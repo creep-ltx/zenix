@@ -140,6 +140,23 @@ touched after it costs an ARM abort. Next step: keep the shadow tables of the la
 **A trap for test kernels:** a kernel built without `ZVNUM` carries 2026103000, older than the card's base, and `zup`
 then puts the previous version of the root back at boot. Build with `ZVNUM=` the installed release's number.
 
+### 7.4 The A1200 again, Emu68 8f6c251 (2026-12-25)
+
+The same kernel and measurements as 7.2, one run each, the 11 stray accesses stopped again.
+
+| | off | on, first version | on, now |
+|---|---|---|---|
+| `stat` | 52 us | 310 us | 83 us |
+| `ls -laR /` | 3.3 s | 6.8 s | 3.9 s |
+| 50 small files made | 16 ms | 97 ms | 24 ms |
+| `read4k` | 10.6 us | 51 us | 23 us |
+| a server call | 4.3 us | 12.1 us | 9.1 us |
+| pipe | 4,372 KB/s | 2,654 KB/s | 3,133 KB/s |
+| big file read | 7,008 KB/s | 6,203 KB/s | 6,544 KB/s |
+| network to / from the Amiga | 18.6 / 29.3 MB/s | 5.8 / 10.3 MB/s | 11.4 / 21.2 MB/s |
+
+What is left is mostly the price per request of section 7.3 (on branch d130-speed), and the switch of trees.
+
 ## 8. Approval
 
 Approved by the partner 2026-12-24 ("Yes", asked: "Do you approve this as a new Zenix feature, and when should it be
