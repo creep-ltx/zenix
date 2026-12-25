@@ -1,0 +1,195 @@
+Zenix patch 0047: limits for what nests without an end, and the time limit for promises' jobs
+
+What: past 120 boxes inside each other an element's contents are left out (box_construct.c); past 24 groups inside
+each other an SVG picture's are (svgtiny.c); the jobs of promises run under the scripts' time limit and Esc, all of a
+turn's together, and are forgotten when it is over (qjs_dom.c; JS_DropPendingJobs in quickjs.c).
+Why: the audit of 2026-12-24 (desktop2-02, -03, -14): a page of 200 nested blocks or 60 tables, or a picture of 80
+nested groups, ran the browser past its 128 KB stack; `function f() { Promise.resolve().then(f); } f()` froze it.
+Measured with gcc's -fstack-usage: a box drawn is 584 + 88 bytes and the calls, a box laid out less.
+From: Zenix (2026-12-24).
+
+--- a/libsvgtiny/src/svgtiny.c
++++ b/libsvgtiny/src/svgtiny.c
+@@ -809,6 +809,7 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
+ 	dom_string *view_box;
+ 	dom_element *child;
+ 	dom_exception exc;
++	static int depth;	/* (Zenix patch 0047: a level is 1.6 KB of stack) */
+ 
+ 	svgtiny_setup_state_local(&state);
+ 
+@@ -866,15 +867,17 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
+ 				return svgtiny_LIBDOM_ERROR;
+ 			}
+ 			if (dom_string_caseless_isequal(state.interned_svg,
+-							nodename))
+-				code = svgtiny_parse_svg(child, state);
+-			else if (dom_string_caseless_isequal(state.interned_g,
+-							     nodename))
+-				code = svgtiny_parse_svg(child, state);
+-			else if (dom_string_caseless_isequal(state.interned_a,
+-							     nodename))
+-				code = svgtiny_parse_svg(child, state);
+-			else if (dom_string_caseless_isequal(state.interned_path,
++							nodename) ||
++			    dom_string_caseless_isequal(state.interned_g,
++							nodename) ||
++			    dom_string_caseless_isequal(state.interned_a,
++							nodename)) {
++				if (depth < 24) {	/* (deeper: left out) */
++					depth++;
++					code = svgtiny_parse_svg(child, state);
++					depth--;
++				}
++			} else if (dom_string_caseless_isequal(state.interned_path,
+ 							     nodename))
+ 				code = svgtiny_parse_path(child, state);
+ 			else if (dom_string_caseless_isequal(state.interned_rect,
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -28,6 +28,7 @@
+ #include <string.h>
+ #include <dom/dom.h>
+ 
++#include "utils/log.h"	/* (Zenix patch 0047) */
+ #include "utils/errors.h"
+ #include "utils/nsoption.h"
+ #include "utils/corestrings.h"
+@@ -744,6 +745,34 @@ static inline bool box__containing_block_is_flex(
+  * \param convert_children  Whether to convert children
+  * \return  true on success, false on memory exhaustion
+  */
++/**
++ * (Zenix patch 0047) Boxes inside each other are drawn and laid out by calls
++ * inside each other, about 700 bytes of stack a box (html_redraw_box 584,
++ * html_redraw_box_children 88), and the browser's stack is 128 KB: past 120
++ * boxes an element's contents are left out.  A table's part without the parts
++ * around it counts for those too: box_normalise makes them.
++ */
++#define BOX_NEST_MAX 120
++
++static bool box_nests_too_deep(const struct box *box, const struct box *parent)
++{
++	int n = 0;
++
++	for (; parent != NULL && n <= BOX_NEST_MAX;
++			box = parent, parent = parent->parent) {
++		n++;
++		if (box->type == BOX_TABLE_CELL && parent->type != BOX_TABLE_ROW)
++			n += 3;
++		else if (box->type == BOX_TABLE_ROW &&
++				parent->type != BOX_TABLE_ROW_GROUP)
++			n += 2;
++		else if (box->type == BOX_TABLE_ROW_GROUP &&
++				parent->type != BOX_TABLE)
++			n++;
++	}
++	return n > BOX_NEST_MAX;
++}
++
+ static bool
+ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ {
+@@ -1035,6 +1064,11 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 		}
+ 	}
+ 
++	if (*convert_children && box->type != BOX_INLINE &&
++			box_nests_too_deep(box, props.containing_block)) {
++		NSLOG(netsurf, INFO, "boxes nested too deeply: contents left out");
++		*convert_children = false;
++	}
+ 	if (*convert_children)
+ 		box->flags |= CONVERT_CHILDREN;
+ 
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+@@ -191,10 +191,29 @@ void qjs_dump_error(JSContext *ctx)
+ 
+ void qjs_run_jobs(JSContext *ctx)
+ {
++	/* (Zenix patch 0047) the time limit and Esc hold for the promises'
++	 * jobs too, all of a turn's together: a chain that never ends froze
++	 * the browser.  Out of time, the jobs left are forgotten. */
++	struct jsthread *t = JS_GetContextOpaque(ctx);
++	JSRuntime *rt = JS_GetRuntime(ctx);
+ 	JSContext *jctx;
+-
+-	while (JS_ExecutePendingJob(JS_GetRuntime(ctx), &jctx) > 0)
+-		;
++	bool own = t != NULL && t->heap->deadline_ms == 0;
++	unsigned n = 0;
++	int r;
++
++	if (own)
++		qjs_deadline_start(t);
++	while ((r = JS_ExecutePendingJob(rt, &jctx)) != 0) {
++		if (r < 0)
++			qjs_dump_error(jctx);
++		if ((r < 0 || (++n & 255) == 0) && t != NULL &&
++		    qjs_out_of_time(t)) {
++			JS_DropPendingJobs(rt);
++			break;
++		}
++	}
++	if (own)
++		qjs_deadline_stop(t);
+ }
+ 
+ /* call a helper function defined by the setup script */
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_private.h
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
+@@ -117,6 +117,7 @@ struct jsthread {
+ /* set a script-runtime deadline, run fn-ish work, then clear it */
+ void qjs_deadline_start(struct jsthread *thread);
+ void qjs_deadline_stop(struct jsthread *thread);
++bool qjs_out_of_time(struct jsthread *thread);	/* (Zenix patch 0047) */
+ 
+ /* log and consume the current exception */
+ void qjs_dump_error(JSContext *ctx);
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -76,6 +76,11 @@ void qjs_deadline_stop(struct jsthread *thread)
+ 	thread->heap->deadline_ms = 0;
+ }
+ 
++bool qjs_out_of_time(struct jsthread *thread)
++{
++	return qjs_interrupt_handler(thread->heap->rt, thread->heap) != 0;
++}
++
+ /* minimal console for script diagnostics */
+ static JSValue qjs_console_log(JSContext *ctx, JSValueConst this_val,
+ 			       int argc, JSValueConst *argv)
+--- a/quickjs/quickjs.c
++++ b/quickjs/quickjs.c
+@@ -2593,6 +2593,18 @@ JSContext *JS_GetPendingJobContext(JSRuntime *rt)
+     return NULL;
+ }
+ 
++/* (Zenix patch 0047) the jobs not yet run are forgotten */
++void JS_DropPendingJobs(JSRuntime *rt)
++{
++    while (!list_empty(&rt->job_list)) {
++        JSJobEntry *e = list_entry(rt->job_list.next, JSJobEntry, link);
++        list_del(&e->link);
++        for(int i = 0; i < e->argc; i++)
++            JS_FreeValueRT(rt, e->argv[i]);
++        js_free_rt(rt, e);
++    }
++}
++
+ /* return < 0 if exception, 0 if no job pending, 1 if a job was
+    executed successfully. the context of the job is stored in '*pctx' */
+ int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
+--- a/quickjs/quickjs.h
++++ b/quickjs/quickjs.h
+@@ -1250,6 +1250,8 @@ JS_EXTERN int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
+ JS_EXTERN bool JS_IsJobPending(JSRuntime *rt);
+ JS_EXTERN JSContext *JS_GetPendingJobContext(JSRuntime *rt);
+ JS_EXTERN int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx);
++/* (Zenix patch 0047) the jobs not yet run are forgotten */
++JS_EXTERN void JS_DropPendingJobs(JSRuntime *rt);
+ 
+ /* Structure to retrieve (de)serialized SharedArrayBuffer objects. */
+ typedef struct JSSABTab {

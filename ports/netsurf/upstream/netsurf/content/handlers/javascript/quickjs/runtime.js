@@ -3955,4 +3955,7 @@ global.Notification.requestPermission = function () { return Promise.resolve('de
 /* unhandled promise rejections are reported, not fatal */
 global.addEventListener('unhandledrejection', function () {});
 
+/* (Zenix patch 0046) the natives are this file's, not the page's */
+delete global.__ns;
+
 })(globalThis);
