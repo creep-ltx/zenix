@@ -81,7 +81,7 @@ static struct hvspi pip;
 #define NCC 34
 static short ccs[NCC][2];
 static int ncc = 2, con_on, con_cols, con_rows;     /* the consoles are on the card now: its text size */
-static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys3(89, CON_CARD, (u32)u, req); }
+static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys_concard(-1, u, req); }
 static void pi_scan(void)
 {
     struct ucard u;

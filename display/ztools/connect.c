@@ -246,7 +246,7 @@ static void add_place(const char *a)
         if (dup) snprintf(name, sizeof name, "%s-%d", base, k++);
     }
     if (np >= PLACES_MAX) { info(ZTI_ERROR, 0, "At most %d places", PLACES_MAX); return; }
-    if (!places_valid("nfs", name, addr)) { info(ZTI_ERROR, 0, "Write the address as HOST:/EXPORT (for example nas:/volume1/music)"); return; }
+    if (!places_valid("nfs", name, addr)) { info(ZTI_ERROR, 0, "Write the address as HOST:/EXPORT (for example server:/export/music)"); return; }
     memset(&P[np], 0, sizeof P[np]);
     snprintf(P[np].kind, sizeof P[np].kind, "nfs");
     snprintf(P[np].name, sizeof P[np].name, "%s", name);
@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     refresh();
     zt_step(0);
     say("shown in %u ms: %d places", (sys_hrtime() - t0) / 709u, np);
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(busy() ? 20 : -1) > 0)     /* (asleep until an event while no job runs) */
         idle();
     if (busy()) zrun_stop(&job);
     if (win) zx_size_save(ME, win->w, win->h);

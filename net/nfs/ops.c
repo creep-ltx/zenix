@@ -258,6 +258,20 @@ static void walk_move(struct op *op, struct walk *w, u16 to)
     w->cur = to;
 }
 
+/* the walk reads a symbolic link: 1 waiting for its READLINK, 0 op->err. The link is pinned until the answer, so
+ * its slot cannot go to another file meanwhile (the call is sent, and sent again, by the slot's handle) */
+static int walk_link(int o, int wi, u16 link, u32 rest)
+{
+    struct op *op = &N.ops[o];
+    if (op->w[wi].depth >= 8) { op->err = -ELOOP; return 0; }
+    int c = issue(o, P3_READLINK, link, PU_WREADLINK);
+    if (c < 0) return 0;
+    pin(op, link);
+    N.calls[c].walk = (u8)wi;
+    N.calls[c].count = rest;                     /* where the rest of the path starts */
+    return 1;
+}
+
 /* go on walking: 1 waiting for a call, 0 done (w->node pinned, or op->err) */
 static int walk_run(int o, int wi)
 {
@@ -289,7 +303,9 @@ static int walk_run(int o, int wi)
         if ((d->flags & NF_ATTR) && d->a.type != NF3DIR) { op->err = -ENOTDIR; return 0; }
         if (len == 1 && name[0] == '.') { w->pos = (u16)q; continue; }
         if (len == 2 && name[0] == '.' && name[1] == '.' && w->cur == N.root) { w->pos = (u16)q; continue; }
-        int child = name_get(w->cur, name, len);
+        /* actimeo=0: nothing cached is used, every name is looked up (and a cached name's search right, asked,
+         * would never count as known: the walk would ask for ever) */
+        int child = N.o.actimeo ? name_get(w->cur, name, len) : -1;
         if (child >= 0 && !acc_known(w->cur, cred_key(op))) {   /* a cached name: the search right is asked first */
             int c = issue(o, P3_ACCESS, w->cur, PU_WACCESS);
             if (c < 0) return 0;
@@ -305,14 +321,8 @@ static int walk_run(int o, int wi)
             return 1;
         }
         struct node *cn = &N.nodes[child];
-        if ((cn->flags & NF_ATTR) && cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW))) {
-            if (w->depth >= 8) { op->err = -ELOOP; return 0; }
-            int c = issue(o, P3_READLINK, (u16)child, PU_WREADLINK);
-            if (c < 0) return 0;
-            N.calls[c].walk = (u8)wi;
-            N.calls[c].count = (u32)q;           /* where the rest of the path starts */
-            return 1;
-        }
+        if ((cn->flags & NF_ATTR) && cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW)))
+            return walk_link(o, wi, (u16)child, q);
         if (last) { w->node = (u16)child; pin(op, w->node); w->pos = (u16)q; w->busy = 1; return 0; }
         walk_move(op, w, (u16)child);
         w->pos = (u16)q;
@@ -355,11 +365,9 @@ static int walk_reply(int o, struct call *c)
         int last = !w->buf[q];
         struct node *cn = &N.nodes[child];
         if (cn->a.type == NF3LNK && (!last || (w->flags & WALK_FOLLOW))) {
-            /* the next turn finds it in the name cache and reads the link */
-            if (!acc_known(c->node, cred_key(op))) {  /* LOOKUP succeeded: searching was allowed */
-                struct node *d = nd(c->node);
-                if (d) { d->acc = AC_LOOKUP; d->acc_uid = cred_key(op); d->acc_uid_ok = 1; }
-            }
+            /* the link is read from here: the name cache does not keep every name (none over NC_NAME bytes), and a
+             * walk that looked the name up again would never end */
+            walk_link(o, c->walk, (u16)child, q);
             return 0;
         }
         if (last) { w->node = (u16)child; pin(op, w->node); w->pos = (u16)q; op->flags |= OPF_FRESH; w->busy = 1; return 0; }
@@ -369,6 +377,7 @@ static int walk_reply(int o, struct call *c)
     }
     /* PU_WREADLINK: the target, then the rest of the path */
     if (R->has_attr) node_attr(c->node, &R->attr);
+    unpin(op, c->node);
     if (R->err) { op->err = R->err; return -1; }
     u32 tl = R->count, rest = c->count;
     if ((op->flags & OPF_LINKS) && w->buf[0] == '/') {     /* D26: the kernel follows it: TEXT, -FS_LINKED */
@@ -436,6 +445,33 @@ static int path_is_root(uintptr_t p)
 static void statfs_answer(uintptr_t dst)
 {
     if (dst) memcpy((void *)dst, &N.sfs, sizeof N.sfs);
+}
+
+int nfs_bounded(uint32_t type, uintptr_t a0)
+{
+    return type == FS_QUIT || type == FS_SYNC || type == FS_STATFS || (type == FS_FSTAT && (u32)a0 == 2) ||
+           ((type == FS_STAT || type == FS_LSTAT) && path_is_root(a0));
+}
+
+/* such a request while the NAS is not answering and every slot is held by a request waiting on it: answered as
+ * op_start answers it then (5.3), without a slot. 0: FS_QUIT, which needs one (nfs_request makes it) */
+int op_noslot(const struct nfs_req *r)
+{
+    long res = 0;
+    switch (r->type) {
+    case FS_STATFS: statfs_answer(r->a[0]); break;
+    case FS_STAT: case FS_LSTAT: root_stat_cached(r->a[2]); break;
+    case FS_FSTAT: root_stat_cached(r->a[1]); break;
+    case FS_SYNC:
+        if (N.unsaved_bytes) {
+            lg("sync: the NAS is not answering: ", 0, (long)(N.unsaved_bytes + 1023) / 1024, " KB kept unsaved (-EIO)");
+            res = -EIO;
+        }
+        break;
+    default: return 0;
+    }
+    nfs_answer(r->id, res);
+    return 1;
 }
 
 /* ---- the requests ---- */
@@ -1036,7 +1072,8 @@ static void run(int o)
                     if (used) { q->next = at; op_finish(o, (int)used); return; }
                     op->pos = at;                    /* only empty names: on past them */
                 }
-                if (op->type == FS_READDIRS && op->pos == ch->start + ch->n && ch->eof) {
+                /* at the end, or past it (the directory shrank under the listing, or a seek): the end */
+                if (op->type == FS_READDIRS && op->pos >= ch->start + ch->n && ch->eof) {
                     ((struct fsrdx *)op->a[3])->next = op->pos;
                     op_finish(o, 0);
                     return;
@@ -1048,7 +1085,7 @@ static void run(int o)
                     op_finish(o, 1);
                     return;
                 }
-                if (op->pos == ch->start + ch->n && ch->eof) {
+                if (op->pos >= ch->start + ch->n && ch->eof) {
                     if (op->a[3]) *(u32 *)op->a[3] = op->pos;
                     op_finish(o, 0);
                     return;
@@ -1082,7 +1119,7 @@ static void run(int o)
                     struct piece *pc = &N.pieces[i];
                     if (pc->state && (s32)(pc->cseq - op->pos) < 0) left = 1;
                 }
-                if (!left) { op_finish(o, 0); return; }
+                if (!left) { op_finish(o, wr_lost() ? -EIO : 0); return; }   /* (bytes dropped unsaved since the last) */
                 wr_commit_all(0);
                 op->flags |= OPF_WAITROOM;
             }
@@ -1302,7 +1339,7 @@ void op_reply(int o, struct call *c, struct res *r)
         ch->start = (u32)c->off; ch->n = 0; ch->eof = 0;
         u32 pos = (u32)c->off;
         u64 fid, ck = c->cookie;
-        const u8 *nm; u32 nl;
+        const u8 *nm; u32 nl, out = 0;
         int plus = c->proc == P3_READDIRPLUS, more;
         struct xdr x = r->dir;
         struct res er;
@@ -1310,8 +1347,8 @@ void op_reply(int o, struct call *c, struct res *r)
         while ((more = dec_dirent(&x, plus, &fid, &nm, &nl, &ck, &er)) > 0) {
             int ok = nl > 0;
             for (u32 i = 0; i < nl; i++) if (!nm[i] || nm[i] == '/') ok = 0;
-            if (!ok) { if (!rt->logged) lg("a name with a NUL or / from the NAS: left out", 0, -1, 0); rt->logged = 1; continue; }
-            if (nl > 63) { if (!rt->logged) lg("a name longer than 63 bytes: left out of the listing", 0, -1, 0); rt->logged = 1; continue; }
+            if (!ok) { if (!rt->logged) lg("a name with a NUL or / from the NAS: left out", 0, -1, 0); rt->logged = 1; out++; continue; }
+            if (nl > 63) { if (!rt->logged) lg("a name longer than 63 bytes: left out of the listing", 0, -1, 0); rt->logged = 1; out++; continue; }
             struct nfs_udirent *ue = &ch->e[ch->n];
             u32 ino;
             int child = -1;
@@ -1333,7 +1370,16 @@ void op_reply(int o, struct call *c, struct res *r)
         }
         if (more < 0) { lg("a malformed directory listing", 0, -1, 0); op->err = -EIO; ch->valid = 0; break; }
         if (more == 0) ch->eof = (u8)er.eof;
-        if (more == 0 && !er.eof && !ch->n) ch->eof = 1;   /* nothing and no end: taken as the end (no endless asking) */
+        if (more == 0 && !er.eof && !ch->n) {
+            /* only names left out, and more to come: the listing goes on after them, from the same position (the
+             * next turn asks again; ++op->step bounds it). Nothing at all and no end: taken as the end */
+            if (out && ck != c->cookie) {
+                for (int i = 0; i < rt->n; i++) if (rt->pos[i] == (u32)c->off) rt->cookie[i] = ck;
+                ch->valid = 0;
+                break;
+            }
+            ch->eof = 1;
+        }
         if (!ch->eof && rt->n < RD_STARTS && pos > rt->pos[rt->n - 1]) { rt->pos[rt->n] = pos; rt->cookie[rt->n] = ck; rt->n++; }
         else if (!ch->eof && pos > rt->pos[rt->n - 1]) { rt->pos[rt->n - 1] = pos; rt->cookie[rt->n - 1] = ck; }
         break;

@@ -510,7 +510,8 @@ key:
  * call pressed and did not release are released, and a key it left down stops repeating: a client that went away
  * leaves no key held. The modifier states are the keyboard's own: one the call pressed is up at its end even if it is
  * held at the real keyboard too; Caps Lock, a toggle, is left as the call left it. A call stops early, as a terminal
- * write does, once two ticks have passed while input waits or a better process is ready -> the codes taken. */
+ * write does, once two ticks have passed while input waits or a better process is ready, or when the desktop has not
+ * read its ring yet -> the codes taken (0: none now, try again). */
 int kbd_inject(const u8 *c, int n)
 {
     for (int i = 0; i < n; i++)
@@ -520,7 +521,7 @@ int kbd_inject(const u8 *c, int n)
     u32 t0 = ticks;
     int i;
     for (i = 0; i < n; i++) {
-        if (i && (u32)(ticks - t0) >= 2 && (kwork_pending || need_resched))
+        if (gcon_full() || (i && (u32)(ticks - t0) >= 2 && (kwork_pending || need_resched)))
             break;                              /* bounded as a terminal write: console switches redraw (D20 6) */
         u8 k = c[i], m = (u8)(k & 0x7F);
         if (m >= 0x60 && m <= 0x67 && m != 0x62)

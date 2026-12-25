@@ -2,7 +2,7 @@
 /* The demo floppy's unpacking: boot/demounpack.h says what each part does. Everything read from the disk is
  * untrusted (CLAUDE.md): the table is range-checked before anything is allocated, tinfl is given the exact end of the
  * output buffer, and the stream must end exactly where the table says, with exactly the unpacked size and its
- * Adler-32 right. */
+ * Adler-32 right and with the CRC-32 the table says (the Adler-32 alone accepted a damaged kernel, audit SYS-28). */
 #include "demounpack.h"
 #include "miniz.h"
 #include "miniz_tinfl.h"
@@ -11,6 +11,8 @@ struct dunpack {
     tinfl_decompressor d;
     du8 *out;
     du32 out_len, out_pos, in_len, in_pos;
+    du32 crc, want;                     /* the CRC-32 of out[0..out_pos) so far (inverted, as it is counted) */
+    du32 tab[256];                      /* its table, made by du_start: the loader's file stays small */
     int result;                         /* 0 going on, 1 done, < 0 refused */
 };
 
@@ -22,7 +24,7 @@ const char *dt_check(const du8 *s, du32 table_off, struct dtab *t)
     for (int i = 0; i < DT_SECTOR; i += 4) sum += be32(s + i);
     if (be32(s + DT_O_MAGIC) != DT_MAGIC) return "the table is not there (not a Zenix demo disk?)";
     if (sum) return "the table's checksum is wrong";
-    if (be32(s + DT_O_VERSION) != 1) return "the table is of a version this loader does not know";
+    if (be32(s + DT_O_VERSION) != 2) return "the table is of a version this loader does not know";
     t->stream_off = be32(s + DT_O_STREAM_OFF);
     t->stream_len = be32(s + DT_O_STREAM_LEN);
     t->kern_len = be32(s + DT_O_KERN_LEN);
@@ -30,6 +32,7 @@ const char *dt_check(const du8 *s, du32 table_off, struct dtab *t)
     t->image_len = be32(s + DT_O_IMAGE_LEN);
     t->disk_len = be32(s + DT_O_DISK_LEN);
     t->track = be32(s + DT_O_TRACK);
+    t->crc = be32(s + DT_O_CRC);
     if (t->track != 5632 && t->track != 11264) return "the table's track size is wrong";
     if (t->disk_len > DT_DISK_MAX || t->disk_len % DT_SECTOR) return "the table's disk size is wrong";
     if (t->stream_off % DT_SECTOR || t->stream_off < table_off + DT_SECTOR || t->stream_off > t->disk_len)
@@ -43,8 +46,15 @@ const char *dt_check(const du8 *s, du32 table_off, struct dtab *t)
 
 unsigned du_state_size(void) { return sizeof(struct dunpack); }
 
-void du_start(struct dunpack *u, du8 *out, du32 out_len, du32 in_len)
+void du_start(struct dunpack *u, du8 *out, du32 out_len, du32 in_len, du32 crc)
 {
+    for (du32 i = 0; i < 256; i++) {
+        du32 c = i;
+        for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        u->tab[i] = c;
+    }
+    u->crc = 0xFFFFFFFFu;
+    u->want = crc;
     tinfl_init(&u->d);
     u->out = out;
     u->out_len = out_len;
@@ -60,6 +70,7 @@ void du_start(struct dunpack *u, du8 *out, du32 out_len, du32 in_len)
 #define DU_TRAIL   (-4)
 #define DU_SUM     (-5)
 #define DU_BAD     (-6)
+#define DU_CRC     (-7)
 
 const char *du_why(int code)
 {
@@ -69,6 +80,7 @@ const char *du_why(int code)
     case DU_SHORT: return "the packed data unpacks to less than the table says";
     case DU_TRAIL: return "the packed data ends before the table says it does";
     case DU_SUM:   return "the unpacked data's checksum (Adler-32) is wrong";
+    case DU_CRC:   return "the unpacked data's checksum (CRC-32) is wrong";
     default:       return "the packed data is damaged";
     }
 }
@@ -86,10 +98,17 @@ int du_feed(struct dunpack *u, const du8 *in, du32 n)
                           (last ? 0 : TINFL_FLAG_HAS_MORE_INPUT);
         tinfl_status st = tinfl_decompress(&u->d, in, &in_sz, u->out, u->out + u->out_pos, &out_sz, flags);
         if (in_sz > n || out_sz > u->out_len - u->out_pos) return u->result = DU_BAD;   /* never: tinfl's contract */
+        {   /* the CRC of what just came out, here: its time hides in the floppy's (one more pass over 1 MB does not) */
+            const du8 *p = u->out + u->out_pos, *e = p + out_sz;
+            du32 c = u->crc;
+            while (p < e) c = u->tab[(c ^ *p++) & 0xFF] ^ (c >> 8);
+            u->crc = c;
+        }
         in += in_sz; n -= (du32)in_sz; u->in_pos += (du32)in_sz; u->out_pos += (du32)out_sz;
         if (st == TINFL_STATUS_DONE) {
             if (u->in_pos != u->in_len) return u->result = DU_TRAIL;
             if (u->out_pos != u->out_len) return u->result = DU_SHORT;
+            if ((u->crc ^ 0xFFFFFFFFu) != u->want) return u->result = DU_CRC;
             return u->result = 1;
         }
         if (st == TINFL_STATUS_ADLER32_MISMATCH) return u->result = DU_SUM;

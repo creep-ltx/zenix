@@ -3,4 +3,6 @@
 # login text (or no line): console 1 asks for the name and password as
 # text; login graphical: dlogin's login screen there, into the desktop
 # (man dlogin; when the desktop cannot start, the text login).
+# serial-input on (or no line): what the serial port receives is typed on the
+# console, with no login of its own; off: it is not (man conmirror).
 login text

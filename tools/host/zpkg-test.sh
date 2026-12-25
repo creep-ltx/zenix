@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 # zpkg's PC-side tests (DESIGN D22 8.1, steps 2 and 3 of section 9), on the PC only, no emulator, no root:
-#   tools/host/zpkg-test.sh [PART...]   parts: core repo differential boot net (default: all of them)
+#   tools/host/zpkg-test.sh [PART...]   parts: core manifest repo differential boot net (default: all of them)
 #                                       fuzz [SECONDS]: every parser under libFuzzer, the time shared out (not in
 #                                       the default run; 300 s when no number follows)
 # core          user/zpkg/ (the list, latest, the trust rules, the resolver) and net/http/ (URLs, requests, the
 #               response parser, chunked bodies, resume) built with the sanitizers: tools/host/zpkg-core-test.c
+# manifest      user/zpkgfmt.c's manifest parser on 2,000 entries with its compares counted, a path listed twice at
+#               every place, zf_find_ent (tools/host/zpkg-manifest-test.c; audit 2026-12-24 userland-11)
 # repo          tools/mkrepo.py and mkzup.py's D22 additions on synthetic builds (tools/host/zpkg-test.py repo): the
 #               version rules of 3.4, serials, latest, promote, snapshot, prune, check finding damage, installdb,
 #               the test key refused for release channels, two runs byte for byte; every list read by the C parser
@@ -56,6 +58,15 @@ part_core() {
     build_core || return
     if "$OUT/zpkg-core-test" units >"$OUT/core.log" 2>&1; then say "core PASS: $(tail -1 "$OUT/core.log")"
     else grep -a '^FAIL\|ERROR\|runtime error' "$OUT/core.log" | head -30; bad "core (log $OUT/core.log)"; fi
+}
+
+part_manifest() {
+    # shellcheck disable=SC2086
+    $HOSTCC -std=gnu99 -g -O1 -Wall -Wextra $SAN -fno-builtin -DZHOST -Dstrcmp=zt_strcmp -o "$OUT/zpkg-manifest-test" \
+        tools/host/zpkg-manifest-test.c user/zpkgfmt.c user/sha256.c 2>"$OUT/manifest-build.log" ||
+        { tail -20 "$OUT/manifest-build.log"; bad "zpkg-manifest-test does not build"; return; }
+    if "$OUT/zpkg-manifest-test" >"$OUT/manifest.log" 2>&1; then say "manifest PASS: $(grep -ac '^PASS' "$OUT/manifest.log") checks"
+    else grep -a '^FAIL\|ERROR\|runtime error' "$OUT/manifest.log" | head -30; bad "manifest (log $OUT/manifest.log)"; fi
 }
 
 py_part() {    # py_part NAME ARGS...: tools/host/zpkg-test.py NAME ARGS, its FAIL lines shown
@@ -157,11 +168,12 @@ for z in sys.argv[2:]:
 }
 
 parts=("$@")
-[ ${#parts[@]} = 0 ] && parts=(core repo differential boot net)
+[ ${#parts[@]} = 0 ] && parts=(core manifest repo differential boot net)
 for ((i = 0; i < ${#parts[@]}; i++)); do
     p=${parts[i]}
     case "$p" in
     core) part_core ;;
+    manifest) part_manifest ;;
     repo) part_repo ;;
     differential) part_differential ;;
     boot) part_boot ;;

@@ -46,7 +46,7 @@ GUARD_TRAP = ("mt_on", "mt_trap")
 # the new digest written here (review of revision 3's code, C5). The allowance holds only for the functions of these
 # names inside that pinned range in the MMU span, never for a namesake elsewhere.
 GUARD_FIRST, GUARD_LAST = "mmu_regs_load", "mmu_flush"
-GUARD_SHA = "12c83b2a8a76e3ee"  # D60 stage 1: mmu_regs_load writes SRP from its own field (reviewed)
+GUARD_SHA = "35085c28f16311af"  # D130: mmu_regs_load writes Emu68's JITCTRL2 from e68, no new hand-over (reviewed)
 ARM, DISARM, OPS, ON = "mmu_arm", "mmu_disarm", "mmu_ops", "mmu_ops_on"   # D45 section 13: the table and its writers
 # mmu_on is set only by mmu_arm (with the table: armed exactly while it is set, so the span is kept whenever a copy of a
 # slot could exist) and cleared only by mmu_before_reset_; everyone else only tests or loads it (C3)
@@ -202,8 +202,9 @@ def main():
         t = sym["value"] + add
         tspan = span_of_sec.get(sym["shndx"]) if sym["type"] != STT_SECTION else None
         tspan = tspan or span_at(t)
-        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end", "__zhwcard_end") and add == 0:
-            tspan = None                                # a span's end bound: an address just after it
+        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end", "__zhwcard_end", "__kdat_end") and add == 0:
+            tspan = None                                # an end bound (a span's; the kernel data's, whose end may be the
+                                                        # boot span's first address): an address just after it
         pspan = span_at(off)
         if tspan and tspan != pspan and not (pspan == "boot" and tspan in ("cd", "mmu", "card")):
             pair = (holder(off).split(".")[0], (sym["name"] or holder(t)).split(".")[0])

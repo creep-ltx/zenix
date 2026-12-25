@@ -1,0 +1,13 @@
+wait zenix:/# 120
+sleep 1
+send mkdir /tmp/bn; touch "/tmp/bn/a$(printf '\\033[2Jb\\007c\\233d\\302\\233e')f" /tmp/bn/plain; ls /tmp/bn; ls -l /tmp/bn; find /tmp/bn -name 'a*'; echo names-do""ne\r
+wait names-done 60
+sleep 1
+send ls /tmp/bn | hexdump -C | head -2; cd /tmp/bn; touch "T$(printf '\\033')x"; tar cf /tmp/bn.tar T*; cd /; tar tf /tmp/bn.tar; rm -r /tmp/bn /tmp/bn.tar; echo pipe-do""ne\r
+wait pipe-done 60
+sleep 1
+send cd /bin; time sh -c 'i=0; while [ $i -lt 500 ]; do i=$((i+1)); done; echo loop=$i'; cd /\r
+wait real 120
+sleep 1
+send sh /tests/batch-u.sh > /tmp/bu.out 2>&1; sync; echo finished-""bu\r
+wait finished-bu 900

@@ -202,8 +202,8 @@ static void index_row(int r, int i)
     char d[12] = "      ";
     if (it->date) {
         int y, mo, dd, h, mi, s, wd, y2, mo2, d2;
-        mail_civil(sys_time(), &y2, &mo2, &d2, &h, &mi, &s, &wd);
-        mail_civil(it->date, &y, &mo, &dd, &h, &mi, &s, &wd);
+        mail_civil(zlocal(sys_time()), &y2, &mo2, &d2, &h, &mi, &s, &wd);
+        mail_civil(zlocal(it->date), &y, &mo, &dd, &h, &mi, &s, &wd);
         if (y == y2 && mo == mo2 && dd == d2) snprintf(d, sizeof d, " %02d:%02d", h, mi);
         else if (y == y2) snprintf(d, sizeof d, "%s %2d", mon3[mo - 1], dd);
         else snprintf(d, sizeof d, "  %4d", y);
@@ -970,6 +970,7 @@ static int send_batch(const char *subj, char **to, int nto)
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    mail_local = zlocal;                /* (D128: the dates read and sent in local time) */
     const char *cfile = 0, *folder = 0, *subj = 0;
     int i;
     char path[ZPATH_MAX];

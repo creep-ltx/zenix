@@ -251,7 +251,9 @@ struct zt_w *zt_segment(const char *const *labels, int n, int sel, zt_cb fn)
 }
 
 /* ---- the inline bar ---- */
-static int ntimed;                      /* bars with a time: ztw_tick walks the windows only then */
+int zt__ntimed;                         /* bars with a time: ztw_tick walks the windows only then, and zt_step
+                                         * wakes for them */
+#define ntimed zt__ntimed
 static unsigned kind_col(const struct zt_w *w)
 {
     static const unsigned char role[4] = { ZC_ACCENT, ZC_OK, ZC_WARN, ZC_DANGER };

@@ -38,7 +38,7 @@ static int unpack(const unsigned char *stream, unsigned in_len, unsigned avail, 
 {
     struct dunpack *u = malloc(du_state_size());
     unsigned char *o = malloc(out_len);
-    du_start(u, o, out_len, in_len);
+    du_start(u, o, out_len, in_len, tab.crc);
     unsigned off = 0, disk = tab.stream_off;
     int r = 0;
     while (r == 0 && off < avail) {
@@ -104,6 +104,23 @@ int main(int argc, char **argv)
         free(o);
     }
     check(same, "unpacked in random pieces (one byte at a time once): the same bytes");
+    /* the table's CRC-32 of the unpacked bytes (audit 2026-12-24 SYS-28): another value refuses a sound stream, and
+     * a stream of other data with the SAME Adler-32 (DEMO_COLLIDE: made by tools/demoload-host-test.sh, three bytes of
+     * the kernel changed so that both of Adler's sums stay) is refused by it, where the Adler-32 alone accepted it */
+    tab.crc ^= 0x00010000;
+    r = unpack(stream, slen, savail, total, 0, &o, &why); free(o);
+    tab.crc ^= 0x00010000;
+    check(r < 0 && why && strstr(why, "CRC-32"), "a sound stream under a table with another CRC-32 is refused, by the CRC");
+    if (getenv("DEMO_COLLIDE")) {
+        long cl; unsigned char *c = slurp(getenv("DEMO_COLLIDE"), &cl);
+        struct dtab keep = tab;
+        const char *w2 = dt_check(c + table_off, table_off, &tab);
+        r = w2 ? -99 : unpack(c + tab.stream_off, tab.stream_len, (tab.stream_len + 511) & ~511u, total, 0, &o, &why);
+        check(!w2 && r < 0 && why && strstr(why, "CRC-32"),
+              "other data with the same Adler-32 (3 bytes of the kernel changed) is refused, by the CRC");
+        if (!w2) free(o);
+        tab = keep; free(c);
+    }
 
     /* the stream cut short: the table's length is the real one, the disk ends early */
     int ok = 1;
@@ -123,7 +140,7 @@ int main(int argc, char **argv)
     r2 = unpack(stream, slen, savail, total + 512, 0, &o, &why); free(o);
     check(r < 0 && r2 < 0, "unpacked sizes 512 bytes smaller or bigger than the stream's are refused");
 
-    /* one flipped byte anywhere in the stream: refused (the deflate codes or the Adler-32 see it) */
+    /* one flipped bit anywhere in the stream: refused (the deflate codes, the Adler-32 or the CRC-32 see it) */
     unsigned char *s = malloc(savail);
     ok = 1;
     for (int i = 0; i < rounds; i++) {
@@ -147,7 +164,7 @@ int main(int argc, char **argv)
     check(ok, "a table with any long changed is refused (its checksum)");
     /* the table's fields wrong but its checksum fixed up: each range check holds */
     const struct { int off; unsigned v; } bad[] = {
-        { DT_O_MAGIC, 0 }, { DT_O_VERSION, 2 }, { DT_O_STREAM_OFF, 0 }, { DT_O_STREAM_OFF, 1536 + 1 },
+        { DT_O_MAGIC, 0 }, { DT_O_VERSION, 1 }, { DT_O_VERSION, 3 }, { DT_O_STREAM_OFF, 0 }, { DT_O_STREAM_OFF, 1536 + 1 },
         { DT_O_STREAM_OFF, 1802240 }, { DT_O_STREAM_LEN, 0 }, { DT_O_STREAM_LEN, 0xFFFFFFFF },
         { DT_O_STREAM_LEN, tab.disk_len - tab.stream_off + 1 }, { DT_O_KERN_LEN, 0 }, { DT_O_KERN_LEN, 513 }, { DT_O_KERN_LEN, 0x80000000 },
         { DT_O_KERN_MEM, 0 }, { DT_O_KERN_MEM, 0xFFFFFFF0 }, { DT_O_IMAGE_LEN, 1024 }, { DT_O_IMAGE_LEN, 0x7FFFFC00 },

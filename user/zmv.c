@@ -238,14 +238,3 @@ int zmv_frame(unsigned char *dst, unsigned bw, unsigned bh, const unsigned char 
     return zmv_frame_c(dst, bw, bh, codes, n, key);
 }
 #endif
-
-unsigned zmv_crc(unsigned c, const unsigned char *p, unsigned n)
-{
-    c = ~c;
-    while (n--) {
-        c ^= *p++;
-        for (int k = 0; k < 8; k++)
-            c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1)));
-    }
-    return ~c;
-}

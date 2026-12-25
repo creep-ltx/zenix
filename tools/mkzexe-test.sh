@@ -187,8 +187,9 @@ assert p[:16] == d[:16] and p[20:isz] == d[20:isz], "the images differ"
 n, off = struct.unpack(">II", p[16:24])
 plain = [struct.unpack(">I", p[off + 4 * i:off + 4 * i + 4])[0] for i in range(n)]
 nl, doff = struct.unpack(">II", d[16:24])
-t = d[doff:]
-assert len(t) == 4 * nl and nl * 4 <= len(d) - doff, "nreloc is not the table's length in longwords"
+t = d[doff:doff + 4 * nl]
+assert len(t) == 4 * nl, "nreloc is not the table's length in longwords"
+assert len(d) == doff + 4 * nl + 8 and d[-8:-4] == b"ZSUM", "the file does not end with its sum (DRV-18)"
 pos, i, got = 0, 0, []
 while t[i]:
     b = t[i]; i += 1

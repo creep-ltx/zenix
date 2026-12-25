@@ -28,13 +28,14 @@ unshare --map-root-user --map-auto -nm true 2>/dev/null || { echo "FAIL unshare 
 BRDEF="-DBR_LE_UNALIGNED=0 -DBR_BE_UNALIGNED=0 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0 -DBR_RDRAND=0"
 # shellcheck disable=SC2086
 cc -std=gnu99 -O1 -DMAIL_HOST $BRDEF -Icrypto/bearssl/inc -Icrypto/bearssl/src -o $OUT/mail-client tools/host/mail-client.c \
-    net/mail/*.c crypto/zc/*.c $(find crypto/bearssl/src -name '*.c') crypto/monocypher/monocypher.c \
+    net/mail/*.c user/zenc.c crypto/zc/*.c $(find crypto/bearssl/src -name '*.c') crypto/monocypher/monocypher.c \
     crypto/monocypher/monocypher-ed25519.c 2>$OUT/client.build.log || { echo "FAIL tools/host/mail-client does not build"; exit 1; }
 T=$OUT/ns; rm -rf "$T"; mkdir -p "$T"
 head -c 64 /dev/urandom > $OUT/seed
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1 || { echo "FAIL the image"; exit 1; }
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > $OUT/interfaces
 printf '127.0.0.1\tlocalhost\n10.0.2.2\trsa.test\n' > $OUT/hosts
+printf 'time-zone Europe/Stockholm\n' > $OUT/clock     # (D128: dates shown and sent in local time)
 printf 'imap rsa.test\nuser amiga@example.org\npassword fake-pass-1\nsmtp rsa.test\nfrom Amiga Tester <amiga@example.org>\nsent Sent\neditor sh /tests/ed.sh\n' > $OUT/config
 cat > $OUT/ed.sh <<'EOS'
 if grep -q '^To: *$' "$1"; then
@@ -98,6 +99,7 @@ mkd() { debugfs -w -R "mkdir $1" $img >/dev/null 2>&1; debugfs -w -R "sif $1 uid
 mkd /etc/network; mkd /etc/ssl
 put $OUT/interfaces /etc/network/interfaces 644
 put $OUT/hosts /etc/hosts 644
+put $OUT/clock /etc/clock 644
 put $T/tls/test.anchors /etc/ssl/anchors 644
 put $OUT/seed /tests/seed 600
 put $OUT/config /tests/config 600
@@ -162,6 +164,7 @@ t3 = txt(s[3])
 check("(from HTML)" in s[3].get(0, "") and "News" in t3 and "Café & more[31m red?" in t3 and "* one" in t3 and
       "link <http://example.org/x>" in t3 and "evil" not in t3 and "Subject: ok [2J]0;owned html" in t3,
       "the HTML-only message: made text, the escapes dropped (on the screen as text, not obeyed)", t3)
+check("Date: Mon, 16 Nov 2026 13:00:00 +0100" in t3, "its date (12:00 +0000) in the machine's zone, Stockholm (D128)", t3)
 check(not any(set(v) - set(".07f") for k, v in a[3].items() if 2 <= k < n - 1 and "Subject" not in s[3].get(k, "") and
               k not in (1, 2, 3, 4)), "no colour from the message's escape", a[3])
 check("Send to mallory@example.org? y send, e edit, q drop it:" in txt(s[4]), "the reply: the editor ran, the question asked", txt(s[4]))
@@ -180,7 +183,7 @@ for i in range(3):
     got = open(os.path.join(smtp, "smtp-%d.eml" % (i + 1)), "rb").read() if os.path.exists(os.path.join(smtp, "smtp-%d.eml" % (i + 1))) else b""
     exp = open(os.path.join(out, "expect%d.eml" % i), "rb").read() if os.path.exists(os.path.join(out, "expect%d.eml" % i)) else b"?"
     envs.append(open(os.path.join(smtp, "smtp-%d.env" % (i + 1))).read() if os.path.exists(os.path.join(smtp, "smtp-%d.env" % (i + 1))) else "")
-    check(got and mask(got) == mask(exp) and re.search(rb"Date: \w\w\w, \d+ \w\w\w (19|20)\d\d \d\d:\d\d:\d\d \+0000\r\n", got) and
+    check(got and mask(got) == mask(exp) and re.search(rb"Date: \w\w\w, \d+ \w\w\w (19|20)\d\d \d\d:\d\d:\d\d \+0[12]00\r\n", got) and
           re.search(rb"Message-ID: <[0-9a-f]{8}\.[0-9a-f]{8}@example\.org>\r\n", got),
           "message %d received byte for byte as the PC's core builds the same draft (Date, Message-ID aside)" % (i + 1), (got[:400], exp[:400]))
 r1 = open(os.path.join(smtp, "smtp-1.eml"), "rb").read() if os.path.exists(os.path.join(smtp, "smtp-1.eml")) else b""

@@ -231,8 +231,14 @@ int main(int argc, char **argv)
         return 1;
     }
     say("the board at %x, interface %d", bd->addr, (u32)r);
-    for (int idle = 0;;) {
-        if (drv_wait(idle > 2 ? 2 : idle ? 1 : 0) < 0) break;
+    /* An idle board costs as little as a polled one can (audit 2026-12-24 userland-02: with a lease taken and nothing
+     * on the wire the loop woke 50 to 100 times a second and made a transfer call each time, whether or not anything
+     * had moved: a sixth of a stock A1200's CPU, charged to nobody). Now a turn that moved nothing, with no bell from
+     * netd and nothing of ours waiting, makes no transfer; and after about a second of silence the wait is 4 ticks,
+     * so the first frame after a pause waits 40 ms at most (it was 20). */
+    for (int idle = 0, first = 1, more = 0;;) {
+        int bell;
+        if (drv_waitbell(idle > 50 ? 4 : idle > 2 ? 2 : idle ? 1 : 0, &bell) < 0) break;
         unsigned short c0 = csr_r(0);
         if (c0 & (C0_MISS | C0_BABL | C0_CERR | C0_MERR | C0_RINT | C0_TINT)) {
             if (c0 & C0_MISS) missed++;
@@ -245,6 +251,11 @@ int main(int argc, char **argv)
             npend = 0;
         }
         int moved = rx_poll() | tx_poll();
+        if (!first && !bell && !more && !q.x.nrx && !q.x.ndone && !missed && !rxerr && !txerr) {
+            idle = moved || npend ? 0 : idle + 1;       /* nothing for netd and nothing from it: no transfer */
+            continue;
+        }
+        first = 0;
         q.x.rx_drop = missed; q.x.rx_bad = rxerr; q.x.tx_err = txerr;
         missed = rxerr = txerr = 0;
         if ((r = drv_xfer(&q, 1)) < 0) {
@@ -257,7 +268,8 @@ int main(int argc, char **argv)
             else drv_done(&q, q.x.tx[k].tag);           /* cannot happen: netd sends at most a batch */
         }
         moved |= tx_poll() | (q.x.ntx != 0);
-        idle = moved || q.x.more || npend || q.x.nrx || q.x.ndone ? 0 : idle + 1;
+        more = q.x.more != 0;
+        idle = moved || more || npend || q.x.nrx || q.x.ndone ? 0 : idle + 1;
     }
     csr_w(0, C0_STOP);
     say("the doorbell closed (ifdown, or netd is gone): the LANCE stopped", 0, 0);

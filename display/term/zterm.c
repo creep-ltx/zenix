@@ -404,9 +404,9 @@ void m_move(int dst, int src, int n)
             dirty_all();
             return;
         }
-        memmove(d0, d0 + k, (u32)(rows - k));
-        memmove(d1, d1 + k, (u32)(rows - k));
-        memset(d1 + rows - k, 0, (u32)k);
+        memmove(d0, d0 + k, (u32)(rows - k) * sizeof d0[0]);    /* (two bytes a mark: half of them stayed behind */
+        memmove(d1, d1 + k, (u32)(rows - k) * sizeof d1[0]);    /*  until 2026-12-25, a cursor left in the text) */
+        memset(d1 + rows - k, 0, (u32)k * sizeof d1[0]);
         return;
     }
     for (int r = dst; r < dst + n; r++)

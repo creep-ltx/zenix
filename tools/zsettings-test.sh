@@ -22,7 +22,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zsettings.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-settings.zx" "$B/zenith-term.zx" "$B/zenith-view.zx" "$B/keymap.zx" \
     >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
@@ -197,7 +197,7 @@ if [ -z "$ZS_PART" ] || [ "$ZS_PART" = pi ]; then
 # 1920 x 1080 and 1280 x 720 (7 MB of picture memory, the test driver's most: 16 bits); the Display pane marks it the
 # sharpest
 PB=$OUT/build-pi
-make -s -j8 BUILD="$PB" DIWV=0x38 CARDTEST=1 "$PB/zenix.adf" "$PB/zenix.hdf" "$PB/displayd-zenith.zx" \
+tools/seed-make.sh -s BUILD="$PB" DIWV=0x38 CARDTEST=1 "$PB/zenix.adf" "$PB/zenix.hdf" "$PB/displayd-zenith.zx" \
     "$PB/ztgallery.zx" "$PB/zenith.zx" "$PB/zenith-settings.zx" >"$OUT/build-pi.log" 2>&1 ||
     { echo "FAIL build (CARDTEST):"; grep -v 'RWX permissions' "$OUT/build-pi.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$PB/zenix.hdf" "$PB" || { echo "FAIL zenith-install (pi)"; exit 1; }

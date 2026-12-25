@@ -22,7 +22,7 @@
 # (default 2048) MB free: else check.sh waits up to 5 minutes, saying why, then marks the job as not started.
 # A test fails if it exits non-zero or prints a line starting with FAIL (matrix.sh reports per machine that way), or
 # if a `wait` in one of its serial scripts timed out or was cut short by the end of the run (ZENIX_TIMEOUTS,
-# tools/serial-tap.py; a `waitopt` may time out).
+# tools/serial-tap.py; a `waitopt` may time out). A line starting with SKIP is counted: a test with SKIP lines and no PASS line shows as SKIP, one that skipped a part says how many (audit SYS-06).
 # Needs for zinstall-test: e2fsck, sfdisk, debugfs, amitools' xdftool if installed, and part n the namespaces as zpkg-emu-test.
 # Not run, on purpose: stage0-68k-test when the Python module unicorn is missing (named as skipped), audio/klog/joystick (weak or
 # covered by diag-test). Needs ZENIX_KICKSTART_DIR (tools/fsuae_conf.py) and, for kbd-test, zine-input-test, zine-guest-test, cu-test, diag-test, colour-test, colourtools-test, gcon-test, dpy-test, luagame-test, zdesk-test, zdesk-draw-test, drag-test, lace-test, font-test, ttf-test, screenprefs-test, files-test, show-test, screen-test, intro-test, dlogin-test, zine-desk-test and
@@ -35,11 +35,16 @@
 cd "$(dirname "$0")/.." || exit 1
 MODE=""
 while :; do case "$1" in --fast) MODE=fast; shift ;; --stock) MODE=stock; shift ;; *) break ;; esac; done
-HOST="docs-check relsys-host-test tap-test usize-test signal-host-test mkzexe-test zup-host-test ext2-host-test disk-host-test fat-host-test ffs-host-test pfs3-host-test iso9660-host-test exfat-host-test usb-host-test arc-host-test zenixfs-test mfm-test emmc-test genet-test ne2000-test plipbox-test serial-test term-test confont-test mem-test a3000-test stage0-test stage0-68k-test net-test random-host-test sock-host-test telnet-test irc-host-test mail-host-test crypto-test clock-host-test zpkg-test tls-test nfs-test wasabi-test libc-host-test libc-size zmalloc-test dos-host-test zine-test zinstall-host-test cache-host-test mouse-host-test demoload-host-test amifont-host-test ttf-host-test sound-host-test trk-host-test rtg-host-test deep-host-test edit-host-test themes-host-test png-host-test img-host-test hvs-host-test card-host-test show-host-test lua-host-test make-host-test shebang-host-test zld-host-test kmod-host-test zas-host-test tcc-host-test games-host-test ztools-host-test zlib-host-test zdev-host-test zclock-host-test keyring-host-test zset-host-test zpart-host-test ztsheet-host-test fx-host-test cal-host-test zmv-host-test rtc-host-test browser-host-test zt-draw-check zrdec-host-test zrseal-host-test render-host-test office-host-test"
+HOST="docs-check build-host-test relsys-host-test tap-test usize-test signal-host-test mkzexe-test zup-host-test ext2-host-test ext2-cut-test disk-host-test fat-host-test ffs-host-test pfs3-host-test iso9660-host-test exfat-host-test usb-host-test arc-host-test zenixfs-test mfm-test emmc-test genet-test ne2000-test plipbox-test serial-test term-test confont-test mem-test a3000-test stage0-test stage0-68k-test net-test random-host-test sock-host-test telnet-test irc-host-test mail-host-test crypto-test clock-host-test zpkg-test tls-test nfs-test wasabi-test libc-host-test libc-size zmalloc-test dos-host-test zine-test zinstall-host-test cache-host-test mouse-host-test demoload-host-test amifont-host-test ttf-host-test sound-host-test trk-host-test rtg-host-test deep-host-test edit-host-test themes-host-test png-host-test img-host-test hvs-host-test card-host-test show-host-test lua-host-test make-host-test shebang-host-test zld-host-test kmod-host-test zas-host-test tcc-host-test games-host-test ztools-host-test zlib-host-test zdev-host-test zclock-host-test keyring-host-test zset-host-test zpart-host-test ztsheet-host-test fx-host-test cal-host-test zmv-host-test rtc-host-test browser-host-test zt-draw-check zrdec-host-test zrseal-host-test render-host-test office-host-test"
+HOST="$HOST keyrot-host-test"
+HOST="$HOST ztz-host-test stack-check cover-fuzz-test"
 EMU="matrix cmds-test cmds2-test users-test jobs-test signal-test pty-test gcon-test dpy-test dpy-mmu-test zdesk-test zdesk-draw-test drag-test lace-test font-test ttf-test screenprefs-test mouse-test files-test show-test readdir-test dlogin-test prio-test kbd-test con-test cu-test diag-test colour-test colourtools-test memtest mounttest rewrite-test zenixfstest fat-test ffs-test pfs3-test cd-test exfat-test arc-test paths-test zroot-test zroot-card-test ide-speed-test edit-regress disktools mbr-test floppy-test zenixboot-test svc-test pure-test update-test useradd-test rootcheck-test random-test sock-test netd-test slip-test drv-test eth-test bbs-test irc-test zirc-test mail-test time-test crypto68k-test ssh-test wget-test zpkg-emu-test sysupdate-test remote-test nfs-emu-test libc-test tui-test sumi-test maki-test markdown-test ahiru-test ctop-test zine-emu-test zine-input-test zine-guest-test zinstall-test halt-test lineedit-test scroll-test conspeed-test box-test demo-test sound-test tracker-test mmu-test mmubench-test bootmem-test rtg-test card-test zenith-test zt-test zsession-test zclock-test zfiles-test zview-test jpeg68k-test zterm-test zsettings-test keyring-test zedit-test ztools-test wbthemes-test idle-test dpyspeed-test zine-desk-test usb-test lua-test make-test shebang-test zld-test zas-test tcc-test zdb-test games-test luagame-test screen-test intro-test mmu-suite zlib-test zdev-test zmail-test transfer-test calendar-test player-test browser-test browser-jsstart-test fpu-test webopt-test weblogin-test render-test d121-test office-test"
+EMU="$EMU leave-test zaudit-test zstart-test localtime-test kern-test batchu-test"
 HOST="$HOST budget-host-test"; EMU="$EMU budget-test"      # (D127 6.2: Zenith Budget)
 DEFMODE=fast
+LISTS_ONLY=0
 case "$1" in
+--check-lists) LIST="$HOST $EMU"; LISTS_ONLY=1 ;;  # only check that every listed name has its script (docs-check runs this)
 "") LIST="$HOST $EMU"; DEFMODE=stock ;;          # the full run (the nightly, before a merge): stock speed
 host) LIST="$HOST" ;;
 *) LIST="$*" ;;
@@ -50,6 +55,8 @@ if [ -z "$MODE" ]; then case "${ZENIX_FAST-}" in "") MODE=$DEFMODE ;; 0) MODE=st
 # part is a machine), that run at stock speed in fast mode too, each with its reason. A job holding one of them runs
 # at stock speed as a whole. This is the one list of them (docs/README.md "Fast mode" points here).
 declare -A STOCK
+STOCK[zstart-test]="the start times and idle figures for the docs (time inside Zenix), taken at stock speed as every figure there"
+STOCK[zaudit-test]="its classic part's screenshot by the cage rig (shot.py) at a time on the PC's clock"
 STOCK[kbd-test]="the cage rig types with wtype in the PC's time: a held key's repeat, typing during output"
 STOCK[cu-test]="the cage rig types in the PC's time; the other end of the serial line is the PC"
 STOCK[diag-test]="screenshots by the cage rig at times on the PC's clock"
@@ -99,6 +106,7 @@ STOCK[update-test:powercut]="the cut: the emulator killed some seconds of the PC
 STOCK[update-test:zfscut]="the same cut on a ZenixFS root"
 STOCK[zpkg-emu-test:e]="downloads from a server on the PC: in warp mode zpkg's time-outs (emulated seconds) end before the PC's server answers"
 STOCK[zpkg-emu-test:s]="the same over SLIP"
+STOCK[zpkg-emu-test:k]="the same (the key list, not in the default run)"
 STOCK[sysupdate-test:z]="the same downloads (zpkg -Syu over the A2065)"
 STOCK[sysupdate-test:b]="the same downloads; D76 fetches the next list right after a cold start's boot-partition write (a connect timed out in warp mode, 2026-12-15)"
 STOCK[eth-test:e]="UDP echo and DNS from servers on the PC over the A2065: the Amiga's time-outs run in emulated seconds"
@@ -120,6 +128,17 @@ STOCK[matrix:a1200-chip1m]="1 MB of chip RAM only: where memory runs out (consol
 STOCK[matrix:a1200-rdb]="the stock A1200, chip RAM only"
 STOCK[matrix:a600-68000]="refuses a 68000 at once: nothing to gain"
 
+# NOTRUN: the test scripts in tools/ that are in neither list, each with its reason. check_lists fails on a
+# tools/*-test.sh that is in no list and not here, so a test cannot fall out of the gate unseen (audit SYS-14).
+declare -A NOTRUN
+NOTRUN[audio-test]="weak (one kernel log line after a beep); sound-test and diag-test cover the audio DMA"
+NOTRUN[klog-test]="weak (dmesg repeats the boot lines); cmds-test runs dmesg"
+NOTRUN[browser-aminet-test]="fetches aminet.net's front page from the internet: a measurement run by hand (D85)"
+NOTRUN[browser-anim-test]="a 200 s measurement of sound under script load, its figures for the docs (D118): by hand"
+NOTRUN[cardpkg-test]="the partner's card package, run before a card is written (docs/card-package.md): builds an old commit"
+NOTRUN[png68k-test]="times and sizes for the docs (D71 12), stock speed, minutes of emulated disk: by hand"
+NOTRUN[tls-speed-test]="handshake times on the stock A1200 for the docs (D94 25): a measurement, by hand"
+
 # stock_reason TEST [ARG...]: why this job runs at stock speed (nothing: it may run fast)
 stock_reason() {
     local t=$1 a; shift
@@ -136,7 +155,7 @@ mkdir -p "${ZENIX_CHECK_TMP:-/tmp}" || exit 1
 RUN=$(mktemp -d "${ZENIX_CHECK_TMP:-/tmp}/zenix-check.XXXXXX") || exit 1
 
 load_ok() { awk -v m="${ZENIX_LOAD_MAX:-16}" '{ exit ($1 > m) }' /proc/loadavg; }      # (ZENIX_LOAD_MAX: as tools/run-test.sh)
-JOBS=${ZENIX_EMU_SLOTS:-6}
+JOBS=${ZENIX_CHECK_JOBS:-${ZENIX_EMU_SLOTS:-6}}     # (ZENIX_CHECK_JOBS: fewer jobs of this run than the PC has slots)
 MIN_TMP_MB=${ZENIX_MIN_TMP_MB:-2048}
 # The emulator tests start longest first (from a run on 2026-10-26), so the long ones do not end up last. The two
 # longest run as several jobs at once, each with some of the test's parts (the script's arguments; | between jobs);
@@ -147,6 +166,7 @@ SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
 SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
+SPLIT[kern-test]="split split040 stale040|exit heal altstack hangup|oom oom040|storm guest4"   # the audit of 2026-12-24's kernel fixes (D129, K-01..K-14, DRV-02)
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
 SPLIT[fpu-test]="881|030|none"                      # D105: a 68020 + 68881 (lazy), a 68030 + 68882 with protection, no FPU
 SPLIT[mmubench-test]="030|040|060"                  # D60 9.4: the cost of protection, one job per CPU
@@ -209,15 +229,6 @@ trap on_exit EXIT
 trap 'on_exit; exit 130' INT
 trap 'on_exit; exit 143' TERM
 
-echo "check: building every image (log $RUN/build.log)"
-if ! make -s all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
-   ! make -s -C zenixfs build/zenixfs-tool >>"$RUN/build.log" 2>&1; then
-    grep -v 'RWX permissions' "$RUN/build.log" | tail -20
-    echo "check: build FAILED"; DONE=1; free_images; exit 1
-fi
-# a snapshot of it: every emulator test copies this one, so a build made in the tree meanwhile changes no test's images
-cp -a build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
-
 # room_ok JOB: /tmp (a RAM disk shared by every session) has MIN_TMP_MB free for the job's copies and disks; a full
 # /tmp spoils every test running at once (2026-11-03). Waits up to 5 minutes for it (running jobs end and free
 # theirs), saying why; 1 if there is still no room.
@@ -256,6 +267,7 @@ run_job() {
     zrseal-host-test) cmd=(tools/host/zrseal-test.sh) ;;
     render-host-test) cmd=(tools/render-host-test.sh) ;;
     zpkg-test) cmd=(tools/host/zpkg-test.sh) ;;
+    keyrot-host-test) cmd=(env KEYROT_TEST_OUT="$RUN/$j" tools/host/keyrot-test.sh) ;;
     zine-test) cmd=(tools/host/zine-test.sh) ;;
     tls-test) cmd=(tools/host/tls-test.sh) ;;
     nfs-test) cmd=(tools/host/nfs-test.sh) ;;
@@ -263,11 +275,13 @@ run_job() {
     zenixfs-test) cmd=(make -s -C zenixfs test) ;;
     stage0-68k-test) cmd=(python3 tools/stage0-68k-test.py) ;;
     confont-test) cmd=(python3 tools/mkconfont.py test) ;;
+    stack-check) cmd=(python3 tools/stack-check.py) ;;
     *) cmd=("tools/$t.sh" "$@") ;;
     esac
+    [ "$j" = --cmd ] && { printf '%s\n' "${cmd[@]}"; return; }     # check_lists asks what a test would run
     mkdir -p "$RUN/$j" "$RUN/$j.tmp"
     case " $EMU " in *" $t "*)                 # its own copy of the images: a test writes to its disks
-        cp -a "$RUN/build" "$RUN/$j.build" || { echo "check: could not copy the build" >"$RUN/$j.log"; echo "1 0" >"$RUN/$j.res"; return; }
+        cp -a --reflink=auto "$RUN/build" "$RUN/$j.build" || { echo "check: could not copy the build" >"$RUN/$j.log"; echo "1 0" >"$RUN/$j.res"; return; }
         env=(ZENIX_BUILD="$RUN/$j.build")
         if [ "$MODE" = fast ]; then
             why=$(stock_reason "$t" "$@")
@@ -300,27 +314,80 @@ jobs_of() {    # the job names of a test: NAME, or NAME.1 NAME.2 ... when it is 
 }
 # row TEST: its line in the table, from its jobs' results (a test fails if a job exits non-zero or prints a FAIL line)
 row() {
-    local t=$1 j rc secs sum=0 res=PASS npass=0 nfail=0 bad=0 detail last=""
-    if [ "$t" = stage0-68k-test ] && [ ! -f "$RUN/$t.res" ]; then printf '%-16s %-8s %6s  %s\n' "$t" SKIPPED - "Python module unicorn missing"; return 0; fi
+    local t=$1 j rc secs sum=0 res=PASS npass=0 nfail=0 nskip=0 bad=0 detail last="" skipline=""
+    if [ "$t" = stage0-68k-test ] && [ ! -f "$RUN/$t.res" ]; then printf '%-16s %-8s %6s  %s\n' "$t" SKIP - "Python module unicorn missing"; echo "@skipped"; return 0; fi
     for j in $(jobs_of "$t"); do
         [ -f "$RUN/$j.res" ] || { printf '%-16s %-8s %6s  %s\n' "$t" FAIL - "no result for $j (stopped?)"; return 1; }
         read -r rc secs <"$RUN/$j.res"; sum=$((sum + secs))
         [ "$rc" = 0 ] || bad=$rc
         npass=$((npass + $(grep -ac '^PASS' "$RUN/$j.log"))); nfail=$((nfail + $(grep -ac '^FAIL' "$RUN/$j.log")))
+        nskip=$((nskip + $(grep -ac '^SKIP' "$RUN/$j.log"))); [ -n "$skipline" ] || skipline=$(grep -a -m1 '^SKIP' "$RUN/$j.log" | cut -c1-60)
         last=$(grep -av '^check: ran in fast mode' "$RUN/$j.log" | tail -n 1 | cut -c1-48)
     done
     { [ "$bad" = 0 ] && [ "$nfail" = 0 ]; } || res=FAIL
     if [ "$npass" -gt 0 ]; then detail="$npass checks passed"; else detail="last line: $last"; fi
+    # a test that skipped itself, or a part (a line starting with SKIP: a tool, a module, the network is missing), says
+    # so in the table: with no PASS line beside it the whole test is a SKIP, never a PASS (audit 2026-12-24 SYS-06)
+    if [ "$nskip" -gt 0 ]; then
+        if [ $res = PASS ] && [ "$npass" = 0 ]; then res=SKIP; detail=$skipline
+        else detail="$detail, $nskip skipped ($skipline)"; fi
+    fi
     [ "$nfail" = 0 ] || detail="$nfail FAIL lines, $detail"; [ "$bad" = 0 ] || detail="exit $bad, $detail"
     printf '%-16s %-8s %5ss  %s\n' "$t" "$res" "$sum" "$detail"
+    [ $res = SKIP ] && { echo "@skipped"; return 0; }
+    [ "$nskip" -gt 0 ] && echo "@partskipped"
     [ $res = PASS ] && return 0
     for j in $(jobs_of "$t"); do grep -a '^FAIL' "$RUN/$j.log"; done | head -5 | sed 's/^/    /'
     return 1
 }
 
-for t in $LIST; do
-    case "$t" in docs-check|zenixfs-test|stage0-68k-test|confont-test|net-test|telnet-test|crypto-test|zpkg-test|zine-test|nfs-test|tls-test|wasabi-test|irc-host-test|mail-host-test|fx-host-test|keyring-host-test|zset-host-test|zpart-host-test|ztsheet-host-test|zrdec-host-test) ;; *) [ -x "tools/$t.sh" ] || { echo "check: no test called $t"; DONE=1; free_images; exit 2; } ;; esac
-done
+# check_lists: every name in $LIST has something to run, before anything is built. What a test runs is asked of
+# run_job's own table (the one place a test's command is written), so a new name cannot be in a list and have no script
+# (audit 2026-12-24 SYS-01: a second list of the exceptions here fell behind three times in nine days, and the full
+# run stopped after its build). Also: no name twice, and every STOCK, SPLIT and LONGEST entry names a listed test.
+check_lists() {
+    local t w first bad=0 k seen=" "
+    for t in $LIST; do
+        case "$seen" in *" $t "*) echo "check: $t is listed twice"; bad=1 ;; esac; seen="$seen$t "
+        first=1
+        while read -r w; do
+            if [ $first = 1 ]; then first=0
+                case "$w" in env|python3|make) continue ;; esac
+                [ -f "$w" ] && [ -x "$w" ] || { echo "check: no test called $t ($w is not a program)"; bad=1; }
+                continue
+            fi
+            case "$w" in tools/*) [ -f "$w" ] || { echo "check: no test called $t ($w is missing)"; bad=1; } ;; esac
+        done < <(run_job --cmd "$t")
+    done
+    if [ "$LISTS_ONLY" = 1 ]; then
+        for k in "${!STOCK[@]}" "${!SPLIT[@]}" $LONGEST; do
+            case " $HOST $EMU " in *" ${k%%:*} "*) ;; *) echo "check: ${k%%:*} (STOCK, SPLIT or LONGEST) is in no list"; bad=1 ;; esac
+        done
+        for w in tools/*-test.sh; do
+            k=${w#tools/}; k=${k%.sh}; [ "$k" = run-test ] && continue      # the emulator runner, no test
+            case " $HOST $EMU " in *" $k "*) [ -z "${NOTRUN[$k]}" ] || { echo "check: $k is listed and in NOTRUN"; bad=1; } ;;
+            *) [ -n "${NOTRUN[$k]}" ] || { echo "check: $w is in no list (add it to HOST or EMU, or to NOTRUN with its reason)"; bad=1; } ;; esac
+        done
+    fi
+    return $bad
+}
+check_lists || { DONE=1; free_images; rmdir "$RUN" 2>/dev/null; exit 2; }
+if [ "$LISTS_ONLY" = 1 ]; then DONE=1; rmdir "$RUN" 2>/dev/null; echo "check: the lists are sound ($(echo $HOST | wc -w) host tests, $(echo $EMU | wc -w) emulator tests)"; exit 0; fi
+
+# ZENIX_JOBS: the one job limit of every build of the run (this one and the tests' own, tools/seed-make.sh); default 4.
+# Before 2026-12-24 this build had no -j (341 s against 81 s, audit SYS-04) and 54 test scripts a fixed -j8 each.
+export ZENIX_JOBS=${ZENIX_JOBS:-4}
+# one TEST key for every build of the run (the tests' own build directories too): the tree's build/sign-test
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}
+echo "check: building every image (log $RUN/build.log)"
+if ! make -s -j"$ZENIX_JOBS" all build/zenix-ram.adf build/zenix-mount.adf build/zenix-zfs.adf >"$RUN/build.log" 2>&1 ||
+   ! make -s -C zenixfs build/zenixfs-tool >>"$RUN/build.log" 2>&1; then
+    grep -v 'RWX permissions' "$RUN/build.log" | tail -20
+    echo "check: build FAILED"; DONE=1; free_images; exit 1
+fi
+# a snapshot of it: every emulator test copies this one, so a build made in the tree meanwhile changes no test's images
+cp -a --reflink=auto build "$RUN/build" || { echo "check: could not copy build/"; DONE=1; free_images; exit 1; }
+
 if [ $MODE = fast ]; then echo "check: fast mode: the emulator tests in FS-UAE's warp mode, except the ones in STOCK"
 else echo "check: stock mode: every emulator test at stock speed"; fi
 T0=$(date +%s)
@@ -361,7 +428,10 @@ W=$(( $(date +%s) - T0 ))
     printf '%-16s %-8s %6s  %s\n' test result time detail
     for t in $LIST; do row "$t" || echo "@failed"; done
 } >"$RUN/summary.raw"
-failed=$(grep -cx '@failed' "$RUN/summary.raw"); grep -vx '@failed' "$RUN/summary.raw" >"$RUN/summary.txt"; rm -f "${RUN:?}/summary.raw"
+failed=$(grep -cx '@failed' "$RUN/summary.raw"); skipped=$(grep -cx '@skipped' "$RUN/summary.raw"); part=$(grep -cx '@partskipped' "$RUN/summary.raw")
+grep -vx '@failed\|@skipped\|@partskipped' "$RUN/summary.raw" >"$RUN/summary.txt"; rm -f "${RUN:?}/summary.raw"
+total=$(echo $LIST | wc -w)
+echo "check: $((total - failed - skipped)) passed, $skipped skipped, $failed failed of $total; $part of the passed skipped a part" >>"$RUN/summary.txt"
 cat "$RUN/summary.txt"
 # every test passed: the run leaves its summary and one log (the build's and every job's, in the table's order)
 if [ "$failed" = 0 ]; then
@@ -369,7 +439,9 @@ if [ "$failed" = 0 ]; then
       for t in $LIST; do for j in $(jobs_of "$t"); do [ -f "$RUN/$j.log" ] && { echo "=== $j"; cat "$RUN/$j.log"; }; done; done
     } >"$RUN/check.log"
     find "${RUN:?}" -mindepth 1 -maxdepth 1 ! -name check.log ! -name summary.txt -exec rm -rf {} +
-    echo "check: all passed (left: $RUN/check.log and summary.txt)"; exit 0
+    if [ "$skipped" = 0 ]; then echo "check: all passed (left: $RUN/check.log and summary.txt)"
+    else echo "check: none failed, $skipped SKIPPED: not all passed (left: $RUN/check.log and summary.txt)"; fi
+    exit 0
 fi
 # many failed (often the full /tmp itself, 2026-11-01: 45 at once): their images go too, the logs stay
 if [ "$failed" -gt 2 ]; then free_images; else rm -rf "${RUN:?}"/*.ser* "${RUN:?}"/*.pid; fi

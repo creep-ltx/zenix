@@ -26,32 +26,6 @@ int irc_casecmp(const char *a, const char *b, int n)
     return 0;
 }
 
-/* one character of UTF-8 at p (n bytes left): its length (1-4) and *cp, or 0 when the bytes are not one */
-static int u8dec(const unsigned char *p, int n, u32 *cp)
-{
-    u32 c = p[0];
-    int k, i;
-    if (c < 0x80) {
-        *cp = c;
-        return 1;
-    }
-    if (c >= 0xC2 && c <= 0xDF) k = 2, c &= 0x1F;
-    else if (c >= 0xE0 && c <= 0xEF) k = 3, c &= 0x0F;
-    else if (c >= 0xF0 && c <= 0xF4) k = 4, c &= 0x07;
-    else return 0;
-    if (n < k)
-        return 0;
-    for (i = 1; i < k; i++) {
-        if ((p[i] & 0xC0) != 0x80)
-            return 0;
-        c = c << 6 | (p[i] & 0x3F);
-    }
-    if ((k == 3 && c < 0x800) || (k == 4 && (c < 0x10000 || c > 0x10FFFF)) || (c >= 0xD800 && c <= 0xDFFF))
-        return 0;
-    *cp = c;
-    return k;
-}
-
 static int u8enc(u32 c, char *o)
 {
     if (c < 0x80) { o[0] = (char)c; return 1; }
@@ -80,8 +54,8 @@ static int clean(const char *in, int n, char *out, int cap, int keep1, int keepf
     int o = 0;
     while (p < e) {
         u32 c;
-        int k = u8dec(p, (int)(e - p), &c);
-        if (!k) { c = *p; k = 1; }
+        int k = zu8cp(p, (unsigned)(e - p), &c);
+        if (k <= 0) { c = *p; k = 1; }
         p += k;
         if (keepfmt && fmtcode(c)) {
             if (o + 4 >= cap)
@@ -119,21 +93,6 @@ int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt)
     return clean(in, n, out, cap, 0, keepfmt);
 }
 
-int irc_b64(const unsigned char *in, int n, char *out)
-{
-    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    int o = 0, i;
-    for (i = 0; i < n; i += 3) {
-        u32 v = (u32)in[i] << 16 | (i + 1 < n ? (u32)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
-        out[o++] = t[v >> 18];
-        out[o++] = t[v >> 12 & 63];
-        out[o++] = i + 1 < n ? t[v >> 6 & 63] : '=';
-        out[o++] = i + 2 < n ? t[v & 63] : '=';
-    }
-    out[o] = 0;
-    return o;
-}
-
 /* ---- to the server ---- */
 
 static void sendf(struct irc *s, const char *fmt, ...)
@@ -154,8 +113,8 @@ static void sendf(struct irc *s, const char *fmt, ...)
         int i = 0, o = 0;
         while (i < n) {
             u32 c;
-            int k = u8dec((unsigned char *)b + i, n - i, &c);
-            if (!k) { c = (unsigned char)b[i]; k = 1; }
+            int k = zu8cp(b + i, (unsigned)(n - i), &c);
+            if (k <= 0) { c = (unsigned char)b[i]; k = 1; }
             b[o++] = c < 256 ? (char)c : '?';
             i += k;
         }
@@ -695,7 +654,9 @@ static void mode(struct irc *s, const struct msg *m)
     int o = 0;
     for (i = 1; i < m->np && o < (int)sizeof all - 2; i++)
         o += snprintf(all + o, sizeof all - (size_t)o, "%s%s", i > 1 ? " " : "", m->p[i]);
-    all[o] = 0;
+    /* (snprintf returns what it would have written: after one long parameter o is past the buffer. The line was
+     * `all[o] = 0`: a zero byte up to 500 bytes past `all`, audit 2026-12-24 userland-14) */
+    all[o < (int)sizeof all ? o : (int)sizeof all - 1] = 0;
     if (!is_chan(s, t)) {
         irc_print(s, 0, IRC_K_INFO, "-!- mode %s %s", t, all);
         return;
@@ -952,7 +913,7 @@ static void message(struct irc *s, char *l)
             memcpy(raw + un + 1, s->c.sasl_user, (size_t)un);
             raw[2 * un + 1] = 0;
             memcpy(raw + 2 * un + 2, s->c.sasl_pass, (size_t)pn);
-            irc_b64(raw, 2 * un + 2 + pn, b64);
+            zb64enc(raw, 2 * un + 2 + pn, b64);
             memset(raw, 0, sizeof raw);
             sendf(s, "AUTHENTICATE %s", b64);
             if (strlen(b64) == 400)     /* a piece of exactly 400: an empty one says it is the last */

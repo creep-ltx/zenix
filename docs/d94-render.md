@@ -1496,6 +1496,18 @@ What is left: about 35 s of every full handshake is neither the signatures nor X
 4.9 s); the test now also times a plain http fetch and the helper's start, to find it next round. P-384 is still
 about a minute a signature; a 68k assembler i15 Montgomery multiply (D21 3.6's plan) is the next step there.
 
+**Found (the audit of 2026-12-24, userland-01, -02, -18; every figure FS-UAE's stock A1200):** that sum was wrong in
+three places. (1) The key exchange was not X25519: the ClientHello offered P-256 first and the test servers took it,
+16.6 s (10.07 for the multiplication, 6.56 for the public key) where X25519 is 9.8 s. (2) The idle A2065's polled
+driver stretched everything that computes by 1.197: 5 to 7 s of a handshake. (3) `cryptotest time` checked a
+signature with r = s under the generator as key, 12% (P-256) and 7% (P-384) easier than a real one. The 43.5 s of the
+RSA chain are: three RSA-2048 checks 11.2 s, the P-256 key exchange 16.6 s, the idle network 5.5 s, and about 10 s of
+honest rest (the handshake hashed three ways, the certificate parser, records, wget and the helper's start 1.3 s,
+TCP). Since then: X25519 is offered first, the idle driver makes no transfer calls, and cryptotest times real
+signatures and each curve's public key. The 16-bit multiply of D21 3.6 step 2 does not help (userland-03: 3 to 9%, and
+wrong answers); a stock A1200 stays at 20 to 30 s for a new server whatever is done. Not measured again yet after
+these changes.
+
 **5. zenith-settings' fields** take the kit's field keys (2026-12-23): Ctrl-A chooses the whole text (drawn as
 chosen; typing, Backspace or Del replaces it), Del, Ctrl-B/F/E/K/U and Amiga-X; the search takes Ctrl-A too.
 

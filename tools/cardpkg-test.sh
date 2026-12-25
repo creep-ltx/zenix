@@ -46,7 +46,7 @@ old_card() {
     rm -rf $o; mkdir -p $o/src
     git archive "$OLDREV" | tar -x -C $o/src || return 1
     local up; up=$(make -s -C $o/src -pn 2>/dev/null | sed -n 's/^UAPPS := //p' | head -1)
-    make -s -C $o/src -j8 build/kernel.bin build/zenixboot build/bootmenu $(for p in $up; do echo build/$p.zx; done) \
+    make -s -C $o/src -j"${ZENIX_JOBS:-4}" build/kernel.bin build/zenixboot build/bootmenu $(for p in $up; do echo build/$p.zx; done) \
         >$o/make.log 2>&1 || return 1
     $o/src/tools/mkroot.sh $o/root.img $o/src/build "$up" 1G 16384 >$o/mkroot.log 2>&1 || return 1
     # the owner's changes: a root password, a user of their own, the /home line (the emulator's disk: ide0p3; the

@@ -23,6 +23,8 @@ DESCRIPTION
     number. When nothing is pressed, the default entry starts after the
     countdown; any key stops the countdown.
 
+    The same menu is on the serial port (THE SERIAL PORT below).
+
     An entry does one of three things:
     partition NAME
                 boot the AmigaOS partition NAME (DH0, without the colon).
@@ -42,6 +44,37 @@ DESCRIPTION
     shell       leave the menu: the Startup-Sequence ends and the boot
                 Shell stays open (a rescue Shell with Kickstart's own
                 commands).
+
+THE SERIAL PORT
+    With a cable to another computer (115200 baud, 8 data bits, no
+    parity, 1 stop bit: the rate of zenixboot's messages and of Zenix's
+    console, so one terminal shows the whole start) the menu can be read
+    and answered there. It is printed once, with the default entry
+    marked * and the countdown's length. Only whole lines count, each
+    ended with Return (upper or lower case):
+
+        boot N      start entry N
+        stop        stop the countdown
+        menu        print the menu again
+
+    Anything else is ignored: noise on the line, digits or Return alone
+    choose nothing and do not stop the countdown. A line that is none of
+    the three gets one line saying so, at most once a second. What is
+    typed is echoed; Backspace works. The screen follows ("stop" takes
+    the countdown away there too), and the keyboard works as before.
+    Whichever way an entry is started, "Starting N LABEL..." is printed.
+    When a "run" command comes back, its code is printed there and "menu"
+    or "boot N" goes on from there, without the keyboard's Return.
+
+    From a script on a PC, for example:
+        printf 'boot 3\r' > /dev/ttyUSB0
+
+    The menu never waits for the other end: with nothing attached it
+    behaves and takes the same time. It asks AmigaOS for the port
+    (misc.resource); when another program has it, the menu runs without.
+    Before an entry is started the port is given back, at AmigaOS's 9600
+    baud. There is no password, as at the keyboard: "serial no" (below)
+    keeps the menu off the port.
 
 REBOOTING BETWEEN THE SYSTEMS
     Started under the name bootzenix (a copy of bootmenu, or a link to
@@ -65,6 +98,8 @@ S:BOOTMENU.CONF
         default 1                   the entry the countdown starts
         background black            black (light grey text) or grey (the
                                     Workbench's colours, the default)
+        serial no                   keep the menu off the serial port
+                                    (yes: the default)
         AmigaOS = partition DH0
         Zenix = run SYS:zenixboot
         Zenix (previous) = run SYS:zenixboot PREVIOUS
@@ -88,7 +123,8 @@ NOTES
     chosen partition) and on the owner's A1200 (PiStorm32-lite, Emu68 1.1,
     Kickstart 3.2.3, 2026-10-24: the menu, the reboot into DH0). The boot
     note both ways (bootzenix, reboot amigaos): verified in FS-UAE;
-    both ways also on the A1200 (2026-10-24).
+    both ways also on the A1200 (2026-10-24). The serial port: verified
+    in FS-UAE only (tools/zenixboot-test.sh, the menu-* setups).
 
 FILES
     S:BootMenu.conf

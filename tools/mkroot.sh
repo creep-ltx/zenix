@@ -98,11 +98,11 @@ if [ -n "$PKGDB" ]; then case " $PROGS " in *" tcc "*) python3 "$(dirname "$0")/
 if [ -n "$PKGDB" ]; then case " $PROGS " in *" show "*) python3 "$(dirname "$0")/mkzup.py" stage desktop "$T" "$B" || exit 1;; esac; fi
 # the C library's notice (picolibc, BSD-style licences file by file, DESIGN D27 3.2) on the full images, as the base
 # package; and its test program in /tests
-# (the demo floppies: only the stanzas of the files that are vendored, tools/picolibc-notice.py; 12 KB packed less)
+# (only the stanzas of the files Zenix builds and the licence texts they name, tools/picolibc-notice.py: 124 KB, not
+# the 237 KB list of all of picolibc; on every image since the audit of 2026-12-24, on the demo floppies before)
 if [ -z "$NOMAN" ]; then
-    if [ -n "$DEMO" ]; then mkdir -p "$T/usr/share/licenses"
-        python3 "$(dirname "$0")/picolibc-notice.py" "$(dirname "$0")/../libc/picolibc" "$T/usr/share/licenses/picolibc" || exit 1
-    else lic libc/picolibc/COPYING.picolibc picolibc; fi
+    mkdir -p "$T/usr/share/licenses"
+    python3 "$(dirname "$0")/picolibc-notice.py" "$(dirname "$0")/../libc/picolibc" "$T/usr/share/licenses/picolibc" || exit 1
 fi
 if [ -z "$NOTESTS" ] && [ -f "$B/libctest.zx" ]; then cp "$B/libctest.zx" "$T/tests/libctest" && chmod 755 "$T/tests/libctest"; fi
 if [ -z "$NOTESTS" ] && [ -f "$B/libctest.pzx" ]; then cp "$B/libctest.pzx" "$T/tests/libctestpure" && chmod 755 "$T/tests/libctestpure"; fi
@@ -111,7 +111,8 @@ if [ -z "$NOTESTS" ] && [ -f "$B/lua-probe.zx" ] && [ -d "$T/tests/lua" ]; then 
 # make's stack probe build (DESIGN D52 4) beside its test Makefiles
 if [ -z "$NOTESTS" ] && [ -f "$B/make-probe.zx" ] && [ -d "$T/tests/make" ]; then cp "$B/make-probe.zx" "$T/tests/make/makeprobe" && chmod 755 "$T/tests/make/makeprobe"; fi
 # DESIGN D65: the graphics cards' drivers (kernel code /sbin/gfxcard hands to the kernel at boot); not on the demo floppies
-if [ -z "$DEMO" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
+# (nor, NOCARD=1, on the RAM disks of the install, RAM-boot and mount-test floppies, which have no gfxcard to hand them over)
+if [ -z "$DEMO$NOCARD" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
 # DESIGN D68: the debugger's kernel part (base's /lib/zdb/dbg.kmod) wherever zdb is
 case " $PROGS " in *" zdb "*)
     if [ -f "$B/dbg.kmod" ]; then mkdir -p "$T/lib/zdb" && cp "$B/dbg.kmod" "$T/lib/zdb/"
@@ -267,6 +268,19 @@ fi
 # ownership and modes under fakeroot, so the image holds uid 0 (not whoever runs the build): root owns everything,
 # /tmp is sticky and open to all, a normal user has a home, su and passwd are set-user-id root
 mkdir -p "$T/home/user" "$T/home/guest"
+# The same files give the same image, byte for byte (audit 2026-12-24 SYS-13: zenix.hdf was the one output of the
+# build that differed between two builds, in its ext2 times, volume id and hash seed). ZENIX_IMAGE_EPOCH (the
+# Makefile's BUILD_DATE: the first day of the month of the newest commit) is every time in the image (mke2fs and
+# debugfs take SOURCE_DATE_EPOCH for the filesystem's own times and for files newer than it, which all are); the
+# volume id and the hash seed are made from the files' names and sizes. Without the variable: as before, now.
+ID_OPTS=""; ID_SEED=""
+if [ -n "$ZENIX_IMAGE_EPOCH" ] && [ "$ZENIX_IMAGE_EPOCH" != 0 ]; then
+    SOURCE_DATE_EPOCH=$ZENIX_IMAGE_EPOCH; export SOURCE_DATE_EPOCH
+    idsum=$( { echo "$SIZE $INODES"; (cd "$T" && find . -printf '%P %s %l\n' | LC_ALL=C sort); } | sha256sum)
+    ID_OPTS="-U $(echo "$idsum" | sed 's/^\(.\{8\}\)\(.\{4\}\).\(.\{3\}\).\(.\{3\}\)\(.\{12\}\).*/\1-\2-4\3-8\4-\5/')"
+    ID_SEED=",hash_seed=$(echo "$idsum" | sed 's/^.\{32\}\(.\{8\}\)\(.\{4\}\).\(.\{3\}\).\(.\{3\}\)\(.\{12\}\).*/\1-\2-4\3-8\4-\5/')"
+fi
+export ID_OPTS ID_SEED
 fakeroot sh -c '
     chown -R 0:0 "$1"
     chown 1000:100 "$1/home/user"
@@ -276,7 +290,7 @@ fakeroot sh -c '
     for f in su sudo passwd; do [ ! -f "$1/bin/$f" ] || chmod 4755 "$1/bin/$f"; done   # (a small image may lack them)
     [ ! -f "$1/bin/zine" ] || chmod 4755 "$1/bin/zine"     # root and the group zine (zine checks it)
     chmod 644 "$1/etc/passwd" "$1/etc/group" "$1/etc/svctab" "$1/etc/daemons"
-    mke2fs -q -t ext2 -E revision=0 -b 1024 -N "$2" -d "$1" -F "$3" "$4"
+    mke2fs -q -t ext2 -E "revision=0$ID_SEED" $ID_OPTS -b 1024 -N "$2" -d "$1" -F "$3" "$4"
 ' sh "$T" "$INODES" "$TMPOUT" "$SIZE"
 # LEAN=1: mke2fs makes /lost+found 12 KB so that e2fsck need not grow it; fsck.ext2 grows a directory as any write
 # does (and makes /lost+found when it is missing), so one block serves (11 blocks back on the small image)

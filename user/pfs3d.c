@@ -3,6 +3,7 @@
 #include "../tools/host/zhost.h"           /* the host tests (tools/host/fsd-host.c built with -DPFS3D) */
 #else
 #include "libz.h"
+#include "ztz.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 #endif
@@ -487,15 +488,21 @@ static const u8 *data_block(u32 b)
 /* N bytes at byte P of the file as the disk has it. The bytes read, or -EIO */
 static int phys_read(struct ofile *o, u32 p, u8 *buf, u32 n)
 {
-    u32 done = 0;
+    u32 done = 0, one = 0;
     while (done < n) {
         u32 idx = p / BS, in = p % BS, left = n - done, b, run;
         int r = block_at(o, idx, &b, &run);
         if (r) return done ? (int)done : r;
         if (!in && left >= BS && !((u32)(buf + done) & 1)) {   /* whole blocks go straight to the caller */
-            u32 cnt = left / BS;
+            u32 cnt = one ? 1 : left / BS;
             if (cnt > run) cnt = run;
-            if (dread(b, cnt, buf + done)) return done ? (int)done : -EIO;
+            if (dread(b, cnt, buf + done)) {
+                /* (audit 2026-12-24 FS2-P02) an error somewhere in these blocks: one at a time from here, so the answer is
+                 * every byte before the bad block, not none of a large request */
+                if (cnt == 1) return done ? (int)done : -EIO;
+                one = 1;
+                continue;
+            }
             done += cnt * BS; p += cnt * BS;
             continue;
         }
@@ -703,6 +710,9 @@ static int do_open(struct umsg *m)
     if (!fsp_access(cuid, cgid, cng, cgs, S_IFREG | file_mode(n.prot), m_uid, m_gid, fsp_open_want(flags))) return -EACCES;
     if (flags & (O_WRONLY | O_RDWR | O_TRUNC)) return -EROFS;
     if (n.big) return -EFBIG;
+    if (!ino_dir(n.real)) return -EIO;                /* (audit 2026-12-24 FS2-P03) an entry says file; its anode is a directory's:
+                                                       * one number would be an open file and a directory, and closing the
+                                                       * directory would close the file (no disk read: a file's block is no reserved one) */
     if ((r = slot_new(&n))) return r;
     fill_node(&n, st);
     return (int)n.real;
@@ -714,6 +724,7 @@ static int do_open(struct umsg *m)
 #define RD_OFF(c)  (((c) & 0x7FF) * 2)
 static struct dwalk rd;
 static int rd_live;
+static u32 rd_ok;                      /* the place the last answer gave (in a block): known to be an entry's start */
 static ent_t rd_e;                     /* D49: the entry the last record named, for FS_READDIRS' stat */
 static int do_readdir(struct umsg *m)
 {
@@ -725,12 +736,20 @@ static int do_readdir(struct umsg *m)
     if (r) return slot_ino(dir) ? -ENOTDIR : -EIO;
     if (!rd_live || rd.dir != dir || rd.ord > ord) {
         if ((r = dw_start(&rd, dir))) { rd_live = 0; return bad ? -EIO : r; }
-        rd_live = 1;
+        rd_live = 1; rd_ok = 0;
     }
     while (rd.ord < ord) {
         if ((r = dw_next(&rd))) { rd_live = 0; return r < 0 || bad ? -EIO : 0; }
     }
     if (!off) off = DIR_FIRST;
+    else if (cookie != rd_ok) {
+        /* (audit 2026-12-24 FS2-P01) a place this server did not just give, perhaps a program's lseek: an entry must start
+         * there, found by going through the block from its start, or name and comment bytes would be listed as an entry */
+        const u8 *d = dw_block(&rd);
+        int o = DIR_FIRST;
+        while (d && (u32)o < off && (o = ent_read(d, (u32)o, &e)) > 0) ;
+        if (d && (u32)o != off) return -EINVAL;
+    }
     for (;;) {
         const u8 *d = dw_block(&rd);
         int nx;
@@ -749,7 +768,7 @@ static int do_readdir(struct umsg *m)
             if ((u32)nx >= RB) {                      /* the block is full: the next call starts on the next one */
                 *newc = bad << 31 | (rd.ord + 1) << 11;
                 if (rd.ord + 1 > 0xFFFFF) return -EIO;
-            } else *newc = bad << 31 | rd.ord << 11 | (u32)nx / 2;
+            } else *newc = rd_ok = bad << 31 | rd.ord << 11 | (u32)nx / 2;
             return 1;
         }
         r = dw_next(&rd);
@@ -1046,6 +1065,7 @@ static int readonly = 1;
 #else
 int main(int argc, char **argv)
 {
+    ztz_who(ZTZ_CLOCK);                 /* the dates on the volume: the zone of the machine's clock (D128) */
     if (argc < 2) { dprintf(1, "usage: pfs3d DEVICE [-id START,SIZE] [-o OPTIONS]\n"); return 2; }
     const char *dev = argv[1], *id = 0;
     for (int i = 2; i + 1 < argc; i += 2) {

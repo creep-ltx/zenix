@@ -41,7 +41,9 @@ DESCRIPTION
                 the kernel's memory, past its own chip RAM, in its fast RAM,
                 DMAEN, an AUDxLCH alone, a channel playing from a block it
                 then frees; one line "msgpingd: paula ..." with the
-                answers, then it writes Paula itself, which with memory
+                answers, a second "msgpingd: paula odd ..." for three
+                odd register offsets (each must be refused, -22),
+                then it writes Paula itself, which with memory
                 protection on ends it (tools/mmu-test.sh). With -old: an
                 old sound server, which claims Paula and only writes it
                 itself ("msgpingd: paula (old): wrote Paula myself"): the
@@ -79,7 +81,10 @@ DESCRIPTION
                 have, to a read and a directory read, which never ask for
                 it, and unchanged to the rest; it answers its root, a
                 sync, a close and the quit (the kernel must refuse the
-                wrong ones with an I/O error: tools/mounttest.sh).
+                wrong ones with an I/O error: tools/mounttest.sh). Its
+                quit says that its last save failed (umount must say so),
+                and a read of its /g answers one byte more than was
+                asked (the program must get an I/O error).
     -fsdir      an older filesystem server (DESIGN D49): its root lists
                 ".", ".." and n00 .. n49 through FS_READDIR only and
                 answers FS_READDIRS "not known", so programs read it

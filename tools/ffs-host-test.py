@@ -15,7 +15,7 @@ from ffscheck import Disk
 
 CF = "-m32 -DZHOST -DZFSD -DFFSD -Wall -Wextra -Wno-builtin-declaration-mismatch -Wno-unused-function -O1 -g -Iuser".split()
 SAN = "-fsanitize=address,undefined -fno-sanitize-recover=undefined".split()
-SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c"]
+SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]
 EPOCH = 1700000000
 os.environ["SOURCE_DATE_EPOCH"] = str(EPOCH)
 fails = passes = 0
@@ -41,7 +41,7 @@ def sh(*a, **k):
 
 
 def run(img, script, exe=None, env=None, timeout=120):
-    e = dict(os.environ, HOSTDISK=img)
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img)
     e.update(env or {})
     r = subprocess.run([os.path.join(T, exe or EXE)], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        env=e, timeout=timeout)
@@ -262,6 +262,24 @@ def test_read():
         _, o = run(p, f"mount rw\nls /\nopen /{nm40.upper()} r\nread %1 0 100\nopen /{alias} r\nread %2 0 100\nopen /x wc\n")
         check("long names: read-only even asked for rw", "mount -> 0 readonly" in o and "never written" in o and "open -> -30" in o, o)
         check("long names: over 30 characters found in any case; the listed form opens", o.count("read -> 15 long name file") == 2, o)
+
+
+def test_dates():
+    """DESIGN D128: AmigaOS's datestamps are local time: the block's days, minutes and ticks, winter and summer, and back"""
+    import calendar
+    w, s = calendar.timegm((2026, 1, 15, 11, 20, 30)), calendar.timegm((2026, 7, 14, 12, 0, 22))
+    img = mkvol("dates.img")
+    rc, o = run(img, f"mount rw\nopen /winter wc\nclose %1\nopen /summer wc\nclose %2\nutimes /winter {w}\nutimes /summer {s}\nstat /winter\nstat /summer\nsync\n",
+                env={"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"})
+    raw = open(img, "rb").read()
+    def field(n):
+        for b in range(0, len(raw), 512):
+            if raw[b:b + 4] == b"\0\0\0\2" and raw[b + 432:b + 433 + len(n)] == bytes([len(n)]) + n.encode():
+                return struct.unpack(">3I", raw[b + 420:b + 432])
+    day = lambda y, m, d: calendar.timegm((y, m, d, 0, 0, 0)) // 86400 - 2922
+    check("dates: AmigaOS's stamps in Stockholm's local time, winter 12:20:30 and summer 14:00:22",
+          field("winter") == (day(2026, 1, 15), 740, 1500) and field("summer") == (day(2026, 7, 14), 840, 1100), (o, field("winter"), field("summer")))
+    check("dates: read back as set", f"mtime {w}" in o and f"mtime {s}" in o, o)
 
 
 def test_refusals():
@@ -764,10 +782,15 @@ def test_fuzz(rounds):
                 rwro += 1
         if rd and not rd % 100:
             print(f"fuzz: {rd} rounds, {crashes} crashes, {hangs} hangs", flush=True)
-        if not rd % 50 and os.getloadavg()[0] > 16:
-            print("load above 16: stopping the fuzz run early", flush=True)
-            break
+        if not rd % 50:                                    # audit 2026-12-24 FS-02: a busy PC is waited for; the run
+            waited = 0                                     # used to stop here after one volume, and still pass
+            while os.getloadavg()[0] > 16 and not os.environ.get("ZENIX_FUZZ_BUSY"):   # (set: one job, allowed on a busy PC)
+                if not waited % 300:
+                    print(f"fuzz: load above 16 at round {rd}: waiting", flush=True)
+                time.sleep(10)
+                waited += 10
     print(f"fuzz: {done} rounds; per kind (refused, EIO, neither, read-only run): {per}; -o rw fell to read-only {rwro} times; slowest {slowest[0]:.1f} s (round {slowest[1]}, kind {slowest[2]})", flush=True)
+    check(f"fuzz: every one of the {rounds} rounds ran ({done})", done == rounds)
     check(f"fuzz: {done} damaged volumes, three mounts each, no crash", crashes == 0, first)
     check("fuzz: no hang", hangs == 0, first)
     ei = sum(k[1] for k in per)
@@ -777,7 +800,7 @@ def test_fuzz(rounds):
 
 def main():
     rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 440
-    only = os.environ.get("FFS_ONLY", "read refusals write limits check cuts fuzz").split()
+    only = os.environ.get("FFS_ONLY", "read dates refusals write limits check cuts fuzz").split()
     if subprocess.run(["gcc"] + CF + ["-o", os.path.join(T, "ffsd")] + SRC).returncode:
         print("FAIL build")
         return 1
@@ -785,6 +808,7 @@ def main():
         print("FAIL build (asan)")
         return 1
     if "read" in only: test_read()
+    if "dates" in only: test_dates()
     if "refusals" in only: test_refusals()
     if "write" in only: test_write()
     if "limits" in only: test_limits()

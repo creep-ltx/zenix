@@ -13,13 +13,14 @@
 #   - fsck.ext2 against host e2fsck on damaged images; mkfs.ext2 results checked by e2fsck;
 #   - a 1 MB copy in 1 KB pieces read back the same, FS_BMAP's runs read off the image (holes as zeros), a copy that
 #     does not fit ends with ENOSPC (d29 16.23);
+#   - audit 2026-12-24 FS-01: a damaged bitmap, block pointer or name never reaches the volume's own tables;
 #   - a bounded fuzz loop: randomly damaged images must never crash the server (AddressSanitizer build).
 # usage: tools/ext2-host-test.sh [fuzz-rounds]     (default 150; memory: one small image at a time)
 cd "$(dirname "$0")/.." || exit 1
 ROUNDS=${1:-150}
-T=$(mktemp -d /tmp/zext2.XXXXXX)
+T=$(mktemp -d "${TMPDIR:-/tmp}/zext2.XXXXXX")
 trap 'rm -rf $T' EXIT
-CF="-m32 -DZHOST -DFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation"
+CF="-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DFSD -std=gnu11 -O1 -g -Wall -Wno-format-truncation"
 SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
 gcc $CF -o $T/fsd tools/host/fsd-host.c tools/host/hostdisk.c kernel/ext2.c || { echo "FAIL build fsd-host"; exit 1; }
 gcc $CF $SAN -o $T/fsd-asan tools/host/fsd-host.c tools/host/hostdisk.c kernel/ext2.c || { echo "FAIL build fsd-host (asan)"; exit 1; }
@@ -172,6 +173,63 @@ for img in plain plain4k; do
     done
 done
 
+# ---- audit 2026-12-24 FS-01: a block or inode number from a damaged disk never reaches the volume's own tables ----
+# One wrong bitmap bit or block pointer named a block of the inode table: the next write zero-filled it, an rm freed it,
+# and every answer was "done". Now nothing is written there, the request fails with EIO, and the server serves the
+# volume read-only from then on (EROFS) until fsck.ext2 has seen it. Each case: the tables' bytes before and after.
+m01() { rm -f $T/m.img; mke2fs -q -F -t ext2 -b 1024 -N 256 $T/m.img 4M || exit 1
+        for i in 1 2 3 4 5 6 7 8; do echo "data$i" > $T/m$i.txt; debugfs -w -R "write $T/m$i.txt f$i" $T/m.img >/dev/null 2>&1; done
+        head -c 40000 /dev/urandom > $T/mbig; debugfs -w -R "write $T/mbig big" $T/m.img >/dev/null 2>&1
+        IT=$(dumpe2fs $T/m.img 2>/dev/null | sed -n 's/^ *Inode table at \([0-9]*\)-.*/\1/p' | head -1); TB=$((IT + 1)); }
+files01() { for i in 2 3 4 5 6 7 8; do [ "$(debugfs -R "cat f$i" $T/m.img 2>/dev/null)" = "data$i" ] || return 1; done; }
+t01() {     # t01 NAME SCRIPT WANT-IN-OUTPUT...: the inode-table block the damage names unchanged, the other files whole
+    local name=$1; printf "$2" > $T/m.txt; shift 2
+    local t0; t0=$(dd if=$T/m.img bs=1024 skip=$TB count=1 2>/dev/null | sha256sum)
+    fsd $T/m.img $T/m.txt $T/out
+    local ok=ok w
+    [ "$t0" = "$(dd if=$T/m.img bs=1024 skip=$TB count=1 2>/dev/null | sha256sum)" ] || ok=bad
+    files01 || ok=bad
+    for w in "$@"; do grep -q -- "$w" $T/out || ok=bad; done
+    check "FS-01: $name" $ok; [ $ok = ok ] || cat $T/out
+}
+m01; debugfs -w -R "freeb $TB" $T/m.img >/dev/null 2>&1
+t01 "a bitmap bit cleared over the inode table: the next write gets none of it (EIO), then the volume is read-only" \
+    'mount\nopen /new wc\nwrite %%1 0 @3000\nclose %%1\nopen /x wc\nmkdir /d\n' "tables is free: $TB" '^write -> -5' '^open -> -30' '^mkdir -> -30'
+e2fsck -fn $T/m.img > $T/e2fsck.log 2>&1; python3 -I tools/e2safe.py $T/e2fsck.log > $T/e2safe.out
+[ "$(cat $T/e2safe.out)" = "in use but marked free: Block bitmap differences:  +$TB" ] && check "FS-01: ... and e2fsck finds the bit that was wrong before, and besides it at worst leaks" ok || { check "FS-01: e2fsck after the bitmap case" bad; cat $T/e2safe.out; }
+m01; debugfs -w -R "sif f1 block[0] $TB" $T/m.img >/dev/null 2>&1
+t01 "a file's first block set to an inode-table block: a write to it is EIO, nothing reaches the table" \
+    'mount\nopen /f1 w\nwrite %%1 0 @1024\nclose %%1\n' "outside the data area: $TB" '^write -> -5'
+m01; debugfs -w -R "sif f1 block[0] $TB" $T/m.img >/dev/null 2>&1
+t01 "... and removing that file does not free the table's block" 'mount\nunlink /f1\nopen /n1 wc\nwrite %%1 0 @9000\n' "outside the data area: $TB"
+debugfs -R "testb $TB" $T/m.img 2>/dev/null | grep -q "marked in use" && check "FS-01: ... its bitmap bit is still set" ok || check "FS-01: the table block's bitmap bit after the rm" bad
+m01; debugfs -w -R "sif big block[IND] $TB" $T/m.img >/dev/null 2>&1
+t01 "a file's indirect block set to an inode-table block: reading through it is EIO" \
+    'mount\nopen /big rw\nread %%1 20000 16\n' "outside the data area: $TB" '^read -> -5'
+m01; debugfs -w -R "sif big block[IND] $TB" $T/m.img >/dev/null 2>&1
+t01 "... a write through it is EIO and leaves the table alone" \
+    'mount\nopen /big rw\nwrite %%1 20000 @2000\nclose %%1\nunlink /big\n' "outside the data area: $TB" '^write -> -5'
+m01; debugfs -w -R "sif big block[IND] $TB" $T/m.img >/dev/null 2>&1
+t01 "... the rm alone: the table is not read as a list of blocks to free" 'mount\nunlink /big\n' "outside the data area: $TB"
+m01; debugfs -w -R "sif f1 block[0] 1" $T/m.img >/dev/null 2>&1; s0=$(dd if=$T/m.img bs=1024 skip=2 count=1 2>/dev/null | sha256sum)
+t01 "a file's block set to the superblock's: write and rm are refused" 'mount\nopen /f1 w\nwrite %%1 0 @1024\nclose %%1\nunlink /f1\n' '^write -> -5'
+[ "$s0" = "$(dd if=$T/m.img bs=1024 skip=2 count=1 2>/dev/null | sha256sum)" ] && dumpe2fs -h $T/m.img 2>/dev/null | grep -q '^Block count: *4096' &&
+    check "FS-01: ... the superblock still reads, the group table is unchanged" ok || check "FS-01: superblock and group table after a write to a file that names them" bad
+m01; debugfs -w -R "ln <7> /resize" $T/m.img >/dev/null 2>&1; r0=$(debugfs -R "stat <7>" $T/m.img 2>/dev/null | sha256sum)
+t01 "a name for a reserved inode (the resize inode): it cannot be opened or removed" 'mount\nopen /resize w\nunlink /resize\n' 'directory entry' '^open -> -5'
+[ "$r0" = "$(debugfs -R "stat <7>" $T/m.img 2>/dev/null | sha256sum)" ] && check "FS-01: ... the resize inode unchanged" ok || check "FS-01: the resize inode unchanged" bad
+m01; debugfs -w -R "freei f3" $T/m.img >/dev/null 2>&1
+t01 "an inode bitmap bit cleared over a file in use: a new file does not take its inode" 'mount\nopen /new wc\nwrite %%1 0 fresh\n' 'inode in use is free'
+# a superblock or group table that does not add up is refused at the mount
+m01; printf 'mount\n' > $T/m.txt
+cp $T/m.img $T/m2.img; debugfs -w -R "ssv blocks_count 8192" $T/m2.img >/dev/null 2>&1
+fsd $T/m2.img $T/m.txt $T/out; grep -q "mount -> -1" $T/out && grep -q "larger than its partition" $T/out && check "FS-01: a superblock that says the volume is larger than its device is refused" ok || { check "FS-01: a volume larger than its device" bad; cat $T/out; }
+cp $T/m.img $T/m2.img; debugfs -w -R "set_bg 0 block_bitmap $TB" $T/m2.img >/dev/null 2>&1
+fsd $T/m2.img $T/m.txt $T/out; grep -q "mount -> -1" $T/out && grep -q "damaged group table" $T/out && check "FS-01: a group whose bitmap lies inside its inode table is refused" ok || { check "FS-01: a bitmap inside the inode table" bad; cat $T/out; }
+cp $T/m.img $T/m2.img; debugfs -w -R "set_bg 0 inode_bitmap 2" $T/m2.img >/dev/null 2>&1
+fsd $T/m2.img $T/m.txt $T/out; grep -q "mount -> -1" $T/out && grep -q "damaged group table" $T/out && check "FS-01: a group whose bitmap lies inside the group table is refused" ok || { check "FS-01: a bitmap inside the group table" bad; cat $T/out; }
+rm -f $T/m.img $T/m2.img
+
 # ---- a 1 MB copy compared, FS_BMAP's runs read off the image, a copy that does not fit (d29 16.23; 2026-11-14:
 # tools/ide-speed-test.sh's 1 MB copy on the ext2 root failed with the disk full, which showed only as a wrong SHA-256)
 mkdir -p $T/bsrc
@@ -208,6 +266,20 @@ PY
         check "FS_BMAP's runs read off the image give the file, a hole as zeros, the copy's too ($img)" ok ||
         { check "FS_BMAP's runs read off the image give the file, a hole as zeros, the copy's too ($img)" bad; cat $T/rcheck; grep bmap $T/bout; }
 done
+# audit 2026-12-24 FS-06: every data block cost six block writes (bitmap, zero-fill, two counts, its number, the data).
+# Now: the data, and once a request the bitmap, the block of block numbers and the inode; the counts at the umount
+for img in plain plain4k; do
+    case $img in plain) o="-b 1024"; one=2200; pieces=8600;; plain4k) o="-b 4096"; one=2300; pieces=21000;; esac
+    rm -f $T/w6.img; mke2fs -q -F -t ext2 $o -d $T/bsrc $T/w6.img 8M || exit 1
+    printf 'mount\nwrites\nopen /new wc\nwrite %%1 0 @1048576\nclose %%1\nquit\nwrites\n' > $T/w6.txt; fsd $T/w6.img $T/w6.txt $T/out
+    w=($(grep '^writes -> ' $T/out | awk '{print $3}')); n1=$((w[1] - w[0]))
+    rm -f $T/w6.img; mke2fs -q -F -t ext2 $o -d $T/bsrc $T/w6.img 8M || exit 1
+    printf 'mount\nwrites\ncopy /big1m /c1m\nquit\nwrites\n' > $T/w6.txt; fsd $T/w6.img $T/w6.txt $T/out
+    w=($(grep '^writes -> ' $T/out | awk '{print $3}')); n2=$((w[1] - w[0]))
+    [ $n1 -le $one ] && [ $n2 -le $pieces ] && clean $T/w6.img && check "FS-06 ($img): 1 MB written in one request costs $n1 sectors (2048 of data), copied in 1 KB pieces $n2; e2fsck clean" ok ||
+        { check "FS-06 ($img): 1 MB in one request $n1 sectors (at most $one), in 1 KB pieces $n2 (at most $pieces)" bad; cat $T/e2fsck.log | head -5; }
+done
+
 # a copy that does not fit (the first fits): refused with ENOSPC (-28) part way, never answered as done; the volume clean after
 python3 -c "import sys; open(sys.argv[1], 'wb').write(b'fill' * (384 * 1024))" $T/bsrc/fill   # (not zeros: no holes)
 rm -f $T/f.img; mke2fs -q -F -t ext2 -b 1024 -d $T/bsrc $T/f.img 4M || exit 1
@@ -220,15 +292,52 @@ grep -q '^copy -> 0 1048576$' $T/bout && grep -q '^copy -> -28 ' $T/bout && clea
 # (the PiStorm bench showed 25 us per create on the SD card, too fast for that: this checks the server's side)
 { echo mount; echo mkdir /bench; echo writes
   for i in $(seq 10 59); do echo "open /bench/f$i wc"; echo "write %$((i-9)) 0 hello"; echo "close %$((i-9))"; done; echo writes
-  for i in $(seq 10 59); do echo "unlink /bench/f$i"; done; echo writes; echo "open /bench/last wc"; echo "write %51 0 kept"; } > $T/wt.txt
+  for i in $(seq 10 59); do echo "unlink /bench/f$i"; done; echo writes; echo "open /bench/last wc"; echo "write %51 0 kept"; echo crash; } > $T/wt.txt
 cp $T/plain.img $T/wt.img
-fsd $T/wt.img $T/wt.txt $T/out                  # ends without sync or quit: as if the power went
+fsd $T/wt.img $T/wt.txt $T/out                  # ends without sync or quit: the power goes ("crash")
 w=($(grep '^writes -> ' $T/out | awk '{print $3}'))
 cs=$(( (w[1] - w[0]) / 50 )); ds=$(( (w[2] - w[1]) / 50 ))
+# (audit 2026-12-24 FS-06: the free counts wait for the quiet second, so e2fsck may find them - and only them - behind)
+e2fsck -fn $T/wt.img > $T/e2fsck.log 2>&1
 [ "$(debugfs -R 'cat /bench/last' $T/wt.img 2>/dev/null)" = kept ] && ! debugfs -R 'ls /bench' $T/wt.img 2>/dev/null | grep -q f10 \
-    && clean $T/wt.img && ! grep -qE ' -> -[0-9]' $T/out \
-    && check "50 creates and deletes are on the image when answered, no sync ($cs sectors per create, $ds per delete)" ok \
+    && ! grep -vE '^(Pass |e2fsck |$|Fix\? no|Free (blocks|inodes) count wrong|Directories count wrong|.*WARNING: Filesystem still has errors|.* files \()' $T/e2fsck.log | grep -q . \
+    && ! grep -qE ' -> -[0-9]' $T/out \
+    && check "50 creates and deletes are on the image when answered, no sync: only the free counts may be behind ($cs sectors per create, $ds per delete)" ok \
     || { check "creates and deletes written through" bad; cat $T/e2fsck.log; }
+[ $cs -le 12 ] && [ $ds -le 8 ] && check "FS-06: a file created and 5 bytes written costs at most 6 block writes (two bitmaps, the inode twice, the directory, the data), its delete 4 ($cs, $ds sectors)" ok || check "FS-06: $cs sectors per create, $ds per delete" bad
+
+# ---- audit 2026-12-24 FS-09: a directory place that is not the start of an entry (a program's lseek) is refused ----
+# (12 is "..": an entry; 20 is inside its name's padding, 1028 inside the second block's first name)
+printf 'mount\nlsat /idx 12\nlsat /idx 20\nlsat /idx 1028\nlsat /idx 1024\nls /idx\n' > $T/ra.txt
+fsd $T/w-plain.img $T/ra.txt $T/out
+[ "$(grep -c '^lsat -> 1 ' $T/out)" = 2 ] && [ "$(grep -c '^lsat -> -22' $T/out)" = 2 ] && ! grep -q damaged $T/out && grep -q '^ls -> .* n400' $T/out &&
+    check "FS-09: readdir at a place inside an entry is -EINVAL (no damage said, the volume stays writable), at an entry's start it reads" ok || { check "FS-09: readdir at a place inside an entry" bad; cut -c1-200 $T/out; }
+
+# ---- audit 2026-12-24 FS-08: names of more than 63 bytes (a volume written on a PC) ----
+# They were listed cut to 63 bytes: a name that opened nothing, so rm -r of their directory could not finish. Now
+# listed as START~INODE (hexadecimal), and that name opens, renames and removes them
+L1=a-very-long-file-name-of-seventy-two-bytes-0123456789-0123456789-0123456.txt
+L2=$(printf 'r\303\244ksm\303\266rg\303\245s-%.0s' 1 2 3 4 5 6)and-more        # UTF-8: the cut may not split a character
+mkdir -p $T/ln/dir/$L2; echo long-one > $T/ln/dir/$L1; echo inner > $T/ln/dir/$L2/inner; echo short > $T/ln/dir/short
+rm -f $T/ln.img; mke2fs -q -F -t ext2 -b 1024 -d $T/ln $T/ln.img 4M || exit 1
+i1=$(printf '%x' $(debugfs -R "stat /dir/$L1" $T/ln.img 2>/dev/null | sed -n 's/^Inode: \([0-9]*\).*/\1/p'))
+i2=$(printf '%x' $(debugfs -R "stat /dir/$L2" $T/ln.img 2>/dev/null | sed -n 's/^Inode: \([0-9]*\).*/\1/p'))
+A1="${L1:0:$((62 - ${#i1}))}~$i1"
+A2=$(python3 -c "import sys; b = sys.argv[1].encode()[:62 - len(sys.argv[2])]; print(b.decode(errors='ignore') + '~' + sys.argv[2])" "$L2" $i2)
+printf 'mount\nls /dir\nopen /dir/%s r\nread %%1 0 20\nstat /dir/%s\nopen /dir/%s r\nopen /dir/%s/inner r\nread %%3 0 20\nrename /dir/%s /dir/renamed\nunlink /dir/%s/inner\nrmdir /dir/%s\nunlink /dir/%s\nunlink /dir/renamed\nls /dir\nunlink /dir/short\nrmdir /dir\nquit\n' \
+    "$A1" "$A1" "$L1" "$A2" "$A1" "$A2" "$A2" "$A1" > $T/ln.txt
+fsd $T/ln.img $T/ln.txt $T/out
+grep -q "^ls -> .* $A1 " $T/out && grep -q "^ls -> .* $A2 " $T/out && grep -q '^read -> 9 long-one' $T/out && grep -q '^read -> 6 inner' $T/out &&
+    [ "$(grep -c '^open -> [0-9]' $T/out)" = 3 ] && grep -q '^rename -> 0' $T/out && [ "$(grep -c '^unlink -> 0' $T/out)" = 3 ] && grep -q '^unlink -> -2' $T/out &&
+    [ "$(grep -c '^rmdir -> 0' $T/out)" = 2 ] && grep -q '^ls -> \. \.\. short (' $T/out && clean $T/ln.img &&
+    check "FS-08: names of 72 and 96 bytes are listed as START~INODE (whole UTF-8 characters); that name and the full name open them; rename, rm and rmdir work; e2fsck clean" ok ||
+    { check "FS-08: names over 63 bytes" bad; cat $T/out; echo "$A1 $A2"; }
+
+# ---- audit 2026-12-24 FS-04: umount learns that the last save failed (FS_QUIT's answer) ----
+cp $T/plain.img $T/q.img; printf 'mount\nopen /a wc\nwrite %%1 0 hello\ncut 0\nquit\n' > $T/q.txt; fsd $T/q.img $T/q.txt $T/out
+grep -q '^quit -> -5' $T/out && check "FS-04: FS_QUIT answers -EIO when the counts held back could not be written" ok || { check "FS-04: FS_QUIT after a failed write" bad; cat $T/out; }
+cp $T/plain.img $T/q.img; printf 'mount\nopen /a wc\nwrite %%1 0 hello\nquit\n' > $T/q.txt; fsd $T/q.img $T/q.txt $T/out
+grep -q '^quit -> 0' $T/out && clean $T/q.img && dumpe2fs -h $T/q.img 2>/dev/null | grep -q '^Filesystem state: *clean' && check "FS-04: ... and 0 when everything is on the disk (the volume clean)" ok || { check "FS-04: FS_QUIT when all is well" bad; cat $T/out; }
 
 # ---- C1: removing fast symlinks frees nothing ----
 cp $T/rev0.img $T/sym.img
@@ -405,6 +514,12 @@ for kind in rev0 plain plain4k; do
     repair $T/f.img && check "fsck.ext2 -y repairs it, host e2fsck agrees ($kind)" ok || { check "fsck.ext2 -y repairs it ($kind)" bad; cat $T/e2fsck.log | head; }
     debugfs -R "cat /bin/ls" $T/f.img 2>/dev/null | cmp -s - $T/bad/bin/ls && check "the file whose bitmap bit was lost is kept ($kind)" ok || check "the file whose bitmap bit was lost is kept ($kind)" bad
 done
+# a volume with the resize inode's block and no reserved group-table blocks (mke2fs -b 4096 on 12 MB): fsck.ext2 called
+# that a damaged resize inode, so it repaired nothing on such a volume (found by tools/ext2-cut-test.py, 2026-12-24)
+rm -f $T/rs.img; mke2fs -q -F -t ext2 -b 4096 -N 256 -d $T/bad/home $T/rs.img 12M
+HOSTDISK=$T/rs.img $T/fsck hd0 > $T/fsck.log 2>&1 && grep -q "fsck.ext2: clean" $T/fsck.log && check "fsck.ext2: a fresh 12 MB volume of 4 KB blocks (resize inode, no reserved blocks) is clean" ok || { check "fsck.ext2: a fresh 12 MB volume of 4 KB blocks is clean" bad; tail -5 $T/fsck.log; }
+debugfs -w -R "sif readme.txt links_count 3" $T/rs.img >/dev/null 2>&1
+repair $T/rs.img && check "fsck.ext2 -y repairs a link count on it, host e2fsck agrees" ok || { check "fsck.ext2 -y on the 12 MB volume of 4 KB blocks" bad; tail -5 $T/fsck0.log; }
 # a crash while an unlinked file was open (from the C5 test above)
 repair $T/open2.img && check "fsck.ext2 -y reclaims the inode of an unlinked open file after a crash" ok || check "fsck.ext2 reclaims an unlinked open file" bad
 # more than 255 links (300 subdirectories)
@@ -418,6 +533,52 @@ debugfs -w -R "sif /bin/ls block[0] $b" $T/u.img >/dev/null 2>&1; debugfs -w -R 
 sum1=$(sha256sum < $T/u.img)
 HOSTDISK=$T/u.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
 [ $rc = 4 ] && grep -q "nothing was changed" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/u.img)" ] && check "fsck.ext2 -y refuses a duplicate block and writes nothing" ok || { check "fsck.ext2 refuses unrepairable damage" bad; tail -3 $T/fsck.log; }
+# audit 2026-12-24 FS-03: a superblock that claims 0xFFFFFFFF inodes (196611 groups of 21845, 4 KB blocks, 768 GB) made
+# every per-inode array 0 or 1 bytes long and pass 1 wrote past them, also without -y. Refused now: on a device smaller
+# than the superblock says (16 MB), and on one as large as it says (a sparse file) for the count alone
+python3 -I - $T/nin.img <<'PY'
+import struct, sys
+bs = 4096; ipg = 21845; ng = 196611; bpg = 1024
+img = bytearray(16 << 20); sb = bytearray(1024)
+struct.pack_into("<IIIII", sb, 0, ipg * ng, ng * bpg, 0, 0, ipg * ng - 20)
+struct.pack_into("<IIIIII", sb, 20, 0, 2, 2, bpg, bpg, ipg)
+struct.pack_into("<HH", sb, 56, 0xEF53, 1); struct.pack_into("<I", sb, 76, 1); struct.pack_into("<IH", sb, 84, 11, 128)
+img[1024:2048] = sb
+for g in range(ng):
+    off = bs + g * 32
+    if off + 32 > len(img): img.extend(bytes(off + 32 - len(img)))
+    struct.pack_into("<III", img, off, g * bpg + 1, g * bpg + 2, g * bpg + 3)
+open(sys.argv[1], "wb").write(img)
+PY
+HOSTDISK=$T/nin.img $T/fsck -n hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 8 ] && grep -q "more than hd0 holds" $T/fsck.log && check "FS-03: fsck.ext2 refuses a superblock that says more blocks than the device has" ok || { check "FS-03: a superblock larger than its device (exit $rc)" bad; grep -m3 -E "ERROR|fsck" $T/fsck.log; }
+if truncate -s $((196611 * 1024 * 4096)) $T/nin.img 2>/dev/null; then
+    HOSTDISK=$T/nin.img $T/fsck -n hd0 > $T/fsck.log 2>&1; rc=$?
+    [ $rc = 8 ] && grep -q "more than fsck.ext2 can check" $T/fsck.log && check "FS-03: ... and one that says 0xFFFFFFFF inodes on a device that large" ok || { check "FS-03: 0xFFFFFFFF inodes (exit $rc)" bad; grep -m3 -E "ERROR|fsck" $T/fsck.log; }
+    printf 'mount\n' > $T/m.txt; fsd $T/nin.img $T/m.txt $T/out; grep -q "mount -> -1" $T/out && check "FS-03: ... the server refuses that volume too" ok || { check "FS-03: the server and 0xFFFFFFFF inodes" bad; cat $T/out; }
+else
+    echo "SKIP FS-03: no 768 GB sparse file here"
+fi
+rm -f $T/nin.img
+# a group whose block bitmap is said to lie inside its inode table (found by tools/ext2-fuzz.py, 2026-12-24): fsck.ext2 -y
+# "repaired" such a volume by writing the bitmap there. Refused now (exit 8), nothing written
+rm -f $T/gt.img; mke2fs -q -F -t ext2 -b 1024 -N 512 -d $T/bad/home $T/gt.img 4M
+it=$(dumpe2fs $T/gt.img 2>/dev/null | sed -n 's/^ *Inode table at \([0-9]*\)-.*/\1/p' | head -1)
+debugfs -w -R "set_bg 0 block_bitmap $((it + 3))" $T/gt.img >/dev/null 2>&1; sum1=$(sha256sum < $T/gt.img)
+HOSTDISK=$T/gt.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 8 ] && grep -q "lie on each other" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/gt.img)" ] && check "fsck.ext2 -y refuses a group whose bitmap lies inside its inode table, and writes nothing" ok || { check "fsck.ext2 and a bitmap inside the inode table (exit $rc)" bad; tail -3 $T/fsck.log; }
+# the resize_inode feature bit lost, its reserved blocks still there (found by tools/ext2-fuzz.py): fsck.ext2 -y marked
+# those blocks free. It repairs nothing now (exit 4)
+rm -f $T/rz.img; mke2fs -q -F -t ext2 -b 1024 -N 512 -d $T/bad/home $T/rz.img 8M
+python3 -I - $T/rz.img <<'PY'
+import struct, sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+struct.pack_into('<I', d, 1024 + 92, struct.unpack_from('<I', d, 1024 + 92)[0] & ~0x10)    # COMPAT_RESIZE_INODE
+open(sys.argv[1], 'wb').write(d)
+PY
+sum1=$(sha256sum < $T/rz.img)
+HOSTDISK=$T/rz.img $T/fsck -y hd0 > $T/fsck.log 2>&1; rc=$?
+[ $rc = 4 ] && grep -q "nothing was changed" $T/fsck.log && [ "$sum1" = "$(sha256sum < $T/rz.img)" ] && check "fsck.ext2 -y: the resize feature bit lost but its blocks there: nothing changed" ok || { check "fsck.ext2 and a lost resize feature bit (exit $rc)" bad; tail -3 $T/fsck.log; }
 # refuses ext3 / ext4
 HOSTDISK=$T/ext3.img $T/fsck hd0 > $T/fsck.log 2>&1; [ $? = 8 ] && grep -q "journal" $T/fsck.log && check "fsck.ext2 refuses ext3 (journal)" ok || check "fsck.ext2 refuses ext3" bad
 # mkfs.ext2 on a device full of old data: e2fsck clean (the inode tables are zeroed)
@@ -451,10 +612,10 @@ PY
     case $rc in
     0) fz_fixed=$((fz_fixed+1)); e2fsck -fn $T/fk.img > $T/fk-e2.log 2>&1 || {
          fz_disagree=$((fz_disagree+1)); after=$(grep -ciE "\? no|ignored" $T/fk-e2.log)
-         [ "$after" -gt "$before" ] && { fz_worse=$((fz_worse+1)); echo "  fsck round $i: e2fsck problems $before -> $after"; cp $T/fk.img /tmp/zext2-fsck-worse-$i.img; }; } ;;
+         [ "$after" -gt "$before" ] && { fz_worse=$((fz_worse+1)); echo "  fsck round $i: e2fsck problems $before -> $after"; cp $T/fk.img ${TMPDIR:-/tmp}/zext2-fsck-worse-$i.img; }; } ;;
     4) fz_refused=$((fz_refused+1)); [ $n = 0 ] && grep -q 'nothing was changed' $T/fk.log && [ "$s0" != "$(sha256sum < $T/fk.img)" ] && fz_changed=$((fz_changed+1)) ;;
     8|1) ;;
-    *) fz_crash=$((fz_crash+1)); echo "  fsck round $i: exit $rc"; grep -m3 -E "ERROR|runtime error" $T/fk.log; cp $T/fk.img /tmp/zext2-fsck-crash-$i.img ;;
+    *) fz_crash=$((fz_crash+1)); echo "  fsck round $i: exit $rc"; grep -m3 -E "ERROR|runtime error" $T/fk.log; cp $T/fk.img ${TMPDIR:-/tmp}/zext2-fsck-crash-$i.img ;;
     esac
 done
 echo "  fsck fuzz: $FR images: $fz_fixed repaired or clean, $fz_refused refused, $fz_disagree where e2fsck still found errors"
@@ -565,8 +726,8 @@ PY
     rc=$?
     grep -q "^mount -> 0" $T/fz.out && mounted=$((mounted+1))
     grep -q "damaged" $T/fz.out && noticed=$((noticed+1))
-    if [ $rc = 124 ]; then hang=$((hang+1)); echo "  round $i: hang"; cp $T/fz.img /tmp/zext2-hang-$i.img
-    elif [ $rc != 0 ]; then crash=$((crash+1)); echo "  round $i: exit $rc"; grep -m3 -E "ERROR|runtime error" $T/fz.out; cp $T/fz.img /tmp/zext2-crash-$i.img; fi
+    if [ $rc = 124 ]; then hang=$((hang+1)); echo "  round $i: hang"; cp $T/fz.img ${TMPDIR:-/tmp}/zext2-hang-$i.img
+    elif [ $rc != 0 ]; then crash=$((crash+1)); echo "  round $i: exit $rc"; grep -m3 -E "ERROR|runtime error" $T/fz.out; cp $T/fz.img ${TMPDIR:-/tmp}/zext2-crash-$i.img; fi
 done
 echo "  fuzz: $mounted of $ROUNDS damaged images mounted, damage reported in $noticed"
 [ $crash = 0 ] && [ $hang = 0 ] && check "fuzz: $ROUNDS damaged images, no crash, no hang, no out-of-bounds access (ASan+UBSan)" ok || check "fuzz: $crash crashes, $hang hangs in $ROUNDS rounds" bad

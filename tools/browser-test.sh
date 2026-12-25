@@ -38,7 +38,7 @@ B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 rm -f "$B/zenix.hdf"                    # (a fresh root: no settings, keyring or cookies from an earlier run)
 python3 -c 'import cryptography, PIL, numpy' 2>/dev/null || { echo "FAIL Python's cryptography, PIL or numpy is missing"; exit 1; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/zenith-web-js-part" "$B/zenith-web-js-fpu-part" \
     "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
@@ -119,7 +119,8 @@ if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ] && [ "$ONLY" 
 fi
 [ "$ONLY" = js ] || [ "$ONLY" = sites ] || [ "$ONLY" = scale ] && exit 0      # (ZWEB_ONLY=js, sites or scale: no second boot)
 # the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
-ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
+# (ZWEB_LOW_FAST: another size in KB, to find the smallest machine the browser starts on: docs/d129-process-memory.md 9)
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=${ZWEB_LOW_FAST:-8192}" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/zl.fs-uae" "$OUT/zl-script.txt" "$OUT/zl" \
     >"$OUT/shot-low.log" 2>&1
 exit 0

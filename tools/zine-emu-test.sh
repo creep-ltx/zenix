@@ -13,14 +13,19 @@ BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 OUT=${ZENIX_OUT:-/tmp/zenix-zine}; mkdir -p $OUT
-ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 400 tools/tests/zine-null-test.txt > $OUT/serial.log 2>&1
+# the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
+NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
+off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
+withpoke() { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/" > "$2"; }
+withpoke tools/tests/zine-null-test.txt "$OUT/zine-null.txt"
+ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 640 "$OUT/zine-null.txt" > $OUT/serial.log 2>&1
 L=$OUT/serial.log
 pass=1
 ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 57 ] && ok "every session came back (the kernel's 'back' line 57 times)" || no "the kernel's 'back' line $n times, not 57 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc twice, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound)"
+[ "$n" = 58 ] && ok "every session came back (the kernel's 'back' line 58 times)" || no "the kernel's 'back' line $n times, not 58 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 f1=$(echo "$log" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); f2=$(echo "$log" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
 c1=$(echo "$log" | grep -a -m1 '^chip RAM free' | tr -dc 0-9); c2=$(echo "$log" | grep -a '^chip RAM free' | sed -n 2p | tr -dc 0-9)
@@ -38,6 +43,7 @@ echo "$log" | grep -aq 'zbadcall called exec.library AddSemaphore (offset -600, 
 echo "$log" | grep -aq '^zalloc-rc=0' && ok "zalloc: 1 MB fast and 256 KB chip from AllocMem, written and read back, freed; a pool: two small blocks next to each other in one puddle (no bookkeeping between them, a write before the second harmless), a big one apart, freed, DeletePool (16.22); AvailMem as before" || no "zalloc: $(echo "$log" | grep -a 'zalloc' | tail -2)"
 # zalloc b runs after the last memory reading: one more command line there grew the shell's own heap by 6 KB (its history), not ZINE's memory (round 13)
 echo "$log" | grep -aq '^ZINE: FreeMem of 00000040 bytes at 00f80000, in no memory list' && echo "$log" | grep -aq 'zalloc crashed (alert 8100000f)' && echo "$log" | grep -aq '^zallocb-rc=1' && ok "zalloc b: a FreeMem of a block in no memory list named (size and address, 16.22), exec's AN_BadFreeAddr ends it" || no "zalloc b: $(echo "$log" | grep -a 'FreeMem of\|zalloc' | tail -3)"
+[ "$(echo "$log" | grep -ac '^ZINE: FreeMem of 00000040 bytes at .*, in no memory list')" = 2 ] && echo "$log" | grep -aq '^zallocc-rc=1' && ok "zalloc c: a FreeMem of Zenix's own memory, inside a memory header's bounds, refused the same way (ZINE-08)" || no "zalloc c: $(echo "$log" | grep -a 'FreeMem of\|zallocc' | tail -3)"
 echo "$log" | grep -aq '^zscreen-rc=0' && ok "zscreen: an 8-plane screen from intuition, LoadRGB32's colours, a user Copper list on its ViewPort (its MOVE seen in DMACONR, gone after FreeVPortCopLists; 16.18), a sprite from AllocSpriteDataA as sprite 2, moved by MoveSprite (its control words, the hardware's collision with plane 1 seen only while it is shown; 16.19), CloseScreen" || no "zscreen: $(echo "$log" | grep -a 'zscreen' | tail -2)"
 # 16.6: an overlaid program: its root loaded with the overlay handle and tables, two nodes through its own overlay
 # supervisor (Seek, LoadSeg(NULL, table, handle)), one replacing the other, the data after the nodes read through the
@@ -145,13 +151,15 @@ echo "$log" | grep -aq '^zgroup2=7' && ok "after gpasswd -a user zine the user r
 echo "$log" | grep -aq '^zgroup3=7' && ok "zine reads a 640 program of the group zine for a user in it as a supplementary group" || no "zine group, a group-readable program: $(echo "$log" | grep -a 'zgroup3' | tail -1)"
 echo "$log" | grep -aq '^zgroup4=1' && ok "zine refuses a 640 program of root's group to that user (it reads only what the user may)" || no "zine group, root's group: $(echo "$log" | grep -a 'zgroup4' | tail -1)"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
+# audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
+echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&
+    echo "$log" | grep -aq "=== previous boot ([0-9]*) ended here after ZINE: the Amiga program wrote over Zenix's memory" &&
+    ! echo "$log" | grep -aq '^poke-rc=' && echo "$log" | grep -aq '^zdmg-done' &&
+    ok "68020, no memory protection: a stray write into Zenix found by the sum, the machine reset, the next boot says why" ||
+    no "68020 damaged path: $(echo "$log" | grep -a 'was changed\|previous boot\|poke-rc' | tail -3)"
 # 16.4/16.5 on a 68040 with its FPU (the matrix's A1200 040 with FS-UAE's 68040 FPU, fsuae/zine): the MMU's registers
 # saved and put back around each session, the 68030 MMU instructions as no-ops; 16.14: FSIN and zfpux's 36 other
 # instructions the 040 lacks (as a real one) emulated by Motorola's package (/lib/zine/sp040), every answer right
-# the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
-NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
-off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
-withpoke() { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/" > "$2"; }
 damaged() {     # damaged NAME LOG: the stray write found, the machine reset, the next boot says why
     echo "$2" | grep -aq "^mmu: after ZINE: Zenix's memory is damaged (code)" &&
         echo "$2" | grep -aq "=== previous boot ([0-9]*) ended here after ZINE: the Amiga program wrote over Zenix's memory" &&

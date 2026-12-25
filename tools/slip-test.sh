@@ -73,6 +73,9 @@ image() {   # the test image: the network configured, the script run once at the
     put $OUT/resolv /etc/resolv.conf 644
     put $OUT/profile /etc/profile 644
     put $OUT/slip.sh /tests/slip.sh 755
+    if [ -n "$1" ]; then                # part s: with the port switched off as a keyboard (D131), SLIP works the same
+        { get /etc/console; echo "serial-input $1"; } > $OUT/console-conf; put $OUT/console-conf /etc/console 644
+    fi
 }
 
 part_s() {
@@ -94,7 +97,7 @@ ifconfig >> /tmp/sl-down.txt 2>&1
 dmesg | grep -E 'netd|svc: net|serial' > /tmp/sl-k.txt
 sync
 EOS
-    image
+    image off
     run fsuae/a1200-020.fs-uae 300
     local f
     for f in ifc route ping pinglo nt host free ps ifc2 down k; do get /tmp/sl-$f.txt > $OUT/sl-$f.txt; done

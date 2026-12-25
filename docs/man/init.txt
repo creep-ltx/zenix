@@ -37,6 +37,9 @@ DESCRIPTION
       and hands it to init, then ends: init now waits for the shell
       itself, so a session keeps no login in memory;
     - when a session ends (the shell ended: the user logged out), init
+      hangs the console up (what the session left running gets SIGHUP
+      and loses the console: it cannot read the next login's keys; the
+      screen and its scrollback are cleared),
       prints "init: session ended, starting another" on that console and
       starts a new login there after half a second; a login that gives up
       (five wrong tries) is started again the same way.
@@ -145,7 +148,8 @@ THE CONSOLE'S COLOURS, MODE AND FONT
                 the video standard (ECS and AGA switch; auto, or no line:
                 the machine's own), applied with the mode.
 
-    /etc/console holds "login text|graphical" (below) and, from before
+    /etc/console holds "login text|graphical" and "serial-input on|off"
+    (below) and, from before
     screenprefs, may hold "colours N", "font NAME" and "mode
     hires|hires-lace": each counts while /etc/screen has no line of its
     kind (an older system's settings keep working).
@@ -181,6 +185,17 @@ THE CONSOLE'S COLOURS, MODE AND FONT
                 starting, console 1 gets its text login until the next
                 boot (said on console 1).
 
+    serial-input on
+                what the serial port receives is typed on the console
+                shown (the default; also with no line): a rescue line,
+                and a way in with no login of its own.
+    serial-input off
+                it is not (DESIGN D131), and the port's test keys are
+                off; what was sent while the machine started is dropped.
+                The console's copy and the kernel log still go out, and
+                cu(1), SLIP and Zmodem use the port as before.
+                conmirror(8) switches it until the next start.
+
 NOTES
     init waits for both kinds of event in one call (wait with the
     console flag, root only); a daemon's delayed start is an alarm that
@@ -199,9 +214,28 @@ THE TIME SERVERS
     process waits in between. Only the file's first 768 bytes are read
     (said in the kernel log).
 
+THE LIMITS
+    /etc/limits (optional; # starts a comment) sets what keeps the machine
+    usable for root when a user's program takes all it may:
+
+    reserve KB    the memory only root's processes and the kernel may
+                  take (the default: 1/64 of the memory, 48 to 256 KB).
+                  A user's program is refused memory that would leave
+                  less free, so root can still log in and run ps and
+                  kill. 0: nothing kept.
+    processes N   how many processes one user who is not root may have
+                  at a time (the default: three quarters of the process
+                  slots).
+
+    The kernel also keeps the last 4 process slots, 8 open files, 2
+    message ports and 1 pseudo-terminal for root. A request refused by
+    a limit fails as on a full machine ("out of memory", "try again");
+    the kernel log names the user, at most once a minute. A line not
+    understood is said on the console.
+
 FILES
     /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons,
-    /etc/sntp; removes
+    /etc/sntp, /etc/limits; removes
     /var/run/console (screenprefs)
 
 SEE ALSO

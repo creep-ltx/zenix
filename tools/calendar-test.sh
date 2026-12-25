@@ -23,7 +23,7 @@ OUT=$(cd "$OUT" && pwd)
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 python3 -c 'import cryptography' 2>/dev/null || { echo "FAIL Python's cryptography module is missing"; exit 1; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-calendar.zx" "$B/calsync.zx" "$B/calday.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
@@ -49,7 +49,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
 done
 cat /root/zc/seed > /dev/random
 EOF2
-echo "date -s \"$CAL_TODAY 12:00:00\"" >> "$D/setup.sh"
+echo "date -u -s \"$CAL_TODAY 12:00:00\"" >> "$D/setup.sh"
 echo "echo setup-done" >> "$D/setup.sh"
 {
     echo "mkdir /root/zc"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"

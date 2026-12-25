@@ -81,6 +81,9 @@ static inline void *sys_memalloc(u32 n) { return (void *)sys3(18, n, 0, 0); }   
 static inline void *sys_memalloc_chip(u32 n) { return (void *)sys3(18, n, MEMA_CHIP, 0); }
 #define MEMA_LOW 2              /* d29 16.19: ending below 16 MB (the 24-bit addresses old Amiga programs assume) */
 static inline void *sys_memalloc_low(u32 n) { return (void *)sys3(18, n, MEMA_LOW, 0); }
+#define MEMA_NREG 0x100         /* D129: with a size of 0, how many regions a process may hold (0: a kernel before
+                                 * 2026-12-24, where it is 16) */
+static inline u32 sys_memalloc_nreg(void) { u32 n = (u32)sys3(18, 0, MEMA_NREG, 0); return n ? n : 16; }
 static inline int sys_memfree(void *p) { return sys3(19, (u32)p, 0, 0); }
 static inline u32 sys_ticks(void) { return (u32)sys3(20, 0, 0, 0); }
 static inline u32 sys_uptime(void) { return (u32)sys3(20, 1, 0, 0); }   /* whole seconds since boot (F9) */
@@ -126,6 +129,7 @@ static inline int sys_blk_read(u32 lba, u32 n, void *buf) { return sys3(34, lba,
 static inline int sys_blk_write(u32 lba, u32 n, const void *buf) { return sys3(35, lba, n, (u32)buf); }
 static inline u32 sys_hrtime(void) { return (u32)sys3(36, 0, 0, 0); }
 static inline int sys_ttymirror(int on) { return sys3(37, (u32)on, 0, 0); }
+static inline int sys_serialin(int on) { return sys3(37, 2u | (on != 0), 0, 0); }   /* D131: the port as a keyboard */
 static inline struct umsg *sys_replyrecv(struct umsg *m, int result, int port) { return (struct umsg *)sys3(38, (u32)m, (u32)result, (u32)port); }
 static inline int sys_input(int *out) { return sys3(74, (u32)out, 0, 0); }   /* out[4]: mouse dx, dy, buttons, joystick */
 static inline int sys_klog(u32 off, void *buf, u32 n) { return sys3(73, off, (u32)buf, n); }   /* kernel log: characters copied */
@@ -150,6 +154,7 @@ static inline int sys_ttyinfo(void) { return sys3(46, 0, 0, 0); }   /* rows << 1
 #define TTYC_SCTTY  4           /* arg 0: this tty becomes the caller's controlling tty, the caller its session leader */
 #define TTYC_MODE   5           /* arg TTY_* bits: a pty's slave's mode -> the old one (D57 19.2) */
 static inline int sys_ttyctl(int fd, int op, u32 arg) { return sys3(95, (u32)fd, (u32)op, arg); }
+#define TTYC_HANGUP 6           /* root, a console's descriptor, arg 0: the console hangs up (audit 2026-12-24 CON-01) */
 static inline int sys_envset(const char *block, u32 len) { return sys3(47, (u32)block, len, 0); }
 static inline int sys_envget(char *block, u32 max) { return sys3(48, (u32)block, max, 0); }
 static inline int sys_dup(int fd) { return sys3(49, (u32)fd, 0, 0); }
@@ -179,6 +184,12 @@ static inline int sys_settime_checked(u32 t) { return sys3(59, t, 1, 0); }
 static inline int sys_settime_local(u32 t) { return sys3(59, t, 2, 0); }
 /* D121: the battery clock's digits now (struct urtc, kernel/rtcdigits.h) -> 0; -ENODEV none found at boot; an older
  * kernel -ENOSYS. Writing them is root's. */
+/* audit 2026-12-24 K-04, K-05: the limits. which: LIM_RESERVE the KB of memory kept for root, LIM_UPROCS the
+ * processes one user may have; value LIM_ASK only asks; -> the value now (-ENOSYS (-38) from a kernel before) */
+#define LIM_RESERVE 0
+#define LIM_UPROCS  1
+#define LIM_ASK 0xFFFFFFFFu
+static inline int sys_limit(u32 which, u32 value) { return sys3(106, which, value, 0); }
 static inline int sys_rtc_read(void *u) { return sys3(105, 0, (u32)u, 0); }
 static inline int sys_rtc_write(const void *u) { return sys3(105, 1, (u32)u, 0); }
 /* who set the time this boot: CLOCK_RTC, CLOCK_NET (negative from a kernel before them) */
@@ -407,6 +418,27 @@ static inline int sys_conmouseset(int gfd, const struct umouse *m) { return sys3
 #define GEV_GONE 6
 static inline int sys_vblank(u32 want) { return sys3(89, CON_VBLANK, want, 0); }
 static inline int sys_conhold(int gfd, int pid, u32 base) { return sys3(89, CON_HOLD | (u32)(gfd + 1) << 8, (u32)pid, base); }
+/* the console call's card and keymap ops (kernel/cardproto.h's CON_CARD 14 with its struct ucard and requests, gfd the
+ * holder's grab or -1; kernel/keymapproto.h's CON_KEYMAP 17 with its struct ukeymap and KMAP_ ops), written once */
+struct ucard;
+struct ukeymap;
+static inline int sys_concard(int gfd, struct ucard *u, u32 req) { return sys3(89, 14 | (u32)(gfd + 1) << 8, (u32)u, req); }
+static inline int sys_conkeymap(struct ukeymap *k, int op) { return sys3(89, 17, (u32)k, (u32)op); }
+/* the machine as the kernel found it (call 93's ZINE_INFO, any process; kernel/zine.h's struct uzine_info as words:
+ * UZI_SIZE the bytes filled, the layout, UZI_ATTN exec's AttnFlags, chip total and free, fast total and free, and
+ * with 8 words UZI_MACHINE): n words of zi filled -> 0 */
+enum { UZI_SIZE, UZI_LAYOUT, UZI_ATTN, UZI_CHIP, UZI_CHIPFREE, UZI_FAST, UZI_FASTFREE, UZI_MACHINE };
+#define UZA_68020 0x02          /* UZI_ATTN's bits */
+#define UZA_68030 0x04
+#define UZA_68040 0x08
+#define UZA_68881 0x10
+#define UZA_68882 0x20
+#define UZA_FPU40 0x40
+#define UZA_68060 0x80
+#define UZA_FASTCPU (UZA_68040 | UZA_68060)     /* whole-window drags (D38 question 3); Emu68 says 68040 */
+#define UZI_EMU68 1             /* UZI_MACHINE: the 68k is Emu68's (a PiStorm) */
+static inline int sys_machine(u32 *zi, int n) { return sys3(93, 0, (u32)zi, (u32)n * 4); }
+static inline int uzi_emu68(const u32 *zi) { return zi[UZI_SIZE] >= 32 && (zi[UZI_MACHINE] & UZI_EMU68); }
 /* DESIGN D38 step 3: serving clients that are not the kernel (kernel/kernel.h has the contract) */
 #define PEER_CTTY 1             /* the client's controlling tty */
 #define PEER_RD 2               /* struct upeermem: those bytes are the client's to read -> 0, else -EFAULT */

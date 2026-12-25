@@ -20,7 +20,7 @@ for t in $TOOLS; do progs="$progs $B/zenith-$t.zx"; done
 case " $TOOLS " in *" mdview "*|*" help "*) progs="$progs $B/img-png.zx";; esac
 case " $TOOLS " in *" pdf "*) progs="$progs $B/img-jpeg.zx";; esac
 # shellcheck disable=SC2086
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-view.zx" $progs >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }

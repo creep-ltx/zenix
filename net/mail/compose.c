@@ -234,7 +234,7 @@ static void words(struct sb *b, const char *s)
         u32 k = n - i < 45 ? n - i : 45;
         while (k < n - i && k && ((u8)s[i + k] & 0xC0) == 0x80) k--;
         char e[64];
-        b64_encode((const u8 *)s + i, (int)k, e);
+        zb64enc((const u8 *)s + i, (int)k, e);
         sb_printf(b, "%s=?UTF-8?B?%s?=", i ? "\r\n " : "", e);
         i += k;
     }
@@ -430,11 +430,9 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
     }
     snprintf(from, (u32)fromn, "%s", fa[0].addr);
     /* the headers written */
-    int y, mo, d, h, mi, sec, wd;
-    static const char *const wdn[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-    static const char *const mon[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    mail_civil(now, &y, &mo, &d, &h, &mi, &sec, &wd);
-    sb_printf(&out, "Date: %s, %d %s %d %02d:%02d:%02d +0000\r\n", wdn[wd], d, mon[mo - 1], y, h, mi, sec);
+    char ds[48];
+    mail_datestr(now, ds, sizeof ds);
+    sb_printf(&out, "Date: %s\r\n", ds);
     sb_puts(&out, "From: ");
     put_addr(&out, fa, 1);
     sb_puts(&out, "\r\n");
@@ -503,7 +501,7 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
         char line[80];
         for (u32 o = 0; o < att[i].len; o += 57) {
             u32 k = att[i].len - o < 57 ? att[i].len - o : 57;
-            int l = b64_encode((const unsigned char *)att[i].data + o, (int)k, line);
+            int l = zb64enc((const unsigned char *)att[i].data + o, (int)k, line);
             sb_put(&out, line, (u32)l);
             sb_puts(&out, "\r\n");
         }

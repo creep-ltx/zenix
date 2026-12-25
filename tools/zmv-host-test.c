@@ -9,6 +9,8 @@
 #include <string.h>
 #include "../user/zmv.h"
 
+unsigned zcrc32(unsigned crc, const void *p, unsigned n);        /* user/zcrc.c (libz.h is not for the PC) */
+
 static int fails, checks;
 static void ok(int c, const char *what)
 {
@@ -74,7 +76,7 @@ static int readall(const unsigned char *f, unsigned n, FILE *out, const char **w
             if (zmv_audio_info(&h, d, len, &first, &fr) < 0 || first != sample) { *why = "a bad sound packet"; break; }
             int r = zmv_audio(&h, d, len, snd, ZMV_PKTMAX * 2 + 2);
             if (r < 0) { *why = "a bad sound packet"; break; }
-            acrc = zmv_crc(acrc, (const unsigned char *)snd, (unsigned)r * h.chans);
+            acrc = zcrc32(acrc, snd, (unsigned)r * h.chans);
             sample += (unsigned)r;
         } else if (tag == ZMV_VID) {
             unsigned fno, fl;
@@ -82,7 +84,7 @@ static int readall(const unsigned char *f, unsigned n, FILE *out, const char **w
             if (o < 0 || fno != next || fno >= h.frames || ((fl & 1) && !havepal)) { *why = "a frame out of order"; break; }
             if (zmv_frame(frame, h.bw, h.bh, d + o, len - (unsigned)o, fl & 1) < 0) { *why = "a frame's codes"; break; }
             if (out)
-                fprintf(out, "%u %08x\n", fno, zmv_crc(0, frame, fb));
+                fprintf(out, "%u %08x\n", fno, zcrc32(0, frame, fb));
             next++;
         }
         p += (unsigned)k;

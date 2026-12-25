@@ -792,7 +792,7 @@ static void canvas_paint(struct zt_w *w, int x, int y, int ww, int hh)
         return;
     }
     zt_fill(win, w->x, w->y, w->w, w->h, 0);
-    const char *l1 = kind == 2 ? mname : kind == 1 ? (fsw >= 0 ? "(full screen)" : "") : "No file: o opens one";
+    const char *l1 = kind == 2 ? mname : kind == 1 ? (fsw >= 0 ? "(full screen)" : "") : "No file: Ctrl+O opens one";
     const char *l2 = kind == 2 ? sd_desc : "";
     int fh = zt_font[ZF_UI].height, cy = w->y + w->h / 2 - fh;
     if (*l1) {
@@ -1179,7 +1179,7 @@ static const char defkeys[] =
     "# zenith-player's keys (docs/man/zenith-player.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "[main]\n<Space> play-pause\np play-pause\n<Left> seek-back\n<Right> seek-forward\n<S-Left> seek-back-more\n"
     "<S-Right> seek-forward-more\n<Up> volume-up\n+ volume-up\n<Down> volume-down\n- volume-down\nm mute\nf full\n"
-    "<Return> full\nx double\no open\n? help\n<Help> help\n<F1> help\nq quit\n<C-c> quit\n<Esc> cancel\n";
+    "<Return> full\nx double\no open\n<C-o> open\n? help\n<Help> help\n<F1> help\nq quit\n<C-c> quit\n<Esc> cancel\n";
 static struct kbind binds[48];
 static struct keyset K = { actname, A_N, binds, 0, 48, "" };
 static int prefix;
@@ -1328,21 +1328,6 @@ static void build(int ax, int ay, int ww, int wh)
 }
 
 /* ================================================================ -B: decode every frame, time it */
-static unsigned crc_t[256];
-static unsigned crc(unsigned c, const unsigned char *p, unsigned n)
-{
-    if (!crc_t[1])
-        for (unsigned i = 0; i < 256; i++) {
-            unsigned v = i;
-            for (int k = 0; k < 8; k++)
-                v = v >> 1 ^ (0xEDB88320u & (0u - (v & 1)));
-            crc_t[i] = v;
-        }
-    c = ~c;
-    while (n--)
-        c = crc_t[(c ^ *p++) & 255] ^ c >> 8;
-    return ~c;
-}
 static int bench(const char *path, int usec)
 {
     u32 len;
@@ -1388,7 +1373,7 @@ static int bench(const char *path, int usec)
                 dec += t;
                 if (t < dmin) dmin = t;
                 if (t > dmax) dmax = t;
-                dprintf(1, "%u %08x\n", fno, crc(0, frame, fbs));
+                dprintf(1, "%u %08x\n", fno, zcrc32(0, frame, fbs));
             }
             n++;
         } else if (tag == ZMV_AUD && H.codec) {
@@ -1396,7 +1381,7 @@ static int bench(const char *path, int usec)
             int r = zmv_audio(&H, d, l, as, H.pktmax * 2 + 16);
             adec += sys_hrtime() - t;
             if (r > 0)
-                acrc = crc(acrc, (const unsigned char *)as, (unsigned)r * H.chans);
+                acrc = zcrc32(acrc, as, (unsigned)r * H.chans);
         }
         p += (unsigned)k;
     }

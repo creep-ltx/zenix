@@ -23,6 +23,8 @@
  *   state                   the clean mark (DESIGN D17): the state's bit 0 on the image, and fsd's marked, need, hold,
  *                           orphans and the block writes it made outside the mark
  *   idle                    what fsd does 1 s after the last change (the quiet moment)
+ *   crash                   (ext2) the power goes: the program ends here, nothing more reaches the image. (A script
+ *                           that just ends lets the free counts held back for the quiet moment reach the image, FS-06)
  *   copy SRC DST            (ext2) as cp: 1 KB read and written at a time; "copy -> RESULT BYTES"
  *   bmap PATH HOSTFILE      (ext2) FS_BMAP's runs (d29 16.23), 5 a request, as "SECTOR COUNT" lines
  * At the end a line "unmarked-writes N" if fsd wrote a block while the volume was not marked (never right).
@@ -360,10 +362,31 @@ int main(void)
         }
         else if (!strcmp(cmd, "cut")) { extern unsigned long hostdisk_writes, hostdisk_limit; hostdisk_limit = hostdisk_writes + (unsigned long)atol(a); printf("cut -> %lu\n", hostdisk_limit); continue; }
         else if (!strcmp(cmd, "writes")) { extern unsigned long hostdisk_writes; printf("writes -> %lu\n", hostdisk_writes); continue; }
+        else if (!strcmp(cmd, "lsat")) {                  /* lsat DIR COOKIE: one FS_READDIR at a cookie a program could seek to */
+            struct ustat ds;
+            struct udirent e;
+            u32 cookie = (u32)strtoul(b0 ? b0 : "0", 0, 10), nc = 0;
+            int ino = req(FS_OPEN, (u32)a, CWD, O_RDONLY, (u32)&ds);
+            r = ino < 0 ? ino : req(FS_READDIR, (u32)ino, cookie, (u32)&e, (u32)&nc);
+            if (ino >= 0) req(FS_CLOSE, (u32)ino, 0, 0, 0);
+            printf("lsat -> %d %s\n", r, r > 0 ? e.name : "");
+            continue;
+        }
         else if (!strcmp(cmd, "sync")) r = req(FS_SYNC, 0, 0, 0, 0);
-        else if (!strcmp(cmd, "quit")) r = req(FS_QUIT, 0, 0, 0, 0);
+        else if (!strcmp(cmd, "quit")) {
+            r = req(FS_QUIT, 0, 0, 0, 0);
+#ifndef ZFSD
+            if (quitting) { int e = last_words(); if (e) r = e; }   /* (ext2) what fsd's main does at umount, and its
+                                                           * answer; a script that ends without it ends as a power cut does */
+#endif
+        }
 #ifdef ZFSD
         else if (!strcmp(cmd, "dirty")) { printf("dirty -> %d\n", dirty); continue; }   /* changes not yet committed */
+#if !defined(FATD) && !defined(FFSD) && !defined(PFS3D) && !defined(ISO9660D) && !defined(EXFATD)
+        else if (!strcmp(cmd, "commit")) { timed_commit(); r = commit_failed ? -5 : 0; }   /* (ZenixFS) the commit timer's */
+        else if (!strcmp(cmd, "health")) r = req(FS_HEALTH, 0, 0, 0, 0);
+        else if (!strcmp(cmd, "umount")) { r = req(FS_QUIT, 0, 0, 0, 0); if (!r && last_words()) r = -5; }   /* and what main does at it */
+#endif
 #if defined(FATD) || defined(FFSD) || defined(PFS3D) || defined(ISO9660D) || defined(EXFATD)
         else if (!strcmp(cmd, "commit")) r = sync_all();        /* the timer's commit */
         else if (!strcmp(cmd, "umount")) { r = req(FS_QUIT, 0, 0, 0, 0); if (!r) r = go_clean(); }
@@ -421,16 +444,6 @@ int main(void)
             printf("lsino -> %u %d\n", n, r);
             continue;
         }
-        else if (!strcmp(cmd, "lsat")) {                  /* lsat DIR COOKIE: one FS_READDIR at a cookie a program could seek to */
-            struct ustat ds;
-            struct udirent e;
-            u32 cookie = (u32)strtoul(b0 ? b0 : "0", 0, 10), nc = 0;
-            int ino = req(FS_OPEN, (u32)a, CWD, O_RDONLY, (u32)&ds);
-            r = ino < 0 ? ino : req(FS_READDIR, (u32)ino, cookie, (u32)&e, (u32)&nc);
-            if (ino >= 0) req(FS_CLOSE, (u32)ino, 0, 0, 0);
-            printf("lsat -> %d %s\n", r, r > 0 ? e.name : "");
-            continue;
-        }
         else if (!strcmp(cmd, "reads")) {                 /* the disk server's reads so far: requests and sectors (D47) */
             extern unsigned long hostdisk_reads, hostdisk_calls;
             printf("reads -> %lu %lu\n", hostdisk_calls, hostdisk_reads);
@@ -449,6 +462,7 @@ int main(void)
         }
         else if (!strcmp(cmd, "mark")) r = req(FS_MARK, (u32)atoi(a), 0, 0, 0);   /* FS_MARK (D15): 1 = needs a check, 0 = clean */
         else if (!strcmp(cmd, "idle")) { quiet(); r = marked; }
+        else if (!strcmp(cmd, "crash")) { fflush(stdout); quick_exit(0); }   /* the power goes now */
         else if (!strcmp(cmd, "state")) {
             unsigned char sec[512];
             r = fs_blk_read(2, 1, sec);
@@ -536,6 +550,9 @@ int main(void)
         printf("%s -> %d\n", cmd, r);
     }
 #ifndef ZFSD
+    /* (ext2, audit 2026-12-24 FS-06) the script's end: the free counts the cache holds back until fsd's quiet second
+     * reach the image, the clean mark stays as it is. "crash" ends a script as a power cut does: nothing more */
+    fsd_marking = 1; ext2_sync(); fsd_marking = 0;
     if (fsd_unmarked_writes) printf("unmarked-writes %lu\n", fsd_unmarked_writes);
 #endif
     return 0;

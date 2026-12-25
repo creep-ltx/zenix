@@ -193,41 +193,6 @@ void mime_text(struct sb *b, const char *in, u32 n, const char *charset) { text_
 void mime_keep(struct sb *b, const char *in, u32 n) { text_x(b, in, n, "", 1); }
 
 /* ---- transfer encodings ---- */
-static int b64v(int c)
-{
-    return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 :
-           c == '+' ? 62 : c == '/' ? 63 : -1;
-}
-u32 b64_decode(const char *in, u32 n, char *out)
-{
-    u32 o = 0, bits = 0, nb = 0;
-    for (u32 i = 0; i < n; i++) {
-        if (in[i] == '=') break;
-        int v = b64v((u8)in[i]);
-        if (v < 0) continue;
-        bits = bits << 6 | (u32)v;
-        nb += 6;
-        if (nb >= 8) {
-            nb -= 8;
-            out[o++] = (char)(bits >> nb);
-        }
-    }
-    return o;
-}
-int b64_encode(const unsigned char *in, int n, char *out)
-{
-    static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    int o = 0;
-    for (int i = 0; i < n; i += 3) {
-        u32 v = (u32)in[i] << 16 | (i + 1 < n ? (u32)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
-        out[o++] = a[v >> 18];
-        out[o++] = a[v >> 12 & 63];
-        out[o++] = i + 1 < n ? a[v >> 6 & 63] : '=';
-        out[o++] = i + 2 < n ? a[v & 63] : '=';
-    }
-    out[o] = 0;
-    return o;
-}
 static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 u32 qp_decode(const char *in, u32 n, char *out, int hdr)
 {
@@ -324,7 +289,7 @@ char *mime_hdecode(const char *v, u32 n)
                     char *st = strchr(cs, '*');     /* RFC 2231's language */
                     if (st) *st = 0;
                     if (dec) {
-                        u32 dn = (v[c1 + 1] | 32) == 'b' ? b64_decode(v + t0, t1 - t0, dec) : qp_decode(v + t0, t1 - t0, dec, 1);
+                        u32 dn = (v[c1 + 1] | 32) == 'b' ? zb64dec(v + t0, t1 - t0, dec) : qp_decode(v + t0, t1 - t0, dec, 1);
                         mime_text(&b, dec, dn, cs);
                         free(dec);
                     }
@@ -479,6 +444,17 @@ void mail_civil(u32 t, int *y, int *mo, int *d, int *h, int *mi, int *s, int *wd
     *mo = (int)(mp < 10 ? mp + 3 : mp - 9);
     *y = (int)yoe + era * 400 + (*mo <= 2);
 }
+u32 (*mail_local)(u32);
+void mail_datestr(u32 t, char *out, int cap)
+{
+    static const char wdn[] = "SunMonTueWedThuFriSat", mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int y, mo, d, h, mi, s, wd;
+    u32 l = mail_local ? mail_local(t) : t;
+    int off = (int)(l - t) / 60, a = off < 0 ? -off : off;
+    mail_civil(l, &y, &mo, &d, &h, &mi, &s, &wd);
+    snprintf(out, (u32)cap, "%.3s, %d %.3s %d %02d:%02d:%02d %c%02d%02d", wdn + wd * 3, d, mon + (mo - 1) * 3, y, h, mi, s,
+             off < 0 ? '-' : '+', a / 60, a % 60);
+}
 static const char months[] = "janfebmaraprmayjunjulaugsepoctnovdec";
 u32 mime_date(const char *v)
 {
@@ -513,7 +489,9 @@ u32 mime_date(const char *v)
             else if (y < 0) y = n == 2 ? k + (k < 50 ? 2000 : 1900) : k;
         }
     }
-    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h > 23 || mi > 59 || s > 60) return 0;
+    /* (atoi takes a sign: "10:-1107124111" passed the upper bounds alone and mi * 60 overflowed, audit 2026-12-24
+     * userland-06, found by the fuzzer) */
+    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 60) return 0;
     long long t = (long long)days(y, m, d) * 86400 + h * 3600 + mi * 60 + s - z;
     return t > 0 && t < 0xFFFFFFFFll ? (u32)t : 0;
 }
@@ -722,7 +700,7 @@ static char *decode(int enc, const char *b, u32 n, u32 *on)
 {
     char *o = malloc(n + 4);
     if (!o) return 0;
-    *on = enc == ENC_B64 ? b64_decode(b, n, o) : enc == ENC_QP ? qp_decode(b, n, o, 0) : (memcpy(o, b, n), n);
+    *on = enc == ENC_B64 ? zb64dec(b, n, o) : enc == ENC_QP ? qp_decode(b, n, o, 0) : (memcpy(o, b, n), n);
     return o;
 }
 char *mime_decode_part(const struct mpart *p, u32 *n) { return decode(p->enc, p->body, p->len, n); }
@@ -845,6 +823,12 @@ int mime_parse(struct mmsg *m, const char *raw, u32 n)
     char **f[8] = { &m->from, &m->to, &m->cc, &m->subject, &m->date, &m->replyto, &m->msgid, &m->refs };
     for (int i = 0; i < 8; i++)
         if (!(*f[i] = mime_header(raw, he, hn[i]))) { mime_free(m); return ME_MEM; }
+    u32 when = mail_local ? mime_date(m->date) : 0;
+    char ds[48], *dl;
+    if (when) {                         /* (the sender's zone made the reader's; a date nobody can read stays) */
+        mail_datestr(when, ds, sizeof ds);
+        if ((dl = strdup(ds))) { free(m->date); m->date = dl; }
+    }
     struct sb t;
     sb_init(&t, MAIL_TEXTMAX);
     walk(m, &t, raw, n, 0, "text/plain");

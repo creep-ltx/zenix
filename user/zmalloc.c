@@ -4,8 +4,9 @@
 #include "zshare.h"
 
 /* ---------------------------------------------------------------- memory
- * malloc over the kernel's SYS_memalloc, which gives a process at most 16 regions (kernel/kernel.h's NREG), so most
- * blocks share regions ("chunks"). Every block has an 8-byte header: its capacity (the bytes after it, a multiple
+ * malloc over the kernel's SYS_memalloc, which gives a process a limited number of regions (1,024 since DESIGN D129,
+ * kernel/kernel.h's NREG_MAX; 16 on every kernel before, and a program may meet either: the limit is asked for once,
+ * sys_memalloc_nreg), so most blocks share regions ("chunks"). Every block has an 8-byte header: its capacity (the bytes after it, a multiple
  * of 8, at least 16) and a tag; blocks are 8-aligned. A request is rounded up to 8 bytes (up to 256: to 16), never
  * to a power of two.
  *  - The blocks of a chunk lie end to end, an end mark after the last. A free one is in the bin of its size (bins
@@ -28,6 +29,10 @@
  *    regions mostly its own, made its 14th chunk twice its heap, 1.4 MB, all but 156 KB of the chip RAM, on
  *    calendar-test's 8 MB machine, and the keyring then had no 100 KB to keep a password). (Until 2026-12-17 at most 4 MB and then plain doubling: zenith-web ran out of regions on aminet.net's
  *    front page with 1.8 GB free, a 64 KB request failed with 3.4 MB free.)
+ *    All of that is the rule for a kernel with 16 regions. With more (D129, docs/d129-process-memory.md 7) a chunk
+ *    grows by 1.41 a chunk only up to 256 KB and stays there: the heap grows in steps that fit a hole of that size,
+ *    never in one piece of megabytes (the "at least the heap so far" rules start at 5/8 of the kernel's limit, 640
+ *    regions, and 3 before it).
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
  *    heap and the program's own SYS_memalloc); free() gives it back at once.
  *  - A chunk whose blocks are all free again (after its quick blocks went back) goes back to the kernel, except
@@ -45,9 +50,10 @@
 #define KIND(t)   ((t) & ~0xFFu)
 #define SMALL_MAX 256u
 #define OWN_MIN   (8u * 1024)
-#define ZM_NREG   16u                   /* kernel/kernel.h's NREG (tools/zmalloc-test.sh checks it) */
+#define ZM_NREG   16u                   /* the regions of a kernel before D129 (sys_memalloc_nreg answers it there) */
 #define OWN_REGS  (ZM_NREG * 5 / 8)     /* own regions only while the allocator holds fewer regions than this */
-#define BIG_REGS  (ZM_NREG * 5 / 8)     /* from this many regions held, a new chunk is at least the heap so far */
+#define BIG_REGS  (nregmax * 5 / 8)     /* from this many regions held, a new chunk is at least the heap so far */
+#define STEP_MAX  (256u << 10)          /* with more than ZM_NREG regions: a chunk's size stops growing here */
 #define CHUNK_MIN 4096u
 #define CHUNK_MAX (64u << 20)
 #define SHARE_MIN (256u << 10)          /* a chunk bigger than this takes at most half the memory free */
@@ -126,6 +132,7 @@ static struct zmstate {
     u32 binmap;                         /* bit i: bin i is not empty */
     struct chunk *chunks, *first;       /* the chunks held (newest first); the first one, never given back */
     u32 nchunks, nown, heapsz;          /* chunks held, own regions held, the chunks' bytes */
+    u32 nregmax;                        /* the kernel's limit of regions a process (0: not asked yet) */
     struct fblk *fresh;                 /* the newest chunk's untouched rest (free, never used): not memory given
                                          * back (audit B3-11) */
 } zms;
@@ -149,6 +156,7 @@ static inline struct zmstate *zmp(void)
 #define nchunks (zm->nchunks)
 #define nown    (zm->nown)
 #define heapsz  (zm->heapsz)
+#define nregmax (zm->nregmax)
 #define fresh   (zm->fresh)
 
 #define NEXTB(h)  ((struct mhdr *)((char *)(h) + 8 + (h)->cap))
@@ -323,10 +331,13 @@ COLD static struct mhdr *heap_get(u32 cap)
     if (b) return take(b, cap);
     /* the chunk's own 8 bytes, the block's header, the end mark; 4 KB times 1.41 for each chunk held (4, 6, 8, 12,
      * 16, 24 KB ...), and from BIG_REGS regions on at least the heap so far, so the last regions reach megabytes */
+    if (!nregmax) nregmax = sys_memalloc_nreg();
     u32 least = cap + 24, k = nchunks + nown < 20 ? nchunks + nown : 20;
+    if (nregmax > ZM_NREG && k > 12) k = 12;                        /* (D129: 256 KB, see STEP_MAX) */
     u32 want = (CHUNK_MIN << k / 2) / 2 * (k & 1 ? 3 : 2) + 64;     /* (+64: two 4 KB blocks fit 8 KB's chunk) */
+    if (nregmax > ZM_NREG && want > STEP_MAX) want = STEP_MAX;
     if (nchunks + nown >= BIG_REGS && heapsz > want) want = heapsz;
-    if (nchunks + nown >= ZM_NREG - 3 && heapsz > want / 2) want = heapsz * 2;     /* the last 3: twice the heap */
+    if (nchunks + nown >= nregmax - 3 && heapsz > want / 2) want = heapsz * 2;     /* the last 3: twice the heap */
     if (want > CHUNK_MAX) want = CHUNK_MAX;
     if (want > SHARE_MIN) {             /* one chunk never more than half the memory free: the others' share */
         u32 mi[4];

@@ -182,17 +182,20 @@ static int has_backup(u32 g)
 
 /* ---- pass 1 callback: claim a block for an inode ---- */
 static u32 cur_blocks;                   /* blocks (bsize units) the current inode owns */
+static int walk_bad;                     /* a block of the current inode was refused: its map is not walked again */
 static int claim(u32 blk, int indirect, u32 ino)
 {
     (void)indirect;
     if (blk < first || blk >= nblocks) {
         problem("  inode %u: block %u is outside the filesystem", ino, blk);
         unfixable++;
+        walk_bad = 1;
         return 0;
     }
     if (tb(blockmap, blk)) {
         problem("  inode %u: block %u is also used elsewhere (duplicate or metadata)", ino, blk);
         unfixable++;
+        walk_bad = 1;
         return 0;
     }
     sb_(blockmap, blk);
@@ -261,12 +264,15 @@ static int take_inode(u32 ino)
     if (t == 0020000 || t == 0060000 || t == 0010000 || t == 0140000 || fast_symlink) return 0;   /* no data blocks */
     u8 copy[128];
     memcpy(copy, in, 128);
+    walk_bad = 0;
     walk_inode(copy, ino, claim);
     icache_blk = 0xFFFFFFFF;
     in = inode_ptr(ino, 0);
     if (!in) return -1;
     u32 want = cur_blocks * spb;
-    if (t == 0100000 && !L32(in + 108)) {   /* a write cut after its blocks, before the size: as e2fsck, the
+    /* (audit 2026-12-24 FS-03: only a map whose every block was claimed once is walked for its end - one that names a
+     * block a thousand times would be read a million times) */
+    if (t == 0100000 && !L32(in + 108) && !walk_bad) {   /* a write cut after its blocks, before the size: as e2fsck, the
                                                          * size reaches the last block (the F5 order leaves no other) */
         u32 end = file_end(copy), size = L32(in + 4);
         if (end && size < (end - 1) * bsize) {
@@ -293,8 +299,8 @@ static int check_resize(u8 *in)
     static u8 dind[4096], rb[4096];
     u32 per = bsize / 4, d = L32(in + 40 + 13 * 4), bad = 0;
     for (int i = 0; i < 15; i++) if (i != 13 && L32(in + 40 + i * 4)) bad = 1;
-    if (!rsv_gdt) { if (d) bad = 1; }
-    else if (!d) bad = 1;
+    if (!d) { if (rsv_gdt) bad = 1; }    /* (a small volume has the block and no reserved blocks: mke2fs -b 4096 on
+                                          * 12 MB. fsck.ext2 called that damage and repaired nothing on such a volume) */
     else {
         walk_cb = claim; walk_ino = 7;
         if (!claim(d, 1, 7)) return 0;
@@ -346,6 +352,14 @@ static int run(void)
             dprintf(1, "fsck.ext2: group %u has its tables outside the group: cannot repair\n", g);
             return 8;
         }
+        /* (found by tools/ext2-fuzz.py, 2026-12-24) nor one table on another, or on the superblock and group table
+         * copy: pass 5 would write a bitmap over the inode table it had just read */
+        int clash = tb(blockmap, bb) || bb == ib || tb(blockmap, ib);
+        for (u32 k = 0; k < itb && !clash; k++) clash = tb(blockmap, it + k) || it + k == bb || it + k == ib;
+        if (clash) {
+            dprintf(1, "fsck.ext2: group %u has tables that lie on each other: cannot repair\n", g);
+            return 8;
+        }
         sb_(blockmap, bb); sb_(blockmap, ib);
         for (u32 k = 0; k < itb; k++) sb_(blockmap, it + k);
     }
@@ -366,6 +380,11 @@ static int run(void)
                 sb_(usedi, ino);
                 if (ino == 7 && (compat & COMPAT_RESIZE) && live) {
                     if (check_resize(in)) return 8;
+                } else if (ino == 7 && !(compat & COMPAT_RESIZE) && (L32(in + 40 + 13 * 4) || L16(sb + 206))) {
+                    /* (found by tools/ext2-fuzz.py) the feature bit gone, the reserved blocks still there: they are
+                     * not free, and whether the bit or the inode is wrong is not fsck.ext2's to guess */
+                    problem("  the resize inode holds blocks but the superblock says there is none (e2fsck decides)");
+                    unfixable++;
                 } else if (live && ino == 1) {
                     u8 copy[128];                                /* the bad-blocks inode: its blocks are in use */
                     memcpy(copy, in, 128);
@@ -383,6 +402,10 @@ static int run(void)
     /* ---- pass 2: directories ---- */
     dprintf(1, "Pass 2: Checking directory structure\n");
     static u8 db[4096];
+    /* FS-03: all directories together have at most as many blocks as the volume. A damaged size (4 GB of holes) or a
+     * map that names one block again and again ends that directory's scan (it cannot be repaired anyway) instead of
+     * keeping a machine at its start for hours */
+    u32 budget = nblocks;
     for (u32 d = 0; d < ndirs; d++) {
         u32 dino = dirlist[d];
         u8 *in = inode_ptr(dino, 0);
@@ -393,8 +416,10 @@ static int run(void)
         int unindex = 0;
         for (u32 off = 0; off + bsize <= size; off += bsize) {
             u32 bi = off / bsize, blk = dir_bmap(copy, bi);
-            if (!blk) { problem("  directory %u has a hole at block %u", dino, bi); unfixable++; continue; }
-            if (blk == 0xFFFFFFFF || blk >= nblocks) { problem("  directory %u: block %u unreadable", dino, bi); unfixable++; continue; }
+            if (!budget) { problem("  directory %u: more directory blocks than the volume has blocks", dino); unfixable++; break; }
+            budget--;
+            if (!blk) { problem("  directory %u has a hole at block %u", dino, bi); unfixable++; break; }
+            if (blk == 0xFFFFFFFF || blk >= nblocks) { problem("  directory %u: block %u unreadable", dino, bi); unfixable++; break; }
             if (rblk(blk, db)) { dprintf(1, "fsck.ext2: read error in directory %u\n", dino); return 8; }
             int dirty = 0;
             u32 o = 0;
@@ -446,6 +471,7 @@ static int run(void)
     dprintf(1, "Pass 3: Checking directory connectivity\n");
     sb_(reach, 2);
     parent[2] = 2;
+    budget = nblocks;
     for (int again = 1; again;) {
         again = 0;
         for (u32 d = 0; d < ndirs; d++) {
@@ -456,12 +482,13 @@ static int run(void)
             if (!in) return 8;
             u8 copy[128];
             memcpy(copy, in, 128);
-            for (u32 off = 0; off + bsize <= L32(copy + 4); off += bsize) {
+            for (u32 off = 0; off + bsize <= L32(copy + 4) && budget; off += bsize) {
                 u32 blk = dir_bmap(copy, off / bsize);
-                if (!blk || blk >= nblocks || rblk(blk, db)) continue;
+                budget--;
+                if (!blk || blk >= nblocks || rblk(blk, db)) break;     /* (pass 2 said it, and stopped there too) */
                 for (u32 o = 0; o + 8 <= bsize;) {
                     u32 eino = L32(db + o), rl = L16(db + o + 4), nl = db[o + 6];
-                    if (rl < 8 || o + rl > bsize) break;
+                    if (rl < 8 || (rl & 3) || o + rl > bsize || nl + 8 > rl) break;    /* (as pass 2: the name inside) */
                     int dots = (nl == 1 && db[o + 8] == '.') || (nl == 2 && db[o + 8] == '.' && db[o + 9] == '.');
                     if (eino && !dots && eino <= ninodes && tb(usedi, eino) && tb(isdir, eino) && !tb(reach, eino)) {
                         sb_(reach, eino); parent[eino] = dino; again = 1;
@@ -480,10 +507,11 @@ static int run(void)
             if (fix) {
                 u8 *in = inode_ptr(dino, 0);
                 u32 blk = in ? L32(in + 40) : 0;
-                if (blk && !rblk(blk, db) && L32(db + 12) == dotdot[dino]) {
-                    /* '..' is the second entry of the first block */
+                if (blk && !rblk(blk, db)) {
+                    /* '..' is the second entry of the first block: only that entry is ever rewritten */
                     u32 o2 = L16(db + 4);
-                    if (o2 + 12 <= bsize && L16(db + o2 + 4) >= 8 && db[o2 + 6] == 2) {
+                    if (o2 >= 12 && !(o2 & 3) && o2 + 12 <= bsize && L16(db + o2 + 4) >= 12 && db[o2 + 6] == 2 &&
+                        db[o2 + 8] == '.' && db[o2 + 9] == '.' && L32(db + o2) == dotdot[dino]) {
                         if (dotdot[dino] <= ninodes && links[dotdot[dino]] > 0) links[dotdot[dino]]--;
                         u8 *pin = inode_ptr(parent[dino], 0);     /* the new parent's count up first, the old */
                         if (pin) { S16(pin + 26, L16(pin + 26) + 1); put_inode_dirty(); }   /* one's down in pass 4 */
@@ -673,7 +701,22 @@ int main(int argc, char **argv)
         isize < 128 || isize > bsize || (isize & (isize - 1)) || first_ino < 11 || first_ino > ninodes) {
         dprintf(1, "fsck.ext2: bad superblock\n"); return 8;
     }
+    /* Audit 2026-12-24 FS-03: the counts are only numbers in a block of a disk that may be damaged, or made to harm.
+     * A volume larger than its device (or than 2^32 sectors) is refused; so is one whose tables fsck.ext2 could not
+     * even count in 32 bits (0xFFFFFFFF inodes made every array below 0 or 1 bytes long, and pass 1 wrote past them) */
+    struct diskinfo di;
+    m.type = DISK_INFOSZ; m.a[0] = (u32)h; m.a[1] = (u32)&di; m.a[2] = sizeof di;
+    u32 spb = bsize / 512, devsec = sys_call(port, &m) ? 0 : di.sectors;
+    if (nblocks > 0xFFFFFFFFu / spb || (devsec && nblocks > devsec / spb)) {
+        dprintf(1, "fsck.ext2: bad superblock: it says %u blocks of %u bytes, more than %s holds\n", nblocks, bsize, dev);
+        return 8;
+    }
+    ext2_dev_sectors = devsec;                       /* (the library's mount, for /lost+found) */
     ngroups = (nblocks - first + bpg - 1) / bpg;
+    if (ngroups > 0x03FFFFFFu || ninodes > 0x0FFFFFFFu) {
+        dprintf(1, "fsck.ext2: bad superblock (%u groups, %u inodes: more than fsck.ext2 can check)\n", ngroups, ninodes);
+        return 8;
+    }
     if (ninodes / ipg != ngroups || ninodes % ipg) { dprintf(1, "fsck.ext2: superblock inconsistent (groups x inodes-per-group != inodes)\n"); return 8; }
     gdt_blocks = (ngroups * 32 + bsize - 1) / bsize;
     gdt_start = first + 1;

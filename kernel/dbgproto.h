@@ -35,7 +35,9 @@
 struct udbgregs { unsigned int size, d[8], a[8], pc, sr; };                 /* a[7]: the user stack pointer */
 struct udbgmem  { unsigned int addr, len, buf; };                           /* len 1 .. DBG_MEMMAX */
 struct udbgstop { unsigned int size, why, info, pc, addr, status; };
-struct udbginfo { unsigned int size, base, span, code, csize, a5, shared; }; /* shared: other processes running its code */
+struct udbginfo { unsigned int size, base, span, code, csize, a5, shared; /* shared: other processes running its code */
+                  unsigned int xcode, xsize; };     /* D129: a split program's own code block (0, 0: none): the image's
+                                                     * first xsize bytes are there, the rest at base */
 #define UDBGREGS_FIRST 76
 #define UDBGSTOP_FIRST 24
 #define UDBGINFO_FIRST 28

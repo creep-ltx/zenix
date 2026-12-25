@@ -18,7 +18,11 @@ upstream/  TinyCC's mob branch, pinned and never changed: repo.or.cz/tinycc.git,
            turns include/tccdefs.h into C strings), include/ (tcc's own headers), tests/tests2/ (the test suite
            tools/tcc-host-test.sh and tools/tcc-test.sh run), COPYING (LGPL 2.1: the notice that travels with the
            program, /usr/share/licenses/tcc), RELICENSING and VERSION. Left out: the other CPUs' back ends and
-           assemblers, Windows and macOS output, the runtime library lib/, the documentation (it lives in docs/).
+           assemblers, Windows and macOS output, the runtime library lib/, the documentation (it lives in docs/),
+           and include/stdatomic.h (audit 2026-12-24 SYS-15: derived from clang's, Apache-2.0 with the LLVM
+           exception, the one file here that is not LGPL, and its text was not shipped; of no use on Zenix, where
+           C11 atomics are not done (the __atomic_* helpers are in lib/, which is left out) and the four atomic
+           tests are skipped by tools/tcc-test.sh. Do not take it back in at an update).
 
 zenix/     Zenix's part, LGPL-2.1-or-later like tcc (so it can be offered upstream), except config.h (GPL-2.0-only):
   m68k-gen.c      the 68k code generator (tccgen's back end interface): gcc's m68k-elf calling rules, 68020 code,

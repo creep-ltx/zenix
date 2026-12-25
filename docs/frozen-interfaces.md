@@ -254,7 +254,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   others -EINVAL; 2 (D121, 2026-12-21) the battery clock's boot time corrected from local time (once a boot, while the
   bits are `CLOCK_RTC` alone; keeps it, adds `CLOCK_LOCAL` 4; else -EALREADY). `SYS_rtc` 105 (D121) with `struct
   urtc` (16 bytes: `n[13]` the digits in kernel/rtcdigits.h's order, `h24`, `pm`, `kind` `RTCK_MSM6242` 1 /
-  `RTCK_RP5C01` 2), ops `RTC_READ` 0 and `RTC_WRITE` 1. `/etc/clock` (D121: `time-zone`, `daylight-saving
+  `RTCK_RP5C01` 2), ops `RTC_READ` 0 and `RTC_WRITE` 1. `/lib/zones` (D128: lines `RULE<tab>NAME<tab>NAME...`, a line
+  starting with `-` read but not offered, `#` comments) and the lookup's order `TZ`, `~/.config/zenith/settings`,
+  `/etc/zenith`, `/etc/clock`; `struct zc_rule` and `struct ztz_found` (user/ztz.h, passed to libzt.1's exports). `/etc/clock` (D121: `time-zone`, `daylight-saving
   auto|on|off`, `battery-clock local|utc`). `/var/lib/clock` (`zenix-clock 1 SECONDS`) and `/etc/sntp` (D21 8.3;
   D121 added the words `sync on|off`, `every HOURS` 0-168, `write-battery-clock yes|no`); the anchors file
   `/etc/ssl/anchors` (`ZTA1`, D21 8.1) and the folder `/etc/ssl/local/` for PEM roots.
@@ -980,6 +982,35 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   keys and settings files `~/.config/zenith-calc|zenith-monitor|zenith-shot|zenith-software|zenith-mdview|zenith-help/`
   (`keys`, `settings`), and the session's default screenshot keys (`<A-Help> run zenith-shot -s`, `<S-A-Help> run
   zenith-shot -r`, ordinary lines of the desktop keys format, added only when no line runs zenith-shot).
+- **D129 (a program in several blocks, branch fixkern, 2026-12-24; docs/d129-process-memory.md 3 and 7):** additions
+  only. A ZEXE or ZEXL file may end, directly after its relocation table (ZEXL: after its imports), with the 16-byte
+  split record: `ZSPL` (0x5A53504C), `text_size` (even, from the header's size to `image_size`: the image's first
+  `text_size` bytes are code and constants), `nrel_code` (the table's first `nrel_code` entries point into that part,
+  the others into the data part), 0 (another value refuses the program, as an impossible `text_size` or `nrel_code`
+  does). The header, the image and the table's entries mean what they did; only the table's order is free (it always
+  was: no loader depended on it), so a loader that does not know the record loads the file in one block. Where the
+  loader puts the parts is not frozen (today: a program of 64 KB or more gets its code and its stack as blocks of
+  their own); the start contract is unchanged (entry at the image's first byte, the stack at entry, `a5`), and a
+  program may not assume that its stack, its data and its code are neighbours. `SYS_memalloc` with a size of 0 and
+  the second argument `MEMA_NREG` (0x100) answers how many regions a process may hold (1,024; 0 from every kernel
+  before, where the limit is 16); the limit may only grow. `struct udbginfo` grows by `xcode`, `xsize` at its end
+  (36 bytes; 0, 0 for a program in one block): a split program's own code block. The kernel log's line
+  `[kernel] pid N split: code ADDR SIZE` before a crash's register line (zdb -c reads it).
+- **A console's hang-up (audit 2026-12-24 CON-01, branch fixkern):** `SYS_ttyctl`'s op `TTYC_HANGUP` 6 (root: -EPERM;
+  a console's descriptor, arg 0: -EINVAL otherwise; -ENOMEM): SIGHUP then SIGCONT to the processes whose controlling
+  tty the console is; they and their descriptors of it are on no terminal afterwards (reads give 0, writes -EIO,
+  `/dev/tty` the same, the console's own node -EACCES to a user), the console is as new. A change of behaviour that
+  is accepted once: a program left running on a console after its session's end used to keep it. The highest tty
+  number (`NTTYS` - 1) is that "gone" terminal: `PEER_CTTY` may answer it.
+- **The limits (audit 2026-12-24 K-04, K-05, branch fixkern; docs/d129-process-memory.md 10):** system call 106
+  `limit(which, value)`: `LIM_RESERVE` 0 (the KB of memory only root's processes and the kernel may take; 0-65536),
+  `LIM_UPROCS` 1 (the processes one user who is not root may have at a time; 1 to the number of process slots); the
+  value `LIM_ASK` (0xFFFFFFFF) only asks; the answer is the value now; setting is root's (-EPERM), an impossible
+  value or `which` -EINVAL; new `which` numbers may be added. `/etc/limits`: lines `reserve KB` and `processes N`
+  (`#` comments; read by init at every start, no file: the kernel's defaults). What a refused user sees is what a
+  full machine always answered: 0 from `SYS_memalloc`, -ENOMEM, -EAGAIN (a spawn), -ENFILE, -EAGAIN (a pty), the
+  port call's "no free port". The defaults and the tables' kept slots (4 processes, 8 open files, 2 ports, 1
+  pseudo-terminal) are not frozen.
 - **D74 (the Zenith developer environment, branch d74-dev, 2026-12-15; docs/d74-zenith-dev.md 3.5 and 7):** the developer kit ships, so what D72 kept "not frozen yet" is frozen now: `/lib/libzt.1`'s export list (display/zt/libzt.exports: a line is a slot for ever, append only, a removed function keeps its slot pointing at a stub that says so), the meaning of every exported function, the layouts of the exported data and of the structs a program reaches into (`zt_w`, `zt_win`, `zt_theme`, `zt_prefs`, `zt_dmg`, `zt_col`, `dpyfont`, `dpycaps`, `dpyev`: they grow only at their end and only where the kit allocates them; `zt_theme` and `zt_prefs` keep their size), the version marks `__zl_abi_N`, the widget kinds, font roles and flags of zt.h; a break takes `/lib/libzt.2`. Also frozen: the `PROG.dbg` format (`ZDBG 1`; new line kinds may be added, readers skip kinds they do not know), the paths `/usr/include/zenith/` (the source tree's layout below it), `/usr/lib/zenith/crt0-zl.o` and `libzt.imp.ld` (lines `NAME = 0xE0000000 + slot << 16;`), tcc's `-zenith`, zdb's `-O`, the Lua module `zt`'s names (grow only), the template's Makefile targets (`all`, `run`, `debug`, `install`, `clean`).
 - **D72 (the kit as a shared library, branch d72-kit, 2026-12-15; docs/d72-zenith-kit.md 2.3-2.5):** the program
   file `ZEXL` (magic 0x5A45584C: ZEXE's first seven words - its image and relocations - then `+28 nimp` and `+32
@@ -1185,6 +1216,29 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **`SYS_umount` and `FS_QUIT` (audit 2026-12-24 FS-04, branch fixfs):** `FS_QUIT`'s answer, which the kernel dropped, now means "0: my last save is on the disk; below 0: it is not"; `SYS_umount` then answers -EIO *after* it has unmounted. An older `umount` prints the error's text and ends with status 1 (the mount is gone either way); an older server answers 0 as before. Nothing else changed.
+- **D131 (the serial port, branch d131-serial, 2026-12-25):** `SYS_ttymirror` 37 grew: 2 stops the typing of received bytes
+  on the console (and the 0x1D hook), 3 starts it again; 0 and 1 stay the copy's; root only, -EACCES. `/etc/console`'s
+  line `serial-input on|off` (init; no line: on). S:BootMenu.conf's line `serial yes|no` (bootmenu; no line: yes) and
+  the menu's typed lines `boot N`, `stop`, `menu` at 115200 8N1 (scripts on another computer send them). Not frozen: the
+  menu's texts, `USER_PTYS`.
+  `ZENIX_ABI` is 8 (`sys_serialin` in user/usys.h).
+- **Audit 2026-12-24 SYS-09 (the copied helpers, branch fixsys-dup):** libzt's export `zcrc32` (appended to
+  display/zt/libzt.exports; libz's CRC-32, user/zcrc.c: `unsigned zcrc32(unsigned crc, const void *p, unsigned n)`,
+  start with 0, the result fed back in to go on). No layout changed, so no new `__zl_abi_N`: a program that calls it
+  is refused by an older library through its slot count (kernel/proc.c). libz's `zcrc32s`, `zb64enc`, `zb64dec`,
+  `zb64val` and `zu8cp` (user/zenc.c) and user/usys.h's `sys_concard`, `sys_conkeymap`, `sys_machine` are source
+  interfaces only (linked into each program, or inline): no program binds to them. `ZENIX_ABI` is 10 (the three in
+  user/usys.h).
+- **D21 amendment 1 (the key list, audit SYS-03, branch fixsys-key, 2026-12-24):** the key list file (1-16 records of
+  220 bytes: `ZKL1`, format 1, the number of keys 1-4, two zero bytes, the record's number from 1 big-endian, four 32-byte
+  key slots with the unused ones zero, then a `.sig` of D21 6.2 with the label `Zenix key list v1` over SHA-256 of the
+  first 140 bytes, made by the first key of the list before it) and its rules (only the first key hands over; a record
+  replaces the whole list; records the built-in first key did not sign are passed over until the first that applies;
+  a file that does not verify means the built-in keys); its places `CHANNEL/keys` in a repository, `/var/lib/zpkg/keys`
+  and `Zenix/zenix-keys` on the boot partition (written by zpkg before an update's `.sig`); `zpkgindex`'s header line
+  `keys N` (an older zpkg ignores it: growth); zpkg's option `--keys FILE`; the order of the built-in keys (the first
+  one hands over: the lowest-numbered `tools/keys/zenix-release-*.pub`).
 - **D127 6.2 (Zenith Budget, branch office-budget, 2026-12-24; docs/d127-office.md 18):** Budget's document, `IFF FORM ZBGT`
   (display/office/bgt.c), version 1: the chunks `HEAD`, `ACCT`, `CATS`, `BUDG`, `TXNS`, `RECU`, `RULE`, `BANK`, `GOAL` with their
   fields' order (d127-office.md 18.3); unknown chunks are passed over, a later version adds chunks and never changes these. In it:

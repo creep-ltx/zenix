@@ -35,6 +35,8 @@ static int tabw = 4, spaces, wrap, numbers = 1, curline = 1;
 static int U, lh, fh, gut, tx0, ty0, tw, th, nrow, tbh, sth, bbh, oph, sbw;
 static int blink_on = 1, msg_t;
 static u32 blink_t, key_t;
+#define BLINK_FOR 1000                  /* ticks the cursor blinks after the last key or click; then it is on, still */
+static u32 act_t;                       /* the last key or click */
 static char msg[160];
 /* the bars: 0 none, 1 find, 2 find and replace, 3 go to line; the field with the keys (1 find, 2 replace, 3 line) */
 static int bar, bfield;
@@ -1665,6 +1667,7 @@ static void start_job(char **av, const char *dir, int run)
     char l[300];
     int n = snprintf(l, sizeof l, "%s:", dir);
     for (int i = 0; av[i] && n < (int)sizeof l - 2; i++) n += snprintf(l + n, sizeof l - (u32)n, " %s", av[i]);
+    if (n > (int)sizeof l - 1) n = (int)sizeof l - 1;   /* (snprintf's sum is what it would have written) */
     out_add(l, n);
     outon = 1;
     dirty = 1;
@@ -2092,8 +2095,11 @@ static void menus(void)
     if (win < 0) return;
     char m[2400];
     int n = snprintf(m, sizeof m, "File\tNew\x05" "Ctrl-N\tOpen...\x05" "Ctrl-O\tRecent");
+    /* (ten paths of 255 bytes are more than m holds, and snprintf's sum then passes its end: the rest of the menu
+     * was written behind the buffer. A path is left out when it and the 460 bytes after the list do not fit) */
     for (int i = 0; i < nrecent && i < 10; i++)
-        n += snprintf(m + n, sizeof m - (u32)n, "\x06%s", recent[i]);
+        if (n + (int)strlen(recent[i]) + 1 < (int)sizeof m - 500)
+            n += snprintf(m + n, sizeof m - (u32)n, "\x06%s", recent[i]);
     if (!nrecent) n += snprintf(m + n, sizeof m - (u32)n, "\x06\x01(none)");
     n += snprintf(m + n, sizeof m - (u32)n, "\t\x04-\tSave\x05" "Ctrl-S\tSave as...\tClose\x05" "Ctrl-W\t\x04-\tQuit\x05"
                   "Ctrl-Q\nEdit\tUndo\x05" "Ctrl-Z\tRedo\x05" "Ctrl-Y\t\x04-\tCut\x05" "Ctrl-X\tCopy\x05" "Ctrl-C\tPaste\x05"
@@ -2315,6 +2321,8 @@ static void drop_event(const struct dpyev *e)
 
 static int event(struct dpyev *e)
 {
+    if (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_FOCUS || e->type == EV_MENU)
+        act_t = sys_ticks();            /* (the cursor blinks again) */
     if (e->win != (unsigned)win || win < 0)
         return 0;
     switch (e->type) {
@@ -2395,19 +2403,31 @@ int main(int argc, char **argv)
     if (verbose && dpy_info(win, &in) == 0)
         dprintf(1, "zenith-edit: window %d at %d,%d inside %dx%d, %d rows, %d files, shown in %u ms\n", win, in.ix, in.iy,
                 W, H, nrow, ndoc, (sys_hrtime() - t0) / 709u);
-    blink_t = sys_ticks();
+    blink_t = act_t = sys_ticks();
     while (!quit) {
+        /* (audit 2026-12-24, desktop-16: the loop woke four times a second for ever, and each time went through the
+         * whole window's drawing: a fifth of a 14 MHz machine for a cursor.) It wakes when something is due: the
+         * cursor's next blink while it blinks (ten seconds after the last key or click, then it stays on), a
+         * message's end, a tool's hint; else it sleeps until an event. */
+        u32 was = sys_ticks();
+        int wait = -1;
+        if (was - act_t < BLINK_FOR) wait = 53 - (int)(was - blink_t);
+        if (msg[0] && bpid < 0 && (wait < 0 || wait > 100)) wait = 100;
+        if (thot >= 0 && !ov && (wait < 0 || wait > 10)) wait = 10;
+        if (wait >= 0 && wait < 1) wait = 1;
         if (bpid >= 0) {
             struct pollfd pf[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { bfd, POLLIN, 0 } };
             sys_evwait(pf, 2, 25);
             if (zt_step(0) < 0) break;
             job_poll();
-        } else if (zt_step(25) < 0)
+        } else if (zt_step(wait) < 0)
             break;
         u32 now = sys_ticks();
         if (now - key_t < 50) {         /* (typing: the cursor stays on) */
             if (!blink_on) blink_on = 1;
             blink_t = now;
+        } else if (now - act_t >= BLINK_FOR) {
+            blink_on = 1;               /* (left alone: on, and still) */
         } else if (now - blink_t >= 53) {
             blink_on = !blink_on;
             blink_t = now;

@@ -10,11 +10,18 @@
 
 /* TX: ring buffer with opportunistic draining - console output never
  * waits for the wire. Every drain pops only what Paula's transmit
- * buffer can take RIGHT NOW (no busy-wait), and drains are hooked
- * where they matter: each putc, the timer tick, and a hot idle loop
- * (kmain spins on the backlog instead of STOPping). The TBE interrupt
- * is deliberately not used: FS-UAE's direct serial mode never delivers
- * it (verified empirically - the request pends, level 1 never fires).
+ * buffer can take RIGHT NOW (no busy-wait). The ring is emptied by
+ * Paula's transmit interrupt (TBE, level 1: serial_tx_isr, one byte
+ * time after each byte sent), and by each putc and a hot idle loop
+ * (kmain spins on the backlog instead of STOPping) as before.
+ * Until the audit of 2026-12-24 (DRV-03) the interrupt was not used -
+ * FS-UAE's direct serial mode never delivers it (verified empirically:
+ * the request pends, level 1 never fires) - and nothing else drained
+ * the ring while a program kept the CPU: the comment here said the
+ * tick did, it never did. A CPU-bound program then all but stopped
+ * SLIP's sending and the serial console. In FS-UAE the idle loop and
+ * the putc drain still do all the work; on a real Amiga the interrupt
+ * does.
  *
  * Interrupts are masked only for O(1) work per call, never across a
  * character time, so Paula's 1-byte RX buffer cannot overrun because
@@ -46,21 +53,39 @@ int serial_tx_pending(void)
     return txtail != txhead;
 }
 
+static void tx_roomy(void);
+
+/* Paula's transmit buffer is empty (level 1, main.c irq1_c): the next bytes, and POLLOUT's wake when there is room
+ * again. With the ring empty the request stays cleared: no interrupt until a byte has been sent again. */
+void serial_tx_isr(void)
+{
+    INTREQ = INTF_TBE;
+    u16 s = irq_save();
+    tx_drain_locked();
+    tx_roomy();
+    irq_restore(s);
+}
+
 /* /dev/ttyS0's POLLOUT (DESIGN D19 5.3): writable when this much of the send ring is free. A poll that found less
  * leaves serdev_full; the drain that makes the room asks serial_work (kwork) to wake the waiters */
 #define SERDEV_ROOM 1024u
 static volatile u8 serdev_full, serdev_roomy;
 static u32 tx_room(void) { return (u32)((txtail - txhead - 1) & 4095); }
 
-void serial_tx_drain(void)
+static void tx_roomy(void)              /* (interrupts masked) */
 {
-    u16 s = irq_save();
-    tx_drain_locked();
     if (serdev_full && tx_room() >= SERDEV_ROOM) {
         serdev_full = 0;
         serdev_roomy = 1;
         kwork_pending = 1;
     }
+}
+
+void serial_tx_drain(void)
+{
+    u16 s = irq_save();
+    tx_drain_locked();
+    tx_roomy();
     irq_restore(s);
 }
 
@@ -135,7 +160,7 @@ void serial_putc(char c)
     put_or_drop((u8)c);
 }
 
-void serial_flush(void)
+KCOLD void serial_flush(void)
 {
     while (serial_tx_pending())
         serial_tx_drain();
@@ -217,12 +242,23 @@ static void serial_losses(void)
     rx_overrun_told = ov;
 }
 
+static u8 rx_deaf;                      /* D131: what arrives is not typed on the console (nor the test hook's) */
+
+/* SYS_ttymirror 2 and 3. Off also drops what the consoles' queues hold: with init's setting, what was sent to the port
+ * while the machine started never reaches the first login (or the shell /etc/autologin starts) */
+KCOLD void serial_input(int on)
+{
+    rx_deaf = !on;
+    if (!on)
+        tty_forget();
+}
+
 /* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
  * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
  * the process table (proc_dump, D111). */
 void serial_work(void)
 {
-    static int hot;
+    static u8 hot;
     int rxq_took = 0;
     if (serdev) {                       /* the bytes wait in the ring for serdev_read; wake its reader (and a writer
                                          * waiting for room, D19 5.3) */
@@ -239,6 +275,8 @@ void serial_work(void)
         u16 t = rxq_tail;
         u8 c = rxq[t];
         rxq_tail = (u16)((t + 1) & rxq_mask);
+        if (rx_deaf)
+            continue;
         if (hot) {
             hot = 0;
             if (c >= '0' && c <= '9')
@@ -282,7 +320,7 @@ void serial_work(void)
 }
 
 /* /dev/ttyS0 (DESIGN D12) */
-long serdev_open(void)
+KCOLD long serdev_open(void)
 {
     if (serdev)
         return -EBUSY;

@@ -6,17 +6,6 @@
  * Compresses (default) or decompresses with deflate (RFC 1951) in a gzip wrapper (RFC 1952). With no file it
  * works from standard input to standard output. A file is replaced by file.gz (or the reverse) unless -c writes to
  * standard output or -k keeps the original. */
-static u32 crc_table[256];
-static void crc_init(void)
-{
-    for (u32 n = 0; n < 256; n++) { u32 c = n; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; crc_table[n] = c; }
-}
-static u32 crc_update(u32 crc, const unsigned char *p, u32 n)
-{
-    crc = ~crc;
-    while (n--) crc = crc_table[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
-    return ~crc;
-}
 
 static int out_fd = 1;
 static unsigned char obuf[4096]; static u32 olen;
@@ -48,9 +37,10 @@ static int compress_fd(int in, int level, u32 mtime)
     tdefl_init(d, deflate_out, 0, (int)flags);
     unsigned char buf[4096]; u32 crc = 0, total = 0; int n;
     while ((n = sys_read(in, buf, sizeof buf)) > 0) {
-        crc = crc_update(crc, buf, (u32)n); total += (u32)n;
+        crc = zcrc32(crc, buf, (u32)n); total += (u32)n;
         if (tdefl_compress_buffer(d, buf, (size_t)n, TDEFL_NO_FLUSH) == TDEFL_STATUS_PUT_BUF_FAILED) return -1;
     }
+    if (n < 0) { dprintf(2, "gzip: %s\n", zstrerror(n) ? zstrerror(n) : "read error"); return -1; }    /* (the file must stay) */
     if (tdefl_compress_buffer(d, 0, 0, TDEFL_FINISH) == TDEFL_STATUS_PUT_BUF_FAILED) return -1;
     unsigned char tr[8] = { (unsigned char)crc, (unsigned char)(crc >> 8), (unsigned char)(crc >> 16), (unsigned char)(crc >> 24),
                             (unsigned char)total, (unsigned char)(total >> 8), (unsigned char)(total >> 16), (unsigned char)(total >> 24) };
@@ -80,7 +70,7 @@ static int decompress_buf(const unsigned char *in, u32 len)
             size_t in_n = len - pos, out_n = TINFL_LZ_DICT_SIZE - dofs;
             tinfl_status st = tinfl_decompress(dec, in + pos, &in_n, dict, dict + dofs, &out_n, 0);
             pos += (u32)in_n;
-            if (out_n) { if (out_put(dict + dofs, (u32)out_n) < 0) return -1; crc = crc_update(crc, dict + dofs, (u32)out_n); total += (u32)out_n; }
+            if (out_n) { if (out_put(dict + dofs, (u32)out_n) < 0) return -1; crc = zcrc32(crc, dict + dofs, (u32)out_n); total += (u32)out_n; }
             dofs = (dofs + out_n) & (TINFL_LZ_DICT_SIZE - 1);
             if (st == TINFL_STATUS_DONE) break;
             if (st < 0) { dprintf(2, "gzip: data error\n"); return -1; }
@@ -101,7 +91,6 @@ int main(int argc, char **argv)
     zopt(argc, argv, USAGE);
     const char *me = strrchr(argv[0], '/'); me = me ? me + 1 : argv[0];
     int decomp = !strcmp(me, "gunzip") || !strcmp(me, "zcat"), to_stdout = !strcmp(me, "zcat"), keep = 0, level = 6, i = 1, rc = 0;
-    crc_init();
     for (; zisopt(argc, argv, &i, USAGE); i++) {
         for (const char *p = argv[i] + 1; *p; p++) { if (*p == 'd') decomp = 1; else if (*p == 'c') to_stdout = 1; else if (*p == 'k') keep = 1; else if (*p >= '1' && *p <= '9') level = *p - '0'; else if (*p == 'f' || *p == 'v' || *p == 'q') ; else zbadch(*p, USAGE); }
     }

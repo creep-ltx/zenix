@@ -95,4 +95,25 @@ int zc_sig_verify(const unsigned char *sig, size_t n, const char *label, const u
 /* The message (label, NUL, digest) into msg (room for ZC_SIG_LABELMAX + 33); returns its length, or -1 */
 int zc_sig_message(unsigned char *msg, const char *label, const unsigned char digest[32]);
 
+/* ---- the key list (DESIGN D21 amendment 1, frozen once shipped; zc_keys.c): the signed hand-over between release
+   keys. 1-16 records of 220 bytes, each the whole new list (1-4 keys), signed by the first key of the list before. */
+#define ZC_KEYS_MAX 4                   /* keys in a list */
+#define ZC_KEYS_BODY 140                /* a record's signed bytes */
+#define ZC_KEYS_REC (ZC_KEYS_BODY + ZC_SIG_SIZE)
+#define ZC_KEYS_MAXREC 16               /* records in a file */
+#define ZC_KEYS_FILEMAX (ZC_KEYS_MAXREC * ZC_KEYS_REC)
+#define ZC_SIG_LABEL_KEYS "Zenix key list v1"
+#define ZC_KEYS_EFORMAT -1              /* not a key list: a size, a count, a record's number */
+#define ZC_KEYS_ESIG    -2              /* a record is not signed by the first key of the list before it */
+#define ZC_KEYS_EOLD    -3              /* zc_keys_take: it does not continue the stored file (a replay, another history) */
+/* keys (room for ZC_KEYS_MAX) and *nkeys: the built-in keys in, the list after the file's records out. Returns the
+   number of records applied (0: every record is older than the built-in keys), or < 0 with keys untouched: the
+   caller goes on with its built-in keys. */
+int zc_keys_walk(const unsigned char *p, size_t n, unsigned char (*keys)[32], int *nkeys);
+/* zpkg's rule for a file it is given: nw must verify from the built-in keys (keys, *nkeys: in and out as above), apply
+   at least one record and continue old (the stored file, on bytes, 0: none; one that does not verify counts as none):
+   0, or < 0 and nothing changed */
+int zc_keys_take(const unsigned char *old, size_t on, const unsigned char *nw, size_t nn, unsigned char (*keys)[32],
+                 int *nkeys);
+
 #endif

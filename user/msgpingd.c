@@ -15,7 +15,8 @@
  * FS_LINKED wrongly: FS_OPEN of anything but its root and /f -1025 (FSL_A1 for a one-path request: outside the table),
  * FS_READ and FS_READDIR -1024 (requests that never ask for it), anything else -1024 with the path left as it is (a
  * valid answer: the kernel goes on at that text, from /); its root opens as a directory, /f as a file; FS_ROOT 2,
- * FS_SYNC and FS_CLOSE 0, FS_QUIT ends it. -fsdir: an older filesystem server (DESIGN D49's fallback): its root lists
+ * FS_SYNC and FS_CLOSE 0, FS_QUIT ends it with -5 (its last save failed: FS-04); /g is a file whose FS_READ answers one
+ * byte more than was asked (FS-07). -fsdir: an older filesystem server (DESIGN D49's fallback): its root lists
  * ".", ".." and n00 .. n49 (inodes 10 .. 59, files) through FS_READDIR only, FS_READDIRS is -ENOSYS as every
  * request it does not know; FS_OPEN, FS_STAT, FS_LSTAT of the root or of a name, FS_FSTAT, FS_CLOSE, FS_SYNC, FS_QUIT.
  * -fswin (DESIGN D60 stage 2, tools/mmu-test.sh): a filesystem server whose files are WIN_SIZE bytes of the pattern
@@ -204,7 +205,8 @@ static void paula(int old)
 #define LC(x) 0xA0, (unsigned short)((x) >> 16), 0xA2, (unsigned short)(x), 0xA4
     unsigned short w1[] = { LC(k), 64, 0x96, 0x8001 }, w2[] = { LC(a), 64, 0xA6, 400, 0xA8, 0 },
                    w3[] = { LC(a + 8150), 64 }, w4[] = { LC(f), 64 }, w5[] = { 0x96, 0x8201 }, w6[] = { 0xA0, 0 },
-                   w7[] = { 0x96, 0x8001 }, w8[] = { 0x96, 0x0001 };
+                   w7[] = { 0x96, 0x8001 }, w8[] = { 0x96, 0x0001 },
+                   w9[] = { 0xA1, 0x0001 }, w10[] = { 0xA3, 0x2000 }, w11[] = { 0xA7, 0 };     /* odd offsets (DRV-01) */
 #define N(w) (int)(sizeof w / 4)
     int r1 = aud(c, N(w1), w1), r2 = aud(c, N(w2), w2), r3 = aud(c, N(w3), w3), r4 = aud(c, N(w4), w4),
         r5 = aud(c, N(w5), w5), r6 = aud(c, N(w6), w6), r7 = aud(c, N(w7), w7);
@@ -212,8 +214,10 @@ static void paula(int old)
     sys_memfree(chip);
     int off = !(aud(c, 0, 0) & 1), r8 = aud(c, N(w7), w7);     /* stopped by the free; on again: no pointer checked */
     aud(c, N(w8), w8);
+    int r9 = aud(c, N(w9), w9), r10 = aud(c, N(w10), w10), r11 = aud(c, N(w11), w11);
     dprintf(1, "msgpingd: paula kernel %d own %d past %d fast %d dmaen %d lch %d play %d on %d freed-off %d again %d\n",
             r1, r2, r3, r4, r5, r6, r7, on, off, r8);
+    dprintf(1, "msgpingd: paula odd %d %d %d\n", r9, r10, r11);
     *(volatile unsigned short *)0xDFF0A8 = 0;       /* the chips' page is not ours: this ends us */
     dprintf(1, "msgpingd: paula: wrote Paula myself\n");
 }
@@ -353,14 +357,17 @@ int main(int argc, char **argv)
         if (fs) {
             if (m->type == FS_SYNC && fs != 3) for (;;) sys_sleep(100);
             if (fs == 4 && m->type != FS_ROOT && m->type != FS_CLOSE && m->type != FS_QUIT) for (;;) sys_sleep(100);
-            if (m->type == FS_QUIT) { sys_reply(m, 0); return 0; }
+            if (m->type == FS_QUIT) { sys_reply(m, fs == 3 ? -5 : 0); return 0; }   /* (-fslinked: "my last save failed") */
             int root = fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/");
-            if (root || (fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/f"))) {
+            int g = fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/g");
+            if (root || g || (fs == 3 && m->type == FS_OPEN && !strcmp((const char *)m->a[0], "/f"))) {
                 u32 *st = (u32 *)m->a[3];               /* struct ustat: ino, mode, size, mtime, uid, gid, links */
                 memset(st, 0, 28);
-                st[0] = root ? 2 : 3; st[1] = root ? 040755 : 0100644; st[2] = root ? 0 : 10; st[6] = 1;
+                st[0] = root ? 2 : g ? 4 : 3; st[1] = root ? 040755 : 0100644; st[2] = root ? 0 : 10; st[6] = 1;
                 r = (int)st[0];
-            } else if (fs == 3)
+            } else if (fs == 3 && m->type == FS_READ && m->a[0] == 4)
+                r = (int)m->a[3] + 1;                   /* /g: one byte more than was asked (audit 2026-12-24 FS-07) */
+            else if (fs == 3)
                 r = m->type == FS_ROOT ? 2 : m->type == FS_SYNC || m->type == FS_CLOSE ? 0 : m->type == FS_OPEN ? -1025 : -1024;
             else
                 r = m->type == FS_ROOT && (fs == 1 || fs == 4) ? 2 : -38;

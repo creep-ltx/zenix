@@ -1,8 +1,154 @@
 # Zenix design decisions
 
-The numbered decisions, D1-D60. Each heading names the decision's design note and when it was approved; what is
-built and verified is in features.md (one fact in one place), the headings' build notes are of their day. Checked
-against the decisions: 2026-11-23 (audit 2026-11-23 OS-41).
+The numbered decisions. The index below names every number ever given, D1-D127, in one line, with the file that
+describes it; the sections after it hold D1-D65, D68, D70 and some later ones in a paragraph each (each heading names
+the decision's design note and when it was approved; the headings' build notes are of their day). What is built and
+verified is in features.md (one fact in one place). When the partner approved what, in the order it came:
+[decisions.md](decisions.md).
+
+## Index of every decision
+
+One row a number. A new decision takes the next free number and gets its row here in the same commit:
+`tools/docs-check.sh` fails when a number cited anywhere in the documents, the Makefile, `tools/` or the sources has
+no row, and when a `docs/dNN-*.md` file is not named in its row. From D89 on, the helpers' work rounds were numbered
+in the same series as the decisions; those rows say "Task number" and name where the work is described (they decide
+nothing of their own). Four numbers were given to something that other files rely on and never got a note: D96, D107,
+D113 and D123; their rows say what they are. Index made 2026-12-24 (audit 2026-12-24 SYS-08) from the notes, the
+commit messages and the branch names.
+
+| Number | What it is | Described in |
+|---|---|---|
+| D1 | Messages at the core | this file, "Decisions" |
+| D2 | Programs run in user mode | this file, "Decisions" |
+| D3 | Relocated at load, no MMU | this file, "Decisions" |
+| D4 | Graphics: planar is native | this file, "Decisions" |
+| D5 | Filesystem: ext2 | this file, "Decisions" |
+| D6 | Scheduler: preemptive, priority-based, round-robin within a priority | this file, "Decisions" |
+| D7 | Boot and test: FS-UAE for every test, the real A1200 for hardware bring-up | this file, "Decisions" |
+| D8 | Multi-user | this file |
+| D9 | Licence: GPL-2.0-only | this file |
+| D10 | Priorities | this file |
+| D11 | Service manager | this file, [d11-service-manager.md](d11-service-manager.md) |
+| D12 | The serial port as a device, and `cu` | this file |
+| D13 | Shared libraries and shared program code | this file, [d13-shared-code.md](d13-shared-code.md) |
+| D14 | The colour console | this file, [d14-colour-console.md](d14-colour-console.md) |
+| D15 | Zenix updates itself | this file, [d15-self-updates.md](d15-self-updates.md) |
+| D16 | Events and signals | this file, [d16-events-and-signals.md](d16-events-and-signals.md) |
+| D17 | The ext2 clean mark and the check at boot | this file, [d17-ext2-clean-mark.md](d17-ext2-clean-mark.md) |
+| D18 | The 2 MB diet | this file |
+| D19 | The network | this file, [d19-network.md](d19-network.md) |
+| D20 | telnet, the BBS terminal and pseudo-terminals | this file, [d20-telnet.md](d20-telnet.md) |
+| D21 | The crypto library, `ssh` and HTTPS | this file, [d21-crypto-ssh-https.md](d21-crypto-ssh-https.md) |
+| D22 | `zpkg`, the package manager | this file, [d22-zpkg.md](d22-zpkg.md) |
+| D23 | The NFS client | this file, [d23-nfs.md](d23-nfs.md) |
+| D24 | The remote control, `wasabid` | this file, [d24-remote.md](d24-remote.md) |
+| D25 | The demo floppy | this file, [d25-demo-floppy.md](d25-demo-floppy.md) |
+| D26 | Symbolic links across mounts | this file, [d26-links-across-mounts.md](d26-links-across-mounts.md) |
+| D27 | The C library, and D13 stage 2 decided | [d27-c-library.md](d27-c-library.md) |
+| D28 | UTF-8 in the console, and the console's fonts | this file, [d28-console-text.md](d28-console-text.md) |
+| D29 | ZINE, AmigaOS programs on Zenix | [d29-zine.md](d29-zine.md) |
+| D30 | FAT | this file, [d30-fat.md](d30-fat.md) |
+| D31 | OFS and FFS | this file, [d31-ffs.md](d31-ffs.md) |
+| D32 | PFS3 | this file, [d32-pfs3.md](d32-pfs3.md) |
+| D33 | LhA and LZX unpacking | [d33-archives.md](d33-archives.md) |
+| D34 | ZenixFS as the root on a real machine | this file, [d34-zenixfs-root.md](d34-zenixfs-root.md) |
+| D35 | The installer | this file, [d35-installer.md](d35-installer.md) |
+| D36 | An NE2000 PC Card in the A1200's slot | this file, [d36-pcmcia-ne2000.md](d36-pcmcia-ne2000.md) |
+| D37 | The data cache on 68040 and 68060 without an MMU | this file, [d37-data-cache.md](d37-data-cache.md) |
+| D38 | The desktop | this file, [d38-desktop.md](d38-desktop.md) |
+| D39 | Ethernet through a plipbox on the parallel port | this file, [d39-plipbox.md](d39-plipbox.md) |
+| D40 | Sound: the Paula server, `play`, `modplay` | this file, [d40-sound.md](d40-sound.md) |
+| D41 | Optional memory protection on CPUs with an MMU | this file, [d41-memory-protection.md](d41-memory-protection.md) |
+| D42 | The faster IDE | this file, [d42-faster-ide.md](d42-faster-ide.md) |
+| D43 | RTG: the desktop on a graphics card's screen | this file, [d43-rtg.md](d43-rtg.md) |
+| D44 | CD-ROMs: an ATAPI CD drive on the IDE port, ISO 9660 discs | this file, [d44-cd.md](d44-cd.md) |
+| D45 | The boot's memory given back | this file, [d45-boot-memory.md](d45-boot-memory.md) |
+| D46 | USB | this file, [d46-usb.md](d46-usb.md) |
+| D47 | exFAT, read-only | this file, [d47-exfat.md](d47-exfat.md) |
+| D48 | The file view, `files` | this file, [d48-fileview.md](d48-fileview.md) |
+| D49 | Directories in batches, and the device in `stat` | this file, [d49-readdir.md](d49-readdir.md) |
+| D50 | The picture viewer, `show` | this file, [d50-viewers.md](d50-viewers.md) |
+| D51 | TrueType fonts, drawn once a size into Amiga bitmap fonts | this file, [d51-truetype.md](d51-truetype.md) |
+| D52 | Zenix builds itself, and fun: the plan for roadmap block 7 | this file, [d52-self-hosting.md](d52-self-hosting.md) |
+| D53 | Scripts started by their `#!` line | this file, [d53-shebang.md](d53-shebang.md) |
+| D54 | The live debugger, `zdb` | this file, [d54-debugger.md](d54-debugger.md) |
+| D55 | Screens of their own (`DPY_SCREEN`), and the Zenix intro | this file, [d55-screens.md](d55-screens.md) |
+| D56 | The tracker music player: `modplay` grown | this file, [d56-tracker-player.md](d56-tracker-player.md) |
+| D57 | ZINE's guest mode: AmigaOS window programs on the Zenix desktop | this file, [d57-zine-guest.md](d57-zine-guest.md) |
+| D58 | The IRC client `irc` | this file, [d58-irc.md](d58-irc.md) |
+| D59 | The e-mail client `mail` | this file, [d59-mail.md](d59-mail.md) |
+| D60 | Full memory protection on CPUs with an MMU | this file, [d60-full-protection.md](d60-full-protection.md) |
+| D61 | The desktop's mouse: precise slow moves, the screen's own pixels, and `mouseprefs` | this file, [d61-mouse.md](d61-mouse.md) |
+| D62 | The screen's settings: `screenprefs`, one engine with three faces | this file, [d62-screen-modes.md](d62-screen-modes.md) |
+| D63 | The PiStorm's own graphics: screen modes on the Pi's HDMI | this file, [d63-pistorm-gfx.md](d63-pistorm-gfx.md) |
+| D64 | Colour across the system | this file, [d64-colour.md](d64-colour.md) |
+| D65 | Native RTG: the text consoles and the desktop on a graphics card, with Zenix's own drivers | this file, [d65-native-rtg.md](d65-native-rtg.md) |
+| D66 | UI scaling - the desktop and the consoles made bigger on a graphics card's big screen | [d66-ui-scaling.md](d66-ui-scaling.md) |
+| D67 | Writing to USB sticks (D46 step U4, and exFAT writes) | [d67-usb-writes.md](d67-usb-writes.md) |
+| D68 | The debugger's kernel part loaded only when a debugger is used | this file, [d68-debugger-on-demand.md](d68-debugger-on-demand.md) |
+| D69 | The checked blitter and Copper (D60 stage 7) | [d69-checked-chips.md](d69-checked-chips.md) |
+| D70 | Zenith: a modern desktop for graphics cards | this file, [d70-zenith.md](d70-zenith.md) |
+| D71 | Zenith's small tools, batches 1 and 2 | [d71-zenith-tools.md](d71-zenith-tools.md) |
+| D72 | The Zenith kit round - the kit as one shared library, fonts, widgets, the server's wishes | [d72-zenith-kit.md](d72-zenith-kit.md) |
+| D73 | The panel's clock with the date, a calendar pop-up, icons for the tools | [d73-zenith-clock.md](d73-zenith-clock.md) |
+| D74 | The Zenith developer environment - programs made on Zenix itself | [d74-zenith-dev.md](d74-zenith-dev.md) |
+| D75 | The keyring - passwords kept encrypted, unlocked at login | [d75-keyring.md](d75-keyring.md) |
+| D76 | Updates without waiting (packages live, one restart for a system, a confirmation that survives power-off) | [d76-updates.md](d76-updates.md) |
+| D77 | Given to two programs built at the same time: **Zenith Mail** (`zenith-mail`, d77-zenith-mail.md) and **Zenith IRC** (`zenith-irc`, d77-zenith-irc.md). A citation of D77 means the one whose program it stands in | [d77-zenith-irc.md](d77-zenith-irc.md), [d77-zenith-mail.md](d77-zenith-mail.md) |
+| D78 | Zenith Player (`zenith-player`) and the ZMV video format | [d78-media.md](d78-media.md) |
+| D79 | File transfer (`sftp`, `ftp`, Zenith Transfer) | [d79-transfer.md](d79-transfer.md) |
+| D80 | Zenith Calendar (`zenith-calendar`) and its sync (`calsync`) | [d80-calendar.md](d80-calendar.md) |
+| D81 | Not used: no commit, note or source names it |  |
+| D82 | The web browser (`zenith-web`): NetSurf with a native Zenith front end | [d82-browser.md](d82-browser.md) |
+| D83 | Not used: no commit, note or source names it |  |
+| D84 | Task number, cited only as the branch name `d84-webjs`: D82 step 3, the browser's JavaScript | [d82-browser.md](d82-browser.md) sections 14-15 |
+| D85 | A leaner `zenith-web` (browser memory, round 1): aminet.net's page from 11 MB in use towards 6 MB | [d85-browser-memory.md](d85-browser-memory.md) |
+| D86 | Package versions as x.y.z | [d86-package-versions.md](d86-package-versions.md) |
+| D87 | `zenith-web` on an 8 MB Amiga (browser memory, round 2, after D85) | [d87-browser-memory.md](d87-browser-memory.md) |
+| D88 | ZINE's programs from the desktop | [d88-zine-desktop.md](d88-zine-desktop.md) |
+| D89 | Task number: logins by script in `zenith-web-js` (NetSurf patch 0008) | [d82-browser.md](d82-browser.md) section 17 |
+| D90 | The modern web in `zenith-web-js`: a test corpus, its fixes, canvas 2D and Web Audio | [d90-modern-web.md](d90-modern-web.md) |
+| D91 | Task number: a month summary page, new windows and printing in the browser | [d82-browser.md](d82-browser.md) section 18 |
+| D92 | Task number: QuickJS built with `-fno-strict-aliasing` (a string iterator that never stepped on the 68k) | [d90-modern-web.md](d90-modern-web.md) section 14, "The false needs more memory" |
+| D93 | Task number: the web page drawn at the desktop's scale | [d82-browser.md](d82-browser.md) section 19 |
+| D94 | Rendering like Firefox: a measured harness, the gap list, the fixes | [d94-render.md](d94-render.md) |
+| D95 | Task number: a canvas animation's speed, the browser's clocks in milliseconds (NetSurf patch 0020) | [d90-modern-web.md](d90-modern-web.md) section 15 |
+| D96 | **Sub-second time**: `SYS_ticks` argument 3 gives the microseconds into the current second; `gettimeofday` and `clock_gettime` to the microsecond (2026-12-18, branch d96-usec). A frozen interface, no note of its own | [frozen-interfaces.md](frozen-interfaces.md) ("D96"), [architecture.md](architecture.md) ("Sub-second time"), [d27-c-library.md](d27-c-library.md) (the table's Time row) |
+| D97 | Task number (2026-12-18): the mount tests' floppy became an HD floppy and the kernel's limit the RAM floppy's; sleeps and timeouts never shorter than asked | [architecture.md](architecture.md) ("The kernel's size budget"), the Makefile's `KERNEL_MAX` comments |
+| D98 | Task number: render round 2 (grid, mixed `calc()`, rounded corners) | [d94-render.md](d94-render.md) section 8 |
+| D99 | Task number (2026-12-18): two test repairs (svc-test's F14 check, sysupdate-test o) | the comments in `tools/svc-test.sh` and `tools/sysupdate-test.sh` |
+| D100 | Task number: render round 3 (the real properties in libcss, both browsers) | [d94-render.md](d94-render.md) section 9 |
+| D101 | Task number (2026-12-18): remote-test's stall was the test client's 20 s timeout | [d24-remote.md](d24-remote.md) ("Found (D101") |
+| D102 | Task number: render round 4 (tables, breaking words, opacity, scale) | [d94-render.md](d94-render.md) section 11 |
+| D103 | Task number: the cracktro on the PiStorm, a page's sound before its pictures (NetSurf patch 0030) | [d90-modern-web.md](d90-modern-web.md) section 16 |
+| D104 | Task number: render round 5 (class changes, opacity 0, turned text, generated content) | [d94-render.md](d94-render.md) section 13 |
+| D105 | The FPU for ordinary processes | [d105-fpu.md](d105-fpu.md) |
+| D106 | Task number: render round 6 (animations, backgrounds, icons, flex) | [d94-render.md](d94-render.md) section 15 |
+| D107 | **Render round 7: turned text and text placed in fractions of a pixel** (2026-12-18/19, branch d107-render7): the display protocol's `DPYCAP_TURN`, `DPYCAP_FRAC`, `TA_TURN` and the font cache's `ZAFF_FRAC` (ZAF version 2), multi-column layout, NetSurf patch 0032. Frozen interfaces, no note of its own | [frozen-interfaces.md](frozen-interfaces.md) ("D107"), [d94-render.md](d94-render.md) section 17 |
+| D108 | Zenith's look reworked - denser, every text at the size set, a thinner panel, slimmer button bars | [d108-ui-rework.md](d108-ui-rework.md) |
+| D109 | Task number: render round 8 (the round-7 crash, long HTTP heads, Tailwind 4, `script-memory auto`, zld's `--start-group`; NetSurf patch 0033) | [d94-render.md](d94-render.md) section 19 |
+| D110 | The browser's options window and saved logins | [d110-web-options.md](d110-web-options.md) |
+| D111 | Canvas frames from the program's memory, and the blitter on chip screens | [d111-canvas-frames.md](d111-canvas-frames.md) |
+| D112 | Zenith's look set by the user - global and per program, the MUI way, fast and lean | [d112-zenith-prefs.md](d112-zenith-prefs.md) |
+| D113 | **Render round 10: a program's part loaded on demand (ZPT1, `tools/mkpart.py`), and D111 built** (2026-12-19, branch d113-render10): the browser's SVG part as `/lib/zenith-web/svg`, `DPY_PIXELS`' 32-bit form (`PIXF_ARGB32`, `DPYCAP_PIXELS32`) answered on chip screens too, NetSurf patch 0035. Interfaces, no note of its own | [architecture.md](architecture.md) ("ZPT1: a program's part loaded on demand"), [d111-canvas-frames.md](d111-canvas-frames.md) section 4, [d94-render.md](d94-render.md) section 21 |
+| D114 | Task number: render round 11 (the blitter's merge passes of a 4-plane c2p for `DPY_PIXELS`, the shop page's memory, CSS filter, logical properties; NetSurf patch 0036) | [d94-render.md](d94-render.md) section 22, [d111-canvas-frames.md](d111-canvas-frames.md) section 4 |
+| D115 | A process's memory freed when it ends, not when it is waited for | this file, [d115-exit-memory.md](d115-exit-memory.md) |
+| D116 | Task number: render round 12 (the symbols font, the setting `script-source`, blur and drop-shadow; NetSurf patch 0038) | [d94-render.md](d94-render.md) section 23, [d110-web-options.md](d110-web-options.md) 12.10 |
+| D117 | Task number: render round 13 (the 68020's stall on a shop page, asynchronous name lookups, SVG sprites; NetSurf patch 0039) | [d94-render.md](d94-render.md) section 24 |
+| D118 | The cracktro in Zenith web: sound without gaps, frames faster | [d118-cracktro.md](d118-cracktro.md) |
+| D119 | External rendering for Zenith Web: the design (d119-remote-render.md) and how to install the render server (d119-render-install.md) | this file, [d119-remote-render.md](d119-remote-render.md), [d119-render-install.md](d119-render-install.md) |
+| D120 | One browser, JavaScript as a part loaded on demand | [d120-js-module.md](d120-js-module.md) |
+| D121 | The time: a time server in the settings, daylight saving, the battery clock in local time | this file, [d121-time.md](d121-time.md) |
+| D122 | Workbench 1.3, 3.x and 4.x themes | this file, [d122-workbench-themes.md](d122-workbench-themes.md) |
+| D123 | **A theme's look stays that theme's**: the fonts, colours and frames a user sets are kept per theme (`[NAME] line` in the settings; 2026-12-22, delegated). No note of its own | [decisions.md](decisions.md) ("a theme's fonts stay that theme's, D123"), [d112-zenith-prefs.md](d112-zenith-prefs.md) 4.2, [frozen-interfaces.md](frozen-interfaces.md) ("D123") |
+| D124 | External rendering made fully usable | this file, [d124-remote-full.md](d124-remote-full.md) |
+| D125 | Zenith on the chipset - how it should draw, measured against Workbench 3.1 on a stock A1200 | [d125-zenith-chipset.md](d125-zenith-chipset.md) |
+| D126 | More sources for the random pool | this file, [d126-entropy.md](d126-entropy.md) |
+| D127 | Zenith Office: a spreadsheet, a budget, a database and a word processor | this file, [d127-office.md](d127-office.md) |
+| D128 | Local time everywhere | [d128-local-time.md](d128-local-time.md) |
+| D129 | A program in several blocks, and regions without the limit of 16 | [d129-process-memory.md](d129-process-memory.md) |
+| D130 | Memory protection on the PiStorm, with an Emu68 that has enough of an MMU | [d130-emu68-mmu.md](d130-emu68-mmu.md) |
+| D131 | The serial port: the boot menu and the console over the cable | this file |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -492,6 +638,13 @@ goes at the next pass over the table); a zombie keeps only its table entry. What
 (a stopped network driver's DMA region, which netd may still fill) is owned by `REAP_OWNER(pid)`. No interface changes.
 The design and its test (`sigtest zombie`): [d115-exit-memory.md](d115-exit-memory.md).
 
+## D128. Local time everywhere (the partner, 2026-12-24)
+Every date and time shown is the local time of the zone set, daylight saving included; another place's only when asked
+for (`TZ=America/New_York date`), UTC only by `date -u`. The kernel, the disks and the network stay UTC. One lookup
+(`user/ztz.c`: `TZ`, the user's settings, `/etc/zenith`, `/etc/clock`) in libz, the C library and libzt.1; the zones' names in
+one file, `/lib/zones`. The drivers of volumes that hold local time (FFS, PFS3, FAT, exFAT) convert with the machine's zone,
+so AmigaOS and Zenix show the same dates. The design: [d128-local-time.md](d128-local-time.md).
+
 ## D119. External rendering for Zenith Web (the partner, 2026-12-20)
 A render server on a PC or the NAS (`zenith-render`, Go, headless Firefox driven over WebDriver BiDi) draws the page;
 the Amiga's small viewer `zenith-web-remote` (in the package zenith-web, handed the pages as zenith-web hands them to
@@ -542,3 +695,29 @@ what changed, IFF document files, PDF out with embedded font subsets) and option
 XLSX, ODT, DOCX, RTF, chart, function groups, a spell checker reading Hunspell dictionaries). Base's storage is a
 record store of our own (4 KB pages, B+trees, a rollback journal), not SQLite (459 KB of 68k code measured). The
 survey of existing work, the budgets, targets, phasing and the partner's questions: [d127-office.md](d127-office.md).
+
+## D129. A program in several blocks, and regions without the limit of 16 (the audit of 2026-12-24, finding K-06; built 2026-12-24, branch fixkern)
+A program needed one free piece of memory as big as all of it (zenith-web: 1.5 MB), and a process could hold only 16
+regions, which made `malloc` take chunks of megabytes. Now a program of 64 KB or more is loaded in up to three blocks
+(code, data, stack: `tools/mkzexe.py --split` appends a record saying where the code ends, which an older kernel
+ignores), and a process holds up to 1,024 regions in a table of its own, so `malloc` grows in steps of at most 256 KB.
+Old program files and old kernels keep working with new ones. The note: [d129-process-memory.md](d129-process-memory.md).
+
+## D131. The boot menu on the serial port; the port as a keyboard switched off; pseudo-terminals per user (the partner, 2026-12-25; built 2026-12-25, branch d131-serial)
+**The menu.** `bootmenu` prints its entries once on the serial port and takes whole typed lines there: `boot N`, `stop`,
+`menu`, so "Zenix (previous)" can be chosen from another computer. One terminal at 115200 8N1 follows the menu, zenixboot
+(which sets the kernel's rate after `RawIOInit`; it was 9600) and the kernel. The port is taken as AmigaOS wants it
+(misc.resource, both units; somebody else's: no serial menu), bytes come by the RBF interrupt into a ring (a look every
+40 ms loses a burst), and everything is given back before any entry runs, the rate too. Sending never waits for a
+terminal: Paula sends without one, and a buffer that stays full means the text is dropped. Noise, digits and Return
+neither choose nor stop the countdown, because only a whole known line counts; not chosen: single keys as on the
+screen, which one noisy byte could press. After a command that came back, the menu can be asked for from the port too,
+or the screen's "Press Return" would end the serial user's way out. `serial no` in S:BootMenu.conf switches it off.
+**The port as a keyboard** (audit 2026-12-24, CON-11): what the serial port receives is typed on the console shown, with no
+login of its own. It stays on by default (the tests' cable and the rescue line); `/etc/console`'s `serial-input off` (init, at
+every start) and root's `conmirror input off|on` switch it, with the 0x1D hook. No new system call: `SYS_ttymirror`
+answers the values 2 and 3. Off drops what the consoles' queues hold, so nothing sent during the start reaches the first
+shell. The output, the log and `/dev/ttyS0` (SLIP, cu, Zmodem) are not touched.
+**Pseudo-terminals** (audit 2026-12-24, CON-08): one user owns at most 6 of the 8 (`USER_PTYS`, `NPTY` - 2): the last one is
+root's already (K-04), and one more is left so that a second user can still log in or open a window. A session counts
+for the user login gave it to.

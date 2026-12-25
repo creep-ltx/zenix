@@ -48,7 +48,7 @@ int main(void)
     }
     ck(!irc_casecmp("[Zenix]~", "{zenix}^", -1) && irc_casecmp("a", "b", -1) < 0 && !irc_casecmp("ABc", "abD", 2),
        "RFC 1459's case: [ ] ~ are { } ^");
-    irc_b64((const unsigned char *)"u\0u\0p", 5, o);
+    zb64enc((const unsigned char *)"u\0u\0p", 5, o);
     ck(!strcmp(o, "dQB1AHA="), "base64 (SASL PLAIN's blob)");
 
     struct irc s;
@@ -185,6 +185,30 @@ int main(void)
         len = ircnet_take(&n, t + 200);
         ircnet_sent(&n, 3, len);
         ck(ircnet_take(&n, t + 200) == len - 3, "D77 queue: a line written in part goes on from where it stopped");
+    }
+    {   /* audit 2026-12-24 userland-14: a MODE whose parameters are longer than a line (every byte that is not UTF-8
+         * grows when the line is cleaned) wrote a zero byte past mode()'s buffer; the sanitizers stop this test then */
+        struct irc g;
+        char l[600];
+        int k;
+        memset(&g, 0, sizeof g);
+        irc_config(&g, strdup("server a\nnick me\n"), err, sizeof err);
+        g.send = out; g.shown = shown;
+        irc_init(&g);
+        irc_login(&g);
+        irc_input(&g, ":s 001 me :hi\r\n:me!u@h JOIN #a\r\n", (int)strlen(":s 001 me :hi\r\n:me!u@h JOIN #a\r\n"));
+        k = snprintf(l, sizeof l, ":x!u@h MODE #a +b ");
+        memset(l + k, 0xe9, 440);
+        memcpy(l + k + 440, "\r\n", 2);
+        last[0] = 0;
+        irc_input(&g, l, k + 442);
+        ck(strstr(last, "mode") != 0 && strlen(last) < IRC_LINEMAX * 2, "a MODE with 880 bytes of parameters: shown cut, nothing written past the line");
+        k = snprintf(l, sizeof l, ":x!u@h MODE me +i ");
+        memset(l + k, 0xe9, 440);
+        memcpy(l + k + 440, "\r\n", 2);
+        irc_input(&g, l, k + 442);
+        ck(strstr(last, "mode me") != 0, "the same for a user mode");
+        irc_free(&g);
     }
     irc_free(&s);
     printf("%s\n", bad ? "irc-core-test: FAILED" : "irc-core-test: all passed");

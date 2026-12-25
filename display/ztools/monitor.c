@@ -736,8 +736,8 @@ int main(int argc, char **argv)
     next_second = sys_ticks() + 100;
     zt_step(0);
     say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
-    while (!quit && zt_step(10) > 0)
-        idle();
+    for (int w; !quit && (w = (int)(next_second - sys_ticks()), zt_step(w < 1 ? 1 : w > 100 ? 100 : w)) > 0;)
+        idle();                         /* (woken by events and at the next second's sample, not ten times a second) */
     char s[8];
     snprintf(s, sizeof s, "%d%s", sortcol, sortdesc ? "-" : "");
     zx_setting_set("sort", s);

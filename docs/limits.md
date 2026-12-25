@@ -70,6 +70,15 @@ RAM disk's copy form; an old filesystem, display, sound or USB server does, thro
 grants 32 in all (shared regions taken may use 20 of them: 12 stay for claims and the display's grab), `SYS_shm` 8
 offers and 8 holds a process and 24 in all, `SYS_callv` 4 buffers, a request's
 windows 8 (those of a request that share a page become one).
+Fresh memory (audit 2026-12-24 K2-01): with protection on, a region `SYS_memalloc` gives, a driver's DMA memory and
+a bounce page are cleared, and the rest of the last page of each of a program's blocks is; until then a process saw
+what the last owner (another user's program, the kernel's heap) had left there: protection held for addresses, not
+for contents. The cost is 1,024 long words written a page, only on machines with an MMU: about 0.4 ms a page on a
+25 MHz 68030 and 0.05 ms on a 50 MHz 68060 (estimates), so 25 ms or 3 ms for one of `malloc`'s 256 KB chunks (a
+big region is cleared 64 KB at a time, better processes run in between); a
+program's start pays for at most three pages more (its zeroed memory and stack were always cleared). Without
+protection nothing is cleared (every byte of the machine is readable there anyway; the 14 MHz A1200 pays nothing).
+Memory is not cleared when it is freed: what a program left is gone when the next process is given it, not before.
 Since stage 5 (2026-11-23): ZINE's check after a session (the kernel's code and read-only data against a sum, its
 records for consistency, every tree made again) finds damage; it cannot promise there is none (a record rewritten
 into another consistent state passes), and on the damaged path the kernel's own code still runs to reset the machine.
@@ -126,7 +135,7 @@ pointers.
   tty's session leader only, DESIGN D20 7.2); SIGQUIT, SIGTTIN and SIGTTOU are never generated (SIGHUP at a pty's
   hang-up and SIGWINCH at its size change are); `poll` takes at most 32 items, `select` 32 descriptors; a signal
   frame needs 84 bytes of stack and leaves 512 bytes above the stack guard, or the process is killed.
-- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows, 16 client programs, 48 images;
+- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows (64 when more than 12 MB of fast RAM are free as the server starts), 32 client programs (each one's record made when it connects), 48 images (544 in Zenith's server: 288 kept for the window manager's theme, 128 a program, 256 for all programs);
   screens of their own (D55): 4, one a program, 1,024 Copper instructions a list (at most 4,032 Copper moves once
   translated), 160 KB of displayd's chip RAM for their lists, 4 held plane regions;
   a window's visible part at most 24 rectangles (more: the change is painted whole and its windows asked to draw);
@@ -144,8 +153,9 @@ pointers.
 - `/proc`; more than 8 supplementary groups a process (`NGROUPS`; login, su and sudo say so and keep the first 8);
   a shadow password file (`/etc/passwd` is
   world-readable; the hashes are 1000 rounds of salted SHA-256, a number chosen for a 14 MHz 68020, not measured on
-  hardware); user and group ids are 16 bits.
-- Shared libraries; only static programs.
+  hardware: the keyring's Argon2i protects the passwords saved in it far better than this protects the login password
+  that opens it, audit 2026-12-24 userland-10); user and group ids are 16 bits.
+- Shared libraries, but for one: `/lib/libzt.1`, Zenith's kit, which every Zenith program binds at load (D72, ZEXL: one copy of its code in memory). Every other program is static.
 - USB (D46): only a Pi 4's or CM4's own USB 2.0 port under Emu68 (the BCM2711's xHCI, `otg_mode=1`); one USB stick
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB
   a request, one request at a time, polled; each request has diskd's deadline (5 s a read, 12 s a write, 20 s a flush):
@@ -154,7 +164,11 @@ pointers.
   Amiga USB card; not yet run on a real PiStorm (docs/d46-usb.md 6.2).
 - Sound (D40): two sound streams or one module at a time (the channels are allocated, not mixed); a server's queue of
   16 frames, a bank of at most 1 MB; a module's tick within about 5 ms of its time; floppy activity can starve the
-  server (docs/d40-sound.md section 6).
+  server (docs/d40-sound.md section 6) for the floppy's short busy waits: a step's 3 ms, the 15 ms settle, and a
+  whole track's 220 ms when it is written (the drive's write gate must close on time). (Until the audit of 2026-12-24, DRV-05, every floppy wait was a busy
+  loop in the kernel: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else running. Now the
+  motor's start and a track's reading are slept through a tick at a time; a long seek gives the others a turn at
+  every eighth step. Verified in FS-UAE: `tools/floppy-test.sh`; writes on a real drive still to be checked.)
 - A graphical programs API, a mouse pointer (the mouse is only read, `input`; untested), a
   network card (the network runs over the loopback and SLIP; drivers from D19 step 7), DHCP (step 6), USB, RTG. The floppy driver is experimental: DD disks only (an HD drive or disk is not recognised), no drive-type
   ID, never run on a real drive or a Gotek.
@@ -197,9 +211,10 @@ pointers.
   guest 341 KB (chip 1,666 KB and fast 2,622 KB free with the desktop, a terminal and VClock). Step (d): `/lib/zine/guest` 151,260 bytes; asl.library 12,772, diskfont.library 10,268, icon.library 5,420 and locale.library 9,308 (each loaded only when opened); `/lib/zine/prefix` 24,956 (run only by `zine install`, `uninstall` and `list`). Custom screens (step (f), 20): 4 a guest, one shown at a time (the front one; a second D55
   screen of the same guest is closed with displayd and opened again at its `ScreenToFront`), 16 windows on them in all, no screen dragging, widths other than 320/640 show their left 320/640 pixels, the bar and titles in topaz 8, `ChangeScreenBuffer` and copper lists (`UCopList`) not there, a fallback desktop window shows a screen in the desktop's colours; fonts from `FONTS:` through diskfont.library (a window's own font stays topaz 8); asl's file requester lists at most 1,000 entries (said in the list), its font requester's palettes at most 16 colours (step (g)); console windows (`CON:`/`RAW:`, 19.4): 4 a guest (each a pty of the 8 and a term), a cooked line 255 bytes, 512 bytes of typed input kept a window (more waits in the pty), 20 to 80 columns and 4 to 32 rows, no line history or cursor inside the line, no raw event reports (`CSI n {`) or console packets; a name is found without case only where each part of the path has the same length as written; a program from zdesk's Amiga menu that ends with an error shows at most its last 512 bytes, 6 lines, in the notice, and 8 such programs are watched at once (a ninth's errors go to zdesk's output only); `ZINE_GTRACE` stops the guest when a traced vector is reached through an old one a `SetFunction` gave back; `zine install` takes at most 512 entries and 16 MB unpacked an archive, the Amiga menu 31 entries, eight tools without icons an install; overlaid programs are refused ("zine -t"); pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
   only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
-  gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset
-  warning resets at once, so a guest's ExecBase may be at address 4 at that reset (the ROM then needs a checksum the
-  runtime never gives it). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
+  gets no FPU state kept. Without memory protection a guest can poke the chips like any program (D8), and at a reset
+  by a keyboard without the reset warning its ExecBase may be at address 4 (the ROM then needs a checksum the runtime
+  never gives it); with protection address 4 is always 0 (a guest sees a page of its own there: audit 2026-12-24
+  ZINE-03, 4 KB a guest). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
   bytes on the disk, 86 KB in memory before the program; gwin's guest 164 KB with its window open on the stock A1200
   with 4 MB fast (chip 1,690 KB and fast 3,050 KB free with the desktop and gwin), `zine` waiting beside it 66 KB.
 
@@ -210,17 +225,42 @@ pointers.
   2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
   (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
-- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 16 extra memory regions per process, 8 mounts
+- Without memory protection (a 68020, an EC030, an Emu68 without the partner's table walk: d130-emu68-mmu.md) a program that writes outside its memory is found only when
+  it hits something the kernel checks: a stack's guard words, or a memory block's header. A damaged header is
+  rebuilt and the program ended where the kernel can be certain (architecture.md 5, audit 2026-12-24 K-02);
+  otherwise the system stops with "mem: heap corrupt" and the names it knows. What else the program overwrote is
+  not found.
+- A program's stack: the kernel guards the main stack only (its guard words and bounds, checked at every system
+  call, tick and switch). A program may run on stacks in memory it asked for (coroutines, a thread library: allowed
+  since the audit of 2026-12-24, K-03; before, it was ended as "overflowed its user stack"); such a stack has no
+  guard of the kernel's. No `sigaltstack`: a handler runs on the stack the program is on.
+- The serial port is a second keyboard of the console shown, with no login of its own (audit 2026-12-24 CON-11):
+  bytes received there are typed into that console, 0x1d and a digit switches consoles, and while the copy is on
+  (the start value; root's `conmirror off` stops it) everything the shown console prints goes out of the port. It
+  is the tests' cable and a rescue line; on a machine whose serial port is wired to something it is also a way in
+  for whoever is at the other end. `/etc/console`'s `serial-input off` (init(8), from the next start) or root's
+  `conmirror input off` (now) turns the input side and the 0x1d hook off (DESIGN D131); between the kernel's start and
+  init's reading of the file the port still types and the hook still works, but what was typed is dropped then. The
+  copy going out, the kernel log and programs on `/dev/ttyS0` are not changed by it.
+- The boot menu on the serial port (DESIGN D131) asks for no password either: whoever is at the other end of the
+  cable can choose an entry, as whoever is at the keyboard can. `serial no` in S:BootMenu.conf turns it off.
+- Kept for root (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10): a user who is not root is refused
+  memory that would leave less than the reserve free (1/64 of the memory, 48 to 256 KB; `/etc/limits` `reserve KB`),
+  has at most three quarters of the process slots (`processes N`), and never gets the last 4 process slots, 8 open
+  files, 2 ordinary message ports or the last pseudo-terminal; one user owns at most 6 of the 8 pseudo-terminals
+  (`USER_PTYS`, audit CON-08), his sessions included, so another user still finds one. There is no limit on the memory one user's processes
+  hold together beyond that, none on CPU time, and none of this stops root's own programs from taking everything.
+- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 40 message ports (12 held for services, 28 ordinary: one a desktop program), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the
   root is mounted; the working directory's own text too; -ENAMETOOLONG beyond, never cut; also where a link's target
   plus the rest of a path would be longer, DESIGN D26; architecture.md section 7, "Paths"), names in a folder of at most
-  63 bytes (`udirent`: FFS and PFS3 list a longer one by its start and a number, which opens it), a mount point of at
+  63 bytes (`udirent`: a longer one - on a volume written elsewhere - is listed by its start, `~` and a number, and that name opens, renames and removes it: ext2 and ZenixFS by the inode number in hexadecimal since audit 2026-12-24 FS-08, FFS, PFS3 and ISO 9660 as said below; no name over 63 bytes can be made), a mount point of at
   most 47,
   40 symbolic links followed in one path once anything but the root is mounted (and always by `chdir`, `mount` and
   `realpath`; -ELOOP beyond; with only the root mounted the server's own rule: 8 nested), link targets of at most 255
   bytes (-ENAMETOOLONG), pipes of 4 KB, 10 virtual consoles, 8 pseudo-terminals (`NPTY`; -EAGAIN when all are in
-  use; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
+  use, or a user has his 6; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
   NTSC; interlaced, `mode hires-lace`: 64 and 50), on a graphics card with a Zenix driver (DESIGN D65) the card's
   size over 8 x 8 pixels, at most 128 x 100 (`COLS_MAX` 128, `TROWS_MAX` 128; a change of columns drops the
   scrollback), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
@@ -306,7 +346,9 @@ pointers.
 - Shared code (DESIGN D13, architecture.md section 4): at most 8 segments (`NSEG`) at a time; a ninth program with
   shared code runs as a private copy. A ZEX2 program's address table is at most 32 KB (16-bit offsets: a larger one
   is a link error).
-- Memory per process: at most 16 extra regions at a time (`SYS_memalloc`, `NREG`), each at most 64 MB. `malloc`
+- Memory per process: at most 1,024 regions at a time (`SYS_memalloc`, `NREG_MAX`; 16 until 2026-12-24, DESIGN D129:
+  a program asks `SYS_memalloc(0, MEMA_NREG)`, which answers 0 on a kernel with the old limit), each at most 64 MB;
+  a big program's code and stack count as two of them. On a kernel with the old limit `malloc`
   (docs/d27-c-library.md "The allocator") keeps blocks in chunks that grow with the request (4 KB, then 1.41 times
   more for each region it holds, at most 4 MB a chunk) and gives a block of 8 KB or more a region of its own while it
   holds fewer than 10; past that big blocks go into the chunks too, so a program runs out of memory, not of regions,
@@ -432,17 +474,29 @@ pointers.
   at the next start); a sample ring of 32 entries (a full one drops
   samples, which then earn nothing); the generator takes a new key from the pool at most once a minute once seeded.
   The seed file is written at every start, at the pool's first seeding and by `reboot`, not at the reset warning
-  (the kernel syncs there, it does not write files). The floppy's index pulse is credited only while the driver waits
-  for a track (it polls). The sources' real behaviour on the A1200 and the RNG200 are not yet verified there.
+  (the kernel syncs there, it does not write files). The floppy's index pulse is credited only when the driver saw it in a busy
+  poll (a write's since the audit of 2026-12-24: a read's wait sleeps a tick at a time, and a pulse
+  found at a tick has the tick's time, so it is mixed in for nothing). The sources' real behaviour on the A1200 and the RNG200 are not yet verified there.
 - Timer tick 100 Hz to within the E-clock's resolution (latch 7093 on PAL, 709,379 Hz: 99.997 Hz; 7158 on NTSC,
   715,909 Hz: 100.001 Hz); the high-resolution clock (`SYS_hrtime`) is CIA-B's two timers chained, an E-clock count
   that wraps after about 1.7 hours (`bench` converts it with the PAL rate).
+  The wall clock does not call 100 ticks a second (it did until the audit of 2026-12-24, DRV-10, and lost 2.5 s a
+  day on PAL): it counts each tick's real length in E-clock counts, so it is as exact as the machine's crystal; one
+  second in about 340 has 99 ticks (PAL) or 101 (NTSC). `sleep` and the timers still count ticks.
+- The kernel is never preempted (audit 2026-12-24 K-11; by design, architecture.md 6): a long system call holds
+  every other process until it ends or blocks. The long ones: loading a program whose zeroed memory is megabytes
+  (the loader clears it in one go), a `read` of `/dev/zero` into a big region, a blit or Copper write of the
+  display server's, and the floppy's busy waits (a written track's 220 ms, else at most about 30 ms since DRV-05).
+  A process stuck in the kernel for 10 s is reported with the process table (kdump).
 - Error numbers: the kernel and the servers return negative errno values (architecture.md section 7). Still a bare
   -1: `SYS_mountinfo` past the end, `ipc_recv` on a bad port, `port_create`/`port_find`, the internal
   block allocators of ext2.c. `zwhy` shows no text for -1 (EPERM, 1) for that reason: the caller's own words appear.
 - Input rings between the interrupts and `kwork`: 128 keyboard codes, 1024 serial bytes; a tty queue holds 1024
   bytes of typed input that no program has read yet. Anything dropped is counted on the kernel log.
-- Serial send ring: 4 KB, drained at about 11.5 KB/s (115200 baud). Until the port has received a byte since boot,
+- Serial send ring: 4 KB, drained at about 11.5 KB/s (115200 baud) by Paula's transmit interrupt (level 1, one
+  interrupt a byte or two while it sends: audit 2026-12-24 DRV-03; before, only the idle loop drained it, so a program
+  that kept the CPU all but stopped the sending). FS-UAE's serial port never raises that interrupt: there the idle
+  loop still does it, so this is verified on the PC against a model and must be seen on a real Amiga. Until the port has received a byte since boot,
   console output that does not fit is dropped (counted on the kernel log); after that the console waits for it.
 - Keyboard: 500 ms repeat delay, 33 repeats per second until `/etc/keymap` says otherwise (50-2500 ms, 2-100 a
   second, D70 stage 12); keymaps `sv` (built into the kernel), `us`, `gb`, `de` in `/usr/share/keymaps`, any other in

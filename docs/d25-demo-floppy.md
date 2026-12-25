@@ -212,9 +212,9 @@ byte 0        the bootblock (boot/demoboot.S, 'DOS\0', checksum): +8 the stage 2
               memory, yellow the disk's tracks are not the drive's (the HD disk in a drive Kickstart runs as DD),
               orange a read error, green a bad stage 2
 byte 1024     the stage 2 loader (boot/demoload*.c, 16 KB with tinfl at -O2), padded to 512
-then          the table, one sector: 'ZDM1', version 1, the stream's offset and length, the kernel's part (kernel.bin
+then          the table, one sector: 'ZDM1', version 2, the stream's offset and length, the kernel's part (kernel.bin
               padded to 512) and its memory, the RAM disk's size, the disk's size, a track's bytes (5632 DD, 11264
-              HD), a checksum over the sector
+              HD), the CRC-32 of everything unpacked (version 2, 2026-12-24), a checksum over the sector
 then          the stream: zlib (deflate with an Adler-32 of everything unpacked), kernel then RAM image, to near the
               end of the disk
 ```
@@ -233,8 +233,10 @@ disk; `man demo` says where the ADF and the source come from).
    (`boot/bootmem.h`, shared: never over the kernel's future home, the klog area, low memory or the copier at 0x500).
    No packed copy is kept: a track is read, unpacked and its buffer used again.
 3. **Untrusted input** (CLAUDE.md): the table is range-checked before anything is allocated; `tinfl` gets the output
-   buffer's exact end; the stream must end exactly at its length with exactly the unpacked size and its Adler-32
-   right (one checksum over both parts instead of a CRC-32 of each: `tinfl` checks it itself); the kernel's header
+   buffer's exact end; the stream must end exactly at its length with exactly the unpacked size, its Adler-32
+   right (`tinfl` checks it itself) and the table's CRC-32 of both parts right (counted as the bytes come out, a
+   1 KB table made at the start; added 2026-12-24, audit SYS-28: one flipped bit in the packed stream moved a
+   back-reference, three bytes of the kernel changed, both of Adler's sums stayed and the kernel was accepted); the kernel's header
    is checked as zenixboot's (`kernel_ok`) and the image must be ext2 within its size. Any failure: the screen red,
    the reason in a line, never a boot into a damaged root. A read error is retried by trackdisk, then refused the same
    way.

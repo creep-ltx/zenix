@@ -79,14 +79,43 @@ static void focus_other(int gone)
 /* the programs run() started, reaped by their pids while an Amiga menu program is watched (D57 18: the general
  * reap, any child, would take that program's status before ami_tick asks for it) */
 #define NRUN 16
-static int runpids[NRUN];
-static void run_note(int pid)
+/* (audit 2026-12-24, desktop-02) what run() started is watched for fifteen seconds: one that ends in that time with a
+ * status other than 0, before any new window appeared, is named in a notice (a program that could not be loaded:
+ * with the kernel's reason). Before, the click on the menu or the icon simply did nothing. */
+static struct { int pid; u32 t0, wins; char name[24]; } runs[NRUN];
+static u32 wins_new;                    /* windows of programs that appeared so far */
+static void run_name(const char *cmd, char *out, u32 cap)
+{
+    const char *b = cmd;
+    u32 n = 0;
+    for (const char *q = cmd; *q && *q != ' '; q++)
+        if (*q == '/') b = q + 1;
+    while (b[n] && b[n] != ' ') n++;
+    snprintf(out, cap, "%.*s", (int)(n < cap - 1 ? n : cap - 1), b);
+}
+static void run_note(int pid, const char *cmd)
 {
     for (int i = 0; i < NRUN; i++)
-        if (!runpids[i]) {
-            runpids[i] = pid;
+        if (!runs[i].pid) {
+            runs[i].pid = pid;
+            runs[i].t0 = sys_ticks();
+            runs[i].wins = wins_new;
+            run_name(cmd, runs[i].name, sizeof runs[i].name);
             return;
         }
+}
+static void run_ended(int i, int st)
+{
+    char t[120];
+    if (st <= 0 || quit || (u32)(sys_ticks() - runs[i].t0) > 1500 || runs[i].wins != wins_new)
+        return;
+    if (st >= 128)
+        snprintf(t, sizeof t, "%s was ended by a fault or a signal (status %d).", runs[i].name, st);
+    else
+        snprintf(t, sizeof t, "%s ended with an error (status %d).\nIts words are in the log.", runs[i].name, st);
+    if (verbose)
+        dprintf(1, "zdesk: notice %s: status %d\n", runs[i].name, st);
+    notice("Could not start", t);
 }
 void run(const char *cmd)
 {
@@ -94,10 +123,14 @@ void run(const char *cmd)
         return;
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
     int pid = sys_spawn("/bin/sh", argv, 0);
-    if (pid < 0)
+    if (pid < 0) {
+        char t[120], nm[24];
         dprintf(2, "zdesk: %s: %s\n", cmd, zwhy("cannot start"));
-    else
-        run_note(pid);
+        run_name(cmd, nm, sizeof nm);
+        snprintf(t, sizeof t, "%s: %s", nm, zwhy("the program could not be loaded"));
+        notice("Could not start", t);
+    } else
+        run_note(pid, cmd);
 }
 /* an Amiga program from the Amiga menu (D57 18): its error output through a pipe of zdesk's, passed on to zdesk's
  * own error output as it comes (as before), its last 512 bytes kept; when it ends with an error (a status other than
@@ -223,9 +256,13 @@ static void reap(void)
     int watched = 0;
     for (int i = 0; i < NAMI; i++)
         watched |= amis[i].pid != 0;
-    for (int i = 0; i < NRUN; i++)
-        if (runpids[i] && sys_waitnb(runpids[i]) != -2)
-            runpids[i] = 0;
+    for (int i = 0; i < NRUN; i++) {
+        int st;
+        if (runs[i].pid && (st = sys_waitnb(runs[i].pid)) != -2) {
+            run_ended(i, st);
+            runs[i].pid = 0;
+        }
+    }
     while (!watched && sys_waitnb(-1) >= 0)     /* the other programs it started that ended (any child: only while no
                                                  * Amiga menu program's status is waited for) */
         ;
@@ -240,6 +277,16 @@ void own_window(int id, const char *title, int x, int y, int w, int h)
     strncpy(z->title, title, DPY_TITLE - 1);
     dpy_call(DPY_WM_PLACE, (u32)id, (u32)(unsigned short)x << 16 | (unsigned short)y, (u32)w << 16 | (u32)h, 0);
     focus_win(id);
+}
+void own_window_quiet(int id, const char *title, int x, int y, int w, int h)     /* (the same, the focus left alone) */
+{
+    struct zw *z = zw_add(id);
+    if (!z)
+        return;
+    z->own = 1;
+    strncpy(z->title, title, DPY_TITLE - 1);
+    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(unsigned short)(x < 0 ? 0 : x) << 16 | (unsigned short)y, (u32)w << 16 | (u32)h, 0);
+    dpy_call(DPY_WM_STACK, (u32)id, 0, 0, 0);
 }
 
 /* ---- placing ---- */
@@ -417,11 +464,15 @@ static void event(const struct dpyev *e)
         if (!w)
             break;
         title_of(w);
+        if (!w->own)
+            wins_new++;                 /* (a program's window: what run() watches has started) */
         if (e->arg & 0x100) {           /* there before zdesk: on this workspace as it is */
             focus_win(w->id);
             break;
         }
         place_new(w, e);
+        dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);    /* (the focus first: shown in the active look at once, its
+                                                         * title bar not painted twice: desktop-18 of 2026-12-24) */
         dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         focus_win(w->id);
         break;
@@ -557,7 +608,7 @@ static void restyle(void)
     }
     if (th.drag < 0) {                  /* D38 question 3: by the CPU */
         u32 zi[7];
-        st.drag = sys3(93, 0, (u32)zi, sizeof zi) == 0 && (zi[2] & 0x88) ? 0 : DRAG_OUTLINE;
+        st.drag = sys_machine(zi, 7) == 0 && (zi[UZI_ATTN] & UZA_FASTCPU) ? 0 : DRAG_OUTLINE;
     } else
         st.drag = (u8)th.drag;
     ndrag = st.drag;
@@ -687,10 +738,143 @@ static void theme_again(void)
     dprintf(1, "zdesk: theme %s\n", th.name);
 }
 
-/* ---- leaving ---- */
+/* ---- leaving (audit 2026-12-24, desktop-05; docs/man/zdesk.txt): Log out asks every program's windows to close, as
+ * their close gadgets do (the program decides, and asks about unsaved work itself). The session ends when the last
+ * has gone; windows still open after two seconds are brought to this workspace and named in a question, "Stay" and
+ * "Log out anyway": only the second ends programs that did not close. ---- */
+static int leaving, lpids[NZW], nlpid, lshown;
+static u32 t_asked;
+static void pid_add(int pid)
+{
+    if (pid <= 0 || pid == sys_getpid())
+        return;
+    for (int i = 0; i < nlpid; i++)
+        if (lpids[i] == pid)
+            return;
+    if (nlpid < NZW)
+        lpids[nlpid++] = pid;
+}
+static int still(char *text, int cap)   /* the programs' windows still open; their titles into text (four at most) */
+{
+    int n = 0, k = 0;
+    if (text)
+        k = snprintf(text, (u32)cap, "These windows have not closed:\n");
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !own(zws[i].id)) {
+            pid_add(zws[i].pid);
+            if (text && n < 4 && k < cap - 70)
+                k += snprintf(text + k, (u32)(cap - k), " %.60s\n", zws[i].title[0] ? zws[i].title : "(no name)");
+            n++;
+        }
+    if (text && n > 4 && k < cap - 40)
+        k += snprintf(text + k, (u32)(cap - k), " and %d more\n", n - 4);
+    if (text && k < cap - 60)
+        snprintf(text + k, (u32)(cap - k), "Unsaved work in them is lost by logging out.");
+    return n;
+}
+static void leave_answer(int anyway)
+{
+    lshown = 0;
+    if (anyway) {
+        dprintf(1, "zdesk: log out anyway: %d windows did not close\n", still(0, 0));
+        quit = 1;
+    } else {
+        leaving = 0;
+        dprintf(1, "zdesk: staying: %d windows did not close\n", still(0, 0));
+    }
+}
 void logout(void)
 {
-    quit = 1;
+    if (leaving) {                      /* (asked twice: the windows asked again, and the question now) */
+        for (int i = 0; i < NZW; i++)
+            if (zws[i].id && !own(zws[i].id))
+                dpy_call(DPY_WM_CLOSE, (u32)zws[i].id, 0, 0, 0);
+        t_asked = sys_ticks() - 200;
+        return;
+    }
+    menu_close();
+    nlpid = 0;
+    if (!still(0, 0)) {
+        quit = 1;
+        return;
+    }
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !own(zws[i].id))
+            dpy_call(DPY_WM_CLOSE, (u32)zws[i].id, 0, 0, 0);
+    leaving = 1;
+    lshown = 0;
+    t_asked = sys_ticks();
+}
+static void leave_poll(void)
+{
+    static char text[420];
+    if (!leaving)
+        return;
+    int n = still(0, 0);
+    if (!n) {
+        if (lshown)
+            notice_drop();
+        quit = 1;
+        return;
+    }
+    if ((u32)(sys_ticks() - t_asked) < 200 || lshown == n)
+        return;
+    if (!lshown)                        /* what did not close is shown: on this workspace, not minimised */
+        for (int i = 0; i < NZW; i++) {
+            struct zw *w = &zws[i];
+            if (!w->id || own(w->id) || (w->ws == cur_ws && !w->min))
+                continue;
+            w->ws = cur_ws;
+            w->min = 0;
+            dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
+        }
+    still(text, sizeof text);
+    notice_ask("Log out", text, "Stay", "Log out anyway", leave_answer);
+    if (!notice_id()) {                 /* (no window: nothing is ended; Log out again asks again) */
+        leaving = 0;
+        return;
+    }
+    if (!lshown)
+        dprintf(1, "zdesk: logging out: %d windows have not closed\n", n);
+    lshown = n;
+    bar_draw();
+}
+static void leave_kill(int sig)
+{
+    still(0, 0);
+    for (int i = 0; i < nlpid; i++)
+        sys_killsig(lpids[i], sig);
+}
+/* (events lost: what the server has is asked, as zenith.c's windows_again: closed windows forgotten, new ones shown) */
+static void windows_again(void)
+{
+    struct dpyrwin *rw = malloc(NZW * sizeof *rw);
+    int n = rw ? dpy_call(DPY_REMOTE, RM_WINS, (u32)rw, NZW, 0) : -1;
+    struct dpyev e;
+    for (int i = 0; i < NZW && n >= 0; i++) {
+        int k = 0;
+        if (!zws[i].id)
+            continue;
+        while (k < n && rw[k].id != zws[i].id)
+            k++;
+        if (k < n)
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_GONE;
+        e.win = (u16)zws[i].id;
+        event(&e);
+    }
+    for (int k = n - 1; k >= 0; k--) {  /* (from the back: the front one comes last, as it would have) */
+        if (rw[k].pid == sys_getpid() || rw[k].kind == WK_OVERLAY || zw_get(rw[k].id))
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_NEW;
+        e.win = rw[k].id;
+        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0));
+        e.x = rw[k].fx, e.y = rw[k].fy, e.w = rw[k].iw, e.h = rw[k].ih;
+        event(&e);
+    }
+    free(rw);
 }
 static void end_session(void)
 {
@@ -699,20 +883,19 @@ static void end_session(void)
         screen_set("the session's start", mode0, depth0, font0, size0, scale0);
     if (mouse0_ok)                      /* and the mouse */
         dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_SET, 0, 0);
-    for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
-        if (zws[i].id && !own(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGTERM);
+    leave_kill(SIGTERM);                /* what is still there (Log out anyway, or the server gone) is asked to end */
     dpy_close();
     for (int t = 0; t < 20; t++) {      /* a moment for them, then the end: the server follows its last client */
         reap();
         sys_sleep(5);
     }
-    for (int i = 0; i < NZW; i++)       /* one that ignored SIGTERM: ended, so the console is given back */
-        if (zws[i].id && !own(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGKILL);
+    leave_kill(SIGKILL);                /* one that ignored SIGTERM: ended, so the console is given back */
     reap();
 }
-static void on_signal(int sig) { (void)sig; quit = 1; }
+/* SIGINT or SIGTERM: Log out, as the menu's (the programs are asked); a second one ends the session now */
+static volatile int sigs;
+static int sig_seen;
+static void on_signal(int sig) { (void)sig; sigs++; }
 
 static const char USAGE[] = "usage: zdesk [-v] [-theme NAME]\n";
 int main(int argc, char **argv)
@@ -767,6 +950,8 @@ int main(int argc, char **argv)
         for (int i = 0; i < NAMI; i++)
             if (amis[i].pid && wait > 50)
                 wait = 50;              /* (an Amiga menu program's status, looked for twice a second) */
+        if (leaving && wait > 20)
+            wait = 20;
         sys_evwait(p, (u32)n, wait);
         struct dpyev e;
         int got;
@@ -775,6 +960,7 @@ int main(int argc, char **argv)
         if (got < 0)
             break;                      /* the server is gone */
         if (dpy_lost()) {               /* events were dropped: the windows' state asked again */
+            windows_again();
             for (int i = 0; i < NZW; i++)
                 if (zws[i].id && !own(zws[i].id))
                     title_of(&zws[i]);
@@ -782,6 +968,14 @@ int main(int argc, char **argv)
         }
         if (hup)
             theme_again();
+        if (sigs) {
+            if (sigs > 1 || sig_seen)
+                break;
+            sig_seen = 1;
+            sigs = 0;
+            logout();
+        }
+        leave_poll();
         bar_tick();
         reap();
     }
