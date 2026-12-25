@@ -426,7 +426,10 @@ JIT): milliseconds (AmiSSL's handshake took 50-70 ms there, *measured*, knowledg
 | ML-KEM-768 (step 6) | 1-2 s | < 0.1 s |
 | ChaCha20-Poly1305 | 20-35 KB/s | 1-2 MB/s |
 
-The portable assembler (3.6) is expected to halve the public-key rows; step 2 decides.
+The portable assembler (3.6) was expected to halve the public-key rows. It will not (audit 2026-12-24, userland-03,
+built and measured in FS-UAE): MUL15 as a 16-bit `mulu.w` fails 7 of cryptotest's 83 known answers (the contract is
+"the lengths' sum at most 31", not "16 bits each") and where it computes right it is 3 to 9% faster. What would
+help is a quarter of the steps (31-bit limbs with the 68020-040's `mulu.l`: 3.6 step 3), not a cheaper multiply.
 
 *Measured* on an emulated stock A1200 (round 14, docs/d94-render.md section 25, `cryptotest time`): X25519 4.9 s,
 ECDSA P-256 verify 18 s and P-384 109 s, RSA-2048 verify 7.2 s and RSA-4096 35 s with BearSSL's constant-time code;
@@ -436,7 +439,9 @@ keeps sessions and verified intermediates across helpers.
 - **An ssh login** (two X25519, one Ed25519 verify, one Ed25519 sign): **about 10-25 s on the stock A1200 in plain
   C**, depending on which X25519 wins step 2; under a second on the 060; instant on the PiStorm. Typing afterwards:
   SLIP's 11.5 KB/s is the limit; a large `cat` keeps the CPU busy decrypting (20-35 KB/s).
-- **An HTTPS connection** (two X25519, the server's signature, two certificate signatures): **about 20-30 s** for a
+- **An HTTPS connection** (two X25519 when the server takes X25519, which the client offers first since 2026-12-24:
+  before that most servers took P-256, 16.6 s instead of 9.8 s in FS-UAE, audit userland-01; then the server's
+  signature and two certificate signatures): **about 20-30 s** for a
   site with an RSA chain (Let's Encrypt R-series: RSA-2048, RSA-2048, RSA-4096), **about 1-1.5 minutes** for an ECDSA
   chain (P-256 and two P-384: Let's Encrypt E-series under ISRG Root X2); a second or two on the 060. Many servers wait
   60 s for a handshake, some 10-30 s: on the unexpanded A1200 HTTPS works with patience and fails on some sites, said

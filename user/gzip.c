@@ -51,6 +51,7 @@ static int compress_fd(int in, int level, u32 mtime)
         crc = crc_update(crc, buf, (u32)n); total += (u32)n;
         if (tdefl_compress_buffer(d, buf, (size_t)n, TDEFL_NO_FLUSH) == TDEFL_STATUS_PUT_BUF_FAILED) return -1;
     }
+    if (n < 0) { dprintf(2, "gzip: %s\n", zstrerror(n) ? zstrerror(n) : "read error"); return -1; }    /* (the file must stay) */
     if (tdefl_compress_buffer(d, 0, 0, TDEFL_FINISH) == TDEFL_STATUS_PUT_BUF_FAILED) return -1;
     unsigned char tr[8] = { (unsigned char)crc, (unsigned char)(crc >> 8), (unsigned char)(crc >> 16), (unsigned char)(crc >> 24),
                             (unsigned char)total, (unsigned char)(total >> 8), (unsigned char)(total >> 16), (unsigned char)(total >> 24) };

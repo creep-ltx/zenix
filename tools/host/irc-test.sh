@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # irc's host tests (DESIGN D58 section 8), on the PC only, no emulator, no root, nothing beyond 127.0.0.1:
 #   tools/host/irc-test.sh [PART...]     parts: units sessions size (default: all of them)
+#                                        fuzz [SECONDS]: the core under libFuzzer (not in the default run)
 # units     tools/host/irc-core-test.c with the sanitizers: the text made clean (ISO-8859-1, UTF-8, controls, mIRC
 #           codes, never an escape), RFC 1459's case, base64, the configuration's errors, the login and SASL's
 #           lines, the autojoin, a long typed line in pieces, the scrollback's ring, highlights, queries; D77: the
@@ -59,6 +60,17 @@ part_size() {
     fi
 }
 
-parts=${*:-units sessions size}
-for p in $parts; do "part_$p"; done
+# the core on a hostile server's bytes and typed lines (tools/host/irc-fuzz.c; audit 2026-12-24 userland-14)
+part_fuzz() {
+    tools/host/fuzz-one.sh irc-fuzz "$1" "$OUT/fuzz" tools/host/fuzz-seeds/irc 4000 -DIRC_HOST -Inet/irc \
+        tools/host/irc-fuzz.c net/irc/irc.c net/irc/ircnet.c
+    case $? in 0) ;; 77) ;; *) fails=$((fails + 1)) ;; esac
+}
+
+parts=(${*:-units sessions size})
+for ((i = 0; i < ${#parts[@]}; i++)); do
+    if [ "${parts[i]}" = fuzz ]; then
+        if [[ "${parts[i + 1]:-}" =~ ^[0-9]+$ ]]; then part_fuzz "${parts[i + 1]}"; i=$((i + 1)); else part_fuzz 60; fi
+    else "part_${parts[i]}"; fi
+done
 [ $fails = 0 ] && echo "irc-test: all parts passed" || { echo "irc-test: $fails part(s) failed"; exit 1; }

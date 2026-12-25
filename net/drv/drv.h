@@ -119,15 +119,21 @@ static inline unsigned drv_gather(const struct udrvframe *f, unsigned char *buf,
     }
     return n;
 }
-/* wait for the doorbell or ticks (0: do not wait); -1 when netd is gone (the pipe's far end closed) */
-static inline int drv_wait(int ticks)
+/* wait for the doorbell or ticks (0: do not wait); -1 when netd is gone (the pipe's far end closed). *bell (when
+ * given): 1 when the doorbell rang. netd rings once when it has frames to send or buffers to give back and has not
+ * rung since this driver's last drv_xfer (net/netd/main.c drv_bells), so a driver that has nothing for netd and
+ * heard no bell need not transfer at all */
+static inline int drv_waitbell(int ticks, int *bell)
 {
     struct pollfd p = { 0, POLLIN, 0 };
+    if (bell) *bell = 0;
     if (sys_evwait(&p, 1, ticks) <= 0) return 0;
     if (p.revents & POLLIN) {
         char b[8];
         int n = sys_read(0, b, sizeof b);
         if (n == 0) return -1;
+        if (bell) *bell = 1;
     }
     return (p.revents & POLLHUP) && !(p.revents & POLLIN) ? -1 : 0;
 }
+static inline int drv_wait(int ticks) { return drv_waitbell(ticks, 0); }

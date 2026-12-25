@@ -1667,6 +1667,7 @@ static void start_job(char **av, const char *dir, int run)
     char l[300];
     int n = snprintf(l, sizeof l, "%s:", dir);
     for (int i = 0; av[i] && n < (int)sizeof l - 2; i++) n += snprintf(l + n, sizeof l - (u32)n, " %s", av[i]);
+    if (n > (int)sizeof l - 1) n = (int)sizeof l - 1;   /* (snprintf's sum is what it would have written) */
     out_add(l, n);
     outon = 1;
     dirty = 1;
@@ -2094,8 +2095,11 @@ static void menus(void)
     if (win < 0) return;
     char m[2400];
     int n = snprintf(m, sizeof m, "File\tNew\x05" "Ctrl-N\tOpen...\x05" "Ctrl-O\tRecent");
+    /* (ten paths of 255 bytes are more than m holds, and snprintf's sum then passes its end: the rest of the menu
+     * was written behind the buffer. A path is left out when it and the 460 bytes after the list do not fit) */
     for (int i = 0; i < nrecent && i < 10; i++)
-        n += snprintf(m + n, sizeof m - (u32)n, "\x06%s", recent[i]);
+        if (n + (int)strlen(recent[i]) + 1 < (int)sizeof m - 500)
+            n += snprintf(m + n, sizeof m - (u32)n, "\x06%s", recent[i]);
     if (!nrecent) n += snprintf(m + n, sizeof m - (u32)n, "\x06\x01(none)");
     n += snprintf(m + n, sizeof m - (u32)n, "\t\x04-\tSave\x05" "Ctrl-S\tSave as...\tClose\x05" "Ctrl-W\t\x04-\tQuit\x05"
                   "Ctrl-Q\nEdit\tUndo\x05" "Ctrl-Z\tRedo\x05" "Ctrl-Y\t\x04-\tCut\x05" "Ctrl-X\tCopy\x05" "Ctrl-C\tPaste\x05"

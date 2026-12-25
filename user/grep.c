@@ -6,10 +6,10 @@
  * Patterns are POSIX extended regular expressions (-F: fixed strings). Matches, file names, line numbers and
  * separators are coloured with GNU grep's sequences and colours (GREP_COLORS unset; DESIGN D64: from the one table), by default when the output is a
  * terminal (libz color_auto; GNU's own default is never). Groups of context lines are separated by "--", as GNU does. */
-static int o_i, o_v, o_n, o_c, o_l, o_L, o_o, o_q, o_h, o_H, o_r, o_F, o_w, o_x, o_s, ctx_a, ctx_b, ctx, color;
+static int o_E, o_i, o_v, o_n, o_c, o_l, o_L, o_o, o_q, o_h, o_H, o_r, o_F, o_w, o_x, o_s, ctx_a, ctx_b, ctx, color;
 static int last_out;                    /* with context: the last line number printed in this file (0: none) */
 static int any_out;                     /* with context: something printed already (a "--" goes before the next group) */
-static void *re; static const char *fixed; static int rc_found, rc_err;
+static void *re; static const char *fixed; static u32 fixed_len; static int rc_found, rc_err;
 static int multi;
 
 static int word_edge(const char *s, int a, int b) { return (a == 0 || !isalnum((unsigned char)s[a - 1])) && !isalnum((unsigned char)s[b]) ; }
@@ -18,9 +18,19 @@ static int word_edge(const char *s, int a, int b) { return (a == 0 || !isalnum((
 static int matches(const char *line, int len, int start, int *ms, int *me)
 {
     if (o_F) {
-        u32 fl = strlen(fixed);
+        u32 fl = fixed_len;
         for (int p = start; p + (int)fl <= len; p++) {
-            int ok = 1; for (u32 k = 0; k < fl; k++) { int a = (unsigned char)line[p + k], b = (unsigned char)fixed[k]; if (o_i) { a = tolower(a); b = tolower(b); } if (a != b) { ok = 0; break; } }
+            int ok = 1;
+            if (!o_i && fl) {           /* the next place the first byte stands, then the rest (the loop below restarted
+                                         * at every byte: 45 KB/s on a stock A1200, audit 2026-12-24 userland-12) */
+                const char *q = line + p, *e = line + len - (int)fl + 1;
+                char c0 = fixed[0];
+                while (q < e && *q != c0) q++;
+                if (q >= e) return 0;
+                p = (int)(q - line);
+                ok = !memcmp(q, fixed, fl);
+            } else
+                for (u32 k = 0; k < fl; k++) { int a = (unsigned char)line[p + k], b = (unsigned char)fixed[k]; if (o_i) { a = tolower(a); b = tolower(b); } if (a != b) { ok = 0; break; } }
             if (ok && (!o_w || word_edge(line, p, p + (int)fl)) && (!o_x || (p == 0 && (int)fl == len))) { *ms = p; *me = p + (int)fl; return 1; }
         }
         return 0;
@@ -138,6 +148,25 @@ static void grep_path(const char *path, int top)
     (void)top;
 }
 
+/* without -E a pattern whose ( and ) do not pair is taken as other greps' basic patterns take it: they are plain
+ * characters (`grep "(crash"`, `grep "f("`) */
+static void *lone_paren(const char *pat, int flags)
+{
+    char *e = malloc(2 * strlen(pat) + 1), *w = e; int cls = 0;
+    if (!e) return 0;
+    for (const char *p = pat; *p; p++) {
+        if (*p == '\\' && p[1] && !cls) { *w++ = *p++; *w++ = *p; continue; }
+        if (cls) { if (*p == ']' && p > pat + cls) cls = 0; }
+        else if (*p == '[') cls = (int)(p - pat) + (p[1] == '^' ? 2 : 1);
+        else if (*p == '(' || *p == ')') *w++ = '\\';
+        *w++ = *p;
+    }
+    *w = 0;
+    void *r = re_comp(e, flags);
+    free(e);
+    return r;
+}
+
 int main(int argc, char **argv)
 {
     static const char USAGE[] = "usage: grep [-ivnclLoqhHrEFwxs] [-A n] [-B n] [-C n] [-e pattern] [--color[=when]] pattern [file...]\n";
@@ -163,7 +192,7 @@ int main(int argc, char **argv)
             switch (*p) {
             case 'i': o_i = 1; break; case 'v': o_v = 1; break; case 'n': o_n = 1; break; case 'c': o_c = 1; break;
             case 'l': o_l = 1; break; case 'L': o_L = 1; break; case 'o': o_o = 1; break; case 'q': o_q = 1; break;
-            case 'h': o_h = 1; break; case 'H': o_H = 1; break; case 'r': case 'R': o_r = 1; break; case 'E': break;
+            case 'h': o_h = 1; break; case 'H': o_H = 1; break; case 'r': case 'R': o_r = 1; break; case 'E': o_E = 1; break;
             case 'F': o_F = 1; break; case 'w': o_w = 1; break; case 'x': o_x = 1; break; case 's': o_s = 1; break;
             default: zbadch(*p, USAGE);
             }
@@ -171,8 +200,13 @@ int main(int argc, char **argv)
     }
     if (!pat) { if (i >= argc) zusage(USAGE); pat = argv[i++]; }
     if ((color = zcolor_on(cmode))) { zcolor(ZC_FNAME, c_fn); zcolor(ZC_LINENO, c_ln); zcolor(ZC_SEP, c_se); zcolor(ZC_MATCH, c_mt); }
-    if (o_F) fixed = pat;
-    else { re = re_comp(pat, (o_i ? RE_ICASE : 0) | RE_LONGEST); if (!re) { dprintf(2, "grep: bad pattern %s\n", pat); return 2; } }
+    /* a pattern without any of . [ ] * + ? ( ) { } | ^ $ \ is a fixed string: compared as bytes, never through the
+     * regular expression engine (which ran at every place of every line: `grep -c 'line 29'` did 18 KB/s on a stock
+     * A1200 where cat reads 225, audit 2026-12-24 userland-12) */
+    if (!o_F) { const char *q = pat; while (*q && !strchr(".[]*+?(){}|^$\\", *q)) q++; if (!*q) o_F = 1; }
+    if (o_F) { fixed = pat; fixed_len = strlen(pat); }
+    else { re = re_comp(pat, (o_i ? RE_ICASE : 0) | RE_LONGEST); if (!re && !o_E) re = lone_paren(pat, (o_i ? RE_ICASE : 0) | RE_LONGEST);
+        if (!re) { dprintf(2, "grep: bad pattern %s\n", pat); return 2; } }
     int nfiles = argc - i;
     multi = nfiles > 1 || o_r || o_H;
     if (!nfiles) { if (o_r) grep_path(".", 1); else grep_fd(0, "(standard input)"); }

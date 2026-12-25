@@ -692,10 +692,10 @@ int desk_type(struct conn *c, int con, const uint8_t *t, uint32_t n)
         int kn = i < n ? key_of(t[i], one) : 0;
         if ((i == n || m + (uint32_t)kn > 240) && m) {
             uint32_t done = 0;
-            for (int tries = 0; done < m; tries++) {
+            while (done < m) {
                 int r = raw_keys(c, con, k + done, (int)(m - done));
-                if (r < 0 || (!r && tries > 50)) { qerr(c, r, 0, "the keyboard refused the keys"); return -1; }
-                done += (uint32_t)r;            /* (0: a busy machine took none this time) */
+                if (r <= 0) { qerr(c, r, 0, "the keyboard refused the keys"); return -1; }
+                done += (uint32_t)r;
             }
             m = 0;
         }
@@ -846,8 +846,8 @@ int play_tick(struct conn *c, uint32_t *tmo)
         } else if (o->kind == OP_CHAR && (c->xflags & 1)) {
             int kn = key_of(ch, k), d = 0;
             e = 0;
-            for (int tries = 0; d < kn && tries < 50 && (e = raw_keys(c, c->con, k + d, kn - d)) >= 0; tries++)
-                d += e;                         /* (0: a busy machine took none this time) */
+            while (d < kn && (e = raw_keys(c, c->con, k + d, kn - d)) > 0)
+                d += e;
             e = d == kn ? 1 : -1;
         } else
             e = o->kind == OP_CHAR ? wsb_os_con_input(c->con, WSB_IN_TEXT, &ch, 1) : raw_keys(c, c->con, &ch, 1);

@@ -117,7 +117,7 @@ zenith-render -client HOST[:PORT] URL    (the PC's test client: one page, the fr
   once every 2 s when nothing changed for 5 s, and stop when nothing changed for 30 s (the rate 0 setting: only
   after input). Changes coalesce: a slow Amiga simply gets fewer frames, never a queue.
 
-## 5. The protocol (version 1)
+## 5. The protocol (version 1; version 2 since 2026-12-24: C_HELLO carries 16 bytes of the viewer's nonce after the proof, docs/d124-remote-full.md section 8)
 
 One TCP connection, the Amiga's. Every message: a 4-byte length (of what follows: the type and the payload, at most
 the client's `maxmsg`, and never more than 1 MB), a 1-byte type, the payload. Every number is **big-endian** (the 68k's

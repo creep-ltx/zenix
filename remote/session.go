@@ -23,6 +23,7 @@ import (
 )
 
 type clientHello struct {
+	cnonce    []byte // the viewer's 16 random bytes (protocol 2): the seal's keys hang on them too
 	w, h      int
 	mode      int
 	pens      []uint32

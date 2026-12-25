@@ -1,0 +1,8 @@
+imap mail.example.org
+user me
+pass secret
+smtp smtp.example.org
+from Me <me@example.org>
+tls starttls
+port 143
+limit 50

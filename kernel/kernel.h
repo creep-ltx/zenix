@@ -772,7 +772,7 @@ struct proc *proc_by_pid(int pid);
  * pointers move (no MMU, so the server reads and writes the client's
  * buffers directly). The sender is blocked until the server replies. */
 #define NSVC  12               /* D11 service entries (svc.c); port slots 0..NSVC-1 are their held ports */
-#define NPORT (NSVC + 16)       /* the held ports, then 16 ordinary ones */
+#define NPORT (NSVC + 28)       /* the held ports, then 28 ordinary ones (16 until 2026-12-25: about 13 desktop programs) */
 #define MSG_QUEUED  1
 #define MSG_SERVING 2
 #define MSG_DONE    3
@@ -1269,6 +1269,7 @@ int gcon_active(void);                  /* the grabbed console is shown: keys an
 int gcon_grabbed(void);                 /* a console is in graphics mode (card.c's palette and test view refuse) */
 int gcon_away(int to);                  /* con_switch: ask the server to let go -> 1, the switch waits */
 int gcon_shown(int con);                /* con_show: con is the grabbed console -> 1, the server's screen */
+int gcon_full(void);                    /* its ring has no room for another key with its modifiers */
 void gcon_key(u8 code, u16 qual, const u8 *ch);
 void gcon_work(void);                   /* kwork: the pointer's records, the release's deadline */
 void gcon_vblank(void);                 /* the vertical-blank interrupt: the pointer's control words */

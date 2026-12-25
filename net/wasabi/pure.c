@@ -319,3 +319,51 @@ uint32_t wsb_errcode(int e, int write)
     }
     return 0;
 }
+
+/* ---- the send queue (from core.c: plain memory, so the PC's unit test reaches it) ---- */
+/* The queue's free bytes. A frame with a payload leaves room for one empty frame (OK, END, PONG: 5 bytes) after it,
+ * and an empty frame needs its 5 bytes like any other. (qroom answered 0 both for "exactly 5 free" and for "0 to 4
+ * free", and an empty frame asks for 0: it was queued without room, up to 5 bytes past the 4 KB block, and from then
+ * on the count had wrapped and nothing was ever refused again. A listing of 4,087 to 4,091 bytes did it, and so did
+ * PINGs from a client that does not read: round 2 of the audit of 2026-12-24, userland-39.) */
+static uint32_t qfree(struct conn *c)
+{
+    uint32_t used = c->outn - c->outoff;
+    return used < WSB_OUTCAP ? WSB_OUTCAP - used : 0;
+}
+uint32_t qroom(struct conn *c)
+{
+    uint32_t f = qfree(c);
+    return f >= 10 ? f - 10 : 0;
+}
+uint8_t *qres(struct conn *c, uint32_t n)
+{
+    if (c->fd < 0 || (n ? qroom(c) < n : qfree(c) < 5))
+        return 0;
+    if (c->outoff) {
+        memmove(c->out, c->out + c->outoff, c->outn - c->outoff);
+        c->outn -= c->outoff;
+        c->outoff = 0;
+    }
+    return c->out + c->outn + 5;
+}
+void qcommit(struct conn *c, uint8_t tag, uint32_t n)
+{
+    c->out[c->outn] = tag;
+    put32(c->out + c->outn + 1, n);
+    if (c->outn == c->outoff)
+        c->qstart = 1;
+    c->outn += 5 + n;
+}
+int q(struct conn *c, uint8_t tag, const void *p, uint32_t n)
+{
+    uint8_t *d = qres(c, n);
+    if (!d)
+        return -1;
+    if (n)
+        memcpy(d, p, n);
+    qcommit(c, tag, n);
+    return 0;
+}
+int qok(struct conn *c) { return q(c, WT_OK, 0, 0); }
+int qend(struct conn *c) { return q(c, WT_END, 0, 0); }

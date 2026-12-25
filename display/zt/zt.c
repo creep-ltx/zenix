@@ -778,7 +778,10 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
         }
         int g = (k->flags & ZWF_GROW) && spare > 0 ? each + (left-- > 0) : 0;
         if (v) {
-            int kw = k->flags & ZWF_FILL ? W : k->mw < W ? k->mw : W;
+            /* (a label has the whole line: a longer text set later goes past its first width, and a shorter one after it
+             * must clear what that covered: the monitor's "100%" then "7%") */
+            int line = (k->kind == ZW_LABEL || k->kind == ZW_HEAD) && !(k->flags & ZWF_RIGHT);
+            int kw = k->flags & ZWF_FILL || line ? W : k->mw < W ? k->mw : W;
             place(k, x, y, kw, k->mh + g);
             y += k->mh + g + t->gap;
         } else {

@@ -153,7 +153,8 @@ pointers.
 - `/proc`; more than 8 supplementary groups a process (`NGROUPS`; login, su and sudo say so and keep the first 8);
   a shadow password file (`/etc/passwd` is
   world-readable; the hashes are 1000 rounds of salted SHA-256, a number chosen for a 14 MHz 68020, not measured on
-  hardware); user and group ids are 16 bits.
+  hardware: the keyring's Argon2i protects the passwords saved in it far better than this protects the login password
+  that opens it, audit 2026-12-24 userland-10); user and group ids are 16 bits.
 - Shared libraries, but for one: `/lib/libzt.1`, Zenith's kit, which every Zenith program binds at load (D72, ZEXL: one copy of its code in memory). Every other program is static.
 - USB (D46): only a Pi 4's or CM4's own USB 2.0 port under Emu68 (the BCM2711's xHCI, `otg_mode=1`); one USB stick
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB
@@ -249,7 +250,7 @@ pointers.
   files, 2 ordinary message ports or the last pseudo-terminal; one user owns at most 6 of the 8 pseudo-terminals
   (`USER_PTYS`, audit CON-08), his sessions included, so another user still finds one. There is no limit on the memory one user's processes
   hold together beyond that, none on CPU time, and none of this stops root's own programs from taking everything.
-- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
+- 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 40 message ports (12 held for services, 28 ordinary: one a desktop program), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
   at most 255 bytes, in a system call and once made absolute (the working directory included when anything but the
   root is mounted; the working directory's own text too; -ENAMETOOLONG beyond, never cut; also where a link's target
