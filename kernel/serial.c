@@ -242,9 +242,6 @@ static void serial_losses(void)
     rx_overrun_told = ov;
 }
 
-/* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
- * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
- * the process table (proc_dump, D111). */
 static u8 rx_deaf;                      /* D131: what arrives is not typed on the console (nor the test hook's) */
 
 /* SYS_ttymirror 2 and 3. Off also drops what the consoles' queues hold: with init's setting, what was sent to the port
@@ -256,6 +253,9 @@ KCOLD void serial_input(int on)
         tty_forget();
 }
 
+/* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
+ * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
+ * the process table (proc_dump, D111). */
 void serial_work(void)
 {
     static u8 hot;

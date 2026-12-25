@@ -527,11 +527,6 @@ long tty_read(int i, void *buf, u32 n)
     }
 }
 
-/* ---- DESIGN D20 7.2: pseudo-terminals. The line discipline above is the consoles'; a pty's output goes into its ring
- * (out, pty_write) and its input comes from the master's writes (ptm_write -> input). Everything runs in the system
- * calls of the processes holding the two ends (no interrupt touches a pty), so the kernel's no-preemption rule keeps
- * every check-then-block here whole, as in tty_read. ---- */
-
 /* D131, the serial port's input switched off: what is typed ahead on the consoles is dropped */
 KCOLD void tty_forget(void)
 {
@@ -539,6 +534,11 @@ KCOLD void tty_forget(void)
         if (tt[i])
             tt[i]->qhead = tt[i]->qtail = tt[i]->llen = tt[i]->over = tt[i]->eof_pending = 0;
 }
+
+/* ---- DESIGN D20 7.2: pseudo-terminals. The line discipline above is the consoles'; a pty's output goes into its ring
+ * (out, pty_write) and its input comes from the master's writes (ptm_write -> input). Everything runs in the system
+ * calls of the processes holding the two ends (no interrupt touches a pty), so the kernel's no-preemption rule keeps
+ * every check-then-block here whole, as in tty_read. ---- */
 
 static int ctty_users(int i)
 {
@@ -548,10 +548,11 @@ static int ctty_users(int i)
     return 0;
 }
 
+#define USER_PTYS (NPTY - 2)                /* CON-08: root's own one, and one that another user finds */
+
 /* /dev/ptmx: the lowest free number. A number is free only when its master and every slave descriptor are closed and
  * no living process names it as its controlling tty (tty_gc), so a lingering process of a hung-up session never
  * reads the next session's input or gets its signals */
-#define USER_PTYS (NPTY - 2)                /* CON-08: root's own one, and one that another user finds */
 long pty_alloc(void)
 {
     if (!dead) {

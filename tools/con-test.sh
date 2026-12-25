@@ -46,7 +46,7 @@ else echo "FAIL the Unicode font on demand: $uf"; pass=0; fi
 # serial line cannot switch it on again, so /etc/profile does, after a while
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 { debugfs -R "cat /etc/console" $BD/zenix.hdf 2>/dev/null; echo "serial-input off"; } > $OUT/console-conf
-printf 'echo in-pro""file\nsleep 6\nconmirror input on\necho input-""on\n' > $OUT/profile
+printf 'sleep 20\necho in-pro""file\nsleep 60\nconmirror input on\necho input-""on\n' > $OUT/profile    # (long sleeps: fast mode)
 for f in console-conf:console profile:profile; do
     debugfs -w -R "rm /etc/${f#*:}" $BD/zenix.hdf >/dev/null 2>&1
     debugfs -w -R "write $OUT/${f%:*} /etc/${f#*:}" $BD/zenix.hdf >/dev/null 2>&1
