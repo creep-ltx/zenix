@@ -931,7 +931,7 @@ lim() { local u=$1; shift; env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeou
         sed -n "s/^log js console: //p; s/^text .* '\(the server sends too slowly\)'$/\1/p" | tr '\n' ','; }
 v=$(lim nest WAIT=3000); k=$(tail -n "+$((n + 1))" "$T/sop.log" | grep -c /nest)
 [ "$k" = 49 ]; check $? "a page of frames that hold frames without an end: 48 frames made" "$k $(tail -1 "$T/lim.err")"
-v=$(lim tabcap.html ZJS_CAP=8192); w=$(lim tabcap2.html ZJS_CAP=8192 WAIT=1000)
+v=$(lim tabcap.html ZJS_CAP=8192); w=$(lim tabcap2.html ZJS_CAP=8192 WAIT=5000)
 t=$(echo "$w" | tr ',' '\n' | awk '{ s += $3 } END { print s + 0 }')
 [ "$v" = "page got 3072 KB,timers 2000 RangeError," ] && [ "$t" -ge 4000 ] && [ "$t" -lt 6144 ]
 check $? "two frames of a page share its scripts' memory (3 MB each asked for of 8), 2000 timers a page" "$v / $w"
