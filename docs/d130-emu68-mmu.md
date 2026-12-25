@@ -171,6 +171,12 @@ whole machine: "memory protection paused for ZINE", 2 s, "back on, the kernel ch
 were stopped as before, so Emu68's MMU is locked and opened again with the register image. No program was stopped but
 those meant to be. Not tried: a USB device.
 
+### 7.6 The suites before the merge (2026-12-25, main 3e0f356d merged in)
+
+`mmu-test` all 10 models; `mmu-suite` on the 030, 040 and 060, 8 of 9 tests on each; `zine-guest-test` 11 of 12 parts.
+The two that fail are main's: `mounttest` expects 16 ordinary ports where there are 28 now, `zine-guest-test a` found
+that new windows were not told they are active (fixed on focusfix).
+
 ## 8. Approval
 
 - 2026-12-24: the feature approved ("Yes", to "Do you approve this as a new Zenix feature, and when should it be done?").
