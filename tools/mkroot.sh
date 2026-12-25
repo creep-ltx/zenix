@@ -70,6 +70,8 @@ case " $PROGS " in *" netd "*) lic net/lwip/COPYING lwIP;; esac
 case " $PROGS " in *" gzip "*|*" zup "*) lic user/miniz/LICENSE miniz;; esac
 case " $PROGS " in *" rz "*) lic user/xfer/LICENSE zmodem;; esac
 # the TrueType font (DESIGN D51) with its notice (BSD-3), where the images keep the font folders (not the RAM disk's)
+# MicroKnight 7/7 (by luNix), the desktop's font on the chipset when none is chosen, as the desktop package has it
+if [ -d "$T/usr/share/fonts/amiga" ]; then cp -r "$(dirname "$0")"/../display/fonts/microknight7* "$T/usr/share/fonts/amiga/"; fi
 if [ -d "$T/usr/share/fonts/truetype" ]; then cp "$(dirname "$0")/../display/ttf/go.ttf" "$T/usr/share/fonts/truetype/"
     lic display/ttf/gofont.LICENSE gofont; fi
 # Sumi, Maki, Markdown, Ahiru (ports/PROG): the notices of the owner's MIT code in them, their own and the text-UI library's
