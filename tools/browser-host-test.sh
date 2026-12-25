@@ -52,6 +52,8 @@ static inline int clz32(uint32_t a) { return __builtin_clz(a); }
 static ureg hash_uintptr(ureg a) { return (ureg)(uint32_t)a * 0x61c88647u; }
 EOC
     qfn 'static uintptr_t hash_atom(' | sed 's/uintptr_t/ureg/g'
+    echo 'typedef void JSObject;'
+    qfn 'static uint32_t js_object_list_get_hash(' | sed 's/uintptr_t/ureg/g'
     qfn 'static uint32_t get_shape_hash(' | sed 's/uint32_t h,/ureg h,/'
     echo 'static uint32_t vars_mask(uint32_t m) {'; grep -m1 -E '^ *m = .*clz32\(m\)' "$Q"; echo 'return m; }'
     cat <<'EOC'
@@ -61,8 +63,10 @@ int main(void)
     int bad = 0;
     for (uint32_t bits = 1; bits <= 16; bits++)
         for (uint32_t a = 1, mask = (1u << bits) - 1; a < 5000; a++) {
-            if ((uint32_t)hash_atom(a, mask) != ref_atom(a, mask) && bad++ < 3)
-                printf("hash_atom(%u, %u) = %u, not %u\n", a, mask, (unsigned)hash_atom(a, mask), ref_atom(a, mask));
+            if ((uint32_t)hash_atom(a ^ 0x5a5a5, mask, 0x5a5a5) != ref_atom(a, mask) && bad++ < 3)
+                printf("hash_atom(%u, %u) = %u, not %u\n", a, mask, (unsigned)hash_atom(a, mask, 0), ref_atom(a, mask));
+            if (mask > 1 && js_object_list_get_hash((void *)(ureg)a, mask + 1) != ref_atom(a, mask) && bad++ < 3)
+                printf("js_object_list_get_hash(%u, %u) wrong\n", a, mask + 1);
             if (get_shape_hash((ureg)a * 0x9e370001u, bits) != (a * 0x9e370001u) >> (32 - bits) && bad++ < 3)
                 printf("get_shape_hash(%u bits) of %u wrong\n", bits, a);
         }
@@ -101,12 +105,12 @@ EOC
 cc -o "$T/tried" "$T/tried.c" 2> "$T/tried.log" && "$T/tried" > "$T/tried.out"
 check $? "the keyring's web password goes to a host by itself once, 40 hosts in a run" "$(head -3 "$T/tried.out" "$T/tried.log" 2>/dev/null)"
 A=${NETSURF_ARCHIVES:-$HOME/.cache/zenix-netsurf}
-if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.17.0.tar.gz" ]; then
+if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.19.0.tar.gz" ]; then
     mkdir -p "$T/vend/tools" "$T/vend/ports/netsurf"
     cp tools/netsurf-vendor.sh "$T/vend/tools/"
     (cd ports/netsurf && cp -r patches zenix README netsurf.mk "$T/vend/ports/netsurf/" 2>/dev/null)
     (cd "$T/vend" && bash tools/netsurf-vendor.sh "$A/netsurf-all-3.11.tar.gz" "$A/netsurf-switch-93d00ff.tar.gz" \
-        "$A/quickjs-ng-0.17.0.tar.gz") > "$T/vend.log" 2>&1 &&
+        "$A/quickjs-ng-0.19.0.tar.gz") > "$T/vend.log" 2>&1 &&
         diff -rq "$T/vend/ports/netsurf/upstream" ports/netsurf/upstream > "$T/vend.diff" &&
         diff -rq "$T/vend/ports/netsurf/gen" ports/netsurf/gen >> "$T/vend.diff"
     check $? "ports/netsurf/upstream and gen are what tools/netsurf-vendor.sh makes from the release archives and the patches" \

@@ -163,7 +163,7 @@ From: Zenix (2026-12-24).
  			       int argc, JSValueConst *argv)
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -2593,6 +2593,18 @@ JSContext *JS_GetPendingJobContext(JSRuntime *rt)
+@@ -2784,6 +2784,18 @@
      return NULL;
  }
  
@@ -184,7 +184,7 @@ From: Zenix (2026-12-24).
  int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx)
 --- a/quickjs/quickjs.h
 +++ b/quickjs/quickjs.h
-@@ -1250,6 +1250,8 @@ JS_EXTERN int JS_EnqueueJob(JSContext *ctx, JSJobFunc *job_func,
+@@ -1357,6 +1357,8 @@
  JS_EXTERN bool JS_IsJobPending(JSRuntime *rt);
  JS_EXTERN JSContext *JS_GetPendingJobContext(JSRuntime *rt);
  JS_EXTERN int JS_ExecutePendingJob(JSRuntime *rt, JSContext **pctx);

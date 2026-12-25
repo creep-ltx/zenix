@@ -1037,7 +1037,7 @@ static JSValue mod_import(JSContext *ctx, JSValueConst this_val,
 
 	if (argc < 1 || (url = JS_ToCString(ctx, argv[0])) == NULL)
 		return JS_ThrowTypeError(ctx, "import(): no address");
-	p = JS_LoadModule(ctx, url, url);
+	p = JS_LoadModule(ctx, url, url, JS_UNDEFINED);
 	JS_FreeCString(ctx, url);
 	return p;
 }

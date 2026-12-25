@@ -484,7 +484,7 @@ Built 2026-12-17 on branch `d84-webjs` as section 14 (revision 2) says; *measure
 (an A1200 with a cycle-exact 68020, run in fast mode: the emulated time is a stock 68020's, so the times below are what
 a 14 MHz 68EC020 takes; still an emulator, not a real machine) and on the PC (64-bit, ASan).
 
-**What works.** `zenith-web-js` runs ES2023 scripts (QuickJS-ng 0.17.0) through netsurf-switch's back end on NetSurf
+**What works.** `zenith-web-js` runs ES2023 scripts (QuickJS-ng 0.17.0 then, 0.19.0 since 2026-12-25: section 21) through netsurf-switch's back end on NetSurf
 3.11 with Zenix's four patches: `document.write` while a page is parsed, the DOM (`getElementById`, `textContent`,
 `innerHTML`, `className` ...), timers, click handlers, `location.href`, module scripts, and **pages drawn again after a
 script changes them** (patch 0001: a timer's and a click's changes are on the screen, `zwebjs-js.png`,
@@ -825,3 +825,11 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
 - **Frames, timers, slow servers** (desktop2-13, patch 0053, `zjs.c`, `fetch_http.c`): the numbers and what is left
   without a limit are in docs/limits.md, "The browser". `script-memory` holds a page's and its frames' scripts
   together (each frame had it whole).
+- **QuickJS-ng 0.19.0** (desktop2-08, 2026-12-25; 0.17.0 before). 0.18 and 0.19 fix memory errors a script can reach
+  (contexts made without memory, WeakMap, JSON, RegExp, Array.find after an interrupt, typed arrays), and seed the
+  hash tables per run. Zenix's patches carried over: of 67 changes four had to be done by hand. New for them: the
+  collector's object list has a hash of its own, masked as the others (0007: Emu68); 0040's own opcode for
+  `obj[key] = val` is gone, since the engine converts the key once by itself now (after the value, as the language has
+  it); the interrupt handler and `JS_LoadModule` changed (0054). An out-of-memory error can no longer be caught by the
+  script. The seeds come from the clock (Zenix's build has no other source in the engine). On a 32-bit PC nine small
+  loops ran as fast as before, within 5 %.

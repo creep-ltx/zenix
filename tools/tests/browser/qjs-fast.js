@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // D118 (Zenix patch 0040): what the fast paths for array walks and Math calls must not change, run by
-// tools/browser-host-test.sh with QuickJS on the PC. qjs-fast.expect is QuickJS-ng's output before the patch, which is
-// node's (print() as console.log) but for two lines where QuickJS already differed from V8: "assign order" (an
-// undefined or null object's key made a property key before the TypeError) and "toPrimitive count" (3 in V8)
+// tools/browser-host-test.sh with QuickJS on the PC. qjs-fast.expect is QuickJS-ng 0.19's output without the patch, which
+// is node's (print() as console.log) but for two lines where QuickJS differs from V8: "assign order" (an undefined or
+// null object's key made a property key before the TypeError) and "toPrimitive count" (3 in V8)
 // semantics of for-of / destructuring / Math fast paths; compared with node
 var out = [];
 function p() { out.push(Array.prototype.map.call(arguments, String).join(' ')); }

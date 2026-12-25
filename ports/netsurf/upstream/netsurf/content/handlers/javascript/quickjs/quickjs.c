@@ -43,7 +43,7 @@
 
 
 /* abort long-running scripts via the runtime interrupt hook */
-static int qjs_interrupt_handler(JSRuntime *rt, void *opaque)
+static int qjs_interrupt_handler(JSContext *ctx, void *opaque)
 {
 	struct jsheap *heap = opaque;
 	uint64_t now;
@@ -78,7 +78,7 @@ void qjs_deadline_stop(struct jsthread *thread)
 
 bool qjs_out_of_time(struct jsthread *thread)
 {
-	return qjs_interrupt_handler(thread->heap->rt, thread->heap) != 0;
+	return qjs_interrupt_handler(thread->ctx, thread->heap) != 0;
 }
 
 /* minimal console for script diagnostics */
