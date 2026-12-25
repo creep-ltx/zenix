@@ -17,6 +17,13 @@
 #                runs zenixboot; Zenix's `reboot` goes through the menu again, and the second boot must show the first
 #                as the previous one (`dmesg -p`): the menu takes the whole klog area, so the free-memory header exec
 #                writes after an allocation never lands in a log slot (D15 step 0)
+#   menu-serial  the boot menu on the serial port (DESIGN D131): noise, digits and Return choose nothing; whole lines
+#                do (stop, menu, boot N, a burst, Backspace), after a failed command too; the port, its interrupt and
+#                AmigaOS's rate given back before an entry runs; the menu, zenixboot and the kernel in one capture at
+#                115200 baud (FS-UAE's log says the rates)
+#   menu-noise   noise all through the countdown: it goes on, and the default starts
+#   menu-no      "serial no" in S:BootMenu.conf; menu-busy: another program has the port (serhog): the menu without it
+#   menu-time    how long the menu takes with the port, menu-alone with no serial port at all: the same
 #   errors       A1200 3.1, a Startup-Sequence that runs zenixboot six times: a missing kernel, a damaged one, two bad RAM disks
 #                (each an error, back to AmigaOS), CHECK (loads, checks, returns), then RAM=ramdisk (Zenix with its
 #                root in RAM); the last two with RTG (DESIGN D43), which finds no Picasso96 there, says so and goes on
@@ -35,7 +42,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zenixboot-serial}
 KDIR=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import fsuae_conf; print(fsuae_conf.kickstart_dir())')
 K32=${ZENIX_KICK32:-$KDIR/kick32-a1200.rom}
 K205=${ZENIX_KICK205:-$KDIR/kick205-a600.rom}
-SETUPS="${*:-a1200-31 a1200-040 a1200-32 a600-205 a600-68000 card-root errors bootmenu dcache dcache-off a1200-030mmu}"
+SETUPS="${*:-a1200-31 a1200-040 a1200-32 a600-205 a600-68000 card-root errors bootmenu menu-serial menu-noise menu-no menu-busy menu-time menu-alone dcache dcache-off a1200-030mmu}"
 B=$(cd "$BD" && pwd)
 pass=1
 check() { if [ "$2" = ok ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
@@ -96,6 +103,33 @@ printf 'timeout 1\ndefault 1\nZenix = run SYS:zenixboot\nShell = shell\n' >"$OUT
 python3 tools/mkffs.py "$OUT/bm-ffs.img" 16632K ZenixBoot "$OUT/bm-ss=S/Startup-Sequence" "$OUT/bm-conf=S/BootMenu.conf" \
     "$B/bootmenu=bootmenu" "$B/zenixboot=zenixboot" "$B/kernel.bin=zenix" >/dev/null || { echo "FAIL mkffs (bootmenu)"; exit 1; }
 python3 tools/mkcard.py ide "$OUT/bootmenu.hdf" "$OUT/bm-ffs.img" "$B/zenix.hdf" >/dev/null || { echo "FAIL mkcard (bootmenu)"; exit 1; }
+
+# the disks of the "menu-*" setups (DESIGN D131, the menu on the serial port): serchk says who has the port and the
+# receive interrupt, serhog takes the port and keeps it (tools/tests/serchk.S)
+prog() {    # name [as options]: serchk.S as a one-hunk AmigaOS program $OUT/name
+    local n=$1; shift
+    "${TOOLPREFIX}as" -m68020 "$@" -o "$OUT/$n.o" tools/tests/serchk.S && "${TOOLPREFIX}objcopy" -O binary -j .text \
+        "$OUT/$n.o" "$OUT/$n.bin" && python3 -c '
+import struct, sys
+c = open(sys.argv[1], "rb").read(); c += bytes(-len(c) % 4); n = len(c) // 4
+open(sys.argv[2], "wb").write(struct.pack(">6I", 0x3F3, 0, 1, 0, 0, n) + struct.pack(">2I", 0x3E9, n) + c + struct.pack(">I", 0x3F2))
+' "$OUT/$n.bin" "$OUT/$n" || { echo "FAIL building $n"; exit 1; }
+}
+prog serchk; prog serhog --defsym HOG=1
+menudisk() {    # setup startup-sequence BootMenu.conf (printf texts)
+    printf "$2" >"$OUT/$1-ss"; printf "$3" >"$OUT/$1-conf"
+    python3 tools/mkffs.py "$OUT/$1-ffs.img" 16632K ZenixBoot "$OUT/$1-ss=S/Startup-Sequence" "$OUT/$1-conf=S/BootMenu.conf" \
+        "$OUT/serchk=serchk" "$OUT/serhog=serhog" "${ZENIX_BOOTMENU:-$B/bootmenu}=bootmenu" "$B/zenixboot=zenixboot" "$B/kernel.bin=zenix" \
+        >/dev/null || { echo "FAIL mkffs ($1)"; exit 1; }
+    python3 tools/mkcard.py ide "$OUT/$1.hdf" "$OUT/$1-ffs.img" "$B/zenix.hdf" >/dev/null || { echo "FAIL mkcard ($1)"; exit 1; }
+}
+MZ='Zenix = run SYS:zenixboot\nFails = run SYS:zenixboot nosuchkernel\nCheck = run SYS:serchk\nShell = shell\n'
+menudisk menu-serial 'FailAt 21\nSYS:serchk\nSYS:bootmenu\n' "timeout 60\ndefault 1\n$MZ"
+menudisk menu-noise 'SYS:bootmenu\n' "timeout 12\ndefault 4\n$MZ"
+menudisk menu-no 'SYS:serchk\nSYS:bootmenu\nSYS:serchk\n' "timeout 8\nserial no\ndefault 4\n$MZ"
+menudisk menu-busy 'SYS:serchk\nSYS:serhog\nSYS:bootmenu\nSYS:serchk\n' "timeout 8\ndefault 4\n$MZ"
+menudisk menu-time 'Echo >SYS:t0 a\nSYS:bootmenu\n' 'timeout 5\nMark = run Echo >SYS:t1 b\n'
+cp "$OUT/menu-time.hdf" "$OUT/menu-alone.hdf"
 
 FLOPPY=; HDTYPE=
 conf() {    # name model rom cpu fast hdf (FLOPPY, HDTYPE: extra lines)
@@ -181,6 +215,52 @@ for s in $SETUPS; do
         check "$s: no damaged log reported" "$(grep -aq 'damaged' "$OUT/$s.txt" && echo bad || echo ok)"
         check "$s: dmesg -p has boot 1's whole log (its kernel line)" "$(grep -aq '^prevkernel=1$' "$OUT/$s.txt" && echo ok || echo bad)"
         check "$s: a shell prompt" "$(has $s '^zbok$')" ;;
+    menu-serial)
+        conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"
+        mkdir -p "$OUT/$s.logs"; echo "logs_dir = $OUT/$s.logs" >>"$OUT/$s.fs-uae"     # FS-UAE's own log: the rates
+        run $s 400 tools/tests/menu-serial.txt
+        L=$OUT/$s.log
+        check "$s: the menu is printed, with its entries, the default and the countdown" \
+            "$(grep -aq '^ \* 1  Zenix$' $L && grep -aq '^   4  Shell$' $L && grep -aq '^Entry 1 (\*) starts in 60 s\.$' $L && echo ok || echo bad)"
+        check "$s: noise and digits with Return choose nothing; a wrong line gets the hint" \
+            "$([ "$(grep -a '^Starting ' $L | head -1)" = "Starting 3  Check..." ] && grep -aq '^Not understood: boot 1-4' $L && echo ok || echo bad)"
+        check "$s: what is typed is echoed; a burst arrives whole" "$(has $s '^stop$')"
+        check "$s: the entries started are the ones asked for, in order (Backspace edits the line)" \
+            "$([ "$(grep -a '^Starting ' $L | tr '\n' ' ')" = "Starting 3  Check... Starting 2  Fails... Starting 1  Zenix... " ] && echo ok || echo bad)"
+        check "$s: a command that fails is said there, and the menu can be used on" "$(has $s 'nosuchkernel ended with code 20')"
+        # (exec's SetIntVector with no interrupt, as there was none, fills the vector's data and code with -1)
+        check "$s: before an entry runs, the port, the interrupt and its vector are given back" \
+            "$([ "$(grep -ac '^serchk: port free bits free rbf 0 vector [0-9A-F]* [0-9A-F]* 0$' $L)" = 2 ] && echo ok || echo bad)"
+        # the rate at each SERPER write: serchk (9600), the menu, back to AmigaOS's, ... zenixboot, the kernel
+        rates=$(grep -ah 'SERIAL: period=' "$OUT/$s.logs"/* | sed 's/.*baud=\([0-9]*\).*/\1/' | uniq | tr '\n' ' ')
+        check "$s: the menu, zenixboot and the kernel at 115200, AmigaOS's 9600 in between ($rates)" \
+            "$(case "$rates" in "9600 115200 "*" 115200 ") echo ok ;; *) echo bad ;; esac)"
+        check "$s: one capture: the menu, zenixboot, the kernel, a shell prompt" \
+            "$([ "$(has $s 'zenixboot [0-9.b]*: loading zenix (')$(has $s 'kernel: [0-9]* bytes at')$(has $s '^zbok$')" = okokok ] && echo ok || echo bad)"
+        ;;
+    menu-noise)
+        conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"; run $s 120 tools/tests/menu-noise.txt
+        check "$s: the countdown goes on through noise and starts the default" \
+            "$([ "$(grep -a '^Starting ' "$OUT/$s.log" | tr '\n' ' ')" = "Starting 4  Shell... " ] && ! grep -aq 'countdown is stopped' "$OUT/$s.log" && echo ok || echo bad)"
+        ;;
+    menu-no|menu-busy)
+        conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"; run $s 120 tools/tests/$s.txt
+        check "$s: nothing of the menu on the serial port, typed lines do nothing, the default starts after the countdown" \
+            "$(! grep -aq 'Boot menu\|Starting\|Not understood' "$OUT/$s.log" && [ "$(grep -ac '^serchk: ' "$OUT/$s.log")" = 2 ] && echo ok || echo bad)"
+        [ $s = menu-busy ] && check "$s: the port stays the other program's" "$(has $s '^serchk: port taken bits free')"
+        ;;
+    menu-time|menu-alone)       # (alone: no serial port in the emulator at all; the two times are compared below)
+        conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"
+        [ $s = menu-alone ] && sed -i '/serial/d' "$OUT/$s.fs-uae"
+        [ $s = menu-time ] && T=tools/tests/menu-time.txt || T=
+        run $s 60 $T
+        t0=$(python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t0) t1=$(python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t1)
+        dt=$((${t1:-0} - ${t0:-0}))
+        echo "$s: $dt ticks (1/50 s) from before the menu to its entry"; echo $dt >"$OUT/$s.dt"
+        check "$s: the 5 s countdown starts the entry" "$([ $dt -ge 250 ] && [ $dt -le 400 ] && echo ok || echo bad)"
+        [ -f "$OUT/menu-time.dt" ] && [ -f "$OUT/menu-alone.dt" ] && check "the menu takes the same time with and without a serial port (within 0.2 s)" \
+            "$(d=$(($(cat "$OUT/menu-time.dt") - $(cat "$OUT/menu-alone.dt"))); [ ${d#-} -le 10 ] && echo ok || echo bad)"
+        ;;
     dcache|dcache-off)
         HDTYPE="uae_mbresmem_size = 64
 uae_mmu_model = 68060" conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' 68060 0 "$OUT/$s.hdf"

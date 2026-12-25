@@ -39,8 +39,10 @@ DESCRIPTION
     are collected, magenta when AmigaOS is off: the boot colours of the
     floppy (docs/pi-first-boot.md). On an error the AmigaOS screen comes
     back with the message. Every message is also sent to the serial port
-    (9600 baud, through exec's RawPutChar), so a boot can be followed with
-    a cable.
+    (115200 baud, as bootmenu(8)'s menu before and Zenix's console after
+    it, through exec's RawPutChar), so a boot can be followed with a
+    cable. Back in AmigaOS (CHECK, an error) the port has its usual 9600
+    baud again.
 
     Besides what the boot block switches off (interrupts, DMA, the CIA
     interrupts), zenixboot also stops every floppy motor, shows no screen

@@ -1,0 +1,8 @@
+wait serchk: port free 90
+sleep 1
+send stop\r
+send boot 1\r
+send stop\r
+waitecho serchk: port taken 60
+sleep 1
+stop

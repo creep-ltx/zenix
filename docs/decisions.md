@@ -567,3 +567,10 @@ With the machine set to Swedish time, daylight saving on or off, every date and 
 local time; no mix of UTC and local. The one exception is a person asking for another place's time, who then gets that place's.
 Inside (kernel, disks, protocols) times stay UTC. Delegated to Claude: the lookup's order with `TZ` first, `date -u`,
 the names in `/lib/zones`, and the drivers of AmigaOS's volumes converting with the machine's zone (docs/d128-local-time.md).
+
+## 2026-12-25: the boot menu on the serial port, the port as a keyboard, pseudo-terminals per user, D131 (partner)
+
+The partner approved three things: the boot menu also on the serial port (to choose "Zenix (previous)" from the PC when
+something goes wrong), a setting that stops the serial port from typing on the console (audit CON-11; the default stays
+on), and a limit per user on pseudo-terminals (audit CON-08). Delegated to Claude: whole typed lines only, 115200 baud
+for zenixboot too, `serial-input off` in `/etc/console` with `conmirror input off|on`, and 6 of the 8 for one user.

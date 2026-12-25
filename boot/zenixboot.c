@@ -27,8 +27,8 @@ typedef unsigned char u8;
 #include "zpkgkeys.h"                   /* the build's trusted public keys (tools/zsign.py cheader, D21 6.3): the TEST
                                            key in a test build, tools/keys/zenix-release-*.pub with RELEASE=1 */
 
-#define ZB_VERSION "0.3b1"
-#define ZB_DATE "28.10.2026"
+#define ZB_VERSION "0.3b2"
+#define ZB_DATE "25.12.2026"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: zenixboot " ZB_VERSION " (" ZB_DATE ")";
 
 /* the same numbers as boot/handoff.S */
@@ -172,6 +172,18 @@ static void say(const char *fmt, long a, long b, long c)
     long v[3] = { a, b, c };
     VPrintf(fmt, v);
     zb_serial(fmt, v);
+}
+
+/* back to AmigaOS: its own serial rate again (RawIOInit), once the last byte is out (at most about four byte times;
+ * a CIA read takes 0.7 microseconds or more on any CPU) */
+#define RawIOInit() zb_os(SysBase, -504, 0, 0, 0, 0, 0, 0)
+#define SERPER 0x32
+#define SER_115200 30                   /* kernel/serial.c serial_init: the same number */
+static void serial_back(void)
+{
+    for (int i = 0; i < 500 && (CUSTOM(0x18) & 0x3000) != 0x3000; i++)     /* SERDATR: TBE and TSRE */
+        (void)*(volatile u8 *)0xBFE001;
+    RawIOInit();
 }
 
 /* ---- the display: the stage colours while loading, and back to AmigaOS's screen if something fails ---- */
@@ -988,9 +1000,10 @@ int zb_main(void)
     DOSBase = OpenLibrary("dos.library", 37);
     GfxBase = OpenLibrary("graphics.library", 37);
     if (!DOSBase || !GfxBase) return 20;
-    zb_os(SysBase, -504, 0, 0, 0, 0, 0, 0);     /* RawIOInit: the serial port at 9600 baud for zb_serial */
+    RawIOInit();                        /* the serial port for zb_serial, at 9600 baud ... */
+    CUSTOM(SERPER) = SER_115200;        /* ... and at the rate of the boot menu before and Zenix after (D131) */
     rda = ReadArgs(tmpl, args, 0);
-    if (!rda) { fail_dos("zenixboot"); return 20; }
+    if (!rda) { fail_dos("zenixboot"); serial_back(); return 20; }
     const char *kname = args[0] ? (const char *)args[0] : "zenix";
     const char *rname = (const char *)args[1];
     int check = args[2] != 0, prev = args[3] != 0;
@@ -1218,6 +1231,7 @@ out:
     if (iobuf) FreeMem(iobuf, 4096);
     if (klog) FreeMem(klog, KLOG_AREA_SIZE);
     FreeArgs(rda);
+    serial_back();
     CloseLibrary(GfxBase);
     CloseLibrary(DOSBase);
     return rc;

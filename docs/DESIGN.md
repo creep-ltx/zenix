@@ -556,3 +556,22 @@ regions, which made `malloc` take chunks of megabytes. Now a program of 64 KB or
 (code, data, stack: `tools/mkzexe.py --split` appends a record saying where the code ends, which an older kernel
 ignores), and a process holds up to 1,024 regions in a table of its own, so `malloc` grows in steps of at most 256 KB.
 Old program files and old kernels keep working with new ones. The note: [d129-process-memory.md](d129-process-memory.md).
+
+## D131. The boot menu on the serial port; the port as a keyboard switched off; pseudo-terminals per user (the partner, 2026-12-25; built 2026-12-25, branch d131-serial)
+**The menu.** `bootmenu` prints its entries once on the serial port and takes whole typed lines there: `boot N`, `stop`,
+`menu`, so "Zenix (previous)" can be chosen from another computer. One terminal at 115200 8N1 follows the menu, zenixboot
+(which sets the kernel's rate after `RawIOInit`; it was 9600) and the kernel. The port is taken as AmigaOS wants it
+(misc.resource, both units; somebody else's: no serial menu), bytes come by the RBF interrupt into a ring (a look every
+40 ms loses a burst), and everything is given back before any entry runs, the rate too. Sending never waits for a
+terminal: Paula sends without one, and a buffer that stays full means the text is dropped. Noise, digits and Return
+neither choose nor stop the countdown, because only a whole known line counts; not chosen: single keys as on the
+screen, which one noisy byte could press. After a command that came back, the menu can be asked for from the port too,
+or the screen's "Press Return" would end the serial user's way out. `serial no` in S:BootMenu.conf switches it off.
+**The port as a keyboard** (audit 2026-12-24, CON-11): what the serial port receives is typed on the console shown, with no
+login of its own. It stays on by default (the tests' cable and the rescue line); `/etc/console`'s `serial-input off` (init, at
+every start) and root's `conmirror input off|on` switch it, with the 0x1D hook. No new system call: `SYS_ttymirror`
+answers the values 2 and 3. Off drops what the consoles' queues hold, so nothing sent during the start reaches the first
+shell. The output, the log and `/dev/ttyS0` (SLIP, cu, Zmodem) are not touched.
+**Pseudo-terminals** (audit 2026-12-24, CON-08): one user owns at most 6 of the 8 (`USER_PTYS`, `NPTY` - 2): the last one is
+root's already (K-04), and one more is left so that a second user can still log in or open a window. A session counts
+for the user login gave it to.
