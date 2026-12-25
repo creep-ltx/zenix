@@ -149,7 +149,8 @@ def script(part):
         s += ["run /bin/zenith-budget -v -d %s /root/zb/home2.zbudget" % TODAY, "sleep 3500"] + dump("small-month", w, h)
         s += key(DOWN) * 12 + dump("small-scrolled", w, h) + key(F[4], None, 500) + dump("small-year", w, h)
         s += key(F[5], None, 500) + dump("small-transactions", w, h) + typ("a") + ["sleep 300"] + typ("99\tFood") + dump("small-form", w, h) + key(ESC, None, 300)
-        s += key(F[6], None, 400) + dump("small-accounts", w, h) + letter("w", CTRL, 600)
+        s += key(F[6], None, 400) + dump("small-accounts", w, h)
+        s += letter("s", CTRL, 900) + letter("w", CTRL, 600)       # (saved first: a log out waits for unsaved work)
     elif part == "speed":
         s += [run + "ten.zbudget", "sleep 6000"]
         s += key(DOWN, None, 150) * 8 + key(LEFT, None, 400) * 3 + key(RIGHT, None, 400) * 3 + key(F[4], None, 1500) + key(F[5], None, 800) + key(DOWN, None, 150) * 25 + key(DOWN, SHIFT, 300) * 6
@@ -289,7 +290,8 @@ def run_check(out, serial, parts):
         check(sum("opened home3.zbudget" in x for x in say) >= 3, "chip: the document opened under zdesk at 4, 8 and 16 colours")
         check(sum("transactions: " in x for x in say) >= 3, "chip: the transactions and the form")
         for n in [a + b for a in ("chip4", "chip8", "chip16") for b in ("", "-chosen", "-year", "-form", "-accounts")]:
-            check(os.path.exists("%s/zb-%s.png" % (out, n)), "chip: a photograph of the screen, %s" % n[4:])
+            f = "%s/zb-%s.png" % (out, n)
+            check(os.path.exists(f) and os.path.getsize(f) > 8000, "chip: a photograph of the screen that is not empty, %s" % n[4:])
     check("displayd: refused" not in log and "refused a drawing order" not in log, "no drawing order refused")
 
 
