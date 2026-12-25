@@ -731,7 +731,10 @@ func (s *session) capture() {
 	t1 := time.Now()
 	pic := toPicture(img, s.pw(), s.ph())
 	if d := os.Getenv("ZWR_DUMP"); d != "" { // (tests: Firefox's own last picture, to compare the client's with)
-		os.WriteFile(filepath.Join(d, fmt.Sprintf("session%d-last.png", s.id)), raw, 0o600)
+		f := filepath.Join(d, fmt.Sprintf("session%d-last.png", s.id)) // (whole or not at all: a client reads it meanwhile)
+		if os.WriteFile(f+".new", raw, 0o600) == nil {
+			os.Rename(f+".new", f)
+		}
 	}
 	z := s.z()
 	zs := z / float64(s.scale) // (the picture's pixels)
@@ -1017,10 +1020,16 @@ func writePNG(path string, p *picture) error {
 		o := i * 4
 		img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = uint8(c>>16), uint8(c>>8), uint8(c), 255
 	}
-	f, err := os.Create(path)
+	f, err := os.Create(path + ".new")
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return png.Encode(f, img)
+	err = png.Encode(f, img)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
 }
