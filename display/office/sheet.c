@@ -13,7 +13,6 @@
 #include "filtui.h"
 #include "chart.h"
 #include "../lib/zpart.h"
-#include "../zenith/zclock.h"
 #include <stdarg.h>
 
 #define ME "zenith-sheet"
@@ -699,10 +698,7 @@ static void newbook(struct book *b, const char *p)
 }
 static int now(int *day, int *sec)
 {
-    struct zc_cfg c;                    /* (the clock's zone, as the panel shows it) */
-    zc_cfg_default(&c);
-    zc_cfg_read(&c);
-    zc_t t = zc_tolocal(&c.tz, (zc_t)sys_time());
+    u32 t = zlocal(sys_time());         /* (local time, as the panel shows it: D128) */
     *day = (int)(t / 86400) + 25569;
     *sec = (int)(t % 86400);
     return 0;
