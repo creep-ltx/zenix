@@ -85,7 +85,7 @@ CLOSE='key 0x10 0x66\nsleep 500\n'        # Amiga+Q: the focused window closed
     # 04, 03: the parsers on the real stacks
     printf 'run /bin/echo za-stack-begin\n'
     printf 'run /bin/zenith-calc ((((((((((((((((((((((((((((((((((((((((1\nsleep 900\n'
-    printf 'run /bin/zenith-calc ------------------------------------------------------------1\nsleep 900\n'
+    printf 'run /bin/zenith-calc 0------------------------------------------------------------1\nsleep 900\n'
     for f in cnest32 cnest200 nest32 form9 form40; do printf 'run /bin/zenith-pdf -v /root/za/%s.pdf\nsleep 1500\n' $f; done
     printf 'order\nrun /bin/echo za-stack-end\nsleep 100\n'
     printf "$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE"
