@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* LibreOffice's .odt for zenith-write (wfile.h, wfint.h; DESIGN D127, docs/d127-office.md 17.5, 18): OpenDocument text
+/* LibreOffice's .odt for zenith-write (wfile.h, wfint.h; DESIGN D127, docs/d127-office.md 20.5, 21): OpenDocument text
  * read (styles.xml, then content.xml) and written. Styles inherit by name; what the document model has no place for is
  * counted (WL_*) and said. */
 #include "wfint.h"

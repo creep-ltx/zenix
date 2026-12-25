@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# zenith-write's core on the PC (DESIGN D127, docs/d127-office.md 17 and 18): the text store and undo under random
+# zenith-write's core on the PC (DESIGN D127, docs/d127-office.md 20 and 21): the text store and undo under random
 # changes beside a simple model, lines and pages against stored results and a second line breaker in Python, the
 # program's own files and damaged copies of them, text and Markdown, .docx and .odt, the PDF, the spelling, tables; and
 # the window itself (write.c) run without a display: what a key does and draws, and keys at random.

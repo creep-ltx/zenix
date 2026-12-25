@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's lines and pages (wdoc.h; DESIGN D127, docs/d127-office.md 17.2-17.3): text measured in the fonts'
+/* zenith-write's lines and pages (wdoc.h; DESIGN D127, docs/d127-office.md 20.2-20.3): text measured in the fonts'
  * own numbers (1/1000 point along a line, twips down the page), lines broken first-fit, paragraphs put on pages. The
  * screen, the PDF and the tests all walk the same lines. */
 #include "wdoc.h"

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The spelling checker (wspell.h; DESIGN D127 4.5, docs/d127-office.md 18): a Hunspell dictionary as tools/mkspell.py
+/* The spelling checker (wspell.h; DESIGN D127 4.5, docs/d127-office.md 21): a Hunspell dictionary as tools/mkspell.py
  * packed it (ZSD1). The words stay on the disk, sorted in blocks of 128 that are read when a word is looked up and
  * kept, the last 24 of them; in memory are the blocks' first words, the flag sets and the affix rules. A word is right
  * when it is in the list, or is one of the list with a suffix or prefix its flags allow, or is made of such words as

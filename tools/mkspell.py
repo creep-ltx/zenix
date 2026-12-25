@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """A Hunspell dictionary (NAME.aff, NAME.dic) made into the form zenith-write's spelling checker reads (DESIGN D127,
-docs/d127-office.md 18; display/office/wspell.c): the words sorted and packed in blocks that are read from the disk as
+docs/d127-office.md 21; display/office/wspell.c): the words sorted and packed in blocks that are read from the disk as
 they are needed, the affix rules as a table. A 4 MB word list is never read as text on the Amiga.
 
     mkspell.py NAME.aff NAME.dic OUT.zsd

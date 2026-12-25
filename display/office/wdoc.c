@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's document: the text store and undo (wdoc.h; DESIGN D127, docs/d127-office.md 17.1). */
+/* zenith-write's document: the text store and undo (wdoc.h; DESIGN D127, docs/d127-office.md 20.1). */
 #include "wdoc.h"
 
 /* ================================================================ UTF-8 */

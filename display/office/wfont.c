@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write: a font's numbers from its .ttf (wdoc.h's struct wface; DESIGN D127, docs/d127-office.md 17.2): the
+/* zenith-write: a font's numbers from its .ttf (wdoc.h's struct wface; DESIGN D127, docs/d127-office.md 20.2): the
  * advances of the characters the display server's fonts have, read once with the TrueType reader; the file is not
  * needed after. */
 #include "wdoc.h"

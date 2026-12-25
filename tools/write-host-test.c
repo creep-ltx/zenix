@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's core on the PC (DESIGN D127, docs/d127-office.md 17; tools/write-host-test.sh): commands on stdin,
+/* zenith-write's core on the PC (DESIGN D127, docs/d127-office.md 20; tools/write-host-test.sh): commands on stdin,
  * answers on stdout. `fuzz SEED N` changes a document at random beside a simple model of it. */
 #include <stdio.h>
 #include <stdlib.h>

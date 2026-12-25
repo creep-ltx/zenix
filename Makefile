@@ -911,7 +911,7 @@ $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(BUILD)/zn-zclock.no $(ZXCOMMON)
 	$(ZLLINK)
-# D127 6.4 (docs/d127-office.md 17-18): zenith-write the word processor: the document, its lines and pages (wdoc, wlay; the
+# D127 6.4 (docs/d127-office.md 20-21): zenith-write the word processor: the document, its lines and pages (wdoc, wlay; the
 # line breaker is a key's time: -O2), its files (wio), the window (write, wextra); its parts: wpdf (pages as a PDF), wfiles
 # (.docx and .odt), spell (the spelling checker)
 WRITEHDRS := display/office/wdoc.h display/office/wview.h display/office/wfont.h display/office/wprint.h display/office/wfile.h display/office/wspell.h

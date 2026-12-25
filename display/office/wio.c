@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's own files (wdoc.h; DESIGN D127, docs/d127-office.md 17.5, 17.7): FORM ZWRT in the office programs'
+/* zenith-write's own files (wdoc.h; DESIGN D127, docs/d127-office.md 20.5, 20.7): FORM ZWRT in the office programs'
  * IFF container, plain text and Markdown. Everything read is untrusted: each number is checked against what it names. */
 #include "wdoc.h"
 #include "iff.h"

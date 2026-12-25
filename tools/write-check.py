@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""tools/write-test.sh's documents, scripts and checks (DESIGN D127 6.4, docs/d127-office.md 17-18).
+"""tools/write-test.sh's documents, scripts and checks (DESIGN D127 6.4, docs/d127-office.md 20-21).
 
     write-check.py data WRITE DIR           the documents, made by tools/write-host-test.c's program WRITE
     write-check.py script rtg|small|files|spell|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset

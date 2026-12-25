@@ -749,11 +749,11 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
-## 17. Write: the design where 6.4 leaves things open (2026-12-24, branch office-write; *proposed*, section 18 says what was built)
+## 20. Write: the design where 6.4 leaves things open (2026-12-24, branch office-write; *proposed*, section 21 says what was built)
 
 Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4 say holds; this section fixes the rest.
 
-### 17.1 The text store (`display/office/wdoc.c`, `wdoc.h`)
+### 20.1 The text store (`display/office/wdoc.c`, `wdoc.h`)
 
 - **A document is a list of paragraphs** (an array of pointers: a paragraph put in or taken out moves 4 bytes for each
   one after it; 100 pages are about 1,500). **A paragraph is its UTF-8 text in one piece of memory with some spare room**
@@ -772,7 +772,7 @@ Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4
 - **Inside the text:** a tab is U+0009, a line break inside a paragraph U+000B, a picture U+FFFC whose run names the
   picture's number in the document's list of objects (the file's own bytes, PNG or JPEG, kept as they came, and a size
   on paper). A page break is the paragraph format's "a new page before". A table is paragraphs that carry a table's number, a row
-  and a column (17.6).
+  and a column (20.6).
 - **One way to change a document:** `wd_replace(from, to, piece)` puts a piece (some text with its runs, or several
   paragraphs) in place of a stretch and gives back what was there. A paragraph's looks belong to its beginning: joining two
   keeps the first one's, as LibreOffice does. Typing, deleting, pasting, bold on a stretch and replace-all are all this
@@ -782,7 +782,7 @@ Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4
 - **Memory:** the text, 4 bytes a run, 44 bytes and three pieces of memory a paragraph, 16 bytes a laid-out line. A
   100-page document (50,000 words, 300 KB of text, 1,500 paragraphs, 4,500 lines) is about 300 + 12 + 100 + 72 = under 500 KB.
 
-### 17.2 Fonts and measuring (`wlay.c`)
+### 20.2 Fonts and measuring (`wlay.c`)
 
 - **Everything is measured in the font's own numbers**, never in pixels: an advance is the font's units times the size,
   kept in 1/1000 point; heights and paper sizes are in twips (1/20 point, Word's unit). So a line breaks at the same
@@ -797,7 +797,7 @@ Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4
   zoom; Write places each word where the layout has it, so the rounding of a pixel font never adds up along a line.
   A client may hold 12 table fonts and the kit has 7: Write keeps the last-used few and gives back the one unused longest, as zenith-web.
 
-### 17.3 Lines and pages
+### 20.3 Lines and pages
 
 - **Lines** are broken first-fit (as Word and LibreOffice): at spaces and after hyphens; a word longer than the line is cut at a character;
   spaces at a line's end hang outside the measure; a tab goes to the paragraph's next stop, else to the next half inch.
@@ -816,7 +816,7 @@ Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4
   are as high as before, nothing after it is touched and only the lines that differ are drawn; when the paragraph grew or shrank, the pages
   after it are found again up to the view at once and the rest while waiting.
 
-### 17.4 Drawing
+### 20.4 Drawing
 
 The page view is a `zt_docview` (5.5): the paper in the theme's field colour with a rim, text in the document's colours made readable on it (as
 Sheet's cells), the cursor a bar, what is chosen on the theme's selection colour. Zoom: the paper's width fitted to the
@@ -824,19 +824,19 @@ window, the text's width fitted (the usual on a 640-pixel screen: an 11-point bo
 On the chipset the pixel is taller than wide: the two directions have their own scale and the fonts are the server's
 1-bit ones in pens. Pictures are scaled by Write to the zoom and given to the server once.
 
-### 17.5 Files
+### 20.5 Files
 
-- **`FORM ZWRT`** (17.7), saved whole to a new file that replaces the old.
+- **`FORM ZWRT`** (20.7), saved whole to a new file that replaces the old.
 - **Plain text and Markdown** in the program (headings, lists, bold, italic, code as mono; a paragraph a line of plain text).
 - **`.docx` and `.odt`** by a part, `/usr/lib/zenith-office/wfiles`, on Sheet's zip and XML code (`zdoc.c`), loaded for a file and
-  given back. Kept both ways: paragraphs, named styles, fonts' names, sizes, the looks of 17.1, lists, tabs, page breaks, paper and
+  given back. Kept both ways: paragraphs, named styles, fonts' names, sizes, the looks of 20.1, lists, tabs, page breaks, paper and
   margins, the header's and footer's text and page numbers, pictures in line, simple tables. Left out, counted and said at opening and
   before the file is written over (Sheet's question): footnotes, comments, tracked changes (the final text is kept), text boxes and
   shapes, columns, sections with other paper, fields other than page numbers, pictures beside text (put in line), merged cells.
 - **PDF** by a part of its own, `/usr/lib/zenith-office/wpdf` (the writer `pdfw.c` and Write's pages), because Sheet's PDF part
   carries Sheet's code.
 
-### 17.6 Tables, spelling, the clipboard
+### 20.6 Tables, spelling, the clipboard
 
 - **A table** is a list of column widths in the document and paragraphs that name it, their row and their column; a row is as
   high as its tallest cell and is not broken across pages; cells have thin lines around them. The cursor walks through cells as
@@ -847,7 +847,7 @@ On the chipset the pixel is taller than wide: the two directions have their own 
   Only the lines in view are checked, a paragraph's result kept until it changes.
 - **The clipboard** is 5.6: plain text for everybody, and the piece as `FORM ZWRT` in `~/.cache/zenith-office/clip-write` with the clipboard's serial.
 
-### 17.7 `FORM ZWRT` version 1
+### 20.7 `FORM ZWRT` version 1
 
 Big-endian. `HEAD`: u16 version 1, u16 flags, u32 paragraphs, 4 char the language ("sv", "en"). `PAGE`: u32 paper width, height, the four margins
 (left, right, top, bottom), header and footer distance, all twips; u8 landscape, u8 the first page's number shown (0: none on page 1). `FONT`: the
@@ -860,18 +860,18 @@ all twips. `STYL`: each named style: u8 length and name, u16 character style, u1
 `TABL`, one a table: u16 its number, u16 columns, then their widths in twips. `TEXT` (may come several times; each holds whole paragraphs): for each paragraph u16 style, u16
 format, u16 table (0: none), u8 row, u8 column, u16 bytes of text, u16 runs, the runs (u16 where, u16 character style), the text. `VIEW`: u32 the cursor's paragraph and byte, u16 zoom.
 
-## 18. As built: Write's first version (2026-12-24, branch office-write)
+## 21. As built: Write's first version (2026-12-24, branch office-write)
 
-Section 17 was the plan; this is what stands. All five stages were built: the text store, lines, pages, the window,
+Section 20 was the plan; this is what stands. All five stages were built: the text store, lines, pages, the window,
 its own files and the PDF (1); styles, lists, headers and footers, pictures (2); `.docx` and `.odt` (3); spelling (4);
 tables (5).
 
-### 18.1 What is where
+### 21.1 What is where
 
 | File | What it is |
 |---|---|
 | `display/office/wdoc.h` | every call of the document, the layout and the files |
-| `wdoc.c` | the text store (17.1): paragraphs, runs, the two tables of looks, named styles, objects, tables' columns; `wd_replace`; undo and redo; counting and finding |
+| `wdoc.c` | the text store (20.1): paragraphs, runs, the two tables of looks, named styles, objects, tables' columns; `wd_replace`; undo and redo; counting and finding |
 | `wlay.c` | fonts' numbers into widths, the line breaker, a line walked piece by piece, pages with their rules, a table's rows (-O2: it is a key's time) |
 | `wio.c` | `FORM ZWRT` written and read, a piece for the clipboard, plain text, Markdown |
 | `wfont.c` | a face's widths from its `.ttf` (display/ttf's reader), the file given back after |
@@ -882,9 +882,9 @@ tables (5).
 | `wspell.c`, `wspell.h` | the part `/usr/lib/zenith-office/spell`: the checker |
 | `tools/mkspell.py` | a Hunspell dictionary packed for the checker (ZSD1); `display/office/dict/`: the Swedish and the English one, as they came |
 
-### 18.2 Where it differs from sections 4-6 and 17
+### 21.2 Where it differs from sections 4-6 and 17
 
-- **A paragraph's text is one piece of memory, not a gap buffer** (17.1 says why); the document is still 5.3's.
+- **A paragraph's text is one piece of memory, not a gap buffer** (20.1 says why); the document is still 5.3's.
 - **The dictionaries are packed on the PC, and stay on the disk** (4.5 had them read as `.dic` and `.aff` into 0.5-1.5 MB of
   memory): the Swedish list is 3.9 MB of text and 269,270 words, which a 14 MHz machine would read for most of a minute
   at every start. `tools/mkspell.py` sorts the words, packs them in blocks of 128 (each word as what it shares with the
@@ -903,7 +903,7 @@ tables (5).
   layout and would bring the viewer's drawing with it.
 - **Sheet's PDF part carries Sheet**, so Write has its own (`wpdf`, 27 KB) around the same writer `pdfw.c`.
 - **`.docx` and `.odt` are one part**, as `.xlsx` and `.ods` are (15.1), not the four of 5.7.
-- **Headers and footers are three texts each** (17.3), not paragraphs: a second line or a picture in a file's header is
+- **Headers and footers are three texts each** (20.3), not paragraphs: a second line or a picture in a file's header is
   said and left out.
 - **A document opens at its beginning**, the cursor's place in `VIEW` is written but not followed: only the first page
   is then laid out before the window shows.
@@ -915,7 +915,7 @@ tables (5).
   slanted on a card; the chipset's fonts have no slanted form, italic text is shown upright there (and is italic in
   the PDF).
 
-### 18.3 How a key is kept short
+### 21.3 How a key is kept short
 
 A typed letter goes into its paragraph (bytes moved inside one piece of memory, the runs after it shifted), the
 paragraph's lines are broken again (a table look-up a letter), and the new lines are compared with the old ones: when
@@ -924,19 +924,19 @@ line only from the word that changed to its end. The cursor is a bar drawn with 
 what stays and draws the new strip. The status line's word count waits until the keys rest; so does the spelling,
 which then looks at the one paragraph typed in.
 
-### 18.4 The files, what is kept and what is said
+### 21.4 The files, what is kept and what is said
 
 `.docx`: `word/document.xml`, `styles.xml` (styles based on each other worked out, Word's own names for Normal,
 Title, heading 1-3 and List Paragraph matched to ours, the others added: 64 at most), `numbering.xml` (a list is
 bullets or numbers by its level's `numFmt`; `none` is no list), the relations, the default header and footer. `.odt`:
 `styles.xml` and `content.xml` (common and automatic styles with their parents, list styles, the first master page's
-paper, header and footer, font faces). Written: everything of 17.1, a numbered list that begins anew as a list of its
+paper, header and footer, font faces). Written: everything of 20.1, a numbered list that begins anew as a list of its
 own, pictures as their own files, tables with thin lines. Twenty-one kinds of what is left out are counted while
 reading (`WL_*`, wfile.h) and said in words when the file opens, again as a question before it is written over, and
 after. LibreOffice 26.8 reads both kinds as Write wrote them and gives back the same document through the other kind
 (but a twip or two of rounding). Never opened in Word itself.
 
-### 18.5 Sizes and speed
+### 21.5 Sizes and speed
 
 | | Bytes |
 |---|---|
@@ -974,7 +974,7 @@ searched without copying its words. **Named for the next look at speed:** the PD
 by `snprintf`; a line's words of one look could go as one order with their gaps), a long document's save (the disk),
 suggestions in Swedish.
 
-### 18.6 Tests
+### 21.6 Tests
 
 `tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 87 checks: 300 runs of 500 random changes beside a
 model of a byte and its style, everything undone and redone; lines against a second breaker written in Python that

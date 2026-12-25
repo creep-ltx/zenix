@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# zenith-write (DESIGN D127 6.4, docs/d127-office.md 17-18) in FS-UAE through the cage rig: an A1200 (68EC020) with 8 MB
+# zenith-write (DESIGN D127 6.4, docs/d127-office.md 20-21) in FS-UAE through the cage rig: an A1200 (68EC020) with 8 MB
 # of fast RAM, Zenith installed as its package gives it (tools/zenith-install.sh). Parts:
 #   rtg    a pretend card of 800 x 600 at 32 bits, Daylight: a letter typed, styled, undone, saved, made a PDF; a
 #          document opened, changed with keys and the pointer, saved again

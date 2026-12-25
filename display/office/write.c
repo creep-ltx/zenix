@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write: Zenith's word processor (DESIGN D127 6.4, docs/d127-office.md 17-18; docs/man/zenith-write.txt). The
+/* zenith-write: Zenith's word processor (DESIGN D127 6.4, docs/d127-office.md 20-21; docs/man/zenith-write.txt). The
  * window is made of the kit's classes: the tools, a ruler, the page view (a zt_docview) and a status line; only the
  * pages' contents are drawn here. The document, its lines and pages are wdoc.c's and wlay.c's; this file is the view:
  * what is where on the screen, the cursor, what a key does. */

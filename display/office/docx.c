@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Word's .docx for zenith-write (wfile.h, wfint.h; DESIGN D127, docs/d127-office.md 17.5, 18): Office Open XML read in
+/* Word's .docx for zenith-write (wfile.h, wfint.h; DESIGN D127, docs/d127-office.md 20.5, 21): Office Open XML read in
  * one pass a member (styles, numbering, the document, a header and a footer) and written. What the document model has no
  * place for is counted (WL_*) and said, never guessed at. */
 #include "wfint.h"

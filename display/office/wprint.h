@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* A document of zenith-write as a PDF: how it is printed (DESIGN D127 4.4, docs/d127-office.md 17.5). The writer is a
+/* A document of zenith-write as a PDF: how it is printed (DESIGN D127 4.4, docs/d127-office.md 20.5). The writer is a
  * part (tools/mkpart.py's ZPT1, /usr/lib/zenith-office/wpdf: pdfw.c and wprint.c), loaded when a PDF is made and given
  * back after: its entry answers this function. The pages are the program's own lines and pages (wlay.c), walked again. */
 #pragma once

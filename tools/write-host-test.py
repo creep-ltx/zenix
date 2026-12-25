@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""tools/write-host-test.sh's checks (DESIGN D127, docs/d127-office.md 17-18): write-host-test.py DIR-WITH-THE-BINARY [PART...]"""
+"""tools/write-host-test.sh's checks (DESIGN D127, docs/d127-office.md 20-21): write-host-test.py DIR-WITH-THE-BINARY [PART...]"""
 import os
 import random
 import struct
@@ -83,7 +83,7 @@ class Font:
 
 
 def break_lines(font, text, size, room):
-    """first fit: (start, end, width) in bytes of UTF-8, as docs/d127-office.md 17.3 says it"""
+    """first fit: (start, end, width) in bytes of UTF-8, as docs/d127-office.md 20.3 says it"""
     out = []
     pos = [0]
     for ch in text:

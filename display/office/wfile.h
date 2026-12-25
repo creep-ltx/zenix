@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Other programs' documents for zenith-write: Word's .docx and LibreOffice's .odt, read and written (DESIGN D127 5.7,
- * docs/d127-office.md 17.5). Both are zip files of XML; the readers and writers are one part (tools/mkpart.py's ZPT1,
+ * docs/d127-office.md 20.5). Both are zip files of XML; the readers and writers are one part (tools/mkpart.py's ZPT1,
  * /usr/lib/zenith-office/wfiles: docx.c, odt.c, wzip.c on zdoc.c's zip and XML code), loaded for a file and given back
  * after: its entry answers this function. */
 #pragma once

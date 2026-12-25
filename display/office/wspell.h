@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The spelling checker of Zenith Office (DESIGN D127 4.5, docs/d127-office.md 18): a part (tools/mkpart.py's ZPT1,
+/* The spelling checker of Zenith Office (DESIGN D127 4.5, docs/d127-office.md 21): a part (tools/mkpart.py's ZPT1,
  * /usr/lib/zenith-office/spell: wspell.c), loaded when spelling is turned on and given back when it is turned off; its
  * entry answers these functions. A dictionary is a Hunspell one packed by tools/mkspell.py, /usr/share/zenith-spell/
  * LANG.zsd, a package a language (zenith-spell-sv, zenith-spell-en). */

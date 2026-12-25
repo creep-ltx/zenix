@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's document (DESIGN D127 6.4, docs/d127-office.md 17): paragraphs of UTF-8 text with runs of character
+/* zenith-write's document (DESIGN D127 6.4, docs/d127-office.md 20): paragraphs of UTF-8 text with runs of character
  * styles, formats and named styles kept once each in the document's tables, one call that changes a stretch
  * (wd_replace) and gives back what was there, undo made of that; lines and pages (wlay.c), files (wio.c). No system
  * calls here: the host tests build the same files. Lengths on paper are twips (1/20 point); widths along a line

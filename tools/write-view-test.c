@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-write's window on the PC, without a display (tools/write-host-test.sh; DESIGN D127, docs/d127-office.md 18):
+/* zenith-write's window on the PC, without a display (tools/write-host-test.sh; DESIGN D127, docs/d127-office.md 21):
  * display/office/write.c and wextra.c built as they are, the kit and the display library stood in for by this file.
  * Every drawing order is checked to lie inside what was asked to be drawn; the parts (PDF, .docx and .odt, spelling)
  * are linked in and "loaded" by name. Commands on stdin, one a line; `fuzz SEED N` presses keys at random. */
