@@ -744,7 +744,13 @@ static void js_reload_shown(void)
  * written, or taken away when the setting and the names above it already give that), and the page again */
 static void js_site_toggle(void)
 {
+    char h[100];
     if (!G) return;
+    if (!zset_host(G->url, h, sizeof h)) {      /* (a file, the welcome page: no site to keep a line for) */
+        zweb_info(ZTI_INFO, 0, 0, 0, "This page has no site: scripts are switched for a site");
+        js_bar = true;                  /* (gone with the page) */
+        return;
+    }
     bool on = !zjs_wanted(G->url);
     if (on && !zjs_available()) {
         zweb_info(ZTI_WARN, 0, 0, 0, "JavaScript needs the package zenith-web-js (zpkg install zenith-web-js)");

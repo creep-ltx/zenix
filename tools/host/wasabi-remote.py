@@ -235,7 +235,7 @@ def part_c(c):
     o, e, rc = sh(c, "msgpingd -port fs.hang -fsstall", 2)
     time.sleep(2)
     o, e, rc = sh(c, "mkdir -p /tmp/hang; svctest mount fs.hang /tmp/hang")
-    ok("svctest mount /tmp/hang: 0" in o, "a filesystem server that never answers is mounted (%r %r)" % (o, e))
+    ok("svctest mount /tmp/hang: 0" in o, "a filesystem server that never answers is mounted (%r %r %r)" % (o, e, rc))
     a = conn()
     a.send(wc.RUN, struct.pack(">I", 4) + S("/tmp/hang/x"))
     n = struct.unpack(">I", a.recv()[1])[0]
