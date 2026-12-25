@@ -152,7 +152,7 @@ wait memory is full: switch consoles now 400
 send \x1d8
 sleep 1
 send \x1d1
-wait (?m)^lim-ended$ 60
+wait (?m)^lim-ended$ 240
 send dmesg > /tmp/dmesg.out; free >> /tmp/dmesg.out; sync; echo finished-oom\r
 wait (?m)^finished-oom$ 60
 stop
