@@ -1221,3 +1221,4 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   line `serial-input on|off` (init; no line: on). S:BootMenu.conf's line `serial yes|no` (bootmenu; no line: yes) and
   the menu's typed lines `boot N`, `stop`, `menu` at 115200 8N1 (scripts on another computer send them). Not frozen: the
   menu's texts, `USER_PTYS`.
+  `ZENIX_ABI` is 8 (`sys_serialin` in user/usys.h).
