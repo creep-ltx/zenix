@@ -1230,13 +1230,13 @@ int main(int argc, char **argv)
     if (day && !bg_date(day, (int)strlen(day), today, &today)) { dprintf(2, "%s: %s: not a day (2026-12-24)\n", ME, day); zt_end(); return 2; }
     ym = bg_ym(today);
 
-    static const struct zt_col tc[] = { { "Day", 26, 0 }, { "Amount", 30, ZTC_RIGHT }, { "Category", 36, 0 }, { "Account", 30, 0 }, { "Note", 0, 0 } };
+    static const struct zt_col tc[] = { { "Day", 31, 0 }, { "Amount", 30, ZTC_RIGHT }, { "Category", 36, 0 }, { "Account", 36, 0 }, { "Note", 0, 0 } };
     static const struct zt_col yc[] = { { "", Y_NAME, ZTC_NOSORT }, { "Jan", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Feb", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Mar", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Apr", 0, ZTC_RIGHT | ZTC_NOSORT }, { "May", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jun", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jul", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Aug", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Sep", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Oct", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Nov", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Dec", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Year", Y_SUM, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col ac[] = { { "Account", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Opening balance", 36, ZTC_RIGHT | ZTC_NOSORT }, { "Balance today", 36, ZTC_RIGHT | ZTC_NOSORT } };
-    static const struct zt_col rc[] = { { "Next", 26, ZTC_NOSORT }, { "Amount", 30, ZTC_RIGHT | ZTC_NOSORT }, { "Category", 36, ZTC_NOSORT }, { "Account", 30, ZTC_NOSORT }, { "Note", 0, ZTC_NOSORT }, { "Every", 20, ZTC_NOSORT } };
+    static const struct zt_col rc[] = { { "Next", 31, ZTC_NOSORT }, { "Amount", 30, ZTC_RIGHT | ZTC_NOSORT }, { "Category", 36, ZTC_NOSORT }, { "Account", 36, ZTC_NOSORT }, { "Note", 0, ZTC_NOSORT }, { "Every", 20, ZTC_NOSORT } };
     static const struct zt_col cc[] = { { "Category", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Budget a month", 36, ZTC_RIGHT | ZTC_NOSORT }, { "This year", 36, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col uc[] = { { "Text in the bank's line", 0, ZTC_NOSORT }, { "Category", 60, ZTC_NOSORT } };
     static const char *const pn[3] = { "Month", "Year", "All" };

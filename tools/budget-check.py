@@ -173,8 +173,9 @@ def script(part):
             s += keys("a") + ["sleep 4"] + [x for line in keys("12,50\n") for x in (line, "sleep 8")] + fkey(ESC, None, 4) + fkey(keycodes.keymap("sv")[0].index(ord("s")), 0x63, 30)
             s += ["send free\\r", "sleep 3", "send cat /tmp/zf.log\\r", "sleep 5"]
             return "\n".join(s)
+        font = "; echo desktop-font %s >> /etc/screen" % os.environ["BGT_FONT"] if os.environ.get("BGT_FONT") else ""
         for depth, n in ((2, "4"), (3, "8"), (4, "16")):
-            s += ["send echo desktop-depth %d > /etc/screen; kill $(pgrep displayd); sleep 3; zdesk -v > /tmp/zd%s.log 2>&1 &\\r" % (depth, n), "sleep 14",
+            s += ["send echo desktop-depth %d > /etc/screen%s; kill $(pgrep displayd); sleep 3; zdesk -v > /tmp/zd%s.log 2>&1 &\\r" % (depth, font, n), "sleep 14",
                   "send zenith-budget -v -d %s /root/zb/home3.zbudget > /tmp/zb%s.log 2>&1 &\\r" % (TODAY, n), "sleep 25", "shot chip%s" % n]
             s += fkey(DOWN, None, 3) * 9 + ["shot chip%s-chosen" % n] + fkey(F[4], None, 8) + ["shot chip%s-year" % n] + fkey(F[5], None, 8) + keys("a") + ["sleep 5"]
             s += [x for line in keys("99") for x in (line, "sleep 5")] + fkey(TAB, None, 3) + [x for line in keys("Food") for x in (line, "sleep 5")] + ["shot chip%s-form" % n] + fkey(ESC, None, 4) + fkey(F[6], None, 8) + ["shot chip%s-accounts" % n]

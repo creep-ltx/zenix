@@ -12,6 +12,7 @@
 # ztgallery -s drives the card's parts by keys and clicks; zenith-budget's -v lines, the saved files and the pictures are
 # checked by tools/budget-check.py. The documents are made on the PC by tools/budget-host-test.c's program.
 # usage: tools/budget-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; BGT_PART="rtg small chip" only those;
+#        BGT_FONT="NAME SIZE" with BGT_FONTS=DIR: the chip part in the Amiga font DIR/NAME.font;
 #        ZT_SHOTS=DIR keeps the pictures as budget-*.png; BGT_CONF another fsuae/ config, BGT_THEME another theme)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-bgt-serial}
@@ -41,6 +42,11 @@ for p in rtg small speed; do python3 tools/budget-check.py script $p > "$D/s-$p.
     echo "mkdir /usr/lib/zenith-office"; echo "write $B/zenith-office-pdf /usr/lib/zenith-office/pdf"; echo "write $B/zenith-office-files /usr/lib/zenith-office/files"
     echo "write $B/zenith-office-budget /usr/lib/zenith-office/budget"
     echo "write display/office/budget.app /usr/share/zenith/apps/budget.app"
+    if [ -n "$BGT_FONT" ]; then
+        n=${BGT_FONT% *}; z=${BGT_FONT##* }; export BGT_FONT
+        echo "mkdir /usr/share/fonts"; echo "mkdir /usr/share/fonts/amiga"; echo "mkdir /usr/share/fonts/amiga/$n"
+        echo "write $BGT_FONTS/$n.font /usr/share/fonts/amiga/$n.font"; echo "write $BGT_FONTS/$n/$z /usr/share/fonts/amiga/$n/$z"
+    fi
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
