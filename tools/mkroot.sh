@@ -111,7 +111,8 @@ if [ -z "$NOTESTS" ] && [ -f "$B/lua-probe.zx" ] && [ -d "$T/tests/lua" ]; then 
 # make's stack probe build (DESIGN D52 4) beside its test Makefiles
 if [ -z "$NOTESTS" ] && [ -f "$B/make-probe.zx" ] && [ -d "$T/tests/make" ]; then cp "$B/make-probe.zx" "$T/tests/make/makeprobe" && chmod 755 "$T/tests/make/makeprobe"; fi
 # DESIGN D65: the graphics cards' drivers (kernel code /sbin/gfxcard hands to the kernel at boot); not on the demo floppies
-if [ -z "$DEMO" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
+# (nor, NOCARD=1, on the install floppy's RAM disk, which has no gfxcard to hand them over)
+if [ -z "$DEMO$NOCARD" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
 # DESIGN D68: the debugger's kernel part (base's /lib/zdb/dbg.kmod) wherever zdb is
 case " $PROGS " in *" zdb "*)
     if [ -f "$B/dbg.kmod" ]; then mkdir -p "$T/lib/zdb" && cp "$B/dbg.kmod" "$T/lib/zdb/"

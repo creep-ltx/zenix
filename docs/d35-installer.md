@@ -182,7 +182,9 @@ devel (tcc, zld, zas, zdb and the C library), games, lua, make, sumi, maki, mark
 tls, sound (the server and the players), zine, wasabid; `zpkg -S NAME` brings each from the package server after
 installing, and the start from AmigaOS says so at its prompt. Why: block 7 grew the packages to 4.0 MB (devel 0.9 MB,
 games 0.4 MB), and the start from AmigaOS carried "the whole set" in a RAM disk of 3,400 KB that no longer held it
-(the build failed) and would not load beside AmigaOS on the 4 MB minimum anyway. The desktop stays whole: `files` and
+(the build failed) and would not load beside AmigaOS on the 4 MB minimum anyway. (Since 2026-12-25 the start from AmigaOS
+has no desktop, `NOTRAM` in tools/mkinstall.py: the set had grown 285 KB past that RAM disk; `zpkg -S desktop` brings
+it, and the floppies have it.) The desktop stays whole: `files` and
 `show` are in its package, and splitting a package is a change of the package set (D22's takes), not of the
 installer. The build checks the size: `mkinstall.py` adds up the set (each file's blocks with its indirect blocks)
 against the RAM disk's free blocks and inodes, keeps 64 KB free, and stops with both numbers and what to do if the set
@@ -248,7 +250,7 @@ If a step fails, it stops and says what is done; the table has only unbootable, 
   each in the safe order and tested as the rest of it (`tools/host/zpkg-test.sh boot`: AmigaOS's rules, xdfscan, a cut before every
   write); `user/zinstall/bootkeep.c` is the kept start-up partition's code on top of it; `user/zinstall/ffsw.c` writes bitmap extension
   blocks (a formatted start-up partition up to about 550 MB). The install floppy's RAM disk grew from 600 to 632 KB for zinstall's
-  31 KB more (`RAMDISK_INSTALL_K`), and to 672 KB on 2026-12-25: its programs had grown out of it (zfsd did not fit).
+  31 KB more (`RAMDISK_INSTALL_K`), and shrank to 604 KB on 2026-12-25: with the kernel it no longer fitted disk 1, so what the installer never uses is left out.
 - The floppy set's format is not frozen: disk 1's own program reads it, always of the same build.
 
 ## 9. The review

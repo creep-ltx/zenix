@@ -24,11 +24,14 @@ SEC = 512
 # and runs zpkg. CORE first, in this order on the disks (what a machine cannot do without first; base first of all so that
 # its folders exist); then SETX, the rest of the set (the network's programs, the desktop and its servers, the manual
 # pages of the base), on the floppies' last disk, which may be skipped ("extra"; zpkg -S adds them later). The start from
-# AmigaOS carries both (its RAM disk must load on the 4 MB minimum). Every other package is optional, on no disk: zpkg -S
+# AmigaOS carries both but NOTRAM (its RAM disk must load on the 4 MB minimum). Every other package is optional, on no disk: zpkg -S
 # NAME after installing (the compiler, games, Lua, make, the editors and viewers of ports/, irc, mail, sound, ZINE, ...).
 CORE = ["zup", "base", "zpkg", "coreutils", "textutils", "shellutils", "sysinfo", "procps", "sysutils", "pager", "grep", "sed",
         "findutils", "shadow", "disktools", "archive", "edit", "zinstall", "nettools", "hashutils", "diffutils"]
 SETX = ["awk", "base-man", "telnet", "ssh", "wget", "sntp", "zmodem", "cu", "usb", "desktop"]
+# not on the start from AmigaOS (2026-12-25: with it the set was 285 KB too large for a RAM disk the 4 MB minimum loads):
+# zpkg -S brings it from the package server, the floppies have it
+NOTRAM = ["desktop"]
 SLACK_K = 64                                  # what the start from AmigaOS's RAM disk keeps free after the set (/tmp, logs)
 
 
@@ -150,11 +153,12 @@ def main():
         shutil.copy(os.path.join(B, "root-install-hd.img"), img)
         # the size check (FA-3): the set must fit the RAM disk with SLACK_K to spare, said with its numbers, never found by debugfs
         free, inodes = ram_free(img)
+        items = [i for i in items if i[0] not in NOTRAM]
         need = 1 + blocks_k(len(kernel)) + sum(blocks_k(len(d)) for n, tier, d in items)
         nfiles = 4 + len(items)
         if need + SLACK_K > free or nfiles > inodes:
             sys.exit("mkinstall: the install set (%d KB, %d files) outgrew the AmigaOS start's RAM disk (%d KB and %d files free, %d KB "
-                     "kept for /tmp): take a package out of SETX in tools/mkinstall.py (zpkg -S brings it later) or raise "
+                     "kept for /tmp): add a package to NOTRAM in tools/mkinstall.py (zpkg -S brings it later) or raise "
                      "RAMDISK_INSTALL_HD_K in the Makefile only as far as the 4 MB minimum loads it (DESIGN D35 section 5)"
                      % (need, nfiles, free, inodes, SLACK_K))
         cmds = "mkdir /install\n"
@@ -170,7 +174,7 @@ def main():
         setf, motd = os.path.join(t, "set"), os.path.join(t, "motd")
         open(setf, "w").write(text)
         open(motd, "w").write("\n Zenix - the installer, started from AmigaOS\n Type zinstall --list to see the disk, zinstall to install.\n"
-                              " The optional programs (the compiler, games, Lua, irc, mail, sound, ...) are not here:\n"
+                              " The optional programs (the desktop, the compiler, games, Lua, mail, ...) are not here:\n"
                               " after installing, zpkg -S NAME brings them from the package server.\n\n")
         cmds += "rm /etc/motd\nwrite %s /etc/motd\nsif /etc/motd mode 0100644\nwrite %s /etc/zinstall.set\nsif /etc/zinstall.set mode 0100644\n" % (motd, setf)
         r = subprocess.run(["debugfs", "-w", "-f", "-", img], input=cmds, text=True, capture_output=True)
