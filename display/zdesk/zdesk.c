@@ -845,6 +845,37 @@ static void leave_kill(int sig)
     for (int i = 0; i < nlpid; i++)
         sys_killsig(lpids[i], sig);
 }
+/* (events lost: what the server has is asked, as zenith.c's windows_again: closed windows forgotten, new ones shown) */
+static void windows_again(void)
+{
+    struct dpyrwin *rw = malloc(NZW * sizeof *rw);
+    int n = rw ? dpy_call(DPY_REMOTE, RM_WINS, (u32)rw, NZW, 0) : -1;
+    struct dpyev e;
+    for (int i = 0; i < NZW && n >= 0; i++) {
+        int k = 0;
+        if (!zws[i].id)
+            continue;
+        while (k < n && rw[k].id != zws[i].id)
+            k++;
+        if (k < n)
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_GONE;
+        e.win = (u16)zws[i].id;
+        event(&e);
+    }
+    for (int k = n - 1; k >= 0; k--) {  /* (from the back: the front one comes last, as it would have) */
+        if (rw[k].pid == sys_getpid() || rw[k].kind == WK_OVERLAY || zw_get(rw[k].id))
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_NEW;
+        e.win = rw[k].id;
+        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0));
+        e.x = rw[k].fx, e.y = rw[k].fy, e.w = rw[k].iw, e.h = rw[k].ih;
+        event(&e);
+    }
+    free(rw);
+}
 static void end_session(void)
 {
     menu_close();
@@ -929,6 +960,7 @@ int main(int argc, char **argv)
         if (got < 0)
             break;                      /* the server is gone */
         if (dpy_lost()) {               /* events were dropped: the windows' state asked again */
+            windows_again();
             for (int i = 0; i < NZW; i++)
                 if (zws[i].id && !own(zws[i].id))
                     title_of(&zws[i]);

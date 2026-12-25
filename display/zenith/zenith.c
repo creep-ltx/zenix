@@ -496,8 +496,43 @@ void screen_changed(void)
     panel_draw();
 }
 static void theme_hook(void) { screen_changed(); }
+/* (events lost: many windows closed or opened at once.) What the server has is asked: a window that went is forgotten,
+ * one never heard of is placed and shown. Before, only the titles were read again: the closed windows stayed in the
+ * panel and Log out waited for them (found on the A1200 with twenty calculators, 2026-12-25) */
+static int wm_event(struct dpyev *e);
+static void windows_again(void)
+{
+    struct dpyrwin *rw = malloc(NZW * sizeof *rw);
+    int n = rw ? dpy_call(DPY_REMOTE, RM_WINS, (u32)rw, NZW, 0) : -1;
+    struct dpyev e;
+    for (int i = 0; i < NZW && n >= 0; i++) {
+        int k = 0;
+        if (!zws[i].id)
+            continue;
+        while (k < n && rw[k].id != zws[i].id)
+            k++;
+        if (k < n)
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_GONE;
+        e.win = (u16)zws[i].id;
+        wm_event(&e);
+    }
+    for (int k = n - 1; k >= 0; k--) {  /* (from the back: the front one comes last, as it would have) */
+        if (rw[k].pid == sys_getpid() || rw[k].kind == WK_OVERLAY || zw_get(rw[k].id))
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_NEW;
+        e.win = rw[k].id;
+        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0));
+        e.x = rw[k].fx, e.y = rw[k].fy, e.w = rw[k].iw, e.h = rw[k].ih;
+        wm_event(&e);
+    }
+    free(rw);
+}
 static void lost_hook(void)
 {
+    windows_again();
     for (int i = 0; i < NZW; i++)
         if (zws[i].id && !own_win(zws[i].id))
             title_of(&zws[i]);
