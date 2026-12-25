@@ -61,7 +61,7 @@
  *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
  *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
  *   endall               (D109) every program "session" and "run" started ends (SIGTERM to its process group, SIGKILL
- *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
+ *                        after 2 s, or up to 15 s while one still closes its windows): the next ztgallery in the same boot starts clean (without it zenith, the
  *                        browser and their display server outlive the gallery)
  *   look [TAG]           (D112) the look in use: "ztgallery: look unit U control C row R pad P gap G margin M bar B status S
  *                        scrollbar W fonts NAME/SIZE x7 sum X colours text C window C accent C accent-text C TAG"
@@ -428,15 +428,19 @@ static void kids_reap(void)
 }
 static void kids_end(void)
 {
-    for (int i = 0; i < nkids; i++)
-        sys_killsig(-kids[i], SIGTERM);
-    for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 200; )
+    int pg[16], n = nkids, left = 0;
+    for (int i = 0; i < n; i++)
+        sys_killsig(-(pg[i] = kids[i]), SIGTERM);
+    /* two seconds for what the programs started themselves; up to 15 while one of them is still ending: zenith asks
+     * its windows to close first (leave.c), and on a loaded PC's emulator that took more than two */
+    for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 200 || (nkids && sys_ticks() - t0 < 1500); ) {
         zt_step(5);
-    int left = 0;
-    for (int i = 0; i < nkids; i++)
-        if (sys_killsig(-kids[i], SIGKILL) == 0)
+        kids_reap();
+    }
+    for (int i = 0; i < n; i++)
+        if (sys_killsig(-pg[i], SIGKILL) == 0)
             left++;
-    say("ztgallery: endall %d programs, %d needed SIGKILL\n", nkids, left);
+    say("ztgallery: endall %d programs, %d needed SIGKILL\n", n, left);
     nkids = 0;
 }
 static void pressed(struct zt_w *w) { say("ztgallery: pressed %s\n", w->text); }
