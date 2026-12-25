@@ -147,12 +147,13 @@ oom_part() {        # oom_part NAME CONFIG
     cat > "$D/script.txt" <<'EOS'
 wait zenix:/# 120
 sleep 1
-send /tests/limtest 2>&1 | tee /tmp/lim.out; echo status=$? >> /tmp/lim.out; echo lim-ended\r
+send /tests/limtest 2>&1 | tee /tmp/lim.out; echo status=$? >> /tmp/lim.out\r
 wait memory is full: switch consoles now 400
 send \x1d8
 sleep 1
 send \x1d1
-wait (?m)^lim-ended$ 240
+send echo lim-over-$((40+2))\r
+wait (?m)^lim-over-42$ 240
 send dmesg > /tmp/dmesg.out; free >> /tmp/dmesg.out; sync; echo finished-oom\r
 wait (?m)^finished-oom$ 60
 stop
