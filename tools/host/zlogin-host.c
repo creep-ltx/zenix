@@ -133,3 +133,6 @@ int zkr_list(char *out, int room)
 }
 const char *zkr_why(int e) { return e == -EACCES ? "the keyring is locked" : e == -ENOENT ? "not in the keyring" : "failed"; }
 void zweb_offer_tab(const char *url) { printf("pop-up held back: %s\n", url); }     /* (zpopup.c, D110) */
+/* (zjsstore.c, zstore.c's on Zenix) ~/.config/zenith-web/LEAF */
+int zset_path(const char *leaf, char *out, int room, int mk);
+int zstore_path(const char *leaf, char *out, int room) { return zset_path(leaf, out, room, 1); }

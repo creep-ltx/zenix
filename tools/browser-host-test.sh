@@ -149,7 +149,7 @@ cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/z
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
-    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c user/miniz/miniz_tinfl.c \
+    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
@@ -630,7 +630,7 @@ mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c \
+       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
@@ -827,6 +827,26 @@ env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=6000 timeout 180 "$T/browser-host
     "http://127.0.0.1:$PA/sop.html?http://127.0.0.1:$PB" 800 > "$T/sop.txt" 2> "$T/sop.err"
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=3000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/sop.html?http://127.0.0.1:$PB" 800 > "$T/sopf.txt" 2>> "$T/sop.err"
+# patch 0048 (audit desktop2-04): localStorage kept in a file a site, by scheme, host and port, 512 KB at most
+rm -rf "$T/st"; mkdir -p "$T/st"
+stor() {    # NAME ADDRESS: storage.html's lines, joined
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T/st" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" "$2" 800 > "$T/st-$1.txt" 2>> "$T/st.err" ||
+        echo "status $?"
+    sed -n "s/^text .* '\([a-z]*=.*\)'\$/\1/p" "$T/st-$1.txt" | tr '\n' ' '
+}
+SA=http://127.0.0.1:$PA
+v="$(stor 1 "$SA/storage.html")$(stor 2 "$SA/storage.html")$(stor port "http://127.0.0.1:$PB/pages/storage.html")$(stor file "file://$P/storage.html")"
+[ "$v" = "visits=1;null;null;null visits=2;null;null;null visits=1;null;null;null visits=1;null;null;null " ]
+check $? "localStorage is there at the next start, another port's and the disk's are their own" "$v $(tail -2 "$T/st.err")"
+v="$(stor leave "$SA/storage.html?leave")$(stor two "$SA/storage2.html")$(stor 3 "$SA/storage.html")"
+[ "$v" = "visits=3;null;null;L visits=4;O;I;L " ]
+check $? "localStorage: a key set as the page is left is kept, two pages open at once keep both keys" "$v"
+v="$(stor full "$SA/storage.html?full")$(stor odd "$SA/storage.html?odd")"
+[ "$v" = "visits=5;O;I;L over=QuotaExceededError22;null escapes=QuotaExceededError under=ok;ok;QuotaExceededError22;409600 odd=null;p;8 visits=6;O;I;L kept=true;p;409600;8 " ]
+check $? "localStorage: past 512 KB setItem throws QuotaExceededError and the old value stays; odd texts and keys come back" "$v"
+v=$(cd "$T/st/.config/zenith-web" && stat -c '%a %n' storage storage/* | sort | tr '\n' ' ')
+[ "$v" = "600 storage/local-file.json 600 storage/local-http-127.0.0.1-$PA.json 600 storage/local-http-127.0.0.1-$PB.json 700 storage " ]
+check $? "localStorage's folder is 0700, its files 0600, named by scheme, host and port" "$v"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

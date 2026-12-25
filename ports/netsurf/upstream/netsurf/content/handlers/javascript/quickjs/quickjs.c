@@ -214,8 +214,23 @@ js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **out)
 /* exported interface documented in js.h */
 nserror js_closethread(jsthread *thread)
 {
+	JSValue global, fn, r;
+
 	if (thread == NULL)
 		return NSERROR_OK;
+	/* (Zenix patch 0048) what localStorage has not written yet */
+	global = JS_GetGlobalObject(thread->ctx);
+	fn = JS_GetPropertyStr(thread->ctx, global, "__ns_closing");
+	if (!thread->closed && JS_IsFunction(thread->ctx, fn)) {
+		qjs_deadline_start(thread);
+		r = JS_Call(thread->ctx, fn, global, 0, NULL);
+		qjs_deadline_stop(thread);
+		if (JS_IsException(r))
+			qjs_dump_error(thread->ctx);
+		JS_FreeValue(thread->ctx, r);
+	}
+	JS_FreeValue(thread->ctx, fn);
+	JS_FreeValue(thread->ctx, global);
 	thread->closed = true;
 	qjs_modules_closethread(thread);
 	qjs_dom_closethread(thread);

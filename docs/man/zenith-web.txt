@@ -280,6 +280,9 @@ FILES
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/.config/zenith-web/storage/   the sites' localStorage, a file a
+                                    site (mode 600), 512 KB each at
+                                    most; cleared with the cookies
     ~/.config/zenith-web/render-servers  the render servers, NAME
                                     HOST[:PORT] TOKEN a line in the
                                     order of use (port 8119 when not
@@ -315,7 +318,8 @@ FILES
       language TEXT             the languages asked for (en)
       popups yes|no             window.open may open a tab (yes)
       referer yes|no            send the page a link was on (yes)
-      cookies keep|session      keep cookies, or until the end (keep)
+      cookies keep|session      keep cookies and localStorage, or until
+                                the end (keep)
       font-size PT              text without a size, 8-24 (12)
       font-min-size PT          the smallest text: 0 none, 7-12 (0)
       font-sans NAME, font-serif NAME, font-mono NAME

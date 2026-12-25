@@ -5,7 +5,7 @@
   browser-sop-server.py DIR PAGES     DIR/sop-ports gets "A B"; DIR/sop.log a line a request; ends when stdin closes
 
 A serves PAGES (the page under test, with a cookie). B is another site: /secret says nothing about who may read it,
-/open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it. Both:
+/open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it, /pages/storage.html is A's page. Both:
 /to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
 to B shows in the log.)"""
 import os
@@ -54,6 +54,8 @@ class H(BaseHTTPRequestHandler):
                         ".gif": "image/gif", ".svg": "image/svg+xml"}.get(os.path.splitext(f)[1], "text/plain")
                 return self.answer(200, open(f, "rb").read(), [("Content-Type", kind), ("Set-Cookie", "asession=1; Path=/")])
             return self.answer(404, b"not here", text)
+        if u.path == "/pages/storage.html":
+            return self.answer(200, open(PAGES + "/storage.html", "rb").read(), [("Content-Type", "text/html; charset=utf-8")])
         if u.path == "/secret":
             return self.answer(200, b"SECRET-B", text)
         if u.path == "/open":

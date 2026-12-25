@@ -1717,7 +1717,7 @@ function DOMException(message, name) {
 	Object.setPrototypeOf(e, DOMException.prototype);
 	e.name = name || 'Error';
 	e.code = { IndexSizeError: 1, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11,
-		SyntaxError: 12, InvalidAccessError: 15, TimeoutError: 23, AbortError: 20, DataCloneError: 25 }[e.name] || 0;
+		SyntaxError: 12, InvalidAccessError: 15, TimeoutError: 23, AbortError: 20, QuotaExceededError: 22, DataCloneError: 25 }[e.name] || 0;
 	return e;
 }
 DOMException.prototype = Object.create(Error.prototype);
@@ -2618,21 +2618,52 @@ global.navigator.sendBeacon = function (url, data) {
 /* ------------------------------------------------------------------ */
 /* Storage */
 
-function makeStorage(kind, persist) {
-	var data = {};
-	if (persist) {
-		try { var t = ns.storageLoad(kind); if (t) data = JSON.parse(t) || {}; } catch (e) { data = {}; }
+/* (Zenix patch 0048) localStorage is a file a site (the front end's natives), at most STORE_MAX bytes of JSON; written
+ * a second after a change and when the page goes. Another tab of the site may have written since: a save reads the
+ * file again and puts this page's changes into it. */
+var STORE_MAX = 512 * 1024;
+function makeStorage(persist) {
+	var data, total, changed = null, wiped = false, saveTimer = null;
+	function cost(k, v) { return persist ? ns.storageSize(k) + ns.storageSize(v) + 6 : 0; }
+	function put(k, v) {
+		if (k in data) { total -= cost(k, data[k]); delete data[k]; }
+		if (v !== undefined) { total += cost(k, v); data[k] = v; }
 	}
-	var saveTimer = null;
-	function save() {
-		if (!persist || saveTimer) return;
-		saveTimer = setTimeout(function () { saveTimer = null; ns.storageSave(kind, JSON.stringify(data)); }, 50);
+	function load(empty) {
+		var o = null;
+		data = Object.create(null); total = 2;
+		if (!persist || empty) return;
+		try { o = JSON.parse(ns.storageLoad()); } catch (e) {}
+		if (o && typeof o === 'object') Object.keys(o).forEach(function (k) { put(k, String(o[k])); });
 	}
+	function flush() {
+		var c = changed, w = wiped;
+		if (saveTimer) clearTimeout(saveTimer);
+		saveTimer = null;
+		if (!c) return;
+		changed = null; wiped = false;
+		load(w);
+		Object.keys(c).forEach(function (k) { put(k, c[k]); });
+		ns.storageSave(JSON.stringify(data));
+	}
+	function note(k, v) {
+		if (!persist) return;
+		if (!changed) changed = Object.create(null);
+		if (k !== undefined) changed[k] = v;
+		if (!saveTimer) saveTimer = setTimeout(flush, 1000);
+	}
+	load(false);
+	if (persist) def(global, '__ns_closing', { value: flush, enumerable: false });
 	var api = {
-		getItem: function (k) { k = toStr(k); return hasOwn(data, k) ? data[k] : null; },
-		setItem: function (k, v) { data[toStr(k)] = toStr(v); save(); },
-		removeItem: function (k) { k = toStr(k); if (hasOwn(data, k)) { delete data[k]; save(); } },
-		clear: function () { data = {}; save(); },
+		getItem: function (k) { k = String(k); return hasOwn(data, k) ? data[k] : null; },
+		setItem: function (k, v) {
+			k = String(k); v = String(v);
+			if (persist && total + cost(k, v) - (k in data ? cost(k, data[k]) : 0) > STORE_MAX)
+				throw new DOMException('the site\'s storage is full (512 KB)', 'QuotaExceededError');
+			put(k, v); note(k, v);
+		},
+		removeItem: function (k) { k = String(k); if (k in data) { put(k); note(k); } },
+		clear: function () { load(true); changed = null; wiped = true; note(); },
 		key: function (i) { return Object.keys(data)[i] || null; }
 	};
 	return new Proxy({}, {
@@ -2652,8 +2683,8 @@ function makeStorage(kind, persist) {
 	});
 }
 var localStore = null, sessionStore = null;
-def(global, 'localStorage', { get: function () { return localStore || (localStore = makeStorage('local', true)); }, enumerable: true });
-def(global, 'sessionStorage', { get: function () { return sessionStore || (sessionStore = makeStorage('session', false)); }, enumerable: true });
+def(global, 'localStorage', { get: function () { return localStore || (localStore = makeStorage(true)); }, enumerable: true });
+def(global, 'sessionStorage', { get: function () { return sessionStore || (sessionStore = makeStorage(false)); }, enumerable: true });
 global.Storage = function () {};
 global.indexedDB = {
 	open: function () {

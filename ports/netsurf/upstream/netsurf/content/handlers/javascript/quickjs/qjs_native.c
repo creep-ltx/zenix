@@ -1176,106 +1176,16 @@ void qjs_native_closethread(struct jsthread *t)
 }
 
 /* ------------------------------------------------------------------ */
-/* Storage */
+/* Storage: the front end's natives (Zenix patch 0048) */
 
-/** path of the per-origin storage file */
-static bool nat_storage_path(struct jsthread *t, const char *kind,
-		char *out, size_t outlen)
-{
-	const char *jar = nsoption_charp(cookie_jar);
-	const char *slash;
-	lwc_string *host = NULL;
-	char hostbuf[128];
-	size_t i, dirlen;
-
-	if (t == NULL || t->htmlc == NULL || jar == NULL)
-		return false;
-	host = nsurl_get_component(content_get_url(&t->htmlc->base),
-			NSURL_HOST);
-	if (host == NULL)
-		snprintf(hostbuf, sizeof(hostbuf), "local");
-	else {
-		snprintf(hostbuf, sizeof(hostbuf), "%s", lwc_string_data(host));
-		lwc_string_unref(host);
-	}
-	for (i = 0; hostbuf[i] != '\0'; i++) {
-		char c = hostbuf[i];
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		      (c >= '0' && c <= '9') || c == '.' || c == '-'))
-			hostbuf[i] = '_';
-	}
-	slash = strrchr(jar, '/');
-	dirlen = slash ? (size_t)(slash - jar + 1) : 0;
-	snprintf(out, outlen, "%.*s%s-%s.json", (int)dirlen, jar, kind, hostbuf);
-	return true;
-}
-
-/** __ns.storageLoad(kind) -> string|null */
-static JSValue nat_storage_load(JSContext *ctx, JSValueConst this_val,
-		int argc, JSValueConst *argv)
+/* exported interface documented in qjs_private.h */
+char *qjs_page_origin(JSContext *ctx, struct nsurl **url)
 {
 	struct jsthread *t = nat_thread(ctx);
-	char path[512];
-	const char *kind;
-	FILE *fp;
-	struct nat_buf b = { 0 };
-	char chunk[4096];
-	size_t n;
-	JSValue ret;
 
-	if (argc < 1)
-		return JS_NULL;
-	kind = JS_ToCString(ctx, argv[0]);
-	if (kind == NULL)
-		return JS_NULL;
-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
-		JS_FreeCString(ctx, kind);
-		return JS_NULL;
-	}
-	JS_FreeCString(ctx, kind);
-	fp = fopen(path, "rb");
-	if (fp == NULL)
-		return JS_NULL;
-	while ((n = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
-		if (!nat_buf_add(&b, chunk, n) || b.len > 5 * 1024 * 1024)
-			break;
-	}
-	fclose(fp);
-	ret = JS_NewStringLen(ctx, b.d ? b.d : "", b.len);
-	free(b.d);
-	return ret;
-}
-
-/** __ns.storageSave(kind, text) */
-static JSValue nat_storage_save(JSContext *ctx, JSValueConst this_val,
-		int argc, JSValueConst *argv)
-{
-	struct jsthread *t = nat_thread(ctx);
-	char path[512];
-	const char *kind, *text;
-	size_t len;
-	FILE *fp;
-
-	if (argc < 2)
-		return JS_FALSE;
-	kind = JS_ToCString(ctx, argv[0]);
-	if (kind == NULL)
-		return JS_FALSE;
-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
-		JS_FreeCString(ctx, kind);
-		return JS_FALSE;
-	}
-	JS_FreeCString(ctx, kind);
-	text = JS_ToCStringLen(ctx, &len, argv[1]);
-	if (text == NULL)
-		return JS_FALSE;
-	fp = fopen(path, "wb");
-	if (fp != NULL) {
-		fwrite(text, 1, len, fp);
-		fclose(fp);
-	}
-	JS_FreeCString(ctx, text);
-	return fp != NULL ? JS_TRUE : JS_FALSE;
+	*url = t != NULL && t->htmlc != NULL ?
+			content_get_url(&t->htmlc->base) : NULL;
+	return nat_origin(*url);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1706,8 +1616,6 @@ static const JSCFunctionListEntry nat_funcs[] = {
 	JS_CFUNC_DEF("computed", 1, nat_computed),
 	JS_CFUNC_DEF("fetch", 5, nat_fetch),
 	JS_CFUNC_DEF("fetchAbort", 1, nat_fetch_abort),
-	JS_CFUNC_DEF("storageLoad", 1, nat_storage_load),
-	JS_CFUNC_DEF("storageSave", 2, nat_storage_save),
 	JS_CFUNC_DEF("mediaMatches", 1, nat_media_matches),
 	JS_CFUNC_DEF("parseDocument", 1, nat_parse_document),
 	JS_CFUNC_DEF("now", 0, nat_now),

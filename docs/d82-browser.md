@@ -445,8 +445,12 @@ more memory than is free says so instead of failing.
   settings` (`javascript yes|no`, `script-time`, `script-memory`), `zenith-web` hands its start to `zenith-web-js`
   with `javascript yes`, F6 hands the page over and back (`-H`, `-t N`, several URLs), cookies saved first; the two never
   hold their memory at once.
-- **Storage:** `localStorage` in `~/.config/zenith-web/storage/` (a file a site, written at the end and when a page
-  goes; mode 600, as the cookies), at most 512 KB a site. `sessionStorage` in memory.
+- **Storage:** `localStorage` in `~/.config/zenith-web/storage/` (mode 700), a file a site (mode 600, as the cookies),
+  `local-SCHEME-HOST-PORT.json`, named in C from the page's origin; at most 512 KB a site (past it `setItem` throws
+  QuotaExceededError). Written whole through a rename, a second after a change and when the page goes; a save reads
+  the file first, so two tabs of a site keep each other's keys. The files go with the cookies (Clear cookies, the
+  setting `cookies session`). Pages from the disk share `local-file.json`. (*verified* 2026-12-25; until then nothing
+  was kept: audit desktop2-04, `zenix/zjsstore.c`, patch 0048.) `sessionStorage` in memory, a page's own.
 - **Step 4: canvas 2D and Web Audio** (the cracktro; built 2026-12-18 as docs/d90-modern-web.md sections 7-14 say). Canvas: netsurf-switch's `qjs_canvas.c` and
   its `html/canvas.c` draw into an ARGB bitmap (paths, fills, `drawImage`, `getImageData`), which Zenith shows as any
   picture (`dpy_image_argb`, uploaded when changed; at most one upload a frame, timed by `requestAnimationFrame` from

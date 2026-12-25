@@ -128,6 +128,10 @@ void qjs_run_jobs(JSContext *ctx);
 /* native primitives for runtime.js (qjs_native.c) */
 void qjs_native_setup(struct jsthread *thread);
 void qjs_native_closethread(struct jsthread *thread);
+/* (Zenix patch 0048) the page's origin, "https://host[:port]" (malloc'd;
+ * "null" for a page without one, a file too) and its address (borrowed) */
+struct nsurl;
+char *qjs_page_origin(JSContext *ctx, struct nsurl **url);
 
 /* ES modules (qjs_module.c) */
 void qjs_modules_setup(JSRuntime *rt);

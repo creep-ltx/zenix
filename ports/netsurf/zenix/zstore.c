@@ -6,6 +6,7 @@
  *  - cookies: NetSurf's own format (urldb_load_cookies, urldb_save_cookies), the file mode 600 before it is written.
  * The list window shows the bookmarks or the history in a table (title, address): Return or a double click opens
  * the row, Del removes a bookmark, Esc closes the window. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -85,6 +86,25 @@ static int ent_set(struct ent *e, const char *url, const char *title, long t)
     e->t = t;
     return 0;
 }
+
+#ifndef ZWEB_REMOTE
+/* the sites' localStorage (zjsstore.c's files) removed: kept and cleared as the cookies are */
+static void storage_clear(void)
+{
+    char path[400];
+    if (zstore_path("storage", path, sizeof path - 260) < 0)
+        return;
+    DIR *d = opendir(path);
+    size_t n = strlen(path);
+    int k = 0;
+    for (struct dirent *e; d && (e = readdir(d)) != 0; )
+        if (e->d_name[0] != '.' && snprintf(path + n, sizeof path - n, "/%s", e->d_name) < (int)(sizeof path - n) &&
+            unlink(path) == 0)
+            k++;
+    if (d) closedir(d);
+    if (k) zweb_log("localStorage of %d sites removed", k);
+}
+#endif
 
 /* the lines of a file -> how many read into e (at most max: the newest when keep_last) */
 static int read_file(const char *leaf, struct ent **ep, int *cap, int max, int timed, int *total)
@@ -171,7 +191,7 @@ void zstore_load(int handed)
 #ifndef ZWEB_REMOTE
     if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0) {
         if (zweb_set.cookies_session && !handed)
-            unlink(path);               /* (D110: kept until the browser closes; a file left by an end that failed) */
+            unlink(path), storage_clear();  /* (D110: kept until the browser closes; left by an end that failed) */
         else
             urldb_load_cookies(path);
     }
@@ -190,6 +210,7 @@ void zstore_save_cookies(int ending)
         return;
     if (ending && zweb_set.cookies_session) {   /* (D110: "until the browser closes"; a hand-over still keeps them) */
         unlink(path);
+        storage_clear();
         zweb_log("cookies not kept (the setting)");
         return;
     }
@@ -247,6 +268,7 @@ void zstore_clear_cookies(void)
     char path[256];
     if (zstore_path("cookies", path, sizeof path) == 0)
         unlink(path);
+    storage_clear();
     zweb_log("cookies cleared (%d)", n);
 }
 #endif

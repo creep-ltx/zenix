@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Storage</title></head><body><div id="o"></div>
+<script>
+// localStorage kept (Zenix patch 0048; tools/browser-host-test.sh): ?NAME says which part of the test this load is
+var part = location.search.slice(1), out = document.getElementById('o'), s = localStorage;
+function say(t) { var p = document.createElement('p'); p.textContent = t; out.appendChild(p); }
+function fill(n) { try { s.setItem('big', new Array(n + 1).join('x')); return 'ok'; } catch (e) { return e.name + e.code; } }
+if (part === 'inner') {                 // (in storage2.html's frame: two pages of a site open at once)
+    s.setItem('inner', 'I');
+} else if (part === 'leave') {
+    s.setItem('left', 'L');
+    location.href = 'storage.html?after';
+} else {
+    var n = Number(s.getItem('visits') || 0) + 1;
+    s.setItem('visits', n);
+    say('visits=' + n + ';' + s.getItem('outer') + ';' + s.getItem('inner') + ';' + s.getItem('left'));
+    if (part === 'full') {
+        say('over=' + fill(600 * 1024) + ';' + s.getItem('big'));
+        say('escapes=' + (function () { try { s.setItem('e', new Array(100 * 1024).join('\u0001')); return 'ok'; } catch (e) { return e.name; } })());
+        say('under=' + fill(300 * 1024) + ';' + fill(400 * 1024) + ';' + fill(520 * 1024) + ';' + s.getItem('big').length);
+        s.setItem('nul', null); s.setItem('__proto__', 'p'); s.setItem('text', 'Å"\\\u0001\n😀');
+        say('odd=' + s.getItem('nul') + ';' + s.getItem('__proto__') + ';' + s.length);
+    }
+    if (part === 'odd') {
+        say('kept=' + (s.getItem('text') === 'Å"\\\u0001\n😀') + ';' + s.getItem('__proto__') + ';' + s.getItem('big').length + ';' + s.length);
+        s.removeItem('big');
+    }
+    if (part === 'clear') { s.clear(); say('cleared=' + s.length); }
+}
+</script></body></html>
