@@ -88,13 +88,13 @@ CLOSE='key 0x10 0x66\nsleep 500\n'        # Amiga+Q: the focused window closed
     printf 'run /bin/zenith-calc 0------------------------------------------------------------1\nsleep 900\n'
     for f in cnest32 cnest200 nest32 form9 form40; do printf 'run /bin/zenith-pdf -v /root/za/%s.pdf\nsleep 1500\n' $f; done
     printf 'order\nrun /bin/echo za-stack-end\nsleep 100\n'
-    printf "$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE$CLOSE"
+    for i in 1 2 3 4 5 6 7 8 9 10; do printf "$CLOSE"; done     # (seven windows; a close sent while a PDF is still closing is lost)
     # 17: the first page once
     printf 'run /bin/echo za-doc-begin\nrun /bin/zenith-pdf -v /root/za/doc.pdf\nsleep 6000\nkey 0x4D\nsleep 1500\nrun /bin/echo za-doc-end\nsleep 100\n'"$CLOSE"
     # 12: twenty programs
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'run /bin/zenith-calc\nsleep 500\n'; done
     printf 'sleep 800\norder\nmoveto 400 590\nsleep 300\ndump /root/za/twenty.raw\n'
-    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf "$CLOSE"; done
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do printf "$CLOSE"; done
     # 11: a program that takes pictures without end; the theme's pictures after it
     printf 'imgflood 400\nsleep 200\n'
     # 02, 08: the launcher's field and a program that cannot start

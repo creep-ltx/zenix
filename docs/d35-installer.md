@@ -250,7 +250,7 @@ If a step fails, it stops and says what is done; the table has only unbootable, 
   each in the safe order and tested as the rest of it (`tools/host/zpkg-test.sh boot`: AmigaOS's rules, xdfscan, a cut before every
   write); `user/zinstall/bootkeep.c` is the kept start-up partition's code on top of it; `user/zinstall/ffsw.c` writes bitmap extension
   blocks (a formatted start-up partition up to about 550 MB). The install floppy's RAM disk grew from 600 to 632 KB for zinstall's
-  31 KB more (`RAMDISK_INSTALL_K`), and shrank to 609 KB on 2026-12-25: with the kernel it no longer fitted disk 1, so what the installer never uses is left out.
+  31 KB more (`RAMDISK_INSTALL_K`), and shrank to 612 KB on 2026-12-25: with the kernel it no longer fitted disk 1, so what the installer never uses is left out.
 - The floppy set's format is not frozen: disk 1's own program reads it, always of the same build.
 
 ## 9. The review
