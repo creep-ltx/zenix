@@ -4,7 +4,8 @@
  * at every interrupt while a script runs:
  *  - a runtime takes its blocks through the program's malloc (the wrapped one, zmem.c: memory that runs out empties
  *    NetSurf's caches and shows the bar), every block counted with the allocator's own size (malloc_usable_size); a
- *    runtime may hold zjs_cap bytes, past that a request fails and the script gets QuickJS's out-of-memory error.
+ *    tab's runtimes (its page's and its frames') may hold zjs_cap bytes together, past that a request fails and the
+ *    script gets QuickJS's out-of-memory error.
  *  - its C stack is limited to ZJS_STACK below where it was made (the program's stack is netsurf.mk's
  *    STACK_zenith-web-js: deep scripts end in QuickJS's "stack overflow", never past the stack's end);
  *  - a page whose scripts would start with less than ZJS_START free is not given them (qjs_platform_thread_ok): the
@@ -35,6 +36,9 @@ static struct zjsheap {
     JSRuntime *rt;                      /* (the PC's measure, JSMEM: zjs_memdump) */
     size_t bytes, peak;
     uint64_t run, first;                /* the run (its start_ms) and when it was first interrupted */
+    void *root;                         /* the tab (its top window) */
+    struct zjsheap *lead;               /* the tab's first runtime: its frames' are held to the cap together with it */
+    long all;                           /* (in the lead) the bytes of them all */
 } H[NHEAP];
 
 size_t zjs_cap = 8192u << 10;           /* a runtime's bytes at most (the setting script-memory) */
@@ -48,12 +52,18 @@ static void count(struct zjsheap *h, size_t add, size_t sub)
 {
     h->bytes = h->bytes + add > sub ? h->bytes + add - sub : 0;
     if (h->bytes > h->peak) h->peak = h->bytes;
+    h->lead->all += (long)add - (long)sub;
+}
+/* it would take the tab past the cap */
+static int past_cap(const struct zjsheap *h, size_t more)
+{
+    return more > zjs_cap || h->lead->all > (long)(zjs_cap - more);
 }
 
 static void *zmalloc(void *o, size_t n)
 {
     struct zjsheap *h = o;
-    if (h->bytes + n > zjs_cap) {
+    if (past_cap(h, n)) {
         full = 1;
         return 0;
     }
@@ -91,7 +101,7 @@ static void *zrealloc(void *o, void *p, size_t n)
     size_t k = malloc_usable_size(p);
     /* (the growth alone against the cap: h->bytes - k wraps round when the count is below this block's size; D90
      * suspects it in the cracktro's refusal on the 68k with 1.5 MB held) */
-    if (n > k && h->bytes + (n - k) > zjs_cap) {
+    if (n > k && past_cap(h, n - k)) {
         full = 1;
         return 0;
     }
@@ -121,6 +131,7 @@ JSRuntime *qjs_platform_runtime(struct jsheap *heap)
     }
     memset(h, 0, sizeof *h);
     h->heap = heap;
+    h->lead = h;
     JSRuntime *rt = JS_NewRuntime2(&zfuncs, h);
     if (!rt) {
         h->heap = 0;
@@ -132,17 +143,48 @@ JSRuntime *qjs_platform_runtime(struct jsheap *heap)
     return rt;
 }
 
+/* h goes: its bytes out of the tab's, and another of the tab's runtimes the first when h was */
+static void leave(struct zjsheap *h)
+{
+    struct zjsheap *n = 0;
+    if (h->lead != h)
+        h->lead->all -= (long)h->bytes;
+    else
+        for (int i = 0; i < NHEAP; i++)
+            if (H[i].heap && H[i].lead == h) {
+                if (!n) {
+                    n = &H[i];
+                    n->all = 0;
+                }
+                H[i].lead = n;
+                n->all += (long)H[i].bytes;
+            }
+    h->lead = h;
+}
+
 void qjs_platform_heap_gone(struct jsheap *heap)
 {
     struct zjsheap *h = find(heap);
     if (h) {
         zweb_log("js: runtime gone, %lu KB at the most", (unsigned long)(h->peak >> 10));
         h->heap = 0;
+        leave(h);
     }
 }
 
-int qjs_platform_thread_ok(struct jsheap *heap)
+struct browser_window *browser_window_get_root(struct browser_window *bw);     /* (NetSurf's) */
+int qjs_platform_thread_ok(struct jsheap *heap, struct browser_window *bw)
 {
+    struct zjsheap *h = find(heap);
+    if (h && bw && !h->root) {          /* (a window's first page: which tab it is in is known now) */
+        h->root = browser_window_get_root(bw);
+        for (int i = 0; i < NHEAP; i++)
+            if (H[i].heap && &H[i] != h && H[i].root == h->root) {
+                h->lead = H[i].lead;
+                h->lead->all += (long)h->bytes;
+                break;
+            }
+    }
     unsigned kb = zweb_free_kb();
     if (kb >= zjs_start_kb)
         return 1;

@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html><head><title>Cap</title></head><body><script>
+// (audit desktop2-13, tools/browser-host-test.sh) a page and its frame share script-memory: 3 MB each, and 2100 timers
+var a = [], n = 0, top_ = location.search !== '?frame';
+try { for (var i = 0; i < 12; i++) { a.push(new Uint8Array(256 * 1024)); n++; } } catch (e) {}
+console.log((top_ ? 'page' : 'frame') + ' got ' + n * 256 + ' KB');
+if (top_) {
+    var k = 0;
+    try { for (; k < 2100; k++) setTimeout(function () {}, 100000); } catch (e) { console.log('timers ' + k + ' ' + e.name); }
+}
+</script></body></html>

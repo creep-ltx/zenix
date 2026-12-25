@@ -822,3 +822,6 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
 - **Small ones** (desktop2-09, -10). A name's lookup stopped by the user frees its place, so the next try asks netd again
   (it waited 25 s and failed); the keyring's password for a web login goes to a host by itself once, the last 16 hosts
   remembered in a ring (the 17th was tried for ever).
+- **Frames, timers, slow servers** (desktop2-13, patch 0053, `zjs.c`, `fetch_http.c`): the numbers and what is left
+  without a limit are in docs/limits.md, "The browser". `script-memory` holds a page's and its frames' scripts
+  together (each frame had it whole).

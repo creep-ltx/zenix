@@ -307,8 +307,9 @@ FILES
     left out, its default used, and -v says so):
       javascript yes|no         run pages' scripts (no)
       script-time SECONDS       a script's time, 1-600 (10)
-      script-memory KB|auto     a page's scripts, 64-65536, or auto: a
-                                quarter of the fast RAM free, 8-32 MB
+      script-memory KB|auto     the scripts of a page and its frames,
+                                64-65536, or auto: a quarter of the
+                                fast RAM free, 8-32 MB
                                 (auto; 8192, older builds' default, is
                                 taken as auto)
       home URL                  the home page and a new tab's

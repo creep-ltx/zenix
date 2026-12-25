@@ -66,7 +66,7 @@ void qjs_platform_heap_gone(struct jsheap *heap);
 /* a script's console.log/warn/error text (Zenix patch 0008: said with -v) */
 void qjs_platform_console(const char *text);
 /* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
-int qjs_platform_thread_ok(struct jsheap *heap);
+int qjs_platform_thread_ok(struct jsheap *heap, struct browser_window *bw);
 /* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put
  * keeps one (the caller's buffer stays the caller's) */
 /* (Zenix patch 0010) a CSS custom property's value as the front end's CSS
@@ -109,6 +109,7 @@ struct jsthread {
 	/* active setTimeout/setInterval entries */
 	struct qjs_timer *timers;
 	uint32_t next_timer_id;
+	uint32_t ntimers;	/* (Zenix patch 0053: at most QJS_TIMERS) */
 
 	/* ES module loader state (qjs_module.c) */
 	struct qjs_modules *modules;

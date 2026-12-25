@@ -919,6 +919,18 @@ env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_NAMEMS="30000 50" LOADMS=300 WAI
     STEPS="stop|go http://slow.test:$PA/get.html|wait 1500" timeout 60 "$T/browser-host-js" "$PWD/$R" "http://slow.test:$PA/get.html" 800 \
     > "$T/name.txt" 2> "$T/name.err"
 grep -q '^log fetch http://slow.test.*done' "$T/name.txt"; check $? "a name's lookup stopped: asked again by the next try" "$(grep '^log \(name\|fetch\)' "$T/name.txt" | tail -2 | tr '\n' ' ')"
+# patch 0053 (audit desktop2-13): frames in frames end (48 in all tabs, 4 deep: 670 pages in 3 s before), a page and its
+# frame share the scripts' memory, 2000 timers at once, a server that sends a byte now and then is given up
+n=$(wc -l < "$T/sop.log")
+lim() { local u=$1; shift; env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/$u" 800 2>> "$T/lim.err" |
+        sed -n "s/^log js console: //p; s/^text .* '\(the server sends too slowly\)'$/\1/p" | tr '\n' ','; }
+v=$(lim nest WAIT=3000); k=$(tail -n "+$((n + 1))" "$T/sop.log" | grep -c /nest)
+[ "$k" = 49 ]; check $? "a page of frames that hold frames without an end: 48 frames made" "$k $(tail -1 "$T/lim.err")"
+v=$(lim tabcap.html ZJS_CAP=8192); w=$(lim tabcap2.html ZJS_CAP=8192 WAIT=1000)
+t=$(echo "$w" | tr ',' '\n' | awk '{ s += $3 } END { print s + 0 }')
+[ "$v" = "page got 3072 KB,timers 2000 RangeError," ] && [ "$t" -ge 4000 ] && [ "$t" -lt 6144 ]
+check $? "two frames of a page share its scripts' memory (3 MB each asked for of 8), 2000 timers a page" "$v / $w"
+v=$(lim drip ZSLOW_MS=1500); [ "$v" = "the server sends too slowly," ]; check $? "a server that sends 10 bytes a second is given up" "$v"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

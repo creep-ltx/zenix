@@ -2710,7 +2710,9 @@ static const JSCFunctionListEntry qjs_location_funcs[] = {
 	JS_CFUNC_DEF("reload", 0, loc_reload),
 };
 
-/* timers */
+/* timers (Zenix patch 0053: a page's at once; each is a block outside the
+ * script memory and a place in the front end's list, searched one by one) */
+#define QJS_TIMERS 2000
 
 static void qjs_timer_unlink(struct qjs_timer *tm)
 {
@@ -2730,6 +2732,7 @@ static void qjs_timer_free(struct qjs_timer *tm)
 	qjs_timer_unlink(tm);
 	if (!JS_IsUndefined(tm->func))
 		JS_FreeValue(tm->thread->ctx, tm->func);
+	tm->thread->ntimers--;
 	free(tm->src);
 	free(tm);
 }
@@ -2785,6 +2788,8 @@ qjs_settimer(JSContext *ctx, JSValueConst this_val,
 
 	if (t == NULL || t->closed || argc < 1)
 		return JS_NewInt32(ctx, 0);
+	if (t->ntimers >= QJS_TIMERS)	/* (Zenix patch 0053) */
+		return JS_ThrowRangeError(ctx, "too many timers");
 	if (argc >= 2)
 		JS_ToInt32(ctx, &ms, argv[1]);
 	if (ms < 0)
@@ -2811,6 +2816,7 @@ qjs_settimer(JSContext *ctx, JSValueConst this_val,
 
 	tm->next = t->timers;
 	t->timers = tm;
+	t->ntimers++;
 	guit->misc->schedule(ms, qjs_timer_fire, tm);
 	return JS_NewInt32(ctx, (int32_t)tm->id);
 }

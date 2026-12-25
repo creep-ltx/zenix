@@ -186,7 +186,7 @@ js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **out)
 	if (heap == NULL)
 		return NSERROR_BAD_PARAMETER;
 
-	if (!qjs_platform_thread_ok(heap))
+	if (!qjs_platform_thread_ok(heap, win_priv))
 		return NSERROR_NOMEM;	/* (Zenix patch 0004: the page without its scripts) */
 
 	thread = calloc(1, sizeof(*thread));

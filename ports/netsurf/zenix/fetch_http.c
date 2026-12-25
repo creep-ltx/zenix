@@ -48,9 +48,13 @@
 #define POOLMAX   4                     /* idle connections kept */
 #define IDLE_KEEP 60                    /* seconds an idle connection is kept */
 #define IDLE_MS   60000                 /* a request with nothing from the server for this long fails */
+#define SLOW_MS   300000u               /* and one that after this long got less than SLOW_BPS bytes a second (a byte */
+#define SLOW_BPS  16                    /* now and then held one of the 4 fetches for as long as it liked) */
 #define TLS_MS    240000                /* the handshake (a 68020's RSA) */
 #ifdef ZHOST_NET                        /* (round 14: the PC's test of the random pool's wait, a shorter limit) */
 #undef TLS_MS
+#undef SLOW_MS
+#define SLOW_MS (getenv("ZSLOW_MS") ? (unsigned)atoi(getenv("ZSLOW_MS")) : 300000u)
 #define TLS_MS (getenv("ZTLS_MS") ? (unsigned)atoi(getenv("ZTLS_MS")) : 240000u)
 #endif
 #define REQMAX    (64u << 10)           /* the request's head; a POST body comes after it */
@@ -97,6 +101,7 @@ struct hf {
     unsigned held_at;                   /* (the poll that kept it) */
     unsigned long last;                 /* when the server last gave something (ms) */
     unsigned long began;                /* (D117, -v) when it started (ms) */
+    unsigned long asked;                /* when the request was sent (ms) */
     unsigned long got;                  /* (D117, -v) the body's bytes, a gzip or deflate one's unpacked */
     struct hf *next;
 };
@@ -885,6 +890,7 @@ static void send_step(struct hf *f)
         f->last = now_ms();
     }
     f->st = S_RECV;
+    f->asked = now_ms();
     if (zweb_busy()) zweb_status("Waiting for %s...", f->c.host);
 }
 
@@ -893,6 +899,11 @@ static unsigned polls;                  /* hf_poll's rounds: NetSurf calls it fo
 static void recv_step(struct hf *f)
 {
     static unsigned char buf[8192];
+    unsigned long took = now_ms() - f->asked;
+    if (took > SLOW_MS && f->got / SLOW_BPS < took / 1000) {
+        fail(f, "the server sends too slowly");
+        return;
+    }
     unsigned long was = f->got;         /* (a packed body: what came out is handed on before more is read) */
     for (int rounds = 0; rounds < 8 && f->got - was < (128u << 10) && f->st == S_RECV && !f->aborted; rounds++) {
         struct pollfd p = { f->c.rfd, POLLIN, 0 };
