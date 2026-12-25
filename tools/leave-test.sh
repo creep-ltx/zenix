@@ -125,7 +125,7 @@ check "b: Log out anyway: said, then the session ended" $?
 cmp -s "$D/b.txt" "$OUT/b-after.txt"; check "b: the file not saved is as it was" $?
 grep -aq 'zenith: leaving' "$OUT/pc.txt" && ! grep -aq 'have not closed\|zenith-edit: asked' "$OUT/pc.txt"
 check "c: nothing unsaved: Log out ends the session at once, nothing asked" $?
-! grep -a -A30 'lv-c-' "$L" | grep -aq 'zenith-edit\|zenith-calc'; check "c: no program of the sessions is left running" $?
+! part 'echo lv-c-' '^lv-c-42' | grep -aq 'zenith-edit\|zenith-calc'; check "c: no program of the sessions is left running" $?
 part '^lv-go-d-42' '^lv-d-42' > "$OUT/pd.txt"
 nd=$(grep -a '^ztgallery: order ' "$OUT/pd.txt" | head -1 | grep -o 'Calculator' | wc -l)
 [ "$nd" -ge 20 ] && grep -aq 'zenith: leaving' "$OUT/pd.txt" && ! grep -aq 'have not closed' "$OUT/pd.txt" && ! grep -aq 'zenith-calc$' "$OUT/pd.txt"
