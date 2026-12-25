@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1580,6 +1581,7 @@ int main(int argc, char **argv)
     rx = malloc(MAXMSG + 8);
     dec = malloc(DECMAX);
     if (!rx || !dec) { dprintf(2, PROG ": %s\n", zwhy("no memory")); return 1; }
+    signal(SIGPIPE, SIG_IGN);           /* (a send to a server that is gone: said in the bar, with Try again) */
     if (zt_open(PROG) < 0) { dprintf(2, PROG ": %s\n", zwhy("no desktop")); return 1; }
     if (!(zt_caps.flags & DPYCAP_PIXELS)) {
         dprintf(2, PROG ": the display server cannot show external pages (no DPY_PIXELS)\n");

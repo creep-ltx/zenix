@@ -10,6 +10,7 @@
 #     Log out again, a click on "Log out anyway": the session says which windows did not close and ends them; the
 #     file on the disk is as it was
 #  c  the editor with nothing typed and the calculator: Log out ends the session at once, nothing asked
+#  d  twenty calculators, then Log out: every window's end is noticed though the events overflow (found on the A1200)
 # Screenshots: OUT/leave-ask.png (the editor's question and the session's list), copied to ZT_SHOTS when set.
 # usage: tools/leave-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
@@ -50,6 +51,11 @@ LOGOUT='key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\n'
     printf 'session\nsleep 1500\nrun /bin/zenith-edit -v -n /root/lv/c.txt\nsleep 3000\nrun /bin/zenith-calc\nsleep 4000\n'
     printf "$LOGOUT"'sleep 3000\nquit\n'
 } > "$D/sc.txt"
+{
+    printf 'session\nsleep 1500\n'
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do printf 'run /bin/zenith-calc\nsleep 500\n'; done
+    printf 'sleep 800\norder\n'"$LOGOUT"'sleep 6000\nquit\n'
+} > "$D/sd.txt"
 # the list's buttons (800 x 600, Daylight): OUT/leave-ask.png shows them
 sed -i -e "s/@STAY@/${LV_STAY:-630 168}/" -e "s/@ANYWAY@/${LV_ANYWAY:-710 168}/" "$D/sb.txt"
 {
@@ -82,6 +88,13 @@ wait zenith: leaving 600
 sleep 8
 send ps; sync; echo lv-c-$((40+2))\r
 wait lv-c-42 60
+send echo lv-go-d-$((40+2))\r
+wait lv-go-d-42 60
+send ztgallery -fb 800x600x4 -s /root/lv/sd.txt\r
+wait zenith: leaving 900
+sleep 8
+send ps; sync; echo lv-d-$((40+2))\r
+wait lv-d-42 60
 shot end
 EOS
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
@@ -112,6 +125,10 @@ check "b: Log out anyway: said, then the session ended" $?
 cmp -s "$D/b.txt" "$OUT/b-after.txt"; check "b: the file not saved is as it was" $?
 grep -aq 'zenith: leaving' "$OUT/pc.txt" && ! grep -aq 'have not closed\|zenith-edit: asked' "$OUT/pc.txt"
 check "c: nothing unsaved: Log out ends the session at once, nothing asked" $?
-! grep -a -A30 'lv-c-' "$L" | grep -aq 'zenith-edit\|zenith-calc'; check "c: no program of the sessions is left running" $?
+! part 'echo lv-c-' '^lv-c-42' | grep -aq 'zenith-edit\|zenith-calc'; check "c: no program of the sessions is left running" $?
+part '^lv-go-d-42' '^lv-d-42' > "$OUT/pd.txt"
+nd=$(grep -a '^ztgallery: order ' "$OUT/pd.txt" | head -1 | grep -o 'Calculator' | wc -l)
+[ "$nd" -ge 20 ] && grep -aq 'zenith: leaving' "$OUT/pd.txt" && ! grep -aq 'have not closed' "$OUT/pd.txt" && ! grep -aq 'zenith-calc$' "$OUT/pd.txt"
+check "d: twenty windows closed at once ($nd): none is remembered after it went, the session ends by itself" $?
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS"; [ -s "$OUT/leave-ask.png" ] && cp "$OUT/leave-ask.png" "$ZT_SHOTS/"; fi
 exit $((1 - pass))

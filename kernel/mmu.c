@@ -54,7 +54,12 @@ KMMU static void mmu_switch_(struct proc *n);
 
 /* the registers as one image (offsets used by the assembly below): 030: dtt0 = TT0, dtt1 = TT1, crp = CRP's two longs
  * (crp_hi, root); 040/060: root goes to URP, srp to SRP */
-struct mregs { u32 fam, tc, dtt0, dtt1, itt0, itt1, crp_hi, root, srp; };
+struct mregs { u32 fam, tc, dtt0, dtt1, itt0, itt1, crp_hi, root, srp, e68; };
+/* e68 (D130, docs/d130-emu68-mmu.md 7.1): under Emu68, what goes into its own control register JITCTRL2 (MOVEC 0x1E0):
+ * bit 16 lets TC's E bit be set, in the partner's Emu68 only (any other keeps the bit and ignores it), bit 2 is unused
+ * there and only says "write it". 0: not Emu68 */
+#define E68_LOCK 4u
+#define E68_OPEN 0x10004u
 
 u32 mmu_regs_load(const struct mregs *m);       /* below: 0, or -1 if a register trapped (nothing is then sure) */
 u32 mmu_regs_save(struct mregs *m);             /* the registers as they are; -1 if one is missing */
@@ -116,6 +121,13 @@ __asm__(
     "    move.l  4(%a1),%d0\n"
     "    and.l   #0xFFFF7FFF,%d0\n"
     "    .long   0x4E7B0003\n"           /* movec d0,tc: translation off while the rest is written */
+    "    move.l  36(%a1),%d1\n"          /* e68: bits 29-31 are requests when written, never written back */
+    "    beq.s   1f\n"
+    "    .long   0x4E7A01E0\n"           /* movec jitctrl2,d0 */
+    "    and.l   #0x1FFEFFFF,%d0\n"
+    "    or.l    %d1,%d0\n"
+    "    .long   0x4E7B01E0\n"           /* movec d0,jitctrl2 */
+    "1:\n"
     "    move.l  8(%a1),%d0\n"
     "    .long   0x4E7B0006\n"           /* dtt0 */
     "    move.l  12(%a1),%d0\n"
@@ -2607,10 +2619,14 @@ KINIT void mmu_setup(const struct bootinfo *bi)
         return (void)off_why("no MMU on a 68020");
     if (hw->magic != HWINFO_MAGIC)
         return (void)off_why("no hardware table");
-    if (hw->flags & HW_DT)
-        return (void)off_why("Emu68");
     fam = (bi->attn & 0x88) ? 2 : 1;
     on.fam = off.fam = fam;
+    if (hw->flags & HW_DT) {            /* Emu68 (D130), a 68040: its MMU, if it has one, is opened when `on` is loaded and
+                                         * locked with `off` (a failed probe, ZINE, a reset). One without an MMU fails the
+                                         * probe. The windows below do nothing there: Emu68 never holds the kernel back */
+        on.e68 = E68_OPEN;
+        off.e68 = E68_LOCK;
+    }
     if (fam == 2 && !want)              /* a 68040/060 not asked: no MMU register read (an EC060 has none: audit A6-11);
                                          * the 68030's cleanup below runs on every boot */
         goto not_asked;
@@ -2728,6 +2744,8 @@ not_asked:
         trees = 0;
         if (res == 3)
             return (void)off_why("out of memory for the tables");
+        if (on.e68)                     /* every Emu68 but the partner's own */
+            return (void)off_why("Emu68");
         kprintf("mmu: memory protection off: no MMU (the probe found none: %u)\n", res);
         return;
     }
@@ -2737,12 +2755,15 @@ not_asked:
     u32 gb = NGRANT * sizeof *grants, sb = NSHMT * sizeof *shms;    /* D60 stage 3: grants and shares */
     sb += nproc * NLGR * sizeof *lgs;   /* stage 6: the kept windows, after the shares */
     u8 *s2 = res == 3 ? mem_alloc(rb + ib + wb + bb + gb + sb, 0, 0) : 0;
+    const char *why = "out of memory for the tables";
     if (!s2) {
+undo:
         mmu_regs_load(&off);
         mem_free(kblk);
+        mem_free(s2);
         mem_free(trees);
         trees = 0;
-        return (void)off_why("out of memory for the tables");
+        return (void)off_why(why);
     }
     memset(s2, 0, rb + ib + wb + bb + gb + sb);
     grants = (struct grant *)(s2 + rb + ib + wb + bb);
@@ -2753,12 +2774,8 @@ not_asked:
     wins = (struct win *)(s2 + rb + ib);
     bncs = (struct bnc *)(s2 + rb + ib + wb);
     if (mmu_regs_load(&on)) {
-        mmu_regs_load(&off);
-        mem_free(kblk);
-        mem_free(s2);
-        mem_free(trees);
-        trees = 0;
-        return (void)off_why("no MMU (a register is missing)");
+        why = "no MMU (a register is missing)";
+        goto undo;
     }
     loaded = krt;
     mode = 0;

@@ -225,7 +225,7 @@ pointers.
   2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
   (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
-- Without memory protection (a 68020, an EC030, Emu68) a program that writes outside its memory is found only when
+- Without memory protection (a 68020, an EC030, an Emu68 without the partner's table walk: d130-emu68-mmu.md) a program that writes outside its memory is found only when
   it hits something the kernel checks: a stack's guard words, or a memory block's header. A damaged header is
   rebuilt and the program ended where the kernel can be certain (architecture.md 5, audit 2026-12-24 K-02);
   otherwise the system stops with "mem: heap corrupt" and the names it knows. What else the program overwrote is

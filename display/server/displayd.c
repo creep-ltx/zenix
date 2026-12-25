@@ -2766,7 +2766,7 @@ static int remote(struct umsg *m)
     int own = session_uid > 0 && m->uid == (unsigned)session_uid && (a[0] == RM_INFO || a[0] == RM_PIXELS ||
                                                                       a[0] == RM_WINS);
 #else
-    int own = 0;
+    int own = session_uid > 0 && m->uid == (unsigned)session_uid && a[0] == RM_WINS;     /* (zdesk after lost events) */
 #endif
     if (m->uid != 0 && !own)
         return -EPERM;

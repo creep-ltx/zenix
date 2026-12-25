@@ -574,3 +574,10 @@ The partner approved three things: the boot menu also on the serial port (to cho
 something goes wrong), a setting that stops the serial port from typing on the console (audit CON-11; the default stays
 on), and a limit per user on pseudo-terminals (audit CON-08). Delegated to Claude: whole typed lines only, 115200 baud
 for zenixboot too, `serial-input off` in `/etc/console` with `conmirror input off|on`, and 6 of the 8 for one user.
+
+## 2026-12-25: memory protection on Emu68 in the normal Zenix, D130 (partner)
+
+Asked whether memory protection should be on in the normal Zenix on the PiStorm A1200, the partner answered yes, as a good
+way to test it and find bugs. It works only with an Emu68 that has the table walk of the partner's own build (8f6c251 or
+later); Zenix asks for it at the start and runs without protection on every other Emu68. Off for one start with `MMU=OFF`
+or the left mouse button held (docs/d130-emu68-mmu.md).
