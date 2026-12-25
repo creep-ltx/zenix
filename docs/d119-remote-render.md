@@ -268,7 +268,7 @@ own state, a half-filled form, is lost: said in the bar).
 - **Addresses:** only http: and https: are opened; `file:`, `about:` (but `about:blank`), `chrome:`, `resource:`,
   `view-source:`, `data:` and `javascript:` typed or sent by `C_OPEN` are refused, so a client cannot read the
   server's own files. Links inside pages are Firefox's business, as in any browser.
-- **Downloads** are refused in the profile (`browser.download` prefs; the status says so). A later step may pass a
+- **Downloads** were refused in the profile in this first round (`browser.download` prefs; the status said so); since D124 (docs/d124-remote-full.md 4) Firefox fetches them into the server's `DATA/downloads` and the server passes them on to the viewer. A later step may pass a
   file on after the user confirms (Browservice's way).
 - **What travels in the clear on the first round:** the pictures, the addresses, and what is typed into fields,
   **passwords included**, on the home network. The documents say so plainly; the default listen address and the
@@ -335,7 +335,7 @@ types 1-6, 16-29, 32-44; the TCP port 8119 (a default, settable); the PC program
 
 1. Passwords in the clear on the home network in the first round: **yes**, but the Rendering tab and the man page say
    so plainly; TLS comes in the next round.
-2. Downloads: **refused** in the first round.
+2. Downloads: **refused** in the first round (passed on since D124).
 3. Sound: **silent** in the first round.
 4. A separate viewer behind zenith-web's hand-over: **yes**, as long as the user only ever sees one browser (the same
    window behaviour, menus, keys, bookmarks, history and settings).

@@ -128,7 +128,8 @@ send sync; echo zc-end-\$((40+2))\r
 wait zc-end-42 60
 shot end
 EOS
-ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zc.fs-uae" || exit 1
+# (24 MB: with less than 14 MB free the session leaves the theme's art out of the wallpaper, desk.c desk_art, and the model draws it)
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zc.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=4800 timeout -k 20 4900 python3 tools/shot.py "$OUT/zc.fs-uae" "$OUT/zc-script.txt" "$OUT/zc" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zc-serial-all.txt; tr -d '\r' < "$OUT/zc.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"

@@ -135,7 +135,7 @@ pointers.
   tty's session leader only, DESIGN D20 7.2); SIGQUIT, SIGTTIN and SIGTTOU are never generated (SIGHUP at a pty's
   hang-up and SIGWINCH at its size change are); `poll` takes at most 32 items, `select` 32 descriptors; a signal
   frame needs 84 bytes of stack and leaves 512 bytes above the stack guard, or the process is killed.
-- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows, 16 client programs, 48 images;
+- The display server (DESIGN D38, man/displayd.txt): one desktop, on one console; 32 windows (64 when more than 12 MB of fast RAM are free as the server starts), 32 client programs (each one's record made when it connects), 48 images (544 in Zenith's server: 288 kept for the window manager's theme, 128 a program, 256 for all programs);
   screens of their own (D55): 4, one a program, 1,024 Copper instructions a list (at most 4,032 Copper moves once
   translated), 160 KB of displayd's chip RAM for their lists, 4 held plane regions;
   a window's visible part at most 24 rectangles (more: the change is painted whole and its windows asked to draw);
@@ -154,7 +154,7 @@ pointers.
   a shadow password file (`/etc/passwd` is
   world-readable; the hashes are 1000 rounds of salted SHA-256, a number chosen for a 14 MHz 68020, not measured on
   hardware); user and group ids are 16 bits.
-- Shared libraries; only static programs.
+- Shared libraries, but for one: `/lib/libzt.1`, Zenith's kit, which every Zenith program binds at load (D72, ZEXL: one copy of its code in memory). Every other program is static.
 - USB (D46): only a Pi 4's or CM4's own USB 2.0 port under Emu68 (the BCM2711's xHCI, `otg_mode=1`); one USB stick
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB
   a request, one request at a time, polled; each request has diskd's deadline (5 s a read, 12 s a write, 20 s a flush):

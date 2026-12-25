@@ -15,8 +15,8 @@
  * background, each window's shadow, frame and inside), each pixel once. */
 #include "dpyd.h"
 
-struct win wins[NWIN];
-u16 order[NWIN];
+struct win *wins;
+u16 *order;
 int norder;
 struct dpystyle style;
 int focus = -1;
@@ -28,7 +28,7 @@ static void lift_end(void);
 #ifdef ZENITH
 struct dpystyle2 st2;                   /* D70 stage 4: frames from pictures (DPY_WM_STYLE2) while st2on */
 int st2on;
-struct ovl ovls[NWIN];
+struct ovl *ovls;
 int novl;
 static int gad_slot = -1, gad_g, gad_st;        /* the gadget shown under the pointer or pressed */
 #define DPN_COPY 1                      /* (deep.h's: win.c has a dpx of its own) */
@@ -464,10 +464,10 @@ static void expose(struct win *w, const struct rect *r)        /* r: on the scre
 
 /* paint the damage d back to front; fresh[slot]: the parts of a window's inside that are newly visible (painted from
  * the copy, or cleared and exposed) - a part not fresh is on the screen already */
-static struct region fresh[NWIN];
+static struct region *fresh;
 u32 npaints;
 #ifdef ZENITH
-static struct ovl oovls[NWIN];          /* the overlay band before the change (before()): where a shadow was */
+static struct ovl *oovls;              /* the overlay band before the change (before()): where a shadow was */
 static int onovl;
 static void ovl_damage(const struct ovl *v, const struct rect *clip)   /* v's pieces within clip shown again */
 {
@@ -477,8 +477,8 @@ static void ovl_damage(const struct ovl *v, const struct rect *clip)   /* v's pi
             fb_damage(&c);
 }
 #endif
-static struct region ovis[NWIN];
-static u8 omoved[NWIN];
+static struct region *ovis;
+static u8 *omoved;
 static int part;                        /* D69 17: only what changed is painted (after(): before() took the old state) */
 /* r's pieces that some window covered before the change (the old visible regions together cover exactly what the
  * windows covered, each pixel in one): the background is painted there only, the rest of it is the background
@@ -673,8 +673,8 @@ static int su_restore(const struct rect *dd)
 }
 
 /* ---- the change ---- */
-static struct rect oin[NWIN];
-static u8 owhole[NWIN], oshown[NWIN];
+static struct rect *oin;
+static u8 *owhole, *oshown;
 static void before(void)
 {
     drag_hide();                        /* no outline in what is copied or painted over */
@@ -2262,4 +2262,28 @@ void win_drag_event(int x, int y, int up)
         }
         ev_wm(EV_WM_DRAGEND, w->id, 0, 0, w->fx, w->fy, w->iw, w->ih);
     }
+}
+
+/* the tables above for n windows (dpyd.h NWIN), made once when the server starts */
+int nwin;
+int win_tables(int n)
+{
+    wins = calloc((u32)n, sizeof *wins);
+    order = calloc((u32)n, sizeof *order);
+    fresh = calloc((u32)n, sizeof *fresh);
+    ovis = calloc((u32)n, sizeof *ovis);
+    omoved = calloc((u32)n, 3);
+    oin = calloc((u32)n, sizeof *oin);
+    if (!wins || !order || !fresh || !ovis || !omoved || !oin)
+        return -ENOMEM;
+#ifdef ZENITH
+    ovls = calloc((u32)n, sizeof *ovls);
+    oovls = calloc((u32)n, sizeof *oovls);
+    if (!ovls || !oovls)
+        return -ENOMEM;
+#endif
+    owhole = omoved + n;
+    oshown = owhole + n;
+    nwin = n;
+    return 0;
 }

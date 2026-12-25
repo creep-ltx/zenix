@@ -47,6 +47,9 @@ void qcommit(struct conn *c, uint8_t tag, uint32_t n)
 {
     c->out[c->outn] = tag;
     put32(c->out + c->outn + 1, n);
+    if (c->outn == c->outoff)
+        c->last = g.now;                /* the peer's 10 s to read (3.2) start here: a RUN silent for longer than that
+                                         * lost its connection as soon as it had something to say */
     c->outn += 5 + n;
 }
 int q(struct conn *c, uint8_t tag, const void *p, uint32_t n)

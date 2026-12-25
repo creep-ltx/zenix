@@ -59,7 +59,7 @@ zenith-mail [-v] [-at X Y] [-size W H] [-c CONFIG]      zenith-mail -K
   the server, the display's events are handled (drawing, resizing), clicks and keys other than Esc are held back
   (Esc cancels: the connection is dropped and made again at the next action), and the bar says what is going on. A
   draw that happens while the index is being read shows empty rows, never half-made ones.
-- **Reading:** choosing a message (a click, the arrow keys: fetched after the choice rests a quarter of a second)
+- **Reading:** choosing a message (a click, the arrow keys: fetched after the choice rests half a second)
   fetches it whole up to 512 KB (D59's limits), marks it read, and shows its headers, its text (HTML made text by the
   core) wrapped to the pane, and its attachments as buttons: a click saves one through the file dialog (to
   `~/Downloads` by default).

@@ -509,7 +509,13 @@ At 1024 x 768, Zenith session, three programs open (estimates; stage 2-9 measure
 **Minimum: a 68030 (or better) with 16 MB of fast RAM and a graphics card with a Zenix driver at 15/16/24/32 bits
 (or a D43 hand-over card), at 800 x 600 or 1024 x 768.** Recommended: a 68040/060 with 32 MB. The PiStorm (its
 VideoCore, 16 or 32 bits) meets both; its speed figures are Emu68's and not those of a 68k (CLAUDE.md). The wallpaper
-is a solid colour or a pattern below 24 MB (a setting's default).
+is a solid colour or a pattern below 24 MB. (As built, 2026-12-24: the session never made a screen-sized picture of
+the theme's wallpaper: a gradient is one column of pixels stretched, a tile one small picture. What costs memory is
+the theme's art over the wallpaper's bottom (Daylight's: 344 KB in the server), and that is left out, and never
+read, when less than 14 MB of fast RAM are free as the session starts: a 16 MB machine; one of 24 MB has about 18 MB
+free then. On such a machine the source pixels of a theme's tile are given back once the server has it, and read
+again when the screen's size changes; elsewhere they are kept, so a new size does not read the theme again. A picture the user chooses in Settings is as large
+as the screen on any machine: the user's choice. Nothing checks the 16 MB minimum: the session starts on less.)
 
 ## 13. Packages and sizes
 
@@ -1078,7 +1084,9 @@ text login stays the other way in. Cost: dlogin +2,492 bytes (the walker and the
   Mouse settings), Up/Down choose, Return runs, Esc closes; nothing listed: what was typed runs as a command line. The
   kit's text field now passes the keys it has no use for (Up, Down, Esc) to its window.
 - **The Theme sub-menu** switches the theme live (the kit's setting written with the user's other lines kept).
-- **Log out** asks every program to end, gives the frames back and leaves; dlogin's greeter comes back.
+- **Log out** asks every window to close (the programs ask about unsaved work themselves; what stays open after two
+  seconds is listed with "Stay" and "Log out anyway": `leave.c`, 2026-12-24), gives the frames back and leaves;
+  dlogin's greeter comes back.
 - Notifications (`zenith-notify`, the port `zenith`) and desktop icons are not built (not asked for this stage).
 
 ### 22.4 The proof
@@ -2525,7 +2533,8 @@ zenith-edit has its own small rule format (30.3) and `edit` is unchanged.
 Each row on screen has a number made from what it shows (the text's bytes, the selection's part, the cursor, the
 current line, the matches, the colours' state); after a change only rows whose number changed are drawn, all in one
 batch. Scrolling by a few rows copies what stays (`O_COPY`) and draws the new rows. The cursor blinks by drawing its
-own row (a 1-2 pixel bar, at most every half second, not while typing). Text is drawn in runs of one colour (`O_RTEXT`
+own row (a 1-2 pixel bar, at most every half second, not while typing; since 2026-12-24 for ten seconds after the
+last key or click, then it stays on and the program sleeps: the loop woke four times a second for ever before). Text is drawn in runs of one colour (`O_RTEXT`
 on the row's background: the server's fast path).
 
 ### 30.3 Syntax files (`/usr/share/zenith-edit/syntax/`)

@@ -235,7 +235,7 @@ def part_c(c):
     o, e, rc = sh(c, "msgpingd -port fs.hang -fsstall", 2)
     time.sleep(2)
     o, e, rc = sh(c, "mkdir -p /tmp/hang; svctest mount fs.hang /tmp/hang")
-    ok("svctest mount /tmp/hang: 0" in o, "a filesystem server that never answers is mounted (%r %r)" % (o, e))
+    ok("svctest mount /tmp/hang: 0" in o, "a filesystem server that never answers is mounted (%r %r %r)" % (o, e, rc))
     a = conn()
     a.send(wc.RUN, struct.pack(">I", 4) + S("/tmp/hang/x"))
     n = struct.unpack(">I", a.recv()[1])[0]
@@ -354,13 +354,22 @@ def part_d1():
     th = threading.Thread(target=writer)
     th.start()
     t0 = time.time()
+    got = biggest = 0
+    last = b""
     while time.time() - t0 < 90:
         t, p = s.recv()
+        if t is None:
+            last = b"(closed)"
+            break
+        got += len(p)
+        biggest = max(biggest, len(p))
+        last = p[-60:]
         if t == wc.LOG and p[10:].startswith(b"[wasabi: ") and b"bytes of the kernel log were lost]" in p[10:]:
             lost.append(p[10:])
             break
     th.join()
-    ok(lost, "56 KB written to the 8 KB log faster than SLIP carries it: the loss is said (%r)" % lost)
+    ok(lost, "56 KB written to the 8 KB log faster than SLIP carries it: the loss is said (%r; %.1f s, "
+       "%d bytes, the biggest piece %d, the last %r)" % (lost, time.time() - t0, got, biggest, last))
     return s
 
 
@@ -382,7 +391,7 @@ def part_reboot(s):
     o, e, rc = sh(c, "pkill -x zup; sleep 1; ls /var/lib/random-seed")
     ok(rc == 0, "the random seed file is there before the reboot (%r %r)" % (o, e))
     t, p = c.simple(wc.REBOOT, struct.pack(">I", 2))
-    ok(t == wc.OK, "REBOOT with the AmigaOS bit: OK")
+    ok(t == wc.OK, "REBOOT with the AmigaOS bit: OK (%r %r)" % (t, p))
     farewell = False
     try:
         t0 = time.time()
@@ -497,8 +506,10 @@ def part_s(c):
     ok(e is not None and "timeout" in e[1] and len(got) == 16 + 2560 and 1.5 < time.time() - t0 < 10,
        "TEXT's timeout: the screen, then ERR timeout (%r)" % (e,))
     for k in range(2):
-        _, e = text(c, 0, 9)
-        ok(e is not None and "never used" in e[1], "TEXT of a console never used: ERR (%d, nothing allocated)" % k)
+        # (since the audit's K-14, 2026-12-24, opening /dev/tty9 makes the console, or refuses with memory full: the
+        # screen of one never used is an empty one, no longer ERR "that console was never used")
+        got, e = text(c, 0, 9)
+        ok(e is None and not "".join(rows_of(got)).strip(), "TEXT of a console never used: an empty screen (%d, %r)" % (k, e))
     got, e = c.data(wc.WINDOWS)
     ok(e is None and got == b"S\ttty1\t0\t0\t640\t256\t3\ttty1\n", "WINDOWS: one S line (%r)" % got)
     s1, e1 = c.data(wc.SUM, struct.pack(">hhhh", 0, 0, 0, 0))

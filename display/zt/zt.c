@@ -418,12 +418,14 @@ static char zt__own[24];               /* (zt_open's name: zt_look_as(0) goes ba
 int zt_open(const char *prog)
 {
     int r = dpy_open(prog);
-    if (r < 0)
+    if (r < 0) {
+        zerrno = -r;                    /* (the server's reason is what zwhy says: it said a stale "no such file") */
         return r;
+    }
     if (prog && strlen(prog) < sizeof zt__prog)  /* (D112: whose "@NAME" look lines count) */
         strcpy(zt__prog, prog), strcpy(zt__own, prog);
     dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
-    theme_load();
+    KP(0, theme_load());
     return 0;
 }
 void zt_end(void)
@@ -1446,12 +1448,18 @@ struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, 
         return 0;
     }
     struct dpyinfo in;
+    int there = 1;
     if (dpy_info(z->id, &in) == 0) {
         z->w = (short)in.w;
         z->h = (short)in.h;
+        there = in.state & WST_SHOWN;
     }
     layout(z);
-    damage(z, 0, 0, z->w, z->h);
+    /* (audit 2026-12-24, desktop-18) under a window manager a new window is not on the screen yet: the manager
+     * places and shows it, and the server then asks for all of it (EV_EXPOSE). Drawing it now as well went nowhere
+     * and cost every program a whole pass of drawing at its start. */
+    if (there)
+        damage(z, 0, 0, z->w, z->h);
     z->next = wins;
     wins = z;
     return z;
@@ -1800,12 +1808,50 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
     int c = w->cur;
     if (e->qual & (GQ_LAMIGA | GQ_RAMIGA)) {    /* (an Amiga key's shortcut is the menus', never text; Amiga+X empties
-                                                 * the field, as an AmigaOS string gadget: wasabi's `ui set` uses it) */
-        if (e->ch[0] != 'x' && e->ch[0] != 'X')
+                                                 * the field, as an AmigaOS string gadget: wasabi's `ui set` uses it;
+                                                 * Amiga+C and Amiga+V copy and paste as Ctrl does, below) */
+        int ch = e->ch[0] | 32;
+        k = ch == 'x' ? 24 : ch == 'c' ? 3 : ch == 'v' ? 22 : 0;
+        if (!k)
             return 0;
-        w->len = w->cur = 0;
-        w->top = 0;
-        w->buf[0] = 0;
+    }
+    /* (audit 2026-12-24, desktop-08) the clipboard in every field: Ctrl-C copies the field's text, Ctrl-X cuts it
+     * (never a password's stars: those only empty), Ctrl-V puts the clipboard's text in at the cursor, to its first
+     * line's end and as far as it fits (over a text chosen with Ctrl-A) */
+    if (k == 3 || k == 24) {
+        if (!(w->xflags & ZWX_SECRET) && w->len)
+            dpy_clip_set(CLIP_TEXT, w->buf, w->len);
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        if (k == 24) {
+            w->len = w->cur = 0;
+            w->top = 0;
+            w->buf[0] = 0;
+        }
+        edited(w);
+        return 1;
+    }
+    if (k == 22) {
+        if (w->xflags & ZWX_ALL)
+            w->len = 0, c = 0, w->top = 0;
+        w->xflags &= (unsigned char)~ZWX_ALL;
+        char type[16];
+        int room = w->cap - 1 - w->len, n;
+        memmove(w->buf + c + room, w->buf + c, (unsigned)(w->len - c));   /* (the clipboard read into the gap) */
+        n = room > 0 ? dpy_clip_get(type, w->buf + c, (unsigned)room, 0) : -1;
+        if (n < 0 || strcmp(type, CLIP_TEXT))
+            n = 0;
+        for (int i = 0; i < n; i++)
+            if ((unsigned char)w->buf[c + i] < 0x20) { n = i; break; }
+        while (n > 0 && n == room && ((unsigned char)w->buf[c + n - 1] & 0x80)) {    /* (filled to the end: no half
+                                         * character; a whole last one that happens to end there goes too) */
+            int lead = ((unsigned char)w->buf[c + n - 1] & 0xC0) == 0xC0;
+            n--;
+            if (lead) break;
+        }
+        memmove(w->buf + c + n, w->buf + c + room, (unsigned)(w->len - c));
+        w->len = (unsigned short)(w->len + n);
+        w->buf[w->len] = 0;
+        w->cur = (unsigned short)(c + n);
         edited(w);
         return 1;
     }
@@ -1815,6 +1861,8 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
         edited(w);
         return 1;
     }
+    if (e->code >= 0x60 && e->code <= 0x67)
+        return 0;                       /* (Shift or another qualifier by itself: the choice stays for the letter) */
     if (w->xflags & ZWX_ALL) {          /* chosen: typing, Backspace or Del replaces it; any other key ends the choice */
         w->xflags &= (unsigned char)~ZWX_ALL;
         int ch0 = (unsigned char)e->ch[0];
@@ -2226,6 +2274,10 @@ int zt_step(int ticks)
     struct dpyev e;
     if (!running)
         running = 1;
+    /* (audit 2026-12-24, desktop-16) a program with nothing due waits for ever (ticks -1) and is not run at all while
+     * nothing happens; the kit's own clock is a bar that goes by itself: at most a fifth of a second while one is up */
+    if (zt__ntimed > 0 && (ticks < 0 || ticks > 20))
+        ticks = 20;
     int r = dpy_next(&e, ticks);
     while (r > 0) {
         event(&e);
@@ -2246,6 +2298,10 @@ int zt_step(int ticks)
             KP(2, win_draw(z));
     int f;
     KP(3, f = dpy_flush());
+#ifdef ZT_PROFILE                       /* (a profile build: where a program's start went, said once it has drawn) */
+    static int said;
+    if (!said && kprof[2]) { said = 1; dprintf(1, "zt: %s's start:\n", zt__own); zt_prof(); }
+#endif
     if (f < 0)
         dprintf(2, "zt: the server refused a drawing order: %s\n", zstrerror(f) ? zstrerror(f) : "?");
     if (r == -EINTR)                    /* (a signal woke the wait: the program's own business, the server is there) */

@@ -145,6 +145,26 @@ void desk_step(void)
 }
 static unsigned *gcol;                  /* the gradient's rows (the art's background) */
 
+/* (audit 2026-12-24, desktop-14; docs/d70-zenith.md 12: "the wallpaper is a solid colour or a pattern below 24 MB")
+ * The theme's art, a picture laid over the wallpaper's bottom (Daylight's: 344 KB in the server and as much read by
+ * the publisher), is left out on a machine short of memory: one with less than 14 MB of fast RAM free as the session
+ * starts (a machine of 16 MB with a card; one of 24 MB has about 18 free then). The gradient (one column of pixels)
+ * or the theme's tile stays; a picture the user chose in Settings is the user's choice. */
+static int wall_gone;                   /* the publisher's tile and art were given back (desk_theme) */
+int desk_art(void)
+{
+    static int art = -1;
+    if (art < 0) {
+        u32 mi[4] = { 0, 0, 0, 0 };
+        sys_meminfo(mi);
+        art = mi[1] >= (14u << 20);
+        if (!art)
+            dprintf(1, "zenith: %u KB of fast RAM free: the wallpaper without the theme's picture\n", mi[1] >> 10);
+    }
+    return art;
+}
+/* the screen has a new size: 1 when the theme must be published again for the wallpaper's pictures */
+int desk_resized(void) { return wall_gone && (zt_th.wallkind == 2 || (zt_th.wallart[0] && desk_art())); }
 static void wall_free(void)
 {
     if (grad_id > 0)
@@ -249,6 +269,16 @@ void desk_theme(void)
     wp = np;
     if (again)
         pic_start();
+    /* (the pictures already made of this theme at this size, their source given back below: kept. A publish leaves
+     * its source, so a changed theme never comes here; the session's start does, by the theme's own event) */
+    static char made[24];
+    static int made_w, made_h;
+    if (wall_gone && !zt_wall_px[0] && !zt_wall_px[1] && (zt_th.wallkind == 2 || zt_th.wallart[0]) &&
+        !strcmp(made, zt_th.name) && made_w == dpy_w && made_h == dpy_h)
+        return;
+    strcpy(made, zt_th.name);
+    made_w = dpy_w;
+    made_h = dpy_h;
     wall_free();
     if (zt_th.wallkind == 1) {
         int H = dpy_h > 1 ? dpy_h : 2;
@@ -266,10 +296,20 @@ void desk_theme(void)
         if (tile_id <= 0 || tile_w <= 0 || tile_h <= 0)
             tile_id = 0;
     }
-    if (zt_th.wallart[0])
+    if (zt_th.wallart[0] && desk_art())
         art_make();
     free(gcol);                         /* (only the art's background) */
     gcol = 0;
+    /* (audit 2026-12-24, desktop-14) the theme's tile as the publisher read it is in the server now: on a machine
+     * short of memory its source is given back, and a new screen size publishes the theme again to have it
+     * (desk_resized). Elsewhere the sources stay (Daylight's art: 344 KB of the 14 MB or more that were free):
+     * publishing again took a 14 MHz 68020 so long that the menu's keys went to the window below (zsettings-test) */
+    for (int k = 0; k < 2 && !desk_art(); k++) {
+        if (zt_wall_px[k])
+            wall_gone = 1;
+        free(zt_wall_px[k]);
+        zt_wall_px[k] = 0;
+    }
 }
 static void desk_wall(int x, int y, int w, int h)     /* the wallpaper's part x, y, w, h */
 {

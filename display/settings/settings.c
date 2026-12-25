@@ -2400,7 +2400,9 @@ int main(int argc, char **argv)
     }
     u32 last_sec = sys_time();
     while (!quit) {
-        if (zt_step(revert_at || pane == P_TIME ? 25 : 50) <= 0)
+        /* (audit 2026-12-24, desktop-16) woken by the clock only while something is due: a size to be kept or put
+         * back, the clock's page, the double-click try, a message's end; else asleep until an event */
+        if (zt_step(revert_at || pane == P_TIME || dc_state == 1 ? 25 : msg[0] ? 50 : -1) <= 0)
             break;
         if (revert_at && (int)(sys_ticks() - (u32)revert_at) >= 0) {
             mode_keep(0);

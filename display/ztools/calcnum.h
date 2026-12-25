@@ -7,7 +7,9 @@
 typedef unsigned long long cu64;
 typedef long long cs64;
 
-enum { CE_OK, CE_SYNTAX, CE_DIV0, CE_RANGE, CE_DOMAIN, CE_EMPTY };    /* (DEC_*'s numbers) */
+enum { CE_OK, CE_SYNTAX, CE_DIV0, CE_RANGE, CE_DOMAIN, CE_EMPTY, CE_DEPTH };    /* (DEC_*'s numbers) */
+#define CALC_DEPTH 10                   /* brackets and powers inside each other, at most */
+#define CALC_SIGNS 16                   /* signs in a row in front of a value, at most */
 extern const char *const calc_why[];    /* the errors' words, by CE_* */
 
 /* the programmer's mode: the word (8, 16, 32, 64 bits), signed or not, the input base (2, 8, 10, 16) */

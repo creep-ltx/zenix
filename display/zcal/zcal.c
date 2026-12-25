@@ -1119,7 +1119,9 @@ int main(int argc, char **argv)
     last_sync = sys_ticks();
     for (;;) {
         struct pollfd p[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { hout, POLLIN, 0 } };
-        sys_evwait(p, hout >= 0 ? 2 : 1, 50);
+        /* (audit 2026-12-24, desktop-16: twice a second for ever) while no sync runs: woken by events and at the
+         * next minute's start (the day's change, the next sync's time) */
+        sys_evwait(p, hout >= 0 ? 2 : 1, hout >= 0 ? 50 : (int)(60 - sys_time() % 60) * 100 + 5);
         if (zt_step(0) <= 0) break;
         helper_poll();
         static u32 zone;                /* (D128: the zone changed in Settings) */

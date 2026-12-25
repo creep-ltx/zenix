@@ -58,7 +58,7 @@ extern void (*fb_band_hook)(void);      /* D61: called between fb_show's bands o
 #endif
 #ifdef ZENITH                   /* D70 (docs/d70-zenith.md 4.3): Zenith's build, a card of 15-32 bits drawn in RGB */
 void fb_ptr_damage(void);       /* (D70 29) only the pointer's place to be shown again */
-#define NCL_MAX 16              /* displayd.c's NCL: the font table holds a 16-bit mask of clients */
+#define NCL_MAX 32              /* displayd.c's NCL: the font table holds a 32-bit mask of clients */
 #define TF_PERCL 12             /* fonts of the table one client may hold (D94: a browser holds the kit's 6 and up
                                  * to 6 sizes of a page's; with 8 the third failed and fell back to the kit's text) */
 struct dpmix;                   /* deep.h's (draw.c, font.c and displayd.c include it; win.c has a dpx of its own) */
@@ -164,7 +164,13 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
 void font_info(int f, struct dpyfont *o);       /* DPY_FONT_INFO's answer */
 
 /* win.c */
-#define NWIN 32
+/* The windows at once (audit 2026-12-24, desktop-12): 32, or 64 on a machine with more than 12 MB of fast RAM free
+ * when the server starts (win_tables: the tables are made then, so a small machine pays for 32 as before and a big
+ * one 88 KB more in the Zenith server, whose regions hold 64 rectangles each). NWIN is the number in use. */
+#define NWIN_MAX 64
+extern int nwin;
+#define NWIN nwin
+int win_tables(int n);          /* the windows' tables for n windows, once at the start -> 0, -ENOMEM */
 struct win {
     u16 id;                     /* 0: a free slot */
     u8 kind, cl;                /* WK_*, the client's slot */
@@ -188,8 +194,8 @@ struct win {
     u8 uiask;                   /* EV_UI sent, no WS_UI yet: only then is one taken */
     u16 ofocus;                 /* (D78) a WK_OVERLAY: the id of the window that had the keys before it (0 none) */
 };
-extern struct win wins[NWIN];
-extern u16 order[NWIN];         /* slots, back to front */
+extern struct win *wins;
+extern u16 *order;              /* slots, back to front */
 extern int norder;
 extern struct dpystyle style;
 extern int focus;               /* the slot with the keyboard, -1 none */
@@ -234,7 +240,7 @@ struct ovl {                            /* a window's overlay band (win.c, calc_
     struct rect fr, sh;                 /* its frame and its shadow's rectangle */
     struct region rg;                   /* the band (sh minus the frame's opaque part) minus every higher window's */
 };
-extern struct ovl ovls[NWIN];           /* back to front */
+extern struct ovl *ovls;                 /* back to front */
 extern int novl;
 void win_style2(const struct dpystyle2 *s);     /* 0: DPY_WM_STYLE's frames again; all drawn again */
 void win_gadget(int slot, int g, int st);       /* gadget g (0-7: D122 iconify, depth, front, back, size) of slot shown in state st (0, 1 hover, 2 pressed);
