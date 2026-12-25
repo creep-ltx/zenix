@@ -6,12 +6,14 @@
 
 A serves PAGES (the page under test, with a cookie). B is another site: /secret says nothing about who may read it,
 /open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it, /pages/storage.html is A's page. Both:
-/to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
+/bigpage, /bigfile and /bigtext are 8 MB (?g gzip, ?d deflate), /to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
 to B shows in the log.)"""
+import gzip
 import os
 import sys
 import threading
 import urllib.parse
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIR, PAGES = sys.argv[1], os.path.realpath(sys.argv[2])
@@ -34,7 +36,10 @@ class H(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except OSError:                         # (the browser had enough: page-max)
+            self.close_connection = True
 
     def go(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -44,6 +49,12 @@ class H(BaseHTTPRequestHandler):
         text = [("Content-Type", "text/plain")]
         if u.path == "/to":
             return self.answer(302, b"", [("Location", urllib.parse.unquote(u.query))])
+        if u.path in ("/bigpage", "/bigfile", "/bigtext"):           # (8 MB of text, gzip or deflate or plain: page-max)
+            text = b"<!DOCTYPE html><title>BIGPAGE</title><p>words of a page</p>\n" + b"more words, the same again\n" * 310000
+            kind = "text/html" if "page" in u.path else "application/x-zenix-test" if "file" in u.path else "text/plain"
+            how = {"g": "gzip", "d": "deflate"}.get(u.query, "")
+            pack = {"gzip": gzip.compress, "deflate": zlib.compress}.get(how, bytes)
+            return self.answer(200, pack(text), [("Content-Type", kind)] + ([("Content-Encoding", how)] if how else []))
         if self.server.name == "A":
             f = os.path.realpath(os.path.join(PAGES, u.path.lstrip("/")))
             if u.path == "/own":

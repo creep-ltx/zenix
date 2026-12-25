@@ -862,6 +862,21 @@ v=$(sed -n "s/^text .* '\([a-z]*=.*\)'\$/\1/p" "$T/written.txt" | tr '\n' ' ')
 [ "$v" = "where=window:1;$SA store=W own=own-body disk=refused other=refused end=1 " ] &&
     tail -n "+$((n + 1))" "$T/sop.log" | grep -q 'A GET /own cookie=[^ ]*asession=1' && ! ls "$T/pr/.cache/zenith-web" | grep -q window
 check $? "a page written by a script has its opener's origin (its site's answers and storage, no files, no other site)" "$v $(tail -2 "$T/written.err")"
+# patch 0050 (audit desktop2-05): a page, plain or packed, and a script's answer past page-max end in an error that says
+# so (8 MB from 28 KB of gzip); a download of the same size comes whole
+big() {     # PATH [VAR=...]: "FETCH-LINE|the page's text"
+    local u=$1; shift
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=2500 "$@" timeout 90 "$T/browser-host-js" "$PWD/$R" "$SA/$u" 800 > "$T/big.txt" 2> "$T/big.err" ||
+        echo "status $?"
+    sed -n "s/^text .* '\(it is larger.*\)'\$/\1/p; s/^text .* '\(fetch=.*\)'\$/\1/p; s/^download done/&/p" "$T/big.txt" | sort -u | tr '\n' ' '
+}
+v="$(big bigpage PAGEMAX=2048)/$(big 'bigpage?g' PAGEMAX=2048)/$(big 'bigpage?d' PAGEMAX=2048)/$(big 'bigtext?g' PAGEMAX=2048)"
+w="it is larger than 2048 KB, the most the setting page-max allows "
+[ "$v" = "$w/$w/$w/$w" ]; check $? "page-max: 8 MB of page or text, plain, gzip or deflate, refused past 2 MB, and why" "$v"
+v="$(big bigfetch.html PAGEMAX=2048)$(big bigfetch.html)"
+[ "$v" = "fetch=refused fetch=8370060 " ]; check $? "page-max holds for a script's fetch too" "$v $(tail -2 "$T/big.err")"
+v="$(big bigfile PAGEMAX=2048)$(big 'bigfile?g' PAGEMAX=2048)"
+[ "$v" = "download done 8370060 bytes download done 8370060 bytes " ]; check $? "page-max leaves downloads alone, a packed one too" "$v"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

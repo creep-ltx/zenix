@@ -333,6 +333,11 @@ FILES
       adverts show|block        hide adverts (adblock.css) (show)
       cache KB                  the memory cache, 256-4096, from the
                                 next start (1024)
+      page-max KB|auto          one page, picture or script at most,
+                                unpacked, 256-1048576; past it the page
+                                is refused; not for downloads (auto: a
+                                quarter of the fast RAM free at the
+                                start, 2-32 MB)
       logins-save yes|no        offer to save a login's password (yes)
       logins-fill auto|ask      fill a saved login by itself on https
                                 pages, or on a click (auto)

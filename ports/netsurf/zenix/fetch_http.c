@@ -91,6 +91,10 @@ struct hf {
     size_t hlen, hcap;
     int enc;                            /* the body's coding: 0 none, 1 gzip, 2 deflate */
     struct zinflate *inf;
+    bool first;                         /* a packed body is read by little pieces until something came out, and what */
+    unsigned char *held;                /* was read after it (heldn bytes) waits for the next poll: NetSurf knows only */
+    size_t heldn;                       /* then whether it is a download, which may be of any size */
+    unsigned held_at;                   /* (the poll that kept it) */
     unsigned long last;                 /* when the server last gave something (ms) */
     unsigned long began;                /* (D117, -v) when it started (ms) */
     unsigned long got;                  /* (D117, -v) the body's bytes, a gzip or deflate one's unpacked */
@@ -693,6 +697,7 @@ static void hf_free(void *v)
     free(f->realm);
     free(f->late);
     free(f->hbuf);
+    free(f->held);
     free(f->resp);
     zinflate_free(&f->inf);
     free(f);
@@ -877,19 +882,29 @@ static void send_step(struct hf *f)
     if (zweb_busy()) zweb_status("Waiting for %s...", f->c.host);
 }
 
+static unsigned polls;                  /* hf_poll's rounds: NetSurf calls it for http and for https, one after the other */
 /* the response: fed to the parser; HTTP_HEAD, HTTP_DATA and HTTP_END to NetSurf */
 static void recv_step(struct hf *f)
 {
     static unsigned char buf[8192];
-    for (int rounds = 0; rounds < 8 && f->st == S_RECV && !f->aborted; rounds++) {
+    unsigned long was = f->got;         /* (a packed body: what came out is handed on before more is read) */
+    for (int rounds = 0; rounds < 8 && f->got - was < (128u << 10) && f->st == S_RECV && !f->aborted; rounds++) {
         struct pollfd p = { f->c.rfd, POLLIN, 0 };
-        if (poll(&p, 1, 0) <= 0) {
+        ssize_t n = (ssize_t)f->heldn;
+        int r;
+        if (n && f->held_at == polls)
+            return;
+        if (n) {
+            memcpy(buf, f->held, f->heldn);
+            free(f->held);
+            f->held = 0;
+            f->heldn = 0;
+        } else if (poll(&p, 1, 0) <= 0) {
             if (now_ms() - f->last > IDLE_MS)
                 fail(f, "the server did not answer in time");
             return;
-        }
-        ssize_t n = read(f->c.rfd, buf, sizeof buf);
-        int r;
+        } else
+            n = read(f->c.rfd, buf, sizeof buf);
         size_t used = 0;
         if (n <= 0) {
             if (f->reused && !f->gotany) {
@@ -912,9 +927,11 @@ static void recv_step(struct hf *f)
         while (f->st == S_RECV) {       /* (also with nothing left: a body that just ended answers HTTP_END) */
             const unsigned char *body;
             size_t blen;
-            r = http_resp_feed(f->resp, in, left, &used, &body, &blen);
+            r = http_resp_feed(f->resp, in, f->first && left > 64 ? 64 : left, &used, &body, &blen);
             in += used;
             left -= used;
+            if (r == HTTP_NEED && left)
+                continue;
             if (r == HTTP_NEED)
                 break;
             if (r == HTTP_HEAD) {
@@ -929,11 +946,20 @@ static void recv_step(struct hf *f)
                     return;
                 }
                 if (zweb_busy()) zweb_status("Loading %s...", f->c.host);
+                f->first = f->enc > 0;
                 continue;
             }
             if (r == HTTP_DATA && f->enc > 0) {
                 if (inflate_feed(f, body, blen, true) < 0)
                     return;
+                if (f->first && f->got) {
+                    f->first = false;
+                    if (left && (f->held = malloc(left)) != 0) {
+                        memcpy(f->held, in, f->heldn = left);
+                        f->held_at = polls;
+                        return;
+                    }
+                }
                 continue;
             }
             if (r == HTTP_DATA) {
@@ -990,7 +1016,8 @@ static void fetch_states(void)
 }
 static void hf_poll(lwc_string *scheme)
 {
-    (void)scheme;
+    if (scheme == corestring_lwc_http)
+        polls++;
     reap();
     fetch_states();
     struct hf *f = ring, *next;

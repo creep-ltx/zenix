@@ -235,6 +235,7 @@ void *__wrap_realloc(void *p, size_t n)
 
 /* (D111) after a pass in which a request failed: NetSurf's caches emptied, as zweb.c's low_memory does on Zenix */
 #include "content/llcache.h"
+#include "content/fetch.h"
 static void mc_low(void)
 {
     static unsigned long seen;
@@ -846,6 +847,25 @@ static void dump_boxes(struct box *b)
     }
 }
 
+/* downloads: counted ("download NAME", "download done N bytes" or "download failed: WHY") */
+#include "netsurf/download.h"
+#include "desktop/download.h"
+struct gui_download_window { unsigned long got; struct download_context *c; };
+static struct gui_download_window *d_create(struct download_context *c, struct gui_window *g)
+{
+    (void)g;
+    struct gui_download_window *w = calloc(1, sizeof *w);
+    w->c = c;
+    printf("download %s\n", download_context_get_filename(c));
+    return w;
+}
+static nserror d_data(struct gui_download_window *w, const char *p, unsigned int n) { (void)p; w->got += n; return NSERROR_OK; }
+static void d_error(struct gui_download_window *w, const char *why)
+{ printf("download failed: %s\n", why); download_context_destroy(w->c); free(w); }
+static void d_done(struct gui_download_window *w)
+{ printf("download done %lu bytes\n", w->got); download_context_destroy(w->c); free(w); }
+static struct gui_download_table downloads = { .create = d_create, .data = d_data, .error = d_error, .done = d_done };
+
 static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
@@ -897,7 +917,9 @@ int main(int argc, char **argv)
         box_anim_forget = zak_forget;
     }
 #endif
-    struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
+    struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout,
+                              .download = &downloads };
+    if (getenv("PAGEMAX")) fetch_size_max = (size_t)atol(getenv("PAGEMAX")) << 10;     /* (audit desktop2-05) */
     if (getenv("ZFRAC") && *getenv("ZFRAC") == '0')
         zfrac = 0;
     plot_text_turns = getenv("ZTURN") && *getenv("ZTURN") == '1';

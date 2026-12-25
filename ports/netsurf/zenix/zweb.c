@@ -678,6 +678,22 @@ static unsigned jscap_kb(void)
     unsigned q = mi[1] / 4096u;
     return q < JSCAP_MIN ? JSCAP_MIN : q > JSCAP_MAX ? JSCAP_MAX : q;
 }
+/* (audit desktop2-05) the setting page-max; auto by what was free at the start, so that a page is not refused for the
+ * others that are open */
+#define PAGEMAX_MIN 2048u
+#define PAGEMAX_MAX 32768u
+static void page_max_set(void)
+{
+    static unsigned at_start;
+    unsigned kb = (unsigned)zweb_set.page_max;
+    if (!at_start) {
+        u32 mi[4] = { 0, 0, 0, 0 };
+        sys_meminfo(mi);
+        at_start = mi[1] / 4096u;
+        at_start = at_start < PAGEMAX_MIN ? PAGEMAX_MIN : at_start > PAGEMAX_MAX ? PAGEMAX_MAX : at_start;
+    }
+    fetch_size_max = (size_t)(kb ? kb : at_start) << 10;
+}
 static unsigned long settings_mtime;    /* the file's time when it was read (looked at when the window is chosen) */
 
 static unsigned long settings_stamp(void)
@@ -1655,6 +1671,7 @@ static void settings_changed(void)
     settings_read();
     set_options();
     zjs_cap = (size_t)jscap_kb() << 10;
+    page_max_set();
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
     zjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;      /* (D116: the next script's functions) */
     zjs_push();                         /* (D120: into the part, when it is loaded) */
@@ -1776,6 +1793,7 @@ int main(int argc, char **argv)
     }
     (void)handed;                       /* (-H: started by another program; D120: no JavaScript hand-over follows) */
     zjs_cap = (size_t)jscap_kb() << 10;
+    page_max_set();
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
     zjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;      /* (D116: the next script's functions) */
 

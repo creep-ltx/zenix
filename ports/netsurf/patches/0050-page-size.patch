@@ -1,0 +1,138 @@
+Zenix patch 0050: a limit for one page's size
+
+What: fetch.c counts what a fetch hands on, unpacked; past fetch_size_max (the setting page-max) the fetch is ended and
+its asker told an error, whoever asked (a page, a picture, a style sheet, a script's fetch or module). A download is
+told apart as soon as it is known to be one (download_context_create) and has no limit: it goes to the disk.
+Why: the audit of 2026-12-24 (desktop2-05): 370 KB of gzip became 64 MB in memory; Zenix has no swap and no limit a
+program, so every other program ran out as well.
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/fetch.c
++++ b/netsurf/content/fetch.c
+@@ -98,6 +98,8 @@
+ 	void *fetcher_handle;	/**< The handle for the fetcher. */
+ 	bool fetch_is_active;	/**< This fetch is active. */
+ 	fetch_msg_type last_msg;/**< The last message sent for this fetch */
++	size_t got;		/**< (Zenix patch 0050) bytes handed on */
++	bool unlimited;		/**< (0050) a download: no fetch_size_max */
+ 	struct fetch *r_prev;	/**< Previous active fetch in ::fetch_ring. */
+ 	struct fetch *r_next;	/**< Next active fetch in ::fetch_ring. */
+ };
+@@ -779,10 +781,37 @@
+ }
+ 
+ 
++/* exported interface documented in content/fetch.h (Zenix patch 0050) */
++size_t fetch_size_max = SIZE_MAX;
++
++void fetch_unlimited(struct fetch *f)
++{
++	f->unlimited = true;
++}
++
+ /* exported interface documented in content/fetch.h */
+ void
+ fetch_send_callback(const fetch_msg *msg, struct fetch *fetch)
+ {
++	static char why[100];
++	fetch_msg over;
++
++	/* (Zenix patch 0050) a page that would take all the memory */
++	if (msg->type == FETCH_DATA && !fetch->unlimited) {
++		if (fetch->got > fetch_size_max ||
++		    msg->data.header_or_data.len >
++				fetch_size_max - fetch->got) {
++			fetch_abort(fetch);
++			snprintf(why, sizeof(why), "it is larger than "
++				"%lu KB, the most the setting page-max allows",
++				(unsigned long) (fetch_size_max >> 10));
++			over.type = FETCH_ERROR;
++			over.data.error = why;
++			fetch->callback(&over, fetch->p);
++			return;
++		}
++		fetch->got += msg->data.header_or_data.len;
++	}
+ 	/* Bump the last_msg to the greatest seen msg */
+ 	if (msg->type > fetch->last_msg)
+ 		fetch->last_msg = msg->type;
+--- a/netsurf/content/fetch.h
++++ b/netsurf/content/fetch.h
+@@ -174,6 +174,13 @@
+  */
+ void fetch_abort(struct fetch *f);
+ 
++/**
++ * (Zenix patch 0050) the bytes of one fetch at most, unpacked: past it the
++ * fetch fails.  Not for a download, which is written to the disk as it comes.
++ */
++extern size_t fetch_size_max;
++void fetch_unlimited(struct fetch *f);
++
+ 
+ /**
+  * Check if a URL's scheme can be fetched.
+--- a/netsurf/content/llcache.c
++++ b/netsurf/content/llcache.c
+@@ -990,6 +990,9 @@
+ 			  object->fetch.tried_with_tls_downgrade,
+ 			  (const char **)headers,
+ 			  &object->fetch.fetch);
++	if (res == NSERROR_OK &&	/* (Zenix patch 0050) */
++	    (object->fetch.flags & LLCACHE_RETRIEVE_UNLIMITED) != 0)
++		fetch_unlimited(object->fetch.fetch);
+ 
+ 	/* Clean up cache-control headers */
+ 	while (--header_idx >= 0) {
+@@ -4175,6 +4178,14 @@
+ 	return NSERROR_OK;
+ }
+ 
++/* See llcache.h for documentation (Zenix patch 0050) */
++void llcache_handle_unlimited(llcache_handle *handle)
++{
++	handle->object->fetch.flags |= LLCACHE_RETRIEVE_UNLIMITED;
++	if (handle->object->fetch.fetch != NULL)
++		fetch_unlimited(handle->object->fetch.fetch);
++}
++
+ /* See llcache.h for documentation (Zenix patch 0037) */
+ nserror llcache_handle_release_source(llcache_handle *handle)
+ {
+--- a/netsurf/content/llcache.h
++++ b/netsurf/content/llcache.h
+@@ -60,7 +60,9 @@
+ 	/**< No error pages */
+ 	LLCACHE_RETRIEVE_NO_ERROR_PAGES = (1 << 2),
+ 	/**< Stream data (implies that object is not cacheable) */
+-	LLCACHE_RETRIEVE_STREAM_DATA    = (1 << 3)
++	LLCACHE_RETRIEVE_STREAM_DATA    = (1 << 3),
++	/** (Zenix patch 0050) A download: any size */
++	LLCACHE_RETRIEVE_UNLIMITED      = (1 << 4)
+ };
+ 
+ /** Low-level cache event types */
+@@ -240,6 +242,13 @@
+ nserror llcache_handle_force_stream(llcache_handle *handle);
+ 
+ /**
++ * (Zenix patch 0050) The object is a download: fetch_size_max is not for it
++ *
++ * \param handle  Its handle
++ */
++void llcache_handle_unlimited(llcache_handle *handle);
++
++/**
+  * (Zenix patch 0037) Let go of a fetched object's source once its only user
+  * has read it all: the object leaves the cache (it is fetched again when asked
+  * for) and its source reads as empty from then on
+--- a/netsurf/desktop/download.c
++++ b/netsurf/desktop/download.c
+@@ -262,6 +262,7 @@
+ 	ctx->window = NULL;
+ 
+ 	llcache_handle_change_callback(llcache, download_callback, ctx);
++	llcache_handle_unlimited(llcache);	/* (Zenix patch 0050) */
+ 
+ 	return NSERROR_OK;
+ }

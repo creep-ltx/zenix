@@ -104,7 +104,8 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            Intl (DESIGN D128, docs/d128-local-time.md).
            0046 the same-origin policy for fetch() and XMLHttpRequest, 0047 limits for nested boxes and SVG groups, the
            time limit for promises' jobs, 0048 localStorage kept (zenix/zjsstore.c), 0049 a page
-           a script wrote has its opener's origin (zenix/zpopup.c) (the audit of 2026-12-24).
+           a script wrote has its opener's origin (zenix/zpopup.c), 0050 one page's size limited, unpacked (the
+           setting page-max) (the audit of 2026-12-24).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

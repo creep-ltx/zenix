@@ -796,3 +796,12 @@ Form controls' own text (a field's "ab") is drawn by NetSurf's form code at its 
 Measured against Firefox page by page with a harness of its own, and the first gaps fixed (the text size, the
 default style sheet, units, flex, line heights, placeholders, gradients): docs/d94-render.md. The note above that
 form controls' text looks small at 1.5x was the text size: every text was drawn 13.5 % small (section 3 there).
+
+## 21. Limits against hostile pages (the audit of 2026-12-24)
+
+- **One page's size** (desktop2-05, patch 0050): 370 KB of gzip became 64 MB in memory. `content/fetch.c` counts what a
+  fetch hands on, unpacked, and ends it past the setting `page-max` (auto: a quarter of the fast RAM free at the start,
+  2 MB at least, 32 MB at most) with "it is larger than N KB, the most the setting page-max allows" on the error page.
+  It holds for whatever asks: a page, a picture, a style sheet, a script's `fetch()` and its modules. A download has no
+  limit, packed or not: `fetch_http.c` hands on the first bytes of a packed body alone and the rest at its next poll,
+  when NetSurf has said whether it is one (28 KB of gzip can be 8 MB, unpacked in one go before). *verified* on the PC.

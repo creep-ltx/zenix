@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html><head><title>Big answer</title></head><body><p id="o">x</p><script>
+// (audit desktop2-05, tools/browser-host-test.sh) a script's fetch is held to page-max as a page is
+fetch('/bigtext?g').then(function (r) { return r.text(); }).then(function (t) { o.textContent = 'fetch=' + t.length; },
+    function (e) { o.textContent = 'fetch=refused'; });
+</script></body></html>
