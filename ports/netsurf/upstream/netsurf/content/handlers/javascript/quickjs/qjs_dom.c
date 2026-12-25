@@ -1064,51 +1064,55 @@ qjs_el_matches(dom_node *el, enum qjs_sel_kind kind, const char *arg)
 	}
 }
 
-/* depth first walk collecting matching elements below root */
+/* depth first walk collecting matching elements below root (Zenix patch 0051:
+ * a loop, not a call a level: a script can nest without an end) */
 static void
 qjs_walk_collect(struct jsthread *t, dom_node *root,
 		 enum qjs_sel_kind kind, const char *arg,
 		 JSValue arr, uint32_t *count,
 		 bool first_only, dom_node **first)
 {
-	dom_node *child = NULL;
+	dom_node *n = NULL, *to, *up;
 
-	if (first_only && *first != NULL)
+	if (dom_node_get_first_child(root, &n) != DOM_NO_ERR)
 		return;
 
-	if (dom_node_get_first_child(root, &child) != DOM_NO_ERR)
-		return;
-
-	while (child != NULL) {
-		dom_node *next = NULL;
+	while (n != NULL) {
 		dom_node_type type = 0;
 
-		dom_node_get_node_type(child, &type);
-		if (type == DOM_ELEMENT_NODE &&
-		    qjs_el_matches(child, kind, arg)) {
+		dom_node_get_node_type(n, &type);
+		if (type == DOM_ELEMENT_NODE && qjs_el_matches(n, kind, arg)) {
 			if (first_only) {
-				*first = child; /* transfer this ref */
+				*first = n; /* transfer this ref */
 				return;
 			}
 			JS_DefinePropertyValueUint32(
 				t->ctx, arr, (*count)++,
-				qjs_dom_wrap_node(t, child),
+				qjs_dom_wrap_node(t, n),
 				JS_PROP_C_W_E);
 		}
 
-		if (type == DOM_ELEMENT_NODE) {
-			qjs_walk_collect(t, child, kind, arg, arr, count,
-					 first_only, first);
-			if (first_only && *first != NULL) {
-				dom_node_unref(child);
+		/* its first child, else what comes after it or an ancestor */
+		to = NULL;
+		if (dom_node_get_first_child(n, &to) != DOM_NO_ERR)
+			to = NULL;
+		while (to == NULL) {
+			if (dom_node_get_next_sibling(n, &to) != DOM_NO_ERR)
+				to = NULL;
+			if (to != NULL)
+				break;
+			up = NULL;
+			dom_node_get_parent_node(n, &up);
+			dom_node_unref(n);
+			n = up;
+			if (n == NULL || n == root) {
+				if (n != NULL)
+					dom_node_unref(n);
 				return;
 			}
 		}
-
-		if (dom_node_get_next_sibling(child, &next) != DOM_NO_ERR)
-			next = NULL;
-		dom_node_unref(child);
-		child = next;
+		dom_node_unref(n);
+		n = to;
 	}
 }
 

@@ -805,3 +805,12 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
   It holds for whatever asks: a page, a picture, a style sheet, a script's `fetch()` and its modules. A download has no
   limit, packed or not: `fetch_http.c` hands on the first bytes of a packed body alone and the rest at its next poll,
   when NetSurf has said whether it is one (28 KB of gzip can be 8 MB, unpacked in one go before). *verified* on the PC.
+- **Nesting** (desktop2-02, -03, -11, -15, patches 0047 and 0051). The stack is 128 KB. Boxes: 120 inside each other,
+  deeper contents left out; drawn, a box is 744 bytes (`html_redraw_box` 584, `html_redraw_box_children` 88, their
+  arguments), laid out at most 560 (a grid in a grid; 900 before 0051 split `layout_flex`), both from gcc's
+  `-fstack-usage` and the code: 89 KB at the limit. The document's own tree has no such limit when a script makes it,
+  so nothing calls itself once a level of it: libdom lets a subtree go, clones it and collects its text by loops,
+  and so does the back end's `getElementsByTagName`. The HTML parser makes the 513th open element its neighbour's
+  sibling, as Firefox and Chrome do. A script that reads a box's place has the page laid out on the script's stack:
+  only with 16 KB and 640 bytes for each of the page's nested boxes left (`box_nest`; an ordinary page's 25 boxes need
+  32 KB, less than the 48 KB asked before; a page at the limit 91 KB), else it reads the last layout's places.

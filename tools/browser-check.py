@@ -89,6 +89,10 @@ def pics(d):
     deep += ["<div>"] * 100 + ["djup"] + ["</div>"] * 100
     deep += ["<table><tr><td>"] * 20 + ["tabell"] + ["</td></tr></table>"] * 20
     deep += ["<ul><li>"] * 30 + ["lista"] + ["</li></ul>"] * 30
+    # (patches 0047, 0051) the deepest the box limit lets through, of the kinds that take the most stack
+    for how in ("grid", "flex", "grid;grid-template-columns:1fr 1fr"):
+        deep += ['<div style="display:%s">' % how] * 130 + ["</div>"] * 130
+    deep += ["<b>"] * 3000 + ["inline"] + ["</b>"] * 3000
     deep.append("</body></html>")
     open(os.path.join(d, "deep.html"), "w").write("\n".join(deep))
 

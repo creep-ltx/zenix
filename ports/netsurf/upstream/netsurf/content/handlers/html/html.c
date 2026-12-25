@@ -553,6 +553,7 @@ html_create_html_data(html_content *c, const http_parameter *params)
 	c->scripts_count = 0;
 	c->scripts = NULL;
 	c->jsthread = NULL;
+	c->box_nest = 0;
 
 	/* (Zenix patch 0041, D120) scripts per site: the front end's rule for the
 	 * page's address, which may load the JavaScript part first */

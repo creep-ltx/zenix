@@ -1,0 +1,445 @@
+Zenix patch 0051: no call a level for the document's nesting
+
+What: hubbub: with 512 elements open a new one becomes the last one's sibling, as in Firefox and Chrome. libdom: a
+subtree let go, cloned or read as text by loops (the text into one buffer, no longer joined piece by piece); an
+option's text 32 levels deep. qjs_dom.c's getElementsByTagName and its kind by a loop. layout_flex.c: grids inside
+each other 590 bytes a level, 900 before. A script's layout is held to the stack its page needs (the most boxes inside
+each other, counted as they are made: box_nest), no longer to 48 KB.
+Why: the audit of 2026-12-24 (desktop2-15, -11): a page or a script nests thousands of elements in one line; the stack
+is 128 KB. Patch 0047 closed the boxes, not the document's tree.
+From: Zenix (2026-12-25).
+
+--- a/libdom/src/core/node.c
++++ b/libdom/src/core/node.c
+@@ -247,9 +247,21 @@
+ 		node->namespace = NULL;
+ 	}
+ 
+-	/* Destroy all the child nodes of this node */
++	/* Destroy all the child nodes of this node (Zenix patch 0051: a child
++	 * that goes hands its own children on to this list first: no call a
++	 * level, a script can nest without an end) */
+ 	p = node->first_child;
+ 	while (p != NULL) {
++		if (p->base.refcnt == 0 && p->first_child != NULL) {
++			for (n = p->first_child; n != NULL; n = n->next)
++				n->parent = node;
++			p->first_child->previous = p;
++			p->last_child->next = p->next;
++			if (p->next != NULL)
++				p->next->previous = p->last_child;
++			p->next = p->first_child;
++			p->first_child = p->last_child = NULL;
++		}
+ 		n = p->next;
+ 		p->parent = NULL;
+ 		dom_node_try_destroy(p);
+@@ -1104,7 +1116,7 @@
+ dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
+ 		dom_node_internal **result)
+ {
+-	dom_node_internal *n, *child, *r;
++	dom_node_internal *n, *child, *r, *in;
+ 	dom_exception err;
+ 	dom_user_data *ud;
+ 
+@@ -1116,15 +1128,18 @@
+ 	}
+ 
+ 	if (deep) {
++		/* (Zenix patch 0051: a loop, not a call a level; in: the clone
++		 * of child's parent) */
+ 		child = node->first_child;
++		in = n;
+ 		while (child != NULL) {
+-			err = dom_node_clone_node(child, deep, (void *) &r);
++			err = dom_node_clone_node(child, false, (void *) &r);
+ 			if (err != DOM_NO_ERR) {
+ 				dom_node_unref(n);
+ 				return err;
+ 			}
+ 
+-			err = dom_node_append_child(n, r, (void *) &r);
++			err = dom_node_append_child(in, r, (void *) &r);
+ 			if (err != DOM_NO_ERR) {
+ 				dom_node_unref(n);
+ 				return err;
+@@ -1134,7 +1149,16 @@
+ 			 * times */
+ 			dom_node_unref(r);
+ 			dom_node_unref(r);
+-			child = child->next;
++			if (child->first_child != NULL) {
++				in = r;
++				child = child->first_child;
++				continue;
++			}
++			while (child != node && child->next == NULL) {
++				child = child->parent;
++				in = in->parent;
++			}
++			child = child != node ? child->next : NULL;
+ 		}
+ 	}
+ 
+@@ -1448,8 +1472,11 @@
+ 		dom_string **result)
+ {
+ 	dom_node_internal *n;
+-	dom_string *str = NULL;
+-	dom_string *ret = NULL;
++	dom_string *one = NULL;
++	size_t len, at = 0;
++	unsigned int count = 0;
++	uint8_t *buf = NULL;
++	dom_exception err;
+ 
+ 	assert(node->owner != NULL);
+ 
+@@ -1460,23 +1487,47 @@
+ 		return DOM_NO_ERR;
+ 	}
+ 	
+-	for (n = node->first_child; n != NULL; n = n->next) {
+-		if (n->type == DOM_COMMENT_NODE ||
+-		    n->type == DOM_PROCESSING_INSTRUCTION_NODE)
+-			continue;
+-		dom_node_get_text_content(n, (str == NULL) ? &str : &ret);
+-		if (ret != NULL) {
+-			dom_string *new_str;
+-			dom_string_concat(str, ret, &new_str);
+-			dom_string_unref(str);
+-			dom_string_unref(ret);
+-			str = new_str;
++	/* (Zenix patch 0051: the texts below the node in document order, without
++	 * a call a level and without joining them one by one: their lengths
++	 * first, then one buffer; a node with one text gives that string) */
++	for (;;) {
++		len = at;
++		at = 0;
++		n = node->first_child;
++		while (n != NULL) {
++			if ((n->type == DOM_TEXT_NODE ||
++			     n->type == DOM_CDATA_SECTION_NODE) &&
++			    n->value != NULL) {
++				size_t k = dom_string_byte_length(n->value);
++				if (buf != NULL)
++					memcpy(buf + at,
++						dom_string_data(n->value), k);
++				else if (count++ == 0)
++					one = n->value;
++				at += k;
++			}
++			if (n->first_child != NULL) {
++				n = n->first_child;
++				continue;
++			}
++			while (n != node && n->next == NULL)
++				n = n->parent;
++			n = n != node ? n->next : NULL;
++		}
++		if (buf != NULL)
++			break;
++		if (count < 2) {
++			*result = one != NULL ? dom_string_ref(one) : NULL;
++			return DOM_NO_ERR;
+ 		}
++		buf = malloc(at + 1);
++		if (buf == NULL)
++			return DOM_NO_MEM_ERR;
+ 	}
+-	
+-	*result = str;
++	err = dom_string_create(buf, len, result);
++	free(buf);
+ 
+-	return DOM_NO_ERR;
++	return err;
+ }
+ 
+ /**
+--- a/libdom/src/html/html_option_element.c
++++ b/libdom/src/html/html_option_element.c
+@@ -155,7 +155,7 @@
+  * Helper for dom_html_option_element_get_text
+  */
+ static dom_exception dom_html_option_element_get_text_node(
+-	dom_node_internal *n, dom_string **text)
++	dom_node_internal *n, dom_string **text, int depth)
+ {
+ 	dom_string *node_name = NULL;
+ 	dom_string *node_ns = NULL;
+@@ -201,9 +201,12 @@
+ 			}
+ 			dom_string_unref(node_name);
+ 
+-			/* Get text inside child node 'n' */
+-			dom_html_option_element_get_text_node(n,
+-					(str == NULL) ? &str : &ret);
++			/* Get text inside child node 'n' (Zenix patch 0051:
++			 * a call a level: 32 at most) */
++			if (depth < 32)
++				dom_html_option_element_get_text_node(n,
++					(str == NULL) ? &str : &ret,
++					depth + 1);
+ 		} else {
+ 			/* Handle other nodes with their get_text_content
+ 			 * specialisation */
+@@ -242,7 +245,7 @@
+ 	dom_html_option_element *option, dom_string **text)
+ {
+ 	return dom_html_option_element_get_text_node(
+-			(dom_node_internal *) option, text);
++			(dom_node_internal *) option, text, 0);
+ }
+ 
+ /**
+--- a/libhubbub/src/treebuilder/treebuilder.c
++++ b/libhubbub/src/treebuilder/treebuilder.c
+@@ -472,6 +472,31 @@
+ }
+ 
+ /**
++ * (Zenix patch 0051) Append an element to the current node; with more than
++ * DEEPEST elements open, beside it: the tree grows no deeper, as in other
++ * browsers (Firefox's and Chrome's limit is the same).
++ */
++#define DEEPEST 512
++
++static hubbub_error append_not_too_deep(hubbub_treebuilder *treebuilder,
++		void *node, void **appended)
++{
++	const hubbub_tree_handler *h = treebuilder->tree_handler;
++	uint32_t n = treebuilder->context.current_node;
++	void *parent = treebuilder->context.element_stack[n].node;
++	void *beside = NULL;
++	hubbub_error error;
++
++	if (n >= DEEPEST)
++		h->get_parent(h->ctx, parent, false, &beside);
++	error = h->append_child(h->ctx, beside != NULL ? beside : parent,
++			node, appended);
++	if (beside != NULL)
++		h->unref_node(h->ctx, beside);
++	return error;
++}
++
++/**
+  * Reconstruct the list of active formatting elements
+  *
+  * \param treebuilder  Treebuilder instance containing list
+@@ -529,11 +554,7 @@
+ 			error = aa_insert_into_foster_parent(treebuilder,
+ 					clone, &appended);
+ 		} else {
+-			error = treebuilder->tree_handler->append_child(
+-					treebuilder->tree_handler->ctx,
+-					treebuilder->context.element_stack[
+-					treebuilder->context.current_node].node,
+-					clone,
++			error = append_not_too_deep(treebuilder, clone,
+ 					&appended);
+ 		}
+ 
+@@ -704,11 +725,7 @@
+ 		error = aa_insert_into_foster_parent(treebuilder, node,
+ 				&appended);
+ 	} else {
+-		error = treebuilder->tree_handler->append_child(
+-				treebuilder->tree_handler->ctx,
+-				treebuilder->context.element_stack[
+-					treebuilder->context.current_node].node,
+-				node, &appended);
++		error = append_not_too_deep(treebuilder, node, &appended);
+ 	}
+ 
+ 	/* No longer interested in node */
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -754,7 +754,8 @@
+  */
+ #define BOX_NEST_MAX 120
+ 
+-static bool box_nests_too_deep(const struct box *box, const struct box *parent)
++static bool box_nests_too_deep(const struct box *box, const struct box *parent,
++		int *most)
+ {
+ 	int n = 0;
+ 
+@@ -770,6 +771,8 @@
+ 				parent->type != BOX_TABLE)
+ 			n++;
+ 	}
++	if (n > *most)		/* (Zenix patch 0051) */
++		*most = n;
+ 	return n > BOX_NEST_MAX;
+ }
+ 
+@@ -1065,7 +1068,8 @@
+ 	}
+ 
+ 	if (*convert_children && box->type != BOX_INLINE &&
+-			box_nests_too_deep(box, props.containing_block)) {
++			box_nests_too_deep(box, props.containing_block,
++				&ctx->content->box_nest)) {
+ 		NSLOG(netsurf, INFO, "boxes nested too deeply: contents left out");
+ 		*convert_children = false;
+ 	}
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -553,6 +553,7 @@
+ 	c->scripts_count = 0;
+ 	c->scripts = NULL;
+ 	c->jsthread = NULL;
++	c->box_nest = 0;
+ 
+ 	/* (Zenix patch 0041, D120) scripts per site: the front end's rule for the
+ 	 * page's address, which may load the JavaScript part first */
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -1997,15 +1997,14 @@
+ #undef OCC
+ 
+ 
+-bool layout_flex(struct box *flex, int available_width,
++/* (documented in layout.h: layout_flex) */
++static __attribute__((noinline)) bool layout_flex_box(struct box *flex, int available_width,
+ 		html_content *content)
+ {
+ 	int max_height, min_height;
+ 	struct flex_ctx *ctx;
+ 	bool success = false;
+ 
+-	if (zgrid_is(flex))			/* (Zenix patches 0021, 0024) */
+-		return layout_grid(flex, available_width, content);
+ 	ctx = layout_flex_ctx__create(content, flex);
+ 	if (ctx == NULL) {
+ 		return false;
+@@ -2077,3 +2076,13 @@
+ 			flex->width, flex->height);
+ 	return success;
+ }
++
++/* (Zenix patch 0051: the choice in a function of its own: grids inside each
++ * other had this one's frame and layout_grid's a level) */
++bool layout_flex(struct box *flex, int available_width,
++		html_content *content)
++{
++	if (zgrid_is(flex))			/* (Zenix patches 0021, 0024) */
++		return layout_grid(flex, available_width, content);
++	return layout_flex_box(flex, available_width, content);
++}
+--- a/netsurf/content/handlers/html/private.h
++++ b/netsurf/content/handlers/html/private.h
+@@ -152,6 +152,10 @@
+ 	/** javascript thread in use */
+ 	struct jsthread *jsthread;
+ 
++	/** (Zenix patch 0051) boxes inside each other at the most, for the
++	 * stack a script's layout needs */
++	int box_nest;
++
+ 	/** Number of entries in stylesheet_content. */
+ 	unsigned int stylesheet_count;
+ 	/** Stylesheets. Each may be NULL. */
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+@@ -1064,51 +1064,55 @@
+ 	}
+ }
+ 
+-/* depth first walk collecting matching elements below root */
++/* depth first walk collecting matching elements below root (Zenix patch 0051:
++ * a loop, not a call a level: a script can nest without an end) */
+ static void
+ qjs_walk_collect(struct jsthread *t, dom_node *root,
+ 		 enum qjs_sel_kind kind, const char *arg,
+ 		 JSValue arr, uint32_t *count,
+ 		 bool first_only, dom_node **first)
+ {
+-	dom_node *child = NULL;
++	dom_node *n = NULL, *to, *up;
+ 
+-	if (first_only && *first != NULL)
++	if (dom_node_get_first_child(root, &n) != DOM_NO_ERR)
+ 		return;
+ 
+-	if (dom_node_get_first_child(root, &child) != DOM_NO_ERR)
+-		return;
+-
+-	while (child != NULL) {
+-		dom_node *next = NULL;
++	while (n != NULL) {
+ 		dom_node_type type = 0;
+ 
+-		dom_node_get_node_type(child, &type);
+-		if (type == DOM_ELEMENT_NODE &&
+-		    qjs_el_matches(child, kind, arg)) {
++		dom_node_get_node_type(n, &type);
++		if (type == DOM_ELEMENT_NODE && qjs_el_matches(n, kind, arg)) {
+ 			if (first_only) {
+-				*first = child; /* transfer this ref */
++				*first = n; /* transfer this ref */
+ 				return;
+ 			}
+ 			JS_DefinePropertyValueUint32(
+ 				t->ctx, arr, (*count)++,
+-				qjs_dom_wrap_node(t, child),
++				qjs_dom_wrap_node(t, n),
+ 				JS_PROP_C_W_E);
+ 		}
+ 
+-		if (type == DOM_ELEMENT_NODE) {
+-			qjs_walk_collect(t, child, kind, arg, arr, count,
+-					 first_only, first);
+-			if (first_only && *first != NULL) {
+-				dom_node_unref(child);
++		/* its first child, else what comes after it or an ancestor */
++		to = NULL;
++		if (dom_node_get_first_child(n, &to) != DOM_NO_ERR)
++			to = NULL;
++		while (to == NULL) {
++			if (dom_node_get_next_sibling(n, &to) != DOM_NO_ERR)
++				to = NULL;
++			if (to != NULL)
++				break;
++			up = NULL;
++			dom_node_get_parent_node(n, &up);
++			dom_node_unref(n);
++			n = up;
++			if (n == NULL || n == root) {
++				if (n != NULL)
++					dom_node_unref(n);
+ 				return;
+ 			}
+ 		}
+-
+-		if (dom_node_get_next_sibling(child, &next) != DOM_NO_ERR)
+-			next = NULL;
+-		dom_node_unref(child);
+-		child = next;
++		dom_node_unref(n);
++		n = to;
+ 	}
+ }
+ 
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -142,10 +142,13 @@
+ void zweb_log(const char *fmt, ...);
+ static void nat_flush_layout(struct jsthread *t)
+ {
+-	/* (Zenix patch 0041, D120) the layout runs on the script's stack: with
+-	 * less than 48 KB left below it (a deep page laid out takes up to 60),
+-	 * the script reads the last layout's places instead */
+-	if (t->htmlc != NULL && zweb_stack_left() < (48u << 10)) {
++	/* (Zenix patches 0041, 0051) the layout runs on the script's stack:
++	 * with less left than this page's takes, the script reads the last
++	 * layout's places instead. A box inside another is 600 bytes at the
++	 * most (a grid in a grid: layout_grid 544 and the calls; a flex box
++	 * 330, a block 210), at the bottom 16 KB more with a margin */
++	if (t->htmlc != NULL && zweb_stack_left() <
++			(16u << 10) + 640u * (unsigned) t->htmlc->box_nest) {
+ 		static int said;
+ 		if (!said++)
+ 			zweb_log("js: a script's layout skipped: %lu bytes of stack left", zweb_stack_left());

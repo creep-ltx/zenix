@@ -63,8 +63,8 @@ void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 #ifdef HOST_JS
 #include "zanim.h"
 #include "html/box_inspect.h"
-/* (D120, patch 0041) the stack a script's layout may use: the PC's is big */
-unsigned long zweb_stack_left(void) { return ~0ul; }
+/* (D120, patches 0041, 0051) the stack a script's layout may use: the PC's is big; STACKLEFT=BYTES */
+unsigned long zweb_stack_left(void) { return getenv("STACKLEFT") ? strtoul(getenv("STACKLEFT"), 0, 10) : ~0ul; }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "status TEXT") */

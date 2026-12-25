@@ -219,7 +219,9 @@ zenith-web-js's 320 KB would cost every user 192 KB with JavaScript off. So the 
   size exceeded", as now with 160.
 - A script that reads a box's place makes NetSurf lay the page out at once, inside the script: 7-17 KB on ordinary
   pages, 60 KB on the deep test page. The layout is skipped (the script reads the last layout's places) when less than
-  48 KB is left (5.1), so a deep script on a deep page cannot run the stack into the guard.
+  48 KB is left (5.1), so a deep script on a deep page cannot run the stack into the guard. (Since 2026-12-25 the page's
+  own nesting decides, 16 KB + 640 bytes a nested box: docs/d82-browser.md section 21; 48 KB was less than a deep page
+  takes, audit desktop2-11.)
 - The -v stack report (zmem.c) keeps measuring the deepest use; step 4's tests record it for the script pages.
 
 ## 7. Sizes and memory (*measured* from a trial link; final figures in section 11)

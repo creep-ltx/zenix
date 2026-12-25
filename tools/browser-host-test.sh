@@ -873,7 +873,7 @@ big() {     # PATH [VAR=...]: "FETCH-LINE|the page's text"
 v="$(big bigpage PAGEMAX=2048)/$(big 'bigpage?g' PAGEMAX=2048)/$(big 'bigpage?d' PAGEMAX=2048)/$(big 'bigtext?g' PAGEMAX=2048)"
 w="it is larger than 2048 KB, the most the setting page-max allows "
 [ "$v" = "$w/$w/$w/$w" ]; check $? "page-max: 8 MB of page or text, plain, gzip or deflate, refused past 2 MB, and why" "$v"
-v="$(big bigfetch.html PAGEMAX=2048)$(big bigfetch.html)"
+v="$(big bigfetch.html PAGEMAX=2048)$(big bigfetch.html ZJS_CAP=65536)"
 [ "$v" = "fetch=refused fetch=8370060 " ]; check $? "page-max holds for a script's fetch too" "$v $(tail -2 "$T/big.err")"
 v="$(big bigfile PAGEMAX=2048)$(big 'bigfile?g' PAGEMAX=2048)"
 [ "$v" = "download done 8370060 bytes download done 8370060 bytes " ]; check $? "page-max leaves downloads alone, a packed one too" "$v"
@@ -909,6 +909,44 @@ check $? "110 nested <div> are drawn, 130 not"
 grep -q "'BOLDINNER'" "$T/nest-inline.txt"; check $? "nested inline elements keep their text"
 grep -q '^path.*c02020' "$T/nest-svg.txt" && ! grep -q '^path.*30a050' "$T/nest-svg.txt" && grep -q '^path.*30a050' "$T/nest-svg20.txt"
 check $? "a picture's shapes in 20 groups are drawn, those in 3000 left out, the rest of it drawn"
+# patch 0051 (audit desktop2-15): the document's tree is walked, copied and let go without a call a level, and the
+# parser nests 512 deep: 3000 <b> of a page, 10000 elements a script made, 20000 of innerHTML, in 2 MB of stack (the
+# sanitizer's frames; before, 10000 ended in a stack overflow); a copy and its text as they were
+python3 - "$P" <<'EOP'
+import sys
+p = sys.argv[1]
+def page(n, body): open("%s/deep-%s.html" % (p, n), "w").write("<!DOCTYPE html><html><head><title>start</title></head><body>%s</body></html>" % body)
+page("tags", "<b>" * 3000 + "INNER" + "</b>" * 3000 + """<p id="e">AFTER</p><script>
+var l = document.getElementsByTagName('b'), d = 0, n = l[l.length - 1]; for (; n; n = n.parentNode) d++;
+document.title = 'tags ' + l.length + ' depth ' + d + ' ' + document.querySelectorAll('#e').length + ' ' + l[0].textContent;</script>""")
+page("made", """<p id="e">AFTER</p><div id="r"></div><script>
+var r = document.getElementById('r'), n = r, i, c, k = 0;
+for (i = 0; i < 10000; i++) { c = document.createElement(i % 2 ? 'span' : 'b'); n.appendChild(c); n = c; }
+n.textContent = 'LEAF'; n.id = 'leaf'; c = r.cloneNode(true); for (n = c; n; n = n.firstChild) k++;
+document.title = 'made ' + r.getElementsByTagName('*').length + ' ' + k + ' ' + r.textContent + ' ' + c.textContent + ' ' + r.querySelector('#leaf').tagName;
+c = null; r.parentNode.removeChild(r); r = n = null;</script>""")
+page("html", """<div id="r"></div><script>
+var r = document.getElementById('r'); r.innerHTML = '<i>'.repeat(20000) + 'X' + '</i>'.repeat(20000);
+document.title = 'html ' + r.getElementsByTagName('i').length + ' ' + r.textContent; r.innerHTML = '';</script>""")
+page("copy", """<div id="a">one<b>two<i>three</i></b><!-- no -->four<u></u><s>five</s></div><script>
+var a = document.getElementById('a'), c = a.cloneNode(true), s = a.cloneNode(false);
+document.title = c.outerHTML + '|' + c.textContent + '|' + s.outerHTML + '|' + (c.lastChild.previousSibling.tagName) + a.querySelectorAll('*').length;</script>""")
+nest = "<div style='display:grid'>" * 60 + "x" + "</div>" * 60
+page("read", nest + """<div id="q" style="height:7px"></div><script>
+var q = document.getElementById('q'); q.style.height = '9px'; document.title = 'high ' + q.offsetHeight;</script>""")
+EOP
+v=""
+for n in tags made html copy; do
+    v="$v$( (ulimit -s 2048; env ASAN_OPTIONS=detect_leaks=0 ZJS_CAP=65536 ZJS_STACK=512 HOME="$T" WAIT=200 timeout 120 "$T/browser-host-js" "$PWD/$R" \
+        "file://$P/deep-$n.html" 800 2> "$T/deep-$n.err" || echo "status $?") | sed -n 's/^title //p; /^status/p' | tail -1);"
+done
+[ "$v" = 'tags 3000 depth 514 1 INNER;made 10000 10002 LEAF LEAF SPAN;html 20000 X;<div id="a">one<b>two<i>three</i></b><!-- no -->four<u></u><s>five</s></div>|onetwothreefourfive|<div id="a"></div>|U4;' ]
+check $? "documents nested without an end: read, copied and let go; the parser's limit 512" "$v $(grep -h -m1 ERROR "$T"/deep-*.err)"
+# (audit desktop2-11) a script that reads a place: the page laid out when its nesting fits into the stack that is left
+rd() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$P/deep-read.html" 800 2>/dev/null |
+       sed -n "s/^title //p; s/^log js: a script's layout \(skipped\).*/\1/p" | sort -u | tr '\n' ' '; }
+a=$(rd STACKLEFT=70000); b=$(rd STACKLEFT=50000)
+[ "$a" = "high 9 " ] && echo "$b" | grep -q skipped; check $? "a script's layout of 60 nested grids runs with 70 KB of stack left, not with 50" "$a/ $b"
 s0=$SECONDS; env ZJS_LIMIT=2000 ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/nest-jobs.html" 800 > "$T/nest-jobs.txt" 2> "$T/nest-jobs.err"
 r=$?; [ $r = 0 ] && grep -q "'JOBSRUN'" "$T/nest-jobs.txt" && grep -q '^title NEXTRAN' "$T/nest-jobs.txt"
