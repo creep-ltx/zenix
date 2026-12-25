@@ -2121,7 +2121,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   meanwhile as a half line goes into the queue as it is (before, `tty_setmode` dropped it: `rm /etc/motd` typed
   during a slow command arrived as `c/motd`).
 - **Pseudo-terminals** (`tty.c`, DESIGN D20 7.2, D38 step 1): `/dev/ptmx` opens the master of the lowest free pty
-  (anyone; -EAGAIN when all `NPTY` 8 are in use), `/dev/pts/N` its slave (root and the pty's owner uid, first the
+  (anyone; -EAGAIN when all `NPTY` 8 are in use, when the last free one is asked for by a user who is not root, or when
+  that user owns `USER_PTYS` 6 already), `/dev/pts/N` its slave (root and the pty's owner uid, first the
   master's opener, set by root's `TTYC_OWNER`: `login` gives it to the user; -ENOENT for a pty that does not exist,
   -EIO once hung up). The slave is a tty like a console's (ttys `PTY_FIRST` 11 .. 18 after the consoles 1 .. 10), with
   the same line discipline: what the master writes is typed into it (echo, editing, `^C`/`^Z` to the foreground,
@@ -2475,7 +2476,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   held to the serial speed for at most 10 s. A terminal that listens without typing for longer loses what does not
   fit (DESIGN D28 20). The kernel log says `serial: nothing received on the serial port lately: ...` at the first
   drop, the running count at each doubling, `serial: nothing received for 10 s: ...` when the waiting stops (held until the console's current line ends, so it never splits a program's line), and the
-  total when input is seen again. Root can switch the copy off and on (`SYS_ttymirror`, the command `conmirror`;
+  total when input is seen again. **The input can be switched off** (DESIGN D131, audit CON-11): `SYS_ttymirror` 2 (3: on
+  again), root's, by init from `/etc/console`'s `serial-input off` and by `conmirror input off|on`: `serial_work` then
+  drops what it takes from the ring, the 0x1D hook too, and the consoles' typed-ahead input is dropped once; a program
+  with `/dev/ttyS0` open reads as ever. Root can switch the copy off and on (`SYS_ttymirror` 0 and 1, the command `conmirror`;
   bench measures its screen line both ways). Verified on the host (`tools/serial-test.sh`, a model of Paula's port); FS-UAE sends
   serial bytes without the baud-rate delay, so its ring never fills and it cannot show the drops. Drawing text is
   slow too: a 79-character line takes about 11 ms on an A1200's chip RAM (FS-UAE 68020, and bench on the PiStorm

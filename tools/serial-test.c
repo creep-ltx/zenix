@@ -23,12 +23,15 @@ int trows = 32;
 int tcols = 80;
 u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
-void con_switch(int n) { (void)n; }
+static int switched;
+void con_switch(int n) { (void)n; switched++; }
 void term_scroll_view(int d) { (void)d; }
 void proc_dump(int self) { (void)self; }
 void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
 void tty_input(u8 c) { (void)c; typed++; }
+static int forgot;
+void tty_forget(void) { forgot++; }
 static int woken;
 void ev_wake(slotmask *mask) { (void)mask; woken++; }     /* D16: the reader's slot mask */
 void ev_arm(slotmask *mask) { (void)mask; }
@@ -296,6 +299,31 @@ int main(void)
         drain_all();
         serdev_close();
         kwork_pending = 0;
+    }
+
+    /* DESIGN D131, audit CON-11: the port as a keyboard switched off: nothing typed, no test hook; the console's copy
+     * goes on, and /dev/ttyS0 gets what arrives; on again: typed as before */
+    {
+        unsigned long t0 = typed;
+        serial_input(0);
+        fake_rx = 'r'; serial_rx_isr(); fake_rx = 0x1d; serial_rx_isr(); fake_rx = '3'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(typed == t0 && !switched && forgot == 1, "D131: input off: received bytes are not typed, 0x1d 3 switches nothing");
+        drain_all();
+        unsigned long s0 = fake_nsent;
+        serial_putc('Q');
+        drain_all();
+        EXPECT_TRUE(fake_nsent == s0 + 1 && fake_sent[s0] == 'Q', "D131: ... the console's copy is still sent");
+        u8 b[4];
+        serdev_open();
+        fake_rx = 'x'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(serdev_take(b, sizeof b) == 1 && b[0] == 'x', "D131: ... a program with /dev/ttyS0 open receives as ever");
+        serdev_close();
+        serial_input(1);
+        fake_rx = 'r'; serial_rx_isr(); fake_rx = 0x1d; serial_rx_isr(); fake_rx = '3'; serial_rx_isr();
+        serial_work();
+        EXPECT_TRUE(typed == t0 + 1 && switched == 1 && forgot == 1, "D131: on again: typed, and the test hook works");
     }
 
     /* the kernel log after its ring wrapped (audit 2026-10-26 F10): dmesg's reading (user/klogread.h) gives the

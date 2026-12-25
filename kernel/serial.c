@@ -245,9 +245,20 @@ static void serial_losses(void)
 /* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
  * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
  * the process table (proc_dump, D111). */
+static u8 rx_deaf;                      /* D131: what arrives is not typed on the console (nor the test hook's) */
+
+/* SYS_ttymirror 2 and 3. Off also drops what the consoles' queues hold: with init's setting, what was sent to the port
+ * while the machine started never reaches the first login (or the shell /etc/autologin starts) */
+KCOLD void serial_input(int on)
+{
+    rx_deaf = !on;
+    if (!on)
+        tty_forget();
+}
+
 void serial_work(void)
 {
-    static int hot;
+    static u8 hot;
     int rxq_took = 0;
     if (serdev) {                       /* the bytes wait in the ring for serdev_read; wake its reader (and a writer
                                          * waiting for room, D19 5.3) */
@@ -264,6 +275,8 @@ void serial_work(void)
         u16 t = rxq_tail;
         u8 c = rxq[t];
         rxq_tail = (u16)((t + 1) & rxq_mask);
+        if (rx_deaf)
+            continue;
         if (hot) {
             hot = 0;
             if (c >= '0' && c <= '9')

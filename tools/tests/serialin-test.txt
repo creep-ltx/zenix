@@ -1,0 +1,17 @@
+wait tick latch 90
+sleep 0.6
+burst echo ghost0\r
+waitecho in-profile 90
+burst echo ghost1\r\x1d2echo ghost2\r
+waitecho input-on 60
+sleep 1
+send echo typed-\x31\r
+wait typed-1 20
+send conmirror input off; echo now-\x6fff; sleep 5; conmirror input on; echo now-\x6fn\r
+wait now-off 20
+burst echo ghost3\r\x1d2echo ghost4\r
+waitecho now-on 60
+sleep 1
+send conmirror input perhaps; echo usage-$?; echo typed-\x32\r
+wait typed-2 20
+stop

@@ -532,6 +532,14 @@ long tty_read(int i, void *buf, u32 n)
  * calls of the processes holding the two ends (no interrupt touches a pty), so the kernel's no-preemption rule keeps
  * every check-then-block here whole, as in tty_read. ---- */
 
+/* D131, the serial port's input switched off: what is typed ahead on the consoles is dropped */
+KCOLD void tty_forget(void)
+{
+    for (int i = 1; i <= NCONS; i++)
+        if (tt[i])
+            tt[i]->qhead = tt[i]->qtail = tt[i]->llen = tt[i]->over = tt[i]->eof_pending = 0;
+}
+
 static int ctty_users(int i)
 {
     for (int k = 1; k < nproc; k++)
@@ -543,6 +551,7 @@ static int ctty_users(int i)
 /* /dev/ptmx: the lowest free number. A number is free only when its master and every slave descriptor are closed and
  * no living process names it as its controlling tty (tty_gc), so a lingering process of a hung-up session never
  * reads the next session's input or gets its signals */
+#define USER_PTYS (NPTY - 2)                /* CON-08: root's own one, and one that another user finds */
 long pty_alloc(void)
 {
     if (!dead) {
@@ -552,11 +561,15 @@ long pty_alloc(void)
         memset(dead, 0, sizeof *dead);
         dead->hup = 1;
     }
-    if (current->uid) {                 /* K-04: the last KEEP_PTYS pseudo-terminal is root's */
-        int nfree = 0;
+    if (current->uid) {                 /* K-04: the last KEEP_PTYS pseudo-terminal is root's; CON-08: one user owns at
+                                         * most USER_PTYS (login's sessions count: TTYC_OWNER) */
+        int nfree = 0, mine = 0;
         for (int i = PTY_FIRST; i < PTY_FIRST + NPTY; i++)
-            nfree += !tt[i];
-        if (nfree <= KEEP_PTYS)
+            if (!tt[i])
+                nfree++;
+            else
+                mine += tt[i]->ouid == current->uid;
+        if (nfree <= KEEP_PTYS || mine >= USER_PTYS)
             return -EAGAIN;
     }
     for (int i = PTY_FIRST; i < PTY_FIRST + NPTY; i++)

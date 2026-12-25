@@ -237,11 +237,17 @@ pointers.
   bytes received there are typed into that console, 0x1d and a digit switches consoles, and while the copy is on
   (the start value; root's `conmirror off` stops it) everything the shown console prints goes out of the port. It
   is the tests' cable and a rescue line; on a machine whose serial port is wired to something it is also a way in
-  for whoever is at the other end. Nothing turns the input side off yet.
+  for whoever is at the other end. `/etc/console`'s `serial-input off` (init(8), from the next start) or root's
+  `conmirror input off` (now) turns the input side and the 0x1d hook off (DESIGN D131); between the kernel's start and
+  init's reading of the file the port still types and the hook still works, but what was typed is dropped then. The
+  copy going out, the kernel log and programs on `/dev/ttyS0` are not changed by it.
+- The boot menu on the serial port (DESIGN D131) asks for no password either: whoever is at the other end of the
+  cable can choose an entry, as whoever is at the keyboard can. `serial no` in S:BootMenu.conf turns it off.
 - Kept for root (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10): a user who is not root is refused
   memory that would leave less than the reserve free (1/64 of the memory, 48 to 256 KB; `/etc/limits` `reserve KB`),
   has at most three quarters of the process slots (`processes N`), and never gets the last 4 process slots, 8 open
-  files, 2 ordinary message ports or the last pseudo-terminal. There is no limit on the memory one user's processes
+  files, 2 ordinary message ports or the last pseudo-terminal; one user owns at most 6 of the 8 pseudo-terminals
+  (`USER_PTYS`, audit CON-08), his sessions included, so another user still finds one. There is no limit on the memory one user's processes
   hold together beyond that, none on CPU time, and none of this stops root's own programs from taking everything.
 - 64 processes with fast RAM, 32 without (zenixboot `PROCS=16..64` overrides; architecture.md 6), 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 1,024 memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
@@ -253,7 +259,7 @@ pointers.
   40 symbolic links followed in one path once anything but the root is mounted (and always by `chdir`, `mount` and
   `realpath`; -ELOOP beyond; with only the root mounted the server's own rule: 8 nested), link targets of at most 255
   bytes (-ENAMETOOLONG), pipes of 4 KB, 10 virtual consoles, 8 pseudo-terminals (`NPTY`; -EAGAIN when all are in
-  use; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
+  use, or a user has his 6; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
   NTSC; interlaced, `mode hires-lace`: 64 and 50), on a graphics card with a Zenix driver (DESIGN D65) the card's
   size over 8 x 8 pixels, at most 128 x 100 (`COLS_MAX` 128, `TROWS_MAX` 128; a change of columns drops the
   scrollback), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
