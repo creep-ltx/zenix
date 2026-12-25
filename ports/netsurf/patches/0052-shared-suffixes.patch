@@ -1,0 +1,84 @@
+Zenix patch 0052: no cookie for a name many sites share
+
+What: urldb.c refuses a cookie whose domain is on a short table (co.uk and its kind under any country, the national and
+hosting names met most: github.io, netlify.app, blogspot.*): 1.3 KB. Each name was checked against publicsuffix.org's
+list of 2026-12-25. A two-letter name under a country is not refused by rule: dn.se and vg.no are sites.
+Why: the audit of 2026-12-24 (desktop2-07): without libnspsl (636 KB) any domain with a dot in it was taken, so
+evil.co.uk could set a cookie for every .co.uk site.
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/urldb.c
++++ b/netsurf/content/urldb.c
+@@ -3745,6 +3745,58 @@
+ }
+ 
+ 
++/**
++ * (Zenix patch 0052) whether many owners' sites share a name (co.uk,
++ * github.io): a cookie for it would go to all of them.  The public suffix
++ * list is 350 KB; this is what is met most, each name checked against it
++ * (publicsuffix.org, 2026-12-25).
++ *
++ * \param d  The name, without a dot before it
++ */
++static bool urldb_shared_name(const char *d)
++{
++	/* under any country's two letters */
++	static const char any[] = " ac co com edu gob gov mil net nom org ";
++	static const char list[] =
++		" github.io gitlab.io bitbucket.io codeberg.page readthedocs.io"
++		" githubusercontent.com netlify.app vercel.app now.sh pages.dev"
++		" workers.dev r2.dev web.app firebaseapp.com appspot.com"
++		" herokuapp.com onrender.com fly.dev deno.dev replit.app repl.co"
++		" surge.sh azurewebsites.net azurestaticapps.net cloudapp.net"
++		" cloudfront.net s3.amazonaws.com elasticbeanstalk.com"
++		" myshopify.com wixsite.com webflow.io framer.app notion.site"
++		" carrd.co altervista.org hf.space ngrok.io ngrok.app"
++		" ngrok-free.app trycloudflare.com duckdns.org no-ip.org"
++		" ddns.net"
++		" dyndns.org hopto.org zapto.org synology.me myds.me"
++		" myqnapcloud.com lovable.app translate.goog uk.com us.com"
++		" eu.com de.com se.net uk.net eu.org me.uk ltd.uk plc.uk nhs.uk"
++		" police.uk go.jp ne.jp or.jp gr.jp ed.jp lg.jp ad.jp go.kr"
++		" or.kr ne.kr re.kr pe.kr go.id or.id web.id go.th or.th in.th"
++		" id.au asn.au gen.nz geek.nz school.nz or.at gv.at gouv.fr"
++		" asso.fr pp.se tm.se web.za web.tr gen.tr firm.in ind.in gen.in"
++		" nic.in res.in art.br blog.br eco.br priv.no ";
++	char b[40];
++	char *dot;
++	size_t n = strlen(d), i;
++
++	if (n + 3 > sizeof(b))
++		return false;
++	b[0] = ' ';
++	for (i = 0; i < n; i++)
++		b[i + 1] = d[i] >= 'A' && d[i] <= 'Z' ? d[i] + 32 : d[i];
++	b[n + 1] = ' ';
++	b[n + 2] = '\0';
++	if (strstr(list, b) != NULL || strncmp(b, " blogspot.", 10) == 0)
++		return true;
++	dot = strchr(b, '.');
++	if (dot == NULL || strlen(dot) != 4)	/* ".uk " */
++		return false;
++	dot[0] = ' ';
++	dot[1] = '\0';
++	return strstr(any, b) != NULL;
++}
++
+ /* exported interface documented in content/urldb.h */
+ bool urldb_set_cookie(const char *header, nsurl *url, nsurl *referer)
+ {
+@@ -3913,6 +3965,13 @@
+ 			urldb_free_cookie(c);
+ 			goto error;
+ 		}
++		/* (Zenix patch 0052) nor may it be everybody's */
++		if (c->domain[0] == '.' && urldb_shared_name(c->domain + 1)) {
++			NSLOG(netsurf, INFO, "no cookie for all of %s",
++			      c->domain);
++			urldb_free_cookie(c);
++			goto error;
++		}
+ #endif
+ 
+ 		/* Domain match fetch host with cookie domain */

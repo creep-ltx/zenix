@@ -6,7 +6,8 @@
 
 A serves PAGES (the page under test, with a cookie). B is another site: /secret says nothing about who may read it,
 /open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it, /pages/storage.html is A's page. Both:
-/bigpage, /bigfile and /bigtext are 8 MB (?g gzip, ?d deflate), /to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
+/bigpage, /bigfile and /bigtext are 8 MB (?g gzip, ?d deflate), /setfor?NAME+NAME sets a cookie
+for each, /to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
 to B shows in the log.)"""
 import gzip
 import os
@@ -55,6 +56,9 @@ class H(BaseHTTPRequestHandler):
             how = {"g": "gzip", "d": "deflate"}.get(u.query, "")
             pack = {"gzip": gzip.compress, "deflate": zlib.compress}.get(how, bytes)
             return self.answer(200, pack(text), [("Content-Type", kind)] + ([("Content-Encoding", how)] if how else []))
+        if u.path == "/setfor":                 # (a cookie for each name in the query, named by it)
+            return self.answer(200, b"set", text + [("Set-Cookie", "for-%s=1; Path=/; Domain=.%s" % (n.replace(".", "-"), n))
+                                                    for n in u.query.split("+")])
         if self.server.name == "A":
             f = os.path.realpath(os.path.join(PAGES, u.path.lstrip("/")))
             if u.path == "/own":

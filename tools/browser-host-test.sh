@@ -877,6 +877,19 @@ v="$(big bigfetch.html PAGEMAX=2048)$(big bigfetch.html ZJS_CAP=65536)"
 [ "$v" = "fetch=refused fetch=8370060 " ]; check $? "page-max holds for a script's fetch too" "$v $(tail -2 "$T/big.err")"
 v="$(big bigfile PAGEMAX=2048)$(big 'bigfile?g' PAGEMAX=2048)"
 [ "$v" = "download done 8370060 bytes download done 8370060 bytes " ]; check $? "page-max leaves downloads alone, a packed one too" "$v"
+# patch 0052 (audit desktop2-07): a cookie for a name many owners share (co.uk, github.io) is refused; one for the
+# site's own domain, a short one under a country too (dn.se), goes to its other hosts
+ck() {      # HOST NAMES OWN-HOST OTHER-HOST: the cookies the site's other host and another site got
+    local n; n=$(wc -l < "$T/sop.log")
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_ALL=127.0.0.1 WAIT=1500 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+        "http://$1:$PA/suffix.html?$2&http://$3:$PA/to?http://$4:$PA/own" 800 > "$T/ck.txt" 2> "$T/ck.err"
+    tail -n "+$((n + 1))" "$T/sop.log" | sed -n 's/.* \/\(to\|own\) cookie=\(.*\) origin=.*/\1:\2/p' | sed 's/asession=1//; s/; *$//' | tr '\n' ' '
+}
+a=$(ck evil.co.uk co.uk+evil.co.uk www.evil.co.uk bank.co.uk); b=$(ck me.GitHub.io github.io+me.github.io a.me.github.io you.github.io)
+c=$(ck www.dn.se dn.se+se m.dn.se svt.se); d=$(ck my.site.example site.example+example x.site.example y.example)
+[ "$a" = "to:for-evil-co-uk=1 own:- " ] && [ "$b" = "to:for-me-github-io=1 own:- " ] && [ "$c" = "to:for-dn-se=1 own:- " ] &&
+    [ "$d" = "to:for-site-example=1 own:- " ]
+check $? "a cookie for .co.uk or .github.io is refused, one for the site's own domain kept" "$a/ $b/ $c/ $d $(tail -1 "$T/ck.err")"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

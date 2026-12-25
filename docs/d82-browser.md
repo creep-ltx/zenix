@@ -814,3 +814,8 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
   sibling, as Firefox and Chrome do. A script that reads a box's place has the page laid out on the script's stack:
   only with 16 KB and 640 bytes for each of the page's nested boxes left (`box_nest`; an ordinary page's 25 boxes need
   32 KB, less than the 48 KB asked before; a page at the limit 91 KB), else it reads the last layout's places.
+- **Cookies for everybody** (desktop2-07, patch 0052). Without libnspsl (636 KB, section 3) `evil.co.uk` could set a
+  cookie for every `.co.uk` site. `urldb.c` refuses such a domain by a table of 1 KB: `co`, `com`, `org`, `net`, `ac`,
+  `gov` and their kind under any country's two letters, and the national and hosting names met most (`github.io`,
+  `netlify.app`, `blogspot.*` ...), each checked against publicsuffix.org's list. What the table lacks is still
+  taken. Two letters under a country are not refused by rule: `dn.se` is a site.
