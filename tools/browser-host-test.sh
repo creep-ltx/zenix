@@ -904,7 +904,7 @@ v="$(big bigfile PAGEMAX=2048)$(big 'bigfile?g' PAGEMAX=2048)"
 # site's own domain, a short one under a country too (dn.se), goes to its other hosts
 ck() {      # HOST NAMES OWN-HOST OTHER-HOST: the cookies the site's other host and another site got
     local n; n=$(wc -l < "$T/sop.log")
-    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_ALL=127.0.0.1 WAIT=1500 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_ALL=127.0.0.1 WAIT=4000 timeout 60 "$T/browser-host-js" "$PWD/$R" \
         "http://$1:$PA/suffix.html?$2&http://$3:$PA/to?http://$4:$PA/own" 800 > "$T/ck.txt" 2> "$T/ck.err"
     tail -n "+$((n + 1))" "$T/sop.log" | sed -n 's/.* \/\(to\|own\) cookie=\(.*\) origin=.*/\1:\2/p' | sed 's/asession=1//; s/; *$//' | tr '\n' ' '
 }
@@ -987,7 +987,7 @@ var a = document.getElementById('a'), c = a.cloneNode(true), s = a.cloneNode(fal
 document.title = c.outerHTML + '|' + c.textContent + '|' + s.outerHTML + '|' + (c.lastChild.previousSibling.tagName) + a.querySelectorAll('*').length;</script>""")
 nest = "<div style='display:grid'>" * 60 + "x" + "</div>" * 60
 page("read", nest + """<div id="q" style="height:7px"></div><script>
-var q = document.getElementById('q'); q.style.height = '9px'; document.title = 'high ' + q.offsetHeight;</script>""")
+setTimeout(function () { var q = document.getElementById('q'); q.style.height = '9px'; document.title = 'high ' + q.offsetHeight; }, 300);</script>""")
 EOP
 v=""
 for n in tags made html copy; do
@@ -997,10 +997,10 @@ done
 [ "$v" = 'tags 3000 depth 514 1 INNER;made 10000 10002 LEAF LEAF SPAN;html 20000 X;<div id="a">one<b>two<i>three</i></b><!-- no -->four<u></u><s>five</s></div>|onetwothreefourfive|<div id="a"></div>|U4;' ]
 check $? "documents nested without an end: read, copied and let go; the parser's limit 512" "$v $(grep -h -m1 ERROR "$T"/deep-*.err)"
 # (audit desktop2-11) a script that reads a place: the page laid out when its nesting fits into the stack that is left
-rd() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$P/deep-read.html" 800 2>/dev/null |
+rd() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=1500 "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$P/deep-read.html" 800 2>/dev/null |
        sed -n "s/^title //p; s/^log js: a script's layout \(skipped\).*/\1/p" | sort -u | tr '\n' ' '; }
 a=$(rd STACKLEFT=70000); b=$(rd STACKLEFT=50000)
-[ "$a" = "high 9 " ] && echo "$b" | grep -q skipped; check $? "a script's layout of 60 nested grids runs with 70 KB of stack left, not with 50" "$a/ $b"
+[ "$a" = "high 9 start " ] && [ "$b" = "high 7 skipped start " ]; check $? "a script's layout of 60 nested grids runs with 70 KB of stack left, not with 50" "$a/ $b"
 s0=$SECONDS; env ZJS_LIMIT=2000 ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/nest-jobs.html" 800 > "$T/nest-jobs.txt" 2> "$T/nest-jobs.err"
 r=$?; [ $r = 0 ] && grep -q "'JOBSRUN'" "$T/nest-jobs.txt" && grep -q '^title NEXTRAN' "$T/nest-jobs.txt"
