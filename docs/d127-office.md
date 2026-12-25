@@ -749,27 +749,27 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
-## 17. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
+## 19. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
 
 6.3 says what Base is for; 4.3 that it keeps its records in a store of its own. This section decides what those left open
-(17.1-17.5, *proposed* when written, then built as written unless 17.9 says otherwise) and says what was built and measured (17.6 on).
+(19.1-19.5, *proposed* when written, then built as written unless 19.9 says otherwise) and says what was built and measured (19.6 on).
 
-### 17.1 In plain words
+### 19.1 In plain words
 
 - **A database is one file, `NAME.zbase`, and it is always saved.** There is no Save: a record is on the disk when its
-  field is left. Undo takes changes back (17.4).
+  field is left. Undo takes changes back (19.4).
 - **A power cut never breaks the file.** Before a page of the file is changed, its old contents are written to a small
   file beside it (`NAME.zbase-j`, the journal) and that file is on the disk first. A cut at any moment leaves either the
   record as it was or as it became; the half-done change is taken back when the file is opened next. The journal is removed when Base closes the file.
 - **Nothing but what is on the screen is in memory.** A table of 100,000 records opens as fast as one of 10: the rows shown are
-  read by their number in the order (17.3), 128 KB of pages are kept, and that is all.
+  read by their number in the order (19.3), 128 KB of pages are kept, and that is all.
 - **Sorting makes an index and keeps it.** The first sort by a field reads the table once; after that the order is there at once and is kept
   right with every change.
 - **Queries are built from the table, without a language:** put the cursor on a value and say "only this", "not this", "at least this",
   "contains..."; each adds a condition, all of them or any of them must hold; a query is saved under a name. Totals (count, sum,
   average, least, largest) for each value of a field are one more command.
 
-### 17.2 The file (frozen: docs/frozen-interfaces.md)
+### 19.2 The file (frozen: docs/frozen-interfaces.md)
 
 4 KB pages, big-endian. Each page ends in a checksum over its bytes and its own number, so a page that rotted, or lies in
 the wrong place, is noticed when it is read and said ("the file is damaged"), never trusted.
@@ -802,7 +802,7 @@ the wrong place, is noticed when it is read and said ("the file is damaged"), ne
 **Limits (each said when met):** a file 2 GB; 32 tables at a time, 255 over a file's life; 64 fields a table at a time, 249 over its life; a text 32,767 bytes;
 a record 66,000 bytes; a choice list 2,000 bytes; 64 saved queries of 8 conditions; 2,000 groups in totals; names 31 bytes.
 
-### 17.3 Crash safety, exactly
+### 19.3 Crash safety, exactly
 
 A **step** (a record written with its index keys, a field added, an import's 200 rows) is all or nothing:
 
@@ -816,10 +816,10 @@ A **step** (a record written with its index keys, a field added, an import's 200
 At open, a journal whose first header is sound and belongs to this file in this state is played back: its pages are written back group by group (a
 group only when every page of it is sound: a group that is not whole on the disk was never followed by writes to the file), the file is synced,
 the journal spoiled. This holds whichever of the writes not yet synced reach the disk and in whatever order, not only when writes stop in the order made:
-the test loses a random half of them (17.8). A long step that fills the cache writes pages early by the same rule (one more journal group, synced, first).
-Zenix has no sync of one file: `sync()` is called, three times a step (*measured*: 17.7).
+the test loses a random half of them (19.8). A long step that fills the cache writes pages early by the same rule (one more journal group, synced, first).
+Zenix has no sync of one file: `sync()` is called, three times a step (*measured*: 19.7).
 
-### 17.4 Memory, speed, undo
+### 19.4 Memory, speed, undo
 
 - **The page cache** is 32 pages (128 KB) on a machine with less than 8 MB free, 256 pages (1 MB) otherwise (`cache-pages` in the settings sets it).
   Beside it: one record being edited (33 KB of text at most), the 48 rows last drawn, a sort's keys while an index is made (1 MB when there is room,
@@ -832,14 +832,14 @@ Zenix has no sync of one file: `sync()` is called, three times a step (*measured
 - **Undo** keeps, for each of the last changes, the record as it was (256 KB at most, the oldest go first); a step of many records (rows deleted, a paste) is undone whole.
   Changes to tables and fields are asked about first and are not undone.
 
-### 17.5 What the program is
+### 19.5 What the program is
 
 One window made of the kit's classes: tools, a line that shows the cursor's field whole (and where questions are answered), the sheet grid (5.4: the table's rows under the
 fields' names; or one record as a form, a field a row; or a query's totals), the tables' names, a status line. Other programs' files (Sheet's own, .xlsx, .ods) and
 PDF go through one part loaded for the moment, `/usr/lib/zenith-office/sheets`: it holds Sheet's cells and formula engine (which the existing parts `files` and `pdf` need from
 their program) and loads those two itself, so Base carries none of it.
 
-### 17.6 As built: what is where
+### 19.6 As built: what is where
 
 | File | What it is |
 |---|---|
@@ -848,7 +848,7 @@ their program) and loads those two itself, so Base carries none of it.
 | `display/office/base.c`, `base.app` | zenith-base, a package of its own |
 | `display/office/basex.c`, `basex.h` | the part `/usr/lib/zenith-office/sheets`: what is shown as a sheet (Sheet's document, .xlsx, .ods, PDF), a sheet as CSV for Base to read |
 | `display/zt/ztsheet.c` | the grid's headings may be the program's (`head`: a field's name, an arrow at the one sorted by): 10 lines, nothing in libzt |
-| `tools/base-host-test.sh`, `.c`, `.py`; `tools/base-test.sh`, `tools/base-check.py` | the tests (17.8) |
+| `tools/base-host-test.sh`, `.c`, `.py`; `tools/base-test.sh`, `tools/base-check.py` | the tests (19.8) |
 
 **The window.** Tools, the line (the cursor's field whole; questions are answered there: a name, a text to find, a list of choices), the bar for
 messages and questions, the grid, the tables' names, the status line (how many records, the query in words, the order). The table: the fields' names
@@ -856,7 +856,7 @@ as headings, a row a record, the row after the last a new record. The form: a fi
 What a field can be picked from (a choice's list, a link's records, the field kinds, the templates, the kept queries) is a small window with a list.
 Without a database: three buttons (from a template, empty, open); started without a name, the database used last is opened.
 
-### 17.7 Sizes and speed
+### 19.7 Sizes and speed
 
 **Sizes** (68k code, this build; section 7's budget in brackets):
 
@@ -879,7 +879,7 @@ Without a database: three buttons (from a template, empty, open); started withou
 | sorted by a field that has its index, 100,000 records | 2.3 s | |
 | the first sort by a field: its index made of 100,000 keys | **32 minutes** | missed by far: below |
 | find a text in every field of 100,000 records | 6.9 minutes (before a change that should help; not measured again) | 10,000 in 1 s: missed |
-| a query of one condition over 100,000 records, 25,003 rows sorted | 2.1 minutes | an indexed search of 10,000 in 50 ms: not built (17.9) |
+| a query of one condition over 100,000 records, 25,003 rows sorted | 2.1 minutes | an indexed search of 10,000 in 50 ms: not built (19.9) |
 | totals of those 25,003 rows | 10.8 minutes, the records read one by one in the sorted order (now read in the table's order, as a query: not measured again) | |
 | a table of 3 records written as CSV / Sheet's / .xlsx / .ods / PDF | 2.5 / 3.1 / 4.7 / 4.6 / 5.8 s (CSV: 1.2 s of it making the file; the others load the part of 95 KB) | |
 | a sheet of 3 rows read into a new table: CSV / Sheet's / .xlsx / .ods | 2.0 / 3.2 / 4.9 / 4.9 s | |
@@ -891,7 +891,7 @@ found yet**: the memory the sort got was not logged (with little memory the keys
 number of heaps), and the pages written when the cache of 32 fills were not counted. It is the first thing to look at, on a quiet machine, with the 68030's figures and the 4 MB
 floor (`BASE_PART=speed`, `floor`: written, not run). At 10,000 records the same figures are a tenth: an index in about 3 minutes by this measure, which is still too slow.
 
-### 17.8 Tests
+### 19.8 Tests
 
 `tools/base-host-test.sh` on the PC (AddressSanitizer, UBSan), 68 checks: **the store** under 4,000 rounds of random puts, deletes and rollbacks on four trees
 against a sorted list (every key both ways, by number, by key; the whole file's check; reopened), three seeds; **the power cut** at every write of 60 steps with the
@@ -904,12 +904,12 @@ none crashes or hangs; **tables against a list of records** (8,000 rounds, three
 sorted, queried, totalled, the form, undo, find, a field added, written as CSV, .zsheet, .xlsx, .ods and PDF, read back on the PC; a CSV read; opened again), `big` (100,000 records), `small` (640 x 256),
 `chip` (zdesk at 4, 8 and 16 colours), and by request `speed` and `floor` (4 MB). In tools/check.sh as `base-host-test` and `base-test`. Never run on a real Amiga.
 
-### 17.9 Where it differs from 6.3 and 17.1-17.5, and what is not built
+### 19.9 Where it differs from 6.3 and 19.1-19.5, and what is not built
 
 - **The form is laid out by itself** (a field a row, in the fields' order, which Table - Move the field changes); a form designed by placing fields, pictures in records, the
   rich-text field for long texts (5.5 is not built) and the card view are not there. A long text is edited in the line, as one line.
 - **Reports and labels** are the PDF of what is shown (a table's or a query's rows, totals, one record's form) on the existing sheet pages; no layout of their own.
-- **Queries choose rows by reading the table** (17.4); an index is used for the order only. Conditions are joined by all or any, not mixed.
+- **Queries choose rows by reading the table** (19.4); an index is used for the order only. Conditions are joined by all or any, not mixed.
 - **One window on a file.** Opening the same file twice at once is not guarded against (the second would see the first's journal): to be done before two Bases share files.
 - **Calculated fields** (kind 8 is kept for them), SQLite and BeeBase files, a scripting hook, mail merge: later, as 6.3 says.
 - **A link shows the other table's first field** and cannot be pointed elsewhere after it is made; records that link to a deleted record show nothing there.

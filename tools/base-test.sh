@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# zenith-base (DESIGN D127 17, docs/d127-office.md) in FS-UAE through the cage rig: an A1200 (68EC020) with 8 MB of fast
+# zenith-base (DESIGN D127 19, docs/d127-office.md) in FS-UAE through the cage rig: an A1200 (68EC020) with 8 MB of fast
 # RAM, Zenith installed as its package gives it (tools/zenith-install.sh). Parts:
 #   rtg    a pretend card of 800 x 600 at 32 bits, Daylight: a database begun from the collection's template, records
 #          typed (a link by its name's beginning, a choice, yes and no by the space bar), sorted, a query built from the

@@ -1185,7 +1185,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
-- **D127 17 (Zenith Base, branch office-base, 2026-12-24; docs/d127-office.md 17.2-17.3):** Base's database, a file of 4 KB pages
+- **D127 19 (Zenith Base, branch office-base, 2026-12-24; docs/d127-office.md 19.2-19.3):** Base's database, a file of 4 KB pages
   (display/office/zdb.c, zbase.c): page 0 (`FORM`, 4088, `ZBAS`, `HEAD`, version 1, 12, pages in use, first free page, free pages, the
   catalog's tree, the file's id, the count of saved steps), every page's last 4 bytes (its checksum), the page kinds 1-4 with their 12 bytes
   in front, a leaf's and an inner page's cells (an inner cell's count of keys under its child), long values' pages; the catalog's keys `T`,

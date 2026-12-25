@@ -1411,7 +1411,7 @@ int main(int argc, char **argv)
     if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
     if (K.bad[0]) dprintf(2, "%s: keys: %s\n", ME, K.bad);
     sys_meminfo(mem);
-    if (cache_pages < ZDB_MINCACHE) cache_pages = mem[0] + mem[1] > (8u << 20) ? 256 : 32;      /* (17.4: 128 KB on a small machine, 1 MB with room) */
+    if (cache_pages < ZDB_MINCACHE) cache_pages = mem[0] + mem[1] > (8u << 20) ? 256 : 32;      /* (19.4: 128 KB on a small machine, 1 MB with room) */
     if (!(wrec = malloc(ZB_REC))) { dprintf(2, "%s: not enough memory\n", ME); zt_end(); return 1; }
 
     struct zt_w *root = zt_vbox();

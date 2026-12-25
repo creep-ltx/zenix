@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* tools/base-host-test.sh's program (DESIGN D127 17): Base's record store and its tables on the PC.
+/* tools/base-host-test.sh's program (DESIGN D127 19): Base's record store and its tables on the PC.
  *   base-host-test store SEED ROUNDS     random puts, deletes and looks on several trees against a plain list
  *   base-host-test crash SEED STEPS MODE the same work cut off at every write (MODE 0: the writes up to there reach
  *                                        the disk; 1: any of the ones not synced yet may be lost), opened again

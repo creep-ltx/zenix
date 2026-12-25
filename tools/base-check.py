@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""tools/base-test.sh's databases, scripts and checks (DESIGN D127 17, docs/d127-office.md).
+"""tools/base-test.sh's databases, scripts and checks (DESIGN D127 19, docs/d127-office.md).
 
     base-check.py data BASE DIR PART...      the databases, made by tools/base-host-test.c's program BASE
     base-check.py script rtg|big|small|speed|chip|floor   ztgallery's script for a run on a card, serial-tap's for the chipset

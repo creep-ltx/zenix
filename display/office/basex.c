@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The part /usr/lib/zenith-office/sheets (basex.h; DESIGN D127 17.5): Base's rows as a sheet, written as Sheet's own
+/* The part /usr/lib/zenith-office/sheets (basex.h; DESIGN D127 19.5): Base's rows as a sheet, written as Sheet's own
  * document, by the part `files` as .xlsx or .ods, or by the part `pdf`; a sheet read and given back as CSV. Linked with
  * the office core (fx.h), which those two parts ask of their program: here this part is their program. */
 #include "fx.h"

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Base's tables over the record store (zdb.h; DESIGN D127 17, docs/d127-office.md): the catalog (tables with their
+/* Base's tables over the record store (zdb.h; DESIGN D127 19, docs/d127-office.md): the catalog (tables with their
  * fields, saved queries), records, indexes that are the sorted orders, queries, totals, CSV.
  *
  * The catalog is a tree of ('T' or 'Q', u32 number) -> a description. A table's records are a tree of u32 number ->

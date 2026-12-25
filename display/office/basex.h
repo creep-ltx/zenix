@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Base's way to Sheet's files, other programs' and PDF (DESIGN D127 17.5): a part (tools/mkpart.py's ZPT1,
+/* Base's way to Sheet's files, other programs' and PDF (DESIGN D127 19.5): a part (tools/mkpart.py's ZPT1,
  * /usr/lib/zenith-office/sheets) that holds Sheet's cells and loads the parts `files` and `pdf` itself; loaded for one
  * job and given back. Base hands it what is on the screen cell by cell, or gets a sheet's cells back as CSV text. */
 #pragma once

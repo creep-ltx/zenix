@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Base's record store: pages, their cache, the rollback journal and counted B+trees (zdb.h; DESIGN D127 17,
+/* Base's record store: pages, their cache, the rollback journal and counted B+trees (zdb.h; DESIGN D127 19,
  * docs/d127-office.md).
  *
  * A page: u8 kind, u8 0, u16 n, u16 top, u16 frag, u32 extra, then n u16 places of cells (sorted by key), the cells

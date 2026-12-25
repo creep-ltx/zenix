@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""tools/base-host-test.sh's checks (DESIGN D127 17): base-host-test.py DIR-WITH-THE-BINARY [PART...]"""
+"""tools/base-host-test.sh's checks (DESIGN D127 19): base-host-test.py DIR-WITH-THE-BINARY [PART...]"""
 import os
 import subprocess
 import sys
