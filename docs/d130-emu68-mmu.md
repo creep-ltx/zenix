@@ -112,8 +112,33 @@ kernel file, still on the card, and one line in `config.txt`. Behaviour is compa
   Emu68 does not hold supervisor accesses back. Within the size budgets as they were.
 - The register routines and the probe, taken from `kernel/mmu.c` and run in Emu68 under QEMU: 3 (passed) with the MMU,
   0 with an Emu68 that has none, which is then left as it was.
-- Left: `mmu-test` on the emulators' 040 and 060, then the A1200: `genet` and `usbd`
-  confined, the speed. An Emu68 build with the cache-instruction fix (after 3591abc) goes with it.
+- Emulator: `mmu-test` 040 and 060, `zine-guest-test`, `mmu-suite 040` pass (2026-12-25; 060 and 030 running).
+
+### 7.2 On the partner's A1200 (2026-12-25, PiStorm32-lite, CM4, Emu68 3591abc; the kernel with main 4584840f)
+
+Started from AmigaOS with `zenixboot KERNEL=FILE`, `MMU=OFF` first, then on. With protection on: the boot line "memory
+protection on: 68040"; `genet` (DHCP, 8 MB both ways identical), `usbd` (its controller's self-test; no device was
+plugged in), `zfsd`, `displayd-zenith` with the login screen, `wasabid`, all confined and with no fault of their own.
+Neither driver needed a change. Eleven deliberate accesses (another process, the kernel, 0, the chips, GENET's and the SD
+card's registers, free memory, the Zorro III board, own shared code) each ended their program with the right line; the
+victim's pattern stayed intact, no memory was lost. Not tried: a login and the desktop, sound, a USB device, ZINE.
+
+Speed, off and on (`bench`; PiStorm figures, they say nothing about a real 68k):
+
+| | off | on |
+|---|---|---|
+| computing (cpu loop) | 644 us | 645 us |
+| message round trip | 4 us | 12 us |
+| `stat` through the file server | 52 us | 335 us |
+| 50 small files made | 16 ms | 97 ms |
+| `/bin/sh` read, cached | 4,999 KB/s | 4,447 KB/s |
+| network to the Amiga (one run each) | 18.5 MB/s | 5.8 MB/s |
+
+The likely cause (section 5, not measured apart): every switch between programs empties the shadow table, and each page
+touched after it costs an ARM abort. Next step: keep the shadow tables of the last few roots.
+
+**A trap for test kernels:** a kernel built without `ZVNUM` carries 2026103000, older than the card's base, and `zup`
+then puts the previous version of the root back at boot. Build with `ZVNUM=` the installed release's number.
 
 ## 8. Approval
 
