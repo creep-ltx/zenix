@@ -268,12 +268,15 @@ static int conops(void)
     int nul = sys_open("/dev/null", O_RDWR), t9 = ttyfd(9);
     ck(sys_conread(nul, &h) == -ENOTTY, "CON_READ: not a console", 0);
     sys_close(nul);
-    for (int k = 0; k < 2; k++) {
-        r = conread(t9, &h, g, 240);
-        ck(r == -ENXIO, "CON_READ of a console never used: ENXIO (twice: nothing allocated)", r);
-    }
-    ck(conline(t9, 0, &d, pens, 640) == -ENXIO && sys_coninput(t9, CONI_TEXT, "x", 1) == -ENXIO,
-       "CON_LINE, CON_INPUT text of a console never used: ENXIO", 0);
+    /* (since the audit's K-14, 2026-12-24, the open of /dev/tty9 makes the console, or refuses with memory full:
+     * the screen of one never used is an empty one, no longer -ENXIO) */
+    r = conread(t9, &h, g, 240);
+    int blank = r > 0;
+    for (int k = 0; k < r; k++)
+        blank &= g[3 * k] == ' ' && !g[3 * k + 1];
+    ck(blank, "CON_READ of a console never used: an empty screen", r);
+    r = conline(t9, 0, &d, pens, 640);
+    ck(r >= 0, "CON_LINE of a console never used", r);
     sys_close(t9);
     ck(sys3(89, 11 | 2u << 8, 0, 0) == -EINVAL && sys3(89, 4 | 2u << 8, 0, 0) == -EINVAL, "ops 4 and 11: EINVAL (8 to 10 are D38's)", 0);
     /* CON_LINE */
