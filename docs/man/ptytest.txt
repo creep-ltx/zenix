@@ -46,6 +46,10 @@ DESCRIPTION
              no echo, ^C a byte with TTY_NOSIG, the old mode answered; set
              cooked again, half a line is not readable; other bits, the
              master and a console are refused (EINVAL)
+    user-limit, user-other, root-last
+             user 1000, with one pty TTYC_OWNER gave him, opens five more
+             and is then refused (EAGAIN: 6 of the 8); another user still
+             finds one, and root the last
     no-reuse, reuse
              a hung-up pty that a living process still names is not given
              out again; it is once that process has ended
@@ -57,4 +61,4 @@ DESCRIPTION
 
 NOTES
     It must run as root (the owner checks change user ids). It needs
-    /bin/sh and a free pty: it fails when all 8 are in use.
+    /bin/sh and a free pty: it fails when any is in use.

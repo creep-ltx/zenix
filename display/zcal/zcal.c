@@ -1119,9 +1119,16 @@ int main(int argc, char **argv)
     last_sync = sys_ticks();
     for (;;) {
         struct pollfd p[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { hout, POLLIN, 0 } };
-        sys_evwait(p, hout >= 0 ? 2 : 1, 50);
+        /* (audit 2026-12-24, desktop-16: twice a second for ever) while no sync runs: woken by events and at the
+         * next minute's start (the day's change, the next sync's time) */
+        sys_evwait(p, hout >= 0 ? 2 : 1, hout >= 0 ? 50 : (int)(60 - sys_time() % 60) * 100 + 5);
         if (zt_step(0) <= 0) break;
         helper_poll();
+        static u32 zone;                /* (D128: the zone changed in Settings) */
+        if (ztz_gen() != zone) {
+            if (zone) { zc_cfg_read(&zk_clock); zt_draw(cv); }
+            zone = ztz_gen();
+        }
         long t = zc_day(zc_tolocal(&zk_clock.tz, (zc_t)sys_time()));
         if (t != today) { today = t; zt_draw(cv); }
         static int lastw;

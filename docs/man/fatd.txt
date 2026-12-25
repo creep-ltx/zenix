@@ -16,7 +16,9 @@ DESCRIPTION
 
     Its lines in dmesg start with fatd: a volume it refuses and why, a
     volume not marked clean ("mounted read-only"), a bad option, a write
-    that failed.
+    that failed. When the last changes cannot be written at umount it
+    says so there, and umount(8) says "unmounted, but its last changes
+    could not be saved".
 
     With -o ro, or when the device says it is read-only (a
     write-protected USB stick, DESIGN D46, D67), it never writes:

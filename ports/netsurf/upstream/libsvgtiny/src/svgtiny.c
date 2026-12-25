@@ -809,6 +809,7 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
 	dom_string *view_box;
 	dom_element *child;
 	dom_exception exc;
+	static int depth;	/* (Zenix patch 0047: a level is 1.6 KB of stack) */
 
 	svgtiny_setup_state_local(&state);
 
@@ -866,15 +867,17 @@ svgtiny_code svgtiny_parse_svg(dom_element *svg,
 				return svgtiny_LIBDOM_ERROR;
 			}
 			if (dom_string_caseless_isequal(state.interned_svg,
-							nodename))
-				code = svgtiny_parse_svg(child, state);
-			else if (dom_string_caseless_isequal(state.interned_g,
-							     nodename))
-				code = svgtiny_parse_svg(child, state);
-			else if (dom_string_caseless_isequal(state.interned_a,
-							     nodename))
-				code = svgtiny_parse_svg(child, state);
-			else if (dom_string_caseless_isequal(state.interned_path,
+							nodename) ||
+			    dom_string_caseless_isequal(state.interned_g,
+							nodename) ||
+			    dom_string_caseless_isequal(state.interned_a,
+							nodename)) {
+				if (depth < 24) {	/* (deeper: left out) */
+					depth++;
+					code = svgtiny_parse_svg(child, state);
+					depth--;
+				}
+			} else if (dom_string_caseless_isequal(state.interned_path,
 							     nodename))
 				code = svgtiny_parse_path(child, state);
 			else if (dom_string_caseless_isequal(state.interned_rect,

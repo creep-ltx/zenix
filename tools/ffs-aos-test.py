@@ -148,7 +148,7 @@ def main():
         if not shutil.which(t):
             print(f"SKIP {t} is not installed: AmigaOS itself is not asked")
             return 0
-    if subprocess.run(["gcc", "-m32", "-DZHOST", "-DZFSD", "-DFFSD", "-w", "-O1", "-Iuser", "-o", os.path.join(T, "ffsd"), "tools/host/fsd-host.c", "tools/host/hostdisk.c"]).returncode:
+    if subprocess.run(["gcc", "-m32", "-DZHOST", "-DZFSD", "-DFFSD", "-w", "-O1", "-Iuser", "-o", os.path.join(T, "ffsd"), "tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]).returncode:
         print("FAIL build")
         return 1
     # two volumes, FFS international and OFS, written by ffsd

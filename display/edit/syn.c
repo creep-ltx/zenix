@@ -137,7 +137,8 @@ static struct syn *load(const char *dir, const char *name)
             continue;
         if (!strcmp(w[0], "title")) {   /* (the words as one: shown in the status line) */
             int k = 0;
-            for (int i = 1; i < n; i++)
+            for (int i = 1; i < n && k < (int)sizeof y->title - 1; i++)     /* (k may pass the end: the sum of what
+                                                                             * snprintf would have written) */
                 k += snprintf(y->title + k, sizeof y->title - (unsigned)k, "%s%s", i > 1 ? " " : "", w[i]);
         } else if (!strcmp(w[0], "ignore-case")) y->icase = !strcmp(w[1], "yes");
         else if (!strcmp(w[0], "keywords") || !strcmp(w[0], "types") || !strcmp(w[0], "specials")) {

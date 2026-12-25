@@ -53,7 +53,8 @@ while IFS=$'\t' read -r -a a; do
     if [ -n "$old" ]; then
         stale="$stale $(basename "$out")"
         nst=$((nst + 1))
-    elif "$T/zld" -o "$T/p.zx" "${a[@]:1}" 2>"$T/e.txt" && cmp -s "$T/p.zx" "$out"; then
+    elif "$T/zld" -o "$T/p.zx" "${a[@]:1}" 2>"$T/e.txt" &&
+         python3 tools/unsplit.py "$out" "$T/want.zx" "$T/p.zx" && cmp -s "$T/p.zx" "$T/want.zx"; then
         same=$((same + 1))
     else
         diffs="$diffs $(basename "$out")"
@@ -73,7 +74,8 @@ for p in lua.zx sh.pzx; do
     line=$(grep "^$B/$p	" "$T/links.tsv") || continue
     IFS=$'\t' read -r -a a <<<"$line"
     elf=${a[0]%.zx}.uelf; [ "$p" = sh.pzx ] && elf=$B/sh.puelf; [ "$p" = lua.zx ] && elf=$B/lua.celf
-    "$T/zld" -M "$T/m.map" -o "$T/m.zx" "${a[@]:1}" 2>"$T/e.txt" && cmp -s "$T/m.zx" "${a[0]}" &&
+    "$T/zld" -M "$T/m.map" -o "$T/m.zx" "${a[@]:1}" 2>"$T/e.txt" && python3 tools/unsplit.py "${a[0]}" "$T/want.zx" "$T/m.zx" &&
+        cmp -s "$T/m.zx" "$T/want.zx" &&
         diff <(awk '{ print $1, toupper($2), $3 }' "$T/m.map" | sort) \
              <("${P}nm" -n "$elf" | grep -v ' [aUwN] \| [Tt] \.L\| [Rr] \.L' |
                grep -v ' __\(bss\|text\|data\|init_array\|fini_array\|preinit_array\|bothinit_array\|got\)_\?\(start\|end\)\| _GLOBAL_OFFSET_TABLE_$\| _end$\| __text_end$\| vfprintf$\| vfscanf$' |

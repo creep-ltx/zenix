@@ -47,8 +47,8 @@ static int battery_now(u32 *t)
 static void civil(u32 t, char *out, u32 cap)
 {
     struct zdt z;
-    zdate(t, &z);
-    snprintf(out, cap, "%d-%02d-%02d %02d:%02d:%02d UTC", z.year, z.mon, z.day, z.hour, z.min, z.sec);
+    zldate(t, &z);
+    snprintf(out, cap, "%d-%02d-%02d %02d:%02d:%02d %s", z.year, z.mon, z.day, z.hour, z.min, z.sec, zlzone(t));
 }
 
 static void warn(void *u, int line, const char *what)

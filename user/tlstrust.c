@@ -36,7 +36,7 @@ u32 tt_clock_floor(u32 build_date)
 void tt_civil(u32 t, int *y, int *m, int *d)
 {
     struct zdt z;
-    zdate(t, &z);
+    zldate(t, &z);
     *y = z.year;
     *m = z.mon;
     *d = z.day;
@@ -124,6 +124,10 @@ static void load_local(void)
                     len += r;
         }
         sys_close(fd);
+        if (pem)
+            pem[len] = 0;               /* (before the first look at it: with 16 roots loaded the strstr below read
+                                         * the file before this one, or on to the buffer's end; audit 2026-12-24
+                                         * userland-08) */
         while (len > 0) {
             unsigned char *der;
             long k;

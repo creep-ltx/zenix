@@ -63,9 +63,14 @@ static int session(const struct pw *p)
     setenv("PATH", "/bin", 1);
     sys_ttyctl(0, TTYC_OWNER, p->uid);  /* a pty (DESIGN D20 7.2): the user may open its terminal again (/dev/tty,
                                          * sudo's prompt); a console answers -ENOTTY, nothing to do */
-    sys_setgid(p->gid);
-    pw_initgroups("login", p);          /* its gid and every group listing it in /etc/group */
-    sys_setuid(p->uid);
+    /* its gid, every group listing it in /etc/group, its uid: all three, or no session (audit 2026-12-24 userland-09:
+     * none was checked, and after a failure the shell would have run as root) */
+    if (sys_setgid(p->gid) < 0 || pw_initgroups("login", p) < 0 || sys_setuid(p->uid) < 0 ||
+        (u32)sys_getuid() != p->uid || (u32)sys_geteuid() != p->uid || (u32)sys_getgid() != p->gid) {
+        wipe_pass();
+        dprintf(2, "login: %s: the session could not be given this user's rights: no session\n", p->name);
+        return 1;
+    }
     sys_chdir(p->home);
     const char *prog = program ? program : p->shell;
     /* -s PROGRAM may carry arguments, words split at spaces (dlogin's "/bin/sh /usr/lib/demo/session": the demo
@@ -89,7 +94,21 @@ static int session(const struct pw *p)
     keyring_unlock(p, pid);
     if (handover)                       /* init's login: the shell becomes init's child, login ends (DESIGN D18) */
         sys_exit_handing(ST_HANDED | pid, pid);
-    sys_wait(pid);                      /* the shell makes its own group the terminal's foreground (DESIGN D16) */
+    u32 t0 = sys_ticks();
+    int st = sys_wait(pid);             /* the shell makes its own group the terminal's foreground (DESIGN D16) */
+    /* A desktop session's program (-s) that ended badly after it ran a while (a fault, a signal, no memory: any
+     * status but 0, ten seconds or more after its start) is started again, twice at most: the display server hands
+     * the windows still open to the new one, so a crash of the session costs a flicker and not every open program
+     * (audit 2026-12-24, desktop-15). SESSION_AGAIN tells it not to start the user's start-up programs again. */
+    for (int again = 1; program && st != 0 && again <= 2 && (u32)(sys_ticks() - t0) >= 1000; again++) {
+        dprintf(2, "login: %s ended with status %d: started again (%d of 2)\n", prog, st, again);
+        setenv("SESSION_AGAIN", "1", 1);
+        t0 = sys_ticks();
+        int np = sys_spawn(prog, argv, 0);
+        if (np < 0)
+            break;
+        st = sys_wait(np);
+    }
     if (kr_open)
         zkr_lock((int)p->uid, pid);     /* run by hand: its session's keyring locked at once (D75) */
     return 0;

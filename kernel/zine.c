@@ -117,6 +117,17 @@ static u32 rtc_ms(void)
     return a % 3600;
 }
 
+/* what go() below sums; the running process's table of regions is a block of its own (D129), so it is summed by itself */
+static u32 zsum(void)
+{
+    u32 k = zine_ksp, t = zine_secs;    /* (the kernel's variables are in the sum; these two the session's end sets) */
+    zine_ksp = zine_secs = 0;
+    u32 s = mem_sum_used((u32)current->pid) + seg_sum((u32)current->reg, current->nreg * (u32)sizeof(struct preg));
+    zine_ksp = k;
+    zine_secs = t;
+    return s;
+}
+
 static long go(const struct uzine_go *g)
 {
     if (!allowed())
@@ -143,6 +154,20 @@ static long go(const struct uzine_go *g)
     e = current->killed ? -EINTR : e < 0 ? -EIO : gcon_lend();     /* Ctrl-C during the sync: given up, nothing taken */
     if (e)
         goto out;
+    struct zine_args a;
+    memset(&a, 0, sizeof a);
+    a.layout = ZINE_LAYOUT | ZINE_PLAN;
+    a.resume = (u32)zine_resume;
+    a.vol = g->vol, a.vol_size = g->vol_size, a.blk = g->blk, a.blk_size = g->blk_size;
+    a.nranges = mem_ranges(&a.ranges);
+    /* audit 2026-12-24 ZINE-09: the blob's plan asked first (it touches nothing): what it refuses, it refuses before
+     * the network's drivers are stopped and the log says the machine is handed over */
+    u16 s = irq_save();
+    e = zine_enter(g->blob, &a);
+    irq_restore(s);
+    if (e < 0 && e != -EINVAL)
+        goto out;
+    a.layout = ZINE_LAYOUT;
     u32 rt0 = rtc_ms();
     drv_zine();                         /* 7.2 step 6: the network's devices stopped, their drivers die after */
     kprintf("zine: filesystems synced; handing the machine to an Amiga program\n");
@@ -152,12 +177,6 @@ static long go(const struct uzine_go *g)
     if (mmu_on)
         kprintf("mmu: memory protection paused for ZINE\n");     /* (D60 7.3) */
     serial_flush();
-    struct zine_args a;
-    memset(&a, 0, sizeof a);
-    a.layout = ZINE_LAYOUT;
-    a.resume = (u32)zine_resume;
-    a.vol = g->vol, a.vol_size = g->vol_size, a.blk = g->blk, a.blk_size = g->blk_size;
-    a.nranges = mem_ranges(&a.ranges);
     const struct bootinfo *bi = BOOTINFO_K;
     a.kernel_pa = bi->kernel_pa;
     a.kernel_mem = *(u32 *)(bi->kernel_pa + 12);
@@ -170,15 +189,27 @@ static long go(const struct uzine_go *g)
     a.potgo = 0xFF00;                   /* input_init's */
     a.eclock_hz = eclock_hz;
     fpu_flush();                        /* D105 5.4: the FPU owner's registers saved: the session owns the FPU */
-    u16 s = irq_save();
+    s = irq_save();
     a.adkcon = ADKCONR;
     u16 dma = DMACONR, ena = INTENAR;
     a.hr_at = hr_time();
     blk_zine(a.ide);
     mmu_hand(0);                        /* D41 11: the program expects no translation; the blob saves what it finds */
+    /* Audit 2026-12-24 ZINE-01: the sums d29 4.4 and 9.5 promise, on every machine (without memory protection there
+     * was no check at all after a take-over: the file servers were let go and wrote to the disks from whatever the
+     * program had left of their memory). Everything Zenix has in use in fast RAM but this process's own memory, and
+     * the kernel's code: summed here, interrupts masked, nothing allocated or freed until it is summed again right
+     * after the program gave the machine back. Not equal: nothing is written (every other process's file requests
+     * are still held, the disks were synced before), the reason kept for the next boot's log, a reset. About 0.35
+     * microseconds a byte on a 14 MHz 68020 (estimate): a second for 3 MB in use, before and after. */
+    u32 zs = zsum();
     long r = zine_enter(g->blob, &a);
+    int zbad = zsum() != zs;
+    if (zbad)
+        kprintf("zine: Zenix's memory was changed while the Amiga program had the machine: nothing is written, restarting\n");
     fpu_resumed();                      /* D105 5.4: what the session left in the FPU goes */
-    if (mmu_hand(1)) {                  /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
+    seg_doubt++;                        /* K-09: shared code is summed again at its next reuse (protection was off) */
+    if (mmu_hand(1) || zbad) {          /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
         klog_set_reason(KLOG_END_ZINE_DAMAGED);
         serial_flush();
         machine_reset();                /* (the boot note still says Zenix: the boot menu starts it again) */

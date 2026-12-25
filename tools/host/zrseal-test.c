@@ -48,8 +48,8 @@ int main(int argc, char **argv)
     memcpy(tok, b + 2, (size_t)tl);
     tok[tl] = 0;
     k = 2 + tl;
-    zrs_keys(tok, b + k);
-    k += 16;
+    zrs_keys(tok, b + k, b + k + 16);       /* (S_HELLO's nonce, then the viewer's: protocol 2) */
+    k += 32;
     int opened = 0, sealed = 0;
     while (k < n) {
         int dir = b[k++];
@@ -80,13 +80,38 @@ int main(int argc, char **argv)
     check(opened >= 20 && sealed >= 10, "the seal's vectors were there");
     /* out of step: the next server message (none left) - a copy of the first message again must not open */
     {
-        int k2 = 2 + tl + 16 + 1;
+        int k2 = 2 + tl + 32 + 1;
         int pl = (int)get32(b + k2);
         k2 += 4 + pl;
         int sl = (int)get32(b + k2);
         unsigned char *c = malloc((size_t)sl);
         memcpy(c, b + k2 + 4, (size_t)sl);
         check(zrs_open(c[4], c + 5, sl - 5) < 0, "an old message (out of step) does not open");
+        free(c);
+    }
+    {   /* a replayed S_HELLO (audit 2026-12-24 userland-05): the same token and server nonce with another nonce of
+         * ours give other keys: the first message of the new connection is not sealed as the recorded one's was,
+         * and the recorded server's first message does not open */
+        int k2 = 2 + tl + 32;
+        unsigned char other[16], first[64], *c;
+        const unsigned char *o;
+        memcpy(other, b + 2 + tl + 16, 16);
+        zrs_keys(tok, b + 2 + tl, other);
+        int r1 = zrs_seal(20, (const unsigned char *)"typed text", 10, &o);
+        check(r1 > 0 && r1 <= (int)sizeof first, "a message sealed");
+        memcpy(first, o, (size_t)r1);
+        other[0] ^= 1;
+        zrs_keys(tok, b + 2 + tl, other);
+        int r2 = zrs_seal(20, (const unsigned char *)"typed text", 10, &o);
+        check(r2 == r1 && memcmp(first, o, (size_t)r1) != 0, "the same S_HELLO again, another nonce of ours: the same text sealed differently");
+        while (k2 < n && b[k2] != 'S') { k2++; int pl = (int)get32(b + k2); k2 += 4 + pl; int sl = (int)get32(b + k2); k2 += 4 + sl; }
+        k2++;
+        int pl = (int)get32(b + k2);
+        k2 += 4 + pl;
+        int sl = (int)get32(b + k2);
+        c = malloc((size_t)sl);
+        memcpy(c, b + k2 + 4, (size_t)sl);
+        check(zrs_open(c[4], c + 5, sl - 5) < 0, "... and the recorded server's first message does not open");
         free(c);
     }
     free(b);

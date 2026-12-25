@@ -281,6 +281,15 @@ static void give(struct held *h)
     nfs_request(&r);
 }
 
+/* may the core have it now? A free slot; or, while the NAS is not answering, a request that is answered at once then
+ * (5.3: mount's list, df, sync and umount never wait behind the requests that hang on the NAS) */
+static int takes(const struct umsg *m)
+{
+    uint32_t t;
+    int b = nfs_poll(&t);
+    return (b & NFS_P_TAKE) || ((b & NFS_P_GONE) && ((m->kflags & UMSG_KERNEL) || m->uid == 0) && nfs_bounded(m->type, m->a[0]));
+}
+
 static void take_messages(void)
 {
     for (int k = 0; k < 8; k++) {                /* at most 8 a turn, as netd */
@@ -293,19 +302,17 @@ static void take_messages(void)
         if (!next_id) next_id = 1;
         hold[i].id = next_id++;
         hold[i].given = 0;
-        uint32_t t;
-        if (m->type == FS_CLOSE || (m->kflags & UMSG_CANCEL) || (nfs_poll(&t) & NFS_P_TAKE)) give(&hold[i]);
+        if (m->type == FS_CLOSE || (m->kflags & UMSG_CANCEL) || takes(m)) give(&hold[i]);
     }
 }
 
-static void feed_waiting(void)                   /* the oldest first */
+static void feed_waiting(void)                   /* the oldest the core takes first */
 {
-    uint32_t t;
     for (;;) {
         struct held *o = 0;
         for (int i = 0; i < NHOLD; i++)
-            if (hold[i].m && !hold[i].given && (!o || (int)(hold[i].id - o->id) < 0)) o = &hold[i];
-        if (!o || !(nfs_poll(&t) & NFS_P_TAKE)) return;
+            if (hold[i].m && !hold[i].given && (!o || (int)(hold[i].id - o->id) < 0) && takes(hold[i].m)) o = &hold[i];
+        if (!o) return;
         give(o);
     }
 }

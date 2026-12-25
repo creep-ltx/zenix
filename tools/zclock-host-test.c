@@ -68,6 +68,13 @@ static void t_weeks(void)
     CHECK(zc_nth(2026, 11, 0, 1) == zc_days(2026, 11, 1) && zc_nth(2026, 3, 0, 2) == zc_days(2026, 3, 8), "US changes 2026");
     CHECK(zc_nth(2026, 2, 1, 5) == zc_days(2026, 2, 23), "POSIX week 5 = the last Monday of February 2026");
 }
+static int name_ok(void *last, const char *n)
+{
+    struct zc_rule r;
+    CHECK(zc_zone(&r, n) == 0, "the list's %s", n);
+    strcpy(last, n);
+    return 0;
+}
 static void t_zones(void)
 {
     struct zc_rule z;
@@ -105,12 +112,9 @@ static void t_zones(void)
     CHECK(zc_zone(&z, "EST5EDT") == 0 && zc_isdst(&z, ut(2026, 7, 1, 0, 0, 0)), "a rule without dates: the US's");
     CHECK(zc_zone(&z, "UTC0DST,J60/0,J300") == 0 && zc_isdst(&z, ut(2024, 3, 1, 1, 0, 0)) &&
           !zc_isdst(&z, ut(2024, 2, 29, 23, 0, 0)), "Jn skips 29 February");
-    for (int i = 0; i < zc_nzones; i++) {
-        struct zc_rule r;
-        CHECK(zc_zone(&r, zc_zone_name(i)) == 0, "the list's %s", zc_zone_name(i));
-    }
-    CHECK(zc_zone_name(zc_nzones - 1) && !strcmp(zc_zone_name(zc_nzones - 1), "Pacific/Auckland") &&
-          !zc_zone_name(zc_nzones), "the offered names end with Auckland");
+    char last[48] = "";
+    int nz = zc_zone_names(name_ok, last);
+    CHECK(nz == 65 && !strcmp(last, "Pacific/Auckland"), "65 names offered, the last Auckland (%d, %s)", nz, last);
     CHECK(zc_zone_rule("/mozilla.org/20050126_1/Europe/Stockholm") != 0, "a Mozilla-style TZID");
 }
 static void t_texts(void)

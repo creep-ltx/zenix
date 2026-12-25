@@ -545,15 +545,3 @@ unsigned zdefl_adler(unsigned adler, const void *p, unsigned n)
     }
     return b << 16 | a;
 }
-static u32 crct[256];
-unsigned zdefl_crc(unsigned crc, const void *p, unsigned n)
-{
-    const u8 *s = p;
-    if (!crct[1])
-        for (u32 k = 0; k < 256; k++) { u32 v = k; for (int j = 0; j < 8; j++) v = v & 1 ? 0xEDB88320u ^ (v >> 1) : v >> 1; crct[k] = v; }
-    u32 c = ~crc;
-#define CB c = crct[(u8)c ^ *s++] ^ (c >> 8);
-    for (; n >= 8; n -= 8) { CB CB CB CB CB CB CB CB }
-    while (n--) CB
-    return ~c;
-}

@@ -46,6 +46,7 @@ gadget iconify right 62
 gadget-y 3
 gadget-gap 2
 title-band 6 18
+menu-text accent
 
 # the look this theme is drawn for (a user's own lines win)
 scroll-arrows yes

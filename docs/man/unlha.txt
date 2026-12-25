@@ -54,7 +54,8 @@ NOTES
     Valid UTF-8 names stay; anything else is read as Latin-1, the Amiga's,
     and becomes UTF-8. Control characters become "_".
 
-    Dates are kept, read as UTC; a folder's date is not. Modes: LhA's Unix
+    Dates are kept, a folder's is not: local time as AmigaOS writes them,
+    a Unix date inside turned into it (date(1)). Modes: LhA's Unix
     mode if it has one, without set-user-id; else from the protection bits:
     r gives r--r--r--, w -w-------, e --x--x--x (nothing at all: rw-------).
     h, s, p, a and filenotes have no place on Zenix: listed, not stored.

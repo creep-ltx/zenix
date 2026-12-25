@@ -316,12 +316,13 @@ static char kept[2][PMAX];
 static int live;                            /* a live transaction (zup -f / -r): prevdir live/, no undo log */
 static char livename[25];                   /* its package */
 
+static int opmax = MAXOPS;                  /* (a rollback reads a version's joined undo logs: 4 * MAXOPS there) */
 static struct op *op_new(void)
 {
-    if (nops == MAXOPS) return 0;
+    if (nops == opmax) return 0;
     if (nops == opcap) {
         int nc = opcap ? opcap * 2 : 32;
-        if (nc > MAXOPS) nc = MAXOPS;
+        if (nc > opmax) nc = opmax;
         struct op *n = realloc(ops, (u32)nc * sizeof *n);
         if (!n) return 0;
         ops = n; opcap = nc;
@@ -451,7 +452,7 @@ static int plan_pkg(struct zf_pkg *k)
             char cur[PMAX];
             if (!link_old(e->path, cur)) return -EINVAL;
             if (!(o = add_op('u', e->path))) return -ENOMEM;
-            o->old = strdup(cur);
+            if (!(o->old = strdup(cur))) return -ENOMEM;
             have = 0; swapped = 1;
         }
         if (e->kind == 'l') {
@@ -503,7 +504,7 @@ static int plan_pkg(struct zf_pkg *k)
             if (!link_old(e->path, cur)) return -EINVAL;
             struct op *o = add_op('u', e->path);
             if (!o) return -ENOMEM;
-            o->old = strdup(cur);                       /* what is there now, which a rollback puts back */
+            if (!(o->old = strdup(cur))) return -ENOMEM;                       /* what is there now, which a rollback puts back */
         }
         /* c (the owner's settings) and d stay */
     }
@@ -585,7 +586,7 @@ static int plan_remove(struct zf_pkg *k, int nosave)
             if (!link_old(e->path, cur)) return -EINVAL;
             struct op *o = add_op('u', e->path);
             if (!o) return -ENOMEM;
-            o->old = strdup(cur);
+            if (!(o->old = strdup(cur))) return -ENOMEM;
             continue;
         }
         if ((st.mode & S_IFMT) != S_IFREG) continue;
@@ -666,7 +667,7 @@ static int parse_ops(char *t)
             w[nw++] = q;
             while (*q && *q != ' ') q++;
         }
-        if (nw != 9 || nops == MAXOPS || strlen(w[1]) >= 12 || !zf_path_ok(w[8])) return -EINVAL;
+        if (nw != 9 || nops == opmax || strlen(w[1]) >= 12 || !zf_path_ok(w[8])) return -EINVAL;
         struct op *o = op_new();
         if (!o) return -ENOMEM;
         int bad = 0;
@@ -744,51 +745,60 @@ static int finish_op(struct op *o)
     return 0;
 }
 /* backward: put one operation's old state back (idempotent: a power cut in the middle repeats it) */
-static void undo_op(struct op *o)
+static int undo_op(struct op *o)
 {
     char nw[PMAX], pv[PMAX];
-    if (zupnew(nw, o->path)) return;
+    if (zupnew(nw, o->path)) return 0;
     struct ustat sp, sf;
     switch (o->op) {
     case 'R': case 'D':
-        if (prev_of(pv, o) || sys_lstat(pv, &sp) < 0) { sys_unlink(nw); return; }     /* never linked: never touched */
-        if (sys_lstat(o->path, &sf) == 0 && sf.ino == sp.ino) { sys_unlink(nw); return; }   /* the same inode: nothing */
+        if (prev_of(pv, o) || sys_lstat(pv, &sp) < 0) { sys_unlink(nw); return 0; }     /* never linked: never touched */
+        if (sys_lstat(o->path, &sf) == 0 && sf.ino == sp.ino) { sys_unlink(nw); return 0; }   /* the same inode: nothing */
         sys_unlink(nw);
-        if (sys_link(pv, nw) == 0) sys_rename(nw, o->path);
-        return;
+        return sys_link(pv, nw) < 0 || sys_rename(nw, o->path) < 0 ? -EIO : 0;
     case 'S': {
         char sv[PMAX];
-        if (prev_of(pv, o) || pjoin(sv, o->path, ".save") || sys_lstat(pv, &sp) < 0) { sys_unlink(nw); return; }
+        if (prev_of(pv, o) || pjoin(sv, o->path, ".save") || sys_lstat(pv, &sp) < 0) { sys_unlink(nw); return 0; }
         if (sys_lstat(o->path, &sf) < 0 || sf.ino != sp.ino) {
             sys_unlink(nw);
-            if (sys_link(pv, nw) == 0) sys_rename(nw, o->path);
+            if (sys_link(pv, nw) < 0 || sys_rename(nw, o->path) < 0) return -EIO;
         }
         if (sys_lstat(o->path, &sf) == 0 && sf.ino == sp.ino && sys_lstat(sv, &sf) == 0 && sf.ino == sp.ino) sys_unlink(sv);
-        return;
+        return 0;
     }
     case 'A':
         sys_unlink(nw);
         sys_unlink(o->path);
-        return;
+        return 0;
     case 'M':
         sys_rmdir(o->path);                             /* only if empty: what the package put there went first */
-        return;
+        return 0;
     case 'X':                                           /* (owner and mode again: a cut may fall between) */
         if (sys_lstat(o->path, &sf) < 0) sys_mkdir(o->path);
         if (sys_lstat(o->path, &sf) == 0 && (sf.mode & S_IFMT) == S_IFDIR) { sys_chown(o->path, o->uid, o->gid); sys_chmod(o->path, o->mode); }
-        return;
+        return 0;
     case 'l':
         sys_unlink(nw);
         if (link_is(o->path, o->target)) sys_unlink(o->path);
-        return;
+        return 0;
     case 'L': case 'u':
         sys_unlink(nw);
-        if (!o->old || link_is(o->path, o->old)) return;
-        if (sys_symlink(o->old, nw) == 0) sys_rename(nw, o->path);
-        return;
+        if (!o->old || link_is(o->path, o->old)) return 0;
+        return sys_symlink(o->old, nw) < 0 || sys_rename(nw, o->path) < 0 ? -EIO : 0;
     }
+    return 0;
 }
-static void undo_all(void) { for (int i = nops; i-- > 0; ) undo_op(&ops[i]); }
+/* every operation undone, the last first -> how many could not be (said once each) */
+static int undo_all(void)
+{
+    int bad = 0;
+    for (int i = nops; i-- > 0; )
+        if (undo_op(&ops[i]) < 0) { say("%s: the file from before could not be put back", ops[i].path); bad++; }
+    return bad;
+}
+/* an undo that left something undone: the journal (with its rollback mark) and the previous files stay, so the next
+ * start does the undo again; nothing is called rolled back */
+static const char UNDO_LEFT[] = "the rollback is not complete: the journal and the files from before are kept; restart to finish it";
 
 /* the new content of each R/A operation of package k into PATH.zup-new: its files from the tar.gz, streamed (from the
  * bundle in memory, or from the file zup -f reads: tgzfd at tgzoff, read a piece at a time) */
@@ -1093,7 +1103,7 @@ static int run_transaction(struct zf_pkg **list, int n)
     return 0;
 back:
     journal_append("rollback\n");
-    undo_all();
+    if (undo_all()) { say("%s", UNDO_LEFT); return -EIO; }
     undo_cleanup(wasclean);
     return r ? r : -EIO;
 }
@@ -1102,11 +1112,17 @@ back:
 static int recover(void)
 {
     u32 len;
+    struct ustat jst;
+    if (sys_lstat(JOURNAL, &jst) == -ENOENT) return 0;
     char *t = zslurp(JOURNAL, 1u << 20, &len);
-    if (!t) return 0;
+    /* a journal that is there and cannot be read (no memory, a read error) is not "no journal": nothing is done and
+     * it stays (audit 2026-12-24 userland-26: the update was then installed over the half-done one) */
+    if (!t) { say("the journal of an unfinished install cannot be read (%d): nothing done, it is kept", zerrno); return -EIO; }
     say("a journal from an install that did not end: finishing it or rolling it back");
     u32 v = 0, tn = 0; int undo = 0;
-    int ended = len >= 4 && !strcmp(t + len - 4, "end\n");
+    /* (the end mark anywhere, not as the last bytes: a commit or rollback mark written in part after it must not
+     * make the journal "cut while written", userland-30) */
+    int ended = (len >= 4 && !strcmp(t + len - 4, "end\n")) || strstr(t, "\nend\n") != 0;
     int committed = strstr(t, "\ncommit\n") != 0, rolling = strstr(t, "\nrollback\n") != 0;
     if (!ended && !committed && !rolling) {             /* cut while the journal was written: nothing had changed */
         say("the journal was cut short: nothing had been changed");
@@ -1131,7 +1147,13 @@ static int recover(void)
     if (l) { char *sp; v = (u32)strtoul(l + 8, &sp, 10); tn = (u32)strtoul(sp, &sp, 10); }
     else if (u) { v = (u32)strtoul(u + 6, 0, 10); undo = 1; }
     if (badlive || (live && tn != 1)) v = 0;
-    if (!v || parse_ops(t) < 0) {
+    if (undo) opmax = 4 * MAXOPS;                       /* (a version's joined undo logs) */
+    int pr = v ? parse_ops(t) : -EINVAL;
+    if (pr == -ENOMEM) {                                /* not damaged: no memory to hold it now. It stays (userland-26) */
+        say("no memory for the journal of an unfinished install: nothing done, it is kept");
+        free(t); live = 0; return -ENOMEM;
+    }
+    if (pr < 0) {
         int wl = !strncmp(t, "zupj 1\nlive 1 ", 14);
         if (wl) {                                       /* its previous files stay where the next live run won't empty them */
             rm_tree(CACHE "/live.damaged");
@@ -1143,7 +1165,7 @@ static int recover(void)
     target_v = v; tnum = tn;
     set_prevdir(v);
     if (undo) {                                         /* a rollback to the previous version, cut: go on with it */
-        undo_all();
+        if (undo_all()) { say("%s", UNDO_LEFT); free(t); return -EIO; }
         rm_tree(prevdir);
         sys_unlink(JOURNAL);
         sys_sync();
@@ -1182,7 +1204,7 @@ static int recover(void)
         }
     }
     if (!rolling) journal_append("rollback\n");
-    undo_all();
+    if (undo_all()) { say("%s", UNDO_LEFT); free(t); live = 0; return -EIO; }
     undo_cleanup(0);
     if (live) say("rolled the unfinished change of package %s back (zpkg can do it again)", livename);
     else {
@@ -1221,8 +1243,11 @@ static int rollback(u32 v)
         snprintf(t, sizeof t, "/log.%u", tn);
         u32 ll;
         if (pjoin(p, prevdir, t)) break;
+        struct ustat lst;
+        if (sys_lstat(p, &lst) == -ENOENT) continue;
         char *lg = zslurp(p, 1u << 20, &ll);
-        if (!lg) continue;
+        /* a log that is there and cannot be read: no part of a rollback (audit 2026-12-24 userland-27) */
+        if (!lg) { free(j); if (wasclean) fs_mark(0); say("%s cannot be read (%d): nothing changed", p, zerrno); return -EIO; }
         if (len + ll + 16 > cap) { cap = (len + ll) * 2 + 16; char *nj = realloc(j, cap); if (!nj) { free(lg); free(j); return -ENOMEM; } j = nj; }
         memcpy(j + len, lg, ll); len += ll;
         if (ll && j[len - 1] != '\n') j[len++] = '\n';
@@ -1233,8 +1258,15 @@ static int rollback(u32 v)
     sys_sync();
     if (r < 0) { free(j); say("cannot write the journal (%d): nothing changed", r); return r; }
     j[len] = 0;
-    parse_ops(j);
-    undo_all();                                         /* the last transaction's last change first */
+    opmax = 4 * MAXOPS;
+    if ((r = parse_ops(j)) < 0) {                       /* (its result was ignored: a part was undone and called all) */
+        sys_unlink(JOURNAL); sys_sync();
+        if (wasclean) fs_mark(0);
+        free(j);
+        say("the undo logs of %u cannot be used (%d): nothing changed, the version before it is kept", v, r);
+        return r;
+    }
+    if (undo_all()) { say("%s", UNDO_LEFT); free(j); return -EIO; }      /* the last transaction's last change first */
     rm_tree(prevdir);
     sys_unlink(JOURNAL);
     sys_sync();
@@ -1802,7 +1834,13 @@ int main(int argc, char **argv)
         if (lr == -EBUSY) return 1;
         if (lr) say("going on without the lock (nothing else runs at boot)");
     }
-    recover();
+    if (recover() < 0 && sys_lstat(JOURNAL, &st) == 0) {    /* an unfinished install that could not be dealt with now:
+                                                         * nothing is installed over it (userland-26) */
+        snprintf(result, sizeof result, "zup: an unfinished update could not be finished or rolled back; it is tried again at the next start");
+        save_result();
+        lock_drop();
+        return 1;
+    }
     db_reset();                                         /* what recover() put back is read again (review 2026-10-28) */
     base = base_version(); pv = newest_prev();
     if (pv > u.kvnum && ((u.flags & UPD_F_ROLLBACK) || base > u.kvnum)) {

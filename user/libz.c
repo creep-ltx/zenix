@@ -659,6 +659,26 @@ int zu8cols(const char *s, u32 n)
     return c;
 }
 
+/* a file name as a terminal may be shown it (audit 2026-12-24 userland-17: a name from an archive, a FAT stick or an
+ * NFS share with escape sequences in it cleared the screen or hid the lines after it): every control character (below
+ * 0x20, 0x7F, U+0080..U+009F written as UTF-8 or as a lone byte: the Amiga's CSI 0x9B is one) becomes '?', as GNU ls
+ * shows it; everything else as it is. Into out (cap >= 1), cut at cap; its length */
+u32 zname_tty(const char *s, char *out, u32 cap)
+{
+    u32 n = strlen(s), o = 0;
+    for (u32 i = 0; i < n;) {
+        int w, k = zu8next(s + i, n - i, &w);
+        unsigned char c = (unsigned char)s[i];
+        if (o + (u32)k >= cap) break;
+        if ((k == 1 && (c < 0x20 || c == 0x7F || (c >= 0x80 && c < 0xA0))) || (k == 2 && c == 0xC2 && (unsigned char)s[i + 1] < 0xA0))
+            out[o++] = '?';
+        else { memcpy(out + o, s + i, (u32)k); o += (u32)k; }
+        i += (u32)k;
+    }
+    out[o] = 0;
+    return o;
+}
+
 u32 zu8fit(const char *s, u32 n, int cols)
 {
     u32 i = 0;

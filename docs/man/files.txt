@@ -114,7 +114,7 @@ NOTES
     a picture viewer, tabs, bookmarks, filters, archives as folders, a
     trashcan, copying in the background, the settings kept between
     runs. Other keys and clicks are not taken while a copy runs. Dates
-    are the kernel's clock (UTC), as ls.
+    are local time, as ls(1)'s.
 
 SEE ALSO
     ahiru(1), zdesk(1), term(1), cp(1), mv(1), rm(1)

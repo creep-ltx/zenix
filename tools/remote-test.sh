@@ -224,7 +224,7 @@ EOS
 
 zimage() {  # the test image with Zenith (as its package installs it) and ztgallery, grown to 64 MB
     image
-    make -s -j8 BUILD=$BD $BD/displayd-zenith.zx $BD/ztgallery.zx $BD/zenith.zx $BD/zenith-term.zx >/dev/null 2>&1 ||
+    tools/seed-make.sh -s BUILD=$BD $BD/displayd-zenith.zx $BD/ztgallery.zx $BD/zenith.zx $BD/zenith-term.zx >/dev/null 2>&1 ||
         { echo "FAIL build (Zenith)"; pass=0; return 1; }
     tools/zenith-install.sh $BD/zenix.hdf $BD || { echo "FAIL zenith-install"; pass=0; return 1; }
     e2fsck -fy $BD/zenix.hdf >/dev/null 2>&1; resize2fs $BD/zenix.hdf 64M >/dev/null 2>&1

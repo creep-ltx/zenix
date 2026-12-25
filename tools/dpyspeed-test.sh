@@ -19,10 +19,10 @@ B=$OUT/build
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 [ $# = 0 ] && set -- 32 16 card planar
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/zenproof.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/zenproof.zx" \
     >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 if [ -n "$DPY_PROF" ]; then
-    make -s -j8 BUILD="$B.p" UDIAG=-DZT_PROFILE "$B.p/displayd-zenith.zx" >"$OUT/buildp.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$B.p" UDIAG=-DZT_PROFILE "$B.p/displayd-zenith.zx" >"$OUT/buildp.log" 2>&1 ||
         { echo "FAIL the profile build"; exit 1; }
     cp "$B.p/displayd-zenith.zx" "$B/displayd-zenith.zx"
 fi

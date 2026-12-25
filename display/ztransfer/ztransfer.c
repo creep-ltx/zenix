@@ -199,7 +199,7 @@ static const char *cell(struct zt_w *w, int row, int col)
     if (col == 1) return size_text(e, b[k]);
     if (!e->mtime) return "";
     struct zdt d;
-    zdate(e->mtime, &d);
+    zldate(e->mtime, &d);
     snprintf(b[k], sizeof b[k], "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
     return b[k];
 }
@@ -999,7 +999,7 @@ int main(int argc, char **argv)
         win->focus = fserver;
     vsay("window shown (%d x %d, its parts %d wide); tables at %d %d %d %d and %d %d %d %d", win->w, win->h, win->root->mw, ltbl->x, ltbl->y, ltbl->w,
          ltbl->h, rtbl->x, rtbl->y, rtbl->w, rtbl->h);
-    for (int lastw = win->w; zt_step(25) > 0;)
+    for (int lastw = win->w; zt_step(-1) > 0;)      /* (a transfer runs in its own loop: here, asleep until an event) */
         if (win->w != lastw && !busy) {   /* resized: the paths fitted again, the halves kept equal */
             lastw = win->w;
             set_paths();

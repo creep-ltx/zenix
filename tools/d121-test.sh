@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.." || exit 1
 grep() { /usr/bin/grep "$@"; }
 OUT=${ZENIX_OUT:-/tmp/zenix-d121}; mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 BD=$OUT/build
-make -s -j8 BUILD=$BD UDIAG=-DDIAG_SYNC_HOUR=10 all >"$OUT/build.log" 2>&1 || { echo "FAIL the build"; tail -5 "$OUT/build.log"; exit 1; }
+tools/seed-make.sh -s BUILD=$BD UDIAG=-DDIAG_SYNC_HOUR=10 all >"$OUT/build.log" 2>&1 || { echo "FAIL the build"; tail -5 "$OUT/build.log"; exit 1; }
 command -v debugfs >/dev/null || { echo "FAIL debugfs is not installed"; exit 1; }
 unshare --map-root-user --map-auto -nm true 2>/dev/null || { echo "FAIL unshare --map-root-user --map-auto fails (newuidmap, /etc/subuid)"; exit 1; }
 T=$OUT/ns; rm -rf "$T"; mkdir -p "$T"

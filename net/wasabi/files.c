@@ -202,14 +202,25 @@ void body_end(struct conn *c)
     uint32_t m = (uint32_t)c->xmagic[0] << 24 | (uint32_t)c->xmagic[1] << 16 | (uint32_t)c->xmagic[2] << 8 | c->xmagic[3];
     int zexe = c->xgot >= 4 && (m == ZEXE_MAGIC || m == ZEX2_MAGIC);
     uint32_t old = !wsb_os_stat(c->xpath, &st) && (st.mode & S_IFMT) == S_IFREG ? st.mode & 07777 : 0;
-    int e = wsb_os_rename(c->xtmp, c->xpath);
+    /* The mode is set on the temporary file, looked at first, and then the name goes into place: never a chmod of the
+     * final name. (It was chmod after the rename: someone who owns the folder could swap the temporary name for a
+     * link during the transfer, and root's chmod then made the link's target readable for all, /etc/wasabid.conf
+     * with the key for one: round 2 of the audit of 2026-12-24, userland-40. There is no chmod by descriptor: the
+     * moment between the look and the chmod remains.) */
+    struct wsb_stat ts;
+    int e = wsb_os_lstat(c->xtmp, &ts);
+    if (!e && (ts.mode & S_IFMT) != S_IFREG)
+        e = -EPERM;
+    if (!e)
+        wsb_os_chmod(c->xtmp, wsb_prot_to_mode(c->xprot, old, zexe));
+    if (!e)
+        e = wsb_os_rename(c->xtmp, c->xpath);
     if (e) {
         wsb_os_unlink(c->xtmp);
-        qerr(c, e, 1, "rename into place failed");
+        qerr(c, e, 1, e == -EPERM ? "the temporary file was replaced while it was written: nothing put in place" : "rename into place failed");
         conn_jobdone(c);
         return;
     }
-    wsb_os_chmod(c->xpath, wsb_prot_to_mode(c->xprot, old, zexe));
     qok(c);
     conn_jobdone(c);
 }
@@ -223,6 +234,12 @@ void cmd_get(struct conn *c, const uint8_t *p, uint32_t len)
     if (get_path(c, p, len, &off, path, 0))
         return;
     if (on_nfs(path)) { qerr(c, 0, 0, nfs_words); return; }
+    /* what it is, before it is opened: opening a device has effects of its own (the serial port's is taken), and only
+     * the name /dev/ttyS0 was guarded (userland-41); the look after the open stays */
+    if (!wsb_os_stat(path, &st) && (st.mode & S_IFMT) != S_IFREG) {
+        qerr(c, (st.mode & S_IFMT) == S_IFDIR ? -EISDIR : 0, 0, "not a regular file");
+        return;
+    }
     if (xfer_take(c))
         return;
     int fd = wsb_os_open(path, WSB_O_READ, 0);
@@ -296,6 +313,8 @@ void cmd_ls(struct conn *c, const uint8_t *p, uint32_t len)
         b[n + l - 1] = 0;
         n += l;
     }
+    if (b && r < 0 && !c->bend)                 /* (a read error is not the directory's end: the client is told, userland-44) */
+        c->bend = "the directory could not be read to its end";
     wsb_os_close(fd);
     fd_give(1);
     if (!b) {

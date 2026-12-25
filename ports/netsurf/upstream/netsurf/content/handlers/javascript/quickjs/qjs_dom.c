@@ -191,10 +191,29 @@ void qjs_dump_error(JSContext *ctx)
 
 void qjs_run_jobs(JSContext *ctx)
 {
+	/* (Zenix patch 0047) the time limit and Esc hold for the promises'
+	 * jobs too, all of a turn's together: a chain that never ends froze
+	 * the browser.  Out of time, the jobs left are forgotten. */
+	struct jsthread *t = JS_GetContextOpaque(ctx);
+	JSRuntime *rt = JS_GetRuntime(ctx);
 	JSContext *jctx;
+	bool own = t != NULL && t->heap->deadline_ms == 0;
+	unsigned n = 0;
+	int r;
 
-	while (JS_ExecutePendingJob(JS_GetRuntime(ctx), &jctx) > 0)
-		;
+	if (own)
+		qjs_deadline_start(t);
+	while ((r = JS_ExecutePendingJob(rt, &jctx)) != 0) {
+		if (r < 0)
+			qjs_dump_error(jctx);
+		if ((r < 0 || (++n & 255) == 0) && t != NULL &&
+		    qjs_out_of_time(t)) {
+			JS_DropPendingJobs(rt);
+			break;
+		}
+	}
+	if (own)
+		qjs_deadline_stop(t);
 }
 
 /* call a helper function defined by the setup script */

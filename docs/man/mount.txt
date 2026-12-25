@@ -51,7 +51,12 @@ DESCRIPTION
     checked first by mount -a: "mount: DEV was not unmounted cleanly:
     fsck.ext2 -y DEV", then fsck.ext2's lines; one fsck.ext2 cannot
     repair is mounted as it is and stays marked. A plain mount only warns
-    (umount it, then run fsck.ext2 -y). DESIGN D17.
+    (umount it, then run fsck.ext2 -y). DESIGN D17. A volume on which
+    damage is met while it is used ("ext2: damaged: ..." in dmesg(1): a
+    block number or name that points into the volume's own tables, a
+    broken directory) is read-only from that moment: every change
+    answers "read-only file system" until it has been unmounted and
+    checked with fsck.ext2 -y (the root: at the next start, by itself).
     ZenixFS: changes are kept in memory and committed atomically three
     seconds after the first change, at sync(1) and at umount, so a power
     cut leaves the volume as it was at the last commit (docs/zenixfs.md).
@@ -182,7 +187,7 @@ DESCRIPTION
     NUL, COM1-COM9, LPT1-LPT9). New files are written in one piece
     (contiguous, as Windows writes them) while the free space allows.
 
-    NFS (DESIGN D23): mount -t nfs nas:/volume1/zenix /nas puts a
+    NFS (DESIGN D23): mount -t nfs nas:/export/zenix /nas puts a
     directory that a NAS or a Linux PC exports on dir (NFSv3 over TCP;
     -t nfs may be left out when the source has the form host:/export).
     The host is a name (/etc/hosts, then DNS) or an address, looked up
@@ -209,7 +214,9 @@ DESCRIPTION
                  seconds (0: asked every time; default 3-60).
       rw, defaults, async: accepted, the defaults.
     While the NAS does not answer, mount's list, df and sync never wait
-    (the last known sizes; sync tells of unsaved data in dmesg).
+    (the last known sizes; sync tells of unsaved data in dmesg), and
+    neither does umount, however many programs wait on the NAS: umount
+    ends their requests with an I/O error.
     An NFS mount may not be on /, /bin, /sbin, /etc or anything below
     them: the network's own programs and files live there. In
     /etc/fstab the type is nfs (options: those of -o); mount -a mounts
@@ -236,7 +243,7 @@ EXAMPLES
     mount -o uid=100,fmode=755 usb0p1 /stick
     mount ide0p3 /amiga
     mount -t ffs -o rw df0 /floppy
-    mount -t nfs nas:/volume1/zenix /nas
+    mount -t nfs nas:/export/zenix /nas
     mount -t nfs -o soft,timeo=10 192.0.2.20:/export /mnt
 
 EXIT STATUS
@@ -274,7 +281,8 @@ NOTES
     512-byte sectors
     only (others are refused by name); files below
     4 GB, the format's own limit; a write past the end writes zeros; times
-    are stored as UTC with 2-second steps; access dates are never written;
+    are local time (the zone of /etc/clock, hwclock(8)) in 2-second steps;
+    access dates are never written;
     no fsck.fat on Zenix. A long name over 63 bytes of UTF-8 is listed by
     its 8.3 name. Case is folded for Latin, Greek and Cyrillic only.
     The first df of a volume with no free count counts
@@ -283,7 +291,8 @@ NOTES
     drive reads the Amiga's 880 KB tracks only (an image formatted FAT12
     can). A FAT mount needs /sbin/fatd on the root (the disktools package).
     OFS and FFS: files under 2 GB, the format's own limit; comments are
-    kept and never shown; times are stored as UTC; a -o rw mount checks
+    kept and never shown; dates are AmigaOS's local time (the
+    zone of /etc/clock, hwclock(8)); a -o rw mount checks
     the whole volume first, so it takes longer the more files there are;
     a rename across hash chains needs one free block (a full disk answers
     "no space"); a write past the end writes zeros; a file open while ffsd
@@ -293,11 +302,11 @@ NOTES
     leave both entries. An FFS mount needs /sbin/ffsd on the root (the
     disktools package).
     PFS3: read-only; files under 4 GB (a larger one is listed, and opening
-    it answers "file too large"); comments and .deldir are not shown; times
-    are stored as UTC; a file open while pfs3d was restarted answers "stale
-    file handle" until it is closed. A name over 63 bytes of UTF-8 is listed
-    as its start, ~ and a number, which opens it. A PFS3 mount needs
-    /sbin/pfs3d on the root (the disktools package).
+    it answers "file too large"); comments and .deldir are not shown; dates
+    are AmigaOS's local time, as FFS's; a file open while pfs3d was
+    restarted answers "stale file handle" until it is closed. A name over 63
+    bytes of UTF-8 is listed as its start, ~ and a number, which opens it. A
+    PFS3 mount needs /sbin/pfs3d on the root (the disktools package).
     ISO 9660: read-only; volumes up to 4 GB; the first session of a
     multi-session disc; files in several extents or interleaved are listed
     but answer "not supported"; Rock Ridge's owners and times are not read

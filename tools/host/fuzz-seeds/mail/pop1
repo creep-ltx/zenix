@@ -1,0 +1,28 @@
++OK ready
++OK
++OK logged in
++OK 2 300
++OK
+1 100
+2 200
+.
++OK
+1 uid1
+2 uid2
+.
++OK top
+From: a@b
+Subject: s
+
+.
++OK top
+From: c@d
+
+.
++OK here
+Subject: x
+
+..body
+.
++OK
++OK

@@ -1,10 +1,12 @@
 CONMIRROR(8)			Zenix manual
 
 NAME
-    conmirror - switch the serial copy of the console off or on
+    conmirror - switch the serial copy of the console, or typing from
+    the serial port, off or on
 
 SYNOPSIS
     conmirror off|on
+    conmirror input off|on
 
 DESCRIPTION
     Everything drawn on the console on the screen is also sent to the
@@ -21,14 +23,24 @@ DESCRIPTION
     sent). The kernel's own log (boot messages, panics) still goes to the
     port either way. Only root may switch it.
 
+    conmirror input off switches the other direction: what the port
+    receives is no longer typed on the console shown (it is a second
+    keyboard with no login of its own), and its test keys do nothing;
+    what is typed ahead on the consoles at that moment is dropped. The
+    copy and the log still go out, and programs that open /dev/ttyS0
+    (cu, SLIP, rz) receive as before. conmirror input on switches it on
+    again. Both last until the next start: the line "serial-input off"
+    in /etc/console (init(8)) makes it off at every start.
+
 EXIT STATUS
     0 done, 1 refused (not root), 2 a wrong argument.
 
 NOTES
     Not done: asking whether the copy is on, a per-console setting (the
-    copy always follows the console on the screen). The setting is lost at
-    a restart: the copy starts on. The test rig depends on the copy: a
-    script that switches it off sees nothing more on the serial port.
+    copy always follows the console on the screen). The copy's setting is
+    lost at a restart: it starts on. The test rig depends on the copy: a
+    script that switches it off sees nothing more on the serial port,
+    and one that switches the input off types nothing more there.
 
 SEE ALSO
-    cu(1), dmesg(1), docs/architecture.md (Serial)
+    cu(1), dmesg(1), init(8), docs/architecture.md (Serial)

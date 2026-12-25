@@ -98,6 +98,8 @@ static void unit_list(void)
        ftp_parse_mlsd(&l, "type=file; a/b") == 1, "MLSD: entries; an empty or unsafe name left out");
     ck(l.n == 2 && l.e[0].size == 42 && l.e[0].mode == 0640 && l.e[0].mtime == fx_days(2026, 12, 16) * 86400u + 36062 &&
        !strcmp(fx_name(&l, 0), "a file.txt") && l.e[1].kind == FXK_DIR, "MLSD: facts in any case");
+    ck(ftp_parse_mlsd(&l, "type=file;UNIX.mode=77777777777777777777777777770644; m") == 0 && (l.e[2].mode & 0777) == 0644,
+       "MLSD: a mode of 32 digits: its last bits, no overflow (audit 2026-12-24 userland-06)");
     fx_free(&l);
 }
 

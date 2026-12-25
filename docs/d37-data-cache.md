@@ -185,7 +185,9 @@ the first 16 MB on a full 68030 (whether the TTs act with translation off is to 
 **Emulator figures** (FS-UAE 3.2.35, A1200 with a 68060 and 64 MB at 0x08000000, the matrix's setup, 2026-11-04; not
 hardware speeds: FS-UAE has no data cache, so the change it shows comes from the rest of the set-up, likely the
 superscalar bit and the branch cache): `time ls -laR / > /dev/null` 1.885 / 1.887 / 1.885 s before, 1.250 / 1.237 /
-1.234 s after; `cp` of a 246 KB program 4.15 -> 2.71 s (`cmp` the same both times); `sha256sum` of three programs
+1.234 s after; `cp` of a 246 KB program 4.15 -> 2.71 s (`cmp` the same both times; the audit of 2026-12-24 measured cp at 7.1 s
+for 100 KB on a root disk 91% full, with cp's 1 KB buffer of then: these two figures are not comparable, and neither
+is a real machine's); `sha256sum` of three programs
 (528 KB) 4.98 -> 3.84 s; `seq 1 20000 > /dev/null` 1.29 -> 0.78 s.
 
 ## 9. The first run on the Apollo 1260

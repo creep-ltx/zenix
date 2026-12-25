@@ -36,8 +36,9 @@ static int keys(int argc, char **argv)
     int n = 0;
     for (int i = 2; i < argc && n < 256; i++)
         c[n++] = (u8)strtoul(argv[i], 0, 16);
-    for (int at = 0; at < n;) {         /* a call may stop early (a terminal write's bound): the rest again */
+    for (int at = 0, full = 0; at < n;) {         /* a call may stop early (a terminal write's bound): the rest again */
         int r = sys_coninput(0, CONI_RAW, c + at, (u32)(n - at));
+        if (!r && ++full < 100) { sys_sleep(2); continue; }     /* the desktop has not read its ring yet */
         if (r <= 0) {
             dprintf(2, "gcontest: keys: %d of %d taken (%s)\n", at, n, zwhy("refused"));
             return 1;

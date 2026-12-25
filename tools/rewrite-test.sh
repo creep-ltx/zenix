@@ -36,6 +36,9 @@ sync
 EOS
 printf 'if [ ! -e /tmp/rw-ran ]; then\n  touch /tmp/rw-ran\n  sh /root/rw/rw.sh > /root/rw/out.txt 2>&1\n  sync\n  echo rewrite-""done\nfi\n' > "$OUT/profile"
 cp $BD/zenix.hdf "$OUT/rw.hdf"
+# the files need 2.7 MB, more than the test image has free: a bigger root
+e2fsck -fy "$OUT/rw.hdf" >/dev/null 2>&1; resize2fs "$OUT/rw.hdf" 32M >"$OUT/resize.log" 2>&1 ||
+    { echo "FAIL the image could not be grown"; exit 1; }
 {
     echo "mkdir /root/rw"
     for f in src1 src2 src3 src4 rw.sh; do echo "write $OUT/$f /root/rw/$f"; done

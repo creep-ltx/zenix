@@ -18,9 +18,14 @@ DESCRIPTION
     while the kernel waits for its server, while another filesystem is
     mounted below it, or while its server is being started.
 
+    When the server could not write out its last changes (a disk
+    error, a stick pulled out), the filesystem is unmounted all the
+    same and umount says "unmounted, but its last changes could not be
+    saved: check the volume" (the server's own line is in dmesg(1)).
+
 EXIT STATUS
-    0, 1 on an error (not a mount point, busy), 2 usage. The usage line
-    goes to the error stream.
+    0, 1 on an error (not a mount point, busy, the last changes not
+    saved), 2 usage. The usage line goes to the error stream.
 
 NOTES
     The root filesystem cannot be unmounted.
@@ -31,8 +36,8 @@ NOTES
     made through /tmp/l/mp with /tmp/l -> /tmp/real is unmounted by either
     name. Its last name is taken as it is: umount of a link to a mount
     point says "is not a mount point".
-    The messages: "is busy", "is not a mount point", or the reason the
-    kernel gave.
+    The messages: "is busy", "is not a mount point", "unmounted, but
+    its last changes could not be saved", or the reason the kernel gave.
 
 SEE ALSO
     mount(8)

@@ -19,9 +19,11 @@
  *   - read and write otherwise. dir_index (htree) directories are read as plain lists, and a directory Zenix changes
  *     loses its index flag, as e2fsck would; the filetype byte is written when that feature is on; extended
  *     attribute blocks are released with their file.
- * Everything read from the disk is checked before use (block numbers against the volume, inode numbers, directory
- * entry lengths): a damaged disk fails the request with -5 (EIO) and logs "ext2: damaged: ...", it never crashes
- * the server or makes it write outside the volume. */
+ * Everything read from the disk is checked before use (block numbers against the volume and against the volume's own
+ * tables - data_ok below: superblock and group table copies, bitmaps, inode tables -, inode numbers, directory entry
+ * lengths): a damaged disk fails the request with -5 (EIO) and logs "ext2: damaged: ...", it never crashes the server,
+ * makes it write outside the volume, or makes it write a file's data over the tables (audit 2026-12-24 FS-01). A
+ * server (ext2_guard) serves a volume it met damage on read-only from then on: fsck.ext2 repairs it. */
 
 #ifdef ZHOST                            /* host test build (little-endian PC): disk order is CPU order */
 static inline u32 le32(u32 v) { return v; }
@@ -54,9 +56,25 @@ static inline int memcmp_(const void *a, const void *b, u32 n)
 static struct { u32 blk, stamp; u8 *data; } buf[NBUF];   /* blk 0xFFFFFFFF: an empty slot (stamp 0) */
 static u8 *pool;                        /* the slots' blocks: one allocation, made at the first block read */
 static u32 nbuf;                        /* slots in the pool */
+u32 ext2_dev_sectors;                   /* the device's size in sectors, set by the caller before the mount; 0: not known */
 u32 ext2_cache_bytes;                   /* the cache's size, set by the server before the mount (the 2 MB diet, DESIGN
                                          * D18: by the machine's memory); 0: NBUF blocks */
 static u32 stamp;
+/* Audit 2026-12-24 FS-06: a server (ext2_lazy) keeps three kinds of block changed in the cache only, for a while:
+ *   D_BM   bitmap bits and a new inode's cleared bytes: written before anything that points at what they give out;
+ *   D_IND  a file's blocks of block numbers: written after the bitmaps and after the data they name, before the inode;
+ *   D_CNT  the free and directory counts of the superblock and the group table: written at the next quiet moment,
+ *          sync or umount (ext2_sync). Nothing reads them but df; fsck recounts them after a power cut.
+ * Everything else is written through as before, and the order on the disk is still: data, bitmap, block numbers,
+ * inode (allocating), inode, then bitmap (freeing) - a cut leaves leaks, never a block in two files or a file with
+ * blocks of another's bytes (D17, F5). Before this every data block cost six block writes: its bitmap, a zero-fill,
+ * the group's count, the superblock's count, its number in the indirect block, and the data. */
+#define D_BM 1
+#define D_IND 2
+#define D_CNT 3
+static u8 dirty[NBUF];
+static u8 npend;                        /* slots that are D_BM or D_IND */
+int ext2_lazy;                          /* set by a server; 0 (fsck, mkfs): every change is written at once */
 static int last_slot;
 static u8 hashslot[64];                 /* blk & 63 -> slot that probably holds it */
 
@@ -64,6 +82,7 @@ static u32 part_lba, bsize, ninodes_per_group, inode_size;
 static u32 first_data_block, blocks_per_group, ngroups, boot_time;
 static u32 sectors_per_block, total_blocks, ninodes;
 static u32 gd_blk;                      /* first block of the group descriptor table */
+static u32 gd_blocks, itb;              /* the table's blocks; an inode table's blocks */
 static u32 rev, f_compat, f_incompat, f_rocompat, first_ino, extra_isize;
 static int mounted;
 int ext2_readonly;                      /* mounted read-only: every write is refused (EROFS) */
@@ -82,10 +101,16 @@ int (*ext2_busy)(u32 ino);              /* set by the server: is this inode open
 
 /* a damaged disk: say what, at most 20 times (a badly damaged disk must not flood the screen) */
 u32 ext2_ndamage;                       /* damage met since the mount (fsd: the volume needs a check, D17) */
+int ext2_guard;                         /* set by a server: after damage the volume is read-only (FS-01). fsck leaves it 0 */
 static int damaged(const char *what, u32 v)
 {
     if (ext2_ndamage++ < 20)
         fs_log("ext2: damaged: %s %u\n", what, v);
+    if (ext2_guard && !ext2_readonly) {
+        ext2_readonly = 1;              /* as a power cut here: what is half done stays half done (leaks, D17) */
+        ext2_why = "read-only: damage was met (run fsck.ext2 on it)";
+        fs_log("ext2: this volume is damaged: nothing more is written to it. Check it with fsck.ext2\n");
+    }
     return EIO_;
 }
 
@@ -98,7 +123,9 @@ static void cache_drop(void)            /* forget every cached block (a new devi
     for (int i = 0; i < NBUF; i++) {
         buf[i].blk = 0xFFFFFFFF;
         buf[i].stamp = 0;
+        dirty[i] = 0;
     }
+    npend = 0;
     last_slot = 0;
 }
 
@@ -121,6 +148,34 @@ static int cache_setup(void)
     for (u32 i = 0; i < n; i++)
         buf[i].data = pool + i * bsize;
     return 0;
+}
+
+/* FS-06: the cached blocks not on the disk yet, written in the order above: every kind up to UPTO, but not the slot
+ * SKIP (its caller writes it next). A volume that went read-only meanwhile (damage) keeps what it has: as a power cut */
+static int bsync(int upto, int skip)
+{
+    int r = 0;
+    for (int kind = D_BM; kind <= upto; kind++)
+        for (int i = 0; i < (int)nbuf; i++) {
+            if (dirty[i] != kind || i == skip)
+                continue;
+            if (!ext2_readonly && fs_blk_write(part_lba + buf[i].blk * sectors_per_block, sectors_per_block, buf[i].data))
+                r = EIO_;
+            if (kind != D_CNT)
+                npend--;
+            dirty[i] = 0;
+        }
+    return r;
+}
+/* the end of a request (the server calls it): what points at blocks is on the disk; the counts may wait */
+int ext2_end(void)
+{
+    return npend ? bsync(D_IND, -1) : 0;
+}
+/* a quiet moment, sync, umount: the counts too */
+int ext2_sync(void)
+{
+    return bsync(D_CNT, -1);
 }
 
 /* returns the cache slot holding block blk (loading it, unless load is 0: the caller fills the whole block), or -1.
@@ -153,10 +208,16 @@ static int bget(u32 blk, int load)
             hashslot[blk & 63] = (u8)i;
             return last_slot = i;
         }
-        if (buf[i].stamp < oldest) {    /* the least recently used; an empty slot (0) first */
+        if (buf[i].stamp < oldest && !dirty[i]) {   /* the least recently used; an empty slot (0) first */
             oldest = buf[i].stamp;
             victim = i;
         }
+    }
+    if (dirty[victim]) {                /* (FS-06) every slot waits for the disk: all are written, in their order */
+        bsync(D_CNT, -1);
+        for (int i = 0; i < (int)nbuf; i++)
+            if (buf[i].stamp < buf[victim].stamp)
+                victim = i;
     }
     buf[victim].blk = 0xFFFFFFFF;
     buf[victim].stamp = 0;
@@ -188,21 +249,103 @@ static int bread_copy(u32 blk, u32 off, void *dst, u32 len)
     return 0;
 }
 
-/* write-through: the cache and the disk are updated together */
-static int bwrite_copy(u32 blk, u32 off, const void *src, u32 len)
+/* write-through: the cache and the disk are updated together. HOW: W_PTR (an inode, a directory block, anything that
+ * may point at a block or an inode just given out: the waiting bitmaps and block numbers go to the disk first, FS-06),
+ * W_DATA (a file's bytes: they point at nothing), W_NEW (a file's block that was just allocated: what the write does
+ * not cover is zeros, never the bytes of the file that had the block before) */
+#define W_PTR 0
+#define W_DATA 1
+#define W_NEW 2
+static int bwrite_how(u32 blk, u32 off, const void *src, u32 len, int how)
 {
     if (ext2_readonly)
         return EROFS_;
-    int i = bget(blk, off || len < bsize);      /* a whole block is not read first */
+    int i = bget(blk, how != W_NEW && (off || len < bsize));    /* a whole block is not read first */
+    if (i < 0)
+        return -EIO;
+    if (how == W_NEW && len < bsize)
+        memset(buf[i].data, 0, bsize);
+    memcpy(buf[i].data + off, src, len);
+    if (how == W_PTR && npend && bsync(D_IND, i))
+        return -EIO;
+    if (dirty[i]) {                     /* it goes to the disk whole, now */
+        if (dirty[i] != D_CNT)
+            npend--;
+        dirty[i] = 0;
+    }
+    return fs_blk_write(part_lba + blk * sectors_per_block, sectors_per_block,
+                     buf[i].data);
+}
+static int bwrite_copy(u32 blk, u32 off, const void *src, u32 len)
+{
+    return bwrite_how(blk, off, src, len, W_PTR);
+}
+/* FS-06: a change of KIND (above) made in the cache; the disk gets it later (a server), or now */
+static int bchange(u32 blk, u32 off, const void *src, u32 len, int kind)
+{
+    if (!ext2_lazy)
+        return bwrite_copy(blk, off, src, len);
+    if (ext2_readonly)
+        return EROFS_;
+    int i = bget(blk, 1);
     if (i < 0)
         return -EIO;
     memcpy(buf[i].data + off, src, len);
-    return fs_blk_write(part_lba + blk * sectors_per_block, sectors_per_block,
-                     buf[i].data);
+    if (!dirty[i]) {
+        dirty[i] = (u8)kind;
+        if (kind != D_CNT)
+            npend++;
+    }
+    return 0;
 }
 
 static u32 rd32(const u8 *p) { return le32(*(const u32 *)p); }
 static u32 rd16(const u8 *p) { return le16(*(const u16 *)p); }
+
+/* Audit 2026-12-24 FS-01: may a file (or the allocator) have block blk? Not outside the volume, and not one of the
+ * volume's own tables: the superblock and group table (and their copies in the groups that carry one), a group's two
+ * bitmaps, its inode table. A damaged bitmap or block pointer names such a block as easily as any other, and writing
+ * or freeing it destroys a part of the volume no file owns. The group's three numbers are kept from the last question
+ * (a file's blocks are mostly in one group), so the usual answer costs a few compares. */
+#define BADBLK 0xFFFFFFFFu              /* never a block number (bget refuses it): a pointer that failed data_ok */
+static u32 zg = BADBLK, z_bb, z_ib, z_it;
+static int has_super(u32 g)             /* does group g start with a copy of the superblock and the group table? */
+{
+    if (g < 2 || !(f_rocompat & RO_SPARSE_SUPER))
+        return 1;
+    for (u32 b = 3; b <= 7; b += 2) {
+        u32 p = b;
+        while (p < g)
+            p *= b;                     /* (g < 2^32 / 1024 groups: no overflow before p >= g) */
+        if (p == g)
+            return 1;
+    }
+    return 0;
+}
+static int data_ok(u32 blk)
+{
+    if (blk <= first_data_block || blk >= total_blocks)
+        return 0;
+    u32 g = (blk - first_data_block) / blocks_per_group, o = (blk - first_data_block) % blocks_per_group;
+    if (g != zg) {
+        u8 d[12];
+        u32 go = g * 32;
+        if (bread_copy(gd_blk + go / bsize, go % bsize, d, 12))
+            return 0;
+        zg = g; z_bb = rd32(d); z_ib = rd32(d + 4); z_it = rd32(d + 8);
+    }
+    if (blk == z_bb || blk == z_ib || blk - z_it < itb)
+        return 0;
+    return !(o <= gd_blocks && has_super(g));
+}
+/* a block number read from an inode or an indirect block: itself, 0 (a hole), or BADBLK when no file may have it */
+static u32 ptr(u32 blk)
+{
+    if (!blk || data_ok(blk))
+        return blk;
+    damaged("a file's block number is outside the data area:", blk);
+    return BADBLK;
+}
 
 /* ---- the device is a partition (or a bare disk) opened through the disk
  * server: sector 0 of it is where the filesystem starts ---- */
@@ -284,8 +427,12 @@ int ext2_mount_as(int mode)
         total_blocks = 0;
         return refuse("damaged superblock (sizes)");
     }
+    if (total_blocks > 0xFFFFFFFFu - blocks_per_group) {
+        total_blocks = 0;
+        return refuse("damaged superblock (sizes)");
+    }
     ngroups = (total_blocks - first_data_block + blocks_per_group - 1) / blocks_per_group;
-    if (ninodes / ninodes_per_group != ngroups || ninodes % ninodes_per_group) {
+    if (ngroups > 0x03FFFFFFu || ninodes / ninodes_per_group != ngroups || ninodes % ninodes_per_group) {
         total_blocks = 0;
         return refuse("damaged superblock (inode count)");
     }
@@ -315,8 +462,15 @@ int ext2_mount_as(int mode)
     }
     /* the group table and every group's bitmaps and inode table must lie inside their group */
     gd_blk = first_data_block + 1;
-    u32 gd_blocks = (ngroups * 32 + bsize - 1) / bsize;
-    u32 itb = (ninodes_per_group * inode_size + bsize - 1) / bsize;
+    gd_blocks = (ngroups * 32 + bsize - 1) / bsize;
+    itb = (ninodes_per_group * inode_size + bsize - 1) / bsize;
+    zg = BADBLK;
+    /* a volume larger than its device, or than 2^32 sectors (a block's sector would wrap onto another block's) */
+    if (total_blocks > 0xFFFFFFFFu / sectors_per_block ||
+        (ext2_dev_sectors && total_blocks > ext2_dev_sectors / sectors_per_block)) {
+        total_blocks = 0;
+        return refuse("damaged superblock (the volume is larger than its partition)");
+    }
     if (gd_blk + gd_blocks > total_blocks) {
         total_blocks = 0;
         return refuse("damaged superblock (group table)");
@@ -331,7 +485,9 @@ int ext2_mount_as(int mode)
         u32 gs = first_data_block + g * blocks_per_group;
         u32 ge = total_blocks - gs < blocks_per_group ? total_blocks : gs + blocks_per_group;
         u32 bb = rd32(d), ib = rd32(d + 4), it = rd32(d + 8);
-        if (bb < gs || bb >= ge || ib < gs || ib >= ge || it < gs || it >= ge || itb > ge - it) {
+        u32 hs = has_super(g) ? gs + 1 + gd_blocks : gs;        /* past the superblock and group table copy */
+        if (bb < hs || bb >= ge || ib < hs || ib >= ge || it < hs || it >= ge || itb > ge - it ||
+            bb == ib || bb - it < itb || ib - it < itb) {          /* (FS-01: nor one table inside another) */
             snprintf(why_buf, sizeof why_buf, "damaged group table (group %u)", g);
             total_blocks = 0;
             return refuse(why_buf);
@@ -437,12 +593,16 @@ static int has_block_map(const struct inode *in)
     return S_ISREG(in->mode) || S_ISDIR(in->mode) || (S_ISLNK(in->mode) && !fast_symlink(in));
 }
 
+/* entry idx of the indirect block blk: a block number, 0 (a hole, or no indirect block), or BADBLK (blk is BADBLK or
+ * cannot be read, or the entry is no block a file may have: the caller's read or write of it then fails, EIO) */
 static u32 ind(u32 blk, u32 idx)
 {
     u32 v;
-    if (!blk || bread_copy(blk, idx * 4, &v, 4))
+    if (!blk)
         return 0;
-    return le32(v);
+    if (bread_copy(blk, idx * 4, &v, 4))
+        return BADBLK;
+    return ptr(le32(v));
 }
 
 __attribute__((noinline)) u32 ext2_bmap(const struct inode *in, u32 n)
@@ -451,15 +611,15 @@ __attribute__((noinline)) u32 ext2_bmap(const struct inode *in, u32 n)
     if (!has_block_map(in))
         return 0;
     if (n < 12)
-        return in->block[n];
+        return ptr(in->block[n]);
     n -= 12;
     if (n < per)
-        return ind(in->block[12], n);
+        return ind(ptr(in->block[12]), n);
     n -= per;
     if (n < per * per)
-        return ind(ind(in->block[13], n / per), n % per);
+        return ind(ind(ptr(in->block[13]), n / per), n % per);
     n -= per * per;
-    return ind(ind(ind(in->block[14], n / (per * per)), (n / per) % per), n % per);
+    return ind(ind(ind(ptr(in->block[14]), n / (per * per)), (n / per) % per), n % per);
 }
 
 /* D29 16.23 (FS_BMAP): from the file's 512-byte sector `first` on, at most n runs of sectors on the device into r
@@ -511,11 +671,15 @@ static __attribute__((noinline)) void bfill_run(u32 blk, u32 k)
     for (i = 0; i + k <= nbuf; i++) {
         u32 m = 0;
         for (j = i; j < i + k; j++)
-            if (buf[j].stamp > m)
+            if (dirty[j])
+                m = 0xFFFFFFFF;         /* (FS-06) not over a block that is not on the disk yet */
+            else if (buf[j].stamp > m)
                 m = buf[j].stamp;
         if (m < wmax)
             wmax = m, w = i;
     }
+    if (wmax == 0xFFFFFFFF)
+        return;
     for (j = w; j < w + k; j++)
         buf[j].blk = 0xFFFFFFFF, buf[j].stamp = 0;
     if (fs_blk_read(part_lba + blk * sectors_per_block, k * sectors_per_block, buf[w].data))
@@ -567,7 +731,44 @@ int ext2_read(const struct inode *in, u32 off, void *dst, u32 n)
 static int dirent_bad(const u8 *e, u32 left)
 {
     u32 rl = rd16(e + 4), nl = e[6];
-    return left < 8 || rl < 8 || (rl & 3) || rl > left || nl + 8 > rl || rd32(e) > ninodes;
+    u32 ino = rd32(e);                  /* (FS-01: no name is a reserved inode's - the bad-blocks list, the resize
+                                         * inode, the journal -: removing it would free blocks no file owns) */
+    return left < 8 || rl < 8 || (rl & 3) || rl > left || nl + 8 > rl || ino > ninodes ||
+           (ino && ino < first_ino && ino != 2);
+}
+
+/* Audit 2026-12-24 FS-08: a name of more than 63 bytes (a volume written elsewhere) does not fit a listing's entry.
+ * It was listed cut to 63 bytes, a name nothing could open or remove. It is listed as its start, '~' and its inode
+ * number in hexadecimal (as the FFS, PFS3 and ISO 9660 servers do), and that name finds it: in a path, to remove it,
+ * to rename it. The start ends at a whole UTF-8 character. OUT has 64 bytes; returns the length */
+static u32 long_alias(const u8 *e, char *out)
+{
+    u32 ino = rd32(e), nh = 1, pre, i;
+    while (nh < 8 && ino >> (4 * nh))
+        nh++;
+    pre = 62 - nh;
+    while (pre && (e[8 + pre] & 0xC0) == 0x80)
+        pre--;
+    memcpy(out, e + 8, pre);
+    out[pre++] = '~';
+    for (i = nh; i-- > 0;)
+        out[pre++] = "0123456789abcdef"[(ino >> (4 * i)) & 15];
+    out[pre] = 0;
+    return pre;
+}
+/* is the entry at e (checked, in use) called name? By its own name, or - a name over 63 bytes - as it is listed */
+static int ent_is(const u8 *e, const char *name, u32 len)
+{
+    u32 nl = e[6];
+    char a[64];
+    if (nl > 63) {
+        if (len != nl && (len > 63 || long_alias(e, a) != len || memcmp_(a, name, len)))
+            return 0;
+        if (len != nl)
+            return 1;
+    } else if (nl != len)
+        return 0;
+    return !memcmp_(e + 8, name, len);
 }
 
 /* next live directory entry at/after byte offset *cookie, parsed in place in
@@ -585,6 +786,14 @@ int ext2_readdir(const struct inode *dir, u32 *cookie, struct udirent *out)
             return damaged("directory block missing in inode", dir->ino);
         u32 end = bsize - off % bsize;          /* bytes left in this block */
         const u8 *e = p + off % bsize;
+        if (off % bsize && off == *cookie) {    /* (audit 2026-12-24 FS-09) a place the caller gave, perhaps by lseek:
+                                                 * it must be where an entry starts, or name bytes would be read as one */
+            u32 o = 0;
+            while (o < off % bsize && !dirent_bad(p + o, bsize - o))
+                o += rd16(p + o + 4);
+            if (o != off % bsize)
+                return -EINVAL;
+        }
         if (dirent_bad(e, end))
             return damaged("directory entry in inode", dir->ino);
         u32 rl = rd16(e + 4);
@@ -594,9 +803,11 @@ int ext2_readdir(const struct inode *dir, u32 *cookie, struct udirent *out)
             continue;
         u32 nl = e[6];
         if (nl > sizeof out->name - 1)
-            nl = sizeof out->name - 1;
-        memcpy(out->name, e + 8, nl);
-        out->name[nl] = 0;
+            long_alias(e, out->name);           /* (FS-08) */
+        else {
+            memcpy(out->name, e + 8, nl);
+            out->name[nl] = 0;
+        }
         out->ino = ino;
         out->type = (f_incompat & INCOMPAT_FILETYPE) ? e[7] : 0;
         *cookie = off;
@@ -619,14 +830,9 @@ int ext2_lookup(const struct inode *dir, const char *name, u32 len, u32 *ino)
             if (dirent_bad(p + o, bsize - o))
                 return damaged("directory entry in inode", dir->ino);
             u32 rl = rd16(p + o + 4);
-            if (p[o + 6] == len && rd32(p + o) != 0) {
-                u32 i = 0;
-                while (i < len && p[o + 8 + i] == (u8)name[i])
-                    i++;
-                if (i == len) {
-                    *ino = rd32(p + o);
-                    return 0;
-                }
+            if (rd32(p + o) != 0 && ent_is(p + o, name, len)) {
+                *ino = rd32(p + o);
+                return 0;
             }
             o += rl;
         }
@@ -774,7 +980,7 @@ static int gd_add(u32 g, u32 f, int delta)      /* 16-bit counters */
     u8 b[2];
     wr16(b, (u16)(v + (u32)delta));
     u32 o = g * 32 + f;
-    return bwrite_copy(gd_blk + o / bsize, o % bsize, b, 2);
+    return bchange(gd_blk + o / bsize, o % bsize, b, 2, D_CNT);
 }
 
 static int sb_add(u32 f, int delta)             /* 32-bit counters in the superblock */
@@ -784,7 +990,7 @@ static int sb_add(u32 f, int delta)             /* 32-bit counters in the superb
     if (bread_copy(blk, base + f, b, 4))
         return -1;
     wr32(b, rd32(b) + (u32)delta);
-    return bwrite_copy(blk, base + f, b, 4);
+    return bchange(blk, base + f, b, 4, D_CNT);
 }
 
 /* clear the superblock's "cleanly unmounted" state (s_state bit 0, not bit 1 "has errors", which makes a read-only
@@ -825,7 +1031,7 @@ static int bitmap_alloc(u32 bm_blk, u32 nbits, u32 first_bit)
     for (u32 i = first_bit; i < nbits; i++)
         if (!(bm[i / 8] & (1u << (i % 8)))) {
             u8 v = (u8)(bm[i / 8] | (1u << (i % 8)));
-            if (bwrite_copy(bm_blk, i / 8, &v, 1))
+            if (bchange(bm_blk, i / 8, &v, 1, D_BM))
                 return -1;
             return (int)i;
         }
@@ -841,10 +1047,12 @@ static int bitmap_free(u32 bm_blk, u32 bit)
     if (!(b & (1u << (bit % 8))))
         return 1;
     b &= (u8)~(1u << (bit % 8));
-    return bwrite_copy(bm_blk, bit / 8, &b, 1) ? -1 : 0;
+    return bchange(bm_blk, bit / 8, &b, 1, D_BM) ? -1 : 0;
 }
 
-static u32 alloc_block(u32 goal_group)
+/* a free block, marked used. ZERO: written as zeros before its number is (a block of block numbers, a directory's);
+ * 0: the caller writes it whole (bwrite_how W_NEW) before its number goes anywhere (ext2_write, FS-06) */
+static u32 alloc_block(u32 goal_group, int zero)
 {
     for (u32 k = 0; k < ngroups; k++) {
         u32 g = (goal_group + k) % ngroups, bmb, nbits = blocks_per_group;
@@ -858,8 +1066,17 @@ static u32 alloc_block(u32 goal_group)
         if (bit < 0)
             continue;
         u32 blk = g * blocks_per_group + first_data_block + (u32)bit;
-        memset(zbuf, 0, bsize);
-        if (bwrite_copy(blk, 0, zbuf, bsize) || gd_add(g, 12, -1) || sb_add(12, -1))
+        if (!data_ok(blk)) {            /* FS-01: the bitmap offered one of the volume's own tables. Its bit stays set
+                                         * (which is right), nothing is written to it, and this request ends */
+            damaged("the block bitmap says a block of the volume's tables is free:", blk);
+            return 0;
+        }
+        if (zero) {
+            memset(zbuf, 0, bsize);
+            if (bwrite_how(blk, 0, zbuf, bsize, W_DATA))
+                return 0;
+        }
+        if (gd_add(g, 12, -1) || sb_add(12, -1))
             return 0;
         return blk;
     }
@@ -869,8 +1086,8 @@ static u32 alloc_block(u32 goal_group)
 /* give a block back. Never trusts the number: outside the data area, or already free, it is reported and left alone */
 static void free_block(u32 blk)
 {
-    if (blk < first_data_block || blk >= total_blocks) {
-        damaged("freeing a block number out of range:", blk);
+    if (!data_ok(blk)) {
+        damaged("freeing a block number outside the data area:", blk);
         return;
     }
     u32 g = (blk - first_data_block) / blocks_per_group, bit = (blk - first_data_block) % blocks_per_group, bmb;
@@ -901,11 +1118,17 @@ static u32 alloc_inode(int is_dir)
             return 0;
         if (bit < 0)
             continue;
+        u32 ino = g * ninodes_per_group + (u32)bit + 1;
+        const u8 *raw = iraw(ino);
+        if (!raw || rd16(raw + 26)) {   /* FS-01: the bitmap offered an inode that still has names (its bit stays set) */
+            damaged("the inode bitmap says an inode in use is free:", ino);
+            return 0;
+        }
         gd_add(g, 14, -1);
         if (is_dir)
             gd_add(g, 16, 1);
         sb_add(16, -1);
-        return g * ninodes_per_group + (u32)bit + 1;
+        return ino;
     }
     return 0;
 }
@@ -973,8 +1196,13 @@ static int dir_unindex(struct inode *dir)
     return ext2_iput(dir);
 }
 
-/* block number for file block n, allocating it (and indirect blocks) if missing */
-static u32 bmap_alloc(struct inode *in, u32 n)
+/* block number for file block n, allocating it (and indirect blocks) if missing: 0 when there is no free block (or
+ * the file's map is full), BADBLK when the map is damaged or cannot be read (FS-01: never a block of the tables).
+ * FRESH 0: a new block is zeros on the disk and in the map when this returns. FRESH set (ext2_write, FS-06): a new
+ * block is only marked used and *fresh is 1; the caller writes it, then bmap_set puts its number into the map (the
+ * place is remembered here), or bmap_drop gives it back */
+static u32 *new_direct, new_tblk, new_idx;
+static u32 bmap_alloc(struct inode *in, u32 n, int *fresh)
 {
     u32 per = bsize / 4, spb = bsize / 512;
     u32 goal = (in->ino - 1) / ninodes_per_group;
@@ -982,11 +1210,17 @@ static u32 bmap_alloc(struct inode *in, u32 n)
         return 0;
     if (n < 12) {
         if (!in->block[n]) {
-            in->block[n] = alloc_block(goal);
-            if (in->block[n])
+            u32 nb = alloc_block(goal, !fresh);
+            if (nb && fresh) {
+                *fresh = 1;
+                new_direct = &in->block[n];
+                return nb;
+            }
+            in->block[n] = nb;
+            if (nb)
                 in->nblocks += spb;
         }
-        return in->block[n];
+        return ptr(in->block[n]);
     }
     n -= 12;
     u32 *top, idx1 = 0, idx2 = 0;
@@ -1000,27 +1234,32 @@ static u32 bmap_alloc(struct inode *in, u32 n)
         return 0;                       /* triple-indirect files are not supported */
     }
     if (!*top) {
-        *top = alloc_block(goal);
+        *top = alloc_block(goal, 1);
         if (!*top)
             return 0;
         in->nblocks += spb;
     }
-    u32 tblk = *top;
+    u32 tblk = ptr(*top);
     for (int lv = 0; lv < levels; lv++) {
         u32 idx = lv == 0 ? idx1 : idx2, ent;
         u8 b[4];
         if (bread_copy(tblk, idx * 4, b, 4))
-            return 0;
-        ent = rd32(b);
+            return BADBLK;
+        ent = ptr(rd32(b));
         int last = (lv == levels - 1);
         if (!ent) {
-            ent = alloc_block(goal);
+            ent = alloc_block(goal, !(last && fresh));
             if (!ent)
                 return 0;
+            if (last && fresh) {
+                *fresh = 1;
+                new_direct = 0; new_tblk = tblk; new_idx = idx;
+                return ent;
+            }
             in->nblocks += spb;
             wr32(b, ent);
-            if (bwrite_copy(tblk, idx * 4, b, 4))
-                return 0;
+            if (bchange(tblk, idx * 4, b, 4, D_IND))
+                return BADBLK;
         }
         if (last)
             return ent;
@@ -1028,11 +1267,24 @@ static u32 bmap_alloc(struct inode *in, u32 n)
     }
     return 0;
 }
+/* the block bmap_alloc called fresh is written: its number into the file's map */
+static int bmap_set(struct inode *in, u32 blk)
+{
+    in->nblocks += bsize / 512;
+    if (new_direct) {
+        *new_direct = blk;
+        return 0;
+    }
+    u8 b[4];
+    wr32(b, blk);
+    return bchange(new_tblk, new_idx * 4, b, 4, D_IND);
+}
 
 int ext2_write(struct inode *in, u32 off, const void *src, u32 n)
 {
     const u8 *s = src;
     u32 done = 0;
+    int err = -ENOSPC;
     if (ext2_readonly)
         return EROFS_;
     if (in->size_high)
@@ -1041,11 +1293,16 @@ int ext2_write(struct inode *in, u32 off, const void *src, u32 n)
         u32 pos = off + done, chunk = bsize - pos % bsize;
         if (chunk > n - done)
             chunk = n - done;
-        u32 blk = bmap_alloc(in, pos / bsize);
+        int fresh = 0;
+        u32 blk = bmap_alloc(in, pos / bsize, &fresh);
         if (!blk)
             break;                      /* disk full or file too large */
-        if (bwrite_copy(blk, pos % bsize, s + done, chunk))
+        if (bwrite_how(blk, pos % bsize, s + done, chunk, fresh ? W_NEW : W_DATA) || (fresh && bmap_set(in, blk))) {
+            err = EIO_;                 /* the disk, or a damaged block map (BADBLK) */
+            if (fresh)
+                free_block(blk);        /* not in the map: given back (at worst a leak) */
             break;
+        }
         done += chunk;
     }
     if (off + done > in->size)
@@ -1053,7 +1310,7 @@ int ext2_write(struct inode *in, u32 off, const void *src, u32 n)
     in->mtime = fs_now();
     if (ext2_iput(in))
         return -EIO;
-    return done || !n ? (int)done : -ENOSPC;    /* nothing written: no free block (or the file's map is full) */
+    return done || !n ? (int)done : err;        /* nothing written: no free block (or the file's map is full) */
 }
 
 /* free a block tree; *budget limits the blocks a (damaged) inode can make us visit */
@@ -1061,10 +1318,8 @@ static void free_tree(u32 blk, int level, u32 *budget)
 {
     if (!blk || !*budget)
         return;
-    if (blk < first_data_block || blk >= total_blocks) {
-        damaged("block number out of range in a file:", blk);
+    if (ptr(blk) != blk)                /* (said there) never read one of the tables as a block of block numbers */
         return;
-    }
     (*budget)--;
     if (level > 0) {
         u32 per = bsize / 4;
@@ -1130,7 +1385,7 @@ static void drop_acl(u32 b)
     if (!b)
         return;
     u8 h[8];
-    if (b < first_data_block || b >= total_blocks || bread_copy(b, 0, h, 8) || rd32(h) != XATTR_MAGIC) {
+    if (!data_ok(b) || bread_copy(b, 0, h, 8) || rd32(h) != XATTR_MAGIC) {
         damaged("extended attribute block", b);
         return;
     }
@@ -1256,7 +1511,7 @@ static int dir_add(struct inode *dir, const char *name, u32 len, u32 ino, u32 mo
             o += rl;
         }
     }
-    u32 blk = bmap_alloc(dir, nblk);            /* no room: a new directory block */
+    u32 blk = bmap_alloc(dir, nblk, 0);         /* no room: a new directory block */
     if (!blk)
         return -ENOSPC;
     memset(dbuf, 0, bsize);
@@ -1296,8 +1551,8 @@ static int dir_change(struct inode *dir, const char *name, u32 len, u32 *ino_out
         for (u32 o = 0; o + 8 <= bsize;) {
             if (dirent_bad(dbuf + o, bsize - o))
                 return damaged("directory entry in inode", dir->ino);
-            u32 eino = rd32(dbuf + o), rl = rd16(dbuf + o + 4), nl = dbuf[o + 6];
-            if (eino && nl == len && !memcmp_(dbuf + o + 8, name, len)) {
+            u32 eino = rd32(dbuf + o), rl = rd16(dbuf + o + 4);
+            if (eino && ent_is(dbuf + o, name, len)) {
                 *ino_out = eino;
                 if (newino) {
                     wr32(dbuf + o, newino);
@@ -1393,7 +1648,7 @@ static int new_inode(struct inode *out, u32 mode, int is_dir)
     memset(zbuf, 0, inode_size);
     if (inode_size > 128)
         wr16(zbuf + 128, (u16)extra_isize);     /* i_extra_isize as the superblock wants it */
-    if (bwrite_copy(itable + pos / bsize, pos % bsize, zbuf, inode_size)) {
+    if (bchange(itable + pos / bsize, pos % bsize, zbuf, inode_size, D_BM)) {  /* (FS-06: with the inode's first write) */
         free_inode(ino, is_dir);
         return -EIO;
     }
@@ -1452,7 +1707,7 @@ int ext2_mkdir(struct inode *dir, const char *name)
     if ((r = new_inode(&d, S_IFDIR | fsp_new_dir_mode(ext2_umask), 1)))
         goto undo;
     inherit_group(&d, dir);
-    u32 blk = bmap_alloc(&d, 0);
+    u32 blk = bmap_alloc(&d, 0, 0);
     if (!blk) {
         d.links = 0;
         ext2_iput(&d);
@@ -1623,7 +1878,7 @@ int ext2_symlink(struct inode *dir, const char *name, const char *target)
         for (u32 i = 0; i < len; i++)
             in.block[i / 4] |= (u32)(u8)target[i] << (8 * (i % 4));
     } else {
-        u32 blk = bmap_alloc(&in, 0);
+        u32 blk = bmap_alloc(&in, 0, 0);
         if (!blk || bwrite_copy(blk, 0, target, len)) {
             release(&in);
             return blk ? -EIO : -ENOSPC;

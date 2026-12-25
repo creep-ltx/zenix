@@ -4,12 +4,14 @@
  * Zenix, dates are days, minutes and ticks since 1978. Header only: each server has its own copy of what it uses. */
 #define AM_EPOCH 252460800u            /* 1978-01-01 in Unix time */
 
+/* a datestamp as Unix time: AmigaOS writes its local time, the zone of /etc/clock here (libz zutc after
+ * ztz_who(ZTZ_CLOCK); DESIGN D128, docs/d128-local-time.md 5) */
 static __attribute__((unused)) u32 am_to_unix(u32 days, u32 mins, u32 ticks)
 {
     if (days > 46000) return 0xFFFFFFFFu;             /* past the Unix time here; damage */
     if (mins > 1439) mins = 1439;
     if (ticks > 2999) ticks = 2999;
-    return AM_EPOCH + days * 86400 + mins * 60 + ticks / 50;
+    return zutc(AM_EPOCH + days * 86400 + mins * 60 + ticks / 50);
 }
 /* NAME (LEN bytes of UTF-8) as Latin-1 in Q, at most CAP. 0, -EILSEQ (not Latin-1, or not UTF-8), -ENAMETOOLONG */
 static __attribute__((unused)) int am_name_in(const char *name, u32 len, u8 *q, u32 cap, u32 *qlen)

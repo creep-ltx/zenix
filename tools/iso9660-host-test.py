@@ -13,7 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
 CF = "-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DZFSD -DISO9660D -Wall -Wextra -Wno-builtin-declaration-mismatch -Wno-unused-function -O1 -g -Iuser".split()
 SAN = "-fsanitize=address,undefined -fno-sanitize-recover=undefined".split()
-SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c"]
+SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 T = tempfile.mkdtemp(prefix="zenix-isohost.")
 EXE = os.path.join(T, "iso9660d")
@@ -31,7 +31,7 @@ def check(name, ok, extra=""):
 
 
 def run(img, script, timeout=60):
-    e = dict(os.environ, HOSTDISK=img, HOSTDISK_RDONLY="1", HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img, HOSTDISK_RDONLY="1", HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
     r = subprocess.run([EXE], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e, timeout=timeout)
     return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
 

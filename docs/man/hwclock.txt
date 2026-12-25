@@ -14,8 +14,8 @@ DESCRIPTION
     one into the other.
 
         hwclock: the battery clock (MSM6242) says 2026-12-21 04:40:12,
-        local time (Europe/Stockholm): 2026-12-21 03:40:12 UTC; the
-        system clock 2026-12-21 03:40:13 UTC
+        local time (Europe/Stockholm): 2026-12-21 04:40:12 CET; the
+        system clock 2026-12-21 04:40:13 CET
 
     The kernel reads the battery clock at boot as if it kept UTC. init
     runs "hwclock -s" before the network starts: when the battery clock
@@ -25,7 +25,7 @@ DESCRIPTION
     goes to the kernel log (dmesg).
 
 OPTIONS
-    -r, --show     what the battery clock says and the UTC time it means
+    -r, --show     what the battery clock says and the time that is
                    (the default)
     -s, --hctosys  the boot's time from the battery clock's local time
                    into UTC (init's step; nothing to do: status 0, nothing
@@ -45,6 +45,8 @@ FILES
                    time-zone NAME or a POSIX TZ rule (UTC), daylight-saving
                    auto|on|off (auto), battery-clock local|utc (local).
                    zenith-settings(1) writes it (Date & time, as root).
+                   Volumes that hold local time (OFS, FFS, PFS3, FAT) are
+                   read and written in this zone too (mount(1)).
 
 NOTES
     The battery clock's two year digits cover 1978-2077. In the autumn

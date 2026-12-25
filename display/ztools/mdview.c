@@ -405,7 +405,7 @@ int main(int argc, char **argv)
     set_status();
     zt_step(0);
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(5) > 0)
+    while (!quit && zt_step(doc && md_pics_left(doc) ? 5 : -1) > 0)    /* (asleep until an event once the pictures are read) */
         idle();
     md_free(doc);
     if (win) zx_size_save(ME, win->w, win->h);

@@ -273,7 +273,7 @@ part_b() {
     [ -n "$ZENIX_CAGE_RIG" ] || { echo "FAIL ($tag) ZENIX_CAGE_RIG is not set (the screenshots need the cage rig)"; pass=0; return; }
     # a build of its own with the display window colour-test uses (DIWV=0x38: every row inside FS-UAE's picture)
     local BD0=$BD; BD=$OUT/bbuild-$tag
-    make -s -j8 BUILD=$BD DIWV=0x38 $BD/zenix.adf $BD/zenix.hdf >$OUT/bbuild-$tag.log 2>&1 ||
+    tools/seed-make.sh -s BUILD=$BD DIWV=0x38 $BD/zenix.adf $BD/zenix.hdf >$OUT/bbuild-$tag.log 2>&1 ||
         { echo "FAIL ($tag) the DIWV=0x38 build"; BD=$BD0; pass=0; return; }
     debugfs -w -R "mkdir /etc/network" $BD/zenix.hdf >/dev/null 2>&1
     debugfs -w -R "sif /etc/network uid 0" $BD/zenix.hdf >/dev/null 2>&1

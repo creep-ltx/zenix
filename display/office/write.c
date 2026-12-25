@@ -14,7 +14,6 @@
 #include "wprint.h"
 #include "iff.h"
 #include "../lib/zpart.h"
-#include "../zenith/zclock.h"
 #include <stdarg.h>
 
 #define ME "zenith-write"
@@ -501,10 +500,7 @@ static void draw_line(int pi, int li, int x0, int wy, int cx0, int cx1)
 static const char *today(void)
 {
     static char t[12];
-    struct zc_cfg c;
-    zc_cfg_default(&c);
-    zc_cfg_read(&c);
-    zc_t s = zc_tolocal(&c.tz, (zc_t)sys_time());
+    unsigned s = zlocal(sys_time());    /* (local time, as the panel shows it: D128) */
     long z = (long)(s / 86400) + 719468, era = z / 146097, doe = z - era * 146097, yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     long y = yoe + era * 400, doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
     snprintf(t, sizeof t, "%04ld-%02ld-%02ld", m <= 2 ? y + 1 : y, m, d);

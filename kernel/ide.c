@@ -358,19 +358,20 @@ int ide_gayle(void) { return gayle_found; }
 /* called by irq2_c when a level-2 interrupt had no CIA cause: the IDE interrupt latch. The drive's status is read
  * first (it drops its line, and on the A4000 that read is what clears the latch), then the Gayle latch. Counts them
  * and says so once; with gayle_quiet() and nIEN this is not expected to happen. */
-void ide_stray_irq(void)
+int ide_stray_irq(void)                 /* -> 1 when the latch was the cause */
 {
     if (!ide_irq_latch)
-        return;
+        return 0;
     u8 v = *(volatile u8 *)ide_irq_latch;
     if (!(v & 0x80))
-        return;
+        return 0;
     if (ide_base)
         (void)IDE_REG(7);
     if (ide_irq_latch == GAYLE_A1200_LATCH)
         *(volatile u8 *)ide_irq_latch = 0x7C;
     if (!stray_irqs++)
         kprintf("ide: stray IDE interrupt cleared (latch %p)\n", ide_irq_latch);
+    return 1;
 }
 
 KINIT int ide_init(void)
@@ -504,6 +505,12 @@ out:
 static int ide_rw(u32 lba, u32 count, void *buf, int write)
 {
     u16 *p = buf;
+    /* audit 2026-12-24 DRV-08: a sector past the drive's end was sent on, its number cut to 28 bits (a write to the
+     * wrong place); refused as emmc.c and a3000.c refuse it */
+    if (lba >= nsectors || count > nsectors - lba) {
+        kprintf("ide: sectors %u..%u asked for, the drive has %u: refused\n", lba, lba + count - 1, nsectors);
+        return -1;
+    }
     while (count) {
         u32 n = count > max_sectors ? max_sectors : count;
         if (ide_cmd(lba, n, p, write ? 0x30 : 0x20))

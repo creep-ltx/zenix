@@ -8,8 +8,9 @@ the Makefile compiles sources.mk's list (LIBC_SRCS), and picolibc.h is the confi
 build would write, written by hand for Zenix.
 
 Licences: BSD-style (2- and 3-clause BSD and older permissive ones), listed file by file in COPYING.picolibc, the
-machine-readable list; COPYING.NEWLIB is newlib's. No GPL or LGPL file is among them. COPYING.picolibc ships as
-/usr/share/licenses/picolibc on every full image and in the base package.
+machine-readable list; COPYING.NEWLIB is newlib's. No GPL or LGPL file is among them. The stanzas of COPYING.picolibc for the files
+here, with the licence texts they name (tools/picolibc-notice.py, which says what the licences ask), ship as
+/usr/share/licenses/picolibc on every image and in the base package.
 
 Zenix's own part (GPL-2.0-only) is libc/zenix: the system layer, the headers whose numbers are Zenix's (errno,
 fcntl, signal, limits, dirent, generated from the kernel's headers), the streams, the start and exit, strerror,

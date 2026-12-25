@@ -51,8 +51,11 @@ int tio_init(void)
 {
     uint8_t *kt = 0;
     long cn = load(WSB_TLSDIR "/amiga.crt", &K.cert, 16384, 0), an, kn;
-    if (cn == -ENOENT)
+    if (cn == -ENOENT) {                /* (said too: the key that gives a root shell then crosses the network as it
+                                         * is, readable on the same segment; audit 2026-12-24 userland-20) */
+        say(WSB_TLSDIR ":", "no amiga.crt: PLAIN ONLY, the key is sent unencrypted (wasabi keys amiga NAME makes the files)");
         return 0;
+    }
     an = load(WSB_TLSDIR "/ca.crt", &K.ca, 16384, 0);
     kn = load(WSB_TLSDIR "/amiga.key", &kt, 4096, 1);
     long cd = cn > 0 ? zt13_pem((char *)K.cert, (uint32_t)cn, "CERTIFICATE") : -1;

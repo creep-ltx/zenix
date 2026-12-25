@@ -3,6 +3,7 @@
 #include "../tools/host/zhost.h"           /* the host tests (tools/host/fsd-host.c built with -DFFSD) */
 #else
 #include "libz.h"
+#include "ztz.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 #endif
@@ -293,8 +294,9 @@ static int name_bad(void)
     return 0;
 }
 /* ---- dates ---- */
-static void put_date(u8 *d, u32 at, u32 t)
+static void put_date(u8 *d, u32 at, u32 t)     /* (AmigaOS's datestamps are local time: D128) */
 {
+    t = zlocal(t);
     if (t < AM_EPOCH) t = AM_EPOCH;
     t -= AM_EPOCH;
     SL(d, at, t / 86400);
@@ -2083,6 +2085,7 @@ static int options(const char *o)
 #ifndef ZHOST
 int main(int argc, char **argv)
 {
+    ztz_who(ZTZ_CLOCK);                 /* the dates on the volume: the zone of the machine's clock (D128) */
     if (argc < 2) { dprintf(1, "usage: ffsd DEVICE [-id START,SIZE] [-o OPTIONS]\n"); return 2; }
     const char *dev = argv[1], *id = 0;
     for (int i = 2; i + 1 < argc; i += 2) {
@@ -2131,7 +2134,7 @@ int main(int argc, char **argv)
         if (quitting) {
             int e = readonly ? 0 : go_clean();
             if (e) dprintf(1, "ffsd: %s: could not save everything at umount\n", devname);
-            sys_reply(m, r);
+            sys_reply(m, e ? -EIO : r);                 /* (audit 2026-12-24 FS-04) umount says it too */
             struct umsg u;
             u.type = DISK_UNMOUNT; u.a[0] = (u32)dh;
             disk_call(dport, &u);

@@ -8,6 +8,9 @@
   mkrepo.py resign REPO CHANNEL [OPTIONS]        the same files under a new serial, date and expiry (the weekly run)
   mkrepo.py snapshot REPO CHANNEL NAME [--key K] snapshots/NAME/: the channel's current list with "snapshot NAME"
                                                  added, signed, and its latest (amendment 1: the name is signed)
+  mkrepo.py keys REPO CHANNEL FILE               the key list FILE (tools/zsign.py handover; DESIGN D21 amendment 1)
+                                                 published as CHANNEL/keys: it must continue the one there. Every
+                                                 list made afterwards names it ("keys N"); run resign next
   mkrepo.py prune REPO                           the pool down to what a list or snapshot names plus the previous
                                                  version of every package; each channel's lists but the last two
   mkrepo.py check REPO [--pub PUB]... [--test-pub PUB]... [--today YYYYMMDD]
@@ -148,7 +151,7 @@ def parse_index(data):
             ix["order"].append(a[0])
             continue
         if cur is None:
-            if k in ("channel", "snapshot", "serial", "date", "expires", "system", "systemz") and k in ix:
+            if k in ("channel", "snapshot", "serial", "date", "expires", "system", "systemz", "keys") and k in ix:
                 raise Bad("%s: twice" % where)
             if k == "channel":
                 if len(a) != 1:
@@ -164,6 +167,12 @@ def parse_index(data):
                 ix[k] = num(a[0], where)
                 if k != "serial":
                     ymd(ix[k])
+            elif k == "keys":                          # D21 amendment 1: the records of CHANNEL/keys
+                if len(a) != 1:
+                    raise Bad(where)
+                ix[k] = num(a[0], where)
+                if not 1 <= ix[k] <= zsign.KEYS_MAXREC:
+                    raise Bad(where)
             elif k in ("system", "systemz"):           # systemz: the same system with the kernel for a ZenixFS root (DESIGN D34)
                 if len(a) != 7 or a[5] != "min":
                     raise Bad("%s: %s VNUM VSTR FILE SIZE SHA256 min MIN" % (where, k))
@@ -226,8 +235,9 @@ def index_text(ix):
     s = ix["system"]
     out = ["zpkgindex 1", "channel %s" % ix["channel"]] + \
         (["snapshot %s" % ix["snapshot"]] if ix.get("snapshot") else []) + \
-        ["serial %d" % ix["serial"], "date %d" % ix["date"], "expires %d" % ix["expires"],
-           "system %d %s %s %d %s min %d" % (s["vnum"], s["vstr"], s["file"], s["fsize"], s["sha"], s["min"])]
+        ["serial %d" % ix["serial"], "date %d" % ix["date"], "expires %d" % ix["expires"]] + \
+        (["keys %d" % ix["keys"]] if ix.get("keys") else []) + \
+        ["system %d %s %s %d %s min %d" % (s["vnum"], s["vstr"], s["file"], s["fsize"], s["sha"], s["min"])]
     if ix.get("systemz"):
         s = ix["systemz"]
         out.append("systemz %d %s %s %d %s min %d" % (s["vnum"], s["vstr"], s["file"], s["fsize"], s["sha"], s["min"]))
@@ -334,6 +344,30 @@ def check_key(channel, key):
         die("%s is a release channel: refusing to sign it with the test key (D22 5.1)" % channel)
 
 
+def keys_records(d):
+    """the records of DIR/keys (the key list, D21 amendment 1), 0 when there is none"""
+    kf = os.path.join(d, "keys")
+    return len(zsign.keys_records(open(kf, "rb").read(), kf)) if os.path.exists(kf) else 0
+
+
+def put_keys(repo, channel, path):
+    new = open(path, "rb").read()
+    zsign.keys_records(new, path)
+    d = chdir_of(repo, channel)
+    kf = os.path.join(d, "keys")
+    old = open(kf, "rb").read() if os.path.exists(kf) else b""
+    if len(new) <= len(old) or new[:len(old)] != old:
+        die("%s does not continue %s (the same list, an older one, or another): a published key list only grows" % (path, kf))
+    os.makedirs(d, exist_ok=True)
+    with open(kf + ".part", "wb") as f:
+        f.write(new)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(kf + ".part", kf)
+    print("%s/keys: %d records. The machines hear of it from the next list: mkrepo.py resign %s %s" %
+          (channel, len(new) // zsign.KEYS_REC, repo, channel))
+
+
 def publish(repo, channel, ix, prev, opts):
     """write CHANNEL/index-SERIAL, its .sig, then latest; ix holds channel, system and pkgs"""
     date = opts["date"]
@@ -353,6 +387,7 @@ def publish(repo, channel, ix, prev, opts):
             "its date x 100 + 99" % (date, prev["serial"] if prev else 0, max(named)))
     ix["serial"], ix["date"] = serial, date
     ix["expires"] = int((ymd(date) + datetime.timedelta(days=opts["expires"])).strftime("%Y%m%d"))
+    ix["keys"] = keys_records(d)                        # the list names the channel's key list (D21 amendment 1)
     data = index_text(ix)
     parse_index(data)                                   # what is written must be what zpkg reads
     p = os.path.join(d, "index-%d" % serial)
@@ -390,6 +425,8 @@ def masked_kernel(img):
         i = img.find(b"ZVER", i + 1)
     if i < 0:
         die("the kernel has no ZVER record")
+    if img[-8:-4] == b"ZSUM":           # (mkzexe.py --delta: the file's sum, the version's bytes in it)
+        img = img[:-8]
     return img[:i + 4] + bytes(20) + img[i + 24:]
 
 
@@ -842,6 +879,8 @@ def snapshot(repo, channel, name, opts):
     sign(p, opts["key"], "index")
     with open(os.path.join(d + ".part", "latest"), "wb") as f:
         f.write(latest_text(serial))
+    if ix.get("keys"):                                  # the key list its list names, as it is today
+        shutil.copyfile(os.path.join(chdir_of(repo, channel), "keys"), os.path.join(d + ".part", "keys"))
     os.rename(d + ".part", d)
     print("snapshots/%s: %s's list %d, signed with its name" % (name, channel, serial))
 
@@ -941,6 +980,19 @@ def check(repo, pubs, tpubs, today):
         # the signature first, before a line is parsed (as zpkg, 5.1): by the key class the directory says (a
         # snapshot: a copy of a release channel's list)
         keys = tpubs if chan == "test" else pubs
+        nkl = 0
+        if keys and os.path.exists(os.path.join(d, "keys")):    # the given keys are the built-in ones: the key list's
+            import contextlib                                   # hand-overs first, as zpkg and zenixboot (D21 amendment 1)
+            import io
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(buf):
+                    kd = open(os.path.join(d, "keys"), "rb").read()
+                    keys, _ = zsign.keys_walk(kd, [zsign.raw_public(p) for p in keys], where + "/keys")
+                    nkl = len(kd) // zsign.KEYS_REC
+            except SystemExit:
+                say(buf.getvalue().strip().replace("zsign: ", ""))
+                continue
         e = sig_ok(lp, "index", keys)
         if e:
             say("%s/index-%d: signature: %s" % (where, serial, e))
@@ -950,6 +1002,8 @@ def check(repo, pubs, tpubs, today):
         except Bad as e:
             say("%s/index-%d: %s" % (where, serial, e))
             continue
+        if ix.get("keys", 0) != nkl and keys:
+            say("%s: the list names key list %d, %s/keys has %d records (mkrepo.py resign)" % (where, ix.get("keys", 0), where, nkl))
         release = ix["channel"] in RELEASE
         if ix["channel"] not in CHANNELS or (chan is None and not release):
             say("%s: channel %s" % (where, ix["channel"]))
@@ -992,10 +1046,11 @@ def check(repo, pubs, tpubs, today):
                 say("pool/%s: the header's version %d is not the list's" % (fname, hdr["vnum"]))
             if (hdr["channel"] in RELEASE) != release or hdr["channel"] not in CHANNELS:
                 say("pool/%s: channel %s is not of the list's key class" % (fname, hdr["channel"]))
-            if fname not in seen:
-                seen[fname] = sig_ok(fp, "bundle", keys)
-            if seen[fname]:
-                say("pool/%s: signature: %s" % (fname, seen[fname]))
+            sk = (fname, tuple(keys))                   # (per key set: a key list may have retired its signer)
+            if sk not in seen:
+                seen[sk] = sig_ok(fp, "bundle", keys)
+            if seen[sk]:
+                say("pool/%s: signature: %s" % (fname, seen[sk]))
             if is_sys:
                 k = parts.get("boot/zenix")
                 if k is None or mkzup.kernel_version(k)[0] != ent["vnum"]:
@@ -1098,6 +1153,8 @@ def main(a):
         resign(rest[1], rest[2], opts)
     elif c == "snapshot" and len(rest) == 4:
         snapshot(rest[1], rest[2], rest[3], opts)
+    elif c == "keys" and len(rest) == 4:
+        put_keys(rest[1], rest[2], rest[3])
     elif c == "prune" and len(rest) == 2:
         prune(rest[1])
     elif c == "check" and len(rest) == 2:

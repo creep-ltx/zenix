@@ -35,7 +35,7 @@ for f in $(grep -o 'src="/pics/[^"]*"' "$P/aminet.html" | sort -u | sed 's|src="
 done
 echo "     the copy: $(stat -c %s "$P/aminet.html") bytes, $(grep -o '<tr' "$P/aminet.html" | wc -l) rows, $(ls "$P/pics" | wc -l) pictures"
 rm -f "$B/zenix.hdf"
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-web.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }

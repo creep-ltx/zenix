@@ -1,7 +1,7 @@
 # Zenix: how to work on this project
 
-Zenix is a small Unix-like OS for 68020+ Amigas without an MMU. It runs on the Amiga itself (no AmigaOS, no Linux
-underneath). Read in this order: this file, `docs/ROADMAP.md` (vision, phases, the order of work), then for the part
+Zenix is a small Unix-like OS for 68020+ Amigas. It needs no MMU; where the CPU has one (a 68030, 68040 or 68060)
+memory protection is on by default (DESIGN D41, D60). It runs on the Amiga itself (no AmigaOS, no Linux underneath). Read in this order: this file, `docs/ROADMAP.md` (vision, phases, the order of work), then for the part
 you touch: `docs/architecture.md`, its design note (`docs/dNN-*.md`), and before changing an interface
 `docs/frozen-interfaces.md` and `docs/claims.md`. What the owner approved: `docs/decisions.md`. Open audit items: the
 newest `docs/audit-*.md`.
@@ -140,7 +140,7 @@ Disks and data:
   and `TMPDIR`, never loose in `/tmp` (a 16 GB RAM disk all sessions share).
 - Before committing: `make` (all images, including `build/zenix-ram.adf`), the tests for what you touched, and
   `tools/docs-check.sh --staged` (must say `docs-check: ok`). Before a merge or a hardware build: `make check` (every
-  strong test, a table, about 26 minutes with 6 at once; docs/README.md "Testing"). Do not edit the tree while it
+  strong test, a table; the last full run on record took 238 minutes, 2026-11-17; docs/README.md "Testing"). Do not edit the tree while it
   runs (the tests read their scripts and `rootfs/` from it).
 - The repository names no path of this PC. On the owner's PC the tests need (in the environment of every test run):
   `ZENIX_KICKSTART_DIR` and `ZENIX_CAGE_RIG` (their values are in the owner's private notes, not here); `TOOLPREFIX` defaults to

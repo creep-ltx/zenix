@@ -159,6 +159,19 @@ static int child_own(void)
     return r == -EPERM ? 0 : 3;
 }
 
+/* as user UID: open masters until one is refused, say "COUNT ERROR", then hold them until killed (a1 "_many"), or
+ * end at once (the parent reads its answer from the pipe either way) */
+static int child_many(int uid, int hold)
+{
+    int n = 0, m;
+    sys_setuid(uid);
+    while ((m = sys_open("/dev/ptmx", O_RDWR)) >= 0) n++;
+    dprintf(1, "%d %d\n", n, m);
+    while (hold)
+        sys_sleep(100);
+    return 0;
+}
+
 /* ---- the checks ---- */
 
 static void names(void)
@@ -285,6 +298,37 @@ static void mode(void)
     sys_close(m);
 }
 
+/* audit 2026-12-24 CON-08: one user owns at most 6 of the 8, a session login gave him included; another user finds one,
+ * and root the last */
+static int spawn_many(const char *a1, char *said, u32 size)
+{
+    int p[2], n;
+    said[0] = 0;
+    if (sys_pipe(p) < 0) return -1;
+    int pid = spawn_on(a1, 0, p[1]);
+    sys_close(p[1]);
+    if (pid > 0 && (n = sys_read(p[0], said, size - 1)) > 0) said[n - 1] = 0;   /* its line, without the end */
+    sys_close(p[0]);
+    return pid;
+}
+static void limit(void)
+{
+    char a[16], b[16];
+    int m = posix_openpt(O_RDWR);
+    sys_ttyctl(m, TTYC_OWNER, 1000);            /* as login does for a session */
+    int pa = spawn_many("_many", a, sizeof a), pb = spawn_many("_few", b, sizeof b);
+    sys_wait(pb);
+    int r1 = posix_openpt(O_RDWR), r2 = posix_openpt(O_RDWR), r3 = sys_open("/dev/ptmx", O_RDWR);
+    result("user-limit", !strcmp(a, "5 -11"), "user 1000 with one session opens five more, then EAGAIN: %s", a);
+    result("user-other", !strcmp(b, "1 -11"), "user 1001 still finds one: %s", b);
+    result("root-last", r1 >= 0 && r2 >= 0 && r3 == -EAGAIN, "root opens the last two: %d %d, then %d", r1, r2, r3);
+    sys_kill(pa);
+    sys_wait(pa);
+    sys_close(r1);
+    sys_close(r2);
+    sys_close(m);
+}
+
 static int alive(int pid)
 {
     struct uproc p;
@@ -362,6 +406,8 @@ int main(int argc, char **argv)
         if (!strcmp(argv[1], "_linger")) return child_linger();
         if (!strcmp(argv[1], "_user")) return child_user(argc > 2 ? argv[2] : "");
         if (!strcmp(argv[1], "_own")) return child_own();
+        if (!strcmp(argv[1], "_many")) return child_many(1000, 1);
+        if (!strcmp(argv[1], "_few")) return child_many(1001, 0);
         return 99;
     }
     if (argc > 1 && !strcmp(argv[1], "size")) {    /* the terminal's size (TIOCGWINSZ), as stty size prints it */
@@ -376,6 +422,7 @@ int main(int argc, char **argv)
     talk();
     owner();
     mode();
+    limit();
     reuse();
     shell();
     dprintf(1, "ptytest: %d failed\n", fails);

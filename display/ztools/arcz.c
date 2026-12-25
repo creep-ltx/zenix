@@ -27,8 +27,11 @@ int az_safe(const char *n)
     }
     return 1;
 }
+/* a member's date is an AmigaDOS datestamp, local time as zip's, LhA's and LZX's are (DESIGN D128): tar's and gzip's UTC
+ * is turned into it here, and a member's back where one is written */
 static void datestamp(u32 t, struct arcent *e)  /* Unix time -> AmigaDOS days since 1978, minutes, ticks */
 {
+    t = t ? zlocal(t) : 0;
     if (t < 252460800u) { e->days = e->mins = e->ticks = 0; return; }
     t -= 252460800u;
     e->days = (long)(t / 86400u);
@@ -38,7 +41,7 @@ static void datestamp(u32 t, struct arcent *e)  /* Unix time -> AmigaDOS days si
 static u32 unixtime(const struct arcent *e)
 {
     if (!e->days && !e->mins && !e->ticks) return 0;
-    return ((u32)e->days + 2922u) * 86400u + (u32)e->mins * 60u + (u32)e->ticks / 50u;
+    return zutc(((u32)e->days + 2922u) * 86400u + (u32)e->mins * 60u + (u32)e->ticks / 50u);
 }
 
 /* ---- the file as a source ---- */
@@ -511,8 +514,9 @@ static int sput(struct azw *w, const void *p, u32 n)   /* the archive's stream (
 }
 static void le16(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); }
 static void le32(u8 *p, u32 v) { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
-static void dostime(u32 t, u32 *tm, u32 *dt)
+static void dostime(u32 t, u32 *tm, u32 *dt)    /* (zip's dates are local time) */
 {
+    t = zlocal(t);
     if (t < 315532800u) t = 315532800u;         /* zip's dates start in 1980 */
     u32 days = t / 86400u, s = t % 86400u;
     /* the civil date from days since 1970 (Howard Hinnant's method) */
@@ -761,10 +765,23 @@ static int packed_already(const char *n)
     for (int i = 0; ext[i]; i++) if (ends(n, ext[i])) return 1;
     return 0;
 }
+/* a folder is this function again for each member: AZW_DEPTH folders inside each other and no more (a level is 124
+ * bytes of a 16 KB stack with 4.7 KB of the packer below it; audit 2026-12-24, tools/stack-check.py) */
+#define AZW_DEPTH 24
+static int azw_depth;
+static int azw_file1(struct azw *w, const char *name, const char *path);
 int azw_file(struct azw *w, const char *name, const char *path)
 {
-    struct ustat st;
     if (w->err) return w->err;
+    if (azw_depth >= AZW_DEPTH) { snprintf(azw_failed, sizeof azw_failed, "%s (more than %d folders deep)", path, AZW_DEPTH); return -ELOOP; }
+    azw_depth++;
+    int r = azw_file1(w, name, path);
+    azw_depth--;
+    return r;
+}
+static int azw_file1(struct azw *w, const char *name, const char *path)
+{
+    struct ustat st;
     if (sys_lstat(path, &st) < 0) { snprintf(azw_failed, sizeof azw_failed, "%s", path); return -ENOENT; }
     u32 t = st.mode & 0170000;
     if (t == 0040000) {

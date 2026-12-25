@@ -359,7 +359,7 @@ static void draw_cell(int k)
         }
         if (wide) {
             struct zdt d;
-            zdate(e->mtime, &d);
+            zldate(e->mtime, &d);
             snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
             int dx = cx + namew + 20 * U;
             zt_text(win, ZF_UI, dx, ty(ZF_UI, y, ch), sel ? fg : C(ZC_DIM), tb, b, (int)strlen(b));
@@ -1676,8 +1676,12 @@ int main(int argc, char **argv)
             sys_evwait(pf, 2, 25);
             if (zt_step(0) < 0)
                 break;
-        } else if (zt_step(busy ? 1 : 25) <= 0)
-            break;
+        } else {                        /* (idle: woken for the folder's look every two seconds, not four times
+                                         * a second: audit 2026-12-24, desktop-16) */
+            int w = busy ? 1 : pics_busy() ? 25 : (int)(last_check + 200 - sys_ticks());
+            if (zt_step(w < 1 ? 1 : w > 200 ? 200 : w) <= 0)
+                break;
+        }
         if (L.z) {                      /* a big folder: the next records, drawn a few times a second */
             list_step(256);
             if (!L.z || sys_ticks() - shown >= 25) {

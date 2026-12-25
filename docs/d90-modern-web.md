@@ -139,7 +139,7 @@ relative), web fonts, container queries, `:has()`, the cascade of custom propert
 
 ## 7. Step 4: what the cracktro needs (read from its source, 2026-12-18)
 
-The partner's page (`~/Projects/Cracktro` on the PC, the same files as bytebandit.xyz's: index.html, cracktro.js,
+The partner's page (a folder on the PC, the same files as bytebandit.xyz's: index.html, cracktro.js,
 crt.js, modplayer.js, data.js; never copied into this repository):
 
 - **Canvas:** one 320 x 256 `<canvas>`; `getContext('2d')`, `createImageData(320, 256)`, a `Uint32Array` over the

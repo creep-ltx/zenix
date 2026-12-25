@@ -191,8 +191,11 @@ NOTES
     as tall on the glass), the pointer is as large as in hires and its
     tip moves two lines a step (the kernel's pointer is in frame lines);
     the mode flickers on a TV or 15 kHz monitor (a flicker fixer or
-    scandoubler shows it steady). At most 32 windows, 16 client
-    programs and 48 images (64 KB of chip RAM a program); a window's
+    scandoubler shows it steady). At most 32 windows (64 when more
+    than 12 MB of fast RAM are free as the server starts), 32 client
+    programs and 48 images (64 KB of chip RAM a program; Zenith's
+    server: 544, 288 of them the window manager's theme's, 128 a
+    program); a window's
     visible part is at most 24 rectangles (more: the change is painted
     whole and the programs asked to draw). A program's events go only
     into its own ring (the port it names must be its own). The protocol

@@ -31,6 +31,8 @@ cat > "$T/inc/zenix.h" <<'EOF'
 #pragma once
 #include <stddef.h>
 int zrealpath(const char *in, char *out, size_t cap);
+static inline unsigned zlocal(unsigned t) { return t; }     /* (UTC here: the zone is tools/ztz-host-test.sh's) */
+static inline unsigned zutc(unsigned l) { return l; }
 EOF
 if ! gcc -m32 -O1 -w -D_GNU_SOURCE -DZENIX_TT_NAMES='"Sumi"' -DZENIX_TMPDIR="\"$T/tmp\"" -I"$T/inc" -Iports/common/include \
         -c "$T/ports/common/dos.c" -o "$T/dos.o" 2>"$T/cc.log" ||

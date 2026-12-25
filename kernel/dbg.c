@@ -125,11 +125,13 @@ void dbg_crash(const struct proc *p, const u32 *rb)
     if ((p->dbgf & DBGF_NODEBUG) || !p->uid)
         return;                         /* the log is everyone's: not a root or nodebug process's registers */
     const u8 *f = (const u8 *)rb + 60;
+    if (p->xsize)                       /* D129: where its code block is (zdb -c places the program's symbols by it) */
+        kprintf("[kernel] pid %d split: code %p %x\n", p->pid, p->xcode, p->xsize);
     kprintf("[kernel] pid %d regs: base %p code %p sr %x pc %p d0..d7", p->pid, p->base, p->code, *(const u16 *)f,
             *(const u32 *)(f + 2));
     for (int i = 0; i < 16; i++)
         kprintf(i == 8 ? " a0..a7 %x" : " %x", i == 15 ? get_usp() : rb[i]);
-    u32 fp = rb[14], lo = p->base, hi = p->base + p->span, r[8];
+    u32 fp = rb[14], lo = p->sblk ? p->ustk : p->base, hi = p->stop, r[8];
     int n = 0;
     while (n < 8 && !(fp & 1) && fp >= lo && fp <= hi - 8) {    /* a6 .. a6 + 8 in its own block, rising */
         r[n++] = ((const u32 *)fp)[1];

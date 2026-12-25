@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.." || exit 1
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-jpeg68k.XXXXXX")}; mkdir -p "$OUT"
 BD=${ZENIX_BUILD:-build}
 for t in cjpeg; do command -v $t >/dev/null || { echo "FAIL $t is missing (libjpeg-turbo's tools)"; exit 1; }; done
-make -s BUILD=$BD "$BD/zenix.adf" "$BD/zenix.hdf" "$BD/img-jpeg.zx" "$BD/img-jpegc.zx" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD=$BD "$BD/zenix.adf" "$BD/zenix.hdf" "$BD/img-jpeg.zx" "$BD/img-jpegc.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL the build"; grep -v 'RWX permissions' "$OUT/build.log" | tail -5; exit 1; }
 D=$OUT/data; rm -rf "$D"; mkdir -p "$D"
 python3 - "$D" <<'PY' || { echo "FAIL the test pictures"; exit 1; }

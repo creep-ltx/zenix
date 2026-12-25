@@ -106,6 +106,8 @@ FILES
             read first
 
 NOTES
+    The cursor blinks for ten seconds after the last key or click and
+    then stays on; the editor then sleeps until something happens.
     A file that is not valid UTF-8 is read as Latin-1 and saved as
     Latin-1 (a character it cannot hold refuses the save, saying the
     line); a file whose lines all end in CR LF is saved so; a file with

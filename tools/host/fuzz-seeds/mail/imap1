@@ -1,0 +1,29 @@
+* OK ready
+* CAPABILITY IMAP4rev1 AUTH=PLAIN
+ÿ OK done
+ÿ OK logged in
+* LIST (\HasNoChildren) "/" "INBOX"
+* LIST (\HasNoChildren) "/" Other
+ÿ OK listed
+* 2 EXISTS
+* 0 RECENT
+ÿ OK [READ-WRITE] selected
+* 1 FETCH (UID 5 FLAGS (\Seen) RFC822.SIZE 120 INTERNALDATE "01-Jan-2026 10:00:00 +0000" BODY[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE)] {40}
+From: a@b
+Subject: =?utf-8?q?h=C3=A4?=
+
+)
+* 2 FETCH (UID 6 FLAGS () RFC822.SIZE 20 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {11}
+From: c@d
+
+)
+ÿ OK fetched
+* 1 FETCH (UID 6 BODY[] {30}
+Subject: x
+
+hello there..
+)
+ÿ OK
+ÿ OK stored
+ÿ OK copied
+ÿ OK

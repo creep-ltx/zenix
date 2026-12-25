@@ -9,6 +9,8 @@
 
 #define SCREEN_SYS "/etc/screen"
 #define SCREEN_OLD_SYS "/etc/zdesk/screen"
+#define SCREEN_DEFFONT "microknight7"           /* MicroKnight 7/7 by luNix (display/fonts) */
+#define SCREEN_DEFSIZE 7
 #define SCREEN_USER ".config/screen/screen"     /* under $HOME */
 #define SCREEN_OLD_USER ".config/zdesk/screen"
 
@@ -25,6 +27,7 @@ struct dpyscreen {
     int mode;                   /* DPYM_HIRES, DPYM_LACE, DPYM_SHRES, DPYM_SHRES_LACE ("auto" and no line: hires) */
     char font[32];              /* "font NAME SIZE": NAME; "" the 8 x 8 ("font builtin", "font topaz 8", no line) */
     int size;                   /* SIZE (0 with the 8 x 8) */
+    int fdef;                   /* no font line: on the chipset's screen SCREEN_DEFFONT, where it is installed */
     int depth;                  /* desktop-depth: 2, 3 or 4 (0: auto, the machine's) */
     int found;                  /* SF_* */
     /* the system's lines (D62), read but used only by screenprefs and init (which reads them itself) */

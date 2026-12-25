@@ -17,10 +17,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$out" ] || { echo "purecc: no -o" >&2; exit 2; }
-"$CC" "${args[@]}" -msep-data -S -o "$out.s"
+# the headers it read, for the Makefile (tools/depcc.sh): OUT.dep, in OUT's name
+"$CC" "${args[@]}" -msep-data -S -o "$out.s" -MMD -MP -MT "$out" -MF "$out.dep"
 sed -i 's/@GOT(%a5)/@GOT.w(%a5)/g' "$out.s"
 if grep -n '@GOT[^.]\|@GOT$\|@GOT32\|@GOTOFF' "$out.s" >&2; then
     echo "purecc: $out.s: a table reference in a form this build does not rewrite" >&2; rm -f "$out.s"; exit 1
 fi
-"$CC" -m68020-60 "${asargs[@]}" -c "$out.s" -o "$out"
+ZENIX_NODEP=1 "$CC" -m68020-60 "${asargs[@]}" -c "$out.s" -o "$out"
 rm -f "$out.s"

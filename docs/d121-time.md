@@ -247,7 +247,8 @@ from this branch's code; *measured* from its build; *verified* from a test that 
   the desktop starts. Both link zclock.c: 8.1 KB more in memory each (dlogin 38,082 -> 46,160 bytes, zdesk 72,565 ->
   80,659).
 - **Checked:** tools/dlogin-test.sh reads both clocks off the screenshots with the machine at UTC + 5:30.
-- **Still UTC, as section 3.1 leaves them** (a system-wide zone is a step of its own): `date`, `ls`, `cal`, `irc`,
+- **Since D128 ([d128-local-time.md](d128-local-time.md)) all of this is local
+  time.** Until then still UTC, as section 3.1 left them: `date`, `ls`, `cal`, `irc`,
   `mail`, the transfer clients' listings and the C library; in the desktop Zenith IRC's times and the files' dates in Zenith
   Files, View, Transfer, Archive and zdesk's `files`, and Screenshot's file names. No other place shows a time before
   a login: the text login and the boot's messages have none.

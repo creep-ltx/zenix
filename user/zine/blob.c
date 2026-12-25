@@ -119,7 +119,7 @@ long zb_prepare(const struct zine_args *a)
     Z.a = *a;
     struct zine_blk *b = (struct zine_blk *)a->blk;
     Z.blk = b;
-    if (a->layout != ZINE_LAYOUT || b->magic != ZB_MAGIC || a->blk_size < sizeof *b)
+    if ((a->layout & ~ZINE_PLAN) != ZINE_LAYOUT || b->magic != ZB_MAGIC || a->blk_size < sizeof *b)
         return -ZE_INVAL;
     const struct bootinfo *bi = (const struct bootinfo *)0x1000;
     Z.attn = bi->attn;
@@ -215,7 +215,7 @@ long zb_prepare(const struct zine_args *a)
         Z.nchunk = o.nchunk;
         b->fast_free = o.fast_free, b->fast_largest = o.fast_largest;
     }
-    return 0;
+    return (a->layout & ZINE_PLAN) != 0;    /* (the plan alone, ZINE-09: 1, the way back without a session) */
 small:
     b->need = (u32)(p - (u8 *)a->blk) + (u32)(p - (u8 *)a->blk) / 4 + AREA + STACK + (64u << 10);
     return -ZE_NOMEM;
@@ -781,6 +781,8 @@ void zb_back(void)
     struct zine_blk *b = Z.blk;
     if (Z.attn & 0x0088)
         zb_mmu_back(Z.mmu);             /* first: a program's translation must not stand while Zenix's memory returns */
+    else if (Z.attn & 0x0004)
+        zb_mmu030_off();                /* (audit 2026-12-24 ZINE-05: nor a 68030's) */
     extern u32 zb_tracing;
     if (zb_tracing) {
         zb_screen_report();
@@ -1059,7 +1061,15 @@ void zx_FreeMem(u32 p, u32 size)
 {
     if (!p || !size)
         return;
-    if (zm_free(p, size) < 0) {         /* say which block before the alert: the address tells whose it was */
+    /* Audit 2026-12-24 ZINE-08: a region's MemHeader spans the whole region, Zenix's used blocks included, so a
+     * FreeMem with too big a size (or of a stale pointer) whose bytes lay in a used Zenix block was taken, and the
+     * next AllocMem handed Zenix's memory to the program. Only memory the plan gave the program can come back: the
+     * block must lie inside one of its chunks. */
+    u32 fp = p & ~7u, fn = (size + (p & 7) + 7) & ~7u;
+    int mine = 0;
+    for (u32 i = 0; i < Z.nchunk && !mine; i++)
+        mine = fp >= Z.chunk[i].addr && fn <= Z.chunk[i].len && fp - Z.chunk[i].addr <= Z.chunk[i].len - fn;
+    if (!mine || zm_free(p, size) < 0) {    /* say which block before the alert: the address tells whose it was */
         static const char hx[] = "0123456789abcdef";
         char t[] = "ZINE: FreeMem of 00000000 bytes at 00000000, in no memory list\n";
         p &= ~7u;

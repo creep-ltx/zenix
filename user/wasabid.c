@@ -126,7 +126,7 @@ static void tost(const struct ustat *s, struct wsb_stat *st)
 {
     st->mode = s->mode;
     st->size = s->size;
-    st->mtime = s->mtime;
+    st->mtime = zlocal(s->mtime);       /* (told as an AmigaDOS datestamp only, which is local time: D128) */
     st->uid = s->uid;
 }
 int wsb_os_fstat(int fd, struct wsb_stat *st)
@@ -476,7 +476,7 @@ int wsb_os_keymap(uint8_t map[4][64])
     static struct ukeymap k;
     memset(&k, 0, sizeof k);
     k.size = sizeof k;
-    int r = sys3(89, CON_KEYMAP, (u32)&k, KMAP_GET);
+    int r = sys_conkeymap(&k, KMAP_GET);
     if (r < 0)
         return r;
     memcpy(map, k.map, sizeof k.map);

@@ -40,6 +40,8 @@ theme that may carry the look's lines (3.5); a file without it is read the same 
 - Colours, `#RRGGBB`: `desktop`, `window`, `text`, `text-dim`, `accent`, `accent-text`, `select`, `select-text`,
   `field`, `field-text`, `border`, `panel`, `panel-text`, `title-active`, `title-inactive`, `title-text`,
   `title-text-inactive`, `danger`, `ok`, `warn`, `shadow`, `group`.
+- `menu-text accent` - the chosen menu item is written in `accent-text`, for a theme whose `menu-select` picture is in
+  its accent colour. Without the line it is `select-text`.
 - `classic` and 16 colours: the pens of classic (AmigaOS-style) programs.
 - `term-palette` and 16 colours, `term-cursor`, `term-select`, `term-font NAME SIZE`: the terminal's.
 - `syntax-NAME` and `editor-line`, `editor-gutter`: the editor's colours.

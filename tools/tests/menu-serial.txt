@@ -1,0 +1,25 @@
+wait Type a line and Return: boot N 90
+burst \x00\xff\x00\x81
+send 2
+send \r
+wait Not understood: boot 1-4, stop or menu, and Return\. 20
+send \r
+send 1\r
+burst stop\r
+wait The countdown is stopped\. 20
+sleep 8
+send menu\r
+wait The countdown is stopped\.\nType a line 20
+send bott\x08\x08ot 3 \r
+wait ^serchk: |\nserchk:  60
+wait serchk ended with code 0\nType menu or boot N, and Return\. 30
+send menu\r
+wait Entry 1 \(\*\) starts in 60 s 30
+burst boot 2\r\n
+wait nosuchkernel ended with code 20 60
+burst boot 1\r\n
+wait zenix:/# 150
+sleep 1
+send echo zb\x6fk\r
+sleep 2
+stop

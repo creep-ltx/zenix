@@ -30,6 +30,7 @@ struct zf_pkg {
     int ndep; char *dep[ZF_MAXDEP]; unsigned depv[ZF_MAXDEP];
     int ntakes; char *takes[ZF_MAXTAKES];  /* takes OTHER (D22 8.4.4: its files become this package's) */
     int nent; struct zf_ent *ent;
+    unsigned short *order;              /* the entries' numbers sorted by path (zf_find_ent) */
     const unsigned char *tgz; unsigned tgzlen;      /* the parts, in the bundle (zf_bundle_parse) */
     const unsigned char *man; unsigned manlen;
 };

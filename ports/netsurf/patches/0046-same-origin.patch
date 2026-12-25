@@ -1,0 +1,468 @@
+Zenix patch 0046: the same-origin policy for fetch() and XMLHttpRequest
+
+What: a page's script may ask http and https addresses only (never file:, about: or resource:, after a redirect
+either), from an https page https only. Another origin gets no cookies and no saved login, is told the page's origin,
+and its answer is given to the script only when Access-Control-Allow-Origin names that origin or "*" (then only the
+safe headers and those it exposes); anything a plain form could not send (JSON, own headers) is asked for first with
+OPTIONS. A script's headers are checked (one line each; Cookie, Host, Origin ... are the browser's). Set-Cookie is
+never shown to a script. The natives object __ns is deleted when runtime.js has run.
+Why: the audit of 2026-12-24 (desktop2-01): any page's script could read the user's files and every other site as the
+logged-in user, and send them away. Not done: credentials: "include" (always sent without), mode: "no-cors".
+With it: ports/netsurf/zenix/fetch_http.c obeys X-Zenix-Cross and X-Zenix-Method (never sent on).
+From: Zenix (2026-12-24).
+
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -516,6 +516,14 @@ struct nat_fetch {
+ 	nsurl *url;
+ 	char *body;
+ 	char **headers; /* NULL terminated "Name: value" */
++	/* (Zenix patch 0046: the same-origin policy) */
++	char **sent;	/* the headers this request went out with */
++	char *origin;	/* the page's: "https://host[:port]", or "null" */
++	char *at;	/* the origin of the address asked last */
++	bool cross;	/* another origin was asked: stays so */
++	bool tainted;	/* one other origin sent it on to another */
++	bool preflight;	/* the request under way is the OPTIONS one */
++	bool allowed;	/* the server at this address said yes to it */
+ 	struct nat_buf hdrs;
+ 	struct nat_buf data;
+ 	long status;
+@@ -528,6 +536,316 @@ static struct nat_fetch *nat_fetches;
+ 
+ static void nat_fetch_callback(const fetch_msg *msg, void *p);
+ 
++/* ---- (Zenix patch 0046) the same-origin policy and CORS ---- */
++
++static void nat_strv_free(char **v)
++{
++	for (int i = 0; v != NULL && v[i] != NULL; i++)
++		free(v[i]);
++	free(v);
++}
++
++/** a script's request may go to http and https only: never file:, about: ... */
++static bool nat_is_web(nsurl *url, bool *tls)
++{
++	lwc_string *s = nsurl_get_component(url, NSURL_SCHEME);
++	bool https, web;
++
++	if (s == NULL)
++		return false;
++	https = strcasecmp(lwc_string_data(s), "https") == 0;
++	web = https || strcasecmp(lwc_string_data(s), "http") == 0;
++	lwc_string_unref(s);
++	if (tls != NULL)
++		*tls = https;
++	return web;
++}
++
++/** "scheme://host[:port]" (malloc'd); "null" for an address that has none */
++static char *nat_origin(nsurl *url)
++{
++	lwc_string *host, *port;
++	char *o = NULL;
++	bool tls;
++
++	if (url == NULL || !nat_is_web(url, &tls))
++		return strdup("null");
++	host = nsurl_get_component(url, NSURL_HOST);
++	if (host == NULL)
++		return strdup("null");
++	port = nsurl_get_component(url, NSURL_PORT);
++	if (port != NULL && (lwc_string_length(port) == 0 ||
++			atoi(lwc_string_data(port)) == (tls ? 443 : 80))) {
++		lwc_string_unref(port);
++		port = NULL;
++	}
++	size_t n = lwc_string_length(host) + 16 +
++			(port ? lwc_string_length(port) : 0);
++	o = malloc(n);
++	if (o != NULL) {
++		snprintf(o, n, "%s://%s%s%s", tls ? "https" : "http",
++				lwc_string_data(host), port ? ":" : "",
++				port ? lwc_string_data(port) : "");
++		for (char *c = o; *c != '\0'; c++)
++			if (*c >= 'A' && *c <= 'Z')
++				*c += 32;
++	}
++	lwc_string_unref(host);
++	if (port != NULL)
++		lwc_string_unref(port);
++	return o;
++}
++
++static bool nat_name_is(const char *line, const char *name)
++{
++	size_t n = strlen(name);
++	return strncasecmp(line, name, n) == 0 && line[n] == ':';
++}
++
++/** a header a script gives may be sent: one line, a proper name, not one that
++ * is the browser's own to set */
++static bool nat_header_ok(const char *h)
++{
++	static const char *const own[] = { "accept-charset", "accept-encoding",
++		"access-control-request-headers",
++		"access-control-request-method", "connection",
++		"content-length", "cookie", "cookie2", "date", "dnt", "expect",
++		"host", "keep-alive", "origin", "referer", "set-cookie", "te",
++		"trailer", "transfer-encoding", "upgrade", "via" };
++	const char *c = h;
++
++	while ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') ||
++	       (*c >= '0' && *c <= '9') ||
++	       (*c != '\0' && strchr("!#$%&'*+-.^_`|~", *c) != NULL))
++		c++;
++	if (c == h || *c != ':')
++		return false;
++	for (; *c != '\0'; c++)
++		if (((unsigned char)*c < 32 && *c != '\t') || *c == 127)
++			return false;
++	if (strncasecmp(h, "proxy-", 6) == 0 ||
++	    strncasecmp(h, "sec-", 4) == 0 ||
++	    strncasecmp(h, "x-zenix-", 8) == 0)
++		return false;
++	for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++)
++		if (nat_name_is(h, own[i]))
++			return false;
++	return true;
++}
++
++static const char *nat_value(const char *line)
++{
++	const char *v = strchr(line, ':') + 1;
++	while (*v == ' ' || *v == '\t')
++		v++;
++	return v;
++}
++
++/** a header another origin gets without being asked first (Fetch, "CORS-
++ * safelisted request-header"): what a plain form could have sent */
++static bool nat_header_simple(const char *h)
++{
++	const char *v = nat_value(h);
++
++	if (strlen(v) > 128)
++		return false;
++	if (nat_name_is(h, "accept") || nat_name_is(h, "accept-language") ||
++	    nat_name_is(h, "content-language"))
++		return true;
++	if (nat_name_is(h, "content-type")) {
++		static const char *const t[] = {
++			"application/x-www-form-urlencoded",
++			"multipart/form-data", "text/plain" };
++		size_t n = strcspn(v, "; \t");
++		for (int i = 0; i < 3; i++)
++			if (strlen(t[i]) == n && strncasecmp(v, t[i], n) == 0)
++				return true;
++	}
++	return false;
++}
++
++/** the value of an answer's header (malloc'd), NULL when it has none */
++static char *nat_answer(const struct nat_fetch *f, const char *name)
++{
++	const char *p = f->hdrs.d, *e;
++
++	for (; p != NULL && *p != '\0'; p = *e != '\0' ? e + 1 : e) {
++		e = p + strcspn(p, "\n");
++		if (nat_name_is(p, name)) {
++			const char *v = p + strlen(name) + 1, *w = e;
++			while (v < w && (*v == ' ' || *v == '\t'))
++				v++;
++			while (w > v && (w[-1] == ' ' || w[-1] == '\t' ||
++					w[-1] == '\r'))
++				w--;
++			return strndup(v, w - v);
++		}
++	}
++	return NULL;
++}
++
++/** the comma list has the word (n long), or, with star, "*" */
++static bool nat_listed(const char *list, const char *word, size_t n, bool star)
++{
++	while (list != NULL && *list != '\0') {
++		size_t k;
++		list += strspn(list, ", \t");
++		k = strcspn(list, ", \t");
++		if ((k == n && strncasecmp(list, word, n) == 0) ||
++		    (star && k == 1 && *list == '*'))
++			return true;
++		list += k;
++	}
++	return false;
++}
++
++/** the server lets the page's origin have its answer */
++static bool nat_origin_allowed(const struct nat_fetch *f)
++{
++	char *v = nat_answer(f, "access-control-allow-origin");
++	bool ok = v != NULL && (strcmp(v, "*") == 0 ||
++			strcmp(v, f->tainted ? "null" : f->origin) == 0);
++	free(v);
++	return ok;
++}
++
++/** the OPTIONS request's answer lets the real one be sent */
++static bool nat_preflight_ok(const struct nat_fetch *f)
++{
++	char *l;
++	bool ok = f->status >= 200 && f->status < 300 && nat_origin_allowed(f);
++
++	if (!ok)
++		return false;
++	l = nat_answer(f, "access-control-allow-headers");
++	for (int i = 0; ok && f->headers != NULL && f->headers[i]; i++) {
++		const char *h = f->headers[i];
++		size_t n = strcspn(h, ":");
++		if (!nat_header_simple(h))	/* ("*" is not a login's) */
++			ok = nat_listed(l, h, n,
++					!nat_name_is(h, "authorization"));
++	}
++	free(l);
++	return ok;
++}
++
++/** another origin's answer: only the headers a page may read are kept */
++static void nat_filter_headers(struct nat_fetch *f)
++{
++	static const char *const safe[] = { "cache-control",
++		"content-language", "content-length", "content-type",
++		"expires", "last-modified", "pragma" };
++	char *more = nat_answer(f, "access-control-expose-headers");
++	char *p = f->hdrs.d, *o = p, *e;
++
++	for (; p != NULL && *p != '\0'; p = e) {
++		size_t n;
++		bool keep = false;
++		e = p + strcspn(p, "\n");
++		if (*e != '\0')
++			e++;
++		n = strcspn(p, ":\n");
++		for (int i = 0; i < 7; i++)
++			keep |= strlen(safe[i]) == n &&
++					strncasecmp(p, safe[i], n) == 0;
++		if (keep || nat_listed(more, p, n, true)) {
++			memmove(o, p, e - p);
++			o += e - p;
++		}
++	}
++	if (o != NULL) {
++		*o = '\0';
++		f->hdrs.len = o - f->hdrs.d;
++	}
++	free(more);
++}
++
++/** the headers of the request about to go out, into f->sent */
++static bool nat_make_headers(struct nat_fetch *f)
++{
++	size_t n = 0, k = 0, len = 40;
++	char **v, *l;
++
++	nat_strv_free(f->sent);
++	f->sent = NULL;
++	while (f->headers != NULL && f->headers[n] != NULL)
++		len += strlen(f->headers[n++]) + 2;
++	v = calloc(n + 6, sizeof(char *));
++	if (v == NULL)
++		return false;
++	f->sent = v;
++	if (f->cross) {
++		const char *o = f->tainted ? "null" : f->origin;
++		if ((l = malloc(strlen(o) + 9)) == NULL)
++			return false;
++		sprintf(l, "Origin: %s", o);
++		v[k++] = l;
++		if ((v[k++] = strdup("X-Zenix-Cross: 1")) == NULL)
++			return false;	/* (the fetcher's: no cookies, no login) */
++	}
++	if (!f->preflight) {
++		for (size_t i = 0; i < n; i++)
++			if ((v[k++] = strdup(f->headers[i])) == NULL)
++				return false;
++		return true;
++	}
++	if ((v[k++] = strdup("X-Zenix-Method: OPTIONS")) == NULL ||
++	    (v[k++] = strdup(f->body ? "Access-Control-Request-Method: POST" :
++			"Access-Control-Request-Method: GET")) == NULL ||
++	    (l = malloc(len)) == NULL)
++		return false;
++	strcpy(l, "Access-Control-Request-Headers: ");
++	for (size_t i = 0, any = 0; i < n; i++) {
++		if (nat_header_simple(f->headers[i]))
++			continue;
++		if (any++)
++			strcat(l, ",");
++		strncat(l, f->headers[i], strcspn(f->headers[i], ":"));
++	}
++	v[k++] = l;
++	return true;
++}
++
++/** where the request goes now, and what that asks for; false: never sent */
++static bool nat_policy(struct nat_fetch *f)
++{
++	char *at;
++	bool tls;
++
++	if (!nat_is_web(f->url, &tls) || f->origin == NULL)
++		return false;
++	if (!tls && strncmp(f->origin, "https:", 6) == 0)
++		return false;		/* (mixed content) */
++	at = nat_origin(f->url);
++	if (at == NULL)
++		return false;
++	if (f->at == NULL || strcmp(at, f->at) != 0) {
++		if (f->cross && f->at != NULL)
++			f->tainted = true;
++		if (strcmp(at, f->origin) != 0 || strcmp(at, "null") == 0)
++			f->cross = true;
++		f->allowed = false;
++		for (int i = 0; f->at != NULL && f->headers != NULL &&
++				f->headers[i] != NULL; )
++			if (nat_name_is(f->headers[i], "authorization")) {
++				/* a login is not handed on to another site */
++				free(f->headers[i]);
++				for (int j = i; (f->headers[j] =
++						f->headers[j + 1]); j++)
++					;
++			} else
++				i++;
++	}
++	free(f->at);
++	f->at = at;
++	f->preflight = false;
++	for (int i = 0; f->cross && !f->allowed && f->headers != NULL &&
++			f->headers[i] != NULL; i++)
++		if (!nat_header_simple(f->headers[i]))
++			f->preflight = true;
++	return true;
++}
++
+ static void nat_fetch_free(struct nat_fetch *f)
+ {
+ 	struct nat_fetch **pp;
+@@ -547,6 +865,9 @@ static void nat_fetch_free(struct nat_fetch *f)
+ 			free(f->headers[i]);
+ 		free(f->headers);
+ 	}
++	nat_strv_free(f->sent);
++	free(f->origin);
++	free(f->at);
+ 	free(f->hdrs.d);
+ 	free(f->data.d);
+ 	free(f->error);
+@@ -598,6 +919,8 @@ static bool nat_fetch_begin(struct nat_fetch *f)
+ 	nsurl *referer = NULL;
+ 	nserror err;
+ 
++	if (!nat_policy(f) || !nat_make_headers(f))
++		return false;
+ 	if (f->t != NULL && f->t->htmlc != NULL)
+ 		referer = f->t->htmlc->base_url;
+ 
+@@ -608,8 +931,8 @@ static bool nat_fetch_begin(struct nat_fetch *f)
+ 	f->status = 0;
+ 
+ 	err = fetch_start(f->url, referer, nat_fetch_callback, f, false,
+-			f->body, NULL, false, false,
+-			(const char **)f->headers, &f->fetch);
++			f->preflight ? NULL : f->body, NULL, false, false,
++			(const char **)f->sent, &f->fetch);
+ 	return err == NSERROR_OK;
+ }
+ 
+@@ -632,9 +955,15 @@ static void nat_fetch_callback(const fetch_msg *msg, void *p)
+ 	case FETCH_HEADER:
+ 		if (f->status == 0 && f->fetch != NULL)
+ 			f->status = fetch_http_code(f->fetch);
+-		nat_buf_add(&f->hdrs, msg->data.header_or_data.buf,
+-				msg->data.header_or_data.len);
+-		if (msg->data.header_or_data.len > 11 &&
++		if (msg->data.header_or_data.len <= 10 ||
++		    strncasecmp((const char *)msg->data.header_or_data.buf,
++				"Set-Cookie", 10) != 0) {
++			/* (never a script's to read: HttpOnly's promise) */
++			nat_buf_add(&f->hdrs, msg->data.header_or_data.buf,
++					msg->data.header_or_data.len);
++			nat_buf_add(&f->hdrs, "\n", 1);
++		}
++		if (!f->cross && msg->data.header_or_data.len > 11 &&
+ 		    strncasecmp((const char *)msg->data.header_or_data.buf,
+ 				"Set-Cookie:", 11) == 0) {
+ 			char *h = strndup((const char *)
+@@ -662,6 +991,17 @@ static void nat_fetch_callback(const fetch_msg *msg, void *p)
+ 		if (f->status == 0)
+ 			f->status = 200;
+ 		f->fetch = NULL;
++		if (f->preflight && nat_preflight_ok(f)) {
++			f->allowed = true;
++			guit->misc->schedule(0, nat_fetch_restart, f);
++			break;
++		}
++		if (f->preflight || (f->cross && !nat_origin_allowed(f))) {
++			NSLOG(netsurf, INFO, "script: %s does not let %s "
++					"read its answer", f->at, f->origin);
++			f->error = strdup("blocked: another site");
++		} else if (f->cross)
++			nat_filter_headers(f);
+ 		f->done = true;
+ 		guit->misc->schedule(0, nat_fetch_deliver, f);
+ 		break;
+@@ -669,7 +1009,8 @@ static void nat_fetch_callback(const fetch_msg *msg, void *p)
+ 	case FETCH_REDIRECT: {
+ 		nsurl *next = NULL;
+ 		f->fetch = NULL;
+-		if (f->redirects++ < 20 && msg->data.redirect != NULL &&
++		if (!f->preflight && f->redirects++ < 20 &&
++		    msg->data.redirect != NULL &&
+ 		    nsurl_join(f->url, msg->data.redirect, &next) ==
+ 				NSERROR_OK) {
+ 			nsurl_unref(f->url);
+@@ -716,7 +1057,7 @@ static JSValue nat_fetch(JSContext *ctx, JSValueConst this_val,
+ 	struct jsthread *t = nat_thread(ctx);
+ 	struct nat_fetch *f;
+ 	const char *s;
+-	uint32_t nh = 0, i;
++	uint32_t nh = 0, i, k;
+ 	nsurl *url;
+ 
+ 	if (t == NULL || argc < 5)
+@@ -742,6 +1083,8 @@ static JSValue nat_fetch(JSContext *ctx, JSValueConst this_val,
+ 	}
+ 	f->t = t;
+ 	f->url = url;
++	f->origin = nat_origin(t->htmlc != NULL ?
++			content_get_url(&t->htmlc->base) : NULL);
+ 	JS_ToInt32(ctx, &f->id, argv[0]);
+ 
+ 	if (JS_IsArray(argv[3])) {
+@@ -750,11 +1093,13 @@ static JSValue nat_fetch(JSContext *ctx, JSValueConst this_val,
+ 		JS_FreeValue(ctx, lenv);
+ 	}
+ 	f->headers = calloc(nh + 1, sizeof(char *));
+-	for (i = 0; f->headers != NULL && i < nh; i++) {
++	for (i = 0, k = 0; f->headers != NULL && i < nh; i++) {
+ 		JSValue hv = JS_GetPropertyUint32(ctx, argv[3], i);
+ 		const char *hs = JS_ToCString(ctx, hv);
+ 		if (hs != NULL) {
+-			f->headers[i] = strdup(hs);
++			if (nat_header_ok(hs) &&
++			    (f->headers[k] = strdup(hs)) != NULL)
++				k++;
+ 			JS_FreeCString(ctx, hs);
+ 		}
+ 		JS_FreeValue(ctx, hv);
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -3947,4 +3947,7 @@ global.Notification.requestPermission = function () { return Promise.resolve('de
+ /* unhandled promise rejections are reported, not fatal */
+ global.addEventListener('unhandledrejection', function () {});
+ 
++/* (Zenix patch 0046) the natives are this file's, not the page's */
++delete global.__ns;
++
+ })(globalThis);

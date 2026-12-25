@@ -21,6 +21,9 @@ send dd if=df1 of=/tmp/d\r
 wait 1760\+0 records out 150
 send sha256sum /tmp/d\r
 wait [0-9a-f]{64}  /tmp/d 90
+send dd if=df1 of=/dev/null skip=1000 count=660 & /tests/resptest 500; wait\r
+wait resptest: ran 60
+wait 660\+0 records out 90
 send fdisk list\r
 sleep 6
 send sync\r

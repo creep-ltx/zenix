@@ -26,7 +26,7 @@ OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-wb.XXXXXX")}; mkdir -p "$OUT
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 THEMES=${WB_THEMES:-wb13 wb3 wb4}
-make -s -j"${ZENIX_JOBS:-8}" BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-term.zx" "$B/zenith-files.zx" "$B/zenith-settings.zx" "$B/zenith-archive.zx" \
     >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }

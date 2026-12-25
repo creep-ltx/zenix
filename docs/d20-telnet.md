@@ -429,8 +429,13 @@ anything but a console (4.5), and telnet's fallback (3.5) covers running on a pt
   controlling tty it is** (POSIX's carrier rule plus a cut-down orphaned-group rule, so a stopped job never waits for
   ever with SIGHUP pending); reads on the slave give 0 (end of file), writes -EIO. The shell, on SIGHUP, sends SIGHUP
   and SIGCONT to its jobs and ends (bash's rule). **The master side:** when no slave is open, a master read gives -EIO
-  and `poll` reports POLLHUP (Linux), which is how `telnetd` learns the session ended. Consoles never hang up (no
-  carrier); `cu` and the serial port still have no carrier detect.
+  and `poll` reports POLLHUP (Linux), which is how `telnetd` learns the session ended. A console hangs up when its session is over
+  (audit 2026-12-24 CON-01; before: "consoles never hang up", and a program a user left running kept the console and
+  read the next login's keys): init calls `TTYC_HANGUP` on the console before it starts the next login there: SIGHUP
+  then SIGCONT to every process whose controlling tty it is, which then has none (`TTY_GONE`), its descriptors of
+  the console dead as a hung-up pty's, a reader asleep on it woken to the end, the console's mode, foreground,
+  typed input, font, rules, screen and scrollback as new. Spared: init, the kernel's servers and what they started,
+  root's daemons. No carrier: `cu` and the serial port still have no carrier detect.
 - **Window size, SIGWINCH:** each tty gets a size (a console's is the screen's); a master sets its slave's size (from
   NAWS in `telnetd`), which sends SIGWINCH to the slave's foreground group; `SYS_ttyinfo` keeps its frozen meaning
   ("this process's tty's size") and answers a pty's. Setting needs one new call: `SYS_ttyctl (fd, op, arg)` with

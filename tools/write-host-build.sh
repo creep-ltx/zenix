@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 o=$1; shift
 SRC="display/office/wdoc.c display/office/wlay.c display/office/wio.c display/office/wfont.c display/office/iff.c display/ttf/ttf.c
-     display/office/wzip.c display/office/docx.c display/office/odt.c display/office/zdoc.c ports/ahiru/upstream/core/zip.c display/ztools/zdefl.c display/office/wprint.c display/office/pdfw.c display/office/wspell.c"
+     display/office/wzip.c display/office/docx.c display/office/odt.c display/office/zdoc.c ports/ahiru/upstream/core/zip.c display/ztools/zdefl.c user/zcrc.c display/office/wprint.c display/office/pdfw.c display/office/wspell.c"
 # (zdoc.c is Sheet's too: what of it Write does not call is left out by the linker)
 # every allocation goes through the test (t_malloc ...), which lets the Nth one fail when it is asked to
 DEF="-Dmalloc=t_malloc -Dcalloc=t_calloc -Drealloc=t_realloc -DWITH_FILES -DWITH_PDF -DWITH_SPELL -ffunction-sections -fdata-sections -Wl,--gc-sections"

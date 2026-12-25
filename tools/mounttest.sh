@@ -45,7 +45,7 @@ has "umount ends it for good (only the root's fsd left)" '^(.*# )?fsd-left=1$'
 has "... and its name is gone" 'svctest call fs\.ide0p1 1: -1 in [0-9]+ ms$'
 has "a failed mount says why" '^mount: cannot mount ide0p2: its filesystem server did not start \(see dmesg\)$'
 has "... and leaves no service (the name is free again)" 'svctest port fs\.ide0p2: [0-9]+$'
-has "ordinary ports used up" 'svctest ports: 16 made, then -2$'
+has "ordinary ports used up" 'svctest ports: 28 made, then -2$'
 [ "$(tr -d '\r' < $L | grep -acE '^(.*# )?kept-across$')" -ge 3 ] && check "... root's mount still works meanwhile; umount then mount at once with all twelve slots in use works" ok || check "... root's mount still works meanwhile; umount then mount at once with all twelve slots in use works" bad
 has "a thirteenth service is refused" 'svctest reg d10: -16$'
 has "... and mount says so" '^mount: too many filesystems mounted$'
@@ -181,7 +181,10 @@ has "D26 17: a service whose program is a link into a mount starts and serves" '
 has "D26 4: a server's FS_LINKED with bits outside the table: -EIO" '^cat: /tmp/ml/x: input/output error$'
 has "D26 4: ... one to a request that never asks (a read): -EIO" '^sha256sum: /tmp/ml/f: input/output error$'
 has "D26 4: ... a valid one goes on at its text, from /" '^stat: /tmp/ml/z: no such file or directory$'
-is "D26 4: ... and that server unmounts" cml 0
+has "audit 2026-12-24 FS-07: a server's read count beyond what was asked is -EIO for the program" '^sha256sum: /tmp/ml/g: input/output error$'
+has "audit 2026-12-24 FS-04: umount says that the server could not save its last changes" '^umount: /tmp/ml: unmounted, but its last changes could not be saved: check the volume$'
+is "FS-04: ... with status 1" cml 1
+is "D26 4: ... and that server is unmounted all the same" cmm 0
 is "D26: everything unmounted at the end" um-end 0
 has "D26: the links script ran to the end" '^(.*# )?links-done$'
 tr -d '\r' < $L | awk '/^lk-(link|direct)$/ { m = $0 } /^real/ && m { print "INFO D26 200 test -e (FS-UAE, not hardware): " m " " $2; m = "" }'

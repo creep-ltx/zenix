@@ -44,7 +44,7 @@ static void title_of(struct zw *w)
         w->pid = in.pid;
     }
 }
-int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id)); }
+int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id) || leave_win(id) || notice_win(id)); }
 
 void focus_win(int id)
 {
@@ -66,6 +66,7 @@ void focus_other(int gone)
         if (zws[i].id && zws[i].id != gone && zws[i].ws == cur_ws && !zws[i].min)
             id = zws[i].id;
     focus_win(id);
+    leave_top();                        /* (a question answered while logging out: the list is not left under it) */
 }
 
 /* ---- programs ---- */
@@ -97,6 +98,7 @@ void run(const char *cmd)
             dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
         else if (verbose)
             dprintf(1, "zenith: run %s\n", cmd);
+        started(cmd, pid, pid, 0);      /* (notice.c: one that cannot start says so on the screen) */
         return;
     }
     char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
@@ -105,10 +107,12 @@ void run(const char *cmd)
         dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
     else if (verbose)
         dprintf(1, "zenith: run %s\n", cmd);
+    started(cmd, pid, pid, 1);
 }
 static void reap(void)
 {
-    while (sys_waitnb(-1) >= 0)
+    started_poll();                     /* the programs just started first: their status is wanted */
+    while (!started_any() && sys_waitnb(-1) >= 0)   /* (any child: only while none of those is watched) */
         ;
 }
 
@@ -365,6 +369,7 @@ static void frame_click(const struct dpyev *e)
     default: focus_win(e->win); break;
     }
 }
+static int publish(const char *name);
 static int wm_event(struct dpyev *e)
 {
     if (verbose > 1 && e->type != EV_EXPOSE && e->type != EV_MOTION)
@@ -379,12 +384,16 @@ static int wm_event(struct dpyev *e)
         if (!w)
             return 1;
         title_of(w);
+        started_window(w->pid);
         if (e->arg & 0x100) {           /* there before the session: on this workspace as it is */
             focus_win(w->id);
             panel_draw();
             return 1;
         }
         place_new(w, e);
+        /* (audit 2026-12-24, desktop-18) the focus first: the window then comes onto the screen in the active look.
+         * Shown first, its frame and shadow were painted inactive and painted again at once for the focus. */
+        dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);
         dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         focus_win(w->id);
         panel_draw();
@@ -443,8 +452,12 @@ static int wm_event(struct dpyev *e)
         return 1;
     case EV_SCREEN:                     /* a new mode (the screen's size): the panel and the wallpaper follow; the kit
                                          * reads the theme again on DPYS_THEME/DPYS_FONT (theme_hook below) */
-        if (!(e->code & (DPYS_THEME | DPYS_FONT)))
-            screen_changed();
+        if (!(e->code & (DPYS_THEME | DPYS_FONT))) {
+            if (desk_resized())
+                publish(zt_th.name);    /* (the wallpaper's pictures were given back: read again, then theme_hook) */
+            else
+                screen_changed();
+        }
         return 0;
     }
     if ((int)e->win == desk_id && desk_id > 0) {
@@ -483,8 +496,43 @@ void screen_changed(void)
     panel_draw();
 }
 static void theme_hook(void) { screen_changed(); }
+/* (events lost: many windows closed or opened at once.) What the server has is asked: a window that went is forgotten,
+ * one never heard of is placed and shown. Before, only the titles were read again: the closed windows stayed in the
+ * panel and Log out waited for them (found on the A1200 with twenty calculators, 2026-12-25) */
+static int wm_event(struct dpyev *e);
+static void windows_again(void)
+{
+    struct dpyrwin *rw = malloc(NZW * sizeof *rw);
+    int n = rw ? dpy_call(DPY_REMOTE, RM_WINS, (u32)rw, NZW, 0) : -1;
+    struct dpyev e;
+    for (int i = 0; i < NZW && n >= 0; i++) {
+        int k = 0;
+        if (!zws[i].id)
+            continue;
+        while (k < n && rw[k].id != zws[i].id)
+            k++;
+        if (k < n)
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_GONE;
+        e.win = (u16)zws[i].id;
+        wm_event(&e);
+    }
+    for (int k = n - 1; k >= 0; k--) {  /* (from the back: the front one comes last, as it would have) */
+        if (rw[k].pid == sys_getpid() || rw[k].kind == WK_OVERLAY || zw_get(rw[k].id))
+            continue;
+        memset(&e, 0, sizeof e);
+        e.type = EV_WM_NEW;
+        e.win = rw[k].id;
+        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0));
+        e.x = rw[k].fx, e.y = rw[k].fy, e.w = rw[k].iw, e.h = rw[k].ih;
+        wm_event(&e);
+    }
+    free(rw);
+}
 static void lost_hook(void)
 {
+    windows_again();
     for (int i = 0; i < NZW; i++)
         if (zws[i].id && !own_win(zws[i].id))
             title_of(&zws[i]);
@@ -506,6 +554,8 @@ static int publish(const char *name)
 {
     struct zt_theme t;
     int r = zt_theme_read(&t, name, 0);
+    if (r >= 0 && !desk_art())
+        t.wallart[0] = 0;               /* (short of memory: the art is not read at all, desk.c) */
     if (r >= 0)
         r = zt_theme_publish(&t);
     if (r < 0)
@@ -623,15 +673,12 @@ static void start_programs(void)
     }
 }
 
-/* ---- leaving ---- */
-void logout(void) { quit = 1; }
+/* ---- leaving (leave.c: Log out asks the programs' windows to close; this is the end after it) ---- */
 static void end_session(void)
 {
     menu_close();
     cal_close();
-    for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
-        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGTERM);
+    leave_kill(SIGTERM);                /* what is still there (Log out anyway, or the server gone) is asked to end */
     if (mouse0_ok)                      /* (the mouse as the session found it) */
         dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_SET, 0, 0);
     if (scale0 > 0 && (scale0 & 0xFF) != 2)     /* (and the desktop's scale) */
@@ -641,12 +688,13 @@ static void end_session(void)
         reap();
         sys_sleep(5);
     }
-    for (int i = 0; i < NZW; i++)
-        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
-            sys_killsig(zws[i].pid, SIGKILL);
+    leave_kill(SIGKILL);
     reap();
 }
-static void on_signal(int sig) { (void)sig; quit = 1; }
+/* SIGINT or SIGTERM: Log out, as the menu's (the programs are asked); a second one ends the session now */
+static volatile int sigs;
+static int sig_seen;
+static void on_signal(int sig) { (void)sig; sigs++; }
 
 static const char USAGE[] = "usage: zenith [-v] [-theme NAME]\n       zenith -K\n";
 int main(int argc, char **argv)
@@ -759,13 +807,22 @@ int main(int argc, char **argv)
     desk_open();
     panel_open();
     grabs_set(0);
-    start_programs();
+    if (!getenv("SESSION_AGAIN"))       /* (started again by login after a fault: the user's programs are running) */
+        start_programs();
     dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
             napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
     while (!quit) {
-        int s = zt_step(desk_busy() ? 2 : panel_wait());
+        int s = zt_step(desk_busy() ? 2 : leave_wait(panel_wait()));
         if (s <= 0)
             break;                      /* the server is gone */
+        if (sigs) {
+            if (sigs > 1 || sig_seen)
+                break;
+            sig_seen = 1;
+            sigs = 0;
+            logout();
+        }
+        leave_poll();
         if (hup)
             settings_again();
         desk_step();

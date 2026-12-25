@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # The panel's clock and its calendar pop-up (DESIGN D73, docs/d73-zenith-clock.md 8) in FS-UAE through the cage rig, as
 # tools/zsession-test.sh runs Zenith's session (an A1200, 68EC020, 8 MB fast RAM, a pretend card at 32 bits):
-#  - the clock set by `date -s` to 2026-12-15 13:04:50 UTC; the settings name Europe/Stockholm, the long date, the week
+#  - the clock set by `date -u -s` to 2026-12-15 13:04:50 UTC; the settings name Europe/Stockholm, the long date, the week
 #    number and seconds: the session says the text it drew ("Tuesday 15 December 2026  Week 51  14:04:5x")
 #  - two dumps a second and a half apart: the seconds changed, and every changed pixel is inside the clock's own area
 #  - a click on the clock opens the calendar (2026-12, today the 15th, week 51); the store (~/.local/share/calendar: a
@@ -19,7 +19,7 @@ B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/calday.zx" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
@@ -114,7 +114,7 @@ EOF
 cat >"$OUT/zc-script.txt" <<EOS
 wait zenix:/# 150
 sleep 2
-send date -s "2026-12-15 13:04:50"\r
+send date -u -s "2026-12-15 13:04:50"; date "+zc-date %H:%M"\r
 sleep 1
 send ztgallery -fb 800x600x4 -s /root/zc/s.txt\r
 wait zenith: leaving 2400
@@ -128,7 +128,8 @@ send sync; echo zc-end-\$((40+2))\r
 wait zc-end-42 60
 shot end
 EOS
-ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zc.fs-uae" || exit 1
+# (24 MB: with less than 14 MB free the session leaves the theme's art out of the wallpaper, desk.c desk_art, and the model draws it)
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zc.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=4800 timeout -k 20 4900 python3 tools/shot.py "$OUT/zc.fs-uae" "$OUT/zc-script.txt" "$OUT/zc" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zc-serial-all.txt; tr -d '\r' < "$OUT/zc.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
@@ -142,6 +143,8 @@ CL=$(grep -a 'zenith: clock "' "$L" | head -1)
 echo "  $CL"
 echo "$CL" | grep -q '"Tuesday 15 December 2026  Week 51  14:[01][0-9]:[0-9][0-9]" at [0-9]* [0-9]*, zone Europe/Stockholm'
 check "the clock: the long date, the ISO week and seconds in Stockholm's time (13:04 UTC is 14:04 CET)" $?
+DT=$(grep -a '^zc-date ' "$L" | head -1 | cut -d' ' -f2)
+[ "$DT" = 14:04 ]; check "date(1) says the panel's local time (D128: $DT)" $?
 CX=$(echo "$CL" | sed -n 's/.*" at \([0-9]*\) \([0-9]*\),.*/\1/p'); CW=$(echo "$CL" | sed -n 's/.*" at \([0-9]*\) \([0-9]*\),.*/\2/p')
 r=$(python3 - "$OUT/c0.raw" "$OUT/c1.raw" 800 "${CX:-0}" "${CW:-0}" <<'EOF'
 import sys

@@ -704,6 +704,8 @@ static void reseal(uint8_t *b, uint32_t n)        /* the library's checksum (zen
 /* audit 2026-11-14 F1: an extent item with good checksums but a run outside the volume, over the system area, empty,
  * huge or wrapping: the read answers ZENIXFS_ECORRUPT (never another block's data), and freeing the file neither
  * frees blocks outside the volume nor loops for billions of blocks */
+static int nsaid;
+static void count_said(void *ctx, const char *m) { (void)ctx; (void)m; nsaid++; }
 static int test_crafted_extent(void)
 {
     const uint32_t B = 1024, NB = 2048;
@@ -740,6 +742,10 @@ static int test_crafted_extent(void)
         struct zenixfs *x; char buf[64];
         if (zenixfs_mount(&x, &c->dev, 64) != 0) { good++; zmem_free(c); continue; }
         int r = zenixfs_read(x, f, 0, buf, sizeof buf), ok = r == ZENIXFS_ECORRUPT;
+        /* audit 2026-12-24 round 2: the check says it in a few lines (it said one for each block of the run: 4 billion) */
+        nsaid = 0;
+        int fp = zenixfs_fsck(x, count_said, NULL);
+        if (fp < 1 || fp > 20 || nsaid > 20) { printf("  extent %u+%u: fsck said %d problems in %d lines\n", bad[v][0], bad[v][1], fp, nsaid); ok = 0; }
         if (ok) {                                   /* the old code looped for 4 billion blocks here: only when refused */
             zenixfs_unlink(x, ZENIXFS_ROOT_INO, "f", 1);
             ok = zenixfs_lookup(x, ZENIXFS_ROOT_INO, "new", 3, &ino) == ZENIXFS_ENOENT &&
@@ -916,6 +922,119 @@ static int test_renamecut(void)
     return 0;
 }
 
+/* audit 2026-12-24 round 2 (what the audit had not read: fsck, repair, the mount's numbers), each with good checksums:
+ * a tree whose nodes all name one child (walked children^height times: for ever), a superblock with more map pages than
+ * a commit record has bits for (the mount read past the record), a commit record whose next inode number is taken (the
+ * next file was created over another's inode) */
+static struct zmem *craft_base(uint32_t *f_out, uint32_t *commit_blk)
+{
+    const uint32_t B = 1024, NB = 2048;
+    struct zmem *m = zmem_new(10, NB, 0);
+    struct zenixfs *fs; uint32_t f;
+    if (zenixfs_mkfs(&m->dev, NULL, 0, 5) || zenixfs_mount(&fs, &m->dev, 64)) return NULL;
+    zenixfs_create(fs, ZENIXFS_ROOT_INO, "f", 1, 0644, 0, 0, &f);
+    zenixfs_write(fs, f, 0, "kept-bytes", 10);
+    zenixfs_unmount(fs);
+    uint32_t best = 0; uint64_t bg = 0;                  /* the newest commit record */
+    for (uint32_t s = 1; s <= 8; s++) {
+        const uint8_t *r = m->img + (size_t)s * B;
+        uint64_t g = (uint64_t)be32(r + 16) << 32 | be32(r + 20);
+        if (r[4] == 0x5A && r[5] == 0x42 && r[6] == 2 && g > bg) { bg = g; best = s; }
+    }
+    *f_out = f; *commit_blk = best;
+    return m;
+}
+static int test_round2(void)
+{
+    const uint32_t B = 1024, NB = 2048;
+    uint32_t f, cs, ino;
+    struct zenixfs *x;
+    /* 1. the tree of one child: 5 levels of 60 entries over the real root leaf */
+    struct zmem *m = craft_base(&f, &cs);
+    CHECK(m != NULL && cs);
+    uint8_t *rec = m->img + (size_t)cs * B;
+    uint32_t leaf = be32(rec + 32), child = leaf;
+    CHECK(be32(rec + 36) == 1);
+    for (uint32_t lv = 1; lv <= 5; lv++) {
+        uint32_t blk = NB - 10 + lv;
+        uint8_t *b = m->img + (size_t)blk * B;
+        memset(b, 0, B);
+        put16(b + 4, 0x5A42); b[6] = 5; b[7] = (uint8_t)lv; put32(b + 8, blk);
+        memcpy(b + 16, rec + 16, 8);                     /* the commit's generation */
+        put16(b + 24, 60);
+        for (uint32_t i = 0; i < 60; i++) { put32(b + 32 + 16 * i, i); put32(b + 32 + 16 * i + 12, child); }
+        reseal(b, B);
+        child = blk;
+    }
+    put32(rec + 32, child); put32(rec + 36, 6); reseal(rec, B);
+    if (zenixfs_mount(&x, &m->dev, 64) == 0) {
+        nsaid = 0;
+        int p = zenixfs_fsck(x, count_said, NULL);
+        printf("  a tree of 60^5 paths to one leaf: fsck said %d problems in %d lines\n", p, nsaid);
+        CHECK(p > 0 && nsaid < 1000);
+        zenixfs_unmount(x);
+    }
+    struct zenixfs_repair_report rr;
+    int rp = zenixfs_repair(&m->dev, 64, ZENIXFS_REPAIR_AUTO, quiet, NULL, &rr);         /* and a repair ends: it refuses, or */
+    if (rp == 0) {                                                                       /* goes back to the commit before */
+        CHECK(rr.back == 1 && zenixfs_mount(&x, &m->dev, 64) == 0);
+        CHECK(zenixfs_fsck(x, quiet, NULL) == 0);
+        zenixfs_unmount(x);
+    }
+    zmem_free(m);
+    /* 3. the next inode number is one that is taken */
+    m = craft_base(&f, &cs);
+    CHECK(m != NULL && cs);
+    rec = m->img + (size_t)cs * B;
+    put32(rec + 44, f); reseal(rec, B);
+    CHECK(zenixfs_mount(&x, &m->dev, 64) == 0);
+    char buf[16];
+    int r = zenixfs_create(x, ZENIXFS_ROOT_INO, "new", 3, 0644, 0, 0, &ino);
+    CHECK(r == ZENIXFS_ECORRUPT);
+    CHECK(zenixfs_lookup(x, ZENIXFS_ROOT_INO, "f", 1, &ino) == 0 && ino == f);
+    CHECK(zenixfs_read(x, f, 0, buf, 10) == 10 && !memcmp(buf, "kept-bytes", 10));
+    zenixfs_unmount(x);
+    zmem_free(m);
+    return 0;
+}
+/* 2. a device that answers as a 62,000,000-block volume of 1 KB blocks would (7,813 map pages; a commit record has bits
+ * for 7,712): the superblock, the newest commit record and the root leaf of a small volume, renumbered */
+struct bigdev { struct zenixfs_dev dev; struct zmem *m; uint32_t cs, nb, dstart, small_root; };
+static int big_read(void *ctx, uint32_t blk, void *out)
+{
+    struct bigdev *d = ctx;
+    const uint32_t B = 1024;
+    uint8_t *b = out;
+    memset(b, 0, B);
+    if (blk == 0) { memcpy(b, d->m->img, B); put32(b + 44, d->dev.nblocks); put32(b + 48, d->nb); reseal(b, B); }
+    else if (blk == d->cs) { memcpy(b, d->m->img + (size_t)blk * B, B); put32(b + 32, d->dstart); put32(b + 56, d->nb); reseal(b, B); }
+    else if (blk == d->dstart) { memcpy(b, d->m->img + (size_t)d->small_root * B, B); put32(b + 8, blk); reseal(b, B); }
+    return 0;
+}
+static int big_write(void *ctx, uint32_t blk, const void *in) { (void)ctx; (void)blk; (void)in; return -1; }
+static int big_flush(void *ctx) { (void)ctx; return 0; }
+static int test_round2_geometry(void)
+{
+    struct bigdev d; uint32_t f;
+    memset(&d, 0, sizeof d);
+    d.m = craft_base(&f, &d.cs);
+    CHECK(d.m != NULL && d.cs);
+    d.small_root = be32(d.m->img + (size_t)d.cs * 1024 + 32);
+    d.dev = d.m->dev;
+    d.dev.ctx = &d; d.dev.read = big_read; d.dev.write = big_write; d.dev.flush = big_flush;
+    d.dev.nblocks = 62000000u;
+    d.nb = (d.dev.nblocks + 7936 - 1) / 7936;
+    d.dstart = 9 + 2 * d.nb;
+    struct zenixfs *x = NULL;
+    int e = zenixfs_mount(&x, &d.dev, 32);
+    printf("  a superblock with %u map pages (a commit record names %u): mount answered %d\n", d.nb, 8 * (1024 - 60), e);
+    CHECK(e == ZENIXFS_ECORRUPT);
+    if (!e) { struct zenixfs_stats st; zenixfs_get_stats(x, &st); }
+    CHECK(zenixfs_rewrite_super(&d.dev, "x", 0, 0, 5) == ZENIXFS_EINVAL);
+    zmem_free(d.m);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     uint64_t seed = argc > 1 ? strtoull(argv[1], NULL, 10) : 1;
@@ -925,7 +1044,7 @@ int main(int argc, char **argv)
         { "basic", test_basic }, { "random", test_random }, { "powercut", test_powercut },
         { "bitflip", test_bitflip }, { "full", test_full }, { "orphan", test_orphan }, { "collide", test_collide }, { "readdir-delete", test_readdir_delete },
         { "crafted", test_crafted }, { "crafted-extent", test_crafted_extent }, { "readonly", test_readonly }, { "bigvol", test_bigvol }, { "bigpower", test_bigpower },
-        { "renamecut", test_renamecut },
+        { "renamecut", test_renamecut }, { "round2", test_round2 }, { "round2-geometry", test_round2_geometry },
     };
     int ran = 0;
     for (unsigned i = 0; i < sizeof tests / sizeof *tests; i++) {

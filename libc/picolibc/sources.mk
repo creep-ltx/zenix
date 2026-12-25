@@ -312,7 +312,6 @@ LIBC_SRCS := \
     newlib/libc/time/strptime.c \
     newlib/libc/time/time.c \
     newlib/libc/time/tzcalc_limits.c \
-    newlib/libc/time/tzset.c \
     newlib/libc/time/tzvars.c \
     newlib/libc/time/wcsftime.c \
     newlib/libc/tinystdio/asnprintf.c \

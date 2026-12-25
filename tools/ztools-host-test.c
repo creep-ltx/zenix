@@ -110,7 +110,7 @@ struct zt_theme zt_th;
 struct dpyfont zt_font[ZF_N];
 int U = 4;
 int zt_textw(int f, const char *s, int n) { (void)f; (void)s; return n * 7; }
-int zx_fit(int f, const char *s, int n, int room) { (void)f; (void)s; int k = room / 7; return k < n ? k : n; }
+int zx_fit(int f, const char *s, int n, int room) { (void)f; (void)s; int k = room < 0 ? 0 : room / 7; return k < n ? k : n; }
 void zt_fill(int a, int b, int c, int d, int e, unsigned f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void zt_part(int a, int b, int c, int d, int e, int f) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; }
 void zt_text(int a, int b, int c, int d, unsigned e, int f, const char *g, int h) { (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; }
@@ -139,7 +139,38 @@ static int host_hunk(const char *p)
     return n == 4 && !b[0] && !b[1] && b[2] == 3 && b[3] == 0xF3;
 }
 
+/* "-stack N": the rest of the command line run on a stack of N bytes with a page below it that cannot be written
+ * (audit 2026-12-24, section 6: the PC's 8 MB stack hid recursion that overran a Zenix program's 16 KB). The test
+ * builds this file a second time as 32-bit code without the sanitizers (frames about the 68k's size) and runs the
+ * parsers of outside data this way with the stack their program has on Zenix: an overrun ends the run by SIGSEGV. */
+#include <ucontext.h>
+#include <sys/mman.h>
+#include <unistd.h>
+static int real_main(int argc, char **argv);
+static int sm_argc, sm_rc;
+static char **sm_argv;
+static void sm_run(void) { sm_rc = real_main(sm_argc, sm_argv); }
 int main(int argc, char **argv)
+{
+    if (argc < 4 || strcmp(argv[1], "-stack"))
+        return real_main(argc, argv);
+    size_t n = (size_t)atoi(argv[2]), pg = (size_t)sysconf(_SC_PAGESIZE), room = (n + pg - 1) / pg * pg;
+    char *m = mmap(0, room + pg, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    static ucontext_t here, there;
+    if (m == MAP_FAILED || mprotect(m, pg, PROT_NONE) || getcontext(&there))
+        return 99;
+    there.uc_stack.ss_sp = m + pg + (room - n);     /* (exactly n bytes above the page) */
+    there.uc_stack.ss_size = n;
+    there.uc_link = &here;
+    sm_argc = argc - 2;
+    sm_argv = argv + 2;
+    sm_argv[0] = argv[0];
+    makecontext(&there, sm_run, 0);
+    if (swapcontext(&here, &there))
+        return 99;
+    return sm_rc;
+}
+static int real_main(int argc, char **argv)
 {
     if (argc >= 2 && !strcmp(argv[1], "amicat")) {     /* each line: WHOLE COMMAND -> KIND|PATH|ARGV joined by | */
         char line[1024];

@@ -136,9 +136,8 @@ int main(int argc, char **argv)
     }
     struct ustat st;
     if (sys_stat(cmd, &st) < 0) { dprintf(2, "sudo: %s: command not found\n", shell ? cmd : argv[i]); return 127; }
-    sys_setgid(p.gid);
-    pw_initgroups("sudo", &p);          /* the target's groups, not the caller's */
-    if (sys_setuid(p.uid) < 0) { dprintf(2, "sudo: not permitted (is sudo set-user-id root?)\n"); return 1; }
+    /* the target's gid, groups (not the caller's) and uid: all three, or nothing is run (audit 2026-12-24 userland-09) */
+    if (sys_setgid(p.gid) < 0 || pw_initgroups("sudo", &p) < 0 || sys_setuid(p.uid) < 0) { dprintf(2, "sudo: not permitted (is sudo set-user-id root?)\n"); return 1; }
     /* the target's environment, not the caller's (see su.c) */
     setenv("USER", p.name, 1); setenv("LOGNAME", p.name, 1); setenv("HOME", p.home, 1); setenv("SHELL", p.shell, 1);
     setenv("PATH", "/bin", 1);

@@ -44,6 +44,12 @@ DESCRIPTION
     fit answers an I/O error where it is met, and a listing goes on past
     the damage and answers an I/O error at its end. A stick pulled out
     while mounted answers "stale file handle".
+    A file whose list of clusters reaches the volume's own (the
+    allocation bitmap's, the up-case table's, the root directory's
+    first) answers an I/O error, the server says "damaged: cluster N
+    of the volume's own tables is named as a file's" and changes
+    nothing on the volume from then on: check it on a PC. A volume
+    whose bitmap or up-case table is not in one piece is read-only.
 
 NOTES
     A file of 4 GB or more is listed with the size 4294967295 and cannot

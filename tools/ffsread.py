@@ -7,6 +7,7 @@ extension blocks; every checksum and pointer is checked.
 usage: ffsread.py IMAGE [--part NAME] ls              every file: "PATH SIZE" (directories end in /)
        ffsread.py IMAGE [--part NAME] get PATH OUT     one file
        ffsread.py IMAGE [--part NAME] extract DIR      every file into DIR
+       ffsread.py IMAGE [--part NAME] ticks PATH       when PATH was written, in 1/50 s since 1978 (AmigaDOS's stamp)
        ffsread.py IMAGE [--part NAME] rootflag         the root block's bitmap flag (-1: valid, 0: needs validating)
        ffsread.py IMAGE [--part NAME] check            the whole volume (headers, chains, checksums, every block used
                                                        once, the bitmap): "ok, N leaked blocks", or each problem
@@ -250,6 +251,14 @@ def main(a):
     elif cmd == "rootflag":
         L, _ = v.blk(v.root)
         print(struct.unpack(">i", struct.pack(">I", L[78]))[0])
+    elif cmd == "ticks":
+        for n, s, h in v.walk():
+            if n.lower() == a[1].lower():
+                L, _ = v.blk(h)
+                print((L[105] * 1440 + L[106]) * 3000 + L[107])
+                break
+        else:
+            die("no file " + a[1])
     elif cmd in ("get", "extract"):
         found = False
         for n, s, h in v.walk():

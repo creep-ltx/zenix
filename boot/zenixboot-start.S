@@ -44,7 +44,8 @@ zb_entry:
     beq.s   2f
     jsr     zb_main
     bra.s   9f
-2:  jsr     -504(%a6)               /* RawIOInit: the serial port at 9600 baud, for the copy of the message there */
+2:  jsr     -504(%a6)               /* RawIOInit: the serial port, for the copy of the message there */
+    move.w  #30,0xDFF032            /* SERPER: 115200 baud, as zb_main does (D131) */
     move.l  %a2,-(%sp)
 4:  move.l  (%sp),%a0
     move.b  (%a0)+,%d0

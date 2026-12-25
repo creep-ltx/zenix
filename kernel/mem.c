@@ -20,6 +20,8 @@ int card_board(void);                   /* D65 (card.c): a board a card driver m
  * its data starts on a page, its header is the last 16 bytes of the page below, so no two owners share a page. */
 
 #define MAGIC   0x5a4d454du         /* "ZMEM" */
+#define FREEMARK 0x5a465245u        /* "ZFRE": the first word of a free block's data (heal, below: a free block told
+                                     * from one the kernel uses when a header's first words were overwritten) */
 #define HDR     16u
 #define BIG     (16u * 1024)
 
@@ -56,7 +58,8 @@ KINIT static void add_range(u32 lo, u32 hi, int chip)
     b->size = hi - lo;
     b->prev = 0;
     b->owner = 0;
-    b->magic = MAGIC;
+    b->magic = MAGIC;                   /* (no free mark in a range's first block: the update bundle zenixboot left may
+                                         * start right there, upd_reserve; heal then just does not know it as free) */
     ranges[nranges++] = (struct range){ lo, hi, chip };
     fast_pool |= !chip;
     freeb[chip] += hi - lo;
@@ -182,7 +185,7 @@ KINIT void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem)
     int nex = bi->ram_size ? 4 : 3;
     boot_ram_pa = bi->ram_pa;
     boot_ram_size = bi->ram_size;
-    for (int i = 0; i < bi->nregions; i++) {
+    for (int i = 0; i < bi->nregions && i < 8; i++) {
         const struct bootregion *r = &bi->r[i];
         if (r->attrs & (MEMF_CHIP | MEMF_FAST))
             add_minus(r->lower, r->upper, (r->attrs & MEMF_CHIP) != 0, ex, nex);
@@ -207,14 +210,88 @@ KINIT void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem)
     }
 }
 
+/* Audit 2026-12-24 K-02: a damaged header at b. On a machine without memory protection the usual cause is a program
+ * that wrote a few bytes past the end of its block (the header of the next block lies right there) or below its start,
+ * and stopping the whole system for it helps nobody when the header can be rebuilt with certainty and the program
+ * named. Rebuilt are: the size (up to the first header whose back link names b), the back link (the blocks before b
+ * must be sound), and who has the block: a process whose own block starts there (its record says so), else, only
+ * when the header's last two words are intact and name no owner, free or the kernel's by the mark a free block
+ * carries. Ended are: the owner of the block before b when b's first words were hit (it wrote past its end), the
+ * block's own owner when its last words were hit (it wrote below its start), both when all 16 bytes were. Anything
+ * else - the kernel's own block before it, pid 1, a block nobody can be named for - is not repaired: 0, and the
+ * caller stops the system, with the names known said first. */
+KCOLD static int heal(const struct range *r, struct mblk *b)
+{
+    struct mblk *pv = 0;
+    u32 a = r->lo, n = 0;
+    while (a < (u32)b) {
+        pv = (struct mblk *)a;
+        if (pv->magic != MAGIC || SZ(pv) < HDR || (SZ(pv) & 15) || SZ(pv) > (u32)b - a)
+            return 0;
+        a += SZ(pv);
+    }
+    /* (no stale header lies in free memory: a merge wipes the one it swallows. So the first header after b is the
+     * next block's and must name b; none at all: b is the range's last block) */
+    for (a = (u32)b + HDR; a + HDR <= r->hi && !n; a += 16) {
+        const struct mblk *x = (const struct mblk *)a;
+        if (x->magic == MAGIC) {
+            if (x->prev != a - (u32)b || SZ(x) < HDR || (SZ(x) & 15) || SZ(x) > r->hi - a)
+                break;
+            n = a - (u32)b;
+        }
+    }
+    if (!n && a + HDR > r->hi)
+        n = r->hi - (u32)b;
+    /* ... and from that header on every block to the range's end must be sound, back links too: memory that is not
+     * cleared (a warm restart's, a region's) may hold a header of an earlier time that happens to name b; its chain
+     * does not lead through today's blocks */
+    for (u32 c = (u32)b + n, pvn = n; n && c < r->hi; ) {
+        const struct mblk *x = (const struct mblk *)c;
+        if (x->magic != MAGIC || x->prev != pvn || SZ(x) < HDR || (SZ(x) & 15) || SZ(x) > r->hi - c)
+            n = 0;
+        else {
+            pvn = SZ(x);
+            c += pvn;
+        }
+    }
+    u32 pvs = pv ? SZ(pv) : 0;
+    struct proc *q = pv && USED(pv) && pv->owner && pv->owner < 0x80000000u ? proc_by_pid((int)pv->owner) : 0;
+    struct proc *p = n ? proc_owning((u32)(b + 1)) : 0;
+    /* (a block that is no process's own: the kernel's, owner 0, or a kernel block made for a live process, as its
+     * kernel stack: its header's last words must be intact, they cannot be worked out) */
+    int front = SZ(b) != n || b->prev != pvs;
+    int back = b->magic != MAGIC || (p ? b->owner != (u32)p->pid :
+                                         b->owner != 0 && (b->owner >= 0x80000000u || !proc_by_pid((int)b->owner)));
+    if (q)
+        kprintf("mem: before it: pid %d (%s)\n", q->pid, q->name);
+    if (p)
+        kprintf("mem: its owner: pid %d (%s)\n", p->pid, p->name);
+    if (!n || (!p && back))
+        return 0;
+    int kq = pv && USED(pv) && !q;              /* the block before is the kernel's (or a segment's): never blamed */
+    if (front && (kq || (!q && !back)))
+        return 0;                               /* (first words hit, and nobody before it to have done it) */
+    if ((front && q && !proc_blame(q, "wrote past the end of its memory")) ||
+        (back && !proc_blame(p, "wrote below the start of its memory")))
+        return 0;
+    b->size = n | (p || b->owner || *(const u32 *)(b + 1) != FREEMARK);
+    b->prev = pvs;
+    if (p)
+        b->owner = (u32)p->pid;
+    b->magic = MAGIC;
+    kprintf("mem: header %p is rebuilt (%u bytes, %s)\n", (u32)b, n, USED(b) ? "in use" : "free");
+    return 1;
+}
+
 /* A header that is not ours, or a size that does not lead to the next block inside the range, means something
- * wrote over the heap: stop with the address on the serial port instead of walking garbage (a size of 0 would loop
- * forever in the kernel, which nothing can interrupt). */
+ * wrote over the heap: rebuilt where that is certain (heal), else stop with the address on the serial port instead
+ * of walking garbage (a size of 0 would loop forever in the kernel, which nothing can interrupt). */
 __attribute__((noinline)) static void check_blk(const struct range *r, const struct mblk *b)
 {
     if (b->magic != MAGIC || SZ(b) < HDR || (SZ(b) & 15) || SZ(b) > r->hi - (u32)b) {
         kprintf("mem: corrupt block header at %p (size %x, magic %x)\n", (u32)b, b->size, b->magic);
-        panic("mem: heap corrupt");
+        if (!heal(r, (struct mblk *)(u32)b))
+            panic("mem: heap corrupt");
     }
 }
 
@@ -231,12 +308,14 @@ __attribute__((noinline)) static void *carve(struct range *r, struct mblk *b, u3
     use->size = (u - h) | 1;
     use->owner = owner;
     use->magic = MAGIC;
+    *(u32 *)(use + 1) = 0;                      /* (no free block's mark in a block in use: heal) */
     if (u < e) {
         struct mblk *t = (struct mblk *)u;
         t->size = e - u;
         t->prev = u - h;
         t->owner = 0;
         t->magic = MAGIC;
+        *(u32 *)(t + 1) = FREEMARK;
         if ((nx = next_of(r, t)))
             nx->prev = e - u;
     } else if ((nx = next_of(r, use)))
@@ -295,6 +374,16 @@ __attribute__((noinline)) static void *alloc_in(struct range *r, u32 need, u32 o
     return best ? carve(r, best, bh, bu, owner) : 0;
 }
 
+/* a free block of N bytes or more is left somewhere (CHIP 0: in fast RAM) */
+KCOLD static int mem_piece(u32 n, int chip)
+{
+    for (int i = 0; i < nranges; i++)
+        for (struct mblk *b = ranges[i].chip > chip ? 0 : (struct mblk *)ranges[i].lo; b; b = next_of(&ranges[i], b))
+            if (!USED(b) && SZ(b) >= n)
+                return 1;
+    return 0;
+}
+
 void *mem_alloc(u32 n, u32 flags, u32 owner)
 {
     if (n == 0 || n > MEM_ALLOC_MAX)            /* the size arithmetic below cannot wrap */
@@ -302,7 +391,11 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
     u32 need = ((n + 15) & ~15u) + HDR;
     u32 limit = (flags & MEM_LOW16M) ? 0x01000000u : (flags & MEM_LOW1G) ? 0x40000000u : 0;
     int pg = (flags & MEM_USER) && mmu_on;
-    for (int pass = 0; pass < 2; pass++) {
+    /* K-04, K-05: a user's request never takes the last mem_keep bytes: root can still start a program then. With
+     * protection on the kernel's own blocks must be fast RAM (below), so a quarter of it is kept there as well */
+    if ((flags & MEM_KEEP) && freeb[0] + freeb[1] < need + mem_keep)
+        return 0;
+    for (int pass = (flags & MEM_KEEP) && mmu_on && !(flags & MEM_CHIP) && freeb[0] < need + mem_keep / 4; pass < 2; pass++) {
         /* pass 0: the wanted pool; pass 1: the other, unless chip-only */
         int want_chip = (flags & MEM_CHIP) ? 1 : 0;
         if (pass == 1) {
@@ -324,7 +417,25 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
             if (p) {
                 /* pg holds mmu_on: the table directly, not the gate (D45 13.5); valid at once in its owner's tree, or no
                  * block when no table could be made for it (D60) */
-                if (__builtin_expect(pg, 0) && mmu_ops->block((u32)p, n, owner)) {
+                if (__builtin_expect(pg, 0)) {
+                    u32 pn = (n + MMU_PG - 1) & ~(MMU_PG - 1);
+                    if (flags & MEM_ZERO)               /* K2-01: nothing of the last owner's reaches a process */
+                        memset(p, 0, pn);
+                    else if (flags & MEM_ZTAIL)
+                        memset((u8 *)p + n, 0, pn - n);
+                    if (mmu_ops->block((u32)p, n, owner)) {
+                        mem_free(p);
+                        return 0;
+                    }
+                }
+                /* ... and three quarters of the reserve, at most 64 KB (a shell, ps, kill), stay in one piece: root's
+                 * program did not start out of 92 KB in scraps (kern-test oom). Looked for only when the memory is
+                 * nearly full. (Not more: 120 KB kept the browser off an 8 MB machine: browser-test's low part.) With protection on the
+                 * quarter kept in fast RAM (above) must be one piece as well: the kernel's own blocks are pages there,
+                 * and root's writes to a file failed with it in scraps (kern-test oom040) */
+                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep &&
+                    (!mem_piece(mem_keep > 0x15555 ? 0x10000 : mem_keep / 4 * 3, 1) ||
+                     (mmu_on && fast_pool && !mem_piece(mem_keep / 4, 0)))) {
                     mem_free(p);
                     return 0;
                 }
@@ -346,6 +457,10 @@ static struct range *range_of(u32 a)
 /* free a block, merge with free neighbours; returns the merged block */
 static struct mblk *free_blk(struct range *r, struct mblk *b)
 {
+    struct mblk *nx = next_of(r, b);
+    if (nx)
+        check_blk(r, nx);                       /* (D60 6.3: its size, before it is added; K-02: while b still says who
+                                                 * has it, the one who may have written past its end) */
     if (__builtin_expect(aud_valid, 0))
         drv_freed((u32)(b + 1), (u32)b + SZ(b));        /* D60 6.2: a channel playing from it stops first */
     if (__builtin_expect(cbl_on, 0))
@@ -354,10 +469,9 @@ static struct mblk *free_blk(struct range *r, struct mblk *b)
     freeb[r->chip] += SZ(b);
     b->size &= ~1u;
     b->owner = 0;
-    struct mblk *nx = next_of(r, b);
-    if (nx)
-        check_blk(r, nx);                       /* (D60 6.3: its size, before it is added) */
+    *(u32 *)(b + 1) = FREEMARK;                 /* (heal: a free block is told by it) */
     if (nx && !USED(nx)) {                      /* merge forward */
+        nx->magic = 0;                          /* (heal: no header that is none any more left in free memory) */
         b->size += SZ(nx);
         nx = next_of(r, b);
         if (nx)
@@ -370,6 +484,7 @@ static struct mblk *free_blk(struct range *r, struct mblk *b)
         if ((u32)pv < r->lo || (u32)pv >= (u32)b || pv->magic != MAGIC || (u32)pv + SZ(pv) != (u32)b)
             panic("mem: heap corrupt (a block's back link)");
         if (!USED(pv)) {
+            b->magic = 0;
             pv->size += SZ(b);
             nx = next_of(r, pv);
             if (nx)
@@ -386,6 +501,8 @@ void mem_free(void *p)
         return;
     struct mblk *b = (struct mblk *)p - 1;
     struct range *r = range_of((u32)b);
+    if (r && b->magic != MAGIC)
+        check_blk(r, b);                        /* (K-02: its header overwritten by a program: rebuilt, or the stop) */
     if (!r || b->magic != MAGIC || !USED(b)) {
         kprintf("mem_free: bad or double free of %p\n", (u32)p);
         panic("mem_free: bad or double free");
@@ -394,7 +511,7 @@ void mem_free(void *p)
     free_blk(r, b);
 }
 
-void mem_set_owner(void *p, u32 owner)
+KCOLD void mem_set_owner(void *p, u32 owner)
 {
     struct mblk *b = (struct mblk *)p - 1;
     struct range *r = range_of((u32)b);
@@ -448,6 +565,35 @@ KMMU u32 mem_sane(void)
             return a;
     }
     return 0;
+}
+
+/* Audit 2026-12-24 ZINE-01 (docs/d29-zine.md 4.4, 9.5): one sum over everything Zenix has in fast RAM that an Amiga
+ * program in a take-over has no business with: every block in use, header and contents, but those of SKIP (the zine
+ * process: the session's own memory, the kernel stack this runs on), and the kernel's image and variables. Free
+ * blocks are the program's to use and chip RAM is saved and put back by ZINE's blob: neither is summed. Taken with
+ * interrupts masked just before the hand-over and again just after: equal, or Zenix's memory was written. */
+extern const u32 _start[], __kdat_end[];
+extern u32 __bss_start[], __bss_end[];
+KCOLD u32 mem_sum_used(u32 skip)
+{
+    /* (the kernel's code, constants and data; the spans after them that stayed are blocks in use) */
+    u32 s = seg_sum((u32)_start, (u32)__kdat_end - (u32)_start) +
+            seg_sum((u32)__bss_start, (u32)__bss_end - (u32)__bss_start);
+    for (int i = 0; i < nranges; i++) {
+        const struct range *r = &ranges[i];
+        if (r->chip)
+            continue;
+        for (u32 a = r->lo; a < r->hi; ) {
+            const struct mblk *b = (const struct mblk *)a;
+            u32 n = SZ(b);
+            if (b->magic != MAGIC || n < HDR || (n & 15) || n > r->hi - a)
+                return s ^ a ^ 0x5A5A5A5Au;     /* (a broken chain: a sum the other reading will not match) */
+            if (USED(b) && b->owner != skip)
+                s = ((s << 1) | (s >> 31)) + seg_sum(a, n);
+            a += n;
+        }
+    }
+    return s;
 }
 
 /* D41: whose block holds a (a fault's line): its owner, *used 0 for a free block; MEM_NOT_POOL outside the pools */
@@ -508,7 +654,9 @@ void mem_totals(u32 *chip, u32 *fast)
         *(ranges[i].chip ? chip : fast) += ranges[i].hi - ranges[i].lo;
 }
 
+u32 mem_keep;
 void *kmalloc(u32 n) { return mem_alloc(n, 0, 0); }
+void *kmalloc_u(u32 n) { return mem_alloc(n, current->uid ? MEM_KEEP : 0, 0); }
 void kfree(void *p) { mem_free(p); }
 
 /* DESIGN D45: called once, by the idle loop when kmain has handed over to it (nothing has been scheduled yet; no
@@ -529,6 +677,7 @@ KCOLD void mem_boot_release(void)
             *p = 0x4AFC4AFCu;
         cache_flush_code();
         mem_free(b + 1);
+        *(u32 *)(b + 1) = 0x4AFC4AFCu;          /* (not a free block's mark where code was: heal then leaves it alone) */
         kprintf("mem: %u bytes of %s code given back (%s RAM free %u -> %u)\n", n,
                 k == 0 ? "boot" : k == 1 ? "CD drive" : k == 2 ? "memory protection" : "graphics card",
                 chip ? "chip" : "fast", f0, freeb[chip]);

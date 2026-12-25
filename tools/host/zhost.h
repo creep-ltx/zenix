@@ -76,6 +76,7 @@ struct zdt { int year, mon, day, hour, min, sec, wday, yday; };
 static long zdays(int y, int m, int d);
 #define ZDATE_LINK static __attribute__((unused))
 #include "../../user/zdate.h"
+#include "../../user/ztz.h"             /* local time: user/ztz.c linked (the zone by TZ here) */
 
 /* libz's command line (user/zhelp.c): --help, --version, the usage (status 2), an unknown option */
 static __attribute__((unused, noreturn)) void zusage(const char *usage) { fputs(usage, stderr); exit(2); }

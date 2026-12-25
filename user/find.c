@@ -5,7 +5,7 @@
  * points are never followed (GNU find's default -P), so -delete cannot leave the tree; with -delete a starting point
  * that is a link is not followed either. */
 static const char *p_name, *p_iname; static int p_type, maxdepth = 100000, mindepth, do_print = 1, do_delete;
-static char **exec_argv; static int exec_n, rc;
+static char **exec_argv; static int exec_n, rc, out_tty;
 
 static int gm(const char *p, const char *s, int icase)
 {
@@ -49,7 +49,10 @@ static void visit(const char *path, const char *name, int depth, const struct us
         if (p_type == 'f' && (st->mode & S_IFMT) != S_IFREG) ok = 0;
         if (p_type == 'd' && !isdir) ok = 0;
         if (ok) {
-            if (do_print) { oputs(path); oputc('\n'); }
+            if (do_print) {             /* (on a terminal a control character in a name is a '?', as ls shows it) */
+                if (out_tty) { char b[ZPATH_MAX]; zname_tty(path, b, sizeof b); oputs(b); } else oputs(path);
+                oputc('\n');
+            }
             if (exec_n) run_exec(path);
             if (do_delete && !isdir) sys_unlink(path);
         }
@@ -73,6 +76,7 @@ static const char USAGE[] = "usage: find [path...] [expression]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    out_tty = sys_isatty(1);
     int i = 1, np = 0; char **paths = argv + 1;
     for (; i < argc && argv[i][0] != '-' && argv[i][0] != '!'; i++) np++;
     static char *dot[] = { ".", 0 };

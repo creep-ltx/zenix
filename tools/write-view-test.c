@@ -16,7 +16,6 @@
 #include "../display/keys.h"
 #include "../display/lib/zpart.h"
 #include "../display/imgload.h"
-#include "../display/zenith/zclock.h"
 
 /* the allocations of everything built here (tools/write-host-build.sh): with `nomem N` each fails once in N times */
 #undef malloc
@@ -217,9 +216,7 @@ int keys_load(struct keyset *ks, const char *def, unsigned deflen, const char *p
 int keys_prefix(const struct keyset *ks, int k) { (void)ks; (void)k; return 0; }
 const struct kbind *keys_find(const struct keyset *ks, int k1, int k2) { (void)ks; (void)k1; (void)k2; return 0; }
 int keys_code(const struct dpyev *e) { (void)e; return 0; }
-void zc_cfg_default(struct zc_cfg *c) { memset(c, 0, sizeof *c); }
-int zc_cfg_read(struct zc_cfg *c) { (void)c; return 0; }
-zc_t zc_tolocal(const struct zc_rule *z, zc_t utc) { (void)z; return utc; }
+u32 zlocal(u32 t) { return t; }         /* (the library's local time) */
 const unsigned long wpdfimp_n, wpdfimp_hash, wfilesimp_n, wfilesimp_hash, spellimp_n, spellimp_hash;
 char *const wpdfimp_tab[1], *const wfilesimp_tab[1], *const spellimp_tab[1];
 wpdf_fn office_wpdf_start(void);

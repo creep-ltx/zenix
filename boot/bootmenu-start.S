@@ -39,6 +39,24 @@ bm_os:
     movem.l (%sp)+,%d2-%d3/%a2/%a6
     rts
 
+/* The serial port's receive interrupt (RBF, exec's SetIntVector: a0 the custom chips, a1 the ring, d0/d1/a5 free): the
+ * byte into the ring, nothing more. The ring: a word head (written here), a word tail (bootmenu.c ser_poll), 1024
+ * bytes (SR_SIZE); a full one drops the byte. */
+    .globl  sr_isr
+sr_isr:
+    move.w  0x18(%a0),%d0           /* SERDATR */
+    move.w  #0x0800,0x9C(%a0)       /* INTREQ: RBF, after the byte is taken (HRM) */
+    tst.w   0x1E(%a0)               /* INTREQR read: the write has reached the chip before the interrupt ends */
+    move.w  (%a1),%d1
+    lea     4(%a1,%d1.w),%a5
+    move.b  %d0,(%a5)               /* the slot at head is never one that is still to be read */
+    addq.w  #1,%d1
+    and.w   #1023,%d1
+    cmp.w   2(%a1),%d1
+    beq.s   1f
+    move.w  %d1,(%a1)
+1:  rts
+
 /* ---- kt_blob: boot one chosen partition at the next reset ----
  * The C part copies kt_blob..kt_blob_end into chip RAM, fills in the addresses marked "C:", puts the block on
  * ExecBase's KickMemPtr / KickTagPtr lists (ROM Kernel Manual, exec.library/SumKickData) and reboots. At the reset,

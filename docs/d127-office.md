@@ -451,7 +451,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
 | `display/office/fx.h` | every call of the core |
 | `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
-| `fxeval.c`, `fxfn.c` | the machine; 110 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The function groups as parts are not built |
 | `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
 | `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
 | `numfmt.c` | format codes, dates, typed text as a value |
@@ -501,7 +501,7 @@ values are kept, so a document shows without computing; TODAY, NOW and RAND are 
 | zenith-calc | 30,432 to 33,544 on disk |
 | a filled cell | 18 bytes and its text; a formula 26 and its code (7 a reference, 13 an area), and 4 for each tile it reads |
 
-The engine is over its budget by the 110 functions (22 KB); the grid by what it does itself (frozen panes, dragged
+The engine is over its budget by the 111 functions (22 KB); the grid by what it does itself (frozen panes, dragged
 widths, editing in place). Both are named for the next look at size.
 
 ### 14.5 Speed (*measured* in FS-UAE, an emulator's figures; no real 68030 exists here)
@@ -749,6 +749,310 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
+## 17. Budget: as planned (2026-12-24, branch office-budget)
+
+Section 6.2 in detail, decided before the building; section 18 says what was built. For a household, not for an
+accountant: money in, money out, what was meant to be spent, what is left.
+
+- **Its data is its own, in memory, not a Base store and not Sheet's formulas** (6.2 had both): Base's store does
+  not exist yet, and a year of a household is a few thousand transactions of 22 bytes. Sums are plain additions of
+  whole numbers. The formula engine is not linked into the program at all: it is in the part that makes sheets (below).
+- **Amounts are whole numbers of the smallest unit** (öre: 64 bits, two decimals by default, 0-3 by the document):
+  exact, and one `add`/`addx` on a 68k. Typed and imported text goes through `dec_parse` (4.2), rounded once.
+- **Dates are days** in Sheet's count (1900 system), never times. Today is Sheet's `now()`, the clock's zone.
+- **What a document holds:** accounts (bank, cash, savings, card; an opening balance), categories (income or
+  expense, a budget a month, another for single months), transactions (day, amount, category, account, note; a
+  transfer names a second account and is neither income nor expense), recurring items (weekly, monthly, yearly,
+  every n; entered as transactions when their day has come, at opening and on demand, at most 60 an item at once),
+  rules (a text found in a bank's note gives a category; the longest wins), and what was learnt of each bank's file
+  (its heading line: which account it goes to).
+- **Rules are learnt:** giving a category to an imported transaction remembers its note's first words, and gives the
+  category to the other imported ones without one that have them. One step, undone whole.
+- **Bank files (CSV):** UTF-8 or Latin-1, `;` `,` or tab, lines before the headings passed over, the date, amount and
+  text columns found by their headings (Swedish and English) or by what they hold, dates as 2026-12-24, 20261224,
+  24.12.2026, 24/12/2026, amounts with a comma or a point, spaces between thousands, a minus of any kind. A row
+  already there (same day, amount, note, account) is left out, so overlapping statements can be read again.
+  Nothing unsure is guessed silently: a file without a date and an amount column is refused, in words.
+- **The window:** seven views chosen by segments or keys: Month (each category's outcome against its budget as a
+  bar, read without colour too: an over-spent bar is striped and says by how much), Year (categories by months),
+  Transactions (the month's, the year's or all; a table of the kit's, any column sorted, a text found), Accounts
+  (balances), Recurring, Categories, Rules. One form line below, shown while a row is added or changed. Everything
+  undone and redone without limit; every key from the keys file.
+- **Useful when empty:** a first start makes a document with four accounts and a Swedish household's usual
+  categories (in English, as the whole program), at `~/budget.zbudget`; no questions.
+- **Out:** CSV of the transactions shown; and a month or a year **as a sheet**, made by a part
+  (`/usr/lib/zenith-office/budget`) that holds Sheet's core: it builds a book (sums as formulas) and writes Sheet's
+  own `.zsheet`, or hands it to the existing parts `files` (`.xlsx`, `.ods`) and `pdf` (the report printed). A part
+  that loads parts: it carries their tables. The program pays nothing for any of it until a report is made.
+- **The file:** `FORM ZBGT`, chunks `HEAD ACCT CATS BUDG TXNS RECU RULE BANK`; saved as Sheet's are (a new file,
+  renamed).
+- **Budgets:** the program under 60 KB on disk (section 7 had 80-100), the part about 80 KB, 10,000 transactions
+  under 400 KB of memory, opened within a second and scrolled a row a frame on the 68030/50.
+- **Later:** a year's chart, savings goals, split payments (each its own step after the first version), loans,
+  several currencies, OFX/CAMT.
+
+## 18. Budget: as built (2026-12-24, branch office-budget)
+
+### 18.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/office/bgt.c`, `bgt.h` | the document: the lists (transactions kept by their days), their undo, the sums, recurring items, rules, typed days and amounts, `FORM ZBGT` |
+| `bgtcsv.c` | a bank's statement read, the transactions written as CSV |
+| `budget.c`, `budget.app` | zenith-budget, a package of its own |
+| `bgtout.c`, `bgtout.h` | the part `/usr/lib/zenith-office/budget`: a month or a year built as a book of Sheet's |
+
+The program links no formula engine, no decimals, no sheet grid and no PDF writer: `bgt`, `bgtcsv`, `iff`, the parts
+loader and the clock's zones (for today's day, as Sheet).
+
+### 18.2 Where it differs from the plan (17) and from 6.2
+
+- **Amounts are read without `dec_parse`:** the digits go straight into a whole number, rounded half away from zero at
+  the document's decimals (tested against Python's decimal). So the decimals are not linked either.
+- **Undo is a list of small changes** (put in, taken out, replaced: 10 bytes and the element), turned round in place when a
+  step is undone, so redo needs nothing more. A step that runs out of memory is still made, and says that it cannot be
+  undone; the steps before it are forgotten then (their places would be wrong).
+- **The sign of a typed amount comes from its category:** money spent is typed as it stands on the receipt.
+- **A category that nobody has is made when it is typed**, and said; an account is not (a typing slip would open one).
+- **One form line for every view** (at most six fields) instead of a window for each kind of thing.
+- **The reports' part loads Sheet's parts itself:** it is linked with their tables (`zo-filesimp.c`, `zo-pdfimp.c`) and
+  with the office core they call, and asks the program only for memory, texts, the loader and six of the document's
+  functions (31 names). Nothing in the loader changed. The package depends on `zenith-sheet`, which brings `pdf` and `files`.
+- **No icon of its own:** the launcher shows the kit's `document`, as Sheet's entry does. A new icon is a name in libzt's
+  table and two pictures a theme in the display server's memory, paid by every desktop (question below).
+- **The mapping of a bank's columns is not kept**, only where its lines went: the columns are found again each time,
+  the same way.
+
+### 18.3 The document, `FORM ZBGT` version 1 (frozen: docs/frozen-interfaces.md)
+
+Big-endian; amounts are signed 64-bit whole numbers of 10^-decimals, days are Sheet's day numbers, texts a u8 length
+and UTF-8. `HEAD`: u16 version, u8 decimals (0-3), u8 the decimal sign, the currency's text. `ACCT`, each: u8 number
+(1-63), u8 kind (0 bank, 1 cash, 2 savings, 3 card), the opening balance, the name. `CATS`, each: u16 number (1-511),
+u8 kind (0 expense, 1 income), u8 0, the usual budget of a month, the name. `BUDG`, each: u16 category, u16 month (year
+x 12 + month - 1), the amount. `TXNS`, each: u32 day, the amount, u16 category (0 none), u8 account, u8 the account a
+transfer goes to (0 none), u8 flags (1 from a bank's file, 2 entered by a recurring item, 4 one more part of the line
+before), the note. `RECU`, each: u32 first day, u32 last day (0 none), u32 how many were entered, the amount, u16
+category, u8 account, u8 to, u8 unit (1 week, 2 month, 3 year), u8 every, the note. `RULE`, each: u16 category, the
+text. `BANK`, each: u32 a check sum of the file's headings, u8 account, u8 0. `GOAL` (kept for savings goals), each: the
+amount wanted, u32 by which day (0 none), u8 account, the name. A reader refuses a number, a kind or a day out of range
+and an account that is not there; a category that is not there becomes none; lines out of order are sorted.
+
+### 18.4 The window
+
+Seven views (segments at the top, F4 to F10): **Month** is a document view drawn by the program, a line a category:
+its outcome, its budget and what is left, and a bar. An expense over its budget has a full bar in the danger colour
+with stripes, and a negative number: three signs, two of them without colour. **Year** is the kit's table, twelve
+months and the year; where the window is too narrow for the widest number in twelve columns it is another table of the
+four quarters (a number cut short would read as another number). A number over its budget is red and has a `!`.
+**Transactions**, **Accounts**, **Recurring**, **Categories** and **Rules** are the kit's tables. One form of at
+most six fields opens below the list for the row that is added or changed, in two rows of three: the kit's field is
+never narrower than 40 units, so six beside each other do not fit a screen of 640. On a window under 300 lines the
+status line gives its room to the form.
+
+The list's own keys (Up, Down, a page, the ends) are in the keys file too: the program hands the kit the key the kit
+knows. In a field the field's keys hold; only Return, Esc, save and close are the program's there.
+
+### 18.5 Bank files
+
+`bgtcsv.c` reads a file in one pass over its first 200 lines (the sign between fields, the headings or the first line
+with a day and an amount, the days' order, the decimal sign, a column of balances) and one over all of them. The
+twelve kinds in the host test are what Swedish banks' pages give (Handelsbanken's and SEB's Latin-1 with `;`,
+Swedbank's line of words before the headings and twelve columns, files without headings, a balance before or after
+the amount) and English ones (commas, quotes, decimal points, month first). Not understood, and said: money out and
+money in as two columns; UTF-16; an Excel document under a `.csv` name. No real bank's file was at hand: the kinds
+are written from what the banks' help pages describe, so a real file may still surprise (a question below).
+
+### 18.6 Sizes (this build, 68k code; the budget of section 7 in brackets)
+
+| | Bytes |
+|---|---|
+| `zenith-budget` on disk | 82,116 (80-100 KB; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
+| in memory with its data | 79 KB (140 KB) |
+| of it: the window 31,200, the document 16,800, bank files and CSV 5,900, the clock's zones (today's day) 9,600, the kit's frame 3,000, the parts loader 1,500, IFF 1,400 | |
+| the part `budget` | 94,928 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |
+| a transaction | 22 bytes and its note; an undo step 10 bytes and the element a change |
+| libzt.1, the kernel, every other program | unchanged |
+
+### 18.7 Speed (*measured* in FS-UAE, an emulator's figures: 14.5 says how; 10,000 transactions of four years)
+
+| | 68EC020, 14 MHz | 68030, 50 MHz |
+|---|---|---|
+| the document (407 KB) opened | 5.7 s | SPEED030_OPEN |
+| the month's view computed and drawn (208 lines in the month) | 36 ms | SPEED030_MONTH |
+| the year's view | 63 ms | SPEED030_YEAR |
+| all 10,000 lines listed and summed | 0.14 s | SPEED030_ALL |
+| the choice moved a line | 115 ms | SPEED030_MOVE |
+| a line scrolled (the same with 200 lines as with 10,000) | 0.57 s on the tests' pretend card, whose copy the processor makes (14.5) | SPEED030_SCROLL |
+| a text found in 10,000 notes | SPEED020_FIND (20.5 s before the search was rewritten) | SPEED030_FIND |
+| the document saved | 21.9 s: the disk's 19 KB a second (15.2) | SPEED030_SAVE |
+| a month as `.zsheet`, `.xlsx`, PDF (a household's 230 lines) | 1.8 s, 4.7 s, 5.9 s | |
+## 19. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
+
+6.3 says what Base is for; 4.3 that it keeps its records in a store of its own. This section decides what those left open
+(19.1-19.5, *proposed* when written, then built as written unless 19.9 says otherwise) and says what was built and measured (19.6 on).
+
+### 19.1 In plain words
+
+- **A database is one file, `NAME.zbase`, and it is always saved.** There is no Save: a record is on the disk when its
+  field is left. Undo takes changes back (19.4).
+- **A power cut never breaks the file.** Before a page of the file is changed, its old contents are written to a small
+  file beside it (`NAME.zbase-j`, the journal) and that file is on the disk first. A cut at any moment leaves either the
+  record as it was or as it became; the half-done change is taken back when the file is opened next. The journal is removed when Base closes the file.
+- **Nothing but what is on the screen is in memory.** A table of 100,000 records opens as fast as one of 10: the rows shown are
+  read by their number in the order (19.3), 128 KB of pages are kept, and that is all.
+- **Sorting makes an index and keeps it.** The first sort by a field reads the table once; after that the order is there at once and is kept
+  right with every change.
+- **Queries are built from the table, without a language:** put the cursor on a value and say "only this", "not this", "at least this",
+  "contains..."; each adds a condition, all of them or any of them must hold; a query is saved under a name. Totals (count, sum,
+  average, least, largest) for each value of a field are one more command.
+
+### 19.2 The file (frozen: docs/frozen-interfaces.md)
+
+4 KB pages, big-endian. Each page ends in a checksum over its bytes and its own number, so a page that rotted, or lies in
+the wrong place, is noticed when it is read and said ("the file is damaged"), never trusted.
+
+- **Page 0, the header:** `FORM`, u32 4088, `ZBAS`, `HEAD` (IFF's first words: 5.3), u16 version 1, u16 12 (the page size's
+  power of two), u32 pages in use, u32 first free page, u32 free pages, u32 the catalog's tree, u32 the file's id, u32 a count
+  of the steps saved. The file's length on the disk may be more than its pages in use (a step taken back leaves pages behind
+  the end; they are used again).
+- **Every other page:** u8 kind (1 a leaf, 2 an inner page, 3 a long value's page, 4 free), u8 0, u16 cells, u16 where the
+  cells' bytes begin, u16 bytes lost between them, u32 one word (a tree's first page: its owner's; a long value's and a free
+  page: the next page), then the cells' places (u16 each, sorted by key), the cells from the end downwards.
+- **Trees** are B+trees whose inner pages count: a leaf's cell is u8 key length, u16 value length, key, value (bit 15 of the
+  length: the value, longer than 1000 bytes, lies in pages of its own, and the cell has u32 its length and u32 its first page);
+  an inner page's cell is u32 child, **u32 the keys under that child**, u8 key length, the smallest key that may lie under
+  it. So "the 70,000th row in this order" and "which row is this record" are each one walk down the tree (3 pages for 100,000 records):
+  that is what lets the grid show any part of a big table without reading the rest. Keys are bytes compared as bytes, 64 at most.
+  A tree's first page never moves (when it splits its halves go to new pages), so a tree is named by one number for good.
+  A page that empties is given back; half-empty pages are not joined (a table that shrank much keeps its pages for its next records).
+- **The catalog** is a tree: `T` and a table's number -> its description (name, its records' tree, each field's number, kind, name, column
+  width, decimals, its index's tree, a choice's list, a link's table and shown field; the field shown first, the sort); `Q` and a query's number ->
+  the query (table, the conditions, all or any, the sort, the totals' field); `N` -> the last table number given (numbers are never used twice: links name tables by them).
+- **A table's records** are a tree of u32 record number -> the record: for each field that has a value u8 field number, u8 kind, the value
+  (1 text: u16 length, UTF-8; 2 number: u8 sign and length, s16 power of ten, the digits' bytes: 4.2's exact decimal; 3 date: s32 days as Sheet
+  counts them; 4 yes/no: u8; 5 link: u32 the other table's record number). The kind is with each value: a field whose kind is
+  changed reads its old values as the new kind (a text "1974" is the number 1974; what cannot be read as it shows empty and comes back with the old kind), with no pass over the records. The tree's own word is the last record number given.
+- **An index** is a tree of keys alone: a byte (0x10; 0xF0 for records where the field is empty, so they are last in both directions),
+  the value in a form that sorts as bytes (a text's first 40 bytes without case, Swedish å ä ö in their order; a number as sign, exponent and
+  18 digits; a date; yes/no; a link by the text it shows), then the record number. An index over a link is dropped when the linked table changes and made again at the next use.
+
+**Limits (each said when met):** a file 2 GB; 32 tables at a time, 255 over a file's life; 64 fields a table at a time, 249 over its life; a text 32,767 bytes;
+a record 66,000 bytes; a choice list 2,000 bytes; 64 saved queries of 8 conditions; 2,000 groups in totals; names 31 bytes.
+
+### 19.3 Crash safety, exactly
+
+A **step** (a record written with its index keys, a field added, an import's 200 rows) is all or nothing:
+
+1. the first time a page is to change in a step, its bytes as the file has them are appended to the journal, with its number and a checksum that
+   also covers a number drawn for the step;
+2. before any changed page is written to the file, the journal's pages of this step get a header (the file's id, the step's number, how many pages the file had, the
+   count of saved steps, how many pages follow, a checksum) and **the journal is synced**;
+3. the changed pages are written, the header page last, and **the file is synced**;
+4. the journal's first header is overwritten with zeros and **synced** again: the step is saved.
+
+At open, a journal whose first header is sound and belongs to this file in this state is played back: its pages are written back group by group (a
+group only when every page of it is sound: a group that is not whole on the disk was never followed by writes to the file), the file is synced,
+the journal spoiled. This holds whichever of the writes not yet synced reach the disk and in whatever order, not only when writes stop in the order made:
+the test loses a random half of them (19.8). A long step that fills the cache writes pages early by the same rule (one more journal group, synced, first).
+Zenix has no sync of one file: `sync()` is called, three times a step (*measured*: 19.7).
+
+### 19.4 Memory, speed, undo
+
+- **The page cache** is 32 pages (128 KB) on a machine with less than 8 MB free, 256 pages (1 MB) otherwise (`cache-pages` in the settings sets it).
+  Beside it: one record being edited (33 KB of text at most), the 48 rows last drawn, a sort's keys while an index is made (1 MB when there is room,
+  less down to 16 KB otherwise: then more passes), a query's answer (4 bytes a row), undo.
+- **An index is made** by reading the table once in the order entered, sorting the keys a heap at a time and putting each heap into the tree in order:
+  the tree's pages are written a few times each, not once per key.
+- **A query** reads the table once in the order entered (no index is used to choose rows in this version); a condition on a linked record's text reads the linked
+  table once first. Its rows are sorted in memory, or, when they are more than the sort's memory holds, by walking the sort field's index with the chosen records marked.
+- **Find** reads the table once and marks the records that have the text in any field; "next" then walks the shown order to the next marked one.
+- **Undo** keeps, for each of the last changes, the record as it was (256 KB at most, the oldest go first); a step of many records (rows deleted, a paste) is undone whole.
+  Changes to tables and fields are asked about first and are not undone.
+
+### 19.5 What the program is
+
+One window made of the kit's classes: tools, a line that shows the cursor's field whole (and where questions are answered), the sheet grid (5.4: the table's rows under the
+fields' names; or one record as a form, a field a row; or a query's totals), the tables' names, a status line. Other programs' files (Sheet's own, .xlsx, .ods) and
+PDF go through one part loaded for the moment, `/usr/lib/zenith-office/sheets`: it holds Sheet's cells and formula engine (which the existing parts `files` and `pdf` need from
+their program) and loads those two itself, so Base carries none of it.
+
+### 19.6 As built: what is where
+
+| File | What it is |
+|---|---|
+| `display/office/zdb.c`, `zdb.h` | the store: pages and their cache, the journal, counted B+trees (put, delete, get, a key's number, the key at a number, cursors), the whole file's check |
+| `display/office/zbase.c` | the catalog, records and their values, indexes (made a heap of sorted keys at a time), views (a table's rows in an order), queries, find, totals, CSV in and out, the three templates |
+| `display/office/base.c`, `base.app` | zenith-base, a package of its own |
+| `display/office/basex.c`, `basex.h` | the part `/usr/lib/zenith-office/sheets`: what is shown as a sheet (Sheet's document, .xlsx, .ods, PDF), a sheet as CSV for Base to read |
+| `display/zt/ztsheet.c` | the grid's headings may be the program's (`head`: a field's name, an arrow at the one sorted by): 10 lines, nothing in libzt |
+| `tools/base-host-test.sh`, `.c`, `.py`; `tools/base-test.sh`, `tools/base-check.py` | the tests (19.8) |
+
+**The window.** Tools, the line (the cursor's field whole; questions are answered there: a name, a text to find, a list of choices), the bar for
+messages and questions, the grid, the tables' names, the status line (how many records, the query in words, the order). The table: the fields' names
+as headings, a row a record, the row after the last a new record. The form: a field a row, the record's place in the heading. Totals: a row a group.
+What a field can be picked from (a choice's list, a link's records, the field kinds, the templates, the kept queries) is a small window with a list.
+Without a database: three buttons (from a template, empty, open); started without a name, the database used last is opened.
+
+### 19.7 Sizes and speed
+
+**Sizes** (68k code, this build; section 7's budget in brackets):
+
+| | Bytes |
+|---|---|
+| `zenith-base` on disk | 128,332 (90-110 KB: over it by the window, 36 KB, and by a store and tables of 43 KB where 25 were proposed; named for the next look at size): the window 36,100, the tables 25,600, the store 17,700 (25 KB proposed for both: 4.3), the grid 15,200, decimals 7,800, the rest the parts' loader, the clock's zones and the kit's glue |
+| in memory | 158 KB with its data (150 KB + the cache), of it 33 KB the line's text buffer; the cache 128 KB (32 pages) or 1 MB (256); a record buffer of 66 KB |
+| the part `sheets` | 94,756 on disk, loaded only while it writes or reads a sheet (with it the part `files` or `pdf`) |
+| libzt.1, the kernel, every other program | unchanged |
+| a database | 4 KB a page: 2 pages empty, the collection's template 5; 100,000 records of 10 fields (95 bytes each) 9.5 MB, an index on a text field 3.3 MB more, on a number 2.0 MB |
+
+**Speed** (*measured* in FS-UAE, an emulator's figures, `tools/base-test.sh` on 2026-12-24 while the PC was loaded; the A1200's 68EC020 at 14 MHz with 8 MB, a cache of
+32 pages; **no figure of a 68030 at 50 MHz was taken**: the run with `BASE_CONF` could not be made that day, and 14.5's factor of 3.65 is the only guide):
+
+| | 68EC020, 14 MHz | Target (section 8, for a 68030/50) |
+|---|---|---|
+| a key typed into a field, to the screen (median of 191) | 39 ms; the slowest tenth 52 ms | 20 ms |
+| a field left: the record written with its index keys, journal and three syncs, the row drawn | 120-160 ms in a table of 3; 0.9 s in one of 100,000 with two indexes (4.6 s the first time, its pages not yet read) | |
+| a database of 100,000 records (14 MB) opened to its first rows | 1.8 s, as one of 5 records (1.0-1.8 s) | |
+| sorted by a field that has its index, 100,000 records | 2.3 s | |
+| the first sort by a field: its index made of 100,000 keys | **32 minutes** | missed by far: below |
+| find a text in every field of 100,000 records | 6.9 minutes (before a change that should help; not measured again) | 10,000 in 1 s: missed |
+| a query of one condition over 100,000 records, 25,003 rows sorted | 2.1 minutes | an indexed search of 10,000 in 50 ms: not built (19.9) |
+| totals of those 25,003 rows | 10.8 minutes, the records read one by one in the sorted order (now read in the table's order, as a query: not measured again) | |
+| a table of 3 records written as CSV / Sheet's / .xlsx / .ods / PDF | 2.5 / 3.1 / 4.7 / 4.6 / 5.8 s (CSV: 1.2 s of it making the file; the others load the part of 95 KB) | |
+| a sheet of 3 rows read into a new table: CSV / Sheet's / .xlsx / .ods | 2.0 / 3.2 / 4.9 / 4.9 s | |
+| the program's start to its window | 4.0 s (the kit's start is 3.4 s of it: section 2) | the kit's start + 0.3 s |
+
+**What these say.** Opening, showing, moving about and typing do not depend on a table's size: that part of the design holds. Everything that reads the whole table
+does not meet "responsive" on a 14 MHz machine at 100,000 records, and the making of an index is far off: 19 ms a record where reading one costs about 1 ms. Why is **not
+found yet**: the memory the sort got was not logged (with little memory the keys go into the tree in many heaps, each a pass over the tree's pages; `-v` now says the
+number of heaps), and the pages written when the cache of 32 fills were not counted. It is the first thing to look at, on a quiet machine, with the 68030's figures and the 4 MB
+floor (`BASE_PART=speed`, `floor`: written, not run). At 10,000 records the same figures are a tenth: an index in about 3 minutes by this measure, which is still too slow.
+
+### 19.8 Tests
+
+`tools/base-host-test.sh` on the PC (AddressSanitizer, UBSan), 68 checks: **the store** under 4,000 rounds of random puts, deletes and rollbacks on four trees
+against a sorted list (every key both ways, by number, by key; the whole file's check; reopened), three seeds; **the power cut** at every write of 60 steps with the
+writes reaching the disk in order, and of 45 steps three times with any of the unsynced writes lost at random (about 4,000 cuts): the file opens, is sound, holds the step before
+or the one being saved, and takes another step; **30,000 damaged copies** of a store (bytes changed, bits flipped, a page of noise, a page of another, cut short; half with the
+page's checksum put right so that what lies behind it is reached) and 3,000 of a database with tables, indexes and a query, each opened, shown in every order, searched, totalled and written:
+none crashes or hangs; **tables against a list of records** (8,000 rounds, three seeds: every order, queries against each record asked alone, totals, find, a linked table changed);
+**written-down answers** for values, kinds, queries (20 kinds of condition), totals, fields changed, the templates, CSV in and out (quotes, line breaks, Latin-1, semicolons, tabs, no headings);
+100,000 records written, indexed and queried with a cache of 32 pages. `tools/base-test.sh` in FS-UAE: the parts `rtg` (a card, 800 x 600: a database from a template, typed,
+sorted, queried, totalled, the form, undo, find, a field added, written as CSV, .zsheet, .xlsx, .ods and PDF, read back on the PC; a CSV read; opened again), `big` (100,000 records), `small` (640 x 256),
+`chip` (zdesk at 4, 8 and 16 colours), and by request `speed` and `floor` (4 MB). In tools/check.sh as `base-host-test` and `base-test`. Never run on a real Amiga.
+
+### 19.9 Where it differs from 6.3 and 19.1-19.5, and what is not built
+
+- **The form is laid out by itself** (a field a row, in the fields' order, which Table - Move the field changes); a form designed by placing fields, pictures in records, the
+  rich-text field for long texts (5.5 is not built) and the card view are not there. A long text is edited in the line, as one line.
+- **Reports and labels** are the PDF of what is shown (a table's or a query's rows, totals, one record's form) on the existing sheet pages; no layout of their own.
+- **Queries choose rows by reading the table** (19.4); an index is used for the order only. Conditions are joined by all or any, not mixed.
+- **One window on a file.** Opening the same file twice at once is not guarded against (the second would see the first's journal): to be done before two Bases share files.
+- **Calculated fields** (kind 8 is kept for them), SQLite and BeeBase files, a scripting hook, mail merge: later, as 6.3 says.
+- **A link shows the other table's first field** and cannot be pointed elsewhere after it is made; records that link to a deleted record show nothing there.
+- **A number's decimal sign** in what is typed is a comma or a point; shown as the setting `decimal-sign` says (a point by default).
+- **The icon** is the kit's `document`, as Sheet's: the launcher's icons are a fixed list inside libzt that every desktop loads, so an icon of Base's own is a question for the whole suite (section 12).
+- **The package** zenith-base needs zenith-sheet (for the parts `files` and `pdf`); a package of the parts alone would spare that.
 ## 20. Write: the design where 6.4 leaves things open (2026-12-24, branch office-write; *proposed*, section 21 says what was built)
 
 Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4 say holds; this section fixes the rest.

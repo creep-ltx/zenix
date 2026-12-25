@@ -134,7 +134,7 @@ void panic(const char *why)
 
 /* any exception without its own handler; register block protocol as in
  * start.S. M0: report and stop. */
-void exc_c(u32 *rb)
+KCOLD void exc_c(u32 *rb)
 {
     u8 *frame = (u8 *)rb + 60;
     u16 sr = *(u16 *)frame;
@@ -169,8 +169,10 @@ void exc_c(u32 *rb)
         kprintf("\n[kernel] pid %d (%s) killed: vector %u pc=%p addr=%p", current->pid, current->name, vec, pc, faddr);
         if (current->csize && pc - current->code < current->csize)
             kprintf(" (code+%x)", pc - current->code);     /* D13: where in the program, wherever its code is */
-        else if (current->a5 && current->a5 != current->base && pc - current->base < current->span)
-            kprintf(" (image+%x)", pc - current->base);    /* D72: a ZEXL program's own code (code+: its library) */
+        else if (current->xsize ? pc - current->xcode < current->xsize :
+                 current->a5 && current->a5 != current->base && pc - current->base < current->span)
+            kprintf(" (image+%x)", pc - (current->xsize ? current->xcode : current->base));   /* D72: a ZEXL program's
+                                                 * own code (code+: its library); D129: a split program's code block */
         kprintf("\n");
         if (bad != STK_KERNEL)
             dbg_crash(current, rb);     /* D54 section 17: the registers and the frame chain */
@@ -185,15 +187,47 @@ void exc_c(u32 *rb)
     panic("unhandled exception");
 }
 
+/* Audit 2026-12-24 DRV-02 (DESIGN D19 5.4's storm guard): level 2 is a shared, level-triggered line. A device the
+ * kernel has no handler for that holds it (a Zorro board AmigaOS left interrupting, until its driver stops it) made
+ * the level-2 handler run again the moment it returned, for ever: a machine that hangs at the boot. 64 level-2
+ * interrupts in a row without a cause switch PORTS off until the next vertical blank, which switches it on again: the
+ * line is looked at once a frame, everything else runs, and the kernel log says so (and when it is quiet again). The
+ * tick shares PORTS, so the clock runs slow while it lasts. */
+static u8 irq2_none;                    /* level-2 interrupts in a row that nothing explained */
+static volatile u8 irq2_storm;          /* 1: PORTS on, watching for a quiet frame; 2: PORTS off until the next frame */
+#ifdef DIAG_IRQSTORM                    /* a test build (tools/kern-test.sh storm): a program holds the line */
+volatile u8 diag_storm;
+#endif
+
 void irq3_c(void)
 {
     INTREQ = INTF_VERTB;
+    if (__builtin_expect(irq2_storm, 0)) {
+        if (irq2_storm == 2) {
+            irq2_storm = 1;
+            INTENA = INTF_SETCLR | INTF_PORTS;
+        } else {
+            irq2_storm = 0;             /* a frame without it: over (irq_other_report says so) */
+            kwork_pending = 1;
+        }
+    }
     gfx_vblank();
 }
 
 void irq5_c(void)
 {
     serial_rx_isr();
+}
+
+void irq_other_c(u32 fv);
+/* level 1: Paula's transmit buffer empty (audit 2026-12-24 DRV-03: the send ring's drain); any other level-1 request
+ * (none is enabled) as before: logged once, its level switched off */
+void irq1_c(u32 fv)
+{
+    if (INTREQR & INTENAR & INTF_TBE)
+        serial_tx_isr();
+    else
+        irq_other_c(fv);
 }
 
 /* Vectors 24-31 without a handler of their own (start.S irq_other_entry): a spurious interrupt (24), a level 1, 4 or
@@ -203,7 +237,7 @@ void irq5_c(void)
  * interrupt only takes note, audit B4). */
 static volatile u8 irq_other_seen;      /* bit v - 24 */
 
-void irq_other_c(u32 fv)
+KCOLD void irq_other_c(u32 fv)
 {
     u32 vec = (fv & 0xFFF) >> 2;
     if (vec < 24 || vec > 31)
@@ -222,7 +256,14 @@ void irq_other_c(u32 fv)
 
 static void irq_other_report(void)
 {
-    static u8 told;
+    static u8 told, storm_told;
+    if (irq2_storm && !storm_told) {
+        storm_told = 1;
+        kprintf("irq: level 2 is held by a device nobody handles: looked at once a frame, the clock runs slow\n");
+    } else if (!irq2_storm && storm_told) {
+        storm_told = 0;
+        kprintf("irq: level 2 is quiet again\n");
+    }
     u8 news = irq_other_seen & (u8)~told;
     if (!news)
         return;
@@ -266,6 +307,8 @@ void kwork(void)
         kbd_work();
         rnd_work();                     /* the entropy samples into the pool (D19) */
         gcon_work();                    /* D38: the pointer's records, a release's deadline */
+        audio_work();
+        sock_work();
         irq_other_report();
     }
     busy = 0;
@@ -279,15 +322,30 @@ void irq2_c(u32 *rb)
     u32 sr = *(u16 *)(rb + 15);
     u8 icr = CIAA(CIA_ICR);             /* read acknowledges the CIA */
     INTREQ = INTF_PORTS;
-    if (!(icr & 0x1F))
-        ide_stray_irq();                /* not the CIA: Gayle's IDE latch (it shares level 2) */
+    if ((icr & 0x1F) || ide_stray_irq())        /* not the CIA: Gayle's IDE latch (it shares level 2) */
+        irq2_none = 0;
+    else if (++irq2_none >= 64 && (INTENAR & INTF_VERTB)) {     /* DRV-02: nobody's, again and again: off until the
+                                         * next frame (only where the vertical blank's interrupt is there to switch
+                                         * it on again: not on a machine without a display) */
+        irq2_none = 0;
+        if (!irq2_storm)
+            kwork_pending = 1;
+        INTENA = INTF_PORTS;            /* off first, marked after: a vertical blank that comes between the two finds
+                                         * the old mark and at worst calls it quiet; the mark below then stands, and
+                                         * the next one switches PORTS on (marked first, it switched PORTS on here
+                                         * and this line switched it off for good) */
+        irq2_storm = 2;
+    }
+#ifdef DIAG_IRQSTORM
+    if (diag_storm)
+        INTREQ = INTF_SETCLR | INTF_PORTS;      /* the line held: the request is there again at once */
+#endif
     if (icr & 8)
         kbd_isr();                      /* only queues the code */
     if (icr & 0x10)
         par_acks++;                     /* the parallel port's ACK (D39): only counted; the plipbox driver reads it */
     if (icr & 1) {
         ticks++;
-        tick_hr = hr_time();            /* D96: where the E-clock was (SYS_clock's fraction of the tick) */
         current->cpu++;                 /* D72: whoever runs at the tick (pid 0: the idle count) */
         wclock_tick(&wclock);
         kbd_tick();
@@ -334,7 +392,21 @@ user:
  * (VPOSR bit 12: OCS $10, ECS $30, AGA $32/$33 are NTSC chips). It drives the 100 Hz tick (latch below) and is what
  * hr_time() counts. */
 u32 eclock_hz = ECLOCK_PAL;
-u32 tick_hr;
+static u32 tick_latch;                  /* CIA-A timer A's latch: a tick is that + 1 E-clock counts */
+/* D96: the E-clock counts since the last tick, from the tick's own timer (it counts down from the latch). Audit
+ * 2026-12-24 K-12: every tick read the free-running counter for this (seven CIA reads, each waiting for the E-clock)
+ * whether anyone asked or not. Called with interrupts on: a tick that falls due here is taken before the caller's
+ * check of the tick count (syscall.c), which then asks again */
+u32 tick_since(void)
+{
+    u8 h, l;
+    do {
+        h = CIAA(CIA_TAHI);
+        l = CIAA(CIA_TALO);
+    } while (h != CIAA(CIA_TAHI));
+    u32 v = (u32)h << 8 | l;
+    return v <= tick_latch ? tick_latch - v : 0;
+}
 
 /* Time in E-clock ticks (eclock_hz: 709379 Hz on PAL, 715909 on NTSC), the CIA's own clock, read from hardware only: CIA-B
  * timer A counts E-clock pulses down from 0xFFFF, timer B counts timer A's underflows (CRB INMODE 10), so the two
@@ -363,6 +435,8 @@ static __attribute__((noreturn, noinline)) void idle_loop(void)
     mem_boot_release();         /* D45: kmain is done (it called us and is never returned to): its span to the pool */
     for (;;) {
         proc_reap_orphans();
+        if (__builtin_expect(rtc_pending, 0))
+            rtc_check();        /* DRV-09: the boot's clock, seen to tick? */
         kwork();                /* queued input first: it may wake a reader */
         schedule();             /* run anything ready; returns when idle */
         serial_tx_drain();
@@ -382,6 +456,7 @@ KINIT static void vectors_init(void)
         vector_table[i] = (u32)exc_common;
     for (int i = 24; i <= 31; i++)
         vector_table[i] = (u32)irq_other_entry;     /* spurious, levels 1-7: logged once and returned from */
+    vector_table[25] = (u32)irq1_entry;     /* level 1: serial transmit (DRV-03) */
     vector_table[26] = (u32)irq2_entry;     /* level 2: CIA-A tick */
     vector_table[27] = (u32)irq3_entry;     /* level 3: vertical blank */
     vector_table[29] = (u32)irq5_entry;     /* level 5: serial receive */
@@ -414,12 +489,15 @@ KINIT static void timer_init(void)
     CIAA(CIA_CRA) = 0x00;
     CIAA(CIA_ICR) = 0x7F;
     (void)CIAA(CIA_ICR);
+    tick_latch = latch;
+    wclock.period = latch + 1;          /* DRV-10: the wall clock counts E-clock time, not "100 ticks" */
+    wclock.hz = eclock_hz;
     CIAA(CIA_TALO) = (u8)(latch & 0xFF);
     CIAA(CIA_TAHI) = (u8)(latch >> 8);
     CIAA(CIA_ICR) = 0x89;               /* timer A and the serial port (the keyboard: its byte is taken at once, not
                                          * at the next tick - hand-off item K5) */
     INTREQ = INTF_PORTS;
-    INTENA = INTF_SETCLR | INTF_INTEN | INTF_PORTS | INTF_RBF;
+    INTENA = INTF_SETCLR | INTF_INTEN | INTF_PORTS | INTF_RBF | INTF_TBE;
     CIAA(CIA_CRA) = 0x11;               /* start, continuous */
     kbd_init();                         /* one handshake: the keyboard may still wait for one (K2) */
 }
@@ -470,10 +548,10 @@ KINIT void kmain(struct bootinfo *low)
     klog_init(bi);                      /* before anything prints: the previous boot's log is read from there */
     diag_stage(6, DIAG_GREEN);
     serial_init();
-    kprintf("\nZenix - 68020+, flat, no MMU\n");
+    kprintf("\nZenix - 68020+\n");     /* (memory protection: mmu.c's own line says on or off, and why) */
     kprintf("cpu: %s (attnflags %x)\n", cpu_name(bi->attn), bi->attn);
     kprintf("kernel: %u bytes at %p\n", bi->kernel_size, bi->kernel_pa);
-    for (int i = 0; i < bi->nregions; i++) {
+    for (int i = 0; i < bi->nregions && i < 8; i++) {
         struct bootregion *r = &bi->r[i];
         kprintf("  ram %p..%p %s\n", r->lower, r->upper,
                 (r->attrs & MEMF_FAST) ? "fast" :

@@ -15,7 +15,6 @@ static const char USAGE[] =
     "       keymap [-s] repeat DELAY RATE\n"
     "       keymap -b\n";
 
-static int con_keymap(struct ukeymap *k, int op) { return sys3(89, CON_KEYMAP, (u32)k, (u32)op); }
 
 static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; }
 /* the keymap file NAME into k (its title into title, 40 bytes) -> 0, or a reason */
@@ -101,7 +100,7 @@ static int say_now(void)
     struct ukeymap k;
     memset(&k, 0, sizeof k);
     k.size = sizeof k;
-    int r = con_keymap(&k, KMAP_GET);
+    int r = sys_conkeymap(&k, KMAP_GET);
     if (r < 0)
         return fail("the kernel", r == -EINVAL ? "this kernel has no loadable keymap" : zstrerror(r));
     struct ukeymap f;
@@ -121,7 +120,7 @@ static int list(void)
     struct ukeymap k;
     memset(&k, 0, sizeof k);
     k.size = sizeof k;
-    int have = con_keymap(&k, KMAP_GET) == 0;
+    int have = sys_conkeymap(&k, KMAP_GET) == 0;
     k.name[sizeof k.name - 1] = 0;
     for (int i = 0; i < n; i++) {       /* (dir_list's order: sorted by name) */
         u32 l = strlen(names[i]);
@@ -162,7 +161,7 @@ static int load(const char *name, int quiet)
     const char *why = km_read(name, &k, 0);
     if (why)
         return fail(name, why);
-    int r = con_keymap(&k, KMAP_SET);
+    int r = sys_conkeymap(&k, KMAP_SET);
     if (r < 0)
         return fail(name, r == -EPERM ? "only root changes the keymap" : r == -EINVAL && k.size ? "this kernel has no loadable keymap" : zstrerror(r));
     if (!quiet)
@@ -181,7 +180,7 @@ static int repeat(int delay_ms, int rate, int quiet)
     k.delay = (unsigned short)((delay_ms + 5) / 10);
     int t = (100 + rate / 2) / rate;
     k.rate = (unsigned short)(t < 1 ? 1 : t > 50 ? 50 : t);
-    int r = con_keymap(&k, KMAP_SET);
+    int r = sys_conkeymap(&k, KMAP_SET);
     if (r < 0)
         return fail("repeat", r == -EPERM ? "only root changes the key repeat" : zstrerror(r));
     if (!quiet)

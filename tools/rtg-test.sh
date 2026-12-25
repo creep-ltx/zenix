@@ -23,7 +23,7 @@ B=$OUT/build
 trap 'rm -rf "$B"' EXIT
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 # ZENIX_ZENITH=1 (DESIGN D70): the same checks with Zenith's display server (displayd-zenith through its drop-in): the
 # classic program's pens drawn into the deep screen must give the card the same pixels
@@ -206,7 +206,7 @@ EOF
 pi_run() {
     local n=pi L D PB=$OUT/build-pi
     rm -rf "$PB"                        # (a fresh image: the run writes /etc/screen)
-    make -s -j8 BUILD="$PB" DIWV=0x38 CARDTEST=1 "$PB/zenix.adf" "$PB/zenix.hdf" >"$OUT/build-pi.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$PB" DIWV=0x38 CARDTEST=1 "$PB/zenix.adf" "$PB/zenix.hdf" >"$OUT/build-pi.log" 2>&1 ||
         { echo "FAIL build (CARDTEST):"; grep -v 'RWX permissions' "$OUT/build-pi.log" | tail -15; pass=0; return; }
     cat >"$OUT/$n-script.txt" <<'EOS'
 wait zenix:/# 120

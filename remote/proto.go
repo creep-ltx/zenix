@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	protoVersion = 1
+	protoVersion = 2          // 2 (audit 2026-12-24 userland-05): C_HELLO carries the viewer's nonce, the seal's keys hang on both
 	magicServer  = 0x5A575253 // "ZWRS"
 	magicClient  = 0x5A575243 // "ZWRC"
 	defaultPort  = 8119

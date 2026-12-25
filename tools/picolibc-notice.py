@@ -7,7 +7,19 @@ usage: picolibc-notice.py PICOLIBC_DIR OUT
 COPYING.picolibc is Debian's copyright file for all of picolibc: 400 "Files:" stanzas, most for other
 machines' headers, tests and scripts that are not in libc/picolibc. A binary carries the notices of the code
 that is in it, so this keeps the header, every stanza with a file that is in the vendored tree (or a pattern
-matching one), and the licence texts those stanzas name. Used by the demo floppy, where every byte is packed.
+matching one), and the licence texts those stanzas name. Used for /usr/share/licenses/picolibc on every image
+(tools/mkroot.sh) and in the base package (tools/mkzup.py).
+
+What the licences ask (libc/picolibc holds only the files Zenix builds, libc/picolibc/README): the BSD 2- and
+3-clause texts, the University of California's and the older permissive ones all say, in these or like words,
+"Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+following disclaimer in the documentation and/or other materials provided with the distribution". So the notices
+of the files that are in the binaries must travel with them, once, in any readable form; the notices of the 254
+stanzas for files Zenix does not have (other machines' code, tests, scripts) need not. The notice stays in the
+base package, not a separate one: the kernel's width tables come from picolibc's (tools/mkconfont.py), and a
+base-only system may get any program linked with the library later. Ryu's files (Apache-2.0 or Boost-1.0, the
+user's choice) are used under Boost-1.0, which asks nothing of machine-executable copies; their stanza is kept all
+the same. The whole list stays in the source tree as libc/picolibc/COPYING.picolibc.
 """
 import glob
 import os

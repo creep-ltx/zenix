@@ -105,6 +105,7 @@ ROOT/                        (e.g. http://nas:PORT/zenix  or  https://OWNER.gith
   testing/latest             one line: "zpkglatest 1 SERIAL" (24 bytes; unsigned: it only says which list to fetch)
   testing/index-SERIAL       the package list (3.3), never changed once published
   testing/index-SERIAL.sig   its D21 signature, label "Zenix package index v1"
+  testing/keys               the key list, when a key was ever handed over (D21 amendment 1; it only grows)
   stable/...                 the same three
   test/...                   the test channel: test builds, the test key (D21 choice 7)
   snapshots/2026.11/         a dated snapshot: one stable index with "snapshot 2026.11" added, signed (amendment 1)
@@ -194,6 +195,7 @@ The build gives every package the build's number, and the kernel carries it in `
 | `/var/lib/zpkg/journal`, `result` | zup's (D15; `result` only by the boot run) | zup | D15 |
 | `/var/lib/zpkg/lock` | the pid of the zpkg or zup that changes things (4.2) | zpkg, zup | made with `O_EXCL`; a dead pid's lock is stale |
 | `/var/lib/zpkg/sync/CHANNEL.index`, `.sig` | the last verified list of a channel | zpkg | `.sig` then the list written as `.new`, renamed, the list last |
+| `/var/lib/zpkg/keys` | the key list: the hand-overs from the built-in keys (D21 amendment 1) | zpkg | `.new`, renamed; verified in full at every use, a bad one means the built-in keys |
 | `/var/lib/zpkg/deps` | names of the packages installed only as dependencies | zpkg, after a commit | `.new`, renamed; a missing name = explicit |
 | `/var/cache/zpkg/prev-V/` | the previous system (D15, unchanged) | zup | D15 |
 | `/var/cache/zpkg/live/` | the hard links of the one package transaction under way | zup -f / -r | the journal; emptied at its commit |
@@ -403,7 +405,9 @@ question 1. If no, (d): zpkg leaves the bundle in the cache and says how to copy
 - **Keys:** release builds trust the release keys (current and next), test builds only the test key (D21 6.3,
   choice 7); a list or file whose channel class does not fit the key is refused. mkrepo (and zsign.py, a fix for
   the main session: today it checks the class only for bundles) refuses to sign a `testing` or `stable` list with the
-  test key. `zpkg`'s keys travel in its package (D21 6.3).
+  test key. `zpkg`'s keys travel in its package (D21 6.3). **Since 2026-12-24 the trusted keys are the built-in ones
+  followed through the key list** (D21 amendment 1: `CHANNEL/keys`, the list's header line `keys N`, `zpkg --keys`):
+  a release signed by a new key needs no new `zpkg` or zenixboot first, and a key can be retired.
 
 ### 5.2 Replay and downgrade
 

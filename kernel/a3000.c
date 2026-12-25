@@ -220,6 +220,10 @@ KINIT int a3000_init(void)
     u8 ramsey = RAMSEY_VERSION;
     if (ramsey != 0x0D && ramsey != 0x0F)
         return -1;                                         /* no Ramsey: not an A3000/A4000 */
+    if (gfx_aga())
+        return -1;      /* audit 2026-12-24 DRV-07: a Ramsey and the AGA chips: an A4000 or A4000T, never an A3000. The
+                         * probe below writes DMAC and WD33C93 registers at 0xDD0000, where an A4000T has its NCR
+                         * 53C710 (whose driver Zenix does not have): nothing of it is touched */
 #endif
     if (!bounce)
         bounce = mem_alloc(BOUNCE, MEM_CHIP, 0);

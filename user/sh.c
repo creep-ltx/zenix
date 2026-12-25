@@ -1398,9 +1398,17 @@ static int gm(const char *p, const u8 *q, int pn, const char *s)
     return !*s;
 }
 
+/* a word needs file-name matching: an unquoted * or ?, or a [ with its ] later in the word (POSIX: a bracket without
+ * its end is itself). The command `[` is no pattern: it used to list the current directory at every test, 53 ms
+ * against 3 on a stock A1200 (audit 2026-12-24 userland-13) */
 static int has_glob(const char *s, const u8 *q, u32 n)
 {
-    for (u32 i = 0; i < n; i++) if (!q[i] && (s[i] == '*' || s[i] == '?' || s[i] == '[')) return 1;
+    for (u32 i = 0; i < n; i++) {
+        if (q[i]) continue;
+        if (s[i] == '*' || s[i] == '?') return 1;
+        if (s[i] == '[')
+            for (u32 j = i + 2; j < n; j++) if (s[j] == ']') return 1;
+    }
     return 0;
 }
 

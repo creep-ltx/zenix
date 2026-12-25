@@ -100,6 +100,7 @@ extern u32 zr_how, zr_code, zr_ret6, zr_callpc, zr_d1;   /* set by the stubs in 
 /* blobs.S */
 void zb_setvbr(u32 v);
 void zb_mmu_save(u32 *m);               /* 040/060: the MMU's registers and the 060's PCR as Zenix has them */
+void zb_mmu030_off(void);               /* 68030: translation off (TC, TT0, TT1 0), the ATC flushed */
 void zb_mmu_back(const u32 *m);         /* and back, after the program (it may have switched the MMU or PCR) */
 void zb_flush(void);
 void zb_go(u32 pc, u32 usp, u32 d0, u32 a0, u32 a6, u32 a3) __attribute__((noreturn));

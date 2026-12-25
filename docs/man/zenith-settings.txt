@@ -98,8 +98,8 @@ FILES
     /etc/clock, /etc/hostname   the system's, root's
 
 NOTES
-    Zenix keeps the clock in UTC: the zone is the clock's, the calendar's
-    and the battery clock's (date(1) and the C library stay UTC). There
+    The zone is the one every program shows (date(1), "TIME ZONE"; Zenix
+    counts in UTC inside), running ones at the next time they show. There
     are no sound settings. The keyboard, the clock and the machine's name are
     root's. The display's sizes are those a card's Zenix driver lists;
     a pretend card or a card without a driver lists none.

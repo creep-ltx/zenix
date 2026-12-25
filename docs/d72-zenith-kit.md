@@ -322,6 +322,12 @@ link lines and `-ffixed-a5` only, so their sizes are measured) and keep `zx.c`. 
 - **zx_bar** -> `zt_infobar` + `zt_info` (kinds ZXI_INFO/OK/ERR/ASK -> ZTI_INFO/OK/ERROR, a question is a bar
   with buttons; the password field in a bar stays the program's: a `zt_field` made secret by `zt_secret`, added
   here).
+- **The clipboard in a field** (2026-12-24, the audit's desktop-08): `zt_field` copies its text with Ctrl-C, cuts it
+  with Ctrl-X and puts the clipboard's text (to its first line's end, as far as the field holds) in at the cursor
+  with Ctrl-V; Amiga+C, X, V the same. A secret field is never copied. 368 bytes of the library.
+- **Waiting** (2026-12-24, desktop-16): a program with nothing due calls `zt_step(-1)` and is not run until an event;
+  `zt_step` returns after every event, so "has the field changed?" needs no timer. The kit wakes by itself only while
+  an inline bar with a time is up. A program names what else is due (a job's pipe, a second's sample) in its wait.
 - **zx's own window drawing** -> one `zt_canvas` for the program's own area beside kit widgets.
 - **zx_mono** -> `zt_font[ZF_MONO]` (fixed width after section 3).
 - **italic in the dim colour** -> `ZF_ITALIC`.

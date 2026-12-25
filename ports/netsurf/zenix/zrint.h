@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 /* the protocol's numbers (docs/d119-remote-render.md 5, docs/d124-remote-full.md 7) */
+#define ZR_PROTO 2                      /* the protocol's version (2: C_HELLO carries the viewer's nonce after the proof) */
 enum { S_HELLO = 1, C_HELLO, S_WELCOME, S_REFUSE, C_PING, S_PONG,
        C_OPEN = 16, C_NAV, C_SIZE, C_POINTER, C_SCROLL, C_KEY, C_TEXT, C_FIELD, C_ACK, C_DIALOG, C_ZOOM, C_REFRESH,
        C_TAB, C_BYE,
@@ -36,7 +37,8 @@ struct zt_win;
 extern struct zt_win *zr_win;
 
 /* zrseal.c (D124 section 8) */
-void zrs_keys(const char *token, const unsigned char nonce[16]);   /* the session's keys (the counts from 0) */
+void zrs_keys(const char *token, const unsigned char nonce[16], const unsigned char cnonce[16]);   /* the session's
+                                         * keys from both sides' nonces (the counts from 0) */
 void zrs_off(void);                     /* none (the keys wiped) */
 int zrs_on(void);
 /* the message type, n bytes of payload -> the sealed message's whole bytes in *out (zrs' own buffer), its length;

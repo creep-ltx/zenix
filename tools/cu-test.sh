@@ -8,6 +8,12 @@ BD=${ZENIX_BUILD:-build}       # the build directory (make check gives every tes
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 export ZENIX_OUT=${ZENIX_OUT:-/tmp/zenix-cu}; OUT=$ZENIX_OUT; rm -rf $OUT; mkdir -p $OUT
+# with the port switched off as a keyboard (D131: /etc/console's serial-input off) cu works the same
+{ debugfs -R "cat /etc/console" $BD/zenix.hdf 2>/dev/null; echo "serial-input off"; } > $OUT/console-conf
+debugfs -w -R "rm /etc/console" $BD/zenix.hdf >/dev/null 2>&1
+debugfs -w -R "write $OUT/console-conf /etc/console" $BD/zenix.hdf >/dev/null 2>&1
+debugfs -w -R "sif /etc/console uid 0" $BD/zenix.hdf >/dev/null 2>&1
+debugfs -w -R "sif /etc/console gid 0" $BD/zenix.hdf >/dev/null 2>&1
 SERIAL=${ZENIX_SERIAL:-/tmp/zenix-serial}
 ZENIX_SERIAL=$SERIAL python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae $OUT/cu.fs-uae || exit 1
 python3 tools/cu-test.py $OUT/cu.fs-uae "$SERIAL" > $OUT/run.log 2>&1
@@ -31,4 +37,5 @@ printf '%s\n' "$after" | grep -qx 'back' && check "after cu the console's copy o
 printf '%s\n' "$after" | grep -q 'hello-from-pc' && check "the PC's line is not echoed back to the PC" bad || check "the PC's line is not echoed back to the PC" ok
 echo "$got" | grep -q 'cu: disconnected from /dev/ttyS0' && check "~. ends cu" ok || check "~. ends cu" bad
 printf '%s\n' "$log" | grep -qx 'cukill-done' && check "a killed cu's receiving half ends at the next byte: the port is free again" ok || check "a killed cu's receiving half ends at the next byte: the port is free again" bad
+debugfs -R "cat /etc/console" $BD/zenix.hdf 2>/dev/null | grep -qx 'serial-input off' && check "all of it with /etc/console's serial-input off" ok || check "all of it with /etc/console's serial-input off" bad
 exit $((1 - pass))

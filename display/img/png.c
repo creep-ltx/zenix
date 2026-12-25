@@ -11,21 +11,7 @@ typedef unsigned u32;
 
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 
-static u32 crctab[256];
-static u32 crc32(const u8 *p, u32 n)
-{
-    if (!crctab[1])
-        for (u32 i = 0; i < 256; i++) {
-            u32 c = i;
-            for (int k = 0; k < 8; k++)
-                c = c & 1 ? 0xEDB88320u ^ c >> 1 : c >> 1;
-            crctab[i] = c;
-        }
-    u32 c = 0xFFFFFFFFu;
-    while (n--)
-        c = crctab[(c ^ *p++) & 255] ^ c >> 8;
-    return c ^ 0xFFFFFFFFu;
-}
+unsigned zcrc32(unsigned crc, const void *p, unsigned n);   /* libz's (user/zcrc.c) */
 
 int png_kind(const u8 *f, unsigned n)
 {
@@ -240,7 +226,7 @@ const char *png_decode(const u8 *f, unsigned n, struct png *p, void *(*alloc)(un
             why = seen_idat ? 0 : "a chunk is longer than the file";
             break;
         }
-        if (crc32(f + o + 4, len + 4) != be32(c + len)) {
+        if (zcrc32(0, f + o + 4, len + 4) != be32(c + len)) {
             why = "a chunk's checksum is wrong";
             break;
         }

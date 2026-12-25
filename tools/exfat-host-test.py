@@ -18,7 +18,7 @@ ei = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ei)
 CF = "-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DZFSD -DEXFATD -Wall -Wextra -Wno-builtin-declaration-mismatch -Wno-unused-function -O1 -g -Iuser".split()
 SAN = "-fsanitize=address,undefined -fno-sanitize-recover=undefined".split()
-SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c"]
+SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 600
 T = tempfile.mkdtemp(prefix="zenix-exfathost.")
 EXE = os.path.join(T, "exfatd")
@@ -38,7 +38,7 @@ def check(name, ok, extra=""):
 def run(img, script, timeout=60, rw=False, env=None):
     """the server on IMG with SCRIPT; the reading tests (D47) mount it -o ro on an image that must not change; RW: writable
     (D67), ENV: more of the environment"""
-    e = dict(os.environ, HOSTDISK=img, HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img, HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
     if not rw:
         e["HOSTDISK_RDONLY"] = "1"
         first, _, rest = script.partition("\n")
