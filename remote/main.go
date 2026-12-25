@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-const version = "0.1b2"
+const version = "0.1b3"
 
 type server struct {
 	token    string

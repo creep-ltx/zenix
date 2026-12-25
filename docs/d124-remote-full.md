@@ -115,7 +115,9 @@ not touched) and starts Firefox with `PULSE_SINK` set to it and its volume pref 
 with no sink the pref stays 0.0, so the PC's speakers never play the Amiga's pages). A session that asks for sound
 (`C_SOUND`) gets a recorder: `parec --device=SINK.monitor --format=s16le --rate=RATE --channels=2 --raw
 --latency-msec=20` (pulse resamples), read in pieces of 40 ms, made 8-bit (rounded, clipped), and sent as `S_AUDIO`
-with the server's time of the piece's first sample; a piece of silence is not sent. When Firefox ends, the sink is
+with the server's time of the piece's first sample; a piece of silence is not sent. The viewer therefore
+takes sndd's channels when the first piece comes and gives them back after 5 s without one (2026-12-25: an open page
+held them all the time); refused, it says sndd's reason once and tries again every 5 s. When Firefox ends, the sink is
 unloaded; sinks left by a server that died are unloaded at the next start (their PID gone). Docker: the image adds
 `pulseaudio` and `pulseaudio-utils`; with no pulse server to talk to, the server starts a private `pulseaudio`
 (`--daemonize=no --exit-idle-time=-1 -n` with the native protocol on a socket in `DATA/pulse/` and the null sink)
@@ -403,3 +405,10 @@ the network carries 150-300 KB a second, up to the PC's 16-20 with a faster one.
    pieces waited in the viewer's ring: the halves were not refilled in time although data was there. Suspected: the
    sound server is not scheduled often enough while the viewer and the display server draw (its waits are whole 100 Hz
    ticks, section D40); to be measured on a real machine before tuning further.
+
+## The text cursor (2026-12-25, the partner's report)
+
+Firefox leaves the text cursor out of a screenshot, so a field that was clicked showed no sign that it takes keys. The
+server (0.1b3) asks the page for the cursor's place with each look (`remote/page.go` `jsCaret`: the character at a point,
+halved to the place; the page is not changed) and draws it into the picture, two pixels wide, without blinking. The
+protocol is the same: a newer server helps an older Zenith Web. Not found: a field in a frame of another site.

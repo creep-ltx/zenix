@@ -735,6 +735,11 @@ func (s *session) capture() {
 	}
 	z := s.z()
 	zs := z / float64(s.scale) // (the picture's pixels)
+	if drawCaret(pic, st.Caret, zs) {
+		if d := os.Getenv("ZWR_DUMP"); d != "" { // (the tests' reference has it too)
+			writePNG(filepath.Join(d, fmt.Sprintf("session%d-last.png", s.id)), pic)
+		}
+	}
 	dy := 0
 	if s.haveSY {
 		dy = int(math.Round(st.SY*zs)) - int(math.Round(s.lastSY*zs))
@@ -980,6 +985,32 @@ func (s *session) sendMaps(st *pageState, pic *picture, z float64) {
 }
 
 // writePNG writes a picture (tests and -client)
+// the text cursor drawn into the view's picture (jsCaret): two pixels wide at 100 % and up, one below
+func drawCaret(p *picture, c []any, z float64) bool {
+	if len(c) < 4 {
+		return false
+	}
+	x, ok1 := c[0].(float64)
+	y, ok2 := c[1].(float64)
+	h, ok3 := c[2].(float64)
+	col, ok4 := c[3].(string)
+	if !ok1 || !ok2 || !ok3 || !ok4 || h <= 0 || h > 1000 {
+		return false
+	}
+	rgb, _ := parseColour(col)
+	w := 1
+	if z >= 1 {
+		w = 2
+	}
+	x0, y0, y1 := int(math.Round(x*z)), int(math.Round(y*z)), int(math.Round((y+h)*z))
+	for py := max(y0, 0); py < min(y1, p.h); py++ {
+		for px := max(x0, 0); px < min(x0+w, p.w); px++ {
+			p.px[py*p.w+px] = rgb
+		}
+	}
+	return x0+w > 0 && x0 < p.w && y1 > 0 && y0 < p.h
+}
+
 func writePNG(path string, p *picture) error {
 	img := image.NewNRGBA(image.Rect(0, 0, p.w, p.h))
 	for i, c := range p.px {
