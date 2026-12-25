@@ -154,7 +154,7 @@ JSSEND = (PAGE[0] + 258, PAGE[1] + 81)  # jsform.html's Skicka (D107: its middle
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
 SVGICON = (IN[0] + 53, IN[1] + 152)     # jssvg.html's icon, its line's left side (from a run's dump)
 F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
-PRSAVE = (435, 42)                      # the bar's Save when print() asks (measured on report-tab)
+PRSAVE = (558, 66)                      # the bar's Save when print() asks (measured on report-tab)
 REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
 
