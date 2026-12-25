@@ -354,13 +354,22 @@ def part_d1():
     th = threading.Thread(target=writer)
     th.start()
     t0 = time.time()
+    got = biggest = 0
+    last = b""
     while time.time() - t0 < 90:
         t, p = s.recv()
+        if t is None:
+            last = b"(closed)"
+            break
+        got += len(p)
+        biggest = max(biggest, len(p))
+        last = p[-60:]
         if t == wc.LOG and p[10:].startswith(b"[wasabi: ") and b"bytes of the kernel log were lost]" in p[10:]:
             lost.append(p[10:])
             break
     th.join()
-    ok(lost, "56 KB written to the 8 KB log faster than SLIP carries it: the loss is said (%r)" % lost)
+    ok(lost, "56 KB written to the 8 KB log faster than SLIP carries it: the loss is said (%r; %.1f s, "
+       "%d bytes, the biggest piece %d, the last %r)" % (lost, time.time() - t0, got, biggest, last))
     return s
 
 
@@ -382,7 +391,7 @@ def part_reboot(s):
     o, e, rc = sh(c, "pkill -x zup; sleep 1; ls /var/lib/random-seed")
     ok(rc == 0, "the random seed file is there before the reboot (%r %r)" % (o, e))
     t, p = c.simple(wc.REBOOT, struct.pack(">I", 2))
-    ok(t == wc.OK, "REBOOT with the AmigaOS bit: OK")
+    ok(t == wc.OK, "REBOOT with the AmigaOS bit: OK (%r %r)" % (t, p))
     farewell = False
     try:
         t0 = time.time()

@@ -142,7 +142,7 @@ if [ -z "$ZS_PART" ] || [ "$ZS_PART" = card ]; then
 CARD="graphics_card=picasso-ii+;graphics_card_memory=2048;window_width=800;window_height=600;zoom=auto"
 printf 'session\nsleep 1500\nrun /bin/sh /root/zs/r-display.sh\nsleep 3500\n' > "$D/s4.txt"
 { K 0x4E 150; K 0x4E 150; K 0x4D 150; K 0x44 2600
-  K 0x4C 150; K 0x4E 150; K 0x4D 150; K 0x44 1500; K 0x44 1200
+  K 0x4C 150; K 0x4E 150; K 0x4D 150; K 0x44 1500; K 0x44 4500
   printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'; } >> "$D/s4.txt"
 debugfs -w -R "write $D/s4.txt /root/zs/s4.txt" "$B/zenix.hdf" >/dev/null 2>&1
 cat >"$OUT/zc-script.txt" <<'EOS'
