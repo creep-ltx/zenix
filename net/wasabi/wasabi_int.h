@@ -29,6 +29,8 @@
 #define WSB_REFUSED_MS 60000            /* the refused count is written at most this often (and at the end) */
 #define WSB_LSMAX  32768u               /* a directory's names held for LS; a bigger directory: ERR after what fits */
 #define WSB_GRID   (128u * 100u * 3u)   /* the largest console grid TEXT reads */
+#define WSB_RAWBURST 40                 /* ... of them in one call: the desktop's ring (kernel/gcon.c) takes 57 records, the
+                                         * modifiers' presses and releases with them; more were lost without a word */
 #define WSB_RAWPIECE 248                /* raw key codes a CON_INPUT call (screen.c's KEY, desk.c's text) */
 
 /* the frame receiver's states (struct wsb_rx's st) */

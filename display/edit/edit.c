@@ -35,6 +35,8 @@ static int tabw = 4, spaces, wrap, numbers = 1, curline = 1;
 static int U, lh, fh, gut, tx0, ty0, tw, th, nrow, tbh, sth, bbh, oph, sbw;
 static int blink_on = 1, msg_t;
 static u32 blink_t, key_t;
+#define BLINK_FOR 1000                  /* ticks the cursor blinks after the last key or click; then it is on, still */
+static u32 act_t;                       /* the last key or click */
 static char msg[160];
 /* the bars: 0 none, 1 find, 2 find and replace, 3 go to line; the field with the keys (1 find, 2 replace, 3 line) */
 static int bar, bfield;
@@ -2315,6 +2317,8 @@ static void drop_event(const struct dpyev *e)
 
 static int event(struct dpyev *e)
 {
+    if (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_FOCUS || e->type == EV_MENU)
+        act_t = sys_ticks();            /* (the cursor blinks again) */
     if (e->win != (unsigned)win || win < 0)
         return 0;
     switch (e->type) {
@@ -2395,19 +2399,31 @@ int main(int argc, char **argv)
     if (verbose && dpy_info(win, &in) == 0)
         dprintf(1, "zenith-edit: window %d at %d,%d inside %dx%d, %d rows, %d files, shown in %u ms\n", win, in.ix, in.iy,
                 W, H, nrow, ndoc, (sys_hrtime() - t0) / 709u);
-    blink_t = sys_ticks();
+    blink_t = act_t = sys_ticks();
     while (!quit) {
+        /* (audit 2026-12-24, desktop-16: the loop woke four times a second for ever, and each time went through the
+         * whole window's drawing: a fifth of a 14 MHz machine for a cursor.) It wakes when something is due: the
+         * cursor's next blink while it blinks (ten seconds after the last key or click, then it stays on), a
+         * message's end, a tool's hint; else it sleeps until an event. */
+        u32 was = sys_ticks();
+        int wait = -1;
+        if (was - act_t < BLINK_FOR) wait = 53 - (int)(was - blink_t);
+        if (msg[0] && bpid < 0 && (wait < 0 || wait > 100)) wait = 100;
+        if (thot >= 0 && !ov && (wait < 0 || wait > 10)) wait = 10;
+        if (wait >= 0 && wait < 1) wait = 1;
         if (bpid >= 0) {
             struct pollfd pf[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { bfd, POLLIN, 0 } };
             sys_evwait(pf, 2, 25);
             if (zt_step(0) < 0) break;
             job_poll();
-        } else if (zt_step(25) < 0)
+        } else if (zt_step(wait) < 0)
             break;
         u32 now = sys_ticks();
         if (now - key_t < 50) {         /* (typing: the cursor stays on) */
             if (!blink_on) blink_on = 1;
             blink_t = now;
+        } else if (now - act_t >= BLINK_FOR) {
+            blink_on = 1;               /* (left alone: on, and still) */
         } else if (now - blink_t >= 53) {
             blink_on = !blink_on;
             blink_t = now;

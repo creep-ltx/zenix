@@ -52,7 +52,7 @@ static void start(int n, int again)
 
 /* The console's settings (D14 section 11, D28 7 and 22; DESIGN D62: docs/d62-screen-modes.md 6), read once here,
  * before anything else takes chip RAM, at every start of init (a change counts from the next boot):
- * /etc/console (its "login text|graphical", and before D62 "colours N", "font NAME", "mode hires|hires-lace|auto"),
+ * /etc/console (its "login text|graphical" and "serial-input on|off", and before D62 "colours N", "font NAME", "mode hires|hires-lace|auto"),
  * then /etc/screen, whose "console-colours", "console-font", "console" and "video auto|pal|ntsc" win over the old
  * lines (its desktop's and the card's lines are displayd's and screenprefs'). No file, no line, auto: the machine's
  * default. The colours are applied first, then the mode and the video standard in one CON_MODE; the font after
@@ -92,6 +92,10 @@ static void setting(const char *f, int scr, char *w, char *v)
     } else if (!scr && !strcmp(w, "login")) {           /* D38 revision 3: text (the default) or graphical */
         if (!strcmp(v, "graphical")) graphical = 1;
         else if (strcmp(v, "text")) bad(f, w, v);
+    } else if (!scr && !strcmp(w, "serial-input")) {    /* D131, CON-11: the serial port as a keyboard: on, or off */
+        int off = !strcmp(v, "off");
+        if (!off && strcmp(v, "on")) bad(f, w, v);
+        else sys_serialin(!off);
     } else if (!strcmp(w, scr ? "console" : "mode")) {  /* D28 22: hires (the default, auto) or hires-lace */
         if (!strcmp(v, "hires-lace")) lace = 1;
         else if (strcmp(v, "hires") && strcmp(v, "auto")) bad(f, w, v);

@@ -129,6 +129,7 @@ static inline int sys_blk_read(u32 lba, u32 n, void *buf) { return sys3(34, lba,
 static inline int sys_blk_write(u32 lba, u32 n, const void *buf) { return sys3(35, lba, n, (u32)buf); }
 static inline u32 sys_hrtime(void) { return (u32)sys3(36, 0, 0, 0); }
 static inline int sys_ttymirror(int on) { return sys3(37, (u32)on, 0, 0); }
+static inline int sys_serialin(int on) { return sys3(37, 2u | (on != 0), 0, 0); }   /* D131: the port as a keyboard */
 static inline struct umsg *sys_replyrecv(struct umsg *m, int result, int port) { return (struct umsg *)sys3(38, (u32)m, (u32)result, (u32)port); }
 static inline int sys_input(int *out) { return sys3(74, (u32)out, 0, 0); }   /* out[4]: mouse dx, dy, buttons, joystick */
 static inline int sys_klog(u32 off, void *buf, u32 n) { return sys3(73, off, (u32)buf, n); }   /* kernel log: characters copied */

@@ -582,7 +582,10 @@ void syscall_c(u32 *rb)
         break;
     case SYS_ttymirror:                 /* root only: the serial copy is the test harness's and the cable's */
         if (current->uid != 0) { r = -EACCES; break; }
-        tty_mirror = (int)a1;
+        if (a1 & 2)                     /* D131: 2, 3: the port as a keyboard off, on */
+            serial_input(a1 & 1);
+        else
+            tty_mirror = (int)a1;
         r = 0;
         break;
     case SYS_close:

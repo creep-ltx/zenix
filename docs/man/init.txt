@@ -148,7 +148,8 @@ THE CONSOLE'S COLOURS, MODE AND FONT
                 the video standard (ECS and AGA switch; auto, or no line:
                 the machine's own), applied with the mode.
 
-    /etc/console holds "login text|graphical" (below) and, from before
+    /etc/console holds "login text|graphical" and "serial-input on|off"
+    (below) and, from before
     screenprefs, may hold "colours N", "font NAME" and "mode
     hires|hires-lace": each counts while /etc/screen has no line of its
     kind (an older system's settings keep working).
@@ -183,6 +184,17 @@ THE CONSOLE'S COLOURS, MODE AND FONT
                 cannot be started, or ends three times within 30 s of
                 starting, console 1 gets its text login until the next
                 boot (said on console 1).
+
+    serial-input on
+                what the serial port receives is typed on the console
+                shown (the default; also with no line): a rescue line,
+                and a way in with no login of its own.
+    serial-input off
+                it is not (DESIGN D131), and the port's test keys are
+                off; what was sent while the machine started is dropped.
+                The console's copy and the kernel log still go out, and
+                cu(1), SLIP and Zmodem use the port as before.
+                conmirror(8) switches it until the next start.
 
 NOTES
     init waits for both kinds of event in one call (wait with the

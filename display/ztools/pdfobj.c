@@ -83,12 +83,114 @@ static char *pstr(struct plex *l, const u8 *s, u32 n)
     if (d && n) memcpy(d, s, n);
     return d;
 }
+/* a name and a literal string: functions of their own, so their buffers are not in every level of plex_obj */
+static __attribute__((noinline)) int plex_name(struct plex *l, struct pobj *o)
+{
+    l->i++;
+    u32 s = l->i;
+    char nb[128];
+    u32 k = 0;
+    while (l->i < l->n && !isws(l->b[l->i]) && !isdel(l->b[l->i])) {
+        int ch = l->b[l->i++];
+        if (ch == '#' && l->i + 1 < l->n && hexv(l->b[l->i]) >= 0 && hexv(l->b[l->i + 1]) >= 0) {
+            ch = hexv(l->b[l->i]) << 4 | hexv(l->b[l->i + 1]);
+            l->i += 2;
+        }
+        if (k < sizeof nb - 1) nb[k++] = (char)ch;
+    }
+    (void)s;
+    o->t = PO_NAME;
+    o->s.s = pstr(l, (const u8 *)nb, k);
+    o->s.len = k;
+    return o->s.s != 0;
+}
+static __attribute__((noinline)) int plex_string(struct plex *l, struct pobj *o)
+{
+    l->i++;
+    u32 cap = 64, k = 0;
+    u8 *d = malloc(cap);
+    int lvl = 1;
+    while (d && l->i < l->n) {
+        int ch = l->b[l->i++];
+        if (ch == '(') lvl++;
+        else if (ch == ')' && --lvl == 0) break;
+        else if (ch == '\\' && l->i < l->n) {
+            ch = l->b[l->i++];
+            if (ch == 'n') ch = '\n'; else if (ch == 'r') ch = '\r'; else if (ch == 't') ch = '\t';
+            else if (ch == 'b') ch = '\b'; else if (ch == 'f') ch = '\f';
+            else if (ch == '\r') { if (l->i < l->n && l->b[l->i] == '\n') l->i++; continue; }
+            else if (ch == '\n') continue;
+            else if (ch >= '0' && ch <= '7') {
+                int v = ch - '0';
+                for (int j = 0; j < 2 && l->i < l->n && l->b[l->i] >= '0' && l->b[l->i] <= '7'; j++) v = v * 8 + (l->b[l->i++] - '0');
+                ch = v & 255;
+            }
+        }
+        if (k == cap) { u8 *n2 = realloc(d, cap * 2); if (!n2) { free(d); d = 0; break; } d = n2; cap *= 2; }
+        d[k++] = (u8)ch;
+    }
+    if (!d) return 0;
+    if (lvl) l->more = l->i >= l->n;
+    o->t = PO_STR;
+    o->s.s = pstr(l, d, k);
+    o->s.len = k;
+    free(d);
+    return o->s.s != 0;
+}
+/* An array's or a dictionary's members while it is read: one stack of them in the heap for every level (audit
+ * 2026-12-24, desktop-03: each level kept 32 or 64 of them in its frame, 1,336 bytes a level to 32 levels deep on a
+ * 16 KB stack; 32 nested "[" in a page wrote past its end). A level pushes onto the stack from where it began and
+ * takes its members off at its end, so a level's frame is a few words (tools/stack-check.py holds the sum against
+ * PLEX_DEPTH). The stack is given back when it grew large. */
+#define PLEX_DEPTH 24
+#define PDF_GET_DEPTH 8
+static struct pobj *scr;
+static u32 scr_n, scr_cap;
+static int scr_push(const struct pobj *o)
+{
+    if (scr_n == scr_cap) {
+        u32 nc = scr_cap ? scr_cap * 2 : 64;
+        struct pobj *nb = realloc(scr, nc * sizeof *nb);
+        if (!nb) return 0;
+        scr = nb;
+        scr_cap = nc;
+    }
+    scr[scr_n++] = *o;
+    return 1;
+}
+static int plex_seq(struct plex *l, struct pobj *o, int depth, int dict)
+{
+    u32 base = scr_n, max = dict ? 8192 : 65536, n = 0;
+    int ok = 0;
+    for (;;) {
+        struct pobj m;
+        skipws(l);
+        if (l->i >= l->n) { l->more = 1; break; }
+        if (dict ? l->b[l->i] == '>' && l->i + 1 < l->n && l->b[l->i + 1] == '>' : l->b[l->i] == ']') { l->i += dict ? 2 : 1; ok = 1; break; }
+        if (n >= max) break;
+        if (!plex_obj(l, &m, depth + 1)) break;
+        if ((dict && (n & 1) == 0 && m.t != PO_NAME) || m.t == PO_OP) break;
+        if (!scr_push(&m)) break;
+        n++;
+    }
+    if (ok) {
+        if (dict) n &= ~1u;
+        o->t = dict ? PO_DICT : PO_ARR;
+        o->n = dict ? (u16)(n / 2) : n > 65535 ? 65535 : (u16)n;
+        o->a = pdf_alloc(l->p, n * sizeof *o->a + 1);
+        if (o->a) memcpy(o->a, scr + base, n * sizeof *o->a);
+        ok = o->a != 0;
+    }
+    scr_n = base;
+    if (!base && scr_cap > 1024) { free(scr); scr = 0; scr_cap = 0; }
+    return ok;
+}
 int plex_obj(struct plex *l, struct pobj *o, int depth)
 {
     memset(o, 0, sizeof *o);
     skipws(l);
     if (l->i >= l->n) { l->more = 1; return 0; }
-    if (depth > 32) return 0;
+    if (depth > PLEX_DEPTH) return 0;
     u8 c = l->b[l->i];
     if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.') {
         number(l, o);
@@ -114,86 +216,9 @@ int plex_obj(struct plex *l, struct pobj *o, int depth)
         }
         return 1;
     }
-    if (c == '/') {
-        l->i++;
-        u32 s = l->i;
-        char nb[128];
-        u32 k = 0;
-        while (l->i < l->n && !isws(l->b[l->i]) && !isdel(l->b[l->i])) {
-            int ch = l->b[l->i++];
-            if (ch == '#' && l->i + 1 < l->n && hexv(l->b[l->i]) >= 0 && hexv(l->b[l->i + 1]) >= 0) {
-                ch = hexv(l->b[l->i]) << 4 | hexv(l->b[l->i + 1]);
-                l->i += 2;
-            }
-            if (k < sizeof nb - 1) nb[k++] = (char)ch;
-        }
-        (void)s;
-        o->t = PO_NAME;
-        o->s.s = pstr(l, (const u8 *)nb, k);
-        o->s.len = k;
-        return o->s.s != 0;
-    }
-    if (c == '(') {                     /* a literal string: escapes, nested brackets */
-        l->i++;
-        u32 cap = 64, k = 0;
-        u8 *d = malloc(cap);
-        int lvl = 1;
-        while (d && l->i < l->n) {
-            int ch = l->b[l->i++];
-            if (ch == '(') lvl++;
-            else if (ch == ')' && --lvl == 0) break;
-            else if (ch == '\\' && l->i < l->n) {
-                ch = l->b[l->i++];
-                if (ch == 'n') ch = '\n'; else if (ch == 'r') ch = '\r'; else if (ch == 't') ch = '\t';
-                else if (ch == 'b') ch = '\b'; else if (ch == 'f') ch = '\f';
-                else if (ch == '\r') { if (l->i < l->n && l->b[l->i] == '\n') l->i++; continue; }
-                else if (ch == '\n') continue;
-                else if (ch >= '0' && ch <= '7') {
-                    int v = ch - '0';
-                    for (int j = 0; j < 2 && l->i < l->n && l->b[l->i] >= '0' && l->b[l->i] <= '7'; j++) v = v * 8 + (l->b[l->i++] - '0');
-                    ch = v & 255;
-                }
-            }
-            if (k == cap) { u8 *n2 = realloc(d, cap * 2); if (!n2) { free(d); d = 0; break; } d = n2; cap *= 2; }
-            d[k++] = (u8)ch;
-        }
-        if (!d) return 0;
-        if (lvl) l->more = l->i >= l->n;
-        o->t = PO_STR;
-        o->s.s = pstr(l, d, k);
-        o->s.len = k;
-        free(d);
-        return o->s.s != 0;
-    }
-    if (c == '<' && l->i + 1 < l->n && l->b[l->i + 1] == '<') {    /* a dict */
-        l->i += 2;
-        struct pobj tmp[64], *big = 0;
-        u32 n = 0, cap = 64;
-        struct pobj *v = tmp;
-        for (;;) {
-            skipws(l);
-            if (l->i >= l->n) { l->more = 1; free(big); return 0; }
-            if (l->b[l->i] == '>' && l->i + 1 < l->n && l->b[l->i + 1] == '>') { l->i += 2; break; }
-            if (n == cap) {
-                if (cap >= 8192) { free(big); return 0; }
-                struct pobj *nb = malloc(cap * 2 * sizeof *nb);
-                if (!nb) { free(big); return 0; }
-                memcpy(nb, v, n * sizeof *nb);
-                free(big);
-                big = v = nb;
-                cap *= 2;
-            }
-            if (!plex_obj(l, &v[n], depth + 1)) { free(big); return 0; }
-            if (((n & 1) == 0 && v[n].t != PO_NAME) || v[n].t == PO_OP) { free(big); return 0; }
-            n++;
-        }
-        o->t = PO_DICT;
-        o->n = (u16)(n / 2);
-        o->a = pdf_alloc(l->p, (n & ~1u) * sizeof *o->a + 1);
-        if (o->a) memcpy(o->a, v, (n & ~1u) * sizeof *o->a);
-        free(big);
-        return o->a != 0;
-    }
+    if (c == '/') return plex_name(l, o);
+    if (c == '(') return plex_string(l, o);
+    if (c == '<' && l->i + 1 < l->n && l->b[l->i + 1] == '<') { l->i += 2; return plex_seq(l, o, depth, 1); }
     if (c == '<') {                     /* a hex string */
         l->i++;
         u32 s = l->i;
@@ -215,34 +240,7 @@ int plex_obj(struct plex *l, struct pobj *o, int depth)
         o->s.len = k;
         return 1;
     }
-    if (c == '[') {
-        l->i++;
-        struct pobj tmp[32], *big = 0, *v = tmp;
-        u32 n = 0, cap = 32;
-        for (;;) {
-            skipws(l);
-            if (l->i >= l->n) { l->more = 1; free(big); return 0; }
-            if (l->b[l->i] == ']') { l->i++; break; }
-            if (n == cap) {
-                if (cap >= 65536) { free(big); return 0; }
-                struct pobj *nb = malloc(cap * 2 * sizeof *nb);
-                if (!nb) { free(big); return 0; }
-                memcpy(nb, v, n * sizeof *nb);
-                free(big);
-                big = v = nb;
-                cap *= 2;
-            }
-            if (!plex_obj(l, &v[n], depth + 1)) { free(big); return 0; }
-            if (v[n].t == PO_OP) { free(big); return 0; }
-            n++;
-        }
-        o->t = PO_ARR;
-        o->n = n > 65535 ? 65535 : (u16)n;
-        o->a = pdf_alloc(l->p, n * sizeof *o->a + 1);
-        if (o->a) memcpy(o->a, v, n * sizeof *o->a);
-        free(big);
-        return o->a != 0;
-    }
+    if (c == '[') { l->i++; return plex_seq(l, o, depth, 0); }
     if (c == ']' || c == ')' || c == '>' || c == '{' || c == '}') { l->i++; o->t = PO_OP; o->s.s = "?"; o->s.len = 1; return 1; }
     /* a keyword: true, false, null, or an operator */
     u32 s = l->i;
@@ -395,7 +393,7 @@ struct pobj *pdf_get(struct pdf *p, u32 num)
 {
     if (num >= p->nobj || !p->type[num]) return 0;
     if (p->cache[num]) return p->cache[num];
-    if (p->depth > 12) return 0;
+    if (p->depth > PDF_GET_DEPTH) return 0;     /* (an object found through another: tools/stack-check.py) */
     if (p->type[num] & 0x80) return 0;         /* (being read: a loop of references ends here) */
     int t = p->type[num];
     p->type[num] |= 0x80;

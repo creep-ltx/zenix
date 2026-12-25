@@ -73,6 +73,8 @@ struct proc;
 void fd_exit(const struct proc *p);     /* floppy.c (DRV-05): p ended while asleep inside a floppy operation */
 void serial_tx_isr(void);               /* level 1 (DRV-03): Paula's transmit buffer is empty: the ring's next bytes */
 void irq1_entry(void);
+void serial_input(int on);              /* D131: received bytes are typed on the console shown, or dropped */
+void tty_forget(void);                  /* the consoles' typed-ahead input dropped */
 void serial_work(void);                 /* process context: the queued bytes to the tty, the 0x1d test hook */
 void irq5_c(void);
 /* /dev/ttyS0 (DESIGN D12): one process at a time owns the port; then the console copy, the kernel log's copy and the
@@ -1075,7 +1077,8 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define SYS_mountinfo   71   /* index, struct umountinfo*: 0, or -1 past the end */
 #define SYS_blk_flush   72   /* make everything written so far durable (disk server only) */
 #define SYS_replyrecv   38   /* reply to a message and wait for the next, in one trap */
-#define SYS_ttymirror   37   /* 0 = stop copying screen output to the serial port */
+#define SYS_ttymirror   37   /* root: 0 = stop copying screen output to the serial port, 1 = copy again; D131: 2 = what
+                              * the port receives is no longer typed on the console (nor the 0x1d hook's), 3 = again */
 #define SYS_getpriority 78   /* which (PRIO_*), who -> 20 - nice (1 .. 40, never a negative errno's range), or -errno */
 #define SYS_setpriority 79   /* which, who, nice: anyone lowers their own processes, only root raises */
 #define SYS_reboot      80   /* note (0, BOOTNOTE_AMIGAOS, BOOTNOTE_ZENIX, REBOOT_HALT): root only; sync, stop disk writes, reset (or halt) */

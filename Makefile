@@ -412,18 +412,20 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 
 # The install floppies (DESIGN D35, tools/mkinstall.py): disk 1 boots a RAM disk with zinstall and what it runs; the rest of disk 1
 # and the other disks hold the set, package bundles one after another. RAMDISK_INSTALL_K: enough for those programs and /tmp;
-# what it takes from disk 1 is what the set does not get there (the build says how much is left).
-INSTALLAPPS := init login sh ls cat echo ps free df sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd dmesg zinstall
-RAMDISK_INSTALL_K := 632
+# what it takes from disk 1 is what the set does not get there (the build says how much is left). The kernel and it must fit
+# disk 1 (880 KB): 2026-12-25 they no longer did, so the graphics card drivers, the desktop's settings, ps, free and mkdir
+# are not on it (16 KB of disk 1 left, 12 KB of the RAM disk).
+INSTALLAPPS := init login sh ls cat echo df sync mount umount mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd dmesg zinstall
+RAMDISK_INSTALL_K := 604
 $(BUILD)/root-install.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh
-	NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_K)K 96
+	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_K)K 96
 # and, for a start from AmigaOS with no floppy (install/from-amigaos/: zenixboot, the kernel, zinstall-ram.img), the same programs with
 # the install set as files (tools/mkinstall.py CORE: the optional packages come by zpkg -S later): RAMDISK_INSTALL_HD_K, for a
 # machine with fast RAM (zenixboot loads it whole; kept small enough for the 4 MB minimum: 3,400 with the whole set failed,
 # FA-3). mkinstall.py fails with the numbers when the set outgrows it.
 RAMDISK_INSTALL_HD_K := 2900
 $(BUILD)/root-install-hd.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh
-	NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_HD_K)K 128
+	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_HD_K)K 128
 install-floppies: $(BUILD)/install/zenix-install-1.adf
 $(BUILD)/install/zenix-install-1.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/kernel-zfs.bin $(BUILD)/root-install.img $(BUILD)/root-install-hd.img $(BUILD)/zenixboot $(BUILD)/pkg/list tools/mkinstall.py tools/mkadf.py tools/mkzup.py
 	python3 tools/mkinstall.py $(BUILD) $(BUILD)/install
@@ -751,7 +753,7 @@ $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py to
 $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
 	$(CC) $(ASFLAGS) $(if $(FPU),-m68881 -DZENIX_FPU) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
-ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
+ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
@@ -778,7 +780,7 @@ $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D70 stage 6: zenith, Zenith's session (display/zenith/): the window manager, the panel, the launcher, over
 # libzt; zdesk's keys reader (wmkeys.c) shared. In the package zenith only (/bin/zenith), never on an image
-ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock)
+ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice)
 # D73: cal (the clock's calendar pop-up), zclock (dates, zones, the clock's texts: zenith-settings links it too); the
 # .ics reader is /lib/zenith/calday's (below), started while the pop-up is open
 $(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h user/ztz.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -971,6 +973,9 @@ $(BUILD)/zx-pdfdraw.no: display/ztools/pdfdraw.c $(PDFH) user/libz.h | $(BUILD)
 $(BUILD)/zx-pdfrast.no: display/ztools/pdfrast.c $(PDFH) user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
 $(BUILD)/zx-pdf.no: $(PDFH) display/imgload.h
+# its stack 24 KB (audit 2026-12-24, desktop-03): forms inside forms and objects found through objects are held to
+# counted depths (tools/stack-limits.tab) that sum to 15 KB under a painted page; the default 16 KB left no margin
+STACK_zenith-pdf := 24576
 $(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
 	$(ZLLINK)
 # a test program only (tools/png68k-test.sh): the PNG's time on the 68020, zdefl's levels against batch 1's tdefl

@@ -1404,7 +1404,7 @@ int main(int argc, char **argv)
             sys_evwait(pf, 2, 10);
             if (zt_step(0) < 0)
                 break;
-        } else if (zt_step(slide || idle_since ? 10 : 50) < 0)
+        } else if (zt_step(slide || idle_since ? 10 : -1) < 0)     /* (nothing due: asleep until an event) */
             break;
         poll_loads();
         if (!busy)

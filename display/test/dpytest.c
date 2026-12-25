@@ -51,6 +51,7 @@
  *   card               DPY_CARD's GET: "dpytest: card R WxHxBITS flags F out OWxOH screen WxH"
  *   cardset WxHxBITS   DPY_CARD's SET, the same line ("cardset R ...")
  *   peek X Y           the picture's pixel, its bytes in memory order
+ *   closeok            from now on a window asked to close (EV_CLOSE: its gadget, the session's Log out) goes
  * EV_EXPOSE is answered by drawing the window again (its fill and name); every event is kept for "events". */
 #include "libz.h"
 #include "../display.h"
@@ -64,6 +65,7 @@ typedef unsigned char u8;
 static struct { char name[16]; int id, pen, w, h, hx, hy, hw, hh, pens; } ws[NW];
 static char evlog[2048];
 static u32 nev;
+static int closeok;                    /* "closeok": a window asked to close (EV_CLOSE) goes */
 
 static void say(const char *fmt, ...)
 {
@@ -191,6 +193,10 @@ static void events(void)
         if (e.type == EV_RESIZE && i >= 0) {
             ws[i].w = e.w;
             ws[i].h = e.h;
+        }
+        if (e.type == EV_CLOSE && i >= 0 && closeok) {     /* (after "closeok": as a program without unsaved work) */
+            dpy_destroy(ws[i].id);
+            ws[i].id = 0;
         }
         char l[72];
         int n = snprintf(l, sizeof l, "ev %d %s %d %d %d %d %d", e.type, i >= 0 ? ws[i].name : e.win ? "?" : "scr", e.code, e.x, e.y,
@@ -389,6 +395,7 @@ static void command(char *line)
         say("dpytest: mode %d screen %ux%u\n", r, dpy_w, dpy_h);
         return;
     }
+    if (!strcmp(w[0], "closeok")) { closeok = 1; return; }
     if (!strcmp(w[0], "events")) { events(); sys_write(1, evlog, nev); nev = 0; say("dpytest: events end\n"); return; }
     if (!strcmp(w[0], "mem")) {
         u32 mi[4];

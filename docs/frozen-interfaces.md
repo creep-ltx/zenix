@@ -1216,3 +1216,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
   itself (`zt_sheet...`, display/zt/ztsheet.h) is linked into its programs: a source interface only. `struct dec` (display/lib/zdec.h) is a
   source interface only: no program binds to it.
+- **D131 (the serial port, branch d131-serial, 2026-12-25):** `SYS_ttymirror` 37 grew: 2 stops the typing of received bytes
+  on the console (and the 0x1D hook), 3 starts it again; 0 and 1 stay the copy's; root only, -EACCES. `/etc/console`'s
+  line `serial-input on|off` (init; no line: on). S:BootMenu.conf's line `serial yes|no` (bootmenu; no line: yes) and
+  the menu's typed lines `boot N`, `stop`, `menu` at 115200 8N1 (scripts on another computer send them). Not frozen: the
+  menu's texts, `USER_PTYS`.
+  `ZENIX_ABI` is 8 (`sys_serialin` in user/usys.h).

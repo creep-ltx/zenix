@@ -124,13 +124,17 @@ void cmd_text(struct conn *c, const uint8_t *p, uint32_t len)
 int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
 {
     uint8_t b[WSB_RAWPIECE + 8];
-    int m = 0, r;
+    int m = 0, r, more = n > WSB_RAWBURST;
+    if (more)
+        n = WSB_RAWBURST;                       /* (the caller sends the rest) */
     for (int i = 0; i < 8; i++)
         if (c->mods >> i & 1)
             b[m++] = (uint8_t)(0x60 + i);
     memcpy(b + m, k, (size_t)n);
     if ((r = wsb_os_con_input(con, WSB_IN_RAW, b, m + n)) < 0)
         return r;
+    if (more)
+        wsb_os_poll(0, 0, 10);                  /* the desktop reads its ring before the next */
     r = r < m ? 0 : r - m;                      /* the kernel may stop early (a busy machine): the codes of k taken */
     for (int i = 0; i < r; i++) {
         unsigned q = k[i] & 0x7Fu;
