@@ -1119,7 +1119,11 @@ int main(int argc, char **argv)
 #ifdef HOST_JS
             else if (!strncmp(st, "answer ", 7))      /* (D110) the bar's button N */
                 host_answer(atoi(st + 7));
+            else if (!strncmp(st, "go ", 3))            /* (an address typed; stop: the Stop button) */
+                host_open_here(st + 3);
 #endif
+            else if (!strcmp(st, "stop"))
+                browser_window_stop(bw);
             else if (!strcmp(st, "draw")) {             /* the page as it is now */
                 browser_window_reformat(bw, false, page_w, 600);
                 browser_window_get_extents(bw, true, &w, &h);

@@ -819,3 +819,6 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
   `gov` and their kind under any country's two letters, and the national and hosting names met most (`github.io`,
   `netlify.app`, `blogspot.*` ...), each checked against publicsuffix.org's list. What the table lacks is still
   taken. Two letters under a country are not refused by rule: `dn.se` is a site.
+- **Small ones** (desktop2-09, -10). A name's lookup stopped by the user frees its place, so the next try asks netd again
+  (it waited 25 s and failed); the keyring's password for a web login goes to a host by itself once, the last 16 hosts
+  remembered in a ring (the 17th was tried for ever).

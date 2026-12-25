@@ -78,3 +78,26 @@ static inline int zconnect_end(int fd, int ms, const char **why)
     }
     return 1;
 }
+
+/* netd's answer to a name (SOCK_RESOLVE on a datagram socket): with ZHOST_NAMEMS="MS MS ..." the k-th question of the
+ * run is answered with 127.0.0.1 after the k-th number of milliseconds (the last one for all after it) */
+typedef unsigned int u32;
+#include <netinet/in.h>
+static inline int sys_sock(u32 op, int fd, void *req)
+{
+    static int asked;
+    (void)op;
+    (void)req;
+    const char *p = getenv("ZHOST_NAMEMS");
+    for (int k = asked++; k > 0 && strchr(p, ' '); k--) p = strchr(p, ' ') + 1;
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    socklen_t l = sizeof a;
+    if (bind(fd, (struct sockaddr *)&a, l) < 0 || getsockname(fd, (struct sockaddr *)&a, &l) < 0) return -1;
+    if (fork() == 0) {
+        u32 answer[4] = { htonl(INADDR_LOOPBACK) };
+        usleep((useconds_t)atoi(p) * 1000);
+        sendto(socket(AF_INET, SOCK_DGRAM, 0), answer, sizeof answer, 0, (struct sockaddr *)&a, l);
+        _exit(0);
+    }
+    return 0;
+}

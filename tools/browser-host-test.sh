@@ -77,6 +77,29 @@ EOC
 cc -O2 -w -o "$T/qhash" "$T/qhash.c" 2>"$T/qhash.log" && "$T/qhash" > "$T/qhash.out"
 check $? "QuickJS's hash indexes right and in their tables with Emu68's muls.l/lsr.l fault modelled (patch 0007)" \
     "$(head -3 "$T/qhash.out" "$T/qhash.log" 2>/dev/null)"
+# (audit desktop2-10) zauth.c: a host's password from the keyring is sent by itself once, for the 17th host and later too
+{
+    printf '#include <stdio.h>\n#include <string.h>\n'
+    awk '/^#define TRIEDMAX/ || /^static char tried\[/ { on = 1 } on { print } /^}/ { if (on && ++k == 2) exit } /^#define/ { on = 0 }' \
+        ports/netsurf/zenix/zauth.c
+    cat <<'EOC'
+int main(void)
+{
+    char h[20];
+    int again = 0, first = 0;
+    for (int i = 0; i < 40; i++) {
+        snprintf(h, sizeof h, "host%d:80", i);
+        first += !was_tried(h);
+        tried_add(h);
+        for (int k = 0; k < 5; k++) again += !was_tried(h);
+    }
+    printf("%d first, %d again\n", first, again);
+    return first != 40 || again;
+}
+EOC
+} > "$T/tried.c"
+cc -o "$T/tried" "$T/tried.c" 2> "$T/tried.log" && "$T/tried" > "$T/tried.out"
+check $? "the keyring's web password goes to a host by itself once, 40 hosts in a run" "$(head -3 "$T/tried.out" "$T/tried.log" 2>/dev/null)"
 A=${NETSURF_ARCHIVES:-$HOME/.cache/zenix-netsurf}
 if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.17.0.tar.gz" ]; then
     mkdir -p "$T/vend/tools" "$T/vend/ports/netsurf"
@@ -890,6 +913,12 @@ c=$(ck www.dn.se dn.se+se m.dn.se svt.se); d=$(ck my.site.example site.example+e
 [ "$a" = "to:for-evil-co-uk=1 own:- " ] && [ "$b" = "to:for-me-github-io=1 own:- " ] && [ "$c" = "to:for-dn-se=1 own:- " ] &&
     [ "$d" = "to:for-site-example=1 own:- " ]
 check $? "a cookie for .co.uk or .github.io is refused, one for the site's own domain kept" "$a/ $b/ $c/ $d $(tail -1 "$T/ck.err")"
+# (audit desktop2-09) a name's lookup stopped by the user: the next try asks again (it waited 25 s for the answer nobody
+# would take, and failed)
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_NAMEMS="30000 50" LOADMS=300 WAIT=100 \
+    STEPS="stop|go http://slow.test:$PA/get.html|wait 1500" timeout 60 "$T/browser-host-js" "$PWD/$R" "http://slow.test:$PA/get.html" 800 \
+    > "$T/name.txt" 2> "$T/name.err"
+grep -q '^log fetch http://slow.test.*done' "$T/name.txt"; check $? "a name's lookup stopped: asked again by the next try" "$(grep '^log \(name\|fetch\)' "$T/name.txt" | tail -2 | tr '\n' ' ')"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

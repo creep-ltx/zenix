@@ -563,6 +563,10 @@ static int name_use(struct hf *f, struct name *n)
     return conn_connect(f, a);
 }
 #ifndef ZHOST_NET
+#define ASK_NETD 1
+#else
+#define ASK_NETD (getenv("ZHOST_NAMEMS") != 0)  /* (tools/host/net/usys.h's stand-in for netd's answer) */
+#endif
 /* kernel/netproto.h's SYS_sock request and SOCK_RESOLVE (frozen interfaces; that header's socket constants clash with
  * the C library's, so the two are repeated here) */
 #define ZSOCK_RESOLVE 14
@@ -608,7 +612,6 @@ static int name_take(struct hf *f, struct name *n)
     zweb_log("name %s: %s", n->host, n->addr ? "looked up" : n->why);
     return 1;
 }
-#endif
 
 static int conn_start(struct hf *f)
 {
@@ -618,8 +621,7 @@ static int conn_start(struct hf *f)
         return 0;
     }
     f->reused = false;
-#ifndef ZHOST_NET
-    if (!is_numeric(f->c.host)) {
+    if (ASK_NETD && !is_numeric(f->c.host)) {
         struct name *n = name_find(f->c.host);
         if (n && !n->busy)
             return name_use(f, n);
@@ -636,7 +638,6 @@ static int conn_start(struct hf *f)
         if (zweb_busy()) zweb_status("Looking up %s...", f->c.host);
         return 0;
     }
-#endif
     return conn_connect(f, f->c.host);
 }
 static int conn_connect(struct hf *f, const char *to)
@@ -690,6 +691,11 @@ static void hf_free(void *v)
     struct hf *f = v;
     for (struct hf **pp = &ring; *pp; pp = &(*pp)->next)
         if (*pp == f) { *pp = f->next; break; }
+    if (f->st == S_RESOLVE && f->c.rfd >= 0) {  /* (stopped: nobody is left to take the answer; another fetch of */
+        struct name *n = name_find(f->c.host);  /* that host asks again: it waited 25 s and failed) */
+        if (n && n->busy)
+            n->when = 0;
+    }
     conn_close(&f->c);
     nsurl_unref(f->url);
     free(f->req);
@@ -1038,10 +1044,8 @@ static void hf_poll(lwc_string *scheme)
         if (!f->aborted) {
             if (f->st == S_RESOLVE) {   /* (D117) the name's answer: this fetch's lookup, or another's */
                 struct name *n = name_find(f->c.host);
-#ifndef ZHOST_NET
                 if (n && n->busy && f->c.rfd >= 0)
                     name_take(f, n);
-#endif
                 if (!n)
                     conn_start(f);      /* (the lookup's entry gave way: asked again) */
                 else if (!n->busy)
