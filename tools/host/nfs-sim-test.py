@@ -711,7 +711,7 @@ def t_stale():
     ok(sim.path("new.txt").fileid == fid, "the simulator reused the fileid")
     r = c.cmd("stat new.txt")
     ok(res(r) == 0 and int(field(r, "ino")) != old, "the new file gets another number while the old one is held: %s (old %d)" % (r, old))
-    ok(int(field(r, "ino")) & 0x80000000, "from the probe (top bit set)")
+    ok(0x40000000 <= int(field(r, "ino")) < 0x80000000, "from the probe (0x40000000 and up, the top bit clear): " + r)
     ok(c.cmd("read %d 0 10" % old).startswith("-116"), "the old one reads -ESTALE")
     c.cmd("quit")
     c.end()
