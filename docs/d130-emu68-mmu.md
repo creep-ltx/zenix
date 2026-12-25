@@ -16,6 +16,11 @@ file on the SD card. With an ordinary Emu68, Zenix runs as it does today.
 - **It is not a complete 68040 MMU**: no restart of a faulted instruction, no used/modified bits, no `PTEST`. Linux,
   NetBSD, MuForce and VMM would not work on it.
 - **Private**: Emu68's AGENTS.md says pull requests for 68040 MMU emulation, "or parts of it, will not be merged".
+- **Known risk: a private bit in someone else's register.** The unlock is bit 16 of Emu68's `JITCTRL2`, unused upstream
+  (61a61f7, 2026-11-10). Zenix sets it on every Emu68 for the length of the probe and clears it afterwards. Should
+  upstream give that bit a meaning, an ordinary Emu68 would get it set and cleared at each start. Look at the register's
+  bits (`include/M68k.h`, `docs/internals/ControlRegisters.md`) with every new Emu68 release; the bit is named in two
+  places only, `E68_OPEN` in `kernel/mmu.c` and `JC2B_MMU` in the private Emu68.
 - **DMA is not checked** (D60 6.3). The Pi's network and USB controllers can reach all memory, so their drivers
   stay trusted.
 
