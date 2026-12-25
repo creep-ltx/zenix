@@ -137,7 +137,7 @@ wait
 [ ! -s "$T/bad" ]; check $? "$n upstream files built for the PC" "$(head -3 "$T/bad" 2>/dev/null; grep -m3 error "$T/cc.log")"
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
     -I$U/netsurf/content/handlers -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c \
-    $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
+    $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c user/zenc.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 # (D120: the JavaScript part's running CSS animations, zanim.c, beside the core's objects)
 JSO=("$T"/o/*.o)
@@ -149,7 +149,7 @@ cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/z
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
-    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c user/miniz/miniz_tinfl.c \
+    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
@@ -630,7 +630,7 @@ mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c \
+       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
