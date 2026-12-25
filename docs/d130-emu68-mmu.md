@@ -162,6 +162,15 @@ The same kernel and measurements as 7.2, one run each, the 11 stray accesses sto
 
 What is left is mostly the price per request of section 7.3 (on branch d130-speed), and the switch of trees.
 
+### 7.5 The desktop under protection (2026-12-25, the A1200, Emu68 8f6c251)
+
+The partner's own session: windows, Files, the monitor, the player, the external renderer; no crash. Then, driven over
+the network in their session: zenith-web drawing a page itself with JavaScript (aminet.net, 120,000 blocks of memory),
+zenith-term, an NFS place read and written (`nfscd` confined), an AmigaOS program as a guest (`zine -g`) and with the
+whole machine: "memory protection paused for ZINE", 2 s, "back on, the kernel checked"; afterwards four stray accesses
+were stopped as before, so Emu68's MMU is locked and opened again with the register image. No program was stopped but
+those meant to be. Not tried: a USB device.
+
 ## 8. Approval
 
 - 2026-12-24: the feature approved ("Yes", to "Do you approve this as a new Zenix feature, and when should it be done?").
