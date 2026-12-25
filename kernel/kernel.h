@@ -772,7 +772,7 @@ struct proc *proc_by_pid(int pid);
  * pointers move (no MMU, so the server reads and writes the client's
  * buffers directly). The sender is blocked until the server replies. */
 #define NSVC  12               /* D11 service entries (svc.c); port slots 0..NSVC-1 are their held ports */
-#define NPORT (NSVC + 16)       /* the held ports, then 16 ordinary ones */
+#define NPORT (NSVC + 28)       /* the held ports, then 28 ordinary ones (16 until 2026-12-25: about 13 desktop programs) */
 #define MSG_QUEUED  1
 #define MSG_SERVING 2
 #define MSG_DONE    3
