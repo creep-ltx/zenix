@@ -513,8 +513,8 @@ is a solid colour or a pattern below 24 MB. (As built, 2026-12-24: the session n
 the theme's wallpaper: a gradient is one column of pixels stretched, a tile one small picture. What costs memory is
 the theme's art over the wallpaper's bottom (Daylight's: 344 KB in the server), and that is left out, and never
 read, when less than 14 MB of fast RAM are free as the session starts: a 16 MB machine; one of 24 MB has about 18 MB
-free then. The source pixels the publisher read are given back once the server has the pictures, 344 KB of the
-session's heap, and read again when the screen's size changes. A picture the user chooses in Settings is as large
+free then. On such a machine the source pixels of a theme's tile are given back once the server has it, and read
+again when the screen's size changes; elsewhere they are kept, so a new size does not read the theme again. A picture the user chooses in Settings is as large
 as the screen on any machine: the user's choice. Nothing checks the 16 MB minimum: the session starts on less.)
 
 ## 13. Packages and sizes
