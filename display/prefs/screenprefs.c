@@ -1392,6 +1392,8 @@ static void in_effect(void)
         if (was.v[R_DFONT] < 0)
             was.v[R_DFONT] = 0;
     }
+    if (user_f.fdef && (was.v[R_DFONT] = font_find(SCREEN_DEFFONT, SCREEN_DEFSIZE)) < 0)
+        was.v[R_DFONT] = 0;
     if (dpy_ok) {
         int md = dpy_mode2(DPYM_ASK, DPYMD_ASK);
         if (md < 0)

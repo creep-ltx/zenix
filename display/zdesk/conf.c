@@ -345,7 +345,7 @@ int conf_screen(char *path, int *mode, int *depth, char *font, int *size, int *s
     *mode = DPYM_HIRES;
     *depth = 0;
     *font = 0;
-    *size = 0;
+    *size = -1;                             /* (no font line: displayd's stays) */
     *scale = -1;
     int got = 0;
     for (int k = 0; k < 2 && !got; k++) {     /* the new file, else (no desktop line in it) the older one */

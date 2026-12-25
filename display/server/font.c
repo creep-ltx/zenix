@@ -345,6 +345,7 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
     if (c.x0 >= c.x1 || c.y0 >= c.y1 || !b->p)
         return;
     int r0 = c.y0 - y, rows = c.y1 - c.y0, ul = uf.base + 1 < uf.h ? uf.base + 1 : uf.h - 1;
+    int thin = !uf.prop && uf.xsize < 8;        /* (no room between its stems: bold would fill the letters) */
     for (int sx = c.x0; sx < c.x1;) {           /* a strip of at most MB bytes */
         int bx0 = sx >> 3, ex = (bx0 + MB) * 8 < c.x1 ? (bx0 + MB) * 8 : c.x1, nb = ((ex + 7) >> 3) - bx0;
         int left = bx0 * 8;
@@ -370,7 +371,7 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
                 u8 *m = mbuf + r * MB;
                 if ((attr & TA_UNDER) && r0 + r == ul)
                     memset(m, 0xFF, (u32)nb);
-                else if (attr & TA_BOLD)        /* smeared one pixel right, as the 8 x 8's bold */
+                else if ((attr & TA_BOLD) && !thin)     /* smeared one pixel right, as the 8 x 8's bold */
                     for (int q = nb - 1; q >= 0; q--)
                         m[q] = (u8)(m[q] | m[q] >> 1 | (q ? m[q - 1] << 7 : 0));
             }

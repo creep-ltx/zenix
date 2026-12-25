@@ -996,7 +996,7 @@ static const struct ugevent *canon(const struct ugevent *e)
  * its mode (no file, no line, auto: hires) and depth (0: the machine's); its font (docs/d38-desktop.md "Fonts") into
  * font_name and font_size (none: "", 0) */
 static char font_name[32];
-static int font_size, file_depth;
+static int font_size, file_depth, font_def;     /* font_def: no font line (SCREEN_DEFFONT on the chipset) */
 static int want_q;                      /* D66: the desktop's scale asked for (0 auto, else halves): /etc/screen's, then
                                          * DPY_SCALE's (docs/d66-ui-scaling.md 3) */
 static int file_dc, file_dw, file_dh, file_dbits;
@@ -1017,6 +1017,7 @@ static int mode_file(void)
         dpy_screenfile(SCREEN_OLD_SYS, &sf, "displayd");
     strcpy(font_name, sf.font);
     font_size = sf.size;
+    font_def = sf.fdef;
     file_depth = sf.depth;
     return sf.mode;
 }
@@ -1630,8 +1631,11 @@ static int screen_up(int con)
     chip_used = 0;
     grabbed = 1;
     font_init(topaz);
+    struct ustat fs;
     if (font_name[0])
         font_ui_load(font_name, font_size);
+    else if (font_def && sys_stat("/usr/share/fonts/amiga/" SCREEN_DEFFONT ".font", &fs) == 0)
+        font_ui_load(SCREEN_DEFFONT, SCREEN_DEFSIZE);
     /* the fixed part of the Copper list; the part that changes (the planes, and playfield 2 while a window is dragged
      * by the chips) is one of two buffers of a list a field in dynmem, jumped to with COP2LC and COPJMP2 (D38
      * "Dragging with the chips", "Screen modes") */

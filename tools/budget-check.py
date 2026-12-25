@@ -179,7 +179,7 @@ def script(part):
                   "send zenith-budget -v -d %s /root/zb/home3.zbudget > /tmp/zb%s.log 2>&1 &\\r" % (TODAY, n), "sleep 25", "shot chip%s" % n]
             s += fkey(DOWN, None, 3) * 9 + ["shot chip%s-chosen" % n] + fkey(F[4], None, 8) + ["shot chip%s-year" % n] + fkey(F[5], None, 8) + keys("a") + ["sleep 5"]
             s += [x for line in keys("99") for x in (line, "sleep 5")] + fkey(TAB, None, 3) + [x for line in keys("Food") for x in (line, "sleep 5")] + ["shot chip%s-form" % n] + fkey(ESC, None, 4) + fkey(F[6], None, 8) + ["shot chip%s-accounts" % n]
-            s += ["send cat /tmp/zb%s.log\\r" % n, "sleep 4"]
+            s += ["send cat /tmp/zd%s.log /tmp/zb%s.log\\r" % (n, n), "sleep 5"]
         return "\n".join(s)
     s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     return "\n".join(s)
@@ -292,6 +292,8 @@ def run_check(out, serial, parts):
     if "chip" in parts:
         check(sum("opened home3.zbudget" in x for x in say) >= 3, "chip: the document opened under zdesk at 4, 8 and 16 colours")
         check(sum("transactions: " in x for x in say) >= 3, "chip: the transactions and the form")
+        if not os.environ.get("BGT_FONT"):
+            check("font microknight7 7: 7 lines, fixed width" in log, "chip: MicroKnight is the font when none is chosen")
         for n in [a + b for a in ("chip4", "chip8", "chip16") for b in ("", "-chosen", "-year", "-form", "-accounts")]:
             f = "%s/zb-%s.png" % (out, n)
             check(os.path.exists(f) and os.path.getsize(f) > 8000, "chip: a photograph of the screen that is not empty, %s" % n[4:])

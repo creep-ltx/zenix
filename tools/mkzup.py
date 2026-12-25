@@ -320,7 +320,11 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
                              "etc/zdesk/pointers/workbench.pointer", "usr/share/fonts/amiga/README",
                              "usr/share/fonts/truetype/README"]}
 # a family's data files from the source tree (DESIGN D51: the TrueType font the desktop ships)
-FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")],
+FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf"),
+                           # MicroKnight 7/7 by luNix: the desktop's font on the chipset's screen (screenfile.h)
+                           ("display/fonts/microknight7.font", "/usr/share/fonts/amiga/microknight7.font"),
+                           ("display/fonts/microknight7/7", "/usr/share/fonts/amiga/microknight7/7"),
+                           ("display/fonts/microknight7.COPYING", "/usr/share/fonts/amiga/microknight7.COPYING")],
                # DESIGN D70 stages 4-5: Go Medium (titles, buttons) and the three themes (tools/mkthemes.py's output)
                "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf"),
                           ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf"),

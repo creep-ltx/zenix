@@ -649,7 +649,7 @@ static void screen_set(const char *path, int mode, int dep, const char *font, in
         m = dpy_mode(DPYM_ASK) | (dep ? dep : depth) << 8;
     if (m >= 0 && ((m & 0xFF) != mode || (dep && (m >> 8) != dep)))
         r = dep ? dpy_mode2(mode, dep) : dpy_mode(mode);
-    if (dpy_font(DPYF_UI, &f) == 0 && strcmp(f.name, want) && (m = dpy_fontset(font, size)) < 0)
+    if (size >= 0 && dpy_font(DPYF_UI, &f) == 0 && strcmp(f.name, want) && (m = dpy_fontset(font, size)) < 0)
         r = m;
     if (scale >= 0) {                   /* D66: the scale (the chipset's screen answers -ENODEV: not a card's, unsaid) */
         int w = (scale & DPYSCF_AUTO) || !(scale & 0xFF) ? DPYSC_AUTO : scale & 0xFF, q = dpy_scaleset(0);
