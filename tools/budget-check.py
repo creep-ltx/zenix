@@ -286,6 +286,8 @@ def run_check(out, serial, parts):
         for m in re.finditer(r"(?m)^(?:Mem|Fast|Chip|fast|chip|total|free).*$", log):
             print("  " + m.group(0))
         check(os.path.exists(out + "/zb-floor.png"), "floor: a photograph of the screen")
+    if "rtg" in parts:
+        check(any(re.match(r"year 2026: quarters", x) for x in say), "rtg: the year as quarters in a window too narrow for 28450 a month (never a number cut short)")
     if "chip" in parts:
         check(sum("opened home3.zbudget" in x for x in say) >= 3, "chip: the document opened under zdesk at 4, 8 and 16 colours")
         check(sum("transactions: " in x for x in say) >= 3, "chip: the transactions and the form")

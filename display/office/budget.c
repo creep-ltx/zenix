@@ -286,14 +286,20 @@ static unsigned year_colour(struct zt_w *w, int row, int col)
     return year_over(row, col) ? zt_th.col[ZC_DANGER] : 0;
 }
 static struct zt_w *ytab[2];            /* the year's two tables: months, quarters */
-static int year_fits(void)              /* twelve months' numbers have room in the window */
+#define Y_NAME 38                       /* the year's columns, in units: the names, the year itself */
+#define Y_SUM 18
+static int year_fits(void)              /* every month's number, as it is drawn, has room in its column */
 {
-    s64 big = 0;
-    char t[40];
-    for (int r = 0; r < nyrow; r++) for (int m = 0; m < 12; m++) { s64 v = year_month(r, m); if (v < 0) v = -v; if (v > big) big = v; }
-    int digits = bg_money(big, 0, '.', 0, t) + (B->decimals ? -B->decimals : 0), u = zt_th.unit;
-    if (digits < 3) digits = 3;
-    return (win->w - 30 * u - 16 * u - zt_th.scrollbar - 4 * u) / 12 >= digits * zt_font[ZF_UI].adv['0'] + 8;
+    int u = zt_th.unit, was = yq, ok = 1;
+    int room = win->w - 4 * u - 2 - zt_th.scrollbar - (Y_NAME + Y_SUM) * u;
+    room = room / 12 - 3 * u;           /* (what the kit leaves a cell: ztw.c table_row) */
+    yq = 0;
+    for (int r = 0; ok && r < nyrow; r++) for (int m = 1; ok && m <= 12; m++) {
+        const char *t = year_cell(ytab[0], r, m);
+        ok = zt_textw(year_font(ytab[0], r, m), t, (int)strlen(t)) <= room;
+    }
+    yq = was;
+    return ok;
 }
 
 /* ---- the transactions: the month's, the year's or all, the ones a text is found in ---- */
@@ -1225,10 +1231,10 @@ int main(int argc, char **argv)
     ym = bg_ym(today);
 
     static const struct zt_col tc[] = { { "Day", 26, 0 }, { "Amount", 30, ZTC_RIGHT }, { "Category", 36, 0 }, { "Account", 30, 0 }, { "Note", 0, 0 } };
-    static const struct zt_col yc[] = { { "", 30, ZTC_NOSORT }, { "Jan", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Feb", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Mar", 0, ZTC_RIGHT | ZTC_NOSORT },
+    static const struct zt_col yc[] = { { "", Y_NAME, ZTC_NOSORT }, { "Jan", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Feb", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Mar", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Apr", 0, ZTC_RIGHT | ZTC_NOSORT }, { "May", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jun", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Jul", 0, ZTC_RIGHT | ZTC_NOSORT },
         { "Aug", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Sep", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Oct", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Nov", 0, ZTC_RIGHT | ZTC_NOSORT },
-        { "Dec", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Year", 16, ZTC_RIGHT | ZTC_NOSORT } };
+        { "Dec", 0, ZTC_RIGHT | ZTC_NOSORT }, { "Year", Y_SUM, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col ac[] = { { "Account", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Opening balance", 36, ZTC_RIGHT | ZTC_NOSORT }, { "Balance today", 36, ZTC_RIGHT | ZTC_NOSORT } };
     static const struct zt_col rc[] = { { "Next", 26, ZTC_NOSORT }, { "Amount", 30, ZTC_RIGHT | ZTC_NOSORT }, { "Category", 36, ZTC_NOSORT }, { "Account", 30, ZTC_NOSORT }, { "Note", 0, ZTC_NOSORT }, { "Every", 20, ZTC_NOSORT } };
     static const struct zt_col cc[] = { { "Category", 0, ZTC_NOSORT }, { "Kind", 24, ZTC_NOSORT }, { "Budget a month", 36, ZTC_RIGHT | ZTC_NOSORT }, { "This year", 36, ZTC_RIGHT | ZTC_NOSORT } };
