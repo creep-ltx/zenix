@@ -374,11 +374,11 @@ __attribute__((noinline)) static void *alloc_in(struct range *r, u32 need, u32 o
     return best ? carve(r, best, bh, bu, owner) : 0;
 }
 
-/* a free block of N bytes or more is left somewhere */
-KCOLD static int mem_piece(u32 n)
+/* a free block of N bytes or more is left somewhere (CHIP 0: in fast RAM) */
+KCOLD static int mem_piece(u32 n, int chip)
 {
     for (int i = 0; i < nranges; i++)
-        for (struct mblk *b = (struct mblk *)ranges[i].lo; b; b = next_of(&ranges[i], b))
+        for (struct mblk *b = ranges[i].chip > chip ? 0 : (struct mblk *)ranges[i].lo; b; b = next_of(&ranges[i], b))
             if (!USED(b) && SZ(b) >= n)
                 return 1;
     return 0;
@@ -430,8 +430,12 @@ void *mem_alloc(u32 n, u32 flags, u32 owner)
                 }
                 /* ... and three quarters of the reserve, at most 64 KB (a shell, ps, kill), stay in one piece: root's
                  * program did not start out of 92 KB in scraps (kern-test oom). Looked for only when the memory is
-                 * nearly full. (Not more: 120 KB kept the browser off an 8 MB machine: browser-test's low part) */
-                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep && !mem_piece(mem_keep > 0x15555 ? 0x10000 : mem_keep / 4 * 3)) {
+                 * nearly full. (Not more: 120 KB kept the browser off an 8 MB machine: browser-test's low part.) With protection on the
+                 * quarter kept in fast RAM (above) must be one piece as well: the kernel's own blocks are pages there,
+                 * and root's writes to a file failed with it in scraps (kern-test oom040) */
+                if ((flags & MEM_KEEP) && (freeb[0] + freeb[1]) / 4 < mem_keep &&
+                    (!mem_piece(mem_keep > 0x15555 ? 0x10000 : mem_keep / 4 * 3, 1) ||
+                     (mmu_on && fast_pool && !mem_piece(mem_keep / 4, 0)))) {
                     mem_free(p);
                     return 0;
                 }
