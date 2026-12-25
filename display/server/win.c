@@ -1075,8 +1075,13 @@ void win_focus(int s)
 #endif
     for (int k = 0; k < 2; k++) {
         int t = k ? s : old;
-        if (t < 0 || !shown(&wins[t]))
+        if (t < 0 || !wins[t].id)
             continue;
+        if (!shown(&wins[t])) {         /* (the managers focus a new window, then show it: nothing to paint, but its
+                                         * program is told) */
+            ev_win(t, EV_FOCUS, 0, k, 0, 0, 0, 0);
+            continue;
+        }
         struct win *w = &wins[t];
         struct rect f;
         win_frame_rect(w, &f);
