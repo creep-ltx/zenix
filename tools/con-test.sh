@@ -56,7 +56,8 @@ done
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 300 tools/tests/serialin-test.txt > $OUT/serialin.log 2>&1
 S=$OUT/serialin.log
 if grep -aqx 'typed-1' $S && grep -aqx 'typed-2' $S && grep -aqx 'usage-2' $S; then echo "PASS the serial port as a keyboard: on again it types"; else echo "FAIL serial input on: $(tail -3 $S)"; pass=0; fi
-if grep -aq 'ghost' $S; then echo "FAIL serial input off: something was typed: $(grep -a ghost $S | head -2)"; pass=0; else echo "PASS serial input off: nothing sent before init, at the login or after conmirror input off was typed, 0x1d 2 switched no console"; fi
+# (ghost0, sent before init read the setting, may be echoed on the console; it must never reach the shell)
+if tr -d '\r' < $S | grep -aq '^ghost0$\|ghost[1-4]'; then echo "FAIL serial input off: something was typed: $(grep -a ghost $S | head -2)"; pass=0; else echo "PASS serial input off: nothing sent before init, at the login or after conmirror input off was typed, 0x1d 2 switched no console"; fi
 grep -aq '^FAIL' $S && { grep -a '^FAIL' $S; pass=0; }
 grep -aq 'con-test-done' $L || { echo "FAIL the script did not reach its end"; pass=0; }
 exit $((1 - pass))

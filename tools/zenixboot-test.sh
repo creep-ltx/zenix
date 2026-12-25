@@ -251,7 +251,7 @@ for s in $SETUPS; do
         ;;
     menu-time|menu-alone)       # (alone: no serial port in the emulator at all; the two times are compared below)
         conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/$s.hdf"
-        [ $s = menu-alone ] && sed -i '/serial/d' "$OUT/$s.fs-uae"
+        [ $s = menu-alone ] && sed -i '/^serial_port\|^uae_serial/d' "$OUT/$s.fs-uae"
         [ $s = menu-time ] && T=tools/tests/menu-time.txt || T=
         # the run ends 2 s after the entry's file is on the disk (no fixed time: the PC may be busy)
         ( for _ in $(seq 240); do sleep 1; python3 tools/ffsread.py "$OUT/$s.hdf" --part ZB0 ticks t1 >/dev/null 2>&1 && break; done
