@@ -148,7 +148,7 @@ cc "${CF[@]}" -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/
 cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
+    -Itools/host/net -Idisplay/zt -Idisplay -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
@@ -629,7 +629,7 @@ grep -q "'Typed PASS'" "$T/js-typed.txt"; check $? "typed arrays: values and lit
 mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
-       "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
+       "${INC[@]}" -Itools/host/net -Idisplay/zt -Idisplay -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
        $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
@@ -667,7 +667,7 @@ check $? "JavaScript's Date in Stockholm's time, round both changes of the year,
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted
 # whole inside the clip in effect (CLIPS=1: the host says NetSurf's clips); its button's script (stopPropagation, an
 # awaited fetch, window.open('', '_blank'), document.write, close, print): the written page opened in a new tab
-# (zpopup.c: a file in ~/.cache/zenith-web), print() saving it as ~/TITLE.html (no Documents folder here), a second
+# (zpopup.c: window:N), print() asking and then saving it as ~/TITLE.html (no Documents folder here), a second
 # print beside it (-1), never over it; the opened page drawn
 # (pages that fetch are served over HTTP from here on: a page from the disk may not fetch files, patch 0046)
 mkfifo "$T/sop.in"; python3 -I tools/browser-sop-server.py "$T" "$P" < "$T/sop.in" & SOP=$!
@@ -676,11 +676,10 @@ for _ in $(seq 50); do [ -s "$T/sop-ports" ] && break; sleep 0.1; done
 read -r PA PB < "$T/sop-ports"
 cp tools/tests/browser/jsreport.html "$P/"
 BASE=http://127.0.0.1:$PA
-js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
-js report2 jsreport.html CLICK=PDF WAIT=500; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500 "STEPS=answer 0"; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
+js report2 jsreport.html CLICK=PDF WAIT=500 "STEPS=answer 0"; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+js reptab jsreport.html CLICK=PDF WAIT=500 OPENHERE=1     # (the written page shown in place of the first)
 BASE=
-W1=$(sed -n 's|^open file://\(.*window-[0-9]*\.html\) 1$|\1|p' "$T/js-report.txt" | head -1)
-if [ -f "$W1" ]; then cp "$W1" "$P/window-copy.html"; js reptab window-copy.html; fi
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/jsreport.html" 800 > "$T/report-nojs.txt" 2>/dev/null
 python3 - "$T" <<'EOP'
 import re, sys, os
@@ -738,15 +737,16 @@ check(len(seen) == 4 and not bad, "the badge and the button with their padding, 
 check(bool(r and b) and r[0][1] <= b[0][1] - b[0][2] + 2 and r[0][3] >= b[0][1] + 2 and r[0][0] < b[0][0],
       "the badge's background around its text, its padding outside the text (%s, %s)" % (r[:1], b[:1]))
 check("title Printed" in L and "title Header clicked" not in L, "the button's click ran its script, not the header's (stopPropagation)")
-op = [l for l in L if l.startswith("open file://")]
-check(len(op) == 1 and op[0].endswith("/.cache/zenith-web/window-1.html 1"), "window.open('', '_blank') + document.write/close: the page opened in a new tab %s" % op)
+op = [l for l in L if l.startswith("open ")]
+check(op == ["open window:1 1"], "window.open('', '_blank') + document.write/close: the page opened in a new tab %s" % op)
 bar = [l for l in L if l.startswith("bar ")]
-check(bar == ["bar Zenix cannot print: the page is saved as ~/Report-March-m3.html"], "print(): the bar says where the page went %s" % bar)
+check(len(bar) == 2 and re.match(r"bar No printing here: save 127\.0\.0\.1:\d+'s page as ~/Report-March-m3\.html\? \| Save \| No$", bar[0]) and
+      bar[1] == "bar The page is saved as ~/Report-March-m3.html", "print(): the bar asks, and says where the page went %s" % bar)
 saved = os.path.join(t, "Report-March-m3.html")
 check(os.path.exists(saved) and open(saved).read().startswith("<html><head><title>Report - March / m3</title>") and
       open(saved).read().endswith("</table></body></html>"), "print(): the page written whole into ~/Report-March-m3.html")
 L2 = lines("js-report2.txt")
-check("bar Zenix cannot print: the page is saved as ~/Report-March-m3-1.html" in L2 and os.path.exists(os.path.join(t, "Report-March-m3-1.html")),
+check("bar The page is saved as ~/Report-March-m3-1.html" in L2 and os.path.exists(os.path.join(t, "Report-March-m3-1.html")),
       "a second print saved beside the first (-1), never over it %s" % [l for l in L2 if l.startswith("bar ")])
 L3 = lines("js-reptab.txt")
 check("title Report - March / m3" in L3 and any(l.endswith("b0e0c0") for l in L3) and any(x[3] == "Hours" for x in texts(L3)),
@@ -847,6 +847,21 @@ check $? "localStorage: past 512 KB setItem throws QuotaExceededError and the ol
 v=$(cd "$T/st/.config/zenith-web" && stat -c '%a %n' storage storage/* | sort | tr '\n' ' ')
 [ "$v" = "600 storage/local-file.json 600 storage/local-http-127.0.0.1-$PA.json 600 storage/local-http-127.0.0.1-$PB.json 700 storage " ]
 check $? "localStorage's folder is 0700, its files 0600, named by scheme, host and port" "$v"
+# patch 0049 (audit desktop2-12): print() writes nothing before the bar's Save, and asks once for each click (30 calls
+# in a loop left 30 files); the page a script wrote has its opener's origin and address and is no file: page
+rm -rf "$T/pr"; mkdir -p "$T/pr/Documents"
+prn() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T/pr" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/print.html" 800 \
+            2>"$T/pr.err" | grep -c '^bar No printing here'; ls "$T/pr/Documents" | tr '\n' ' '; }
+a=$(prn); b=$(prn "STEPS=answer 1"); c=$(prn "STEPS=answer 0"); d=$(prn "STEPS=click AGAIN|answer 0")
+[ "$a" = "1" ] && [ "$b" = "1" ] && [ "$c" = "1"$'\n'"Page-0.html " ] && [ "$d" = "2"$'\n'"Page-0-1.html Page-0.html " ]
+check $? "print(): 30 calls ask once and write nothing until Save; a click later it asks again" "$a / $b / $c / $d $(tail -2 "$T/pr.err")"
+n=$(wc -l < "$T/sop.log")
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T/pr" WAIT=1500 OPENHERE=1 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+    "$SA/written.html?http://127.0.0.1:$PB" 800 > "$T/written.txt" 2> "$T/written.err"
+v=$(sed -n "s/^text .* '\([a-z]*=.*\)'\$/\1/p" "$T/written.txt" | tr '\n' ' ')
+[ "$v" = "where=window:1;$SA store=W own=own-body disk=refused other=refused end=1 " ] &&
+    tail -n "+$((n + 1))" "$T/sop.log" | grep -q 'A GET /own cookie=[^ ]*asession=1' && ! ls "$T/pr/.cache/zenith-web" | grep -q window
+check $? "a page written by a script has its opener's origin (its site's answers and storage, no files, no other site)" "$v $(tail -2 "$T/written.err")"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

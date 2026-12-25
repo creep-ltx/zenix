@@ -2733,9 +2733,10 @@ global.scrollBy = function (a, b) {
 global.focus = global.blur = global.stop = function () {};
 global.close = function () {};
 /* Zenix patch 0013: window.open() and print(). open('', '_blank') (or 'about:blank') gives a window whose
- * document.write() and close() make a page the front end shows in a new tab (ns.openPage: the HTML written to a
- * file); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL). print()
- * (this window's or the new one's): Zenix has no printing, so the page is saved as an HTML file (ns.savePage). */
+ * document.write() and close() make a page the front end shows in a new tab (ns.openPage; patch 0049: with this
+ * page's origin); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL).
+ * print() (this window's or the new one's): Zenix has no printing, so the user is asked whether to save the page as
+ * an HTML file (ns.savePage). */
 function titleOf(html) {
 	var m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
 	return m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';

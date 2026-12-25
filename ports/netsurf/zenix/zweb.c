@@ -257,7 +257,8 @@ void zweb_info_off(void (*fn)(struct zt_w *))
 {
     if (bar && fn && bar_fn == fn)
         zt_info(bar, 0, 0, 0, 0, 0);
-    bar_fn = 0;
+    if (bar_fn == fn)
+        bar_fn = 0;
 }
 
 static void sb_geom(int *ty, int *th)   /* the thumb's place and size in the canvas */
@@ -1128,8 +1129,11 @@ static void complete_look(void)
         zweb_status("%s", "");
 }
 
+unsigned zweb_acts = 1;                 /* (the first page came by the user's hand) */
 static int hook(struct dpyev *e)
 {
+    if ((e->type == EV_KEY || e->type == EV_BUTTON) && !(e->code & 0x80))
+        zweb_acts++;
     /* the pointer over the page with no button: NetSurf hears it (links in the status line) */
     if (e->type == EV_MOTION && Z && e->win == Z->id && canvas && G && G->bw && sb_drag < 0 &&
         e->x >= canvas->x && e->x < canvas->x + page_w() && e->y >= canvas->y && e->y < canvas->y + canvas->h &&
@@ -1201,7 +1205,8 @@ static void go(const char *text, bool tab)
     int up = 0;
     if (!*text)
         return;
-    if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5)) {
+    if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5) &&
+        strncmp(text, "window:", 7)) {  /* (zpopup.c's: a page a script wrote) */
         if (text[0] == '/')
             snprintf(b, sizeof b, "file://%s", text);
         else if (words(text)) {         /* (D110) searched: the setting's address, the words encoded */

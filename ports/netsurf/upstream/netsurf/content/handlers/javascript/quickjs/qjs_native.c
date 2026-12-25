@@ -52,6 +52,7 @@
 #include "desktop/browser_history.h"
 #include "desktop/scrollbar.h"
 #include "css/utils.h"
+#include "html/html.h"	/* (patch 0049: html_opener_hook) */
 #include "html/private.h"
 #include "html/box.h"
 #include "html/box_inspect.h"
@@ -559,6 +560,19 @@ static bool nat_is_web(nsurl *url, bool *tls)
 	if (tls != NULL)
 		*tls = https;
 	return web;
+}
+
+/** the page's address; a page a script wrote (window.open('')) has its
+ * opener's (Zenix patch 0049) */
+static nsurl *nat_page_url(struct jsthread *t)
+{
+	nsurl *u, *o;
+
+	if (t == NULL || t->htmlc == NULL)
+		return NULL;
+	u = content_get_url(&t->htmlc->base);
+	o = html_opener_hook != NULL ? html_opener_hook(u) : NULL;
+	return o != NULL ? o : u;
 }
 
 /** "scheme://host[:port]" (malloc'd); "null" for an address that has none */
@@ -1083,8 +1097,7 @@ static JSValue nat_fetch(JSContext *ctx, JSValueConst this_val,
 	}
 	f->t = t;
 	f->url = url;
-	f->origin = nat_origin(t->htmlc != NULL ?
-			content_get_url(&t->htmlc->base) : NULL);
+	f->origin = nat_origin(nat_page_url(t));
 	JS_ToInt32(ctx, &f->id, argv[0]);
 
 	if (JS_IsArray(argv[3])) {
@@ -1183,8 +1196,7 @@ char *qjs_page_origin(JSContext *ctx, struct nsurl **url)
 {
 	struct jsthread *t = nat_thread(ctx);
 
-	*url = t != NULL && t->htmlc != NULL ?
-			content_get_url(&t->htmlc->base) : NULL;
+	*url = nat_page_url(t);
 	return nat_origin(*url);
 }
 

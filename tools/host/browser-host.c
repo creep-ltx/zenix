@@ -78,7 +78,13 @@ void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "statu
     va_end(ap);
 }
 /* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
-void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
+unsigned zweb_acts = 1;                 /* (zweb.c's: the user's clicks and keys) */
+void host_open_here(const char *url);   /* (OPENHERE=1: a new tab's page shown in place of the first) */
+void zweb_open(const char *url, int tab)
+{
+    printf("open %s %d\n", url, tab);
+    if (getenv("OPENHERE")) host_open_here(url);
+}
 /* zweb_info: tools/host/zlogin-host.c ("bar TEXT | BUTTON ...", answered by the step "answer N") */
 static nserror schedule(int t, void (*cb)(void *), void *p);
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
@@ -277,6 +283,15 @@ static void sched_run(void)
     }
 }
 static struct gui_misc_table misc = { .schedule = schedule };
+#ifdef HOST_JS
+void host_open_here(const char *url)
+{
+    nsurl *u;
+    if (nsurl_create(url, &u) != NSERROR_OK) return;
+    browser_window_navigate(bw, u, NULL, BW_NAVIGATE_HISTORY, NULL, NULL, NULL);
+    nsurl_unref(u);
+}
+#endif
 
 #ifndef HOST_JS
 /* (Zenix patch 0036) the core tells the front end of a form the user sends: zenith-web's saved logins (zlogin.c, in
@@ -1018,6 +1033,7 @@ int main(int argc, char **argv)
         quiet = false;
         printf("click %d %d\n", found_x, found_y);
         if (found_x >= 0) {
+            zweb_acts++;
             browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, found_x, found_y);
             browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, found_x, found_y);
         }
@@ -1054,6 +1070,9 @@ int main(int argc, char **argv)
                 }
                 printf("at %d %d\n", x, y);
                 if (x >= 0) {
+#ifdef HOST_JS
+                    zweb_acts++;
+#endif
                     browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);
                     browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, x, y);
                 }

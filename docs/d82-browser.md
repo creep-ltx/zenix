@@ -742,6 +742,15 @@ Zenix patch 0013 and the front end's `zpopup.c` fix them.
   anything else one `-`; `TITLE-1.html` and on when taken, `O_EXCL`: never over a file) and the window's bar says
   where ("Zenix cannot print: the page is saved as ~/Report-March-m3.html"), as downloads do. No PDF writer.
 
+**Changed 2026-12-25** (audit desktop2-12, patch 0049, *verified* on the PC): `print()` writes nothing by itself. The
+bar asks "No printing here: save HOST's page as ~/Documents/NAME.html?" (Save, No), once for each key or click of the
+user's however often a script calls it (30 calls in a loop left 30 files). What is saved is still the page as the
+script has made it (`outerHTML`), not NetSurf's copy of the source: a report made by a script would be empty there.
+The page written into `window.open('')` is shown as `window:N` by a small fetcher in `zpopup.c`, no longer as a
+`file:` page: it has the origin, the base address and the script rule of the page that wrote it (`html_opener_hook`),
+as in other browsers. Its text still waits in `~/.cache/zenith-web/window-1.html` to `-8.html` (now mode 600), removed
+when the browser ends.
+
 **Tests.** `tools/browser-host-test.sh` (122 PASS; the host's front end now says NetSurf's clips with `CLIPS=1`, and
 `open`/`bar` lines): the four stats in one row, each label above its number (also without JavaScript), the badge's
 and the button's fills and texts inside their clips, the click not passed to the header, the new tab's page, the

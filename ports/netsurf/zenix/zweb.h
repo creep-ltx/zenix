@@ -27,6 +27,7 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
 struct zt_w *zweb_page_widget(void);
 void zweb_redraw(void);                 /* the page drawn again */   /* the page's canvas (the keys go back to it) */
 void zweb_open(const char *url, int tab);       /* an address opened in this tab, or a new one */
+extern unsigned zweb_acts;              /* the user's keys and clicks so far (print() asks once for each) */
 void zweb_offer_tab(const char *url);   /* (D110) a pop-up held back: the bar offers to open it in a tab */
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p);    /* NetSurf's scheduler */
 

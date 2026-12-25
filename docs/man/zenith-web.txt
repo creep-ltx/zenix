@@ -123,6 +123,9 @@ DESCRIPTION
     Pop-ups: with popups no a page's window.open() opens no tab; the bar
     offers "Open it".
 
+    Printing: Zenix has none. When a page asks to print, the bar offers
+    to save it as ~/Documents/TITLE.html (~ without a Documents folder).
+
     HTTP logins (Basic): the login bar asks for the name and the
     password. With "Remember" ticked the password is kept in the keyring
     (keyring(1): service web, the name, the server as HOST:PORT); next
