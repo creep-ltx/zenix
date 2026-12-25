@@ -300,10 +300,11 @@ void desk_theme(void)
         art_make();
     free(gcol);                         /* (only the art's background) */
     gcol = 0;
-    /* (audit 2026-12-24, desktop-14) the theme's tile and art as the publisher read them are in the server now: their
-     * source (Daylight's art: 344 KB of the session's heap for as long as it ran) is given back; a new screen size
-     * publishes the theme again to have them (desk_resized) */
-    for (int k = 0; k < 2; k++) {
+    /* (audit 2026-12-24, desktop-14) the theme's tile as the publisher read it is in the server now: on a machine
+     * short of memory its source is given back, and a new screen size publishes the theme again to have it
+     * (desk_resized). Elsewhere the sources stay (Daylight's art: 344 KB of the 14 MB or more that were free):
+     * publishing again took a 14 MHz 68020 so long that the menu's keys went to the window below (zsettings-test) */
+    for (int k = 0; k < 2 && !desk_art(); k++) {
         if (zt_wall_px[k])
             wall_gone = 1;
         free(zt_wall_px[k]);
