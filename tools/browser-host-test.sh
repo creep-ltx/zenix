@@ -872,7 +872,8 @@ v="$(stor full "$SA/storage.html?full")$(stor odd "$SA/storage.html?odd")"
 [ "$v" = "visits=5;O;I;L over=QuotaExceededError22;null escapes=QuotaExceededError under=ok;ok;QuotaExceededError22;409600 odd=null;p;8 visits=6;O;I;L kept=true;p;409600;8 " ]
 check $? "localStorage: past 512 KB setItem throws QuotaExceededError and the old value stays; odd texts and keys come back" "$v"
 v=$(cd "$T/st/.config/zenith-web" && stat -c '%a %n' storage storage/* | sort | tr '\n' ' ')
-[ "$v" = "600 storage/local-file.json 600 storage/local-http-127.0.0.1-$PA.json 600 storage/local-http-127.0.0.1-$PB.json 700 storage " ]
+w=$(printf '%s\n' "600 storage/local-file.json" "600 storage/local-http-127.0.0.1-$PA.json" "600 storage/local-http-127.0.0.1-$PB.json" "700 storage" | sort | tr '\n' ' ')
+[ "$v" = "$w" ]
 check $? "localStorage's folder is 0700, its files 0600, named by scheme, host and port" "$v"
 # patch 0049 (audit desktop2-12): print() writes nothing before the bar's Save, and asks once for each click (30 calls
 # in a loop left 30 files); the page a script wrote has its opener's origin and address and is no file: page
@@ -935,6 +936,14 @@ t=$(echo "$w" | tr ',' '\n' | awk '{ s += $3 } END { print s + 0 }')
 [ "$v" = "page got 3072 KB,timers 2000 RangeError," ] && [ "$t" -ge 4000 ] && [ "$t" -lt 6144 ]
 check $? "two frames of a page share its scripts' memory (3 MB each asked for of 8), 2000 timers a page" "$v / $w"
 v=$(lim drip ZSLOW_MS=1500); [ "$v" = "the server sends too slowly," ]; check $? "a server that sends 10 bytes a second is given up" "$v"
+# patch 0055: an answer's script leaves the page while it still loads (its requests were freed inside their own answer)
+v=""
+for _ in 1 2 3 4; do
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=1500 timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/leavefetch.html" 800 > "$T/lf.txt" 2> "$T/lf.err"
+    v="$v$? $(sed -n 's/^title //p' "$T/lf.txt" | tail -1);"
+done
+[ "$v" = "0 Search page;0 Search page;0 Search page;0 Search page;" ]
+check $? "a script goes to another page from a fetch's answer while its own still loads" "$v $(grep -m1 -o 'SUMMARY.*' "$T/lf.err")"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never

@@ -898,10 +898,19 @@ static void nat_fetch_deliver(void *p)
 	struct jsthread *t = f->t;
 	JSContext *ctx;
 	JSValue global, fn, args[6], ret;
+	struct nat_fetch **pp;
 
 	if (t == NULL || t->closed) {
 		nat_fetch_free(f);
 		return;
+	}
+	/* (Zenix patch 0055) off the list: the answer's script may leave the
+	 * page, and qjs_native_closethread frees what is on it */
+	for (pp = &nat_fetches; *pp != NULL; pp = &(*pp)->next) {
+		if (*pp == f) {
+			*pp = f->next;
+			break;
+		}
 	}
 	ctx = t->ctx;
 	global = JS_GetGlobalObject(ctx);
