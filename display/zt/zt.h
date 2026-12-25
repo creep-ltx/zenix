@@ -350,6 +350,7 @@ struct zt_win {
     void (*key)(struct zt_win *w, int code);        /* a key no widget took */
     void *user;
     struct zt_win *next;
+    unsigned char seen;                 /* (2026-12-25) it has been on the screen: there, or asked for by EV_EXPOSE */
 };
 /* a window of kind WK_NORMAL on root, at least w x h (0: the root's wanted size), its title kept -> 0 and errno */
 struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);

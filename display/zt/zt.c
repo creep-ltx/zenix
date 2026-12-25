@@ -1461,6 +1461,7 @@ struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, 
     /* (audit 2026-12-24, desktop-18) under a window manager a new window is not on the screen yet: the manager
      * places and shows it, and the server then asks for all of it (EV_EXPOSE). Drawing it now as well went nowhere
      * and cost every program a whole pass of drawing at its start. */
+    z->seen = there != 0;
     if (there)
         damage(z, 0, 0, z->w, z->h);
     z->next = wins;
@@ -2204,6 +2205,7 @@ static void event(struct dpyev *e)
     switch (e->type) {
     case EV_EXPOSE:
         pens_read();                    /* (the desktop's theme may have changed them) */
+        z->seen = 1;
         damage(z, e->x, e->y, e->w, e->h);
         break;
     case EV_RESIZE:
@@ -2212,8 +2214,10 @@ static void event(struct dpyev *e)
         relayout(z);
         break;
     case EV_FOCUS:
-        z->active = (unsigned char)e->arg;
-        if (z->focus)
+        if (z->active == (e->arg != 0))
+            break;
+        z->active = e->arg != 0;
+        if (z->focus && z->seen)        /* (a new window has the focus before it is shown: EV_EXPOSE draws it all) */
             mark(z->focus);
         break;
     case EV_ENTER:
