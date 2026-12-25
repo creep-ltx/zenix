@@ -13,6 +13,7 @@ SYNOPSIS
     zpkg --back NAME [--yes]
     zpkg --fetch DIR [--zfs]
     zpkg --staged
+    zpkg --keys FILE
     options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL
              --ram  -q  --all  --color[=when]
 
@@ -90,8 +91,12 @@ DESCRIPTION
              signature checked, then installed; a system bundle is
              written to the boot partition as by -Syu. Give the whole
              path.
-             A file without its .sig, or signed by a key this build
+             A file without its .sig, or signed by a key this system
              does not trust, is refused and nothing is kept.
+    --keys FILE
+             take the key list FILE (KEYS below) by hand, for a machine
+             that gets its packages by the cable: the same checks as
+             for a server's.
     --back NAME
              put the newest cached version older than the installed one
              back (asks first; --yes does not ask)
@@ -164,6 +169,24 @@ SYSTEM UPDATES
     refuses because a finished update is still on the partition: zpkg
     -Sy zpkg-new, then zpkg-new -Syu (docs/d76-updates.md section 3).
 
+KEYS
+    zpkg trusts the keys built into it, and from there the keys a key
+    list hands over to (DESIGN D21 amendment 1): a small file of signed
+    records, each naming the whole new list of one to four keys, each
+    signed by the first key of the list before it. So a release signed
+    by a new key is accepted by a machine that only knew the old one,
+    and a retired key is refused, without a new zpkg or zenixboot.
+    -Sy fetches the server's key list (CHANNEL/keys) when the package
+    list is signed by a key not known here, or names a longer key list
+    than the one stored. A key list is taken only when every record
+    verifies from the built-in keys and it continues the stored one: an
+    older one, another one, a damaged one or one signed by a key that
+    does not hand over is refused, and nothing changes. It is kept as
+    /var/lib/zpkg/keys and copied to the boot partition (Zenix/
+    zenix-keys) with every system update, for zenixboot. If the stored
+    file does not verify (damaged), zpkg says so and trusts its
+    built-in keys: a bad file never leaves a machine with no key.
+
 OPTIONS
     --snapshot NAME   read the dated snapshot NAME instead of the
                       channel (a known state; its age and expiry are not
@@ -201,7 +224,8 @@ FILES
     /var/lib/zpkg/            the installed packages (zup's manifests),
                               deps (installed only as a dependency),
                               sync/ (the stored lists), lock, stage
-                              (what waits for the restart)
+                              (what waits for the restart), keys (the
+                              key list, KEYS above)
     /var/cache/zpkg/pkg/      downloaded package files and their .sig
 
 EXIT STATUS
@@ -218,11 +242,17 @@ NOTES
     (D22 step 9). The shipped /etc/zpkg.conf names no server: add one,
     for example
         server http://NAS:8088/zenix
-    The keys zpkg trusts are built in: a test build trusts only the
+    The keys zpkg starts from are built in: a test build trusts only the
     test key (the channel test), a release build only the release keys
-    (testing, stable). Only root changes packages; -Ss, -Si and -Q are
-    for everyone. On a ZenixFS root the system is the list's bundle with
-    the ZenixFS kernel; a list without one: said, the system is not
+    (testing, stable); a key list (KEYS) leads on from them. Every
+    record of the stored key list costs one more signature check when a
+    signature is checked (an estimate of 6-9 s each on a 14 MHz 68020).
+    A machine that has not yet fetched a newer key list still trusts
+    the older keys. The key list's hand-over is tested on the PC only
+    (tools/host/keyrot-test.sh), not yet in FS-UAE or on an Amiga.
+    Only root changes packages; -Ss, -Si and -Q are for everyone. On a
+    ZenixFS root the system is the list's bundle with the ZenixFS
+    kernel; a list without one: said, the system is not
     updated (the other packages are).
     Its bundles in the cache are cleaned like the others (zpkg -Sc).
     zpkg changes nothing without a package database, or while a new

@@ -40,6 +40,7 @@ Optional argv[3]: a keystroke script driven while logging. Lines:
     waitecho <regex> [timeout]
                        as `wait`, but the echo of the line counts too (the
                        old rule): for a test that checks what was echoed.
+    burst <text>       as `send`, but every byte at once, as a script or a noisy line sends them
     stop               end the emulator now, as a power cut would (tools/run-test.sh
                        kills FS-UAE when the tap leaves <serial port>.stop); also
                        to end a run as soon as its script is done
@@ -92,6 +93,8 @@ cond = threading.Condition()
 
 
 SGR = re.compile(rb"\x1b\[[0-9;:]*[mK]")   # colour codes and erase-to-end-of-line: not part of the text waited for
+KSTACK_LINE = re.compile(rb"kernel stack: pid \d+ \([^)\n]*\) used about \d+ of \d+ bytes: over three quarters")
+kstack_said = False
 
 
 def wait_start(echo):
@@ -223,13 +226,20 @@ def run_script(path):
             else:
                 secs = 60.0
             wait_for(arg, secs, cmd == "waitecho", cmd == "waitopt")
-        elif line.startswith("send "):
-            text = line[5:].encode().decode("unicode_escape").encode("latin1")
+        elif line.startswith(("send ", "burst ")):
+            burst = line[0] == "b"
+            text = line.split(" ", 1)[1].encode().decode("unicode_escape").encode("latin1")
             last_eol = max(text.rfind(b"\r"), text.rfind(b"\n"))
             with cond:
                 mark = len(received)
                 eol_at = None
             with send_lock:
+                if burst:
+                    if last_eol >= 0:
+                        with cond:
+                            eol_at = len(received)
+                    os.write(master, text)
+                    text = b""
                 for i, ch in enumerate(text):       # trickle like a human types
                     if i == last_eol:
                         with cond:
@@ -282,3 +292,10 @@ with open(log, "wb", 0) as f:
             with cond:
                 received.extend(data)
                 cond.notify_all()
+            # audit 2026-12-24 K-07: the kernel says when a process used over three quarters of its 4 KB kernel stack
+            # (kernel/proc.c kstack_used); in any test that is a failure, whatever the test checks
+            if not kstack_said:
+                m = KSTACK_LINE.search(received, max(0, len(received) - len(data) - 200))
+                if m:
+                    kstack_said = True
+                    fail_wait("the kernel's stack budget: " + m.group(0).decode("latin1"))

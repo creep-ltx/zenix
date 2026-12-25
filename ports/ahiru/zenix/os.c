@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <dirent.h>
 #include <fnmatch.h>
+#include <zenix.h>                      /* zlocal */
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -90,8 +91,11 @@ int ds_next(struct dscan *d, struct dent *e)
         if (access(p, R_OK) < 0) e->prot |= FIBF_READ;
         if (!S_ISDIR(st.st_mode) && !(st.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) e->prot |= FIBF_EXECUTE;
         if (de->d_name[0] == '.') e->prot |= 1UL << 7;          /* h: a hidden file (FIBF_HIDDEN, Ahiru's colour) */
-        e->days = (LONG)(st.st_mtime / 86400) - AMIGA_EPOCH_DAYS;
-        e->mins = (LONG)(st.st_mtime % 86400 / 60);
+        {                                       /* AmigaDOS's dates are local time (DESIGN D128) */
+            ULONG l = zlocal((ULONG)st.st_mtime);
+            e->days = (LONG)(l / 86400) - AMIGA_EPOCH_DAYS;
+            e->mins = (LONG)(l % 86400 / 60);
+        }
         return 1;
     }
     return errno ? -1 : 0;

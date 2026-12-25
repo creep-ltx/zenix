@@ -27,40 +27,7 @@ int fd_take(int n)
 void fd_give(int n) { g.nfd -= n; }
 
 /* ---- the send queue ---- */
-uint32_t qroom(struct conn *c)
-{
-    uint32_t used = c->outn - c->outoff;
-    return WSB_OUTCAP - used >= 5 ? WSB_OUTCAP - used - 5 : 0;
-}
-uint8_t *qres(struct conn *c, uint32_t n)
-{
-    if (c->fd < 0 || qroom(c) < n)
-        return 0;
-    if (c->outoff) {
-        memmove(c->out, c->out + c->outoff, c->outn - c->outoff);
-        c->outn -= c->outoff;
-        c->outoff = 0;
-    }
-    return c->out + c->outn + 5;
-}
-void qcommit(struct conn *c, uint8_t tag, uint32_t n)
-{
-    c->out[c->outn] = tag;
-    put32(c->out + c->outn + 1, n);
-    c->outn += 5 + n;
-}
-int q(struct conn *c, uint8_t tag, const void *p, uint32_t n)
-{
-    uint8_t *d = qres(c, n);
-    if (!d)
-        return -1;
-    if (n)
-        memcpy(d, p, n);
-    qcommit(c, tag, n);
-    return 0;
-}
-int qok(struct conn *c) { return q(c, WT_OK, 0, 0); }
-int qend(struct conn *c) { return q(c, WT_END, 0, 0); }
+/* (qroom, qres, qcommit, q, qok and qend are in pure.c: no system call, tested on the PC at every fill level) */
 int qerr(struct conn *c, int e, int write, const char *words)
 {
     uint8_t m[6 + 200];
@@ -238,9 +205,20 @@ static void refused_save(void)
     fd_give(1);
     g.refused_at = g.now;
 }
-static void refuse(void)
+/* a refused hello or discovery is counted, and said in the log with its address: the first, then every 20th (a daemon
+ * whose key is root's said nothing of who tried keys: round 2 of the audit of 2026-12-24, userland-45). Never the key. */
+static void refuse_from(uint32_t peer)
 {
+    static uint32_t said;
     g.refused++;
+    if (said++ % 20 == 0) {
+        char t[64];
+        struct wsb_buf b = { t, 0, sizeof t };
+        bu(&b, peer >> 24); bc(&b, '.'); bu(&b, peer >> 16 & 255); bc(&b, '.'); bu(&b, peer >> 8 & 255); bc(&b, '.'); bu(&b, peer & 255);
+        bs(&b, said > 1 ? " (and others since the last line)" : "");
+        t[b.n < sizeof t ? b.n : sizeof t - 1] = 0;
+        say("refused (a wrong key, or an address not allowed):", t);
+    }
 }
 
 /* ---- the start ---- */
@@ -513,7 +491,7 @@ static void hello(int i, const uint8_t *p, uint32_t len)
     if (diff) {
         qerr(c, 0, 0, "bad key");
         c->closing = 1;
-        refuse();
+        refuse_from(c->peer);
         if (b < 0) {
             if (g.nbad < WSB_BADKEY)
                 g.badaddr[g.nbad++] = c->peer;
@@ -681,7 +659,7 @@ static void accept_one(void)
         return;
     }
     if (!wsb_allowed(&g.conf, peer)) {          /* before HELLO, and no word to it */
-        refuse();
+        refuse_from(peer);
         wsb_os_close(fd);
         fd_give(1);
         return;
@@ -726,7 +704,7 @@ static void probe(int s)
     if (n < 8 || memcmp(b, "WASABI?1", 8))
         return;
     if (!wsb_allowed(&g.conf, a)) {
-        refuse();
+        refuse_from(a);
         return;
     }
     struct wsb_buf w = { r, 0, sizeof r };
@@ -831,6 +809,11 @@ int wsb_step(void)
             TMO(&tmo, WSB_HELLO_MS - (g.now - c->born));
         }
         if (waits_on_peer(c)) {
+            if (c->qstart) {            /* the peer's 10 s to read (3.2) start when there is something to read: a RUN
+                                         * silent for longer than that lost its connection at its first word */
+                c->qstart = 0;
+                c->last = g.now;
+            }
             if ((uint32_t)(g.now - c->last) >= WSB_STALL_MS) {
                 conn_drop(i);
                 continue;

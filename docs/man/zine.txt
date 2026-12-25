@@ -28,8 +28,10 @@ DESCRIPTION
     (zenith-amiga(1)) starts zine from there, after asking, and the
     display service lets go of the screen for the session and has it
     back after (DESIGN D88). zine is
-    set-user-id root; it reads the program and its folder only where the
-    user who ran it may, with that user's groups. A
+    set-user-id root; it reads the program and its folder's files only
+    where the user who ran it may read the file itself, with that
+    user's groups (a file's own permissions are checked, not the search
+    permission of the folders above it). A
     member of zine can do anything to the machine while a program
     runs, as root can. It needs fast RAM.
 
@@ -55,6 +57,15 @@ DESCRIPTION
     translation tables again from them; if the program changed any of it,
     the machine is reset (the disks were written out first) and the next
     boot says so. This finds damage; it cannot promise there is none.
+
+    On every machine, with memory protection or without, the kernel
+    also sums everything Zenix has in use in fast RAM (but zine's own
+    memory) and its own code and variables just before the program gets
+    the machine and again just after. If the two differ, the program
+    wrote into Zenix's memory: "zine: Zenix's memory was changed ...",
+    nothing is written to any disk, and the machine is reset. The sums
+    take about a second each for 3 MB in use on a 14 MHz 68020. Not
+    summed: chip RAM (saved and put back) and free memory.
 
     On a 68040 or 68060 (and the PiStorm's Emu68) a 68030 MMU
     instruction an old program uses to switch the MMU off (PMOVE,
@@ -199,7 +210,8 @@ DESCRIPTION
     Zenix files through a prefix, ~/.zine/default ($ZINE_PREFIX names
     another), made at the first run: SYS: and C: S: L: LIBS: DEVS:
     FONTS: ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the
-    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID, Zenix: /.
+    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID
+    (~/.zine/tmp if that one is not the user's own), Zenix: /.
     The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
 

@@ -24,7 +24,11 @@ static void start(int n, int again)
     else { dev[8] = (char)('0' + n); dev[9] = 0; }
     int fd = sys_open(dev, O_RDWR);
     if (fd < 0) { dprintf(1, "init: cannot open %s\n", dev); oflush(); return; }
-    if (again) dprintf(fd, "init: session ended, starting another\n");
+    if (again) {                        /* audit 2026-12-24 CON-01: the console hangs up: what the last session left
+                                         * running loses it (SIGHUP, its descriptors dead), the screen is cleared */
+        sys_ttyctl(fd, TTYC_HANGUP, 0);
+        dprintf(fd, "init: session ended, starting another\n");
+    }
     struct ustat st;
     const char *prog = n == 1 && graphical && sys_stat("/sbin/dlogin", &st) == 0 ? "/sbin/dlogin" : "/bin/login";
     char *argv[] = { (char *)prog, "--init", 0 };
@@ -48,7 +52,7 @@ static void start(int n, int again)
 
 /* The console's settings (D14 section 11, D28 7 and 22; DESIGN D62: docs/d62-screen-modes.md 6), read once here,
  * before anything else takes chip RAM, at every start of init (a change counts from the next boot):
- * /etc/console (its "login text|graphical", and before D62 "colours N", "font NAME", "mode hires|hires-lace|auto"),
+ * /etc/console (its "login text|graphical" and "serial-input on|off", and before D62 "colours N", "font NAME", "mode hires|hires-lace|auto"),
  * then /etc/screen, whose "console-colours", "console-font", "console" and "video auto|pal|ntsc" win over the old
  * lines (its desktop's and the card's lines are displayd's and screenprefs'). No file, no line, auto: the machine's
  * default. The colours are applied first, then the mode and the video standard in one CON_MODE; the font after
@@ -77,12 +81,21 @@ static void setting(const char *f, int scr, char *w, char *v)
     char *x = v;
     while (*x && *x != ' ' && *x != '\t' && *x != '\r') x++;
     *x = 0;
+    if (scr == 2) {     /* /etc/limits (audit 2026-12-24 K-04, K-05): "reserve KB", "processes N" */
+        int which = !strcmp(w, "reserve") ? LIM_RESERVE : !strcmp(w, "processes") ? LIM_UPROCS : -1;
+        if (which < 0 || *v < '0' || *v > '9' || sys_limit((u32)which, (u32)atoi(v)) < 0) bad(f, w, v);
+        return;
+    }
     if (!strcmp(w, scr ? "console-font" : "font")) {    /* D28: one word, a plain name (no path) */
         if (!*v || strchr(v, '/') || x - v > (int)sizeof ufont - 1) bad(f, w, v);
         else strcpy(ufont, v);
     } else if (!scr && !strcmp(w, "login")) {           /* D38 revision 3: text (the default) or graphical */
         if (!strcmp(v, "graphical")) graphical = 1;
         else if (strcmp(v, "text")) bad(f, w, v);
+    } else if (!scr && !strcmp(w, "serial-input")) {    /* D131, CON-11: the serial port as a keyboard: on, or off */
+        int off = !strcmp(v, "off");
+        if (!off && strcmp(v, "on")) bad(f, w, v);
+        else sys_serialin(!off);
     } else if (!strcmp(w, scr ? "console" : "mode")) {  /* D28 22: hires (the default, auto) or hires-lace */
         if (!strcmp(v, "hires-lace")) lace = 1;
         else if (strcmp(v, "hires") && strcmp(v, "auto")) bad(f, w, v);
@@ -130,6 +143,7 @@ static void console_setup(void)
 {
     settings("/etc/console", 0);
     settings("/etc/screen", 1);
+    settings("/etc/limits", 2);         /* (no file: the kernel's defaults) */
     if (colours) {
         int r = sys_console(CON_COLOURS, colours);
         if (r < 0) dprintf(1, "init: the console's colours %d: %s, staying at %d\n", colours, zstrerror(r), sys_console(CON_COLOURS, 0));
@@ -442,12 +456,12 @@ static u32 sync_due(void)
  * serve; then the door is closed: no kernel code is loaded after this, by anyone */
 static void card_setup(void)
 {
-    if (sys3(89, CON_CARD, 0, CARD_PROBE) > 0) {
+    if (sys_concard(-1, 0, CARD_PROBE) > 0) {
         char *ga[] = { "/sbin/gfxcard", 0 };
         int gp = sys_spawn("/sbin/gfxcard", ga, 0);
         if (gp >= 0) sys_wait(gp);
     }
-    sys3(89, CON_CARD, 0, CARD_CLOSE);
+    sys_concard(-1, 0, CARD_CLOSE);
 }
 
 /* DESIGN D70 stage 12 (docs/d70-zenith.md 28.2): /etc/keymap's keymap and repeat, by /bin/keymap -b (a separately

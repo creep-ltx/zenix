@@ -7,14 +7,15 @@
  *     reboots. Nothing is written to the disk; the next power-on or reset shows the menu again.
  *   - "run COMMAND": run an AmigaDOS command (zenixboot starts Zenix and does not come back).
  *   - "shell": leave the menu; the Startup-Sequence goes on (a rescue Shell).
+ * The same menu is on the serial port (DESIGN D131): printed there once, answered by whole typed lines.
  * Freestanding (no C library): every AmigaOS call goes through bm_os. Built like zenixboot (Makefile). */
 
 typedef unsigned long u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define BM_VERSION "0.1b9"
-#define BM_DATE "24.10.2026"
+#define BM_VERSION "0.1b10"
+#define BM_DATE "25.12.2026"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: bootmenu " BM_VERSION " (" BM_DATE ")";
 
 long bm_os(void *base, long lvo, long d0, long d1, long d2, long d3, long a0, long a1);
@@ -23,6 +24,7 @@ static void *DOSBase;
 
 extern u8 kt_blob[], kt_blob_end[], kt_memlist[], kt_tags[], kt_res[], kt_name[], kt_code[], kt_target[];
 extern u8 kt_oldmem[], kt_oldtag[];
+extern u8 sr_isr[];
 
 /* exec.library */
 #define Forbid()            bm_os(SysBase, -132, 0, 0, 0, 0, 0, 0)
@@ -36,6 +38,9 @@ extern u8 kt_oldmem[], kt_oldtag[];
 #define CacheClearU()       bm_os(SysBase, -636, 0, 0, 0, 0, 0, 0)
 #define ColdReboot()        bm_os(SysBase, -726, 0, 0, 0, 0, 0, 0)
 #define FindTask(n)         ((void *)bm_os(SysBase, -294, 0, 0, 0, 0, 0, (long)(n)))
+#define SetIntVector(n, i)  ((void *)bm_os(SysBase, -162, (long)(n), 0, 0, 0, 0, (long)(i)))
+#define OpenResource(n)     ((void *)bm_os(SysBase, -498, 0, 0, 0, 0, 0, (long)(n)))
+#define RawIOInit()         bm_os(SysBase, -504, 0, 0, 0, 0, 0, 0)
 #define SetTaskPri(t, p)    bm_os(SysBase, -300, (long)(p), 0, 0, 0, 0, (long)(t))
 #define MEMF_CHIP  (1L << 1)
 #define MEMF_CLEAR (1L << 16)
@@ -73,7 +78,7 @@ extern u8 kt_oldmem[], kt_oldtag[];
 enum { A_PARTITION, A_RUN, A_SHELL };
 struct entry { char label[LINEMAX]; int action; char arg[LINEMAX]; };
 static struct entry entries[MAXENTRY];
-static int nentries, timeout = 5, defchoice, black;
+static int nentries, timeout = 5, defchoice, black, serial_off;
 static long out;
 
 /* the compiler copies initialised local arrays (the tag lists) with these */
@@ -82,7 +87,7 @@ void *memset(void *d, int c, unsigned long n) { u8 *a = d; while (n--) *a++ = (u
 
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static void puts_(const char *s) { Write(out, s, slen(s)); }
-static void putn(int n) { char b[12]; int i = 11; b[i] = 0; do { b[--i] = '0' + n % 10; n /= 10; } while (n && i); puts_(b + i); }
+static void putn(int n) { char b[12]; int i = 11; b[i] = 0; if (n < 0) { puts_("-"); n = -n; } do { b[--i] = '0' + n % 10; n /= 10; } while (n && i); puts_(b + i); }
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static int startswith(const char *s, const char *w)
 {
@@ -100,7 +105,7 @@ static void copytrim(char *d, const char *s, int max)
 }
 static int atoi_(const char *s) { int n = 0; s = skipsp(s); while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0'; return n; }
 
-/* One line of S:BootMenu.conf: "timeout N", "default N", or "LABEL = partition NAME | run COMMAND | shell".
+/* One line of S:BootMenu.conf: "timeout N", "default N", "background black|grey", "serial no|yes", or "LABEL = partition NAME | run COMMAND | shell".
  * Anything else (blank lines, "#" comments, unknown words) is ignored, so an older menu reads a newer file. */
 static void conf_line(char *l)
 {
@@ -109,6 +114,11 @@ static void conf_line(char *l)
     if (startswith(l, "timeout")) { timeout = atoi_(l + 7); return; }
     if (startswith(l, "default")) { defchoice = atoi_(l + 7) - 1; return; }
     if (startswith(l, "background")) { black = lower(*skipsp(l + 10)) == 'b'; return; }     /* black or grey */
+    if (startswith(l, "serial")) {                      /* D131: "serial no"; an entry's label may begin with it */
+        const char *v = skipsp(l + 6);
+        if (startswith(v, "no")) { serial_off = 1; return; }
+        if (startswith(v, "yes")) { serial_off = 0; return; }
+    }
     char *eq = l;
     while (*eq && *eq != '=') eq++;
     if (*eq != '=' || nentries == MAXENTRY) return;
@@ -189,6 +199,191 @@ static u32 now_ticks(void)
     long d[3];
     DateStamp(d);
     return ((u32)d[0] * 1440u + (u32)d[1]) * 3000u + (u32)d[2];
+}
+
+/* ---- the menu on the serial port (DESIGN D131): 115200 8N1, as Zenix's console, so one terminal follows the menu,
+ * zenixboot and the kernel. The port is AmigaOS's to give (misc.resource): someone else's means no serial menu. What
+ * arrives is taken by an RBF interrupt (sr_isr, boot/bootmenu-start.S) into a ring that holds 89 ms, twice what comes
+ * between two looks. Only whole lines count ("boot 2" and Return), so noise neither chooses nor stops the countdown.
+ * Sending never waits for the other end: Paula sends with or without one, and if its buffer does not get empty in a
+ * few byte times, the text is dropped. ---- */
+#define CUSTOM(r) (*(volatile u16 *)(0xDFF000 + (r)))
+#define SERDATR 0x18
+#define INTENAR 0x1C
+#define SERDAT  0x30
+#define SERPER  0x32
+#define INTENA  0x9A
+#define INTREQ  0x9C
+#define INTB_RBF 11
+#define INTF_RBF 0x0800
+#define SER_115200 30                                   /* kernel/serial.c serial_init: the same number */
+#define TBE  0x2000                                     /* SERDATR: the transmit buffer is empty */
+#define TSRE 0x1000                                     /* ... and the shift register */
+#define SR_SIZE 1024                                    /* sr_isr has the same number */
+#define AllocMisc(u, n)     bm_os(MiscBase, -6, (long)(u), 0, 0, 0, 0, (long)(n))      /* 0, or the owner's name */
+#define FreeMisc(u)         bm_os(MiscBase, -12, (long)(u), 0, 0, 0, 0, 0)
+#define MR_SERIALPORT 0
+#define MR_SERIALBITS 1
+
+static void *MiscBase, *ser_oldvec;
+static int ser_on;
+static u16 ser_oldena;
+static struct { volatile u16 head, tail; volatile u8 b[SR_SIZE]; } ser_ring;
+static struct {                                         /* exec's struct Interrupt: 22 bytes, no padding */
+    u16 link[4]; u8 type, pri; u16 name[2], data[2], code[2];
+} ser_int;
+static void putptr(u16 *d, const void *p) { d[0] = (u16)((u32)p >> 16); d[1] = (u16)(u32)p; }
+
+/* wait until SERDATR has these bits, at most about four byte times: each look also reads a CIA, which takes one of its
+ * clocks (0.7 microseconds or more on any CPU, Emu68 too) */
+static int ser_wait(u16 bits, int looks)
+{
+    while ((CUSTOM(SERDATR) & bits) != bits) {
+        if (!--looks) return 0;
+        (void)*(volatile u8 *)0xBFE001;
+    }
+    return 1;
+}
+static void ser_raw(u8 c)
+{
+    static u8 stuck;                                    /* it did not empty last time: one look, no wait */
+    stuck = !ser_wait(TBE, stuck ? 1 : 500);
+    if (!stuck) CUSTOM(SERDAT) = 0x100 | c;             /* a stop bit and the byte */
+}
+static void ser_puts(const char *s)
+{
+    if (!ser_on) return;
+    for (; *s; s++) {
+        if (*s == '\n') ser_raw('\r');
+        ser_raw((u8)*s);
+    }
+}
+static void ser_putn(int n)
+{
+    if (n < 0) { ser_puts("-"); n = -n; }
+    char b[2] = { (char)('0' + n % 10), 0 };
+    if (n > 9) ser_putn(n / 10);
+    ser_puts(b);
+}
+
+static void ser_open(void)
+{
+    static const char me[] = "bootmenu";
+    if (ser_on || serial_off || !(MiscBase = OpenResource("misc.resource"))) return;
+    if (AllocMisc(MR_SERIALPORT, me)) return;
+    if (AllocMisc(MR_SERIALBITS, me)) { FreeMisc(MR_SERIALPORT); return; }
+    ser_int.type = 2;                                   /* NT_INTERRUPT */
+    putptr(ser_int.name, me);
+    putptr(ser_int.data, &ser_ring);
+    putptr(ser_int.code, sr_isr);
+    ser_oldena = CUSTOM(INTENAR) & INTF_RBF;
+    CUSTOM(INTENA) = INTF_RBF;                          /* off while the vector changes */
+    ser_ring.head = ser_ring.tail = 0;
+    ser_oldvec = SetIntVector(INTB_RBF, &ser_int);
+    CUSTOM(SERPER) = SER_115200;
+    (void)CUSTOM(SERDATR);
+    CUSTOM(INTREQ) = INTF_RBF;                          /* what came before is nobody's */
+    CUSTOM(INTENA) = 0x8000 | INTF_RBF;
+    ser_on = 1;
+}
+
+/* everything back as it was, before anything else is started: the last byte out, the vector, the interrupt's enable
+ * bit, AmigaOS's own rate (RawIOInit: 9600; the register cannot be read), the port */
+static void ser_close(void)
+{
+    if (!ser_on) return;
+    ser_on = 0;
+    ser_wait(TBE | TSRE, 500);
+    CUSTOM(INTENA) = INTF_RBF;
+    (void)SetIntVector(INTB_RBF, ser_oldvec);
+    RawIOInit();
+    CUSTOM(INTREQ) = INTF_RBF;
+    CUSTOM(INTENA) = ser_oldena ? 0x8000 | INTF_RBF : INTF_RBF;
+    FreeMisc(MR_SERIALBITS);
+    FreeMisc(MR_SERIALPORT);
+}
+
+static void ser_menu(int sel, int left)
+{
+    ser_puts("\n\nBoot menu (bootmenu " BM_VERSION ")\n\n");
+    for (int i = 0; i < nentries; i++) {
+        ser_puts(i == sel ? " * " : "   ");
+        ser_putn(i + 1);
+        ser_puts("  ");
+        ser_puts(entries[i].label);
+        ser_puts("\n");
+    }
+    if (left >= 0) {
+        ser_puts("\nEntry ");
+        ser_putn(sel + 1);
+        ser_puts(" (*) starts in ");
+        ser_putn(left);
+        ser_puts(" s.\n");
+    } else
+        ser_puts("\nThe countdown is stopped.\n");
+    ser_puts("Type a line and Return: boot N (start entry N), stop (the countdown), menu (again).\n");
+}
+
+/* the typed lines: 1..9 for "boot N", SER_STOP, SER_MENU, or 0 when no such line has come */
+enum { SER_STOP = 10, SER_MENU };
+static int ser_command(const char *l)
+{
+    l = skipsp(l);
+    int r = startswith(l, "boot") ? 1 : startswith(l, "stop") ? SER_STOP : startswith(l, "menu") ? SER_MENU : 0;
+    if (!r) return 0;
+    l = skipsp(l + 4);
+    if (r == 1) {
+        r = *l - '0';
+        if (r < 1 || r > nentries) return 0;
+        l = skipsp(l + 1);
+    }
+    return *l ? 0 : r;
+}
+static int ser_poll(void)
+{
+    static char line[24];
+    static int len, over, cr;
+    static u32 hinted;
+    if (!ser_on) return 0;
+    for (int n = 0; n < 128 && ser_ring.tail != ser_ring.head; n++) {   /* (bounded: endless noise holds nothing up) */
+        u8 c = ser_ring.b[ser_ring.tail];
+        int lf = cr;
+        ser_ring.tail = (ser_ring.tail + 1) & (SR_SIZE - 1);
+        cr = c == '\r';
+        if (c == '\r' || c == '\n') {
+            if ((c == '\n' && lf) || (!len && !over)) continue;         /* CR LF is one end; an empty line nothing */
+            line[len] = 0;
+            int r = over ? 0 : ser_command(line);
+            len = over = 0;
+            ser_puts("\n");
+            if (r) return r;
+            if (now_ticks() - hinted >= 50) {           /* at most one a second */
+                hinted = now_ticks();
+                ser_puts("Not understood: boot 1-");
+                ser_putn(nentries);
+                ser_puts(", stop or menu, and Return.\n");
+            }
+        } else if (c == 8 || c == 127) {
+            if (len) { len--; ser_puts("\b \b"); }
+        } else if (c >= 32 && c < 127) {
+            if (len == (int)sizeof line - 1) { over = 1; continue; }
+            line[len++] = (char)c;
+            ser_raw(c);
+        }
+    }
+    return 0;
+}
+
+/* a look at the serial port while the menu is shown: 0 nothing for the screen, 1 draw it again, 2 start *sel */
+static int ser_look(int *sel, int *left)
+{
+    int r = ser_poll();
+    if (!r) return 0;
+    if (r == SER_MENU) { ser_menu(*sel, *left); return 0; }
+    *left = -1;
+    if (r == SER_STOP) { ser_puts("The countdown is stopped.\n"); return 1; }
+    *sel = r - 1;
+    return 2;
 }
 
 /* ---- the menu's own screen: no title bar, no mouse pointer, the text drawn here and the keys read directly ----
@@ -382,12 +577,17 @@ static int choose_gui(void)
 {
     void *me = FindTask(0);
     long oldpri = SetTaskPri(me, 21);
-    int sel = defchoice, left = timeout;
+    int sel = defchoice, left = timeout, s;
     u32 start = now_ticks();
     gui_draw(sel, left);
+    ser_menu(sel, left);
     for (;;) {
         int k = gui_key();
         if (k == 0) {
+            if ((s = ser_look(&sel, &left))) {
+                gui_draw(sel, left);
+                if (s == 2) break;
+            }
             Delay(2);                                   /* 40 ms between looks at the keys */
             if (left < 0) continue;
             int l = timeout - (int)((now_ticks() - start) / 50u);
@@ -413,13 +613,18 @@ static int choose(void)
     long in = menu_in();
     void *me = FindTask(0);
     long oldpri = SetTaskPri(me, 21);
-    int sel = defchoice, left = timeout;
+    int sel = defchoice, left = timeout, s;
     u32 start = now_ticks();
     SetMode(in, 1);                                     /* raw: keys arrive one by one, not echoed */
     draw(sel, left);
+    ser_menu(sel, left);
     for (;;) {
-        int k = key(in, left >= 0 ? 200000 : 0x7fffffff);
+        int k = key(in, ser_on ? 40000 : left >= 0 ? 200000 : 0x7fffffff);
         if (k == 0) {
+            if ((s = ser_look(&sel, &left))) {
+                draw(sel, left);
+                if (s == 2) break;
+            }
             if (left < 0) continue;
             int l = timeout - (int)((now_ticks() - start) / 50u);
             if (l < 0) break;
@@ -572,9 +777,17 @@ long bm_main(void)
     }
     if (defchoice < 0 || defchoice >= nentries) defchoice = 0;
     menu_open();
+    ser_open();
     int asked = note_entry(note_take());            /* reboot amigaos / bootzenix: no menu this time */
     for (;;) {
-        struct entry *e = &entries[asked >= 0 ? asked : choose()];
+        if (asked < 0) asked = choose();
+        struct entry *e = &entries[asked];
+        ser_puts("Starting ");
+        ser_putn(asked + 1);
+        ser_puts("  ");
+        ser_puts(e->label);
+        ser_puts("...\n");
+        ser_close();                                    /* the port is AmigaOS's again before anything runs */
         asked = -1;
         puts_("Starting ");
         puts_(e->label);
@@ -591,13 +804,24 @@ long bm_main(void)
             puts_(" ended with code ");
             putn((int)rc);
             puts_("\n");
+            ser_open();
+            ser_puts("\nbootmenu: ");
+            ser_puts(e->arg);
+            ser_puts(" ended with code ");
+            ser_putn((int)rc);
+            ser_puts("\n");
         }
+        ser_open();
         puts_("Press Return for the menu.\n");
+        ser_puts("Type menu or boot N, and Return.\n");
         long in = Input();
+        int r = 0;
         SetMode(in, 1);
-        while (key(in, 0x7fffffff) != '\r') ;
+        while (r != SER_MENU && (r < 1 || r > nentries) && key(in, ser_on ? 40000 : 0x7fffffff) != '\r')
+            r = ser_poll();
         SetMode(in, 0);
-        menu_open();
+        if (r >= 1 && r <= nentries) asked = r - 1;
+        else menu_open();
     }
     CloseLibrary(DOSBase);
     return 0;

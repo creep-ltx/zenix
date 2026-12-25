@@ -81,9 +81,10 @@ static void draw_row(const struct irc_line *l, int r)
         k = chunk(t + off, n - off, w);
         if (i < r) off += k;
     }
-    if (r == 0)
-        oprintf("%02u:%02u ", l->t / 3600 % 24, l->t / 60 % 60);
-    else
+    if (r == 0) {
+        u32 t = zlocal(l->t);
+        oprintf("%02u:%02u ", t / 3600 % 24, t / 60 % 60);
+    } else
         oputs("      ");
     oputs(kind_sgr(l->kind));
     if (r == 0 && l->nick && l->nick <= k) {          /* the nick in a colour of its own */
@@ -135,7 +136,7 @@ static void draw_status(void)
 {
     char b[300];
     int o;
-    u32 t = sys_time();
+    u32 t = zlocal(sys_time());
     struct irc_win *w = S.w[S.cur];
     o = snprintf(b, sizeof b, " %02u:%02u  %s  [%d:%s]", t / 3600 % 24, t / 60 % 60, S.me, S.cur + 1,
                  S.cur ? w->name : "status");

@@ -10,7 +10,6 @@
 #include "zdb.h"
 #include "basex.h"
 #include "../lib/zpart.h"
-#include "../zenith/zclock.h"
 #include <stdarg.h>
 
 #define ME "zenith-base"
@@ -101,10 +100,7 @@ static int f_write(void *ctx, int file, unsigned off, const void *p, unsigned n)
 static int f_sync(void *ctx) { (void)ctx; return sys_sync(); }
 static int today(void)
 {
-    struct zc_cfg c;
-    zc_cfg_default(&c);
-    zc_cfg_read(&c);
-    return (int)(zc_tolocal(&c.tz, (zc_t)sys_time()) / 86400) + 25569;
+    return (int)(zlocal(sys_time()) / 86400) + 25569;     /* (local time, as the panel shows it: D128) */
 }
 static int step(int done, int of)       /* long work: said now and then; Esc ends it */
 {

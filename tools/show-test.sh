@@ -115,7 +115,7 @@ echo "send cat /tmp/z.log | tail -5; echo end-\$((40+2))\\r"
 echo "wait end-42 30"
 } > "$OUT/script.txt"
 if [ -z "$SHOW_RECHECK" ]; then        # SHOW_RECHECK=1 with the same ZENIX_OUT: the checks again on the last run's files
-    make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
         { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
     ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1200 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/p" >/dev/null 2>&1

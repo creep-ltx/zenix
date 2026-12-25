@@ -745,12 +745,7 @@ int main(int argc, char **argv)
     if (ls)
         return list();
     /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
-    u32 uid = (u32)sys_getuid();
-    struct ustat st;
-    snprintf(lockp, sizeof lockp, "/tmp/zine-%u", uid);
-    sys_mkdir(lockp);
-    sys_chmod(lockp, 0700);
-    if (sys_lstat(lockp, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR || st.uid != uid) {
+    if (zp_tmp(lockp, sizeof lockp - 16) < 0) {
         say(lockp, "not this user's own folder");
         return 1;
     }

@@ -120,23 +120,62 @@ void desk_event(const struct dpyev *e)
 #define NLINES 6
 static int nt_id, nt_w, nt_n;
 static char nt_title[40], nt_line[NLINES][72];
+/* (2026-12-24, desktop-05) a question: a second button left of the first, alt its label, alt_fn(1) when it is
+ * pressed, alt_fn(0) when the notice goes any other way (its first button, Esc, the close gadget) */
+static const char *nt_ok = "OK", *nt_alt;
+static void (*nt_fn)(int);
+static int nt_bw(const char *t) { int w = tw(t, (int)strlen(t)) + 16; return w < 48 ? 48 : w; }
+static void nt_button(int bx, const char *t)
+{
+    int fg = pen(R_WINFG), by = nt_n * (fh + 1) + 11, bh = fh + 4, bw = nt_bw(t);
+    dpy_fill(nt_id, bx, by, bw, bh, pen(R_BTN));
+    dpy_fill(nt_id, bx, by, bw, 1, fg);
+    dpy_fill(nt_id, bx, by + bh - 1, bw, 1, fg);
+    dpy_fill(nt_id, bx, by, 1, bh, fg);
+    dpy_fill(nt_id, bx + bw - 1, by, 1, bh, fg);
+    utext(nt_id, bx + (bw - tw(t, (int)strlen(t))) / 2, by + 2, pen(R_BTNFG), pen(R_BTN), 0, t, (int)strlen(t));
+}
 int notice_id(void) { return nt_id; }
 static int nt_h(void) { return nt_n * (fh + 1) + fh + 19; }
 static void notice_draw(void)
 {
-    int bg = pen(R_WINBG), fg = pen(R_WINFG), by = nt_h() - fh - 8, bh = fh + 4, bx = nt_w - 56;
+    int bg = pen(R_WINBG), fg = pen(R_WINFG);
     dpy_fill(nt_id, 0, 0, nt_w, nt_h(), bg);
     for (int i = 0; i < nt_n; i++)
         utext(nt_id, 8, 4 + (fh + 1) * i, fg, bg, 0, nt_line[i], (int)strlen(nt_line[i]));
-    dpy_fill(nt_id, bx, by, 48, bh, pen(R_BTN));
-    dpy_fill(nt_id, bx, by, 48, 1, fg);
-    dpy_fill(nt_id, bx, by + bh - 1, 48, 1, fg);
-    dpy_fill(nt_id, bx, by, 1, bh, fg);
-    dpy_fill(nt_id, bx + 47, by, 1, bh, fg);
-    utext(nt_id, bx + (48 - tw("OK", 2)) / 2, by + 2, pen(R_BTNFG), pen(R_BTN), 0, "OK", 2);
+    nt_button(nt_w - 8 - nt_bw(nt_ok), nt_ok);
+    if (nt_alt)
+        nt_button(nt_w - 16 - nt_bw(nt_ok) - nt_bw(nt_alt), nt_alt);
     dpy_flush();
 }
+static void notice_text(const char *title, const char *text, int keys);
 void notice(const char *title, const char *text)
+{
+    void (*fn)(int) = nt_fn;
+    nt_fn = 0;
+    if (fn && nt_id > 0)
+        fn(0);                          /* (a question replaced by a notice: answered "no") */
+    nt_ok = "OK";
+    nt_alt = 0;
+    notice_text(title, text, 1);
+}
+void notice_ask(const char *title, const char *text, const char *ok, const char *alt, void (*fn)(int))
+{
+    nt_fn = 0;
+    nt_ok = ok;
+    nt_alt = alt;
+    notice_text(title, text, 0);
+    if (nt_id > 0)
+        nt_fn = fn;
+}
+void notice_drop(void)                  /* a question taken away unanswered */
+{
+    nt_fn = 0;
+    if (nt_id > 0)
+        dpy_destroy(nt_id);
+    nt_id = 0;
+}
+static void notice_text(const char *title, const char *text, int keys)
 {
     if (nt_id > 0)
         dpy_destroy(nt_id);
@@ -172,21 +211,32 @@ void notice(const char *title, const char *text)
         memcpy(nt_line, tmp, sizeof tmp);
     }
     nt_w = longest * 8 + 16 < 120 ? 120 : longest * 8 + 16;
+    int need = nt_bw(nt_ok) + (nt_alt ? nt_bw(nt_alt) + 8 : 0) + 16;
+    if (nt_w < need)
+        nt_w = need;
     nt_id = dpy_window(WK_NORMAL, nt_title, -1, -1, nt_w, nt_h(), 0);
     if (nt_id < 0)
         nt_id = 0;
-    else
+    else if (keys)
         own_window(nt_id, nt_title, (dpy_w - nt_w) / 2, (dpy_h - nt_h()) / 2, nt_w, nt_h());
+    else                                /* (a question beside the programs' own: at the top right, the keys stay) */
+        own_window_quiet(nt_id, nt_title, dpy_w - nt_w - th.st.left - th.st.right - 8, bar_h, nt_w, nt_h());
 }
 void notice_event(const struct dpyev *e)
 {
+    int by = nt_n * (fh + 1) + 11, x1 = nt_w - 8 - nt_bw(nt_ok), x0 = nt_alt ? x1 - 8 - nt_bw(nt_alt) : 0;
+    int inrow = e->type == EV_BUTTON && e->code == 1 && e->y >= by && e->y < by + fh + 4;
     if (e->type == EV_EXPOSE || e->type == EV_RESIZE)
         notice_draw();
-    else if (e->type == EV_CLOSE || (e->type == EV_BUTTON && e->code == 1 && e->x >= nt_w - 56 && e->x < nt_w - 8 &&
-                                     e->y >= nt_h() - fh - 8 && e->y < nt_h() - 4) ||
+    else if (e->type == EV_CLOSE || (inrow && e->x >= x1 && e->x < nt_w - 8) || (inrow && nt_alt && e->x >= x0 && e->x < x1 - 8) ||
              (e->type == EV_KEY && !(e->code & 0x80) && (e->ch[0] == '\r' || e->code == 0x45))) {
+        void (*fn)(int) = nt_fn;
+        int alt = inrow && nt_alt && e->x < x1 - 8;
+        nt_fn = 0;
         dpy_destroy(nt_id);
         nt_id = 0;
+        if (fn)
+            fn(alt);
     }
 }
 

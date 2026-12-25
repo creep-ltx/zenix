@@ -180,12 +180,13 @@ def daylight(s):
                 p.paint(ring(w, h, S(6), S(6), S(14), S(14), S(2), s), fg)
             t.part('gad-%s-%s' % (g, st), p)
     # controls
-    def control(name, top, bot, edge, edge_b=None, r=6, h=24, shade=True):
+    def control(name, top, bot, edge, edge_b=None, r=6, h=24, shade=True, square=False):
         w, H = S(2 * r + 1), S(h)
+        R = 0 if square else S(r)
         p = Pic(w, H)
-        body = rr(w, H, 0, 0, w, H, S(r))
+        body = rr(w, H, 0, 0, w, H, R)
         paint_grad(p, body, vgrad(w, H, top, bot))
-        e = ring(w, H, 0, 0, w, H, S(r), s)
+        e = ring(w, H, 0, 0, w, H, R, s)
         p.paint(e, edge)
         if edge_b:
             p.paint(e * rect(w, H, 0, H - S(r), w, H) * np.linspace(0, 1, H)[:, None] ** 2, edge_b)
@@ -203,7 +204,8 @@ def daylight(s):
     control('field-disabled', '#F7F8FA', '#F7F8FA', '#DDE1E6', None, shade=False)
     control('list', '#FFFFFF', '#FFFFFF', '#C9CED6', None, shade=False)
     control('group', '#FBFBFC', '#FBFBFC', '#DCE0E5', None, shade=False)
-    control('menu', '#FFFFFF', '#FFFFFF', '#C3C9D1', None, shade=False)
+    # (a menu's window has no see-through corners: rounded ones showed its white in the four corners, a1200-05)
+    control('menu', '#FFFFFF', '#FFFFFF', '#C3C9D1', None, shade=False, square=True)
     # the focused field: its body and a soft accent ring 3 pixels round it (outset 3)
     o, r, H, w = S(3), S(6), S(24), S(13)
     W2, H2 = w + 2 * o, H + 2 * o
@@ -584,7 +586,7 @@ THEMES = {
         metrics=['radius 6', 'border 1',
                  'frame 1 30 1 6', 'title 29', 'corners 6 6', 'title-centre yes', 'title-pad 10',
                  'shadow 14 10 14 18', 'gadget close right 28', 'gadget zoom right 50', 'gadget min right 72',
-                 'gadget-y 5', 'title-band 8 28'],
+                 'gadget-y 5', 'title-band 8 28', 'menu-text accent'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go-mono 14',
                'font-small go 12', 'font-head go-medium 20', 'font-italic go-italic 14'],
         term=dict(palette=['#1E2329', '#E06C75', '#7EC07F', '#E5C07B', '#5B9BEA', '#C678DD', '#56B6C2', '#D7DCE2',

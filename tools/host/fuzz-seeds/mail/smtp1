@@ -1,0 +1,16 @@
+220 hi ESMTP
+250-hello
+250-STARTTLS
+250 AUTH PLAIN LOGIN
+220 go
+250-hello
+250 AUTH LOGIN
+334 VXNlcm5hbWU6
+334 UGFzc3dvcmQ6
+235 ok
+250 ok
+250 ok
+250 ok
+354 go
+250 queued
+221 bye

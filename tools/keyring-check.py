@@ -52,7 +52,7 @@ def script():
     # (ztgallery's run takes at most 8 words: the windows where they open)
     # the first connect: sudo asks, nothing saved yet; the tick box ticked, the password typed
     s += ["run /bin/sudo -u user /bin/zenith-connect -v", "sleep 4000"]
-    s += ctrl("n") + typ("nas.local:/volume1/music\n") + ["sleep 1500"]
+    s += ctrl("n") + typ("nas.local:/export/music\n") + ["sleep 1500"]
     s += ["key 0x44", "sleep 6000"]
     s += dump("ask")
     s += ctrl("k") + ["sleep 600"]

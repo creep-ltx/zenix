@@ -351,7 +351,9 @@ static void reboot_start(void)
     g.rebootpend = 0;
     g.rtn = 0;
     g.rtext[0] = 0;
-    if (fd_take(2) || wsb_os_pipe(a)) {
+    int took = !fd_take(2);
+    if (took && wsb_os_pipe(a)) { fd_give(2); took = 0; }      /* (the two were lost when the pipe failed: userland-43) */
+    if (!took) {
         if (g.rebootconn >= 0) {
             qerr(&g.c[g.rebootconn], 0, 0, "could not start /bin/reboot: no descriptor or pipe");
             conn_jobdone(&g.c[g.rebootconn]);

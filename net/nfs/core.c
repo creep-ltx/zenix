@@ -328,6 +328,12 @@ void nfs_request(const struct nfs_req *r)
     if (cancelled && r->type != FS_QUIT) { nfs_answer(r->id, -EINTR); return; }   /* a cancelled one still queued (5.2) */
     int o = -1;
     for (u32 i = 0; i < N.pf.nops; i++) if (!N.ops[i].used) { o = (int)i; break; }
+    if (o < 0 && N.notans && nfs_bounded(r->type, r->a[0])) {
+        /* every slot is held by a request waiting on a NAS that is gone: df, sync and umount still never hang (5.3).
+         * FS_QUIT takes the slot of a request it would end with -EIO anyway */
+        if (op_noslot(r)) return;
+        for (u32 i = 0; i < N.pf.nops && o < 0; i++) if (N.ops[i].type != FS_QUIT) { op_finish((int)i, -EIO); o = (int)i; }
+    }
     if (o < 0) { lg("too many requests at once (-EAGAIN)", 0, -1, 0); nfs_answer(r->id, -EAGAIN); return; }
     int cr = cred_get(r);
     if (cr < 0) { lg("too many different users at once (-ENOMEM)", 0, -1, 0); nfs_answer(r->id, -ENOMEM); return; }
@@ -408,6 +414,7 @@ int nfs_poll(u32 *timeout_ms)
     if (N.done) b |= NFS_P_DONE;
     if (N.cstate == CS_UP && N.txhead < N.txtail) b |= NFS_P_OUT;
     if (N.cstate != CS_DOWN) b |= NFS_P_CONN;
+    if (N.notans) b |= NFS_P_GONE;
     if (!N.done) {
         for (u32 i = 0; i < N.pf.nops; i++) if (!N.ops[i].used) { b |= NFS_P_TAKE; break; }
         u32 now = nfs_now(), d;

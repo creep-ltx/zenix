@@ -86,6 +86,7 @@ int tw(const char *s, int n);   /* n bytes of UTF-8: their width in it */
 void utext(int win, int x, int y, int fg, int bg, int attr, const char *s, int n);
 extern volatile int quit;
 void own_window(int id, const char *title, int x, int y, int w, int h);   /* one of zdesk's own: placed, focused */
+void own_window_quiet(int id, const char *title, int x, int y, int w, int h);    /* the same, the focus left alone */
 struct zw *zw_get(int id);
 void focus_win(int id);
 void run(const char *cmd);      /* a command line, through /bin/sh -c */
@@ -117,6 +118,9 @@ void desk_event(const struct dpyev *e);
 int about_id(void);
 void about_event(const struct dpyev *e);
 void notice(const char *title, const char *text);    /* a small window with lines of text and OK */
+/* a question: the first button ok, a second alt; fn(1) for alt, fn(0) for anything else; not given the keyboard */
+void notice_ask(const char *title, const char *text, const char *ok, const char *alt, void (*fn)(int));
+void notice_drop(void);
 int notice_id(void);
 void notice_event(const struct dpyev *e);
 void icon_image(u8 *planes, const char *const *art, int rows, const u8 *pens, int depth);

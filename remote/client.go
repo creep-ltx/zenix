@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -514,9 +515,15 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	}
 	r := &msgReader{b: p}
 	r.u32()
-	r.u16()
+	if v := r.u16(); v != protoVersion {
+		return fail("%s speaks protocol %d, this client %d", addr, v, protoVersion)
+	}
 	r.u16()
 	nonce := append([]byte{}, r.take(16)...)
+	cnonce := make([]byte, 16) // (new for every hello: the seal's keys hang on it)
+	if _, err := crand.Read(cnonce); err != nil {
+		return fail("the random source: %v", err)
+	}
 	m := newMsg(C_HELLO)
 	m.u32(magicClient)
 	m.u16(protoVersion)
@@ -529,6 +536,7 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	}
 	m.u16(hf)
 	m.bytes(proof(token, nonce))
+	m.bytes(cnonce)
 	m.u16(w)
 	m.u16(h)
 	if pens > 0 {
@@ -574,8 +582,8 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 		}
 		if wf&(swSealPriv|swSealAll) != 0 {
 			t.seal = wf & (swSealPriv | swSealAll)
-			t.sealOut = &sealer{key: sealKey(token, 'C', nonce)}
-			t.sealIn = &sealer{key: sealKey(token, 'S', nonce)}
+			t.sealOut = &sealer{key: sealKey(token, 'C', nonce, cnonce)}
+			t.sealIn = &sealer{key: sealKey(token, 'S', nonce, cnonce)}
 		}
 	}
 	if co.sound > 0 {

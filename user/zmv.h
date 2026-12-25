@@ -53,6 +53,4 @@ int zmv_frame_c(unsigned char *dst, unsigned bw, unsigned bh, const unsigned cha
 /* (zmv68k.S) the ADPCM samples' loop: ns samples from codes into out; st: pred, idx of each channel, kept */
 void zmv_adpcm68k(const unsigned char *codes, signed char *out, unsigned ns, int chans, int *st);
 extern const short zmv_step[89];        /* IMA's step table */
-/* CRC-32 (IEEE), as the converter's frame sums: crc of n bytes continuing from c (start with 0) */
-unsigned zmv_crc(unsigned c, const unsigned char *p, unsigned n);
 #endif

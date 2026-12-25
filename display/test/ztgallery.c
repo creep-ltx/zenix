@@ -61,7 +61,7 @@
  *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
  *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
  *   endall               (D109) every program "session" and "run" started ends (SIGTERM to its process group, SIGKILL
- *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
+ *                        after 2 s, or up to 15 s while one still closes its windows): the next ztgallery in the same boot starts clean (without it zenith, the
  *                        browser and their display server outlive the gallery)
  *   look [TAG]           (D112) the look in use: "ztgallery: look unit U control C row R pad P gap G margin M bar B status S
  *                        scrollbar W fonts NAME/SIZE x7 sum X colours text C window C accent C accent-text C TAG"
@@ -77,6 +77,14 @@
  *                        on the screen, then "ztgallery: frame TITLE X Y W H"
  *   gadclick TITLE NAME [N]  (D122) N clicks (1) in the middle of that gadget
  *   front TITLE          (D122) any program's window to the front (RM_FRONT, as a click on it)
+ *   timerun PROG [ARG..] (audit 2026-12-24) PROG started and timed: "ztgallery: timerun PROG: PID, window after A ms,
+ *                        drawn after B ms; pixels P, pushed Q" (A: a window more is shown; B: the last drawing before
+ *                        0.8 s without any)
+ *   cpu SECS [TAG]       the idle process's share of SECS seconds and each process's ticks in them, this program
+ *                        asleep meanwhile: "ztgallery: cpu TAG: busy B% of T ticks; ran: NAME N ..."
+ *   imgflood N           N pictures of one pixel asked of the server: "ztgallery: imgflood N: M made", then freed
+ *   clip [TAG]           the clipboard: "ztgallery: clip TAG: R type 'T' len L 'TEXT'" (R < 0: none)
+ *   clipset WORD...      the clipboard set to the words (CLIP_TEXT)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -420,15 +428,19 @@ static void kids_reap(void)
 }
 static void kids_end(void)
 {
-    for (int i = 0; i < nkids; i++)
-        sys_killsig(-kids[i], SIGTERM);
-    for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 200; )
+    int pg[16], n = nkids, left = 0;
+    for (int i = 0; i < n; i++)
+        sys_killsig(-(pg[i] = kids[i]), SIGTERM);
+    /* two seconds for what the programs started themselves; up to 15 while one of them is still ending: zenith asks
+     * its windows to close first (leave.c), and on a loaded PC's emulator that took more than two */
+    for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 200 || (nkids && sys_ticks() - t0 < 1500); ) {
         zt_step(5);
-    int left = 0;
-    for (int i = 0; i < nkids; i++)
-        if (sys_killsig(-kids[i], SIGKILL) == 0)
+        kids_reap();
+    }
+    for (int i = 0; i < n; i++)
+        if (sys_killsig(-pg[i], SIGKILL) == 0)
             left++;
-    say("ztgallery: endall %d programs, %d needed SIGKILL\n", nkids, left);
+    say("ztgallery: endall %d programs, %d needed SIGKILL\n", n, left);
     nkids = 0;
 }
 static void pressed(struct zt_w *w) { say("ztgallery: pressed %s\n", w->text); }
@@ -1293,7 +1305,7 @@ static void command(char *line)
         char line[160], key[64];        /* D112: a settings line, the user's (its key's lines replaced) or the system's */
         int k = 0, r;
         line[0] = 0;
-        for (int i = 1; i < n; i++)
+        for (int i = 1; i < n && k < (int)sizeof line - 1; i++)
             k += snprintf(line + k, sizeof line - (u32)k, "%s%s", i > 1 ? " " : "", w[i]);
         snprintf(key, sizeof key, w[1][0] == '@' ? "%s %s" : "%s", w[1], w[2]);
         if (w[0][0] == 's') {
@@ -1369,6 +1381,8 @@ static void command(char *line)
             us_of(sys_hrtime() - arm_t) / 1000u);
     } else if (!strcmp(w[0], "right") && n >= 2) { btn = atoi(w[1]) ? 2 : 0; mouse_raw(0, 0, btn); settle(); }
     else if (!strcmp(w[0], "session") && smode) {
+        sys_setfg(0);                   /* the console is nobody's, as init and dlogin leave it: this session's programs
+                                         * may use it whatever their group (kid_add's), as ZINE's hand-over asks */
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
         kid_add(pid);
@@ -1493,6 +1507,93 @@ static void command(char *line)
         kid_add(pid);
         say("ztgallery: run %s: %d\n", w[1], pid);
         settle();
+    } else if (!strcmp(w[0], "timerun") && n >= 2) {   /* (audit 2026-12-24, desktop-18) a program started and timed */
+        char *av[14];
+        for (int k = 1; k <= 13; k++)
+            av[k - 1] = k < n ? w[k] : 0;
+        av[13] = 0;
+        int before = 0, k = rwins(rwbuf, 32);
+        for (int i = 0; i < k && i < 32; i++)
+            before += (rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL;
+        u32 st[17];
+        memset(st, 0, sizeof st);
+        dpy_call(DPY_STAT, (unsigned)st, 1 | 8, 0, 0);     /* (counted from here) */
+        u32 t0 = sys_hrtime(), ta = 0, tb = 0, pix = 0, still = 0;
+        int pid = sys_spawn(w[1], av, 0);
+        kid_add(pid);
+        while (pid > 0 && (u32)(sys_hrtime() - t0) < 60u * 709379u) {
+            sys_sleep(2);
+            if (!ta) {
+                int now = 0;
+                k = rwins(rwbuf, 32);
+                for (int i = 0; i < k && i < 32; i++)
+                    now += (rwbuf[i].state & WST_SHOWN) && rwbuf[i].kind == WK_NORMAL;
+                if (now > before)
+                    ta = tb = sys_hrtime();
+                continue;
+            }
+            dpy_call(DPY_STAT, (unsigned)st, 8, 0, 0);
+            if (st[1] != pix) {
+                pix = st[1];
+                tb = sys_hrtime();
+                still = 0;
+            } else if (++still >= 40)   /* nothing drawn for 0.8 s: it is shown */
+                break;
+        }
+        say("ztgallery: timerun %s: %d, window after %u ms, drawn after %u ms; pixels %u, pushed %u (an emulator's figures)\n",
+            w[1], pid, ta ? (ta - t0) / 709u : 0, tb ? (tb - t0) / 709u : 0, st[1], st[15]);
+        settle();
+    } else if (!strcmp(w[0], "cpu") && n >= 2) {       /* (desktop-16) how busy the machine is while nothing happens:
+                                                         * the idle process's share of SECS seconds (this program
+                                                         * asleep meanwhile), and each process's ticks in them */
+        static struct { u32 pid, cpu; } was[64];
+        struct uproc u;
+        for (u32 i = 0; i < 64; i++) {
+            was[i].pid = 0;
+            if (sys_procinfo(i, &u) >= 0 && (u.state || !i)) { was[i].pid = u.pid + 1; was[i].cpu = u.cpu; }
+        }
+        u32 t0 = sys_ticks();
+        sys_sleep(atoi(w[1]) * 100);
+        u32 dt = sys_ticks() - t0, idle = 0;
+        char b[400];
+        int o = 0;
+        for (u32 i = 0; i < 64; i++) {
+            if (sys_procinfo(i, &u) < 0 || !was[i].pid || was[i].pid != u.pid + 1)
+                continue;
+            u32 d = u.cpu - was[i].cpu;
+            if (!i) idle = d;
+            else if (d && o < (int)sizeof b - 40)
+                o += snprintf(b + o, sizeof b - (u32)o, " %s %u", u.name, d);
+        }
+        b[o] = 0;
+        say("ztgallery: cpu %s: busy %u%% of %u ticks; ran:%s (an emulator's figures)\n", n >= 3 ? w[2] : "", dt ? 100 - idle * 100 / dt : 0, dt, b);
+    } else if (!strcmp(w[0], "imgflood") && n >= 2) {  /* (audit 2026-12-24, desktop-11) N pictures of one pixel asked
+                                                         * of the server, as a leaking program would: how many it gave */
+        static int ids[512];
+        int want = atoi(w[1]), got = 0;
+        unsigned px = 0xFF336699u;
+        for (int k = 0; k < want && k < 512; k++) {
+            int id = dpy_image_argb(1, 1, &px);
+            if (id <= 0) break;
+            ids[got++] = id;
+        }
+        say("ztgallery: imgflood %d: %d made\n", want, got);
+        for (int k = 0; k < got; k++)
+            dpy_image_free(ids[k]);
+    } else if (!strcmp(w[0], "clip")) {                /* (audit 2026-12-24) the clipboard as a program gets it */
+        char type[16] = "", b[200];
+        unsigned len = 0;
+        int r = dpy_clip_get(type, b, sizeof b - 1, &len);
+        b[r > 0 ? r : 0] = 0;
+        for (char *q = b; *q; q++)
+            if ((u8)*q < 32) *q = ' ';
+        say("ztgallery: clip %s: %d type '%s' len %u '%s'\n", n >= 2 ? w[1] : "", r, r >= 0 ? type : "", len, b);
+    } else if (!strcmp(w[0], "clipset") && n >= 2) {   /* ... and set: the rest of the line, words joined by a space */
+        char b[200];
+        int o = 0;
+        for (int k = 1; k < n && o < (int)sizeof b - 2; k++)
+            o += snprintf(b + o, sizeof b - (u32)o, "%s%s", k > 1 ? " " : "", w[k]);
+        say("ztgallery: clipset: %d\n", dpy_clip_set(CLIP_TEXT, b, (unsigned)o));
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
     else if (!strcmp(w[0], "waitpixel") && n >= 5) {   /* until the screen's pixel X, Y is RRGGBB (within TOL a
                                                          * channel, 8), at most SECS: another program's drawing waited

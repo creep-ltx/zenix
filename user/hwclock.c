@@ -3,7 +3,7 @@
  * digits come and go through SYS_rtc (the kernel only moves them); their meaning is kernel/rtcdigits.h's, and the
  * machine's zone, daylight saving and what the battery clock keeps (local time by default: AmigaOS's way) are
  * /etc/clock's lines, read with the clock's own code (display/zenith/zclock.c).
- *   -r  what the battery clock says, and the UTC time it means (the default)
+ *   -r  what the battery clock says, and the time that is (the default)
  *   -s  init's step before the network: the boot's time, still the battery clock's, from local time into UTC
  *       (SYS_settime 2: once a boot, the clock's trust kept)
  *   -w  root: the system's time into the battery clock (in local time when it keeps local time) */
@@ -14,6 +14,7 @@
 static int verbose;
 static struct zc_cfg cfg;
 
+/* the seconds t (the battery clock's own, or zlocal's: every time shown is local, D128) as a date */
 static void civil(u32 t, char *out, u32 cap)
 {
     struct zdt z;
@@ -39,10 +40,12 @@ static int show(void)
     }
     u32 utc = cfg.rtcutc ? (u32)v : (u32)zc_toutc(&cfg.tz, (zc_t)v);
     civil((u32)v, a, sizeof a);
-    civil(utc, b, sizeof b);
-    civil(sys_time(), c, sizeof c);
-    oprintf("hwclock: the battery clock (%s) says %s, %s (%s): %s UTC; the system clock %s UTC\n",
-            u.kind == RTCK_RP5C01 ? "RP5C01" : "MSM6242", a, keeps(), cfg.rtcutc ? "kept so" : cfg.tzname, b, c);
+    u32 now = sys_time();
+    civil(zlocal(utc), b, sizeof b);
+    civil(zlocal(now), c, sizeof c);
+    oprintf("hwclock: the battery clock (%s) says %s, %s (%s): %s %s; ", u.kind == RTCK_RP5C01 ? "RP5C01" : "MSM6242",
+            a, keeps(), cfg.rtcutc ? "kept so" : cfg.tzname, b, zlzone(utc));
+    oprintf("the system clock %s %s\n", c, zlzone(now));
     if (verbose) {
         int bits = sys_clockbits();
         oprintf("hwclock: %s hours; the boot's time %s\n", u.h24 ? "24" : "12",
@@ -79,8 +82,8 @@ static int to_system(void)
         dprintf(2, "hwclock: cannot set the clock: %s\n", zstrerror(r) ? zstrerror(r) : "refused");
         return 1;
     }
-    civil((u32)u, a, sizeof a);
-    oprintf("hwclock: the battery clock keeps local time (%s): the clock set to %s UTC\n", cfg.tzname, a);
+    civil(zlocal((u32)u), a, sizeof a);
+    oprintf("hwclock: the battery clock keeps local time (%s): the clock set to %s %s\n", cfg.tzname, a, zlzone((u32)u));
     return 0;
 }
 

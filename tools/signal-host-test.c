@@ -332,14 +332,14 @@ int main(void)
     /* the stack room (rule 5) */
     clear();
     c = current;
-    c->ustk = 0x20002000; c->base = 0x20001000; c->span = 0x5000; c->sig_entry = 0x20001100;
+    c->ustk = 0x20002000; c->base = 0x20001000; c->span = 0x5000; c->stop = 0x20006000; c->sig_entry = 0x20001100;
     c->sig_catch = c->sig_pend = SIGBIT(SIGUSR1);
     usp_reg = 0x20002000 + SIG_STACK_ROOM + sizeof(struct sigframe) - 4;
     if (!setjmp(out)) sig_deliver(rb, 0);
     EXPECT_TRUE(killed_exit == 139, "a frame that would leave less than 512 bytes above the guard: killed (139)");
     clear();
     c = current;
-    c->ustk = 0x20002000; c->base = 0x20001000; c->span = 0x5000; c->sig_entry = 0x20001100;
+    c->ustk = 0x20002000; c->base = 0x20001000; c->span = 0x5000; c->stop = 0x20006000; c->sig_entry = 0x20001100;
     c->sig_catch = c->sig_pend = SIGBIT(SIGUSR1);
     usp_reg = 0x20002000 + SIG_STACK_ROOM + sizeof(struct sigframe);
     if (!setjmp(out)) sig_deliver(rb, 0);

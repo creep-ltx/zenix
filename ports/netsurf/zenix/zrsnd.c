@@ -95,11 +95,36 @@ static int open_stream(void)
 void zrsnd_start(void)
 {
     if (!zweb_set.render_sound || muted) return;
-    if (open_stream() < 0) {
-        zweb_status("No sound: the sound server is not running");
-        return;
+    ask(1);                             /* (sndd's channels are taken when the page's first sound comes: want_stream) */
+}
+
+/* sndd's stream from the page's first sound until it has been silent for IDLE_MS (the server sends no silence): before
+ * 2026-12-25 an open page held two of Paula's channels all the time, a silent one too, and a module could not play
+ * (or, playing first, was called a sound server not running). Refused: said once, tried again every IDLE_MS */
+#define IDLE_MS 5000u
+static unsigned long piece_at, refused_at;
+static int refused;
+static int want_stream(void)
+{
+    piece_at = now_ms();
+    if (snd >= 0) return 0;
+    if (refused && piece_at - refused_at < IDLE_MS) return -1;
+    int r = open_stream();
+    if (r < 0) {
+        if (r != refused) zweb_status("No sound: %s", snd_why(r));
+        refused = r;
+        refused_at = piece_at;
+        return -1;
     }
-    ask(1);
+    refused = 0;
+    return 0;
+}
+static void rest_stream(void)           /* (nothing waits to be played) */
+{
+    if (snd < 0 || now_ms() - piece_at < IDLE_MS) return;
+    snd_close(snd);
+    snd = -1;
+    zweb_log("sound: the page is silent, the channels given back");
 }
 
 void zrsnd_end(void)
@@ -114,6 +139,7 @@ void zrsnd_end(void)
     snd = -1;
     head = fill = 0;
     asked = 0;
+    refused = 0;
     pic_lag = -1;
     pic_gap = 10000;
     if (pieces) zweb_log("sound: %lu pieces, %lu bytes dropped late, %lu waits for the picture, %u gaps in sndd, "
@@ -161,7 +187,7 @@ int zrsnd_message(int t, const unsigned char *p, int n)
     unsigned long at = get32(p);
     int coding = p[4], ch = p[5], frames = (int)get16(p + 8), k = 10;
     if (ch != 2 || get16(p + 6) != RATE || frames > RATE) return 0;     /* (not what was asked: skipped) */
-    if (!asked || snd < 0) return 0;
+    if (!asked || want_stream() < 0) return 0;
     if (!ring && !(ring = malloc(RING))) return 0;
     pieces++;
     if (coding == 0) {
@@ -209,7 +235,8 @@ void zrsnd_pump(void)
         if (called && c - called > d_maxcall) d_maxcall = (unsigned)(c - called);
         called = c;
     }
-    if (snd < 0 || !fill) return;
+    if (snd < 0) return;
+    if (!fill) { rest_stream(); return; }
     unsigned long long t = zr_now_us();
     if (t - last < 20000 && fill < RING / 2) return;    /* (sndd asked at most every 20 ms: each is a message) */
     last = t;

@@ -126,7 +126,7 @@ wait drg-end-42 30
 EOS
 } > "$OUT/script.txt"
 sed -i "s/78,PY,0/78,$PY,0/; s/hole A 8 32 16 8/hole A $HOLE/; s/mouse 20,16,0 0,0,1/mouse 20,$CDY,0 0,0,1/" "$OUT/script.txt"     # the title bar's line: frame lines (two lines each in interlace)
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 800 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1

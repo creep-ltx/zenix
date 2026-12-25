@@ -451,7 +451,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
 | `display/office/fx.h` | every call of the core |
 | `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
-| `fxeval.c`, `fxfn.c` | the machine; 110 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The function groups as parts are not built |
 | `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
 | `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
 | `numfmt.c` | format codes, dates, typed text as a value |
@@ -501,7 +501,7 @@ values are kept, so a document shows without computing; TODAY, NOW and RAND are 
 | zenith-calc | 30,432 to 33,544 on disk |
 | a filled cell | 18 bytes and its text; a formula 26 and its code (7 a reference, 13 an area), and 4 for each tile it reads |
 
-The engine is over its budget by the 110 functions (22 KB); the grid by what it does itself (frozen panes, dragged
+The engine is over its budget by the 111 functions (22 KB); the grid by what it does itself (frozen panes, dragged
 widths, editing in place). Both are named for the next look at size.
 
 ### 14.5 Speed (*measured* in FS-UAE, an emulator's figures; no real 68030 exists here)
@@ -749,6 +749,143 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
+## 17. Budget: as planned (2026-12-24, branch office-budget)
+
+Section 6.2 in detail, decided before the building; section 18 says what was built. For a household, not for an
+accountant: money in, money out, what was meant to be spent, what is left.
+
+- **Its data is its own, in memory, not a Base store and not Sheet's formulas** (6.2 had both): Base's store does
+  not exist yet, and a year of a household is a few thousand transactions of 22 bytes. Sums are plain additions of
+  whole numbers. The formula engine is not linked into the program at all: it is in the part that makes sheets (below).
+- **Amounts are whole numbers of the smallest unit** (öre: 64 bits, two decimals by default, 0-3 by the document):
+  exact, and one `add`/`addx` on a 68k. Typed and imported text goes through `dec_parse` (4.2), rounded once.
+- **Dates are days** in Sheet's count (1900 system), never times. Today is Sheet's `now()`, the clock's zone.
+- **What a document holds:** accounts (bank, cash, savings, card; an opening balance), categories (income or
+  expense, a budget a month, another for single months), transactions (day, amount, category, account, note; a
+  transfer names a second account and is neither income nor expense), recurring items (weekly, monthly, yearly,
+  every n; entered as transactions when their day has come, at opening and on demand, at most 60 an item at once),
+  rules (a text found in a bank's note gives a category; the longest wins), and what was learnt of each bank's file
+  (its heading line: which account it goes to).
+- **Rules are learnt:** giving a category to an imported transaction remembers its note's first words, and gives the
+  category to the other imported ones without one that have them. One step, undone whole.
+- **Bank files (CSV):** UTF-8 or Latin-1, `;` `,` or tab, lines before the headings passed over, the date, amount and
+  text columns found by their headings (Swedish and English) or by what they hold, dates as 2026-12-24, 20261224,
+  24.12.2026, 24/12/2026, amounts with a comma or a point, spaces between thousands, a minus of any kind. A row
+  already there (same day, amount, note, account) is left out, so overlapping statements can be read again.
+  Nothing unsure is guessed silently: a file without a date and an amount column is refused, in words.
+- **The window:** seven views chosen by segments or keys: Month (each category's outcome against its budget as a
+  bar, read without colour too: an over-spent bar is striped and says by how much), Year (categories by months),
+  Transactions (the month's, the year's or all; a table of the kit's, any column sorted, a text found), Accounts
+  (balances), Recurring, Categories, Rules. One form line below, shown while a row is added or changed. Everything
+  undone and redone without limit; every key from the keys file.
+- **Useful when empty:** a first start makes a document with four accounts and a Swedish household's usual
+  categories (in English, as the whole program), at `~/budget.zbudget`; no questions.
+- **Out:** CSV of the transactions shown; and a month or a year **as a sheet**, made by a part
+  (`/usr/lib/zenith-office/budget`) that holds Sheet's core: it builds a book (sums as formulas) and writes Sheet's
+  own `.zsheet`, or hands it to the existing parts `files` (`.xlsx`, `.ods`) and `pdf` (the report printed). A part
+  that loads parts: it carries their tables. The program pays nothing for any of it until a report is made.
+- **The file:** `FORM ZBGT`, chunks `HEAD ACCT CATS BUDG TXNS RECU RULE BANK`; saved as Sheet's are (a new file,
+  renamed).
+- **Budgets:** the program under 60 KB on disk (section 7 had 80-100), the part about 80 KB, 10,000 transactions
+  under 400 KB of memory, opened within a second and scrolled a row a frame on the 68030/50.
+- **Later:** a year's chart, savings goals, split payments (each its own step after the first version), loans,
+  several currencies, OFX/CAMT.
+
+## 18. Budget: as built (2026-12-24, branch office-budget)
+
+### 18.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/office/bgt.c`, `bgt.h` | the document: the lists (transactions kept by their days), their undo, the sums, recurring items, rules, typed days and amounts, `FORM ZBGT` |
+| `bgtcsv.c` | a bank's statement read, the transactions written as CSV |
+| `budget.c`, `budget.app` | zenith-budget, a package of its own |
+| `bgtout.c`, `bgtout.h` | the part `/usr/lib/zenith-office/budget`: a month or a year built as a book of Sheet's |
+
+The program links no formula engine, no decimals, no sheet grid and no PDF writer: `bgt`, `bgtcsv`, `iff`, the parts
+loader and the clock's zones (for today's day, as Sheet).
+
+### 18.2 Where it differs from the plan (17) and from 6.2
+
+- **Amounts are read without `dec_parse`:** the digits go straight into a whole number, rounded half away from zero at
+  the document's decimals (tested against Python's decimal). So the decimals are not linked either.
+- **Undo is a list of small changes** (put in, taken out, replaced: 10 bytes and the element), turned round in place when a
+  step is undone, so redo needs nothing more. A step that runs out of memory is still made, and says that it cannot be
+  undone; the steps before it are forgotten then (their places would be wrong).
+- **The sign of a typed amount comes from its category:** money spent is typed as it stands on the receipt.
+- **A category that nobody has is made when it is typed**, and said; an account is not (a typing slip would open one).
+- **One form line for every view** (at most six fields) instead of a window for each kind of thing.
+- **The reports' part loads Sheet's parts itself:** it is linked with their tables (`zo-filesimp.c`, `zo-pdfimp.c`) and
+  with the office core they call, and asks the program only for memory, texts, the loader and six of the document's
+  functions (31 names). Nothing in the loader changed. The package depends on `zenith-sheet`, which brings `pdf` and `files`.
+- **No icon of its own:** the launcher shows the kit's `document`, as Sheet's entry does. A new icon is a name in libzt's
+  table and two pictures a theme in the display server's memory, paid by every desktop (question below).
+- **The mapping of a bank's columns is not kept**, only where its lines went: the columns are found again each time,
+  the same way.
+
+### 18.3 The document, `FORM ZBGT` version 1 (frozen: docs/frozen-interfaces.md)
+
+Big-endian; amounts are signed 64-bit whole numbers of 10^-decimals, days are Sheet's day numbers, texts a u8 length
+and UTF-8. `HEAD`: u16 version, u8 decimals (0-3), u8 the decimal sign, the currency's text. `ACCT`, each: u8 number
+(1-63), u8 kind (0 bank, 1 cash, 2 savings, 3 card), the opening balance, the name. `CATS`, each: u16 number (1-511),
+u8 kind (0 expense, 1 income), u8 0, the usual budget of a month, the name. `BUDG`, each: u16 category, u16 month (year
+x 12 + month - 1), the amount. `TXNS`, each: u32 day, the amount, u16 category (0 none), u8 account, u8 the account a
+transfer goes to (0 none), u8 flags (1 from a bank's file, 2 entered by a recurring item, 4 one more part of the line
+before), the note. `RECU`, each: u32 first day, u32 last day (0 none), u32 how many were entered, the amount, u16
+category, u8 account, u8 to, u8 unit (1 week, 2 month, 3 year), u8 every, the note. `RULE`, each: u16 category, the
+text. `BANK`, each: u32 a check sum of the file's headings, u8 account, u8 0. `GOAL` (kept for savings goals), each: the
+amount wanted, u32 by which day (0 none), u8 account, the name. A reader refuses a number, a kind or a day out of range
+and an account that is not there; a category that is not there becomes none; lines out of order are sorted.
+
+### 18.4 The window
+
+Seven views (segments at the top, F4 to F10): **Month** is a document view drawn by the program, a line a category:
+its outcome, its budget and what is left, and a bar. An expense over its budget has a full bar in the danger colour
+with stripes, and a negative number: three signs, two of them without colour. **Year** is the kit's table, twelve
+months and the year; where the window is too narrow for the widest number in twelve columns it is another table of the
+four quarters (a number cut short would read as another number). A number over its budget is red and has a `!`.
+**Transactions**, **Accounts**, **Recurring**, **Categories** and **Rules** are the kit's tables. One form of at
+most six fields opens below the list for the row that is added or changed, in two rows of three: the kit's field is
+never narrower than 40 units, so six beside each other do not fit a screen of 640. On a window under 300 lines the
+status line gives its room to the form.
+
+The list's own keys (Up, Down, a page, the ends) are in the keys file too: the program hands the kit the key the kit
+knows. In a field the field's keys hold; only Return, Esc, save and close are the program's there.
+
+### 18.5 Bank files
+
+`bgtcsv.c` reads a file in one pass over its first 200 lines (the sign between fields, the headings or the first line
+with a day and an amount, the days' order, the decimal sign, a column of balances) and one over all of them. The
+twelve kinds in the host test are what Swedish banks' pages give (Handelsbanken's and SEB's Latin-1 with `;`,
+Swedbank's line of words before the headings and twelve columns, files without headings, a balance before or after
+the amount) and English ones (commas, quotes, decimal points, month first). Not understood, and said: money out and
+money in as two columns; UTF-16; an Excel document under a `.csv` name. No real bank's file was at hand: the kinds
+are written from what the banks' help pages describe, so a real file may still surprise (a question below).
+
+### 18.6 Sizes (this build, 68k code; the budget of section 7 in brackets)
+
+| | Bytes |
+|---|---|
+| `zenith-budget` on disk | 82,116 (80-100 KB; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
+| in memory with its data | 79 KB (140 KB) |
+| of it: the window 31,200, the document 16,800, bank files and CSV 5,900, the clock's zones (today's day) 9,600, the kit's frame 3,000, the parts loader 1,500, IFF 1,400 | |
+| the part `budget` | 94,928 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |
+| a transaction | 22 bytes and its note; an undo step 10 bytes and the element a change |
+| libzt.1, the kernel, every other program | unchanged |
+
+### 18.7 Speed (*measured* in FS-UAE, an emulator's figures: 14.5 says how; 10,000 transactions of four years)
+
+| | 68EC020, 14 MHz | 68030, 50 MHz |
+|---|---|---|
+| the document (407 KB) opened | 5.7 s | SPEED030_OPEN |
+| the month's view computed and drawn (208 lines in the month) | 36 ms | SPEED030_MONTH |
+| the year's view | 63 ms | SPEED030_YEAR |
+| all 10,000 lines listed and summed | 0.14 s | SPEED030_ALL |
+| the choice moved a line | 115 ms | SPEED030_MOVE |
+| a line scrolled (the same with 200 lines as with 10,000) | 0.57 s on the tests' pretend card, whose copy the processor makes (14.5) | SPEED030_SCROLL |
+| a text found in 10,000 notes | SPEED020_FIND (20.5 s before the search was rewritten) | SPEED030_FIND |
+| the document saved | 21.9 s: the disk's 19 KB a second (15.2) | SPEED030_SAVE |
+| a month as `.zsheet`, `.xlsx`, PDF (a household's 230 lines) | 1.8 s, 4.7 s, 5.9 s | |
 ## 19. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
 
 6.3 says what Base is for; 4.3 that it keeps its records in a store of its own. This section decides what those left open

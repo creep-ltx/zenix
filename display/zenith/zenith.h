@@ -13,7 +13,7 @@ typedef unsigned short u16;
 typedef unsigned u32;
 
 /* ---- the windows (zenith.c) ---- */
-#define NZW 32
+#define NZW 64                          /* (the display server has room for 64 windows on a big machine: desktop-12) */
 struct zw {
     int id, ws;                         /* 0 free; its workspace 1..9 */
     u8 min, zoomed;                     /* minimised; maximised */
@@ -37,10 +37,25 @@ void unminimise(int id);
 void iconify(int id);                   /* D122: hidden, an icon on the desktop (docs/d122-workbench-themes.md 3.2) */
 void workspace(int n);
 void run(const char *cmd);              /* a command line through /bin/sh -c */
-void logout(void);
+void logout(void);                      /* leave.c: the programs' windows asked to close; the end with the last */
+extern int leaving;
+int leave_win(int id);                  /* the window listing what did not close */
+void leave_top(void);                   /* that window in front again, without the keyboard */
+int leave_wait(int ticks);              /* the loop's wait while logging out */
+void leave_poll(void);                  /* each pass: the last window gone ends the session; the list after 2 s */
+void leave_kill(int sig);               /* the session's end: the programs asked, signalled */
 void theme_switch(const char *name);    /* the user's theme from now on, live */
 int own_win(int id);                    /* a window of the session's own (panel, desktop, menus, launcher) */
 void place_own(int id, int w, int h);   /* one of the session's own windows centred under the panel and focused */
+
+/* ---- a program that could not start (notice.c) ---- */
+void notice(const char *a, const char *b);      /* a small window: two lines and OK */
+int notice_win(int id);
+void started(const char *cmd, int pid, int err, int sh);     /* run()'s: pid < 0 not loaded (err the reason), else
+                                         * watched; sh: started through /bin/sh */
+void started_window(int pid);           /* a window of pid's appeared */
+void started_poll(void);
+int started_any(void);
 
 /* ---- the panel and its menus (panel.c) ---- */
 void panel_open(void);
@@ -87,6 +102,8 @@ void cal_keyboard(void);                /* panel.c: the desktop key "calendar": 
 void desk_open(void);
 void desk_drop(int handle);             /* D70 stage 9: files dropped on the desktop: opened (zenith-files -o) */
 void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
+int desk_art(void);                     /* the theme's art over the wallpaper: 0 on a machine short of memory */
+int desk_resized(void);                 /* a new screen size: 1 when the theme must be published again for it */
 void desk_draw(int x, int y, int w, int h);
 int desk_busy(void);                    /* D70 stage 12: the user's wallpaper picture is being decoded */
 void desk_icons(void);                  /* D122: the iconified windows' icons changed: their column drawn again */

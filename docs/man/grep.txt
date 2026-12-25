@@ -27,7 +27,8 @@ OPTIONS
     -q       print nothing; stop at the first match and exit 0
     -h       never print file names        -H   always print file names
     -r, -R   search directories recursively (current directory if no file)
-    -E       accepted; extended expressions are always used
+    -E       accepted; extended expressions are always used. Only without -E
+             may ( and ) stand unpaired: then they are plain characters
     -F       the pattern is a fixed string, not an expression
     -w       the match must be a whole word
     -x       the match must be the whole line

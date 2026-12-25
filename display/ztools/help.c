@@ -828,7 +828,8 @@ int main(int argc, char **argv)
     }
     zt_step(0);
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(5) > 0)
+    while (!quit && zt_step((job.pid && !job.done) || (doc && md_pics_left(doc)) ? 5 : -1) > 0)    /* (asleep until an
+                                         * event unless a job runs or a page's pictures are still being read) */
         idle();
     if (job.pid && !job.done) zrun_stop(&job);
     fonts_free();

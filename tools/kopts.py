@@ -55,6 +55,11 @@ def main():
             elif word != "MMU=OFF":
                 sys.exit(f"kopts: {sys.argv[2]}: say MMU=ON, MMU=OFF, MMU=AUTO, MMU=STRICT, MMU=D41 or PROCS=N")
         data[at:at + 4] = struct.pack(">I", v)
+        if data[-8:-4] == b"ZSUM" and len(data) % 4 == 0:   # the kernel file's own sum (tools/mkzexe.py ksum), anew
+            s = 0
+            for (w,) in struct.iter_unpack(">I", bytes(data[:-8])):
+                s = (((s << 1) | (s >> 31)) + w) & 0xFFFFFFFF
+            data[-4:] = struct.pack(">I", s)
         open(path, "wb").write(data)
     how = ("on wherever the MMU works" if v & KOPT_MMU_ON else
            "on where the CPU is known to have an MMU" if v & KOPT_MMU_AUTO else "off")

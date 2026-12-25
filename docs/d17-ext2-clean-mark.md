@@ -340,3 +340,51 @@ does with a disk that cannot be validated. To be built after D16.
   start as choice 2).
 - **The manual page** `rescue(8)`: the choices, copying files to safety first, checking again, the thorough way
   (e2fsck on a PC, or the RAM-disk Zenix's fsck.ext2), `/lost+found`.
+
+## 15. Fewer block writes, the same promise (audit 2026-12-24 FS-06)
+
+Until 2026-12-24 every block write of the server went to the disk at once, in the order of section 4: for one block of
+a file that was its bitmap bit, a zero-fill of the new block, the group's free count, the superblock's free count, its
+number in the indirect block, and the data: six block writes for one (1 MB written = 12,326 sectors, measured on the
+PC). Now the server (`ext2_lazy`; fsck.ext2 and mkfs.ext2 write everything at once, as before) holds three kinds of
+block back in its cache, and nothing else:
+
+| kind | what | written |
+|---|---|---|
+| bitmaps (`D_BM`) | a set or cleared bit; a new inode's cleared bytes | before any block that can point at what they gave out (an inode, a directory block, a block of block numbers), and at the end of the request |
+| block numbers (`D_IND`) | a file's indirect blocks | after the bitmaps and after the data they name, before the inode; at the end of the request |
+| counts (`D_CNT`) | the free and directory counts of the superblock and the group table | at the quiet second, `FS_SYNC`, umount, or when the cache needs the slot |
+
+A new data block is no longer zero-filled first: `ext2_write` writes it whole (the part the write does not cover as
+zeros, in the same block write) and only then puts its number into the file's map. So the order on the disk is: data,
+bitmap, block numbers, inode when allocating; inode, then bitmap when freeing (unchanged). What a power cut leaves:
+
+- still only leaks (section 4's list), never a block marked free that a file holds, and never a file holding a
+  block with another file's old bytes: the test fills the free space with a deleted file's bytes and looks for them in
+  every file after every cut;
+- a request that was answered is on the disk as before: its data, its bitmaps, its block numbers, its inode. **Only
+  the free counts may be behind** until the quiet second (the volume is marked "needs a check" all that time, and
+  `fsck.ext2`, like e2fsck, recounts them; nothing but `df` reads them);
+- a cut before a request's end can now also leave *less* than before: data blocks written that no bitmap or inode
+  names yet (nothing at all to repair).
+
+A cached block that is held back is never chosen for another block while a clean one exists; when none does (a cache of
+2 blocks on a machine out of memory) everything held back is written first, in the same order. After damage is met
+(`ext2_guard`) nothing held back is written any more.
+
+Measured on the PC (`tools/host/fsd-host.c`, sectors written, 1 KB / 4 KB blocks; the last line of each run is the
+umount):
+
+| workload | before | after |
+|---|---|---|
+| 1 MB in one write | 12,326 / 12,288 | 2,086 / 2,136 |
+| 1 MB copied in 1 KB pieces (`cp`) | 14,372 / 26,616 | 8,198 / 20,448 |
+| 50 files of 3,000 bytes created | 2,228 / 4,912 | 824 / 2,496 |
+| those 50 removed | 1,400 / 3,200 | 408 / 1,632 |
+| a 1 MB file removed | 6,186 / 6,216 | 16 / 64 |
+
+A copy in 1 KB pieces still writes four blocks a piece (data, bitmap, the indirect block, the inode: each request is
+on the disk when it is answered), and with 4 KB blocks each of those is 8 sectors: a program that writes in larger
+pieces gets close to one write a block. Tests: `tools/ext2-cut-test.sh` (13 operations cut at every block boundary,
+1 KB and 4 KB blocks: e2fsck finds at worst leaks, no foreign bytes, `fsck.ext2 -y` repairs, untouched files whole),
+`tools/ext2-host-test.sh` "FS-06".

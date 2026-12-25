@@ -248,7 +248,8 @@ server's tree:
   part page (`DRV_AUDIO`, stage 7's `CON_BLIT`: only whole pages or shared memory), and the kernel's own DMA drivers
   never DMA into a user buffer (they copy, as today).
 - **Limits** (charged to the server): at most 8 windows a request, 32 bounce pages a server (128 KB), and a pool of 4
-  zeroed pages kept; past a limit the lend fails with -ENOMEM (the request is answered as the server chooses). nfscd
+  zeroed pages kept (as built: one page, `NBPOOL` 1; a page is cleared when it is taken, and a new one when it is
+  made: audit 2026-12-24 K2-01); past a limit the lend fails with -ENOMEM (the request is answered as the server chooses). nfscd
   can hold 40 requests: its reads are into the kernel's declared buffers, whose whole pages cost no bounce page.
 - **Stage 6 changes the end, on purpose** (section 23): a service's window whose pages are all mapped as they are
   stays mapped while the service waits in the `SYS_replyrecv` that answered, and is taken over by the same client's

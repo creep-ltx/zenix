@@ -110,6 +110,9 @@ const char *irc_nick_match(const struct irc *s, int w, const char *p, int n, int
 int irc_casecmp(const char *a, const char *b, int n);   /* RFC 1459's case: [ ] \ ~ are { } | ^; n < 0: whole */
 int irc_utf8(const char *in, int n, char *out, int cap);   /* to clean UTF-8 (ISO-8859-1 if not UTF-8): its length */
 int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt);  /* (D77) the same, mIRC's codes kept or not */
-int irc_b64(const unsigned char *in, int n, char *out);    /* base64 into out (4 * ((n + 2) / 3) + 1 bytes) */
+#ifdef IRC_HOST
+int zb64enc(const void *in, unsigned n, char *out);         /* base64, 0-ended: 4 * ((n + 2) / 3) + 1 bytes (user/zenc.c) */
+int zu8cp(const void *s, unsigned n, unsigned *cp);          /* UTF-8's character at s: its bytes; 0 none, -1 cut short */
+#endif
 
 #endif

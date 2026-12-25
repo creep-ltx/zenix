@@ -11,8 +11,11 @@ DESCRIPTION
     server on that console (displayd(8)) and runs the desktop on it: a bar
     at the top, the desktop's icons, and floating windows. The other
     consoles stay on Amiga+F1..F10. Leaving it (the Zenix menu's Log out,
-    or SIGINT or SIGTERM) asks every program on the desktop to end, and the
-    console is text again.
+    or SIGINT or SIGTERM) asks every window on the desktop to close, as its
+    close gadget does (a program with unsaved work asks its own question);
+    when the last has gone the console is text again. Windows still open
+    after two seconds are named in a question, "Stay" or "Log out anyway":
+    only the second (or a second signal) ends programs that did not close.
 
     Windows: a new one is placed below the bar, raised and focused. A
     click raises and focuses; the title bar drags it, the bottom right
@@ -114,11 +117,10 @@ THEMES
 
 NOTES
     The clock is in the user's time zone (~/.config/zenith/settings),
-    else the machine's (/etc/zenith, /etc/clock: hwclock(8)), read when
-    the desktop starts. Files on the desktop are not there yet; icons
-    only start commands. The bar's command blocks run through
-    /bin/sh -c and are ended when they take longer than their interval
-    (at least 10 s).
+    else the machine's (date(1), "TIME ZONE"). Files on the desktop are not
+    there yet; icons only start commands. The bar's command blocks run
+    through /bin/sh -c and are ended when they take longer than their
+    interval (at least 10 s).
 
 SEE ALSO
     term(1), files(1), screenprefs(1), displayd(8)

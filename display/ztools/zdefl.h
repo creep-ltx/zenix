@@ -21,4 +21,5 @@ int zdefl_repeat(struct zdefl *z, unsigned n);   /* the last n bytes once more (
 int zdefl_finish(struct zdefl *z);      /* the last block written -> 0, < 0 */
 void zdefl_free(struct zdefl *z);
 unsigned zdefl_adler(unsigned adler, const void *p, unsigned n);   /* zlib's check (start with 1) */
-unsigned zdefl_crc(unsigned crc, const void *p, unsigned n);       /* gzip's, zip's and PNG's CRC-32 (start with 0) */
+unsigned zcrc32(unsigned crc, const void *p, unsigned n);          /* gzip's, zip's and PNG's CRC-32 (start with 0): libz's */
+#define zdefl_crc zcrc32

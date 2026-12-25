@@ -63,6 +63,9 @@ FILES
                                     by the program)
 
 NOTES
+    Brackets, powers and sqrt go ten deep inside each other, and sixteen
+    signs may stand in a row before a value; more says "Too many
+    brackets" (the program's stack is 16 KB).
     The tape is not kept after the window closes. There is no floating
     point: sin, cos, logarithms and powers that are not whole are not
     offered. Shown on Zenith's server only through libzt's drawing (on the

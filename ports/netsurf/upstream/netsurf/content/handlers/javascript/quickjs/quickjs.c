@@ -76,6 +76,11 @@ void qjs_deadline_stop(struct jsthread *thread)
 	thread->heap->deadline_ms = 0;
 }
 
+bool qjs_out_of_time(struct jsthread *thread)
+{
+	return qjs_interrupt_handler(thread->heap->rt, thread->heap) != 0;
+}
+
 /* minimal console for script diagnostics */
 static JSValue qjs_console_log(JSContext *ctx, JSValueConst this_val,
 			       int argc, JSValueConst *argv)

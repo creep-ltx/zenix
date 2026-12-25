@@ -64,10 +64,16 @@ static inline mfm_u32 mfm_decode_block(mfm_u32 *dst, const mfm_u32 *raw, int n)
  * the MFM long before (carried from sector to sector). "gap" = sectors until the end of the write (11 - sector
  * for a track written in order). The two leading zero bytes are coded as one long so that their first clock bit
  * follows the rule (it is 0 when the previous data bit was 1). */
+/* the two coders' work area: 400 longs (1.6 KB). The includer may give its own (kernel/floppy.c: a block of the driver's,
+ * not 1.6 KB of the 4 KB kernel stack: audit 2026-12-24 K-07, DRV-13) by defining MFM_SCRATCH(name, longs, at) */
+#ifndef MFM_SCRATCH
+#define MFM_SCRATCH(name, n, at) mfm_u32 name[n]
+#endif
 static inline void mfm_encode_sector(mfm_u16 *words, int track, int sector, int gap, const mfm_u8 *data, mfm_u32 *prev)
 {
-    mfm_u32 l[MFM_SECTOR_WORDS / 2];
-    mfm_u32 d[128], z[4] = { 0, 0, 0, 0 };
+    MFM_SCRATCH(l, MFM_SECTOR_WORDS / 2, 0);
+    MFM_SCRATCH(d, 128, MFM_SECTOR_WORDS / 2);
+    mfm_u32 z[4] = { 0, 0, 0, 0 };
     mfm_u32 info = 0xFF000000u | (mfm_u32)track << 16 | (mfm_u32)sector << 8 | (mfm_u32)gap;
     mfm_u32 dsum = 0;
     for (int i = 0; i < 128; i++) {
@@ -114,7 +120,7 @@ static inline int mfm_encode_track(mfm_u16 *words, int gapwords, int track, cons
  * data checksums are right and it belongs to "track" (the data then goes to out), else -1. */
 static inline int mfm_decode_sector(const mfm_u16 *raw, int j, int track, mfm_u8 *out)
 {
-    mfm_u32 l[270];
+    MFM_SCRATCH(l, 270, 0);
     for (int k = 0; k < 270; k++)
         l[k] = (mfm_u32)raw[j + 2 * k] << 16 | raw[j + 2 * k + 1];
     mfm_u32 info, hsum, dsum;
@@ -134,7 +140,7 @@ static inline int mfm_decode_sector(const mfm_u16 *raw, int j, int track, mfm_u8
     dcalc &= MFM_M;
     if (dcalc != dsum)
         return -1;
-    mfm_u32 d[128];
+    MFM_SCRATCH(d, 128, 272);
     mfm_decode_block(d, l + 14, 128);
     for (int k = 0; k < 128; k++) {
         out[512 * sec + 4 * k] = (mfm_u8)(d[k] >> 24);

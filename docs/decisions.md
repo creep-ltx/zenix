@@ -560,3 +560,24 @@ The partner approved the proposal of d94-render.md section 25 item 3: the mouse 
 bits a second), the CPU's clock against the beam only if it can be shown sound, network frames mixed without credit.
 Built 2026-12-24 (docs/d126-entropy.md). Chosen while building: the mouse is judged by the second, not by the tick; the
 CPU's clock earns nothing, because a noiseless model of two drifting clocks passes the test that was to guard it.
+
+## 2026-12-24: Local time everywhere, D128 (partner)
+
+With the machine set to Swedish time, daylight saving on or off, every date and time anywhere on it is shown in correct
+local time; no mix of UTC and local. The one exception is a person asking for another place's time, who then gets that place's.
+Inside (kernel, disks, protocols) times stay UTC. Delegated to Claude: the lookup's order with `TZ` first, `date -u`,
+the names in `/lib/zones`, and the drivers of AmigaOS's volumes converting with the machine's zone (docs/d128-local-time.md).
+
+## 2026-12-25: the boot menu on the serial port, the port as a keyboard, pseudo-terminals per user, D131 (partner)
+
+The partner approved three things: the boot menu also on the serial port (to choose "Zenix (previous)" from the PC when
+something goes wrong), a setting that stops the serial port from typing on the console (audit CON-11; the default stays
+on), and a limit per user on pseudo-terminals (audit CON-08). Delegated to Claude: whole typed lines only, 115200 baud
+for zenixboot too, `serial-input off` in `/etc/console` with `conmirror input off|on`, and 6 of the 8 for one user.
+
+## 2026-12-25: memory protection on Emu68 in the normal Zenix, D130 (partner)
+
+Asked whether memory protection should be on in the normal Zenix on the PiStorm A1200, the partner answered yes, as a good
+way to test it and find bugs. It works only with an Emu68 that has the table walk of the partner's own build (8f6c251 or
+later); Zenix asks for it at the start and runs without protection on every other Emu68. Off for one start with `MMU=OFF`
+or the left mouse button held (docs/d130-emu68-mmu.md).

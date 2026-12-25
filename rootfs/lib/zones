@@ -1,0 +1,68 @@
+# The time zones by name (DESIGN D128, docs/d128-local-time.md 3): RULE<tab>NAME<tab>NAME..., the POSIX rule first.
+# Settings offers the names in this order; those of a line starting with - are read too, never offered (other
+# spellings, Outlook's names in calendar files). A zone's rule of today is used for every year.
+UTC0	UTC
+GMT0BST,M3.5.0/1,M10.5.0	Europe/London
+GMT0IST,M3.5.0/1,M10.5.0	Europe/Dublin
+WET0WEST,M3.5.0/1,M10.5.0	Europe/Lisbon
+GMT0	Atlantic/Reykjavik
+CET-1CEST,M3.5.0,M10.5.0/3	Europe/Stockholm	Europe/Oslo	Europe/Copenhagen	Europe/Berlin	Europe/Amsterdam	Europe/Brussels	Europe/Paris	Europe/Madrid	Europe/Rome	Europe/Vienna	Europe/Zurich	Europe/Prague	Europe/Warsaw	Europe/Budapest	Europe/Belgrade
+EET-2EEST,M3.5.0/3,M10.5.0/4	Europe/Helsinki	Europe/Tallinn	Europe/Riga	Europe/Vilnius	Europe/Kyiv	Europe/Athens	Europe/Bucharest	Europe/Sofia
+<+03>-3	Europe/Istanbul
+MSK-3	Europe/Moscow
+EST5EDT,M3.2.0,M11.1.0	America/New_York	America/Toronto
+CST6CDT,M3.2.0,M11.1.0	America/Chicago
+MST7MDT,M3.2.0,M11.1.0	America/Denver
+MST7	America/Phoenix
+PST8PDT,M3.2.0,M11.1.0	America/Los_Angeles	America/Vancouver
+AKST9AKDT,M3.2.0,M11.1.0	America/Anchorage
+HST10	Pacific/Honolulu
+AST4ADT,M3.2.0,M11.1.0	America/Halifax
+NST3:30NDT,M3.2.0,M11.1.0	America/St_Johns
+CST6	America/Mexico_City
+<-03>3	America/Sao_Paulo	America/Argentina/Buenos_Aires
+<-05>5	America/Bogota
+<-04>4<-03>,M9.1.6/24,M4.1.6/24	America/Santiago
+EET-2EEST,M4.5.5/0,M10.5.4/24	Africa/Cairo
+SAST-2	Africa/Johannesburg
+WAT-1	Africa/Lagos
+EAT-3	Africa/Nairobi
+<+04>-4	Asia/Dubai
+IST-5:30	Asia/Kolkata
+<+07>-7	Asia/Bangkok
+CST-8	Asia/Shanghai
+HKT-8	Asia/Hong_Kong
+<+08>-8	Asia/Singapore
+JST-9	Asia/Tokyo
+KST-9	Asia/Seoul
+IST-2IDT,M3.4.4/26,M10.5.0	Asia/Jerusalem
+AWST-8	Australia/Perth
+ACST-9:30ACDT,M10.1.0,M4.1.0/3	Australia/Adelaide
+AEST-10	Australia/Brisbane
+AEST-10AEDT,M10.1.0,M4.1.0/3	Australia/Sydney	Australia/Melbourne
+NZST-12NZDT,M9.5.0,M4.1.0/3	Pacific/Auckland
+-UTC0	Etc/UTC	Z	Coordinated Universal Time
+-GMT0	GMT	Etc/GMT
+-EET-2EEST,M3.5.0/3,M10.5.0/4	Europe/Kiev	FLE Standard Time	GTB Standard Time
+-IST-5:30	Asia/Calcutta	India Standard Time
+-<-03>3	America/Buenos_Aires	E. South America Standard Time
+-CET-1CEST,M3.5.0,M10.5.0/3	W. Europe Standard Time	Central Europe Standard Time	Romance Standard Time	Central European Standard Time
+-GMT0BST,M3.5.0/1,M10.5.0	GMT Standard Time
+-MSK-3	Russian Standard Time
+-EST5EDT,M3.2.0,M11.1.0	Eastern Standard Time
+-CST6CDT,M3.2.0,M11.1.0	Central Standard Time
+-MST7MDT,M3.2.0,M11.1.0	Mountain Standard Time
+-MST7	US Mountain Standard Time
+-PST8PDT,M3.2.0,M11.1.0	Pacific Standard Time
+-AKST9AKDT,M3.2.0,M11.1.0	Alaskan Standard Time
+-HST10	Hawaiian Standard Time
+-AST4ADT,M3.2.0,M11.1.0	Atlantic Standard Time
+-JST-9	Tokyo Standard Time
+-CST-8	China Standard Time
+-KST-9	Korea Standard Time
+-<+08>-8	Singapore Standard Time
+-AEST-10AEDT,M10.1.0,M4.1.0/3	AUS Eastern Standard Time
+-NZST-12NZDT,M9.5.0,M4.1.0/3	New Zealand Standard Time
+-SAST-2	South Africa Standard Time
+-IST-2IDT,M3.4.4/26,M10.5.0	Israel Standard Time
+-<+1030>-10:30<+11>-11,M10.1.0,M4.1.0	Australia/Lord_Howe

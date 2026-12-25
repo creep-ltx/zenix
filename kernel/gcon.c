@@ -102,7 +102,7 @@ static void sprite_pos(struct gcon *g)
                       (x & 1));
 }
 
-static u32 used(const struct gcon *g) { return (u32)((g->head - g->tail + GQN) % GQN); }
+static u32 used(const struct gcon *g) { return ((u32)g->head - g->tail) % GQN; }     /* (GQN a power of two) */
 
 /* a record into the ring (process context). Input (ctl 0) leaves GQ_CTL slots free and counts what it drops; a
  * control record always goes in (at worst over the oldest record, counted as lost) */
@@ -414,9 +414,8 @@ void gcon_proc_exit(int pid)
         if (!b || g->hold[i].pid != pid)
             continue;
         mem_set_owner((void *)b, (u32)g->pid);
-        for (int k = 0; p && k < NREG; k++)
-            if (p->reg[k].base == b)
-                p->reg[k].base = 0;
+        if (p && reg_user(p, b) >= 0)
+            reg_del(p, reg_user(p, b));
         g->hold[i].pid = 0;
         u8 ch[4] = { (u8)(b >> 24), (u8)(b >> 16), (u8)(b >> 8), (u8)b };
         push(g, GEV_GONE, 0, 0, (short)i, 0, ch, 1);
@@ -453,19 +452,18 @@ long gcon_hold(struct file *f, u32 pid, u32 base)
     struct proc *p = proc_by_pid((int)pid);
     if (!p || p->exiting || p->state == P_ZOMBIE)
         return -ESRCH;
-    for (int k = 0; k < NREG; k++)
-        if (p->reg[k].base == base && base) {
-            u32 n = p->reg[k].size;
-            if (!chip_ok(base, n))
-                return -EINVAL;
-            if (free_at < 0)
-                return -EBUSY;
-            g->hold[free_at].base = base;
-            g->hold[free_at].size = n;
-            g->hold[free_at].pid = (int)pid;
-            return (long)n;
-        }
-    return -EINVAL;
+    int k = reg_user(p, base);
+    if (k < 0)
+        return -EINVAL;
+    u32 n = p->reg[k].size;
+    if (!chip_ok(base, n))
+        return -EINVAL;
+    if (free_at < 0)
+        return -EBUSY;
+    g->hold[free_at].base = base;
+    g->hold[free_at].size = n;
+    g->hold[free_at].pid = (int)pid;
+    return (long)n;
 }
 
 /* SYS_memfree: a region holding the grab's Copper list or sprite is not given back while the grab lasts, nor a
@@ -529,6 +527,10 @@ u16 gcon_poll(struct file *f)
     ev_arm(&g->wait);
     return g->tail != g->head ? POLLIN : 0;
 }
+
+/* CON_INPUT's keys wait for their reader, unlike a hand's: a long text sent faster than the desktop reads lost all after
+ * its first 28 characters (8: a key down and up with its modifiers, and those kbd_inject lets go) */
+int gcon_full(void) { return gcon_active() && used(gc) >= GQN - 1 - GQ_CTL - 8; }
 
 /* a key for the ring (kbd.c, process context): the raw code (bit 7 up), the qualifiers, its characters */
 void gcon_key(u8 code, u16 qual, const u8 *ch)

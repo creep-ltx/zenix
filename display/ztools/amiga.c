@@ -476,7 +476,7 @@ int main(int argc, char **argv)
     if (!runnable("/bin/zine"))
         say(ZTI_ERROR, "ZINE is not installed (the package zine)");
     while (!closing || nruns()) {
-        if (zt_step(nruns() ? 10 : 100) < 0)
+        if (zt_step(nruns() ? 10 : -1) < 0)
             break;
         if (mw && strcmp(typed, seen))
             refilter();

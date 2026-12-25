@@ -51,6 +51,7 @@
 #     two screens in turn)
 # usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j]   (default: all twelve). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
+export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
 PARTS="${*:-a b c d e g h m f k s j}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
@@ -109,14 +110,14 @@ esac
 # part g (17.2): the package openmui as zpkg -U takes it (a package bundle of this build's pkg/openmui, signed with the
 # TEST key, which a test build trusts), on the test disk's /tests/aminet/pkg
 case " $PARTS " in *" g "*)
-    make -s -j8 BUILD="$B" "$B/pkg/list" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; tail -15 "$OUT/build.log"; exit 1; }
+    tools/seed-make.sh -s BUILD="$B" "$B/pkg/list" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; tail -15 "$OUT/build.log"; exit 1; }
     grep -qw openmui "$B/pkg/list" || { echo "FAIL g: the build's packages have no openmui ($(grep -a 'openmui' "$OUT/build.log"))"; exit 1; }
     mkdir -p "$B/zinetests/aminet/pkg" && python3 tools/zsign.py testkey >/dev/null &&
         python3 tools/mkzup.py bundle "$B/zinetests/aminet/pkg/openmui.zup" --no-kernel "$B/pkg" openmui >/dev/null &&
-        python3 tools/zsign.py sign --key build/sign-test/zenix-test.key "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
+        python3 tools/zsign.py sign --key "$ZSIGN_TEST_DIR/zenix-test.key" "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
         { echo "FAIL g: the openmui package bundle"; exit 1; } ;;
 esac
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 
 # the shell's lines that run ghello and gmiss, and the protection probes (part m)

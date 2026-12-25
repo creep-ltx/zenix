@@ -24,7 +24,7 @@ for line in txt.splitlines():
         continue
     if not a:
         continue
-    if a[0].endswith("gcc") and "-T" in a and a[a.index("-T") + 1] in ("link/user.ld", "link/pure.ld") \
+    if a[0].endswith(("gcc", "depcc.sh")) and "-T" in a and a[a.index("-T") + 1] in ("link/user.ld", "link/pure.ld") \
             and "-o" in a:
         out = a[a.index("-o") + 1]
         if any(x.endswith("libzt-hdr.o") for x in a):
@@ -54,6 +54,9 @@ for line in txt.splitlines():
                 continue          # compiler flags (gcc passes none of them to ld here)
             args.append(x)
         links[out] = args
+    elif len(a) >= 3 and a[0] == "tools/mkzexe.py" and a[1] == "--split" and "--ctors" not in a:
+        progs.append((a[2], a[3], a[4] if len(a) > 4 else "0"))     # (D129: zld writes no split record yet: the
+                                                                    # test compares without it, tools/unsplit.py)
     elif len(a) >= 3 and a[0] == "tools/mkzexe.py" and "--delta" not in a and "--exports" not in a \
             and "--ctors" not in a:     # (D74: zenith-lua runs its own constructors; zld refuses a ZEXL program's)
         progs.append((a[1], a[2], a[3] if len(a) > 3 else "0"))

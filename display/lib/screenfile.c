@@ -84,6 +84,7 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
 {
     memset(s, 0, sizeof *s);
     s->mode = DPYM_HIRES;
+    s->fdef = 1;
     strcpy(s->cfont, "auto");
     int fd = sys_open(path, O_RDONLY), n = 0, r, ln = 0, bad = 0, bln = 0;
     const char *bw = "";
@@ -118,10 +119,11 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
             (m < DPYM_SHRES || key[0] == 'd'))
             s->mode = m, s->found |= SF_DESKTOP;
         else if (font && ((k == 2 && !strcmp(w[1], "builtin")) || (k == 3 && !strcmp(w[1], "topaz") && v == 8)))
-            s->font[0] = 0, s->size = 0, s->found |= SF_DESKTOP;     /* the 8 x 8: Topaz 8 is the ROM's */
+            s->font[0] = 0, s->size = s->fdef = 0, s->found |= SF_DESKTOP;     /* the 8 x 8: Topaz 8 is the ROM's */
         else if (font && k == 3 && v > 0 && v < 1000 && strlen(w[1]) < sizeof s->font) {
             strcpy(s->font, w[1]);
             s->size = v;
+            s->fdef = 0;
             s->found |= SF_DESKTOP;
         } else if (k == 2 && !strcmp(key, "desktop-depth") && (!strcmp(w[1], "auto") || !strcmp(w[1], "2") || !strcmp(w[1], "3") ||
                                                                !strcmp(w[1], "4")))

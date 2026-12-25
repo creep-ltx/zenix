@@ -107,7 +107,8 @@ struct zt_look {
     short panel_h, menu_row;
     unsigned char panel_pos, panel_btn;
     unsigned char stripes;              /* D112 step 9: every second row of a list or a table a shade darker */
-    unsigned char pad2_;
+    unsigned char menuacc;              /* (was padding) the theme's menu-select picture is in its accent colour
+                                         * ("menu-text accent"): the chosen item's text is accent-text on it */
     /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
     unsigned char style[8];
     /* D112 step 7: a picture behind a class (ZTB_*): window, group, button, list, field, panel, menu (ZTBG_*); the
@@ -349,6 +350,7 @@ struct zt_win {
     void (*key)(struct zt_win *w, int code);        /* a key no widget took */
     void *user;
     struct zt_win *next;
+    unsigned char seen;                 /* (2026-12-25) it has been on the screen: there, or asked for by EV_EXPOSE */
 };
 /* a window of kind WK_NORMAL on root, at least w x h (0: the root's wanted size), its title kept -> 0 and errno */
 struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);

@@ -20,7 +20,7 @@ B=$OUT/build
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 CARD="graphics_card=picasso-ii+;graphics_card_memory=2048;window_width=800;window_height=600;zoom=auto;fast_memory=4096"
-make -s -j8 BUILD="$B" "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/zenith.zx" "$B/zenith-monitor.zx" \
+tools/seed-make.sh -s BUILD="$B" "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/zenith.zx" "$B/zenith-monitor.zx" \
     "$B/zltest.zx" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 320M >"$OUT/resize.log" 2>&1 ||

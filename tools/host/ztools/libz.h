@@ -8,6 +8,8 @@
 #include <errno.h>
 typedef unsigned int u32;
 #define ZPATH_MAX 256
+u32 zlocal(u32 t);                      /* user/ztz.c (HOST) */
+u32 zutc(u32 l);
 static inline const char *zstrerror(int e) { (void)e; return "error"; }
 struct zled { char *b; int n, pos, max; };
 enum { ZLED_MORE, ZLED_DONE, ZLED_CANCEL, ZLED_EOF, ZLED_OTHER, ZLED_FULL };

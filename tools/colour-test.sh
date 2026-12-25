@@ -97,7 +97,7 @@ pcscript() {   # the D20 part of a depth's script; at 3 planes root switches to 
 for d in $DEPTHS; do
     B=$OUT/d$d
     pcscript $d > "$OUT/script$d.txt"
-    make -s -j8 BUILD="$B" GFXDEPTH=$d DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/d$d.build.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$B" GFXDEPTH=$d DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/d$d.build.log" 2>&1 ||
         { echo "FAIL build of the $d-plane kernel:"; grep -v 'RWX permissions' "$OUT/d$d.build.log" | tail -15; pass=0; continue; }
     ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/d$d.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=480 timeout -k 20 900 python3 tools/shot.py "$OUT/d$d.fs-uae" "$OUT/script$d.txt" "$OUT/d$d" >/dev/null 2>&1
@@ -173,7 +173,7 @@ sleep 3
 EOF
 if [ -n "$SETS" ]; then
     B=$OUT/ds
-    make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/ds.build.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/ds.build.log" 2>&1 ||
         { echo "FAIL build of the default-depth kernel:"; grep -v 'RWX permissions' "$OUT/ds.build.log" | tail -15; pass=0; SETS=""; }
     cp "$B/zenix.hdf" "$OUT/ds-clean.hdf"
 fi

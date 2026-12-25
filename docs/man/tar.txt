@@ -5,7 +5,7 @@ NAME
 
 SYNOPSIS
     tar c [v] [f archive] [-C dir] file...
-    tar x [v] [f archive] [-C dir]
+    tar x [v] [p] [f archive] [-C dir]
     tar t [v] [f archive]
 
 DESCRIPTION
@@ -28,6 +28,11 @@ MODES
 
 OPTIONS
     v      verbose: show each name as it is processed
+    p      extracting as root: give each member its owner and all its
+           mode bits. Without p (and always for other users) a member
+           gets its read, write and execute bits only, never the
+           set-user-id, set-group-id or sticky bit, and belongs to
+           whoever unpacks it.
     f file the archive is this file
     -C dir change to dir first (before archiving, or to extract into it)
 
@@ -46,7 +51,10 @@ NOTES
     same archive made is refused ("it goes through the symbolic link"),
     its letters compared without their case (on FFS, FAT and PFS3 "X/f"
     is "x/f"); running out of memory for the list of those links stops
-    tar with status 1.
+    tar with status 1. A symbolic link that stood in the directory before
+    is not followed either: a member whose path goes through one is
+    refused ("on the way is not a directory"), and a link at the member's
+    own name is removed and replaced, never written through.
     An access the user is not allowed is reported as "permission denied".
     Directories with any number of entries are walked, as deep as paths go. A
     path longer than 255 bytes (what a system call takes) is reported

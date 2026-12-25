@@ -345,6 +345,7 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
     if (c.x0 >= c.x1 || c.y0 >= c.y1 || !b->p)
         return;
     int r0 = c.y0 - y, rows = c.y1 - c.y0, ul = uf.base + 1 < uf.h ? uf.base + 1 : uf.h - 1;
+    int thin = !uf.prop && uf.xsize < 8;        /* (no room between its stems: bold would fill the letters) */
     for (int sx = c.x0; sx < c.x1;) {           /* a strip of at most MB bytes */
         int bx0 = sx >> 3, ex = (bx0 + MB) * 8 < c.x1 ? (bx0 + MB) * 8 : c.x1, nb = ((ex + 7) >> 3) - bx0;
         int left = bx0 * 8;
@@ -370,7 +371,7 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
                 u8 *m = mbuf + r * MB;
                 if ((attr & TA_UNDER) && r0 + r == ul)
                     memset(m, 0xFF, (u32)nb);
-                else if (attr & TA_BOLD)        /* smeared one pixel right, as the 8 x 8's bold */
+                else if ((attr & TA_BOLD) && !thin)     /* smeared one pixel right, as the 8 x 8's bold */
                     for (int q = nb - 1; q >= 0; q--)
                         m[q] = (u8)(m[q] | m[q] >> 1 | (q ? m[q - 1] << 7 : 0));
             }
@@ -395,9 +396,9 @@ struct gspans {                         /* D70 stage 12: a font's ready runs (sp
     u8 *pool;
     u32 n, cap;
 };
-_Static_assert(NCL_MAX <= 16, "the font table's holders are a 16-bit mask of clients");
+_Static_assert(NCL_MAX <= 32, "the font table's holders are a 32-bit mask of clients");
 static struct tfont {
-    u16 holders;                        /* the clients holding it (bit cl): 0 a free entry */
+    u32 holders;                        /* the clients holding it (bit cl): 0 a free entry */
     u8 size, asked;                     /* the size and DPYFN_SMOOTH as asked (the key with the name) */
     char name[26];
     struct af_font *af;                 /* a bitmap font, or */
@@ -662,7 +663,7 @@ COLD int font_tload(const char *name, int size, int smooth, int cl)
         if (tf[i].holders && tf[i].size == size && tf[i].asked == smooth && !strcmp(tf[i].name, name)) {
             if (!((tf[i].holders >> cl) & 1) && mine >= TF_PERCL)
                 return -ENOSPC;
-            tf[i].holders |= (u16)(1u << cl);
+            tf[i].holders |= 1u << cl;
             return i + 2;
         } else if (!tf[i].holders && k < 0)
             k = i;
@@ -734,7 +735,7 @@ COLD int font_tload(const char *name, int size, int smooth, int cl)
     strcpy(t->name, name);
     t->size = (u8)size;
     t->asked = (u8)smooth;
-    t->holders = (u16)(1u << cl);
+    t->holders = 1u << cl;
     dprintf(1, "displayd: font %s %d loaded as %d: %s\n", name, size, k + 2, t->z ? "smooth" : "a bitmap font");
     return k + 2;
 }
@@ -743,7 +744,7 @@ int font_tfree(int f, int cl)
     struct tfont *t = tget(f);
     if (!t || !(t->holders & (1u << cl)))
         return -EINVAL;
-    if (!(t->holders &= (u16)~(1u << cl)))
+    if (!(t->holders &= ~(1u << cl)))
         tclear(t);
     return 0;
 }

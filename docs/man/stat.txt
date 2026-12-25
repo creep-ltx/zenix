@@ -9,8 +9,9 @@ SYNOPSIS
 DESCRIPTION
     For each file prints its name, size in bytes, type (regular file,
     directory or symbolic link), inode number, link count, permission bits in
-    octal, owner and group numbers, and the modification time as a number of
-    seconds. Symbolic links are followed. There are no options.
+    octal, owner and group numbers, and the modification time: local time
+    (date(1)) with its zone, then as a number of seconds since 1970 (UTC).
+    Symbolic links are followed. There are no options.
 
 EXIT STATUS
     0, 1 if a file is not found. Errors read "stat: FILE: REASON" with the

@@ -56,7 +56,7 @@ part_sim() {
     find_lrzsz || return
     if python3 tools/bbs-sim.py --self-test --lsz "$LSZ" --lrz "$LRZ"; then say "sim: the simulator's self-test PASS"
     else bad "bbs-sim.py --self-test"; return; fi
-    $HOSTCC $HCFLAGS $SAN -o "$OUT/telnet-client" tools/host/telnet-client.c net/telnet/*.c user/xfer/zmodem.c \
+    $HOSTCC $HCFLAGS $SAN -o "$OUT/telnet-client" tools/host/telnet-client.c net/telnet/*.c user/zenc.c user/xfer/zmodem.c \
         user/xfer/detect.c user/xfer/rzrules.c || { bad "telnet-client does not build"; return; }
     if python3 tools/host/telnet-sim-test.py "$OUT/telnet-client" "$LSZ" "$LRZ" "$OUT/sim"; then say "sim PASS"
     else bad "sim (the FAIL lines above; the calls' files in $OUT/sim)"; fi
@@ -70,7 +70,7 @@ part_zmodem() {
 }
 
 part_core() {
-    $HOSTCC $HCFLAGS $SAN -o "$OUT/telnet-core-test" tools/host/telnet-core-test.c net/telnet/*.c ||
+    $HOSTCC $HCFLAGS $SAN -o "$OUT/telnet-core-test" tools/host/telnet-core-test.c net/telnet/*.c user/zenc.c ||
         { bad "telnet-core-test does not build"; return; }
     if "$OUT/telnet-core-test" "$OUT/cp437-tables.bin" && python3 - "$OUT/cp437-tables.bin" <<'PY'
 import sys
@@ -135,7 +135,7 @@ part_fuzz() {
     printf '\x03\x40\xc3\xa5\xe2\x94\x80\xff\xff\x1b[31m\r\x00' >"$OUT/fuzz/telnet-fuzz/seeds/unix"
     $HOSTCC $HCFLAGS -o "$OUT/zmodem-seeds" tools/host/zmodem-test.c user/xfer/detect.c user/xfer/rzrules.c &&
         "$OUT/zmodem-seeds" seeds "$OUT/fuzz/zmodem-fuzz/seeds" || { bad "the Zmodem seeds"; return; }
-    fuzz_one telnet-fuzz "$half" tools/host/telnet-fuzz.c net/telnet/*.c &&
+    fuzz_one telnet-fuzz "$half" tools/host/telnet-fuzz.c net/telnet/*.c user/zenc.c &&
     fuzz_one zmodem-fuzz "$half" tools/host/zmodem-fuzz.c user/xfer/zmodem.c user/xfer/rzrules.c &&
         say "fuzz PASS: nothing found"
 }

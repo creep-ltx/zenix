@@ -8,6 +8,9 @@
 #   4. 100 sectors written to df1 at sector 500 read back identically, and a whole-disk read afterwards is the
 #      original with exactly those sectors replaced (nothing else on tracks 45-54, which the write touched, changed).
 #   5. after the emulator has stopped, the image file on the host is the same.
+#   6. (audit 2026-12-24 DRV-05) while 660 sectors of df1 are read, another program (tools/tests/kern/resptest.c,
+#      built here and put on the disk) that sleeps a tick at a time is never kept waiting more than 8 ticks: the
+#      floppy's waits no longer stop the machine (they were busy loops: a track's 200 ms with nothing else running).
 # FS-UAE can keep floppy writes in an overlay file (Save States/<config>/df1.sdf; the config is always "test" here)
 # and, once one exists, it applies it to the next run's image of the same name and keeps writing there instead of
 # the image: that is what made a whole-disk read of df1 "come back wrong" on 2026-10-22 (an older run's writes).
@@ -22,6 +25,14 @@ python3 - <<PY
 import os
 open("$OUT/df1.adf", "wb").write(os.urandom(901120))
 PY
+# resptest, built as the Makefile builds a program, onto the disk (its own file each run)
+PFX=${TOOLPREFIX:-$(command -v m68k-elf-gcc >/dev/null 2>&1 && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}
+"${PFX}gcc" -m68020-60 -msoft-float -ffreestanding -fno-builtin -nostdlib -O2 -Wall -fno-strict-aliasing -fno-common \
+    -ffunction-sections -fdata-sections -Iuser -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+    $BD/crt0.o tools/tests/kern/resptest.c $BD/libz.uo "$("${PFX}gcc" -mcpu=68060 -msoft-float -print-libgcc-file-name)" \
+    -o $OUT/resptest.uelf 2>$OUT/resptest.log && TOOLPREFIX=$PFX tools/mkzexe.py $OUT/resptest.uelf $OUT/resptest.zx 16384 >>$OUT/resptest.log 2>&1 ||
+    { echo "FAIL building resptest ($OUT/resptest.log)"; exit 1; }
+printf 'rm /tests/resptest\nwrite %s /tests/resptest\nsif /tests/resptest mode 0100755\n' "$OUT/resptest.zx" | debugfs -w -f - $BD/zenix.hdf >/dev/null 2>&1
 cp $BD/zenix.adf $OUT/df0.adf
 cp $OUT/df1.adf $OUT/df1.orig
 rm -rf $OUT/states; mkdir -p $OUT/states
@@ -44,6 +55,9 @@ grep -q "$want4  /tmp/d" $OUT/log && check "df1 after the write: the original wi
 got=$(sha256sum < $OUT/df1.adf | cut -d' ' -f1)
 [ "$got" = "$want4" ] && check "the image file on the host is the original with exactly those sectors replaced" ok ||
     check "the image file on the host is the original with exactly those sectors replaced" bad
+worst=$(sed -n 's/.*resptest: ran [0-9]* times in [0-9]* ticks, the longest wait \([0-9]*\) ticks.*/\1/p' $OUT/log | head -1)
+[ -n "$worst" ] && [ "$worst" -le 8 ] && check "while a floppy is read another program is never kept waiting long (the longest wait: $worst ticks)" ok ||
+    check "while a floppy is read another program waits at most 8 ticks (it waited ${worst:-?}: the floppy stops the machine)" bad
 grep -q 'serial-tap: wait timed out' $OUT/log && { grep 'serial-tap: wait timed out' $OUT/log; check "every step finished in time" bad; }
 grep -aq 'floppy: .*cannot read\|verify after write failed' $OUT/log && check "no read or verify errors on the log" bad || check "no read or verify errors on the log" ok
 exit $((1 - pass))

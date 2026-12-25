@@ -43,6 +43,8 @@ sleep 1
 send zdesk -v > /tmp/z1.log 2>&1 &\r
 sleep 10
 shot bad
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -61,6 +63,8 @@ sleep 3
 send echo info Zenix >> /tmp/c\r
 sleep 3
 shot good
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -68,6 +72,8 @@ sleep 8
 send zdesk -v > /tmp/z3.log 2>&1 &\r
 wait displayd: font go 11 120
 sleep 4
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -75,6 +81,8 @@ sleep 8
 send touch /usr/share/fonts/truetype/go.ttf; zdesk -v > /tmp/z4.log 2>&1 &\r
 wait displayd: font go 11 600
 sleep 4
+send echo closeok >> /tmp/c\r
+sleep 2
 send gcontest keys 66 40 c0 e6\r
 sleep 1
 send gcontest keys 4c cc 44 c4\r
@@ -82,7 +90,7 @@ sleep 8
 send cat /tmp/z1.log /tmp/z2.log /tmp/d2.log /tmp/z3.log /tmp/z4.log; cp /tmp/s0 /etc/zdesk/screen; echo ttf-end-$((40+2))\r
 wait ttf-end-42 30
 EOS
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 1500 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/f" >/dev/null 2>&1

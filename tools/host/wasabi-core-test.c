@@ -5,6 +5,7 @@
  * by tools/host/wasabi-test.sh core. Prints the failures; exit status 0 when there are none. */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "../../net/wasabi/wasabi_int.h"
 
 struct wsb g;                                   /* pure.c needs none of it; the formatter's header names it */
@@ -250,8 +251,41 @@ static void t_fmt(void)
     CHECK(q[0] == 1 && q[3] == 4, "put32");
 }
 
+/* the send queue at every fill level (userland-39): an empty frame is refused when its 5 bytes do not fit, a frame
+ * with a payload leaves room for one empty frame, and nothing is ever written past the block (ASan watches) */
+static void t_queue(void)
+{
+    static uint8_t pay[WSB_OUTCAP];
+    for (uint32_t fill = WSB_OUTCAP - 24; fill <= WSB_OUTCAP - 5; fill++) {
+        struct conn c;
+        memset(&c, 0, sizeof c);
+        c.fd = 3;
+        c.out = malloc(WSB_OUTCAP);
+        c.outn = fill;                                      /* (this many bytes wait for the client) */
+        int ends = 0;
+        while (ends < 10 && qend(&c) == 0) ends++;
+        CHECK(c.outn <= WSB_OUTCAP && ends == (int)((WSB_OUTCAP - fill) / 5), "%u bytes queued: %d empty frames fit (%u), never past the block (%u)",
+              fill, ends, (WSB_OUTCAP - fill) / 5, c.outn);
+        CHECK(qroom(&c) == 0 && q(&c, WT_DATA, pay, 1) < 0, "... and then no payload");
+        free(c.out);
+    }
+    struct conn c;
+    memset(&c, 0, sizeof c);
+    c.fd = 3;
+    c.out = malloc(WSB_OUTCAP);
+    int n = 0;
+    while (n < 5000 && q(&c, WT_PONG, 0, 0) == 0) n++;      /* PINGs from a client that does not read */
+    CHECK(n == WSB_OUTCAP / 5 && c.outn <= WSB_OUTCAP, "%d PONGs fit a queue nobody reads, the next is refused", n);
+    uint32_t room = qroom(&c);
+    c.outn = 0;
+    room = qroom(&c);
+    CHECK(q(&c, WT_DATA, pay, room) == 0 && qend(&c) == 0 && c.outn <= WSB_OUTCAP, "the largest payload qroom allows (%u), then END: both fit", room);
+    free(c.out);
+}
+
 int main(void)
 {
+    t_queue();
     t_conf();
     t_allowed();
     t_rx();

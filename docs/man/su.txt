@@ -4,7 +4,7 @@ NAME
     su - run a shell as another user
 
 SYNOPSIS
-    su [-] [user]
+    su [-] [user] [-c command]
 
 DESCRIPTION
     Starts the user's shell (root by default) and waits for it. Root is not
@@ -15,6 +15,10 @@ DESCRIPTION
     also starts in the target's home directory. The shell has the target's
     groups, as after a login: the main group and every group listing the
     target in /etc/group (see id(1)). su is installed set-user-id root.
+
+OPTIONS
+    -c command   the shell runs this command line and ends; its exit status
+                 is su's
 
 NOTES
     The new shell makes a process group of its own and the terminal's

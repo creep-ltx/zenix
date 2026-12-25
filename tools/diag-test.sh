@@ -25,7 +25,7 @@ check() { if [ "$2" = ok ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi
 
 # build <name> <DIAG flags> [make variables]: a full build of its own in $OUT/<name>
 build() {
-    make -s -j8 BUILD="$OUT/$1" DIAG="$2" $3 "$OUT/$1/zenix.adf" "$OUT/$1/zenix-ram.adf" >"$OUT/$1.build.log" 2>&1 ||
+    tools/seed-make.sh -s BUILD="$OUT/$1" DIAG="$2" $3 "$OUT/$1/zenix.adf" "$OUT/$1/zenix-ram.adf" >"$OUT/$1.build.log" 2>&1 ||
         { echo "FAIL build $1 ($2):"; grep -v 'RWX permissions' "$OUT/$1.build.log" | tail -15; exit 1; }
 }
 

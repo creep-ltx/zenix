@@ -292,6 +292,7 @@ FAMILIES = [
     ("zenith-transfer", "Zenith Transfer: files to and from a server (SFTP, FTP, FTPS)", ""),
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-sheet", "Zenith Sheet: a spreadsheet with exact decimal numbers", ""),    # D127
+    ("zenith-budget", "Zenith Budget: a household's money, budgets, bank statements", ""),    # D127 6.2
     ("zenith-base", "Zenith Base: a database for a home, with templates and queries", ""),    # D127 19
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
@@ -320,7 +321,11 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
                              "etc/zdesk/pointers/workbench.pointer", "usr/share/fonts/amiga/README",
                              "usr/share/fonts/truetype/README"]}
 # a family's data files from the source tree (DESIGN D51: the TrueType font the desktop ships)
-FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")],
+FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf"),
+                           # MicroKnight 7/7 by luNix: the desktop's font on the chipset's screen (screenfile.h)
+                           ("display/fonts/microknight7.font", "/usr/share/fonts/amiga/microknight7.font"),
+                           ("display/fonts/microknight7/7", "/usr/share/fonts/amiga/microknight7/7"),
+                           ("display/fonts/microknight7.COPYING", "/usr/share/fonts/amiga/microknight7.COPYING")],
                # DESIGN D70 stages 4-5: Go Medium (titles, buttons) and the three themes (tools/mkthemes.py's output)
                "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf"),
                           ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf"),
@@ -469,6 +474,11 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                  ("f", 0o644, "build:zenith-office-filt", "/usr/lib/zenith-office/filter"),   # (a filter's question)
                                  ("f", 0o644, "build:zenith-office-chart", "/usr/lib/zenith-office/chart"),   # (charts)
                                  ("f", 0o644, "display/office/sheet.app", "/usr/share/zenith/apps/sheet.app")],
+                # DESIGN D127 6.2: Zenith Office's home budget, its part that makes sheets and PDFs, its launcher entry
+                "zenith-budget": [("f", 0o755, "build:zenith-budget.zx", "/bin/zenith-budget"),
+                                  ("d", 0o755, None, "/usr/lib/zenith-office"),
+                                  ("f", 0o644, "build:zenith-office-budget", "/usr/lib/zenith-office/budget"),   # (reports, loaded on demand)
+                                  ("f", 0o644, "display/office/budget.app", "/usr/share/zenith/apps/budget.app")],
                 # DESIGN D78: Zenith Player and its launcher entry (zenith-files opens sound and .zmv files with it)
                 "zenith-player": [("f", 0o755, "build:zenith-player.zx", "/bin/zenith-player"),
                                   ("f", 0o644, "display/zplayer/player.app", "/usr/share/zenith/apps/player.app")],
@@ -516,6 +526,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
+               "zenith-budget": ["zenith", "zenith-sheet"],     # (Sheet's parts write its .xlsx, .ods and PDFs; Sheet opens its sheets)
                "zenith-base": ["zenith-sheet"],
                "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"],
                "zenith-web-js-fpu": ["zenith-web-js"]}
@@ -590,19 +601,23 @@ def std_packages(build, uapps):
     drvs = os.environ.get("NETDRVS", "").split()
     if drvs:
         base += [("d", 0o755, 0, 0, None, "/sbin/net")] + [("f", 0o755, 0, 0, zx("drv-" + d), "/sbin/net/" + d) for d in drvs]
+    # DESIGN D128: the time zones by name, which every program that shows a time may read
+    base += [("d", 0o755, 0, 0, None, "/lib"), ("f", 0o644, 0, 0, os.path.join(ROOT, "rootfs", "lib", "zones"), "/lib/zones")]
     # DESIGN D65: the graphics cards' drivers, kernel code: with the base (the kernel's CARD_LAYOUT comes with it)
     cards = sorted(f for f in os.listdir(build) if f.endswith(".card"))
     if cards:
-        base += [("d", 0o755, 0, 0, None, "/lib"), ("d", 0o755, 0, 0, None, "/lib/card")]
+        base += [("d", 0o755, 0, 0, None, "/lib/card")]
         base += [("f", 0o644, 0, 0, os.path.join(build, f), "/lib/card/" + f) for f in cards]
     # DESIGN D68: the debugger's kernel part, pinned to this build's kernel by its hash: with the base, so it travels in
     # the system bundle with the kernel (one boot's transaction, the previous set too)
     if os.path.exists(os.path.join(build, "dbg.kmod")):
-        if ("d", 0o755, 0, 0, None, "/lib") not in base:
-            base += [("d", 0o755, 0, 0, None, "/lib")]
         base += [("d", 0o755, 0, 0, None, "/lib/zdb"), ("f", 0o644, 0, 0, os.path.join(build, "dbg.kmod"), "/lib/zdb/dbg.kmod")]
     base += [("d", 0o755, 0, 0, None, d) for d in ("/usr", "/usr/share", "/usr/share/licenses")]
-    base += [("f", 0o644, 0, 0, os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
+    # picolibc's notice cut to the files Zenix builds, as tools/mkroot.sh writes it (tools/picolibc-notice.py's head says
+    # what the licences ask: 124 KB instead of the whole of picolibc's 237 KB list, a third of this package)
+    notice = os.path.join(build, "picolibc.notice")
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools/picolibc-notice.py"), os.path.join(ROOT, "libc/picolibc"), notice], check=True)
+    base += [("f", 0o644, 0, 0, notice if n == "picolibc" else os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
     base += [("d", 0o755, 0, 0, None, "/usr/share/consolefonts"),
              ("f", 0o644, 0, 0, os.path.join(build, FONT), "/usr/share/consolefonts/" + FONT),
              ("f", 0o644, 0, 0, os.path.join(build, UFONT), "/usr/share/consolefonts/" + UFONT)]

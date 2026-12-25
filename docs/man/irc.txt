@@ -13,7 +13,7 @@ DESCRIPTION
     server from its settings (FILES). The screen, 80 columns first:
 
     row 1        the window's name and the channel's topic
-    the middle   the window's lines, each with its time (UTC); your nick
+    the middle   the window's lines, each with its time (local); your nick
                  bold, others in six colours, lines that name you (or a
                  highlight word) bold yellow, events cyan, errors red
     status row   the time, your nick, [N:window], the channel's members,
@@ -160,7 +160,7 @@ NOTES
     Not done: DCC (files and chats), several servers at once, logs to
     files, IRCv3's extras beyond SASL (message tags, server-time), a list
     of nicks beside the text, mIRC colours shown (they are dropped), SASL
-    EXTERNAL, proxies. Times are UTC (Zenix has no time zones yet). Never
+    EXTERNAL, proxies. Times are local (date(1)). Never
     run on the real A1200 yet. DESIGN D58 (docs/d58-irc.md). The protocol
     and the connection (TLS, pacing, reconnect) are shared with
     zenith-irc(1), the desktop's client, which has several servers, a

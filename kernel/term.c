@@ -153,13 +153,20 @@ static void set_grid(struct term *t, u8 *g)     /* the grids of trows rows in bl
     t->rx = (u16 *)(g + 3 * t->n);
 }
 
-static struct term *get(int w)
+/* Console w's record and grids, made at its first use (about 13 KB). With memory full (audit 2026-12-24 K-14: this was
+ * a panic, so any program that took the memory and a press of Amiga+Fn stopped the machine): 0, and the callers that
+ * can refuse do (con_ready: the switch, the open of /dev/ttyN). get() itself never fails: the few paths left write to
+ * console 1 instead, whose record the boot made (a panic only there, when the machine has no memory at boot). */
+static struct term *make(int w)
 {
     if (!wsp[w]) {
         struct term *t = kmalloc(sizeof *t);
         u8 *g = kmalloc(grid_bytes(trows, COLS));
-        if (!t || !g)
-            panic("term: out of memory");
+        if (!t || !g) {
+            kfree(t);
+            kfree(g);
+            return 0;
+        }
         memset(t, 0, sizeof *t);
         set_grid(t, g);
         t->con = (u8)w;
@@ -167,6 +174,29 @@ static struct term *get(int w)
         wsp[w] = t;
     }
     return wsp[w];
+}
+
+static struct term *get(int w)
+{
+    struct term *t = make(w);
+    if (!t && !(t = wsp[1]))
+        panic("term: out of memory");
+    return t;
+}
+
+/* console w can be used: its record and its tty exist or could be made now (0: no memory, said once a console) */
+int con_ready(int w)
+{
+    static u16 told;
+    if (w < 1 || w > NCONS)
+        return 0;
+    if (make(w) && tty_ready(w))
+        return 1;
+    if (!(told & (1u << w))) {
+        told |= (u16)(1u << w);
+        kprintf("console %d: no memory for it\n", w);
+    }
+    return 0;
 }
 
 /* the colour of an erased cell: the default foreground on the current background */
@@ -457,34 +487,47 @@ pushed:
         t->hn++;
 }
 
-static void show_back(struct term *t)
+/* cells x0 to x1 - 1 of a row in runs (CON-07: cell by cell cost about four times the writes), blank ends left out: the
+ * screen was cleared */
+KCOLD static void back_cells(int r, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co)
 {
+    while (x0 < x1 && ch[x0] == ' ' && !at[x0] && co[x0] == CO_DEF)
+        x0++;
+    while (x0 < x1 && ch[x1 - 1] == ' ' && !at[x1 - 1] && co[x1 - 1] == CO_DEF)
+        x1--;
+    if (x0 < x1)
+        gfx_cells(r, x0, x1, ch + x0, at + x0, co + x0);
+}
+
+/* the value of cell x of a scrollback line (l, its high bytes hr) or, with y not negative, of grid row y (0 outside) */
+KCOLD static u32 back_v(struct term *t, int y, const u8 *l, const u8 *hr, int x)
+{
+    return (u32)x >= (u32)WCOLS ? 0 : y >= 0 ? cellv(t, RX(t, y) + (u32)x) : hr[x] ? (u32)hr[x] << 8 | l[x] : 0;
+}
+
+KCOLD static void show_back(struct term *t)
+{
+    u8 no[COLS_MAX];                                    /* the scrollback's lines have no attributes */
+    memset(no, 0, sizeof no);
     flush(t);
     gfx_clear_text(CO_DEF);
     for (int r = 0; r < trows; r++) {
-        int k = t->hn - t->back + r;                    /* in the composite (scrollback then grid), 0 the oldest */
-        if (k >= t->hn) {
-            int y = k - t->hn;
-            for (int x = 0; x < WCOLS; x++) {
-                u32 o = RX(t, y) + (u32)x;
-                if (ROW(t, at, y)[x] & A_HI)                 /* D28: a cell above 0xFF, drawn at display row r */
-                    udraw(r, x, cellv(t, o), x ? cellv(t, o - 1) : 0, x < WCOLS - 1 ? cellv(t, o + 1) : 0, ROW(t, at, y)[x],
-                          ROW(t, co, y)[x], eight(t));
-                else if (ROW(t, ch, y)[x] != ' ' || ROW(t, at, y)[x] || ROW(t, co, y)[x] != CO_DEF)
-                    gfx_cell(r, x, ROW(t, ch, y)[x], ROW(t, at, y)[x], ROW(t, co, y)[x]);
-            }
-            continue;
+        int k = t->hn - t->back + r, y = k - t->hn;     /* in the composite (scrollback then grid), 0 the oldest */
+        const u8 *l, *c, *at = no, *hr = 0;
+        if (y >= 0)
+            l = ROW(t, ch, y), c = ROW(t, co, y), at = ROW(t, at, y);
+        else {
+            int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
+            l = HIST(t, h), c = HIST(t, hlines + h), hr = hrow(t->hp, h);
         }
-        int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
-        const u8 *l = HIST(t, h), *c = HIST(t, hlines + h), *hr = hrow(t->hp, h);
-        for (int x = 0; x < WCOLS; x++) {
-            if (hr && hr[x]) {                          /* D28: a high cell (its row byte is never 0) */
-                u32 v = (u32)hr[x] << 8 | l[x];
-                u32 pv = x && hr[x - 1] ? (u32)hr[x - 1] << 8 | l[x - 1] : 0;
-                u32 nv = x < WCOLS - 1 && hr[x + 1] ? (u32)hr[x + 1] << 8 | l[x + 1] : 0;
-                udraw(r, x, v, pv, nv, 0, c[x], eight(t));
-            } else if (l[x] != ' ' || c[x] != CO_DEF)
-                gfx_cell(r, x, l[x], 0, c[x]);
+        for (int x = 0, a = 0;; x++) {                  /* runs of byte cells; a high cell (D28) by itself */
+            if (x < WCOLS && !(hr ? hr[x] : at[x] & A_HI))
+                continue;
+            back_cells(r, a, x, l, at, c);
+            a = x + 1;
+            if (x >= WCOLS)
+                break;
+            udraw(r, x, back_v(t, y, l, hr, x), back_v(t, y, l, hr, x - 1), back_v(t, y, l, hr, x + 1), at[x], c[x], eight(t));
         }
     }
 }
@@ -790,6 +833,8 @@ static void clear_cells(struct term *t, int vis, int y, int x0, int x1)       /*
 static void erase_screen(struct term *t, int vis, int mode)
 {
     if (mode == 2 || mode == 3) {
+        if (mode == 3)
+            hist_drop(t);                               /* (CON-03: ESC[3J, as Linux and xterm: the scrollback too) */
         blank_rows(t, 0, trows);
         if (vis)
             whole(0, trows);
@@ -917,6 +962,8 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         t->cx = clamp(arg(t, 1, 1) - 1, 0, WCOLS - 1);
         break;
     case 'J':
+        if (t->nparam && t->param[0] > 3)
+            break;                                      /* (CON-09: an unknown mode erased up to the cursor) */
         erase_screen(t, vis, t->nparam ? t->param[0] : 0);
         if ((t->rules & CONR_CLRHOME) && t->nparam && t->param[0] == 2)
             t->cx = t->cy = 0;                          /* D20: as ANSI.SYS and BBS terminals */
@@ -925,7 +972,8 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         int m = t->nparam ? t->param[0] : 0;
         if (m == 0) clear_cells(t, vis, t->cy, t->cx, WCOLS);
         else if (m == 1) clear_cells(t, vis, t->cy, 0, t->cx + 1);
-        else clear_cells(t, vis, t->cy, 0, WCOLS);
+        else if (m == 2) clear_cells(t, vis, t->cy, 0, WCOLS);     /* (CON-09: an unknown mode erases nothing, as
+                                                                     * xterm and Linux; it erased the whole line) */
         break;
     }
     case 'L': case 'M':                                 /* insert / delete lines at the cursor */
@@ -983,13 +1031,15 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
             char b[16];
             int k = 0;
             b[k++] = 27; b[k++] = '[';
-            int r = t->cy + 1, cc = t->cx + 1;
-            if (r >= 10) b[k++] = (char)('0' + r / 10);
-            b[k++] = (char)('0' + r % 10);
-            b[k++] = ';';
-            if (cc >= 10) b[k++] = (char)('0' + cc / 10);
-            b[k++] = (char)('0' + cc % 10);
-            b[k++] = 'R'; b[k] = 0;
+            /* (audit 2026-12-24 CON-04: two digits at most gave "ESC[5;:0R" for column 100; a card's console has 100
+             * columns by default and up to 128 x 100) */
+            for (int i = 0, v = t->cy + 1; i < 2; i++, v = t->cx + 1) {
+                if (v >= 100) b[k++] = (char)('0' + v / 100);
+                if (v >= 10) b[k++] = (char)('0' + v / 10 % 10);
+                b[k++] = (char)('0' + v % 10);
+                b[k++] = i ? 'R' : ';';
+            }
+            b[k] = 0;
             tty_inject(t->con, b);          /* the asking program's console, not the one on screen (audit3 B9) */
         }
         break;
@@ -1382,6 +1432,25 @@ int con_in_use(int w)
     return 0;
 }
 
+static void font_drop(struct term *t);
+static void rules_set(struct term *t, u8 r);
+/* CON-01, CON-03 (tty.c tty_hangup): console w as a new session finds it: the last session's font and rules gone,
+ * the terminal reset, the screen cleared and the scrollback dropped (it showed the last user's text to the next) */
+void term_hangup(int w)
+{
+    struct term *t = wsp[w];
+    if (!t)
+        return;
+    if (t->rowner) {
+        rules_set(t, 0);
+        t->rowner = 0;
+    }
+    if (t->fowner)
+        font_drop(t);
+    hist_drop(t);
+    term_write(w, "\033c\033[2J\033[H", 9);
+}
+
 /* bit w of con_want, init's wait woken (D16: WAIT_CONSOLE): console w wants a login, bit 0 the Unicode font */
 static void init_ask(int bit)
 {
@@ -1400,6 +1469,10 @@ void con_switch(int w)
 {
     if (w < 1 || w > NCONS)
         return;
+    if (!con_ready(w)) {                /* K-14: memory is full: the console shown stays, the bell says no */
+        beep(880, 80);
+        return;
+    }
     if (!con_in_use(w))
         init_ask(w);
     if (w == con_cur)

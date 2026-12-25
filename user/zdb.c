@@ -85,14 +85,23 @@ static void loadmap(const char *map, struct sym **tab, int *ntab)
     *ntab = nsyms;
 }
 
-static u32 place(u32 off) { return !zex2 ? base + off : off < tsize ? code + off : base + off - tsize; }
+/* D129: a split program's own code is a block of its own (xcode, xsize bytes); the rest of its image is at base,
+ * which stands for the offset xsize rounded down to 16 */
+static u32 xcode, xsize;
+#define XBIAS (xsize & ~15u)
+static u32 place(u32 off)
+{
+    if (zex2) return off < tsize ? code + off : base + off - tsize;
+    return xsize ? off < xsize ? xcode + off : base + off - XBIAS : base + off;
+}
 
 static int zexl_lib(u32 a) { return zexl && csize && a - code < csize; }   /* in a ZEXL program's library */
 static u32 unplace(u32 a, int *ok)      /* an address back to an offset in the program's (or its library's) layout */
 {
     *ok = 1;
     if ((zex2 || zexl) && a - code < csize) return a - code;
-    if (a - base < 0x1000000) return zex2 ? a - base + tsize : a - base;
+    if (xsize && a - xcode < xsize) return a - xcode;
+    if (a - base < 0x1000000) return zex2 ? a - base + tsize : a - base + XBIAS;
     *ok = 0;
     return 0;
 }
@@ -340,7 +349,8 @@ static void backtrace(void)
             if (!ok) break;
             int in;
             unplace(v, &in);
-            if (!in || (v & 1) || (zex2 ? v - code >= csize : v - base >= tsize + 0x1000000 && !zexl_lib(v))) continue;
+            if (!in || (v & 1) || (zex2 ? v - code >= csize : xsize ? v - xcode >= xsize && !zexl_lib(v) :
+                                   v - base >= tsize + 0x1000000 && !zexl_lib(v))) continue;
             u16 w2 = peekw(v - 2), w4 = peekw(v - 4), w6 = peekw(v - 6);
             if (callen(w2) == 2 || callen(w4) == 4 || callen(w6) == 6) {
                 const char *s = symof(v);
@@ -352,11 +362,13 @@ static void backtrace(void)
 
 static void info(void)
 {
-    struct udbginfo i = { sizeof i, 0, 0, 0, 0, 0, 0 };
+    struct udbginfo i = { sizeof i, 0, 0, 0, 0, 0, 0, 0, 0 };
     if (sys_debug(DBG_INFO, pid, (u32)&i) == 0) {
         base = i.base;
         code = i.code;
         csize = i.csize;
+        xcode = i.xcode;                /* (0, 0 from a kernel before D129: it never splits a program) */
+        xsize = i.xsize;
     }
 }
 
@@ -384,9 +396,10 @@ static void command(char *l)
         if (*c == 'b') where("breakpoint at", a);
         else if ((e = bpat(a)) >= 0) delbp(e);
     } else if (!strcmp(c, "info")) {
-        struct udbginfo i = { sizeof i, 0, 0, 0, 0, 0, 0 };
+        struct udbginfo i = { sizeof i, 0, 0, 0, 0, 0, 0, 0, 0 };
         if (sys_debug(DBG_INFO, pid, (u32)&i)) { oprintf("zdb: %s\n", zwhy("no information")); return; }
         oprintf("base 0x%x span %u code 0x%x csize %u shared %u\n", i.base, i.span, i.code, i.csize, i.shared);
+        if (i.xsize) oprintf("own code 0x%x size %u\n", i.xcode, i.xsize);
     } else if (!strcmp(c, "i")) {
         for (int i = 0; i < nb; i++) where("breakpoint", bps[i]);
     } else if (!strcmp(c, "c")) cont();
@@ -464,6 +477,10 @@ static int crash(const char *log, const char *prog)
             fa = (u32)strtoul(a + 5, 0, 16);
             have = 1;
             nfr = 0;
+            xcode = xsize = 0;
+        } else if (have && (p = strstr(l, "[kernel] pid ")) && atoi(p + 13) == cpid && (v = strstr(p, " split: code "))) {
+            xcode = (u32)strtoul(v + 13, &v, 16);       /* D129: its code block, before the registers' line */
+            xsize = (u32)strtoul(v, 0, 16);
         } else if (have && (p = strstr(l, "[kernel] pid ")) && atoi(p + 13) == cpid && strstr(p, " regs: ")) {
             char *q = strstr(p, "base "), *c2, *s2, *r1, *r2;   /* a line missing a field is skipped */
             if (!q || !(c2 = strstr(q, "code ")) || !(s2 = strstr(q, "sr ")) || !(r1 = strstr(q, "d0..d7")) ||

@@ -59,6 +59,47 @@ static int stoplinks;
 static const char *lk_path;
 static uint32_t lk_s, lk_e, lk_ino;
 
+/* Audit 2026-12-24 FS-08: a name of more than 63 bytes (put there by zenixfs-tool on a PC) does not fit a listing's
+ * entry. It was not listed at all, so its directory could never be emptied. It is listed as its start, '~' and its
+ * inode number in hexadecimal (as ext2, FFS, PFS3 and ISO 9660 list theirs), and that name finds it. The start ends
+ * at a whole UTF-8 character. OUT has 64 bytes; returns the length */
+static int long_alias(const char *nm, uint32_t ino, char *out)
+{
+    int nh = 1, pre;
+    while (nh < 8 && ino >> (4 * nh)) nh++;
+    pre = 62 - nh;
+    while (pre && ((unsigned char)nm[pre] & 0xC0) == 0x80) pre--;
+    memcpy(out, nm, (u32)pre);
+    out[pre++] = '~';
+    for (int i = nh; i-- > 0;) out[pre++] = "0123456789abcdef"[(ino >> (4 * i)) & 15];
+    out[pre] = 0;
+    return pre;
+}
+/* zenixfs_lookup, and when no entry is called *NAME but one is listed so (above): that entry, and *NAME / *LEN become
+ * its own name (in SLOT's buffer, for the request's later calls) */
+static char longname[2][ZENIXFS_NAME_MAX + 1];
+static __attribute__((noinline)) int lookup(uint32_t dir, const char **name, int *len, int slot, uint32_t *ino)
+{
+    int r = zenixfs_lookup(fs, dir, *name, *len, ino), t = *len;
+    uint32_t key = 0, sh = 0, i;
+    if (r != -ENOENT || t > 63) return r;
+    while (t && (*name)[t - 1] != '~' && sh < 32) {
+        unsigned ch = (unsigned char)(*name)[--t], v = ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= '0' && ch <= '9' ? ch - '0' : 99;
+        if (v > 15) return r;
+        key |= v << sh; sh += 4;
+    }
+    if (t < 2 || !sh || (*name)[t - 1] != '~') return r;
+    uint64_t cookie = 0;
+    uint8_t type;
+    char a[64], *nm = longname[slot];
+    while (zenixfs_readdir(fs, dir, &cookie, nm, &i, &type) > 0)
+        if (i == key && strlen(nm) > 63 && long_alias(nm, i, a) == *len && !memcmp(a, *name, (u32)*len)) {
+            *name = nm; *len = (int)strlen(nm); *ino = i;
+            return 0;
+        }
+    return r;
+}
+
 static int namei(uint32_t cwd, const char *path, int follow_last, int depth, uint32_t *out)
 {
     uint32_t cur = path[0] == '/' ? ROOT : cwd;
@@ -79,7 +120,9 @@ static int namei(uint32_t cwd, const char *path, int follow_last, int depth, uin
         if (!access_ok(&dn, FSP_X)) return -EACCES;
         uint32_t ino;
         if (e - p > 255) return -ENAMETOOLONG;
-        if ((r = zenixfs_lookup(fs, cur, p, (int)(e - p), &ino))) return r;
+        const char *cn = p;
+        int cl = (int)(e - p);
+        if ((r = lookup(cur, &cn, &cl, 0, &ino))) return r;
         struct zenixfs_inode in;
         if ((r = zenixfs_getattr(fs, ino, &in))) return r;
         if (is_lnk(&in) && (!last || follow_last)) {
@@ -122,6 +165,9 @@ static int parent(uint32_t cwd, const char *path, uint32_t *dir, const char **na
     *len = n - s;
     int r = namei(cwd, dpath, 1, 0, dir);
     if (r == -FS_LINKED) lk_path = path;              /* dpath is a copy of PATH's start: the same offsets */
+    static int slot;                                  /* (a rename has two names) */
+    uint32_t t;
+    if (!r) lookup(*dir, name, len, slot ^= 1, &t);   /* FS-08: the name a long one is listed by is that entry */
     return r;
 }
 
@@ -150,7 +196,7 @@ static void fill_stat(uint32_t ino, const struct zenixfs_inode *in, struct ustat
     st->mtime = (u32)in->mtime; st->uid = in->uid; st->gid = in->gid; st->links = in->nlink;
 }
 
-/* DESIGN D49: FS_READDIRS, FS_READDIR's records in a batch (names over 63 bytes left out, as there), each with
+/* DESIGN D49: FS_READDIRS, FS_READDIR's records in a batch (names over 63 bytes as there: FS-08), each with
  * FS_LSTAT's answer for its name when the caller may search the directory; none for "." and ".." (their lstat is the
  * path's text, D26) */
 static __attribute__((noinline)) int readdirs(struct umsg *m)
@@ -167,7 +213,7 @@ static __attribute__((noinline)) int readdirs(struct umsg *m)
     for (;;) {
         at = cookie;
         if ((r = zenixfs_readdir(fs, m->a[0], &cookie, nm, &ino, &type)) <= 0) break;
-        if (strlen(nm) > 63) continue;              /* longer names (from other systems' volumes) do not fit a record */
+        if (strlen(nm) > 63) long_alias(nm, ino, nm);   /* (FS-08: by its start and number) */
         if (!nm[0]) continue;                       /* an empty name (damage) is never listed */
         if (used && (m->kflags & UMSG_CANCEL)) { cookie = at; break; }   /* a killed client: what is written */
         struct udirx *e = udirx_put((char *)m->a[2], q->size, &used, nm, ino, udirx_type((unsigned)type << 12), (u32)cookie);
@@ -215,6 +261,29 @@ static void before_remove(uint32_t dir, const char *name, int len)
     if (zenixfs_lookup(fs, dir, name, len, &ino)) return;
     int i = open_slot(ino);
     if (i >= 0 && !opens[i].orphan && zenixfs_orphan_add(fs, ino) == 0) opens[i].orphan = 1;
+}
+
+/* Audit 2026-12-24 FS-04: a commit that fails loses every change since the one before, and each of those requests
+ * was answered "done". That was silent: the timer dropped the result, umount answered 0. Now it is said once in the
+ * kernel log, FS_SYNC and FS_QUIT answer -EIO (umount(8) says the last changes were not saved), and FS_HEALTH says the
+ * volume can only be read (the library refuses every change after a failed commit) */
+static int commit_failed;
+static int save_failed(int e)
+{
+    if (e && !commit_failed) {
+        commit_failed = 1;
+        dprintf(1, "zfsd: %s: saving failed (error %d): the changes since the last save are lost, and nothing more is written. Unmount it and run fsck.zenixfs\n", devname, e);
+    }
+    return e;
+}
+static void timed_commit(void)          /* the commit timer's */
+{
+    save_failed(zenixfs_sync(fs));
+    dirty = 0;
+}
+static int last_words(void)             /* umount's: 0, or the error of the last commit */
+{
+    return save_failed(zenixfs_unmount(fs));
 }
 
 static void touched(void)
@@ -316,11 +385,10 @@ static int handle1(struct umsg *m)
             r = zenixfs_readdir(fs, m->a[0], &cookie, nm, &ino, &type);
             if (r < 0) return r;
             if (r == 0) break;
-            if (strlen(nm) < sizeof ud->name) {         /* longer names (from other systems' volumes) do not fit a udirent */
-                ud->ino = ino; ud->type = udirx_type((unsigned)type << 12);   /* the library's DT_ numbers as ext2's (D49 review) */
-                strcpy(ud->name, nm);
-                break;
-            }
+            if (strlen(nm) >= sizeof ud->name) long_alias(nm, ino, nm);   /* (FS-08: by its start and number) */
+            ud->ino = ino; ud->type = udirx_type((unsigned)type << 12);   /* the library's DT_ numbers as ext2's (D49 review) */
+            strcpy(ud->name, nm);
+            break;
         }
         *(u32 *)m->a[3] = (u32)cookie;
         return r;
@@ -333,9 +401,9 @@ static int handle1(struct umsg *m)
         return 0;
     }
     case FS_SYNC:
-        r = zenixfs_sync(fs);
+        r = save_failed(zenixfs_sync(fs));
         dirty = 0;
-        return r < 0 ? r : 0;
+        return r < 0 ? -EIO : 0;
     case FS_CHMOD: {
         if ((r = namei(m->a[1], (const char *)m->a[0], 1, 0, &ino)) || (r = zenixfs_getattr(fs, ino, &in))) return r;
         if (!owner_only(&in)) return -EACCES;
@@ -383,7 +451,7 @@ static int handle1(struct umsg *m)
         return (int)ROOT;
     }
     case FS_HEALTH:
-        return zenixfs_is_readonly(fs) ? 1 : 0;
+        return zenixfs_is_readonly(fs) || commit_failed ? 1 : 0;
     case FS_QUIT:
         quitting = 1;
         return 0;
@@ -550,8 +618,8 @@ int main(int argc, char **argv)
     while ((int)m != -1) {
         int r = handle(m);
         if (quitting) {                                 /* umount: commit, answer, let go of the device */
-            zenixfs_unmount(fs);
-            sys_reply(m, r);
+            int e = last_words();
+            sys_reply(m, e ? -EIO : r);                 /* (FS-04) umount says it too */
             zdisk_close();
             return 0;
         }
@@ -565,8 +633,7 @@ int main(int argc, char **argv)
         if (age < COMMIT_TICKS)                         /* changes are waiting: the next request, or the commit time */
             m = (struct umsg *)sys3(32, (u32)port, 1 + COMMIT_TICKS - age, 0);     /* SYS_recv, waiting at most that long */
         if (!m) {                                       /* on time, also under a steady stream of requests */
-            zenixfs_sync(fs);
-            dirty = 0;
+            timed_commit();
             m = sys_recv(port, 1);
         }
     }

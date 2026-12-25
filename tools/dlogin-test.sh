@@ -7,7 +7,9 @@
 #  - the greeter: the desk and the box in the flat theme
 #  - a wrong password: "Login incorrect" after the wait, only the message line changed on the screen
 #  - root refused (a text console is root's)
-#  - guest's password: the desktop (zdesk) as guest - a terminal's `id` says uid 1001; Log out: the greeter again
+#  - guest's password: the desktop (zdesk) as guest - a terminal's `id` says uid 1001; zdesk killed (as a fault would
+#    end it): login starts it again and the terminal's window is its again (desktop-15 of 2026-12-24); Log out: the
+#    greeter again
 #  - the Text console session: guest's shell on the console (`id` typed there), its exit: the greeter again
 #  - each user's last session (/var/lib/dlogin.last): the greeter after a login preselects that session; a name typed
 #    preselects that user's own
@@ -49,7 +51,7 @@ EOS
 for s in greeter typed wrong desk back rootref textsession back2; do printf 'wait dlt-%s 240\nshot %s\n' "$s" "$s"; done
 echo 'wait dlt-end 60'
 } > "$OUT/script.txt"
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1200 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/d" >/dev/null 2>&1
@@ -75,6 +77,7 @@ r=$(dt clock "$OUT/d-desk.png" "$OUT/geom" "$OUT/d-digits.png" 320,0,320,14 "$(n
 check "the desktop's clock too, the same zone ($r)" $rc
 grep -q "dlogin: guest (uid 1001) logged in: Desktop$" "$L"; check "... dlogin started guest's Desktop session" $?
 grep -q "^dlt-ids uid=1001(guest)" "$L"; check "... a terminal in it runs as guest (id: uid 1001), never root" $?
+grep -q "^dlt-again zdesk=1 term=1" "$L"; check "the session's program killed (as a fault would): login starts it again, the terminal is still there ($(grep -m1 -o '^dlt-again.*' "$L"))" $?
 grep -q "dlogin: guest's session ended$" "$L" && px back 155,75,EEE 20,100,344; check "Log out: the greeter again" $?
 grep -q "dlogin: root refused" "$L"; check "root is refused (a text console is root's)" $?
 px textsession 400,200,000; check "the Text console session: the console is text" $?

@@ -30,7 +30,7 @@ static void hmac(const char *token, const char *label, const unsigned char *nonc
     sha256_init(&c);
     sha256_update(&c, k, 64);
     sha256_update(&c, label, (unsigned)strlen(label));
-    sha256_update(&c, nonce, 16);
+    sha256_update(&c, nonce, 32);
     sha256_final(&c, h);
     for (int i = 0; i < 64; i++) k[i] ^= 0x36 ^ 0x5C;
     sha256_init(&c);
@@ -41,10 +41,15 @@ static void hmac(const char *token, const char *label, const unsigned char *nonc
     memset(h, 0, sizeof h);
 }
 
-void zrs_keys(const char *token, const unsigned char nonce[16])
+/* Both sides' nonces (protocol 2; audit 2026-12-24 userland-05): with S_HELLO's alone, a recorded S_HELLO sent again
+ * made this side seal with the recorded session's keys and counts: one key stream for two texts */
+void zrs_keys(const char *token, const unsigned char nonce[16], const unsigned char cnonce[16])
 {
-    hmac(token, "zenith-render seal C", nonce, C.key);
-    hmac(token, "zenith-render seal S", nonce, S.key);
+    unsigned char both[32];
+    memcpy(both, nonce, 16);
+    memcpy(both + 16, cnonce, 16);
+    hmac(token, "zenith-render seal C", both, C.key);
+    hmac(token, "zenith-render seal S", both, S.key);
     C.count = S.count = 0;
     on = 1;
 }

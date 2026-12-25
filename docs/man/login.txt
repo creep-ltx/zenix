@@ -30,7 +30,11 @@ DESCRIPTION
     of the user's shell, set up the same way: dlogin(8) starts a desktop
     session as login -f -s /bin/zdesk NAME. PROGRAM may carry arguments,
     split at spaces (at most 7 words in 127 bytes): -s "/bin/sh FILE" runs a
-    session script. On console 1 only, a user named in
+    session script. A desktop session's program that ends with a status
+    other than 0 after it ran ten seconds or more (a fault, a signal, no
+    memory) is started again, twice at most, with SESSION_AGAIN=1 in its
+    environment: the display server hands the windows still open to the
+    new one, so the open programs are kept. On console 1 only, a user named in
     /etc/autologin is logged in without asking; the images that Zenix ships
     contain /etc/autologin with "root", so console 1 starts straight in a root
     shell while the other consoles ask. Remove that file to get a login prompt

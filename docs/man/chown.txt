@@ -18,6 +18,12 @@ EXIT STATUS
     0, 1 if a name or file is wrong or the caller is not root, 2 usage.
 
 NOTES
+    With -R nothing is reached through a symbolic link: a link inside the
+    tree is left as it is (its target keeps its owner, and so does the
+    link: no call changes a link's own owner), and a link named on the
+    command line is reported ("a symbolic link, not followed with -R")
+    with status 1. A directory's names are changed before the directory
+    itself. Without -R a link is followed, as POSIX says.
     An access the user is not allowed is reported as "permission denied".
     Directories with any number of entries are walked, as deep as paths go. A
     path longer than 255 bytes (what a system call takes) is reported

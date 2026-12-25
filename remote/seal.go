@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // zenith-render: the seal of the link (DESIGN D124, docs/d124-remote-full.md section 8): ChaCha20-Poly1305 as RFC 8439
-// defines it, keyed per direction from the token both sides share and S_HELLO's fresh nonce. Written here because Go's
+// defines it, keyed per direction from the token both sides share, S_HELLO's fresh nonce and C_HELLO's. Written here because Go's
 // standard library has no ChaCha20-Poly1305 (it is in golang.org/x/crypto, a module from the network); checked against
 // RFC 8439's vectors in seal_test.go.
 package main
@@ -28,12 +28,16 @@ const (
 	sealTagBytes = 16
 )
 
-// sealKey: HMAC-SHA256(token, "zenith-render seal " dir || nonce), dir 'C' (what the client sends) or 'S'
-func sealKey(token string, dir byte, nonce []byte) [32]byte {
+// sealKey: HMAC-SHA256(token, "zenith-render seal " dir || nonce || cnonce), dir 'C' (what the client sends) or 'S';
+// nonce is S_HELLO's, cnonce C_HELLO's (protocol 2). With the server's nonce alone (protocol 1) someone who had
+// recorded a session could answer the viewer with the recorded S_HELLO: the viewer then sealed what was typed with
+// the recorded session's keys and counts, one key stream for two texts (audit 2026-12-24 userland-05).
+func sealKey(token string, dir byte, nonce, cnonce []byte) [32]byte {
 	m := hmac.New(sha256.New, []byte(token))
 	m.Write([]byte("zenith-render seal "))
 	m.Write([]byte{dir})
 	m.Write(nonce)
+	m.Write(cnonce)
 	var k [32]byte
 	copy(k[:], m.Sum(nil))
 	return k

@@ -2,7 +2,7 @@
 /*
  * The TLS 1.2 client glue (DESIGN D21 3.3, 7.3, 8; step 7): BearSSL's client engine driven over a byte transport the
  * caller gives (two callbacks: the socket layer with its poll timeouts lives in the program, nothing here makes a
- * system call), with D21's set-up: TLS 1.2 only, ECDHE only (X25519, P-256, P-384), the suites ChaCha20-Poly1305,
+ * system call), with D21's set-up: TLS 1.2 only, ECDHE only (X25519 offered first, then P-256, P-384, P-521), the suites ChaCha20-Poly1305,
  * AES-128-GCM, AES-256-GCM, each with the RSA form before the ECDSA one (RSA is several times cheaper to verify on a
  * 68020, 7.3); SHA-256/384/512 only, no SHA-1; no renegotiation; SNI always (the host name given); ALPN when asked;
  * the server's chain through zc_x509 (crypto/zc/zc_x509.h: the anchors it names, EKU, RSA from 2048 bits, one

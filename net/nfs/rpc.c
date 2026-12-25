@@ -7,8 +7,9 @@
  * answers; a connection that breaks (reset, closed, or a call without an answer for timeo) is closed by abort and
  * made again after 1, 2, 4 ... 30 s (the OS layer binds the same source port), and every unanswered call is sent
  * again with its old xid, so the NAS's duplicate request cache can answer it. A call that was out on two connections
- * that broke, or whose answer was a record over the receive buffer, fails with -EIO and a log line. hard: a call is
- * tried until answered; soft: it fails with -EIO after retrans timeouts.
+ * that broke, or whose answer was a record over the receive buffer, fails with -EIO and a log line (but on a hard
+ * mount never a WRITE or COMMIT no request waits for: write.c wr_kept). hard: a call is tried until answered; soft: it
+ * fails with -EIO after retrans timeouts.
  */
 #include "nfs_int.h"
 
@@ -292,7 +293,7 @@ static void broken(int counts)
             fail_call((int)i, -ECONNABORTED);           /* stand-in name is taken as made (its removal finds out) */
             continue;
         }
-        if (counts && ++c->brk >= 2) {
+        if (counts && ++c->brk >= 2 && !wr_kept(c)) {
             lg("a request broke the connection twice: given up (-EIO)", 0, -1, 0);
             fail_call((int)i, -EIO);
             continue;

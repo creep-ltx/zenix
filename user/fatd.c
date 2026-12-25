@@ -3,6 +3,7 @@
 #include "../tools/host/zhost.h"           /* the host tests (tools/host/fsd-host.c built with -DFATD) */
 #else
 #include "libz.h"
+#include "ztz.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 #endif
@@ -541,18 +542,18 @@ static u8 *entry_w(u32 lba, u32 byte)
     return c->d + byte;
 }
 
-/* ---- time: FAT's fields, read as UTC ---- */
+/* ---- time: FAT's fields, local time by their format: the machine's zone, /etc/clock (DESIGN D128) ---- */
 static u32 fat_to_unix(u32 d, u32 t)
 {
     u32 y = 1980 + (d >> 9), m = (d >> 5) & 15, day = d & 31;
     if (m < 1 || m > 12 || !day) return 0;
     u32 days = (u32)zdays((int)y, (int)m, (int)day);
-    return days * 86400 + (t >> 11) * 3600 + ((t >> 5) & 63) * 60 + (t & 31) * 2;
+    return zutc(days * 86400 + (t >> 11) * 3600 + ((t >> 5) & 63) * 60 + (t & 31) * 2);
 }
 static void stamp(u8 *e, u32 now)
 {
     u32 d, t;
-    unix_to_fat(now, &d, &t);
+    unix_to_fat(zlocal(now), &d, &t);
     put16(e + 22, t); put16(e + 24, d);
 }
 
@@ -863,7 +864,7 @@ static void new_body(u8 *b, u32 attr, u32 first)
     b[11] = (u8)attr;
     set_first(b, first);
     u32 now = (u32)sys_time(), d, t;
-    unix_to_fat(now, &d, &t);
+    unix_to_fat(zlocal(now), &d, &t);
     put16(b + 14, t); put16(b + 16, d); put16(b + 18, d); put16(b + 22, t); put16(b + 24, d);
 }
 /* an open file's entry from its slot */
@@ -1584,6 +1585,7 @@ static int options(const char *o)
 #ifndef ZHOST
 int main(int argc, char **argv)
 {
+    ztz_who(ZTZ_CLOCK);                 /* the dates on the volume: the zone of the machine's clock (D128) */
     if (argc < 2) { dprintf(1, "usage: fatd DEVICE [-id START,SIZE] [-o OPTIONS]\n"); return 2; }
     const char *dev = argv[1], *id = 0;
     for (int i = 2; i + 1 < argc; i += 2) {
@@ -1644,7 +1646,7 @@ int main(int argc, char **argv)
         if (quitting) {
             int e = readonly ? 0 : go_clean();
             if (e) dprintf(1, "fatd: %s: could not save everything at umount\n", devname);
-            sys_reply(m, r);
+            sys_reply(m, e ? -EIO : r);                 /* (audit 2026-12-24 FS-04) umount says it too */
             struct umsg u;
             u.type = DISK_UNMOUNT; u.a[0] = (u32)dh;
             disk_call(dport, &u);

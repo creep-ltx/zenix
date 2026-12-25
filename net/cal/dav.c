@@ -454,7 +454,7 @@ int dav_basic(char *out, int cap, const char *user, const char *pw)
     t[un] = ':';
     memcpy(t + un + 1, pw, (u32)pn);
     memcpy(out, "Basic ", 6);
-    b64_encode(t, n, out + 6);
+    zb64enc(t, n, out + 6);
     volatile unsigned char *v = t;
     for (int i = 0; i < (int)sizeof t; i++) v[i] = 0;
     return 0;

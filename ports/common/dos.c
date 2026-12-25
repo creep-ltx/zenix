@@ -16,7 +16,7 @@
 #include <poll.h>
 #include <time.h>
 #include <amigados.h>
-#include <zenix.h>                      /* zrealpath */
+#include <zenix.h>                      /* zrealpath, zlocal, zutc */
 #define ZENIX_LIBC                      /* usys.h: the C library's errno and constants */
 #include "../../user/usys.h"   /* SYS_meminfo, SYS_statfs, SYS_mountinfo, SYS_utimes: no C library calls */
 #include "../tui/upstream/src/version.h" /* the linked text-UI library's version, for OpenLibrary("tui.library") */
@@ -432,6 +432,15 @@ void UnLock(BPTR lock)
 static struct { char path[ZPATH]; uid_t uid; gid_t gid; } owners[NOWNERS];
 static int nextowner;
 
+/* a time as AmigaDOS's datestamp: days from 1978, local time (DESIGN D128) */
+static void tostamp(time_t t, struct DateStamp *ds)
+{
+    unsigned int l = zlocal((unsigned int)t);
+    ds->ds_Days = (LONG)(l / 86400) - AMIGA_EPOCH_DAYS;
+    ds->ds_Minute = (LONG)(l % 86400 / 60);
+    ds->ds_Tick = (LONG)(l % 60 * 50);
+}
+
 static void fill(struct FileInfoBlock *fib, const char *path, const char *name, const struct stat *st)
 {
     int dir = S_ISDIR(st->st_mode);
@@ -446,9 +455,7 @@ static void fill(struct FileInfoBlock *fib, const char *path, const char *name, 
     if (!dir && !(st->st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)))
         fib->fib_Protection |= FIBF_EXECUTE;    /* AmigaOS's e bit: a program (Maki's colours) */
     fib->fib_Size = (LONG)st->st_size;
-    fib->fib_Date.ds_Days = (LONG)(st->st_mtime / 86400) - AMIGA_EPOCH_DAYS;
-    fib->fib_Date.ds_Minute = (LONG)(st->st_mtime % 86400 / 60);
-    fib->fib_Date.ds_Tick = (LONG)(st->st_mtime % 60 * 50);
+    tostamp(st->st_mtime, &fib->fib_Date);
     fib->fib_OwnerUID = (UWORD)st->st_uid;
     fib->fib_OwnerGID = (UWORD)st->st_gid;
 }
@@ -795,14 +802,14 @@ void Delay(LONG ticks)
         usleep((useconds_t)ticks * 20000);
 }
 
-/* FORMAT_DOS: dd-mmm-yy and hh:mm:ss, local time */
+/* FORMAT_DOS: dd-mmm-yy and hh:mm:ss (a datestamp is local time already) */
 LONG DateToStr(struct DateTime *dt)
 {
     static const char mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     time_t t = ((time_t)dt->dat_Stamp.ds_Days + AMIGA_EPOCH_DAYS) * 86400 + dt->dat_Stamp.ds_Minute * 60 +
                dt->dat_Stamp.ds_Tick / 50;
     struct tm tm;
-    if (!localtime_r(&t, &tm))
+    if (!gmtime_r(&t, &tm))
         return DOSFALSE;
     if (dt->dat_StrDate)
         snprintf(dt->dat_StrDate, 10, "%02d-%.3s-%02d", tm.tm_mday, mon + 3 * tm.tm_mon, tm.tm_year % 100);
@@ -1053,13 +1060,10 @@ LONG FPutC(BPTR fh, LONG c)
     return Write(fh, &b, 1) == 1 ? c : -1;
 }
 
-/* now, in AmigaOS's days from 1978 */
+/* now, in AmigaOS's days from 1978, local time */
 void DateStamp(struct DateStamp *ds)
 {
-    time_t t = time(0);
-    ds->ds_Days = (LONG)(t / 86400) - AMIGA_EPOCH_DAYS;
-    ds->ds_Minute = (LONG)(t % 86400 / 60);
-    ds->ds_Tick = (LONG)(t % 60 * 50);
+    tostamp(time(0), ds);
 }
 
 LONG SetFileDate(CONST_STRPTR name, const struct DateStamp *ds)
@@ -1071,7 +1075,7 @@ LONG SetFileDate(CONST_STRPTR name, const struct DateStamp *ds)
         return fail();
     if (t < 0)
         t = 0;
-    if (sys_utimes(p, (u32)t) < 0) {
+    if (sys_utimes(p, zutc((u32)t)) < 0) {
         lasterr = EPERM;
         return DOSFALSE;
     }

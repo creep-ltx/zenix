@@ -12,7 +12,7 @@
 cd "$(dirname "$0")/.." || exit 1
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-png68k.XXXXXX")}; mkdir -p "$OUT"
 BD=${ZENIX_BUILD:-build}
-make -s BUILD=$BD "$BD/zenix.adf" "$BD/zenix.hdf" "$BD/pngbench.zx" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD=$BD "$BD/zenix.adf" "$BD/zenix.hdf" "$BD/pngbench.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL the build"; grep -v 'RWX permissions' "$OUT/build.log" | tail -5; exit 1; }
 D=$OUT/data; rm -rf "$D"; mkdir -p "$D"
 python3 tools/png68k-test.py make "$D" || { echo "FAIL the test screens"; exit 1; }

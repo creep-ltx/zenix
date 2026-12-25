@@ -126,6 +126,9 @@ static int read_rdb(struct tdisk *d, t_u32 base, t_u32 limit, int *count)
         memset(p, 0, sizeof *p);
         dev_name(p->dev, *count);
         strncpy(p->label, q->label, sizeof p->label - 1);
+        /* (a name is shown in the lists and typed to confirm: a control character in it, an escape sequence from a
+         * prepared disk, is a '?' here: audit 2026-12-24 userland-31) */
+        for (char *c = p->label; *c; c++) if ((unsigned char)*c < 0x20 || ((unsigned char)*c >= 0x7F && (unsigned char)*c < 0xA0)) *c = '?';
         p->how = TP_RDB; p->region = (signed char)ri; p->holds = -1;
         p->dostype = q->dostype; p->blk = base + q->blk;
         p->lowcyl = q->lowcyl; p->highcyl = q->highcyl;
@@ -474,7 +477,15 @@ static int mbr_gap(const struct tdisk *d, t_u32 *st, t_u32 *num, int *slot)
             if (p->start <= at && at - p->start < p->sectors) jump = p->start + p->sectors;
             else if (p->start > at && p->start < next) next = p->start;
         }
-        if (jump) { at = jump; if (at % 2048) at += 2048 - at % 2048; if (at >= d->sectors) break; continue; }
+        if (jump) {
+            at = jump;
+            if (at % 2048) {                            /* (no wrap to 0 at 2 TiB: userland-33) */
+                if (at > 0xFFFFFFFFu - 2048) break;
+                at += 2048 - at % 2048;
+            }
+            if (at >= d->sectors) break;
+            continue;
+        }
         t_u32 n = next - at;
         if (n > best) { best = n; best_st = at; }
         if (next >= d->sectors) break;

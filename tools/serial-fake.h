@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define INTF_RBF 0x0800
+#define INTF_TBE 0x0001
 static u16 fake_serdat = 0xFFFF;                /* 0xFFFF: nothing written since the last look */
 static int fake_tbe = 1, fake_wire_period = 1, fake_reads;
 static unsigned char *fake_sent;

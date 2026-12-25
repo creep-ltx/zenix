@@ -1,0 +1,82 @@
+chownR rc=0 h=user f=user target=root out=root outf=root
+chown: h/lnk: a symbolic link, not followed with -R
+chownR-toplink rc=1 target=root
+chown-link rc=0 target=user
+chgrpR rc=0 target-group=root
+rm: .: . and .. are never removed
+rm-dot rc=1
+rm: ..: . and .. are never removed
+rm-dotdot rc=1
+rm: ./: . and .. are never removed
+rm-dotslash rc=1
+rm: e/..: . and .. are never removed
+rm-e-dotdot rc=1
+rm: ../../r/d/.: . and .. are never removed
+rm-path-dot rc=1
+rm-kept keep e
+rm: /: the root directory is never removed
+rm-root rc=1
+rm: //: the root directory is never removed
+rm-root2 rc=1
+rm-rootlink rc=0 bin-there
+rm: r/.hidden: no such file or directory
+rm-normal rc=1 0
+cp-r rc=0 lf=f ld=sub loop=. abs=/tmp/bu/target dang=nowhere f=data
+cp-file-link rc=0 data -
+cp: c: cannot be copied into itself (c/sub/inside)
+cp-into-itself rc=1
+0
+cp-p -rwsr-xr-x owner=user; cp -rw-r--r-- owner=root
+tar: d: is there and not a directory
+tar: d: on the way is not a directory (a link is not followed)
+tar-oldlink rc=1 victim=old s=-rwxr-xr-x
+tar-linkname rc=0 victim=old s=-rwxr-xr-x d=new
+tar-p rc=0 s=-rwsr-sr-x owner=root
+[ a[ a x[y [x [
+test-ok
+sub=[
+grep 11 1 0 11 300 0 300 0
+grep2 1 0 ine 299 300:line 299 300 0
+line 298 of the file, alpha beta. gamma
+line 299 of the file, alpha beta. gamma
+40
+ gamma
+0
+300
+line 298 of the file, alpha beta. gamma
+line 299 of the file, alpha beta. gamma
+two
+three
+ree
+0
+line 295 of the file, alpha beta. gamma
+line 299 of the file, alpha beta. gamma
+==> big <==
+line 299 of the file, alpha beta. gamma
+
+cmp-same rc=0
+big big3 differ: byte 9877, line 250
+cmp-differ rc=1
+cmp: EOF on big4 after byte 9000
+cmp-eof rc=1
+cmp: EOF on big4 after byte 9000
+cmp-eof2 rc=1
+cmp-pipe rc=0
+cmp-empty rc=0
+wc  1200 9600 47560 huge
+2e9d2b9e3c68f3544490849449bc5f07  huge
+0bb6890362e08e4d2d57d22a63f011e973c39a83dd0c5ec473e25c3817276eeb  huge
+2e9d2b9e3c68f3544490849449bc5f07  -
+cat-cp bad=0
+tar-c rc=0 158208
+tar-x rc=0
+tar-pipe rc=0
+tar bad=0 16
+tar-short rc=2
+tar-short-t rc=2
+tee-ok
+cat-dir rc=1
+mv-ok
+grep-paren 1 1 1 2
+su-c user 3
+batch-u-done

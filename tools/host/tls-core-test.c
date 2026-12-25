@@ -515,8 +515,55 @@ static void t_pem(void)
           "strerror: TLS 1.3");
 }
 
+/* ---- the ClientHello's curves (audit 2026-12-24 userland-01) ---- */
+static unsigned char hello[1024];
+static size_t hellon;
+static long h_send(void *u, const unsigned char *p, size_t n)
+{
+    (void)u;
+    if (hellon + n <= sizeof hello) { memcpy(hello + hellon, p, n); hellon += n; }
+    return (long)n;
+}
+static long h_recv(void *u, unsigned char *p, size_t n) { (void)u; (void)p; (void)n; return -1; }    /* (the server is gone) */
+static int h_find(void *u, struct zc_x509 *x, const unsigned char hash[8], const unsigned char *dn, size_t dnlen)
+{
+    (void)u; (void)x; (void)hash; (void)dn; (void)dnlen;
+    return 0;
+}
+/* What the client sends first, read as bytes: X25519 (29) must be the first group of its supported_groups, then
+ * P-256, P-384, P-521 (23, 24, 25). A server that follows the client's order (OpenSSL's default, so nginx and
+ * Apache as shipped) takes the first it knows: with P-256 first the key exchange cost 16.6 s on a stock A1200
+ * where X25519 costs 9.8 s (the emulator's figures). BearSSL wrote them by rising number. */
+static void t_hello(void)
+{
+    static struct zc_tls t;
+    static unsigned char iob[ZC_TLS_BUFSIZE], chain[ZC_X509_CHAINMAX], store[8192], seed[32];
+    struct zc_tls_io io = { 0, h_send, h_recv };
+    struct zc_clock c = { 1798000000u, 1798000000u, 1, 0 };
+    zc_tls_init(&t, iob, chain, store, sizeof store, h_find, 0, 0);
+    int r = zc_tls_connect(&t, &io, "www.example.org", 443, &c, seed, "http/1.1");
+    CHECK(r < 0 && hellon > 50 && hello[0] == 22 && hello[5] == 1, "a ClientHello was sent before the transport ended (%d, %u bytes)", r, (unsigned)hellon);
+    size_t p = 5 + 4 + 2 + 32;                          /* the record's and the message's headers, version, random */
+    int groups[8], ng = 0;
+    if (p < hellon) p += 1 + hello[p];                  /* the session id */
+    if (p + 2 <= hellon) p += 2 + ((size_t)hello[p] << 8 | hello[p + 1]);   /* the suites */
+    if (p < hellon) p += 1 + hello[p];                  /* the compression methods */
+    p += 2;                                             /* the extensions' length */
+    while (p + 4 <= hellon) {
+        unsigned type = (unsigned)hello[p] << 8 | hello[p + 1], len = (unsigned)hello[p + 2] << 8 | hello[p + 3];
+        if (type == 10 && p + 6 <= hellon)
+            for (size_t q = p + 6; q + 2 <= p + 4 + len && q + 2 <= hellon && ng < 8; q += 2) groups[ng++] = hello[q] << 8 | hello[q + 1];
+        p += 4 + len;
+    }
+    CHECK(ng == 4 && groups[0] == 29 && groups[1] == 23 && groups[2] == 24 && groups[3] == 25,
+          "the groups offered: X25519 first, then P-256, P-384, P-521 (%d: %d %d %d %d)", ng, ng > 0 ? groups[0] : 0, ng > 1 ? groups[1] : 0,
+          ng > 2 ? groups[2] : 0, ng > 3 ? groups[3] : 0);
+    zc_tls_close(&t);
+}
+
 int main(void)
 {
+    t_hello();
     t_clock();
     t_sntp();
     t_wget();

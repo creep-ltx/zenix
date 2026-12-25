@@ -815,9 +815,12 @@ static void run(struct interp *I, const u8 *b, u32 n, struct pobj *res)
 {
     struct pdf *p = I->p;
     struct plex l = { p, b, n, 0, 0 };
-    struct pobj st[MAXQ + 8];
+    /* the operands in the heap: a form inside a form is this function again, and its frame was 2,240 bytes with them
+     * (audit 2026-12-24, desktop-03: nine forms deep on a 16 KB stack) */
+    struct pobj *st = malloc(sizeof *st * (MAXQ + 8 + 64)), *kv = st + MAXQ + 8;     /* (kv: an inline image's dict) */
     int sp = 0;
     struct pobj o;
+    if (!st) { pdl_note(I->dl, "no memory for a part of the page"); return; }
     while (plex_obj(&l, &o, 0)) {
         if (++I->ops > 2000000) { pdl_note(I->dl, "a content of over 2 million operations cut"); break; }
         if (o.t != PO_OP) {
@@ -955,7 +958,6 @@ static void run(struct interp *I, const u8 *b, u32 n, struct pobj *res)
         case 'D' << 16 | 'o' << 8: if (sp >= 1 && st[sp - 1].t == PO_NAME) xobject(I, res, st[sp - 1].s.s); break;
         case 'B' << 16 | 'I' << 8: {     /* an inline image: its dict up to ID, its data up to EI */
             struct pobj *dict = pdf_alloc(p, sizeof *dict);
-            struct pobj kv[64];
             int k = 0;
             struct pobj t;
             while (plex_obj(&l, &t, 0) && !(t.t == PO_OP && t.s.len == 2 && !memcmp(t.s.s, "ID", 2)) && k < 64)
@@ -976,6 +978,7 @@ static void run(struct interp *I, const u8 *b, u32 n, struct pobj *res)
         }
         sp = 0;
     }
+    free(st);
 }
 
 struct pdl *pdf_page(struct pdf *p, u32 page, s32 scale, int *w, int *h, struct ptext *t)

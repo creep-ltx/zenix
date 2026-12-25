@@ -5,6 +5,8 @@
  * member: the window (4, 8, 32 or 64 KB) and 6.6 KB of tables and input; -lh1- 4 KB and 7.2 KB. */
 #include "arcread.h"
 
+unsigned int zlocal(unsigned int t);    /* libz's and the C library's (user/ztz.h) */
+
 #define INBUF 2048
 #define NC 510
 #define NT 19
@@ -433,8 +435,10 @@ static void dos_date(arc_u32 v, struct arcent *e)
     if (d < 1 || mo < 1 || mo > 12 || h > 23 || mi > 59 || s > 59) return;
     arc_datestamp(y, mo, d, h, mi, s, &e->days, &e->mins, &e->ticks);
 }
+/* a Unix date (UTC) as the others: AmigaDOS's datestamp, local time (DESIGN D128) */
 static void unix_date(arc_u32 t, struct arcent *e)
 {
+    t = zlocal(t);
     if (t < 252460800u) return;             /* before 1978: AmigaDOS's dates do not reach it */
     t -= 252460800u;
     e->days = (long)(t / 86400);

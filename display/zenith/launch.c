@@ -111,6 +111,8 @@ static void close_it(struct zt_win *w)
 static void go(struct zt_w *w)          /* Return in the field or the list */
 {
     (void)w;
+    if (strcmp(typed, seen))            /* (Return in the same batch of keys as the text: the poll has not run yet) */
+        refilter();
     int i = list ? list->value : 0;
     if (nmatch && i >= 0 && i < nmatch)
         run(apps[match[i]].exec);

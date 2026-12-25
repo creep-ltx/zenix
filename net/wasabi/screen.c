@@ -44,6 +44,12 @@ static int text_read(struct conn *c, int *err)
         *err = e;
         return 0;
     }
+    if ((uint32_t)h.rows * h.cols != cells) {               /* the console changed its size between the two reads (a
+                                                             * font, a screen mode): the cells read are the old size's
+                                                             * and the loops below would run past them (userland-42) */
+        *err = -EAGAIN;
+        return 0;
+    }
     uint8_t *o = (uint8_t *)c->buf;
     put16(o, h.rows); put16(o + 2, h.cols); put16(o + 4, h.crow); put16(o + 6, h.ccol);
     put32(o + 8, h.changes);
@@ -124,13 +130,22 @@ void cmd_text(struct conn *c, const uint8_t *p, uint32_t len)
 int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
 {
     uint8_t b[WSB_RAWPIECE + 8];
-    int m = 0, r;
+    int m = 0, r, more = n > WSB_RAWBURST;
+    if (more)
+        n = WSB_RAWBURST;                       /* (the caller sends the rest) */
     for (int i = 0; i < 8; i++)
         if (c->mods >> i & 1)
             b[m++] = (uint8_t)(0x60 + i);
     memcpy(b + m, k, (size_t)n);
-    if ((r = wsb_os_con_input(con, WSB_IN_RAW, b, m + n)) < 0)
-        return r;
+    for (int tries = 0; ; tries++) {            /* (none taken: the desktop's ring is full; 2 s for it to read) */
+        if ((r = wsb_os_con_input(con, WSB_IN_RAW, b, m + n)) < 0)
+            return r;
+        if (r > m || tries >= 100)
+            break;
+        wsb_os_poll(0, 0, 20);
+    }
+    if (more)
+        wsb_os_poll(0, 0, 10);                  /* the desktop reads its ring before the next */
     r = r < m ? 0 : r - m;                      /* the kernel may stop early (a busy machine): the codes of k taken */
     for (int i = 0; i < r; i++) {
         unsigned q = k[i] & 0x7Fu;

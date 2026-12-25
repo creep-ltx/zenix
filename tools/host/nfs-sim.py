@@ -658,6 +658,8 @@ class Sim:
         ino, st = self._ino(r.opaque(64))
         if st:
             return self.fail(proc, st, w)
+        if self.faults.get("ioerr") and self.take("ioerr", proc):  # the NAS's disk fails this call (NFS3ERR_IO)
+            return self.fail(proc, IO, w, d=ino, ino=ino)
         if proc == 1:                                             # GETATTR
             w.u32(OK)
             self.fattr(w, ino)

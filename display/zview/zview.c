@@ -387,7 +387,7 @@ static void draw_info(void)
     fmt_size(a, sizeof a, P.fsize);
     ROW("File", "%s", a);
     struct zdt dt;
-    zdate(P.mtime, &dt);
+    zldate(P.mtime, &dt);
     snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", dt.year, dt.mon, dt.day, dt.hour, dt.min);
     ROW("Changed", "%s", b);
     ROW("Decoded", "%d x %d%s%s", P.bw, P.bh, P.shrink ? ", at 1/" : "",
@@ -1404,7 +1404,7 @@ int main(int argc, char **argv)
             sys_evwait(pf, 2, 10);
             if (zt_step(0) < 0)
                 break;
-        } else if (zt_step(slide || idle_since ? 10 : 50) < 0)
+        } else if (zt_step(slide || idle_since ? 10 : -1) < 0)     /* (nothing due: asleep until an event) */
             break;
         poll_loads();
         if (!busy)

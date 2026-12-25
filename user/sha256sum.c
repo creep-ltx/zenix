@@ -3,13 +3,17 @@
 /* sha256sum [file...]: the SHA-256 of each file (or standard input), as sha256sum prints it */
 static int sum(int fd, const char *name)
 {
-    static unsigned char buf[4096];             /* a piece at a time: any size of file (it read the whole file into
+    static unsigned char s4[4096];              /* a piece at a time: any size of file (it read the whole file into
                                                  * memory before, and a file over the free memory gave nothing) */
     struct sha256 c;
+    unsigned char *b = s4;
+    u32 bn = sizeof s4;
     int r;
     sha256_init(&c);
-    while ((r = sys_read(fd, buf, sizeof buf)) > 0)
-        sha256_update(&c, buf, (u32)r);
+    while ((r = sys_read(fd, b, bn)) > 0) {
+        sha256_update(&c, b, (u32)r);
+        if ((u32)r == bn) b = zbigbuf(b, &bn);
+    }
     if (r < 0) {
         dprintf(2, "sha256sum: %s: %s\n", name, zstrerror(r) ? zstrerror(r) : "cannot read");
         return -1;

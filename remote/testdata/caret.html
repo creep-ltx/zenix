@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- the text cursor in every kind of field (remote/page.go jsCaret); ?N focuses the Nth and puts the cursor there -->
+<html><head><meta charset="utf-8"><title>Caret test</title>
+<style>body{font:16px sans-serif;margin:10px} input,textarea,div{font:16px sans-serif;margin:4px;display:block;width:260px;outline:none;border:1px solid #888;padding:4px;box-sizing:border-box}
+textarea{height:74px;resize:none;line-height:20px} #m{font-family:monospace}</style></head><body>
+<input value="Hello wide World"><input style="text-align:center"><input type="email" value="a@b.se"><input type="password" value="secret">
+<textarea>The quick brown fox jumps over the lazy dog and then rests a while.</textarea>
+<div contenteditable>An editable line</div><input id="m" value="iiiiiiiiii"><input value="read only" readonly>
+<script>
+const at = [6, 0, null, 3, 47, 3, 10, 2], n = +location.search.slice(1), e = document.querySelectorAll('input,textarea,div')[n];
+e.focus();
+if (e.isContentEditable) getSelection().collapse(e.firstChild, at[n]); else if (at[n] !== null) e.setSelectionRange(at[n], at[n]);
+</script></body></html>

@@ -27,11 +27,12 @@ static void add(struct md5 *m, const unsigned char *p, u32 n)
     u32 old = m->len_lo; m->len_lo += n; if (m->len_lo < old) m->len_hi++;
     while (n--) { m->buf[m->n++] = *p++; if (m->n == 64) { block(m, m->buf); m->n = 0; } }
 }
-static void sum(int fd, const char *name)
+static int sum(int fd, const char *name)
 {
     struct md5 m; memset(&m, 0, sizeof m); m.a = 0x67452301; m.b = 0xefcdab89; m.c = 0x98badcfe; m.d = 0x10325476;
-    unsigned char buf[1024]; int n;
-    while ((n = sys_read(fd, buf, sizeof buf)) > 0) add(&m, buf, (u32)n);
+    unsigned char s1[1024], *b = s1; u32 bn = sizeof s1; int n;
+    while ((n = sys_read(fd, b, bn)) > 0) { add(&m, b, (u32)n); if ((u32)n == bn) b = zbigbuf(b, &bn); }
+    if (n < 0) { dprintf(2, "md5sum: %s: %s\n", name, zstrerror(n) ? zstrerror(n) : "cannot read"); return 1; }
     u32 bits_lo = m.len_lo << 3, bits_hi = (m.len_hi << 3) | (m.len_lo >> 29);
     unsigned char pad = 0x80; add(&m, &pad, 1);
     pad = 0; while (m.n != 56) add(&m, &pad, 1);
@@ -42,17 +43,18 @@ static void sum(int fd, const char *name)
     static const char hex[] = "0123456789abcdef"; char s[33];
     for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { unsigned char byte = (unsigned char)(v[i] >> (8 * j)); s[8*i + 2*j] = hex[byte >> 4]; s[8*i + 2*j + 1] = hex[byte & 15]; }
     s[32] = 0; dprintf(1, "%s  %s\n", s, name);
+    return 0;
 }
 static const char USAGE[] = "usage: md5sum [file...]\n";
 int main(int argc, char **argv)
 {
     zoperands(&argc, &argv, USAGE);
-    if (argc < 2) { sum(0, "-"); return 0; }
+    if (argc < 2) return sum(0, "-");
     int rc = 0;
     for (int i = 1; i < argc; i++) {
         int fd = strcmp(argv[i], "-") ? sys_open(argv[i], O_RDONLY) : 0;
         if (fd < 0) { dprintf(2, "md5sum: %s: %s\n", argv[i], zwhy("cannot open")); rc = 1; continue; }
-        sum(fd, argv[i]); if (fd) sys_close(fd);
+        rc |= sum(fd, argv[i]); if (fd) sys_close(fd);
     }
     return rc;
 }

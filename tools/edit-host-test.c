@@ -179,6 +179,32 @@ static void t_syn(void)
     sy("/x/README.md", "", "# Title", "7777777", 0);
     sy("/etc/screen", "", "desktop-card 800x600x16 # c", "111111111111055555555550333", 0);
     sy("/x/notes.txt", "", "plain text", "0000000000", 0);
+    /* a user's rule file whose title is longer than its 24 bytes (audit 2026-12-24, the userland-14 trap: the sum of
+     * snprintf's results ran past the field and the next word was written far behind it): cut, nothing past it */
+    const char *h = getenv("HOME");
+    char p[300];
+    snprintf(p, sizeof p, "%s/.config", h); mkdir(p, 0700);
+    snprintf(p, sizeof p, "%s/.config/zenith-edit", h); mkdir(p, 0700);
+    snprintf(p, sizeof p, "%s/.config/zenith-edit/syntax", h); mkdir(p, 0700);
+    snprintf(p, sizeof p, "%s/.config/zenith-edit/syntax/index", h);
+    FILE *f = fopen(p, "w");
+    if (f) { fputs("long .long\n", f); fclose(f); }
+    snprintf(p, sizeof p, "%s/.config/zenith-edit/syntax/long", h);
+    f = fopen(p, "w");
+    if (f) {
+        fputs("title A title of many words that is much longer than the field it is kept in", f);
+        for (int i = 0; i < 40; i++) fputs(" and-another-long-word-after-it", f);
+        fputs("\nkeywords if\n", f);
+        fclose(f);
+    }
+    struct syn *y = syn_for("/x/a.long", "", 0);
+    CHECK(y && !strncmp(syn_title(y), "A title of many words", 21) && strlen(syn_title(y)) < 24, "a title longer than its field: cut (\"%s\")",
+          y ? syn_title(y) : "no rules");
+    syn_free(y);
+    sy("/x/a.long", "", "if x", "1100", 0);
+    remove(p);
+    snprintf(p, sizeof p, "%s/.config/zenith-edit/syntax/index", h);
+    remove(p);
 }
 int main(void)
 {

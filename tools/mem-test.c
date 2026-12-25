@@ -10,13 +10,52 @@
  * tools/mem-test.sh */
 #include <stdio.h>
 #include <stdarg.h>
+#include <setjmp.h>
 #include <sys/mman.h>
 #include "../kernel/mem.c"                      /* (kernel.h declares memset and memcpy; no string.h: -m32 types) */
 
 void exit(int) __attribute__((noreturn));
+u32 tk_bss[4];                          /* the kernel's variables, for mem_sum_used (its image: none here) */
 void kprintf(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vprintf(fmt, ap); va_end(ap); }
-void panic(const char *why) { printf("panic: %s\n", why); exit(2); }
+static jmp_buf pjmp;                            /* section 9: a panic that is the wanted answer comes back here */
+static int pwant;
+void panic(const char *why) { printf("panic: %s\n", why); if (pwant) longjmp(pjmp, 1); exit(2); }
+/* audit 2026-12-24 K-02 (heal): the processes of the model, each with the one block that is its own, and who was
+ * blamed (ended) */
+static struct proc tproc[8];
+struct proc *current = &tproc[0];               /* (pid 0, uid 0: kmalloc_u's caller) */
+static u32 blamed[4], nblamed;
+struct proc *proc_by_pid(int pid)
+{
+    for (int i = 1; i < 8; i++)
+        if (tproc[i].state && tproc[i].pid == pid)
+            return &tproc[i];
+    return 0;
+}
+struct proc *proc_owning(u32 data)
+{
+    for (int i = 1; i < 8; i++)
+        if (tproc[i].state && tproc[i].base == data)
+            return &tproc[i];
+    return 0;
+}
+int proc_blame(struct proc *p, const char *what)
+{
+    if (!p || p->pid <= 1)
+        return 0;
+    printf("      (pid %d %s: ended)\n", p->pid, what);
+    if (nblamed < 4)
+        blamed[nblamed++] = (u32)p->pid;
+    return 1;
+}
 u32 klog_area_base(void) { return 0; }
+u32 seg_sum(u32 code, u32 size)                 /* kernel/seg.c's sum (the model's "kernel code" is empty: tools/mem-test.sh) */
+{
+    u32 s = 0;
+    for (const u32 *w = (const u32 *)code, *e = w + size / 4; w < e; w++)
+        s = ((s << 1) | (s >> 31)) + *w;
+    return s;
+}
 u8 mmu_on;                                      /* D41: off but in the D45 section 13 case */
 static int cd_there, flushes, disarms, freed_hooks, disarm_early;
 static u32 *mmu_span_word;                      /* a word inside the MMU span: still unfilled when the disarm comes? */
@@ -225,6 +264,142 @@ int main(void)
                     "protection on, the fast RAM full: no kernel block from chip RAM, a process's block yes; off: chip RAM");
         munmap((void *)R, 0x100000);
         munmap((void *)C, 0x40000);
+    }
+
+    /* 8b. audit 2026-12-24 K2-01: with protection on, a block handed to a process shows nothing of its last owner:
+     * MEM_ZERO clears its whole pages (SYS_memalloc), MEM_ZTAIL what follows the bytes asked for (a program's blocks,
+     * whose loader fills the rest); without protection neither touches it (every byte is readable there anyway) */
+    {
+        const u32 R = 0x30000000u;
+        pool(R, R + 0x100000);
+        memset((void *)(R + 64), 0x5E, 0x100000 - 128);     /* what an earlier owner left (the first block's header kept) */
+        *(u32 *)(R + 16) = FREEMARK;
+        mmu_on = 2;
+        u8 *z = mem_alloc(5000, MEM_USER | MEM_ZERO, 7), *t = mem_alloc(5000, MEM_USER | MEM_ZTAIL, 7);
+        mmu_on = 0;
+        u8 *n = mem_alloc(5000, MEM_USER | MEM_ZERO, 7);
+        int zc = 0, th = 0, tt = 0, nn = 0;
+        for (u32 i = 0; z && i < 8192; i++) zc += z[i] != 0;
+        for (u32 i = 0; t && i < 5000; i++) th += t[i] == 0x5E;
+        for (u32 i = 5000; t && i < 8192; i++) tt += t[i] != 0;
+        for (u32 i = 4; n && i < 5000; i++) nn += n[i] == 0x5E;
+        EXPECT_TRUE(z && !((u32)z & 4095) && zc == 0, "K2-01: protection on, MEM_ZERO: both pages of a 5,000-byte region are zero");
+        EXPECT_TRUE(t && th >= 4990 && tt == 0, "K2-01: MEM_ZTAIL: the bytes asked for untouched (the loader fills them), the page's rest zero");
+        EXPECT_TRUE(n && nn >= 4990, "K2-01: protection off: nothing is cleared (it would protect nothing)");
+        munmap((void *)R, 0x100000);
+    }
+
+    /* 8c. audit 2026-12-24 ZINE-01: the sum over Zenix's used fast RAM changes when another owner's block or its
+     * header is written, not for the skipped owner's blocks nor for free memory */
+    {
+        const u32 R = 0x30000000u;
+        pool(R, R + 0x100000);
+        u8 *mine = mem_alloc(4096, 0, 9), *other = mem_alloc(4096, 0, 5), *kern = mem_alloc(512, 0, 0);
+        memset(mine, 1, 4096); memset(other, 2, 4096); memset(kern, 3, 512);
+        u8 *fr = mem_alloc(4096, 0, 5);
+        mem_free(fr);
+        u32 s0 = mem_sum_used(9);
+        mine[100] ^= 0xFF; fr[200] ^= 0xFF;
+        u32 s1 = mem_sum_used(9);
+        other[100] ^= 1;
+        u32 s2 = mem_sum_used(9);
+        other[100] ^= 1; kern[7] ^= 0x80;
+        u32 s3 = mem_sum_used(9);
+        kern[7] ^= 0x80; ((struct mblk *)other - 1)->owner = 6;
+        u32 s4 = mem_sum_used(9);
+        ((struct mblk *)other - 1)->owner = 5; tk_bss[2] ^= 4;
+        EXPECT_TRUE(mem_sum_used(9) != s0, "ZINE-02: one bit in the kernel's variables: the sum differs");
+        tk_bss[2] ^= 4;
+        EXPECT_TRUE(s1 == s0, "ZINE-01: the sum does not see the session's own blocks or free memory");
+        EXPECT_TRUE(s2 != s0 && s3 != s0 && s4 != s0, "ZINE-01: one bit in another process's block, in a kernel block, in a header: the sum differs");
+        munmap((void *)R, 0x100000);
+    }
+
+    /* 9. audit 2026-12-24 K-02: a block header a program overwrote is rebuilt where that is certain and the program
+     * named and ended; anything else stops the system as before, with the names known */
+    {
+        const u32 R = 0x30000000u;
+        #define FRESH() do { munmap((void *)R, 0x100000); pool(R, R + 0x100000); memset(tproc, 0, sizeof tproc); nblamed = 0; \
+                             for (int i_ = 1; i_ < 8; i_++) { tproc[i_].pid = i_; tproc[i_].state = P_READY; } } while (0)
+        #define OWN(pid, blk) (tproc[pid].base = (u32)(blk), tproc[pid].span = 256)
+        u32 cf, f0, f1;
+        pool(R, R + 0x100000);
+        munmap((void *)R, 0x100000);
+
+        FRESH();                                /* a wrote 8 bytes past its end, into b's header (another process's) */
+        u8 *a = mem_alloc(256, MEM_USER, 5), *b = mem_alloc(256, MEM_USER, 6), *c = mem_alloc(256, MEM_USER, 7);
+        OWN(5, a); OWN(6, b); OWN(7, c);
+        mem_stats(&cf, &f0);
+        memset(a + 256, 0xEE, 8);
+        void *x = mem_alloc(64, 0, 0);
+        struct mblk *hb = (struct mblk *)b - 1;
+        EXPECT_TRUE(x && nblamed == 1 && blamed[0] == 5 && hb->size == (272 | 1) && hb->prev == 272 && hb->owner == 6 && !mem_sane(),
+                    "K-02: 8 bytes past a block's end: the next header rebuilt, the writer (pid 5) ended, no panic");
+        mem_free(x); mem_free(a); mem_free(b); mem_free(c);
+        mem_stats(&cf, &f1);
+        EXPECT_TRUE(f1 == 0x100000 && !mem_sane(), "... and everything freed merges back");
+
+        FRESH();                                /* ... into a free block's header */
+        a = mem_alloc(256, MEM_USER, 5);
+        OWN(5, a);
+        mem_stats(&cf, &f0);
+        memset(a + 256, 0x11, 8);
+        x = mem_alloc(64, 0, 0);
+        mem_stats(&cf, &f1);
+        EXPECT_TRUE(x && nblamed == 1 && blamed[0] == 5 && f1 == f0 - 80 && !mem_sane(),
+                    "K-02: past a block's end into a free block's header: rebuilt as free (its mark), the writer ended");
+
+        FRESH();                                /* ... into the header of a block the kernel uses */
+        a = mem_alloc(256, MEM_USER, 5);
+        u8 *k = mem_alloc(256, 0, 0);
+        OWN(5, a);
+        memcpy(k, "KERN", 4);
+        memset(a + 256, 0x22, 8);
+        x = mem_alloc(64, 0, 0);
+        hb = (struct mblk *)k - 1;
+        EXPECT_TRUE(x && nblamed == 1 && blamed[0] == 5 && hb->size == (272 | 1) && hb->owner == 0 && !mem_sane(),
+                    "K-02: ... into a kernel block's header: rebuilt as in use (no free mark), the writer ended");
+        mem_free(k);
+
+        FRESH();                                /* b wrote 8 bytes below its own start (the header's last words) */
+        a = mem_alloc(256, MEM_USER, 5); b = mem_alloc(256, MEM_USER, 6);
+        OWN(5, a); OWN(6, b);
+        memset(b - 8, 0x33, 8);
+        mem_free(b);                            /* (found at its own free: a process's end) */
+        EXPECT_TRUE(nblamed == 1 && blamed[0] == 6 && !mem_sane(),
+                    "K-02: 8 bytes below a block's start: its header rebuilt, its owner (pid 6) ended");
+
+        FRESH();                                /* all 16 bytes of b's header: either neighbour may have done it */
+        a = mem_alloc(256, MEM_USER, 5); b = mem_alloc(256, MEM_USER, 6);
+        OWN(5, a); OWN(6, b);
+        memset(b - 16, 0x44, 16);
+        x = mem_alloc(64, 0, 0);
+        EXPECT_TRUE(x && nblamed == 2 && blamed[0] + blamed[1] == 11 && !mem_sane(),
+                    "K-02: a whole header overwritten between two programs: rebuilt, both ended");
+
+        pwant = 1;
+        FRESH();                                /* the kernel's own block ran over: no program to name, the stop stays */
+        k = mem_alloc(256, 0, 0); b = mem_alloc(256, MEM_USER, 6);
+        OWN(6, b);
+        memset(k + 256, 0x55, 8);
+        int stopped = setjmp(pjmp) ? 1 : (mem_alloc(64, 0, 0), 0);
+        EXPECT_TRUE(stopped && !nblamed, "K-02: past the end of a kernel block: still a panic, nobody ended");
+
+        FRESH();                                /* a kernel block's whole header gone: who has it cannot be known */
+        a = mem_alloc(256, MEM_USER, 5); k = mem_alloc(256, 0, 0);
+        OWN(5, a);
+        memset(a + 256, 0x66, 16);
+        stopped = setjmp(pjmp) ? 1 : (mem_alloc(64, 0, 0), 0);
+        EXPECT_TRUE(stopped && !nblamed, "K-02: a kernel block's whole header overwritten: a panic (the program before it is named)");
+
+        FRESH();                                /* init did it: the system cannot go on without it */
+        a = mem_alloc(256, MEM_USER, 1); b = mem_alloc(256, MEM_USER, 6);
+        OWN(1, a); OWN(6, b);
+        memset(a + 256, 0x77, 8);
+        stopped = setjmp(pjmp) ? 1 : (mem_alloc(64, 0, 0), 0);
+        EXPECT_TRUE(stopped && !nblamed, "K-02: pid 1 wrote past its end: a panic");
+        pwant = 0;
+        munmap((void *)R, 0x100000);
     }
 
     printf(bad ? "FAILED\n" : "all ok\n");

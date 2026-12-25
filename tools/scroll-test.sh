@@ -23,7 +23,7 @@ check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi;
 ct() { python3 tools/colour-test.py "$@"; }
 B=$OUT/build
 trap 'rm -rf "$B"' EXIT
-make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL the build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 cp "$B/zenix.hdf" "$OUT/clean.hdf"
 

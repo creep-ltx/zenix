@@ -11,7 +11,7 @@ DESCRIPTION
     A window of remembered network places, for Zenith (zenith(1); the
     package zenith): NFS exports (a NAS's shared folders) in a table with
     their state. Add (Ctrl+N) asks for the export as HOST:/EXPORT (for
-    example nas:/volume1/music); the place is named after the export's last
+    example server:/export/music); the place is named after the export's last
     part. Connect (Return, or a double click) makes the folder
     ~/Network/NAME and mounts the export there (mount -t nfs, mount(8)):
     root does it itself, another user through sudo(8), whose password is

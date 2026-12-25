@@ -177,7 +177,7 @@ static long dl_run(void *arg)
     memcpy(reqs[1], io, IOSTD_SIZE);    /* (the strap's may be an IOStdReq) a second request to the same drive: one track read while one is unpacked */
 
     track = t.track;
-    du_start(u, buf, total, t.stream_len);
+    du_start(u, buf, total, t.stream_len, t.crc);
     u32 off = t.stream_off, end = t.stream_off + ((t.stream_len + DT_SECTOR - 1) & ~(DT_SECTOR - 1));
     u32 len[2];
     int cur = 0, r = 0;

@@ -13,13 +13,35 @@ make -s BUILD=$BD $BD/kernel.bin $BD/root-ram.img $BD/demoboot.bin $BD/demoload.
 cc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Wno-sign-compare \
    -Iboot -Iuser/miniz -o $T/t tools/demoload-host-test.c boot/demounpack.c user/miniz/miniz_tinfl.c || { echo "FAIL compile"; exit 1; }
 pass=1
-truncate -s 64K $T/small.img; mke2fs -q -t ext2 -E revision=0 -b 1024 -N 32 -F $T/small.img 64 >/dev/null 2>&1 || { echo "FAIL mke2fs"; exit 1; }
+# a fixed volume id, hash seed and time: the image, and so the packed stream the fuzzer damages, are the same every run
+# (audit SYS-28: with mke2fs's random id the test failed in about one run of six, the others never met the damage)
+truncate -s 64K $T/small.img; E2FSPROGS_FAKE_TIME=1766534400 mke2fs -q -t ext2 -E revision=0,hash_seed=5a454e49-5800-4000-8000-000000000001 -U 5a454e49-5800-4000-8000-000000000002 -b 1024 -N 32 -F $T/small.img 64 >/dev/null 2>&1 || { echo "FAIL mke2fs"; exit 1; }
 run() {   # name adf kernel image rounds
     echo "== $1"
     $T/t "$2" "$3" "$4" "$5" || pass=0
 }
 python3 tools/mkdemo.py $BD/demoboot.bin $BD/demoload.zx $BD/kernel.bin $T/small.img $T/small.adf dd >/dev/null || pass=0
+# the damage the Adler-32 cannot see (SYS-28): three bytes in a row changed by +1, -2, +1 keep both of its sums; packed
+# again and put on the disk under the old table (its CRC-32 is the right data's), the loader must refuse it by the CRC
+python3 - $T/small.adf $T/collide.adf <<'PY' || { echo "FAIL the colliding disk could not be made"; pass=0; }
+import struct, sys, zlib
+d = bytearray(open(sys.argv[1], "rb").read())
+toff = 1024 + struct.unpack(">I", d[8:12])[0]
+soff, slen = struct.unpack(">2I", d[toff + 8:toff + 16])
+plain = bytearray(zlib.decompress(bytes(d[soff:soff + slen])))
+i = next(i for i in range(4096, len(plain)) if plain[i] < 255 and plain[i + 1] >= 2 and plain[i + 2] < 255)
+other = bytearray(plain); other[i] += 1; other[i + 1] -= 2; other[i + 2] += 1
+assert other != plain and zlib.adler32(bytes(other)) == zlib.adler32(bytes(plain)) and zlib.crc32(bytes(other)) != zlib.crc32(bytes(plain))
+s = zlib.compress(bytes(other), 9)
+assert soff + len(s) <= len(d)
+d[soff:] = bytes(len(d) - soff); d[soff:soff + len(s)] = s
+struct.pack_into(">I", d, toff + 12, len(s)); struct.pack_into(">I", d, toff + 508, 0)
+struct.pack_into(">I", d, toff + 508, (-sum(struct.unpack(">127I", d[toff:toff + 508]))) & 0xFFFFFFFF)
+open(sys.argv[2], "wb").write(d)
+PY
+export DEMO_COLLIDE=$T/collide.adf
 run "a small disk, the fuzzer's 3000 rounds" $T/small.adf $BD/kernel.bin $T/small.img 3000
+unset DEMO_COLLIDE
 for kind in dd hd; do
     python3 tools/mkdemo.py $BD/demoboot.bin $BD/demoload.zx $BD/kernel.bin $BD/root-ram.img $T/ram-$kind.adf $kind >/dev/null || pass=0
     run "the RAM floppy's kernel and image on a ${kind^^} disk" $T/ram-$kind.adf $BD/kernel.bin $BD/root-ram.img 200

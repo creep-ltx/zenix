@@ -99,7 +99,8 @@ def main() -> None:
                  f"({used} of {disk_len}: the packed stream is {len(stream)} bytes); nothing written")
 
     t = bytearray(SECTOR)
-    struct.pack_into(">9I", t, 0, DT_MAGIC, 1, stream_off, len(stream), len(kpad), kmem, len(image), disk_len, track)
+    struct.pack_into(">10I", t, 0, DT_MAGIC, 2, stream_off, len(stream), len(kpad), kmem, len(image), disk_len, track,
+                     zlib.crc32(plain) & 0xFFFFFFFF)    # version 2: the CRC-32 of everything unpacked (audit SYS-28)
     s = sum(struct.unpack(">127I", t[:508])) & 0xFFFFFFFF
     struct.pack_into(">I", t, 508, (-s) & 0xFFFFFFFF)
 

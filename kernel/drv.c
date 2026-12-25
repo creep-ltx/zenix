@@ -457,6 +457,9 @@ KMMU static long audio(struct claim *c, u32 a)
     for (u32 k = 0; k < q.n; k++) {
         u32 r = q.w[k].reg, v = q.w[k].val, ch = (r - 0xA0) >> 4;
         unit[k] = 1;
+        if (r & 1)
+            return -EINVAL;             /* audit 2026-12-24 DRV-01: an odd offset passed as a "length" (0xA1, 0xA3) and
+                                         * the word then written across AUDxLCH/LCL: a pointer nobody checked */
         if (r >= 0xA0 && r < 0xE0 && (r & 15) <= 4) {
             u32 o = r & 15;
             if (o == 2)
@@ -710,7 +713,7 @@ long drv_sys(u32 opw, u32 a, u32 b)
         if (!b || b > DMA_MAX)
             return -EINVAL;
         u32 n = (b + 63) & ~63u;
-        void *blk = mem_alloc(n + 64, (h && (h->flags & HW_DT) ? MEM_FASTONLY : 0) | MEM_USER, DRV_OWNER(c - claims));
+        void *blk = mem_alloc(n + 64, (h && (h->flags & HW_DT) ? MEM_FASTONLY : 0) | MEM_USER | MEM_ZERO, DRV_OWNER(c - claims));
                                         /* D46: the Pi's DMA reaches Emu68's RAM only, never chip RAM; D60: whole pages
                                          * with protection on, valid in the driver's tree */
         if (!blk)

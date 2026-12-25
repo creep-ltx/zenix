@@ -3,7 +3,7 @@
 #include "calcnum.h"
 
 const char *const calc_why[] = { "", "Not a complete expression", "Cannot divide by zero", "Too large",
-                                  "Not defined for that number", "" };
+                                  "Not defined for that number", "", "Too many brackets" };
 
 static int slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
@@ -155,18 +155,37 @@ static V power(void)
     }
     return v;
 }
+/* Every way the parser calls itself goes through unary (a bracket: primary -> expr -> ... -> unary; a sign: unary ->
+ * unary; a power's right side), so the depth is counted here: CALC_DEPTH levels and no more, whatever is typed or
+ * pasted ("Too many brackets"); the signs in front of a value are a loop (CALC_SIGNS of them), not a level each. A level costs up to 1 KB of the program's 16 KB stack on the 68k (audit 2026-12-24,
+ * desktop-04: forty "(" wrote past the stack's end; tools/stack-check.py holds the sum now). */
+static int depth;
 static V unary(void)
 {
-    sp();
-    if (sym("-") || sym("\xe2\x88\x92")) {
-        V v = unary();
-        if (M->prog) v.i = int_cut(0 - v.i, M);
-        else if (v.d.m) v.d.neg ^= 1;
+    V v = { { 0, 0, 0, 0 }, 0 };
+    unsigned char ops[CALC_SIGNS];      /* the signs in front, applied from the last to the first: 1 minus, 2 not */
+    int nops = 0;
+    for (;;) {                          /* (a loop: a sign is no level of the stack) */
+        sp();
+        int op = (sym("-") || sym("\xe2\x88\x92")) ? 1 : sym("+") ? 0 : (M->prog && (sym("~") || word("not"))) ? 2 : -1;
+        if (op < 0) break;
+        if (!op) continue;
+        if (nops == CALC_SIGNS) { if (!err) err = CE_DEPTH; return v; }
+        ops[nops++] = (unsigned char)op;
+    }
+    if (depth >= CALC_DEPTH) {
+        if (!err) err = CE_DEPTH;
         return v;
     }
-    if (sym("+")) return unary();
-    if (M->prog && (sym("~") || word("not"))) { V v = unary(); v.i = int_cut(~v.i, M); return v; }
-    return power();
+    depth++;
+    v = power();
+    depth--;
+    while (nops--) {
+        if (ops[nops] == 2) v.i = int_cut(~v.i, M);
+        else if (M->prog) v.i = int_cut(0 - v.i, M);
+        else if (v.d.m) v.d.neg ^= 1;
+    }
+    return v;
 }
 static V term(void)
 {
@@ -254,6 +273,7 @@ int calc_eval(const char *s, const struct calc_mode *m, struct calc_val *out)
     p = s;
     M = m;
     err = 0;
+    depth = 0;
     sp();
     if (!*p) return CE_EMPTY;
     V v = expr();

@@ -34,7 +34,6 @@ for n in $CONFS; do
         continue
     fi
     ok=1
-    for want in 'M0 ok' ; do :; done
     grep -q 'display: 640x' $OUT/$n.log || ok=0           # 640x256 on PAL, 640x200 on NTSC
     # the depth by the machine (DESIGN D14 section 11): AGA with fast RAM 4 planes at FMODE 3, OCS/ECS with fast RAM 3,
     # 2 MB of chip RAM and no fast RAM 3 (on AGA at FMODE 3), chip RAM only below 2 MB 1

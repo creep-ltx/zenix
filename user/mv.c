@@ -5,21 +5,47 @@
  * any other refusal (permission, a busy target) is reported and nothing is copied. */
 static int o_v, same;                  /* same: the copy was refused as "the same file" (said once, D49 8) */
 /* a file's copy buffer lives here, not in copy_tree(), which recurses once per directory level */
+/* the copy keeps the owner when root may set it, and the set-id bits only then (audit 2026-12-24, the userland-15
+ * review: root's mv of a user's tree to another disk made every file root's, a set-user-id one too) */
+static void keep(const char *dst, const struct ustat *st)
+{
+    int own = (u32)sys_geteuid() == st->uid && (u32)sys_getgid() == st->gid ? 0 : sys_chown(dst, st->uid, st->gid);
+    sys_chmod(dst, st->mode & (own < 0 ? 0777 : 07777)); sys_utimes(dst, st->mtime);
+}
 static int __attribute__((noinline)) copy_file(const char *src, const char *dst, const struct ustat *st)
 {
+    char small[1024];
     int in = sys_open(src, O_RDONLY);
     if (in >= 0 && same_file(in, dst)) { dprintf(2, "mv: '%s' and '%s' are the same file\n", src, dst); sys_close(in); same = 1; return -1; }   /* D49 8 */
     int out = in < 0 ? -1 : sys_open(dst, O_WRONLY | O_CREAT | O_TRUNC), bad = in < 0 || out < 0;
-    char b[1024]; int n; while (!bad && (n = sys_read(in, b, sizeof b)) > 0) if (sys_write(out, b, (u32)n) != n) bad = 1;
+    char *b = small; u32 bn = sizeof small;
+    int n = 0;
+    while (!bad && (n = sys_read(in, b, bn)) > 0) {
+        if (sys_write(out, b, (u32)n) != n) bad = 1;
+        if ((u32)n == bn) b = zbigbuf(b, &bn);
+    }
+    if (n < 0) bad = 1;             /* a read error: the copy is not whole, and the file moved must stay */
     if (in >= 0) sys_close(in);
     if (out >= 0) sys_close(out);
     if (bad) { dprintf(2, "mv: %s: %s\n", src, zwhy("cannot copy")); return -1; }
-    sys_chmod(dst, st->mode & 07777); sys_utimes(dst, st->mtime); return 0;
+    keep(dst, st); return 0;
+}
+/* a link is moved as a link, never followed: the old copy used stat, so a link became a copy of what it pointed at
+ * (root moving a user's tree copied /etc/passwd's bytes for a planted link), and a link to a folder above never ended */
+static int __attribute__((noinline)) copy_link(const char *src, const char *dst)
+{
+    char t[ZPATH_MAX]; int n = sys_readlink(src, t, sizeof t - 1);
+    if (n < 0) return -1;
+    t[n] = 0;
+    return sys_symlink(t, dst) < 0 ? -1 : 0;
 }
 static int copy_tree(const char *src, const char *dst)
 {
-    struct ustat st; if (sys_stat(src, &st) < 0) return -1;
-    if ((st.mode & S_IFMT) != S_IFDIR) return copy_file(src, dst, &st);
+    struct ustat st; if (sys_lstat(src, &st) < 0) return -1;
+    u32 t = st.mode & S_IFMT;
+    if (t == S_IFLNK) return copy_link(src, dst);
+    if (t == S_IFREG) return copy_file(src, dst, &st);
+    if (t != S_IFDIR) { dprintf(2, "mv: %s: not a file, a directory or a link: it cannot go to another disk\n", src); return -1; }
     if (sys_mkdir(dst) < 0) return -1;
     char **names; int n = dir_list(src, &names);              /* heap, not stack: one level per directory */
     if (n < 0) { dprintf(2, "mv: %s: %s\n", src, zwhy("cannot read")); return -1; }
@@ -31,6 +57,7 @@ static int copy_tree(const char *src, const char *dst)
         free(s2); free(d2);
     }
     dir_free(names, n);
+    if (!r) keep(dst, &st);
     return r;
 }
 static int remove_tree(const char *p)

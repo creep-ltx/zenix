@@ -67,6 +67,12 @@ NOTES
     be selected or copied yet. Glyphs larger than 46 pixels are drawn at a
     smaller size and enlarged.
 
+    On the classic desktop (the chipset's screen, no graphics card) the
+    page is drawn in the screen's pens and the sidebar shows the pages'
+    numbers without their pictures. Arrays and dictionaries go 24 deep
+    inside each other, forms 9, the page tree 32; deeper ones are not
+    read (the program's stack is 24 KB).
+
     Zenix is GPL-2.0-only: MuPDF (AGPL-3.0-or-later) cannot be used, and
     Poppler (GPL parts of version 2 or 3, others 3 or later; C++ of
     several MB) is too big; docs/d71-zenith-tools.md 12.5.

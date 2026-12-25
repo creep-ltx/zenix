@@ -138,8 +138,6 @@ int zf_manifest_parse(struct zf_pkg *p, char *text, unsigned len, const char *wh
             if (bad || !zf_path_ok(x.path) || (x.mode & ~07777u)) { zf_say("%s: a bad entry (%s)", where, w[0]); return -EINVAL; }
             if (zf_reserved(x.path)) { zf_say("%s: %s: a name zup keeps for itself (.zup-new, .new, .save)", where, x.path); return -EINVAL; }
             if (p->nent == ZF_MAXENT) { zf_say("%s: more than %d entries", where, ZF_MAXENT); return -EINVAL; }
-            for (int i = 0; i < p->nent; i++)
-                if (!strcmp(p->ent[i].path, x.path)) { zf_say("%s: %s is listed twice", where, x.path); return -EINVAL; }
             if (p->nent == cap) {
                 cap = cap ? cap * 2 : 16;
                 struct zf_ent *ne = realloc(p->ent, (unsigned)cap * sizeof *ne);
@@ -152,14 +150,49 @@ int zf_manifest_parse(struct zf_pkg *p, char *text, unsigned len, const char *wh
         if (bad) { zf_say("%s: a bad line (%s)", where, w[0]); return -EINVAL; }
     }
     if (!p->name || !p->vstr || !p->vnum) { zf_say("%s: no name or version", where); return -EINVAL; }
+    {   /* no path twice: the entries' numbers sorted by path once (a heap sort: the same time whatever their order)
+         * and neighbours compared; the order is kept for zf_find_ent. Each entry used to be compared with every one
+         * before it: 1,274,406 strcmp calls for the package zenith's 1,597 entries, and `zpkg -Q` took 91 s on a
+         * stock A1200 (audit 2026-12-24 userland-11) */
+        int n = p->nent;
+        unsigned short *s = n ? malloc((unsigned)n * sizeof *s) : 0;
+        if (n && !s) { zf_say("out of memory"); return -ENOMEM; }
+        #define ZF_P(i) (p->ent[s[i]].path)
+        for (int i = 0; i < n; i++) s[i] = (unsigned short)i;
+        for (int k = n / 2 - 1, end = n; end > 1; ) {
+            int root;
+            if (k >= 0) root = k--;                                     /* building the heap */
+            else { unsigned short t = s[--end]; s[end] = s[0]; s[0] = t; root = 0; }
+            for (int c; (c = 2 * root + 1) < end; root = c) {
+                if (c + 1 < end && strcmp(ZF_P(c), ZF_P(c + 1)) < 0) c++;
+                if (strcmp(ZF_P(root), ZF_P(c)) >= 0) break;
+                unsigned short t = s[root]; s[root] = s[c]; s[c] = t;
+            }
+        }
+        for (int i = 1; i < n; i++)
+            if (!strcmp(ZF_P(i - 1), ZF_P(i))) { zf_say("%s: %s is listed twice", where, ZF_P(i)); free(s); return -EINVAL; }
+        #undef ZF_P
+        p->order = s;
+    }
     for (int i = 0; i < p->ntakes; i++)
         if (!strcmp(p->takes[i], p->name)) { zf_say("%s: takes itself", where); return -EINVAL; }
     return 0;
 }
+/* by the sorted order (about 11 compares in 1,597 entries, where the walk took 800: zup and zpkg ask this for every
+ * entry of a package against every installed one) */
 struct zf_ent *zf_find_ent(struct zf_pkg *p, const char *path)
 {
-    for (int i = 0; p && i < p->nent; i++)
-        if (!strcmp(p->ent[i].path, path)) return &p->ent[i];
+    if (!p) return 0;
+    if (!p->order) {
+        for (int i = 0; i < p->nent; i++)
+            if (!strcmp(p->ent[i].path, path)) return &p->ent[i];
+        return 0;
+    }
+    for (int lo = 0, hi = p->nent; lo < hi; ) {
+        int mid = (lo + hi) / 2, c = strcmp(path, p->ent[p->order[mid]].path);
+        if (!c) return &p->ent[p->order[mid]];
+        if (c < 0) hi = mid; else lo = mid + 1;
+    }
     return 0;
 }
 
@@ -256,8 +289,9 @@ int zf_bundle_parse(struct zf_bundle *b, const unsigned char *p, unsigned len)
 void zf_pkg_free(struct zf_pkg *p)
 {
     free(p->ent);
+    free(p->order);
     free(p->text);
-    p->ent = 0; p->text = 0; p->nent = 0;
+    p->ent = 0; p->order = 0; p->text = 0; p->nent = 0;
 }
 void zf_bundle_free(struct zf_bundle *b)
 {

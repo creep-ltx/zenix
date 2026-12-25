@@ -287,6 +287,16 @@ def part_sheet():
         check(not bad, "sheet: %d formulas have LibreOffice's values, %d Excel's where the two differ" % (len(FORMULAS) - len(KNOWN), len(KNOWN)))
 
 
+def colname(c):
+    """0 -> A, 25 -> Z, 26 -> AA"""
+    n = ""
+    c += 1
+    while c:
+        c, r = divmod(c - 1, 26)
+        n = chr(65 + r) + n
+    return n
+
+
 def session(lines):
     return run("sheet", "\n".join(lines) + "\n")
 
@@ -773,6 +783,19 @@ def part_other():
         got = session(["set A1 1", "addsheet a:b", "addsheet a?b", "set A2 ='a:b'!A1+'a?b'!A1", "write " + f, "edit A2", "read " + f, "edit A2"])
         check(got == ["write 0 |some sheets' names (changed)|0 0", "='a:b'!A1+'a?b'!A1", "read 0 ||0 0", "=a_b!A1+'a_b~2'!A1"],
               "%s: names of sheets others do not take: changed in the file, with the formulas, and said %s" % (k, got))
+    # audit 2026-12-24, desktop-10: writing costs what the sheet holds, not its extent (the row walker's steps counted)
+    for k in ("xlsx", "ods"):
+        f = "%s/far.%s" % (T, k)
+        got = session(["set A1 1", "set XFD1048576 2", "wksteps", "write " + f, "wksteps", "read " + f, "edit XFD1048576", "edit A1"])
+        steps = int(got[2]) if len(got) > 2 and got[2].isdigit() else -1
+        check(got[1] == "write 0 ||0 0" and 0 <= steps < 200000 and got[3:] == ["read 0 ||0 0", "2", "1"],
+              "%s: a cell at A1 and one at XFD1048576 written in %d steps of the row walker (it was 537 million), and read back %s" % (k, steps, got[:1] + got[3:]))
+        # an L: the first row across 300 columns and the first column down 3,000 rows, and a far block
+        ell = ["set %s1 %d" % (colname(c), c) for c in range(300)] + ["set A%d %d" % (r, r) for r in range(2, 3000, 7)] + ["set AAA99999 7"]
+        got = session(ell + ["wksteps", "write " + f, "wksteps", "read " + f, "edit KN1", "edit A2998", "edit AAA99999"])
+        steps = int(got[-5]) if got[-5].isdigit() else -1
+        check(got[-6] == "write 0 ||0 0" and 0 <= steps < 400000 and got[-4:] == ["read 0 ||0 0", "299", "2998", "7"],
+              "%s: a row of 300, a column of 430 and a far cell: %d steps, every one read back %s" % (k, steps, got[-6:]))
     if shutil.which("soffice"):
         session(RICH + ["write %s/x.xlsx" % T, "write %s/x.ods" % T])
         env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")

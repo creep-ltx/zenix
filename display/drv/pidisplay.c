@@ -126,7 +126,7 @@ static int desktop_runs(void)
     return 0;
 }
 /* D65: the kernel's card driver holds the HVS: test and console go through it (CON_CARD) */
-static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys3(89, CON_CARD, (u32)u, req); }
+static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys_concard(-1, u, req); }
 static int drv_loaded(void)
 {
     struct ucard u;

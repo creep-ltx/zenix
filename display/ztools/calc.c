@@ -532,7 +532,7 @@ int main(int argc, char **argv)
     else evaluate_live();
     zt_step(0);
     say("shown in %u ms (%dx%d, %s)", (sys_hrtime() - t0) / 709u, win->w, win->h, M.prog ? "programmer" : "standard");
-    while (!quit && zt_step(50) > 0)
+    while (!quit && zt_step(-1) > 0)    /* (nothing of its own happens by the clock: asleep until an event) */
         if (strcmp(exbuf, seen)) evaluate_live();     /* (typed into the field: the value as it is typed) */
     zx_size_save(ME, win->w, win->h);
     zt_end();
