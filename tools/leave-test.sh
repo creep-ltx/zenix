@@ -51,7 +51,7 @@ LOGOUT='key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\n'
     printf "$LOGOUT"'sleep 3000\nquit\n'
 } > "$D/sc.txt"
 # the list's buttons (800 x 600, Daylight): OUT/leave-ask.png shows them
-sed -i -e "s/@STAY@/${LV_STAY:-610 152}/" -e "s/@ANYWAY@/${LV_ANYWAY:-720 152}/" "$D/sb.txt"
+sed -i -e "s/@STAY@/${LV_STAY:-630 168}/" -e "s/@ANYWAY@/${LV_ANYWAY:-710 168}/" "$D/sb.txt"
 {
     echo "mkdir /root/lv"
     for f in "$D"/*; do echo "write $f /root/lv/$(basename "$f")"; done
