@@ -3,6 +3,7 @@
 #include "../tools/host/zhost.h"           /* the host tests (tools/host/fsd-host.c built with -DEXFATD) */
 #else
 #include "libz.h"
+#include "ztz.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 #endif
@@ -384,18 +385,21 @@ static u32 ex_time(u32 ts, u32 ms10, u32 utc)
     u32 v = days * 86400 + h * 3600 + mi * 60 + s2 * 2 + ms10 / 100;
     if (utc & 0x80) {                  /* valid: the local time was UTC + offset x 15 minutes (a 7-bit signed number) */
         int off = (int)(utc & 0x7F) - (utc & 0x40 ? 128 : 0);
-        v -= (u32)(off * 900);
+        return v - (u32)(off * 900);
     }
-    return v;
+    return zutc(v);                     /* none: local time, the machine's zone (/etc/clock; DESIGN D128) */
 }
-/* Unix time T as a timestamp at TS, its 10 ms count at MS (0: none) and its UTC offset at UTC: UTC itself, marked valid */
+/* Unix time T as a timestamp at TS, its 10 ms count at MS (0: none) and its UTC offset at UTC: local time, as every
+ * other system writes it and shows it, with the offset that makes it exact (D128) */
 static void put_time(u8 *ts, u8 *ms, u8 *utc, u32 t)
 {
-    u32 d, tm;
-    unix_to_fat(t, &d, &tm);
+    u32 d, tm, l = zlocal(t);
+    int off = (int)(l - t);
+    if (off % 900 || off < -57600 || off > 56700) l = t, off = 0;      /* (not in the field's 15 minutes: UTC) */
+    unix_to_fat(l, &d, &tm);
     p32(ts, d << 16 | tm);
     if (ms) *ms = (u8)((t & 1) * 100);  /* the odd second (DoubleSeconds counts two) */
-    *utc = 0x80;
+    *utc = (u8)(0x80 | ((off / 900) & 0x7F));
 }
 
 /* ---- entry sets ---- */
@@ -1954,6 +1958,7 @@ static int options(const char *o)
 #ifndef ZHOST
 int main(int argc, char **argv)
 {
+    ztz_who(ZTZ_CLOCK);                 /* the dates on the volume: the zone of the machine's clock (D128) */
     if (argc < 2) { dprintf(1, "usage: exfatd DEVICE [-id START,SIZE] [-o OPTIONS]\n"); return 2; }
     const char *dev = argv[1], *id = 0;
     for (int i = 2; i + 1 < argc; i += 2) {

@@ -65,6 +65,7 @@ static int ipc_checks(void)
     sys_unlink("/tmp/.badptr-x"); sys_unlink("/tmp/.badptr-l"); sys_unlink("/tmp/.badptr-t");
     check("ipc: the clock cannot be set", sys_settime(1) == -13);
     check("ipc: the serial copy cannot be switched", sys_ttymirror(1) == -13);
+    check("ipc: the serial port's input cannot be switched", sys_serialin(1) == -13 && sys_serialin(0) == -13);
     dprintf(1, "badptr: ipc %s\n", bad ? "FAILED" : "all ok");
     return bad;
 }

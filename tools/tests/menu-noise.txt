@@ -1,0 +1,13 @@
+wait Type a line and Return: boot N 90
+burst \x00\xff\x00\xff\x80\x9b\x1b
+burst 1\r2\r3\r\r\r\n\r
+send \x00
+burst 0123456789\r\x00\x00\xff\r1 \r 2\r
+burst bootstop1\rboot\rboot 12\rboot 5\rboot 0\rstop it\rmenu1\r
+send \r
+send 3
+send \r
+burst \xff\xfe\xfd\xfc\x0b\x0c\x7f\x08\x08\r1111111111111111111111111111111111111111\r
+wait Starting 4  Shell 60
+sleep 2
+stop

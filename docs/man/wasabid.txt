@@ -193,6 +193,14 @@ THE NETWORK
     either direction is dropped (before HELLO is done: 10 s after the
     last byte received), and so is one not past HELLO 30 s after it
     connected, however slowly its bytes come.
+    What that does not stop (the protocol's design; switch wasabid on
+    only on a network you trust): any address on the same private
+    network may connect again and again without the key and hold all 4
+    connections, 10 s each, for as long as it likes, and the owner is
+    locked out meanwhile; and with encryption on, every TLS hello
+    costs the Amiga two X25519 multiplications and one Ed25519
+    signature before the client has shown anything (about 13 s of a
+    68020 at 14 MHz, FS-UAE's figure).
 
 FILES
     /sbin/wasabid             the daemon (the package wasabid)

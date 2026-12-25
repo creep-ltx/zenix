@@ -13,7 +13,7 @@ from mkpfs3 import Volume
 
 CF = "-m32 -D_FILE_OFFSET_BITS=64 -DZHOST -DZFSD -DPFS3D -Wall -Wextra -Wno-builtin-declaration-mismatch -Wno-unused-function -O1 -g -Iuser".split()
 SAN = "-fsanitize=address,undefined -fno-sanitize-recover=undefined".split()
-SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c"]
+SRC = ["tools/host/fsd-host.c", "tools/host/hostdisk.c", "user/ztz.c"]
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
 ONLY = os.environ.get("PFS3_ONLY", "kinds names refuse fuzz").split()
 T = tempfile.mkdtemp(prefix="zenix-pfs3host.")
@@ -32,7 +32,7 @@ def check(name, ok, extra=""):
 
 
 def run(img, script, timeout=120, exe=None, env=None):
-    e = dict(os.environ, HOSTDISK=img, ASAN_OPTIONS="detect_leaks=0")
+    e = dict(os.environ, TZ="UTC0", HOSTDISK=img, ASAN_OPTIONS="detect_leaks=0")
     e.update(env or {})
     r = subprocess.run([exe or EXE], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=e, timeout=timeout)
     return r.returncode, r.stdout.decode(errors="replace")
@@ -140,6 +140,7 @@ def test_kinds():
 def named_volume():
     v = Volume(16384, "Svensk")
     v.add_file("räksmörgås.txt", b"svenska\n", comment=b"en kommentar", date=(15779, 754, 2800))
+    v.add_file("sommar.txt", b"juli\n", date=(17726, 840, 1100))          # 2026-07-14 14:00:22, AmigaOS's local time
     v.add_file("ÅÄÖ/ö é.txt", b"i-mappen\n")
     v.add_file("n" * 31, b"31\n")
     long = "L" * 100
@@ -181,6 +182,10 @@ def test_names():
     check("found in any case", " -> 0 " in ls[2], o)
     check("its date: 2021-03-15 12:34:56", f"mtime {calendar.timegm((2021, 3, 15, 12, 34, 56))}" in ls[2], ls[2])
     check("read", "read -> 8 svenska" in o, o)
+    rc, o2 = run(p, "mount\nstat /räksmörgås.txt\nstat /sommar.txt\n", env={"TZ": "CET-1CEST,M3.5.0,M10.5.0/3"})
+    ls2 = lines(o2)
+    check("dates are AmigaOS's local time: with Stockholm's zone a winter date is UTC + 1 h, a summer one + 2 h (D128)",
+          f"mtime {calendar.timegm((2021, 3, 15, 11, 34, 56))}" in ls2[1] and f"mtime {calendar.timegm((2026, 7, 14, 12, 0, 22))}" in ls2[2], o2)
     check("in a Swedish directory", " -> 0 " in ls[6], o)
     check("31 characters", " -> 0 " in ls[7], o)
     m = re.search(r"\b(L+~[0-9a-f]+)\b", ls[1])

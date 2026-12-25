@@ -33,7 +33,8 @@ DESCRIPTION
     bt            the calls: the frame chain through a6; with no chain,
                   words on the stack just after a call ("scan": a guess)
     info          where the program is: base, code, and how many other
-                  processes run its code
+                  processes run its code; for a big program loaded
+                  in several blocks, where its own code block is
     k             kill it
     detach        let it go on without the debugger
     q             quit: kills a program zdb started, detaches from one

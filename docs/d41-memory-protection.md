@@ -323,7 +323,7 @@ refusal rules out).
   CPU, whatever D37 did): translation off (the 030's `TC` by `PMOVE`), the windows back to the clean state, then D37's
   `cache_reset_state` clears the cache registers and the TTRs, before `RESET`, as D37 does for the cache registers (a `RESET` instruction leaves the CPU's own registers as they are,
   MC68060UM 8; the ROM must start without Zenix's translation). A hardware reset clears `E` by itself.
-- **Emu68**: never switched on (section 3).
+- **Emu68**: never switched on (section 3); since D130 (2026-12-25) on with an Emu68 that has the table walk, asked for at the start (d130-emu68-mmu.md).
 
 ## 12. Boot
 

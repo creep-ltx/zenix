@@ -376,7 +376,7 @@ static int fetch(const struct wget_opts *o, int i)
         struct ustat st;
         unsigned n = 1;
         strcpy(base, p.name);
-        while (sys_stat(p.name, &st) == 0)
+        while (sys_lstat(p.name, &st) == 0)             /* (a link counts as taken, a dangling one too: audit 2026-12-24 userland-07) */
             if (wget_nextname(p.name, sizeof p.name, base, n++))
                 return fail(i, o, WGET_EXIT_FILE, "no free file name");
     }

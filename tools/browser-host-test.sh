@@ -231,7 +231,7 @@ fi
 # step 3: JavaScript (zenith-web-js's engine). A run: the page, its environment; the drawing's lines into a file
 js() {   # NAME PAGE [VAR=VALUE...]
     local n=$1 pg=$2; shift 2
-    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "${BASE:-file://$P}/$pg" 800 \
         > "$T/js-$n.txt" 2> "$T/js-$n.err"
 }
 cp tools/tests/browser/js*.html tools/tests/browser/get.html "$P/"
@@ -407,6 +407,17 @@ dlogin save login.html "xy 40 70|type alice|xy 40 110|type made-up-pw-1|key ret|
 check $? "saved logins: a plain form sent, Save" "$(tail -3 "$T/dl-save.err")"
 dlogin fill login.html "answer 0|wait 300|click Log in|wait 1000"
 check $? "saved logins: the next visit, Fill in, the form sent" "$(tail -3 "$T/dl-fill.err")"
+# (audit desktop2-06) the offer is this page's: after a link to another site, whose script makes a login form later, its
+# button is gone; it used to fill that form with this site's password
+sed "s|</form>|</form><a href=\"http://localhost:$LP/loginlate.html\" style=\"position:absolute;top:200px;left:20px\">Elsewhere</a>|" \
+    "$P/login.html" > "$P/loginlink.html"
+printf '%s' '<!DOCTYPE html><html><head><title>Late</title></head><body><div id="d">LATEPAGE</div><script>setTimeout(function () {
+document.getElementById("d").innerHTML = "<form method=post action=/native/login><input name=name type=text><input name=pw type=password><button type=submit>Log in</button></form>"; }, 300);</script></body></html>' > "$P/loginlate.html"
+dlogin away loginlink.html "click Elsewhere|wait 1500|answer 0|wait 300|click Log in|wait 800"
+grep -q '^bar Fill in the saved login for 127.0.0.1' "$T/dl-away.txt" && grep -q '/loginlate.html' "$T/dl-away.log" &&
+    grep -q '^bar off' "$T/dl-away.txt" && grep -q '^no question' "$T/dl-away.txt" && ! grep -q 'made-up-pw' "$T/dl-away.log" &&
+    grep -q '^POST /native/login' "$T/dl-away.log"
+check $? "saved logins: another site's page never gets the password offered at this one" "$(tail -3 "$T/dl-away.txt" "$T/dl-away.log" | tr '\n' ' ')"
 dlogin update login.html "answer 1|xy 40 70|type alice|xy 40 110|type made-up-pw-2|key ret|wait 1000|answer 0"
 check $? "saved logins: another password for the same user, Update" "$(tail -3 "$T/dl-update.err")"
 dlogin never login.html "answer 1|xy 40 70|type bob|xy 40 110|type made-up-pw-3|key ret|wait 1000|answer 1"
@@ -474,7 +485,7 @@ check("bar Save the password for alice at 127.0.0.1" in o and "(This page is not
 check("keyring put web-form-http alice 127.0.0.1:" in o and re.search(r"login form at 127\.0\.0\.1:\d+: saved", o),
       "Save: the keyring has web-form-http / alice / HOST:PORT")
 o = out("fill")
-check("Fill in the saved login?" in o and "| alice | Not now" in o and "login form at 127.0.0.1" in o and ": filled" in o,
+check("Fill in the saved login for 127.0.0.1:" in o and "| alice | Not now" in o and "login form at 127.0.0.1" in o and ": filled" in o,
       "the next visit (http): the bar offers alice, filled on the click")
 check("POST /native/login 200" in hlog("fill") and "name=alice&pw=made-up-pw-1" in hlog("fill"),
       "the filled form sent the saved user and password")
@@ -647,6 +658,10 @@ check $? "QuickJS alone built (qjs-run)" "$(grep -m3 -E 'error|undefined' "$T/qj
 ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-fast.js > "$T/qjs/out.txt" 2>&1
 cmp -s "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect
 check $? "QuickJS's array walks, Math calls, let updates and element stores give the results they gave before" "$(diff "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect | head -4)"
+# D128 (patch 0045): Date in local time; the .expect is what Node gives in the same zone
+TZ=Europe/Stockholm ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-date.js > "$T/qjs/date.txt" 2>&1
+cmp -s "$T/qjs/date.txt" tools/tests/browser/qjs-date.expect
+check $? "JavaScript's Date in Stockholm's time, round both changes of the year, as Node" "$(diff "$T/qjs/date.txt" tools/tests/browser/qjs-date.expect | head -4)"
 # Section 18 (patch 0013): a month summary's patterns (jsreport.html, made-up figures): a grid of auto-fit columns
 # whose items are flex columns of a <span> label and a <strong> number (each a flex item of its own: the label above
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted
@@ -654,9 +669,16 @@ check $? "QuickJS's array walks, Math calls, let updates and element stores give
 # awaited fetch, window.open('', '_blank'), document.write, close, print): the written page opened in a new tab
 # (zpopup.c: a file in ~/.cache/zenith-web), print() saving it as ~/TITLE.html (no Documents folder here), a second
 # print beside it (-1), never over it; the opened page drawn
+# (pages that fetch are served over HTTP from here on: a page from the disk may not fetch files, patch 0046)
+mkfifo "$T/sop.in"; python3 -I tools/browser-sop-server.py "$T" "$P" < "$T/sop.in" & SOP=$!
+exec 8> "$T/sop.in"
+for _ in $(seq 50); do [ -s "$T/sop-ports" ] && break; sleep 0.1; done
+read -r PA PB < "$T/sop-ports"
 cp tools/tests/browser/jsreport.html "$P/"
+BASE=http://127.0.0.1:$PA
 js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
 js report2 jsreport.html CLICK=PDF WAIT=500; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+BASE=
 W1=$(sed -n 's|^open file://\(.*window-[0-9]*\.html\) 1$|\1|p' "$T/js-report.txt" | head -1)
 if [ -f "$W1" ]; then cp "$W1" "$P/window-copy.html"; js reptab window-copy.html; fi
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/jsreport.html" 800 > "$T/report-nojs.txt" 2>/dev/null
@@ -738,7 +760,7 @@ EOP
 # into and sent; a picture drawn at 1.5 times its size (index.html without JavaScript)
 # (a window 1200 pixels wide: 800 CSS pixels at 1.5x, the 1x run's width)
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCALE=150 CLIPS=1 CLICK=PDF WAIT=500 timeout 120 "$T/browser-host-js" "$PWD/$R" \
-    "file://$P/jsreport.html" 1200 > "$T/js-report15.txt" 2> "$T/js-report15.err"
+    "http://127.0.0.1:$PA/jsreport.html" 1200 > "$T/js-report15.txt" 2> "$T/js-report15.err"
 check $? "the report page at 1.5x, its PDF button clicked" "$(tail -3 "$T/js-report15.err")"
 js form15 jsform.html SCALE=150 "CLICKXY=150 128" TYPE=ra CLICK=Skicka WAIT=500; check $? "the script form at 1.5x typed into and sent" "$(tail -3 "$T/js-form15.err")"
 SCALE=150 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/index.html" 800 > "$T/index15.txt" 2>/dev/null
@@ -794,10 +816,92 @@ EOP
 cp -r tools/tests/browser/modern "$P/modern"
 for pg in "$P"/modern/*.html; do
     n=$(basename "$pg" .html)
-    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=5000 timeout 180 "$T/browser-host-js" "$PWD/$R" "file://$pg" 800 \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=5000 timeout 180 "$T/browser-host-js" "$PWD/$R" "http://127.0.0.1:$PA/modern/$n.html" 800 \
         > "$T/modern-$n.txt" 2> "$T/modern-$n.err"
     echo "$? $n" >> "$T/modern-rc"
 done
+# patch 0046, the same-origin policy: a page of A tries to read files, about:, and the site B (audit 2026-12-24
+# desktop2-01: every one of them came back, with the user's cookies)
+cp tools/tests/browser/sop.html "$P/"; : > "$T/sop.log"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=6000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
+    "http://127.0.0.1:$PA/sop.html?http://127.0.0.1:$PB" 800 > "$T/sop.txt" 2> "$T/sop.err"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=3000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
+    "file://$P/sop.html?http://127.0.0.1:$PB" 800 > "$T/sopf.txt" 2>> "$T/sop.err"
+exec 8>&-; wait "$SOP" 2>/dev/null
+# patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
+# picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never
+# ends stopped by the time limit, the script after it run
+python3 - "$P" <<'EOP'
+import base64, sys
+p = sys.argv[1]
+def page(n, body): open("%s/nest-%s.html" % (p, n), "w").write("<!DOCTYPE html><html><head><title>%s</title></head><body>%s<p>AFTERNEST</p></body></html>" % (n, body))
+page("div", "".join("<div>%s" % ("DEPTH%d" % i if i in (50, 110, 130, 4000) else "") for i in range(5000)) + "</div>" * 5000)
+page("table", "<table><tr><td>" * 800 + "INNER" + "</td></tr></table>" * 800)
+page("cell", '<div style="display:table-cell">' * 800 + "INNER" + "</div>" * 800)
+page("inline", "<b>" * 5000 + "BOLDINNER" + "</b>" * 5000)
+def svg(k): return base64.b64encode(('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect x="2" y="2" '
+    'width="20" height="20" fill="#c02020"/>' + '<g fill="#30a050">' * k + '<rect x="0" y="0" width="9" height="9"/>' + "</g>" * k +
+    "</svg>").encode()).decode()
+for n, k in (("svg", 3000), ("svg20", 20)):         # (in the page: this front end takes no .svg file from the disk)
+    page(n, '<img src="data:image/svg+xml;base64,%s" width="24" height="24">' % svg(k))
+open(p + "/nest-jobs.html", "w").write('<!DOCTYPE html><html><head><title>start</title></head><body><p id="o">x</p><script>'
+    'Promise.resolve().then(function () { document.getElementById("o").textContent = "JOBSRUN"; });</script><script>'
+    'function f() { Promise.resolve().then(f); } f(); (async function () { for (;;) await 0; })();</script>'
+    '<script>document.title = "NEXTRAN";</script></body></html>')
+EOP
+for n in div table cell inline svg svg20; do
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host" "$PWD/$R" "file://$P/nest-$n.html" 800 > "$T/nest-$n.txt" 2> "$T/nest-$n.err"
+    r=$?; [ $r = 0 ] && grep -q "'AFTERNEST'" "$T/nest-$n.txt"
+    check $? "a page of nested $n without an end is drawn, and what comes after them (status $r)" "$(grep -m1 ERROR "$T/nest-$n.err")"
+done
+grep -q "'DEPTH50'" "$T/nest-div.txt" && grep -q "'DEPTH110'" "$T/nest-div.txt" && ! grep -q "'DEPTH130'" "$T/nest-div.txt"
+check $? "110 nested <div> are drawn, 130 not"
+grep -q "'BOLDINNER'" "$T/nest-inline.txt"; check $? "nested inline elements keep their text"
+grep -q '^path.*c02020' "$T/nest-svg.txt" && ! grep -q '^path.*30a050' "$T/nest-svg.txt" && grep -q '^path.*30a050' "$T/nest-svg20.txt"
+check $? "a picture's shapes in 20 groups are drawn, those in 3000 left out, the rest of it drawn"
+s0=$SECONDS; env ZJS_LIMIT=2000 ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+    "file://$P/nest-jobs.html" 800 > "$T/nest-jobs.txt" 2> "$T/nest-jobs.err"
+r=$?; [ $r = 0 ] && grep -q "'JOBSRUN'" "$T/nest-jobs.txt" && grep -q '^title NEXTRAN' "$T/nest-jobs.txt"
+check $? "a promise chain without an end is stopped, the next script runs ($((SECONDS - s0)) s, status $r)" "$(tail -2 "$T/nest-jobs.err")"
+python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + "same origin: " + what)
+    fails += not ok
+def said(f):
+    return dict(m.group(1).split("=", 1) for m in re.finditer(r"^text -?\d+ -?\d+ \d+ \d+ \w+ '(\w+=.*)'$", open(t + f, errors="replace").read(), re.M))
+g, l = said("/sop.txt"), said("/sopf.txt")
+log = [dict([("site", x.split()[0]), ("how", x.split()[1]), ("path", x.split()[2])] + [w.split("=", 1) for w in x.split()[3:] if "=" in w])
+       for x in open(t + "/sop.log")]
+b = [x for x in log if x["site"] == "B"]
+for k in "file folder about secret tofile tosecret around noapi login xhr".split():
+    check(g.get(k) == "refused", "%s is not the page's to read (%s)" % (k, g.get(k)))
+check(g.get("own") == "own-body;-;-;seen", "its own site is read, without Set-Cookie (%s)" % g.get("own"))
+check(g.get("open") == "open-body;-;yes;-", "an answer open to all is read, only the headers it shows (%s)" % g.get("open"))
+check(g.get("mine", "").startswith("mine-body") and g.get("tomine", "").startswith("mine-body"),
+      "an answer that names the page's site is read, after a redirect too (%s, %s)" % (g.get("mine"), g.get("tomine")))
+check(g.get("api", "").startswith("api-body"), "JSON to another site after its yes (%s)" % g.get("api"))
+check(g.get("natives") == "undefined", "the browser's own functions are out of the page's reach (%s)" % g.get("natives"))
+check(b and all(x["cookie"] == "-" and x["secret"] == "-" for x in b), "no cookie goes to another site (%d requests)" % len(b))
+check(any("asession=1" in x["cookie"] for x in log if x["path"] == "/own"), "its own site gets its cookie")
+check(not any("bcookie" in x["cookie"] for x in log), "another site's cookie is not kept")
+how = [x["how"] for x in b if x["path"] == "/noapi"]
+check(how and set(how) == {"OPTIONS"}, "JSON is not sent to a site that did not say yes")
+who = [x["origin"] for x in b if x["path"] == "/mine"]
+check(len(who) == 3 and all(x.startswith("http://127.0.0.1:") for x in who[:2]) and who[2] == "null",
+      "the other site is told who asks, a page from the disk as null %s" % who)
+check(all(x["login"] == "-" for x in b), "a login goes to no site that did not name it")
+own = [x for x in log if x["path"] == "/own"]
+check(own and not any("made" in x["cookie"] for x in own), "a script sets no Cookie header")
+check("split" in g, "a header with a line break is left out, the request made")
+for k in "file folder secret".split():
+    check(l.get(k) == "refused", "a page from the disk: %s refused (%s)" % (k, l.get(k)))
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || { fail=1; tail -3 "$T/sop.err"; }
 python3 - "$T" "$P/modern" <<'EOP'
 import os, re, sys
 t, d = sys.argv[1], sys.argv[2]

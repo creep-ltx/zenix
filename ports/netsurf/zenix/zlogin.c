@@ -258,7 +258,8 @@ void zweb_form_sent(struct form *f, struct nsurl *page, struct browser_window *b
 static struct {
     struct browser_window *bw;
     char host[HOSTMAX + 1], user[2][HOSTMAX + 1], svc[2][16];
-    int n;
+    char page[96];                      /* the site it was offered at, and how */
+    int https, n;
 } F;                                    /* the fill the bar offers */
 
 /* the form's fields given the values as typed */
@@ -310,7 +311,15 @@ static int fill(struct browser_window *bw, const char *svc, const char *user, co
 
 static void fill_answer(struct zt_w *w)
 {
+    char now[96];
+    int https;
     if (F.bw && w->value >= 0 && w->value < F.n) {
+        /* (audit desktop2-06: another site's page may be there since the question, with a login form of its own) */
+        if (site_of(browser_window_access_url(F.bw), now, sizeof now, &https) < 0 || https != F.https || strcmp(now, F.page)) {
+            zweb_log("login form at %s: not filled, the page is another site's", F.page);
+            memset(&F, 0, sizeof F);
+            return;
+        }
         int r = fill(F.bw, F.svc[w->value], F.user[w->value], F.host);
         if (r < 0) zweb_info(ZTI_WARN, 0, 0, 0, "The login could not be filled in: %s", zkr_why(r));
     }
@@ -325,6 +334,10 @@ void zlogin_page_done(struct browser_window *bw, struct nsurl *url)
     struct form_control *cu, *cp;
     char host[96], tmp[2];
     int https;
+    if (F.n && F.bw == bw) {            /* (the offer was the last page's) */
+        memset(&F, 0, sizeof F);
+        zweb_info_off(fill_answer);
+    }
     if (!url || site_of(url, host, sizeof host, &https) < 0 || !login_form(bw, &cu, &cp))
         return;
     if (value_of(cp, tmp, sizeof tmp) != 0)     /* (the page has a password in it already) */
@@ -363,25 +376,34 @@ void zlogin_page_done(struct browser_window *bw, struct nsurl *url)
     if (!total)
         return;
     F.bw = bw;
+    F.https = https;
+    snprintf(F.page, sizeof F.page, "%s", host);
     if (zweb_set.logins_fill_auto && https && total == 1 && from_https == 1) {
         int r = fill(bw, F.svc[0], F.user[0], F.host);
         if (r < 0) zweb_log("login form at %s: not filled: %s", host, zkr_why(r));
         memset(&F, 0, sizeof F);
         return;
     }
+    char site[96];                      /* (said without the scheme's own port) */
+    snprintf(site, sizeof site, "%s", host);
+    char *colon = strrchr(site, ':');
+    if (colon && !strcmp(colon, https ? ":443" : ":80")) *colon = 0;
     static const char *b[3];
     b[0] = F.user[0][0] ? F.user[0] : "Fill in";
     b[1] = F.n > 1 ? (F.user[1][0] ? F.user[1] : "Fill in") : "Not now";
     b[2] = "Not now";
     if (total > 2)
-        zweb_info(ZTI_INFO, b, 3, fill_answer, "Fill in a saved login? (%d saved: Options, Logins lists them)", total);
+        zweb_info(ZTI_INFO, b, 3, fill_answer, "Fill in a saved login for %s? (%d saved: Options, Logins lists them)", site, total);
     else
-        zweb_info(ZTI_INFO, b, F.n > 1 ? 3 : 2, fill_answer, "Fill in the saved login?");
+        zweb_info(ZTI_INFO, b, F.n > 1 ? 3 : 2, fill_answer, "Fill in the saved login for %s?", site);
     zweb_log("login form at %s: %d saved, offered", host, total);
 }
 
 void zlogin_drop(struct browser_window *bw)    /* a tab closed */
 {
     if (Q.bw == bw) forget();
-    if (F.bw == bw) memset(&F, 0, sizeof F);
+    if (F.bw == bw) {
+        memset(&F, 0, sizeof F);
+        zweb_info_off(fill_answer);
+    }
 }

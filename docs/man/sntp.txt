@@ -11,7 +11,7 @@ DESCRIPTION
     (UDP port 123), and sets the clock (root only) from the first
     accepted answer:
 
-        sntp: the clock set from pool.ntp.org: 2026-10-28 06:30:12 UTC
+        sntp: the clock set from pool.ntp.org: 2026-10-28 07:30:12 CET
         (it was 3 s off)
 
     Every server gets its share of 10 seconds in all. An answer is

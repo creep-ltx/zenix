@@ -85,6 +85,38 @@ KCOLD static void rtc_digits(u8 n[13], int wr, int *h24, u8 *pm)
     RTC(13) = mode | 0x08;                      /* the timer runs again, the bank as it was */
 }
 
+u8 rtc_pending;                         /* DRV-09: the boot's clock has not been seen to tick yet (rtc_check) */
+static u32 rtc_s0;                      /* dig5 at the boot's reading */
+static u32 rtc_t0;
+
+KCOLD static u32 dig5(void)
+{
+    u32 v = 0;
+    for (u8 i = 0; i < 5; i++)
+        v = v << 4 | nib(i);
+    return v;
+}
+
+/* the idle loop, while rtc_pending: 1.3 s after the boot read the clock, did its seconds digit move? */
+KCOLD void rtc_check(void)
+{
+    if ((u32)(hr_time() - rtc_t0) < eclock_hz / 10 * 13)
+        return;
+    rtc_pending = 0;
+    /* (seconds, tens of seconds, minutes, tens of minutes and hours together: the first idle moment may be exactly
+     * 10 s after the boot's reading, when the seconds digit alone is the same again) */
+    if (dig5() != rtc_s0 && nib(0) <= 9)
+        return;
+    kprintf("clock: the battery clock stands still: not used\n");
+    rtc_kind = 0;
+    rtc_ok = 0;
+    u16 sv = irq_save();
+    if ((wclock.trust & (CLOCK_RTC | CLOCK_NET)) == CLOCK_RTC)     /* (not a time set since, by hand or the network) */
+        wclock.base = 0;
+    wclock.trust &= (u8)~CLOCK_RTC;
+    irq_restore(sv);
+}
+
 /* Seconds since 1970, or 0 when there is no usable clock. */
 KINIT u32 rtc_read(void)
 {
@@ -102,9 +134,20 @@ KINIT u32 rtc_read(void)
     for (i = 1; i < 16 && nib(i) == nib(0); i++) ;
     if (i == 16) goto none;                     /* all registers alike: nothing there */
     if (nib(0) > 9 || nib(1) > 5 || nib(2) > 9 || nib(3) > 5) goto none;
+    /* A clock is one whose seconds move. Until the audit of 2026-12-24 (DRV-09) the boot waited here for that, 0.5 s
+     * on average and up to 1.2 s of every boot, interrupts off. Now the time is taken at once and the digit looked at
+     * again by the idle loop 1.3 s later (rtc_check): a clock that did not move is dropped then and the time it gave
+     * taken back. Only an RP5C01 that Kickstart left on bank 1 is still waited for (its seconds are in the other
+     * bank: rtc_check would have to switch banks under a running system). */
     s = nib(0);
-    for (i = 0; i < 120 && nib(0) == s; i++) wait_lines(160);       /* up to 1.2 s, read only */
-    if (nib(0) == s || nib(0) > 9) goto none;
+    if (mode) {
+        for (i = 0; i < 120 && nib(0) == s; i++) wait_lines(160);   /* up to 1.2 s, read only */
+        if (nib(0) == s || nib(0) > 9) goto none;
+    } else {
+        rtc_s0 = dig5();
+        rtc_t0 = hr_time();
+        rtc_pending = 1;
+    }
 
     int msm = date_ok(6, 12), rp = date_ok(7, 6);
     if (rp && !msm) rtc_kind = RTCK_RP5C01;
@@ -138,7 +181,8 @@ KCOLD s32 rtc_call(u32 op, struct urtc *u)
     if (op == RTC_WRITE)
         for (u8 i = 0; i < 13; i++)
             n[i] = u->n[i] & 15;
-    u16 sv = irq_save();
+    u16 sv = irq_save2();               /* (levels 1-2 only, audit 2026-12-24 DRV-17: the hold may take 1.5 ms, and a
+                                         * received serial byte lasts 87 microseconds: level 5 stays on) */
     rtc_digits(n, op == RTC_WRITE, &h24, &pm);
     irq_restore(sv);
     if (op == RTC_READ) {

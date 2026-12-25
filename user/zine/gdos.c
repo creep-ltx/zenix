@@ -141,15 +141,10 @@ static void read_assigns(void)
     }
 }
 
-/* T: and RAM: a folder of this user's own in /tmp (made 700; refused when it is not the user's or is a link) */
+/* T: and RAM: a folder of this user's own (zprefix.c zp_tmp) */
 static void tmpdir(char *out)
 {
-    u32 uid = (u32)sys_getuid();
-    snprintf(out, PMAX, "/tmp/zine-%u", uid);
-    sys_mkdir(out);
-    sys_chmod(out, 0700);
-    struct ustat st;
-    if (sys_lstat(out, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR || st.uid != uid) {
+    if (zp_tmp(out, PMAX) < 0) {
         gx_say("%s is not this user's own folder: T: and RAM: point nowhere", out);
         snprintf(out, PMAX, "/nonexistent");
     }
@@ -632,7 +627,7 @@ static void datestamp(u32 *ds, u32 t)
 u32 g_DateStamp(u32 *ds)
 {
     if (ds)
-        datestamp(ds, sys_time());
+        datestamp(ds, zlocal(sys_time()));
     return (u32)ds;
 }
 
@@ -664,7 +659,7 @@ static void fib_fill(u8 *fib, const struct ustat *st)
     P32(fib, ZO_FileInfoBlock_fib_Protection) = prot;
     P32(fib, ZO_FileInfoBlock_fib_Size) = st->size;
     P32(fib, ZO_FileInfoBlock_fib_NumBlocks) = (st->size + 511) / 512;
-    datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), st->mtime);
+    datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), zlocal(st->mtime));
     P8(fib, ZO_FileInfoBlock_fib_Comment) = 0;
 }
 u32 g_Examine(u32 lk, u8 *fib)
@@ -687,7 +682,7 @@ u32 g_Examine(u32 lk, u8 *fib)
     P32(fib, ZO_FileInfoBlock_fib_Protection) = prot;
     P32(fib, ZO_FileInfoBlock_fib_Size) = st.size;
     P32(fib, ZO_FileInfoBlock_fib_NumBlocks) = (st.size + 511) / 512;
-    datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), st.mtime);
+    datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), zlocal(st.mtime));
     return 1;
 }
 

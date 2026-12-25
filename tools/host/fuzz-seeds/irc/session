@@ -1,0 +1,36 @@
+:srv CAP * LS :sasl multi-prefix
+:srv CAP me ACK :sasl
+AUTHENTICATE +
+:srv 903 me :ok
+:srv 001 me :Welcome
+:srv 005 me PREFIX=(ov)@+ CHANTYPES=#& CHANMODES=b,k,l,imnpst NETWORK=x :are supported
+:me!u@h JOIN #a
+:srv 332 me #a :the topic 4,1col
+:srv 353 me = #a :@op +v me other
+:srv 366 me #a :End
+:other!u@h PRIVMSG #a :hello me word ACTION x
+:other!u@h PRIVMSG me :VERSION
+:other!u@h NICK newnick
+:op!u@h MODE #a +o-v+k me other key
+:op!u@h KICK #a me :bye
+:x!u@h QUIT :gone
+PING :123
+:srv 433 * me :in use
+:other!u@h PART #a :x
+:other!u@h NOTICE me :n
+:srv 311 me other u h * :real
+:srv PONG srv :1
+ERROR :closing
+/join #c
+/me acts
+hello there
+/msg other hi
+/query x
+/win 2
+/part
+/nick z
+/names
+/topic new
+/close
+/whois x
+/quit bye

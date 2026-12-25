@@ -6,7 +6,7 @@
  * stack / of pid 0's, as an overflow would.
  * The memory protection tests (DESIGN D41, tools/mmu-test.sh): crash victim N [FILE]: a region filled with a pattern,
  * its address said, N seconds later (or once FILE exists) checked ("intact" or "damaged"); crash read ADDR: a read there; crash write ADDR: a
- * write there, refused unless the kernel's log says protection is on (without it the write would land). */
+ * write there, refused unless the kernel says protection is on (SYS_meminfo) (without it the write would land). */
 static int deep(int n)
 {
     volatile char frame[200];           /* about 220 bytes a level: 16 KB of stack is gone after some 75 */
@@ -24,21 +24,10 @@ static int deep(int n)
 static const char victim[32] = "a constant the poke changes";
 static const char lit[16] = "literal text";
 
-static int protected_on(void)          /* the boot's "mmu: memory protection on:" line in the kernel's log */
+static int protected_on(void)          /* (it searched the kernel's log, whose boot lines are gone after a while) */
 {
-    static char b[1025];
-    static const char want[] = "mmu: memory protection on:";
-    for (unsigned off = 0; off < 65536; off += 1024 - sizeof want) {
-        int n = sys_klog(off, b, 1024);
-        if (n <= 0)
-            return 0;
-        b[n] = 0;
-        if (strstr(b, want))
-            return 1;
-        if (n < 1024)
-            return 0;
-    }
-    return 0;
+    u32 m[5];
+    return sys_meminfo5(m) >= 0 && m[4] != 0;
 }
 
 static const char USAGE[] = "usage: crash\n       crash stack\n       crash kstack | idle\n       crash sleep N | poke | damage | literal\n       crash victim N [FILE] | read ADDR | write ADDR\n";

@@ -56,6 +56,7 @@ int md_matches(struct md_doc *d);
 /* the next (1) or previous (-1) link chosen (d->hl) -> its y, -1 none */
 int md_link_next(struct md_doc *d, int dir);       /* how many pieces hold the text looked for */
 /* the pictures: the next decoded a step at a time -> 1 something changed (laid out again when a size came) */
+int md_pics_left(const struct md_doc *d);     /* pictures still to read (md_pics_step has work) */
 int md_pics_step(struct md_doc *d);
 int md_pics_fd(struct md_doc *d);       /* the decoder's pipe to wait on, -1 none */
 void md_pics_stop(struct md_doc *d);

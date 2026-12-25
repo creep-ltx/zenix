@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     refresh();
     zt_step(0);
     say("shown in %u ms: %d places", (sys_hrtime() - t0) / 709u, np);
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(busy() ? 20 : -1) > 0)     /* (asleep until an event while no job runs) */
         idle();
     if (busy()) zrun_stop(&job);
     if (win) zx_size_save(ME, win->w, win->h);

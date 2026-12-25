@@ -23,6 +23,13 @@ static void strncpy_(char *d, const char *s, u32 n) { u32 i = 0; for (; i < n &&
 
 struct file *file_new(int type)
 {
+    if (current->uid && !current->svc_depth) {      /* K-04: the last KEEP_FILES open files are root's */
+        int nfree = 0;
+        for (int i = 0; i < NFILE; i++)
+            nfree += files[i].type == FT_NONE;
+        if (nfree <= KEEP_FILES)
+            return 0;
+    }
     for (int i = 0; i < NFILE; i++)
         if (files[i].type == FT_NONE) {
             memset(&files[i], 0, sizeof files[i]);
@@ -31,6 +38,38 @@ struct file *file_new(int type)
             return &files[i];
         }
     return 0;
+}
+
+/* CON-01 (tty.c tty_hangup): every descriptor of console n that p holds names the gone tty from now on. An open file
+ * shared with a spared process (a descriptor inherited down from init) is not changed: p gets the one "gone" file
+ * instead, made at the first hang-up and kept. */
+static struct file *gone;
+void vfs_tty_gone(int n, const struct proc *p0)
+{
+    struct proc *p = (struct proc *)p0;
+    for (int i = 0; i < NFD; i++) {
+        struct file *f = p->fd[i];
+        if (!f || f->type != FT_TTY || f->off != (u32)n)
+            continue;
+        if (!gone) {
+            for (int k = 0; k < NFILE && !gone; k++)
+                if (files[k].type == FT_NONE) {
+                    gone = &files[k];
+                    memset(gone, 0, sizeof *gone);
+                    gone->type = FT_TTY;
+                    gone->refs = 1;             /* (its own: never freed) */
+                    gone->off = TTY_GONE;
+                    gone->mode = 020000;
+                }
+            if (!gone) {                        /* no free file entry at all: the descriptor is closed instead */
+                p->fd[i] = 0;
+                file_close(f);
+                continue;
+            }
+        }
+        p->fd[i] = file_dup(gone);
+        file_close(f);
+    }
 }
 
 struct file *file_dup(struct file *f)
@@ -206,7 +245,7 @@ long vfs_pipe(int fds[2], u32 flags)
 {
     if (flags & ~(u32)O_NONBLOCK)
         return -EINVAL;                 /* pipe2's flags: only O_NONBLOCK (both ends, as Linux) */
-    struct pipe *p = kmalloc(sizeof *p);
+    struct pipe *p = kmalloc_u(sizeof *p);          /* (K-05: not out of root's reserve) */
     struct file *r = file_new(FT_PIPE_R), *w = file_new(FT_PIPE_W);
     if (!p || !r || !w) {
         if (r) r->type = FT_NONE;
@@ -709,7 +748,8 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
 }
 
 /* the few device files: /dev/tty (this process's controlling tty), /dev/console (console 1), /dev/tty1 .. /dev/tty10
- * (the virtual consoles: root, or a process whose controlling tty it is - nobody reads another user's keys),
+ * (the virtual consoles: root, or a process whose controlling tty it is; a console hangs up at its session's end,
+ * tty.c tty_hangup, so what one user left running does not read the next one's keys),
  * /dev/ptmx (a new pty's master) and /dev/pts/0 .. /dev/pts/7 (its slave: root and its owner, DESIGN D20 7.2),
  * /dev/ttyS0 (the serial port, DESIGN D12), /dev/kmsg (root, write only: the kernel log, D24 6.5), /dev/null,
  * /dev/zero, /dev/urandom and /dev/random (DESIGN D19 9.3, random.c: off 1 waits until the pool is seeded) */
@@ -763,6 +803,8 @@ static long open_device(const char *path, int flags)
         type = FT_TTY;
         if (current->uid != 0 && con != tty_of(current))
             return -EACCES;                  /* another console: root only */
+        if (!con_ready(con))
+            return -ENOMEM;                  /* audit 2026-12-24 K-14: a console never used, and no memory for it */
     }
     struct file *f = file_new(type);
     if (!f) {
@@ -881,7 +923,8 @@ long vfs_fstat(struct file *f, struct ustat *st, u32 n)
     if (f->type == FT_TTY || f->type == FT_NULL || f->type == FT_ZERO || f->type == FT_SERIAL || f->type == FT_KLOG ||
         f->type == FT_RANDOM || f->type == FT_PTM) {
         memset(st, 0, sizeof *st);
-        st->mode = 020666;
+        st->mode = 020000 | (f->type == FT_KLOG ? 0200 : f->type == FT_SERIAL ? 0600 : f->type == FT_TTY ? 0620 : 0666);
+                                            /* (CON-12: who may open it, open_device) */
         st->links = 1;
         if (f->type == FT_TTY)
             st->ino = f->off;               /* a console's number (1..NCONS), a pty slave's tty number (PTY_FIRST + N,
@@ -1200,9 +1243,21 @@ long vfs_readdirs(struct file *f, u32 buf, u32 size)
 
 static int user_str_eq(const char *a, const char *b) { return !strcmp_(a, b); }
 
+/* (audit 2026-12-24 K-07: the two path buffers were 512 bytes of the 4 KB kernel stack at the top of the kernel's
+ * deepest chain, a mount whose server must first be loaded; they are a kernel block for the call now) */
+static long vfs_mount_(const struct umountreq *r, char *abs, char *rb);
 long vfs_mount(const struct umountreq *r)
 {
-    char abs[PATHMAX], rb[PATHMAX];
+    char *b = kmalloc(2 * PATHMAX);
+    if (!b)
+        return -ENOMEM;
+    long e = vfs_mount_(r, b, b + PATHMAX);
+    kfree(b);
+    return e;
+}
+
+static long vfs_mount_(const struct umountreq *r, char *abs, char *rb)
+{
     struct ustat st;
     struct pwalk w;
     /* D26 5.6: the mount point resolved (its links followed, also its last name: it must be a directory), and every
@@ -1276,9 +1331,20 @@ static int mount_at(const char *abs)
 /* D26 5.7: the normalised text against the mount table first, asking no server (a hung NFS mount, a stopped mount
  * service); only when nothing matches, the directory part resolved (FS_STAT, links followed) and the last name
  * joined as it is (lstat's rule), so umount works by both names and never walks into the mount it removes */
-static __attribute__((noinline)) int umount_find(const char *path)
+static int umount_find_(const char *path, char *abs, char *res);
+static __attribute__((noinline)) int umount_find(const char *path)     /* (K-07: its path buffers off the kernel stack) */
 {
-    char abs[PATHMAX], res[PATHMAX], last[sizeof mnt[0].path];
+    char *b = kmalloc(2 * PATHMAX);
+    if (!b)
+        return -ENOMEM;
+    int mi = umount_find_(path, b, b + PATHMAX);
+    kfree(b);
+    return mi;
+}
+
+static int umount_find_(const char *path, char *abs, char *res)
+{
+    char last[sizeof mnt[0].path];
     struct pwalk w;
     struct ustat st;
     int e = path_abs(abs, current->cwd, path);
@@ -1310,7 +1376,7 @@ static __attribute__((noinline)) int umount_find(const char *path)
 long vfs_umount(const char *path)
 {
     int mi = umount_find(path);
-    if (mi == -ENAMETOOLONG)
+    if (mi == -ENAMETOOLONG || mi == -ENOMEM)
         return mi;
     if (mi < 0)
         return -EINVAL;                         /* nothing is mounted there */

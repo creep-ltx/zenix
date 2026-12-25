@@ -61,6 +61,21 @@ for c in 1 2; do
     ZENITH_RENDER_TOKEN=$TOK timeout 60 "$T/zenith-render" -client "127.0.0.1:$P2" -json -size 320x200 -moving \
         -listen-sound $c -script "wait 3000" "http://127.0.0.1:$P1/tone.html" >"$T/c7-$c.json" 2>"$T/c7-$c.err"
 done
+for n in 0 1 2 3 4 5 6 7; do    # (the text cursor: Firefox leaves it out of a screenshot, the server draws it)
+    ZENITH_RENDER_TOKEN=$TOK timeout 60 "$T/zenith-render" -client "127.0.0.1:$P2" -size 300x420 -o "$T/caret$n.png" \
+        "http://127.0.0.1:$P1/caret.html?$n" >"$T/caret$n.txt" 2>&1
+done
+python3 - "$T" <<'PYEOF' && pass "the text cursor: at its character in seven kinds of field, none in a read-only one" || fail "the text cursor"
+import sys
+from PIL import Image, ImageChops
+im = [Image.open("%s/caret%d.png" % (sys.argv[1], n)).convert("RGB") for n in range(8)]
+box = [ImageChops.difference(im[n], im[7]).getbbox() for n in range(7)]
+print("  " + " ".join(str(b) for b in box))
+ok = all(b and b[2] - b[0] <= 2 and 14 <= b[3] - b[1] <= 26 for b in box)
+ok = ok and all(box[n][1] < box[n + 1][1] for n in range(6))    # (each in its own field, down the page)
+ok = ok and abs(box[1][0] - 144) <= 2                            # (an empty centred field: its middle)
+sys.exit(0 if ok else 1)
+PYEOF
 ZENITH_RENDER_TOKEN=wrong timeout 30 "$T/zenith-render" -client "127.0.0.1:$P2" "$PAGE" >"$T/c3.txt" 2>&1
 grep -q "refused: the token is wrong" "$T/c3.txt" && pass "a wrong token refused" || fail "wrong token: $(cat "$T/c3.txt")"
 python3 - "$T" <<'EOF' || fails=$((fails + 1))

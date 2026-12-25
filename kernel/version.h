@@ -25,4 +25,4 @@
  * whenever those headers change (tools/abi.py: kernel/abi.sum holds the level and their checksum; its check fails until
  * the level is raised). The kernel carries it in its version record ("ZABI"); tools/mkrepo.py makes a changed
  * package depend on the oldest system of at least this level, so it installs live on such a system. Never lowered. */
-#define ZENIX_ABI 5u
+#define ZENIX_ABI 8u

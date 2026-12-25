@@ -112,7 +112,7 @@ static int x_member(struct azarc *a, const struct arcent *e, const char *dest, c
     if (r) { sys_unlink(path); r = o.failed ? -EIO : r; }
     else {
         u32 t = ((u32)e->days || e->mins || e->ticks) ? ((u32)e->days + 2922u) * 86400u + (u32)e->mins * 60u + (u32)e->ticks / 50u : 0;
-        if (t) sys_utimes(path, t);
+        if (t) sys_utimes(path, zutc(t));  /* (a member's date is local time: arcz.c) */
         u32 m = e->aux2 & 0x10000 && (lha || a->kind == AZ_TAR || a->kind == AZ_TGZ) ? e->aux2 & 0777 :
                 (e->prot & 8 ? 0 : 0444) | (e->prot & 4 ? 0 : 0200) | (e->prot & 2 ? 0 : 0111);
         sys_chmod(path, m ? m & 0777 : 0644);
@@ -1207,7 +1207,7 @@ int main(int argc, char **argv)
         refresh();
         zx_say_verbose("listed in %u ms", (sys_hrtime() - t0) / 709u);
     }
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(busy() ? 20 : -1) > 0)     /* (asleep until an event while no job runs) */
         idle();
     if (busy()) zrun_stop(&job);
     char s[8];

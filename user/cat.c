@@ -5,8 +5,11 @@ static int o_n, o_b, o_s, o_E, lineno, blank_run, at_start = 1;
 static int dump(int fd)
 {
     if (!o_n && !o_b && !o_s && !o_E) {                       /* plain: big blocks, untouched */
-        char b[1024]; int n;
-        while ((n = sys_read(fd, b, sizeof b)) > 0) if (sys_write(1, b, (u32)n) < 0) return 1;
+        char s[1024], *b = s; u32 bn = sizeof s; int n;
+        while ((n = sys_read(fd, b, bn)) > 0) {
+            for (int o = 0, w; o < n; o += w) if ((w = sys_write(1, b + o, (u32)(n - o))) <= 0) return 1;
+            if ((u32)n == bn) b = zbigbuf(b, &bn);
+        }
         return n < 0;
     }
     struct rd r; rd_init(&r, fd); char *line = 0; u32 cap = 0; int len;

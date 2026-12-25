@@ -479,6 +479,17 @@ void mail_civil(u32 t, int *y, int *mo, int *d, int *h, int *mi, int *s, int *wd
     *mo = (int)(mp < 10 ? mp + 3 : mp - 9);
     *y = (int)yoe + era * 400 + (*mo <= 2);
 }
+u32 (*mail_local)(u32);
+void mail_datestr(u32 t, char *out, int cap)
+{
+    static const char wdn[] = "SunMonTueWedThuFriSat", mon[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int y, mo, d, h, mi, s, wd;
+    u32 l = mail_local ? mail_local(t) : t;
+    int off = (int)(l - t) / 60, a = off < 0 ? -off : off;
+    mail_civil(l, &y, &mo, &d, &h, &mi, &s, &wd);
+    snprintf(out, (u32)cap, "%.3s, %d %.3s %d %02d:%02d:%02d %c%02d%02d", wdn + wd * 3, d, mon + (mo - 1) * 3, y, h, mi, s,
+             off < 0 ? '-' : '+', a / 60, a % 60);
+}
 static const char months[] = "janfebmaraprmayjunjulaugsepoctnovdec";
 u32 mime_date(const char *v)
 {
@@ -513,7 +524,9 @@ u32 mime_date(const char *v)
             else if (y < 0) y = n == 2 ? k + (k < 50 ? 2000 : 1900) : k;
         }
     }
-    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h > 23 || mi > 59 || s > 60) return 0;
+    /* (atoi takes a sign: "10:-1107124111" passed the upper bounds alone and mi * 60 overflowed, audit 2026-12-24
+     * userland-06, found by the fuzzer) */
+    if (d < 1 || d > 31 || m < 1 || y < 1970 || y > 2105 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 60) return 0;
     long long t = (long long)days(y, m, d) * 86400 + h * 3600 + mi * 60 + s - z;
     return t > 0 && t < 0xFFFFFFFFll ? (u32)t : 0;
 }
@@ -845,6 +858,12 @@ int mime_parse(struct mmsg *m, const char *raw, u32 n)
     char **f[8] = { &m->from, &m->to, &m->cc, &m->subject, &m->date, &m->replyto, &m->msgid, &m->refs };
     for (int i = 0; i < 8; i++)
         if (!(*f[i] = mime_header(raw, he, hn[i]))) { mime_free(m); return ME_MEM; }
+    u32 when = mail_local ? mime_date(m->date) : 0;
+    char ds[48], *dl;
+    if (when) {                         /* (the sender's zone made the reader's; a date nobody can read stays) */
+        mail_datestr(when, ds, sizeof ds);
+        if ((dl = strdup(ds))) { free(m->date); m->date = dl; }
+    }
     struct sb t;
     sb_init(&t, MAIL_TEXTMAX);
     walk(m, &t, raw, n, 0, "text/plain");

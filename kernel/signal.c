@@ -252,7 +252,7 @@ void sig_deliver(u32 *rb, u32 nr)
     c->sig_intr = 0;
     u32 usp = get_usp(), f = (usp - sizeof(struct sigframe)) & ~3u;
     int ok = f < usp && user_ok_wr(c, f, sizeof(struct sigframe));
-    if (ok && c->ustk && f >= c->ustk && f <= c->base + c->span)
+    if (ok && c->ustk && f >= c->ustk && f <= c->stop)
         ok = f >= c->ustk + SIG_STACK_ROOM;     /* rule 5: 512 bytes above the guard left for the handler */
     if (!ok) {
         kprintf("\n[kernel] pid %d (%s): stack overflow in a signal: killed\n", c->pid, c->name);

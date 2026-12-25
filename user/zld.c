@@ -1036,14 +1036,16 @@ static void got_scan(void)
             u32 k;
             if (!s->keep || !(s->flags & SHF_ALLOC))
                 continue;
+            og = 0;
             for (k = 0; k < s->nrel; k++) {
                 u32 t = s->rel[k].info & 255, si = s->rel[k].info >> 8;
                 struct gent *e, key;
                 if (!got_type(t))
                     continue;
-                /* ld looks both tables up with INSERT for every relocation, and libiberty grows a table on such a
-                 * lookup even when the entry is there: the same here, or the order differs */
-                {
+                /* ld looks the object's table up with INSERT once a section and its entries for every relocation, and
+                 * libiberty grows a table on such a lookup even when the entry is there: the same here, or the order
+                 * differs */
+                if (!og) {
                     struct objgot *q = xalloc(sizeof *q);
                     q->h.bfd = o->id;
                     og = htfind(&bfd2got, q, 1, 1);
@@ -1121,8 +1123,10 @@ static void got_assign(void)
                 struct gent *e = el[k], *b = htfind(&big, e, 0, 0);
                 if (!b)
                     htfind(&diff, e, 1, 0);
-                else if (e->cls < b->cls)
+                else if (e->cls < b->cls) {     /* (a shorter offset: ld puts the entry among the new ones too) */
                     b->cls = e->cls;
+                    htfind(&diff, e, 1, 0);
+                }
             }
             dl = travlist(&diff, 0, 0, &nd);
             for (k = 0; k < nd; k++)

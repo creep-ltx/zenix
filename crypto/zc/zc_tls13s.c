@@ -3,6 +3,7 @@
  * from the network is checked before it is used; a fault queues an alert and the state is dead. */
 #include <string.h>
 #include "zc_tls13s.h"
+#include "zc_verify.h"
 #include "../monocypher/monocypher.h"
 #include "../monocypher/monocypher-ed25519.h"
 
@@ -448,7 +449,7 @@ static int client_cert(struct zt13 *t, const uint8_t *m, uint32_t n)
     p += 3;
     if (cl > ll - 3)
         return -1;
-    if (zt13_cert_pk(p, cl, t->cpk, &tb, &tn, &sg) || crypto_ed25519_check(sg, t->capk, tb, tn))
+    if (zt13_cert_pk(p, cl, t->cpk, &tb, &tn, &sg) || zc_ed25519_check(sg, t->capk, tb, tn))
         return -2;                              /* (not Ed25519, or not signed by the CA) */
     return 0;
 }
@@ -460,7 +461,7 @@ static int client_cv(struct zt13 *t, const uint8_t *m, uint32_t n)
     memset(sm, 0x20, 64);
     memcpy(sm + 64, "TLS 1.3, client CertificateVerify", 34);
     th_now(t, sm + 98);
-    return crypto_ed25519_check(m + 8, t->cpk, sm, sizeof sm) ? -2 : 0;
+    return zc_ed25519_check(m + 8, t->cpk, sm, sizeof sm) ? -2 : 0;      /* (with the small-order refusal, as everywhere) */
 }
 static int client_fin(struct zt13 *t, const uint8_t *m, uint32_t n)
 {

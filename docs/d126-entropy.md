@@ -16,7 +16,9 @@ moments network frames arrive.
 The pool's credit answers one question: how many bits must somebody guess who knows everything else? That somebody is on
 the network. They know the machine's model, the programs, the time it started to a second or so, and every frame's
 timing; they may send frames when they like. They do not see the room, the keyboard or the mouse. Not defended against:
-a program on the same machine (without memory protection it can read the pool itself), somebody who watches the hand or
+a program on the same machine (without memory protection it can read the pool itself; with protection on it
+cannot, and since the audit of 2026-12-24, CON-05, the output's key is no longer taken from the pool at every read
+before the first seeding, which was the one way left to follow it), somebody who watches the hand or
 the screen with the pointer on it, and a mouse worked by a script (an emulator's, a robot's): its movement is worth what
 the script's secret is worth, and the kernel cannot tell a good script from a hand.
 

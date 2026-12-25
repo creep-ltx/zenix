@@ -33,14 +33,15 @@ void *zm_realloc(void *p, size_t n);
 void *zm_calloc(size_t n, size_t s);
 
 /* ---- the kernel's regions ---- */
-#define NREG 64                             /* slots; reg_max (-r, default 8: kernel/kernel.h) is the limit */
+#define NREG 1024                           /* slots; reg_max (-r, default 8) is the limit, which the allocator asks for
+                                             * (sys_memalloc_nreg: 16 an old kernel, 1024 since DESIGN D129) */
 static int reg_max = 8;
 static struct { void *p; uint32_t n; int pc; } reg[NREG];
 /* "short": the kernel's free memory as pieces (a busy machine's: KB/2, KB/4 ... 16 KB), a region from the smallest
  * piece it fits; given back to its piece */
 #define NPIECE 16
 static uint32_t piece[NPIECE]; static int npiece;
-static uint32_t held, held_peak, nreg, nreg_peak;
+static uint32_t held, held_peak, nreg, nreg_peak, reg_big;      /* reg_big: the biggest region ever asked for */
 static uint32_t kcost(uint32_t n) { return ((n + 15) & ~15u) + 16; }   /* kernel/mem.c's header and rounding */
 void *sys_memalloc(uint32_t n)
 {
@@ -59,11 +60,13 @@ void *sys_memalloc(uint32_t n)
             if (getenv("ZM_VERBOSE")) fprintf(stderr, "  region +%u\n", n);
             nreg++; held += kcost(n);
             if (nreg > nreg_peak) nreg_peak = nreg;
+            if (n > reg_big) reg_big = n;
             if (held > held_peak) held_peak = held;
             return p;
         }
     return 0;
 }
+uint32_t sys_memalloc_nreg(void) { return (uint32_t)reg_max; }
 int sys_meminfo(uint32_t out[4])           /* (a big machine: 64 MB free, so the policy's limits decide; "short": the
                                              * pieces' bytes) */
 {
@@ -239,8 +242,8 @@ static int stress(uint32_t seed)
         if (x) { check(x, "the end"); zm_free(x->p); take(x); }
     }
     printf("stress (seed %u, %d regions): %s; held at the peak %u KB for %u KB asked at the peak; %lu calls out of "
-           "regions; at the end %u B in %u regions\n", seed, reg_max, bad ? "FAILED" : "every block kept", held_peak / 1024,
-           live_peak / 1024, nfail, held, nreg);
+           "regions; the biggest region %u KB; at the end %u B in %u regions\n", seed, reg_max,
+           bad ? "FAILED" : "every block kept", held_peak / 1024, live_peak / 1024, nfail, reg_big / 1024, held, nreg);
     return bad;
 }
 
@@ -402,7 +405,8 @@ int main(int argc, char **argv)
             if (!zm_malloc(n)) break;
             t += n;
         }
-        printf("growth: %u KB asked, %u KB held in %u regions\n", t / 1024, held / 1024, nreg);
+        printf("growth: %u KB asked, %u KB held in %u regions, the biggest %u KB\n", t / 1024, held / 1024, nreg,
+               reg_big / 1024);
         return 0;
     }
     if (!strcmp(argv[1], "shrink")) {               /* 64 blocks of 64 KB shrunk to 2 KB (a fetch's buffer at its end) */

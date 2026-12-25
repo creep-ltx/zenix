@@ -110,7 +110,7 @@ static void when(u32 t, char *b)
 {
     if (!t) { snprintf(b, 20, "                "); return; }
     struct zdt d;
-    zdate(t, &d);
+    zldate(t, &d);
     snprintf(b, 20, "%04d-%02d-%02d %02d:%02d", d.year, d.mon, d.day, d.hour, d.min);
 }
 static void listing(struct fxlist *l, int lng, int local)

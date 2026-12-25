@@ -119,7 +119,8 @@ if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ] && [ "$ONLY" 
 fi
 [ "$ONLY" = js ] || [ "$ONLY" = sites ] || [ "$ONLY" = scale ] && exit 0      # (ZWEB_ONLY=js, sites or scale: no second boot)
 # the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
-ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
+# (ZWEB_LOW_FAST: another size in KB, to find the smallest machine the browser starts on: docs/d129-process-memory.md 9)
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=${ZWEB_LOW_FAST:-8192}" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/zl.fs-uae" "$OUT/zl-script.txt" "$OUT/zl" \
     >"$OUT/shot-low.log" 2>&1
 exit 0

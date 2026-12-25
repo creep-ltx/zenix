@@ -684,7 +684,7 @@ THEMES = {
         metrics=['radius 3', 'border 1',
                  'frame 6 24 12 6', 'title 24', 'corners 5 0', 'title-centre yes', 'title-pad 6',
                  'gadget close left 6', 'gadget depth right 22', 'gadget zoom right 42', 'gadget iconify right 62',
-                 'gadget-y 3', 'gadget-gap 2', 'title-band 6 18',
+                 'gadget-y 3', 'gadget-gap 2', 'title-band 6 18', 'menu-text accent',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 24', 'background-panel gradient #F6F6F6 #D6D6D6'],
         fonts=['font-ui go 13', 'font-bold go-medium 13', 'font-title go-medium 13', 'font-mono go-mono 13',

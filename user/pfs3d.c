@@ -3,6 +3,7 @@
 #include "../tools/host/zhost.h"           /* the host tests (tools/host/fsd-host.c built with -DPFS3D) */
 #else
 #include "libz.h"
+#include "ztz.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 #endif
@@ -1064,6 +1065,7 @@ static int readonly = 1;
 #else
 int main(int argc, char **argv)
 {
+    ztz_who(ZTZ_CLOCK);                 /* the dates on the volume: the zone of the machine's clock (D128) */
     if (argc < 2) { dprintf(1, "usage: pfs3d DEVICE [-id START,SIZE] [-o OPTIONS]\n"); return 2; }
     const char *dev = argv[1], *id = 0;
     for (int i = 2; i + 1 < argc; i += 2) {

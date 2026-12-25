@@ -101,6 +101,11 @@ const char *zprogname(void);                          /* argv[0]'s last part, as
 struct zdt { int year, mon, day, hour, min, sec, wday, yday; };  /* mon 1-12, day 1-31, wday 0 = Sunday, yday 0-365 */
 void zdate(u32 t, struct zdt *d);                     /* seconds since 1970 (UTC, to 2106) as a date */
 long zdays(int y, int m, int d);                      /* the days from 1970-01-01 to a date (m 1-12) */
+/* local time (DESIGN D128, user/ztz.h: the zone's lookup; every time shown goes through these): */
+u32 zlocal(u32 t);                                    /* UTC -> local seconds, for zdate */
+void zldate(u32 t, struct zdt *d);                    /* zdate of the local time */
+u32 zutc(u32 l);                                      /* local seconds (a time typed) -> UTC */
+const char *zlzone(u32 t);                            /* "CET", "CEST", "+0530" (until the next call) */
 char *zslurp(const char *path, u32 max, u32 *len);    /* the whole file, malloc'd and NUL-terminated; 0 and zerrno
                                                        * (EFBIG: more than max bytes, refused, never cut) */
 int zdbgload(void);                                   /* D68: the debugger's kernel part loaded: 0; 1 the file
@@ -228,6 +233,7 @@ u32 zu8prev(const char *s, u32 pos);            /* where the character before po
 int zu8width(u32 c);                            /* a code point's columns: -1, 0, 1 or 2 */
 int zu8cols(const char *s, u32 n);              /* the columns of n bytes */
 u32 zu8fit(const char *s, u32 n, int cols);     /* the bytes of whole characters that fit in cols columns */
+u32 zname_tty(const char *s, char *out, u32 cap);   /* a name for a terminal: each control character a '?' -> length */
 
 /* pseudo-terminals (DESIGN D20 7.2, user/zpty.c): /dev/ptmx and /dev/pts/N; the window size through ioctl (zsock.c) */
 #ifndef TIOCGWINSZ
@@ -255,3 +261,16 @@ int peer_wr(struct umsg *m, u32 addr, u32 len);
 int peer_str(struct umsg *m, u32 addr, u32 max);    /* a string there: peer_rd of the longest range of at most max
                                                  * bytes that is the client's; 1 if it holds the string's 0 (or is max
                                                  * bytes: the caller stops there) */
+
+/* Whole files in big pieces: each read and write of a file is a request to its server, whatever its size, so 1 KB
+ * pieces cost sixteen times the requests of 16 KB. The caller starts with a small buffer of its own and asks here when
+ * a read has filled it (a short file never pays for the big one): 16 KB of the process's own memory (whole pages with
+ * memory protection on, lent to the server as they are), kept for its next file; b itself when there is none */
+#define ZBIG 16384u
+static inline void *zbigbuf(void *b, u32 *n)
+{
+    static void *p;
+    if (*n >= ZBIG || (!p && !(p = sys_memalloc(ZBIG)))) return b;
+    *n = ZBIG;
+    return p;
+}
