@@ -69,6 +69,10 @@ void serial_flush(void);
 int serial_tx_pending(void);
 void serial_tx_drain(void);
 void serial_rx_isr(void);               /* level 5: queues the byte only */
+struct proc;
+void fd_exit(const struct proc *p);     /* floppy.c (DRV-05): p ended while asleep inside a floppy operation */
+void serial_tx_isr(void);               /* level 1 (DRV-03): Paula's transmit buffer is empty: the ring's next bytes */
+void irq1_entry(void);
 void serial_work(void);                 /* process context: the queued bytes to the tty, the 0x1d test hook */
 void irq5_c(void);
 /* /dev/ttyS0 (DESIGN D12): one process at a time owns the port; then the console copy, the kernel log's copy and the
@@ -126,7 +130,7 @@ void *memmove(void *d, const void *s, unsigned long n);
 extern volatile u32 ticks;
 u32 hr_time(void);          /* E-clock ticks (eclock_hz), CIA-B timers A+B; wraps after ~1.7 h; never early */
 extern u32 eclock_hz;       /* 709379 (PAL) or 715909 (NTSC), read at boot */
-extern u32 tick_hr;         /* D96: hr_time() at the last tick (SYS_ticks 3) */
+u32 tick_since(void);       /* D96: E-clock counts since the last tick (SYS_ticks 3) */
 extern volatile u32 par_acks;   /* DESIGN D39: falling edges on the parallel port's ACK line (CIA-A's FLG) since boot,
                                  * counted by the level-2 handler at every read of CIA-A's ICR; DRV_PARACK reads it */
 u32 rtc_read(void);
@@ -167,6 +171,28 @@ extern u8 cache_dmode;               /* CACHE_D_*: what the data cache does (Emu
 #define MEM_LOW1G    4u         /* fast RAM ending below 1 GB: what the Pi 4's VideoCore can read (the mailbox) */
 #define MEM_USER     8u         /* DESIGN D41: a process's own memory: whole pages while memory protection is on */
 #define MEM_LOW16M  16u         /* ending below 16 MB, the 24-bit addresses (SYS_memalloc's MEMA_LOW, d29 16.19) */
+#define MEM_KEEP    32u         /* a request of a user who is not root: refused when it would leave less than mem_keep
+                                 * bytes free (audit 2026-12-24 K-04, K-05; docs/d129-process-memory.md 10) */
+/* Audit 2026-12-24 K2-01: with memory protection on a process sees its blocks' whole pages, and what the last
+ * owner (another user's program, the kernel) left in them. So a block handed to a process is cleared on the way out:
+ * MEM_ZERO all of its pages (a driver's DMA memory; SYS_memalloc clears by itself), MEM_ZTAIL only what follows the
+ * bytes asked for up to the page's end (a program's blocks: the loader fills or clears the rest itself). Both do
+ * nothing without protection: every byte of the machine is readable there anyway. */
+#define MEM_ZERO    64u
+#define MEM_ZTAIL  128u
+extern u32 mem_keep;            /* bytes of memory only root's processes and the kernel may take (SYS_limit) */
+extern u16 lim_uprocs;          /* processes one user who is not root may have at a time (SYS_limit) */
+/* what the tables keep back for root (a user's request is refused while no more than this is free) */
+#define KEEP_PROCS 4
+#define KEEP_FILES 8
+#define KEEP_PORTS 2
+#define KEEP_PTYS  1
+struct proc;
+struct proc *proc_owning(u32 data);     /* proc.c: the live process whose own block starts at data, or 0 */
+int proc_blame(struct proc *p, const char *what);       /* proc.c: said and ended -> 1; pid 1 or none: 0 */
+u32 mem_sum_used(u32 skip);             /* mem.c (ZINE-01): the sum of Zenix's used fast RAM and the kernel's code */
+void *kmalloc_u(u32 n);         /* kmalloc for a request of the running process: with MEM_KEEP unless it is root's */
+long lim_call(u32 which, u32 v);        /* proc.c: SYS_limit */
 void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem);
 /* DESIGN D15: the update bundle zenixboot left in memory (bootinfo +0x78..+0x80), checked and reserved by mem_init as
  * a block in use, given back by SYS_update RELEASE; SYS_update itself is in syscall.c */
@@ -211,7 +237,9 @@ extern int tcols;
  * every process naming it as its controlling tty are gone */
 #define NPTY 8
 #define PTY_FIRST (NCONS + 1)
-#define NTTYS (NCONS + 1 + NPTY)        /* tty numbers 1 .. NTTYS - 1 (0: none) */
+#define NTTYS (NCONS + 1 + NPTY + 1)    /* tty numbers 1 .. NTTYS - 1 (0: none) */
+#define TTY_GONE (NTTYS - 1)            /* audit 2026-12-24 CON-01: the tty of what a console's hang-up left behind: no
+                                         * console, no pty: reads end, writes fail, as a hung-up pty's */
 #define PTY_MINO 0x100
 #define PTY_ROWS 24                     /* a new pty's size until its master sets one */
 #define PTY_COLS 80
@@ -229,6 +257,10 @@ int term_regrid(int rows, int cols);    /* D28 22, D65: every console's grids fo
                                          * (trows, tcols changed): the text moved into them, the old ones freed */
 void tty_winch_consoles(void);          /* SIGWINCH to each console's foreground (its size changed) */
 void term_redraw(void);                 /* the console shown, drawn again from its grid (a new depth) */
+void term_hangup(int w);                /* term.c (CON-01): console w as new: font, rules, screen, scrollback */
+void vfs_tty_gone(int n, const struct proc *p);     /* vfs.c (CON-01): p's descriptors of console n go dead */
+int con_ready(int w);                   /* console w's record and tty exist or could be made (0: no memory: K-14) */
+int tty_ready(int i);
 /* DESIGN D20: a console's loaded 8-bit font (256 glyphs of 8 x 8, PSF1) and the console rules */
 struct gfont;
 struct gfont *gfx_font_new(const u8 *glyphs);   /* 2,048 bytes copied (and the table for planes) -> 0 no memory */
@@ -310,7 +342,7 @@ u32 ide_sectors(void);
 int ide_read(u32 lba, u32 count, void *buf);
 int ide_write(u32 lba, u32 count, const void *buf);
 int ide_flush(void);                     /* ATA FLUSH CACHE: the drive's write cache is on the platter */
-void ide_stray_irq(void);                /* level 2 without a CIA cause: clear Gayle's IDE interrupt latch */
+int ide_stray_irq(void);                 /* level 2 without a CIA cause: clear Gayle's IDE interrupt latch -> 1 if it was */
 int ide_gayle(void);                     /* 1: an A600/A1200 Gayle answered its ID (it has the PC Card slot; D36) */
 
 /* blk.c: the one raw disk (IDE or SD card) behind the disk server */
@@ -335,6 +367,10 @@ int input_inject(const u8 *rec, int n); /* CON_INPUT's mouse records -> n (a par
 /* audio.c: Paula beep (the terminal bell) */
 void beep(u32 hz, u32 ms);
 void audio_tick(void);                  /* from the 100 Hz tick */
+extern u8 rtc_pending;                  /* rtc.c (DRV-09): the boot's clock not yet seen to tick */
+void rtc_check(void);
+void audio_work(void);                  /* kwork: the first beep's log line (DRV-11) */
+void sock_work(void);                   /* kwork: the network watchdog's kill (DRV-16) */
 void audio_hold(int on);                /* D40: the sound server holds Paula (1) or let it go (0): the channels stopped */
 
 /* a3000.c: the Amiga 3000's on-board SCSI (WD33C93A + DMAC) */
@@ -386,6 +422,12 @@ struct zexl {
 };
 #define ZEXL_MAGIC 0x5a45584cu
 union zhdr { struct zexe v1; struct zex2 v2; struct zexl l; };
+/* D129 (docs/d129-process-memory.md 3): the split record a ZEXE or ZEXL file may end with, directly after its tables:
+ * the image's first text_size bytes are code and constants, the table's first nrel_code relocations point there, the
+ * others into the data part. A loader that does not know it loads the file in one block. */
+struct zspl { u32 magic, text_size, nrel_code, zero; };
+#define ZSPL_MAGIC 0x5a53504cu
+#define SPLIT_MIN  (64u << 10)          /* a program whose memory is less in all stays one block */
 #define ZEXE_MEM_MAX   (16u << 20)     /* the loader refuses a program asking for more (image + bss) */
 #define ZEXE_FILE_MAX  (16u << 20)     /* ... or a program file larger than this (-EFBIG; was 256 KB until 2026-11-13) */
 #define ZEXE_STACK_MIN 4096u            /* a stack size in the header, if not 0, lies in this range */
@@ -559,9 +601,11 @@ int may_signal(const struct proc *p);   /* syscall.c: 0, -ESRCH or -EACCES */
 #define PRIO_PROCESS 0                  /* SYS_getpriority / SYS_setpriority: who is a pid (0: the caller) */
 #define PRIO_PGRP    1                  /* not supported: -EINVAL (frozen, D16 rule 8) */
 #define PRIO_USER    2                  /* who is a user id (0: the caller's real user id) */
-#define NREG  16                /* extra memory regions per process (16: the allocator holds big blocks exactly in
-                                 * regions of their own and grows its chunks by the request, docs/d27-c-library.md
-                                 * "The allocator"; 8 more cost 2 KB of the kernel's bss) */
+#define NREG_MAX 1024           /* memory regions a process may hold at a time (D129, docs/d129-process-memory.md: its
+                                 * table is a kernel block of its own, REG_FIRST entries at first, doubled when full;
+                                 * 16 slots in every process slot until 2026-12-24) */
+#define REG_FIRST 8
+struct preg { u32 base, size; };
 #define ENVMAX 1024
 /* spawn's arguments (frozen): at most SPAWN_ARGC words and SPAWN_ARGBYTES bytes of text, the 0 after each word counted;
  * more is -E2BIG. Also the limit on a script's rewritten list (DESIGN D53 3.10). */
@@ -578,10 +622,18 @@ struct proc {                   /* start.S relies on the first three: */
     int pid, ppid;
     int exit_code;
     u32 wake;                   /* P_SLEEP: tick to wake at */
-    u32 base, span;             /* the process's own memory (image+bss+stack) */
+    u32 base, span;             /* the process's own memory: image+bss+stack, or (D129, a big program) its data part:
+                                 * data, bss and its library's data; then its code and its stack are blocks of their
+                                 * own, listed in reg */
     u32 kstk, ktop, ustk;       /* stack guard (proc.c): bottom and top of the kernel stack, bottom of the user stack
                                  * (0: none, pid 0); a guard pattern lies at each bottom */
-    struct { u32 base, size; } reg[NREG];   /* memalloc'd blocks */
+    u32 stop;                   /* the top of the user stack (the arguments end there) */
+    struct preg *reg;           /* D129: its blocks besides base/span, sorted by address, nreg in use of creg: the
+                                 * memalloc'd regions, and a split program's code and stack (a kernel block the process
+                                 * owns: freed with it) */
+    u16 nreg, creg;
+    u32 xcode, xsize;           /* D129: a split ZEXE/ZEXL program's own code block (0, 0: none) */
+    u32 sblk;                   /* D129: the block the stack is, when it is one of its own (0: inside base/span) */
     u32 cwd_ino;
     char *cwd;                  /* the working directory as text (fsproto.h; a longer one is refused): a copy shared with
                                  * the processes that inherited it, counted (vfs.c cwd_hold, cwd_drop; audit OS-6) */
@@ -638,7 +690,11 @@ struct proc {                   /* start.S relies on the first three: */
     u16 groups[NGROUPS];
     u32 grp_id;                 /* which list it holds: a new number at every set (0: none set), so that the cache
                                  * of a mount's search check (vfs.c mount_search) is keyed by uid, gid and this */    /* D57 (docs/d57-zine-guest.md 12.3, proc.c guest_*): a guest of ZINE's guest mode */
+    struct umsg *srv_msg;       /* K-10 (ipc.c): the request it took last as a server, and whose it is */
+    struct proc *srv_cli;
     u32 g4;                     /* K1: the long written at address 4 while it runs (0: not a guest) */
+    u32 g0;                     /* ZINE-03: with protection on, the page of the kernel's its tree shows at address 0 (g4 in
+                                 * it, read only): the real address 4 stays 0. 0: without protection */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
@@ -680,6 +736,13 @@ int user_ok_rd(const struct proc *p, u32 ptr, u32 len);   /* ... or its shared c
 int user_ok_call_wr(struct proc *p, u32 ptr, u32 len);
 int user_ok_call_rd(struct proc *p, u32 ptr, u32 len);
 u32 user_rd_extent(const struct proc *p, u32 ptr);        /* how many bytes from ptr on user_ok_rd allows (0: none) */
+/* D129: p's table of blocks (sorted by address) */
+int reg_below(const struct proc *p, u32 a);     /* the last entry starting at or below a, or -1 */
+int reg_at(const struct proc *p, u32 a);        /* the entry whose block holds a (its end counts), or -1 */
+int reg_user(const struct proc *p, u32 base);   /* the entry of the region SYS_memalloc gave at base, or -1 */
+int reg_room(struct proc *p);                   /* room for one more entry: 0, -ENOMEM (the limit, or no memory) */
+void reg_add(struct proc *p, u32 base, u32 size);       /* (after reg_room) */
+void reg_del(struct proc *p, int i);
 /* Stack guard (proc.c): a pattern at the bottom of every kernel and user stack, checked with the stack pointers at
  * every task switch, at every system call, at the tick when it interrupts user code and when a program faults.
  * stack_bad: 0, STK_KERNEL or STK_USER (ksp/usp: the stack pointers now; usp 0 = not known, only the guard).
@@ -694,7 +757,7 @@ void stack_fail(struct proc *p, int which);
 /* (D57: a guest's tasks run on stacks in its regions: outside the stack block it is suspect, and stack_bad accepts it) */
 static inline int stack_user_suspect(const struct proc *p, u32 usp)
 {
-    return p->ustk && (usp < p->ustk + 16 || usp > p->base + p->span || *(const u32 *)(unsigned long)p->ustk != STACK_GUARD0);
+    return p->ustk && (usp < p->ustk + 16 || usp > p->stop || *(const u32 *)(unsigned long)p->ustk != STACK_GUARD0);
 }
 void ready(struct proc *p);         /* make a blocked process runnable; a stopped one stays stopped (D16 rule 2) */
 extern int ntimer;                  /* sleepers (P_SLEEP) plus alarms set: gates the tick's scan (D16 rule 3) */
@@ -847,7 +910,9 @@ struct seg {
     u8 m;                       /* the key: mount slot, generation, inode, size, modification time */
     u32 gen, ino, fsize, mtime;
     u8 world;                   /* DESIGN D60 section 4: the file is readable by everyone (o+r): global pages */
+    u16 sure;                   /* K-09: seg_doubt + 1 when its sum was last found right (0: never) */
 };
+extern u16 seg_doubt;
 u32 seg_sum(u32 code, u32 size);
 struct seg *seg_find(const struct exec_src *x, u32 size, const char *path);   /* a reference to a listed, intact one */
 struct seg *seg_enter(const struct exec_src *x, u32 code, u32 size, u32 sum, const char *path, int *made);   /* list
@@ -943,6 +1008,8 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
                            * d29 16.19: ZINE's loader; other bits ignored) */
 #define MEMA_CHIP    1
 #define MEMA_LOW     2
+#define MEMA_NREG    0x100     /* D129: with a size of 0 (which every kernel before answered with 0): how many regions a
+                                * process may hold on this kernel (NREG_MAX); malloc asks once */
 #define SYS_memfree  19
 #define SYS_ticks   20   /* 0 -> the 100 Hz tick count (wraps); 1 -> whole seconds since boot (unsigned, F9); 2 -> CLOCK_* bits;
                           * 3 -> microseconds into the current second, 0-999,999 (D96: the tick's count and the E-clock
@@ -1238,6 +1305,8 @@ int tty_type(int con, const u8 *b, int n);      /* CON_INPUT's text -> bytes tak
 #define TTYC_OWNER      3    /* arg a uid: root only, a pty: who may open its slave (login sets the user) */
 #define TTYC_SCTTY      4    /* arg 0: the caller's controlling tty becomes this one and the caller its session leader,
                               * if nobody (else) living leads it (-EPERM); TIOCSCTTY's subset, used by libz's setsid */
+#define TTYC_HANGUP     6    /* arg 0, root, a console's descriptor: the console hangs up (CON-01, tty.c tty_hangup): init
+                              * calls it when a session there ended, before the next login */
 #define TTYC_MODE       5    /* arg TTY_* bits: a pty's SLAVE's mode (as SYS_ttymode on one's own tty) -> the old mode;
                               * -EINVAL for other bits, a master, a console (D57 19.2) */
 struct uwinsize { u16 row, col, xpixel, ypixel; };   /* Linux's struct winsize (frozen) */
@@ -1282,7 +1351,10 @@ struct ucallbuf { u32 addr, len, flags; };
 struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
 /* D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode. guest(op, a, b) */
 #define SYS_guest      103
-#define GUEST_ON        1    /* a: the long for address 4 (in the caller's memory, not a valid ExecBase) -> AttnFlags */
+#define GUEST_ON        1    /* a: the long for address 4 (in the caller's memory, not a valid ExecBase) -> AttnFlags.
+                              * Open to every process on purpose (a guest is an ordinary user's program): what it
+                              * gives is its own faults as signals, page 0 read only and its long at address 4 (audit
+                              * 2026-12-24 ZINE-04; ZINE-03, the long a keyboard reset may find there, is open) */
 #define GUEST_CACHE     2    /* the caches flushed as after a program's load -> 0 (any process) */
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
@@ -1309,6 +1381,12 @@ extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's 
 #define FK_EMU68        5
 #define FPUI_USABLE 0x100    /* FPU_ON would succeed (an FPU, and on a real 68040/060 its FPSP part loaded) */
 #define FPUI_NEEDSP 0x200    /* a real 68040/060 whose FPSP part is not loaded yet */
+/* Audit 2026-12-24 K-04, K-05 (docs/d129-process-memory.md 10): limit(which, value) -> the value now; a value other
+ * than LIM_ASK sets it (root; -EPERM, -EINVAL) */
+#define SYS_limit      106
+#define LIM_RESERVE     0    /* KB of memory only root's processes and the kernel may take (at most 65536) */
+#define LIM_UPROCS      1    /* processes one user who is not root may have at a time (1 .. the process slots) */
+#define LIM_ASK 0xFFFFFFFFu
 /* DESIGN D121 (docs/d121-time.md 4): the battery clock now. rtc(op, t) */
 #define SYS_rtc        105
 #define RTC_READ        0    /* a2 a struct urtc (rtcdigits.h) filled: the digits now, the hour form, the chip; any process */

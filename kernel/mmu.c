@@ -564,8 +564,8 @@ KMMU static int view(u32 *r, const struct proc *p, int in, int code)
     int bad = 0;
     if (!(p->base & (MMU_PG - 1)))
         bad |= tflip(r, p->base, p->base + p->span, rw);
-    for (int i = 0; i < NREG; i++)
-        if (p->reg[i].base && !(p->reg[i].base & (MMU_PG - 1)))
+    for (int i = 0; i < p->nreg; i++)   /* (D129: its regions, and a split program's code and stack blocks) */
+        if (!(p->reg[i].base & (MMU_PG - 1)))
             bad |= tflip(r, p->reg[i].base, p->reg[i].base + p->reg[i].size, rw);
     if (code && p->csize && !(p->code & (MMU_PG - 1)))
         bad |= tflip(r, p->code, p->code + p->csize, in ? codebits(p) : 0);
@@ -678,7 +678,7 @@ slotmask mmu_winners;                   /* (resident) bit n: procs[n] holds a wi
 struct inbox { u32 pg[NIBPG]; slotmask busy; u8 rr, npg; u8 used[NPROC_MAX]; struct krec *rec[NPROC_MAX]; };   /* used: the end
                                          * of the copies of a request it never saw, in longs (cleared before the slot
                                          * is used again); npg: its pages; rec: the request whose copy a slot holds */
-struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 idp, pown, kept, pad[3]; };    /* b: its bounce pages
+struct win { struct krec *k; u32 a, n; u8 srv, wr, sync, nb; u8 b[WIN_BNC]; u8 idp, pown, kept, gone, pad[2]; };    /* b: its bounce pages
                                          * (bncs[]); idp: its part pages that are wholly the client's own memory are
                                          * mapped as they are (a service's window, D60 stage 3); pown: bit 1 its first
                                          * page, bit 2 its last, mapped so by it; kept: made at the receive (stage 6:
@@ -750,9 +750,10 @@ KMMU static int own_page(const struct proc *s, u32 p)
 {
     if (ovl(p, s->base, s->span) || (s->csize && ovl(p, s->code, s->csize)))
         return 1;
-    for (int i = 0; i < NREG; i++)
-        if (s->reg[i].base && ovl(p, s->reg[i].base, s->reg[i].size))
-            return 1;
+    int i = reg_below(s, p + MMU_PG - 1);       /* (the last block starting below the page's end: no two blocks share
+                                                 * a page) */
+    if (i >= 0 && ovl(p, s->reg[i].base, s->reg[i].size))
+        return 1;
     struct inbox *ib = ibx[s->slot];
     for (u32 i = 0; ib && i < NIBPG; i++)
         if (ib->pg[i] == p)
@@ -973,7 +974,8 @@ KMMU static int bnc_get(int si, u32 lp, u32 lo, u32 hi, int wr)
     u32 pp = nbpool ? bpool[--nbpool] : 0;
     if (!pp) {
         PF(pf_bn++;)
-        void *n = mem_alloc(MMU_PG, MEM_USER, 0);   /* page-aligned (protection is on), fast RAM first; the kernel's */
+        void *n = mem_alloc(MMU_PG, MEM_USER | MEM_ZERO, 0);    /* page-aligned (protection is on), fast RAM first; the
+                                                 * kernel's; cleared (K2-01: a server sees the whole page) */
         if (!n)
             return -1;
         pp = (u32)n;
@@ -1189,7 +1191,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static void win_drop_i(struct 
             u32 lo, hi;
             wpart(w, p, &lo, &hi);
             if (nb < w->nb && bncs[w->b[nb]].lp == p)
-                bnc_put(w->b[nb++], lo, hi, back && w->wr && !w->sync);
+                bnc_put(w->b[nb++], lo, hi, back && w->wr && !w->sync && !w->gone);
             else if (t->root && !own_page(s, p) && (wwhole(w, p) || (w->pown & wbit(w, p))) &&
                      dget(t->root, p) == (p | D_PAGE | cmode(p) | D_VALID | (w->wr ? 0 : D_WP))) {
                 dkeep = 1;              /* D60 stage 3: a server's tree keeps the tables of its clients' memory (as
@@ -1235,6 +1237,7 @@ KMMU __attribute__((optimize("no-function-cse"))) static int win_make_i(struct k
     w->srv = (u8)si;
     w->wr = (u8)wr;
     w->sync = 0;
+    w->gone = 0;
     w->nb = 0;
     w->idp = (u8)own;                   /* (s is current: give and peer run in the server) */
     w->kept = gown >= 0;                /* (made by mmu_give_: the next receive can take it over) */
@@ -1331,7 +1334,9 @@ KMMU static void wsync(struct win *w, int out)
         u32 lo, hi;
         wpart(w, b->lp, &lo, &hi);
         void *in = (void *)(b->pp + (lo & PGM));
-        if (out)
+        if (w->gone)
+            ;                           /* (K2-02: the client's block was freed: nothing goes there, nothing comes) */
+        else if (out)
             mmu_fcpy((void *)lo, in, hi - lo);
         else
             mmu_fcpy(in, (const void *)lo, hi - lo);
@@ -1772,6 +1777,10 @@ const struct ucalldecl *mmu_decl;       /* (resident: set by syscall.c's SYS_cal
 KMMU static int gflip(const struct grant *g, int in)
 {
     struct tree *t = &trees[g->slot];
+    if (!g->lo && t->root) {            /* ZINE-03: a guest's address 0: its own page g0, never the machine's */
+        u32 z = procs[g->slot].g0;
+        return dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0);
+    }
     return t->root ? tflip(t->root, g->lo, g->hi, in ? D_VALID | g->how : TIDY) : 0;
 }
 
@@ -1961,9 +1970,9 @@ KMMU static int mmu_shmfree_(u32 base)
     }
     if (kept) {
         struct tree *t = &trees[current->slot];
-        for (int i = 0; i < NREG; i++)
-            if (current->reg[i].base == base && t->root)
-                tflip(t->root, base, base + current->reg[i].size, TIDY);
+        int i = reg_user(current, base);
+        if (i >= 0 && t->root)
+            tflip(t->root, base, base + current->reg[i].size, TIDY);
     }
     leave(s);
     return kept;
@@ -1977,9 +1986,9 @@ KMMU static long mmu_shm_(u32 op, u32 a, u32 arg)
     if (op == SHM_OFFER) {
         u32 size = 0;
         int claim = 0, n = 0, nt = 0, all = 0, to = (int)(arg & ~SHMF_RO);
-        for (int i = 0; i < NREG && a; i++)
-            if (p->reg[i].base == a)
-                size = p->reg[i].size;
+        int ri = reg_user(p, a);        /* (D129: a region memalloc gave, never the program's code or stack block) */
+        if (ri >= 0)
+            size = p->reg[ri].size;
         if (!size && drv_dmamem(a, &size))
             claim = 1;
         if (!size)
@@ -2433,6 +2442,12 @@ KMMU static void mmu_freed_(u32 data, u32 len, u32 owner)
     for (int i = 0; i < NSHMT; i++)
         if (shms[i].size && shms[i].base - data < len)
             shms[i].size = 0;
+    /* audit 2026-12-24 K2-02: a window that lies on the freed block never copies its part pages back into it (the
+     * block is somebody else's by the time its request is answered). Reachable only when a driver's DMA memory that
+     * a client took by SYS_shm is freed while a request with a buffer in it is still held */
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].k && wins[i].n && wins[i].a < data + len && wins[i].a + wins[i].n > data)
+            wins[i].gone = 1;
     leave(s);
 }
 
@@ -2470,8 +2485,10 @@ KMMU static const char *zine_bad(void)
             continue;                   /* (an ended one's memory is freed) */
         if (p->state > P_EV || p->pid <= 0 || (p->span && !used_blk(p->base, ~0u)) || (p->csize && !used_blk(p->code, ~0u)))
             return "slots";
-        for (int r = 0; r < NREG; r++)
-            if (p->reg[r].base && !used_blk(p->reg[r].base, ~0u))
+        if (p->nreg > p->creg || (p->creg && !used_blk((u32)p->reg, (u32)p->pid)))
+            return "slots";             /* (D129: its table of regions, a kernel block it owns) */
+        for (int r = 0; r < p->nreg; r++)
+            if (!p->reg[r].base || !used_blk(p->reg[r].base, ~0u))
                 return "slots";
         for (u32 j = 0; ibx[i] && j < NIBPG; j++)
             if (ibx[i]->pg[j] && !used_blk(ibx[i]->pg[j], (u32)p->pid))

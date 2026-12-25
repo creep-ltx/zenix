@@ -56,6 +56,8 @@ static struct dbg *mine(int pid)
 
 static struct dbg *dbg_new(void)
 {
+    if (current->uid && ndbg >= NDBG - 1)       /* CON-13 (FA-41): the last one is root's */
+        return 0;
     for (int i = 0; i < NDBG; i++)
         if (!dbgs[i]) {
             struct dbg *d = kmalloc(sizeof *d);
@@ -192,7 +194,9 @@ static int in_image(const struct proc *p, u32 a)
         return 1;
     /* a ZEXE block (a5 0) or a ZEXL program's own image (D72: a5 its library's data, above the image; a struct proc
      * flag would cost every slot 2 bytes: there is no gap) - not a ZEX2 program's data (a5 = base) */
-    return p->a5 != p->base && a >= p->base && a + 2 <= p->ustk;
+    if (p->xsize)                       /* D129: its code is a block of its own */
+        return a >= p->xcode && a + 2 <= p->xcode + p->xsize;
+    return p->a5 != p->base && a >= p->base && a + 2 <= (p->sblk ? p->base + p->span : p->ustk);
 }
 
 static long resume(struct proc *p, struct dbg *d, int step, u32 sig)
@@ -474,7 +478,8 @@ static long mod_sys(u32 op, u32 pid, u32 arg)
     if (op == DBG_INFO) {
         if ((n = usize(arg, UDBGINFO_FIRST, 1)) < 0)
             return n;
-        struct udbginfo i = { sizeof i, p->base, p->span, p->code, p->csize, p->a5, p->seg ? p->seg->refs - 1u : 0 };
+        struct udbginfo i = { sizeof i, p->base, p->span, p->code, p->csize, p->a5, p->seg ? p->seg->refs - 1u : 0,
+                              p->xcode, p->xsize };
         memcpy((void *)arg, &i, (u32)n < sizeof i ? (u32)n : sizeof i);
         return 0;
     }

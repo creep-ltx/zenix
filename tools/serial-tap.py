@@ -92,6 +92,8 @@ cond = threading.Condition()
 
 
 SGR = re.compile(rb"\x1b\[[0-9;:]*[mK]")   # colour codes and erase-to-end-of-line: not part of the text waited for
+KSTACK_LINE = re.compile(rb"kernel stack: pid \d+ \([^)\n]*\) used about \d+ of \d+ bytes: over three quarters")
+kstack_said = False
 
 
 def wait_start(echo):
@@ -282,3 +284,10 @@ with open(log, "wb", 0) as f:
             with cond:
                 received.extend(data)
                 cond.notify_all()
+            # audit 2026-12-24 K-07: the kernel says when a process used over three quarters of its 4 KB kernel stack
+            # (kernel/proc.c kstack_used); in any test that is a failure, whatever the test checks
+            if not kstack_said:
+                m = KSTACK_LINE.search(received, max(0, len(received) - len(data) - 200))
+                if m:
+                    kstack_said = True
+                    fail_wait("the kernel's stack budget: " + m.group(0).decode("latin1"))

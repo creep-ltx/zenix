@@ -1381,6 +1381,8 @@ static void command(char *line)
             us_of(sys_hrtime() - arm_t) / 1000u);
     } else if (!strcmp(w[0], "right") && n >= 2) { btn = atoi(w[1]) ? 2 : 0; mouse_raw(0, 0, btn); settle(); }
     else if (!strcmp(w[0], "session") && smode) {
+        sys_setfg(0);                   /* the console is nobody's, as init and dlogin leave it: this session's programs
+                                         * may use it whatever their group (kid_add's), as ZINE's hand-over asks */
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
         kid_add(pid);

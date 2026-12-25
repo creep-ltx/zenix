@@ -204,7 +204,8 @@ static void paula(int old)
 #define LC(x) 0xA0, (unsigned short)((x) >> 16), 0xA2, (unsigned short)(x), 0xA4
     unsigned short w1[] = { LC(k), 64, 0x96, 0x8001 }, w2[] = { LC(a), 64, 0xA6, 400, 0xA8, 0 },
                    w3[] = { LC(a + 8150), 64 }, w4[] = { LC(f), 64 }, w5[] = { 0x96, 0x8201 }, w6[] = { 0xA0, 0 },
-                   w7[] = { 0x96, 0x8001 }, w8[] = { 0x96, 0x0001 };
+                   w7[] = { 0x96, 0x8001 }, w8[] = { 0x96, 0x0001 },
+                   w9[] = { 0xA1, 0x0001 }, w10[] = { 0xA3, 0x2000 }, w11[] = { 0xA7, 0 };     /* odd offsets (DRV-01) */
 #define N(w) (int)(sizeof w / 4)
     int r1 = aud(c, N(w1), w1), r2 = aud(c, N(w2), w2), r3 = aud(c, N(w3), w3), r4 = aud(c, N(w4), w4),
         r5 = aud(c, N(w5), w5), r6 = aud(c, N(w6), w6), r7 = aud(c, N(w7), w7);
@@ -212,8 +213,10 @@ static void paula(int old)
     sys_memfree(chip);
     int off = !(aud(c, 0, 0) & 1), r8 = aud(c, N(w7), w7);     /* stopped by the free; on again: no pointer checked */
     aud(c, N(w8), w8);
+    int r9 = aud(c, N(w9), w9), r10 = aud(c, N(w10), w10), r11 = aud(c, N(w11), w11);
     dprintf(1, "msgpingd: paula kernel %d own %d past %d fast %d dmaen %d lch %d play %d on %d freed-off %d again %d\n",
             r1, r2, r3, r4, r5, r6, r7, on, off, r8);
+    dprintf(1, "msgpingd: paula odd %d %d %d\n", r9, r10, r11);
     *(volatile unsigned short *)0xDFF0A8 = 0;       /* the chips' page is not ours: this ends us */
     dprintf(1, "msgpingd: paula: wrote Paula myself\n");
 }

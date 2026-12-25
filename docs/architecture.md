@@ -427,7 +427,7 @@ stale.
 Polled from the 100 Hz tick: JOY0DAT's two 8-bit counters give mouse movement (accumulated until read, so nothing is
 lost between reads), CIA-A port A bits 6 and 7 the left button and the joystick fire button, POTGOR the right and
 middle buttons; a joystick in port 2 is decoded from JOY1DAT. `SYS_input` (74) copies out
-{dx, dy, buttons, joystick} and clears the movement; `input` prints it. While a console is in graphics mode and shown
+{dx, dy, buttons, joystick} and clears the movement (for root and the shown console's foreground; anybody else reads zeros); `input` prints it. While a console is in graphics mode and shown
 (section 11, "Graphics mode") the tick takes the movement for the pointer instead (`input_take`): `SYS_input` then
 sees none.
 
@@ -577,7 +577,7 @@ No MMU means no per-process virtual addresses, so a program must run wherever it
 **Nothing in the header is trusted** (audit B7): before anything is allocated, `zexe_bad` checks that the image lies
 inside the file and holds the header, the relocation table lies inside the file (`nreloc` is compared with what is
 left after `reloc_off`, so `nreloc * 4` cannot wrap, and is at most `image_size / 2`, as each names its own even word: the
-table's kernel-heap block is never bigger than the image), memory is at least the image and at most `ZEXE_MEM_MAX`
+table's kernel-heap block is at most twice the image), memory is at least the image and at most `ZEXE_MEM_MAX`
 (16 MB), the file itself at most `ZEXE_FILE_MAX` (16 MB, -EFBIG and `exec: PATH refused: larger than 16 MB`; it was
 256 KB until 2026-11-13, a leftover of the first loader, which read the whole file into one kernel buffer; Lua built by
 tcc is 387 KB), and a stack size, if given, is between 4 KB and 1 MB; then every relocation offset is checked to name a whole
@@ -586,7 +586,7 @@ kernel logs `exec: PATH refused: WHY`, the spawn fails (the shell says "cannot r
 
 The loader (`proc_load` in `kernel/proc.c`) allocates the process's memory, **reads the image straight from the file
 system into it** (`fs_exec_open` / `fs_exec_read`: no buffer holding the whole file, so a spawn needs only the
-process's own memory plus the relocation table, a few KB for most programs and never more than half the image), zeroes the BSS, and adds the load address to every
+process's own memory plus the relocation table, a few KB for most programs and never more than twice the image), zeroes the BSS, and adds the load address to every
 word in the relocation table. Reading can block (messages to the file system server), so the process slot is chosen
 only after the image is in place and nothing blocks after that; two programs may be loading at the same time (the two
 stages of a pipeline). Only `R_68K_32` relocations are needed (PC-relative code stays valid), and
@@ -688,7 +688,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   own code). `SYS_guest` 103 makes the caller a guest: `GUEST_ON` (a: its ExecBase, refused if it is a valid one; the
   answer the boot's AttnFlags) and `GUEST_CACHE` (the caches flushed after code was written; any process). For a guest
   the kernel (K1) writes its long at address 4 at every switch to it and 0 when the CPU leaves it for a non-guest (and
-  before every reset the kernel makes), with memory protection page 0 read only in its tree; (K2) gives its illegal,
+  before every reset the kernel makes), with memory protection it is a page of its own at address 0 in its tree, read only, and the real address 4 stays 0; (K2) gives its illegal,
   privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,
@@ -753,6 +753,16 @@ Nothing can be moved once handed out (no MMU, no paging), so fragmentation is th
 - Chip and fast are separate **ranges**; each range is a run of contiguous blocks with a 16-byte header
   (size + used bit, size of the previous block, **owner pid**, a magic value `ZMEM` that catches overruns and
   double frees).
+- A header found damaged (audit 2026-12-24 K-02; `heal` in `kernel/mem.c`): without memory protection the usual
+  cause is a program that wrote a few bytes past the end of its block, onto the next block's header, or below its
+  own start. Where the header can be rebuilt **with certainty**, it is, and the program is named in the kernel log
+  and ended (status 139): the size from the next header's back link, the back link from the sound blocks before it,
+  the owner from the process whose own block it is, or (only when the header's last two words are intact) free or
+  the kernel's by the mark `ZFRE` that the first word of every free block carries. The owner of the block before is
+  ended when the header's first words were hit, the block's own owner when its last words were, both when all 16
+  bytes were. Everything else is still `panic("mem: heap corrupt")`, now with the names known printed first: the
+  kernel's own block ran over, pid 1 did it, a kernel block's whole header is gone, the blocks before it are not
+  sound. What the program wrote beyond the header stays written (as any stray write on such a machine).
 - Blocks of 16 KB or more are cut from the **high** end of a free block, small ones from the **low** end, so the
   two sizes do not interleave and fragment each other. With memory protection on, a big block in fast RAM comes from
   the highest free block it fits in (D60 stage 4: a hole a program left at the top is used before the biggest free
@@ -794,8 +804,14 @@ kernel's image (chip or fast as the region that holds the kernel); each holds on
 the span's first 32 bytes) until the idle loop frees it, so `mem_totals` (and `free`'s total) count them from the boot.
 A span that finds no range slot stays the kernel's (said on the log).
 
-A process's own memory is **one block**: image + BSS + stack + the argument area (a ZEX2 program's: its data part,
-section 4). The kernel stack (4 KB) is a second block. Both are owned by the pid and freed together. The code of a
+A small process's own memory is **one block**: image + BSS + stack + the argument area (a ZEX2 program's: its data
+part, section 4). A program whose memory is 64 KB or more in all is loaded in up to **three blocks** (DESIGN D129,
+[d129-process-memory.md](d129-process-memory.md)): the stack and the arguments in one of their own, and the code and
+constants in another when its file ends with a split record (`ZSPL`, written by `tools/mkzexe.py --split`: where the
+code ends, and which relocations point into it), so that no program needs one free piece as big as all of it. The code
+and stack blocks are entries of the process's table of regions (`struct proc`'s `reg`: sorted by address, 8 entries
+at first, doubled when full, at most `NREG_MAX` = 1,024, a kernel block the process owns), with the regions
+`SYS_memalloc` gave it. The kernel stack (4 KB) is a block too. All are owned by the pid and freed together. The code of a
 ZEX2 program shared by several processes (a segment, section 4) is a block owned by no process: its owner is
 `SEG_OWNER` (0x80000000, never a pid), so `mem_free_owner` of one of its users never frees it; the segment's
 references do (`mem_set_owner` hands a loader's copy over to the segment when it is listed). The lowest 16 bytes of each stack hold the stack guard's
@@ -867,7 +883,7 @@ pattern (section 6).
   and a timeout in ticks (-1: none, 0: only look); an item with `POLLPORT` names a port the caller owns (`POLLIN`: a
   message is queued; `POLLPRI`, when asked for: a message sent to it was cancelled since the last `POLLPRI` it
   reported, DESIGN D23, below). It returns how many items are ready, 0 at the timeout, -EINTR when a handler is due (never
-  restarted). ttys are always writable (the tick empties their send rings); `/dev/ttyS0` is writable when 1 KB of its
+  restarted). ttys are always writable; `/dev/ttyS0` is writable when 1 KB of its
   4 KB send ring is free (DESIGN D19 5.3: a truthful `POLLOUT` for netd; the drain that makes the room wakes the
   waiter through kwork); files and `/dev/null`
   never wait; a pipe's read end gives `POLLHUP` when no writer is left, its write end `POLLERR` when no reader is.
@@ -1076,13 +1092,14 @@ pattern (section 6).
 
 ## 7. System calls (`kernel/syscall.c`)
 
-`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 102 system calls (the numbers and
-a line on each are in `kernel/kernel.h`; numbers 1-104, of which 39, 40 and 68 are unused; the next free number is
+`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 103 system calls (the numbers and
+a line on each are in `kernel/kernel.h`; numbers 1-106, of which 39, 40 and 68 are unused; the next free number is
 claimed in docs/claims.md first): the network (`sock`, `netsrv`, `drv`: section 11, "Sockets" and "The network's drivers"), files (`open close read write lseek readdir readdirs stat fstat lstat chdir getcwd mkdir unlink
 rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`, and `statfs`, which takes a mount
 index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below, and `fpu`, the FPU's: section 6),
 events and signals (`evwait sigaction sigprocmask sigreturn alarm`, section 6), the machine (`reboot`,
-`update`), services (`svc`), memory (`memalloc memfree meminfo`),
+`update`), services (`svc`), memory (`memalloc memfree meminfo`), the limits (`limit`: the memory kept for root and
+the processes one user may have, docs/d129-process-memory.md 10),
 time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9), with 3 the microseconds into the current second (D96, `gettimeofday`); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
 2106: the base the battery clock or `settime` gave plus the whole seconds the tick counts itself, `kernel/clock.h`, so
 it does not jump back when the 32-bit tick count wraps after 497 days; audit 2026-10-26 F8), terminal (`ttymode ttyinfo ttyctl ttyintr setfg ttymirror`, and `console`, the
@@ -1091,7 +1108,8 @@ envget`), identity (`getuid getgid geteuid setuid setgid groups umask`, section 
 recv reply replyrecv peer post`), mounts (`mount umount mountinfo`), the kernel log and input (`klog input`), and privileged
 ones, refused (-EPERM) to all but privileged processes, i.e. the disk server (`blk_read blk_write blk_flush blk_size blk_ram fd_info fd_rw atapi`).
 
-**Every user pointer is validated** against the process's own span and its `memalloc` regions. A bad
+**Every user pointer is validated** against the process's own span and its table of regions (its `memalloc`
+regions, a split program's code and stack blocks; a binary search). A bad
 pointer makes the call return -EFAULT; the process lives. Since D13 there are two checks: `user_ok_wr` (its own memory
 only) where the kernel, or a server answering for it, writes into the caller's memory - `read`, `statfs`, `mountinfo`,
 `blk_ram`, `envget`, `lstat`, `readlink`, `readdir`, `readdirs`, `stat`, `fstat`, `input`, `klog`, `getcwd`, `pipe`, `procinfo`,
@@ -1620,7 +1638,13 @@ The full design is docs/d11-service-manager.md; what is built (steps 0-8 of its 
   `FS_SYNC` a0 1 ("bounded": they answer within 2 s, DESIGN D23 5.4), so a NAS that is off never leaves a local mount unsynced; a live one may still start diskd to flush, with no back-off: loaders
   asleep in a back-off are woken (`svc_hurry`). Once `disk_frozen` is set nothing is started any more.
 - **Loads nest at most two deep** (a file service read while the root server is stopped); a third level fails with
-  -ECONNRESET. Kernel stack: the deepest such chain is about 2.1 KB of the 4 KB (`-fstack-usage` sums, 2026-10-24).
+  -ECONNRESET. Kernel stack: the deepest such chain was about 2.1 KB of the 4 KB on 2026-10-24 (`-fstack-usage` sums) and had grown
+  to about 2.9 KB by the audit of 2026-12-24 (K-07) with nothing checking it. Since then: mount's and umount's path
+  buffers (1.3 KB of frames) and the floppy's track coders' work area (1.6 KB) are kernel blocks, not stack; the build
+  fails on any function frame over 450 bytes that is not listed with its reason (`tools/kstack-check.py`, from gcc's
+  call graphs); and the depth is **measured**: every kernel stack carries a mark every 64 bytes in its lower 3 KB,
+  the deepest use of each process is in the process dump (`kstack N`), and a process that used over three quarters
+  is said in the kernel log, which fails any emulator test (`tools/serial-tap.py`).
 - **The log** (`dmesg`): `svc: NAME: started PROGRAM (pid N, for pid M NAME)`, `svc: NAME: PROG (pid N) ended, status
   S[, during request T for pid C]`, `... stopped`, `svc: NAME: start K when next used`, `... did not open its port in
   30 s`, `... cannot start PROGRAM (error E)`.

@@ -32,6 +32,7 @@ static signed char *wave;                        /* one cycle of a square wave i
 static u32 remaining;                   /* ticks (1/100 s) left of the current beep */
 static u32 seen;                        /* end-of-sample flags seen while it ran */
 static u32 beeps;
+static volatile u8 beep_said;           /* 1: the first beep ended (audio_work says so), 2: said */
 static u8 held;                         /* D40: the sound server has Paula */
 
 static void stop(void)
@@ -93,8 +94,20 @@ void audio_tick(void)
     }
     if (--remaining == 0) {
         stop();
-        if (beeps++ == 0)               /* once: say whether the hardware did something */
-            kprintf("audio: first beep done, channel 0 end-of-sample flag seen %u time(s)%s\n", seen,
-                    seen ? "" : " - NO DMA activity");
+        if (beeps++ == 0) {             /* once: say whether the hardware did something. Said by kwork (audio_work):
+                                         * an interrupt only notes it (audit 2026-12-24 DRV-11: kprintf from the tick
+                                         * may wait for the serial port and draw on the screen) */
+            beep_said = 1;
+            kwork_pending = 1;
+        }
+    }
+}
+
+void audio_work(void)                   /* kwork */
+{
+    if (beep_said == 1) {
+        beep_said = 2;
+        kprintf("audio: first beep done, channel 0 end-of-sample flag seen %u time(s)%s\n", seen,
+                seen ? "" : " - NO DMA activity");
     }
 }

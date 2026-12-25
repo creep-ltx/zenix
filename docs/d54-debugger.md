@@ -70,7 +70,9 @@ constant, `*_FIRST`, never `sizeof`), a size below the first size is -EINVAL, an
   reports the stop it is in (section 5), and the debugger always waits after it resumed the target.
 - `struct udbginfo` (first size 28, `UDBGINFO_FIRST`): `size`, `base`, `span` (its block: image or data part, BSS,
   stack, arguments), `code`, `csize` (a ZEX2 program's code; 0, 0 for a ZEXE program, whose code is in the block), `a5`,
-  `shared` (the number of other processes running its code: section 10).
+  `shared` (the number of other processes running its code: section 10); since DESIGN D129 (36 bytes) `xcode`,
+  `xsize`: a split program's own code block (the image's first `xsize` bytes; the rest of the image is at `base`,
+  which stands for the offset `xsize` rounded down to 16; 0, 0 for a program in one block).
 
 Errors: `ESRCH` no such process, or not traced by the caller; `EPERM` not allowed (section 4), or already traced;
 `EBUSY` not stopped (`DBG_CONT`, `DBG_STEP`, the registers, `DBG_POKE` and the breakpoints need it stopped;

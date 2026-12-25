@@ -141,15 +141,10 @@ static void read_assigns(void)
     }
 }
 
-/* T: and RAM: a folder of this user's own in /tmp (made 700; refused when it is not the user's or is a link) */
+/* T: and RAM: a folder of this user's own (zprefix.c zp_tmp) */
 static void tmpdir(char *out)
 {
-    u32 uid = (u32)sys_getuid();
-    snprintf(out, PMAX, "/tmp/zine-%u", uid);
-    sys_mkdir(out);
-    sys_chmod(out, 0700);
-    struct ustat st;
-    if (sys_lstat(out, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR || st.uid != uid) {
+    if (zp_tmp(out, PMAX) < 0) {
         gx_say("%s is not this user's own folder: T: and RAM: point nowhere", out);
         snprintf(out, PMAX, "/nonexistent");
     }

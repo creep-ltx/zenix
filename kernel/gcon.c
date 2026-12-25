@@ -414,9 +414,8 @@ void gcon_proc_exit(int pid)
         if (!b || g->hold[i].pid != pid)
             continue;
         mem_set_owner((void *)b, (u32)g->pid);
-        for (int k = 0; p && k < NREG; k++)
-            if (p->reg[k].base == b)
-                p->reg[k].base = 0;
+        if (p && reg_user(p, b) >= 0)
+            reg_del(p, reg_user(p, b));
         g->hold[i].pid = 0;
         u8 ch[4] = { (u8)(b >> 24), (u8)(b >> 16), (u8)(b >> 8), (u8)b };
         push(g, GEV_GONE, 0, 0, (short)i, 0, ch, 1);
@@ -453,19 +452,18 @@ long gcon_hold(struct file *f, u32 pid, u32 base)
     struct proc *p = proc_by_pid((int)pid);
     if (!p || p->exiting || p->state == P_ZOMBIE)
         return -ESRCH;
-    for (int k = 0; k < NREG; k++)
-        if (p->reg[k].base == base && base) {
-            u32 n = p->reg[k].size;
-            if (!chip_ok(base, n))
-                return -EINVAL;
-            if (free_at < 0)
-                return -EBUSY;
-            g->hold[free_at].base = base;
-            g->hold[free_at].size = n;
-            g->hold[free_at].pid = (int)pid;
-            return (long)n;
-        }
-    return -EINVAL;
+    int k = reg_user(p, base);
+    if (k < 0)
+        return -EINVAL;
+    u32 n = p->reg[k].size;
+    if (!chip_ok(base, n))
+        return -EINVAL;
+    if (free_at < 0)
+        return -EBUSY;
+    g->hold[free_at].base = base;
+    g->hold[free_at].size = n;
+    g->hold[free_at].pid = (int)pid;
+    return (long)n;
 }
 
 /* SYS_memfree: a region holding the grab's Copper list or sprite is not given back while the grab lasts, nor a

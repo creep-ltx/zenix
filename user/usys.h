@@ -81,6 +81,9 @@ static inline void *sys_memalloc(u32 n) { return (void *)sys3(18, n, 0, 0); }   
 static inline void *sys_memalloc_chip(u32 n) { return (void *)sys3(18, n, MEMA_CHIP, 0); }
 #define MEMA_LOW 2              /* d29 16.19: ending below 16 MB (the 24-bit addresses old Amiga programs assume) */
 static inline void *sys_memalloc_low(u32 n) { return (void *)sys3(18, n, MEMA_LOW, 0); }
+#define MEMA_NREG 0x100         /* D129: with a size of 0, how many regions a process may hold (0: a kernel before
+                                 * 2026-12-24, where it is 16) */
+static inline u32 sys_memalloc_nreg(void) { u32 n = (u32)sys3(18, 0, MEMA_NREG, 0); return n ? n : 16; }
 static inline int sys_memfree(void *p) { return sys3(19, (u32)p, 0, 0); }
 static inline u32 sys_ticks(void) { return (u32)sys3(20, 0, 0, 0); }
 static inline u32 sys_uptime(void) { return (u32)sys3(20, 1, 0, 0); }   /* whole seconds since boot (F9) */
@@ -150,6 +153,7 @@ static inline int sys_ttyinfo(void) { return sys3(46, 0, 0, 0); }   /* rows << 1
 #define TTYC_SCTTY  4           /* arg 0: this tty becomes the caller's controlling tty, the caller its session leader */
 #define TTYC_MODE   5           /* arg TTY_* bits: a pty's slave's mode -> the old one (D57 19.2) */
 static inline int sys_ttyctl(int fd, int op, u32 arg) { return sys3(95, (u32)fd, (u32)op, arg); }
+#define TTYC_HANGUP 6           /* root, a console's descriptor, arg 0: the console hangs up (audit 2026-12-24 CON-01) */
 static inline int sys_envset(const char *block, u32 len) { return sys3(47, (u32)block, len, 0); }
 static inline int sys_envget(char *block, u32 max) { return sys3(48, (u32)block, max, 0); }
 static inline int sys_dup(int fd) { return sys3(49, (u32)fd, 0, 0); }
@@ -179,6 +183,12 @@ static inline int sys_settime_checked(u32 t) { return sys3(59, t, 1, 0); }
 static inline int sys_settime_local(u32 t) { return sys3(59, t, 2, 0); }
 /* D121: the battery clock's digits now (struct urtc, kernel/rtcdigits.h) -> 0; -ENODEV none found at boot; an older
  * kernel -ENOSYS. Writing them is root's. */
+/* audit 2026-12-24 K-04, K-05: the limits. which: LIM_RESERVE the KB of memory kept for root, LIM_UPROCS the
+ * processes one user may have; value LIM_ASK only asks; -> the value now (-ENOSYS (-38) from a kernel before) */
+#define LIM_RESERVE 0
+#define LIM_UPROCS  1
+#define LIM_ASK 0xFFFFFFFFu
+static inline int sys_limit(u32 which, u32 value) { return sys3(106, which, value, 0); }
 static inline int sys_rtc_read(void *u) { return sys3(105, 0, (u32)u, 0); }
 static inline int sys_rtc_write(const void *u) { return sys3(105, 1, (u32)u, 0); }
 /* who set the time this boot: CLOCK_RTC, CLOCK_NET (negative from a kernel before them) */

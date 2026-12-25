@@ -270,14 +270,19 @@ static __attribute__((noinline)) s32 sys_path2(u32 nr, u32 a1, u32 a2)
 static __attribute__((noinline)) s32 sys_mount_copy(u32 a1)
 {
     struct umountreq rq;
-    char path[FS_PATHMAX], port[16], dev[16], type[8];
+    char port[16], dev[16], type[8];
+    char *path = kmalloc(FS_PATHMAX);           /* (K-07: not 256 bytes of the kernel stack above vfs_mount's chain) */
     int e;
+    if (!path)
+        return -ENOMEM;
     rq = *(const struct umountreq *)a1;
-    if ((e = copy_str(path, (u32)rq.path, sizeof path)) || (e = copy_str(port, (u32)rq.port, sizeof port)) ||
-        (e = copy_str(dev, (u32)rq.dev, sizeof dev)) || (e = copy_str(type, (u32)rq.type, sizeof type)))
-        return e;
-    rq.path = path; rq.port = port; rq.dev = dev; rq.type = type;
-    return (s32)vfs_mount(&rq);
+    if (!(e = copy_str(path, (u32)rq.path, FS_PATHMAX)) && !(e = copy_str(port, (u32)rq.port, sizeof port)) &&
+        !(e = copy_str(dev, (u32)rq.dev, sizeof dev)) && !(e = copy_str(type, (u32)rq.type, sizeof type))) {
+        rq.path = path; rq.port = port; rq.dev = dev; rq.type = type;
+        e = (int)vfs_mount(&rq);
+    }
+    kfree(path);
+    return e;
 }
 
 void syscall_c(u32 *rb)
@@ -377,6 +382,9 @@ void syscall_c(u32 *rb)
     }
     case SYS_guest:                     /* D57 12.3: ZINE's guest mode (proc.c) */
         r = guest_call(a1, a2, a3);
+        break;
+    case SYS_limit:                     /* K-04, K-05: the memory kept for root, a user's processes (proc.c) */
+        r = (s32)lim_call(a1, a2);
         break;
     case SYS_rtc:                       /* D121: the battery clock now (rtc.c); writing is root's */
         if (a1 == RTC_WRITE && current->uid != 0) r = -EPERM;
@@ -613,7 +621,10 @@ void syscall_c(u32 *rb)
         break;
     case SYS_input:
         if (UOKW(a1, 16)) {
-            input_read((s32 *)a1);
+            if (!current->uid || (tty_of(current) == con_cur && tty_in_fg(con_cur, current)))
+                input_read((s32 *)a1);
+            else                        /* (CON-10: reading takes the movement: the shown console's foreground's) */
+                memset((void *)a1, 0, 16);
             r = 0;
         }
         break;
@@ -643,36 +654,44 @@ void syscall_c(u32 *rb)
         }
         break;
     case SYS_memalloc:                  /* the region's address, or 0 (NULL) when it cannot be given: never -1 */
-        r = 0;
+        r = a1 == 0 && a2 == MEMA_NREG ? NREG_MAX : 0;   /* (D129: the limit asked for; a size of 0 was always 0) */
         if (a1 == 0 || a1 > MEMALLOC_MAX)
             break;                      /* a2: MEMA_CHIP chip RAM (D38), MEMA_LOW ending below 16 MB (d29 16.19); its
                                          * other bits are ignored, as all of a2 was */
-        for (int i = 0; i < NREG; i++)
-            if (!current->reg[i].base) {
-                void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER,
-                                    (u32)current->pid);         /* D41: whole pages while protection is on */
-                if (m) {
-                    current->reg[i].base = (u32)m;
-                    current->reg[i].size = a1;
-                    r = (s32)m;
-                }
-                break;
+        if (!reg_room(current)) {       /* (D129: its table of regions, at most NREG_MAX) */
+            void *m = mem_alloc(a1, (a2 & MEMA_CHIP ? MEM_CHIP : 0) | (a2 & MEMA_LOW ? MEM_LOW16M : 0) | MEM_USER |
+                                    (current->uid ? MEM_KEEP : 0),      /* K-05: a user leaves root's reserve */
+                                (u32)current->pid);             /* D41: whole pages while protection is on */
+            /* K2-01: with protection on, nothing the last owner left there: cleared before it is the process's region (a
+             * debugger reads regions), 64 KB at a time: a big one takes seconds (32 MB: 4 s on FS-UAE's 68040), and
+             * better processes run in between (one ended there gives the block back with its memory) */
+            for (u32 o = 0, e = (a1 + MMU_PG - 1) & ~(MMU_PG - 1), k; m && mmu_on && o < e; o += k) {
+                k = e - o < 0x10000 ? e - o : 0x10000;
+                memset((u8 *)m + o, 0, k);
+                if (need_resched)
+                    resched();
             }
+            if (m) {
+                reg_add(current, (u32)m, a1);
+                r = (s32)m;
+            }
+        }
         break;
     case SYS_memfree:
         r = -EINVAL;                    /* not a region memalloc gave this process */
-        for (int i = 0; i < NREG; i++)
-            if (current->reg[i].base == a1 && a1) {
-                if (gcon_uses(a1, current->reg[i].size)) {
-                    r = -EBUSY;         /* D38: the grab's Copper list or sprite lies there */
-                    break;
-                }
-                if (!mmu_on || !mmu_ops->shmfree(a1))
-                    mem_free((void *)a1);   /* (D60 7.4: a region others hold stays theirs) */
-                current->reg[i].base = 0;
-                r = 0;
+        {
+            int i = reg_user(current, a1);      /* (D129: never the program's own code or stack block) */
+            if (i < 0)
+                break;
+            if (gcon_uses(a1, current->reg[i].size)) {
+                r = -EBUSY;             /* D38: the grab's Copper list or sprite lies there */
                 break;
             }
+            if (!mmu_on || !mmu_ops->shmfree(a1))
+                mem_free((void *)a1);   /* (D60 7.4: a region others hold stays theirs) */
+            reg_del(current, reg_user(current, a1));    /* (shmfree may have moved the table's entries: found again) */
+            r = 0;
+        }
         break;
     case SYS_ticks:                     /* a1 0: the 100 Hz tick count (wraps after 497 days); 1: whole seconds since boot
                                          * (clock.h's own count, wraps after 136 years; audit 2026-10-26 F9); 2: who set
@@ -682,9 +701,11 @@ void syscall_c(u32 *rb)
             u32 sub, d;
             do {                        /* (again if a tick came in between: sub and its E-clock of one tick) */
                 sub = wclock.sub;
-                d = hr_time() - tick_hr;
+                d = tick_since();
             } while (sub != wclock.sub);
             r = (s32)(sub * (1000000u / WCLOCK_HZ) + wclock_us_in_tick(d, eclock_hz));
+            if (r > 999999)
+                r = 999999;             /* (DRV-10: an NTSC second's 101st tick) */
             break;
         }
         r = a1 == 0 ? (s32)ticks : a1 == 1 ? (s32)wclock.secs : a1 == 2 ? (s32)wclock.trust : -EINVAL;
@@ -698,9 +719,9 @@ void syscall_c(u32 *rb)
             u->state = p->state != P_EV ? (u32)p->state : (p->ev_wait & EV_CHILD) ? P_WAIT : P_IO;
             u->pgid = (u32)p->pgid;
             u->mem = p->span + (p->seg ? 0 : p->csize);     /* its own memory: a private copy of code counts, */
-            for (int i = 0; i < NREG; i++)                  /* and the regions it asked for (malloc, sh's arena) */
-                if (p->reg[i].base)
-                    u->mem += p->reg[i].size;
+            for (int i = 0; i < p->nreg; i++)               /* and the regions it asked for (malloc, sh's arena; D129:
+                                                             * a split program's code and stack) */
+                u->mem += p->reg[i].size;
             u->shared = p->seg ? p->csize : 0;
             memcpy(u->name, p->name, 16);
             u->nice = p->nice;

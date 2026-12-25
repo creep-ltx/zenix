@@ -202,8 +202,9 @@ def main():
         t = sym["value"] + add
         tspan = span_of_sec.get(sym["shndx"]) if sym["type"] != STT_SECTION else None
         tspan = tspan or span_at(t)
-        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end", "__zhwcard_end") and add == 0:
-            tspan = None                                # a span's end bound: an address just after it
+        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end", "__zhwcard_end", "__kdat_end") and add == 0:
+            tspan = None                                # an end bound (a span's; the kernel data's, whose end may be the
+                                                        # boot span's first address): an address just after it
         pspan = span_at(off)
         if tspan and tspan != pspan and not (pspan == "boot" and tspan in ("cd", "mmu", "card")):
             pair = (holder(off).split(".")[0], (sym["name"] or holder(t)).split(".")[0])

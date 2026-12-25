@@ -37,6 +37,9 @@ DESCRIPTION
       and hands it to init, then ends: init now waits for the shell
       itself, so a session keeps no login in memory;
     - when a session ends (the shell ended: the user logged out), init
+      hangs the console up (what the session left running gets SIGHUP
+      and loses the console: it cannot read the next login's keys; the
+      screen and its scrollback are cleared),
       prints "init: session ended, starting another" on that console and
       starts a new login there after half a second; a login that gives up
       (five wrong tries) is started again the same way.
@@ -199,9 +202,28 @@ THE TIME SERVERS
     process waits in between. Only the file's first 768 bytes are read
     (said in the kernel log).
 
+THE LIMITS
+    /etc/limits (optional; # starts a comment) sets what keeps the machine
+    usable for root when a user's program takes all it may:
+
+    reserve KB    the memory only root's processes and the kernel may
+                  take (the default: 1/64 of the memory, 48 to 256 KB).
+                  A user's program is refused memory that would leave
+                  less free, so root can still log in and run ps and
+                  kill. 0: nothing kept.
+    processes N   how many processes one user who is not root may have
+                  at a time (the default: three quarters of the process
+                  slots).
+
+    The kernel also keeps the last 4 process slots, 8 open files, 2
+    message ports and 1 pseudo-terminal for root. A request refused by
+    a limit fails as on a full machine ("out of memory", "try again");
+    the kernel log names the user, at most once a minute. A line not
+    understood is said on the console.
+
 FILES
     /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons,
-    /etc/sntp; removes
+    /etc/sntp, /etc/limits; removes
     /var/run/console (screenprefs)
 
 SEE ALSO

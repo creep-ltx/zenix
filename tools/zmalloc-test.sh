@@ -13,10 +13,12 @@ cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 pass=1
 fail() { echo "FAIL $*"; pass=0; }
-kn=$(sed -n 's/^#define NREG  *\([0-9]*\) .*/\1/p' kernel/kernel.h)
+# D129: the kernel's limit is asked for at run time (sys_memalloc_nreg: -r here); ZM_NREG is the old kernels' 16, and
+# today's kernel gives more
+kn=$(sed -n 's/^#define NREG_MAX  *\([0-9]*\) .*/\1/p' kernel/kernel.h)
 zn=$(sed -n 's/^#define ZM_NREG  *\([0-9]*\)u .*/\1/p' user/zmalloc.c)
-[ -n "$kn" ] && [ "$kn" = "$zn" ] && echo "PASS the allocator's region count is the kernel's NREG ($kn)" ||
-    fail "user/zmalloc.c's ZM_NREG ($zn) is not kernel/kernel.h's NREG ($kn)"
+[ -n "$kn" ] && [ "$zn" = 16 ] && [ "$kn" -gt 16 ] && echo "PASS the allocator knows the old limit ($zn regions) and asks for the kernel's ($kn)" ||
+    fail "user/zmalloc.c's ZM_NREG ($zn) is not 16, or kernel/kernel.h's NREG_MAX ($kn) is not more"
 cat > "$T/zshare.h" <<'EOF'
 #pragma once
 #include <stdint.h>
@@ -32,6 +34,7 @@ typedef size_t zs_ulong;
 #define calloc zm_calloc
 #define realloc zm_realloc
 void *sys_memalloc(u32 n);
+u32 sys_memalloc_nreg(void);
 int sys_memfree(void *p);
 int sys_meminfo(u32 out[4]);
 int sys_write(int fd, const void *b, u32 n);
@@ -60,6 +63,14 @@ for s in 1 7 1234; do
     [ -n "$e" ] && [ ${e% *} -lt 131072 ] || fail "stress, seed $s: freed memory not given back ($e)"
 done
 [ $pass = 1 ] && echo "PASS three million random calls: every block's bytes kept, freed chunks given back"
+# D129: on a kernel with 1,024 regions the heap grows in steps of at most 256 KB (a bigger region only for a bigger
+# block: the stress asks for blocks up to 300 KB, the 3 MB of small blocks for none)
+o=$($Z stress -r 1024 7); echo "     $o"
+case "$o" in *"every block kept"*"0 calls out of regions"*) echo "PASS a million random calls with 1,024 regions" ;; *) fail "stress with 1,024 regions: $o" ;; esac
+o=$($Z growth -r 1024 3000000); b=$(echo "$o" | sed -n 's/.*the biggest \([0-9]*\) KB.*/\1/p'); h=$(echo "$o" | sed -n 's/.*asked, \([0-9]*\) KB held.*/\1/p')
+[ -n "$b" ] && [ "$b" -le 256 ] && [ "$h" -le 3600 ] && echo "PASS $o (1,024 regions: no chunk over 256 KB)" || fail "the heap's steps with 1,024 regions: $o"
+o=$($Z growth -r 16 3000000); b16=$(echo "$o" | sed -n 's/.*the biggest \([0-9]*\) KB.*/\1/p')
+echo "     (with 16 regions: $o)"
 for sz in 100 20000; do
     o=$($Z room -r 16 $sz); k=$(echo "$o" | sed -n 's/^room: \([0-9]*\) KB.*/\1/p')
     least=$([ $sz = 100 ] && echo 16384 || echo 4096)      # (16 and 4 MB: zenith-web on aminet.net, 2026-12-17)
@@ -84,6 +95,9 @@ while read -r name budget old; do
     o=$($Z replay -r 16 "$T/$name")
     k=$(echo "$o" | sed -n 's/.*at the end, [0-9]* (\([0-9]*\) KB) at the peak.*/\1/p')
     case "$o" in *failed*) fail "$name: a call failed in the replay: $o"; continue ;; esac
+    o2=$($Z replay -r 1024 "$T/$name"); k2=$(echo "$o2" | sed -n 's/.*at the end, [0-9]* (\([0-9]*\) KB) at the peak.*/\1/p')
+    case "$o2" in *failed*) fail "$name with 1,024 regions: a call failed in the replay: $o2"; continue ;; esac
+    [ -n "$k2" ] && [ "$k2" -le "$budget" ] || fail "$name with 1,024 regions: $k2 KB held at the peak, over its budget of $budget"
     [ -n "$k" ] && [ "$k" -le "$budget" ] && echo "PASS $name: $k KB held at the peak (budget $budget, the old allocator $old)" ||
         fail "$name: $k KB held at the peak, over its budget of $budget: $o"
 done <<'EOF'

@@ -223,8 +223,10 @@ $(BUILD)/bootmenu: $(BUILD)/bootmenu.zx tools/mkhunk.py
 
 $(BUILD)/start.o: kernel/start.S $(BUILD)/stage0.bin | $(BUILD)
 	$(CC) $(ASFLAGS) -Wa,-I$(BUILD) $< -o $@
+# -fcallgraph-info=su: each object's call graph with its frames' sizes (NAME.ci beside it; the code is not changed),
+# for the kernel stack's budget (tools/kstack-check.py, run by the kernel.bin rule: audit 2026-12-24 K-07)
 $(BUILD)/%.o: kernel/%.c $(wildcard kernel/*.h) | $(BUILD)
-	$(CC) $(CFLAGS) $(KOPT_$*) -c $< -o $@
+	$(CC) $(CFLAGS) $(KOPT_$*) -fcallgraph-info=su -c $< -o $@
 # -Os for the kernel files that are truly cold (DESIGN D13, docs/d13-shared-code.md section 10: room for the shared
 # code): every wait in them is timed by the E-clock or a timer, none is on a hot path. The floppy's track coding
 # (mfm.h) keeps -O2 through a pragma in floppy.c. Everything else stays -O2.
@@ -289,7 +291,10 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # room for D20 step 1's 8 KB (3 blocks were free). Since D97 (2026-12-18) it is an HD floppy (1.76 MB, booted from an
 # HD drive in FS-UAE: fsuae/mounts.fs-uae), so the RAM floppy alone binds the kernel (KERNEL_MAX, ksize-check's ROOM).
 # 627 since D97 (2026-12-18): 10 KB of the RAM floppy's 48 free blocks given to the kernel (38 left).
-RAMDISK_K := 627
+# 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
+# more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
+# CON-01: 30 left).
+RAMDISK_K := 619
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -335,12 +340,13 @@ RAMDISK_K := 627
 RAMDISK_MOUNT_K := 700
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((1802240 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
-$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py
+$(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py tools/kstack-check.py
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-init.py $<
 	tools/uok-check.py kernel/syscall.c
 	tools/mkzexe.py --delta $< $@
 	@KSIZE_SKIP=$(if $(DIAG)$(GFXDEPTH),1) TOOLPREFIX=$(TOOLPREFIX) tools/ksize-check.sh $(BUILD) $@ $(KERNEL_MAX) || { rm -f $@; exit 1; }
+	@python3 tools/kstack-check.py $(BUILD) || { rm -f $@; exit 1; }
 	@s=$$(wc -c < $@); echo "$@: $$s of $(KERNEL_MAX) bytes, $$(($(KERNEL_MAX) - s)) left for the kernel on the RAM floppy" \
 	    "($$(($(KERNEL_MAX_MOUNT) - s)) on the mount tests' floppy)"; \
 	    [ $$s -le $(KERNEL_MAX) ] || echo "$@: WARNING: $$((s - $(KERNEL_MAX))) bytes too big for the RAM floppy (zenix-ram.adf)"; \
@@ -1490,10 +1496,10 @@ $(BUILD)/%.celf: $(BUILD)/%.co $(BUILD)/crt0.o $(BUILD)/libc.a link/user.ld
 	    $(BUILD)/crt0.o $< $(BUILD)/libc.a $(LIBGCC) -o $@
 $(LIBCAPPS:%=$(BUILD)/%.zx): $(BUILD)/%.zx: $(BUILD)/%.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
 $(BUILD)/lcs/%.zx: $(BUILD)/lcs/%.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 $(BUILD)/libc-pure.a: $(LIBC_POBJS) libc/picolibc/sources.mk tools/check-68020-60.sh
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $(LIBC_POBJS)
@@ -1559,7 +1565,7 @@ $(BUILD)/tuitest.celf: $(BUILD)/tuitest.co $(BUILD)/crt0.o $(BUILD)/libtui.a $(B
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_LDFLAGS) $(BUILD)/crt0.o $< $(BUILD)/libtui.a $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/tuitest.zx: $(BUILD)/tuitest.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the pure build of the library (D27 9 rule 4), for the programs with shared code that use it (Sumi, Maki, Markdown)
 $(BUILD)/tuip/%.o: ports/tui/zenix/%.c ports/tui/upstream/src/%.c $(TUI_HDRS) tools/purecc.sh
 	@mkdir -p $(dir $@)
@@ -1652,7 +1658,7 @@ $(BUILD)/lua.celf: $(LUA_SRCS:%=$(BUILD)/lua/%.o) $(LUAZ_OBJS) $(BUILD)/crt0.o $
 	    $(LUA_SRCS:%=$(BUILD)/lua/%.o) $(LUAZ_OBJS) $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/lua.zx: $(BUILD)/lua.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_lua)
+	tools/mkzexe.py --split $< $@ $(STACK_lua)
 # the test build with the stack probe (ports/lua/zenix/stackprobe.c): /tests/lua/luaprobe on the test images, a 256 KB
 # stack of which 240 KB are painted, so it measures what /bin/lua's stack must hold (tools/lua-test.sh)
 $(BUILD)/luap/%.o: ports/lua/upstream/src/%.c $(LIBC_HDRS) $(wildcard ports/lua/upstream/src/*.h) ports/lua/zenix/luauser.h \
@@ -1667,7 +1673,7 @@ $(BUILD)/lua-probe.celf: $(LUA_SRCS:%=$(BUILD)/luap/%.o) $(BUILD)/luap/stackprob
 	    $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/lua-probe.zx: $(BUILD)/lua-probe.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ 262144
+	tools/mkzexe.py --split $< $@ 262144
 
 # ---- zenith-lua (DESIGN D74 5, docs/d74-zenith-dev.md; docs/man/zenith-lua.txt): Lua built again as a program bound
 # to the kit's shared library (ZEXL), with the module zt (ports/lua/zenix/lzt.c). A ZEXL program's code never touches
@@ -1709,7 +1715,7 @@ $(BUILD)/zenith-lua.uelf: $(ZLUA_OBJS) $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-lua.zx: $(BUILD)/zenith-lua.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py --ctors $< $@ $(STACK_lua)
+	tools/mkzexe.py --split --ctors $< $@ $(STACK_lua)
 
 # ---- zenith-web, the web browser (DESIGN D82, docs/d82-browser.md): NetSurf's rules in their own file ----
 include ports/netsurf/netsurf.mk
@@ -1808,7 +1814,7 @@ $(BUILD)/tcc.celf: $(BUILD)/tcc/tcc.o $(BUILD)/crt0.o $(BUILD)/libc.a link/user.
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(call ZMAINZ_LD,tcc) $(BUILD)/crt0.o $(BUILD)/tcc/tcc.o $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/tcc.zx: $(BUILD)/tcc.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_tcc)
+	tools/mkzexe.py --split $< $@ $(STACK_tcc)
 # the development package's other files (DESIGN D52 section 2), staged for tools/mkzup.py's family devel
 $(BUILD)/devel/usr/lib/libc.a: $(BUILD)/libc.a $(BUILD)/libc-pure.a $(BUILD)/crt0.o $(BUILD)/crt0-pure.o link/user.ld \
                                link/pure.ld $(LIBGCC) $(LIBC_HDRS) tools/mkdevel.sh $(TCC_SRC)/.patched
@@ -1834,7 +1840,7 @@ $(BUILD)/frotz.celf: $(FROTZ_SRCS:%=$(BUILD)/frotz/%.o) $(BUILD)/crt0.o $(BUILD)
 	    $(BUILD)/libc.a $(LIBGCC) -o $@
 $(BUILD)/frotz.zx: $(BUILD)/frotz.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_frotz),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_frotz),$(STACK_DEFAULT))
 
 # ---- The BSD games (roadmap block 7 item 7; DESIGN D52 section 8; ports/bsdgames/README): twelve of NetBSD 10.2's
 # games pinned unchanged in ports/bsdgames/upstream, compiled with NetBSD's macros and the BSD calls Zenix's C library
@@ -1901,7 +1907,7 @@ $$(BUILD)/$(1).celf: $$(patsubst %,$$(BUILD)/bg/%.o,$$(or $$(BG_SRCS_$(1)),$(1)/
 	    $$(BUILD)/crt0.o $$(filter-out $$(BUILD)/crt0.o,$$(filter %.o,$$^)) $$(BUILD)/libzgames.a $$(BUILD)/libc.a $$(LIBGCC) -o $$@
 $$(BUILD)/$(1).zx: $$(BUILD)/$(1).celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$$(TOOLPREFIX) tools/check-68020-60.sh $$<
-	tools/mkzexe.py $$< $$@ $$(or $$(STACK_$(1)),$$(STACK_DEFAULT))
+	tools/mkzexe.py --split $$< $$@ $$(or $$(STACK_$(1)),$$(STACK_DEFAULT))
 endef
 $(foreach g,$(BSDGAMES),$(eval $(call BSDGAME_RULES,$(g))))
 
@@ -2018,7 +2024,7 @@ $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	    $(BUILD)/crt0.o $< $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/%.zx: $(BUILD)/%.uelf tools/mkzexe.py tools/check-68020-60.sh Makefile
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
+	tools/mkzexe.py --split $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
 
 # ---- ZINE (DESIGN D29, docs/d29-zine.md): /bin/zine, its blob /lib/zine/zine.blob (the small AmigaOS, run by the
 # kernel in supervisor mode; a ZEXE image zine relocates, with a "ZINB" header and a CRC: tools/mkzblob.py) and the
@@ -2157,7 +2163,7 @@ $(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
+	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)
 # the prefix tool (15.3): /lib/zine/prefix, run by zine install/uninstall/list as the user
 $(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/libz.uo $(LIBGCC) -o $@

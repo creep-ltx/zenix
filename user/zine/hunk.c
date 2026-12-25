@@ -42,6 +42,8 @@ struct walk {
     zu32 hlen;                          /* bytes at f (len: the whole file is in memory) */
     const struct zh_rd *rd;             /* the rest read from the file (zh_check_rd), else 0 */
     zu32 wpos, wlen;                    /* its window: bytes wpos.. in rd->win */
+    int rderr;                          /* a read of the file failed (audit 2026-12-24 ZINE-06: it was taken for the
+                                         * file's end, and a program half relocated was called loaded) */
 };
 
 /* n (at most 16) bytes at pos: in memory, or through the window (refilled at pos when they are not in it); 0 when
@@ -55,8 +57,12 @@ static const zu8 *at(struct walk *w, zu32 pos, zu32 n)
     if (pos >= w->wpos && pos - w->wpos <= w->wlen && n <= w->wlen - (pos - w->wpos))
         return w->rd->win + (pos - w->wpos);
     zu32 k = w->len - pos < w->rd->wcap ? w->len - pos : w->rd->wcap;
-    if (k < n || w->rd->read(w->rd->u, pos, w->rd->win, k))
+    if (k < n)
         return 0;
+    if (w->rd->read(w->rd->u, pos, w->rd->win, k)) {
+        w->rderr = 1;
+        return 0;
+    }
     w->wpos = pos, w->wlen = k;
     return w->rd->win;
 }
@@ -199,7 +205,16 @@ static int relocs(struct walk *w, zu32 t, zu32 first, zu32 n, zu32 cur, zu32 cur
     return 0;
 }
 
+static int walk1(struct walk *w, struct zh_info *inf);
 static int walk(struct walk *w, struct zh_info *inf)
+{
+    int e = walk1(w, inf);
+    if (w->rderr)                       /* ZINE-06: whatever the walk made of the missing bytes, the file was not read */
+        return fail(w, " could not be read (a read error)", ~0u);
+    return e;
+}
+
+static int walk1(struct walk *w, struct zh_info *inf)
 {
     zu32 v, tab, first, last;
     w->pos = w->start;
@@ -359,7 +374,7 @@ after:
 static int node_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, zu32 start, const char *name,
                    struct zh_info *inf, char *msg, zu32 cap)
 {
-    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, start, 1, hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, start, 1, hlen, rd, 0, 0, 0 };
     if (cap)
         msg[0] = 0;
     if (start > len)
@@ -382,7 +397,7 @@ int zh_check_rd(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
 {
     if (hlen > len)
         hlen = len;
-    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, 0, 0, hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, name, { msg, 0, cap }, 0, 0, 0, 0, 0, hlen, rd, 0, 0, 0 };
     if (cap)
         msg[0] = 0;
     int e = walk(&w, inf);
@@ -431,7 +446,7 @@ static int load(const zu8 *f, zu32 hlen, zu32 len, const struct zh_rd *rd, const
         zput32(work[i].p, work[i].size);
         zput32(work[i].p + 4, i + 1 < n ? (work[i + 1].addr + 4) >> 2 : 0);
     }
-    struct walk w = { f, len, 0, "", { 0, 0, 0 }, inf, work, tab, inf->start, node, hlen > len ? len : hlen, rd, 0, 0 };
+    struct walk w = { f, len, 0, "", { 0, 0, 0 }, inf, work, tab, inf->start, node, hlen > len ? len : hlen, rd, 0, 0, 0 };
     int e = walk(&w, 0);
     if (e) {
         for (i = 0; i < n; i++)

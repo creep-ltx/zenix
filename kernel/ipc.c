@@ -61,6 +61,13 @@ KCOLD int port_create(const char *name, int owner)
         return i < NSVC && svc_handover(i) ? PORT_ID(i) : -EBUSY;
     if (reserved(name) && current->uid != 0)
         return -EACCES;                 /* (D60 stage 3: its server is confined as every process) */
+    if (current->uid) {                 /* K-04: the last KEEP_PORTS ordinary ports are root's */
+        int nfree = 0;
+        for (i = NSVC; i < NPORT; i++)
+            nfree += !ports[i].used;
+        if (nfree <= KEEP_PORTS)
+            return -2;
+    }
     for (i = NSVC; i < NPORT; i++)
         if (!ports[i].used) {
             u32 gen = (ports[i].gen + 1) & 0x7FFFFF;          /* positive port numbers: 23 bits of generation */
@@ -444,6 +451,8 @@ again:
         p->tail = 0;
     m->next = 0;
     m->state = MSG_SERVING;
+    current->srv_msg = m;               /* (K-10: ipc_rec's short cut) */
+    current->srv_cli = m->client;
     m->server = current->pid;
     if (__builtin_expect(mmu_on, 0)) {
         /* D60 5.1-5.4: the server gets a copy of the record in its inbox, the small buffers the kernel declared copied
@@ -478,13 +487,20 @@ struct umsg *ipc_rec(struct umsg *m)
         if (!k || k->client->state != P_MSG || k->client->wait_msg != k)
             return 0;
     } else if (m) {
-        for (int i = 1; i < nproc; i++)
-            if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
-                k = m;
-                if (k->client != &procs[i])
-                    return 0;
-                break;
-            }
+        /* audit 2026-12-24 K-10: the request this server took last is remembered with its client (ipc_recv), so the
+         * usual reply needs no walk of the process table (64 slots at every SYS_reply and SYS_peer); a server that
+         * answers an older request of several it holds is still found by the walk */
+        struct proc *c = current->srv_cli;
+        if (m == current->srv_msg && c && c->state == P_MSG && c->wait_msg == m)
+            k = m->client == c ? m : 0;
+        else
+            for (int i = 1; i < nproc; i++)
+                if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
+                    k = m;
+                    if (k->client != &procs[i])
+                        return 0;
+                    break;
+                }
     }
     if (!k || k->state != MSG_SERVING || k->server != current->pid)
         return 0;

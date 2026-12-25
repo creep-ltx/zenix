@@ -404,6 +404,16 @@ too many level-2 or level-6 interrupts in a row that nobody claimed turns the at
 and shared with the keyboard) is a fixed source the kernel's own CIA handler passes on. Designed in detail with the
 first interrupt-driven driver.
 
+**Built ahead of the drivers' interrupts (audit 2026-12-24 DRV-02):** the storm guard for level 2, because a board
+needs no Zenix driver to hold the line: AmigaOS's own driver may have left it interrupting (an A2065 with a network
+stack running when zenixboot is started from the Workbench), and nothing stops the board until netd's driver starts.
+`irq2_c` counts level-2 interrupts in a row with no cause (no CIA-A bit, no IDE latch); the 64th switches `PORTS` off
+until the next vertical blank, which switches it on again: the line is looked at once a frame, everything else runs,
+and the kernel log says so and when it is quiet again. The tick shares `PORTS`, so the clock runs slow while it
+lasts. And stage0 stops an A2065's LANCE (CSR0 = STOP) at the hand-over, as it stops the Pi's GENET and xHCI.
+Level 6 has no guard yet (its interrupt is not enabled at all). Tests: `tools/kern-test.sh storm` (a test kernel
+plays the held line), `tools/stage0-test.sh` (the words written to the board). Not seen on a real A2065.
+
 ### 5.5 (c) Later: plipbox, NE2000, CS8900A, A2065, Ariadne
 
 All fit 5.1. plipbox (knowledge base `zenix-hardware-driver-survey.md`) needs the CIA FLAG source and the kernel to own

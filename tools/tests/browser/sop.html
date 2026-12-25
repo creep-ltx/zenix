@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Same origin</title></head><body><div id="o"></div>
+<script>
+// what a page's script may read (NetSurf patch 0046; tools/browser-host-test.sh, tools/browser-sop-server.py)
+var B = location.search.slice(1), A = location.origin, out = document.getElementById('o');
+function say(t) { var p = document.createElement('p'); p.textContent = t; out.appendChild(p); }
+function get(name, url, init) {
+    return fetch(url, init).then(function (r) {
+        return r.text().then(function (t) {
+            say(name + '=' + t.slice(0, 30).replace(/\s+/g, '_') + ';' + (r.headers.get('set-cookie') || '-') + ';' +
+                (r.headers.get('x-shown') || '-') + ';' + (r.headers.get('x-hidden') || r.headers.get('x-own') || '-'));
+        });
+    }, function () { say(name + '=refused'); });
+}
+var json = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' };
+say('natives=' + typeof window.__ns);
+get('own', '/own')
+.then(function () { return get('file', 'file:///etc/hostname'); })
+.then(function () { return get('folder', 'file:///etc/'); })
+.then(function () { return get('about', 'about:config'); })
+.then(function () { return get('secret', B + '/secret'); })
+.then(function () { return get('open', B + '/open'); })
+.then(function () { return get('mine', B + '/mine'); })
+.then(function () { return get('tofile', '/to?file:///etc/hostname'); })
+.then(function () { return get('tosecret', '/to?' + B + '/secret'); })
+.then(function () { return get('tomine', '/to?' + B + '/mine'); })
+.then(function () { return get('around', B + '/to?' + A + '/own'); })
+.then(function () { return get('api', B + '/api', json); })
+.then(function () { return get('noapi', B + '/noapi', json); })
+.then(function () { return get('login', B + '/api', { headers: { Authorization: 'Bearer x' } }); })
+.then(function () { return get('split', '/own', { headers: { 'X-A': 'b\r\nX-B: c', Cookie: 'made=up', 'X-Zenix-Cross': '1' } }); })
+.then(function () {
+    var x = new XMLHttpRequest();
+    x.onloadend = function () { say('xhr=' + (x.responseText || 'refused')); say('end'); };
+    x.open('GET', B + '/secret'); x.send();
+});
+</script></body></html>

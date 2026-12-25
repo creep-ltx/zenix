@@ -103,6 +103,7 @@ void zdlc_end(struct zdlc *d, int keep);    /* d gone, its file kept or removed 
 struct browser_window;
 struct nsurl;
 void zlogin_page_done(struct browser_window *bw, struct nsurl *url);    /* a page loaded: its login form filled */
+void zweb_info_off(void (*fn)(struct zt_w *));  /* (zweb.c) the bar's question that fn answers goes */
 void zlogin_drop(struct browser_window *bw);    /* a tab closed */
 void zstore_hide_next(const char *action);       /* (zstore.c) the next visit to ACTION?... kept out of the history */
 void zstore_clear_history(void);        /* (zstore.c, D110) the history emptied, its file too */

@@ -239,6 +239,7 @@ void zweb_status(const char *fmt, ...)
         zt_settext(status, statusbuf);
 }
 
+static void (*bar_fn)(struct zt_w *);
 void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
 {
     char b[300];
@@ -247,8 +248,16 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
     vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
     zweb_log("bar %s", b);
+    bar_fn = fn;
     if (bar)
         zt_info(bar, kind, b, buttons, nbtn, fn);
+}
+/* the question fn answers goes, when it is the one shown */
+void zweb_info_off(void (*fn)(struct zt_w *))
+{
+    if (bar && fn && bar_fn == fn)
+        zt_info(bar, 0, 0, 0, 0, 0);
+    bar_fn = 0;
 }
 
 static void sb_geom(int *ty, int *th)   /* the thumb's place and size in the canvas */

@@ -41,7 +41,9 @@ DESCRIPTION
                 the kernel's memory, past its own chip RAM, in its fast RAM,
                 DMAEN, an AUDxLCH alone, a channel playing from a block it
                 then frees; one line "msgpingd: paula ..." with the
-                answers, then it writes Paula itself, which with memory
+                answers, a second "msgpingd: paula odd ..." for three
+                odd register offsets (each must be refused, -22),
+                then it writes Paula itself, which with memory
                 protection on ends it (tools/mmu-test.sh). With -old: an
                 old sound server, which claims Paula and only writes it
                 itself ("msgpingd: paula (old): wrote Paula myself"): the
