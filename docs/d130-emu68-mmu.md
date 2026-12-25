@@ -159,7 +159,10 @@ What is left is mostly the price per request of section 7.3 (on branch d130-spee
 
 ## 8. Approval
 
-Approved by the partner 2026-12-24 ("Yes", asked: "Do you approve this as a new Zenix feature, and when should it be
-done?", with the advice to do stage 0 now and decide on the rest once it works). Taken as: the feature is approved,
-stage 0 now; its place in the order of work is asked again after stage 0. The main session records it in
-docs/decisions.md when this branch is merged.
+- 2026-12-24: the feature approved ("Yes", to "Do you approve this as a new Zenix feature, and when should it be done?").
+- 2026-12-25: **on in the partner's normal Zenix**, after their desktop test on the A1200 with protection on ("I can't
+  find any crash or things behaving differently"): "Sure, let's have it on. It could be a great way to test it and find
+  bugs." As proposed to them: after the bigger file blocks (branch speed-files), all tests once more, then as an ordinary
+  release with "Zenix (previous)" to go back to; the left mouse button at the start or `MMU=OFF` turns it off.
+
+It takes the partner's own Emu68 on the card (8f6c251 or later: 7.4). Any other Emu68 stays unprotected, as before.
