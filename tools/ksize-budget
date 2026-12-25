@@ -265,7 +265,7 @@ start     4950   8200
 # buffers in a kernel block); kernel.bin 260,888 -> 261,500 (2,692 bytes left on the RAM floppy).
 main      7150   1720
 serial    6700   6510
-mem       6700    252
+mem       6800    252
 ide       5050    560
 emmc      5350    640
 floppy    4950    160
