@@ -50,5 +50,17 @@ tail -1 big empty | head -3
 cp big big2; cmp big big2; echo "cmp-same rc=$?"
 sed '250s/alpha/alphA/' big > big3; cmp big big3; echo "cmp-differ rc=$?"
 head -c 9000 big > big4; cmp big big4; echo "cmp-eof rc=$?"; cmp big4 big; echo "cmp-eof2 rc=$?"; cat big | cmp - big2; echo "cmp-pipe rc=$?"; cmp empty empty; echo "cmp-empty rc=$?"
+# whole files in pieces of 1 KB, then 16 KB (zbigbuf): every size around the pieces' edges comes through whole
+cat big big big big > huge; echo "wc $(wc huge | tr -s ' ')"; md5sum huge; sha256sum huge; cat huge | md5sum
+mkdir w w2 w3 w4; for n in 0 1 511 512 513 1023 1024 1025 16383 16384 16385 17407 17408 17409 40000; do head -c $n huge > w/$n; done
+bad=0; for f in w/*; do n=$(basename $f); [ $(cat $f | wc -c) = $n ] || bad=1; cat $f | cmp - $f || bad=1; cp $f c4; cmp c4 $f || bad=1; done; echo "cat-cp bad=$bad"
+tar cf w.tar w; echo "tar-c rc=$? $(wc -c < w.tar)"; tar xf w.tar -C w2; echo "tar-x rc=$?"; tar cf - w | cat | tar xf - -C w3; echo "tar-pipe rc=$?"
+bad=0; for f in w/*; do cmp $f w2/$f || bad=1; cmp $f w3/$f || bad=1; done; echo "tar bad=$bad $(tar tf w.tar | wc -l)"
+head -c 60000 w.tar | tar xf - -C w4 2>/dev/null; echo "tar-short rc=$?"; head -c 60000 w.tar | tar tf - > /dev/null 2>&1; echo "tar-short-t rc=$?"
+cat huge | tee t1 t2 > t3; cmp huge t1 && cmp huge t2 && cmp huge t3 && echo tee-ok
+mkdir ro; cat ro > /dev/null 2>&1; echo "cat-dir rc=$?"; cp w/40000 m1; mv m1 m2; cmp m2 w/40000 && [ ! -e m1 ] && echo mv-ok
+printf 'a (crash b\n[(]\nc\n' > par; grep -E '(crash' par > /dev/null 2>&1; e=$?
+echo "grep-paren $(grep -c '(crash' par) $(grep -c 'crash)*' par) $(grep -c '[(]]' par) $e"
+u=$(su user -c 'whoami'); su user -c 'exit 3'; echo "su-c $u $?"
 cd /; rm -rf $B
 echo batch-u-done

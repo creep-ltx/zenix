@@ -6,13 +6,39 @@
  * the set-user-id, set-group-id and sticky bits and the owner are restored with p, by root (audit 2026-12-24
  * userland-21: every x kept the set-id bits, and the file was the unpacker's: root's) */
 static int afd, verbose, add_rc, keep_all;              /* add_rc: 1 when tar c could not add something */
+/* the archive goes in pieces of 16 KB (zbigbuf; without memory 512 bytes): 512 a request made a small tree take most of its
+ * time in requests. c: obuf holds on bytes to write; x and t: in bytes from the archive, ip of them taken */
+static char small[512], *obuf = small;
+static u32 obn = sizeof small, on, ip, in;
+static void out_flush(void)
+{
+    u32 o = 0; int w = 0;
+    while (o < on && (w = sys_write(1, obuf + o, on - o)) > 0) o += (u32)w;
+    if (o < on) { dprintf(2, "tar: cannot write the archive: %s\n", zwhy("write error")); _zexit(2); }
+    on = 0;
+}
 static void out_block(const void *b)                /* one 512-byte block of the archive being written */
 {
-    if (sys_write(1, b, 512) != 512) { dprintf(2, "tar: cannot write the archive: %s\n", zwhy("write error")); _zexit(2); }
+    if (on == obn) out_flush();
+    memcpy(obuf + on, b, 512); on += 512;
 }
 /* the header's checksum: the sum of its bytes with the checksum field counted as spaces */
 static u32 hsum(const unsigned char *h) { u32 sum = 0; for (int i = 0; i < 512; i++) sum += (i >= 148 && i < 156) ? ' ' : h[i]; return sum; }
-static int rd_full(void *b, int n) { int g = 0; while (g < n) { int r = sys_read(afd, (char *)b + g, n - g); if (r <= 0) break; g += r; } return g; }
+/* up to want bytes of the archive where they lie (*p): what is left of the piece read last, or of the next */
+static u32 rd_some(char **p, u32 want)
+{
+    if (ip == in) { int r = sys_read(afd, obuf, obn); if (r <= 0) return 0; in = (u32)r; ip = 0; }
+    if (want > in - ip) want = in - ip;
+    *p = obuf + ip; ip += want;
+    return want;
+}
+static int rd_full(void *b, int n) { int g = 0; char *p; u32 r; while (g < n && (r = rd_some(&p, (u32)(n - g)))) { memcpy((char *)b + g, p, r); g += (int)r; } return g; }
+static int skip_blocks(u32 blocks)                         /* -> 0, or -1: the archive ends in them */
+{
+    char *p; u32 r;
+    for (u32 left = blocks * 512; left; left -= r) if (!(r = rd_some(&p, left))) return -1;
+    return 0;
+}
 
 static void put_oct(char *f, int w, u32 v) { for (int i = w - 2; i >= 0; i--) { f[i] = '0' + (v & 7); v >>= 3; } f[w - 1] = 0; }
 static u32 get_oct(const char *f, int w) { u32 v = 0; for (int i = 0; i < w && f[i] >= '0' && f[i] <= '7'; i++) v = v * 8 + (f[i] - '0'); return v; }
@@ -50,13 +76,15 @@ static void __attribute__((noinline)) add_file(const char *path, const struct us
 {
     int fd = sys_open(path, O_RDONLY); if (fd < 0) { dprintf(2, "tar: %s: %s\n", path, zwhy("cannot open")); add_rc = 1; return; }
     if (write_header(path, st, '0', 0, st->size)) { sys_close(fd); return; }
-    char b[512]; u32 left = st->size; int shrank = 0;
+    u32 left = st->size; int shrank = 0;
     while (left) {                                     /* exactly the size in the header: a short read is padded and said */
-        u32 want = left > 512 ? 512 : left, got = 0;
-        memset(b, 0, 512);
-        while (got < want) { int r = sys_read(fd, b + got, want - got); if (r <= 0) break; got += (u32)r; }
+        if (on == obn) out_flush();
+        char *b = obuf + on;                           /* (read into the piece itself, whole blocks) */
+        u32 room = obn - on, want = left > room ? room : left, got = 0, all = (want + 511) & ~511u;
+        while (got < want && !shrank) { int r = sys_read(fd, b + got, want - got); if (r <= 0) break; got += (u32)r; }
+        memset(b + got, 0, all - got);
         if (got < want && !shrank) { dprintf(2, "tar: %s: %s: the rest is padded with zeros\n", path, got ? "file shrank" : zwhy("read error or file shrank")); shrank = add_rc = 1; }
-        out_block(b);
+        on += all;
         left -= want;
     }
     sys_close(fd);
@@ -177,19 +205,20 @@ int main(int argc, char **argv)
         for (; *a; a++) { if (*a == 'c' || *a == 'x' || *a == 't') mode = *a; else if (*a == 'v') verbose = 1; else if (*a == 'p') keep_all = 1; else if (*a == 'f') file = argv[++i]; else if (*a == 'C') dir = argv[++i]; else zbadch(*a, USAGE); }
     }
     if (!mode) zusage(USAGE);
+    obuf = zbigbuf(small, &obn);
     if (mode == 'c') {
         if (file && strcmp(file, "-")) { int fd = sys_open(file, O_WRONLY | O_CREAT | O_TRUNC); if (fd < 0) { dprintf(2, "tar: %s: %s\n", file, zwhy("cannot write")); return 1; } sys_dup2(fd, 1); sys_close(fd); }
         if (dir && sys_chdir(dir) < 0) { dprintf(2, "tar: %s: cannot enter\n", dir); return 1; }
         if (i >= argc) { dprintf(2, "tar: nothing to archive\n"); return 2; }
         for (; i < argc; i++) add(argv[i]);
-        char z[512]; memset(z, 0, sizeof z); out_block(z); out_block(z);
+        char z[512]; memset(z, 0, sizeof z); out_block(z); out_block(z); out_flush();
         return add_rc;
     }
     afd = 0;
     if (file && strcmp(file, "-")) { afd = sys_open(file, O_RDONLY); if (afd < 0) { dprintf(2, "tar: %s: %s\n", file, zwhy("cannot open")); return 1; } }
     if (mode == 'x' && dir && sys_chdir(dir) < 0) { dprintf(2, "tar: %s: cannot enter\n", dir); return 1; }
     unsigned char h[512]; int rc = 0; u32 blockno = 0;
-    #define SKIP(nb) do { char sk_[512]; for (u32 b_ = 0; b_ < (nb); b_++) if (rd_full(sk_, 512) != 512) { dprintf(2, "tar: unexpected end of the archive\n"); return 2; } blockno += (nb); } while (0)
+    #define SKIP(nb) do { if (skip_blocks(nb)) { dprintf(2, "tar: unexpected end of the archive\n"); return 2; } blockno += (nb); } while (0)
     for (;;) {
         int got = rd_full(h, 512);
         if (got == 0) break;                                      /* no end blocks: accepted, as GNU tar does */
@@ -238,14 +267,14 @@ int main(int argc, char **argv)
         else if (type == '0') {
             int fd = sys_open(name, O_WRONLY | O_CREAT | O_TRUNC);
             if (fd < 0) { dprintf(2, "tar: %s: %s\n", name, zwhy("cannot create")); rc = 1; }
-            char b[512]; u32 left = size;
-            for (u32 k = 0; k < blocks; k++) {
-                if (rd_full(b, 512) != 512) { dprintf(2, "tar: %s: unexpected end of the archive\n", name); if (fd >= 0) sys_close(fd); return 2; }
-                blockno++;
-                u32 n = left > 512 ? 512 : left;
-                if (fd >= 0 && sys_write(fd, b, n) != (int)n) { dprintf(2, "tar: %s: %s\n", name, zwhy("write error")); sys_close(fd); fd = -1; rc = 1; }
-                left -= n;
+            u32 left = size, all = blocks * 512, n, w;
+            for (char *b; all; all -= n) {
+                if (!(n = rd_some(&b, all))) { dprintf(2, "tar: %s: unexpected end of the archive\n", name); if (fd >= 0) sys_close(fd); return 2; }
+                w = n < left ? n : left;                /* (the last block's rest is padding) */
+                if (fd >= 0 && w && sys_write(fd, b, w) != (int)w) { dprintf(2, "tar: %s: %s\n", name, zwhy("write error")); sys_close(fd); fd = -1; rc = 1; }
+                left -= w;
             }
+            blockno += blocks;
             if (fd >= 0) { sys_close(fd); if (own) sys_chown(name, uid, gid); sys_chmod(name, mode_bits); sys_utimes(name, mt); }
         } else SKIP(blocks);
     }

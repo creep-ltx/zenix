@@ -63,4 +63,20 @@ cmp: EOF on big4 after byte 9000
 cmp-eof2 rc=1
 cmp-pipe rc=0
 cmp-empty rc=0
+wc  1200 9600 47560 huge
+2e9d2b9e3c68f3544490849449bc5f07  huge
+0bb6890362e08e4d2d57d22a63f011e973c39a83dd0c5ec473e25c3817276eeb  huge
+2e9d2b9e3c68f3544490849449bc5f07  -
+cat-cp bad=0
+tar-c rc=0 158208
+tar-x rc=0
+tar-pipe rc=0
+tar bad=0 16
+tar-short rc=2
+tar-short-t rc=2
+tee-ok
+cat-dir rc=1
+mv-ok
+grep-paren 1 1 1 2
+su-c user 3
 batch-u-done

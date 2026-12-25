@@ -4,9 +4,7 @@
  * filesystem (EXDEV: another mount, or ext2 moving a directory to another parent) is the source copied and removed;
  * any other refusal (permission, a busy target) is reported and nothing is copied. */
 static int o_v, same;                  /* same: the copy was refused as "the same file" (said once, D49 8) */
-/* a file's copy buffer lives here, not in copy_tree(), which recurses once per directory level: 32 KB from the heap
- * (cp's reason: a write request costs 20 ms whatever its size), 1 KB of stack without memory */
-static char *cbuf;
+/* a file's copy buffer lives here, not in copy_tree(), which recurses once per directory level */
 /* the copy keeps the owner when root may set it, and the set-id bits only then (audit 2026-12-24, the userland-15
  * review: root's mv of a user's tree to another disk made every file root's, a set-user-id one too) */
 static void keep(const char *dst, const struct ustat *st)
@@ -20,9 +18,13 @@ static int __attribute__((noinline)) copy_file(const char *src, const char *dst,
     int in = sys_open(src, O_RDONLY);
     if (in >= 0 && same_file(in, dst)) { dprintf(2, "mv: '%s' and '%s' are the same file\n", src, dst); sys_close(in); same = 1; return -1; }   /* D49 8 */
     int out = in < 0 ? -1 : sys_open(dst, O_WRONLY | O_CREAT | O_TRUNC), bad = in < 0 || out < 0;
-    if (!cbuf) cbuf = malloc(32768);
-    char *b = cbuf ? cbuf : small; u32 bn = cbuf ? 32768 : sizeof small;
-    int n; while (!bad && (n = sys_read(in, b, bn)) > 0) if (sys_write(out, b, (u32)n) != n) bad = 1;
+    char *b = small; u32 bn = sizeof small;
+    int n = 0;
+    while (!bad && (n = sys_read(in, b, bn)) > 0) {
+        if (sys_write(out, b, (u32)n) != n) bad = 1;
+        if ((u32)n == bn) b = zbigbuf(b, &bn);
+    }
+    if (n < 0) bad = 1;             /* a read error: the copy is not whole, and the file moved must stay */
     if (in >= 0) sys_close(in);
     if (out >= 0) sys_close(out);
     if (bad) { dprintf(2, "mv: %s: %s\n", src, zwhy("cannot copy")); return -1; }

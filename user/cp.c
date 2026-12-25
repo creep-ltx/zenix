@@ -2,9 +2,6 @@
 #include "libz.h"
 /* cp [-r] [-f] [-p] [-v] source... dest   (dest a directory when there are several sources) */
 static int o_r, o_f, o_p, o_v, rc;
-/* the copy buffer: 32 KB from the heap, once (a write request to a file costs about 20 ms whatever its size: 1 KB at a
- * time made 100 KB take 7.1 s on a stock A1200, audit 2026-12-24 userland-12); 1 KB of stack when there is no memory */
-static char *cbuf; static u32 cbufn;
 /* -p for dst: the times, the owner when root may set it, and the mode: without the set-id bits unless the owner was
  * kept too (root's `cp -rp` of a user's tree must not make the user's set-user-id file root's; GNU does the same) */
 static void keep(const char *dst, const struct ustat *st)
@@ -20,9 +17,12 @@ static int __attribute__((noinline)) copy_file(const char *src, const char *dst,
     if (same_file(in, dst)) { dprintf(2, "cp: '%s' and '%s' are the same file\n", src, dst); sys_close(in); return 1; }   /* D49 8 */
     int out = sys_open(dst, O_WRONLY | O_CREAT | O_TRUNC);
     if (out < 0) { dprintf(2, "cp: %s: %s\n", dst, zwhy("cannot write")); sys_close(in); return 1; }
-    if (!cbuf && (cbuf = malloc(32768))) cbufn = 32768;
-    char *b = cbuf ? cbuf : small; u32 bn = cbuf ? cbufn : sizeof small; int n, bad = 0;
-    while ((n = sys_read(in, b, bn)) > 0) if (sys_write(out, b, (u32)n) != n) { dprintf(2, "cp: write failed (disk full?)\n"); bad = 1; break; }
+    char *b = small; u32 bn = sizeof small; int n, bad = 0;         /* (big pieces from the second on: zbigbuf) */
+    while ((n = sys_read(in, b, bn)) > 0) {
+        if (sys_write(out, b, (u32)n) != n) { dprintf(2, "cp: write failed (disk full?)\n"); bad = 1; break; }
+        if ((u32)n == bn) b = zbigbuf(b, &bn);
+    }
+    if (n < 0) { dprintf(2, "cp: %s: %s: the copy is not whole\n", src, zstrerror(n) ? zstrerror(n) : "read error"); bad = 1; }
     sys_close(in); sys_close(out);
     if (o_p) keep(dst, st);
     if (o_v && !bad) dprintf(1, "'%s' -> '%s'\n", src, dst);

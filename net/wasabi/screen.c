@@ -137,8 +137,13 @@ int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
         if (c->mods >> i & 1)
             b[m++] = (uint8_t)(0x60 + i);
     memcpy(b + m, k, (size_t)n);
-    if ((r = wsb_os_con_input(con, WSB_IN_RAW, b, m + n)) < 0)
-        return r;
+    for (int tries = 0; ; tries++) {            /* (none taken: the desktop's ring is full; 2 s for it to read) */
+        if ((r = wsb_os_con_input(con, WSB_IN_RAW, b, m + n)) < 0)
+            return r;
+        if (r > m || tries >= 100)
+            break;
+        wsb_os_poll(0, 0, 20);
+    }
     if (more)
         wsb_os_poll(0, 0, 10);                  /* the desktop reads its ring before the next */
     r = r < m ? 0 : r - m;                      /* the kernel may stop early (a busy machine): the codes of k taken */
