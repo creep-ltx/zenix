@@ -105,13 +105,14 @@ kernel file, still on the card, and one line in `config.txt`. Behaviour is compa
   before the probe. Without it `TC`'s E bit reads back 0, so AmigaOS never meets a half MMU.
 - `TC`, `URP`, the windows' and every `PFLUSH*` empty more than asked (global pages too).
 - The MMU build runs AmigaOS and Zenix 0.2.151 on the partner's A1200 with the MMU locked, as before (2026-12-24).
-- **Zenix's side, first part** (`kernel/mmu.c`, before fixkern's merge): under `HW_DT` `mmu_setup` goes on; `mmu_emu68`
-  unlocks right before the probe and locks again if the probe or a later step fails, and at a reset
-  (`mmu_before_reset_`). Section 6 item 3 turned out not to be a refusal: the fast RAM's block is 0 to 2 GB there. The
-  Pi's devices lie above it, so under Emu68 the kernel's two windows are the two halves of the address space.
+- **Zenix's side, first part** (`kernel/mmu.c`, on fixkern's db9d7b8b): under `HW_DT` `mmu_setup` goes on to the probe.
+  `mmu_regs_load` writes Emu68's `JITCTRL2` from the image's `e68`: opened with `on`, locked with `off` (a failed
+  probe, ZINE's session, a reset), so AmigaOS never finds it open. Section 6 item 3 turned out not to be a refusal: the
+  fast RAM's block is 0 to 2 GB there. The Pi's devices lie above every window, which matters on a real 68040 only:
+  Emu68 does not hold supervisor accesses back. Within the size budgets as they were.
 - The register routines and the probe, taken from `kernel/mmu.c` and run in Emu68 under QEMU: 3 (passed) with the MMU,
   0 with an Emu68 that has none, which is then left as it was.
-- Left: rebase on main after fixkern, `mmu-test` on the emulators' 040 and 060, then the A1200: `genet` and `usbd`
+- Left: `mmu-test` on the emulators' 040 and 060, then the A1200: `genet` and `usbd`
   confined, the speed. An Emu68 build with the cache-instruction fix (after 3591abc) goes with it.
 
 ## 8. Approval
