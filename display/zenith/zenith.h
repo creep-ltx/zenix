@@ -40,6 +40,7 @@ void run(const char *cmd);              /* a command line through /bin/sh -c */
 void logout(void);                      /* leave.c: the programs' windows asked to close; the end with the last */
 extern int leaving;
 int leave_win(int id);                  /* the window listing what did not close */
+void leave_top(void);                   /* that window in front again, without the keyboard */
 int leave_wait(int ticks);              /* the loop's wait while logging out */
 void leave_poll(void);                  /* each pass: the last window gone ends the session; the list after 2 s */
 void leave_kill(int sig);               /* the session's end: the programs asked, signalled */

@@ -66,6 +66,7 @@ void focus_other(int gone)
         if (zws[i].id && zws[i].id != gone && zws[i].ws == cur_ws && !zws[i].min)
             id = zws[i].id;
     focus_win(id);
+    leave_top();                        /* (a question answered while logging out: the list is not left under it) */
 }
 
 /* ---- programs ---- */

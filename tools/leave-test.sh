@@ -42,7 +42,7 @@ LOGOUT='key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\n'
     T 'lost by the test'
     printf 'sleep 300\n'"$LOGOUT"'sleep 4000\n'
     printf 'key 0x45\nsleep 1000\n'             # Esc: the question's Cancel
-    printf 'moveto @STAY@\nsleep 200\nleft 1\nsleep 50\nleft 0\nsleep 2500\n'
+    printf 'moveto @STAY@\nsleep 200\ndump /root/lv/stay0.raw\nleft 1\nsleep 50\nleft 0\nsleep 2500\ndump /root/lv/stay1.raw\n'
     printf "$LOGOUT"'sleep 4000\nkey 0x45\nsleep 1000\n'
     printf 'moveto @ANYWAY@\nsleep 200\nleft 1\nsleep 50\nleft 0\nsleep 3000\nquit\n'
 } > "$D/sb.txt"
@@ -61,16 +61,22 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 cat >"$OUT/lv-script.txt" <<'EOS'
 wait zenix:/# 150
 sleep 2
+send echo lv-go-a-$((40+2))\r
+wait lv-go-a-42 60
 send ztgallery -fb 800x600x4 -s /root/lv/sa.txt\r
 wait zenith: leaving 600
 sleep 8
 send sync; echo lv-a-$((40+2))\r
 wait lv-a-42 60
+send echo lv-go-b-$((40+2))\r
+wait lv-go-b-42 60
 send ztgallery -fb 800x600x4 -s /root/lv/sb.txt\r
 wait zenith: leaving 600
 sleep 8
 send sync; echo lv-b-$((40+2))\r
 wait lv-b-42 60
+send echo lv-go-c-$((40+2))\r
+wait lv-go-c-42 60
 send ztgallery -fb 800x600x4 -s /root/lv/sc.txt\r
 wait zenith: leaving 600
 sleep 8
@@ -84,11 +90,15 @@ ZOOMOUT=0 SHOT_LIMIT=2400 python3 tools/shot.py "$OUT/lv.fs-uae" "$OUT/lv-script
     >"$OUT/shot.log" 2>&1
 L=$OUT/lv-serial-all.txt; tr -d '\r' < "$OUT/lv.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 debugfs -R "dump /root/lv/ask.raw $OUT/ask.raw" "$B/zenix.hdf" >/dev/null 2>&1
+for f in stay0 stay1; do
+    debugfs -R "dump /root/lv/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+    python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
+done
 python3 tools/ztmodel.py png "$OUT/ask.raw" 800 600 4 "$OUT/leave-ask.png" >/dev/null 2>&1
 for f in a b c; do debugfs -R "dump /root/lv/$f.txt $OUT/$f-after.txt" "$B/zenix.hdf" >/dev/null 2>&1; done
 grep -a 'zenith: \(logging\|staying\|log out\|leaving\)\|zenith-edit: \(asked\|saved\)' "$L" | sed 's/^/  /' | head -40
 part() { awk -v a="$1" -v b="$2" '$0 ~ a { on = 1 } on { print } $0 ~ b { on = 0 }' "$L"; }
-part 'lv/sa.txt' 'lv-a-42' > "$OUT/pa.txt"; part 'lv/sb.txt' 'lv-b-42' > "$OUT/pb.txt"; part 'lv/sc.txt' 'lv-c-42' > "$OUT/pc.txt"
+part '^lv-go-a-42' '^lv-a-42' > "$OUT/pa.txt"; part '^lv-go-b-42' '^lv-b-42' > "$OUT/pb.txt"; part '^lv-go-c-42' '^lv-c-42' > "$OUT/pc.txt"
 grep -aq 'zenith-edit: asked' "$OUT/pa.txt" && grep -aq 'zenith: logging out: [0-9]* windows have not closed' "$OUT/pa.txt"
 check "a: Log out with unsaved text: the editor asks, the session waits and lists what has not closed" $?
 grep -q 'kept by the test' "$OUT/a-after.txt" && grep -aq 'zenith: leaving' "$OUT/pa.txt" && ! grep -aq 'log out anyway' "$OUT/pa.txt"

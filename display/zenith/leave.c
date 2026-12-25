@@ -61,6 +61,7 @@ static void anyway(struct zt_w *w)
 {
     (void)w;
     dprintf(1, "zenith: log out anyway: %d windows did not close\n", still());
+    leaving = 0;                        /* (decided: leave_poll does not list them once more) */
     notice_close();
     quit = 1;
 }
@@ -118,6 +119,13 @@ static void notice_open(void)
     dprintf(1, "zenith: logging out: %d windows have not closed (the first: %s)\n", nrows, item(0, 0));
 }
 int leave_win(int id) { return nw && id == nw->id; }
+/* a window went and another took the focus and came to the front (a question answered with Cancel: its program's window
+ * then covered the list's buttons): the list goes over it. A question that opens still opens over the list */
+void leave_top(void)
+{
+    if (nw)
+        dpy_call(DPY_WM_STACK, (u32)nw->id, 0, 0, 0);
+}
 void logout(void)
 {
     if (leaving) {                      /* (asked twice: the windows asked again, and the list now) */

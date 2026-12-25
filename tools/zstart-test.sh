@@ -88,9 +88,11 @@ for k in ("session", "calc", "settings", "edit", "mdview", "help", "five"):
     if k in cpus:
         print("  idle %-9s busy %3d%%  ran:%s" % (k, cpus[k][0], cpus[k][1]))
 if limits:
-    # the limits: set from the figures measured after the audit's fixes (docs/d70-zenith.md 14), with room for the
-    # emulator's spread; a figure past them is a regression to look at
-    lim = {"calc": 2200, "connect": 2000, "monitor": 2200, "term": 2200, "files": 2600, "settings": 3600, "edit": 3000, "mdview": 4500, "help": 3400}
+    # the limits: from the figures of 2026-12-25 (three runs of the finished fixes: calc 2351-2391, connect 2038-2058,
+    # monitor 2398-2427, term 2312-2628, files 2163-2178, settings 4685-4728, edit 1846-1912, mdview 2656-2669, help
+    # 2566-2596 ms; the desktop released before them: 2972, 2329, 2360, 2268, 2171, 4989, 1872, 1921, 2578), with
+    # room for the emulator's spread; a figure past them is a regression to look at
+    lim = {"calc": 2700, "connect": 2350, "monitor": 2800, "term": 2900, "files": 2600, "settings": 5200, "edit": 2300, "mdview": 3100, "help": 3000}
     for p, pid, a, b, px, pu in runs:
         check(int(a) <= lim.get(p, 9999), "zenith-%s: its window after %d ms (at most %d)" % (p, int(a), lim.get(p, 9999)))
     base = cpus.get("session", (100, ""))[0]
