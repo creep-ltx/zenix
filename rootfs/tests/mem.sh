@@ -18,7 +18,7 @@ churn() {
         i=$(( i + 1 ))
     done
 }
-churn 20
+churn 100               # (as many as are measured: with memory protection the table pool grows by a page once)
 before=$(fastfree)
 churn 100
 after=$(fastfree)
