@@ -740,6 +740,7 @@ static void js_reload_shown(void)
 {
     if (G && G->url[0]) on_reload(0);
 }
+static bool js_bar;                     /* the bar says something about this page's scripts */
 /* F6 (javascript_reload): scripts for the site shown the other way round, kept in script-sites (the site's own line
  * written, or taken away when the setting and the names above it already give that), and the page again */
 static void js_site_toggle(void)
@@ -794,7 +795,6 @@ static void js_switch_ask(void)
                   zweb_set.javascript ? "on" : "off");
 }
 
-static bool js_bar;                     /* the bar says something about this page's scripts */
 /* asked by zjs.c while a script runs, after its first 2 s (QuickJS's interrupt: every 10,000 bytecodes): the
  * status line says so and the keys are read; Esc -> 1 (stop it). Other events are dropped (the window is drawn again
  * after the script: zt_redraw_all) */
