@@ -1,6 +1,6 @@
 # D130: memory protection on the PiStorm, with a private Emu68 that has enough of an MMU
 
-Revision 1, 2026-12-24. **Approved as a feature 2026-12-24 (section 8); nothing built in Zenix, not reviewed.** The partner asked for it on 2026-12-24 (a private
+Revision 1, 2026-12-24. **Approved 2026-12-24 (section 8), built and reviewed 2026-12-25 (`kernel/mmu.c`).** The partner asked for it on 2026-12-24 (a private
 Emu68 for their own PiStorm A1200, for Zenix's memory protection). Written from reading D41, D60, `kernel/mmu.c` and
 Emu68's source (upstream 61a61f7); nothing in it has been run. Number: D128 and D129 are in use on other branches.
 
