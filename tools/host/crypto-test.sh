@@ -85,7 +85,13 @@ part_upstream() {
     if ! fetch_git "$M" https://github.com/LoupVaillant/Monocypher $MONOCYPHER_COMMIT; then skip upstream "Monocypher $MONOCYPHER_COMMIT cannot be fetched (MONOCYPHER_SRC)"; return; fi
     if ! fetch_git "$O" https://github.com/openssh/openssh-portable $OPENSSH_TAG; then skip upstream "OpenSSH $OPENSSH_TAG cannot be fetched (OPENSSH_SRC)"; return; fi
     for f in $(cd crypto/bearssl && find inc src -type f | sort) LICENSE:LICENSE.txt; do
-        n=$((n + 1)); cmp -s "crypto/bearssl/${f%%:*}" "$B/${f#*:}" || { bad "crypto/bearssl/${f%%:*} differs from BearSSL $BEARSSL_COMMIT"; diffs=$((diffs + 1)); }
+        n=$((n + 1))
+        if [ "$f" = src/ssl/ssl_hs_client.c ]; then     # the one local change (crypto/bearssl/README): upstream's file plus crypto/bearssl-local.patch
+            patch -s -R -o - "crypto/bearssl/$f" crypto/bearssl-local.patch 2>/dev/null | cmp -s - "$B/$f" ||
+                { bad "crypto/bearssl/$f is not BearSSL $BEARSSL_COMMIT's file with crypto/bearssl-local.patch"; diffs=$((diffs + 1)); }
+            continue
+        fi
+        cmp -s "crypto/bearssl/${f%%:*}" "$B/${f#*:}" || { bad "crypto/bearssl/${f%%:*} differs from BearSSL $BEARSSL_COMMIT"; diffs=$((diffs + 1)); }
     done
     for f in monocypher.c:src/monocypher.c monocypher.h:src/monocypher.h monocypher-ed25519.c:src/optional/monocypher-ed25519.c \
              monocypher-ed25519.h:src/optional/monocypher-ed25519.h LICENCE:LICENCE.md AUTHORS:AUTHORS.md; do
@@ -94,7 +100,7 @@ part_upstream() {
     for f in blowfish.c bcrypt_pbkdf.c blf.h; do
         n=$((n + 1)); cmp -s "crypto/openssh/$f" "$O/openbsd-compat/$f" || { bad "crypto/openssh/$f differs from OpenSSH $OPENSSH_TAG"; diffs=$((diffs + 1)); }
     done
-    [ $diffs = 0 ] && say "upstream: $n imported files identical to BearSSL $BEARSSL_COMMIT, Monocypher $MONOCYPHER_COMMIT, OpenSSH $OPENSSH_TAG"
+    [ $diffs = 0 ] && say "upstream: $n imported files identical (ssl_hs_client.c with its one local patch) to BearSSL $BEARSSL_COMMIT, Monocypher $MONOCYPHER_COMMIT, OpenSSH $OPENSSH_TAG"
     # BearSSL's test_crypto, built from the upstream tree (the files above are identical to it), for the chosen
     # implementations and the hashes, HMAC, the DRBG and the TLS PRF
     $HOSTCC -std=gnu99 -O1 -w $BRDEF -I"$B/inc" -I"$B/src" -o "$OUT/test_crypto" "$B/test/test_crypto.c" \

@@ -1305,7 +1305,7 @@ static void command(char *line)
         char line[160], key[64];        /* D112: a settings line, the user's (its key's lines replaced) or the system's */
         int k = 0, r;
         line[0] = 0;
-        for (int i = 1; i < n; i++)
+        for (int i = 1; i < n && k < (int)sizeof line - 1; i++)
             k += snprintf(line + k, sizeof line - (u32)k, "%s%s", i > 1 ? " " : "", w[i]);
         snprintf(key, sizeof key, w[1][0] == '@' ? "%s %s" : "%s", w[1], w[2]);
         if (w[0][0] == 's') {

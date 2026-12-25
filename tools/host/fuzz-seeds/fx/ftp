@@ -1,0 +1,33 @@
+220-hello
+220 ready
+211-Features
+ MLSD
+ SIZE
+ EPSV
+ UTF8
+ AUTH TLS
+211 end
+200 ok
+331 pass
+230 in
+200 type
+257 "/home/u" is cwd
+250 ok
+229 Entering (|||50000|)
+150 here
+226 done
+213 1234
+229 Entering (|||50001|)
+150 ok
+226 done
+229 e (|||5|)
+150 ok
+226 ok
+257 made
+350 go
+250 ok
+250 ok
+250 ok
+221 bye
+þtype=file;size=4;modify=20261224101112; a
+type=dir; d

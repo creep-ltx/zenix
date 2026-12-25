@@ -1,0 +1,15 @@
+220 ready
+234 tls
+500 no feat
+200 pbsz
+200 prot
+331 pass
+230 in
+200 type
+257 "/"
+250 ok
+500 no epsv
+227 Entering Passive Mode (10,0,0,1,195,80)
+150 here
+226 done
+þ-rw-r--r-- 1 a b 12 Dec 24 10:00 f

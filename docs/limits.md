@@ -153,7 +153,8 @@ pointers.
 - `/proc`; more than 8 supplementary groups a process (`NGROUPS`; login, su and sudo say so and keep the first 8);
   a shadow password file (`/etc/passwd` is
   world-readable; the hashes are 1000 rounds of salted SHA-256, a number chosen for a 14 MHz 68020, not measured on
-  hardware); user and group ids are 16 bits.
+  hardware: the keyring's Argon2i protects the passwords saved in it far better than this protects the login password
+  that opens it, audit 2026-12-24 userland-10); user and group ids are 16 bits.
 - Shared libraries, but for one: `/lib/libzt.1`, Zenith's kit, which every Zenith program binds at load (D72, ZEXL: one copy of its code in memory). Every other program is static.
 - USB (D46): only a Pi 4's or CM4's own USB 2.0 port under Emu68 (the BCM2711's xHCI, `otg_mode=1`); one USB stick
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB

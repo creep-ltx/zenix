@@ -25,6 +25,9 @@ EXAMPLES
     mv *.txt docs
 
 NOTES
+    When mv copies (another mount), a symbolic link is moved as a link,
+    never followed; owners are kept when root moves, and set-user-id and
+    set-group-id bits only together with the owner.
     When mv copies (another mount) onto the source itself (a symbolic link
     back onto the source's own mount), it refuses before writing: "mv: 'A'
     and 'B' are the same file", and the source stays. A rename onto the

@@ -62,12 +62,21 @@ static const char *lscolor(const struct ent *e)
     if (t == S_IFREG) return (m & 04000) ? "\033[37;41m" : (m & 02000) ? "\033[30;43m" : (m & 0111) ? c_ex : 0;
     return 0;
 }
+/* a name as it is written: on a terminal every control character is a '?' (zname_tty; GNU's way), into a pipe or a
+ * file the bytes as they are */
+static const char *shown(const char *s)
+{
+    static char b[ZPATH_MAX];
+    if (!tty) return s;
+    zname_tty(s, b, sizeof b);
+    return b;
+}
 static void putname(const struct ent *e)
 {
-    const char *c = color ? lscolor(e) : 0;
-    if (!c || !*c) { oputs(e->name); return; }
+    const char *c = color ? lscolor(e) : 0, *nm = shown(e->name);
+    if (!c || !*c) { oputs(nm); return; }
     if (!color_lead) { oputs("\033[0m"); color_lead = 1; }    /* GNU: a reset once, before the first coloured name */
-    oputs(c); oputs(e->name); oputs("\033[0m");
+    oputs(c); oputs(nm); oputs("\033[0m");
 }
 static void show(struct ent *v, int n)
 {
@@ -91,20 +100,20 @@ static void show(struct ent *v, int n)
             for (u32 k = strlen(sz); k < ws; k++) oputc(' ');
             oprintf("%s %s ", sz, dt); putname(&v[i]);
             char sf = suffix(&v[i]); if (sf && !v[i].islink) oputc(sf);
-            if (v[i].islink) { oputs(" -> "); oputs(v[i].link); }
+            if (v[i].islink) { oputs(" -> "); oputs(shown(v[i].link)); }
             oputc('\n');
         }
         return;
     }
     if (!tty || o_1) { for (int i = 0; i < n; i++) { putname(&v[i]); char sf = suffix(&v[i]); if (sf) oputc(sf); oputc('\n'); } return; }
     /* the columns by the names' widths on the console (DESIGN D28: a UTF-8 letter one column, a wide one two) */
-    int w = 0; for (int i = 0; i < n; i++) { int l = zu8cols(v[i].name, strlen(v[i].name)) + (suffix(&v[i]) ? 1 : 0); if (l > w) w = l; }
+    int w = 0; for (int i = 0; i < n; i++) { const char *nm = shown(v[i].name); int l = zu8cols(nm, strlen(nm)) + (suffix(&v[i]) ? 1 : 0); if (l > w) w = l; }
     w += 2; int cols = 80 / w; if (cols < 1) cols = 1;
     int rows = (n + cols - 1) / cols;
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
             int i = c * rows + r; if (i >= n) break;
-            putname(&v[i]); char sf = suffix(&v[i]); int l = zu8cols(v[i].name, strlen(v[i].name)) + (sf ? 1 : 0); if (sf) oputc(sf);
+            putname(&v[i]); char sf = suffix(&v[i]); const char *nm = shown(v[i].name); int l = zu8cols(nm, strlen(nm)) + (sf ? 1 : 0); if (sf) oputc(sf);
             if (c * rows + r + rows < n) for (int k = l; k < w; k++) oputc(' ');
         }
         oputc('\n');
@@ -135,7 +144,7 @@ static int list(const char *path, int top)
     if (!isdir || o_d) {
         struct ent *e = xmalloc(sizeof *e); e->name = path; fill(e, path, 0); show(e, 1); free(e); return 0;
     }
-    if (multi || o_R) { if (printed_any) oputc('\n'); oprintf("%s:\n", path); }
+    if (multi || o_R) { if (printed_any) oputc('\n'); oprintf("%s:\n", shown(path)); }
     printed_any = 1;
     (void)top;
     /* the names come from the heap and grow as needed (libz dir_list): no limit but memory, and running out says so */

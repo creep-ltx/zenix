@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "libz.h"
 
-/* tar c|x|t [v] [f archive] [-C dir] [file...]   (ustar; archive defaults to standard output/input; use a pipe
- * through gzip for .tgz). Handles files, directories and symbolic links. */
-static int afd, verbose, add_rc;              /* add_rc: 1 when tar c could not add something */
+/* tar c|x|t [v] [p] [f archive] [-C dir] [file...]   (ustar; archive defaults to standard output/input; use a pipe
+ * through gzip for .tgz). Handles files, directories and symbolic links. x gives a member its permission bits only:
+ * the set-user-id, set-group-id and sticky bits and the owner are restored with p, by root (audit 2026-12-24
+ * userland-21: every x kept the set-id bits, and the file was the unpacker's: root's) */
+static int afd, verbose, add_rc, keep_all;              /* add_rc: 1 when tar c could not add something */
 static void out_block(const void *b)                /* one 512-byte block of the archive being written */
 {
     if (sys_write(1, b, 512) != 512) { dprintf(2, "tar: cannot write the archive: %s\n", zwhy("write error")); _zexit(2); }
@@ -84,9 +86,27 @@ static void add(const char *path)
     else if (t == S_IFREG) add_file(path, &st);
 }
 
-static void mkpath(char *p)
+/* the folders on the way to p, made when missing. -1 when a part that is there is not a folder: a symbolic link that
+ * stood in the directory before is not followed either (audit 2026-12-24 userland-21: a member x/f was written
+ * through a link x; only the archive's own links were refused), as unlha does it */
+static int mkpath(char *p)
 {
-    for (char *s = p + 1; *s; s++) if (*s == '/') { *s = 0; sys_mkdir(p); *s = '/'; }
+    for (char *s = p + 1; *s; s++)
+        if (*s == '/') {
+            struct ustat st;
+            *s = 0;
+            int e = sys_lstat(p, &st), bad = e == 0 ? (st.mode & S_IFMT) != S_IFDIR : sys_mkdir(p) < 0;
+            if (bad) dprintf(2, "tar: %s: on the way is not a directory (a link is not followed)\n", p);
+            *s = '/';
+            if (bad) return -1;
+        }
+    return 0;
+}
+/* what stands at the member's own name: a symbolic link there is removed, never written or changed through */
+static void __attribute__((noinline)) unlink_link(const char *name)
+{
+    struct ustat st;
+    if (sys_lstat(name, &st) == 0 && (st.mode & S_IFMT) == S_IFLNK) sys_unlink(name);
 }
 
 /* A member name made safe to extract (audit D), in place: leading slashes are dropped (the archive lands under the
@@ -144,7 +164,7 @@ static const char *through_link(const char *name)
     return 0;
 }
 
-static const char USAGE[] = "usage: tar c|x|t [v] [f archive] [-C dir] [file...]\n";
+static const char USAGE[] = "usage: tar c|x|t [v] [p] [f archive] [-C dir] [file...]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -154,7 +174,7 @@ int main(int argc, char **argv)
         if (a[0] == '-' && a[1] == '-') zbadopt(a, USAGE);
         if (a[0] == '-') a++;
         if (!strcmp(argv[i], "-C")) { dir = argv[++i]; continue; }
-        for (; *a; a++) { if (*a == 'c' || *a == 'x' || *a == 't') mode = *a; else if (*a == 'v') verbose = 1; else if (*a == 'f') file = argv[++i]; else if (*a == 'C') dir = argv[++i]; else zbadch(*a, USAGE); }
+        for (; *a; a++) { if (*a == 'c' || *a == 'x' || *a == 't') mode = *a; else if (*a == 'v') verbose = 1; else if (*a == 'p') keep_all = 1; else if (*a == 'f') file = argv[++i]; else if (*a == 'C') dir = argv[++i]; else zbadch(*a, USAGE); }
     }
     if (!mode) zusage(USAGE);
     if (mode == 'c') {
@@ -183,9 +203,13 @@ int main(int argc, char **argv)
         char name[300]; name[0] = 0;
         if (h[345]) { strncpy(name, (char *)h + 345, 155); name[155] = 0; strcat(name, "/"); }
         u32 nl = strlen(name); strncpy(name + nl, (char *)h, 100); name[nl + 100] = 0;
-        u32 size = get_oct((char *)h + 124, 12), mode_bits = get_oct((char *)h + 100, 8), mt = get_oct((char *)h + 136, 12); char type = h[156] ? h[156] : '0';
+        u32 size = get_oct((char *)h + 124, 12), mode_bits = get_oct((char *)h + 100, 8) & 07777, mt = get_oct((char *)h + 136, 12); char type = h[156] ? h[156] : '0';
         u32 l = strlen(name); while (l > 1 && name[l - 1] == '/') name[--l] = 0;
-        if (mode == 't' || verbose) dprintf(1, "%s%s\n", name, type == '5' ? "/" : "");
+        if (mode == 't' || verbose) {       /* (on a terminal a control character in a name is a '?', as ls shows it) */
+            char shown[300];
+            if (sys_isatty(1)) zname_tty(name, shown, sizeof shown); else strcpy(shown, name);
+            dprintf(1, "%s%s\n", shown, type == '5' ? "/" : "");
+        }
         u32 blocks = (size + 511) / 512;
         if (mode == 'x') {
             const char *lk = 0;
@@ -199,10 +223,20 @@ int main(int argc, char **argv)
             if (skip) { SKIP(blocks); continue; }
         }
         if (mode == 't') { SKIP(blocks); continue; }
-        if (type == '5') { mkpath(name); sys_mkdir(name); sys_chmod(name, mode_bits); }
-        else if (type == '2') { char lk[101]; strncpy(lk, (char *)h + 157, 100); lk[100] = 0; mkpath(name); sys_unlink(name); if (sys_symlink(lk, name) < 0) { dprintf(2, "tar: %s: cannot link\n", name); rc = 1; } else remember_link(name); }
+        int own = keep_all && sys_geteuid() == 0;       /* (p, and root: the owner and every mode bit) */
+        u32 uid = get_oct((char *)h + 108, 8), gid = get_oct((char *)h + 116, 8);
+        if (!own) mode_bits &= 0777;
+        if (mkpath(name)) { rc = 1; SKIP(blocks); continue; }
+        if (type != '5') unlink_link(name);
+        if (type == '5') {
+            struct ustat st;
+            sys_mkdir(name);
+            if (sys_lstat(name, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR) { dprintf(2, "tar: %s: is there and not a directory\n", name); rc = 1; }
+            else { if (own) sys_chown(name, uid, gid); sys_chmod(name, mode_bits); }
+        }
+        else if (type == '2') { char lk[101]; strncpy(lk, (char *)h + 157, 100); lk[100] = 0; sys_unlink(name); if (sys_symlink(lk, name) < 0) { dprintf(2, "tar: %s: cannot link\n", name); rc = 1; } else remember_link(name); }
         else if (type == '0') {
-            mkpath(name); int fd = sys_open(name, O_WRONLY | O_CREAT | O_TRUNC);
+            int fd = sys_open(name, O_WRONLY | O_CREAT | O_TRUNC);
             if (fd < 0) { dprintf(2, "tar: %s: %s\n", name, zwhy("cannot create")); rc = 1; }
             char b[512]; u32 left = size;
             for (u32 k = 0; k < blocks; k++) {
@@ -212,7 +246,7 @@ int main(int argc, char **argv)
                 if (fd >= 0 && sys_write(fd, b, n) != (int)n) { dprintf(2, "tar: %s: %s\n", name, zwhy("write error")); sys_close(fd); fd = -1; rc = 1; }
                 left -= n;
             }
-            if (fd >= 0) { sys_close(fd); sys_chmod(name, mode_bits); sys_utimes(name, mt); }
+            if (fd >= 0) { sys_close(fd); if (own) sys_chown(name, uid, gid); sys_chmod(name, mode_bits); sys_utimes(name, mt); }
         } else SKIP(blocks);
     }
     return rc;

@@ -477,7 +477,9 @@ int ftp_parse_mlsd(struct fxlist *l, const char *s)
                 if (ok && d[0] >= 1970 && d[0] < 2106 && d[1] >= 1 && d[1] <= 12 && d[2] >= 1 && d[2] <= 31 && d[3] < 24 && d[4] < 60 && d[5] < 61)
                     mt = fx_days(d[0], d[1], d[2]) * 86400u + (u32)d[3] * 3600u + (u32)d[4] * 60u + (u32)d[5];
             } else if (kl == 9 && !ncase(p, "unix.mode", 9)) {
-                for (u32 i = 0; i < vl && v[i] >= '0' && v[i] <= '7'; i++) mode = mode * 8 + (v[i] - '0');
+                /* (the low 16 bits, however many digits a server sends: mode * 8 overflowed, audit 2026-12-24
+                 * userland-06, found by the fuzzer) */
+                for (u32 i = 0; i < vl && v[i] >= '0' && v[i] <= '7'; i++) mode = (mode * 8 + (v[i] - '0')) & 0xFFFF;
             }
         }
         p = e + 1;

@@ -576,6 +576,7 @@ static void render(void)
     blank_row(&cur_row, sl);
     char st[256];
     int n = snprintf(st, sizeof st, " %s%s", filename[0] ? filename : "(no name)", modified ? " [modified]" : "");
+    if (n > (int)sizeof st - 1) n = (int)sizeof st - 1;     /* (a 255-byte name: what snprintf would have written) */
     put_str(&cur_row, 0, st, n, sl);
     n = snprintf(st, sizeof st, "line %d/%d  col %d  Ctrl+S save  Ctrl+Q quit  F1 help ", cy + 1, nL, cc + 1);
     put_str(&cur_row, SCR_COLS - n > 0 ? SCR_COLS - n : 0, st, n, sl);

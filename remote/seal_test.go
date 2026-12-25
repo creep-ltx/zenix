@@ -9,6 +9,7 @@ import (
 	mrand "math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,9 +54,10 @@ func TestSealRFC8439(t *testing.T) {
 // a message sealed one way opens the other way, in step; out of step or with the other direction's key it does not
 func TestSealMessages(t *testing.T) {
 	nonce := []byte("0123456789abcdef")
-	a := &sealer{key: sealKey("token", 'S', nonce)}
-	b := &sealer{key: sealKey("token", 'S', nonce)}
-	c := &sealer{key: sealKey("token", 'C', nonce)}
+	cn := []byte("fedcba9876543210")
+	a := &sealer{key: sealKey("token", 'S', nonce, cn)}
+	b := &sealer{key: sealKey("token", 'S', nonce, cn)}
+	c := &sealer{key: sealKey("token", 'C', nonce, cn)}
 	for i := 0; i < 3; i++ {
 		m := newMsg(S_STATE)
 		m.u8(i)
@@ -82,8 +84,38 @@ func TestSealMessages(t *testing.T) {
 	}
 }
 
+// A replayed S_HELLO (audit 2026-12-24 userland-05): the same token and the same server nonce, as someone who
+// recorded a session can send them again, must not give the viewer the keys of the recorded session. The keys hang on
+// the viewer's own nonce too, so what the recorded server sealed does not open and nothing is sealed twice with one
+// key stream.
+func TestSealReplayedHello(t *testing.T) {
+	snonce := []byte("the-recorded-one")
+	k1 := sealKey("token", 'C', snonce, []byte("viewer-nonce-001"))
+	k2 := sealKey("token", 'C', snonce, []byte("viewer-nonce-002"))
+	if k1 == k2 {
+		t.Fatal("two connections answered with the same S_HELLO got the same client key")
+	}
+	if sealKey("token", 'S', snonce, []byte("viewer-nonce-001")) == sealKey("token", 'S', snonce, []byte("viewer-nonce-002")) {
+		t.Fatal("... the same server key")
+	}
+	// the recorded server's first sealed message, sent again to the second connection: refused
+	rec := &sealer{key: sealKey("token", 'S', snonce, []byte("viewer-nonce-001"))}
+	now := &sealer{key: sealKey("token", 'S', snonce, []byte("viewer-nonce-002"))}
+	s := rec.seal(newMsg(S_END).done())
+	if _, err := now.open(s[4], s[5:]); err == nil {
+		t.Fatal("a recorded sealed message opened on a new connection")
+	}
+	// and a client of protocol 1 is refused in words
+	m := newMsg(C_HELLO)
+	m.u32(magicClient)
+	m.u16(1)
+	if _, _, err := parseHello(&msgReader{b: m.done()[5:]}); err == nil || !strings.Contains(err.Error(), "protocol version 1") {
+		t.Fatalf("a protocol 1 hello: %v", err)
+	}
+}
+
 // ZWR_VECTORS=DIR also writes the seal's and ADPCM's vectors for the viewer's host test (tools/host/zrseal-test.sh):
-// seal.bin: the token (u16 length, bytes), the nonce (16), then messages: u8 direction ('S' the server's, 'C' the
+// seal.bin: the token (u16 length, bytes), the server's nonce (16), the viewer's (16), then messages: u8 direction ('S' the server's, 'C' the
 // client's), u32 the plain message's length, the plain message (length, type, payload), u32 the sealed one's length,
 // the sealed message, as this side seals them; adpcm.bin: u32 n samples (stereo), the nibbles, the 8-bit samples the
 // decoder gives
@@ -94,11 +126,13 @@ func TestSealVectors(t *testing.T) {
 	}
 	tok := "a long random token of the test 0123456789"
 	nonce := []byte("nonce-of-hello!!")
-	sv, cv := &sealer{key: sealKey(tok, 'S', nonce)}, &sealer{key: sealKey(tok, 'C', nonce)}
+	cnonce := []byte("the-viewer's-own")
+	sv, cv := &sealer{key: sealKey(tok, 'S', nonce, cnonce)}, &sealer{key: sealKey(tok, 'C', nonce, cnonce)}
 	var out []byte
 	out = binary.BigEndian.AppendUint16(out, uint16(len(tok)))
 	out = append(out, tok...)
 	out = append(out, nonce...)
+	out = append(out, cnonce...)
 	rng := mrand.New(mrand.NewSource(5))
 	for i := 0; i < 40; i++ {
 		dir, sl := byte('S'), sv
