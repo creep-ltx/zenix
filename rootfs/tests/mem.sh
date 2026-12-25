@@ -18,7 +18,9 @@ churn() {
         i=$(( i + 1 ))
     done
 }
-churn 100               # (as many as are measured: with memory protection the table pool grows by a page once)
+churn 100               # (as many as are measured)
+warm=$(fastfree)        # (and one reading: with memory protection its pipeline's processes, more at once than any
+                        # before, make the table pool grow by a page, which it keeps: its size is the most needed)
 before=$(fastfree)
 churn 100
 after=$(fastfree)
