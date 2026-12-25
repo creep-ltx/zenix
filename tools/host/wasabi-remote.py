@@ -506,8 +506,10 @@ def part_s(c):
     ok(e is not None and "timeout" in e[1] and len(got) == 16 + 2560 and 1.5 < time.time() - t0 < 10,
        "TEXT's timeout: the screen, then ERR timeout (%r)" % (e,))
     for k in range(2):
-        _, e = text(c, 0, 9)
-        ok(e is not None and "never used" in e[1], "TEXT of a console never used: ERR (%d, nothing allocated)" % k)
+        # (since the audit's K-14, 2026-12-24, opening /dev/tty9 makes the console, or refuses with memory full: the
+        # screen of one never used is an empty one, no longer ERR "that console was never used")
+        got, e = text(c, 0, 9)
+        ok(e is None and not "".join(rows_of(got)).strip(), "TEXT of a console never used: an empty screen (%d, %r)" % (k, e))
     got, e = c.data(wc.WINDOWS)
     ok(e is None and got == b"S\ttty1\t0\t0\t640\t256\t3\ttty1\n", "WINDOWS: one S line (%r)" % got)
     s1, e1 = c.data(wc.SUM, struct.pack(">hhhh", 0, 0, 0, 0))
