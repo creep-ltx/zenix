@@ -1,7 +1,8 @@
 # D133: MicroKnight in the text consoles (design note, revision 1, 2026-12-26)
 
-Status: steps 1 to 4 of section 10 built 2026-12-26 (branch console7), step 5 designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
-arithmetic; nothing here is measured yet.
+Status: built 2026-12-26, all five steps of section 10: the default on every console. Speed measured in FS-UAE only
+(section 8); not yet seen on a real Amiga. Facts marked *read* come from the source on 2026-12-26; sizes marked
+*counted* are arithmetic from before the build.
 
 ## 1. What it is for, in plain words
 
