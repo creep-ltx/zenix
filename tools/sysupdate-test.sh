@@ -340,7 +340,7 @@ part_z() {
     local VZ=$V0 BZ=$OUT/bz P Z=zenixfs/build/zenixfs-tool
     conf_files 8097
     tools/seed-make.sh -s BUILD=$BZ ZVNUM=$VZ all $BZ/kernel-zfs.bin $BZ/zenixboot $BZ/pkg/list >>"$OUT/make.log" 2>&1 || { R "FAIL z: build"; return; }
-    P=$(make -s BUILD=$BZ -f Makefile --eval 'pa:;@echo $(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)' pa 2>/dev/null)
+    P=$(make -s BUILD=$BZ ZVNUM=$VZ -f Makefile --eval 'pa:;@echo $(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)' pa 2>/dev/null)
     PKGDB=1 RAWIMG=1 tools/mkroot-zenixfs.sh $d/root.img $BZ "$P" 48 >/dev/null || { R "FAIL z: the root"; return; }
     $Z mkdir $d/root.img /etc/network
     printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' >$OUT/interfaces

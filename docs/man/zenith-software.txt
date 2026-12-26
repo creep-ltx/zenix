@@ -22,8 +22,9 @@ DESCRIPTION
 
     Changes are root's, as zpkg's are: root runs zpkg itself, any other user
     runs it through sudo(8). When sudo asks for the password, the bar shows
-    a password field; sudo's own rule decides (the members of the group
-    wheel, with their own password, remembered 5 minutes). zenith-software
+    a password field (never for Check for updates, which installs nothing);
+    sudo's own rule decides (the members of the group wheel, with their own
+    password, remembered 5 minutes). zenith-software
     keeps no password.
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
