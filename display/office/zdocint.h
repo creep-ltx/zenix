@@ -106,6 +106,7 @@ void zd_names_back(struct filejob *j, char (*old)[32]);
 
 /* a filter's condition read: n texts in t, a NUL after each, for the column at (from the area's first one) -> 0, -ENOMEM */
 int zd_fcol(struct sheet *h, int at, int kind, int both, int top, int n, const struct sb *t);
+struct pageset *zd_page(struct filejob *j, int sh);      /* how the sheet is printed, to be changed: the usual at first; 0: no memory */
 struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a);      /* the sheet's filter begun; 0: none there */
 /* a condition's text ">5" -> its operator (OP_EQ ..), its value as a file has it in t (cap) */
 int zd_crit(const char *s, char *t, int cap);

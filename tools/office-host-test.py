@@ -447,6 +447,54 @@ def part_pdf():
         check(not t.returncode and not t.stderr and "rror" not in t.stdout, "pdf: Ghostscript draws it without a word %s" % (t.stdout + t.stderr)[:200])
 
 
+def part_page():
+    """how a sheet is printed: the area, the rows on every page, paper, margins; undone, moved with the rows, in every file"""
+    data = ["set A1 Heads", "set B1 Second", "set D1 Aside"] + ["set A%d Row %d!" % (i, i) for i in range(2, 121)] + ["set B%d right%d" % (i, i) for i in range(2, 121)] + ["set D120 Aside!"]
+    expect("page: set, undone, done again; the usual is nothing", ["page 0 A2:B9 1-1 20 3", "pages 0", "undo", "pages 0", "redo", "pages 0", "page 0 - - 15 0", "pages 0", "undo", "pages 0"],
+           ["A2:B9 1-1 20 3", "page", "usual", "page", "A2:B9 1-1 20 3", "usual", "page", "A2:B9 1-1 20 3"])
+    expect("page: rows and columns put in and taken out before, inside, across the ends, all; undone",
+           ["page 0 B3:D9 2-3", "rows 1 2", "pages 0", "undo", "cols 2 1", "pages 0", "undo", "rows 1 -4", "pages 0", "undo", "pages 0", "cols 1 -3", "pages 0", "undo", "rows 1 -20", "pages 0", "undo", "pages 0"],
+           ["B5:D11 4-5 15 0", "rows", "B3:E9 2-3 15 0", "cols", "B2:D5 1-0 15 0", "rows", "B3:D9 2-3 15 0", "-:- 2-3 15 0", "cols", "usual", "rows", "B3:D9 2-3 15 0"])
+    expect("page: whole columns stay whole", ["page 0 A:C", "pages 0", "rows 4 3", "pages 0", "rows 2 -9", "pages 0"], ["A1:C1048576 1-0 15 0"] * 3)
+    name = "addsheet It's~a,~B"
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/pg.%s" % (T, ext)
+        keep = ext != "ods"
+        session(data + [name, "set 1!C3 x", "page 0 A2:B100 1-1 %d %d" % ((20, 3) if keep else (15, 0)), "page 1 - 2-4 %d %d" % ((8, 4) if keep else (15, 0)), ("save " if ext == "zsheet" else "write ") + p])
+        got = session([("load " if ext == "zsheet" else "read ") + p, "pages 0", "pages 1", "show 1!C3", "show A120"])
+        want = ["A2:B100 1-1 20 3", "-:- 2-4 8 4"] if keep else ["A2:B100 1-1 15 0", "-:- 2-4 15 0"]
+        check(got[-4:] == want + ["x", "Row 120!"], "page: kept in a .%s, a sheet's name with ' and , too %s" % (ext, got[-5:]))
+        if ext != "zsheet" and shutil.which("soffice"):
+            got = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", got, "--outdir", T + "/pgo", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/pgo/pg.%s" % (T, got), "pages 0", "pages 1"])[-2:]
+            check([x.split()[:2] for x in got] == [["A2:B100", "1-1"], ["-:-", "2-4"]], "page: .%s through LibreOffice into its other kind: %s" % (ext, got))
+    if not shutil.which("pdftotext"):
+        return
+    def pages(cmds, land="0", more=()):
+        session(data + list(more) + cmds + ["save %s/pp.zsheet" % T])
+        r = run("print", "", T + "/pp.zsheet", T + "/pp.pdf", land)
+        info = subprocess.run(["pdfinfo", T + "/pp.pdf"], capture_output=True, text=True).stdout
+        return r, subprocess.run(["pdftotext", "-layout", T + "/pp.pdf", "-"], capture_output=True, text=True).stdout.split("\f")[:-1], re.search(r"Page size: *(\S+) x (\S+)", info).groups()
+    r, t, size = pages(["page 0 A2:B100 1-1 15 0"])
+    rows = [[int(x) for x in re.findall(r"Row (\d+)!", p)] for p in t]
+    check(len(t) > 1 and all("Heads" in p and "Second" in p for p in t) and not any("Aside" in p for p in t) and sum(rows, []) == list(range(2, 101)) and size[0].startswith("595"),
+          "page: the area only, each row once, its headings on every page: %s %s" % (r, [len(x) for x in rows]))
+    r, t, size = pages(["page 0 - 1-3 15 3", "hide A2 A2", "hide A50 A59"])
+    rows = [[int(x) for x in re.findall(r"Row (\d+)!", p)] for p in t]
+    check(all("Heads" in p for p in t) and all(x[0] == 3 for x in rows) and
+          sorted(x for p in rows for x in p if x != 3) == [x for x in range(4, 121) if not 50 <= x < 60] and size == ("792", "612"), "page: Letter on its side, hidden rows out, 3 rows on top: %s %s" % (size, r))
+    r, t, size = pages(["page 0 - 1-90 15 0"])
+    rows = [int(x) for p in t for x in re.findall(r"Row (\d+)!", p)]
+    check(set(rows) == set(range(2, 121)), "page: more heading rows than fit: every row is still there: %s" % r)
+    wide = ["set %s1 col%d" % (c, i) for i, c in enumerate("EFGHIJKLMNOP")]
+    n = [len(pages(["page 0 - - 15 %d" % fl], more=wide)[1]) for fl in (0, 4)]
+    check(n[1] > n[0], "page: full size takes more pages than fitted: %s" % n)
+    r, t, size = pages(["page 0 F200:G300 - 15 0"])
+    check(len(t) == 1 and "Row" not in t[0], "page: an area with nothing in it is one empty page: %s" % r)
+
+
 def part_xml():
     f = T + "/t.xml"
     open(f, "w").write('<?xml version="1.0"?>\n<!-- c > -- --><!DOCTYPE a [ <!ENTITY b "c"> ]><a x="1 &lt; 2>" y = \'&#229;&#x1F600;"\' ><b>t&amp;u<![CDATA[<raw>&]]></b><c /><skip z="1"><d/>no</skip>e</a>\n')
@@ -484,7 +532,7 @@ FILES_XLSX = {  # by hand: what other programs write and Sheet does not
     "[Content_Types].xml": "<Types/>",
     "_rels/.rels": '<Relationships><Relationship Id="a" Type="%s/officeDocument" Target="/xl/workbook.xml"/></Relationships>' % REL,
     "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="r1" Type="%s/worksheet" Target="worksheets/one.xml"/><Relationship Id="r2" Type="%s/worksheet" Target="/xl/worksheets/two.xml"/><Relationship Id="r3" Type="%s/styles" Target="styles.xml"/><Relationship Id="r4" Type="%s/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="r5" Type="%s/theme" Target="theme/theme1.xml"/><Relationship Id="r6" Type="%s/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>' % ((REL,) * 6),
-    "xl/workbook.xml": '<x:workbook xmlns:x="m" xmlns:r="%s"><x:sheets><x:sheet name="A chart" sheetId="9" r:id="r6"/><x:sheet name="First" sheetId="1" r:id="r1"/><x:sheet name="A name of more than thirty-one bytes: åäö [2]" sheetId="2" state="hidden" r:id="r2"/></x:sheets><x:definedNames><x:definedName name="Rate">First!$B$1</x:definedName><x:definedName name="Rows">\'A name of more than thirty-one bytes: åäö [2]\'!$A$1:$A$3</x:definedName><x:definedName name="Below">First!A2</x:definedName><x:definedName name="_xlnm.Print_Area" localSheetId="1">First!$A$1:$B$9</x:definedName></x:definedNames></x:workbook>' % REL,
+    "xl/workbook.xml": '<x:workbook xmlns:x="m" xmlns:r="%s"><x:sheets><x:sheet name="A chart" sheetId="9" r:id="r6"/><x:sheet name="First" sheetId="1" r:id="r1"/><x:sheet name="A name of more than thirty-one bytes: åäö [2]" sheetId="2" state="hidden" r:id="r2"/></x:sheets><x:definedNames><x:definedName name="Rate">First!$B$1</x:definedName><x:definedName name="Rows">\'A name of more than thirty-one bytes: åäö [2]\'!$A$1:$A$3</x:definedName><x:definedName name="Below">First!A2</x:definedName><x:definedName name="_xlnm.Print_Area" localSheetId="1">First!$A$1:$B$9</x:definedName><x:definedName name="_xlnm.Print_Titles" localSheetId="1">First!$A:$A,First!$1:$1</x:definedName></x:definedNames></x:workbook>' % REL,
     "xl/theme/theme1.xml": '<a:theme xmlns:a="t"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="44546A"/></a:dk2><a:lt2><a:srgbClr val="E7E6E6"/></a:lt2><a:accent1><a:srgbClr val="4472C4"/></a:accent1></a:clrScheme></a:themeElements></a:theme>',
     "xl/styles.xml": '<styleSheet><numFmts count="1"><numFmt numFmtId="170" formatCode="[$€-407]\\ #,##0.00"/></numFmts><fonts><font><sz val="11"/><color theme="1"/><name val="Calibri"/></font><font><b/><i val="0"/><sz val="11"/><color theme="4" tint="-0.5"/><name val="Calibri"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="4" tint="0.5"/></patternFill></fill></fills><borders><border/><border><left/><bottom style="medium"><color auto="1"/></bottom></border></borders><cellStyleXfs><xf fontId="1"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="170" fontId="1" fillId="2" borderId="1"><alignment horizontal="center" wrapText="1"/></xf><xf numFmtId="12"/></cellXfs><dxfs><dxf><font><b/></font></dxf></dxfs></styleSheet>',
     "xl/sharedStrings.xml": '<sst><si><t>plain</t></si><si><r><rPr><b/></rPr><t xml:space="preserve">two </t></r><r><t>looks</t></r><rPh sb="0" eb="1"><t>NO</t></rPh></si><si><t>line_x000D_\nfeed _x005F_x000D_</t></si></sst>',
@@ -946,7 +994,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

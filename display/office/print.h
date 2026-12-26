@@ -7,7 +7,7 @@
 struct pdfjob {
     const char *path;                   /* written as PATH.new, then renamed */
     const char *title;                  /* at the top of each page and in the file */
-    int sh, landscape;
+    int sh, landscape;                  /* (the sheet's own setup, struct pageset, goes before margin and fit; it lies on its side when either says so) */
     int margin;                         /* 1/1000 point */
     int fit;                            /* 1: wide sheets made smaller (to 45% at most), then more pages beside */
     void (*page)(int n, int of);        /* told of each page (0: nobody) */

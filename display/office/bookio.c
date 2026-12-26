@@ -15,6 +15,7 @@
 #define ID_HIDE IFF_ID('H', 'I', 'D', 'E')
 #define ID_FILT IFF_ID('F', 'I', 'L', 'T')
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
+#define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
 
@@ -79,6 +80,14 @@ int bk_pack(struct book *b, u8 **out)
                 iw_16(&w, c->col); iw_8(&w, c->kind); iw_8(&w, c->both); iw_8(&w, c->top); iw_8(&w, 0); iw_16(&w, c->n); iw_32(&w, (unsigned)c->len);
                 iw_put(&w, c->t, (unsigned)c->len);
             }
+        }
+        if (h->pr) {                    /* how it is printed: the area, the heading rows, the margins, the flags */
+            const struct pageset *p = h->pr;
+            int v[6] = { p->r0, p->c0, p->r1, p->c1, p->h0, p->h1 };
+            iw_chunk(&w, ID_PAGE);
+            for (int i = 0; i < 6; i++) iw_32(&w, (unsigned)v[i]);
+            iw_8(&w, p->mm);
+            iw_8(&w, p->flags);
         }
         for (int i = 0; i < h->nch; i++) {      /* a chart: its kind, flags, series, the title, the code */
             const struct chart *c = h->ch[i];
@@ -276,6 +285,15 @@ struct book *bk_unpack(const u8 *p, unsigned n)
             if (n == FX_ROWS / 32 && h->hid[n - 1] == ~0u) h->hid[n - 1] = ~0u >> 1;     /* (a last row there always is) */
             h->nhid = (int)n * 32;
         } else if (id == ID_FILT && sh >= 0) { e = filter(b->sh[sh], &k);
+        } else if (id == ID_PAGE && sh >= 0) {
+            struct pageset p;
+            int *v[6] = { &p.r0, &p.c0, &p.r1, &p.c1, &p.h0, &p.h1 };
+            for (int i = 0; i < 6; i++) *v[i] = (int)ir_32(&k);
+            p.mm = (u8)ir_8(&k);
+            p.flags = (u8)(ir_8(&k) & (PS_SIDE | PS_LETTER | PS_FULL));
+            if (k.err || b->sh[sh]->pr || !ps_ok(&p)) { e = -EINVAL; break; }
+            if (!(b->sh[sh]->pr = malloc(sizeof p))) { e = -ENOMEM; break; }
+            *b->sh[sh]->pr = p;
         } else if (id == ID_CHRT && sh >= 0) {
             unsigned kind = ir_8(&k), fl = ir_8(&k), ns = ir_8(&k), tl = ir_8(&k), n = ir_16(&k);
             const u8 *t = ir_get(&k, tl), *c = ir_get(&k, n);

@@ -542,7 +542,20 @@ passed.
 ### 14.7 Not built yet, and what comes next
 
 (Charts and filters: section 16.) From step 1: merged cells, wrapped text, names for areas, conditional colours,
-a print area and page setup, the function parts.
+the function parts.
+
+### 14.8 The page setup (2026-12-26, branch sheet-replace)
+
+A sheet's `struct pageset` (fx.h; none: everything, A4 upright, fitted, 15 mm): the area printed, the rows that begin every
+page after them (half a page of them at most), the margin, on its side, Letter, full size. Changed by the Page menu, undoable
+(`bk_page`), moved with rows and columns as filters are; an area whose rows all go is no area. Only filled cells of an area are
+printed. In `FORM ZSHT` the chunk `PAGE`: six i32 (the area's first row and column, last row and column, -1 without one;
+the first and last row on every page, the last -1 without), u8 the margin in mm, u8 flags (1 on its side, 2 Letter, 4 full size). In
+`.xlsx` `_xlnm.Print_Area`, `_xlnm.Print_Titles`, `pageMargins`, `pageSetup`, `pageSetUpPr`; columns on every page, several
+areas, other papers, a scale and breaks set by hand are named as left out ("page setup"). In `.ods` the print range and the
+header rows; paper, side and margins lie in LibreOffice's page styles: named as left out when such a file is written, not read. zenith-sheet
++2.6 KB, the part `pdf` +1.3 KB, `files` +3.2 KB. Tests: `tools/office-host-test.sh page` (13, two of them through LibreOffice), the menu
+in `tools/office-test.sh kept`.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 

@@ -112,6 +112,7 @@ struct sheet {
     unsigned *hid; int nhid;            /* rows not shown: bit r & 31 of hid[r / 32], for the first nhid rows (0: all are) */
     struct filter *flt;
     struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
+    struct pageset *pr;                 /* how it is printed (0: all of it, A4 upright, fitted to the width) */
 };
 struct fcol {                           /* a filter's condition on one column */
     struct fcol *next;
@@ -277,6 +278,22 @@ int bk_hide(struct book *b, int sh, int r0, int r1, int on);   /* by hand; on 0:
 int bk_rawhide(struct sheet *s, int r0, int r1);        /* a file's, straight in */
 int bk_filter(struct book *b, int sh, struct filter *f);        /* f (malloc's, taken over) from now on, applied; 0: none */
 int bk_filter_area(const struct book *b, const struct area *a, struct area *o);        /* what a filter goes over -> 1 */
+/* how a sheet is printed (print.c). An area or heading rows that are not there end before they begin */
+struct pageset {
+    int r0, c0, r1, c1;                 /* the cells printed (r1 < 0: all; its last row or column may be the sheet's) */
+    int h0, h1;                         /* the rows that begin every page after them (h1 < 0: none) */
+    u8 mm;                              /* the margins: PS_MM .. */
+    u8 flags;                           /* PS_* */
+};
+#define PS_MM 15
+#define PS_MMMIN 5
+#define PS_MMMAX 50
+#define PS_SIDE 1                       /* the pages lie on their side */
+#define PS_LETTER 2                     /* 8.5 x 11 inches, not A4 */
+#define PS_FULL 4                       /* not made smaller to fit the width */
+int ps_ok(const struct pageset *p);     /* sound (a file's), 1; no matter what else is in it */
+int ps_plain(const struct pageset *p);  /* nothing in it that is not the usual */
+int bk_page(struct book *b, int sh, const struct pageset *p);   /* undoable; 0 or a plain one: the usual */
 int bk_filter_lines(struct book *b, int sh, int col, int at, int n);
 struct fcol *fl_new(int col, int kind, const char *const *t, int n);    /* n texts (t 0: none, n kept) */
 struct filter *fl_dup(const struct filter *f, int but);         /* without column but's condition (-1: all) */

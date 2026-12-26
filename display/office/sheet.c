@@ -873,7 +873,7 @@ static void pdf(void)
     char *d = strrchr(t, '.');
     if (d) *d = 0;
     strcat(t, ".pdf");
-    zt_choose(landscape ? "PDF of this sheet, on its side" : "PDF of this sheet", dir_now(), t, 1, pdf_to);
+    zt_choose(landscape || (H->pr && H->pr->flags & PS_SIDE) ? "PDF of this sheet, on its side" : "PDF of this sheet", dir_now(), t, 1, pdf_to);
 }
 static void save_now(void)
 {
@@ -1078,7 +1078,8 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
-       A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_N };
+       A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1089,7 +1090,8 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain", "save-as-xlsx", "save-as-ods",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
-    "fill-blue", "fill-grey", "box", "all-lines", "no-lines" };
+    "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1123,6 +1125,43 @@ static void edge(int dr, int dc, int ext)
     }
     if (*p == far && d > 0 && on) *p = dr && bk_ishid(H, used) ? zt_sheet_row(grid, used, -1) : used;
     zt_sheet_goto(grid, r, c, ext);
+}
+/* the Page menu: how the sheet is printed, said whole after each change */
+static void page_set(int a)
+{
+    static const struct pageset usual = { 0, 0, -1, -1, 0, -1, PS_MM, 0 };
+    struct pageset p = H->pr ? *H->pr : usual;
+    struct area s = chosen();
+    char t[200], u[16], v[16];
+    switch (a) {
+    case A_PRAREA: p.r0 = s.r0; p.c0 = s.c0; p.r1 = s.r1; p.c1 = s.c1; break;
+    case A_PRALL: p.r0 = p.c0 = 0; p.r1 = p.c1 = -1; break;
+    case A_PRROWS:                      /* (the same ones again: none) */
+        if (p.h1 >= 0 && p.h0 == s.r0 && p.h1 == s.r1) { p.h0 = 0; p.h1 = -1; }
+        else if (s.r1 - s.r0 > 19) { info(ZTI_INFO, 500, "Choose the rows first, 20 at most: they begin every page"); return; }
+        else { p.h0 = s.r0; p.h1 = s.r1; }
+        break;
+    case A_PRSIDE: p.flags ^= PS_SIDE; break;
+    case A_PRPAPER: p.flags ^= PS_LETTER; break;
+    case A_PRFIT: p.flags ^= PS_FULL; break;
+    case A_PRLESS: p.mm = (u8)(p.mm <= PS_MMMIN ? PS_MMMIN : (p.mm - 1) / 5 * 5); break;
+    case A_PRMORE: p.mm = (u8)(p.mm >= PS_MMMAX ? PS_MMMAX : p.mm / 5 * 5 + 5); break;
+    }
+    if (a != A_PRSHOW) {
+        bk_begin(B, "Page setup");
+        int r = bk_page(B, S, &p);
+        done();
+        if (r) return;
+    }
+    int n = snprintf(t, sizeof t, "Prints ");
+    if (p.r1 < 0) n += snprintf(t + n, sizeof t - (size_t)n, "the whole sheet");
+    else { fx_refname(p.r0, p.c0, u); fx_refname(p.r1, p.c1, v); n += snprintf(t + n, sizeof t - (size_t)n, "%s:%s", u, v); }
+    if (p.h1 > p.h0) n += snprintf(t + n, sizeof t - (size_t)n, ", rows %d-%d on every page", p.h0 + 1, p.h1 + 1);
+    else if (p.h1 >= 0) n += snprintf(t + n, sizeof t - (size_t)n, ", row %d on every page", p.h0 + 1);
+    snprintf(t + n, sizeof t - (size_t)n, "; %s %s, %d mm margins, %s", p.flags & PS_LETTER ? "Letter" : "A4", p.flags & PS_SIDE ? "on its side" : "upright", p.mm,
+             p.flags & PS_FULL ? "full size" : "fitted to the width");
+    info_long(ZTI_INFO, t, 0, 0, 0);
+    say("%s", t);
 }
 static struct area look_a;              /* the cells restyle goes through, and the one it is at */
 static int look_r, look_c;
@@ -1679,6 +1718,7 @@ static void act(int a)
         break;
     }
     case A_SORTUP: case A_SORTDOWN: sort(a == A_SORTDOWN); break;
+    case A_PRAREA: case A_PRALL: case A_PRROWS: case A_PRSIDE: case A_PRPAPER: case A_PRFIT: case A_PRLESS: case A_PRMORE: case A_PRSHOW: page_set(a); break;
     case A_PDF: case A_PDFSIDE: landscape = a == A_PDFSIDE; pdf(); break;
     case A_HELP: info(ZTI_INFO, 2000, "Type to fill a cell, = begins a formula; F2 edit, Ctrl+Z undo, Ctrl+E sum, Ctrl+D fill down; all keys: man zenith-sheet"); break;
     }
@@ -1735,15 +1775,16 @@ static int keyhook(struct dpyev *e)
 static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
-    static const u8 map[7][17] = {
+    static const u8 map[8][17] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
         { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
+        { A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW },
         { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
-    if (m >= 0 && m < 7 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
+    if (m >= 0 && m < 8 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
@@ -1752,6 +1793,7 @@ static const char MENUS[] =
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
     "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"
+    "Page\tPrint only these cells\tPrint the whole sheet\tThese rows on every page\tUpright or on its side\tA4 or Letter\tFitted or full size\tNarrower margins\tWider margins\tShow what is set\n"
     "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }
 static void b_act(struct zt_w *w) { act((int)(long)w->user); if (win->focus != bar) win->focus = grid; }

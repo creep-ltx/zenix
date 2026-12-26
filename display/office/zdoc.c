@@ -60,6 +60,13 @@ static const char *const words[L_N] = { "charts of other kinds", "pictures", "co
     "placing in the cell's height, indents, turned text", "page setup", "struck-out, raised and lowered text", "the ends of very long texts",
     "cells outside a sheet", "some sheets' names (changed)", "tables' own looks", "charts' axis titles and other details" };
 void zd_left(struct filejob *j, int l) { j->left |= 1u << l; }
+struct pageset *zd_page(struct filejob *j, int sh)
+{
+    static const struct pageset usual = { 0, 0, -1, -1, 0, -1, PS_MM, 0 };
+    struct sheet *h = j->b->sh[sh];
+    if (!h->pr && (h->pr = malloc(sizeof usual))) *h->pr = usual;
+    return h->pr;
+}
 static void say_left(struct filejob *j)
 {
     int n = 0;

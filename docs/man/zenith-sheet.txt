@@ -71,7 +71,13 @@ DESCRIPTION
     their number is said. Rows not shown are left alone.
     PDF... writes the shown sheet as a PDF, how it is printed: A4, upright
     or on its side, made smaller to fit its width (to 45 per cent, then
-    more pages beside each other).
+    more pages beside each other). The Page menu sets it for the sheet,
+    and the document keeps it: only the chosen cells or the whole sheet,
+    the chosen rows on the top of every page (the same rows again: no
+    more), upright or on its side, A4 or Letter, fitted to the width or
+    full size, margins of 5 to 50 mm. Each choice says what is set now,
+    and can be undone; the cells and rows follow rows and columns put in
+    and taken out.
 
     Filters show some rows of a list and hide the rest. Data, Filter
     (Ctrl+L) puts an arrow in each heading of the list around the cursor
@@ -109,7 +115,8 @@ DESCRIPTION
     under their own names: values, formulas, number formats, bold, italic,
     underlined, colours, lines, alignment, column widths, the rows and
     columns that stay in view, filters, hidden rows, charts of the four
-    kinds, all the sheets. Save for Excel and Save for
+    kinds, all the sheets, what is printed (.ods: the cells and the rows on
+    every page only). Save for Excel and Save for
     LibreOffice give a document such a name; so does Save as with a name
     that ends in .xlsx or .ods. What such a file has that Sheet does not
     keep (other charts, pictures, merged cells, comments ...) is said

@@ -256,8 +256,10 @@ def script(part):
         s += key(LEFT, pause=200) * 2 + key(RET, pause=1200) + dump("kept-back", w, h)
         # the Colours menu (the sixth of the bar) by its keys: red text, a yellow fill, a box around B4:C6
         s += key(F5) + typ("B4:C6\n")
-        for n in (2, 7, 12):
-            s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 5 + key(DOWN, pause=80) * n + (dump("kept-menu", w, h) if n == 7 else []) + key(RET, pause=500)
+        for n in (1, 6, 11):         # (a menu opened by keys has its first line chosen)
+            s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 5 + key(DOWN, pause=80) * n + (dump("kept-menu", w, h) if n == 6 else []) + key(RET, pause=500)
+        for n in (0, 3, 7):         # the Page menu (the eighth): only these cells, on its side, wider margins
+            s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 7 + key(DOWN, pause=80) * n + key(RET, pause=500) + (dump("kept-page", w, h) if n == 7 else [])
         s += key(F5) + typ("F14\n") + dump("kept-colours", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
@@ -395,6 +397,8 @@ def run_check(out, serial, parts):
         a = ask(out, "kept.zsheet", "looks B4\nlooks C5\nlooks B6\nlooks D4")
         check([x.split(" ")[0::1][:4] for x in a] == [["80", "0", "1b00020", "1fff2c4"], ["128", "0", "1b00020", "1fff2c4"], ["96", "0", "1b00020", "1fff2c4"], ["0", "0", "0", "0"]],
               "kept: red text, a yellow fill and a box from the Colours menu, in the saved document: %s" % a)
+        a = ask(out, "kept.zsheet", "pages 0")
+        check(a == ["B4:C6 1-0 20 1"] and "Prints B4:C6; A4 on its side, 20 mm margins, fitted to the width" in say, "kept: the print area, the side and the margins from the Page menu: %s" % a)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
