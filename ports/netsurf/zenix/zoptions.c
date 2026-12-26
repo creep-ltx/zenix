@@ -144,7 +144,7 @@ static const int rratev[] = { 0, 2, 5, 10, 25 };
 /* (D124, docs/d124-remote-full.md 11) */
 static const char *const rsndl[] = { "Off", "8-bit", "ADPCM" };
 static const int rsndv[] = { 0, 1, 2 };
-static const char *const rscal[] = { "Full", "Half (faster)" };
+static const char *const rscal[] = { "Full", "Half" };
 static const int rscav[] = { 1, 2 };
 static const char *const rencl[] = { "Auto", "Off", "Private", "All" };
 static const int rencv[] = { 0, 1, 2, 3 };
@@ -676,7 +676,8 @@ static struct zt_w *page_logins(void)
 }
 
 /* ---- (D119) Rendering: external rendering, the render servers, the sites (docs/d119-remote-render.md 7) ---- */
-#define RS_ROWS 3                       /* the list's rows: a line of words, then two servers */
+#define RS_ROWS 2                       /* the servers shown, under a line of words in the small font */
+#define RS_HEAD (zt_font[ZF_SMALL].height + 3)      /* (that line, no higher than it must be: the tab fits 640 x 256) */
 static struct zsrv rs[ZSRV_MAX];
 static char rs_ping[ZSRV_MAX][24];      /* Test's answer for each */
 static int nrs, rs_sel = -1, rs_top, rs_open;
@@ -691,10 +692,10 @@ static void rs_read(void)
     /* (the list's first line says plainly what crosses the network in the clear, the partner's condition, 2026-12-20;
      * D124: by the setting render-encrypt) */
     static const char *const enc[] = {
-        "Encrypted; pictures, sound and files too on a fast Amiga, not a 68020/030 (Encryption: Auto)",
-        "Not encrypted: what you type, passwords too, crosses your network in the clear (Encryption: Off)",
-        "Encrypted, but the pages' pictures, sound and files' bytes are clear (Encryption: Private)",
-        "Everything encrypted, pictures and sound too: slower on a 68020/030 (Encryption: All)" };
+        "Encrypted; pictures, sound and files too on a fast Amiga, not a 68020/030 (Encrypt: Auto)",
+        "Not encrypted: what you type, passwords too, crosses your network in the clear (Encrypt: Off)",
+        "Encrypted, but the pages' pictures, sound and files' bytes are clear (Encrypt: Private)",
+        "Everything encrypted, pictures and sound too: slower on a 68020/030 (Encrypt: All)" };
     snprintf(rs_text, sizeof rs_text, "%s", rs_open ? "The list can be read by others: Add or Remove makes it private" :
              enc[S.render_encrypt >= 0 && S.render_encrypt < 4 ? S.render_encrypt : 0]);
     if (rs_list) zt_draw(rs_list);
@@ -707,11 +708,11 @@ static void rs_paint(struct zt_w *w, int x, int y, int ww, int hh)
     zt_text(id, ZF_SMALL, w->x + zt_th.unit, w->y + 2, zt_th.col[ZC_DIM], -1, rs_text, (int)strlen(rs_text));
     if (!nrs) {
         static const char t[] = "No render server yet: add the one zenith-render printed (a name, its address, its token)";
-        int ty = w->y + rh + 1 + (rh - zt_font[ZF_UI].height) / 2;
+        int ty = w->y + RS_HEAD + (rh - zt_font[ZF_UI].height) / 2;
         zt_text(id, ZF_UI, w->x + zt_th.unit * 2, ty, zt_th.col[ZC_DIM], -1, t, (int)sizeof t - 1);
     }
-    for (int r = 0; r < RS_ROWS - 1; r++) {
-        int i = rs_top + r, ry = w->y + (r + 1) * rh + 1;
+    for (int r = 0; r < RS_ROWS; r++) {
+        int i = rs_top + r, ry = w->y + RS_HEAD + r * rh;
         if (i >= nrs) break;
         int sel = i == rs_sel;
         if (sel) zt_part(id, ZP_ROWSEL, w->x + 1, ry, w->w - 2, rh);
@@ -729,7 +730,7 @@ static void rs_choose(int i)
     if (!nrs) return;
     rs_sel = i < 0 ? 0 : i >= nrs ? nrs - 1 : i;
     if (rs_sel < rs_top) rs_top = rs_sel;
-    if (rs_sel >= rs_top + RS_ROWS - 1) rs_top = rs_sel - (RS_ROWS - 2);
+    if (rs_sel >= rs_top + RS_ROWS) rs_top = rs_sel - (RS_ROWS - 1);
     zt_draw(rs_list);
 }
 static void rs_save(void)
@@ -838,8 +839,8 @@ static void on_rs_test(struct zt_w *w)
 static int rs_input(struct zt_w *w, const struct dpyev *e)
 {
     if (e->type == EV_BUTTON && !(e->code & 0x80)) {
-        int r = (e->y - w->y) / zt_th.row - 1;
-        if (r >= 0) rs_choose(rs_top + r);
+        int y = e->y - w->y - RS_HEAD, r = y / zt_th.row;
+        if (y >= 0 && r < RS_ROWS) rs_choose(rs_top + r);
         return 1;
     }
     if (e->type != EV_KEY || (e->code & 0x80)) return 0;
@@ -863,7 +864,7 @@ static struct zt_w *page_rendering(void)
     first_of[5] = segment(r, 5, "render");
     zt_add(r, zt_label("Zoom %"));
     segment(r, 5, "render-zoom");
-    rs_list = zt_add(p, zt_canvas(zt_px(100), zt_th.row * RS_ROWS + 2, rs_paint, rs_input));
+    rs_list = zt_add(p, zt_canvas(zt_px(100), RS_HEAD + zt_th.row * RS_ROWS + 1, rs_paint, rs_input));
     rs_list->flags |= ZWF_FILL;
     name_w("serverlist", rs_list);
     r = row(p, 0);
@@ -888,7 +889,7 @@ static struct zt_w *page_rendering(void)
     segment(r, 5, "render-scale");
     zt_add(r, zt_label("Sound"));
     segment(r, 5, "render-sound");
-    r = row(p, "Encryption");
+    zt_add(r, zt_label("Encrypt"));
     segment(r, 5, "render-encrypt");
     return p;
 }

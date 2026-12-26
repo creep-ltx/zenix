@@ -1392,6 +1392,9 @@ static void in_effect(void)
         if (was.v[R_DFONT] < 0)
             was.v[R_DFONT] = 0;
     }
+    struct ustat fs;                    /* (-q and a command read no list of fonts: the default one is added by itself) */
+    if (user_f.fdef && sys_stat("/usr/share/fonts/amiga/" SCREEN_DEFFONT ".font", &fs) == 0)
+        font_add(SCREEN_DEFFONT, SCREEN_DEFSIZE);
     if (user_f.fdef && (was.v[R_DFONT] = font_find(SCREEN_DEFFONT, SCREEN_DEFSIZE)) < 0)
         was.v[R_DFONT] = 0;
     if (dpy_ok) {

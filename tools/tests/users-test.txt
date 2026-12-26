@@ -18,7 +18,7 @@ send exit\r
 sleep 3
 send echo root-sees > /tmp/r1; chmod 600 /tmp/r1; su user\r
 sleep 3
-send cat /tmp/r1; echo cat=$?; rm /tmp/r1; echo rm=$?; touch /tmp/mine2; exit\r
+send cat /tmp/r1; cat /dev/crashlog7; echo cat=$?; rm /tmp/r1; echo rm=$?; touch /tmp/mine2; exit\r
 sleep 3
 send ls -l /tmp/r1 /tmp/mine2\r
 sleep 3

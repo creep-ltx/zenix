@@ -410,7 +410,7 @@ int wsb_os_proc(unsigned i, struct wsb_proc *p)
 int wsb_os_self(void) { return getpid(); }
 
 int wsb_os_meminfo(uint32_t *chip, uint32_t *fast) { *chip = 1187840; *fast = 0; return 0; }
-int wsb_os_uname(char *out, int cap) { snprintf(out, (size_t)cap, "Zenix 0.3.1 (12) m68k (68020+, no MMU)"); return 0; }
+int wsb_os_uname(char *out, int cap) { snprintf(out, (size_t)cap, "Zenix 0.3.1 (12) m68k"); return 0; }
 int wsb_os_ifaces(struct wsb_iface *t, int max)
 {
     if (max < 1)

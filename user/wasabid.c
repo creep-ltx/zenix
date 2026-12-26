@@ -258,7 +258,7 @@ int wsb_os_uname(char *out, int cap)
     strcat(out, u.kver);
     strcat(out, " (");
     strcat(out, q);
-    strcat(out, ") m68k (68020+, no MMU)");
+    strcat(out, ") m68k");
     return 0;
 }
 int wsb_os_ifaces(struct wsb_iface *t, int max)

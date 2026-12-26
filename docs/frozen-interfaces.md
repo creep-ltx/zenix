@@ -1269,3 +1269,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   parts' paths `/usr/lib/zenith-office/wpdf`, `wfiles` and `spell`; the user's word list `~/.config/zenith-write/words`; the
   packed dictionaries `/usr/share/zenith-spell/LANG.zsd` and their format ZSD1 (tools/mkspell.py's head comment); the serif font's file names `serif.ttf` and `serif-bold.ttf` in
   `/usr/share/fonts/truetype`. `pdfw.h`'s `pw_image` is a source interface only.
+- **D132 (Emu68's flight recorder, branch crashlog, 2026-12-26):** the names `/dev/crashlog0` .. `/dev/crashlog7` (0: the run
+  before this one), root's and read only (-EACCES), -ENOENT when there is none; the bytes are the recorder's own (its size
+  in the third long, at most 65,536), `fstat` a plain file 0400 with that size.

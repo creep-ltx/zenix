@@ -278,7 +278,9 @@ blk        460     16
 rtc       2400     12
 proc     19450    504
 syscall   8300      0
-vfs      12400   1600
+# 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
+# its open, its stat, its read); about 600 bytes of kernel together.
+vfs      12650   1600
 tty       6500    100
 gfx      10000   2450
 term     16000    460
@@ -294,6 +296,7 @@ sock      4700   1450
 drv       7800    724
 zine      2350     16
 gfpu        300      0
+crashlog    400      0
 cache     1800     32
 gcon      5450     17
 chips     7000     80
@@ -306,5 +309,5 @@ dbg       1300     24
 dbgmod    3750     20
 mmu      25950    360
 embed    55000      0
-TOTAL   267350
+TOTAL   268000
 ROOM       800

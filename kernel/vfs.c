@@ -752,7 +752,8 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
  * tty.c tty_hangup, so what one user left running does not read the next one's keys),
  * /dev/ptmx (a new pty's master) and /dev/pts/0 .. /dev/pts/7 (its slave: root and its owner, DESIGN D20 7.2),
  * /dev/ttyS0 (the serial port, DESIGN D12), /dev/kmsg (root, write only: the kernel log, D24 6.5), /dev/null,
- * /dev/zero, /dev/urandom and /dev/random (DESIGN D19 9.3, random.c: off 1 waits until the pool is seeded) */
+ * /dev/zero, /dev/urandom and /dev/random (DESIGN D19 9.3, random.c: off 1 waits until the pool is seeded),
+ * /dev/crashlog0 .. /dev/crashlog7 (root, read only: Emu68's flight recorder, D132, crashlog.c) */
 static long open_device(const char *path, int flags)
 {
     int type = 0, con = 0;
@@ -787,6 +788,14 @@ static long open_device(const char *path, int flags)
         if ((flags & (O_WRONLY | O_RDWR)) != O_WRONLY)
             return -EINVAL;                 /* write only: reading the log is SYS_klog's (dmesg) */
         type = FT_KLOG;
+    }
+    else if (!memcmp_(path, "/dev/crashlog", 13) && path[13] >= '0' && path[13] <= '7' && !path[14]) {
+        if (current->uid != 0 || (flags & (O_WRONLY | O_RDWR)))
+            return -EACCES;
+        if (!crash_size((u32)path[13] - '0'))
+            return -ENOENT;
+        type = FT_CRASH;
+        con = (path[13] - '0') << 24;       /* off: the run, then the place in it */
     }
     else if (!strcmp_(path, "/dev/null")) type = FT_NULL;
     else if (!strcmp_(path, "/dev/zero")) type = FT_ZERO;
@@ -931,6 +940,13 @@ long vfs_fstat(struct file *f, struct ustat *st, u32 n)
                                              * D20 7.2): the ustat has no device field */
         if (f->type == FT_PTM)
             st->ino = PTY_MINO + f->off - PTY_FIRST;    /* a master's: ptsname reads N from it */
+        return 0;
+    }
+    if (f->type == FT_CRASH) {              /* D132: a plain file of a known size, so cp and wasabi's get take it */
+        memset(st, 0, sizeof *st);
+        st->mode = 0100400;
+        st->links = 1;
+        st->size = crash_size(f->off >> 24);
         return 0;
     }
     if (f->type == FT_SOCK) {               /* DESIGN D19: S_IFSOCK, as Linux shows a socket */
@@ -1146,6 +1162,11 @@ long vfs_read(struct file *f, void *buf, u32 n)
         return (long)n;
     case FT_RANDOM:
         return rnd_read((int)f->off, (f->flags & O_NONBLOCK) != 0, buf, n);
+    case FT_CRASH: {
+        long r = crash_read(f->off, buf, n);
+        f->off += (u32)r;
+        return r;
+    }
     case FT_SOCK:
         return sock_rw(f, buf, n, 0);
     case FT_PIPE_W:

@@ -75,7 +75,9 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
 {   # Daylight's panes for the screenshots, the mouse pane by its name; the display's revert
     printf 'session\nsleep 1500\nrun /bin/sh /root/zs/r-mouse.sh\nsleep 3500\n'
     printf 'moveto 790 590\ndump /root/zs/m-day.raw\n'
-    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # About (D75: Passwords before it)
+    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # Startup, then About (D75: Passwords before them)
+    printf 'sleep 600\nmoveto 790 590\ndump /root/zs/start-day.raw\n'
+    K 0x4D 150 0x63
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/about-day.raw\n'
     printf 'arm\nrun /bin/sh /root/zs/r-pic.sh\nawait\nsleep 6000\nmoveto 790 590\ndump /root/zs/pic-day.raw\n'
     printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'
@@ -123,7 +125,7 @@ ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zs-serial-all.txt; tr -d '\r' < "$OUT/zs.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for f in a-day a-her a-acc a-wall a-und d-und k-und m-und t-und about-und search-und m-day about-day pic-day a-640 m-640; do
+for f in a-day a-her a-acc a-wall a-und d-und k-und m-und t-und about-und search-und m-day start-day about-day pic-day a-640 m-640; do
     debugfs -R "dump /root/zs/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     case $f in *-640) w=640 h=256;; *) w=800 h=600;; esac
     python3 tools/ztmodel.py png "$OUT/$f.raw" $w $h 4 "$OUT/$f.png" >/dev/null 2>&1
@@ -270,7 +272,7 @@ if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"
     for f in a-day:daylight-appearance a-her:heritage-appearance a-acc:heritage-accent a-wall:heritage-wallpaper \
              a-und:undercity-appearance d-und:undercity-display k-und:undercity-keyboard m-und:undercity-mouse \
-             about-und:undercity-about search-und:undercity-search m-day:daylight-mouse about-day:daylight-about \
+             about-und:undercity-about search-und:undercity-search m-day:daylight-mouse start-day:daylight-startup about-day:daylight-about \
              pic-day:daylight-picture big:1600x1200-appearance \
              a-640:640x256-appearance m-640:640x256-mouse; do
         [ -s "$OUT/${f%%:*}.png" ] && cp "$OUT/${f%%:*}.png" "$ZT_SHOTS/settings-${f#*:}.png"
