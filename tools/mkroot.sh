@@ -244,7 +244,7 @@ if [ "$ROOTFS" = zenixfs ]; then                # the same tree and modes on Zen
     mkdir -p "$T/home/user" "$T/home/guest"
     chmod 1777 "$T/tmp"
     [ ! -d "$T/root" ] || chmod 700 "$T/root"
-    chmod 4755 "$T/bin/su" "$T/bin/sudo" "$T/bin/passwd"
+    chmod 4755 "$T/bin/su" "$T/bin/sudo" "$T/bin/passwd" "$T/bin/reboot"
     [ ! -f "$T/bin/zine" ] || chmod 4755 "$T/bin/zine"
     chmod 644 "$T/etc/passwd" "$T/etc/group" "$T/etc/svctab" "$T/etc/daemons"
     "$Z" mkfs "$TMPOUT" "${SIZE%M}" -l zenix-root ${ZFS_BSHIFT:+-b $ZFS_BSHIFT} >/dev/null
@@ -289,7 +289,7 @@ fakeroot sh -c '
     chown 1001:100 "$1/home/guest"
     chmod 1777 "$1/tmp"
     [ ! -d "$1/root" ] || chmod 700 "$1/root"
-    for f in su sudo passwd; do [ ! -f "$1/bin/$f" ] || chmod 4755 "$1/bin/$f"; done   # (a small image may lack them)
+    for f in su sudo passwd reboot; do [ ! -f "$1/bin/$f" ] || chmod 4755 "$1/bin/$f"; done   # (a small image may lack them)
     [ ! -f "$1/bin/zine" ] || chmod 4755 "$1/bin/zine"     # root and the group zine (zine checks it)
     chmod 644 "$1/etc/passwd" "$1/etc/group" "$1/etc/svctab" "$1/etc/daemons"
     mke2fs -q -t ext2 -E "revision=0$ID_SEED" $ID_OPTS -b 1024 -N "$2" -d "$1" -F "$3" "$4"

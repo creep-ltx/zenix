@@ -33,7 +33,8 @@ DESCRIPTION
     back. Nine workspaces, as zdesk's.
 
     The panel at the top: the Zenith menu (Run..., Terminal, Programs,
-    Theme, Log out), the focused program's menus, a button for each window
+    Theme, Restart, Shut down, Log out), the focused program's menus, a
+    button for each window
     of the workspace (a click focuses it; on the focused one it minimises
     it), the workspaces in use and the clock. Menus open with a click on
     their title (a click picks), by holding the right mouse button anywhere
@@ -86,6 +87,16 @@ DESCRIPTION
     (or a second SIGINT or SIGTERM) ends programs that did not close, and
     what is not saved in them is lost. Log out chosen again asks the
     windows again.
+
+    Restart and Shut down (the same menu) end the session as Log out
+    does - the windows are asked first, and the question says "Restart
+    anyway" or "Shut down anyway" - and then run reboot(8) or halt: the
+    disks are saved and the Amiga restarts, or halts and says that it
+    may be switched off. On a disk with a boot menu (/etc/bootmenu,
+    written by zinstall(8)) Restart has a sub-menu: Zenix (the menu is
+    skipped), AmigaOS (where the menu offers it) and Boot menu (the
+    menu shown). No password is asked: whoever is logged in at the
+    Amiga's own screen may (reboot(8)).
 
 OPTIONS
     -theme NAME  this theme instead of the setting's (it is not saved)

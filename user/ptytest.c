@@ -385,6 +385,14 @@ static void shell(void)
     put(m, "ls /\n");
     int ok = until(m, "etc", 20) && until(m, "bin", 5);
     result("sh-ls", ok, "ls / through the pty: %s", shown());
+    /* reboot(8): a user at the Amiga's own screen may; on a pseudo-terminal (telnet, a terminal window) root only */
+    put(m, "su user\n");
+    sys_sleep(50);
+    put(m, "reboot; echo rb-$?\n");
+    ok = until(m, "own screen", 20) && until(m, "rb-1", 5);
+    result("reboot-pty", ok, "a user on a pty may not reboot: %s", shown());
+    put(m, "exit\n");
+    sys_sleep(50);
     put(m, "sleep 300 &\n");
     until(m, "[1]", 10);
     sys_sleep(50);

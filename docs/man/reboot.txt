@@ -46,11 +46,17 @@ DESCRIPTION
     the menu again. bootamigaos is the same program and means "reboot
     amigaos". The way back from AmigaOS is bootzenix (bootmenu(8)).
 
-    Only root may reboot.
+    Root may do this, and so may whoever is logged in at the Amiga's own
+    screen and keyboard (the caller's terminal is one of the consoles
+    Amiga+F1..F10; the desktops' Restart and Shut down use this): they
+    could reach the power switch as well. From a terminal window of the
+    desktop, over telnet, ssh or the serial port it is root's (sudo).
+    reboot is set-user-id root for this.
 
 EXIT STATUS
     reboot does not return when it works; 1 when the kernel refused
-    (not root; the note needs the log area in chip RAM, which a machine
+    (not root and not at the Amiga's own screen; the note needs the log
+    area in chip RAM, which a machine
     with very little chip RAM does not have), 2 for a wrong argument.
 
 NOTES

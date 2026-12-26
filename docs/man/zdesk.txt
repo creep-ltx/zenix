@@ -17,6 +17,16 @@ DESCRIPTION
     after two seconds are named in a question, "Stay" or "Log out anyway":
     only the second (or a second signal) ends programs that did not close.
 
+    Restart and Shut down (the same menu) end the session as Log out
+    does - the windows are asked first, and the question says "Restart
+    anyway" or "Shut down anyway" - and then run reboot(8) or halt: the
+    disks are saved and the Amiga restarts, or halts and says that it
+    may be switched off. On a disk with a boot menu (/etc/bootmenu,
+    written by zinstall(8)) Restart has a sub-menu: Zenix (the menu is
+    skipped), AmigaOS (where the menu offers it) and Boot menu (the
+    menu shown). No password is asked: whoever is logged in at the
+    Amiga's own screen may (reboot(8)).
+
     Windows: a new one is placed below the bar, raised and focused. A
     click raises and focuses; the title bar drags it, the bottom right
     corner resizes it (an outline on a 68020 or 68030, the whole window on
@@ -29,7 +39,8 @@ DESCRIPTION
     sends the active window to one.
 
     The bar, in three zones of modules (FILES): left the Zenix menu (its
-    programs, About Zenix, Log out) and the active program's menus; the
+    programs, About Zenix, Restart, Shut down, Log out) and the active
+    program's menus; the
     middle the window list or the workspaces' numbers; the right the
     clock, memory, the network, the CPU, or a command's first line of
     output, run every N seconds (10 when not given; never under 1). Menus

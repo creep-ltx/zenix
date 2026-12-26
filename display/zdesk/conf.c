@@ -247,6 +247,12 @@ void amiga_load(void)
     }
     namiga = 0;
     item_file_max("amiga", amiga_items, &namiga, 0, NAMIGA);
+    {                                   /* /etc/bootmenu (zinstall writes it): "menu", and "amigaos" where it is offered */
+        char *bm = zslurp("/etc/bootmenu", 256, 0);
+        bm_menu = bm && strstr(bm, "menu") != 0;
+        bm_amigaos = bm_menu && strstr(bm, "amigaos") != 0;
+        free(bm);
+    }
     u32 k = 0;
     for (int i = 0; i < namiga; i++) {
         u32 l = strlen(amiga_items[i].label);

@@ -9,7 +9,11 @@
 int leaving;                            /* asked to close; the session ends with the last window */
 static u32 t_asked;
 static struct zt_win *nw;
-static struct zt_w *root, *list;
+static struct zt_w *root, *list, *l2w, *b2w;
+int leave_then;
+static const char *const lv_title[] = { "Log out", "Restart", "Restart", "Restart", "Shut down" };
+static const char *const lv_any[] = { "Log out anyway", "Restart anyway", "Restart anyway", "Restart anyway", "Shut down anyway" };
+static const char *const lv_or[] = { "or log out anyway: what is not saved in them is lost.", "or restart anyway: what is not saved in them is lost.", "or restart anyway: what is not saved in them is lost.", "or restart anyway: what is not saved in them is lost.", "or shut down anyway: what is not saved in them is lost." };
 static int rows[NZW], nrows;
 static int lpids[NZW], nlpid;           /* the programs asked: ended at the session's end if they still run */
 
@@ -53,6 +57,7 @@ static void stay(struct zt_w *w)
 {
     (void)w;
     leaving = 0;
+    leave_then = LV_LOGOUT;
     notice_close();
     dprintf(1, "zenith: staying: %d windows did not close\n", still());
 }
@@ -91,7 +96,10 @@ static void notice_open(void)
         list->flags |= ZWF_FILL | ZWF_GROW;
         row->flags |= ZWF_FILL;
         b1->flags |= ZWF_DEFAULT;
+        l2w = l2, b2w = b2;
     }
+    zt_settext(l2w, lv_or[leave_then]);
+    zt_settext(b2w, lv_any[leave_then]);
     /* what did not close is shown: out of its icon, on this workspace */
     for (int i = 0; i < nrows; i++) {
         struct zw *z = &zws[rows[i]];
@@ -105,7 +113,7 @@ static void notice_open(void)
     }
     zt_setcount(list, nrows);
     zt_rows(list, nrows < 3 ? 3 : nrows > 8 ? 8 : nrows);
-    nw = zt_window("Log out", root, zt_px(96), 0);
+    nw = zt_window(lv_title[leave_then], root, zt_px(96), 0);
     if (!nw) {
         leaving = 0;
         dprintf(2, "zenith: logging out: the window: %s\n", zwhy("cannot be opened"));
@@ -126,7 +134,15 @@ void leave_top(void)
     if (nw)
         dpy_call(DPY_WM_STACK, (u32)nw->id, 0, 0, 0);
 }
-void logout(void)
+static void logout_(void);
+void leave(int then)
+{
+    if (!leaving)
+        leave_then = then;
+    logout_();
+}
+void logout(void) { leave(LV_LOGOUT); }
+static void logout_(void)
 {
     if (leaving) {                      /* (asked twice: the windows asked again, and the list now) */
         nrows = still();

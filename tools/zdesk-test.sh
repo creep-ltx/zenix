@@ -158,6 +158,8 @@ send gcontest keys 4c cc 44 c4\r
 sleep 6
 send cat /tmp/z.log /tmp/d.log; echo zd-end-$((40+2))\r
 wait zd-end-42 30
+send zdesk -v & sleep 8; gcontest keys 66 40 c0 e6; sleep 2; gcontest keys 4c cc 4c cc 44 c4\r
+wait The system is halted 120
 EOS
 } > "$OUT/script.txt"
 tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
@@ -201,6 +203,8 @@ n1=$(grep -n "^zdesk: logging out: [0-9]* windows have not closed" "$L" | head -
 [ -n "$n1" ] && [ -n "$n2" ] && [ "$n1" -lt "$n2" ]
 check "Log out with windows that do not close: the session stays and asks (z-logout-ask.png)" $?
 grep -q "^zdesk: leaving" "$L" && grep -q "display: console 1 given back" "$L"; check "Log out again, the windows closing: zdesk leaves, the console is given back" $?
+# the Zenix menu's Shut down (the item above Log out, the last): the session ends, then halt(8) saves the disks
+grep -q "^zdesk: halt" "$L" && grep -q "The system is halted" "$L"; check "Shut down from the menu: the session ended, the machine halted" $?
 px text 400,200,000; check "... and is text again" $?
 px workbench 100,25,68B; check "the workbench theme: the active title Workbench blue" $?
 px platinum 100,22,DDD 400,200,67A; check "the platinum theme: the active title platinum, the desktop blue" $?

@@ -215,7 +215,7 @@ def parse_manifest(text):
 # images (root owns everything; su, sudo, passwd and zine set-user-id root; /etc/passwd and /etc/group 644).
 BASE_PROGS = ["init", "login", "sh", "mount"]
 BASE_CONFIG = ["svctab", "passwd", "group", "fstab", "motd", "console", "hosts", "daemons", "colors"]   # /etc/autologin is the test images' own: never shipped
-SETUID = {"su", "sudo", "passwd", "zine"}
+SETUID = {"su", "sudo", "passwd", "zine", "reboot"}
 LINKS = [("less", "/bin/more"), ("gzip", "/bin/gunzip"), ("gzip", "/bin/zcat"), ("chown", "/bin/chgrp"),
          ("pgrep", "/bin/pkill"), ("reboot", "/bin/bootamigaos"), ("reboot", "/bin/halt"), ("reboot", "/bin/poweroff"), ("reboot", "/bin/shutdown"), ("ifconfig", "/bin/ifup"), ("ifconfig", "/bin/ifdown"),
          ("rz", "/bin/sz"), ("unlha", "/bin/unlzx"),

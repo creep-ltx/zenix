@@ -4,13 +4,29 @@
 #include "clockfile.h"
 #include "builddate.h"
 #include "../crypto/zc/zc_clock.h"
-/* reboot [amigaos|zenix]: save the disks and reset the Amiga (root only). As halt, poweroff or shutdown it saves the
+/* reboot [amigaos|zenix]: save the disks and reset the Amiga (root, or someone at the Amiga's own screen: at_screen). As halt, poweroff or shutdown it saves the
  * disks the same way and then halts with a line saying the Amiga may be switched off (an Amiga cannot switch itself
  * off, so poweroff is halt); shutdown takes -h (the default), -r (reboot) and "now" as Linux's does, no delay. With a system named - or started as
  * "bootamigaos" - the boot menu (boot/bootmenu.c) starts that system at once instead of showing the menu. First a
  * new random seed goes into /var/lib/random-seed (DESIGN D19 9.3, randseed.h): what this session gathered is in the
  * next start's pool; and a trusted clock (the battery clock or sntp's guarded answer this boot) raises the
  * certificate time's floor in /var/lib/clock (DESIGN D21 8.3; a hand-set time never does). */
+/* Set-user-id root (the partner, 2026-12-26: "in Linux I can reboot without the root password"): root, and whoever
+ * sits at the Amiga's own screen and keyboard - the caller's terminal is one of the consoles, whose inode number is
+ * its console's (1 to 10; a pseudo-terminal's or the serial port's is not). They could use the power switch as well.
+ * Over telnet, ssh, wasabid or the serial port it stays root's (sudo). Nothing of the caller's is read but the words
+ * on the command line. */
+static int at_screen(void)
+{
+    struct ustat st;
+    int fd = sys_open("/dev/tty", O_RDONLY), ok;
+    if (fd < 0)
+        return 0;
+    ok = sys_fstat(fd, &st) == 0 && (st.mode & 0170000) == 020000 && st.ino >= 1 && st.ino <= 10;
+    sys_close(fd);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     const char *me = argv[0], *p;
@@ -52,6 +68,10 @@ int main(int argc, char **argv)
             dprintf(2, "reboot: %s: not a system (amigaos or zenix)\n", argv[1]);
             return 2;
         }
+    }
+    if (sys_getuid() != 0 && !at_screen()) {
+        dprintf(2, "%s: only root, or someone logged in at the Amiga's own screen, may do this (try sudo)\n", me);
+        return 1;
     }
     if (sys_geteuid() == 0) {
         seed_store(seed_pool_ready() ? SEED_F_SEEDED : 0, 0);     /* a read-only root: nothing written, no harm */
