@@ -44,6 +44,8 @@ sleep 1
 EOS
 cat <<'EOS'
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 sleep 5
 shot columns

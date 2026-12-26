@@ -45,6 +45,8 @@ row() { echo "$((IX + 100)) $((IY + $1 * 8 + 4))"; }
 cat <<'EOS'
 wait zenix:/# 120
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 sleep 5
 shot columns

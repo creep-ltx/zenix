@@ -23,6 +23,8 @@ cc -O1 -Idisplay/ttf -Idisplay/server tools/ttf-host-test.c display/ttf/ttf.c di
 cat > "$OUT/script.txt" <<'EOS'
 wait zenix:/# 120
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 sleep 5
 shot columns

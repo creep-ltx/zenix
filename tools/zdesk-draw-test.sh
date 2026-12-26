@@ -26,6 +26,8 @@ typ() { python3 tools/keycodes.py -c 40 "$1" | while read -r l; do echo "send gc
 cat <<'EOS'
 wait zenix:/# 120
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 sleep 5
 shot columns

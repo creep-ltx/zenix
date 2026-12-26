@@ -134,6 +134,8 @@ deskup() {
     cat <<'EOS'
 send echo acceleration none > /etc/zdesk/mouse; echo speed 100 >> /etc/zdesk/mouse; echo mouse-set-$((40+2))\r
 wait mouse-set-42 30
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 wait q quits 30
 shot columns

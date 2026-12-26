@@ -211,6 +211,8 @@ pi_run() {
     cat >"$OUT/$n-script.txt" <<'EOS'
 wait zenix:/# 120
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send echo quit > /tmp/c0; dpytest -pi 800x600 -f /tmp/c0; echo a-end\r
 wait a-end 60
 send /sbin/gfxcard; echo rc=$?; termtest size\r
