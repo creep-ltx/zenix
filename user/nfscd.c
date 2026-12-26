@@ -124,6 +124,7 @@ static int bind_connect(void)
     if (sock < 0) return -zerrno;
     setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
     setsockopt(sock, SOL_SOCKET, SO_LINGER, &lg, sizeof lg);
+    setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);   /* a call does not wait for the last one's ACK (Nagle) */
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons((unsigned short)srcport);

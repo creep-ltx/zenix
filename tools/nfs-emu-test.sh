@@ -29,8 +29,11 @@
 #   b  a boot with an /etc/fstab line naming the NAS by a host name (/etc/hosts) while no server runs: the login
 #      prompt comes with no wait (mount -a is lazy), the mount is listed, the first ls /nas waits until the PC's
 #      server starts (60 s after the boot) and then answers
+#   a  reading ahead (3.4), an A1200 with 4 MB of fast RAM (the large profile): the NAS thinks 100 ms about every READ; a
+#      1 MB file's checksum, several READs at the NAS at once and none asked twice; a write into the piece after the
+#      one read, while it is under way: read back new
 #   q  a quick look by hand (not in the default run): mount, read, umount, ps, free and the log, printed
-#   tools/nfs-emu-test.sh [PART...]     (default: m b w r u)
+#   tools/nfs-emu-test.sh [PART...]     (default: m b w r u a)
 # Needs unprivileged user namespaces (unshare -rn), as eth-test.
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
@@ -413,6 +416,43 @@ EOS
     e2fsck -fn "$IMG" > "$OUT/e2fsck-u.log" 2>&1 && echo "PASS u: the host's e2fsck finds the root clean" || { echo "FAIL u: e2fsck"; pass=0; }
 }
 
+part_a() {
+    image
+    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae | sed "s#^hard_drive_0 = .*#hard_drive_0 = $IMG#" > "$OUT/a2065-fast.fs-uae"
+    rm -f "$OUT"/most-*.txt
+    cat > "$OUT/a.sh" <<EOS
+$LEASE
+mkdir -p /nas
+mount -t nfs 10.0.2.2:/export /nas; echo st=\$?
+ls /nas/.ctl-think-100 /nas/.ctl-most-0 > /dev/null 2>&1; sleep 2
+cat /nas/mega.bin | md5sum
+ls /nas/.ctl-most-1 > /dev/null 2>&1; sleep 2
+ls /nas/.ctl-think-1500 > /dev/null 2>&1; sleep 2
+cp /nas/big.bin /nas/over.bin; sync
+umount /nas; mount -t nfs 10.0.2.2:/export /nas
+dd if=/nas/over.bin of=/dev/null bs=1024 count=1 2> /dev/null
+echo NEWBYTES > /tmp/nw; dd if=/tmp/nw of=/nas/over.bin bs=1024 seek=32 2> /dev/null
+dd if=/nas/over.bin of=/tmp/nb bs=1024 skip=32 count=1 2> /dev/null; head -n 1 /tmp/nb
+sleep 2; dd if=/nas/over.bin of=/tmp/nb bs=1024 skip=32 count=1 2> /dev/null; head -n 1 /tmp/nb
+umount /nas; echo st=\$?
+dmesg | grep nfs
+EOS
+    put "$OUT/a.sh" /tests/nfsa.sh 755
+    printf 'wait zenix:/# 90\nsend sh /tests/nfsa.sh > /tmp/a.out 2>&1; sync; echo a-do""ne\\r\nwait a-done 300\nstop\n' > "$OUT/a.txt"
+    run "$OUT/a2065-fast.fs-uae" 420 "$OUT/a.txt" 0 > "$OUT/a.log" 2>&1
+    get /tmp/a.out > "$OUT/a-out.txt"
+    local sum; sum=$(python3 -c '
+import hashlib, sys
+print(hashlib.md5(open(sys.argv[1], "rb").read() * 10 + b"the end\n").hexdigest())' "$OUT/big.bin")
+    has a-out.txt 'large profile'; check "a: the large profile" $((! $?)) "$(grep -a profile "$OUT/a-out.txt")"
+    has a-out.txt "$sum"; check "a: 1 MB read through: its checksum" $((! $?)) "$(head -3 "$OUT/a-out.txt" | tr '\n' '|')"
+    local n=0 most=0; read -r n most < "$OUT/most-1.txt"
+    check "a: several READs at the NAS at once ($most), no piece asked twice ($n for 32)" $((most >= 2 && most <= 5 && n == 32)) "$n READs, $most at once"
+    check "a: a write into a piece under way: the new bytes, also after its answer" \
+        $(($(grep -ac '^NEWBYTES$' "$OUT/a-out.txt") == 2)) "$(tail -8 "$OUT/a-out.txt" | tr '\n' '|')"
+    check "a: mounted and unmounted" $(($(grep -ac '^st=0$' "$OUT/a-out.txt") == 2)) "$(grep -a '^st=' "$OUT/a-out.txt" | tr '\n' '|')"
+}
+
 part_q() {  # a quick look (not in the default run): mount, read, umount, the log
     image
     cat > "$OUT/q.sh" <<EOS
@@ -427,9 +467,9 @@ EOS
     get /tmp/q.out
 }
 
-[ $# = 0 ] && set -- m b w r u
+[ $# = 0 ] && set -- m b w r u a
 for p in "$@"; do
-    case $p in m|b|w|r|u|q) "part_$p" ;; *) echo "nfs-emu-test: unknown part $p"; exit 2 ;; esac
+    case $p in m|b|w|r|u|a|q) "part_$p" ;; *) echo "nfs-emu-test: unknown part $p"; exit 2 ;; esac
 done
 rm -f "$IMG"
 exit $((1 - pass))

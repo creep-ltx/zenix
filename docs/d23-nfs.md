@@ -112,7 +112,9 @@ fewer; one after a read at the file's start), into the data cache: no memory mor
 takes that call over, so no piece is asked twice. A READ sent ahead is a guess: an error, a timeout or a broken
 connection ends it without a word; its data is kept only if the file's times and size are the ones known; a write or a
 truncation lets it go; none is sent while the file has unsaved data. On the PC against a NAS thinking 5 ms: 1 MB in 172
-ms before, 100 ms with the smallest usual cache (2 ahead). Not measured on an Amiga yet.
+ms before, 100 ms with the smallest usual cache (2 ahead). nfscd sets `TCP_NODELAY`: without it netd held the second
+small call back until the first one's ACK, which came with its answer, and nothing was ahead (seen in FS-UAE,
+nfs-emu-test part a; the PC's client had set it all along). Not measured on a real Amiga yet.
 
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
