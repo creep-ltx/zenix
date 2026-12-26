@@ -51,6 +51,7 @@ def data(prog, d, parts):
     for f in os.listdir(d):
         if f.endswith("-j"):
             os.remove(d + "/" + f)
+    open(d + "/coll.zbase-l", "w").write("1\n")       # (a lock left by a power cut: its number is another program's now)
     open(d + "/towns.csv", "w").write("Town;People;Founded;Seen\nUmeå;91916;1622-06-22;yes\nMalmö;357377;1275-01-01;no\nKiruna;17002;1900-04-27;yes\n")
     if {"big", "speed", "floor"} & set(parts):
         o = base(prog, [("new", d + "/big.zbase", 256), ("template", 1), ("fill", "Artists", 20, 1), ("fill", "Records", 100000, 2), ("index", "Records", "Title", 1), ("tables",), ("check",)])
@@ -141,6 +142,7 @@ def script(part):
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-base -v /root/zb/coll.zbase", "sleep 4000"] + key(F6, pause=800) + dump("small-table", w, h)
+        s += ["run /bin/zenith-base -v /root/zb/coll.zbase", "sleep 4000"] + dump("small-second", w, h) + ctrl("w", 1500)       # a second window on it: refused
         s += key(F7, pause=800) + dump("small-form", w, h) + key(DOWN, ALT, 500) + key(F7, pause=800)
         s += key(RIGHT) * 3 + ctrl("l", 900) + dump("small-query", w, h) + alt("t", 900) + dump("small-totals", w, h) + ctrl("w", 1200)
     else:
@@ -249,6 +251,8 @@ def run_check(out, serial, parts):
         check(has("undid 1 record") and drawn(out, "big-end") and drawn(out, "big-typed"), "big: a record changed and the change undone; the pictures are drawn")
     if "small" in parts:
         check(has("table Records: 5 records, 10 fields") and has("query: 3 of 5 records") and has("totals: 3 of 5 records"), "small: a database made on the PC opened on 640 x 256, a query, its totals")
+        check(has("bar coll.zbase is open in another Base window") and sum(x.startswith("opened coll.zbase") for x in say) == 1, "small: a second Base on an open database is refused; a lock left by a power cut is taken")
+        check(not os.path.exists(out + "/coll.zbase-l") and not os.path.exists(out + "/coll.zbase-j"), "small: no lock and no journal left beside the closed database")
         for n in ("small-table", "small-form", "small-totals"):
             check(drawn(out, n, 640, 256), "small: the picture %s is drawn" % n)
     if "chip" in parts:
