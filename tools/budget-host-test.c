@@ -48,7 +48,7 @@ static void dump(FILE *f)
     FILE *o = f == stdout ? tmpfile() : f;
     fprintf(o, "head %d %c %s\n", B->decimals, B->point, B->currency);
     for (int i = 1; i < BG_N(B, BO_ACCT); i++) if (BG_ACCT(B)[i].used) { bg_money(BG_ACCT(B)[i].open, B->decimals, '.', 0, t); fprintf(o, "acct %d %s|%d|%s\n", i, BG_ACCT(B)[i].name, BG_ACCT(B)[i].kind, t); }
-    for (int i = 1; i < BG_N(B, BO_CAT); i++) if (BG_CAT(B)[i].used) { bg_money(BG_CAT(B)[i].budget, B->decimals, '.', 0, t); fprintf(o, "cat %d %s|%d|%s\n", i, BG_CAT(B)[i].name, BG_CAT(B)[i].kind, t); }
+    for (int i = 1; i < BG_N(B, BO_CAT); i++) if (BG_CAT(B)[i].used) { bg_money(BG_CAT(B)[i].budget, B->decimals, '.', 0, t); fprintf(o, "cat %d %s|%d|%s", i, BG_CAT(B)[i].name, BG_CAT(B)[i].kind, t); if (BG_CAT(B)[i].of || BG_CAT(B)[i].open) fprintf(o, "|of %d open %d", BG_CAT(B)[i].of, BG_CAT(B)[i].open); fputc('\n', o); }
     for (int i = 0; i < BG_N(B, BO_BUD); i++) { bg_money(BG_BUD(B)[i].amt, B->decimals, '.', 0, t); fprintf(o, "bud %d %d %s\n", BG_BUD(B)[i].cat, BG_BUD(B)[i].ym, t); }
     for (int i = 0; i < BG_N(B, BO_TXN); i++) {
         const struct bg_txn *x = &BG_TXN(B)[i];
@@ -84,7 +84,8 @@ static void use(struct budget *b)
     bg_begin(b, "x");
     bg_due(b, 46400);
     bg_apply_rules(b);
-    if (BG_N(b, BO_CAT) > 1) bg_cat_del(b, 1);
+    if (BG_N(b, BO_CAT) > 1) { bg_cat_put(b, 1, 2); bg_cat_del(b, 1); bg_cat_del(b, 6); }
+    for (int i = 1; i < BG_N(b, BO_CAT); i++) bg_budget(b, i, 2026 * 12);
     if (BG_N(b, BO_TXN)) { char k[BG_NAME]; bg_learn(b, 0, 2, k); bg_txn_del(b, BG_N(b, BO_TXN) - 1); }
     bg_end(b);
     bg_undo(b);
@@ -119,6 +120,14 @@ int main(void)
         else if (!strcmp(c, "cat")) printf("cat %d\n", bg_cat_add(B, a[1], atoi(a[2]), amt(a[3])));
         else if (!strcmp(c, "catset")) printf("catset %d\n", bg_cat_set(B, atoi(a[1]), a[2], atoi(a[3]), amt(a[4])));
         else if (!strcmp(c, "catdel")) printf("catdel %d\n", bg_cat_del(B, atoi(a[1])));
+        else if (!strcmp(c, "item")) printf("item %d\n", bg_cat_put(B, atoi(a[1]), atoi(a[2])));
+        else if (!strcmp(c, "open")) BG_CAT(B)[atoi(a[1])].open = 1;
+        else if (!strcmp(c, "total")) {         /* category day0 day1: with its items, how many */
+            s64 tot[2], *s = calloc((size_t)BG_N(B, BO_CAT) + 1, sizeof *s);
+            bg_sums(B, atoi(a[2]), atoi(a[3]), s, tot);
+            printf("total "); money(bg_cat_total(B, s, atoi(a[1]))); printf(" %d\n", bg_cat_items(B, atoi(a[1])));
+            free(s);
+        }
         else if (!strcmp(c, "find")) printf("find %d %d\n", bg_cat_find(B, a[1], (int)strlen(a[1])), bg_acct_find(B, a[1], (int)strlen(a[1])));
         else if (!strcmp(c, "bud")) printf("bud %d\n", bg_bud_set(B, atoi(a[1]), atoi(a[2]), amt(a[3]), atoi(a[4])));
         else if (!strcmp(c, "budget")) { printf("budget "); money(bg_budget(B, atoi(a[1]), atoi(a[2]))); printf(" %d\n", bg_bud_own(B, atoi(a[1]), atoi(a[2]))); }

@@ -3,7 +3,7 @@
 """tools/budget-test.sh's documents, scripts and checks (DESIGN D127 6.2, docs/d127-office.md 18).
 
     budget-check.py data BUDGET DIR          the documents, made by tools/budget-host-test.c's program BUDGET
-    budget-check.py script rtg|small|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    budget-check.py script rtg|small|items|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     budget-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import datetime
@@ -144,6 +144,14 @@ def script(part):
         s += letter("y", ALT, 700) + key(RET, None, 7000) + letter("p", CTRL, 700) + key(RET, None, 8000) + letter("p", ALT, 700) + key(RET, None, 8000)
         s += letter("e", CTRL, 700) + key(RET, None, 2000)
         s += key(F[3], None, 400) + key(LEFT, None, 400) + dump("rtg-november", w, h) + letter("w", CTRL, 800)
+    elif part == "items":               # Subscriptions: Netflix and Claude Code in it, one paid by CATEGORY/ITEM, a third made so
+        w, h = 800, 600
+        s += [run + "items.zbudget", "sleep 3000"] + key(F[3], None, 400) + key(DOWN) * 12
+        s += typ("i") + ["sleep 300"] + typ("Netflix\t149\n") + ["sleep 300"] + typ("Claude Code\t1200\n") + ["sleep 300"] + typ("Netflix\t1\n") + ["sleep 300"] + key(ESC, None, 300)
+        s += typ("a") + ["sleep 300"] + typ("149\tNetf\t\tDecember\n") + ["sleep 200"] + typ("1250\tSubs/Cl\t\t\n") + ["sleep 200"] + typ("59\tSubs/Spotify\t\t\n") + ["sleep 200"] + typ("20\tSubs\t\ta paper\n") + ["sleep 200"] + key(ESC, None, 300)
+        s += key(F[3], None, 500) + dump("items-open", w, h) + key(0x40, None, 500) + dump("items-closed", w, h) + key(0x40, None, 500)
+        s += key(F[4], None, 500) + dump("items-year", w, h) + key(F[8], None, 400) + dump("items-categories", w, h) + letter("f", CTRL, 300) + typ("subscr\n") + ["sleep 400"] + key(ESC, None, 300)
+        s += letter("s", CTRL, 600) + letter("w", CTRL, 800)
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-budget -v -d %s /root/zb/home2.zbudget" % TODAY, "sleep 3500"] + dump("small-month", w, h)
@@ -273,6 +281,17 @@ def run_check(out, serial, parts):
         p = pixels(out, "rtg-month", 800, 600)
         red = sum(1 for x in p if x[2] > 170 and x[1] < 110 and x[0] < 110) if p else 0     # (B G R)
         check(p is not None and red > 200 and len(set(p)) > 8, "rtg: bars in the month's picture, over-spent ones in red (%d pixels)" % red)
+    if "items" in parts:
+        check(has("item added: 22 of 11, 149,00") and has("item added: 23 of 11, 1 200,00") and has("bar Another category or item has that name"), "items: two put into Subscriptions, a name twice refused")
+        check(has("-149,00 cat 22") and has("-1 250,00 cat 23") and has("bar A new item of Subscriptions: Spotify") and has("-59,00 cat 24") and has("-20,00 cat 11"), "items: a line on an item by its name, as CATEGORY/ITEM, a new item made so")
+        check(has("Out 1 478,00") and has("items of 11 hidden") and has("items of 11 shown"), "items: the month's sum counts them once; hidden and shown")
+        rows = [int(m.group(1)) for m in (re.match(r"view Month 2026-12: (\d+) rows", x) for x in say) if m]
+        check(any(a - b == 4 for a, b in zip(rows, rows[1:])) and any(b - a == 4 for a, b in zip(rows, rows[1:])), "items: four lines go and come back: three items and what is on none (%s)" % rows)
+        check(has("transactions: 4 shown, sum -1 478,00, find 'subscr'"), "items: their lines are found by the category's name")
+        d = host(out, [cmd("load", out + "/items.zbudget"), "dump", cmd("total", 11, day(2026, 12, 1), day(2026, 12, 31)), cmd("budget", 11, 2026 * 12 + 11)])
+        check("=cat 11 Subscriptions|0|0.00|of 0 open 1" in d and "=cat 22 Netflix|0|149.00|of 11 open 0" in d and "=cat 24 Spotify|0|0.00|of 11 open 0" in d and d[-2:] == ["total -1478.00 3", "budget 1349.00 0"], "items: the document saved on the Amiga, read on the PC %s" % d[-2:])
+        p = [pixels(out, "items-" + n, 800, 600) for n in ("open", "closed", "year", "categories")]
+        check(None not in p and len(set(map(str, map(hash, map(tuple, p))))) == 4, "items: four pictures, each another")
     if "small" in parts:
         for n in ("month", "scrolled", "year", "transactions", "form", "accounts"):
             check(pixels(out, "small-" + n, 640, 256) is not None, "small: a picture at 640 x 256, " + n)

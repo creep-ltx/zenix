@@ -168,6 +168,7 @@ declare -A SPLIT
 SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays at stock speed (STOCK)
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[con-test]="con|serial"                        # (a boot each)
+SPLIT[budget-test]="rtg|small items|chip"         # (a boot each)
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
 SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
 SPLIT[con7-test]="pal|chip|lace|shot"                # D133: one machine each; the picture through the cage rig

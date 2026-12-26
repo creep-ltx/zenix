@@ -837,6 +837,20 @@ text. `BANK`, each: u32 a check sum of the file's headings, u8 account, u8 0. `G
 amount wanted, u32 by which day (0 none), u8 account, the name. A reader refuses a number, a kind or a day out of range
 and an account that is not there; a category that is not there becomes none; lines out of order are sorted.
 
+`ITEM` (2026-12-26, after `CATS`), each: u16 category, u16 the category it is an item of (0 none), u8 1 when its items are
+shown, u8 0; only for categories where one of them is set. An item of an item, or of itself, is refused as damage. A
+Budget from before it passes over the chunk (the items are plain categories there) and does not write it back.
+
+### 18.3b Items in a category (partner, 2026-12-26)
+
+Subscriptions shows its month's sum; opened, it shows Netflix, Claude Code and the others. **An item is a category that
+knows which one it belongs to** (`bg_cat.of`), one level deep, so transactions, budgets, recurring items, rules, the
+search and undo work for items with nothing new. A category's sum is its own and its items' (`bg_cat_total`); what is on
+the category itself is a line `Without an item`. Its budget is its own when it has one (the items' are then a plan inside
+it), else its items' together (`bg_budget`). Which categories are open is kept in the document but is no change of it:
+no undo, no question at the close. In the sheets the items stand under their category and the sums' formulas name the
+categories' lines only (`=SUM(C7:C8;C10:C10)`). Not in it: items of items, one name in two categories.
+
 ### 18.4 The window
 
 Seven views (segments at the top, F4 to F10): **Month** is a document view drawn by the program, a line a category:
@@ -866,7 +880,7 @@ are written from what the banks' help pages describe, so a real file may still s
 
 | | Bytes |
 |---|---|
-| `zenith-budget` on disk | 72,368 on 2026-12-26 (82,116 two days before; 80-100 KB planned; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
+| `zenith-budget` on disk | 78,440 with items, 72,368 before them on 2026-12-26 (82,116 two days before; 80-100 KB planned; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
 | in memory with its data | 79 KB (140 KB) |
 | of it: the window 31,200, the document 16,800, bank files and CSV 5,900, the clock's zones (today's day) 9,600, the kit's frame 3,000, the parts loader 1,500, IFF 1,400 | |
 | the part `budget` | 94,940 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |

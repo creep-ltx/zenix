@@ -107,35 +107,70 @@ static int accounts(int r, int upto, const char *when)
     if (r > r0) formula(0, r, 1, st_sum, "=SUM(B%d:B%d)", r0 + 1, r);
     return r + 1;
 }
-/* one of the two kinds' categories from row r on, their sums below -> the row after; *sum: the sums' row */
-static int kind_rows(int r, int kind, int ncol, const s64 *v, const s64 *bud, s64 none, int *sum)
+/* the lines of one kind's categories: each with something in it, its items below it (moved in), what is on none of them */
+struct row { u16 cat; u8 sub; };        /* sub 1: a line inside the one above, not in the sums again; 2: the category's own part of it */
+static struct row *rows;
+static int nrows, rfirst[2], rlast[2];
+static int any_in(int i, int ncol, const s64 *v, const s64 *bud)
 {
-    int nc = BG_N(B, BO_CAT), r0 = r;
+    int nc = BG_N(B, BO_CAT), any = bud[i] != 0;
+    for (int k = 0; k < ncol; k++) any |= v[k * nc + i] != 0;
+    return any;
+}
+static void list(int kind, int ncol, const s64 *v, const s64 *bud, int none)
+{
+    int nc = BG_N(B, BO_CAT);
+    rfirst[kind] = nrows;
     for (int i = 1; i < nc; i++) {
         const struct bg_cat *c = &BG_CAT(B)[i];
-        int any = bud[i] != 0;
-        if (!c->used || c->kind != kind) continue;
-        for (int k = 0; k < ncol; k++) any |= v[k * nc + i] != 0;
-        if (!any) continue;
-        text(0, r, 0, c->name, 0);
-        for (int k = 0; k < ncol; k++) amount(0, r, 1 + k, kind == BC_INCOME ? v[k * nc + i] : -v[k * nc + i], st_money);
-        r++;
+        if (!c->used || c->kind != kind || c->of) continue;
+        int at = nrows++, own = 0;
+        for (int k = 1; k < nc; k++) if (BG_CAT(B)[k].used && BG_CAT(B)[k].of == i && any_in(k, ncol, v, bud)) rows[nrows].cat = (u16)k, rows[nrows++].sub = 1;
+        for (int k = 0; k < ncol; k++) own |= v[k * nc + i] != 0;
+        if (nrows == at + 1 && !any_in(i, ncol, v, bud)) { nrows--; continue; }
+        rows[at].cat = (u16)i;
+        rows[at].sub = 0;
+        if (nrows > at + 1 && own) rows[nrows].cat = (u16)i, rows[nrows++].sub = 2;
     }
-    if (kind == BC_EXPENSE && none) {
-        text(0, r, 0, "Without a category", 0);
-        for (int k = 0; k < ncol; k++) amount(0, r, 1 + k, -v[k * nc], st_money);
-        r++;
+    if (kind == BC_EXPENSE && none) rows[nrows].cat = 0, rows[nrows++].sub = 0;
+    rlast[kind] = nrows;
+}
+static void row_name(int r, const struct row *q)
+{
+    char t[BG_NAME + 4];
+    snprintf(t, sizeof t, "%s%s", q->sub ? "   " : "", q->sub == 2 ? "Without an item" : q->cat ? BG_CAT(B)[q->cat].name : "Without a category");
+    text(0, r, 0, t, 0);
+}
+static s64 row_val(const struct row *q, const s64 *v)   /* as the report shows it: what was spent is not negative */
+{
+    s64 x = q->sub == 2 || !q->cat ? v[q->cat] : bg_cat_total(B, v, q->cat);
+    return q->cat && BG_CAT(B)[q->cat].kind == BC_INCOME ? x : -x;
+}
+/* the sums' formula: the lines of a kind that are not inside another, from sheet row r0 on ("=SUM(C7:C9,C13)") */
+static void sum(int r, int c, int kind, int r0)
+{
+    static char t[FX_TEXT];             /* (511 categories: 255 pieces of 12 bytes at most) */
+    int n = 0;
+    for (int i = rfirst[kind]; i < rlast[kind]; ) {
+        int k = i;
+        if (rows[i].sub) { i++; continue; }
+        while (k + 1 < rlast[kind] && !rows[k + 1].sub) k++;
+        n += snprintf(t + n, sizeof t - (size_t)n, "%s%c%d:%c%d", n ? "," : "=SUM(", col(c), r0 + i - rfirst[kind] + 1, col(c), r0 + k - rfirst[kind] + 1);
+        i = k + 1;
     }
-    *sum = r;
-    text(0, r, 0, kind == BC_INCOME ? "Income" : "Expenses", st_sumname);
-    return r0;
+    if (!n) { amount(0, r, c, 0, st_sum); return; }
+    strcpy(t + n, ")");
+    if (!err) err = bk_input(K, 0, r, c, t);
+    if (!err) err = bk_style(K, 0, r, c, st_sum);
 }
 static int build(struct bgjob *j)
 {
     int nc = BG_N(B, BO_CAT), year = j->year, m0 = j->month ? j->month - 1 : 0, nm = j->month ? 1 : 12, r, sums[2], first[2];
     char t[80];
     s64 tot[2], *v = calloc((size_t)nc * 13 + 1, sizeof *v), *bud = calloc((size_t)nc + 1, sizeof *bud), none = 0;
-    if (!v || !bud) { free(v); free(bud); return -ENOMEM; }
+    rows = malloc((size_t)(nc * 2 + 2) * sizeof *rows);
+    nrows = 0;
+    if (!v || !bud || !rows) { free(v); free(bud); free(rows); return -ENOMEM; }
     looks();
     for (int m = 0; m < nm; m++) {
         int d0 = bg_day(year, m0 + m + 1, 1), d1 = bg_day(year, m0 + m + 2, 1) - 1;
@@ -152,17 +187,14 @@ static int build(struct bgjob *j)
         for (int i = 0; i < 4; i++) text(0, 2, i, h[i], i ? st_headr : st_head);
         r = 3;
         for (int k = BC_INCOME; k >= BC_EXPENSE; k--) {
-            int r0 = r;
-            for (int i = 1; i < nc; i++) {
-                const struct bg_cat *c = &BG_CAT(B)[i];
-                if (!c->used || c->kind != k || (!v[i] && !bud[i])) continue;
-                text(0, r, 0, c->name, 0);
-                if (bud[i]) amount(0, r, 1, bud[i], st_money);
-                amount(0, r, 2, k == BC_INCOME ? v[i] : -v[i], st_money);
-                r++;
+            first[k] = r;
+            list(k, 1, v, bud, none != 0);
+            for (int i = rfirst[k]; i < rlast[k]; i++, r++) {
+                const struct row *q = &rows[i];
+                row_name(r, q);
+                if (q->sub != 2 && q->cat && bud[q->cat]) amount(0, r, 1, bud[q->cat], st_money);
+                amount(0, r, 2, row_val(q, v), st_money);
             }
-            if (k == BC_EXPENSE && none) { text(0, r, 0, "Without a category", 0); amount(0, r, 2, -v[0], st_money); r++; }
-            first[k] = r0;
             sums[k] = r;
             text(0, r, 0, k == BC_INCOME ? "Income" : "Expenses", st_sumname);
             r += 2;
@@ -177,10 +209,7 @@ static int build(struct bgjob *j)
         bk_reindex(K);
         bk_begin(K, "report");
         for (int k = 0; k < 2 && !err; k++) {
-            for (int c = 1; c <= 2; c++) {
-                if (sums[k] > first[k]) formula(0, sums[k], c, st_sum, "=SUM(%c%d:%c%d)", col(c), first[k] + 1, col(c), sums[k]);
-                else amount(0, sums[k], c, 0, st_sum);
-            }
+            for (int c = 1; c <= 2; c++) sum(sums[k], c, k, first[k]);
             for (int rr = first[k]; rr <= sums[k]; rr++) {
                 const struct cell *q = bk_cell(K, 0, rr, 1);
                 if (q && (q->v.t == VT_NUM || q->f)) formula(0, rr, 3, rr == sums[k] ? st_sum : st_money, "=B%d-C%d", rr + 1, rr + 1);
@@ -200,16 +229,16 @@ static int build(struct bgjob *j)
         text(0, 2, 14, "Budget", st_headr);
         r = 3;
         for (int k = BC_INCOME; k >= BC_EXPENSE; k--) {
-            first[k] = kind_rows(r, k, 12, v, bud, none, &sums[k]);
-            for (int i = 1, rr = first[k]; i < nc; i++) {       /* the budgets beside the lines kind_rows made */
-                const struct bg_cat *c = &BG_CAT(B)[i];
-                int any = bud[i] != 0;
-                if (!c->used || c->kind != k) continue;
-                for (int m = 0; m < 12; m++) any |= v[(size_t)m * nc + i] != 0;
-                if (!any) continue;
-                if (bud[i]) amount(0, rr, 14, bud[i], st_money);
-                rr++;
+            first[k] = r;
+            list(k, 12, v, bud, none != 0);
+            for (int i = rfirst[k]; i < rlast[k]; i++, r++) {
+                const struct row *q = &rows[i];
+                row_name(r, q);
+                for (int m = 0; m < 12; m++) amount(0, r, 1 + m, row_val(q, v + (size_t)m * nc), st_money);
+                if (q->sub != 2 && q->cat && bud[q->cat]) amount(0, r, 14, bud[q->cat], st_money);
             }
+            sums[k] = r;
+            text(0, r, 0, k == BC_INCOME ? "Income" : "Expenses", st_sumname);
             r = sums[k] + 2;
         }
         text(0, r, 0, "Left of the year", st_sumname);
@@ -222,10 +251,7 @@ static int build(struct bgjob *j)
         bk_begin(K, "report");
         for (int k = 0; k < 2 && !err; k++) {
             for (int rr = first[k]; rr < sums[k]; rr++) formula(0, rr, 13, st_money, "=SUM(B%d:M%d)", rr + 1, rr + 1);
-            for (int c = 1; c <= 14; c++) {
-                if (sums[k] > first[k]) formula(0, sums[k], c, st_sum, "=SUM(%c%d:%c%d)", col(c), first[k] + 1, col(c), sums[k]);
-                else amount(0, sums[k], c, 0, st_sum);
-            }
+            for (int c = 1; c <= 14; c++) sum(sums[k], c, k, first[k]);
         }
         for (int c = 1; c <= 14; c++) formula(0, left, c, st_sum, "=%c%d-%c%d", col(c), sums[1] + 1, col(c), sums[0] + 1);
         bk_colw(K, 0, 0, 24 * 8);
@@ -248,6 +274,8 @@ static int build(struct bgjob *j)
 out:
     free(v);
     free(bud);
+    free(rows);
+    rows = 0;
     return err;
 }
 static struct bgjob *J;

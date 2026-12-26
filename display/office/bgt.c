@@ -242,7 +242,21 @@ static int find(const struct budget *b, int o, const char *name, int n)
     return first;
 }
 int bg_acct_find(const struct budget *b, const char *name, int n) { return find(b, BO_ACCT, name, n); }
-int bg_cat_find(const struct budget *b, const char *name, int n) { return find(b, BO_CAT, name, n); }
+int bg_cat_find(const struct budget *b, const char *name, int n)
+{
+    int r = find(b, BO_CAT, name, n), of, k = 0;
+    while (k < n && name[k] != '/') k++;
+    if (r || k == n || !(of = find(b, BO_CAT, name, k))) return r;
+    for (name += k + 1, n -= k + 1; n && *name == ' '; ) name++, n--;  /* CATEGORY/ITEM: among its items only */
+    while (n && name[n - 1] == ' ') n--;
+    for (int i = 1; n && i < BG_N(b, BO_CAT); i++) {
+        const struct bg_cat *c = &BG_CAT(b)[i];
+        if (!c->used || c->of != of || !same_n(c->name, name, n)) continue;
+        if (!c->name[n]) return i;
+        if (!r) r = i;
+    }
+    return r;
+}
 static int name_free(const struct budget *b, int o, const char *name, int but)
 {
     for (int i = 1; i < BG_N(b, o); i++) {
@@ -298,10 +312,47 @@ int bg_cat_set(struct budget *b, int id, const char *name, int kind, s64 budget)
     if (!name_ok(c.name, name) || (kind != BC_EXPENSE && kind != BC_INCOME) || budget < 0 || !amount_ok(budget)) return -EINVAL;
     if (!name_free(b, BO_CAT, c.name, id)) return -EEXIST;
     c.used = 1;
-    c.kind = (u8)kind;
+    c.of = BG_CAT(b)[id].of;
+    c.open = BG_CAT(b)[id].open;
+    c.kind = c.of ? BG_CAT(b)[c.of].kind : (u8)kind;    /* (an item is of its category's kind) */
     c.budget = budget;
     set(b, BO_CAT, id, &c);
+    for (int i = 1; i < BG_N(b, BO_CAT); i++) {
+        struct bg_cat k = BG_CAT(b)[i];
+        if (k.used && k.of == id && k.kind != c.kind) { k.kind = c.kind; set(b, BO_CAT, i, &k); }
+    }
     return id;
+}
+int bg_cat_items(const struct budget *b, int id)
+{
+    int n = 0;
+    for (int i = 1; id && i < BG_N(b, BO_CAT); i++) n += BG_CAT(b)[i].used && BG_CAT(b)[i].of == id;
+    return n;
+}
+int bg_cat_may(const struct budget *b, int id, int of)
+{
+    if (id && !bg_cat_ok(b, id)) return -ENOENT;
+    if (!of) return 0;
+    if (!bg_cat_ok(b, of)) return -ENOENT;
+    return of == id || BG_CAT(b)[of].of || bg_cat_items(b, id) ? -EINVAL : 0;      /* (one level: no items of an item) */
+}
+int bg_cat_put(struct budget *b, int id, int of)
+{
+    int r = id ? bg_cat_may(b, id, of) : -ENOENT;
+    if (r) return r;
+    struct bg_cat c = BG_CAT(b)[id];
+    if (c.of == of) return id;
+    c.of = (u16)of;
+    c.open = 0;
+    if (of) c.kind = BG_CAT(b)[of].kind;
+    set(b, BO_CAT, id, &c);
+    return id;
+}
+s64 bg_cat_total(const struct budget *b, const s64 *sums, int id)
+{
+    s64 v = sums[id];
+    if (id && !BG_CAT(b)[id].of) for (int i = 1; i < BG_N(b, BO_CAT); i++) if (BG_CAT(b)[i].of == id && BG_CAT(b)[i].used) v += sums[i];
+    return v;
 }
 int bg_cat_add(struct budget *b, const char *name, int kind, s64 budget)
 {
@@ -310,6 +361,7 @@ int bg_cat_add(struct budget *b, const char *name, int kind, s64 budget)
     if (!name_free(b, BO_CAT, c.name, 0)) return -EEXIST;
     c.used = 1;
     c.kind = (u8)kind;
+    c.of = c.open = 0;
     c.budget = budget;
     int id = BG_N(b, BO_CAT), r = ins(b, BO_CAT, id, &c);
     return r ? r : id;
@@ -323,8 +375,10 @@ int bg_cat_del(struct budget *b, int id)
         if (BG_REC(b)[i].cat == id) { struct bg_rec r = BG_REC(b)[i]; r.cat = 0; set(b, BO_REC, i, &r); }
     for (int i = BG_N(b, BO_RULE); i-- > 0; ) if (BG_RULE(b)[i].cat == id) del(b, BO_RULE, i);
     for (int i = BG_N(b, BO_BUD); i-- > 0; ) if (BG_BUD(b)[i].cat == id) del(b, BO_BUD, i);
+    for (int i = 1; i < BG_N(b, BO_CAT); i++) if (BG_CAT(b)[i].used && BG_CAT(b)[i].of == id) bg_cat_put(b, i, 0);      /* (its items stay, on their own) */
     struct bg_cat c = BG_CAT(b)[id];
     c.used = 0;
+    c.of = c.open = 0;
     set(b, BO_CAT, id, &c);
     return 0;
 }
@@ -342,6 +396,13 @@ static int bud_at(const struct budget *b, int cat, int ym, int *found)  /* (kept
 }
 int bg_bud_own(const struct budget *b, int cat, int ym) { int f; bud_at(b, cat, ym, &f); return f; }
 s64 bg_budget(const struct budget *b, int cat, int ym)
+{
+    s64 v = bg_bud_typed(b, cat, ym);
+    if (v || !bg_cat_ok(b, cat) || BG_CAT(b)[cat].of || bg_bud_own(b, cat, ym)) return v;
+    for (int i = 1; i < BG_N(b, BO_CAT); i++) if (BG_CAT(b)[i].of == cat && BG_CAT(b)[i].used) v += bg_bud_typed(b, i, ym);
+    return v;
+}
+s64 bg_bud_typed(const struct budget *b, int cat, int ym)
 {
     int f, i = bud_at(b, cat, ym, &f);
     return f ? BG_BUD(b)[i].amt : bg_cat_ok(b, cat) ? BG_CAT(b)[cat].budget : 0;
@@ -897,6 +958,16 @@ int bg_pack(const struct budget *b, u8 **out)
         w64(&w, c->budget);
         wstr(&w, c->name);
     }
+    int any = 0;                        /* ITEM: which category is an item of which, whose items are shown (an older Budget passes over it) */
+    for (int i = 1; i < BG_N(b, BO_CAT); i++) {
+        const struct bg_cat *c = &BG_CAT(b)[i];
+        if (!c->used || (!c->of && !c->open)) continue;
+        if (!any++) iw_chunk(&w, IFF_ID('I', 'T', 'E', 'M'));
+        iw_16(&w, (unsigned)i);
+        iw_16(&w, c->of);
+        iw_8(&w, c->open);
+        iw_8(&w, 0);
+    }
     if (BG_N(b, BO_BUD)) iw_chunk(&w, IFF_ID('B', 'U', 'D', 'G'));
     for (int i = 0; i < BG_N(b, BO_BUD); i++) { const struct bg_bud *u = &BG_BUD(b)[i]; iw_16(&w, u->cat); iw_16(&w, u->ym); w64(&w, u->amt); }
     iw_chunk(&w, IFF_ID('T', 'X', 'N', 'S'));
@@ -1002,12 +1073,20 @@ struct budget *bg_unpack(const u8 *p, unsigned n)
                 memset(&z, 0, sizeof z);
                 k.used = 1;
                 k.kind = (u8)ir_8(&c);
+                k.of = k.open = 0;
                 ir_8(&c);
                 k.budget = r64(&c);
                 if (!rstr(&c, name, BG_NAME) || c.err || !i || i >= BG_CATS || k.kind > BC_INCOME || k.budget < 0 || !amount_ok(k.budget) || !name_ok(k.name, name) ||
                     (i < BG_N(b, BO_CAT) && BG_CAT(b)[i].used)) BAD("the file is damaged (a category)");
                 while (BG_N(b, BO_CAT) <= i) if (raw_ins(b, BO_CAT, BG_N(b, BO_CAT), &z)) BAD("not enough memory");
                 BG_CAT(b)[i] = k;
+            }
+        } else if (id == IFF_ID('I', 'T', 'E', 'M')) {
+            while (more(&c)) {
+                int i = (int)ir_16(&c), of = (int)ir_16(&c), open = (int)ir_8(&c);
+                ir_8(&c);
+                if (c.err || !bg_cat_ok(b, i) || (of && bg_cat_put(b, i, of) < 0)) BAD("the file is damaged (an item)");
+                BG_CAT(b)[i].open = (u8)(open && !BG_CAT(b)[i].of);
             }
         } else if (id == IFF_ID('B', 'U', 'D', 'G')) {
             while (more(&c)) {

@@ -594,3 +594,9 @@ The partner decided that MicroKnight 7/7 (by luNix, who gave it to them to use a
 consoles and of zdesk on a chipset screen, telnet's Amiga boards included; not on a graphics card, and PC boards keep the
 PC's 8 x 8 font. The characters it lacks go in a file of our own that loads with it. The desktop has it since
 2026-12-26; the consoles are docs/d133-console-7x7.md.
+
+## 2026-12-26: items in Zenith Budget's categories (partner)
+
+"It's nice with categories, but it would be nice to add items to them also. For example subscriptions shows the monthly
+total, expanding it shows each individual subscription." Delegated to Claude: one level, an item is a category inside
+another, `i` adds one, Space shows and hides them (docs/d127-office.md 18.3b).
