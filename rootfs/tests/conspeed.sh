@@ -6,6 +6,7 @@ seq 1 600 | sed 's/$/ the quick brown fox jumps over the lazy dog 0123456789 abc
 awk '{ s = ""; for (i = 1; i <= length($0); i += 10) s = s sprintf("\033[3%dm%s", int(i / 10) % 7 + 1, substr($0, i, 10)); print s }' /tmp/long > /tmp/col
 r() { echo "cs-$1-$(sed -n 's/^real.0m//p' /tmp/t)" > /dev/ttyS0; }
 conmirror off
+screenprefs -y console font zenix-8x8         # (the default is 7 x 7: measured below)
 time seq 1 2000 2> /tmp/t; r seq-scr
 time seq 1 2000 > /dev/null 2> /tmp/t; r seq-nul
 time cat /tmp/long 2> /tmp/t; r long-scr

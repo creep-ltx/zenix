@@ -89,10 +89,12 @@ sleep 5
 shot columns
 send q
 sleep 2
-send screenprefs -y console font microknight7; clear; seq 1 2000; ls -la /bin; termtest grab /tmp/g1.zg; echo g1""ok > /dev/ttyS0; sleep 12; echo one""done\r
+send screenprefs -y console font microknight7; clear; seq 1 2000; ls -la /bin; termtest grab /tmp/g1.zg; echo g1""ok > /dev/ttyS0; read x; echo one""done\r
 wait g1ok 300
 sleep 1
 shot text
+sleep 1
+send \r
 wait onedone 60
 send sync; echo all""done\r
 wait alldone 60

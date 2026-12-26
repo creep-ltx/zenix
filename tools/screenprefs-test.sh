@@ -292,8 +292,8 @@ EOW
     ! echo "$s5" | grep -q '^colours 8' && echo "$s5" | grep -qx 'login text'
     check "... /etc/console's older colours and mode lines moved out, its login line kept" $?
     s6=$(after state-6 2)
-    echo "$s6" | grep -q 'video ntsc (ntsc shown), console hires-lace, colours 8' && echo "$s6" | grep -qx 50
-    r=$?; check "a reboot: init applies /etc/screen: NTSC, interlaced, 8 colours: 80 x 50 ($(echo "$s6" | tr '\n' '|'))" $r   # (the status first: the message's $(...) would set $?)
+    echo "$s6" | grep -q 'video ntsc (ntsc shown), console hires-lace, colours 8' && echo "$s6" | grep -qx 56
+    r=$?; check "a reboot: init applies /etc/screen: NTSC, interlaced, 8 colours: 91 x 56 ($(echo "$s6" | tr '\n' '|'))" $r   # (the status first: the message's $(...) would set $?)
     ! grep -a -q '^init: .*not understood' "$L"; check "... init understood every line" $?
     exit $((1 - pass))
 fi

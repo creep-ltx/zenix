@@ -286,8 +286,8 @@ syscall   8300      0
 # bytes, the hot loop), gfx 10,000 -> 10,500 and bss + 6 (the cell's height, the Copper's odd lines), term 16,800 ->
 # 18,000 (a console between 7 x 7 and 8 x 8, the system's font), confont 3,100 -> 3,400 (the checks of a 7 x 7 file),
 # tty + 50 (one console's SIGWINCH); kernel.bin 267,876 -> 272,284, TOTAL 272,600.
-# 2026-12-26 (a typed character drawn once with the cursor, not three times: 2,330 -> 1,060 us in 7 x 7 cells, 1,350 ->
-# 800 in 8 x 8, FS-UAE's 68020): term 18,000 -> 18,300; kernel.bin 272,284 -> 272,584, TOTAL 272,900.
+# 2026-12-26 (a typed character drawn once with the cursor, not three times: 2,330 -> 1,130 us in 7 x 7 cells, 1,350 ->
+# 800 in 8 x 8, FS-UAE's 68020): term 18,000 -> 18,300; kernel.bin 272,284 -> 272,600, TOTAL 272,900.
 vfs      12650   1600
 tty       6550    100
 gfx      10500   2460
