@@ -4,6 +4,10 @@
     mkconfont.py font OUT.zcf      the default font, zenix-8x8.zcf (ZCF1): box drawing, blocks and braille generated,
                                    CP437's other symbols from tools/font_8x8.c, the hand-drawn glyphs of
                                    tools/consolefont/symbols.glyphs, the stand-ins of tools/consolefont/standins
+    mkconfont.py font7 OUT.zcf     the 7 x 7 font, microknight7.zcf (DESIGN D133): MicroKnight's Latin-1 as luNix drew it
+                                   (display/fonts/microknight7/7), box drawing, blocks and braille generated for its
+                                   cell, the other symbols made from the 8 x 8 ones, or as drawn in
+                                   tools/consolefont/symbols7.glyphs
     mkconfont.py widths OUT.h      the kernel's width table (kernel/confont.c), from the C library's own tables
                                    (picolibc's combining.t and wide.t, libc/picolibc/newlib/libc/string)
     mkconfont.py check FILE.zcf    the kernel's checks of CON_UFONT (section 7), in Python: exit 1 and the reason
@@ -14,7 +18,9 @@ The format, ZCF1 (all big-endian): a 32-byte header (magic, header size 32, flag
 count G 3-4,096, the half-page count P 0-255, reserved 0, the total size 32 + 512 + 256 P + 8 G, 12 reserved bytes
 0), a 512-byte index (a byte per 128-code-point half-page of the BMP: 0 none, else 1 + its number; bytes 0 and 1
 0), P half-pages of 128 16-bit entries (0 no glyph, 32-255 Topaz's glyph of that byte, 256 + n glyph n), and G
-glyphs of 8 bytes (a byte a row, bit 7 the left pixel). Glyphs 0-2: the box, the wide box's left and right half."""
+glyphs of 8 bytes (a byte a row, bit 7 the left pixel). Glyphs 0-2: the box, the wide box's left and right half.
+A 7 x 7 font (D133): width and height 7; bit 0 of each row and the eighth row 0; index bytes 0 and 1 name half-pages
+with a glyph of its own for each of U+0020-007E and U+00A0-00FF, and no entry is 32-255."""
 import os
 import re
 import struct
@@ -128,6 +134,8 @@ def box_glyph(cp, cp437):
     return pic(px)
 
 
+QUADS = {0x16: "LL", 0x17: "LR", 0x18: "UL", 0x19: "UL LL LR", 0x1A: "UL LR", 0x1B: "UL UR LL",
+         0x1C: "UL UR LR", 0x1D: "UR", 0x1E: "UR LL", 0x1F: "UR LL LR"}
 SHADES = {0x2591: "2288228822882288", 0x2592: "55aa55aa55aa55aa", 0x2593: "77dd77dd77dd77dd"}
 
 
@@ -148,10 +156,8 @@ def block_glyph(cp):
         return pic(rect(0, 0, 0, 7))                            # upper eighth
     if n == 0x15:
         return pic(rect(0, 7, 7, 7))                            # right eighth
-    quads = {0x16: "LL", 0x17: "LR", 0x18: "UL", 0x19: "UL LL LR", 0x1A: "UL LR", 0x1B: "UL UR LL",
-             0x1C: "UL UR LR", 0x1D: "UR", 0x1E: "UR LL", 0x1F: "UR LL LR"}
     px = set()
-    for k in quads[n].split():
+    for k in QUADS[n].split():
         px |= q[k]
     return pic(px)
 
@@ -166,9 +172,169 @@ def braille_glyph(cp):
     return pic(px)
 
 
-def read_symbols():
+# ---- the 7 x 7 cell (DESIGN D133): lines where MicroKnight has its own (| columns 2-3, - row 3) ----
+def box7(cp):
+    code = BOX_ARMS[cp - 0x2500]
+    px = set()
+    if code[0] in "dD":
+        pat = {2: "###.##.", 3: "##.#.#.", 4: "#.#.#.#"}[int(code[1])]
+        heavy = code[2] == "h"
+        for i, c in enumerate(pat):
+            if c == "#":
+                px |= rect(2 if heavy else 3, 3, i, i) if code[0] == "d" else rect(i, i, 1 if heavy else 2, 4 if heavy else 3)
+        return pic(px)
+    if code[0] == "a":
+        px |= rect(4, 6, 2, 3) if code[1] == "D" else rect(0, 2, 2, 3)
+        px |= rect(3, 3, 3, 6) if code[2] == "R" else rect(3, 3, 0, 2)
+        return pic(px)
+    if code[0] == "x":
+        if code[1] in "/X":
+            px |= {(y, 6 - y) for y in range(7)}
+        if code[1] in "\\X":
+            px |= {(y, y) for y in range(7)}
+        return pic(px)
+    u, d, l, r = (int(c) for c in code)
+    if 3 not in (u, d, l, r):
+        vcols, hrows = {1: (2, 3), 2: (1, 4)}, {1: (3, 3), 2: (2, 3)}
+        if u:
+            px |= rect(0, 3, *vcols[u])
+        if d:
+            px |= rect(2 if d == 2 else 3, 6, *vcols[d])
+        if l:
+            px |= rect(*hrows[l], 0, 4 if l == 2 else 3)
+        if r:
+            px |= rect(*hrows[r], 1 if r == 2 else 2, 6)
+        return pic(px)
+    # double lines: rails at columns 0-1 and 4-5, at rows 2 and 4
+    if 3 in (u, d) and 3 in (l, r):             # both ways: bands, then their hollow middles
+        for a, band, mid in ((u, (0, 4, 0, 5), (0, 3, 2, 3)), (d, (2, 6, 0, 5), (3, 6, 2, 3)),
+                             (l, (2, 4, 0, 5), (3, 3, 0, 3)), (r, (2, 4, 0, 6), (3, 3, 2, 6))):
+            if a:
+                px |= rect(*band)
+        for a, mid in ((u, (0, 3, 2, 3)), (d, (3, 6, 2, 3)), (l, (3, 3, 0, 3)), (r, (3, 3, 2, 6))):
+            if a:
+                px -= rect(*mid)
+    elif 3 in (u, d):                           # a double upright, a light line
+        y0, y1, both = 0 if u else 3, 6 if d else 3, u and d
+        px |= rect(y0, y1, 0, 1) | rect(y0, y1, 4, 5)
+        if l or r:
+            px |= rect(3, 3, 0 if l or not both else 4, 6 if r else 1 if both else 5)
+    else:                                       # a double line, a light upright
+        x0, x1, both = 0 if l else 2, 6 if r else 3, l and r
+        px |= rect(2, 2, x0, x1) | rect(4, 4, x0, x1)
+        if u or d:
+            px |= rect(0 if u else 4 if both else 2, 6 if d else 2 if both else 4, 2, 3)
+    return pic(px)
+
+
+def block7(cp):
+    if cp in SHADES:
+        return bytes(b & 0xFE for b in bytes.fromhex(SHADES[cp])[:7]) + b"\0"
+    n = cp - 0x2580
+    if n == 0:
+        return pic(rect(0, 3, 0, 6))
+    if 1 <= n <= 8:                             # lower eighths in 7 rows; the lower half meets the upper one
+        return pic(rect(7 - (0, 1, 2, 2, 3, 4, 5, 6, 7)[n], 6, 0, 6))
+    if 9 <= n <= 15:                            # left 7/8 .. 1/8
+        return pic(rect(0, 6, 0, (0, 1, 2, 3, 4, 5, 5, 6)[16 - n] - 1))
+    if n == 16:
+        return pic(rect(0, 6, 4, 6))
+    if n == 0x14:
+        return pic(rect(0, 0, 0, 6))
+    if n == 0x15:
+        return pic(rect(0, 6, 6, 6))
+    q = {"UL": rect(0, 3, 0, 3), "UR": rect(0, 3, 4, 6), "LL": rect(4, 6, 0, 3), "LR": rect(4, 6, 4, 6)}
+    px = set()
+    for k in QUADS[n].split():
+        px |= q[k]
+    return pic(px)
+
+
+def braille7(cp):
+    px = set()
+    for i, (r, c) in enumerate(((0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (3, 0), (3, 1))):
+        if (cp - 0x2800) >> i & 1:
+            px |= rect(2 * r, 2 * r, 1 + 3 * c, 2 + 3 * c)
+    return pic(px)
+
+
+def squeeze(g):
+    """an 8 x 8 glyph in 7 x 7: the row and the column least missed left out (an empty one at the bottom or right first,
+    else the one most like its neighbour)"""
+    def least(rows):
+        n = [r.count("#") for r in rows]
+        for i in (7, 0):
+            if not n[i]:
+                return i
+        return min(range(1, 8), key=lambda i: (sum(a != b for a, b in zip(rows[i], rows[i - 1])), abs(i - 4)))
+    rows = picture(g).split("\n")
+    del rows[least(rows)]
+    cols = ["".join(r[x] for r in rows) for x in range(8)]
+    k = least([c + "." for c in cols])
+    return bytes(int("".join(c for x, c in enumerate(r) if x != k).replace("#", "1").replace(".", "0") + "0", 2)
+                 for r in rows) + b"\0"
+
+
+def read_microknight():
+    """{code point: glyph} of the Amiga font file (a load file with one hunk: the font's header, its bits, its table)"""
+    d = open(os.path.join(ROOT, "display", "fonts", "microknight7", "7"), "rb").read()
+    if d[:4] != b"\0\0\x03\xf3":
+        raise Bad("microknight7/7: not an Amiga font file")
+    d = d[32:]
+    h, _, _, w, _, _, _, lo, hi = struct.unpack(">HBBHHHHBB", d[78:92])
+    bits, mod, loc = struct.unpack(">IHI", d[92:102])
+    if (w, h, lo, hi) != (7, 7, 32, 255):
+        raise Bad("microknight7/7: not 7 x 7 with the characters 32-255")
+    out = {}
+    for c in list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)):
+        o, n = struct.unpack(">HH", d[loc + 4 * (c - lo):loc + 4 * (c - lo) + 4])
+        if n != 7:
+            raise Bad(f"microknight7/7: U+{c:04X} is {n} pixels wide")
+        out[c] = bytes(sum((d[bits + y * mod + (o + x >> 3)] >> (7 - (o + x & 7)) & 1) << (7 - x) for x in range(7))
+                       for y in range(7)) + b"\0"
+    return out
+
+
+def build_font7():
+    """-> (glyphs, {code point: entry}, {code point: source}): the characters of the 8 x 8 font and Latin-1"""
+    g8, e8, s8 = build_font()
+    own = read_symbols("symbols7.glyphs", 7)
+    mk = read_microknight()
+    glyphs = [own.pop("box"), own.pop("wide-left"), own.pop("wide-right")]
+    entry, src = {}, {}
+
+    def put(cp, g, where):
+        entry[cp] = 256 + len(glyphs)
+        glyphs.append(g)
+        src[cp] = where
+    for cp in sorted(mk):
+        put(cp, mk[cp], "MicroKnight")
+    for cp in sorted(e8):
+        if s8[cp] == "stand-in":
+            continue
+        if cp in own:
+            put(cp, own.pop(cp), "hand-drawn")
+        elif 0x2500 <= cp < 0x2580:
+            put(cp, box7(cp), "box drawing")
+        elif 0x2580 <= cp < 0x25A0:
+            put(cp, block7(cp), "blocks")
+        elif 0x2800 <= cp < 0x2900:
+            put(cp, braille7(cp), "braille")
+        else:
+            put(cp, squeeze(g8[e8[cp] - 256]), "from the 8 x 8 font")
+    if own:
+        raise Bad("symbols7.glyphs: not in the 8 x 8 font: " + " ".join(f"U+{c:04X}" for c in own))
+    at = {e8[cp]: cp for cp in e8 if s8[cp] != "stand-in"}
+    for cp in e8:
+        if s8[cp] == "stand-in":
+            entry[cp] = entry[e8[cp] if e8[cp] < 256 else at[e8[cp]]]
+            src[cp] = "stand-in"
+    return glyphs, entry, src
+
+
+def read_symbols(name="symbols.glyphs", size=8):
     """the hand-drawn glyphs: {"box"|"wide-left"|"wide-right"|code point: glyph}"""
-    out, path = {}, os.path.join(CFDIR, "symbols.glyphs")
+    out, path = {}, os.path.join(CFDIR, name)
     lines = [l.rstrip("\n") for l in open(path, encoding="utf-8")]
     i = 0
     while i < len(lines):
@@ -181,13 +347,13 @@ def read_symbols():
             key = int(key[2:], 16)
         elif key not in ("box", "wide-left", "wide-right"):
             raise Bad(f"{path}:{i + 1}: not a glyph's name: {l}")
-        rows = lines[i + 1:i + 9]
-        if len(rows) != 8 or any(not re.fullmatch(r"[#.]{8}", r) for r in rows):
-            raise Bad(f"{path}:{i + 1}: a glyph is eight lines of eight # or .")
+        rows = lines[i + 1:i + 1 + size]
+        if len(rows) != size or any(not re.fullmatch(r"[#.]{%d}" % size, r) for r in rows):
+            raise Bad(f"{path}:{i + 1}: a glyph is {size} lines of {size} # or .")
         if key in out:
             raise Bad(f"{path}:{i + 1}: drawn twice")
-        out[key] = bytes(int(r.replace("#", "1").replace(".", "0"), 2) for r in rows)
-        i += 9
+        out[key] = bytes(int(r.replace("#", "1").replace(".", "0"), 2) << (8 - size) for r in rows) + bytes(8 - size)
+        i += 1 + size
     return out
 
 
@@ -337,7 +503,7 @@ def build_font():
     return glyphs, entry, src
 
 
-def encode(glyphs, entry):
+def encode(glyphs, entry, size=8):
     hps = sorted({cp >> 7 for cp in entry})
     if len(hps) > MAXP:
         raise Bad(f"{len(hps)} half-pages, more than {MAXP}")
@@ -349,7 +515,7 @@ def encode(glyphs, entry):
         n = index[cp >> 7] - 1
         struct.pack_into(">H", pages, 256 * n + 2 * (cp & 127), e)
     total = HDR + INDEX + len(pages) + 8 * len(glyphs)
-    hdr = b"ZCF1" + struct.pack(">HHBBHHHI", HDR, 0, 8, 8, len(glyphs), len(hps), 0, total) + bytes(12)
+    hdr = b"ZCF1" + struct.pack(">HHBBHHHI", HDR, 0, size, size, len(glyphs), len(hps), 0, total) + bytes(12)
     data = hdr + bytes(index) + bytes(pages) + b"".join(glyphs)
     assert len(data) == total
     return data
@@ -366,14 +532,14 @@ def check(data):
     hsz, flags, w, h, g, p, res, total = struct.unpack(">HHBBHHHI", data[4:20])
     if magic != b"ZCF1":
         raise Bad("not ZCF1")
-    if hsz != HDR or flags != 0 or w != 8 or h != 8 or res != 0 or any(data[20:32]):
+    if hsz != HDR or flags != 0 or (w, h) not in ((8, 8), (7, 7)) or res != 0 or any(data[20:32]):
         raise Bad("header: size, flags, width, height or reserved")
     if not 3 <= g <= MAXG or p > MAXP:
         raise Bad("glyph or half-page count")
     if total != n or total != HDR + INDEX + 256 * p + 8 * g:
         raise Bad("total size")
     index = data[HDR:HDR + INDEX]
-    if index[0] or index[1]:
+    if w == 8 and (index[0] or index[1]):
         raise Bad("index bytes 0-1 (Latin-1 is Topaz's)")
     if any(b > p for b in index):
         raise Bad("an index byte above the half-page count")
@@ -384,6 +550,15 @@ def check(data):
         e = struct.unpack_from(">H", data, HDR + INDEX + 2 * i)[0]
         if not (e == 0 or 32 <= e <= 126 or 160 <= e <= 255 or 256 <= e < 256 + g):
             raise Bad(f"half-page entry {i}: {e}")
+        if w == 7 and 0 < e < 256:
+            raise Bad(f"half-page entry {i}: {e}, Topaz's glyph in a 7 x 7 font")
+    if w == 7:
+        if any(data[at + y] & (255 if y == 7 else 1) for at in range(n - 8 * g, n, 8) for y in range(8)):
+            raise Bad("a glyph's pixels outside 7 x 7")
+        for c in list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)):
+            b = index[c >> 7]
+            if not b or not struct.unpack_from(">H", data, HDR + INDEX + 256 * (b - 1) + 2 * (c & 127))[0]:
+                raise Bad(f"U+{c:04X} has no glyph")
 
 
 # ---- tests ----
@@ -467,17 +642,56 @@ def selftest():
     ok(refused(d), "check refuses an entry 0x7F-0x9F (those bytes are the box)")
     struct.pack_into(">H", d, HDR + INDEX, 256 + len(glyphs))
     ok(refused(d), "check refuses an entry past the glyphs")
+    # the 7 x 7 font (D133): the lines meet at the cell's edges and MicroKnight's own; every 8 x 8 character is there
+    g7, e7, s7 = build_font7()
+    d7 = encode(g7, e7, 7)
+    try:
+        check(d7)
+        ok(True, f"the 7 x 7 font passes the checks ({len(g7)} glyphs, {d7[13]} half-pages, {len(d7)} bytes)")
+    except Bad as e:
+        ok(False, f"the 7 x 7 font passes the checks: {e}")
+    ok(set(entry) <= set(e7) and len(e7) == len(entry) + 191, "it has every character of the 8 x 8 font, and Latin-1")
+    edges, open7 = {}, []
+    for i, code in enumerate(BOX_ARMS):         # an arm's pixels on its edge: the same for every glyph with that arm
+        if not code.isdigit():
+            continue
+        g = box7(0x2500 + i)
+        for arm, k, at in (("v", code[0], g[0]), ("v", code[1], g[6]),
+                           ("h", code[2], sum((g[y] >> 7) << y for y in range(7))),
+                           ("h", code[3], sum((g[y] >> 1 & 1) << y for y in range(7)))):
+            if arm == "h" and "3" in code[:2]:  # (a double upright's own rail stands in the left column)
+                at &= {"0": 0, "1": 8, "2": 12, "3": 20}[k]
+            if edges.setdefault((arm, k), at) != at and not (k == "0" and "3" in code):
+                open7.append(chr(0x2500 + i))
+    ok(not open7, "every box line meets its neighbour's at the cell's edges, light, heavy and double" +
+       ("" if not open7 else ": not " + " ".join(open7)))
+    ok(g7[e7[ord("|")] - 256][0] == edges["v", "1"] and g7[e7[ord("-")] - 256][3] and edges["h", "1"] == 8,
+       "... and stand where MicroKnight has | and -")
+    ok(all(bytes(x | y for x, y in zip(block7(a), block7(b))) == block7(0x2588) and
+           not any(x & y for x, y in zip(block7(a), block7(b))) for a, b in ((0x2580, 0x2584), (0x258C, 0x2590), (0x259A, 0x259E))),
+       "the half blocks fill the cell in pairs")
+    spin = [g7[e7[ord(c)] - 256] for c in "·✢✳✶✻✽"]
+    ok(len(set(spin)) == 6, "the spinner's six characters differ in 7 x 7 too")
+    for off, val, what in ((8, 8, "width beside height 7"), (HDR, 0, "index byte 0"), (HDR + 1, 0, "index byte 1"),
+                           (len(d7) - 1, 1, "eighth row"), (len(d7) - 8, 1, "eighth column")):
+        d = bytearray(d7)
+        d[off] = val
+        ok(refused(d), f"check refuses a bad {what} (7 x 7)")
+    d = bytearray(d7)
+    struct.pack_into(">H", d, HDR + INDEX + 2 * 65, 65)
+    ok(refused(d), "check refuses Topaz's glyph for a letter (7 x 7)")
     print("mkconfont test: " + ("all passed" if not bad else f"{bad} FAILED"))
     return 1 if bad else 0
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == "font":
-        glyphs, entry, _ = build_font()
+    if len(argv) == 3 and argv[1] in ("font", "font7"):
+        size = 7 if argv[1] == "font7" else 8
+        glyphs, entry, _ = build_font7() if size == 7 else build_font()
         missing = [cp for cp, _ in read_cplist("wanted") if cp not in entry and not (0x20 <= cp <= 0x7E or 0xA0 <= cp <= 0xFF)]
         if missing:
             raise Bad("wanted but neither a glyph nor a stand-in: " + " ".join(f"U+{c:04X}" for c in missing))
-        data = encode(glyphs, entry)
+        data = encode(glyphs, entry, size)
         check(data)
         with open(argv[2], "wb") as f:
             f.write(data)

@@ -303,6 +303,7 @@ FAMILIES = [
 BASE_SBIN = ["zfsd", "netd", "nfscd", "gfxcard"]              # not in UAPPS (not commands): build/NAME.zx, installed as /sbin/NAME
 # the licence notices of the code from other projects (owner decision, DESIGN D19 2026-10-27), as tools/mkroot.sh
 LICENSES = [("net/lwip/COPYING", "lwIP"), ("user/miniz/LICENSE", "miniz"), ("tools/font_8x8.COPYING", "font_8x8"),
+            ("display/fonts/microknight7.COPYING", "microknight7"),
             ("user/xfer/LICENSE", "zmodem"), ("crypto/bearssl/LICENSE", "BearSSL"), ("crypto/monocypher/LICENCE", "Monocypher"),
             ("tools/certdata.COPYING", "certdata"), ("crypto/openssh/LICENCE", "OpenSSH-bcrypt"),
             ("libc/picolibc/COPYING.picolibc", "picolibc")]
@@ -560,6 +561,7 @@ def stage_extra(fam, stage, build):
 ANCHORS = "anchors"                       # DESIGN D21 8.1: build/anchors (tools/mkanchors.py) as /etc/ssl/anchors
 FONT = "cp437-8x8.psf"                    # DESIGN D20 4.2: build/cp437-8x8.psf as /usr/share/consolefonts/cp437-8x8.psf
 UFONT = "zenix-8x8.zcf"                   # DESIGN D28 6: the Unicode font init loads at boot (/etc/console's font line)
+UFONT7 = "microknight7.zcf"               # DESIGN D133: MicroKnight 7 x 7 for the consoles on a chipset screen
 
 
 def binname(p):
@@ -615,7 +617,8 @@ def std_packages(build, uapps):
     base += [("f", 0o644, 0, 0, notice if n == "picolibc" else os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
     base += [("d", 0o755, 0, 0, None, "/usr/share/consolefonts"),
              ("f", 0o644, 0, 0, os.path.join(build, FONT), "/usr/share/consolefonts/" + FONT),
-             ("f", 0o644, 0, 0, os.path.join(build, UFONT), "/usr/share/consolefonts/" + UFONT)]
+             ("f", 0o644, 0, 0, os.path.join(build, UFONT), "/usr/share/consolefonts/" + UFONT),
+             ("f", 0o644, 0, 0, os.path.join(build, UFONT7), "/usr/share/consolefonts/" + UFONT7)]
     base += [("d", 0o755, 0, 0, None, "/etc/ssl"), ("d", 0o755, 0, 0, None, "/etc/ssl/local"),
              ("f", 0o644, 0, 0, os.path.join(build, ANCHORS), "/etc/ssl/" + ANCHORS)]
     base += [("c", 0o644, 0, 0, os.path.join(ROOT, "rootfs", "etc", c), "/etc/" + c) for c in BASE_CONFIG]

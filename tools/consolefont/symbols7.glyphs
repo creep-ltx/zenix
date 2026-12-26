@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# The 7 x 7 console font's hand-drawn glyphs (DESIGN D133), Zenix's own: the three boxes, and the symbols that do not
+# come out well when tools/mkconfont.py makes them from the 8 x 8 ones. The format is symbols.glyphs', seven lines of
+# seven pixels. MicroKnight's lines are at columns 2-3 and row 3.
+
+box
+.####..
+#....#.
+#....#.
+#....#.
+#....#.
+.####..
+.......
+
+wide-left
+.######
+.#.....
+.#.....
+.#.....
+.#.....
+.######
+.......
+
+wide-right
+#####..
+....#..
+....#..
+....#..
+....#..
+#####..
+.......
+
+U+263A WHITE SMILING FACE
+.#####.
+#.....#
+#.#.#.#
+#.....#
+#.###.#
+#.....#
+.#####.
+
+U+263B BLACK SMILING FACE
+.#####.
+#######
+##.#.##
+#######
+##...##
+#######
+.#####.

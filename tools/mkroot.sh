@@ -173,10 +173,13 @@ if [ -z "$NOMAN" ] && [ -f "$B/cp437-8x8.psf" ]; then
     cp "$B/cp437-8x8.psf" "$T/usr/share/consolefonts/"
     lic tools/font_8x8.COPYING font_8x8
 fi
-if [ -z "$NOMAN" ] && [ -f "$B/zenix-8x8.zcf" ]; then
-    mkdir -p "$T/usr/share/consolefonts"
-    cp "$B/zenix-8x8.zcf" "$T/usr/share/consolefonts/"
-fi
+for f in zenix-8x8 microknight7; do
+    if [ -z "$NOMAN" ] && [ -f "$B/$f.zcf" ]; then
+        mkdir -p "$T/usr/share/consolefonts"
+        cp "$B/$f.zcf" "$T/usr/share/consolefonts/"
+        [ $f = zenix-8x8 ] || lic display/fonts/$f.COPYING $f
+    fi
+done
 # the root certificates (DESIGN D21 8.1) and the owner's own folder for more, on the full images, as the base package
 if [ -z "$NOMAN" ] && [ -f "$B/anchors" ]; then
     mkdir -p "$T/etc/ssl/local"

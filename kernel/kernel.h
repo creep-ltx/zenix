@@ -302,6 +302,15 @@ int gfx_jump(int k);                    /* D28 21: the screen up k rows -> the r
 void gfx_done(void);                    /* D28 21: what was drawn since gfx_jump is shown from the next vertical blank */
 void gfx_cells(int row, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co);  /* cells x0..x1-1 of a row (no A_HI) */
 void gfx_clear_text(u8 colour);
+/* DESIGN D133: a row of a console's cells for the 7 x 7 drawing (row7.c): the whole row's bytes, not a run's */
+struct row7 {
+    const u8 *ch, *at, *co, *hi;        /* hi 0: no cell above 0xFF */
+    const u8 (*font)[8];                /* the shown font's glyphs of the bytes */
+    int n;                              /* the row's cells: 91 */
+    u8 back;                            /* a scrollback line: a cell is above 0xFF where hi is not 0 */
+    u8 eight;                           /* 8-bit mode */
+};
+void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur);
 void gfx_fill_rows(int row, int n, u8 colour);  /* n rows take colour's background (the blitter) */
 void gfx_move_rows(int dst, int src, int n);    /* n rows from src to dst, overlapping or not (the blitter) */
 void gfx_vblank(void);

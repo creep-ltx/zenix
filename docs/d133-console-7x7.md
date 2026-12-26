@@ -1,6 +1,6 @@
 # D133: MicroKnight in the text consoles (design note, revision 1, 2026-12-26)
 
-Status: step 1 of section 10 built 2026-12-26 (branch console7), the rest designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
+Status: steps 1 and 2 of section 10 built 2026-12-26 (branch console7), the rest designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
 arithmetic; nothing here is measured yet.
 
 ## 1. What it is for, in plain words
@@ -93,9 +93,11 @@ own; not before.
 - An older kernel answers -EINVAL for it. init then loads `zenix-8x8`, so an update may come in either order.
 - **The file** `/usr/share/consolefonts/microknight7.zcf` is built by `tools/mkconfont.py` from the font as luNix made
   it (`display/fonts/microknight7/7`, unchanged) and our own extras: box drawing, blocks and braille generated for a
-  7 x 7 cell, CP437's other symbols and those of `tools/consolefont/wanted` drawn by hand in
-  `tools/consolefont/symbols7.glyphs`. MicroKnight itself has all of Latin-1 (*read*: 224 glyphs, all 7 wide).
-- **Memory** (*counted*): 1.5 KB for the Latin-1 glyphs and 0.5 KB for two half-pages more than `zenix-8x8`. A
+  7 x 7 cell, CP437's other symbols and those of `tools/consolefont/wanted` as far as needed drawn by hand in
+  `tools/consolefont/symbols7.glyphs`. (Built: 112 symbols are made from the 8 x 8 ones by leaving out the row and the
+  column least missed, looked at one by one; only the smileys and the three boxes are drawn by hand. 722 glyphs, 24
+  half-pages, 12,464 bytes.) MicroKnight itself has all of Latin-1 (*read*: 224 glyphs, all 7 wide).
+- **Memory** (*built*): 12,464 bytes, 2,040 more than `zenix-8x8`: the Latin-1 glyphs and two half-pages. A
   console's grids go from 7.7 KB to 9.9 KB, its scrollback from 32 KB to 36.8 KB, on its first use as before.
 - **Lazy loading (OS-5)**, where a machine with chip RAM only loads the font at the first character that needs it: the
   7 x 7 font is the look of every character, so it is loaded at boot there too. The section 8 measurement on that
@@ -137,7 +139,7 @@ the default. The real 68020 and 68060 are measured when the A1200 is free.
 
 1. `term.c`: the size of each console, still 80 columns everywhere. No visible change. (Built: 768 bytes of `term.o`,
    kernel.bin 267,176 -> 267,876; `term-test` also at 91 x 36.)
-2. The font tool and the file, with a picture of every glyph to look at.
+2. The font tool and the file, with a picture of every glyph to look at. (Built.)
 3. `gfx.c`: the cell height, `gfx_row7`, the host model. Reached only with a 7 x 7 font loaded.
 4. `confont.c`, `CON_FONT`'s size change, the card. `console-font microknight7` works, the default stays.
 5. The measurements, then the default.
