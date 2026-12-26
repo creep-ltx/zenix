@@ -808,7 +808,8 @@ form controls' text looks small at 1.5x was the text size: every text was drawn 
 - **Nesting** (desktop2-02, -03, -11, -15, patches 0047 and 0051). The stack is 128 KB. Boxes: 120 inside each other,
   deeper contents left out; drawn, a box is 744 bytes (`html_redraw_box` 584, `html_redraw_box_children` 88, their
   arguments), laid out at most 560 (a grid in a grid; 900 before 0051 split `layout_flex`), both from gcc's
-  `-fstack-usage` and the code: 89 KB at the limit. The document's own tree has no such limit when a script makes it,
+  `-fstack-usage` and the code: 89 KB at the limit. *Verified* in FS-UAE (68020): the deep test page with grids and flex
+  boxes nested past the limit takes 82,552 of the 130,172 bytes at the deepest. The document's own tree has no such limit when a script makes it,
   so nothing calls itself once a level of it: libdom lets a subtree go, clones it and collects its text by loops,
   and so does the back end's `getElementsByTagName`. The HTML parser makes the 513th open element its neighbour's
   sibling, as Firefox and Chrome do. A script that reads a box's place has the page laid out on the script's stack:
