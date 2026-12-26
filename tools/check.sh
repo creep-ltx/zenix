@@ -186,6 +186,7 @@ SPLIT[bbs-test]="e s|b|b16|z"                       # the Unix mode and SLIP; th
 SPLIT[crypto68k-test]="fsuae/a1200-020.fs-uae|fsuae/matrix/a1200-030.fs-uae fsuae/matrix/a1200-040.fs-uae fsuae/matrix/a1200-060.fs-uae"   # the 020 with the times
 SPLIT[slip-test]="s|m|n|r"                          # 2 MB and 1 MB of chip RAM; noise and a flood; the rate
 SPLIT[ztools-test]="daylight|heritage|undercity|small"   # each theme's run and the 640 x 256 run: a boot each
+SPLIT[write-test]="rtg|files|spell|small|chip"
 SPLIT[base-test]="rtg|big|small|chip"     # a boot each
 SPLIT[ctop-test]="c|n"                              # the boxes and keys; the net box with traffic (the A2065)
 SPLIT[dpyspeed-test]="32|16|card|planar"                # the pixel paths timed: each a boot of its own

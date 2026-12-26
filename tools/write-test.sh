@@ -12,14 +12,14 @@
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: a document opened, typed in (photographs of the screen)
 # ztgallery -s drives the card's parts by keys and clicks; zenith-write's -v lines and the pictures are checked by
 # tools/write-check.py. The documents are made on the PC by tools/write-host-test.c's program.
-# usage: tools/write-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WR_PART="rtg small chip" only those;
+# usage: tools/write-test.sh [PART]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WR_PART="rtg small chip" only those;
 #        ZT_SHOTS=DIR keeps the pictures as write-*.png; WR_CONF another fsuae/ config, WR_THEME another theme)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-wr-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-write.XXXXXX")}; mkdir -p "$OUT"
 B=${WR_BUILD:-$OUT/build}           # (WR_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$WR_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${WR_PART:-rtg files spell small chip}
+PARTS=${1:-${WR_PART:-rtg files spell small chip}}
 [ -n "$WR_BUILD" ] && rm -f "$B/zenix.hdf"
 PARTFILES="zenith-office-wpdf zenith-office-wfiles zenith-office-spell spell-sv_SE.zsd spell-en_US.zsd"
 # shellcheck disable=SC2086
