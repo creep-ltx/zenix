@@ -8,7 +8,7 @@
                                         be the same pixels
   colour-test.py palette SHOT GEOM DEPTH  `termtest colours`: the 16 blocks of rows 3-4 against kernel/gfx.c's
                                         palette as DEPTH planes show it (4: all 16; 3: colour & 7; 2: the four
-                                        colours by gfx.c's map2; 1: none, black)
+                                        colours by gfxpen.h's map2; 1: none, black)
   colour-test.py same A B               the two screenshots are identical (an incremental screen = a redraw)
   colour-test.py rows SHOT GEOM DEPTH   `termtest scroll` scrolled back a page: the first 31 rows hold "line N" in
                                         colour (N % 7) + 1 with N counting up (the scrollback keeps the colours)
@@ -54,7 +54,7 @@ def palette():
 
 def shown(depth):
     """the colour each of the 16 indices shows as at DEPTH planes (as a background; 1 plane: black)"""
-    text = open(os.path.join(ROOT, "kernel", "gfx.c")).read()
+    text = "".join(open(os.path.join(ROOT, "kernel", f)).read() for f in ("gfx.c", "gfxpen.h"))
     pal = palette()
     if depth == 4:
         return pal

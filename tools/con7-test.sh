@@ -82,6 +82,8 @@ case " $RUNS " in *' shot '*)
         { echo "FAIL the build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
     cat > "$OUT/shot.txt" <<'EOF'
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send termtest columns\r
 sleep 5
 shot columns
