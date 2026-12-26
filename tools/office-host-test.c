@@ -27,6 +27,7 @@ int zt_textw(int font, const char *s, int n) { int w = 0; for (int i = 0; i < n;
 int chart_ask(struct chartjob *j) { (void)j; return 0; }
 int zt_sheet_page(const struct zt_w *w, int *cols) { (void)w; (void)cols; return 20; }
 int zt_sheet_row(const struct zt_w *w, int r, int n) { (void)w; return r + n; }
+int zt_sheet_down(const struct zt_w *w, int r, int px) { (void)w; return r + (px + (px < 0 ? -10 : 10)) / 20; }
 void zt_sheet_scroll(struct zt_w *w, int top, int left) { (void)w; (void)top; (void)left; }
 void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y) { (void)w; (void)pane; *x = 80 * c; *y = 20 * r; }
 void dpy_clip(int win, int x, int y, int w, int h) { (void)win; (void)x; (void)y; (void)w; (void)h; }
@@ -152,6 +153,55 @@ static int other(const char *f, int write)      /* a file of another program rea
     job.b = write ? B : 0;
     return office_files_start()(&job);
 }
+static int six(void *ctx, int fl, const char *s, int n) { (void)ctx; (void)fl; int w = 0; for (int i = 0; i < n; i++) w += ((u8)s[i] & 0xC0) != 0x80; return w; }
+static unsigned rs = 1;
+static unsigned rn(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
+/* cells made one and taken apart, copied, moved, lines put in and out, undone and done again, at random: never one over another,
+ * and all of it undone is the document it was */
+static int one_each(const struct book *b)
+{
+    for (int s = 0; s < b->nsh; s++)
+        for (int i = 0; i < b->sh[s]->nmg; i++) {
+            const int *m = b->sh[s]->mg[i];
+            struct area a = { s, m[0], m[1], m[2], m[3] };
+            if (m[0] < 0 || m[1] < 0 || m[2] < m[0] || m[3] < m[1] || m[2] >= FX_ROWS || m[3] >= FX_COLS || (m[0] == m[2] && m[1] == m[3]) || bk_merges(b->sh[s], &a) != 1) return 0;
+        }
+    return 1;
+}
+static void storm(int rounds, int seed)
+{
+    u8 *p, *q;
+    int n = bk_pack(B, &p), m, bad = 0, most = 0, steps = 0;
+    rs = (unsigned)seed * 2654435761u + 1;
+    bk_forget(B);
+#define SOME(a) (a).sh = (int)(rn() % (unsigned)B->nsh), (a).r0 = (int)(rn() % 20), (a).c0 = (int)(rn() % 8), (a).r1 = (a).r0 + (int)(rn() % 5), (a).c1 = (a).c0 + (int)(rn() % 4)
+    for (int i = 0; i < rounds && !bad; i++) {
+        struct area a, d;
+        SOME(a);
+        SOME(d);
+        unsigned k = rn() % 10;
+        if (k == 8) { bk_undo(B); }
+        else if (k == 9) { bk_redo(B); }
+        else {
+            bk_begin(B, "storm");
+            if (k < 3) bk_merge(B, &a, 1);
+            else if (k == 3) bk_merge(B, &a, 0);
+            else if (k == 4) bk_copy(B, B, &a, d.sh, d.r0, d.c0, (int)(1 + rn() % 3) * (a.r1 - a.r0 + 1), (int)(1 + rn() % 2) * (a.c1 - a.c0 + 1));
+            else if (k == 5) bk_move(B, &a, d.sh, d.r0, d.c0);
+            else if (k == 6) bk_lines(B, a.sh, (int)(rn() & 1), a.r0, (int)(rn() % 7) - 3);
+            else { char t[8]; snprintf(t, sizeof t, "%u", rn() % 99); bk_input(B, d.sh, d.r0, d.c0, t); }
+            B->err = 0;
+            bk_end(B);
+        }
+        if (!one_each(B)) bad = i + 1;
+        for (int s = 0; s < B->nsh; s++) if (B->sh[s]->nmg > most) most = B->sh[s]->nmg;
+    }
+    while (bk_undo(B)) steps++;
+    m = bk_pack(B, &q);
+    printf("storm %s, %s, %s\n", bad ? "one over another" : "ok", m == n && !memcmp(p, q, (size_t)n) ? "undone whole" : "not undone", most > 3 && steps > 99 ? "enough of them" : "too few");
+    free(p);
+    free(q);
+}
 static int run_sheet(void)              /* commands, one a line: a small Sheet without a window */
 {
     static char line[70000], t[BK_EDITMAX];
@@ -165,7 +215,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule", "high", "merge", "apart" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -236,6 +286,28 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_begin(B, op);
             for (int c = a.c0; c <= a.c1; c++) for (int q = a.r0; q <= a.r1; q++) bk_style(B, a.sh, q, c, n);
             bk_end(B);
+        } else if (!strcmp(op, "high")) { bk_begin(B, name); bk_rowh(B, 0, atoi(a1) - 1, atoi(a2)); bk_end(B); }     /* high ROW LINES */
+        else if (!strcmp(op, "merge") || !strcmp(op, "apart")) { area(a1, &a); bk_begin(B, name); r = bk_merge(B, &a, op[0] == 'm'); if (r) { B->err = 0; printf("error %d\n", r); } bk_end(B); }
+        else if (!strcmp(op, "merged")) {       /* merged SHEET: the cells that are one */
+            const struct sheet *h = B->sh[atoi(a1)];
+            for (int i = 0; i < h->nmg; i++) { char u[16], v[16]; fx_refname(h->mg[i][0], h->mg[i][1], u); fx_refname(h->mg[i][2], h->mg[i][3], v); printf("%s%s:%s", i ? " " : "", u, v); }
+            puts(h->nmg ? "" : "none");
+        } else if (!strcmp(op, "storm")) storm(atoi(a1), atoi(a2));
+        else if (!strcmp(op, "heights")) {      /* heights SHEET: the ones set by hand */
+            const struct sheet *h = B->sh[atoi(a1)];
+            int any = 0;
+            for (int i = 0; i < h->nrowh; i++) if (bk_hand(h, i)) printf("%s%d:%d", any++ ? " " : "", i + 1, bk_hand(h, i));
+            puts(any ? "" : "none");
+        } else if (!strcmp(op, "wrap")) {       /* wrap A1 LETTERS: the cell's lines, between bars */
+            int show, n;
+            area(a1, &a);
+            const struct cell *k = bk_cell(B, a.sh, a.r0, a.c0);
+            for (int i = 0; i < k->v.len; i += n) { n = bk_wrap(six, 0, 0, k->v.s + i, k->v.len - i, atoi(a2), &show); printf("%.*s|", show, k->v.s + i); if (n < 1) break; }
+            puts("");
+        } else if (!strcmp(op, "breaks")) {     /* breaks A1: a ~ in its text is a new line */
+            area(a1, &a);
+            struct cell *k = bk_cell(B, a.sh, a.r0, a.c0);
+            for (char *p = (char *)k->v.s; *p; p++) if (*p == '~') *p = '\n';
         } else if (!strcmp(op, "width")) { bk_begin(B, op); bk_colw(B, 0, atoi(a1), atoi(a2)); bk_end(B); }
         else if (!strcmp(op, "all")) all();
         else if (!strcmp(op, "wksteps")) { printf("%u\n", wk_steps); wk_steps = 0; }
@@ -448,8 +520,6 @@ static int run_print(const char *in, const char *out, int land)
     bk_free(B);
     return 0;
 }
-static unsigned rs = 1;
-static unsigned rn(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static int run_fuzz(const char *f, int rounds, int seed)        /* mutated copies of a document, in one process */
 {
     unsigned n;

@@ -259,7 +259,7 @@ static int style_open(struct xml *x, const char *el)
         line(xa(x, "fo:border-left"), ST_LINE_L);
         line(xa(x, "fo:border-right"), ST_LINE_R);
         if (xa(x, "style:diagonal-bl-tr") && !is(xa(x, "style:diagonal-bl-tr"), "none")) X->cur.lose |= 1u << L_LINES;
-        if (is(xa(x, "fo:wrap-option"), "wrap")) X->cur.lose |= 1u << L_WRAP;
+        if ((v = xa(x, "fo:wrap-option"))) s->flags = (u8)((s->flags & ~ST_WRAP) | (is(v, "wrap") ? ST_WRAP : 0));
         v = xa(x, "style:vertical-align");
         if (is(v, "top") || is(v, "middle") || xa_int(x, "style:rotation-angle", 0)) X->cur.lose |= 1u << L_ALIGN;
     } else if (el_is("style:text-properties")) {
@@ -277,7 +277,10 @@ static int style_open(struct xml *x, const char *el)
         if ((v = xa(x, "fo:text-align"))) s->align = (u8)(is(v, "end") || is(v, "right") ? 3 : is(v, "center") ? 2 : 1);
         if ((v = xa(x, "fo:margin-left")) && zd_milli(v, 0)) X->cur.lose |= 1u << L_ALIGN;
     } else if (el_is("style:table-column-properties")) { if ((v = xa(x, "style:column-width"))) X->cur.width = (u16)zd_width_u(inch(v)); }
-    else if (el_is("style:table-row-properties")) { if (is(xa(x, "style:use-optimal-row-height"), "false")) X->cur.lose |= 1u << L_HEIGHT; }
+    else if (el_is("style:table-row-properties")) {      /* (in whole lines of 13 points) */
+        if ((v = xa(x, "style:use-optimal-row-height"))) X->cur.width = 0;
+        if (is(v, "false") && (v = xa(x, "style:row-height"))) { int n = (inch(v) + 90) / 180; X->cur.width = (u16)(n < 1 ? 1 : n > RH_MAX ? RH_MAX : n); }
+    }
     else if (el_is("style:table-properties")) { if (is(xa(x, "table:display"), "false")) X->cur.lose |= 1u << L_HIDDEN; }
     else if (el_is("style:map")) X->cur.lose |= 1u << L_COND;
     else return 0;
@@ -558,7 +561,13 @@ static void ct_open(struct xml *x, const char *el)
         w = X->type == 'f' ? xa(x, "office:value") : X->type == 'd' ? xa(x, "office:date-value") : X->type == 't' ? xa(x, "office:time-value") :
             X->type == 'b' ? xa(x, "office:boolean-value") : X->type == 's' ? xa(x, "office:string-value") : 0;
         if (w) { X->has_v = 1; sb_puts(&X->V, w); }
-        if (xa_int(x, "table:number-columns-spanned", 1) > 1 || xa_int(x, "table:number-rows-spanned", 1) > 1) left(L_MERGE);
+        int cs = xa_int(x, "table:number-columns-spanned", 1), rs = xa_int(x, "table:number-rows-spanned", 1);
+        if ((cs > 1 || rs > 1) && X->tab && X->sh >= 0) {
+            const int m[4] = { X->r, X->c, rs > FX_ROWS ? FX_ROWS : X->r + rs - 1, cs > FX_COLS ? FX_COLS : X->c + cs - 1 };
+            int e = X->rr > 1 || X->cr > 1 ? -EINVAL : bk_rawmerge(X->b->sh[X->sh], m);
+            if (e == -ENOMEM) { x->err = e; return; }
+            if (e) left(L_MERGE);
+        }
         if (xa(x, "table:content-validation-name")) left(L_VALID);
     } else if (el_is("text:p")) { if (X->npar++) sb_c(&X->T, 3); x->to = &X->T; }
     else if (el_is("text:s")) { for (int n = xa_int(x, "text:c", 1); n > 0 && X->T.n < 2 * FX_STR; n--) sb_c(&X->T, 1); }
@@ -569,9 +578,12 @@ static void ct_open(struct xml *x, const char *el)
     else if (el_is("table:table-row")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 'r');
         if (l) X->j->left |= l->lose;
+        int high = l ? l->width : 0;
         l = look_of(xa(x, "table:default-cell-style-name"), 'c');
         X->rowst = l ? l->st : 0;
         X->rr = rep(x, "table:number-rows-repeated");
+        for (int i = 0; high && X->tab && X->rr < 5000 && i < X->rr && X->r + i < FX_ROWS; i++)         /* (more: the empty rest) */
+            if (bk_rawrowh(X->b->sh[X->sh], X->r + i, high | RH_HAND)) { x->err = -ENOMEM; return; }
         X->c = X->nat = 0;
         if ((v = xa(x, "table:visibility")) && !is(v, "visible") && X->tab && X->r < FX_ROWS && bk_rawhide(X->b->sh[X->sh], X->r, X->rr > FX_ROWS - X->r ? FX_ROWS - 1 : X->r + X->rr - 1))
             x->err = -ENOMEM;
@@ -1079,14 +1091,19 @@ static void looks_out(struct zout *o, const struct book *b)
                            w, zd_u_width(w) / 1000, zd_u_width(w) % 1000);
         }
     }
+    unsigned high = 0;                  /* the heights set by hand, each once */
+    for (int s = 0; s < b->nsh; s++) for (int r = 0; r < b->sh[s]->nrowh; r++) high |= 1u << bk_hand(b->sh[s], r);
+    for (int n = 1; n <= RH_MAX; n++)
+        if (high >> n & 1) zo_f(o, "<style:style style:name=\"ro%d\" style:family=\"table-row\"><style:table-row-properties style:row-height=\"%dpt\" style:use-optimal-row-height=\"false\"/></style:style>", n, n * 13);
     for (int i = 1; i < b->nstyle; i++) {
         static const struct { const char *n; u8 f; } side[4] = { { "left", ST_LINE_L }, { "right", ST_LINE_R }, { "top", ST_LINE_T }, { "bottom", ST_LINE_B } };
         const struct style *s = &b->style[i];
         zo_f(o, "<style:style style:name=\"ce%d\" style:family=\"table-cell\" style:parent-style-name=\"Default\"", i);
         if (s->fmt) zo_f(o, " style:data-style-name=\"N%d\"", s->fmt);
         zo_s(o, ">");
-        if (s->bg || s->flags & 0xF0 || s->align) {
+        if (s->bg || s->flags & (0xF0 | ST_WRAP) || s->align) {
             zo_f(o, "<style:table-cell-properties%s", s->align ? " style:text-align-source=\"fix\" style:repeat-content=\"false\"" : "");
+            if (s->flags & ST_WRAP) zo_s(o, " fo:wrap-option=\"wrap\"");
             if (s->bg) zo_f(o, " fo:background-color=\"#%06x\"", s->bg & 0xFFFFFF);
             for (int k = 0; k < 4; k++) if (s->flags & side[k].f) zo_f(o, " fo:border-%s=\"0.75pt solid #000000\"", side[k].n);
             zo_s(o, "/>");
@@ -1146,9 +1163,10 @@ static int when(const struct cell *k, char *t, int cap, int *time)
     if (!(day ? date(t, &v) : span(t, &v))) return 0;
     return !dec_cmp(&v.d, &k->v.d);
 }
-static void cell_out(struct zout *o, struct book *b, const struct cell *k, struct sb *f, char *t)
+static void cell_out(struct zout *o, struct book *b, const struct cell *k, struct sb *f, char *t, const int *m)        /* m: it is one of several, its first */
 {
     zo_s(o, "<table:table-cell");
+    if (m) zo_f(o, " table:number-columns-spanned=\"%d\" table:number-rows-spanned=\"%d\"", m[3] - m[1] + 1, m[2] - m[0] + 1);
     if (k->style) zo_d(o, " table:style-name=\"ce", k->style, "\"");
     if (k->f) {
         if (fx_text(b, k->f->code, k->f->len, t, 2 * BK_EDITMAX) > 0) {
@@ -1250,14 +1268,23 @@ static const char *seen_as(const struct sheet *h, int r)        /* a row's visib
 {
     return !bk_ishid(h, r) ? "" : bk_filtered(h, r) ? " table:visibility=\"filter\"" : " table:visibility=\"collapse\"";
 }
+static void row_out(struct zout *o, const struct sheet *h, int r)       /* a row's tag, open */
+{
+    int n = bk_hand(h, r);
+    zo_s(o, "<table:table-row");
+    if (n) zo_d(o, " table:style-name=\"ro", n, "\"");
+    zo_s(o, seen_as(h, r));
+}
 static void gap_out(struct zout *o, const struct sheet *h, int r, int to)       /* empty rows, as many alike at a time as there are */
 {
+    int end = zd_rows_end(h);
     while (r < to) {
         const char *v = seen_as(h, r);
         int e = r + 1;
-        while (e < to && (e < h->nhid || *v) && !strcmp(seen_as(h, e), v)) e++;
-        if (e >= h->nhid && !*v) e = to;
-        zo_f(o, "<table:table-row table:number-rows-repeated=\"%d\"%s><table:table-cell/></table:table-row>", e - r, v);
+        while (e < to && e < end && !strcmp(seen_as(h, e), v) && bk_hand(h, e) == bk_hand(h, r)) e++;
+        if (r >= end) e = to;
+        row_out(o, h, r);
+        zo_f(o, " table:number-rows-repeated=\"%d\"><table:table-cell/></table:table-row>", e - r);
         r = e;
     }
 }
@@ -1318,12 +1345,24 @@ static void rules_out(struct zout *o, const struct book *b, int sh)
     }
     zo_s(o, "</calcext:conditional-formats>");
 }
+/* the empty cells of a row from column c up to `to`: alike ones together */
+static void cells_none(struct zout *o, const struct sheet *h, int r, int c, int to)
+{
+    while (c < to) {
+        int u = bk_under(h, r, c), e = c + 1;
+        while (e < to && (!h->nmg || bk_under(h, r, e) == u)) e++;
+        zo_s(o, u ? "<table:covered-table-cell" : "<table:table-cell");
+        if (e - c > 1) zo_d(o, " table:number-columns-repeated=\"", e - c, "\"");
+        zo_s(o, "/>");
+        c = e;
+    }
+}
 static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
     const struct cell *k;
     struct walk w;
-    int r, c, at = 0;
+    int r, c, at = 0, ones = 0, under = 0;
     if (wk_open(&w, b, sh)) return -ENOMEM;
     zo_s(o, "<table:table table:name=\"");
     zo_esc(o, h->name, (int)strlen(h->name), 0);
@@ -1347,15 +1386,23 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         rows_to(o, h, &at, r);
         if (h->pr && h->pr->h1 >= 0 && h->pr->h0 == r) zo_s(o, "<table:table-header-rows>");
         at = r + 1;
-        zo_3(o, "<table:table-row", seen_as(h, r), ">");
+        row_out(o, h, r);
+        zo_s(o, ">");
         for (int e = 0; (k = wk_cell(&w, &c)); e = c + 1) {
-            if (c - e == 1) zo_s(o, "<table:table-cell/>");
-            else if (c > e) zo_d(o, "<table:table-cell table:number-columns-repeated=\"", c - e, "\"/>");
-            cell_out(o, b, k, f, t);
+            cells_none(o, h, r, e, c);
+            const int *m = h->nmg ? bk_merged(h, r, c) : 0;
+            if (m && (m[0] != r || m[1] != c)) {        /* (what lies under it is written as Office files have it) */
+                if (k->style && !k->f && k->v.t == VT_EMPTY) zo_d(o, "<table:covered-table-cell table:style-name=\"ce", k->style, "\"/>");
+                else { under = 1; cells_none(o, h, r, c, c + 1); }
+                continue;
+            }
+            ones += m != 0;
+            cell_out(o, b, k, f, t, m);
         }
         zo_s(o, "</table:table-row>");
     }
-    r = h->nhid > at ? h->nhid : at ? at : 1;
+    if (ones < h->nmg || under) zd_left(o->j, L_MERGE);
+    r = zd_rows_end(h) > at ? zd_rows_end(h) : at ? at : 1;
     rows_to(o, h, &at, h->pr && h->pr->h1 >= r ? h->pr->h1 + 1 : r);
     rules_out(o, b, sh);
     zo_s(o, "</table:table>");

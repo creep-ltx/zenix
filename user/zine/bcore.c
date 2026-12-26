@@ -156,8 +156,8 @@ const u8 *zl_fmt(const char *f, const u8 *d, zput put, void *u)
             str = s, len = (u32)(buf + sizeof buf - s);
             break;
         case 'x': case 'X':
-            do
-                *--s = "0123456789ABCDEF"[v & 15] | (*f == 'x' ? 0x20 : 0);
+            do                          /* (capitals for both, as the ROM's: seen beside AmigaOS 3.x 2026-12-26) */
+                *--s = "0123456789ABCDEF"[v & 15];
             while (v >>= 4);
             str = s, len = (u32)(buf + sizeof buf - s);
             break;

@@ -22,6 +22,7 @@ start:
     move.l  #12345,(%a0)
     lea     t_str(%pc),%a1
     move.l  %a1,4(%a0)
+    move.l  #0x12ABCDEF,8(%a0)
     move.l  %a0,%d2
     lea     t_fmt(%pc),%a0
     move.l  %a0,%d1
@@ -161,7 +162,7 @@ child:                                  /* the second process: prints, signals t
 tags:   .long   NP_Entry, 0, NP_Name, 0, 0, 0
 dosname: .asciz "dos.library"
 t_hello: .asciz "hello\n"
-t_fmt:  .asciz "ghello: printf %ld %s\n"
+t_fmt:  .asciz "ghello: printf %ld %s %lx\n"
 t_str:  .asciz "string"
 t_cname: .asciz "gchild"
 t_child: .asciz "ghello: child runs\n"

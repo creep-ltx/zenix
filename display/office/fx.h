@@ -106,7 +106,7 @@ struct sheet {
     struct column *col;
     int ncol;
     u16 *colw; int ncolw;               /* the columns' widths in 1/8 characters (0: the default) */
-    u8 *rowh; int nrowh;                /* the rows' heights in text lines (0: one) */
+    u8 *rowh; int nrowh;                /* the rows' heights in text lines (0: one, or as its broken texts need): RH_* */
     int cr, cc, ar, ac, top, left;      /* the cursor, the selection's other corner, the first cell shown */
     int fr, fc;                         /* rows and columns that stay */
     unsigned *hid; int nhid;            /* rows not shown: bit r & 31 of hid[r / 32], for the first nhid rows (0: all are) */
@@ -114,7 +114,10 @@ struct sheet {
     struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
     struct crules *rules;               /* colours by what a cell says (0: none) */
     struct pageset *pr;                 /* how it is printed (0: all of it, A4 upright, fitted to the width) */
+    int (*mg)[4]; int nmg;              /* cells that are one: first row and column, last ones; what it says is its first cell's (what
+                                         * a file has under the others stays there, not shown). None over another, none of one cell */
 };
+#define MG_MAX 500
 struct fcol {                           /* a filter's condition on one column */
     struct fcol *next;
     u16 col;
@@ -129,6 +132,11 @@ enum { FK_LIST = 1,                     /* the texts to show, as fl_key gives th
 #define FT_BOTTOM  1                    /* the smallest */
 #define FT_PERCENT 2                    /* n in 100 of them */
 struct filter { int r0, c0, r1, c1; struct fcol *col; };        /* its headings are row r0 */
+#define RH_LINES 63                     /* a row's height: how many lines, */
+#define RH_OLD 64                       /* the program's own: to be found again, */
+#define RH_HAND 128                     /* set by hand (else the program's, never in a file) */
+#define RH_MAX 30
+static inline int bk_hand(const struct sheet *s, int r) { return r < s->nrowh && s->rowh[r] & RH_HAND ? s->rowh[r] & RH_LINES : 0; }    /* 0: not by hand */
 struct style {                          /* a cell's look; equal ones are shared (the book's table; 0 the plain one) */
     u16 fmt;                            /* the book's format codes */
     u8 align;                           /* 0 by its kind, 1 left, 2 middle, 3 right */
@@ -138,6 +146,7 @@ struct style {                          /* a cell's look; equal ones are shared 
 #define ST_BOLD 1
 #define ST_ITALIC 2
 #define ST_UNDER 4
+#define ST_WRAP 8                       /* a text broken into lines, the row as high as they need */
 #define ST_LINE_T 16                    /* lines around it */
 #define ST_LINE_B 32
 #define ST_LINE_L 64
@@ -217,6 +226,8 @@ int bk_style(struct book *b, int sh, int r, int c, int style);
 int bk_clear(struct book *b, const struct area *a);     /* the contents (the looks stay) */
 int bk_lines(struct book *b, int sh, int col, int at, int n);   /* n rows (col 0) or columns put in at `at`; n < 0: taken out */
 int bk_colw(struct book *b, int sh, int c, int w);
+int bk_rowh(struct book *b, int sh, int r, int n);      /* n lines high by hand; 0: as high as its texts need */
+int bk_rawrowh(struct sheet *s, int r, int v);          /* a RH_* byte straight in -> 0, -ENOMEM */
 /* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
 int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc);
 int bk_move(struct book *b, const struct area *from, int sh, int r, int c);      /* who read them reads them there */
@@ -237,6 +248,8 @@ int bk_shown(const struct book *b, const struct cell *c, char *o, int cap, unsig
 /* a value's text no wider than room, by tw's measure: the general format gives digits away, what cannot be cut is ### */
 typedef int (*bk_tw)(void *ctx, int flags, const char *s, int n);       /* a text's width in a style's flags (ST_BOLD) */
 int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int room, char *t, int cap, unsigned *colour);
+/* a text's next line no wider than room -> the bytes it takes (at least 1 of n > 0), *show of them to draw */
+int bk_wrap(bk_tw tw, void *ctx, int flags, const char *s, int n, int room, int *show);
 #define BK_COLW 88                      /* a column's width when none is set, in 1/8 of a digit: a date fits */
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
 int bk_textpos(const char *s, int n, const char *what, int m, int i);    /* what in s from i on, without case -> its place, -1 */
@@ -324,6 +337,12 @@ int bk_rule(struct book *b, const struct area *a, const char *t, unsigned fg, un
 int bk_rawrule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg);  /* a file's, after the others; 0, -EINVAL, -ENOMEM */
 int bk_rule_lines(struct book *b, int sh, int col, int at, int n);
 int bk_swap_rules(struct book *b, int sh, struct crules *k);
+const int *bk_merged(const struct sheet *s, int r, int c);     /* the area this cell is a part of (0: it is one by itself) */
+int bk_under(const struct sheet *s, int r, int c);     /* it lies under another one: not shown */
+void bk_merge_extent(const struct sheet *s, int *rows, int *cols);     /* as far as the areas of cells that are there reach */
+int bk_merges(const struct sheet *s, const struct area *a);    /* how many of them lie in an area or reach into it */
+int bk_merge(struct book *b, const struct area *a, int on);     /* an area one cell from now on, or all in it apart; -> 0 or -errno */
+int bk_rawmerge(struct sheet *s, const int m[4]);               /* a file's; -EINVAL: outside, or over another; -ENOSPC */
 void bk_span(int *x0, int *x1, int at, int n, int max);         /* x0 .. x1 after n lines came in (n > 0) or went at `at`; *x1 < 0: nothing is left */
 /* book.c's, undoable: they take over what they are given */
 int bk_swap_hid(struct book *b, int sh, unsigned *w, int n);

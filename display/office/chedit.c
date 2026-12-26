@@ -156,17 +156,16 @@ void chart_drag(struct chhost *h, int x, int y, int up)
         if (memcmp(&now, &was, sizeof now)) to(h, size ? "The chart's size" : "Move the chart", now);
         return;
     }
-    int dx = x - fx, dy = y - fy, rh = ((const struct zt_sheet *)h->grid->ext)->rh;
+    int dx = x - fx, dy = y - fy;
     struct area a = was;
-    dy = (dy + (dy < 0 ? -rh / 2 : rh / 2)) / rh;
     if (size) {
-        a.r1 = zt_sheet_row(h->grid, a.r1, dy);
+        a.r1 = zt_sheet_down(h->grid, a.r1 + 1, dy) - 1;
         a.c1 = cols_on(h, a.c1, dx);
         if (a.r1 < a.r0 + 3) a.r1 = a.r0 + 3;
         if (a.c1 < a.c0) a.c1 = a.c0;
     } else {
         int n = a.r1 - a.r0, m = a.c1 - a.c0;
-        a.r0 = zt_sheet_row(h->grid, a.r0, dy);
+        a.r0 = zt_sheet_down(h->grid, a.r0, dy);
         a.c0 = cols_on(h, a.c0, dx);
         if (a.r0 > FX_ROWS - 1 - n) a.r0 = FX_ROWS - 1 - n;
         if (a.c0 > FX_COLS - 1 - m) a.c0 = FX_COLS - 1 - m;

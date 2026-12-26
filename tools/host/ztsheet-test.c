@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The sheet grid (display/zt/ztsheet.c, DESIGN D127) on the PC: random moves, scrolls, areas and hidden rows; after each
- * the picture made by copies and parts must be the one a whole drawing makes, the rows shown the ones not hidden. A
+ * (and rows of several lines) the picture made by copies and parts must be the one a whole drawing makes, the rows shown the ones not hidden. A
  * screen of one number a pixel; tools/host/ztsheet-test.sh. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,15 +74,19 @@ void zt_draw_part(struct zt_w *w, int x, int y, int ww, int hh)
 }
 
 static unsigned bitsh[64], rs = 7;
+static int mgs[10][4];
 static unsigned rn(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static int seen_r[2000], bad;
 static int hidden(int r) { return r < S.nhid && bitsh[r / 32] >> (r & 31) & 1; }
 static int cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel)
 {
     (void)w; (void)sel; (void)hh;
-    if (hidden(r)) { bad = 1; return 0; }
-    if (r < 2000) seen_r[r] = y;
+    const int *m = in(&S, r, c);
+    if (m && (r != m[0] || c != m[1])) { bad = 3; return 0; }
+    if (hidden(r) && !m) { bad = 1; return 0; }
+    if (r < 2000 && !m) seen_r[r] = y;
     zt_fill(1, x + 2, y + 2, ww < 20 ? ww - 2 : 18, 5, (unsigned)(r * 1000 + c + 1));
+    if (m) zt_fill(1, x + ww / 2, y + hh - 6, ww / 2, 5, (unsigned)(r * 1000 + c + 501) ^ (sel ? 0x800000u : 0));      /* (its far corner) */
     return 0;
 }
 static int colw(struct zt_w *w, int c) { (void)w; return 30 + c * 7 % 40; }
@@ -95,6 +99,9 @@ static void over(struct zt_w *w, int pane, int x0, int y0, int x1, int y1)
     if (cl[0] != x0 || cl[1] != y0 || cl[2] != x1 || cl[3] != y1) bad = 2;
     for (int y = ay; y < by; y += 4) zt_fill(1, ax, y, bx - ax, 4, 0xA00000u + (unsigned)(y - ay));
 }
+static int tall(struct zt_w *w, int r) { (void)w; return r % 11 == 3 ? 4 : r % 7 == 2 ? 2 : r == 40 ? 30 : 1; }
+static int high_r, high_n;
+static void high(struct zt_w *w, int r, int n) { (void)w; high_r = r, high_n = n; }
 static int slow(int r, int n)           /* zt_sheet_row, one by one */
 {
     int at = r;
@@ -117,8 +124,9 @@ int main(int argc, char **argv)
     zts_measure(&grid, &mw, &mh);
     zt_draw(&grid);
     for (int i = 0; i < rounds; i++) {
-        unsigned k = rn() % 13;
+        unsigned k = rn() % 16;
         int whole = 0;
+        int ocr = S.cr, occ = S.cc, last = 0;
         const char *what = "";
         switch (k) {
         case 0:                         /* other rows hidden */
@@ -128,6 +136,19 @@ int main(int argc, char **argv)
             break;
         case 1: S.fr = rn() % 3 ? 0 : (int)(rn() % 6); S.fc = rn() % 3 ? 0 : (int)(rn() % 3); S.top = S.fr; S.left = S.fc; whole = 1; break;
         case 2: case 3: what = "scroll"; zt_sheet_scroll(&grid, zt_sheet_row(&grid, S.top, (int)(rn() % 9) - 4), S.left); break;
+        case 14: case 15:               /* cells that are one, none over another */
+            for (S.nmg = 0; k == 14 && S.nmg < 9; ) {
+                int r = (int)(rn() % 50), c = (int)(rn() % 9), h = (int)(rn() % 6), v = (int)(rn() % 5), n = S.nmg, ok = h || v;
+                for (int j = 0; j < n; j++) ok &= !meets(mgs[j], r, c, r + h, c + v);
+                if (!ok) continue;
+                mgs[n][0] = r, mgs[n][1] = c, mgs[n][2] = r + h, mgs[n][3] = c + v;
+                S.nmg++;
+            }
+            S.mg = (const int (*)[4])mgs;
+            { const int *m = in(&S, S.cr, S.cc); if (m) S.cr = m[0], S.cc = m[1]; }
+            whole = 1;
+            break;
+        case 13: S.tall = rn() % 3 ? tall : 0; whole = 1; break;
         case 4: what = "sideways"; zt_sheet_scroll(&grid, S.top, S.left + (int)(rn() % 5) - 2); break;
         case 5: what = "goto"; zt_sheet_goto(&grid, (int)(rn() % 60), (int)(rn() % 12), 0); break;
         case 6: what = "far"; zt_sheet_goto(&grid, (int)(rn() % 5000), (int)(rn() % 60), 0); break;
@@ -137,8 +158,8 @@ int main(int argc, char **argv)
             struct dpyev e = { 0 };
             static const int ks[4] = { ZK_UP, ZK_DOWN, ZK_SUP, ZK_SDOWN };
             what = "key";
-            zts_key(&grid, ks[rn() % 4], &e);
-            if (S.nhid && hidden(S.cr) && zt_sheet_row(&grid, S.cr, 1) != S.cr && zt_sheet_row(&grid, S.cr, -1) != S.cr) { puts("FAIL a key led to a hidden row"); return 1; }
+            zts_key(&grid, last = ks[rn() % 4], &e);
+            if (S.nhid && hidden(S.cr) && !in(&S, S.cr, S.cc) && zt_sheet_row(&grid, S.cr, 1) != S.cr && zt_sheet_row(&grid, S.cr, -1) != S.cr) { puts("FAIL a key led to a hidden row"); return 1; }
             break;
         }
         }
@@ -146,16 +167,31 @@ int main(int argc, char **argv)
         int r = (int)(rn() % 5000), n = (int)(rn() % 400) - 200;
         if (rn() % 2) r %= 1600;
         if (zt_sheet_row(&grid, r, n) != slow(r, n)) { printf("FAIL the row %d from %d: %d, not %d\n", n, r, zt_sheet_row(&grid, r, n), slow(r, n)); return 1; }
+        n %= 60;                        /* the row whose edge is nearest n pixels on */
+        if (r < 1700 && r > 60 && !hidden(r)) {
+            int q = zt_sheet_down(&grid, r, n), lo = vmove(&S, q, -1), hi = vmove(&S, q, 1), p = q < r ? -span(&grid, q, r) : span(&grid, r, q);
+            int d = abs(p - n), a = abs(p - rpx(&grid, lo) - n), b = abs(p + rpx(&grid, q) - n);
+            if (hidden(q) || d > a || (hi != q && d > b)) { printf("FAIL %d pixels on from row %d: row %d, %d away, not %d or %d\n", n, r, q, d, a, b); return 1; }
+        }
+        if ((what[0] == 'g' || what[0] == 'f' || what[0] == 'k') && (S.cr != ocr || S.cc != occ)) {       /* the cursor's row is in view, whole when it can be */
+            struct geo g;
+            geom(&grid, &g);
+            if (S.cr >= S.fr && !hidden(S.cr) && (row_y(&grid, &g, S.cr) < g.fy || (row_end(&grid, &g, S.cr) > g.y1 && S.cr != S.top))) { printf("FAIL round %d (%s): row %d not in view, top %d\n", i, what, S.cr, S.top); return 1; }
+        }
         memcpy(keep, px, sizeof keep);
         memset(px, 0, sizeof px);
         memset(seen_r, 0, sizeof seen_r);
         zt_draw(&grid);
-        if (bad) { puts(bad == 1 ? "FAIL a hidden row drawn" : "FAIL over's clip"); return 1; }
-        int y = -1;
-        for (r = S.top < 2000 ? S.top : 2000; r < 2000 && y < H - 40; r++) {        /* the rows below each other, none missing */
+        if (bad) { puts(bad == 1 ? "FAIL a hidden row drawn" : bad == 2 ? "FAIL over's clip" : "FAIL a cell under another drawn"); return 1; }
+        { const int *m = in(&S, S.cr, S.cc); if (m && (S.cr != m[0] || S.cc != m[1])) { printf("FAIL round %d (%s): the cursor inside a cell of several\n", i, what); return 1; } }
+        if (what[0] == 'k' && S.cr == ocr && last == ZK_DOWN && in(&S, ocr, occ) && in(&S, ocr, occ)[2] < 4000 && !S.nhid) { printf("FAIL round %d: Down does not leave a cell of several\n", i); return 1; }
+        int y = -1, was = 0;
+        for (r = S.top < 2000 ? S.top : 2000; r < 2000 && y + was < H - 40; r++) {        /* the rows below each other, none missing */
             if (hidden(r)) continue;
-            if (y >= 0 && seen_r[r] != y + S.rh) { printf("FAIL round %d (%s): row %d at %d, the one before at %d\n", i, what, r, seen_r[r], y); return 1; }
+            if (S.nmg && !seen_r[r]) { y = -1; continue; }      /* (all its cells in view are parts of others) */
+            if (y >= 0 && seen_r[r] != y + was) { printf("FAIL round %d (%s): row %d at %d, the one before at %d\n", i, what, r, seen_r[r], y); return 1; }
             y = seen_r[r];
+            was = rpx(&grid, r);
         }
         if (memcmp(keep, px, sizeof px)) {
             int x = 0;
@@ -164,6 +200,24 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+    /* a row's lower edge dragged in the numbers: 3 lines, let go; twice pressed: what fits */
+    S.nmg = 0, S.nhid = 0, S.fr = 0, S.fc = 0, S.top = 20, S.tall = tall, S.high = high;
+    zt_draw(&grid);
+    struct geo g;
+    struct dpyev e = { 0 };
+    geom(&grid, &g);
+    int y0 = row_y(&grid, &g, 22);
+    e.x = g.x0 - 9, e.y = (short)(y0 + rpx(&grid, 22) - 1);
+    zts_press(&win, &grid, e.x, e.y, 0);
+    zts_motion(&grid, &e);
+    if (high_n) { puts("FAIL a height without a drag"); return 1; }
+    e.y = (short)(y0 + S.rh + 2 * S.lh - 1);
+    zts_motion(&grid, &e);
+    if (high_r != 22 || high_n != 3) { printf("FAIL a height dragged: row %d, %d lines\n", high_r, high_n); return 1; }
+    zts_release(&grid);
+    if (high_n) { puts("FAIL a height let go"); return 1; }
+    zts_press(&win, &grid, e.x, y0 + rpx(&grid, 22) + 1, 1);
+    if (high_r != 22 || high_n != -1) { puts("FAIL a height that fits"); return 1; }
     printf("ztsheet-test: ok, %d rounds\n", rounds);
     return 0;
 }

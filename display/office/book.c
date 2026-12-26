@@ -4,14 +4,14 @@
  * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
 
-enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES, U_RULES };
+enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES, U_RULES, U_ROWH, U_MERGE };
 struct uent {                           /* one change: what was there before */
     struct uent *next;
     u8 kind, sh, col;
     u16 c, style;
     int r, n;
     struct val v;
-    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; struct crules *cr; };
+    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; struct crules *cr; int (*mg)[4]; };
 };
 struct ustep { struct ustep *next; const char *what; struct uent *e; };
 
@@ -118,6 +118,7 @@ static void uent_free(struct uent *e)
     else if (e->kind == U_PAGE) free(e->pr);
     else if (e->kind == U_NAMES) free(e->nm);
     else if (e->kind == U_RULES) free(e->cr);
+    else if (e->kind == U_MERGE) free(e->mg);
     else if (e->kind == U_SHEET && e->s) {
         struct sheet *s = e->s;
         for (int c = 0; c < s->ncol; c++) {
@@ -135,6 +136,7 @@ static void uent_free(struct uent *e)
         fl_free(s->flt);
         free(s->pr);
         free(s->rules);
+        free(s->mg);
         for (int i = 0; i < s->nch; i++) free(s->ch[i]);
         free(s->ch);
         free(s);
@@ -158,6 +160,20 @@ static void counts_shown(struct book *b, struct form *f)        /* a SUBTOTAL wa
 {
     for (int i = 0; i < f->len; i += fx_toklen(f->code + i))
         if (f->code[i] == OP_FN && fx_fn[f->code[i + 1]].flags & FNF_HID) { bk_dirty_on(b, f); bk_spread(b, f->sheet, (int)f->row, f->col); return; }
+}
+int bk_rawrowh(struct sheet *s, int r, int v)
+{
+    if (r >= s->nrowh) {
+        if (!v) return 0;
+        int n = (r | 63) + 1;
+        u8 *h = realloc(s->rowh, (size_t)n);
+        if (!h) return -ENOMEM;
+        memset(h + s->nrowh, 0, (size_t)(n - s->nrowh));
+        s->rowh = h;
+        s->nrowh = n;
+    }
+    s->rowh[r] = (u8)v;
+    return 0;
 }
 static int apply(struct book *b, struct uent *e)        /* the change made, e now holds the way back */
 {
@@ -185,6 +201,13 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
         e->n = o;
         return 0;
     }
+    case U_ROWH: {
+        struct sheet *s = b->sh[e->sh];
+        int o = bk_hand(s, e->r), r = bk_rawrowh(s, e->r, e->n ? e->n | RH_HAND : 0);
+        if (r) return r;
+        e->n = o;
+        return 0;
+    }
     case U_NAME: {
         char o[32];
         memcpy(o, b->sh[e->sh]->name, 32);
@@ -205,6 +228,13 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
     }
     case U_FLT: { struct filter *o = b->sh[e->sh]->flt; b->sh[e->sh]->flt = e->flt; e->flt = o; return 0; }
     case U_RULES: { struct crules *o = b->sh[e->sh]->rules; b->sh[e->sh]->rules = e->cr; e->cr = o; return 0; }
+    case U_MERGE: {
+        struct sheet *s = b->sh[e->sh];
+        int (*o)[4] = s->mg, n = s->nmg;
+        s->mg = e->mg; s->nmg = e->n;
+        e->mg = o; e->n = n;
+        return 0;
+    }
     case U_NAMES: { struct aname *o = b->nm; int n = b->nnm; b->nm = e->nm; b->nnm = e->n; e->nm = o; e->n = n; return 0; }
     case U_PAGE: { struct pageset *o = b->sh[e->sh]->pr; b->sh[e->sh]->pr = e->pr; e->pr = o; return 0; }
     case U_CHART: { struct chart *o = b->sh[e->sh]->ch[e->n]; b->sh[e->sh]->ch[e->n] = e->ch; e->ch = o; return 0; }
@@ -284,6 +314,81 @@ int bk_swap_rules(struct book *b, int sh, struct crules *k)
     if (!e) { free(k); return b->err; }
     e->cr = k;
     return change(b, e);
+}
+/* ---- cells that are one ---- */
+static int meets(const int *m, const struct area *a) { return m[0] <= a->r1 && m[2] >= a->r0 && m[1] <= a->c1 && m[3] >= a->c0; }
+static int inside(const int *m, const struct area *a) { return m[0] >= a->r0 && m[2] <= a->r1 && m[1] >= a->c0 && m[3] <= a->c1; }
+const int *bk_merged(const struct sheet *s, int r, int c)
+{
+    for (int i = 0; i < s->nmg; i++) if (r >= s->mg[i][0] && r <= s->mg[i][2] && c >= s->mg[i][1] && c <= s->mg[i][3]) return s->mg[i];
+    return 0;
+}
+int bk_under(const struct sheet *s, int r, int c) { const int *m = s->nmg ? bk_merged(s, r, c) : 0; return m && (m[0] != r || m[1] != c); }
+void bk_merge_extent(const struct sheet *s, int *rows, int *cols)
+{
+    int r = *rows, c = *cols;
+    for (int i = 0; i < s->nmg; i++) {
+        const int *m = s->mg[i];
+        if (m[0] >= r || m[1] >= c || m[2] == FX_ROWS - 1 || m[3] == FX_COLS - 1) continue;
+        if (m[2] >= *rows) *rows = m[2] + 1;
+        if (m[3] >= *cols) *cols = m[3] + 1;
+    }
+}
+int bk_merges(const struct sheet *s, const struct area *a)
+{
+    int n = 0;
+    for (int i = 0; i < s->nmg; i++) n += meets(s->mg[i], a);
+    return n;
+}
+/* the sheet's list without those that reach into a (0: all of them), with room for more: *n are in it. 0: no memory, or too many */
+static int (*mg_new(struct book *b, int sh, const struct area *a, int more, int *n))[4]
+{
+    const struct sheet *s = b->sh[sh];
+    int (*v)[4] = 0;
+    *n = 0;
+    for (int i = 0; i < s->nmg; i++) *n += !a || !meets(s->mg[i], a);
+    if (*n + more > MG_MAX) { b->err = -ENOSPC; return 0; }
+    if (!(v = malloc((size_t)(*n + more + 1) * sizeof *v))) { b->err = -ENOMEM; return 0; }
+    *n = 0;
+    for (int i = 0; i < s->nmg; i++) if (!a || !meets(s->mg[i], a)) memcpy(v[(*n)++], s->mg[i], sizeof *v);
+    return v;
+}
+static int mg_swap(struct book *b, int sh, int (*v)[4], int n)
+{
+    if (!v) return b->err;
+    if (!n) { free(v); v = 0; }
+    if (!n && !b->sh[sh]->nmg) return 0;
+    struct uent *e = ent(b, U_MERGE, sh, 0, 0);
+    if (!e) { free(v); return b->err; }
+    e->mg = v;
+    e->n = n;
+    return change(b, e);
+}
+static void merge_lines(struct book *b, int sh, int col, int at, int n)
+{
+    const struct sheet *s = b->sh[sh];
+    int k = 0, all, (*v)[4];
+    if (!s->nmg || b->err || !(v = mg_new(b, sh, 0, 0, &all))) return;
+    for (int i = 0; i < all; i++) {
+        int *m = v[i];
+        bk_span(&m[col], &m[col + 2], at, n, col ? FX_COLS : FX_ROWS);
+        if (m[col + 2] >= 0 && (m[0] != m[2] || m[1] != m[3])) memmove(v[k++], m, sizeof *v);
+    }
+    if (k == s->nmg && !memcmp(v, s->mg, (size_t)k * sizeof *v)) free(v);
+    else mg_swap(b, sh, v, k);
+}
+int bk_rawmerge(struct sheet *s, const int m[4])
+{
+    struct area a = { 0, m[0], m[1], m[2], m[3] };
+    if (a.r0 < 0 || a.c0 < 0 || a.r1 < a.r0 || a.c1 < a.c0 || a.r1 >= FX_ROWS || a.c1 >= FX_COLS || (a.r0 == a.r1 && a.c0 == a.c1) || bk_merges(s, &a)) return -EINVAL;
+    if (s->nmg >= MG_MAX) return -ENOSPC;
+    if (!(s->nmg & 15)) {
+        int (*v)[4] = realloc(s->mg, (size_t)(s->nmg + 16) * sizeof *v);
+        if (!v) return -ENOMEM;
+        s->mg = v;
+    }
+    memcpy(s->mg[s->nmg++], m, sizeof *s->mg);
+    return 0;
 }
 static void page_lines(struct book *b, int sh, int col, int at, int n)
 {
@@ -493,6 +598,13 @@ int bk_colw(struct book *b, int sh, int c, int w)
     struct uent *e = ent(b, U_COLW, sh, 0, c);
     if (!e) return -ENOMEM;
     e->n = w;
+    return change(b, e);
+}
+int bk_rowh(struct book *b, int sh, int r, int n)
+{
+    struct uent *e = ent(b, U_ROWH, sh, r, 0);
+    if (!e) return -ENOMEM;
+    e->n = n < 0 ? 0 : n > RH_MAX ? RH_MAX : n;
     return change(b, e);
 }
 
@@ -747,6 +859,7 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
     int lost = bk_filter_lines(b, sh, col, at, n);
     page_lines(b, sh, col, at, n);
     bk_rule_lines(b, sh, col, at, n);
+    merge_lines(b, sh, col, at, n);
     if (!col && n < 0 && b->sh[sh]->nhid > at) bk_keep_hid(b, sh);      /* (what the rows were comes back at an undo) */
     if (n < 0) {                        /* what goes is kept for undo, its looks and widths too */
         struct area a = { sh, col ? 0 : at, col ? at : 0, col ? FX_ROWS - 1 : at - n - 1, col ? at - n - 1 : FX_COLS - 1 };
@@ -758,6 +871,7 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
                 if (filled(k) && bk_set(b, sh, i, c, 0, 0, 0, 0)) return b->err;
             }
         if (col) for (int c = at; c < at - n && c < b->sh[sh]->ncolw; c++) if (b->sh[sh]->colw[c]) bk_colw(b, sh, c, 0);
+        if (!col) for (int i = at; i < at - n && i < b->sh[sh]->nrowh; i++) if (bk_hand(b->sh[sh], i)) bk_rowh(b, sh, i, 0);
     }
     A[0] = sh; A[1] = col; A[2] = at; A[3] = n;
     RW.fn = rw_lines;
@@ -832,11 +946,27 @@ int bk_copy(struct book *b, const struct book *src, const struct area *from, int
     if (!s) { free(row); return b->err = err; }
     int pass = h == 1 && nr > 1;        /* (one row into many: the ones a filter hides are left alone) */
     struct area to = { sh, r, c, r + nr - 1, c + nc - 1 }, tu = used(b, &to);
+    const struct sheet *f = src->sh[from->sh], *t = b->sh[sh];
+    int one = h == 1 && w == 1;         /* (one cell goes into those that are one; more come with their own) */
+    if (!one && (f->nmg || bk_merges(t, &to))) {
+        int all, more = 0, (*v)[4];
+        if (!row) for (int i = 0; i < f->nmg; i++) if (inside(f->mg[i], from)) more++;
+        long long tiles = (long long)more * ((nr + h - 1) / h) * ((nc + w - 1) / w);
+        v = mg_new(b, sh, &to, tiles > MG_MAX ? MG_MAX + 1 : (int)tiles, &all);
+        for (int i = 0; v && more && i < f->nmg; i++) {
+            const int *m = f->mg[i];
+            if (!inside(m, from)) continue;
+            for (int y = r - from->r0; m[2] + y < r + nr; y += h)
+                for (int x = c - from->c0; m[3] + x < c + nc; x += w) { int *q = v[all++]; q[0] = m[0] + y; q[1] = m[1] + x; q[2] = m[2] + y; q[3] = m[3] + x; }
+        }
+        err = mg_swap(b, sh, v, all);
+    }
     for (int j = 0; j < nc && !err; j++)
         for (int i = 0; i < nr && !err; i++) {
             int si = i % h, sj = j % w;
             const struct cell *o = si < uh && sj < uw ? &s[si * uw + sj] : 0;
             if (pass && bk_filtered(b->sh[sh], r + i)) continue;
+            if (one && bk_under(t, r + i, c + j)) continue;
             if (!o || !filled(o)) {     /* an empty one empties */
                 if (r + i > tu.r1 || c + j > tu.c1) { if (si >= uh && nr == h) break; continue; }
                 const struct cell *k = bk_cell(b, sh, r + i, c + j);
@@ -862,6 +992,7 @@ int bk_sort(struct book *b, const struct area *a, int key, int down)
     struct area u = used(b, a);
     int h, w = u.c1 - u.c0 + 1, err;
     if (u.r1 <= u.r0 || w < 1 || key < u.c0 || key > u.c1) return 0;
+    if (bk_merges(b->sh[u.sh], &u)) return b->err = -EINVAL;
     int *row = rows_left(b, &u, &h);    /* (rows a filter hides stay where they are) */
     struct cell *s = h > 0 ? clone(b, b, &u, row, h, w, &err) : 0;
     int *at = s ? malloc(2 * (size_t)h * sizeof *at) : 0, *to = at + h;
@@ -957,11 +1088,58 @@ int bk_move(struct book *b, const struct area *from, int sh, int r, int c)
             if (change(b, e)) { uent_free(t); return b->err; }
             if (change(b, t)) return b->err;
         }
+    const struct sheet *f = b->sh[u.sh];
+    int k = 0, n, (*v)[4];              /* the areas that are one: they go along, those in the way go */
+    for (int i = 0; i < f->nmg; i++) k += inside(f->mg[i], from);
+    if (k || bk_merges(b->sh[sh], &to)) {
+        int m[4], own = sh == u.sh, all;
+        if (!(v = mg_new(b, sh, own ? 0 : &to, own ? 0 : k, &all))) return b->err;
+        n = own ? 0 : all;
+        for (int i = 0; i < f->nmg; i++) {
+            memcpy(m, f->mg[i], sizeof m);
+            if (inside(m, from)) { m[0] += dr; m[1] += dc; m[2] += dr; m[3] += dc; }
+            else if (!own || meets(m, &to)) continue;
+            memcpy(v[n++], m, sizeof m);
+        }
+        if (mg_swap(b, sh, v, n)) return b->err;
+        if (!own && k) {
+            if (!(v = mg_new(b, u.sh, 0, 0, &all))) return b->err;
+            n = 0;
+            for (int i = 0; i < all; i++) if (!inside(v[i], from)) memmove(v[n++], v[i], sizeof m);
+            if (mg_swap(b, u.sh, v, n)) return b->err;
+        }
+    }
     AR = *from;
     A[0] = sh; A[1] = dr; A[2] = dc;
     RW.fn = rw_moved;
     refs(b);
     return b->err;
+}
+
+int bk_merge(struct book *b, const struct area *a, int on)
+{
+    int n, (*v)[4];
+    if (!on) {
+        if (!bk_merges(b->sh[a->sh], a)) return 0;
+        v = mg_new(b, a->sh, a, 0, &n);
+        return mg_swap(b, a->sh, v, n);
+    }
+    if ((a->r0 == a->r1 && a->c0 == a->c1) || a->r1 - a->r0 == FX_ROWS - 1 || a->c1 - a->c0 == FX_COLS - 1) return b->err = -EINVAL;
+    if (!(v = mg_new(b, a->sh, a, 1, &n))) return b->err;
+    v[n][0] = a->r0; v[n][1] = a->c0; v[n][2] = a->r1; v[n][3] = a->c1;
+    struct area u = used(b, a);
+    const struct cell *k = bk_cell(b, a->sh, a->r0, a->c0);
+    int had = k && (k->v.t != VT_EMPTY || k->f);
+    for (int r = u.r0; r <= u.r1; r++)
+        for (int c = u.c0; c <= u.c1; c++) {
+            k = bk_cell(b, a->sh, r, c);
+            if (!k || (k->v.t == VT_EMPTY && !k->f) || (r == a->r0 && c == a->c0)) continue;
+            if (!had++) {               /* the first one that says something is what it says */
+                struct area one = { a->sh, r, c, r, c };
+                if (bk_move(b, &one, a->sh, a->r0, a->c0)) { free(v); return b->err; }
+            } else if (bk_set(b, a->sh, r, c, 0, 0, 0, -1)) { free(v); return b->err; }
+        }
+    return mg_swap(b, a->sh, v, n + 1);
 }
 
 /* ---- sheets ---- */
@@ -1103,6 +1281,29 @@ int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int 
     for (n = 0; n < cap - 1 && (n + 1) * hw <= room; n++) t[n] = '#';
     t[n] = 0;
     return n;
+}
+int bk_wrap(bk_tw tw, void *ctx, int flags, const char *s, int n, int room, int *show)
+{
+    int i = 0, w = 0;
+    *show = 0;
+    while (i < n && s[i] != '\n') {
+        int j = i, k, v;
+        while (j < n && s[j] == ' ') j++;
+        for (k = j; k < n && s[k] != ' ' && s[k] != '\n'; k++) ;
+        v = tw(ctx, flags, s + i, k - i);
+        if (w + v > room && k > j) {
+            if (*show) return j;        /* (the next line begins with the word) */
+            for (k = i; k < n; k = j) { /* a word wider than the line: as many letters as go in */
+                for (j = k + 1; j < n && ((u8)s[j] & 0xC0) == 0x80; j++) ;
+                if ((w += tw(ctx, flags, s + k, j - k)) > room && k > i) break;
+            }
+            return *show = k;
+        }
+        w += v;
+        if (k > j) *show = k;
+        i = k;
+    }
+    return i < n ? i + 1 : n;
 }
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap)
 {

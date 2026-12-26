@@ -491,6 +491,14 @@ def part_page():
     wide = ["set %s1 col%d" % (c, i) for i, c in enumerate("EFGHIJKLMNOP")]
     n = [len(pages(["page 0 - - 15 %d" % fl], more=wide)[1]) for fl in (0, 4)]
     check(n[1] > n[0], "page: full size takes more pages than fitted: %s" % n)
+    words = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
+    tall = [x for i in range(3, 121, 3) for x in ("set C%d %s%d" % (i, words, i), "look C%d 8 0 0 0 General" % i)]
+    was = len(t)
+    r, t, size = pages(["page 0 - 1-1 15 0", "high 5 6"], more=tall)
+    rows = [int(x) for p in t for x in re.findall(r"Row (\d+)!", p)]
+    ends = [int(x) for p in t for x in re.findall(r"kappa(\d+)", p)]
+    check(rows == list(range(2, 121)) and ends == list(range(3, 121, 3)) and not any("alpha beta gamma delta" in p for p in t) and len(t) > was and all("Heads" in p for p in t),
+          "page: broken texts whole, their rows higher, each once: %s, %d rows, %d ends" % (r, len(rows), len(ends)))
     r, t, size = pages(["page 0 F200:G300 - 15 0"])
     check(len(t) == 1 and "Row" not in t[0], "page: an area with nothing in it is one empty page: %s" % r)
 
@@ -525,6 +533,76 @@ def part_names():
     r = run("fuzz", "", T + "/nm.zsheet", "20000", "5")
     check(bool(r), "names: 20000 damaged copies of a document with names and a page setup, no harm: %s" % r)
 
+
+def part_wrap():
+    """texts broken into lines, rows' heights: the breaks, undone, moved with the rows, in every file, damaged files"""
+    one = ["set A1 the quick brown fox", "wrap A1 9", "wrap A1 10", "wrap A1 5", "wrap A1 3", "wrap A1 1"]
+    expect("wrap: at the spaces, a long word by its letters", one,
+           ["the quick|brown fox|", "the quick|brown fox|", "the|quick|brown|fox|", "the|qui|ck|bro|wn|fox|", "t|h|e|q|u|i|c|k|b|r|o|w|n|f|o|x|"])
+    expect("wrap: its own breaks, empty lines, accents, spaces at the end", ["set A1 one~~two three~", "breaks A1", "wrap A1 5", "set A2 \u00e5\u00e4\u00f6\u00e5\u00e4\u00f6 \u00f6l", "wrap A2 4", "set A3 ab   ", "wrap A3 2"],
+           ["one||two|three|", "\u00e5\u00e4\u00f6\u00e5|\u00e4\u00f6|\u00f6l|", "ab|"])
+    expect("wrap: heights by hand: undone, moved with the rows, gone with them and back", ["high 3 4", "high 5 2", "heights 0", "undo", "heights 0", "redo", "rows 0 2", "heights 0", "rows 3 3", "heights 0", "rows 7 -2", "heights 0", "undo", "heights 0", "high 8 99", "heights 0", "high 8 0", "heights 0"],
+           ["3:4 5:2", "high", "3:4", "high", "5:4 7:2", "8:4 10:2", "8:2", "rows", "8:4 10:2", "8:30 10:2", "10:2"])
+    cells = ["set A1 a long text that is broken into lines", "look A1 8 0 0 0 General", "set B1 two~lines", "breaks B1", "look B1 9 3 0 1fff2c4 General", "set C1 whole", "look C1 0 2 0 0 General", "set A3 x",
+             "high 1 3", "high 4 2", "high 5 2", "high 6 1", "high 9 30", "hide A5 A6"]
+    ask = ["looks A1", "looks B1", "looks C1", "edit B1", "heights 0"]
+    want = ["8 0 0 0 General", "9 3 0 1fff2c4 General", "0 2 0 0 General", "two", "lines", "1:3 4:2 5:2 6:1 9:30"]
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/wr.%s" % (T, ext)
+        session(cells + [("save " if ext == "zsheet" else "write ") + p])
+        got = session([("load " if ext == "zsheet" else "read ") + p] + ask)
+        check(got[-6:] == want and (ext == "zsheet" or got[0].startswith("read 0 ||")), "wrap: kept in a .%s %s" % (ext, got))
+        if ext != "zsheet" and shutil.which("soffice"):
+            to = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-wrap" % T, "--headless", "--convert-to", to, "--outdir", T + "/wro", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/wro/wr.%s" % (T, to)] + ask)
+            check(got[-6:] == want and "lines broken" not in got[0] and "row heights" not in got[0], "wrap: .%s through LibreOffice into its other kind %s" % (ext, got))
+    session(cells + ["save %s/wrf.zsheet" % T])
+    r = run("fuzz", "", T + "/wrf.zsheet", "20000", "11")
+    check(bool(r), "wrap: 20000 damaged copies, no harm: %s" % r)
+
+
+def part_merge():
+    """cells that are one: made, taken apart, copied, moved, with rows and columns, sorted never, in every file"""
+    expect("merge: one text stays, the first there is; undone, done again", ["set B2 title", "set C3 gone", "set D9 =B2", "merge B2:D3", "merged 0", "show B2", "show C3", "undo", "merged 0", "show C3", "redo", "merged 0", "apart C2", "merged 0", "show D9"],
+           ["B2:D3", "title", "", "merge", "none", "gone", "merge", "B2:D3", "none", "title"])
+    expect("merge: an empty first cell takes the text, a formula that reads it follows", ["set B1 7", "set D5 =B1+1", "merge A1:C2", "show A1", "edit D5", "show D5"], ["7", "=A1+1", "8"])
+    expect("merge: over others takes them in; one cell, whole columns: refused", ["merge A1:B2", "merge D4:E5", "merge B2:D4", "merged 0", "merge A9", "merge A:B", "merged 0"], ["B2:D4", "error -22", "error -22", "B2:D4"])
+    expect("merge: rows and columns put in and taken out: moved, grown, shrunk, gone; undone",
+           ["merge B3:C4", "rows 0 2", "merged 0", "cols 2 1", "merged 0", "rows 5 -1", "merged 0", "cols 2 -2", "merged 0", "undo", "undo", "merged 0", "rows 4 -2", "merged 0", "undo", "merged 0"],
+           ["B5:C6", "B5:D6", "B5:D5", "none", "cols", "rows", "B5:D6", "none", "rows", "B5:D6"])
+    expect("merge: copied along, twice; one cell goes into one that is there; more take it away",
+           ["set A1 x", "merge A1:B1", "copy A1:B2 D1:G2", "merged 0", "show F1", "set A9 y", "copy A9 D1:E1", "show D1", "show E1", "merged 0", "copy A8:B9 D1:E2", "merged 0", "undo", "merged 0"],
+           ["A1:B1 D1:E1 F1:G1", "x", "y", "", "A1:B1 D1:E1 F1:G1", "A1:B1 F1:G1", "copy", "A1:B1 D1:E1 F1:G1"])
+    expect("merge: moved, over itself, to another sheet, what lies in the way gone; undone",
+           ["addsheet Two", "set A1 x", "merge A1:B2", "merge D1:E1", "move A1:B2 B2", "merged 0", "move B2:C3 D1", "merged 0", "move D1:E2 1!A5", "merged 0", "merged 1", "show 1!A5", "undo", "undo", "undo", "merged 0", "merged 1"],
+           ["B2:C3 D1:E1", "D1:E2", "none", "A5:B6", "x", "move", "move", "move", "A1:B2 D1:E1", "none"])
+    expect("merge: a sort of them is refused", ["set A1 2", "set A2 1", "set A3 0", "merge A2:B2", "sort A1:B3 A1", "show A1", "apart A1:B3", "sort A1:B3 A1", "show A1"], ["error -22", "2", "0"])
+    cells = ["set A1 over all", "merge A1:D1", "look A1:D1 0 2 0 1fff2c4 General", "set A2 down", "merge A2:A5", "set B2 1", "set C3 in one", "merge C3:D4", "set F9 last", "merge F9:G12", "addsheet B", "set 1!B2 b", "merge 1!B2:C2"]
+    ask = ["merged 0", "merged 1", "show A1", "show A2", "show C3", "show B2", "looks A1", "show 1!B2"]
+    want = ["A1:D1 A2:A5 C3:D4 F9:G12", "B2:C2", "over all", "down", "in one", "1", "0 2 0 1fff2c4 General", "b"]
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/mg.%s" % (T, ext)
+        got = session(cells + [("save " if ext == "zsheet" else "write ") + p])
+        got = got + session([("load " if ext == "zsheet" else "read ") + p] + ask)
+        check(got[-8:] == want and not any("merged cells" in x for x in got), "merge: kept in a .%s %s" % (ext, got))
+        if ext != "zsheet" and shutil.which("soffice"):
+            to = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-merge" % T, "--headless", "--convert-to", to, "--outdir", T + "/mgo", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/mgo/mg.%s" % (T, to)] + ask)
+            check([" ".join(sorted(x.split())) if ":" in x else x for x in got[-8:]] == want and "merged" not in got[0], "merge: .%s through LibreOffice into its other kind %s" % (ext, got))
+    for seed in ("1", "2", "3"):
+        got = session(["set A1 1", "set C4 t", "set D6 =A1+1", "addsheet T", "merge B2:C3", "storm 6000 " + seed])
+        check(got == ["storm ok, undone whole, enough of them"], "merge: 6000 random steps, storm %s %s" % (seed, got))
+    session(cells + ["save %s/mgf.zsheet" % T])
+    r = run("fuzz", "", T + "/mgf.zsheet", "20000", "13")
+    check(bool(r), "merge: 20000 damaged copies, no harm: %s" % r)
+    r = run("print", "", T + "/mgf.zsheet", T + "/mg.pdf", "0")
+    if shutil.which("pdftotext"):
+        t = subprocess.run(["pdftotext", "-layout", T + "/mg.pdf", "-"], capture_output=True, text=True).stdout
+        check(all(t.count(x) == 1 for x in ("over all", "down", "in one", "last")), "merge: printed, each text once %s" % r)
 
 def part_rules():
     """colours by a condition: what is seen, its order, undone, moved with rows and columns, in every file"""
@@ -947,8 +1025,8 @@ def part_other():
     f = T + "/hand.xlsx"
     zipped(f, FILES_XLSX)
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
-    want = ["read 0 |charts of other kinds, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
-            "lines broken within cells, hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+    want = ["read 0 |charts of other kinds, pictures, comments, colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
+            "hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
             "formulas Sheet cannot compute (their values kept), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
             "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=Rate*2|56.24|0",
@@ -956,12 +1034,12 @@ def part_other():
             "A4|=B3*2+$B$1|1|0", "B4|TRUE|TRUE|0", "C4|=IFNA(5,XOR(TRUE,FALSE))|5|0", "sheet A name of more than thirty-one  3 1", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0"]
     check(got[:len(want)] == want, "xlsx: a file made by hand: shared formulas, names, a prefix, texts in parts, what is left out said %s" % [x for x in zip(got, want) if x[0] != x[1]][:3])
     got = got[len(want):]
-    check(got[:3] == ["33 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Rows)+1",
+    check(got[:3] == ["41 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Rows)+1",
           "xlsx: ... theme colours, a border, a width, a frozen row %s" % got)
     f = T + "/hand.ods"
     zipped(f, FILES_ODS)
     got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1", "show 1!D3"])
-    want = ["read 0 |charts of other kinds, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), looks of whole rows and columns|1 0",
+    want = ["read 0 |charts of other kinds, comments, formulas Sheet cannot compute (their values kept), looks of whole rows and columns|1 0",
             "sheet One 4 5", "A1|2026-12-24 06:00|24/12 2026|1", "B1|-1234.5|-1,234.50 kr|2", "C1|a b  c", "second\tx|a b  c", "second\tx|0",
             "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Later*2|4|0"]
     want += [x for r in (2, 3, 4) for x in ("A%d|1900-01-07|7/1 1900|1" % r, "B%d|7|7|0" % r, "D%d|" % r)]
@@ -1058,7 +1136,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "rules": part_rules, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

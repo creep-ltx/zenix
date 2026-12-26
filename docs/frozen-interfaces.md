@@ -1221,7 +1221,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the end) and the built-in formats `FMT_*` 0-11 (display/office/fx.h). The keys file's action names of zenith-sheet,
   its settings `tools`, `grid-lines`. (Same branch, 2026-12-24, d127-office.md 16:) the chunks `HIDE`, `FILT` and `CHRT`, a
   filter's kinds `FK_*` 1-3 and its texts (a day `\1yyyy-mm-dd`), a chart's kinds `CH_*` 1-4, `CF_LEGEND` 1 and the order of its
-  references; the chunks `PAGE` (2026-12-26, 14.8) with its flags `PS_*` 1, 2, 4, `NAMS` (14.9) and `RULE` (14.10); the function `SUBTOTAL` is number 110; the parts' paths `/usr/lib/zenith-office/filter` and `chart`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
+  references; the chunks `PAGE` (2026-12-26, 14.8) with its flags `PS_*` 1, 2, 4, `NAMS` (14.9), `RULE` (14.10), `ROWH` (14.11) and `MERG` (14.12), a look's flags `ST_*` (8 wrapped); the function `SUBTOTAL` is number 110; the parts' paths `/usr/lib/zenith-office/filter` and `chart`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
   `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `zt_w`'s
   new last field `ext`, whose struct begins with the grid's `struct zts_ops` (display/zt/ztint.h; grows at its end), and the hooks the
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid

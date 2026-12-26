@@ -112,6 +112,7 @@ struct zout;
 int zd_rule(struct filejob *j, const struct area *a, const char *op, const char *v, unsigned fg, unsigned bg);     /* 0, -ENOMEM */
 void zo_rule(struct zout *o, const struct crule *k, int ods);   /* its value as a file has it */
 int zd_span(const char *s, const char *set, int in);     /* s's first bytes that are in the set (in 1) or are not (0) */
+int zd_rows_end(const struct sheet *h);          /* past the last row that is hidden or has a height of its own */
 const char *zd_part(const struct crule *k);     /* *abc*: abc (static); 0: no such condition */
 struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a);      /* the sheet's filter begun; 0: none there */
 /* a condition's text ">5" -> its operator (OP_EQ ..), its value as a file has it in t (cap) */

@@ -53,7 +53,7 @@ int zd_grow(void *pp, int n, int sz)
 }
 
 /* ================================================================ what is left out */
-static const char *const words[L_N] = { "charts of other kinds", "pictures", "comments", "merged cells (shown apart)", "colours by conditions",
+static const char *const words[L_N] = { "charts of other kinds", "pictures", "comments", "some merged cells", "colours by conditions",
     "lists and rules for what is typed", "some filters' conditions", "pivot tables", "links", "lines broken within cells", "fonts and text sizes",
     "row heights", "hidden columns and sheets (all are shown)", "macros", "protection", "looks of parts of a text", "some number formats", "kinds of lines and grounds",
     "formulas Sheet cannot compute (their values kept)", "names for cells (formulas name the cells)", "looks of whole rows and columns",
@@ -66,6 +66,12 @@ struct pageset *zd_page(struct filejob *j, int sh)
     struct sheet *h = j->b->sh[sh];
     if (!h->pr && (h->pr = malloc(sizeof usual))) *h->pr = usual;
     return h->pr;
+}
+int zd_rows_end(const struct sheet *h)
+{
+    int n = h->nrowh;
+    while (n > h->nhid && !bk_hand(h, n - 1)) n--;
+    return n > h->nhid ? n : h->nhid;
 }
 static void say_left(struct filejob *j)
 {
