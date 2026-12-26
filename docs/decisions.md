@@ -600,3 +600,9 @@ PC's 8 x 8 font. The characters it lacks go in a file of our own that loads with
 "It's nice with categories, but it would be nice to add items to them also. For example subscriptions shows the monthly
 total, expanding it shows each individual subscription." Delegated to Claude: one level, an item is a category inside
 another, `i` adds one, Space shows and hides them (docs/d127-office.md 18.3b).
+
+## 2026-12-24: zdesk's own output (partner; recorded 2026-12-26)
+
+Asked whether zdesk should have a setting of its own for the graphics card or the chipset, beside the consoles', the partner
+answered "Sure." Zenith stays on graphics cards only and does not heed it; one desktop at a time. Built as `/etc/screen`'s
+`zdesk-card` (docs/d65-native-rtg.md 12.1).

@@ -2031,7 +2031,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `/sbin/displayd`): their bootblock never writes a card record (D43 section 3). Every other image has the full one.
   **On a card with a Zenix driver** (DESIGN D65, the Graphics cards paragraph below; D63's Pi picture is now the
   VideoCore driver's): at its start, when `CON_CARD`'s `CARD_INFO` finds a driver and `/etc/screen`'s `desktop-card`
-  (else D63's `pi`, its older spelling) is not `off`, displayd asks the kernel for the desktop's picture on its grab's
+  (else D63's `pi`, its older spelling) is not `off` (d65 12.1: its first client's name counts: for "zdesk" also
+  `zdesk-card`, for "zenith" the card always; dlogin leaves the server for a session with another screen), displayd asks the kernel for the desktop's picture on its grab's
   descriptor (`CARD_DESK`: the size from the file or the driver's default; the answer its base, bytes a row and
   format), draws there as on D43's card (the pens in fast RAM, changed rectangles converted; at 8 bits a copy, the 16
   pens and the pointer's three colours through `CARD_PAL`), and the kernel shows it while the desktop's console is in

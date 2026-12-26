@@ -23,6 +23,7 @@
 #define SF_DCARD 64                 /* desktop-card (D65) */
 #define SF_CCELL 128                /* console-cell (D66) */
 #define SF_DSCALE 256               /* desktop-scale (D66): alone it is not a desktop line for the older files */
+#define SF_ZCARD 512                /* zdesk-card (D65 12.1) */
 struct dpyscreen {
     int mode;                   /* DPYM_HIRES, DPYM_LACE, DPYM_SHRES, DPYM_SHRES_LACE ("auto" and no line: hires) */
     char font[32];              /* "font NAME SIZE": NAME; "" the 8 x 8 ("font builtin", "font topaz 8", no line) */
@@ -41,6 +42,7 @@ struct dpyscreen {
     int dc, dcw, dch, dcbits;   /* (D65) desktop-card: dc -1 off, 0 auto (no line), 1 the size (dcbits 0: 8) */
     int ccell;                  /* (D66) console-cell: 0 auto (and no line), else cw | ch << 8 */
     int dscale;                 /* (D66) desktop-scale: 0 auto (and no line), else in halves (2 1x, 3 1.5x, 4, 6, 8) */
+    int zc;                     /* (D65 12.1) zdesk-card: -1 off (zdesk on the chipset), 0 auto (and no line) */
 };
 /* D66: "auto|1|1.5|2|3|4" -> 0 or the scale in halves, -1 another word; the scale's word into b (8 bytes) */
 int dpy_scaleword(const char *w);

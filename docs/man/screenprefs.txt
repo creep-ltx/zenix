@@ -18,6 +18,7 @@ SYNOPSIS
     screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS
     screenprefs [-s] [-y] console-cell auto|8x8|8x16|16x16|16x32
     screenprefs [-s] [-y] desktop-scale auto|1|1.5|2|3|4
+    screenprefs -s zdesk-card auto|off
 
 DESCRIPTION
     One program for every setting of the screen, with three faces. In a
@@ -79,6 +80,12 @@ DESCRIPTION
                      least 640 x 400 (1920 x 1080: 2x; 1024 x 768: 1x).
                      Programs see the smaller size. Changed at once from
                      the window. The chipset's desktop is always 1x.
+    Zdesk shown on   shown when there is a graphics card: as the card
+                     desktop (the card, unless that is off), or the
+                     chipset: zdesk(1) on the Amiga's own video output
+                     while the login screen and Zenith stay on the card.
+                     Root's; from zdesk's next start. Zenith always
+                     takes the card, also when Card desktop is off.
 
     The console's settings, the video standard, the card's size and the
     card's consoles and their text are the system's: only root changes
@@ -115,7 +122,7 @@ DESCRIPTION
     console-cell changes the consoles' text now when they are on a card
     (root), else -s saves it. desktop-scale changes the desktop's scale
     now when it runs on a card, else -s saves it; a user's -s writes
-    their own file.
+    their own file. zdesk-card only saves (-s, root).
 
 KEYS
     Up and Down (or Tab) a setting, Left and Right (or Space) change it;
@@ -136,7 +143,8 @@ OPTIONS
                hires-lace 640x512 91x72", "console-card 800x600
                100x37" (the text at the cell in effect),
                "console-cell auto (8x16) 128x48", "desktop-card
-               800x600x8 (live)", "desktop-scale 2 512x384"; on a
+               800x600x8 (live)", "desktop-scale 2 512x384",
+               "zdesk-card auto"; on a
                PiStorm also the older "pi" lines), the one in effect
                marked *
     -q         the settings in effect, in one line
@@ -160,7 +168,8 @@ FILES
         console-card off|auto|WIDTHxHEIGHT,
         desktop-card off|auto|WIDTHxHEIGHT[xBITS],
         console-cell auto|8x8|8x16|16x16|16x32,
-        desktop-scale auto|1|1.5|2|3|4, and the older
+        desktop-scale auto|1|1.5|2|3|4, zdesk-card auto|off,
+        and the older
         pi off|WIDTHxHEIGHTxBITS (desktop-card's, which Save writes);
         # starts a comment. init reads it
         at every start, displayd when it starts.

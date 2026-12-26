@@ -999,7 +999,7 @@ static char font_name[32];
 static int font_size, file_depth, font_def;     /* font_def: no font line (SCREEN_DEFFONT on the chipset) */
 static int want_q;                      /* D66: the desktop's scale asked for (0 auto, else halves): /etc/screen's, then
                                          * DPY_SCALE's (docs/d66-ui-scaling.md 3) */
-static int file_dc, file_dw, file_dh, file_dbits;
+static int file_dc, file_dw, file_dh, file_dbits, file_zc;
 static int mode_file(void)
 {
     struct dpyscreen sf;
@@ -1008,6 +1008,7 @@ static int mode_file(void)
     file_dw = sf.dcw;                   /* older spelling on a Pi ("pi off": the chipset) */
     file_dh = sf.dch;
     file_dbits = sf.dcbits;
+    file_zc = sf.zc;                    /* D65 12.1: zdesk-card */
     want_q = sf.dscale;                 /* D66 (0: auto) */
     if (!(sf.found & SF_DCARD) && (sf.found & SF_PI)) {
         file_dc = sf.pw ? 1 : -1;
@@ -1497,7 +1498,8 @@ static int scale_now(void) { return 2; }
 static int scale_switch(u32 a) { (void)a; return -ENODEV; }
 #endif
 
-static int screen_up(int con)
+/* D65 12.1: who is the first client says whose output it is: zdesk's own setting; Zenith takes a card always */
+static int screen_up(int con, const char *who)
 {
     cop_reset();                        /* (D69: nothing of an earlier grab's arenas) */
     char dev[12] = "/dev/tty";
@@ -1570,13 +1572,16 @@ static int screen_up(int con)
     base_h = g.height;
     frame_l = base_h > 200 ? 312 : 262;
     int file_mode = mode_file();        /* (D65: its desktop-card line first) */
+    int chip = !strcmp(who, "zdesk") && file_zc < 0;
+    if (!strcmp(who, "zenith") && file_dc < 0)
+        file_dc = 0;
     struct ucard cu;
     int drv = 0;
 #ifndef NO_RTG
     drv = drv_here(&cu);                /* (a driver's card: D43's record is not used, its memory may be in use) */
 #endif
     (void)cu;
-    if (drv_take(file_dc, file_dw, file_dh, file_dbits) || (!drv && card_take())) {   /* D65: a driver's card; D43: the card
+    if (!chip && (drv_take(file_dc, file_dw, file_dh, file_dbits) || (!drv && card_take()))) {   /* D65: a driver's card; D43: the card
                                          * zenixboot RTG handed over; the chipset shows colour 0, the sprite blank */
         memset(ptr_spr + 2, 0, sizeof ms.image);
         mouse_image();
@@ -2590,7 +2595,10 @@ static int hello(struct umsg *m)
             free(c);
             return -ENOTTY;             /* a pseudo-terminal, a service: not a console */
         }
-        int e = screen_up(con);
+        char who[DPY_NAME];
+        memcpy(who, h->name, DPY_NAME);
+        who[DPY_NAME - 1] = 0;
+        int e = screen_up(con, who);
         grabbed_con = con;
         if (e < 0) {
             dprintf(2, "displayd: the console %d could not be taken: %d\n", con, e);
@@ -3940,8 +3948,11 @@ int main(int argc, char **argv)
         u32 kt = sys_ticks();
         pass_ticks = kt;                /* (D69 17: the pass's tick, for the screens' colour debts) */
         while ((m = sys_recv(port, 0)) && (int)m != -1) {
-            int r = req(m);
+            int bye = m->type == DPY_BYE, r = req(m);
             sys_reply(m, r);
+            if (bye && !persist && !has_clients())
+                break;                  /* the last one left: a call behind it is the next server's, which takes the
+                                         * screen anew (dlogin's goodbye and zdesk's hello, D65 12.1) */
             if (rtg && gfd >= 0 && sys_ticks() != kt) {     /* a long pass: the mouse looked at once a tick */
                 kt = sys_ticks();
                 kernel_events();
@@ -4010,7 +4021,7 @@ int main(int argc, char **argv)
         }
         if (has_clients())
             had = 1;
-        else if (had && !persist)
+        else if ((had || grabbed) && !persist)     /* (grabbed: it came and left within one pass) */
             break;
     }
     blit_idle();
