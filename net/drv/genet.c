@@ -246,9 +246,12 @@ int main(int argc, char **argv)
      * has passed since the last frame sent that gets an answer: one longer than a bare ACK (GN_ACK). Nobody answers an ACK,
      * and staying awake for those took the time from netd (uploads 11.5 -> 9.6 MB/s); received frames alone (the broadcasts
      * of a quiet network) keep nobody awake either. No longer than needed: awake it takes turns with every other process
-     * (two ticks of it: a message and its answer between two others 9 -> 15 us on the PiStorm) */
-    u32 sent = gn_ticks() - 2;
-    int sent_us = 0;
+     * (two ticks of it: a message and its answer between two others 9 -> 15 us on the PiStorm). The clock is started by the
+     * first look that finds nothing, not by the frame: reading it for every frame (two calls, and the E-clock is a chip on
+     * the Amiga's bus) took the downloads from 22 to 19 MB/s */
+    enum { NOTHING, SENT, WAITING } await = NOTHING;
+    u32 since = 0;
+    int since_us = 0;
     for (int idle = 0;;) {
         if (drv_wait(idle > 2 ? 2 : idle ? 1 : 0) < 0) break;
         int moved = gn_link_poll(&g, 0);
@@ -274,8 +277,11 @@ int main(int argc, char **argv)
         }
         moved |= send_pending() | (q.x.ntx != 0) | (nrx != 0);
         for (u32 k = 0; k < q.x.ntx; k++)
-            if (q.x.tx[k].piece[0].len > GN_ACK) { sent = gn_ticks(); sent_us = sys_usec(); }
-        idle = moved || q.x.more || npend || nlate || gn_awake(sent, sent_us) ? 0 : idle + 1;
+            if (q.x.tx[k].piece[0].len > GN_ACK) await = SENT;
+        if (moved || q.x.more || npend || nlate) { idle = 0; continue; }
+        if (await == SENT) { since = gn_ticks(); since_us = sys_usec(); await = WAITING; }
+        if (await == WAITING && !gn_awake(since, since_us)) await = NOTHING;
+        idle = await == WAITING ? 0 : idle + 1;
     }
     gn_stop(&g);
     gn_log(&g, "the doorbell closed (ifdown, or netd is gone): the chip stopped");
