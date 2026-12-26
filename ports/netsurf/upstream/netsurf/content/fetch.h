@@ -174,6 +174,13 @@ nserror fetch_start(nsurl *url, nsurl *referer, fetch_callback callback,
  */
 void fetch_abort(struct fetch *f);
 
+/**
+ * (Zenix patch 0050) the bytes of one fetch at most, unpacked: past it the
+ * fetch fails.  Not for a download, which is written to the disk as it comes.
+ */
+extern size_t fetch_size_max;
+void fetch_unlimited(struct fetch *f);
+
 
 /**
  * Check if a URL's scheme can be fetched.

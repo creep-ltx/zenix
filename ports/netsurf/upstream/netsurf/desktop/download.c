@@ -262,6 +262,7 @@ nserror download_context_create(llcache_handle *llcache,
 	ctx->window = NULL;
 
 	llcache_handle_change_callback(llcache, download_callback, ctx);
+	llcache_handle_unlimited(llcache);	/* (Zenix patch 0050) */
 
 	return NSERROR_OK;
 }

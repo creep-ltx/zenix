@@ -445,8 +445,12 @@ more memory than is free says so instead of failing.
   settings` (`javascript yes|no`, `script-time`, `script-memory`), `zenith-web` hands its start to `zenith-web-js`
   with `javascript yes`, F6 hands the page over and back (`-H`, `-t N`, several URLs), cookies saved first; the two never
   hold their memory at once.
-- **Storage:** `localStorage` in `~/.config/zenith-web/storage/` (a file a site, written at the end and when a page
-  goes; mode 600, as the cookies), at most 512 KB a site. `sessionStorage` in memory.
+- **Storage:** `localStorage` in `~/.config/zenith-web/storage/` (mode 700), a file a site (mode 600, as the cookies),
+  `local-SCHEME-HOST-PORT.json`, named in C from the page's origin; at most 512 KB a site (past it `setItem` throws
+  QuotaExceededError). Written whole through a rename, a second after a change and when the page goes; a save reads
+  the file first, so two tabs of a site keep each other's keys. The files go with the cookies (Clear cookies, the
+  setting `cookies session`). Pages from the disk share `local-file.json`. (*verified* 2026-12-25; until then nothing
+  was kept: audit desktop2-04, `zenix/zjsstore.c`, patch 0048.) `sessionStorage` in memory, a page's own.
 - **Step 4: canvas 2D and Web Audio** (the cracktro; built 2026-12-18 as docs/d90-modern-web.md sections 7-14 say). Canvas: netsurf-switch's `qjs_canvas.c` and
   its `html/canvas.c` draw into an ARGB bitmap (paths, fills, `drawImage`, `getImageData`), which Zenith shows as any
   picture (`dpy_image_argb`, uploaded when changed; at most one upload a frame, timed by `requestAnimationFrame` from
@@ -480,7 +484,7 @@ Built 2026-12-17 on branch `d84-webjs` as section 14 (revision 2) says; *measure
 (an A1200 with a cycle-exact 68020, run in fast mode: the emulated time is a stock 68020's, so the times below are what
 a 14 MHz 68EC020 takes; still an emulator, not a real machine) and on the PC (64-bit, ASan).
 
-**What works.** `zenith-web-js` runs ES2023 scripts (QuickJS-ng 0.17.0) through netsurf-switch's back end on NetSurf
+**What works.** `zenith-web-js` runs ES2023 scripts (QuickJS-ng 0.17.0 then, 0.19.0 since 2026-12-25: section 21) through netsurf-switch's back end on NetSurf
 3.11 with Zenix's four patches: `document.write` while a page is parsed, the DOM (`getElementById`, `textContent`,
 `innerHTML`, `className` ...), timers, click handlers, `location.href`, module scripts, and **pages drawn again after a
 script changes them** (patch 0001: a timer's and a click's changes are on the screen, `zwebjs-js.png`,
@@ -738,6 +742,15 @@ Zenix patch 0013 and the front end's `zpopup.c` fix them.
   anything else one `-`; `TITLE-1.html` and on when taken, `O_EXCL`: never over a file) and the window's bar says
   where ("Zenix cannot print: the page is saved as ~/Report-March-m3.html"), as downloads do. No PDF writer.
 
+**Changed 2026-12-25** (audit desktop2-12, patch 0049, *verified* on the PC): `print()` writes nothing by itself. The
+bar asks "No printing here: save HOST's page as ~/Documents/NAME.html?" (Save, No), once for each key or click of the
+user's however often a script calls it (30 calls in a loop left 30 files). What is saved is still the page as the
+script has made it (`outerHTML`), not NetSurf's copy of the source: a report made by a script would be empty there.
+The page written into `window.open('')` is shown as `window:N` by a small fetcher in `zpopup.c`, no longer as a
+`file:` page: it has the origin, the base address and the script rule of the page that wrote it (`html_opener_hook`),
+as in other browsers. Its text still waits in `~/.cache/zenith-web/window-1.html` to `-8.html` (now mode 600), removed
+when the browser ends.
+
 **Tests.** `tools/browser-host-test.sh` (122 PASS; the host's front end now says NetSurf's clips with `CLIPS=1`, and
 `open`/`bar` lines): the four stats in one row, each label above its number (also without JavaScript), the badge's
 and the button's fills and texts inside their clips, the click not passed to the header, the new tab's page, the
@@ -783,3 +796,41 @@ Form controls' own text (a field's "ab") is drawn by NetSurf's form code at its 
 Measured against Firefox page by page with a harness of its own, and the first gaps fixed (the text size, the
 default style sheet, units, flex, line heights, placeholders, gradients): docs/d94-render.md. The note above that
 form controls' text looks small at 1.5x was the text size: every text was drawn 13.5 % small (section 3 there).
+
+## 21. Limits against hostile pages (the audit of 2026-12-24)
+
+- **One page's size** (desktop2-05, patch 0050): 370 KB of gzip became 64 MB in memory. `content/fetch.c` counts what a
+  fetch hands on, unpacked, and ends it past the setting `page-max` (auto: a quarter of the fast RAM free at the start,
+  2 MB at least, 32 MB at most) with "it is larger than N KB, the most the setting page-max allows" on the error page.
+  It holds for whatever asks: a page, a picture, a style sheet, a script's `fetch()` and its modules. A download has no
+  limit, packed or not: `fetch_http.c` hands on the first bytes of a packed body alone and the rest at its next poll,
+  when NetSurf has said whether it is one (28 KB of gzip can be 8 MB, unpacked in one go before). *verified* on the PC.
+- **Nesting** (desktop2-02, -03, -11, -15, patches 0047 and 0051). The stack is 128 KB. Boxes: 120 inside each other,
+  deeper contents left out; drawn, a box is 744 bytes (`html_redraw_box` 584, `html_redraw_box_children` 88, their
+  arguments), laid out at most 560 (a grid in a grid; 900 before 0051 split `layout_flex`), both from gcc's
+  `-fstack-usage` and the code: 89 KB at the limit. *Verified* in FS-UAE (68020): the deep test page with grids and flex
+  boxes nested past the limit takes 82,552 of the 130,172 bytes at the deepest. The document's own tree has no such limit when a script makes it,
+  so nothing calls itself once a level of it: libdom lets a subtree go, clones it and collects its text by loops,
+  and so does the back end's `getElementsByTagName`. The HTML parser makes the 513th open element its neighbour's
+  sibling, as Firefox and Chrome do. A script that reads a box's place has the page laid out on the script's stack:
+  only with 16 KB and 640 bytes for each of the page's nested boxes left (`box_nest`; an ordinary page's 25 boxes need
+  32 KB, less than the 48 KB asked before; a page at the limit 91 KB), else it reads the last layout's places.
+- **Cookies for everybody** (desktop2-07, patch 0052). Without libnspsl (636 KB, section 3) `evil.co.uk` could set a
+  cookie for every `.co.uk` site. `urldb.c` refuses such a domain by a table of 1 KB: `co`, `com`, `org`, `net`, `ac`,
+  `gov` and their kind under any country's two letters, and the national and hosting names met most (`github.io`,
+  `netlify.app`, `blogspot.*` ...), each checked against publicsuffix.org's list. What the table lacks is still
+  taken. Two letters under a country are not refused by rule: `dn.se` is a site.
+- **Small ones** (desktop2-09, -10). A name's lookup stopped by the user frees its place, so the next try asks netd again
+  (it waited 25 s and failed); the keyring's password for a web login goes to a host by itself once, the last 16 hosts
+  remembered in a ring (the 17th was tried for ever).
+- **Frames, timers, slow servers** (desktop2-13, patch 0053, `zjs.c`, `fetch_http.c`): the numbers and what is left
+  without a limit are in docs/limits.md, "The browser". `script-memory` holds a page's and its frames' scripts
+  together (each frame had it whole).
+- **QuickJS-ng 0.19.0** (desktop2-08, 2026-12-25; 0.17.0 before). 0.18 and 0.19 fix memory errors a script can reach
+  (contexts made without memory, WeakMap, JSON, RegExp, Array.find after an interrupt, typed arrays), and seed the
+  hash tables per run. Zenix's patches carried over: of 67 changes four had to be done by hand. New for them: the
+  collector's object list has a hash of its own, masked as the others (0007: Emu68); 0040's own opcode for
+  `obj[key] = val` is gone, since the engine converts the key once by itself now (after the value, as the language has
+  it); the interrupt handler and `JS_LoadModule` changed (0054). An out-of-memory error can no longer be caught by the
+  script. The seeds come from the clock (Zenix's build has no other source in the engine). On a 32-bit PC nine small
+  loops ran as fast as before, within 5 %.

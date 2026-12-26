@@ -1070,7 +1070,7 @@ diff -ruN a/netsurf/resources/default.css b/netsurf/resources/default.css
 diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -1727,6 +1727,13 @@
+@@ -1782,6 +1782,13 @@
      return js_dup(v);
  }
  
@@ -1084,7 +1084,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
  static void js_trigger_gc(JSRuntime *rt, size_t size)
  {
      bool force_gc;
-@@ -26025,10 +26032,15 @@
+@@ -26479,10 +26486,15 @@
  
      /* store the class source code in the constructor. */
      js_free(ctx, ctor_fd->source);
@@ -1100,7 +1100,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
  
      /* consume the '}' */
      if (next_token(s))
-@@ -37855,9 +37867,13 @@
+@@ -38445,9 +38457,13 @@
              /* the end of the function source code is after the last
                  token of the function source stored into s->last_ptr */
              fd->source_len = s->last_ptr - ptr;
@@ -1114,7 +1114,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
  
              goto done;
          }
-@@ -37893,9 +37909,13 @@
+@@ -38483,9 +38499,13 @@
  
          /* save the function source code */
          fd->source_len = s->buf_ptr - ptr;

@@ -71,7 +71,7 @@ From: Zenix (2026-12-18).
  #include "list.h"
  #include "quickjs.h"
  #include "libregexp.h"
-@@ -9993,39 +10043,39 @@
+@@ -10417,39 +10467,39 @@
          return true;
      case JS_CLASS_INT16_ARRAY:
          if (unlikely(idx >= p->u.array.count)) return false;
@@ -120,7 +120,7 @@ From: Zenix (2026-12-18).
          return true;
      default:
          return false;
-@@ -10890,7 +10940,7 @@
+@@ -11318,7 +11368,7 @@
                  goto ta_immutable;
              if (unlikely(idx >= (uint32_t)p->u.array.count))
                  goto ta_out_of_bound;
@@ -129,7 +129,7 @@ From: Zenix (2026-12-18).
              break;
          case JS_CLASS_INT32_ARRAY:
          case JS_CLASS_UINT32_ARRAY:
-@@ -10900,7 +10950,7 @@
+@@ -11328,7 +11378,7 @@
                  goto ta_immutable;
              if (unlikely(idx >= (uint32_t)p->u.array.count))
                  goto ta_out_of_bound;
@@ -138,7 +138,7 @@ From: Zenix (2026-12-18).
              break;
          case JS_CLASS_BIG_INT64_ARRAY:
          case JS_CLASS_BIG_UINT64_ARRAY:
-@@ -10913,7 +10963,7 @@
+@@ -11341,7 +11391,7 @@
                      goto ta_immutable;
                  if (unlikely(idx >= (uint32_t)p->u.array.count))
                      goto ta_out_of_bound;
@@ -147,7 +147,7 @@ From: Zenix (2026-12-18).
              }
              break;
          case JS_CLASS_FLOAT16_ARRAY:
-@@ -10923,7 +10973,7 @@
+@@ -11351,7 +11401,7 @@
                  goto ta_immutable;
              if (unlikely(idx >= (uint32_t)p->u.array.count))
                  goto ta_out_of_bound;
@@ -156,7 +156,7 @@ From: Zenix (2026-12-18).
              break;
          case JS_CLASS_FLOAT32_ARRAY:
              if (JS_ToFloat64Free(ctx, &d, val))
-@@ -10932,7 +10982,7 @@
+@@ -11360,7 +11410,7 @@
                  goto ta_immutable;
              if (unlikely(idx >= (uint32_t)p->u.array.count))
                  goto ta_out_of_bound;
@@ -165,8 +165,8 @@ From: Zenix (2026-12-18).
              break;
          case JS_CLASS_FLOAT64_ARRAY:
              if (JS_ToFloat64Free(ctx, &d, val)) {
-@@ -10954,7 +11004,7 @@
-                         return JS_ThrowTypeErrorOrFalse(ctx, flags, "out-of-bound numeric index");
+@@ -11382,7 +11432,7 @@
+                         return JS_ThrowTypeErrorOrFalse(ctx, flags, "out-of-bounds numeric index");
                  return true; // per spec: no OOB exception
              }
 -            p->u.array.u.double_ptr[idx] = d;
@@ -174,7 +174,7 @@ From: Zenix (2026-12-18).
              break;
          default:
              goto slow_path;
-@@ -60142,23 +60192,23 @@
+@@ -60995,23 +61045,23 @@
      case JS_CLASS_UINT8_ARRAY:
          return js_int32(p->u.array.u.uint8_ptr[idx]);
      case JS_CLASS_INT16_ARRAY:
@@ -207,7 +207,7 @@ From: Zenix (2026-12-18).
      }
  
      abort(); /* unreachable */
-@@ -60573,17 +60623,17 @@
+@@ -61426,17 +61476,17 @@
          break;
      case 1:
          for(; k < final; k++) {
@@ -228,7 +228,7 @@ From: Zenix (2026-12-18).
          }
          break;
      default:
-@@ -60820,7 +60870,7 @@
+@@ -61671,7 +61721,7 @@
              uint16_t v;
          scan16:
              pv = p->u.array.u.uint16_ptr;
@@ -237,7 +237,7 @@ From: Zenix (2026-12-18).
              for (; k != stop; k += inc) {
                  if (pv[k] == v) {
                      res = k;
-@@ -60839,7 +60889,7 @@
+@@ -61690,7 +61740,7 @@
              uint32_t v;
          scan32:
              pv = p->u.array.u.uint32_ptr;
@@ -246,7 +246,7 @@ From: Zenix (2026-12-18).
              for (; k != stop; k += inc) {
                  if (pv[k] == v) {
                      res = k;
-@@ -60857,7 +60907,7 @@
+@@ -61708,7 +61758,7 @@
              if (special != special_includes)
                  goto done;
              for (; k != stop; k += inc) {
@@ -255,7 +255,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60866,7 +60916,7 @@
+@@ -61717,7 +61767,7 @@
              // special case: includes also finds negative zero
              const uint16_t *pv = p->u.array.u.fp16_ptr;
              for (; k != stop; k += inc) {
@@ -264,7 +264,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60874,7 +60924,7 @@
+@@ -61725,7 +61775,7 @@
          } else if (hf = tofp16(d), d == fromfp16(hf)) {
              const uint16_t *pv = p->u.array.u.fp16_ptr;
              for (; k != stop; k += inc) {
@@ -273,7 +273,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60890,7 +60940,7 @@
+@@ -61741,7 +61791,7 @@
              if (special != special_includes)
                  goto done;
              for (; k != stop; k += inc) {
@@ -282,7 +282,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60898,7 +60948,7 @@
+@@ -61749,7 +61799,7 @@
          } else if ((f = (float)d) == d) {
              const float *pv = p->u.array.u.float_ptr;
              for (; k != stop; k += inc) {
@@ -291,7 +291,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60914,7 +60964,7 @@
+@@ -61765,7 +61815,7 @@
              if (special != special_includes)
                  goto done;
              for (; k != stop; k += inc) {
@@ -300,7 +300,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60922,7 +60972,7 @@
+@@ -61773,7 +61823,7 @@
          } else {
              const double *pv = p->u.array.u.double_ptr;
              for (; k != stop; k += inc) {
@@ -309,7 +309,7 @@ From: Zenix (2026-12-18).
                      res = k;
                      break;
                  }
-@@ -60940,7 +60990,7 @@
+@@ -61791,7 +61841,7 @@
              uint64_t v;
          scan64:
              pv = p->u.array.u.uint64_ptr;
@@ -318,7 +318,7 @@ From: Zenix (2026-12-18).
              for (; k != stop; k += inc) {
                  if (pv[k] == v) {
                      res = k;
-@@ -61273,48 +61323,48 @@
+@@ -62120,48 +62170,48 @@
  }
  
  static int js_TA_cmp_int16(const void *a, const void *b, void *opaque) {
@@ -381,7 +381,7 @@ From: Zenix (2026-12-18).
  }
  
  static JSValue js_TA_get_int8(JSContext *ctx, const void *a) {
-@@ -61326,39 +61376,39 @@
+@@ -62173,39 +62223,39 @@
  }
  
  static JSValue js_TA_get_int16(JSContext *ctx, const void *a) {

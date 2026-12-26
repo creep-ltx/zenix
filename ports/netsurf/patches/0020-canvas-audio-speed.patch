@@ -145,9 +145,37 @@ From: Zenix (2026-12-18, D95).
  				this._at = at + take;
  				got += take;
  			}
+--- a/quickjs/cutils.h
++++ b/quickjs/cutils.h
+@@ -1888,8 +1888,14 @@
+     return ticks * (NANOSEC / configTICK_RATE_HZ);
+ }
+ #else
++#ifdef QJS_PLATFORM_CLOCK  /* (Zenix patch 0020: the platform's microseconds, D95) */
++uint64_t qjs_platform_mono_us(void);
++int64_t qjs_platform_wall_us(void);
++#endif
+ static inline uint64_t js__hrtime_ns(void) {
+-#if defined(__DJGPP)
++#if defined(QJS_PLATFORM_CLOCK)
++  return qjs_platform_mono_us() * 1000;
++#elif defined(__DJGPP)
+   struct timeval tv;
+   if (gettimeofday(&tv, NULL))
+     abort();
+@@ -1909,6 +1915,9 @@
+ // application's _gettimeofday. Replace with an embedder callback: the embedder
+ // registers it with QuickJS, QuickJS invokes it when it needs the current time.
+ static inline int64_t js__gettimeofday_us(void) {
++#ifdef QJS_PLATFORM_CLOCK
++    return qjs_platform_wall_us();
++#endif
+     struct timeval tv;
+ #ifdef _WIN32
+     gettimeofday_msvc(&tv);
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -18093,6 +18093,9 @@
+@@ -18507,6 +18507,9 @@
  }
  
  /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
@@ -157,31 +185,3 @@ From: Zenix (2026-12-18, D95).
  static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                                 JSValueConst this_obj, JSValueConst new_target,
                                 int argc, JSValueConst *argv, int flags)
---- a/quickjs/cutils.h
-+++ b/quickjs/cutils.h
-@@ -1606,8 +1606,14 @@
-   return (uint64_t) result;
- }
- #else
-+#ifdef QJS_PLATFORM_CLOCK  /* (Zenix patch 0020: the platform's microseconds, D95) */
-+uint64_t qjs_platform_mono_us(void);
-+int64_t qjs_platform_wall_us(void);
-+#endif
- static inline uint64_t js__hrtime_ns(void) {
--#ifdef __DJGPP
-+#if defined(QJS_PLATFORM_CLOCK)
-+  return qjs_platform_mono_us() * 1000;
-+#elif defined(__DJGPP)
-   struct timeval tv;
-   if (gettimeofday(&tv, NULL))
-     abort();
-@@ -1624,6 +1630,9 @@
- #endif
- 
- static inline int64_t js__gettimeofday_us(void) {
-+#ifdef QJS_PLATFORM_CLOCK
-+    return qjs_platform_wall_us();
-+#endif
-     struct timeval tv;
- #ifdef _WIN32
-     gettimeofday_msvc(&tv);

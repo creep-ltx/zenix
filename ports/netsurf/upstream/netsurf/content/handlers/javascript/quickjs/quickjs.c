@@ -43,7 +43,7 @@
 
 
 /* abort long-running scripts via the runtime interrupt hook */
-static int qjs_interrupt_handler(JSRuntime *rt, void *opaque)
+static int qjs_interrupt_handler(JSContext *ctx, void *opaque)
 {
 	struct jsheap *heap = opaque;
 	uint64_t now;
@@ -78,7 +78,7 @@ void qjs_deadline_stop(struct jsthread *thread)
 
 bool qjs_out_of_time(struct jsthread *thread)
 {
-	return qjs_interrupt_handler(thread->heap->rt, thread->heap) != 0;
+	return qjs_interrupt_handler(thread->ctx, thread->heap) != 0;
 }
 
 /* minimal console for script diagnostics */
@@ -186,7 +186,7 @@ js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **out)
 	if (heap == NULL)
 		return NSERROR_BAD_PARAMETER;
 
-	if (!qjs_platform_thread_ok(heap))
+	if (!qjs_platform_thread_ok(heap, win_priv))
 		return NSERROR_NOMEM;	/* (Zenix patch 0004: the page without its scripts) */
 
 	thread = calloc(1, sizeof(*thread));
@@ -214,8 +214,23 @@ js_newthread(jsheap *heap, void *win_priv, void *doc_priv, jsthread **out)
 /* exported interface documented in js.h */
 nserror js_closethread(jsthread *thread)
 {
+	JSValue global, fn, r;
+
 	if (thread == NULL)
 		return NSERROR_OK;
+	/* (Zenix patch 0048) what localStorage has not written yet */
+	global = JS_GetGlobalObject(thread->ctx);
+	fn = JS_GetPropertyStr(thread->ctx, global, "__ns_closing");
+	if (!thread->closed && JS_IsFunction(thread->ctx, fn)) {
+		qjs_deadline_start(thread);
+		r = JS_Call(thread->ctx, fn, global, 0, NULL);
+		qjs_deadline_stop(thread);
+		if (JS_IsException(r))
+			qjs_dump_error(thread->ctx);
+		JS_FreeValue(thread->ctx, r);
+	}
+	JS_FreeValue(thread->ctx, fn);
+	JS_FreeValue(thread->ctx, global);
 	thread->closed = true;
 	qjs_modules_closethread(thread);
 	qjs_dom_closethread(thread);

@@ -60,7 +60,9 @@ enum llcache_retrieve_flag {
 	/**< No error pages */
 	LLCACHE_RETRIEVE_NO_ERROR_PAGES = (1 << 2),
 	/**< Stream data (implies that object is not cacheable) */
-	LLCACHE_RETRIEVE_STREAM_DATA    = (1 << 3)
+	LLCACHE_RETRIEVE_STREAM_DATA    = (1 << 3),
+	/** (Zenix patch 0050) A download: any size */
+	LLCACHE_RETRIEVE_UNLIMITED      = (1 << 4)
 };
 
 /** Low-level cache event types */
@@ -238,6 +240,13 @@ nserror llcache_handle_abort(llcache_handle *handle);
  * \return NSERROR_OK on success, appropriate error otherwise
  */
 nserror llcache_handle_force_stream(llcache_handle *handle);
+
+/**
+ * (Zenix patch 0050) The object is a download: fetch_size_max is not for it
+ *
+ * \param handle  Its handle
+ */
+void llcache_handle_unlimited(llcache_handle *handle);
 
 /**
  * (Zenix patch 0037) Let go of a fetched object's source once its only user

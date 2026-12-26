@@ -48,6 +48,7 @@ static const struct key K[] = {
     { "animations", T_BOOL, 0, O(animations), 0, 0, 0, "yes" },
     { "adverts", T_ENUM, 0, O(adverts_block), 0, 0, "show block", "show" },
     { "cache", T_INT, 0, O(cache_kb), 256, 4096, 0, "1024" },
+    { "page-max", T_INT, 0, O(page_max), 256, 1048576, "auto", "auto" },
     { "logins-save", T_BOOL, 0, O(logins_save), 0, 0, 0, "yes" },
     { "logins-fill", T_ENUM, 0, O(logins_fill_auto), 0, 0, "ask auto", "auto" },
     { "script-source", T_BOOL, 0, O(script_source), 0, 0, 0, "no" },     /* (D116) */

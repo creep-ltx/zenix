@@ -13,10 +13,10 @@ From: Zenix (2026-12-17).
 
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -5606,10 +5606,17 @@ static int init_shape_hash(JSRuntime *rt)
-     return 0;
- }
- 
+@@ -5937,10 +5937,17 @@
+ // Scripts choose the atoms: integers below 2**31 are atoms as they are.
+ // Without |seed|, the integers that share a bucket in a table of a given
+ // size can be computed ahead of time.
 +/* (Zenix patch 0007) Each index computed from a multiplicative hash by a
 +   right shift of a register count is masked to its table's size: Emu68 (the
 +   PiStorm's 68040 JIT) keeps a muls.l product's upper 32 bits in the host
@@ -24,15 +24,15 @@ From: Zenix (2026-12-17).
 +   16-entry table and find_own_property walked the junk past it for ever
 +   (zenith-web-js hung making its first page's context). The mask removes
 +   exactly those bits; on a correct CPU the results are unchanged. */
- static uintptr_t hash_atom(JSAtom atom, uintptr_t mask)
+ static uintptr_t hash_atom(JSAtom atom, uintptr_t mask, uint32_t seed)
  {
      int shift = 1 + clz_uintptr(mask+1);
--    return hash_uintptr(atom) >> shift;
-+    return (hash_uintptr(atom) >> shift) & mask;
+-    return hash_uintptr(atom ^ seed) >> shift;
++    return (hash_uintptr(atom ^ seed) >> shift) & mask;
  }
  
- static uint32_t shape_hash(uint32_t h, uint32_t val)
-@@ -5620,7 +5627,7 @@ static uint32_t shape_hash(uint32_t h, uint32_t val)
+ // The hash of a shape is the hash of its prototype followed by one step
+@@ -5964,7 +5971,7 @@
  /* truncate the shape hash to 'hash_bits' bits */
  static uint32_t get_shape_hash(uint32_t h, int hash_bits)
  {
@@ -41,7 +41,7 @@ From: Zenix (2026-12-17).
  }
  
  static uint32_t shape_initial_hash(JSObject *proto)
-@@ -24204,7 +24211,7 @@ static int update_var_htab(JSContext *ctx, JSFunctionDef *fd)
+@@ -24650,7 +24657,7 @@
      k = 0;
      m--;
  insert:
@@ -50,7 +50,7 @@ From: Zenix (2026-12-17).
      do {
          i = hash32(fd->vars[k].var_name);
          j = 1;
-@@ -24227,7 +24234,7 @@ static int find_var_htab(JSFunctionDef *fd, JSAtom var_name)
+@@ -24673,7 +24680,7 @@
      i = hash32(var_name);
      j = 1;
      m = fd->var_count + fd->var_count/5;
@@ -59,3 +59,12 @@ From: Zenix (2026-12-17).
      for (;;) {
          p = &fd->vars_htab[i & m];
          if (*p == UINT32_MAX)
+@@ -39068,7 +39075,7 @@
+ // low bits, and those of a multiple, are the same for all objects.
+ static uint32_t js_object_list_get_hash(JSObject *p, uint32_t hash_size)
+ {
+-    return hash_uintptr((uintptr_t)p) >> (1 + clz_uintptr(hash_size));
++    return (hash_uintptr((uintptr_t)p) >> (1 + clz_uintptr(hash_size))) & (hash_size - 1); /* (Zenix patch 0007) */
+ }
+ 
+ static int js_object_list_resize_hash(JSContext *ctx, JSObjectList *s,

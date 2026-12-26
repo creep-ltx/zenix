@@ -498,6 +498,7 @@ html_document_user_data_handler(dom_node_operation operation,
 
 
 bool (*html_scripting_hook)(struct nsurl *url);	/* (Zenix patch 0041) */
+struct nsurl *(*html_opener_hook)(struct nsurl *url);	/* (0049) */
 
 static nserror
 html_create_html_data(html_content *c, const http_parameter *params)
@@ -517,7 +518,10 @@ html_create_html_data(html_content *c, const http_parameter *params)
 	c->document = NULL;
 	c->quirks = DOM_DOCUMENT_QUIRKS_MODE_NONE;
 	c->encoding = NULL;
-	c->base_url = nsurl_ref(content_get_url(&c->base));
+	c->base_url = html_opener_hook != NULL ?	/* (Zenix patch 0049) */
+			html_opener_hook(content_get_url(&c->base)) : NULL;
+	c->base_url = nsurl_ref(c->base_url != NULL ? c->base_url :
+			content_get_url(&c->base));
 	c->base_target = NULL;
 	c->aborted = false;
 	c->refresh = false;
@@ -549,6 +553,7 @@ html_create_html_data(html_content *c, const http_parameter *params)
 	c->scripts_count = 0;
 	c->scripts = NULL;
 	c->jsthread = NULL;
+	c->box_nest = 0;
 
 	/* (Zenix patch 0041, D120) scripts per site: the front end's rule for the
 	 * page's address, which may load the JavaScript part first */

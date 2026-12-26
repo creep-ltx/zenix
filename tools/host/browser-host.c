@@ -63,8 +63,8 @@ void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 #ifdef HOST_JS
 #include "zanim.h"
 #include "html/box_inspect.h"
-/* (D120, patch 0041) the stack a script's layout may use: the PC's is big */
-unsigned long zweb_stack_left(void) { return ~0ul; }
+/* (D120, patches 0041, 0051) the stack a script's layout may use: the PC's is big; STACKLEFT=BYTES */
+unsigned long zweb_stack_left(void) { return getenv("STACKLEFT") ? strtoul(getenv("STACKLEFT"), 0, 10) : ~0ul; }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "status TEXT") */
@@ -78,7 +78,13 @@ void zweb_status(const char *fmt, ...)  /* (round 14: STATUS=1 prints it, "statu
     va_end(ap);
 }
 /* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
-void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
+unsigned zweb_acts = 1;                 /* (zweb.c's: the user's clicks and keys) */
+void host_open_here(const char *url);   /* (OPENHERE=1: a new tab's page shown in place of the first) */
+void zweb_open(const char *url, int tab)
+{
+    printf("open %s %d\n", url, tab);
+    if (getenv("OPENHERE")) host_open_here(url);
+}
 /* zweb_info: tools/host/zlogin-host.c ("bar TEXT | BUTTON ...", answered by the step "answer N") */
 static nserror schedule(int t, void (*cb)(void *), void *p);
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
@@ -229,6 +235,7 @@ void *__wrap_realloc(void *p, size_t n)
 
 /* (D111) after a pass in which a request failed: NetSurf's caches emptied, as zweb.c's low_memory does on Zenix */
 #include "content/llcache.h"
+#include "content/fetch.h"
 static void mc_low(void)
 {
     static unsigned long seen;
@@ -277,6 +284,15 @@ static void sched_run(void)
     }
 }
 static struct gui_misc_table misc = { .schedule = schedule };
+#ifdef HOST_JS
+void host_open_here(const char *url)
+{
+    nsurl *u;
+    if (nsurl_create(url, &u) != NSERROR_OK) return;
+    browser_window_navigate(bw, u, NULL, BW_NAVIGATE_HISTORY, NULL, NULL, NULL);
+    nsurl_unref(u);
+}
+#endif
 
 #ifndef HOST_JS
 /* (Zenix patch 0036) the core tells the front end of a form the user sends: zenith-web's saved logins (zlogin.c, in
@@ -831,6 +847,25 @@ static void dump_boxes(struct box *b)
     }
 }
 
+/* downloads: counted ("download NAME", "download done N bytes" or "download failed: WHY") */
+#include "netsurf/download.h"
+#include "desktop/download.h"
+struct gui_download_window { unsigned long got; struct download_context *c; };
+static struct gui_download_window *d_create(struct download_context *c, struct gui_window *g)
+{
+    (void)g;
+    struct gui_download_window *w = calloc(1, sizeof *w);
+    w->c = c;
+    printf("download %s\n", download_context_get_filename(c));
+    return w;
+}
+static nserror d_data(struct gui_download_window *w, const char *p, unsigned int n) { (void)p; w->got += n; return NSERROR_OK; }
+static void d_error(struct gui_download_window *w, const char *why)
+{ printf("download failed: %s\n", why); download_context_destroy(w->c); free(w); }
+static void d_done(struct gui_download_window *w)
+{ printf("download done %lu bytes\n", w->got); download_context_destroy(w->c); free(w); }
+static struct gui_download_table downloads = { .create = d_create, .data = d_data, .error = d_error, .done = d_done };
+
 static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
@@ -882,7 +917,9 @@ int main(int argc, char **argv)
         box_anim_forget = zak_forget;
     }
 #endif
-    struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
+    struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout,
+                              .download = &downloads };
+    if (getenv("PAGEMAX")) fetch_size_max = (size_t)atol(getenv("PAGEMAX")) << 10;     /* (audit desktop2-05) */
     if (getenv("ZFRAC") && *getenv("ZFRAC") == '0')
         zfrac = 0;
     plot_text_turns = getenv("ZTURN") && *getenv("ZTURN") == '1';
@@ -1018,6 +1055,7 @@ int main(int argc, char **argv)
         quiet = false;
         printf("click %d %d\n", found_x, found_y);
         if (found_x >= 0) {
+            zweb_acts++;
             browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, found_x, found_y);
             browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, found_x, found_y);
         }
@@ -1054,6 +1092,9 @@ int main(int argc, char **argv)
                 }
                 printf("at %d %d\n", x, y);
                 if (x >= 0) {
+#ifdef HOST_JS
+                    zweb_acts++;
+#endif
                     browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);
                     browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, x, y);
                 }
@@ -1078,7 +1119,11 @@ int main(int argc, char **argv)
 #ifdef HOST_JS
             else if (!strncmp(st, "answer ", 7))      /* (D110) the bar's button N */
                 host_answer(atoi(st + 7));
+            else if (!strncmp(st, "go ", 3))            /* (an address typed; stop: the Stop button) */
+                host_open_here(st + 3);
 #endif
+            else if (!strcmp(st, "stop"))
+                browser_window_stop(bw);
             else if (!strcmp(st, "draw")) {             /* the page as it is now */
                 browser_window_reformat(bw, false, page_w, 600);
                 browser_window_get_extents(bw, true, &w, &h);

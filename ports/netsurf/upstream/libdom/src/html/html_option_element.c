@@ -155,7 +155,7 @@ dom_exception dom_html_option_element_set_default_selected(
  * Helper for dom_html_option_element_get_text
  */
 static dom_exception dom_html_option_element_get_text_node(
-	dom_node_internal *n, dom_string **text)
+	dom_node_internal *n, dom_string **text, int depth)
 {
 	dom_string *node_name = NULL;
 	dom_string *node_ns = NULL;
@@ -201,9 +201,12 @@ static dom_exception dom_html_option_element_get_text_node(
 			}
 			dom_string_unref(node_name);
 
-			/* Get text inside child node 'n' */
-			dom_html_option_element_get_text_node(n,
-					(str == NULL) ? &str : &ret);
+			/* Get text inside child node 'n' (Zenix patch 0051:
+			 * a call a level: 32 at most) */
+			if (depth < 32)
+				dom_html_option_element_get_text_node(n,
+					(str == NULL) ? &str : &ret,
+					depth + 1);
 		} else {
 			/* Handle other nodes with their get_text_content
 			 * specialisation */
@@ -242,7 +245,7 @@ dom_exception dom_html_option_element_get_text(
 	dom_html_option_element *option, dom_string **text)
 {
 	return dom_html_option_element_get_text_node(
-			(dom_node_internal *) option, text);
+			(dom_node_internal *) option, text, 0);
 }
 
 /**
