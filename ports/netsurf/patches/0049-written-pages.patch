@@ -1,0 +1,110 @@
+Zenix patch 0049: a page a script wrote has its opener's origin
+
+What: html_opener_hook gives the address of the page whose script wrote a page (window.open('') and document.write):
+such a page's base address and origin (its fetches, its storage, whether its scripts run) are that page's.
+Why: the audit of 2026-12-24 (desktop2-12): the written page was shown as a file: page, a local file's rights for a
+web page's script. With it: zenix/zpopup.c shows it as window:N, and print() asks before it saves.
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -498,6 +498,7 @@
+ 
+ 
+ bool (*html_scripting_hook)(struct nsurl *url);	/* (Zenix patch 0041) */
++struct nsurl *(*html_opener_hook)(struct nsurl *url);	/* (0049) */
+ 
+ static nserror
+ html_create_html_data(html_content *c, const http_parameter *params)
+@@ -517,7 +518,10 @@
+ 	c->document = NULL;
+ 	c->quirks = DOM_DOCUMENT_QUIRKS_MODE_NONE;
+ 	c->encoding = NULL;
+-	c->base_url = nsurl_ref(content_get_url(&c->base));
++	c->base_url = html_opener_hook != NULL ?	/* (Zenix patch 0049) */
++			html_opener_hook(content_get_url(&c->base)) : NULL;
++	c->base_url = nsurl_ref(c->base_url != NULL ? c->base_url :
++			content_get_url(&c->base));
+ 	c->base_target = NULL;
+ 	c->aborted = false;
+ 	c->refresh = false;
+--- a/netsurf/content/handlers/html/html.h
++++ b/netsurf/content/handlers/html/html.h
+@@ -228,4 +228,11 @@
+  */
+ extern bool (*html_scripting_hook)(struct nsurl *url);
+ 
++/**
++ * (Zenix patch 0049) the address of the page whose script wrote the page at
++ * url (window.open('')), NULL for any other page: the written page has that
++ * page's origin and base address, as in other browsers.
++ */
++extern struct nsurl *(*html_opener_hook)(struct nsurl *url);
++
+ #endif
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -52,6 +52,7 @@
+ #include "desktop/browser_history.h"
+ #include "desktop/scrollbar.h"
+ #include "css/utils.h"
++#include "html/html.h"	/* (patch 0049: html_opener_hook) */
+ #include "html/private.h"
+ #include "html/box.h"
+ #include "html/box_inspect.h"
+@@ -561,6 +562,19 @@
+ 	return web;
+ }
+ 
++/** the page's address; a page a script wrote (window.open('')) has its
++ * opener's (Zenix patch 0049) */
++static nsurl *nat_page_url(struct jsthread *t)
++{
++	nsurl *u, *o;
++
++	if (t == NULL || t->htmlc == NULL)
++		return NULL;
++	u = content_get_url(&t->htmlc->base);
++	o = html_opener_hook != NULL ? html_opener_hook(u) : NULL;
++	return o != NULL ? o : u;
++}
++
+ /** "scheme://host[:port]" (malloc'd); "null" for an address that has none */
+ static char *nat_origin(nsurl *url)
+ {
+@@ -1083,8 +1097,7 @@
+ 	}
+ 	f->t = t;
+ 	f->url = url;
+-	f->origin = nat_origin(t->htmlc != NULL ?
+-			content_get_url(&t->htmlc->base) : NULL);
++	f->origin = nat_origin(nat_page_url(t));
+ 	JS_ToInt32(ctx, &f->id, argv[0]);
+ 
+ 	if (JS_IsArray(argv[3])) {
+@@ -1183,8 +1196,7 @@
+ {
+ 	struct jsthread *t = nat_thread(ctx);
+ 
+-	*url = t != NULL && t->htmlc != NULL ?
+-			content_get_url(&t->htmlc->base) : NULL;
++	*url = nat_page_url(t);
+ 	return nat_origin(*url);
+ }
+ 
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -2733,9 +2733,10 @@
+ global.focus = global.blur = global.stop = function () {};
+ global.close = function () {};
+ /* Zenix patch 0013: window.open() and print(). open('', '_blank') (or 'about:blank') gives a window whose
+- * document.write() and close() make a page the front end shows in a new tab (ns.openPage: the HTML written to a
+- * file); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL). print()
+- * (this window's or the new one's): Zenix has no printing, so the page is saved as an HTML file (ns.savePage). */
++ * document.write() and close() make a page the front end shows in a new tab (ns.openPage; patch 0049: with this
++ * page's origin); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL).
++ * print() (this window's or the new one's): Zenix has no printing, so the user is asked whether to save the page as
++ * an HTML file (ns.savePage). */
+ function titleOf(html) {
+ 	var m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+ 	return m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';

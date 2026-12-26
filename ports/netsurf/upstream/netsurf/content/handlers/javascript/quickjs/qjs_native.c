@@ -52,6 +52,7 @@
 #include "desktop/browser_history.h"
 #include "desktop/scrollbar.h"
 #include "css/utils.h"
+#include "html/html.h"	/* (patch 0049: html_opener_hook) */
 #include "html/private.h"
 #include "html/box.h"
 #include "html/box_inspect.h"
@@ -141,10 +142,13 @@ unsigned long zweb_stack_left(void);	/* (Zenix patch 0041: the front end's) */
 void zweb_log(const char *fmt, ...);
 static void nat_flush_layout(struct jsthread *t)
 {
-	/* (Zenix patch 0041, D120) the layout runs on the script's stack: with
-	 * less than 48 KB left below it (a deep page laid out takes up to 60),
-	 * the script reads the last layout's places instead */
-	if (t->htmlc != NULL && zweb_stack_left() < (48u << 10)) {
+	/* (Zenix patches 0041, 0051) the layout runs on the script's stack:
+	 * with less left than this page's takes, the script reads the last
+	 * layout's places instead. A box inside another is 600 bytes at the
+	 * most (a grid in a grid: layout_grid 544 and the calls; a flex box
+	 * 330, a block 210), at the bottom 16 KB more with a margin */
+	if (t->htmlc != NULL && zweb_stack_left() <
+			(16u << 10) + 640u * (unsigned) t->htmlc->box_nest) {
 		static int said;
 		if (!said++)
 			zweb_log("js: a script's layout skipped: %lu bytes of stack left", zweb_stack_left());
@@ -561,6 +565,19 @@ static bool nat_is_web(nsurl *url, bool *tls)
 	return web;
 }
 
+/** the page's address; a page a script wrote (window.open('')) has its
+ * opener's (Zenix patch 0049) */
+static nsurl *nat_page_url(struct jsthread *t)
+{
+	nsurl *u, *o;
+
+	if (t == NULL || t->htmlc == NULL)
+		return NULL;
+	u = content_get_url(&t->htmlc->base);
+	o = html_opener_hook != NULL ? html_opener_hook(u) : NULL;
+	return o != NULL ? o : u;
+}
+
 /** "scheme://host[:port]" (malloc'd); "null" for an address that has none */
 static char *nat_origin(nsurl *url)
 {
@@ -881,10 +898,19 @@ static void nat_fetch_deliver(void *p)
 	struct jsthread *t = f->t;
 	JSContext *ctx;
 	JSValue global, fn, args[6], ret;
+	struct nat_fetch **pp;
 
 	if (t == NULL || t->closed) {
 		nat_fetch_free(f);
 		return;
+	}
+	/* (Zenix patch 0055) off the list: the answer's script may leave the
+	 * page, and qjs_native_closethread frees what is on it */
+	for (pp = &nat_fetches; *pp != NULL; pp = &(*pp)->next) {
+		if (*pp == f) {
+			*pp = f->next;
+			break;
+		}
 	}
 	ctx = t->ctx;
 	global = JS_GetGlobalObject(ctx);
@@ -1083,8 +1109,7 @@ static JSValue nat_fetch(JSContext *ctx, JSValueConst this_val,
 	}
 	f->t = t;
 	f->url = url;
-	f->origin = nat_origin(t->htmlc != NULL ?
-			content_get_url(&t->htmlc->base) : NULL);
+	f->origin = nat_origin(nat_page_url(t));
 	JS_ToInt32(ctx, &f->id, argv[0]);
 
 	if (JS_IsArray(argv[3])) {
@@ -1176,106 +1201,15 @@ void qjs_native_closethread(struct jsthread *t)
 }
 
 /* ------------------------------------------------------------------ */
-/* Storage */
+/* Storage: the front end's natives (Zenix patch 0048) */
 
-/** path of the per-origin storage file */
-static bool nat_storage_path(struct jsthread *t, const char *kind,
-		char *out, size_t outlen)
-{
-	const char *jar = nsoption_charp(cookie_jar);
-	const char *slash;
-	lwc_string *host = NULL;
-	char hostbuf[128];
-	size_t i, dirlen;
-
-	if (t == NULL || t->htmlc == NULL || jar == NULL)
-		return false;
-	host = nsurl_get_component(content_get_url(&t->htmlc->base),
-			NSURL_HOST);
-	if (host == NULL)
-		snprintf(hostbuf, sizeof(hostbuf), "local");
-	else {
-		snprintf(hostbuf, sizeof(hostbuf), "%s", lwc_string_data(host));
-		lwc_string_unref(host);
-	}
-	for (i = 0; hostbuf[i] != '\0'; i++) {
-		char c = hostbuf[i];
-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-		      (c >= '0' && c <= '9') || c == '.' || c == '-'))
-			hostbuf[i] = '_';
-	}
-	slash = strrchr(jar, '/');
-	dirlen = slash ? (size_t)(slash - jar + 1) : 0;
-	snprintf(out, outlen, "%.*s%s-%s.json", (int)dirlen, jar, kind, hostbuf);
-	return true;
-}
-
-/** __ns.storageLoad(kind) -> string|null */
-static JSValue nat_storage_load(JSContext *ctx, JSValueConst this_val,
-		int argc, JSValueConst *argv)
+/* exported interface documented in qjs_private.h */
+char *qjs_page_origin(JSContext *ctx, struct nsurl **url)
 {
 	struct jsthread *t = nat_thread(ctx);
-	char path[512];
-	const char *kind;
-	FILE *fp;
-	struct nat_buf b = { 0 };
-	char chunk[4096];
-	size_t n;
-	JSValue ret;
 
-	if (argc < 1)
-		return JS_NULL;
-	kind = JS_ToCString(ctx, argv[0]);
-	if (kind == NULL)
-		return JS_NULL;
-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
-		JS_FreeCString(ctx, kind);
-		return JS_NULL;
-	}
-	JS_FreeCString(ctx, kind);
-	fp = fopen(path, "rb");
-	if (fp == NULL)
-		return JS_NULL;
-	while ((n = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
-		if (!nat_buf_add(&b, chunk, n) || b.len > 5 * 1024 * 1024)
-			break;
-	}
-	fclose(fp);
-	ret = JS_NewStringLen(ctx, b.d ? b.d : "", b.len);
-	free(b.d);
-	return ret;
-}
-
-/** __ns.storageSave(kind, text) */
-static JSValue nat_storage_save(JSContext *ctx, JSValueConst this_val,
-		int argc, JSValueConst *argv)
-{
-	struct jsthread *t = nat_thread(ctx);
-	char path[512];
-	const char *kind, *text;
-	size_t len;
-	FILE *fp;
-
-	if (argc < 2)
-		return JS_FALSE;
-	kind = JS_ToCString(ctx, argv[0]);
-	if (kind == NULL)
-		return JS_FALSE;
-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
-		JS_FreeCString(ctx, kind);
-		return JS_FALSE;
-	}
-	JS_FreeCString(ctx, kind);
-	text = JS_ToCStringLen(ctx, &len, argv[1]);
-	if (text == NULL)
-		return JS_FALSE;
-	fp = fopen(path, "wb");
-	if (fp != NULL) {
-		fwrite(text, 1, len, fp);
-		fclose(fp);
-	}
-	JS_FreeCString(ctx, text);
-	return fp != NULL ? JS_TRUE : JS_FALSE;
+	*url = nat_page_url(t);
+	return nat_origin(*url);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1706,8 +1640,6 @@ static const JSCFunctionListEntry nat_funcs[] = {
 	JS_CFUNC_DEF("computed", 1, nat_computed),
 	JS_CFUNC_DEF("fetch", 5, nat_fetch),
 	JS_CFUNC_DEF("fetchAbort", 1, nat_fetch_abort),
-	JS_CFUNC_DEF("storageLoad", 1, nat_storage_load),
-	JS_CFUNC_DEF("storageSave", 2, nat_storage_save),
 	JS_CFUNC_DEF("mediaMatches", 1, nat_media_matches),
 	JS_CFUNC_DEF("parseDocument", 1, nat_parse_document),
 	JS_CFUNC_DEF("now", 0, nat_now),

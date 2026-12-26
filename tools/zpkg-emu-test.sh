@@ -145,6 +145,11 @@ echo ==exp; cp /tests/conf.good /etc/zpkg.conf; cp /var/lib/clock /tmp/clock.sav
 zpkg -Syu; echo exp=$?; zpkg -Syu --ignore-expiry; echo expi=$?; rm /var/lib/clock; cp /tmp/clock.save /var/lib/clock 2>/dev/null
 echo ==u; zpkg -S extralib; zpkg -U /tests/bad.zup; echo ubad=$?; zpkg -U /tests/nosig.zup; echo unosig=$?; zpkg -U /tests/foreign.zup; echo uforeign=$?; zpkg -U tests/EXTRAFILE; echo urel=$?; zpkg -U /tests/EXTRAFILE; echo u=$?; zpkg -Q extra
 echo ==ref; zpkg -R base; echo rbase=$?; zpkg -S zup; echo szup=$?; zpkg -R extralib; echo rlib=$?; echo 'zpkg -Sy; echo ur=$?' | su user 2>&1; zpkg -X; echo bad=$?
+echo ==look; cp /etc/passwd /tmp/pw.save; sed 's/^user::/user:never:/' /tmp/pw.save > /etc/passwd
+su user -c 'sudo -k; sudo zpkg -Sy; echo look=$?; sudo /bin/zpkg -Sy --color=never; echo look2=$?' </dev/null
+su user -c 'sudo zpkg -Syu; echo lsyu=$?; sudo zpkg -Sy extra; echo lname=$?; sudo zpkg -Sy --ignore-expiry; echo lopt=$?; sudo -u guest zpkg -Sy; echo lguest=$?' </dev/null
+su guest -c 'sudo zpkg -Sy; echo lnowheel=$?' </dev/null
+cat /tmp/pw.save > /etc/passwd
 echo ==mem; free; cat /tmp/free-during.txt
 echo ==end
 dmesg > /tmp/zp-k.txt
@@ -300,8 +305,13 @@ if full:
     w = sec("u")
     check(st("ubad") == 1 and "the signature does not verify" in w and st("urel") == 1 and st("u") == 0 and re.search(r"^extra ", w, re.M),
           "-U: a bad .sig refused, a relative name refused, a signed file installed", w)
-    check(st("unosig") == 1 and "no signature (" in w and st("uforeign") == 1 and w.count("the signature does not verify") >= 2,
+    check(st("unosig") == 1 and "no signature (" in w and st("uforeign") == 1 and "signed by a key this system does not trust" in w,
           "-U (the cable's path): a file without a .sig and one signed by a key this build does not know refused", w)
+    w = sec("look")
+    check(st("look") == 0 and st("look2") == 0 and "password" not in w.split("look2=")[0],
+          "sudo zpkg -Sy, looking for updates, asks a member of wheel for no password", w)
+    check(st("lsyu") == 1 and st("lname") == 1 and st("lopt") == 1 and st("lguest") == 1 and w.count("[sudo] password for user") >= 4 and
+          st("lnowheel") == 1 and "guest is not in the group wheel" in w, "anything more than looking asks; a user not in wheel is refused", w)
     w = sec("ref")
     check(st("rbase") == 1 and st("szup") == 1 and "part of the system" in w and st("rlib") == 1 and "is needed by an installed package (extra)" in w and
           "only root changes packages" in w and re.search(r"^ur=1$", w, re.M) and st("bad") == 2, "refused: -R base, -S zup (the system), -R a dependency, a user, a wrong option", w)

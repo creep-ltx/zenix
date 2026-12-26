@@ -220,7 +220,7 @@ diff --git a/quickjs/quickjs.c b/quickjs/quickjs.c
 index 9f40520f..e7d8511f 100644
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -24176,6 +24176,8 @@ static int new_label(JSParseState *s)
+@@ -24622,6 +24622,8 @@
  /* don't update the last opcode and don't emit line number info */
  static void emit_label_raw(JSParseState *s, int label)
  {
@@ -229,7 +229,7 @@ index 9f40520f..e7d8511f 100644
      emit_u8(s, OP_label);
      emit_u32(s, label);
      s->cur_func->label_slots[label].pos = s->cur_func->byte_code.size;
-@@ -27113,7 +27115,9 @@ static int js_parse_destructuring_element(JSParseState *s, int tok,
+@@ -27563,7 +27565,9 @@
          /* remove test and decrement label ref count */
          memset(s->cur_func->byte_code.buf + start_addr, OP_nop,
                 assign_addr - start_addr);
@@ -240,7 +240,7 @@ index 9f40520f..e7d8511f 100644
          has_initializer = false;
      }
      return has_initializer;
-@@ -30056,7 +30060,8 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
+@@ -30478,7 +30482,8 @@
                  /* Ugly patch for the `default` label, shameful and risky */
                  put_u32(s->cur_func->byte_code.buf + default_label_pos,
                          label_case);
@@ -250,7 +250,7 @@ index 9f40520f..e7d8511f 100644
              } else {
                  emit_label(s, label_case);
              }
-@@ -35206,6 +35211,12 @@ static __exception int resolve_variables(JSContext *ctx, JSFunctionDef *s)
+@@ -35779,6 +35784,12 @@
      DynBuf bc_out;
      CodeContext cc;
      int scope;
@@ -263,7 +263,7 @@ index 9f40520f..e7d8511f 100644
  
      cc.bc_buf = bc_buf = s->byte_code.buf;
      cc.bc_len = bc_len = s->byte_code.size;
-@@ -37466,6 +37477,47 @@ static JSFunctionDef *js_parse_function_class_fields_init(JSParseState *s)
+@@ -38053,6 +38064,47 @@
  
  /* func_name must be JS_ATOM_NULL for JS_PARSE_FUNC_STATEMENT and
     JS_PARSE_FUNC_EXPR, JS_PARSE_FUNC_ARROW and JS_PARSE_FUNC_VAR */
@@ -311,7 +311,7 @@ index 9f40520f..e7d8511f 100644
  static __exception int js_parse_function_decl2(JSParseState *s,
                                                 JSParseFunctionEnum func_type,
                                                 JSFunctionKindEnum func_kind,
-@@ -37954,6 +38006,7 @@ static __exception int js_parse_function_decl2(JSParseState *s,
+@@ -38544,6 +38596,7 @@
          }
      }
  done:

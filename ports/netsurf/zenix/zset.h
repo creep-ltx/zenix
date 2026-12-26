@@ -26,6 +26,8 @@ struct zset {
     int zoom;                           /* per cent: 100, 150, 200 */
     int pictures, animations, adverts_block;
     int cache_kb;                       /* NetSurf's memory cache, KB 256-4096 */
+    int page_max;                       /* (audit desktop2-05) one page, picture or script at most, KB 256-1048576;
+                                         * 0 auto (a quarter of the fast RAM free at the start, 2-32 MB) */
     int logins_save, logins_fill_auto;  /* saved logins (section 6): asked; filled by themselves on https */
     int script_source;                  /* (D116) every function's source kept for toString() (else at most 256 bytes) */
     /* (D119, docs/d119-remote-render.md section 7) external rendering */

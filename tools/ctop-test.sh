@@ -66,8 +66,8 @@ c0 = col(r0, 44, 80)
 check(re.search(r"chip \d+%", c0) is not None and re.search(r"Tasks \d+, \d+ running/ready", c0) is not None,
       "the cpu panel: chip memory in use, the processes and how many run or are ready", c0)
 m0 = col(r0, 0, 36)
-check(re.search(r"Chip: .* 1\.7M", m0) is not None and re.search(r"Used: .* \d+% \d", m0) is not None,
-      "the mem box: chip memory's size (the kernel's boot log: 1,812 KB) and what is in use", m0)
+check(re.search(r"Chip: .* 1\.[67]M", m0) is not None and re.search(r"Used: .* \d+% \d", m0) is not None,
+      "the mem box: chip memory's size (the kernel's boot log: 1,730 KB on next of 2026-12-26, 1,812 KB once; the kernel's size has its own budget) and what is in use", m0)
 check(rootsz is not None and re.search(r"disks", m0) is not None and
       re.search(r"^│/ +\S+ +\d+% +" + re.escape(rootsz) + "│$", m0, re.M) is not None,
       "the disks: the root (/) with its meter, its use and its size (%s, the image's)" % rootsz, m0)

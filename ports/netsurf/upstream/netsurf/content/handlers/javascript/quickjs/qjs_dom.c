@@ -1064,51 +1064,55 @@ qjs_el_matches(dom_node *el, enum qjs_sel_kind kind, const char *arg)
 	}
 }
 
-/* depth first walk collecting matching elements below root */
+/* depth first walk collecting matching elements below root (Zenix patch 0051:
+ * a loop, not a call a level: a script can nest without an end) */
 static void
 qjs_walk_collect(struct jsthread *t, dom_node *root,
 		 enum qjs_sel_kind kind, const char *arg,
 		 JSValue arr, uint32_t *count,
 		 bool first_only, dom_node **first)
 {
-	dom_node *child = NULL;
+	dom_node *n = NULL, *to, *up;
 
-	if (first_only && *first != NULL)
+	if (dom_node_get_first_child(root, &n) != DOM_NO_ERR)
 		return;
 
-	if (dom_node_get_first_child(root, &child) != DOM_NO_ERR)
-		return;
-
-	while (child != NULL) {
-		dom_node *next = NULL;
+	while (n != NULL) {
 		dom_node_type type = 0;
 
-		dom_node_get_node_type(child, &type);
-		if (type == DOM_ELEMENT_NODE &&
-		    qjs_el_matches(child, kind, arg)) {
+		dom_node_get_node_type(n, &type);
+		if (type == DOM_ELEMENT_NODE && qjs_el_matches(n, kind, arg)) {
 			if (first_only) {
-				*first = child; /* transfer this ref */
+				*first = n; /* transfer this ref */
 				return;
 			}
 			JS_DefinePropertyValueUint32(
 				t->ctx, arr, (*count)++,
-				qjs_dom_wrap_node(t, child),
+				qjs_dom_wrap_node(t, n),
 				JS_PROP_C_W_E);
 		}
 
-		if (type == DOM_ELEMENT_NODE) {
-			qjs_walk_collect(t, child, kind, arg, arr, count,
-					 first_only, first);
-			if (first_only && *first != NULL) {
-				dom_node_unref(child);
+		/* its first child, else what comes after it or an ancestor */
+		to = NULL;
+		if (dom_node_get_first_child(n, &to) != DOM_NO_ERR)
+			to = NULL;
+		while (to == NULL) {
+			if (dom_node_get_next_sibling(n, &to) != DOM_NO_ERR)
+				to = NULL;
+			if (to != NULL)
+				break;
+			up = NULL;
+			dom_node_get_parent_node(n, &up);
+			dom_node_unref(n);
+			n = up;
+			if (n == NULL || n == root) {
+				if (n != NULL)
+					dom_node_unref(n);
 				return;
 			}
 		}
-
-		if (dom_node_get_next_sibling(child, &next) != DOM_NO_ERR)
-			next = NULL;
-		dom_node_unref(child);
-		child = next;
+		dom_node_unref(n);
+		n = to;
 	}
 }
 
@@ -2706,7 +2710,9 @@ static const JSCFunctionListEntry qjs_location_funcs[] = {
 	JS_CFUNC_DEF("reload", 0, loc_reload),
 };
 
-/* timers */
+/* timers (Zenix patch 0053: a page's at once; each is a block outside the
+ * script memory and a place in the front end's list, searched one by one) */
+#define QJS_TIMERS 2000
 
 static void qjs_timer_unlink(struct qjs_timer *tm)
 {
@@ -2726,6 +2732,7 @@ static void qjs_timer_free(struct qjs_timer *tm)
 	qjs_timer_unlink(tm);
 	if (!JS_IsUndefined(tm->func))
 		JS_FreeValue(tm->thread->ctx, tm->func);
+	tm->thread->ntimers--;
 	free(tm->src);
 	free(tm);
 }
@@ -2781,6 +2788,8 @@ qjs_settimer(JSContext *ctx, JSValueConst this_val,
 
 	if (t == NULL || t->closed || argc < 1)
 		return JS_NewInt32(ctx, 0);
+	if (t->ntimers >= QJS_TIMERS)	/* (Zenix patch 0053) */
+		return JS_ThrowRangeError(ctx, "too many timers");
 	if (argc >= 2)
 		JS_ToInt32(ctx, &ms, argv[1]);
 	if (ms < 0)
@@ -2807,6 +2816,7 @@ qjs_settimer(JSContext *ctx, JSValueConst this_val,
 
 	tm->next = t->timers;
 	t->timers = tm;
+	t->ntimers++;
 	guit->misc->schedule(ms, qjs_timer_fire, tm);
 	return JS_NewInt32(ctx, (int32_t)tm->id);
 }

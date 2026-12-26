@@ -20,13 +20,10 @@ What (zenith-web-js; QuickJS-ng only, zenith-web has no JavaScript):
   push_i32(x) add_loc(n) (`k++`, `k--`, `s += 2` on a let or const, as QuickJS already did for var); inc_loc,
   dec_loc and add_loc check the variable is initialized themselves (the TDZ's ReferenceError, before they change
   it). `dup put_loc_check(n) drop` becomes put_loc_check(n) (`x = e;` on a let).
-- quickjs-opcode.h, quickjs.c: OP_to_propkey_obj (before nop: the parser emits it, and the numbers after nop are the
-  temporary opcodes'), obj key -> obj key, the key made a property key unless obj is undefined or null: `obj[key] =
-  val`'s prelude (swap dup is_undefined_or_null if_true swap to_propkey swap swap) in one op; resolve_labels drops the
-  second conversion after the value (swap to_propkey swap before put_array_el): put_array_el's slow path, which an
-  undefined or null obj takes, converts the key (JS_ValueToAtom) before it throws, in the same order. to_propkey,
-  to_propkey2 and to_propkey_obj keep a float key that is an index (0..2^31-1, whole) as the int: the same property
-  key, and the arrays' fast paths take it.
+- quickjs.c: to_propkey and to_propkey2 keep a float key that is an index (0..2^31-1, whole) as the int, and
+  put_array_el takes one as the int: the same property key, and the arrays' fast paths take it. (Until QuickJS-ng 0.19
+  an opcode of our own, to_propkey_obj, stood for the parser's prelude of `obj[key] = val`; 0.19 converts the key once,
+  after the value, without one.)
 - quickjs.c js_trigger_gc: the cycle collector's runs and time counted (zqjs_gc_n, zqjs_gc_us) for zweb.c's
   ZWEB_ANIMLOG figures.
 - quickjs.c __js_poll_interrupts: the polls until the next interrupt are zqjs_interrupt_polls (10,000 as before
@@ -36,7 +33,7 @@ What (zenith-web-js; QuickJS-ng only, zenith-web has no JavaScript):
   0030's two seconds were shorter than one frame of a 68020); the front end lets a picture through when the sound
   does not gain (zwebaudio.c). Its answer is the ms to wait before asking again (100 at least: an older front end's
   true is 100 ms as before); a question every 100 ms cost a 68020 a good part of its time.
-The bytecode has a new opcode: zjs.c names its bytecode cache "-z40", so no other build reads it.
+zjs.c names its bytecode cache "-z40", so no other build's is read.
 
 Why: the partner's cracktro on the PiStorm (FPU build, Emu68) drew a frame in ~340 ms of script and its sound broke
 every 2.4 s. Its colour function made a 6-array table and destructured one, 960 times a frame (a destructure cost
@@ -74,9 +71,9 @@ diff -ruN a/netsurf/content/handlers/javascript/quickjs/runtime.js b/netsurf/con
  	var q = rafQ, t = now - rafStart;
  	rafQ = [];
 diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
---- a/quickjs/quickjs.c	2026-12-20 19:50:05.673819415 +0100
-+++ b/quickjs/quickjs.c	2026-12-20 19:50:05.675344590 +0100
-@@ -1736,6 +1736,8 @@
+--- a/quickjs/quickjs.c
++++ b/quickjs/quickjs.c
+@@ -1791,6 +1791,8 @@
   * 32-bit PC); the browser's setting script-source (zweb.c) makes it
   * SIZE_MAX, every source kept */
  size_t zqjs_source_max = 256;
@@ -85,7 +82,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
  #define ZQJS_SOURCE_MAX zqjs_source_max
  
  static void js_trigger_gc(JSRuntime *rt, size_t size)
-@@ -1753,7 +1755,16 @@
+@@ -1808,7 +1810,16 @@
              printf("GC: size=%zd\n", rt->malloc_state.malloc_size);
          }
  #endif
@@ -102,7 +99,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
          rt->malloc_gc_threshold = rt->malloc_state.malloc_size +
              (rt->malloc_state.malloc_size >> 1);
      }
-@@ -8718,10 +8729,14 @@
+@@ -9148,10 +9159,14 @@
      JS_SetUncatchableError(ctx, ctx->rt->current_exception);
  }
  
@@ -116,9 +113,9 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
 -    ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
 +    ctx->interrupt_counter = zqjs_interrupt_polls;
      if (rt->interrupt_handler) {
-         if (rt->interrupt_handler(rt, rt->interrupt_opaque)) {
+         if (rt->interrupt_handler(ctx, rt->interrupt_opaque)) {
              JS_ThrowInterrupted(ctx);
-@@ -17168,11 +17183,62 @@
+@@ -17600,11 +17615,62 @@
  }
  
  /* obj -> enum_rec (3 slots) */
@@ -182,7 +179,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
      obj = JS_GetIterator(ctx, op1, is_async);
      if (JS_IsException(obj))
          return -1;
-@@ -17194,6 +17260,37 @@
+@@ -17626,6 +17692,37 @@
      JSValue value = JS_UNDEFINED;
      int done = 1;
  
@@ -220,7 +217,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
      if (likely(!JS_IsUndefined(sp[offset]))) {
          value = JS_IteratorNext(ctx, sp[offset], sp[offset + 1], 0, NULL, &done);
          if (JS_IsException(value))
-@@ -18103,6 +18200,48 @@
+@@ -18517,6 +18614,48 @@
      return can_store_error_stack(exc) || can_add_backtrace(exc);
  }
  
@@ -269,7 +266,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
  /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
  #ifdef QJS_HOT_O2   /* (Zenix patch 0020: the interpreter loop at -O2, D95) */
  __attribute__((optimize("O2")))
-@@ -18607,6 +18746,7 @@
+@@ -19021,6 +19160,7 @@
              has_call_argc:
                  call_argv = sp - call_argc;
                  sf->cur_pc = pc;
@@ -277,7 +274,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  ret_val = JS_CallInternal(ctx, call_argv[-1], JS_UNDEFINED,
                                            JS_UNDEFINED, call_argc,
                                            vc(call_argv), 0);
-@@ -18644,6 +18784,7 @@
+@@ -19058,6 +19198,7 @@
                  pc += 2;
                  call_argv = sp - call_argc;
                  sf->cur_pc = pc;
@@ -285,7 +282,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  ret_val = JS_CallInternal(ctx, call_argv[-1], call_argv[-2],
                                            JS_UNDEFINED, call_argc,
                                            vc(call_argv), 0);
-@@ -19369,7 +19510,7 @@
+@@ -19783,7 +19924,7 @@
              BREAK;
          CASE(OP_for_of_start):
              sf->cur_pc = pc;
@@ -294,7 +291,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  goto exception;
              sp += 1;
              *sp++ = JS_NewCatchOffset(ctx, 0);
-@@ -19386,7 +19527,7 @@
+@@ -19800,7 +19941,7 @@
              BREAK;
          CASE(OP_for_await_of_start):
              sf->cur_pc = pc;
@@ -303,7 +300,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  goto exception;
              sp += 1;
              *sp++ = JS_NewCatchOffset(ctx, 0);
-@@ -19407,6 +19548,12 @@
+@@ -19821,6 +19962,12 @@
          CASE(OP_iterator_close):
              /* iter_obj next catch_offset -> */
              sp--; /* drop the catch offset to avoid getting caught by exception */
@@ -316,7 +313,20 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
              JS_FreeValue(ctx, sp[-1]); /* drop the next method */
              sp--;
              if (!JS_IsUndefined(sp[-1])) {
-@@ -20229,6 +20376,9 @@
+@@ -20452,6 +20599,12 @@
+                 JSObject *p;
+ 
+                 val = sp[-1];
++                if (JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(sp[-2]))) {
++                    /* (Zenix patch 0040) an index as a number: the fast paths' */
++                    double d = JS_VALUE_GET_FLOAT64(sp[-2]);
++                    if (d >= 0 && d <= INT32_MAX && (int32_t)d == d)
++                        sp[-2] = js_int32((int32_t)d);
++                }
+                 if (likely(JS_VALUE_GET_TAG(sp[-2]) == JS_TAG_INT)) {
+                     idx = JS_VALUE_GET_INT(sp[-2]);
+                     if (likely(JS_VALUE_GET_TAG(sp[-3]) == JS_TAG_OBJECT)) {
+@@ -20643,6 +20796,9 @@
                      else
                          *pv = js_int32(r);
                      sp--;
@@ -326,7 +336,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  } else if (JS_VALUE_GET_TAG(*pv) == JS_TAG_STRING) {
                      JSValue op1;
                      op1 = sp[-1];
-@@ -20534,6 +20684,10 @@
+@@ -20948,6 +21104,10 @@
                  } else {
                  inc_loc_slow:
                      sf->cur_pc = pc;
@@ -337,7 +347,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                      /* must duplicate otherwise the variable value may
                         be destroyed before JS code accesses it */
                      op1 = js_dup(op1);
-@@ -20560,6 +20714,10 @@
+@@ -20974,6 +21134,10 @@
                  } else {
                  dec_loc_slow:
                      sf->cur_pc = pc;
@@ -348,18 +358,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                      /* must duplicate otherwise the variable value may
                         be destroyed before JS code accesses it */
                      op1 = js_dup(op1);
-@@ -20780,12 +20938,26 @@
-             }
-             BREAK;
- 
-+        CASE(OP_to_propkey_obj):    /* (patch 0040) obj key: the key made a property key unless obj is undefined or null */
-+            if (unlikely(JS_IsUndefined(sp[-2]) || JS_IsNull(sp[-2]))) {
-+                BREAK;          /* (braces: BREAK is two statements with ENABLE_DUMPS) */
-+            }
-+            /* fall through */
-         CASE(OP_to_propkey):
-             switch (JS_VALUE_GET_TAG(sp[-1])) {
-             case JS_TAG_INT:
+@@ -21200,6 +21364,15 @@
              case JS_TAG_STRING:
              case JS_TAG_SYMBOL:
                  break;
@@ -375,7 +374,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
              default:
                  sf->cur_pc = pc;
                  ret_val = JS_ToPropertyKey(ctx, sp[-1]);
-@@ -20808,6 +20980,15 @@
+@@ -21222,6 +21395,15 @@
              case JS_TAG_STRING:
              case JS_TAG_SYMBOL:
                  break;
@@ -391,7 +390,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
              default:
                  sf->cur_pc = pc;
                  ret_val = JS_ToPropertyKey(ctx, sp[-1]);
-@@ -21005,8 +21186,10 @@
+@@ -21419,8 +21601,10 @@
                  int pos = JS_VALUE_GET_INT(val);
                  if (pos == 0) {
                      /* enumerator: close it with a throw */
@@ -402,26 +401,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                      JS_IteratorClose(ctx, sp[-1], true);
                  } else {
                      *sp++ = rt->current_exception;
-@@ -28505,15 +28688,9 @@
-             assert(OP_to_propkey2 == fd->byte_code.buf[fd->last_opcode_pos]);
-             fd->byte_code.size = fd->last_opcode_pos;
-             fd->last_opcode_pos = -1;
--            emit_op(s, OP_swap); // obj key -> key obj
--            emit_op(s, OP_dup);
--            emit_op(s, OP_is_undefined_or_null);
--            label_next = emit_goto(s, OP_if_true, -1);
--            emit_op(s, OP_swap);
--            emit_op(s, OP_to_propkey);
--            emit_op(s, OP_swap);
--            emit_label(s, label_next);
--            emit_op(s, OP_swap);
-+            /* (Zenix patch 0040) one op for: swap dup is_undefined_or_null if_true L swap to_propkey swap L: swap */
-+            (void)label_next;
-+            emit_op(s, OP_to_propkey_obj);
-         }
- 
-         if (js_parse_assign_expr2(s, parse_flags)) {
-@@ -36396,6 +36573,17 @@
+@@ -36990,6 +37174,17 @@
              {
                  /* Transformation: dup put_x(n) drop -> put_x(n) */
                  int op1, line2 = -1;
@@ -439,25 +419,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
                  /* Transformation: dup put_x(n) -> set_x(n) */
                  if (code_match(&cc, pos_next, M3(OP_put_loc, OP_put_arg, OP_put_var_ref), -1, -1)) {
                      if (cc.line_num >= 0) line_num = cc.line_num;
-@@ -36422,6 +36610,17 @@
-             goto no_change;
- 
-         case OP_swap:
-+            /* (Zenix patch 0040) swap to_propkey swap put_array_el -> put_array_el: obj[key] = val's key is a
-+               property key already unless obj is undefined or null (OP_to_propkey_obj), and then put_array_el's
-+               slow path converts it (JS_ValueToAtom) before it throws, as to_propkey did */
-+            if (code_match(&cc, pos_next, OP_to_propkey, OP_swap, OP_put_array_el, -1)) {
-+                if (cc.line_num >= 0) line_num = cc.line_num;
-+                if (cc.col_num >= 0) col_num = cc.col_num;
-+                add_pc2line_info(s, bc_out.size, line_num, col_num);
-+                dbuf_putc(&bc_out, OP_put_array_el);
-+                pos_next = cc.pos;
-+                break;
-+            }
-             // transformation: swap swap -> nothing!
-             if (code_match(&cc, pos_next, OP_swap, -1, -1)) {
-                 if (cc.line_num >= 0) line_num = cc.line_num;
-@@ -36431,6 +36630,42 @@
+@@ -37025,6 +37220,42 @@
              }
              goto no_change;
  
@@ -500,7 +462,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
          case OP_get_loc:
              {
                  /* transformation:
-@@ -43225,7 +43460,7 @@
+@@ -44044,7 +44275,7 @@
          if (JS_IsException(r))
              goto exception;
          stack[0] = js_dup(items);
@@ -509,16 +471,15 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
              goto exception;
          for (k = 0;; k++) {
              v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
-diff -ruN a/quickjs/quickjs-opcode.h b/quickjs/quickjs-opcode.h
---- a/quickjs/quickjs-opcode.h	2026-12-20 19:50:05.677819497 +0100
-+++ b/quickjs/quickjs-opcode.h	2026-12-20 19:50:05.678944314 +0100
-@@ -269,6 +269,9 @@
+--- a/quickjs/quickjs-opcode.h
++++ b/quickjs/quickjs-opcode.h
+@@ -269,6 +269,8 @@
  DEF(using_dispose_merge, 1, 2, 1, none)
  DEF(  using_dispose_end, 1, 1, 0, none)
  DEF(        using_check, 2, 1, 2, u8)
 +/* (Zenix patch 0040) obj key -> obj key: the key a property key unless obj is undefined or null (obj[key] = val's
 +   order); before nop: the parser emits it, and the numbers after nop are the temporary opcodes' then */
-+DEF( to_propkey_obj, 1, 2, 2, none)
  /* must be the last non short and non temporary opcode */
  DEF(            nop, 1, 0, 0, none)
  
+diff -ruN a/quickjs/quickjs-opcode.h b/quickjs/quickjs-opcode.h

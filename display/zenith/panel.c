@@ -24,7 +24,7 @@ static void hit(int x0, int x1, int type, int arg)
 static char amenu[DPY_MENUBIG + 1];
 static int amenu_win = -1;
 #define NTHEME 12
-static char zmenu[64 + NAPP * 33 + NTHEME * 26 + 32];   /* room for every program and theme name and the fixed items */
+static char zmenu[64 + NAPP * 33 + NTHEME * 26 + 32 + 48];   /* room for every program and theme name and the fixed items */
 static char themes[NTHEME][24], tnames[NTHEME][24];    /* (the folders; D122: their "name" lines, shown) */
 static int nthemes;
 static const char *mtext(int m)          /* menu m's title (m -1: the Zenith menu), its items after it */
@@ -98,8 +98,13 @@ static void zcat(const char *s)
     else
         dprintf(2, "zenith: the Zenith menu is full: %s left out\n", s);   /* (cannot be: its room is counted) */
 }
-static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >, ---, Log out */
+static int bm_menu, bm_amigaos;         /* /etc/bootmenu (zinstall writes it): the disk has a boot menu; AmigaOS in it */
+static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >, ---, Restart [>], Shut down, Log out */
 {
+    char *bm = zslurp("/etc/bootmenu", 256, 0);
+    bm_menu = bm && strstr(bm, "menu") != 0;
+    bm_amigaos = bm_menu && strstr(bm, "amigaos") != 0;
+    free(bm);
     zmenu[0] = 0;
     zcat("Zenith\tRun...\tTerminal\t");    /* (no shortcut shown: the keys are the user's own) */
     if (!napps)
@@ -117,7 +122,10 @@ static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >
         t[0] = (char)toupper((unsigned char)t[0]);
         zcat(t);
     }
-    zcat("\t\x04-\tLog out");
+    zcat("\t\x04-\tRestart");
+    if (bm_menu)                        /* which system, or the menu itself */
+        zcat(bm_amigaos ? "\x06Zenix\x06" "AmigaOS\x06" "Boot menu" : "\x06Zenix\x06" "Boot menu");
+    zcat("\tShut down\tLog out");       /* (Log out the last item, as it always was: Up and Return) */
 }
 static void app_menus(void)
 {
@@ -666,7 +674,9 @@ static void zenith_pick(int i, int j)   /* the Zenith menu: Run..., Terminal, Pr
     case 1: run("zenith-term"); break;
     case 2: if (j >= 0 && j < napps) run(apps[j].exec); break;
     case 3: if (j >= 0 && j < nthemes) theme_switch(themes[j]); break;
-    case 5: logout(); break;
+    case 5: leave(!bm_menu ? LV_MENU : j <= 0 ? LV_ZENIX : j == 1 && bm_amigaos ? LV_AMIGAOS : LV_MENU); break;
+    case 6: leave(LV_HALT); break;
+    case 7: logout(); break;
     }
 }
 /* the item chosen only opens a sub-menu and none of that is chosen: a click on it keeps the menu, its sub-menu open */

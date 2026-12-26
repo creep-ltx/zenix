@@ -515,6 +515,23 @@ pointers.
   20 lines. A boot that stops before the display only shows its colour (no text) until the next boot. With little chip
   RAM (the kernel or the RAM disk in the top 16.5 KB) the log is not kept there at all.
 
+## The browser (zenith-web; docs/d82-browser.md section 21)
+
+What a page may take, so that a hostile or broken one cannot hold the machine (audit 2026-12-24):
+
+- One page, picture, style sheet or script's answer: the setting `page-max` (auto: a quarter of the fast RAM free at the
+  start, 2-32 MB), unpacked. The pictures of a page together have no limit but the memory (the low-memory path).
+- Scripts: `script-time` a run (10 s, promises included); `script-memory` a tab, its frames with it (auto: 8-32 MB);
+  24 script engines at once in all tabs (a frame past them runs none); 2000 timers a page; 72 KB of stack.
+- Frames: 24 a page, 48 in all tabs, 4 inside each other. Tabs: 16.
+- Nesting: 120 boxes inside each other are drawn, 512 elements are kept nested by the parser, 24 groups in an SVG.
+- `localStorage`: 512 KB a site; the number of sites is not limited, nor is the cookies' file.
+- Fetches: 4 at once, 2 a server. A server that says nothing for 60 s, or after 5 minutes has sent less than 16 bytes
+  a second, is given up. Not limited: a slow server above that rate, which holds one of the 4.
+- Downloads: 8 at once, any size. **A page can start them without a question** when `download-ask` is off (hidden
+  frames whose files are not pages), so it can fill the downloads folder's disk; the status line and the bar show it.
+- `print()` asks once for each key or click; `window.open()` is not tied to one (the setting `popups`; 16 tabs at most).
+
 ## Traps found while building it (details in `Knowledge/amiga/zenix-m0-m3-findings.md`)
 
 - Deep recursion in the shell looked like silent garbage because stacks had no guard (now a guard pattern, checked

@@ -299,7 +299,7 @@ EOW
 fi
 
 if [ "$PART" = con ]; then
-    grep -a -q '^screenprefs: test: video auto, console hires, console-colours 8, console-font auto, desktop hires, desktop-depth auto, desktop-font builtin, theme flat$' "$L"
+    grep -a -q '^screenprefs: test: video auto, console hires, console-colours 8, console-font auto, desktop hires, desktop-depth auto, desktop-font microknight7 7, theme flat$' "$L"
     check "the form: 8 colours and Test (said on its standard error)" $?
     after state-1 1 | grep -q 'console hires, colours auto,'; check "Cancel: the colours as they were" $?
     s2=$(after state-2 5)

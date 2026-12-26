@@ -98,6 +98,8 @@ struct fetch {
 	void *fetcher_handle;	/**< The handle for the fetcher. */
 	bool fetch_is_active;	/**< This fetch is active. */
 	fetch_msg_type last_msg;/**< The last message sent for this fetch */
+	size_t got;		/**< (Zenix patch 0050) bytes handed on */
+	bool unlimited;		/**< (0050) a download: no fetch_size_max */
 	struct fetch *r_prev;	/**< Previous active fetch in ::fetch_ring. */
 	struct fetch *r_next;	/**< Next active fetch in ::fetch_ring. */
 };
@@ -779,10 +781,37 @@ fetch_multipart_data_new_kv(struct fetch_multipart_data **list,
 }
 
 
+/* exported interface documented in content/fetch.h (Zenix patch 0050) */
+size_t fetch_size_max = SIZE_MAX;
+
+void fetch_unlimited(struct fetch *f)
+{
+	f->unlimited = true;
+}
+
 /* exported interface documented in content/fetch.h */
 void
 fetch_send_callback(const fetch_msg *msg, struct fetch *fetch)
 {
+	static char why[100];
+	fetch_msg over;
+
+	/* (Zenix patch 0050) a page that would take all the memory */
+	if (msg->type == FETCH_DATA && !fetch->unlimited) {
+		if (fetch->got > fetch_size_max ||
+		    msg->data.header_or_data.len >
+				fetch_size_max - fetch->got) {
+			fetch_abort(fetch);
+			snprintf(why, sizeof(why), "it is larger than "
+				"%lu KB, the most the setting page-max allows",
+				(unsigned long) (fetch_size_max >> 10));
+			over.type = FETCH_ERROR;
+			over.data.error = why;
+			fetch->callback(&over, fetch->p);
+			return;
+		}
+		fetch->got += msg->data.header_or_data.len;
+	}
 	/* Bump the last_msg to the greatest seen msg */
 	if (msg->type > fetch->last_msg)
 		fetch->last_msg = msg->type;

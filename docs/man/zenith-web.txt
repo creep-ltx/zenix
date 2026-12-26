@@ -123,6 +123,9 @@ DESCRIPTION
     Pop-ups: with popups no a page's window.open() opens no tab; the bar
     offers "Open it".
 
+    Printing: Zenix has none. When a page asks to print, the bar offers
+    to save it as ~/Documents/TITLE.html (~ without a Documents folder).
+
     HTTP logins (Basic): the login bar asks for the name and the
     password. With "Remember" ticked the password is kept in the keyring
     (keyring(1): service web, the name, the server as HOST:PORT); next
@@ -280,6 +283,9 @@ FILES
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/.config/zenith-web/storage/   the sites' localStorage, a file a
+                                    site (mode 600), 512 KB each at
+                                    most; cleared with the cookies
     ~/.config/zenith-web/render-servers  the render servers, NAME
                                     HOST[:PORT] TOKEN a line in the
                                     order of use (port 8119 when not
@@ -301,8 +307,9 @@ FILES
     left out, its default used, and -v says so):
       javascript yes|no         run pages' scripts (no)
       script-time SECONDS       a script's time, 1-600 (10)
-      script-memory KB|auto     a page's scripts, 64-65536, or auto: a
-                                quarter of the fast RAM free, 8-32 MB
+      script-memory KB|auto     the scripts of a page and its frames,
+                                64-65536, or auto: a quarter of the
+                                fast RAM free, 8-32 MB
                                 (auto; 8192, older builds' default, is
                                 taken as auto)
       home URL                  the home page and a new tab's
@@ -315,7 +322,8 @@ FILES
       language TEXT             the languages asked for (en)
       popups yes|no             window.open may open a tab (yes)
       referer yes|no            send the page a link was on (yes)
-      cookies keep|session      keep cookies, or until the end (keep)
+      cookies keep|session      keep cookies and localStorage, or until
+                                the end (keep)
       font-size PT              text without a size, 8-24 (12)
       font-min-size PT          the smallest text: 0 none, 7-12 (0)
       font-sans NAME, font-serif NAME, font-mono NAME
@@ -326,6 +334,11 @@ FILES
       adverts show|block        hide adverts (adblock.css) (show)
       cache KB                  the memory cache, 256-4096, from the
                                 next start (1024)
+      page-max KB|auto          one page, picture or script at most,
+                                unpacked, 256-1048576; past it the page
+                                is refused; not for downloads (auto: a
+                                quarter of the fast RAM free at the
+                                start, 2-32 MB)
       logins-save yes|no        offer to save a login's password (yes)
       logins-fill auto|ask      fill a saved login by itself on https
                                 pages, or on a click (auto)

@@ -990,6 +990,9 @@ static nserror llcache_object_refetch(llcache_object *object)
 			  object->fetch.tried_with_tls_downgrade,
 			  (const char **)headers,
 			  &object->fetch.fetch);
+	if (res == NSERROR_OK &&	/* (Zenix patch 0050) */
+	    (object->fetch.flags & LLCACHE_RETRIEVE_UNLIMITED) != 0)
+		fetch_unlimited(object->fetch.fetch);
 
 	/* Clean up cache-control headers */
 	while (--header_idx >= 0) {
@@ -4173,6 +4176,14 @@ nserror llcache_handle_force_stream(llcache_handle *handle)
 	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
 
 	return NSERROR_OK;
+}
+
+/* See llcache.h for documentation (Zenix patch 0050) */
+void llcache_handle_unlimited(llcache_handle *handle)
+{
+	handle->object->fetch.flags |= LLCACHE_RETRIEVE_UNLIMITED;
+	if (handle->object->fetch.fetch != NULL)
+		fetch_unlimited(handle->object->fetch.fetch);
 }
 
 /* See llcache.h for documentation (Zenix patch 0037) */

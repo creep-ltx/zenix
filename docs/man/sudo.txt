@@ -26,6 +26,11 @@ DESCRIPTION
     an empty password is not asked, a locked one ("*") never passes. The
     shipped system has "user" in wheel. Others are refused.
 
+    One command asks for no password: "sudo zpkg -Sy", looking for
+    updates, by the members of wheel. It installs nothing, only fetches
+    the signed list of packages; of the caller's environment it gets TERM
+    alone. With any other option or name after it the password is asked.
+
     The command gets the target's USER, LOGNAME, HOME and SHELL, PATH=/bin,
     and no IFS, ENV or CDPATH from the caller (as with su(1)); TERM and the
     rest of the environment stay. A command name without '/' is looked for
@@ -45,7 +50,8 @@ EXIT STATUS
 NOTES
     The command runs in sudo's process group, the shell's job: Ctrl+C
     and Ctrl+Z reach both.
-    There is no /etc/sudoers: membership of wheel is the whole rule, and
+    There is no /etc/sudoers: membership of wheel is the whole rule
+    (and zpkg -Sy the one command without a password), and
     a right password is remembered for 5 minutes in the same session
     (sudo -k forgets it).
     Add someone with "gpasswd -a NAME wheel", remove them with

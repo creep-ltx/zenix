@@ -743,6 +743,11 @@ static void theme_again(void)
  * has gone; windows still open after two seconds are brought to this workspace and named in a question, "Stay" and
  * "Log out anyway": only the second ends programs that did not close. ---- */
 static int leaving, lpids[NZW], nlpid, lshown;
+static int then;                        /* LV_*: what follows the session's end */
+int bm_menu, bm_amigaos;
+static const char *const lv_title[] = { "Log out", "Restart", "Restart", "Restart", "Shut down" };
+static const char *const lv_any[] = { "Log out anyway", "Restart anyway", "Restart anyway", "Restart anyway", "Shut down anyway" };
+static const char *const lv_by[] = { "logging out", "restarting", "restarting", "restarting", "shutting down" };
 static u32 t_asked;
 static void pid_add(int pid)
 {
@@ -769,9 +774,10 @@ static int still(char *text, int cap)   /* the programs' windows still open; the
     if (text && n > 4 && k < cap - 40)
         k += snprintf(text + k, (u32)(cap - k), " and %d more\n", n - 4);
     if (text && k < cap - 60)
-        snprintf(text + k, (u32)(cap - k), "Unsaved work in them is lost by logging out.");
+        snprintf(text + k, (u32)(cap - k), "Unsaved work in them is lost by %s.", lv_by[then]);
     return n;
 }
+static void logout_(void);
 static void leave_answer(int anyway)
 {
     lshown = 0;
@@ -780,10 +786,18 @@ static void leave_answer(int anyway)
         quit = 1;
     } else {
         leaving = 0;
+        then = LV_LOGOUT;
         dprintf(1, "zdesk: staying: %d windows did not close\n", still(0, 0));
     }
 }
-void logout(void)
+void leave(int t)
+{
+    if (!leaving)
+        then = t;
+    logout_();
+}
+void logout(void) { leave(LV_LOGOUT); }
+static void logout_(void)
 {
     if (leaving) {                      /* (asked twice: the windows asked again, and the question now) */
         for (int i = 0; i < NZW; i++)
@@ -829,7 +843,7 @@ static void leave_poll(void)
             dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
         }
     still(text, sizeof text);
-    notice_ask("Log out", text, "Stay", "Log out anyway", leave_answer);
+    notice_ask(lv_title[then], text, "Stay", lv_any[then], leave_answer);
     if (!notice_id()) {                 /* (no window: nothing is ended; Log out again asks again) */
         leaving = 0;
         return;
@@ -983,5 +997,16 @@ int main(int argc, char **argv)
     if (session_theme(path))
         sys_unlink(path);
     end_session();
+    if (then != LV_LOGOUT) {            /* the session is over: the machine now (reboot(8) saves the disks) */
+        static char *const how[][3] = { { 0 }, { "reboot", "zenix", 0 }, { "reboot", "amigaos", 0 }, { "reboot", 0, 0 },
+                                        { "halt", 0, 0 } };
+        dprintf(1, "zdesk: %s%s%s\n", how[then][0], how[then][1] ? " " : "", how[then][1] ? how[then][1] : "");
+        if (sys_spawn("/bin/reboot", (char *const *)how[then], 0) < 0) {
+            dprintf(2, "zdesk: /bin/reboot: %s\n", zwhy("cannot start"));
+            return 1;
+        }
+        sys_sleep(500);                /* (it does not come back; if it was refused it said why: the login again) */
+        return 1;
+    }
     return 0;
 }

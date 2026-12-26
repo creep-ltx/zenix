@@ -833,5 +833,15 @@ int main(int argc, char **argv)
     }
     dprintf(1, "zenith: leaving\n");
     end_session();
+    if (leave_then != LV_LOGOUT) {      /* the session is over: the machine now (reboot(8) saves the disks) */
+        static char *const how[][3] = { { 0 }, { "reboot", "zenix", 0 }, { "reboot", "amigaos", 0 }, { "reboot", 0, 0 },
+                                        { "halt", 0, 0 } };
+        dprintf(1, "zenith: %s%s%s\n", how[leave_then][0], how[leave_then][1] ? " " : "", how[leave_then][1] ? how[leave_then][1] : "");
+        if (sys_spawn("/bin/reboot", (char *const *)how[leave_then], 0) < 0)
+            dprintf(2, "zenith: /bin/reboot: %s\n", zwhy("cannot start"));
+        else
+            sys_sleep(500);             /* (it does not come back; refused, it said why: the login again) */
+        return 1;
+    }
     return 0;
 }

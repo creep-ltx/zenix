@@ -92,6 +92,11 @@ void focus_win(int id);
 void run(const char *cmd);      /* a command line, through /bin/sh -c */
 void run_amiga(const char *label, const char *cmd);   /* an Amiga menu item: its errors shown in a notice (D57 18) */
 void logout(void);
+/* leaving the session and then the machine (the partner, 2026-12-26): the windows are asked as Log out asks them, then
+ * /bin/reboot does it (reboot(8): someone at the Amiga's own screen may) */
+enum { LV_LOGOUT, LV_ZENIX, LV_AMIGAOS, LV_MENU, LV_HALT };
+void leave(int then);
+extern int bm_menu, bm_amigaos;   /* /etc/bootmenu (written by zinstall): the disk has a boot menu; it offers AmigaOS */
 void about(void);
 
 /* bar.c */

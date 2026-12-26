@@ -389,16 +389,18 @@ static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;    /* the o
 static int item_get(int i, struct mitem *it)
 {
     memset(it, 0, sizeof *it);
-    if (mopen == -1) {                  /* the programs, Amiga (its sub-menu, D57 15.2), About Zenix, Log out */
+    if (mopen == -1) {                  /* the programs, Amiga (its sub-menu, D57 15.2), About Zenix, Restart, Shut down, Log out */
         int a = namiga > 0, k = i - nmenu_items;
         const char *t = i < nmenu_items ? menu_items[i].label : a && k == 0 ? "Amiga" : k == a ? "About Zenix" :
-                        k == a + 1 ? "Log out" : 0;
+                        k == a + 1 ? "Restart" : k == a + 2 ? "Shut down" : k == a + 3 ? "Log out" : 0;
         if (!t)
             return 0;
         it->lab = t;
         it->llen = (int)strlen(t);
         if (a && k == 0)
             it->sub = amiga_sub;
+        if (k == a + 1 && bm_menu)      /* a boot menu on the disk: which system, or the menu itself */
+            it->sub = bm_amigaos ? "\006Zenix\006AmigaOS\006Boot menu" : "\006Zenix\006Boot menu";
         return 1;
     }
     return mnu_item(menu_title(mopen), i, it);
@@ -745,7 +747,9 @@ static void pick(void)
         if (i < nmenu_items) run(menu_items[i].cmd);
         else if (a && k == 0) { if (j >= 0 && j < namiga) run_amiga(amiga_items[j].label, amiga_items[j].cmd); }
         else if (k == a) about();
-        else logout();
+        else if (k == a + 1) leave(!bm_menu ? LV_MENU : j <= 0 ? LV_ZENIX : j == 1 && bm_amigaos ? LV_AMIGAOS : LV_MENU);
+        else if (k == a + 2) leave(LV_HALT);
+        else logout();                  /* (the last item, as it always was: Up and Return from the menu's top) */
     } else if (mfor > 0)
         dpy_call(DPY_WM_MENUPICK, (u32)mfor, (u32)m, (u32)i | (u32)(j + 1) << 8, 0);
 }

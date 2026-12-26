@@ -31,8 +31,22 @@ static struct {
     nserror (*cb)(nsurl *, const char *, const char *, const char *, void *);
     void *cbpw;
 } P;                                    /* the login being asked (url 0: none) */
-static char tried[TRIEDMAX][96];        /* hosts whose keyring entry was used this run */
-static int ntried;
+static char tried[TRIEDMAX][96];        /* the last hosts whose keyring entry was used this run */
+static unsigned ntried;
+
+/* the keyring's password goes to a host by itself once; the 17th host takes the oldest one's place (nothing was
+ * remembered then: a password the server refused was sent again at every answer, for ever) */
+static int was_tried(const char *host)
+{
+    for (int i = 0; i < TRIEDMAX; i++)
+        if (!strcmp(tried[i], host))
+            return 1;
+    return 0;
+}
+static void tried_add(const char *host)
+{
+    snprintf(tried[ntried++ % TRIEDMAX], sizeof tried[0], "%s", host);
+}
 
 static void wipe(void *p, size_t n)
 {
@@ -215,12 +229,8 @@ nserror zauth_login(nsurl *url, const char *realm, const char *username, const c
     hostkey(url, P.host, sizeof P.host);
     snprintf(user, sizeof user, "%s", username ? username : "");
     (void)password;                     /* (a wrong one: asked again, never shown) */
-    int seen = 0;
-    for (int i = 0; i < ntried; i++)
-        if (!strcmp(tried[i], P.host)) seen = 1;
-    if (!seen && from_keyring(P.host)) {
-        if (ntried < TRIEDMAX)
-            snprintf(tried[ntried++], sizeof tried[0], "%s", P.host);
+    if (!was_tried(P.host) && from_keyring(P.host)) {
+        tried_add(P.host);
         zweb_log("keyring: the password for %s from the keyring", P.host);
         zweb_schedule(0, keyring_login, 0);     /* (after NetSurf's call returns) */
         return NSERROR_OK;

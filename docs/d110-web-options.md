@@ -78,6 +78,7 @@ popups yes|no                yes                 cookies keep|session  keep
 referer yes|no               yes                 cache KB              256-4096, 1024
 logins-save yes|no           yes                 logins-fill auto|ask  auto
 script-source yes|no         no (D116, 12.10)
+page-max KB|auto             auto (audit desktop2-05: docs/d82-browser.md 21; in the file only, not in the window)
 ```
 
 - **The never list:** `~/.config/zenith-web/logins-never`, one `HOST:PORT` a line (mode 600). It names sites, never a

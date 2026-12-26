@@ -251,7 +251,9 @@ def part_c(c):
     got, e = c.data(wc.SLOTS)
     ok(e is None and b"stuck" in got, "SLOTS shows the stuck command (%r)" % got)
     o, e, rc = sh(c, "pkill -KILL -x msgpingd; sleep 2; umount /tmp/hang; echo um=$?")
-    ok("um=0" in o, "the hung server killed and unmounted (%r %r)" % (o, e))
+    # (audit 2026-12-24 FS-04: a server that was killed saved nothing, and umount says so with status 1)
+    ok("um=1" in o and "unmounted, but its last changes could not be saved" in e,
+       "the hung server killed and unmounted: said that a killed server saved nothing (%r %r)" % (o, e))
     got, e = until(15, lambda: (lambda r: r if r[1] is None and b"stuck" not in r[0] else None)(c.data(wc.SLOTS))) or \
         c.data(wc.SLOTS)
     ok(e is None and b"stuck" not in got, "the stuck command ended when its server did, and was reaped (%r)" % got)

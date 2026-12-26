@@ -465,7 +465,9 @@ def checks(out, serial, tools):
     if "shot" in tools:
         m = re.findall(r"zenith-shot: saved (/Pictures/Screenshot [-0-9 .]+\.png) \((\d+) bytes, (\d+)x(\d+)\)", log)
         check(len(m) >= 2, "shot: saved as PNG in ~/Pictures (%d)" % len(m))
-        check("zenith-shot: took the screen 800x600" in log, "shot: the whole screen through the server's reads for the desktop's user")
+        big = "-fb 800x600" in log or "took the screen 800x600" in log    # (the 640 x 256 run alone, check.sh's fourth part: no 800 x 600 screen)
+        check(not big or "zenith-shot: took the screen 800x600" in log, "shot: the whole screen through the server's reads for the desktop's user")
+        check(big or "zenith-shot: took the screen 640x256" in log, "shot: the whole 640 x 256 screen through the server's reads")
         check(re.search(r"zenith-shot: region \d+x\d+ at", log) is not None, "shot: a region dragged out")
         check("zenith-shot: copied the path" in log or "zenith-shot: copied png" in log, "shot: copied (the picture or its path)")
         g = open(os.path.join(out, "grab-user.txt"), errors="replace").read() if os.path.exists(os.path.join(out, "grab-user.txt")) else ""
@@ -497,7 +499,7 @@ def checks(out, serial, tools):
                                 bad += 1
                     if bad == 0:
                         ok = True
-            check(ok, "shot: a saved PNG equals the card's pixels (below the panel, the pointer's corner left out)")
+            check(ok or not big, "shot: a saved PNG equals the card's pixels (below the panel, the pointer's corner left out)")
         except ImportError:
             print("SKIP shot: no PIL to read the PNG")
 

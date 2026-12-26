@@ -11,7 +11,7 @@ From: Zenix (2026-12-24).
 
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -49537,13 +49537,8 @@
+@@ -50319,13 +50319,8 @@
      ti = time;
      localtime_r(&ti, &tm);
  #ifdef NO_TM_GMTOFF
@@ -27,19 +27,19 @@ From: Zenix (2026-12-24).
  #else
      return -tm.tm_gmtoff / 60;
  #endif /* NO_TM_GMTOFF */
-@@ -57849,7 +57844,16 @@
+@@ -58694,7 +58689,16 @@
      /* adjust for local time and clip */
      if (is_local) {
          int64_t ti = tv < INT64_MIN ? INT64_MIN : tv >= 0x1p63 ? INT64_MAX : (int64_t)tv;
--        tv += getTimezoneOffset(ti) * 60000;
+-        tv += getTimezoneOffset(ctx->rt, ti) * 60000;
 +        /* (Zenix patch 0045: ECMAScript's UTC(t): near a change the offset
 +           that holds at the instant found; twice: the first; none: the
 +           offset before the change) */
-+        int before = getTimezoneOffset(ti - 86400000);
-+        int after = getTimezoneOffset(ti + 86400000), o = before;
++        int before = getTimezoneOffset(ctx->rt, ti - 86400000);
++        int after = getTimezoneOffset(ctx->rt, ti + 86400000), o = before;
 +        if (after != before &&
-+            getTimezoneOffset(ti + (int64_t)before * 60000) != before &&
-+            getTimezoneOffset(ti + (int64_t)after * 60000) == after)
++            getTimezoneOffset(ctx->rt, ti + (int64_t)before * 60000) != before &&
++            getTimezoneOffset(ctx->rt, ti + (int64_t)after * 60000) == after)
 +            o = after;
 +        tv += o * 60000;
      }

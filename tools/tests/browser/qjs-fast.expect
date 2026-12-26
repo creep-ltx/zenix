@@ -33,7 +33,7 @@ tdz ReferenceError,ReferenceError,ReferenceError,ReferenceError,ReferenceError,R
 tdz switch ReferenceError
 assign 7 null
 const ++ TypeError
-assign order val,key,TypeError,key,val,val,key,TypeError 1
+assign order val,key,TypeError,val,key,val,key,TypeError 1
 number keys 0,2,1.5,NaN,1e+21 | 3,0.30000000000000004 two x zero 3,7,0,0 b sym 4
 float index 0,0,0,0,4278190080,4278190081,4278190082,4278190083
 toPrimitive count 2 2

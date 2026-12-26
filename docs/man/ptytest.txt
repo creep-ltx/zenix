@@ -53,8 +53,9 @@ DESCRIPTION
     no-reuse, reuse
              a hung-up pty that a living process still names is not given
              out again; it is once that process has ended
-    sh-echo, sh-ls, sh-hup
-             an interactive shell on a pty runs echo and ls; at the hang-up
+    sh-echo, sh-ls, reboot-pty, sh-hup
+             an interactive shell on a pty runs echo and ls; a user in it
+             may not reboot (reboot(8): root only on a pty); at the hang-up
              it ends with status 129 and its background job ends too
 
     The last line is "ptytest: N failed"; the exit status is N.

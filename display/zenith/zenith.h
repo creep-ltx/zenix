@@ -37,6 +37,9 @@ void unminimise(int id);
 void iconify(int id);                   /* D122: hidden, an icon on the desktop (docs/d122-workbench-themes.md 3.2) */
 void workspace(int n);
 void run(const char *cmd);              /* a command line through /bin/sh -c */
+enum { LV_LOGOUT, LV_ZENIX, LV_AMIGAOS, LV_MENU, LV_HALT };   /* what follows the session's end (the partner, 2026-12-26) */
+extern int leave_then;
+void leave(int then);                   /* leave.c: as Log out, then /bin/reboot (reboot(8): someone at the screen may) */
 void logout(void);                      /* leave.c: the programs' windows asked to close; the end with the last */
 extern int leaving;
 int leave_win(int id);                  /* the window listing what did not close */
