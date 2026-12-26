@@ -1213,8 +1213,8 @@ for p in $PARTS; do
         # then behind it again
         pxb front 300,120,EEE && pxb back 300,120,BBC
         check "b: the depth gadget: in front of gwin, then behind it (the focus kept)" $?
-        # the sub-menu open beside Project's Sub with Beta highlighted; Options with the check marks of Toggle and Mode A
-        pxb menusub 200,57,47B && pxb menucheck 136,29,112 136,19,FFF
+        # the sub-menu open beside Project's Sub with Beta highlighted; Options with the check marks of Toggle and Mode A (in microknight7)
+        pxb menusub 200,57,47B && pxb menucheck 129,28,112 129,20,FFF
         check "b: zdesk's bar: a sub-menu open with its item highlighted, the check marks drawn" $?
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
