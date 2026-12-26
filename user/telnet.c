@@ -141,6 +141,17 @@ static void osc_rules(u32 set, u32 mask)
     int n = snprintf(b, sizeof b, "\033]7730;%u;%u\a", set, mask);
     sys_write(1, b, (u32)n);
 }
+/* the terminal's size, told to the board when it changed (NAWS): the PC font makes a console of 7 x 7 cells 80 columns
+ * (DESIGN D133), and a terminal window can be resized. Looked at after a change of font and at every round of the loop */
+static void sized(void)
+{
+    int sz = sys_ttyinfo(), c = sz & 0xFFFF ? sz & 0xFFFF : 80, r = sz >> 16 ? sz >> 16 : 25;
+    if (sz <= 0 || (c == tn.cols && r == tn.rows))
+        return;
+    tf.cols = c;
+    tf.rows = r;
+    tn_size(&tn, c, r);
+}
 /* the console as the mode wants it: rules and font; the bits before are kept for the end */
 static void mode_apply(void)
 {
@@ -156,6 +167,7 @@ static void mode_apply(void)
         dprintf(2, "telnet: the console's rules are not available here (%s): the screen is drawn without them\r\n",
                 zstrerror(r));
     font_set(tn.mode == TN_PC);
+    sized();
 }
 
 /* the console: raw keys, the mode's rules and font; undone on the way out and at a suspend */
@@ -778,6 +790,7 @@ int main(int argc, char **argv)
         p[1].fd = 0; p[1].events = POLLIN; p[1].revents = 0;
         if (poll(p, eof_keys ? 1 : 2, -1) < 0)
             continue;                           /* a signal (SIGCONT after a suspend) */
+        sized();
         if (p[0].revents) {
             int n = recv(sock, in, sizeof in, 0);
             if (n <= 0) { quit = 1; break; }

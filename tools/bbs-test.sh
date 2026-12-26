@@ -588,10 +588,47 @@ PY
     e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck-z.log 2>&1 && echo "PASS (z) the host's e2fsck finds the root clean" || { echo "FAIL (z) e2fsck"; pass=0; }
 }
 
-[ $# = 0 ] && set -- e s b b16 z
+# w: the consoles in 7 x 7 cells (DESIGN D133: console-font microknight7), the A1200 with fast RAM: a PC board is told
+# 80 x 32 (the PC font is on before the talk), changed to the Amiga mode during the call 91 x 36, and so is an Amiga
+# board from the start; the console is 91 x 36 after both
+part_w() {
+    rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
+    debugfs -w -R "mkdir /etc/network" $BD/zenix.hdf >/dev/null 2>&1
+    debugfs -w -R "sif /etc/network uid 0" $BD/zenix.hdf >/dev/null 2>&1
+    printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > $OUT/interfaces
+    put $OUT/interfaces /etc/network/interfaces 644
+    echo 'console-font microknight7' > $OUT/screen7
+    put $OUT/screen7 /etc/screen 644
+    printf '%s\n' 'wait zenix:/# 120' 'send until ifconfig eth0 | grep -q "lease [0-9]"; do sleep 1; done; echo ==u""p\r' 'wait ==up 60' \
+        'send telnet -p -e ^E 10.0.2.2 2323; echo stp=$?\r' 'wait <<END hello>> 40' 'send ff\r' 'wait <<END ff>> 30' \
+        'send \x05' 'wait telnet> 15' 'send a' 'sleep 2' 'send ff\r' 'wait <<END ff>> 30' 'send bye\r' 'wait (?m)^stp=0 30' \
+        'send telnet 10.0.2.2 2323; echo sta=$?\r' 'wait <<END hello>> 40' 'send bye\r' 'wait (?m)^sta=0 30' \
+        'send termtest size\r' 'wait (?m)^termtest size: .*\n 30' 'stop' > $OUT/w.txt
+    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/w-a2065.fs-uae"
+    rm -f $OUT/w-ready $OUT/w-record.jsonl
+    ZENIX_BUILD=$BD unshare -rnm bash -c 'ip link set lo up || exit 9
+        python3 -I tools/bbs-sim.py --port 2323 --record "$1/w-record.jsonl" --ready "$1/w-ready" > "$1/w-bbs.log" 2>&1 &
+        srv=$!
+        for i in $(seq 100); do [ -e "$1/w-ready" ] && break; sleep 0.1; done
+        tools/run-test.sh "$2" 400 "$3"; r=$?
+        kill $srv 2>/dev/null; wait $srv 2>/dev/null
+        exit $r' bbs "$OUT" "$OUT/w-a2065.fs-uae" "$OUT/w.txt" > $OUT/w.log 2>&1
+    local n; n=$(python3 -c 'import json, sys
+c = []
+for l in open(sys.argv[1]):
+    r = json.loads(l)
+    if r["ev"] == "call": c.append([])
+    elif r["ev"] == "naws" and c: c[-1].append("%dx%d" % (r["cols"], r["rows"]))
+print(" / ".join(" ".join(x) for x in c))' $OUT/w-record.jsonl 2>&1)
+    check "(w) 7 x 7 cells: a PC board is told 80x32, in the Amiga mode 91x36; an Amiga board 91x36" "$([ "$n" = '80x32 91x36 / 91x36' ] && echo 1 || echo 0)" "$n"
+    n=$(tr -d '\r' < $OUT/w.log | grep -a '^termtest size: ' | tail -1)
+    check "(w) the console is 91 x 36 after the calls" "$([ "$n" = 'termtest size: rows 36 columns 91' ] && echo 1 || echo 0)" "$n"
+}
+
+[ $# = 0 ] && set -- e s b b16 z w
 for p in "$@"; do
     case $p in
-    e|s|z) "part_$p" ;;
+    e|s|z|w) "part_$p" ;;
     b) part_b b fsuae/a1200-020.fs-uae 3 8 ;;
     b16) part_b b16 fsuae/a1200-020-fast.fs-uae 4 16 ;;
     *) echo "bbs-test: unknown part $p"; exit 2 ;;
