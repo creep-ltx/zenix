@@ -15,15 +15,16 @@
  * checks them byte by byte: frames that come back wrong mean the cache calls do not work, and the driver falls back to
  * the kernel's, or refuses. The owner's checklist (docs/a1200-checklist-network.md) reads these lines.
  *
- * Polled: no sleep while frames move and for GN_AWAKE ticks after one with data was sent, then one tick, then two when idle; the PHY looked at every 100 ms; netd's
- * doorbell wakes it for a frame to send. A send DMA stuck for a second, or an index that cannot be right, restarts the
- * chip (logged). When netd closes the doorbell (ifdown, or netd ended) the driver stops the chip and ends; the kernel
+ * Polled: no sleep while frames move and for GN_AWAKE microseconds after one with data was sent, then one tick, then
+ * two when idle; the PHY looked at every 100 ms; netd's doorbell wakes it for a frame to send. A send DMA stuck for a
+ * second, or an index that cannot be right, restarts the chip (logged). When netd closes the doorbell (ifdown, or netd
+ * ended) the driver stops the chip and ends; the kernel
  * runs the quiesce program anyway when it ends. */
 #include "drv.h"
 #include "genet.h"
 
 #define PROBE_ARG "--probe-rangeops"
-#define GN_AWAKE 2              /* ticks: awake for 10 to 20 ms after a frame that gets an answer was sent */
+#define GN_AWAKE 5000           /* microseconds awake after a frame that gets an answer was sent */
 #define GN_ACK   54             /* bytes: Ethernet, IP and TCP headers and nothing more (netd sends no TCP options in an ACK) */
 #define REGION ((GN_NRX + DRV_BATCH) * GN_BUF)  /* netd's 32 receive and 16 send buffers: 72 KB */
 
@@ -43,6 +44,14 @@ static void gn_wr(struct genet *g, u32 off, u32 v)
 }
 static u32 gn_ticks(void) { return sys_ticks(); }
 static void gn_sleep(u32 t) { sys_sleep(t); }
+/* less than GN_AWAKE since the tick t and the second's microsecond us (sys_usec wraps each second: the ticks say that no
+ * second went by). A kernel without the microseconds (D96) answers the same error both times: awake for the ticks, 10-20 ms */
+static int gn_awake(u32 t, int us)
+{
+    if (gn_ticks() - t >= 2) return 0;
+    int d = sys_usec() - us;
+    return (d < 0 ? d + 1000000 : d) < GN_AWAKE;
+}
 static unsigned char *gn_mem(u32 a) { return (unsigned char *)a; }
 /* "probe" in the driver line: netd's card probe (D19 6.3) started this driver for a card nobody configured; until the
  * card is there the driver says nothing (a machine without it hears nothing of it, as a Linux driver that finds no
@@ -233,11 +242,20 @@ int main(int argc, char **argv)
     gn_link_poll(&g, 1);
     /* A frame sent is mostly answered within a tenth of a millisecond, and nothing but a look finds the answer: with TCP's
      * send buffer full, everything waits for that ACK. One look that found nothing used to put the driver to sleep for a
-     * tick, 10 ms (downloads from the Amiga stood still 3 to 18 times in 10 MB). So no sleep before GN_AWAKE ticks have
-     * passed since the last frame sent that gets an answer: one longer than a bare ACK (GN_ACK). Nobody answers an ACK, and
-     * staying awake for those took the time from netd (uploads 11.5 -> 9.6 MB/s); received frames alone (the broadcasts of
-     * a quiet network) keep nobody awake either */
-    u32 sent = gn_ticks() - GN_AWAKE;
+     * tick, 10 ms (downloads from the Amiga stood still 3 to 18 times in 10 MB). So no sleep before GN_AWAKE
+     * has passed since the last frame sent that gets an answer: one longer than a bare ACK (GN_ACK). Nobody answers an ACK,
+     * and staying awake for those took the time from netd (uploads 11.5 -> 9.6 MB/s); received frames alone (the broadcasts
+     * of a quiet network) keep nobody awake either. No longer than needed: awake it takes turns with every other process
+     * (two ticks of it: a message and its answer between two others 9 -> 15 us on the PiStorm). The clock is started by the
+     * first look that finds nothing, not by the frame: reading it for every frame (two calls, and the E-clock is a chip on
+     * the Amiga's bus) took the downloads from 22 to 19 MB/s.
+     * An answer can take longer to begin (a NAS thinks 3-5 ms about 32 KB), and with netd's window of 16 KB it comes in
+     * several turns: frames received while waiting start the time again, but only until the second tick after the frame
+     * that asked. 2 ms and no new start: NFS reads 2.7 -> 1.1 MB/s, asleep between the turns. A new start at every
+     * arrival: a long upload never lets the driver rest (17.7 -> 14 MB/s) */
+    enum { NOTHING, SENT, ANSWERED, WAITING } await = NOTHING;
+    u32 since = 0, asked = 0;
+    int since_us = 0;
     for (int idle = 0;;) {
         if (drv_wait(idle > 2 ? 2 : idle ? 1 : 0) < 0) break;
         int moved = gn_link_poll(&g, 0);
@@ -263,8 +281,17 @@ int main(int argc, char **argv)
         }
         moved |= send_pending() | (q.x.ntx != 0) | (nrx != 0);
         for (u32 k = 0; k < q.x.ntx; k++)
-            if (q.x.tx[k].piece[0].len > GN_ACK) sent = gn_ticks();
-        idle = moved || q.x.more || npend || nlate || gn_ticks() - sent < GN_AWAKE ? 0 : idle + 1;
+            if (q.x.tx[k].piece[0].len > GN_ACK) await = SENT;
+        if (await == WAITING && nrx && gn_ticks() - asked < 2) await = ANSWERED;
+        if (moved || q.x.more || npend || nlate) { idle = 0; continue; }
+        if (await == SENT || await == ANSWERED) {
+            since = gn_ticks();
+            since_us = sys_usec();
+            if (await == SENT) asked = since;
+            await = WAITING;
+        }
+        if (await && !gn_awake(since, since_us)) await = NOTHING;
+        idle = await ? 0 : idle + 1;
     }
     gn_stop(&g);
     gn_log(&g, "the doorbell closed (ifdown, or netd is gone): the chip stopped");
