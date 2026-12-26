@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html><head><title>Suffixes</title></head><body><script>
+// (audit desktop2-07, tools/browser-host-test.sh) cookies set for this site and for what it shares with others, then the
+// way to another site under the same ending: ?THE COOKIES' NAMES&THE NEXT ADDRESS
+var q = location.search.slice(1).split('&');
+fetch('/setfor?' + q[0]).then(function (r) { return r.text(); }).then(function () { location.href = q[1]; });
+</script></body></html>

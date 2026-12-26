@@ -14,14 +14,14 @@
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk and the big database
 # ztgallery -s drives the card's parts by keys and clicks; zenith-base's -v lines, the files it wrote and the pictures are
 # checked by tools/base-check.py. The databases are made on the PC by tools/base-host-test.c's program.
-# usage: tools/base-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; BASE_PART="rtg big small chip" only those;
+# usage: tools/base-test.sh [PART]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; BASE_PART="rtg big small chip" only those;
 #        ZT_SHOTS=DIR keeps the pictures as base-*.png; BASE_CONF another fsuae/ config, BASE_THEME another theme)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-base-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-base.XXXXXX")}; mkdir -p "$OUT"
 B=${BASE_BUILD:-$OUT/build}           # (BASE_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$BASE_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${BASE_PART:-rtg big small chip}
+PARTS=${1:-${BASE_PART:-rtg big small chip}}
 [ -n "$BASE_BUILD" ] && rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-base.zx" "$B/zenith-office-sheets" "$B/zenith-office-pdf" "$B/zenith-office-files" >"$OUT/build.log" 2>&1 ||
@@ -57,7 +57,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send ztgallery -fb ${wh}x4 -s /root/zb/s-$p.txt\\r"
             echo "wait zenith: leaving $([ $p = speed ] && echo 9000 || echo 3000)"
             echo "sleep 6" ;;
-        chip|floor) python3 tools/base-check.py script $p ;;
+        chip|floor) python3 tools/base-check.py script $p || { echo "FAIL the script $p" >&2; exit 1; } ;;
         esac
         echo "send sync; echo zb-$p-\$((40+2))\\r"
         echo "wait zb-$p-42 60"
@@ -70,7 +70,7 @@ ZOOMOUT=0 SHOT_LIMIT=${BASE_LIMIT:-7000} timeout -k 20 $((${BASE_LIMIT:-7000} + 
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zb-serial-all.txt; tr -d '\r' < "$OUT/zb.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
 for dir in /root/zb ""; do
-    debugfs -R "ls -l ${dir:-/}" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zbase$\|\.zbase-j$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$\|\.zsheet$' | while read -r f; do
+    debugfs -R "ls -l ${dir:-/}" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zbase$\|\.zbase-[jl]$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$\|\.zsheet$' | while read -r f; do
         [ "$f" = big.zbase ] && continue
         debugfs -R "dump $dir/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1
         case $f in

@@ -940,3 +940,21 @@ gadgets and Test (a damaged font refused and said, the 8 x 8 kept; ztest 11 chan
 lines taller in the screenshot; interlace), Cancel (all back, nothing written); the keyboard: Use (the theme through
 SIGHUP, no file but `theme.use`), Esc at once (nothing changes), Save (`/etc/zdesk/screen` with its comments kept,
 `/etc/zdesk/theme`, `theme.use` gone); then a reboot and zdesk on the saved settings (interlaced, ztest 11, platinum).
+
+## Restart and Shut down in the menus (2026-12-26; asked for and decided by the partner)
+
+The Zenix menu (zdesk) and the Zenith menu have Restart, Shut down and, last as before (Up and Return from the top still log out), Log out. The partner asked for Logout, Shutdown,
+Reboot (Zenix), Reboot (AmigaOS, if available) and Reboot, and found three reboots in a menu too many: so Restart is one
+item, with a sub-menu where the disk has a boot menu - Zenix, AmigaOS (where offered), Boot menu - and no sub-menu
+(a plain restart) where it has none. `/etc/bootmenu` says which: `menu`, and `amigaos`; zinstall writes it (a system
+installed before 0.2.159 has none until the file is made by hand: then Restart is the plain one, which shows the menu).
+
+Both end the session exactly as Log out does (the windows are asked; "Stay" or "Restart anyway" / "Shut down anyway"),
+then the desktop starts `/bin/reboot` (`reboot zenix`, `reboot amigaos`, `reboot`, `halt`) and waits for it.
+
+**Who may** (the partner: "anyone logged in. I mean in Linux I can reboot without the root password"): `reboot` is
+set-user-id root and lets through root and a caller whose terminal (`/dev/tty`) is one of the consoles (a character
+device whose inode number is 1 to 10): someone at the Amiga's own screen and keyboard, who could reach the power
+switch. A pseudo-terminal (telnet, ssh, a terminal window) and the serial port stay root's. *My reading* of "logged in":
+the screen, as Linux's rule is the local session's; a terminal window of the desktop is a pseudo-terminal and so asks for
+sudo, which may be widened later. The kernel's `SYS_reboot` is unchanged (root, by the effective id).

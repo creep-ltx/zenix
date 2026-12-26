@@ -37,6 +37,9 @@ def codes(text, name="sv", chunk=0):
         if ch == " ":
             out += [0x40, 0xC0]
             continue
+        if ch == "\t":
+            out += [0x42, 0xC2]
+            continue
         o = ord(ch)
         if o in normal:
             k = normal.index(o)

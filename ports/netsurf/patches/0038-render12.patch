@@ -1081,7 +1081,7 @@ diff --git a/quickjs/quickjs.c b/quickjs/quickjs.c
 index e263e285..9f40520f 100644
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -1731,8 +1731,12 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
+@@ -1786,8 +1786,12 @@
   * is at most this long: every function kept its own copy, so a script's text
   * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
   * at the load's peak); a longer one's toString() is "function f() { [native

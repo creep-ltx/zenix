@@ -228,4 +228,11 @@ bool html_get_id_offset(struct hlcache_handle *h, lwc_string *frag_id,
  */
 extern bool (*html_scripting_hook)(struct nsurl *url);
 
+/**
+ * (Zenix patch 0049) the address of the page whose script wrote the page at
+ * url (window.open('')), NULL for any other page: the written page has that
+ * page's origin and base address, as in other browsers.
+ */
+extern struct nsurl *(*html_opener_hook)(struct nsurl *url);
+
 #endif

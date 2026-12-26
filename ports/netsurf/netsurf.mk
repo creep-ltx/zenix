@@ -240,7 +240,8 @@ $(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
 # (section 18: window.open's new tab and print() saving the page, Zenix patch 0013's natives)
-$(NSB)/fe/zpopup.o: $(NS)/zenix/zpopup.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+# (and localStorage's files, zjsstore.c, patch 0048)
+$(NSB)/fe/zpopup.o $(NSB)/fe/zjsstore.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -I$(NSU) -aux-info $(@:.o=.aux) -c $< -o $@
 
@@ -254,13 +255,13 @@ STACK_zenith-web := 131072
 NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=malloc_usable_size
 # (D120, docs/d120-js-module.md 3) JavaScript is a part of the program, /lib/zenith-web/js (ZPT1, tools/mkpart.py, as
 # the SVG part): QuickJS-ng, netsurf-switch's back end and NetSurf's script handler (libnsjs.a), the canvas, zjs.c,
-# window.open and print, Web Audio, the running CSS animations (zanim.c), its entry (zjspart.c, the table of
+# window.open and print, localStorage, Web Audio, the running CSS animations (zanim.c), its entry (zjspart.c, the table of
 # zjsmod.h) and the float shim (zjsabi.c), with its own pure helpers: libm, the number reading (strtod: it returns a
 # double, so the FPU part needs its own; difftime too) and libgcc. Everything else it names is the program's, through the import
 # table zjsimp.c. Its FPU build (/usr/lib/fpu/zenith-web/js) is the same made with FPU=1 in $(BUILD)/fpu; both parts
 # are made for one list of names (the union of the two), so one table fits both. The program links zjsmod.c (the
 # js.h stand-ins) in place of upstream's javascript/none.
-NS_JSP_OBJS := $(NSB)/fe/zjsabi.o $(NSB)/fe/zjspart.o $(NSB)/fe/zanim.o $(NSB)/fe/zjs.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JS_OBJS)    # (the entry not first: mkpart.py takes 0 for none)
+NS_JSP_OBJS := $(NSB)/fe/zjsabi.o $(NSB)/fe/zjspart.o $(NSB)/fe/zanim.o $(NSB)/fe/zjs.o $(NSB)/fe/zpopup.o $(NSB)/fe/zjsstore.o $(NS_AUDIO_OBJS) $(NS_JS_OBJS)    # (the entry not first: mkpart.py takes 0 for none)
 NS_JSOWN = $(filter $(BUILD)/lcl/newlib/libm/% $(addprefix $(BUILD)/lcl/newlib/libc/tinystdio/,strtod.o atod_ryu.o ryu_%.o) \
              $(BUILD)/lcl/newlib/libc/time/difftime.o \
              %/fltdi.o,$(LIBCZL_OBJS))

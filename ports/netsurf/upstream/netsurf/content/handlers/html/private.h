@@ -152,6 +152,10 @@ typedef struct html_content {
 	/** javascript thread in use */
 	struct jsthread *jsthread;
 
+	/** (Zenix patch 0051) boxes inside each other at the most, for the
+	 * stack a script's layout needs */
+	int box_nest;
+
 	/** Number of entries in stylesheet_content. */
 	unsigned int stylesheet_count;
 	/** Stylesheets. Each may be NULL. */

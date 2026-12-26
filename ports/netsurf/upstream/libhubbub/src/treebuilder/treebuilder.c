@@ -472,6 +472,31 @@ uint32_t element_in_scope(hubbub_treebuilder *treebuilder,
 }
 
 /**
+ * (Zenix patch 0051) Append an element to the current node; with more than
+ * DEEPEST elements open, beside it: the tree grows no deeper, as in other
+ * browsers (Firefox's and Chrome's limit is the same).
+ */
+#define DEEPEST 512
+
+static hubbub_error append_not_too_deep(hubbub_treebuilder *treebuilder,
+		void *node, void **appended)
+{
+	const hubbub_tree_handler *h = treebuilder->tree_handler;
+	uint32_t n = treebuilder->context.current_node;
+	void *parent = treebuilder->context.element_stack[n].node;
+	void *beside = NULL;
+	hubbub_error error;
+
+	if (n >= DEEPEST)
+		h->get_parent(h->ctx, parent, false, &beside);
+	error = h->append_child(h->ctx, beside != NULL ? beside : parent,
+			node, appended);
+	if (beside != NULL)
+		h->unref_node(h->ctx, beside);
+	return error;
+}
+
+/**
  * Reconstruct the list of active formatting elements
  *
  * \param treebuilder  Treebuilder instance containing list
@@ -529,11 +554,7 @@ hubbub_error reconstruct_active_formatting_list(hubbub_treebuilder *treebuilder)
 			error = aa_insert_into_foster_parent(treebuilder,
 					clone, &appended);
 		} else {
-			error = treebuilder->tree_handler->append_child(
-					treebuilder->tree_handler->ctx,
-					treebuilder->context.element_stack[
-					treebuilder->context.current_node].node,
-					clone,
+			error = append_not_too_deep(treebuilder, clone,
 					&appended);
 		}
 
@@ -704,11 +725,7 @@ hubbub_error insert_element(hubbub_treebuilder *treebuilder,
 		error = aa_insert_into_foster_parent(treebuilder, node,
 				&appended);
 	} else {
-		error = treebuilder->tree_handler->append_child(
-				treebuilder->tree_handler->ctx,
-				treebuilder->context.element_stack[
-					treebuilder->context.current_node].node,
-				node, &appended);
+		error = append_not_too_deep(treebuilder, node, &appended);
 	}
 
 	/* No longer interested in node */

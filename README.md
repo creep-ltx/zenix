@@ -114,7 +114,7 @@ in `/usr/share/licenses/` (in the package that carries the code).
 | NetSurf (the browser's engine) | `ports/netsurf/upstream/netsurf` | 3.11 | GPL-2.0-only, some files MIT | `ports/netsurf/upstream/netsurf/COPYING` |
 | NetSurf's libraries: libcss, libdom, libhubbub, libparserutils, libwapcaplet, libnsutils, libnsgif, libnsbmp, libsvgtiny | `ports/netsurf/upstream/lib*` | as in NetSurf 3.11 | MIT | `COPYING` in each folder |
 | netsurf-switch's QuickJS back end and canvas | inside `ports/netsurf` (its patches) | commit 93d00ff | GPL-2.0-only | the files' headers |
-| QuickJS-ng (JavaScript) | `ports/netsurf/upstream/quickjs` | 0.17.0 | MIT | `ports/netsurf/upstream/quickjs/LICENSE` |
+| QuickJS-ng (JavaScript) | `ports/netsurf/upstream/quickjs` | 0.19.0 | MIT | `ports/netsurf/upstream/quickjs/LICENSE` |
 | Lua | `ports/lua` | 5.4.9 | MIT | `ports/lua/upstream/LICENSE` |
 | TinyCC (the C compiler) | `ports/tcc` | mob branch, commit f830a16 | LGPL-2.1; `include/stdatomic.h` is not taken (Apache-2.0 with LLVM exception) | `ports/tcc/upstream/COPYING` |
 | pdpmake (make) | `ports/pdpmake` | 2.0.4 | public domain (the Unlicense) | `ports/pdpmake/upstream/LICENSE` |

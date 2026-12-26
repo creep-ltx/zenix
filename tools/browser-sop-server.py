@@ -5,13 +5,17 @@
   browser-sop-server.py DIR PAGES     DIR/sop-ports gets "A B"; DIR/sop.log a line a request; ends when stdin closes
 
 A serves PAGES (the page under test, with a cookie). B is another site: /secret says nothing about who may read it,
-/open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it. Both:
-/to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
+/open lets everyone, /mine only A, /api answers the browser's question first (OPTIONS), /noapi refuses it, /pages/storage.html is A's page. Both:
+/bigpage, /bigfile and /bigtext are 8 MB (?g gzip, ?d deflate), /setfor?NAME+NAME sets a cookie
+for each, /nest is a page of three frames of the same kind, /drip a letter every 100 ms, /to?URL sends the browser on to URL. (The same host with two ports: cookies do not know ports, so a cookie that goes
 to B shows in the log.)"""
+import gzip
 import os
 import sys
 import threading
+import time
 import urllib.parse
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DIR, PAGES = sys.argv[1], os.path.realpath(sys.argv[2])
@@ -24,7 +28,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def answer(self, code, body=b"", head=()):
+    def answer(self, code, body=b"", head=(), size=None):
         with lock, open(DIR + "/sop.log", "a") as f:
             f.write("%s %s %s cookie=%s origin=%s login=%s secret=%s\n" % (
                 self.server.name, self.command, self.path.split("?")[0], self.headers.get("Cookie", "-"),
@@ -32,9 +36,12 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in head:
             self.send_header(k, v)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(body) if size is None else size))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except OSError:                         # (the browser had enough: page-max)
+            self.close_connection = True
 
     def go(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -44,6 +51,28 @@ class H(BaseHTTPRequestHandler):
         text = [("Content-Type", "text/plain")]
         if u.path == "/to":
             return self.answer(302, b"", [("Location", urllib.parse.unquote(u.query))])
+        if u.path in ("/bigpage", "/bigfile", "/bigtext"):           # (8 MB of text, gzip or deflate or plain: page-max)
+            text = b"<!DOCTYPE html><title>BIGPAGE</title><p>words of a page</p>\n" + b"more words, the same again\n" * 310000
+            kind = "text/html" if "page" in u.path else "application/x-zenix-test" if "file" in u.path else "text/plain"
+            how = {"g": "gzip", "d": "deflate"}.get(u.query, "")
+            pack = {"gzip": gzip.compress, "deflate": zlib.compress}.get(how, bytes)
+            return self.answer(200, pack(text), [("Content-Type", kind)] + ([("Content-Encoding", how)] if how else []))
+        if u.path == "/setfor":                 # (a cookie for each name in the query, named by it)
+            return self.answer(200, b"set", text + [("Set-Cookie", "for-%s=1; Path=/; Domain=.%s" % (n.replace(".", "-"), n))
+                                                    for n in u.query.split("+")])
+        if u.path == "/nest":                   # (a page of three frames, each the same: frames without an end)
+            n = int(u.query or 0)
+            return self.answer(200, b"<title>n</title>" + b"".join(b'<iframe src="/nest?%d"></iframe>' % (n * 3 + k)
+                                                                  for k in (1, 2, 3)), [("Content-Type", "text/html")])
+        if u.path == "/drip":                   # (a letter every 100 ms, 10 s long)
+            self.answer(200, b"", [("Content-Type", "text/plain")], 100)
+            try:
+                for k in range(100):
+                    self.wfile.write(b"x")
+                    time.sleep(0.1)
+            except OSError:
+                self.close_connection = True
+            return
         if self.server.name == "A":
             f = os.path.realpath(os.path.join(PAGES, u.path.lstrip("/")))
             if u.path == "/own":
@@ -54,6 +83,8 @@ class H(BaseHTTPRequestHandler):
                         ".gif": "image/gif", ".svg": "image/svg+xml"}.get(os.path.splitext(f)[1], "text/plain")
                 return self.answer(200, open(f, "rb").read(), [("Content-Type", kind), ("Set-Cookie", "asession=1; Path=/")])
             return self.answer(404, b"not here", text)
+        if u.path == "/pages/storage.html":
+            return self.answer(200, open(PAGES + "/storage.html", "rb").read(), [("Content-Type", "text/html; charset=utf-8")])
         if u.path == "/secret":
             return self.answer(200, b"SECRET-B", text)
         if u.path == "/open":

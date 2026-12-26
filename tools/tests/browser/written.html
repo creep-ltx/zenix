@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Writer</title></head><body><script>
+// the page written here has this page's origin and address (patch 0049; tools/browser-host-test.sh)
+localStorage.setItem('writer', 'W');
+var w = window.open('', '_blank');
+w.document.write('<html><head><title>Written</title></head><body><a href="own">OWNLINK</a><div id="o"></div><script>' +
+    'function say(t) { var p = document.createElement("p"); p.textContent = t; document.getElementById("o").appendChild(p); }' +
+    'function get(n, u) { return fetch(u).then(function (r) { return r.text(); }).then(function (t) { say(n + "=" + t.slice(0, 20)); }, function () { say(n + "=refused"); }); }' +
+    'say("where=" + location.href + ";" + self.origin); say("store=" + localStorage.getItem("writer"));' +
+    'get("own", "/own").then(function () { return get("disk", "file:///etc/hostname"); }).then(function () { return get("other", "' +
+    location.search.slice(1) + '/secret"); }).then(function () { say("end=1"); });<' + '/script></body></html>');
+w.document.close();
+</script></body></html>

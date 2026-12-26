@@ -754,7 +754,8 @@ static inline bool box__containing_block_is_flex(
  */
 #define BOX_NEST_MAX 120
 
-static bool box_nests_too_deep(const struct box *box, const struct box *parent)
+static bool box_nests_too_deep(const struct box *box, const struct box *parent,
+		int *most)
 {
 	int n = 0;
 
@@ -770,6 +771,8 @@ static bool box_nests_too_deep(const struct box *box, const struct box *parent)
 				parent->type != BOX_TABLE)
 			n++;
 	}
+	if (n > *most)		/* (Zenix patch 0051) */
+		*most = n;
 	return n > BOX_NEST_MAX;
 }
 
@@ -1065,7 +1068,8 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 	}
 
 	if (*convert_children && box->type != BOX_INLINE &&
-			box_nests_too_deep(box, props.containing_block)) {
+			box_nests_too_deep(box, props.containing_block,
+				&ctx->content->box_nest)) {
 		NSLOG(netsurf, INFO, "boxes nested too deeply: contents left out");
 		*convert_children = false;
 	}

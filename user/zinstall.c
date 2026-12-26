@@ -2163,6 +2163,10 @@ planned:
             put_file("/etc/fstab", fst, (u32)strlen(fst), 0644);
         }
     }
+    {   /* what the boot menu offers, for the desktops' Restart (zdesk(1), zenith(1)): "reboot zenix|amigaos" skip it */
+        const char *bm = pl.aos[0] ? "menu\namigaos\n" : "menu\n";
+        put_file("/etc/bootmenu", bm, (u32)strlen(bm), 0644);
+    }
     /* the table as it was (--undo) */
     mkdir_p(ZI "/var/lib/zinstall");
     if (reinst) {

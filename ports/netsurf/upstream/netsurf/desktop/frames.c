@@ -189,9 +189,18 @@ nserror browser_window_invalidate_iframe(struct browser_window *bw)
 }
 
 /* exported function documented in desktop/frames.h */
+/* (Zenix patch 0053) a page's frames at most, all tabs' together, and frames
+ * inside frames: the rest are not made (each is a page of its own) */
+#define IFRAMES_PAGE 24
+#define IFRAMES_ALL 48
+#define IFRAMES_DEEP 4
+static int iframes_live;
+
 nserror browser_window_create_iframes(struct browser_window *bw)
 {
 	nserror ret = NSERROR_OK;
+	const struct browser_window *up;
+	int deep = 0;
 	struct browser_window *window;
 	struct content_html_iframe *cur;
 	struct rect rect;
@@ -218,6 +227,18 @@ nserror browser_window_create_iframes(struct browser_window *bw)
 	for (cur = iframe; cur; cur = cur->next) {
 		iframes++;
 	}
+	for (up = bw->parent; up != NULL; up = up->parent) {
+		deep++;
+	}
+	if (iframes > IFRAMES_PAGE) {
+		iframes = IFRAMES_PAGE;
+	}
+	if (iframes > IFRAMES_ALL - iframes_live) {
+		iframes = IFRAMES_ALL - iframes_live;
+	}
+	if (deep >= IFRAMES_DEEP || iframes <= 0) {
+		return NSERROR_OK;
+	}
 	bw->iframes = calloc(iframes, sizeof(*bw));
 	if (!bw->iframes) {
 		return NSERROR_NOMEM;
@@ -225,7 +246,7 @@ nserror browser_window_create_iframes(struct browser_window *bw)
 	bw->iframe_count = iframes;
 
 	index = 0;
-	for (cur = iframe; cur; cur = cur->next) {
+	for (cur = iframe; cur && index < iframes; cur = cur->next) {
 		window = &(bw->iframes[index++]);
 
 		/* Initialise common parts */
@@ -264,12 +285,14 @@ nserror browser_window_create_iframes(struct browser_window *bw)
 				rect.y1 - rect.y0);
 	}
 
+	iframes_live += iframes;
+
 	/* calculate dimensions */
 	browser_window_update_extent(bw);
 	browser_window_recalculate_iframes(bw);
 
 	index = 0;
-	for (cur = iframe; cur; cur = cur->next) {
+	for (cur = iframe; cur && index < iframes; cur = cur->next) {
 		window = &(bw->iframes[index++]);
 		if (cur->url) {
 			/* fetch iframe's content */
@@ -318,6 +341,7 @@ nserror browser_window_destroy_iframes(struct browser_window *bw)
 		}
 		free(bw->iframes);
 		bw->iframes = NULL;
+		iframes_live -= bw->iframe_count;	/* (0053) */
 		bw->iframe_count = 0;
 	}
 	return NSERROR_OK;

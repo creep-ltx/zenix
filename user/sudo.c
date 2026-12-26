@@ -94,6 +94,16 @@ static void stamp_forget(u32 uid)
  * gpasswd -a counts from the next login (or su), as on Unix */
 static int in_wheel(void) { return in_group_named("wheel"); }
 
+/* the one thing the members of wheel do as root without their password (the partner, 2026-12-26): looking for updates,
+ * "zpkg -Sy" alone, as zenith-software's Check for updates runs it. It installs nothing: it stores the servers' signed
+ * list of packages. These words and no others, or an option of zpkg's would come along; root alone as the target */
+static int only_looks(char **a, const struct pw *p)
+{
+    return p->uid == 0 && (!strcmp(a[0], "/bin/zpkg") || !strcmp(a[0], "zpkg")) && a[1] && !strcmp(a[1], "-Sy") &&
+           (!a[2] || (!strcmp(a[2], "--color=never") && !a[3]));
+}
+
+extern char **environ;
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -109,12 +119,14 @@ int main(int argc, char **argv)
     }
     if (shell ? i < argc : i >= argc) return usage();
     u32 ruid = sys_getuid();
+    int free_look = 0;
     struct pw me, p;
     if (pw_byname(target, &p)) { dprintf(2, "sudo: %s: no such user\n", target); return 1; }
     if (ruid != 0) {
         if (pw_byuid(ruid, &me)) { dprintf(2, "sudo: user %u is not in /etc/passwd\n", ruid); return 1; }
         if (!in_wheel()) { dprintf(2, "sudo: %s is not in the group wheel (root can add: gpasswd -a %s wheel)\n", me.name, me.name); return 1; }
-        if (me.hash[0] && !stamp_fresh(ruid)) {
+        free_look = !shell && me.hash[0] != '*' && only_looks(argv + i, &p);
+        if (me.hash[0] && !free_look && !stamp_fresh(ruid)) {
             int ok = 0;
             for (int t = 0; t < 3 && !ok; t++) {
                 char pass[100], prompt[48];
@@ -138,6 +150,12 @@ int main(int argc, char **argv)
     if (sys_stat(cmd, &st) < 0) { dprintf(2, "sudo: %s: command not found\n", shell ? cmd : argv[i]); return 127; }
     /* the target's gid, groups (not the caller's) and uid: all three, or nothing is run (audit 2026-12-24 userland-09) */
     if (sys_setgid(p.gid) < 0 || pw_initgroups("sudo", &p) < 0 || sys_setuid(p.uid) < 0) { dprintf(2, "sudo: not permitted (is sudo set-user-id root?)\n"); return 1; }
+    if (free_look) {                    /* nobody proved who they are: nothing of the caller's environment but TERM */
+        static char *none[1];
+        const char *t = getenv("TERM");
+        environ = none;
+        if (t) setenv("TERM", t, 1);
+    }
     /* the target's environment, not the caller's (see su.c) */
     setenv("USER", p.name, 1); setenv("LOGNAME", p.name, 1); setenv("HOME", p.home, 1); setenv("SHELL", p.shell, 1);
     setenv("PATH", "/bin", 1);

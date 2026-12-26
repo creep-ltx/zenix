@@ -7,7 +7,7 @@ import sys
 import time
 
 T = sys.argv[1]
-PARTS = sys.argv[2:] or ["store", "crash", "damage", "records", "tables", "csv", "big"]
+PARTS = sys.argv[2:] or ["store", "crash", "fail", "damage", "records", "tables", "csv", "big"]
 fails = passes = 0
 
 
@@ -52,6 +52,10 @@ if "crash" in PARTS:
     mode("the power cut at every write, in order", "crash", 11, 60, 0)
     for seed in (12, 13, 14):
         mode("the power cut at every write, unsynced writes lost at random (seed %d)" % seed, "crash", seed, 45, 1)
+if "fail" in PARTS:
+    for seed in (15, 16):
+        mode("each write or sync refused once, the program living on (seed %d)" % seed, "fail", seed, 45, 0)
+        mode("the disk refusing everything from there on (seed %d)" % seed, "fail", seed, 45, 1)
 if "damage" in PARTS:
     n = int(os.environ.get("BASE_DAMAGE", "30000"))
     mode("damaged stores", "damage", 21, n)

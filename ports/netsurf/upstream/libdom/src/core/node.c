@@ -247,9 +247,21 @@ void _dom_node_finalise(dom_node_internal *node)
 		node->namespace = NULL;
 	}
 
-	/* Destroy all the child nodes of this node */
+	/* Destroy all the child nodes of this node (Zenix patch 0051: a child
+	 * that goes hands its own children on to this list first: no call a
+	 * level, a script can nest without an end) */
 	p = node->first_child;
 	while (p != NULL) {
+		if (p->base.refcnt == 0 && p->first_child != NULL) {
+			for (n = p->first_child; n != NULL; n = n->next)
+				n->parent = node;
+			p->first_child->previous = p;
+			p->last_child->next = p->next;
+			if (p->next != NULL)
+				p->next->previous = p->last_child;
+			p->next = p->first_child;
+			p->first_child = p->last_child = NULL;
+		}
 		n = p->next;
 		p->parent = NULL;
 		dom_node_try_destroy(p);
@@ -1104,7 +1116,7 @@ dom_exception _dom_node_has_child_nodes(dom_node_internal *node, bool *result)
 dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
 		dom_node_internal **result)
 {
-	dom_node_internal *n, *child, *r;
+	dom_node_internal *n, *child, *r, *in;
 	dom_exception err;
 	dom_user_data *ud;
 
@@ -1116,15 +1128,18 @@ dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
 	}
 
 	if (deep) {
+		/* (Zenix patch 0051: a loop, not a call a level; in: the clone
+		 * of child's parent) */
 		child = node->first_child;
+		in = n;
 		while (child != NULL) {
-			err = dom_node_clone_node(child, deep, (void *) &r);
+			err = dom_node_clone_node(child, false, (void *) &r);
 			if (err != DOM_NO_ERR) {
 				dom_node_unref(n);
 				return err;
 			}
 
-			err = dom_node_append_child(n, r, (void *) &r);
+			err = dom_node_append_child(in, r, (void *) &r);
 			if (err != DOM_NO_ERR) {
 				dom_node_unref(n);
 				return err;
@@ -1134,7 +1149,16 @@ dom_exception _dom_node_clone_node(dom_node_internal *node, bool deep,
 			 * times */
 			dom_node_unref(r);
 			dom_node_unref(r);
-			child = child->next;
+			if (child->first_child != NULL) {
+				in = r;
+				child = child->first_child;
+				continue;
+			}
+			while (child != node && child->next == NULL) {
+				child = child->parent;
+				in = in->parent;
+			}
+			child = child != node ? child->next : NULL;
 		}
 	}
 
@@ -1448,8 +1472,11 @@ dom_exception _dom_node_get_text_content(dom_node_internal *node,
 		dom_string **result)
 {
 	dom_node_internal *n;
-	dom_string *str = NULL;
-	dom_string *ret = NULL;
+	dom_string *one = NULL;
+	size_t len, at = 0;
+	unsigned int count = 0;
+	uint8_t *buf = NULL;
+	dom_exception err;
 
 	assert(node->owner != NULL);
 
@@ -1460,23 +1487,47 @@ dom_exception _dom_node_get_text_content(dom_node_internal *node,
 		return DOM_NO_ERR;
 	}
 	
-	for (n = node->first_child; n != NULL; n = n->next) {
-		if (n->type == DOM_COMMENT_NODE ||
-		    n->type == DOM_PROCESSING_INSTRUCTION_NODE)
-			continue;
-		dom_node_get_text_content(n, (str == NULL) ? &str : &ret);
-		if (ret != NULL) {
-			dom_string *new_str;
-			dom_string_concat(str, ret, &new_str);
-			dom_string_unref(str);
-			dom_string_unref(ret);
-			str = new_str;
+	/* (Zenix patch 0051: the texts below the node in document order, without
+	 * a call a level and without joining them one by one: their lengths
+	 * first, then one buffer; a node with one text gives that string) */
+	for (;;) {
+		len = at;
+		at = 0;
+		n = node->first_child;
+		while (n != NULL) {
+			if ((n->type == DOM_TEXT_NODE ||
+			     n->type == DOM_CDATA_SECTION_NODE) &&
+			    n->value != NULL) {
+				size_t k = dom_string_byte_length(n->value);
+				if (buf != NULL)
+					memcpy(buf + at,
+						dom_string_data(n->value), k);
+				else if (count++ == 0)
+					one = n->value;
+				at += k;
+			}
+			if (n->first_child != NULL) {
+				n = n->first_child;
+				continue;
+			}
+			while (n != node && n->next == NULL)
+				n = n->parent;
+			n = n != node ? n->next : NULL;
 		}
+		if (buf != NULL)
+			break;
+		if (count < 2) {
+			*result = one != NULL ? dom_string_ref(one) : NULL;
+			return DOM_NO_ERR;
+		}
+		buf = malloc(at + 1);
+		if (buf == NULL)
+			return DOM_NO_MEM_ERR;
 	}
-	
-	*result = str;
+	err = dom_string_create(buf, len, result);
+	free(buf);
 
-	return DOM_NO_ERR;
+	return err;
 }
 
 /**

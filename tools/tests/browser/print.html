@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Print</title></head><body><p>Print me</p><p id="b" onclick="ask()">AGAIN</p>
+<script>
+// print() asks once for each click or key (audit desktop2-12; tools/browser-host-test.sh)
+function ask() { for (var i = 0; i < 30; i++) { document.title = 'Page ' + i; window.print(); } }
+ask();
+</script></body></html>

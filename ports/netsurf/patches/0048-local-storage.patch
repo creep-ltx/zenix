@@ -1,0 +1,262 @@
+Zenix patch 0048: localStorage kept
+
+What: the back end's storage natives go; the front end's (zenix/zjsstore.c) keep a file a site, named by the page's
+origin in C (scheme, host and port; the script had given a part of the path), at most 512 KB, written whole through a
+rename. runtime.js: setItem past that throws QuotaExceededError; a change is written after a second and when the page
+goes (js_closethread calls __ns_closing); a save reads the file first, so two tabs of a site keep each other's keys;
+null and undefined are stored as "null" and "undefined"; a key named __proto__ is a key.
+Why: the audit of 2026-12-24 (desktop2-04): the path came from NetSurf's option cookie_jar, which Zenix does not set,
+so nothing was ever kept.
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -1176,106 +1176,16 @@
+ }
+ 
+ /* ------------------------------------------------------------------ */
+-/* Storage */
++/* Storage: the front end's natives (Zenix patch 0048) */
+ 
+-/** path of the per-origin storage file */
+-static bool nat_storage_path(struct jsthread *t, const char *kind,
+-		char *out, size_t outlen)
+-{
+-	const char *jar = nsoption_charp(cookie_jar);
+-	const char *slash;
+-	lwc_string *host = NULL;
+-	char hostbuf[128];
+-	size_t i, dirlen;
+-
+-	if (t == NULL || t->htmlc == NULL || jar == NULL)
+-		return false;
+-	host = nsurl_get_component(content_get_url(&t->htmlc->base),
+-			NSURL_HOST);
+-	if (host == NULL)
+-		snprintf(hostbuf, sizeof(hostbuf), "local");
+-	else {
+-		snprintf(hostbuf, sizeof(hostbuf), "%s", lwc_string_data(host));
+-		lwc_string_unref(host);
+-	}
+-	for (i = 0; hostbuf[i] != '\0'; i++) {
+-		char c = hostbuf[i];
+-		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+-		      (c >= '0' && c <= '9') || c == '.' || c == '-'))
+-			hostbuf[i] = '_';
+-	}
+-	slash = strrchr(jar, '/');
+-	dirlen = slash ? (size_t)(slash - jar + 1) : 0;
+-	snprintf(out, outlen, "%.*s%s-%s.json", (int)dirlen, jar, kind, hostbuf);
+-	return true;
+-}
+-
+-/** __ns.storageLoad(kind) -> string|null */
+-static JSValue nat_storage_load(JSContext *ctx, JSValueConst this_val,
+-		int argc, JSValueConst *argv)
++/* exported interface documented in qjs_private.h */
++char *qjs_page_origin(JSContext *ctx, struct nsurl **url)
+ {
+ 	struct jsthread *t = nat_thread(ctx);
+-	char path[512];
+-	const char *kind;
+-	FILE *fp;
+-	struct nat_buf b = { 0 };
+-	char chunk[4096];
+-	size_t n;
+-	JSValue ret;
+ 
+-	if (argc < 1)
+-		return JS_NULL;
+-	kind = JS_ToCString(ctx, argv[0]);
+-	if (kind == NULL)
+-		return JS_NULL;
+-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
+-		JS_FreeCString(ctx, kind);
+-		return JS_NULL;
+-	}
+-	JS_FreeCString(ctx, kind);
+-	fp = fopen(path, "rb");
+-	if (fp == NULL)
+-		return JS_NULL;
+-	while ((n = fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+-		if (!nat_buf_add(&b, chunk, n) || b.len > 5 * 1024 * 1024)
+-			break;
+-	}
+-	fclose(fp);
+-	ret = JS_NewStringLen(ctx, b.d ? b.d : "", b.len);
+-	free(b.d);
+-	return ret;
+-}
+-
+-/** __ns.storageSave(kind, text) */
+-static JSValue nat_storage_save(JSContext *ctx, JSValueConst this_val,
+-		int argc, JSValueConst *argv)
+-{
+-	struct jsthread *t = nat_thread(ctx);
+-	char path[512];
+-	const char *kind, *text;
+-	size_t len;
+-	FILE *fp;
+-
+-	if (argc < 2)
+-		return JS_FALSE;
+-	kind = JS_ToCString(ctx, argv[0]);
+-	if (kind == NULL)
+-		return JS_FALSE;
+-	if (!nat_storage_path(t, kind, path, sizeof(path))) {
+-		JS_FreeCString(ctx, kind);
+-		return JS_FALSE;
+-	}
+-	JS_FreeCString(ctx, kind);
+-	text = JS_ToCStringLen(ctx, &len, argv[1]);
+-	if (text == NULL)
+-		return JS_FALSE;
+-	fp = fopen(path, "wb");
+-	if (fp != NULL) {
+-		fwrite(text, 1, len, fp);
+-		fclose(fp);
+-	}
+-	JS_FreeCString(ctx, text);
+-	return fp != NULL ? JS_TRUE : JS_FALSE;
++	*url = t != NULL && t->htmlc != NULL ?
++			content_get_url(&t->htmlc->base) : NULL;
++	return nat_origin(*url);
+ }
+ 
+ /* ------------------------------------------------------------------ */
+@@ -1706,8 +1616,6 @@
+ 	JS_CFUNC_DEF("computed", 1, nat_computed),
+ 	JS_CFUNC_DEF("fetch", 5, nat_fetch),
+ 	JS_CFUNC_DEF("fetchAbort", 1, nat_fetch_abort),
+-	JS_CFUNC_DEF("storageLoad", 1, nat_storage_load),
+-	JS_CFUNC_DEF("storageSave", 2, nat_storage_save),
+ 	JS_CFUNC_DEF("mediaMatches", 1, nat_media_matches),
+ 	JS_CFUNC_DEF("parseDocument", 1, nat_parse_document),
+ 	JS_CFUNC_DEF("now", 0, nat_now),
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_private.h
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
+@@ -128,6 +128,10 @@
+ /* native primitives for runtime.js (qjs_native.c) */
+ void qjs_native_setup(struct jsthread *thread);
+ void qjs_native_closethread(struct jsthread *thread);
++/* (Zenix patch 0048) the page's origin, "https://host[:port]" (malloc'd;
++ * "null" for a page without one, a file too) and its address (borrowed) */
++struct nsurl;
++char *qjs_page_origin(JSContext *ctx, struct nsurl **url);
+ 
+ /* ES modules (qjs_module.c) */
+ void qjs_modules_setup(JSRuntime *rt);
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -214,8 +214,23 @@
+ /* exported interface documented in js.h */
+ nserror js_closethread(jsthread *thread)
+ {
++	JSValue global, fn, r;
++
+ 	if (thread == NULL)
+ 		return NSERROR_OK;
++	/* (Zenix patch 0048) what localStorage has not written yet */
++	global = JS_GetGlobalObject(thread->ctx);
++	fn = JS_GetPropertyStr(thread->ctx, global, "__ns_closing");
++	if (!thread->closed && JS_IsFunction(thread->ctx, fn)) {
++		qjs_deadline_start(thread);
++		r = JS_Call(thread->ctx, fn, global, 0, NULL);
++		qjs_deadline_stop(thread);
++		if (JS_IsException(r))
++			qjs_dump_error(thread->ctx);
++		JS_FreeValue(thread->ctx, r);
++	}
++	JS_FreeValue(thread->ctx, fn);
++	JS_FreeValue(thread->ctx, global);
+ 	thread->closed = true;
+ 	qjs_modules_closethread(thread);
+ 	qjs_dom_closethread(thread);
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -1717,7 +1717,7 @@
+ 	Object.setPrototypeOf(e, DOMException.prototype);
+ 	e.name = name || 'Error';
+ 	e.code = { IndexSizeError: 1, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11,
+-		SyntaxError: 12, InvalidAccessError: 15, TimeoutError: 23, AbortError: 20, DataCloneError: 25 }[e.name] || 0;
++		SyntaxError: 12, InvalidAccessError: 15, TimeoutError: 23, AbortError: 20, QuotaExceededError: 22, DataCloneError: 25 }[e.name] || 0;
+ 	return e;
+ }
+ DOMException.prototype = Object.create(Error.prototype);
+@@ -2618,21 +2618,52 @@
+ /* ------------------------------------------------------------------ */
+ /* Storage */
+ 
+-function makeStorage(kind, persist) {
+-	var data = {};
+-	if (persist) {
+-		try { var t = ns.storageLoad(kind); if (t) data = JSON.parse(t) || {}; } catch (e) { data = {}; }
+-	}
+-	var saveTimer = null;
+-	function save() {
+-		if (!persist || saveTimer) return;
+-		saveTimer = setTimeout(function () { saveTimer = null; ns.storageSave(kind, JSON.stringify(data)); }, 50);
++/* (Zenix patch 0048) localStorage is a file a site (the front end's natives), at most STORE_MAX bytes of JSON; written
++ * a second after a change and when the page goes. Another tab of the site may have written since: a save reads the
++ * file again and puts this page's changes into it. */
++var STORE_MAX = 512 * 1024;
++function makeStorage(persist) {
++	var data, total, changed = null, wiped = false, saveTimer = null;
++	function cost(k, v) { return persist ? ns.storageSize(k) + ns.storageSize(v) + 6 : 0; }
++	function put(k, v) {
++		if (k in data) { total -= cost(k, data[k]); delete data[k]; }
++		if (v !== undefined) { total += cost(k, v); data[k] = v; }
++	}
++	function load(empty) {
++		var o = null;
++		data = Object.create(null); total = 2;
++		if (!persist || empty) return;
++		try { o = JSON.parse(ns.storageLoad()); } catch (e) {}
++		if (o && typeof o === 'object') Object.keys(o).forEach(function (k) { put(k, String(o[k])); });
++	}
++	function flush() {
++		var c = changed, w = wiped;
++		if (saveTimer) clearTimeout(saveTimer);
++		saveTimer = null;
++		if (!c) return;
++		changed = null; wiped = false;
++		load(w);
++		Object.keys(c).forEach(function (k) { put(k, c[k]); });
++		ns.storageSave(JSON.stringify(data));
++	}
++	function note(k, v) {
++		if (!persist) return;
++		if (!changed) changed = Object.create(null);
++		if (k !== undefined) changed[k] = v;
++		if (!saveTimer) saveTimer = setTimeout(flush, 1000);
+ 	}
++	load(false);
++	if (persist) def(global, '__ns_closing', { value: flush, enumerable: false });
+ 	var api = {
+-		getItem: function (k) { k = toStr(k); return hasOwn(data, k) ? data[k] : null; },
+-		setItem: function (k, v) { data[toStr(k)] = toStr(v); save(); },
+-		removeItem: function (k) { k = toStr(k); if (hasOwn(data, k)) { delete data[k]; save(); } },
+-		clear: function () { data = {}; save(); },
++		getItem: function (k) { k = String(k); return hasOwn(data, k) ? data[k] : null; },
++		setItem: function (k, v) {
++			k = String(k); v = String(v);
++			if (persist && total + cost(k, v) - (k in data ? cost(k, data[k]) : 0) > STORE_MAX)
++				throw new DOMException('the site\'s storage is full (512 KB)', 'QuotaExceededError');
++			put(k, v); note(k, v);
++		},
++		removeItem: function (k) { k = String(k); if (k in data) { put(k); note(k); } },
++		clear: function () { load(true); changed = null; wiped = true; note(); },
+ 		key: function (i) { return Object.keys(data)[i] || null; }
+ 	};
+ 	return new Proxy({}, {
+@@ -2652,8 +2683,8 @@
+ 	});
+ }
+ var localStore = null, sessionStore = null;
+-def(global, 'localStorage', { get: function () { return localStore || (localStore = makeStorage('local', true)); }, enumerable: true });
+-def(global, 'sessionStorage', { get: function () { return sessionStore || (sessionStore = makeStorage('session', false)); }, enumerable: true });
++def(global, 'localStorage', { get: function () { return localStore || (localStore = makeStorage(true)); }, enumerable: true });
++def(global, 'sessionStorage', { get: function () { return sessionStore || (sessionStore = makeStorage(false)); }, enumerable: true });
+ global.Storage = function () {};
+ global.indexedDB = {
+ 	open: function () {

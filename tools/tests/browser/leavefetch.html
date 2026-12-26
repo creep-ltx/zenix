@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html><head><title>Leaving</title></head><body><script>
+// (tools/browser-host-test.sh) an answer's script goes to another page while this one is still loading (the slow style
+// sheet): the page's requests are let go inside their own answer
+fetch('/own').then(function (r) { return r.text(); }).then(function () { location.href = 'get.html'; });
+</script><link rel="stylesheet" href="/drip"><script src="/drip?2"></script></body></html>

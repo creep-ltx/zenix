@@ -89,6 +89,9 @@ def pics(d):
     deep += ["<div>"] * 100 + ["djup"] + ["</div>"] * 100
     deep += ["<table><tr><td>"] * 20 + ["tabell"] + ["</td></tr></table>"] * 20
     deep += ["<ul><li>"] * 30 + ["lista"] + ["</li></ul>"] * 30
+    # (patches 0047, 0051) the deepest the box limit lets through, of the kinds that take the most stack
+    for how in ("grid", "flex", "grid;grid-template-columns:1fr 1fr"):
+        deep += ['<div style="display:%s">' % how] * 130 + ["</div>"] * 130
     deep.append("</body></html>")
     open(os.path.join(d, "deep.html"), "w").write("\n".join(deep))
 
@@ -150,6 +153,7 @@ JSSEND = (PAGE[0] + 258, PAGE[1] + 81)  # jsform.html's Skicka (D107: its middle
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
 SVGICON = (IN[0] + 53, IN[1] + 152)     # jssvg.html's icon, its line's left side (from a run's dump)
 F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
+PRSAVE = (558, 66)                      # the bar's Save when print() asks (measured on report-tab)
 REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
 
@@ -190,7 +194,7 @@ def jspart(hp, sp):
     # (window.open('', '_blank'), document.write, close, print): the written page in a new tab, the page saved
     s += go(h + "jsreport.html", 1000) + until(600, PAGEBG, "c8b8e0") + ["sleep 1000"] + jsdump("report")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % REPBTN] + until(300, PAGEBG, "b0e0c0") + ["sleep 1000"]
-    s += jsdump("report-tab") + ctrl("w") + until(120, PAGEBG, "c8b8e0") + ["sleep 1000"] + jsdump("report-saved")
+    s += jsdump("report-tab") + ["clickin %d %d" % PRSAVE, "sleep 3000"] + ctrl("w") + until(120, PAGEBG, "c8b8e0") + ["sleep 1000"] + jsdump("report-saved")
     s += go(h + "audio.html", 1000) + until(900, PAGEBG, "2060e0") + ["sleep 500", "run /bin/sh /root/zw/snd.sh",
                                                                         "sleep 1000"] + jsdump("audio")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % (PAGE[0] + 300, PAGE[1] + 200), "sleep 1000"]   # (a click stops it)
@@ -598,8 +602,9 @@ def jschecks(out, lines, req, serial_text):
           has(j, "zenith-web: title Report - March / m3"),
           "window.open('', '_blank'): the written page shown in a new tab, the click not passed to the header")
     check(any("zenith-web: print: " in l and " saved as /home/user/" in l and "Report-March-m3" in l for l in j) and
-          has(j, "zenith-web: bar Zenix cannot print: the page is saved as ~/"),
-          "print(): the page saved in the home folder, the bar says where")
+          any(re.match("zenith-web: bar No printing here: save .* page as ~/", l) for l in j) and
+          has(j, "zenith-web: bar The page is saved as ~/"),
+          "print(): the bar asks; Save: the page in the home folder, the bar says where")
     au = [l for l in j if "audio: " in l or "title Audio" in l]
     check(any(l.startswith("zenith-web: audio: a stream at ") for l in j) and has(j, "zenith-web: title Audio playing"),
           "Web Audio: a sound stream opened and the context running %s" % au[:3])

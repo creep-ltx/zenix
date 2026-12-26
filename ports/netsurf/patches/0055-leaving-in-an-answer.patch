@@ -1,0 +1,31 @@
+Zenix patch 0055: a script that leaves the page from a fetch's answer
+
+What: a fetch being delivered to its script is taken off the list first.
+Why: the script may set location.href while its page still loads; the page's scripts are then closed inside the call,
+which freed every request on the list, the delivered one too, and it was read and freed a second time. Found by
+browser-host-test under AddressSanitizer (2026-12-25); the same with QuickJS-ng 0.17.
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -898,11 +898,20 @@
+ 	struct jsthread *t = f->t;
+ 	JSContext *ctx;
+ 	JSValue global, fn, args[6], ret;
++	struct nat_fetch **pp;
+ 
+ 	if (t == NULL || t->closed) {
+ 		nat_fetch_free(f);
+ 		return;
+ 	}
++	/* (Zenix patch 0055) off the list: the answer's script may leave the
++	 * page, and qjs_native_closethread frees what is on it */
++	for (pp = &nat_fetches; *pp != NULL; pp = &(*pp)->next) {
++		if (*pp == f) {
++			*pp = f->next;
++			break;
++		}
++	}
+ 	ctx = t->ctx;
+ 	global = JS_GetGlobalObject(ctx);
+ 	fn = JS_GetPropertyStr(ctx, global, "__ns_fetch_done");

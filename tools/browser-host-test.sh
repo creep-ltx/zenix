@@ -52,6 +52,8 @@ static inline int clz32(uint32_t a) { return __builtin_clz(a); }
 static ureg hash_uintptr(ureg a) { return (ureg)(uint32_t)a * 0x61c88647u; }
 EOC
     qfn 'static uintptr_t hash_atom(' | sed 's/uintptr_t/ureg/g'
+    echo 'typedef void JSObject;'
+    qfn 'static uint32_t js_object_list_get_hash(' | sed 's/uintptr_t/ureg/g'
     qfn 'static uint32_t get_shape_hash(' | sed 's/uint32_t h,/ureg h,/'
     echo 'static uint32_t vars_mask(uint32_t m) {'; grep -m1 -E '^ *m = .*clz32\(m\)' "$Q"; echo 'return m; }'
     cat <<'EOC'
@@ -61,8 +63,10 @@ int main(void)
     int bad = 0;
     for (uint32_t bits = 1; bits <= 16; bits++)
         for (uint32_t a = 1, mask = (1u << bits) - 1; a < 5000; a++) {
-            if ((uint32_t)hash_atom(a, mask) != ref_atom(a, mask) && bad++ < 3)
-                printf("hash_atom(%u, %u) = %u, not %u\n", a, mask, (unsigned)hash_atom(a, mask), ref_atom(a, mask));
+            if ((uint32_t)hash_atom(a ^ 0x5a5a5, mask, 0x5a5a5) != ref_atom(a, mask) && bad++ < 3)
+                printf("hash_atom(%u, %u) = %u, not %u\n", a, mask, (unsigned)hash_atom(a, mask, 0), ref_atom(a, mask));
+            if (mask > 1 && js_object_list_get_hash((void *)(ureg)a, mask + 1) != ref_atom(a, mask) && bad++ < 3)
+                printf("js_object_list_get_hash(%u, %u) wrong\n", a, mask + 1);
             if (get_shape_hash((ureg)a * 0x9e370001u, bits) != (a * 0x9e370001u) >> (32 - bits) && bad++ < 3)
                 printf("get_shape_hash(%u bits) of %u wrong\n", bits, a);
         }
@@ -77,13 +81,36 @@ EOC
 cc -O2 -w -o "$T/qhash" "$T/qhash.c" 2>"$T/qhash.log" && "$T/qhash" > "$T/qhash.out"
 check $? "QuickJS's hash indexes right and in their tables with Emu68's muls.l/lsr.l fault modelled (patch 0007)" \
     "$(head -3 "$T/qhash.out" "$T/qhash.log" 2>/dev/null)"
+# (audit desktop2-10) zauth.c: a host's password from the keyring is sent by itself once, for the 17th host and later too
+{
+    printf '#include <stdio.h>\n#include <string.h>\n'
+    awk '/^#define TRIEDMAX/ || /^static char tried\[/ { on = 1 } on { print } /^}/ { if (on && ++k == 2) exit } /^#define/ { on = 0 }' \
+        ports/netsurf/zenix/zauth.c
+    cat <<'EOC'
+int main(void)
+{
+    char h[20];
+    int again = 0, first = 0;
+    for (int i = 0; i < 40; i++) {
+        snprintf(h, sizeof h, "host%d:80", i);
+        first += !was_tried(h);
+        tried_add(h);
+        for (int k = 0; k < 5; k++) again += !was_tried(h);
+    }
+    printf("%d first, %d again\n", first, again);
+    return first != 40 || again;
+}
+EOC
+} > "$T/tried.c"
+cc -o "$T/tried" "$T/tried.c" 2> "$T/tried.log" && "$T/tried" > "$T/tried.out"
+check $? "the keyring's web password goes to a host by itself once, 40 hosts in a run" "$(head -3 "$T/tried.out" "$T/tried.log" 2>/dev/null)"
 A=${NETSURF_ARCHIVES:-$HOME/.cache/zenix-netsurf}
-if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.17.0.tar.gz" ]; then
+if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.19.0.tar.gz" ]; then
     mkdir -p "$T/vend/tools" "$T/vend/ports/netsurf"
     cp tools/netsurf-vendor.sh "$T/vend/tools/"
     (cd ports/netsurf && cp -r patches zenix README netsurf.mk "$T/vend/ports/netsurf/" 2>/dev/null)
     (cd "$T/vend" && bash tools/netsurf-vendor.sh "$A/netsurf-all-3.11.tar.gz" "$A/netsurf-switch-93d00ff.tar.gz" \
-        "$A/quickjs-ng-0.17.0.tar.gz") > "$T/vend.log" 2>&1 &&
+        "$A/quickjs-ng-0.19.0.tar.gz") > "$T/vend.log" 2>&1 &&
         diff -rq "$T/vend/ports/netsurf/upstream" ports/netsurf/upstream > "$T/vend.diff" &&
         diff -rq "$T/vend/ports/netsurf/gen" ports/netsurf/gen >> "$T/vend.diff"
     check $? "ports/netsurf/upstream and gen are what tools/netsurf-vendor.sh makes from the release archives and the patches" \
@@ -148,8 +175,8 @@ cc "${CF[@]}" -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/
 cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
-    $NS/zenix/zcssvar.c user/zenc.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c user/miniz/miniz_tinfl.c \
+    -Itools/host/net -Idisplay/zt -Idisplay -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zpath.c \
+    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
     "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
@@ -629,8 +656,8 @@ grep -q "'Typed PASS'" "$T/js-typed.txt"; check $? "typed arrays: values and lit
 mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
-       "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c user/zenc.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c net/http/http.c \
+       "${INC[@]}" -Itools/host/net -Idisplay/zt -Idisplay -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
+       $NS/zenix/zsvg.c $NS/zenix/zpath.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zjsstore.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c user/zcrc.c user/zenc.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
        "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
@@ -667,7 +694,7 @@ check $? "JavaScript's Date in Stockholm's time, round both changes of the year,
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted
 # whole inside the clip in effect (CLIPS=1: the host says NetSurf's clips); its button's script (stopPropagation, an
 # awaited fetch, window.open('', '_blank'), document.write, close, print): the written page opened in a new tab
-# (zpopup.c: a file in ~/.cache/zenith-web), print() saving it as ~/TITLE.html (no Documents folder here), a second
+# (zpopup.c: window:N), print() asking and then saving it as ~/TITLE.html (no Documents folder here), a second
 # print beside it (-1), never over it; the opened page drawn
 # (pages that fetch are served over HTTP from here on: a page from the disk may not fetch files, patch 0046)
 mkfifo "$T/sop.in"; python3 -I tools/browser-sop-server.py "$T" "$P" < "$T/sop.in" & SOP=$!
@@ -676,11 +703,10 @@ for _ in $(seq 50); do [ -s "$T/sop-ports" ] && break; sleep 0.1; done
 read -r PA PB < "$T/sop-ports"
 cp tools/tests/browser/jsreport.html "$P/"
 BASE=http://127.0.0.1:$PA
-js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
-js report2 jsreport.html CLICK=PDF WAIT=500; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500 "STEPS=answer 0"; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
+js report2 jsreport.html CLICK=PDF WAIT=500 "STEPS=answer 0"; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+js reptab jsreport.html CLICK=PDF WAIT=500 OPENHERE=1     # (the written page shown in place of the first)
 BASE=
-W1=$(sed -n 's|^open file://\(.*window-[0-9]*\.html\) 1$|\1|p' "$T/js-report.txt" | head -1)
-if [ -f "$W1" ]; then cp "$W1" "$P/window-copy.html"; js reptab window-copy.html; fi
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/jsreport.html" 800 > "$T/report-nojs.txt" 2>/dev/null
 python3 - "$T" <<'EOP'
 import re, sys, os
@@ -738,15 +764,16 @@ check(len(seen) == 4 and not bad, "the badge and the button with their padding, 
 check(bool(r and b) and r[0][1] <= b[0][1] - b[0][2] + 2 and r[0][3] >= b[0][1] + 2 and r[0][0] < b[0][0],
       "the badge's background around its text, its padding outside the text (%s, %s)" % (r[:1], b[:1]))
 check("title Printed" in L and "title Header clicked" not in L, "the button's click ran its script, not the header's (stopPropagation)")
-op = [l for l in L if l.startswith("open file://")]
-check(len(op) == 1 and op[0].endswith("/.cache/zenith-web/window-1.html 1"), "window.open('', '_blank') + document.write/close: the page opened in a new tab %s" % op)
+op = [l for l in L if l.startswith("open ")]
+check(op == ["open window:1 1"], "window.open('', '_blank') + document.write/close: the page opened in a new tab %s" % op)
 bar = [l for l in L if l.startswith("bar ")]
-check(bar == ["bar Zenix cannot print: the page is saved as ~/Report-March-m3.html"], "print(): the bar says where the page went %s" % bar)
+check(len(bar) == 2 and re.match(r"bar No printing here: save 127\.0\.0\.1:\d+'s page as ~/Report-March-m3\.html\? \| Save \| No$", bar[0]) and
+      bar[1] == "bar The page is saved as ~/Report-March-m3.html", "print(): the bar asks, and says where the page went %s" % bar)
 saved = os.path.join(t, "Report-March-m3.html")
 check(os.path.exists(saved) and open(saved).read().startswith("<html><head><title>Report - March / m3</title>") and
       open(saved).read().endswith("</table></body></html>"), "print(): the page written whole into ~/Report-March-m3.html")
 L2 = lines("js-report2.txt")
-check("bar Zenix cannot print: the page is saved as ~/Report-March-m3-1.html" in L2 and os.path.exists(os.path.join(t, "Report-March-m3-1.html")),
+check("bar The page is saved as ~/Report-March-m3-1.html" in L2 and os.path.exists(os.path.join(t, "Report-March-m3-1.html")),
       "a second print saved beside the first (-1), never over it %s" % [l for l in L2 if l.startswith("bar ")])
 L3 = lines("js-reptab.txt")
 check("title Report - March / m3" in L3 and any(l.endswith("b0e0c0") for l in L3) and any(x[3] == "Hours" for x in texts(L3)),
@@ -827,6 +854,97 @@ env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=6000 timeout 180 "$T/browser-host
     "http://127.0.0.1:$PA/sop.html?http://127.0.0.1:$PB" 800 > "$T/sop.txt" 2> "$T/sop.err"
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=3000 timeout 180 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/sop.html?http://127.0.0.1:$PB" 800 > "$T/sopf.txt" 2>> "$T/sop.err"
+# patch 0048 (audit desktop2-04): localStorage kept in a file a site, by scheme, host and port, 512 KB at most
+rm -rf "$T/st"; mkdir -p "$T/st"
+stor() {    # NAME ADDRESS: storage.html's lines, joined
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T/st" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" "$2" 800 > "$T/st-$1.txt" 2>> "$T/st.err" ||
+        echo "status $?"
+    sed -n "s/^text .* '\([a-z]*=.*\)'\$/\1/p" "$T/st-$1.txt" | tr '\n' ' '
+}
+SA=http://127.0.0.1:$PA
+v="$(stor 1 "$SA/storage.html")$(stor 2 "$SA/storage.html")$(stor port "http://127.0.0.1:$PB/pages/storage.html")$(stor file "file://$P/storage.html")"
+[ "$v" = "visits=1;null;null;null visits=2;null;null;null visits=1;null;null;null visits=1;null;null;null " ]
+check $? "localStorage is there at the next start, another port's and the disk's are their own" "$v $(tail -2 "$T/st.err")"
+v="$(stor leave "$SA/storage.html?leave")$(stor two "$SA/storage2.html")$(stor 3 "$SA/storage.html")"
+[ "$v" = "visits=3;null;null;L visits=4;O;I;L " ]
+check $? "localStorage: a key set as the page is left is kept, two pages open at once keep both keys" "$v"
+v="$(stor full "$SA/storage.html?full")$(stor odd "$SA/storage.html?odd")"
+[ "$v" = "visits=5;O;I;L over=QuotaExceededError22;null escapes=QuotaExceededError under=ok;ok;QuotaExceededError22;409600 odd=null;p;8 visits=6;O;I;L kept=true;p;409600;8 " ]
+check $? "localStorage: past 512 KB setItem throws QuotaExceededError and the old value stays; odd texts and keys come back" "$v"
+v=$(cd "$T/st/.config/zenith-web" && stat -c '%a %n' storage storage/* | sort | tr '\n' ' ')
+w=$(printf '%s\n' "600 storage/local-file.json" "600 storage/local-http-127.0.0.1-$PA.json" "600 storage/local-http-127.0.0.1-$PB.json" "700 storage" | sort | tr '\n' ' ')
+[ "$v" = "$w" ]
+check $? "localStorage's folder is 0700, its files 0600, named by scheme, host and port" "$v"
+# patch 0049 (audit desktop2-12): print() writes nothing before the bar's Save, and asks once for each click (30 calls
+# in a loop left 30 files); the page a script wrote has its opener's origin and address and is no file: page
+rm -rf "$T/pr"; mkdir -p "$T/pr/Documents"
+prn() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T/pr" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/print.html" 800 \
+            2>"$T/pr.err" | grep -c '^bar No printing here'; ls "$T/pr/Documents" | tr '\n' ' '; }
+a=$(prn); b=$(prn "STEPS=answer 1"); c=$(prn "STEPS=answer 0"); d=$(prn "STEPS=click AGAIN|answer 0")
+[ "$a" = "1" ] && [ "$b" = "1" ] && [ "$c" = "1"$'\n'"Page-0.html " ] && [ "$d" = "2"$'\n'"Page-0-1.html Page-0.html " ]
+check $? "print(): 30 calls ask once and write nothing until Save; a click later it asks again" "$a / $b / $c / $d $(tail -2 "$T/pr.err")"
+n=$(wc -l < "$T/sop.log")
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T/pr" WAIT=1500 OPENHERE=1 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+    "$SA/written.html?http://127.0.0.1:$PB" 800 > "$T/written.txt" 2> "$T/written.err"
+v=$(sed -n "s/^text .* '\([a-z]*=.*\)'\$/\1/p" "$T/written.txt" | tr '\n' ' ')
+[ "$v" = "where=window:1;$SA store=W own=own-body disk=refused other=refused end=1 " ] &&
+    tail -n "+$((n + 1))" "$T/sop.log" | grep -q 'A GET /own cookie=[^ ]*asession=1' && ! ls "$T/pr/.cache/zenith-web" | grep -q window
+check $? "a page written by a script has its opener's origin (its site's answers and storage, no files, no other site)" "$v $(tail -2 "$T/written.err")"
+# patch 0050 (audit desktop2-05): a page, plain or packed, and a script's answer past page-max end in an error that says
+# so (8 MB from 28 KB of gzip); a download of the same size comes whole
+big() {     # PATH [VAR=...]: "FETCH-LINE|the page's text"
+    local u=$1; shift
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=2500 "$@" timeout 90 "$T/browser-host-js" "$PWD/$R" "$SA/$u" 800 > "$T/big.txt" 2> "$T/big.err" ||
+        echo "status $?"
+    sed -n "s/^text .* '\(it is larger.*\)'\$/\1/p; s/^text .* '\(fetch=.*\)'\$/\1/p; s/^download done/&/p" "$T/big.txt" | sort -u | tr '\n' ' '
+}
+v="$(big bigpage PAGEMAX=2048)/$(big 'bigpage?g' PAGEMAX=2048)/$(big 'bigpage?d' PAGEMAX=2048)/$(big 'bigtext?g' PAGEMAX=2048)"
+w="it is larger than 2048 KB, the most the setting page-max allows "
+[ "$v" = "$w/$w/$w/$w" ]; check $? "page-max: 8 MB of page or text, plain, gzip or deflate, refused past 2 MB, and why" "$v"
+v="$(big bigfetch.html PAGEMAX=2048)$(big bigfetch.html ZJS_CAP=65536)"
+[ "$v" = "fetch=refused fetch=8370060 " ]; check $? "page-max holds for a script's fetch too" "$v $(tail -2 "$T/big.err")"
+v="$(big bigfile PAGEMAX=2048)$(big 'bigfile?g' PAGEMAX=2048)"
+[ "$v" = "download done 8370060 bytes download done 8370060 bytes " ]; check $? "page-max leaves downloads alone, a packed one too" "$v"
+# patch 0052 (audit desktop2-07): a cookie for a name many owners share (co.uk, github.io) is refused; one for the
+# site's own domain, a short one under a country too (dn.se), goes to its other hosts
+ck() {      # HOST NAMES OWN-HOST OTHER-HOST: the cookies the site's other host and another site got
+    local n; n=$(wc -l < "$T/sop.log")
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_ALL=127.0.0.1 WAIT=4000 timeout 60 "$T/browser-host-js" "$PWD/$R" \
+        "http://$1:$PA/suffix.html?$2&http://$3:$PA/to?http://$4:$PA/own" 800 > "$T/ck.txt" 2> "$T/ck.err"
+    tail -n "+$((n + 1))" "$T/sop.log" | sed -n 's/.* \/\(to\|own\) cookie=\(.*\) origin=.*/\1:\2/p' | sed 's/asession=1//; s/; *$//' | tr '\n' ' '
+}
+a=$(ck evil.co.uk co.uk+evil.co.uk www.evil.co.uk bank.co.uk); b=$(ck me.GitHub.io github.io+me.github.io a.me.github.io you.github.io)
+c=$(ck www.dn.se dn.se+se m.dn.se svt.se); d=$(ck my.site.example site.example+example x.site.example y.example)
+[ "$a" = "to:for-evil-co-uk=1 own:- " ] && [ "$b" = "to:for-me-github-io=1 own:- " ] && [ "$c" = "to:for-dn-se=1 own:- " ] &&
+    [ "$d" = "to:for-site-example=1 own:- " ]
+check $? "a cookie for .co.uk or .github.io is refused, one for the site's own domain kept" "$a/ $b/ $c/ $d $(tail -1 "$T/ck.err")"
+# (audit desktop2-09) a name's lookup stopped by the user: the next try asks again (it waited 25 s for the answer nobody
+# would take, and failed)
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZHOST_NAMEMS="30000 50" LOADMS=300 WAIT=100 \
+    STEPS="stop|go http://slow.test:$PA/get.html|wait 1500" timeout 60 "$T/browser-host-js" "$PWD/$R" "http://slow.test:$PA/get.html" 800 \
+    > "$T/name.txt" 2> "$T/name.err"
+grep -q '^log fetch http://slow.test.*done' "$T/name.txt"; check $? "a name's lookup stopped: asked again by the next try" "$(grep '^log \(name\|fetch\)' "$T/name.txt" | tail -2 | tr '\n' ' ')"
+# patch 0053 (audit desktop2-13): frames in frames end (48 in all tabs, 4 deep: 670 pages in 3 s before), a page and its
+# frame share the scripts' memory, 2000 timers at once, a server that sends a byte now and then is given up
+n=$(wc -l < "$T/sop.log")
+lim() { local u=$1; shift; env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/$u" 800 2>> "$T/lim.err" |
+        sed -n "s/^log js console: //p; s/^text .* '\(the server sends too slowly\)'$/\1/p" | tr '\n' ','; }
+v=$(lim nest WAIT=3000); k=$(tail -n "+$((n + 1))" "$T/sop.log" | grep -c /nest)
+[ "$k" = 49 ]; check $? "a page of frames that hold frames without an end: 48 frames made" "$k $(tail -1 "$T/lim.err")"
+v=$(lim tabcap.html ZJS_CAP=8192); w=$(lim tabcap2.html ZJS_CAP=8192 WAIT=3000)
+last() { echo "$w" | tr ',' '\n' | sed -n "s/^$1 got \([0-9]*\) KB$/\1/p" | tail -1; }
+t=$(($(last frame) + $(last page)))
+echo "$v" | grep -q 'page got 3072 KB,page done,timers 2000 RangeError,$' && [ "$t" -ge 4000 ] && [ "$t" -lt 6144 ]
+check $? "two frames of a page share its scripts' memory (3 MB each asked for of 8), 2000 timers a page" "$v / frames together $t KB"
+v=$(lim drip ZSLOW_MS=1500); [ "$v" = "the server sends too slowly," ]; check $? "a server that sends 10 bytes a second is given up" "$v"
+# patch 0055: an answer's script leaves the page while it still loads (its requests were freed inside their own answer)
+v=""
+for _ in 1 2 3 4; do
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=1500 timeout 60 "$T/browser-host-js" "$PWD/$R" "$SA/leavefetch.html" 800 > "$T/lf.txt" 2> "$T/lf.err"
+    v="$v$? $(sed -n 's/^title //p' "$T/lf.txt" | tail -1);"
+done
+[ "$v" = "0 Search page;0 Search page;0 Search page;0 Search page;" ]
+check $? "a script goes to another page from a fetch's answer while its own still loads" "$v $(grep -m1 -o 'SUMMARY.*' "$T/lf.err")"
 exec 8>&-; wait "$SOP" 2>/dev/null
 # patch 0047 (audit desktop2-02, -03, -14): nests without an end. 5000 <div>, 800 tables, 5000 inline elements, a
 # picture of 3000 <g>: drawn to a depth the 128 KB stack holds, and the page after them; a promise chain that never
@@ -859,6 +977,44 @@ check $? "110 nested <div> are drawn, 130 not"
 grep -q "'BOLDINNER'" "$T/nest-inline.txt"; check $? "nested inline elements keep their text"
 grep -q '^path.*c02020' "$T/nest-svg.txt" && ! grep -q '^path.*30a050' "$T/nest-svg.txt" && grep -q '^path.*30a050' "$T/nest-svg20.txt"
 check $? "a picture's shapes in 20 groups are drawn, those in 3000 left out, the rest of it drawn"
+# patch 0051 (audit desktop2-15): the document's tree is walked, copied and let go without a call a level, and the
+# parser nests 512 deep: 3000 <b> of a page, 10000 elements a script made, 20000 of innerHTML, in 2 MB of stack (the
+# sanitizer's frames; before, 10000 ended in a stack overflow); a copy and its text as they were
+python3 - "$P" <<'EOP'
+import sys
+p = sys.argv[1]
+def page(n, body): open("%s/deep-%s.html" % (p, n), "w").write("<!DOCTYPE html><html><head><title>start</title></head><body>%s</body></html>" % body)
+page("tags", "<b>" * 3000 + "INNER" + "</b>" * 3000 + """<p id="e">AFTER</p><script>
+var l = document.getElementsByTagName('b'), d = 0, n = l[l.length - 1]; for (; n; n = n.parentNode) d++;
+document.title = 'tags ' + l.length + ' depth ' + d + ' ' + document.querySelectorAll('#e').length + ' ' + l[0].textContent;</script>""")
+page("made", """<p id="e">AFTER</p><div id="r"></div><script>
+var r = document.getElementById('r'), n = r, i, c, k = 0;
+for (i = 0; i < 10000; i++) { c = document.createElement(i % 2 ? 'span' : 'b'); n.appendChild(c); n = c; }
+n.textContent = 'LEAF'; n.id = 'leaf'; c = r.cloneNode(true); for (n = c; n; n = n.firstChild) k++;
+document.title = 'made ' + r.getElementsByTagName('*').length + ' ' + k + ' ' + r.textContent + ' ' + c.textContent + ' ' + r.querySelector('#leaf').tagName;
+c = null; r.parentNode.removeChild(r); r = n = null;</script>""")
+page("html", """<div id="r"></div><script>
+var r = document.getElementById('r'); r.innerHTML = '<i>'.repeat(20000) + 'X' + '</i>'.repeat(20000);
+document.title = 'html ' + r.getElementsByTagName('i').length + ' ' + r.textContent; r.innerHTML = '';</script>""")
+page("copy", """<div id="a">one<b>two<i>three</i></b><!-- no -->four<u></u><s>five</s></div><script>
+var a = document.getElementById('a'), c = a.cloneNode(true), s = a.cloneNode(false);
+document.title = c.outerHTML + '|' + c.textContent + '|' + s.outerHTML + '|' + (c.lastChild.previousSibling.tagName) + a.querySelectorAll('*').length;</script>""")
+nest = "<div style='display:grid'>" * 60 + "x" + "</div>" * 60
+page("read", nest + """<div id="q" style="height:7px"></div><script>
+setTimeout(function () { var q = document.getElementById('q'); q.style.height = '9px'; document.title = 'high ' + q.offsetHeight; }, 300);</script>""")
+EOP
+v=""
+for n in tags made html copy; do
+    v="$v$( (ulimit -s 2048; env ASAN_OPTIONS=detect_leaks=0 ZJS_CAP=65536 ZJS_STACK=512 HOME="$T" WAIT=200 timeout 120 "$T/browser-host-js" "$PWD/$R" \
+        "file://$P/deep-$n.html" 800 2> "$T/deep-$n.err" || echo "status $?") | sed -n 's/^title //p; /^status/p' | tail -1);"
+done
+[ "$v" = 'tags 3000 depth 514 1 INNER;made 10000 10002 LEAF LEAF SPAN;html 20000 X;<div id="a">one<b>two<i>three</i></b><!-- no -->four<u></u><s>five</s></div>|onetwothreefourfive|<div id="a"></div>|U4;' ]
+check $? "documents nested without an end: read, copied and let go; the parser's limit 512" "$v $(grep -h -m1 ERROR "$T"/deep-*.err)"
+# (audit desktop2-11) a script that reads a place: the page laid out when its nesting fits into the stack that is left
+rd() { env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=1500 "$@" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$P/deep-read.html" 800 2>/dev/null |
+       sed -n "s/^title //p; s/^log js: a script's layout \(skipped\).*/\1/p" | sort -u | tr '\n' ' '; }
+a=$(rd STACKLEFT=70000); b=$(rd STACKLEFT=50000)
+[ "$a" = "high 9 start " ] && [ "$b" = "high 7 skipped start " ]; check $? "a script's layout of 60 nested grids runs with 70 KB of stack left, not with 50" "$a/ $b"
 s0=$SECONDS; env ZJS_LIMIT=2000 ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=300 timeout 60 "$T/browser-host-js" "$PWD/$R" \
     "file://$P/nest-jobs.html" 800 > "$T/nest-jobs.txt" 2> "$T/nest-jobs.err"
 r=$?; [ $r = 0 ] && grep -q "'JOBSRUN'" "$T/nest-jobs.txt" && grep -q '^title NEXTRAN' "$T/nest-jobs.txt"

@@ -3,6 +3,8 @@
  *   base-host-test store SEED ROUNDS     random puts, deletes and looks on several trees against a plain list
  *   base-host-test crash SEED STEPS MODE the same work cut off at every write (MODE 0: the writes up to there reach
  *                                        the disk; 1: any of the ones not synced yet may be lost), opened again
+ *   base-host-test fail SEED STEPS MODE  the same work with one write or sync refused (a full disk, a bad sector; the
+ *                                        program lives on): MODE 0 that one only, 1 that one and all after it
  *   base-host-test damage SEED N         N damaged copies of a store opened, read and written
  *   base-host-test base                  commands from the input: tables, records, queries, CSV (see cmd())
  * The store's files are memory that stops taking writes when told. */
@@ -15,7 +17,7 @@
 /* ---- the files ---- */
 struct mfile { u8 *d; unsigned n, cap; };
 struct pend { int file; unsigned off, n; u8 *d; };
-struct mio { struct mfile cur[2], dur[2]; struct pend *p; int np, cp; long budget, nw; int dead; unsigned rnd; };
+struct mio { struct mfile cur[2], dur[2]; struct pend *p; int np, cp; long budget, nw; int dead; unsigned rnd; long op, failat, failend; };   /* failat..failend: the writes and syncs refused */
 static unsigned rnd(unsigned *s) { *s = *s * 1664525u + 1013904223u; return *s >> 8; }
 static void mf_write(struct mfile *f, unsigned off, const void *p, unsigned n)
 {
@@ -38,6 +40,7 @@ static int m_write(void *ctx, int file, unsigned off, const void *p, unsigned n)
 {
     struct mio *m = ctx;
     if (m->dead) return -EIO;
+    if (m->failat && ++m->op >= m->failat && m->op < m->failend) { mf_write(&m->cur[file], off, p, rnd(&m->rnd) % (n + 1)); return -ENOSPC; }
     if (++m->nw > m->budget && m->budget >= 0) { m->dead = 1; n = rnd(&m->rnd) % (n + 1); }     /* the power goes: a part of it */
     mf_write(&m->cur[file], off, p, n);
     if (m->np == m->cp) m->p = realloc(m->p, (size_t)(m->cp = m->cp * 2 + 64) * sizeof *m->p);
@@ -49,6 +52,7 @@ static int m_sync(void *ctx)
 {
     struct mio *m = ctx;
     if (m->dead) return -EIO;
+    if (m->failat && ++m->op >= m->failat && m->op < m->failend) return -EIO;
     for (int i = 0; i < m->np; i++) { mf_write(&m->dur[m->p[i].file], m->p[i].off, m->p[i].d, m->p[i].n); free(m->p[i].d); }
     m->np = 0;
     return 0;
@@ -309,6 +313,56 @@ static int t_crash(unsigned seed, int steps, int mode)
         m_free(&io);
     }
     printf("crash: %d steps, the power cut at each of %ld writes (%s): %d times the step before, %d times the one being saved\n", steps, total, mode ? "any unsynced write lost" : "in order", old, new);
+    free(h);
+    return fails;
+}
+/* a write or a sync refused while the program lives on: what the store says it holds is the step before; when it could not be put
+ * back the store is left alone, its journal still says how, and opening it again gives the step before or the one being saved */
+static int t_fail(unsigned seed, int steps, int mode)
+{
+    struct mio io;
+    struct zdb_io zi;
+    unsigned root[TREES], *h = calloc((size_t)steps + 2, sizeof *h);
+    struct zdb *db = crash_new(&io, &zi, root, seed);
+    int err, back = 0, left = 0;
+    io.failat = 1L << 40;               /* (counted only) */
+    crash_work(db, root, seed, steps, h, &io, -1);
+    long total = io.op;
+    zdb_close(db);
+    m_free(&io);
+    for (long at = 1; at <= total && !fails; at++) {
+        db = crash_new(&io, &zi, root, seed);
+        io.rnd = seed + (unsigned)at * 2654435761u;
+        io.failat = at;
+        io.failend = mode ? 1L << 40 : at + 1;
+        int c = crash_work(db, root, seed, steps, 0, &io, -1), bad = 0;
+        unsigned x = 0;
+        io.failat = 0;                  /* the disk takes writes again */
+        if (db->tx) zdb_rollback(db);
+        if (!db->dead) {                /* put back: the step before, to the letter, and it works on */
+            back++;
+            for (int i = 0; i < TREES; i++) x = x * 31 + thash(db, root[i], &bad);
+            if (bad || x != h[c]) FAIL("write %ld refused (step %d): the store said undone and holds something else", at, c);
+            if (zdb_check(db, root, TREES)) FAIL("write %ld refused (step %d): the store is not sound", at, c);
+            zdb_begin(db);
+            if (bt_put(db, root[0], "zz", 2, "after", 5) || zdb_commit(db)) FAIL("write %ld refused: no step after it", at);
+            zdb_begin(db);
+            if (bt_del(db, root[0], "zz", 2) || zdb_commit(db)) FAIL("write %ld refused: no second step after it", at);
+        } else {
+            left++;
+            zdb_begin(db);
+            if (!bt_put(db, root[0], "zz", 2, "after", 5) || !zdb_commit(db)) FAIL("write %ld refused: a store left alone took a step", at);
+        }
+        zdb_close(db);
+        if (!(db = zdb_open(&zi, 16, 0, seed + 1, &err))) { FAIL("write %ld refused (step %d): not opened again, %d", at, c, err); break; }
+        x = bad = 0;
+        for (int i = 0; i < TREES; i++) x = x * 31 + thash(db, root[i], &bad);
+        if (bad || (x != h[c] && x != h[c + 1])) FAIL("write %ld refused (step %d): opened again, neither the step before nor the one being saved", at, c);
+        if (zdb_check(db, root, TREES)) FAIL("write %ld refused (step %d): opened again, not sound", at, c);
+        zdb_close(db);
+        m_free(&io);
+    }
+    printf("fail: %d steps, each of %ld writes and syncs refused (%s): %d times put back at once, %d times left for the next opening\n", steps, total, mode ? "and all after it" : "once", back, left);
     free(h);
     return fails;
 }
@@ -825,6 +879,7 @@ int main(int argc, char **argv)
     setvbuf(stdout, 0, _IONBF, 0);
     if (argc >= 4 && !strcmp(argv[1], "store")) return t_store((unsigned)atoi(argv[2]), atoi(argv[3])) != 0;
     if (argc >= 5 && !strcmp(argv[1], "crash")) return t_crash((unsigned)atoi(argv[2]), atoi(argv[3]), atoi(argv[4])) != 0;
+    if (argc >= 5 && !strcmp(argv[1], "fail")) return t_fail((unsigned)atoi(argv[2]), atoi(argv[3]), atoi(argv[4])) != 0;
     if (argc >= 4 && !strcmp(argv[1], "damage")) return t_damage((unsigned)atoi(argv[2]), atoi(argv[3])) != 0;
     if (argc >= 4 && !strcmp(argv[1], "records")) return t_records((unsigned)atoi(argv[2]), atoi(argv[3])) != 0;
     if (argc >= 4 && !strcmp(argv[1], "basedamage")) return t_basedamage((unsigned)atoi(argv[2]), atoi(argv[3])) != 0;

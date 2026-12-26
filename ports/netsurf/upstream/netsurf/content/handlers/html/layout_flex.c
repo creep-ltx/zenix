@@ -1997,15 +1997,14 @@ done:
 #undef OCC
 
 
-bool layout_flex(struct box *flex, int available_width,
+/* (documented in layout.h: layout_flex) */
+static __attribute__((noinline)) bool layout_flex_box(struct box *flex, int available_width,
 		html_content *content)
 {
 	int max_height, min_height;
 	struct flex_ctx *ctx;
 	bool success = false;
 
-	if (zgrid_is(flex))			/* (Zenix patches 0021, 0024) */
-		return layout_grid(flex, available_width, content);
 	ctx = layout_flex_ctx__create(content, flex);
 	if (ctx == NULL) {
 		return false;
@@ -2076,4 +2075,14 @@ cleanup:
 			success ? "success" : "failure",
 			flex->width, flex->height);
 	return success;
+}
+
+/* (Zenix patch 0051: the choice in a function of its own: grids inside each
+ * other had this one's frame and layout_grid's a level) */
+bool layout_flex(struct box *flex, int available_width,
+		html_content *content)
+{
+	if (zgrid_is(flex))			/* (Zenix patches 0021, 0024) */
+		return layout_grid(flex, available_width, content);
+	return layout_flex_box(flex, available_width, content);
 }

@@ -1,0 +1,38 @@
+Zenix patch 0054: the back end on QuickJS-ng 0.19
+
+What: netsurf-switch's back end is written for QuickJS-ng 0.17: the interrupt handler is given a context now, no
+longer the runtime, and JS_LoadModule takes the import's attributes.
+Why: QuickJS-ng 0.18 and 0.19 fix memory errors a page's script can reach (the audit of 2026-12-24, desktop2-08).
+From: Zenix (2026-12-25).
+
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_module.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_module.c
+@@ -1037,7 +1037,7 @@
+ 
+ 	if (argc < 1 || (url = JS_ToCString(ctx, argv[0])) == NULL)
+ 		return JS_ThrowTypeError(ctx, "import(): no address");
+-	p = JS_LoadModule(ctx, url, url);
++	p = JS_LoadModule(ctx, url, url, JS_UNDEFINED);
+ 	JS_FreeCString(ctx, url);
+ 	return p;
+ }
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -43,7 +43,7 @@
+ 
+ 
+ /* abort long-running scripts via the runtime interrupt hook */
+-static int qjs_interrupt_handler(JSRuntime *rt, void *opaque)
++static int qjs_interrupt_handler(JSContext *ctx, void *opaque)
+ {
+ 	struct jsheap *heap = opaque;
+ 	uint64_t now;
+@@ -78,7 +78,7 @@
+ 
+ bool qjs_out_of_time(struct jsthread *thread)
+ {
+-	return qjs_interrupt_handler(thread->heap->rt, thread->heap) != 0;
++	return qjs_interrupt_handler(thread->ctx, thread->heap) != 0;
+ }
+ 
+ /* minimal console for script diagnostics */
