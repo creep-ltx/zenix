@@ -23,7 +23,7 @@ a form checked by its script (a short name refused, a good one sent), the script
 "Always use JavaScript" mark from the menu, a runaway loop stopped by the time limit, one stopped by Esc, F6 off for
 the site; the fourth start follows the setting (its welcome page with scripts), Shift+F6 turns it off. (The old name
 zenith-web-js, which runs zenith-web -j, starts the 1.5x run, the sites and the small machine's second start.)
-ONLY=js (tools/browser-test.sh's ZWEB_ONLY): that part alone, its checks alone, no second boot."""
+ONLY=pages, js, sites, low or scale (tools/browser-test.sh's ZWEB_ONLY): that part alone, its checks alone."""
 import os
 import re
 import sys
@@ -309,7 +309,8 @@ def script(hp, sp):
     s += go(h + "secret.html", 6000) + dump("secret2")
     s += ctrl("h", 1500) + dump("history") + [ESC, "sleep 500"]
     s += ctrl("q", 2500)
-    s += jspart(hp, sp)
+    if ONLY != "pages":
+        s += jspart(hp, sp)
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]     # the Zenith menu: Log out
     print("\n".join(s))
 
@@ -405,7 +406,7 @@ def count(raw, rgb, tol=6, box=None):
 def checks(out, serial_log, http_log, low_log, site_log=None):
     log = open(serial_log, errors="replace").read()
     req = open(http_log).read().split("\n") if os.path.exists(http_log) else []
-    if ONLY not in ("js", "low", "scale"):  # (ZWEB_ONLY=js, low and scale: no boot with the sites)
+    if ONLY in ("", "sites"):               # (the other parts alone: no boot with the sites)
         sitechecks(out, site_log, req)
     if ONLY == "sites":
         return fails
@@ -414,6 +415,9 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
         return fails
     if ONLY == "js":
         jschecks(out, log.splitlines(), req, log)
+        return fails
+    if ONLY == "low":
+        lowmem(out, low_log)
         return fails
     # (step 3's starts follow step 2's two: the third start of zenith-web begins them)
     allv = [l for l in log.splitlines() if "zenith-web: " in l]
@@ -446,8 +450,9 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
         check(any(r.startswith("http GET %s 200" % path) for r in req), "HTTP GET %s answered" % path)
     check(any(r.startswith("https GET /tls.html 200") for r in req), "HTTPS GET /tls.html answered")
     steptwo(out, v1, v2, req, log)
-    jschecks(out, js_lines, req, log)
-    lowmem(out, low_log)
+    if ONLY != "pages":
+        jschecks(out, js_lines, req, log)
+        lowmem(out, low_log)
     for what, rgb, least, shots in EXPECT:
         for sh in shots:
             raw = os.path.join(out, "zw-%s.raw" % sh)
