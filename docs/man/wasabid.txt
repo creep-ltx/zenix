@@ -76,6 +76,8 @@ DESCRIPTION
     restart  ends with status 75, which init (--init) answers by
            starting it again at once; refused when started by hand.
     quit   ends with status 0 (init does not start it again).
+    info   the system's line ("Zenix 0.4 (2026122600) m68k"), then the
+           rest as on AmigaOS.
     health key-value lines: mem.chip.free, mem.fast.free, emu68,
            zenix.version, uptime, procs, load.ready, net.IFACE.rx/tx/
            bad, disk.root.free.kb.

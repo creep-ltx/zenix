@@ -89,7 +89,7 @@ send crash write \$(dmesg | grep '^kernel:' | head -1 | cut -d' ' -f5); echo sta
 wait $P 30
 send /tests/crashpure poke; echo status \$?\r
 wait $P 30
-send echo alive\r
+send uname; echo alive\r
 wait $P 30
 send msgpingd -old > /dev/null &\r
 wait $P 30
@@ -186,7 +186,7 @@ send dmesg | grep -e '^mmu:' -e '^cpu:'\r
 wait $P 30
 send free\r
 wait $P 30
-send echo alive\r
+send uname; echo alive\r
 wait $P 30
 stop
 EOF
@@ -253,6 +253,7 @@ for cpu in $CPUS; do
     fi
     if [ "$want" != on ]; then
         chk "protection off: ${want#off: }" "^mmu: memory protection off: ${want#off: }"
+        chk "uname says so" '^Zenix .* m68k \(680[2346]0, no memory protection\)'
         chk "the system goes on" '^alive$'
         if grep -qa 'exception in the kernel\|panic' "$L"; then echo "  FAIL the kernel stopped"; ok=0; fi
         echo "  figures: $(grep -a -E '^(chip|fast) RAM free' "$L" | head -2 | tr '\n' ' ')"
@@ -261,6 +262,7 @@ for cpu in $CPUS; do
         continue
     else
         chk "the boot line" "^mmu: memory protection on: 680${m: -2}, 4 KB pages, [0-9]+ KB of tables"
+        chk "uname says so" "^Zenix .* m68k \\(680${m: -2}, (memory|kernel) protection\\)"
         chk "a write into another process: killed, its owner named" \
             'pid [0-9]+ \(crash\): memory protection: a write to 0x[0-9a-f]+ \(the memory of pid [0-9]+ \(crash\)\): killed \(SIGSEGV\)'
         chk "a read of another process: killed" \

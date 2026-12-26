@@ -668,6 +668,11 @@ static struct row *add(int kind, int id, const char *label, const char *txt)
     snprintf(r->text, sizeof r->text, "%s", txt ? txt : "");
     return r;
 }
+static void amount(char o[16], u32 kb)          /* memory in words a person reads: KB up to 10 MB, MB up to 1 GB, then GB */
+{
+    if (kb >= 1u << 20) snprintf(o, 16, "%u.%u GB", kb >> 20, (kb >> 10 & 1023) * 10 >> 10);
+    else snprintf(o, 16, kb >= 10240 ? "%u MB" : "%u KB", kb >= 10240 ? kb >> 10 : kb);
+}
 static void build_pane(int p)
 {
     char b[112];
@@ -902,7 +907,11 @@ static void build_pane(int p)
         int prot = sys_meminfo5(mi) == 0 ? (int)mi[4] : 0;
         add(RK_INFO, 0, "Protection", prot == 2 ? "full (the MMU guards every program)" : prot == 1 ?
             "the MMU guards the kernel" : "none (no MMU used)");
-        snprintf(b, sizeof b, "%u KB chip, %u KB fast (%u KB free)", zi[3] >> 10, zi[5] >> 10, (zi[4] + zi[6]) >> 10);
+        char mc[16], mf[16], mr[16];
+        amount(mc, zi[UZI_CHIP] >> 10);
+        amount(mf, zi[UZI_FAST] >> 10);
+        amount(mr, (zi[UZI_CHIPFREE] >> 10) + (zi[UZI_FASTFREE] >> 10));
+        snprintf(b, sizeof b, "%s chip, %s fast (%s free)", mc, mf, mr);
         add(RK_INFO, 0, "Memory", b);
         snprintf(b, sizeof b, "%s, Zenith's display server", cardline[0] ? cardline : "the chipset");
         add(RK_INFO, 0, "Graphics", b);
