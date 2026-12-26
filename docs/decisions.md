@@ -587,3 +587,10 @@ or the left mouse button held (docs/d130-emu68-mmu.md).
 Asked whether Zenix should read the flight recorder of the partner's Emu68, the partner answered yes, later ("reports should
 work in Zenix also"). Delegated to Claude, agreed with the Emu68 side: files `/dev/crashlog0` to `/dev/crashlog7`, root only,
 read only, the recorder's bytes as they are.
+
+## 2026-12-25: MicroKnight in the text consoles, D133 (partner; recorded 2026-12-26)
+
+The partner decided that MicroKnight 7/7 (by luNix, who gave it to them to use as they wish) is the default font of the
+consoles and of zdesk on a chipset screen, telnet's Amiga boards included; not on a graphics card, and PC boards keep the
+PC's 8 x 8 font. The characters it lacks go in a file of our own that loads with it. The desktop has it since
+2026-12-26; the consoles are docs/d133-console-7x7.md.

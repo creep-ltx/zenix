@@ -150,6 +150,7 @@ commit messages and the branch names.
 | D130 | Memory protection on the PiStorm, with an Emu68 that has enough of an MMU | [d130-emu68-mmu.md](d130-emu68-mmu.md) |
 | D131 | The serial port: the boot menu and the console over the cable | this file |
 | D132 | Emu68's flight recorder read under Zenix: `/dev/crashlog0` .. `/dev/crashlog7` | this file |
+| D133 | MicroKnight 7 x 7 in the text consoles (designed) | [d133-console-7x7.md](d133-console-7x7.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
