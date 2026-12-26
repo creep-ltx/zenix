@@ -33,17 +33,25 @@ static __attribute__((noinline)) const u8 *high7(const struct row7 *r, int x, u3
     return r->eight ? r->font['?'] : gfx_glyph(v, val7(r, x + 1) == TAIL);
 }
 
-/* the groups of 8 cells that hold cells x0..x1-1, drawn at p (the row's first byte), ls bytes a display line; cur: the
+/* cells x0..x1-1 drawn at p (the row's first byte), ls bytes a display line, by their groups of 8 cells (the row's
+ * other cells are on the screen as the grid has them, so one or two cells draw only their half of a group); cur: the
  * column drawn inverse (the cursor), or -1. A group in one colour without bold or underline takes its masks once; in
  * others each cell has its own. A line of the group is two halves of 28 bits, stored as a long, a word and a byte a
  * plane: (glyphs & m) ^ n, m set where the foreground and background bits differ, n where the background's is. The
  * last group is what is left of the row: 3 cells and the 3 pixels after them, in the last cell's background. */
-HOT void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur)
+/* (O2 without threaded jumps: gcc made copies of the loop, 300 bytes; without ivopts: it made a multiply) */
+__attribute__((optimize("O2", "no-thread-jumps", "no-ivopts"))) void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur)
 {
-    int depth = gfx_depth;
-    x0 &= ~7;
+    int depth = gfx_depth, j0 = 0, j1 = 8;
     if (x1 > r->n)
         x1 = r->n;
+    if (x0 >> 3 == (x1 - 1) >> 3 && (x0 | 7) < r->n) {  /* a key's echo: the half of a group that changes (the long */
+        if (((x1 - 1) & 7) < 4)                         /* holds cells 0-3 and some of 4, the rest 5-7 and some of 4) */
+            j1 = 5;
+        else if ((x0 & 7) > 4)
+            j0 = 4;
+    }
+    x0 &= ~7;
     p += x0 - (x0 >> 3);
     for (int x = x0; x < x1; x += 8, p += 7) {
         const u8 *g[8];
@@ -63,6 +71,7 @@ HOT void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur)
             same = !(a & (A_UNDER | A_BOLD7));
         }
         if (same) {
+            j0 = 0, j1 = 8;
             const u32 *s = (const u32 *)(r->ch + x);
             blank = s[0] == 0x20202020u && s[1] == 0x20202020u;
             const u8 *t = r->ch + x;
@@ -76,7 +85,7 @@ HOT void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur)
         } else {
             memset(m, 0, sizeof m);
             memset(n, 0, sizeof n);
-            for (int j = 0; j < 8; j++) {
+            for (int j = j0; j < j1; j++) {
                 int i = x + (j < last ? j : last);
                 a = r->at[i];
                 c = r->co[i];
@@ -115,20 +124,28 @@ HOT void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur)
         for (int y = 0; y < 7; y++, q += ls) {
             u32 v = 0, w = 0;
             if (!blank) {                               /* (a glyph's pixels are bits 7-1) */
-                v = (((u32)g[0][y] << 7 | g[1][y]) << 7 | g[2][y]) << 7 | g[3][y];
-                w = (((u32)g[4][y] << 7 | g[5][y]) << 7 | g[6][y]) << 7 | g[7][y];
+                if (!j0)
+                    v = (((u32)g[0][y] << 7 | g[1][y]) << 7 | g[2][y]) << 7 | g[3][y];
+                w = (u32)g[4][y] << 21;
+                if (j1 == 8)
+                    w |= ((u32)g[5][y] << 7 | g[6][y]) << 7 | g[7][y];
                 v = v << 3 | w >> 25;
                 w >>= 1;
             }
             u8 *d = q;
-            if (last == 7)
-                for (int k = 0; k < depth; k++, d += STRIDE) {
-                    u32 e = (w & m[k][1]) ^ n[k][1];
-                    W32(d, (v & m[k][0]) ^ n[k][0]);
-                    W16(d + 4, e >> 8);
-                    d[6] = (u8)e;
+            if (last == 7) {
+                if (!j0)
+                    for (int k = 0; k < depth; k++, d += STRIDE)
+                        W32(d, (v & m[k][0]) ^ n[k][0]);
+                if (j1 == 8) {
+                    d = q + 4;
+                    for (int k = 0; k < depth; k++, d += STRIDE) {
+                        u32 e = (w & m[k][1]) ^ n[k][1];
+                        W16(d, e >> 8);
+                        d[2] = (u8)e;
+                    }
                 }
-            else                                        /* (3 cells: 24 bits) */
+            } else                                      /* (3 cells: 24 bits) */
                 for (int k = 0; k < depth; k++, d += STRIDE) {
                     u32 e = (v & m[k][0]) ^ n[k][0];
                     W16(d, e >> 16);

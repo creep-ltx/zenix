@@ -299,6 +299,16 @@ static struct { u8 x0, x1, w; } lz_c[TROWS_MAX];    /* cells [x0, x1) of row y t
 static u8 lz_off;                       /* a ring as rx: LZ(y) is display row y's (a scroll turns it) */
 #define LZ(y) lz_c[((y) + lz_off) & (TROWS_MAX - 1)]
 static u8 lz_n, lz_on, lz_busy;         /* full-screen scrolls pending; anything noted; a flush running */
+static u8 lz_a = TROWS_MAX, lz_b;       /* the rows noted are in [lz_a, lz_b) (a scroll: all), so a key's echo looks at one */
+static int lz_cur = -1;                 /* D133: the cursor's column when the flush draws it too, in its group; else -1 */
+static void rows(int y0, int y1)
+{
+    if (y0 < lz_a)
+        lz_a = (u8)y0;
+    if (y1 > lz_b)
+        lz_b = (u8)y1;
+    lz_on = 1;
+}
 
 static void span(int y, int x0, int x1)  /* (vis: the shown console) cells x0..x1-1 of row y to be drawn */
 {
@@ -306,22 +316,22 @@ static void span(int y, int x0, int x1)  /* (vis: the shown console) cells x0..x
         LZ(y).x0 = (u8)x0;
     if (x1 > LZ(y).x1)
         LZ(y).x1 = (u8)x1;
-    lz_on = 1;
+    rows(y, y + 1);
 }
 static void draw(struct term *t, int y, int x) { (void)t; span(y, x, x + 1); }
 
 static void whole(int y, int n)         /* rows y..y+n-1 to be drawn whole */
 {
+    rows(y, y + n);
     while (n-- > 0)
         LZ(y + n).w = 1;
-    lz_on = 1;
 }
 
 /* cells x0..x1-1 of row y as the grid has them: a run without cells above 0xFF at a time */
 static void draw_cells(struct term *t, int y, int x0, int x1)
 {
     if (t->seven) {
-        draw7(t, y, x0, x1, -1);
+        draw7(t, y, x0, x1, y == t->cy ? lz_cur : -1);
         return;
     }
     const u8 *at = ROW(t, at, y);
@@ -369,7 +379,10 @@ static void flush(struct term *t)
             if (n >= ROWS)
                 whole(0, ROWS);
         }
-        for (int y = 0, k = 0; y < ROWS; y++) {
+        int y = lz_a, y1 = lz_b < ROWS ? lz_b : ROWS;
+        lz_a = TROWS_MAX;
+        lz_b = 0;
+        for (int k = 0; y < y1; y++) {
             int x0 = LZ(y).x0, x1 = LZ(y).x1, w = LZ(y).w;
             LZ(y).x1 = LZ(y).w = 0;
             if (w) {                                    /* a whole row: filled, then its cells not blank in that */
@@ -888,6 +901,7 @@ static void scroll_up(struct term *t, int vis)          /* the region moves up o
         if (lz_n < ROWS)
             lz_n++;
         lz_off++;
+        rows(0, TROWS_MAX);
         LZ(ROWS - 1).x1 = 0;
         whole(ROWS - 1, 1);
     }
@@ -1446,8 +1460,12 @@ static u32 write_(int w, const char *s, u32 n, u32 max, int bounded)
     t->changes++;
     if (t->back)
         leave_back(t, vis);                             /* output brings the live screen back */
-    if (vis)
-        cursor(t, 0);
+    if (vis) {
+        if (n && (s8)s[0] >= 32 && !t->esc && !t->wrap && t->curvis)
+            span(t->cy, t->cx, t->cx + 1);              /* a character over the cursor: one draw removes both */
+        else
+            cursor(t, 0);
+    }
     while (i < n) {
         if (!t->esc && !t->wrap && (s8)s[i] >= 32) {    /* D28 21: a run of printable ASCII on one row, the put1 */
             int x = t->cx, x0 = WCOLS, x1 = 0;          /* path without its call and tests per byte: three pointers */
@@ -1477,8 +1495,15 @@ static u32 write_(int w, const char *s, u32 n, u32 max, int bounded)
     while (i < max && t->esc == E_UTF)
         put1(t, vis, (u8)s[i++]);
     if (vis) {
+        int x = t->cx, x1 = LZ(t->cy).x1;
+        if (t->seven && t->curvis && !lz_busy && x1 && x >> 3 >= LZ(t->cy).x0 >> 3 && x >> 3 <= (x1 - 1) >> 3 && !LZ(t->cy).w) {
+            lz_cur = x;                            /* D133: the cursor in a group drawn anyway: drawn with it */
+            span(t->cy, x, x + 1);
+        }
         flush(t);                                       /* D28 21: everything noted drawn now */
-        cursor(t, 1);
+        if (lz_cur < 0)                                 /* (or a log line in the flush took it) */
+            cursor(t, 1);
+        lz_cur = -1;
     }
     if (nomem_say) {                                    /* D28: said once, after the write (kprintf draws too) */
         nomem_say = 0;

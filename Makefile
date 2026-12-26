@@ -310,8 +310,8 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
 # more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
 # CON-01: 30 left).
-# 612 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.4 KB of kernel.bin).
-RAMDISK_K := 612
+# 611 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.7 KB of kernel.bin).
+RAMDISK_K := 611
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).

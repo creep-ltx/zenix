@@ -129,6 +129,15 @@ does not say how fast an Amiga is):
 Missed: the loop of section 3's last paragraph, then asm. Still missed: the partner hears the numbers before it becomes
 the default. The real 68020 and 68060 are measured when the A1200 is free.
 
+**Measured 2026-12-26** (FS-UAE, against 8 x 8 in the same run; an emulator's figures): the bulk outputs are all within
+their limits, on the 68020 and the 68060. A character written alone, every cell around it in another colour (the
+worst case), was 2,330 us on the 68020: the cursor off, the character and the cursor on were three drawings. They are
+one now (`term.c`: `lz_cur`, a flush looks only at the rows noted), and one or two cells draw only their half of a
+group: **1,060 us in 7 x 7, 800 in 8 x 8** (which was 1,350 before), 550 and 390 on the 68060. So the 1 ms is missed by
+6% on the 68020, and a key is still answered faster than by the 8 x 8 console before. 220 us of it are the write
+itself. Tried without gain: masks once a run of equal colours, a table for them, a loop for each half. The test holds
+1,150.
+
 ## 9. Tests
 
 - **Host:** the drawing against a plain model that sets each pixel from the grid: random rows, attributes, colours,

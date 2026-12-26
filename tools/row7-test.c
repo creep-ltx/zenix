@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Host test of the console's 7 x 7 drawing (kernel/row7.c, DESIGN D133) against a plain model that sets each pixel from
  * the cells: random rows, attributes, colours, spans, cursors, wide and high cells, 1 to 4 planes, live rows and
- * scrollback lines; the bytes outside the groups drawn stay as they were. Build and run: tools/row7-test.sh */
+ * scrollback lines; the bytes outside the row stay as they were. Build and run: tools/row7-test.sh */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -85,11 +85,23 @@ int main(void)
             }
         }
         int x0 = rand() % N, x1 = x0 + 1 + rand() % (N - x0), cur = back || rand() % 2 ? -1 : rand() % N;
-        for (unsigned k = 0; k < sizeof got; k++) got[k] = (u8)rand();
-        memcpy(want, got, sizeof want);
+        if (cur >= 0 && (cur < x0 || cur >= x1))        /* (the kernel's span always holds the cursor drawn) */
+            cur = x0 + rand() % (x1 - x0);
+        if (rand() % 3 == 0) {                          /* a key's echo: one or two cells */
+            x1 = x0 + 1 + (x0 < N - 1 && rand() % 2);
+            if (cur >= x1) cur = x1 - 1;
+        }
+        /* the row as the grid has it, bytes of anything around it, and anything in the span's cells: all of it must
+         * come out as the model's, whatever part of a group the kernel draws */
+        for (unsigned k = 0; k < sizeof want; k++) want[k] = (u8)rand();
+        model(0, N, back, eight, -1);
+        memcpy(got, want, sizeof got);
+        for (int x = 7 * x0; x < 7 * x1 + (x1 == N ? 3 : 0); x++)
+            for (int k = 0; k < 7 * gfx_depth; k++)
+                got[k * STRIDE + x / 8] ^= (u8)(rand() & (0x80 >> (x & 7)));
         struct row7 r = { ch, at, co, usehi ? hi : 0, (const u8 (*)[8])font, N, (u8)back, (u8)eight };
         row7_draw(got, (u32)(gfx_depth * STRIDE), x0, x1, &r, cur);
-        model(x0, x1, back, eight, cur);
+        model(0, N, back, eight, cur);
         if (memcmp(got, want, sizeof got)) {
             unsigned k = 0; while (got[k] == want[k]) k++;
             printf("FAIL: round %d depth %d kind %d cells %d..%d cursor %d: byte %u is %02x, not %02x\n", i, gfx_depth, kind, x0, x1, cur, k, got[k], want[k]);

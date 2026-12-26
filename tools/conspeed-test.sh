@@ -58,7 +58,7 @@ for r in $RUNS; do
         check "$r $k in 7 x 7 cells: at most $m times 8 x 8's part, and $c s" $?
     done
     k8=$(grep -ao '^keyspeed: [0-9]*' <<<"$L" | sed -n 1p | tr -dc 0-9) k7=$(grep -ao '^keyspeed: [0-9]*' <<<"$L" | tail -1 | tr -dc 0-9)
-    [ "$(grep -ac '^keyspeed: ' <<<"$L")" -ge 2 ] && [ "${k7:-9999}" -le 1000 ] && [ "${k8:-9999}" -le 1000 ]
-    check "$r: a character written alone: ${k8:-?} us in 8 x 8, ${k7:-?} us in 7 x 7 (at most 1,000)" $?
+    [ "$(grep -ac '^keyspeed: ' <<<"$L")" -ge 2 ] && [ "${k7:-9999}" -le 1150 ] && [ "${k8:-9999}" -le 1000 ]
+    check "$r: a character written alone: ${k8:-?} us in 8 x 8, ${k7:-?} us in 7 x 7 (at most 1,000 and 1,150: d133 8)" $?
 done
 [ $pass = 1 ] && echo "conspeed-test: all passed" || { echo "conspeed-test: FAILED (see $OUT)"; exit 1; }

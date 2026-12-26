@@ -118,6 +118,7 @@ comment lines hold each raise's reason, part by part):
 | 2026-12-14 and 15 | 245,400 -> 247,100 | a loadable keymap, D72 the shared library |
 | 2026-12-18 to 24 | 247,100 -> 254,850 | D96 (+200), D105 the FPU (+2,100), D111's process table (+1,300), SLIP, D115, D121 (+700), an IDE fix (+200), 64 process slots (+1,700), DRV_TESTFB (+500), D126 (+850): 11 raises in 7 days |
 | 2026-12-26 | 267,350 -> 268,000 -> 272,600 | D133, consoles of 7 x 7 cells, 91 x 36 (+4,408 bytes of kernel.bin after step 1's 700) |
+| 2026-12-26 | 272,600 -> 272,900 | D133: a typed character and the cursor drawn at once (+300 bytes, less than half the time a key) |
 
 No request to raise it was ever refused, and no raise names the partner: each is in the commit that needed it
 ("accepted by the main session" where anybody is named).
