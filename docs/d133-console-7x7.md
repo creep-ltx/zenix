@@ -1,6 +1,6 @@
 # D133: MicroKnight in the text consoles (design note, revision 1, 2026-12-26)
 
-Status: steps 1 and 2 of section 10 built 2026-12-26 (branch console7), the rest designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
+Status: steps 1 to 4 of section 10 built 2026-12-26 (branch console7), step 5 designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
 arithmetic; nothing here is measured yet.
 
 ## 1. What it is for, in plain words
@@ -12,8 +12,10 @@ as it already is on the desktop. Its characters are 7 x 7 pixels instead of 8 x 
 |---|---|---|
 | PAL hires, 640 x 256 | 80 x 32 | 91 x 36 |
 | NTSC hires, 640 x 200 | 80 x 25 | 91 x 28 |
-| PAL interlaced, 640 x 512 | 80 x 64 | 91 x 73 |
-| NTSC interlaced, 640 x 400 | 80 x 50 | 91 x 57 |
+| PAL interlaced, 640 x 512 | 80 x 64 | 91 x 72 |
+| NTSC interlaced, 640 x 400 | 80 x 50 | 91 x 56 |
+
+(Interlaced is exactly twice the rows: the scroll by a row must be the same number of lines in both fields.)
 
 - **PC boards in telnet keep the PC's 8 x 8 font** and its 80 columns; Amiga boards get MicroKnight.
 - **Not on a graphics card**: its consoles keep their fonts (D65, D66).
@@ -45,7 +47,7 @@ for the group (28 + 28 bits, as the glyphs), not once a line. Underline fills li
 cell's background, so a coloured row reaches the edge.
 
 **The interface.** `gfx_cells` gets a run and only its cells. For 7 x 7 the drawing needs the neighbours, so there is
-one new call, `gfx_row7(row, x0, x1, r, cur)`: `r` holds pointers to the whole row's `ch`, `at`, `co` and high bytes,
+one new call, `gfx_row7(row, x0, x1, r, cur)` (`kernel/row7.c`): `r`, a `struct row7`, holds pointers to the whole row's `ch`, `at`, `co` and high bytes,
 `cur` is the column drawn inverse (the cursor) or -1. It widens x0..x1 to whole groups. It takes cells above U+00FF
 too, so a row is one call. The scrollback view uses the same call. 8 x 8 keeps `gfx_cells` and `gfx_ucell` untouched.
 
@@ -68,7 +70,7 @@ own; not before.
 - **The lines left over** (4 on PAL) must not show the ring's next row: `DIWSTOP` ends the picture at the last row's
   end. A display server sets its own window, as now.
 - `CON_GRAB`'s size stays the frame's (640 x 256, frozen). `CON_LINE` gives `dlines` lines, now 252.
-- `GROWS_MAX` becomes 73. `TROWS_MAX` is 128 already (*read*).
+- `GROWS_MAX` becomes 72. `TROWS_MAX` is 128 already (*read*).
 
 ## 5. The consoles
 
@@ -90,7 +92,8 @@ own; not before.
 - **ZCF1 with width 7 and height 7**: glyphs stay 8 bytes, bits 7-1 the pixels, bit 0 and the last byte 0 (checked).
   Index bytes 0 and 1 may name half-pages in such a font: U+0020-U+007E and U+00A0-U+00FF must all have a glyph of its
   own. An entry never means a Topaz glyph here. An 8 x 8 file is checked exactly as before.
-- An older kernel answers -EINVAL for it. init then loads `zenix-8x8`, so an update may come in either order.
+- An older kernel answers -EINVAL for it, one whose consoles are on a card -EBUSY. init then loads `zenix-8x8`, so an
+  update may come in either order.
 - **The file** `/usr/share/consolefonts/microknight7.zcf` is built by `tools/mkconfont.py` from the font as luNix made
   it (`display/fonts/microknight7/7`, unchanged) and our own extras: box drawing, blocks and braille generated for a
   7 x 7 cell, CP437's other symbols and those of `tools/consolefont/wanted` as far as needed drawn by hand in
@@ -140,8 +143,9 @@ the default. The real 68020 and 68060 are measured when the A1200 is free.
 1. `term.c`: the size of each console, still 80 columns everywhere. No visible change. (Built: 768 bytes of `term.o`,
    kernel.bin 267,176 -> 267,876; `term-test` also at 91 x 36.)
 2. The font tool and the file, with a picture of every glyph to look at. (Built.)
-3. `gfx.c`: the cell height, `gfx_row7`, the host model. Reached only with a 7 x 7 font loaded.
-4. `confont.c`, `CON_FONT`'s size change, the card. `console-font microknight7` works, the default stays.
+3. `gfx.c`: the cell height, `gfx_row7`, the host model. Reached only with a 7 x 7 font loaded. (Built with step 4:
+   together 4,408 bytes of kernel.bin, 2,092 of them `row7.o`; the RAM floppy's RAM disk 616 -> 612 KB.)
+4. `confont.c`, `CON_FONT`'s size change, the card. `console-font microknight7` works, the default stays. (Built.)
 5. The measurements, then the default.
 
 ## 11. Not in this

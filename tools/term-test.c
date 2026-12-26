@@ -37,6 +37,8 @@ static const struct gfont *shown_font;
 static u8 scr_font[TROWS_MAX][COLS_MAX];    /* the font each cell was drawn in (0: Topaz) */
 static u16 scr_v[TROWS_MAX][COLS_MAX];      /* D28: what was drawn: the byte (gfx_cell) or the value (gfx_ucell) */
 static u8 scr_k[TROWS_MAX][COLS_MAX];       /* D28: 0 gfx_cell, 1 gfx_ucell one cell, 2 its left half, 3 its right half */
+static int shown_seven;                 /* D133: the shown console's cells are 7 x 7 */
+static int scr_rows(void) { return shown_seven ? 36 : term_seven() ? 32 : trows; }       /* the screen's rows of its cells */
 static int shown_eight;                 /* D28: gfx_show's 8-bit mode */
 static long blits, cells;
 volatile int kwork_pending;
@@ -44,11 +46,13 @@ volatile u8 need_resched;
 int gfx_up(void) { return up; }
 static void inside(int row, int n, const char *what)
 {
-    if (row < 0 || n < 0 || row + n > trows) { printf("FAIL: %s outside the screen: rows %d..%d\n", what, row, row + n - 1); exit(1); }
+    if (row < 0 || n < 0 || row + n > scr_rows()) { printf("FAIL: %s outside the screen: rows %d..%d\n", what, row, row + n - 1); exit(1); }
 }
+static int in7;                         /* (gfx_row7 draws through the two below) */
 void gfx_cell(int row, int col, u8 ch, u8 attr, u8 colour)
 {
     inside(row, 1, "gfx_cell");
+    if (shown_seven && !in7) { printf("FAIL: gfx_cell on a console of 7 x 7 cells\n"); exit(1); }
     if (col < 0 || col >= COLS) { printf("FAIL: gfx_cell outside the screen %d,%d\n", row, col); exit(1); }
     scr_ch[row][col] = ch;
     scr_at[row][col] = attr;
@@ -93,6 +97,7 @@ int gfx_jump(int k)
 {
     if (k < 1) { printf("FAIL: gfx_jump(%d)\n", k); exit(1); }
     jumps++;
+    int trows = scr_rows();
     if (k >= trows || jump_all) { junk(0, trows); return trows; }
     memmove(scr_ch[0], scr_ch[k], (size_t)(trows - k) * COLS_MAX);
     memmove(scr_at[0], scr_at[k], (size_t)(trows - k) * COLS_MAX);
@@ -111,7 +116,28 @@ void gfx_cells(int row, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co
         gfx_cell(row, x, ch[x - x0], at[x - x0], co[x - x0]);
     }
 }
-void gfx_clear_text(u8 colour) { fill(0, trows, colour); }
+void gfx_clear_text(u8 colour) { fill(0, scr_rows(), colour); }
+/* D133: row7.c's rules (its own test checks the pixels): the groups of eight cells drawn whole from the row */
+static u32 r7v(const struct row7 *r, int x)
+{
+    return x < 0 || x >= r->n ? 0 : r->hi && (r->back ? r->hi[x] : r->at[x] & A_HI) ? (u32)r->hi[x] << 8 | r->ch[x] : r->ch[x];
+}
+void gfx_row7(int row, int x0, int x1, struct row7 *r, int cur)
+{
+    if (!shown_seven || r->n != 91 || x0 < 0 || x1 > 91 || x0 >= x1) { printf("FAIL: gfx_row7 %d..%d of %d, seven %d\n", x0, x1, r->n, shown_seven); exit(1); }
+    in7 = 1;
+    for (int x = x0 & ~7; x < 91 && x < ((x1 + 7) & ~7); x++) {
+        u32 v = r7v(r, x), lead = r7v(r, x - 1);
+        u8 a = (u8)((r->at[x] & ~A_HI) ^ (x == cur ? A_INV : 0));
+        if (v < 256) gfx_cell(row, x, (u8)v, a, r->co[x]);
+        else if (r->eight) gfx_cell(row, x, v == V_TAIL ? ' ' : '?', a, r->co[x]);
+        else if (v != V_TAIL) gfx_ucell(row, x, (u16)v, a, r->co[x], r7v(r, x + 1) == V_TAIL);
+        else if (lead > 255 && lead != V_TAIL) gfx_ucell(row, x, (u16)lead, a, r->co[x], 2);
+        else gfx_cell(row, x, ' ', a, r->co[x]);
+    }
+    in7 = 0;
+}
+int gfx_cell_rows(int h) { return h == 7 ? 36 : 32; }
 void gfx_fill_rows(int row, int n, u8 colour) { inside(row, n, "gfx_fill_rows"); if (n) fill(row, n, colour); blits++; }
 void gfx_move_rows(int dst, int src, int n)
 {
@@ -158,14 +184,16 @@ static int injected_to;
 void tty_inject(int tty, const char *s) { injected_to = tty; strncat(injected, s, sizeof injected - strlen(injected) - 1); }
 static int winches;                     /* D28 22: SIGWINCH to the consoles (term_regrid) */
 void tty_winch_consoles(void) { winches++; }
+static int winch_con;                   /* D133: the console told alone */
+void tty_winch(int con) { winch_con = con; winches++; }
 
 /* DESIGN D20: the fonts (an id each, so a drawn cell says in whose glyphs), the shown font and palette, the caller */
-static struct gfont fontpool[64];
+static struct gfont fontpool[8192];
 static int nfonts, font_nomem, live_fonts;
 static int shown_cga, shows;
 struct gfont *gfx_font_new(const u8 *g)
 {
-    if (font_nomem || nfonts >= 64) return 0;
+    if (font_nomem || nfonts >= 8192) return 0;
     struct gfont *f = &fontpool[nfonts];
     f->id = g[8 * 'A'] ? g[8 * 'A'] : nfonts + 1;       /* the test's fonts carry their id in glyph A's first line */
     nfonts++;
@@ -180,8 +208,9 @@ void gfx_font_free(struct gfont *f)
     f->freed = 1;
     live_fonts--;
 }
-void gfx_show(const struct gfont *f, int cga, int eight)
+void gfx_show(const struct gfont *f, int cga, int eight, int seven)
 {
+    if (seven != shown_seven) { shown_seven = seven; junk(0, scr_rows()); }
     if (f && f->freed) { printf("FAIL: a freed font shown\n"); exit(1); }
     shown_font = f; shown_cga = cga != 0; shown_eight = eight != 0; shows++;
 }
@@ -241,15 +270,16 @@ static int hi_ok(int y, int x, u8 at)
         if (lead ? k != 3 || d != p : k != 0 || d != ' ') { printf("      cell %d,%d: a tail drawn as kind %u value %x (lead %x)\n", y, x, k, d, p); return 0; }
         return 1;
     }
-    u32 want = x < COLS - 1 && gv(y, x + 1) == 0xFFFF ? 2 : 1;
+    u32 want = x < T()->cols - 1 && gv(y, x + 1) == 0xFFFF ? 2 : 1;
     if (k != want || d != v) { printf("      cell %d,%d: U+%04X drawn as kind %u value %x, wanted kind %u\n", y, x, v, k, d, want); return 0; }
     return 1;
 }
 static int screen_is_grid(void)
 {
     struct term *t = T();
-    for (int y = 0; y < trows; y++)
-        for (int x = 0; x < COLS; x++) {
+    if (t->seven != shown_seven || t->rows != scr_rows()) { printf("      the console's size %d x %d, seven %d, the screen's %d\n", t->cols, t->rows, t->seven, shown_seven); return 0; }
+    for (int y = 0; y < t->rows; y++)
+        for (int x = 0; x < t->cols; x++) {
             int cur = t->curvis && y == t->cy && x == t->cx;
             u8 at = (u8)(ROW(t, at, y)[x] ^ (cur ? A_INV : 0));
             if (ROW(t, at, y)[x] & A_HI) {
@@ -616,11 +646,109 @@ static void d28(void)
     term_release(50);
 }
 
+/* DESIGN D133: the system's 7 x 7 font: every console 91 x 36, one with a program's font 80 x 32 while it has it */
+static int size_is(int con, int rows, int cols) { return term_size(con) == (rows << 16 | cols) && wsp[con]->rows == rows && wsp[con]->cols == cols; }
+static int is_box(const u8 *g) { return g[0] == 0x78 && g[1] == 0x84 && g[5] == 0x78 && !g[6]; }
+static void d133(void)
+{
+    static u8 psf[2052] = { 0x36, 0x04, 0, 8 };
+    memset(psf + 4, 77, 2048);
+    u8 *pf = map32(4096), *zc = map32(CONF_MAXSIZE + 64), *zf = map32(CONF_MAXSIZE + 64), *z8 = map32(CONF_MAXSIZE + 64);
+    memcpy(pf, psf, sizeof psf);
+    FILE *f = fopen("build/microknight7.zcf", "rb");
+    long n = f ? (long)fread(zf, 1, CONF_MAXSIZE, f) : 0;
+    if (f) fclose(f);
+    f = fopen("build/zenix-8x8.zcf", "rb");
+    long n8 = f ? (long)fread(z8, 1, CONF_MAXSIZE, f) : 0;
+    if (f) fclose(f);
+    #define LOAD7() term_ufont((u32)(unsigned long)zf, (u32)n)
+    #define LOAD8() term_ufont((u32)(unsigned long)z8, (u32)n8)
+    #define PF ((u32)(unsigned long)pf)
+    me.uid = 0; me.pid = 60; me.ctty = 1;
+    LOAD8();
+    reset(); out("\033[3J");
+    for (int i = 0; i < 40; i++) { char b[24]; snprintf(b, sizeof b, "boot%d\n", i); out(b); }
+    term_write(2, "\033c\033[Htwo", 8);
+    static const struct { int off; u8 val; const char *what; } mut[] = {
+        { 8, 8, "width 8 beside height 7" }, { 9, 8, "height 8 beside width 7" }, { 32, 0, "no letters" }, { 33, 0, "no Latin-1" } };
+    int all = n > 544;
+    for (unsigned i = 0; i < sizeof mut / sizeof mut[0]; i++) {
+        memcpy(zc, zf, (size_t)n); zc[mut[i].off] = mut[i].val;
+        if (term_ufont((u32)(unsigned long)zc, (u32)n) != -EINVAL || term_seven()) { printf("      %s taken\n", mut[i].what); all = 0; }
+    }
+    memcpy(zc, zf, (size_t)n); zc[n - 1] = 1; all &= term_ufont((u32)(unsigned long)zc, (u32)n) == -EINVAL;
+    memcpy(zc, zf, (size_t)n); zc[n - 8] |= 1; all &= term_ufont((u32)(unsigned long)zc, (u32)n) == -EINVAL;
+    memcpy(zc, zf, (size_t)n); zc[CONF_HDR + CONF_INDEX + 130] = 0; zc[CONF_HDR + CONF_INDEX + 131] = 65; all &= term_ufont((u32)(unsigned long)zc, (u32)n) == -EINVAL;
+    memcpy(zc, zf, (size_t)n); zc[CONF_HDR + CONF_INDEX + 130] = 0; zc[CONF_HDR + CONF_INDEX + 131] = 0; all &= term_ufont((u32)(unsigned long)zc, (u32)n) == -EINVAL;
+    EXPECT_TRUE(all && cf_index && size_is(1, 32, 80), "a damaged 7 x 7 font: -EINVAL, the consoles as they were (D133)");
+    kmalloc_fail = 1;
+    EXPECT_TRUE(LOAD7() == -ENOMEM && cf_index && !term_seven() && size_is(1, 32, 80) && screen_is_grid(), "... no memory: -ENOMEM, the same");
+    kmalloc_fail = 0;
+    static u8 g[256][8];
+    confont_bytes(zf, g[0]);
+    EXPECT_TRUE(g['A'][0] == 0x70 && g['A'][3] == 0xFC && !memcmp(g[5], g['?'], 8) && is_box(g[0x85]) && !g[' '][3], "the bytes' glyphs: MicroKnight's, '?' below 32, the box");
+    int w0 = winches, hn = T()->hn, live = live_fonts;
+    EXPECT_TRUE(LOAD7() == 0 && term_seven() && size_is(1, 36, 91) && size_is(2, 36, 91) && term_size(5) == (36 << 16 | 91) && winches > w0 && screen_is_grid() &&
+                hn > 5 && T()->hn == hn && !strncmp((const char *)HIST(T(), (T()->hhead - hn + hlines) % hlines), "boot0 ", 6) &&
+                !strncmp((const char *)wsp[2]->ch + wsp[2]->rx[0], "two", 3), "a 7 x 7 font: every console 91 x 36, its text and the boot's scrollback kept");
+    out("\033[36;91Hx\033[H\xe2\x94\x80\xe4\xb8\xad\xc3\xa5");
+    EXPECT_TRUE(scr_ch[35][90] == 'x' && scr_v[0][0] == 0x2500 && scr_k[0][1] == 2 && scr_k[0][2] == 3 && scr_ch[0][3] == 0xE5 && screen_is_grid(), "... drawn to the last cell; box, wide and Latin-1 characters");
+    w0 = winches;
+    EXPECT_TRUE(term_conop(OP(CON_FONT, 1), PF, 2052) == 0 && size_is(1, 32, 80) && size_is(2, 36, 91) && winches == w0 + 1 && winch_con == 1 && !shown_seven &&
+                shown_font && shown_font->id == 77 && screen_is_grid(), "a program's font: that console 80 x 32 before the call returns, the others 91 x 36, one SIGWINCH");
+    con_switch(2); con_switch(1); con_switch(2);
+    EXPECT_TRUE(shown_seven && !strncmp(row(0), "two", 3), "a switch to a console of the other cells");
+    con_switch(1);
+    EXPECT_TRUE(!shown_seven && screen_is_grid(), "... and back");
+    EXPECT_TRUE(LOAD7() == 0 && size_is(1, 32, 80) && size_is(2, 36, 91) && screen_is_grid(), "the font loaded again meanwhile: the same sizes");
+    term_release(60);
+    EXPECT_TRUE(size_is(1, 36, 91) && shown_seven && screen_is_grid(), "the program's end: 91 x 36 again");
+    kmalloc_fail = 1;
+    long e = term_conop(OP(CON_FONT, 1), PF, 2052);
+    kmalloc_fail = 0;
+    EXPECT_TRUE(e == -ENOMEM && size_is(1, 36, 91) && !T()->font && screen_is_grid(), "a program's font without memory for the size: -ENOMEM, nothing changed");
+    term_conop(OP(CON_FONT, 1), PF, 2052);
+    kmalloc_fail = 1; term_conop(OP(CON_FONT, 1), 0, 0); kmalloc_fail = 0;
+    EXPECT_TRUE(size_is(1, 32, 80) && !shown_seven && !shown_font && screen_is_grid(), "dropped without memory: it stays 80 x 32, in Topaz");
+    out("still\n\xe2\x94\x80");
+    term_conop(OP(CON_FONT, 1), PF, 2052); term_conop(OP(CON_FONT, 1), 0, 0);
+    EXPECT_TRUE(size_is(1, 36, 91) && screen_is_grid(), "... and 91 x 36 after the next one");
+    int ok = 1;                                         /* everything at random, the screen against the grid */
+    static const char *const p[] = { "hello ", "\n", "\r\n", "\xe2\x94\x80\xe2\x94\x82", "\xe4\xb8\xad", "\033[7m", "\033[0m", "\033[1;4m", "\033[34;43m", "\033[J",
+        "\033[2J", "\033[K", "\033[5;20r", "\033[r", "\033[3L", "\033[2M", "\033[4@", "\033[3P", "\033[36;88H", "\033[33;1H", "\033[H", "\033M", "\033[10;50H", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" };
+    for (int i = 0; i < 150000 && ok; i++) {
+        int k = rand() % 400;
+        jump_all = rand() & 1;
+        if (k == 0) term_conop(OP(CON_FONT, 1), T()->font ? 0 : PF, 2052);
+        else if (k == 1) LOAD7();
+        else if (k == 2) LOAD8();
+        else if (k == 3) { term_scroll_view(rand() % 60); term_scroll_view(-400); }
+        else if (k == 4) { con_switch(2); term_write(2, "x\n", 2); con_switch(1); }
+        else if (k == 5) term_conop(OP(CON_RULES, 1), rand() & CONR_8BIT, CONR_8BIT);
+        else if (k == 6) { kmalloc_fail = 1; term_conop(OP(CON_FONT, 1), T()->font ? 0 : PF, 2052); kmalloc_fail = 0; }
+        else out(p[rand() % (int)(sizeof p / sizeof p[0])]);
+        if (i % 13 == 0 && !screen_is_grid()) { printf("      after piece %d\n", i); ok = 0; }
+    }
+    jump_all = 0;
+    EXPECT_TRUE(ok, "150000 random pieces, fonts of both sizes set and dropped, switches, no memory: the screen always the grid");
+    term_conop(OP(CON_RULES, 1), 0, CONR_ALL);
+    term_conop(OP(CON_FONT, 1), 0, 0); term_ufont(0, 0); LOAD7();
+    con_want = 0; me.uid = 0;
+    term_card(1);
+    EXPECT_TRUE(!term_seven() && size_is(1, 32, 80) && (con_want & 1) && LOAD7() == -EBUSY && LOAD8() == 0, "a card takes the consoles: the 7 x 7 font goes, init is asked, it is refused there");
+    con_want = 0; term_card(0);
+    EXPECT_TRUE((con_want & 1) && LOAD7() == 0 && size_is(1, 36, 91), "... back on the chipset: init is asked again, 91 x 36");
+    con_want = 0;
+    term_ufont(0, 0);
+    EXPECT_TRUE(size_is(1, 32, 80) && !shown_font && screen_is_grid() && live_fonts <= live, "dropped: 80 x 32 in Topaz, no font left behind");
+    reset();
+}
+
 static void resize(int rows, int cols)
 {
-    if (term_regrid(rows, cols) < 0) { printf("regrid nomem\n"); exit(1); }
+    if (term_regrid(rows, cols, 0) < 0) { printf("regrid nomem\n"); exit(1); }
     trows = rows; tcols = cols;
-    term_regrid(0, 0);
+    term_regrid(0, 0, 0);
     gfx_clear_text(7);
     term_redraw();
 }
@@ -1081,13 +1209,13 @@ int main(void)
     out("\033[5;20r\0337\033[30;3H");
     term_write(2, "\033c\033[Htwo", 8);
     kmalloc_fail = 1;
-    EXPECT_TRUE(term_regrid(64, COLS) == -ENOMEM && T()->n == 32u * (u32)COLS && !T()->ng && !wsp[2]->ng,
+    EXPECT_TRUE(term_regrid(64, COLS, 0) == -ENOMEM && T()->n == 32u * (u32)COLS && !T()->ng && !wsp[2]->ng,
                 "no memory for the new grids: -ENOMEM, nothing changed, nothing kept");
     kmalloc_fail = 0;
     int w0 = winches;
-    EXPECT_TRUE(term_regrid(64, COLS) == 0, "the grids for 64 rows taken");
+    EXPECT_TRUE(term_regrid(64, COLS, 0) == 0, "the grids for 64 rows taken");
     trows = 64;
-    term_regrid(0, 0);
+    term_regrid(0, 0, 0);
     term_redraw();
     EXPECT_TRUE(T()->n == 64u * (u32)COLS && !strcmp(row(0), "r0") && !strcmp(row(31), "r31") && !row(32)[0] && !row(63)[0] &&
                 T()->cy == 29 && T()->cx == 2 && T()->top == 0 && T()->bot == 63 && winches == w0 + 1 && screen_is_grid(),
@@ -1098,9 +1226,9 @@ int main(void)
                 "... 64 rows scroll (the drawing notes' ring of 64)");
     out("\033[60;1H");
     int hn0 = T()->hn;
-    EXPECT_TRUE(term_regrid(32, COLS) == 0, "the grids for 32 rows taken");
+    EXPECT_TRUE(term_regrid(32, COLS, 0) == 0, "the grids for 32 rows taken");
     trows = 32;
-    term_regrid(0, 0);
+    term_regrid(0, 0, 0);
     term_redraw();
     (void)hn0;
     EXPECT_TRUE(T()->n == 32u * (u32)COLS && T()->cy == 31 && !strncmp((const char *)HIST(T(), (T()->hhead + HLINES - 1) % HLINES), "r29 ", 4) &&
@@ -1134,6 +1262,8 @@ int main(void)
       }
       EXPECT_TRUE(good, "other columns keep the scrollback, box and wide characters with it (D133)");
       kmalloc_fail = 0; }
+
+    d133();
 
     /* audit OS-4: a machine without fast RAM keeps 100 lines of scrollback (a console's first push decides) */
     { struct term *t = T();

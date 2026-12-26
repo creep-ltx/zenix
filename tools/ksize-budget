@@ -282,11 +282,16 @@ syscall   8300      0
 # its open, its stat, its read); about 600 bytes of kernel together.
 # 2026-12-26 (D133 step 1: each console its own size; the scrollback kept over a change of columns): term 16,000 ->
 # 16,800 (16,656: about 500 bytes the copy of the scrollback).
+# 2026-12-26 (D133 steps 3 and 4: consoles of 7 x 7 cells, 91 x 36): row7 new 2,150 (eight cells at a time into seven
+# bytes, the hot loop), gfx 10,000 -> 10,500 and bss + 6 (the cell's height, the Copper's odd lines), term 16,800 ->
+# 18,000 (a console between 7 x 7 and 8 x 8, the system's font), confont 3,100 -> 3,400 (the checks of a 7 x 7 file),
+# tty + 50 (one console's SIGWINCH); kernel.bin 267,876 -> 272,284, TOTAL 272,600.
 vfs      12650   1600
-tty       6500    100
-gfx      10000   2450
-term     16800    460
-confont   3100     32
+tty       6550    100
+gfx      10500   2460
+row7      2150      0
+term     18000    460
+confont   3400     32
 kbd       4300    450
 ipc       5150   3300
 svc       5600   1420
@@ -311,5 +316,5 @@ dbg       1300     24
 dbgmod    3750     20
 mmu      25950    360
 embed    55000      0
-TOTAL   268000
+TOTAL   272600
 ROOM       800

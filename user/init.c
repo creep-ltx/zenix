@@ -169,23 +169,22 @@ static void console_setup(void)
  * region of its own (sys_memalloc: not malloc, whose code init does not otherwise need), given back after the call
  * (init never ends). What fails is said on the console; the console then shows the box for what it cannot draw.
  * Audit OS-5: at BOOT on a machine without fast RAM the font is only found; the kernel asks for it at the first
- * character that needs it (CONUF_LAZY: sys_waitcon's ST_CONSOLE + 0), and this loads it then (10 KB saved until). */
-static void font_setup(int boot)
+ * character that needs it (CONUF_LAZY: sys_waitcon's ST_CONSOLE + 0), and this loads it then (10 KB saved until).
+ * DESIGN D133: microknight7 is the 7 x 7 font (91 columns): it draws every character, so it is loaded at once, also
+ * without fast RAM; where the kernel refuses it (a graphics card's consoles: -EBUSY; a kernel before D133: -EINVAL)
+ * the 8 x 8 font is loaded in its place. The kernel asks again when the consoles come back from a card. */
+#define SEVEN "microknight7"
+#define EIGHT "zenix-8x8"
+static int font_load(const char *name, int boot, int say)    /* 0 loaded, or a negative error (say: said) */
 {
-    if (boot)
-        sys_unlink("/var/run/console");                /* the last boot's Use (conprefs, D28 22): gone */
-    if (!strcmp(ufont, "none"))
-        return;
-    int a = !strcmp(ufont, "auto");
     char path[64] = "/usr/share/consolefonts/";
-    strcat(path, a ? "zenix-8x8" : ufont);
+    strcat(path, name);
     strcat(path, ".zcf");
     struct ustat st;
     int fd = sys_open(path, O_RDONLY);
     if (fd < 0) {
-        if (!a) dprintf(1, "init: /etc/console: font %s: no file %s\n", ufont, path);
-        oflush();
-        return;
+        if (say) dprintf(1, "init: /etc/console: font %s: no file %s\n", name, path);
+        return fd;
     }
     int r = sys_conufont(0, 0);                         /* a kernel before D28 refuses the op itself */
     u32 mi[4];
@@ -194,20 +193,32 @@ static void font_setup(int boot)
         dprintf(1, "init: this kernel has no Unicode font: %s not loaded\n", path);
     else if (r == -ENODEV)
         ;                                               /* no display */
-    else if (boot && sys_meminfo(mi) == 0 && !mi[1])
-        sys_conufont(0, CONUF_LAZY);                    /* chip RAM only: when a character needs it */
-    else if (sys_fstat(fd, &st) < 0 || st.size > 98848 || st.size < 544)
+    else if (boot && strcmp(name, SEVEN) && sys_meminfo(mi) == 0 && !mi[1])
+        r = sys_conufont(0, CONUF_LAZY);                /* chip RAM only: when a character needs it */
+    else if (sys_fstat(fd, &st) < 0 || st.size > 98848 || st.size < 544) {
         dprintf(1, "init: %s: not a console font (ZCF1)\n", path);
-    else if (!(b = sys_memalloc(st.size)))
+        r = -EIO;
+    } else if (!(b = sys_memalloc(st.size))) {
         dprintf(1, "init: %s: no memory for it\n", path);
-    else if (sys_read(fd, b, st.size) != (int)st.size)
+        r = -ENOMEM;
+    } else if (sys_read(fd, b, st.size) != (int)st.size) {
         dprintf(1, "init: %s: could not be read\n", path);
-    else if ((r = sys_conufont(b, st.size)) == -EINVAL)
-        dprintf(1, "init: %s: not a console font (ZCF1)\n", path);
-    else if (r < 0)
-        dprintf(1, "init: %s: %s\n", path, zstrerror(r) ? zstrerror(r) : "failed");
+        r = -EIO;
+    } else if ((r = sys_conufont(b, st.size)) < 0 && (r != -EBUSY || strcmp(name, SEVEN)))
+        dprintf(1, "init: %s: %s\n", path, r == -EINVAL ? "not a console font this kernel takes (ZCF1)" : zstrerror(r) ? zstrerror(r) : "failed");
     if (b) sys_memfree(b);
     sys_close(fd);
+    return r;
+}
+static void font_setup(int boot)
+{
+    if (boot)
+        sys_unlink("/var/run/console");                /* the last boot's Use (conprefs, D28 22): gone */
+    if (!strcmp(ufont, "none"))
+        return;
+    int a = !strcmp(ufont, "auto"), r = font_load(a ? EIGHT : ufont, boot, !a);
+    if (!a && r < 0 && !strcmp(ufont, SEVEN))           /* D133: a card has the consoles, an older kernel, no memory */
+        font_load(EIGHT, boot, 0);
     oflush();
 }
 

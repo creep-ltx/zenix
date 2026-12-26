@@ -259,7 +259,7 @@ extern const u16 gfx_palette[16];       /* the 16 ANSI colours, 12 bits */
 extern const u16 gfx_palette2[4];       /* the four colours of 2 planes */
 int gfx_set_colours(int colours);       /* SYS_console CON_COLOURS: 2, 4, 8, 16 (0: ask) -> the colours shown, or -errno */
 int gfx_set_mode(int mode);             /* SYS_console CON_MODE: CONM_* -> the mode shown, or -errno (D28 22) */
-int term_regrid(int rows, int cols);    /* D28 22, D65: every console's grids for that size (0 or -ENOMEM), then (0, 0)
+int term_regrid(int rows, int cols, int rows8);    /* D28 22, D65: every console's grids for that size (0 or -ENOMEM), then (0, 0)
                                          * (trows, tcols changed): the text moved into them, the old ones freed */
 void tty_winch_consoles(void);          /* SIGWINCH to each console's foreground (its size changed) */
 void term_redraw(void);                 /* the console shown, drawn again from its grid (a new depth) */
@@ -271,7 +271,7 @@ int tty_ready(int i);
 struct gfont;
 struct gfont *gfx_font_new(const u8 *glyphs);   /* 2,048 bytes copied (and the table for planes) -> 0 no memory */
 void gfx_font_free(struct gfont *f);
-void gfx_show(const struct gfont *f, int cga, int eight);   /* the shown console's font (0: Topaz), palette (1: CGA's)
+void gfx_show(const struct gfont *f, int cga, int eight, int seven);   /* the shown console's font (0: Topaz), palette (1: CGA's)
                                                  * and 8-bit mode (D28: 1, Topaz's own 0x80-0x9F; else those bytes
                                                  * are the box) */
 long term_conop(u32 op, u32 a2, u32 a3);        /* SYS_console CON_FONT / CON_RULES (op word with the descriptor) */
@@ -310,6 +310,13 @@ struct row7 {
     u8 back;                            /* a scrollback line: a cell is above 0xFF where hi is not 0 */
     u8 eight;                           /* 8-bit mode */
 };
+const u8 *gfx_glyph(u32 v, int part);   /* a cell's 8 glyph bytes, the shown font's */
+void gfx_row7(int row, int x0, int x1, struct row7 *r, int cur);        /* (font filled in here) */
+int gfx_cell_rows(int h);               /* the chipset screen's text rows of h lines */
+int term_seven(void);                   /* the system's console font is a 7 x 7 one */
+void term_card(int on);                 /* a card takes the consoles, or gives them back: a font that fits */
+void tty_winch(int con);                /* one console's size changed: SIGWINCH */
+void confont_bytes(const u8 *d, u8 *g); /* a checked 7 x 7 font's glyphs of the bytes 0-255, 2,048 bytes */
 void row7_draw(u8 *p, u32 ls, int x0, int x1, const struct row7 *r, int cur);
 void gfx_fill_rows(int row, int n, u8 colour);  /* n rows take colour's background (the blitter) */
 void gfx_move_rows(int dst, int src, int n);    /* n rows from src to dst, overlapping or not (the blitter) */

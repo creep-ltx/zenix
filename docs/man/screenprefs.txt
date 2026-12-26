@@ -29,11 +29,13 @@ DESCRIPTION
     Video            PAL or NTSC, the console's and the desktop's (one
                      beam shows both); auto is the machine's own. Only an
                      ECS or AGA Amiga switches.
-    Console mode     hires (80 x 32, NTSC 80 x 25) or hires interlaced
-                     (80 x 64, NTSC 80 x 50).
+    Console mode     hires (80 x 32, NTSC 80 x 25; with a 7 x 7 font 91
+                     x 36, NTSC 91 x 28) or hires interlaced (twice the
+                     rows).
     Console colours  auto, 2, 4, 8 or 16.
     Console font     the Unicode font: auto, none, or a font of
-                     /usr/share/consolefonts.
+                     /usr/share/consolefonts (microknight7: 7 x 7 pixels
+                     a character, 91 columns; not on a graphics card).
     Desktop mode     hires 640 x 256 (NTSC 200), hires interlaced 640 x
                      512, and on AGA super-hires 1280 x 256 and
                      super-hires laced 1280 x 512. On a graphics card the

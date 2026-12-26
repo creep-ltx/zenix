@@ -170,6 +170,12 @@ static int fg_signal(struct tty *t, int sig)
     return sent;
 }
 
+void tty_winch(int con)                 /* D133: one console's size changed (a program's font) */
+{
+    if (tt[con])
+        fg_signal(tt[con], SIGWINCH);
+}
+
 void tty_winch_consoles(void)
 {
     for (int i = 1; i <= NCONS; i++)

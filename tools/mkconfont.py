@@ -559,6 +559,9 @@ def check(data):
             b = index[c >> 7]
             if not b or not struct.unpack_from(">H", data, HDR + INDEX + 256 * (b - 1) + 2 * (c & 127))[0]:
                 raise Bad(f"U+{c:04X} has no glyph")
+        e = struct.unpack_from(">H", data, HDR + INDEX + 256 * (index[0] - 1) + 2 * 32)[0] - 256
+        if any(data[n - 8 * g + 8 * e:n - 8 * g + 8 * e + 8]):
+            raise Bad("the space's glyph is not blank")
 
 
 # ---- tests ----

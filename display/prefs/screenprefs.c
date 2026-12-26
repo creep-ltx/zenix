@@ -275,6 +275,21 @@ static int cfont_find(const char *f)
     }
     return 0;
 }
+/* D133: console font i has cells of 7 x 7 (its file's width), read once: 91 columns, else 80 */
+static int seven(int i)
+{
+    static u8 known[NCF];                               /* 0 not looked at, 1 no, 2 yes */
+    if (i < 2)
+        return 0;                                       /* auto, none */
+    if (!known[i]) {
+        char p[80], h[9] = "";
+        snprintf(p, sizeof p, "%s/%s.zcf", CFONTDIR, cfonts[i]);
+        int fd = sys_open(p, O_RDONLY);
+        known[i] = 1 + (fd >= 0 && sys_read(fd, h, sizeof h) == (int)sizeof h && h[8] == 7);
+        if (fd >= 0) sys_close(fd);
+    }
+    return known[i] - 1;
+}
 static void cfonts_scan(void)
 {
     char **names;
@@ -892,8 +907,8 @@ static void value(int i, char *b, int n)
             snprintf(b, (u32)n, "%s", v == 1 ? "PAL" : v == 2 ? "NTSC" : crystal_ntsc() ? "auto (NTSC)" : "auto (PAL)");
         break;
     case R_CMODE: {
-        int rr = (want_ntsc(sel.v[R_VIDEO]) ? 25 : 32) << v;
-        snprintf(b, (u32)n, "%s, 80 x %d", v ? "Hires interlaced" : "Hires", rr);
+        int s7 = seven(sel.v[R_CFONT]), rr = (want_ntsc(sel.v[R_VIDEO]) ? 200 : 256) / (s7 ? 7 : 8) << v;
+        snprintf(b, (u32)n, "%s, %d x %d", v ? "Hires interlaced" : "Hires", s7 ? 91 : 80, rr);
         break;
     }
     case R_CCOL:
@@ -1509,7 +1524,8 @@ static void list(void)
     else
         oprintf("video %s (this machine's own)\n", has_info ? std ? "ntsc" : "pal" : "unknown");
     for (int m = 0; m < 2; m++)
-        oprintf("console %s 640x%d 80x%d%s\n", mname[m], lines << m, (lines >> 3) << m, was.v[R_CMODE] == m ? " *" : "");
+        oprintf("console %s 640x%d %dx%d%s\n", mname[m], lines << m, seven(was.v[R_CFONT]) ? 91 : 80,
+                lines / (seven(was.v[R_CFONT]) ? 7 : 8) << m, was.v[R_CMODE] == m ? " *" : "");
     if (on_card)
         oprintf("desktop rtg %ux%u (the card's, zenixboot RTG) *\n", card_pw ? card_pw : dpy_w, card_pw ? card_ph : dpy_h);
     for (int p = 0; p < NPROV; p++) {

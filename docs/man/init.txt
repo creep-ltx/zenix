@@ -136,13 +136,13 @@ THE CONSOLE'S COLOURS, MODE AND FONT
     the new depth in its log (dmesg): "display: AGA chips, 2 bitplanes ...".
 
     console hires
-                the console's mode: 80 x 32 (NTSC 80 x 25); also "auto"
-                or no line.
+                the console's mode: 80 x 32 (NTSC 80 x 25), with a 7 x 7
+                font 91 x 36 (NTSC 91 x 28); also "auto" or no line.
     console hires-lace
-                interlaced: 80 x 64 (NTSC 80 x 50), twice the screen's
-                chip RAM; it flickers on a TV or a 15 kHz monitor, steady
-                through a flicker fixer or scandoubler. Applied after the
-                colours. Without the memory, or on a kernel without the
+                interlaced: twice the rows, twice the screen's chip RAM;
+                it flickers on a TV or a 15 kHz monitor, steady through a
+                flicker fixer or scandoubler. Applied after the colours.
+                Without the memory, or on a kernel without the
                 mode switch, init says so and the console stays hires.
     video auto|pal|ntsc
                 the video standard (ECS and AGA switch; auto, or no line:
@@ -166,13 +166,22 @@ THE CONSOLE'S COLOURS, MODE AND FONT
                 (the columns stay right).
     font NAME   /usr/share/consolefonts/NAME.zcf (a plain name, at most 23
                 letters).
+    console-font microknight7
+                MicroKnight 7 by luNix, 7 x 7 pixels a character: every
+                console is 91 columns by 36 rows (NTSC 28, interlaced
+                twice that). It draws every character, Latin-1 too, so
+                it is loaded at once, also without fast RAM: 12 KB. A
+                console with a program's own font (telnet on a PC board)
+                is 80 columns of 8 x 8 while it has it. The consoles of
+                a graphics card, and a kernel older than the font, get
+                zenix-8x8 instead.
 
     The font is loaded after "mount -a" (a separately mounted /usr holds
     it), before the first login. What fails is said on console 1: "init:
     /etc/console: font NAME: no file ...", "...: not a console font
     (ZCF1)", "...: no memory for it", "init: this kernel has no Unicode
     font" (an older kernel); auto with no file (the RAM floppy) says
-    nothing. Latin-1 is always the ROM's Topaz.
+    nothing. With an 8 x 8 font Latin-1 is always the ROM's Topaz.
 
     login text  console 1 asks for the name and password as text (the
                 default; also with no line).

@@ -65,7 +65,7 @@ $(error $(SWERR))
 endif
 endif
 
-KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/chips.o $(BUILD)/dbg.o $(BUILD)/card.o $(BUILD)/gfpu.o $(BUILD)/crashlog.o $(BUILD)/embed.o
+KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/row7.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/chips.o $(BUILD)/dbg.o $(BUILD)/card.o $(BUILD)/gfpu.o $(BUILD)/crashlog.o $(BUILD)/embed.o
 
 UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash badptr boot \
           mkdir rmdir rm cp mv touch msgpingd msgping socktestd socktest bench fdisk mkfs_ext2 fsck_ext2 df sync termtest \
@@ -310,7 +310,8 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
 # more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
 # CON-01: 30 left).
-RAMDISK_K := 616
+# 612 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.4 KB of kernel.bin).
+RAMDISK_K := 612
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).

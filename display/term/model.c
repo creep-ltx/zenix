@@ -58,7 +58,10 @@ void gfx_cells(int row, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co
 void gfx_clear_text(u8 colour) { m_fill(0, trows, colour); }
 void gfx_fill_rows(int row, int n, u8 colour) { m_fill(row, n, colour); }
 void gfx_move_rows(int dst, int src, int n) { m_move(dst, src, n); }
-void gfx_show(const struct gfont *f, int cga, int eight) { (void)f; (void)cga; (void)eight; }
+void gfx_show(const struct gfont *f, int cga, int eight, int seven) { (void)f; (void)cga; (void)eight; (void)seven; }
+void gfx_row7(int row, int x0, int x1, struct row7 *r, int cur) { (void)row; (void)x0; (void)x1; (void)r; (void)cur; }
+int gfx_cell_rows(int h) { (void)h; return trows; }
+void tty_winch(int con) { (void)con; }
 struct gfont *gfx_font_new(const u8 *g) { (void)g; return 0; }
 void gfx_font_free(struct gfont *f) { (void)f; }
 long gfx_conline(u32 line, struct uconline *d) { (void)line; (void)d; return -ENODEV; }
@@ -111,11 +114,11 @@ int m_rows(int rows)
     int any = 0;
     for (int w = 1; w <= NCONS; w++)
         any |= wsp[w] != 0;
-    if (any && term_regrid(rows, COLS) < 0)
+    if (any && term_regrid(rows, COLS, 0) < 0)
         return -ENOMEM;
     trows = rows;
     if (any)
-        term_regrid(0, 0);
+        term_regrid(0, 0, 0);
     return 0;
 }
 void m_setcols(int cols)

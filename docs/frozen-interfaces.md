@@ -600,6 +600,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `CONUF_LAZY` (1): no font now (one loaded stays), init asked at the first cell above U+00FF to be drawn (a2 0 with any
   other a3 still drops the font); `SYS_wait`'s `WAIT_CONSOLE` result `ST_CONSOLE` + 0 (0x200): init loads the font
   (given only after a `CONUF_LAZY`, so an older init never sees it).
+- **D133 (consoles of 7 x 7 cells, branch console7, 2026-12-26):** `CON_UFONT` grown: ZCF1 with width and height 7
+  (both, or -EINVAL): glyphs of 8 bytes, bits 7-1 the pixels, bit 0 and the last byte 0, index bytes 0 and 1 name
+  half-pages, U+0020-U+007E and U+00A0-U+00FF each a glyph of its own, the space blank, no entry 32-255; every console
+  without a `CON_FONT` is then 91 columns of 7-line rows (`SIGWINCH`), one with a `CON_FONT` 80 columns of 8 x 8 from
+  before the call returns until the font goes; -EBUSY while a graphics card has the consoles (a card taking them drops
+  such a font), `ST_CONSOLE` + 0 given then and when they come back. An older kernel answers -EINVAL. `CON_LINE` and
+  `CON_GRAB` keep their meaning (the lines shown are the rows' times the cell's height; the frame 640 x 256 or 200).
 - **D62 (the screen's settings, branch screen, 2026-11-27):** `CON_MODE`'s a2 grown: a mode \| `CONM_PAL` 0x10 or \|
   `CONM_NTSC` 0x20 (root; the answer the mode \| the standard's bit; -ENODEV the other standard on an OCS Agnus,
   -EINVAL both bits), `CONM_INFO` 0xFE (any process: the mode \| the standard's bit \| `CONMI_AGA` 0x100,

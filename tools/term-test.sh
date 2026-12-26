@@ -5,6 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 mkdir -p build
 python3 tools/mkconfont.py widths build/conwidth.h >/dev/null     # DESIGN D28: the kernel's width table
+python3 tools/mkconfont.py font7 build/microknight7.zcf >/dev/null || exit 1      # DESIGN D133: the 7 x 7 one
 python3 tools/mkconfont.py font build/zenix-8x8.zcf >/dev/null    # ... and the default font (CON_UFONT's checks)
 cc -Ibuild -Wall -Wextra -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast -O1 -g -fsanitize=address,undefined -o build/term-test tools/term-test.c
 build/term-test

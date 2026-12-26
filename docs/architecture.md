@@ -2370,7 +2370,13 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   The default font `zenix-8x8.zcf` (10,424 bytes: 531 glyphs, 584 stand-ins) is loaded by init at boot
   (`/etc/console`'s `font` line, man/init.txt); without fast RAM init only finds it and gives `CON_UFONT` a2 0, a3
   `CONUF_LAZY` (1): the first cell above U+00FF to be drawn (the box meanwhile) asks init for it (`ST_CONSOLE` + 0 from
-  its wait), which loads it then; the console is drawn again (audit 2026-11-23 OS-5: 10 KB until then). **8-bit mode:** a `CON_FONT`, or the rule **`CONR_8BIT`** (128; telnet's
+  its wait), which loads it then; the console is drawn again (audit 2026-11-23 OS-5: 10 KB until then).
+  **7 x 7 cells** (DESIGN D133, docs/d133-console-7x7.md; `console-font microknight7`, 12,464 bytes): each console has
+  its own `rows`, `cols` and `stride`; with a ZCF1 font of 7 x 7 the consoles are 91 x 36 (NTSC 28), one with a
+  program's `CON_FONT` 80 columns of 8 x 8, and the screen takes the shown console's cell height (`gfx_show`).
+  `kernel/row7.c` draws groups of eight cells as seven bytes a line from the grid, never reading chip RAM; the display
+  window ends at the last row (`cop_point`'s DIWSTOP). A size changes with the text and the scrollback kept
+  (`grid_take`, `grid_move`, `hist_fit`); a graphics card's consoles stay 8 x 8 (`term_card`). **8-bit mode:** a `CON_FONT`, or the rule **`CONR_8BIT`** (128; telnet's
   Amiga mode): nothing is decoded, the keys are Latin-1, a cell above 0xFF draws as `?` (unchanged; it shows again
   when the mode ends); setting or clearing it redraws the shown console. **`CON_READ`'s a3 1** gives 4-byte cells
   (the 16-bit value big-endian, the attributes, the colour); a3 0 the 3-byte cells as before (the low byte).
@@ -2381,7 +2387,7 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   scrollback hands it the leaving line's high row (B3-17: 2,200 -> 677 instructions for that part, no search). Memory: the font 10.4 KB once; a console with Unicode 2.5 KB for its plane, its scrollback
   80 bytes a line with such cells (200 bytes of slots); the kernel 157,640 -> 166,852 bytes. Tests: `tools/term-test.sh`
   (the decoder's cases, the cells, wide and zero-width characters, the scrollback pool, 8-bit mode both ways, each of
-  `CON_UFONT`'s checks against the built font, `CON_READ`'s cells, a fuzz; and the widths against picolibc),
+  `CON_UFONT`'s checks against the built fonts, consoles of both cell sizes, `CON_READ`'s cells, a fuzz; and the widths against picolibc),
   `mkconfont.py test` (the generator against `font_8x8.c`), `tools/con-test.sh`'s `termtest utf8` (every glyph and a
   Claude Code-style screen read back from the display through `CON_LINE` at 2, 4, 8 and 16 colours) and `termtest
   erase`.

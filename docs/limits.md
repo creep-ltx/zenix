@@ -261,9 +261,10 @@ pointers.
   `realpath`; -ELOOP beyond; with only the root mounted the server's own rule: 8 nested), link targets of at most 255
   bytes (-ENAMETOOLONG), pipes of 4 KB, 10 virtual consoles, 8 pseudo-terminals (`NPTY`; -EAGAIN when all are in
   use, or a user has his 6; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
-  NTSC; interlaced, `mode hires-lace`: 64 and 50), on a graphics card with a Zenix driver (DESIGN D65) the card's
-  size over 8 x 8 pixels, at most 128 x 100 (`COLS_MAX` 128, `TROWS_MAX` 128; a change of columns drops the
-  scrollback), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
+  NTSC; interlaced, `mode hires-lace`: 64 and 50; with a 7 x 7 font, DESIGN D133, 91 x 36, NTSC 28, interlaced twice
+  that), on a graphics card with a Zenix driver (DESIGN D65) the card's
+  size over 8 x 8 pixels, at most 128 x 100 (`COLS_MAX` 128, `TROWS_MAX` 128; a change of columns copies the
+  scrollback, or drops it without the memory for the copy), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
   console first scrolls), a cooked tty line of 511 characters (bytes: a Swedish letter is two, DESIGN D28; a key past that rings the bell, and at its end the whole line is refused with
   "tty: the line was too long": nothing of it is handed on, also when the shell's editor took over halfway).
 - UTF-8 in the console (DESIGN D28, architecture.md section 11): the font draws box lines, blocks, braille, CP437's

@@ -53,7 +53,7 @@ long confont_check(const u8 *d, u32 n)
         return -EINVAL;
     u32 g = be16(d + 10), p = be16(d + 12);
     u32 total = (u32)d[16] << 24 | (u32)d[17] << 16 | (u32)d[18] << 8 | d[19];
-    if (be16(d + 4) != CONF_HDR || be16(d + 6) != 0 || d[8] != 8 || d[9] != 8 || be16(d + 14) != 0)
+    if (be16(d + 4) != CONF_HDR || be16(d + 6) != 0 || d[8] != d[9] || (d[8] != 8 && d[8] != 7) || be16(d + 14) != 0)
         return -EINVAL;
     for (int i = 20; i < CONF_HDR; i++)
         if (d[i])
@@ -66,7 +66,8 @@ long confont_check(const u8 *d, u32 n)
     u8 seen[32];                        /* each half-page named by at most one index byte (its entries get one
                                          * block's widths) */
     memset(seen, 0, sizeof seen);
-    if (ix[0] || ix[1])
+    int seven = d[8] == 7;              /* D133: a 7 x 7 font has the bytes' glyphs too */
+    if (!seven && (ix[0] || ix[1]))
         return -EINVAL;                 /* U+0000-00FF are Topaz's */
     for (u32 i = 0; i < CONF_INDEX; i++) {
         u32 b = ix[i];
@@ -77,10 +78,33 @@ long confont_check(const u8 *d, u32 n)
     const u8 *e = d + CONF_HDR + CONF_INDEX;
     for (u32 i = 0; i < 128 * p; i++) {
         u32 v = be16(e + 2 * i);        /* 0, a printable Latin-1 byte (not 0x7F-0x9F: those are the box), a glyph */
-        if (v && (v < 32 || (v >= 0x7F && v < 0xA0) || v >= 256 + g))
+        if (v && (v < 32 || (v >= 0x7F && v < 0xA0) || v >= 256 + g || (seven && v < 256)))
             return -EINVAL;
     }
+    if (seven) {
+        for (u32 c = 32; c < 256; c++)
+            if ((c < 0x7F || c >= 0xA0) && (!ix[c >> 7] || !be16(e + 256 * (ix[c >> 7] - 1) + 2 * (c & 127))))
+                return -EINVAL;         /* every Latin-1 character is drawn */
+        const u8 *gl = e + 256 * p;
+        for (u32 i = 0; i < 8 * g; i++)
+            if (gl[i] & ((i & 7) == 7 ? 0xFF : 1))
+                return -EINVAL;         /* nothing outside the 7 x 7 pixels (row7.c) */
+        for (const u8 *b = gl + 8 * (be16(e + 256 * (ix[0] - 1) + 64) - 256), *n = b + 8; b < n; b++)
+            if (*b)
+                return -EINVAL;         /* a space is blank (term.c blanks) */
+    }
     return 0;
+}
+
+/* D133: the glyphs of the bytes 0-255 of a checked 7 x 7 font (before confont_set), 2,048 bytes: '?' below 32, the box
+ * for 0x7F-0x9F and what has no glyph, as gfx.c's Topaz table */
+KCOLD void confont_bytes(const u8 *d, u8 *g)
+{
+    const u8 *ix = d + CONF_HDR, *e = ix + CONF_INDEX, *gl = e + 256 * be16(d + 12);
+    for (u32 b = 0; b < 256; b++) {
+        u32 c = b < 32 ? '?' : b, v = ix[c >> 7] ? be16(e + 256 * (ix[c >> 7] - 1) + 2 * (c & 127)) : 0;
+        memcpy(g + 8 * b, v ? gl + 8 * (v - 256) : gl, 8);
+    }
 }
 
 /* a checked copy becomes the font: the width classes written into its entries (which are then in the CPU's own

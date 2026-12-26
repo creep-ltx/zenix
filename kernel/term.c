@@ -59,6 +59,7 @@ struct term {
     u8 *ch, *at, *co;                   /* D28 22: the grids, one block of 3 x n bytes (rows of stride cells): the
                                          * glyph bytes, the attributes and the colours, n bytes apart */
     u32 n;
+    u8 seven;                           /* D133: its cells are 7 x 7 (the system's font is, and no program set one) */
     u8 rows, cols, stride;              /* D133: the console's own size; stride: cols rounded up to 4, a row's length in
                                          * the grids and the scrollback (they are read a long at a time) */
     u16 *rx;                            /* D28 21: display row y's first cell in each grid (a scroll turns it); D65: in
@@ -110,6 +111,9 @@ struct hpool {
 #define COLS ((int)t->cols)
 #define ROWS ((int)t->rows)
 #define STRIDE4(cols) (((cols) + 3) & ~3)
+#define COLS7 91                        /* a row of 7 x 7 cells: 637 pixels */
+static struct gfont *sys7;              /* the system's 7 x 7 font's glyphs of the bytes (CON_UFONT), 0: Topaz 8 x 8 */
+int term_seven(void) { return sys7 != 0; }
 
 static struct term *wsp[NCONS + 1];
 int con_cur = 1;
@@ -181,6 +185,7 @@ static struct term *make(int w)
         memset(t, 0, sizeof *t);
         set_grid(t, g, trows, tcols);
         t->con = (u8)w;
+        t->seven = sys7 != 0;
         reset_term(t);
         wsp[w] = t;
     }
@@ -258,8 +263,19 @@ static __attribute__((noinline)) void draw_hi(struct term *t, int y, int x, u32 
           eight(t));
 }
 
+/* D133: cells of a console of 7 x 7 cells: whole rows go to the drawing, which needs a cell's neighbours */
+static void draw7(struct term *t, int y, int x0, int x1, int cur)
+{
+    struct row7 r = { ROW(t, ch, y), ROW(t, at, y), ROW(t, co, y), t->hi ? ROW(t, hi, y) : 0, 0, WCOLS, 0, (u8)(eight(t) != 0) };
+    gfx_row7(y, x0, x1, &r, cur);
+}
+
 static void drawx(struct term *t, int y, int x, u8 axor)
 {
+    if (t->seven) {
+        draw7(t, y, x, x + 1, axor ? x : -1);
+        return;
+    }
     u32 o = RX(t, y) + (u32)x;
     u8 a = t->at[o];
     if (a & A_HI)
@@ -304,6 +320,10 @@ static void whole(int y, int n)         /* rows y..y+n-1 to be drawn whole */
 /* cells x0..x1-1 of row y as the grid has them: a run without cells above 0xFF at a time */
 static void draw_cells(struct term *t, int y, int x0, int x1)
 {
+    if (t->seven) {
+        draw7(t, y, x0, x1, -1);
+        return;
+    }
     const u8 *at = ROW(t, at, y);
     while (x0 < x1) {
         int x = x0;
@@ -532,6 +552,11 @@ KCOLD static void show_back(struct term *t)
             int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
             l = HIST(t, h), c = HIST(t, hlines + h), hr = hrow(t, h);
         }
+        if (t->seven) {
+            struct row7 w = { l, at, c, y >= 0 ? (t->hi ? ROW(t, hi, y) : 0) : hr, 0, WCOLS, y < 0, (u8)(eight(t) != 0) };
+            gfx_row7(r, 0, WCOLS, &w, -1);
+            continue;
+        }
         for (int x = 0, a = 0;; x++) {                  /* runs of byte cells; a high cell (D28) by itself */
             if (x < WCOLS && !(hr ? hr[x] : at[x] & A_HI))
                 continue;
@@ -575,15 +600,23 @@ void term_scroll_view(int delta)
 }
 
 /* ---- DESIGN D28 22: a new number of rows (CON_MODE); D65: and of columns (a card's consoles); D133: a console's own ----
- * term_regrid(rows, cols): every console's grids (and high plane) for that size, before the switch; none can be had:
- * those taken are given back, -ENOMEM. term_regrid(0, 0), right after the display has changed trows and tcols to
+ * term_regrid(rows, cols, rows8): every console's grids (and high plane) for that size, before the switch; none can be had:
+ * those taken are given back, -ENOMEM. term_regrid(0, 0, 0), right after the display has changed trows and tcols to
  * that size (nothing drawn between): each console's text into its new grids, top-left aligned (a row cut or padded
  * with blanks); when the cursor's row would not fit, the rows above it that do not go into the scrollback, so the
  * cursor's row is the last one. The scrollback is kept: with other columns its lines are copied, cut or padded (D133;
  * no memory for the copy: dropped). The scroll region is the whole screen again, the scrollback view ends, each
  * console's foreground gets SIGWINCH. */
 static int clamp(int v, int lo, int hi);
-static int nrows, ncols;                /* (between the two steps) the size the new grids were taken for */
+static int nrows, ncols, nrows8;        /* (between the two steps) the size the new grids were taken for */
+/* D133: beside a 7 x 7 system font a console with a program's own is 80 columns of rows8 rows, not the others' size */
+#define ODD8(t) (sys7 && !(t)->seven && nrows8)
+KCOLD static void notes_clear(void)
+{
+    for (int y = 0; y < TROWS_MAX; y++)
+        lz_c[y].x1 = lz_c[y].w = 0;
+    lz_n = 0;
+}
 KCOLD static void pool_free(struct hpool *hp)
 {
     if (hp)
@@ -715,13 +748,14 @@ KCOLD void term_regrid_cancel(void)           /* D65: the new grids given back (
         if (wsp[w])
             grid_untake(wsp[w]);
 }
-KCOLD int term_regrid(int rows, int cols)
+KCOLD int term_regrid(int rows, int cols, int rows8)
 {
     if (rows) {
         nrows = rows;
         ncols = cols;
+        nrows8 = rows8;
         for (int w = 1; w <= NCONS; w++)
-            if (wsp[w] && grid_take(wsp[w], rows, cols) < 0) {
+            if (wsp[w] && grid_take(wsp[w], ODD8(wsp[w]) ? rows8 : rows, ODD8(wsp[w]) ? 80 : cols) < 0) {
                 term_regrid_cancel();
                 return -ENOMEM;
             }
@@ -729,12 +763,15 @@ KCOLD int term_regrid(int rows, int cols)
     }
     for (int w = 1; w <= NCONS; w++)
         if (wsp[w])
-            grid_move(wsp[w], nrows, ncols);
-    for (int y = 0; y < TROWS_MAX; y++)
-        lz_c[y].x1 = lz_c[y].w = 0;
-    lz_n = 0;
+            grid_move(wsp[w], ODD8(wsp[w]) ? nrows8 : nrows, ODD8(wsp[w]) ? 80 : ncols);
+    notes_clear();
     tty_winch_consoles();
     return 0;
+}
+
+static void show(struct term *t)       /* the console's font, palette, mode and cells are the screen's */
+{
+    gfx_show(t->font ? t->font : t->seven ? sys7 : 0, t->rules & CONR_CGAPAL, eight(t), t->seven);
 }
 
 void term_redraw(void)
@@ -743,7 +780,7 @@ void term_redraw(void)
         return;                                         /* no display, or a display server has it (D38) */
     struct term *t = get(con_cur);
     t->changes++;                                       /* what the display shows of it changed (CON_READ) */
-    gfx_show(t->font, t->rules & CONR_CGAPAL, eight(t));    /* its font, palette (D20), 8-bit mode (D28) */
+    show(t);                                            /* its font, palette (D20), 8-bit mode (D28) */
     if (t->back)
         show_back(t);
     else {
@@ -1566,6 +1603,16 @@ void con_show(int w)
 
 /* ---- DESIGN D20 4.5: a console's font and rules (SYS_console CON_FONT, CON_RULES) ---- */
 
+/* D133: one console into the grids taken for it (grid_take), of 7 x 7 cells or 8 x 8 */
+KCOLD static void cell_set(struct term *t, int seven)
+{
+    grid_move(t, seven ? gfx_cell_rows(7) : gfx_cell_rows(8), seven ? COLS7 : 80);
+    t->seven = (u8)seven;
+    if (t->con == con_cur)
+        notes_clear();
+    tty_winch(t->con);
+}
+
 /* the font dropped: the console drawn again in Topaz when it is shown (its bytes are Latin-1 again) */
 static void font_drop(struct term *t)
 {
@@ -1577,6 +1624,8 @@ static void font_drop(struct term *t)
     t->changes++;
     t->font = 0;
     t->fowner = 0;
+    if (sys7 && !panicked && grid_take(t, gfx_cell_rows(7), COLS7) == 0)
+        cell_set(t, 1);                                 /* D133: (no memory: it stays 80 columns, in Topaz) */
     if (t->con == con_cur && gfx_up())
         term_redraw();
     gfx_font_free(f);
@@ -1595,7 +1644,7 @@ static void rules_set(struct term *t, u8 r)
         if (((old ^ r) & CONR_8BIT) && !t->font)
             term_redraw();                              /* D28: cells above 0xFF and 0x80-0x9F look different now */
         else if ((old ^ r) & CONR_CGAPAL)
-            gfx_show(t->font, r & CONR_CGAPAL, eight(t));
+            show(t);
     }
 }
 
@@ -1727,11 +1776,17 @@ long term_conop(u32 op, u32 a2, u32 a3)
     struct gfont *nf = gfx_font_new(p + 4);
     if (!nf)
         return -ENOMEM;
+    if (t->seven && grid_take(t, gfx_cell_rows(8), 80) < 0) {   /* D133: 80 columns while it has the font */
+        gfx_font_free(nf);
+        return -ENOMEM;
+    }
     struct gfont *of = t->font;
     if (t->esc == E_UTF)
         t->esc = 0;                                     /* D28: 8-bit mode from now on: nothing pending */
     t->font = nf;
     t->fowner = current->pid;                           /* one owner: the last setter */
+    if (t->seven)
+        cell_set(t, 0);
     t->changes++;
     if (con == con_cur)
         term_redraw();                                  /* the grid holds bytes: everything in the new font */
@@ -1767,7 +1822,7 @@ void term_panic(void)
         if (t->esc == E_UTF)
             t->esc = 0;
     }
-    gfx_show(0, 0, 0);
+    gfx_show(t && t->seven ? sys7 : 0, 0, 0, t && t->seven);
 }
 
 /* DESIGN D28 7: SYS_console CON_UFONT, the console's Unicode font for every console (no descriptor; root). The size is
@@ -1776,6 +1831,46 @@ void term_panic(void)
  * again. a2 0 drops the font (every character above U+00FF the box; widths do not change); a2 0 and a3 CONUF_LAZY
  * instead asks init for it at the first such character (audit OS-5: the stock A1200's 10 KB). Kept when its setter
  * ends: it is the system's (term_release leaves it). */
+static u8 on_card, was7;                /* D133: a card has the consoles; it took them from a 7 x 7 font */
+/* the system's font is n7 (7 x 7) from now on, or Topaz 8 x 8 (0): the consoles without a program's font change their
+ * cells and their size; -ENOMEM: nothing changed. The old font is freed; the caller draws */
+KCOLD static int cells7(struct gfont *n7)
+{
+    int seven = n7 != 0, rows = gfx_cell_rows(seven ? 7 : 8), cols = seven ? COLS7 : 80, w;
+    struct gfont *old = sys7;
+    if (seven != (sys7 != 0)) {
+        for (w = 1; w <= NCONS; w++)
+            if (wsp[w] && !wsp[w]->font && wsp[w]->seven != seven && grid_take(wsp[w], rows, cols) < 0) {
+                term_regrid_cancel();
+                return -ENOMEM;
+            }
+        trows = rows;
+        tcols = cols;
+    }
+    sys7 = n7;
+    for (w = 1; w <= NCONS; w++)
+        if (wsp[w] && wsp[w]->ng)
+            cell_set(wsp[w], seven);
+    if (old && gfx_up() && wsp[con_cur])
+        show(wsp[con_cur]);                             /* (the old one is no longer the screen's) */
+    gfx_font_free(old);
+    return 0;
+}
+/* D65, D133: a card takes the consoles (before their new grids), or has given them back: it draws 8 x 8 glyphs, so a
+ * 7 x 7 font goes and init is asked for the font that fits, now and when the consoles come back */
+KCOLD void term_card(int on)
+{
+    on_card = (u8)on;
+    if (on ? !sys7 : !was7)
+        return;
+    was7 = (u8)on;
+    if (on) {
+        if (cells7(0) < 0)
+            return;
+        kfree(confont_set(0));
+    }
+    init_ask(0);
+}
 long term_ufont(u32 a2, u32 a3)
 {
     if (current->uid != 0)
@@ -1783,6 +1878,7 @@ long term_ufont(u32 a2, u32 a3)
     if (!gfx_up())
         return -ENODEV;
     u8 *c = 0;
+    struct gfont *n7 = 0;
     if (!a2 && a3 == CONUF_LAZY) {
         uf_lazy = !cf_index;
         return 0;
@@ -1799,6 +1895,23 @@ long term_ufont(u32 a2, u32 a3)
             kfree(c);
             return -EINVAL;
         }
+        if (c[8] == 7) {                                /* D133: a 7 x 7 one: the bytes' glyphs are its own */
+            u8 *g = on_card ? 0 : kmalloc(2048);
+            if (g) {
+                confont_bytes(c, g);
+                n7 = gfx_font_new(g);
+                kfree(g);
+            }
+            if (!n7) {
+                kfree(c);
+                return on_card ? -EBUSY : -ENOMEM;      /* (a card draws 8 x 8 glyphs) */
+            }
+        }
+    }
+    if (cells7(n7) < 0) {
+        kfree(c);
+        gfx_font_free(n7);
+        return -ENOMEM;
     }
     uf_lazy = 0;                                        /* a font set or dropped: nothing more to ask for (OS-5) */
     con_want &= (u16)~1u;

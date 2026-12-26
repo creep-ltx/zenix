@@ -267,7 +267,8 @@ KHWCARD static long con_on(struct ucard *u)
     long r = cops->con_geom(u->w, u->h, &g, &cols, &rows);
     if (r < 0)
         return r;
-    if (term_regrid(rows, cols) < 0)
+    term_card(1);                       /* D133: no 7 x 7 font on a card: init loads another */
+    if (term_regrid(rows, cols, 0) < 0)
         return -ENOMEM;
     if (cardcon)
         cell |= CELL_KEEP;              /* (only the cell changes: the picture's mode stays) */
@@ -281,7 +282,7 @@ KHWCARD static long con_on(struct ucard *u)
     cardcon = cops;
     ccell = (u16)cell;
     irq_restore(s);
-    term_regrid(0, 0);
+    term_regrid(0, 0, 0);
     view_now();
     term_redraw();
     kprintf("card: the consoles at %ux%u, %dx%d (%ux%u cells)\n", cops->con_size(0), cops->con_size(1), cols, rows,
@@ -294,16 +295,17 @@ KHWCARD static long con_off(void)
     if (!cardcon)
         return 0;
     int rows = gfx_rows();
-    if (term_regrid(rows, 80) < 0)
+    if (term_regrid(rows, 80, 0) < 0)
         return -ENOMEM;
     u16 s = irq_save();
     cardcon = 0;
     trows = rows;
     tcols = 80;
     irq_restore(s);
-    term_regrid(0, 0);
+    term_regrid(0, 0, 0);
     view_now();
     term_redraw();
+    term_card(0);
     kprintf("card: the consoles back on the chipset\n");
     return 0;
 }

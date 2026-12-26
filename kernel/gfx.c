@@ -4,6 +4,7 @@
 #include "hw.h"
 #define ZENIX_KERNEL_CARD
 #include "card.h"
+#include "gfxpen.h"
 
 /* Display: 640 pixels wide hires, the whole screen text: 32 rows of 8 lines on a PAL display (256 lines), 25 on NTSC
  * (200 lines); gfx_init measures which one the machine shows (the beam's last line), so no row is ever hidden below
@@ -69,20 +70,20 @@
 #define DENISEID REG16(0xDFF07C)        /* Lisa (AGA) reads 0xF8 in the low byte; OCS has no such register */
 #define BEAMCON0 REG16(0xDFF1DC)        /* D62: ECS/AGA Agnus: bit 5 PAL (the other bits 0: the standard beam) */
 #define COP_WAIT_LINE 0x20              /* the Copper waits for this line before it moves the plane pointers */
-#define STRIDE  80                      /* bytes per plane per line */
-
-#define GROWS_MAX 64                    /* the chipset's text rows at most: 64 PAL interlaced */
-static int grows = GROWS_MAX / 2;       /* text rows on this display: 32 (PAL) or 25 (NTSC), twice that interlaced */
-int trows = GROWS_MAX / 2;              /* the consoles' rows: grows, or a card's while the consoles are on it (D65) */
+#define GROWS_MAX 72                    /* the chipset's text rows at most: 72 of 7 lines, PAL interlaced (D133) */
+static int cellh = 8;                   /* D133: a text row's lines: 8, or 7 while a console of 7 x 7 cells is shown */
+static int grows = 32;                  /* text rows of cellh lines on this display: 32 or 36 (PAL), 25 or 28 (NTSC),
+                                         * twice that interlaced */
+int trows = 32;              /* the consoles' rows: grows, or a card's while the consoles are on it (D65) */
 int tcols = 80;                         /* the consoles' columns: 80, or a card's (D65) */
 int gfx_depth;                          /* bitplanes: 1 to 4 (0: no display) */
-static int dlines = 256;                /* display lines: 8 * grows */
+static int dlines = 256;                /* the text's display lines: cellh * grows */
 static int vlines = 256;                /* the beam's lines of the picture: 256 PAL, 200 NTSC (dlines halved in lace) */
 static int lace;                        /* D28 22, CON_MODE: interlaced (two fields, two Copper lists) */
 static int ntsc;                        /* D62: the video standard shown is NTSC (200 lines; CON_MODE's CONM_NTSC) */
 static int lastl = 312;                 /* the line only a long field has: 312 PAL, 262 NTSC */
 static u32 lstride;                     /* bytes per display line: 80 per plane */
-static u32 rstride;                     /* bytes per text row: 8 lines */
+static u32 rstride;                     /* bytes per text row: cellh lines */
 static int aga;
 static u8 *tbuf;                        /* chip RAM: nring rows */
 static int nring;                       /* the ring's rows: grows + spare (gfx_init) */
@@ -118,8 +119,7 @@ static const u16 cga_palette[16] = {
     0x000, 0xA00, 0x0A0, 0xA50, 0x00A, 0xA0A, 0x0AA, 0xAAA,
     0x555, 0xF55, 0x5F5, 0xFF5, 0x55F, 0xF5F, 0x5FF, 0xFFF,
 };
-/* 2 planes: what each of the eight ANSI colours becomes (warm ones red, cool ones cyan), and the four colours shown */
-static const u8 map2[8] = { 0, 1, 2, 1, 2, 1, 2, 3 };
+/* 2 planes: the four colours shown (gfxpen.h: what each of the eight ANSI colours becomes) */
 const u16 gfx_palette2[4] = { 0x000, 0xC22, 0x2BB, 0xBBB };
 
 /* ---- font from the ROM ---- */
@@ -310,7 +310,6 @@ static u32 bg_of(u8 colour)
  * and background are the same, inverse (the cursor) uses the default colours so that it stays visible. DESIGN
  * D28 21: every glyph is drawn from its 8 bytes (gfx_cells: four cells a long word at a time, others put_bytes);
  * the table of each glyph line kept four times in a long (7 KB for Topaz, 8 KB for each loaded font) is gone. */
-#define HOT __attribute__((optimize("O2")))     /* gfx.c is built -Os (cold set-up code); drawing is not */
 
 /* A console's loaded 8-bit font (DESIGN D20 4.2: CON_FONT, each byte one of its 256 glyphs, indexed by the byte).
  * Only the shown console is drawn, so one pointer says whose glyphs are drawn (0: the ROM's Topaz, indexed byte - 32,
@@ -322,32 +321,6 @@ static const struct gfont *sfont;
 static int scga;                        /* the shown console asked for the CGA palette (CONR_CGAPAL) */
 static volatile int pal_dirty;          /* the Copper list's colours are to be written at the next vertical blank */
 static u32 dgen;                        /* CON_LINE's generation: raised when the depth, planes or palette change */
-
-/* the colours a cell is drawn in at this depth (more than one plane): *fg, *bg; bold added for a bright colour at 2
- * or 3 planes, and inverse applied -> the attributes then */
-static inline __attribute__((always_inline)) HOT u32 pens(u32 attr, u32 colour, u32 *fgp, u32 *bgp)
-{
-    u32 fg = colour & 15, bg = colour >> 4;
-    if (gfx_depth < 4) {
-        if (fg >= 8) {
-            fg = fg == 8 ? 7 : fg & 7;
-            attr |= 4;
-        }
-        bg &= 7;
-        if (gfx_depth == 2)
-            fg = map2[fg], bg = map2[bg];
-    }
-    if (attr & 1) {
-        u32 t = fg;
-        if (fg == bg)
-            t = gfx_depth == 2 ? 3 : 7, bg = 0;
-        fg = bg;
-        bg = t;
-    }
-    *fgp = fg;
-    *bgp = bg;
-    return attr;
-}
 
 /* gfx_cell's addresses without a multiply (the 68020's muls.l costs up to 44 cycles, and gcc turns shift-and-add back
  * into one): `top` is the ring's first byte, `rowoff` each display row's byte offset in the ring (DESIGN D28 15, 20) */
@@ -366,7 +339,7 @@ static void set_rows(int b)             /* the ring's row b is display row 0 of 
 }
 static void set_base(int b) { set_rows(b); base = b; }   /* ... and shown from the next vertical blank */
 static u8 *row_at(int r) { return tbuf + rowoff[r]; }
-static u8 *line_at(int l) { return row_at(l >> 3) + (u32)(l & 7) * lstride; }     /* display line l */
+static u8 *line_at(int l) { return row_at(l / cellh) + (u32)(l % cellh) * lstride; }     /* display line l */
 
 /* how many of the display rows a.., and b.. (n at most) lie in one piece of the ring each */
 static int run_up(int a, int b, int n)
@@ -529,7 +502,7 @@ void gfx_fill_rows(int row, int n, u8 colour)
     u32 bg = bg_of(colour);
     for (int k; n > 0; row += k, n -= k) {     /* a fill per piece of the ring */
         k = run_up(row, row, n);
-        blit_fill(row_at(row), (u32)k * 8, bg);
+        blit_fill(row_at(row), (u32)k * (u32)cellh, bg);
     }
     blit_wait();
 }
@@ -545,7 +518,7 @@ void gfx_move_rows(int dst, int src, int n)
     }
     if (!up || n <= 0 || dst == src)
         return;
-    u32 pl = 8 * (u32)gfx_depth;
+    u32 pl = (u32)cellh * (u32)gfx_depth;
     if (dst < src)
         for (int i = 0, k; i < n; i += k) {
             k = run_up(dst + i, src + i, n - i);
@@ -563,18 +536,23 @@ void gfx_move_rows(int dst, int src, int n)
  * wraps (after the picture when it does not wrap on the screen), the second pointers at its row 0. A line from 256
  * on is waited for in two steps: line 255's end, then the line's low 8 bits (the Copper compares 8 bits of the line).
  * Written at vertical blank, or with the interrupts off (a panic). */
+#define DIWSTOP_OF(vl) ((u16)((((DIW_V + (vl)) & 0xFF) << 8) | 0xC1))    /* the stop line's bit 8 is implied (not bit 7) */
 #define COP_WORDS 120                   /* a field's list at most (build_cop checks it) */
 static void cop_point(int b)
 {
-    int s = (nring - b) * 8;            /* the display line where the ring wraps */
+    int s = (nring - b) * cellh;        /* the display line where the ring wraps */
     if (s > dlines)
         s = dlines;
-    u32 l = (u32)(DIW_V + (s >> lace));         /* (interlaced: each field shows every other line) */
-    if (lace && l >= (u32)lastl)
-        l = (u32)lastl - 1;             /* a short field never reaches lastl (DIWV 0x38: 312); past the picture anyway */
     for (int f = 0; f <= lace; f++) {           /* D28 22: the short field's planes start a line further in */
+        int o = lace ? (s ^ f) & 1 : 0;         /* D133: the wrap at an odd line: the field's first line after it */
+        u32 l = (u32)(DIW_V + ((s + o) >> lace));       /* (interlaced: each field shows every other line) */
+        if (lace && l >= (u32)lastl)
+            l = (u32)lastl - 1;         /* a short field never reaches lastl (DIWV 0x38: 312); past the picture anyway */
+        if (lace && f && o)
+            l--;                        /* (the short field's line s + 1 is its (s + 1 - 1) / 2) */
         volatile u16 *c = cop + f * COP_WORDS;
-        const u8 *p = tbuf + (u32)b * rstride + (u32)f * lstride, *q = tbuf + (u32)f * lstride;
+        const u8 *p = tbuf + (u32)b * rstride + (u32)f * lstride, *q = tbuf + (u32)o * lstride;
+        c[(aga ? 6 : 0) + 3] = DIWSTOP_OF(dlines >> lace);     /* D133: 252 lines of 7 x 7 text: not the ring's next row */
         for (int k = 0; k < gfx_depth; k++, p += STRIDE, q += STRIDE) {
             c[cop_ptr + 4 * k + 1] = (u16)((u32)p >> 16);
             c[cop_ptr + 4 * k + 3] = (u16)(u32)p;
@@ -763,7 +741,10 @@ static int denise(void)                 /* D62: 0xF8 Lisa, 0xFC ECS Denise (supe
  * (audit OS-3: 8, 400 lines a second before a scroll waits, about what its CPU draws; measured in FS-UAE on the stock
  * A1200: 16 -> 8 rows cost ls -laR / 8% on the screen and nothing else; 4 rows doubled it, none made it 2.6 times) */
 #define CHIP_SPARE 8
-static u32 ring_bytes(u32 ls) { return (u32)nring * 8 * ls; }
+static u32 ring_bytes(u32 ls) { return (u32)nring * 8 * ls; }       /* (made for 8 lines a row: enough for 7, D133 4) */
+static int rows_of(int h, int vl, int lc) { return vl / h << lc; }
+int gfx_cell_rows(int h) { return rows_of(h, vlines, lace); }  /* D133: the text rows of h lines on this screen */
+
 
 /* the depth for this machine (D14's default, section 11): AGA with fast RAM: 4; fast RAM on OCS/ECS, or 2 MB of chip
  * RAM and no fast RAM: 3; otherwise 1. GFX_DEPTH (make GFXDEPTH=n) asks for one: 4 only on AGA (else 3). */
@@ -793,7 +774,6 @@ static int pick_depth(void)
  * Interlaced (D28 22, the same scheme as displayd's, docs/d38-desktop.md "Interlace on the chips"): each field's
  * list skips the other field's lines (the modulos one line more) and ends naming the long field's list for the next
  * field; only a long field reaches line lastl, and there names the short field's instead. */
-#define DIWSTOP_OF(vl) ((((DIW_V + (vl)) & 0xFF) << 8) | 0xC1)   /* the stop line's bit 8 is implied (not bit 7) */
 #define DIWSTOP_V DIWSTOP_OF(vlines)
 /* (vl, ll: the picture's lines and the long field's last line of the video standard the list is for, D62) */
 static void build_cop(volatile u16 *l, int depth, int lc, int vl, int ll, int *col, int *ptr, int *ptr2, int *end)
@@ -887,8 +867,37 @@ static void c1_swap(void)
 
 /* the console shown changed, or its font or rules did: its glyphs from now on, its palette at the next vertical
  * blank; eight: its 8-bit mode (D28), where Topaz draws 0x80-0x9F as its own glyphs */
-void gfx_show(const struct gfont *f, int cga, int eight)
+/* D133: the shown console's cells are h lines high from now on: the ring's rows are those of h lines (its memory is made
+ * for 8, enough for 7), the Copper's pointers and the picture's end follow at the next vertical blank; the caller draws
+ * the whole screen */
+static void set_cell(int h)
 {
+    int rows = gfx_cell_rows(h);
+    blit_wait();
+    u16 s = irq_save();
+    cellh = h;
+    grows = rows;
+    nring = rows + (fast ? rows : CHIP_SPARE);
+    rstride = (u32)h * lstride;
+    dlines = rows * h;
+    set_base(0);
+    hw_base = -1;
+    dgen++;
+    irq_restore(s);                                     /* (the caller draws every row) */
+}
+/* D133: cells x0..x1-1 of a console of 7 x 7 cells (row7.c), its whole row in r; cur the column drawn inverse, -1 none */
+void gfx_row7(int row, int x0, int x1, struct row7 *r, int cur)
+{
+    if (!up || cardcon || !sfont)
+        return;
+    r->font = sfont->g;
+    row7_draw(top + rowoff[row], lstride, x0, x1, r, cur);
+}
+
+void gfx_show(const struct gfont *f, int cga, int eight, int seven)
+{
+    if (!cardcon && (seven ? 7 : 8) != cellh)
+        set_cell(seven ? 7 : 8);
     if ((eight != 0) != c1topaz)
         c1_swap();
     sfont = f;
@@ -975,7 +984,7 @@ u32 gfx_zine(u16 *diw)
  * which the Copper takes at the next vertical blank; the consoles' text moves into the new grids at once (nothing
  * draws between: no kprintf). One frame later (a timeout of 100 ms: the beam may not move) the old ones are freed and
  * the console shown is drawn again. -> 0 or -errno */
-static int screen(int d, int lc, int n)
+static int screen(int d, int lc, int n, int sevens)
 {
     if (!up)
         return -ENODEV;
@@ -984,12 +993,12 @@ static int screen(int d, int lc, int n)
     if (d == gfx_depth && lc == lace && n == ntsc)
         return 0;
     int vl = n ? 200 : 256, ll = n ? 262 : 312;
-    int rows = (vl >> 3) << lc, nr = rows + (fast ? rows : CHIP_SPARE);
-    u32 ls = (u32)STRIDE * (u32)d, rb = (u32)nr * 8 * ls;
+    int r8 = rows_of(8, vl, lc), rows = sevens ? rows_of(7, vl, lc) : r8, moved = vl != vlines || lc != lace;
+    u32 ls = (u32)STRIDE * (u32)d, rb = (u32)(r8 + (fast ? r8 : CHIP_SPARE)) * 8 * ls;
     blit_wait();                        /* first: its timeout's kprintf draws (nothing may draw between the grids' steps) */
     volatile u16 *nc = mem_alloc(4 * COP_WORDS, MEM_CHIP, 0);
     u8 *nb = mem_alloc(rb, MEM_CHIP, 0);
-    if (!nc || !nb || (rows != grows && !cardcon && term_regrid(rows, COLS) < 0)) {
+    if (!nc || !nb || (moved && !cardcon && term_regrid(rows, COLS, r8) < 0)) {
         mem_free((void *)nc);
         mem_free(nb);
         return -ENOMEM;
@@ -1023,13 +1032,12 @@ static int screen(int d, int lc, int n)
     cop_ptr = ptr;
     cop_ptr2 = ptr2;
     cop_end = end;
-    rstride = 8 * ls;
-    nring = nr;
-    int moved = rows != grows;
-    grows = rows;
+    rstride = (u32)cellh * ls;
+    grows = rows_of(cellh, vl, lc);
+    nring = grows + (fast ? grows : CHIP_SPARE);
     if (!cardcon)                       /* D65: with the consoles on a card only the chipset's screen changes */
         trows = rows;
-    dlines = rows * 8;
+    dlines = grows * cellh;
     set_base(0);
     cop_point(0);
     hw_base = 0;
@@ -1037,7 +1045,7 @@ static int screen(int d, int lc, int n)
     COP1LCL = (u16)(u32)nc;
     irq_restore(s);
     if (moved && !cardcon)
-        term_regrid(0, 0);              /* the text into the new grids, before anything draws (interrupts only queue) */
+        term_regrid(0, 0, 0);           /* the text into the new grids, before anything draws (interrupts only queue) */
     dgen++;
     u32 t0 = hr_time(), k = 0;          /* a vertical blank: the beam's line number goes down once */
     int last = (int)((VPOSL >> 8) & 0x1FF);
@@ -1063,7 +1071,7 @@ int gfx_set_colours(int colours)
         return colours ? -EINVAL : 1 << gfx_depth;
     if (d == 4 && !aga)
         d = 3;
-    int r = screen(d, lace, ntsc);
+    int r = screen(d, lace, ntsc, term_seven());
     return r ? r : 1 << d;
 }
 
@@ -1083,12 +1091,12 @@ int gfx_set_mode(int m)
         return -EINVAL;
     if (n != ntsc && !(ag & 0x20))
         return -ENODEV;                 /* an OCS Agnus shows its crystal's standard only */
-    int r = screen(gfx_depth, m & CONM_LACE, n);
+    int r = screen(gfx_depth, m & CONM_LACE, n, term_seven());
     return r ? r : st ? (m & CONM_LACE) | (ntsc ? CONM_NTSC : CONM_PAL) : m;
 }
 
 int gfx_up(void) { return up && !held; }
-int gfx_rows(void) { return grows; }    /* D65: the chipset's own text rows */
+int gfx_rows(void) { return gfx_cell_rows(8); }        /* D65: the chipset's text rows of 8 lines */
 const u16 *gfx_cga_palette(void) { return cga_palette; }
 int gfx_present(void) { return up; }
 int gfx_server_shown(void) { return up && held; }      /* D69: the Copper runs a display server's list */
@@ -1199,7 +1207,8 @@ void gfx_panic(void)
         return;
     if (held)
         reclaim();                      /* D38: a display server had the screen (panic_begin did it already) */
-    sfont = 0;                          /* Topaz (D20 4.2: a panic is always readable); no table work here */
+    if (cellh == 8)                     /* Topaz (D20 4.2: a panic is always readable); no table work here. D133: a */
+        sfont = 0;                      /* console of 7 x 7 cells keeps its font, the system's, in the kernel's memory */
     set_base(dbase);                    /* a fault inside set_rows may have left rowoff half done */
     cop_point(dbase);
     set_colour(0, 0x800);
