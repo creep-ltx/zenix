@@ -1818,6 +1818,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `O_NONBLOCK` (netd's SLIP, DESIGN D19 5.3) a write takes what fits now (-EAGAIN for nothing) and a read with nothing
   received answers -EAGAIN),
   `/dev/kmsg` (root, write only: the kernel log, section 3 "Kernel log"),
+  `/dev/crashlog0` .. `/dev/crashlog7` (root, read only: Emu68's recordings of how the last runs ended, 0 the run before
+  this one; -ENOENT without the recorder or that run; `kernel/crashlog.c`, DESIGN D132),
   `/dev/null`, `/dev/zero`, `/dev/urandom` and `/dev/random` (section 3, "Random numbers"; `O_NONBLOCK` makes
   `/dev/random` answer -EAGAIN while it would wait). `fstat` of a console gives its number in `st_ino` (the
   `ustat` has no device field; `login` uses it to apply `/etc/autologin` to console 1 only).

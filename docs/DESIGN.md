@@ -149,6 +149,7 @@ commit messages and the branch names.
 | D129 | A program in several blocks, and regions without the limit of 16 | [d129-process-memory.md](d129-process-memory.md) |
 | D130 | Memory protection on the PiStorm, with an Emu68 that has enough of an MMU | [d130-emu68-mmu.md](d130-emu68-mmu.md) |
 | D131 | The serial port: the boot menu and the console over the cable | this file |
+| D132 | Emu68's flight recorder read under Zenix: `/dev/crashlog0` .. `/dev/crashlog7` | this file |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -721,3 +722,21 @@ shell. The output, the log and `/dev/ttyS0` (SLIP, cu, Zmodem) are not touched.
 **Pseudo-terminals** (audit 2026-12-24, CON-08): one user owns at most 6 of the 8 (`USER_PTYS`, `NPTY` - 2): the last one is
 root's already (K-04), and one more is left so that a second user can still log in or open a window. A session counts
 for the user login gave it to.
+
+## D132. Emu68's flight recorder read under Zenix (the partner, 2026-12-26; built 2026-12-26, branch crashlog)
+The partner's Emu68 keeps how the last runs of the machine ended: the start of each piece of the program that ran, and the
+registers, the stack and the code at each serious exception and at a reset. Up to 8 runs, until the power goes. AmigaOS
+reads them with `CrashDump`; "reports should work in Zenix also".
+**Files, not a system call.** `/dev/crashlog0` is the run before this one, `/dev/crashlog7` the oldest. Each is a recording
+as it is, the same bytes `CrashDump` writes (longs in the 68k's order), so one program on the PC makes the report from
+either: `cat /dev/crashlog0 > FILE`, or `wasabi get`. `fstat` calls it a plain file with its size, so `cp` and the
+remote control copy it. Not chosen: a program with the recorder's layout inside (it would have to follow every change
+of Emu68), a call number (nothing but reading is needed).
+**Root only, read only**: a stack and registers can hold anyone's data. Anyone else, or an open for writing: -EACCES. No
+Emu68, one without the recorder, or no such run: -ENOENT.
+**How it is read.** Two registers of Emu68: MOVEC 0x1F0 takes the run (bits 24-27) and the long (0-23), 0x1F1 gives that
+long. The pair is used with the interrupts masked. They are touched only after JITCTRL2 (0x1E0) shows bit 17, which reads
+1 whatever is written where the recorder exists, and that register only where the hardware table says Emu68, with the
+illegal-instruction vector held for the case it is missing. A size under 48 or over 65,536 bytes is no recording.
+**What a report of a Zenix run lacks**: names. The recorder finds the running program through AmigaOS's exec, which is not
+there; the addresses, registers and code are. Cost: 0.6 KB of kernel.
