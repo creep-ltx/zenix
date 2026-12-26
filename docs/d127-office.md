@@ -857,6 +857,9 @@ its outcome, its budget and what is left, and a bar. An expense over its budget 
 with stripes, and a negative number: three signs, two of them without colour. **Year** is the kit's table, twelve
 months and the year; where the window is too narrow for the widest number in twelve columns it is another table of the
 four quarters (a number cut short would read as another number). A number over its budget is red and has a `!`.
+Over it, in a window at least 320 lines high, **a chart** (2026-12-26): a pair of bars a month, income (with an edge) and
+expenses (solid); on another line than the first shown, that category's months, with its budget as a line and what is over it
+striped and red as in Month. A click on a month shows that month. +3.0 KB.
 **Transactions**, **Accounts**, **Recurring**, **Categories** and **Rules** are the kit's tables. One form of at
 most six fields opens below the list for the row that is added or changed, in two rows of three: the kit's field is
 never narrower than 40 units, so six beside each other do not fit a screen of 640. On a window under 300 lines the

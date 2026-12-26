@@ -339,6 +339,70 @@ static int year_fits(void)              /* every month's number, as it is drawn,
     return ok;
 }
 
+/* ---- the year's chart, over its table where the window is high enough: a pair of bars a month, income and expenses; on a
+ * category's line that category's months, and its budget as a line over them. A click on a month shows it ---- */
+static struct zt_w *ychart;
+static int ych_row = -1, ych_all = 1;   /* the table's line it is for; all: none was chosen since the year was shown, so the whole */
+#define YCH_H 30                        /* its height, in units */
+static int ych_room(void) { return win && win->h >= 320 && win->h >= 3 * YCH_H * zt_th.unit; }
+static int ych_make(s64 v[2][12], int *cat)     /* -> how many bars a month */
+{
+    int r = vw[V_YEAR]->value, c = !ych_all && r >= 0 && r < nyrow ? yrow[r] : -1, in = -1, out = -1;
+    *cat = c >= 0 ? c : c < -Y_REST ? -c - Y_REST : -1;
+    for (int i = 0; i < nyrow; i++) if (yrow[i] == -1) in = i; else if (yrow[i] == -2) out = i;
+    if (in < 0 || out < 0) return 0;
+    for (int m = 0; m < 12; m++) {
+        v[0][m] = year_month(*cat >= 0 ? r : in, m);
+        v[1][m] = *cat > 0 && c > 0 ? bg_budget(B, c, ym / 12 * 12 + m) : *cat >= 0 ? 0 : year_month(out, m);
+        for (int k = 0; k < 2; k++) if (v[k][m] < 0) v[k][m] = 0;
+    }
+    return *cat >= 0 ? 1 : 2;
+}
+static void ych_paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    s64 v[2][12], top = 0;
+    int id = w->win->id, u = zt_th.unit, sf = zt_font[ZF_SMALL].height, cat, n = ych_make(v, &cat), sh = 0;
+    char t[BG_NAME + 60];
+    (void)x; (void)y; (void)ww; (void)hh;
+    zt_fill(id, w->x, w->y, w->w, w->h, zt_th.col[ZC_FIELD]);
+    if (!n) return;
+    for (int m = 0; m < 12; m++) for (int k = 0; k < 2; k++) if (v[k][m] > top) top = v[k][m];
+    snprintf(t, sizeof t, "%s", n == 2 ? "Income and expenses" : cat ? cat_name(cat) : "Without a category");
+    zt_text(id, ZF_SMALL, w->x + u, w->y + u / 2, zt_th.col[ZC_DIM], -1, t, zx_fit(ZF_SMALL, t, (int)strlen(t), w->w / 2));
+    snprintf(t, sizeof t, "highest %s", whole(top));
+    zt_text(id, ZF_SMALL, w->x + w->w - u - zt_textw(ZF_SMALL, t, (int)strlen(t)), w->y + u / 2, zt_th.col[ZC_DIM], -1, t, (int)strlen(t));
+    while (top >> (20 + sh)) sh++;      /* (small enough to divide in 32 bits) */
+    int base = w->y + w->h - sf - 1, high = base - (w->y + sf + u + 1), cw = w->w / 12, gap = cw / 8 + 1, x0 = w->x + (w->w - cw * 12) / 2;
+    unsigned tp = (unsigned)(top >> sh);
+    if (high > 2047) high = 2047;       /* (the product stays in 32 bits) */
+    zt_fill(id, x0, base, cw * 12, 1, zt_th.col[ZC_BORDER]);
+    for (int m = 0; m < 12; m++) {
+        int bx = x0 + m * cw + gap, bw = (cw - 2 * gap) / n, h[2], lw = zt_textw(ZF_SMALL, mname[m], 3);
+        for (int k = 0; k < 2; k++) h[k] = tp ? (int)((unsigned)(v[k][m] >> sh) * (unsigned)high / tp) : 0;
+        for (int k = 0; k < 2; k++) if (!h[k] && v[k][m] > 0) h[k] = 1;
+        int inc = n == 2 || (cat > 0 && BG_CAT(B)[cat].kind == BC_INCOME), over = n == 1 && !inc && v[1][m] && v[0][m] > v[1][m];
+        zt_fill(id, bx, base - h[0], bw, h[0], zt_th.col[inc ? ZC_OK : over ? ZC_DANGER : ZC_ACCENT]);
+        if (n == 2) {                   /* told apart without colours: income has an edge, expenses are solid */
+            if (h[0] > 2 && bw > 4) { zt_fill(id, bx, base - h[0], bw, 1, zt_th.col[ZC_FIELD_TEXT]); zt_fill(id, bx, base - h[0], 1, h[0], zt_th.col[ZC_FIELD_TEXT]); zt_fill(id, bx + bw - 1, base - h[0], 1, h[0], zt_th.col[ZC_FIELD_TEXT]); }
+            zt_fill(id, bx + bw, base - h[1], bw, h[1], zt_th.col[ZC_ACCENT]);
+        } else {
+            if (over) for (int k = 3; k < h[0] - 1; k += 4) zt_fill(id, bx, base - k, bw, 1, zt_th.col[ZC_FIELD]);      /* (as the month's bars: striped) */
+            if (h[1]) zt_fill(id, bx - gap / 2, base - h[1], bw + gap / 2 * 2, u > 3 ? 2 : 1, zt_th.col[ZC_FIELD_TEXT]);
+        }
+        zt_text(id, ZF_SMALL, x0 + m * cw + (cw - lw) / 2, base + 1, zt_th.col[m == ym % 12 ? ZC_FIELD_TEXT : ZC_DIM], -1, mname[m], 3);
+    }
+    say("chart of %s, highest %s", n == 2 ? "income and expenses" : cat ? cat_name(cat) : "no category", whole(top));
+}
+static void view_show(int v);
+static int ych_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (e->type != EV_BUTTON || e->code != 1) return 0;
+    int cw = w->w / 12, m = cw ? (e->x - w->x - (w->w - cw * 12) / 2) / cw : 0;
+    ym = ym / 12 * 12 + (m < 0 ? 0 : m > 11 ? 11 : m);
+    view_show(V_MONTH);
+    return 1;
+}
+
 /* ---- the transactions: the month's, the year's or all, the ones a text is found in ---- */
 static int *shown, nshown, cshown;
 static char findt[80];
@@ -536,6 +600,7 @@ static void refresh(void)
             zt_relayout(win);
         }
         zt_setcount(vw[view], nyrow);
+        zt_draw(ychart);
         say("year %d: %s, left %s", ym / 12, yq ? "quarters" : "months", nyrow ? whole(year_month(nyrow - 1, 12)) : "");
         break;
     }
@@ -571,11 +636,13 @@ static void view_show(int v)
 {
     for (int i = 0; i < V_N; i++) vw[i]->flags = (u8)(i == v ? vw[i]->flags & ~ZWF_HIDE : vw[i]->flags | ZWF_HIDE);
     ytab[!yq]->flags |= ZWF_HIDE;
+    ychart->flags = (u8)(v == V_YEAR && ych_room() ? ychart->flags & ~ZWF_HIDE : ychart->flags | ZWF_HIDE);
     seg_p->flags = (u8)(v == V_TXN ? seg_p->flags & ~ZWF_HIDE : seg_p->flags | ZWF_HIDE);
     view = v;
     if (seg_v->value != v) { seg_v->value = v; }
     if (win) { win->focus = vw[v]; zt_relayout(win); }
     if (vw[v]->kind == ZW_TABLE && vw[v]->value < 0) vw[v]->value = 0;
+    if (v == V_YEAR) { ych_all = 1; ych_row = vw[v]->value; }
     due = 1;
 }
 
@@ -1404,6 +1471,8 @@ int main(int argc, char **argv)
     vw[V_MONTH]->flags |= ZWF_GROW | ZWF_FILL;
     static const struct zt_col qc[] = { { "", 0, ZTC_NOSORT }, { "Jan-Mar", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Apr-Jun", 24, ZTC_RIGHT | ZTC_NOSORT },
         { "Jul-Sep", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Oct-Dec", 24, ZTC_RIGHT | ZTC_NOSORT }, { "Year", 26, ZTC_RIGHT | ZTC_NOSORT } };
+    ychart = zt_add(root, zt_canvas(0, YCH_H * zt_th.unit, ych_paint, ych_input));
+    ychart->flags = ZWF_FILL | ZWF_HIDE;
     ytab[0] = vw[V_YEAR] = zt_add(root, zt_table(yc, 14, 0, year_cell, row_return));
     ytab[1] = zt_add(root, zt_table(qc, 6, 0, year_cell, row_return));
     for (int i = 0; i < 2; i++) { ytab[i]->font = year_font; ytab[i]->colour = year_colour; }
@@ -1478,7 +1547,11 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d), today %d-%02d-%02d", (sys_hrtime() - t0) / 709u, win->w, win->h, ym / 12, ym % 12 + 1, today - bg_day(ym / 12, ym % 12 + 1, 1) + 1);
     while (!quit) {
-        if (view == V_YEAR && win->w != last_w) due = 1;
+        if (view == V_YEAR) {
+            if (win->w != last_w) due = 1;
+            if (((ychart->flags & ZWF_HIDE) == 0) != ych_room()) { ychart->flags ^= ZWF_HIDE; zt_relayout(win); }
+            else if (ych_row != vw[V_YEAR]->value && !(ychart->flags & ZWF_HIDE)) { ych_row = vw[V_YEAR]->value; ych_all = 0; zt_draw(ychart); }    /* (another line chosen) */
+        }
         last_w = win->w;
         if (due) refresh();
         int r = keep_tick(bg_changed(B), B->state, path, keep_pack);

@@ -26,6 +26,9 @@ DESCRIPTION
     Year        the categories down, the twelve months across (the four
                 quarters where a window is too narrow), the year's sums.
                 A number over its budget is red and has a ! after it.
+                Above it, in a high enough window, a chart: income and
+                expenses a month; on a category's line that category,
+                its budget a line over the bars. Click a month to see it
     Transactions
                 the lines of the month, the year or all (F3), newest
                 first; a click on a heading sorts by it. Ctrl+F or /
@@ -175,7 +178,7 @@ NOTES
     (said). A balance column is not checked against the account.
 
     Not there yet: split payments, savings goals, loans, several
-    currencies, the banks' OFX and CAMT files, a chart of the year.
+    currencies, the banks' OFX and CAMT files.
 
 EXAMPLES
     zenith-budget
