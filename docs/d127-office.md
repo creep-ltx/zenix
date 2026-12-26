@@ -866,10 +866,10 @@ are written from what the banks' help pages describe, so a real file may still s
 
 | | Bytes |
 |---|---|
-| `zenith-budget` on disk | 82,116 (80-100 KB; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
+| `zenith-budget` on disk | 72,368 on 2026-12-26 (82,116 two days before; 80-100 KB planned; the plan of 17 said under 60: wrong by the window, 31 KB of it) |
 | in memory with its data | 79 KB (140 KB) |
 | of it: the window 31,200, the document 16,800, bank files and CSV 5,900, the clock's zones (today's day) 9,600, the kit's frame 3,000, the parts loader 1,500, IFF 1,400 | |
-| the part `budget` | 94,928 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |
+| the part `budget` | 94,940 on disk, 111 KB in memory while a report is made (Sheet's core is 80 KB of it), then given back |
 | a transaction | 22 bytes and its note; an undo step 10 bytes and the element a change |
 | libzt.1, the kernel, every other program | unchanged |
 
@@ -877,12 +877,12 @@ are written from what the banks' help pages describe, so a real file may still s
 
 | | 68EC020, 14 MHz | 68030, 50 MHz |
 |---|---|---|
-| the document (407 KB) opened | 5.7 s | SPEED030_OPEN |
-| the month's view computed and drawn (208 lines in the month) | 36 ms | SPEED030_MONTH |
-| the year's view | 63 ms | SPEED030_YEAR |
-| all 10,000 lines listed and summed | 0.14 s | SPEED030_ALL |
-| the choice moved a line | 115 ms | SPEED030_MOVE |
-| a line scrolled (the same with 200 lines as with 10,000) | 0.57 s on the tests' pretend card, whose copy the processor makes (14.5) | SPEED030_SCROLL |
-| a text found in 10,000 notes | SPEED020_FIND (20.5 s before the search was rewritten) | SPEED030_FIND |
-| the document saved | 21.9 s: the disk's 19 KB a second (15.2) | SPEED030_SAVE |
+| the document (407 KB) opened | 5.7 s | 1.6 s |
+| the month's view computed and drawn (208 lines in the month) | 36 ms | 9 ms |
+| the year's view | 63 ms | 13 ms |
+| all 10,000 lines listed and summed | 0.14 s | 43 ms |
+| the choice moved a line | 115 ms | not measured |
+| a line scrolled (the same with 200 lines as with 10,000) | 0.57 s on the tests' pretend card, whose copy the processor makes (14.5) | not measured |
+| a text found in 10,000 notes | 3.3 s (20.5 s before the search was rewritten) | 0.9 s |
+| the document saved | 5.5 s (21.9 s before ext2 wrote a block once, not six times: audit 2026-12-24 FS-06) | 1.7 s |
 | a month as `.zsheet`, `.xlsx`, PDF (a household's 230 lines) | 1.8 s, 4.7 s, 5.9 s | |

@@ -36,9 +36,7 @@ sleep 5
 shot columns
 send q
 sleep 2
-send mkdir -p $HOME/.config/screen; echo desktop-font builtin > $HOME/.config/screen/screen\r
-sleep 1
-send echo acceleration none > /etc/zdesk/mouse; echo speed 200 >> /etc/zdesk/mouse\r
+send mkdir -p $HOME/.config/screen; echo desktop-font builtin > $HOME/.config/screen/screen; echo acceleration none > /etc/zdesk/mouse; echo speed 200 >> /etc/zdesk/mouse\r
 sleep 1
 send echo 'right memory clock ; cmd 0 echo hello-bar' > /etc/zdesk/bar\r
 send : > /tmp/c; zdesk -v > /tmp/z.log 2>&1 &\r
