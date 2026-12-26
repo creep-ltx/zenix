@@ -151,12 +151,12 @@ desk() {
 send zine -g /tests/zine/gwin &\r
 wait gwin: open 120
 send gcontest keys 20 a0 50 d0\r
-wait gwin: raw d0 60
+wait gwin: raw D0 60
 shot win
 send free; ps; echo mem-open-$((40+2))\r
 wait mem-open-42 30
 send gcontest mouse -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 100,100,0 40,100,0 0,0,1 0,0,0\r
-wait gwin: button e8 60
+wait gwin: button E8 60
 send gcontest keys 21 a1\r
 wait gwin: newsize 60
 shot sized
@@ -731,12 +731,12 @@ screens_s() {
     echo 'send free; ps; echo mem-s-$((40+4))\r'
     echo 'wait mem-s-44 30'
     echo 'shot screenA'
-    at 100 80; zf 'gscreen: button 1 e8' /tmp/gs.log 1 5           # inside window one (behind two)
+    at 100 80; zf 'gscreen: button 1 E8' /tmp/gs.log 1 5           # inside window one (behind two)
     at 313 25; zf 'gscreen: change 1' /tmp/gs.log 1 6              # one's depth gadget: in front of two
     echo 'shot front1'
     at 400 95 "0,0,1 30,30,1 30,30,1 0,0,0"; zf 'gscreen: change 2' /tmp/gs.log 1 7    # two dragged by its title
     echo 'shot dragged'
-    at 100 80; zf 'gscreen: button 1 e8' /tmp/gs.log 2 23          # window one active again (its menus)
+    at 100 80; zf 'gscreen: button 1 E8' /tmp/gs.log 2 23          # window one active again (its menus)
     at 30 5 "0,0,2 0,24,2"; zf 'menus shown' /tmp/gs.log 1 8       # the right button on the bar: Project, Hello
     echo 'shot menu'
     echo 'send gcontest mouse 0,0,0\r'; zf 'gscreen: menu 1' /tmp/gs.log 1 9
@@ -768,7 +768,7 @@ screens_s() {
     zf 'window [0-9]* shown' /tmp/gq.log 1 19
     echo 'send sleep 2; echo gq-$((40+0))\r'; echo 'wait gq-40 30'
     echo 'shot fallback'
-    at 140 90; zf 'gscreen: button 1 e8' /tmp/gq.log 1 20
+    at 140 90; zf 'gscreen: button 1 E8' /tmp/gq.log 1 20
     at 41 41; zf '^rc=' /tmp/gq.log 1 21
     echo 'send grep -v "post\|event" /tmp/gq.log; echo gq-$((40+2))\r'
     echo 'wait gq-42 30'
@@ -886,12 +886,12 @@ s_checks() {    # $1 the part
     has 'gscreen: mode 29000 pens 2$'; check "$1: GetVPModeID (PAL hires) and SA_Pens' SHINEPEN" $?
     has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)'; check "$1: screen A is displayd's own screen (D55)" $?
     has 'gscreen: open A 1 1$'; check "$1: two windows on screen A" $?
-    has 'gscreen: active 1$' && has 'gscreen: button 1 68 80 60$' && has 'gscreen: button 1 e8 80 60$'
+    has 'gscreen: active 1$' && has 'gscreen: button 1 68 80 60$' && has 'gscreen: button 1 E8 80 60$'
     check "$1: a click in window one: activated, MOUSEBUTTONS at its own 80,60" $?
     has 'gscreen: change 1 20 20$'; check "$1: window one's depth gadget: CHANGEWINDOW" $?
     has 'gscreen: change 2 260 120$'; check "$1: window two dragged by its title bar to 260,120 (CHANGEWINDOW)" $?
-    has 'gscreen: menu 1 f800$'; check "$1: the menu on the screen's bar: Project, Hello (MENUPICK f800)" $?
-    has 'gscreen: palette 0 0 ff$'; check "$1: SetRGB32 colour 4, GetRGB32 gives it back" $?
+    has 'gscreen: menu 1 F800$'; check "$1: the menu on the screen's bar: Project, Hello (MENUPICK F800)" $?
+    has 'gscreen: palette 0 0 FF$'; check "$1: SetRGB32 colour 4, GetRGB32 gives it back" $?
     has 'zine: gscreen: screen 1 320 x 256 depth 5 (its own screen, lores)' && has 'gscreen: open B 1$'
     check "$1: screen B: 320 x 256 lores, 32 colours, a window on it" $?
     has 'gscreen: key 3 a$' && has 'gscreen: front A$'; check "$1: a key to B's window, ScreenToFront(A)" $?
@@ -940,9 +940,9 @@ hello_checks() {    # $1 the part
 gwin_checks() {    # $1 the part
     has 'gwin: open 300 110 11$'; check "$1: gwin's window 300 x 110 with BorderTop 11 (WBorTop + the font + 1)" $?
     has 'gwin: key a$'; check "$1: a key as IDCMP_VANILLAKEY" $?
-    has 'gwin: raw a0$' && has 'gwin: raw 50$' && has 'gwin: raw d0$'
-    check "$1: key-ups and F1 as IDCMP_RAWKEY (a0, 50, d0)" $?
-    has 'gwin: button 68 100 60$' && has 'gwin: button e8 100 60$'
+    has 'gwin: raw A0$' && has 'gwin: raw 50$' && has 'gwin: raw D0$'
+    check "$1: key-ups and F1 as IDCMP_RAWKEY (A0, 50, D0)" $?
+    has 'gwin: button 68 100 60$' && has 'gwin: button E8 100 60$'
     check "$1: a click inside as IDCMP_MOUSEBUTTONS (SELECTDOWN, SELECTUP at the window's 100, 60)" $?
     has 'gwin: key s$' && has 'gwin: newsize 340 130$'
     check "$1: SizeWindow through zdesk comes back as IDCMP_NEWSIZE (340 x 130)" $?
@@ -1004,7 +1004,7 @@ d_checks() {    # $1 the part
     has '^gasl: font ztest.font 11$' && has '^gasl: diskfont ok ztest.font 11$'
     check "$1: the ASL font requester, its font opened by diskfont.library (FONTS: in the prefix) and drawn" $?
     has '^gasl: mode [0-9a-f]* 640 256 [34]$'; check "$1: the ASL screen mode requester (the desktop's mode)" $?
-    has '^gasl: verify 1$' && has '^gasl: menunull ffff$'
+    has '^gasl: verify 1$' && has '^gasl: menunull FFFF$'
     check "$1: MENUVERIFY before the menus show, MENUNULL when they close without a pick" $?
     [ "$(grep -a -B2 '^nt-56' "$L" | grep -ac '^1$')" = 2 ] && [ -f "$OUT/d/d-notice.png" ]
     check "$1: a program from the Amiga menu that stops: its error shown in zdesk's notice (and passed on to zdesk's output), closed by Return" $?
