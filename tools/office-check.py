@@ -268,7 +268,10 @@ def script(part):
         s += key(F5) + typ("F14\n") + dump("kept-colours", w, h)
         # Format, Wrap the text (its last line) on the long note, a longer one typed: its row gets as high as it needs
         s += key(F5) + typ("A8\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 16 + key(RET, pause=600) + dump("kept-wrap", w, h)
-        s += typ("one two three four five six seven eight nine\n") + dump("kept-wrap2", w, h) + ctrl("s", 900) + ctrl("w", 800)
+        s += typ("one two three four five six seven eight nine\n") + dump("kept-wrap2", w, h)
+        # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
+        s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
+        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -418,6 +421,10 @@ def run_check(out, serial, parts):
         check(a[0].startswith("8 ") and a[1:] == ["one two three four five six seven eight nine", "none"], "kept: a text broken into lines from the Format menu: %s" % a)
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("colours", "wrap", "wrap2")]
         check(None not in p and p[0] != p[1] and p[1] != p[2], "kept: pictures of its row growing")
+        a = ask(out, "kept.zsheet", "merged 0\nshow E1\nlooks E1\nshow E3")
+        check(a[0] == "E1:F2" and a[1] == "Both years" and a[2].split()[1] == "2" and a[3] == "below", "kept: cells made one from the Format menu, Return leaves them below: %s" % a)
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("wrap2", "merged")]
+        check(None not in p and p[0] != p[1], "kept: ... a picture of them")
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]

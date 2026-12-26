@@ -214,11 +214,21 @@ def main():
         lg = os.environ.get("LIBGCC") or run(PFX + "gcc", "-m68020-60", "-msoft-float", "-print-libgcc-file-name").strip()
         libgcc = {l.split()[-1] for l in run(PFX + "nm", "--defined-only", lg).splitlines() if len(l.split()) == 3}
         regno = lambda r: 14 if r == "fp" else 15 if r == "sp" else (8 if r[0] == "a" else 0) + int(r[1])
-        fn = None
+        fn, table, past = None, False, 0
         for line in run(PFX + "objdump", "-d", "--no-show-raw-insn", elf).splitlines():
             if line.endswith(">:"):
-                fn = line.split("<", 1)[1][:-2]
+                fn, table = line.split("<", 1)[1][:-2], False
                 continue
+            at = re.match(r" *([0-9a-f]+):", line)
+            if table and at:            # a switch's table after its jump: words from the table's start, up to the first
+                table, t = False, int(at[1], 16)        # code one of them names. objdump shows them as instructions
+                past, a = 1 << 32, t
+                while a < past and a + 2 <= len(img):
+                    past = min(past, t + int.from_bytes(img[a:a + 2], "big"))
+                    a += 2
+            if at and int(at[1], 16) < past:
+                continue
+            past, table = 0, "jmp %pc@(" in line
             if not fn or fn in libgcc or fn == "_zl_abi_ref":   # (crt0-zl.S's version mark: data, not code)
                 continue
             ranges = re.findall(r"%([ad][0-7]|fp|sp)-%([ad][0-7]|fp|sp)", line)   # movem lists: %d2/%a2-%fp

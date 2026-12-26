@@ -17,6 +17,7 @@
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
 #define ID_RULE IFF_ID('R', 'U', 'L', 'E')
+#define ID_MERG IFF_ID('M', 'E', 'R', 'G')
 #define ID_ROWH IFF_ID('R', 'O', 'W', 'H')
 #define ID_NAMS IFF_ID('N', 'A', 'M', 'S')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
@@ -110,6 +111,8 @@ int bk_pack(struct book *b, u8 **out)
             iw_8(&w, p->mm);
             iw_8(&w, p->flags);
         }
+        if (h->nmg) iw_chunk(&w, ID_MERG);      /* cells that are one: first row and column, last ones */
+        for (int i = 0; i < 4 * h->nmg; i++) iw_32(&w, (unsigned)h->mg[i / 4][i & 3]);
         if (h->rules) iw_chunk(&w, ID_RULE);    /* colours by a condition: each its area, its two colours, the condition */
         for (int i = 0; h->rules && i < h->rules->n; i++) {
             const struct crule *k = &h->rules->v[i];
@@ -336,6 +339,13 @@ struct book *bk_unpack(const u8 *p, unsigned n)
             if (n == FX_ROWS / 32 && h->hid[n - 1] == ~0u) h->hid[n - 1] = ~0u >> 1;     /* (a last row there always is) */
             h->nhid = (int)n * 32;
         } else if (id == ID_FILT && sh >= 0) { e = filter(b->sh[sh], &k);
+        } else if (id == ID_MERG && sh >= 0) {
+            while (k.p < k.end && !e) {
+                int m[4];
+                for (int i = 0; i < 4; i++) m[i] = (int)ir_32(&k);
+                e = k.err ? -EINVAL : bk_rawmerge(b->sh[sh], m);
+                if (e == -ENOSPC) { bk_left++; e = 0; break; }
+            }
         } else if (id == ID_RULE && sh >= 0) {
             while (k.p < k.end && !e) {
                 struct area a = { sh, 0, 0, 0, 0 };

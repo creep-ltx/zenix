@@ -42,6 +42,10 @@ struct zt_sheet {
     int (*tall)(struct zt_w *w, int r);
     void (*high)(struct zt_w *w, int r, int n);
     short lh;                           /* the kit's: each line after a row's first */
+    /* cells that are one: nmg areas, each its first row and column, its last ones. The first cell is the one there is: the
+     * cursor stands in it, cell() draws it in all their room; none lies over another. The program's, as hid */
+    const int (*mg)[4];
+    int nmg;
 };
 struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open);      /* open: a double click on the cursor's cell */
 void zt_sheet_goto(struct zt_w *w, int r, int c, int extend);   /* the cursor there, in view; extend: the area up to there */
@@ -55,4 +59,5 @@ int zt_sheet_row(const struct zt_w *w, int r, int n);   /* the row n shown rows 
 /* the cursor's cell edited in place: its text in buf (cap bytes; w->len, w->cur, as a field), all: chosen whole; buf 0: it
  * ends, with cap -1: the program changed the text or the cursor itself, drawn again */
 void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all);
+void zt_sheet_area(const struct zt_w *w, int a[4]);      /* the chosen area, with all of every cell that is one of several */
 int zt_sheet_page(const struct zt_w *w, int *cols);     /* the whole rows (and columns) shown */

@@ -546,7 +546,16 @@ static void sh_open(struct xml *x, const char *el)
         struct sheet *h = X->b->sh[X->sh];
         int r, c;
         if (place(xa(x, "activeCell"), &r, &c)) { h->cr = h->ar = r; h->cc = h->ac = c; }
-    } else if (is(el, "mergeCell")) left(L_MERGE);
+    } else if (is(el, "mergeCell")) {
+        struct area a;
+        int e = -EINVAL;
+        if ((v = xa(x, "ref")) && fx_parse_area(v, (int)strlen(v), &a) == (int)strlen(v)) {
+            const int m[4] = { a.r0, a.c0, a.r1, a.c1 };
+            e = bk_rawmerge(X->b->sh[X->sh], m);
+        }
+        if (e == -ENOMEM) x->err = e;
+        else if (e) left(L_MERGE);
+    }
     else if (is(el, "conditionalFormatting")) {
         free(X->sqref);
         X->sqref = (v = xa(x, "sqref")) ? strdup(v) : 0;
@@ -1222,6 +1231,14 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     rows_out(o, h, at, rend);
     zo_s(o, "</sheetData>");
     if (h->flt) filter_out(o, h->flt);
+    if (h->nmg) zo_d(o, "<mergeCells count=\"", h->nmg, "\">");
+    for (int i = 0; i < h->nmg; i++) {
+        char v[16], w[16];
+        fx_refname(h->mg[i][0], h->mg[i][1], v);
+        fx_refname(h->mg[i][2], h->mg[i][3], w);
+        zo_f(o, "<mergeCell ref=\"%s:%s\"/>", v, w);
+    }
+    if (h->nmg) zo_s(o, "</mergeCells>");
     rules_out(o, b, sh);
     if (h->pr) {
         int m = h->pr->mm * 100000 / 254;       /* 1/10000 inch */

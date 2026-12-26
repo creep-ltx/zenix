@@ -114,7 +114,10 @@ struct sheet {
     struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
     struct crules *rules;               /* colours by what a cell says (0: none) */
     struct pageset *pr;                 /* how it is printed (0: all of it, A4 upright, fitted to the width) */
+    int (*mg)[4]; int nmg;              /* cells that are one: first row and column, last ones; what it says is its first cell's (what
+                                         * a file has under the others stays there, not shown). None over another, none of one cell */
 };
+#define MG_MAX 500
 struct fcol {                           /* a filter's condition on one column */
     struct fcol *next;
     u16 col;
@@ -334,6 +337,12 @@ int bk_rule(struct book *b, const struct area *a, const char *t, unsigned fg, un
 int bk_rawrule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg);  /* a file's, after the others; 0, -EINVAL, -ENOMEM */
 int bk_rule_lines(struct book *b, int sh, int col, int at, int n);
 int bk_swap_rules(struct book *b, int sh, struct crules *k);
+const int *bk_merged(const struct sheet *s, int r, int c);     /* the area this cell is a part of (0: it is one by itself) */
+int bk_under(const struct sheet *s, int r, int c);     /* it lies under another one: not shown */
+void bk_merge_extent(const struct sheet *s, int *rows, int *cols);     /* as far as the areas of cells that are there reach */
+int bk_merges(const struct sheet *s, const struct area *a);    /* how many of them lie in an area or reach into it */
+int bk_merge(struct book *b, const struct area *a, int on);     /* an area one cell from now on, or all in it apart; -> 0 or -errno */
+int bk_rawmerge(struct sheet *s, const int m[4]);               /* a file's; -EINVAL: outside, or over another; -ENOSPC */
 void bk_span(int *x0, int *x1, int at, int n, int max);         /* x0 .. x1 after n lines came in (n > 0) or went at `at`; *x1 < 0: nothing is left */
 /* book.c's, undoable: they take over what they are given */
 int bk_swap_hid(struct book *b, int sh, unsigned *w, int n);

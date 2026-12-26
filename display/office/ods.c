@@ -561,7 +561,13 @@ static void ct_open(struct xml *x, const char *el)
         w = X->type == 'f' ? xa(x, "office:value") : X->type == 'd' ? xa(x, "office:date-value") : X->type == 't' ? xa(x, "office:time-value") :
             X->type == 'b' ? xa(x, "office:boolean-value") : X->type == 's' ? xa(x, "office:string-value") : 0;
         if (w) { X->has_v = 1; sb_puts(&X->V, w); }
-        if (xa_int(x, "table:number-columns-spanned", 1) > 1 || xa_int(x, "table:number-rows-spanned", 1) > 1) left(L_MERGE);
+        int cs = xa_int(x, "table:number-columns-spanned", 1), rs = xa_int(x, "table:number-rows-spanned", 1);
+        if ((cs > 1 || rs > 1) && X->tab && X->sh >= 0) {
+            const int m[4] = { X->r, X->c, rs > FX_ROWS ? FX_ROWS : X->r + rs - 1, cs > FX_COLS ? FX_COLS : X->c + cs - 1 };
+            int e = X->rr > 1 || X->cr > 1 ? -EINVAL : bk_rawmerge(X->b->sh[X->sh], m);
+            if (e == -ENOMEM) { x->err = e; return; }
+            if (e) left(L_MERGE);
+        }
         if (xa(x, "table:content-validation-name")) left(L_VALID);
     } else if (el_is("text:p")) { if (X->npar++) sb_c(&X->T, 3); x->to = &X->T; }
     else if (el_is("text:s")) { for (int n = xa_int(x, "text:c", 1); n > 0 && X->T.n < 2 * FX_STR; n--) sb_c(&X->T, 1); }
@@ -1157,9 +1163,10 @@ static int when(const struct cell *k, char *t, int cap, int *time)
     if (!(day ? date(t, &v) : span(t, &v))) return 0;
     return !dec_cmp(&v.d, &k->v.d);
 }
-static void cell_out(struct zout *o, struct book *b, const struct cell *k, struct sb *f, char *t)
+static void cell_out(struct zout *o, struct book *b, const struct cell *k, struct sb *f, char *t, const int *m)        /* m: it is one of several, its first */
 {
     zo_s(o, "<table:table-cell");
+    if (m) zo_f(o, " table:number-columns-spanned=\"%d\" table:number-rows-spanned=\"%d\"", m[3] - m[1] + 1, m[2] - m[0] + 1);
     if (k->style) zo_d(o, " table:style-name=\"ce", k->style, "\"");
     if (k->f) {
         if (fx_text(b, k->f->code, k->f->len, t, 2 * BK_EDITMAX) > 0) {
@@ -1338,12 +1345,24 @@ static void rules_out(struct zout *o, const struct book *b, int sh)
     }
     zo_s(o, "</calcext:conditional-formats>");
 }
+/* the empty cells of a row from column c up to `to`: alike ones together */
+static void cells_none(struct zout *o, const struct sheet *h, int r, int c, int to)
+{
+    while (c < to) {
+        int u = bk_under(h, r, c), e = c + 1;
+        while (e < to && (!h->nmg || bk_under(h, r, e) == u)) e++;
+        zo_s(o, u ? "<table:covered-table-cell" : "<table:table-cell");
+        if (e - c > 1) zo_d(o, " table:number-columns-repeated=\"", e - c, "\"");
+        zo_s(o, "/>");
+        c = e;
+    }
+}
 static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
     const struct cell *k;
     struct walk w;
-    int r, c, at = 0;
+    int r, c, at = 0, ones = 0, under = 0;
     if (wk_open(&w, b, sh)) return -ENOMEM;
     zo_s(o, "<table:table table:name=\"");
     zo_esc(o, h->name, (int)strlen(h->name), 0);
@@ -1370,12 +1389,19 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         row_out(o, h, r);
         zo_s(o, ">");
         for (int e = 0; (k = wk_cell(&w, &c)); e = c + 1) {
-            if (c - e == 1) zo_s(o, "<table:table-cell/>");
-            else if (c > e) zo_d(o, "<table:table-cell table:number-columns-repeated=\"", c - e, "\"/>");
-            cell_out(o, b, k, f, t);
+            cells_none(o, h, r, e, c);
+            const int *m = h->nmg ? bk_merged(h, r, c) : 0;
+            if (m && (m[0] != r || m[1] != c)) {        /* (what lies under it is written as Office files have it) */
+                if (k->style && !k->f && k->v.t == VT_EMPTY) zo_d(o, "<table:covered-table-cell table:style-name=\"ce", k->style, "\"/>");
+                else { under = 1; cells_none(o, h, r, c, c + 1); }
+                continue;
+            }
+            ones += m != 0;
+            cell_out(o, b, k, f, t, m);
         }
         zo_s(o, "</table:table-row>");
     }
+    if (ones < h->nmg || under) zd_left(o->j, L_MERGE);
     r = zd_rows_end(h) > at ? zd_rows_end(h) : at ? at : 1;
     rows_to(o, h, &at, h->pr && h->pr->h1 >= r ? h->pr->h1 + 1 : r);
     rules_out(o, b, sh);

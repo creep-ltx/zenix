@@ -72,7 +72,11 @@ static int lines(struct book *b, int sh, int rows, int cols, int dig, int sc)   
             const struct cell *k = bk_cell(b, sh, r, c);
             int m = 0;
             if (!k || k->v.t != VT_STR || !(b->style[k->style].flags & ST_WRAP)) continue;
-            for (int i = 0; i < k->v.len && m < RH_MAX; m++) i += bk_wrap(textw, 0, b->style[k->style].flags, k->v.s + i, k->v.len - i, cw(s, c, dig, sc) - 2 * pad, &show);
+            const int *a = bk_merged(s, r, c);
+            if (a && (a[0] != a[2] || a[1] != c)) continue;
+            int w = cw(s, c, dig, sc);
+            for (int i = c + 1; a && i <= a[3]; i++) w += cw(s, i, dig, sc);
+            for (int i = 0; i < k->v.len && m < RH_MAX; m++) i += bk_wrap(textw, 0, b->style[k->style].flags, k->v.s + i, k->v.len - i, w - 2 * pad, &show);
             if (m > n) n = m;
         }
         RL[r] = (u8)n;
@@ -118,6 +122,39 @@ static void put(struct book *b, const struct cell *k, const struct style *s, int
     line_at(s, tx, base, tw, rgb, p, n);
     if (cut) pw_unclip(P);
 }
+/* the ground and the lines of a cell; far: what the lines at its lower and right edge are taken from */
+static void ground(const struct style *st, int far, int x, int y, int w, int h)
+{
+    if (st->bg) pw_fill(P, x, y, w, h, st->bg & 0xFFFFFF);
+    if (st->flags & ST_LINE_T) pw_fill(P, x, y, w, 600, 0);
+    if (far & ST_LINE_B) pw_fill(P, x, y + h - 600, w, 600, 0);
+    if (st->flags & ST_LINE_L) pw_fill(P, x, y, 600, h, 0);
+    if (far & ST_LINE_R) pw_fill(P, x + w - 600, y, 600, h, 0);
+}
+/* the cells that are one, in the rows r0 .. r1 and columns c0 .. c1 of a page whose corner is x0, y0: a page's edge cuts one, the next has the rest */
+static void merged(struct book *b, int sh, int r0, int r1, int c0, int c1, int x0, int y0, int dig, int sc)
+{
+    const struct sheet *s = b->sh[sh];
+    int wide = 0;
+    for (int c = c0; c <= c1; c++) wide += cw(s, c, dig, sc);
+    for (int i = 0; i < s->nmg; i++) {
+        const int *m = s->mg[i];
+        if (m[0] > r1 || m[2] < r0 || m[1] > c1 || m[3] < c0) continue;
+        int x = x0, w = 0, y = y0 + (m[0] < r0 ? -high(s, m[0], r0) : high(s, r0, m[0])), h = high(s, m[0], m[2] + 1);
+        for (int c = m[1]; c < c0; c++) x -= cw(s, c, dig, sc);
+        for (int c = c0; c < m[1]; c++) x += cw(s, c, dig, sc);
+        for (int c = m[1]; c <= m[3]; c++) w += cw(s, c, dig, sc);
+        if (!h) continue;
+        const struct cell *k = bk_cell(b, sh, m[0], m[1]), *lo = bk_cell(b, sh, m[2], m[1]), *ri = bk_cell(b, sh, m[0], m[3]);
+        struct style as;
+        const struct style *st = bk_look(b, sh, m[0], m[1], k, &as);
+        int cut = m[0] < r0 || m[2] > r1 || m[1] < c0 || m[3] > c1;
+        if (cut) pw_clip(P, x0, y0, wide, high(s, r0, r1 + 1));
+        ground(st, (b->style[lo ? lo->style : 0].flags & ST_LINE_B) | (b->style[ri ? ri->style : 0].flags & ST_LINE_R), x, y, w, h);
+        if (!empty(k)) put(b, k, st, x, y, w, x + w, h);
+        if (cut) pw_unclip(P);
+    }
+}
 /* ---- charts: drawn as on the screen, by the same part ---- */
 static void c_fill(struct chdraw *d, int x, int y, int w, int h, unsigned c) { (void)d; pw_fill(P, x, y, w, h, c & 0xFFFFFF); }
 static void c_poly(struct chdraw *d, const int *xy, int n, unsigned c) { (void)d; pw_poly(P, xy, n, c & 0xFFFFFF); }
@@ -157,6 +194,7 @@ static int make(struct book *b, struct pdfjob *j)
     const struct pageset *ps = s->pr;
     unsigned n;
     bk_extent(b, j->sh, &rows, &cols);
+    bk_merge_extent(s, &rows, &cols);
     if (j->chart) bk_charts_extent(s, &rows, &cols);
     if (ps) {
         m = ps->mm * 720000 / 254;
@@ -219,14 +257,10 @@ static int make(struct book *b, struct pdfjob *j)
                     for (int c = c0; c < c1; c++) {     /* the grounds and lines first: texts go over them */
                         const struct cell *q = bk_cell(b, j->sh, r, c);
                         int w = cw(s, c, dig, sc);
-                        if ((q && q->style) || s->rules) {
+                        if (((q && q->style) || s->rules) && !(s->nmg && bk_merged(s, r, c))) {
                             struct style as;
                             const struct style *st = bk_look(b, j->sh, r, c, q, &as);
-                            if (st->bg) pw_fill(P, x, y, w, rh, st->bg & 0xFFFFFF);
-                            if (st->flags & ST_LINE_T) pw_fill(P, x, y, w, 600, 0);
-                            if (st->flags & ST_LINE_B) pw_fill(P, x, y + rh - 600, w, 600, 0);
-                            if (st->flags & ST_LINE_L) pw_fill(P, x, y, 600, rh, 0);
-                            if (st->flags & ST_LINE_R) pw_fill(P, x + w - 600, y, 600, rh, 0);
+                            ground(st, st->flags, x, y, w, rh);
                         }
                         x += w;
                     }
@@ -234,15 +268,17 @@ static int make(struct book *b, struct pdfjob *j)
                     for (int c = c0; c < c1; c++) {
                         const struct cell *q = bk_cell(b, j->sh, r, c);
                         int w = cw(s, c, dig, sc);
-                        if (!empty(q)) {
+                        if (!empty(q) && !(s->nmg && bk_merged(s, r, c))) {
                             int right = x + w;
-                            for (int e = c + 1; e < (ps && ps->r1 >= 0 ? cols : c1 + 20) && right < W - m && empty(bk_cell(b, j->sh, r, e)); e++) right += cw(s, e, dig, sc);
+                            for (int e = c + 1; e < (ps && ps->r1 >= 0 ? cols : c1 + 20) && right < W - m && empty(bk_cell(b, j->sh, r, e)) && !(s->nmg && bk_merged(s, r, e)); e++) right += cw(s, e, dig, sc);
                             struct style as;
                             put(b, q, bk_look(b, j->sh, r, c, q, &as), x, y, w, right > W - m ? W - m : right, rh);
                         }
                         x += w;
                     }
                 }
+                if (heads && c1 > c0) merged(b, j->sh, h0, h1, c0, c1 - 1, m, top, dig, sc);
+                if (c1 > c0) merged(b, j->sh, first, next - 1, c0, c1 - 1, m, top + heads, dig, sc);
                 int body = top + heads, past = ps && ps->r1 >= 0 ? top + used : top + room, over = ps && ps->r1 >= 0 && edge < W - m ? edge : W - m;
                 for (int i = 0; j->chart && i < s->nch; i++) {  /* over the cells; one over the page's edge goes on on the next */
                     struct area a;

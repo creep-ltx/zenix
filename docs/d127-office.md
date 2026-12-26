@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: merged cells, the function parts.
+(Charts and filters: section 16.) From step 1: the function parts.
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -595,6 +595,25 @@ foot, as Excel's and LibreOffice's do.
 without the best height; both ways. zenith-sheet +4.1 KB, `files` +1.5 KB, `pdf` +1.1 KB. Tests: `tools/office-host-test.sh wrap` (9,
 through LibreOffice both ways, 20,000 damaged copies) and `page` (printed), `tools/host/ztsheet-test.sh` (the random moves with rows of
 1 to 30 lines, the drag), the menu in `tools/office-test.sh kept`. Not on a real Amiga yet.
+
+### 14.12 Merged cells (2026-12-27, branch sheet-replace)
+
+A sheet has a list of areas that are one cell (`mg`, `bk_merge`, at most 500, looked through: a sheet has few), none over
+another; every change swaps the whole list, undoable (`U_MERGE`). The first cell is the one there is: the cursor stands in it, its text
+and look are drawn in all the room, the lines at the far edges are the last cells'. Merging keeps the first text there is, moved
+into the first cell with the formulas that read it. Rows and columns make an area larger or smaller (`bk_span`; one cell left is no
+area), a copy carries the ones wholly in it and takes away those it meets, one cell copied goes into one; a move takes them along; a
+sort of them is refused. What a file has under one stays in its cells (Excel counts it too) and shows when they are taken apart.
+
+The grid (ztsheet.c) gets the list and draws those cells after the others, once each, cut by the panes; the chosen area grows to
+all of every one it touches, except whole rows and columns. A document without any pays one comparison a cell. Printing does the
+same on each page: one cut by a page's edge goes on on the next.
+
+`FORM ZSHT`: the chunk `MERG`, for each four i32: first row, first column, last row, last column. `.xlsx` `mergeCells`, `.ods` the
+spanned columns and rows with covered cells; both ways. zenith-sheet +7.0 KB, `files` +1.0 KB, `pdf` +1.2 KB. Tests:
+`tools/office-host-test.sh merge` (17: LibreOffice both ways, 18,000 random steps undone to the same document, 20,000 damaged
+copies), `tools/host/ztsheet-test.sh` (the random moves with random areas), the menu in `tools/office-test.sh kept`. Not on a real Amiga
+yet.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 

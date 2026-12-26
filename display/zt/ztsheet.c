@@ -165,13 +165,55 @@ static int row_end(const struct zt_w *w, const struct geo *g, int r)
     return r >= s->fr && r < s->top ? g->fy - 1 : row_y(w, g, r) + (hid(s, r) ? 0 : rpx(w, r));
 }
 static int rows_in(const struct zt_w *w, const struct geo *g) { return fits(w, G(w)->top, 1, g->y1 - g->fy); }
+/* ---- cells that are one (s->mg; few, so they are looked through) ---- */
+static const int *in(const struct zt_sheet *s, int r, int c)
+{
+    for (int i = 0; i < s->nmg; i++) { const int *m = s->mg[i]; if (r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3]) return m; }
+    return 0;
+}
+static int meets(const int *m, int r0, int c0, int r1, int c1) { return m[0] <= r1 && m[2] >= r0 && m[1] <= c1 && m[3] >= c0; }
+static void place(const struct zt_w *w, const struct geo *g, int pane, int r, int c, int *x, int *y)
+{
+    const struct zt_sheet *s = G(w);
+    int i = pane & 1 ? s->left : 0, X = pane & 1 ? g->fx : g->x0;
+    for (; i < c && X < 30000; i++) X += cw(w, i);
+    for (; i > c; i--) X -= cw(w, i - 1);
+    *x = X;
+    i = pane & 2 ? s->top : 0;
+    *y = (pane & 2 ? g->fy : g->y0) + (r < i ? -span(w, r, i) : span(w, i, r));
+}
+/* where a cell's room is, as a pane has it: x0 y0 x1 y1 (cut far outside) -> 0: nothing of it is there */
+static int room(const struct zt_w *w, const struct geo *g, int pane, int r, int c, int o[4])
+{
+    const int *m = in(G(w), r, c);
+    int one[4] = { r, c, r, c };
+    if (!m) m = one;
+    place(w, g, pane, m[0], m[1], &o[0], &o[1]);
+    place(w, g, pane, m[2] + 1, m[3] + 1, &o[2], &o[3]);
+    if (o[0] < g->x0 - 4000) o[0] = g->x0 - 4000;
+    if (o[1] < g->y0 - 4000) o[1] = g->y0 - 4000;
+    if (o[2] > g->x1 + 4000) o[2] = g->x1 + 4000;
+    if (o[3] > g->y1 + 4000) o[3] = g->y1 + 4000;
+    return o[2] > o[0] && o[3] > o[1];
+}
 static void area_of(const struct zt_sheet *s, int *r0, int *c0, int *r1, int *c1)
 {
     *r0 = s->cr < s->ar ? s->cr : s->ar;
     *r1 = s->cr < s->ar ? s->ar : s->cr;
     *c0 = s->cc < s->ac ? s->cc : s->ac;
     *c1 = s->cc < s->ac ? s->ac : s->cc;
+    if ((*r0 == *r1 && *c0 == *c1) || *r1 - *r0 == s->rows - 1 || *c1 - *c0 == s->cols - 1) return;         /* (whole columns stay the ones chosen) */
+    for (int i = 0; i < s->nmg; i++) {
+        const int *m = s->mg[i];
+        if (!meets(m, *r0, *c0, *r1, *c1) || (m[0] >= *r0 && m[1] >= *c0 && m[2] <= *r1 && m[3] <= *c1)) continue;
+        if (m[0] < *r0) *r0 = m[0];
+        if (m[1] < *c0) *c0 = m[1];
+        if (m[2] > *r1) *r1 = m[2];
+        if (m[3] > *c1) *c1 = m[3];
+        i = -1;                         /* (it may meet others now) */
+    }
 }
+void zt_sheet_area(const struct zt_w *w, int a[4]) { area_of(G(w), &a[0], &a[1], &a[2], &a[3]); }
 static int reach(int used, int at, int vis, int max)    /* how far the bar goes: what is used, the cursor, some more */
 {
     int n = used > at + vis ? used : at + vis;
@@ -316,9 +358,12 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
     for (int r = first(w, rs, re, &ry), rh; r < re && ry < Y1 && (!zt__clip[2] || ry < zt__clip[3]); r = next(s, r, re), ry += rh) {
         int cx = X0, join = 0;
         rh = rpx(w, r);
+        int some = 0;
+        for (int i = 0; i < s->nmg && !some; i++) some = r >= s->mg[i][0] && r <= s->mg[i][2];
         for (int c = cs; c < ce && cx < X1; c++) {
             int v = cw(w, c);
-            if (seen(cx - 1, ry, v + 1, rh)) {
+            if (some && in(s, r, c)) join = 0;
+            else if (seen(cx - 1, ry, v + 1, rh)) {
                 int in = r >= r0 && r <= r1 && c >= c0 && c <= c1, sel = in && many && !(r == s->cr && c == s->cc);
                 if (join == 0 && c == cs && s->joined && s->joined(w, r, c)) join = 1;
                 clip(id, cx - join < X0 ? X0 : cx - join, ry, cx + v - 1 > X1 ? X1 : cx + v - 1, ry + rh - 1 > Y1 ? Y1 : ry + rh - 1);
@@ -331,10 +376,21 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
             cx += v;
         }
     }
-    if (!s->edit && s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce && !hid(s, s->cr)) {      /* the cursor */
-        int kx = col_x(w, g, s->cc) - 1, ky = row_y(w, g, s->cr) - 1, kw = cw(w, s->cc) + 1, kh = rpx(w, s->cr) + 1, t = 2;
+    const int *own = 0;
+    for (int i = 0; i < s->nmg; i++) {  /* the cells that are one: over the lines between them */
+        const int *m = s->mg[i];
+        int o[4], sel = many && m[0] >= r0 && m[0] <= r1 && m[1] >= c0 && m[1] <= c1 && !(m[0] == s->cr && m[1] == s->cc);
+        if (m[0] == s->cr && m[1] == s->cc) own = m;
+        if (!meets(m, rs, cs, re - 1, ce - 1) || !room(w, g, px | py << 1, m[0], m[1], o) || o[0] >= X1 || o[1] >= Y1 || o[2] <= X0 || o[3] <= Y0 || !seen(o[0], o[1], o[2] - o[0], o[3] - o[1])) continue;
+        clip(id, o[0] < X0 ? X0 : o[0], o[1] < Y0 ? Y0 : o[1], o[2] - 1 > X1 ? X1 : o[2] - 1, o[3] - 1 > Y1 ? Y1 : o[3] - 1);
+        zt_fill(id, o[0], o[1], o[2] - o[0] - 1, o[3] - o[1] - 1, sel ? T.col[ZC_SELECT] : bg);
+        if (s->cell) s->cell(w, m[0], m[1], o[0], o[1], o[2] - o[0] - 1, o[3] - o[1] - 1, sel);
+    }
+    int k[4];
+    if (!s->edit && (own ? meets(own, rs, cs, re - 1, ce - 1) : s->cr >= rs && s->cr < re && s->cc >= cs && s->cc < ce && !hid(s, s->cr)) && room(w, g, px | py << 1, s->cr, s->cc, k)) {        /* the cursor */
+        int kx = k[0] - 1, ky = k[1] - 1, kw = k[2] - k[0] + 1, kh = k[3] - k[1] + 1, t = 2;
         unsigned a = T.col[ZC_ACCENT];
-        if (kx < X1 && ky < Y1) {
+        if (kx < X1 && ky < Y1 && k[2] > X0 && k[3] > Y0) {
             clip(id, X0 - 1, Y0 - 1, X1, Y1);
             zt_fill(id, kx, ky, kw, t, a);
             zt_fill(id, kx, ky + kh - t, kw, t, a);
@@ -352,23 +408,19 @@ static void pane(struct zt_w *w, const struct geo *g, int px, int py)   /* the c
 }
 void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y)
 {
-    const struct zt_sheet *s = G(w);
     struct geo g;
     geom(w, &g);
-    int i = pane & 1 ? s->left : 0, X = pane & 1 ? g.fx : g.x0;
-    for (; i < c && X < 30000; i++) X += cw(w, i);
-    for (; i > c; i--) X -= cw(w, i - 1);
-    *x = X;
-    i = pane & 2 ? s->top : 0;
-    *y = (pane & 2 ? g.fy : g.y0) + (r < i ? -span(w, r, i) : span(w, i, r));
+    place(w, &g, pane, r, c, x, y);
 }
 static void edit_box(struct zt_w *w, const struct geo *g, int *x, int *y, int *ww, int *hh)
 {
     struct zt_sheet *s = G(w);
-    int v = cw(w, s->cc) + 1, pad = T.unit, need;
-    *x = col_x(w, g, s->cc) - 1;
-    *y = row_y(w, g, s->cr) - 1;
-    *hh = rpx(w, s->cr) + 1;
+    int o[4], pad = T.unit, need;
+    room(w, g, (s->cc >= s->fc) | (s->cr >= s->fr) << 1, s->cr, s->cc, o);
+    int v = o[2] - o[0] + 1;
+    *x = o[0] - 1;
+    *y = o[1] - 1;
+    *hh = o[3] - o[1] + 1;
     need = zt_textw(ZF_UI, w->buf + w->top, w->len - w->top) + 2 * pad + 4 + zt_textw(ZF_UI, "M", 1);
     if (need > s->ew) s->ew = (short)(need > 30000 ? 30000 : need);     /* (it only grows: nothing under it to repair) */
     if (s->ew < v) s->ew = (short)v;
@@ -464,6 +516,15 @@ static void again_cells(struct zt_w *w, const struct geo *g, int r0, int c0, int
 {
     const struct zt_sheet *s = G(w);
     if (r1 < r0 || c1 < c0) return;
+    for (int i = 0; i < s->nmg; i++) {  /* (all of a cell that is one of several) */
+        const int *m = s->mg[i];
+        if (!meets(m, r0, c0, r1, c1) || (m[0] >= r0 && m[1] >= c0 && m[2] <= r1 && m[3] <= c1)) continue;
+        if (m[0] < r0) r0 = m[0];
+        if (m[1] < c0) c0 = m[1];
+        if (m[2] > r1) r1 = m[2];
+        if (m[3] > c1) c1 = m[3];
+        i = -1;
+    }
     if (r0 >= s->fr && r1 < s->top) return;
     if (c0 >= s->fc && c1 < s->left) return;
     int y0 = r0 >= s->fr && r0 < s->top ? g->fy : row_y(w, g, r0), y1 = row_end(w, g, r1);
@@ -507,7 +568,7 @@ void zt_sheet_scroll(struct zt_w *w, int top, int left)
         int a = dc < 0 ? left : s->left, b = dc < 0 ? s->left : left;
         for (int c = a; c < b && dx < ww; c++) dx += cw(w, c);
     }
-    int edge = dr ? s->cr == s->top || s->cr == top : s->cc == s->left || s->cc == left;   /* (the cursor's frame lies on the line before the pane) */
+    int edge = s->nmg || (dr ? s->cr == s->top || s->cr == top : s->cc == s->left || s->cc == left);  /* (the cursor's frame lies on the line before the pane) */
     s->top = top;
     s->left = left;
     if (w->win->dirty || w->win->gone || s->edit || (dr && dc) || (dr && d >= h) || (dc && dx >= ww)) { zt_draw(w); return; }
@@ -555,6 +616,14 @@ void zt_sheet_goto(struct zt_w *w, int r, int c, int extend)
     struct geo g;
     r = r < 0 ? 0 : r >= s->rows ? s->rows - 1 : r;
     c = c < 0 ? 0 : c >= s->cols ? s->cols - 1 : c;
+    const int *m = extend == 2 ? 0 : in(s, r, c), *own = m && m[0] == cr && m[1] == cc ? m : 0;
+    if (own && (r != cr || c != cc) && (!extend || (s->ar == cr && s->ac == cc))) {        /* a step from it: past its far edge */
+        if (r > cr) r = own[2] + 1 < s->rows ? vat(s, own[2] + 1, 0) : cr;
+        if (c > cc) c = own[3] + 1 < s->cols ? own[3] + 1 : cc;
+        own = 0;
+        m = in(s, r, c);
+    }
+    if (m && (!extend || own)) { r = m[0]; c = m[1]; }
     area_of(s, &o[0], &o[1], &o[2], &o[3]);
     if (extend) {                       /* the far corner moves, the cursor's cell stays */
         if (r == s->ar && c == s->ac) return;
@@ -626,8 +695,9 @@ void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all)
     s->edit = 0;
     if (!w->win || w->w <= 0) return;
     geom(w, &g);
-    int x = col_x(w, &g, s->cc) - 1, y = row_y(w, &g, s->cr) - 1;
-    again(w, &g, x, y, x + s->ew, y + rpx(w, s->cr) + 1);
+    int o[4];
+    room(w, &g, (s->cc >= s->fc) | (s->cr >= s->fr) << 1, s->cr, s->cc, o);
+    again(w, &g, o[0] - 1, o[1] - 1, o[0] - 1 + s->ew, o[3]);
 }
 static void zts_focus(struct zt_w *w) { if (G(w)->edit) zts_edited(w); }      /* the keys came or went: the edited text's cursor */
 static void zts_edited(struct zt_w *w)         /* the text or its cursor changed: only its box drawn */
@@ -721,6 +791,8 @@ static void zts_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         zt_sheet_select(w, ext ? s->cr : r, 0, r, s->cols - 1);
         return;
     }
+    const int *m = in(s, r, c);
+    if (m) { r = m[0]; c = m[1]; }
     if (s->edit) {
         if (s->pick && s->pick(w, r, c, 0)) { drag = DR_PICK; return; }
         if (r == s->cr && c == s->cc) return;
@@ -764,6 +836,8 @@ static void zts_motion(struct zt_w *w, const struct dpyev *e)
         if (y >= g.y1) r = vat(s, s->top, rows_in(w, &g));
         if (x >= g.x1) c = s->left + cols_in(w, &g);
         if (x < g.x0) c = s->left > s->fc ? s->left - 1 : 0;
+        const int *m = in(s, r, c);
+        if (m && m[0] == s->cr && m[1] == s->cc && drag == DR_SELECT) { r = m[0]; c = m[1]; }
         if (drag == DR_PICK) { if (s->pick) s->pick(w, r, c, 1); return; }
         if (drag == DR_COLS) r = s->rows - 1;
         if (drag == DR_ROWS) c = s->cols - 1;
