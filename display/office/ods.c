@@ -1242,6 +1242,30 @@ static void rows_to(struct zout *o, const struct sheet *h, int *at, int to)
     gap_out(o, h, *at, to);
     *at = to;
 }
+static void place_out(struct zout *o, const struct sheet *h, int r, int c, int abs)       /* 'A sheet'.B7, $'A sheet'.$B$7 */
+{
+    char u[16];
+    fx_colname(c, u);
+    zo_s(o, abs ? "$'" : "'");
+    for (const char *p = h->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+    zo_f(o, abs ? "'.$%s$%d" : "'.%s%d", u, r + 1);
+}
+static void names_out(struct zout *o, const struct book *b)
+{
+    if (b->nnm) zo_s(o, "<table:named-expressions>");
+    for (int i = 0; i < b->nnm; i++) {
+        const struct area *a = &b->nm[i].a;
+        zo_s(o, "<table:named-range table:name=\"");
+        zo_esc(o, b->nm[i].s, (int)strlen(b->nm[i].s), 0);
+        zo_s(o, "\" table:base-cell-address=\"");
+        place_out(o, b->sh[a->sh], a->r0, a->c0, 1);
+        zo_s(o, "\" table:cell-range-address=\"");
+        place_out(o, b->sh[a->sh], a->r0, a->c0, 1);
+        if (a->r0 != a->r1 || a->c0 != a->c1) { zo_s(o, ":"); place_out(o, b->sh[a->sh], a->r1, a->c1, 1); }
+        zo_s(o, "\"/>");
+    }
+    if (b->nnm) zo_s(o, "</table:named-expressions>");
+}
 static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
@@ -1252,11 +1276,10 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     zo_s(o, "<table:table table:name=\"");
     zo_esc(o, h->name, (int)strlen(h->name), 0);
     if (h->pr && h->pr->r1 >= 0) {
-        char u[16], v[16];
-        fx_refname(h->pr->r0, h->pr->c0, u);
-        fx_refname(h->pr->r1, h->pr->c1, v);
         zo_s(o, "\" table:print-ranges=\"");
-        for (int i = 0; i < 2; i++) { zo_s(o, i ? ":'" : "'"); for (const char *p = h->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); } zo_f(o, "'.%s", i ? v : u); }
+        place_out(o, h, h->pr->r0, h->pr->c0, 0);
+        zo_s(o, ":");
+        place_out(o, h, h->pr->r1, h->pr->c1, 0);
     }
     if (h->pr && (h->pr->mm != PS_MM || h->pr->flags)) zd_left(o->j, L_PRINT);
     zo_s(o, "\">");
@@ -1421,6 +1444,7 @@ int ods_write(struct filejob *j)
         if (j->step) j->step(i * 100 / b->nsh);
         if ((e = sheet_out(o, b, i, &f, t, &obj)) && !o->err) o->err = e;
     }
+    names_out(o, b);
     filters_out(o, b);
     zo_s(o, "</office:spreadsheet></office:body></office:document-content>");
     zo_end(o);

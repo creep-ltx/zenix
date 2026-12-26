@@ -54,6 +54,14 @@ DESCRIPTION
     to its texts; a column's edge in the header is dragged too, a double
     click there fits it. Everything done can be undone, step by step.
 
+    Cells can have a name: Insert, Name these cells asks for it (letters
+    and digits, _ and . after a letter; no name: it is taken away). A
+    formula takes it for the cells, =SUM(Food), on any sheet, and Go to
+    goes there; the name stands before the field when its cells are
+    chosen. It follows its cells. One area has one name: a new one takes
+    the old one's place in the formulas too, and a name given to other
+    cells takes its formulas along.
+
     The Colours menu gives the chosen cells a text colour, a fill and
     lines: a box around them all, lines around each, or none. Colours are
     kept for Excel and LibreOffice and printed; on a screen with few
@@ -199,10 +207,11 @@ NOTES
     not copy a chart that lies on them.
 
     Not there yet: merged cells, more than one text line in a
-    cell, names for areas, the financial and statistical functions, lists
+    cell, the financial and statistical functions, lists
     in { }, charts with series piled up or with two axes, hidden columns.
 
-    From .xlsx and .ods: a formula's names for cells become the cells;
+    From .xlsx and .ods: names for cells are kept; a name
+    of one sheet only, or of something else, becomes what it stands for;
     formats Sheet does not have (fractions, conditions) show as plain
     numbers; texts end at 32767 bytes, sheets' names at 31.
     Other programs count in 15 digits and may round longer numbers. A file

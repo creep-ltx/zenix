@@ -260,6 +260,9 @@ def script(part):
             s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 5 + key(DOWN, pause=80) * n + (dump("kept-menu", w, h) if n == 6 else []) + key(RET, pause=500)
         for n in (0, 3, 7):         # the Page menu (the eighth): only these cells, on its side, wider margins
             s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 7 + key(DOWN, pause=80) * n + key(RET, pause=500) + (dump("kept-page", w, h) if n == 7 else [])
+        # Insert, Name these cells (its last line): a name, used in a formula, gone to
+        s += key(F5) + typ("B4:B6\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 3 + key(DOWN, pause=80) * 9 + key(RET, pause=500) + typ("First\n")
+        s += key(F5) + typ("F14\n") + typ("=sum(first)\n") + key(UP) + dump("kept-name", w, h) + key(F5) + typ("first\n") + dump("kept-named", w, h)
         s += key(F5) + typ("F14\n") + dump("kept-colours", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
@@ -399,6 +402,8 @@ def run_check(out, serial, parts):
               "kept: red text, a yellow fill and a box from the Colours menu, in the saved document: %s" % a)
         a = ask(out, "kept.zsheet", "pages 0")
         check(a == ["B4:C6 1-0 20 1"] and "Prints B4:C6; A4 on its side, 20 mm margins, fitted to the width" in say, "kept: the print area, the side and the margins from the Page menu: %s" % a)
+        a = ask(out, "kept.zsheet", "names\nedit F14\nshow F14")
+        check(a == ["First 0!B4:B6", "=SUM(First)", "15887.25"], "kept: cells named from the menu, the name in a formula: %s" % a)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]

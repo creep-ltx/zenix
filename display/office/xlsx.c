@@ -1162,10 +1162,26 @@ int xlsx_write(struct filejob *j)
         zo_f(o, "\" sheetId=\"%d\" r:id=\"rId%d\"/>", i + 1, i + 1);
     }
     zo_s(o, "</sheets>");
-    for (int i = 0, any = 0; i <= b->nsh; i++) {        /* (Excel's own names: each filter, what is printed) */
+    if (b->nnm) zo_s(o, "<definedNames>");
+    for (int i = 0, any = b->nnm > 0; i <= b->nsh; i++) {        /* (Excel's own names: each filter, what is printed) */
         const struct filter *q = i < b->nsh ? b->sh[i]->flt : 0;
         char u[16], v[16];
-        if (i == b->nsh) { if (any) zo_s(o, "</definedNames>"); break; }
+        if (i == b->nsh) {
+            for (int k = 0; k < b->nnm; k++) {
+                const struct area *a = &b->nm[k].a;
+                zo_s(o, "<definedName name=\"");
+                zo_esc(o, b->nm[k].s, (int)strlen(b->nm[k].s), 0);
+                zo_s(o, "\">'");
+                for (const char *p = b->sh[a->sh]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+                fx_colname(a->c0, u);
+                fx_colname(a->c1, v);
+                zo_f(o, "'!$%s$%d", u, a->r0 + 1);
+                if (a->r0 != a->r1 || a->c0 != a->c1) zo_f(o, ":$%s$%d", v, a->r1 + 1);
+                zo_s(o, "</definedName>");
+            }
+            if (any) zo_s(o, "</definedNames>");
+            break;
+        }
         const struct pageset *g = b->sh[i]->pr;
         for (int k = 0; k < 3; k++) {
             static const char *const nm[3] = { "_FilterDatabase", "Print_Area", "Print_Titles" };

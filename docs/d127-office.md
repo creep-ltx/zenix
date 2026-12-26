@@ -541,8 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: merged cells, wrapped text, names for areas, conditional colours,
-the function parts.
+(Charts and filters: section 16.) From step 1: merged cells, wrapped text, conditional colours, the function parts.
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -556,6 +555,19 @@ areas, other papers, a scale and breaks set by hand are named as left out ("page
 header rows; paper, side and margins lie in LibreOffice's page styles: named as left out when such a file is written, not read. zenith-sheet
 +2.6 KB, the part `pdf` +1.3 KB, `files` +3.2 KB. Tests: `tools/office-host-test.sh page` (13, two of them through LibreOffice), the menu
 in `tools/office-test.sh kept`.
+
+### 14.9 Names for areas (2026-12-26, branch sheet-replace)
+
+A name is a table entry of the book (`struct aname`: the text and an area of one sheet), nothing in the byte code: the compiler
+writes the cells themselves, with their sheet and `$`, and `fx_text` shows such a reference by the name its cells have. So an
+older Sheet reads the document (it shows the cells), nothing costs time while computing, and rows, columns, moved blocks and
+sheets move a name by the same code as a formula's reference; a name whose cells go goes with them. An area has one name.
+`Sheet1!$A$1` typed by hand is shown by its name too. When a name is given to other cells the formulas that have it, and those
+that said #NAME? for it, are compiled again from their text, in the same undo step. Up to 1,000 names of 31 bytes. `FORM ZSHT`: the
+chunk `NAMS` before the sheets: u8 length, the text, five i32 (sheet, first row and column, last row and column). `.xlsx`
+`definedName`, `.ods` `named-range`, both ways: names of one sheet only, of relative cells or of anything else than one area
+stay as before (the formulas have their cells or value, said). zenith-sheet +4.2 KB, `files` +1.1 KB. Tests: `tools/office-host-test.sh
+names` (12, through LibreOffice both ways, 20,000 damaged copies), the menu in `tools/office-test.sh kept`.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 

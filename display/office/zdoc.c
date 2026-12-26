@@ -594,7 +594,9 @@ void zf_free(struct zform *f)
     free(f->code);
     sb_free(&f->t);
     sb_free(&f->u);
+    sb_free(&f->q);
 }
+static int pure(struct zform *f, struct zname *k);
 int zf_name(struct zform *f, const char *name, const char *text, int sheet)
 {
     if (f->nnm >= 5000 || strlen(name) > 255) return 0;
@@ -604,8 +606,14 @@ int zf_name(struct zform *f, const char *name, const char *text, int sheet)
     k->text = strdup(text);
     k->sheet = sheet;
     k->ok = -1;
+    k->kept = 0;
     f->nnm++;
-    return k->name && k->text ? 0 : -ENOMEM;
+    if (!k->name || !k->text) return -ENOMEM;
+    struct area a;                      /* cells of a sheet, named everywhere: the document has the name too */
+    if (sheet >= 0 || pure(f, k) != 1 || f->code[0] < OP_REF || f->code[0] > OP_AREA || !fx_area(f->code, 0, &a)) return 0;
+    int r = bk_rawname(f->j->b, name, &a);
+    k->kept = !r;
+    return r == -ENOMEM ? r : 0;
 }
 int zf_sheet(struct zform *f, int sh, const char *name)
 {
@@ -658,10 +666,18 @@ static int pure(struct zform *f, struct zname *k)
     sb_zero(&f->u);
     for (const char *p = k->text; *p; ) {       /* (its sheets' names as ours) */
         if (*p == '"') { const char *q = p++; while (*p && *p != '"') p++; p += *p == '"'; sb_put(&f->u, q, (int)(p - q)); continue; }
-        if (*p == '\'' || wordc((u8)*p)) {
-            const char *q = p + (*p == '\''), *e;
-            if (*p == '\'') { for (e = q; *e && *e != '\''; e++) ; p = e + (*e == '\''); }
-            else { for (e = q; wordc((u8)*e); e++) ; p = e; }
+        if (*p == '\'') {               /* 'a sheet''s name'! */
+            f->q.n = 0;
+            for (p++; *p && (*p != '\'' || p[1] == '\''); p++) { if (*p == '\'') p++; sb_c(&f->q, *p); }
+            if (*p != '\'' || p[1] != '!' || f->q.err) return 0;
+            p += 2;
+            put_sheet(f, &f->u, f->q.p ? f->q.p : "", f->q.n);
+            continue;
+        }
+        if (wordc((u8)*p)) {
+            const char *q = p, *e;
+            for (e = q; wordc((u8)*e); e++) ;
+            p = e;
             if (*p == '!') { put_sheet(f, &f->u, q, (int)(e - q)); p++; }
             else sb_put(&f->u, q, (int)(e - q));
             continue;
@@ -729,7 +745,7 @@ FAST int zf_compile(struct zform *f, const char *t, int sh)
                 if (hit->ok > 1) sb_puts(o, "(");
                 sb_puts(o, hit->text);
                 if (hit->ok > 1) sb_puts(o, ")");
-                zd_left(f->j, L_NAME);
+                if (!hit->kept) zd_left(f->j, L_NAME);
                 continue;
             }
             sb_put(o, q, (int)(p - q));

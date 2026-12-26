@@ -165,7 +165,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -293,6 +293,19 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_begin(B, name);
             bk_page(B, atoi(a1), &p);
             if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "name")) {       /* name 1!A1:C9 [TEXT] */
+            area(a1, &a);
+            bk_begin(B, name);
+            bk_name(B, &a, a2[0] ? a2 : 0);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "names")) {
+            for (int i = 0; i < B->nnm; i++) {
+                char u[16], v[16];
+                fx_refname(B->nm[i].a.r0, B->nm[i].a.c0, u);
+                fx_refname(B->nm[i].a.r1, B->nm[i].a.c1, v);
+                printf("%s%s %d!%s:%s", i ? ", " : "", B->nm[i].s, B->nm[i].a.sh, u, v);
+            }
+            puts(B->nnm ? "" : "none");
         } else if (!strcmp(op, "pages")) {
             const struct pageset *p = B->sh[atoi(a1)]->pr;
             char u[16] = "-", v[16] = "-";

@@ -16,6 +16,7 @@
 #define ID_FILT IFF_ID('F', 'I', 'L', 'T')
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
+#define ID_NAMS IFF_ID('N', 'A', 'M', 'S')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
 
@@ -43,6 +44,17 @@ int bk_pack(struct book *b, u8 **out)
     iw_8(&w, (unsigned)b->point);
     iw_8(&w, 0);
     if (b->clip) { iw_chunk(&w, ID_CLIP); iw_32(&w, b->clip); }
+    if (b->nnm) {                       /* the names: each its text, its sheet and corners */
+        iw_chunk(&w, ID_NAMS);
+        for (int i = 0; i < b->nnm; i++) {
+            const struct aname *k = &b->nm[i];
+            unsigned n = (unsigned)strlen(k->s);
+            int v[5] = { k->a.sh, k->a.r0, k->a.c0, k->a.r1, k->a.c1 };
+            iw_8(&w, n);
+            iw_put(&w, k->s, n);
+            for (int j = 0; j < 5; j++) iw_32(&w, (unsigned)v[j]);
+        }
+    }
     iw_chunk(&w, ID_FMTS);              /* the format codes after the built-in ones */
     for (int i = FMT_N; i < b->nfmt; i++) {
         unsigned n = (unsigned)strlen(b->fmt[i]);
@@ -238,6 +250,19 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 for (unsigned j = 0; j < m; j++) t[j] = s[j] ? (char)s[j] : ' ';
                 t[m] = 0;
                 e = bk_addfmt(b, t, i);
+            }
+        } else if (id == ID_NAMS) {
+            while (k.p < k.end && !e) {
+                char t[32];
+                unsigned m = ir_8(&k);
+                const u8 *s = m && m < 32 ? ir_get(&k, m) : 0;
+                struct area a;
+                int *v[5] = { &a.sh, &a.r0, &a.c0, &a.r1, &a.c1 };
+                if (!s) { e = -EINVAL; break; }
+                memcpy(t, s, m);
+                t[m] = 0;
+                for (int i = 0; i < 5; i++) *v[i] = (int)ir_32(&k);
+                e = k.err || a.sh >= nsheets || strlen(t) != m ? -EINVAL : bk_rawname(b, t, &a);
             }
         } else if (id == ID_CLIP) {
             b->clip = ir_32(&k);

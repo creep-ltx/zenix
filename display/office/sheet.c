@@ -409,7 +409,10 @@ static void cell_show(void)
     int nr = G.ar - G.cr, nc = G.ac - G.cc;
     nr = nr < 0 ? -nr : nr;
     nc = nc < 0 ? -nc : nc;
-    if (nr || nc) snprintf(t, sizeof t, "%s %dx%d", a, nr + 1, nc + 1);
+    struct area ar = { S, G.ar < G.cr ? G.ar : G.cr, G.ac < G.cc ? G.ac : G.cc, G.ar < G.cr ? G.cr : G.ar, G.ac < G.cc ? G.cc : G.ac };
+    int named = B->nnm ? bk_name_at(B, &ar) : -1;
+    if (named >= 0) snprintf(t, sizeof t, "%s", B->nm[named].s);
+    else if (nr || nc) snprintf(t, sizeof t, "%s %dx%d", a, nr + 1, nc + 1);
     else snprintf(t, sizeof t, "%s", a);
     label(name_l, name_t, sizeof name_t, t);
     if (editing) return;
@@ -1079,7 +1082,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
        A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
-       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_N };
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1091,7 +1094,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
     "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
-    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup" };
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1291,7 +1294,7 @@ static void show_tools(int on)
     if (win) zt_relayout(win);
 }
 /* ---- a question answered in the formula's field: a place, a text to find, a sheet's name ---- */
-enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME, Q_REPLACE, Q_WITH };
+enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME, Q_REPLACE, Q_WITH, Q_CELLS };
 static int asking;
 static char findt[80];
 static void ask_field(int q, const char *text, const char *words)
@@ -1424,8 +1427,33 @@ static void take_answer(void)
         tabs_show();
         return;
     }
-    k = fx_parse_area(t, n, &a);
-    if (!k || k != n) { info(ZTI_ERROR, 400, "Not a cell or an area"); return; }
+    if (q == Q_CELLS) {
+        a = chosen();
+        int at = n ? bk_name_find(B, t, n) : -1;
+        bk_begin(B, n ? "Name the cells" : "Take the name away");
+        int r = bk_name(B, &a, n ? t : 0);
+        if (r == -EINVAL || r == -ENOSPC) B->err = 0;
+        done();
+        cell_show();
+        if (r == -EINVAL) info(ZTI_ERROR, 0, "Not a name: a letter first, then letters, digits, _ and . (31 bytes), and not a cell's place such as TAX1");
+        else if (r == -ENOSPC) info(ZTI_ERROR, 0, "There are %d names, no more are possible", FX_NAMES);
+        else if (!r && at >= 0) info(ZTI_INFO, 500, "%s was other cells: the formulas with it follow", t);
+        else if (!r && n) info(ZTI_OK, 400, "In a formula %s is these cells now", t);
+        return;
+    }
+    k = n ? bk_name_find(B, t, n) : -1;
+    if (k >= 0) {
+        a = B->nm[k].a;
+        if (a.sh != S) { keep_view(); sheet_show(a.sh); tabs_show(); }
+        k = n;
+    } else k = fx_parse_area(t, n, &a);
+    if (!k || k != n) {
+        static char w[400];
+        int m = snprintf(w, sizeof w, "Not a cell, an area or a name");
+        for (int i = 0; i < B->nnm && m < (int)sizeof w - 40; i++) m += snprintf(w + m, sizeof w - (size_t)m, "%s%s", i ? ", " : ". The names: ", B->nm[i].s);
+        info_long(ZTI_ERROR, w, 0, 0, 0);
+        return;
+    }
     zt_sheet_goto(grid, a.r0, a.c0, 0);
     if (a.r1 != a.r0 || a.c1 != a.c0) zt_sheet_goto(grid, a.r1, a.c1, 2);
 }
@@ -1688,6 +1716,7 @@ static void act(int a)
     case A_FIND: ask_field(Q_FIND, findt, "Find"); break;
     case A_FINDNEXT: find_next(); break;
     case A_REPLACE: ask_field(Q_REPLACE, findt, "Replace"); break;
+    case A_NAMEIT: { struct area s = chosen(); int i = bk_name_at(B, &s); ask_field(Q_CELLS, i >= 0 ? B->nm[i].s : "", "Name"); break; }
     case A_RENAME: ask_field(Q_NAME, H->name, "Name"); break;
     case A_FILTER:
         if (!H->flt) { if (filter_on()) info(ZTI_INFO, 500, "The arrows in the headings choose what is shown"); break; }
@@ -1778,7 +1807,7 @@ static void on_menu(struct zt_win *w, int m, int item)
     static const u8 map[8][17] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
-        { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART },
+        { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
         { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
@@ -1789,7 +1818,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
-    "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\n"
+    "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\tName these cells...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
     "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"

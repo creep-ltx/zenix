@@ -495,6 +495,37 @@ def part_page():
     check(len(t) == 1 and "Row" not in t[0], "page: an area with nothing in it is one empty page: %s" % r)
 
 
+def part_names():
+    """names for cells: typed, shown, moved with their cells, changed, taken away, undone, in every file"""
+    data = ["set A1 1", "set A2 2", "set A3 3", "set B1 0.25"]
+    expect("names: a formula takes a name for its cells and shows it", data + ["name A1:A3 Food", "name B1 Rate", "names", "set C1 =sum(food)*RATE", "show C1", "edit C1", "set A2 12", "show C1"],
+           ["Food 0!A1:A3, Rate 0!B1:B1", "1.5", "=SUM(Food)*Rate", "4"])
+    expect("names: waited for: #NAME? becomes the cells when the name comes, and back at an undo", data + ["set C1 =SUM(Food)+1", "show C1", "name A1:A3 Food", "show C1", "undo", "show C1", "edit C1", "redo", "show C1"],
+           ["#NAME?", "7", "name", "#NAME?", "=SUM(Food)+1", "name", "7"])
+    expect("names: other cells get it: the formulas follow", data + ["name A1:A3 Food", "set C1 =SUM(Food)", "name A1:A2 Food", "show C1", "edit C1", "names", "name B1 Food", "show C1", "edit C1", "undo", "undo", "show C1", "names"],
+           ["3", "=SUM(Food)", "Food 0!A1:A2", "0.25", "=SUM(Food)", "name", "name", "6", "Food 0!A1:A3"])
+    expect("names: a new name for the same cells; none: the cells stand there", data + ["name A1:A3 Food", "set C1 =SUM(Food)", "name A1:A3 Meals", "edit C1", "name A1:A3", "edit C1", "show C1", "names", "undo", "edit C1"],
+           ["=SUM(Meals)", "=SUM(Sheet1!$A$1:$A$3)", "6", "none", "name", "=SUM(Meals)"])
+    expect("names: with rows, columns, a block moved, a sheet before it; gone with their cells", data + ["name A1:A3 Food", "name B1 Rate", "set C5 =SUM(Food)*Rate", "rows 1 2", "names", "show C7", "edit C7", "move A1:A5 E1",
+                                                                                                        "names", "edit C7", "cols 1 -1", "names", "edit B7", "undo", "names", "show C7"],
+           ["Food 0!A1:A5, Rate 0!B1:B1", "1.5", "=SUM(Food)*Rate", "Food 0!E1:E5, Rate 0!B1:B1", "=SUM(Food)*Rate", "Food 0!D1:D5", "=SUM(Food)*#REF!", "cols", "Food 0!E1:E5, Rate 0!B1:B1", "1.5"])
+    got = session(data + ["name A1:A3 %s" % n for n in ("TAX1", "R", "r1c1", "c", "TRUE", "1a", "a-b", "a b"[:1] + "!", "x" * 32)] + ["names", "name A1:A3 Räksmörgås_2.b", "set C1 =SUM(RÄKSMÖRGÅS_2.B)", "edit C1"])
+    check(got[:9] == ["error -22"] * 9 and got[9:] == ["none", "=SUM(Räksmörgås_2.b)"], "names: what is no name is refused %s" % got)
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/nm.%s" % (T, ext)
+        session(data + ["addsheet It's~a", "set 1!A1 40", "name A1:A3 Food", "name 1!A1 Åre", "name B1 Unused", "set C1 =SUM(Food)*Åre", "page 0 A1:C9 1-1", ("save " if ext == "zsheet" else "write ") + p])
+        got = session([("load " if ext == "zsheet" else "read ") + p, "names", "edit C1", "show C1", "pages 0"])
+        check(got[-4:] == ["Food 0!A1:A3, Åre 1!A1:A1, Unused 0!B1:B1", "=SUM(Food)*Åre", "240", "A1:C9 1-1 15 0"] and "names" not in got[0], "names: kept in a .%s %s" % (ext, got))
+        if ext != "zsheet" and shutil.which("soffice"):
+            to = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", T + "/nmo", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/nmo/nm.%s" % (T, to), "names", "edit C1", "recalc", "show C1"])
+            check(len(got) > 3 and sorted(got[1].split(", ")) == ["Food 0!A1:A3", "Unused 0!B1:B1", "Åre 1!A1:A1"] and "=SUM(Food)*Åre" in got and got[-1] == "240", "names: .%s through LibreOffice into its other kind %s" % (ext, got))
+    r = run("fuzz", "", T + "/nm.zsheet", "20000", "5")
+    check(bool(r), "names: 20000 damaged copies of a document with names and a page setup, no harm: %s" % r)
+
+
 def part_xml():
     f = T + "/t.xml"
     open(f, "w").write('<?xml version="1.0"?>\n<!-- c > -- --><!DOCTYPE a [ <!ENTITY b "c"> ]><a x="1 &lt; 2>" y = \'&#229;&#x1F600;"\' ><b>t&amp;u<![CDATA[<raw>&]]></b><c /><skip z="1"><d/>no</skip>e</a>\n')
@@ -885,21 +916,21 @@ def part_other():
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
     want = ["read 0 |charts of other kinds, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
             "lines broken within cells, hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
-            "formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
+            "formulas Sheet cannot compute (their values kept), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
-            "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=First!$B$1*2|56.24|0",
-            "C3|=SUM('A name of more than thirty-one '!$A$1:$A$3)+1|7|0", "D3|3|3|0", "E3|line", "feed _x000D_|line", "feed _x000D_|0",
+            "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=Rate*2|56.24|0",
+            "C3|=SUM(Rows)+1|7|0", "D3|3|3|0", "E3|line", "feed _x000D_|line", "feed _x000D_|0",
             "A4|=B3*2+$B$1|1|0", "B4|TRUE|TRUE|0", "C4|=IFNA(5,XOR(TRUE,FALSE))|5|0", "sheet A name of more than thirty-one  3 1", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0"]
     check(got[:len(want)] == want, "xlsx: a file made by hand: shared formulas, names, a prefix, texts in parts, what is left out said %s" % [x for x in zip(got, want) if x[0] != x[1]][:3])
     got = got[len(want):]
-    check(got[:3] == ["33 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Two!$A$1:$A$3)+1",
+    check(got[:3] == ["33 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Rows)+1",
           "xlsx: ... theme colours, a border, a width, a frozen row %s" % got)
     f = T + "/hand.ods"
     zipped(f, FILES_ODS)
     got = session(["read " + f, "all", "looks A1", "looks B1", "view 0", "set 1!A1 10", "show D1", "show E1", "show 1!D3"])
-    want = ["read 0 |charts of other kinds, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), names for cells (formulas name the cells), looks of whole rows and columns|1 0",
+    want = ["read 0 |charts of other kinds, comments, merged cells (shown apart), formulas Sheet cannot compute (their values kept), looks of whole rows and columns|1 0",
             "sheet One 4 5", "A1|2026-12-24 06:00|24/12 2026|1", "B1|-1234.5|-1,234.50 kr|2", "C1|a b  c", "second\tx|a b  c", "second\tx|0",
-            "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Two!$A$2*2|4|0"]
+            "D1|=SUM(Two!A1:A3,B1)*Two!$A$1|-1228.5|0", "E1|=Later*2|4|0"]
     want += [x for r in (2, 3, 4) for x in ("A%d|1900-01-07|7/1 1900|1" % r, "B%d|7|7|0" % r, "D%d|" % r)]
     want += ["sheet Two 3 4", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0", "B3|TRUE|TRUE|0", "C3|0.5|0.5|0", "D3|"]
     cut = [x[:3] if re.match(r"D[234]\|", x) else x for x in got]
@@ -994,7 +1025,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

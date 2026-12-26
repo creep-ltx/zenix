@@ -4,14 +4,14 @@
  * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
 
-enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE };
+enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES };
 struct uent {                           /* one change: what was there before */
     struct uent *next;
     u8 kind, sh, col;
     u16 c, style;
     int r, n;
     struct val v;
-    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; };
+    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; };
 };
 struct ustep { struct ustep *next; const char *what; struct uent *e; };
 
@@ -116,6 +116,7 @@ static void uent_free(struct uent *e)
     else if (e->kind == U_FLT) fl_free(e->flt);
     else if (e->kind == U_CHART) free(e->ch);
     else if (e->kind == U_PAGE) free(e->pr);
+    else if (e->kind == U_NAMES) free(e->nm);
     else if (e->kind == U_SHEET && e->s) {
         struct sheet *s = e->s;
         for (int c = 0; c < s->ncol; c++) {
@@ -201,6 +202,7 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
         return 0;
     }
     case U_FLT: { struct filter *o = b->sh[e->sh]->flt; b->sh[e->sh]->flt = e->flt; e->flt = o; return 0; }
+    case U_NAMES: { struct aname *o = b->nm; int n = b->nnm; b->nm = e->nm; b->nnm = e->n; e->nm = o; e->n = n; return 0; }
     case U_PAGE: { struct pageset *o = b->sh[e->sh]->pr; b->sh[e->sh]->pr = e->pr; e->pr = o; return 0; }
     case U_CHART: { struct chart *o = b->sh[e->sh]->ch[e->n]; b->sh[e->sh]->ch[e->n] = e->ch; e->ch = o; return 0; }
     case U_SHEET: return sheet_now(b, e);
@@ -502,7 +504,95 @@ static void rewrite(struct book *b, struct form *f)
     if (val_dup(&e->v, &f->cell->v)) { b->err = -ENOMEM; uent_free(e); return; }
     change(b, e);
 }
-static void refs(struct book *b) { bk_each_form(b, rewrite); bk_charts_rewrite(b, RW.fn); }
+static int names_now(struct book *b, struct aname *k, int n)    /* k (malloc's) are the names from now on */
+{
+    struct uent *e = ent(b, U_NAMES, 0, 0, 0);
+    if (!e) { free(k); return b->err; }
+    e->nm = k;
+    e->n = n;
+    return change(b, e);
+}
+static void names_rewrite(struct book *b)       /* they go the way of a formula's references: a name whose cells are gone goes too */
+{
+    struct aname *k = b->nnm && !b->err ? malloc((size_t)b->nnm * sizeof *k) : 0;
+    int n = 0, any = 0;
+    if (!k) { if (b->nnm && !b->err) b->err = -ENOMEM; return; }
+    for (int i = 0; i < b->nnm; i++) {
+        const struct area *a = &b->nm[i].a;
+        u8 t[13] = { OP_AREA };
+        pu16(t + 1, (unsigned)a->c0 | FXR_CABS | FXR_RABS);
+        pu32(t + 3, (unsigned)(a->sh + 1) << 24 | (unsigned)a->r0);
+        pu16(t + 7, (unsigned)a->c1 | FXR_CABS | FXR_RABS);
+        pu32(t + 9, (unsigned)a->r1);
+        k[n] = b->nm[i];
+        if (RW.fn(t, 13, 0)) { any = 1; if (!fx_area(t, 0, &k[n].a)) continue; }
+        n++;
+    }
+    if (any) names_now(b, k, n);
+    else free(k);
+}
+static void refs(struct book *b) { bk_each_form(b, rewrite); bk_charts_rewrite(b, RW.fn); names_rewrite(b); }
+/* a name's cells become others: the formulas with it, and those that waited for it, are compiled again from their text */
+static struct { struct aname *nm; int n, was; const char *s; } NN;     /* the names to be; the name's old number (-1), its text */
+static void renamed(struct book *b, struct form *f)
+{
+    int any = 0;
+    struct area a;
+    if (b->err) return;
+    for (int i = 0; i < f->len && !any; i += fx_toklen(f->code + i)) {
+        const u8 *p = f->code + i;
+        struct val x, y;
+        if (p[0] == OP_NAME) { v_str(&x, (const char *)p + 2, p[1]); v_str(&y, NN.s, (int)strlen(NN.s)); any = !fx_cmp(&x, &y); }
+        else if (NN.was >= 0 && p[0] >= OP_REF && p[0] <= OP_AREA && p[3] && fx_area(p, f->sheet, &a)) any = bk_name_at(b, &a) == NN.was;
+    }
+    if (!any) return;
+    char *t = malloc(BK_EDITMAX);
+    u8 *code = malloc(FX_CODE);
+    int vol, sh = f->sheet, r = (int)f->row, c = f->col, n = -1;
+    if (t && code && fx_text(b, f->code, f->len, t, BK_EDITMAX) > 0) {
+        struct aname *o = b->nm;
+        int on = b->nnm;
+        b->nm = NN.nm;
+        b->nnm = NN.n;
+        n = fx_compile(b, t, code, FX_CODE, &vol);
+        b->nm = o;
+        b->nnm = on;
+    }
+    if (!t || !code) b->err = -ENOMEM;
+    else if (n > 0) bk_set(b, sh, r, c, 0, code, n, -1);    /* (what cannot be written keeps its cells) */
+    free(t);
+    free(code);
+}
+int bk_name(struct book *b, const struct area *a, const char *s)
+{
+    int n = 0, was = s ? bk_name_find(b, s, (int)strlen(s)) : -1, had = bk_name_at(b, a);
+    if (s && !fx_name_ok(s, (int)strlen(s))) return b->err = -EINVAL;
+    if (!s && had < 0) return 0;
+    if (s && had == was && had >= 0 && !strcmp(b->nm[had].s, s)) return 0;
+    if (s && was < 0 && had < 0 && b->nnm >= FX_NAMES) return b->err = -ENOSPC;
+    struct aname *k = malloc((size_t)(b->nnm + 1) * sizeof *k);
+    if (!k) return b->err = -ENOMEM;
+    for (int i = 0; i < b->nnm; i++) if (i != was && i != had) k[n++] = b->nm[i];
+    if (s) { memset(&k[n], 0, sizeof k[n]); strcpy(k[n].s, s); k[n++].a = *a; }
+    if (s) {
+        NN.nm = k; NN.n = n; NN.was = was; NN.s = s;
+        bk_each_form(b, renamed);
+        if (b->err) { free(k); return b->err; }
+    }
+    return names_now(b, k, n);
+}
+int bk_rawname(struct book *b, const char *s, const struct area *a)
+{
+    if (!fx_name_ok(s, (int)strlen(s)) || a->sh < 0 || a->r0 < 0 || a->c0 < 0 || a->r1 < a->r0 || a->c1 < a->c0 || a->r1 >= FX_ROWS || a->c1 >= FX_COLS ||
+        b->nnm >= FX_NAMES || bk_name_find(b, s, (int)strlen(s)) >= 0 || bk_name_at(b, a) >= 0) return -EINVAL;
+    struct aname *k = realloc(b->nm, (size_t)(b->nnm + 1) * sizeof *k);
+    if (!k) return -ENOMEM;
+    b->nm = k;
+    memset(&k[b->nnm], 0, sizeof *k);
+    strcpy(k[b->nnm].s, s);
+    k[b->nnm++].a = *a;
+    return 0;
+}
 /* (rewrite puts a new formula where the old was: the walk by chunks is not disturbed) */
 static int rw_lines(u8 *c, int n, int own) { return fx_lines(c, n, own, A[0], A[1], A[2], A[3]); }
 static int rw_moved(u8 *c, int n, int own) { return fx_moved(c, n, own, &AR, A[0], A[1], A[2]); }
@@ -1128,5 +1218,6 @@ void bk_free(struct book *b)
     for (int i = 0; i < b->nfmt; i++) free(b->fmt[i]);
     free(b->fmt);
     free(b->style);
+    free(b->nm);
     free(b);
 }
