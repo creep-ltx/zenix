@@ -850,7 +850,8 @@ while [ $rc = 99 ] && [ $n -le 20000 ]; do
     fi
     n=$((n + 2))
 done
-[ $rc = 0 ] && [ $cuts -gt 1000 ] && [ $bad = 0 ] &&
+# 808 cuts since ext2 writes a block of data once, not six times (audit 2026-12-24 FS-06); 2214 before
+[ $rc = 0 ] && [ $cuts -gt 500 ] && [ $bad = 0 ] &&
     check "a power cut after each of the update's $cuts block writes on ext2, then zup and the bundle again: at worst leaks (after $leaks cuts), marked \"needs a check\", the new version in the end" ok ||
     check "power cuts on ext2 ($bad bad, $cuts cuts, last zup $rc)" bad
 [ $rc = 0 ] && [ $fixed -gt 100 ] && [ $fbad = 0 ] &&
