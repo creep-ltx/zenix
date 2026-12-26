@@ -374,7 +374,7 @@ static void nudge(int id, int dx, int dy, int dw, int dh)
     if (y < bar_h) y = bar_h;
     if (w < 16) w = 16;
     if (h < 8) h = 8;
-    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(unsigned short)x << 16 | (unsigned short)y, (u32)w << 16 | (u32)h, 0);
+    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(unsigned short)x << 16 | (unsigned short)y, (u32)w << 16 | (u32)h, dw || dh ? DPYPL_NEAR : 0);
 }
 static void next_window(void)
 {

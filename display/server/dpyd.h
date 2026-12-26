@@ -162,6 +162,12 @@ int font_w(int f, const u8 *s, u32 n);  /* n bytes of UTF-8: their width in pixe
 u32 font_fit(int f, const u8 *s, u32 n, int maxw, int *w);  /* the bytes of whole characters within maxw, *w theirs */
 void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip);
 void font_info(int f, struct dpyfont *o);       /* DPY_FONT_INFO's answer */
+u32 next_cp(const u8 *s, u32 n, u32 *i);        /* the next code point of n bytes of UTF-8 */
+/* cell7.c: the terminal windows' 7 x 7 cells (DPYF_CELL), the consoles' font when it is one (D133) */
+int cell_load(void);                    /* a terminal asks: 1 when it is (loaded), 0: the 8 x 8 */
+int cell_on(void);                      /* loaded */
+void cell_info(struct dpyfont *o);
+void cell_run(struct bm *b, int x, int y, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip);
 
 /* win.c */
 /* The windows at once (audit 2026-12-24, desktop-12): 32, or 64 on a machine with more than 12 MB of fast RAM free

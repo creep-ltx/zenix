@@ -235,15 +235,15 @@ COLD int font_ui_load(const char *name, int size)
 
 #ifdef ZENITH
 static const struct af_font *afof(int f);       /* a table's bitmap font too: O_TEXT in pens (D127 20.4: Write on the chipset) */
-int font_id(int f) { return afof(f) ? f : 0; }
+int font_id(int f) { return f == DPYF_CELL ? (cell_on() ? f : 0) : afof(f) ? f : 0; }
 #else
-static const struct af_font *afof(int f) { return f ? ufp : 0; }
-int font_id(int f) { return f == DPYF_UI && uf_on ? 1 : 0; }
+static const struct af_font *afof(int f) { return f && f != DPYF_CELL ? ufp : 0; }
+int font_id(int f) { return f == DPYF_CELL ? (cell_on() ? f : 0) : f == DPYF_UI && uf_on ? 1 : 0; }
 #endif
-int font_h(int f) { const struct af_font *F = afof(f); return F ? F->h : 8; }
+int font_h(int f) { const struct af_font *F = afof(f); return F ? F->h : f == DPYF_CELL ? 7 : 8; }
 
 /* the next code point of n bytes of UTF-8 at *i (a broken sequence: its first byte, as Latin-1) */
-static u32 next_cp(const u8 *s, u32 n, u32 *i)
+u32 next_cp(const u8 *s, u32 n, u32 *i)
 {
     u32 cp = s[*i];
     int k = cp < 0x80 ? 1 : cp >= 0xC2 && cp <= 0xDF ? 2 : cp >= 0xE0 && cp <= 0xEF ? 3 : cp >= 0xF0 && cp <= 0xF4 ? 4 : 1;
@@ -271,7 +271,7 @@ int font_w(int f, const u8 *s, u32 n)
     int w = 0;
     for (u32 i = 0; i < n;)
         w += adv_of(F, next_cp(s, n, &i));
-    return w;
+    return f == DPYF_CELL ? w / 8 * 7 : w;
 }
 COLD u32 font_fit(int f, const u8 *s, u32 n, int maxw, int *w)
 {
@@ -333,6 +333,10 @@ static void put_glyph(u8 *mask, const u8 *bits, int bpr, int gh, int gr0, int px
  * (bm_text, a terminal's cells), font 1 through the mask */
 void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip)
 {
+    if (f == DPYF_CELL) {               /* (font_id: loaded) */
+        cell_run(b, x, y, s, n, fg, bg, attr, clip);
+        return;
+    }
     const struct af_font *F = afof(f);
 #ifdef ZENITH
     u8 *mask = zm;                      /* (as many rows as any font has) */

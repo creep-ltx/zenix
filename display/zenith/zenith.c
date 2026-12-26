@@ -267,7 +267,7 @@ static void nudge(int id, int dx, int dy, int dw, int dh)
     if (y < area_y0) y = area_y0;
     if (w < 16) w = 16;
     if (h < 8) h = 8;
-    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)x << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
+    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)x << 16 | (u16)y, (u32)w << 16 | (u32)h, dw || dh ? DPYPL_NEAR : 0);
 }
 static void next_window(void)           /* Amiga+Tab: the next window of this workspace (a minimised one shown) */
 {

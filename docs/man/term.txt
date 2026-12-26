@@ -15,12 +15,17 @@ DESCRIPTION
     source; its 16 colours are the screen's nearest. TERM is
     xterm-16color.
 
+    Its characters are the text consoles' own: MicroKnight 7 in 7 x 7
+    pixels on the Amiga's screen, or 8 x 8 when /etc/screen's console-font
+    (screenprefs(1)) says so and always on a graphics card. A changed
+    setting is the next window's.
+
     The window is 80 columns wide and ROWS rows high at first (24; 4 to
-    the most the screen holds: 29 on PAL's 256 lines, 22 on NTSC's 200,
-    32 interlaced); a resize gives it 20 to 80 columns and 4 to that many
-    rows, in whole
-    cells, and the program gets SIGWINCH (lines wrap at the new width;
-    what lay beyond it comes back when the window widens). Output is
+    the most the screen holds: 33 on PAL's 256 lines and 25 on NTSC's 200,
+    29 and 22 of 8 x 8, interlaced about twice that); a resize gives it 20
+    to 91 columns (80 of 8 x 8) and 4 to that many rows, in whole cells,
+    and the program gets SIGWINCH (lines wrap at the new width; what lay
+    beyond it comes back when the window widens). Output is
     shown as xterm's jump scroll does: what the program writes goes into
     the cells at once, but the window shows it at most every 30 ms while
     the output streams (one copy for all the lines it scrolled, then only
@@ -36,9 +41,10 @@ DESCRIPTION
     less just prints, or a program's last words, can be read.
 
 OPTIONS
-    -r ROWS     the rows at first (4 to 29, 22 NTSC, 32 interlaced; 24)
-    -c COLUMNS  the columns at first (20 to 80; 80): a window that fits
-                beside the desktop's icons (the demo floppy's welcome)
+    -r ROWS     the rows at first (4 to what the screen holds; 24)
+    -c COLUMNS  the columns at first (20 to 91, 80 of 8 x 8; 80): a window
+                that fits beside the desktop's icons (the demo floppy's
+                welcome)
     -p X,Y      where the window's frame goes, in pixels (else zdesk's
                 choice); zdesk keeps it inside the screen
     -e COMMAND  run COMMAND instead of a shell (the rest of the line are
@@ -53,11 +59,12 @@ OPTIONS
                 group of its own (the shell's Ctrl-C is not its)
 
 NOTES
-    At most 80 columns: the console's cell model keeps rows of 80. A wide
-    character draws in one cell. No mouse selection and no clipboard yet;
+    At most 640 pixels wide: 91 columns, or 80 of 8 x 8. A wide character
+    draws in one cell. No mouse selection and no clipboard yet;
     the bell is silent. The program starts once the window is shown, with
-    the size it really got (80 columns and a frame do not fit the 640-pixel
-    screen: zdesk makes it 78 or 79); a later resize is told by SIGWINCH,
+    the size it really got (80 columns of 8 x 8 and a frame do not fit the
+    640-pixel screen: zdesk makes it 78 or 79); a later resize is told by
+    SIGWINCH,
     which the full-screen programs here (Ahiru, Sumi, ctop) do not follow
     yet.
 

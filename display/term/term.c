@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* term, the terminal window of Zenix Desktop (DESIGN D38 5 and step 6, docs/man/term.txt): a window of 80 columns
- * (24 rows at first; resized in whole rows) over a pseudo-terminal running the user's shell, or the command after
+ * (24 rows at first; resized in whole cells, the consoles' size: 7 x 7 or 8 x 8, D133) over a pseudo-terminal running the user's shell, or the command after
  * -e. What the program writes goes through the console's own escape parser and cell model (model.c: the kernel's
  * term.c built here unchanged) and is drawn through libdisplay, a run of cells in one colour as one text order; the
  * keys the window gets go to the pty as the console's keyboard sends them (the arrows as ESC [ A, or ESC O A in
@@ -10,6 +10,8 @@
 #include "model.h"
 #include "tio.h"
 
+static struct dpyfont F;                /* the cells' font */
+static int cw = 8, ch = 8;              /* a cell's pixels */
 static int win, m = -1, rows = 24, cols = 80, pen_of[16], bell_due;
 /* the keys for the program: the master does not wait (a program that does not read its input never stops this
  * window); what does not fit waits here, and past it keys are dropped and the bell says so */
@@ -55,14 +57,14 @@ static void run_flush(void)
     if (run.n) {
         int at = run.attr, fg = pen_of[run.colour & 15], bg = pen_of[run.colour >> 4 & 15];
         int ta = (at & 4 ? TA_BOLD : 0) | (at & 2 ? TA_UNDER : 0) | (at & 1 ? TA_INV : 0);
-        int y = run.row * 8, sb = 0, sc = 0, cell = 0;     /* the text so far: its first byte and cell */
+        int y = run.row * ch, sb = 0, sc = 0, cell = 0;     /* the text so far: its first byte and cell */
         for (int i = 0; i <= run.len; ) {
             int k = i;                  /* a run of 6 or more blanks (no underline) is a fill, not 6 glyphs */
             while (k < run.len && run.b[k] == ' ') k++;
             if (!(ta & TA_UNDER) && k - i >= 6) {
                 if (i > sb)
-                    dpy_text(win, (run.col + sc) * 8, y, fg, bg, ta, run.b + sb, i - sb);
-                dpy_fill(win, (run.col + cell) * 8, y, (k - i) * 8, 8, ta & TA_INV ? fg : bg);
+                    dpy_textf(win, &F, (run.col + sc) * cw, y, fg, bg, ta, run.b + sb, i - sb);
+                dpy_fill(win, (run.col + cell) * cw, y, (k - i) * cw, ch, ta & TA_INV ? fg : bg);
                 cell += k - i;
                 i = sb = k;
                 sc = cell;
@@ -77,7 +79,7 @@ static void run_flush(void)
                 if (((unsigned char)run.b[j] & 0xC0) != 0x80) cell++;
         }
         if (run.len > sb)
-            dpy_text(win, (run.col + sc) * 8, y, fg, bg, ta, run.b + sb, run.len - sb);
+            dpy_textf(win, &F, (run.col + sc) * cw, y, fg, bg, ta, run.b + sb, run.len - sb);
     }
     run.n = run.len = 0;
     run.row = -1;
@@ -88,7 +90,8 @@ static void run_flush(void)
 #define PRESENT 4
 #define ECHO_TICKS 10                   /* output this soon after a key, and small, is its echo: shown at once */
 #define ECHO_MAX 256
-static unsigned char d0[32], d1[32];
+#define MAXR 128                        /* the model's most rows (kernel.h TROWS_MAX) */
+static unsigned char d0[MAXR], d1[MAXR];
 static int pscroll, live, nshown, cost;
 static unsigned last_shown;
 static int gap(void)                    /* a quarter of the time drawing at most, never still for 0.4 s */
@@ -97,7 +100,8 @@ static int gap(void)                    /* a quarter of the time drawing at most
 }
 static void dirty(int row, int x0, int x1)
 {
-    if (row < 0 || row >= rows) return;
+    if (x1 > cols) x1 = cols;
+    if (row < 0 || row >= rows || x0 >= x1) return;
     if (d1[row] == 0) { d0[row] = (unsigned char)x0; d1[row] = (unsigned char)x1; return; }
     if (x0 < d0[row]) d0[row] = (unsigned char)x0;
     if (x1 > d1[row]) d1[row] = (unsigned char)x1;
@@ -124,7 +128,7 @@ static void present(void)
         memset(d1, 0, sizeof d1);
     }
     if (pscroll)                        /* the scroll: one copy of what stays */
-        dpy_copy(win, 0, pscroll * 8, cols * 8, (rows - pscroll) * 8, 0, 0);
+        dpy_copy(win, 0, pscroll * ch, cols * cw, (rows - pscroll) * ch, 0, 0);
     pscroll = 0;
     for (int r = 0; r < rows; r++)
         if (d1[r]) {
@@ -166,7 +170,7 @@ void m_fill(int row, int n, int colour)
 {
     if (live) {                         /* the scrollback's redraw */
         run_flush();
-        dpy_fill(win, 0, row * 8, cols * 8, n * 8, pen_of[colour >> 4 & 15]);
+        dpy_fill(win, 0, row * ch, cols * cw, n * ch, pen_of[colour >> 4 & 15]);
         return;
     }
     for (int r = row; r < row + n; r++)
@@ -186,7 +190,7 @@ void m_move(int dst, int src, int n)
         return;
     }
     if (!any_dirty()) {                 /* a region's move on a screen that is up to date: one copy now */
-        dpy_copy(win, 0, src * 8, cols * 8, n * 8, 0, dst * 8);
+        dpy_copy(win, 0, src * ch, cols * cw, n * ch, 0, dst * ch);
         return;
     }
     for (int r = dst; r < dst + n; r++) /* else its rows drawn from the model at the next showing */
@@ -234,14 +238,16 @@ static void key(const struct dpyev *e)
 
 static void resize(int w, int h)
 {
-    int r = h / 8, c = w / 8;
+    int r = h / ch, c = w / cw;
+    if (c > tcols) c = tcols;
+    if (r > MAXR) r = MAXR;
     if (r < 4 || c < 20 || (r == rows && c == cols))
         return;
     present();
     if (m_rows(r) < 0)
         return;                         /* (no memory for the new grids: the old size stays) */
     rows = r;
-    cols = c > 80 ? 80 : c;
+    cols = c;
     m_setcols(cols);
     struct winsize ws = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
     ioctl(m, TIOCSWINSZ, &ws);          /* the program on the pty gets SIGWINCH */
@@ -281,16 +287,19 @@ int main(int argc, char **argv)
         zusage(USAGE);
     }
     if (cols < 20) cols = 20;
-    if (cols > 80) cols = 80;
     int r = dpy_open("term");
     if (r < 0) {
         dprintf(2, "term: the display: %s\n", zstrerror(r) ? zstrerror(r) : "not reachable");
         return 1;
     }
-    /* rows: as many as the screen holds with a frame and the bar (29 on PAL's 256 lines, 22 on NTSC's 200), at most
-     * the console's model's 32 (an interlaced screen: D38 "Screen modes") */
-    int maxr = (dpy_h - 24) / 8;
-    if (maxr > 32) maxr = 32;
+    if (dpy_font(DPYF_CELL, &F) == 0 && F.xsize && F.height)    /* (else the 8 x 8's: dpy_font) */
+        cw = F.xsize, ch = F.height;
+    tcols = 640 / cw;                   /* before the first write: 80, or 91 of 7 x 7 */
+    if (cols > tcols) cols = tcols;
+    /* rows: as many as the screen holds with a frame and the bar (29 on PAL's 256 lines, 22 on NTSC's 200; of 7 x 7
+     * 33 and 25), at most the model's */
+    int maxr = (dpy_h - 24) / ch;
+    if (maxr > MAXR) maxr = MAXR;
     if (maxr < 4) maxr = 4;
     if (rows < 4) rows = 4;
     if (rows > maxr) rows = maxr;
@@ -329,14 +338,14 @@ int main(int argc, char **argv)
     d.flags = WF_DROP;                  /* (D70 stage 9: paths dropped on it are typed; a classic server ignores it) */
     d.x = (short)px;                    /* -1: the window manager's choice */
     d.y = (short)py;
-    d.w = (unsigned short)(cols * 8);
-    d.h = (unsigned short)(rows * 8);
-    d.minw = 20 * 8;                    /* 20 to 80 columns (the console's model: rows of 80), 4 to maxr rows */
-    d.maxw = 640;
-    d.minh = 4 * 8;
-    d.maxh = (unsigned short)(maxr * 8);
-    d.stepw = 8;
-    d.steph = 8;
+    d.w = (unsigned short)(cols * cw);
+    d.h = (unsigned short)(rows * ch);
+    d.minw = (unsigned short)(20 * cw); /* 20 to 80 (91) columns, 4 to maxr rows */
+    d.maxw = (unsigned short)(tcols * cw);
+    d.minh = (unsigned short)(4 * ch);
+    d.maxh = (unsigned short)(maxr * ch);
+    d.stepw = (unsigned short)cw;
+    d.steph = (unsigned short)ch;
     const char *b = strrchr(av[0], '/');
     strncpy(d.title, title ? title : b ? b + 1 : av[0], DPY_TITLE - 1);
     win = dpy_newwin(&d);
@@ -420,7 +429,7 @@ int main(int argc, char **argv)
             if (e.type == EV_KEY) key(&e);
             else if (e.type == EV_EXPOSE) { /* the rows it names (scrolls still pending shown first: screen rows) */
                 present();
-                for (int r = e.y / 8; r <= (e.y + e.h - 1) / 8; r++) dirty(r, e.x / 8, (e.x + e.w + 7) / 8);
+                for (int r = e.y / ch; r <= (e.y + e.h - 1) / ch; r++) dirty(r, e.x / cw, (e.x + e.w + cw - 1) / cw);
             } else if (e.type == EV_RESIZE) resize(e.w, e.h);
             else if (e.type == EV_CLOSE) gone = 1;
             else if (e.type == EV_MENU) menu(&e);
@@ -455,7 +464,7 @@ int main(int argc, char **argv)
                 break;
             if (got && (e.type == EV_EXPOSE || e.type == EV_RESIZE)) {
                 if (e.type == EV_RESIZE) resize(e.w, e.h);
-                else for (int r = e.y / 8; r <= (e.y + e.h - 1) / 8; r++) dirty(r, e.x / 8, (e.x + e.w + 7) / 8);
+                else for (int r = e.y / ch; r <= (e.y + e.h - 1) / ch; r++) dirty(r, e.x / cw, (e.x + e.w + cw - 1) / cw);
                 present();
                 dpy_flush();
             }

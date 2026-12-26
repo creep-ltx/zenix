@@ -9,12 +9,15 @@
 #   lace  NTSC interlaced from /etc/screen: 91 x 56
 #   shot  through the cage rig: the picture on the screen is the kernel's (CON_LINE), pixel by pixel, after 2,000
 #         lines, and the 4 lines under the last row are black
-# usage: tools/con7-test.sh [pal|chip|lace|shot ...]   (default all)
+#   desk  a terminal window of the desktop: its text after scrolling, bold, underlined and inverse, against the font
+#         file pixel by pixel; its size asked for and after five columns less; 8 x 8 again for the next terminal when
+#         console-font says so; seq timed in both (printed: an emulator's figures)
+# usage: tools/con7-test.sh [pal|chip|lace|shot|desk ...]   (default all)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-con7-serial}
 BD=${ZENIX_BUILD:-build}
 OUT=${ZENIX_OUT:-$(mktemp -d /tmp/zenix-con7.XXXXXX)}; mkdir -p "$OUT"
-RUNS=${*:-pal chip lace shot}
+RUNS=${*:-pal chip lace shot desk}
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 put() {     # IMAGE FILE PATH: root's
@@ -52,7 +55,7 @@ for r in $RUNS; do
     pal) script=pal want=8 set= ;;
     chip) conf=fsuae/a1200-020.fs-uae ;;
     lace) size='rows 56 columns 91' set=$'console-font microknight7\nvideo ntsc\nconsole hires-lace' ;;
-    shot) continue ;;
+    shot|desk) continue ;;
     *) echo "unknown run $r"; exit 2 ;;
     esac
     cp "$BD/zenix.hdf" "$OUT/$r.hdf"
@@ -76,10 +79,60 @@ for r in $RUNS; do
     fi
     grep -aq '^con7-done' "$L"; check "$r: the script reached its end" $?
 done
-case " $RUNS " in *' shot '*)
+case " $RUNS " in *' shot '*|*' desk '*)
     B=$OUT/build; trap 'rm -rf "$B"' EXIT
     tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
-        { echo "FAIL the build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+        { echo "FAIL the build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; } ;;
+esac
+case " $RUNS " in *' desk '*)
+    { seq 1 60; echo 'The quick brown fox jumps over the lazy dog 0123456789'
+      echo '!"#$%&()*+,-./:;<=>?@[]_{|}~'
+      echo '^BBold: ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz'
+      echo '^UUnderlined: gjpqy and the rest'; echo '^IInverse: MWmw'
+      echo 'åäö ÅÄÖ é ü ß │─┌┐└┘ █ • €'; } > "$OUT/want.txt"
+    sed "s/^^B\(.*\)/$(printf '\033')[1m\1$(printf '\033')[0m/; s/^^U\(.*\)/$(printf '\033')[4m\1$(printf '\033')[0m/
+         s/^^I\(.*\)/$(printf '\033')[7m\1$(printf '\033')[0m/" "$OUT/want.txt" > "$OUT/show.txt"
+    cat > "$OUT/w.sh" <<'EOF'
+ptytest size > /tmp/size$1
+cat /root/show.txt
+read x
+ptytest size > /tmp/size$1b
+for i in 1 2 3; do time seq 1 2000 2>> /tmp/time$1; done
+echo t$1""done > /dev/ttyS0
+EOF
+    for f in show.txt w.sh; do put "$B/zenix.hdf" "$OUT/$f" /root/$f; done
+    keys() { python3 tools/keycodes.py -c 40 "$1" | while read -r l; do echo "send gcontest keys $l\\r"; echo "sleep 1"; done; }
+    narrow='send gcontest keys 66 60 4f cf e0 e6 66 60 4f cf e0 e6 66 60 4f cf e0 e6 66 60 4f cf e0 e6 66 60 4f cf e0 e6\r'
+    {
+        printf '%s\n' 'wait zenix:/# 120' 'send screenprefs -y console font zenix-8x8; echo pin""ned\r' 'wait pinned 30' \
+            'send termtest columns\r' 'sleep 5' 'shot columns' 'send q' 'sleep 2' \
+            'send echo "console-font microknight7" >> /etc/screen; zdesk -v > /tmp/z.log 2>&1 &\r' 'sleep 8' \
+            'send gcontest mouse 127,127,0 127,127,0 127,127,0\r' 'sleep 1' \
+            'send term -p 20,20 -e sh /root/w.sh 7 &\r' 'sleep 5' 'shot desk7' "$narrow" 'sleep 3'
+        keys '\n'
+        printf '%s\n' 'wait t7done 300' 'sleep 2' \
+            'send echo "console-font zenix-8x8" >> /etc/screen; term -p 20,20 -e sh /root/w.sh 8 &\r' 'sleep 5' 'shot desk8'
+        keys '\n'
+        printf '%s\n' 'wait t8done 300' 'sleep 2' \
+            'send for i in 7 7b 8; do echo size$i $(cat /tmp/size$i); done; grep -h real /tmp/time7; echo eight; grep -h real /tmp/time8; echo desk""end\r' \
+            'wait deskend 60'
+    } > "$OUT/desk.txt"
+    ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/desk.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1200 python3 tools/shot.py "$OUT/desk.fs-uae" "$OUT/desk.txt" "$OUT/desk" >/dev/null 2>&1
+    L=$OUT/desk.log; tr -d '\r' < "$OUT/desk.serial.log" > "$L"
+    python3 tools/colour-test.py columns "$OUT/desk-columns.png" > "$OUT/dgeom"; check "desk: the geometry from termtest columns" $?
+    grep -qx 'size7 24 80' "$L"; rc=$?; check "desk: a terminal of 7 x 7 cells, 80 columns and 24 rows ($(grep '^size7 ' "$L"))" $rc
+    python3 tools/cell7-check.py "$OUT/desk-desk7.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 80
+    check "desk: its text after scrolling is the font file's, pixel by pixel" $?
+    grep -qx 'size7b 24 75' "$L"; rc=$?; check "desk: five columns less: the program sees 75 ($(grep '^size7b' "$L"))" $rc
+    grep -q '^size8 24 7[89]$' "$L"; rc=$?; check "desk: console-font zenix-8x8: the next terminal is 8 x 8 ($(grep '^size8' "$L"))" $rc
+    ! python3 tools/cell7-check.py "$OUT/desk-desk8.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 78 >/dev/null
+    check "desk: ... and its text is not the 7 x 7 font's" $?
+    grep -q '^deskend' "$L" && ! grep -qi 'panic:' "$L"; check "desk: the script reached its end" $?
+    echo "seq 1 2000 in a terminal window, three times each, 7 x 7 then 8 x 8 (an emulator's figures):"
+    grep 'real\|^eight' "$L" | tail -7 ;;
+esac
+case " $RUNS " in *' shot '*)
     cat > "$OUT/shot.txt" <<'EOF'
 wait zenix:/# 120
 send screenprefs -y console font zenix-8x8; echo pin""ned\r

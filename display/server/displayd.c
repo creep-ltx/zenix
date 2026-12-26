@@ -3271,8 +3271,11 @@ static int req(struct umsg *m)
     case DPY_FONT_INFO: {
         _Static_assert(sizeof(struct dpyfont) == DPYFONT_FIRST, "struct dpyfont is frozen at 304 bytes");
         struct dpyfont *d = (struct dpyfont *)a[1];
+        int cell = a[0] == DPYF_CELL;
+        if (cell && !cell_load())           /* D133: the 8 x 8, as an older server's answer */
+            return -EINVAL;
 #ifdef ZENITH
-        if (a[0] > DPYF_UI) {               /* D70: a table id in use */
+        if (a[0] > DPYF_UI && !cell) {               /* D70: a table id in use */
             struct dpyfont ti;
             if (a[0] > 0xFFFF || font_tinfo((int)a[0], &ti) < 0)
                 return -EINVAL;
@@ -3283,12 +3286,15 @@ static int req(struct umsg *m)
             return 0;
         }
 #endif
-        if (a[0] > DPYF_UI)
+        if (a[0] > DPYF_UI && !cell)
             return -EINVAL;
         if (peer(m, PEER_WR, a[1], DPYFONT_FIRST) < 0 || d->size < DPYFONT_FIRST)
             return -EFAULT;
         struct dpyfont fi;
-        font_info((int)a[0], &fi);
+        if (cell)
+            cell_info(&fi);
+        else
+            font_info((int)a[0], &fi);
         fi.size = d->size;
         memcpy(d, &fi, DPYFONT_FIRST);
         return 0;
@@ -3811,8 +3817,11 @@ static int req(struct umsg *m)
     if (s < 0)
         return m->type == DPY_WM_FOCUS && !a[0] ? (win_focus(-1), 0) : -ENOENT;
     switch (m->type) {
-    case DPY_WM_PLACE:
-        win_place(s, (s16)(a[1] >> 16), (s16)(a[1] & 0xFFFF), (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));
+    case DPY_WM_PLACE: {
+        int near = a[3] & DPYPL_NEAR;       /* (win_place takes a step's start) */
+        win_place(s, (s16)(a[1] >> 16), (s16)(a[1] & 0xFFFF), (int)(a[2] >> 16) + (near ? wins[s].stepw / 2 : 0),
+                  (int)(a[2] & 0xFFFF) + (near ? wins[s].steph / 2 : 0));
+    }
         return 0;
     case DPY_WM_STACK:                  /* (D122: a[1] 2, a depth gadget: back if in front, else to the front) */
         win_stack(s, a[1] == 2 ? win_front(s) : a[1] != 0);

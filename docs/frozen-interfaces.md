@@ -607,6 +607,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   before the call returns until the font goes; -EBUSY while a graphics card has the consoles (a card taking them drops
   such a font), `ST_CONSOLE` + 0 given then and when they come back. An older kernel answers -EINVAL. `CON_LINE` and
   `CON_GRAB` keep their meaning (the lines shown are the rows' times the cell's height; the frame 640 x 256 or 200).
+- **D133 7a (the terminal windows, 2026-12-26):** the font word `DPYF_CELL` 255 in `DPY_FONT_INFO` (loads the consoles'
+  7 x 7 font; -EINVAL when they are 8 x 8, and from an older server: use font 0) and O_TEXT (before it was loaded: the
+  8 x 8), never a table's id; `DPY_WM_PLACE`'s a[3] `DPYPL_NEAR` 1 (the size to the nearest step; an older server
+  ignores a[3]).
 - **D62 (the screen's settings, branch screen, 2026-11-27):** `CON_MODE`'s a2 grown: a mode \| `CONM_PAL` 0x10 or \|
   `CONM_NTSC` 0x20 (root; the answer the mode \| the standard's bit; -ENODEV the other standard on an OCS Agnus,
   -EINVAL both bits), `CONM_INFO` 0xFE (any process: the mode \| the standard's bit \| `CONMI_AGA` 0x100,

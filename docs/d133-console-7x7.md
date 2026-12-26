@@ -116,8 +116,27 @@ own; not before.
 - Every program reads the terminal's size (the one-system rule), so 91 x 36 needs no change there. The tests that
   compare screens in the emulator set `console-font zenix-8x8`; a few run in both.
 - **The desktop's terminal windows** build `term.c` too (`display/term/model.c`). They get the per-console size
-  compiled in but keep one size a window. Their use of MicroKnight is the desktop's font setting, a step of its own.
+  compiled in but keep one size a window. Their use of MicroKnight: section 7a.
 - **telnet's Amiga mode** uses the console's own font (`CONR_8BIT`), so it follows by itself.
+
+## 7a. The desktop's terminal windows
+
+A terminal window looks like the text consoles, so it follows their setting and not the desktop's font (which may be
+proportional, and is for titles and menus). `term` asks the display server for the metrics of the font `DPYF_CELL` (255,
+`DPY_FONT_INFO`). The server reads `/etc/screen`'s `console-font` then: a 7 x 7 font (`auto` is `microknight7`) is
+loaded on that first question and answered as 7 x 7; `zenix-8x8`, `none`, a graphics card, a missing or damaged file:
+-EINVAL, and `term` uses the 8 x 8, as it does on an older server. So nothing is loaded until a terminal is opened, and
+a changed setting is the next terminal's.
+
+- **`display/server/cell7.c`** checks the file as the kernel does and draws: eight cells (56 pixels) of a run at a time
+  into a mask in fast RAM, then `bm_mask`. Bold and underline as the console's (section 3).
+- **`term`** counts in the font's cells everywhere: 80 columns at first (560 pixels, so 80 columns and a frame fit the
+  screen now), at most 91; at most 33 rows on PAL.
+- **Resizing with the keys** asked for 8 pixels more or less, which took two 7-pixel columns when shrinking:
+  `DPY_WM_PLACE` with `DPYPL_NEAR` rounds to the nearest of the window's steps.
+- **Tests:** `cell7-test` (host: random runs against a plain pixel model, damaged files), `con7-test desk` (the
+  window's pixels against the font file after scrolling, its sizes, the change to 8 x 8). The other desktop tests keep
+  `console-font zenix-8x8`.
 
 ## 8. Speed: what is accepted
 

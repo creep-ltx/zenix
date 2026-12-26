@@ -677,7 +677,7 @@ STACK_exfatd := 8192
 # ---- Zenix Desktop (DESIGN D38, docs/d38-desktop.md): the display server /sbin/displayd (display/server/: the
 # protocol, the input and the font reader cold, -Os; the drawing and the fonts -O2: the golden path, input to screen), the client
 # library display/lib/libdisplay.c linked into each client (static, D38 5), the test client dpytest ----
-DPYDOBJS := $(patsubst %,$(BUILD)/dpyd-%.no,displayd win draw font amifont fb screen)
+DPYDOBJS := $(patsubst %,$(BUILD)/dpyd-%.no,displayd win draw font cell7 amifont fb screen)
 $(BUILD)/dpyd-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
 $(BUILD)/displayd.uelf: $(DPYDOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
@@ -693,7 +693,7 @@ $(BUILD)/pidisplay.uelf: $(BUILD)/pidisplay.uo $(BUILD)/dpyd-hvslist.no $(BUILD)
 # the demo floppies' displayd (audit 2026-11-12 block 6, 2.3): the same files with -DNO_RTG, without fb.c and the card's
 # branches (their bootblock writes no card record, D43 3), and -DNO_SCREEN, without screen.c (D55: no program on them
 # opens a screen of its own), put on them as /sbin/displayd; every other image the full one
-DPYDNOBJS := $(patsubst %,$(BUILD)/dpydn-%.no,displayd win draw font amifont)
+DPYDNOBJS := $(patsubst %,$(BUILD)/dpydn-%.no,displayd win draw font cell7 amifont)
 $(BUILD)/dpydn-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h kernel/hwinfo.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DNO_RTG -DNO_SCREEN -DDIW_V=$(DIWV) $(if $(filter displayd win amifont,$*),-Os) -c $< -o $@
 $(BUILD)/displayd-nortg.uelf: $(DPYDNOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
@@ -702,7 +702,7 @@ STACK_displayd-nortg := 8192
 # Zenith's display server (DESIGN D70, docs/d70-zenith.md 4.1): the same files with -DZENITH and deep.c (the deep
 # screen in RGB on a card of 15-32 bits), installed by the package zenith as /sbin/displayd-zenith; displayd itself is
 # built without it (not one byte different). deep.c's blending and smooth text are the golden path: -O2
-DPYDZOBJS := $(patsubst %,$(BUILD)/dpydz-%.no,displayd win draw font amifont fb screen deep)
+DPYDZOBJS := $(patsubst %,$(BUILD)/dpydz-%.no,displayd win draw font cell7 amifont fb screen deep)
 $(BUILD)/dpydz-%.no: display/server/%.c display/server/dpyd.h display/server/deep.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DZENITH -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
 $(BUILD)/displayd-zenith.uelf: $(DPYDZOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld

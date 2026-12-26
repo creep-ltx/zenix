@@ -2377,7 +2377,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   program's `CON_FONT` 80 columns of 8 x 8, and the screen takes the shown console's cell height (`gfx_show`).
   `kernel/row7.c` draws groups of eight cells as seven bytes a line from the grid, never reading chip RAM; the display
   window ends at the last row (`cop_point`'s DIWSTOP). A size changes with the text and the scrollback kept
-  (`grid_take`, `grid_move`, `hist_fit`); a graphics card's consoles stay 8 x 8 (`term_card`). **8-bit mode:** a `CON_FONT`, or the rule **`CONR_8BIT`** (128; telnet's
+  (`grid_take`, `grid_move`, `hist_fit`); a graphics card's consoles stay 8 x 8 (`term_card`).
+  The desktop's terminal windows use the same font through the display server (`display/server/cell7.c`, `DPYF_CELL`). **8-bit mode:** a `CON_FONT`, or the rule **`CONR_8BIT`** (128; telnet's
   Amiga mode): nothing is decoded, the keys are Latin-1, a cell above 0xFF draws as `?` (unchanged; it shows again
   when the mode ends); setting or clearing it redraws the shown console. **`CON_READ`'s a3 1** gives 4-byte cells
   (the 16-bit value big-endian, the attributes, the colour); a3 0 the 3-byte cells as before (the low byte).

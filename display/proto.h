@@ -238,7 +238,9 @@ struct dpycaps {
 /* the window manager's (only after DPY_WM_HELLO; one window manager at a time) */
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */
-#define DPY_WM_PLACE    34  /* a[0] id, a[1] x << 16 | y (the frame's top left), a[2] w << 16 | h (the inside) */
+#define DPY_WM_PLACE    34  /* a[0] id, a[1] x << 16 | y (the frame's top left), a[2] w << 16 | h (the inside), a[3] flags */
+#define DPYPL_NEAR      1   /* the size to the nearest of the window's steps (keys that grow or shrink it by about a
+                             * cell); without it, and on an older server, down to one */
 #define DPY_WM_STACK    35  /* a[0] id, a[1] 0 to the front, 1 to the back, (D122) 2 to the back if it is the front
                              * shown window of its layer, else to the front (a depth gadget) */
 #define DPY_WM_FOCUS    36  /* a[0] id (0: nobody): the keyboard's window */
@@ -689,9 +691,12 @@ struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in 
 #define NINE_HOLLOW     0x100   /* O_NINE: the middle part not drawn (a frame, a focus ring) */
 /* O_TEXT's font word: 0 the 8 x 8 (Topaz from the ROM and the ZCF supplement: terminals' cells, 8 pixels a code
  * point), DPYF_UI the desktop's font (window titles, the bar, menus, labels: proportional, its own height; a code
- * point it lacks drawn by the 8 x 8 at its baseline); another number: 0. The text's box is x .. x + its width
+ * point it lacks drawn by the 8 x 8 at its baseline), DPYF_CELL a terminal window's 7 x 7 cells (D133: the consoles'
+ * font when that is 7 x 7; DPY_FONT_INFO loads it, and answers -EINVAL when the consoles are 8 x 8: use font 0; it is
+ * never a table's id); another number: 0. The text's box is x .. x + its width
  * (DPY_FONT_INFO's widths), y .. y + the font's height: drawn in fg on bg, nothing outside it */
 #define DPYF_UI         1
+#define DPYF_CELL       255
 #define TA_BOLD         1
 #define TA_UNDER        2
 #define TA_INV          4
