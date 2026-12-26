@@ -18,6 +18,8 @@ static u32 tick_per_cell, tick_v;
 static u32 tick_now(void) { return tick_v += tick_per_cell; }
 #define ticks tick_now()
 #include "../kernel/term.c"
+#undef COLS                             /* (term.c's own is the console at hand's, D133) */
+#define COLS tcols
 #undef ticks
 #include "../kernel/confont.c"
 #include "../net/telnet/telnet.h"
@@ -458,7 +460,7 @@ static void d28(void)
         rows = 0; for (int i = 0; i < 25; i++) rows += __builtin_popcount(t->hp->used[i]);
         for (int k = 0; k < HLINES && ok; k++) {
             int h = (t->hhead - t->hn + k + 2 * HLINES) % HLINES, r = t->hp->slot[h];
-            const u8 *hr = hrow(t->hp, h);
+            const u8 *hr = hrow(t, h);
             ok = r && !seen[r]++ && hr && hr[0] == 0x25 && HIST(t, h)[0] < 64 &&
                  (prev < 0 || HIST(t, h)[0] == (prev + 1) % 64);
             prev = HIST(t, h)[0];
@@ -943,14 +945,21 @@ int main(void)
                   cells - c0 <= (long)w * (trows * 4 + 2), "seq 1 2000 in a few big writes: one jump of the Copper's pointers a write, at most a screenful drawn");
       panicked = (u8)pk;
       out("\033[H"); }                                 /* (the cursor inside the NTSC screen below) */
-    trows = 25;                                         /* NTSC */
+    resize(25, 80);                                     /* NTSC */
     reset();
     for (int i = 0; i < 100000 && fuzz_ok; i++) {
         out(bits[rand() % (int)(sizeof bits / sizeof bits[0])]);
         if (i % 89 == 0 && !T()->esc && !screen_is_grid()) { fuzz_ok = 0; printf("      after piece %d\n", i); }
     }
     EXPECT_TRUE(fuzz_ok, "... and 100000 on an NTSC screen (25 rows)");
-    trows = 32;
+    resize(36, 91);                                     /* D133: 7 x 7 cells, a row not a multiple of 4 */
+    reset();
+    for (int i = 0; i < 100000 && fuzz_ok; i++) {
+        out(bits[rand() % (int)(sizeof bits / sizeof bits[0])]);
+        if (i % 89 == 0 && !T()->esc && !screen_is_grid()) { fuzz_ok = 0; printf("      after piece %d\n", i); }
+    }
+    EXPECT_TRUE(fuzz_ok && T()->stride == 92, "... and 100000 on 91 x 36 (D133)");
+    resize(32, 80);
     reset();
     term_conop(OP(CON_RULES, 1), CONR_ALL, CONR_ALL);   /* D20: every rule set */
     static const char *const bbs[] = { "\001", "\x0e", "\x1a", "\x1f", "\x7f", "\xb0", "\033[1m", "\033[5m", "\033[6m",
@@ -1099,6 +1108,32 @@ int main(void)
                 "64 -> 32 with the cursor at row 60: the 28 rows above that do not fit into the scrollback, its row the last");
     reset(); out("x\033[32;1Hy\n");
     EXPECT_TRUE(!strcmp(row(0), "") && !strcmp(row(30), "y") && screen_is_grid(), "... and the console goes on at 32 rows");
+
+    /* DESIGN D133: other columns keep the scrollback: its lines cut or padded, its high cells, a cut wide character */
+    { reset(); out("\033[3J");
+      for (int i = 0; i < 40; i++) {
+          char b[120]; snprintf(b, sizeof b, "%s%d\033[79G\xe4\xb8\xad\n", i % 3 ? "h" : "\xe2\x94\x80", i); out(b);
+      }
+      struct term *t = T(); int n0 = t->hn, good = n0 > 5;
+      static const int size[][2] = { { 36, 91 }, { 32, 80 }, { 73, 91 }, { 32, 79 }, { 32, 80 } };
+      for (int k = 0; k < 5; k++) {
+          int cut = k >= 3;                             /* the wide character at 78-79 lost its half at 79 columns */
+          int c = size[k][1];
+          resize(size[k][0], c);
+          good &= t->hn >= n0 && t->cols == c && t->rows == size[k][0] && term_size(1) == (size[k][0] << 16 | c) && screen_is_grid();
+          for (int i = 0; i < n0 && good; i++) {        /* line i of the scrollback */
+              int h = (t->hhead - t->hn + i + 2 * hlines) % hlines;
+              const u8 *l = HIST(t, h), *hr = hrow(t, h), *co = HIST(t, hlines + h);
+              char want[16]; snprintf(want, sizeof want, "%d ", i);
+              good &= !strncmp((const char *)l + 1, want, strlen(want)) && hr && (i % 3 ? l[0] == 'h' && !hr[0] : l[0] == 0 && hr[0] == 0x25);
+              good &= cut ? l[78] == ' ' && !hr[78] : l[78] == 0x2d && hr[78] == 0x4e && l[79] == 0xFF && hr[79] == 0xFF;
+              for (int x = 80; x < c; x++) good &= l[x] == ' ' && !hr[x] && co[x] == CO_DEF;
+          }
+          if (!good) { printf("      at size %d\n", k); break; }
+          term_scroll_view(10); term_scroll_view(-200); good &= screen_is_grid();
+      }
+      EXPECT_TRUE(good, "other columns keep the scrollback, box and wide characters with it (D133)");
+      kmalloc_fail = 0; }
 
     /* audit OS-4: a machine without fast RAM keeps 100 lines of scrollback (a console's first push decides) */
     { struct term *t = T();

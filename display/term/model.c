@@ -7,6 +7,8 @@
 int m_cols = 80;                        /* the window's columns: the model's width in use (its rows stay 80 long) */
 #define WCOLS m_cols
 #include "../../kernel/term.c"
+#undef COLS                             /* (term.c's own is the console at hand's, D133) */
+#define COLS tcols
 #include "../../kernel/confont.c"
 #include "model.h"
 
@@ -184,7 +186,7 @@ static int cell_at(struct term *t, int k, int x, u32 *v, int *a, int *co)
         return 0;
     }
     int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
-    const u8 *l = HIST(t, h), *c = HIST(t, hlines + h), *hr = hrow(t->hp, h);
+    const u8 *l = HIST(t, h), *c = HIST(t, hlines + h), *hr = hrow(t, h);
     *v = hr && hr[x] ? (u32)hr[x] << 8 | l[x] : l[x];
     *a = 0;
     *co = c[x];

@@ -2231,7 +2231,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   routine for depth and mode), interlaced with two Copper lists that keep the fields right by themselves (the line-312
   wait, as displayd's), 64 rows (50 NTSC, `TROWS_MAX` 64); every used console's grids are allocated for the new rows
   before (-ENOMEM: nothing changes), its text moved into them from the top (rows above the cursor that do not fit
-  into the scrollback), its scroll region the whole screen, its foreground told by `SIGWINCH`. **The video
+  into the scrollback), its scroll region the whole screen, its foreground told by `SIGWINCH`. **Each console has its
+  own size** (D133: `rows`, `cols` and `stride`, the columns rounded up to 4, in `struct term`; `trows` and `tcols` are
+  what a new one gets); with other columns its scrollback is copied, cut or padded (dropped only without memory). **The video
   standard** (D62, 2026-11-27): `CON_MODE`'s a2 may add `CONM_PAL` 0x10 or `CONM_NTSC` 0x20 (root; an ECS/AGA Agnus
   only, -ENODEV the other standard on OCS): the same switch, `BEAMCON0` written (bit 5) with the new lists while the
   beam is above line 240, 256 or 200 lines a field, 312 or 262 the long field's last; `CONM_INFO` 0xFE (any process)

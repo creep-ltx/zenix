@@ -284,7 +284,7 @@ void serial_work(void)
             else if (c == 'u' || c == 'd')          /* scrollback one line */
                 term_scroll_view(c == 'u' ? 1 : -1);
             else if (c == 'U' || c == 'D')          /* a page */
-                term_scroll_view(c == 'U' ? trows - 1 : -(trows - 1));
+                term_scroll_view(c == 'U' ? term_page() : -term_page());
             else if (c == 'p')                      /* D111: the process table (a machine that stands still) */
                 proc_dump(0);
             continue;

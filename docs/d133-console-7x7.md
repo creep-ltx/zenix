@@ -1,6 +1,6 @@
 # D133: MicroKnight in the text consoles (design note, revision 1, 2026-12-26)
 
-Status: designed, not built. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
+Status: step 1 of section 10 built 2026-12-26 (branch console7), the rest designed. Facts marked *read* come from the source on 2026-12-26; sizes marked *counted* are
 arithmetic; nothing here is measured yet.
 
 ## 1. What it is for, in plain words
@@ -81,7 +81,7 @@ own; not before.
   font, as telnet does for its window size option, gets the right one. telnet's order is checked by a test.
 - **A console switch** to one of the other cell size sets the screen's geometry first, then draws the whole screen as
   a switch does now.
-- **The scrollback is kept.** Today a change of columns drops it (D65). At every boot that would lose the boot text, so
+- **The scrollback is kept.** Before D133 a change of columns dropped it (D65). At every boot that would lose the boot text, so
   the lines are copied to the new width, cut or padded. Without memory for the copy it is dropped, as today.
 - **A panic** draws with whatever font the console has; the glyphs are in the kernel's memory.
 
@@ -135,7 +135,8 @@ the default. The real 68020 and 68060 are measured when the A1200 is free.
 
 ## 10. Build order (each step merged with its tests)
 
-1. `term.c`: the size of each console, still 80 columns everywhere. No visible change.
+1. `term.c`: the size of each console, still 80 columns everywhere. No visible change. (Built: 768 bytes of `term.o`,
+   kernel.bin 267,176 -> 267,876; `term-test` also at 91 x 36.)
 2. The font tool and the file, with a picture of every glyph to look at.
 3. `gfx.c`: the cell height, `gfx_row7`, the host model. Reached only with a 7 x 7 font loaded.
 4. `confont.c`, `CON_FONT`'s size change, the card. `console-font microknight7` works, the default stays.

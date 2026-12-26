@@ -280,10 +280,12 @@ proc     19450    504
 syscall   8300      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
+# 2026-12-26 (D133 step 1: each console its own size; the scrollback kept over a change of columns): term 16,000 ->
+# 16,800 (16,656: about 500 bytes the copy of the scrollback).
 vfs      12650   1600
 tty       6500    100
 gfx      10000   2450
-term     16000    460
+term     16800    460
 confont   3100     32
 kbd       4300    450
 ipc       5150   3300

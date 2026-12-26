@@ -493,7 +493,7 @@ key:
         if (code >= 0x50 && code <= 0x59)               /* Amiga+F1..F10: virtual console 1..10 */
             con_switch(code - 0x50 + 1);
         else if (code == 0x4C || code == 0x4D) {        /* Amiga+Up/Down: scroll back a screenful, with Shift a line */
-            int step = shift_down ? 1 : trows - 1;      /* every Amiga keyboard has these (no Page Up on most) */
+            int step = shift_down ? 1 : term_page();     /* every Amiga keyboard has these (no Page Up on most) */
             term_scroll_view(code == 0x4C ? step : -step);
         }
         return;

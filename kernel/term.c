@@ -56,11 +56,13 @@ static int hlines = HLINES;             /* audit OS-4: 100 lines (16 KB a consol
 #define CO_DEF 0x07                     /* colour byte: foreground in the low nibble, background in the high one */
 
 struct term {
-    u8 *ch, *at, *co;                   /* D28 22: the grids, one block of 3 x n bytes (trows rows of COLS cells): the
+    u8 *ch, *at, *co;                   /* D28 22: the grids, one block of 3 x n bytes (rows of stride cells): the
                                          * glyph bytes, the attributes and the colours, n bytes apart */
     u32 n;
+    u8 rows, cols, stride;              /* D133: the console's own size; stride: cols rounded up to 4, a row's length in
+                                         * the grids and the scrollback (they are read a long at a time) */
     u16 *rx;                            /* D28 21: display row y's first cell in each grid (a scroll turns it); D65: in
-                                         * the grids' block after them, trows entries */
+                                         * the grids' block after them, an entry a row */
     int cx, cy, sx, sy;                 /* cursor and its saved position */
     u8 attr, colour;                    /* attributes and colours for new characters */
     u8 sattr, scolour;                  /* saved with the cursor by ESC 7 */
@@ -73,7 +75,7 @@ struct term {
     u16 sub;                            /* bit i: parameter i came after ':' (a sub-parameter, 38:5:196) */
     u16 param[NPAR];
     u8 *hist;                           /* scrollback: the oldest line is HIST(t, (hhead - hn) mod hlines); its colours */
-    int hn, hhead;                      /* are HIST(t, hlines + the same index) (inverse folded in); COLS bytes a line */
+    int hn, hhead;                      /* are HIST(t, hlines + the same index) (inverse folded in); stride bytes a line */
     int back;                           /* lines scrolled back (0 = live) */
     u8 con;                             /* its console's number: where its answers (ESC[6n) go */
     u8 rules;                           /* CONR_* (D20 4.3) */
@@ -103,6 +105,12 @@ struct hpool {
     u8 *ch[HNCH];
 };
 
+/* D133: the size of the console at hand (t): a program's font may give it another than the others' */
+#undef COLS
+#define COLS ((int)t->cols)
+#define ROWS ((int)t->rows)
+#define STRIDE4(cols) (((cols) + 3) & ~3)
+
 static struct term *wsp[NCONS + 1];
 int con_cur = 1;
 u16 con_want;                           /* bit n: console n was shown with nobody on it: init starts a login there */
@@ -119,13 +127,13 @@ int term_eight(int con) { return con >= 1 && con <= NCONS && wsp[con] && eight(w
  * D28 21: the table is the console's own and a ring: a scroll turns the table, so no cell is copied (three moves of
  * 31 rows of 80 bytes a line before). ROW(t, g, y) is row y of grid g (ch, at, co); the high plane uses rx too. */
 #define RX(t, y) ((t)->rx[y])
-#define HIST(t, i) ((t)->hist + (u32)(i) * COLS)
+#define HIST(t, i) ((t)->hist + (u32)(i) * (t)->stride)
 #define ROW(t, g, y) ((t)->g + RX(t, y))
 _Static_assert((TROWS_MAX & (TROWS_MAX - 1)) == 0, "the row ring (lz_c) has a power of two entries");
 
 static void reset_term(struct term *t)
 {
-    for (int y = 0, o = 0; y < trows; y++, o += COLS)
+    for (int y = 0, o = 0; y < ROWS; y++, o += t->stride)
         t->rx[y] = (u16)o;
     memset(t->ch, ' ', t->n);
     memset(t->at, 0, t->n);
@@ -135,7 +143,7 @@ static void reset_term(struct term *t)
     t->colour = t->scolour = CO_DEF;
     t->ckm = 0;
     t->top = 0;
-    t->bot = trows - 1;
+    t->bot = ROWS - 1;
     t->wrap = 0;
     t->curvis = 1;
     t->esc = 0;
@@ -143,10 +151,13 @@ static void reset_term(struct term *t)
 }
 
 /* the grids' block for rows x cols cells: the three grids, then the row table (D65) */
-static u32 grid_bytes(int rows, int cols) { return 3u * (u32)rows * (u32)cols + 2u * (u32)rows; }
-static void set_grid(struct term *t, u8 *g)     /* the grids of trows rows in block g */
+static u32 grid_bytes(int rows, int cols) { return 3u * (u32)rows * (u32)STRIDE4(cols) + 2u * (u32)rows; }
+static void set_grid(struct term *t, u8 *g, int rows, int cols)     /* the console's size from now on, its grids in g */
 {
-    t->n = (u32)trows * COLS;
+    t->rows = (u8)rows;
+    t->cols = (u8)cols;
+    t->stride = (u8)STRIDE4(cols);
+    t->n = (u32)rows * t->stride;
     t->ch = g;
     t->at = g + t->n;
     t->co = g + 2 * t->n;
@@ -161,14 +172,14 @@ static struct term *make(int w)
 {
     if (!wsp[w]) {
         struct term *t = kmalloc(sizeof *t);
-        u8 *g = kmalloc(grid_bytes(trows, COLS));
+        u8 *g = kmalloc(grid_bytes(trows, tcols));
         if (!t || !g) {
             kfree(t);
             kfree(g);
             return 0;
         }
         memset(t, 0, sizeof *t);
-        set_grid(t, g);
+        set_grid(t, g, trows, tcols);
         t->con = (u8)w;
         reset_term(t);
         wsp[w] = t;
@@ -335,17 +346,17 @@ static void flush(struct term *t)
         if (lz_n) {
             int n = gfx_jump(lz_n);
             lz_n = 0;
-            if (n >= trows)
-                whole(0, trows);
+            if (n >= ROWS)
+                whole(0, ROWS);
         }
-        for (int y = 0, k = 0; y < trows; y++) {
+        for (int y = 0, k = 0; y < ROWS; y++) {
             int x0 = LZ(y).x0, x1 = LZ(y).x1, w = LZ(y).w;
             LZ(y).x1 = LZ(y).w = 0;
             if (w) {                                    /* a whole row: filled, then its cells not blank in that */
                 u8 c = ROW(t, co, y)[WCOLS - 1];
                 if (!k) {                               /* the rows after it to fill in the same colour */
                     k = 1;                              /* (this row's flag is cleared already) */
-                    while (y + k < trows && LZ(y + k).w && ROW(t, co, y + k)[WCOLS - 1] == c)
+                    while (y + k < ROWS && LZ(y + k).w && ROW(t, co, y + k)[WCOLS - 1] == c)
                         k++;
                     gfx_fill_rows(y, k, c);
                 }
@@ -372,17 +383,18 @@ static void cursor(struct term *t, int on)
 
 static void redraw_all(struct term *t)
 {
-    whole(0, trows);
+    whole(0, ROWS);
     flush(t);
 }
 
 /* ---- scrollback ---- */
 
 /* D28: the high row of scrollback line h (0: none) */
-static u8 *hrow(const struct hpool *hp, int h)
+static u8 *hrow(const struct term *t, int h)
 {
+    const struct hpool *hp = t->hp;
     u32 r = hp ? hp->slot[h] : 0;
-    return r ? hp->ch[(r - 1) / HCHUNK] + (r - 1) % HCHUNK * COLS : 0;
+    return r ? hp->ch[(r - 1) / HCHUNK] + (r - 1) % HCHUNK * t->stride : 0;
 }
 
 /* a free row of the pool (its number), growing it by a chunk when it is full; 0: no memory. The bits are scanned a
@@ -408,7 +420,7 @@ static u32 hrow_take(struct term *t)
             hp->used[i] |= (u8)(1u << b);
             return i * 8 + b + 1;
         }
-    if (hp->nch >= HNCH || panicked || !(hp->ch[hp->nch] = kmalloc(HCHUNK * COLS)))
+    if (hp->nch >= HNCH || panicked || !(hp->ch[hp->nch] = kmalloc(HCHUNK * (u32)t->stride)))
         return 0;
     u32 r = (u32)hp->nch++ * HCHUNK;
     hp->used[r >> 3] |= (u8)(1u << (r & 7));
@@ -437,7 +449,7 @@ static __attribute__((noinline)) void hist_high(struct term *t, int y, u8 *l, in
         r = hrow_take(t);
     if (r) {
         t->hp->slot[t->hhead] = (HSLOT)r;
-        u8 *h = hrow(t->hp, t->hhead);
+        u8 *h = hrow(t, t->hhead);
         for (int x = 0; x < COLS; x++)
             h[x] = (ROW(t, at, y)[x] & A_HI) ? t->hi[RX(t, y) + (u32)x] : 0;
     } else {                                            /* no row: the line's high cells are kept as '?' */
@@ -456,19 +468,19 @@ static void hist_push(struct term *t, int y)
         u32 chip, fast;
         mem_totals(&chip, &fast);
         hlines = fast ? HLINES : HLINES / 2;            /* (the same for every console: the machine's) */
-        t->hist = kmalloc(2 * (u32)hlines * COLS);     /* (COLS bytes a line: HIST) */
+        t->hist = kmalloc(2 * (u32)hlines * t->stride);       /* (HIST) */
         if (!t->hist)
             return;
         t->hn = t->hhead = 0;
     }
     u8 *c = HIST(t, hlines + t->hhead);
     u8 *l = HIST(t, t->hhead);
-    memcpy(l, ROW(t, ch, y), COLS);
+    memcpy(l, ROW(t, ch, y), t->stride);
     u32 any = 0;                                        /* D28 21: a row without attributes: its colours as they are */
-    for (const u32 *a = (const u32 *)ROW(t, at, y), *e = a + COLS / 4; a < e; a++)
+    for (const u32 *a = (const u32 *)ROW(t, at, y), *e = a + t->stride / 4; a < e; a++)
         any |= *a;
     if (!(any & 0x09090909u) && !t->hp) {               /* (no A_INV, no A_HI) */
-        memcpy(c, ROW(t, co, y), COLS);
+        memcpy(c, ROW(t, co, y), t->stride);
         goto pushed;
     }
     int high = 0;
@@ -511,14 +523,14 @@ KCOLD static void show_back(struct term *t)
     memset(no, 0, sizeof no);
     flush(t);
     gfx_clear_text(CO_DEF);
-    for (int r = 0; r < trows; r++) {
+    for (int r = 0; r < ROWS; r++) {
         int k = t->hn - t->back + r, y = k - t->hn;     /* in the composite (scrollback then grid), 0 the oldest */
         const u8 *l, *c, *at = no, *hr = 0;
         if (y >= 0)
             l = ROW(t, ch, y), c = ROW(t, co, y), at = ROW(t, at, y);
         else {
             int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
-            l = HIST(t, h), c = HIST(t, hlines + h), hr = hrow(t->hp, h);
+            l = HIST(t, h), c = HIST(t, hlines + h), hr = hrow(t, h);
         }
         for (int x = 0, a = 0;; x++) {                  /* runs of byte cells; a high cell (D28) by itself */
             if (x < WCOLS && !(hr ? hr[x] : at[x] & A_HI))
@@ -562,112 +574,162 @@ void term_scroll_view(int delta)
     }
 }
 
-/* ---- DESIGN D28 22: a new number of rows (CON_MODE); D65: and of columns (a card's consoles) ----
+/* ---- DESIGN D28 22: a new number of rows (CON_MODE); D65: and of columns (a card's consoles); D133: a console's own ----
  * term_regrid(rows, cols): every console's grids (and high plane) for that size, before the switch; none can be had:
  * those taken are given back, -ENOMEM. term_regrid(0, 0), right after the display has changed trows and tcols to
  * that size (nothing drawn between): each console's text into its new grids, top-left aligned (a row cut or padded
  * with blanks); when the cursor's row would not fit, the rows above it that do not go into the scrollback, so the
- * cursor's row is the last one. A change of columns drops the scrollback (its lines are of the old width). The scroll
- * region is the whole screen again, the scrollback view ends, each console's foreground gets SIGWINCH. */
+ * cursor's row is the last one. The scrollback is kept: with other columns its lines are copied, cut or padded (D133;
+ * no memory for the copy: dropped). The scroll region is the whole screen again, the scrollback view ends, each
+ * console's foreground gets SIGWINCH. */
 static int clamp(int v, int lo, int hi);
-static int ocols;                       /* (between the two steps) the columns before */
-static void hist_drop(struct term *t)   /* the scrollback freed (made again at the next scroll) */
+static int nrows, ncols;                /* (between the two steps) the size the new grids were taken for */
+KCOLD static void pool_free(struct hpool *hp)
+{
+    if (hp)
+        for (int i = 0; i < hp->nch; i++)
+            kfree(hp->ch[i]);
+    kfree(hp);
+}
+KCOLD static void hist_drop(struct term *t)   /* the scrollback freed (made again at the next scroll) */
 {
     kfree(t->hist);
     t->hist = 0;
-    if (t->hp) {
-        for (int i = 0; i < t->hp->nch; i++)
-            kfree(t->hp->ch[i]);
-        kfree(t->hp);
-        t->hp = 0;
-    }
+    pool_free(t->hp);
+    t->hp = 0;
     t->hn = t->hhead = t->back = 0;
 }
-void term_regrid_cancel(void)           /* D65: the new grids given back (the switch failed after term_regrid(rows)) */
+/* a row's m cells moved to a row of n (cut, or padded with v), 4-rounded lengths apart */
+KCOLD static void row_fit(u8 *d, const u8 *s, int m, int n, int v)
+{
+    int k = m < n ? m : n;
+    memcpy(d, s, (u32)k);
+    memset(d + k, v, (u32)(STRIDE4(n) - k));
+}
+/* D133: the scrollback's lines copied from the console's columns to cols; no memory: the scrollback is dropped. A
+ * wide character cut in half by a narrower row is a space */
+KCOLD static void hist_fit(struct term *t, int cols)
+{
+    int oc = t->cols, os = t->stride, ns = STRIDE4(cols);
+    if (!t->hist || oc == cols)
+        return;
+    struct hpool *op = t->hp, *np = 0;
+    u8 *nh = kmalloc(2 * (u32)hlines * (u32)ns);
+    if (nh && op && (np = kmalloc(sizeof *np))) {
+        memcpy(np, op, sizeof *np);
+        for (np->nch = 0; np->nch < op->nch; np->nch++)
+            if (!(np->ch[np->nch] = kmalloc(HCHUNK * (u32)ns)))
+                break;
+    }
+    if (!nh || (op && (!np || np->nch < op->nch))) {
+        kfree(nh);
+        pool_free(np);
+        hist_drop(t);
+        return;
+    }
+    for (int h = 0; h < 2 * hlines; h++)
+        row_fit(nh + (u32)h * (u32)ns, t->hist + (u32)h * (u32)os, oc, cols, h < hlines ? ' ' : CO_DEF);
+    for (int h = 0; op && h < hlines; h++) {
+        u32 r = op->slot[h];
+        if (!r)
+            continue;
+        r--;
+        const u8 *o = op->ch[r / HCHUNK] + r % HCHUNK * (u32)os, *ol = t->hist + (u32)h * (u32)os;
+        u8 *n = np->ch[r / HCHUNK] + r % HCHUNK * (u32)ns;
+        row_fit(n, o, oc, cols, 0);
+        if (cols < oc && o[cols] == 0xFF && ol[cols] == 0xFF) {
+            n[cols - 1] = 0;
+            nh[(u32)h * (u32)ns + (u32)cols - 1] = ' ';
+        }
+    }
+    kfree(t->hist);
+    pool_free(op);
+    t->hist = nh;
+    t->hp = np;
+}
+/* the new grids of one console for rows x cols cells: taken (-ENOMEM: none), given back */
+KCOLD static void grid_untake(struct term *t)
+{
+    kfree(t->ng);
+    kfree(t->nhi);
+    t->ng = t->nhi = 0;
+}
+KCOLD static int grid_take(struct term *t, int rows, int cols)
+{
+    t->ng = kmalloc(grid_bytes(rows, cols));
+    if (t->hi)
+        t->nhi = kmalloc((u32)rows * (u32)STRIDE4(cols));
+    if (t->ng && (!t->hi || t->nhi))
+        return 0;
+    grid_untake(t);
+    return -ENOMEM;
+}
+/* the console's text into the grids taken: it has rows x cols cells from now on */
+KCOLD static void grid_move(struct term *t, int rows, int cols)
+{
+    if (!t->ng || (t->hi && !t->nhi))
+        panic("term: a console without its new grids");         /* (nothing but the scrollback allocates between) */
+    int orows = t->rows, oc = t->cols, drop = t->cy >= rows ? t->cy - rows + 1 : 0;
+    for (int y = 0; y < drop; y++)
+        hist_push(t, y);
+    hist_fit(t, cols);
+    u8 *och = t->ch, *ohi = t->hi;
+    const u16 *orx = t->rx;                             /* (in the old block, freed after the move) */
+    u32 on = t->n;
+    set_grid(t, t->ng, rows, cols);
+    t->hi = t->nhi;
+    t->ng = t->nhi = 0;
+    for (int y = 0, o = 0; y < rows; y++, o += t->stride) {
+        t->rx[y] = (u16)o;
+        int k = drop + y;
+        for (u32 g = 0; g < 4; g++) {                   /* ch, at, co (a grid apart), the high plane if any */
+            u8 *d = g < 3 ? t->ch + g * t->n + (u32)o : t->hi ? t->hi + o : 0;
+            if (d)
+                row_fit(d, k < orows ? (g < 3 ? och + g * on : ohi) + orx[k] : d, k < orows ? oc : 0, cols,
+                        "\40\0\7"[g]);                  /* (a blank cell: a space, no attributes, CO_DEF) */
+        }
+        if (cols < oc && k < orows && ohi) {            /* a wide character's lead left at the new last column */
+            u32 e = (u32)(o + cols) - 1, oe = orx[k] + (u32)cols;
+            if ((och[on + oe] & A_HI) && och[oe] == 0xFF && ohi[oe] == 0xFF) {
+                t->ch[e] = ' ';
+                t->at[e] = 0;
+            }
+        }
+    }
+    kfree(och);
+    kfree(ohi);
+    t->cy -= drop;
+    if (t->cx >= cols)
+        t->cx = cols - 1;
+    t->sy = clamp(t->sy - drop, 0, rows - 1);
+    t->sx = clamp(t->sx, 0, cols - 1);
+    t->top = 0;
+    t->bot = rows - 1;
+    t->back = 0;
+    t->wrap = 0;
+    t->changes++;
+}
+KCOLD void term_regrid_cancel(void)           /* D65: the new grids given back (the switch failed after term_regrid(rows)) */
 {
     for (int w = 1; w <= NCONS; w++)
-        if (wsp[w]) {
-            kfree(wsp[w]->ng);
-            kfree(wsp[w]->nhi);
-            wsp[w]->ng = wsp[w]->nhi = 0;
-        }
+        if (wsp[w])
+            grid_untake(wsp[w]);
 }
-int term_regrid(int rows, int cols)
+KCOLD int term_regrid(int rows, int cols)
 {
     if (rows) {
-        int bad = 0;
-        ocols = COLS;
-        for (int w = 1; w <= NCONS; w++) {
-            struct term *t = wsp[w];
-            if (!t || bad)
-                continue;
-            if (!(t->ng = kmalloc(grid_bytes(rows, cols))) || (t->hi && !(t->nhi = kmalloc((u32)rows * (u32)cols))))
-                bad = 1;
-        }
-        if (!bad)
-            return 0;
-        term_regrid_cancel();
-        return -ENOMEM;
-    }
-    int oc = ocols, cw = oc < COLS ? oc : COLS;
-    for (int w = 1; w <= NCONS; w++) {
-        struct term *t = wsp[w];
-        if (!t)
-            continue;
-        if (!t->ng || (t->hi && !t->nhi))
-            panic("term: a console without its new grids");     /* (nothing allocates between the two steps) */
-        if (oc != COLS)
-            hist_drop(t);
-        int orows = (int)(t->n / (u32)oc), drop = t->cy >= trows ? t->cy - trows + 1 : 0;
-        if (oc == COLS)
-            for (int y = 0; y < drop; y++)
-                hist_push(t, y);
-        u8 *och = t->ch, *ohi = t->hi;
-        const u16 *orx = t->rx;                         /* (in the old block, freed after the move) */
-        u32 on = t->n;
-        set_grid(t, t->ng);
-        t->hi = t->nhi;
-        t->ng = t->nhi = 0;
-        for (int y = 0, o = 0; y < trows; y++, o += COLS) {
-            t->rx[y] = (u16)o;
-            int k = drop + y;
-            for (u32 g = 0; g < 4; g++) {               /* ch, at, co (a grid apart), the high plane if any */
-                u8 *d = g < 3 ? t->ch + g * t->n + (u32)o : t->hi ? t->hi + o : 0;
-                if (!d)
-                    continue;
-                int c = 0;
-                if (k < orows) {
-                    memcpy(d, (g < 3 ? och + g * on : ohi) + orx[k], (u32)cw);
-                    c = cw;
-                }
-                if (c < COLS)
-                    memset(d + c, "\40\0\7"[g], (u32)(COLS - c));   /* (a blank cell: a space, no attributes, CO_DEF) */
+        nrows = rows;
+        ncols = cols;
+        for (int w = 1; w <= NCONS; w++)
+            if (wsp[w] && grid_take(wsp[w], rows, cols) < 0) {
+                term_regrid_cancel();
+                return -ENOMEM;
             }
-        }
-        if (cw < oc)                                    /* a wide character's lead left at the new last column */
-            for (int y = 0; y < trows; y++) {
-                u32 e = RX(t, y) + (u32)COLS - 1;
-                if ((t->at[e] & A_HI) && t->hi && !(t->ch[e] == 0xFF && t->hi[e] == 0xFF) && drop + y < orows) {
-                    u32 oe = orx[drop + y] + (u32)COLS;
-                    if ((och[on + oe] & A_HI) && ohi && och[oe] == 0xFF && ohi[oe] == 0xFF) {
-                        t->ch[e] = ' ';
-                        t->at[e] = 0;
-                    }
-                }
-            }
-        kfree(och);
-        kfree(ohi);
-        t->cy -= drop;
-        if (t->cx >= COLS)
-            t->cx = COLS - 1;
-        t->sy = clamp(t->sy - drop, 0, trows - 1);
-        t->sx = clamp(t->sx, 0, COLS - 1);
-        t->top = 0;
-        t->bot = trows - 1;
-        t->back = 0;
-        t->wrap = 0;
-        t->changes++;
+        return 0;
     }
+    for (int w = 1; w <= NCONS; w++)
+        if (wsp[w])
+            grid_move(wsp[w], nrows, ncols);
     for (int y = 0; y < TROWS_MAX; y++)
         lz_c[y].x1 = lz_c[y].w = 0;
     lz_n = 0;
@@ -699,9 +761,9 @@ int term_ckm(void) { return wsp[con_cur] ? wsp[con_cur]->ckm : 0; }
 static void blank_rows(struct term *t, int y, int n)
 {
     for (u8 c = bce(t); n > 0; n--, y++) {
-        memset(ROW(t, ch, y), ' ', COLS);
-        memset(ROW(t, at, y), 0, COLS);
-        memset(ROW(t, co, y), c, COLS);
+        memset(ROW(t, ch, y), ' ', t->stride);
+        memset(ROW(t, at, y), 0, t->stride);
+        memset(ROW(t, co, y), c, t->stride);
     }
 }
 
@@ -775,22 +837,22 @@ static void region_move(struct term *t, int vis, int top, int n, int up)
 
 static void scroll_up(struct term *t, int vis)          /* the region moves up one line */
 {
-    if (t->top != 0 || t->bot != trows - 1) {
+    if (t->top != 0 || t->bot != ROWS - 1) {
         region_move(t, vis, t->top, 1, 1);
         return;
     }
     hist_push(t, 0);
     u16 r0 = t->rx[0];                                  /* D28 21: the table turns by one: no cell moves */
-    for (int y = 0; y < trows - 1; y++)
+    for (int y = 0; y < ROWS - 1; y++)
         t->rx[y] = t->rx[y + 1];
-    t->rx[trows - 1] = r0;
-    blank_rows(t, trows - 1, 1);
+    t->rx[ROWS - 1] = r0;
+    blank_rows(t, ROWS - 1, 1);
     if (vis) {                                          /* noted; the flush moves the Copper's pointers */
-        if (lz_n < trows)
+        if (lz_n < ROWS)
             lz_n++;
         lz_off++;
-        LZ(trows - 1).x1 = 0;
-        whole(trows - 1, 1);
+        LZ(ROWS - 1).x1 = 0;
+        whole(ROWS - 1, 1);
     }
 }
 
@@ -798,7 +860,7 @@ static void linefeed(struct term *t, int vis)
 {
     if (t->cy == t->bot)
         scroll_up(t, vis);
-    else if (t->cy < trows - 1)
+    else if (t->cy < ROWS - 1)
         t->cy++;
 }
 
@@ -835,17 +897,17 @@ static void erase_screen(struct term *t, int vis, int mode)
     if (mode == 2 || mode == 3) {
         if (mode == 3)
             hist_drop(t);                               /* (CON-03: ESC[3J, as Linux and xterm: the scrollback too) */
-        blank_rows(t, 0, trows);
+        blank_rows(t, 0, ROWS);
         if (vis)
-            whole(0, trows);
+            whole(0, ROWS);
         return;
     }
     if (mode == 0) {
         clear_cells(t, vis, t->cy, t->cx, WCOLS);
-        if (t->cy + 1 < trows) {
-            blank_rows(t, t->cy + 1, trows - t->cy - 1);
+        if (t->cy + 1 < ROWS) {
+            blank_rows(t, t->cy + 1, ROWS - t->cy - 1);
             if (vis)
-                whole(t->cy + 1, trows - t->cy - 1);
+                whole(t->cy + 1, ROWS - t->cy - 1);
         }
     } else {
         if (t->cy) {
@@ -949,16 +1011,16 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         return;                                         /* private sequences (CSI > c, CSI ? 6 n ...): not ours */
     t->wrap = 0;
     switch (c) {
-    case 'A': t->cy = clamp(t->cy - n, t->cy >= t->top ? t->top : 0, trows - 1); break;
-    case 'B': t->cy = clamp(t->cy + n, 0, t->cy <= t->bot ? t->bot : trows - 1); break;
+    case 'A': t->cy = clamp(t->cy - n, t->cy >= t->top ? t->top : 0, ROWS - 1); break;
+    case 'B': t->cy = clamp(t->cy + n, 0, t->cy <= t->bot ? t->bot : ROWS - 1); break;
     case 'C': t->cx = clamp(t->cx + n, 0, WCOLS - 1); break;
     case 'D': t->cx = clamp(t->cx - n, 0, WCOLS - 1); break;
-    case 'E': t->cy = clamp(t->cy + n, 0, trows - 1); t->cx = 0; break;
-    case 'F': t->cy = clamp(t->cy - n, 0, trows - 1); t->cx = 0; break;
+    case 'E': t->cy = clamp(t->cy + n, 0, ROWS - 1); t->cx = 0; break;
+    case 'F': t->cy = clamp(t->cy - n, 0, ROWS - 1); t->cx = 0; break;
     case 'G': t->cx = clamp(arg(t, 0, 1) - 1, 0, WCOLS - 1); break;
-    case 'd': t->cy = clamp(arg(t, 0, 1) - 1, 0, trows - 1); break;
+    case 'd': t->cy = clamp(arg(t, 0, 1) - 1, 0, ROWS - 1); break;
     case 'H': case 'f':
-        t->cy = clamp(arg(t, 0, 1) - 1, 0, trows - 1);
+        t->cy = clamp(arg(t, 0, 1) - 1, 0, ROWS - 1);
         t->cx = clamp(arg(t, 1, 1) - 1, 0, WCOLS - 1);
         break;
     case 'J':
@@ -1004,15 +1066,15 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
         clear_cells(t, vis, t->cy, t->cx, t->cx + n > WCOLS ? WCOLS : t->cx + n);
         break;
     case 'S':                                           /* scroll up: the whole screen into the scrollback, as a */
-        if (t->top == 0 && t->bot == trows - 1)         /* line feed at the bottom would */
-            for (int i = 0; i < n && i < trows; i++) scroll_up(t, vis);
+        if (t->top == 0 && t->bot == ROWS - 1)         /* line feed at the bottom would */
+            for (int i = 0; i < n && i < ROWS; i++) scroll_up(t, vis);
         else
             region_move(t, vis, t->top, n, 1);
         break;
     case 'T': region_move(t, vis, t->top, n, 0); break;
     case 'r': {                                         /* scroll region */
-        int tp = arg(t, 0, 1) - 1, bt = arg(t, 1, trows) - 1;
-        if (tp >= 0 && bt < trows && tp < bt) { t->top = tp; t->bot = bt; }
+        int tp = arg(t, 0, 1) - 1, bt = arg(t, 1, ROWS) - 1;
+        if (tp >= 0 && bt < ROWS && tp < bt) { t->top = tp; t->bot = bt; }
         t->cx = t->cy = 0;
         break;
     }
@@ -1235,7 +1297,7 @@ static __attribute__((noinline, optimize("O2"))) void put1_more(struct term *t, 
             case 'M':
                 if (t->cy == t->top) region_move(t, vis, t->top, 1, 0); else if (t->cy > 0) t->cy--;
                 return;
-            case 'c': reset_term(t); if (vis) whole(0, trows); return;
+            case 'c': reset_term(t); if (vis) whole(0, ROWS); return;
             }
             if (ch >= 0x20 && ch <= 0x2F)               /* ESC ( B and the like: swallowed up to the final byte */
                 t->esc = E_ESCI;
@@ -1419,7 +1481,12 @@ void term_putc(int w, char c)
     term_write(w, &c, 1);
 }
 
-int term_size(void) { return (trows << 16) | COLS; }
+int term_size(int con)                  /* console con's rows << 16 | columns (D133: its own; one never used: the next's) */
+{
+    struct term *t = con >= 1 && con <= NCONS ? wsp[con] : 0;
+    return t ? ROWS << 16 | COLS : trows << 16 | tcols;
+}
+int term_page(void) { return (term_size(con_cur) >> 16) - 1; }      /* Shift+Page's step: the shown console's */
 
 /* is anyone on console w? (a live process whose controlling tty it is) */
 int con_in_use(int w)
@@ -1539,7 +1606,7 @@ static void rules_set(struct term *t, u8 r)
  * big-endian first */
 static long con_read(struct term *t, struct uconread *r, u32 cs)
 {
-    u32 k = r->ncells / cs, all = (u32)trows * COLS;
+    u32 k = r->ncells / cs, all = (u32)ROWS * COLS;
     if (k > all)
         k = all;
     if (k && !user_ok_wr(current, r->cells, k * cs))
@@ -1554,7 +1621,7 @@ static long con_read(struct term *t, struct uconread *r, u32 cs)
         c[1] = a & (A_INV | A_UND | A_BOLD);
         c[2] = t->co[i];
     }
-    r->rows = (u16)trows;
+    r->rows = (u16)ROWS;
     r->cols = COLS;
     r->crow = (u16)t->cy;
     r->ccol = (u16)t->cx;

@@ -423,8 +423,8 @@ it does not know, D62 6).
   real Pi (the mailbox, the HVS reading the lists, its frame count, the EDID check of `auto`), the left mouse button at
   boot (FS-UAE's mouse cannot be held through the boot by the cage rig), `CARD_LOAD` after `CARD_CLOSE` (gfxcard asks
   `CARD_INFO` first, so only a second driver file would show the refusal), the card's level-2 interrupt staying off
-  (no interrupt counter is shown to programs), a column change while the scrollback holds lines above U+00FF (the
-  scrollback is dropped then), ZINE with the consoles on a card.
+  (no interrupt counter is shown to programs), ZINE with the consoles on a card. (The scrollback over a change of
+  columns, high cells with it: kept since D133, `term-test`.)
 
 ## 17. Later (not built)
 
@@ -432,8 +432,7 @@ The GD542x's colour expansion from system memory for the console's glyphs (8 byt
 64); Piccolo, Piccolo SD64, Spectrum (the same chips, their own switch register), the Picasso IV (needs its ROM to test),
 16 and 24 bits on the Cirrus cards, the hardware cursor and pointer sprites, the HVS's sprite as the pointer, more than
 16 pens on a card, a console font of 8 x 16, the consoles and the desktop on two different outputs at once; a ZINE
-program that programs the card; the hidden chipset console's bitplane DMA off while the consoles are on a card; the
-scrollback kept (padded) when the columns grow; screens of their own shown through the card's chipset picture.
+program that programs the card; the hidden chipset console's bitplane DMA off while the consoles are on a card; screens of their own shown through the card's chipset picture.
 
 ## 18. As built (branch nrtg, 2026-12-06, FS-UAE)
 

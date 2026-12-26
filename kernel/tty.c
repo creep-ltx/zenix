@@ -789,7 +789,7 @@ u16 ptm_poll(int i)
 int tty_size(int i)
 {
     if (!is_pty(i))
-        return term_size();
+        return term_size(i);
     struct tty *t = get(i);
     return t->rows << 16 | t->cols;
 }
