@@ -106,6 +106,11 @@ static void dirty(int row, int x0, int x1)
     if (x0 < d0[row]) d0[row] = (unsigned char)x0;
     if (x1 > d1[row]) d1[row] = (unsigned char)x1;
 }
+static void exposed(const struct dpyev *e)     /* the cells it names */
+{
+    for (int r = e->y / ch; r <= (e->y + e->h - 1) / ch; r++)
+        dirty(r, e->x / cw, (e->x + e->w + cw - 1) / cw);
+}
 static int any_dirty(void)
 {
     for (int r = 0; r < rows; r++)
@@ -370,7 +375,11 @@ int main(int argc, char **argv)
         if (got < 0) break;
         if (!got) continue;
         if (e.type == EV_RESIZE) resize(e.w, e.h);
-        else if (e.type == EV_EXPOSE) break;
+        else if (e.type == EV_EXPOSE) { /* (drawn before it was shown: again; no resize does it when 80 columns fit) */
+            exposed(&e);
+            present();
+            break;
+        }
     }
     int pid = 0;
     if (!given) {
@@ -427,9 +436,9 @@ int main(int argc, char **argv)
         int got, gone = 0;
         while ((got = dpy_next(&e, 0)) > 0) {
             if (e.type == EV_KEY) key(&e);
-            else if (e.type == EV_EXPOSE) { /* the rows it names (scrolls still pending shown first: screen rows) */
+            else if (e.type == EV_EXPOSE) { /* (scrolls still pending shown first: screen rows) */
                 present();
-                for (int r = e.y / ch; r <= (e.y + e.h - 1) / ch; r++) dirty(r, e.x / cw, (e.x + e.w + cw - 1) / cw);
+                exposed(&e);
             } else if (e.type == EV_RESIZE) resize(e.w, e.h);
             else if (e.type == EV_CLOSE) gone = 1;
             else if (e.type == EV_MENU) menu(&e);
@@ -464,7 +473,7 @@ int main(int argc, char **argv)
                 break;
             if (got && (e.type == EV_EXPOSE || e.type == EV_RESIZE)) {
                 if (e.type == EV_RESIZE) resize(e.w, e.h);
-                else for (int r = e.y / ch; r <= (e.y + e.h - 1) / ch; r++) dirty(r, e.x / cw, (e.x + e.w + cw - 1) / cw);
+                else exposed(&e);
                 present();
                 dpy_flush();
             }
