@@ -61,6 +61,7 @@ static void info(int kind, int ticks, const char *fmt, ...)
     if (ticks) zt_info_timeout(bar, ticks);
     say("bar %s", m);
 }
+static const char *recs(int n) { return n == 1 ? "record" : "records"; }
 static const char *base_of(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
 static void show_title(void)
 {
@@ -306,7 +307,7 @@ static void status(void)
     t[0] = 0;
     if (have()) {
         int all = zb_count(B, T);
-        if (mode == M_TOTALS) n = snprintf(t, sizeof t, "Totals of %d records%s", vn, TOT.more ? " (more groups than fit)" : "");
+        if (mode == M_TOTALS) n = snprintf(t, sizeof t, "Totals of %d %s%s", vn, recs(vn), TOT.more ? " (more groups than fit)" : "");
         else if (mode == M_FORM && form_row >= vn) n = snprintf(t, sizeof t, "A new record (%d there)", vn);
         else if (mode == M_FORM) n = snprintf(t, sizeof t, "Record %d of %d", form_row + 1, vn);
         else n = snprintf(t, sizeof t, "%d record%s", vn, vn == 1 ? "" : "s");
@@ -909,8 +910,8 @@ static void ask_gone(int table)
     int f = cur_field();
     if (!have() || (!table && f < 0)) return;
     gone_what = table;
-    if (table) snprintf(t, sizeof t, "Remove the table %s and its %d records? This is not undone.", TP->name, zb_count(B, T));
-    else snprintf(t, sizeof t, "Remove the field %s from all %d records? This is not undone.", TP->f[f].name, zb_count(B, T));
+    if (table) snprintf(t, sizeof t, "Remove the table %s and its %d %s? This is not undone.", TP->name, zb_count(B, T), recs(zb_count(B, T)));
+    else snprintf(t, sizeof t, "Remove the field %s from all %d %s? This is not undone.", TP->f[f].name, zb_count(B, T), recs(zb_count(B, T)));
     zt_info(bar, ZTI_WARN, t, b, 2, gone_answer);
 }
 static void take_answer(void)
@@ -1039,7 +1040,11 @@ static void start_bar(void)
 {
     static const char *const b[] = { "From a template", "Empty", "Open..." };
     if (B) return;
-    zt_info(bar, ZTI_INFO, "No database is open. A new one:", b, 3, start_answer);
+    static char t[340];                 /* why the one asked for did not open stands before the question */
+    if (!(bar->flags & ZWF_HIDE) && bar->nlab) return;          /* (asked already) */
+    int bad = !(bar->flags & ZWF_HIDE) && bar->group == ZTI_ERROR && bar->text;
+    if (bad) snprintf(t, sizeof t, "%s. Instead:", bar->text);
+    zt_info(bar, bad ? ZTI_ERROR : ZTI_INFO, bad ? t : "No database is open. A new one:", b, 3, start_answer);
 }
 static int rd_fd(void *ctx, char *p, int cap) { return sys_read(*(int *)ctx, p, (u32)cap); }
 static int wr_fd(void *ctx, const char *p, int n) { int r = sys_write(*(int *)ctx, p, (u32)n); return r < 0 ? r : r == n ? 0 : -ENOSPC; }
@@ -1109,7 +1114,7 @@ static void out_to(const char *p)
         r = zb_csv_out(B, &V, strstr(t, ".tsv") ? '\t' : point == ',' ? ';' : ',', wr_fd, &fd);
         work_done();
         sys_close(fd);
-        if (r < 0) info(ZTI_ERROR, 0, "%s: %s", base_of(t), zb_why(r)); else info(ZTI_OK, 400, "%s: %d records", base_of(t), vn);
+        if (r < 0) info(ZTI_ERROR, 0, "%s: %s", base_of(t), zb_why(r)); else info(ZTI_OK, 400, "%s: %d %s", base_of(t), vn, recs(vn));
         say("csv %s: %d records in %u ms (%u of them the file made)", base_of(t), vn, (sys_hrtime() - t0) / 709u, (t1 - t0) / 709u);
         return;
     }
@@ -1157,7 +1162,7 @@ static void import_from(const char *p)
     if (r < 0) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), r == -ENOENT ? "nothing in it" : r == -E2BIG ? "a line, a text or its columns (64 at most) are more than Base takes" : zb_why(r)); tabs_show(); reopen(0); return; }
     schema_changed();
     table_show(r);
-    info(ZTI_OK, 600, "%d records read into the new table %s", rows, TP->name);
+    info(ZTI_OK, 600, "%d %s read into the new table %s", rows, recs(rows), TP->name);
     say("read %s: %d records, %d fields in %u ms", base_of(p), rows, TP->nf, (sys_hrtime() - t0) / 709u);
 }
 
@@ -1376,7 +1381,12 @@ static int keyhook(struct dpyev *e)
     if (e->type != EV_KEY || !mine || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_t = sys_hrtime();
-    if (win->focus == bar) return 0;
+    if (win->focus == bar) {            /* a question: its buttons have the keys, but the window can still be closed, a database opened */
+        const struct kbind *q = k ? keys_find(&K, k, 0) : 0;
+        if (!q || (q->act != A_CLOSE && (B || (q->act != A_NEW && q->act != A_OPEN && q->act != A_HELP)))) return 0;
+        act(q->act);
+        return 1;
+    }
     if (win->focus != grid && win->focus != form_f) win->focus = grid;
     const struct kbind *b = 0;
     if (k) {

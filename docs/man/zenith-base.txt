@@ -115,6 +115,8 @@ NOTES
     even that fails, Base changes nothing more, and opening the file
     again puts it right from the journal. A database is open in one Base
     at a time; one left open by a power cut can be opened at once.
+    When a database cannot be opened, the bar says why and offers to open
+    another or make a new one.
 
     Memory: the records are not read into memory; 128 KB of the file's
     pages are kept (1 MB when 8 MB are free), so a table of 100,000

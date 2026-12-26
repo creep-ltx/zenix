@@ -252,6 +252,7 @@ def run_check(out, serial, parts):
     if "small" in parts:
         check(has("table Records: 5 records, 10 fields") and has("query: 3 of 5 records") and has("totals: 3 of 5 records"), "small: a database made on the PC opened on 640 x 256, a query, its totals")
         check(has("bar coll.zbase is open in another Base window") and sum(x.startswith("opened coll.zbase") for x in say) == 1, "small: a second Base on an open database is refused; a lock left by a power cut is taken")
+        check(sum(x == "closed" for x in say) == 2 and say.index("closed") < next((i for i, x in enumerate(say) if x == "view form"), 0), "small: Ctrl+W closes the window that has no database")
         check(not os.path.exists(out + "/coll.zbase-l") and not os.path.exists(out + "/coll.zbase-j"), "small: no lock and no journal left beside the closed database")
         for n in ("small-table", "small-form", "small-totals"):
             check(drawn(out, n, 640, 256), "small: the picture %s is drawn" % n)
@@ -259,7 +260,7 @@ def run_check(out, serial, parts):
         for n in ("4", "8", "16"):
             k = sum("record 6 Format 'LP' shows 'LP'" in x for x in say)
             check(k >= 1 and has("record 6 Title 'Tago Mago' shows 'Tago Mago'"), "chip, %s colours: a record typed into the last row" % n)
-        check(sum(x.startswith("totals: 6 of 6 records") for x in say) >= 3 and sum(x == "view form" for x in say) >= 3, "chip: the form and the totals at 4, 8 and 16 colours")
+        check(sum(x.startswith("query: 1 of 6 records") for x in say) >= 3 and sum(x.startswith("totals: 1 of 6 records") for x in say) >= 3 and sum(x == "view form" for x in say) >= 3, "chip: the form, a query and its totals at 4, 8 and 16 colours")
     if "floor" in parts:
         check(has("table Records: 100000 records") and has("sorted by Year"), "floor: 100,000 records opened and sorted by a new index on 4 MB")
     print("base-test: %d passed, %d failed" % (passes, fails))
