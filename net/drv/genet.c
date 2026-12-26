@@ -24,7 +24,7 @@
 #include "genet.h"
 
 #define PROBE_ARG "--probe-rangeops"
-#define GN_AWAKE 2000           /* microseconds awake after a frame that gets an answer was sent */
+#define GN_AWAKE 5000           /* microseconds awake after a frame that gets an answer was sent */
 #define GN_ACK   54             /* bytes: Ethernet, IP and TCP headers and nothing more (netd sends no TCP options in an ACK) */
 #define REGION ((GN_NRX + DRV_BATCH) * GN_BUF)  /* netd's 32 receive and 16 send buffers: 72 KB */
 
@@ -248,9 +248,13 @@ int main(int argc, char **argv)
      * of a quiet network) keep nobody awake either. No longer than needed: awake it takes turns with every other process
      * (two ticks of it: a message and its answer between two others 9 -> 15 us on the PiStorm). The clock is started by the
      * first look that finds nothing, not by the frame: reading it for every frame (two calls, and the E-clock is a chip on
-     * the Amiga's bus) took the downloads from 22 to 19 MB/s */
-    enum { NOTHING, SENT, WAITING } await = NOTHING;
-    u32 since = 0;
+     * the Amiga's bus) took the downloads from 22 to 19 MB/s.
+     * An answer can take longer to begin (a NAS thinks 3-5 ms about 32 KB), and with netd's window of 16 KB it comes in
+     * several turns: frames received while waiting start the time again, but only until the second tick after the frame
+     * that asked. 2 ms and no new start: NFS reads 2.7 -> 1.1 MB/s, asleep between the turns. A new start at every
+     * arrival: a long upload never lets the driver rest (17.7 -> 14 MB/s) */
+    enum { NOTHING, SENT, ANSWERED, WAITING } await = NOTHING;
+    u32 since = 0, asked = 0;
     int since_us = 0;
     for (int idle = 0;;) {
         if (drv_wait(idle > 2 ? 2 : idle ? 1 : 0) < 0) break;
@@ -278,10 +282,16 @@ int main(int argc, char **argv)
         moved |= send_pending() | (q.x.ntx != 0) | (nrx != 0);
         for (u32 k = 0; k < q.x.ntx; k++)
             if (q.x.tx[k].piece[0].len > GN_ACK) await = SENT;
+        if (await == WAITING && nrx && gn_ticks() - asked < 2) await = ANSWERED;
         if (moved || q.x.more || npend || nlate) { idle = 0; continue; }
-        if (await == SENT) { since = gn_ticks(); since_us = sys_usec(); await = WAITING; }
-        if (await == WAITING && !gn_awake(since, since_us)) await = NOTHING;
-        idle = await == WAITING ? 0 : idle + 1;
+        if (await == SENT || await == ANSWERED) {
+            since = gn_ticks();
+            since_us = sys_usec();
+            if (await == SENT) asked = since;
+            await = WAITING;
+        }
+        if (await && !gn_awake(since, since_us)) await = NOTHING;
+        idle = await ? 0 : idle + 1;
     }
     gn_stop(&g);
     gn_log(&g, "the doorbell closed (ifdown, or netd is gone): the chip stopped");
