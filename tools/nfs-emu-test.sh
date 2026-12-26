@@ -232,7 +232,7 @@ EOS
     for f in b-mount b-ls b-k; do get "/tmp/$f.txt" > "$OUT/$f.txt"; done
     ok=0; [ $rc = 0 ] && has b-mount.txt '^nfs0 +/nas +nfs ' && ok=1
     check "b: an fstab line naming the NAS with no server: the login prompt within 50 s, the mount listed (lazy)" $ok "$(cat "$OUT/b-mount.txt"; tail -3 "$OUT/b.log")"
-    ok=0; [ "$(tr '\n' '|' < "$OUT/b-ls.txt")" = "big.bin|dir|hello.txt|link|prog|suidid|åäö.txt|st=0|" ] && ok=1
+    ok=0; [ "$(tr '\n' '|' < "$OUT/b-ls.txt")" = "big.bin|dir|hello.txt|link|mega.bin|prog|suidid|åäö.txt|st=0|" ] && ok=1
     check "b: the first ls /nas waits for the server (started 60 s after the boot), then answers" $ok "$(cat "$OUT/b-ls.txt"; grep -a 'nfs0' "$OUT/b-k.txt")"
     e2fsck -fn "$IMG" > "$OUT/e2fsck-b.log" 2>&1 && echo "PASS b: the host's e2fsck finds the root clean" || { echo "FAIL b: e2fsck"; pass=0; }
 }
