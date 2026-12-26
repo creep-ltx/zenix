@@ -26,6 +26,7 @@ struct os {
     struct { char cond; char to[40]; } map[4];
     /* the sheets */
     int sh, r, c, rr, rowst, ncols;
+    struct area cond;                   /* the cells of the conditions being read */
     struct { int n; u16 st; } *cs; int ncs;     /* the columns' own looks, for cells that name none */
     int *at; int nat;                   /* the row's filled columns */
     int cr, fst, npar, away, frame, arr, ferr;  /* away: the depth of a drawing or a note inside the cell */
@@ -627,7 +628,38 @@ static void ct_open(struct xml *x, const char *el)
         else if (!X->onsheet) left(L_PICTURE);
     } else if (el_is("table:tracked-changes")) x->skip = x->depth;
     else if (el_is("table:content-validation")) left(L_VALID);
-    else if (el_is("calcext:conditional-format")) left(L_COND);
+    else if (el_is("calcext:conditional-format")) {
+        X->cond.sh = -1;
+        if (!(v = xa(x, "calcext:target-range-address")) || !X->tab || !addr(v, &X->cond) || X->cond.sh != X->sh) { X->cond.sh = -1; left(L_COND); }
+    } else if (el_is("calcext:color-scale") || el_is("calcext:data-bar") || el_is("calcext:icon-set") || el_is("calcext:date-is")) left(L_COND);
+    else if (el_is("calcext:condition") && X->cond.sh >= 0) {
+        const char *c = xa(x, "calcext:value");
+        const char *nm = xa(x, "calcext:apply-style-name");
+        const struct look *l = look_of(nm, 'c');
+        char u[200];
+        int m = 0;
+        for (const char *p = nm; !l && p && *p && m < (int)sizeof u - 5; p++) {        /* (the name as shown: _5f_ stands for _ in the style's own) */
+            if (isalnum((u8)*p) || (u8)*p >= 0x80 || *p == '-' || *p == '.') u[m++] = *p;
+            else m += snprintf(u + m, 5, "_%02x_", (u8)*p);
+        }
+        u[m] = 0;
+        if (!l && m) l = look_of(u, 'c');
+        char op[4] = "", t[CR_TEXT + 20];
+        if (!c || !l || strlen(c) >= sizeof t - 4) { left(L_COND); return; }
+        const struct style *s = &X->b->style[l->st];
+        if (!strncmp(c, "contains-text(\"", 15) && c[strlen(c) - 1] == ')' && !(c + 15)[zd_span(c + 15, "*?~", 0)]) {
+            strcpy(op, "=*");
+            snprintf(t, sizeof t, "%s", c + 14);
+            strcpy(t + strlen(t) - 2, "*\"");
+        } else {
+            int n = c[0] == '!' && c[1] == '=' ? 2 : zd_span(c, "<>=", 1);
+            if (n < 1 || n > 2) { left(L_COND); return; }
+            strcpy(op, *c == '!' ? "<>" : n == 2 ? c[0] == '<' ? c[1] == '>' ? "<>" : "<=" : ">=" : *c == '<' ? "<" : *c == '>' ? ">" : "=");
+            snprintf(t, sizeof t, "%s", c + n);
+        }
+        int e = zd_rule(X->j, &X->cond, op, t, s->fg, s->bg);
+        if (e) x->err = e;
+    }
     else if (el_is("table:data-pilot-table")) left(L_PIVOT);
     else if (el_is("table:database-range")) {
         X->fdb = -1;
@@ -1266,6 +1298,26 @@ static void names_out(struct zout *o, const struct book *b)
     }
     if (b->nnm) zo_s(o, "</table:named-expressions>");
 }
+static void rules_out(struct zout *o, const struct book *b, int sh)
+{
+    const struct sheet *h = b->sh[sh];
+    if (!h->rules) return;
+    zo_s(o, "<calcext:conditional-formats>");
+    for (int i = 0; i < h->rules->n; i++) {
+        const struct crule *k = &h->rules->v[i];
+        if (k->q.wild && !zd_part(k)) { zd_left(o->j, L_COND); continue; }
+        zo_s(o, "<calcext:conditional-format calcext:target-range-address=\"");
+        place_out(o, h, k->a.r0, k->a.c0, 0);
+        zo_s(o, ":");
+        place_out(o, h, k->a.r1, k->a.c1, 0);
+        zo_f(o, "\"><calcext:condition calcext:apply-style-name=\"cond%d-%d\" calcext:value=\"", sh, i);
+        zo_rule(o, k, 1);
+        zo_s(o, "\" calcext:base-cell-address=\"");
+        place_out(o, h, k->a.r0, k->a.c0, 0);
+        zo_s(o, "\"/></calcext:conditional-format>");
+    }
+    zo_s(o, "</calcext:conditional-formats>");
+}
 static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
@@ -1305,6 +1357,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     }
     r = h->nhid > at ? h->nhid : at ? at : 1;
     rows_to(o, h, &at, h->pr && h->pr->h1 >= r ? h->pr->h1 + 1 : r);
+    rules_out(o, b, sh);
     zo_s(o, "</table:table>");
     wk_close(&w);
     return 0;
@@ -1406,7 +1459,16 @@ int ods_write(struct filejob *j)
     zo_s(o, XMLHEAD "<office:document-styles");
     zo_s(o, NSS);
     zo_s(o, "<office:styles><style:default-style style:family=\"table-cell\"><style:text-properties fo:font-size=\"10pt\"/></style:default-style>"
-         "<style:style style:name=\"Default\" style:family=\"table-cell\"/></office:styles></office:document-styles>");
+         "<style:style style:name=\"Default\" style:family=\"table-cell\"/>");
+    for (int s = 0; s < b->nsh; s++)    /* (the looks of conditions are the document's, by name) */
+        for (int i = 0; b->sh[s]->rules && i < b->sh[s]->rules->n; i++) {
+            const struct crule *k = &b->sh[s]->rules->v[i];
+            zo_f(o, "<style:style style:name=\"cond%d-%d\" style:family=\"table-cell\" style:parent-style-name=\"Default\">", s, i);
+            if (k->bg) zo_f(o, "<style:table-cell-properties fo:background-color=\"#%06x\"/>", k->bg & 0xFFFFFF);
+            if (k->fg) zo_f(o, "<style:text-properties fo:color=\"#%06x\"/>", k->fg & 0xFFFFFF);
+            zo_s(o, "</style:style>");
+        }
+    zo_s(o, "</office:styles></office:document-styles>");
     zo_end(o);
     zo_begin(o, "settings.xml", 0);
     zo_s(o, XMLHEAD "<office:document-settings" ONS " xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" xmlns:ooo=\"http://openoffice.org/2004/office\""

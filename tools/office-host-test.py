@@ -526,6 +526,39 @@ def part_names():
     check(bool(r), "names: 20000 damaged copies of a document with names and a page setup, no harm: %s" % r)
 
 
+def part_rules():
+    """colours by a condition: what is seen, its order, undone, moved with rows and columns, in every file"""
+    data = ["set A1 5", "set A2 -3", "set A3 Late again", "set A4 2026-12-24", "set A5 =A1*2", "set B1 yes"]
+    expect("rules: seen while they hold, the newest first, live, undone", data + ["rule A1:A9 0 1F8D4D0 <0", "seen A1", "seen A2", "set A1 -9", "seen A1", "seen A5", "seen A9", "seen B1", "rule A1:A3 1B00020 0 <=-3", "seen A2", "seen A5", "undo", "seen A2"],
+           ["0 0", "0 1f8d4d0", "0 1f8d4d0", "0 1f8d4d0", "0 0", "0 0", "1b00020 0", "0 1f8d4d0", "rule", "0 1f8d4d0"])
+    expect("rules: texts, a part of a text, empty cells, a day", data + ["rule A1:B9 0 1000001 *late*", "rule B1:B9 0 1000002 yes", "rule A4 0 1000003 >=2026-12-24", "rule B3:B4 0 1000004 =", "seen A3", "seen B1", "seen A4", "seen B3", "seen B5", "seen A1"],
+           ["0 1000001", "0 1000002", "0 1000003", "0 1000004", "0 0", "0 0"])
+    expect("rules: the same condition again changes its colour; nothing takes away what touches", ["rule A1:A9 0 1000001 >1", "rule A1:A9 0 1000002 >1", "rules 0", "rule C1:C2 0 1000003 >1", "rule A9:B9 0 0", "rules 0", "undo", "rules 0"],
+           ["A1:A9 >1 0 1000002", "C1:C2 >1 0 1000003", "rule", "C1:C2 >1 0 1000003, A1:A9 >1 0 1000002"])
+    expect("rules: with rows and columns, gone with them, undone", ["rule B3:C9 0 1000001 >1", "rule A1:A2 0 1000002 <1", "rows 0 2", "rules 0", "cols 0 -1", "rules 0", "undo", "undo", "rules 0", "rows 2 -20", "rules 0"],
+           ["A3:A4 <1 0 1000002, B5:C11 >1 0 1000001", "A5:B11 >1 0 1000001", "cols", "rows", "A1:A2 <1 0 1000002, B3:C9 >1 0 1000001", "A1:A2 <1 0 1000002"])
+    got = session(["rule A1:A2 0 1000001 %s" % ("x" * 63), "rules 0", "rule A1:A2 0 1000001 %s" % ("x" * 62), "rules 0"])
+    check(got[0].startswith("error -") and got[1] == "none" and got[2].startswith("A1:A2 =xxx"), "rules: a condition too long is refused %s" % got[:2])
+    want = "A1:A9 <0 0 1f8d4d0, B1:B9 =*late \"x\" & co* 1b00020 1fff2c4, C1:C9 =say \"hi\" 0 1dcefd6, D1:D9 >=2.5 0 1000005, E1:E9 <> 0 1000006, F1:F9 <>7 0 1000007"
+    cmds = ["rule F1:F9 0 1000007 <>7", "rule E1:E9 0 1000006 <>", "rule D1:D9 0 1000005 >=2.5", 'rule C1:C9 0 1DCEFD6 say "hi"', 'rule B1:B9 1B00020 1FFF2C4 *late "x" & co*', "rule A1:A9 0 1F8D4D0 <0"]
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/cr.%s" % (T, ext)
+        c = [x if ext == "zsheet" else x.replace('late "x" & co', "late & co") for x in cmds]
+        w = want if ext == "zsheet" else want.replace('late "x" & co', "late & co")
+        session(["set A1 -1"] + c + ["page 0 A1:C9 1-1", ("save " if ext == "zsheet" else "write ") + p])
+        got = session([("load " if ext == "zsheet" else "read ") + p, "rules 0", "seen A1"])
+        check(got[-2:] == [w, "0 1f8d4d0"] and "conditions" not in got[0], "rules: kept in a .%s %s" % (ext, got))
+        if ext != "zsheet" and shutil.which("soffice"):
+            to = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", T + "/cro", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/cro/cr.%s" % (T, to), "rules 0", "seen A1"])
+            check(sorted(got[1].split(", ")) == sorted(w.split(", ")) and got[-1] == "0 1f8d4d0", "rules: .%s through LibreOffice into its other kind %s" % (ext, got))
+    session(["set A1 -1"] + cmds + ["save %s/crf.zsheet" % T])
+    r = run("fuzz", "", T + "/crf.zsheet", "20000", "7")
+    check(bool(r), "rules: 20000 damaged copies, no harm: %s" % r)
+
+
 def part_xml():
     f = T + "/t.xml"
     open(f, "w").write('<?xml version="1.0"?>\n<!-- c > -- --><!DOCTYPE a [ <!ENTITY b "c"> ]><a x="1 &lt; 2>" y = \'&#229;&#x1F600;"\' ><b>t&amp;u<![CDATA[<raw>&]]></b><c /><skip z="1"><d/>no</skip>e</a>\n')
@@ -1025,7 +1058,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "rules": part_rules, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

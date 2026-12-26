@@ -107,6 +107,12 @@ void zd_names_back(struct filejob *j, char (*old)[32]);
 /* a filter's condition read: n texts in t, a NUL after each, for the column at (from the area's first one) -> 0, -ENOMEM */
 int zd_fcol(struct sheet *h, int at, int kind, int both, int top, int n, const struct sb *t);
 struct pageset *zd_page(struct filejob *j, int sh);      /* how the sheet is printed, to be changed: the usual at first; 0: no memory */
+/* a condition of a file, op "<" and its value 0 or "a text": a colour by it for the area; what cannot be is left out */
+struct zout;
+int zd_rule(struct filejob *j, const struct area *a, const char *op, const char *v, unsigned fg, unsigned bg);     /* 0, -ENOMEM */
+void zo_rule(struct zout *o, const struct crule *k, int ods);   /* its value as a file has it */
+int zd_span(const char *s, const char *set, int in);     /* s's first bytes that are in the set (in 1) or are not (0) */
+const char *zd_part(const struct crule *k);     /* *abc*: abc (static); 0: no such condition */
 struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a);      /* the sheet's filter begun; 0: none there */
 /* a condition's text ">5" -> its operator (OP_EQ ..), its value as a file has it in t (cap) */
 int zd_crit(const char *s, char *t, int cap);

@@ -165,7 +165,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -293,6 +293,28 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_begin(B, name);
             bk_page(B, atoi(a1), &p);
             if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "rule")) {       /* rule A1:C9 FG BG [CONDITION] */
+            unsigned fg = 0, bg = 0;
+            int k = 0;
+            area(a1, &a);
+            sscanf(rest, "%*s %x %x %n", &fg, &bg, &k);
+            bk_begin(B, name);
+            bk_rule(B, &a, k ? rest + k : "", fg, bg);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "rules")) {
+            const struct crules *k = B->sh[atoi(a1)]->rules;
+            for (int i = 0; k && i < k->n; i++) {
+                char u[16], v[16];
+                fx_refname(k->v[i].a.r0, k->v[i].a.c0, u);
+                fx_refname(k->v[i].a.r1, k->v[i].a.c1, v);
+                printf("%s%s:%s %s %x %x", i ? ", " : "", u, v, k->v[i].t, k->v[i].fg, k->v[i].bg);
+            }
+            puts(k ? "" : "none");
+        } else if (!strcmp(op, "seen")) {       /* the colours a cell is drawn with */
+            struct style w;
+            area(a1, &a);
+            const struct style *s = bk_look(B, a.sh, a.r0, a.c0, bk_cell(B, a.sh, a.r0, a.c0), &w);
+            printf("%x %x\n", s->fg, s->bg);
         } else if (!strcmp(op, "name")) {       /* name 1!A1:C9 [TEXT] */
             area(a1, &a);
             bk_begin(B, name);

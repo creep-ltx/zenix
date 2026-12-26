@@ -4,14 +4,14 @@
  * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
 
-enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES };
+enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES, U_RULES };
 struct uent {                           /* one change: what was there before */
     struct uent *next;
     u8 kind, sh, col;
     u16 c, style;
     int r, n;
     struct val v;
-    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; };
+    union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; struct crules *cr; };
 };
 struct ustep { struct ustep *next; const char *what; struct uent *e; };
 
@@ -117,6 +117,7 @@ static void uent_free(struct uent *e)
     else if (e->kind == U_CHART) free(e->ch);
     else if (e->kind == U_PAGE) free(e->pr);
     else if (e->kind == U_NAMES) free(e->nm);
+    else if (e->kind == U_RULES) free(e->cr);
     else if (e->kind == U_SHEET && e->s) {
         struct sheet *s = e->s;
         for (int c = 0; c < s->ncol; c++) {
@@ -133,6 +134,7 @@ static void uent_free(struct uent *e)
         free(s->hid);
         fl_free(s->flt);
         free(s->pr);
+        free(s->rules);
         for (int i = 0; i < s->nch; i++) free(s->ch[i]);
         free(s->ch);
         free(s);
@@ -202,6 +204,7 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
         return 0;
     }
     case U_FLT: { struct filter *o = b->sh[e->sh]->flt; b->sh[e->sh]->flt = e->flt; e->flt = o; return 0; }
+    case U_RULES: { struct crules *o = b->sh[e->sh]->rules; b->sh[e->sh]->rules = e->cr; e->cr = o; return 0; }
     case U_NAMES: { struct aname *o = b->nm; int n = b->nnm; b->nm = e->nm; b->nnm = e->n; e->nm = o; e->n = n; return 0; }
     case U_PAGE: { struct pageset *o = b->sh[e->sh]->pr; b->sh[e->sh]->pr = e->pr; e->pr = o; return 0; }
     case U_CHART: { struct chart *o = b->sh[e->sh]->ch[e->n]; b->sh[e->sh]->ch[e->n] = e->ch; e->ch = o; return 0; }
@@ -263,7 +266,7 @@ int bk_page(struct book *b, int sh, const struct pageset *p)
     return change(b, e);
 }
 /* x0 .. x1 after n lines came in (n > 0) or went out at `at`; the sheet's last line stays its end. *x1 < 0: nothing is left */
-static void span(int *x0, int *x1, int at, int n, int max)
+void bk_span(int *x0, int *x1, int at, int n, int max)
 {
     int k = -n, end = *x1 == max - 1;
     if (*x1 < 0) return;
@@ -275,12 +278,19 @@ static void span(int *x0, int *x1, int at, int n, int max)
     if (end || *x1 >= max) *x1 = max - 1;
     if (*x0 > *x1) { *x0 = 0; *x1 = -1; }
 }
+int bk_swap_rules(struct book *b, int sh, struct crules *k)
+{
+    struct uent *e = ent(b, U_RULES, sh, 0, 0);
+    if (!e) { free(k); return b->err; }
+    e->cr = k;
+    return change(b, e);
+}
 static void page_lines(struct book *b, int sh, int col, int at, int n)
 {
     if (!b->sh[sh]->pr) return;
     struct pageset p = *b->sh[sh]->pr, was = p;
-    if (col) { if (p.r1 >= 0) { span(&p.c0, &p.c1, at, n, FX_COLS); if (p.c1 < 0) p.r1 = -1; } }
-    else { span(&p.r0, &p.r1, at, n, FX_ROWS); span(&p.h0, &p.h1, at, n, FX_ROWS); }
+    if (col) { if (p.r1 >= 0) { bk_span(&p.c0, &p.c1, at, n, FX_COLS); if (p.c1 < 0) p.r1 = -1; } }
+    else { bk_span(&p.r0, &p.r1, at, n, FX_ROWS); bk_span(&p.h0, &p.h1, at, n, FX_ROWS); }
     if (memcmp(&p, &was, sizeof p)) bk_page(b, sh, &p);
 }
 int bk_chart(struct book *b, int sh, int at, struct chart *c)
@@ -736,6 +746,7 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
     if ((r = lines_room(b, sh, col, at, n))) return b->err = r;
     int lost = bk_filter_lines(b, sh, col, at, n);
     page_lines(b, sh, col, at, n);
+    bk_rule_lines(b, sh, col, at, n);
     if (!col && n < 0 && b->sh[sh]->nhid > at) bk_keep_hid(b, sh);      /* (what the rows were comes back at an undo) */
     if (n < 0) {                        /* what goes is kept for undo, its looks and widths too */
         struct area a = { sh, col ? 0 : at, col ? at : 0, col ? FX_ROWS - 1 : at - n - 1, col ? at - n - 1 : FX_COLS - 1 };

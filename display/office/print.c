@@ -48,10 +48,9 @@ static int cw(const struct sheet *s, int c, int dig, int sc)
     return (int)((long long)(u * dig / 8 + 2 * PAD) * sc / 1000);
 }
 /* the text of a cell at x (its own left edge), as far as `right`; clipped when it is longer */
-static void put(struct book *b, const struct cell *k, int x, int y, int w, int right, int rh)
+static void put(struct book *b, const struct cell *k, const struct style *s, int x, int y, int w, int right, int rh)
 {
     static char t[512];
-    const struct style *s = &b->style[k->style];
     unsigned col = 0;
     int pad = (int)((long)PAD * size / SIZE), room = w - 2 * pad, n;
     const char *p = t;
@@ -165,8 +164,9 @@ static int make(struct book *b, struct pdfjob *j)
                     for (int c = c0; c < c1; c++) {     /* the grounds and lines first: texts go over them */
                         const struct cell *q = bk_cell(b, j->sh, r, c);
                         int w = cw(s, c, dig, sc);
-                        if (q && q->style) {
-                            const struct style *st = &b->style[q->style];
+                        if ((q && q->style) || s->rules) {
+                            struct style as;
+                            const struct style *st = bk_look(b, j->sh, r, c, q, &as);
                             if (st->bg) pw_fill(P, x, y, w, rh, st->bg & 0xFFFFFF);
                             if (st->flags & ST_LINE_T) pw_fill(P, x, y, w, 600, 0);
                             if (st->flags & ST_LINE_B) pw_fill(P, x, y + rh - 600, w, 600, 0);
@@ -182,7 +182,8 @@ static int make(struct book *b, struct pdfjob *j)
                         if (!empty(q)) {
                             int right = x + w;
                             for (int e = c + 1; e < (ps && ps->r1 >= 0 ? cols : c1 + 20) && right < W - m && empty(bk_cell(b, j->sh, r, e)); e++) right += cw(s, e, dig, sc);
-                            put(b, q, x, y, w, right > W - m ? W - m : right, rh);
+                            struct style as;
+                            put(b, q, bk_look(b, j->sh, r, c, q, &as), x, y, w, right > W - m ? W - m : right, rh);
                         }
                         x += w;
                     }
