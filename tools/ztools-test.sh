@@ -7,7 +7,7 @@
 # Batch 2 (D71 12): archive (a zip: a folder, extract, add; a tar.gz), connect (places added, a failing mount, one
 # removed), pdf (a written PDF: find on page 2, zoom; pycairo's with embedded TrueType when there is pycairo).
 # usage: tools/ztools-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZX_PART="calc monitor ..." only those;
-#        ZX_THEMES="daylight ..." only those themes; ZT_SHOTS=DIR keeps the screenshots as ztools-TOOL-THEME-*.png)
+#        ZX_THEMES="daylight ..." only those themes; an argument daylight|heritage|undercity|small: that run alone; ZT_SHOTS=DIR keeps the screenshots as ztools-TOOL-THEME-*.png)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zx-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-ztools.XXXXXX")}; mkdir -p "$OUT"
@@ -15,6 +15,8 @@ B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
 TOOLS=${ZX_PART:-calc monitor shot software mdview help archive connect pdf look}
 THEMES=${ZX_THEMES:-daylight heritage undercity}
+# one run of the four as a job of its own (tools/check.sh SPLIT: 126 minutes in one job were 4 boots' work in a row)
+case "$1" in "") ;; small) THEMES="";; *) THEMES="$1"; ZX_NOSMALL=1;; esac
 progs=""
 for t in $TOOLS; do progs="$progs $B/zenith-$t.zx"; done
 case " $TOOLS " in *" mdview "*|*" help "*) progs="$progs $B/img-png.zx";; esac
