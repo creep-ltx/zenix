@@ -12,6 +12,7 @@
 #   desk  a terminal window of the desktop: its text after scrolling, bold, underlined and inverse, against the font
 #         file pixel by pixel; its size asked for and after five columns less; 8 x 8 again for the next terminal when
 #         console-font says so; seq timed in both (printed: an emulator's figures)
+#         (needs python3 with Pillow and numpy)
 # usage: tools/con7-test.sh [pal|chip|lace|shot|desk ...]   (default all)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-con7-serial}
@@ -122,11 +123,11 @@ EOF
     L=$OUT/desk.log; tr -d '\r' < "$OUT/desk.serial.log" > "$L"
     python3 tools/colour-test.py columns "$OUT/desk-columns.png" > "$OUT/dgeom"; check "desk: the geometry from termtest columns" $?
     grep -qx 'size7 24 80' "$L"; rc=$?; check "desk: a terminal of 7 x 7 cells, 80 columns and 24 rows ($(grep '^size7 ' "$L"))" $rc
-    python3 tools/cell7-check.py "$OUT/desk-desk7.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 80
+    python3 tools/cell7-check.py "$OUT/desk-desk7.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 80 16 32
     check "desk: its text after scrolling is the font file's, pixel by pixel" $?
     grep -qx 'size7b 24 75' "$L"; rc=$?; check "desk: five columns less: the program sees 75 ($(grep '^size7b' "$L"))" $rc
     grep -q '^size8 24 7[89]$' "$L"; rc=$?; check "desk: console-font zenix-8x8: the next terminal is 8 x 8 ($(grep '^size8' "$L"))" $rc
-    ! python3 tools/cell7-check.py "$OUT/desk-desk8.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 78 >/dev/null
+    ! python3 tools/cell7-check.py "$OUT/desk-desk8.png" "$OUT/dgeom" "$B/microknight7.zcf" "$OUT/want.txt" 24 78 16 32 >/dev/null
     check "desk: ... and its text is not the 7 x 7 font's" $?
     grep -q '^deskend' "$L" && ! grep -qi 'panic:' "$L"; check "desk: the script reached its end" $?
     echo "seq 1 2000 in a terminal window, three times each, 7 x 7 then 8 x 8 (an emulator's figures):"
