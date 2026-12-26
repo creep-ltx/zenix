@@ -37,6 +37,11 @@ struct zt_sheet {
     /* a column's heading instead of its letters (0: the letters): *t the text (kept by the program) -> 1: an arrow up beside
      * it (sorted by it), 2: an arrow down, 0: none */
     int (*head)(struct zt_w *w, int c, const char **t);
+    /* how many text lines high a row is (0: every row is one): asked for the rows it draws and passes, so it is to be
+     * quick. high: a row's lower edge dragged in the numbers, n lines (0: let go; -1: a double click, what fits) */
+    int (*tall)(struct zt_w *w, int r);
+    void (*high)(struct zt_w *w, int r, int n);
+    short lh;                           /* the kit's: each line after a row's first */
 };
 struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open);      /* open: a double click on the cursor's cell */
 void zt_sheet_goto(struct zt_w *w, int r, int c, int extend);   /* the cursor there, in view; extend: the area up to there */
@@ -45,6 +50,7 @@ void zt_sheet_scroll(struct zt_w *w, int top, int left);
 void zt_sheet_cells(struct zt_w *w, int r0, int c0, int r1, int c1);    /* drawn again */
 /* the upper left corner of a cell as a pane has it: it may lie far outside the window */
 void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y);
+int zt_sheet_down(const struct zt_w *w, int r, int px); /* the row whose edge is nearest px pixels below r's (above) */
 int zt_sheet_row(const struct zt_w *w, int r, int n);   /* the row n shown rows below r (n < 0: above), as far as there are any */
 /* the cursor's cell edited in place: its text in buf (cap bytes; w->len, w->cur, as a field), all: chosen whole; buf 0: it
  * ends, with cap -1: the program changed the text or the cursor itself, drawn again */

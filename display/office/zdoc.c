@@ -67,6 +67,12 @@ struct pageset *zd_page(struct filejob *j, int sh)
     if (!h->pr && (h->pr = malloc(sizeof usual))) *h->pr = usual;
     return h->pr;
 }
+int zd_rows_end(const struct sheet *h)
+{
+    int n = h->nrowh;
+    while (n > h->nhid && !bk_hand(h, n - 1)) n--;
+    return n > h->nhid ? n : h->nhid;
+}
 static void say_left(struct filejob *j)
 {
     int n = 0;

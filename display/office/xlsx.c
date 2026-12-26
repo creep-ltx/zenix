@@ -37,7 +37,7 @@ struct xs {
     int *str; int nstr;
     int phon;                           /* inside <rPh>: not the text's */
     /* a sheet */
-    int sh, r, c, st_n, colfar;
+    int sh, r, c, st_n, colfar, rowdef;     /* rowdef: its rows' usual height, 1/1000 point */
     char type, ftype;                   /* the cell's t=, the formula's */
     int si, has_f, has_v;
     struct sb F, V;
@@ -307,7 +307,7 @@ static void st_open(struct xml *x, const char *el)
         } else if (is(el, "alignment")) {
             v = xa(x, "horizontal");
             if (v && !is(v, "general")) X->st.align = (u8)(is(v, "right") ? 3 : is(v, "center") || is(v, "centerContinuous") || is(v, "distributed") ? 2 : 1);
-            if (xa_on(x, "wrapText", 0)) left(L_WRAP);
+            if (xa_on(x, "wrapText", 0)) X->st.flags |= ST_WRAP;
             v = xa(x, "vertical");
             if (xa_int(x, "textRotation", 0) || xa_int(x, "indent", 0) || is(v, "top") || is(v, "center")) left(L_ALIGN);
         }
@@ -516,9 +516,14 @@ static void sh_open(struct xml *x, const char *el)
         x->in = x->depth;               /* (its cells: quick_cell) */
         X->c = -1;
         if (xa_on(x, "hidden", 0) && X->r >= 0 && X->r < FX_ROWS && bk_rawhide(X->b->sh[X->sh], X->r, X->r)) { x->err = -ENOMEM; return; }
-        if (xa_on(x, "customHeight", 0)) left(L_HEIGHT);
+        if (xa_on(x, "customHeight", 0) && X->r >= 0 && X->r < FX_ROWS && (v = xa(x, "ht"))) {       /* in whole lines of the sheet's usual height */
+            int m = zd_milli(v, 0), d = X->rowdef > 5000 ? X->rowdef : 15000, n = m > 409000 ? RH_MAX : (m + d / 2) / d;
+            if (bk_rawrowh(X->b->sh[X->sh], X->r, (n < 1 ? 1 : n > RH_MAX ? RH_MAX : n) | RH_HAND)) { x->err = -ENOMEM; return; }
+        }
         int s = xa_on(x, "customFormat", 0) ? xa_int(x, "s", 0) : 0;
         if (s > 0 && s < X->nxf && zd_shown_look(X->b, X->xf[s].st)) left(L_AREAS);
+    } else if (is(el, "sheetFormatPr")) {
+        X->rowdef = (v = xa(x, "defaultRowHeight")) ? zd_milli(v, 0) : 0;
     } else if (is(el, "col")) {
         int a = xa_int(x, "min", 0), b = xa_int(x, "max", 0), s = xa_int(x, "style", 0);
         if (xa_on(x, "hidden", 0)) left(L_HIDDEN);
@@ -954,7 +959,11 @@ static int styles_out(struct zout *o, const struct book *b)
         int f = s->fmt < FMT_N ? num[s->fmt] : 164 + s->fmt - FMT_DATE;
         zo_f(o, "<xf numFmtId=\"%d\" fontId=\"%d\" fillId=\"%d\" borderId=\"%d\" xfId=\"0\"%s%s%s%s", f, l[i].font, l[i].fill, s->flags >> 4,
              f ? " applyNumberFormat=\"1\"" : "", l[i].font ? " applyFont=\"1\"" : "", s->bg ? " applyFill=\"1\"" : "", s->flags >> 4 ? " applyBorder=\"1\"" : "");
-        if (s->align) zo_f(o, " applyAlignment=\"1\"><alignment horizontal=\"%s\"/></xf>", al[s->align & 3]);
+        if (s->align || s->flags & ST_WRAP) {
+            zo_s(o, " applyAlignment=\"1\"><alignment");
+            if (s->align) zo_3(o, " horizontal=\"", al[s->align & 3], "\"");
+            zo_s(o, s->flags & ST_WRAP ? " wrapText=\"1\"/></xf>" : "/></xf>");
+        }
         else zo_s(o, "/>");
     }
     zo_s(o, "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>");
@@ -964,9 +973,16 @@ static int styles_out(struct zout *o, const struct book *b)
     free(l);
     return 0;
 }
-static void hidden_out(struct zout *o, const struct sheet *h, int from, int to)         /* the rows from up to `to` that are hidden and empty */
+static void row_out(struct zout *o, const struct sheet *h, int r, const char *end)
 {
-    for (int r = from; r < to && r < h->nhid; r++) if (bk_ishid(h, r)) zo_d(o, "<row r=\"", r + 1, "\" hidden=\"1\"/>");
+    int n = bk_hand(h, r);
+    zo_d(o, "<row r=\"", r + 1, bk_ishid(h, r) ? "\" hidden=\"1\"" : "\"");
+    if (n) zo_d(o, " ht=\"", n * 13, "\" customHeight=\"1\"");
+    zo_s(o, end);
+}
+static void rows_out(struct zout *o, const struct sheet *h, int from, int to)   /* the empty rows from up to `to` that are hidden or have a height of their own */
+{
+    for (int r = from; r < to; r++) if (bk_ishid(h, r) || bk_hand(h, r)) row_out(o, h, r, "/>");
 }
 static void rules_out(struct zout *o, const struct book *b, int sh)
 {
@@ -1161,11 +1177,12 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
             zo_f(o, "<col min=\"%d\" max=\"%d\" width=\"%d.%03d\" customWidth=\"1\"/>", c + 1, c + 1, m / 1000, m % 1000);
         }
     zo_s(o, any ? "</cols><sheetData>" : "<sheetData>");
+    int rend = zd_rows_end(h);
     while ((r = wk_row(&w)) >= 0 && !o->err) {
         const struct cell *k;
-        if (h->nhid) hidden_out(o, h, at, r);
+        if (at < rend) rows_out(o, h, at, r < rend ? r : rend);
         at = r + 1;
-        zo_d(o, "<row r=\"", r + 1, bk_ishid(h, r) ? "\" hidden=\"1\">" : "\">");
+        row_out(o, h, r, ">");
         while ((k = wk_cell(&w, &c))) {
             fx_refname(r, c, nm);
             zo_3(o, "<c r=\"", nm, "\"");
@@ -1202,7 +1219,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         }
         zo_s(o, "</row>");
     }
-    hidden_out(o, h, at, h->nhid);
+    rows_out(o, h, at, rend);
     zo_s(o, "</sheetData>");
     if (h->flt) filter_out(o, h->flt);
     rules_out(o, b, sh);

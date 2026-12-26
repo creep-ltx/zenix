@@ -71,6 +71,12 @@ DESCRIPTION
     cells have that fill while it holds, the newest condition first;
     nothing at all takes the conditions of the chosen cells away.
 
+    Wrap the text (Format, or Alt+W) breaks a long text into lines within
+    its column, and its row gets as high as it needs, also when the text,
+    the column or the font changes; the same again turns it off. A row's
+    lower edge, dragged among the row numbers, sets a height by hand, 1 to
+    30 lines; pressed twice it is as high as its texts need again.
+
     Sort up and Sort down order the chosen rows, or the block of filled
     cells around the cursor (its headings stay on top), by the cursor's
     column; formulas go along with their rows. Find (Ctrl+F, F3 the next
@@ -125,7 +131,8 @@ DESCRIPTION
 
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
-    underlined, colours, lines, alignment, column widths, the rows and
+    underlined, colours, lines, alignment, wrapped text, column widths,
+    heights set by hand (in whole text lines), the rows and
     columns that stay in view, filters, hidden rows, colours by such
     conditions, charts of the four kinds, all the sheets, what is printed
     (.ods: the cells and the rows on every page only). Save for Excel and
@@ -210,9 +217,13 @@ NOTES
     parts and the rest as one, and no negative ones. Copying cells does
     not copy a chart that lies on them.
 
-    Not there yet: merged cells, more than one text line in a
-    cell, the financial and statistical functions, lists
-    in { }, charts with series piled up or with two axes, hidden columns.
+    A row shows at most 30 text lines. Texts stand at the foot of a high
+    row. A new line cannot be typed in a cell; one that comes with a file
+    is kept, and shown where the text is wrapped.
+
+    Not there yet: merged cells, the financial and statistical functions,
+    lists in { }, charts with series piled up or with two axes, hidden
+    columns.
 
     From .xlsx and .ods: names for cells are kept; a name
     of one sheet only, or of something else, becomes what it stands for;

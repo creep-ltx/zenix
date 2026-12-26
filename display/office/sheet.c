@@ -150,7 +150,7 @@ static int font_of(const struct style *s) { return s->flags & ST_BOLD ? ZF_BOLD 
 static int empty_text(const struct cell *k) { return !k || (k->v.t == VT_EMPTY && !k->f); }
 static int left_text(const struct cell *k)      /* a text that may go on into the empty cells at its right */
 {
-    return k && k->v.t == VT_STR && k->v.len && B->style[k->style].align < 2;
+    return k && k->v.t == VT_STR && k->v.len && B->style[k->style].align < 2 && !(B->style[k->style].flags & ST_WRAP);
 }
 /* the row last looked at: which cell's text reaches into (r, c): its column (-1 none), its right end in pixels from
  * the left edge of c. The grid asks from left to right: one look serves a row */
@@ -182,6 +182,31 @@ static int joined(struct zt_w *w, int r, int c)
     return sp.src >= 0;
 }
 static int tw_of(void *ctx, int flags, const char *s, int n) { (void)ctx; return tw(flags & ST_BOLD ? ZF_BOLD : flags & ST_ITALIC ? ZF_ITALIC : ZF_UI, s, n); }
+static int fbut(int hh);
+static int head_of(int r, int c) { const struct filter *f = H->flt; return f && r == f->r0 && c >= f->c0 && c <= f->c1; }      /* (a filter's button lies in it) */
+/* ---- rows of several lines: how high one is is found when it is first drawn, and kept (RH_*) until it changes ---- */
+static int wraps(const struct cell *k) { return k && k->v.t == VT_STR && B->style[k->style].flags & ST_WRAP; }
+static int room_of(int r, int c) { int v = col_w(0, c) - 1; return v - 2 * zt_th.unit - (head_of(r, c) && v > 3 * fbut(G.rh - 1) ? fbut(G.rh - 1) + 1 : 0); }
+static int tall(struct zt_w *w, int r)
+{
+    int n = 1, show;
+    (void)w;
+    if (r < H->nrowh && H->rowh[r] && !(H->rowh[r] & RH_OLD)) return H->rowh[r] & RH_LINES;
+    if (r >= G.urows) return 1;
+    for (int c = 0; c < H->ncol && n < RH_MAX; c++) {
+        const struct cell *k = bk_cell(B, S, r, c);
+        if (!wraps(k)) continue;
+        int m = 0, room = room_of(r, c), f = B->style[k->style].flags;
+        for (int i = 0; i < k->v.len && m < RH_MAX; m++) i += bk_wrap(tw_of, 0, f, k->v.s + i, k->v.len - i, room, &show);
+        if (m > n) n = m;
+    }
+    bk_rawrowh(H, r, n);                /* (no memory: found again the next time) */
+    return n;
+}
+static void tall_old(struct sheet *h, int r)    /* a row, or all of them (r < 0), to be found again */
+{
+    for (int i = r < 0 ? 0 : r; i < h->nrowh && (r < 0 || i == r); i++) if (h->rowh[i] && !(h->rowh[i] & RH_HAND)) h->rowh[i] |= RH_OLD;
+}
 static int light(unsigned c) { return (int)(2 * (c >> 16 & 255) + 5 * (c >> 8 & 255) + (c & 255)) / 8; }
 /* a colour the document or a format names, made to be read on what lies behind it in any theme: too near it, it goes
  * half way to white or black */
@@ -195,6 +220,8 @@ static unsigned readable(unsigned fg, unsigned bg)
 static int fbut(int hh) { int b = hh - 2; return b > 11 * zt_th.unit ? 11 * zt_th.unit : b; }
 static void filter_button(int id, int c, int x, int y, int ww, int hh)
 {
+    y += hh - (G.rh - 1);               /* (a high row: at its last line) */
+    hh = G.rh - 1;
     int b = fbut(hh), on = fl_col(H->flt, c) != 0, n = (b / 2) | 1;
     x += ww - b - 1;
     y += (hh - b) / 2;
@@ -205,8 +232,7 @@ static void filter_button(int id, int c, int x, int y, int ww, int hh)
 static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel);
 static int draw_cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel)
 {
-    const struct filter *f = H->flt;
-    if (!f || r != f->r0 || c < f->c0 || c > f->c1) return draw_text(w, r, c, x, y, ww, hh, sel);
+    if (!head_of(r, c)) return draw_text(w, r, c, x, y, ww, hh, sel);
     draw_text(w, r, c, x, y, ww, hh, sel);
     filter_button(w->win->id, c, x, y, ww, hh);
     return 0;
@@ -228,6 +254,7 @@ static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
         if (s->flags & ST_LINE_L) zt_fill(id, x, y, 1, hh, lc);
         if (s->flags & ST_LINE_R) zt_fill(id, x + ww - 1, y, 1, hh, lc);
     }
+    int lines = (hh + 1 - G.rh) / (G.lh ? G.lh : 1) + 1, ty = y + hh - (G.rh - 1) + (G.rh - zt_font[ZF_UI].height) / 2;      /* texts stand at the row's foot */
     if (empty_text(k)) {                /* the rest of a long text at the left */
         spill(r, c);
         if (sp.src < 0) return 0;
@@ -235,14 +262,29 @@ static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
         const struct cell *q = bk_cell(B, S, r, src);
         const struct style *qs = bk_look(B, S, r, src, q, &qas);
         for (int i = src; i < c; i++) tx -= col_w(w, i);
-        zt_text(id, font_of(qs), tx + pad, y + (hh - zt_font[ZF_UI].height + 1) / 2, sel ? fg : qs->fg ? readable(qs->fg & 0xFFFFFF, bg) : fg,
+        zt_text(id, font_of(qs), tx + pad, ty, sel ? fg : qs->fg ? readable(qs->fg & 0xFFFFFF, bg) : fg,
                 -1, q->v.s, q->v.len > 1000 ? 1000 : q->v.len);
         return end > ww + 1 && empty_text(bk_cell(B, S, r, c + 1));
     }
     unsigned col = 0;
-    if (H->flt && r == H->flt->r0 && c >= H->flt->c0 && c <= H->flt->c1 && s->align != 1 && ww > 3 * fbut(hh)) ww -= fbut(hh) + 1;        /* (beside the button) */
+    int broken = wraps(k);
+    if (head_of(r, c) && (s->align != 1 || broken) && ww > 3 * fbut(G.rh - 1)) ww -= fbut(G.rh - 1) + 1;        /* (beside the button) */
     int room = ww - 2 * pad, n;
     const char *p = t;
+    if (broken) {                       /* its lines, as many as the row has */
+        int m = 0, show, len = k->v.len;
+        p = k->v.s;
+        for (int i = 0; i < len && m < lines; m++) i += bk_wrap(tw_of, 0, s->flags, p + i, len - i, room, &show);
+        ty -= (m - 1) * G.lh;
+        for (int i = 0; m > 0; m--, ty += G.lh) {
+            int took = bk_wrap(tw_of, 0, s->flags, p + i, len - i, room, &show), v = s->align > 1 || s->flags & ST_UNDER ? tw(f, p + i, show) : 0;
+            int tx = x + pad + (v < room ? s->align == 3 ? room - v : s->align == 2 ? (room - v) / 2 : 0 : 0);
+            if (show) zt_text(id, f, tx, ty, fg, -1, p + i, show);
+            if (s->flags & ST_UNDER) zt_fill(id, tx, ty + G.lh - 1, v, 1, fg);
+            i += took;
+        }
+        return 0;
+    }
     if (k->v.t == VT_STR && B->style[k->style].fmt < FMT_N) {
         p = k->v.s;
         n = k->v.len > 1000 ? 1000 : k->v.len;
@@ -253,7 +295,6 @@ static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
     if (al != 1 || k->v.t == VT_STR) wide = tw(f, p, n);
     if (al == 3 && wide <= room) tx = x + ww - pad - wide;
     if (al == 2 && wide <= room) tx = x + (ww - wide) / 2;
-    int ty = y + (hh - zt_font[ZF_UI].height + 1) / 2;
     zt_text(id, f, tx, ty, fg, -1, p, n);
     if (s->flags & ST_UNDER) zt_fill(id, tx, ty + zt_font[ZF_UI].height - 1, wide ? wide : tw(f, p, n), 1, fg);
     return al == 1 && k->v.t == VT_STR && wide > room + pad && c + 1 < FX_COLS && empty_text(bk_cell(B, S, r, c + 1));
@@ -351,16 +392,32 @@ static int ntq, tq_all;
 static void touch(struct book *b, int sh, int r, int c)
 {
     if (r >= 0 && H->nch && b == B) for (int i = 0; i < H->nch; i++) if (H->ch[i] && !ch_new_look[i]) ch_new_look[i] = (u8)ch_reads(H->ch[i], S, sh, r, c);
+    if (sh < b->nsh) tall_old(b->sh[sh], r);
     if ((sh != S && r >= 0) || tq_all) return;
     if (r < 0 || ntq == NTOUCH) { tq_all = 1; return; }
     tq[ntq].r = r;
     tq[ntq++].c = c;
 }
-static void rows_shown(void) { G.hid = H->hid; G.nhid = H->nhid; G.over = H->nch ? over : 0; }        /* (a step may have moved the sheet's bits) */
+static void rows_shown(void)            /* (a step may have moved the sheet's bits) */
+{
+    G.hid = H->hid;
+    G.nhid = H->nhid;
+    G.over = H->nch ? over : 0;
+    int any = 0;
+    for (int i = 0; i < B->nstyle && !any; i++) any = B->style[i].flags & ST_WRAP;
+    for (int i = 0; i < H->nrowh && !any; i++) any = H->rowh[i] & RH_HAND;
+    if (!any != !G.tall) tq_all = 1;
+    G.tall = any ? tall : 0;            /* (a document without them does not ask) */
+}
 static void redraw_touched(void)
 {
     sp.r = -1;
+    extent();
     rows_shown();
+    for (int i = 0; i < ntq && G.tall && !tq_all; i++) {        /* a row that needs another height moves the ones below it */
+        int r = tq[i].r, was = r < H->nrowh && H->rowh[r] ? H->rowh[r] & RH_LINES : 1;
+        tq_all = tall(grid, r) != was;
+    }
     if (tq_all) zt_draw(grid);
     else for (int i = 0; i < ntq; i++) {        /* with the empty cells its text may have covered, or covers now */
         int a = tq[i].c, e = a, r = tq[i].r;
@@ -375,7 +432,6 @@ static void redraw_touched(void)
         ch_new_look[i] = 0;
     }
     ntq = tq_all = 0;
-    extent();
     status_due = 1;
 }
 
@@ -620,7 +676,7 @@ static void on_resize(struct zt_w *w, int c, int px)
         for (int r = 0; r < rows; r++) {
             const struct cell *k = bk_cell(B, S, r, c);
             if (!k) { r |= CHUNK - 1; continue; }
-            if (k->v.t == VT_EMPTY) continue;
+            if (k->v.t == VT_EMPTY || wraps(k)) continue;
             int n = bk_shown(B, k, t, sizeof t, 0), v = tw(font_of(&B->style[k->style]), t, n);
             if (v > most) most = v;
         }
@@ -648,7 +704,26 @@ static void on_resize(struct zt_w *w, int c, int px)
     }
     u = ((px - pad) * 8 + cw / 2) / cw;
     H->colw[c] = (u16)(u < 4 ? 4 : u > 1200 ? 1200 : u);
+    tall_old(H, -1);
     sp.r = -1;
+}
+static void on_high(struct zt_w *w, int r, int n)       /* a row's height dragged, as a width */
+{
+    static int before, row = -1;
+    (void)w;
+    if (n > 0) {
+        if (row < 0) { row = r; before = bk_hand(H, r); }
+        bk_rawrowh(H, r, (n > RH_MAX ? RH_MAX : n) | RH_HAND);
+        G.tall = tall;
+        return;
+    }
+    if (!n && row != r) return;
+    n = n ? 0 : bk_hand(H, r);          /* (twice pressed: as its texts need) */
+    if (row == r) bk_rawrowh(H, r, before ? before | RH_HAND : 0);
+    row = -1;
+    bk_begin(B, "Row height");
+    bk_rowh(B, S, r, n);
+    done();
 }
 
 /* ================================================================ files */
@@ -1083,7 +1158,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
        A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
-       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_N };
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_WRAP, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1095,7 +1170,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
     "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
-    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when" };
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when", "wrap" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1106,7 +1181,7 @@ static const char defaults[] =
     "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
     "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
     "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<C-h> replace\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
-    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n";
+    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n<M-w> wrap\n";
 static struct kbind binds[112];
 static struct keyset K = { actname, A_N, binds, 0, 112, "" };
 
@@ -1590,6 +1665,7 @@ static int on_press(struct zt_w *w, int x, int y, int pane, int dbl)
     if (H->nch && charts_need() && chp->press(chart_host(), x, y, pane, dbl)) return 1;
     if (!f) return 0;
     zt_sheet_at(w, pane, f->r0, f->c0, &cx, &cy);
+    if (G.tall) cy += (tall(w, f->r0) - 1) * G.lh;
     if (y < cy || y >= cy + G.rh - 1 || bk_ishid(H, f->r0)) return 0;
     for (int c = f->c0; c <= f->c1; c++) {
         int v = col_w(w, c), b = fbut(G.rh - 1);
@@ -1671,6 +1747,7 @@ static void act(int a)
     case A_BOLD: flag("Bold", ST_BOLD); break;
     case A_ITALIC: flag("Italic", ST_ITALIC); break;
     case A_UNDER: flag("Underline", ST_UNDER); break;
+    case A_WRAP: flag("Wrap the text", ST_WRAP); break;
     case A_LINET: flag("Line above", ST_LINE_T); break;
     case A_LINEB: flag("Line below", ST_LINE_B); break;
     case A_SHADE: {
@@ -1826,7 +1903,7 @@ static void on_menu(struct zt_win *w, int m, int item)
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
-        { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
+        { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_WRAP },
         { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_WHENRED, A_WHENYELLOW, A_WHENGREEN },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
         { A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW },
@@ -1837,7 +1914,7 @@ static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\tName these cells...\n"
-    "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
+    "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\tWrap the text\n"
     "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\tRed when...\tYellow when...\tGreen when...\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"
     "Page\tPrint only these cells\tPrint the whole sheet\tThese rows on every page\tUpright or on its side\tA4 or Letter\tFitted or full size\tNarrower margins\tWider margins\tShow what is set\n"
@@ -1853,7 +1930,7 @@ static void tab_chosen(struct zt_w *w)
     sheet_show(v);
 }
 static void f_return(struct zt_w *w) { (void)w; if (asking) take_answer(); else if (editing && commit()) act(A_ENTER); }
-static void theme_changed(void) { latin_ok = 0; sp.r = -1; if (chp) chp->theme(); }
+static void theme_changed(void) { latin_ok = 0; sp.r = -1; for (int i = 0; i < B->nsh; i++) tall_old(B->sh[i], -1); if (chp) chp->theme(); }
 static void setting(const char *k, const char *v)
 {
     if (!strcmp(k, "grid-lines")) lines_on = strcmp(v, "no") != 0;
@@ -1908,6 +1985,7 @@ int main(int argc, char **argv)
     G.joined = joined;
     G.moved = moved;
     G.resize = on_resize;
+    G.high = on_high;
     G.pick = on_pick;
     G.ended = on_ended;
     G.typed = on_typed;

@@ -4,7 +4,7 @@
  * again. Who reads whom and the recalculation are recalc.c's. */
 #include "fx.h"
 
-enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES, U_RULES };
+enum { U_CELL, U_LINES, U_COLW, U_SHEET, U_NAME, U_HID, U_FLT, U_CHART, U_PAGE, U_NAMES, U_RULES, U_ROWH };
 struct uent {                           /* one change: what was there before */
     struct uent *next;
     u8 kind, sh, col;
@@ -159,6 +159,20 @@ static void counts_shown(struct book *b, struct form *f)        /* a SUBTOTAL wa
     for (int i = 0; i < f->len; i += fx_toklen(f->code + i))
         if (f->code[i] == OP_FN && fx_fn[f->code[i + 1]].flags & FNF_HID) { bk_dirty_on(b, f); bk_spread(b, f->sheet, (int)f->row, f->col); return; }
 }
+int bk_rawrowh(struct sheet *s, int r, int v)
+{
+    if (r >= s->nrowh) {
+        if (!v) return 0;
+        int n = (r | 63) + 1;
+        u8 *h = realloc(s->rowh, (size_t)n);
+        if (!h) return -ENOMEM;
+        memset(h + s->nrowh, 0, (size_t)(n - s->nrowh));
+        s->rowh = h;
+        s->nrowh = n;
+    }
+    s->rowh[r] = (u8)v;
+    return 0;
+}
 static int apply(struct book *b, struct uent *e)        /* the change made, e now holds the way back */
 {
     switch (e->kind) {
@@ -182,6 +196,13 @@ static int apply(struct book *b, struct uent *e)        /* the change made, e no
         }
         int o = s->colw[e->c];
         s->colw[e->c] = (u16)e->n;
+        e->n = o;
+        return 0;
+    }
+    case U_ROWH: {
+        struct sheet *s = b->sh[e->sh];
+        int o = bk_hand(s, e->r), r = bk_rawrowh(s, e->r, e->n ? e->n | RH_HAND : 0);
+        if (r) return r;
         e->n = o;
         return 0;
     }
@@ -495,6 +516,13 @@ int bk_colw(struct book *b, int sh, int c, int w)
     e->n = w;
     return change(b, e);
 }
+int bk_rowh(struct book *b, int sh, int r, int n)
+{
+    struct uent *e = ent(b, U_ROWH, sh, r, 0);
+    if (!e) return -ENOMEM;
+    e->n = n < 0 ? 0 : n > RH_MAX ? RH_MAX : n;
+    return change(b, e);
+}
 
 /* ---- every formula's references changed by fn (recorded; the cells are where they were) ---- */
 static struct { int (*fn)(u8 *, int, int); struct book *b; } RW;
@@ -758,6 +786,7 @@ int bk_lines(struct book *b, int sh, int col, int at, int n)
                 if (filled(k) && bk_set(b, sh, i, c, 0, 0, 0, 0)) return b->err;
             }
         if (col) for (int c = at; c < at - n && c < b->sh[sh]->ncolw; c++) if (b->sh[sh]->colw[c]) bk_colw(b, sh, c, 0);
+        if (!col) for (int i = at; i < at - n && i < b->sh[sh]->nrowh; i++) if (bk_hand(b->sh[sh], i)) bk_rowh(b, sh, i, 0);
     }
     A[0] = sh; A[1] = col; A[2] = at; A[3] = n;
     RW.fn = rw_lines;
@@ -1103,6 +1132,29 @@ int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int 
     for (n = 0; n < cap - 1 && (n + 1) * hw <= room; n++) t[n] = '#';
     t[n] = 0;
     return n;
+}
+int bk_wrap(bk_tw tw, void *ctx, int flags, const char *s, int n, int room, int *show)
+{
+    int i = 0, w = 0;
+    *show = 0;
+    while (i < n && s[i] != '\n') {
+        int j = i, k, v;
+        while (j < n && s[j] == ' ') j++;
+        for (k = j; k < n && s[k] != ' ' && s[k] != '\n'; k++) ;
+        v = tw(ctx, flags, s + i, k - i);
+        if (w + v > room && k > j) {
+            if (*show) return j;        /* (the next line begins with the word) */
+            for (k = i; k < n; k = j) { /* a word wider than the line: as many letters as go in */
+                for (j = k + 1; j < n && ((u8)s[j] & 0xC0) == 0x80; j++) ;
+                if ((w += tw(ctx, flags, s + k, j - k)) > room && k > i) break;
+            }
+            return *show = k;
+        }
+        w += v;
+        if (k > j) *show = k;
+        i = k;
+    }
+    return i < n ? i + 1 : n;
 }
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap)
 {

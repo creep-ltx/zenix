@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: merged cells, wrapped text, the function parts.
+(Charts and filters: section 16.) From step 1: merged cells, the function parts.
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -579,6 +579,22 @@ ZSHT`: the chunk `RULE`: for each rule four i32 (its area), u32 text colour, u32
 `calcext:conditional-formats` with named styles, both ways. Colour scales, bars, icons, formulas, between two values, bold or lines by
 a condition are named as left out. zenith-sheet +2.8 KB, `files` +6.9 KB. Tests: `tools/office-host-test.sh rules` (11, through
 LibreOffice both ways, 20,000 damaged copies), the menu in `tools/office-test.sh kept`.
+
+### 14.11 Wrapped text, rows' heights (2026-12-27, branch sheet-replace)
+
+A look's flag `ST_WRAP` (8) breaks a text at its spaces, a word wider than the column by its letters, and at its own new lines
+(`bk_wrap`, book.c; the screen and the PDF each with its own font's widths). **A row's height is whole text lines**, a byte in the
+sheet's `rowh`: set by hand (`RH_HAND`, 1-30, `bk_rowh`, undoable, moved and removed with the rows), or found by Sheet when the row is
+first drawn and kept until a cell in it, a width or the font changes (`RH_OLD`). So opening a document measures only the rows
+seen, and these are in no file. The grid (ztsheet.c) asks `tall` for a row's lines only when the document has such a look or height;
+without one every place is a multiplication as before. A row dragged by its lower edge calls `high`. Texts stand at the row's
+foot, as Excel's and LibreOffice's do.
+
+`FORM ZSHT`: the chunk `ROWH`, for each run of rows with the same height by hand: u32 the first row, u32 how many, u16 lines. `.xlsx`
+`wrapText`, `ht` with `customHeight` (13 points a line; read in lines of `defaultRowHeight`), `.ods` `fo:wrap-option`, `style:row-height`
+without the best height; both ways. zenith-sheet +4.1 KB, `files` +1.5 KB, `pdf` +1.1 KB. Tests: `tools/office-host-test.sh wrap` (9,
+through LibreOffice both ways, 20,000 damaged copies) and `page` (printed), `tools/host/ztsheet-test.sh` (the random moves with rows of
+1 to 30 lines, the drag), the menu in `tools/office-test.sh kept`. Not on a real Amiga yet.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 

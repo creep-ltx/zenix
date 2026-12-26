@@ -491,6 +491,14 @@ def part_page():
     wide = ["set %s1 col%d" % (c, i) for i, c in enumerate("EFGHIJKLMNOP")]
     n = [len(pages(["page 0 - - 15 %d" % fl], more=wide)[1]) for fl in (0, 4)]
     check(n[1] > n[0], "page: full size takes more pages than fitted: %s" % n)
+    words = "alpha beta gamma delta epsilon zeta eta theta iota kappa"
+    tall = [x for i in range(3, 121, 3) for x in ("set C%d %s%d" % (i, words, i), "look C%d 8 0 0 0 General" % i)]
+    was = len(t)
+    r, t, size = pages(["page 0 - 1-1 15 0", "high 5 6"], more=tall)
+    rows = [int(x) for p in t for x in re.findall(r"Row (\d+)!", p)]
+    ends = [int(x) for p in t for x in re.findall(r"kappa(\d+)", p)]
+    check(rows == list(range(2, 121)) and ends == list(range(3, 121, 3)) and not any("alpha beta gamma delta" in p for p in t) and len(t) > was and all("Heads" in p for p in t),
+          "page: broken texts whole, their rows higher, each once: %s, %d rows, %d ends" % (r, len(rows), len(ends)))
     r, t, size = pages(["page 0 F200:G300 - 15 0"])
     check(len(t) == 1 and "Row" not in t[0], "page: an area with nothing in it is one empty page: %s" % r)
 
@@ -524,6 +532,35 @@ def part_names():
             check(len(got) > 3 and sorted(got[1].split(", ")) == ["Food 0!A1:A3", "Unused 0!B1:B1", "Åre 1!A1:A1"] and "=SUM(Food)*Åre" in got and got[-1] == "240", "names: .%s through LibreOffice into its other kind %s" % (ext, got))
     r = run("fuzz", "", T + "/nm.zsheet", "20000", "5")
     check(bool(r), "names: 20000 damaged copies of a document with names and a page setup, no harm: %s" % r)
+
+
+def part_wrap():
+    """texts broken into lines, rows' heights: the breaks, undone, moved with the rows, in every file, damaged files"""
+    one = ["set A1 the quick brown fox", "wrap A1 9", "wrap A1 10", "wrap A1 5", "wrap A1 3", "wrap A1 1"]
+    expect("wrap: at the spaces, a long word by its letters", one,
+           ["the quick|brown fox|", "the quick|brown fox|", "the|quick|brown|fox|", "the|qui|ck|bro|wn|fox|", "t|h|e|q|u|i|c|k|b|r|o|w|n|f|o|x|"])
+    expect("wrap: its own breaks, empty lines, accents, spaces at the end", ["set A1 one~~two three~", "breaks A1", "wrap A1 5", "set A2 \u00e5\u00e4\u00f6\u00e5\u00e4\u00f6 \u00f6l", "wrap A2 4", "set A3 ab   ", "wrap A3 2"],
+           ["one||two|three|", "\u00e5\u00e4\u00f6\u00e5|\u00e4\u00f6|\u00f6l|", "ab|"])
+    expect("wrap: heights by hand: undone, moved with the rows, gone with them and back", ["high 3 4", "high 5 2", "heights 0", "undo", "heights 0", "redo", "rows 0 2", "heights 0", "rows 3 3", "heights 0", "rows 7 -2", "heights 0", "undo", "heights 0", "high 8 99", "heights 0", "high 8 0", "heights 0"],
+           ["3:4 5:2", "high", "3:4", "high", "5:4 7:2", "8:4 10:2", "8:2", "rows", "8:4 10:2", "8:30 10:2", "10:2"])
+    cells = ["set A1 a long text that is broken into lines", "look A1 8 0 0 0 General", "set B1 two~lines", "breaks B1", "look B1 9 3 0 1fff2c4 General", "set C1 whole", "look C1 0 2 0 0 General", "set A3 x",
+             "high 1 3", "high 4 2", "high 5 2", "high 6 1", "high 9 30", "hide A5 A6"]
+    ask = ["looks A1", "looks B1", "looks C1", "edit B1", "heights 0"]
+    want = ["8 0 0 0 General", "9 3 0 1fff2c4 General", "0 2 0 0 General", "two", "lines", "1:3 4:2 5:2 6:1 9:30"]
+    for ext in ("zsheet", "xlsx", "ods"):
+        p = "%s/wr.%s" % (T, ext)
+        session(cells + [("save " if ext == "zsheet" else "write ") + p])
+        got = session([("load " if ext == "zsheet" else "read ") + p] + ask)
+        check(got[-6:] == want and (ext == "zsheet" or got[0].startswith("read 0 ||")), "wrap: kept in a .%s %s" % (ext, got))
+        if ext != "zsheet" and shutil.which("soffice"):
+            to = "ods" if ext == "xlsx" else "xlsx"
+            env = dict(os.environ, SAL_USE_VCLPLUGIN="svp", LC_ALL="C.UTF-8")
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-wrap" % T, "--headless", "--convert-to", to, "--outdir", T + "/wro", p], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/wro/wr.%s" % (T, to)] + ask)
+            check(got[-6:] == want and "lines broken" not in got[0] and "row heights" not in got[0], "wrap: .%s through LibreOffice into its other kind %s" % (ext, got))
+    session(cells + ["save %s/wrf.zsheet" % T])
+    r = run("fuzz", "", T + "/wrf.zsheet", "20000", "11")
+    check(bool(r), "wrap: 20000 damaged copies, no harm: %s" % r)
 
 
 def part_rules():
@@ -948,7 +985,7 @@ def part_other():
     zipped(f, FILES_XLSX)
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
     want = ["read 0 |charts of other kinds, pictures, comments, merged cells (shown apart), colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
-            "lines broken within cells, hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+            "hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
             "formulas Sheet cannot compute (their values kept), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
             "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=Rate*2|56.24|0",
@@ -956,7 +993,7 @@ def part_other():
             "A4|=B3*2+$B$1|1|0", "B4|TRUE|TRUE|0", "C4|=IFNA(5,XOR(TRUE,FALSE))|5|0", "sheet A name of more than thirty-one  3 1", "A1|1|1|0", "A2|2|2|0", "A3|3|3|0"]
     check(got[:len(want)] == want, "xlsx: a file made by hand: shared formulas, names, a prefix, texts in parts, what is left out said %s" % [x for x in zip(got, want) if x[0] != x[1]][:3])
     got = got[len(want):]
-    check(got[:3] == ["33 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Rows)+1",
+    check(got[:3] == ["41 2 1223962 1a1b8e1 [$€-407] #,##0.00", "0 0 0 0 yyyy-mm-dd", "0 0 0 0 General"] and got[3].startswith("1 0 0 0 0 160 160") and got[4] == "=SUM(Rows)+1",
           "xlsx: ... theme colours, a border, a width, a frozen row %s" % got)
     f = T + "/hand.ods"
     zipped(f, FILES_ODS)
@@ -1058,7 +1095,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "rules": part_rules, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

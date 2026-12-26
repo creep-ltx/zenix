@@ -17,6 +17,7 @@
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
 #define ID_RULE IFF_ID('R', 'U', 'L', 'E')
+#define ID_ROWH IFF_ID('R', 'O', 'W', 'H')
 #define ID_NAMS IFF_ID('N', 'A', 'M', 'S')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
@@ -82,6 +83,13 @@ int bk_pack(struct book *b, u8 **out)
         for (int i = 0; i < 8; i++) iw_32(&w, (unsigned)v[i]);
         iw_chunk(&w, ID_COLW);
         for (int c = 0; c < h->ncolw; c++) if (h->colw[c]) { iw_16(&w, (unsigned)c); iw_16(&w, h->colw[c]); }
+        for (int r = 0, e, any = 0; r < h->nrowh; r = e) {      /* heights set by hand: first row, how many, lines */
+            int n = bk_hand(h, r);
+            for (e = r + 1; e < h->nrowh && bk_hand(h, e) == n; e++) ;
+            if (!n) continue;
+            if (!any++) iw_chunk(&w, ID_ROWH);
+            iw_32(&w, (unsigned)r); iw_32(&w, (unsigned)(e - r)); iw_16(&w, (unsigned)n);
+        }
         if (h->nhid) {                  /* the rows not shown: 32 of them a word, the first one its lowest bit */
             iw_chunk(&w, ID_HIDE);
             for (int i = 0; i < h->nhid / 32; i++) iw_32(&w, h->hid[i]);
@@ -310,6 +318,14 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 int c = (int)ir_16(&k), w = (int)ir_16(&k);
                 if (k.err || c >= FX_COLS) e = -EINVAL;
                 else e = bk_colw(b, sh, c, w > 2000 ? 2000 : w);
+            }
+        } else if (id == ID_ROWH && sh >= 0) {
+            while (k.p < k.end && !e) {
+                int r = (int)ir_32(&k), n = (int)ir_32(&k), v = (int)ir_16(&k);
+                if (k.err || r < 0 || r >= FX_ROWS || n < 1 || n > FX_ROWS - r || !v) { e = -EINVAL; break; }
+                if (v > RH_MAX) v = RH_MAX;
+                e = bk_rawrowh(b->sh[sh], r + n - 1, v | RH_HAND);      /* (the room once) */
+                for (int i = 0; i < n - 1 && !e; i++) b->sh[sh]->rowh[r + i] = (u8)(v | RH_HAND);
             }
         } else if (id == ID_HIDE && sh >= 0) {
             struct sheet *h = b->sh[sh];

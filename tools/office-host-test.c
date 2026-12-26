@@ -27,6 +27,7 @@ int zt_textw(int font, const char *s, int n) { int w = 0; for (int i = 0; i < n;
 int chart_ask(struct chartjob *j) { (void)j; return 0; }
 int zt_sheet_page(const struct zt_w *w, int *cols) { (void)w; (void)cols; return 20; }
 int zt_sheet_row(const struct zt_w *w, int r, int n) { (void)w; return r + n; }
+int zt_sheet_down(const struct zt_w *w, int r, int px) { (void)w; return r + (px + (px < 0 ? -10 : 10)) / 20; }
 void zt_sheet_scroll(struct zt_w *w, int top, int left) { (void)w; (void)top; (void)left; }
 void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y) { (void)w; (void)pane; *x = 80 * c; *y = 20 * r; }
 void dpy_clip(int win, int x, int y, int w, int h) { (void)win; (void)x; (void)y; (void)w; (void)h; }
@@ -152,6 +153,7 @@ static int other(const char *f, int write)      /* a file of another program rea
     job.b = write ? B : 0;
     return office_files_start()(&job);
 }
+static int six(void *ctx, int fl, const char *s, int n) { (void)ctx; (void)fl; int w = 0; for (int i = 0; i < n; i++) w += ((u8)s[i] & 0xC0) != 0x80; return w; }
 static int run_sheet(void)              /* commands, one a line: a small Sheet without a window */
 {
     static char line[70000], t[BK_EDITMAX];
@@ -165,7 +167,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule", "high" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -236,6 +238,22 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             bk_begin(B, op);
             for (int c = a.c0; c <= a.c1; c++) for (int q = a.r0; q <= a.r1; q++) bk_style(B, a.sh, q, c, n);
             bk_end(B);
+        } else if (!strcmp(op, "high")) { bk_begin(B, name); bk_rowh(B, 0, atoi(a1) - 1, atoi(a2)); bk_end(B); }     /* high ROW LINES */
+        else if (!strcmp(op, "heights")) {      /* heights SHEET: the ones set by hand */
+            const struct sheet *h = B->sh[atoi(a1)];
+            int any = 0;
+            for (int i = 0; i < h->nrowh; i++) if (bk_hand(h, i)) printf("%s%d:%d", any++ ? " " : "", i + 1, bk_hand(h, i));
+            puts(any ? "" : "none");
+        } else if (!strcmp(op, "wrap")) {       /* wrap A1 LETTERS: the cell's lines, between bars */
+            int show, n;
+            area(a1, &a);
+            const struct cell *k = bk_cell(B, a.sh, a.r0, a.c0);
+            for (int i = 0; i < k->v.len; i += n) { n = bk_wrap(six, 0, 0, k->v.s + i, k->v.len - i, atoi(a2), &show); printf("%.*s|", show, k->v.s + i); if (n < 1) break; }
+            puts("");
+        } else if (!strcmp(op, "breaks")) {     /* breaks A1: a ~ in its text is a new line */
+            area(a1, &a);
+            struct cell *k = bk_cell(B, a.sh, a.r0, a.c0);
+            for (char *p = (char *)k->v.s; *p; p++) if (*p == '~') *p = '\n';
         } else if (!strcmp(op, "width")) { bk_begin(B, op); bk_colw(B, 0, atoi(a1), atoi(a2)); bk_end(B); }
         else if (!strcmp(op, "all")) all();
         else if (!strcmp(op, "wksteps")) { printf("%u\n", wk_steps); wk_steps = 0; }

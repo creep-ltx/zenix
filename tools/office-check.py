@@ -265,7 +265,10 @@ def script(part):
         s += key(F5) + typ("F14\n") + typ("=sum(first)\n") + key(UP) + dump("kept-name", w, h) + key(F5) + typ("first\n") + dump("kept-named", w, h)
         # Colours, Red when: the numbers under -1000 of C5:D9
         s += key(F5) + typ("C5:D9\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 5 + key(DOWN, pause=80) * 14 + key(RET, pause=500) + typ("<-1000\n")
-        s += key(F5) + typ("F14\n") + dump("kept-colours", w, h) + ctrl("s", 900) + ctrl("w", 800)
+        s += key(F5) + typ("F14\n") + dump("kept-colours", w, h)
+        # Format, Wrap the text (its last line) on the long note, a longer one typed: its row gets as high as it needs
+        s += key(F5) + typ("A8\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 16 + key(RET, pause=600) + dump("kept-wrap", w, h)
+        s += typ("one two three four five six seven eight nine\n") + dump("kept-wrap2", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -411,6 +414,10 @@ def run_check(out, serial, parts):
         p = pixels(out, "kept-colours", 800, 600)
         n = sum(q == b"\xf8\xd4\xd0" for q in p) if p else 0
         check(n > 5000, "kept: ... and on the screen (%d pixels)" % n)
+        a = ask(out, "kept.zsheet", "looks A8\nedit A8\nheights 0")
+        check(a[0].startswith("8 ") and a[1:] == ["one two three four five six seven eight nine", "none"], "kept: a text broken into lines from the Format menu: %s" % a)
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("colours", "wrap", "wrap2")]
+        check(None not in p and p[0] != p[1] and p[1] != p[2], "kept: pictures of its row growing")
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
