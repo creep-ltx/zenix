@@ -754,7 +754,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   TrueType font smooth); a client holds a font once however often it asks, until `DPY_FONT_FREE` 28 (a[0] the id ->
   0, -EINVAL not held) or its end; an id no client holds may be given to another font; `DPY_FONT_INFO` answers for a
   held table id (`DPYFF_SMOOTH` 4 in its flags for a smooth one) and -EINVAL for an id not in use; O_TEXT given a
-  table id draws the 8 x 8 as before. `DPY_TEXTW` 29 (a[0] the font, a[1] the text, a[2] its bytes, at most
+  table id draws in it when it is a bitmap font (since 2026-12-26; before, and for a smooth one, the 8 x 8). `DPY_TEXTW` 29 (a[0] the font, a[1] the text, a[2] its bytes, at most
   `DPY_TEXTMAX` 4096 -> the width; -EINVAL, -EFAULT). `IMG_ARGB` 2 in `struct dpyimage`'s flags (depth 32, rows of w
   premultiplied 0xAARRGGBB longs, a gun above its alpha taken as the alpha, 1-2048 x 1-2048, not with `IMG_MASK`;
   -ENOMEM past `imgmax`; -EINVAL on a server without `DPYCAP_ALPHA`). The orders (colours as two words, high then

@@ -240,6 +240,15 @@ def ink(px, w, x0, y0, x1, y1):
     return sum(1 for y in range(y0, y1) for x in range(x0, x1) if sum(px[y * w + x]) < 300)
 
 
+def title_rows(png):
+    """rows of the photograph with the title's ink ("Midsummer" at the paper's top; the desktop's font gives about 18)"""
+    if not os.path.exists(png):
+        return 0
+    from PIL import Image
+    p = Image.open(png).convert("L").crop((500, 260, 700, 335))
+    return sum(min(p.crop((0, y, 200, y + 1)).getdata()) < 90 for y in range(p.height))
+
+
 def run_check(out, serial, parts):
     log = open(serial, encoding="utf-8", errors="replace").read()
     check("windows have not closed" not in log, "Log out: every window had closed")
@@ -293,6 +302,9 @@ def run_check(out, serial, parts):
         check(sum("Bye.\"" in x or x.startswith("saved letter2.zwrite") for x in say) >= 3, "chip: typed in and saved at each")
         for n in [a + b for a in ("chip4", "chip8", "chip16") for b in ("", "-typed", "-end")]:
             check(os.path.exists("%s/zw-%s.png" % (out, n)), "chip: a photograph of the screen, %s" % n[4:])
+        for n in ("chip4", "chip8", "chip16"):
+            t = title_rows("%s/zw-%s.png" % (out, n))
+            check(t >= 28, "chip: the title in its own font, not the desktop's (%s colours: %d rows of ink)" % (n[4:], t))
     if "floor" in parts:
         check(has("opened long.zwrite") and has("saved letter.zwrite"), "floor: a letter changed and saved, 100 pages opened on 4 MB")
         for m in re.finditer(r"(?m)^(?:Mem|Fast|Chip|fast|chip|total|free).*$", log):

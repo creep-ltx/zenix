@@ -1126,7 +1126,8 @@ The page view is a `zt_docview` (5.5): the paper in the theme's field colour wit
 Sheet's cells), the cursor a bar, what is chosen on the theme's selection colour. Zoom: the paper's width fitted to the
 window, the text's width fitted (the usual on a 640-pixel screen: an 11-point body is then 8 lines high), or 100-200 %.
 On the chipset the pixel is taller than wide: the two directions have their own scale and the fonts are the server's
-1-bit ones in pens. Pictures are scaled by Write to the zoom and given to the server once.
+1-bit ones in pens (O_TEXT with a font of the server's table: drawn as 8 x 8 until 2026-12-26, so the words ran into
+each other). Pictures are scaled by Write to the zoom and given to the server once.
 
 ### 20.5 Files
 

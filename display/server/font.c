@@ -94,6 +94,9 @@ static struct af_font *ufp;             /* malloc'd at load (2 KB): nothing with
 #define uf (*ufp)
 #define uf_on (ufp != 0)
 static u8 *mbuf;                        /* uf.h rows of MB bytes */
+#ifdef ZENITH
+static u8 zm[AF_MAXH * MB];             /* a bitmap run's mask, in RGB and in pens (mbuf is the base build's) */
+#endif
 static char uf_name[32];
 
 #define COLD __attribute__((cold, optimize("Os")))   /* load-time code: small (the drawing below is -O2) */
@@ -230,8 +233,14 @@ COLD int font_ui_load(const char *name, int size)
     return 0;
 }
 
+#ifdef ZENITH
+static const struct af_font *afof(int f);       /* a table's bitmap font too: O_TEXT in pens (D127 20.4: Write on the chipset) */
+int font_id(int f) { return afof(f) ? f : 0; }
+#else
+static const struct af_font *afof(int f) { return f ? ufp : 0; }
 int font_id(int f) { return f == DPYF_UI && uf_on ? 1 : 0; }
-int font_h(int f) { return f && uf_on ? uf.h : 8; }
+#endif
+int font_h(int f) { const struct af_font *F = afof(f); return F ? F->h : 8; }
 
 /* the next code point of n bytes of UTF-8 at *i (a broken sequence: its first byte, as Latin-1) */
 static u32 next_cp(const u8 *s, u32 n, u32 *i)
@@ -254,15 +263,14 @@ static u32 next_cp(const u8 *s, u32 n, u32 *i)
     *i += (u32)k;
     return cp;
 }
-static int adv_of(u32 cp) { return cp < 256 && uf.g[cp].have ? uf.g[cp].adv : 8; }
+static int adv_of(const struct af_font *F, u32 cp) { return F && cp < 256 && F->g[cp].have ? F->g[cp].adv : 8; }
 
 int font_w(int f, const u8 *s, u32 n)
 {
+    const struct af_font *F = afof(f);
     int w = 0;
-    for (u32 i = 0; i < n;) {
-        u32 cp = next_cp(s, n, &i);
-        w += f && uf_on ? adv_of(cp) : 8;
-    }
+    for (u32 i = 0; i < n;)
+        w += adv_of(F, next_cp(s, n, &i));
     return w;
 }
 COLD u32 font_fit(int f, const u8 *s, u32 n, int maxw, int *w)
@@ -271,7 +279,7 @@ COLD u32 font_fit(int f, const u8 *s, u32 n, int maxw, int *w)
     u32 i = 0;
     while (i < n) {
         u32 j = i, cp = next_cp(s, n, &j);
-        int a = f && uf_on ? adv_of(cp) : 8;
+        int a = adv_of(afof(f), cp);
         if (x + a > maxw)
             break;
         x += a;
@@ -294,18 +302,18 @@ COLD void font_info(int f, struct dpyfont *o)
     if (u)
         strcpy(o->name, uf_name);
     for (int c = 0; c < 256; c++)
-        o->adv[c] = (u8)(u ? adv_of((u32)c) : 8);
+        o->adv[c] = (u8)(u ? adv_of(ufp, (u32)c) : 8);
 }
 
 /* a glyph's picture into the mask: rows of bpr bytes, its row gr0 at the mask's row 0, its left edge at pixel px of the
  * mask (may be left of it); rows rows, nb bytes of the mask in use */
-static void put_glyph(const u8 *bits, int bpr, int gh, int gr0, int px, int rows, int nb)
+static void put_glyph(u8 *mask, const u8 *bits, int bpr, int gh, int gr0, int px, int rows, int nb)
 {
     for (int j = 0; j < bpr; j++, px += 8) {
         if (px <= -8 || px >= nb * 8)
             continue;
         int q = px >> 3, sh = px & 7;           /* px < 0: q -1, only the right part lands (in byte 0) */
-        u8 *m = mbuf;
+        u8 *m = mask;
         for (int r = 0; r < rows; r++, m += MB) {
             int gr = gr0 + r;
             if (gr < 0 || gr >= gh)
@@ -325,7 +333,13 @@ static void put_glyph(const u8 *bits, int bpr, int gh, int gr0, int px, int rows
  * (bm_text, a terminal's cells), font 1 through the mask */
 void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int bg, int attr, const struct rect *clip)
 {
-    if (!(f && uf_on)) {
+    const struct af_font *F = afof(f);
+#ifdef ZENITH
+    u8 *mask = zm;                      /* (as many rows as any font has) */
+#else
+    u8 *mask = mbuf;
+#endif
+    if (!F) {
         for (u32 i = 0; i < n;) {
             u32 cp = next_cp(s, n, &i);
             if (x + 8 > clip->x0 && x < clip->x1)
@@ -341,41 +355,41 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
     if (c.x1 > b->w) c.x1 = (s16)b->w;
     if (c.y1 > b->h) c.y1 = (s16)b->h;
     if (c.y0 < y) c.y0 = (s16)y;
-    if (c.y1 > y + uf.h) c.y1 = (s16)(y + uf.h);
+    if (c.y1 > y + F->h) c.y1 = (s16)(y + F->h);
     if (c.x0 >= c.x1 || c.y0 >= c.y1 || !b->p)
         return;
-    int r0 = c.y0 - y, rows = c.y1 - c.y0, ul = uf.base + 1 < uf.h ? uf.base + 1 : uf.h - 1;
-    int thin = !uf.prop && uf.xsize < 8;        /* (no room between its stems: bold would fill the letters) */
+    int r0 = c.y0 - y, rows = c.y1 - c.y0, ul = F->base + 1 < F->h ? F->base + 1 : F->h - 1;
+    int thin = !F->prop && F->xsize < 8;        /* (no room between its stems: bold would fill the letters) */
     for (int sx = c.x0; sx < c.x1;) {           /* a strip of at most MB bytes */
         int bx0 = sx >> 3, ex = (bx0 + MB) * 8 < c.x1 ? (bx0 + MB) * 8 : c.x1, nb = ((ex + 7) >> 3) - bx0;
         int left = bx0 * 8;
-        memset(mbuf, 0, (u32)rows * MB);
+        memset(mask, 0, (u32)rows * MB);
         int px = x;
         for (u32 i = 0; i < n && px - 64 < ex;) {
             u32 cp = next_cp(s, n, &i);
-            if (cp < 256 && uf.g[cp].have) {
-                const struct af_glyph *g = &uf.g[cp];
+            if (cp < 256 && F->g[cp].have) {
+                const struct af_glyph *g = &F->g[cp];
                 int gx = px + g->kern;
                 if (g->bpr && gx + g->w > left && gx < ex)
-                    put_glyph(uf.bits + g->off, g->bpr, uf.h, r0, gx - left, rows, nb);
+                    put_glyph(mask, F->bits + g->off, g->bpr, F->h, r0, gx - left, rows, nb);
                 px += g->adv;
             } else {                            /* the 8 x 8 stands in, its baseline (line 6) on the font's */
                 if (px + 8 > left && px < ex)
-                    put_glyph(font_glyph(cp), 1, 8, r0 - (uf.base - 6), px - left, rows, nb);
+                    put_glyph(mask, font_glyph(cp), 1, 8, r0 - (F->base - 6), px - left, rows, nb);
                 px += 8;
             }
             nglyphs++;
         }
         if (attr & (TA_BOLD | TA_UNDER))
             for (int r = 0; r < rows; r++) {
-                u8 *m = mbuf + r * MB;
+                u8 *m = mask + r * MB;
                 if ((attr & TA_UNDER) && r0 + r == ul)
                     memset(m, 0xFF, (u32)nb);
                 else if ((attr & TA_BOLD) && !thin)     /* smeared one pixel right, as the 8 x 8's bold */
                     for (int q = nb - 1; q >= 0; q--)
                         m[q] = (u8)(m[q] | m[q] >> 1 | (q ? m[q - 1] << 7 : 0));
             }
-        bm_mask(b, bx0, c.y0, rows, mbuf, MB, sx, ex, fg, bg);
+        bm_mask(b, bx0, c.y0, rows, mask, MB, sx, ex, fg, bg);
         sx = ex;
     }
 }
@@ -434,7 +448,6 @@ static const u8 gammas[21][16] = {
 };
 static const u8 *gamma_aa = gammas[2];
 static struct dpmix mix;                /* the 16 mixes of the last colours (kept while they are the same) */
-static u8 zm[AF_MAXH * MB];             /* a bitmap run's mask in RGB (font 1's mbuf is the base build's own) */
 
 static struct tfont *tget(int f) { return f >= 2 && f < 2 + NTF && tf[f - 2].holders ? &tf[f - 2] : 0; }
 int font_rok(int f) { return f == DPYF_UI ? font_id(f) : tget(f) ? f : 0; }
@@ -755,28 +768,6 @@ void font_tdrop(int cl)
             font_tfree(i + 2, cl);
 }
 
-/* a glyph's picture into zm (put_glyph's rule, into zm) */
-static void zput(const u8 *bits, int bpr, int gh, int gr0, int px, int rows, int nb)
-{
-    for (int j = 0; j < bpr; j++, px += 8) {
-        if (px <= -8 || px >= nb * 8)
-            continue;
-        int q = px >> 3, sh = px & 7;
-        u8 *m = zm;
-        for (int r = 0; r < rows; r++, m += MB) {
-            int gr = gr0 + r;
-            if (gr < 0 || gr >= gh)
-                continue;
-            u8 v = bits[gr * bpr + j];
-            if (!v)
-                continue;
-            if (q >= 0)
-                m[q] |= (u8)(v >> sh);
-            if (sh && q + 1 < nb)
-                m[q + 1] |= (u8)(v << (8 - sh));
-        }
-    }
-}
 /* ---- D70 stage 12 (docs/d70-zenith.md 28.1): text on an opaque background from ready runs. A Latin-1 glyph's runs
  * are its rows' stretches of ink, each "row, x + 64, length" and a byte a pixel: the offset (coverage x 4; a bitmap
  * font's ink 60) of its colour among the run's 16 mixes. The text's box is filled once (as before), then each glyph's
@@ -1100,7 +1091,7 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
             const u8 *r = trec(t, cp);
             if (!r) {                   /* the 8 x 8 stands in, its baseline (line 6) on the font's */
                 memset(zm, 0, 8 * MB);
-                zput(font_glyph(cp), 1, 8, 0, px & 7, 8, 2);
+                put_glyph(zm, font_glyph(cp), 1, 8, 0, px & 7, 8, 2);
                 int gy = y + base - 6;
                 struct rect g = { (s16)px, (s16)gy, (s16)(px + 8), (s16)(gy + 8) }, gc;
                 if (r_and(&gc, &ci, &g))        /* (the clip's rows only: the mask from its first) */
@@ -1135,11 +1126,11 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
                 const struct af_glyph *g = &F->g[cp];
                 int gx = px + g->kern;
                 if (g->bpr && gx + g->w > left && gx < ex)
-                    zput(F->bits + g->off, g->bpr, fh, r0, gx - left, rows, nb);
+                    put_glyph(zm, F->bits + g->off, g->bpr, fh, r0, gx - left, rows, nb);
                 px += g->adv;
             } else {
                 if (px + 8 > left && px < ex)
-                    zput(font_glyph(cp), 1, 8, r0 - (base - 6), px - left, rows, nb);
+                    put_glyph(zm, font_glyph(cp), 1, 8, r0 - (base - 6), px - left, rows, nb);
                 px += 8;
             }
             nglyphs++;
