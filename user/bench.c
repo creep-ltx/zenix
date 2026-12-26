@@ -445,13 +445,26 @@ static int bench_mmu(const char *big)
             sys_close(a[0]);
         }
     }
-    /* ls -laR / > /dev/null, the whole command */
+    /* ls -laR / > /dev/null, the whole command, but only what is on the root's disk: a mounted NAS never ends */
     {
-        static char *const av[] = { "ls", "-laR", "/", 0 };
+        static char names[32][68];
+        char *av[2 + 32 + 1] = { "ls", "-laR" };
+        int na = 2;
+        struct ustat2 rs, s;
+        struct udirent de;
+        int d = sys_stat2("/", &rs) < 0 ? -1 : sys_open("/", O_RDONLY);
+        while (d >= 0 && na < 34 && sys_readdir(d, &de) > 0) {
+            char *p = names[na - 2];
+            if (de.name[0] == '.') continue;
+            snprintf(p, sizeof names[0], "/%s", de.name);
+            if (sys_lstat2(p, &s) >= 0 && s.dev == rs.dev) av[na++] = p;
+        }
+        if (d >= 0) sys_close(d);
+        av[na] = 0;
         int nul = sys_open("/dev/null", O_WRONLY);
         int io[3] = { 0, nul, nul };
         t0 = sys_hrtime();
-        int pid = nul < 0 ? nul : sys_spawn("/bin/ls", av, io);
+        int pid = nul < 0 ? nul : na == 2 ? -ENOENT : sys_spawn("/bin/ls", av, io);
         if (pid < 0) mb_fail("lsr", pid);
         else {
             r = sys_wait(pid);
