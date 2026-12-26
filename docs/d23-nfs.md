@@ -114,7 +114,9 @@ connection ends it without a word; its data is kept only if the file's times and
 truncation lets it go; none is sent while the file has unsaved data. On the PC against a NAS thinking 5 ms: 1 MB in 172
 ms before, 100 ms with the smallest usual cache (2 ahead). nfscd sets `TCP_NODELAY`: without it netd held the second
 small call back until the first one's ACK, which came with its answer, and nothing was ahead (seen in FS-UAE,
-nfs-emu-test part a; the PC's client had set it all along). Not measured on a real Amiga yet.
+nfs-emu-test part a; the PC's client had set it all along). *Verified on the A1200* (PiStorm, 2026-12-26), 23 MB with
+`cat`, the middle of three runs, old nfscd and genet / both new: 12.3 / 8.1 s with protection on, 8.7 / 7.2 s with it
+off. Writes were not measured. It is about 3 MB/s, a plain stream over 20: something else limits it now, not known what.
 
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
