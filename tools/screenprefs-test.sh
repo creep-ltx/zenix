@@ -256,7 +256,7 @@ EOW
     after list-0 8 > "$OUT/list.got"
     cmp -s "$OUT/list.want" "$OUT/list.got"; check "--list on the AGA PAL A1200: PAL or NTSC, the console's two modes, the desktop's four (super-hires: AGA), no card" $?
     after q-0 2 > "$OUT/q0"
-    grep -q '^screenprefs: video auto (pal shown), console hires, colours auto, font auto, desktop hires, depth auto 4, desktop-font builtin$' "$OUT/q0" &&
+    grep -q '^screenprefs: video auto (pal shown), console hires, colours auto, font auto, desktop hires, depth auto 4, desktop-font microknight7 7$' "$OUT/q0" &&
         grep -q '^conprefs: colours auto, font auto, mode hires$' "$OUT/q0"
     r=$?; check "-q: the settings in effect in one line; conprefs -q its old line ($(tr '\n' '|' < "$OUT/q0"))" $r   # (the status first: the message's $(...) would set $?)
     grep -a -q '^screenprefs: bogus: not understood here$' "$L" || grep -a -q 'usage: screenprefs' "$L"
