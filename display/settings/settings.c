@@ -866,7 +866,7 @@ static void build_pane(int p)
         break;
     }
     case P_STARTUP:
-        add(RK_TEXT, 0, "", "Programs Zenith starts when you log in, in this order:");
+        add(RK_HEAD, 0, "When you log in: programs", 0);
         for (int i = 0; i < P.nstart; i++) {
             struct row *r = add(RK_BUTTON, I_STARTDEL, P.start[i], "Remove");
             r->idx = (u8)i;
@@ -884,10 +884,14 @@ static void build_pane(int p)
                 if (!*l || *l == '#')
                     continue;
                 if (!any++)
-                    add(RK_HEAD, 0, "System services (/etc/daemons)", 0);
+                    add(RK_HEAD, 0, "When the Amiga starts: services (root's, /etc/daemons)", 0);
                 add(RK_TEXT, 0, "", l);
             }
             free(f);
+            if (!any) {
+                add(RK_HEAD, 0, "When the Amiga starts: services (root's, /etc/daemons)", 0);
+                add(RK_TEXT, 0, "", "(none)");
+            }
         }
         break;
     case P_ABOUT: {
