@@ -215,7 +215,8 @@ static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
 {
     static char t[512];
     const struct cell *k = bk_cell(B, S, r, c);
-    const struct style *s = &B->style[k ? k->style : 0];
+    struct style as, qas;
+    const struct style *s = bk_look(B, S, r, c, k, &as);
     int id = w->win->id, pad = zt_th.unit, f = font_of(s);
     if (s->bg && !sel) zt_fill(id, x, y, ww, hh, s->bg & 0xFFFFFF);
     unsigned bg = s->bg ? s->bg & 0xFFFFFF : zt_th.col[ZC_FIELD], fg = sel ? zt_th.col[ZC_SELECT_TEXT] : s->fg ? readable(s->fg & 0xFFFFFF, bg) :
@@ -232,7 +233,7 @@ static int draw_text(struct zt_w *w, int r, int c, int x, int y, int ww, int hh,
         if (sp.src < 0) return 0;
         int src = sp.src, end = sp.end, tx = x;
         const struct cell *q = bk_cell(B, S, r, src);
-        const struct style *qs = &B->style[q->style];
+        const struct style *qs = bk_look(B, S, r, src, q, &qas);
         for (int i = src; i < c; i++) tx -= col_w(w, i);
         zt_text(id, font_of(qs), tx + pad, y + (hh - zt_font[ZF_UI].height + 1) / 2, sel ? fg : qs->fg ? readable(qs->fg & 0xFFFFFF, bg) : fg,
                 -1, q->v.s, q->v.len > 1000 ? 1000 : q->v.len);
@@ -1082,7 +1083,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
        A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
-       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_N };
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1094,7 +1095,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
     "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
-    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells" };
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1294,7 +1295,8 @@ static void show_tools(int on)
     if (win) zt_relayout(win);
 }
 /* ---- a question answered in the formula's field: a place, a text to find, a sheet's name ---- */
-enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME, Q_REPLACE, Q_WITH, Q_CELLS };
+enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME, Q_REPLACE, Q_WITH, Q_CELLS, Q_WHEN };
+static unsigned when_bg;
 static int asking;
 static char findt[80];
 static void ask_field(int q, const char *text, const char *words)
@@ -1425,6 +1427,17 @@ static void take_answer(void)
         done();
         if (bad) info(ZTI_ERROR, 0, "Not a sheet's name: 1-31 characters without ! [ ], and no other sheet's");
         tabs_show();
+        return;
+    }
+    if (q == Q_WHEN) {
+        a = chosen();
+        bk_begin(B, t[0] ? "Colour by a condition" : "No conditions");
+        int r = bk_rule(B, &a, t, 0, when_bg);
+        if (r == -E2BIG || r == -ENOSPC) B->err = 0;
+        done();
+        if (r == -E2BIG) info(ZTI_ERROR, 0, "A condition is %d characters at most", CR_TEXT - 3);
+        else if (r == -ENOSPC) info(ZTI_ERROR, 0, "A sheet has %d conditions at most", CR_MAX);
+        else info(ZTI_OK, 500, t[0] ? "These cells have the colour while %s holds" : "No conditions on these cells%s", t);
         return;
     }
     if (q == Q_CELLS) {
@@ -1716,6 +1729,11 @@ static void act(int a)
     case A_FIND: ask_field(Q_FIND, findt, "Find"); break;
     case A_FINDNEXT: find_next(); break;
     case A_REPLACE: ask_field(Q_REPLACE, findt, "Replace"); break;
+    case A_WHENRED: case A_WHENYELLOW: case A_WHENGREEN:
+        when_bg = fill_rgb[a == A_WHENRED ? 3 : a == A_WHENYELLOW ? 1 : 2];
+        ask_field(Q_WHEN, "", "When");
+        info(ZTI_INFO, 1500, "Such as >1000, <0, <>0, late, *late*; nothing takes the conditions of these cells away");
+        break;
     case A_NAMEIT: { struct area s = chosen(); int i = bk_name_at(B, &s); ask_field(Q_CELLS, i >= 0 ? B->nm[i].s : "", "Name"); break; }
     case A_RENAME: ask_field(Q_NAME, H->name, "Name"); break;
     case A_FILTER:
@@ -1809,7 +1827,7 @@ static void on_menu(struct zt_win *w, int m, int item)
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
-        { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES },
+        { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_WHENRED, A_WHENYELLOW, A_WHENGREEN },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
         { A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW },
         { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
@@ -1820,7 +1838,7 @@ static const char MENUS[] =
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\tName these cells...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
-    "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\n"
+    "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\tRed when...\tYellow when...\tGreen when...\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"
     "Page\tPrint only these cells\tPrint the whole sheet\tThese rows on every page\tUpright or on its side\tA4 or Letter\tFitted or full size\tNarrower margins\tWider margins\tShow what is set\n"
     "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";

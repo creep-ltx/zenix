@@ -351,3 +351,99 @@ int bk_filter_lines(struct book *b, int sh, int col, int at, int n)
     bk_swap_flt(b, sh, f);
     return lost;
 }
+
+/* ================================================================ colours by a condition */
+static struct crules *rules_new(const struct crules *o, int more)       /* a copy with room for more */
+{
+    int n = o ? o->n : 0;
+    struct crules *k = malloc(sizeof *k + (size_t)(n + more) * sizeof *k->v);
+    if (!k) return 0;
+    k->n = n;
+    if (n) memcpy(k->v, o->v, (size_t)n * sizeof *k->v);
+    return k;
+}
+static void rules_ready(struct crules *k) { for (int i = 0; i < k->n; i++) fx_crit(k->v[i].t, (int)strlen(k->v[i].t), '.', &k->v[i].q); }     /* (a condition's text lies in its rule) */
+const struct style *bk_look(const struct book *b, int sh, int r, int c, const struct cell *k, struct style *room)
+{
+    const struct crules *u = b->sh[sh]->rules;
+    const struct style *s = &b->style[k ? k->style : 0];
+    static const struct val none;
+    for (int i = 0; u && i < u->n; i++) {
+        const struct crule *q = &u->v[i];
+        if (r < q->a.r0 || r > q->a.r1 || c < q->a.c0 || c > q->a.c1 || !fx_crit_ok(&q->q, k ? &k->v : &none)) continue;
+        *room = *s;
+        if (q->fg) room->fg = q->fg;
+        if (q->bg) room->bg = q->bg;
+        return room;
+    }
+    return s;
+}
+int bk_rule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg)
+{
+    static const char ops[][3] = { [OP_EQ - OP_EQ] = "=", [OP_NE - OP_EQ] = "<>", [OP_LT - OP_EQ] = "<", [OP_GT - OP_EQ] = ">", [OP_LE - OP_EQ] = "<=", [OP_GE - OP_EQ] = ">=" };
+    const struct crules *o = b->sh[a->sh]->rules;
+    struct crule n;
+    struct crules *k;
+    memset(&n, 0, sizeof n);
+    n.a = *a;
+    n.fg = fg;
+    n.bg = bg;
+    if (*t) {
+        struct crit q;
+        char d[40];
+        fx_crit(t, (int)strlen(t), b->point, &q);       /* (its number as a file has it) */
+        if (q.v.t == VT_NUM) dec_text(&q.v.d, 15, '.', d);
+        int m = snprintf(n.t, sizeof n.t, "%s%s", ops[q.op - OP_EQ], q.v.t == VT_NUM ? d : t + (q.op == OP_NE || q.op == OP_LE || q.op == OP_GE ? 2 : q.op != OP_EQ || *t == '='));
+        if (m >= (int)sizeof n.t) return b->err = -E2BIG;
+        if (o && o->n >= CR_MAX) return b->err = -ENOSPC;
+    } else if (!o) return 0;
+    if (!(k = rules_new(o, 1))) return b->err = -ENOMEM;
+    int had = k->n;
+    k->n = 0;
+    for (int i = 0; i < had; i++) {     /* (the same condition again: the new colour only) */
+        const struct crule *q = &o->v[i];
+        int gone = *t ? !memcmp(&q->a, a, sizeof *a) && !strcmp(q->t, n.t) : q->a.r0 <= a->r1 && q->a.r1 >= a->r0 && q->a.c0 <= a->c1 && q->a.c1 >= a->c0;
+        if (!gone) k->v[k->n++] = *q;
+    }
+    if (!*t && k->n == had) { free(k); return 0; }
+    if (*t) { memmove(k->v + 1, k->v, (size_t)k->n++ * sizeof n); k->v[0] = n; }
+    if (!k->n) { free(k); k = 0; }
+    else rules_ready(k);
+    return bk_swap_rules(b, a->sh, k);
+}
+int bk_rawrule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg)
+{
+    struct crules *o = b->sh[a->sh]->rules;
+    if ((o && o->n >= CR_MAX) || a->r0 < 0 || a->c0 < 0 || a->r1 < a->r0 || a->c1 < a->c0 || a->r1 >= FX_ROWS || a->c1 >= FX_COLS || strlen(t) >= CR_TEXT || !*t) return -EINVAL;
+    struct crules *k = rules_new(o, 1);
+    if (!k) return -ENOMEM;
+    memset(&k->v[k->n], 0, sizeof k->v[0]);
+    k->v[k->n].a = *a;
+    k->v[k->n].fg = fg;
+    k->v[k->n].bg = bg;
+    strcpy(k->v[k->n++].t, t);
+    rules_ready(k);
+    free(o);
+    b->sh[a->sh]->rules = k;
+    return 0;
+}
+int bk_rule_lines(struct book *b, int sh, int col, int at, int n)
+{
+    const struct crules *o = b->sh[sh]->rules;
+    int any = 0;
+    if (!o || b->err) return 0;
+    struct crules *k = rules_new(o, 0);
+    if (!k) return b->err = -ENOMEM;
+    k->n = 0;
+    for (int i = 0; i < o->n; i++) {
+        struct crule q = o->v[i];
+        if (col) bk_span(&q.a.c0, &q.a.c1, at, n, FX_COLS);
+        else bk_span(&q.a.r0, &q.a.r1, at, n, FX_ROWS);
+        any |= memcmp(&q.a, &o->v[i].a, sizeof q.a);
+        if ((col ? q.a.c1 : q.a.r1) >= 0) k->v[k->n++] = q;
+    }
+    if (!any) { free(k); return 0; }
+    if (!k->n) { free(k); k = 0; }
+    else rules_ready(k);
+    return bk_swap_rules(b, sh, k);
+}

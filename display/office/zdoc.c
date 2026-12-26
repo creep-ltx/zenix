@@ -471,6 +471,61 @@ int zd_format(struct filejob *j, const char *c)
     return n < 0 ? 0 : n;
 }
 
+/* ================================================================ colours by a condition */
+int zd_span(const char *s, const char *set, int in)
+{
+    int n = 0;
+    while (s[n] && (strchr(set, s[n]) != 0) == in) n++;
+    return n;
+}
+int zd_rule(struct filejob *j, const struct area *a, const char *op, const char *v, unsigned fg, unsigned bg)
+{
+    char t[CR_TEXT + 4];
+    struct crit q;
+    int n = (int)strlen(op), len = (int)strlen(v), ok = 0;
+    if (len + n < CR_TEXT && (fg || bg)) {
+        strcpy(t, op);
+        if (len > 1 && *v == '"' && v[len - 1] == '"') {
+            ok = 1;
+            for (int i = 1; i < len - 1; i++) { if (v[i] == '"' && v[i + 1] == '"' && i + 1 < len - 1) i++; t[n++] = v[i]; }        /* (LibreOffice does not double them) */
+            t[n] = 0;
+        } else {
+            strcpy(t + n, v);
+            fx_crit(t, n + len, '.', &q);
+            ok = q.v.t == VT_NUM || q.v.t == VT_BOOL;   /* (a cell or a formula is not one) */
+        }
+    }
+    int r = ok ? bk_rawrule(j->b, a, t, fg, bg) : -EINVAL;
+    if (r == -EINVAL) zd_left(j, L_COND);
+    return r == -ENOMEM ? r : 0;
+}
+const char *zd_part(const struct crule *k)
+{
+    static char t[CR_TEXT];
+    int n = k->q.wild && k->q.op == OP_EQ ? k->q.v.len : 0;
+    if (n < 3 || k->q.v.s[0] != '*' || k->q.v.s[n - 1] != '*') return 0;
+    memcpy(t, k->q.v.s + 1, (size_t)n - 2);
+    t[n - 2] = 0;
+    return t[zd_span(t, "*?~", 0)] ? 0 : t;
+}
+void zo_rule(struct zout *o, const struct crule *k, int ods)
+{
+    static const char *const ops[] = { "=", "<>", "<", ">", "<=", ">=" };
+    const char *p = zd_part(k);
+    if (ods) zo_esc(o, p ? "contains-text(" : k->q.op == OP_NE ? "!=" : ops[k->q.op - OP_EQ], p ? 14 : k->q.op == OP_NE || k->q.op > OP_GT ? 2 : 1, 1);
+    if (!p && k->q.v.t != VT_STR && k->q.v.t != VT_EMPTY) {
+        const char *s = k->t + zd_span(k->t, "<>=", 1);
+        zo_esc(o, s, (int)strlen(s), 1);
+    } else {
+        const char *s = p ? p : k->q.v.t == VT_STR ? k->q.v.s : "";
+        int n = p ? (int)strlen(p) : k->q.v.t == VT_STR ? k->q.v.len : 0;
+        zo_s(o, "&quot;");
+        for (int i = 0; i < n; ) { int e = i; while (e < n && s[e] != '"') e++; zo_esc(o, s + i, e - i, 1); if (e < n) zo_s(o, "&quot;&quot;"); i = e + 1; }
+        zo_s(o, "&quot;");
+    }
+    if (p && ods) zo_s(o, ")");
+}
+
 /* ================================================================ filters */
 struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a)
 {

@@ -66,6 +66,10 @@ DESCRIPTION
     lines: a box around them all, lines around each, or none. Colours are
     kept for Excel and LibreOffice and printed; on a screen with few
     colours the nearest is shown, and a text is made readable on its fill.
+    Red when, Yellow when and Green when ask for a condition: >1000, <0,
+    <>0, late, *late* (a text with it anywhere), = (empty). The chosen
+    cells have that fill while it holds, the newest condition first;
+    nothing at all takes the conditions of the chosen cells away.
 
     Sort up and Sort down order the chosen rows, or the block of filled
     cells around the cursor (its headings stay on top), by the cursor's
@@ -122,15 +126,15 @@ DESCRIPTION
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
     underlined, colours, lines, alignment, column widths, the rows and
-    columns that stay in view, filters, hidden rows, charts of the four
-    kinds, all the sheets, what is printed (.ods: the cells and the rows on
-    every page only). Save for Excel and Save for
-    LibreOffice give a document such a name; so does Save as with a name
-    that ends in .xlsx or .ods. What such a file has that Sheet does not
-    keep (other charts, pictures, merged cells, comments ...) is said
-    when it is opened, and asked about before the file is written over;
-    Save as Sheet's leaves the file alone. A formula with a function Sheet
-    does not have keeps its value and is counted among them.
+    columns that stay in view, filters, hidden rows, colours by such
+    conditions, charts of the four kinds, all the sheets, what is printed
+    (.ods: the cells and the rows on every page only). Save for Excel and
+    Save for LibreOffice give a document such a name; so does Save as with
+    a name that ends in .xlsx or .ods. What such a file has that Sheet
+    does not keep (other charts, pictures, merged cells, comments ...) is
+    said when it is opened, and asked about before the file is written
+    over; Save as Sheet's leaves the file alone. A formula with a function
+    Sheet does not have keeps its value and is counted among them.
 
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-sheet/keys, written with the built-in keys when it is

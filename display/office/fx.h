@@ -112,6 +112,7 @@ struct sheet {
     unsigned *hid; int nhid;            /* rows not shown: bit r & 31 of hid[r / 32], for the first nhid rows (0: all are) */
     struct filter *flt;
     struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
+    struct crules *rules;               /* colours by what a cell says (0: none) */
     struct pageset *pr;                 /* how it is printed (0: all of it, A4 upright, fitted to the width) */
 };
 struct fcol {                           /* a filter's condition on one column */
@@ -312,6 +313,18 @@ void fk_free(struct fkeys *k);
 struct crit { int op; struct val v; int wild; };        /* COUNTIF's condition (fxfn.c); v's text is the caller's */
 void fx_crit(const char *s, int n, char point, struct crit *c);
 int fx_crit_ok(const struct crit *c, const struct val *v);
+/* ---- colours by a condition (filter.c): the first rule whose area has the cell and whose condition holds gives them ---- */
+#define CR_TEXT 64
+#define CR_MAX 100                      /* on one sheet */
+struct crule { struct area a; unsigned fg, bg; struct crit q; char t[CR_TEXT]; };      /* fg, bg as a style's (0: not changed); t ">5", numbers with a . */
+struct crules { int n; struct crule v[]; };
+const struct style *bk_look(const struct book *b, int sh, int r, int c, const struct cell *k, struct style *room);     /* k's look, its rules in it */
+/* the area's cells have these colours when t (as typed) holds, before the older rules; t "": the rules that touch the area go. Undoable */
+int bk_rule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg);
+int bk_rawrule(struct book *b, const struct area *a, const char *t, unsigned fg, unsigned bg);  /* a file's, after the others; 0, -EINVAL, -ENOMEM */
+int bk_rule_lines(struct book *b, int sh, int col, int at, int n);
+int bk_swap_rules(struct book *b, int sh, struct crules *k);
+void bk_span(int *x0, int *x1, int at, int n, int max);         /* x0 .. x1 after n lines came in (n > 0) or went at `at`; *x1 < 0: nothing is left */
 /* book.c's, undoable: they take over what they are given */
 int bk_swap_hid(struct book *b, int sh, unsigned *w, int n);
 int bk_swap_flt(struct book *b, int sh, struct filter *f);

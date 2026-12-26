@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: merged cells, wrapped text, conditional colours, the function parts.
+(Charts and filters: section 16.) From step 1: merged cells, wrapped text, the function parts.
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -568,6 +568,17 @@ chunk `NAMS` before the sheets: u8 length, the text, five i32 (sheet, first row 
 `definedName`, `.ods` `named-range`, both ways: names of one sheet only, of relative cells or of anything else than one area
 stay as before (the formulas have their cells or value, said). zenith-sheet +4.2 KB, `files` +1.1 KB. Tests: `tools/office-host-test.sh
 names` (12, through LibreOffice both ways, 20,000 damaged copies), the menu in `tools/office-test.sh kept`.
+
+### 14.10 Colours by a condition (2026-12-26, branch sheet-replace)
+
+A sheet's `struct crules` (fx.h): up to 100 rules, each an area, a condition as a filter's (`fx_crit`), a text colour and a fill
+(0: not changed). The first rule that has the cell and holds gives them (`bk_look`, at drawing and printing; a sheet without rules
+pays one test a cell); a new rule goes first. Undoable, moved with rows and columns; copied cells do not take rules along. `FORM
+ZSHT`: the chunk `RULE`: for each rule four i32 (its area), u32 text colour, u32 fill, u8 length, the condition, numbers with a point.
+`.xlsx` `conditionalFormatting` with its `dxfs` (compared with a number or a text, a part of a text), `.ods`
+`calcext:conditional-formats` with named styles, both ways. Colour scales, bars, icons, formulas, between two values, bold or lines by
+a condition are named as left out. zenith-sheet +2.8 KB, `files` +6.9 KB. Tests: `tools/office-host-test.sh rules` (11, through
+LibreOffice both ways, 20,000 damaged copies), the menu in `tools/office-test.sh kept`.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 

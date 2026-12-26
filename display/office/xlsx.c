@@ -24,6 +24,8 @@ struct xs {
     struct { int id; char *code; } *fmt; int nfmt;
     struct font *font; int nfont;
     struct fill *fill; int nfill;
+    struct dxf { unsigned fg, bg; u8 lose; } *dxf; int ndxf;    /* the looks of conditions */
+    char *sqref, cfop[4]; int cfid;      /* the conditions being read: their cells; the operator, "" none kept */
     u8 *border; int nborder;
     struct xf { unsigned lose; u16 st; } *xf; int nxf;  /* the cells' looks: the book's number, what of it is left out */
     unsigned was;
@@ -211,7 +213,7 @@ static const char *builtin(int id)      /* the formats that have a number only (
 static void st_open(struct xml *x, const char *el)
 {
     if (x->depth == 2) {
-        X->sect = is(el, "fonts") ? 'f' : is(el, "fills") ? 'l' : is(el, "borders") ? 'b' : is(el, "cellXfs") ? 'x' : is(el, "numFmts") ? 'n' : 0;
+        X->sect = is(el, "fonts") ? 'f' : is(el, "fills") ? 'l' : is(el, "borders") ? 'b' : is(el, "cellXfs") ? 'x' : is(el, "numFmts") ? 'n' : is(el, "dxfs") ? 'd' : 0;
         if (is(el, "tableStyles") && xa_int(x, "count", 0)) left(L_TABLES);
         return;
     }
@@ -241,6 +243,23 @@ static void st_open(struct xml *x, const char *el)
         else if (is(el, "color")) { f->fg = colour(x); if (f->fg == 0x01000000) f->fg = 0; }
         else if (is(el, "sz") && v) { int s = zd_milli(v, 0); if (X->nfont == 1) X->size = s; else if (s != X->size) f->big |= 1; }
         else if (is(el, "name") && v) { if (X->nfont == 1) snprintf(X->face, sizeof X->face, "%s", v); else if (strncmp(v, X->face, sizeof X->face - 1)) f->big |= 1; }
+        break;
+    }
+    case 'd': {
+        if (is(el, "dxf")) {
+            if (zd_grow(&X->dxf, X->ndxf, sizeof *X->dxf)) { x->err = -ENOMEM; return; }
+            X->dxf[X->ndxf++] = (struct dxf){ 0, 0, 0 };
+            X->side = 0;
+            return;
+        }
+        struct dxf *d = X->ndxf ? &X->dxf[X->ndxf - 1] : 0;
+        if (!d) return;
+        if (is(el, "font") || is(el, "fill")) X->side = *el == 'f' && el[1] == 'o' ? 'f' : 'l';
+        else if (is(el, "border") || is(el, "numFmt")) { X->side = 0; d->lose = 1; }
+        else if (is(el, "color") && X->side == 'f') d->fg = colour(x);
+        else if (is(el, "bgColor") && X->side == 'l') { unsigned c = colour(x); if (c) d->bg = c; }
+        else if (is(el, "fgColor") && X->side == 'l' && !d->bg) d->bg = colour(x);
+        else if (X->side == 'f' && (is(el, "b") || is(el, "i") || is(el, "u") || is(el, "strike")) && xa_on(x, "val", 1)) d->lose = 1;
         break;
     }
     case 'l':
@@ -523,7 +542,29 @@ static void sh_open(struct xml *x, const char *el)
         int r, c;
         if (place(xa(x, "activeCell"), &r, &c)) { h->cr = h->ar = r; h->cc = h->ac = c; }
     } else if (is(el, "mergeCell")) left(L_MERGE);
-    else if (is(el, "conditionalFormatting")) left(L_COND);
+    else if (is(el, "conditionalFormatting")) {
+        free(X->sqref);
+        X->sqref = (v = xa(x, "sqref")) ? strdup(v) : 0;
+        X->cfop[0] = 0;
+        if (!X->sqref) left(L_COND);
+    } else if (is(el, "cfRule")) {
+        static const char *const op[6][2] = { { "lessThan", "<" }, { "lessThanOrEqual", "<=" }, { "equal", "=" }, { "notEqual", "<>" }, { "greaterThanOrEqual", ">=" }, { "greaterThan", ">" } };
+        const char *t = xa(x, "type");
+        X->cfop[0] = 0;
+        X->cfid = xa_int(x, "dxfId", -1);
+        v = xa(x, "operator");
+        sb_zero(&X->V);
+        if (!t || !X->sqref || X->cfid < 0 || X->cfid >= X->ndxf || X->dxf[X->cfid].lose) left(L_COND);
+        else if (is(t, "containsText") && (v = xa(x, "text")) && *v && !(v)[zd_span(v, "*?~\"", 0)]) {
+            strcpy(X->cfop, "=*");
+            sb_puts(&X->V, "\"");
+            sb_puts(&X->V, v);
+            sb_puts(&X->V, "*\"");
+        } else {
+            for (int i = 0; i < 6 && v && is(t, "cellIs"); i++) if (is(v, op[i][0])) strcpy(X->cfop, op[i][1]);
+            if (!X->cfop[0]) left(L_COND);
+        }
+    } else if (is(el, "formula") && X->cfop[0] && X->cfop[1] != '*') { sb_zero(&X->V); x->to = &X->V; }
     else if (is(el, "dataValidation")) left(L_VALID);
     else if (is(el, "autoFilter")) {
         struct area a;
@@ -621,6 +662,18 @@ static void sh_close(struct xml *x, const char *el)
     if (is(el, "c")) cell(x);
     else if (is(el, "v") || is(el, "f") || is(el, "t")) x->to = 0;
     else if (is(el, "rPh")) X->phon = 0;
+    else if (is(el, "formula")) x->to = 0;
+    else if (is(el, "cfRule") && X->cfop[0]) {
+        struct area a;
+        const struct dxf *d = &X->dxf[X->cfid];
+        for (const char *p = X->sqref; *p; ) {
+            int n = zd_span(p, " ", 0);
+            if (fx_parse_area(p, n, &a) == n && n) { a.sh = X->sh; int e = zd_rule(X->j, &a, X->cfop, X->V.p ? X->V.p : "", d->fg, d->bg); if (e) x->err = e; }
+            p += n;
+            while (*p == ' ') p++;
+        }
+        X->cfop[0] = 0;
+    }
 }
 
 /* ================================================================ charts */
@@ -801,6 +854,8 @@ int xlsx_read(struct filejob *j)
     for (int i = 0; i < X->nfmt; i++) free(X->fmt[i].code);
     free(X->fmt);
     free(X->font);
+    free(X->dxf);
+    free(X->sqref);
     free(X->fill);
     free(X->border);
     free(X->xf);
@@ -826,6 +881,22 @@ int xlsx_read(struct filejob *j)
 #define RT "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
 struct look { u16 font, fill; };        /* a style's numbers in the file */
 static void colour_out(struct zout *o, const char *el, unsigned c) { zo_f(o, "<%s rgb=\"FF%06X\"/>", el, c & 0xFFFFFF); }
+static void dxfs_out(struct zout *o, const struct book *b)      /* a look for each condition, in the sheets' order */
+{
+    int n = 0;
+    for (int s = 0; s < b->nsh; s++) if (b->sh[s]->rules) n += b->sh[s]->rules->n;
+    if (!n) return;
+    zo_f(o, "<dxfs count=\"%d\">", n);
+    for (int s = 0; s < b->nsh; s++)
+        for (int i = 0; b->sh[s]->rules && i < b->sh[s]->rules->n; i++) {
+            const struct crule *k = &b->sh[s]->rules->v[i];
+            zo_s(o, "<dxf>");
+            if (k->fg) { zo_s(o, "<font>"); colour_out(o, "color", k->fg); zo_s(o, "</font>"); }
+            if (k->bg) { zo_s(o, "<fill><patternFill>"); colour_out(o, "bgColor", k->bg); zo_s(o, "</patternFill></fill>"); }
+            zo_s(o, "</dxf>");
+        }
+    zo_s(o, "</dxfs>");
+}
 static int styles_out(struct zout *o, const struct book *b)
 {
     static const u8 num[FMT_N] = { 0, 1, 2, 3, 4, 9, 10, 11, 164, 165, 166, 49 };
@@ -886,7 +957,9 @@ static int styles_out(struct zout *o, const struct book *b)
         if (s->align) zo_f(o, " applyAlignment=\"1\"><alignment horizontal=\"%s\"/></xf>", al[s->align & 3]);
         else zo_s(o, "/>");
     }
-    zo_s(o, "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>");
+    zo_s(o, "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>");
+    dxfs_out(o, b);
+    zo_s(o, "</styleSheet>");
     zo_end(o);
     free(l);
     return 0;
@@ -894,6 +967,27 @@ static int styles_out(struct zout *o, const struct book *b)
 static void hidden_out(struct zout *o, const struct sheet *h, int from, int to)         /* the rows from up to `to` that are hidden and empty */
 {
     for (int r = from; r < to && r < h->nhid; r++) if (bk_ishid(h, r)) zo_d(o, "<row r=\"", r + 1, "\" hidden=\"1\"/>");
+}
+static void rules_out(struct zout *o, const struct book *b, int sh)
+{
+    static const char *const op[6] = { "equal", "notEqual", "lessThan", "greaterThan", "lessThanOrEqual", "greaterThanOrEqual" };
+    const struct crules *u = b->sh[sh]->rules;
+    int id = 0;
+    for (int i = 0; i < sh; i++) if (b->sh[i]->rules) id += b->sh[i]->rules->n;
+    for (int i = 0; u && i < u->n; i++, id++) {
+        const struct crule *k = &u->v[i];
+        const char *p = zd_part(k);
+        char v[16], w[16];
+        if (k->q.wild && !p) { zd_left(o->j, L_COND); continue; }
+        fx_refname(k->a.r0, k->a.c0, v);
+        fx_refname(k->a.r1, k->a.c1, w);
+        zo_f(o, "<conditionalFormatting sqref=\"%s:%s\"><cfRule type=\"%s\" dxfId=\"%d\" priority=\"%d\" operator=\"%s\"", v, w, p ? "containsText" : "cellIs", id, i + 1, p ? "containsText" : op[k->q.op - OP_EQ]);
+        if (p) { zo_s(o, " text=\""); zo_esc(o, p, (int)strlen(p), 1); zo_s(o, "\"><formula>NOT(ISERROR(SEARCH("); }
+        else zo_s(o, "><formula>");
+        zo_rule(o, k, 0);
+        if (p) zo_f(o, ",%s)))", v);
+        zo_s(o, "</formula></cfRule></conditionalFormatting>");
+    }
 }
 static void filter_out(struct zout *o, const struct filter *f)
 {
@@ -1111,6 +1205,7 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     hidden_out(o, h, at, h->nhid);
     zo_s(o, "</sheetData>");
     if (h->flt) filter_out(o, h->flt);
+    rules_out(o, b, sh);
     if (h->pr) {
         int m = h->pr->mm * 100000 / 254;       /* 1/10000 inch */
         char u[12];

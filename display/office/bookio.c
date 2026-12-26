@@ -16,6 +16,7 @@
 #define ID_FILT IFF_ID('F', 'I', 'L', 'T')
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
+#define ID_RULE IFF_ID('R', 'U', 'L', 'E')
 #define ID_NAMS IFF_ID('N', 'A', 'M', 'S')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
@@ -100,6 +101,15 @@ int bk_pack(struct book *b, u8 **out)
             for (int i = 0; i < 6; i++) iw_32(&w, (unsigned)v[i]);
             iw_8(&w, p->mm);
             iw_8(&w, p->flags);
+        }
+        if (h->rules) iw_chunk(&w, ID_RULE);    /* colours by a condition: each its area, its two colours, the condition */
+        for (int i = 0; h->rules && i < h->rules->n; i++) {
+            const struct crule *k = &h->rules->v[i];
+            unsigned n = (unsigned)strlen(k->t);
+            iw_32(&w, (unsigned)k->a.r0); iw_32(&w, (unsigned)k->a.c0); iw_32(&w, (unsigned)k->a.r1); iw_32(&w, (unsigned)k->a.c1);
+            iw_32(&w, k->fg); iw_32(&w, k->bg);
+            iw_8(&w, n);
+            iw_put(&w, k->t, n);
         }
         for (int i = 0; i < h->nch; i++) {      /* a chart: its kind, flags, series, the title, the code */
             const struct chart *c = h->ch[i];
@@ -310,6 +320,18 @@ struct book *bk_unpack(const u8 *p, unsigned n)
             if (n == FX_ROWS / 32 && h->hid[n - 1] == ~0u) h->hid[n - 1] = ~0u >> 1;     /* (a last row there always is) */
             h->nhid = (int)n * 32;
         } else if (id == ID_FILT && sh >= 0) { e = filter(b->sh[sh], &k);
+        } else if (id == ID_RULE && sh >= 0) {
+            while (k.p < k.end && !e) {
+                struct area a = { sh, 0, 0, 0, 0 };
+                char t[CR_TEXT];
+                a.r0 = (int)ir_32(&k); a.c0 = (int)ir_32(&k); a.r1 = (int)ir_32(&k); a.c1 = (int)ir_32(&k);
+                unsigned fg = ir_32(&k), bg = ir_32(&k), m = ir_8(&k);
+                const u8 *s = m < CR_TEXT ? ir_get(&k, m) : 0;
+                if (!s || k.err) { e = -EINVAL; break; }
+                memcpy(t, s, m);
+                t[m] = 0;
+                e = bk_rawrule(b, &a, t, fg, bg);
+            }
         } else if (id == ID_PAGE && sh >= 0) {
             struct pageset p;
             int *v[6] = { &p.r0, &p.c0, &p.r1, &p.c1, &p.h0, &p.h1 };
