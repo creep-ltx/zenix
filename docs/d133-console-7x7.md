@@ -137,7 +137,9 @@ one now (`term.c`: `lz_cur`, a flush looks only at the rows noted): **1,130 us i
 1,350 before), 620 and 390 on the 68060. So the 1 ms is missed by 13% on the 68020, and a key is still answered
 faster than by the 8 x 8 console before. 220 us of it are the write itself. Tried and taken out: only the half of a
 group that changes drawn (1,060 us a key, but `long` 17% slower: 4.45 s against 3.76); masks once a run of equal
-colours, a table for them (no gain). The test holds 1,200.
+colours, a table for them (no gain). The test holds 1,200. Short lines (`seq`)
+are the dearest of the bulk outputs: 14% over 8 x 8 (3.38 s against 3.03, the middle of five runs, 0.42 of both not the
+console's); one run varies by 2%, so the test takes the middle of three.
 
 ## 9. Tests
 
