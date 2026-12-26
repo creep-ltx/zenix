@@ -41,6 +41,7 @@ HOST="$HOST ztz-host-test stack-check cover-fuzz-test"
 EMU="matrix cmds-test cmds2-test users-test jobs-test signal-test pty-test gcon-test dpy-test dpy-mmu-test zdesk-test zdesk-draw-test drag-test lace-test font-test ttf-test screenprefs-test mouse-test files-test show-test readdir-test dlogin-test prio-test kbd-test con-test cu-test diag-test colour-test colourtools-test memtest mounttest rewrite-test zenixfstest fat-test ffs-test pfs3-test cd-test exfat-test arc-test paths-test zroot-test zroot-card-test ide-speed-test edit-regress disktools mbr-test floppy-test zenixboot-test svc-test pure-test update-test useradd-test rootcheck-test random-test sock-test netd-test slip-test drv-test eth-test bbs-test irc-test zirc-test mail-test time-test crypto68k-test ssh-test wget-test zpkg-emu-test sysupdate-test remote-test nfs-emu-test libc-test tui-test sumi-test maki-test markdown-test ahiru-test ctop-test zine-emu-test zine-input-test zine-guest-test zinstall-test halt-test lineedit-test scroll-test conspeed-test box-test demo-test sound-test tracker-test mmu-test mmubench-test bootmem-test rtg-test card-test zenith-test zt-test zsession-test zclock-test zfiles-test zview-test jpeg68k-test zterm-test zsettings-test keyring-test zedit-test ztools-test wbthemes-test idle-test dpyspeed-test zine-desk-test usb-test lua-test make-test shebang-test zld-test zas-test tcc-test zdb-test games-test luagame-test screen-test intro-test mmu-suite zlib-test zdev-test zmail-test transfer-test calendar-test player-test browser-test browser-jsstart-test fpu-test webopt-test weblogin-test render-test d121-test office-test"
 EMU="$EMU leave-test zaudit-test zstart-test localtime-test kern-test batchu-test"
 HOST="$HOST budget-host-test"; EMU="$EMU budget-test"      # (D127 6.2: Zenith Budget)
+EMU="$EMU con7-test"        # (D133: the consoles in 7 x 7 cells)
 DEFMODE=fast
 LISTS_ONLY=0
 case "$1" in
@@ -166,6 +167,7 @@ SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
 SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
+SPLIT[con7-test]="pal|chip|lace|shot"                # D133: one machine each; the picture through the cage rig
 SPLIT[kern-test]="split split040 stale040|exit heal altstack hangup|oom oom040|storm guest4"   # the audit of 2026-12-24's kernel fixes (D129, K-01..K-14, DRV-02)
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
 SPLIT[fpu-test]="881|030|none"                      # D105: a 68020 + 68881 (lazy), a 68030 + 68882 with protection, no FPU

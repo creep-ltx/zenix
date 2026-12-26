@@ -458,6 +458,108 @@ static void expect_cell(int row, int col, u32 c)        /* c written at (row, co
     else if (e) cell_is(row, col, topaz_of(e), c, "Topaz's stand-in");
     else cell_is(row, col, ufglyph(0), c, "the box");
 }
+/* ---- DESIGN D133: the shown console's picture against its grid (termtest cells NAME [pc], root; tools/con7-test.sh) ----
+ * NAME is a 7 x 7 font of /usr/share/consolefonts. Every cell of the grid (CON_READ) is compared with the display's
+ * pens (CON_LINE): the pixels of its glyph (bold and underlined as the cell says) in one pen, the others in one other
+ * pen, and the 3 pixels right of the last column in that cell's background. Nothing is written before the comparison,
+ * so it judges what was on the screen. pc: a program's font first (CON_FONT: 80 columns of 8 x 8, all its glyphs
+ * drawn and compared), then its end: 91 columns again. */
+static int cells_are(const u8 *psf)                     /* psf: a program's font of 8 x 8, else uf's 7 x 7 */
+{
+    struct uconread h;
+    struct uconline d;
+    u32 room = 80 * 128 * 4;
+    u8 *g = malloc(room), *pens = malloc(8 * 640);
+    if (!g || !pens) { ck(0, "cells: memory", 0); return 0; }
+    int w = psf ? 8 : 7, bad = 0, n = 0, inked = 0, r = conread4(1, &h, g, room);
+    ck(r == h.rows * h.cols * 4 && h.cols == (psf ? 80 : 91), "cells: the grid", h.cols);
+    ck(sys_ttyinfo() == (h.rows << 16 | h.cols), "cells: the terminal's size is the grid's", sys_ttyinfo());
+    ck(conline(1, h.rows * w, &d, pens, 640) == -EINVAL && conline(1, h.rows * w - 1, &d, pens, 640) == 640,
+       "cells: the picture ends with the last row", h.rows * w);
+    for (int y = 0; y < h.rows && r > 0; y++) {
+        for (int l = 0; l < w; l++) conline(1, y * w + l, &d, pens + 640 * l, 640);
+        for (int x = 0; x < h.cols; x++) {
+            const u8 *c = g + 4 * (y * h.cols + x);
+            u32 v = (u32)c[0] << 8 | c[1], e = 0;
+            if (v == 0xFFFF || v == 0xFFFE || (x + 1 < h.cols && c[4] == 0xFF && c[5] == 0xFF)) continue;     /* wide */
+            const u8 *gl;
+            if (psf) gl = psf + 4 + 8 * (v & 255);
+            else {
+                u32 p = v < 0xFFFE ? uf[32 + (v >> 7)] : 0;
+                if (p) { const u8 *q = uf + 32 + 512 + 256 * (p - 1) + 2 * (v & 127); e = (u32)q[0] << 8 | q[1]; }
+                gl = ufglyph(e >= 256 ? e - 256 : 0);
+            }
+            int on = -1, off = -1, ok = 1, ink = 0;
+            for (int l = 0; l < w; l++) {
+                u32 b = gl[l];
+                if (c[2] & CONA_BOLD) b |= b >> 1;
+                if ((c[2] & CONA_UND) && l == w - 1) b = 0xFF;
+                for (int i = 0; i < (x == 90 && w == 7 ? 10 : w); i++) {
+                    int pen = pens[640 * l + x * w + i], *q = i < w && (b >> (7 - i) & 1) ? &on : &off;
+                    if (*q < 0) *q = pen;
+                    ok &= *q == pen;
+                }
+            }
+            ink = on >= 0 && off >= 0 && on != off;
+            if (on >= 0 && off >= 0 && on == off && d.depth == 4 && (c[3] & 15) != c[3] >> 4) ok = 0;   /* (fewer pens: may be) */
+            n++; inked += ink;
+            if (!ok && bad++ < 4) {
+                char m[80];
+                snprintf(m, sizeof m, "cells: row %d column %d: U+%04X attributes %d colour %02x", y, x, v, c[2], c[3]);
+                ck(0, m, on << 8 | off);
+            }
+        }
+    }
+    free(g); free(pens);
+    dprintf(1, "\ncells: %d x %d, %d planes: %d compared, %d with ink, %d wrong\n", h.cols, h.rows, d.depth, n, inked, bad);
+    return bad == 0;
+}
+/* D133's speed limit on a typed key: 1,000 characters written one at a time over text of a colour a character (every
+ * group of the 7 x 7 drawing mixed), the cursor shown: "keyspeed: N us a character" on /dev/ttyS0 and here */
+static int keyspeed(void)
+{
+    out("\033[m\033[2J\033[H");
+    for (int i = 0; i < 1100; i++) dprintf(1, "\033[3%dm%c", i % 7 + 1, 'a' + i % 26);
+    out("\033[m\033[H");
+    u32 t0 = sys_ticks();
+    for (int i = 0; i < 1000; i++) sys_write(1, "x", 1);
+    u32 t = sys_ticks() - t0;
+    out("\033[m\r\n\n");
+    dprintf(1, "keyspeed: %d us a character\n", t * 10);
+    int fd = sys_open("/dev/ttyS0", O_WRONLY);
+    if (fd >= 0) { dprintf(fd, "keyspeed: %d us a character\n", t * 10); sys_close(fd); }
+    return 0;
+}
+static int cells(const char *name, int pc)
+{
+    char p[80];
+    snprintf(p, sizeof p, "/usr/share/consolefonts/%s.zcf", name);
+    int fd = sys_open(p, O_RDONLY);
+    uf = malloc(98848);
+    if (fd < 0 || !uf) { ck(0, "cells: the font file and memory", fd); return report("cells"); }
+    ufn = sys_read(fd, uf, 98848);
+    sys_close(fd);
+    ck(ufn > 544 && uf[8] == 7, "cells: a 7 x 7 font", (int)ufn);
+    ufp = uf[12] << 8 | uf[13];
+    if (pc) {
+        const u8 *f = psf_file(0);
+        ck(sys_confont(1, (void *)f, 2052) == 0, "cells: a program's font", 0);
+        ck((sys_ttyinfo() & 0xFFFF) == 80, "cells: 80 columns as the call returns", sys_ttyinfo());
+        char l[65];
+        out("\033[2J\033[H");
+        for (int i = 0; i < 24; i++) {
+            for (int k = 0; k < 64; k++) { int c = (i * 64 + k) & 255; l[k] = (char)(c < 32 || (c > 126 && c < 160) ? 'x' : c); }
+            dprintf(1, "\033[3%dm", i % 7 + 1);
+            sys_write(1, l, 64);
+            out("\033[m\r\n");
+        }
+        cells_are(f);
+        sys_confont(1, 0, 0);
+        ck((sys_ttyinfo() & 0xFFFF) == 91, "cells: 91 columns when the font is dropped", sys_ttyinfo());
+    }
+    cells_are(0);
+    return report("cells");
+}
 static int utf8page(void)
 {
     int fd = sys_open("/usr/share/consolefonts/zenix-8x8.zcf", O_RDONLY);
@@ -787,6 +889,8 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "text")) return text();
     if (argc > 1 && !strcmp(argv[1], "erase")) return erase();
     if (argc > 1 && !strcmp(argv[1], "utf8")) return utf8page();
+    if (argc > 2 && !strcmp(argv[1], "cells")) return cells(argv[2], argc > 3);
+    if (argc > 1 && !strcmp(argv[1], "keyspeed")) return keyspeed();
     if (argc > 1 && !strcmp(argv[1], "readline")) return readline();
     if (argc > 2 && !strcmp(argv[1], "readraw")) return readraw(atoi(argv[2]));
     if (argc > 2 && !strcmp(argv[1], "grab")) return grab(argv[2]);

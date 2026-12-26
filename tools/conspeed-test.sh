@@ -51,6 +51,14 @@ for r in $RUNS; do
         fi
         awk -v s="$s" -v n="$n" -v c="$c" 'BEGIN { exit !(s - n <= c) }'
         check "$r $k: the console's part (screen alone - /dev/null) at most $c s" $?
+        # DESIGN D133 section 8: in 7 x 7 cells at most 15% more than in 8 x 8, colour 30%, and under the same ceiling
+        s7=$(fig ${k}7-scr) m=1.15; [ $k = colour ] && m=1.30
+        echo "$r: $k in 7 x 7 cells ${s7:-?} s: $(awk -v a="${s7:-0}" -v s="$s" -v n="$n" 'BEGIN { printf "%.2f s against %.2f s, %+.0f%%", a - n, s - n, (a - s) / (s - n) * 100 }')"
+        [ -n "$s7" ] && awk -v a="$s7" -v s="$s" -v n="$n" -v m=$m -v c="$c" 'BEGIN { exit !(a - n <= m * (s - n) && a - n <= c) }'
+        check "$r $k in 7 x 7 cells: at most $m times 8 x 8's part, and $c s" $?
     done
+    k8=$(grep -ao '^keyspeed: [0-9]*' <<<"$L" | sed -n 1p | tr -dc 0-9) k7=$(grep -ao '^keyspeed: [0-9]*' <<<"$L" | tail -1 | tr -dc 0-9)
+    [ "$(grep -ac '^keyspeed: ' <<<"$L")" -ge 2 ] && [ "${k7:-9999}" -le 1000 ] && [ "${k8:-9999}" -le 1000 ]
+    check "$r: a character written alone: ${k8:-?} us in 8 x 8, ${k7:-?} us in 7 x 7 (at most 1,000)" $?
 done
 [ $pass = 1 ] && echo "conspeed-test: all passed" || { echo "conspeed-test: FAILED (see $OUT)"; exit 1; }

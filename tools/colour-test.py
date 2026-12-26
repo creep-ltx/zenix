@@ -259,7 +259,11 @@ def grab(shot, geom, zg):
             n += 1
             if not near(px[int(x0 + (x + 0.5) * pw), int(top + (y + 0.5) * h / 8)], rgb[p]):
                 bad += 1
-    print(f"grab: {depth} planes, {n} inner pixels compared, {bad} differ")
+    for y in range(hh + 1, 256 if hh > 200 else 200):   # DESIGN D133: 252 lines of 7 x 7 rows: nothing under them
+        for x in range(1, w - 1):
+            n += 1
+            bad += 0 if near(px[int(x0 + (x + 0.5) * pw), int(top + (y + 0.5) * h / 8)], (0, 0, 0)) else 1
+    print(f"grab: {depth} planes, {hh} lines, {n} inner pixels compared, {bad} differ")
     return 0 if n > 100000 and bad <= n // 1000 else 1
 
 

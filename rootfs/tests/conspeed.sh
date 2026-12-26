@@ -14,6 +14,16 @@ time cat /tmp/col 2> /tmp/t; printf '\033[0m'; r colour-scr
 time cat /tmp/col > /dev/null 2> /tmp/t; r colour-nul
 time ls -laR / 2> /tmp/t; r lsR-scr
 time ls -laR / > /dev/null 2> /tmp/t; r lsR-nul
+termtest keyspeed
+# DESIGN D133: the same on the screen in the 7 x 7 font (names with a 7; /dev/null's figures hold for both)
+if screenprefs -y console font microknight7; then
+time seq 1 2000 2> /tmp/t; r seq7-scr
+time cat /tmp/long 2> /tmp/t; r long7-scr
+time cat /tmp/col 2> /tmp/t; printf '\033[0m'; r colour7-scr
+time ls -laR / 2> /tmp/t; r lsR7-scr
+termtest keyspeed
+screenprefs -y console font zenix-8x8
+fi
 echo "cs-lsR-lines-$(ls -laR / | wc -l)l" > /dev/ttyS0
 conmirror on
 echo cs-done > /dev/ttyS0
