@@ -122,6 +122,7 @@ class Sim:
         self.fh_len = fh_len
         self.export = export.encode()
         self.lock = threading.RLock()
+        self.thinking = self.most = 0         # "think": READs being thought about, the most at once
         self.verf = os.urandom(8)
         self.exportid = 1
         self.inodes = {}
@@ -387,6 +388,13 @@ class Sim:
                 reply = None
             if reply is None:
                 continue
+            think = self.faults.get("think")
+            if think and proc == 6:           # a READ answered so many ms later, others served meanwhile (a disk)
+                with self.lock:
+                    self.thinking += 1
+                    self.most = max(self.most, self.thinking)
+                threading.Timer(think / 1000, self._thought, args=(c, reply, proc)).start()
+                continue
             self._send(c, reply, proc)
         try:
             c.close()
@@ -395,6 +403,11 @@ class Sim:
         with self.lock:
             if c in self.conns:
                 self.conns.remove(c)
+
+    def _thought(self, c, reply, proc):
+        with self.lock:
+            self.thinking -= 1
+            self._send(c, reply, proc)        # (under the lock: two answers never mixed on the wire)
 
     def _send(self, c, body, proc=None):
         try:

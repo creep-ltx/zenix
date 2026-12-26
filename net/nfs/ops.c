@@ -661,6 +661,70 @@ static void read_mark(struct op *op, u32 blk, u32 n, int eof)
     }
 }
 
+/* a READ of that piece already out: a request's own (any), or one sent ahead */
+static int read_out(u16 node, u32 blk, int purpose, int cred)
+{
+    for (u32 i = 0; i < N.pf.ncalls; i++) {
+        struct call *c = &N.calls[i];
+        if (c->state == C_FREE || c->prog != PG_NFS || c->proc != P3_READ || c->node != node || c->nocache) continue;
+        if (c->off != (u64)blk << N.rshift || (c->op < 0 && c->purpose != CP_RAHEAD)) continue;
+        if (purpose < 0 || (c->purpose == purpose && c->cred == cred)) return (int)i;
+    }
+    return -1;
+}
+
+/* the piece into the data cache, with the file's times it is valid for */
+static void dc_put(u16 node, u32 blk, const struct res *r)
+{
+    struct node *p = nd(node);
+    if (!p || !r->count || (r->count != N.rsize && !r->eof)) return;
+    int k = dc_find(node, blk);
+    if (k < 0) k = dc_slot();
+    if (k < 0) return;
+    struct dpiece *d = &N.dc[k];
+    memcpy(d->data, r->data, r->count);
+    d->node = node; d->gen = p->gen; d->blk = blk; d->len = r->count;
+    d->ctime = p->a.ctime; d->ctime_ns = p->a.ctime_ns; d->size = p->a.size;
+    d->lru = ++N.lru;
+}
+
+/* ---- reading ahead (3.4, large profile): the NAS thinks 3-5 ms about a piece, and a program that reads a file through
+ * asks for the next one only after this one: so a read that goes on where the last one ended has the pieces after it
+ * asked now, into the data cache. A read that needs a piece still under way takes its call over (read_go). A READ sent
+ * ahead is only a guess: its errors, its timeout and a broken connection end it without a word, and a piece whose file
+ * times are not the ones known is not kept */
+static void read_ahead(u16 node, int cred, u32 off, u32 end)
+{
+    struct node *p = nd(node);
+    u32 depth = N.pf.ndc / 2 < 4 ? N.pf.ndc / 2 : 4, out = 0;
+    if (!p || !(p->flags & NF_ATTR) || (p->flags & NF_STALE)) return;
+    int on = off == p->ra_off;
+    p->ra_off = end;
+    if (!N.o_large || !on || p->unsaved) return;
+    if (!off) depth = 1;                         /* a file's start: many are only looked at */
+    for (u32 i = 0; i < N.pf.ncalls; i++) if (N.calls[i].state != C_FREE && N.calls[i].purpose == CP_RAHEAD) out++;
+    u32 blk = (end - 1) >> N.rshift;
+    for (u32 k = 0; k < depth && out < 4; k++) {
+        if ((u64)++blk << N.rshift >= p->a.size) return;
+        if (dc_find(node, blk) >= 0 || read_out(node, blk, -1, 0) >= 0) continue;
+        int c = call_new(PG_NFS, P3_READ, -1, CP_RAHEAD, cred);
+        if (c < 0) return;
+        N.calls[c].node = node; node_pin(node);
+        N.calls[c].off = (u64)blk << N.rshift;
+        N.calls[c].count = N.rsize;
+        N.calls[c].cookie = blk;
+        out++;
+    }
+}
+
+void ahead_reply(struct call *c, struct res *r)
+{
+    struct node *p = nd(c->node);
+    if (!p || r->err || r->status || !r->has_attr || c->nocache || !(p->flags & NF_ATTR)) return;
+    if (r->attr.ctime != p->a.ctime || r->attr.ctime_ns != p->a.ctime_ns || r->attr.size != p->a.size) return;
+    dc_put(c->node, (u32)c->cookie, r);
+}
+
 static void read_go(int o)
 {
     struct op *op = &N.ops[o];
@@ -686,7 +750,15 @@ static void read_go(int o)
             op->rb_next++;
             continue;
         }
-        int c = issue(o, P3_READ, op->node, PU_READ);
+        int c = read_out(op->node, op->rb_next, CP_RAHEAD, op->cred);
+        if (c >= 0) {                            /* sent ahead and still under way: this request's from now on */
+            node_unpin(op->node);                /* (the request holds its own pin) */
+            N.calls[c].purpose = PU_READ;
+            N.calls[c].op = (s16)o; N.calls[c].opref = 1; op->inflight++;
+            op->rb_next++;
+            continue;
+        }
+        c = issue(o, P3_READ, op->node, PU_READ);
         if (c < 0) { op_finish(o, op->err); return; }
         N.calls[c].off = (u64)op->rb_next << N.rshift;
         N.calls[c].count = N.rsize;
@@ -821,6 +893,14 @@ static void run(int o)
                 op->rb_mask = 0;
                 op->rb_end = ~(u64)0;
                 op->step = 2;
+                u16 node = op->node;             /* (read_go may answer the request and free it) */
+                u32 off = (u32)op->a[1], n = (u32)op->a[3];
+                int cred = op->cred;
+                N.creds[cred].refs++;
+                read_go(o);
+                if (n <= ~off) read_ahead(node, cred, off, off + n);
+                cred_put(cred);
+                return;
             }
             read_go(o);
             return;
@@ -1242,18 +1322,7 @@ void op_reply(int o, struct call *c, struct res *r)
         }
         read_copy(op, blk, r->data, r->count);
         read_mark(op, blk, r->count, r->eof);
-        struct node *p = nd(c->node);
-        if (p && r->count && (r->count == N.rsize || r->eof)) {
-            int k = dc_find(c->node, blk);
-            if (k < 0) k = dc_slot();
-            if (k >= 0) {
-                struct dpiece *d = &N.dc[k];
-                memcpy(d->data, r->data, r->count);
-                d->node = c->node; d->gen = p->gen; d->blk = blk; d->len = r->count;
-                d->ctime = p->a.ctime; d->ctime_ns = p->a.ctime_ns; d->size = p->a.size;
-                d->lru = ++N.lru;
-            }
-        }
+        if (!c->nocache) dc_put(c->node, blk, r);
         break;
     }
     case PU_READLINK: {

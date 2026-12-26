@@ -385,15 +385,32 @@ int dc_slot(void)
     return best;
 }
 
+/* the READs of [s, e) of the file that are out: what they bring is older than the write (or truncation) now made. One
+ * sent ahead is let go (no later read may take it over), one a request waits for is answered but not kept */
+static void reads_old(u16 node, u64 s, u64 e)
+{
+    for (u32 i = 0; i < N.pf.ncalls; i++) {
+        struct call *c = &N.calls[i];
+        if (c->state == C_FREE || c->prog != PG_NFS || c->proc != P3_READ || c->node != node) continue;
+        if (c->off >= e || c->off + c->count <= s) continue;
+        if (c->purpose != CP_RAHEAD) { c->nocache = 1; continue; }
+        if (c->state != C_SENT) { call_free((int)i); continue; }
+        node_unpin(node);
+        c->purpose = 0;                          /* (no op: its answer is swallowed) */
+    }
+}
+
 void dc_drop(u16 node)
 {
     if (!N.dc) return;
+    reads_old(node, 0, ~(u64)0);
     for (u32 k = 0; k < N.pf.ndc; k++) if (N.dc[k].node == node) N.dc[k].len = 0;
 }
 
 /* the pieces of a file over [off, off + n) go (our own write) */
 void dc_drop_range(u16 node, u32 off, u32 n)
 {
+    reads_old(node, off, (u64)off + n);
     for (u32 k = 0; k < N.pf.ndc; k++) {
         struct dpiece *d = &N.dc[k];
         if (d->node != node || !d->len) continue;

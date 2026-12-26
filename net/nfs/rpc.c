@@ -59,6 +59,7 @@ void x_putfixed(struct xdr *x, const void *b, u32 n)
 void x_putopaque(struct xdr *x, const void *b, u32 n) { x_put32(x, n); x_putfixed(x, b, n); }
 
 void call_done(int i, struct res *r);
+void ahead_reply(struct call *c, struct res *r);  /* ops.c */
 int next_wait_port(int port);
 int piece_may_send(struct call *c);              /* write.c: no older overlapping piece of the file is out */
 
@@ -92,9 +93,13 @@ void call_free(int i)
     if (c->state == C_FREE) return;
     if (c->opref && c->op >= 0 && N.ops[c->op].inflight) N.ops[c->op].inflight--;
     c->opref = 0;
+    if (c->purpose == CP_RAHEAD) node_unpin(c->node);
     if (c->cred != 0xFF) cred_put(c->cred);
     c->state = C_FREE;
 }
+
+/* nobody waits for it: an answer to swallow, or a READ sent ahead */
+static int unwanted(const struct call *c) { return c->op < 0 && (c->purpose < CP_MOUNT || c->purpose == CP_RAHEAD); }
 
 int rpc_busy(int prog)
 {
@@ -288,7 +293,7 @@ static void broken(int counts)
         struct call *c = &N.calls[i];
         if (c->state != C_SENT) continue;
         out = 1;
-        if (c->op < 0 && c->purpose < CP_MOUNT) { call_free((int)i); continue; }   /* nobody waits for it */
+        if (unwanted(c)) { call_free((int)i); continue; }
         if (c->op < 0 && c->purpose == CP_SRENAME) {     /* its names were its request's: not sent again, the */
             fail_call((int)i, -ECONNABORTED);           /* stand-in name is taken as made (its removal finds out) */
             continue;
@@ -321,7 +326,7 @@ void rpc_broken(int err)
 void call_done(int i, struct res *r)
 {
     struct call *c = &N.calls[i];
-    if (r->status == NFS3ERR_JUKEBOX && c->prog == PG_NFS) {   /* "try later": 1, 2, 4 s, never passed on (4.5) */
+    if (r->status == NFS3ERR_JUKEBOX && c->prog == PG_NFS && c->purpose != CP_RAHEAD) {   /* "try later": 1, 2, 4 s, never passed on (4.5) */
         c->state = C_LATER;
         c->jb_at = nfs_now() + (1000u << (c->jb < 2 ? c->jb : 2));
         if (c->jb < 200) c->jb++;
@@ -339,6 +344,7 @@ void call_done(int i, struct res *r)
     case CP_PIECE: wr_piece_reply(c, r); break;
     case CP_COMMIT: wr_commit_reply(c, r); break;
     case CP_SRENAME: case CP_SREMOVE: silly_reply(c, r); break;
+    case CP_RAHEAD: ahead_reply(c, r); break;
     default:
         if (c->op >= 0) op_reply(c->op, c, r);
         else N.st.dropped_late++;
@@ -455,7 +461,7 @@ void rpc_timers(u32 now)
         c->deadline = now + N.o.timeo_ms;
         N.st.timeouts++;
         if (c->tmo < 255) c->tmo++;
-        if (c->op < 0 && c->purpose < CP_MOUNT) { call_free((int)i); continue; }   /* an answer nobody waits for */
+        if (unwanted(c)) { call_free((int)i); continue; }
         core_notanswering(1);
         if (N.o.soft && c->tmo >= N.o.retrans) {
             lg("a request timed out (soft): -EIO", 0, -1, 0);

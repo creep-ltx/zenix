@@ -1047,6 +1047,80 @@ def t_large():
     sim.stop()
 
 
+def t_ahead():
+    """reading ahead (3.4): a file read through has its next pieces under way while the NAS thinks; never old data"""
+    def reads(sim):
+        return len([e for e in sim.log if e[0] == sim_mod.NFS_PROG and e[1] == 6])
+    sim = new_sim()
+    data = random.Random(11).randbytes(1024 * 1024 + 77)
+    sim.put_file("big", data)
+    sim.put_file("small", data[:20000])
+    c = Client("-L", "-c", "t3")
+    c.cmd("mount")
+    sim.fault("think", 5)
+    t0 = time.time()
+    r = c.cmd("get big big.out 16384", wait=60)
+    ms = (time.time() - t0) * 1000
+    print("nfs-sim-test:   ahead: 1 MB in 16 KB reads, the NAS thinking 5 ms: %.0f ms, %d READs, %d at once" % (ms, reads(sim), sim.most))
+    ok(res(r) == 0 and pcread("big.out") == data, "ahead: the file is whole: " + r)
+    ok(3 <= sim.most <= 5, "ahead: several READs at the NAS at once (%d)" % sim.most)
+    ok(reads(sim) == 33, "ahead: every piece asked once (%d READs for 33)" % reads(sim))
+    n = reads(sim)
+    c.cmd("get small small.out 4096")
+    ok(reads(sim) == n + 1, "ahead: a file of one piece: one READ (%d)" % (reads(sim) - n))
+    # not one after another: nothing is asked ahead
+    sim.put_file("rand", data)
+    ino = res(c.cmd("open rand r"))
+    n = reads(sim)
+    good = True
+    for blk in (20, 9, 27, 3, 14):
+        r = c.cmd("read %d %d 1000" % (ino, blk * 32768))
+        good &= field(r, "hash") == fnv(data[blk * 32768:blk * 32768 + 1000])
+    ok(good and reads(sim) == n + 5, "ahead: reads here and there: nothing ahead (%d READs for 5)" % (reads(sim) - n))
+    # a write into a piece that is under way ahead: the next read has the new bytes, not the READ's old ones
+    sim.fault("think", 300)
+    sim.put_file("w", b"o" * 200000)
+    ino = res(c.cmd("open w rw"))
+    c.cmd("read %d 0 100" % ino)                  # piece 1 is asked ahead
+    r = c.cmd("write %d 32768 NEWBYTES" % ino)
+    ok(res(r) == 8, "ahead: written into a piece under way: " + r)
+    r = c.cmd("read %d 32768 10" % ino)
+    ok("text=NEWBYTESoo" in r, "ahead: ... and read back new: " + r)
+    c.cmd("sleep 700")
+    r = c.cmd("read %d 32768 10" % ino)
+    ok("text=NEWBYTESoo" in r, "ahead: ... also after the old answer came: " + r)
+    c.cmd("close %d" % ino)
+    # changed on the NAS while a piece is under way: the next open sees the new file whole
+    sim.put_file("w", b"a" * 200000)
+    ino = res(c.cmd("open w r"))
+    c.cmd("read %d 0 100" % ino)
+    c.cmd("close %d" % ino)
+    sim.put_file("w", b"b" * 200000)
+    r = c.cmd("get w w.out 16384", wait=60)
+    ok(pcread("w.out") == b"b" * 200000, "ahead: a change on the NAS meanwhile: the new file: " + r)
+    # a request cancelled while its piece (first sent ahead) is out; then the rest is read
+    sim.put_file("k", data)
+    ino = res(c.cmd("open k r"))
+    c.cmd("read %d 0 32768" % ino)
+    rid = c.cmd("bg read %d 32768 32768" % ino).split()[-1]
+    c.cmd("cancel " + rid)
+    ok(res(c.cmd("wait " + rid)) == -4, "ahead: a cancelled read of a piece under way: -EINTR")
+    r = c.cmd("read %d 32768 32768" % ino)
+    ok(field(r, "hash") == fnv(data[32768:65536]), "ahead: ... and read again right")
+    # the connection cut, answers lost, late by JUKEBOX: whole all the same
+    for f, v in (("cut", 2), ("drop", 3), ("jukebox", 3), ("dup", 50)):
+        sim.fault("clear")
+        sim.put_file("f-" + f, data)
+        sim.fault("think", 5)
+        sim.fault(f, v, proc=6)
+        r = c.cmd("get f-%s f.out 16384" % f, wait=90)
+        ok(res(r) == 0 and pcread("f.out") == data, "ahead: %s: whole: %s" % (f, r))
+    sim.fault("clear")
+    ok(res(c.cmd("quit", wait=30)) == 0, "ahead: unmounted")
+    c.end()
+    sim.stop()
+
+
 def t_silly():
     """an unlinked open file (the main session's decision (b)): renamed .nfsXXXX, removed at the last close; the
     small profile's 4 KB transfers"""
@@ -1110,7 +1184,7 @@ def t_silly():
 
 
 SCENARIOS = {
-    "large": t_large,
+    "large": t_large, "ahead": t_ahead,
     "basic": t_basic, "bigdir": t_bigdir, "faults": t_faults, "restart": t_restart, "drc": t_drc, "stale": t_stale,
     "saved": t_restart_saved, "bad": t_bad_replies, "hard": t_hard_soft, "quit": t_quit_dead, "lazy": t_lazy,
     "cancel": t_cancel, "links": t_links, "users": t_users, "cache": t_cache, "parallel": t_parallel,

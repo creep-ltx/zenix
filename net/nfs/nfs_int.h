@@ -158,6 +158,7 @@ struct node {
     u16 acc_uid;                         /* whose: the credential slot and its generation */
     u32 attr_at, acto;                   /* when the attributes were fetched; how long they stay fresh (ms) */
     u32 commit_at;                       /* the commit timer (7.2), 0 none */
+    u32 ra_off;                          /* where the last read ended: one that starts there goes on (3.4) */
     struct fattr a;
     u8 *fh;                              /* fhlen bytes: fhi, or the heap for a longer one (the main session's
                                           * decision (a), 2026-10-28: handles are 28-36 bytes on Linux and Synology,
@@ -221,6 +222,7 @@ struct call {
     u8 cred, tmo, brk, jb;               /* credentials; timeouts, breaks, JUKEBOX retries counted */
     u8 walk;                             /* the op's walk it belongs to (0/1) */
     u8 fsync, opref;                     /* FILE_SYNC; counted in its op's inflight */
+    u8 nocache;                          /* READ: written over since it was made: its data is not kept */
     u32 sent_at, deadline, jb_at;
     u64 off;
     u32 count;
@@ -236,6 +238,7 @@ struct call {
 #define CP_UMNT 203
 #define CP_SRENAME 204                   /* the silly rename of an unlinked open file (cseq: its entry) */
 #define CP_SREMOVE 205                   /* its removal after the last close */
+#define CP_RAHEAD 206                    /* a READ sent ahead (ops.c read_ahead); it holds a pin on its node */
 
 /* ---- unlinked open files (the main session's decision (b), 2026-10-28: Linux's "silly rename") ----
  * An UNLINK (or a RENAME over) of a regular file the kernel holds open renames it to .nfsXXXXXXXXYYYY in its

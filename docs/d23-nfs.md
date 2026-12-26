@@ -105,6 +105,15 @@ earlier ones: every request has its RPC transaction id (xid, starting at a rando
 are matched by xid. Writes go out as they come; reads are sent ahead only on the large profile (depth 4): on the small
 one netd's TCP window (1,932 bytes) is the limit, and read-ahead gains nothing.
 
+**Reading ahead** (large profile, 2026-12-26). The depth of 4 was only inside one read: `cat` reads 16 KB a call, so one
+32 KB piece at a time was asked, and each waited for the NAS (3-5 ms, *measured*). Now a read that starts where the
+file's last one ended has the next pieces asked too, up to 4 on the way (half the data cache's pieces, if that is
+fewer; one after a read at the file's start), into the data cache: no memory more. A read that needs a piece on its way
+takes that call over, so no piece is asked twice. A READ sent ahead is a guess: an error, a timeout or a broken
+connection ends it without a word; its data is kept only if the file's times and size are the ones known; a write or a
+truncation lets it go; none is sent while the file has unsaved data. On the PC against a NAS thinking 5 ms: 1 MB in 172
+ms before, 100 ms with the smallest usual cache (2 ahead). Not measured on an Amiga yet.
+
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
 after 1, 2, 4 ... up to 30 s, and sends every unanswered request again with its old xid. A Linux server's duplicate
