@@ -187,6 +187,7 @@ SPLIT[crypto68k-test]="fsuae/a1200-020.fs-uae|fsuae/matrix/a1200-030.fs-uae fsua
 SPLIT[slip-test]="s|m|n|r"                          # 2 MB and 1 MB of chip RAM; noise and a flood; the rate
 SPLIT[browser-test]="js|sites|pages|low"     # (118 minutes in one piece: a boot each, the longest first)
 SPLIT[ztools-test]="daylight|heritage|undercity|small"   # each theme's run and the 640 x 256 run: a boot each
+SPLIT[office-test]="rtg|files|filter chart|small chip"     # a boot each
 SPLIT[write-test]="rtg|files|spell|small|chip"
 SPLIT[base-test]="rtg|big|small|chip"     # a boot each
 SPLIT[ctop-test]="c|n"                              # the boxes and keys; the net box with traffic (the A2065)
