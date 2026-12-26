@@ -418,7 +418,7 @@ EOS
 
 part_a() {
     image
-    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae | sed "s#^hard_drive_0 = .*#hard_drive_0 = $IMG#" > "$OUT/a2065-fast.fs-uae"
+    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae | sed "s#^fast_memory *=.*#fast_memory = 8192#; s#^hard_drive_0 = .*#hard_drive_0 = $IMG#" > "$OUT/a2065-fast.fs-uae"
     rm -f "$OUT"/most-*.txt
     cat > "$OUT/a.sh" <<EOS
 $LEASE
@@ -427,6 +427,10 @@ mount -t nfs 10.0.2.2:/export /nas; echo st=\$?
 ls /nas/.ctl-think-100 /nas/.ctl-most-0 > /dev/null 2>&1; sleep 2
 cat /nas/mega.bin | md5sum
 ls /nas/.ctl-most-1 > /dev/null 2>&1; sleep 2
+cp /nas/mega.bin /tmp/mega; sync
+ls /nas/.ctl-wthink-100 /nas/.ctl-most-2 > /dev/null 2>&1; sleep 2
+cp /tmp/mega /nas/copy.bin; echo cp=\$?; sync
+ls /nas/.ctl-most-3 /nas/.ctl-dump-a /nas/.ctl-wthink-0 > /dev/null 2>&1; sleep 2
 ls /nas/.ctl-think-1500 > /dev/null 2>&1; sleep 2
 cp /nas/big.bin /nas/over.bin; sync
 umount /nas; mount -t nfs 10.0.2.2:/export /nas
@@ -446,8 +450,11 @@ import hashlib, sys
 print(hashlib.md5(open(sys.argv[1], "rb").read() * 10 + b"the end\n").hexdigest())' "$OUT/big.bin")
     has a-out.txt 'large profile'; check "a: the large profile" $((! $?)) "$(grep -a profile "$OUT/a-out.txt")"
     has a-out.txt "$sum"; check "a: 1 MB read through: its checksum" $((! $?)) "$(head -3 "$OUT/a-out.txt" | tr '\n' '|')"
-    local n=0 most=0; read -r n most < "$OUT/most-1.txt"
+    local n=0 most=0; read -r n most _ < "$OUT/most-1.txt"
     check "a: several READs at the NAS at once ($most), no piece asked twice ($n for 32)" $((most >= 2 && most <= 5 && n == 32)) "$n READs, $most at once"
+    local w=0; most=0; read -r n most w < "$OUT/most-3.txt"
+    check "a: cp of 1 MB to the NAS: two WRITEs at once ($most; $w WRITEs)" $((most >= 2 && w >= 32 && w <= 48)) "$w WRITEs, $most at once"
+    check "a: ... and the copy on the NAS is right, committed" $(($(grep -a '^/copy.bin ' "$OUT/tree-a.txt" | grep -o "$sum" | wc -l) == 2)) "$(grep -a copy "$OUT/tree-a.txt")"
     check "a: a write into a piece under way: the new bytes, also after its answer" \
         $(($(grep -ac '^NEWBYTES$' "$OUT/a-out.txt") == 2)) "$(tail -8 "$OUT/a-out.txt" | tr '\n' '|')"
     check "a: mounted and unmounted" $(($(grep -ac '^st=0$' "$OUT/a-out.txt") == 2)) "$(grep -a '^st=' "$OUT/a-out.txt" | tr '\n' '|')"

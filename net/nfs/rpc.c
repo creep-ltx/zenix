@@ -392,6 +392,14 @@ static void record(u8 *b, u32 n)
     call_done(i, &r);
 }
 
+/* the rest of a fragment under way whose record is kept: rpc_input takes exactly that much from there */
+void *nfs_rxroom(unsigned *n)
+{
+    if (N.hdrn < 4 || N.skipping || !N.fraglen) return 0;
+    *n = N.fraglen;
+    return N.rx + N.rxn;
+}
+
 void rpc_input(const u8 *b, long n)
 {
     while (n > 0) {
@@ -420,7 +428,7 @@ void rpc_input(const u8 *b, long n)
                 }
                 N.skipped += take;
             } else {
-                memcpy(N.rx + N.rxn, b, take);
+                if (b != N.rx + N.rxn) memcpy(N.rx + N.rxn, b, take);    /* (nfs_rxroom: there already) */
                 N.rxn += take;
             }
             b += take; n -= (long)take; N.fraglen -= take;

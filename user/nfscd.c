@@ -422,8 +422,11 @@ int main(int argc, char **argv)
                     do_connect();
                 } else tell_conn(err > 0 ? -err : err);
             } else if (pf[is].revents & (POLLIN | POLLHUP | POLLERR)) {
-                int k = recv(sock, buf, sizeof buf, 0);
-                if (k > 0) nfs_input(buf, k);
+                unsigned room = sizeof buf;      /* a record's data straight to its place, as much as netd has (3.4) */
+                u8 *to = nfs_rxroom(&room);
+                if (!to) to = buf;
+                int k = recv(sock, to, room, 0);
+                if (k > 0) nfs_input(to, k);
                 else if (k == 0) { sock_close(&sock); nfs_input(0, 0); }
                 else if (zerrno != EAGAIN) { sock_close(&sock); nfs_input(0, -ECONNRESET); }
             }

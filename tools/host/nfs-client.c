@@ -176,8 +176,12 @@ static void turn(int ms)
         } else {
             if (p.revents & (POLLIN | POLLHUP | POLLERR)) {
                 static unsigned char buf[65536];
-                long k = recv(sock, buf, sizeof buf, MSG_DONTWAIT);
-                if (k > 0) nfs_input(buf, k);
+                static unsigned turn;            /* as nfscd: a record's data to its place; every fourth time not */
+                unsigned room = sizeof buf;
+                unsigned char *to = turn++ & 3 ? nfs_rxroom(&room) : 0;
+                if (!to) { to = buf; room = sizeof buf; }
+                long k = recv(sock, to, room, MSG_DONTWAIT);
+                if (k > 0) nfs_input(to, k);
                 else if (k == 0) { close(sock); sock = -1; nfs_input(0, 0); }
                 else if (errno != EAGAIN) { close(sock); sock = -1; nfs_input(0, -ECONNRESET); }
             }

@@ -288,12 +288,25 @@ int peer_str(struct umsg *m, u32 addr, u32 max);    /* a string there: peer_rd o
 /* Whole files in big pieces: each read and write of a file is a request to its server, whatever its size, so 1 KB
  * pieces cost sixteen times the requests of 16 KB. The caller starts with a small buffer of its own and asks here when
  * a read has filled it (a short file never pays for the big one): 16 KB of the process's own memory (whole pages with
- * memory protection on, lent to the server as they are), kept for its next file; b itself when there is none */
+ * memory protection on, lent to the server as they are), kept for its next file; b itself when there is none. After
+ * 128 KB, where 4 MB of fast RAM are free, 64 KB: nfscd sends a request's 32 KB pieces side by side (D23 3.4) */
 #define ZBIG 16384u
+#define ZBIG2 65536u
 static inline void *zbigbuf(void *b, u32 *n)
 {
     static void *p;
-    if (*n >= ZBIG || (!p && !(p = sys_memalloc(ZBIG)))) return b;
-    *n = ZBIG;
+    static u32 pn, full;
+    if (*n >= ZBIG) {
+        u32 mi[4];
+        void *q;
+        if (b != p || pn != ZBIG || ++full != 8 || sys_meminfo(mi) < 0 || mi[1] < 4u << 20 || !(q = sys_memalloc(ZBIG2))) return b;
+        sys_memfree(p);
+        p = q;
+        pn = ZBIG2;
+    } else if (!p) {
+        if (!(p = sys_memalloc(ZBIG))) return b;
+        pn = ZBIG;
+    }
+    *n = pn;
     return p;
 }
