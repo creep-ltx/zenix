@@ -54,6 +54,11 @@ DESCRIPTION
     to its texts; a column's edge in the header is dragged too, a double
     click there fits it. Everything done can be undone, step by step.
 
+    The Colours menu gives the chosen cells a text colour, a fill and
+    lines: a box around them all, lines around each, or none. Colours are
+    kept for Excel and LibreOffice and printed; on a screen with few
+    colours the nearest is shown, and a text is made readable on its fill.
+
     Sort up and Sort down order the chosen rows, or the block of filled
     cells around the cursor (its headings stay on top), by the cursor's
     column; formulas go along with their rows. Find (Ctrl+F, F3 the next

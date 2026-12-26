@@ -1077,7 +1077,8 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_FILLD, A_FILLR, A_SUM, A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_BOLD, A_ITALIC, A_UNDER,
        A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
-       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE, A_N };
+       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
+       A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1087,7 +1088,8 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "recalculate", "go-to", "help", "pdf", "pdf-landscape",
     "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain", "save-as-xlsx", "save-as-ods",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
-    "chart", "next-chart", "replace" };
+    "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
+    "fill-blue", "fill-grey", "box", "all-lines", "no-lines" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1122,6 +1124,8 @@ static void edge(int dr, int dc, int ext)
     if (*p == far && d > 0 && on) *p = dr && bk_ishid(H, used) ? zt_sheet_row(grid, used, -1) : used;
     zt_sheet_goto(grid, r, c, ext);
 }
+static struct area look_a;              /* the cells restyle goes through, and the one it is at */
+static int look_r, look_c;
 static void restyle(const char *what, void (*fn)(struct style *, int), int arg)   /* the chosen cells' looks */
 {
     struct area a = chosen();
@@ -1132,10 +1136,13 @@ static void restyle(const char *what, void (*fn)(struct style *, int), int arg) 
         if (a.c1 >= cols) a.c1 = cols - 1;
         if (a.r1 < a.r0 || a.c1 < a.c0) { info(ZTI_INFO, 500, "There are no cells there yet to give a look"); return; }
     }
+    look_a = a;
     bk_begin(B, what);
     for (int c = a.c0; c <= a.c1; c++)
         for (int r = a.r0; r <= a.r1 && !B->err; r++) {
             if (bk_filtered(H, r)) continue;
+            look_r = r;
+            look_c = c;
             const struct cell *k = bk_cell(B, S, r, c);
             struct style s = B->style[k ? k->style : 0];
             fn(&s, arg);
@@ -1149,7 +1156,19 @@ static void st_flag(struct style *s, int f) { if (f > 0) s->flags |= (u8)f; else
 static void st_align(struct style *s, int a) { s->align = (u8)a; }
 static void st_fmt(struct style *s, int f) { s->fmt = (u16)f; }
 static void st_shade(struct style *s, int on) { s->bg = on ? 0x01D7E3F7 : 0; }
+static void st_fg(struct style *s, int c) { s->fg = (unsigned)c; }
+static void st_bg(struct style *s, int c) { s->bg = (unsigned)c; }
+/* the Colours menu's: dark on paper, and light under dark text (the kit makes a text readable where it is not) */
+static const unsigned text_rgb[5] = { 0, 0x01B00020, 0x01187A33, 0x011F4FA3, 0x01696969 }, fill_rgb[6] = { 0, 0x01FFF2C4, 0x01DCEFD6, 0x01F8D4D0, 0x01D7E3F7, 0x01E4E4E4 };
 static void st_plain(struct style *s, int x) { (void)x; s->align = s->flags = 0; s->fg = s->bg = 0; }
+static void st_lines(struct style *s, int how)  /* 0 none, 1 a box around the chosen cells, 2 around every one: a line between two cells is one cell's only */
+{
+    if (how != 1) s->flags &= 0x0F;
+    if (how && look_r == look_a.r0) s->flags |= ST_LINE_T;
+    if (how && look_c == look_a.c0) s->flags |= ST_LINE_L;
+    if (how == 2 || (how && look_r == look_a.r1)) s->flags |= ST_LINE_B;
+    if (how == 2 || (how && look_c == look_a.c1)) s->flags |= ST_LINE_R;
+}
 static void flag(const char *what, int f)       /* on, or off when the cursor's cell has it */
 {
     const struct cell *k = bk_cell(B, S, G.cr, G.cc);
@@ -1579,6 +1598,11 @@ static void act(int a)
         restyle("Shade", st_shade, !B->style[k ? k->style : 0].bg);
         break;
     }
+    case A_FG: case A_FGRED: case A_FGGREEN: case A_FGBLUE: case A_FGGREY: restyle("Text colour", st_fg, (int)text_rgb[a - A_FG]); break;
+    case A_BG: case A_BGYELLOW: case A_BGGREEN: case A_BGRED: case A_BGBLUE: case A_BGGREY: restyle("Fill colour", st_bg, (int)fill_rgb[a - A_BG]); break;
+    case A_BOX: restyle("Box", st_lines, 1); break;
+    case A_GRID: restyle("All lines", st_lines, 2); break;
+    case A_NOLINES: restyle("No lines", st_lines, 0); break;
     case A_PLAIN: restyle("Plain look", st_plain, 0); break;
     case A_LEFTT: restyle("Align left", st_align, 1); break;
     case A_MIDDLE: restyle("Align in the middle", st_align, 2); break;
@@ -1711,20 +1735,22 @@ static int keyhook(struct dpyev *e)
 static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
-    static const u8 map[6][17] = {
+    static const u8 map[7][17] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
+        { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
         { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
-    if (m >= 0 && m < 6 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
+    if (m >= 0 && m < 7 && item >= 0 && item < 17 && map[m][item]) act(map[m][item]);
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
     "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
+    "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"
     "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }
