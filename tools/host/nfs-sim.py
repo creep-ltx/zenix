@@ -388,8 +388,8 @@ class Sim:
                 reply = None
             if reply is None:
                 continue
-            think = self.faults.get("think")
-            if think and proc == 6:           # a READ answered so many ms later, others served meanwhile (a disk)
+            think = self.faults.get("think" if proc == 6 else "wthink") if proc in (6, 7) else None
+            if think:                         # a READ (think) or WRITE (wthink) answered so many ms later, others served meanwhile (a disk)
                 with self.lock:
                     self.thinking += 1
                     self.most = max(self.most, self.thinking)

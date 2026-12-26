@@ -123,6 +123,11 @@ off. Writing 20 MB (`cp` and `sync`, protection on): 15.8 / 17.4 s, about 10% sl
 each opening the TCP window by 2 KB only. The rest of a record under way is now received straight to its place in the
 record buffer (`nfs_rxroom`), as much as netd has: fewer turns, one copy less, no memory more.
 
+**Writing** (2026-12-26): a program's write is answered when the NAS has answered every piece of it (7.1; so an error is
+the write's own, and `cp` sees a full NAS), and `cp` wrote 16 KB at a time: one piece on the way, always. The shared
+copy buffer (libz's `zbigbuf`: `cp`, `mv`, `cat`, `tee`, the checksums) now grows to 64 KB after 128 KB of a file where
+4 MB of fast RAM are free, so two 32 KB pieces go side by side. The rule of 7.1 is unchanged.
+
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
 after 1, 2, 4 ... up to 30 s, and sends every unanswered request again with its old xid. A Linux server's duplicate
