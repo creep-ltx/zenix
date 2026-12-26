@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: replace, merged cells, wrapped text, names for areas, conditional colours, borders and
+(Charts and filters: section 16.) From step 1: merged cells, wrapped text, names for areas, conditional colours, borders and
 colours in the menus (the document and the drawing have them), a print area and page setup, the function
 parts.
 

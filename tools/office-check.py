@@ -265,6 +265,8 @@ def script(part):
         s += key(DOWN) * 14 + dump("small-scrolled", w, h)
         s += ctrl("f") + typ("electr\n") + key(DOWN, 0x63) + ctrl("f") + typ("food\n") + key(RIGHT) * 4      # E6, in the block of rows
         s += key(0x21, ALT) + dump("small-sorted", w, h) + key(F5) + typ("B4:B6\n") + ctrl("c") + ctrl("z")
+        # replaced: a formula's reference in one cell after Skip, a text in all; the area only
+        s += key(F5) + typ("B4:B8\n") + ctrl("h") + typ("0\n") + typ("1\n") + ["sleep 300"] + dump("small-replace", w, h) + key(RET, pause=300) + key(LEFT) * 2 + key(RET, pause=300) + key(LEFT) + key(RET, pause=600) + ctrl("z", 300) + ctrl("z", 300)
         s += key(LEFT) + ctrl("w", 500)
     else:
         s = []
@@ -395,6 +397,8 @@ def run_check(out, serial, parts):
         check(has("bar Undone: Sort up"), "small: the block sorted by the cursor's column, and undone")
         i = say.index("found A6") if "found A6" in say else len(say)
         check("bar Copied" in say[i:], "small: an area gone to by its name, copied")
+        q = [x for x in say if x.startswith("replace in ")]
+        check(len(q) >= 3 and any(x.startswith("replaced '0' by '1' in ") and x.endswith(" 0 refused") for x in say) and has("bar Undone: Replace all"), "small: replaced in the chosen cells: one passed over, one, all; undone: %s" % q)
     if "floor" in parts:
         check(any(re.match(r"opened ten.xlsx: 1 sheets, 2500 rows, 4 columns", x) for x in say) and has("A1 '41' shows '41'") and has("saved ten.xlsx in"),
               "floor: 10000 cells of an .xlsx opened, one changed, saved")

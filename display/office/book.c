@@ -1009,6 +1009,50 @@ int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap)
     }
     return 0;
 }
+/* what (m bytes) in the n bytes of s from byte i on, without case -> its place, -1 */
+int bk_textpos(const char *s, int n, const char *what, int m, int i)
+{
+    struct val a, b;
+    v_str(&b, what, m);
+    for (; m > 0 && i + m <= n; i++) {
+        if (((u8)s[i] & 0xC0) == 0x80) continue;
+        v_str(&a, s + i, m);
+        if (!fx_cmp(&a, &b)) return i;
+    }
+    return -1;
+}
+/* What replacing looks at is the text a cell has to edit (a formula's names and numbers too), without the ' of a text
+ * that looks like a number. with 0: only counted -> how many places, 0 none; -EINVAL: it would be a wrong formula or too
+ * long a text, the cell is as it was; -ENOMEM */
+int bk_replace(struct book *b, int sh, int r, int c, const char *what, const char *with)
+{
+    const struct cell *k = bk_cell(b, sh, r, c);
+    int m = (int)strlen(what), w = with ? (int)strlen(with) : 0, n, i, p, o, hits = 0, e = 0;
+    if (!k || (!k->f && k->v.t == VT_EMPTY) || !m) return 0;
+    char *t = malloc(BK_EDITMAX);
+    if (!t) return -ENOMEM;
+    n = bk_edit_text(b, k, t, BK_EDITMAX);
+    int from = k->f || (k->v.t == VT_STR && t[0] == '\'') ? 1 : 0;
+    for (i = from; (p = bk_textpos(t, n, what, m, i)) >= 0; i = p + m) hits++;
+    if (hits && with) {
+        long len = n + (long)hits * (w - m);
+        char *u = len < BK_EDITMAX ? malloc((unsigned)len + 1) : 0;
+        if (!u) e = len < BK_EDITMAX ? -ENOMEM : -EINVAL;
+        else {
+            for (i = from, memcpy(u, t, (unsigned)from), o = from; (p = bk_textpos(t, n, what, m, i)) >= 0; i = p + m) {
+                memcpy(u + o, t + i, (unsigned)(p - i));
+                memcpy(u + o + p - i, with, (unsigned)w);
+                o += p - i + w;
+            }
+            memcpy(u + o, t + i, (unsigned)(n - i));
+            u[o + n - i] = 0;
+            e = bk_input(b, sh, r, c, u);
+            free(u);
+        }
+    }
+    free(t);
+    return e < 0 ? e : hits;
+}
 
 /* ================================================================ the book */
 struct book *bk_new(void)

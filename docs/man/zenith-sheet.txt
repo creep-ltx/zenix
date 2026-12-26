@@ -58,6 +58,12 @@ DESCRIPTION
     cells around the cursor (its headings stay on top), by the cursor's
     column; formulas go along with their rows. Find (Ctrl+F, F3 the next
     one), Go to and Rename the sheet ask in the field above the cells.
+    Replace (Ctrl+H) asks for two texts, then at each cell that has the
+    first: Replace, All or Skip. It works on what the cell has to edit,
+    so also on a formula's names and numbers, without regard to capitals:
+    in the chosen cells, or with one cell chosen in the whole sheet from
+    the cursor on. A formula that would become wrong stays as it was, and
+    their number is said. Rows not shown are left alone.
     PDF... writes the shown sheet as a PDF, how it is printed: A4, upright
     or on its side, made smaller to fit its width (to 45 per cent, then
     more pages beside each other).
@@ -180,7 +186,7 @@ NOTES
     parts and the rest as one, and no negative ones. Copying cells does
     not copy a chart that lies on them.
 
-    Not there yet: replacing, merged cells, more than one text line in a
+    Not there yet: merged cells, more than one text line in a
     cell, names for areas, the financial and statistical functions, lists
     in { }, charts with series piled up or with two axes, hidden columns.
 

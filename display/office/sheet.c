@@ -1077,7 +1077,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_FILLD, A_FILLR, A_SUM, A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_BOLD, A_ITALIC, A_UNDER,
        A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_ROWIN, A_COLIN, A_ROWOUT, A_COLOUT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
-       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_N };
+       A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1087,7 +1087,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "recalculate", "go-to", "help", "pdf", "pdf-landscape",
     "find", "find-next", "rename-sheet", "sort-up", "sort-down", "line-above", "line-below", "shade", "plain", "save-as-xlsx", "save-as-ods",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
-    "chart", "next-chart" };
+    "chart", "next-chart", "replace" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1097,7 +1097,7 @@ static const char defaults[] =
     "<Return> enter\n<Tab> next\n<S-Tab> previous\n<Esc> cancel\n<Del> clear\n<BS> clear\n<F1> help\n<Help> help\n<F2> edit\n<F5> go-to\n"
     "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
     "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
-    "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
+    "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<C-h> replace\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
     "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n";
 static struct kbind binds[112];
 static struct keyset K = { actname, A_N, binds, 0, 112, "" };
@@ -1233,7 +1233,7 @@ static void show_tools(int on)
     if (win) zt_relayout(win);
 }
 /* ---- a question answered in the formula's field: a place, a text to find, a sheet's name ---- */
-enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME };
+enum { Q_NONE, Q_GOTO, Q_FIND, Q_NAME, Q_REPLACE, Q_WITH };
 static int asking;
 static char findt[80];
 static void ask_field(int q, const char *text, const char *words)
@@ -1258,19 +1258,12 @@ static void answered(void)              /* the field shows the cell again */
 static int holds(const struct cell *k, const char *what)        /* its shown text has it in it, without case */
 {
     static char t[900];
-    struct val a, b;
-    int m = (int)strlen(what), n;
+    int n;
     if (empty_text(k)) return 0;
     const char *s = t;
     if (k->v.t == VT_STR) { s = k->v.s; n = k->v.len; }
     else n = bk_shown(B, k, t, sizeof t, 0);
-    v_str(&b, what, m);
-    for (int i = 0; i + m <= n; i++) {
-        if (((u8)s[i] & 0xC0) == 0x80) continue;
-        v_str(&a, s + i, m);
-        if (!fx_cmp(&a, &b)) return 1;
-    }
-    return 0;
+    return bk_textpos(s, n, what, (int)strlen(what), 0) >= 0;
 }
 static void find_next(void)             /* from the cursor on, row by row, round to it again */
 {
@@ -1284,6 +1277,76 @@ static void find_next(void)             /* from the cursor on, row by row, round
     }
     info(ZTI_INFO, 400, "\"%s\" is not on this sheet", findt);
 }
+/* ---- replacing, a cell at a time or all of them: in the chosen cells, or from the cursor through the whole sheet once */
+static char with_t[80];
+static struct area rep_a;
+static int rep_r, rep_c, rep_cells, rep_bad, rep_some;    /* some: in the chosen cells only */
+static long rep_left;                   /* the cells not looked at yet */
+static void rep_begin(void)
+{
+    int rows, cols;
+    rep_a = chosen();
+    rep_some = rep_a.r0 != rep_a.r1 || rep_a.c0 != rep_a.c1;
+    bk_extent(B, S, &rows, &cols);
+    if (!rep_some) rep_r = rep_a.r0, rep_c = rep_a.c0, rep_a.r0 = rep_a.c0 = 0, rep_a.r1 = rep_a.c1 = 1 << 30;
+    else rep_r = rep_a.r0, rep_c = rep_a.c0;
+    if (rep_a.r1 >= rows) rep_a.r1 = rows - 1;
+    if (rep_a.c1 >= cols) rep_a.c1 = cols - 1;
+    if (rep_r > rep_a.r1 || rep_c > rep_a.c1) rep_r = rep_a.r0, rep_c = rep_a.c0;
+    rep_left = rep_a.r1 < rep_a.r0 || rep_a.c1 < rep_a.c0 ? 0 : (long)(rep_a.r1 - rep_a.r0 + 1) * (rep_a.c1 - rep_a.c0 + 1);
+    rep_cells = rep_bad = 0;
+}
+static int rep_find(int *r, int *c)     /* the next one that has it (rows not shown are passed over) */
+{
+    while (rep_left > 0) {
+        *r = rep_r; *c = rep_c;
+        rep_left--;
+        if (++rep_c > rep_a.c1) { rep_c = rep_a.c0; if (++rep_r > rep_a.r1) rep_r = rep_a.r0; }
+        if (!bk_ishid(H, *r) && bk_replace(B, S, *r, *c, findt, 0) > 0) return 1;
+    }
+    return 0;
+}
+static void rep_put(int r, int c)
+{
+    int n = bk_replace(B, S, r, c, findt, with_t);
+    if (n > 0) rep_cells++;
+    else if (n < 0) rep_bad++;
+}
+static void rep_said(void)
+{
+    if (!rep_cells && !rep_bad) info(ZTI_INFO, 400, "\"%s\" is not in %s", findt, rep_some ? "these cells" : "this sheet");
+    else if (rep_bad) info(ZTI_WARN, 0, "Replaced in %d cells; %d stay as they were: they would be wrong formulas", rep_cells, rep_bad);
+    else info(ZTI_OK, 400, "Replaced in %d cell%s", rep_cells, rep_cells == 1 ? "" : "s");
+    say("replaced '%s' by '%s' in %d, %d refused", findt, with_t, rep_cells, rep_bad);
+}
+static void rep_step(void);
+static void rep_answer(struct zt_w *w)
+{
+    int v = w->value, r = G.cr, c = G.cc;
+    zt_info(bar, 0, 0, 0, 0, 0);
+    win->focus = grid;
+    if (rep_a.sh != S || !commit()) return;     /* (another sheet meanwhile) */
+    if (v < 2) {
+        bk_begin(B, v ? "Replace all" : "Replace");
+        rep_put(r, c);
+        while (v && rep_find(&r, &c)) rep_put(r, c);
+        done();
+        if (v) { rep_said(); return; }
+    }
+    rep_step();
+}
+static void rep_step(void)
+{
+    static const char *const b[] = { "Replace", "All", "Skip" };
+    static char t[220];
+    int r, c;
+    if (!rep_find(&r, &c)) { rep_said(); return; }
+    zt_sheet_goto(grid, r, c, 0);
+    snprintf(t, sizeof t, "Replace \"%s\" with \"%s\"?", findt, with_t);
+    more_off();
+    zt_info(bar, ZTI_INFO, t, b, 3, rep_answer);
+    say("replace in %s?", name_t);
+}
 static void take_answer(void)
 {
     struct area a;
@@ -1292,6 +1355,8 @@ static void take_answer(void)
     snprintf(t, sizeof t, "%s", ebuf);
     answered();
     if (q == Q_FIND) { strcpy(findt, t); if (t[0]) find_next(); return; }
+    if (q == Q_REPLACE) { strcpy(findt, t); if (t[0]) ask_field(Q_WITH, with_t, "With"); return; }
+    if (q == Q_WITH) { strcpy(with_t, t); rep_begin(); rep_step(); return; }
     if (q == Q_NAME) {
         bk_begin(B, "Rename the sheet");
         int bad = n >= 32 || bk_rename(B, S, t);
@@ -1559,6 +1624,7 @@ static void act(int a)
     case A_GOTO: ask_field(Q_GOTO, "", "Go to"); break;
     case A_FIND: ask_field(Q_FIND, findt, "Find"); break;
     case A_FINDNEXT: find_next(); break;
+    case A_REPLACE: ask_field(Q_REPLACE, findt, "Replace"); break;
     case A_RENAME: ask_field(Q_NAME, H->name, "Name"); break;
     case A_FILTER:
         if (!H->flt) { if (filter_on()) info(ZTI_INFO, 500, "The arrows in the headings choose what is shown"); break; }
@@ -1647,7 +1713,7 @@ static void on_menu(struct zt_win *w, int m, int item)
     (void)w;
     static const u8 map[6][17] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
-        { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_GOTO },
+        { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN },
         { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
@@ -1656,7 +1722,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
-    "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tGo to...\n"
+    "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\n"
     "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"

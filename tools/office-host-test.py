@@ -340,6 +340,12 @@ def part_edit():
            ["block B3", "sort A2:C5 B1", "show A2", "show A3", "show A4", "show A5", "edit C2", "show C4", "edit C4", "sortdown A2:C5 A1", "show A2", "show B5",
             "undo", "undo", "show A2", "edit C5"],
            ["A1:C5", "Al", "bo", "di", "cy", "=B2*2", "64", "=B4*2+$B$2", "di", "4", "sort", "sort", "bo", "=B5*2+$B$2"])
+    expect("edit: replaced: texts, numbers, formulas; a wrong formula refused; the ' of a text kept; counted; undone whole",
+           ["set A1 Food and food", "set A2 '007", "set A3 1500", "set A4 =SUM(A3:A3)+15", "set A5 =A3*2", "set A6 \u00c5sa", "replace A1:A6 food", "replace A1:A6 FOOD Mat", "show A1",
+            "replace A2:A2 0 1", "edit A2", "replace A3:A5 15 20", "edit A3", "edit A4", "show A4", "show A5", "replace A1:A6 A3 (", "edit A4", "edit A5",
+            "replace A6:A6 \u00e5 O", "show A6", "replace A6:A6 Osa ", "show A6", "undo", "undo", "undo", "undo", "undo", "edit A2", "edit A3", "undo", "show A1"],
+           ["replaced 2, 0 refused", "replaced 2, 0 refused", "Mat and Mat", "replaced 2, 0 refused", "'117", "replaced 2, 0 refused", "2000", "=SUM(A3:A3)+20", "2020", "4000",
+            "replaced 0, 2 refused", "=SUM(A3:A3)+20", "=A3*2", "replaced 1, 0 refused", "Osa", "replaced 1, 0 refused", "", "replace", "replace", "replace", "replace", "replace", "'007", "1500", "typing", "Food and food"])
     expect("edit: several sheets", ["addsheet Data", "set 1!A1 5", "set A1 =Data!A1*2", "show A1", "set 1!A1 6", "show A1", "rename 1 My-data", "edit A1",
            "addsheet First 0", "edit 1!A1", "show 1!A1", "delsheet 2", "edit 1!A1", "show 1!A1", "undo", "show 1!A1", "undo", "undo", "undo", "show A1"],
            ["10", "12", "='My-data'!A1*2", "='My-data'!A1*2", "12", "=#REF!*2", "#REF!", "delsheet", "12", "addsheet", "rename", "typing", "10"])

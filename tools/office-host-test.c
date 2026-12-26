@@ -178,6 +178,16 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             else if (r2) printf("error %d\n", r2);
         } else if (!strcmp(op, "show")) { area(a1, &a); bk_shown(B, bk_cell(B, a.sh, a.r0, a.c0), t, sizeof t, 0); puts(t); }
         else if (!strcmp(op, "edit")) { area(a1, &a); bk_edit_text(B, bk_cell(B, a.sh, a.r0, a.c0), t, sizeof t); puts(t); }
+        else if (!strcmp(op, "replace")) {      /* replace A1:C9 WHAT [WITH]: each cell's places, one step */
+            int n = 0, bad = 0;
+            area(a1, &a);
+            char *w = strchr(rest, ' '), *to = w ? strchr(w + 1, ' ') : 0;
+            if (to) *to++ = 0;
+            bk_begin(B, "replace");
+            for (int y = a.r0; w && y <= a.r1; y++) for (int x = a.c0; x <= a.c1; x++) { int k = bk_replace(B, a.sh, y, x, w + 1, to); if (k < 0) bad++; else n += k; }
+            r = bk_end(B);
+            printf("replaced %d, %d refused%s\n", n, bad, r ? ", error" : "");
+        }
         else if (!strcmp(op, "undo")) { const char *w = bk_undo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "redo")) { const char *w = bk_redo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "rows") || !strcmp(op, "cols")) {

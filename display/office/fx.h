@@ -233,6 +233,8 @@ typedef int (*bk_tw)(void *ctx, int flags, const char *s, int n);       /* a tex
 int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int room, char *t, int cap, unsigned *colour);
 #define BK_COLW 88                      /* a column's width when none is set, in 1/8 of a digit: a date fits */
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
+int bk_textpos(const char *s, int n, const char *what, int m, int i);    /* what in s from i on, without case -> its place, -1 */
+int bk_replace(struct book *b, int sh, int r, int c, const char *what, const char *with);  /* in the cell's text to edit -> places; with 0: counted; -EINVAL: refused */
 int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
 int bk_mkfmt(struct book *b, const char *code);
 
