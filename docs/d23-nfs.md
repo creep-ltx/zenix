@@ -116,7 +116,8 @@ ms before, 100 ms with the smallest usual cache (2 ahead). nfscd sets `TCP_NODEL
 small call back until the first one's ACK, which came with its answer, and nothing was ahead (seen in FS-UAE,
 nfs-emu-test part a; the PC's client had set it all along). *Verified on the A1200* (PiStorm, 2026-12-26), 23 MB with
 `cat`, the middle of three runs, old nfscd and genet / both new: 12.3 / 8.1 s with protection on, 8.7 / 7.2 s with it
-off. Writes were not measured. It is about 3 MB/s, a plain stream over 20: something else limits it now, not known what.
+off. Writing 20 MB (`cp` and `sync`, protection on): 15.8 / 17.4 s, about 10% slower, but the runs overlap (14.9-16.3 and
+15.8-18.2) and which of the two programs costs it is not known. Reading is about 3 MB/s, a plain stream over 20: something else limits it now, not known what.
 
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
