@@ -1,6 +1,4 @@
 wait zenix:/# 120
-send screenprefs -y console font zenix-8x8; echo pin""ned\r
-wait pinned 30
 sleep 1
 send f() { free | sed -n 's/^chip RAM free: \\([0-9]*\\) KB/\\1/p'; }; a=$(f); echo ab; sleep 1; b=$(f); echo uf-ab\r
 wait (?m)^uf-ab 30

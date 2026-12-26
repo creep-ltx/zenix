@@ -11,11 +11,18 @@
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
-rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
 OUT=${ZENIX_OUT:-/tmp/zenix-con}; mkdir -p $OUT
+PARTS=" ${*:-con serial} "              # tools/con-test.sh [con] [serial]: the ops, the serial port switched off (a boot each)
+pass=1
+if [ "${PARTS#* con }" != "$PARTS" ]; then
+rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1
+# the checks are for 80 x 32 cells, and the Unicode font on demand is zenix-8x8's from the boot on (D133: 7 x 7 is the default)
+{ debugfs -R "cat /etc/screen" $BD/zenix.hdf 2>/dev/null; echo "console-font zenix-8x8"; } > $OUT/screen-conf
+debugfs -w -R "rm /etc/screen" $BD/zenix.hdf >/dev/null 2>&1
+debugfs -w -R "write $OUT/screen-conf /etc/screen" $BD/zenix.hdf >/dev/null 2>&1
+debugfs -w -R "sif /etc/screen uid 0" $BD/zenix.hdf >/dev/null 2>&1; debugfs -w -R "sif /etc/screen gid 0" $BD/zenix.hdf >/dev/null 2>&1
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020.fs-uae 900 tools/tests/con-test.txt > $OUT/serial.log 2>&1
 L=$OUT/serial.log
-pass=1
 tr -d '\r' < $L | grep -a '^FAIL' && pass=0
 for t in conops utf8 rawkeys text erase; do
     n=$(tr -d '\r' < $L | grep -ac "^$t: 0 failed")
@@ -41,6 +48,9 @@ d1=$(echo "$uf" | cut -d: -f2) d0=$(echo "$uf" | cut -d: -f3)
 if [ -n "$d1" ] && [ "$d1" -ge 9 ] && [ "$d1" -le 15 ] && [ "${d0:-9}" -ge -1 ] && [ "${d0:-9}" -le 1 ]; then
     echo "PASS the Unicode font loaded at the first character above U+00FF (${d1} KB then, ${d0} before)"
 else echo "FAIL the Unicode font on demand: $uf"; pass=0; fi
+grep -aq 'con-test-done' $L || { echo "FAIL the script did not reach its end"; pass=0; }
+fi
+if [ "${PARTS#* serial }" != "$PARTS" ]; then
 # DESIGN D131, audit CON-11: the serial port switched off as a keyboard, by /etc/console at the start (what was sent
 # before init read it is dropped too: the autologin's shell never sees it), by conmirror input off|on later. The
 # serial line cannot switch it on again, so /etc/profile does, after a while
@@ -59,5 +69,5 @@ if grep -aqx 'typed-1' $S && grep -aqx 'typed-2' $S && grep -aqx 'usage-2' $S; t
 # (ghost0, sent before init read the setting, may be echoed on the console; it must never reach the shell)
 if tr -d '\r' < $S | grep -aq '^ghost0$\|ghost[1-4]'; then echo "FAIL serial input off: something was typed: $(grep -a ghost $S | head -2)"; pass=0; else echo "PASS serial input off: nothing sent before init, at the login or after conmirror input off was typed, 0x1d 2 switched no console"; fi
 grep -aq '^FAIL' $S && { grep -a '^FAIL' $S; pass=0; }
-grep -aq 'con-test-done' $L || { echo "FAIL the script did not reach its end"; pass=0; }
+fi
 exit $((1 - pass))
