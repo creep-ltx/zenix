@@ -28,7 +28,7 @@ ending() { printf '%s\n' 'send echo con7-""done\r' 'wait (?m)^con7-done 30' 'sto
     echo 'wait zenix:/# 120'
     size 'screenprefs -y console font microknight7'
     printf '%s\n' 'send clear; seq 1 300\r' 'wait (?m)^300 60'; cells
-    printf '%s\n' 'send termtest scroll; echo sc""done\r' 'wait (?m)^scdone 60'; cells
+    printf '%s\n' 'send termtest scroll; echo sc""done\r' 'wait scdone 60'; cells
     for d in 2 4 8 16; do
         printf '%s\n' "send termtest depth $d; ls -la /etc; echo ls""\"\"""-$d\\r" "wait (?m)^ls-$d 60"; cells
     done
