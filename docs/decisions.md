@@ -587,3 +587,9 @@ or the left mouse button held (docs/d130-emu68-mmu.md).
 Asked whether Zenix should read the flight recorder of the partner's Emu68, the partner answered yes, later ("reports should
 work in Zenix also"). Delegated to Claude, agreed with the Emu68 side: files `/dev/crashlog0` to `/dev/crashlog7`, root only,
 read only, the recorder's bytes as they are.
+
+## 2026-12-26: items in Zenith Budget's categories (partner)
+
+"It's nice with categories, but it would be nice to add items to them also. For example subscriptions shows the monthly
+total, expanding it shows each individual subscription." Delegated to Claude: one level, an item is a category inside
+another, `i` adds one, Space shows and hides them (docs/d127-office.md 18.3b).

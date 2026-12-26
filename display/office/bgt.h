@@ -31,7 +31,8 @@ enum { BU_WEEK = 1, BU_MONTH, BU_YEAR };
 extern const char *const bg_kind[BA_N];
 
 struct bg_acct { char name[BG_NAME]; u8 used, kind; s64 open; };
-struct bg_cat { char name[BG_NAME]; u8 used, kind; s64 budget; };       /* budget: a month's (0: none) */
+struct bg_cat { char name[BG_NAME]; u8 used, kind; u16 of; u8 open; s64 budget; };   /* budget: a month's (0: none); of: the
+                                         * category this one is an item of (0: none; one level); open: its items are shown */
 struct bg_bud { u16 cat, ym; s64 amt; };                /* one month's own budget; ym: year * 12 + month - 1 */
 struct bg_txn { int day; s64 amt; unsigned note; u16 cat; u8 acct, to, flags; };       /* to: a transfer's other account
                                          * (amt leaves acct when negative and arrives there) */
@@ -91,9 +92,14 @@ int bg_acct_find(const struct budget *b, const char *name, int n);     /* by its
 int bg_cat_add(struct budget *b, const char *name, int kind, s64 budget);
 int bg_cat_set(struct budget *b, int id, const char *name, int kind, s64 budget);
 int bg_cat_del(struct budget *b, int id);       /* its transactions and recurring items have none after; its rules go */
-int bg_cat_find(const struct budget *b, const char *name, int n);
+int bg_cat_find(const struct budget *b, const char *name, int n);      /* (an item as CATEGORY/ITEM too) */
+int bg_cat_may(const struct budget *b, int id, int of);         /* id (0: a new one) may be an item of `of` -> 0, -errno */
+int bg_cat_put(struct budget *b, int id, int of);       /* an item of `of` from now on, of its kind; 0: a category of its own */
+int bg_cat_items(const struct budget *b, int id);       /* how many items it has */
+s64 bg_cat_total(const struct budget *b, const s64 *sums, int id);     /* bg_sums' sum of a category with its items' */
 int bg_bud_set(struct budget *b, int cat, int ym, s64 amt, int on);     /* a month's own budget; on 0: the usual one again */
-s64 bg_budget(const struct budget *b, int cat, int ym);
+s64 bg_budget(const struct budget *b, int cat, int ym);         /* its own, else its items' together */
+s64 bg_bud_typed(const struct budget *b, int cat, int ym);      /* its own alone (0: none) */
 int bg_bud_own(const struct budget *b, int cat, int ym);        /* the month has its own */
 /* t->note is not read: the note's text is given (0: "") -> where it is now (the lines are kept by their days), -errno */
 int bg_txn_add(struct budget *b, const struct bg_txn *t, const char *note);

@@ -36,6 +36,19 @@ DESCRIPTION
     Categories  their names, kinds and usual budgets.
     Rules       the texts that give a bank's line its category.
 
+    A category can have items: Subscriptions, and in it Netflix, a
+    newspaper and so on. i adds one to the chosen category (Month, Year
+    or Categories): its name and what it is meant to cost a month; Return
+    goes on with the next, Esc ends. The category's line then shows
+    everything together, with a mark before its name; Space, or a click
+    on the mark, shows its items under it and hides them again (+ and -
+    are the marks in Year). An item is a category in every other way: it
+    has a budget, transactions, recurring items and rules of its own.
+    Money on the category itself is shown as Without an item. The
+    category's budget is its own, or, when it has none, its items'
+    together. The last field of a category's form makes it an item of
+    another, or, emptied, a category of its own again.
+
     Left and Right go a month back and on (a year in Year), Shift with
     them a year, Ctrl+G to this month.
 
@@ -45,15 +58,16 @@ DESCRIPTION
     with the next line until Esc. Everything can be undone (Ctrl+Z) and
     done again (Ctrl+Y), without limit.
 
-    A transaction is a day, an amount, a category, an account and a note.
-    The day: 2026-12-24, 24/12, 24 (of this month), or nothing for today.
-    The amount: 412,50 or 1 234.5; what was spent is typed without a
-    sign, and counts as money out unless its category is income; +100
-    and -100 say it outright. The category and the account: the
-    beginning of a name is enough; a category nobody has is made (said
-    in the bar). > and an account in the category's place makes it a
-    transfer to that account (t opens the form so): it is neither income
-    nor expense.
+    A transaction is a day, an amount, a category, an account and a
+    note. The day: 2026-12-24, 24/12, 24 (of this month), or nothing for
+    today. The amount: 412,50 or 1 234.5; what was spent is typed
+    without a sign, and counts as money out unless its category is
+    income; +100 and -100 say it outright. The category and the account:
+    the beginning of a name is enough; a category nobody has is made
+    (said in the bar). Subscriptions/Netflix is the item Netflix of
+    Subscriptions, made when it is not there. > and an account in the
+    category's place makes it a transfer to that account (t opens the
+    form so): it is neither income nor expense.
 
     A recurring item has a first day and comes back every week, 2 weeks,
     month, 3 months (quarter) or year. When its day has come it is
@@ -85,11 +99,11 @@ DESCRIPTION
 
     File, Transactions as CSV writes the lines shown. The month as a
     sheet and The year as a sheet (Alt+S, Alt+Y) write a document for
-    zenith-sheet: budget, outcome and what is left by category with the
-    sums as formulas, the accounts, and the transactions on a second
-    sheet; a name ending in .xlsx or .ods gives Excel's or LibreOffice's
-    file. Print the month and Print the year (Ctrl+P, Alt+P) write a PDF
-    on A4, the year on its side.
+    zenith-sheet: budget, outcome and what is left by category and item
+    with the sums as formulas, the accounts, and the transactions on a
+    second sheet; a name ending in .xlsx or .ods gives Excel's or
+    LibreOffice's file. Print the month and Print the year (Ctrl+P,
+    Alt+P) write a PDF on A4, the year on its side.
 
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-budget/keys, written with the built-in keys when it
@@ -130,13 +144,18 @@ NOTES
     below 10 000 000 000 000,00. One currency, shown as kr; days are
     shown as 2026-12-24.
 
-    At most 63 accounts, 511 categories, 4000 rules, 2000 recurring items
-    and a million transactions, as memory allows: a transaction takes 22
-    bytes and its note. A recurring item enters at most 60 lines at once
-    (the next 60 at the next opening). A note is at most 200 bytes.
+    At most 63 accounts, 511 categories and items, 4000 rules, 2000
+    recurring items and a million transactions, as memory allows: a
+    transaction takes 22 bytes and its note. A recurring item enters at
+    most 60 lines at once (the next 60 at the next opening). A note is
+    at most 200 bytes.
 
     An account with transactions cannot be deleted. Deleting a category
-    leaves its transactions without one.
+    leaves its transactions without one, and its items as categories of
+    their own. Items have no items, and no name is used twice: two
+    categories cannot both have an item called Insurance. A Budget from
+    before the items (2026-12-26) shows them as plain categories, and
+    forgets where they belong if it saves the document.
 
     A bank's file with the money paid and the money received in two
     columns is not understood; nor are UTF-16 files and Excel documents

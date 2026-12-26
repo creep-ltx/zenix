@@ -94,7 +94,7 @@ static void month_days(int m, int *d0, int *d1) { *d0 = bg_day(m / 12, m % 12 + 
 
 /* ================================================================ what the views show */
 /* ---- the month: a line a category ---- */
-enum { MR_HEAD, MR_INCOME, MR_EXPENSE, MR_CAT, MR_NOCAT, MR_RESULT };
+enum { MR_HEAD, MR_INCOME, MR_EXPENSE, MR_CAT, MR_REST, MR_NOCAT, MR_RESULT };  /* MR_REST: a category's own part, on none of its items */
 static struct { u8 kind; u16 cat; } *mrow;
 static int nmrow, msel = 1;
 static s64 *msum, mtot[2], mbud[2], mno;        /* by category; received and spent; budgeted in and out; without a category */
@@ -104,7 +104,7 @@ static void month_make(void)
 {
     int nc = BG_N(B, BO_CAT), d0, d1, n = 0;
     s64 *s = realloc(msum, (size_t)(nc + 1) * sizeof *s);
-    void *r = realloc(mrow, (size_t)(nc + 6) * sizeof *mrow);
+    void *r = realloc(mrow, (size_t)(2 * nc + 6) * sizeof *mrow);
     if (!s || !r) { if (s) msum = s; if (r) mrow = r; nmrow = 0; return; }
     msum = s;
     mrow = r;
@@ -117,11 +117,14 @@ static void month_make(void)
     for (int k = BC_INCOME; k >= BC_EXPENSE; k--) {
         mrow[n++].kind = k == BC_INCOME ? MR_INCOME : MR_EXPENSE;
         for (int i = 1; i < nc; i++) {
-            if (!BG_CAT(B)[i].used || BG_CAT(B)[i].kind != k) continue;
+            if (!BG_CAT(B)[i].used || BG_CAT(B)[i].kind != k || BG_CAT(B)[i].of) continue;
             mrow[n].kind = MR_CAT;
             mrow[n++].cat = (u16)i;
-            mtot[k == BC_EXPENSE] += msum[i];
+            mtot[k == BC_EXPENSE] += bg_cat_total(B, msum, i);
             mbud[k == BC_EXPENSE] += bg_budget(B, i, ym);
+            if (!BG_CAT(B)[i].open || !bg_cat_items(B, i)) continue;
+            for (int j = 1; j < nc; j++) if (BG_CAT(B)[j].used && BG_CAT(B)[j].of == i) { mrow[n].kind = MR_CAT; mrow[n++].cat = (u16)j; }
+            if (msum[i]) { mrow[n].kind = MR_REST; mrow[n++].cat = (u16)i; }
         }
         if (k == BC_EXPENSE && mno) { mrow[n++].kind = MR_NOCAT; mtot[1] += mno; }
     }
@@ -142,17 +145,24 @@ static void bar_draw(int id, int x, int y, int w, int h, s64 out, s64 bud, int i
     if (over && !income)                /* more than was meant: striped, so it is seen without colours too */
         for (int k = 3; k < in - 1; k += 4) zt_fill(id, x + 1 + k, y + 1, 1, h - 2, zt_th.col[ZC_FIELD]);
 }
+/* the mark before a category with items: it points down when they are shown, else to its name */
+static void mark_draw(int id, int x, int y, int open, unsigned col)
+{
+    for (int k = 0; k < 4; k++) if (open) zt_fill(id, x + k, y + 1 + k, 7 - 2 * k, 1, col); else zt_fill(id, x + 1 + k, y + k, 1, 7 - 2 * k, col);
+}
+static int cat_in(void) { return zt_th.unit * 3 < 10 ? 10 : zt_th.unit * 3; }   /* a category's name is moved in by this (the mark has its room), an item's twice */
 static void month_row(struct zt_w *w, int r, int y)
 {
     int id = w->win->id, R = zt_th.row, W = w->w - zt_th.scrollbar, u = zt_th.unit, x = w->x, kind = mrow[r].kind, c = mrow[r].cat, sel = r == msel && kind != MR_HEAD;
     int cols = W >= 3 * amt_w + 40 * u ? 3 : 2, right = x + W - u, name_w = W - cols * amt_w - 2 * u, bar_w = 0;
     int want = 24 * zt_font[ZF_UI].adv['0'] + 4 * u;   /* a name's room; the bar takes what is left of it */
     if (name_w > want + 16 * u) { bar_w = name_w - want; if (bar_w > 60 * u) bar_w = 60 * u; name_w -= bar_w + 2 * u; }
-    int f = kind == MR_CAT || kind == MR_NOCAT ? ZF_UI : kind == MR_HEAD ? ZF_SMALL : ZF_BOLD, ty = y + (R - zt_font[f].height + 1) / 2;
+    int item = kind == MR_REST || (kind == MR_CAT && BG_CAT(B)[c].of), in = item ? 2 * cat_in() : kind == MR_CAT || kind == MR_NOCAT ? cat_in() : 0;
+    int f = kind == MR_CAT || kind == MR_NOCAT || item ? ZF_UI : kind == MR_HEAD ? ZF_SMALL : ZF_BOLD, ty = y + (R - zt_font[f].height + 1) / 2;
     unsigned fg = sel ? zt_th.col[ZC_SELECT_TEXT] : kind == MR_HEAD ? zt_th.col[ZC_DIM] : zt_th.col[ZC_FIELD_TEXT];
     zt_fill(id, x, y, W, R, zt_th.col[sel ? ZC_SELECT : ZC_FIELD]);
     if (kind == MR_INCOME || kind == MR_EXPENSE || kind == MR_RESULT) zt_fill(id, x, y, W, 1, zt_th.col[ZC_BORDER]);
-    const char *name = kind == MR_HEAD ? "" : kind == MR_INCOME ? "Income" : kind == MR_EXPENSE ? "Expenses" : kind == MR_NOCAT ? "Without a category" : kind == MR_RESULT ? "Left of the month" : cat_name(c);
+    const char *name = kind == MR_HEAD ? "" : kind == MR_INCOME ? "Income" : kind == MR_EXPENSE ? "Expenses" : kind == MR_NOCAT ? "Without a category" : kind == MR_REST ? "Without an item" : kind == MR_RESULT ? "Left of the month" : cat_name(c);
     const char *t[3] = { "", "", "" };
     s64 out = 0, bud = 0;
     int income = 0, has = 1;
@@ -161,9 +171,15 @@ static void month_row(struct zt_w *w, int r, int y)
     else if (kind == MR_EXPENSE) { out = -mtot[1]; bud = mbud[1]; }
     else if (kind == MR_NOCAT) out = -mno;
     else if (kind == MR_RESULT) { out = mtot[0] + mtot[1]; bud = mbud[0] - mbud[1]; }
-    else { income = BG_CAT(B)[c].kind == BC_INCOME; out = income ? msum[c] : -msum[c]; bud = bg_budget(B, c, ym); }
-    int n = zx_fit(f, name, (int)strlen(name), name_w - (kind == MR_CAT || kind == MR_NOCAT ? 3 * u : 0));
-    zt_text(id, f, x + u + (kind == MR_CAT || kind == MR_NOCAT ? 3 * u : 0), ty, fg, -1, name, n);
+    else {
+        income = BG_CAT(B)[c].kind == BC_INCOME;
+        out = kind == MR_REST ? msum[c] : bg_cat_total(B, msum, c);
+        if (!income) out = -out;
+        bud = kind == MR_REST ? 0 : bg_budget(B, c, ym);
+        if (!item && bg_cat_items(B, c)) mark_draw(id, x + u, y + (R - 7) / 2, BG_CAT(B)[c].open, fg);
+    }
+    int n = zx_fit(f, name, (int)strlen(name), name_w - in);
+    zt_text(id, f, x + u + in, ty, fg, -1, name, n);
     if (has) {
         s64 left = kind == MR_RESULT ? 0 : bud - out;
         t[0] = out || bud || kind != MR_CAT ? money(out) : "";
@@ -211,12 +227,13 @@ static void month_sel(int r)
 
 /* ---- the year: categories down, months across ---- */
 static s64 *ysum;                       /* [month * ncat + category]; month 12: the year */
-static int *yrow, nyrow, ncat_y;        /* a category; -1 income, -2 expenses, -3 the result, 0 without a category */
+static int *yrow, nyrow, ncat_y;        /* a category; -1 income, -2 expenses, -3 the result, 0 without a category; -(Y_REST + c): c's own part, on none of its items */
+#define Y_REST 1000
 static void year_make(void)
 {
     int nc = BG_N(B, BO_CAT), y = ym / 12, n = 0;
     s64 tot[2], *s = realloc(ysum, (size_t)nc * 13 * sizeof *s);
-    int *r = realloc(yrow, (size_t)(nc + 5) * sizeof *r);
+    int *r = realloc(yrow, (size_t)(2 * nc + 5) * sizeof *r);
     if (!s || !r) { if (s) ysum = s; if (r) yrow = r; nyrow = 0; return; }
     ysum = s;
     yrow = r;
@@ -229,7 +246,15 @@ static void year_make(void)
         for (int i = 0; i < nc; i++) ysum[12 * nc + i] += ysum[m * nc + i];
     }
     for (int k = BC_INCOME; k >= BC_EXPENSE; k--) {
-        for (int i = 1; i < nc; i++) if (BG_CAT(B)[i].used && BG_CAT(B)[i].kind == k) yrow[n++] = i;
+        for (int i = 1; i < nc; i++) {
+            if (!BG_CAT(B)[i].used || BG_CAT(B)[i].kind != k || BG_CAT(B)[i].of) continue;
+            yrow[n++] = i;
+            if (!BG_CAT(B)[i].open || !bg_cat_items(B, i)) continue;
+            for (int j = 1; j < nc; j++) if (BG_CAT(B)[j].used && BG_CAT(B)[j].of == i) yrow[n++] = j;
+            int own = 0;
+            for (int m = 0; m < 12; m++) own |= ysum[m * nc + i] != 0;
+            if (own) yrow[n++] = -(Y_REST + i);
+        }
         if (k == BC_EXPENSE && ysum[12 * nc]) yrow[n++] = 0;
         yrow[n++] = k == BC_INCOME ? -1 : -2;
     }
@@ -240,7 +265,11 @@ static s64 year_month(int row, int m)   /* as its line shows it: what was spent 
 {
     int c = yrow[row], nc = ncat_y;
     s64 v = 0;
-    if (c >= 0) return c && BG_CAT(B)[c].kind == BC_INCOME ? ysum[m * nc + c] : -ysum[m * nc + c];
+    if (c >= 0 || c < -Y_REST) {
+        v = c < 0 ? ysum[m * nc - Y_REST - c] : c ? bg_cat_total(B, ysum + m * nc, c) : ysum[m * nc];
+        if (c < 0) c = -c - Y_REST;
+        return c && BG_CAT(B)[c].kind == BC_INCOME ? v : -v;
+    }
     for (int i = 0; i < nc; i++) {
         int inc = i && BG_CAT(B)[i].used && BG_CAT(B)[i].kind == BC_INCOME;
         if (i && !BG_CAT(B)[i].used) continue;
@@ -264,20 +293,27 @@ static int year_over(int row, int col)  /* an expense's month or quarter over it
     for (int m = yq ? (col - 1) * 3 : col - 1, e = yq ? m + 3 : m + 1; m < e; m++) b += bg_budget(B, c, ym / 12 * 12 + m);
     return b && year_val(row, col - 1) > b;
 }
+static const char *cat_line(int c, int mark)    /* a category's name in a table: with a + (its items are not shown) or -, an item's moved in */
+{
+    static char t[BG_NAME + 8];
+    if (!bg_cat_ok(B, c)) return "";
+    snprintf(t, sizeof t, "%s%s", BG_CAT(B)[c].of ? "    " : mark && bg_cat_items(B, c) ? BG_CAT(B)[c].open ? "- " : "+ " : "", BG_CAT(B)[c].name);
+    return t;
+}
 static const char *year_cell(struct zt_w *w, int row, int col)
 {
     (void)w;
     if (row >= nyrow) return "";
     int c = yrow[row];
-    if (!col) return c == -1 ? "Income" : c == -2 ? "Expenses" : c == -3 ? "Left" : c ? cat_name(c) : "Without a category";
+    if (!col) return c == -1 ? "Income" : c == -2 ? "Expenses" : c == -3 ? "Left" : c < 0 ? "    Without an item" : c ? cat_line(c, 1) : "Without a category";
     s64 v = year_val(row, col - 1);
-    if (!v && c >= 0) return "";
+    if (!v && (c >= 0 || c < -Y_REST)) return "";
     if (!year_over(row, col)) return whole(v);
     static char t[44];                  /* over its budget: a mark beside the number, for screens where red is no colour */
     snprintf(t, sizeof t, "%s!", whole(v));
     return t;
 }
-static int year_font(struct zt_w *w, int row, int col) { (void)w; (void)col; return row < nyrow && yrow[row] < 0 ? ZF_BOLD : 0; }
+static int year_font(struct zt_w *w, int row, int col) { (void)w; (void)col; return row < nyrow && yrow[row] < 0 && yrow[row] > -Y_REST ? ZF_BOLD : 0; }
 static unsigned year_colour(struct zt_w *w, int row, int col)
 {
     (void)w;
@@ -345,6 +381,7 @@ static void txn_make(void)
         find_digit = 1;                 /* only digits and their signs: a day or an amount may be meant */
         for (const char *q = findt; *q; q++) if (!strchr("0123456789-., ", *q)) find_digit = 0;
         for (int i = 0; i < nc; i++) chit[i] = (u8)(i && BG_CAT(B)[i].used && bg_has(BG_CAT(B)[i].name, findt));
+        for (int i = 1; i < nc; i++) if (BG_CAT(B)[i].of && bg_has(BG_CAT(B)[BG_CAT(B)[i].of].name, findt)) chit[i] = BG_CAT(B)[i].used;
         for (int i = 0; i < na; i++) ahit[i] = (u8)(i && BG_ACCT(B)[i].used && bg_has(BG_ACCT(B)[i].name, findt));
         for (int i = a; i < e; i++) {
             const struct bg_txn *t = &BG_TXN(B)[i];
@@ -432,7 +469,11 @@ static void cat_make(void)
     crow_n = 0;
     if (!r) return;
     crow = r;
-    for (int k = BC_INCOME; k >= BC_EXPENSE; k--) for (int i = 1; i < nc; i++) if (BG_CAT(B)[i].used && BG_CAT(B)[i].kind == k) crow[crow_n++] = i;
+    for (int k = BC_INCOME; k >= BC_EXPENSE; k--) for (int i = 1; i < nc; i++) {
+        if (!BG_CAT(B)[i].used || BG_CAT(B)[i].kind != k || BG_CAT(B)[i].of) continue;
+        crow[crow_n++] = i;
+        for (int j = 1; j < nc; j++) if (BG_CAT(B)[j].used && BG_CAT(B)[j].of == i) crow[crow_n++] = j;       /* its items under it */
+    }
     year_make();
 }
 static const char *cat_cell(struct zt_w *w, int row, int col)
@@ -440,10 +481,14 @@ static const char *cat_cell(struct zt_w *w, int row, int col)
     (void)w;
     if (row >= crow_n) return "";
     const struct bg_cat *c = &BG_CAT(B)[crow[row]];
-    if (col == 0) return c->name;
-    if (col == 1) return c->kind == BC_INCOME ? "Income" : "Expense";
-    if (col == 2) return c->budget ? money(c->budget) : "";
-    s64 v = ncat_y > crow[row] ? ysum[12 * ncat_y + crow[row]] : 0;
+    if (col == 0) return cat_line(crow[row], 0);
+    if (col == 1) return c->of ? "Item" : c->kind == BC_INCOME ? "Income" : "Expense";
+    if (col == 2) {                     /* (what its items have together when it has none of its own) */
+        s64 b = c->budget;
+        for (int i = 1; !c->budget && !c->of && i < BG_N(B, BO_CAT); i++) if (BG_CAT(B)[i].used && BG_CAT(B)[i].of == crow[row]) b += BG_CAT(B)[i].budget;
+        return b ? money(b) : "";
+    }
+    s64 v = ncat_y > crow[row] ? bg_cat_total(B, ysum + 12 * ncat_y, crow[row]) : 0;
     return v ? money(c->kind == BC_INCOME ? v : -v) : "";
 }
 static const char *rule_cell(struct zt_w *w, int row, int col)
@@ -534,18 +579,19 @@ static void view_show(int v)
 }
 
 /* ================================================================ the form line */
-enum { F_NONE, F_TXN, F_ACCT, F_CAT, F_REC, F_RULE, F_BUD, F_FIND };
+enum { F_NONE, F_TXN, F_ACCT, F_CAT, F_REC, F_RULE, F_BUD, F_FIND, F_ITEM };
 static int f_kind, f_row;               /* f_row -1: a new one */
 static struct zt_w *form_b;             /* the form's second row */
 static const struct { u8 n; const char *l[6]; } fdef[] = {
     { 0, { 0 } },
     { 5, { "Day", "Amount", "Category, or > account", "Account", "Note" } },
     { 3, { "Account", "Bank, cash, savings or card", "Opening balance" } },
-    { 3, { "Category", "Expense or income", "Budget a month" } },
+    { 4, { "Category", "Expense or income", "Budget a month", "An item of (or nothing)" } },
     { 6, { "First day", "Amount", "Category, or > account", "Account", "Note", "Every" } },
     { 2, { "Text in the bank's line", "Category" } },
     { 2, { "", "Every month" } },
     { 1, { "Find in the transactions" } },
+    { 2, { "", "Budget a month" } },
 };
 static char bud_l[80];
 static void form_close(void)
@@ -605,7 +651,7 @@ static void form_open(int kind, int row)
         break;
     case F_CAT:
         form_set(1, "Expense");
-        if (row >= 0) { const struct bg_cat *c = &BG_CAT(B)[row]; form_set(0, c->name); form_set(1, c->kind ? "Income" : "Expense"); form_set(2, c->budget ? money(c->budget) : ""); }
+        if (row >= 0) { const struct bg_cat *c = &BG_CAT(B)[row]; form_set(0, c->name); form_set(1, c->kind ? "Income" : "Expense"); form_set(2, c->budget ? money(c->budget) : ""); form_set(3, cat_name(c->of)); }
         break;
     case F_REC:
         form_set(0, d);
@@ -629,10 +675,14 @@ static void form_open(int kind, int row)
     case F_BUD:
         snprintf(bud_l, sizeof bud_l, "%.24s in %s", cat_name(row), mname[ym % 12]);
         flab[0]->text = bud_l;
-        form_set(0, bg_budget(B, row, ym) ? money(bg_budget(B, row, ym)) : "");
+        form_set(0, bg_bud_typed(B, row, ym) ? money(bg_bud_typed(B, row, ym)) : "");
         form_set(1, BG_CAT(B)[row].budget ? money(BG_CAT(B)[row].budget) : "");
         break;
     case F_FIND: form_set(0, findt); break;
+    case F_ITEM:                        /* row: the category it goes into */
+        snprintf(bud_l, sizeof bud_l, "An item of %.39s", cat_name(row));
+        flab[0]->text = bud_l;
+        break;
     }
     form->flags &= (u8)~ZWF_HIDE;
     if (win->h < 300) stat_l->flags |= ZWF_HIDE;        /* (a small window: the form has its line) */
@@ -660,6 +710,16 @@ static int typed_cat(const char *s, int sign, int *cat, int *to, int *made)
         return 0;
     }
     if ((*cat = bg_cat_find(B, s, (int)strlen(s)))) return 0;
+    const char *sl = strchr(s, '/'), *it = sl ? sl + 1 : 0;
+    while (it && *it == ' ') it++;
+    int of = sl ? bg_cat_find(B, s, (int)(sl - s)) : 0;
+    if (of && *it && !BG_CAT(B)[of].of) {       /* CATEGORY/ITEM: a new item of it */
+        *cat = bg_cat_add(B, it, BG_CAT(B)[of].kind, 0);
+        if (*cat == -EEXIST) { info(ZTI_ERROR, 600, "Another category or item is called \"%.40s\"", it); return -1; }
+        if (*cat >= 0 && bg_cat_put(B, *cat, of) >= 0) { *made = 1; return 0; }
+        info(ZTI_ERROR, 600, "No room for another item");
+        return -1;
+    }
     if ((*cat = bg_cat_add(B, s, sign > 0 ? BC_INCOME : BC_EXPENSE, 0)) < 0) { info(ZTI_ERROR, 600, "No room for another category"); return -1; }
     *made = 1;
     return 0;
@@ -691,6 +751,12 @@ static int typed_every(const char *s, int *unit, int *every)
     if (c == 'q' || c == 'k') *every *= 3;
     if (c == 'd') { if (*every % 7) return -1; *unit = BU_WEEK; *every /= 7; }
     return (*s && !strchr("wvymqkd", c) && (u8)*s != 0xC3) || *every > 99 ? -1 : 0;
+}
+static void cat_goto(int c)             /* the line of a category or an item chosen in the view shown */
+{
+    if (view == V_MONTH) { for (int i = 0; i < nmrow; i++) if (mrow[i].kind == MR_CAT && mrow[i].cat == c) { month_sel(i); return; } }
+    else if (view == V_YEAR || view == V_CAT)
+        for (int i = 0, n = view == V_YEAR ? nyrow : crow_n; i < n; i++) if ((view == V_YEAR ? yrow : crow)[i] == c) { vw[view]->value = i; zt_setcount(vw[view], n); return; }
 }
 static void form_commit(void)
 {
@@ -738,7 +804,7 @@ static void form_commit(void)
         refresh();
         if (view == V_TXN) { txn_goto(at); zt_setcount(vw[V_TXN], nshown); }
         if (key[0]) info(ZTI_OK, 900, "Remembered: \"%s\" is %s%s (Rules)", key, cat_name(cat), more ? ", and the other lines with it" : "");
-        else if (made) info(ZTI_OK, 600, "A new category: %s", cat_name(cat));
+        else if (made) info(ZTI_OK, 600, "A new %s%s: %s", BG_CAT(B)[cat].of ? "item of " : "category", cat_name(BG_CAT(B)[cat].of), cat_name(cat));
         else if (row < 0) info(ZTI_OK, 300, "Added: %s %s", money(a), to ? acct_name(to) : cat_name(cat));
         say("txn %s at %d: %s cat %d to %d learnt %d", row < 0 ? "added" : "changed", at, money(a), cat, to, more);
         if (row >= 0) { form_close(); return; }
@@ -755,9 +821,22 @@ static void form_commit(void)
         else k = !c || c == 'e' || c == 'u' ? BC_EXPENSE : c == 'i' ? BC_INCOME : -1;
         if (k < 0) { info(ZTI_ERROR, 600, kind == F_ACCT ? "Bank, cash, savings or card?" : "Expense or income?"); win->focus = ffld[1]; return; }
         if (fbuf[2][0] && typed_amount(fbuf[2], &a, &sign)) { win->focus = ffld[2]; return; }
+        int of = 0;
+        const char *in = fbuf[3];
+        while (*in == ' ') in++;
+        if (kind == F_CAT && *in) {
+            if (!(of = bg_cat_find(B, in, (int)strlen(in)))) { info(ZTI_ERROR, 600, "No category begins with \"%.40s\"", in); win->focus = ffld[3]; return; }
+            if (bg_cat_may(B, row < 0 ? 0 : row, of)) { info(ZTI_ERROR, 900, of == row ? "Not an item of itself" : BG_CAT(B)[of].of ? "%s is an item itself: items have none" : "It has items itself: it cannot be one of %s", cat_name(of)); win->focus = ffld[3]; return; }
+        }
         bg_begin(B, kind == F_ACCT ? (row < 0 ? "Add an account" : "Change an account") : row < 0 ? "Add a category" : "Change a category");
         if (kind == F_ACCT) e = row < 0 ? bg_acct_add(B, fbuf[0], k, a) : bg_acct_set(B, row, fbuf[0], k, a);
-        else e = row < 0 ? bg_cat_add(B, fbuf[0], k, a < 0 ? -a : a) : bg_cat_set(B, row, fbuf[0], k, a < 0 ? -a : a);
+        else {
+            e = row < 0 ? bg_cat_add(B, fbuf[0], k, a < 0 ? -a : a) : bg_cat_set(B, row, fbuf[0], k, a < 0 ? -a : a);
+            if (e >= 0 && of != BG_CAT(B)[e].of) {
+                e = bg_cat_put(B, e, of);
+                if (e >= 0 && !of) e = bg_cat_set(B, e, fbuf[0], k, a < 0 ? -a : a);   /* (an item no longer: of the kind typed) */
+            }
+        }
         if (!ends(e, e == -EEXIST ? "Another one has that name" : e == -ENOSPC ? "There is no room for more" : "It needs a name")) { win->focus = ffld[0]; return; }
         form_close();
         refresh();
@@ -766,6 +845,22 @@ static void form_commit(void)
         say("%s %s: %d", kind == F_ACCT ? "account" : "category", row < 0 ? "added" : "changed", e);
         return;
     }
+    case F_ITEM:
+        if (fbuf[1][0] && typed_amount(fbuf[1], &a, &sign)) { win->focus = ffld[1]; return; }
+        bg_begin(B, "Add an item");
+        e = bg_cat_add(B, fbuf[0], BG_CAT(B)[row].kind, a < 0 ? -a : a);
+        if (e >= 0) e = bg_cat_put(B, e, row);
+        if (!ends(e, e == -EEXIST ? "Another category or item has that name" : e == -ENOSPC ? "There is no room for more" : "It needs a name")) { win->focus = ffld[0]; return; }
+        BG_CAT(B)[row].open = 1;
+        refresh();
+        cat_goto(e);
+        info(ZTI_OK, 300, "Added: %s in %s", cat_name(e), cat_name(row));
+        say("item added: %d of %d, %s", e, row, money(BG_CAT(B)[e].budget));
+        form_set(0, "");                /* the next one */
+        form_set(1, "");
+        win->focus = ffld[0];
+        zt_relayout(win);
+        return;
     case F_RULE:
         if (!(cat = bg_cat_find(B, fbuf[1], (int)strlen(fbuf[1])))) { info(ZTI_ERROR, 600, "No category begins with \"%.40s\"", fbuf[1]); win->focus = ffld[1]; return; }
         bg_begin(B, row < 0 ? "Add a rule" : "Change a rule");
@@ -1013,15 +1108,15 @@ static void out_ask(int year, int pdf)
 /* ================================================================ what the keys and menus do */
 enum { A_NONE, A_UP, A_DOWN, A_PGUP, A_PGDN, A_FIRST, A_LAST, A_ADD, A_TRANSFER, A_EDIT, A_DELETE, A_CANCEL, A_UNDO, A_REDO, A_FIND,
        A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_CLOSE, A_IMPORT, A_EXPORT, A_SHEETM, A_SHEETY, A_PDFM, A_PDFY, A_PREV, A_NEXT, A_PREVY, A_NEXTY, A_TODAY,
-       A_VMONTH, A_VYEAR, A_VTXN, A_VACCT, A_VREC, A_VCAT, A_VRULE, A_PERIOD, A_DUE, A_RULES, A_HELP, A_N };
+       A_VMONTH, A_VYEAR, A_VTXN, A_VACCT, A_VREC, A_VCAT, A_VRULE, A_PERIOD, A_DUE, A_RULES, A_HELP, A_ITEM, A_ITEMS, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "page-up", "page-down", "first", "last", "add", "transfer", "edit", "delete", "cancel", "undo", "redo", "find",
     "new", "open", "save", "save-as", "close", "import", "export-csv", "sheet-month", "sheet-year", "pdf-month", "pdf-year", "previous-month", "next-month",
-    "previous-year", "next-year", "this-month", "month", "year", "transactions", "accounts", "recurring", "categories", "rules", "period", "enter-due", "apply-rules", "help" };
+    "previous-year", "next-year", "this-month", "month", "year", "transactions", "accounts", "recurring", "categories", "rules", "period", "enter-due", "apply-rules", "help", "add-item", "show-items" };
 static const char defaults[] =
     "# zenith-budget's keys (docs/man/zenith-budget.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# While a form's field is filled in, its own keys hold (Left, Right, Tab to the next field, Return, Esc).\n[main]\n"
     "<Up> up\n<Down> down\n<S-Up> page-up\n<S-Down> page-down\n<C-Up> first\n<C-Down> last\n<Left> previous-month\n<Right> next-month\n"
-    "<S-Left> previous-year\n<S-Right> next-year\n<C-g> this-month\n<Return> edit\n<F2> edit\na add\n+ add\n<C-a> add\nt transfer\n<C-t> transfer\n"
+    "<S-Left> previous-year\n<S-Right> next-year\n<C-g> this-month\n<Return> edit\n<F2> edit\na add\n+ add\n<C-a> add\nt transfer\n<C-t> transfer\ni add-item\n<Space> show-items\n"
     "<Del> delete\n<Esc> cancel\n<C-z> undo\n<C-y> redo\n<C-f> find\n/ find\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n"
     "<C-b> import\n<C-e> export-csv\n<M-s> sheet-month\n<M-y> sheet-year\n<C-p> pdf-month\n<M-p> pdf-year\n<F1> help\n<Help> help\n<F3> period\n"
     "<F4> month\n<F5> year\n<F6> transactions\n<F7> accounts\n<F8> recurring\n<F9> categories\n<F10> rules\n<C-d> enter-due\n<C-r> apply-rules\n";
@@ -1029,11 +1124,37 @@ static struct kbind binds[96];
 static struct keyset K = { actname, A_N, binds, 0, 96, "" };
 
 static int row_now(void) { return view == V_MONTH ? msel : vw[view]->value; }
+static int cat_now(void)                /* the category or the item of the line chosen (0: none) */
+{
+    int r = row_now(), c = 0;
+    if (view == V_MONTH) c = r > 0 && r < nmrow ? mrow[r].cat * (mrow[r].kind == MR_CAT || mrow[r].kind == MR_REST) : 0;
+    else if (view == V_YEAR) { c = r >= 0 && r < nyrow ? yrow[r] : 0; c = c < -Y_REST ? -c - Y_REST : c < 0 ? 0 : c; }
+    else if (view == V_CAT) c = r >= 0 && r < crow_n ? crow[r] : 0;
+    return bg_cat_ok(B, c) ? c : 0;
+}
+static void items_show(void)            /* the category's items shown or not; on an item: its category closed */
+{
+    int c = cat_now();
+    if (c && BG_CAT(B)[c].of) c = BG_CAT(B)[c].of;
+    if (view == V_CAT || (view != V_MONTH && view != V_YEAR)) return;   /* (Categories shows them always) */
+    if (!c || !bg_cat_items(B, c)) { info(ZTI_INFO, 400, c ? "%s has no items: i adds one" : "Choose a category to see its items", cat_name(c)); return; }
+    BG_CAT(B)[c].open ^= 1;             /* (how it is shown is no change of the document: saved with the next one) */
+    refresh();
+    cat_goto(c);
+    say("items of %d %s", c, BG_CAT(B)[c].open ? "shown" : "hidden");
+}
+static void item_add(void)
+{
+    int c = cat_now();
+    if (c && BG_CAT(B)[c].of) c = BG_CAT(B)[c].of;
+    if (c) form_open(F_ITEM, c);
+    else info(ZTI_INFO, 600, "Choose the category first, in Month or Categories: the item goes into it");
+}
 static void edit_row(void)
 {
     int r = row_now();
     switch (view) {
-    case V_MONTH: if (r > 0 && r < nmrow && mrow[r].kind == MR_CAT) form_open(F_BUD, mrow[r].cat); else info(ZTI_INFO, 400, "Choose a category to give it a budget"); break;
+    case V_MONTH: if (r > 0 && r < nmrow && (mrow[r].kind == MR_CAT || mrow[r].kind == MR_REST)) form_open(F_BUD, mrow[r].cat); else info(ZTI_INFO, 400, "Choose a category to give it a budget"); break;
     case V_YEAR: if (r >= 0 && r < nyrow && yrow[r] > 0) { view_show(V_MONTH); refresh(); for (int i = 0; i < nmrow; i++) if (mrow[i].kind == MR_CAT && mrow[i].cat == yrow[r]) month_sel(i); } break;
     case V_TXN: if (r >= 0 && r < nshown) form_open(F_TXN, shown[r]); break;
     case V_ACCT: if (r >= 0 && r < narow) form_open(F_ACCT, arow[r]); break;
@@ -1124,14 +1245,21 @@ static void act(int a)
         if (ends(0, "")) info(ZTI_INFO, 500, "%d line%s got a category by the rules", n, n == 1 ? "" : "s");
         break;
     }
-    case A_HELP: info(ZTI_INFO, 2000, "a adds, Return changes, Del deletes, Ctrl+Z undoes; Left and Right change the month; Ctrl+B reads a bank's file; all keys: man zenith-budget"); break;
+    case A_ITEM: form_close(); if (due) refresh(); item_add(); break;
+    case A_ITEMS: items_show(); break;
+    case A_HELP: info(ZTI_INFO, 2000, "a adds, Return changes, Del deletes, Ctrl+Z undoes; i adds an item to a category, Space shows or hides its items; Left and Right change the month; Ctrl+B reads a bank's file; all keys: man zenith-budget"); break;
     }
 }
 static int month_input(struct zt_w *w, const struct dpyev *e)
 {
     if (e->type == EV_BUTTON && !(e->code & 0x80) && (e->code & 0x7F) == 1 && e->x < w->x + w->w - zt_th.scrollbar) {
         int r = (e->y - w->y + w->top) / zt_th.row;
-        if (r >= 1 && r < nmrow) { month_sel(r); if (e->arg == 2) edit_row(); }
+        if (r >= 1 && r < nmrow) {
+            int mark = mrow[r].kind == MR_CAT && !BG_CAT(B)[mrow[r].cat].of && e->x < w->x + zt_th.unit + cat_in() && bg_cat_items(B, mrow[r].cat);
+            month_sel(r);
+            if (mark) { form_close(); items_show(); }
+            else if (e->arg == 2) edit_row();
+        }
         return 1;
     }
     if (e->type != EV_KEY || (e->code & 0x80)) return 0;
@@ -1184,14 +1312,14 @@ static void on_menu(struct zt_win *w, int m, int item)
     (void)w;
     static const u8 map[3][13] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_IMPORT, A_EXPORT, A_SHEETM, A_SHEETY, A_PDFM, A_PDFY, A_CLOSE },
-        { A_UNDO, A_REDO, A_ADD, A_TRANSFER, A_EDIT, A_DELETE, A_FIND, A_DUE, A_RULES },
-        { A_VMONTH, A_VYEAR, A_VTXN, A_VACCT, A_VREC, A_VCAT, A_VRULE, A_PREV, A_NEXT, A_TODAY, A_PERIOD, A_HELP } };
+        { A_UNDO, A_REDO, A_ADD, A_TRANSFER, A_ITEM, A_EDIT, A_DELETE, A_FIND, A_DUE, A_RULES },
+        { A_VMONTH, A_VYEAR, A_VTXN, A_VACCT, A_VREC, A_VCAT, A_VRULE, A_PREV, A_NEXT, A_TODAY, A_PERIOD, A_ITEMS, A_HELP } };
     if (m >= 0 && m < 3 && item >= 0 && item < 13 && map[m][item]) act(map[m][item]);
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tRead a bank's file...\tTransactions as CSV...\tThe month as a sheet...\tThe year as a sheet...\tPrint the month (PDF)...\tPrint the year (PDF)...\tClose\n"
-    "Edit\tUndo\tRedo\tAdd\tAdd a transfer\tChange\tDelete\tFind...\tEnter what is due\tApply the rules\n"
-    "View\tMonth\tYear\tTransactions\tAccounts\tRecurring\tCategories\tRules\tPrevious month\tNext month\tThis month\tMonth, year or all\tHelp\n";
+    "Edit\tUndo\tRedo\tAdd\tAdd a transfer\tAdd an item\tChange\tDelete\tFind...\tEnter what is due\tApply the rules\n"
+    "View\tMonth\tYear\tTransactions\tAccounts\tRecurring\tCategories\tRules\tPrevious month\tNext month\tThis month\tMonth, year or all\tShow or hide items\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }
 static void b_act(struct zt_w *w) { int a = (int)(long)w->user; act(a); if (win->focus == w) win->focus = vw[view]; }
 static void v_chosen(struct zt_w *w) { form_close(); view_show(w->value); }

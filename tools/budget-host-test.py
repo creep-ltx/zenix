@@ -164,6 +164,41 @@ check(out == ["count 0 5 22 0 0", "find 6 0", "find 6 0", "find 1 0", "find 0 1"
               "acct -17", "acct -22", "acctset -17", "acctset 2"] or out[9:12] == ["cat -22", "cat -22", "cat 22"],
       "a new document's accounts and categories; names found by their beginning; budgets of a month", out)
 
+# ---------------------------------------------------------------- items in a category
+ym = 2026 * 12 + 11
+d1, d2 = day(2026, 12, 1), day(2026, 12, 31)
+items = ["new\t1", cmd("cat", "Netflix", 1, 149), cmd("item", 22, 11), cmd("cat", "Claude Code", 0, 1200), cmd("item", 23, 11), cmd("cat", "Nettle tea", 0, 0), cmd("item", 24, 6)]
+out = run(items + [cmd("txn", d1, "-149", 22, 1, 0, 0, "NETFLIX.COM"), cmd("txn", d1, "-1200", 23, 1, 0, 0, "ANTHROPIC"), cmd("txn", d1, "-50", 11, 1, 0, 0, "a paper"), cmd("txn", d1, "-7", 24, 1, 0, 0, "tea"),
+                   cmd("total", 11, d1, d2), cmd("total", 22, d1, d2), cmd("total", 6, d1, d2), cmd("budget", 11, ym), cmd("bud", 22, ym, 199, 1), cmd("budget", 11, ym), cmd("budget", 11, ym - 1),
+                   cmd("catset", 11, "Subscriptions", 0, 1500), cmd("budget", 11, ym), cmd("catset", 11, "Subscriptions", 0, 0), cmd("bud", 11, ym, 0, 1), cmd("budget", 11, ym), cmd("bud", 11, ym, 0, 0)])
+check(out[:7] == ["cat 22", "item 22", "cat 23", "item 23", "cat 24", "item 24", "txn 0"] and out[10:] == ["total -1399.00 2", "total -149.00 0", "total -7.00 1", "budget 1349.00 0", "bud 0", "budget 1399.00 0",
+      "budget 1349.00 0", "catset 11", "budget 1500.00 0", "catset 11", "bud 0", "budget 0.00 1", "bud 0"], "a category's sum has its items' in it; its budget is its own, else its items' together", out)
+out = run(items + [cmd("find", "Subscriptions/Netflix"), cmd("find", "subs / net"), cmd("find", "Food/net"), cmd("find", "Food/Netflix"), cmd("find", "net"), cmd("find", "Subs/"), cmd("find", "Nobody/Netflix"),
+                   cmd("item", 6, 11), cmd("item", 4, 22), cmd("item", 11, 11), cmd("item", 11, 6), cmd("item", 99, 6), cmd("item", 4, 99), cmd("catset", 22, "Netflix", 1, 149), "dump"])
+check(out[6:19] == ["find 22 0", "find 22 0", "find 24 0", "find 0 0", "find 22 0", "find 0 0", "find 0 0", "item -22", "item -22", "item -22", "item -22", "item -2", "item -2"] and "=cat 22 Netflix|0|149.00|of 11 open 0" in out,
+      "CATEGORY/ITEM finds among its items; no items of items; an item is of its category's kind", out[6:22])
+out = run(items + ["dump", "begin", cmd("catset", 11, "Subscriptions", 1, 0), "end", "dump", "begin", cmd("catdel", 11), "end", "dump", "undo", "undo", "dump", "redo", "redo", "dump"])
+parts, cur = [], []
+for o in out:
+    if o == ".":
+        parts.append(cur)
+        cur = []
+    elif o.startswith("="):
+        cur.append(o)
+check(len(parts) == 5 and parts[0] == parts[3] and parts[2] == parts[4] and "=cat 22 Netflix|1|149.00|of 11 open 0" in parts[1] and "=cat 22 Netflix|1|149.00" in parts[2] and not any("Subscriptions" in x for x in parts[2]),
+      "a category's kind goes to its items; deleted, its items stay on their own; all undone and done again", parts)
+out = run(items + [cmd("open", 11), cmd("save", T + "/i.zbudget"), cmd("dump", T + "/i1.txt"), cmd("load", T + "/i.zbudget"), cmd("dump", T + "/i2.txt"), "changed", cmd("cut", T + "/i.zbudget"), cmd("fuzz", T + "/i.zbudget", FUZZ * 2, 5)])
+raw = open(T + "/i.zbudget", "rb").read()
+check(open(T + "/i1.txt").read() == open(T + "/i2.txt").read() and "cat 11 Subscriptions|0|0.00|of 0 open 1" in open(T + "/i1.txt").read() and b"ITEM\0\0\0\x18" in raw and out[-3] == "changed 0" and out[-1].startswith("fuzz "),
+      "items saved and read, which are shown too; the file cut short everywhere and damaged", out[-4:])
+at = raw.index(b"ITEM")                 # an older Budget passes over the chunk: every category is there, nothing else changed
+with open(T + "/old.zbudget", "wb") as fh:
+    fh.write(raw[:at] + b"ITEX" + raw[at + 4:])
+with open(T + "/loop.zbudget", "wb") as fh:     # an item of an item: refused
+    fh.write(raw[:at + 8 + 2] + b"\0\x06" + raw[at + 8 + 4:at + 8 + 18] + raw[at + 8 + 18:])
+out = run([cmd("load", T + "/old.zbudget"), "dump", cmd("load", T + "/loop.zbudget")])
+check(out[0] == "load 0" and "=cat 22 Netflix|0|149.00" in out and out[-1] == "load -1 the file is damaged (an item)", "without the chunk they are plain categories; an item of an item in a file is refused", out[-3:])
+
 # ---------------------------------------------------------------- undo and redo
 ops, dumps = ["new\t1"], []
 n_tx = 0
@@ -450,6 +485,17 @@ for e, verb in (("zsheet", "load"), ("xlsx", "read"), ("ods", "read")):
           "the year's sheet (%s): twelve months, the year's sums as formulas, the year's budgets (a month's own counted)" % e, a)
 a = office("load", "e.zsheet", ["show A%d" % i for i in range(1, 11)] + ["show B5", "show C5", "show C7", "show C11"])[-14:]
 check(a == ["Budget May 2031", "", "Category", "Salary", "Income", "", "Rent and housing", "Food", "Expenses", "", "28 000,00", "0,00", "0,00", "0,00"], "a month with budgets and nothing else in it", a)
+# items in the sheets: under their category, and not in the sums a second time
+irep = items + [cmd("cat", "Bus card", 0, 0), cmd("item", 25, 9)] + [cmd("txn", day(2026, m, 3), a, c, 1, 0, 0, "x") for m in (11, 12) for a, c in (("-149", 22), ("-1200", 23), ("-50", 11), ("-300", 6), ("-90", 12), ("-20", 25), ("5000", 1))]
+out = run(irep + [cmd("report", T + "/im.zsheet", 0, 2026, 12, today), cmd("report", T + "/iy.xlsx", 1, 2026, 0, today)])
+check(out[-2:] == ["report 0 0 |0", "report 0 0 |0"], "reports with items", out[-2:])
+a = office("load", "im.zsheet", ["show A%d" % i for i in range(7, 16)] + ["show C%d" % i for i in range(7, 16)])[-18:]
+check(a == ["Food", "Bus and train", "   Bus card", "Subscriptions", "   Netflix", "   Claude Code", "   Without an item", "Insurance", "Expenses", "300,00", "20,00", "20,00", "1 399,00", "149,00", "1 200,00", "50,00", "90,00", "1 809,00"],
+      "the month's sheet: items under their category, the sum without them", a)
+a = office("load", "im.zsheet", ["edit C15", "edit B15", "show B15", "show B10"])[-4:]
+check(a == ["=SUM(C7:C8;C10:C10;C14:C14)", "=SUM(B7:B8;B10:B10;B14:B14)", "1 349,00", "1 349,00"], "... its formula names the categories' lines only", a)
+a = office("read", "iy.xlsx", ["show A10", "show M10", "show N10", "show M15", "show N15", "edit N15"])[-6:]
+check(a == ["Subscriptions", "1,399.00", "2,798.00", "1,809.00", "3,618.00", "=SUM(N7:N8,N10:N10,N14:N14)"], "the year's sheet the same", a)
 f2 = "{:,.2f}".format
 if shutil.which("pdftotext"):
     r = subprocess.run(["pdftotext", "-layout", T + "/m.pdf", "-"], capture_output=True, text=True)

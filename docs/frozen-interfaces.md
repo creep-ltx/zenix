@@ -1241,7 +1241,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   one hands over: the lowest-numbered `tools/keys/zenix-release-*.pub`).
 - **D127 6.2 (Zenith Budget, branch office-budget, 2026-12-24; docs/d127-office.md 18):** Budget's document, `IFF FORM ZBGT`
   (display/office/bgt.c), version 1: the chunks `HEAD`, `ACCT`, `CATS`, `BUDG`, `TXNS`, `RECU`, `RULE`, `BANK`, `GOAL` with their
-  fields' order (d127-office.md 18.3); unknown chunks are passed over, a later version adds chunks and never changes these. In it:
+  fields' order (d127-office.md 18.3), and `ITEM` since 2026-12-26 (after `CATS`: u16 item, u16 its category or 0, u8 its items are
+  shown, u8 0; only categories where one of the two is not 0; one level); unknown chunks are passed over, a later version adds chunks and never changes these. In it:
   an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
   transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
   The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.

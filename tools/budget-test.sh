@@ -6,12 +6,14 @@
 #          year's document: every view, a bank's file read, a category learnt, found, a transfer, a recurring item, the
 #          month and the year as a sheet, an .xlsx and a PDF (read on the PC), CSV
 #   small  the same card of 640 x 256: the views, the form
+#   items  the 800 x 600 card: items put into a category by keys, a line typed as CATEGORY/ITEM, shown, hidden, a click on
+#          the mark, the year, the categories; the saved document read on the PC
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: the month's bars, the year, the form (photographs of the screen)
 #   speed  (asked for only) 10000 transactions opened, the views and keys timed: with BGT_CONF another processor's figures
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk, 10000 transactions
 # ztgallery -s drives the card's parts by keys and clicks; zenith-budget's -v lines, the saved files and the pictures are
 # checked by tools/budget-check.py. The documents are made on the PC by tools/budget-host-test.c's program.
-# usage: tools/budget-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; BGT_PART="rtg small chip" only those;
+# usage: tools/budget-test.sh   [PART...]   (only those parts; ZENIX_SERIAL, ZENIX_OUT as the other tests; BGT_PART="rtg small" the same;
 #        BGT_FONT="NAME SIZE" or builtin: the chip part in that font, not MicroKnight;
 #        ZT_SHOTS=DIR keeps the pictures as budget-*.png; BGT_CONF another fsuae/ config, BGT_THEME another theme)
 cd "$(dirname "$0")/.." || exit 1
@@ -19,7 +21,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-bgt-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-budget.XXXXXX")}; mkdir -p "$OUT"
 B=${BGT_BUILD:-$OUT/build}           # (BGT_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$BGT_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${BGT_PART:-rtg small chip}
+PARTS=${*:-${BGT_PART:-rtg small items chip}}
 [ -n "$BGT_BUILD" ] && rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-budget.zx" "$B/zenith-office-budget" "$B/zenith-office-pdf" "$B/zenith-office-files" >"$OUT/build.log" 2>&1 ||
@@ -34,7 +36,7 @@ cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
     display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the office host program"; exit 1; }
 python3 tools/budget-check.py data "$OUT/budget" "$D" || { echo "FAIL the test documents"; exit 1; }
-for p in rtg small speed; do python3 tools/budget-check.py script $p > "$D/s-$p.txt" || exit 1; done
+for p in rtg small items speed; do python3 tools/budget-check.py script $p > "$D/s-$p.txt" || exit 1; done
 {
     echo "mkdir /root/zb"
     for f in "$D"/*; do echo "write $f /root/zb/$(basename "$f")"; done
@@ -53,7 +55,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
     echo "sleep 2"
     for p in $PARTS; do
         case $p in
-        rtg|small|speed)
+        rtg|small|items|speed)
             wh=800x600; [ $p = small ] && wh=640x256
             echo "send mkdir -p /.config/zenith; echo theme ${BGT_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
