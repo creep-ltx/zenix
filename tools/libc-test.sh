@@ -52,7 +52,7 @@ m = re.search(r"^libctest tty: (\d+) checks, (\d+) failed$", e, re.M)
 check(m is not None and m.group(2) == "0" and not efails, "the terminal: every check (%s)" % (m.group(1) if m else "?"),
       efails or e[-400:])
 w = re.search(r"^winsize (\d+)x(\d+)$", e, re.M)
-check(w is not None and w.group(1) == "80" and w.group(2) in ("32", "25"), "TIOCGWINSZ: 80 x 32 (PAL) or 25 (NTSC)", w and w.group(0))
+check(w is not None and (w.group(1), w.group(2)) in (("91", "36"), ("91", "28")), "TIOCGWINSZ: 91 x 36 (PAL) or 28 (NTSC), the 7 x 7 font", w and w.group(0))
 check("hidden words" not in e and "pw123" not in e, "nothing typed with ECHO off reached the console's output")
 def fv(mark):
     m = re.search(r"^" + mark + r"$.*?shared code: (\d+) KB, sharing saves (\d+) KB", plog, re.M | re.S)

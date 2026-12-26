@@ -2367,8 +2367,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   the shown console drawn again. Kept when its setter ends. `gfx_ucell` draws a cell above U+00FF: Topaz's glyph for a
   stand-in (through `gfx_cell`), else the font's 8 bytes drawn byte-wise (each plane's byte `(b & m) ^ n`, one loop per
   depth, the masks kept opaque to gcc so no `muls.w` appears), or the box built into `gfx.c` (24 bytes) without a font.
-  The default font `zenix-8x8.zcf` (10,424 bytes: 531 glyphs, 584 stand-ins) is loaded by init at boot
-  (`/etc/console`'s `font` line, man/init.txt); without fast RAM init only finds it and gives `CON_UFONT` a2 0, a3
+  init loads the font at boot (`/etc/screen`'s `console-font` line, man/init.txt): `auto` is `microknight7` (below),
+  else `zenix-8x8.zcf` (10,424 bytes: 531 glyphs, 584 stand-ins), as on a graphics card. An 8 x 8 font without fast RAM
+  is only found by init, which gives `CON_UFONT` a2 0, a3
   `CONUF_LAZY` (1): the first cell above U+00FF to be drawn (the box meanwhile) asks init for it (`ST_CONSOLE` + 0 from
   its wait), which loads it then; the console is drawn again (audit 2026-11-23 OS-5: 10 KB until then).
   **7 x 7 cells** (DESIGN D133, docs/d133-console-7x7.md; `console-font microknight7`, 12,464 bytes): each console has

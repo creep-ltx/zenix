@@ -12,7 +12,7 @@ DESCRIPTION
     encrypted connection and runs a shell there, or command. With a
     shell (and standard input a terminal) the console becomes the other
     computer's terminal: xterm-like (TERM xterm-16color, the window size
-    80x32 on PAL), every key goes there (Ctrl-C and Ctrl-Z included),
+    91x36 on PAL), every key goes there (Ctrl-C and Ctrl-Z included),
     Swedish letters as UTF-8, and UTF-8 from the other side is shown in
     Latin-1 (other characters as ?), as telnet -x does. With a command,
     no terminal is asked for (-t asks anyway), and the command's output

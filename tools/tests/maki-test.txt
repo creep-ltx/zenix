@@ -1,4 +1,6 @@
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send seq 1 300 | sed 's/^/line /' > /tmp/m.txt; free > /tmp/f0.txt; echo ==m""set\r
 wait ==mset 30
 send (termtest screen /dev/tty1 'line 1-''31/300' 60 ' ' > /tmp/scr0.txt; free > /tmp/f1.txt; ps > /tmp/ps1.txt; termtest screen /dev/tty1 'line 32-''62/300' 60 '/line 25\\r' > /tmp/scr1.txt; termtest screen /dev/tty1 'line 250-''280/300' 60 'q' > /tmp/scr2.txt) & maki /tmp/m.txt; echo st=$?\r

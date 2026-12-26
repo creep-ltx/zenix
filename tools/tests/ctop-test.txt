@@ -1,4 +1,6 @@
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send free > /tmp/f0.txt; echo ==c""set\r
 wait ==cset 30
 send (termtest screen /dev/tty1 'Tas''ks ' 60 'h' > /tmp/c0.txt; free > /tmp/f1.txt; ps > /tmp/ps1.txt; termtest screen /dev/tty1 'Any key goes ''back' 60 ' ' > /tmp/c1.txt; termtest screen /dev/tty1 'Tas''ks ' 60 'e' > /tmp/c2.txt; termtest screen /dev/tty1 '0/''0' 60 'q' > /tmp/c3.txt) & ctop; echo st=$?\r

@@ -55,7 +55,8 @@ FILES
 NOTES
     No pictures and no sounds (Blorb files are not read); no colours.
     The size is not read from the terminal: give -w and -h for a console
-    of 80 x 32. Saves are Quetzal files, as other interpreters write.
+    that is not 80 x 24 (91 x 36 on PAL). Saves are Quetzal files, as
+    other interpreters write.
     A plain program (ZEXE). Frotz is GPL 2 or later (ports/frotz).
 
 SEE ALSO

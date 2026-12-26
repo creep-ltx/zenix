@@ -11,8 +11,8 @@ DESCRIPTION
     telnet connects to HOST (a name or an address) on PORT (23 when not
     given) and makes the console a terminal there: every key goes to the
     other computer (Ctrl-C included), and what it sends is shown. The
-    window size (80x32 on PAL, 80x25 on NTSC; 91x36 and 91x28 with a 7 x 7
-    console font, but 80 columns on a PC board, whose font is 8 x 8) and the
+    window size (91x36 on PAL, 91x28 on NTSC; 80x32 and 80x25 with an 8 x 8
+    console font and on a PC board, whose font is 8 x 8) and the
     terminal type are told to the other side, the size again when it
     changes.
 

@@ -245,8 +245,8 @@ after() { grep -a -m1 -A"$2" "^$1\( \|$\)" "$L" | tail -n +2; }   # (the marker 
 if [ "$PART" = cli ]; then
     cat > "$OUT/list.want" <<'EOW'
 video pal (pal ntsc)
-console hires 640x256 80x32 *
-console hires-lace 640x512 80x64
+console hires 640x256 91x36 *
+console hires-lace 640x512 91x72
 desktop hires 640x256 depth 2,3,4 *
 desktop hires-lace 640x512 depth 2,3,4
 desktop superhires 1280x256 depth 2,3,4
@@ -268,13 +268,13 @@ EOW
         grep -a -q '^screenprefs: console-cell: no graphics card with a Zenix driver' "$L" && grep -a -q '^cell-rc=1$' "$L"
     check "D66: on the chipset desktop-scale and console-cell are refused (said, status 1); no row, no line" $?
     s1=$(after state-1 4)
-    grep -a -q '^termtest: size 32 x 80' "$L" && grep -a -q '^termtest: winch 25 x 80' "$L" && echo "$s1" | grep -qx 25 &&
+    grep -a -q '^termtest: size 36 x 91' "$L" && grep -a -q '^termtest: winch 28 x 91' "$L" && echo "$s1" | grep -qx 28 &&
         echo "$s1" | grep -q '(ntsc shown)'
-    check "video ntsc live: SIGWINCH, the console 80 x 25 (its grid read back), -q says NTSC is shown" $?
+    check "video ntsc live: SIGWINCH, the console 91 x 28 (its grid read back), -q says NTSC is shown" $?
     grep -a -q 'display: AGA chips, 4 bitplanes at 64-bit fetch (FMODE 3)' "$L"; check "... the kernel's screen made again" $?
     s2=$(after state-2 2)
-    echo "$s2" | grep -q '(pal shown), console hires-lace' && echo "$s2" | grep -qx 64
-    check "PAL again, then interlaced: 80 x 64" $?
+    echo "$s2" | grep -q '(pal shown), console hires-lace' && echo "$s2" | grep -qx 72
+    check "PAL again, then interlaced: 91 x 72" $?
     after state-3 1 | grep -q '(pal shown), console hires,'; check "hires again" $?
     s4=$(after state-4 1)
     grep -a -q '^screenprefs: keep this mode? y keeps it; back by itself in 10 s$' "$L" &&

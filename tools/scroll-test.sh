@@ -29,6 +29,8 @@ cp "$B/zenix.hdf" "$OUT/clean.hdf"
 
 cat > "$OUT/script.txt" <<'EOF'
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send termtest columns\r
 sleep 5

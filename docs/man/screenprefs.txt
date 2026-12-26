@@ -29,13 +29,14 @@ DESCRIPTION
     Video            PAL or NTSC, the console's and the desktop's (one
                      beam shows both); auto is the machine's own. Only an
                      ECS or AGA Amiga switches.
-    Console mode     hires (80 x 32, NTSC 80 x 25; with a 7 x 7 font 91
-                     x 36, NTSC 91 x 28) or hires interlaced (twice the
+    Console mode     hires (91 x 36, NTSC 91 x 28; with an 8 x 8 font 80
+                     x 32, NTSC 80 x 25) or hires interlaced (twice the
                      rows).
     Console colours  auto, 2, 4, 8 or 16.
-    Console font     the Unicode font: auto, none, or a font of
-                     /usr/share/consolefonts (microknight7: 7 x 7 pixels
-                     a character, 91 columns; not on a graphics card).
+    Console font     auto, none, or a font of /usr/share/consolefonts.
+                     auto: microknight7 (by luNix), 7 x 7 pixels a
+                     character, 91 columns; on a graphics card
+                     zenix-8x8, 80 columns of 8 x 8.
     Desktop mode     hires 640 x 256 (NTSC 200), hires interlaced 640 x
                      512, and on AGA super-hires 1280 x 256 and
                      super-hires laced 1280 x 512. On a graphics card the
@@ -132,7 +133,7 @@ OPTIONS
                desktop is not running)
     -v         say on standard output where the window's parts are
     -l, --list the modes this machine shows, one a line ("console
-               hires-lace 640x512 80x64", "console-card 800x600
+               hires-lace 640x512 91x72", "console-card 800x600
                100x37" (the text at the cell in effect),
                "console-cell auto (8x16) 128x48", "desktop-card
                800x600x8 (live)", "desktop-scale 2 512x384"; on a

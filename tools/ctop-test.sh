@@ -137,6 +137,8 @@ EOS
     put $o/ctopnet.sh /tests/ctopnet.sh 755
     cat > $o/n.txt <<'EOS'
 wait zenix:/# 90
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send (sh /tests/ctopnet.sh > /tmp/n.out 2>&1) & ctop -d 0.5; echo stn=$?; sync; echo ctop-net-do""ne\r
 wait ctop-net-done 300

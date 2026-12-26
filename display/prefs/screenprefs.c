@@ -279,11 +279,11 @@ static int cfont_find(const char *f)
 static int seven(int i)
 {
     static u8 known[NCF];                               /* 0 not looked at, 1 no, 2 yes */
-    if (i < 2)
-        return 0;                                       /* auto, none */
+    if (i == 1)
+        return 0;                                       /* none */
     if (!known[i]) {
         char p[80], h[9] = "";
-        snprintf(p, sizeof p, "%s/%s.zcf", CFONTDIR, cfonts[i]);
+        snprintf(p, sizeof p, "%s/%s.zcf", CFONTDIR, i ? cfonts[i] : "microknight7");      /* (auto) */
         int fd = sys_open(p, O_RDONLY);
         known[i] = 1 + (fd >= 0 && sys_read(fd, h, sizeof h) == (int)sizeof h && h[8] == 7);
         if (fd >= 0) sys_close(fd);
@@ -645,6 +645,8 @@ static int set_colours(int i)
 }
 static int set_cfont(int i)
 {
+    static const char *const autos[2] = { "microknight7", "zenix-8x8" };        /* D133: init's order (user/init.c) */
+    int again = i == 0;
     if (!strcmp(cfonts[i], "none")) {
         int r = sys_conufont(0, 0);
         if (r < 0)
@@ -652,7 +654,9 @@ static int set_cfont(int i)
         return r < 0 ? -1 : 0;
     }
     char p[80];
-    snprintf(p, sizeof p, "%s/%s.zcf", CFONTDIR, i == 0 ? "zenix-8x8" : cfonts[i]);
+    const char *f = i ? cfonts[i] : autos[0];
+retry:
+    snprintf(p, sizeof p, "%s/%s.zcf", CFONTDIR, f);
     struct ustat st;
     int fd = sys_open(p, O_RDONLY), r = fd;
     char *b = 0;
@@ -666,6 +670,12 @@ static int set_cfont(int i)
         else
             r = sys_conufont(b, st.size);
         sys_close(fd);
+    }
+    if (r < 0 && again) {               /* (a graphics card's consoles, no such file: the 8 x 8 one) */
+        again = 0;
+        free(b);
+        f = autos[1];
+        goto retry;
     }
     if (r < 0)
         snprintf(msg, sizeof msg, "%s: %s", p, r == -ENOENT ? "not there" : r == -EINVAL ?

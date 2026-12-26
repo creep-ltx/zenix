@@ -164,7 +164,7 @@ static void console_setup(void)
 }
 
 /* DESIGN D28 7: the console's Unicode font (/etc/console's font line), after mount -a (a separately mounted /usr
- * holds it): auto loads /usr/share/consolefonts/zenix-8x8.zcf if it is there (the RAM floppy has none: silent), NAME
+ * holds it): auto loads microknight7.zcf of /usr/share/consolefonts, else zenix-8x8.zcf (the RAM floppy has none: silent), NAME
  * that font's NAME.zcf, none nothing (11 KB of memory saved; the widths stay right). The file is read into a memory
  * region of its own (sys_memalloc: not malloc, whose code init does not otherwise need), given back after the call
  * (init never ends). What fails is said on the console; the console then shows the box for what it cannot draw.
@@ -216,8 +216,9 @@ static void font_setup(int boot)
         sys_unlink("/var/run/console");                /* the last boot's Use (conprefs, D28 22): gone */
     if (!strcmp(ufont, "none"))
         return;
-    int a = !strcmp(ufont, "auto"), r = font_load(a ? EIGHT : ufont, boot, !a);
-    if (!a && r < 0 && !strcmp(ufont, SEVEN))           /* D133: a card has the consoles, an older kernel, no memory */
+    int a = !strcmp(ufont, "auto");
+    const char *f = a ? SEVEN : ufont;
+    if (font_load(f, boot, !a) < 0 && !strcmp(f, SEVEN))        /* D133: a card has the consoles, an older kernel, no memory, no file */
         font_load(EIGHT, boot, 0);
     oflush();
 }

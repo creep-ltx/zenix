@@ -45,6 +45,8 @@ trap 'for d in $DEPTHS; do rm -rf "$OUT/d$d"; done; rm -rf "$OUT/ds"' EXIT
 
 cat > "$OUT/script.txt" <<'EOF'
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send termtest columns\r
 sleep 5
@@ -149,6 +151,8 @@ done
 # ---- the setting: /etc/console on the A1200 without fast RAM ----
 cat > "$OUT/sscript.txt" <<'EOF'
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send termtest columns\r
 sleep 5

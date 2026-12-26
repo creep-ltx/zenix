@@ -4,12 +4,12 @@
 # line if it has one; for the desktop, /etc/zdesk/screen's).
 # video auto|pal|ntsc: the video standard of the console and the desktop (one beam for both). auto: the machine's
 #   own. An ECS or AGA Amiga shows either (60 Hz NTSC flickers less interlaced; a PAL TV may not show NTSC).
-# console hires|hires-lace: 80 x 32 (NTSC 25); interlaced 80 x 64 (NTSC 50), twice the chip RAM, flickers without a
+# console hires|hires-lace: 91 x 36 (NTSC 28); interlaced twice the rows, twice the chip RAM, flickers without a
 #   flicker fixer.
 # console-colours auto|2|4|8|16: fewer colours leave more chip RAM (40, 80, 120 or 160 KB) and cost the processor
 #   less without fast RAM. auto: 16 with fast RAM (8 on OCS or ECS), 8 with chip RAM only.
-# console-font auto|none|NAME: the Unicode font, /usr/share/consolefonts/NAME.zcf (auto: zenix-8x8). microknight7:
-#   7 x 7 pixels a character, 91 x 36 (NTSC 91 x 28); a graphics card's consoles stay with zenix-8x8.
+# console-font auto|none|NAME: the Unicode font, /usr/share/consolefonts/NAME.zcf. auto: microknight7, 7 x 7
+#   pixels a character, 91 x 36 (NTSC 91 x 28), on a graphics card zenix-8x8. zenix-8x8: Topaz, 80 x 32 (NTSC 25).
 # desktop hires|hires-lace|superhires|superhires-lace: 640 or 1280 (AGA) across, 256 lines (NTSC 200), twice that
 #   interlaced; a screen bigger than hires needs its chip RAM and 512 KB more free (else hires).
 # desktop-depth auto|2|3|4: 4, 8 or 16 colours (4: AGA); auto: 16 on AGA, 8 on OCS and ECS.

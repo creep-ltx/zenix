@@ -42,6 +42,8 @@ put $OUT/keys.sh /tests/keys.sh 755
 L='for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do ifconfig eth0 2>/dev/null | grep -q "lease [0-9]" && break; sleep 1; done'
 cat > $OUT/t.txt <<EOS
 wait zenix:/# 90
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send $L; echo ==u""p\r
 wait ==up 60
@@ -285,7 +287,7 @@ part_b() {
     put $OUT/latin1.txt /tests/latin1.txt 644
     local L='for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do ifconfig eth0 2>/dev/null | grep -q "lease [0-9]" && break; sleep 1; done'
     {
-        printf '%s\n' 'wait zenix:/# 120' 'sleep 1' "send $L; echo ==u\"\"p\\r" 'wait ==up 60'
+        printf '%s\n' 'wait zenix:/# 120' 'send screenprefs -y console font zenix-8x8; echo pin""ned\r' 'wait pinned 30' 'sleep 1' "send $L; echo ==u\"\"p\\r" 'wait ==up 60'
         printf '%s\n' 'send termtest columns\r' 'sleep 5' 'shot columns' 'send q' 'sleep 2'
         # call 1: the PC mode
         printf '%s\n' 'send telnet -p -e ^E 10.0.2.2 2323; echo stp=$?\r' 'wait <<END hello>> 40' 'sleep 2'
@@ -466,6 +468,8 @@ PY
     local L='for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do ifconfig eth0 2>/dev/null | grep -q "lease [0-9]" && break; sleep 1; done'
     cat > $OUT/z.txt <<EOS
 wait zenix:/# 120
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 sleep 1
 send $L; echo ==u""p\r
 wait ==up 60
