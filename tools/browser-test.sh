@@ -23,14 +23,16 @@
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
-# ZWEB_ONLY=low the boot with too little memory alone.
+# ZWEB_ONLY=low the boot with too little memory alone; ZWEB_ONLY=pages steps 1 and 2 alone. check.sh runs pages, js,
+# sites and low side by side (the part as the first argument): together they are the whole test.
 # ZWEB_ONLY=scale (D93, docs/d82-browser.md section 19): one start of zenith-web-js on a desktop at 1.5x (the user's
 # settings "scale 1.5"): a form field and its button, a picture, the report page's PDF button, by clicks at their
 # drawn places; screenshots OUT/zwjs-s15-*.png.
 # ZWEB_WEB_ZX=FILE puts that zenith-web on the image instead (a measuring build: ZWEB_MEMPROF, zmem.c).
 # Screenshots: OUT/zw-*.png and OUT/zwjs-*.png, copied to ZT_SHOTS as zweb-*.png and zwebjs-*.png when set.
-# usage: tools/browser-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+# usage: tools/browser-test.sh [PART]   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+[ -n "$1" ] && export ZWEB_ONLY=$1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zw-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zweb.XXXXXX")}; mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
@@ -51,7 +53,9 @@ cp -r tools/tests/browser/* "$P/" && python3 tools/browser-check.py pics "$P" ||
 # copies of Aminet and the partner's sites (tools/browser-sites.py: fetched now, never kept in the repository); without
 # internet their parts are left out and the checks say SKIP
 SITES=$OUT/sites; rm -rf "$SITES"; mkdir -p "$SITES"
+case $ZWEB_ONLY in js|low|scale) false ;; *) true ;; esac && {      # (only the parts that show them)
 python3 tools/browser-sites.py fetch "$SITES" 2>"$OUT/sites.err" || echo "SKIP the sites' copies (no internet: $(head -1 "$OUT/sites.err"))"
+}
 [ -f "$SITES/ok" ] && export ZWEB_SITES=1
 cat > "$OUT/inner.sh" <<'EOS'
 #!/usr/bin/env bash
@@ -112,12 +116,12 @@ fi
 # partner's sites in zenith-web-js there, with root's
 # script-time at its most (600 s): how long a stock 68020 takes is measured (FS-UAE's 68060 has an MMU, under which
 # ztgallery's pretend card cannot be made; a faster CPU setting hangs FS-UAE's IDE: tools/fsuae_conf.py)
-if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ] && [ "$ONLY" != scale ]; then
+if [ -n "$ZWEB_SITES" ] && { [ -z "$ONLY" ] || [ "$ONLY" = sites ]; }; then
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
         >"$OUT/shot-sites.log" 2>&1
 fi
-[ "$ONLY" = js ] || [ "$ONLY" = sites ] || [ "$ONLY" = scale ] && exit 0      # (ZWEB_ONLY=js, sites or scale: no second boot)
+[ -z "$ONLY" ] || [ "$ONLY" = low ] || exit 0       # (the other parts: no second boot)
 # the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
 # (ZWEB_LOW_FAST: another size in KB, to find the smallest machine the browser starts on: docs/d129-process-memory.md 9)
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=${ZWEB_LOW_FAST:-8192}" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1

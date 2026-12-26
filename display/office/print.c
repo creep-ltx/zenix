@@ -2,6 +2,7 @@
 /* A sheet laid out on pages (print.h), drawn by pdfw.c. */
 #include "print.h"
 #include "pdfw.h"
+#include "iff.h"
 
 #ifndef FONTS
 #define FONTS "/usr/share/fonts/truetype/"
@@ -173,18 +174,17 @@ static int make(struct book *b, struct pdfjob *j)
 }
 static int pdf(struct book *b, struct pdfjob *j)
 {
-    char t[260];
+    char real[ZPATH_MAX], t[ZPATH_MAX];
     int r;
     if (!(O = calloc(1, sizeof *O))) return -ENOMEM;
-    if (snprintf(t, sizeof t, "%s.new", j->path) >= (int)sizeof t) { free(O); return -ENAMETOOLONG; }
-    O->fd = sys_open(t, O_WRONLY | O_CREAT | O_TRUNC);
+    O->fd = iff_open(j->path, real, t);
     if (O->fd < 0) { r = O->fd; free(O); return r; }
     P = pw_new(out, 0, j->title);
     r = P ? make(b, j) : -ENOMEM;
     if (!r) r = flush();
     int c = sys_close(O->fd);
     if (!r && c < 0) r = c;
-    if (!r) r = sys_rename(t, j->path);
+    if (!r) r = sys_rename(t, real);
     if (r < 0) sys_unlink(t);
     free(O);
     return r < 0 ? r : 0;

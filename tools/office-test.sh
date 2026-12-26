@@ -14,7 +14,7 @@
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: the document opened, a cell typed (photographs of the screen)
 # ztgallery -s drives the first two by keys and clicks; zenith-sheet's -v lines and the pictures are checked by
 # tools/office-check.py. The documents are made on the PC by tools/office-host-test.c's program.
-# usage: tools/office-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg files filter chart small chip" only those;
+# usage: tools/office-test.sh [PART...]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; OFF_PART="rtg files filter chart small chip" only those;
 #        ZT_SHOTS=DIR keeps the pictures as office-*.png; OFF_CONF another fsuae/ config, OFF_THEME another
 #        theme for the card's parts)
 cd "$(dirname "$0")/.." || exit 1
@@ -22,7 +22,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-off-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-office.XXXXXX")}; mkdir -p "$OUT"
 B=${OFF_BUILD:-$OUT/build}           # (OFF_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$OFF_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${OFF_PART:-rtg files filter chart small chip}
+PARTS=${*:-${OFF_PART:-rtg files filter chart small chip}}
 [ -n "$OFF_BUILD" ] && rm -f "$B/zenix.hdf"
 tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" "$B/zenith-office-files" "$B/zenith-office-filt" "$B/zenith-office-chart" >"$OUT/build.log" 2>&1 ||
@@ -56,7 +56,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send mkdir -p /.config/zenith; echo theme ${OFF_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
             echo "send ztgallery -fb ${wh}x4 -s /root/zo/s-$p.txt\\r"
-            echo "wait zenith: leaving 3000"
+            echo "wait zenith: leaving|ztgallery: end 3000"
             echo "sleep 6" ;;
         chip|floor) python3 tools/office-check.py script $p ;;
         esac

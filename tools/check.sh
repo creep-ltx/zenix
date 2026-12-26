@@ -42,6 +42,8 @@ EMU="matrix cmds-test cmds2-test users-test jobs-test signal-test pty-test gcon-
 EMU="$EMU leave-test zaudit-test zstart-test localtime-test kern-test batchu-test"
 HOST="$HOST budget-host-test"; EMU="$EMU budget-test"      # (D127 6.2: Zenith Budget)
 EMU="$EMU con7-test"        # (D133: the consoles in 7 x 7 cells)
+HOST="$HOST base-host-test"; EMU="$EMU base-test"          # (D127 19: Zenith Base)
+HOST="$HOST write-host-test"; EMU="$EMU write-test"        # (D127 20-21: Zenith Write)
 DEFMODE=fast
 LISTS_ONLY=0
 case "$1" in
@@ -185,7 +187,11 @@ SPLIT[netd-test]="s|l"                              # the stock A1200 (small pro
 SPLIT[bbs-test]="e s|b|b16|z|w"                       # the Unix mode and SLIP; the BBS modes at 3 and 4 planes
 SPLIT[crypto68k-test]="fsuae/a1200-020.fs-uae|fsuae/matrix/a1200-030.fs-uae fsuae/matrix/a1200-040.fs-uae fsuae/matrix/a1200-060.fs-uae"   # the 020 with the times
 SPLIT[slip-test]="s|m|n|r"                          # 2 MB and 1 MB of chip RAM; noise and a flood; the rate
+SPLIT[browser-test]="js|sites|pages|low"     # (118 minutes in one piece: a boot each, the longest first)
 SPLIT[ztools-test]="daylight|heritage|undercity|small"   # each theme's run and the 640 x 256 run: a boot each
+SPLIT[office-test]="rtg|files|filter chart|small chip"     # a boot each
+SPLIT[write-test]="rtg|files|spell|small|chip"
+SPLIT[base-test]="rtg|big|small|chip"     # a boot each
 SPLIT[ctop-test]="c|n"                              # the boxes and keys; the net box with traffic (the A2065)
 SPLIT[dpyspeed-test]="32|16|card|planar"                # the pixel paths timed: each a boot of its own
 SPLIT[eth-test]="e|g p|i m|l|a s c"                 # the A2065; genet where there is no GENET; ne2000 without a card (D36); plipbox without a box (D39); the card probe (D19 6.3)

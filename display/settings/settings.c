@@ -884,12 +884,12 @@ static void build_pane(int p)
                 if (!*l || *l == '#')
                     continue;
                 if (!any++)
-                    add(RK_HEAD, 0, "When the Amiga starts: services (root's, /etc/daemons)", 0);
+                    add(RK_HEAD, 0, "When the Amiga starts: services", 0);
                 add(RK_TEXT, 0, "", l);
             }
             free(f);
             if (!any) {
-                add(RK_HEAD, 0, "When the Amiga starts: services (root's, /etc/daemons)", 0);
+                add(RK_HEAD, 0, "When the Amiga starts: services", 0);
                 add(RK_TEXT, 0, "", "(none)");
             }
         }

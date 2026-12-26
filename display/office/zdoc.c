@@ -832,11 +832,9 @@ static int packed(void *ctx, const void *p, unsigned n) { struct zout *o = ctx; 
 static u8 *le(u8 *p, unsigned v, int n) { while (n--) { *p++ = (u8)v; v >>= 8; } return p; }
 int zo_open(struct zout *o, struct filejob *j)
 {
-    char t[260];
     memset(o, 0, sizeof *o);
     o->j = j;
-    if (snprintf(t, sizeof t, "%s.new", j->path) >= (int)sizeof t) return o->err = -ENAMETOOLONG;
-    o->fd = sys_open(t, O_WRONLY | O_CREAT | O_TRUNC);
+    o->fd = iff_open(j->path, o->real, o->tmp);
     return o->fd < 0 ? o->err = o->fd : 0;
 }
 static u8 *header(struct zout *o, u8 *p, int n)         /* what both headers of a member have */
@@ -904,7 +902,6 @@ void zo_end(struct zout *o)
 }
 int zo_close(struct zout *o)
 {
-    char t[260];
     u8 h[22], *p;
     if (o->fd < 0) return o->err;
     unsigned at = o->at;
@@ -921,10 +918,9 @@ int zo_close(struct zout *o)
     sb_free(&o->dir);
     int r = sys_close(o->fd);
     if (r < 0 && !o->err) o->err = r;
-    snprintf(t, sizeof t, "%s.new", o->j->path);
-    if (!o->err) o->err = sys_rename(t, o->j->path);
+    if (!o->err) o->err = sys_rename(o->tmp, o->real);
     if (o->err > 0) o->err = 0;
-    if (o->err) sys_unlink(t);
+    if (o->err) sys_unlink(o->tmp);
     return o->err;
 }
 FAST void zo_put(struct zout *o, const char *t, int n)

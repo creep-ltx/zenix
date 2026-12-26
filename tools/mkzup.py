@@ -293,6 +293,10 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-sheet", "Zenith Sheet: a spreadsheet with exact decimal numbers", ""),    # D127
     ("zenith-budget", "Zenith Budget: a household's money, budgets, bank statements", ""),    # D127 6.2
+    ("zenith-base", "Zenith Base: a database for a home, with templates and queries", ""),    # D127 19
+    ("zenith-write", "Zenith Write: a word processor (pages, styles, .docx and .odt, PDF)", ""),    # D127
+    ("zenith-spell-sv", "Swedish spelling for Zenith Office (Den stora svenska ordlistan)", ""),    # D127
+    ("zenith-spell-en", "English spelling for Zenith Office (SCOWL's en_US list)", ""),    # D127
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
@@ -464,6 +468,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                     ("f", 0o755, "build:calsync.zx", "/bin/calsync"),
                                     ("f", 0o644, "display/zcal/calendar.app", "/usr/share/zenith/apps/calendar.app")],
                 # DESIGN D127: Zenith Office's spreadsheet and its launcher entry
+                "zenith-base": [("f", 0o755, "build:zenith-base.zx", "/bin/zenith-base"),          # (D127 19; the parts files and pdf are zenith-sheet's)
+                                ("f", 0o644, "build:zenith-office-sheets", "/usr/lib/zenith-office/sheets"),
+                                ("f", 0o644, "display/office/base.app", "/usr/share/zenith/apps/base.app")],
                 "zenith-sheet": [("f", 0o755, "build:zenith-sheet.zx", "/bin/zenith-sheet"),
                                  ("d", 0o755, None, "/usr/lib/zenith-office"),
                                  ("f", 0o644, "build:zenith-office-pdf", "/usr/lib/zenith-office/pdf"),   # (the PDF writer, loaded on demand)
@@ -476,6 +483,22 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                   ("d", 0o755, None, "/usr/lib/zenith-office"),
                                   ("f", 0o644, "build:zenith-office-budget", "/usr/lib/zenith-office/budget"),   # (reports, loaded on demand)
                                   ("f", 0o644, "display/office/budget.app", "/usr/share/zenith/apps/budget.app")],
+                # DESIGN D127: Zenith Office's word processor and its launcher entry
+                "zenith-write": [("f", 0o755, "build:zenith-write.zx", "/bin/zenith-write"),
+                                 ("d", 0o755, None, "/usr/lib/zenith-office"),
+                                 ("f", 0o644, "build:zenith-office-wpdf", "/usr/lib/zenith-office/wpdf"),   # (pages as a PDF, loaded on demand)
+                                 ("f", 0o644, "build:zenith-office-wfiles", "/usr/lib/zenith-office/wfiles"),   # (.docx and .odt)
+                                 ("f", 0o644, "build:zenith-office-spell", "/usr/lib/zenith-office/spell"),   # (the spelling checker; its dictionaries are packages of their own)
+                                 ("f", 0o644, "display/office/write.app", "/usr/share/zenith/apps/write.app")],
+                # a language's dictionary, packed by tools/mkspell.py from display/office/dict (its own licence beside it)
+                "zenith-spell-sv": [("d", 0o755, None, "/usr/share/zenith-spell"),
+                                    ("f", 0o644, "build:spell-sv_SE.zsd", "/usr/share/zenith-spell/sv.zsd"),
+                                    ("d", 0o755, None, "/usr/share/doc/zenith-spell-sv"),
+                                    ("f", 0o644, "display/office/dict/sv_SE.LICENSE", "/usr/share/doc/zenith-spell-sv/LICENSE")],
+                "zenith-spell-en": [("d", 0o755, None, "/usr/share/zenith-spell"),
+                                    ("f", 0o644, "build:spell-en_US.zsd", "/usr/share/zenith-spell/en.zsd"),
+                                    ("d", 0o755, None, "/usr/share/doc/zenith-spell-en"),
+                                    ("f", 0o644, "display/office/dict/en_US.LICENSE", "/usr/share/doc/zenith-spell-en/LICENSE")],
                 # DESIGN D78: Zenith Player and its launcher entry (zenith-files opens sound and .zmv files with it)
                 "zenith-player": [("f", 0o755, "build:zenith-player.zx", "/bin/zenith-player"),
                                   ("f", 0o644, "display/zplayer/player.app", "/usr/share/zenith/apps/player.app")],
@@ -524,6 +547,8 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
                "zenith-budget": ["zenith", "zenith-sheet"],     # (Sheet's parts write its .xlsx, .ods and PDFs; Sheet opens its sheets)
+               "zenith-base": ["zenith-sheet"],
+               "zenith-write": ["zenith"],
                "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"],
                "zenith-web-js-fpu": ["zenith-web-js"]}
 

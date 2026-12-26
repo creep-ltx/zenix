@@ -24,5 +24,20 @@ unsigned ir_8(struct iffr *r);
 unsigned ir_16(struct iffr *r);
 unsigned ir_32(struct iffr *r);
 const u8 *ir_get(struct iffr *r, unsigned n);   /* n bytes in place (0: not there) */
-/* a file saved whole: PATH.new written, then renamed over PATH -> 0, -errno (PATH untouched) */
+/* Every save goes beside the file and then over it. iff_open: the file itself where PATH is a link (real), its .new
+ * (tmp), both ZPATH_MAX long, open for writing with the old file's owner and rights before anything is in it -> the
+ * descriptor or -errno. (Inline: the parts that write other programs' files have it too.) */
+static inline int iff_open(const char *path, char *real, char *tmp)
+{
+    struct ustat st;
+    if (zrealpath(path, real, ZPATH_MAX) < 0 && snprintf(real, ZPATH_MAX, "%s", path) >= ZPATH_MAX) return -ENAMETOOLONG;
+    if (snprintf(tmp, ZPATH_MAX, "%s.new", real) >= ZPATH_MAX) return -ENAMETOOLONG;
+    int had = sys_stat(real, &st) == 0, fd = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd >= 0 && had) {
+        sys_chown(tmp, st.uid, st.gid);         /* (root's to do; anyone else's new file is their own) */
+        sys_chmod(tmp, st.mode & 0777);
+    }
+    return fd;
+}
+/* a file saved whole -> 0, -errno (PATH untouched) */
 int iff_save(const char *path, const void *p, unsigned n);

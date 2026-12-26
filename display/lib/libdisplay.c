@@ -286,7 +286,9 @@ int dpy_image_new(int w, int h, int depth, int flags, const void *planes)
                           (unsigned short)flags, (u32)planes };
     return dpy_call(DPY_IMAGE, (u32)&d, 0, 0, 0);
 }
-int dpy_image_free(int id) { return dpy_call(DPY_IMAGE_FREE, (u32)id, 0, 0, 0); }
+/* what is drawn with a picture or a font may still wait in the buffer: sent first, else its number may be another's by
+ * the time the server draws it (2026-12-26: a title in zenith-write drawn in the italic font loaded after it) */
+int dpy_image_free(int id) { if (nq) dpy_flush(); return dpy_call(DPY_IMAGE_FREE, (u32)id, 0, 0, 0); }
 
 /* ---- D70 (docs/d70-zenith.md 4.5): Zenith's server; on an older server or the base one the requests answer an error
  * and the orders are skipped (ask dpy_caps first) ---- */
@@ -310,7 +312,7 @@ int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f)
     }
     return r >> 16;
 }
-int dpy_fontfree(int id) { return dpy_call(DPY_FONT_FREE, (u32)id, 0, 0, 0); }
+int dpy_fontfree(int id) { if (nq) dpy_flush(); return dpy_call(DPY_FONT_FREE, (u32)id, 0, 0, 0); }
 int dpy_rtextw(int font, const char *s, int n) { return dpy_call(DPY_TEXTW, (u32)font, (u32)s, (u32)n, 0); }
 void dpy_rfill(int win, int x, int y, int w, int h, unsigned argb)
 {

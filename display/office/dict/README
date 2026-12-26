@@ -1,0 +1,15 @@
+Hunspell dictionaries for Zenith Office's spelling checker (DESIGN D127, docs/d127-office.md 18.6). They are data of
+other projects under their own licences, not part of Zenix's GPL-2.0-only code; each is packed by tools/mkspell.py
+into a package of its own (zenith-spell-sv, zenith-spell-en), which carries its licence text in
+/usr/share/doc/zenith-spell-LANG/.
+
+sv_SE.aff, sv_SE.dic    Den stora svenska ordlistan, Copyright 2003-19 Göran Andersson: GNU Lesser General Public
+                        License version 3 (sv_SE.LICENSE). Taken unchanged from LibreOffice's dictionaries
+                        (github.com/LibreOffice/dictionaries, sv_SE/dictionaries), 2026-12-24.
+en_US.aff, en_US.dic    The en_US Hunspell dictionary made from SCOWL, version 2020.12.07, Copyright 2000-2018 Kevin
+                        Atkinson and the sources SCOWL names: a permissive licence of the BSD kind, its parts in the
+                        public domain or under like terms (en_US.LICENSE has every notice). Taken unchanged from
+                        LibreOffice's dictionaries (en/), 2026-12-24.
+
+Another language: its Hunspell .aff and .dic (UTF-8) here, a line in the Makefile's SPELLLANGS and a package in
+tools/mkzup.py.

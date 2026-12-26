@@ -34,6 +34,9 @@ struct zt_sheet {
     void (*over)(struct zt_w *w, int pane, int x0, int y0, int x1, int y1);
     int (*press)(struct zt_w *w, int x, int y, int pane, int dbl);      /* a press on the cells -> 1: used, drag gets the rest */
     void (*drag)(struct zt_w *w, int x, int y, int up);
+    /* a column's heading instead of its letters (0: the letters): *t the text (kept by the program) -> 1: an arrow up beside
+     * it (sorted by it), 2: an arrow down, 0: none */
+    int (*head)(struct zt_w *w, int c, const char **t);
 };
 struct zt_w *zt_sheet(struct zt_sheet *s, zt_cb open);      /* open: a double click on the cursor's cell */
 void zt_sheet_goto(struct zt_w *w, int r, int c, int extend);   /* the cursor there, in view; extend: the area up to there */
