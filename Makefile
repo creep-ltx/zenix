@@ -779,7 +779,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock l
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
     $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
-ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
+ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont keep wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -936,7 +936,8 @@ $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -O2 -c $< -o $@
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
+$(BUILD)/zo-keep.no $(BUILD)/zo-write.no $(BUILD)/zo-sheet.no $(BUILD)/zo-budget.no: display/office/keep.h   # (D127 22: the unsaved work kept)
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-keep.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
 	$(ZLLINK)
 # D127 6.2 (docs/d127-office.md 17-18): zenith-budget, the home budget: its document (bgt, bgtcsv) and its window; a month
 # or a year as a sheet or a PDF is made by its part `budget`, which holds Sheet's core and the tables of Sheet's parts
@@ -945,7 +946,7 @@ $(BUILD)/zo-budget.no: display/lib/zpart.h
 $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv bgtout budgetimp): UCFLAGS += -ffixed-a5
 $(BUILD)/zo-bgtout.no: display/office/zdoc.h display/office/print.h display/lib/zpart.h
 $(eval $(call OFFPART,budget,office_budget_start,$(BUILD)/zo-bgtout.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
-$(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff budgetimp) $(BUILD)/zpart.no $(ZXCOMMON)
+$(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff keep budgetimp) $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-budget.zx $(BUILD)/zenith-office-budget display/office/budget.app     # (the package zenith-budget, tools/mkzup.py)
 # D127 19 (docs/d127-office.md): zenith-base, the database: the record store (zdb.c: its trees are every look at a row,
@@ -979,7 +980,7 @@ $(eval $(call OFFPART,spell,office_spell_start,$(BUILD)/zo-wspell.no))
 $(BUILD)/spell-%.zsd: display/office/dict/%.aff display/office/dict/%.dic tools/mkspell.py | $(BUILD)
 	python3 tools/mkspell.py display/office/dict/$*.aff display/office/dict/$*.dic $@ >/dev/null
 SPELLLANGS := sv_SE en_US
-$(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff wpdfimp wfilesimp spellimp) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
+$(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff keep wpdfimp wfilesimp spellimp) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)

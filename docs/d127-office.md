@@ -542,7 +542,7 @@ passed.
 ### 14.7 Not built yet, and what comes next
 
 (Charts and filters: section 16.) From step 1: replace, merged cells, wrapped text, names for areas, conditional colours, borders and
-colours in the menus (the document and the drawing have them), autosave, a print area and page setup, the function
+colours in the menus (the document and the drawing have them), a print area and page setup, the function
 parts.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
@@ -1227,7 +1227,7 @@ tables (5).
 - **A document opens at its beginning**, the cursor's place in `VIEW` is written but not followed: only the first page
   is then laid out before the window shows.
 - **Not built of 6.4's first version:** a draft view without pages, merged cells, pictures with text beside them,
-  section breaks, the date in a header as its own setting (`&D` is there), find by style, autosave and recovery, RTF.
+  section breaks, the date in a header as its own setting (`&D` is there), find by style, RTF. (Autosave and recovery: section 22.)
   A table row is not parted across pages; a paragraph has left tab stops only.
 - **No serif font is shipped** (4.6's Liberation package is still a question): Write looks for `serif.ttf` and
   `serif-bold.ttf` in `/usr/share/fonts/truetype` and shows serif names in Go without them. Italic is the upright face
@@ -1321,3 +1321,32 @@ pieces of memory not given back (Markdown's reader, the PDF without its font). `
 runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
 `spell`, `small` on a card, `chip` on zdesk at 4, 8 and 16 colours, `speed` and `floor` when asked for. Never run on a
 real Amiga.
+
+## 22. Unsaved work kept: Write, Sheet and Budget (6.1, 6.4; 2026-12-26, branch office-keep)
+
+`display/office/keep.c`, one set of code for the three. (Base saves every record as it is left: 19.) The user's own file
+is never written by this: a copy lies beside the system's other caches, and only the user's Save touches the document.
+
+- **Where:** `~/.cache/zenith-office/unsaved/PROG-TIME-CLOCK` (hexadecimal; the folder is the user's alone, 0700). Its bytes are
+  the document as Save writes it (`FORM ZWRT`, `ZSHT`, `ZBGT`), then the document's whole path and 32 bytes: the process, the
+  time, the size and time the document's own file had, the path's length, the document's length, 0, `ZKP1`. The programs pass
+  over what follows a `FORM`, so a copy can also be opened by hand.
+- **When:** three seconds after the last change; the next at least `autosave` minutes later (1; 0-60, 0 never), after three
+  seconds' rest, or without a rest once three times that has passed. A copy that takes long moves the next one away, so it
+  takes at most a fiftieth of the time. Written beside and renamed (`iff_save`), as every save. A failure is said once.
+  When the display goes away under the program, the copy is written at once. Sheet, which sleeps until an event, wakes for it
+  only while a change waits.
+- **When it goes:** at a save, at another document, at a close, at "Do not save". Budget's changes that are undone
+  back to the file's state are no changes (its states are counted); Write and Sheet count an undone change as one, as their
+  question at the close always did.
+- **At a start** the newest copy whose program no longer runs (its process number and name) is asked about in the bar: Get it back,
+  Throw away, Later; after the last two the next older one is asked about, after the first it waits for the next start. A copy taken back is the program's own from then on, under
+  the document's name when its file is as it was, else untitled, and so is work on another program's file (`.docx`, `.xlsx`,
+  CSV ...), whose own things are not in the copy. Changes the program made itself since its start (Budget's recurring items of the day) are
+  not asked about; the user's are.
+- **Damaged copies** (a wrong end, a length that does not fit) are never offered; half a copy (`.new`) goes after an hour.
+- **Sizes:** `keep.c` 4.0 KB of code; zenith-write 120,116 -> 125,808 bytes, zenith-sheet 174,912 -> 180,468, zenith-budget 78,440 ->
+  84,036. Memory while a copy is written: the packed document once, twice for a moment when it cannot grow in place.
+- **Tests:** `tools/write-host-test.sh` (part `view`): Write's window on the PC dies and starts again, 17 checks and 60 damaged
+  copies; `tools/budget-test.sh kept` and `tools/office-test.sh kept`: the program killed in FS-UAE, the work taken back and
+  saved, the document read on the PC. Never run on a real Amiga.

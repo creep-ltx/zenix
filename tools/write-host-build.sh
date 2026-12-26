@@ -12,6 +12,6 @@ DEF="-Dmalloc=t_malloc -Dcalloc=t_calloc -Drealloc=t_realloc -DWITH_FILES -DWITH
 if [ "$1" = view ]; then            # the window too, on stand-ins for the kit (tools/write-view-test.c)
     shift
     exec cc "$@" $DEF -DWRITE_HOST -DFONT_DIR='"display/ttf/"' -DSPELL_DIR="\"$(dirname "$o")/\"" -include tools/write-view-host.h -Itools -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office \
-        -Iports/ahiru/upstream/core -o "$o" tools/write-view-test.c display/office/write.c display/office/wextra.c $SRC
+        -Iports/ahiru/upstream/core -o "$o" tools/write-view-test.c display/office/write.c display/office/wextra.c display/office/keep.c $SRC
 fi
 exec cc "$@" $DEF -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$o" tools/write-host-test.c $SRC

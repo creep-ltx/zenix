@@ -3,7 +3,7 @@
 """tools/budget-test.sh's documents, scripts and checks (DESIGN D127 6.2, docs/d127-office.md 18).
 
     budget-check.py data BUDGET DIR          the documents, made by tools/budget-host-test.c's program BUDGET
-    budget-check.py script rtg|small|items|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    budget-check.py script rtg|small|items|kept|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     budget-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import datetime
@@ -159,6 +159,11 @@ def script(part):
         s += key(F[5], None, 500) + dump("small-transactions", w, h) + typ("a") + ["sleep 300"] + typ("99\tFood") + dump("small-form", w, h) + key(ESC, None, 300)
         s += key(F[6], None, 400) + dump("small-accounts", w, h)
         s += letter("s", CTRL, 900) + letter("w", CTRL, 600)       # (saved first: a log out waits for unsaved work)
+    elif part == "kept":
+        w, h = 800, 600
+        s += [run + "kept.zbudget", "sleep 3000"] + typ("a") + ["sleep 300"] + typ("77,50\tFood\t\tnever saved\n") + ["sleep 200"] + key(ESC, None, 900)
+        s += ["run /bin/sh /root/zb/kill9.sh zenith-budget", "sleep 800", run + "kept.zbudget", "sleep 3000"] + dump("kept-asked", w, h)
+        s += key(LEFT, None, 200) * 2 + key(RET, None, 1200) + dump("kept-back", w, h) + letter("s", CTRL, 900) + letter("w", CTRL, 800)
     elif part == "speed":
         s += [run + "ten.zbudget", "sleep 6000"]
         s += key(DOWN, None, 150) * 8 + key(LEFT, None, 400) * 3 + key(RIGHT, None, 400) * 3 + key(F[4], None, 1500) + key(F[5], None, 800) + key(DOWN, None, 150) * 25 + key(DOWN, SHIFT, 300) * 6
@@ -296,6 +301,15 @@ def run_check(out, serial, parts):
         for n in ("month", "scrolled", "year", "transactions", "form", "accounts"):
             check(pixels(out, "small-" + n, 640, 256) is not None, "small: a picture at 640 x 256, " + n)
         check(has("opened home2.zbudget"), "small: the document opened")
+    if "kept" in parts:
+        i = say.index("kept") if "kept" in say else len(say)
+        check(i < len(say) and "closed" not in say[:i] and any(x.startswith("kept work back: ") for x in say[i:]) and any(x.startswith("saved kept.zbudget") for x in say[i:]), "kept: a line kept, Budget killed, the work taken back and saved")
+        d = host(out, [cmd("load", out + "/kept.zbudget"), "dump"])
+        check(sum("never saved" in x for x in d) == 1, "kept: the line is in the document, once: %s" % [x for x in d if "never" in x])
+        u = open(out + "/unsaved.txt").read()
+        check("not found" not in u and "zenith-budget-" not in u, "kept: no copy is left after it: %s" % u[-200:])
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
+        check(None not in p and p[0] != p[1], "kept: pictures of the question and of the work back")
     if "speed" in parts:
         for x in say:
             if x.startswith(("opened", "saved", "view", "shown")):

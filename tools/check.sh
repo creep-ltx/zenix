@@ -168,7 +168,7 @@ declare -A SPLIT
 SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays at stock speed (STOCK)
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[con-test]="con|serial"                        # (a boot each)
-SPLIT[budget-test]="rtg|small items|chip"         # (a boot each)
+SPLIT[budget-test]="rtg|small items kept|chip"         # (a boot each)
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
 SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
 SPLIT[con7-test]="pal|chip|lace|shot|desk"              # D133: one machine each; the picture through the cage rig
@@ -191,7 +191,7 @@ SPLIT[crypto68k-test]="fsuae/a1200-020.fs-uae|fsuae/matrix/a1200-030.fs-uae fsua
 SPLIT[slip-test]="s|m|n|r"                          # 2 MB and 1 MB of chip RAM; noise and a flood; the rate
 SPLIT[browser-test]="js|sites|pages|low"     # (118 minutes in one piece: a boot each, the longest first)
 SPLIT[ztools-test]="daylight|heritage|undercity|small"   # each theme's run and the 640 x 256 run: a boot each
-SPLIT[office-test]="rtg|files|filter chart|small chip"     # a boot each
+SPLIT[office-test]="rtg|files|filter chart kept|small chip"     # a boot each
 SPLIT[write-test]="rtg|files|spell|small|chip"
 SPLIT[base-test]="rtg|big|small|chip"     # a boot each
 SPLIT[ctop-test]="c|n"                              # the boxes and keys; the net box with traffic (the A2065)

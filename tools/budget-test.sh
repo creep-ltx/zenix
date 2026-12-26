@@ -8,6 +8,7 @@
 #   small  the same card of 640 x 256: the views, the form
 #   items  the 800 x 600 card: items put into a category by keys, a line typed as CATEGORY/ITEM, shown, hidden, a click on
 #          the mark, the year, the categories; the saved document read on the PC
+#   kept   (d127-office.md 22) a line typed, Budget killed, started again: what was not saved is offered, taken back, saved
 #   chip   zdesk on the chipset, 4, 8 and 16 colours: the month's bars, the year, the form (photographs of the screen)
 #   speed  (asked for only) 10000 transactions opened, the views and keys timed: with BGT_CONF another processor's figures
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk, 10000 transactions
@@ -21,7 +22,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-bgt-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-budget.XXXXXX")}; mkdir -p "$OUT"
 B=${BGT_BUILD:-$OUT/build}           # (BGT_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$BGT_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${*:-${BGT_PART:-rtg small items chip}}
+PARTS=${*:-${BGT_PART:-rtg small items kept chip}}
 [ -n "$BGT_BUILD" ] && rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-budget.zx" "$B/zenith-office-budget" "$B/zenith-office-pdf" "$B/zenith-office-files" >"$OUT/build.log" 2>&1 ||
@@ -36,7 +37,8 @@ cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
     display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the office host program"; exit 1; }
 python3 tools/budget-check.py data "$OUT/budget" "$D" || { echo "FAIL the test documents"; exit 1; }
-for p in rtg small items speed; do python3 tools/budget-check.py script $p > "$D/s-$p.txt" || exit 1; done
+for p in rtg small items kept speed; do python3 tools/budget-check.py script $p > "$D/s-$p.txt" || exit 1; done
+printf '#!/bin/sh\nkill -9 $(pgrep $1)\n' > "$D/kill9.sh"     # (kept: a program's end without a word)
 {
     echo "mkdir /root/zb"
     for f in "$D"/*; do echo "write $f /root/zb/$(basename "$f")"; done
@@ -55,7 +57,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
     echo "sleep 2"
     for p in $PARTS; do
         case $p in
-        rtg|small|items|speed)
+        rtg|small|items|kept|speed)
             wh=800x600; [ $p = small ] && wh=640x256
             echo "send mkdir -p /.config/zenith; echo theme ${BGT_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
@@ -74,6 +76,7 @@ ZENIX_FSUAE_SET="${ZENIX_FSUAE_SET:-fast_memory=8192}" ZENIX_BUILD="$B" python3 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zb.fs-uae" "$OUT/zb-script.txt" "$OUT/zb" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zb-serial-all.txt; tr -d '\r' < "$OUT/zb.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
+debugfs -R "ls -l /.cache/zenith-office/unsaved" "$B/zenix.hdf" > "$OUT/unsaved.txt" 2>&1
 for dir in /root/zb /; do
     debugfs -R "ls -l $dir" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zbudget$\|\.zsheet$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$' | while read -r f; do
         debugfs -R "dump $dir/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1

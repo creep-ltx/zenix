@@ -12,6 +12,7 @@
 #include "zdoc.h"
 #include "filtui.h"
 #include "chart.h"
+#include "keep.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -685,6 +686,7 @@ static int kind_of(const char *p)       /* by the name: ZD_* */
 static void newbook(struct book *b, const char *p)
 {
     leave();
+    keep_drop();                        /* (the one before it was saved, or let go) */
     bk_free(B);
     B = b;
     S = 0;
@@ -936,6 +938,24 @@ static void on_drop(struct zt_win *w, const char *paths)
     if (n) *n = 0;
     unless_changed(do_drop);
 }
+
+/* the work in no file, kept (keep.h) */
+static int keep_pack(u8 **d) { keep_view(); return bk_pack(B, d); }
+static int keep_take(const char *p, u8 *d, unsigned n)
+{
+    struct book *b = bk_unpack(d, n);
+    if (!b) { info(ZTI_ERROR, 0, "The unsaved work: %s", bk_why); return -1; }
+    b->now = now;
+    want_sep = 0;
+    newbook(b, kind_of(p) == ZD_NONE && !is_csv(p) ? p : "");     /* (another program's file: what it had besides is not in here) */
+    B->saved = B->edits - 1;
+    show_title();
+    say("kept work back: %d sheets", B->nsh);
+    return 0;
+}
+static unsigned keep_edits(void) { return B->edits; }
+static void keep_done(void) { win->focus = grid; }
+static struct keep_ui kui = { 0, keep_take, unless_changed, keep_edits, keep_done };
 
 /* ================================================================ the clipboard */
 static char *side_file(void)            /* cells with their formulas and looks, for the office programs */
@@ -1657,6 +1677,7 @@ static void setting(const char *k, const char *v)
 {
     if (!strcmp(k, "grid-lines")) lines_on = strcmp(v, "no") != 0;
     else if (!strcmp(k, "tools")) tools_on = strcmp(v, "no") != 0;
+    else keep_setting(k, v);
 }
 
 int main(int argc, char **argv)
@@ -1731,6 +1752,9 @@ int main(int argc, char **argv)
     zt_accept_drops(win, on_drop);
     cell_show();
     if (a < argc) open_file(argv[a]);
+    keep_start(ME);
+    kui.bar = bar;
+    keep_ask(&kui);
     zt_step(0);
     say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
     while (!quit) {
@@ -1738,7 +1762,10 @@ int main(int argc, char **argv)
         if (filt_over) filter_gone();   /* (its window closed in the last pass: nothing of it is left) */
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
-        if (zt_step(-1) < 0) break;     /* (nothing here happens by the clock: asleep until an event) */
+        int r = keep_tick(changed(), B->edits, path, keep_pack);
+        if (r < 0) info(ZTI_WARN, 0, "The unsaved work cannot be kept: %s", why(r));
+        else if (r) say("kept");
+        if (zt_step(keep_wait()) < 0) break;    /* (only that happens by the clock: asleep until an event) */
         if (win->focus == form_f) field_all = 1;
         if (asking && win->focus != form_f) answered();         /* (a click elsewhere) */
         if (win->focus == form_f && !editing && !asking) begin(0), win->focus = form_f, typed_in = 0;
@@ -1754,6 +1781,8 @@ int main(int argc, char **argv)
         }
         key_t = 0;
     }
+    if (quit || !changed()) keep_drop();
+    else if (keep_minutes) keep_now(path, keep_pack);     /* (the display is gone) */
     zx_size_save(ME, win->w, win->h);
     say("closed");
     zt_end();

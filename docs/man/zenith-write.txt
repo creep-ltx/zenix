@@ -118,12 +118,28 @@ FILES
     ~/.config/zenith-write/keys      the keys
     ~/.config/zenith-write/settings  ruler yes|no, tools yes|no, zoom
                                      width|text|PERCENT, spelling yes|no,
+                                     autosave MINUTES (0-60),
                                      window W H (kept by the program)
     ~/.config/zenith-write/words     the user's own words, one a line
     ~/.cache/zenith-office/clip-write
                                      the text copied last, with its looks
+    ~/.cache/zenith-office/unsaved/zenith-write-...
+                                     the unsaved document of a Write that
+                                     runs, or ended without saving
 
 NOTES
+    The document as it is in the window is kept by itself in a file of its
+    own while it has changes that are in no file: a moment after you stop
+    typing, then at most once in "autosave" minutes (1; 0 turns it off).
+    Your own file is never touched by it. When Write ends without saving
+    (the power, a reset, a crash) the next Write offers what was kept: Get
+    it back, Throw away, or Later (asked again next time). Left button,
+    or the arrow keys and Return. If your file was changed since then the
+    work comes back as an untitled document, so that neither is lost. The
+    kept file goes when you save, close or let the changes go. Work on
+    a .docx, .odt, .md or .txt comes back untitled: the kept file is
+    Write's own kind.
+
     A paragraph holds at most 65000 bytes; a longer one of a file is cut
     in two, and said. A document has at most 64 named styles and 32
     fonts' names. A paragraph has 8 tab stops; all of them set text to
@@ -158,8 +174,7 @@ NOTES
 
     Not there yet: a view without pages, hyphenation, kerning, footnotes,
     a table of contents, tab stops of other kinds, a table row that goes
-    on on the next page, cells merged, pictures with text beside them,
-    saving by itself now and then.
+    on on the next page, cells merged, pictures with text beside them.
 
 EXAMPLES
     zenith-write letter.zwrite

@@ -3,7 +3,7 @@
 """tools/office-test.sh's documents, scripts and checks (DESIGN D127, docs/d127-office.md 10).
 
     office-check.py data OFFICE DIR          the documents, made by tools/office-host-test.c's program OFFICE
-    office-check.py script rtg|small|files|filter|chart|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    office-check.py script rtg|small|files|filter|chart|kept|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     office-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import os
@@ -91,6 +91,7 @@ def data(office, d):
         if r.stdout.count("\n") != says or r.returncode:
             sys.exit("office-check: %s: %s %s" % (name, r.stdout[:300], r.stderr[-300:]))
     make("budget.zsheet", BUDGET)
+    make("kept.zsheet", BUDGET)
     make("budget2.zsheet", BUDGET)
     # the reference sheets of docs/d127-office.md 8: 1000 cells of =A1*B1+C1, and 1000 sums each reading the last
     t = []
@@ -248,6 +249,11 @@ def script(part):
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
         s += ctrl("s", 700) + ctrl("w", 800)
         s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
+    elif part == "kept":
+        w, h = 800, 600
+        run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480 /root/zo/kept.zsheet"
+        s += [run, "sleep 3000"] + typ("4711\n") + ["sleep 900", "run /bin/sh /root/zo/kill9.sh zenith-sheet", "sleep 800", run, "sleep 3000"] + dump("kept-asked", w, h)
+        s += key(LEFT, pause=200) * 2 + key(RET, pause=1200) + dump("kept-back", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -374,6 +380,15 @@ def run_check(out, serial, parts):
         a = ask(out, "costs.zsheet", "charts\nedit B2")
         check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
+    if "kept" in parts:
+        i = say.index("kept") if "kept" in say else len(say)
+        check(i < len(say) and "closed" not in say[:i] and any(x.startswith("kept work back: ") for x in say[i:]) and any(x.startswith("saved kept.zsheet") for x in say[i:]), "kept: a cell kept while Sheet slept, Sheet killed, the work taken back and saved")
+        a = ask(out, "kept.zsheet", "edit A1")
+        check(a == ["4711"], "kept: the cell is in the document: %s" % a)
+        u = open(out + "/unsaved.txt").read()
+        check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
+        check(None not in p and p[0] != p[1], "kept: pictures of the question and of the work back")
     if "small" in parts:
         check(pixels(out, "small-budget", 640, 256) is not None, "small: a picture at 640 x 256")
         check(has("found A7") and has("found A6"), "small: a text found, with and without capitals")

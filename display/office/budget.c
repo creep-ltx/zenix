@@ -10,6 +10,7 @@
 #include "bgt.h"
 #include "bgtout.h"
 #include "iff.h"
+#include "keep.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -897,6 +898,7 @@ static void b_cancel_fn(struct zt_w *w) { (void)w; form_close(); }
 static void newdoc(struct budget *b, const char *p)
 {
     form_close();
+    keep_drop();                        /* (the one before it was saved, or let go) */
     bg_free(B);
     B = b;
     snprintf(path, sizeof path, "%s", p);
@@ -1010,6 +1012,19 @@ static void unless_changed(void (*f)(void))
     after = f;
     zt_info(bar, ZTI_WARN, "The budget has changes that are not saved", b, 3, ask_answer);
 }
+/* the work in no file, kept (keep.h) */
+static int keep_pack(u8 **d) { return bg_pack(B, d); }
+static int keep_take(const char *p, u8 *d, unsigned n)
+{
+    struct budget *b = bg_unpack(d, n);
+    if (!b) { info(ZTI_ERROR, 0, "The unsaved work: %s", bg_why); return -1; }
+    newdoc(b, p);
+    B->saved = ~0u;                     /* (no state has this number) */
+    say("kept work back: %d transactions", BG_N(B, BO_TXN));
+    return 0;
+}
+static unsigned keep_edits(void) { return B->state; }
+static struct keep_ui kui = { 0, keep_take, unless_changed, keep_edits, 0 };
 static void do_quit(void) { quit = 1; }
 static void do_new(void)
 {
@@ -1328,7 +1343,7 @@ static void row_return(struct zt_w *w) { (void)w; edit_row(); }
 static void month_scrolled(struct zt_w *w) { (void)w; }
 static void theme_changed(void) { amt_w = zt_textw(ZF_BOLD, "-0 000 000,00", 13) + 3 * zt_th.unit; due = 1; }
 static char doc_set[256];
-static void setting(const char *k, const char *v) { if (!strcmp(k, "document")) snprintf(doc_set, sizeof doc_set, "%s", v); }
+static void setting(const char *k, const char *v) { if (!strcmp(k, "document")) snprintf(doc_set, sizeof doc_set, "%s", v); else keep_setting(k, v); }
 
 int main(int argc, char **argv)
 {
@@ -1456,6 +1471,9 @@ int main(int argc, char **argv)
         }
     }
     if (fresh) info(ZTI_INFO, 0, "A new budget. a adds what you earn or spend, Ctrl+B reads your bank's file, Return on a category sets its budget");
+    keep_start(ME);
+    kui.bar = bar;
+    keep_ask(&kui);
     refresh();
     zt_step(0);
     say("shown in %u ms (%dx%d), today %d-%02d-%02d", (sys_hrtime() - t0) / 709u, win->w, win->h, ym / 12, ym % 12 + 1, today - bg_day(ym / 12, ym % 12 + 1, 1) + 1);
@@ -1463,11 +1481,16 @@ int main(int argc, char **argv)
         if (view == V_YEAR && win->w != last_w) due = 1;
         last_w = win->w;
         if (due) refresh();
+        int r = keep_tick(bg_changed(B), B->state, path, keep_pack);
+        if (r < 0) info(ZTI_WARN, 0, "The unsaved work cannot be kept: %s", why(r));
+        else if (r) say("kept");
         if (zt_step(50) < 0) break;
         if (key_t && verbose) say("key to screen %u us", usec(sys_hrtime() - key_t));
         key_t = 0;
         if (!f_kind && win->focus && win->focus->kind != ZW_BUTTON && win->focus != bar && win->focus != vw[view] && win->focus != seg_v && win->focus != seg_p) win->focus = vw[view];
     }
+    if (quit || !bg_changed(B)) keep_drop();
+    else if (keep_minutes) keep_now(path, keep_pack);     /* (the display is gone) */
     zx_size_save(ME, win->w, win->h);
     say("closed");
     zt_end();
