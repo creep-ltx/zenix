@@ -41,6 +41,8 @@ HOST="$HOST ztz-host-test stack-check cover-fuzz-test"
 EMU="matrix cmds-test cmds2-test users-test jobs-test signal-test pty-test gcon-test dpy-test dpy-mmu-test zdesk-test zdesk-draw-test drag-test lace-test font-test ttf-test screenprefs-test mouse-test files-test show-test readdir-test dlogin-test prio-test kbd-test con-test cu-test diag-test colour-test colourtools-test memtest mounttest rewrite-test zenixfstest fat-test ffs-test pfs3-test cd-test exfat-test arc-test paths-test zroot-test zroot-card-test ide-speed-test edit-regress disktools mbr-test floppy-test zenixboot-test svc-test pure-test update-test useradd-test rootcheck-test random-test sock-test netd-test slip-test drv-test eth-test bbs-test irc-test zirc-test mail-test time-test crypto68k-test ssh-test wget-test zpkg-emu-test sysupdate-test remote-test nfs-emu-test libc-test tui-test sumi-test maki-test markdown-test ahiru-test ctop-test zine-emu-test zine-input-test zine-guest-test zinstall-test halt-test lineedit-test scroll-test conspeed-test box-test demo-test sound-test tracker-test mmu-test mmubench-test bootmem-test rtg-test card-test zenith-test zt-test zsession-test zclock-test zfiles-test zview-test jpeg68k-test zterm-test zsettings-test keyring-test zedit-test ztools-test wbthemes-test idle-test dpyspeed-test zine-desk-test usb-test lua-test make-test shebang-test zld-test zas-test tcc-test zdb-test games-test luagame-test screen-test intro-test mmu-suite zlib-test zdev-test zmail-test transfer-test calendar-test player-test browser-test browser-jsstart-test fpu-test webopt-test weblogin-test render-test d121-test office-test"
 EMU="$EMU leave-test zaudit-test zstart-test localtime-test kern-test batchu-test"
 HOST="$HOST budget-host-test"; EMU="$EMU budget-test"      # (D127 6.2: Zenith Budget)
+HOST="$HOST base-host-test"; EMU="$EMU base-test"          # (D127 19: Zenith Base)
+HOST="$HOST write-host-test"; EMU="$EMU write-test"        # (D127 20-21: Zenith Write)
 DEFMODE=fast
 LISTS_ONLY=0
 case "$1" in
@@ -183,7 +185,10 @@ SPLIT[netd-test]="s|l"                              # the stock A1200 (small pro
 SPLIT[bbs-test]="e s|b|b16|z"                       # the Unix mode and SLIP; the BBS modes at 3 and 4 planes
 SPLIT[crypto68k-test]="fsuae/a1200-020.fs-uae|fsuae/matrix/a1200-030.fs-uae fsuae/matrix/a1200-040.fs-uae fsuae/matrix/a1200-060.fs-uae"   # the 020 with the times
 SPLIT[slip-test]="s|m|n|r"                          # 2 MB and 1 MB of chip RAM; noise and a flood; the rate
+SPLIT[browser-test]="js|sites|pages|low"     # (118 minutes in one piece: a boot each, the longest first)
 SPLIT[ztools-test]="daylight|heritage|undercity|small"   # each theme's run and the 640 x 256 run: a boot each
+SPLIT[write-test]="rtg|files|spell|small|chip"
+SPLIT[base-test]="rtg|big|small|chip"     # a boot each
 SPLIT[ctop-test]="c|n"                              # the boxes and keys; the net box with traffic (the A2065)
 SPLIT[dpyspeed-test]="32|16|card|planar"                # the pixel paths timed: each a boot of its own
 SPLIT[eth-test]="e|g p|i m|l|a s c"                 # the A2065; genet where there is no GENET; ne2000 without a card (D36); plipbox without a box (D39); the card probe (D19 6.3)

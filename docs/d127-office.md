@@ -886,3 +886,423 @@ are written from what the banks' help pages describe, so a real file may still s
 | a text found in 10,000 notes | 3.3 s (20.5 s before the search was rewritten) | 0.9 s |
 | the document saved | 5.5 s (21.9 s before ext2 wrote a block once, not six times: audit 2026-12-24 FS-06) | 1.7 s |
 | a month as `.zsheet`, `.xlsx`, PDF (a household's 230 lines) | 1.8 s, 4.7 s, 5.9 s | |
+## 19. Base: the design where 6.3 left it open, and as built (2026-12-24, branch office-base)
+
+6.3 says what Base is for; 4.3 that it keeps its records in a store of its own. This section decides what those left open
+(19.1-19.5, *proposed* when written, then built as written unless 19.9 says otherwise) and says what was built and measured (19.6 on).
+
+### 19.1 In plain words
+
+- **A database is one file, `NAME.zbase`, and it is always saved.** There is no Save: a record is on the disk when its
+  field is left. Undo takes changes back (19.4).
+- **A power cut never breaks the file.** Before a page of the file is changed, its old contents are written to a small
+  file beside it (`NAME.zbase-j`, the journal) and that file is on the disk first. A cut at any moment leaves either the
+  record as it was or as it became; the half-done change is taken back when the file is opened next. The journal is removed when Base closes the file.
+- **Nothing but what is on the screen is in memory.** A table of 100,000 records opens as fast as one of 10: the rows shown are
+  read by their number in the order (19.3), 128 KB of pages are kept, and that is all.
+- **Sorting makes an index and keeps it.** The first sort by a field reads the table once; after that the order is there at once and is kept
+  right with every change.
+- **Queries are built from the table, without a language:** put the cursor on a value and say "only this", "not this", "at least this",
+  "contains..."; each adds a condition, all of them or any of them must hold; a query is saved under a name. Totals (count, sum,
+  average, least, largest) for each value of a field are one more command.
+
+### 19.2 The file (frozen: docs/frozen-interfaces.md)
+
+4 KB pages, big-endian. Each page ends in a checksum over its bytes and its own number, so a page that rotted, or lies in
+the wrong place, is noticed when it is read and said ("the file is damaged"), never trusted.
+
+- **Page 0, the header:** `FORM`, u32 4088, `ZBAS`, `HEAD` (IFF's first words: 5.3), u16 version 1, u16 12 (the page size's
+  power of two), u32 pages in use, u32 first free page, u32 free pages, u32 the catalog's tree, u32 the file's id, u32 a count
+  of the steps saved. The file's length on the disk may be more than its pages in use (a step taken back leaves pages behind
+  the end; they are used again).
+- **Every other page:** u8 kind (1 a leaf, 2 an inner page, 3 a long value's page, 4 free), u8 0, u16 cells, u16 where the
+  cells' bytes begin, u16 bytes lost between them, u32 one word (a tree's first page: its owner's; a long value's and a free
+  page: the next page), then the cells' places (u16 each, sorted by key), the cells from the end downwards.
+- **Trees** are B+trees whose inner pages count: a leaf's cell is u8 key length, u16 value length, key, value (bit 15 of the
+  length: the value, longer than 1000 bytes, lies in pages of its own, and the cell has u32 its length and u32 its first page);
+  an inner page's cell is u32 child, **u32 the keys under that child**, u8 key length, the smallest key that may lie under
+  it. So "the 70,000th row in this order" and "which row is this record" are each one walk down the tree (3 pages for 100,000 records):
+  that is what lets the grid show any part of a big table without reading the rest. Keys are bytes compared as bytes, 64 at most.
+  A tree's first page never moves (when it splits its halves go to new pages), so a tree is named by one number for good.
+  A page that empties is given back; half-empty pages are not joined (a table that shrank much keeps its pages for its next records).
+- **The catalog** is a tree: `T` and a table's number -> its description (name, its records' tree, each field's number, kind, name, column
+  width, decimals, its index's tree, a choice's list, a link's table and shown field; the field shown first, the sort); `Q` and a query's number ->
+  the query (table, the conditions, all or any, the sort, the totals' field); `N` -> the last table number given (numbers are never used twice: links name tables by them).
+- **A table's records** are a tree of u32 record number -> the record: for each field that has a value u8 field number, u8 kind, the value
+  (1 text: u16 length, UTF-8; 2 number: u8 sign and length, s16 power of ten, the digits' bytes: 4.2's exact decimal; 3 date: s32 days as Sheet
+  counts them; 4 yes/no: u8; 5 link: u32 the other table's record number). The kind is with each value: a field whose kind is
+  changed reads its old values as the new kind (a text "1974" is the number 1974; what cannot be read as it shows empty and comes back with the old kind), with no pass over the records. The tree's own word is the last record number given.
+- **An index** is a tree of keys alone: a byte (0x10; 0xF0 for records where the field is empty, so they are last in both directions),
+  the value in a form that sorts as bytes (a text's first 40 bytes without case, Swedish å ä ö in their order; a number as sign, exponent and
+  18 digits; a date; yes/no; a link by the text it shows), then the record number. An index over a link is dropped when the linked table changes and made again at the next use.
+
+**Limits (each said when met):** a file 2 GB; 32 tables at a time, 255 over a file's life; 64 fields a table at a time, 249 over its life; a text 32,767 bytes;
+a record 66,000 bytes; a choice list 2,000 bytes; 64 saved queries of 8 conditions; 2,000 groups in totals; names 31 bytes.
+
+### 19.3 Crash safety, exactly
+
+A **step** (a record written with its index keys, a field added, an import's 200 rows) is all or nothing:
+
+1. the first time a page is to change in a step, its bytes as the file has them are appended to the journal, with its number and a checksum that
+   also covers a number drawn for the step;
+2. before any changed page is written to the file, the journal's pages of this step get a header (the file's id, the step's number, how many pages the file had, the
+   count of saved steps, how many pages follow, a checksum) and **the journal is synced**;
+3. the changed pages are written, the header page last, and **the file is synced**;
+4. the journal's first header is overwritten with zeros and **synced** again: the step is saved.
+
+At open, a journal whose first header is sound and belongs to this file in this state is played back: its pages are written back group by group (a
+group only when every page of it is sound: a group that is not whole on the disk was never followed by writes to the file), the file is synced,
+the journal spoiled. This holds whichever of the writes not yet synced reach the disk and in whatever order, not only when writes stop in the order made:
+the test loses a random half of them (19.8). A long step that fills the cache writes pages early by the same rule (one more journal group, synced, first).
+Zenix has no sync of one file: `sync()` is called, three times a step (*measured*: 19.7).
+
+### 19.4 Memory, speed, undo
+
+- **The page cache** is 32 pages (128 KB) on a machine with less than 8 MB free, 256 pages (1 MB) otherwise (`cache-pages` in the settings sets it).
+  Beside it: one record being edited (33 KB of text at most), the 48 rows last drawn, a sort's keys while an index is made (1 MB when there is room,
+  less down to 16 KB otherwise: then more passes), a query's answer (4 bytes a row), undo.
+- **An index is made** by reading the table once in the order entered, sorting the keys a heap at a time and putting each heap into the tree in order:
+  the tree's pages are written a few times each, not once per key.
+- **A query** reads the table once in the order entered (no index is used to choose rows in this version); a condition on a linked record's text reads the linked
+  table once first. Its rows are sorted in memory, or, when they are more than the sort's memory holds, by walking the sort field's index with the chosen records marked.
+- **Find** reads the table once and marks the records that have the text in any field; "next" then walks the shown order to the next marked one.
+- **Undo** keeps, for each of the last changes, the record as it was (256 KB at most, the oldest go first); a step of many records (rows deleted, a paste) is undone whole.
+  Changes to tables and fields are asked about first and are not undone.
+
+### 19.5 What the program is
+
+One window made of the kit's classes: tools, a line that shows the cursor's field whole (and where questions are answered), the sheet grid (5.4: the table's rows under the
+fields' names; or one record as a form, a field a row; or a query's totals), the tables' names, a status line. Other programs' files (Sheet's own, .xlsx, .ods) and
+PDF go through one part loaded for the moment, `/usr/lib/zenith-office/sheets`: it holds Sheet's cells and formula engine (which the existing parts `files` and `pdf` need from
+their program) and loads those two itself, so Base carries none of it.
+
+### 19.6 As built: what is where
+
+| File | What it is |
+|---|---|
+| `display/office/zdb.c`, `zdb.h` | the store: pages and their cache, the journal, counted B+trees (put, delete, get, a key's number, the key at a number, cursors), the whole file's check |
+| `display/office/zbase.c` | the catalog, records and their values, indexes (made a heap of sorted keys at a time), views (a table's rows in an order), queries, find, totals, CSV in and out, the three templates |
+| `display/office/base.c`, `base.app` | zenith-base, a package of its own |
+| `display/office/basex.c`, `basex.h` | the part `/usr/lib/zenith-office/sheets`: what is shown as a sheet (Sheet's document, .xlsx, .ods, PDF), a sheet as CSV for Base to read |
+| `display/zt/ztsheet.c` | the grid's headings may be the program's (`head`: a field's name, an arrow at the one sorted by): 10 lines, nothing in libzt |
+| `tools/base-host-test.sh`, `.c`, `.py`; `tools/base-test.sh`, `tools/base-check.py` | the tests (19.8) |
+
+**The window.** Tools, the line (the cursor's field whole; questions are answered there: a name, a text to find, a list of choices), the bar for
+messages and questions, the grid, the tables' names, the status line (how many records, the query in words, the order). The table: the fields' names
+as headings, a row a record, the row after the last a new record. The form: a field a row, the record's place in the heading. Totals: a row a group.
+What a field can be picked from (a choice's list, a link's records, the field kinds, the templates, the kept queries) is a small window with a list.
+Without a database: three buttons (from a template, empty, open); started without a name, the database used last is opened.
+
+### 19.7 Sizes and speed
+
+**Sizes** (68k code, this build; section 7's budget in brackets):
+
+| | Bytes |
+|---|---|
+| `zenith-base` on disk | 128,332 (90-110 KB: over it by the window, 36 KB, and by a store and tables of 43 KB where 25 were proposed; named for the next look at size): the window 36,100, the tables 25,600, the store 17,700 (25 KB proposed for both: 4.3), the grid 15,200, decimals 7,800, the rest the parts' loader, the clock's zones and the kit's glue |
+| in memory | 158 KB with its data (150 KB + the cache), of it 33 KB the line's text buffer; the cache 128 KB (32 pages) or 1 MB (256); a record buffer of 66 KB |
+| the part `sheets` | 94,756 on disk, loaded only while it writes or reads a sheet (with it the part `files` or `pdf`) |
+| libzt.1, the kernel, every other program | unchanged |
+| a database | 4 KB a page: 2 pages empty, the collection's template 5; 100,000 records of 10 fields (95 bytes each) 9.5 MB, an index on a text field 3.3 MB more, on a number 2.0 MB |
+
+**Speed** (*measured* in FS-UAE, an emulator's figures, `tools/base-test.sh` on 2026-12-24 while the PC was loaded; the A1200's 68EC020 at 14 MHz with 8 MB, a cache of
+32 pages; **no figure of a 68030 at 50 MHz was taken**: the run with `BASE_CONF` could not be made that day, and 14.5's factor of 3.65 is the only guide):
+
+| | 68EC020, 14 MHz | Target (section 8, for a 68030/50) |
+|---|---|---|
+| a key typed into a field, to the screen (median of 191) | 39 ms; the slowest tenth 52 ms | 20 ms |
+| a field left: the record written with its index keys, journal and three syncs, the row drawn | 120-160 ms in a table of 3; 0.9 s in one of 100,000 with two indexes (4.6 s the first time, its pages not yet read) | |
+| a database of 100,000 records (14 MB) opened to its first rows | 1.8 s, as one of 5 records (1.0-1.8 s) | |
+| sorted by a field that has its index, 100,000 records | 2.3 s | |
+| the first sort by a field: its index made of 100,000 keys | **32 minutes** | missed by far: below |
+| find a text in every field of 100,000 records | 6.9 minutes (before a change that should help; not measured again) | 10,000 in 1 s: missed |
+| a query of one condition over 100,000 records, 25,003 rows sorted | 2.1 minutes | an indexed search of 10,000 in 50 ms: not built (19.9) |
+| totals of those 25,003 rows | 10.8 minutes, the records read one by one in the sorted order (now read in the table's order, as a query: not measured again) | |
+| a table of 3 records written as CSV / Sheet's / .xlsx / .ods / PDF | 2.5 / 3.1 / 4.7 / 4.6 / 5.8 s (CSV: 1.2 s of it making the file; the others load the part of 95 KB) | |
+| a sheet of 3 rows read into a new table: CSV / Sheet's / .xlsx / .ods | 2.0 / 3.2 / 4.9 / 4.9 s | |
+| the program's start to its window | 4.0 s (the kit's start is 3.4 s of it: section 2) | the kit's start + 0.3 s |
+
+**What these say.** Opening, showing, moving about and typing do not depend on a table's size: that part of the design holds. Everything that reads the whole table
+does not meet "responsive" on a 14 MHz machine at 100,000 records, and the making of an index is far off: 19 ms a record where reading one costs about 1 ms. Why is **not
+found yet**: the memory the sort got was not logged (with little memory the keys go into the tree in many heaps, each a pass over the tree's pages; `-v` now says the
+number of heaps), and the pages written when the cache of 32 fills were not counted. It is the first thing to look at, on a quiet machine, with the 68030's figures and the 4 MB
+floor (`BASE_PART=speed`, `floor`: written, not run). At 10,000 records the same figures are a tenth: an index in about 3 minutes by this measure, which is still too slow.
+
+### 19.8 Tests
+
+`tools/base-host-test.sh` on the PC (AddressSanitizer, UBSan), 68 checks: **the store** under 4,000 rounds of random puts, deletes and rollbacks on four trees
+against a sorted list (every key both ways, by number, by key; the whole file's check; reopened), three seeds; **the power cut** at every write of 60 steps with the
+writes reaching the disk in order, and of 45 steps three times with any of the unsynced writes lost at random (about 4,000 cuts): the file opens, is sound, holds the step before
+or the one being saved, and takes another step; **30,000 damaged copies** of a store (bytes changed, bits flipped, a page of noise, a page of another, cut short; half with the
+page's checksum put right so that what lies behind it is reached) and 3,000 of a database with tables, indexes and a query, each opened, shown in every order, searched, totalled and written:
+none crashes or hangs; **tables against a list of records** (8,000 rounds, three seeds: every order, queries against each record asked alone, totals, find, a linked table changed);
+**written-down answers** for values, kinds, queries (20 kinds of condition), totals, fields changed, the templates, CSV in and out (quotes, line breaks, Latin-1, semicolons, tabs, no headings);
+100,000 records written, indexed and queried with a cache of 32 pages. `tools/base-test.sh` in FS-UAE: the parts `rtg` (a card, 800 x 600: a database from a template, typed,
+sorted, queried, totalled, the form, undo, find, a field added, written as CSV, .zsheet, .xlsx, .ods and PDF, read back on the PC; a CSV read; opened again), `big` (100,000 records), `small` (640 x 256),
+`chip` (zdesk at 4, 8 and 16 colours), and by request `speed` and `floor` (4 MB). In tools/check.sh as `base-host-test` and `base-test`. Never run on a real Amiga.
+
+### 19.9 Where it differs from 6.3 and 19.1-19.5, and what is not built
+
+- **The form is laid out by itself** (a field a row, in the fields' order, which Table - Move the field changes); a form designed by placing fields, pictures in records, the
+  rich-text field for long texts (5.5 is not built) and the card view are not there. A long text is edited in the line, as one line.
+- **Reports and labels** are the PDF of what is shown (a table's or a query's rows, totals, one record's form) on the existing sheet pages; no layout of their own.
+- **Queries choose rows by reading the table** (19.4); an index is used for the order only. Conditions are joined by all or any, not mixed.
+- **One window on a file.** Opening the same file twice at once is not guarded against (the second would see the first's journal): to be done before two Bases share files.
+- **Calculated fields** (kind 8 is kept for them), SQLite and BeeBase files, a scripting hook, mail merge: later, as 6.3 says.
+- **A link shows the other table's first field** and cannot be pointed elsewhere after it is made; records that link to a deleted record show nothing there.
+- **A number's decimal sign** in what is typed is a comma or a point; shown as the setting `decimal-sign` says (a point by default).
+- **The icon** is the kit's `document`, as Sheet's: the launcher's icons are a fixed list inside libzt that every desktop loads, so an icon of Base's own is a question for the whole suite (section 12).
+- **The package** zenith-base needs zenith-sheet (for the parts `files` and `pdf`); a package of the parts alone would spare that.
+## 20. Write: the design where 6.4 leaves things open (2026-12-24, branch office-write; *proposed*, section 21 says what was built)
+
+Delegated by the partner ("decide details, keep it lean"). What 5.3, 5.5 and 6.4 say holds; this section fixes the rest.
+
+### 20.1 The text store (`display/office/wdoc.c`, `wdoc.h`)
+
+- **A document is a list of paragraphs** (an array of pointers: a paragraph put in or taken out moves 4 bytes for each
+  one after it; 100 pages are about 1,500). **A paragraph is its UTF-8 text in one piece of memory with some spare room**
+  (not a gap buffer each, as 5.3 had it: a paragraph is seldom over 1 KB, and moving that for a key costs less than the
+  gap's bookkeeping), **a run table** (where a character style begins: 4 bytes a run) and two numbers: its named
+  style and its format. A paragraph holds at most 65,535 bytes; a longer one of a file is cut in two, and said.
+- **Character styles and paragraph formats are kept once each in two tables of the document** and named by their
+  number, as Sheet's cell styles: a character style is font, size (half points), bold, italic, underline, strike, raised,
+  lowered, colour and marker colour (12 bytes); a paragraph format is alignment, indents, space before and after, line
+  spacing, list kind and level, tab stops (8), "keep with the next", "a new page before" (32 bytes). The tables only grow
+  while a document is open and are written anew when it is saved.
+- **Named styles** (Body, Title, Heading 1-3, List, and a document's own; 64 at most) are a name, a character style, a
+  paragraph format and the style that follows after Return. A paragraph carries its style's number as a label and its own format:
+  applying a style sets both; changing a style changes every paragraph and run that still has the style's own looks.
+  Files of other programs get the style and only what differs from it.
+- **Inside the text:** a tab is U+0009, a line break inside a paragraph U+000B, a picture U+FFFC whose run names the
+  picture's number in the document's list of objects (the file's own bytes, PNG or JPEG, kept as they came, and a size
+  on paper). A page break is the paragraph format's "a new page before". A table is paragraphs that carry a table's number, a row
+  and a column (20.6).
+- **One way to change a document:** `wd_replace(from, to, piece)` puts a piece (some text with its runs, or several
+  paragraphs) in place of a stretch and gives back what was there. A paragraph's looks belong to its beginning: joining two
+  keeps the first one's, as LibreOffice does. Typing, deleting, pasting, bold on a stretch and replace-all are all this
+  one call; a paragraph's format and the document's setup (paper, styles, header) have a second and third step kind.
+- **Undo is a list of such steps**, each holding what was there before (zenith-edit's way), letters typed in a row one
+  step; undoing a step makes the step that redoes it. Without limit but memory: when an allocation fails the oldest steps go first.
+- **Memory:** the text, 4 bytes a run, 44 bytes and three pieces of memory a paragraph, 16 bytes a laid-out line. A
+  100-page document (50,000 words, 300 KB of text, 1,500 paragraphs, 4,500 lines) is about 300 + 12 + 100 + 72 = under 500 KB.
+
+### 20.2 Fonts and measuring (`wlay.c`)
+
+- **Everything is measured in the font's own numbers**, never in pixels: an advance is the font's units times the size,
+  kept in 1/1000 point; heights and paper sizes are in twips (1/20 point, Word's unit). So a line breaks at the same
+  place on a card at any zoom, on the chipset, and in the PDF.
+- **Write reads each font's widths once** (the characters the display server's fonts have: Latin, Greek, Cyrillic,
+  punctuation, about 3.5 KB a face) with the TrueType reader, then gives the file back. No kerning (the reader has none).
+- **The faces:** sans (Go; bold is Go Medium), mono (Go Mono), and serif when a font named for it is installed
+  (Liberation Serif, 4.6: the package is still a question); italic is the upright face slanted, as the kit's. A file's font names are kept; "Times New
+  Roman" and its like are shown in the serif, "Courier" in the mono, the rest in the sans. Without Liberation a Word
+  file's lines break at other words than in Word: said in the manual page.
+- **On the screen** the display server draws the text from its own font table, at the size in lines nearest to the
+  zoom; Write places each word where the layout has it, so the rounding of a pixel font never adds up along a line.
+  A client may hold 12 table fonts and the kit has 7: Write keeps the last-used few and gives back the one unused longest, as zenith-web.
+
+### 20.3 Lines and pages
+
+- **Lines** are broken first-fit (as Word and LibreOffice): at spaces and after hyphens; a word longer than the line is cut at a character;
+  spaces at a line's end hang outside the measure; a tab goes to the paragraph's next stop, else to the next half inch.
+  Justified lines spread their spare room over the spaces, but not on a paragraph's last line. A line is as high as its
+  tallest run (the font's ascent, descent and gap) times the line spacing.
+- **A paragraph keeps its lines** (16 bytes each: where it begins and ends, its width, height, ascent, spaces). What is
+  inside a line (each word's place) is worked out again when the line is drawn, clicked or printed, by one walker.
+- **Pages:** paragraphs are put down the page; a paragraph that does not fit goes on line by line on the next, but
+  never leaves one line alone at a page's end or beginning when it has more (widows and orphans, as Word's default), and a
+  heading stays with the paragraph after it. Headers and footers are one line each of three parts (left, middle,
+  right; `&P` the page, `&N` the pages, `&D` the date), which is what Word's and LibreOffice's default header is made
+  of (two tab stops).
+- **What is laid out when:** a paragraph's lines are made when something first needs them; the page of each paragraph is
+  known for a beginning of the document that grows: at once up to the page shown, the rest in slices of 20 ms while the
+  program waits, the page count in the status line when it is done. A key re-breaks its one paragraph; when the lines
+  are as high as before, nothing after it is touched and only the lines that differ are drawn; when the paragraph grew or shrank, the pages
+  after it are found again up to the view at once and the rest while waiting.
+
+### 20.4 Drawing
+
+The page view is a `zt_docview` (5.5): the paper in the theme's field colour with a rim, text in the document's colours made readable on it (as
+Sheet's cells), the cursor a bar, what is chosen on the theme's selection colour. Zoom: the paper's width fitted to the
+window, the text's width fitted (the usual on a 640-pixel screen: an 11-point body is then 8 lines high), or 100-200 %.
+On the chipset the pixel is taller than wide: the two directions have their own scale and the fonts are the server's
+1-bit ones in pens. Pictures are scaled by Write to the zoom and given to the server once.
+
+### 20.5 Files
+
+- **`FORM ZWRT`** (20.7), saved whole to a new file that replaces the old.
+- **Plain text and Markdown** in the program (headings, lists, bold, italic, code as mono; a paragraph a line of plain text).
+- **`.docx` and `.odt`** by a part, `/usr/lib/zenith-office/wfiles`, on Sheet's zip and XML code (`zdoc.c`), loaded for a file and
+  given back. Kept both ways: paragraphs, named styles, fonts' names, sizes, the looks of 20.1, lists, tabs, page breaks, paper and
+  margins, the header's and footer's text and page numbers, pictures in line, simple tables. Left out, counted and said at opening and
+  before the file is written over (Sheet's question): footnotes, comments, tracked changes (the final text is kept), text boxes and
+  shapes, columns, sections with other paper, fields other than page numbers, pictures beside text (put in line), merged cells.
+- **PDF** by a part of its own, `/usr/lib/zenith-office/wpdf` (the writer `pdfw.c` and Write's pages), because Sheet's PDF part
+  carries Sheet's code.
+
+### 20.6 Tables, spelling, the clipboard
+
+- **A table** is a list of column widths in the document and paragraphs that name it, their row and their column; a row is as
+  high as its tallest cell and is not broken across pages; cells have thin lines around them. The cursor walks through cells as
+  through paragraphs; Tab goes to the next cell.
+- **Spelling** is the part `/usr/lib/zenith-office/spell` (4.5): a `.dic` and `.aff` from `/usr/share/hunspell/` read into one table (the words
+  sorted, front-coded in blocks, each with its flags; the affix rules), a word checked by stripping affixes; suggestions
+  from the REP table and one-edit variants; a user's word list in `~/.config/zenith-write/words`; the language a setting of the document.
+  Only the lines in view are checked, a paragraph's result kept until it changes.
+- **The clipboard** is 5.6: plain text for everybody, and the piece as `FORM ZWRT` in `~/.cache/zenith-office/clip-write` with the clipboard's serial.
+
+### 20.7 `FORM ZWRT` version 1
+
+Big-endian. `HEAD`: u16 version 1, u16 flags, u32 paragraphs, 4 char the language ("sv", "en"). `PAGE`: u32 paper width, height, the four margins
+(left, right, top, bottom), header and footer distance, all twips; u8 landscape, u8 the first page's number shown (0: none on page 1). `FONT`: the
+fonts' names, each u8 length and bytes. `CSTY`: 12 bytes a character style: u8 font, u8 flags (1 bold, 2 italic, 4 underline, 8 strike, 16 raised, 32
+lowered, 64 an object), u16 size in half points, u32 colour (0 the theme's text, else 0x01RRGGBB; an object: its number), u32 marker colour. `PFMT`: 32 bytes a paragraph format: u8 alignment
+(0 left, 1 middle, 2 right, 3 both), u8 list (0, 1 bullets, 2 numbers), u8 level, u8 flags (1 keep with the next, 2 a new page before), s16 left, right and
+first-line indent, u16 space before and after, u16 line spacing in percent, u8 tab stops, u8 0, 8 u16 stops (the top two bits: 0 left, 1 middle, 2 right, 3 decimal),
+all twips. `STYL`: each named style: u8 length and name, u16 character style, u16 paragraph format, u8 next, u8 kind (0 the document's own, 1 Body, 2 Title, 3-5 Heading 1-3, 6 List).
+`HDFT`: six texts, each u16 length and bytes: the header's left, middle, right, the footer's. `OBJS`, one an object: u8 kind (1 a picture), u8 0, u16 width and height on paper (twips), u32 length and the file's bytes.
+`TABL`, one a table: u16 its number, u16 columns, then their widths in twips. `TEXT` (may come several times; each holds whole paragraphs): for each paragraph u16 style, u16
+format, u16 table (0: none), u8 row, u8 column, u16 bytes of text, u16 runs, the runs (u16 where, u16 character style), the text. `VIEW`: u32 the cursor's paragraph and byte, u16 zoom.
+
+## 21. As built: Write's first version (2026-12-24, branch office-write)
+
+Section 20 was the plan; this is what stands. All five stages were built: the text store, lines, pages, the window,
+its own files and the PDF (1); styles, lists, headers and footers, pictures (2); `.docx` and `.odt` (3); spelling (4);
+tables (5).
+
+### 21.1 What is where
+
+| File | What it is |
+|---|---|
+| `display/office/wdoc.h` | every call of the document, the layout and the files |
+| `wdoc.c` | the text store (20.1): paragraphs, runs, the two tables of looks, named styles, objects, tables' columns; `wd_replace`; undo and redo; counting and finding |
+| `wlay.c` | fonts' numbers into widths, the line breaker, a line walked piece by piece, pages with their rules, a table's rows (-O2: it is a key's time) |
+| `wio.c` | `FORM ZWRT` written and read, a piece for the clipboard, plain text, Markdown |
+| `wfont.c` | a face's widths from its `.ttf` (display/ttf's reader), the file given back after |
+| `write.c`, `wview.h` | zenith-write: the window, what is where on the screen, the cursor, keys, menus, files, questions |
+| `wextra.c` | pictures (through the decoder programs of display/img), tables in the window, the spelling's side in the window |
+| `wprint.c`, `wprint.h` | the part `/usr/lib/zenith-office/wpdf`: the program's own lines and pages given to `pdfw.c` (which got `pw_image`) |
+| `wzip.c`, `docx.c`, `odt.c`, `wfile.h`, `wfint.h` | the part `/usr/lib/zenith-office/wfiles`: both kinds read and written, on `zdoc.c`'s zip and XML code |
+| `wspell.c`, `wspell.h` | the part `/usr/lib/zenith-office/spell`: the checker |
+| `tools/mkspell.py` | a Hunspell dictionary packed for the checker (ZSD1); `display/office/dict/`: the Swedish and the English one, as they came |
+
+### 21.2 Where it differs from sections 4-6 and 17
+
+- **A paragraph's text is one piece of memory, not a gap buffer** (20.1 says why); the document is still 5.3's.
+- **The dictionaries are packed on the PC, and stay on the disk** (4.5 had them read as `.dic` and `.aff` into 0.5-1.5 MB of
+  memory): the Swedish list is 3.9 MB of text and 269,270 words, which a 14 MHz machine would read for most of a minute
+  at every start. `tools/mkspell.py` sorts the words, packs them in blocks of 128 (each word as what it shares with the
+  one before, its own letters, its flag set's number) and writes the affix rules as a table: 2.09 MB for Swedish, 318 KB
+  for English. The checker keeps the blocks' first words, the flag sets and the rules in memory (74 KB Swedish, 14 KB
+  English) and the 24 blocks used last (about 20 KB); a word looked up reads one block of about 1 KB when it is not
+  among them. A language is a `.aff` and a `.dic` in `display/office/dict/`, a line in the Makefile, a package.
+- **The checker is our own and does less than Hunspell** (4.5 said so): a word of the list; with one suffix, one prefix,
+  or both where the rules cross; made of words by the compound flags (first, middle, last part, affixes inside where
+  the dictionary permits, the least letters and most words, no word twice, three letters alike not written, or written
+  double); parts between hyphens; capitals at a sentence's beginning and in headings; the user's own words. Not: rules by
+  pattern (`COMPOUNDRULE`: 1st, 2nd), two suffixes on a word, `ICONV`/`MAP` tables, `KEEPCASE`. Suggestions: the
+  dictionary's `REP` table, a capital, two letters swapped, a letter too many, a wrong or missing letter of the `TRY`
+  line, two words run together; words of the list before compounds.
+- **Markdown has a small reader and writer of its own** in `wio.c` (6.4 named `mdr.c`): that file is zenith-mdview's
+  layout and would bring the viewer's drawing with it.
+- **Sheet's PDF part carries Sheet**, so Write has its own (`wpdf`, 27 KB) around the same writer `pdfw.c`.
+- **`.docx` and `.odt` are one part**, as `.xlsx` and `.ods` are (15.1), not the four of 5.7.
+- **Headers and footers are three texts each** (20.3), not paragraphs: a second line or a picture in a file's header is
+  said and left out.
+- **A document opens at its beginning**, the cursor's place in `VIEW` is written but not followed: only the first page
+  is then laid out before the window shows.
+- **Not built of 6.4's first version:** a draft view without pages, merged cells, pictures with text beside them,
+  section breaks, the date in a header as its own setting (`&D` is there), find by style, autosave and recovery, RTF.
+  A table row is not parted across pages; a paragraph has left tab stops only.
+- **No serif font is shipped** (4.6's Liberation package is still a question): Write looks for `serif.ttf` and
+  `serif-bold.ttf` in `/usr/share/fonts/truetype` and shows serif names in Go without them. Italic is the upright face
+  slanted on a card; the chipset's fonts have no slanted form, italic text is shown upright there (and is italic in
+  the PDF).
+
+### 21.3 How a key is kept short
+
+A typed letter goes into its paragraph (bytes moved inside one piece of memory, the runs after it shifted), the
+paragraph's lines are broken again (a table look-up a letter), and the new lines are compared with the old ones: when
+they are as many and as high, no page is found again and only the lines whose words changed are drawn, a left-aligned
+line only from the word that changed to its end. The cursor is a bar drawn with them. Scrolling by the arrows copies
+what stays and draws the new strip. The status line's word count waits until the keys rest; so does the spelling,
+which then looks at the one paragraph typed in.
+
+### 21.4 The files, what is kept and what is said
+
+`.docx`: `word/document.xml`, `styles.xml` (styles based on each other worked out, Word's own names for Normal,
+Title, heading 1-3 and List Paragraph matched to ours, the others added: 64 at most), `numbering.xml` (a list is
+bullets or numbers by its level's `numFmt`; `none` is no list), the relations, the default header and footer. `.odt`:
+`styles.xml` and `content.xml` (common and automatic styles with their parents, list styles, the first master page's
+paper, header and footer, font faces). Written: everything of 20.1, a numbered list that begins anew as a list of its
+own, pictures as their own files, tables with thin lines. Twenty-one kinds of what is left out are counted while
+reading (`WL_*`, wfile.h) and said in words when the file opens, again as a question before it is written over, and
+after. LibreOffice 26.8 reads both kinds as Write wrote them and gives back the same document through the other kind
+(but a twip or two of rounding). Never opened in Word itself.
+
+### 21.5 Sizes and speed
+
+| | Bytes |
+|---|---|
+| `zenith-write` on disk; in memory with its data | 127,700; 134,900 (budget 130-160 KB; 200 KB) |
+| the PDF part `wpdf`, loaded while a PDF is written | 27,212 on disk, 26,056 in memory |
+| the files part `wfiles`, loaded while a `.docx` or `.odt` is read or written | 87,364 on disk, 90,480 in memory |
+| the spelling part, loaded while spelling is on | 9,704 on disk, 8,848 in memory; with a dictionary open 19 KB more (English), 97 KB (Swedish) |
+| the dictionaries (packages of their own) | Swedish 2,092,806, English 317,576 on disk |
+| libzt.1, the kernel, the servers | unchanged: nothing of Write is in them |
+| Sheet's PDF part | 28,184 (was 27,828): the writer's page now names its pictures |
+| a document in memory | its text, 4 bytes a run, 44 bytes and three pieces of memory a paragraph, 16 bytes a line laid out |
+
+Speed, *measured* in FS-UAE's cycle-exact 68EC020 at 14 MHz with 8 MB (the A1200; an emulator's figures, taken on a PC
+that was busy with other work; 14.5 says how a 68030 at 50 MHz compares: about 3.65 times as fast). No 68030 run was made.
+
+| | 68EC020, 14 MHz | Target (8), on the 68030/50 |
+|---|---|---|
+| start to the empty window | 4.2 s, of it Go's widths read 0.19 s | the kit's start + 0.3 s |
+| a letter typed, to the screen (median; the fastest) | 70-75 ms; 50 ms: before the last round of work on it (below), not measured after | 20 ms: 70 ms is 19 ms there, so on the edge |
+| ... of it the document and its lines; the drawing | 10-30 ms (a long paragraph the more); 4-24 ms in three calls | |
+| 99 pages (872 paragraphs, 343 KB) opened: read and the first page laid out; the window shown | 2.5-3.9 s; 8.8-10.5 s after the program's start | first page within 1 s of choosing: about met at 50 MHz |
+| ... all its pages found, while the program waits | found (99); not timed in that run | 3 s |
+| ... saved | 61 s: the disk (ext2 writes 14 KB a second there, 15.2) | |
+| ... as a PDF | 278 s, 2.8 s a page | 50 pages in 10 s: missed many times over |
+| a `.docx` of 17 paragraphs with a picture and a table opened; saved; saved as `.odt` | 2.9 s; 7.3 s; 5.6 s | |
+| a dictionary opened: English, Swedish | 0.08 s, 0.29 s | |
+| suggestions for a wrong word: English, Swedish | 4.0 s, 11.7 s (before look-ups were made faster, below) | |
+| a document's first showing with sizes of a font never used before | 13-28 s once: the display server draws each new size and keeps it on the disk | |
+
+After that run a key's work was cut (not measured again, the PC being too busy for more emulator runs): the line
+walker takes plain letters without a call (a profile on the PC: 3.0 million calls of the UTF-8 reader for 8,300 keys
+became 0.87 million), the cursor's place is worked out once a key instead of three or four times, the old and new
+cursor are drawn with the line's changed part instead of in rectangles of their own, and a dictionary block is
+searched without copying its words. **Named for the next look at speed:** the PDF (a text order a word, each made
+by `snprintf`; a line's words of one look could go as one order with their gaps), a long document's save (the disk),
+suggestions in Swedish.
+
+### 21.6 Tests
+
+`tools/write-host-test.sh` on the PC (AddressSanitizer, UBSan), 87 checks: 300 runs of 500 random changes beside a
+model of a byte and its style, everything undone and redone; lines against a second breaker written in Python that
+reads the font anew (235 paragraphs on five papers, the same breaks and widths to the 1/1000 point); justified lines,
+tabs, breaks, tall runs, every character's place and back; 400 paragraphs on 58 pages with no line alone and no
+heading parted; pages found again after a change against pages found from the beginning; `FORM ZWRT` there and back,
+20,000 damaged copies, cut at 150 places; the clipboard's piece; Markdown and text; `.docx` and `.odt` there and back,
+through LibreOffice both ways, two files made by hand with what Write does not keep, 32,000 copies with damaged XML
+(packed again by the test, so the damage reaches the readers) and 600 damaged zip files; the PDF's pages read back by
+poppler line for line, its fonts, Ghostscript; tables' rows and pages; the checker on a small dictionary with every
+rule it knows, 20,000 damaged dictionaries, and beside Hunspell itself on 4,229 English and 3,000 Swedish words (one
+judged otherwise). **The window itself runs on the PC too** (`tools/write-view-test.c`): `write.c` and `wextra.c` as
+they are, on stand-ins for the kit, the display library and the parts' loader that check every drawing order. So what
+a key draws is a number (a letter at a line's end: 12 orders where the whole view is 315; sixty lines down by
+copies: 7 % of sixty whole views), the questions and choosers are answered by the test, the files the window saves
+are read back, and 12 runs of 2,500 keys, clicks, drags and answers at random must leave the document in order with
+nothing drawn outside what was asked; a third of those runs have allocations that fail now and then. It found two faults before the first emulator run of them: a style applied
+through a pointer into the looks' table, which had moved when the table grew (freed memory read: on an Amiga, wrong
+looks or worse), and a picture's screen copy kept after its document. **When memory runs out:** sixteen things (an edit, looks, a format, the setup, undo, the pages, each file kind read and
+written, the PDF, the checker) are done again and again with the first, second, third ... allocation failing, until each
+gets through (520 failures): the document must stay in order, an edit that said no must have changed nothing, and
+nothing may be left behind. That found a paragraph without lines after a failed layout (a crash at the next key; a
+paragraph now always has a line, a document a page), a loop that never ended when pages could not be found, and two
+pieces of memory not given back (Markdown's reader, the PDF without its font). `WRITE_FUZZ=N` multiplies the random
+runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
+`spell`, `small` on a card, `chip` on zdesk at 4, 8 and 16 colours, `speed` and `floor` when asked for. Never run on a
+real Amiga.

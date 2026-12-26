@@ -114,7 +114,8 @@ EXIT STATUS
 FILES
     ~/budget.zbudget    the household's document: IFF FORM ZBGT. It is
                         written as NAME.new, then put in the old one's
-                        place
+                        place with its owner and permissions; a link
+                        stays a link
     /usr/lib/zenith-office/budget   makes the sheets and the PDFs, loaded
                         when one is asked for
     /usr/lib/zenith-office/pdf, /usr/lib/zenith-office/files

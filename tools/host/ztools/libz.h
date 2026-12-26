@@ -37,7 +37,7 @@ struct ustat { u32 ino, mode, size, mtime, uid, gid, links; };
 static int zerrno;
 static inline int zneg(int r) { if (r < 0) zerrno = errno; return r < 0 ? -errno : r; }
 static inline int zstatc(int r, const struct stat *s, struct ustat *u)
-{ if (r == 0) { memset(u, 0, sizeof *u); u->mode = s->st_mode; u->size = (u32)s->st_size; u->mtime = (u32)s->st_mtime; } return zneg(r); }
+{ if (r == 0) { memset(u, 0, sizeof *u); u->mode = s->st_mode; u->size = (u32)s->st_size; u->mtime = (u32)s->st_mtime; u->uid = s->st_uid; u->gid = s->st_gid; } return zneg(r); }
 static inline int sys_open(const char *p, int f) { return zneg(open(p, f, 0644)); }
 static inline int sys_close(int fd) { return zneg(close(fd)); }
 static inline int sys_read(int fd, void *b, u32 n) { return zneg((int)read(fd, b, n)); }
@@ -48,6 +48,8 @@ static inline int sys_rename(const char *a, const char *b) { return zneg(rename(
 static inline int sys_mkdir(const char *p) { return zneg(mkdir(p, 0755)); }
 static inline int sys_rmdir(const char *p) { return zneg(rmdir(p)); }
 static inline int sys_chmod(const char *p, u32 m) { return zneg(chmod(p, m)); }
+static inline int sys_chown(const char *p, u32 u, u32 g) { return zneg(chown(p, u, g)); }
+static inline int zrealpath(const char *in, char *out, size_t cap) { char *r = realpath(in, 0); int ok = r && strlen(r) < cap; if (ok) strcpy(out, r); free(r); return ok ? 0 : -1; }
 static inline int sys_utimes(const char *p, u32 t) { struct timeval v[2] = { { t, 0 }, { t, 0 } }; return zneg(utimes(p, v)); }
 static inline int sys_fstat(int fd, struct ustat *u) { struct stat s; int r = fstat(fd, &s); return zstatc(r, &s, u); }
 static inline int sys_stat(const char *p, struct ustat *u) { struct stat s; int r = stat(p, &s); return zstatc(r, &s, u); }

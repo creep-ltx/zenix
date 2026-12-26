@@ -56,7 +56,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send mkdir -p /.config/zenith; echo theme ${OFF_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
             echo "send ztgallery -fb ${wh}x4 -s /root/zo/s-$p.txt\\r"
-            echo "wait zenith: leaving 3000"
+            echo "wait zenith: leaving|ztgallery: end 3000"
             echo "sleep 6" ;;
         chip|floor) python3 tools/office-check.py script $p ;;
         esac

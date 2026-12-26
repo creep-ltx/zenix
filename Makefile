@@ -778,6 +778,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock l
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
     $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
+ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -896,7 +897,7 @@ $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/z
 # DESIGN D127 (docs/d127-office.md): Zenith Office (display/office/): the core (formulas, sheets, files) compiled into
 # each program; zenith-sheet the spreadsheet. The formula machine and the cells are the recalculation: -O2, the rest -Os
 OFFCORE := $(patsubst %,$(BUILD)/zo-%.no,fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff) $(BUILD)/zdec.no $(BUILD)/zdecfn.no
-OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/zt/ztsheet.h display/keys.h display/display.h display/proto.h display/ztools/zx.h display/zenith/zclock.h user/libz.h user/usys.h
+OFFHDRS := display/office/fx.h display/office/iff.h display/lib/zdec.h display/zt/zt.h display/zt/ztsheet.h display/keys.h display/display.h display/proto.h display/ztools/zx.h user/libz.h user/usys.h
 $(BUILD)/zo-%.no: display/office/%.c $(OFFHDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(if $(filter fxeval recalc,$*),-O2,-Os) -c $< -o $@
 $(BUILD)/zpart.no: display/lib/zpart.c display/lib/zpart.h user/libz.h user/usys.h | $(BUILD)
@@ -946,6 +947,39 @@ $(eval $(call OFFPART,budget,office_budget_start,$(BUILD)/zo-bgtout.no $(OFFCORE
 $(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff budgetimp) $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-budget.zx $(BUILD)/zenith-office-budget display/office/budget.app     # (the package zenith-budget, tools/mkzup.py)
+# D127 19 (docs/d127-office.md): zenith-base, the database: the record store (zdb.c: its trees are every look at a row,
+# -O2) and its tables (zbase.c), the window (base.c); Sheet's files, other programs' and PDF by the part `sheets`
+# (basex.c with the office core, which loads the parts files and pdf itself). The package zenith-base (tools/mkzup.py)
+BASEHDRS := display/office/zdb.h display/office/basex.h display/lib/zdec.h display/lib/zpart.h display/zt/zt.h display/zt/ztsheet.h display/keys.h display/display.h display/proto.h display/ztools/zx.h user/libz.h user/usys.h
+$(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zo-base.no: $(BUILD)/zo-%.no: display/office/%.c $(BASEHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt $(if $(filter zdb,$*),-O2,-Os) -c $< -o $@
+$(BUILD)/zo-basex.no $(BUILD)/zo-sheetsimp.no: UCFLAGS += -ffixed-a5
+$(BUILD)/zo-basex.no: display/office/basex.h display/office/zdb.h display/office/zdoc.h display/office/print.h display/lib/zpart.h
+$(eval $(call OFFPART,sheets,office_sheets_start,$(BUILD)/zo-basex.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
+$(BUILD)/zenith-base.uelf: $(BUILD)/zo-base.no $(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zt-ztsheet.no $(BUILD)/zdec.no $(BUILD)/zpart.no $(BUILD)/zo-sheetsimp.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-base.zx $(BUILD)/zenith-office-sheets display/office/base.app      # (the package zenith-base)
+# D127 6.4 (docs/d127-office.md 20-21): zenith-write the word processor: the document, its lines and pages (wdoc, wlay; the
+# line breaker is a key's time: -O2), its files (wio), the window (write, wextra); its parts: wpdf (pages as a PDF), wfiles
+# (.docx and .odt), spell (the spelling checker)
+WRITEHDRS := display/office/wdoc.h display/office/wview.h display/office/wfont.h display/office/wprint.h display/office/wfile.h display/office/wspell.h
+$(patsubst %,$(BUILD)/zo-%.no,wdoc wlay wio wfont write wextra wprint wzip docx odt wspell): $(WRITEHDRS)
+$(BUILD)/zo-wlay.no: display/office/wlay.c $(OFFHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -O2 -c $< -o $@
+$(BUILD)/zo-wfont.no: display/ttf/ttf.h
+$(BUILD)/zo-wprint.no: display/office/pdfw.h
+$(BUILD)/zo-wzip.no $(BUILD)/zo-docx.no $(BUILD)/zo-odt.no: $(BUILD)/zo-%.no: display/office/%.c display/office/zdoc.h display/office/zdocint.h display/ztools/zdefl.h ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h $(OFFHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser $(ARC_FLAGS) -Os -c $< -o $@
+$(eval $(call OFFPART,wpdf,office_wpdf_start,$(patsubst %,$(BUILD)/zo-%.no,wprint pdfw) $(BUILD)/zx-zdefl.no $(BUILD)/ttf-ttf.no))
+$(eval $(call OFFPART,wfiles,office_wfiles_start,$(patsubst %,$(BUILD)/zo-%.no,wzip docx odt zdoc arczip) $(BUILD)/zx-zdefl.no))
+$(BUILD)/zo-wzip.no $(BUILD)/zo-docx.no $(BUILD)/zo-odt.no: display/office/wfint.h
+# the spelling checker, a part; a language's Hunspell dictionary packed for it (tools/mkspell.py), a package each
+$(eval $(call OFFPART,spell,office_spell_start,$(BUILD)/zo-wspell.no))
+$(BUILD)/spell-%.zsd: display/office/dict/%.aff display/office/dict/%.dic tools/mkspell.py | $(BUILD)
+	python3 tools/mkspell.py display/office/dict/$*.aff display/office/dict/$*.dic $@ >/dev/null
+SPELLLANGS := sv_SE en_US
+$(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff wpdfimp wfilesimp spellimp) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
+	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h
@@ -2408,7 +2442,7 @@ $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
 # DESIGN D105 9, D120 (docs/d120-js-module.md 3.3): zenith-web's JavaScript part built for the FPU (the package
 # zenith-web-js-fpu, /usr/lib/fpu/zenith-web/js): made by netsurf.mk in $(BUILD)/fpu, held to tools/check-fpu.py
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files $(BUILD)/zenith-office-filt $(BUILD)/zenith-office-chart display/office/sheet.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files $(BUILD)/zenith-office-filt $(BUILD)/zenith-office-chart display/office/sheet.app $(BUILD)/zenith-write.zx $(BUILD)/zenith-office-wpdf $(BUILD)/zenith-office-wfiles $(BUILD)/zenith-office-spell $(patsubst %,$(BUILD)/spell-%.zsd,sv_SE en_US) display/office/write.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build openmui or leave it out on purpose with ZENIX_OPENMUI=0" >&2; exit 1;) \

@@ -1245,6 +1245,30 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
   transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
   The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.
+- **D127 19 (Zenith Base, branch office-base, 2026-12-24; docs/d127-office.md 19.2-19.3):** Base's database, a file of 4 KB pages
+  (display/office/zdb.c, zbase.c): page 0 (`FORM`, 4088, `ZBAS`, `HEAD`, version 1, 12, pages in use, first free page, free pages, the
+  catalog's tree, the file's id, the count of saved steps), every page's last 4 bytes (its checksum), the page kinds 1-4 with their 12 bytes
+  in front, a leaf's and an inner page's cells (an inner cell's count of keys under its child), long values' pages; the catalog's keys `T`,
+  `Q`, `N` and a number, and what they hold (a table's 48 bytes and 46 a field, a query's 40 bytes and 64 a condition); a record as (u8 field,
+  u8 kind, value) with the kinds `ZV_*` 1-5; the field kinds `ZFK_*` 1-8 (8, a calculated field, is kept for later), the conditions `ZO_*`
+  1-10; an index's keys (0x10 or 0xF0, the value's sorting form, the record's number). The journal `NAME.zbase-j`: groups of a 32-byte header
+  (`ZBJ1`, id, nonce, pages, saved steps, how many pages, checksum) and pages of 4 + 4096 + 4 bytes. `NAME.zbase-l` beside
+  it: the number of the process that has it open, one line. A later version raises the version only for
+  what an older Base cannot read (it refuses such a file: "made by a later Base"); new field kinds and catalog keys are added, never changed.
+  The keys file's action names of zenith-base, its settings `tools`, `decimal-sign`, `cache-pages`, `last`; the part's path
+  `/usr/lib/zenith-office/sheets` and its job `struct bxjob` (display/office/basex.h) between one build's program and part only.
+- **D127 (Zenith Write, branch office-write, 2026-12-24; docs/d127-office.md 20.7 and 21):** Write's document, `IFF FORM ZWRT`
+  (display/office/wio.c): the chunks `HEAD`, `PAGE`, `FONT`, `CSTY`, `PFMT`, `STYL`, `HDFT`, `OBJS`, `TABL`, `TEXT`, `VIEW` with
+  their fields' order (d127-office.md 20.7); unknown chunks are passed over, a later version adds chunks and never changes
+  these. In it: a character style's flags (1 bold, 2 italic, 4 underline, 8 strike, 16 raised, 32 lowered, 64 an object), a
+  paragraph format's alignment 0-3, list kinds 0-2 and flags (1 keep with the next, 2 a new page before), a style's kinds 0-6,
+  an object's kind 1 (a picture: the bytes of a PNG or JPEG file), the characters U+0009 (a tab), U+000B (a line break) and
+  U+FFFC (an object) in a paragraph's text, the header's and footer's codes `&P`, `&N`, `&D`; all lengths in twips. The
+  clipboard's side file `~/.cache/zenith-office/clip-write` (four bytes of the clipboard's serial, then a `FORM ZWRT` whose
+  `HEAD` flags have bit 0). The keys file's action names of zenith-write, its settings `ruler`, `tools`, `zoom`, `spelling`; the
+  parts' paths `/usr/lib/zenith-office/wpdf`, `wfiles` and `spell`; the user's word list `~/.config/zenith-write/words`; the
+  packed dictionaries `/usr/share/zenith-spell/LANG.zsd` and their format ZSD1 (tools/mkspell.py's head comment); the serif font's file names `serif.ttf` and `serif-bold.ttf` in
+  `/usr/share/fonts/truetype`. `pdfw.h`'s `pw_image` is a source interface only.
 - **D132 (Emu68's flight recorder, branch crashlog, 2026-12-26):** the names `/dev/crashlog0` .. `/dev/crashlog7` (0: the run
   before this one), root's and read only (-EACCES), -ENOENT when there is none; the bytes are the recorder's own (its size
   in the third long, at most 65,536), `fstat` a plain file 0400 with that size.

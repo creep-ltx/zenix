@@ -133,7 +133,9 @@ EXIT STATUS
 FILES
     NAME.zsheet     a document: its own format, IFF FORM ZSHT, everything
                     kept. It is written as NAME.zsheet.new, then put in
-                    the old one's place
+                    the old one's place with its owner and permissions; a
+                    link stays a link, the file it leads to is replaced
+                    (so for every kind below)
     NAME.csv        the shown sheet's values, separated as the file was;
                     numbers in full, formulas and looks left out (said).
                     Read: , ; tab or | between the values, UTF-8 or
