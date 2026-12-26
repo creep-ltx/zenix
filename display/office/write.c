@@ -176,7 +176,7 @@ static int ZX = 1333, ZY = 1333;
 static int tall;                        /* a screen of 640 x 256 or so */
 static inline int tx(int tw) { return tw * ZX / 20000; }        /* twips across -> pixels */
 static inline int ty(int tw) { return tw * ZY / 20000; }
-static inline int mx(int mp) { return (mp >> 6) * ZX / 15625; } /* 1/1000 point across -> pixels */
+static inline int mx(int mp) { return ((mp >> 6) * ZX + 7812) / 15625; }   /* 1/1000 point across -> pixels, the nearest (cut off, every space before a word was half a pixel short) */
 int wv_tx(int tw) { return tx(tw); }
 int wv_ty(int tw) { return ty(tw); }
 
@@ -685,6 +685,11 @@ static void show_cursor(void)
         dpy_clip(id, 0, 0, 0, 0);
         view->top = top;
         if (d > 0) zt_draw_part(view, view->x, view->y + view->h - d, vw, d); else zt_draw_part(view, view->x, view->y, vw, ad);
+        int r = zt_th.radius;           /* the focus frame's round corners lie inside the view: the one copied along, the one copied over */
+        if (r > 0) {
+            zt_draw_part(view, view->x, d > 0 ? view->y + view->h - r - d : view->y + ad, r, r);
+            zt_draw_part(view, view->x, d > 0 ? view->y : view->y + view->h - r, r, r);
+        }
         zt_draw_part(view, view->x + vw, view->y, zt_th.scrollbar, view->h);
     } else {
         view->top = top;

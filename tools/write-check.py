@@ -317,6 +317,9 @@ def run_check(out, serial, parts):
             except OSError:
                 lt = ""
             check("Midsummer at the lake" in lt and "Added on the Amiga." in lt and "first cell" in lt, "files: LibreOffice reads the .docx the Amiga saved")
+        for n in ("files-docx-end", "files-table"):     # (scrolled by a copy: the focus frame's round corner stayed in the margin)
+            px = pixels(out, n, 800, 600)
+            check(px is not None and len({bytes(px[y * 800 + x]) for y in range(135, 515) for x in range(37, 47)}) == 1, "files: nothing left in the margin after scrolling (%s)" % n)
         t = ask(out, "rich.zwrite", "text\ndump")
         d = [x for x in t if "|" in x]
         cells = [x.split("|")[-1].split("]")[-1] for x in d if " t2." in x]
