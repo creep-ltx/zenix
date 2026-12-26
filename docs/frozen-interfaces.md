@@ -1252,7 +1252,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `Q`, `N` and a number, and what they hold (a table's 48 bytes and 46 a field, a query's 40 bytes and 64 a condition); a record as (u8 field,
   u8 kind, value) with the kinds `ZV_*` 1-5; the field kinds `ZFK_*` 1-8 (8, a calculated field, is kept for later), the conditions `ZO_*`
   1-10; an index's keys (0x10 or 0xF0, the value's sorting form, the record's number). The journal `NAME.zbase-j`: groups of a 32-byte header
-  (`ZBJ1`, id, nonce, pages, saved steps, how many pages, checksum) and pages of 4 + 4096 + 4 bytes. A later version raises the version only for
+  (`ZBJ1`, id, nonce, pages, saved steps, how many pages, checksum) and pages of 4 + 4096 + 4 bytes. `NAME.zbase-l` beside
+  it: the number of the process that has it open, one line. A later version raises the version only for
   what an older Base cannot read (it refuses such a file: "made by a later Base"); new field kinds and catalog keys are added, never changed.
   The keys file's action names of zenith-base, its settings `tools`, `decimal-sign`, `cache-pages`, `last`; the part's path
   `/usr/lib/zenith-office/sheets` and its job `struct bxjob` (display/office/basex.h) between one build's program and part only.

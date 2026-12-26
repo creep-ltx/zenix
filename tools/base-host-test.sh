@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 # Base's record store and tables on the PC (DESIGN D127 19, docs/d127-office.md): random work on the trees against a
-# plain list; the power cut at every write of a run of steps (in order, and with any unsynced write lost); tens of
+# plain list; the power cut at every write of a run of steps (in order, and with any unsynced write lost); each write
+# refused while the program lives on (a full disk); tens of
 # thousands of damaged copies; tables, indexes and queries against a list of records; queries, totals, fields and CSV
 # with the answers written down. Built with AddressSanitizer and UBSan.
-# usage: tools/base-host-test.sh [PART...]   (store crash damage records tables csv big; BASE_DAMAGE=N copies)
+# usage: tools/base-host-test.sh [PART...]   (store crash fail damage records tables csv big; BASE_DAMAGE=N copies)
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-base-host.XXXXXX")
 trap 'rm -rf "$T"' EXIT

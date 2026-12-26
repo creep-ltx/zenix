@@ -79,7 +79,7 @@ static void label(struct zt_w *w, char *buf, int cap, const char *t)
 static int have(void) { return B && T >= 0 && T < B->nt; }
 
 /* ================================================================ the file */
-static struct { int fd[2]; char jpath[264]; } F = { { -1, -1 }, "" };
+static struct { int fd[2]; char jpath[264], lpath[264]; } F = { { -1, -1 }, "", "" };
 static int f_read(void *ctx, int file, unsigned off, void *p, unsigned n)
 {
     (void)ctx;
@@ -116,16 +116,43 @@ static int step(int done, int of)       /* long work: said now and then; Esc end
     return stop;
 }
 static void work_done(void) { if (busy) zt_info(bar, 0, 0, 0, 0, 0); busy = stop = 0; }
+/* one Base at a time on a database (two would write over each other's pages): NAME.zbase-l holds the number of the one
+ * that has it open; one left behind by a power cut or a crash names no living Base and is taken -> 0, -errno (-EBUSY) */
+static int lock(void)
+{
+    for (int t = 0; t < 2; t++) {
+        int fd = sys_open(F.lpath, O_WRONLY | O_CREAT | O_EXCL), pid = 0, r;
+        char b[16];
+        if (fd >= 0) {
+            int n = snprintf(b, sizeof b, "%d\n", sys_getpid());
+            r = sys_write(fd, b, (u32)n);
+            sys_close(fd);
+            if (r == n) return 0;
+            sys_unlink(F.lpath);
+            return r < 0 ? r : -ENOSPC;
+        }
+        if (fd != -EEXIST) return fd;
+        if ((fd = sys_open(F.lpath, O_RDONLY)) >= 0) { r = sys_read(fd, b, sizeof b - 1); sys_close(fd); b[r > 0 ? r : 0] = 0; pid = atoi(b); }
+        struct uproc p;
+        for (u32 i = 0; pid > 0 && pid != sys_getpid() && i < 256; i++)
+            if (!sys_procinfo(i, &p) && p.state && p.pid == (u32)pid && !strcmp(p.name, ME)) return -EBUSY;
+        if ((r = sys_unlink(F.lpath)) < 0) return r;
+    }
+    return -EBUSY;
+}
 static void close_db(void)
 {
     if (!B) return;
     zv_free(&V);
     zq_totals_free(&TOT);
+    if (B->db->tx) zdb_rollback(B->db);
+    int keep = B->db->dead;             /* (a failed save that could not be put back: the journal does it at the next opening) */
     zb_close(B);
     B = 0;
     T = -1;
     for (int i = 0; i < 2; i++) { if (F.fd[i] >= 0) sys_close(F.fd[i]); F.fd[i] = -1; }
-    sys_unlink(F.jpath);                /* (saved whole: the journal has nothing to say) */
+    if (!keep) sys_unlink(F.jpath);     /* (saved whole: the journal has nothing to say) */
+    sys_unlink(F.lpath);
     path[0] = 0;
 }
 
@@ -371,6 +398,19 @@ static unsigned ugroup;
 static int ubytes;
 #define UMAX (256 << 10)
 static void ufree(struct ustep **s) { while (*s) { struct ustep *n = (*s)->next; free(*s); *s = n; } }
+static void umove(struct ustep **from, struct ustep **to, int n)        /* the n last steps, the last first */
+{
+    while (n-- > 0 && *from) { struct ustep *u = *from; *from = u->next; u->next = *to; *to = u; }
+}
+static void udrop(unsigned group)       /* the steps of a group that was not saved */
+{
+    while (undo_s && undo_s->group == group) {
+        struct ustep *u = undo_s;
+        undo_s = u->next;
+        ubytes -= (u->oldn > 0 ? u->oldn : 0) + (u->newn > 0 ? u->newn : 0) + 32;
+        free(u);
+    }
+}
 static void upush(struct ustep **s, unsigned id, const u8 *old, int oldn, const u8 *new, int newn)
 {
     int a = oldn > 0 ? oldn : 0, b = newn > 0 ? newn : 0;
@@ -396,7 +436,15 @@ static int put(unsigned *id, const u8 *rec, int n)
 {
     u8 *old = 0;
     int oldn = -1, r;
-    if (*id) { oldn = zb_read(B, T, *id, 0, 0); if (oldn >= 0 && (old = malloc((size_t)oldn + 1))) zb_read(B, T, *id, old, oldn); }
+    if (*id && (oldn = zb_read(B, T, *id, 0, 0)) != -ENOENT) {
+        if (oldn >= 0) oldn = !(old = malloc((size_t)oldn + 1)) ? -ENOMEM : zb_read(B, T, *id, old, oldn);
+        if (oldn < 0) {                 /* (what it was must be known, or Undo would take the record away) */
+            info(ZTI_ERROR, 0, "Not saved: %s", zb_why(oldn));
+            free(old);
+            if (B->db->tx) B->db->err = B->db->err ? B->db->err : oldn;
+            return oldn;
+        }
+    }
     r = n < 0 ? zb_delete(B, T, *id) : zb_write(B, T, id, rec, n);
     if (r < 0) info(ZTI_ERROR, 0, "Not saved: %s", zb_why(r));
     else { upush(&undo_s, *id, old, old ? oldn : -1, rec, n); ufree(&redo_s); }
@@ -419,11 +467,10 @@ static void unredo(int redo)
         int len = redo ? u->newn : u->oldn, r = len < 0 ? zb_delete(B, t, id) : zb_write(B, t, &id, redo ? u->d + a : u->d, len);
         if (r < 0 && r != -ENOENT) { info(ZTI_ERROR, 0, "%s", zb_why(r)); break; }
         if (len >= 0) keep = id;
-        *from = u->next;
-        u->next = *to;
-        *to = u;
+        umove(from, to, 1);
     }
-    zdb_commit(B->db);
+    int e = zb_commit(B);
+    if (e < 0) { info(ZTI_ERROR, 0, "Not saved: %s", zb_why(e)); umove(to, from, n); n = 0; }
     if (t != T) table_show(t);
     reopen(keep);
     say("%s %d record%s", redo ? "did again" : "undid", n, n == 1 ? "" : "s");
@@ -709,7 +756,8 @@ static void delete_now(void)
         if (k > 500) { if (zb_delete(B, T, ids[i]) < 0) break; }       /* (too many to keep for undo: said before) */
         else if (put(&ids[i], 0, -1) < 0) break;
     }
-    int r = zdb_commit(B->db);
+    int r = zb_commit(B);
+    if (r < 0) { udrop(ugroup); done = 0; }
     if (k > 500) { ufree(&undo_s); ufree(&redo_s); ubytes = 0; }
     free(ids);
     if (r < 0) failed(r);
@@ -911,12 +959,30 @@ static int open_db(const char *p, int create)
     leave();
     if (B) close_db();
     ufree(&undo_s); ufree(&redo_s); ubytes = 0;
-    if ((F.fd[0] = sys_open(p, O_RDWR | (create ? O_CREAT : 0))) < 0) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); goto none; }
+    static char full[256];              /* (its own name, not a link's: the journal and the lock lie beside the file itself) */
+    if (strlen(p) >= sizeof path) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zstrerror(-ENAMETOOLONG)); goto none; }
+    if (zrealpath(p, full, sizeof full) >= 0) p = full;
     snprintf(F.jpath, sizeof F.jpath, "%s-j", p);
+    snprintf(F.lpath, sizeof F.lpath, "%s-l", p);
+    if ((F.fd[0] = sys_open(p, O_RDWR | (create ? O_CREAT : 0))) < 0) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); goto none; }
+    if ((err = lock()) < 0) {
+        info(ZTI_ERROR, 0, err == -EBUSY ? "%s is open in another Base window" : "%s: %s", base_of(p), zstrerror(err));
+        sys_close(F.fd[0]);
+        F.fd[0] = -1;
+        goto none;
+    }
     F.fd[1] = sys_open(F.jpath, O_RDWR);
+    if (F.fd[1] < 0 && F.fd[1] != -ENOENT) {    /* (a journal that is there and cannot be read may hold the half of a step) */
+        info(ZTI_ERROR, 0, "%s: %s", base_of(F.jpath), zstrerror(F.fd[1]));
+        sys_close(F.fd[0]);
+        F.fd[0] = F.fd[1] = -1;
+        sys_unlink(F.lpath);
+        goto none;
+    }
     if (!(B = zb_open(&io, cache_pages, create, sys_hrtime() ^ (unsigned)sys_time(), &err))) {
         info(ZTI_ERROR, 0, "%s: %s", base_of(p), err == -ENOENT ? "an empty file" : zb_why(err));
         for (int i = 0; i < 2; i++) { if (F.fd[i] >= 0) sys_close(F.fd[i]); F.fd[i] = -1; }
+        sys_unlink(F.lpath);
         goto none;
     }
     B->point = point;
@@ -1030,6 +1096,11 @@ static void out_to(const char *p)
     int k = out_op == BX_PDF ? 3 : out_op < 0 ? 4 : out_kind, r;
     if (!p || !have()) return;
     snprintf(t, sizeof t, "%s%s", p, strchr(base_of(p), '.') ? "" : ext[k]);
+    struct ustat a, b;
+    if (strstr(base_of(t), ".zbase") || (!sys_stat(t, &a) && !sys_fstat(F.fd[0], &b) && a.ino == b.ino && a.size == b.size)) {
+        info(ZTI_ERROR, 0, "%s is a database: choose another name", base_of(t));
+        return;
+    }
     if (out_op < 0) {                   /* CSV: straight from the store, any number of rows */
         int fd = sys_open(t, O_WRONLY | O_CREAT | O_TRUNC);
         unsigned t1 = sys_hrtime();
@@ -1083,7 +1154,7 @@ static void import_from(const char *p)
         sys_close(fd);
     }
     work_done();
-    if (r < 0) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), r == -ENOENT ? "nothing in it" : r == -E2BIG ? "a line is longer than a record may be" : zb_why(r)); tabs_show(); reopen(0); return; }
+    if (r < 0) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), r == -ENOENT ? "nothing in it" : r == -E2BIG ? "a line, a text or its columns (64 at most) are more than Base takes" : zb_why(r)); tabs_show(); reopen(0); return; }
     schema_changed();
     table_show(r);
     info(ZTI_OK, 600, "%d records read into the new table %s", rows, TP->name);
@@ -1148,8 +1219,14 @@ static void paste(void)
         line = e;
     }
     free(ids);
-    zdb_commit(B->db);
     free(t);
+    int e = zb_commit(B);
+    if (e < 0) {
+        udrop(ugroup);
+        info(ZTI_ERROR, 0, "Nothing pasted: %s", zb_why(e));
+        reopen(0);
+        return;
+    }
     shape();
     zt_draw(grid);
     cell_show();

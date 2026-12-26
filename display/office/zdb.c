@@ -308,10 +308,11 @@ static int jspoil(struct zdb *db)
     u8 z[JHDR];
     int r;
     memset(z, 0, sizeof z);
-    db->jopen = 0;
     if ((r = db->io.write(db->io.ctx, 1, 0, z, JHDR)) < 0) return r;
     db->syncs++;
-    return db->io.sync(db->io.ctx);
+    if ((r = db->io.sync(db->io.ctx)) < 0) return r;
+    db->jopen = 0;                      /* (only now: while it may still be played back, a failure is undone by it) */
+    return 0;
 }
 /* a group's header at off, sound -> 1, its words in w */
 static int jhead(struct zdb *db, unsigned off, unsigned w[6])
@@ -367,6 +368,8 @@ int zdb_rollback(struct zdb *db)
     if (db->jopen) r = jreplay(db);
     db->err = 0;
     if (!r && (db->io.read(db->io.ctx, 0, 0, d, ZDB_PAGE) != ZDB_PAGE || hdr_read(db, d))) r = -EIO;
+    if (!r && db->commits != db->tx_commits) r = -EIO;  /* (the journal was spoiled but not surely on the disk: the step
+                                                         * is neither saved nor undone until the file is opened again) */
     if (r) { db->err = r; db->dead = 1; }       /* (the file cannot be put right now: nothing more is done to it) */
     return e ? e : r;
 }

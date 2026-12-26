@@ -407,11 +407,11 @@ static int table_pack(const struct ztable *t, u8 **out)
     *out = p;
     return n;
 }
-static struct ztable *table_unpack(const u8 *p, int n, unsigned id, unsigned npages)
+static struct ztable *table_unpack(const u8 *p, int n, unsigned id, unsigned npages, int *nomem)
 {
     if (n < TDEF || p[1] > ZB_FIELDS) return 0;
     struct ztable *t = calloc(1, sizeof *t);
-    if (!t || !(t->f = calloc((size_t)p[1] + 1, sizeof *t->f))) { free(t); return 0; }
+    if (!t || !(t->f = calloc((size_t)p[1] + 1, sizeof *t->f))) { free(t); *nomem = 1; return 0; }
     t->id = id;
     t->nextfid = p[2]; t->sort = p[3]; t->desc = p[4] != 0;
     t->root = g32(p + 8);
@@ -426,7 +426,8 @@ static struct ztable *table_unpack(const u8 *p, int n, unsigned id, unsigned npa
         f->index = g32(q + 8);
         if (f->index >= npages) f->index = 0;
         memcpy(f->name, q + 12, ZB_NAME - 1);
-        if (c && (f->choices = calloc(1, (size_t)c + 2))) memcpy(f->choices, q + FDEF, (size_t)c);
+        if (c && !(f->choices = calloc(1, (size_t)c + 2))) { *nomem = 1; table_free(t); return 0; }     /* (never shown, and saved, without its list) */
+        if (c) memcpy(f->choices, q + FDEF, (size_t)c);
         if (!f->id || zb_field(t, f->id)) { field_free(f); break; }     /* (a number twice: the rest is not taken) */
         t->nf++;
         q += FDEF + c;
@@ -468,20 +469,21 @@ static int catalog(struct zbase *b)
 {
     struct btcur c;
     u8 k[ZDB_KEY], *v = malloc(ZDB_VAL);
-    int r, n;
+    int r, n, nomem = 0;
     for (int i = 0; i < b->nt; i++) table_free(b->t[i]);
     for (int i = 0; i < b->nq; i++) free(b->q[i]);
     b->nt = b->nq = 0;
     if (!v) return -ENOMEM;
     for (r = bt_seek(b->db, &c, b->db->cat, "", 0); r > 0; r = bt_next(b->db, &c)) {
         if (bt_key(b->db, &c, k) != 5 || (n = bt_val(b->db, &c, v, ZDB_VAL)) < 0) continue;
-        if (k[0] == 'T' && b->nt < ZB_TABLES) { if ((b->t[b->nt] = table_unpack(v, n, g32(k + 1), b->db->npages))) b->nt++; }
+        if (k[0] == 'T' && b->nt < ZB_TABLES) { if ((b->t[b->nt] = table_unpack(v, n, g32(k + 1), b->db->npages, &nomem))) b->nt++; else if (nomem) { r = -ENOMEM; break; } }
         else if (k[0] == 'Q' && b->nq < ZB_QUERIES) { if ((b->q[b->nq] = query_unpack(v, n, g32(k + 1)))) b->nq++; }
     }
     free(v);
     return r;
 }
 static int undone(struct zbase *b, int r) { if (r < 0 && !b->db->tx) catalog(b); return r; }
+int zb_commit(struct zbase *b) { return undone(b, zdb_commit(b->db)); }
 struct zbase *zb_open(const struct zdb_io *io, int cache, int create, unsigned seed, int *err)
 {
     struct zbase *b = calloc(1, sizeof *b);
@@ -1302,8 +1304,9 @@ static int csv_row(struct csvin *x)
         if (head) return 0;
         c = x->row;
     }
+    if (x->cells > ZB_FIELDS) return -E2BIG;    /* (said, never cut) */
     T = x->b->t[x->t];
-    for (int i = 0; i < x->cells && i < ZB_FIELDS; i++, c += strlen(c) + 1) {
+    for (int i = 0; i < x->cells; i++, c += strlen(c) + 1) {
         int n = (int)strlen(c);
         char *conv = 0;
         if (i >= T->nf) {
@@ -1319,8 +1322,9 @@ static int csv_row(struct csvin *x)
             for (int j = 0; j < n; j++) { u8 ch = (u8)c[j]; if (ch < 0x80) conv[o++] = (char)ch; else { conv[o++] = (char)(0xC0 | ch >> 6); conv[o++] = (char)(0x80 | (ch & 63)); } }
             n = o;
         }
+        if (n > ZB_TEXT) { free(conv); return -E2BIG; }
         const char *s = conv ? conv : c;
-        struct zval val = { ZV_TEXT, s, n > ZB_TEXT ? ZB_TEXT : n, { 0 }, 0 };
+        struct zval val = { ZV_TEXT, s, n, { 0 }, 0 };
         x->full[i]++;
         if (numparse(s, n, &d) && s[0] != '+' && !(s[0] == '0' && n > 1 && s[1] >= '0' && s[1] <= '9')) x->num[i]++;
         if (dateparse(s, n, &v)) x->date[i]++;

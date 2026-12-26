@@ -36,7 +36,7 @@ struct zdb {
     u8 *tmp, *cell, *jbuf;
     int tx, jopen, changed;             /* a step is open (how deep); a group of its journal is on the disk */
     unsigned tx_npages, tx_commits, nonce, seed, jgrp, jpos, jgn; u8 *jmap;   /* the journal: the open group's place, the end, its pages */
-    int dead;                           /* a failed step could not be undone: the store is left alone */
+    int dead;                           /* a failed step could not be undone: the store is left alone, its journal is kept for the next opening */
     int err;                            /* the step's first failure: everything after it fails until it is rolled back */
     unsigned seq;                       /* counts the changes: a cursor of before is stale */
     unsigned reads, writes, syncs;      /* pages read and written, syncs (the tests and -v read them) */
@@ -120,6 +120,7 @@ struct zbase {
 struct zbase *zb_open(const struct zdb_io *io, int cache, int create, unsigned seed, int *err);
 void zb_close(struct zbase *b);
 const char *zb_why(int e);              /* an error in words */
+int zb_commit(struct zbase *b);         /* zdb_commit for steps around the calls below: undone, the tables in memory are read again too */
 /* each of these is a step of its own unless one is open (zdb_begin): saved when it returns */
 int zb_table_add(struct zbase *b, const char *name);    /* -> its place in b->t, -errno */
 int zb_table_del(struct zbase *b, int t);
