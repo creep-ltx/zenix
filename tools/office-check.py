@@ -237,7 +237,7 @@ def script(part):
         s += ["moveto %s" % where("condition"), "sleep 60", "left 1", "sleep 30", "left 0", "sleep 300"] + key(DOWN) * 6 + key(TAB) + typ("20") + dump("filter-condition", w, h) + key(RET, pause=900)
         s += key(DOWN) * 3 + dump("filter-both", w, h) + ctrl("z", 400) + ctrl("z", 400) + ctrl("y", 400) + ctrl("y", 400)
         s += key(DOWN, SHIFT) * 3 + ctrl("c", 300) + key(ESC) + key(RIGHT) * 6 + ctrl("v", 400) + dump("filter-copied", w, h)
-        s += ctrl("s", 600) + ctrl("l", 500) + key(DOWN, SHIFT) * 2 + key(0x09, CTRL, 300) + dump("filter-hidden", w, h) + ctrl("z", 300) + ctrl("z", 300) + ctrl("w", 700)
+        s += ctrl("s", 600) + ctrl("l", 500) + key(DOWN, SHIFT) * 2 + key(0x09, CTRL, 300) + dump("filter-hidden", w, h) + ctrl("z", 300) + ctrl("z", 300) + ctrl("w", 700) + key(LEFT) + key(RET, pause=600)      # (undone past what was saved: Do not save)
     elif part == "chart":
         w, h = 800, 600
         run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480"
@@ -287,7 +287,7 @@ def script(part):
             s += ["send gcontest keys %02x %02x\\r" % (DOWN, DOWN | 0x80), "sleep 2"] * 4 + ["send gcontest keys 63 28 a8 e3\\r", "sleep 5", "send gcontest keys 64 20 a0 e4\\r", "sleep 8", "shot chip%s-filter" % n,
                   "send cat /tmp/zc%s.log\\r" % n, "sleep 3"]
         return "\n".join(s)
-    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 9000", "endall", "sleep 600", "quit"]        # (endall: a session that waits for an unsaved window would wait for ever; the check says so)
     return "\n".join(s)
 
 
@@ -307,6 +307,7 @@ def pixels(out, name, w, h):
 
 def run_check(out, serial, parts):
     log = open(serial, encoding="utf-8", errors="replace").read()
+    check("windows have not closed" not in log, "Log out: every window had closed")
     say = [m.group(1) for m in re.finditer(r"zenith-sheet: (.*)", log)]
     t = [x for x in say if not x.startswith("key to")]
     for x in t:

@@ -173,7 +173,7 @@ def script(part):
         s += ctrl("a", 300) + ctrl("c", 300) + key(DOWN, CTRL) + ctrl("v", 600) + key(DOWN, CTRL, 400) + dump("rtg-pasted", w, h)
         s += ctrl("s", 800) + ctrl("w", 600)
         s += [run + " /root/zw/notes.md", "sleep 3000"] + dump("rtg-md", w, h) + key(DOWN, CTRL) + typ("More.") + ctrl("s", 600) + ctrl("w", 600)
-        s += [run + " /root/zw/long.zwrite", "sleep 9000"] + dump("rtg-long", w, h) + key(DOWN, CTRL, 3000) + typ("The very end.") + dump("rtg-long-end", w, h) + ctrl("w", 600)
+        s += [run + " /root/zw/long.zwrite", "sleep 9000"] + dump("rtg-long", w, h) + key(DOWN, CTRL, 3000) + typ("The very end.") + dump("rtg-long-end", w, h) + ctrl("w", 600) + key(LEFT) + key(RET, pause=600)      # (Do not save)
     elif part == "small":
         w, h = 640, 256
         s += ["run /bin/zenith-write -v -at 0 12 -size 620 200 /root/zw/letter.zwrite", "sleep 3500"] + dump("small-letter", w, h)
@@ -217,7 +217,7 @@ def script(part):
                 s += ["send gcontest keys 63 4d cd e3\\r", "sleep 8"] + [x for line in keys(" Bye.") for x in (line, "sleep 5")] + ["shot chip%s-end" % n]
                 s += ["send gcontest keys 63 21 a1 e3\\r", "sleep 10", "send gcontest keys 63 11 91 e3\\r", "sleep 6", "send cat /tmp/zs%s.log\\r" % n, "sleep 3"]
             return "\n".join(s)
-    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 9000", "endall", "sleep 600", "quit"]        # (endall: a session that waits for an unsaved window would wait for ever; the check says so)
     return "\n".join(s)
 
 
@@ -242,6 +242,7 @@ def ink(px, w, x0, y0, x1, y1):
 
 def run_check(out, serial, parts):
     log = open(serial, encoding="utf-8", errors="replace").read()
+    check("windows have not closed" not in log, "Log out: every window had closed")
     say = [m.group(1) for m in re.finditer(r"zenith-write: (.*)", log)]
     for x in say:
         if not x.startswith("key to"):
@@ -340,6 +341,11 @@ def run_check(out, serial, parts):
     if "spell" in parts:
         check(has("bar Spelling is checked in English") and any(re.match(r"spelling en: \d+ bytes in \d+ ms", x) for x in say), "spell: turned on, the English dictionary opened")
         px = pixels(out, "spell-marks", 800, 600)
+        if px:                          # the title's line: the first ink on the paper is as tall as 26 points are (2026-12-26: drawn in the
+            rows = [any(sum(px[y * 800 + x]) < 200 for x in range(140, 640)) for y in range(118, 260)]      # italic 11 loaded after its font)
+            a = rows.index(True) if True in rows else 0
+            tall = (rows[a:] + [False]).index(False)
+            check(tall >= 15, "spell: the title is drawn in its own font, %d lines tall" % tall)
         red = sum(1 for p in px if p[0] > 180 and p[1] < 80 and p[2] < 80) if px else 0
         check(red > 40, "spell: wrong words have a wavy red line (%d red pixels)" % red)
         check(any(re.match(r"suggest Thiss: [1-9]\d* in \d+ ms", x) for x in say) and has("bar This"), "spell: the next wrong word found, suggestions shown, the first taken")

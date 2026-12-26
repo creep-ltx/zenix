@@ -165,7 +165,7 @@ def script(part):
                   "send gcontest keys 4c cc 4c cc\\r", "sleep 3", "send gcontest keys 63 28 a8 e3\\r", "sleep 8", "send gcontest keys 64 14 94 e4\\r", "sleep 8", "shot chip%s-totals" % n,
                   "send gcontest keys 63 11 91 e3\\r", "sleep 6", "send cat /tmp/zb%s.log\\r" % n, "sleep 3"]
         return "\n".join(s)
-    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    s += ["sleep 200", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 9000", "endall", "sleep 600", "quit"]        # (endall: a session that waits for an unsaved window would wait for ever; the check says so)
     return "\n".join(s)
 
 
@@ -184,6 +184,7 @@ def drawn(out, name, w=800, h=600, least=3):
 
 def run_check(out, serial, parts):
     log = open(serial, encoding="utf-8", errors="replace").read()
+    check("windows have not closed" not in log, "Log out: every window had closed")
     say = [m.group(1) for m in re.finditer(r"zenith-base: (.*)", log)]
     for x in say:
         if not x.startswith("key to"):

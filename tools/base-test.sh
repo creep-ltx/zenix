@@ -55,7 +55,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
             echo "send mkdir -p /.config/zenith; echo theme ${BASE_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
             echo "send ztgallery -fb ${wh}x4 -s /root/zb/s-$p.txt\\r"
-            echo "wait zenith: leaving $([ $p = speed ] && echo 9000 || echo 3000)"
+            echo "wait zenith: leaving|ztgallery: end $([ $p = speed ] && echo 9000 || echo 3000)"
             echo "sleep 6" ;;
         chip|floor) python3 tools/base-check.py script $p || { echo "FAIL the script $p" >&2; exit 1; } ;;
         esac
