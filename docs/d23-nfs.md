@@ -119,6 +119,10 @@ nfs-emu-test part a; the PC's client had set it all along). *Verified on the A12
 off. Writing 20 MB (`cp` and `sync`, protection on): 15.8 / 17.4 s, about 10% slower, but the runs overlap (14.9-16.3 and
 15.8-18.2) and which of the two programs costs it is not known. Reading is about 3 MB/s, a plain stream over 20: something else limits it now, not known what.
 
+**Receiving** (2026-12-26): nfscd took what came in pieces of 2 KB, each a wake-up and a message to netd and back, and
+each opening the TCP window by 2 KB only. The rest of a record under way is now received straight to its place in the
+record buffer (`nfs_rxroom`), as much as netd has: fewer turns, one copy less, no memory more.
+
 **Reconnecting:** a connection that breaks (a reset, or no answer within `timeo`) is closed by abort (no TIME_WAIT);
 nfscd connects again **from the same source port** (`SO_REUSEADDR`; another one only if that port is really taken)
 after 1, 2, 4 ... up to 30 s, and sends every unanswered request again with its old xid. A Linux server's duplicate
@@ -511,7 +515,7 @@ does not fit, the main session decides a smaller setting from the measurement.
   calls, the table, the caches, the request state machines) built for Linux against a fake of the kernel's side. Its OS
   layer (binding once approved): `nfs_now()` (milliseconds), `nfs_send(buf, n)` (what the socket took), `nfs_log(text)`,
   `nfs_alloc`/`nfs_free` (a counted heap with the profile's cap), and the core's entry points `nfs_request(req)` (a
-  Zenix request in: its type, arguments, credentials, an id), `nfs_input(buf, n)` (bytes from the socket),
+  Zenix request in: its type, arguments, credentials, an id), `nfs_input(buf, n)` (bytes from the socket; `nfs_rxroom` says where a record's data may be received),
   `nfs_tick()`, `nfs_cancel(id)`, with answers handed back through `nfs_answer(id, result)`.
 - **A test server of our own, `tools/host/nfs-sim.py`** (as `bbs-sim.py`): its own portmapper, MOUNT v3 and NFSv3 over TCP
   on an in-memory tree, with **faults on command**: answers dropped, delayed, out of order, duplicated; the connection
