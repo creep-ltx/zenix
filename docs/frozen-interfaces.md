@@ -1245,3 +1245,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
   transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
   The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.
+- **D132 (Emu68's flight recorder, branch crashlog, 2026-12-26):** the names `/dev/crashlog0` .. `/dev/crashlog7` (0: the run
+  before this one), root's and read only (-EACCES), -ENOENT when there is none; the bytes are the recorder's own (its size
+  in the third long, at most 65,536), `fstat` a plain file 0400 with that size.

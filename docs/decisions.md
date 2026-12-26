@@ -581,3 +581,9 @@ Asked whether memory protection should be on in the normal Zenix on the PiStorm 
 way to test it and find bugs. It works only with an Emu68 that has the table walk of the partner's own build (8f6c251 or
 later); Zenix asks for it at the start and runs without protection on every other Emu68. Off for one start with `MMU=OFF`
 or the left mouse button held (docs/d130-emu68-mmu.md).
+
+## 2026-12-26: Emu68's flight recorder read under Zenix, D132 (partner)
+
+Asked whether Zenix should read the flight recorder of the partner's Emu68, the partner answered yes, later ("reports should
+work in Zenix also"). Delegated to Claude, agreed with the Emu68 side: files `/dev/crashlog0` to `/dev/crashlog7`, root only,
+read only, the recorder's bytes as they are.

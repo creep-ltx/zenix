@@ -79,6 +79,10 @@ void serial_work(void);                 /* process context: the queued bytes to 
 void irq5_c(void);
 /* /dev/ttyS0 (DESIGN D12): one process at a time owns the port; then the console copy, the kernel log's copy and the
  * 0x1d hook are off the wire and received bytes wait for serdev_read */
+/* crashlog.c (D132): Emu68's flight recorder */
+u32 crash_size(u32 run);
+long crash_read(u32 at, u8 *b, u32 n);
+
 long serdev_open(void);                 /* -EBUSY when it is open already */
 void serdev_close(void);
 void serdev_drop(void);                /* a panic: the port is the kernel's again, no memory touched */
@@ -450,7 +454,7 @@ static inline int sm_has(const slotmask *m, int s) { return (int)(*sm_w((slotmas
 /* files, pipes, tty (vfs.c, tty.c) */
 #define NFD   16
 #define NFILE 64
-enum { FT_NONE = 0, FT_INODE, FT_TTY, FT_PIPE_R, FT_PIPE_W, FT_NULL, FT_ZERO, FT_SERIAL, FT_KLOG, FT_RANDOM, FT_SOCK, FT_PTM, FT_GCON };   /* FT_PTM: a pty's master (off: its tty number), D20 7.2; FT_GCON: a console
+enum { FT_NONE = 0, FT_INODE, FT_TTY, FT_PIPE_R, FT_PIPE_W, FT_NULL, FT_ZERO, FT_SERIAL, FT_KLOG, FT_RANDOM, FT_SOCK, FT_PTM, FT_GCON, FT_CRASH };   /* FT_PTM: a pty's master (off: its tty number), D20 7.2; FT_GCON: a console
                                          * in graphics mode's input ring (D38 step 2, gcon.c); FT_KLOG: a service's output, into the kernel log (D11); FT_RANDOM: /dev/urandom (off 0) and /dev/random (off 1), D19; FT_SOCK: a socket (ino: its ksock), D19 */
 #define PIPE_SIZE 4096u              /* a pipe's ring (a power of two: the index wraps by a mask; counts fit a u16) */
 struct pipe {
