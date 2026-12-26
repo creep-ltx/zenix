@@ -3,6 +3,7 @@
  * other programs. Everything read is untrusted: each size has a limit, nothing here calls itself. */
 #pragma once
 #include "zdoc.h"
+#include "iff.h"
 #include "arc.h"
 
 /* ---- a text that grows ---- */
@@ -121,6 +122,7 @@ struct zout {
     struct sb dir;                      /* the directory at the end */
     int bn;
     char b[1024];                       /* the member's next bytes */
+    char real[ZPATH_MAX], tmp[ZPATH_MAX];       /* iff_open's */
 };
 int zo_open(struct zout *o, struct filejob *j);
 void zo_begin(struct zout *o, const char *name, int stored);

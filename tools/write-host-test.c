@@ -573,8 +573,16 @@ int main(int argc, char **argv)
                         memset(&j, 0, sizeof j);
                         snprintf(f, sizeof f, "%s/%s.%s", dir, kind < 12 ? "r" : "nm", kind & 1 ? "odt" : "docx");
                         j.path = f; j.write = kind >= 12; j.kind = kind & 1 ? WK_ODT : WK_DOCX; j.d = D; j.picsize = pic_size;
+                        if (j.write) { int sk = fail_in; fail_in = 0; FILE *o = fopen(f, "w"); fputs("the old one", o); fclose(o); fail_in = sk; }
                         r = office_wfiles_start()(&j);
                         if (!r && !j.write) wd_free(j.d);
+                        if (r && j.write) {             /* a save that said no: the old file is there as it was, nothing beside it */
+                            char was[16] = "", nw[350];
+                            FILE *o = fopen(f, "r");
+                            if (o) { if (!fgets(was, sizeof was, o)) was[0] = 0; fclose(o); }
+                            snprintf(nw, sizeof nw, "%s.new", f);
+                            if (strcmp(was, "the old one") || !access(nw, F_OK)) printf("FAIL nomem %s %d: a save that failed touched the old file\n", kinds[kind], k);
+                        }
                     } break;
                     case 14: { struct wpdfjob j; memset(&j, 0, sizeof j); snprintf(f, sizeof f, "%s/nm.pdf", dir); j.path = f; j.title = "t"; j.l = &L; j.face[WFA_SANS] = FONTS "go.ttf"; j.face[WFA_SANS_B] = FONTS "go-medium.ttf"; j.face[WFA_MONO] = FONTS "go-mono.ttf"; j.date = "x"; r = office_wpdf_start()(&j); } break;
                     default: { const char *why; char out[4][SPELL_WORD]; snprintf(f, sizeof f, "%s/t.zsd", dir); struct spell *sp = office_spell_start()->open(f, 0, &why); r = sp ? 0 : -1; if (sp) { office_spell_start()->check(sp, "husbil", 6); office_spell_start()->suggest(sp, "walkk", 5, out, 4); office_spell_start()->add(sp, "zz", 2); office_spell_start()->close(sp); } } break;

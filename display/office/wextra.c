@@ -53,7 +53,7 @@ static unsigned *decode(const struct wobj *o, int how, int w, int h, unsigned ma
     struct got g = { 0, 0, 0 };
     char p[300];
     const char *home = getenv("HOME");
-    snprintf(p, sizeof p, "%s/.cache", home ? home : "");
+    snprintf(p, sizeof p - 60, "%s/.cache", home ? home : "");
     sys_mkdir(p);
     strcat(p, "/zenith-office");
     sys_mkdir(p);

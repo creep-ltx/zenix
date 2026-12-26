@@ -97,7 +97,9 @@ EXIT STATUS
 FILES
     NAME.zwrite     a document: its own format, IFF FORM ZWRT, everything
                     kept. It is written as NAME.zwrite.new, then put in
-                    the old one's place
+                    the old one's place with its owner and permissions; a
+                    link stays a link, the file it leads to is replaced
+                    (so for every kind below)
     NAME.docx, NAME.odt              other programs' documents (see NOTES)
     NAME.md         Markdown: headings, lists, bold, italic and `mono`
                     are read and written; the other looks are left out

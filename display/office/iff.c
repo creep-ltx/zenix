@@ -89,12 +89,9 @@ unsigned ir_next(struct iffr *r, struct iffr *c)
 }
 int iff_save(const char *path, const void *p, unsigned n)
 {
-    char *t = malloc(strlen(path) + 5);
-    if (!t) return -ENOMEM;
-    strcpy(t, path);
-    strcat(t, ".new");
-    int fd = sys_open(t, O_WRONLY | O_CREAT | O_TRUNC), r = 0;
-    if (fd < 0) { r = fd; goto out; }
+    char real[ZPATH_MAX], t[ZPATH_MAX];
+    int fd = iff_open(path, real, t), r = 0;
+    if (fd < 0) return fd;
     for (unsigned k = 0; k < n && r >= 0; ) {
         r = sys_write(fd, (const u8 *)p + k, n - k > 32768 ? 32768 : n - k);
         if (r == 0) r = -ENOSPC;
@@ -102,9 +99,7 @@ int iff_save(const char *path, const void *p, unsigned n)
     }
     int c = sys_close(fd);
     if (r >= 0 && c < 0) r = c;
-    if (r >= 0) r = sys_rename(t, path);
+    if (r >= 0) r = sys_rename(t, real);
     if (r < 0) sys_unlink(t);
-out:
-    free(t);
     return r < 0 ? r : 0;
 }

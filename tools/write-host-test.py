@@ -630,6 +630,18 @@ if want("nomem"):
           "no memory: 16 things done with the 1st, 2nd, 3rd ... allocation failing until each gets through (%d failures in all): the document stays in order, an edit that says no changes nothing, nothing is lost or left behind: %s"
           % (sum(int(x.split()[-3]) for x in got), [x for x in out if "FAIL" in x or "NOT" in x][:2]))
 
+if want("nomem") or want("rights"):
+    ok = []
+    for cmd, name in (("save", "l.zwrite"), ("write", "l.docx"), ("write", "l.odt"), ("pdf", "l.pdf")):
+        real, link = T + "/real-" + name, T + "/" + name
+        open(real, "w").write("old")
+        os.chmod(real, 0o600)
+        os.symlink("real-" + name, link)
+        out = run(RICH + "%s %s\n" % (cmd, link))
+        ok.append((os.path.islink(link), os.stat(real).st_mode & 0o777 == 0o600, os.path.getsize(real) > 100, not os.path.exists(real + ".new")))
+    check(all(all(x) for x in ok), "saving through a link: the link stays, the file it leads to is the new one, still its owner's alone (zwrite, docx, odt, pdf): %s" % ok)
+
+
 def view(text, *args, env=None, timeout=1800):
     """the window on the PC (tools/write-view-test.c) in a folder of its own -> its lines"""
     import shutil

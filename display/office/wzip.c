@@ -251,6 +251,7 @@ static int files(struct wfilejob *j)
     fj.step = j->step ? j->step : step;
     if ((r = zo_open(&o, &fj)) != 0) { snprintf(j->why, sizeof j->why, "%s", fj.why); return r; }
     r = j->kind == WK_ODT ? odt_write(j, &o) : docx_write(j, &o);
+    if (r && !o.err) o.err = r;         /* (what stopped before the end must not take the document's place) */
     int c = zo_close(&o);
     if (!r) r = c;
     if (r && !j->why[0]) snprintf(j->why, sizeof j->why, "%s", fj.why[0] ? fj.why : r == -ENOMEM ? "not enough memory" : "not written");
