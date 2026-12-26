@@ -15,7 +15,7 @@
  * checks them byte by byte: frames that come back wrong mean the cache calls do not work, and the driver falls back to
  * the kernel's, or refuses. The owner's checklist (docs/a1200-checklist-network.md) reads these lines.
  *
- * Polled: no sleep while frames move, then one tick, then two when idle; the PHY looked at every 100 ms; netd's
+ * Polled: no sleep while frames move and for GN_AWAKE ticks after one with data was sent, then one tick, then two when idle; the PHY looked at every 100 ms; netd's
  * doorbell wakes it for a frame to send. A send DMA stuck for a second, or an index that cannot be right, restarts the
  * chip (logged). When netd closes the doorbell (ifdown, or netd ended) the driver stops the chip and ends; the kernel
  * runs the quiesce program anyway when it ends. */
@@ -23,6 +23,8 @@
 #include "genet.h"
 
 #define PROBE_ARG "--probe-rangeops"
+#define GN_AWAKE 2              /* ticks: awake for 10 to 20 ms after a frame that gets an answer was sent */
+#define GN_ACK   54             /* bytes: Ethernet, IP and TCP headers and nothing more (netd sends no TCP options in an ACK) */
 #define REGION ((GN_NRX + DRV_BATCH) * GN_BUF)  /* netd's 32 receive and 16 send buffers: 72 KB */
 
 static int cache_user;          /* 1: Emu68's range opcodes from this process; 0: the kernel's DRV_CACHE */
@@ -229,6 +231,13 @@ int main(int argc, char **argv)
     gn_log(&g, "interface %d, %02x:%02x:%02x:%02x:%02x:%02x, %d receive buffers", r, g.mac[0], g.mac[1], g.mac[2],
            g.mac[3], g.mac[4], g.mac[5], (int)g.nbuf);
     gn_link_poll(&g, 1);
+    /* A frame sent is mostly answered within a tenth of a millisecond, and nothing but a look finds the answer: with TCP's
+     * send buffer full, everything waits for that ACK. One look that found nothing used to put the driver to sleep for a
+     * tick, 10 ms (downloads from the Amiga stood still 3 to 18 times in 10 MB). So no sleep before GN_AWAKE ticks have
+     * passed since the last frame sent that gets an answer: one longer than a bare ACK (GN_ACK). Nobody answers an ACK, and
+     * staying awake for those took the time from netd (uploads 11.5 -> 9.6 MB/s); received frames alone (the broadcasts of
+     * a quiet network) keep nobody awake either */
+    u32 sent = gn_ticks() - GN_AWAKE;
     for (int idle = 0;;) {
         if (drv_wait(idle > 2 ? 2 : idle ? 1 : 0) < 0) break;
         int moved = gn_link_poll(&g, 0);
@@ -253,7 +262,9 @@ int main(int argc, char **argv)
             else { sink_done(0, q.x.tx[k].tag); g.tx_err++; }  /* cannot happen: netd lends at most 16 */
         }
         moved |= send_pending() | (q.x.ntx != 0) | (nrx != 0);
-        idle = moved || q.x.more || npend || nlate ? 0 : idle + 1;
+        for (u32 k = 0; k < q.x.ntx; k++)
+            if (q.x.tx[k].piece[0].len > GN_ACK) sent = gn_ticks();
+        idle = moved || q.x.more || npend || nlate || gn_ticks() - sent < GN_AWAKE ? 0 : idle + 1;
     }
     gn_stop(&g);
     gn_log(&g, "the doorbell closed (ifdown, or netd is gone): the chip stopped");
