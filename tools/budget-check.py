@@ -3,7 +3,7 @@
 """tools/budget-test.sh's documents, scripts and checks (DESIGN D127 6.2, docs/d127-office.md 18).
 
     budget-check.py data BUDGET DIR          the documents, made by tools/budget-host-test.c's program BUDGET
-    budget-check.py script rtg|small|items|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    budget-check.py script rtg|small|items|kept|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     budget-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import datetime
@@ -121,6 +121,9 @@ def dump(name, w, h):
     return ["moveto %d %d" % (w - 6, h - 6), "sleep 60", "dump /root/zb/%s.raw" % name]
 
 
+CHART_NOV = (680, 215)                  # the year's chart, November's bars
+
+
 def script(part):
     s = ["session", "sleep 1500"]
     run = "run /bin/zenith-budget -v -d %s -at 30 40 -size 730 480 /root/zb/" % TODAY
@@ -135,7 +138,7 @@ def script(part):
         s += [run + "home.zbudget /root/zb/bank.csv", "sleep 4000"] + dump("rtg-imported", w, h)
         s += letter("f", CTRL, 300) + typ("ica\n") + ["sleep 400"] + key(RET, None, 400) + typ("\t\tFood\n") + ["sleep 500"] + dump("rtg-learnt", w, h) + key(ESC, None, 300)
         s += typ("t") + ["sleep 300"] + typ("2000\tSav\t\tTo savings\n") + ["sleep 300"] + key(ESC, None, 200)
-        s += key(F[3], None, 500) + dump("rtg-month", w, h) + key(DOWN) * 9 + key(F[4], None, 500) + dump("rtg-year", w, h)
+        s += key(F[3], None, 500) + dump("rtg-month", w, h) + key(DOWN) * 9 + key(F[4], None, 700) + dump("rtg-year", w, h) + key(DOWN) * 6 + ["sleep 300"] + dump("rtg-year-food", w, h) + ["moveto %d %d" % CHART_NOV, "sleep 60", "left 1", "sleep 60", "left 0", "sleep 700"] + dump("rtg-year-click", w, h) + key(RIGHT, None, 400)
         s += key(F[5], None, 500) + key(F[2], None, 400) + key(DOWN) * 3 + dump("rtg-transactions", w, h) + key(F[6], None, 500) + dump("rtg-accounts", w, h)
         s += key(F[7], None, 400) + typ("a") + ["sleep 300"] + typ("2026-12-20\t129\tSubs\t\tSpotify\tmonth\n") + ["sleep 500"] + dump("rtg-recurring", w, h)
         s += key(F[8], None, 400) + dump("rtg-categories", w, h) + key(F[9], None, 400) + dump("rtg-rules", w, h)
@@ -159,6 +162,11 @@ def script(part):
         s += key(F[5], None, 500) + dump("small-transactions", w, h) + typ("a") + ["sleep 300"] + typ("99\tFood") + dump("small-form", w, h) + key(ESC, None, 300)
         s += key(F[6], None, 400) + dump("small-accounts", w, h)
         s += letter("s", CTRL, 900) + letter("w", CTRL, 600)       # (saved first: a log out waits for unsaved work)
+    elif part == "kept":
+        w, h = 800, 600
+        s += [run + "kept.zbudget", "sleep 3000"] + typ("a") + ["sleep 300"] + typ("77,50\tFood\t\tnever saved\n") + ["sleep 200"] + key(ESC, None, 900)
+        s += ["run /bin/sh /root/zb/kill9.sh zenith-budget", "sleep 800", run + "kept.zbudget", "sleep 3000"] + dump("kept-asked", w, h)
+        s += key(LEFT, None, 200) * 2 + key(RET, None, 1200) + dump("kept-back", w, h) + letter("s", CTRL, 900) + letter("w", CTRL, 800)
     elif part == "speed":
         s += [run + "ten.zbudget", "sleep 6000"]
         s += key(DOWN, None, 150) * 8 + key(LEFT, None, 400) * 3 + key(RIGHT, None, 400) * 3 + key(F[4], None, 1500) + key(F[5], None, 800) + key(DOWN, None, 150) * 25 + key(DOWN, SHIFT, 300) * 6
@@ -276,7 +284,11 @@ def run_check(out, serial, parts):
         c = open(out + "/transactions.csv", encoding="utf-8").read().split("\n") if os.path.exists(out + "/transactions.csv") else []
         check(c[:1] == ["Date;Amount;Category;Account;To;Note"] and len(c) == len([x for x in t if x[0] >= day(2026, 12, 1)]) + 11 and "2026-12-10;-345,60;Food;Bank account;;ICA NÄRA GÄVLE" in c, "rtg: the transactions as CSV (%d lines)" % len(c))
         check(any(x.startswith("month 2026-11: In 28 450,00") for x in say), "rtg: the month before")
-        for n in ("empty", "added", "over", "imported", "learnt", "month", "year", "transactions", "accounts", "recurring", "categories", "rules", "november"):
+        c = [x for x in say if x.startswith("chart of ")]
+        check(c[:1] and c[0].startswith("chart of income and expenses, highest ") and any(x.startswith("chart of Food, highest ") for x in c), "rtg: the year's chart: the whole, then the chosen category: %s" % c[:9])
+        i = say.index(c[-1]) if c else len(say)
+        check(any(x.startswith("month 2026-11:") for x in say[i:]), "rtg: a click on a month's bars shows it")
+        for n in ("empty", "added", "over", "imported", "learnt", "month", "year", "year-food", "year-click", "transactions", "accounts", "recurring", "categories", "rules", "november"):
             check(pixels(out, "rtg-" + n, 800, 600) is not None, "rtg: a picture, " + n)
         p = pixels(out, "rtg-month", 800, 600)
         red = sum(1 for x in p if x[2] > 170 and x[1] < 110 and x[0] < 110) if p else 0     # (B G R)
@@ -296,6 +308,15 @@ def run_check(out, serial, parts):
         for n in ("month", "scrolled", "year", "transactions", "form", "accounts"):
             check(pixels(out, "small-" + n, 640, 256) is not None, "small: a picture at 640 x 256, " + n)
         check(has("opened home2.zbudget"), "small: the document opened")
+    if "kept" in parts:
+        i = say.index("kept") if "kept" in say else len(say)
+        check(i < len(say) and "closed" not in say[:i] and any(x.startswith("kept work back: ") for x in say[i:]) and any(x.startswith("saved kept.zbudget") for x in say[i:]), "kept: a line kept, Budget killed, the work taken back and saved")
+        d = host(out, [cmd("load", out + "/kept.zbudget"), "dump"])
+        check(sum("never saved" in x for x in d) == 1, "kept: the line is in the document, once: %s" % [x for x in d if "never" in x])
+        u = open(out + "/unsaved.txt").read()
+        check("not found" not in u and "zenith-budget-" not in u, "kept: no copy is left after it: %s" % u[-200:])
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
+        check(None not in p and p[0] != p[1], "kept: pictures of the question and of the work back")
     if "speed" in parts:
         for x in say:
             if x.startswith(("opened", "saved", "view", "shown")):

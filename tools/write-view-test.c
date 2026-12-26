@@ -209,13 +209,14 @@ int dpy_call(int type, unsigned a0, unsigned a1, unsigned a2, unsigned a3)
     return -ENODEV;                     /* (the pointer a real program hands over does not fit a PC's int: as the chipset's server, no clipboard) */
 }
 /* ---- the tools' frame, the keys, the clock, the parts, the pictures ---- */
-void zx_kit_app(const char *prog, void (*setting)(const char *key, const char *value), int *w, int *h) { (void)prog; (void)w; (void)h; if (getenv("WV_SPELL") && *getenv("WV_SPELL")) setting("spelling", "yes"); }
+void zx_kit_app(const char *prog, void (*setting)(const char *key, const char *value), int *w, int *h) { (void)prog; (void)w; (void)h; if (getenv("WV_SPELL") && *getenv("WV_SPELL")) setting("spelling", "yes"); if (getenv("WV_SAVE")) setting("autosave", getenv("WV_SAVE")); }
 void zx_setting_set(const char *key, const char *value) { (void)key; (void)value; }
 void zx_size_save(const char *prog, int w, int h) { (void)prog; (void)w; (void)h; }
 int keys_load(struct keyset *ks, const char *def, unsigned deflen, const char *prog) { (void)ks; (void)def; (void)deflen; (void)prog; return 0; }
 int keys_prefix(const struct keyset *ks, int k) { (void)ks; (void)k; return 0; }
 const struct kbind *keys_find(const struct keyset *ks, int k1, int k2) { (void)ks; (void)k1; (void)k2; return 0; }
 int keys_code(const struct dpyev *e) { (void)e; return 0; }
+u32 wv_later;
 u32 zlocal(u32 t) { return t; }         /* (the library's local time) */
 const unsigned long wpdfimp_n, wpdfimp_hash, wfilesimp_n, wfilesimp_hash, spellimp_n, spellimp_hash;
 char *const wpdfimp_tab[1], *const wfilesimp_tab[1], *const spellimp_tab[1];
@@ -374,6 +375,9 @@ static int step1(void)
             }
         } else if (!strcmp(line, "answer")) { if (!wv_test_answer(arg)) puts("ERR nothing is asked"); }
         else if (!strcmp(line, "button")) press(atoi(arg));
+        else if (!strcmp(line, "wait")) wv_later += (u32)atoi(arg);
+        else if (!strcmp(line, "die")) { printf("closed 0, %d failures: died\n", fails); fflush(stdout); _exit(fails ? 1 : 0); }     /* (a reset: nothing more is done) */
+        else if (!strcmp(line, "gone")) { fflush(stdout); return -1; }      /* (the display went away) */
         else if (!strcmp(line, "choose")) snprintf(choose_next, sizeof choose_next, "%s", arg);
         else if (!strcmp(line, "click")) { int x = 0, y = 0, d = 0; sscanf(arg, "%d %d %d", &x, &y, &d); click(x, y, d, 0); }
         else if (!strcmp(line, "drag")) { int x = 0, y = 0; sscanf(arg, "%d %d", &x, &y); drag_to(x, y); }

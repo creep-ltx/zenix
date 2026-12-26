@@ -11,6 +11,8 @@
 struct pdfw;
 #define PW_A4_W 595276
 #define PW_A4_H 841890
+#define PW_LETTER_W 612000
+#define PW_LETTER_H 792000
 /* out: the next bytes of the file -> 0, or < 0: the writing ends with that. title UTF-8, may be 0. -> 0: no memory */
 struct pdfw *pw_new(int (*out)(void *ctx, const void *p, unsigned n), void *ctx, const char *title);
 /* a font from a .ttf in memory (kept by the caller until pw_end) -> its number, -EINVAL, -ENOMEM */

@@ -26,6 +26,9 @@ DESCRIPTION
     Year        the categories down, the twelve months across (the four
                 quarters where a window is too narrow), the year's sums.
                 A number over its budget is red and has a ! after it.
+                Above it, in a high enough window, a chart: income and
+                expenses a month; on a category's line that category,
+                its budget a line over the bars. Click a month to see it
     Transactions
                 the lines of the month, the year or all (F3), newest
                 first; a click on a heading sorts by it. Ctrl+F or /
@@ -136,10 +139,23 @@ FILES
                         zenith-sheet's PDF writer and its .xlsx and .ods
                         (the package zenith-sheet)
     ~/.config/zenith-budget/keys      the keys
-    ~/.config/zenith-budget/settings  document PATH, window W H (kept by
-                                      the program)
+    ~/.config/zenith-budget/settings  document PATH, autosave MINUTES (0-60),
+                                      window W H (kept by the program)
+    ~/.cache/zenith-office/unsaved/zenith-budget-...
+                                      the unsaved document of a Budget that
+                                      runs, or ended without saving
 
 NOTES
+    The document as it is in the window is kept by itself in a file of its
+    own while it has changes that are in no file: a moment after you stop
+    typing, then at most once in "autosave" minutes (1; 0 turns it off).
+    Your own file is never touched by it. When Budget ends without saving
+    (the power, a reset, a crash) the next Budget offers what was kept: Get
+    it back, Throw away, or Later (asked again next time). Left button,
+    or the arrow keys and Return. If your file was changed since then the
+    work comes back as an untitled document, so that neither is lost. The
+    kept file goes when you save, close or let the changes go.
+
     Amounts are exact: whole numbers of the smallest unit (two decimals),
     below 10 000 000 000 000,00. One currency, shown as kr; days are
     shown as 2026-12-24.
@@ -162,7 +178,7 @@ NOTES
     (said). A balance column is not checked against the account.
 
     Not there yet: split payments, savings goals, loans, several
-    currencies, the banks' OFX and CAMT files, a chart of the year.
+    currencies, the banks' OFX and CAMT files.
 
 EXAMPLES
     zenith-budget

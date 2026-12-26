@@ -8,6 +8,7 @@
 #   filter  a filter by the keys and the pointer: values, a condition, taken off, undone; rows hidden; copied, saved
 #   chart  a chart made, changed by its cells, moved and sized by the keys and the pointer, its kind changed, printed, saved
 #   small  the same card of 640 x 256: a document opened, moved about in
+#   kept   (d127-office.md 22) a cell typed, Sheet killed, started again: what was not saved is offered, taken back, saved
 #   speed  (asked for only) 1000 formulas computed, keys timed: with OFF_CONF another processor's figures
 #   floor  (asked for only, with ZENIX_FSUAE_SET=fast_memory=4096: the least Zenix is made for) zdesk, 10000 cells of an
 #          .xlsx changed and saved, a document too large
@@ -22,7 +23,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-off-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-office.XXXXXX")}; mkdir -p "$OUT"
 B=${OFF_BUILD:-$OUT/build}           # (OFF_BUILD: a build kept between runs)
 [ -n "$ZT_KEEP$OFF_BUILD" ] || trap 'rm -rf "$B"' EXIT
-PARTS=${*:-${OFF_PART:-rtg files filter chart small chip}}
+PARTS=${*:-${OFF_PART:-rtg files filter chart kept small chip}}
 [ -n "$OFF_BUILD" ] && rm -f "$B/zenix.hdf"
 tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-sheet.zx" "$B/zenith-office-pdf" "$B/zenith-office-files" "$B/zenith-office-filt" "$B/zenith-office-chart" >"$OUT/build.log" 2>&1 ||
@@ -35,7 +36,8 @@ rm -rf "$D"; mkdir -p "$D"
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
     display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
 python3 tools/office-check.py data "$OUT/office" "$D" || { echo "FAIL the test documents"; exit 1; }
-for p in rtg small files filter chart speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
+for p in rtg small files filter chart kept speed; do python3 tools/office-check.py script $p > "$D/s-$p.txt" || exit 1; done
+printf '#!/bin/sh\nkill -9 $(pgrep $1)\n' > "$D/kill9.sh"     # (kept: a program's end without a word)
 {
     echo "mkdir /root/zo"
     for f in "$D"/*; do echo "write $f /root/zo/$(basename "$f")"; done
@@ -51,7 +53,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
     echo "sleep 2"
     for p in $PARTS; do
         case $p in
-        rtg|small|files|filter|chart|speed)
+        rtg|small|files|filter|chart|kept|speed)
             wh=800x600; [ $p = small ] && wh=640x256
             echo "send mkdir -p /.config/zenith; echo theme ${OFF_THEME:-daylight} > /.config/zenith/settings\\r"
             echo "sleep 2"
@@ -70,6 +72,7 @@ ZENIX_FSUAE_SET="${ZENIX_FSUAE_SET:-fast_memory=8192}" ZENIX_BUILD="$B" python3 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zo.fs-uae" "$OUT/zo-script.txt" "$OUT/zo" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zo-serial-all.txt; tr -d '\r' < "$OUT/zo.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
+debugfs -R "ls -l /.cache/zenith-office/unsaved" "$B/zenix.hdf" > "$OUT/unsaved.txt" 2>&1
 debugfs -R "ls -l /root/zo" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zsheet$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$' | while read -r f; do
     debugfs -R "dump /root/zo/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1
     case $f in

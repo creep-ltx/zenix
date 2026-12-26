@@ -165,7 +165,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -178,6 +178,16 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             else if (r2) printf("error %d\n", r2);
         } else if (!strcmp(op, "show")) { area(a1, &a); bk_shown(B, bk_cell(B, a.sh, a.r0, a.c0), t, sizeof t, 0); puts(t); }
         else if (!strcmp(op, "edit")) { area(a1, &a); bk_edit_text(B, bk_cell(B, a.sh, a.r0, a.c0), t, sizeof t); puts(t); }
+        else if (!strcmp(op, "replace")) {      /* replace A1:C9 WHAT [WITH]: each cell's places, one step */
+            int n = 0, bad = 0;
+            area(a1, &a);
+            char *w = strchr(rest, ' '), *to = w ? strchr(w + 1, ' ') : 0;
+            if (to) *to++ = 0;
+            bk_begin(B, "replace");
+            for (int y = a.r0; w && y <= a.r1; y++) for (int x = a.c0; x <= a.c1; x++) { int k = bk_replace(B, a.sh, y, x, w + 1, to); if (k < 0) bad++; else n += k; }
+            r = bk_end(B);
+            printf("replaced %d, %d refused%s\n", n, bad, r ? ", error" : "");
+        }
         else if (!strcmp(op, "undo")) { const char *w = bk_undo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "redo")) { const char *w = bk_redo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "rows") || !strcmp(op, "cols")) {
@@ -271,6 +281,37 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             if (!bk_filter_area(B, &a, &d)) { free(f); puts("nothing"); }
             else { f->r0 = d.r0; f->c0 = d.c0; f->r1 = d.r1; f->c1 = d.c1; bk_filter(B, a.sh, f); fx_refname(d.r0, d.c0, u); fx_refname(d.r1, d.c1, v); printf("%s:%s\n", u, v); }
             if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "page")) {        /* page SHEET A1:C9|- FIRST-LAST|- MM FLAGS: how it is printed */
+            struct pageset p = { 0, 0, -1, -1, 0, -1, 15, 0 };
+            char u[40] = "-", v[40] = "-";
+            int mm = 15, fl = 0;
+            sscanf(rest, "%*s %39s %39s %d %d", u, v, &mm, &fl);
+            if (u[0] != '-') { area(u, &a); p.r0 = a.r0; p.c0 = a.c0; p.r1 = a.r1; p.c1 = a.c1; }
+            if (v[0] != '-') { sscanf(v, "%d-%d", &p.h0, &p.h1); p.h0--; p.h1--; }
+            p.mm = (u8)mm;
+            p.flags = (u8)fl;
+            bk_begin(B, name);
+            bk_page(B, atoi(a1), &p);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "name")) {       /* name 1!A1:C9 [TEXT] */
+            area(a1, &a);
+            bk_begin(B, name);
+            bk_name(B, &a, a2[0] ? a2 : 0);
+            if ((r = bk_end(B))) printf("error %d\n", r);
+        } else if (!strcmp(op, "names")) {
+            for (int i = 0; i < B->nnm; i++) {
+                char u[16], v[16];
+                fx_refname(B->nm[i].a.r0, B->nm[i].a.c0, u);
+                fx_refname(B->nm[i].a.r1, B->nm[i].a.c1, v);
+                printf("%s%s %d!%s:%s", i ? ", " : "", B->nm[i].s, B->nm[i].a.sh, u, v);
+            }
+            puts(B->nnm ? "" : "none");
+        } else if (!strcmp(op, "pages")) {
+            const struct pageset *p = B->sh[atoi(a1)]->pr;
+            char u[16] = "-", v[16] = "-";
+            if (!p) { puts("usual"); continue; }
+            if (p->r1 >= 0) { fx_refname(p->r0, p->c0, u); fx_refname(p->r1, p->c1, v); }
+            printf("%s:%s %d-%d %d %d\n", u, v, p->h0 + 1, p->h1 + 1, p->mm, p->flags);
         } else if (!strcmp(op, "unfilter")) { bk_begin(B, name); bk_filter(B, atoi(a1), 0); bk_end(B); }
         else if (!strcmp(op, "filter")) {       /* filter SHEET COLUMN list|and|or|top|bottom|toppct|bottompct|clear [text|text...] */
             int sh = atoi(a1), n = 0;

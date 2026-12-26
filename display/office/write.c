@@ -13,6 +13,7 @@
 #include "wfile.h"
 #include "wprint.h"
 #include "iff.h"
+#include "keep.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -1158,6 +1159,7 @@ static void (*after)(void);             /* what waits for the document to be sav
 static const char *want_ext = ".zwrite";
 static void newdoc(struct wdoc *d, const char *p, struct wpos at)
 {
+    keep_drop();                        /* (the one before it was saved, or let go) */
     wl_free(&L);
     wv_obj_forget();                    /* (its pictures made for the screen) */
     wd_free(D);
@@ -1400,6 +1402,22 @@ static void on_drop(struct zt_win *w, const char *paths)
     if (k > 4 && (!strcmp(drop_p + k - 4, ".png") || !strcmp(drop_p + k - 4, ".jpg") || !strcmp(drop_p + k - 5, ".jpeg"))) { wv_picture(drop_p); return; }
     unless_changed(do_drop);
 }
+/* the work in no file, kept (keep.h) */
+static int keep_pack(u8 **d) { return wd_pack(D, cur, zoom_mode == 2 ? zoom_pct : zoom_mode, d); }
+static int keep_take(const char *p, u8 *b, unsigned n)
+{
+    struct wpos z = { 0, 0 };
+    struct wdoc *d = wd_unpack(b, n, 0, 0);
+    if (!d) { info(ZTI_ERROR, 0, "The unsaved work: %s", wd_why); return -1; }
+    newdoc(d, kind_of(p) == WK_NONE ? p : "", z);         /* (another program's file: what it had besides is not in here) */
+    D->saved = D->edits - 1;
+    show_title();
+    say("kept work back: %d paragraphs", D->np);
+    return 0;
+}
+static unsigned keep_edits(void) { return D->edits; }
+static void keep_done(void) { win->focus = view; }
+static struct keep_ui kui = { 0, keep_take, unless_changed, keep_edits, keep_done };
 /* a PDF: how a document is printed. The writer is a part of the program, loaded for it and given back after */
 extern const unsigned long wpdfimp_n, wpdfimp_hash;
 extern char *const wpdfimp_tab[];
@@ -1959,6 +1977,7 @@ static void setting(const char *k, const char *v)
     else if (!strcmp(k, "tools")) tools_on = strcmp(v, "no") != 0;
     else if (!strcmp(k, "zoom")) { if (!strcmp(v, "width")) zoom_mode = 0; else if (!strcmp(v, "text")) zoom_mode = 1; else if (atoi(v) >= 50 && atoi(v) <= 300) { zoom_mode = 2; zoom_pct = atoi(v); } }
     else if (!strcmp(k, "spelling")) wv_spell_on = !strcmp(v, "yes");
+    else keep_setting(k, v);
 }
 static void status(void)
 {
@@ -2053,6 +2072,9 @@ int main(int argc, char **argv)
     resized();
     wv_spell_start();
     if (a < argc) open_file(argv[a]);
+    keep_start(ME);
+    kui.bar = bar;
+    keep_ask(&kui);
     zt_step(0);
     say("shown in %u ms (%dx%d, %d%% of a point a pixel, %d pages)", (sys_hrtime() - t0) / 709u, win->w, win->h, ZX * 100 / 1333, D->npg);
     while (!quit) {
@@ -2060,6 +2082,9 @@ int main(int argc, char **argv)
         resized();
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();
+        int r = keep_tick(changed(), D->edits, wv_path, keep_pack);
+        if (r < 0) info(ZTI_WARN, 0, "The unsaved work cannot be kept: %s", why(r));
+        else if (r) say("kept");
         if (zt_step(more_pages ? 0 : 50) < 0) break;
         if (asking && win->focus != ask_f) answered();
         if (key_at && wv_verbose) {
@@ -2081,6 +2106,8 @@ int main(int argc, char **argv)
             status_due = 1;
         }
     }
+    if (quit || !changed()) keep_drop();
+    else if (keep_minutes) keep_now(wv_path, keep_pack);  /* (the display is gone) */
     zx_size_save(ME, win->w, win->h);
     wv_obj_forget();
     say("closed");

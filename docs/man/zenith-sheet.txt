@@ -54,13 +54,38 @@ DESCRIPTION
     to its texts; a column's edge in the header is dragged too, a double
     click there fits it. Everything done can be undone, step by step.
 
+    Cells can have a name: Insert, Name these cells asks for it (letters
+    and digits, _ and . after a letter; no name: it is taken away). A
+    formula takes it for the cells, =SUM(Food), on any sheet, and Go to
+    goes there; the name stands before the field when its cells are
+    chosen. It follows its cells. One area has one name: a new one takes
+    the old one's place in the formulas too, and a name given to other
+    cells takes its formulas along.
+
+    The Colours menu gives the chosen cells a text colour, a fill and
+    lines: a box around them all, lines around each, or none. Colours are
+    kept for Excel and LibreOffice and printed; on a screen with few
+    colours the nearest is shown, and a text is made readable on its fill.
+
     Sort up and Sort down order the chosen rows, or the block of filled
     cells around the cursor (its headings stay on top), by the cursor's
     column; formulas go along with their rows. Find (Ctrl+F, F3 the next
     one), Go to and Rename the sheet ask in the field above the cells.
+    Replace (Ctrl+H) asks for two texts, then at each cell that has the
+    first: Replace, All or Skip. It works on what the cell has to edit,
+    so also on a formula's names and numbers, without regard to capitals:
+    in the chosen cells, or with one cell chosen in the whole sheet from
+    the cursor on. A formula that would become wrong stays as it was, and
+    their number is said. Rows not shown are left alone.
     PDF... writes the shown sheet as a PDF, how it is printed: A4, upright
     or on its side, made smaller to fit its width (to 45 per cent, then
-    more pages beside each other).
+    more pages beside each other). The Page menu sets it for the sheet,
+    and the document keeps it: only the chosen cells or the whole sheet,
+    the chosen rows on the top of every page (the same rows again: no
+    more), upright or on its side, A4 or Letter, fitted to the width or
+    full size, margins of 5 to 50 mm. Each choice says what is set now,
+    and can be undone; the cells and rows follow rows and columns put in
+    and taken out.
 
     Filters show some rows of a list and hide the rest. Data, Filter
     (Ctrl+L) puts an arrow in each heading of the list around the cursor
@@ -98,7 +123,8 @@ DESCRIPTION
     under their own names: values, formulas, number formats, bold, italic,
     underlined, colours, lines, alignment, column widths, the rows and
     columns that stay in view, filters, hidden rows, charts of the four
-    kinds, all the sheets. Save for Excel and Save for
+    kinds, all the sheets, what is printed (.ods: the cells and the rows on
+    every page only). Save for Excel and Save for
     LibreOffice give a document such a name; so does Save as with a name
     that ends in .xlsx or .ods. What such a file has that Sheet does not
     keep (other charts, pictures, merged cells, comments ...) is said
@@ -148,11 +174,27 @@ FILES
     /usr/lib/zenith-office/chart     charts, loaded for a document with one
     ~/.config/zenith-sheet/keys      the keys
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
+                                     autosave MINUTES (0-60),
                                      window W H (kept by the program)
     ~/.cache/zenith-office/clip      the cells copied last, with their
                                      formulas and looks
+    ~/.cache/zenith-office/unsaved/zenith-sheet-...
+                                     the unsaved document of a Sheet that
+                                     runs, or ended without saving
 
 NOTES
+    The document as it is in the window is kept by itself in a file of its
+    own while it has changes that are in no file: a moment after you stop
+    typing, then at most once in "autosave" minutes (1; 0 turns it off).
+    Your own file is never touched by it. When Sheet ends without saving
+    (the power, a reset, a crash) the next Sheet offers what was kept: Get
+    it back, Throw away, or Later (asked again next time). Left button,
+    or the arrow keys and Return. If your file was changed since then the
+    work comes back as an untitled document, so that neither is lost. The
+    kept file goes when you save, close or let the changes go. Work on
+    an .xlsx, .ods or .csv comes back untitled: the kept file is Sheet's
+    own kind.
+
     At most 1048576 rows, 16384 columns and 250 sheets, as memory allows:
     a filled cell takes about 20 bytes, a formula about 60 more. A
     formula is at most 8192 characters, 64 levels deep, with 255
@@ -164,11 +206,12 @@ NOTES
     parts and the rest as one, and no negative ones. Copying cells does
     not copy a chart that lies on them.
 
-    Not there yet: replacing, merged cells, more than one text line in a
-    cell, names for areas, the financial and statistical functions, lists
+    Not there yet: merged cells, more than one text line in a
+    cell, the financial and statistical functions, lists
     in { }, charts with series piled up or with two axes, hidden columns.
 
-    From .xlsx and .ods: a formula's names for cells become the cells;
+    From .xlsx and .ods: names for cells are kept; a name
+    of one sheet only, or of something else, becomes what it stands for;
     formats Sheet does not have (fractions, conditions) show as plain
     numbers; texts end at 32767 bytes, sheets' names at 31.
     Other programs count in 15 digits and may round longer numbers. A file

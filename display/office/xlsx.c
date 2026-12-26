@@ -119,13 +119,40 @@ static void wb_open(struct xml *x, const char *el)
     } else if (is(el, "workbookProtection") && xa_on(x, "lockStructure", 0)) left(L_PROTECT);
     else if (is(el, "pivotCache")) left(L_PIVOT);
 }
+/* Excel's own names for what is printed: 'A sheet'!$A$1:$C$9, 'A sheet'!$1:$2; more of them after commas */
+static void prints(struct xml *x, const char *s, int titles)
+{
+    struct pageset *p = X->defsheet >= 0 ? zd_page(X->j, X->defsheet) : 0;
+    if (!p) { if (X->defsheet >= 0) x->err = -ENOMEM; return; }
+    for (int had = 0; *s; had = 1) {
+        const char *a = s;
+        int q = 0, n, r[2] = { 0, 0 };
+        for (; *s && (q || *s != ','); s++) { if (*s == '\'') q = !q; else if (*s == '!' && !q) a = s + 1; }
+        n = (int)(s - a);
+        if (*s) s++;
+        if (titles) {
+            const char *t = a;
+            for (int i = 0; i < 2; i++) {
+                if (*t == '$') t++;
+                while (*t >= '0' && *t <= '9' && r[i] <= FX_ROWS) r[i] = r[i] * 10 + *t++ - '0';
+                if (!i && *t == ':') t++;
+            }
+            if (t != a + n || r[0] < 1 || r[1] < r[0] || r[1] > FX_ROWS || p->h1 >= 0) left(L_PRINT);   /* (columns on every page) */
+            else { p->h0 = r[0] - 1; p->h1 = r[1] - 1; }
+        } else {
+            struct area u;
+            if (had || fx_parse_area(a, n, &u) != n || u.r1 < u.r0 || u.c1 < u.c0) left(L_PRINT);       /* (more than one) */
+            else { p->r0 = u.r0; p->c0 = u.c0; p->r1 = u.r1; p->c1 = u.c1; }
+        }
+    }
+}
 static void wb_close(struct xml *x, const char *el)
 {
     if (!is(el, "definedName")) return;
     x->to = 0;
     const char *n = X->defname;
     if (!n || !X->V.p) return;
-    if (!strncmp(n, "_xlnm.", 6)) { if (!strncmp(n + 6, "Print", 5)) left(L_PRINT); return; }
+    if (!strncmp(n, "_xlnm.", 6)) { if (!strncmp(n + 6, "Print_", 6)) prints(x, X->V.p, n[12] == 'T'); return; }
     if (zf_name(&X->f, n, X->V.p, X->defsheet)) x->err = -ENOMEM;
 }
 static void app_open(struct xml *x, const char *el) { x->to = is(el, "Application") ? &X->V : 0; }
@@ -508,6 +535,20 @@ static void sh_open(struct xml *x, const char *el)
     else if (is(el, "sheetProtection")) left(L_PROTECT);
     else if (is(el, "tablePart")) left(L_TABLES);
     else if (is(el, "rowBreaks") || is(el, "colBreaks")) left(L_PRINT);
+    else if (is(el, "pageSetUpPr") || is(el, "pageMargins") || is(el, "pageSetup")) {
+        struct pageset *p = zd_page(X->j, X->sh);
+        if (!p) { x->err = -ENOMEM; return; }
+        if (el[4] == 'M') {             /* (inches; one for all four sides) */
+            int m = (v = xa(x, "left")) ? zd_milli(v, 0) : 0;
+            if (m > 0) p->mm = (u8)(m > 1968 ? PS_MMMAX : m < 197 ? PS_MMMIN : (m * 254 + 5000) / 10000);
+        } else if (is(el, "pageSetUpPr")) p->flags |= xa_on(x, "fitToPage", 1) ? 0 : PS_FULL;
+        else {
+            int paper = xa_int(x, "paperSize", 9), pc = xa_int(x, "scale", 100);
+            if ((v = xa(x, "orientation")) && is(v, "landscape")) p->flags |= PS_SIDE;
+            if (paper == 1) p->flags |= PS_LETTER;
+            if ((paper != 1 && paper != 9) || pc != 100) left(L_PRINT);
+        }
+    }
 }
 /* <c r="B7" s="3"><f>A1*2</f><v>12</v></c>, whole and written so: most of a file, read in one go. Anything else in it, or
  * its end in the next piece: 0, and it comes element by element as all the rest */
@@ -1004,7 +1045,8 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     snprintf(nm, sizeof nm, "%d", sh + 1);
     snprintf(t, 60, "xl/worksheets/sheet%d.xml", sh + 1);
     zo_begin(o, t, 0);
-    zo_f(o, XMLHEAD "<worksheet " NS "spreadsheetml/2006/main\" " NR "><sheetViews><sheetView %sworkbookViewId=\"0\">", sh ? "" : "tabSelected=\"1\" ");
+    zo_f(o, XMLHEAD "<worksheet " NS "spreadsheetml/2006/main\" " NR ">%s<sheetViews><sheetView %sworkbookViewId=\"0\">",
+         !h->pr ? "" : h->pr->flags & PS_FULL ? "<sheetPr><pageSetUpPr fitToPage=\"0\"/></sheetPr>" : "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>", sh ? "" : "tabSelected=\"1\" ");
     const char *pane = "";
     if (h->fr || h->fc) {
         fx_refname(h->top > h->fr ? h->top : h->fr, h->left > h->fc ? h->left : h->fc, nm);
@@ -1069,6 +1111,15 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     hidden_out(o, h, at, h->nhid);
     zo_s(o, "</sheetData>");
     if (h->flt) filter_out(o, h->flt);
+    if (h->pr) {
+        int m = h->pr->mm * 100000 / 254;       /* 1/10000 inch */
+        char u[12];
+        snprintf(u, sizeof u, "%d.%04d", m / 10000, m % 10000);
+        if (m < 10000) u[0] = '0';
+        zo_f(o, "<pageMargins left=\"%s\" right=\"%s\" top=\"%s\" bottom=\"%s\" header=\"0.1\" footer=\"0.1\"/>", u, u, u, u);
+        zo_f(o, "<pageSetup paperSize=\"%d\"%s orientation=\"%s\"/>", h->pr->flags & PS_LETTER ? 1 : 9, h->pr->flags & PS_FULL ? "" : " fitToHeight=\"0\"",
+             h->pr->flags & PS_SIDE ? "landscape" : "portrait");
+    }
     if (ncharts(h)) zo_s(o, "<drawing r:id=\"rId1\"/>");
     zo_s(o, "</worksheet>");
     zo_end(o);
@@ -1111,17 +1162,38 @@ int xlsx_write(struct filejob *j)
         zo_f(o, "\" sheetId=\"%d\" r:id=\"rId%d\"/>", i + 1, i + 1);
     }
     zo_s(o, "</sheets>");
-    for (int i = 0, any = 0; i <= b->nsh; i++) {        /* (Excel's own name for each filter) */
+    if (b->nnm) zo_s(o, "<definedNames>");
+    for (int i = 0, any = b->nnm > 0; i <= b->nsh; i++) {        /* (Excel's own names: each filter, what is printed) */
         const struct filter *q = i < b->nsh ? b->sh[i]->flt : 0;
         char u[16], v[16];
-        if (i == b->nsh) { if (any) zo_s(o, "</definedNames>"); break; }
-        if (!q) continue;
-        if (!any++) zo_s(o, "<definedNames>");
-        zo_f(o, "<definedName name=\"_xlnm._FilterDatabase\" localSheetId=\"%d\" hidden=\"1\">'", i);
-        for (const char *p = b->sh[i]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
-        fx_colname(q->c0, u);
-        fx_colname(q->c1, v);
-        zo_f(o, "'!$%s$%d:$%s$%d</definedName>", u, q->r0 + 1, v, q->r1 + 1);
+        if (i == b->nsh) {
+            for (int k = 0; k < b->nnm; k++) {
+                const struct area *a = &b->nm[k].a;
+                zo_s(o, "<definedName name=\"");
+                zo_esc(o, b->nm[k].s, (int)strlen(b->nm[k].s), 0);
+                zo_s(o, "\">'");
+                for (const char *p = b->sh[a->sh]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+                fx_colname(a->c0, u);
+                fx_colname(a->c1, v);
+                zo_f(o, "'!$%s$%d", u, a->r0 + 1);
+                if (a->r0 != a->r1 || a->c0 != a->c1) zo_f(o, ":$%s$%d", v, a->r1 + 1);
+                zo_s(o, "</definedName>");
+            }
+            if (any) zo_s(o, "</definedNames>");
+            break;
+        }
+        const struct pageset *g = b->sh[i]->pr;
+        for (int k = 0; k < 3; k++) {
+            static const char *const nm[3] = { "_FilterDatabase", "Print_Area", "Print_Titles" };
+            if (k == 0 ? !q : !g || (k == 1 ? g->r1 : g->h1) < 0) continue;
+            if (!any++) zo_s(o, "<definedNames>");
+            zo_f(o, "<definedName name=\"_xlnm.%s\" localSheetId=\"%d\"%s>'", nm[k], i, k ? "" : " hidden=\"1\"");
+            for (const char *p = b->sh[i]->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+            if (k == 2) { zo_f(o, "'!$%d:$%d</definedName>", g->h0 + 1, g->h1 + 1); continue; }
+            fx_colname(k ? g->c0 : q->c0, u);
+            fx_colname(k ? g->c1 : q->c1, v);
+            zo_f(o, "'!$%s$%d:$%s$%d</definedName>", u, (k ? g->r0 : q->r0) + 1, v, (k ? g->r1 : q->r1) + 1);
+        }
     }
     zo_s(o, "<calcPr fullCalcOnLoad=\"1\"/></workbook>");
     zo_end(o);

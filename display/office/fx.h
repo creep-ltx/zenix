@@ -112,6 +112,7 @@ struct sheet {
     unsigned *hid; int nhid;            /* rows not shown: bit r & 31 of hid[r / 32], for the first nhid rows (0: all are) */
     struct filter *flt;
     struct chart **ch; int nch;         /* the charts lying on it (0: a place left empty) */
+    struct pageset *pr;                 /* how it is printed (0: all of it, A4 upright, fitted to the width) */
 };
 struct fcol {                           /* a filter's condition on one column */
     struct fcol *next;
@@ -144,9 +145,13 @@ struct style {                          /* a cell's look; equal ones are shared 
 struct ustep;
 struct tile;
 struct tmpblk;
+/* a name for cells: in a formula it is the cells, with $ and their sheet; such a reference is shown by its name */
+struct aname { char s[32]; struct area a; };
+#define FX_NAMES 1000
 struct book {
     struct sheet *sh[FX_SHEETS];
     int nsh;
+    struct aname *nm; int nnm;          /* the names, in the order they came */
     struct style *style; int nstyle;
     char **fmt; int nfmt;               /* the format codes; FMT_N built in first */
     char point;                         /* the decimal point, '.' or ',' (then ';' between arguments) */
@@ -233,6 +238,8 @@ typedef int (*bk_tw)(void *ctx, int flags, const char *s, int n);       /* a tex
 int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int room, char *t, int cap, unsigned *colour);
 #define BK_COLW 88                      /* a column's width when none is set, in 1/8 of a digit: a date fits */
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
+int bk_textpos(const char *s, int n, const char *what, int m, int i);    /* what in s from i on, without case -> its place, -1 */
+int bk_replace(struct book *b, int sh, int r, int c, const char *what, const char *with);  /* in the cell's text to edit -> places; with 0: counted; -EINVAL: refused */
 int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno */
 int bk_mkfmt(struct book *b, const char *code);
 
@@ -275,6 +282,22 @@ int bk_hide(struct book *b, int sh, int r0, int r1, int on);   /* by hand; on 0:
 int bk_rawhide(struct sheet *s, int r0, int r1);        /* a file's, straight in */
 int bk_filter(struct book *b, int sh, struct filter *f);        /* f (malloc's, taken over) from now on, applied; 0: none */
 int bk_filter_area(const struct book *b, const struct area *a, struct area *o);        /* what a filter goes over -> 1 */
+/* how a sheet is printed (print.c). An area or heading rows that are not there end before they begin */
+struct pageset {
+    int r0, c0, r1, c1;                 /* the cells printed (r1 < 0: all; its last row or column may be the sheet's) */
+    int h0, h1;                         /* the rows that begin every page after them (h1 < 0: none) */
+    u8 mm;                              /* the margins: PS_MM .. */
+    u8 flags;                           /* PS_* */
+};
+#define PS_MM 15
+#define PS_MMMIN 5
+#define PS_MMMAX 50
+#define PS_SIDE 1                       /* the pages lie on their side */
+#define PS_LETTER 2                     /* 8.5 x 11 inches, not A4 */
+#define PS_FULL 4                       /* not made smaller to fit the width */
+int ps_ok(const struct pageset *p);     /* sound (a file's), 1; no matter what else is in it */
+int ps_plain(const struct pageset *p);  /* nothing in it that is not the usual */
+int bk_page(struct book *b, int sh, const struct pageset *p);   /* undoable; 0 or a plain one: the usual */
 int bk_filter_lines(struct book *b, int sh, int col, int at, int n);
 struct fcol *fl_new(int col, int kind, const char *const *t, int n);    /* n texts (t 0: none, n kept) */
 struct filter *fl_dup(const struct filter *f, int but);         /* without column but's condition (-1: all) */
@@ -321,6 +344,13 @@ int fx_colname(int c, char *o);         /* A, B ... XFD -> its length */
 int fx_refname(int r, int c, char *o);  /* B7 */
 /* a reference's text at s ("B7", "$A$1", "C1:D4", "A:A") -> the bytes taken, 0 none */
 int fx_parse_area(const char *s, int n, struct area *a);
+int fx_name_ok(const char *s, int n);   /* a name may be so: 1-31 bytes, begins with a letter or _, no cell's place */
+int bk_name_find(const struct book *b, const char *s, int n);   /* -> its number, -1 */
+int bk_name_at(const struct book *b, const struct area *a);     /* these cells' name -> its number, -1 */
+/* these cells are called so from now on (one name an area: another one they had goes); s 0: they have no name. Formulas follow, and
+ * those that waited for the name. Undoable */
+int bk_name(struct book *b, const struct area *a, const char *s);
+int bk_rawname(struct book *b, const char *s, const struct area *a);    /* a file's: no undo; 0, -EINVAL, -ENOMEM */
 
 /* the token at p -> its length in bytes (the code is sound) */
 extern const u8 fx_len[37];

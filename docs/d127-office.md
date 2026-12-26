@@ -541,9 +541,33 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: replace, merged cells, wrapped text, names for areas, conditional colours, borders and
-colours in the menus (the document and the drawing have them), autosave, a print area and page setup, the function
-parts.
+(Charts and filters: section 16.) From step 1: merged cells, wrapped text, conditional colours, the function parts.
+
+### 14.8 The page setup (2026-12-26, branch sheet-replace)
+
+A sheet's `struct pageset` (fx.h; none: everything, A4 upright, fitted, 15 mm): the area printed, the rows that begin every
+page after them (half a page of them at most), the margin, on its side, Letter, full size. Changed by the Page menu, undoable
+(`bk_page`), moved with rows and columns as filters are; an area whose rows all go is no area. Only filled cells of an area are
+printed. In `FORM ZSHT` the chunk `PAGE`: six i32 (the area's first row and column, last row and column, -1 without one;
+the first and last row on every page, the last -1 without), u8 the margin in mm, u8 flags (1 on its side, 2 Letter, 4 full size). In
+`.xlsx` `_xlnm.Print_Area`, `_xlnm.Print_Titles`, `pageMargins`, `pageSetup`, `pageSetUpPr`; columns on every page, several
+areas, other papers, a scale and breaks set by hand are named as left out ("page setup"). In `.ods` the print range and the
+header rows; paper, side and margins lie in LibreOffice's page styles: named as left out when such a file is written, not read. zenith-sheet
++2.6 KB, the part `pdf` +1.3 KB, `files` +3.2 KB. Tests: `tools/office-host-test.sh page` (13, two of them through LibreOffice), the menu
+in `tools/office-test.sh kept`.
+
+### 14.9 Names for areas (2026-12-26, branch sheet-replace)
+
+A name is a table entry of the book (`struct aname`: the text and an area of one sheet), nothing in the byte code: the compiler
+writes the cells themselves, with their sheet and `$`, and `fx_text` shows such a reference by the name its cells have. So an
+older Sheet reads the document (it shows the cells), nothing costs time while computing, and rows, columns, moved blocks and
+sheets move a name by the same code as a formula's reference; a name whose cells go goes with them. An area has one name.
+`Sheet1!$A$1` typed by hand is shown by its name too. When a name is given to other cells the formulas that have it, and those
+that said #NAME? for it, are compiled again from their text, in the same undo step. Up to 1,000 names of 31 bytes. `FORM ZSHT`: the
+chunk `NAMS` before the sheets: u8 length, the text, five i32 (sheet, first row and column, last row and column). `.xlsx`
+`definedName`, `.ods` `named-range`, both ways: names of one sheet only, of relative cells or of anything else than one area
+stay as before (the formulas have their cells or value, said). zenith-sheet +4.2 KB, `files` +1.1 KB. Tests: `tools/office-host-test.sh
+names` (12, through LibreOffice both ways, 20,000 damaged copies), the menu in `tools/office-test.sh kept`.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 
@@ -858,6 +882,9 @@ its outcome, its budget and what is left, and a bar. An expense over its budget 
 with stripes, and a negative number: three signs, two of them without colour. **Year** is the kit's table, twelve
 months and the year; where the window is too narrow for the widest number in twelve columns it is another table of the
 four quarters (a number cut short would read as another number). A number over its budget is red and has a `!`.
+Over it, in a window at least 320 lines high, **a chart** (2026-12-26): a pair of bars a month, income (with an edge) and
+expenses (solid); on another line than the first shown, that category's months, with its budget as a line and what is over it
+striped and red as in Month. A click on a month shows that month. +3.0 KB.
 **Transactions**, **Accounts**, **Recurring**, **Categories** and **Rules** are the kit's tables. One form of at
 most six fields opens below the list for the row that is added or changed, in two rows of three: the kit's field is
 never narrower than 40 units, so six beside each other do not fit a screen of 640. On a window under 300 lines the
@@ -1227,7 +1254,7 @@ tables (5).
 - **A document opens at its beginning**, the cursor's place in `VIEW` is written but not followed: only the first page
   is then laid out before the window shows.
 - **Not built of 6.4's first version:** a draft view without pages, merged cells, pictures with text beside them,
-  section breaks, the date in a header as its own setting (`&D` is there), find by style, autosave and recovery, RTF.
+  section breaks, the date in a header as its own setting (`&D` is there), find by style, RTF. (Autosave and recovery: section 22.)
   A table row is not parted across pages; a paragraph has left tab stops only.
 - **No serif font is shipped** (4.6's Liberation package is still a question): Write looks for `serif.ttf` and
   `serif-bold.ttf` in `/usr/share/fonts/truetype` and shows serif names in Go without them. Italic is the upright face
@@ -1321,3 +1348,32 @@ pieces of memory not given back (Markdown's reader, the PDF without its font). `
 runs. `tools/write-test.sh` in FS-UAE: the parts `rtg`, `files`,
 `spell`, `small` on a card, `chip` on zdesk at 4, 8 and 16 colours, `speed` and `floor` when asked for. Never run on a
 real Amiga.
+
+## 22. Unsaved work kept: Write, Sheet and Budget (6.1, 6.4; 2026-12-26, branch office-keep)
+
+`display/office/keep.c`, one set of code for the three. (Base saves every record as it is left: 19.) The user's own file
+is never written by this: a copy lies beside the system's other caches, and only the user's Save touches the document.
+
+- **Where:** `~/.cache/zenith-office/unsaved/PROG-TIME-CLOCK` (hexadecimal; the folder is the user's alone, 0700). Its bytes are
+  the document as Save writes it (`FORM ZWRT`, `ZSHT`, `ZBGT`), then the document's whole path and 32 bytes: the process, the
+  time, the size and time the document's own file had, the path's length, the document's length, 0, `ZKP1`. The programs pass
+  over what follows a `FORM`, so a copy can also be opened by hand.
+- **When:** three seconds after the last change; the next at least `autosave` minutes later (1; 0-60, 0 never), after three
+  seconds' rest, or without a rest once three times that has passed. A copy that takes long moves the next one away, so it
+  takes at most a fiftieth of the time. Written beside and renamed (`iff_save`), as every save. A failure is said once.
+  When the display goes away under the program, the copy is written at once. Sheet, which sleeps until an event, wakes for it
+  only while a change waits.
+- **When it goes:** at a save, at another document, at a close, at "Do not save". Budget's changes that are undone
+  back to the file's state are no changes (its states are counted); Write and Sheet count an undone change as one, as their
+  question at the close always did.
+- **At a start** the newest copy whose program no longer runs (its process number and name) is asked about in the bar: Get it back,
+  Throw away, Later; after the last two the next older one is asked about, after the first it waits for the next start. A copy taken back is the program's own from then on, under
+  the document's name when its file is as it was, else untitled, and so is work on another program's file (`.docx`, `.xlsx`,
+  CSV ...), whose own things are not in the copy. Changes the program made itself since its start (Budget's recurring items of the day) are
+  not asked about; the user's are.
+- **Damaged copies** (a wrong end, a length that does not fit) are never offered; half a copy (`.new`) goes after an hour.
+- **Sizes:** `keep.c` 4.0 KB of code; zenith-write 120,116 -> 125,808 bytes, zenith-sheet 174,912 -> 180,468, zenith-budget 78,440 ->
+  84,036. Memory while a copy is written: the packed document once, twice for a moment when it cannot grow in place.
+- **Tests:** `tools/write-host-test.sh` (part `view`): Write's window on the PC dies and starts again, 17 checks and 60 damaged
+  copies; `tools/budget-test.sh kept` and `tools/office-test.sh kept`: the program killed in FS-UAE, the work taken back and
+  saved, the document read on the PC. Never run on a real Amiga.

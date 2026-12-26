@@ -599,7 +599,18 @@ static void ct_open(struct xml *x, const char *el)
         X->tab = 1;
         X->r = X->ncols = X->ncs = 0;
         if (is(xa(x, "table:protected"), "true")) left(L_PROTECT);
-        if (xa(x, "table:print-ranges")) left(L_PRINT);
+        if ((v = xa(x, "table:print-ranges"))) {
+            struct area a;
+            struct pageset *p = zd_page(X->j, X->sh);
+            if (!p) { x->err = -ENOMEM; return; }
+            if (addr(v, &a) && a.sh == X->sh) { p->r0 = a.r0; p->c0 = a.c0; p->r1 = a.r1; p->c1 = a.c1; }
+            else left(L_PRINT);         /* (more than one, too) */
+        }
+    } else if (el_is("table:table-header-rows") && X->tab) {
+        struct pageset *p = zd_page(X->j, X->sh);
+        if (!p) { x->err = -ENOMEM; return; }
+        if (p->h1 < 0) p->h0 = X->r;
+        else left(L_PRINT);
     } else if (el_is("table:named-range") || el_is("table:named-expression")) {
         const char *n = xa(x, "table:name");
         v = el[12] == 'r' ? xa(x, "table:cell-range-address") : xa(x, "table:expression");
@@ -703,7 +714,10 @@ static void ct_close(struct xml *x, const char *el)
     else if (el_is("text:p")) x->to = 0;
     else if (el_is("table:filter-or")) X->orn = 0;
     else if (el_is("table:database-range")) { if (X->fdb >= 0 && X->F.p && filter_end()) x->err = -ENOMEM; X->fdb = -1; }
-    else if (el_is("table:table")) X->tab = 0;
+    else if (el_is("table:table-header-rows") && X->tab) {
+        struct pageset *p = X->b->sh[X->sh]->pr;
+        if (p && p->h1 < 0 && X->r > p->h0 && X->r <= FX_ROWS) p->h1 = X->r - 1;
+    } else if (el_is("table:table")) X->tab = 0;
 }
 /* ================================================================ charts: documents inside the document */
 static void och_open(struct xml *x, const char *el)
@@ -1215,6 +1229,43 @@ static void gap_out(struct zout *o, const struct sheet *h, int r, int to)       
         r = e;
     }
 }
+/* the empty rows from *at up to `to`; the rows that begin every page lie in an element of their own */
+static void rows_to(struct zout *o, const struct sheet *h, int *at, int to)
+{
+    for (int k = 0; h->pr && h->pr->h1 >= 0 && k < 2; k++) {
+        int e = k ? h->pr->h1 + 1 : h->pr->h0;
+        if (e < *at || e > to || (!k && e == to)) continue;
+        gap_out(o, h, *at, e);
+        *at = e;
+        zo_s(o, k ? "</table:table-header-rows>" : "<table:table-header-rows>");
+    }
+    gap_out(o, h, *at, to);
+    *at = to;
+}
+static void place_out(struct zout *o, const struct sheet *h, int r, int c, int abs)       /* 'A sheet'.B7, $'A sheet'.$B$7 */
+{
+    char u[16];
+    fx_colname(c, u);
+    zo_s(o, abs ? "$'" : "'");
+    for (const char *p = h->name; *p; p++) { if (*p == '\'') zo_s(o, "'"); zo_esc(o, p, 1, 0); }
+    zo_f(o, abs ? "'.$%s$%d" : "'.%s%d", u, r + 1);
+}
+static void names_out(struct zout *o, const struct book *b)
+{
+    if (b->nnm) zo_s(o, "<table:named-expressions>");
+    for (int i = 0; i < b->nnm; i++) {
+        const struct area *a = &b->nm[i].a;
+        zo_s(o, "<table:named-range table:name=\"");
+        zo_esc(o, b->nm[i].s, (int)strlen(b->nm[i].s), 0);
+        zo_s(o, "\" table:base-cell-address=\"");
+        place_out(o, b->sh[a->sh], a->r0, a->c0, 1);
+        zo_s(o, "\" table:cell-range-address=\"");
+        place_out(o, b->sh[a->sh], a->r0, a->c0, 1);
+        if (a->r0 != a->r1 || a->c0 != a->c1) { zo_s(o, ":"); place_out(o, b->sh[a->sh], a->r1, a->c1, 1); }
+        zo_s(o, "\"/>");
+    }
+    if (b->nnm) zo_s(o, "</table:named-expressions>");
+}
 static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char *t, int *obj)
 {
     const struct sheet *h = b->sh[sh];
@@ -1224,6 +1275,13 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     if (wk_open(&w, b, sh)) return -ENOMEM;
     zo_s(o, "<table:table table:name=\"");
     zo_esc(o, h->name, (int)strlen(h->name), 0);
+    if (h->pr && h->pr->r1 >= 0) {
+        zo_s(o, "\" table:print-ranges=\"");
+        place_out(o, h, h->pr->r0, h->pr->c0, 0);
+        zo_s(o, ":");
+        place_out(o, h, h->pr->r1, h->pr->c1, 0);
+    }
+    if (h->pr && (h->pr->mm != PS_MM || h->pr->flags)) zd_left(o->j, L_PRINT);
     zo_s(o, "\">");
     frames_out(o, h, obj);
     int n = w.cols > h->ncolw ? w.cols : h->ncolw ? h->ncolw : 1;
@@ -1234,7 +1292,8 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         c = e;
     }
     while ((r = wk_row(&w)) >= 0 && !o->err) {
-        gap_out(o, h, at, r);
+        rows_to(o, h, &at, r);
+        if (h->pr && h->pr->h1 >= 0 && h->pr->h0 == r) zo_s(o, "<table:table-header-rows>");
         at = r + 1;
         zo_3(o, "<table:table-row", seen_as(h, r), ">");
         for (int e = 0; (k = wk_cell(&w, &c)); e = c + 1) {
@@ -1244,7 +1303,8 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
         }
         zo_s(o, "</table:table-row>");
     }
-    gap_out(o, h, at, h->nhid > at ? h->nhid : !at);
+    r = h->nhid > at ? h->nhid : at ? at : 1;
+    rows_to(o, h, &at, h->pr && h->pr->h1 >= r ? h->pr->h1 + 1 : r);
     zo_s(o, "</table:table>");
     wk_close(&w);
     return 0;
@@ -1384,6 +1444,7 @@ int ods_write(struct filejob *j)
         if (j->step) j->step(i * 100 / b->nsh);
         if ((e = sheet_out(o, b, i, &f, t, &obj)) && !o->err) o->err = e;
     }
+    names_out(o, b);
     filters_out(o, b);
     zo_s(o, "</office:spreadsheet></office:body></office:document-content>");
     zo_end(o);

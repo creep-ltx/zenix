@@ -75,12 +75,12 @@ int xa_yes(const char *s, int none);
 int zd_milli(const char *s, const char **end);  /* "2.5cm" -> 2500, *end at "cm"; within +-2000000000 */
 /* a number of a file; `round`: 17 digits of a double given back their 15 -> 1 */
 int zd_num(const char *s, int n, int round, struct val *v);
-struct zname { char *name; char *text; int sheet, ok; };        /* a name for cells: sheet -1 everywhere; ok -1 not looked at yet */
+struct zname { char *name; char *text; int sheet, ok, kept; };  /* a name for cells: sheet -1 everywhere; ok -1 not looked at yet; kept: the book has it */
 struct zform {                          /* the formulas of one file */
     struct filejob *j;
     struct zname *nm; int nnm;
     char **full; int nfull;             /* the sheets' names as the file has them (where ours is another), by number */
-    struct sb t, u;
+    struct sb t, u, q;
     u8 *code;                           /* FX_CODE bytes */
 };
 int zf_init(struct zform *f, struct filejob *j);        /* 0, -ENOMEM */
@@ -106,6 +106,7 @@ void zd_names_back(struct filejob *j, char (*old)[32]);
 
 /* a filter's condition read: n texts in t, a NUL after each, for the column at (from the area's first one) -> 0, -ENOMEM */
 int zd_fcol(struct sheet *h, int at, int kind, int both, int top, int n, const struct sb *t);
+struct pageset *zd_page(struct filejob *j, int sh);      /* how the sheet is printed, to be changed: the usual at first; 0: no memory */
 struct sheet *zd_filter(struct filejob *j, int sh, const struct area *a);      /* the sheet's filter begun; 0: none there */
 /* a condition's text ">5" -> its operator (OP_EQ ..), its value as a file has it in t (cap) */
 int zd_crit(const char *s, char *t, int cap);

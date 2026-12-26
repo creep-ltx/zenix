@@ -80,6 +80,9 @@ int nfs_codes_parse(const char *codes, struct nfs_opts *o);     /* 0, or -EINVAL
 int nfs_init(const struct nfs_conf *c);          /* 0, or -ENOMEM / -EINVAL; frees an earlier instance first */
 void nfs_request(const struct nfs_req *r);       /* a request in: answered now or later through nfs_answer */
 void nfs_input(const void *buf, long n);         /* n > 0 bytes from the socket; 0 the other side closed; < 0 broken */
+void *nfs_rxroom(unsigned *n);                   /* where the rest of the record coming in goes, *n its bytes: received
+                                                  * there and given to nfs_input as it is, it is not copied; 0: use a
+                                                  * buffer of your own (3.4 "Receiving") */
 void nfs_connected(int err);                     /* the connect started by nfs_connect: 0 up, < 0 failed */
 void nfs_tick(void);                             /* timers and sending; call after every wake-up */
 void nfs_cancel(uint32_t id);                    /* the held request's message has UMSG_CANCEL (5.2) */

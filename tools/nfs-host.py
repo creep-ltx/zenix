@@ -80,9 +80,12 @@ class TestSim(sim_mod.Sim):
             self.fault("restart")
         elif word == "think":                            # every READ answered N ms later, others meanwhile
             self.fault("think", int(n))
-        elif word == "most":                             # the READs asked and the most at once since the last .ctl-most
+        elif word == "wthink":                           # every WRITE
+            self.fault("wthink", int(n))
+        elif word == "most":                             # the READs asked, the most calls at once and the WRITEs since the last .ctl-most
             with self.lock, open(os.path.join(self.out, "most-%s.txt" % n), "w") as f:
-                f.write("%d %d\n" % (len([e for e in self.log if e[0] == sim_mod.NFS_PROG and e[1] == 6]), self.most))
+                f.write("%d %d %d\n" % (len([e for e in self.log if e[0] == sim_mod.NFS_PROG and e[1] == 6]), self.most,
+                                     len([e for e in self.log if e[0] == sim_mod.NFS_PROG and e[1] == 7])))
                 self.log.clear()
                 self.most = 0
 

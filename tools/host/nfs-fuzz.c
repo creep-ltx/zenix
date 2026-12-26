@@ -94,7 +94,19 @@ static void scan_out(void)
     }
 }
 
-static void feed(const unsigned char *b, long n) { nfs_input(b, n); }
+static void feed(const unsigned char *b, long n)     /* odd pieces as nfscd receives them: a record's data in its place */
+{
+    while (n > 0 && (n & 1)) {
+        unsigned room = 0;
+        unsigned char *to = nfs_rxroom(&room);
+        if (!to) { nfs_input(b++, 1); n--; continue; }
+        long k = n < (long)room ? n : (long)room;
+        memcpy(to, b, (size_t)k);
+        nfs_input(to, k);
+        b += k; n -= k;
+    }
+    if (n > 0) nfs_input(b, n);
+}
 static void put32(unsigned char *p, uint32_t v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; }
 
 static void record(uint32_t xid, int success, const unsigned char *b, long n)

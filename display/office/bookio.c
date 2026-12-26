@@ -15,6 +15,8 @@
 #define ID_HIDE IFF_ID('H', 'I', 'D', 'E')
 #define ID_FILT IFF_ID('F', 'I', 'L', 'T')
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
+#define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
+#define ID_NAMS IFF_ID('N', 'A', 'M', 'S')
 #define ID_CLIP IFF_ID('C', 'L', 'I', 'P')
 #define VERSION 1
 
@@ -42,6 +44,17 @@ int bk_pack(struct book *b, u8 **out)
     iw_8(&w, (unsigned)b->point);
     iw_8(&w, 0);
     if (b->clip) { iw_chunk(&w, ID_CLIP); iw_32(&w, b->clip); }
+    if (b->nnm) {                       /* the names: each its text, its sheet and corners */
+        iw_chunk(&w, ID_NAMS);
+        for (int i = 0; i < b->nnm; i++) {
+            const struct aname *k = &b->nm[i];
+            unsigned n = (unsigned)strlen(k->s);
+            int v[5] = { k->a.sh, k->a.r0, k->a.c0, k->a.r1, k->a.c1 };
+            iw_8(&w, n);
+            iw_put(&w, k->s, n);
+            for (int j = 0; j < 5; j++) iw_32(&w, (unsigned)v[j]);
+        }
+    }
     iw_chunk(&w, ID_FMTS);              /* the format codes after the built-in ones */
     for (int i = FMT_N; i < b->nfmt; i++) {
         unsigned n = (unsigned)strlen(b->fmt[i]);
@@ -79,6 +92,14 @@ int bk_pack(struct book *b, u8 **out)
                 iw_16(&w, c->col); iw_8(&w, c->kind); iw_8(&w, c->both); iw_8(&w, c->top); iw_8(&w, 0); iw_16(&w, c->n); iw_32(&w, (unsigned)c->len);
                 iw_put(&w, c->t, (unsigned)c->len);
             }
+        }
+        if (h->pr) {                    /* how it is printed: the area, the heading rows, the margins, the flags */
+            const struct pageset *p = h->pr;
+            int v[6] = { p->r0, p->c0, p->r1, p->c1, p->h0, p->h1 };
+            iw_chunk(&w, ID_PAGE);
+            for (int i = 0; i < 6; i++) iw_32(&w, (unsigned)v[i]);
+            iw_8(&w, p->mm);
+            iw_8(&w, p->flags);
         }
         for (int i = 0; i < h->nch; i++) {      /* a chart: its kind, flags, series, the title, the code */
             const struct chart *c = h->ch[i];
@@ -230,6 +251,19 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 t[m] = 0;
                 e = bk_addfmt(b, t, i);
             }
+        } else if (id == ID_NAMS) {
+            while (k.p < k.end && !e) {
+                char t[32];
+                unsigned m = ir_8(&k);
+                const u8 *s = m && m < 32 ? ir_get(&k, m) : 0;
+                struct area a;
+                int *v[5] = { &a.sh, &a.r0, &a.c0, &a.r1, &a.c1 };
+                if (!s) { e = -EINVAL; break; }
+                memcpy(t, s, m);
+                t[m] = 0;
+                for (int i = 0; i < 5; i++) *v[i] = (int)ir_32(&k);
+                e = k.err || a.sh >= nsheets || strlen(t) != m ? -EINVAL : bk_rawname(b, t, &a);
+            }
         } else if (id == ID_CLIP) {
             b->clip = ir_32(&k);
         } else if (id == ID_STYL) {
@@ -276,6 +310,15 @@ struct book *bk_unpack(const u8 *p, unsigned n)
             if (n == FX_ROWS / 32 && h->hid[n - 1] == ~0u) h->hid[n - 1] = ~0u >> 1;     /* (a last row there always is) */
             h->nhid = (int)n * 32;
         } else if (id == ID_FILT && sh >= 0) { e = filter(b->sh[sh], &k);
+        } else if (id == ID_PAGE && sh >= 0) {
+            struct pageset p;
+            int *v[6] = { &p.r0, &p.c0, &p.r1, &p.c1, &p.h0, &p.h1 };
+            for (int i = 0; i < 6; i++) *v[i] = (int)ir_32(&k);
+            p.mm = (u8)ir_8(&k);
+            p.flags = (u8)(ir_8(&k) & (PS_SIDE | PS_LETTER | PS_FULL));
+            if (k.err || b->sh[sh]->pr || !ps_ok(&p)) { e = -EINVAL; break; }
+            if (!(b->sh[sh]->pr = malloc(sizeof p))) { e = -ENOMEM; break; }
+            *b->sh[sh]->pr = p;
         } else if (id == ID_CHRT && sh >= 0) {
             unsigned kind = ir_8(&k), fl = ir_8(&k), ns = ir_8(&k), tl = ir_8(&k), n = ir_16(&k);
             const u8 *t = ir_get(&k, tl), *c = ir_get(&k, n);

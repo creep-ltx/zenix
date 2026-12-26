@@ -117,6 +117,44 @@ int fx_parse_area(const char *s, int n, struct area *a)
     return i;
 }
 
+int fx_name_ok(const char *s, int n)
+{
+    struct area a;
+    if (n < 1 || n > 31 || fx_parse_area(s, n, &a)) return 0;
+    for (int i = 0; i < n; i++) {
+        int c = (u8)s[i];
+        if (!(isl(c) || c == '_' || c >= 0x80 || (i && (isd(c) || c == '.')))) return 0;
+    }
+    if (up(s[0]) == 'R' || up(s[0]) == 'C') {   /* (R, C, R1C1: Excel's other way to write a cell) */
+        int i = 1;
+        while (i < n && (isd((u8)s[i]) || up(s[i]) == 'C')) i++;
+        if (i == n) return 0;
+    }
+    struct val v, t, f;
+    v_str(&v, s, n);
+    v_str(&t, "TRUE", 4);
+    v_str(&f, "FALSE", 5);
+    return fx_cmp(&v, &t) && fx_cmp(&v, &f);
+}
+int bk_name_find(const struct book *b, const char *s, int n)
+{
+    struct val x, y;
+    v_str(&y, s, n);
+    for (int i = 0; i < b->nnm; i++) {
+        v_str(&x, b->nm[i].s, (int)strlen(b->nm[i].s));
+        if (!fx_cmp(&x, &y)) return i;
+    }
+    return -1;
+}
+int bk_name_at(const struct book *b, const struct area *a)
+{
+    for (int i = 0; i < b->nnm; i++) {
+        const struct area *k = &b->nm[i].a;
+        if (k->sh == a->sh && k->r0 == a->r0 && k->c0 == a->c0 && k->r1 == a->r1 && k->c1 == a->c1) return i;
+    }
+    return -1;
+}
+
 /* ================================================================ text -> code */
 struct opent {                          /* the operator stack's entries */
     u8 kind;                            /* 'o' an operator, '(' or 'F' an open function */
@@ -336,6 +374,18 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
                 emit((const u8[]){ OP_BOOL, 0 }, 2);
             else {
                 if (k - a > 255) { fail("A name is too long", i); break; }
+                int at = b->nnm ? bk_name_find(b, s + a, k - a) : -1;
+                if (at >= 0) {
+                    const struct area *q = &b->nm[at].a;
+                    col[0] = (unsigned)q->c0 | FXR_CABS | FXR_RABS;
+                    col[1] = (unsigned)q->c1 | FXR_CABS | FXR_RABS;
+                    row[0] = (unsigned)q->r0;
+                    row[1] = (unsigned)q->r1;
+                    emit_ref(col, row, q->r0 != q->r1 || q->c0 != q->c1, q->sh + 1);
+                    i = k;
+                    want = 0;
+                    continue;
+                }
                 emit((const u8[]){ OP_NAME, (u8)(k - a) }, 2);
                 emit((const u8 *)s + a, k - a);
             }
@@ -502,6 +552,13 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
                 int sh = (int)(r0 >> 24), what = 3;
                 r0 &= 0xFFFFFF;
                 if (sh == FXS_GONE) { app("#REF!"); break; }
+                if (b->nnm && sh && !(~c0 & (FXR_CABS | FXR_RABS))) {
+                    struct area a = { sh - 1, (int)r0, (int)(c0 & FXR_COL), (int)r0, (int)(c0 & FXR_COL) };
+                    int k = -1;
+                    if (op == OP_AREA) { a.r1 = (int)gu32(p + 9); a.c1 = (int)(gu16(p + 7) & FXR_COL); }
+                    if (op != OP_AREA || !(~gu16(p + 7) & (FXR_CABS | FXR_RABS))) k = bk_name_at(b, &a);
+                    if (k >= 0) { app(b->nm[k].s); break; }
+                }
                 if (sh) sheetname(b, sh - 1);
                 if (op == OP_AREA) {
                     unsigned c1 = gu16(p + 7), r1 = gu32(p + 9);

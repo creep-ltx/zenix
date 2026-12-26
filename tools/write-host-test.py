@@ -642,12 +642,13 @@ if want("nomem") or want("rights"):
     check(all(all(x) for x in ok), "saving through a link: the link stays, the file it leads to is the new one, still its owner's alone (zwrite, docx, odt, pdf): %s" % ok)
 
 
-def view(text, *args, env=None, timeout=1800):
+def view(text, *args, env=None, timeout=1800, same=False):
     """the window on the PC (tools/write-view-test.c) in a folder of its own -> its lines"""
     import shutil
     d = T + "/home"
-    shutil.rmtree(d, ignore_errors=True)
-    os.makedirs(d)
+    if not same:
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
     e = dict(os.environ)
     e.update(env or {})
     r = subprocess.run([T + "/wview", d, *args], input=text.replace("$H", d).encode(), capture_output=True, timeout=timeout, env=e)
@@ -706,6 +707,69 @@ if want("view") and os.path.exists(T + "/wview"):
         first = out[3].split("  1 ")[1].split("  2 ")[0] if "  1 " in out[3] else "?"
         check(out[4].endswith('"This is a %s tezt with one wrng word."' % first) and "chosen" in out[5] and out[6] == 'bar "tezt" is in your own word list now' and out[7].startswith("at 0 %d " % (33 + len(first) - 4)) and out[-1].startswith("parts 0"),
               "the window: a suggestion taken by its number, a word added to the user's list, the next wrong word after it; turned off, the part is given back: %s" % out[4:])
+    # the unsaved work kept (display/office/keep.c; d127-office.md 22): a program that died, started again
+    U = T + "/home/.cache/zenith-office/unsaved"
+    left = lambda: sorted(os.listdir(U)) if os.path.isdir(U) else None
+    out = view("type First words.\nwait 100\nstate\nwait 100\nstate\ndie\n")
+    check(left() == [], "kept: nothing is written while hands have rested less than three seconds")
+    out = view("type First words.\nstate\nwait 301\nstate\ntype  More.\nstate\nwait 400\nstate\ndie\n")
+    f = left()
+    check(len(f) == 1 and f[0].startswith("zenith-write-") and os.stat(U).st_mode & 0o777 == 0o700, "kept: written three seconds after the last key, in a folder of the user's alone: %s" % f)
+    check(run("load %s/%s\ntext\n" % (U, f[0]))[0] == "First words.", "kept: the file is a document as it is; the next one waits for its minute")
+    out = view("bar\nbutton 0\nstate\nbar\ndie\n", same=True, env={"WV_PID": "77"})
+    check(out[0].startswith("bar An untitled document has work that was never saved, from 2026-12-") and "[buttons]" in out[0] and '"First words."' in out[1] and out[2].startswith("bar The unsaved work is back") and len(left()) == 1,
+          "kept: the next start asks, and has it back: %s" % out)
+    out = view("bar\n", same=True, env={"WV_LIVE": "77"})
+    check(out == ["bar "], "kept: what a running Write keeps is not offered to another: %s" % out)
+    out = view("bar\nbutton 2\nbar\n", same=True)
+    check("[buttons]" in out[0] and out[1] == "bar " and len(left()) == 1, "kept: Later leaves it: %s" % out)
+    out = view("bar\nbutton 1\nbar\n", same=True)
+    check("[buttons]" in out[0] and out[1] == "bar " and left() == [], "kept: Throw away removes it: %s" % out)
+    # a document with a file: under its name again; changed since then: an untitled copy
+    out = view("type Alpha\nchoose $H/a.zwrite\nact save\nstate\nact file-end\ntype  beta\nstate\nwait 301\nstate\ndie\n")
+    out = view("bar\nbutton 0\nstate\nact save\nbar\nstate\n", same=True, env={"WV_PID": "78"})
+    check(out[0].startswith("bar a.zwrite has work") and '"Alpha beta"' in out[1] and out[2] == "bar Saved a.zwrite" and left() == [] and run("load %s/home/a.zwrite\ntext\n" % T)[0] == "Alpha beta",
+          "kept: a file's unsaved words back under its own name, saved, the copy gone: %s" % out)
+    out = view("open $H/a.zwrite\nact file-end\ntype  gamma\nstate\nwait 301\nstate\ndie\n", same=True)
+    with open(T + "/home/a.zwrite", "ab") as fh: fh.write(b"\0\0")
+    was = open(T + "/home/a.zwrite", "rb").read()
+    out = view("button 0\nbar\nstate\nchoose $H/b.zwrite\nact save\nbar\n", same=True, env={"WV_PID": "79"})
+    check(out[0].startswith("bar a.zwrite was changed or removed") and '"Alpha beta gamma"' in out[1] and out[2] == "bar Saved b.zwrite" and open(T + "/home/a.zwrite", "rb").read() == was,
+          "kept: a file that changed since is not written over: %s" % out)
+    out = view("type Alpha\nchoose $H/a.docx\nact save-as-docx\nstate\nact file-end\ntype  beta\nstate\nwait 301\nstate\ndie\n")
+    out = view("bar\nbutton 0\nstate\nchoose $H/d.zwrite\nact save\nbar\n", same=True, env={"WV_PID": "80"})
+    check(out[0].startswith("bar a.docx has work") and '"Alpha beta"' in out[1] and out[2] == "bar Saved d.zwrite", "kept: a .docx's work comes back untitled: %s" % out)
+    # saved, a new document, a normal end: no copy stays; the display gone: kept at once
+    for what, s in (("saved", "choose $H/c.zwrite\nact save\nstate\n"), ("a new one", "act new\nbutton 1\nstate\n"), ("closed", "")):
+        view("type Words\nstate\nwait 301\nstate\n" + s + ("die\n" if s else ""))
+        check(left() == [], "kept: %s: no copy is left: %s" % (what, left()))
+    view("type Quick\ngone\n")
+    check(len(left()) == 1 and run("load %s/%s\ntext\n" % (U, left()[0]))[0] == "Quick", "kept: the display gone, the last words are kept at once")
+    # one that broke off in its writing long ago is cleared away, a young one may be another program's just now
+    for x, age in (("zenith-write-1-2.new", 7200), ("zenith-write-1-3.new", 5)):
+        open(U + "/" + x, "wb").write(b"half")
+        os.utime(U + "/" + x, (1798000000 - age,) * 2)
+    view("bar\ndie\n", same=True)
+    check([x for x in left() if x.endswith(".new")] == ["zenith-write-1-3.new"], "kept: half a copy of long ago is cleared away: %s" % left())
+    os.remove(U + "/zenith-write-1-3.new")
+    # damaged copies are never offered, never a crash
+    good = open(U + "/" + left()[0], "rb").read()
+    n = 0
+    for sd in range(60 * FUZZ):
+        r = random.Random(sd)
+        b = bytearray(good)
+        if sd % 3 == 0: b = b[:r.randrange(len(b))]
+        else:
+            for _ in range(3): b[r.randrange(len(b) - (0 if sd % 3 == 1 else 0)) if sd % 3 == 1 else len(b) - 1 - r.randrange(32)] = r.randrange(256)
+        open(U + "/" + left()[0], "wb").write(b)
+        n += len(view("bar\nbutton 0\nstate\ndie\n" if sd % 3 else "bar\ndie\n", same=True)) > 0
+        if not left(): break
+        for x in left(): os.remove(U + "/" + x)
+        open(U + "/zenith-write-1-1", "wb").write(good)
+    check(n == 60 * FUZZ, "kept: %d damaged copies: no crash" % (60 * FUZZ))
+    # turned off
+    view("type Words\nstate\nwait 9000\nstate\ngone\n", env={"WV_SAVE": "0"})
+    check(left() == [], "kept: autosave 0: never")
     # keys at random: typing, every action, clicks, drags, the ruler, questions answered, files saved and opened
     seeds = 6 * FUZZ
     bad = 0

@@ -3,7 +3,7 @@
 """tools/office-test.sh's documents, scripts and checks (DESIGN D127, docs/d127-office.md 10).
 
     office-check.py data OFFICE DIR          the documents, made by tools/office-host-test.c's program OFFICE
-    office-check.py script rtg|small|files|filter|chart|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
+    office-check.py script rtg|small|files|filter|chart|kept|speed|chip|floor    ztgallery's script for a run on a card, serial-tap's for the chipset
     office-check.py check OUT SERIAL PART... the checks of the serial output, the saved files and the pictures
 """
 import os
@@ -91,6 +91,7 @@ def data(office, d):
         if r.stdout.count("\n") != says or r.returncode:
             sys.exit("office-check: %s: %s %s" % (name, r.stdout[:300], r.stderr[-300:]))
     make("budget.zsheet", BUDGET)
+    make("kept.zsheet", BUDGET)
     make("budget2.zsheet", BUDGET)
     # the reference sheets of docs/d127-office.md 8: 1000 cells of =A1*B1+C1, and 1000 sums each reading the last
     t = []
@@ -248,6 +249,21 @@ def script(part):
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
         s += ctrl("s", 700) + ctrl("w", 800)
         s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
+    elif part == "kept":
+        w, h = 800, 600
+        run = "run /bin/zenith-sheet -v -at 30 40 -size 730 480 /root/zo/kept.zsheet"
+        s += [run, "sleep 3000"] + typ("4711\n") + ["sleep 900", "run /bin/sh /root/zo/kill9.sh zenith-sheet", "sleep 800", run, "sleep 3000"] + dump("kept-asked", w, h)
+        s += key(LEFT, pause=200) * 2 + key(RET, pause=1200) + dump("kept-back", w, h)
+        # the Colours menu (the sixth of the bar) by its keys: red text, a yellow fill, a box around B4:C6
+        s += key(F5) + typ("B4:C6\n")
+        for n in (1, 6, 11):         # (a menu opened by keys has its first line chosen)
+            s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 5 + key(DOWN, pause=80) * n + (dump("kept-menu", w, h) if n == 6 else []) + key(RET, pause=500)
+        for n in (0, 3, 7):         # the Page menu (the eighth): only these cells, on its side, wider margins
+            s += ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 7 + key(DOWN, pause=80) * n + key(RET, pause=500) + (dump("kept-page", w, h) if n == 7 else [])
+        # Insert, Name these cells (its last line): a name, used in a formula, gone to
+        s += key(F5) + typ("B4:B6\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 3 + key(DOWN, pause=80) * 9 + key(RET, pause=500) + typ("First\n")
+        s += key(F5) + typ("F14\n") + typ("=sum(first)\n") + key(UP) + dump("kept-name", w, h) + key(F5) + typ("first\n") + dump("kept-named", w, h)
+        s += key(F5) + typ("F14\n") + dump("kept-colours", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -259,6 +275,8 @@ def script(part):
         s += key(DOWN) * 14 + dump("small-scrolled", w, h)
         s += ctrl("f") + typ("electr\n") + key(DOWN, 0x63) + ctrl("f") + typ("food\n") + key(RIGHT) * 4      # E6, in the block of rows
         s += key(0x21, ALT) + dump("small-sorted", w, h) + key(F5) + typ("B4:B6\n") + ctrl("c") + ctrl("z")
+        # replaced: a formula's reference in one cell after Skip, a text in all; the area only
+        s += key(F5) + typ("B4:B8\n") + ctrl("h") + typ("0\n") + typ("1\n") + ["sleep 300"] + dump("small-replace", w, h) + key(RET, pause=300) + key(LEFT) * 2 + key(RET, pause=300) + key(LEFT) + key(RET, pause=600) + ctrl("z", 300) + ctrl("z", 300)
         s += key(LEFT) + ctrl("w", 500)
     else:
         s = []
@@ -374,12 +392,30 @@ def run_check(out, serial, parts):
         a = ask(out, "costs.zsheet", "charts\nedit B2")
         check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
+    if "kept" in parts:
+        i = say.index("kept") if "kept" in say else len(say)
+        check(i < len(say) and "closed" not in say[:i] and any(x.startswith("kept work back: ") for x in say[i:]) and any(x.startswith("saved kept.zsheet") for x in say[i:]), "kept: a cell kept while Sheet slept, Sheet killed, the work taken back and saved")
+        a = ask(out, "kept.zsheet", "edit A1")
+        check(a == ["4711"], "kept: the cell is in the document: %s" % a)
+        a = ask(out, "kept.zsheet", "looks B4\nlooks C5\nlooks B6\nlooks D4")
+        check([x.split(" ")[0::1][:4] for x in a] == [["80", "0", "1b00020", "1fff2c4"], ["128", "0", "1b00020", "1fff2c4"], ["96", "0", "1b00020", "1fff2c4"], ["0", "0", "0", "0"]],
+              "kept: red text, a yellow fill and a box from the Colours menu, in the saved document: %s" % a)
+        a = ask(out, "kept.zsheet", "pages 0")
+        check(a == ["B4:C6 1-0 20 1"] and "Prints B4:C6; A4 on its side, 20 mm margins, fitted to the width" in say, "kept: the print area, the side and the margins from the Page menu: %s" % a)
+        a = ask(out, "kept.zsheet", "names\nedit F14\nshow F14")
+        check(a == ["First 0!B4:B6", "=SUM(First)", "15887.25"], "kept: cells named from the menu, the name in a formula: %s" % a)
+        u = open(out + "/unsaved.txt").read()
+        check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
+        p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
+        check(None not in p and p[0] != p[1], "kept: pictures of the question and of the work back")
     if "small" in parts:
         check(pixels(out, "small-budget", 640, 256) is not None, "small: a picture at 640 x 256")
         check(has("found A7") and has("found A6"), "small: a text found, with and without capitals")
         check(has("bar Undone: Sort up"), "small: the block sorted by the cursor's column, and undone")
         i = say.index("found A6") if "found A6" in say else len(say)
         check("bar Copied" in say[i:], "small: an area gone to by its name, copied")
+        q = [x for x in say if x.startswith("replace in ")]
+        check(len(q) >= 3 and any(x.startswith("replaced '0' by '1' in ") and x.endswith(" 0 refused") for x in say) and has("bar Undone: Replace all"), "small: replaced in the chosen cells: one passed over, one, all; undone: %s" % q)
     if "floor" in parts:
         check(any(re.match(r"opened ten.xlsx: 1 sheets, 2500 rows, 4 columns", x) for x in say) and has("A1 '41' shows '41'") and has("saved ten.xlsx in"),
               "floor: 10000 cells of an .xlsx opened, one changed, saved")
