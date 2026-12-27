@@ -83,6 +83,8 @@ More than removing one line:
    ignore the `CM` bits.
 3. `mmu_setup` refuses a board above 16 MB outside the fast RAM's block. Where the Pi's devices and the A1200's fast
    RAM fall in that test under Emu68 has to be read from a real boot log.
+   (2026-12-27: Emu68's own ROM boards, manufacturer 0x6D73, are left out of the test, `cache_block`: on a Pi 3 they lie
+   outside the block and turned protection off; nothing in Zenix uses them.)
 4. **`genet` and `usbd` have never run under protection.** They are processes; the claims and DMA memory they already
    use (`DRV_CLAIM`, `DRV_DMAMEM`, D60 6.2) give their pages in general, so perhaps nothing has to change: run them and
    fix what faults. The SD card (`emmc.c`) and the graphics card part (`card.c`) are in the kernel, which the user view

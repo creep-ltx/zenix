@@ -44,6 +44,9 @@ KINIT int cache_block(const struct bootinfo *bi, int is060, unsigned *base, unsi
             mark(fast, bi->r[i].lower, bi->r[i].upper);
     for (u32 i = 0; i < hw->nboards && i < HW_MAXBOARDS; i++) {
         const struct hwboard *b = &hw->board[i];
+        if ((hw->flags & HW_DT) && b->manufacturer == 0x6D73)
+            continue;                   /* Emu68's own ROM boards (its AmigaOS drivers): nothing in Zenix uses them; on a
+                                         * Pi 3 they lie outside the fast block, which turned protection off (2026-12-27) */
         if (!(b->type & 0x20) && b->addr && !(b->cd_flags & 1))      /* not RAM, configured */
             mark(io, b->addr, b->addr + b->size);
     }

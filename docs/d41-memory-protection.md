@@ -86,7 +86,7 @@ faults (an invalid page stops a user access); otherwise the registers are put ba
 "no working MMU". A part that lacks a register traps; a part (or an emulator) that takes the registers and does nothing
 returns the test page's own word. Never tried at all: 68020, Emu68, a machine whose loader gave no hardware table (its
 boards are unknown, as D37), and a 68040/68060 with a board that is not RAM above 16 MB outside the fast RAM's block
-(section 4: the kernel's window would not cover it; neither test machine has one).
+(section 4: the kernel's window would not cover it; neither test machine has one; Emu68's own ROM boards do not count).
 
 ## 4. The shape: one table, identity mapped, two windows for the kernel
 
