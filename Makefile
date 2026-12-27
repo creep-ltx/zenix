@@ -937,7 +937,8 @@ $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zo-keep.no $(BUILD)/zo-write.no $(BUILD)/zo-sheet.no $(BUILD)/zo-budget.no: display/office/keep.h   # (D127 22: the unsaved work kept)
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-keep.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
+$(BUILD)/zo-series.no: UCFLAGS += -ffixed-a5
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-series.no $(BUILD)/zo-keep.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
 	$(ZLLINK)
 # D127 6.2 (docs/d127-office.md 17-18): zenith-budget, the home budget: its document (bgt, bgtcsv) and its window; a month
 # or a year as a sheet or a PDF is made by its part `budget`, which holds Sheet's core and the tables of Sheet's parts

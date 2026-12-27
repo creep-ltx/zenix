@@ -46,7 +46,15 @@ DESCRIPTION
     paste moves the cells, and formulas that read them read them there.
     Other programs get and give the clipboard's text, a line a row, tabs
     between the cells. Fill down (Ctrl+D) and fill right (Ctrl+R) copy the
-    area's first row or column into the rest of it.
+    area's first row or column into the rest of it. Fill series (Alt+J)
+    lets the empty cells of an area go on as the filled ones at its
+    beginning do, down each column, or along the row when one row is
+    chosen: one number counts by 1 and a date by days; two or more give
+    the step, for dates also in months and years (the last day where a
+    month is shorter); the English names of days and months, whole or as
+    three letters; a text that ends in a number (Item 08, Item 09).
+    Anything else, formulas and uneven numbers too, is repeated. What
+    stood after the first empty cell is written over.
 
     The menus put in and take out rows, columns and sheets, give the
     chosen cells a format and a look, keep rows and columns in view

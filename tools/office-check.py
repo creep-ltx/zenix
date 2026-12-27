@@ -269,6 +269,8 @@ def script(part):
         # Format, Wrap the text (its last line) on the long note, a longer one typed: its row gets as high as it needs
         s += key(F5) + typ("A8\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 16 + key(RET, pause=600) + dump("kept-wrap", w, h)
         s += typ("one two three four five six seven eight nine\n") + dump("kept-wrap2", w, h)
+        # Alt+J: a weekday typed in H1 goes on down to H4
+        s += key(F5) + typ("H1\n") + typ("Mon\n") + key(F5) + typ("H1:H4\n") + key(0x26, 0x64, pause=600)
         # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
         s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
         s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 900) + ctrl("w", 800)
@@ -423,6 +425,8 @@ def run_check(out, serial, parts):
         check(None not in p and p[0] != p[1] and p[1] != p[2], "kept: pictures of its row growing")
         a = ask(out, "kept.zsheet", "merged 0\nshow E1\nlooks E1\nshow E3")
         check(a[0] == "E1:F2" and a[1] == "Both years" and a[2].split()[1] == "2" and a[3] == "below", "kept: cells made one from the Format menu, Return leaves them below: %s" % a)
+        a = ask(out, "kept.zsheet", "show H2\nshow H4\nshow H5")
+        check(a == ["Tue", "Thu", ""] and "series: 3" in say, "kept: a series by Alt+J: %s" % a)
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("wrap2", "merged")]
         check(None not in p and p[0] != p[1], "kept: ... a picture of them")
         u = open(out + "/unsaved.txt").read()

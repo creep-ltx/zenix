@@ -615,6 +615,17 @@ spanned columns and rows with covered cells; both ways. zenith-sheet +7.0 KB, `f
 copies), `tools/host/ztsheet-test.sh` (the random moves with random areas), the menu in `tools/office-test.sh kept`. Not on a real Amiga
 yet.
 
+### 14.13 Fill series (2026-12-27, branch sheet-fill)
+
+`series.c`, `bk_series`: each column of the chosen area (one row chosen: along it) goes on as its filled cells down to the
+first empty one began. Numbers by an exact decimal step (one alone by 1), dates by days, or by months when every step is
+the same number of months on the same day (a month without that day: its last); the English names of days and months,
+written as the first one is; a text with up to nine digits at its end, their zeros kept. Uneven steps, formulas and everything else are
+repeated by `bk_copy`, so references move. The looks repeat with the cells that began it. Rows a filter hides and
+cells under a merged one are passed over; a number or date that runs out stops it, said. Undone as one step. Edit, Fill series, or
+Alt+J. zenith-sheet +4.2 KB. Tests: `tools/office-host-test.sh series` (24), the key in `tools/office-test.sh kept`. Not on a real
+Amiga yet.
+
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 
 ### 15.1 `.xlsx` and `.ods`

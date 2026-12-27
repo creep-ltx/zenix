@@ -1191,7 +1191,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
        A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
-       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_WRAP, A_MERGE, A_N };
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_WRAP, A_MERGE, A_SERIES, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1203,7 +1203,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
     "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
-    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when", "wrap", "merge" };
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when", "wrap", "merge", "series" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1214,7 +1214,7 @@ static const char defaults[] =
     "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
     "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
     "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<C-h> replace\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
-    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n<M-w> wrap\n<M-m> merge\n";
+    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n<M-w> wrap\n<M-m> merge\n<M-j> series\n";
 static struct kbind binds[112];
 static struct keyset K = { actname, A_N, binds, 0, 112, "" };
 
@@ -1364,6 +1364,20 @@ static void fill(int right)             /* the first row (column) of the area in
     bk_begin(B, right ? "Fill right" : "Fill down");
     bk_copy(B, B, &f, S, a.r0, a.c0, a.r1 - a.r0 + 1, a.c1 - a.c0 + 1);
     done();
+}
+static void series(void)                /* the empty cells chosen go on as the filled ones before them began */
+{
+    struct area a = chosen();
+    int right = a.r0 == a.r1;
+    if (right && a.c0 == a.c1) { info(ZTI_INFO, 600, "Choose the cells with the beginning and the empty ones after them"); return; }
+    if ((long)(a.r1 - a.r0 + 1) * (a.c1 - a.c0 + 1) > 200000) { info(ZTI_ERROR, 0, "That is too large an area to fill"); return; }
+    bk_begin(B, "Fill series");
+    int n = bk_series(B, &a, right);
+    if (done()) return;
+    if (n == -ERANGE) info(ZTI_WARN, 0, "The numbers or dates end there");
+    else if (n < 0) info(ZTI_ERROR, 0, "Fill series: %s", why(n));
+    else if (!n) info(ZTI_INFO, 600, "Nothing to fill: the first cell chosen has the beginning, the empty ones come after it");
+    say("series: %d", n);
 }
 static void sum(void)                   /* =SUM( of the numbers above, or at the left ) */
 {
@@ -1805,6 +1819,7 @@ static void act(int a)
     case A_PASTE: paste(); break;
     case A_FILLD: fill(0); break;
     case A_FILLR: fill(1); break;
+    case A_SERIES: series(); break;
     case A_SUM: sum(); break;
     case A_NEW: unless_changed(do_new); break;
     case A_OPEN: unless_changed(do_open); break;
@@ -1971,7 +1986,7 @@ static void on_menu(struct zt_win *w, int m, int item)
     (void)w;
     static const u8 map[8][18] = {
         { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
-        { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
+        { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_SERIES, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_WRAP, A_MERGE },
         { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_WHENRED, A_WHENYELLOW, A_WHENGREEN },
@@ -1982,7 +1997,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 }
 static const char MENUS[] =
     "File\tNew\tOpen...\tSave\tSave as...\tSave for Excel...\tSave for LibreOffice...\tPDF...\tPDF on its side...\tClose\n"
-    "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
+    "Edit\tUndo\tRedo\tCut\tCopy\tPaste\tClear\tFill down\tFill right\tFill series\tSelect all\tFind...\tFind next\tReplace...\tGo to...\n"
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\tName these cells...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\tWrap the text\tMerge the cells\n"
     "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\tRed when...\tYellow when...\tGreen when...\n"

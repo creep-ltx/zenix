@@ -563,6 +563,36 @@ def part_wrap():
     check(bool(r), "wrap: 20000 damaged copies, no harm: %s" % r)
 
 
+def part_series():
+    def s(name, first, area, cells, want, *more):
+        """the first cells typed from A1 down, the area filled, then what the cells show"""
+        cmds = ["set A%d %s" % (i + 1, t) for i, t in enumerate(first)] + ["series " + area] + ["show A%d" % i for i in cells]
+        expect("series: " + name, cmds + list(more[0] if more else []), want + list(more[1] if more else []))
+    s("one number counts on, undone whole", ["5"], "A1:A4", [2, 3, 4], ["series 3", "6", "7", "8"], ["undo", "show A2", "show A1"], ["series", "", "5"])
+    s("two numbers give the step, decimals exact", ["0.1", "0.3"], "A1:A5", [3, 4, 5], ["series 3", "0.5", "0.7", "0.9"])
+    s("downwards below zero", ["2", "0"], "A1:A4", [3, 4], ["series 2", "-2", "-4"])
+    s("no even step: repeated", ["1", "2", "9"], "A1:A7", [4, 5, 6, 7], ["series 4", "1", "2", "9", "1"])
+    s("a date by days, over the year's end", ["2026-12-30"], "A1:A4", [2, 3, 4], ["series 3", "2026-12-31", "2027-01-01", "2027-01-02"])
+    s("dates by weeks", ["2026-12-20", "2026-12-27"], "A1:A3", [3], ["series 1", "2027-01-03"])
+    s("dates by months, the last day where a month is shorter", ["2027-12-31", "2028-01-31"], "A1:A6", [3, 4, 5, 6], ["series 4", "2028-02-29", "2028-03-31", "2028-04-30", "2028-05-31"])
+    s("from a short month on", ["2027-01-30", "2027-02-28"], "A1:A4", [3, 4], ["series 2", "2027-03-30", "2027-04-30"])
+    s("dates by years", ["2026-06-01", "2027-06-01"], "A1:A4", [3, 4], ["series 2", "2028-06-01", "2029-06-01"])
+    s("dates by months backwards", ["2027-03-15", "2027-02-15"], "A1:A5", [3, 5], ["series 3", "2027-01-15", "2026-11-15"])
+    s("months", ["Nov"], "A1:A4", [2, 3, 4], ["series 3", "Dec", "Jan", "Feb"])
+    s("months, May is short and whole", ["apr", "may"], "A1:A4", [3, 4], ["series 2", "jun", "jul"])
+    s("every second month, whole and in capitals", ["OCTOBER", "DECEMBER"], "A1:A4", [3, 4], ["series 2", "FEBRUARY", "APRIL"])
+    s("weekdays", ["Saturday"], "A1:A4", [2, 3, 4], ["series 3", "Sunday", "Monday", "Tuesday"])
+    s("a text with a number, its zeros kept", ["Item 08"], "A1:A4", [2, 3, 4], ["series 3", "Item 09", "Item 10", "Item 11"])
+    s("the text's step", ["Week 2", "Week 4"], "A1:A4", [3, 4], ["series 2", "Week 6", "Week 8"])
+    s("a number below 0 in a text: it ends there", ["Lap 2", "Lap 1"], "A1:A6", [3, 4], ["series -34", "Lap 0", ""])
+    s("other texts repeated", ["yes", "no"], "A1:A5", [3, 4, 5], ["series 3", "yes", "no", "yes"])
+    s("a long number at the end is no number to count", ["x1234567890"], "A1:A2", [2], ["series 1", "x1234567890"])
+    s("formulas go along", ["1", "=A1*2"], "A2:A4", [3, 4], ["series 2", "4", "8"])
+    s("nothing to begin with, nothing empty", [], "A1:A3", [1], ["series 0", ""], ["set B1 1", "set B2 2", "series B1:B2", "show B2"], ["series 0", "2"])
+    s("the cells after an empty one are written over too", ["1", "2"], "A1:A3", [3], ["series 1", "3"], ["set B1 1", "set B3 77", "series B1:B4", "show B3"], ["series 3", "3"])
+    expect("series: along the rows, each its own; a look goes along", ["set A1 Mon", "set A2 10", "set B2 20", "fmt A2 #,##0.00", "series A1:D2 right", "show D1", "show C2", "show D2"], ["series 5", "Thu", "30.00", "40"])
+    expect("series: rows a filter hides are passed over", ["set A1 n", "set B1 k", "set A2 1", "set B2 x", "set B3 y", "set B4 x", "autofilter A1:B4", "filter 0 B list x", "series A2:A4", "show A3", "show A4"],
+           ["A1:B4", "series 1", "", "2"])
 def part_merge():
     """cells that are one: made, taken apart, copied, moved, with rows and columns, sorted never, in every file"""
     expect("merge: one text stays, the first there is; undone, done again", ["set B2 title", "set C3 gone", "set D9 =B2", "merge B2:D3", "merged 0", "show B2", "show C3", "undo", "merged 0", "show C3", "redo", "merged 0", "apart C2", "merged 0", "show D9"],
@@ -1136,7 +1166,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

@@ -238,6 +238,12 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             r = bk_end(B);
             printf("replaced %d, %d refused%s\n", n, bad, r ? ", error" : "");
         }
+        else if (!strcmp(op, "series")) {       /* series A1:A9 [right] */
+            area(a1, &a);
+            bk_begin(B, "series");
+            int n = bk_series(B, &a, a2[0] == 'r');
+            printf("series %d%s\n", n, bk_end(B) ? ", error" : "");
+        }
         else if (!strcmp(op, "undo")) { const char *w = bk_undo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "redo")) { const char *w = bk_redo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "rows") || !strcmp(op, "cols")) {

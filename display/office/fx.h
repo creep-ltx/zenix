@@ -6,6 +6,7 @@
  *   fxeval.c   the byte code run; the operators; fxfn.c the functions
  *   numfmt.c   numbers, dates and times as text by a format code; typed text as a value
  *   book.c     sheets, cells, undo, rows and columns inserted and removed
+ *   series.c   a column or row that goes on: 1, 2, 3; Monday, Tuesday
  *   filter.c   rows that are not shown, by hand or by a filter
  *   chart.c    what a document keeps of a chart
  *   recalc.c   who depends on whom, recalculation
@@ -230,6 +231,7 @@ int bk_rowh(struct book *b, int sh, int r, int n);      /* n lines high by hand;
 int bk_rawrowh(struct sheet *s, int r, int v);          /* a RH_* byte straight in -> 0, -ENOMEM */
 /* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
 int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc);
+int bk_series(struct book *b, const struct area *a, int right);    /* series.c: the empty cells go on as those before began -> how many, -errno */
 int bk_move(struct book *b, const struct area *from, int sh, int r, int c);      /* who read them reads them there */
 int bk_sort(struct book *b, const struct area *a, int key, int down);   /* its rows, by the column key */
 void bk_block(const struct book *b, int sh, int r, int c, struct area *a);     /* the filled cells around one */
