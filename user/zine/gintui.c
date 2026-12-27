@@ -1675,10 +1675,13 @@ static void event(const struct dpyev *e)
             int f = fg_at(g, e->x, e->y);
             if (f == FG_DRAG || f == FG_SIZE) {
                 gx_gad_end(g);
-                if (frame_call(g, f == FG_DRAG ? FP_TITLE : FP_SIZE) == 0)
-                    break;              /* the drag has the button now: its release never comes here */
+                int r = frame_call(g, f == FG_DRAG ? FP_TITLE : FP_SIZE);
+                if (r >= 0) {           /* the drag has the button now: its release never comes here, or (1: let go */
+                    g->swallow = (u8)r; /* before this was read) is on its way and not the program's */
+                    break;
+                }
             } else if (f == FG_DEPTH) {     /* at the press (the desktop acts while the button is held) */
-                if (frame_call(g, FP_DEPTH) == 0)
+                if (frame_call(g, FP_DEPTH) >= 0)
                     post(g, IDCMP_CHANGEWINDOW, 0, e->qual, 0, e->x, e->y, 0);
                 g->swallow = 1;         /* its release is not the program's */
                 break;

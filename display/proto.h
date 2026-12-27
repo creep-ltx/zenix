@@ -444,8 +444,9 @@ struct dpypixels {
 #define WS_TITLE        1   /* a[2] the title (the client's memory, at most DPY_TITLE - 1 bytes) */
 #define WS_SIZE         2   /* a[2] w << 16 | h: the inside's wanted size (with a manager: EV_WM_SIZE, it decides) */
 #define WS_FRAME        3   /* (D57) a[2] FP_TITLE, FP_SIZE or FP_DEPTH: a press on the frame a WK_GUEST window draws
-                             * itself, while it holds the left button (-EINVAL else): a drag as a server frame's press
-                             * (the grab dropped: the release goes to the drag), or FP_DEPTH: to the back if it is
+                             * itself, the left button's last (-EINVAL else): a drag as a server frame's press, from
+                             * where it was (the grab dropped: the release goes to the drag; -> 1: let go before this
+                             * call, the client has that release or gets it), or FP_DEPTH: to the back if it is
                              * the front shown window of its layer, else to the front (the focus kept) */
 #define WS_FLAGS        4   /* (D57) a[2] the window's WF_* flags from now on */
 #define WS_PLACE        5   /* (D57 (c)) a[2] x << 16 | y (signed): a WK_GUEST window's wanted frame place, a[3]

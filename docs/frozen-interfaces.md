@@ -718,7 +718,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   sub-item, repeated) after it; a text without them means what it meant; the limit `DPY_MENUBIG` 4096 bytes
   (`DPY_MENUMAX` 512 stays, the first limit). `EV_MENU`'s `arg`: the item in the low byte, the sub-item + 1 in the high
   byte (0 for the item itself). `DPY_WIN_SET` what `WS_FRAME` 3 (a[2] `FP_TITLE`, `FP_SIZE` or `FP_DEPTH` 7; a
-  `WK_GUEST` window holding the left button only, -EINVAL else; `FP_DEPTH`: to the back if the window is the front
+  `WK_GUEST` window the left button was last pressed in, once a press, -EINVAL else; 1 instead of 0 since 2026-12-27: let
+  go already, the client gets that release; `FP_DEPTH`: to the back if the window is the front
   shown one of its layer, else to the front) and `WS_FLAGS` 4 (a[2] the `WF_*` flags); the window flag `WF_RMB` 2 (no
   `EV_WM_CLICK` for a right press on it); the event `EV_MOVED` 11 (x, y the frame's new place; only to the client of
   a `WK_GUEST` window).

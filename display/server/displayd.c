@@ -229,7 +229,8 @@ static int session_uid = -1;
 static int pgrab_w = -1, pgrab_id;      /* DPY_WM_PGRAB: the manager's window that gets the pointer */
 /* the last press on a frame (EV_WM_FRAME): a manager's DPY_WM_DRAG may come after the button is let go (a slow
  * manager, a quick drag): the drag then runs from the press to where it was let go */
-static struct { int win, x, y, up, ux, uy; } fpress;
+static struct press { int win, x, y, up, ux, uy; } fpress;
+static struct press gpress;             /* D57: the same for the left button in a guest's window (WS_FRAME comes as late) */
 static int gfront;                      /* D57: the pressed guest window was the front one of its layer at the press */
 
 /* ---- clients ---- */
@@ -1892,6 +1893,13 @@ static void button(int which, int down, u16 qual)
         fpress.ux = ptx;
         fpress.uy = pty;
     }
+    if (which == 1 && down)
+        gpress.win = 0;
+    else if (which == 1 && gpress.win && !gpress.up) {
+        gpress.up = 1;
+        gpress.ux = ptx;
+        gpress.uy = pty;
+    }
     if (dragging) {
         if (!down && which == 1) {
             drag_moved = 0;
@@ -1907,7 +1915,7 @@ static void button(int which, int down, u16 qual)
     if (down && part) {                 /* a frame: the manager's, or the built-in rules */
         if (wm_cl >= 0) {
             if (which == 1)
-                fpress = (typeof(fpress)){ w->id, ptx, pty, 0, 0, 0 };
+                fpress = (struct press){ w->id, ptx, pty, 0, 0, 0 };
             ev_wm(EV_WM_FRAME, w->id, part, which, ptx, pty, 0, 0);
             return;
         }
@@ -1924,8 +1932,10 @@ static void button(int which, int down, u16 qual)
     if (down) {
         grab_w = s;
         grab_id = w->id;
-        if (which == 1 && w->kind == WK_GUEST)  /* D57: was it in front before the manager raises it (FP_DEPTH)? */
-            gfront = win_front(s);
+        if (which == 1 && w->kind == WK_GUEST) {
+            gfront = win_front(s);      /* D57: was it in front before the manager raises it (FP_DEPTH)? */
+            gpress = (struct press){ w->id, ptx, pty, 0, 0, 0 };
+        }
         if (wm_cl >= 0 && w->kind != WK_OVERLAY) {     /* (D72: an overlay is no manager's business) */
             if (which != 2 || !(w->flags & WF_RMB))     /* D57: the program's own right button */
                 ev_wm(EV_WM_CLICK, w->id, which, 0, ptx, pty, 0, 0);
@@ -3022,28 +3032,33 @@ static int req(struct umsg *m)
             ev_wm(EV_WM_TITLE, w->id, 0, 0, 0, 0, 0, 0);
             return 0;
         }
-        if (a[1] == WS_FRAME) {         /* D57: a guest's own frame, pressed while it holds the left button */
+        if (a[1] == WS_FRAME) {         /* D57: a guest's own frame, pressed: the drag runs from the press, however late this comes */
             int s2 = (int)(w - wins);
+            struct press gp = gpress;
             grab_check();
-            if (w->kind != WK_GUEST || grab_w != s2 || !(btns & GQ_LBUTTON) || dragging)
+            if (w->kind != WK_GUEST || gp.win != w->id || (!gp.up && (grab_w != s2 || !(btns & GQ_LBUTTON))) || dragging)
                 return -EINVAL;
             if (a[2] == FP_DEPTH) {     /* decided by the order at the press: a manager may have raised it since */
                 win_stack(s2, gfront);
                 gfront = 0;
-                return 0;
+                gpress.win = 0;
+                return gp.up;
             }
             if (a[2] != FP_TITLE && a[2] != FP_SIZE)
                 return -EINVAL;
-            grab_w = -1;                /* the release goes to the drag, never to the client */
+            gpress.win = 0;
+            if (!gp.up)
+                grab_w = -1;            /* the release goes to the drag, never to the client */
             if (wm_cl >= 0) {
-                fpress = (typeof(fpress)){ w->id, ptx, pty, 0, 0, 0 };
-                ev_wm(EV_WM_FRAME, w->id, (int)a[2], 1, ptx, pty, 0, 0);
+                fpress = gp;
+                ev_wm(EV_WM_FRAME, w->id, (int)a[2], 1, gp.x, gp.y, 0, 0);
             } else {
                 win_stack(s2, 0);
                 win_focus(s2);
-                win_drag(s2, (a[2] == FP_TITLE ? DRAG_MOVE : DRAG_RESIZE) | style.drag, ptx, pty);
+                win_drag(s2, (a[2] == FP_TITLE ? DRAG_MOVE : DRAG_RESIZE) | style.drag, gp.x, gp.y);
+                win_drag_event(gp.up ? gp.ux : ptx, gp.up ? gp.uy : pty, gp.up);
             }
-            return 0;
+            return gp.up;               /* 1: let go already, and the client has that release or gets it */
         }
         if (a[1] == WS_POINTER) {       /* D57 21.3: a guest window's own pointer picture */
             if (w->kind != WK_GUEST)

@@ -717,8 +717,8 @@ needs its x bit) and reads its header; two kinds start another program instead o
   with the idle frame recorded at boot). Signals change nothing in the kernel (`struct sigframe` is unchanged): the FPU
   build's signal entry keeps FP0, FP1 and the control registers. Programs built for the FPU: `make FPU=1` (section 13).
   A guest's windows are `WK_GUEST` windows: no frame of the server's; the guest's own title bar, size corner and depth
-  gadget reach the server as `DPY_WIN_SET` `WS_FRAME` while it holds the left button (the server's drag, or front/back
-  by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
+  gadget reach the server as `DPY_WIN_SET` `WS_FRAME` after a press in it (the server's drag, from where the press was
+  however late the call comes, or front/back by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
   opened from it), and `EV_MOVED` tells it its new place (D57 step (b), docs/d57-zine-guest.md 13.2). A guest's own
   `MoveWindow`/`ChangeWindowBox` is `WS_PLACE` (a place and a size in one request; with a window manager it decides,
   through `EV_WM_SIZE`), its `WindowToFront`/`WindowToBack` `WS_STACK` (the focus kept) (D57 step (c), 14.2). The
