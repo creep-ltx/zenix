@@ -326,7 +326,7 @@ static void fonts_free_old(const struct dpyfont *old)
             seen |= old[k].id == id;
         for (int k = 0; k < ZF_N; k++)
             seen |= zt_font[k].id == id;
-        if (id >= 2 && !seen && id != zt_wmfont)
+        if (id >= 2 && !seen && id != zt_wmfont[0] && id != zt_wmfont[1])
             dpy_fontfree(id);
     }
 }

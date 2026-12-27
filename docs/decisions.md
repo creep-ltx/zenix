@@ -633,3 +633,10 @@ Not only the Workbenches: Windows 2000 (the partner's favourite Windows, the las
 7, Mac OS 8's Platinum) and other classics (proposed: BeOS, NeXTSTEP, OS/2 Warp, Atari GEM, CDE); each from 4 colours to
 full colour, for both desktops. All drawn by us: no images, fonts or logos of the originals. Built 2026-12-27 for
 Zenith: W2K and Platinum (docs/zenith-themes.md 7).
+
+## 2026-12-27: menus inside the program's window (partner)
+
+"You know, a Windows program, for example, it has its menus in the program window. A Amiga program hides its menu until you
+click the right button. [...] But I like how it looks." Asked whether to add menus inside the program window as a third menu
+style in Zenith: "You already know this. Please carry on." (taken as a yes, and said so). Built as `panel-menus window`
+(docs/d122-workbench-themes.md 3.9), chosen in Look; W2K suggests it, no theme sets it.

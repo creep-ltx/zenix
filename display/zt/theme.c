@@ -116,7 +116,7 @@ struct lookset {
     unsigned col[ZC_N];
     struct { char name[24]; unsigned char size; } font[ZF_N];
     /* D122 (docs/d122-workbench-themes.md 3.3-3.5): window-gadgets (global): ngad gadgets (LK_NONE: the theme's
-     * places), each XG_* | XG_RIGHT; panel-menus (global: 1 held, 0 always), panel-title (global, ptitle[0] 0: not
+     * places), each XG_* | XG_RIGHT; panel-menus (global: 1 held, 2 window, 0 always), panel-title (global, ptitle[0] 0: not
      * set); scroll-arrows (1 yes, 0 no) */
     signed char ngad, pmenus, sarrows;
     unsigned char gad[7];
@@ -256,8 +256,8 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
             ls->ngad = (signed char)n;
         return 1;
     }
-    if (!strcmp(w[0], "panel-menus")) {     /* (D122) always | held (the Amiga's way) */
-        if (ls) ls->pmenus = (signed char)!strcmp(w[1], "held");
+    if (!strcmp(w[0], "panel-menus")) {     /* (D122) always | held (the Amiga's way) | window (in each window) */
+        if (ls) ls->pmenus = (signed char)(!strcmp(w[1], "held") ? 1 : !strcmp(w[1], "window") ? 2 : 0);
         return 1;
     }
     if (!strcmp(w[0], "panel-title")) {     /* (D122) the panel's title while the menus are hidden */
@@ -348,7 +348,7 @@ static void pref_line(struct zt_prefs *p, struct lookset *ls, char **w, int c, i
         *sum = look_sum(*sum, (const char *const *)w, c);
         if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
             !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets") ||
-            !strcmp(w[0], "window-gadgets"))
+            !strcmp(w[0], "window-gadgets") || (!strcmp(w[0], "panel-menus") && !strcmp(w[1], "window")))
             *psum = look_sum(*psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
         if (ls)
             look_line(&ls[0], w, c);
@@ -1093,7 +1093,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             zt_lk.menu_row = (short)(g ? sc(t, g->menu_row) : 0);
             zt_lk.panel_pos = (u8)(g && g->panel_pos);
             zt_lk.panel_btn = (u8)(g && g->panel_btn);
-            zt_lk.panel_menus = (u8)(g && g->pmenus == 1);         /* (D122) */
+            zt_lk.panel_menus = (u8)(g && g->pmenus > 0 ? g->pmenus : 0);      /* (D122) */
             memset(zt_lk.panel_title, 0, sizeof zt_lk.panel_title);
             if (g)
                 memcpy(zt_lk.panel_title, g->ptitle, sizeof zt_lk.panel_title);
@@ -1696,7 +1696,7 @@ static int pal8_read(const struct zt_theme *t, unsigned *tab, int *lim)
     free(f);
     return n;
 }
-int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
+int zt_wmfont[2];                       /* the frames' fonts (title, menus) this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
 static unsigned short rgb12(unsigned v) { return (unsigned short)((v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)); }
 
 /* the line "gadgets left|right" (D112 step 5): the gadgets the theme has on the other side moved over, mirrored: the
@@ -1776,6 +1776,13 @@ static void gadgets_lay(const struct zt_theme *t, struct dpystyle2 *s2, const in
 static struct dpystyle2 last_s2;        /* (D112 step 11: the style last published, its pictures still named) */
 static int have_s2;
 int zt_theme_resend(void) { return have_s2 ? dpy_style2(&last_s2) : -ENOENT; }
+/* a font of the frames' this program no longer needs: given back, unless it is one of a, b (the ones in use; a client
+ * holds a font once, however often it asked) or the kit's */
+static void wmfont_drop(int id, int a, int b)
+{
+    if (id > 0 && id != a && id != b && !zt_font_held(id))
+        dpy_fontfree(id);
+}
 int zt_theme_publish(struct zt_theme *t)
 {
     char path[180], nm[DPYIMG_NAME];
@@ -1946,10 +1953,26 @@ int zt_theme_publish(struct zt_theme *t)
     gadgets_lay(t, &s2, xw);
     memcpy(t->gadx, s2.gadx, 3);        /* (as published: ztgallery says them) */
     /* the title's font: the table's, held by this program for as long as it is the manager */
-    static int tfont;
+    static int tfont, mfont;
     struct dpyfont fi;
     int f = dpy_fontload(t->font[ZF_TITLE].name, (t->font[ZF_TITLE].size * 2 + t->q / 2) / t->q, DPYFN_SMOOTH, &fi);
     s2.font = (unsigned short)(f > 0 ? f : DPYF_UI);
+    /* panel-menus window (docs/d122-workbench-themes.md 3.9): a row of the menus' titles in every frame, a menu row's
+     * height in the normal text's font (the kit's own is only read at DPYS_THEME: this one is asked for here) */
+    int mf = 0;
+    if (zt_lk.panel_menus == 2) {
+        int un = t->unit > 0 ? t->unit : 4;
+        mf = dpy_fontload(t->font[ZF_UI].name, (t->font[ZF_UI].size * 2 + t->q / 2) / t->q, DPYFN_SMOOTH, &fi);
+        s2.mfont = (unsigned short)(mf > 0 ? mf : DPYF_UI);
+        int mh = (mf > 0 ? fi.height : 8) + un + 2;
+        s2.mrow = (u8)(mh > 64 ? 64 : mh);
+        s2.mpad = (u8)(un + un / 2);
+        s2.mrgb[0] = t->col[ZC_WINDOW] & 0xFFFFFF;
+        s2.mrgb[1] = t->col[ZC_TEXT] & 0xFFFFFF;
+        s2.mrgb[2] = t->col[ZC_DIM] & 0xFFFFFF;
+        s2.mrgb[3] = t->col[ZC_SELECT] & 0xFFFFFF;
+        s2.mrgb[4] = t->col[ZC_SELECT_TEXT] & 0xFFFFFF;
+    }
     s2.drag = 0;                        /* (the whole window: a card and the deep screen) */
     int r = dpy_style2(&s2);
     if (r >= 0) {                       /* (D112 step 11: kept for zt_theme_resend) */
@@ -1964,8 +1987,9 @@ int zt_theme_publish(struct zt_theme *t)
             if (pub[i])
                 dpy_image_name(pub[i], nm);
         }
-        if (f > 0 && f != tfont && !zt_font_held(f))
-            dpy_fontfree(f);
+        wmfont_drop(f, tfont, mfont);
+        if (mf != f)
+            wmfont_drop(mf, tfont, mfont);
         if (pid > 0)
             dpy_image_free(pid);
         free(wpx[0]);
@@ -1982,10 +2006,13 @@ int zt_theme_publish(struct zt_theme *t)
         zt_wall_w[k] = ww[k];
         zt_wall_h[k] = wh[k];
     }
-    if (tfont > 0 && tfont != f && !zt_font_held(tfont))
-        dpy_fontfree(tfont);            /* (a client holds a font once: not one the kit uses too) */
+    wmfont_drop(tfont, f, mf);
+    if (mfont != tfont)
+        wmfont_drop(mfont, f, mf);
     tfont = f > 0 ? f : 0;
-    zt_wmfont = tfont;
+    mfont = mf > 0 ? mf : 0;
+    zt_wmfont[0] = tfont;
+    zt_wmfont[1] = mfont;
     /* the 8-bit palette (after the frames: its push joins their redraw on an 8-bit card) */
     {
         dpy_call(DPY_WM_PAL8, (unsigned)p8tab, (unsigned)p8cnt, (unsigned)p8lim, 0);

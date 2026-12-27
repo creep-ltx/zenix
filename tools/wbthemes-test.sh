@@ -18,7 +18,8 @@
 #  - D123 (first run): an older settings file with Go 18, Go Mono 18 and a red accent set under Daylight; WB 1.3 chosen
 #    (as Settings does: the theme line, SIGHUP) shows its own Classic face and accent, Daylight again the user's, and
 #    the file keeps them as "[daylight] ..." lines (screenshots OUT/wb-d123-*.png)
-# W2K and Platinum (docs/zenith-themes.md 7) are run the same way.
+# W2K and Platinum (docs/zenith-themes.md 7) are run the same way, and once more with panel-menus window (d122 3.9):
+# the row of titles in the frame, its menus by the mouse, the keyboard and the right button, maximised, taken away.
 # usage: tools/wbthemes-test.sh [THEME...]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those;
 #        WB_D123=0 without the fonts run)
 cd "$(dirname "$0")/.." || exit 1
@@ -46,6 +47,11 @@ for th in $THEMES; do
     python3 tools/wbthemes-check.py script "$th" gallery 800 600 > "$D/s-$th-gallery.txt" || exit 1
     python3 tools/wbthemes-check.py script "$th" desk 800 600 > "$D/s-$th-desk-800x600.txt" || exit 1
     python3 tools/wbthemes-check.py script "$th" desk 640 256 > "$D/s-$th-desk-640x256.txt" || exit 1
+    case $th in w2k|platinum)           # (panel-menus window: the menus' titles in the frames)
+        python3 tools/wbthemes-check.py script "$th" menus 800 600 > "$D/s-$th-menus.txt" || exit 1
+        runs="$runs $th:menus:800:600";;
+    esac
+    [ -n "$WB_MENUSONLY" ] && continue    # (while working on them; the count of runs is then said wrong)
     runs="$runs $th:gallery:800:600 $th:desk-800x600:800:600 $th:desk-640x256:640:256"
 done
 {

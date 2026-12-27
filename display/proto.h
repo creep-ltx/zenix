@@ -261,6 +261,17 @@ struct dpycaps {
 #define MENUPICK_VERIFY 0xFFFE  /* (D57 (d)) with menu 255: its menus are about to show (the same rule) */
 #define DPY_WM_PGRAB    45  /* a[0] one of the manager's windows: every pointer event goes to it until the buttons are
                              * all up (a menu held with the right button); -EINVAL if none is held */
+#define DPY_WM_MENUROW  54  /* (docs/d122-workbench-themes.md 3.9) window manager only: a[0] a window, a[1] struct
+                             * dpymenurow * filled with the row of menu titles in its frame (0: not wanted), a[2] the
+                             * title drawn as open from now on, + 1 (0: none) -> 0, -ENOENT (no such window, or it has
+                             * no row: no menus, no frame of the manager's, or mrow 0), -EFAULT. While a title is open
+                             * the pointer over another one of that row is told too (EV_WM_FRAME, FP_MENU, arg 0) */
+#define DPY_MENUROW_N   31
+struct dpymenurow {
+    short x, y, w, h;           /* the row on the screen */
+    short n;                    /* its titles (a menu's number is its place; past the row's right end: not seen) */
+    short t[DPY_MENUROW_N][2];  /* each one's left and right on the screen */
+};
 #define DPY_WM_BYE      46  /* the window manager leaves the role (dlogin before the user's session starts its own) */
 #define DPY_WM_MOUSE    47  /* a[0] the mouse's acceleration: THRESHOLD | MULTIPLIER << 8 (the kernel's CON_MOUSE: in a
                              * frame, the counts beyond THRESHOLD count MULTIPLIER times; 0x100 none) */
@@ -628,9 +639,17 @@ struct dpystyle2 {
     unsigned char gadx2[4];      /* iconify's, depth's, front's and back's places as gadx (0 none); the size gadget sits
                                   * in the frame's bottom right corner, its rectangle the size area (else a 12 x 12
                                   * corner) */
+    /* the menus in the window (docs/d122-workbench-themes.md 3.9; size DPYSTYLE2_MROW or more, else these are 0) */
+    unsigned char mrow;          /* a framed window with menus (DPY_MENU) has a row of its titles this high (at most
+                                  * 64; 0 none) between the title bar and its inside */
+    unsigned char mpad;          /* a title's room at its left and at its right */
+    unsigned char mpad2[2];
+    unsigned short mfont;        /* the row's font, as font */
+    unsigned mrgb[5];            /* 0x00RRGGBB: the row, its text, a disabled title, the open title's fill, its text */
 };
 #define DPYSTYLE2_FIRST 76
 #define DPYSTYLE2_D122  110
+#define DPYSTYLE2_MROW  136
 #define DS2_CENTRE      1        /* the title centred in its bar (else after the left gadgets) */
 #define DS2_TEXTBG      2        /* (D122) the title on a fill of frame_rgb (a gap of 2 pixels round it), over a
                                   * patterned bar: Workbench 1.3's stripes */
@@ -807,3 +826,5 @@ struct dpyev {
 #define FP_ICONIFY      8   /* (D122) in EV_WM_FRAME: a frame's iconify gadget (DPYSTYLE2_D122) */
 #define FP_FRONT        9   /* (D122) in EV_WM_FRAME: a frame's to-front gadget (DPYSTYLE2_D122) */
 #define FP_BACK         10  /* (D122) in EV_WM_FRAME: a frame's to-back gadget (DPYSTYLE2_D122) */
+#define FP_MENU         11  /* in EV_WM_FRAME: a frame's row of menu titles (DPYSTYLE2_MROW); arg 0: the pointer came
+                             * over another title while one is open (DPY_WM_MENUROW) */

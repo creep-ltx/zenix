@@ -168,12 +168,28 @@ static int fit(int f, const char *s, int n, int w)
     }
     return n;
 }
-static int held, kbd, mopen_now(void);
+static int held, kbd, mopen_now(void);     /* (mopen_now: -2 no menu, -1 the Zenith menu) */
 static int force_titles;                /* (D122: the keyboard's menu key: the titles drawn before a menu opens) */
 /* D122 (docs/d122-workbench-themes.md 3.4): with "panel-menus held" the menus' titles show only while the right
  * button is held (or a menu is open), the panel's title meanwhile: the Amiga's screen title bar */
-static int titles_shown(void) { return !zt_lk.panel_menus || held || kbd || force_titles || mopen_now() != -2; }
+static int titles_shown(void) { return zt_lk.panel_menus != 1 || held || kbd || force_titles || mopen_now() != -2; }
 static int titles_drawn;                /* (the last drawing showed them) */
+/* "panel-menus window" (3.9): the focused window's menus are in its frame, a row the server draws (row.n 0: this window
+ * has none, an Amiga program's with its own frame for one: its menus are in the panel as always) */
+static struct dpymenurow row;
+static int row_win;                     /* the window whose title is drawn as open, 0 none */
+static void row_get(int open)           /* where it is now; the title open drawn as open (-1 none) */
+{
+    if (zt_lk.panel_menus != 2 || focus_id <= 0 || own_win(focus_id) ||
+        dpy_call(DPY_WM_MENUROW, (u32)focus_id, (u32)&row, (u32)(open + 1), 0) < 0)
+        row.n = 0;
+    row_win = row.n && open >= 0 ? focus_id : 0;
+}
+int row_height(int id)                  /* what the row adds to the top of window id's frame */
+{
+    struct dpymenurow r;
+    return zt_lk.panel_menus == 2 && dpy_call(DPY_WM_MENUROW, (u32)id, (u32)&r, 0, 0) == 0 ? r.h : 0;
+}
 void panel_draw(void)
 {
     if (panel_id <= 0)
@@ -210,7 +226,9 @@ void panel_draw(void)
                                          * the accent; the accent as text is too faint on some themes' panels) */
     hit(x0 - pad(), x + w + pad(), H_ZENITH, 0);
     x += w + gap;
-    for (int m = 0; mtext(m); m++) {    /* the focused program's menus */
+    if (mopen_now() < 0)
+        row_get(-1);
+    for (int m = 0; !row.n && mtext(m); m++) {    /* the focused program's menus */
         const char *t = mtext(m);
         int off = *t == MNU_OFF, n = mnu_seglen(t) - off;
         w = zt_textw(ZF_UI, t + off, n);
@@ -607,6 +625,9 @@ void menu_close(void)
     }
     mwin = 0;
     mopen = -2;
+    if (row_win)                        /* its title as the others again */
+        dpy_call(DPY_WM_MENUROW, (u32)row_win, 0, 0, 0);
+    row_win = 0;
     sel = -1;
     held = sticky = 0;
     if (kbd) {
@@ -656,9 +677,17 @@ static void menu_show(int which, int x)
         maxw = dpy_w - 64;
     mw = maxw + 2 * mpad();
     mh = ih() * nitems + 2 * PU;
-    mx = (x + mw > dpy_w ? dpy_w - mw : x) & ~7;   /* (the server puts a window's inside on an 8-pixel column) */
+    int inrow = which >= 0 && row.n;
+    if (inrow || row_win)
+        row_get(which);                 /* (its place now, the title marked) */
+    mx = (x + mw > dpy_w ? dpy_w - mw : x) & (inrow ? ~0 : ~7);   /* (the server puts a window's inside on an 8-pixel column) */
     if (mx < 0) mx = 0;
     my = menu_y(mh);
+    if (inrow) {                        /* under its title, above it without room */
+        my = row.y + row.h;
+        if (my + mh > dpy_h)
+            my = row.y - mh >= 0 ? row.y - mh : dpy_h - mh;
+    }
     mwin = dpy_window(WK_BAR, "", mx, my, mw, mh, WF_MOTION);
     if (mwin < 0)
         mwin = 0;                       /* drawn once, at its EV_EXPOSE */
@@ -707,10 +736,16 @@ static void pick(void)
         dpy_call(DPY_WM_MENUPICK, (u32)to, (u32)m, (u32)i | (u32)(j + 1) << 8, 0);
     }
 }
-static int title_at(int x, int *which, int *tx)
+static int title_at(int x, int y, int *which, int *tx)
 {
+    for (int i = 0; i < row.n && y >= row.y && y < row.y + row.h && x < row.x + row.w; i++)
+        if (x >= row.t[i][0] && x < row.t[i][1]) {
+            *which = i;
+            *tx = row.t[i][0];
+            return 1;
+        }
     for (int i = 0; i < nhits; i++)
-        if (x >= hits[i].x0 && x < hits[i].x1 && (hits[i].type == H_ZENITH || hits[i].type == H_MENU)) {
+        if (in_panel(y) && x >= hits[i].x0 && x < hits[i].x1 && (hits[i].type == H_ZENITH || hits[i].type == H_MENU)) {
             *which = hits[i].type == H_ZENITH ? -1 : hits[i].arg;
             *tx = hits[i].x0;
             return 1;
@@ -720,7 +755,7 @@ static int title_at(int x, int *which, int *tx)
 static void track(int x, int y)         /* the pointer at x, y (the screen's) while a menu is held or shown */
 {
     int w, tx;
-    if (in_panel(y) && title_at(x, &w, &tx))
+    if (title_at(x, y, &w, &tx))
         menu_show(w, tx);
     if (swin && x >= sx && x < sx + sw && y >= sy + PU && y < sy + PU + ih() * nsub) {
         struct mitem it, o;
@@ -751,6 +786,42 @@ void menu_hold(int button)
     sticky = 0;
     if (!titles_drawn)                  /* (D122: panel-menus held: the titles now) */
         panel_draw();
+    if (mopen < 0)
+        row_get(-1);                    /* (the window may have moved since the panel was drawn) */
+}
+/* a click on a window's own row of menu titles, or the pointer over another title of it while one is open */
+void menu_row(int id, int button, int x, int y)
+{
+    int w, tx, at;
+    if (!button) {
+        if (id == row_win && mopen != -2 && !held)
+            track(x, y);
+        return;
+    }
+    if (id != focus_id) {
+        menu_close();
+        focus_win(id);
+    }
+    if (button == 2) {
+        menu_close();
+        menu_hold(2);
+        if (held)
+            track(x, y);
+        return;
+    }
+    if (mopen < 0)
+        row_get(-1);
+    at = title_at(x, y, &w, &tx);
+    int again = at && sticky && w == mopen;
+    menu_close();
+    if (button != 1 || !at || again)    /* (a click on the open one's title closes it) */
+        return;
+    menu_show(w, tx);
+    menu_hold(1);
+    if (!held) {                        /* (let go already: it stays, a click picks, the keys work) */
+        sticky = kbd = 1;
+        grabs_set(1);
+    }
 }
 void menu_keyboard(void)
 {
@@ -767,7 +838,8 @@ void menu_keyboard(void)
         panel_draw();
         force_titles = 0;
     }
-    title_at(pad() + 4, &w, &tx);
+    title_at(pad() + 4, panel_y + 1, &w, &tx);
+    row_get(-1);
     menu_show(-1, tx);
     sel = nitems ? 0 : -1;
     kbd = 1;
@@ -803,6 +875,15 @@ void menu_key(int code)
     if (code == 0x4F && swin && ssel >= 0) { sub_select(-1); return; }  /* Left: out of it */
     if (code == 0x4E || code == 0x4F) {                         /* the next or previous menu */
         int k = -1, cur = -1;
+        if (row.n) {                    /* the Zenith menu, then the window's row */
+            w = (mopen + 1 + (code == 0x4E ? 1 : row.n)) % (row.n + 1) - 1;
+            if (w < 0)
+                title_at(pad() + 4, panel_y + 1, &w, &tx);
+            menu_show(w, w < 0 ? tx : row.t[w][0]);
+            sel = -1;
+            key_step(1);
+            return;
+        }
         for (int i = 0; i < nhits; i++)
             if ((hits[i].type == H_ZENITH && mopen == -1) || (hits[i].type == H_MENU && hits[i].arg == mopen))
                 cur = i;
@@ -810,7 +891,7 @@ void menu_key(int code)
             int i = (cur + (code == 0x4E ? d : nhits - d)) % nhits;
             if (hits[i].type == H_ZENITH || hits[i].type == H_MENU) { k = i; break; }
         }
-        if (k >= 0 && title_at(hits[k].x0 + 4, &w, &tx)) {
+        if (k >= 0 && title_at(hits[k].x0 + 4, panel_y + 1, &w, &tx)) {
             menu_show(w, tx);
             sel = -1;
             key_step(1);
@@ -858,7 +939,7 @@ void panel_event(const struct dpyev *e)
             held = 0;
             if (sel >= 0 && !(b1 && on_parent()))
                 pick();
-            else if (mopen != -2 && (sel >= 0 || (in_panel(y) && title_at(x, &w, &tx)))) {
+            else if (mopen != -2 && (sel >= 0 || title_at(x, y, &w, &tx))) {
                 sticky = 1;             /* let go on its title: the menu stays, a click picks */
                 if (!kbd) {             /* and the keys work as in a menu opened by the keyboard (Esc closes) */
                     kbd = 1;

@@ -28,6 +28,7 @@ GADGETS = {
     'platinum': [('close', 6, 4, 17, 13), ('maximize', -40, 4, 17, 13), ('minimize', -23, 4, 17, 13),
                  ('size', -12, -12, 12, 12)],
 }
+MENUS = ('w2k', 'platinum')      # (the themes run with panel-menus window too)
 ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)
 
 
@@ -76,6 +77,19 @@ def script(theme, what, w, h):
         for i, th in enumerate(("wb13", "daylight")):
             s += ["setline theme %s" % th, "hupsession", "sleep 2500", "look %s-%d" % (th, i + 2),
                   "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/d123-%s-%d.raw" % (th, i + 2)]
+    elif what == "menus":               # panel-menus window: the row of titles in the frames (d122 3.9)
+        s += ["setline panel-menus window", "hupsession", "sleep 3500", "gallery", "shown 4", "sleep 300",
+              "front Controls", "sleep 300", "info",
+              "clickin 12 -8", "sleep 400", "dump /root/wb/%s-menus-open.raw" % theme,     # (stays open: let go on it)
+              "movein 66 -8", "sleep 400", "dump /root/wb/%s-menus.raw" % theme,           # (the next title)
+              "clickin 76 48", "sleep 300",                                                # (its third item)
+              "clickin 12 -8", "sleep 300", "clickin 12 -8", "sleep 300",                  # (open, closed)
+              "key 0x40 0x66", "sleep 300", "key 0x4E", "sleep 100", "key 0x4E", "sleep 100", "key 0x4D", "sleep 100",
+              "key 0x44", "sleep 300",                                                     # (the keyboard)
+              "movein 60 100", "right 1", "sleep 200", "movein 12 -8", "sleep 200", "movein 12 32", "sleep 100",
+              "right 0", "sleep 300",                                                      # (the Amiga's way)
+              "gadclick Controls maximize", "sleep 600", "info", "gadclick Controls maximize", "sleep 600",
+              "setline panel-menus always", "hupsession", "sleep 3500", "info"]
     elif what == "gallery":
         s += ["gallery", "icons", "shown 4", "sleep 300", "gadgets Controls", "info",
               "moveto %d %d" % (w - 10, h - 10), "dump /root/wb/%s-gallery.raw" % theme]
@@ -133,12 +147,57 @@ def gadgets_of(text, title="Controls"):
     return g, frame
 
 
+def frames_of(text):
+    """each 'info' answer: {title: (frame x, y, inside x, y, w, h)}"""
+    out, seen = [], {}
+    for m in re.finditer(r'ztgallery: (?:win "([^"]*)" frame (-?\d+) (-?\d+) inside (-?\d+) (-?\d+) (\d+) (\d+)|btn 1 )', text):
+        if m.group(1) is None:
+            out.append(seen)
+            seen = {}
+        else:
+            seen[m.group(1)] = tuple(int(v) for v in m.groups()[1:])
+    return out
+
+
+def menus_checks(tag, text):
+    """panel-menus window (d122 3.9)"""
+    F = [f for f in frames_of(text) if f]
+    ok = len(F) >= 3 and all("Controls" in f and len(f) >= 3 for f in (F[0], F[-1]))
+    check(ok, "%s: the frames said three times (%d)" % (tag, len(F)))
+    if not ok:
+        return
+    a, z, b = F[0], F[1], F[-1]
+    top = b["Controls"][3] - b["Controls"][1]
+    row = a["Controls"][3] - a["Controls"][1] - top
+    plain = [t for t in a if t != "Controls" and a[t][3] - a[t][1] == top]
+    check(14 <= row <= 40 and len(plain) == len(a) - 1,
+          "%s: the window with menus has a row of %d lines under its title bar, the %d without have none" %
+          (tag, row, len(plain)))
+    check(a["Controls"][4:] == b["Controls"][4:], "%s: its inside kept its size (%s, %s)" %
+          (tag, a["Controls"][4:], b["Controls"][4:]))
+    x, y = a["Controls"][2:4]
+    M = [(int(m.group(1)), int(m.group(2)), int(m.group(3))) for m in
+         re.finditer(r"zenith: menu (-?\d+) at (-?\d+) (-?\d+) ", text)]
+    check(len(M) >= 2 and M[0] == (0, x, y) and M[1][0] == 1 and M[1][1] > x and M[1][2] == y,
+          "%s: a click on the row's first title opened its menu under it, the pointer over the next one that menu (%s)" %
+          (tag, M[:2]))
+    P = re.findall(r"zenith: pick \d+: menu (\d+) item (\d+)", text)
+    check(P == [("1", "2"), ("1", "1"), ("0", "1")],
+          "%s: picks by the mouse, by the keyboard and by the right button held (%s)" % (tag, P))
+    check([m[0] for m in M] == [0, 1, 0, -1, 0, 1, 0],
+          "%s: a second click on the open title closed its menu (%s)" % (tag, [m[0] for m in M]))
+    zy, zh = z["Controls"][1], z["Controls"][3] + z["Controls"][5]
+    check(zh <= 600 and zh > 560 and z["Controls"][3] - zy == top + row,
+          "%s: maximised, the frame with its row ends on the screen (inside to line %d)" % (tag, zh))
+
+
 def checks(out, serial, themes):
     log = open(serial, errors="replace").read()
     R = runs(log)
     F = [r for r in R if r[1] == "fonts"]
     R = [r for r in R if r[1] != "fonts"]
-    check(len(R) == 3 * len(themes), "every run started (%d of %d)" % (len(R), 3 * len(themes)))
+    want = 3 * len(themes) + len([t for t in themes if t in MENUS])
+    check(len(R) == want, "every run started (%d of %d)" % (len(R), want))
     if os.environ.get("WB_D123", "1") != "0":
         fonts_checks(out, F)
     for th, what, text in R:
@@ -146,6 +205,8 @@ def checks(out, serial, themes):
         check(re.search(r"zenith: running, theme %s," % th, text) is not None, "%s: the session runs in the theme" % tag)
         check("zenith: leaving" in text, "%s: the session ended (Log out)" % tag)
         check("is damaged" not in text and "pack.1x is for another" not in text, "%s: the theme's pack read" % tag)
+        if what == "menus":
+            menus_checks(tag, text)
         if what == "gallery":
             check("ztgallery: icons 43 of 43 found" in text, "%s: every icon found at 16 and 32" % tag)
             g, fr = gadgets_of(text)

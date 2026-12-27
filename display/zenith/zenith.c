@@ -126,12 +126,13 @@ static void place_new(struct zw *w, const struct dpyev *e)
     static int casc;
     int iw = e->w, ih = e->h, room = area_y1 - area_y0;
     if (fl() + iw + fr() > dpy_w) iw = dpy_w - fl() - fr();
-    if (ft() + ih + fb() > room) ih = room - ft() - fb();
+    int top = ft() + row_height(w->id); /* (its menus in its frame: a row more) */
+    if (top + ih + fb() > room) ih = room - top - fb();
     int x = e->x >= 0 ? e->x : 40 + 28 * (casc % 8);
     int y = e->y >= area_y0 ? e->y : area_y0 + 16 + 24 * (casc % 8);
     if (e->x < 0) casc++;
     if (x + fl() + iw + fr() > dpy_w) x = dpy_w - fl() - iw - fr();
-    if (y + ft() + ih + fb() > area_y1) y = area_y1 - ft() - ih - fb();
+    if (y + top + ih + fb() > area_y1) y = area_y1 - top - ih - fb();
     if (x < 0) x = 0;
     if (y < area_y0) y = area_y0;
     dpy_call(DPY_WM_PLACE, (u32)w->id, (u32)(u16)x << 16 | (u16)y, (u32)iw << 16 | (u32)ih, 0);
@@ -248,7 +249,7 @@ static void zoom(int id)
     } else {
         w->ox = in.x; w->oy = in.y; w->ow = in.w; w->oh = in.h;
         dpy_call(DPY_WM_PLACE, (u32)id, (u32)area_y0, (u32)(dpy_w - fl() - fr()) << 16 |
-                 (u32)(area_y1 - area_y0 - ft() - fb()), 0);
+                 (u32)(area_y1 - area_y0 - ft() - row_height(id) - fb()), 0);
         w->zoomed = 1;
     }
 }
@@ -444,6 +445,11 @@ static int wm_event(struct dpyev *e)
         dpy_call(DPY_WM_PLACE, e->win, (u32)(u16)e->x << 16 | (u16)e->y, (u32)e->w << 16 | e->h, 0);
         return 1;
     case EV_WM_FRAME:
+        if (e->code == FP_MENU) {       /* (panel-menus window) */
+            cal_close();
+            menu_row(e->win, e->arg, e->x, e->y);
+            return 1;
+        }
         menu_close();
         cal_close();
         frame_click(e);

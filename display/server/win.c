@@ -42,7 +42,9 @@ static int framed(const struct win *w) { return managed(w) && (w->kind != WK_GUE
 #ifdef ZENITH
 static int bl(const struct win *w) { return framed(w) ? st2on ? st2.left : style.left : 0; }
 static int br(const struct win *w) { return framed(w) ? st2on ? st2.right : style.right : 0; }
-static int bt(const struct win *w) { return framed(w) ? st2on ? st2.top : style.top : 0; }
+/* the row of menu titles in w's frame, under the title bar (docs/d122-workbench-themes.md 3.9): its height, 0 none */
+static int mrow(const struct win *w) { return st2on && st2.mrow && w->nmenu && framed(w) ? st2.mrow : 0; }
+static int bt(const struct win *w) { return framed(w) ? st2on ? st2.top + mrow(w) : style.top : 0; }
 static int bb(const struct win *w) { return framed(w) ? st2on ? st2.bottom : style.bottom : 0; }
 static int sw(const struct win *w) { return framed(w) && !st2on ? style.shadow : 0; }
 #else
@@ -259,6 +261,54 @@ static int gad2_rect(int i, const struct rect *f, struct rect *d)
     d->y1 = (s16)(d->y0 + b->h);
     return 1;
 }
+static int mr_slot = -1, mr_id, mr_open;        /* the row whose title mr_open is drawn as open (its menu is) */
+static int mr_openof(const struct win *w) { return mr_slot >= 0 && w == &wins[mr_slot] && w->id == mr_id ? mr_open : -1; }
+static int mrow_rect(const struct win *w, struct rect *r)
+{
+    int h = mrow(w);
+    win_inside(w, r);
+    r->y1 = r->y0;
+    r->y0 = (s16)(r->y0 - h);
+    return h != 0;
+}
+/* the next title of the row from *at in the menus' text: its words, its cell's right (its left x0) -> 1, 0 no more */
+static int mrow_next(const struct win *w, u32 *at, int f, int x0, const u8 **t, u32 *n, int *off, int *x1)
+{
+    u32 i = *at;
+    if (i >= w->nmenu || !w->menu[i])
+        return 0;
+    *off = w->menu[i] == MNU_OFF;
+    *t = (const u8 *)w->menu + i + *off;
+    u32 b = i += (u32)*off;
+    while (i < w->nmenu && w->menu[i] && w->menu[i] != '\t' && w->menu[i] != '\n')
+        i++;
+    *n = i - b;
+    while (i < w->nmenu && w->menu[i] && w->menu[i] != '\n')
+        i++;
+    *at = i < w->nmenu && w->menu[i] ? i + 1 : i;
+    *x1 = x0 + font_rw(f, *t, *n) + 2 * st2.mpad;
+    return 1;
+}
+static int mrow_font(void) { return font_rok(st2.mfont ? st2.mfont : DPYF_UI); }
+static void mrow_paint(const struct win *w, const struct rect *c)
+{
+    struct rect r, k;
+    if (!mrow_rect(w, &r) || !r_and(&k, &r, c))
+        return;
+    bm_rfill(&scr, &k, st2.mrgb[0] | 0xFF000000u);
+    int f = mrow_font(), y = r.y0 + (r.y1 - r.y0 - font_rh(f)) / 2, x = r.x0, x1, off, open = mr_openof(w);
+    const u8 *t;
+    u32 at = 0, n;
+    for (int i = 0; i < DPY_MENUROW_N && x < k.x1 && mrow_next(w, &at, f, x, &t, &n, &off, &x1); i++, x = x1) {
+        struct rect cell = { (s16)x, r.y0, (s16)(x1 < r.x1 ? x1 : r.x1), r.y1 }, kc;
+        if (!n || !r_and(&kc, &cell, &k))
+            continue;
+        if (i == open)
+            bm_rfill(&scr, &kc, st2.mrgb[3] | 0xFF000000u);
+        font_rrun(&scr, x + st2.mpad, y, f, t, n, x1 - x - 2 * st2.mpad,
+                  st2.mrgb[off ? 2 : i == open ? 4 : 1] | 0xFF000000u, 0, 0, &kc);
+    }
+}
 #ifdef ZT_PROFILE
 static void frame_paint2b(struct win *w, const struct rect *c);
 static void frame_paint2(struct win *w, const struct rect *c)
@@ -280,6 +330,10 @@ static void frame_paint2(struct win *w, const struct rect *c)
     struct region b;                    /* the border: the frame minus the inside, opaque */
     rg_set(&b, &f);
     rg_sub(&b, &in);
+    if (mrow_rect(w, &k)) {
+        rg_sub(&b, &k);
+        mrow_paint(w, c);
+    }
     for (int i = 0; i < b.n; i++)
         if (r_and(&k, &b.r[i], c)) {
             if (fi)
@@ -1226,6 +1280,112 @@ static void gad_paint(int s, int g)
             frame_paint(w, &c);
     drag_show();
 }
+/* the row alone again */
+static void mrow_again(int s)
+{
+    struct win *w = &wins[s];
+    struct rect r, c;
+    if (!shown(w) || !mrow_rect(w, &r))
+        return;
+    su_touch(s, &r);
+    drag_hide();
+    for (int i = 0; i < w->vis.n; i++)
+        if (r_and(&c, &w->vis.r[i], &r))
+            mrow_paint(w, &c);
+    drag_show();
+}
+/* s's menus: the first ones give its frame the row, the last ones gone take it away: the inside moves, its size stays
+ * (less when the frame would be taller than the room) */
+void win_menu(int s, char *t, u32 n)
+{
+    struct win *w = &wins[s];
+    char *ot = w->menu;
+    u16 on = w->nmenu;
+    int was = bt(w);
+    w->menu = t;
+    w->nmenu = (u16)n;
+    if (bt(w) == was) {
+        free(ot);
+        mrow_again(s);
+        return;
+    }
+    int top, bot, x = w->fx, y = w->fy, ih = w->ih;
+    edges(&top, &bot);
+    if (bt(w) > was && bt(w) + ih + bb(w) > bot - top)
+        ih = clampsz(bot - top - bt(w) - bb(w), w->minh, 0, w->steph, w->steph ? w->ih % w->steph : 0);
+    if (w->placed)
+        onscreen(w, w->iw, ih, &x, &y);
+    struct rect d;
+    w->menu = ot;                       /* (the old state as it is on the screen) */
+    w->nmenu = on;
+    before();
+    damage_of(s, &d, 1);
+    w->menu = t;
+    w->nmenu = (u16)n;
+    free(ot);
+    w->fx = (s16)x;
+    w->fy = (s16)y;
+    if (ih != w->ih) {
+        bm_free(&w->back);
+        w->ih = (u16)ih;
+        owhole[s] = oshown[s] = 0;
+        ev_win(s, EV_RESIZE, 0, 0, 0, 0, w->iw, ih);
+    }
+    damage_of(s, &d, 0);
+    if (shown(w))
+        after(&d);
+    else {
+        calc_vis();
+        drag_show();
+    }
+}
+int win_menurow(int s, struct dpymenurow *o, int open)
+{
+    struct win *w = &wins[s];
+    struct rect r;
+    int old = mr_slot, oid = mr_id, oo = mr_open;
+    if (!mrow_rect(w, &r))
+        return -ENOENT;
+    if (open || mr_openof(w) >= 0) {
+        mr_slot = open ? s : -1;
+        mr_id = w->id;
+        mr_open = open - 1;
+        if (old >= 0 && old != s && wins[old].id == oid)
+            mrow_again(old);
+        if (mr_slot != old || mr_id != oid || mr_open != oo)
+            mrow_again(s);
+    }
+    if (o) {
+        const u8 *t;
+        u32 at = 0, n;
+        int f = mrow_font(), x = r.x0, x1, off;
+        memset(o, 0, sizeof *o);
+        o->x = r.x0;
+        o->y = r.y0;
+        o->w = (s16)(r.x1 - r.x0);
+        o->h = (s16)(r.y1 - r.y0);
+        for (; o->n < DPY_MENUROW_N && mrow_next(w, &at, f, x, &t, &n, &off, &x1); o->n++, x = x1) {
+            o->t[o->n][0] = (s16)x;
+            o->t[o->n][1] = (s16)x1;
+        }
+    }
+    return 0;
+}
+int win_menurow_other(int s, int px)
+{
+    const struct win *w = &wins[s];
+    int open = mr_openof(w), f = mrow_font(), x1, off;
+    struct rect r;
+    const u8 *t;
+    u32 at = 0, n;
+    if (open < 0 || !mrow_rect(w, &r))
+        return 0;
+    int x = r.x0;
+    for (int i = 0; i < DPY_MENUROW_N && mrow_next(w, &at, f, x, &t, &n, &off, &x1); i++, x = x1)
+        if (px >= x && px < x1)
+            return i != open;
+    return 0;
+}
 void win_gadget(int s, int g, int st)
 {
     if (!st2on || !st || s < 0)
@@ -1321,6 +1481,8 @@ int win_at(int x, int y, int *part)
                 *part = FP_SIZE;
             else if (st2.title && y < f.y0 + st2.title)
                 *part = FP_TITLE;
+            else if (y >= in.y0 - mrow(w) && y < in.y0 && x >= in.x0 && x < in.x1)
+                *part = FP_MENU;
             return s;
         }
 #endif

@@ -43,7 +43,10 @@ DESCRIPTION
     shown there, Zenith programs' and Amiga programs' (zine(1)) alike.
     With the setting panel-menus held the panel shows its title instead
     (panel-title) and the menus' titles only while the right button is
-    held, as an Amiga screen's title bar.
+    held, as an Amiga screen's title bar. With panel-menus window each
+    window has its menus' titles in a row under its own title bar, as in
+    Windows; an Amiga program's window that draws its own frame has none,
+    and its menus stay in the panel.
 
     The clock shows the time of the setting's time zone, with the date
     (short "Tue 15 Dec" or long "Tuesday 15 December 2026", or none), the
@@ -180,8 +183,9 @@ FILES
                 fit|fixed (a window's button as wide as its title, or
                 all as wide as the widest), menu-row auto|N (the
                 menus' rows; auto: the kit's list row), panel-menus
-                always|held (D122: the menus' titles always, or only
-                while the right button is held), panel-title TEXT (the
+                always|held|window (D122: the menus' titles always,
+                only while the right button is held, or in each
+                window's own frame), panel-title TEXT (the
                 panel's title meanwhile; default Zenith).
                 colour-ROLE #RRGGBB|theme (one of the theme's colours:
                 desktop, window, text, text-dim, accent, accent-text,

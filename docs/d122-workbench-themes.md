@@ -92,7 +92,7 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
 
 ### 3.4 The panel as the screen's title bar
 
-- `panel-menus always|held` (a global setting, default `always`): `held` shows `panel-title` (a global look line,
+- `panel-menus always|held` (`window`: 3.9) (a global setting, default `always`): `held` shows `panel-title` (a global look line,
   default the session's "Zenith"; the WB themes suggest "Workbench Screen" style titles of their own wording) where the
   menu titles were, and the focused program's menu titles only while the right button is held (the menus themselves
   as today). The keyboard's menu key still opens them.
@@ -139,6 +139,25 @@ Each theme's look lines: `scroll-arrows yes`, `panel-height`, `title-height` whe
 A user of another theme pays: the server's two extra gadget checks a frame drawn (a picture id of 0 skips them), 20
 bytes of `st2`, the session's iconify code (a few hundred bytes), the kit's arrow test (one byte tested per scroll
 bar drawn). The themes are files on disk in the `zenith` package (measured in section 5), read only when chosen.
+
+### 3.9 The menus in the window (2026-12-27)
+
+`panel-menus window` is the third choice: each program's menu titles in a row under its own title bar, as Windows has
+them (W2K suggests it). The programs know nothing of it: they give their menus as always (`DPY_MENU`) and the server
+draws the row as a part of the frame.
+
+- **The server** (displayd-zenith): `struct dpystyle2` grows at its end to `DPYSTYLE2_MROW` 136 bytes: `mrow` (the row's
+  height, 0 none), `mpad`, `mfont`, `mrgb[5]`. A framed window with menus has a frame `mrow` higher; the first menus of a
+  window already shown move its inside down, its size kept (less only when the frame would be taller than the room). A
+  click on the row is `EV_WM_FRAME` with `FP_MENU` 11. `DPY_WM_MENUROW` 54 gives the manager the row's place and its
+  titles', and says which title is drawn as open; while one is, the pointer over another title is told too.
+- **The session**: the panel shows the Zenith menu alone while the focused window has a row. A click on a title opens its
+  menu under it (above it without room), the pointer over the next title that one, a second click closes it; the right
+  button held anywhere and the keyboard's menu key work as before, their titles the row's.
+- **What cannot have it:** an Amiga program's window that draws its own Intuition frame (`WK_GUEST`). Its menus stay in the
+  panel. A window too narrow for its titles cuts them off at its edge; the keyboard still reaches the menus.
+- **Cost:** nothing while the setting is not `window` (one test a frame). With it, the settings' change makes the theme's
+  pictures again once.
 
 ## 4. Tests
 

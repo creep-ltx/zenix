@@ -2008,6 +2008,8 @@ static void hover(u16 now)
     }
     int g = s >= 0 && part ? win_gadget_at(s, ptx, pty) : -1;
     win_gadget(g >= 0 ? s : -1, g, g < 0 ? 0 : now & GQ_LBUTTON ? 2 : 1);
+    if (part == FP_MENU && pgrab_w < 0 && win_menurow_other(s, ptx))
+        ev_wm(EV_WM_FRAME, wins[s].id, FP_MENU, 0, ptx, pty, 0, 0);
 }
 #endif
 #ifdef ZENITH
@@ -3526,7 +3528,8 @@ static int req(struct umsg *m)
     }
     case DPY_WM_STYLE2: {               /* D70 stage 4: frames from pictures, the theme's */
         struct dpystyle2 st;
-        _Static_assert(sizeof st == DPYSTYLE2_D122, "struct dpystyle2: 76 bytes frozen, D122's 20 after them");
+        _Static_assert(sizeof st == DPYSTYLE2_MROW && __builtin_offsetof(struct dpystyle2, mrow) == DPYSTYLE2_D122,
+                       "struct dpystyle2: frozen, only grown at its end");
         if (cl != wm_cl)
             return -EPERM;
         if (a[0] && (!rtg || !DEEP_BM(&scr)))
@@ -3537,7 +3540,7 @@ static int req(struct umsg *m)
             if ((a[0] & 1) || peer(m, PEER_RD, a[0], DPYSTYLE2_FIRST) < 0)
                 return -EFAULT;
             u32 sz = *(const unsigned short *)a[0];     /* (D122: an older manager's 76 bytes, the rest 0) */
-            sz = sz >= sizeof st ? sizeof st : DPYSTYLE2_FIRST;
+            sz = sz >= sizeof st ? sizeof st : sz >= DPYSTYLE2_D122 ? DPYSTYLE2_D122 : DPYSTYLE2_FIRST;
             if (sz > DPYSTYLE2_FIRST && peer(m, PEER_RD, a[0], sz) < 0)
                 return -EFAULT;
             memset(&st, 0, sizeof st);
@@ -3545,11 +3548,13 @@ static int req(struct umsg *m)
             if (st.size < DPYSTYLE2_FIRST || st.left > 64 || st.right > 64 || st.top > 64 || st.bottom > 64 ||
                 st.title > st.top || st.rtop > 32 || st.rbot > 32 || st.rtop > st.top || st.rbot > st.bottom ||
                 (st.gamma && (st.gamma < 10 || st.gamma > 30)) || st.sext[0] > 64 || st.sext[1] > 64 ||
-                st.sext[2] > 64 || st.sext[3] > 64 || (st.drag & ~DRAG_OUTLINE))
+                st.sext[2] > 64 || st.sext[3] > 64 || st.mrow > 64 || (st.drag & ~DRAG_OUTLINE))
                 return -EINVAL;
             st.size = sizeof st;
             if (st.font != DPYF_UI && !font_rok(st.font))
                 st.font = DPYF_UI;
+            if (st.mfont != DPYF_UI && !font_rok(st.mfont))
+                st.mfont = DPYF_UI;
             /* its pictures: the manager's own or named ones; each id kept from being given to another image while
              * the server runs (so a picture freed later draws as nothing, the flat colour, never another's) */
             u16 ids[28] = { st.frame[0], st.frame[1], st.shadow[0], st.shadow[1] };
@@ -3654,9 +3659,13 @@ static int req(struct umsg *m)
             return -ENOMEM;
         if (t)
             memcpy(t, (const void *)a[1], a[2]);
+#ifdef ZENITH
+        win_menu((int)(w - wins), t, a[2]);     /* (its frame's row of titles) */
+#else
         free(w->menu);
         w->menu = t;
         w->nmenu = (u16)a[2];
+#endif
         ev_wm(EV_WM_MENU, w->id, 0, 0, 0, 0, 0, 0);
         return 0;
     }
@@ -3936,6 +3945,12 @@ static int req(struct umsg *m)
             memcpy((void *)a[1], wins[s].menu, n);
         return (int)n;
     }
+#ifdef ZENITH
+    case DPY_WM_MENUROW:
+        if (a[1] && ((a[1] & 1) || peer(m, PEER_WR, a[1], sizeof(struct dpymenurow)) < 0))
+            return -EFAULT;
+        return win_menurow(s, (struct dpymenurow *)a[1], a[2] > DPY_MENUROW_N ? 0 : (int)a[2]);
+#endif
     case DPY_WM_MENUPICK:
         if (a[1] > 255 || a[2] > 0xFFFF)
             return -EINVAL;

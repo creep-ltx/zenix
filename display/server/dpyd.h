@@ -213,6 +213,9 @@ void win_close(int slot);
 void win_place(int slot, int x, int y, int w, int h);       /* move and/or resize */
 void win_stack(int slot, int back);
 void win_show(int slot, int show, int why);
+void win_menu(int slot, char *t, u32 n);                    /* its menus' text from now on (malloc'd, or 0) */
+int win_menurow(int slot, struct dpymenurow *r, int open);  /* DPY_WM_MENUROW -> 0, -ENOENT */
+int win_menurow_other(int slot, int x);                     /* x is over another title than slot's open one */
 void win_focus(int slot);
 void win_title(int slot);
 void win_style(const struct dpystyle *s);

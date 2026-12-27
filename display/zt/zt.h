@@ -121,7 +121,7 @@ struct zt_look {
      * making a picture (zt_theme_resend) */
     unsigned psum;
     /* D122 (__zl_abi_8; docs/d122-workbench-themes.md 3.4-3.5): the panel's menus (global: 0 their titles always
-     * shown, 1 only while the right button is held, the Amiga's way) and its title meanwhile ("": the session's);
+     * shown, 1 only while the right button is held, the Amiga's way, 2 in each window's frame) and its title meanwhile ("": the session's);
      * every kit scroll bar with two arrow buttons at its end (scroll-arrows) */
     unsigned char panel_menus, sarrows;
     char panel_title[32];
@@ -159,7 +159,7 @@ int zt_tile_px(const unsigned *px, int tw, int th, int *w, int *h);    /* zt_til
  * publisher's, kept until its next run) */
 extern unsigned *zt_wall_px[2];
 extern int zt_wall_w[2], zt_wall_h[2];
-extern int zt_wmfont;                   /* the window manager's title font (theme.c), never freed by the kit */
+extern int zt_wmfont[2];                /* the window manager's fonts of the frames (theme.c), never freed by the kit */
 int zt_font_held(int id);               /* the kit holds this font of the table */    /* a PNG as an IMG_ARGB image -> its id, -errno */
 /* the user's settings (~/.config/zenith/settings, else /etc/zenith): "theme NAME", "scale 1|1.5|2"; the theme's name
  * into name (24 bytes) -> the scale in halves */

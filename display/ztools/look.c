@@ -41,7 +41,7 @@ static const char *const st_ta[] = { "Theme's", "Centre", "Left" }, *const v_ta[
 static const char *const st_gs[] = { "Theme's", "Right", "Left" }, *const v_gs[] = { 0, "right", "left" };
 static const char *const st_gd[] = { "Theme's", "Left", "Right", "Off" };      /* (D122: a gadget's side) */
 static const char *const st_yn[] = { "Theme's", "Yes", "No" }, *const v_yn[] = { 0, "yes", "no" };
-static const char *const st_pm[] = { "Always", "While held" }, *const v_pm[] = { 0, "held" };
+static const char *const st_pm[] = { "Always", "While held", "In the window" }, *const v_pm[] = { 0, "held", "window" };
 static const struct row rows[] = {
     { C_TEXT, K_FONT, 0, "Normal text", "font-ui", 0, 0, 0, "the theme's (NAME SIZE)" },
     { C_TEXT, K_FONT, 0, "Fixed width", "font-mono", 0, 0, 0, "the theme's (NAME SIZE)" },
@@ -86,7 +86,7 @@ static const struct row rows[] = {
     { C_BAR, K_SEG, 1, "Place", "panel-position", st_pp, v_pp, 2, 0 },
     { C_BAR, K_SEG, 1, "Buttons", "panel-buttons", st_pb, v_pb, 2, 0 },
     { C_BAR, K_NUM, 1, "Menu rows", "menu-row", 0, 0, 0, "auto (10-64 pixels)" },
-    { C_BAR, K_SEG, 1, "Menus", "panel-menus", st_pm, v_pm, 2, 0 },               /* (D122: the Amiga's way) */
+    { C_BAR, K_SEG, 1, "Menus", "panel-menus", st_pm, v_pm, 3, 0 },               /* (D122: the Amiga's way; Windows') */
     { C_BAR, K_FONT, 1, "Title", "panel-title", 0, 0, 0, "Zenith (while the menus are hidden)" },
 };
 #define NROW (int)(sizeof rows / sizeof *rows)

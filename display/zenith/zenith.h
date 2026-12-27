@@ -73,6 +73,8 @@ void panel_event(const struct dpyev *e);
 int panel_win(int id);                  /* the panel or one of its menus' windows */
 void panel_menus_changed(void);         /* the focused program's menus changed (EV_WM_MENU) */
 void menu_hold(int button);             /* a button held anywhere: the menus at the panel (the Amiga's way) */
+void menu_row(int id, int button, int x, int y);     /* EV_WM_FRAME's FP_MENU (panel-menus window) */
+int row_height(int id);                 /* what that row adds to a frame's top, 0 none */
 void menu_keyboard(void);
 void menu_key(int code);
 void menu_close(void);

@@ -54,6 +54,9 @@ scroll-arrows yes
 title-height 23
 panel-position bottom
 
+# suggested, never set by the theme: zenith-look's Themes page writes it on a click
+suggest panel-menus window
+
 font-ui go 12
 font-bold go-medium 12
 font-title go-medium 12

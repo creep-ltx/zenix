@@ -1210,6 +1210,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `gad-{iconify,depth,front,back,size}-{n,h,p}.png`; the settings' look lines `window-gadgets LEFT|RIGHT` (names
   `close`, `min`, `zoom`, `iconify`, `depth`, `front`, `back`, comma separated), `scroll-arrows yes|no`,
   `panel-menus always|held`, `panel-title TEXT`; the keys actions `iconify`, `depth`.
+- **The menus in the window (branch window-menus, 2026-12-27; docs/d122-workbench-themes.md 3.9):** `struct dpystyle2`
+  grows at its end to `DPYSTYLE2_MROW` 136 bytes: `mrow`, `mpad`, `mpad2[2]` (0), `mfont`, `mrgb[5]` (the row, its text, a
+  disabled title, the open title's fill, its text); a manager's `size` of 76 or 110 leaves them 0. `DPY_WM_MENUROW` 54
+  (a[0] window, a[1] `struct dpymenurow` or 0, a[2] the open title + 1 or 0 -> 0, -ENOENT, -EFAULT); `struct
+  dpymenurow`: `x`, `y`, `w`, `h`, `n`, `t[31][2]`, shorts, 134 bytes. `EV_WM_FRAME`'s part `FP_MENU` 11 (arg 0: the
+  pointer over another title while one is open). The settings' `panel-menus window` (an older session takes it as
+  `always`).
 - **D123 (a theme's look per theme, branch d123-theme-fonts, 2026-12-22; docs/d112-zenith-prefs.md 4.2):** the
   settings' line `[NAME] LINE` (NAME a theme's folder name, 1-23 bytes, no `/`): LINE one of a theme's (`font-*`,
   `colour-*`, `accent`, `background-*`, `wallpaper`, `button-style`, `frame-*`, `slider-style`, `menu-style`,
