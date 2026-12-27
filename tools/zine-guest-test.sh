@@ -678,9 +678,9 @@ mui_g() {
     key 4d cd 4d cd 4d cd; zf 'gmui: active' /tmp/gm.log 4 13      # (the cursor keys move the active line)
     echo 'shot gmuilist'
     at 210 64; zf 'gmui: page 1' /tmp/gm.log 1 14
-    # the window's bottom border scroller's right arrow (gmui's "border bottom 312 160 16 10": 352..367 x 190..199 on
+    # the window's bottom border scroller's right arrow (gmui's "border bottom 326 160 16 10": 366..381 x 190..199 on
     # the screen) moves the virtual group (18: the arrows take their image's size, so they can be hit)
-    at 360 195; zf 'gmui: virt left [1-9]' /tmp/gm.log 1 15
+    at 374 195; zf 'gmui: virt left [1-9]' /tmp/gm.log 1 15
     echo 'shot gmuivirt'
     at 310 64; zf 'gmui: page 2' /tmp/gm.log 1 17
     echo 'shot gmuistr'
@@ -1148,8 +1148,8 @@ g_checks() {    # $1 the part
     check "$1: a digits-only string (MUIA_String_Accept) refusing a letter" $?
     has '^gmui: iconified 1$' && has 'zine: gmui: workbench.library [0-9.]* loaded' && has 'zine: gmui: window [0-9]* at 34,2[0-9]* size'
     check "$1: iconified by MUI: workbench.library's AppIcon, a small window at the desktop's lower left" $?
-    has 'zdesk: event 32 win [0-9]* code 0 arg 1[05][0-9][0-9] at'
-    check "$1: the AppIcon's window asked to come up behind the others (WF_BACK: 1024 in EV_WM_NEW's arg)" $?
+    [ "$1" != e ] || has 'zdesk: event 32 win [0-9]* code 0 arg 1[05][0-9][0-9] at'     # (part g logs no events)
+    [ "$1" != e ] || check "$1: the AppIcon's window asked to come up behind the others (WF_BACK: 1024 in EV_WM_NEW's arg)" $?
     has '^gmui: iconified 0$' && grep -a -B3 '^g2-70' "$L" | grep -aq '^rc=0'
     check "$1: the AppIcon's double-click brings the MUI program back (its AppMessage), then its Quit" $?
     has '^gmui: virt left [1-9]'
@@ -1512,7 +1512,7 @@ EOS
         # three seconds; made bigger, digits reach past the old right edge
         dt colours "$S-vclock1.png" "$OUT/geomc" 20,51,300,52 40 EEE 47B
         check "c: VClock's window: its seven-segment digits drawn by the Area calls (the set and unset pens)" $?
-        dt differ "$S-vclock1.png" "$S-vclock2.png" "$OUT/geomc" 270,51,49,52
+        dt differ "$S-vclock1.png" "$S-vclock2.png" "$OUT/geomc" 215,51,88,52       # (both digits of the seconds)
         check "c: VClock's seconds move on (timer.device, its own redraw)" $?
         dt colours "$S-vclock3.png" "$OUT/geomc" 330,51,60,80 20 EEE
         check "c: VClock made bigger by its size gadget: NEWSIZE, its digits drawn again at the new size" $?
