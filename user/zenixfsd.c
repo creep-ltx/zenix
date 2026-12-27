@@ -532,22 +532,30 @@ static int handle(struct umsg *m)
 
 /* restart: keep the orphans at mount (the kernel may still hold some of them open: D11 5.4). share: read-only on the
  * plain handle. The cache by the machine (the 2 MB diet, DESIGN D18): no fast RAM, 96 KB of blocks and two map pages; with
- * fast RAM 48 blocks and 8 pages. A commit comes when half of the cache is dirty, so a small cache means more commits */
+ * fast RAM 48 blocks and 8 pages, with much of it 256.
+ * A commit comes when half of the cache is dirty, so a small cache means more commits */
 #define GATHER 32768            /* a commit's neighbouring blocks in one request (docs/zenixfs.md "Runs of blocks") */
+#define ROOMY (32u << 20)       /* with this much fast RAM free: 256 blocks of cache (1 MB of 4 KB ones) and 64 KB of gathering, a third of the requests */
 static int try_mount(const char *name, int restart, int share)
 {
-    u32 mi[4];
-    int chiponly = sys_meminfo(mi) == 0 && mi[1] == 0;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    int chiponly = sys_meminfo(mi) == 0 && mi[1] == 0, roomy = !share && mi[1] >= ROOMY;
     struct zenixfs_mount_opts o = { 48, chiponly ? 2u : 0u, share ? ZENIXFS_MNT_READONLY : restart ? ZENIXFS_MNT_READONLYISH : 0, 0 };
     if (zdisk_open(name, share ? 0 : DISK_MOUNT) < 0) return -1;
     for (unsigned bs = 10; bs <= 12; bs++) {
-        if (chiponly) o.cache_blocks = (96u << 10) >> bs;       /* (the library's floor is 32) */
         zdisk_dev(&zdev, bs);
-        if (zenixfs_mount_opts(&fs, &zdev, &o) == 0) { zenixfs_set_readn(fs, zdisk_readn); zenixfs_set_writen(fs, zdisk_writen);
-            static void *gather;                            /* one for the server's life; no room for it: block by block */
-            if (!chiponly && !share && (gather || (gather = malloc(GATHER)))) zenixfs_set_gather(fs, gather, GATHER);
-            strncpy(devname, name, sizeof devname - 1); return 0; }
-        fs = 0;
+        for (int big = roomy; big >= 0; big--) {                /* (no room for the big cache after all: the plain one) */
+            o.cache_blocks = big ? 256 : chiponly ? (96u << 10) >> bs : 48;       /* (the library's floor is 32) */
+            if (zenixfs_mount_opts(&fs, &zdev, &o) == 0) {
+                static void *gather;                            /* one for the server's life; no room for it: block by block */
+                u32 g = roomy ? 2 * GATHER : GATHER;
+                zenixfs_set_readn(fs, zdisk_readn); zenixfs_set_writen(fs, zdisk_writen);
+                if (!chiponly && !share && (gather || (gather = malloc(g)))) zenixfs_set_gather(fs, gather, g);
+                strncpy(devname, name, sizeof devname - 1);
+                return 0;
+            }
+            fs = 0;
+        }
     }
     zdisk_close();
     return -1;

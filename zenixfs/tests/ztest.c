@@ -349,8 +349,8 @@ static int test_random(void)
         struct zmem *m = zmem_new(bs, bs == 10 ? 8192 : 2048, 0);
         struct zenixfs *fs;
         CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0);
-        CHECK(zenixfs_mount(&fs, &m->dev, 40) == 0);
-        zenixfs_set_writen(fs, zmem_writen); zenixfs_set_gather(fs, gbuf, bs == 10 ? 5000 : 32768);
+        CHECK(zenixfs_mount(&fs, &m->dev, bs == 10 ? 40 : 256) == 0);  /* a small cache, and zfsd's with much fast RAM */
+        zenixfs_set_writen(fs, zmem_writen); zenixfs_set_gather(fs, gbuf, bs == 10 ? 5000 : 65536);
         zenixfs_set_readn(fs, zmem_readn);                  /* reads of whole neighbouring blocks in one request (d42) */
         model_reset();
         int ops = 3000;
