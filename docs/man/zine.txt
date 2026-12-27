@@ -223,10 +223,12 @@ DESCRIPTION
     the prefix (DESIGN D57 15.3), as the user, nothing in it run: the
     archive is unpacked by unlha or unlzx (the package archive) into the
     prefix, its one top-level folder (or everything, in a folder named
-    after the archive) becomes Work:NAME, its Libs/, Fonts/, C/,
-    Catalogs/ and Prefs/Env-Archive/ are also copied into the prefix's
-    SYS folders (a file already there is kept and said), and each
-    program with a tool icon (without any icons: up to eight programs)
+    after the archive) becomes Work:NAME, its Libs/, Fonts/, C/, S/,
+    Catalogs/ and Prefs/Env-Archive/, a library lying beside the program
+    and HippoPlayer.group are also copied into the prefix's SYS folders
+    (a file already there is kept and said), and each
+    program with a tool icon (without any icons: up to eight programs;
+    with no program at the top: those with icons one folder down)
     gets a line in ~/.config/zdesk/amiga, which zdesk shows as the
     Amiga sub-menu of its Zenix menu (zine -w for a tool, zine -g
     otherwise). What went where is listed in the prefix's
@@ -380,7 +382,9 @@ DESCRIPTION
     all chip memory. An interrupt may not wait for anything; one that
     faults ends the program (139), and one that never returns is ended
     with kill -9. HippoPlayer needs its HippoPlayer.group in the
-    prefix's S: (SYS/S) and reqtools.library in LIBS: (SYS/Libs).
+    prefix's S: (SYS/S) and reqtools.library in LIBS: (SYS/Libs): zine
+    install puts both there from HippoPlayer's archive and ReqTools' (see
+    EXAMPLES); it then starts from the Zenix menu's Amiga sub-menu.
 
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)
@@ -430,7 +434,11 @@ EXAMPLES
     chmod +x mydemo; ./mydemo      (the same, by name)
     zine install Lister.lha        (into ~/.zine/default/Work/Lister)
     zine uninstall Lister
-    zine -w ~/.zine/default/Work/HiP  (HippoPlayer, on the desktop)
+    wget https://aminet.net/mus/play/hippoplayerupdate.lha
+    wget https://aminet.net/util/libs/ReqToolsUsr.lha
+    zine install hippoplayerupdate.lha HippoPlayer
+    zine install ReqToolsUsr.lha   (the requesters HippoPlayer uses)
+    zine -w ~/.zine/default/Work/HippoPlayer/HiP     (HippoPlayer)
 
 EXIT STATUS
     The program's return code; 1 when it could not run, crashed or was

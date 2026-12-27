@@ -935,6 +935,10 @@ No kernel change and no new system call: the kernel's size stays the same (CLAUD
   **`FP_DEPTH` 7** (a part only `WS_FRAME` uses, never sent in `EV_WM_FRAME`): the server itself puts the window to
   the back if it is the front *shown* window of its layer, else to the front; the focus does not change (Intuition's
   rule; review 8).
+  *Since 2026-12-27:* the drag runs from where the press was, not from the pointer now, and a call that comes after the
+  button was let go is taken too (once a press, until the next one: `gpress`): the whole drag at once, the answer 1, and
+  the client has or gets that release, which is not the program's. A slow machine, or a quick hand, lost such drags
+  (found by part c's VClock: the pointer had arrived before the guest saw the press).
 - **`DPY_WIN_SET` what `WS_FLAGS` 4**, a[2] the window's `WF_*` flags from now on (review 9): `WF_MOTION` as at
   `DPY_WIN_NEW` (`ReportMouse`, `WFLG_REPORTMOUSE` changed by `ModifyIDCMP`), and **`WF_RMB` 2**: the window's
   program takes the right button, so a right press on its inside is not given to the manager (`EV_WM_CLICK` with
@@ -1501,11 +1505,14 @@ A small program of its own (not inside zine: zine is set-user-id root and every 
     version from the library's RomTag or `$VER:` string, as Installer compares them; equal or older: kept, said),
     `Fonts/` to `SYS:Fonts`, `Catalogs/LANG/` and `Locale/Catalogs/LANG/` to `SYS:Locale/Catalogs/LANG`,
     `C/` to `SYS:C`, `Prefs/Env-Archive/` to `ENVARC:` (each file listed in `Installed/NAME`; an existing file there
-    that the install did not write is kept and said);
+    that the install did not write is kept and said); since 2026-12-27 also `S/` to `SYS:S`, a `*.library` lying
+    beside the program to `SYS:Libs`, and the files `loose()` knows by name (`HippoPlayer.group` to `SYS:S`, the only
+    place HippoPlayer looks);
   - **the menu entries**: each AmigaOS program (a file starting with `HUNK_HEADER` 0x3F3) at the top of the program's
     folder with a tool icon (`NAME.info`, `do_Type` `WBTOOL` 3, its name matched without case) becomes
     `LABEL = zine -w PATH` (LABEL the program's name); when the folder has no tool icon at all, each program at its
-    top becomes `LABEL = zine -g PATH`. The lines go to `~/.config/zdesk/amiga` (made with the folder if missing),
+    top becomes `LABEL = zine -g PATH`; with no program at the top at all, the ones with tool icons one folder down
+    (HippoPlayer's first archive: the program's folder and a support folder). The lines go to `~/.config/zdesk/amiga` (made with the folder if missing),
     replacing lines with the same command;
   - an Installer script (`Install*` with no hunk header, a text) is not run: the tool says "has an Installer script:
     not run (step 5.3 item 4); its files were copied as above".
@@ -3273,6 +3280,10 @@ while it waits and while it changes titles and reads files without a pause (none
 vertical blank's, the channels, Paula's registers, the registers semaphores keep, ScalerDiv, the long read; then an
 illegal instruction in the interrupt inside a server call, an interrupt that never returns, the chips after
 CloseDevice (139 under protection), a user who may not have them, and gplay whole once more.
+
+Part d installs HippoPlayer's two archives and ReqTools' as their user would (`zine install`; fetched from Aminet at
+test time, never committed): the menu line, `S:HippoPlayer.group`, `reqtools.library`, and all of it gone after the
+uninstalls.
 
 ### 22.4 Left
 

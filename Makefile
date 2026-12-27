@@ -2487,9 +2487,11 @@ $(BUILD)/zenix-update.zup: $(BUILD)/kernel.bin $(BUILD)/pkg/list tools/mkzup.py 
 # the devel package's C library and headers, 3.2 MB, joined tcc there: the whole package or none, FA-7; 8 MB and
 # 1,024 left 2.7 MB free on 2026-11-05, and a test filling it failed without a word on 2026-11-04; 512 inodes ran out
 # with the network's files in D19 step 8: cmds2-test makes 150 files). The test images and zenix-boot.hdf's root only:
-# the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change
+# the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change.
+# A test that installs much asks for more (zine-guest-test.sh part d: ROOTHD_SIZE=28M)
+ROOTHD_SIZE := 20M
 $(BUILD)/zenix.hdf: $(CARDFILES) $(IMGDECS) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
-	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 20M 2048
+	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" $(ROOTHD_SIZE) 2048
 
 # the same disk wrapped in an RDB, as a real hard disk or CF card has it
 $(BUILD)/zenix-rdb.hdf: $(BUILD)/zenix.hdf tools/mkrdb.py

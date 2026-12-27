@@ -105,7 +105,13 @@ case " $PARTS " in *" d "*|*" m "*)
     AC=${ZENIX_AMINET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-aminet}
     mkdir -p "$B/zinetests/aminet/arc" &&
         cp "$AC/vclock-1.9a.lha" "$AC/Lister.lha" "$AC/Calci.lha" "$B/zinetests/aminet/arc/" &&
-        python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "FAIL d: the archives could not be put on the disk"; exit 1; } ;;
+        python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "FAIL d: the archives could not be put on the disk"; exit 1; }
+    # HippoPlayer as its user installs it (22): its update, the first release and the requester library
+    aminet mus/play/hippoplayerupdate.lha 6868376ad7eefa40461d822f70e7d9efce882ecc276b59ee1f3ad2ecc6b4ba48 hippo &&
+        aminet mus/play/hippoplayer.lha 837913afd07a68168ee8f6451896268e762cc3542fb28b7e041e70841f53b387 hippo &&
+        aminet util/libs/ReqToolsUsr.lha 0a70c72f709a6d6487f45d8a937b69ac7030b560dc34f76a9a365683058f86e3 hippo &&
+        cp "$AC/hippoplayerupdate.lha" "$AC/hippoplayer.lha" "$AC/ReqToolsUsr.lha" "$B/zinetests/aminet/arc/" || NOHIPPO=1
+    rm -rf "$B/zinetests/aminet/hippo" ;;      # (only the archives are used)
 esac
 # part g (17.2): the package openmui as zpkg -U takes it (a package bundle of this build's pkg/openmui, signed with the
 # TEST key, which a test build trusts), on the test disk's /tests/aminet/pkg
@@ -117,7 +123,9 @@ case " $PARTS " in *" g "*)
         python3 tools/zsign.py sign --key "$ZSIGN_TEST_DIR/zenix-test.key" "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
         { echo "FAIL g: the openmui package bundle"; exit 1; } ;;
 esac
-tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
+# (part d installs HippoPlayer twice: 1.4 MB free on the usual 20 MB test disk is too little)
+{ tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" && rm -f "$B/zenix.hdf" &&
+    tools/seed-make.sh -s BUILD="$B" DIWV=0x38 ROOTHD_SIZE=28M "$B/zenix.hdf"; } >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 
 # the shell's lines that run ghello and gmiss, and the protection probes (part m)
@@ -414,6 +422,32 @@ send zine install /tests/aminet/arc/Tool.lzx; echo i5-rc=$?-$((40+9))\r
 wait -49 60
 send zine install /tests/aminet/arc/badname.lha; echo n5-rc=$?-$((40+16))\r
 wait -56 60
+send cd ~/.zine/default/SYS; zine install /tests/aminet/arc/loose.lha; echo i7-rc=$?-$((60+1))\r
+wait -61 60
+send ls Libs/loose.library S/HippoPlayer.group S/Loose.prefs; echo i8-rc=$?-$((60+2))\r
+wait -62 30
+send zine install /tests/aminet/arc/deep.lha; echo i9-rc=$?-$((60+3))\r
+wait -63 60
+send grep Deep/ ~/.config/zdesk/amiga | cat; ls Libs/deep.library; echo i10-rc=$?-$((60+4))\r
+wait -64 30
+send zine uninstall loose; zine uninstall deep; ls Libs/loose.library Libs/deep.library S/HippoPlayer.group S/Loose.prefs; echo i11-$((60+5))\r
+wait i11-65 60
+EOS
+    [ -n "${NOHIPPO-}" ] || cat <<'EOS'
+send zine install /tests/aminet/arc/hippoplayerupdate.lha HippoPlayer; echo h1-rc=$?-$((60+6))\r
+wait -66 180
+send zine install /tests/aminet/arc/ReqToolsUsr.lha; echo h2-rc=$?-$((60+7))\r
+wait -67 180
+send zine install /tests/aminet/arc/hippoplayer.lha Hippo1; echo h3-rc=$?-$((60+8))\r
+wait -68 240
+send ls -l S/HippoPlayer.group Libs/reqtools.library Libs/playsid.library; echo h4-rc=$?-$((60+9))\r
+wait -69 30
+send grep HiP ~/.config/zdesk/amiga | cat; echo h5-$((60+10))\r
+wait h5-70 30
+send for i in HippoPlayer ReqTools Hippo1; do zine uninstall $i; done; ls Libs S; echo h6-$((60+11))\r
+wait h6-71 120
+EOS
+    cat <<'EOS'
 send zine list; cd /tmp; sh -c "$(grep "^x'" ~/.config/zdesk/amiga | sed 's/^.* = //')"; ls BAD; cd /; zine uninstall evil; echo i6-$((40+10))\r
 wait i6-50 30
 EOS
@@ -985,6 +1019,24 @@ d_checks() {    # $1 the part
     check "$1: an LZX archive (unlzx)" $?
     has "^two_lines = zine -g '/.zine/default/Work/badname/two_lines'" && ! has '^two.lines = .*[^_]lines'
     check "$1: a name with a newline: made one line by unlha (two_lines), no second menu line" $?
+    has '^loose: installed in Work:loose (1 in the Amiga menu, 1 libraries' && has '^i7-rc=0-61' && has '^i8-rc=0-62'
+    check "$1: a library, HippoPlayer.group and an S folder beside a program: each in its SYS folder" $?
+    has '^deep: installed in Work:deep (1 in the Amiga menu, 1 libraries' && has '^i10-rc=0-64' &&
+        has "^Deep = zine -w '/.zine/default/Work/deep/Deep/Deep'"
+    check "$1: a program one folder down (HippoPlayer's first archive): its menu line, not the support folder's program" $?
+    has '^loose: uninstalled' && has '^deep: uninstalled' && [ "$(grep -ac '^ls: .*: not found' "$L")" -ge 5 ]
+    check "$1: both uninstalled: the files in the SYS folders gone too" $?
+    if [ -n "${NOHIPPO-}" ]; then
+        echo "SKIP $1: HippoPlayer's archives could not be fetched"
+    else
+        has '^HippoPlayer: installed in Work:HippoPlayer (1 in the Amiga menu' && has '^h1-rc=0-66' && has '^h2-rc=0-67' &&
+            has '^h4-rc=0-69' && has "^HiP = zine -w '/.zine/default/Work/HippoPlayer/HiP'"
+        check "$1: HippoPlayer and ReqTools from their own archives: the menu line, S:HippoPlayer.group, reqtools.library" $?
+        has '^h3-rc=0-68' && has "^HiP = zine -w '/.zine/default/Work/Hippo1/HippoPlayer/HiP'" && has 'S/HippoPlayer.group: kept'
+        check "$1: HippoPlayer's first release (two folders) beside it: its menu line, the group file there kept" $?
+        ! grep -a -A40 '^Hippo1: uninstalled' "$L" | sed '/h6-71/q' | grep -aq 'reqtools\|HippoPlayer.group'
+        check "$1: the three uninstalled: their files in SYS gone" $?
+    fi
     has '^evil: uninstalled' && ! grep -a -A2 '^evil: uninstalled' "$L" | grep -aq "^x'"
     check "$1: zine uninstall evil: its menu line gone" $?
     has '^zovl: node B ran; its BSS hunk was clear$' && has '^zovl: the data after the last node read through the overlay handle$' &&

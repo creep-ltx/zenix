@@ -4,6 +4,8 @@
 # writer, nobody's programs (the "programs" are a hunk header and a few bytes; nothing of them is run by the test).
 #   evil.lha   a tool whose name would run a command if a menu line were not quoted (and its tool icon)
 #   badname.lha  a name with a newline (refused)
+#   loose.lha  a tool with a library, HippoPlayer.group and an S folder beside it (each to its SYS: folder)
+#   deep.lha   two folders, the tool (with its icon) in one of them, a program without an icon in the other
 #   Tool.lzx   an LZX archive: a folder with a program and no icon (a "zine -g" menu entry)
 # usage: tools/zine-arcs.py FOLDER
 import os, struct, sys
@@ -29,6 +31,14 @@ def main(out):
         f.write(mkarc.lha_member(evil, HUNK) + mkarc.lha_member(evil + b".info", icon()) + b"\0")
     with open(os.path.join(out, "badname.lha"), "wb") as f:
         f.write(mkarc.lha_member(b"two\nlines", HUNK) + b"\0")
+    with open(os.path.join(out, "loose.lha"), "wb") as f:
+        f.write(b"".join(mkarc.lha_member(n, d) for n, d in (
+            (b"Loose", HUNK), (b"Loose.info", icon()), (b"loose.library", HUNK), (b"HippoPlayer.group", b"group\n"),
+            (b"S/Loose.prefs", b"prefs\n"))) + b"\0")
+    with open(os.path.join(out, "deep.lha"), "wb") as f:
+        f.write(b"".join(mkarc.lha_member(n, d) for n, d in (
+            (b"Deep/Deep", HUNK), (b"Deep/Deep.info", icon()), (b"Deep/deep.library", HUNK),
+            (b"Support/Other", HUNK))) + b"\0")
     with open(os.path.join(out, "Tool.lzx"), "wb") as f:
         f.write(mkarc.LZX_HEAD + mkarc.lzx_member(b"Tool/Tool", HUNK, mode=0) +
                 mkarc.lzx_member(b"Tool/Tool.readme", b"a test tool\n", mode=0))

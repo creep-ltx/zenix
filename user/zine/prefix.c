@@ -158,11 +158,10 @@ static int copy_file(const char *s, const char *d, char kind)
     note(kind, d);                      /* (only a file this install made is listed as its own) */
     static char buf[4096];
     int r, ok = 0;
-    while ((r = sys_read(in, buf, sizeof buf)) > 0)
-        if (sys_write(out, buf, (u32)r) != r) {
-            ok = -1;
-            break;
-        }
+    while (!ok && (r = sys_read(in, buf, sizeof buf)) > 0)
+        for (int at = 0, w; at < r && !ok; at += w)     /* (a disk just full takes a part: the next write says why) */
+            if ((w = sys_write(out, buf + at, (u32)(r - at))) <= 0)
+                ok = -1;
     sys_close(in);
     sys_close(out);
     if (r < 0 || ok < 0) {
@@ -234,9 +233,40 @@ static char *sub(const char *p, const char *n)
         dir_free(nm, k);
     return r;
 }
+/* loose files beside the program that belong in SYS: (an author's "copy these to LIBS: and S:"): every *.library, and
+ * the files known by name here */
+static void loose(const char *prog)
+{
+    static const char *const to_s[] = { "HippoPlayer.group" };      /* (HippoPlayer looks for its replayers in S: only) */
+    char **nm;
+    int k = dir_list(prog, &nm);
+    for (int i = 0; i < k; i++) {
+        const char *to = ends(nm[i], ".library") ? "SYS/Libs" : 0;
+        for (u32 j = 0; !to && j < sizeof to_s / sizeof to_s[0]; j++)
+            if (ieq(nm[i], to_s[j]))
+                to = "SYS/S";
+        char *s = to ? pj(prog, nm[i]) : 0;
+        if (s && !is_dir(s)) {
+            char *d = pj(prefix, to), *t = pj(d, nm[i]);
+            int lib = to[4] == 'L';
+            if (copy_file(s, t, lib ? 'l' : 'f') == 0 && lib)
+                nlibs++;
+            free(d), free(t);
+        }
+        free(s);
+    }
+    if (k >= 0)
+        dir_free(nm, k);
+}
 static void to_sys(const char *prog)
 {
     char *s, *d;
+    loose(prog);
+    if ((s = sub(prog, "S"))) {
+        d = pj(prefix, "SYS/S");
+        copy_tree(s, d, 'f', 0);
+        free(s), free(d);
+    }
     if ((s = sub(prog, "Libs"))) {      /* libraries: an absent one copied, one there kept (15.14 review 7) */
         d = pj(prefix, "SYS/Libs");
         copy_tree(s, d, 'l', &nlibs);
@@ -386,7 +416,7 @@ static int tool_icon(const char *dir, const char *name)    /* NAME.info (without
         dir_free(nm, k);
     return r;
 }
-static int entries(const char *prog)
+static int entries(const char *prog, int icons)     /* icons: only programs with a tool icon */
 {
     char **nm;
     int k = dir_list(prog, &nm), tools = 0, n = 0;
@@ -399,7 +429,7 @@ static int entries(const char *prog)
                 int t = tool_icon(prog, nm[i]);
                 if (pass == 0)
                     tools += t;
-                else if (tools ? t : n < MAXTOOLS) {
+                else if (tools || icons ? t : n < MAXTOOLS) {
                     char *mt = menu_text(), line[ZP_MAX * 5];
                     if (mt) {
                         menu_line(line, sizeof line, nm[i], p, t);
@@ -419,7 +449,7 @@ static int entries(const char *prog)
                         }
                         free(mt);
                     }
-                } else if (!tools)
+                } else if (!tools && !icons)
                     dprintf(1, "zine: install: %s: not in the Amiga menu (at most %d programs without icons)\n", p,
                             MAXTOOLS);
             }
@@ -570,7 +600,23 @@ static int install(const char *arc, const char *want)
     to_sys(dest);
     if (nfailed)
         fail(name, "files could not be copied into the prefix (the install undone)");
-    int menu = entries(dest);
+    int menu = entries(dest, 0);
+    if (!menu) {                        /* no program at the top (HippoPlayer and its support folder): one folder down */
+        k = dir_list(dest, &nm);
+        for (int i = 0; i < k; i++) {
+            char *p = pj(dest, nm[i]);
+            int m = is_dir(p) ? entries(p, 1) : 0;
+            if (m) {
+                to_sys(p);
+                menu += m;
+            }
+            free(p);
+        }
+        if (k >= 0)
+            dir_free(nm, k);
+        if (nfailed)
+            fail(name, "files could not be copied into the prefix (the install undone)");
+    }
     char *inst = 0;
     struct ustat st;
     for (const char *s = "Install"; !inst && s; s = 0) {    /* an Installer script is never run (5.3 item 4) */
@@ -602,7 +648,7 @@ static int allowed(const char *p, const char *name)
 {
     if (strstr(p, "/../") || strstr(p, "/./") || ends(p, "/..") || ends(p, "/."))
         return 0;
-    static const char *const ok[] = { "SYS/Libs/", "SYS/Fonts/", "SYS/Locale/", "SYS/C/", "SYS/Envarc/" };
+    static const char *const ok[] = { "SYS/Libs/", "SYS/Fonts/", "SYS/Locale/", "SYS/C/", "SYS/Envarc/", "SYS/S/" };
     u32 pl = strlen(prefix);
     if (strncmp(p, prefix, pl) || p[pl] != '/')
         return 0;
