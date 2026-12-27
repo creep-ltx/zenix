@@ -81,6 +81,10 @@ ROLES = {
                 green='#4A8A60', red='#A03838', amber='#C89840', purple='#7A5090', pink='#B24D7A',
                 teal='#4A8090', dark='#30323A', grey='#777B88', light='#DCDEE5', sky='#9CB4C8', leaf='#5A8A60',
                 brown='#8A6848', metal='#AEB2C3', white='#FFFFFF'),
+    'warp': dict(folder='#D8C890', back='#A89860', paper='#FFFFFF', ink='#404040', accent='#0A5A78',
+                 green='#2C7C4C', red='#A03030', amber='#D0A030', purple='#705090', pink='#C07090',
+                 teal='#2C6C7C', dark='#202020', grey='#808080', light='#E4E4E4', sky='#A0C4D0', leaf='#4C8C5C',
+                 brown='#806040', metal='#B0B0B0', white='#FFFFFF'),
     'gem': dict(folder='#FFFFFF', back='#FFFFFF', paper='#FFFFFF', ink='#000000', accent='#000000',
                 green='#00AA00', red='#AA0000', amber='#FFFFFF', purple='#000000', pink='#FFFFFF',
                 teal='#00AA00', dark='#000000', grey='#AAAAAA', light='#FFFFFF', sky='#FFFFFF', leaf='#00AA00',
@@ -95,7 +99,7 @@ ROLES = {
 # D122: the Workbench themes' icons are drawn in an existing style with colours of their own: WB 1.3 and 3.x as
 # Heritage (flat fills, a hard black edge, pixels: in their four and eight colours), WB 4.x as Daylight (soft)
 FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight', 'w2k': 'daylight', 'platinum': 'daylight',
-          'nextstep': 'heritage', 'cde': 'daylight', 'gem': 'heritage'}
+          'nextstep': 'heritage', 'cde': 'daylight', 'gem': 'heritage', 'warp': 'daylight'}
 
 
 class Icon:

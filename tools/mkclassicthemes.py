@@ -3,7 +3,8 @@
 """Zenith's themes in the look of other classic desktops (docs/zenith-themes.md 7), drawn by tools/mkthemes.py:
 W2K (Windows 2000: warm grey, two-pixel bevels, blue title gradients, the panel at the bottom), Platinum (Mac OS 8:
 light grey, pinstriped title bars, rounded buttons), NeXTSTEP (black titles, four greys), CDE (the Unix workstations'
-Motif: mitred bevels in blue-grey, a rose active frame) and GEM (the Atari's: black lines on white). The look of each, drawn here from rectangles, lines and numbers:
+Motif: mitred bevels in blue-grey, a rose active frame), GEM (the Atari's:
+black lines on white) and Warp (OS/2 Warp 4: grey, a petrol title, notebook tabs of coloured paper). The look of each, drawn here from rectangles, lines and numbers:
 no picture, icon, pointer, logo or font of Microsoft's, Apple's or anyone else's was copied, extracted or traced.
 Pixel art drawn at 1x and doubled for 2x.
 
@@ -704,6 +705,116 @@ def gem(s):
     return t
 
 
+# ================================================================================================== Warp
+OF, OL, OD, OT, OTL, OTD = '#CCCCCC', W, '#808080', '#0A5A78', '#5C9CB4', '#063848'     # the face and its edges, the
+                                        # active title's colour and its two
+
+
+def warp(s):
+    t = Theme('warp', s)
+    # the frame: a raised grey border 4 wide in a dark line; the title a sunken bar of its own up to the gadgets
+    for act in (1, 0):
+        n, h = 8 + 8 + 68, 25 + 4 + 5
+        p = PX(n, h, OF)
+        p.frame(0, 0, n, h, '#404040')
+        p.frame(1, 1, n - 1, h - 1, OL, OD)
+        p.r(4, 24, n - 4, 25, OD)
+        p.r(4, 4, n - 65, 24, OT if act else OF)
+        p.frame(4, 4, n - 65, 24, *((OTD, OTL) if act else (OD, OL)))
+        put(t, s, 'frame-active' if act else 'frame-inactive', p, (8, 25, 68, 5))
+    bar = ["##########", "#........#", "##########"]
+    cross = ["##....##", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "##....##"]
+    glyphs = {
+        'close': lambda p, c: p.bits(6, 6, cross, c),
+        'min': lambda p, c: p.frame(8, 8, 12, 12, c),
+        'zoom': lambda p, c: (p.frame(5, 5, 15, 15, c), p.r(5, 6, 15, 7, c)),
+        'iconify': lambda p, c: p.bits(5, 11, bar, c),
+        'depth': lambda p, c: (p.frame(4, 4, 12, 12, c), p.frame(8, 8, 16, 16, c)),
+        'front': lambda p, c: (p.frame(4, 4, 12, 12, c), p.r(8, 8, 16, 16, c)),
+        'back': lambda p, c: (p.frame(8, 8, 16, 16, c), p.r(4, 4, 12, 12, c)),
+    }
+    for g, draw in glyphs.items():
+        for st in ('n', 'p'):
+            p = PX(20, 20)
+            motif(p, 0, 0, 20, 20, OF, st == 'n', OL, OD, 1)
+            draw(p, '#202020')
+            put(t, s, 'gad-%s-%s' % (g, st), p)
+    p5 = (3, 3, 3, 3)
+    for name, face, up, line in (('button-normal', OF, 1, '#404040'), ('button-hover', OF, 1, '#404040'),
+                                 ('button-pressed', '#B0B0B0', 0, '#404040'), ('button-disabled', OF, 1, OD),
+                                 ('default', OF, 1, K), ('default-hover', OF, 1, K),
+                                 ('default-pressed', '#B0B0B0', 0, K)):
+        p = PX(9, 9)                    # (a dark line with its corners off, a bevel inside; black and thick: the default)
+        d = name.startswith('default')
+        motif(p, 0, 0, 9, 9, face, up, OL, OD, 3)
+        p.frame(0, 0, 9, 9, line)
+        if d:
+            p.frame(1, 1, 8, 8, K)
+        cut(p)
+        put(t, s, name, p, (4, 4, 4, 4))
+    for name, face, up in (('menu', OF, 1), ('scroll-thumb', OF, 1), ('scroll-thumb-hover', '#D8D8D8', 1), ('field', W, 0),
+                           ('field-focus', W, 0), ('list', W, 0), ('field-disabled', OF, 0), ('scroll-track', '#A8A8A8', 0),
+                           ('progress-track', '#E4E4E4', 0), ('slider-track', '#A8A8A8', 0), ('slider-fill', OTL, 0)):
+        p = PX(5, 5)
+        motif(p, 0, 0, 5, 5, face, up, OL, OD, 1 if name.startswith('s') else 2)
+        put(t, s, name, p, (2, 2, 2, 2))
+    fills(t, s, (('row-select', '#5C5C5C'), ('row-hover', '#E4E4E4'), ('progress-fill', OT)))
+    p = PX(5, 5, '#5C5C5C')
+    motif(p, 0, 0, 5, 5, '#5C5C5C', False, OL, '#404040', 1)
+    put(t, s, 'menu-select', p, (1, 1, 1, 1))
+    p = PX(3, 3, '#FFFFCC')
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'tooltip', p, (1, 1, 1, 1))
+    p = PX(5, 5, OF)
+    p.frame(0, 0, 5, 5, OD, OL)
+    p.frame(1, 1, 4, 4, OL, OD)
+    put(t, s, 'group', p, (2, 2, 2, 2))
+    p = PX(4, 4)                        # (the focus: a dotted line)
+    p.frame(0, 0, 4, 4, '#404040')
+    put(t, s, 'focus', p, (1, 1, 1, 1), 2)
+    for name, face in (('slider-knob', OF), ('slider-knob-hover', '#D8D8D8')):
+        p = PX(13, 17)
+        motif(p, 0, 0, 13, 17, face, True, OL, OD, 2)
+        p.frame(0, 0, 13, 17, '#404040')
+        cut(p)
+        p.r(6, 4, 7, 13, OT)
+        put(t, s, name, p)
+    tick = ["........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##....."]
+    for on in (0, 1):
+        for hov in (0, 1):
+            nm = '%s%s' % ('on' if on else 'off', '-hover' if hov else '')
+            p = PX(13, 13)
+            motif(p, 0, 0, 13, 13, '#E4E4E4' if hov else OF, not on, OL, OD, 2)
+            if on:
+                p.bits(2, 3, tick, K)
+            put(t, s, 'check-' + nm, p)
+            p = PX(13, 13)
+            for y in range(13):
+                for x in range(13):
+                    r, k = ((x - 6) ** 2 + (y - 6) ** 2) ** 0.5, (x + y < 12) != bool(on)
+                    if r < 6.6:
+                        p.p(x, y, (OL if k else OD) if r > 4.6 else '#E4E4E4' if hov else OF)
+            if on:
+                p.bits(4, 4, [".###.", "#####", "#####", "#####", ".###."], OT)
+            put(t, s, 'radio-' + nm, p)
+    p = PX(5, 13)
+    p.r(0, -1, 5, 0, OL)
+    put(t, s, 'tab-bar', p, (2, 0, 2, 2))
+    for name, face, joined in (('tab', '#E0DCA0', False), ('tab-hover', '#F0ECB8', False), ('tab-active', OF, True)):
+        p = PX(11, 12, face)            # (a notebook's tabs: coloured paper, their corners off)
+        p.r(0, 0, 11, 1, OL)
+        p.r(0, 0, 1, 12, OL)
+        p.r(10, 1, 11, 12, '#404040')
+        p.r(9, 1, 10, 12, OD)
+        cut(p, 2)
+        p.p(1, 1, OL)
+        p.p(9, 1, '#404040')
+        if not joined:
+            p.r(0, -1, 11, 0, OL)
+        put(t, s, name, p, (4, 3, 4, 2))
+    return t
+
+
 THEMES = {
     'w2k': dict(fn=w2k, title='W2K', dark='no', gamma=10, colours=dict(
         desktop='#3A6EA5', window=WF, text=K, **{'text-dim': '#555555'}, accent=WB,
@@ -814,6 +925,30 @@ THEMES = {
         pointer=(K, W, K), hot=(1, 1), wallpaper=None,
         classic=[W, K, W, K, '#555555', '#CCCCCC', '#AAAAAA', '#AA0000', W, '#AA0000', '#006600', '#884400', '#0000AA',
                  '#880088', '#007777', K]),
+    'warp': dict(fn=warp, title='Warp', dark='no', gamma=10, colours=dict(
+        desktop='#2C6C7C', window=OF, text=K, **{'text-dim': '#404040'}, accent=OT,
+        **{'accent-text': W, 'select-text': W, 'field-text': K, 'panel-text': K, 'title-active': OT,
+           'title-inactive': OF, 'title-text': W, 'title-text-inactive': '#404040'},
+        select='#5C5C5C', field=W, border=OD, panel=OF, danger='#900000', ok='#004C10', warn='#603800', shadow=K,
+        group=OF),
+        metrics=['radius 0', 'border 1', 'scrollbar 4',
+                 'frame 4 25 4 4', 'title 25', 'corners 0 0', 'title-centre yes', 'title-pad 6',
+                 'gadget min right 64', 'gadget zoom right 44', 'gadget close right 24',
+                 'gadget-y 4', 'gadget-gap 0', 'title-band 7 21', 'default-text text',
+                 '', '# the look this theme is drawn for (a user\'s own lines win)',
+                 'scroll-arrows yes', 'title-height 25',
+                 '', '# suggested, never set by the theme: zenith-look\'s Themes page writes it on a click',
+                 'suggest panel-menus window'],
+        fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
+               'font-small go 11', 'font-head go-medium 16', 'font-italic go-italic 12'],
+        term=dict(palette=[W, '#A00000', '#006820', '#705000', '#103C90', '#802080', OT, K,
+                           '#606060', '#C00000', '#008030', '#806000', '#2050B0', '#A030A0', '#107890', '#333333'],
+                  cursor=OT, select='#CCCCCC', font='go-mono 12'),
+        syntax=dict(keyword='#103C90', type=OT, comment='#606060', string='#006820', number='#802080',
+                    preproc='#A00000', special='#705000', add='#006820', delete='#A00000', line='#EEEEEE', gutter='#666666'),
+        pointer=(W, K, K), hot=(1, 1), wallpaper=None,
+        classic=[OF, K, W, OT, OD, '#E4E4E4', '#A8A8A8', '#A00000', OF, '#900000', '#004C10', '#603800', '#103C90',
+                 '#802080', OTL, K]),
 }
 
 PAL8 = {
@@ -831,4 +966,7 @@ PAL8 = {
                  ([W, '#004A20'], 60), ([W, '#5A3400'], 60)]),
     'gem': (12, [([K, '#333333', '#555555', '#777777', '#888888', '#AAAAAA', '#CCCCCC', '#DDDDDD', W], 20),
                  ([W, '#00AA00', K], 50), ([W, '#AA0000'], 60), ([W, '#006600'], 60), ([W, '#884400'], 60)]),
+    'warp': (12, [([K, '#202020', '#404040', '#5C5C5C', OD, '#A8A8A8', '#B0B0B0', OF, '#D8D8D8', '#E4E4E4', W], 24),
+                  ([K, OTD, OT, OTL, W], 40), ([K, '#163640', '#2C6C7C', '#95B5BD', W], 40), ([K, '#E0DCA0', W], 60),
+                  ([W, '#900000'], 60), ([W, '#004C10'], 60), ([W, '#603800'], 60)]),
 }

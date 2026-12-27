@@ -33,6 +33,8 @@ GADGETS = {
             ('size', -12, -12, 12, 12)],
     'gem': [('close', 0, 1, 19, 17), ('minimize', -37, 1, 19, 17), ('maximize', -19, 1, 19, 17),
             ('size', -12, -12, 12, 12)],
+    'warp': [('minimize', -64, 4, 20, 20), ('maximize', -44, 4, 20, 20), ('close', -24, 4, 20, 20),
+             ('size', -12, -12, 12, 12)],
 }
 MENUS = ('w2k', 'platinum')      # (the themes run with panel-menus window too)
 ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)
@@ -156,7 +158,7 @@ def gadgets_of(text, title="Controls"):
 def frames_of(text):
     """each 'info' answer: {title: (frame x, y, inside x, y, w, h)}"""
     out, seen = [], {}
-    for m in re.finditer(r'ztgallery: (?:win "([^"]*)" frame (-?\d+) (-?\d+) inside (-?\d+) (-?\d+) (\d+) (\d+)|btn 1 )', text):
+    for m in re.finditer(r'ztgallery: (?:win "([^"]*)" frame (-?\d+) (-?\d+) inside (-?\d+) (-?\d+) (\d+) (\d+)|pointer )', text):
         if m.group(1) is None:
             out.append(seen)
             seen = {}

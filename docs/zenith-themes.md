@@ -11,7 +11,7 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
 3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, WB 1.3, WB 3.x and WB 4.x in
-   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE and GEM in that of other classic desktops: 7) and themes installed as packages.
+   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE, GEM and Warp in that of other classic desktops: 7) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -156,7 +156,7 @@ from Daylight. To use it, copy the folder: `cp -r /usr/share/doc/zenith/themes/s
 then choose Slate in Settings or in Look's Themes. To make your own from it, copy it under another name, change the
 `name` line, the colours and the pictures.
 
-## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE and GEM
+## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE, GEM and Warp
 
 Two themes in the look of desktops the partner used, a package each (`zenith-theme-w2k`, `zenith-theme-platinum`: a theme
 is some 240 small files; Daylight, Heritage and Undercity come with Zenith, the Workbenches in `zenith-wb`) (docs/decisions.md, 2026-12-23), drawn by
@@ -173,16 +173,16 @@ Apple's is in them. The text is Go at 12, the pictures are pixel art doubled for
 | Panel | at the bottom (`panel-position bottom`: a user's own line wins) | at the top |
 | Icons | Daylight's drawings, yellow folders | Daylight's drawings, lavender folders |
 
-| | NeXTSTEP | CDE | GEM |
-|---|---|---|---|
-| Folder | `nextstep` | `cde` | `gem` |
-| After | NeXTSTEP 3 | the Unix workstations' Common Desktop Environment (Motif) | the Atari ST's desktop, two colours |
-| Window | a black line, a black title (light grey when inactive), a sizing bar in three parts along the bottom | a raised border 6 wide with notches at the corners, rose when active, blue-grey when not | black lines, an active title lined across, the title on white |
-| Gadgets | minimise at the left; zoom, close at the right | the window menu's bar at the left (it closes); minimise, zoom at the right | close at the left; minimise, zoom at the right |
-| Controls | light and dark grey bevels with a black shadow, four greys only | mitred two-pixel bevels, lozenge radio buttons, a default button in a hollow | black outlines, a thick one round the default button, chosen things white on black |
-| Icons | Heritage's drawings in greys | Daylight's drawings, tan folders | Heritage's drawings in black, white and grey |
+| | NeXTSTEP | CDE | GEM | Warp |
+|---|---|---|---|---|
+| Folder | `nextstep` | `cde` | `gem` | `warp` |
+| After | NeXTSTEP 3 | the Unix workstations' Common Desktop Environment (Motif) | the Atari ST's desktop, two colours | OS/2 Warp 4 |
+| Window | a black line, a black title (light grey when inactive), a sizing bar in three parts along the bottom | a raised border 6 wide with notches at the corners, rose when active, blue-grey when not | black lines, an active title lined across, the title on white | a raised grey border 4 wide, a petrol title in a sunken bar of its own (grey when inactive) |
+| Gadgets | minimise at the left; zoom, close at the right | the window menu's bar at the left (it closes); minimise, zoom at the right | close at the left; minimise, zoom at the right | minimise, zoom, close at the right |
+| Controls | light and dark grey bevels with a black shadow, four greys only | mitred two-pixel bevels, lozenge radio buttons, a default button in a hollow | black outlines, a thick one round the default button, chosen things white on black | dark-lined raised buttons, a thick black line round the default one, notebook tabs of coloured paper, petrol bars |
+| Icons | Heritage's drawings in greys | Daylight's drawings, tan folders | Heritage's drawings in black, white and grey | Daylight's drawings, tan folders |
 
-W2K and CDE suggest `panel-menus window` (the menus in the program's window, as there). The middle of a frame's picture
+W2K, CDE and Warp suggest `panel-menus window` (the menus in the program's window, as there). The middle of a frame's picture
 is stretched, never repeated: GEM's title is lined with whole lines for that reason, not with dots.
 
 A trick worth knowing: Platinum's stripes end at the gadgets because the frame picture's side insets (`inset

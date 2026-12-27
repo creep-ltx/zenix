@@ -18,7 +18,7 @@
 #  - D123 (first run): an older settings file with Go 18, Go Mono 18 and a red accent set under Daylight; WB 1.3 chosen
 #    (as Settings does: the theme line, SIGHUP) shows its own Classic face and accent, Daylight again the user's, and
 #    the file keeps them as "[daylight] ..." lines (screenshots OUT/wb-d123-*.png)
-# W2K, Platinum, NeXTSTEP, CDE and GEM (docs/zenith-themes.md 7) are run the same way, W2K and Platinum once more with panel-menus window (d122 3.9):
+# W2K, Platinum, NeXTSTEP, CDE, GEM and Warp (docs/zenith-themes.md 7) are run the same way, W2K and Platinum once more with panel-menus window (d122 3.9):
 # the row of titles in the frame, its menus by the mouse, the keyboard and the right button, maximised, taken away.
 # usage: tools/wbthemes-test.sh [THEME...]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those;
 #        WB_D123=0 without the fonts run)
@@ -27,7 +27,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-wb-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-wb.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-THEMES=${*:-${WB_THEMES:-wb13 wb3 wb4 w2k platinum nextstep cde gem}}
+THEMES=${*:-${WB_THEMES:-wb13 wb3 wb4 w2k platinum nextstep cde gem warp}}
 case " $THEMES " in *" wb13 "*) ;; *) export WB_D123=0;; esac      # (D123's run goes with WB 1.3's)
 tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-term.zx" "$B/zenith-files.zx" "$B/zenith-settings.zx" "$B/zenith-archive.zx" \

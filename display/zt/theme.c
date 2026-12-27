@@ -589,6 +589,7 @@ static int band_y0, band_y1, band_dh;
  * publisher (its pictures are read there only: no struct zt_theme part, D74) */
 static u8 xg_x[4], xg_gap, xg_ord[XG_N], xg_textbg;    /* (xg_textbg: "title-textbg yes", DS2_TEXTBG) */
 static signed char xg_n = LK_NONE, xg_side = LK_NONE;   /* (xg_side: the line "gadgets", 1 left, 0 right) */
+static signed char pmspec;               /* (and its panel-menus line: zt_lk's is only read again at DPYS_THEME) */
 static struct lookbg bgspec[ZTBG_N];    /* (D112 step 7) the global background lines as last read, for the publisher */
 static u16 bgpub[ZTBG_N];               /* the pictures this publisher named */
 static const char *const bgname_[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
@@ -1048,6 +1049,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         for (int i = 0; i < ZTBG_N; i++)        /* (step 7: the global background lines, for the publisher of this theme) */
             if (tp) bgspec[i] = tp->ls[0].bg[i];
             else memset(&bgspec[i], 0, sizeof bgspec[i]);
+        pmspec = tp ? tp->ls[0].pmenus : 0;
         if (t == &zt_th) {              /* (D112: the kit's own theme only; a program's copy is never written past) */
             zt__look_heights(s);
             unsigned char st[ZT_NSTYLE];
@@ -1960,7 +1962,7 @@ int zt_theme_publish(struct zt_theme *t)
     /* panel-menus window (docs/d122-workbench-themes.md 3.9): a row of the menus' titles in every frame, a menu row's
      * height in the normal text's font (the kit's own is only read at DPYS_THEME: this one is asked for here) */
     int mf = 0;
-    if (zt_lk.panel_menus == 2) {
+    if (pmspec == 2) {
         int un = t->unit > 0 ? t->unit : 4;
         mf = dpy_fontload(t->font[ZF_UI].name, (t->font[ZF_UI].size * 2 + t->q / 2) / t->q, DPYFN_SMOOTH, &fi);
         s2.mfont = (unsigned short)(mf > 0 ? mf : DPYF_UI);

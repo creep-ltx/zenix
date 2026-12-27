@@ -1,0 +1,192 @@
+# Warp: one of Zenith's themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them
+# by hand, run the script again. The format: docs/d70-zenith.md 21.3
+
+# format 2 (DESIGN D112, docs/zenith-themes.md): may carry the look's lines; "base OTHER" takes the rest
+format 2
+
+name Warp
+dark no
+gamma 1.0
+
+desktop #2C6C7C
+window #CCCCCC
+text #000000
+text-dim #404040
+accent #0A5A78
+accent-text #FFFFFF
+select-text #FFFFFF
+field-text #000000
+panel-text #000000
+title-active #0A5A78
+title-inactive #CCCCCC
+title-text #FFFFFF
+title-text-inactive #404040
+select #5C5C5C
+field #FFFFFF
+border #808080
+panel #CCCCCC
+danger #900000
+ok #004C10
+warn #603800
+shadow #000000
+group #CCCCCC
+classic #CCCCCC #000000 #FFFFFF #0A5A78 #808080 #E4E4E4 #A8A8A8 #A00000 #CCCCCC #900000 #004C10 #603800 #103C90 #802080 #5C9CB4 #000000
+
+radius 0
+border 1
+scrollbar 4
+frame 4 25 4 4
+title 25
+corners 0 0
+title-centre yes
+title-pad 6
+gadget min right 64
+gadget zoom right 44
+gadget close right 24
+gadget-y 4
+gadget-gap 0
+title-band 7 21
+default-text text
+
+# the look this theme is drawn for (a user's own lines win)
+scroll-arrows yes
+title-height 25
+
+# suggested, never set by the theme: zenith-look's Themes page writes it on a click
+suggest panel-menus window
+
+font-ui go 12
+font-bold go-medium 12
+font-title go-medium 12
+font-mono go-mono 12
+font-small go 11
+font-head go-medium 16
+font-italic go-italic 12
+
+# the terminal (zenith-term, docs/d70-zenith.md 27): its 16 colours (0 its background, 7 its text), the cursor,
+# a selection, its font ("topaz 8": the Amiga's own 8 x 8, crisp, its rows touching)
+term-palette #FFFFFF #A00000 #006820 #705000 #103C90 #802080 #0A5A78 #000000 #606060 #C00000 #008030 #806000 #2050B0 #A030A0 #107890 #333333
+term-cursor #0A5A78
+term-select #CCCCCC
+term-font go-mono 12
+
+# the editor (zenith-edit, docs/d70-zenith.md 30): syntax colours on the field colour, the current line,
+# the line numbers
+syntax-keyword #103C90
+syntax-type #0A5A78
+syntax-comment #606060
+syntax-string #006820
+syntax-number #802080
+syntax-preproc #A00000
+syntax-special #705000
+syntax-add #006820
+syntax-delete #A00000
+editor-line #EEEEEE
+editor-gutter #666666
+
+pointer-hot 1 1
+
+# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme's own colours, each "pal8" line one ramp
+# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube
+pal8-limit 12
+pal8 #000000 #0B0B0B #151515 #202020 #2B2B2B #353535 #404040 #494949 #535353 #5C5C5C #686868 #747474
+pal8+ #808080 #8D8D8D #9B9B9B #A8A8A8 #B0B0B0 #B9B9B9 #C3C3C3 #CCCCCC #D8D8D8 #E4E4E4 #F2F2F2 #FFFFFF
+pal8 #000000 #021318 #042530 #063848 #084960 #0A5A78 #1E6A87 #337B96 #488CA5 #5C9CB4 #77ACC0 #92BDCD
+pal8+ #AECEDA #C9DEE6 #E4EEF2 #FFFFFF
+pal8 #000000 #071215 #0F242B #163640 #1D4854 #255A68 #2C6C7C #467E8C #60909C #7BA3AD #95B5BD #B0C8CE
+pal8+ #CADADE #E4ECEE #FFFFFF
+pal8 #000000 #25251B #4B4935 #706E50 #95936B #BBB785 #E0DCA0 #F0EED0 #FFFFFF
+pal8 #FFFFFF #EFDBDB #DFB6B6 #CF9292 #C06D6D #B04949 #A02424 #900000
+pal8 #FFFFFF #DBE5DD #B6CCBB #92B299 #6D9976 #497F54 #246632 #004C10
+pal8 #FFFFFF #E8E3DB #D2C6B6 #BBAA92 #A48D6D #8D7149 #775424 #603800
+
+# the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
+inset button-disabled 4 4 4 4
+inset button-hover 4 4 4 4
+inset button-normal 4 4 4 4
+inset button-pressed 4 4 4 4
+inset default 4 4 4 4
+inset default-hover 4 4 4 4
+inset default-pressed 4 4 4 4
+inset field 2 2 2 2
+inset field-disabled 2 2 2 2
+inset field-focus 2 2 2 2
+inset focus 1 1 1 1
+outset focus 2
+inset frame-active 8 25 68 5
+inset frame-inactive 8 25 68 5
+inset group 2 2 2 2
+inset list 2 2 2 2
+inset menu 2 2 2 2
+inset menu-select 1 1 1 1
+inset progress-fill 1 1 1 1
+inset progress-track 2 2 2 2
+inset row-hover 1 1 1 1
+inset row-select 1 1 1 1
+inset scroll-thumb 2 2 2 2
+inset scroll-thumb-hover 2 2 2 2
+inset scroll-track 2 2 2 2
+inset slider-fill 2 2 2 2
+inset slider-track 2 2 2 2
+inset tab 4 3 4 2
+inset tab-active 4 3 4 2
+inset tab-bar 2 0 2 2
+inset tab-hover 4 3 4 2
+inset tooltip 1 1 1 1
+
+# the parts' sizes in pixels (1x, 2x): read instead of each picture's header
+size button-disabled 9 9 18 18
+size button-hover 9 9 18 18
+size button-normal 9 9 18 18
+size button-pressed 9 9 18 18
+size check-off 13 13 26 26
+size check-off-hover 13 13 26 26
+size check-on 13 13 26 26
+size check-on-hover 13 13 26 26
+size default 9 9 18 18
+size default-hover 9 9 18 18
+size default-pressed 9 9 18 18
+size field 5 5 10 10
+size field-disabled 5 5 10 10
+size field-focus 5 5 10 10
+size focus 4 4 8 8
+size frame-active 84 34 168 68
+size frame-inactive 84 34 168 68
+size gad-back-n 20 20 40 40
+size gad-back-p 20 20 40 40
+size gad-close-n 20 20 40 40
+size gad-close-p 20 20 40 40
+size gad-depth-n 20 20 40 40
+size gad-depth-p 20 20 40 40
+size gad-front-n 20 20 40 40
+size gad-front-p 20 20 40 40
+size gad-iconify-n 20 20 40 40
+size gad-iconify-p 20 20 40 40
+size gad-min-n 20 20 40 40
+size gad-min-p 20 20 40 40
+size gad-zoom-n 20 20 40 40
+size gad-zoom-p 20 20 40 40
+size group 5 5 10 10
+size list 5 5 10 10
+size menu 5 5 10 10
+size menu-select 5 5 10 10
+size progress-fill 3 3 6 6
+size progress-track 5 5 10 10
+size radio-off 13 13 26 26
+size radio-off-hover 13 13 26 26
+size radio-on 13 13 26 26
+size radio-on-hover 13 13 26 26
+size row-hover 3 3 6 6
+size row-select 3 3 6 6
+size scroll-thumb 5 5 10 10
+size scroll-thumb-hover 5 5 10 10
+size scroll-track 5 5 10 10
+size slider-fill 5 5 10 10
+size slider-knob 13 17 26 34
+size slider-knob-hover 13 17 26 34
+size slider-track 5 5 10 10
+size tab 11 12 22 24
+size tab-active 11 12 22 24
+size tab-bar 5 13 10 26
+size tab-hover 11 12 22 24
+size tooltip 3 3 6 6
