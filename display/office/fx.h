@@ -272,6 +272,7 @@ int bk_mkfmt(struct book *b, const char *code);
 /* ---- charts (chart.c) ---- */
 enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE, CH_POINTS };     /* (a file's numbers: frozen; points: their labels are the x) */
 #define CF_LEGEND 1
+#define CF_STACK 2                      /* columns and bars: the series on top of each other (other kinds: not looked at) */
 extern const unsigned ch_hue[8];        /* the series' colours */
 #define CH_SERIES 64
 #define CH_SHEET 200                    /* on one sheet */
@@ -284,6 +285,7 @@ struct chart {
                                          * and values (OP_AREA, OP_REF) */
 };
 static inline const char *ch_title(const struct chart *c) { return (const char *)c->d; }
+static inline int ch_stacks(const struct chart *c) { return (c->flags & CF_STACK) && (c->kind == CH_COLUMN || c->kind == CH_BAR); }
 static inline const u8 *ch_code(const struct chart *c) { return c->d + c->tlen + 1; }
 struct chart *ch_new(int kind, int flags, const char *title, int tlen, const u8 *code, int len, int nser);     /* 0: no memory */
 int ch_check(const u8 *code, int len, int nser, int nsheets);

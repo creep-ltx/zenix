@@ -466,11 +466,17 @@ static void points(int x, int y, int w, int h, int lab, int nt, const struct dec
 }
 static void plot(const struct chart *c, int x, int y, int w, int h)     /* columns, bars, lines, points and their axes */
 {
-    int bar = c->kind == CH_BAR, xy = c->kind == CH_POINTS, free = xy || c->kind == CH_LINE, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
+    int bar = c->kind == CH_BAR, xy = c->kind == CH_POINTS, free = xy || c->kind == CH_LINE, pile = ch_stacks(c), px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
     struct dec lo = dec_of(0), hi = lo, step, t;
     char s[128];
     if (!np) return;
-    for (int i = 0; i < ns; i++)
+    for (int k = 0; pile && k < np; k++) {      /* (piled up: what is above zero and what is below, each by itself) */
+        struct dec e[2] = { dec_of(0), dec_of(0) };
+        for (int i = 0; i < ns; i++) if (k < S[i].n && S[i].has[k]) { any = 1; dec_add(&e[S[i].v[k].neg], &S[i].v[k]); }
+        if (dec_cmp(&e[1], &lo) < 0) lo = e[1];
+        if (dec_cmp(&e[0], &hi) > 0) hi = e[0];
+    }
+    for (int i = 0; i < ns && !pile; i++)
         for (int k = 0; k < S[i].n; k++) {
             if (!S[i].has[k]) continue;
             const struct dec *v = &S[i].v[k];
@@ -552,11 +558,14 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         return;
     }
     for (int p = 0; p < np; p++) {
-        int a = SLOT(p), full = SLOT(p + 1) - a, edge = full / 8, bw = (full - 2 * edge) / ns, sp = bw >= 5 * px ? px : 0;
+        int a = SLOT(p), full = SLOT(p + 1) - a, edge = full / 8, bw = (full - 2 * edge) / (pile ? 1 : ns), sp = bw >= 5 * px ? px : 0;
+        struct dec e[2] = { z, z };
         if (bw < px) { bw = px; edge = 0; }
         for (int i = 0; i < ns; i++) {
             if (p >= S[i].n || !S[i].has[p]) continue;
-            int v = pos(&S[i].v[p], len), from = v < zero ? v : zero, to = v < zero ? zero : v, at = a + edge + i * bw;
+            int neg = S[i].v[p].neg, base = zero;
+            if (pile) { base = pos(&e[neg], len); dec_add(&e[neg], &S[i].v[p]); }
+            int v = pos(pile ? &e[neg] : &S[i].v[p], len), from = v < base ? v : base, to = v < base ? base : v, at = a + edge + (pile ? 0 : i * bw);
             if (at >= SLOT(p + 1) && full) break;
             if (bar) box(x0 + from, at, to - from, bw - sp, &D->look[i % CH_PENS]);
             else box(at, y1 - to, bw - sp, to - from, &D->look[i % CH_PENS]);

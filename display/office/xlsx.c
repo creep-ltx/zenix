@@ -730,7 +730,10 @@ static void ch_open(struct xml *x, const char *el)
         X->zc.kind = is(el, "barChart") ? CH_COLUMN : is(el, "lineChart") ? CH_LINE : is(el, "pieChart") ? CH_PIE : is(el, "scatterChart") ? CH_POINTS : 0;
         if (!X->zc.kind) X->zc.bad = 1;
     } else if (is(el, "barDir")) { if (is(v, "bar")) X->zc.kind = CH_BAR; }
-    else if (is(el, "grouping")) { if (is(v, "stacked") || is(v, "percentStacked")) X->zc.bad = 1; }
+    else if (is(el, "grouping")) {
+        if (is(v, "stacked") && (X->zc.kind == CH_COLUMN || X->zc.kind == CH_BAR)) X->zc.flags |= CF_STACK;
+        else if (is(v, "stacked") || is(v, "percentStacked")) X->zc.bad = 1;
+    }
     else if (is(el, "legend") && d == 1) X->zc.flags |= CF_LEGEND;
     else if (is(el, "ser")) { for (int i = 0; i < 3; i++) X->R[i].n = 0; X->lit = X->bare = 0; X->serd = x->depth; X->ctx = 5; }
     else if (X->ctx >= 5 && (is(el, "tx") || is(el, "cat") || is(el, "val") || is(el, "xVal") || is(el, "yVal")) && X->ctx < 9) X->ctx = is(el, "tx") ? 6 : is(el, "cat") || is(el, "xVal") ? 7 : 8;
@@ -1075,7 +1078,7 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
         zo_s(o, "</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title>");
     }
     zo_f(o, "<c:autoTitleDeleted val=\"%d\"/><c:plotArea><c:layout/><c:%sChart>", !c->tlen, el[c->kind & 7]);
-    if (c->kind < CH_LINE) zo_f(o, "<c:barDir val=\"%s\"/><c:grouping val=\"clustered\"/>", c->kind == CH_BAR ? "bar" : "col");
+    if (c->kind < CH_LINE) zo_f(o, "<c:barDir val=\"%s\"/><c:grouping val=\"%s\"/>", c->kind == CH_BAR ? "bar" : "col", ch_stacks(c) ? "stacked" : "clustered");
     else if (c->kind == CH_LINE) zo_s(o, "<c:grouping val=\"standard\"/>");
     else if (xy) zo_s(o, "<c:scatterStyle val=\"lineMarker\"/>");
     zo_d(o, "<c:varyColors val=\"", c->kind == CH_PIE, "\"/>");
@@ -1107,7 +1110,7 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
         }
         zo_s(o, c->kind == CH_LINE || xy ? "<c:smooth val=\"0\"/></c:ser>" : "</c:ser>");
     }
-    if (c->kind < CH_LINE) zo_s(o, "<c:gapWidth val=\"33\"/>");
+    if (c->kind < CH_LINE) zo_s(o, ch_stacks(c) ? "<c:gapWidth val=\"33\"/><c:overlap val=\"100\"/>" : "<c:gapWidth val=\"33\"/>");
     if (c->kind == CH_LINE) zo_s(o, "<c:marker val=\"1\"/>");
     if (c->kind == CH_PIE) zo_s(o, "<c:firstSliceAng val=\"0\"/></c:pieChart>");
     else {

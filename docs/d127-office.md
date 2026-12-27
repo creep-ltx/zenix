@@ -780,11 +780,11 @@ window waits while it is open.
 row the lowest bit. `FILT`: four u32 (first row and column, last row and column), then for each condition: u16 column, u8 kind (1 values, 2
 conditions, 3 the largest), u8 both hold, u8 flags of kind 3 (1 the smallest, 2 per cent), u8 0, u16 how many texts (or rows), u32
 their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie, 5 points: the labels are the x), u8 flags (1
-names shown), u8 series, u8 the title's length, u16 the code's, the title, the code.
+names shown, 2 columns or bars piled up), u8 series, u8 the title's length, u16 the code's, the title, the code.
 
 `.xlsx`: `autoFilter`, `hidden`, drawings and charts with their relations. `.ods`: database ranges, a row's `visibility`, `Object N` for each
 chart. Both ways, through LibreOffice too: places, series, titles and names came back the same. A chart of another kind,
-with series piled up, two kinds in one, or values that are not one area of cells is named as left out ("charts of
+of parts of a hundred, two kinds in one, or values that are not one area of cells is named as left out ("charts of
 other kinds"); points are `scatterChart` and `chart:scatter`, and lines that joined them are named as lost with the details; axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
 some conditions in some directions (the test lists them); the rows hidden were right in all of them.
 
@@ -831,7 +831,7 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 ### 16.7 Not built
 
-(Hidden columns: section 25.) Filters inside a "table" of an .xlsx; series piled up, areas, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
+(Hidden columns: section 25.) Filters inside a "table" of an .xlsx; areas, lines and parts of a hundred piled up, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
 ## 17. Budget: as planned (2026-12-24, branch office-budget)
@@ -1483,3 +1483,13 @@ formulas count them (SUBTOTAL too, as Excel's), copying takes them, a block past
 - **Cost:** `zenith-sheet` 2.6 KB, Base 0.7 KB (the grid), the parts that print and read files a few hundred bytes.
 - **Tests:** `tools/office-host-test.sh columns` (undo, columns put in, the three files, LibreOffice both ways, the PDF, a chart), `tools/host/ztsheet-test.sh` (the grid's pictures with random
   columns hidden), `tools/office-test.sh filter` (the keys, in FS-UAE). Never run on a real Amiga.
+
+## 26. Series piled up (2026-12-27, branch sheet-hide)
+
+The chart's window has "Piled up" beside "Their names below", for columns and bars only: each point is one column, the series on top of each other from
+the first one; numbers below zero go the other way from zero, each pile by itself (as Excel's). The axis reaches the piles' ends, added exactly.
+
+- **`CF_STACK` 2** in the flags of `CHRT` (`ch_stacks()`: other kinds do not look at it). An older Sheet draws the columns beside each other and keeps the flag until the chart is changed there.
+- **Files:** `.xlsx` `grouping` `stacked` with `overlap` 100, `.ods` `chart:stacked`. Lines piled up and `percentStacked` are still said to be left out.
+- **Tests:** `tools/office-host-test.sh chart` (lengths, order and zero read from the drawing, both kinds, three files, LibreOffice both ways), `tools/office-test.sh chart` (the keys,
+  in FS-UAE). Never run on a real Amiga.

@@ -247,6 +247,7 @@ def script(part):
         s += typ("What it costs\n", 40) + ["sleep 900"] + dump("chart-new", w, h) + key(ESC) + key(RIGHT) + typ("9900\n") + ["sleep 300"] + dump("chart-live", w, h)
         s += key(0x56, None, 300) + key(DOWN, None, 300) * 2 + key(LEFT, None, 300) * 5 + key(RIGHT, SHIFT, 300) + dump("chart-moved", w, h)                # F7, the arrows
         s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
+        s += key(RET, None, 900) + key(TAB, None, 300) * 4 + typ(" ") + ["sleep 300"] + dump("chart-ask-piled", w, h) + key(RET, None, 1500) + dump("chart-piled", w, h)      # (title, cells, series, names, piled up)
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
         s += ctrl("s", 700)
         s += key(RET, None, 3000) + key(TAB, SHIFT, 500) + key(RIGHT, None, 300) * 4 + dump("chart-kinds", w, h) + key(RET, None, 3000) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
@@ -407,7 +408,7 @@ def run_check(out, serial, parts):
     if "chart" in parts:
         check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
         a = ask(out, "costs.zsheet", "charts\nedit B2")
-        check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
+        check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 3 'What it costs' "), "chart: moved, its series piled up by the keys, saved %s" % a[:1])
         check(has("chart 0: kind 5, 3 series"), "chart: made points by the keys: the first column of numbers is their x")
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
     if "kept" in parts:

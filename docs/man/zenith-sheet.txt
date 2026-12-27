@@ -172,10 +172,11 @@ DESCRIPTION
     cells and shows the rows that are shown. A click chooses it (F7 the
     next one): a drag, or the arrows, move it by cells; its corner, or
     Shift and the arrows, change its size; Return or a double click
-    changes its kind, title, cells and whether its names are shown; Del
-    takes it away. On screens of few colours lines in the areas and the
-    marks on the lines tell the series apart. Charts are printed in the
-    PDF.
+    changes its kind, title, cells, whether its names are shown and
+    whether columns or bars are piled up (the series on top of each
+    other, what is below zero downwards); Del takes it away. On screens
+    of few colours lines in the areas and the marks on the lines tell
+    the series apart. Charts are printed in the PDF.
 
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
@@ -278,7 +279,7 @@ NOTES
     a .ods Sheet writes leaves it out, and says so.
 
     Not there yet: lists in { }, the T, CHI and F distributions, the
-    functions for bonds, charts with series piled up or with two axes. A
+    functions for bonds, charts with two axes. A
     Sheet older than the functions read from the file of their own keeps
     what they gave, not the formula.
 

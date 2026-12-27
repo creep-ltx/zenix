@@ -43,7 +43,7 @@ struct os {
     struct obj { char *href; int sh, r, c, r1, c1, x, y, w, h; } *obj, fr;
     int nobj, onsheet;                  /* onsheet: it lies on the sheet, not in a cell */
     struct zchart zc;
-    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points, 8 no line */
+    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points, 8 no line, 16 parts of a hundred */
     int ctitle, plot;                   /* inside the title; the plot area has begun */
     struct sb cats, tt, ser[2];
     /* the settings */
@@ -774,7 +774,8 @@ static void och_open(struct xml *x, const char *el)
     } else if (el_is("style:chart-properties") && X->ncst) {
         u8 *b = &X->cst[X->ncst - 1].bits;
         if (is(xa(x, "chart:vertical"), "true")) *b |= 1;
-        if (is(xa(x, "chart:stacked"), "true") || is(xa(x, "chart:percentage"), "true")) *b |= 2;
+        if (is(xa(x, "chart:stacked"), "true")) *b |= 2;
+        if (is(xa(x, "chart:percentage"), "true")) *b |= 16;
         if ((v = xa(x, "chart:data-label-number")) && !is(v, "none")) *b |= 4;
     } else if (el_is("chart:chart")) {
         v = xa(x, "chart:class");
@@ -787,7 +788,9 @@ static void och_open(struct xml *x, const char *el)
         const char *n = xa(x, "chart:style-name");
         u8 b = 0;
         for (int i = 0; n && i < X->ncst; i++) if (!strcmp(X->cst[i].name, n)) b = X->cst[i].bits;
-        if (b & 2) X->zc.bad = 1;
+        if (b & 2 && !s && X->zc.kind == CH_COLUMN) X->zc.flags |= CF_STACK;
+        else if (b & 2 && !(X->zc.flags & CF_STACK)) X->zc.bad = 1;
+        if (b & 16) X->zc.bad = 1;
         if (b & 4) left(L_CHPART);
         if (!s) { X->plot = 1; if (b & 1 && X->zc.kind == CH_COLUMN) X->zc.kind = CH_BAR; return; }
         v = xa(x, "chart:class");
@@ -1243,10 +1246,10 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
          " xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\"");
     zo_s(o, NSS);
     zo_f(o, "<office:automatic-styles><style:style style:name=\"p\" style:family=\"chart\"><style:chart-properties chart:vertical=\"%s\" chart:symbol-type=\"automatic\""
-            " chart:include-hidden-cells=\"false\" chart:auto-position=\"true\" chart:auto-size=\"true\"/></style:style>", c->kind == CH_BAR ? "true" : "false");
+            " chart:include-hidden-cells=\"false\" chart:auto-position=\"true\" chart:auto-size=\"true\"%s/></style:style>", c->kind == CH_BAR ? "true" : "false", ch_stacks(c) ? " chart:stacked=\"true\"" : "");
     zo_f(o, "<style:style style:name=\"x\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-label-position=\"outside-start\" chart:reverse-direction=\"%s\"/></style:style>",
          c->kind == CH_BAR ? "true" : "false");
-    zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "");
+    zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "", ch_stacks(c) ? " chart:overlap=\"100\"" : "");
     for (int i = 0; i < look; i++) {
         zo_f(o, "<style:style style:name=\"s%d\" style:family=\"chart\"><style:chart-properties chart:symbol-type=\"automatic\"/>", i);
         zo_f(o, "<style:graphic-properties draw:stroke=\"%s\" svg:stroke-width=\"0.028in\" svg:stroke-color=\"#%06x\" draw:fill=\"solid\" draw:fill-color=\"#%06x\"/></style:style>",
