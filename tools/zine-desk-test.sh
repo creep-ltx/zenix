@@ -10,6 +10,8 @@
 #  - the kernel: the display server let go (no forced switch), the filesystems synced, the machine handed over and
 #    back with status 0; zine's lines (zhello's own, its end) through Amiga Programs; the desktop's pixels as before
 #  - the guest started in a window, no question, ended 0
+#  - a guest that changes its window's title all the time: Zenith paints nothing of its own frame over the window (two
+#    dumps, only the guest's few colours in it)
 #  - zine with /dev/null as standard input (not the console) refused with the plain message
 # The screenshots are kept as OUT/amiga-*.png (and copied to ZD_SHOTS when it is set).
 # usage: tools/zine-desk-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -36,6 +38,14 @@ Guest hello = zine -g '/tests/zine/ghello'
 Say hi = echo hi
 EOF
 printf '#!/bin/sh\n/bin/zine /tests/zine/zhello < /dev/null > /root/zx/nocon.txt 2>&1\necho status $? >> /root/zx/nocon.txt\n' > "$D/r-nocon.sh"
+# (the guest itself is killed when the third dump begins, which only says that the two before it are on the disk: the
+# log out waits for its window)
+cat > "$D/r-title.sh" <<'EOF'
+#!/bin/sh
+ZINE_GDEBUG=1 /bin/zine -g /tests/zine/gplay hang > /root/zx/title.txt 2>&1 &
+until [ -s /root/zx/title3.raw ]; do sleep 1; done
+kill -9 $(ps | awk '/guest/ { print $1 }')
+EOF
 # ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
 cat > "$D/s.txt" <<'EOF'
 session
@@ -66,6 +76,11 @@ run /bin/sh /root/zx/r-nocon.sh
 sleep 3000
 key 0x45
 sleep 800
+run /bin/sh /root/zx/r-title.sh
+waitpixel 120 200 80 778899 2
+dump /root/zx/title1.raw
+dump /root/zx/title2.raw
+dump /root/zx/title3.raw
 key 0x40 0x66
 sleep 100
 key 0x4C
@@ -76,7 +91,7 @@ EOF
 {
     echo "mkdir /root/zx"; echo "mkdir /.config"; echo "mkdir /.config/zdesk"
     echo "write $D/amiga /.config/zdesk/amiga"
-    for f in s.txt r-nocon.sh; do echo "write $D/$f /root/zx/$f"; done
+    for f in s.txt r-nocon.sh r-title.sh; do echo "write $D/$f /root/zx/$f"; done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
@@ -97,10 +112,11 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in amiga-list amiga-ask amiga-back; do
+for f in amiga-list amiga-ask amiga-back title1 title2; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
+debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/nocon.txt $OUT/nocon.txt" "$B/zenix.hdf" >/dev/null 2>&1
 grep -a 'zenith-amiga: \|^zine: \|display: ' "$L" | sed 's/^/  /' | head -60
 
@@ -142,6 +158,25 @@ has "zenith-amiga: start Guest hello (a window): /bin/sh -c zine -g '/tests/zine
     no "the guest: $(grep -a 'Guest hello' "$L" | head -3)"
 has "zenith-amiga: asked: Hand the machine to Guest hello? (/bin/zine -t /tests/zine/ghello)" &&
     ok "Ctrl+T asks to run the guest on the whole machine (zine -t)" || no "Ctrl+T: $(grep -a 'Guest hello?' "$L" | head -1)"
+r=$(python3 - "$OUT/title.txt" "$OUT"/title[12].raw 2>&1 <<'EOF'
+import re, sys
+from collections import Counter
+m = re.search(rb"window \d+ at (\d+),(\d+) size (\d+) x (\d+)", open(sys.argv[1], "rb").read())
+if not m or len(sys.argv) != 4:
+    sys.exit("no window or no dumps")
+x, y, w, h = map(int, m.groups())
+worst = 0
+for f in sys.argv[2:]:
+    d = open(f, "rb").read()
+    c = Counter(d[(j * 800 + i) * 4 + 1:(j * 800 + i) * 4 + 4] for j in range(y, y + h) for i in range(x, x + w))
+    if len(c) < 3:
+        sys.exit("the window is not on the screen")
+    worst = max(worst, len(c))
+print("%s: at most %d colours in it" % ("clean" if worst <= 8 else "painted over", worst))
+EOF
+)
+case $r in clean*) ok "a guest changing its title: nothing of Zenith's frame over its window ($r)" ;;
+*) no "a guest changing its title: ${r:-no answer}" ;; esac
 grep -q "zine: not allowed here (only at the Amiga's own console, or from the desktop's Amiga Programs)" "$OUT/nocon.txt" &&
     grep -q 'status 1' "$OUT/nocon.txt" && ok "zine without the console as standard input is refused, status 1" ||
     no "the refusal: $(cat "$OUT/nocon.txt" 2>/dev/null | head -2)"

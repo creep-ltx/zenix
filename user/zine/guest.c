@@ -1151,7 +1151,7 @@ int main(int argc, char **argv)
     u8 *cli = (u8 *)gx_alloc(64 + 256 + 4, MEMF_PUBLIC | MEMF_CLEAR);      /* the CLI, then its command name BSTR */
     u32 alen = 0;
     for (int i = 2; i < argc; i++)
-        alen += strlen(argv[i]) + 1;
+        alen += strlen(argv[i]) + 1 + 6 + 2;    /* ("Zenix:" and quotes, below) */
     char *args = (char *)gx_alloc(alen + 2, MEMF_PUBLIC | MEMF_CLEAR);
     if (!cli || !args)
         gx_die("starting", zwhy("out of memory"));
@@ -1195,9 +1195,20 @@ int main(int argc, char **argv)
     }
     u32 k = 0;
     for (int i = 2; i < argc; i++) {
-        u32 l = strlen(argv[i]);
-        memcpy(args + k, argv[i], l);
+        const char *s = argv[i];
+        struct ustat st;
+        /* a file of Zenix's by its whole path: AmigaDOS's '/' at the start is the folder above, so it gets its volume,
+         * and one with a space its quotes (22.6). Anything else is the program's own text, as typed */
+        int file = !strchr(s, '"') && sys_stat(s, &st) >= 0, abs = file && s[0] == '/', q = file && strchr(s, ' ');
+        if (q)
+            args[k++] = '"';
+        if (abs)
+            memcpy(args + k, "Zenix:", 6), k += 6, s++;
+        u32 l = strlen(s);
+        memcpy(args + k, s, l);
         k += l;
+        if (q)
+            args[k++] = '"';
         if (i + 1 < argc)
             args[k++] = ' ';
     }

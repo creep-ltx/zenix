@@ -344,8 +344,10 @@ static void frame_paint(struct win *w, const struct rect *c)
 {
 #ifdef ZENITH
     if (st2on) {
-        frame_paint2(w, c);
-        size_paint2(w, c);
+        if (framed(w)) {                /* (a guest's window brings its own frame: nothing of ours over it, D57 22.6) */
+            frame_paint2(w, c);
+            size_paint2(w, c);
+        }
         return;
     }
 #endif
@@ -1111,7 +1113,7 @@ void win_focus(int s)
 void win_title(int s)
 {
     struct win *w = &wins[s];
-    if (!shown(w))
+    if (!shown(w) || !framed(w))        /* (a guest's window draws its title itself) */
         return;
     struct rect fb;
     bounds(w, &fb);

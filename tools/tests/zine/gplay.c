@@ -11,6 +11,10 @@
  *           refused; closed again
  *  regs     ObtainSemaphore and ReleaseSemaphore keep d0, d1, a0 and a1
  *  scale    ScalerDiv
+ *  scope    a task of the program's own (AddTask) on a stack of 3000 bytes opens a window, draws and waits for the
+ *           vertical blank (WaitTOF): the program's Delays keep their time, its window keeps the keys (IDCMP_INACTIVEWINDOW
+ *           never comes), the memory below the stack stays as it was, the task ends when asked
+ *  raster   AllocRaster and FreeRaster take words: what is above them in the registers is not looked at
  *  read     a Read asking for 8 MB of a short file gives its length
  * `gplay noaudio`: the audio check alone, where the channels are to be refused. `gplay poke`: the chips written after
  * CloseDevice (with memory protection it ends, 139). `gplay crash`: an illegal instruction in the timer's interrupt
@@ -111,6 +115,64 @@ static u32 readfile(u8 *buf, u32 len)
     return g;
 }
 
+static volatile u32 frames, sstop, sdone;
+static struct { u8 below[256]; u8 stk[3000]; } *sm;
+static u8 st[92];
+static void scope(void)                 /* a player's scope: its own task and window */
+{
+    static const u16 nw[24] = { 60, 120, 300, 60, 0x0102, 0, 0x0200, 0, 0x000E, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+    u8 *w = (u8 *)C(Int, -204, _r[A0] = (u32)nw);       /* OpenWindow, no WFLG_ACTIVATE */
+    while (w && !sstop) {
+        C(Gfx, -270, (void)0);          /* WaitTOF */
+        frames++;
+        u32 rp = P32(w, 50);
+        C(Gfx, -342, _r[A1] = rp, _r[D0] = frames & 3);         /* SetAPen */
+        C(Gfx, -306, _r[A1] = rp, _r[D0] = 10, _r[D1] = 20, _r[D2] = 200, _r[D3] = 50);     /* RectFill */
+        C(Int, -276, _r[A0] = (u32)w, _r[A1] = (u32)(frames & 16 ? "scope" : "scope of gplay"), _r[A2] = ~0u);
+        while (P32(w, 86) && C(Sys, -372, _r[A0] = P32(w, 86)))
+            ;
+    }
+    if (w)
+        C(Int, -72, _r[A0] = (u32)w);
+    sdone = 1;
+}
+static void scopes(u8 *w)
+{
+    sm = (void *)C(Sys, -198, _r[D0] = sizeof *sm, _r[D1] = 1);
+    if (!sm)
+        return;
+    memset(sm->below, 0xA5, sizeof sm->below);
+    C(Int, -150, _r[A0] = (u32)w, _r[D0] = 0xC0000);    /* ModifyIDCMP: ACTIVEWINDOW, INACTIVEWINDOW */
+    P8(st, 8) = 1, P32(st, 10) = (u32)"gplay scope";
+    P8(st, 9) = (u8)-30;
+    static const u32 me[6] = { 0, 0, 0, 1, 1, 64 };     /* (a MemList: node, ml_NumEntries at 14, one entry of 64) */
+    u32 ml = C(Sys, -222, _r[A0] = (u32)me);            /* AllocEntry: freed with the task */
+    P32(st, 74) = (u32)(st + 78), P32(st, 78) = 0, P32(st, 82) = (u32)(st + 74);        /* tc_MemEntry: NewList */
+    C(Sys, -240, _r[A0] = (u32)(st + 74), _r[A1] = ml); /* AddHead */
+    u32 ras = C(Gfx, -492, _r[D0] = 0x40140, _r[D1] = 0x2000A);  /* AllocRaster(320, 10): words, dirt above them */
+    C(Gfx, -498, _r[A0] = ras, _r[D0] = 0x70140, _r[D1] = 0xFFFF000A);  /* FreeRaster: a wrong size is an alert */
+    P32(st, 58) = (u32)sm->stk, P32(st, 62) = P32(st, 54) = (u32)(sm->stk + 3000);
+    C(Sys, -282, _r[A1] = (u32)st, _r[A2] = (u32)scope);        /* AddTask */
+    u32 t0 = eclo();
+    for (int i = 0; i < 20; i++)
+        Delay(5);
+    u32 t = eclo() - t0, f = frames, off = 0, m;
+    while ((m = P32(w, 86) ? C(Sys, -372, _r[A0] = P32(w, 86)) : 0)) {
+        off += P32(m, 20) == 0x80000;
+        C(Sys, -378, _r[A1] = m);
+    }
+    sstop = 1;
+    for (int i = 0; i < 100 && !sdone; i++)
+        Delay(2);
+    u32 bad = 0;
+    for (u32 i = 0; i < sizeof sm->below; i++)
+        bad += sm->below[i] != 0xA5;
+    say("scope", f > 10 && sdone && t < PERIOD * 250, f, t / PERIOD);
+    say("keys", !off, off, 0);
+    say("stack", !bad, bad, 0);
+    say("raster", ras != 0, ras != 0, 0);
+}
+
 u32 gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -189,6 +251,8 @@ u32 gmain(void)
     s32 e3 = aopen(1);
     aclose(1);
     say("audio", !e && e2 == -11 && !dma && !e3, (u32)e2, dma);
+
+    scopes(w);
 
     static u8 sem[46];
     C(Sys, -558, _r[A0] = (u32)sem);    /* InitSemaphore */

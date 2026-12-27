@@ -527,6 +527,7 @@ struct dpywin {
 #define WF_MOTION       1    /* motion events also without a button held */
 #define WF_RMB          2    /* (D57) the program takes the right button: no EV_WM_CLICK for a right press on it */
 #define WF_DROP         4    /* (D70 stage 9) the window takes drops (EV_DROP); a drag let go elsewhere is cancelled */
+#define WF_NOFOCUS      16   /* (D57 22.6) a new window leaves the keys where they are while its own program has them */
 #define WF_UI           8    /* (D24 parity) the window's program answers EV_UI with WS_UI (its widgets, for wasabid) */
 
 struct dpyinfo {             /* DPY_WIN_INFO */
@@ -777,7 +778,8 @@ struct dpyev {
                              * inside: x, y its place, window-relative (hover states without motion events everywhere;
                              * 12 is left for D70 stage 9's EV_DROP). Not sent during a drag or a manager's menu grab */
 /* to the window manager */
-#define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind */
+#define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind, 0x100: there before
+                             * the manager, 0x200: asks not to be given the keys (WF_NOFOCUS) */
 #define EV_WM_FRAME     33  /* a click on a frame: code the part (FP_*), qual the buttons, x, y */
 #define EV_WM_KEY       34  /* a grabbed key: arg the grab's id, code the raw code */
 #define EV_WM_GONE      35  /* a window ended */

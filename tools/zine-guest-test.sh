@@ -1265,7 +1265,7 @@ wait play-end-52 30
 EOS
 }
 play_checks() {
-    for t in timer busy removed vblank audio regs scale read; do
+    for t in timer busy removed vblank audio scope keys stack raster regs scale read; do
         [ "$(grep -ac "^gplay: $t ok" "$L")" = 2 ]; rc=$?
         check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
     done
