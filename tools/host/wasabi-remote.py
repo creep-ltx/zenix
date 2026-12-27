@@ -42,20 +42,38 @@ def conn(**kw):
     return wc.Conn(**kw)
 
 
+NETS = 0                                        # how often netd had started when the daemon last answered
+
+
+def nets():
+    try:
+        with open(os.path.join(os.path.dirname(WORK), "console.log"), "rb") as f:
+            return f.read().count(b"net: started")
+    except OSError:
+        return 0
+
+
 def wait_up(limit, why):
-    t0 = time.time()
+    global NETS
+    t0, last = time.time(), "no try"
+    # (2026-12-27: until netd has the serial line it is the console's keyboard: a knock's bytes were typed into the
+    # boot, a ^C among them ended the bringing up of the network now and then, and nothing answered for 500 s)
+    while "boot" in why and nets() <= NETS and time.time() - t0 < min(limit / 2, 240):
+        time.sleep(1)
     while time.time() - t0 < limit:
         try:
             c = conn(timeout=20)
-        except Exception:
+        except Exception as e:
+            last = repr(e)
             time.sleep(2)
             continue
         # (D101: the connection keeps the usual T once the daemon answered, not the 20 s of the knock: at stock speed
         # the stock A1200's PUT of 100 KB takes about 21 s (receiving and writing it; the GET back 6 s) and with 20 s it timed out
         # whenever it was a little slower; flaky since 2026-11-28, failing on main since)
         c.s.settimeout(T)
+        NETS = nets()
         return c
-    raise RuntimeError("the daemon did not answer within %d s (%s)" % (limit, why))
+    raise RuntimeError("the daemon did not answer within %d s (%s): the last try: %s" % (limit, why, last))
 
 
 def conn_free(limit=30):
@@ -483,15 +501,19 @@ def zgrab(c, path):
     return w, h, d, b"".join(rgb[x & 15] for x in got[42:42 + w * h])
 
 
+CCOLS = 91
+CROWS = 36                                      # the consoles' font is 7 pixels high (D133): 252 lines
+
+
 def part_s(c):
     banner, caps, refused = welcome(c)
     ok(caps == wc.CAPS, "WELCOME: caps with the screen commands")
     got, e = text(c)
     rows, cols, crow, ccol, ch = struct.unpack(">HHHHI", got[:12])
-    ok(e is None and (rows, cols) == (32, 80) and got[12] == 1 and got[14] == 1 and len(got) == 16 + 32 * 80,
+    ok(e is None and (rows, cols) == (CROWS, CCOLS) and got[12] == 1 and got[14] == 1 and len(got) == 16 + CROWS * CCOLS,
        "TEXT: console 1 shown, its header and a glyph a cell")
     got2, e = text(c, 1)                                  # WX_CELLS
-    ok(e is None and len(got2) == 16 + 32 * 80 * 3 and got2[16::3][:80] == got[16:96],
+    ok(e is None and len(got2) == 16 + CROWS * CCOLS * 3 and got2[16::3][:CCOLS] == got[16:16 + CCOLS],
        "TEXT with the cells: 3 bytes each, the same glyphs")
     ok(c.simple(wc.KEYT, struct.pack(">H", 1) + b"echo hello-s\n")[0] == wc.OK, "KEY text")
     got, e = text(c, 0, 0, 10, "echo hello-s")
@@ -505,7 +527,7 @@ def part_s(c):
        "TEXT waiting for a pattern that appears later (%.1f s)" % (time.time() - t0))
     t0 = time.time()
     got, e = text(c, 0, 1, 2, "never-there")
-    ok(e is not None and "timeout" in e[1] and len(got) == 16 + 2560 and 1.5 < time.time() - t0 < 10,
+    ok(e is not None and "timeout" in e[1] and len(got) == 16 + CROWS * CCOLS and 1.5 < time.time() - t0 < 10,
        "TEXT's timeout: the screen, then ERR timeout (%r)" % (e,))
     for k in range(2):
         # (since the audit's K-14, 2026-12-24, opening /dev/tty9 makes the console, or refuses with memory full: the
@@ -513,10 +535,10 @@ def part_s(c):
         got, e = text(c, 0, 9)
         ok(e is None and not "".join(rows_of(got)).strip(), "TEXT of a console never used: an empty screen (%d, %r)" % (k, e))
     got, e = c.data(wc.WINDOWS)
-    ok(e is None and got == b"S\ttty1\t0\t0\t640\t256\t3\ttty1\n", "WINDOWS: one S line (%r)" % got)
+    ok(e is None and got == b"S\ttty1\t0\t0\t640\t252\t3\ttty1\n", "WINDOWS: one S line (%r)" % got)
     s1, e1 = c.data(wc.SUM, struct.pack(">hhhh", 0, 0, 0, 0))
     s2, e2 = c.data(wc.SUM, struct.pack(">hhhh", 0, 0, 0, 0))
-    ok(e1 is None and s1 == s2 and struct.unpack(">II", s1)[1] == 640 * 256, "SUM of a quiet screen twice: the same")
+    ok(e1 is None and s1 == s2 and struct.unpack(">II", s1)[1] == 640 * CROWS * 7, "SUM of a quiet screen twice: the same")
     for depth in (3, 4):
         if depth == 4:
             o, _, rc = sh(c, "termtest depth 16")
@@ -524,7 +546,7 @@ def part_s(c):
         z = zgrab(c, "/tmp/s.zg")
         got, e = c.data(wc.GRAB, S(""))
         z2 = zgrab(c, "/tmp/s.zg")
-        same = z is not None and z == z2 and e is None and z[2] == depth and got[:12] == struct.pack(">III", 640, 256, 3)
+        same = z is not None and z == z2 and e is None and z[2] == depth and got[:12] == struct.pack(">III", 640, CROWS * 7, 3)
         ok(same and got[12:] == z[3], "GRAB at %d planes: every pixel as termtest's CON_LINE picture of the same quiet "
            "moment (%s)" % (depth, e))
         if depth == 4:
@@ -540,7 +562,7 @@ def part_s(c):
     got, e = text(c, 0, 2, 30, "login:")
     ok(e is None and got[12] == 1 and any("login:" in r for r in rows_of(got)), "TEXT of console 2: shown, its login prompt")
     got, e = c.data(wc.SCREENT, struct.pack(">I", 0) + S(""))
-    ok(e is None and got.startswith(b"tty2 640 256 3 tty2\n") and b"tty1 640 256 3 tty1\n" in got,
+    ok(e is None and got.startswith(b"tty2 640 252 3 tty2\n") and b"tty1 640 252 3 tty1\n" in got,
        "SCREEN: the consoles, front first (%r)" % got)
     got, e = c.data(wc.SCREENT, struct.pack(">I", 0) + S("tty1"))
     got, e = text(c)

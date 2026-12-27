@@ -248,7 +248,7 @@ def script(part):
         s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
         s += ctrl("s", 700)
-        s += key(RET, None, 900) + key(TAB, SHIFT, 300) + key(RIGHT, None, 200) * 4 + dump("chart-kinds", w, h) + key(RET, None, 900) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
+        s += key(RET, None, 3000) + key(TAB, SHIFT, 500) + key(RIGHT, None, 300) * 4 + dump("chart-kinds", w, h) + key(RET, None, 3000) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
         s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
     elif part == "kept":
         w, h = 800, 600
@@ -274,7 +274,9 @@ def script(part):
         s += key(F5) + typ("H1\n") + typ("Mon\n") + key(F5) + typ("H1:H4\n") + key(0x26, 0x64, pause=600)
         # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
         s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
-        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 900) + ctrl("w", 800)
+        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 1500)
+        # File, Recent: its first, which is this document again
+        s += ["key 0x40 0x66", "sleep 300"] + key(RIGHT, pause=300) + key(DOWN, pause=200) * 2 + key(RIGHT, pause=300) + dump("kept-recent", w, h) + key(RET, pause=3000) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -431,6 +433,10 @@ def run_check(out, serial, parts):
         check(a == ["Tue", "Thu", ""] and "series: 3" in say, "kept: a series by Alt+J: %s" % a)
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("wrap2", "merged")]
         check(None not in p and p[0] != p[1], "kept: ... a picture of them")
+        i = max([0] + [i for i, x in enumerate(say) if x.startswith("saved kept.zsheet")])
+        check(any(x.startswith("opened kept.zsheet") for x in say[i:]), "kept: File, Recent opens it again")
+        u = open(out + "/recent.txt").read()
+        check(u == "/root/zo/kept.zsheet\n", "kept: the file of recent documents: %r" % u)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
