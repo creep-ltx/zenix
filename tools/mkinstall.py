@@ -30,8 +30,8 @@ CORE = ["zup", "base", "zpkg", "coreutils", "textutils", "shellutils", "sysinfo"
         "findutils", "shadow", "disktools", "archive", "edit", "zinstall", "nettools", "hashutils", "diffutils"]
 SETX = ["awk", "base-man", "telnet", "ssh", "wget", "sntp", "zmodem", "cu", "usb", "desktop"]
 # not on the start from AmigaOS (2026-12-25: with it the set was 285 KB too large for a RAM disk the 4 MB minimum loads):
-# zpkg -S brings it from the package server, the floppies have it
-NOTRAM = ["desktop"]
+# zpkg -S brings them from the package server, the floppies have them. 2026-12-27: base-man too (147 KB; 1 KB was left)
+NOTRAM = ["desktop", "base-man"]
 SLACK_K = 64                                  # what the start from AmigaOS's RAM disk keeps free after the set (/tmp, logs)
 
 
@@ -174,7 +174,7 @@ def main():
         setf, motd = os.path.join(t, "set"), os.path.join(t, "motd")
         open(setf, "w").write(text)
         open(motd, "w").write("\n Zenix - the installer, started from AmigaOS\n Type zinstall --list to see the disk, zinstall to install.\n"
-                              " The optional programs (the desktop, the compiler, games, Lua, mail, ...) are not here:\n"
+                              " The manual pages (base-man), the desktop, the compiler, games, mail, ... are not here:\n"
                               " after installing, zpkg -S NAME brings them from the package server.\n\n")
         cmds += "rm /etc/motd\nwrite %s /etc/motd\nsif /etc/motd mode 0100644\nwrite %s /etc/zinstall.set\nsif /etc/zinstall.set mode 0100644\n" % (motd, setf)
         r = subprocess.run(["debugfs", "-w", "-f", "-", img], input=cmds, text=True, capture_output=True)

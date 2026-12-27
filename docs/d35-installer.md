@@ -183,8 +183,8 @@ tls, sound (the server and the players), zine, wasabid; `zpkg -S NAME` brings ea
 installing, and the start from AmigaOS says so at its prompt. Why: block 7 grew the packages to 4.0 MB (devel 0.9 MB,
 games 0.4 MB), and the start from AmigaOS carried "the whole set" in a RAM disk of 3,400 KB that no longer held it
 (the build failed) and would not load beside AmigaOS on the 4 MB minimum anyway. (Since 2026-12-25 the start from AmigaOS
-has no desktop, `NOTRAM` in tools/mkinstall.py: the set had grown 285 KB past that RAM disk; `zpkg -S desktop` brings
-it, and the floppies have it.) The desktop stays whole: `files` and
+has no desktop, `NOTRAM` in tools/mkinstall.py: the set had grown 285 KB past that RAM disk; since 2026-12-27 no manual
+pages either, 147 KB, as 1 KB was left; `zpkg -S desktop base-man` brings them, and the floppies have them.) The desktop stays whole: `files` and
 `show` are in its package, and splitting a package is a change of the package set (D22's takes), not of the
 installer. The build checks the size: `mkinstall.py` adds up the set (each file's blocks with its indirect blocks)
 against the RAM disk's free blocks and inodes, keeps 64 KB free, and stops with both numbers and what to do if the set
