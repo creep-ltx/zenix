@@ -386,7 +386,21 @@ static void border_room(const u8 *q, int W, int H, int *bl, int *bt, int *br, in
             *b = n;
     }
 }
-/* ---- the frame (12.5): drawn into the canvas from the DrawInfo's pens ---- */
+/* ---- the frame (12.5, 23.3): drawn into the canvas from the DrawInfo's pens ---- */
+static void bf_fill(u8 *rp, u32 pen, int x0, int y0, int x1, int y1)
+{
+    if (x0 <= x1 && y0 <= y1)
+        c_SetAPen(rp, pen), c_RectFill(rp, x0, y0, x1, y1);
+}
+#define BF_FILL bf_fill
+#include "bframe.h"
+/* a title bar gadget x to x1: its raised edge (the bar's own top and bottom lines close it) and its picture */
+static void bar_gad(u8 *rp, const u16 *pens, int act, int which, int x, int x1, int bt)
+{
+    bf_fill(rp, pens[3], x, 0, x, bt - 2);
+    bf_fill(rp, pens[4], x1, 1, x1, bt - 1);
+    bf_glyph(rp, which, x, 0, bt, pens[4], act ? pens[3] : pens[7], act ? pens[5] : pens[7], pens[7]);
+}
 static void frame(struct gw *g)
 {
     u8 *w = g->w, rp[RP_SIZEOF];
@@ -401,14 +415,11 @@ static void frame(struct gw *g)
     const u16 *pens = g->pens;
     int shine = pens[3], shadow = pens[4], fill = act ? pens[5] : pens[7], bgp = pens[7];
     P8(rp, RP_DrawMode) = 1;
-    c_SetAPen(rp, (u32)bgp);            /* the borders */
+    c_SetAPen(rp, (u32)fill);           /* the borders, the title bar: filled when the window is active */
     c_RectFill(rp, 0, 0, W - 1, bt - 1);
     c_RectFill(rp, 0, 0, bl - 1, H - 1);
     c_RectFill(rp, W - br, 0, W - 1, H - 1);
     c_RectFill(rp, 0, H - bb, W - 1, H - 1);
-    c_SetAPen(rp, (u32)fill);           /* the title bar */
-    if (bt > 2)
-        c_RectFill(rp, 1, 1, W - 2, bt - 2);
     c_SetAPen(rp, (u32)shine);          /* the raised edge: light top left, dark bottom right */
     c_Move(rp, 0, (u32)(H - 1)), c_Draw(rp, 0, 0), c_Draw(rp, W - 1, 0);
     c_SetAPen(rp, (u32)shadow);
@@ -418,51 +429,32 @@ static void frame(struct gw *g)
         c_SetAPen(rp, (u32)shine);
         c_Draw(rp, W - br, H - bb), c_Draw(rp, bl - 1, H - bb);
     }
-    int gx0 = 1;
-    if ((fl & WFLG_CLOSEGADGET) && bt > 6) {    /* the close gadget: a raised box with a dot */
-        int s = bt - 2;
-        c_SetAPen(rp, (u32)shine), c_Move(rp, 1, (u32)(bt - 2)), c_Draw(rp, 1, 1), c_Draw(rp, s + 1, 1);
-        c_SetAPen(rp, (u32)shadow), c_Draw(rp, s + 1, bt - 2), c_Draw(rp, 1, bt - 2);
-        c_SetAPen(rp, (u32)shine);
-        c_RectFill(rp, s / 2 - 1, bt / 2 - 2, s / 2 + 3, bt / 2 + 1);
-        c_SetAPen(rp, (u32)shadow);
-        c_Move(rp, (u32)(s / 2 - 1), (u32)(bt / 2 + 1)), c_Draw(rp, s / 2 - 1, bt / 2 - 2), c_Draw(rp, s / 2 + 3, bt / 2 - 2);
-        gx0 = s + 3;
+    int gx0 = 0, gx1 = W;
+    if ((fl & WFLG_CLOSEGADGET) && bt > 6) {
+        bar_gad(rp, pens, act, BF_CLOSE, 0, BF_CLOSE_W - 1, bt);
+        gx0 = BF_CLOSE_W;
+        bf_fill(rp, (u32)shine, gx0, 0, gx0, bt - 2);
     }
-    int gx1 = W - 2;
-    if ((fl & WFLG_DEPTHGADGET) && bt > 6) {    /* the depth gadget: two overlapping boxes */
-        int s = bt - 2, x = W - 2 - s;
-        c_SetAPen(rp, (u32)shine), c_Move(rp, (u32)x, (u32)(bt - 2)), c_Draw(rp, x, 1), c_Draw(rp, x + s, 1);
-        c_SetAPen(rp, (u32)shadow), c_Draw(rp, x + s, bt - 2), c_Draw(rp, x, bt - 2);
-        c_Move(rp, (u32)(x + 3), 3), c_Draw(rp, x + s - 6, 3), c_Draw(rp, x + s - 6, bt - 6), c_Draw(rp, x + 3, bt - 6),
-            c_Draw(rp, x + 3, 3);
-        c_SetAPen(rp, (u32)shine), c_RectFill(rp, x + 6, 5, x + s - 3, bt - 4);
-        gx1 = x - 2;
-    }
-    if ((fl & WFLG_HASZOOM) && bt > 6) {        /* the zoom gadget (18): a box with a smaller filled one at its top
-                                                 * left, left of the depth gadget */
-        int s = bt - 2, x = gx1 - s;
-        c_SetAPen(rp, (u32)shine), c_Move(rp, (u32)x, (u32)(bt - 2)), c_Draw(rp, x, 1), c_Draw(rp, x + s, 1);
-        c_SetAPen(rp, (u32)shadow), c_Draw(rp, x + s, bt - 2), c_Draw(rp, x, bt - 2);
-        c_Move(rp, (u32)(x + 3), 3), c_Draw(rp, x + s - 3, 3), c_Draw(rp, x + s - 3, bt - 4), c_Draw(rp, x + 3, bt - 4),
-            c_Draw(rp, x + 3, 3);
-        c_SetAPen(rp, (u32)shine), c_RectFill(rp, x + 4, 4, x + s / 2, bt / 2);
-        gx1 = x - 2;
-    }
-    if (fl & WFLG_SIZEGADGET) {         /* the size gadget at the bottom right */
-        int x = W - 18, y = H - 10;
-        c_SetAPen(rp, (u32)shadow);
-        c_Move(rp, (u32)(x + 2), (u32)(H - 3)), c_Draw(rp, W - 3, H - 3), c_Draw(rp, W - 3, y + 2);
-        c_Draw(rp, x + 2, H - 3);
+    if ((fl & WFLG_DEPTHGADGET) && bt > 6)
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_DEPTH, gx1, gx1 + BF_WIDE_W - 1, bt);
+    if ((fl & WFLG_HASZOOM) && bt > 6)          /* (18) */
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_ZOOM, gx1, gx1 + BF_WIDE_W - 1, bt);
+    if (gx1 < W)
+        bf_fill(rp, (u32)shadow, gx1 - 1, 1, gx1 - 1, bt - 1);
+    if (fl & WFLG_SIZEGADGET) {         /* the bottom right corner */
+        int x = W - BF_SIZE_W, y = H - BF_SIZE_H;
+        bf_fill(rp, (u32)fill, x + 1, y + 1, W - 2, H - 2);
+        bf_fill(rp, (u32)shine, x, y, W - 2, y), bf_fill(rp, (u32)shine, x, y, x, H - 2);
+        bf_glyph(rp, BF_SIZE, x, y, BF_SIZE_H, (u32)shadow, act ? (u32)shine : (u32)bgp, 0, 0);
     }
     const char *t = (const char *)P32(w, WD_Title);
     u8 *tf = scr_font((u8 *)P32(w, WD_WScreen));
     int ys = P16(tf, ZO_TextFont_tf_YSize), xs = P16(tf, ZO_TextFont_tf_XSize) ? P16(tf, ZO_TextFont_tf_XSize) : 8;
     if (t && bt > ys) {
-        u32 n = strlen(t), room = gx1 > gx0 + 4 ? (u32)(gx1 - gx0 - 4) / (u32)xs : 0;
+        u32 n = strlen(t), tx = (u32)(gx0 ? gx0 + 9 : 5), room = gx1 > (int)tx ? ((u32)gx1 - tx) / (u32)xs : 0;
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
         c_SetAPen(rp, act ? pens[6] : pens[2]);
-        c_Move(rp, (u32)(gx0 + 4), (u32)((bt - ys) / 2 + P16(tf, ZO_TextFont_tf_Baseline)));
+        c_Move(rp, tx, (u32)((bt - ys) / 2 + P16(tf, ZO_TextFont_tf_Baseline)));
         c_SetFont(rp, tf);              /* the screen's font: topaz 8, or a custom screen's SA_Font (21.5) */
         c_Text(rp, (const u8 *)t, n < room ? n : room);
     }
@@ -1650,20 +1642,16 @@ static int fg_at(struct gw *g, int x, int y)
     int bt = P8(w, WD_BorderTop), W = g->cw, H = g->ch;
     if (fl & WFLG_BORDERLESS)
         return 0;
-    if ((fl & WFLG_SIZEGADGET) && x >= W - 18 && y >= H - 10 && x < W && y < H)
+    if ((fl & WFLG_SIZEGADGET) && x >= W - BF_SIZE_W && y >= H - BF_SIZE_H && x < W && y < H)
         return FG_SIZE;
     if (y < 0 || y >= bt || bt <= 6 || x < 0 || x >= W)
         return 0;
-    if ((fl & WFLG_CLOSEGADGET) && x < bt)
+    if ((fl & WFLG_CLOSEGADGET) && x < BF_CLOSE_W)
         return FG_CLOSE;
-    int dx = W - 2 - (bt - 2);
-    if ((fl & WFLG_DEPTHGADGET) && x >= dx)
+    int dx = fl & WFLG_DEPTHGADGET ? W - BF_WIDE_W : W;
+    if (x >= dx)
         return FG_DEPTH;
-    if (fl & WFLG_DEPTHGADGET)
-        dx -= 2;
-    else
-        dx = W - 2;
-    if ((fl & WFLG_HASZOOM) && x >= dx - (bt - 2) && x < dx)
+    if ((fl & WFLG_HASZOOM) && x >= dx - BF_WIDE_W)
         return FG_ZOOM;
     return (fl & WFLG_DRAGBAR) ? FG_DRAG : 0;
 }

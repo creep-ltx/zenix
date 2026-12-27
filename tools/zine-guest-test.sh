@@ -545,10 +545,10 @@ gasl_run() {
     key 44 c4
     # the zoom gadget left of the depth gadget (gasl at 20,30, 400 x 110; its zoom box 200 x 40): there and back
     zf 'gasl: zoom-gadget' /tmp/gs.log 1 94
-    at 402 35; zf 'gasl: zoomed' /tmp/gs.log 1 95
+    at 385 35; zf 'gasl: zoomed' /tmp/gs.log 1 95
     echo 'send sleep 1; echo zg-$((40+19))\r'; echo 'wait zg-59 30'
     echo 'shot zoomed'
-    at 202 35; zf 'gasl: unzoomed' /tmp/gs.log 1 96
+    at 185 35; zf 'gasl: unzoomed' /tmp/gs.log 1 96
     zf 'gasl: menus' /tmp/gs.log 1 88
     echo 'shot gaslfont'
     zb '^zdesk: menu drawn' 89

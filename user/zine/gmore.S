@@ -121,6 +121,8 @@ gm_getcc:
     MORE 1, 714, g_NoAction, 0
     MORE 1, 744, g_DateToStr, 1, %d1
     MORE 1, 750, g_StrToDate, 1, %d1
+    MORE 1, 756, g_InternalLoadSeg, 4, %d0, %a0, %a1, %a2
+    MORE 1, 762, g_InternalUnLoadSeg, 1, %d1
     MORE 1, 768, g_LoadSeg, 3, %d1, %d3, %d3    /* NewLoadSeg: the tags are not used by AmigaOS either */
     MORE 1, 774, g_AddSegment, 3, %d1, %d2, %d3
     MORE 1, 780, g_FindSegment, 3, %d1, %d2, %d3
@@ -201,6 +203,22 @@ gx_hook:
     move.l  56(%sp),%a1
     move.l  8(%a0),%a3
     jsr     (%a3)
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
+/* gx_readfn(fn, dos, handle, buffer, length): InternalLoadSeg's read function, called with the autodoc's registers (d1, a0,
+ * d0) and dos Read's own (d1, d2, d3), which programs that share one function for both take */
+    .globl  gx_readfn
+gx_readfn:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  48(%sp),%a5
+    move.l  52(%sp),%a6
+    move.l  56(%sp),%d1
+    move.l  60(%sp),%a0
+    move.l  64(%sp),%d0
+    move.l  %a0,%d2
+    move.l  %d0,%d3
+    jsr     (%a5)
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
 

@@ -257,7 +257,9 @@ DESCRIPTION
     bsdsocket, Picasso96API, cybergraphics, poseidon, ahi, ixemul, mmu
     and a few more) are not taken from there: the program hears that they
     are not installed. A program that asks for a newer version of a
-    library than Zenix's own gets the Workbench's. zine workbench prints
+    library than Zenix's own gets the Workbench's. Its datatypes.library
+    goes before Zenix's (it shows every picture type it has a class for;
+    C/AddDataTypes and Devs/DataTypes are needed too). zine workbench prints
     the folder (or none), zine workbench none takes it away; the files
     stay. It is a link named Workbench in the prefix.
 

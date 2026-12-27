@@ -276,12 +276,46 @@ static const char *lnode(u8 *list, int i)
 }
 static int lv_rows(int h) { return (h - 4) / 9; }
 
+/* a small picture, a character a pixel: # the text's pen (or the shadow), o the shine, + the fill, else left as it is;
+ * the shapes measured on an AmigaOS 3.2 screenshot (23.3) */
+static void picture(u8 *rp, const char *const *row, int n, int x, int y, int dark)
+{
+    struct gw *g = gx_gw_rp(rp);        /* (its screen's pens) */
+    for (int k = 0; k < n; k++)
+        for (int i = 0, e; row[k][i]; i = e) {
+            char c = row[k][i];
+            for (e = i + 1; row[k][e] == c; e++)
+                ;
+            if (c != '.')
+                fillr(rp, c == '#' ? dark : c == 'o' ? SHINE : FILLP, x + i, y + k, x + e - 1, y + k);
+        }
+}
 static void check_mark(u8 *rp, int x, int y, int w, int h, int pen)
 {
-    static const u8 t[7][2] = { { 0, 3 }, { 1, 4 }, { 2, 5 }, { 3, 4 }, { 4, 3 }, { 5, 2 }, { 6, 1 } };
-    int ox = x + (w - 14) / 2, oy = y + (h - 7) / 2;
-    for (int k = 0; k < 7; k++)
-        fillr(rp, pen, ox + 2 * t[k][0], oy + t[k][1], ox + 2 * t[k][0] + 2, oy + t[k][1]);
+    static const char *const t[] = { "...........###", "..........##..", ".........##...", ".###....##....", "..###..##.....",
+                                     "...#####......", "....###......." };
+    picture(rp, t, 7, x + (w - 14) / 2, y + (h - 7) / 2, pen);
+}
+static void cycle_mark(u8 *rp, int x, int y, int pen)
+{
+    static const char *const t[] = { ".#######.....", "##.....##....", "##.....##....", "##...######..", "##....####...",
+                                     "##.....##....", "##...........", "##.....##....", ".#######....." };
+    picture(rp, t, 9, x, y, pen);
+}
+static void radio(u8 *rp, int x, int y, int w, int h, int on)
+{
+    static const char *const off_[] = { "..oooooooooooo#..", ".oo...........##.", "oo.............##", "oo.............##",
+        "oo.............##", "oo.............##", "oo.............##", ".oo...........##.", "..o############.." };
+    static const char *const on_[] = { "..############o..", ".##...........oo.", "##...+++++++...oo", "##..+++++++++..oo",
+        "##..+++++++++..oo", "##..+++++++++..oo", "##...+++++++...oo", ".##...........oo.", "..#oooooooooooo.." };
+    struct gw *g = gx_gw_rp(rp);
+    if (w == 17 && h == 9) {
+        picture(rp, on ? on_ : off_, 9, x, y, SHADOW);
+        return;
+    }
+    gx_bevel(rp, x, y, w, h, on);       /* another size: a box */
+    if (on)
+        fillr(rp, FILLP, x + 3, y + 2, x + w - 4, y + h - 3);
 }
 
 void gt_draw(struct gw *g, u8 *gad)
@@ -306,16 +340,12 @@ void gt_draw(struct gw *g, u8 *gad)
     case CYCLE: {
         fillr(rp, sel ? FILLP : BGPEN, x, y, x + w - 1, y + h - 1);
         gx_bevel(rp, x, y, w, h, sel);
-        int cx = x + 6, cy = y + (h - 8) / 2;       /* the cycle mark: a loop with an arrow head, then a divider */
-        zd_line(rp, cx, cy + 1, cx, cy + 6, (u8)TEXTP, 1);
-        zd_line(rp, cx, cy + 6, cx + 6, cy + 6, (u8)TEXTP, 1);
-        zd_line(rp, cx + 6, cy + 6, cx + 6, cy + 2, (u8)TEXTP, 1);
-        zd_line(rp, cx, cy + 1, cx + 4, cy + 1, (u8)TEXTP, 1);
-        zd_line(rp, cx + 4, cy, cx + 4, cy + 2, (u8)TEXTP, 1);
-        zd_line(rp, cx + 13, y + 2, cx + 13, y + h - 3, (u8)SHADOW, 1);
-        zd_line(rp, cx + 14, y + 2, cx + 14, y + h - 3, (u8)SHINE, 1);
+        int cx = x + 6;                 /* the cycle mark: a loop with an arrow head, then a divider */
+        cycle_mark(rp, cx, y + (h - 9) / 2, TEXTP);
+        zd_line(rp, cx + 14, y + 2, cx + 14, y + h - 3, (u8)SHADOW, 1);
+        zd_line(rp, cx + 15, y + 2, cx + 15, y + h - 3, (u8)SHINE, 1);
         const char *s = t->labels && t->v >= 0 && t->v < t->n ? t->labels[t->v] : "";
-        text_in(rp, cx + 16, y, w - (cx + 16 - x), h, TEXTP, s, 0);
+        text_in(rp, cx + 17, y, w - (cx + 17 - x), h, TEXTP, s, 0);
         break;
     }
     case MX:
@@ -323,9 +353,7 @@ void gt_draw(struct gw *g, u8 *gad)
         for (int i = 0; i < t->n; i++) {
             int iy = y + i * (h + t->off);
             fillr(rp, BGPEN, x, iy, x + w - 1, iy + h - 1);
-            gx_bevel(rp, x, iy, w, h, i == t->v);
-            if (i == t->v)
-                fillr(rp, FILLP, x + 3, iy + 2, x + w - 4, iy + h - 3);
+            radio(rp, x, iy, w, h, i == t->v);
             if (t->labels && t->labels[i])
                 text_at(rp, x + w + 8, iy + (h - 8) / 2, TEXTP, t->labels[i], (int)strlen(t->labels[i]), 0);
         }
@@ -926,15 +954,71 @@ void g_GT_RefreshWindow(u8 *w, u8 *req)
 void g_GT_BeginRefresh(u8 *w) { (void)w; }
 void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
 
-/* DrawBevelBoxA(rport a0, left d0, top d1, width d2, height d3, tags a1) (-120) */
+/* DrawBevelBoxA(rport a0, left d0, top d1, width d2, height d3, tags a1) (-120): a raised or recessed box; GTBB_Scale's
+ * place in the design font's cells (as NG_GRIDLAYOUT's), GTBB_FrameType's ridge (a string gadget's double edge) and
+ * V47's context frame: a groove with its headline in the middle of the top line (23.2) */
+#define GTBB_FrameType (GT_TB + 77)
+#define GTBB_Scale (GT_TB + 92)
+#define GTBB_Headline (GT_TB + 93)
+#define GTBB_HeadlinePen (GT_TB + 94)
+#define GTBB_HeadlineFont (GT_TB + 95)
+#define GT_VisualInfo (GT_TB + 52)
+#define BBFT_RIDGE 2
+#define BBFT_ICONDROPBOX 3
+#define BBFT_CTXTFRAME 7
+u32 g_ScaleGadgetRectA(u8 *ng, const u32 *tags);
+void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
+u32 g_Text(u8 *rp, const u8 *str, u32 n);
+u32 g_OpenFont(const u8 *ta);
 void g_DrawBevelBoxA(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u32 *tags)
 {
     if (!rp)
         return;
+#define BBT(t, d) c_GetTagData((t), (d), (zu32 *)tags)
+    u8 *vi = (u8 *)BBT(GT_VisualInfo, 0);
+    x = (s16)x, y = (s16)y, w = (s16)w, h = (s16)h;
+    if (BBT(GTBB_Scale, 0)) {
+        u8 ng[30];
+        memset(ng, 0, sizeof ng);
+        P16(ng, 0) = (u16)x, P16(ng, 2) = (u16)y, P16(ng, 4) = (u16)w, P16(ng, 6) = (u16)h;
+        P32(ng, 18) = 0x80, P32(ng, 22) = (u32)vi;
+        g_ScaleGadgetRectA(ng, 0);
+        x = S16(ng, 0), y = S16(ng, 2), w = S16(ng, 4), h = S16(ng, 6);
+    }
     u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
-    gx_bevel(rp, x, y, w, h, c_GetTagData(GTBB_Recessed, 0, (zu32 *)tags) != 0);
-    P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
+    u32 type = BBT(GTBB_FrameType, 1), rec = BBT(GTBB_Recessed, 0) != 0;
+    if (type == BBFT_CTXTFRAME)
+        rec = !rec;                     /* (a groove unless it asks for the other) */
+    gx_bevel(rp, x, y, w, h, (int)rec);
+    if ((type == BBFT_RIDGE || type == BBFT_CTXTFRAME) && w > 4 && h > 2)
+        gx_bevel(rp, x + 1 + (type == BBFT_RIDGE), y + 1, w - 2 - 2 * (type == BBFT_RIDGE), h - 2, !rec);
+    else if (type == BBFT_ICONDROPBOX && w > 12 && h > 6)
+        gx_bevel(rp, x + 4, y + 2, w - 8, h - 4, !rec);
     gx_drew(rp, x, y, x + w, y + h);
+    const char *t = type == BBFT_CTXTFRAME ? (const char *)BBT(GTBB_Headline, 0) : 0;
+    if (t && *t) {
+        const u16 *pens = vi && P32(vi, 4) ? (const u16 *)P32(P32(vi, 4), 4) : gx_pens;
+        u8 *ta = (u8 *)BBT(GTBB_HeadlineFont, 0), *old = (u8 *)P32(rp, RP_Font), *f = ta ? (u8 *)g_OpenFont(ta) : 0;
+        s16 px = S16(rp, RP_cp_x), py = S16(rp, RP_cp_y);
+        if (f)
+            c_SetFont(rp, f);
+        u32 n = strlen(t);
+        s32 tw = c_TextLength(rp, t, n), ys = P16(rp, 58), tx = x + (w - tw) / 2, ty = y + 1 - ys / 2;
+        if (tw + 8 <= w) {
+            P8(rp, RP_DrawMode) = 1;
+            c_SetAPen(rp, pens[7]);
+            g_RectFill(rp, tx - 4, y, tx + tw + 3, y + 1);
+            P8(rp, RP_DrawMode) = 0;
+            c_SetAPen(rp, BBT(GTBB_HeadlinePen, pens[8]) & 0xFF);
+            c_Move(rp, (u32)tx, (u32)(ty + P16(rp, 62)));
+            g_Text(rp, (const u8 *)t, n);
+        }
+        if (f)
+            c_SetFont(rp, old), c_CloseFont(f);
+        S16(rp, RP_cp_x) = px, S16(rp, RP_cp_y) = py;
+    }
+#undef BBT
+    P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
 }
 
 #define VI_BYTES 16

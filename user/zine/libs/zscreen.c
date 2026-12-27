@@ -482,6 +482,7 @@ static void unhold(struct zs *s)
 #define P_BLOCK 1
 #define P_TEXT 2
 #define P_SHINE 3
+#define P_BACK 7
 #define P_SHADOW 4
 #define P_FILL 5
 #define P_FILLTEXT 6
@@ -490,6 +491,13 @@ static void unhold(struct zs *s)
 #define P_BARDETAIL 9
 #define P_BARBLOCK 10
 #define P_BARTRIM 11
+static void bf_fill(u8 *rp, u32 pen, int x0, int y0, int x1, int y1)
+{
+    if (x0 <= x1 && y0 <= y1)
+        SetAPen(rp, pen), RectFill(rp, x0, y0, x1, y1);
+}
+#define BF_FILL bf_fill
+#include "../bframe.h"
 static int gadw(const struct zs *s) { return s->hires ? 23 : 13; }     /* the bar's depth gadget's width */
 static void latin(u8 *d, int max, const char *t, int *n)  /* a title as the font's Latin-1 (it is Latin-1 already) */
 {
@@ -530,10 +538,14 @@ static void bar_draw(struct zs *s)
     Move(rp, x, s->barh - 1), Draw(rp, x, 0);
     SetAPen(rp, pn[P_SHADOW]);
     Move(rp, x + 1, s->barh - 1), Draw(rp, W - 1, s->barh - 1), Draw(rp, W - 1, 0);
-    int bw = (gw - 6) * 2 / 3;
-    Move(rp, x + 3, 2), Draw(rp, x + 3 + bw, 2), Draw(rp, x + 3 + bw, 6), Draw(rp, x + 3, 6), Draw(rp, x + 3, 2);
-    SetAPen(rp, pn[P_SHINE]);
-    RectFill(rp, x + gw - 3 - bw, 4, x + gw - 3, 8);
+    if (s->hires)
+        bf_glyph(rp, BF_DEPTH, x, 0, s->barh, pn[P_SHADOW], pn[P_SHINE], 0, pn[P_BACK]);
+    else {
+        int bw = (gw - 6) * 2 / 3;
+        Move(rp, x + 3, 2), Draw(rp, x + 3 + bw, 2), Draw(rp, x + 3 + bw, 6), Draw(rp, x + 3, 6), Draw(rp, x + 3, 2);
+        SetAPen(rp, pn[P_SHINE]);
+        RectFill(rp, x + gw - 3 - bw, 4, x + gw - 3, 8);
+    }
     show(&s->bar, rect(0, 0, W, s->barh + 1));
 }
 

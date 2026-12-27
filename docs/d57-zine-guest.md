@@ -3649,6 +3649,25 @@ Zenith. What they asked for:
   rectangle of the clip region, in the canvas's coordinates.
 - **`GM_LAYOUT`** goes to every BOOPSI gadget with a relative flag, also when the window opens with its gadgets
   (`WA_Gadgets`), not only from `AddGList`. ReAction places its whole window by it.
+- **The list of data types.** On AmigaOS the startup's `C:AddDataTypes` reads `DEVS:DataTypes` into a list that every program
+  shares. A guest's memory is its own, so `guest.c` (`gx_dtlist`) runs that command inside the guest, at its first
+  `ObtainDataTypeA` or `NewDTObjectA`: a program that only opens the library does not wait for it. Without the command in the
+  folder it says so. A descriptor's code is a chunk of its file, loaded by dos `InternalLoadSeg` through the program's
+  read function (called with the autodoc's registers and with dos `Read`'s; at most 8 MB; no overlays).
+- **`DrawBevelBoxA`**'s `GTBB_Scale` (the design font's cells), `GTBB_FrameType` ridge, icon drop box and V47's context frame
+  with its headline.
 
 *Verified*: the calls by `tools/zine-wb-test.sh`; the programs by hand in FS-UAE (68040, 2026-12-27, screenshots): they
 open, draw their gadgets and stay. **Never on the A1200.**
+
+A RastPort whose write mask is 0 (never set up) takes `WritePixelLine8`, `WritePixelArray8` and `WriteChunkyPixels` in every
+plane: `penmap.image` draws its pictures that way (IconEdit's tools).
+
+### 23.3 The frame's gadgets
+
+The partner (2026-12-27): "window border gadgets looks really bad". They were 9 pixels wide in an 11-line title bar. They are
+now drawn from measurements of an AmigaOS 3.2 Workbench screenshot (`user/zine/bframe.h`): close 19 pixels wide, zoom and depth
+23, size 18 x 10, each with AmigaOS's picture. An active window's whole border has the fill colour, as there, not the title
+bar alone; an inactive one's gadgets lose their white. The window frame, the sysiclass images and a custom screen's bar use
+the one drawing. The clicked areas (`fg_at`) are the gadgets drawn. GadTools' cycle arrow, radio button and check mark have
+the shapes of the same screenshot.

@@ -52,6 +52,7 @@ want "named objects: removed when let go, the message then" G2 H "gopen: named r
 want "icon.library's later calls" G2 H "gopen: icon type 2, copy's tool C:Ed, rect 36, default 1 error 0, control 2 palette 0 name 25"
 want "the built-in libraries are 40 without a Workbench" B C "gopen: intuition.library not opened"
 want "... and 47 with one" G2 H "gopen: intuition.library 47.1"
+want "InternalLoadSeg by a read function of the program, InternalUnLoadSeg" G2 H "gopen: InternalLoadSeg 1, unloaded 1"
 want "NewMinList" G2 H "gopen: NewMinList 1"
 want "ScaleGadgetRectA: quarters of a cell and pixels" G2 H "gopen: ScaleGadgetRectA 10,7 16,8 answer 1 flags 0"
 want "InstallLayerHook, DoHookClipRects: the layer, the clipped rectangle, its offset" G2 H "gopen: layer hook, before 1, layer 1 at C0007 F000E offset 2,2"

@@ -411,6 +411,43 @@ static int too_old(u32 v, const char *name, u32 ver)
         gx_say("%s %u was asked for, this one is %u", name, ver, v);
     return ver > v;
 }
+/* the Workbench's datatypes.library finds a file's type in a list that AmigaOS's startup makes with C:AddDataTypes from
+ * DEVS:DataTypes. The list is the guest's own, so it is made here, at the first call that needs it: a program that only
+ * opens the library (ReAction's windows do) does not wait for it */
+extern void gx_dtslot(void);            /* gstub.S */
+static const u8 dt_lvo[] = { 36, 48 };  /* ObtainDataTypeA, NewDTObjectA */
+static u32 dt_old[sizeof dt_lvo];
+static u8 *dt_lib;
+static void dt_slots(int first)
+{
+    for (u32 i = 0; i < sizeof dt_lvo; i++) {
+        u8 *s = dt_lib - dt_lvo[i];
+        if (first)
+            dt_old[i] = P32(s, 2);
+        P16(s, 0) = first ? 0x4EB9 : 0x4EF9, P32(s, 2) = first ? (u32)gx_dtslot : dt_old[i];
+    }
+    sys3(103, GUEST_CACHE_OP, 0, 0);
+}
+void gx_dtlist(void);
+void gx_dtlist(void)
+{
+    extern s32 g_RunCommand(u32 seg, u32 stack, const char *args, u32 len);
+    void g_UnLoadSeg(u32 seg);
+    if (!dt_lib)
+        return;
+    dt_slots(0);
+    dt_lib = 0;
+    u32 seg = g_LoadSeg("C:AddDataTypes", 0, 0);
+    if (!seg) {
+        gx_say("no C:AddDataTypes in the Workbench folder: no data type is known");
+        return;
+    }
+    static const char args[] = "REFRESH QUIET\n";
+    s32 r = g_RunCommand(seg, 8192, args, sizeof args - 1);
+    if (r)
+        gx_say("C:AddDataTypes answered %d", r);
+    g_UnLoadSeg(seg);
+}
 /* a library from a file: the runtime's own (/lib/zine/libs) first; when that is older than ver, or there is none, the
  * prefix's LIBS:, the user's Workbench last (23): a second one of the same name beside ours is fine */
 static u32 lib_file(const char *name, int ours_only, u32 ver)
@@ -461,6 +498,8 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
         gx_unloadseg(seg);
         return 0;
     }
+    if (whole)
+        dt_lib = lib, dt_slots(1);
     if (own) {                          /* our own tables: a vector 0 is a call not written yet (the stop line) */
         u32 neg = P16(lib, ZO_Library_lib_NegSize);
         for (u32 o = 6; o <= neg; o += 6)
@@ -1125,6 +1164,58 @@ void gx_unloadseg(u32 seg)
         seg = next;
     }
 }
+/* InternalLoadSeg(fh d0, table a0, functions a1, stack a2) (-756): a hunk file read by the program's own function (0 of the
+ * array: d1 handle, a0 buffer, d0 length), which may be anything: a datatype's code is a chunk of its descriptor (23.2).
+ * Read until it gives no more. The memory is exec's, not the array's allocator's; overlays only by LoadSeg.
+ * InternalUnLoadSeg(seglist d1, free function a1) (-762) */
+#define ILS_MAX 0x400000u
+s32 gx_readfn(u32 fn, u8 *dos, u32 fh, u8 *buf, u32 n);        /* gmore.S */
+u32 g_SetIoErr(u32 e);
+u32 g_InternalLoadSeg(u32 fh, u32 table, const u32 *fn, u32 *stack)
+{
+    (void)stack;
+    if (table)
+        return ovl_node(table, fh);
+    if (!fn || !fn[0])
+        return 0;
+    u32 cap = 16384, n = 0, seg = 0;
+    u8 *b = (u8 *)gx_alloc(cap, MEMF_PUBLIC);
+    while (b) {
+        s32 r = (s32)gx_readfn(fn[0], G.dos, fh, b + n, cap - n);
+        if (r <= 0 || (u32)r > cap - n)
+            break;
+        n += (u32)r;
+        if (n < cap)
+            continue;
+        u8 *q = cap < ILS_MAX ? (u8 *)gx_alloc(cap * 2, MEMF_PUBLIC) : 0;
+        if (q)
+            memcpy(q, b, n);
+        zx_FreeMem((u32)b, cap);
+        b = q, cap *= 2;
+    }
+    if (!b) {
+        g_SetIoErr(103);                /* ERROR_NO_FREE_STORE */
+        return 0;
+    }
+    struct zh_info inf;
+    char msg[160];
+    if (n < 8 || zh_check(b, n, "a program's part", &inf, msg, sizeof msg) < 0)
+        g_SetIoErr(121);                /* ERROR_FILE_NOT_OBJECT */
+    else {
+        u32 wn = inf.nhunks * sizeof(struct zh_seg) + 8;
+        struct zh_seg *work = (struct zh_seg *)gx_alloc(wn, MEMF_PUBLIC);
+        struct zh_ops ops = { h_alloc, h_free, 0 };
+        if (inf.ovl || !work || zh_load(b, n, &inf, &ops, work, (zu32 *)&seg) < 0)
+            seg = 0, g_SetIoErr(103);
+        if (work)
+            zx_FreeMem((u32)work, wn);
+        if (seg)
+            sys3(103, GUEST_CACHE_OP, 0, 0);
+    }
+    zx_FreeMem((u32)b, cap);
+    return seg;
+}
+u32 g_InternalUnLoadSeg(u32 seg) { g_UnLoadSeg(seg); return seg != 0; }
 static u32 load(const char *path)
 {
     char msg[200];

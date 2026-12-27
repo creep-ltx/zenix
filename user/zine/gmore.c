@@ -199,6 +199,9 @@ static void pix_put(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u8 *px, u32 mod)
     if (!t)
         return;
     u32 bpr = P16(t, 0);
+    u8 mask = P8(rp, RP_Mask);
+    if (!mask)                          /* a RastPort never set up (penmap.image's): every plane, as AmigaOS draws it */
+        P8(rp, RP_Mask) = 0xFF;
     u8 *pl[8];
     for (u32 k = 0; k < 8; k++)
         pl[k] = k < depth ? (u8 *)P32(t, ZO_BitMap_Planes + 4 * k) : 0;
@@ -218,6 +221,7 @@ static void pix_put(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u8 *px, u32 mod)
             }
         g_BltBitMapRastPort(t, 0, 0, rp, x, y + at, w, n, 0xC0);
     }
+    P8(rp, RP_Mask) = mask;
     g_FreeBitMap(t);
 }
 static s32 pix_get(u8 *rp, s32 x, s32 y, s32 w, s32 h, u8 *px, u32 mod)

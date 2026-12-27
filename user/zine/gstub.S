@@ -101,6 +101,15 @@ gx_boopsi:
     subq.l  #6,(%sp)                /* back to the slot */
     rts
 
+/* the Workbench's datatypes.library before its descriptors are read (23.2): as gx_boopsi */
+    .globl  gx_dtslot
+gx_dtslot:
+    movem.l %d0-%d7/%a0-%a6,-(%sp)
+    jsr     gx_dtlist
+    movem.l (%sp)+,%d0-%d7/%a0-%a6
+    subq.l  #6,(%sp)
+    rts
+
 /* the custom screens' slots before zscreen.library is loaded (20.4): as gx_boopsi */
     .globl  gx_zscreen
 gx_zscreen:

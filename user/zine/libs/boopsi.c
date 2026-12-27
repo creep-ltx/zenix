@@ -844,6 +844,8 @@ static u32 frame_d(u8 *cl, u8 *o, u32 *msg)
     }
 }
 
+#define BF_FILL fill
+#include "../bframe.h"
 /* sysiclass: the window and gadget images drawn from the DrawInfo's pens at Intuition's hires sizes */
 enum { DEPTHIMAGE = 0, ZOOMIMAGE = 1, SIZEIMAGE = 2, CLOSEIMAGE = 3, SDEPTHIMAGE = 5, LEFTIMAGE = 10, UPIMAGE = 11,
        RIGHTIMAGE = 12, DOWNIMAGE = 13, CHECKIMAGE = 14, MXIMAGE = 15, MENUCHECK = 16, AMIGAKEY = 17, ICONIFYIMAGE = 22 };
@@ -935,28 +937,13 @@ static u32 sysi_d(u8 *cl, u8 *o, u32 *msg)
         }
         bevel(rp, dri, x, y, w, h, sel, s->which == CHECKIMAGE);
         switch (s->which) {
-        case CLOSEIMAGE:
-            fill(rp, sh, cx - 2, cy - 2, cx + 2, cy + 1);
-            line(rp, sd, cx - 2, cy + 1, cx - 2, cy - 2), draw(rp, cx + 2, cy - 2);
+        case CLOSEIMAGE: case DEPTHIMAGE: case SDEPTHIMAGE: case ZOOMIMAGE: case ICONIFYIMAGE: case SIZEIMAGE: {
+            int k = s->which == CLOSEIMAGE ? BF_CLOSE : s->which == ZOOMIMAGE ? BF_ZOOM : s->which == ICONIFYIMAGE ? BF_ICONIFY :
+                    s->which == SIZEIMAGE ? BF_SIZE : BF_DEPTH;
+            int lo = s->size == 1 ? 3 : 0;              /* (lores: narrower, the picture kept in the middle) */
+            bf_glyph(rp, k, x - lo, y, h, sd, inact ? pen(dri, BACKGROUNDPEN) : sh, bg, pen(dri, BACKGROUNDPEN));
             break;
-        case DEPTHIMAGE:
-        case SDEPTHIMAGE:
-            line(rp, sd, x + 4, y + 2, x + w - 9, y + 2), draw(rp, x + w - 9, y + h - 5), draw(rp, x + 4, y + h - 5),
-                draw(rp, x + 4, y + 2);
-            fill(rp, sh, x + 8, y + 4, x1 - 4, y1 - 2);
-            line(rp, sd, x + 8, y1 - 2, x1 - 4, y1 - 2), draw(rp, x1 - 4, y + 4);
-            break;
-        case ZOOMIMAGE:
-            line(rp, sd, x + 4, y + 2, x1 - 4, y + 2), draw(rp, x1 - 4, y1 - 2), draw(rp, x + 4, y1 - 2), draw(rp, x + 4, y + 2);
-            fill(rp, sh, x + 7, y + 4, x1 - 7, y1 - 4);
-            break;
-        case ICONIFYIMAGE:
-            line(rp, sd, x + 4, y + 2, x1 - 4, y + 2), draw(rp, x1 - 4, y1 - 2), draw(rp, x + 4, y1 - 2), draw(rp, x + 4, y + 2);
-            fill(rp, sh, x + 5, y1 - 4, x + 9, y1 - 3);
-            break;
-        case SIZEIMAGE:
-            line(rp, sd, x + 4, y1 - 2, x1 - 3, y1 - 2), draw(rp, x1 - 3, y + 2), draw(rp, x + 4, y1 - 2);
-            break;
+        }
         case LEFTIMAGE: arrow(rp, tx, cx, cy, 0); break;
         case UPIMAGE: arrow(rp, tx, cx, cy, 1); break;
         case RIGHTIMAGE: arrow(rp, tx, cx, cy, 2); break;

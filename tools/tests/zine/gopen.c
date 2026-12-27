@@ -104,8 +104,16 @@ void hook_in(void);
 __asm__(".text\nhook_in: move.l %a0,-(%sp)\n lea hook_seen,%a0\n addq.l #1,(%a0)+\n move.l (%a1),(%a0)+\n"
         " move.l 4(%a1),(%a0)+\n move.l 8(%a1),(%a0)+\n move.l 12(%a1),(%a0)+\n move.l 16(%a1),(%a0)+\n"
         " move.l (%sp)+,%a0\n rts\n");
+void read_fn(void);                     /* InternalLoadSeg's read function by the autodoc's registers: d1, a0, d0 */
+__asm__(".text\nread_fn: movem.l %d2-%d3,-(%sp)\n move.l %a0,%d2\n move.l %d0,%d3\n jsr -42(%a6)\n movem.l (%sp)+,%d2-%d3\n rts\n");
 static void v47(void)
 {
+    u32 fh = C(Dos, -30, _r[D1] = (u32)"LIBS:zt.library", _r[D2] = 1005), fa[3] = { (u32)read_fn, 0, 0 }, stk = 4096;
+    u32 seg = fh ? C(Dos, -756, _r[D0] = fh, _r[A0] = 0, _r[A1] = (u32)fa, _r[A2] = (u32)&stk) : 0, un = 0;
+    if (seg)
+        un = C(Dos, -762, _r[D1] = seg, _r[A1] = 0);
+    C(Dos, -36, _r[D1] = fh);
+    pr("gopen: InternalLoadSeg %ld, unloaded %ld\n", seg != 0, un, 0, 0);
     u8 *gt = (u8 *)C(Sys, -552, _r[A1] = (u32)"gadtools.library", _r[D0] = 47);
     u8 *la = (u8 *)C(Sys, -552, _r[A1] = (u32)"layers.library", _r[D0] = 47);
     u8 *gr = (u8 *)C(Sys, -552, _r[A1] = (u32)"graphics.library", _r[D0] = 47);
