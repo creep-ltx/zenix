@@ -71,7 +71,11 @@ static int user_mode(const char *m)
         return fails;
     }
     if (!strcmp(m, "_mem")) {                   /* all the memory a user may take */
-        u32 keep = (u32)sys_limit(LIM_RESERVE, LIM_ASK) << 10, took = take_all(held, &nheld), left = freemem();
+        u32 keep = (u32)sys_limit(LIM_RESERVE, LIM_ASK) << 10, took = 0, more;
+        do                                      /* (again while another program gives memory back meanwhile) */
+            took += more = take_all(held, &nheld);
+        while (more && nheld < NHOLD);
+        u32 left = freemem();
         result("a user's memory", left + 4096 >= keep,
                "user 1000 took %u KB in %d regions: %u KB stay free (%u KB are kept for root)", took >> 10, nheld,
                left >> 10, keep >> 10);
