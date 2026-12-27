@@ -114,7 +114,8 @@ without a card keeps the Zenix desktop (zdesk) as before. Nothing below runs the
   in the answer, so the kit lays out by it.
 - **Classic**, a new 8 x 8 bitmap face drawn here (tools/mkclassicfont.py: our own glyphs on an 8 x 8 grid, two-pixel
   stems, rows touching, as a classic Amiga screen font is), shipped as an AmigaOS bitmap font
-  `/usr/share/fonts/amiga/classic.font` with `classic/8`. The WB 1.3 and 3.x themes use it for every role; WB 4.x uses
+  `/usr/share/fonts/amiga/classic.font` with `classic/8`, with every character of ISO 8859-1 (since 2026-12-28; before,
+  only ASCII, the Nordic and German vowels and the e with an acute). The WB 1.3 and 3.x themes use it for every role; WB 4.x uses
   Go (a modern sans, as the later Workbench uses).
 
 ### 3.7 The themes (tools/mkthemes.py, tools/mkicons.py)
