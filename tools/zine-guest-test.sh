@@ -1213,6 +1213,10 @@ ggad_checks() {    # $1 the part
     has 'ggad: dos ok 3 files, 2 match$'; check "$1: dos: ReadArgs, CreateDir, ExNext, a pattern, a local variable" $?
     has 'ggad: timer ok$'; check "$1: timer.device: a half-second TR_ADDREQUEST, GetSysTime, CmpTime" $?
     has 'ggad: open 40 30 11$'; check "$1: ggad's window at 40,30 with its gadgets" $?
+    has 'ggad: overlap 1 2 1 0$'; check "$1: of two gadgets that overlap the first in the list is on top" $?
+    has 'ggad: field 2 [^2] 2$'; check "$1: a text field is drawn over what is there, a changed text clears the old one's place only" $?
+    has 'ggad: knob 36 1 2 [^2]$' && has 'ggad: knob 18 1 2 [^2]$' && has 'ggad: knob 0 1 2 [^2]$' && has 'ggad: propinfo 55 1039 4 2$'
+    check "$1: a program's own knob picture is where the pot says, whatever its LeftEdge was" $?
     has 'ggad: up 1 0$'; check "$1: BUTTON_KIND: GADGETUP" $?
     has 'ggad: up 2 1$'; check "$1: CHECKBOX_KIND: checked (code 1)" $?
     has 'ggad: up 3 1$'; check "$1: CYCLE_KIND: the next choice (code 1)" $?

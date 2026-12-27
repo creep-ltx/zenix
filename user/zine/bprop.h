@@ -14,6 +14,19 @@ static inline void zp_knob(int len, unsigned body, unsigned pot, int *off, int *
     *off = (int)((unsigned)(len - k) * pot / 0xFFFFu);
 }
 
+/* a knob of a given size (a program's own picture) in the room len: its offset */
+static inline int zp_off(int len, int size, unsigned pot)
+{
+    return len > size ? (int)((unsigned)(len - size) * pot / 0xFFFFu) : 0;
+}
+
+/* a page: how far a click beside the knob moves the pot, so that the next bodyful shows (HPotRes, VPotRes) */
+static inline unsigned short zp_page(unsigned body)
+{
+    unsigned p = body >= 0xFFFFu ? 0xFFFFu : 0xFFFFu * body / (0xFFFFu - body);
+    return (unsigned short)(p > 0xFFFFu ? 0xFFFFu : p);
+}
+
 /* the knob's place pos in the room len (knob size ksize) -> its pot */
 static inline unsigned zp_pot_at(int pos, int len, int ksize)
 {

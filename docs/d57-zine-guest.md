@@ -3288,13 +3288,26 @@ uninstalls.
 ### 22.4 Left
 
 - HippoPlayer: its scope windows write the blitter's registers after `OwnBlitter`; on the chipset's desktop that can meet
-  a blit of the display server's. Its message requester (reqtools') has no OK button drawn. Its
-  preferences are not tried.
+  a blit of the display server's. Its preferences are not tried.
 - audio.device's own playing; a timer for a second guest at the same time.
 
 A gadget let go of (2026-12-27): a boolean gadget the pointer has left, and one that only wants GADGETDOWN, tells the
 program about the release as Intuition does, IDCMP_MOUSEBUTTONS with SELECTUP. reqtools' file list waits for it: without
 it the list and the path field were deaf after the first click. Part b's `ggad` checks both.
+
+The order gadgets are drawn in (2026-12-27), measured with a small program on Kickstart 3.1 (40.68): `OpenWindow`,
+`RefreshGadgets`, `RefreshGList` and `RefreshWindowFrame` (which draws all of them, not the border's alone) draw the list's last
+gadget first, so where two overlap the first is on top, as it is the first to get a click; `GT_RefreshWindow` draws GadTools' own
+gadgets only. reqtools relies on it: its message requester's background is the list's last gadget, and drawn last it covered
+the OK button. A text or number field's inside is not filled either: its text goes over what is there, and only
+`GT_SetGadgetAttrs` clears the old text's place. Part b's `ggad` checks both.
+
+A proportional gadget (the same day, the same machine): its inside begins 4,2 in from the frame's corner, 1,1 with the
+2.0 look (`PROPNEWLOOK`), at the corner without a frame. Intuition keeps the knob's place in the gadget's Image, relative
+to the inside; with a program's own picture for a knob the size is the picture's, and only the ways it can move are
+written. HippoPlayer's volume slider has a left-over 36 there, which the runtime had added, so its knob stood on the
+button beside it. `CWidth`, `CHeight`, the borders and `HPotRes`/`VPotRes` (65535 * body / (65535 - body), at most
+65535: a click beside the knob moves the pot by that much) are filled in now.
 
 ### 22.5 Commands (2026-12-27): Execute, SystemTagList
 

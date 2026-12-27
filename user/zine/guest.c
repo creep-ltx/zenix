@@ -84,8 +84,8 @@ u32 gx_trace_c(u32 ret, const u32 *r)
         const char *fn = zl_name(libname[i], off);
         if (!fn)
             fn = zl_name40(libname[i], off);
-        dprintf(2, "zine: trace %s %s(-%u) d0=%x d1=%x a0=%x a1=%x from %x\n", libname[i], fn && *fn ? fn : "?", off, r[0],
-                r[1], r[8], r[9], r[16]);     /* (r[15] the slot, r[16] the caller) */
+        dprintf(2, "zine: trace %s %s(-%u) d0=%x d1=%x a0=%x a1=%x d2=%x d3=%x from %x\n", libname[i], fn && *fn ? fn : "?", off, r[0],
+                r[1], r[8], r[9], r[2], r[3], r[16]);     /* (r[15] the slot, r[16] the caller) */
         /* the name asked for: a file's or a library's (Open, Lock, LoadSeg: d1; OpenLibrary, OpenResource: a1) */
         const char *nm = i == 1 && (off == 30 || off == 84 || off == 150) ? (const char *)r[1] :
                          i == 0 && (off == 408 || off == 552 || off == 498) ? (const char *)r[9] :
