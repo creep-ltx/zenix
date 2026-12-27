@@ -60,6 +60,8 @@ EOS
 cat > $OUT/k.txt <<'EOS'
 wait zenix:/# 120
 sleep 1
+send screenprefs -y console font zenix-8x8; echo pin""ned\r
+wait pinned 30
 send sh /tests/setup.sh\r
 wait setup-done 120
 send sh /tests/k1.sh & HOME=/tmp/h irc; echo st1=$?\r
