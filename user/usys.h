@@ -35,7 +35,6 @@ struct uproc { u32 pid, ppid, state, mem; char name[16]; int nice; u32 pri; u32 
 #ifndef ZENIX_LIBC                       /* the C library: its own headers have them (libc/zenix/include) */
 #define S_IFMT  0170000
 #define S_IFDIR 0040000
-#define S_IFCHR 0020000
 #define S_IFREG 0100000
 #define S_IFLNK 0120000
 #endif

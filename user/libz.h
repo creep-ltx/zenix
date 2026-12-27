@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #pragma once
 #include "usys.h"
+#define S_IFCHR 0020000                     /* a device in /dev, beside usys.h's S_IFDIR and S_IFLNK */
 #include <stdarg.h>
 typedef __SIZE_TYPE__ size_t;            /* the compiler's, as the C library's (DESIGN D27 6 step 2) */
 size_t strlen(const char *s);

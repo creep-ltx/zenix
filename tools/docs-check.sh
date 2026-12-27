@@ -194,5 +194,7 @@ if [ "$1" = "--staged" ] || [ "$1" = "--commit" ]; then
             echo "docs-check: warning: programs or kernel interfaces changed; did docs/features.md (or architecture.md) need a line?"
     fi
 fi
+# the interface headers against the level they were recorded with (D76): said here, not first by the release
+m=$(python3 tools/abi.py check 2>&1) || bad "$m"
 [ $fail = 0 ] && echo "docs-check: ok"
 exit $fail
