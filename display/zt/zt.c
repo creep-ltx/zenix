@@ -1918,14 +1918,14 @@ static void key(struct zt_win *z, const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;                         /* (a key let go) */
-    int k = keys_code(e), sh = (e->qual & (GQ_LSHIFT | GQ_RSHIFT)) != 0;
+    int k = keys_code(e);
     struct zt_w *f = z->focus;
-    if (k == 9 && f && f->kind == ZW_SHEET && z->key) {          /* (D127: Tab moves in a sheet: the program's) */
+    if ((k == 9 || k == KM_STAB) && f && f->kind == ZW_SHEET && z->key) {          /* (D127: Tab moves in a sheet: the program's) */
         z->key(z, k);
         return;
     }
-    if (k == 9) {
-        focus_next(z, sh);
+    if (k == 9 || k == KM_STAB) {       /* (Shift+Tab: keys_code gives it a code of its own) */
+        focus_next(z, k == KM_STAB);
         return;
     }
     if (f && !(f->flags & ZWF_OFF) && f->kind >= ZW_TABLE && ztw_key(z, f, k, e))
