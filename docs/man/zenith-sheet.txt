@@ -28,6 +28,14 @@ DESCRIPTION
     formula that depends on itself shows #CYCLE!. The other errors are
     Excel's: #DIV/0! #VALUE! #REF! #NAME? #NUM! #N/A.
 
+    A list stands in { }: , between the values of a row, ; between the
+    rows (with a decimal comma \ between the values):
+    =VLOOKUP(B2,{0,"low";10,"high"},2). Where a function or an operator
+    wants one value, a list gives one answer for each of its values, a
+    list again: =SUM(LARGE(C1:C9,{1,2,3})), the three largest together.
+    Inside SUMPRODUCT cells do that too: how many are "food" and above
+    100 is =SUMPRODUCT((A1:A99="food")*(B1:B99>100)).
+
     Functions: SUM AVERAGE MIN MAX COUNT COUNTA COUNTBLANK PRODUCT
     SUMPRODUCT MEDIAN LARGE SMALL SUMIF SUMIFS COUNTIF COUNTIFS AVERAGEIF
     AVERAGEIFS; IF IFS IFERROR IFNA SWITCH CHOOSE AND OR XOR NOT TRUE
@@ -280,10 +288,14 @@ NOTES
     there, counts in formulas and is seen when the cells are taken apart;
     a .ods Sheet writes leaves it out, and says so.
 
-    Not there yet: lists in { }, the T, CHI and F distributions, the
-    functions for bonds. A
-    Sheet older than the functions read from the file of their own keeps
-    what they gave, not the formula.
+    A list alone in a cell shows its first value; IF takes none as its
+    condition (#VALUE!). A list has 255 bytes at most (about 80 numbers);
+    one that is computed 65536 values, more is #MEM!. Whole columns can
+    be used in SUMPRODUCT, only the rows in use are looked at.
+
+    Not there yet: the T, CHI and F distributions, the functions for
+    bonds. A Sheet older than the lists, or than the functions read from
+    the file of their own, keeps what they gave, not the formula.
 
     From .xlsx and .ods: names for cells are kept; a name
     of one sheet only, or of something else, becomes what it stands for;

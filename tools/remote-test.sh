@@ -80,7 +80,9 @@ run() {
     host=$!
     for _ in $(seq 100); do [ -e $OUT/ready ] && break; sleep 0.1; done
     [ -e $OUT/ready ] || { echo "FAIL the PC's side did not start: $(cat $OUT/host.log)"; pass=0; kill $host; return 1; }
-    ( for _ in $(seq $secs); do grep -aq 'remote-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
+    rm -f "$SERIAL.started"
+    ( until [ -e "$SERIAL.started" ]; do sleep 1; done      # (the wait for a slot is not the machine's time)
+      for _ in $(seq $secs); do grep -aq 'remote-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
       sleep 3; touch "$SERIAL.stop" ) &
     watch=$!
     ZENIX_NOTAP=1 ZENIX_BUILD=$BD tools/run-test.sh $conf $((secs + 30)) > $OUT/run-$what.log 2>&1
@@ -100,7 +102,7 @@ image() {   # the test image: SLIP configured, /etc/wasabid.conf, the script run
     debugfs -w -R "sif /etc/network uid 0" $BD/zenix.hdf >/dev/null 2>&1
     printf 'auto sl0\niface sl0 inet static\n    driver slip /dev/ttyS0 115200\n    address 10.0.2.15/24\n    gateway 10.0.2.2\n' > $OUT/interfaces
     printf '# the test key (tools/host/wasabi-check.py)\nkey %s\n' "$KEY" > $OUT/wasabid.conf
-    printf 'sh /tests/remote.sh >> /tmp/remote.out 2>&1\necho remote-test-""done\n' > $OUT/profile
+    printf 'sh /tests/remote.sh >> /tmp/remote.out 2>&1 || ifdown sl0\necho remote-test-""done\n' > $OUT/profile
     put $OUT/interfaces /etc/network/interfaces 644
     put $OUT/wasabid.conf /etc/wasabid.conf 600
     put $OUT/profile /etc/profile 644
@@ -171,6 +173,11 @@ EOS
     local f
     for f in free0 free1 ps1 nodaemon; do get /tmp/l-$f.txt > $OUT/l-$f.txt; done
     get /tmp/wd.log > $OUT/l-wd.log
+    get /tmp/remote.out > $OUT/l-out.txt
+    if grep -aq 'out of memory' $OUT/l-out.txt && [ ! -s $OUT/l-free0.txt ]; then      # (as slip-test's: a note, never a FAIL)
+        echo "NOTE (best effort, not a failure) the 1 MB machine: the test's script does not start (\"$(head -1 $OUT/l-out.txt)\"), SLIP up"
+        return
+    fi
     if grep -aq none $OUT/l-nodaemon.txt; then
         # best effort (CLAUDE.md: below the stock A1200 + 4 MB fast; 1 MB of chip RAM is below even the 2 MB best-effort
         # machine): where memory runs out is said, the PC's checks are not judged (FA-13: they waited 500 s for nothing)

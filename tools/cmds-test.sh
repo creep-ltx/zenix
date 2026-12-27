@@ -14,7 +14,9 @@ OUT=${ZENIX_OUT:-/tmp/zenix-cmds}; mkdir -p $OUT
 # is /tmp/cmds.t on the PC too (its name is in the expected output): two runs at once on this PC (two sessions, or
 # tools/mmu-suite.sh in two emulators) take turns there, or one's files land in the other's expected output
 # (2026-11-17: "ln: ... col/link: File exists" expected from the other run's folder)
-( cd rootfs/home/t && flock /tmp/zenix-cmds-host.lock env -u LS_COLORS -u GREP_COLORS -u GREP_COLOR LC_ALL=C \
+# (the terminal and SIGPIPE said: a timer's run has no TERM, so GNU ls gives no colours, and ignores SIGPIPE, so yes complains)
+( cd rootfs/home/t && flock /tmp/zenix-cmds-host.lock env --default-signal=PIPE -u LS_COLORS -u GREP_COLORS -u GREP_COLOR \
+    TERM=xterm-16color LC_ALL=C \
     bash ../../tests/cmds.sh "$PWD" > $OUT/expected.txt 2>&1 )
 cat > $OUT/script.txt <<EOS
 wait zenix:/# 90

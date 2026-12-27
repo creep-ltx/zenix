@@ -186,6 +186,18 @@ mk zmovem.S '	.section .text.main,"ax"
 main:	movem.l %d2/%a4-%a6,-(%sp)
 	movem.l (%sp)+,%d2/%a4-%a6
 	rts'
+# a switch whose check is gcc's second form (moveq #N,Dn; cmp.l An,Dn; bcs): its table ends after N + 1 words, or
+# the code behind it is decoded out of step and "uses a5" (the constant's low word, an instruction with a5)
+mk zswitch.S '	.section .text.main,"ax"
+	.globl main
+main:	moveq #2,%d0
+	cmp.l %a0,%d0
+	bcs.s 9f
+	move.w (6,%pc,%a0.l*2),%d0
+	jmp (2,%pc,%d0.w)
+8:	.word 9f-8b, 0xffe0, 0x0056
+	move.l #0x00002a4d,%d0
+9:	rts'
 mk zctor.c 'static int v; static void f(void) { v = 1; } void (*const g)(void) __attribute__((section(".init_array"), used)) = f; int main(void) { return v; }' "$ZCF"
 mk zpc.S '	.section .text.main,"ax"
 	.globl main
@@ -205,6 +217,8 @@ check $? "the ZEXL test objects compile" "$(tail -3 "$T/gcc.log")"
 check $? "ZEXL: a tail call and a data import, zld's program is ld + mkzexe.py's byte for byte" "$(tail -2 "$T/ld.txt") $(head -2 "$T/out.txt")"
 [ "$(od -An -tx1 -j4 -N4 "$T/ztail.zx" | tr -d ' ')" = 5a45584c ] && [ "$(od -An -tu4 --endian=big -j28 -N4 "$T/ztail.zx" | tr -d ' ')" -ge 3 ]
 check $? "ZEXL: the magic and at least three imports (the call, the data, the ABI mark)"
+"$T/zld-asan" -o "$T/zswitch.zx" "$ZC" "$T/zswitch.o" "$ZI" $LG >"$T/out.txt" 2>&1
+check $? "ZEXL: a switch's table with gcc's second check (moveq, cmp.l, bcs) is not taken for code" "$(head -2 "$T/out.txt")"
 must_fail "ZEXL: a5 in the program's code" "main uses a5 (at .text.main+0x0): build its object with -ffixed-a5" "$ZC" "$T/za5.o" "$ZI" $LG
 must_fail "ZEXL: a5 in a movem list" "main uses a5" "$ZC" "$T/zmovem.o" "$ZI" $LG
 must_fail "ZEXL: a constructor" ".init_array: a library program's start (_zlstart) runs no constructors" "$ZC" "$T/zctor.o" "$ZI" $LG

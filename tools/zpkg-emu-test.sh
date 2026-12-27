@@ -402,7 +402,9 @@ EOS
     PORT=$(head -1 $OUT/port-$part 2>/dev/null)
     [ -n "$PORT" ] || { echo "FAIL $part: the PC's side did not start: $(cat $OUT/host-$part.log)"; pass=0; kill $host; return; }
     conf r >$OUT/conf.good; put $OUT/conf.good /tests/conf.good 644
-    ( for _ in $(seq 2400); do grep -aq 'zpkg-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done; sleep 3; touch "$SERIAL.stop" ) &
+    rm -f "$SERIAL.started"
+    ( until [ -e "$SERIAL.started" ]; do sleep 1; done      # (the wait for a slot is not the machine's time)
+      for _ in $(seq 2400); do grep -aq 'zpkg-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done; sleep 3; touch "$SERIAL.stop" ) &
     local watch=$!
     sed "s|^hard_drive_0 = .*|hard_drive_0 = $IMG|" $fsconf >$OUT/$part.fs-uae
     ZENIX_NOTAP=1 ZENIX_SERIAL=$SERIAL ZENIX_BUILD=$BD tools/run-test.sh $OUT/$part.fs-uae 2500 >$OUT/run-$part.log 2>&1

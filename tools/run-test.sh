@@ -78,6 +78,8 @@ fi
 # (e.g. for grim screenshots).
 # A script's `stop` (tools/serial-tap.py) leaves $SERIAL.stop: FS-UAE is killed at once (a power cut, or simply the end).
 rm -f "$SERIAL.stop"
+# (the machine starts now: a caller that counts seconds itself begins here, not at the wait for a slot and the load)
+: > "$SERIAL.started"
 if [ "$EMUKIND" = amiberry ]; then
     # Amiberry ignores SIGTERM: the time limit and the stop below end it with SIGKILL
     env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$DIR/xdg" SDL_VIDEODRIVER=offscreen SDL_VIDEO_DRIVER=offscreen \
@@ -98,7 +100,7 @@ done
 wait $EMU 2>/dev/null || true
 EMU=
 if [ -n "$BRIDGE" ]; then kill $BRIDGE 2>/dev/null || true; wait $BRIDGE 2>/dev/null || true; BRIDGE=; fi
-rm -f "$SERIAL.stop"
+rm -f "$SERIAL.stop" "$SERIAL.started"
 if [ -n "$TAP" ]; then kill $TAP 2>/dev/null || true; wait $TAP 2>/dev/null || true; TAP=; fi   # the tap says whether the run ended during a wait
 echo "=== serial output ($CONF, ${SECS}s):"
 if [ -f "$LOG" ]; then tr -d '\r' < "$LOG" | sed 's/\x1b\[[0-9;:]*m//g'; fi   # colour codes (DESIGN D14) are not text

@@ -223,7 +223,9 @@ EOS
     local host=$! secs=600
     for _ in $(seq 100); do [ -e $OUT/ready ] && break; sleep 0.1; done
     [ -e $OUT/ready ] || { echo "FAIL the PC's side did not start: $(cat $OUT/shost.log)"; pass=0; kill $host; return; }
-    ( for _ in $(seq $secs); do grep -aq 'bbs-slip-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
+    rm -f "$SERIAL.started"
+    ( until [ -e "$SERIAL.started" ]; do sleep 1; done      # (the wait for a slot is not the machine's time)
+      for _ in $(seq $secs); do grep -aq 'bbs-slip-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
       sleep 3; touch "$SERIAL.stop" ) &
     local watch=$!
     ZENIX_NOTAP=1 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020.fs-uae $((secs + 30)) > $OUT/srun.log 2>&1

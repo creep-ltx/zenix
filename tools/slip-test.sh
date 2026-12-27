@@ -52,7 +52,9 @@ run() {
     host=$!
     for _ in $(seq 100); do [ -e $OUT/ready ] && break; sleep 0.1; done
     [ -e $OUT/ready ] || { echo "FAIL the PC's side did not start: $(cat $OUT/host.log)"; pass=0; kill $host; return 1; }
-    ( for _ in $(seq $secs); do grep -aq 'slip-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
+    rm -f "$SERIAL.started"
+    ( until [ -e "$SERIAL.started" ]; do sleep 1; done      # (the wait for a slot is not the machine's time)
+      for _ in $(seq $secs); do grep -aq 'slip-test-done' $OUT/console.log 2>/dev/null && break; sleep 1; done
       sleep 3; touch "$SERIAL.stop" ) &
     local watch=$!
     ZENIX_NOTAP=1 ZENIX_BUILD=$BD tools/run-test.sh $conf $((secs + 30)) > $OUT/run.log 2>&1
@@ -68,7 +70,7 @@ image() {   # the test image: the network configured, the script run once at the
     debugfs -w -R "sif /etc/network uid 0" $BD/zenix.hdf >/dev/null 2>&1
     printf 'auto sl0\niface sl0 inet static\n    driver slip /dev/ttyS0 115200\n    address 10.0.2.15/24\n    gateway 10.0.2.2\n' > $OUT/interfaces
     printf 'nameserver 10.0.2.3\nsearch zenix.test\n' > $OUT/resolv
-    printf 'if [ ! -e /tmp/slip-ran ]; then\n  touch /tmp/slip-ran\n  sh /tests/slip.sh > /tmp/slip.out 2>&1\n  echo slip-test-""done\nfi\n' > $OUT/profile
+    printf 'if [ ! -e /tmp/slip-ran ]; then\n  touch /tmp/slip-ran\n  sh /tests/slip.sh > /tmp/slip.out 2>&1 || ifdown sl0\n  echo slip-test-""done\nfi\n' > $OUT/profile
     put $OUT/interfaces /etc/network/interfaces 644
     put $OUT/resolv /etc/resolv.conf 644
     put $OUT/profile /etc/profile 644

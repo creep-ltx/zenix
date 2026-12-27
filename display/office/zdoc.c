@@ -827,6 +827,7 @@ void zf_out(const char *t, struct sb *o, int ods)
 {
     static const char *const newer[] = { "IFNA", "XOR", "IFS", "SWITCH", "CONCAT", "TEXTJOIN", "XLOOKUP", "MAXIFS", "MINIFS",
         "ISOWEEKNUM", "DAYS", "BASE", "DECIMAL", "ARABIC", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT" };     /* (from 2: LibreOffice's by Excel's name, to MINIFS) */
+    int in = 0;                         /* inside a list's { } */
     sb_zero(o);
     for (const char *p = t; *p; ) {
         int c = (u8)*p, k = 0;
@@ -875,7 +876,8 @@ void zf_out(const char *t, struct sb *o, int ods)
             continue;
         }
         if (wordc(c)) { while (wordc((u8)*p)) p++; sb_put(o, q, (int)(p - q)); continue; }
-        sb_c(o, c == ',' ? ';' : c);
+        if (c == '{' || c == '}') in = c == '{';
+        sb_c(o, c == ',' ? ';' : in && c == ';' ? '|' : c);
         p++;
     }
 }

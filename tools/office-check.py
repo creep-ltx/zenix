@@ -277,7 +277,7 @@ def script(part):
         s += key(F5) + typ("H1\n") + typ("Mon\n") + key(F5) + typ("H1:H4\n") + key(0x26, 0x64, pause=600)
         # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
         s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
-        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + key(F5) + typ("H30\n") + typ("=pmt(1%,12,-1000)\n") + key(UP) + dump("kept-functions", w, h) + ctrl("s", 1500)
+        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + key(F5) + typ("H30\n") + typ("=pmt(1%,12,-1000)\n") + typ('=sumproduct((h2:h4="tue")*7)\n') + key(UP) * 2 + dump("kept-functions", w, h) + ctrl("s", 1500)
         # File, Recent: its first, which is this document again
         s += ["key 0x40 0x66", "sleep 300"] + key(RIGHT, pause=300) + key(DOWN, pause=200) * 2 + key(RIGHT, pause=300) + dump("kept-recent", w, h) + key(RET, pause=3000) + ctrl("w", 800)
     elif part == "speed":
@@ -378,7 +378,7 @@ def run_check(out, serial, parts):
         p = pixels(out, "rtg-budget", 800, 600)
         check(p is not None and len({p[i] for i in range(135 * 800 + 76, 135 * 800 + 700)}) >= 2, "rtg: the grid is drawn")
     if "files" in parts:
-        left = "merged cells (shown apart), colours by conditions"
+        left = "colours by conditions"
         check(has("bar Not shown here: charts of other kinds, pictures, comments, " + left), "files: an Excel file opened, what is not shown said")
         check(has("bar other.xlsx loses what Sheet does not keep: charts"), "files: asked before it is written over")
         check(has("bar Saved other.xlsx, without: charts of other kinds, pictures, comments, " + left) and has("saved other.xlsx in"), "files: saved, and said again")
@@ -441,10 +441,12 @@ def run_check(out, serial, parts):
         check(None not in p and p[0] != p[1], "kept: ... a picture of them")
         a = ask(out, "kept.zsheet", "edit H30\nshow H30")
         check(a[:1] == ["=PMT(1%,12,-1000)"] and a[1].startswith("88.8487") and "the functions' part loaded" in say, "kept: a function of the part loaded for it: %s" % a)
+        a = ask(out, "kept.zsheet", "edit H31\nshow H31")
+        check(a == ['=SUMPRODUCT((H2:H4="tue")*7)', "7"], "kept: SUMPRODUCT with a condition: %s" % a)
         i = max([0] + [i for i, x in enumerate(say) if x.startswith("saved kept.zsheet")])
         check(any(x.startswith("opened kept.zsheet") for x in say[i:]), "kept: File, Recent opens it again")
         u = open(out + "/recent.txt").read()
-        check(u == "/root/zo/kept.zsheet\n", "kept: the file of recent documents: %r" % u)
+        check(u.startswith("/root/zo/kept.zsheet\n") and u.count("/kept.zsheet") == 1 and ("chart" in parts or u.count("\n") == 1), "kept: the file of recent documents, the newest first, once: %r" % u)     # (the parts before it in the same boot opened some too)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]

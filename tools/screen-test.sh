@@ -101,16 +101,19 @@ wait dpytest: scrnotmine 30
 send d scrbig\r
 wait dpytest: scrbig 30
 send d scrclose\r
+wait dpytest: scrclose 30
 send d scr 320 256 1 0 0 fetch\r
 wait dpytest: scr 30
 sleep 2
 shot fetch
 send d scrclose\r
+wait dpytest: scrclose 30
 send d scr 640 256 1 0 0 fetch\r
 wait dpytest: scr 30
 sleep 2
 shot fetchh
 send d scrclose\r
+wait dpytest: scrclose 30
 send d scr 320 512 4 1 0\r
 wait dpytest: scr 30
 sleep 2

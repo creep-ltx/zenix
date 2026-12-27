@@ -167,7 +167,7 @@ struct opent {                          /* the operator stack's entries */
 static struct opent os[FX_NEST * 4];
 static int nos;
 static u8 *C;
-static int nc, ccap, depth, bad;
+static int nc, ccap, depth, bad, insp;  /* insp: SUMPRODUCTs open */
 
 static void fail(const char *why, int pos) { if (!bad) { bad = 1; fx_errtext = why; fx_errpos = pos; } }
 static void emit(const u8 *p, int n)
@@ -179,8 +179,8 @@ static void emit(const u8 *p, int n)
 static void push1(void) { if (++depth > FX_STACK - 4) fail("The formula has too many parts waiting", 0); }
 static void emit_op(int op)
 {
-    u8 b = (u8)op;
-    emit(&b, 1);
+    u8 b[2] = { OP_LIFT, (u8)op };
+    emit(b + !insp, 1 + !!insp);
     if (op < OP_NEG) depth--;
 }
 static int reduce(int prec)             /* operators of at least this precedence into the code */
@@ -221,12 +221,102 @@ static void emit_ref(const unsigned col[2], const unsigned row[2], int two, int 
     push1();
 }
 
+/* a text, an error or a number (without a sign) at s[i] into the code -> what follows it; i: none there */
+static int literal(const struct book *b, const char *s, int n, int i)
+{
+    int c = i < n ? (u8)s[i] : 0, k, e;
+    if (c == '"') {
+        u8 t[260];
+        int m = 0;
+        for (k = i + 1;; k++) {
+            if (k >= n) { fail("The closing \" is missing", i); break; }
+            if (s[k] == '"' && s[k + 1] == '"') k++;
+            else if (s[k] == '"') break;
+            if (m == 255) { fail("A text in a formula can be 255 bytes at most", i); break; }
+            t[2 + m++] = (u8)s[k];
+        }
+        t[0] = OP_STR;
+        t[1] = (u8)m;
+        emit(t, m + 2);
+        return k + 1;
+    }
+    if (c == '#') {
+        for (e = 1, k = 0; e < E_N; e++) {
+            k = (int)strlen(fx_errname[e]);
+            int j = 0;
+            while (j < k && up((u8)s[i + j]) == fx_errname[e][j]) j++;
+            if (j == k) break;
+        }
+        if (e == E_N) { fail("Not an error's name", i); return i; }
+        emit((const u8[]){ OP_ERR, (u8)e }, 2);
+        return i + k;
+    }
+    if (isd(c) || (c && c == b->point)) {
+        struct dec d;
+        k = dec_parse(s + i, n - i, b->point, &d, &e);
+        if (!k || e) { fail(e ? "A number is too large" : "Not a number", i); return i; }
+        dec_strip(&d);
+        if (d.m < 65536 && d.e >= 0 && d.e < 5) while (d.e && d.m < 6554) { d.m *= 10; d.e--; }
+        u8 t[11];
+        if (!d.e && d.m < 65536) { t[0] = OP_INT; pu16(t + 1, (unsigned)d.m); emit(t, 3); }
+        else {
+            t[0] = OP_NUM;
+            pu32(t + 1, (unsigned)(d.m >> 32));
+            pu32(t + 5, (unsigned)d.m);
+            pu16(t + 9, (unsigned)d.e);
+            emit(t, 11);
+        }
+        return i + k;
+    }
+    return i;
+}
+static int yesno(const char *s, int k)  /* the word of k letters: 1 TRUE, 0 FALSE, -1 another */
+{
+    const char *w = k == 4 ? "TRUE" : "FALSE";
+    if (k != 4 && k != 5) return -1;
+    for (int i = 0; i < k; i++) if (up((u8)s[i]) != w[i]) return -1;
+    return k == 4;
+}
+/* {1,2;3,4} at s[i]: , and ; as Excel's; where , is the decimal point \ stands between a row's values -> what follows */
+static int list(const struct book *b, const char *s, int n, int i)
+{
+    int at = nc, cols = 0, k = 0, from = i++;
+    emit((const u8[]){ OP_LIST, 0, 0 }, 3);
+    while (!bad) {
+        while (i < n && s[i] == ' ') i++;
+        int neg = i < n && s[i] == '-', a = i, j;
+        if (neg || (i < n && s[i] == '+')) i++;
+        if (neg) emit((const u8[]){ OP_NEG }, 1);
+        for (j = i; j < n && isl((u8)s[j]); j++) ;
+        int w = yesno(s + i, j - i);
+        if (w >= 0 && a == i) { emit((const u8[]){ OP_BOOL, (u8)w }, 2); i = j; }
+        else if (a != i && i < n && !isd((u8)s[i]) && s[i] != b->point) j = -1;
+        else if ((j = literal(b, s, n, i)) == i) j = -1;
+        else i = j;
+        if (j < 0) { fail("A list in { } has numbers, texts, TRUE and FALSE only", i); break; }
+        k++;
+        while (i < n && s[i] == ' ') i++;
+        int c = i < n ? s[i++] : 0;
+        if (c == (b->point == ',' ? '\\' : ',')) continue;
+        if (c != ';' && c != '}') { fail(c ? "An operator is missing here" : "A } is missing", c ? i - 1 : from); break; }
+        if (cols && k != cols) { fail("The rows of a list in { } have to be as long as each other", i - 1); break; }
+        if (k > 255 || nc - at - 2 > 255) { fail("The list in { } is too long", from); break; }
+        cols = k;
+        k = 0;
+        if (c == '}') break;
+    }
+    if (bad) return i;
+    C[at + 1] = (u8)(nc - at - 2);
+    C[at + 2] = (u8)cols;
+    return i;
+}
+
 int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
 {
     int n = (int)strlen(s), i = 0, want = 1, nest = 0;
     C = code;
     ccap = cap > FX_CODE ? FX_CODE : cap;
-    nc = nos = depth = bad = 0;
+    nc = nos = depth = bad = insp = 0;
     fx_errtext = "";
     fx_errpos = 0;
     *vol = 0;
@@ -238,7 +328,7 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
         if (nos >= FX_NEST * 4 - 2) { fail("The formula is nested too deeply", i); break; }
         if (want) {                     /* ---- a value */
             unsigned col[2], row[2];
-            int two, k, e;
+            int two, k;
             if (c == '-' || c == '+') {
                 os[nos++] = (struct opent){ .kind = 'o', .prec = 6, .op = c == '-' ? OP_NEG : OP_PLUS };
                 i++;
@@ -260,38 +350,8 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
                 want = 0;
                 continue;
             }
-            if (c == '"') {
-                u8 t[260];
-                int m = 0;
-                for (k = i + 1;; k++) {
-                    if (k >= n) { fail("The closing \" is missing", i); break; }
-                    if (s[k] == '"' && s[k + 1] == '"') k++;
-                    else if (s[k] == '"') break;
-                    if (m == 255) { fail("A text in a formula can be 255 bytes at most", i); break; }
-                    t[2 + m++] = (u8)s[k];
-                }
-                t[0] = OP_STR;
-                t[1] = (u8)m;
-                emit(t, m + 2);
-                push1();
-                i = k + 1;
-                want = 0;
-                continue;
-            }
-            if (c == '#') {
-                for (e = 1, k = 0; e < E_N; e++) {
-                    k = (int)strlen(fx_errname[e]);
-                    int j = 0;
-                    while (j < k && up((u8)s[i + j]) == fx_errname[e][j]) j++;
-                    if (j == k) break;
-                }
-                if (e == E_N) { fail("Not an error's name", i); break; }
-                emit((const u8[]){ OP_ERR, (u8)e }, 2);
-                push1();
-                i += k;
-                want = 0;
-                continue;
-            }
+            if (c == '{') { i = list(b, s, n, i); push1(); want = 0; continue; }
+            if (c == '"' || c == '#') { i = literal(b, s, n, i); push1(); want = 0; continue; }
             if (isd(c) || c == b->point || (c == '$' || isl(c))) {
                 if ((k = refs(s + i, n - i, col, row, &two)) && s[i + k] != '(' && s[i + k] != '!') {
                     emit_ref(col, row, two, FXS_OWN);
@@ -300,26 +360,7 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
                     continue;
                 }
             }
-            if (isd(c) || c == b->point) {
-                struct dec d;
-                k = dec_parse(s + i, n - i, b->point, &d, &e);
-                if (!k || e) { fail(e ? "A number is too large" : "Not a number", i); break; }
-                dec_strip(&d);
-                if (d.m < 65536 && d.e >= 0 && d.e < 5) while (d.e && d.m < 6554) { d.m *= 10; d.e--; }
-                u8 t[11];
-                if (!d.e && d.m < 65536) { t[0] = OP_INT; pu16(t + 1, (unsigned)d.m); emit(t, 3); }
-                else {
-                    t[0] = OP_NUM;
-                    pu32(t + 1, (unsigned)(d.m >> 32));
-                    pu32(t + 5, (unsigned)d.m);
-                    pu16(t + 9, (unsigned)d.e);
-                    emit(t, 11);
-                }
-                push1();
-                i += k;
-                want = 0;
-                continue;
-            }
+            if (isd(c) || c == b->point) { i = literal(b, s, n, i); push1(); want = 0; continue; }
             /* a word: another sheet's cell, a function, TRUE, a name; or 'a sheet''s name'! */
             int a = i, sheet = -1;
             char nm[40];
@@ -337,7 +378,7 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
             } else {
                 for (k = i; k < n && (isl((u8)s[k]) || isd((u8)s[k]) || s[k] == '_' || s[k] == '.' || (u8)s[k] >= 0x80); k++)
                     if (nn < (int)sizeof nm - 1) nm[nn++] = s[k];
-                if (k == i) { fail(c == '{' ? "Lists in { } are not supported" : "Not understood here", i); break; }
+                if (k == i) { fail("Not understood here", i); break; }
             }
             nm[nn] = 0;
             if (k < n && s[k] == '!') {
@@ -364,14 +405,13 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
                 int fn = fx_findfn(s + a, k - a);
                 if (fn < 0 && k - a > 255) { fail("A function's name is too long", i); break; }
                 if (fn >= 0 && (fx_fn[fn].flags & FNF_VOL)) *vol = 1;
+                insp += fn == FN_SUMPRODUCT;
                 os[nos++] = (struct opent){ .kind = 'F', .fn = (short)fn, .arg = (u16)nc, .nm = (u16)a, .nn = (u16)(k - a) };
                 i = j + 1;
                 continue;
             }
-            if (k - a == 4 && up(s[a]) == 'T' && up(s[a + 1]) == 'R' && up(s[a + 2]) == 'U' && up(s[a + 3]) == 'E')
-                emit((const u8[]){ OP_BOOL, 1 }, 2);
-            else if (k - a == 5 && up(s[a]) == 'F' && up(s[a + 1]) == 'A' && up(s[a + 2]) == 'L' && up(s[a + 3]) == 'S' && up(s[a + 4]) == 'E')
-                emit((const u8[]){ OP_BOOL, 0 }, 2);
+            int w = yesno(s + a, k - a);
+            if (w >= 0) emit((const u8[]){ OP_BOOL, (u8)w }, 2);
             else {
                 if (k - a > 255) { fail("A name is too long", i); break; }
                 int at = b->nnm ? bk_name_find(b, s + a, k - a) : -1;
@@ -441,6 +481,8 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
                 const struct fndef *d = &fx_fn[f.fn];
                 if (f.argc < d->min) { fail("The function has too few arguments", i - 1); break; }
                 if (f.argc > d->max) { fail("The function has too many arguments", i - 1); break; }
+                insp -= f.fn == FN_SUMPRODUCT;
+                if (insp && f.fn > FN_IFNA) emit((const u8[]){ OP_LIFT }, 1);
                 emit((const u8[]){ OP_FN, (u8)f.fn, f.argc }, 3);
                 land(f.fn == FN_IF ? f.j2 : f.fn == FN_IFERROR || f.fn == FN_IFNA ? f.j1 : 0);
             }
@@ -461,9 +503,10 @@ int fx_compile(const struct book *b, const char *s, u8 *code, int cap, int *vol)
 
 /* ================================================================ code -> text */
 /* a token's length by its first byte; 0x80 + k: k bytes and as many as its byte k - 1 says */
-const u8 fx_len[37] = {
+const u8 fx_len[OP_END] = {
     [0] = 1, [OP_NUM] = 11, [OP_INT] = 3, [OP_STR] = 0x82, [OP_BOOL] = 2, [OP_ERR] = 2, [OP_MISS] = 1, [OP_PAREN] = 1, [OP_REF] = 7,
     [OP_REFR] = 7, [OP_AREA] = 13, [OP_NAME] = 0x82, [12 ... 31] = 1, [OP_FN] = 3, [OP_XFN] = 0x83, [OP_JZ] = 3, [OP_JMP] = 3, [OP_JNE] = 4,
+    [OP_LIST] = 0x82, [OP_LIFT] = 1,
 };
 static char *O;
 static int no, ocap;
@@ -496,6 +539,29 @@ static void corner_text(unsigned col, unsigned row, int what)
     if (what & 1) { if (col & FXR_CABS) app("$"); fx_colname((int)(col & FXR_COL), t); app(t); }
     if (what & 2) { if (col & FXR_RABS) app("$"); putnum(t, (int)row + 1); app(t); }
 }
+static void lit_text(const struct book *b, const u8 *p)
+{
+    char t[48];
+    switch (p[0]) {
+    case OP_INT: putnum(t, (int)gu16(p + 1)); app(t); break;
+    case OP_NUM: {
+        struct dec d;
+        d.m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
+        d.e = (short)gu16(p + 9);
+        d.neg = d.t = 0;
+        dec_text(&d, 18, b->point, t);
+        app(t);
+        break;
+    }
+    case OP_STR:
+        app("\"");
+        for (int k = 0; k < p[1]; k++) { if (p[2 + k] == '"') app("\""); ins(no, (const char *)p + 2 + k, 1); }
+        app("\"");
+        break;
+    case OP_BOOL: app(p[1] ? "TRUE" : "FALSE"); break;
+    case OP_ERR: app(fx_errname[p[1]]); break;
+    }
+}
 int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
 {
     static const char *const opn[] = { "+", "-", "*", "/", "^", "&", "=", "<>", "<", ">", "<=", ">=" };
@@ -507,7 +573,6 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
     for (int i = 0; i < len && ocap; i += fx_toklen(code + i)) {
         const u8 *p = code + i;
         int op = p[0];
-        char t[48];
         if (op >= OP_ADD && op <= OP_GE) {
             sp--;
             ins(at[sp], opn[op - OP_ADD], (int)strlen(opn[op - OP_ADD]));
@@ -525,27 +590,20 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
             if (op == OP_FN) ins(at[sp - 1], fx_fn[p[1]].name, (int)strlen(fx_fn[p[1]].name));
             else ins(at[sp - 1], (const char *)p + 3, p[2]);
             app(")");
-        } else if (op == OP_JZ || op == OP_JMP || op == OP_JNE) ;
+        } else if (op == OP_JZ || op == OP_JMP || op == OP_JNE || op == OP_LIFT) ;
         else {
             at[sp++] = (u16)no;
             switch (op) {
-            case OP_INT: putnum(t, (int)gu16(p + 1)); app(t); break;
-            case OP_NUM: {
-                struct dec d;
-                d.m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
-                d.e = (short)gu16(p + 9);
-                d.neg = d.t = 0;
-                dec_text(&d, 18, b->point, t);
-                app(t);
+            case OP_LIST:
+                app("{");
+                for (int q = 3, k = 0; q < 2 + p[1]; k++) {
+                    if (k) app(k % p[2] ? b->point == ',' ? "\\" : "," : ";");
+                    if (p[q] == OP_NEG) { app("-"); q++; }
+                    lit_text(b, p + q);
+                    q += fx_toklen(p + q);
+                }
+                app("}");
                 break;
-            }
-            case OP_STR:
-                app("\"");
-                for (int k = 0; k < p[1]; k++) { if (p[2 + k] == '"') app("\""); ins(no, (const char *)p + 2 + k, 1); }
-                app("\"");
-                break;
-            case OP_BOOL: app(p[1] ? "TRUE" : "FALSE"); break;
-            case OP_ERR: app(fx_errname[p[1]]); break;
             case OP_NAME: ins(no, (const char *)p + 2, p[1]); break;
             case OP_REF: case OP_REFR: case OP_AREA: {
                 unsigned c0 = gu16(p + 1), r0 = gu32(p + 3);
@@ -570,6 +628,7 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
                 } else corner_text(c0, r0, 3);
                 break;
             }
+            default: lit_text(b, p);
             }
         }
     }
@@ -580,6 +639,29 @@ int fx_text(const struct book *b, const u8 *code, int len, char *o, int cap)
 
 /* ================================================================ a code from a file */
 int fx_volatile;
+static int lit_ok(const u8 *p, int left)        /* a value written out: a whole token of it -> its length, 0 */
+{
+    int n;
+    if (left < 2 || (n = fx_toklen(p)) > left) return 0;
+    if (p[0] == OP_NUM) {
+        u64 m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
+        int e = (short)gu16(p + 9);
+        return !m || m >= 1000000000000000000ULL || e > DEC_EMAX || e < -DEC_EMAX - 18 ? 0 : n;
+    }
+    if (p[0] == OP_BOOL) return p[1] > 1 ? 0 : n;
+    if (p[0] == OP_ERR) return !p[1] || p[1] >= E_N ? 0 : n;
+    return p[0] == OP_INT || p[0] == OP_STR ? n : 0;
+}
+static int list_ok(const u8 *p)
+{
+    int k = 0, end = 2 + p[1], n;
+    for (int q = 3; q < end; q += n, k++) {
+        int neg = p[q] == OP_NEG;
+        q += neg;
+        if (q >= end || !(n = lit_ok(p + q, end - q)) || (neg && p[q] > OP_INT)) return 0;
+    }
+    return k && p[2] && !(k % p[2]);
+}
 FAST int fx_check(const u8 *c, int len, int nsheets)
 {
     struct { u16 to, d; u8 kind, st; } op[FX_NEST];     /* IFs and IFERRORs begun: where they jump, the values below */
@@ -589,7 +671,7 @@ FAST int fx_check(const u8 *c, int len, int nsheets)
     while (i < len) {
         const u8 *p = c + i;
         int left = len - i, o = p[0], n;
-        if ((o == OP_STR || o == OP_NAME) && left < 2) return -EINVAL;
+        if ((o == OP_STR || o == OP_NAME || o == OP_LIST) && left < 2) return -EINVAL;
         if (o == OP_XFN && left < 3) return -EINVAL;
         if (o == OP_JNE && left < 4) return -EINVAL;
         n = fx_toklen(p);
@@ -597,15 +679,12 @@ FAST int fx_check(const u8 *c, int len, int nsheets)
         i += n;
         int in = 0, out = 1;
         switch (o) {
-        case OP_NUM: {
-            u64 m = (u64)gu32(p + 1) << 32 | gu32(p + 5);
-            int e = (short)gu16(p + 9);
-            if (!m || m >= 1000000000000000000ULL || e > DEC_EMAX || e < -DEC_EMAX - 18) return -EINVAL;
-            break;
-        }
-        case OP_INT: case OP_STR: case OP_NAME: case OP_MISS: break;
-        case OP_BOOL: if (p[1] > 1) return -EINVAL; break;
-        case OP_ERR: if (!p[1] || p[1] >= E_N) return -EINVAL; break;
+        case OP_NUM: case OP_INT: case OP_STR: case OP_BOOL: case OP_ERR: if (!lit_ok(p, left)) return -EINVAL; break;
+        case OP_NAME: case OP_MISS: break;
+        case OP_LIST: if (!list_ok(p)) return -EINVAL; break;
+        case OP_LIFT:
+            if (i >= len || !((c[i] >= OP_ADD && c[i] <= OP_PCT) || (c[i] == OP_FN && i + 1 < len && c[i + 1] > FN_IFNA))) return -EINVAL;
+            continue;
         case OP_PAREN: case OP_NEG: case OP_PLUS: case OP_PCT: in = 1; break;
         case OP_AREA:
             if (gu32(p + 9) >= FX_ROWS || gu32(p + 9) < (gu32(p + 3) & 0xFFFFFF) ||

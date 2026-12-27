@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The formula engine's machine (fx.h): a formula's byte code run on a stack of values, the operators and the
  * conversions between numbers, texts and yes/no, as Excel's. */
-#include "fx.h"
+#include "fxin.h"
+
+#define COLD __attribute__((cold, noinline))    /* (small, not fast: most formulas have no lists) */
 
 /* ---- memory until the formula ends ---- */
 struct tmpblk { struct tmpblk *next; unsigned n, cap; };
@@ -29,10 +31,26 @@ void fx_tmp_reset(struct book *b)       /* (one block kept: most formulas need n
         free(t);
     }
     if (b->tmp) b->tmp->n = 0;
+    if (b->scrows > 256 || b->scr > 32) fx_scr_free(b);
+    b->scr = 0;
 }
 void fx_tmp_free(struct book *b)
 {
     while (b->tmp) { struct tmpblk *t = b->tmp; b->tmp = t->next; free(t); }
+    fx_scr_free(b);
+}
+COLD void fx_scr_free(struct book *b)        /* (its texts are the formula's, in the memory above) */
+{
+    struct sheet *s = b->sh[FX_SCR];
+    if (!s) return;
+    for (int c = 0; c < s->ncol; c++) {
+        for (int i = 0; i < s->col[c].n; i++) free(s->col[c].ch[i]);
+        free(s->col[c].ch);
+    }
+    free(s->col);
+    free(s);
+    b->sh[FX_SCR] = 0;
+    b->scr = b->scrows = 0;
 }
 
 /* ---- conversions ---- */
@@ -51,6 +69,7 @@ void fx_deref(struct fxctx *x, struct val *v)
     struct area a;
     if (v->t != VT_AREA) return;
     if (!fx_area(v->p, x->sh, &a)) { v_err(v, E_REF); return; }
+    if (a.sh == FX_SCR && (a.r0 != a.r1 || a.c0 != a.c1)) { v_err(v, E_VALUE); return; }        /* (which of them?) */
     int r = a.r0, c = a.c0;             /* an area where one value is wanted: the one on the formula's row or column */
     if (a.r0 != a.r1) { r = x->r; if (r < a.r0 || r > a.r1) { v_err(v, E_VALUE); return; } }
     if (a.c0 != a.c1) { c = x->c; if (c < a.c0 || c > a.c1) { v_err(v, E_VALUE); return; } }
@@ -197,55 +216,207 @@ static void more(struct fxctx *x, int fn, struct val *a, int n, struct val *out)
     if (part) part(fn - FN_MORE, x, a, n, out);
     else v_err(out, E_NAME);
 }
+/* ---- the operators ---- */
+static inline __attribute__((always_inline)) void arith(int op, struct val *a, const struct val *c)     /* two numbers */
+{
+    int e;
+    switch (op) {
+    case OP_ADD: case OP_SUB: {
+        struct dec was = a->d;
+        e = op == OP_ADD ? dec_add(&a->d, &c->d) : dec_sub(&a->d, &c->d);
+        if ((unsigned)((was.m | c->m) >> 32) >> 21) snap(a, &was, &c->d);
+        break;
+    }
+    case OP_MUL: e = dec_mul(&a->d, &c->d); break;
+    case OP_DIV: e = dec_div(&a->d, &c->d); break;
+    default:
+        if (!a->m && !c->m) e = DEC_DOMAIN;
+        else e = dec_pow(&a->d, &c->d);
+    }
+    if (e) v_err(a, fx_decerr(e));
+}
+static void binop(struct fxctx *x, int op, struct val *a, struct val *c)        /* a op c -> a */
+{
+    int e;
+    if (op <= OP_POW) {
+        if ((e = fx_num(x, a)) || (e = fx_num(x, c))) v_err(a, e);
+        else arith(op, a, c);
+        return;
+    }
+    if (op == OP_CAT) {
+        if ((e = fx_strv(x, a)) || (e = fx_strv(x, c))) { v_err(a, e); return; }
+        int n = a->len + c->len;
+        char *t = n > FX_STR ? 0 : fx_tmp(x->b, (unsigned)n + 1);
+        if (!t) { v_err(a, n > FX_STR ? E_VALUE : E_MEM); return; }
+        memcpy(t, a->s, (size_t)a->len);
+        memcpy(t + a->len, c->s, (size_t)c->len);
+        t[n] = 0;
+        v_str(a, t, n);
+        return;
+    }
+    fx_deref(x, a);
+    fx_deref(x, c);
+    if (a->t == VT_ERR) return;
+    if (c->t == VT_ERR) { *a = *c; return; }
+    int k = fx_cmp(a, c);
+    v_bool(a, op == OP_EQ ? k == 0 : op == OP_NE ? k != 0 : op == OP_LT ? k < 0 : op == OP_GT ? k > 0 : op == OP_LE ? k <= 0 : k >= 0);
+}
+COLD static void unop(struct fxctx *x, int op, struct val *a)
+{
+    int e = fx_num(x, a);
+    if (e) v_err(a, e);
+    else if (!a->m) ;
+    else if (op == OP_NEG) a->neg ^= 1;
+    else a->d.e = (short)(a->d.e - 2);
+}
+static void call(struct fxctx *x, int fn, struct val *a, int n, struct val *out)
+{
+    const struct fndef *f = (const struct fndef *)((const char *)fx_fn + FNDEF_AT(fn));
+    int e = 0;
+    if (!(f->flags & FNF_ERR))
+        for (int k = 0; k < n && !e; k++) if (a[k].t == VT_ERR) e = a[k].i;
+    v_empty(out);
+    if (e) v_err(out, e);
+    else if (f->fn) f->fn(x, a, n, out);
+    else more(x, fn, a, n, out);
+}
+
+/* ---- lists (d127-office.md 28): areas of the sheet FX_SCR, each in columns of its own from row 0 ---- */
+COLD static struct cell *scr_cell(struct book *b, int r, int c)      /* 0: no memory */
+{
+    struct cell *k = bk_make(b, FX_SCR, r, c);
+    if (k) b->sh[FX_SCR]->col[c].ch[r / CHUNK]->used = 1;
+    return k;
+}
+COLD static int scr_new(struct book *b, int rows, int cols, struct val *v)   /* an empty area there -> its first column, -1: no memory */
+{
+    u8 *p = fx_tmp(b, 13);
+    struct sheet *s = b->sh[FX_SCR];
+    if (!s) s = b->sh[FX_SCR] = calloc(1, sizeof *s);
+    if (!p || !s || cols > FX_COLS - b->scr) return -1;
+    int c0 = b->scr;
+    b->scr += cols;
+    for (int c = c0; c < b->scr && c < s->ncol; c++)
+        for (int i = 0; i < s->col[c].n; i++) if (s->col[c].ch[i]) memset(s->col[c].ch[i], 0, sizeof *s->col[c].ch[i]);
+    if (rows > b->scrows) b->scrows = rows;
+    p[0] = OP_AREA;
+    pu16(p + 1, (unsigned)c0);
+    pu32(p + 3, (unsigned)(FX_SCR + 1) << 24);
+    pu16(p + 7, (unsigned)(b->scr - 1));
+    pu32(p + 9, (unsigned)(rows - 1));
+    v_empty(v);
+    v->p = p;
+    v->t = VT_AREA;
+    return c0;
+}
+COLD static void list(struct fxctx *x, const u8 *p, struct val *out)         /* OP_LIST */
+{
+    int n = 0, end = 2 + p[1], cols = p[2], c0;
+    for (int i = 3; i < end; i += fx_toklen(p + i)) n += p[i] != OP_NEG;
+    if ((c0 = scr_new(x->b, n / cols, cols, out)) < 0) { v_err(out, E_MEM); return; }
+    for (int i = 3, k = 0; i < end; k++) {
+        int neg = p[i] == OP_NEG;
+        const u8 *q = p + (i += neg);
+        struct cell *o = scr_cell(x->b, k / cols, c0 + k % cols);
+        if (!o) { v_err(out, E_MEM); return; }
+        struct val *v = &o->v;
+        i += fx_toklen(q);
+        switch (q[0]) {
+        case OP_INT: v_int(v, (int)gu16(q + 1)); break;
+        case OP_NUM: v_int(v, 0); v->m = (u64)gu32(q + 1) << 32 | gu32(q + 5); v->d.e = (short)gu16(q + 9); break;
+        case OP_STR: v_str(v, (const char *)q + 2, q[1]); break;
+        case OP_BOOL: v_bool(v, q[1]); break;
+        default: v_err(v, q[1]);
+        }
+        if (neg && v->m) v->neg = 1;
+    }
+}
+/* a list where one value is wanted; all: any area of more than a cell */
+static inline int many(const struct val *v, int all)
+{
+    return v->t == VT_AREA && v->p[0] == OP_AREA && (all || v->p[3] == FX_SCR + 1);
+}
+static inline int one_value(const struct fndef *f, int k)       /* the function's argument k is one value */
+{
+    if (!(f->flags & FNF_REF)) return 1;
+    if (k > 2 && f->flags & FNF_SN) return (k & 1) == !!(f->flags & FNF_S1);
+    return k < 3 && f->flags & (FNF_S0 << k);
+}
+/* an operator (op) or a function (OP_FN, fn) for each value of the lists among its arguments: a list again. A list of one
+ * row or column goes with every row or column of the others; where one ends before the others, #N/A */
+COLD static void lift(struct fxctx *x, int op, int fn, const struct val *a, int n, int all, struct val *out)
+{
+    struct book *b = x->b;
+    const struct fndef *f = &fx_fn[fn];
+    int rows = 1, cols = 1, used = 1, e = 0, isref = op == OP_FN && (!strcmp(f->name, "ROW") || !strcmp(f->name, "COLUMN"));
+    struct val *v = fx_tmp(b, (unsigned)(2 * n) * sizeof *v), res;      /* the arguments, and those of one round */
+    struct area *ar = fx_tmp(b, (unsigned)n * sizeof *ar);
+    if (!v || !ar) { v_err(out, E_MEM); return; }
+    memcpy(v, a, (size_t)n * sizeof *v);
+    for (int k = 0; k < n; k++) {
+        ar[k].sh = -1;
+        if (!many(&v[k], all) || (op == OP_FN && !one_value(f, k))) continue;
+        if (!fx_area(v[k].p, x->sh, &ar[k])) { ar[k].sh = -1; v_err(&v[k], E_REF); continue; }
+        if (!isref && fx_waits(x, v[k].p)) return;
+        int r = ar[k].r1 - ar[k].r0 + 1, c = ar[k].c1 - ar[k].c0 + 1, u = isref ? r : fx_rows_used(x, &ar[k]);
+        if (r > rows) rows = r;
+        if (c > cols) cols = c;
+        if (u > used) used = u;
+    }
+    int c0 = scr_new(b, rows, cols, &res);
+    if (c0 < 0) { v_err(out, E_MEM); return; }
+    /* below the last row in use every row gives the same: the last one is looked at first, and when nothing comes of it
+     * (0, FALSE, "") those rows stay empty: SUMPRODUCT((A:A="x")*B:B) */
+    for (int r = used < rows ? rows - 1 : 0, first = used < rows; r < rows; r = first ? 0 : r + 1, first = 0) {
+        int some = 0;
+        if (!first && (r + 1) * cols > 65536) { v_err(out, E_MEM); return; }
+        for (int c = 0; c < cols; c++) {
+            struct val *w = v + n, o;
+            for (int k = 0; k < n; k++) {
+                w[k] = v[k];
+                if (ar[k].sh < 0) continue;
+                int i = ar[k].r0 == ar[k].r1 ? 0 : r, j = ar[k].c0 == ar[k].c1 ? 0 : c;
+                if (i > ar[k].r1 - ar[k].r0 || j > ar[k].c1 - ar[k].c0) { v_err(&w[k], E_NA); continue; }
+                if (isref) { v_int(&w[k], 1 + (f->name[0] == 'R' ? ar[k].r0 + i : ar[k].c0 + j)); continue; }
+                const struct cell *q = bk_cell(b, ar[k].sh, ar[k].r0 + i, ar[k].c0 + j);
+                if (q) w[k] = q->v;
+                else v_empty(&w[k]);
+            }
+            if (isref) o = w[0];
+            else if (op == OP_FN) call(x, fn, w, n, &o);
+            else { if (n == 1) unop(x, op, w); else binop(x, op, w, w + 1); o = w[0]; }
+            if (x->stop) return;
+            if (o.t == VT_AREA) fx_deref(x, &o);
+            if (x->stop) return;
+            if (o.t == VT_MISS) v_empty(&o);
+            if (first) { some |= o.t == VT_NUM ? o.m != 0 : o.t == VT_STR ? o.len : o.t == VT_BOOL || o.t == VT_ERR ? o.i : 0; continue; }
+            struct cell *q = scr_cell(b, r, c0 + c);
+            if (!q) { e = E_MEM; break; }
+            q->v = o;
+        }
+        if (e) { v_err(out, e); return; }
+        if (first && !some) rows = used;
+    }
+    *out = res;
+}
 void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
 {
     struct book *b = x->b;
     struct val *sp = st;                /* the next free place */
+    int all = 0;                        /* OP_LIFT was before this one */
     for (int i = 0; i < len;) {
         const u8 *p = code + i;
         int op = p[0];
         if (op >= OP_ADD && op <= OP_GE) {
             struct val *a = sp - 2, *c = sp - 1;
-            int e = 0;
             sp--;
             i++;
-            if (op <= OP_POW) {
-                if (a->t != VT_NUM && (e = fx_num(x, a))) { v_err(a, e); continue; }
-                if (c->t != VT_NUM && (e = fx_num(x, c))) { v_err(a, e); continue; }
-                switch (op) {
-                case OP_ADD: case OP_SUB: {
-                    struct dec was = a->d;
-                    e = op == OP_ADD ? dec_add(&a->d, &c->d) : dec_sub(&a->d, &c->d);
-                    if ((unsigned)((was.m | c->m) >> 32) >> 21) snap(a, &was, &c->d);
-                    break;
-                }
-                case OP_MUL: e = dec_mul(&a->d, &c->d); break;
-                case OP_DIV: e = dec_div(&a->d, &c->d); break;
-                default:
-                    if (!a->m && !c->m) e = DEC_DOMAIN;
-                    else e = dec_pow(&a->d, &c->d);
-                }
-                if (e) v_err(a, fx_decerr(e));
-                continue;
-            }
-            if (op == OP_CAT) {
-                if ((e = fx_strv(x, a)) || (e = fx_strv(x, c))) { v_err(a, e); continue; }
-                int n = a->len + c->len;
-                char *t = n > FX_STR ? 0 : fx_tmp(b, (unsigned)n + 1);
-                if (!t) { v_err(a, n > FX_STR ? E_VALUE : E_MEM); continue; }
-                memcpy(t, a->s, (size_t)a->len);
-                memcpy(t + a->len, c->s, (size_t)c->len);
-                t[n] = 0;
-                v_str(a, t, n);
-                continue;
-            }
-            fx_deref(x, a);
-            fx_deref(x, c);
-            if (a->t == VT_ERR) continue;
-            if (c->t == VT_ERR) { *a = *c; continue; }
-            int k = fx_cmp(a, c);
-            v_bool(a, op == OP_EQ ? k == 0 : op == OP_NE ? k != 0 : op == OP_LT ? k < 0 : op == OP_GT ? k > 0 :
-                      op == OP_LE ? k <= 0 : k >= 0);
+            if (op <= OP_POW && a->t == VT_NUM && c->t == VT_NUM) arith(op, a, c);
+            else if ((a->t == VT_AREA || c->t == VT_AREA) && (many(a, all) || many(c, all))) {
+                lift(x, op, 0, a, 2, all, a);
+                if (x->stop) return;
+            } else binop(x, op, a, c);
+            all = 0;
             continue;
         }
         switch (op) {
@@ -286,15 +457,15 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
         case OP_NAME: v_err(sp++, E_NAME); i += 2 + p[1]; break;
         case OP_MISS: v_empty(sp); (sp++)->t = VT_MISS; i++; break;
         case OP_PAREN: i++; break;
+        case OP_LIFT: all = 1; i++; break;
+        case OP_LIST: list(x, p, sp++); i += 2 + p[1]; break;
         case OP_NEG: case OP_PLUS: case OP_PCT: {
             struct val *a = sp - 1;
             i++;
-            if (op == OP_PLUS) break;
-            int e = fx_num(x, a);
-            if (e) { v_err(a, e); break; }
-            if (!a->m) break;
-            if (op == OP_NEG) a->neg ^= 1;
-            else a->d.e = (short)(a->d.e - 2);
+            if (op == OP_PLUS) { all = 0; break; }
+            if (many(a, all)) { lift(x, op, 0, a, 1, all, a); if (x->stop) return; }
+            else unop(x, op, a);
+            all = 0;
             break;
         }
         case OP_JZ: {
@@ -323,13 +494,11 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
             }
             struct val *a = sp - n, r;
             sp -= n;
-            int e = 0;
-            if (!(f->flags & FNF_ERR))
-                for (int k = 0; k < n && !e; k++) if (a[k].t == VT_ERR) e = a[k].i;
-            v_empty(&r);
-            if (e) v_err(&r, e);
-            else if (f->fn) f->fn(x, a, n, &r);
-            else more(x, p[1], a, n, &r);
+            int k = 0;
+            while (k < n && !(a[k].t == VT_AREA && one_value(f, k) && many(&a[k], all))) k++;
+            if (k < n) lift(x, OP_FN, p[1], a, n, all, &r);
+            else call(x, p[1], a, n, &r);
+            all = 0;
             if (x->stop) return;
             *sp++ = r;
             break;
@@ -337,6 +506,11 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
         case OP_XFN: sp -= p[1]; v_err(sp++, E_NAME); i += 3 + p[2]; break;
         default: v_err(out, E_VALUE); return;           /* (never: the code is checked) */
         }
+    }
+    if (many(&st[0], 0)) {              /* a list alone: its first value */
+        struct area f;
+        fx_area(st[0].p, x->sh, &f);
+        st[0] = bk_cell(b, f.sh, f.r0, f.c0)->v;
     }
     fx_deref(x, &st[0]);
     if (st[0].t == VT_MISS) v_empty(&st[0]);

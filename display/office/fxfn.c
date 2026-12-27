@@ -270,17 +270,18 @@ FN(f_sumproduct)
     struct area r[32], *q = r;
     if (n > 32) ERR(E_VALUE);
     for (int i = 0; i < n; i++) {
-        if (!fx_area_of(x, &a[i], &r[i])) ERR(E_VALUE);
+        if (a[i].t != VT_AREA) r[i] = (struct area){ -1, 0, 0, 0, 0 };          /* (one value) */
+        else if (!fx_area_of(x, &a[i], &r[i])) ERR(E_REF);
         if (r[i].r1 - r[i].r0 != q->r1 - q->r0 || r[i].c1 - r[i].c0 != q->c1 - q->c0) ERR(E_VALUE);
     }
-    int rows = fx_rows_used(x, q);
+    int rows = q->sh < 0 ? 1 : fx_rows_used(x, q);
     v_int(out, 0);
     for (int c = 0; c <= q->c1 - q->c0; c++)
         for (int k = 0; k < rows; k++) {
             struct val p, v;
-            fx_at(x, q, k, c, &p);
+            if (q->sh < 0) p = a[0]; else fx_at(x, q, k, c, &p);
             for (int i = 1; i < n && p.t == VT_NUM; i++) {
-                fx_at(x, &r[i], k, c, &v);
+                if (r[i].sh < 0) v = a[i]; else fx_at(x, &r[i], k, c, &v);
                 if (v.t == VT_NUM) { if (dec_mul(&p.d, &v.d)) ERR(E_NUM); }
                 else p = v;
             }
@@ -988,7 +989,7 @@ FN(f_days) { (void)n; DAY(0, d); DAY(1, e); v_int(out, d - e); }
 static void place(struct fxctx *x, struct val *a, int n, struct val *out, int what)
 {
     struct area r = { x->sh, x->r, x->c, x->r, x->c };
-    if (n && !fx_area_of(x, &a[0], &r)) ERR(E_VALUE);
+    if (n && (!fx_area_of(x, &a[0], &r) || (r.sh == FX_SCR && what < 2))) ERR(E_VALUE);
     v_int(out, what == 0 ? r.r0 + 1 : what == 1 ? r.c0 + 1 : what == 2 ? r.r1 - r.r0 + 1 : r.c1 - r.c0 + 1);
 }
 FN(f_row) { place(x, a, n, out, 0); }
@@ -1118,14 +1119,18 @@ FN(f_isodd) { (void)n; parity(x, a, out, 1); }
 #define E FNF_ERR
 #define V FNF_VOL
 #define ANY 255
+#define S0 FNF_S0
+#define S1 FNF_S1
+#define S2 FNF_S2
+#define SN FNF_SN
 const struct fndef fx_fn[] = {          /* ONLY ADDED TO: a line's place is its number in the files */
     { "IF", 2, 3, 0, 0 }, { "IFERROR", 2, 2, 0, 0 }, { "IFNA", 2, 2, 0, 0 },
     { "SUM", 1, ANY, R, f_sum }, { "AVERAGE", 1, ANY, R, f_average }, { "MIN", 1, ANY, R, f_min },
     { "MAX", 1, ANY, R, f_max }, { "COUNT", 1, ANY, R | E, f_count }, { "COUNTA", 1, ANY, R | E, f_counta },
     { "COUNTBLANK", 1, 1, R, f_countblank }, { "PRODUCT", 1, ANY, R, f_product },
-    { "SUMPRODUCT", 1, ANY, R, f_sumproduct }, { "SUMIF", 2, 3, R | E, f_sumif }, { "SUMIFS", 3, ANY, R | E, f_sumifs },
-    { "COUNTIF", 2, 2, R | E, f_countif }, { "COUNTIFS", 2, ANY, R | E, f_countifs },
-    { "AVERAGEIF", 2, 3, R | E, f_averageif }, { "AVERAGEIFS", 3, ANY, R | E, f_averageifs },
+    { "SUMPRODUCT", 1, ANY, R, f_sumproduct }, { "SUMIF", 2, 3, R | E | S1, f_sumif }, { "SUMIFS", 3, ANY, R | E | S2 | SN, f_sumifs },
+    { "COUNTIF", 2, 2, R | E | S1, f_countif }, { "COUNTIFS", 2, ANY, R | E | S1 | SN, f_countifs },
+    { "AVERAGEIF", 2, 3, R | E | S1, f_averageif }, { "AVERAGEIFS", 3, ANY, R | E | S2 | SN, f_averageifs },
     { "AND", 1, ANY, R, f_and }, { "OR", 1, ANY, R, f_or }, { "XOR", 1, ANY, R, f_xor }, { "NOT", 1, 1, 0, f_not },
     { "TRUE", 0, 0, 0, f_true }, { "FALSE", 0, 0, 0, f_false }, { "IFS", 2, ANY, E, f_ifs },
     { "SWITCH", 3, ANY, E, f_switch }, { "CHOOSE", 2, ANY, E, f_choose },
@@ -1136,7 +1141,7 @@ const struct fndef fx_fn[] = {          /* ONLY ADDED TO: a line's place is its 
     { "SIN", 1, 1, 0, f_sin }, { "COS", 1, 1, 0, f_cos }, { "TAN", 1, 1, 0, f_tan }, { "ASIN", 1, 1, 0, f_asin },
     { "ACOS", 1, 1, 0, f_acos }, { "ATAN", 1, 1, 0, f_atan }, { "CEILING", 1, 2, 0, f_ceiling },
     { "FLOOR", 1, 2, 0, f_floor }, { "RAND", 0, 0, V, f_rand }, { "RANDBETWEEN", 2, 2, V, f_randbetween },
-    { "MEDIAN", 1, ANY, R, f_median }, { "LARGE", 2, 2, R, f_large }, { "SMALL", 2, 2, R, f_small },
+    { "MEDIAN", 1, ANY, R, f_median }, { "LARGE", 2, 2, R | S1, f_large }, { "SMALL", 2, 2, R | S1, f_small },
     { "LEN", 1, 1, 0, f_len }, { "LEFT", 1, 2, 0, f_left }, { "RIGHT", 1, 2, 0, f_right }, { "MID", 3, 3, 0, f_mid },
     { "UPPER", 1, 1, 0, f_upper }, { "LOWER", 1, 1, 0, f_lower }, { "PROPER", 1, 1, 0, f_proper },
     { "TRIM", 1, 1, 0, f_trim }, { "FIND", 2, 3, 0, f_find }, { "SEARCH", 2, 3, 0, f_search },
@@ -1149,9 +1154,9 @@ const struct fndef fx_fn[] = {          /* ONLY ADDED TO: a line's place is its 
     { "TIME", 3, 3, 0, f_time }, { "TODAY", 0, 0, V, f_today }, { "NOW", 0, 0, V, f_now },
     { "WEEKDAY", 1, 2, 0, f_weekday }, { "ISOWEEKNUM", 1, 1, 0, f_isoweek }, { "EDATE", 2, 2, 0, f_edate },
     { "EOMONTH", 2, 2, 0, f_eomonth }, { "DAYS", 2, 2, 0, f_days }, { "DATEVALUE", 1, 1, 0, f_value },
-    { "ROW", 0, 1, R, f_row }, { "COLUMN", 0, 1, R, f_column }, { "ROWS", 1, 1, R, f_rows }, { "COLUMNS", 1, 1, R, f_columns },
-    { "VLOOKUP", 3, 4, R, f_vlookup }, { "HLOOKUP", 3, 4, R, f_hlookup }, { "MATCH", 2, 3, R, f_match },
-    { "XLOOKUP", 3, 5, R, f_xlookup }, { "INDEX", 2, 3, R, f_index },
+    { "ROW", 0, 1, R | S0, f_row }, { "COLUMN", 0, 1, R | S0, f_column }, { "ROWS", 1, 1, R, f_rows }, { "COLUMNS", 1, 1, R, f_columns },
+    { "VLOOKUP", 3, 4, R | S0 | S2, f_vlookup }, { "HLOOKUP", 3, 4, R | S0 | S2, f_hlookup }, { "MATCH", 2, 3, R | S0, f_match },
+    { "XLOOKUP", 3, 5, R | S0, f_xlookup }, { "INDEX", 2, 3, R | S1 | S2, f_index },
     { "ISBLANK", 1, 1, E, f_isblank }, { "ISNUMBER", 1, 1, E, f_isnumber }, { "ISTEXT", 1, 1, E, f_istext },
     { "ISLOGICAL", 1, 1, E, f_islogical }, { "ISERROR", 1, 1, E, f_iserror }, { "ISNA", 1, 1, E, f_isna },
     { "ISEVEN", 1, 1, 0, f_iseven }, { "ISODD", 1, 1, 0, f_isodd }, { "NA", 0, 0, 0, f_na },
