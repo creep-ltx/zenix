@@ -184,7 +184,7 @@ KHWCARD static long load(const struct ucard *u)
     if (cops)
         return -EEXIST;
     if (boot_lmb) {
-        kprintf("card: the left mouse button was held: the card is not used this boot\n");
+        kprintf("card: left mouse button held: not used this boot\n");
         return -ENODEV;
     }
     u32 n = u->len;

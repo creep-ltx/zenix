@@ -274,6 +274,7 @@ void sig_deliver(u32 *rb, u32 nr)
     sf->blocked = c->sig_block;
     c->sig_block = (c->sig_block | b | (c->sig_mask ? c->sig_mask[sig] : 0)) & ~SIG_UNCATCHABLE;
     set_usp(f);
+    rb[1] = ticks;                      /* d1: the tick (ZINE's clock without a call, D57 22.15) */
     rb[0] = (u32)sig;                   /* d0: the signal, a0: the frame (passed back to sigreturn), a5: D13's base */
     rb[8] = f;
     rb[13] = c->a5;

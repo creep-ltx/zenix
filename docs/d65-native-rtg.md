@@ -88,8 +88,8 @@ demand; the stock A1200's free memory must not drop). So a **card driver** is a 
   board only by a kernel built for the tests (`make CARDTEST=1`: `-DCARD_TEST`, which also leaves the door open), never
   by a normal kernel.
 - **The mouse button:** with the left mouse button held at the kernel's start (read once by the kernel then, the same
-  reading as D41's memory protection uses) no driver is loaded this boot ("card: the left mouse button was held: the
-  card is not used this boot"): one press at power-on turns off both, the way back from a card that shows
+  reading as D41's memory protection uses) no driver is loaded this boot ("card: left mouse button held: not used
+  this boot"): one press at power-on turns off both, the way back from a card that shows
   nothing.
 
 The kernel's own new code is only the glue (section 5); everything about drawing and the card is in the driver.

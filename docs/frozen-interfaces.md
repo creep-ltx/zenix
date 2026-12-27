@@ -181,7 +181,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `O_*` flags into every program built on it (DESIGN D27 section 6: already frozen, nothing new beyond the three).
 - **D16 (events and signals, 2026-10-26):** the signal numbers and their default actions (Linux's); the 128 + n wait
   statuses; the signal frame (`struct sigframe`, first size `SIGFRAME_FIRST` 84: size, d0-d7, a0-a7, PC, condition
-  codes, signal, blocked mask) and `sigreturn`'s contract (the frame's address in a0 to the entry, back in d1; only
+  codes, signal, blocked mask) and `sigreturn`'s contract (the frame's address in a0 to the entry (since
+  2026-12-27 the tick count in d1, D57 22.15), back in d1; only
   the condition codes taken; returns the frame's d0); `struct usigaction` (first size `USIGACT_FIRST` 20: size,
   handler 0/1/other, mask, flags, entry) and `sigaction`'s answer (0 default, 1 ignored, 2 caught); `SA_RESTART`
   (Linux's value); `struct upollfd` (Linux's `pollfd`), the `POLL*` bits (Linux's values) and `POLLPORT` 0x4000;

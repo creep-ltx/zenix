@@ -192,9 +192,10 @@ static void wake_sleepers(void)
     if (!ntimer || (s32)(ticks - wake_min) < 0)
         return;
     u32 next = ticks + 0x7FFFFFFFu;
-    for (int i = 1; i < nproc; i++) {
-        struct proc *q = &procs[i];
+    int k = ntimer;                     /* the sleepers and alarms not seen yet: none left, no more slots looked at */
+    for (struct proc *q = procs + 1; k > 0 && q < procs + nproc; q++) {
         if (q->alarm_on) {
+            k--;
             if ((s32)(ticks - q->alarm_at) >= 0) {
                 q->alarm_on = 0;
                 ntimer--;
@@ -204,6 +205,7 @@ static void wake_sleepers(void)
         }
         if (q->state != P_SLEEP)
             continue;
+        k--;
         if ((s32)(ticks - q->wake) >= 0)
             ready(q);
         else if ((s32)(q->wake - next) < 0)

@@ -42,10 +42,10 @@ static u8 busy;                         /* inside one: never nested */
 
 /* CIA-A's counter of the vertical blanks (0xBFE801, 901, A01), which programs time themselves by: in the guest's own page
  * nothing counts, so it is written there while the program has a vertical blank server or a timer (22.11) */
-static void tod(void)
+static void tod(u32 t)
 {
     if (prot_full()) {
-        u32 t = gx_now() / VB_TICKS;
+        t /= VB_TICKS;
         CIAA(0xA00) = (u8)(t >> 16), CIAA(0x900) = (u8)(t >> 8), CIAA(0x800) = (u8)t;
     }
 }
@@ -145,7 +145,8 @@ void gx_deferred(void)
         else
             c_ReplyMsg(a[i]);
 }
-static void alarm_ints(void) { anext = gx_ints(gx_now()); }
+static u32 anow;                        /* the tick the signal came with */
+static void alarm_ints(void) { anext = gx_ints(anow); }
 static void timer_int(void)
 {
     busy = 1;
@@ -157,13 +158,14 @@ void gx_late(void)
 {
     if (busy || gx_async)
         return;
+    anow = gx_now();
     gx_async = 1;
     gx_onstack(alarm_ints, istk + ISTK);
     gx_async = 0;
 }
-void gx_alarm(int timer)
+void gx_alarm(int timer, u32 now)
 {
-    tod();
+    tod(anow = now);
     int ok = !busy && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
     if (timer && !icr[0][1])
         return;

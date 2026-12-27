@@ -3505,8 +3505,18 @@ Ramsey. `CacheControl`, and CACR and DTT1 read in
 SysInfo 4.4 in FS-UAE's 68040 (the same settings, a clean Workbench 3.1 against Zenith with protection on): 5,727
 against 5,384 Dhrystones, 4.44 against 4.19 MFlops, chip RAM 83.06 against 78.72. An emulator's numbers: only their
 ratio (94%) says anything. With protection off it is 5,403: protection costs about 0.2% here, the rest is what runs
-beside the program.
+beside the program (22.15).
 
 **Limits:** the condition codes are those from before the instruction where it is stepped over; MOVEM and MOVES to
 these registers end the program. Without memory protection the write reaches the chips, as before. `gcalls` checks it
 ("chip writes", "chip reads", "no A3000 chips"), `gpoke` that a Copper pointer still ends the program.
+
+### 22.15 What runs beside a program (2026-12-27)
+
+Measured with a program that reads the beam's place without a pause and notes every gap, the same one on both systems in
+FS-UAE's 68040 (so only the proportions mean anything): a clean Workbench 3.1 (with Wasabi's daemon) takes 1.7% of the
+time from it, Zenix's console 1.0% (the 100 Hz tick), the desktop's test session 2.8%. A program with a vertical
+blank server lost 4% more: each frame's SIGALRM took 0.9 ms. Two things made it slow. `wake_sleepers` (proc.c) looked
+at all 64 process slots whenever anything was due; it now stops when it has seen the `ntimer` sleepers and alarms
+there are, which every sleep and time-out in the system gains from. And the runtime asked the kernel for the time
+twice; a signal's handler now gets the tick in d1.

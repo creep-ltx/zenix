@@ -839,10 +839,9 @@ static u32 skip_write(u32 *r, u32 pc)
     return (u32)(p + ea_words(r, op, n, p));
 }
 
-/* the frame: size, d0-d7/a0-a7 (regs[0..15]), pc, ccr, sig, blocked, vec (struct sigframe, SIGFRAME_GUEST) */
+/* d1: the kernel's tick. The frame: size, d0-d7/a0-a7 (regs[0..15]), pc, ccr, sig, blocked, vec (struct sigframe, SIGFRAME_GUEST) */
 void gx_signal(int sig, u32 d1, u32 *f)
 {
-    (void)d1;
     if (sig == SIGINT) {
         gx_brk |= SIGBREAKF_CTRL_C;
         return;
@@ -850,7 +849,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
     if (sig == SIGTERM)
         sys_exit(143);
     if (sig == SIGALRM || sig == SIGVTALRM) {   /* (22: the pretend interrupts, gres.c) */
-        gx_alarm(sig == SIGVTALRM);
+        gx_alarm(sig == SIGVTALRM, d1);         /* (the kernel's tick in d1) */
         return;
     }
     if (sig != SIGILL || f[0] < SIGFRAME_GUEST)

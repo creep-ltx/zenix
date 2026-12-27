@@ -271,7 +271,7 @@ static void irq_other_report(void)
     told |= news;
     for (u32 v = 24; v <= 31; v++)
         if (news & (1u << (v - 24)))
-            kprintf("irq: unexpected interrupt, vector %u (31: NMI), ignored\n", v);
+            kprintf("irq: unexpected interrupt, vector %u, ignored\n", v);
 }
 
 /* ---- deferred input work (audit B4/B5) ----

@@ -326,7 +326,7 @@ s32 gx_ints(u32 now);                   /* gres.c: the pretend interrupts that a
 extern u8 gx_async;                     /* gres.c: inside an interrupt that cut the program (or the runtime) anywhere */
 void gx_defer(u32 what, u8 *a, u32 b);  /* a Signal (0), PutMsg (1) or ReplyMsg (2) from there: done by gx_deferred */
 void gx_deferred(void);
-void gx_alarm(int timer);               /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
+void gx_alarm(int timer, u32 now);               /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */
 #define GUEST_CHIPS_OP 4                /* kernel.h: the custom chips' page for this guest (22) */
