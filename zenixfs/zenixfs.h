@@ -78,6 +78,9 @@ void zenixfs_set_readn(struct zenixfs *fs, int (*readn)(void *ctx, uint32_t blk,
 /* optional, after the mount: a write of n neighbouring blocks in one request (0 or -1); zenixfs_write then writes runs of
  * two or more whole blocks straight from the caller's buffer (docs/zenixfs.md "Runs of blocks") */
 void zenixfs_set_writen(struct zenixfs *fs, int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf));
+/* a buffer of the caller's (it stays theirs, as long as the volume is mounted): with zenixfs_set_writen, a commit's
+ * neighbouring blocks are copied there and written in one request */
+void zenixfs_set_gather(struct zenixfs *fs, void *buf, uint32_t bytes);
 int  zenixfs_unmount(struct zenixfs *fs);                    /* commits */
 int  zenixfs_sync(struct zenixfs *fs);                       /* commit everything now */
 void zenixfs_set_time(struct zenixfs *fs, uint64_t now);

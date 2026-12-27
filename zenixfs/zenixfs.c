@@ -71,6 +71,7 @@ struct zenixfs {
     u32 sc_r_blk;                /* the data block sc_r holds as it is on the disk (0: none): small reads of one block ask once */
     int (*readn)(void *ctx, uint32_t blk, uint32_t n, void *buf);   /* several neighbouring blocks in one request, or NULL */
     int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf);
+    u8 *gather; u32 gatherk;                                 /* room for that many blocks: neighbours of a commit in one request */
     struct zenixfs_stats st;
 };
 
@@ -657,6 +658,35 @@ static int t_delete(struct zenixfs *fs, const u8 *key)
 
 /* ---------- commit ---------- */
 
+/* C's block to the disk, sealed, together with the changed blocks right before and after it (docs/zenixfs.md "Runs of
+ * blocks"): what a program writes in small pieces lies in neighbouring blocks. Everything here goes before the commit's
+ * first flush, so the order among them does not matter. A failure leaves them dirty: the caller gives the volume up */
+static struct cb *cb_dirty(struct zenixfs *fs, u32 blk) { struct cb *c = cb_find(fs, blk); return c && c->dirty ? c : NULL; }
+static int flush_run(struct zenixfs *fs, struct cb *c)
+{
+    u32 first = c->blk, n = 0;
+    struct cb *q;
+    if (fs->gatherk > 1 && fs->writen) {
+        while ((q = cb_dirty(fs, first - 1))) { first--; c = q; }
+        for (; n < fs->gatherk && (q = cb_dirty(fs, first + n)); n++) {
+            if (!n && !cb_dirty(fs, first + 1)) break;       /* alone: no copy */
+            if (q->kind == KIND_TREE) seal(q->data, fs->B, fs->gen);
+            memcpy(fs->gather + (n << fs->bshift), q->data, fs->B);
+            if (q->blk == fs->sc_r_blk) fs->sc_r_blk = 0;
+        }
+    }
+    if (n > 1) {
+        fs->st.writes++;
+        if (fs->writen(fs->dev->ctx, first, n, fs->gather) < 0) return ZENIXFS_EIO;
+        for (u32 k = 0; k < n; k++) cb_find(fs, first + k)->dirty = 0;
+        return 0;
+    }
+    if (c->kind == KIND_TREE) seal(c->data, fs->B, fs->gen);
+    if (dev_write(fs, c->blk, c->data) < 0) return ZENIXFS_EIO;
+    c->dirty = 0;
+    return 0;
+}
+
 static int commit(struct zenixfs *fs)
 {
     if (!fs->txn_dirty) return 0;
@@ -665,10 +695,8 @@ static int commit(struct zenixfs *fs)
     u32 B = fs->B;
     for (u32 i = 0; i < fs->cap; i++) {
         struct cb *c = &fs->cbs[i];
-        if (!c->valid || !c->dirty) continue;
-        if (c->kind == KIND_TREE) seal(c->data, B, fs->gen);
-        if (dev_write(fs, c->blk, c->data) < 0) { fs->failed = 1; return ZENIXFS_EIO; }
-        c->dirty = 0;
+        while (c->valid && c->dirty)                         /* (a run longer than the room takes more than one) */
+            if (flush_run(fs, c)) { fs->failed = 1; return ZENIXFS_EIO; }
     }
     fs->ndirty = 0;
     if (apply_pending(fs)) { fs->failed = 1; return ZENIXFS_EIO; }
@@ -1267,6 +1295,7 @@ int zenixfs_read(struct zenixfs *fs, uint32_t ino, uint64_t off, void *vbuf, uin
 }
 
 void zenixfs_set_writen(struct zenixfs *fs, int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf)) { fs->writen = writen; }
+void zenixfs_set_gather(struct zenixfs *fs, void *buf, uint32_t bytes) { fs->gather = buf; fs->gatherk = buf ? bytes >> fs->bshift : 0; }
 
 /* Up to WANT whole blocks from logical block lb, written straight from the caller's buffer to newly allocated neighbours,
  * one request (docs/zenixfs.md "Runs of blocks"). Nothing committed points at those blocks, so it does not matter how much

@@ -533,6 +533,7 @@ static int handle(struct umsg *m)
 /* restart: keep the orphans at mount (the kernel may still hold some of them open: D11 5.4). share: read-only on the
  * plain handle. The cache by the machine (the 2 MB diet, DESIGN D18): no fast RAM, 96 KB of blocks and two map pages; with
  * fast RAM 48 blocks and 8 pages. A commit comes when half of the cache is dirty, so a small cache means more commits */
+#define GATHER 32768            /* a commit's neighbouring blocks in one request (docs/zenixfs.md "Runs of blocks") */
 static int try_mount(const char *name, int restart, int share)
 {
     u32 mi[4];
@@ -542,7 +543,9 @@ static int try_mount(const char *name, int restart, int share)
     for (unsigned bs = 10; bs <= 12; bs++) {
         if (chiponly) o.cache_blocks = (96u << 10) >> bs;       /* (the library's floor is 32) */
         zdisk_dev(&zdev, bs);
-        if (zenixfs_mount_opts(&fs, &zdev, &o) == 0) { zenixfs_set_readn(fs, zdisk_readn); zenixfs_set_writen(fs, zdisk_writen); strncpy(devname, name, sizeof devname - 1); return 0; }
+        if (zenixfs_mount_opts(&fs, &zdev, &o) == 0) { zenixfs_set_readn(fs, zdisk_readn); zenixfs_set_writen(fs, zdisk_writen);
+            if (!chiponly && !share) zenixfs_set_gather(fs, malloc(GATHER), GATHER);    /* (no room for it: block by block) */
+            strncpy(devname, name, sizeof devname - 1); return 0; }
         fs = 0;
     }
     zdisk_close();

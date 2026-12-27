@@ -126,6 +126,12 @@ out, so the blocks it replaced are free again. An error halfway through a change
 the volume from being written: before, the next commit could have made a used block free. Tests: `runs-full`, `readfail`, `runs`, `runcut` (every prefix and random subsets of the writes, on a small
 volume whose free blocks go round several times; reuse of blocks before the commit makes it fail), `bigvol`, `bigpower`.
 
+*A commit's blocks in one request (built 2026-12-27).* A program that writes a few KB at a time fills the cache block by
+block, and those blocks are neighbours on the disk. With `zenixfs_set_gather` (zfsd: 32 KB, only with fast RAM) a commit
+copies changed neighbours, data and tree alike, into that buffer and writes them in one request; all of it before the
+commit's first flush, as when each went alone. 400 KB written 1000 bytes at a time with 48 cache blocks: 117 requests of 4 KB
+blocks became 29 (`ztest gather`). A request that fails there gives the volume up as any failed commit does.
+
 **Z8. Free space = bitmap, windowed**, one bit per block, with a per-bitmap-block free count so the allocator
 finds long runs without scanning. 4 GB at 4 KB = 128 KB of bitmap = 32 blocks, cached a few at a time. Blocks freed
 in a transaction may be **reused only after the next commit is durable** (else a crash would revive a tree that points
