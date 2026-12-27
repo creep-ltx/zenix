@@ -46,12 +46,13 @@ static int put(void *user, const void *p, unsigned len)
     }
     return 0;
 }
-int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const void *, u32), void *ctx)
+static int open_as(struct pngw *w, int width, int height, int (*out)(void *, const void *, u32), void *ctx, int alpha)
 {
     memset(w, 0, sizeof *w);
     w->out = out;
     w->ctx = ctx;
     w->w = width;
+    w->alpha = alpha;
     w->buf = malloc(PNGW_IDAT);
     w->d = zdefl_new(pngw_level, put, w);
     w->prev = malloc((u32)width * 4 + 4);   /* (none: every row filtered, as before) */
@@ -63,7 +64,7 @@ int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const vo
     unsigned char ih[13];
     be32(ih, (u32)width);
     be32(ih + 4, (u32)height);
-    ih[8] = 8; ih[9] = 2; ih[10] = ih[11] = ih[12] = 0;
+    ih[8] = 8; ih[9] = alpha ? 6 : 2; ih[10] = ih[11] = ih[12] = 0;
     if (out(ctx, sig, 8) < 0 || chunk(w, "IHDR", ih, 13) < 0) {
         pngw_free(w);
         return -EIO;
@@ -73,10 +74,30 @@ int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const vo
     put(w, zh, 2);
     return 0;
 }
+int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const void *, u32), void *ctx) { return open_as(w, width, height, out, ctx, 0); }
+int pngw_open_rgba(struct pngw *w, int width, int height, int (*out)(void *, const void *, u32), void *ctx) { return open_as(w, width, height, out, ctx, 1); }
+static int row_rgba(struct pngw *w, const unsigned *px)        /* (icons: small, so plain) */
+{
+    u32 n = (u32)w->w * 4 + 1, pr = 0;
+    unsigned char *r = zdefl_room(w->d, n);
+    if (!r) return w->err = w->err ? w->err : -ENOMEM;
+    r[0] = 1;                           /* Sub */
+    for (int i = 0; i < w->w; i++) {
+        u32 v = px[i] << 8 | px[i] >> 24;       /* R G B A */
+        for (int k = 0; k < 4; k++) r[1 + 4 * i + k] = (unsigned char)((v >> (24 - 8 * k)) - (pr >> (24 - 8 * k)));
+        pr = v;
+    }
+    w->adler = zdefl_adler(w->adler, r, n);
+    int e = zdefl_commit(w->d, n);
+    if (e) w->err = w->err ? w->err : e;
+    return w->err;
+}
 int pngw_row(struct pngw *w, const unsigned *px)
 {
     if (w->err)
         return w->err;
+    if (w->alpha)
+        return row_rgba(w, px);
     u32 n = (u32)w->w * 3 + 1;
     /* a row like the one before: its filtered bytes are the same, the compressor repeats them without a search and
      * the check is moved on from the row's sums (a = a + S, b = b + n * a + W), not byte by byte */

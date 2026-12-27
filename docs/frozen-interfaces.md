@@ -1303,3 +1303,5 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **D65 12.1 (zdesk's own output, branch zdesk-out, 2026-12-26):** `/etc/screen`'s line `zdesk-card auto|off`; the client
   names "zdesk" and "zenith" in `struct dpyhello` as what displayd reads for it; screenprefs' `-s zdesk-card auto|off`, its
   `-l` lines `zdesk-card auto [*]` and `zdesk-card off [*]`, and `, zdesk-card off` at the end of `-q`.
+- **D134 (the icon and font editor, 2026-12-27; docs/d134-pixel.md):** the keys file's action names of zenith-pixel, its setting `grid`
+  (yes, no), and D127 22's and 23's files and `autosave` for it too. A font it saves is AmigaOS's own format, nothing of ours in it.

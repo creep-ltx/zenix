@@ -142,7 +142,7 @@ static int ptr_bit(u32 off)
     return 0;
 }
 
-const char *af_load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned))
+static const char *load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned), int all)
 {
     u8 *zero = (u8 *)f;
     for (unsigned i = 0; i < sizeof *f; i++)
@@ -349,12 +349,17 @@ const char *af_load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(u
         if (kern < -64 || kern > 64)
             return "a kerning past 64 pixels";
         int adv = f->prop ? space + kern : (int)xs;
+        if (!w && ptr[2] && !space && !kern)
+            adv = 0;                                    /* an empty slot of a fixed-width font: not a blank as wide */
         if (adv < 0 || adv > 255)
             return "a glyph's width is negative or past 255";
-        if (e == nent - 1)
-            break;                                      /* the default glyph: the 8 x 8 stands in instead */
         u32 c = lo + e;
-        if (c < 32 || (c >= 0x7F && c < 0xA0) || (!w && !adv))
+        if (e == nent - 1) {
+            if (!all)
+                break;                                  /* the default glyph: the 8 x 8 stands in instead */
+            c = 256;
+        }
+        if ((!all && (c < 32 || (c >= 0x7F && c < 0xA0))) || (!w && !adv))
             continue;                                   /* control codes, and an empty slot: not the font's */
         struct af_glyph *g = &f->g[c];
         g->w = (u8)w;
@@ -374,11 +379,11 @@ const char *af_load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(u
     f->bits = total ? alloc(total) : 0;
     if (total && !f->bits)
         return "no memory for its glyphs";
-    for (u32 c = 0; c < 256; c++) {
+    for (u32 c = 0; c <= 256; c++) {
         struct af_glyph *g = &f->g[c];
         if (!g->have || !g->bpr)
             continue;
-        u32 off = be16(h + ptr[1] + 4 * (c - lo));
+        u32 off = be16(h + ptr[1] + 4 * (c == 256 ? nent - 1 : c - lo));
         u8 *o = f->bits + g->off;
         for (u32 y = 0; y < ys; y++, o += g->bpr) {
             for (u32 b = 0; b < g->bpr; b++)
@@ -394,3 +399,5 @@ const char *af_load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(u
     }
     return 0;
 }
+const char *af_load(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned)) { return load(d, n, f, alloc, 0); }
+const char *af_load_all(const u8 *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned)) { return load(d, n, f, alloc, 1); }

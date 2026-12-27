@@ -992,6 +992,18 @@ $(BUILD)/spell-%.zsd: display/office/dict/%.aff display/office/dict/%.dic tools/
 SPELLLANGS := sv_SE en_US
 $(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff keep wpdfimp wfilesimp spellimp) $(BUILD)/recent.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
+# D134 (docs/d134-pixel.md): zenith-pixel, the icon and font editor: its document (pix.c, with the PNG reader and writer, the
+# Amiga font reader and writer) and its window; the package zenith-pixel (tools/mkzup.py)
+$(BUILD)/zx-pix.no $(BUILD)/zx-pixel.no: display/img/png.h display/server/amifont.h display/ttf/ttfont.h display/recent.h display/office/keep.h display/office/iff.h
+$(BUILD)/zx-pix.no $(BUILD)/zx-pixel.no $(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png): UCFLAGS += -ffixed-a5
+$(BUILD)/pix-amifont.no: display/server/amifont.c display/server/amifont.h
+$(BUILD)/pix-ttfont.no: display/ttf/ttfont.c display/ttf/ttfont.h display/ttf/ttf.h
+$(BUILD)/pix-png.no: display/img/png.c display/img/png.h user/miniz/miniz_tinfl.h
+$(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png): user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -Iuser -Os -c $(firstword $(filter %.c,$^)) -o $@
+$(BUILD)/zenith-pixel.uelf: $(BUILD)/zx-pixel.no $(BUILD)/zx-pix.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png) $(BUILD)/zo-iff.no $(BUILD)/zo-keep.no $(BUILD)/recent.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-pixel.zx display/ztools/pixel.app     # (the package zenith-pixel)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h

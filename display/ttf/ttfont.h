@@ -16,6 +16,20 @@ struct ttf_size {               /* how the size was laid out (for the messages a
     int wide;                   /* glyphs left out: wider than 64 pixels or advancing past 255 (the 8 x 8 stands in) */
 };
 
+/* an AmigaOS font file written: the characters lo-hi and the default glyph after them (g: hi - lo + 2 of them), their
+ * pictures in bits (h rows of (w + 7) / 8 bytes at at); stamp: the TrueType cache's words at its end. *out from alloc
+ * -> 0, or the reason */
+struct afw_glyph { short x0, w, adv; unsigned at; };    /* drawn x0 right of the pen, w wide, the pen moves adv */
+struct afw {
+    const char *name;                   /* "NAME" of NAME.font, at most 25 bytes */
+    int h, base, xsize, style, flags, lo, hi;   /* tf_YSize ... tf_HiChar */
+    const struct afw_glyph *g;
+    const unsigned char *bits;
+    int stamp;
+    unsigned tsize, tmtime;
+};
+const char *af_write(const struct afw *a, void *(*alloc)(unsigned), unsigned char **out, unsigned *outn);
+
 /* the font file for size lines (4-64) from t, its width xr / 64 of its height (TTF_XR): *out (from alloc, *outn bytes; the caller frees it), its stamp the
  * .ttf's byte count and time; name the font's name (at most 25 bytes, "NAME" of NAME.font) -> 0, or the reason */
 const char *ttf_amifont(const struct ttf *t, int size, int xr, const char *name, unsigned tsize, unsigned tmtime,

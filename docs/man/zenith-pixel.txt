@@ -1,0 +1,122 @@
+ZENITH-PIXEL(1)			Zenix manual
+
+NAME
+    zenith-pixel - Zenith's icon and font editor
+
+SYNOPSIS
+    zenith-pixel [-v] [-at X Y] [-size W H] [FILE]
+    zenith-pixel -K
+
+DESCRIPTION
+    Draws small pictures and AmigaOS bitmap fonts point by point (the
+    package zenith-pixel), in a window on Zenith and on the classic
+    desktop. FILE is a PNG picture of at most 128 x 128 points, or a font:
+    NAME.font, or the file of one size, NAME/SIZE. Without FILE it begins
+    with an empty picture of 32 x 32; File, New picture and New font ask
+    for another size.
+
+    The row at the top chooses what the left button does:
+
+    Pen         draws in the colour chosen. In a font it turns the point
+                over: a set one is cleared
+    Eraser      clears
+    Fill        colours the area of one colour under the pointer
+    Line, Box, Oval
+                from where the button goes down to where it comes up;
+                boxes and ovals are lines, or filled after s
+    Pick        takes the colour under the pointer
+
+    Beside a picture: the usual colours, then the picture's own. The
+    first one is nothing: what is behind the icon shows. A colour can be
+    typed: RRGGBB, with two more digits for how much it covers
+    (RRGGBBAA), or none. Under it the picture as it is, twice and three
+    times as large where there is room, on light and on dark.
+
+    Beside a font: its characters (a click opens one; those the font
+    does not have are shaded), then the open one's measures and a line
+    of text in the font, which you can change. Width is its points; Moved
+    is how far it is drawn to the right of the pen's place (or, below 0,
+    to the left); Step is how far the next character is from it. The
+    coloured line is where the letters stand. The last character in the
+    list is what is shown for the ones the font lacks.
+
+    The keys do everything the mouse does: the arrows move a frame over
+    the picture, Space draws there; with a line, a box or an oval the
+    first Space begins it and the next ends it, Esc lets it go.
+
+    Ctrl+N, Alt+N       a new picture, a new font
+    Ctrl+O, Ctrl+S, Ctrl+A, Ctrl+W
+                        open, save, save as, close
+    Ctrl+Z, Ctrl+Y      a step back, and forward again
+    Ctrl+X, Ctrl+C, Ctrl+V
+                        cut, copy and paste all of it: a character into
+                        another, or one between two files opened after
+                        each other
+    p e f l b o c       pen, eraser, fill, line, box, oval, pick
+    s, k                filled or not; to the colour field
+    h v r i             flipped sideways, over, a quarter turned, inverted
+    Shift+arrows        moved a point; what leaves at one side comes in
+                        at the other
+    Del                 all of it cleared
+    Ctrl+R              the picture's size (Picture, Scale stretches it)
+    + - 0 g             larger, smaller, as large as fits, the grid
+    , . Ctrl+G          the character before, the next, one by its sign or
+                        number
+    Ctrl+Left, Ctrl+Right       the character narrower, wider
+    Alt+Left, Alt+Right         moved less, more
+    Ctrl+Down, Ctrl+Up          its step less, more
+
+    Every key is the keys file's (KEYS ACTION a line); -K prints them.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    FILE    the picture or the font to open
+
+EXIT STATUS
+    0 closed; 1 no display server, no window or no memory; 2 a usage
+    error.
+
+FILES
+    DIR/NAME.font, DIR/NAME/SIZE
+                        a font as AmigaOS keeps it. Save as asks for
+                        NAME.font and writes both; the other sizes the
+                        list has stay in it
+    ~/.config/zenith-pixel/keys       the keys, written with the built-in
+                        ones when missing
+    ~/.config/zenith-pixel/settings   grid yes|no, autosave MINUTES (0-60),
+                        window W H (kept by the program)
+    ~/.config/zenith-pixel/recent     the last 12 files: File, Recent
+    ~/.cache/zenith-office/unsaved/zenith-pixel-...
+                        what is not saved yet, while the editor runs or
+                        after it ended without saving
+
+NOTES
+    What is not saved is kept as in zenith-budget(1): after a crash the
+    next zenith-pixel offers it.
+
+    Steps back: at most 100, and 256 KB; the oldest go first.
+
+    A character is at most 64 points wide, a font 4 to 64 lines high. A
+    font keeps its height. In a font of one width every step is that
+    width; a character made wider than the others makes it one of
+    different widths. Fonts in colour are refused. A NAME.font with tags
+    loses them when a size is added to it. What is cut or copied stays
+    inside the program.
+
+    The display server reads a font when it is chosen: choose it again
+    to see a change on the desktop.
+
+    PNG files are written with transparency, 8 bits a colour, whatever
+    they were before.
+
+EXAMPLES
+    zenith-pixel ~/icons/games.png
+    zenith-pixel /usr/share/fonts/amiga/microknight7.font
+
+SEE ALSO
+    zenith(1), zenith-view(1), ttf2font(1), screenprefs(1)
