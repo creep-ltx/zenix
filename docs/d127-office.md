@@ -1463,7 +1463,7 @@ mathematics, number bases, bits and units (CONVERT). Newer names of the same (ST
   differences, a continued fraction; NORMSINV by Halley's steps from a fraction near by. 13 digits or better in the tests' lists of 900 numbers.
 - **Where Excel and LibreOffice differ, Excel's answer** (MROUND of two signs, ATAN2(0,0), EFFECT of 0 ...). CONVERT's units are the defined ones.
 - **Files:** the newer names get Excel's `_xlfn.` and LibreOffice's `COM.MICROSOFT.`, NORMSDIST and NORMSINV its `LEGACY.`; both ways tested.
-- **Not in it:** the T, chi-squared and F distributions, bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms, lists as answers. The byte code
+- **Not in it:** the T, chi-squared and F distributions, bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms. The byte code
   has 22 numbers left for functions; after those it needs an operation with a wider one.
 - **Found by it:** a power above 9999 was refused (`1.0001^20000` said #NUM!, in Calc too): `dec_powi` counts any whole power now.
 
@@ -1504,3 +1504,24 @@ sides, and the text's colour where there are only four pens.
 - **Files:** `.xlsx` a second group, `lineChart`, with axes of its own (`axId` 3 and 4); `.ods` the series' `chart:attached-axis` `secondary-y` and class `chart:line`. Read when the second
   group is one line on another axis; several series to the right, or two kinds on one axis, are still said to be left out.
 - **Tests:** `tools/office-host-test.sh chart` (the line's place by the right axis' numbers, three files, LibreOffice both ways). Never run on a real Amiga.
+
+## 28. Lists in { }, and SUMPRODUCT with conditions (5.2; 2026-12-27, branch sheet-lists)
+
+`{1,2;3,4}` in a formula, and what a list does where one value is wanted: the operator or function is computed for each of its
+values and gives a list again. Inside SUMPRODUCT an area of cells does the same, as in Excel: `SUMPRODUCT((A1:A99="food")*B1:B99)`,
+`SUMPRODUCT(1/COUNTIF(A1:A9,A1:A9))`.
+
+- **A list is an area.** While a formula runs its lists lie on a sheet of their own (`FX_SCR`, number 253, never one of the document's), each in columns of
+  its own from row 0, so every function that takes an area takes a list, unchanged. Its texts are the formula's own memory, and it is emptied with that.
+- **Two operations more:** `OP_LIST` (u8 length, u8 columns, the values as the code has them elsewhere) and `OP_LIFT`, one byte before an operator or function inside
+  SUMPRODUCT: only those formulas are new to an older Sheet, which keeps their values. Outside SUMPRODUCT an area where one value is wanted is still the one on the formula's row or column.
+- **Which arguments are one value** is in a function's flags (`FNF_S0`-`FNF_SN`): LARGE's second, VLOOKUP's first and third, COUNTIFS' every second. Without `FNF_REF` all are.
+- **Shapes:** a list of one row or column goes with every row or column of the other; where one ends before the other, #N/A (Excel's; LibreOffice cuts to the shorter).
+- **Whole columns:** the last row is computed first. When it gives 0, FALSE or "" the rows below the last one in use are left out; else they are all computed, to 65536 values.
+- **Not in it:** a list as IF's or CHOOSE's condition, formulas that fill several cells ("array formulas": their values are kept, said at opening).
+- **Files:** `.xlsx` as typed; `.ods` has ; and | where Excel has , and ;.
+- **Found by it:** a `.ods` of ours did not say how its texts are compared, so in LibreOffice `"a"="A"` was false and `*` in COUNTIF was not a wildcard:
+  `table:calculation-settings` says it now, and the first functions' formulas go through both files as well.
+- **Cost:** `zenith-sheet` 5.9 KB, the part with the sheets for Base and Budget the same.
+- **Tests:** `tools/office-host-test.sh lists` (LibreOffice's values, both files both ways, what is refused, computed again after a change), `formulas` (random ones, and random code), `tools/office-test.sh kept` (in FS-UAE).
+  Never run on a real Amiga.

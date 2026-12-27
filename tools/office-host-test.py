@@ -320,6 +320,62 @@ def formulas(name, FORMULAS, DATA, KNOWN):
 
 def part_sheet():
     formulas("sheet", FORMULAS, DATA, KNOWN)
+    both_ways("sheet", FORMULAS, DATA, KNOWN)
+
+
+def both_ways(name, FORMULAS, DATA, KNOWN):
+    # other programs' files: written by us, read by LibreOffice; written again by it, read by us
+    if shutil.which("soffice"):
+        fs = [f for f in FORMULAS if f not in KNOWN and "nosuch" not in f.lower()]        # (an unknown name: a file keeps its value)
+        cells = {k: v for k, v in DATA.items() if v != ""}
+        script = ["set %s %s" % (k, "TRUE" if v is True else ("'" if isinstance(v, str) else "") + str(v)) for k, v in cells.items()]
+        script += ["set Z%d =%s%s" % (i + 1, f, '&""' if SHOWN.match(f) or DATES.match(f) else "") for i, f in enumerate(fs)]
+        ask = ["show Z%d" % (i + 1) for i in range(len(fs))]
+        edit = ["edit Z%d" % (i + 1) for i in range(len(fs))]
+        first = run("sheet", "\n".join(script + ["write %s/fn.xlsx" % T, "write %s/fn.ods" % T] + ask + edit) + "\n")[-2 * len(fs):]
+        env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+        plain = lambda t: t.replace(" ", "").replace("TRUE()", "TRUE").replace("FALSE()", "FALSE").replace("2012,3,9))", "2012,3,9),1)")
+        for k in ("xlsx", "ods"):
+            lo = office_csv("%s/fn.%s" % (T, k))
+            bad = [(f, g, lo[i][25] if len(lo) > i and len(lo[i]) > 25 else "") for i, (f, g) in enumerate(zip(fs, first))]
+            bad = [b for b in bad if not alike(b[1], b[2])]
+            check(not bad, name + ": LibreOffice's values of our .%s %s" % (k, bad[:6]))
+            os.makedirs(T + "/again", exist_ok=True)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", k, "--outdir", T + "/again", "%s/fn.%s" % (T, k)],
+                           env=env, capture_output=True, timeout=180)
+            back = run("sheet", "\n".join(["read %s/again/fn.%s" % (T, k), "recalc"] + ask + edit) + "\n")[-2 * len(fs):]
+            bad = [(a, b) for a, b in zip(first, back) if not alike(a, b) and plain(a) != plain(b)]
+            check(len(back) == len(first) and not bad, name + ": LibreOffice's own .%s of it read back: the same formulas and values %s" % (k, bad[:8]))
+
+
+# lists in { }, and what SUMPRODUCT does with conditions (d127-office.md 28)
+LISTS = r"""SUM({1,2,3})|SUM({1,2;3,4})|SUM({-1,2.5,1000})|SUMPRODUCT(5,2)|COUNTA({"a","b""c",TRUE,#N/A})|MAX({3;9;4})|AVERAGE({1,2;3,6})|{7,8,9}|{"x","y"}&"z"|COUNT({1,"2",TRUE})|SUM({1,2,3}*2)|SUM({1,2,3}*{4,5,6})|SUM({1,2,3}*{10;20})
+SUM(-{1,2})|SUM({50,25}%)|SUM({1,2}^{3;2})|SUM({1,2,3}+{1,2})|SUM(LARGE(F1:F6,{1,2,3}))|SUM(SMALL(F1:F6,{1;2}))|SUM(COUNTIF(F1:F6,{3,7}))|SUM(SUMIF(F1:F6,{3,7},C1:C6))|SUM(COUNTIFS(F1:F6,{3,7},C1:C6,"<45"))|SUM(SUMIFS(C1:C6,F1:F6,{3,7}))
+MATCH(5,{1,5,9},0)|MATCH("b",{"a","b","c"},0)|MATCH(6,{1,5,9})|MATCH(6,{1;5;9},1)|INDEX({1,2;3,4},2,1)|INDEX({"a","b","c"},3)|SUM(INDEX({1,2;3,4},2,0))|SUM(INDEX({1,2;3,4},0,2))|VLOOKUP(2,{1,"one";2,"two";3,"three"},2,FALSE)|VLOOKUP(25,{0,"F";10,"D";20,"C";30,"A"},2)|HLOOKUP(2,{1,2;"a","b"},2,FALSE)
+LOOKUPS({1})|ROWS({1,2;3,4;5,6})|COLUMNS({1,2,3})|OR(A2={1,2,3})|OR(A3={1,2,3})|AND({1,1,0})|MEDIAN({5,3,9})|SUM(LEN({"a","bb","ccc"}))|SUM(ROUND({1.26,2.34},1))|SUM(ABS({-1,-2}))|SUM(1/{1,0})|IFERROR(SUM(1/{1,0}),"none")|TEXTJOIN("-",TRUE,{"a","b";"c","d"})|TEXTJOIN(",",TRUE,LEFT({"apple","pear"},2))
+SUMPRODUCT({1,2,3},{4,5,6})|SUMPRODUCT((F1:F6=3)*C1:C6)|SUMPRODUCT(--(F1:F6=3),C1:C6)|SUMPRODUCT((B1:B5="apple")*(C1:C5>5)*C1:C5)|SUMPRODUCT((F1:F6>2)+0)|SUMPRODUCT(C1:C6*F1:F6)|SUMPRODUCT(C1:C6-F1:F6)|SUMPRODUCT(C1:C6/F1:F6)|SUMPRODUCT(-C1:C6)|SUMPRODUCT(C1:C6^2)|SUMPRODUCT(C1:C6%)
+SUMPRODUCT(1/COUNTIF(F1:F6,F1:F6))|SUMPRODUCT(LEN(B1:B6))|SUMPRODUCT((LEFT(B1:B5,1)="a")*C1:C5)|SUMPRODUCT(ROUND(D1:D3,0))|SUMPRODUCT((MOD(ROW(C1:C6),2)=0)*C1:C6)|SUMPRODUCT(COLUMN(A1:C1)*{1,1,1})|SUMPRODUCT(MAX(C1:C6)*{1,2})|SUMPRODUCT(SUM(C1:C6))|SUMPRODUCT((MONTH(E1:E4)=1)*1)|SUMPRODUCT(ISNUMBER(A1:A7)*1)
+SUMPRODUCT((C1:F1=10)*C2:F6)|SUMPRODUCT((C1:C6>20)*(F1:F6<{4,8}))|SUMPRODUCT((A:A=10)*C:C)|SUMPRODUCT((F:F=3)*C:C)|SUMPRODUCT((B1:B5&"x"="applex")*1)|SUMPRODUCT((C1:C6>20)*(F1:F5<4))|SUMPRODUCT(A1:A6*1)|SUMPRODUCT(SUMIF(F1:F6,F1:F6,C1:C6))|SUMPRODUCT(VLOOKUP({10,30},C1:F6,4,FALSE))|SUMPRODUCT(LARGE(C1:C6,ROW(A1:A3)))
+SUM(IF(A1>0,{1,2,3},0))|SUM(IF(A1<0,{1,2,3},C1:C2))|SUM(PERCENTILE(F1:F6,{0.2,0.8}))|SUM(FACT({1,2,3}))|SUM(MAXIFS(C1:C6,F1:F6,{3,7}))|SUM(RANK({3,9},F1:F6))|SUM(BITAND({5,6},4))""".replace("\n", "|").split("|")
+LISTS.remove("LOOKUPS({1})")
+LISTSKNOWN = {"COUNTA({\"a\",\"b\"\"c\",TRUE,#N/A})": "4", "COUNT({1,\"2\",TRUE})": "1", "SUM({1,2,3}+{1,2})": "#N/A",
+              "SUMPRODUCT(ISNUMBER(A1:A7)*1)": "5", "SUMPRODUCT((C1:C6>20)*(F1:F5<4))": "#N/A"}
+
+
+def part_lists():
+    formulas("lists", LISTS, DATA, LISTSKNOWN)
+    both_ways("lists", LISTS, DATA, LISTSKNOWN)
+    # with a decimal comma: \\ between a row's values
+    got = run("sheet", "point ,\nset A1 =SUM({1,5\\2;3\\4})\nset A2 =MATCH(2;{1\\2\\3};0)\nedit A1\nshow A1\nshow A2\n")
+    check(got == ["=SUM({1,5\\2;3\\4})", "10,5", "2"], "lists: with a decimal comma %s" % got)
+    # refused, with a reason
+    for f, why in (("{1,2", "}"), ("{1,2;3}", "as long as"), ("{A1}", "numbers, texts"), ("{}", "numbers, texts"), ("{1,{2}}", "numbers, texts"), ("{-TRUE}", "numbers, texts"),
+                   ("SUM({%s})" % ",".join(["70000"] * 40), "too long")):
+        got = run("sheet", "set A1 =%s\n" % f)
+        check(got and why in " ".join(got), "lists: =%s is refused %s" % (f[:20], got))
+    # what a list was computed from changes: computed again
+    got = run("sheet", "set A1 1\nset A2 2\nset B1 5\nset B2 6\nset C1 =SUMPRODUCT((A1:A2=2)*B1:B2)\nshow C1\nset A1 2\nshow C1\nset B2 =B1*2\nshow C1\nset B1 7\nshow C1\n")
+    check(got == ["6", "11", "15", "21"], "lists: computed again when a cell of it changes %s" % got)
 
 
 def part_functions():
@@ -357,28 +413,7 @@ def part_functions():
             off[f] = (g, "%.15g" % w)
     check(len(got) == len(want) and not off, "functions: lists of 900 numbers, right to 13 digits %s" % (off or ""))
     expect("functions: without the part they say #NAME?, and the rest goes on", ["nofunctions", "set A1 =STDEV(1,2)", "set A2 =SUM(1,2)", "set A3 =IFERROR(PMT(1,1,1),5)", "show A1", "show A2", "show A3"], ["#NAME?", "3", "5"])
-    # other programs' files: written by us, read by LibreOffice; written again by it, read by us
-    if shutil.which("soffice"):
-        fs = [f for f in MORE if f not in MOREKNOWN]
-        cells = {**{k: v for k, v in DATA.items() if v != ""}, **MOREDATA}
-        script = ["set %s %s" % (k, "TRUE" if v is True else ("'" if isinstance(v, str) else "") + str(v)) for k, v in cells.items()]
-        script += ["set Z%d =%s%s" % (i + 1, f, '&""' if SHOWN.match(f) or DATES.match(f) else "") for i, f in enumerate(fs)]
-        ask = ["show Z%d" % (i + 1) for i in range(len(fs))]
-        edit = ["edit Z%d" % (i + 1) for i in range(len(fs))]
-        first = run("sheet", "\n".join(script + ["write %s/fn.xlsx" % T, "write %s/fn.ods" % T] + ask + edit) + "\n")[-2 * len(fs):]
-        env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
-        plain = lambda t: t.replace(" ", "").replace("TRUE()", "TRUE").replace("FALSE()", "FALSE").replace("2012,3,9))", "2012,3,9),1)")
-        for k in ("xlsx", "ods"):
-            lo = office_csv("%s/fn.%s" % (T, k))
-            bad = [(f, g, lo[i][25] if len(lo) > i and len(lo[i]) > 25 else "") for i, (f, g) in enumerate(zip(fs, first))]
-            bad = [b for b in bad if not alike(b[1], b[2])]
-            check(not bad, "functions: LibreOffice's values of our .%s %s" % (k, bad[:6]))
-            os.makedirs(T + "/again", exist_ok=True)
-            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", k, "--outdir", T + "/again", "%s/fn.%s" % (T, k)],
-                           env=env, capture_output=True, timeout=180)
-            back = run("sheet", "\n".join(["read %s/again/fn.%s" % (T, k), "recalc"] + ask + edit) + "\n")[-2 * len(fs):]
-            bad = [(a, b) for a, b in zip(first, back) if not alike(a, b) and plain(a) != plain(b)]
-            check(len(back) == len(first) and not bad, "functions: LibreOffice's own .%s of it read back: the same formulas and values %s" % (k, bad[:8]))
+    both_ways("functions", MORE, {**DATA, **MOREDATA}, MOREKNOWN)
 
 
 def colname(c):
@@ -1463,7 +1498,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "columns": part_columns, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "lists": part_lists, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "columns": part_columns, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

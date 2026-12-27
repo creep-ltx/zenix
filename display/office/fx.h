@@ -67,12 +67,17 @@ enum {
     OP_JZ,          /* u16 where to go when the value is false (IF) */
     OP_JMP,         /* u16 */
     OP_JNE,         /* u8 (1 any error, 2 #N/A only), u16: there unless the value is such an error */
-};
+    OP_LIST,        /* {1,2;3,4}: u8 length, u8 columns, then the values row by row: OP_NUM, OP_INT (OP_NEG before a negative
+                     * one), OP_STR, OP_BOOL, OP_ERR */
+    OP_LIFT,        /* inside SUMPRODUCT: the operator or function that follows is computed for each cell of an area it is given */
+    OP_END };
 #define FXR_CABS 0x8000                 /* $A */
 #define FXR_RABS 0x4000                 /* A$1 */
 #define FXR_COL  0x3FFF
 #define FXS_OWN  0                      /* the sheet byte: the formula's own sheet; n: sheet n - 1; gone: #REF! */
 #define FXS_GONE 255
+#define FX_SCR   253                    /* the sheet (never one of the document's) where lists and what is computed of them lie
+                                         * while a formula runs: areas like any other */
 
 struct area { int sh, r0, c0, r1, c1; };        /* both corners inside */
 
@@ -160,7 +165,7 @@ struct tmpblk;
 struct aname { char s[32]; struct area a; };
 #define FX_NAMES 1000
 struct book {
-    struct sheet *sh[FX_SHEETS];
+    struct sheet *sh[FX_SCR + 1];       /* (FX_SHEETS of them, and the one for lists) */
     int nsh;
     struct aname *nm; int nnm;          /* the names, in the order they came */
     struct style *style; int nstyle;
@@ -181,6 +186,7 @@ struct book {
     unsigned evals;                     /* formulas computed (the tests read it) */
     /* the area where a formula's texts live while it runs */
     struct tmpblk *tmp;
+    int scr, scrows;                    /* FX_SCR: the next free column; the rows used at most */
     int err;                            /* -errno of the last failure inside a step */
     unsigned clip;                      /* the clipboard's file: the clipboard's serial (0: a document) */
 };
@@ -194,7 +200,7 @@ extern const u16 bk_off[CHUNK];
 #endif
 static inline struct cell *bk_cell(const struct book *b, int sh, int r, int c)        /* 0: nothing there */
 {
-    if (sh >= b->nsh) return 0;
+    if (sh >= b->nsh && sh != FX_SCR) return 0;
     const struct sheet *s = b->sh[sh];
     if (c >= s->ncol) return 0;
     const struct column *k = &s->col[c];
@@ -401,8 +407,8 @@ int bk_name(struct book *b, const struct area *a, const char *s);
 int bk_rawname(struct book *b, const char *s, const struct area *a);    /* a file's: no undo; 0, -EINVAL, -ENOMEM */
 
 /* the token at p -> its length in bytes (the code is sound) */
-extern const u8 fx_len[37];
-static inline int fx_toklen(const u8 *p) { int n = p[0] < 37 ? fx_len[p[0]] : 1; return n < 0x80 ? n : (n & 7) + p[(n & 7) - 1]; }
+extern const u8 fx_len[OP_END];
+static inline int fx_toklen(const u8 *p) { int n = p[0] < OP_END ? fx_len[p[0]] : 1; return n < 0x80 ? n : (n & 7) + p[(n & 7) - 1]; }
 static inline void pu16(u8 *p, unsigned v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
 #ifdef __mc68000__                      /* (a 68020 reads a long anywhere) */
 static inline unsigned gu16(const u8 *p) { unsigned short v; __asm__("move.w %1,%0" : "=d" (v) : "m" (*(const u8 (*)[2])p)); return v; }
@@ -451,6 +457,7 @@ static inline int fx_dirty(struct fxctx *x, const struct cell *k)      /* the sa
 void *fx_tmp(struct book *b, unsigned n);       /* memory until the formula ends; 0: none */
 void fx_tmp_reset(struct book *b);
 void fx_tmp_free(struct book *b);
+void fx_scr_free(struct book *b);
 static inline void v_err(struct val *v, int e) { v->m = 0; v->i = e; v->len = 0; v->neg = 0; v->t = VT_ERR; }
 static inline void v_bool(struct val *v, int on) { v->m = 0; v->i = on; v->len = 0; v->neg = 0; v->t = VT_BOOL; }
 static inline void v_int(struct val *v, int n) { dec_seti(&v->d, n); v->t = VT_NUM; }
@@ -470,6 +477,12 @@ struct fndef { const char *name; u8 min, max, flags; fx_fun *fn; };     /* fn 0:
 #define FNF_VOL 2
 #define FNF_HID 8                       /* what it answers depends on the rows shown */
 #define FNF_ERR 4                       /* called with errors among its arguments too (the others give the first back) */
+/* a function with FNF_REF: the arguments that are one value each, not an area (the others' all are): given a list there it is
+ * computed for each value of it */
+#define FNF_S0 16
+#define FNF_S1 32
+#define FNF_S2 64
+#define FNF_SN 128                      /* and every second one after S1 or S2 (COUNTIFS' and SUMIFS' conditions) */
 extern const struct fndef fx_fn[];      /* by number (the byte code's: only added to) */
 extern const int fx_nfn;
 /* the part `functions` (d127-office.md 24): the functions of fxmore.def, after the program's own. fx_load, the program's, gives
@@ -477,7 +490,7 @@ extern const int fx_nfn;
 typedef void fx_part(int i, struct fxctx *x, struct val *a, int n, struct val *out);     /* function FN_MORE + i */
 extern fx_part *(*fx_load)(void);
 #define FUNCTIONS_PART "/usr/lib/zenith-office/functions"
-enum { FN_IF, FN_IFERROR, FN_IFNA, FN_MORE = 111 };    /* (the compiler's own: jumps) */
+enum { FN_IF, FN_IFERROR, FN_IFNA, FN_SUMPRODUCT = 11, FN_MORE = 111 };    /* (the compiler's own: jumps) */
 int fx_findfn(const char *name, int n); /* -1: none */
 
 /* ---- numbers and text (numfmt.c) ---- */

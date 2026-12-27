@@ -601,7 +601,8 @@ static int run_formulas(int rounds, int seed)   /* random formula texts: compile
 {
     static const char *const bits[] = { "SUM(", "IF(", "IFERROR(", "ROUND(", "A1", "$B$2", "C3:D9", "A:A", "2:4", "1", "2.5", "0.125", "1E5", "\"x\"",
         "\"a\"\"b\"", "+", "-", "*", "/", "^", "&", "=", "<>", "<=", ">", "%", "(", ")", ")", ")", ",", ",", ";", "TRUE", "#N/A", "Sheet1!A1",
-        "'My sheet'!B2:C3", "NOFUN(", "name", " ", "$A1", "B$7", "MAX(", "LEFT(", "NOW()", "#REF!", "!", "$", "{", "1:", "'" };
+        "'My sheet'!B2:C3", "NOFUN(", "name", " ", "$A1", "B$7", "MAX(", "LEFT(", "NOW()", "#REF!", "!", "$", "{", "1:", "'",
+        "SUMPRODUCT(", "SUMPRODUCT(", "{1,2;3,4}", "{\"a\",-1.5,TRUE,#N/A}", "{1;2;3}", "COUNTIF(", "INDEX(", "ROW(", "-", "*", ")" };
     static u8 c1[FX_CODE], c2[FX_CODE];
     static char t[40000], u[40000];
     int good = 0, wrong = 0;
@@ -627,7 +628,7 @@ static int run_formulas(int rounds, int seed)   /* random formula texts: compile
     int ran = 0;
     for (int i = 0; i < rounds * 4; i++) {
         int n = 1 + (int)(rn() % 40);
-        for (int j = 0; j < n; j++) c1[j] = (u8)(rn() % 3 ? rn() % 40 : rn());
+        for (int j = 0; j < n; j++) c1[j] = (u8)(rn() % 3 ? rn() % (OP_END + 2) : rn());
         if (fx_check(c1, n, B->nsh)) continue;
         ran++;
         struct fxctx x = { B, 0, 5, 5, 0, 0, 0, 0 };

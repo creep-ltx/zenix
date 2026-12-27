@@ -305,6 +305,7 @@ static void styles_close(struct xml *x, const char *el) { if (!number_close(x, e
 /* ================================================================ formulas: [.A1] is A1 */
 static int of_text(const char *p, struct sb *o)         /* -> 0: not one for us */
 {
+    int in = 0;                         /* inside { }: ; between a row's values, | between the rows */
     sb_zero(o);
     if (!strncmp(p, "of:", 3)) p += 3;
     else if (!strncmp(p, "oooc:", 5)) p += 5;
@@ -312,7 +313,7 @@ static int of_text(const char *p, struct sb *o)         /* -> 0: not one for us 
     if (*p == '=') p++;
     while (*p) {
         if (*p == '"') { const char *q = p++; while (*p && *p != '"') p++; p += *p == '"'; sb_put(o, q, (int)(p - q)); continue; }
-        if (*p != '[') { if (*p == '!' || *p == '~' || *p == '{') return 0; sb_c(o, *p++); continue; }
+        if (*p != '[') { if (*p == '!' || *p == '~') return 0; if (*p == '{') in = 1; if (*p == '}') in = 0; sb_c(o, in && *p == ';' ? ',' : in && *p == '|' ? ';' : *p); p++; continue; }
         int first = 1, at = 0, an = 0;
         for (p++; *p && *p != ']'; ) {  /* a corner: $'a sheet'.$B$7 */
             const char *q = p;
@@ -1571,7 +1572,9 @@ int ods_write(struct filejob *j)
     zo_s(o, "<office:automatic-styles>");
     obj = 0;
     looks_out(o, b);
-    zo_s(o, "</office:automatic-styles><office:body><office:spreadsheet>");
+    zo_s(o, "</office:automatic-styles><office:body><office:spreadsheet>"
+        /* (else "a"="A" is false there, and * in COUNTIF a regular expression's) */
+        "<table:calculation-settings table:case-sensitive=\"false\" table:automatic-find-labels=\"false\" table:use-regular-expressions=\"false\" table:use-wildcards=\"true\"/>");
     for (int i = 0; i < b->nsh && !o->err; i++) {
         if (j->step) j->step(i * 100 / b->nsh);
         if ((e = sheet_out(o, b, i, &f, t, &obj)) && !o->err) o->err = e;
