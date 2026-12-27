@@ -374,14 +374,14 @@ static u8 *scr_font(u8 *s)
 /* ---- the frame (12.5): drawn into the canvas from the DrawInfo's pens ---- */
 static void frame(struct gw *g)
 {
-    u8 *w = g->w, *rp = g->rp;
+    u8 *w = g->w, rp[RP_SIZEOF];
     u32 fl = P32(w, WD_Flags);
     int W = g->cw, H = g->ch, bl = P8(w, WD_BorderLeft), bt = P8(w, WD_BorderTop), br = P8(w, WD_BorderRight),
         bb = P8(w, WD_BorderBottom);
     if (fl & WFLG_BORDERLESS)
         return;
-    u8 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode);
-    s16 cx = S16(rp, RP_cp_x), cy = S16(rp, RP_cp_y);
+    g_InitRastPort(rp);                 /* its own: the program's may have a mask, a pattern or a style set (22.16) */
+    P32(rp, RP_Layer) = P32(g->rp, RP_Layer), P32(rp, RP_BitMap) = P32(g->rp, RP_BitMap);
     int act = (fl & WFLG_WINDOWACTIVE) != 0;
     const u16 *pens = g->pens;
     int shine = pens[3], shadow = pens[4], fill = act ? pens[5] : pens[7], bgp = pens[7];
@@ -448,14 +448,9 @@ static void frame(struct gw *g)
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
         c_SetAPen(rp, act ? pens[6] : pens[2]);
         c_Move(rp, (u32)(gx0 + 4), (u32)((bt - ys) / 2 + P16(tf, ZO_TextFont_tf_Baseline)));
-        u32 of = P32(rp, RP_Font);      /* the title in the screen's font (topaz 8, or a custom screen's SA_Font:
-                                         * 21.5), whatever font the program set (15.15) */
-        P32(rp, RP_Font) = (u32)tf;
+        c_SetFont(rp, tf);              /* the screen's font: topaz 8, or a custom screen's SA_Font (21.5) */
         c_Text(rp, (const u8 *)t, n < room ? n : room);
-        P32(rp, RP_Font) = of;
     }
-    P8(rp, RP_FgPen) = fg, P8(rp, RP_BgPen) = bg, P8(rp, RP_DrawMode) = md;
-    S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
     dirty(g, 0, 0, W, H);
     gx_border_gads(g);                  /* the gadgets in the borders on top of it (MUI's scrollers, 16.4) */
 }

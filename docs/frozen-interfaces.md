@@ -745,6 +745,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   64: sprite 0 shows the desktop's pointer on that screen (its colours are the screen's 17-19 where the screen sets
   them, else the fixed part's); an older displayd refuses the bit with -EINVAL, as it refuses every unknown flag (a
   client opens again without it). The other flags and checks of D55 unchanged.
+- **D57 22.17 (2026-12-27):** `struct dpyscr`'s flag `DPYSF_HAMTOP` 128: an 8-plane HAM screen whose control planes are
+  the client's planes 6 and 7 (the chips' 1 and 2); -EINVAL for any other mode, and from an older displayd.
 - **D57 21.3 (a pointer's picture of the client's own, branch d57-stepj, 2026-12-08; docs/d57-zine-guest.md 21.3):**
   `struct dpyptr` (76 bytes, first size `DPYPTR_FIRST` 76: `size`, `hotx`, `hoty` (signed bytes, 0..15: the hot spot in
   the picture), `colour[3]` (sprite colours 17-19, 0x0RGB), `pad`, `image[32]` (16 rows of two words, sprite 0's

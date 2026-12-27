@@ -81,7 +81,7 @@ void c_DeletePool(zu32 pool);
 /* bdraw.c: graphics' drawing by the CPU into a RastPort's BitMap (the RastPort's Mask, FgPen, BgPen, DrawMode),
  * clipped to the BitMap */
 extern zu8 *zd_topaz;                           /* topaz 8, the TextFont zd_topaz_make built */
-#define ZD_TOPAZ_BYTES (ZO_TextFont_SIZEOF + 96 * 4 + 8 * 96)
+#define ZD_TOPAZ_BYTES (ZO_TextFont_SIZEOF + 225 * 4 + 8 * 192)
 zu8 *zd_topaz_make(zu8 *mem);                   /* topaz 8 into ZD_TOPAZ_BYTES at mem (Zenix's console glyphs, zfont.h) */
 zu32 c_TextLength(zu8 *rp, const char *s, zu32 n);
 void c_Move(zu8 *rp, zu32 x, zu32 y);

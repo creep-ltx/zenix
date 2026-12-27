@@ -12,6 +12,8 @@
  *     a  ScreenToFront(A)      n  ScreenToFront(B)      w  WBenchToFront      r  an EasyRequest on window one
  *     c  CloseScreen(B) with "three" open (refused), then "three" closed and B closed
  *     q  (or window one's close gadget) everything closed: "gscreen: end"
+ * `gscreen ham`: a HAM8 screen, 320 x 200, the control planes last: the left half the palette's colour 5 (green), the
+ *   right half that green held with red full (yellow); until a key.
  * `gscreen quick`: screen A at 400 x 180 with window "one" only, until its close gadget (the fallback test,
  * ZINE_SCREEN=window). */
 typedef unsigned int u32;
@@ -130,12 +132,35 @@ static void screen_b(void)
     w3 = window(B, 40, 60, 140, 60, "three", 31);
     pr("gscreen: open B %ld\n", (u32)(w3 != 0), 0, 0, 0);
 }
+static u32 ham(void)
+{
+    static const u32 col[] = { 1 << 16 | 5, 0, 0xFFFFFFFF, 0, 0 };
+    u32 t[] = { SA(3), 320, SA(4), 200, SA(5), 8, SA(0x12), 0x00021800, SA(8), (u32)"gscreen ham", SA(0x23), (u32)col, TAG_DONE };
+    A = (u8 *)C(Int, -612, _r[A0] = 0, _r[A1] = (u32)t);
+    if (!A) {
+        pr("gscreen: ham refused\n", 0, 0, 0, 0);
+        return 20;
+    }
+    u32 wt[] = { WA(1), 0, WA(2), 180, WA(3), 100, WA(4), 20, WA(0xD), (u32)A, WA(7), IDCMP_VANILLAKEY, WA(8), WFLG_ACTIVATE,
+                 TAG_DONE };
+    w1 = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+    u8 *bm = A + 184;
+    for (int k = 0; k < 8; k++)         /* 5: planes 0 and 2; 10 111111 (red, full): planes 0-5 and 7 */
+        for (int y = 20; y < 170; y++)
+            for (int x = 0; x < 40; x++)
+                *(u8 *)(P32(bm, 8 + 4 * k) + (u32)y * P16(bm, 0) + (u32)x) = (x < 20 ? 0x05 : 0xBF) >> k & 1 ? 0xFF : 0;
+    pr("gscreen: ham %ld\n", (u32)(w1 != 0), 0, 0, 0);
+    if (w1)
+        C(Sys, -318, _r[D0] = 1u << P8(P32(w1, 86), 15));
+    return 0;
+}
 static void closeall(void)
 {
     if (w3) C(Int, -72, _r[A0] = (u32)w3);
     if (w2) C(Int, -72, _r[A0] = (u32)w2);
     if (w1) {
-        C(Int, -54, _r[A0] = (u32)w1);
+        if (P32(w1, 28))
+            C(Int, -54, _r[A0] = (u32)w1);
         C(Int, -72, _r[A0] = (u32)w1);
     }
     if (B) C(Int, -66, _r[A0] = (u32)B);
@@ -150,6 +175,12 @@ u32 gmain(void)
     Gfx = lib("graphics.library");
     u32 args = C(Dos, -534, (void)0);   /* GetArgStr */
     int quick = args && *(const char *)args == 'q';
+    if (args && *(const char *)args == 'h') {
+        u32 r = ham();
+        closeall();
+        pr("gscreen: end\n", 0, 0, 0, 0);
+        return r;
+    }
     u32 t[] = { SA(3), 640, SA(4), (u32)-1, SA(5), 3, SA(0x12), 0x8000, SA(8), (u32)"gscreen A", SA(0x1A), (u32)pensA,
                 SA(0x23), (u32)colsA, SA(0xF), (u32)"GSCREEN", TAG_DONE };
     if (quick)

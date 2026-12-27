@@ -292,6 +292,8 @@ static void check_gfx(void)
     u32 ta[2] = { (u32)"topaz.font", 0x00080000 }, tf = C(Gfx, -72, _r[A0] = (u32)ta);
     if (tf)
         C(Gfx, -762, _r[A0] = tf, _r[A1] = (u32)te);
+    ok("topaz latin-1", tf && *(u8 *)(tf + 33) == 255 && (*(u32 **)(tf + 40))[0xA9 - 32] != (*(u32 **)(tf + 40))[0x81 - 32] &&
+       (*(u32 **)(tf + 40))[224] == (*(u32 **)(tf + 40))[0x81 - 32], *(u8 *)(tf + 33), (*(u32 **)(tf + 40))[0xA9 - 32]);
     ok("fontextent", tf && *(u16 *)te == 8 && *(u16 *)(te + 2) == 8 && *(s16 *)(te + 6) == -6, *(u16 *)te, *(u16 *)(te + 2));
     C(Gfx, -924, _r[A0] = bm), C(Gfx, -924, _r[A0] = tm);
     static u8 pf[232];
@@ -302,6 +304,28 @@ static void check_gfx(void)
 /* a borderless window as big as its screen and the screen itself are one picture (22.13): drawn through either RastPort
  * and into the planes, seen by both; kept when a second window has been over it */
 static u32 rpx(u32 r, int x, int y) { return C(Gfx, -318, _r[A1] = r, _r[D0] = (u32)x, _r[D1] = (u32)y); }
+/* a window's frame and title are drawn whatever the program set in the window's RastPort (22.16: CygnusEd's mask) */
+static void check_frame(void)
+{
+    u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0x8000006E, (u32)"HW", 0 };
+    u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt), sum[2] = { 0, 0 };
+    if (!w) {
+        ok("frame", 0, 0, 0);
+        return;
+    }
+    u32 r = *(u32 *)(w + 50);
+    for (int k = 0; k < 2; k++) {
+        for (int y = 0; y < 10; y++)
+            for (int x = 0; x < 40; x++)
+                sum[k] = sum[k] * 31 + rpx(r, x, y);
+        *(u8 *)(r + 24) = 1;
+        C(Int, -276, _r[A0] = w, _r[A1] = (u32)(k ? "HW" : ""), _r[A2] = 0xFFFFFFFFu);
+        C(Int, -276, _r[A0] = w, _r[A1] = (u32)"HW", _r[A2] = 0xFFFFFFFFu);
+    }
+    ok("frame", sum[0] == sum[1] && *(u8 *)(r + 24) == 1, sum[0], sum[1]);
+    C(Int, -72, _r[A0] = w);
+}
+
 static void rbox(u32 r, u32 pen, int x, int y)
 {
     C(Gfx, -342, _r[A1] = r, _r[D0] = pen);
@@ -375,6 +399,7 @@ int gmain(void)
     check_exall();
     check_process();
     check_gfx();
+    check_frame();
     check_onepic();
     static u32 cw[2];
     u32 steps = chipw(cw);

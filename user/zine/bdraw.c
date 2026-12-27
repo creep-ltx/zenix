@@ -9,7 +9,7 @@ typedef zu16 u16;
 typedef zu32 u32;
 typedef int32_t s32;
 typedef int16_t s16;
-_Static_assert(ZD_TOPAZ_BYTES == ZO_TextFont_SIZEOF + ZF_N * 4 + ZF_ROWS * ZF_N, "topaz 8's size");
+_Static_assert(ZD_TOPAZ_BYTES == ZO_TextFont_SIZEOF + ZF_CHARS * 4 + ZF_ROWS * ZF_N, "topaz 8's size");
 
 #define RP_BitMap 4
 #define RP_Mask 24
@@ -47,9 +47,11 @@ static const char topaz_name[] = "topaz.font";
 u8 *zd_topaz_make(u8 *tf)
 {
     u32 *loc = (u32 *)(tf + ZO_TextFont_SIZEOF);
-    u8 *data = (u8 *)(loc + ZF_N);
-    for (u32 i = 0; i < ZF_N; i++)
-        loc[i] = (i * 8) << 16 | 8;
+    u8 *data = (u8 *)(loc + ZF_CHARS);
+    for (u32 i = 0; i < ZF_CHARS; i++) {        /* (128-159 and what the font lacks: the box) */
+        u32 k = i < ZF_BOX ? i : i < 160 - ZF_LO || i > ZF_HI - ZF_LO ? ZF_BOX : i - (160 - ZF_LO) + ZF_BOX + 1;
+        loc[i] = (k * 8) << 16 | 8;
+    }
     for (u32 r = 0; r < ZF_ROWS; r++)
         for (u32 i = 0; i < ZF_N; i++)
             data[r * ZF_N + i] = zfont[i][r];

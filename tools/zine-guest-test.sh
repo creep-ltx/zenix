@@ -807,6 +807,13 @@ screens_s() {
     echo 'shot gone'
     echo 'send grep -v "post\|event" /tmp/gs.log; echo gs-$((40+8))\r'
     echo 'wait gs-48 30'
+    echo 'send sh /tmp/zg gh -g /tests/zine/gscreen ham &\r'
+    zf 'gscreen: ham' /tmp/gh.log 1 9                              # (22.17: HAM8, the control planes last)
+    echo 'send sleep 1; echo gh-$((40+0))\r'; echo 'wait gh-40 30'
+    echo 'shot ham'
+    key 20 a0; zf '^rc=' /tmp/gh.log 1 10
+    echo 'send grep -v "post\|event" /tmp/gh.log; echo gh-$((40+2))\r'
+    echo 'wait gh-42 30'
     # the fallback: the screen in a desktop window at 16,16, 12 lines of frame above it (22.8;
     # window one's close gadget at 41,53 there)
     echo 'send ZINE_SCREEN=window sh /tmp/zg gq -g /tests/zine/gscreen quick &\r'
@@ -986,7 +993,7 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' fontextent getprefs battclock 'vblank counter' 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1406,7 +1413,9 @@ EOS
         check "s: Left Amiga+N: the desktop in front" $?
         pxs closedB 50,45,00F && pxs gone 400,200,344
         check "s: B closed: A in front again; gscreen ended: the desktop" $?
-        for sh in screenA front1 dragged menu palette screenB backA desk againA closedB request gone fallback; do
+        pxs ham 100,100,0F0 500,100,FF0
+        check "s: a HAM8 screen: a palette colour, and it held with its red changed" $?
+        for sh in ham screenA front1 dragged menu palette screenB backA desk againA closedB request gone fallback; do
             [ -f "$OUT/s/d-$sh.png" ] || { echo "FAIL s: no screenshot $sh"; pass=0; }
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -8

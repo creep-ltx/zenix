@@ -3411,8 +3411,7 @@ pixels a plane at a time), with the program's own palette, HAM and Extra Half-Br
   colours, a pixel a pixel, and the key switches there too, as long as the program shows no buffer of its own.
 - A screen on the program's own BitMap may have its planes anywhere.
 - **Left:** a program that writes into its planes by hand (not through graphics.library) is not seen changing in a window;
-  an 8-bit card shows the picture as on the chips, not doubled; HAM8 on a screen of the chips' own has its control
-  planes where the hardware does not want them (d55-screens.md).
+  an 8-bit card shows the picture as on the chips, not doubled; HAM8 on a screen of the chips' own: 22.17.
 
 `tools/zine-screen-test.sh`: `gscreen` in Zenith, looked at in the card's pixels (colours, sizes, clicks, the key, the file).
 
@@ -3520,3 +3519,25 @@ blank server lost 4% more: each frame's SIGALRM took 0.9 ms. Two things made it 
 at all 64 process slots whenever anything was due; it now stops when it has seen the `ntimer` sleepers and alarms
 there are, which every sleep and time-out in the system gains from. And the runtime asked the kernel for the time
 twice; a signal's handler now gets the tick in d1.
+
+### 22.16 A window's frame, and letters past ASCII (2026-12-27)
+
+A window's frame and title were drawn through the window's own RastPort, so a write mask, a pattern or a style the
+program had set there applied to them too: CygnusEd sets a mask, and its title bar was empty. The frame now has a
+RastPort of its own for each drawing, as Intuition's borders do not depend on the program's (`gcalls` "frame"). Topaz 8
+has Latin-1's letters and signs (160-255, before a box each): Linux's font where it has them, an accent put on the
+letter or a glyph drawn in tools/mkzfont.py where it has not (`gcalls` "topaz latin-1").
+
+CygnusEd opens on the desktop when a window 656 wide fits there, and on a screen of its own only when it does not (its
+own choice, read from the program): on a Workbench of 640 it is a screen.
+
+Known and left: SysInfo's "kickstart" line shows an address and a version without a meaning. It takes the upper half of
+exec's `lib_IdString` for the ROM's address. Zenix has no Kickstart, a program may not read the ROM, and a header of
+ours at such an address would take a 64 KB block from every program.
+
+### 22.17 HAM8 on a screen of the chips' own (2026-12-27)
+
+AGA's HAM8 has the control bits in the chips' first two planes; an AmigaOS program's BitMap has them in its last two,
+and graphics.library gives the chips the planes in that other order. ZINE did not, so a HAM8 picture came out in wrong
+colours (in a window it was right: the picture is worked out by the CPU there). The display service does it for a
+screen with `DPYSF_HAMTOP` (128), which zscreen.library sets for HAM with 8 planes. `gscreen ham` (part s) shows it.

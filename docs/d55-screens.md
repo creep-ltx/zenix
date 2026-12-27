@@ -87,6 +87,7 @@ struct dpyscr {              /* DPY_SCREEN (first size DPYSCR_FIRST 36) */
 #define DPYSF_BACK    16     /* opened behind the desktop (set the Copper list, then SS_FRONT) */
 #define DPYSF_MOTION  32     /* EV_MOTION also without a button held */
 #define DPYSF_POINTER 64     /* (D57 step (f), 2026-12-08) the desktop's pointer as sprite 0, its colours 17-19 */
+#define DPYSF_HAMTOP  128    /* (D57 22.17, 2026-12-27) HAM8 with the control planes last (planes 6 and 7), not first */
 ```
 
 Checked: the size; w; h (even when interlaced); the depth for the chips (section 7); HAM with 6 or 8 planes (8 only

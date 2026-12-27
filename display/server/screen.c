@@ -122,6 +122,11 @@ static s32 hwmod(const struct scrn *s, s32 m) { return s->slace ? s->fetch + 2 *
 static int hold_ok(s32 v) { return v >= -32768 && v <= 32767; }
 static u32 align(void) { return aga ? 7u : 1u; }
 
+/* plane k's place in the client's memory: in order; DPYSF_HAMTOP: the chips' first two planes are its last two */
+static s32 prel(const struct scrn *s, int k)
+{
+    return (s32)((u32)(s->flags & DPYSF_HAMTOP ? (k + 6) & 7 : k) * s->pstride);
+}
 /* ---- the check (section 5): the list's lines, its Copper time, every plane's fetch; also its words' count ---- */
 struct chk {
     s32 p0[8], p1[8];                   /* each plane's pointer at its segment's start, relative to off (fields 0, 1) */
@@ -166,7 +171,7 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
     k.hi = -0x7FFFFFFF;
     k.m[0] = k.m[1] = s->mod0;
     for (int p = 0; p < s->depth; p++) {
-        k.p0[p] = (s32)((u32)p * s->pstride);
+        k.p0[p] = prel(s, p);
         k.p1[p] = k.p0[p] + s->fetch + s->mod0;
         k.s[p] = 0;
     }
@@ -331,7 +336,7 @@ static void build(struct scrn *s, int b, int f, int rec)
             MOVE(0x180 + 2 * i, rgb12(s->pal[i]));
         }
     for (int k = 0; k < s->depth; k++) {
-        s32 r0 = (s32)((u32)k * s->pstride);
+        s32 r0 = prel(s, k);
         PTR(k, r0, r0 + s->fetch + s->mod0);
     }
     for (int i = 0; i < s->nlist; i++) {
@@ -661,8 +666,8 @@ static int scr_open(struct umsg *m, int cl)
     int hires = q.w == 640, slace = (q.flags & DPYSF_LACE) != 0, ham = (q.flags & DPYSF_HAM) != 0;
     int ehb = (q.flags & DPYSF_EHB) != 0;
     if ((q.w != 320 && q.w != 640) || !q.h || q.h > (u32)(base_h << slace) || (slace && (q.h & 1)) ||
-        q.depth < 1 || q.depth > 8 || (q.flags & ~127u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
-        (ehb && q.depth != 6) || q.ncop > DPYSCR_COPMAX || q.ncol > 256)
+        q.depth < 1 || q.depth > 8 || (q.flags & ~255u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
+        (ehb && q.depth != 6) || ((q.flags & DPYSF_HAMTOP) && !(ham && q.depth == 8)) || q.ncop > DPYSCR_COPMAX || q.ncol > 256)
         return -EINVAL;
     if (!aga && (q.ncol > 32 || q.depth > (hires ? 4 : 6) || (ham && q.depth == 8)))
         return -ENODEV;                 /* a mode the chips lack */

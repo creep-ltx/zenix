@@ -576,7 +576,7 @@ static int d55_open(struct zs *s, int front)
     zero(&q, sizeof q);
     q.size = sizeof q;
     q.w = (unsigned short)s->showw, q.h = (unsigned short)s->showh, q.depth = s->depth;
-    q.flags = (unsigned short)((s->lace ? DPYSF_LACE : 0) | (s->ham ? DPYSF_HAM : 0) | (s->ehb ? DPYSF_EHB : 0) |
+    q.flags = (unsigned short)((s->lace ? DPYSF_LACE : 0) | (s->ham ? DPYSF_HAM | (s->depth == 8 ? DPYSF_HAMTOP : 0) : 0) | (s->ehb ? DPYSF_EHB : 0) |
                                DPYSF_MOTION | DPYSF_BACK | (nopointer ? 0 : DPYSF_POINTER) |
                                (s->hscroll ? DPYSF_SCROLL : 0));
     q.ncop = s->hscroll ? 1 : 0;
