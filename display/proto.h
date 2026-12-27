@@ -532,6 +532,7 @@ struct dpywin {
 #define WF_DROP         4    /* (D70 stage 9) the window takes drops (EV_DROP); a drag let go elsewhere is cancelled */
 #define WF_NOFOCUS      16   /* (D57 22.6) a new window leaves the keys where they are while its own program has them */
 #define WF_FRAME         32  /* (D57 22.8) a WK_GUEST window gets the server's frame all the same (an Amiga screen shown in a window) */
+#define WF_BACK          64  /* (D57 22.19) a new window comes up behind the others, not active (an AppIcon) */
 #define WF_UI           8    /* (D24 parity) the window's program answers EV_UI with WS_UI (its widgets, for wasabid) */
 
 struct dpyinfo {             /* DPY_WIN_INFO */
@@ -785,7 +786,8 @@ struct dpyev {
                              * 12 is left for D70 stage 9's EV_DROP). Not sent during a drag or a manager's menu grab */
 /* to the window manager */
 #define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind, 0x100: there before
-                             * the manager, 0x200: asks not to be given the keys (WF_NOFOCUS) */
+                             * the manager, 0x200: asks not to be given the keys (WF_NOFOCUS), 0x400: shown
+                             * behind the others, not active (WF_BACK) */
 #define EV_WM_FRAME     33  /* a click on a frame: code the part (FP_*), qual the buttons, x, y */
 #define EV_WM_KEY       34  /* a grabbed key: arg the grab's id, code the raw code */
 #define EV_WM_GONE      35  /* a window ended */

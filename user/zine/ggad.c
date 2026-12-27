@@ -97,11 +97,7 @@ void gx_itext(u8 *rp, const u8 *it, int x, int y)
 
 /* Image chains (DrawImage's): planar data, rows of whole words, plane after plane; PlanePick says which of the
  * canvas's planes get the next plane of data, PlaneOnOff what the others get */
-static int rp_depth(const u8 *rp)       /* the planes of the BitMap a RastPort draws into (a window's: its screen's) */
-{
-    const u8 *bm = rp ? (const u8 *)P32(rp, RP_BitMap) : 0;
-    return bm ? P8(bm, ZO_BitMap_Depth) : gx_depth;
-}
+void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt);
 void gx_image(u8 *rp, const u8 *im, int x, int y)
 {
     for (int k = 0; im && k < 64 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
@@ -116,24 +112,17 @@ void gx_image(u8 *rp, const u8 *im, int x, int y)
         int wpr = (w + 15) / 16 * 2, x0 = x + S16(im, 0), y0 = y + S16(im, 2);
         if (w <= 0 || h <= 0 || w > 2048 || h > 2048)
             continue;
-        P8(rp, RP_DrawMode) = 1;
-        for (int yy = 0; yy < h; yy++)
-            for (int xx = 0; xx < w; xx++) {
-                u32 pen = 0;
-                int src = 0;
-                for (int pl = 0, dep = rp_depth(rp); pl < dep; pl++) {
-                    int bit;
-                    if (pick >> pl & 1) {
-                        bit = data && src < d ? data[(u32)src * (u32)(wpr * h) + (u32)(yy * wpr) + (u32)(xx >> 3)] >>
-                                                    (7 - (xx & 7)) & 1 : 0;
-                        src++;
-                    } else
-                        bit = onoff >> pl & 1;
-                    pen |= (u32)bit << pl;
-                }
-                P8(rp, RP_FgPen) = (u8)pen;
-                c_WritePixel(rp, x0 + xx, y0 + yy);
-            }
+        u8 bm[ZO_BitMap_SIZEOF];        /* a BitMap of the planes as they go in: data, all ones or all zeros (22.19) */
+        memset(bm, 0, sizeof bm);
+        P16(bm, ZO_BitMap_BytesPerRow) = (u16)wpr, P16(bm, ZO_BitMap_Rows) = (u16)h;
+        P8(bm, ZO_BitMap_Depth) = 8;
+        for (int pl = 0, src = 0; pl < 8; pl++)
+            if (pick >> pl & 1) {
+                P32(bm, ZO_BitMap_Planes + 4 * pl) = data && src < d ? (u32)data + (u32)src * (u32)(wpr * h) : 0;
+                src++;
+            } else
+                P32(bm, ZO_BitMap_Planes + 4 * pl) = onoff >> pl & 1 ? ~0u : 0;
+        g_BltBitMapRastPort(bm, 0, 0, rp, x0, y0, w, h, 0xC0);
     }
 }
 

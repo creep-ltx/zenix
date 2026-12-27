@@ -988,6 +988,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   clients too while it is on; 127/8 always). Grows only by new words and files.
 - D57 22.6 (2026-12-27): the window flag `WF_NOFOCUS` 16 in `DPY_WIN_NEW` (no keys for the new window while a window of
   the same client has them) and `EV_WM_NEW`'s `arg` bit 0x200, which tells the manager so. An older manager ignores it.
+- D57 22.19 (2026-12-27): the window flag `WF_BACK` 64 in `DPY_WIN_NEW` (the new window comes up behind the others, not
+  active) and `EV_WM_NEW`'s `arg` bit 0x400 for it; an older server shows it in front.
 - D57 22.8 (2026-12-27): the window flag `WF_FRAME` 32 (a `WK_GUEST` window with the server's frame; an older server shows
   it without one); `WS_POINTER` for a `WK_OVERLAY` too. The file `~/.config/zine/screens`: lines `default window|full`,
   `key KEY|none` (display/lib/keys.c's names, a qualifier wanted) and `PROGRAM window|full` (the last word is the value: a

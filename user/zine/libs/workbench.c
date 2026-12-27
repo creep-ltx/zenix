@@ -22,6 +22,7 @@
 #define WA_Width 0x80000066u
 #define WA_Height 0x80000067u
 #define WA_IDCMP 0x8000006Au                /* WA_Dummy (TAG_USER + 99) + 7 */
+#define WA_Backdrop 0x80000085u         /* an icon lies under the windows (22.19) */
 #define WA_Borderless 0x80000088u
 #define WA_RMBTrap 0x8000008Au
 #define WA_SmartRefresh 0x8000008Du
@@ -200,7 +201,7 @@ u32 c_AddAppIconA(u32 id, u32 ud, const char *text, u8 *mp, u32 lock, u8 *dobj, 
     int x = 8 + s * SLOTW + (SLOTW - 4 - W) / 2, y = sh - H - 4;
     if (x + W > sw)
         x = sw - W;
-    u32 wt[] = { WA_Left, (u32)x, WA_Top, (u32)y, WA_Width, (u32)W, WA_Height, (u32)H, WA_Borderless, 1,
+    u32 wt[] = { WA_Left, (u32)x, WA_Top, (u32)y, WA_Width, (u32)W, WA_Height, (u32)H, WA_Borderless, 1, WA_Backdrop, 1,
                  WA_SmartRefresh, 1, WA_RMBTrap, 1, WA_IDCMP, 0, WA_PubScreen, (u32)scr, 0 };
     u32 ow[14] = { [A(0)] = 0, [A(1)] = (u32)wt };
     u8 *w = (u8 *)call(ib, -606, ow);   /* OpenWindowTagList */
@@ -217,8 +218,6 @@ u32 c_AddAppIconA(u32 id, u32 ud, const char *text, u8 *mp, u32 lock, u8 *dobj, 
     a->id = id, a->ud = ud, a->port = mp, a->win = w, a->slot = (u8)s;
     icon[k] = a;
     draw(w, dobj, text, W, H);
-    u32 bk[14] = { [A(0)] = (u32)w };
-    call(ib, -306, bk);                 /* WindowToBack: an icon lies under the windows (22.19) */
     return (u32)a;
 }
 

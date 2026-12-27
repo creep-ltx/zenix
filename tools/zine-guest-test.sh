@@ -993,7 +993,7 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1148,6 +1148,8 @@ g_checks() {    # $1 the part
     check "$1: a digits-only string (MUIA_String_Accept) refusing a letter" $?
     has '^gmui: iconified 1$' && has 'zine: gmui: workbench.library [0-9.]* loaded' && has 'zine: gmui: window [0-9]* at 34,2[0-9]* size'
     check "$1: iconified by MUI: workbench.library's AppIcon, a small window at the desktop's lower left" $?
+    has 'zdesk: event 32 win [0-9]* code 0 arg 1[05][0-9][0-9] at'
+    check "$1: the AppIcon's window asked to come up behind the others (WF_BACK: 1024 in EV_WM_NEW's arg)" $?
     has '^gmui: iconified 0$' && grep -a -B3 '^g2-70' "$L" | grep -aq '^rc=0'
     check "$1: the AppIcon's double-click brings the MUI program back (its AppMessage), then its Quit" $?
     has '^gmui: virt left [1-9]'

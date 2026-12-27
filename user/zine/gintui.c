@@ -744,7 +744,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     memset(&d, 0, sizeof d);
     d.kind = WK_GUEST;
     d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0) |
-                    (fl & WFLG_ACTIVATE ? 0 : WF_NOFOCUS));
+                    (fl & WFLG_ACTIVATE ? 0 : WF_NOFOCUS) |
+                    ((fl & (0x100 | WFLG_ACTIVATE)) == 0x100 ? WF_BACK : 0));    /* WFLG_BACKDROP (22.19) */
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
         d.minw = (unsigned short)(minw > 0 ? minw : bl + br + 40);

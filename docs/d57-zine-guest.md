@@ -3578,4 +3578,10 @@ Measured on AmigaOS 3.1 with a small program that runs there and in ZINE; `gcall
 - **A gadget class's RastPort** (`gpr_RPort` and `ObtainGIRPort`; gboopsi's "gadget rastport"): the pens 1 and 0,
   JAM1, no area pattern, whatever the window's own holds; ZINE gave a copy of the window's (JAM2), and DesignWorks's
   disabled tools were a grey pattern without their pictures.
-- **An AppIcon** opens under the windows, as an icon on Workbench does; it lay on top of DesignWorks's screen.
+- **`DrawImage`** leaves the RastPort's pens and mode as they were ("drawimage"), and draws 32 pixels at a time
+  through the CPU's blit instead of pixel by pixel.
+- **An AppIcon** opens under the windows, as an icon on Workbench does; it lay on top of DesignWorks's screen. It is a
+  backdrop window (`WA_Backdrop`, until now ignored on the desktop), and a new window flag `WF_BACK` 64 has the display
+  server put it there from its start (`EV_WM_NEW`'s `arg` bit 0x400 tells the desktop). Sent to the back afterwards, it
+  sometimes came up in front all the same: the desktop's own raising came last. A backdrop window that asks to be
+  active (`WA_Activate`) comes up in front as before.

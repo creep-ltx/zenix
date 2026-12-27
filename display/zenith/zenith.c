@@ -391,6 +391,13 @@ static int wm_event(struct dpyev *e)
             return 1;
         }
         place_new(w, e);
+        if (e->arg & 0x400) {           /* (D57 22.19) behind the others, not active: a program's icon */
+            dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
+            panel_draw();
+            if (verbose)
+                dprintf(1, "zenith: window %d \"%s\" at the back\n", w->id, w->title);
+            return 1;
+        }
         if (e->arg & 0x200) {           /* (D57 22.6) its program keeps the keys where they are: on top, not active */
             dpy_call(DPY_WM_STACK, (u32)w->id, 0, 0, 0);
             dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);

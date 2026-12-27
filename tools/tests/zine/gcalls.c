@@ -395,6 +395,33 @@ static void check_lines(void)
     }
     ok("line pattern", p && !bad, bad, rp[30]);
 }
+/* DrawImage: PlanePick, PlaneOnOff, a width that is no whole word, and the RastPort left as it was (22.19) */
+static void check_image(void)
+{
+    static u8 rp[100], im[20];
+    static const u16 bits[4] = { 0xA5C3, 0x9000, 0x0FF0, 0x6000 };  /* 20 pixels wide, two rows */
+    u32 r = (u32)rp, bm = C(Gfx, -918, _r[D0] = 64, _r[D1] = 8, _r[D2] = 3, _r[D3] = 1), bad = 0;
+    u32 chip = C(Sys, -198, _r[D0] = 8, _r[D1] = 2);
+    C(Gfx, -198, _r[A1] = r), *(u32 *)(rp + 4) = bm;
+    if (bm && chip) {
+        for (int i = 0; i < 4; i++)
+            ((u16 *)chip)[i] = bits[i];
+        *(u16 *)(im + 4) = 20, *(u16 *)(im + 6) = 2, *(u16 *)(im + 8) = 1, *(u32 *)(im + 10) = chip, im[14] = 2, im[15] = 1;
+        rp[25] = 5, rp[26] = 4, rp[28] = 0;
+        C(Int, -114, _r[A0] = r, _r[A1] = (u32)im, _r[D0] = 3, _r[D1] = 1);
+        for (int y = 0; y < 5; y++)
+            for (int x = 0; x < 40; x++) {
+                int in = x >= 3 && x < 23 && y >= 1 && y < 3, k = x - 3;
+                u32 want = in ? 1u | (u32)(bits[(y - 1) * 2 + k / 16] >> (15 - k % 16) & 1) << 1 : 0;
+                bad += rpx(r, x, y) != want;
+            }
+    }
+    ok("drawimage", bm && chip && !bad && rp[25] == 5 && rp[26] == 4 && !rp[28], bad, rp[25] << 8 | rp[28]);
+    if (chip)
+        C(Sys, -210, _r[A1] = chip, _r[D0] = 8);
+    if (bm)
+        C(Gfx, -924, _r[A0] = bm);
+}
 static void check_borders(void)
 {
     static const struct { u32 fl; s16 l, t, w, h; u16 gf, act; u8 want[4]; } b[] = {    /* left, top, right, bottom */
@@ -526,6 +553,7 @@ int gmain(void)
     check_layer();
     check_lines();
     check_borders();
+    check_image();
     check_frame();
     check_onepic();
     static u32 cw[2];
