@@ -123,6 +123,8 @@ FILES
     ~/.config/zenith-write/words     the user's own words, one a line
     ~/.cache/zenith-office/clip-write
                                      the text copied last, with its looks
+    ~/.config/zenith-write/recent    the last 12 files opened or saved: File,
+                                     Recent shows the newest ten
     ~/.cache/zenith-office/unsaved/zenith-write-...
                                      the unsaved document of a Write that
                                      runs, or ended without saving

@@ -247,7 +247,8 @@ def script(part):
         s += key(0x56, None, 300) + key(DOWN, None, 300) * 2 + key(LEFT, None, 300) * 5 + key(RIGHT, SHIFT, 300) + dump("chart-moved", w, h)                # F7, the arrows
         s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
-        s += ctrl("s", 700) + ctrl("w", 800)
+        s += ctrl("s", 700)
+        s += key(RET, None, 3000) + key(TAB, SHIFT, 500) + key(RIGHT, None, 300) * 4 + dump("chart-kinds", w, h) + key(RET, None, 3000) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
         s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
     elif part == "kept":
         w, h = 800, 600
@@ -269,9 +270,13 @@ def script(part):
         # Format, Wrap the text (its last line) on the long note, a longer one typed: its row gets as high as it needs
         s += key(F5) + typ("A8\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 16 + key(RET, pause=600) + dump("kept-wrap", w, h)
         s += typ("one two three four five six seven eight nine\n") + dump("kept-wrap2", w, h)
+        # Alt+J: a weekday typed in H1 goes on down to H4
+        s += key(F5) + typ("H1\n") + typ("Mon\n") + key(F5) + typ("H1:H4\n") + key(0x26, 0x64, pause=600)
         # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
         s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
-        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 900) + ctrl("w", 800)
+        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + key(F5) + typ("H30\n") + typ("=pmt(1%,12,-1000)\n") + key(UP) + dump("kept-functions", w, h) + ctrl("s", 1500)
+        # File, Recent: its first, which is this document again
+        s += ["key 0x40 0x66", "sleep 300"] + key(RIGHT, pause=300) + key(DOWN, pause=200) * 2 + key(RIGHT, pause=300) + dump("kept-recent", w, h) + key(RET, pause=3000) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -399,6 +404,7 @@ def run_check(out, serial, parts):
         check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
         a = ask(out, "costs.zsheet", "charts\nedit B2")
         check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
+        check(has("chart 0: kind 5, 3 series"), "chart: made points by the keys: the first column of numbers is their x")
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
     if "kept" in parts:
         i = say.index("kept") if "kept" in say else len(say)
@@ -423,8 +429,16 @@ def run_check(out, serial, parts):
         check(None not in p and p[0] != p[1] and p[1] != p[2], "kept: pictures of its row growing")
         a = ask(out, "kept.zsheet", "merged 0\nshow E1\nlooks E1\nshow E3")
         check(a[0] == "E1:F2" and a[1] == "Both years" and a[2].split()[1] == "2" and a[3] == "below", "kept: cells made one from the Format menu, Return leaves them below: %s" % a)
+        a = ask(out, "kept.zsheet", "show H2\nshow H4\nshow H5")
+        check(a == ["Tue", "Thu", ""] and "series: 3" in say, "kept: a series by Alt+J: %s" % a)
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("wrap2", "merged")]
         check(None not in p and p[0] != p[1], "kept: ... a picture of them")
+        a = ask(out, "kept.zsheet", "edit H30\nshow H30")
+        check(a[:1] == ["=PMT(1%,12,-1000)"] and a[1].startswith("88.8487") and "the functions' part loaded" in say, "kept: a function of the part loaded for it: %s" % a)
+        i = max([0] + [i for i, x in enumerate(say) if x.startswith("saved kept.zsheet")])
+        check(any(x.startswith("opened kept.zsheet") for x in say[i:]), "kept: File, Recent opens it again")
+        u = open(out + "/recent.txt").read()
+        check(u == "/root/zo/kept.zsheet\n", "kept: the file of recent documents: %r" % u)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]

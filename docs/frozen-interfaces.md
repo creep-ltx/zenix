@@ -1229,8 +1229,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   its references' layout, the functions' numbers (their place in `fx_fn[]`, display/office/fxfn.c: only added to at
   the end) and the built-in formats `FMT_*` 0-11 (display/office/fx.h). The keys file's action names of zenith-sheet,
   its settings `tools`, `grid-lines`. (Same branch, 2026-12-24, d127-office.md 16:) the chunks `HIDE`, `FILT` and `CHRT`, a
-  filter's kinds `FK_*` 1-3 and its texts (a day `\1yyyy-mm-dd`), a chart's kinds `CH_*` 1-4, `CF_LEGEND` 1 and the order of its
-  references; the chunks `PAGE` (2026-12-26, 14.8) with its flags `PS_*` 1, 2, 4, `NAMS` (14.9), `RULE` (14.10), `ROWH` (14.11) and `MERG` (14.12), a look's flags `ST_*` (8 wrapped); the function `SUBTOTAL` is number 110; the parts' paths `/usr/lib/zenith-office/filter` and `chart`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
+  filter's kinds `FK_*` 1-3 and its texts (a day `\1yyyy-mm-dd`), a chart's kinds `CH_*` 1-5 (5 points, 2026-12-27: a series' labels are its x), `CF_LEGEND` 1 and the order of its
+  references; the chunks `PAGE` (2026-12-26, 14.8) with its flags `PS_*` 1, 2, 4, `NAMS` (14.9), `RULE` (14.10), `ROWH` (14.11) and `MERG` (14.12), a look's flags `ST_*` (8 wrapped); the function `SUBTOTAL` is number 110, those of display/office/fxmore.def 111 to 233 in its order (2026-12-27; an older Sheet keeps the value of a formula with one, not the formula); the parts' paths `/usr/lib/zenith-office/filter`, `chart` and `functions`. The part's path `/usr/lib/zenith-office/files` and what Sheet names itself in other programs' files ("Zenith Sheet": `docProps/app.xml`'s `Application`,
   `meta:generator`), by which it knows numbers of 18 digits. libzt: the widget kind `ZW_SHEET`, `zt_w`'s
   new last field `ext`, whose struct begins with the grid's `struct zts_ops` (display/zt/ztint.h; grows at its end), and the hooks the
   grid calls: `zt__field_key`, `zt__text_y`, `zt__clip`, `zt__qual`, `zt__arw`, `zt__arrows`, `zt__arrow_at`, under `__zl_abi_10`. The grid
@@ -1266,6 +1266,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
   transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
   The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.
+- **D127 23 (File, Recent, 2026-12-27; display/lib/recent.c):** `~/.config/PROG/recent` of zenith-edit, zenith-sheet, zenith-write, zenith-budget and zenith-base: whole paths,
+  one a line, the newest first, at most 12 kept.
 - **D127 22 (unsaved work kept, branch office-keep, 2026-12-26; display/office/keep.c):** the files
   `~/.cache/zenith-office/unsaved/PROG-*`: a document, its path, then 8 big-endian longs (process, time, the file's size and time, the
   path's length, the document's length, 0, `ZKP1`); an update must still offer what the version before it kept. The setting

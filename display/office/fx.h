@@ -6,6 +6,7 @@
  *   fxeval.c   the byte code run; the operators; fxfn.c the functions
  *   numfmt.c   numbers, dates and times as text by a format code; typed text as a value
  *   book.c     sheets, cells, undo, rows and columns inserted and removed
+ *   series.c   a column or row that goes on: 1, 2, 3; Monday, Tuesday
  *   filter.c   rows that are not shown, by hand or by a filter
  *   chart.c    what a document keeps of a chart
  *   recalc.c   who depends on whom, recalculation
@@ -230,6 +231,7 @@ int bk_rowh(struct book *b, int sh, int r, int n);      /* n lines high by hand;
 int bk_rawrowh(struct sheet *s, int r, int v);          /* a RH_* byte straight in -> 0, -ENOMEM */
 /* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
 int bk_copy(struct book *b, const struct book *src, const struct area *from, int sh, int r, int c, int nr, int nc);
+int bk_series(struct book *b, const struct area *a, int right);    /* series.c: the empty cells go on as those before began -> how many, -errno */
 int bk_move(struct book *b, const struct area *from, int sh, int r, int c);      /* who read them reads them there */
 int bk_sort(struct book *b, const struct area *a, int key, int down);   /* its rows, by the column key */
 void bk_block(const struct book *b, int sh, int r, int c, struct area *a);     /* the filled cells around one */
@@ -258,7 +260,7 @@ int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno
 int bk_mkfmt(struct book *b, const char *code);
 
 /* ---- charts (chart.c) ---- */
-enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE };        /* (a file's numbers: frozen) */
+enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE, CH_POINTS };     /* (a file's numbers: frozen; points: their labels are the x) */
 #define CF_LEGEND 1
 extern const unsigned ch_hue[8];        /* the series' colours */
 #define CH_SERIES 64
@@ -448,14 +450,20 @@ void fx_deref(struct fxctx *x, struct val *v);  /* an area to one value */
 int fx_cmp(const struct val *a, const struct val *b);   /* numbers < texts < yes/no; texts without case */
 int fx_decerr(int e);                   /* DEC_* -> E_* */
 
-struct fndef { const char *name; u8 min, max, flags; void (*fn)(struct fxctx *x, struct val *a, int n, struct val *out); };
+typedef void fx_fun(struct fxctx *x, struct val *a, int n, struct val *out);
+struct fndef { const char *name; u8 min, max, flags; fx_fun *fn; };     /* fn 0: the part's (or the compiler's own) */
 #define FNF_REF 1                       /* a cell given alone is given as itself, not its value */
 #define FNF_VOL 2
 #define FNF_HID 8                       /* what it answers depends on the rows shown */
 #define FNF_ERR 4                       /* called with errors among its arguments too (the others give the first back) */
 extern const struct fndef fx_fn[];      /* by number (the byte code's: only added to) */
 extern const int fx_nfn;
-enum { FN_IF, FN_IFERROR, FN_IFNA };    /* (the compiler's own: jumps) */
+/* the part `functions` (d127-office.md 24): the functions of fxmore.def, after the program's own. fx_load, the program's, gives
+ * what runs them the first time one of them is computed, 0 when there is none: they answer #NAME? then */
+typedef void fx_part(int i, struct fxctx *x, struct val *a, int n, struct val *out);     /* function FN_MORE + i */
+extern fx_part *(*fx_load)(void);
+#define FUNCTIONS_PART "/usr/lib/zenith-office/functions"
+enum { FN_IF, FN_IFERROR, FN_IFNA, FN_MORE = 111 };    /* (the compiler's own: jumps) */
 int fx_findfn(const char *name, int n); /* -1: none */
 
 /* ---- numbers and text (numfmt.c) ---- */

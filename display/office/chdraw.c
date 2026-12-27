@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* A chart drawn (chart.h): columns, bars, lines or a pie from the cells as they are now. Whole numbers only; the angles by
+/* A chart drawn (chart.h): columns, bars, lines, points or a pie from the cells as they are now. Whole numbers only; the angles by
  * the exact decimals' sine. On a screen everything is made of fills, with soft edges where the server blends; few pens
  * are told apart by lines in the areas and by the marks on the lines. */
 #include "libz.h"
@@ -13,7 +13,7 @@ static const unsigned dark_hue[8] = { 0x3987E5, 0xD95926, 0x199E70, 0xC98500, 0x
 #define MOSTN 4096                      /* points of a series */
 #define SLICES 12
 
-struct series { const u8 *tok[3]; struct dec *v; u8 *has; int n; };
+struct series { const u8 *tok[3]; struct dec *v, *x; u8 *has; int n; };    /* x: of points */
 static struct chdraw *D;
 static const struct book *B;
 static int own;
@@ -202,7 +202,7 @@ static int cut(int bold, char *t, int n, int room)      /* t made to fit: "House
 }
 
 /* ================================================================ the axis */
-static struct dec ax_lo, ax_span;
+static struct axis { struct dec lo, span; char code[80]; } axes[2], *ax = axes;    /* (points have two) */
 static struct dec pow10_(int e, int m) { struct dec d = dec_of(m); d.e = (short)(d.e + e); return d; }
 /* round steps from below lo to above hi, about `want` of them -> how many, *step */
 static int steps(struct dec *lo, struct dec *hi, int want, struct dec *step)
@@ -231,32 +231,48 @@ static int pos(const struct dec *v, int len)    /* a value's place along the axi
 {
     struct dec d = *v, l = dec_of(len);
     int p = 0;
-    if (dec_sub(&d, &ax_lo) || dec_mul(&d, &l) || dec_div(&d, &ax_span) || dec_round(&d, 0, 0)) return 0;
+    if (dec_sub(&d, &ax->lo) || dec_mul(&d, &l) || dec_div(&d, &ax->span) || dec_round(&d, 0, 0)) return 0;
     dec_toint(&d, &p);
     return p < 0 ? 0 : p > len ? len : p;
 }
-static char ax_code[80];
 /* how the axis writes its numbers: as the first value does, with as many decimals as the steps need */
 static void ax_format(const char *f, const struct dec *step)
 {
     struct dec s = *step;
     int pct = strchr(f, '%') != 0, n;
-    if (nf_isdate(f)) { snprintf(ax_code, sizeof ax_code, "%s", f); return; }
+    if (nf_isdate(f)) { snprintf(ax->code, sizeof ax->code, "%s", f); return; }
     if (pct) s.e = (short)(s.e + 2);
     dec_strip(&s);
     n = s.e < 0 ? -s.e : 0;
     if (n > 15) n = 15;
-    if (!pct && !strstr(f, "#,") && !n) { strcpy(ax_code, "0"); return; }
-    if (!pct && !strstr(f, "#,") && n > 6) { ax_code[0] = 0; return; }
-    snprintf(ax_code, sizeof ax_code, "%s%s%.*s%s", strstr(f, "#,") ? "#,##0" : "0", n ? "." : "", n, "000000000000000", pct ? "%" : "");
+    if (!pct && !strstr(f, "#,") && !n) { strcpy(ax->code, "0"); return; }
+    if (!pct && !strstr(f, "#,") && n > 6) { ax->code[0] = 0; return; }
+    snprintf(ax->code, sizeof ax->code, "%s%s%.*s%s", strstr(f, "#,") ? "#,##0" : "0", n ? "." : "", n, "000000000000000", pct ? "%" : "");
 }
 static int ax_text(const struct dec *d, char *t)
 {
     struct val v;
     v.d = *d;
     v.t = VT_NUM;
-    if (ax_code[0]) return nf_format(ax_code, &v, B->point, t, 60, 0);
+    if (ax->code[0]) return nf_format(ax->code, &v, B->point, t, 60, 0);
     return dec_text(d, 6, B->point, t);
+}
+static void ax_set(const struct dec *lo, const struct dec *hi) { ax->lo = *lo; ax->span = *hi; dec_sub(&ax->span, lo); }
+static void ax_near(struct dec *lo, struct dec *hi)     /* lines and points far from nothing have an axis of their own, others begin there */
+{
+    struct dec far = *hi, z = dec_of(0), six = dec_of(6);
+    dec_sub(&far, lo);
+    dec_mul(&far, &six);
+    if (!lo->neg && lo->m && dec_cmp(&far, hi) > 0) *lo = z;
+    if (hi->neg) { far = *lo; dec_sub(&far, hi); dec_mul(&far, &six); if (dec_cmp(&far, lo) < 0) *hi = z; }
+}
+static int ax_wide(const struct dec *lo, const struct dec *step, int nt)        /* its widest number */
+{
+    struct dec t = *lo;
+    char s[128];
+    int most = 0;
+    for (int i = 0; i <= nt; i++, dec_add(&t, step)) { int q = tw(0, s, ax_text(&t, s)); if (q > most) most = q; }
+    return most;
 }
 
 /* ================================================================ the chart */
@@ -270,7 +286,8 @@ static void key_mark(int kind, int i, int x, int y, int w)      /* a series besi
     if (kind == CH_LINE) {
         line(x, y + D->th / 2, x + w, y + D->th / 2, 2 * D->px, k->a);
         mark(i, x + w / 2, y + D->th / 2, k->a);
-    } else box(x, y + (D->th - h) / 2, w, h, k);
+    } else if (kind == CH_POINTS) mark(i, x + w / 2, y + D->th / 2, k->a);
+    else box(x, y + (D->th - h) / 2, w, h, k);
 }
 /* names in rows from y down (measure: only counted) -> the rows' height */
 static int legend(int kind, const char (*nm)[64], int n, int x, int y, int w, int column, int measure)
@@ -392,9 +409,63 @@ static void pie(int x, int y, int w, int h, int with)
         line(cx, cy, cx + (int)((long long)(r + D->px) * WIDE * dir[i][0] / 16384), cy + (int)((long long)(r + D->px) * dir[i][1] / 16384), D->alpha || D->poly ? 2 * D->px : D->px, D->bg);
     if (D->alpha) rim(cx, cy, r);
 }
-static void plot(const struct chart *c, int x, int y, int w, int h)     /* columns, bars, lines and their axes */
+/* points: the axis of their y is axes[0], nt steps from its lo, its numbers lab wide */
+static void points(int x, int y, int w, int h, int lab, int nt, const struct dec *ystep)
 {
-    int bar = c->kind == CH_BAR, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
+    int gap = D->th / 3, side = gap * WIDE, px = D->px, any = 0, x0 = x + lab + side, y0 = y + D->th / 2, y1 = y + h - D->th - gap, xl = 0, xt = 0;
+    struct dec lo = dec_of(0), hi = lo, step, t;
+    const struct cell *k0 = 0;
+    struct along l;
+    char s[128];
+    for (int i = 0; i < ns; i++)
+        for (int k = 0; k < S[i].n; k++) {
+            if (!S[i].has[k]) continue;
+            const struct dec *v = &S[i].x[k];
+            if (!any++) lo = hi = *v;
+            else if (dec_cmp(v, &lo) < 0) lo = *v;
+            else if (dec_cmp(v, &hi) > 0) hi = *v;
+        }
+    ax_near(&lo, &hi);
+    for (int i = 0; i < ns && !k0; i++) { begin(&l, S[i].tok[1]); while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0; }
+    ax = &axes[1];
+    for (int want = 10; ; want = want > xt ? xt - 1 : want - 1) {       /* as many numbers as there is room for */
+        struct dec a = lo, b = hi;
+        if (want < 1 || !(xt = steps(&a, &b, want, &step))) return;
+        ax_set(&a, &b);
+        ax_format(k0 ? B->fmt[B->style[k0->style].fmt] : "General", &step);
+        xl = ax_wide(&a, &step, xt);
+        if (xt == 1 || (xl + 2 * side) * xt <= x + w - x0 - xl / 2) break;
+    }
+    int x1 = x + w - xl / 2, wide = x1 - x0, high = y1 - y0;
+    if (wide < 4 * px || high < 4 * px) return;
+    t = ax->lo;
+    for (int i = 0; i <= xt; i++, dec_add(&t, &step)) {
+        int p = x0 + pos(&t, wide), n = ax_text(&t, s), q = tw(0, s, n), at = p - q / 2 < x ? x : p - q / 2;
+        fill(p, y0, px, high, t.m ? D->line : D->fg);
+        if (at + q <= x + w + px) D->text(D, 0, at, y1 + gap, D->fg, s, n);
+    }
+    ax = axes;
+    t = ax->lo;
+    for (int i = 0; i <= nt; i++, dec_add(&t, ystep)) {
+        int p = y1 - pos(&t, high), n = ax_text(&t, s), q = tw(0, s, n);
+        fill(x0, p, wide, px, t.m ? D->line : D->fg);
+        D->text(D, 0, x0 - side - q, p - D->th / 2, D->fg, s, n);
+    }
+    for (int i = 0; i < ns; i++)
+        for (int k = 0, ox = -1, oy = -1; k < S[i].n; k++) {
+            if (!S[i].has[k]) continue;
+            ax = &axes[1];
+            int qx = x0 + pos(&S[i].x[k], wide), qy;
+            ax = axes;
+            qy = y1 - pos(&S[i].v[k], high);
+            if (qx != ox || qy != oy) mark(i, qx, qy, D->look[i % CH_PENS].a);
+            ox = qx;
+            oy = qy;
+        }
+}
+static void plot(const struct chart *c, int x, int y, int w, int h)     /* columns, bars, lines, points and their axes */
+{
+    int bar = c->kind == CH_BAR, xy = c->kind == CH_POINTS, free = xy || c->kind == CH_LINE, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
     struct dec lo = dec_of(0), hi = lo, step, t;
     char s[128];
     if (!np) return;
@@ -402,37 +473,27 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         for (int k = 0; k < S[i].n; k++) {
             if (!S[i].has[k]) continue;
             const struct dec *v = &S[i].v[k];
-            if (!any++ && c->kind == CH_LINE) { lo = hi = *v; continue; }
+            if (!any++ && free) { lo = hi = *v; continue; }
             if (dec_cmp(v, &lo) < 0) lo = *v;
             if (dec_cmp(v, &hi) > 0) hi = *v;
         }
     if (!any) return;
-    if (c->kind == CH_LINE) {           /* a line that stays far from nothing has an axis of its own */
-        struct dec far = hi, z = dec_of(0), six = dec_of(6);
-        dec_sub(&far, &lo);
-        dec_mul(&far, &six);
-        if (!lo.neg && lo.m && dec_cmp(&far, &hi) > 0) lo = z;
-        if (hi.neg) { far = lo; dec_sub(&far, &hi); dec_mul(&far, &six); if (dec_cmp(&far, &lo) < 0) hi = z; }
-    }
+    if (free) ax_near(&lo, &hi);
+    ax = axes;
     int len = bar ? w : h, nt = steps(&lo, &hi, bar ? len / (5 * D->th) : len / (2 * D->th) > 10 ? 10 : len / (2 * D->th), &step), lab = 0, clab = 0;
     if (!nt) return;
-    ax_lo = lo;
-    ax_span = hi;
-    dec_sub(&ax_span, &lo);
+    ax_set(&lo, &hi);
     const struct cell *k0 = 0;
     struct along l;
     for (int i = 0; i < ns && !k0; i++) { begin(&l, S[i].tok[2]); while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0; }
     ax_format(k0 ? B->fmt[B->style[k0->style].fmt] : "General", &step);
     for (int again = 0; ; again++) {
-        lab = 0;
-        t = lo;
-        for (int i = 0; i <= nt; i++, dec_add(&t, &step)) { int q = tw(0, s, ax_text(&t, s)); if (q > lab) lab = q; }
+        lab = ax_wide(&lo, &step, nt);
         if (!bar || again || (lab + 2 * side) * nt <= len * 2 / 3) break;
         if (!(nt = steps(&lo, &hi, len * 2 / 3 / (lab + 2 * side), &step))) return;       /* (numbers too wide to stand beside each other so close) */
-        ax_lo = lo;
-        ax_span = hi;
-        dec_sub(&ax_span, &lo);
+        ax_set(&lo, &hi);
     }
+    if (xy) { points(x, y, w, h, lab, nt, &step); return; }
     /* the labels of the points: how wide the widest is */
     const struct cell *k = 0;
     int texts = 0;
@@ -549,6 +610,18 @@ static void draw(const struct book *b, int sh, const struct chart *c, struct chd
         for (; S[i].n < most && next(&l, &k); S[i].n++)
             if ((S[i].has[S[i].n] = k && k->v.t == VT_NUM)) S[i].v[S[i].n] = k->v.d;
         if (S[i].n > np) np = S[i].n;
+        if (c->kind != CH_POINTS) continue;
+        if (!(S[i].x = malloc((size_t)most * sizeof *S[i].x))) { bad = 1; break; }
+        for (int any = 0, two = 0; two < 2; two++) {    /* a point without an x is none; no x at all: 1, 2, 3 .. */
+            begin(&l, S[i].tok[1]);
+            for (int q = 0; q < S[i].n; q++) {
+                int is = next(&l, &k) && k && k->v.t == VT_NUM;
+                if (!two) any |= is;
+                else if (is) S[i].x[q] = k->v.d;
+                else if (any) S[i].has[q] = 0;
+                else S[i].x[q] = dec_of(q + 1);
+            }
+        }
     }
     static const u8 none = OP_MISS;
     cats = bad || !ns ? &none : S[0].tok[1];
@@ -565,7 +638,7 @@ static void draw(const struct book *b, int sh, const struct chart *c, struct chd
     }
     const char *say = bad ? "Not enough memory" : !np ? "No numbers" : 0;
     if (say) { n = (int)strlen(say); d->text(d, 0, x + (w - tw(0, say, n)) / 2, y + h / 2 - d->th, d->fg, say, n); }
-    for (i = 0; S && i < ns; i++) { free(S[i].v); free(S[i].has); }
+    for (i = 0; S && i < ns; i++) { free(S[i].v); free(S[i].x); free(S[i].has); }
     free(S);
     S = 0;
 }

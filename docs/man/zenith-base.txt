@@ -97,6 +97,8 @@ FILES
                 "cache-pages N" the pages of 4 KB kept in memory (32 on
                 a small machine, 256 otherwise), "last FILE" the
                 database opened without a name
+    ~/.config/zenith-base/recent    the last 12 databases opened: File,
+                Recent shows the newest ten
     /usr/lib/zenith-office/sheets   the part loaded to write and read
                 sheets and PDF (with zenith-sheet's parts files and pdf)
 

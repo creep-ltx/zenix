@@ -477,6 +477,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                  ("f", 0o644, "build:zenith-office-files", "/usr/lib/zenith-office/files"),   # (.xlsx and .ods)
                                  ("f", 0o644, "build:zenith-office-filt", "/usr/lib/zenith-office/filter"),   # (a filter's question)
                                  ("f", 0o644, "build:zenith-office-chart", "/usr/lib/zenith-office/chart"),   # (charts)
+                                 ("f", 0o644, "build:zenith-office-functions", "/usr/lib/zenith-office/functions"),   # (the rarer functions)
                                  ("f", 0o644, "display/office/sheet.app", "/usr/share/zenith/apps/sheet.app")],
                 # DESIGN D127 6.2: Zenith Office's home budget, its part that makes sheets and PDFs, its launcher entry
                 "zenith-budget": [("f", 0o755, "build:zenith-budget.zx", "/bin/zenith-budget"),

@@ -141,6 +141,8 @@ FILES
     ~/.config/zenith-budget/keys      the keys
     ~/.config/zenith-budget/settings  document PATH, autosave MINUTES (0-60),
                                       window W H (kept by the program)
+    ~/.config/zenith-budget/recent    the last 12 files opened or saved: File,
+                                      Recent shows the newest ten
     ~/.cache/zenith-office/unsaved/zenith-budget-...
                                       the unsaved document of a Budget that
                                       runs, or ended without saving

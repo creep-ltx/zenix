@@ -9,7 +9,7 @@ static struct zt_win *win;
 static struct zt_w *kind, *f_title, *f_data, *way, *legend, *note;
 static char title[200], data[40], was[40], said[80];
 static int was_way;
-static const char *const kinds[] = { "Columns", "Bars", "Lines", "Pie" }, *const ways[] = { "In columns", "In rows" };
+static const char *const kinds[] = { "Columns", "Bars", "Lines", "Pie", "Points" }, *const ways[] = { "In columns", "In rows" };
 
 static void finish(int how, struct chart *c)
 {
@@ -66,7 +66,9 @@ static void ok(struct zt_w *w)
     struct chart *c;
     struct area a;
     (void)w;
-    if (o && (!data[0] || (!strcmp(data, was) && dir == was_way))) c = ch_new(kind->value + 1, fl, title, (int)strlen(title), ch_code(o), o->len, o->nser);
+    /* (points take their x from a column of numbers: a chart that becomes one, or was one, is made anew) */
+    int same = !data[0] || (!strcmp(data, was) && dir == was_way && (kind->value + 1 == CH_POINTS) == (o && o->kind == CH_POINTS));
+    if (o && same) c = ch_new(kind->value + 1, fl, title, (int)strlen(title), ch_code(o), o->len, o->nser);
     else {
         int n = (int)strlen(data);
         if (!n || fx_parse_area(data, n, &a) != n) { complain("The numbers: an area such as A3:D9"); return; }
@@ -116,7 +118,7 @@ int chart_ask(struct chartjob *j)
     strcpy(was, data);
     was_way = dir;
     struct zt_w *root = zt_vbox(), *r;
-    kind = zt_add(root, zt_segment(kinds, 4, c ? c->kind - 1 : 0, on_kind));
+    kind = zt_add(root, zt_segment(kinds, 5, c ? c->kind - 1 : 0, on_kind));
     f_title = field(row(root, "Title"), title, sizeof title);
     f_data = field(row(root, "Cells"), data, sizeof data);
     r = row(root, "Series");

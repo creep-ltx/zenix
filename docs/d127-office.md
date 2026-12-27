@@ -257,7 +257,7 @@ A clipboard of several types at once is a possible later, additive change to `DP
 | `odt-r`, `odt-w` | an .odt opened, saved | 18 KB, 12 KB |
 | `docx-r`, `docx-w` | a .docx opened, saved | 22 KB, 14 KB |
 | `rtf-r`, `rtf-w` | an .rtf opened, saved | 12 KB, 6 KB |
-| `fn-fin`, `fn-stat`, `fn-eng` | a formula names one of their functions | 6-12 KB each |
+| `functions` (built as one, 24) | one of its functions is computed | 41 KB |
 | `chart` | the first chart drawn or exported | 15-20 KB |
 | `spell` + a dictionary package | spell checking switched on | 15 KB + 0.5-1.5 MB in memory |
 | later: `xls-r` (libxls-style), `doc-r` (text only), `sqlite` (Base) | if the partner wants them | 30-60 KB, 30 KB, about 450 KB |
@@ -451,7 +451,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
 | `display/office/fx.h` | every call of the core |
 | `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
-| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The rest: section 24 |
 | `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
 | `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
 | `numfmt.c` | format codes, dates, typed text as a value |
@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: the function parts.
+(Charts and filters: section 16; recent files: 23; the function parts: 24.)
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -614,6 +614,17 @@ spanned columns and rows with covered cells; both ways. zenith-sheet +7.0 KB, `f
 `tools/office-host-test.sh merge` (17: LibreOffice both ways, 18,000 random steps undone to the same document, 20,000 damaged
 copies), `tools/host/ztsheet-test.sh` (the random moves with random areas), the menu in `tools/office-test.sh kept`. Not on a real Amiga
 yet.
+
+### 14.13 Fill series (2026-12-27, branch sheet-fill)
+
+`series.c`, `bk_series`: each column of the chosen area (one row chosen: along it) goes on as its filled cells down to the
+first empty one began. Numbers by an exact decimal step (one alone by 1), dates by days, or by months when every step is
+the same number of months on the same day (a month without that day: its last); the English names of days and months,
+written as the first one is; a text with up to nine digits at its end, their zeros kept. Uneven steps, formulas and everything else are
+repeated by `bk_copy`, so references move. The looks repeat with the cells that began it. Rows a filter hides and
+cells under a merged one are passed over; a number or date that runs out stops it, said. Undone as one step. Edit, Fill series, or
+Alt+J. zenith-sheet +4.2 KB. Tests: `tools/office-host-test.sh series` (24), the key in `tools/office-test.sh kept`. Not on a real
+Amiga yet.
 
 ## 15. As built: other programs' files, speed, few colours (2026-12-24, branch office-found)
 
@@ -757,6 +768,10 @@ window waits while it is open.
 - **The axis** goes from and to a multiple of 1, 2 or 5 times a power of ten, from nothing unless lines stay far from it, and
   writes numbers as the cells do with the decimals its steps need. Labels are thinned out, or cut when they are few texts.
 - **Live:** a cell that a series reads makes only the chart's rectangle draw again.
+- **Points** (2026-12-27, kind 5): two axes of numbers. The first column (or row) with numbers or days is the x of the others, kept where
+  the other kinds keep a series' labels, so nothing in the format is new but the number; an older Sheet leaves such a chart out and
+  says so (2.8 KB more in the charts' part, 1.9 KB in the files part, none in the program). A point without an x is not drawn; with no x at all they are 1, 2, 3. Only marks, no lines between them. A chart changed to points, or
+  from them, is made again from its cells.
 - **Bars** start at the top, as they are read; the files say so (Excel's own start at the bottom).
 
 ### 16.4 In files
@@ -764,13 +779,13 @@ window waits while it is open.
 `FORM ZSHT` (version 1, chunks added; an older Sheet passes over them): `HIDE`: a u32 for each 32 rows, the first
 row the lowest bit. `FILT`: four u32 (first row and column, last row and column), then for each condition: u16 column, u8 kind (1 values, 2
 conditions, 3 the largest), u8 both hold, u8 flags of kind 3 (1 the smallest, 2 per cent), u8 0, u16 how many texts (or rows), u32
-their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie), u8 flags (1
+their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie, 5 points: the labels are the x), u8 flags (1
 names shown), u8 series, u8 the title's length, u16 the code's, the title, the code.
 
 `.xlsx`: `autoFilter`, `hidden`, drawings and charts with their relations. `.ods`: database ranges, a row's `visibility`, `Object N` for each
 chart. Both ways, through LibreOffice too: places, series, titles and names came back the same. A chart of another kind,
 with series piled up, two kinds in one, or values that are not one area of cells is named as left out ("charts of
-other kinds"); axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
+other kinds"); points are `scatterChart` and `chart:scatter`, and lines that joined them are named as lost with the details; axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
 some conditions in some directions (the test lists them); the rows hidden were right in all of them.
 
 ### 16.5 Sizes and speed
@@ -816,7 +831,7 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 ### 16.7 Not built
 
-Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
+Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
 ## 17. Budget: as planned (2026-12-24, branch office-budget)
@@ -1423,3 +1438,34 @@ is never written by this: a copy lies beside the system's other caches, and only
 - **Tests:** `tools/write-host-test.sh` (part `view`): Write's window on the PC dies and starts again, 17 checks and 60 damaged
   copies; `tools/budget-test.sh kept` and `tools/office-test.sh kept`: the program killed in FS-UAE, the work taken back and
   saved, the document read on the PC. Never run on a real Amiga.
+
+## 23. File, Recent (6.1; 2026-12-27, branch sheet-fill)
+
+`display/lib/recent.c` (`display/recent.h`), taken out of zenith-edit and now used by it, Sheet, Write, Budget and Base: `~/.config/PROG/recent`, a whole path a
+line, the newest of 12 first; File, Recent shows ten, fewer when the menus would pass the server's 4096 bytes. The office programs look at their document's path
+in every pass of their loop, so a file opened, dropped, taken back or saved under another name is in the list without a call at each of those places. The file is read
+again before it is written: two windows of a program share it. A file that is gone is said when it is picked, and stays in the list. Edit's own code left a path out that did
+not fit, and every pick after it opened the wrong file; the list ends there now. About 2.2 KB in each office program, 0.8 KB in Edit. Tests: `tools/write-host-test.sh view` (Write's window
+on the PC: 7 checks), `tools/office-test.sh kept` (Sheet's file, written in FS-UAE). Never run on a real Amiga.
+
+## 24. The function groups (5.2, 5.7; 2026-12-27, branch sheet-fn)
+
+123 functions more (`display/office/fxmore.def`): loans, savings and depreciation (PMT ... NOMINAL), the days money is counted by (YEARFRAC, NETWORKDAYS,
+WORKDAY, DATEDIF ...), statistics (STDEV and its family, percentiles, ranks, correlation, the normal, binomial and Poisson distributions, MAXIFS, MINIFS) and
+mathematics, number bases, bits and units (CONVERT). Newer names of the same (STDEV.S, NORM.DIST) have numbers of their own, so a formula comes back as typed.
+
+- **One part, not three** (`/usr/lib/zenith-office/functions`, 41 KB): three share their arithmetic and would each carry it. The names, the numbers of arguments
+  and the flags are in every program with the engine (2.5 KB), so a formula is checked, shown and saved without the part. It is loaded the first time one of them is *computed*
+  (`fx_load`, set by Sheet) and stays. Without it, and in Base's and Budget's parts, which use none of them, they answer #NAME?; Sheet says why, from its main loop.
+- **Numbers by pointer** (`fxmore.h`): `ad(a, mu(b, c))` on 12-byte numbers handed over whole made 74 KB. The answers lie in a ring of 256, a loop keeps what was
+  answered before it (LOOP, LOCK), and the part is 41 KB.
+- **Roots** (RATE, IRR, XIRR): two sides go out from the guess until the sign changes, then the chord with halvings. The middle and tail of the normal curve: a series without
+  differences, a continued fraction; NORMSINV by Halley's steps from a fraction near by. 13 digits or better in the tests' lists of 900 numbers.
+- **Where Excel and LibreOffice differ, Excel's answer** (MROUND of two signs, ATAN2(0,0), EFFECT of 0 ...). CONVERT's units are the defined ones.
+- **Files:** the newer names get Excel's `_xlfn.` and LibreOffice's `COM.MICROSOFT.`, NORMSDIST and NORMSINV its `LEGACY.`; both ways tested.
+- **Not in it:** the T, chi-squared and F distributions, bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms, lists as answers. The byte code
+  has 22 numbers left for functions; after those it needs an operation with a wider one.
+- **Found by it:** a power above 9999 was refused (`1.0001^20000` said #NUM!, in Calc too): `dec_powi` counts any whole power now.
+
+Cost: `zenith-sheet` 3.7 KB, `budget` and Base's `sheets` 2.9 KB each. Tests: `tools/office-host-test.sh functions` (276 formulas against LibreOffice, 21 against exact sums, .xlsx and .ods both ways),
+`tools/office-test.sh kept` (the part loaded in FS-UAE). Never run on a real Amiga.

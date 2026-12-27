@@ -238,6 +238,12 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             r = bk_end(B);
             printf("replaced %d, %d refused%s\n", n, bad, r ? ", error" : "");
         }
+        else if (!strcmp(op, "series")) {       /* series A1:A9 [right] */
+            area(a1, &a);
+            bk_begin(B, "series");
+            int n = bk_series(B, &a, a2[0] == 'r');
+            printf("series %d%s\n", n, bk_end(B) ? ", error" : "");
+        }
         else if (!strcmp(op, "undo")) { const char *w = bk_undo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "redo")) { const char *w = bk_redo(B); puts(w ? w : "nothing"); }
         else if (!strcmp(op, "rows") || !strcmp(op, "cols")) {
@@ -312,6 +318,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         else if (!strcmp(op, "all")) all();
         else if (!strcmp(op, "wksteps")) { printf("%u\n", wk_steps); wk_steps = 0; }
         else if (!strcmp(op, "evals")) { printf("%u %d\n", B->evals, touched); B->evals = 0; touched = 0; }
+        else if (!strcmp(op, "nofunctions")) fx_load = 0;
         else if (!strcmp(op, "recalc")) { bk_recalc_all(B, 0); }
         else if (!strcmp(op, "save")) { u8 *p; int n = bk_pack(B, &p); r = n < 0 ? n : iff_save(a1, p, (unsigned)n); if (r) printf("error %d\n", r); else free(p); }
         else if (!strcmp(op, "load")) {
@@ -712,8 +719,10 @@ static int run_xml(const char *f, int rounds)
     sb_free(&words);
     return 0;
 }
+fx_part *office_functions_start(void);
 int main(int argc, char **argv)
 {
+    fx_load = office_functions_start;
     if (argc > 1 && !strcmp(argv[1], "dec")) return run_dec();
     if (argc > 1 && !strcmp(argv[1], "sheet")) return run_sheet();
     if (argc > 2 && !strcmp(argv[1], "check")) return run_check(argv[2]);

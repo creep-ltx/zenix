@@ -3,6 +3,7 @@
  * files over buf.c's gap buffers, syntax colours from syn.c's rule files, drawn in the theme's way with libzt; only
  * the rows that changed are drawn (docs/d70-zenith.md 29), a few rows of a scroll copied by the server. */
 #include "libz.h"
+#include "../recent.h"
 #include "zt.h"
 #include "../keys.h"
 #include "edit.h"
@@ -184,45 +185,7 @@ static void settings_save(void)
                      numbers ? "yes" : "no", curline ? "yes" : "no");
     write_file(p, t, (u32)n);
 }
-#define NRECENT 12
-static char recent[NRECENT][ZPATH_MAX];
-static int nrecent;
-static void recent_read(void)
-{
-    char p[ZPATH_MAX];
-    cfgpath(p, "recent");
-    char *f = zslurp(p, 8192, 0);
-    nrecent = 0;
-    for (char *l = f, *e; l && *l && nrecent < NRECENT; l = e) {
-        e = strchr(l, '\n');
-        if (e) *e++ = 0; else e = l + strlen(l);
-        if (l[0] == '/' && strlen(l) < ZPATH_MAX)
-            strcpy(recent[nrecent++], l);
-    }
-    free(f);
-}
 static void menus(void);
-static void recent_add(const char *path)
-{
-    if (!path[0])
-        return;
-    int k = 0;
-    while (k < nrecent && strcmp(recent[k], path)) k++;
-    if (k == nrecent && nrecent < NRECENT) nrecent++;
-    if (k >= NRECENT) k = NRECENT - 1;
-    memmove(recent[1], recent[0], (u32)k * ZPATH_MAX);
-    snprintf(recent[0], ZPATH_MAX, "%s", path);
-    char p[ZPATH_MAX], *t = malloc(NRECENT * (ZPATH_MAX + 1));
-    if (!t) return;
-    int n = 0;
-    for (int i = 0; i < nrecent; i++)
-        n += snprintf(t + n, ZPATH_MAX + 1, "%s\n", recent[i]);
-    mkcfg();
-    cfgpath(p, "recent");
-    write_file(p, t, (u32)n);
-    free(t);
-    menus();
-}
 
 /* ================================================================ documents */
 static const char *base_of(const char *p) { const char *s = strrchr(p, '/'); return s ? s + 1 : p; }
@@ -416,7 +379,7 @@ static int doc_save(struct doc *d, const char *path)
     }
     d->b.saved = d->b.nu;
     d->b.typing = 0;
-    recent_add(path);
+    if (recent_add(path)) menus();
     say("Saved %s (%u lines)", base_of(path), nl);
     dirty = 1;
     return 0;
@@ -452,7 +415,7 @@ static void open_path(const char *path, int line)
                 doc_free(cd);
             return;
         } else
-            recent_add(real);
+            if (recent_add(real)) menus();
     }
     if (line > 0) {
         u32 l = (u32)line - 1 < eb_lines(&D->b) ? (u32)line - 1 : eb_lines(&D->b) - 1;
@@ -2095,12 +2058,7 @@ static void menus(void)
     if (win < 0) return;
     char m[2400];
     int n = snprintf(m, sizeof m, "File\tNew\x05" "Ctrl-N\tOpen...\x05" "Ctrl-O\tRecent");
-    /* (ten paths of 255 bytes are more than m holds, and snprintf's sum then passes its end: the rest of the menu
-     * was written behind the buffer. A path is left out when it and the 460 bytes after the list do not fit) */
-    for (int i = 0; i < nrecent && i < 10; i++)
-        if (n + (int)strlen(recent[i]) + 1 < (int)sizeof m - 500)
-            n += snprintf(m + n, sizeof m - (u32)n, "\x06%s", recent[i]);
-    if (!nrecent) n += snprintf(m + n, sizeof m - (u32)n, "\x06\x01(none)");
+    n += recent_items(m + n, (int)sizeof m - 500 - n);     /* (what follows takes 460) */
     n += snprintf(m + n, sizeof m - (u32)n, "\t\x04-\tSave\x05" "Ctrl-S\tSave as...\tClose\x05" "Ctrl-W\t\x04-\tQuit\x05"
                   "Ctrl-Q\nEdit\tUndo\x05" "Ctrl-Z\tRedo\x05" "Ctrl-Y\t\x04-\tCut\x05" "Ctrl-X\tCopy\x05" "Ctrl-C\tPaste\x05"
                   "Ctrl-V\tSelect all\x05" "Ctrl-A\t\x04-\tFind...\x05" "Ctrl-F\tReplace...\x05" "Ctrl-R\tFind next\x05"
@@ -2118,7 +2076,7 @@ static void menu_pick(int m, int item, int sub)
                     edit[] = { A_UNDO, A_REDO, 0, A_CUT, A_COPY, A_PASTE, A_ALL, 0, A_FIND, A_REPLACE, A_NEXT, A_GOTO },
                     bld[] = { A_BUILD, A_RUN, A_RUNTERM, 0, A_NEXTERR, A_PREVERR };
     if (m == 0 && item == 2) {          /* Recent */
-        if (sub >= 0 && sub < nrecent) open_path(recent[sub], 0);
+        if (recent_at(sub)) open_path(recent_at(sub), 0);
         return;
     }
     if (m == 0 && item < (int)sizeof file && file[item]) act(file[item]);
@@ -2369,7 +2327,7 @@ int main(int argc, char **argv)
     if (K.bad[0])
         dprintf(2, "zenith-edit: keys: %s\n", K.bad);
     settings_read();
-    recent_read();
+    recent_load("zenith-edit");
     W = dpy_w >= 800 ? 600 * zt_th.q / 2 : dpy_w - 24;
     H = dpy_h >= 600 ? 420 * zt_th.q / 2 : dpy_h - (dpy_h < 300 ? 84 : 110);
     session_read(&W, &H, 0);

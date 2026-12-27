@@ -40,13 +40,47 @@ DESCRIPTION
     XLOOKUP MATCH INDEX ROW COLUMN ROWS COLUMNS; SUBTOTAL;
     ISBLANK ISNUMBER ISTEXT ISLOGICAL ISERROR ISNA ISEVEN ISODD NA.
 
+    Read from a file of their own the first time one of them is used:
+
+    Money and its days: PMT PV FV NPER RATE IPMT PPMT CUMIPMT CUMPRINC NPV
+    IRR MIRR XNPV XIRR SLN SYD DB DDB EFFECT NOMINAL YEARFRAC DAYS360
+    DATEDIF NETWORKDAYS WORKDAY WEEKNUM TIMEVALUE.
+
+    Statistics: STDEV STDEVP VAR VARP STDEV.S STDEV.P VAR.S VAR.P AVEDEV
+    DEVSQ GEOMEAN HARMEAN SKEW KURT TRIMMEAN MODE MODE.SNGL RANK RANK.EQ
+    RANK.AVG PERCENTILE PERCENTILE.INC PERCENTILE.EXC QUARTILE
+    QUARTILE.INC PERCENTRANK CORREL PEARSON RSQ COVAR COVARIANCE.P
+    COVARIANCE.S SLOPE INTERCEPT STEYX FORECAST FORECAST.LINEAR MAXIFS
+    MINIFS STANDARDIZE NORMSDIST NORM.S.DIST NORMDIST NORM.DIST NORMSINV
+    NORM.S.INV NORMINV NORM.INV CONFIDENCE BINOMDIST BINOM.DIST POISSON
+    POISSON.DIST.
+
+    Mathematics, number bases, units: FACT COMBIN PERMUT GCD LCM SUMSQ
+    QUOTIENT MROUND EVEN ODD DEGREES RADIANS ATAN2 SINH COSH TANH SQRTPI
+    ERF ERFC DELTA GESTEP DEC2BIN DEC2OCT DEC2HEX BIN2DEC OCT2DEC HEX2DEC
+    BIN2OCT BIN2HEX HEX2BIN HEX2OCT OCT2BIN OCT2HEX BASE DECIMAL BITAND
+    BITOR BITXOR BITLSHIFT BITRSHIFT ROMAN ARABIC CONVERT.
+
+    RATE, IRR and XIRR look for the answer nearest their guess. MODE of
+    several gives the smallest. CONVERT knows mass, length, time, pressure,
+    force, energy, power, volume, area, speed, bits and temperature, with k,
+    m, c ... before the metric ones. ROMAN writes the classic form only.
+
     Areas: Shift and the arrows, or a drag; a click on a header chooses a
     column or a row. The line at the bottom shows the area's sum, average
     and count. Copy and paste move the formulas' references along; cut and
     paste moves the cells, and formulas that read them read them there.
     Other programs get and give the clipboard's text, a line a row, tabs
     between the cells. Fill down (Ctrl+D) and fill right (Ctrl+R) copy the
-    area's first row or column into the rest of it.
+    area's first row or column into the rest of it. Fill series (Alt+J)
+    lets the empty cells of an area go on as the filled ones at its
+    beginning do, down each column, or along the row when one row is
+    chosen: one number counts by 1 and a date by days; two or more give
+    the step, for dates also in months and years (the last day where a
+    month is shorter); the English names of days and months, whole or as
+    three letters; a text that ends in a number (Item 08, Item 09).
+    Anything else, formulas and uneven numbers too, is repeated. What
+    stood after the first empty cell is written over.
 
     The menus put in and take out rows, columns and sheets, give the
     chosen cells a format and a look, keep rows and columns in view
@@ -126,15 +160,18 @@ DESCRIPTION
     SUBTOTAL(9,C2:C50) does not (1-11 as in Excel; 101-111 pass over rows
     hidden by hand too). Hidden rows are not printed; a CSV file has them.
 
-    Charts: Insert, Chart (Alt+K) draws the list around the cursor, or
-    the cells chosen, as columns, bars, lines or a pie, beside them. Its
-    first row and column are the names. A chart follows its cells and
-    shows the rows that are shown. A click chooses it (F7 the next one):
-    a drag, or the arrows, move it by cells; its corner, or Shift and the
-    arrows, change its size; Return or a double click changes its kind,
-    title, cells and whether its names are shown; Del takes it away. On
-    screens of few colours lines in the areas and the marks on the lines
-    tell the series apart. Charts are printed in the PDF.
+    Charts: Insert, Chart (Alt+K) draws the list around the cursor, or the
+    cells chosen, as columns, bars, lines, a pie or points, beside them.
+    Its first row and column are the names. Points (one number against
+    another) take the first column with numbers or days as the place from
+    left to right, each other column as a series. A chart follows its
+    cells and shows the rows that are shown. A click chooses it (F7 the
+    next one): a drag, or the arrows, move it by cells; its corner, or
+    Shift and the arrows, change its size; Return or a double click
+    changes its kind, title, cells and whether its names are shown; Del
+    takes it away. On screens of few colours lines in the areas and the
+    marks on the lines tell the series apart. Charts are printed in the
+    PDF.
 
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
@@ -190,10 +227,13 @@ FILES
     /usr/lib/zenith-office/files     .xlsx and .ods, loaded when needed
     /usr/lib/zenith-office/filter    a filter's question, loaded for it
     /usr/lib/zenith-office/chart     charts, loaded for a document with one
+    /usr/lib/zenith-office/functions the rarer functions, loaded when used
     ~/.config/zenith-sheet/keys      the keys
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
                                      autosave MINUTES (0-60),
                                      window W H (kept by the program)
+    ~/.config/zenith-sheet/recent    the last 12 files opened or saved: File,
+                                     Recent shows the newest ten
     ~/.cache/zenith-office/clip      the cells copied last, with their
                                      formulas and looks
     ~/.cache/zenith-office/unsaved/zenith-sheet-...
@@ -233,8 +273,10 @@ NOTES
     there, counts in formulas and is seen when the cells are taken apart;
     a .ods Sheet writes leaves it out, and says so.
 
-    Not there yet: the financial and statistical functions, lists in { },
-    charts with series piled up or with two axes, hidden columns.
+    Not there yet: lists in { }, the T, CHI and F distributions, the
+    functions for bonds, charts with series piled up or with two axes,
+    hidden columns. A Sheet older than the functions read from the file of
+    their own keeps what they gave, not the formula.
 
     From .xlsx and .ods: names for cells are kept; a name
     of one sheet only, or of something else, becomes what it stands for;

@@ -14,6 +14,7 @@
 #include "wprint.h"
 #include "iff.h"
 #include "keep.h"
+#include "../recent.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -1855,6 +1856,8 @@ static int prefix;
 static int keyhook(struct dpyev *e)
 {
     if (busy) return e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
+    const char *old = win ? recent_pick(e, win->id) : 0;
+    if (old) { snprintf(drop_p, sizeof drop_p, "%s", old); if (old[0]) unless_changed(do_drop); return 1; }
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_at = sys_hrtime();
@@ -1949,7 +1952,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
     static const u8 map[7][20] = {
-        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEDOCX, A_SAVEODT, A_SAVETXT, A_SAVEMD, A_PDF, A_PAPER, A_CLOSE },
+        { A_NEW, A_OPEN, 0, A_SAVE, A_SAVEAS, A_SAVEDOCX, A_SAVEODT, A_SAVETXT, A_SAVEMD, A_PDF, A_PAPER, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO, A_WORDS },
         { A_PAGE, A_BREAK, A_PICTURE, A_TABLE, A_ROWIN, A_ROWOUT, A_HEADER, A_FOOTER, A_PAGENUM },
         { A_BOLD, A_ITALIC, A_UNDER, A_STRIKE, A_SUPER, A_SUB, A_BIGGER, A_SMALLER, A_SIZE, A_SANS, A_SERIF, A_MONO, A_FONT, A_BLACK, A_RED, A_BLUE, A_GREEN, A_MARK, A_PLAIN },
@@ -2067,7 +2070,8 @@ int main(int argc, char **argv)
     win->focus = view;
     zt_event_hook = keyhook;
     zt_theme_hook = theme_changed;
-    zt_menu(win, MENUS);
+    recent_load(ME);
+    recent_menu(win->id, MENUS);
     zt_accept_drops(win, on_drop);
     resized();
     wv_spell_start();
@@ -2078,6 +2082,7 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d, %d%% of a point a pixel, %d pages)", (sys_hrtime() - t0) / 709u, win->w, win->h, ZX * 100 / 1333, D->npg);
     while (!quit) {
+        recent_see(wv_path, win->id, MENUS);
         int more_pages = D->paged < D->np && !lay_failed;
         resized();
         if (status_due) status();

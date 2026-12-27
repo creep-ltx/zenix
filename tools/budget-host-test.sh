@@ -15,6 +15,6 @@ cc $SAN -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/u
 [ -s "$T/cc.log" ] && { echo "FAIL warnings"; cat "$T/cc.log"; }
 # Sheet's own program on the PC reads what the reports' part wrote (tools/office-host-test.c)
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$T/office" tools/office-host-test.c display/lib/zdec.c \
-    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c ||
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,fxmore,fxfin,fxstat,fxeng,numfmt,book,recalc,bookio,series,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c ||
     { echo "FAIL the office host program"; exit 1; }
 python3 tools/budget-host-test.py "$T" "$@"
