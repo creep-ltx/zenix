@@ -257,7 +257,7 @@ A clipboard of several types at once is a possible later, additive change to `DP
 | `odt-r`, `odt-w` | an .odt opened, saved | 18 KB, 12 KB |
 | `docx-r`, `docx-w` | a .docx opened, saved | 22 KB, 14 KB |
 | `rtf-r`, `rtf-w` | an .rtf opened, saved | 12 KB, 6 KB |
-| `fn-fin`, `fn-stat`, `fn-eng` | a formula names one of their functions | 6-12 KB each |
+| `functions` (built as one, 24) | one of its functions is computed | 41 KB |
 | `chart` | the first chart drawn or exported | 15-20 KB |
 | `spell` + a dictionary package | spell checking switched on | 15 KB + 0.5-1.5 MB in memory |
 | later: `xls-r` (libxls-style), `doc-r` (text only), `sqlite` (Base) | if the partner wants them | 30-60 KB, 30 KB, about 450 KB |
@@ -451,7 +451,7 @@ The partner's answers (docs/decisions.md 2026-12-23) hold. Built: step 0 (11) an
 | `display/lib/zdec.c`, `zdecfn.c`, `zdec.h` | the exact decimals (4.2), taken out of zenith-calc's calcnum.c, which uses them now; roots, exponentials, logarithms, powers and the trigonometric functions added (right to about 16 digits; answers rounded to 16, so 8^(1/3) is 2) |
 | `display/office/fx.h` | every call of the core |
 | `fxcomp.c` | a formula's text to byte code by an operator stack (no recursion; 8192 characters, 64 levels, 255 arguments: each limit said), the text made again from the code, references moved by copies, rows, columns and moves, a file's code checked before it runs (`fx_check`) |
-| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The function groups as parts are not built |
+| `fxeval.c`, `fxfn.c` | the machine; 111 functions, all of 5.2's core and some more. The rest: section 24 |
 | `recalc.c` | who reads whom (tiles of 16 rows x 8 columns, areas over 64 tiles in a list of their own), the waiting formulas, the computing in dependency order |
 | `book.c` | sheets, cells (32 of a column in a block, 18 bytes a cell), undo and redo, copies, moves, rows and columns, sorting |
 | `numfmt.c` | format codes, dates, typed text as a value |
@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16; recent files: 23.) From step 1: the function parts.
+(Charts and filters: section 16; recent files: 23; the function parts: 24.)
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -1447,3 +1447,25 @@ in every pass of their loop, so a file opened, dropped, taken back or saved unde
 again before it is written: two windows of a program share it. A file that is gone is said when it is picked, and stays in the list. Edit's own code left a path out that did
 not fit, and every pick after it opened the wrong file; the list ends there now. About 2.2 KB in each office program, 0.8 KB in Edit. Tests: `tools/write-host-test.sh view` (Write's window
 on the PC: 7 checks), `tools/office-test.sh kept` (Sheet's file, written in FS-UAE). Never run on a real Amiga.
+
+## 24. The function groups (5.2, 5.7; 2026-12-27, branch sheet-fn)
+
+123 functions more (`display/office/fxmore.def`): loans, savings and depreciation (PMT ... NOMINAL), the days money is counted by (YEARFRAC, NETWORKDAYS,
+WORKDAY, DATEDIF ...), statistics (STDEV and its family, percentiles, ranks, correlation, the normal, binomial and Poisson distributions, MAXIFS, MINIFS) and
+mathematics, number bases, bits and units (CONVERT). Newer names of the same (STDEV.S, NORM.DIST) have numbers of their own, so a formula comes back as typed.
+
+- **One part, not three** (`/usr/lib/zenith-office/functions`, 41 KB): three share their arithmetic and would each carry it. The names, the numbers of arguments
+  and the flags are in every program with the engine (2.5 KB), so a formula is checked, shown and saved without the part. It is loaded the first time one of them is *computed*
+  (`fx_load`, set by Sheet) and stays. Without it, and in Base's and Budget's parts, which use none of them, they answer #NAME?; Sheet says why, from its main loop.
+- **Numbers by pointer** (`fxmore.h`): `ad(a, mu(b, c))` on 12-byte numbers handed over whole made 74 KB. The answers lie in a ring of 256, a loop keeps what was
+  answered before it (LOOP, LOCK), and the part is 41 KB.
+- **Roots** (RATE, IRR, XIRR): two sides go out from the guess until the sign changes, then the chord with halvings. The middle and tail of the normal curve: a series without
+  differences, a continued fraction; NORMSINV by Halley's steps from a fraction near by. 13 digits or better in the tests' lists of 900 numbers.
+- **Where Excel and LibreOffice differ, Excel's answer** (MROUND of two signs, ATAN2(0,0), EFFECT of 0 ...). CONVERT's units are the defined ones.
+- **Files:** the newer names get Excel's `_xlfn.` and LibreOffice's `COM.MICROSOFT.`, NORMSDIST and NORMSINV its `LEGACY.`; both ways tested.
+- **Not in it:** the T, chi-squared and F distributions, bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms, lists as answers. The byte code
+  has 22 numbers left for functions; after those it needs an operation with a wider one.
+- **Found by it:** a power above 9999 was refused (`1.0001^20000` said #NUM!, in Calc too): `dec_powi` counts any whole power now.
+
+Cost: `zenith-sheet` 3.7 KB, `budget` and Base's `sheets` 2.9 KB each. Tests: `tools/office-host-test.sh functions` (276 formulas against LibreOffice, 21 against exact sums, .xlsx and .ods both ways),
+`tools/office-test.sh kept` (the part loaded in FS-UAE). Never run on a real Amiga.

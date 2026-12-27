@@ -763,7 +763,7 @@ static int pure(struct zform *f, struct zname *k)
 }
 FAST int zf_compile(struct zform *f, const char *t, int sh)
 {
-    static const char *const pre[] = { "_xlfn.", "_xlws.", "_xludf.", "COM.MICROSOFT.", "ORG.LIBREOFFICE.", "ORG.OPENOFFICE." };
+    static const char *const pre[] = { "_xlfn.", "_xlws.", "_xludf.", "COM.MICROSOFT.", "ORG.LIBREOFFICE.", "ORG.OPENOFFICE.", "LEGACY." };
     struct sb *o = &f->t;
     const char *a = t;
     if (!f->nnm && !f->nfull) while (*a && *a != '\'' && *a != '_' && *a != '!' && *a != '{' && !(*a & 0x80) && !(*a == '.' && isl(a[1]))) a++;
@@ -789,7 +789,7 @@ FAST int zf_compile(struct zform *f, const char *t, int sh)
             continue;
         }
         if (isl(c) || c == '_' || c >= 0x80 || c == '\\') {
-            if (c == '_' || c == 'C' || c == 'O') for (int i = 0; i < 6; i++) { if (low((u8)p[1]) != low((u8)pre[i][1])) continue; int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
+            if (c == '_' || c == 'C' || c == 'O' || c == 'L') for (int i = 0; i < 7; i++) { if (low((u8)p[1]) != low((u8)pre[i][1])) continue; int k = (int)strlen(pre[i]); if (same(p, pre[i], k)) { p += k; i = -1; } }
             const char *q = p, *e;
             while (wordc((u8)*p)) p++;
             if (p == q) continue;
@@ -825,7 +825,8 @@ plain: ;
 }
 void zf_out(const char *t, struct sb *o, int ods)
 {
-    static const char *const newer[] = { "IFNA", "XOR", "IFS", "SWITCH", "CONCAT", "TEXTJOIN", "XLOOKUP", "ISOWEEKNUM", "DAYS" };
+    static const char *const newer[] = { "IFNA", "XOR", "IFS", "SWITCH", "CONCAT", "TEXTJOIN", "XLOOKUP", "MAXIFS", "MINIFS",
+        "ISOWEEKNUM", "DAYS", "BASE", "DECIMAL", "ARABIC", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT" };     /* (from 2: LibreOffice's by Excel's name, to MINIFS) */
     sb_zero(o);
     for (const char *p = t; *p; ) {
         int c = (u8)*p, k = 0;
@@ -847,8 +848,11 @@ void zf_out(const char *t, struct sb *o, int ods)
             if (*p == '!') sheet = (int)(p - q);
             else if (*p == '(') {
                 int i = 0, n = (int)(p - q);
-                while (i < 9 && ((int)strlen(newer[i]) != n || memcmp(newer[i], q, (size_t)n))) i++;
-                if (i < 9 && (!ods || (i >= 2 && i < 7))) sb_puts(o, ods ? "COM.MICROSOFT." : "_xlfn.");
+                const int all = (int)(sizeof newer / sizeof *newer);
+                while (i < all && ((int)strlen(newer[i]) != n || memcmp(newer[i], q, (size_t)n))) i++;
+                for (int k = 0; k < n; k++) if (q[k] == '.') i = 2;           /* (STDEV.S: all of those are newer) */
+                if (i < all && (!ods || (i >= 2 && i < 9))) sb_puts(o, ods ? "COM.MICROSOFT." : "_xlfn.");
+                if (ods && (n == 8 || n == 9) && !memcmp(q, "NORMS", 5)) sb_puts(o, "LEGACY.");     /* (NORMSDIST, NORMSINV) */
                 sb_put(o, q, n);
                 continue;
             }

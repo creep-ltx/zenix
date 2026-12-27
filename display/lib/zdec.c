@@ -275,20 +275,22 @@ COLD int dec_trunc(const struct dec *d0)
 }
 COLD int dec_powi(struct dec *a, int n)
 {
-    if (n < -DEC_EMAX || n > DEC_EMAX) {
-        if (a->m == 1 && !a->e) { if (!(n & 1)) a->neg = 0; return DEC_OK; }
-        return a->m ? DEC_RANGE : n < 0 ? DEC_DIV0 : DEC_OK;
-    }
     struct dec r = dec_of(1), x = *a;
     int neg = n < 0, e = DEC_OK;
-    u32 k = (u32)(neg ? -n : n);
+    u32 k = neg ? 0u - (u32)n : (u32)n;
     while (k && !e) {
         if (k & 1) e = dec_mul(&r, &x);
         k >>= 1;
         if (k && !e) e = dec_mul(&x, &x);
     }
-    if (e) return e;
-    if (neg) { struct dec one = dec_of(1); e = dec_div(&one, &r); r = one; }
+    if (e && (!neg || e != DEC_RANGE)) return e;
+    if (e) { r = dec_of(0); e = DEC_OK; }       /* (1 through more than can be written) */
+    else if (neg) {
+        if (!r.m && a->m) return DEC_RANGE;
+        struct dec one = dec_of(1);
+        e = dec_div(&one, &r);
+        r = one;
+    }
     r.t = a->t;
     *a = r;
     return e;

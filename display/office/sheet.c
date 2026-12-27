@@ -342,6 +342,29 @@ static int charts_need(void)                    /* the part loaded -> 1 */
     say("the charts' part loaded");
     return 1;
 }
+/* the functions' part (d127-office.md 24): asked for by the engine in the middle of its work, so what went wrong is said later,
+ * from the main loop */
+extern const unsigned long functionsimp_n, functionsimp_hash;
+extern char *const functionsimp_tab[];
+static const char *fn_why;
+static fx_part *functions_need(void)
+{
+    static const struct zpart_imports imp = { &functionsimp_n, &functionsimp_hash, functionsimp_tab, 0 };
+    static u8 tried;
+    if (tried) return 0;
+    tried = 1;
+    fx_part *(*start)(void) = (fx_part *(*)(void))zpart_load(FUNCTIONS_PART, &imp, &fn_why);
+    if (!start) return 0;
+    fn_why = 0;
+    say("the functions' part loaded");
+    return start();
+}
+static void functions_told(void)
+{
+    const char *w = fn_why;
+    fn_why = 0;
+    if (w) info(ZTI_ERROR, 0, "Some functions answer #NAME?: " FUNCTIONS_PART " %s (the package zenith-sheet brings it)", w);
+}
 static void charts_go(void)                     /* (from the main loop only: nothing of it runs) */
 {
     if (!chp || chh.asked) return;
@@ -2048,6 +2071,7 @@ int main(int argc, char **argv)
     if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
     if (K.bad[0]) dprintf(2, "%s: keys: %s\n", ME, K.bad);
     if (!(B = bk_new())) { dprintf(2, "%s: not enough memory\n", ME); zt_end(); return 1; }
+    fx_load = functions_need;
     B->touch = touch;
     B->now = now;
     H = B->sh[0];
@@ -2108,6 +2132,7 @@ int main(int argc, char **argv)
     while (!quit) {
         recent_see(path, win->id, MENUS);
         charts_go();
+        if (fn_why) functions_told();
         if (filt_over) filter_gone();   /* (its window closed in the last pass: nothing of it is left) */
         if (status_due) status();
         if (bar->flags & ZWF_HIDE) more_off();

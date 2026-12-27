@@ -1,37 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* The formula engine's functions (fx.h), as Excel's by name and by what they answer. The table's order is the byte
  * code's numbers: only added to. */
-#include "fx.h"
+#include "fxin.h"
 
-#define FN(name) static void name(struct fxctx *x, struct val *a, int n, struct val *out)
-#define UNUSED (void)x, (void)a, (void)n
-/* an argument as a number, a whole number, a text: the function ends with the error when it is none */
-#define NUM(k) do { int e_ = fx_num(x, &a[k]); if (e_) { v_err(out, e_); return; } } while (0)
-#define STR(k) do { int e_ = fx_strv(x, &a[k]); if (e_) { v_err(out, e_); return; } } while (0)
-#define INT(k, v) int v; do { NUM(k); v = whole(&a[k]); } while (0)
-#define OPT(k, v, dflt) int v = dflt; if (n > (k) && a[k].t != VT_MISS) { NUM(k); v = whole(&a[k]); }
-#define ERR(e) do { v_err(out, e); return; } while (0)
-#define DONE(e) do { int d_ = (e); if (d_) v_err(out, fx_decerr(d_)); } while (0)
-
-static void r16(struct dec *d)          /* before cutting to whole numbers: 0.99...9 of 18 nines is 1 */
+void fx_r16(struct dec *d)          /* before cutting to whole numbers: 0.99...9 of 18 nines is 1 */
 {
     if (d->e < 0 && d->m >> 53) { int k = dec_ndig(d->m); if (k > 16) dec_round(d, 16 - k - d->e, 0); }
 }
-static int whole(const struct val *v) { struct dec d = v->d; r16(&d); return dec_trunc(&d); }
+int fx_whole(const struct val *v) { struct dec d = v->d; fx_r16(&d); return dec_trunc(&d); }
 
 /* ================================================================ all the values of the arguments */
-struct each {
-    struct fxctx *x;
-    struct val *a;
-    int n, k;                           /* the arguments, the next one */
-    int in, r, c;                       /* inside an area: the next cell */
-    struct area ar;
-    const struct column *col;
-    struct val one;
-};
-static void each_init(struct each *e, struct fxctx *x, struct val *a, int n) { e->x = x; e->a = a; e->n = n; e->k = 0; e->in = 0; }
+void fx_each_init(struct each *e, struct fxctx *x, struct val *a, int n) { e->x = x; e->a = a; e->n = n; e->k = 0; e->in = 0; }
 /* the next value (the empty ones of areas skipped) -> 0 at the end; e->in: it is an area's cell */
-static const struct val *each_next(struct each *e)
+const struct val *fx_each_next(struct each *e)
 {
     for (;;) {
         if (e->in) {
@@ -67,10 +48,10 @@ static const struct val *each_next(struct each *e)
 }
 /* the next number for a sum -> 1, 0 the end, -E_* an error. An area's texts and yes/no are not counted, an argument's
  * are converted */
-static int each_num(struct each *e, struct val *o)
+int fx_each_num(struct each *e, struct val *o)
 {
     const struct val *v;
-    while ((v = each_next(e))) {
+    while ((v = fx_each_next(e))) {
         if (v->t == VT_NUM) { *o = *v; return 1; }
         if (v->t == VT_ERR) return -v->i;
         if (e->in || v->t == VT_EMPTY) continue;
@@ -125,8 +106,8 @@ static int add_area(struct fxctx *x, const struct val *v, struct dec *sum, int *
         }
     return 0;
 }
-static int area_of(struct fxctx *x, const struct val *v, struct area *a) { return v->t == VT_AREA && fx_area(v->p, x->sh, a); }
-static void at(struct fxctx *x, const struct area *a, int r, int c, struct val *v)
+int fx_area_of(struct fxctx *x, const struct val *v, struct area *a) { return v->t == VT_AREA && fx_area(v->p, x->sh, a); }
+void fx_at(struct fxctx *x, const struct area *a, int r, int c, struct val *v)
 {
     const struct cell *k = bk_cell(x->b, a->sh, a->r0 + r, a->c0 + c);
     if (!k) v_empty(v);
@@ -134,7 +115,7 @@ static void at(struct fxctx *x, const struct area *a, int r, int c, struct val *
     else *v = k->v;
 }
 /* the rows of an area worth looking at: past the sheet's last one they are all empty */
-static int rows_used(struct fxctx *x, const struct area *a)
+int fx_rows_used(struct fxctx *x, const struct area *a)
 {
     int most = 0;
     const struct sheet *s = x->b->sh[a->sh];
@@ -164,8 +145,8 @@ FN(f_product)
     struct val v;
     int r, any = 0;
     v_int(out, 1);
-    each_init(&e, x, a, n);
-    while ((r = each_num(&e, &v)) > 0) { any = 1; if ((r = dec_mul(&out->d, &v.d))) ERR(E_NUM); }
+    fx_each_init(&e, x, a, n);
+    while ((r = fx_each_num(&e, &v)) > 0) { any = 1; if ((r = dec_mul(&out->d, &v.d))) ERR(E_NUM); }
     if (r < 0) v_err(out, -r);
     else if (!any) v_int(out, 0);
 }
@@ -183,8 +164,8 @@ static void minmax(struct fxctx *x, struct val *a, int n, struct val *out, int s
     struct val v;
     int r, any = 0;
     v_int(out, 0);
-    each_init(&e, x, a, n);
-    while ((r = each_num(&e, &v)) > 0) if (!any++ || dec_cmp(&v.d, &out->d) == s) *out = v;
+    fx_each_init(&e, x, a, n);
+    while ((r = fx_each_num(&e, &v)) > 0) if (!any++ || dec_cmp(&v.d, &out->d) == s) *out = v;
     if (r < 0) v_err(out, -r);
 }
 FN(f_min) { minmax(x, a, n, out, -1); }
@@ -194,8 +175,8 @@ FN(f_count)
     struct each e;
     const struct val *v;
     int k = 0;
-    each_init(&e, x, a, n);
-    while ((v = each_next(&e))) {
+    fx_each_init(&e, x, a, n);
+    while ((v = fx_each_next(&e))) {
         if (v->t == VT_NUM) k++;
         else if (!e.in && v->t != VT_ERR) { struct val t = *v; if (!fx_num(x, &t)) k++; }
     }
@@ -205,8 +186,8 @@ FN(f_counta)
 {
     struct each e;
     int k = 0;
-    each_init(&e, x, a, n);
-    while (each_next(&e)) k++;
+    fx_each_init(&e, x, a, n);
+    while (fx_each_next(&e)) k++;
     v_int(out, k);
 }
 /* SUBTOTAL(what, areas): 1-11 pass over the rows a filter hides, 101-111 over all that are not shown; cells that are
@@ -220,15 +201,15 @@ FN(f_subtotal)
     if (a[0].t == VT_ERR) ERR(a[0].i);
     int er = fx_num(x, &a[0]);
     if (er) ERR(er);
-    what = all = whole(&a[0]);
+    what = all = fx_whole(&a[0]);
     if (all > 100) what -= 100;
     if (what < 1 || what > 11) ERR(E_VALUE);
     for (int i = 1; i < n; i++) if (a[i].t != VT_AREA) ERR(a[i].t == VT_ERR ? a[i].i : E_VALUE);
     v_int(out, what == 6);
     for (int pass = what == 7 || what == 8 || what == 10 || what == 11 ? 0 : 1; pass < 2; pass++) {
         k = any = 0;
-        each_init(&e, x, a + 1, n - 1);
-        while ((v = each_next(&e))) {
+        fx_each_init(&e, x, a + 1, n - 1);
+        while ((v = fx_each_next(&e))) {
             if (x->stop) return;
             if (!e.in) ERR(v->i);
             const struct sheet *s = x->b->sh[e.ar.sh];
@@ -273,14 +254,14 @@ FN(f_countblank)
     struct area r;
     struct each e;
     const struct val *v;
-    if (!area_of(x, &a[0], &r)) ERR(E_VALUE);
+    if (!fx_area_of(x, &a[0], &r)) ERR(E_VALUE);
     (void)n;
     v_int(out, r.r1 - r.r0 + 1);
     struct dec w = dec_of(r.c1 - r.c0 + 1);
     dec_mul(&out->d, &w);
     int k = 0;
-    each_init(&e, x, a, 1);
-    while ((v = each_next(&e))) if (v->t != VT_STR || v->len) k++;
+    fx_each_init(&e, x, a, 1);
+    while ((v = fx_each_next(&e))) if (v->t != VT_STR || v->len) k++;
     w = dec_of(k);
     dec_sub(&out->d, &w);
 }
@@ -289,17 +270,17 @@ FN(f_sumproduct)
     struct area r[32], *q = r;
     if (n > 32) ERR(E_VALUE);
     for (int i = 0; i < n; i++) {
-        if (!area_of(x, &a[i], &r[i])) ERR(E_VALUE);
+        if (!fx_area_of(x, &a[i], &r[i])) ERR(E_VALUE);
         if (r[i].r1 - r[i].r0 != q->r1 - q->r0 || r[i].c1 - r[i].c0 != q->c1 - q->c0) ERR(E_VALUE);
     }
-    int rows = rows_used(x, q);
+    int rows = fx_rows_used(x, q);
     v_int(out, 0);
     for (int c = 0; c <= q->c1 - q->c0; c++)
         for (int k = 0; k < rows; k++) {
             struct val p, v;
-            at(x, q, k, c, &p);
+            fx_at(x, q, k, c, &p);
             for (int i = 1; i < n && p.t == VT_NUM; i++) {
-                at(x, &r[i], k, c, &v);
+                fx_at(x, &r[i], k, c, &v);
                 if (v.t == VT_NUM) { if (dec_mul(&p.d, &v.d)) ERR(E_NUM); }
                 else p = v;
             }
@@ -321,21 +302,29 @@ static void sift(struct dec *v, int i, int n)
         i = k;
     }
 }
-static struct dec *sorted(struct fxctx *x, struct val *a, int n, int *count, int *err)
+/* the arguments' numbers in the formula's memory, as they come -> 0: none (*err 0), or *err */
+struct dec *fx_numbers(struct fxctx *x, struct val *a, int n, int *count, int *err)
 {
     struct each e;
     struct val v;
     int k = 0, r;
-    each_init(&e, x, a, n);
-    while ((r = each_num(&e, &v)) > 0) k++;
+    fx_each_init(&e, x, a, n);
+    while ((r = fx_each_num(&e, &v)) > 0) k++;
     *err = r < 0 ? -r : 0;
     *count = k;
     if (r < 0 || !k) return 0;
     struct dec *t = k > 100000 ? 0 : fx_tmp(x->b, (unsigned)k * sizeof *t);
     if (!t) { *err = E_MEM; return 0; }
     k = 0;
-    each_init(&e, x, a, n);
-    while (each_num(&e, &v) > 0) t[k++] = v.d;
+    fx_each_init(&e, x, a, n);
+    while (fx_each_num(&e, &v) > 0) t[k++] = v.d;
+    return t;
+}
+struct dec *fx_sorted(struct fxctx *x, struct val *a, int n, int *count, int *err)
+{
+    struct dec *t = fx_numbers(x, a, n, count, err);
+    int k = *count;
+    if (!t) return 0;
     for (int i = k / 2 - 1; i >= 0; i--) sift(t, i, k);
     for (int i = k - 1; i > 0; i--) { struct dec s = t[0]; t[0] = t[i]; t[i] = s; sift(t, 0, i); }
     return t;
@@ -343,7 +332,7 @@ static struct dec *sorted(struct fxctx *x, struct val *a, int n, int *count, int
 FN(f_median)
 {
     int k, e;
-    struct dec *t = sorted(x, a, n, &k, &e);
+    struct dec *t = fx_sorted(x, a, n, &k, &e);
     if (!t) ERR(e ? e : E_NUM);
     out->d = t[k / 2];
     out->t = VT_NUM;
@@ -353,7 +342,7 @@ static void nth(struct fxctx *x, struct val *a, struct val *out, int large)
 {
     int k, e;
     INT(1, i);
-    struct dec *t = sorted(x, a, 1, &k, &e);
+    struct dec *t = fx_sorted(x, a, 1, &k, &e);
     if (!t) ERR(e ? e : E_NUM);
     if (i < 1 || i > k) ERR(E_NUM);
     out->d = t[large ? k - i : i - 1];
@@ -427,15 +416,15 @@ static void ifs(struct fxctx *x, struct val *sum, struct val *a, int pairs, int 
     int k = 0, needall = 0;
     if (pairs < 1 || pairs > 32) ERR(E_VALUE);
     for (int i = 0; i < pairs; i++) {
-        if (!area_of(x, &a[2 * i], &ar[i])) ERR(E_VALUE);
+        if (!fx_area_of(x, &a[2 * i], &ar[i])) ERR(E_VALUE);
         if (ar[i].r1 - ar[i].r0 != q->r1 - q->r0 || ar[i].c1 - ar[i].c0 != q->c1 - q->c0) ERR(E_VALUE);
         crit_make(x, &a[2 * i + 1], &c[i]);
         struct val none;
         v_empty(&none);
         if (!i && fx_crit_ok(&c[0], &none)) needall = 1;       /* (empty cells count: every row is looked at) */
     }
-    if (sum && !area_of(x, sum, &sa)) ERR(E_VALUE);
-    int rows = rows_used(x, q);
+    if (sum && !fx_area_of(x, sum, &sa)) ERR(E_VALUE);
+    int rows = fx_rows_used(x, q);
     v_int(out, 0);
     if (needall && !what && pairs == 1) {   /* the empty rows below: counted without a look */
         struct dec w = dec_of(q->r1 - q->r0 + 1 - rows), h = dec_of(q->c1 - q->c0 + 1);
@@ -446,11 +435,11 @@ static void ifs(struct fxctx *x, struct val *sum, struct val *a, int pairs, int 
         for (int r = 0; r < rows; r++) {
             struct val v;
             int ok = 1;
-            for (int i = 0; i < pairs && ok; i++) { at(x, &ar[i], r, cc, &v); ok = fx_crit_ok(&c[i], &v); }
+            for (int i = 0; i < pairs && ok; i++) { fx_at(x, &ar[i], r, cc, &v); ok = fx_crit_ok(&c[i], &v); }
             if (!ok) continue;
             if (what) {
                 if (sa.r0 + r >= FX_ROWS || sa.c0 + cc >= FX_COLS) continue;
-                at(x, &sa, r, cc, &v);
+                fx_at(x, &sa, r, cc, &v);
                 if (v.t == VT_ERR) ERR(v.i);
                 if (v.t != VT_NUM) continue;
                 if (dec_add(&out->d, &v.d)) ERR(E_NUM);
@@ -474,8 +463,8 @@ static void logic(struct fxctx *x, struct val *a, int n, struct val *out, int wh
     struct each e;
     const struct val *v;
     int all = 1, any = 0, odd = 0, k = 0;
-    each_init(&e, x, a, n);
-    while ((v = each_next(&e))) {
+    fx_each_init(&e, x, a, n);
+    while ((v = fx_each_next(&e))) {
         struct val t = *v;
         if (t.t == VT_ERR) ERR(t.i);
         if (e.in && t.t == VT_STR) continue;
@@ -531,7 +520,7 @@ static void rnd(struct fxctx *x, struct val *a, int n, struct val *out, int mode
     NUM(0);
     OPT(1, p, 0);
     *out = a[0];
-    if (mode) r16(&out->d);
+    if (mode) fx_r16(&out->d);
     DONE(dec_round(&out->d, p, mode));
 }
 FN(f_round) { rnd(x, a, n, out, 0); }
@@ -548,7 +537,7 @@ FN(f_mod)
     if (!a[1].m) ERR(E_DIV0);
     struct dec q = a[0].d;
     if (dec_div(&q, &a[1].d)) ERR(E_NUM);
-    r16(&q);
+    fx_r16(&q);
     dec_round(&q, 0, 3);
     if (dec_mul(&q, &a[1].d)) ERR(E_NUM);
     *out = a[0];
@@ -620,7 +609,7 @@ static void multiple(struct fxctx *x, struct val *a, int n, struct val *out, int
     if (n > 1 && a[1].neg) mode = mode == 4 ? 3 : 4;
     *out = a[0];
     int e = dec_div(&out->d, &s.d);
-    r16(&out->d);
+    fx_r16(&out->d);
     if (!e) e = dec_round(&out->d, 0, mode);
     if (!e) e = dec_mul(&out->d, &s.d);
     DONE(e);
@@ -821,14 +810,14 @@ static void join(struct fxctx *x, const struct val *sep, int noempty, struct val
             struct area ar = { 0, 0, 0, 0, 0 };
             int isa = a[i].t == VT_AREA, rows = 1, cols = 1;
             if (isa) {
-                if (!area_of(x, &a[i], &ar)) ERR(E_REF);
-                rows = noempty || !sep ? rows_used(x, &ar) : ar.r1 - ar.r0 + 1;
+                if (!fx_area_of(x, &a[i], &ar)) ERR(E_REF);
+                rows = noempty || !sep ? fx_rows_used(x, &ar) : ar.r1 - ar.r0 + 1;
                 cols = ar.c1 - ar.c0 + 1;
             }
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++) {
                     struct val v = a[i];
-                    if (isa) at(x, &ar, r, c, &v);
+                    if (isa) fx_at(x, &ar, r, c, &v);
                     int e = fx_strv(x, &v);
                     if (e) ERR(e);
                     if (!v.len && noempty) continue;
@@ -894,7 +883,7 @@ FN(f_text)
 }
 
 /* ================================================================ dates: day numbers, the time their fraction */
-static int day_of(struct fxctx *x, struct val *v, int *day)
+int fx_day_of(struct fxctx *x, struct val *v, int *day)
 {
     int e = fx_num(x, v);
     if (e) return e;
@@ -903,7 +892,6 @@ static int day_of(struct fxctx *x, struct val *v, int *day)
     if (!dec_toint(&d, day) || *day < 0 || *day > 2958465) return E_NUM;
     return 0;
 }
-#define DAY(k, d) int d; do { int e_ = day_of(x, &a[k], &d); if (e_) ERR(e_); } while (0)
 FN(f_date)
 {
     (void)n;
@@ -1000,7 +988,7 @@ FN(f_days) { (void)n; DAY(0, d); DAY(1, e); v_int(out, d - e); }
 static void place(struct fxctx *x, struct val *a, int n, struct val *out, int what)
 {
     struct area r = { x->sh, x->r, x->c, x->r, x->c };
-    if (n && !area_of(x, &a[0], &r)) ERR(E_VALUE);
+    if (n && !fx_area_of(x, &a[0], &r)) ERR(E_VALUE);
     v_int(out, what == 0 ? r.r0 + 1 : what == 1 ? r.c0 + 1 : what == 2 ? r.r1 - r.r0 + 1 : r.c1 - r.c0 + 1);
 }
 FN(f_row) { place(x, a, n, out, 0); }
@@ -1011,14 +999,14 @@ FN(f_columns) { place(x, a, n, out, 3); }
  * (the line rises), -1 the last not smaller (it falls); 2 next larger, -2 next smaller in any order -> -1 */
 static int seek(struct fxctx *x, const struct area *ar, int along, const struct val *v, int mode)
 {
-    int k = along ? ar->c1 - ar->c0 + 1 : rows_used(x, ar), best = -1;
+    int k = along ? ar->c1 - ar->c0 + 1 : fx_rows_used(x, ar), best = -1;
     struct val c, bv;
     v_empty(&bv);
     if (mode == 1 || mode == -1) {      /* in order: halved */
         int lo = 0, hi = k;
         while (lo < hi) {
             int m = (lo + hi) / 2, j = m;
-            do at(x, ar, along ? 0 : j, along ? j : 0, &c); while (c.t != v->t && ++j < hi);  /* (others are passed over) */
+            do fx_at(x, ar, along ? 0 : j, along ? j : 0, &c); while (c.t != v->t && ++j < hi);  /* (others are passed over) */
             if (j >= hi) { hi = m; continue; }
             int s = fx_cmp(&c, v) * mode;
             if (s <= 0) { best = j; lo = j + 1; }
@@ -1028,7 +1016,7 @@ static int seek(struct fxctx *x, const struct area *ar, int along, const struct 
     }
     int w = mode == 0 && v->t == VT_STR && has_wild(v->s, v->len);
     for (int i = 0; i < k; i++) {
-        at(x, ar, along ? 0 : i, along ? i : 0, &c);
+        fx_at(x, ar, along ? 0 : i, along ? i : 0, &c);
         if (c.t != v->t) continue;
         if (w ? wild(v->s, v->len, c.s, c.len) : !fx_cmp(&c, v)) return i;
         if (mode == 0 || mode == 3) continue;
@@ -1043,7 +1031,7 @@ static void vh(struct fxctx *x, struct val *a, int n, struct val *out, int along
     fx_deref(x, &a[0]);
     if (a[0].t == VT_ERR) ERR(a[0].i);
     if (a[0].t == VT_EMPTY) v_int(&a[0], 0);
-    if (!area_of(x, &a[1], &t)) ERR(E_VALUE);
+    if (!fx_area_of(x, &a[1], &t)) ERR(E_VALUE);
     INT(2, i);
     int near = 1;
     if (n > 3) { int e = fx_boolv(x, &a[3]); if (e) ERR(e); near = a[3].i; }
@@ -1053,7 +1041,7 @@ static void vh(struct fxctx *x, struct val *a, int n, struct val *out, int along
     if (along) line.r1 = line.r0; else line.c1 = line.c0;
     int k = seek(x, &line, along, &a[0], near);
     if (k < 0) ERR(E_NA);
-    at(x, &t, along ? i - 1 : k, along ? k : i - 1, out);
+    fx_at(x, &t, along ? i - 1 : k, along ? k : i - 1, out);
 }
 FN(f_vlookup) { vh(x, a, n, out, 0); }
 FN(f_hlookup) { vh(x, a, n, out, 1); }
@@ -1062,7 +1050,7 @@ FN(f_match)
     struct area t;
     fx_deref(x, &a[0]);
     if (a[0].t == VT_ERR) ERR(a[0].i);
-    if (!area_of(x, &a[1], &t) || (t.r0 != t.r1 && t.c0 != t.c1)) ERR(E_NA);
+    if (!fx_area_of(x, &a[1], &t) || (t.r0 != t.r1 && t.c0 != t.c1)) ERR(E_NA);
     OPT(2, m, 1);
     int k = seek(x, &t, t.r0 == t.r1 && t.c0 != t.c1, &a[0], m > 0 ? 1 : m < 0 ? -1 : 0);
     if (k < 0) ERR(E_NA);
@@ -1073,23 +1061,23 @@ FN(f_xlookup)
     struct area t, r;
     fx_deref(x, &a[0]);
     if (a[0].t == VT_ERR) ERR(a[0].i);
-    if (!area_of(x, &a[1], &t) || (t.r0 != t.r1 && t.c0 != t.c1) || !area_of(x, &a[2], &r)) ERR(E_VALUE);
+    if (!fx_area_of(x, &a[1], &t) || (t.r0 != t.r1 && t.c0 != t.c1) || !fx_area_of(x, &a[2], &r)) ERR(E_VALUE);
     OPT(4, m, 0);
     int along = t.r0 == t.r1 && t.c0 != t.c1;
     int k = seek(x, &t, along, &a[0], m == 0 ? 3 : m == 1 ? 2 : m == -1 ? -2 : 0);
     if (k < 0) { if (n > 3 && a[3].t != VT_MISS) *out = a[3]; else v_err(out, E_NA); return; }
-    at(x, &r, along ? 0 : k, along ? k : 0, out);
+    fx_at(x, &r, along ? 0 : k, along ? k : 0, out);
 }
 FN(f_index)
 {
     struct area t;
-    if (!area_of(x, &a[0], &t)) ERR(E_VALUE);
+    if (!fx_area_of(x, &a[0], &t)) ERR(E_VALUE);
     INT(1, r);
     OPT(2, c, -1);
     if (c < 0) { c = 1; if (n < 3 && t.r0 == t.r1) { c = r; r = 1; } else if (n < 3 && t.c0 != t.c1) c = 0; }
     if (r < 0 || c < 0) ERR(E_VALUE);
     if (r > t.r1 - t.r0 + 1 || c > t.c1 - t.c0 + 1) ERR(E_REF);
-    if (r && c) { at(x, &t, r - 1, c - 1, out); return; }
+    if (r && c) { fx_at(x, &t, r - 1, c - 1, out); return; }
     u8 *p = fx_tmp(x->b, 13);           /* 0: the whole row or column, an area again */
     if (!p) ERR(E_MEM);
     if (x->hp == p) x->hp = 0;          /* (the hint is an older area's in this same memory) */
@@ -1168,5 +1156,14 @@ const struct fndef fx_fn[] = {          /* ONLY ADDED TO: a line's place is its 
     { "ISLOGICAL", 1, 1, E, f_islogical }, { "ISERROR", 1, 1, E, f_iserror }, { "ISNA", 1, 1, E, f_isna },
     { "ISEVEN", 1, 1, 0, f_iseven }, { "ISODD", 1, 1, 0, f_isodd }, { "NA", 0, 0, 0, f_na },
     { "SUBTOTAL", 2, ANY, R | E | FNF_HID, f_subtotal },
+#define F(name, min, max, flags, fn) { name, min, max, flags, 0 },
+#include "fxmore.def"
+#undef F
 };
+_Static_assert(sizeof fx_fn / sizeof *fx_fn <= 256, "a function's number is a byte");
+_Static_assert(FN_MORE == sizeof fx_fn / sizeof *fx_fn - (0
+#define F(name, min, max, flags, fn) + 1
+#include "fxmore.def"
+#undef F
+    ), "the part's first number");
 const int fx_nfn = (int)(sizeof fx_fn / sizeof *fx_fn);

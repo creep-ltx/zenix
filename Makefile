@@ -778,7 +778,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock l
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(BUILD)/recent.no $(patsubst %,$(BUILD)/zo-%.no,sheet series fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(BUILD)/recent.no $(patsubst %,$(BUILD)/zo-%.no,sheet series fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp fxmore fxfin fxstat fxeng functionsimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
 ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont keep wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
@@ -923,11 +923,15 @@ $$(BUILD)/zenith-office-$(1): $$(BUILD)/zo-$(1)part.elf $$(BUILD)/zo-$(1)part.na
 	TOOLPREFIX=$$(TOOLPREFIX) tools/check-68020-60.sh $$<
 	TOOLPREFIX=$$(TOOLPREFIX) tools/mkpart.py $$< $$(BUILD)/zo-$(1)part.names $$@
 endef
-# pdf: the PDF writer; files: other programs' documents (.xlsx, .ods); filt: a filter's question; chart: charts drawn, and theirs
+# pdf: the PDF writer; files: other programs' documents (.xlsx, .ods); filt: a filter's question; chart: charts drawn, and theirs;
+# functions: the rarer functions (d127-office.md 24)
 $(eval $(call OFFPART,pdf,office_pdf_start,$(patsubst %,$(BUILD)/zo-%.no,pdfw print) $(BUILD)/zx-zdefl.no $(BUILD)/ttf-ttf.no))
 $(eval $(call OFFPART,files,office_files_start,$(patsubst %,$(BUILD)/zo-%.no,xlsx ods zdoc arczip) $(BUILD)/zx-zdefl.no))
 $(eval $(call OFFPART,filt,office_filter_start,$(BUILD)/zo-filtui.no))
+$(eval $(call OFFPART,functions,office_functions_start,$(patsubst %,$(BUILD)/zo-%.no,fxmore fxfin fxstat fxeng)))
 $(eval $(call OFFPART,chart,office_chart_start,$(patsubst %,$(BUILD)/zo-%.no,chdraw chedit chartui)))
+$(patsubst %,$(BUILD)/zo-%.no,fxfn fxmore fxfin fxstat fxeng): display/office/fxin.h display/office/fxmore.def
+$(patsubst %,$(BUILD)/zo-%.no,fxmore fxfin fxstat fxeng): display/office/fxmore.h
 $(BUILD)/zo-filtui.no $(BUILD)/zo-sheet.no: display/office/filtui.h
 $(BUILD)/zo-chdraw.no $(BUILD)/zo-chedit.no $(BUILD)/zo-chartui.no $(BUILD)/zo-print.no $(BUILD)/zo-sheet.no: display/office/chart.h
 $(BUILD)/zo-xlsx.no $(BUILD)/zo-ods.no $(BUILD)/zo-zdoc.no: $(BUILD)/zo-%.no: display/office/%.c display/office/zdoc.h display/office/zdocint.h display/ztools/zdefl.h ports/ahiru/upstream/core/zip.h ports/ahiru/upstream/core/arc.h $(OFFHDRS) | $(BUILD)
@@ -937,7 +941,7 @@ $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zo-keep.no $(BUILD)/zo-write.no $(BUILD)/zo-sheet.no $(BUILD)/zo-budget.no: display/office/keep.h   # (D127 22: the unsaved work kept)
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-series.no $(BUILD)/zo-keep.no $(BUILD)/recent.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-series.no $(BUILD)/zo-keep.no $(BUILD)/recent.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart functions) $(ZXCOMMON)
 	$(ZLLINK)
 # D127 6.2 (docs/d127-office.md 17-18): zenith-budget, the home budget: its document (bgt, bgtcsv) and its window; a month
 # or a year as a sheet or a PDF is made by its part `budget`, which holds Sheet's core and the tables of Sheet's parts
@@ -2451,7 +2455,7 @@ $(BUILD)/microknight7.zcf: $(UFONT_SRC) display/fonts/microknight7/7 | $(BUILD)
 	python3 tools/mkconfont.py font7 $@
 # DESIGN D105 9, D120 (docs/d120-js-module.md 3.3): zenith-web's JavaScript part built for the FPU (the package
 # zenith-web-js-fpu, /usr/lib/fpu/zenith-web/js): made by netsurf.mk in $(BUILD)/fpu, held to tools/check-fpu.py
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files $(BUILD)/zenith-office-filt $(BUILD)/zenith-office-chart display/office/sheet.app $(BUILD)/zenith-write.zx $(BUILD)/zenith-office-wpdf $(BUILD)/zenith-office-wfiles $(BUILD)/zenith-office-spell $(patsubst %,$(BUILD)/spell-%.zsd,sv_SE en_US) display/office/write.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-sheet.zx $(BUILD)/zenith-office-pdf $(BUILD)/zenith-office-files $(BUILD)/zenith-office-filt $(BUILD)/zenith-office-chart $(BUILD)/zenith-office-functions display/office/sheet.app $(BUILD)/zenith-write.zx $(BUILD)/zenith-office-wpdf $(BUILD)/zenith-office-wfiles $(BUILD)/zenith-office-spell $(patsubst %,$(BUILD)/spell-%.zsd,sv_SE en_US) display/office/write.app $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx $(BUILD)/zenith-web-js.zx $(BUILD)/zenith-web-js-part $(BUILD)/zenith-web-js-fpu-part ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes display/zt/sample-themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/microknight7.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/pkgseries tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; $(if $(RELEASE),echo "pkg/list: a release build (RELEASE=1) stops here: build openmui or leave it out on purpose with ZENIX_OPENMUI=0" >&2; exit 1;) \

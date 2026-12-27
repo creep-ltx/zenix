@@ -189,6 +189,14 @@ int fx_waits(struct fxctx *x, const u8 *p)
     }
     return 0;
 }
+fx_part *(*fx_load)(void);
+static void more(struct fxctx *x, int fn, struct val *a, int n, struct val *out)      /* a function of the part's */
+{
+    static fx_part *part;
+    if (!part && fx_load) part = fx_load();
+    if (part) part(fn - FN_MORE, x, a, n, out);
+    else v_err(out, E_NAME);
+}
 void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
 {
     struct book *b = x->b;
@@ -320,7 +328,8 @@ void fx_eval(struct fxctx *x, const u8 *code, int len, struct val *out)
                 for (int k = 0; k < n && !e; k++) if (a[k].t == VT_ERR) e = a[k].i;
             v_empty(&r);
             if (e) v_err(&r, e);
-            else f->fn(x, a, n, &r);
+            else if (f->fn) f->fn(x, a, n, &r);
+            else more(x, p[1], a, n, &r);
             if (x->stop) return;
             *sp++ = r;
             break;

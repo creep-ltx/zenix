@@ -450,14 +450,20 @@ void fx_deref(struct fxctx *x, struct val *v);  /* an area to one value */
 int fx_cmp(const struct val *a, const struct val *b);   /* numbers < texts < yes/no; texts without case */
 int fx_decerr(int e);                   /* DEC_* -> E_* */
 
-struct fndef { const char *name; u8 min, max, flags; void (*fn)(struct fxctx *x, struct val *a, int n, struct val *out); };
+typedef void fx_fun(struct fxctx *x, struct val *a, int n, struct val *out);
+struct fndef { const char *name; u8 min, max, flags; fx_fun *fn; };     /* fn 0: the part's (or the compiler's own) */
 #define FNF_REF 1                       /* a cell given alone is given as itself, not its value */
 #define FNF_VOL 2
 #define FNF_HID 8                       /* what it answers depends on the rows shown */
 #define FNF_ERR 4                       /* called with errors among its arguments too (the others give the first back) */
 extern const struct fndef fx_fn[];      /* by number (the byte code's: only added to) */
 extern const int fx_nfn;
-enum { FN_IF, FN_IFERROR, FN_IFNA };    /* (the compiler's own: jumps) */
+/* the part `functions` (d127-office.md 24): the functions of fxmore.def, after the program's own. fx_load, the program's, gives
+ * what runs them the first time one of them is computed, 0 when there is none: they answer #NAME? then */
+typedef void fx_part(int i, struct fxctx *x, struct val *a, int n, struct val *out);     /* function FN_MORE + i */
+extern fx_part *(*fx_load)(void);
+#define FUNCTIONS_PART "/usr/lib/zenith-office/functions"
+enum { FN_IF, FN_IFERROR, FN_IFNA, FN_MORE = 111 };    /* (the compiler's own: jumps) */
 int fx_findfn(const char *name, int n); /* -1: none */
 
 /* ---- numbers and text (numfmt.c) ---- */

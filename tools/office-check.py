@@ -274,7 +274,7 @@ def script(part):
         s += key(F5) + typ("H1\n") + typ("Mon\n") + key(F5) + typ("H1:H4\n") + key(0x26, 0x64, pause=600)
         # Format, Merge the cells (its last line) on E1:F2, a text typed in them, Down out of them and a word there
         s += key(F5) + typ("E1:F2\n") + ["key 0x40 0x66", "sleep 150"] + key(RIGHT, pause=120) * 4 + key(DOWN, pause=80) * 17 + key(RET, pause=600)
-        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + ctrl("s", 900) + ctrl("w", 800)
+        s += typ("Both years\n") + typ("below\n") + key(F5) + typ("E1\n") + dump("kept-merged", w, h) + key(F5) + typ("H30\n") + typ("=pmt(1%,12,-1000)\n") + key(UP) + dump("kept-functions", w, h) + ctrl("s", 900) + ctrl("w", 800)
     elif part == "speed":
         for d in ("mul", "chain"):
             s += ["run /bin/zenith-sheet -v -v -at 30 40 -size 730 480 /root/zo/%s.zsheet" % d, "sleep 3000"]
@@ -431,6 +431,8 @@ def run_check(out, serial, parts):
         check(a == ["Tue", "Thu", ""] and "series: 3" in say, "kept: a series by Alt+J: %s" % a)
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("wrap2", "merged")]
         check(None not in p and p[0] != p[1], "kept: ... a picture of them")
+        a = ask(out, "kept.zsheet", "edit H30\nshow H30")
+        check(a[:1] == ["=PMT(1%,12,-1000)"] and a[1].startswith("88.8487") and "the functions' part loaded" in say, "kept: a function of the part loaded for it: %s" % a)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]

@@ -35,7 +35,7 @@ rm -rf "$D"; mkdir -p "$D"
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/budget" tools/budget-host-test.c display/office/{bgt,bgtcsv,bgtout}.c \
     display/lib/zdec.c display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,filter,chart,iff,pdfw,print,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the host program"; exit 1; }
 cc -w -O1 -fno-strict-aliasing -Itools/host/ztools -Iuser -Idisplay/zt -Idisplay/office -Iports/ahiru/upstream/core -DFONTS='"display/ttf/"' -o "$OUT/office" tools/office-host-test.c display/lib/zdec.c \
-    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,numfmt,book,recalc,bookio,series,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the office host program"; exit 1; }
+    display/lib/zdecfn.c display/office/{fxcomp,fxeval,fxfn,fxmore,fxfin,fxstat,fxeng,numfmt,book,recalc,bookio,series,filter,chart,iff,pdfw,print,chdraw,chedit,zdoc,xlsx,ods}.c display/ztools/zdefl.c user/zcrc.c display/ttf/ttf.c ports/ahiru/upstream/core/zip.c || { echo "FAIL the office host program"; exit 1; }
 python3 tools/budget-check.py data "$OUT/budget" "$D" || { echo "FAIL the test documents"; exit 1; }
 for p in rtg small items kept speed; do python3 tools/budget-check.py script $p > "$D/s-$p.txt" || exit 1; done
 printf '#!/bin/sh\nkill -9 $(pgrep $1)\n' > "$D/kill9.sh"     # (kept: a program's end without a word)

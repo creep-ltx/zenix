@@ -153,7 +153,7 @@ def part_dec():
                  ("pow 1.1 2", "1.21"), ("pow 2 -2", "0.25"), ("pow 0 -1", "err 2"), ("pow -8 0.5", "err 4"),
                  ("div 1 0", "err 2"), ("sin 3.14159265358979324", "0"), ("exp 100000", "err 3"), ("exp -100000", "0"),
                  ("mul 9e9998 9e9", "err 3"), ("add 0.1 0.2", "0.3"), ("sqrt -1", "err 4"), ("ln 0", "err 4"),
-                 ("add 999999999999999999 1", "1E18"), ("pow 9 999999", "err 3")):
+                 ("add 999999999999999999 1", "1E18"), ("pow 9 999999", "err 3"), ("pow 2 -100000", "0"), ("pow 0.5 -100000", "err 3"), ("pow -1 1000001", "-1")):
         g = run("dec", o + "\n")[0]
         check(g == w, "dec: %s = %s (%s)" % (o, w, g))
 
@@ -190,6 +190,36 @@ SUM(A:A)|SUM(2:2)|COUNTIF(B:B,"apple")|SUM($A$1:A$3)|1000000*1000000|D6*D6|D5/10
 # where Excel's way is taken and LibreOffice has another: ours
 KNOWN = {"TRUE>99": "TRUE", "SUM(A1:A11)": "12.8", "SUM(A:A)": "12.8", "COUNT(A1:A11)": "8", "SUM(A1:A5,10,\"5\")": "17.5",
          "POWER(-8,1/3)": "#NUM!", "CONCATENATE(\"a\",1,TRUE)": "a1TRUE", "VLOOKUP(10,C1:F6,9)": "#REF!", "10%": "0.1"}
+# the part `functions` (d127-office.md 24)
+MORE = r"""PMT(0.05/12,360,200000)|PMT(0.05/12,360,200000,0,1)|PMT(0,10,1000)|PMT(0.08/12,10,10000,500,1)|FV(0.06/12,10,-200,-500,1)|FV(0,10,-200,-500)|PV(0.08/12,240,500,,0)|PV(0.01,12,-100,-1000,1)|PV(0,12,100)
+NPER(0.12/12,-100,-1000,10000,1)|NPER(0.12/12,-100,-1000,10000)|NPER(0,-100,1000)|NPER(0.1,-1,1000)|RATE(48,-200,8000)|RATE(48,-200,8000,0,1)|RATE(360,-1073.64324602427,200000)|RATE(12,-100,1200)|RATE(10,0,-100,200)|RATE(12,-90,1200)|RATE(-1,1,1)
+IPMT(0.1/12,1,36,8000)|IPMT(0.1,3,3,8000)|IPMT(0.1/12,5,36,8000,0,1)|IPMT(0.1/12,1,36,8000,0,1)|PPMT(0.1/12,1,24,2000)|PPMT(0.08,10,10,200000)|PPMT(0.1/12,5,36,8000,100,1)|IPMT(0.1,9,3,8000)
+CUMIPMT(0.09/12,360,125000,13,24,0)|CUMIPMT(0.09/12,360,125000,1,1,0)|CUMIPMT(0.09/12,360,125000,1,12,1)|CUMPRINC(0.09/12,360,125000,13,24,0)|CUMPRINC(0.09/12,360,125000,1,12,1)|CUMPRINC(0.09/12,360,125000,5,3,0)
+NPV(0.1,-10000,3000,4200,6800)|NPV(0.08,G2:G6)+G1|IRR(G1:G6)|IRR(G1:G5)|IRR(G1:G3,-0.4)|IRR(C1:C6)|MIRR(G1:G6,0.1,0.12)|MIRR(G1:G4,0.1,0.14)|XNPV(0.09,H1:H5,I1:I5)|XIRR(H1:H5,I1:I5,0.1)|XIRR(H1:H5,I1:I5)
+SLN(30000,7500,10)|SYD(30000,7500,10,1)|SYD(30000,7500,10,10)|DDB(2400,300,3650,1)|DDB(2400,300,120,1,2)|DDB(2400,300,10,2,1.5)|DDB(2400,300,10,10)|DB(1000000,100000,6,1,7)|DB(1000000,100000,6,2,7)|DB(1000000,100000,6,7,7)|DB(1000000,100000,6,3)
+EFFECT(0.0525,4)|NOMINAL(0.053543,4)|EFFECT(0,4)|YEARFRAC(DATE(2012,1,1),DATE(2012,7,30))|YEARFRAC(DATE(2012,1,1),DATE(2012,7,30),1)|YEARFRAC(DATE(2012,1,1),DATE(2012,7,30),2)|YEARFRAC(DATE(2012,1,1),DATE(2012,7,30),3)|YEARFRAC(DATE(2012,1,31),DATE(2012,7,31),4)|YEARFRAC(DATE(2020,3,1),DATE(2025,9,30),1)
+DAYS360(DATE(2011,1,30),DATE(2011,2,1))|DAYS360(DATE(2011,1,1),DATE(2011,12,31))|DAYS360(DATE(2011,1,1),DATE(2011,12,31),TRUE)|DAYS360(DATE(2011,1,31),DATE(2011,3,31))
+DATEDIF(DATE(2001,1,1),DATE(2003,1,1),"Y")|DATEDIF(DATE(2001,6,1),DATE(2002,8,15),"D")|DATEDIF(DATE(2001,6,20),DATE(2002,8,15),"M")|DATEDIF(DATE(2001,6,1),DATE(2002,8,15),"YD")|DATEDIF(DATE(2001,6,20),DATE(2002,8,15),"ym")|DATEDIF(DATE(2001,6,20),DATE(2002,8,15),"MD")
+NETWORKDAYS(DATE(2012,10,1),DATE(2013,3,1))|NETWORKDAYS(DATE(2012,10,1),DATE(2013,3,1),K1:K3)|NETWORKDAYS(DATE(2013,3,1),DATE(2012,10,1))|WORKDAY(DATE(2008,10,1),151)*1|WORKDAY(DATE(2012,10,1),60,K1:K3)*1|WORKDAY(DATE(2012,10,1),-7)*1
+WEEKNUM(DATE(2012,3,9))|WEEKNUM(DATE(2012,3,9),2)|WEEKNUM(DATE(2012,3,9),21)|WEEKNUM(DATE(2021,1,1),13)|WEEKNUM(DATE(2024,12,30),21)|TIMEVALUE("13:30")*1|TIMEVALUE("x")
+STDEV(F1:F6)|STDEVP(F1:F6)|VAR(F1:F6)|VARP(F1:F6)|STDEV.S(F1:F6)|STDEV.P(F1:F6)|VAR.S(A1:A6)|VAR.P(1,2,3)|STDEV(5)|AVEDEV(F1:F6)|DEVSQ(F1:F6)|GEOMEAN(C1:C6)|HARMEAN(C1:C6)|GEOMEAN(A1:A5)|SKEW(F1:F6)|KURT(F1:F6)|SKEW(1,1,1)
+TRIMMEAN(F1:F6,0.4)|MODE(F1:F6)|MODE(C1:C6)|MODE.SNGL(3,1,1)|RANK(3,F1:F6)|RANK(3,F1:F6,1)|RANK.EQ(9,F1:F6)|RANK.AVG(3,F1:F6)|RANK(4,F1:F6)|PERCENTILE(F1:F6,0.3)|PERCENTILE.INC(F1:F6,1)|PERCENTILE.EXC(F1:F6,0.3)|PERCENTILE.EXC(F1:F6,0.01)|QUARTILE(F1:F6,1)|QUARTILE.INC(F1:F6,3)|PERCENTRANK(C1:C6,35)|PERCENTRANK(C1:C6,20)|PERCENTRANK(C1:C6,5)
+CORREL(C1:C6,F1:F6)|PEARSON(C1:C6,F1:F6)|RSQ(C1:C6,F1:F6)|COVAR(C1:C6,F1:F6)|COVARIANCE.P(C1:C6,F1:F6)|COVARIANCE.S(C1:C6,F1:F6)|SLOPE(F1:F6,C1:C6)|INTERCEPT(F1:F6,C1:C6)|STEYX(F1:F6,C1:C6)|FORECAST(70,F1:F6,C1:C6)|FORECAST.LINEAR(70,F1:F6,C1:C6)|CORREL(C1:C6,F1:F5)|CORREL(A1:A6,C1:C6)
+MAXIFS(C1:C6,F1:F6,3)|MAXIFS(C1:C6,F1:F6,">2",B1:B6,"<>date")|MINIFS(C1:C6,F1:F6,">4")|MINIFS(C1:C6,F1:F6,">40")|STANDARDIZE(42,40,1.5)|NORMSDIST(1.333333)|NORMSDIST(-3.5)|NORMSDIST(0)|NORM.S.DIST(1.3,TRUE)|NORM.S.DIST(1.3,FALSE)|NORMDIST(42,40,1.5,TRUE)|NORM.DIST(42,40,1.5,FALSE)|NORMSINV(0.908789)|NORMSINV(0.5)|NORM.S.INV(0.000001)|NORMSINV(1)|NORMINV(0.908789,40,1.5)|NORM.INV(0.1,40,1.5)|CONFIDENCE(0.05,2.5,50)
+BINOMDIST(6,10,0.5,FALSE)|BINOM.DIST(6,10,0.5,TRUE)|BINOMDIST(3,10,1,TRUE)|POISSON(2,5,TRUE)|POISSON.DIST(2,5,FALSE)|POISSON(-1,5,TRUE)
+FACT(5)|FACT(0)|FACT(20)|FACT(-1)|COMBIN(8,2)|COMBIN(49,6)|COMBIN(3,5)|PERMUT(100,3)|GCD(24,36)|GCD(5,0)|LCM(24,36)|LCM(5,2)|SUMSQ(3,4)|SUMSQ(A1:A6)|QUOTIENT(-10,3)|QUOTIENT(5,0)|MROUND(10,3)|MROUND(-10,-3)|MROUND(1.3,0.2)|MROUND(5,-2)|EVEN(1.5)|EVEN(3)|EVEN(-1)|EVEN(0)|ODD(1.5)|ODD(2)|ODD(-2)|ODD(0)|EVEN(2)|ODD(-1)
+DEGREES(PI())|RADIANS(270)|ATAN2(1,1)|ATAN2(-1,-1)|ATAN2(-1,1)|ATAN2(0,-1)|ATAN2(0,0)|SINH(1)|SINH(0.01)|COSH(4)|TANH(-2)|TANH(0.1)|SQRTPI(2)|ERF(0.745)|ERF(1,2)|ERF(-0.3)|ERFC(1)|ERFC(5)|ERFC(-1)|DELTA(5,4)|DELTA(5,5)|GESTEP(5,4)|GESTEP(-5)
+DEC2BIN(9,4)|DEC2BIN(-100)|DEC2BIN(512)|DEC2BIN(9,2)|DEC2OCT(58,3)|DEC2OCT(-100)|DEC2HEX(100,4)|DEC2HEX(-54)|DEC2HEX(549755813887)|BIN2DEC("1100100")|BIN2DEC(1111111111)|BIN2DEC(2)|OCT2DEC("54")|OCT2DEC("7777777533")|HEX2DEC("A5")|HEX2DEC("FFFFFFFF5B")|HEX2DEC("3da408b9")|BIN2OCT(1001,3)|BIN2HEX("11111011",4)|HEX2BIN("F",8)|HEX2BIN("FFFFFFFFFF")|HEX2OCT("3B4E")|OCT2BIN(3,3)|OCT2HEX(100,4)
+BASE(7,2)|BASE(100,16)|BASE(15,2,10)|DECIMAL("FF",16)|DECIMAL("zap",36)|BITAND(13,25)|BITOR(23,10)|BITXOR(5,3)|BITLSHIFT(4,2)|BITRSHIFT(13,2)|BITLSHIFT(8,-2)|BITAND(-1,1)|ROMAN(499)|ROMAN(3999)|ROMAN(0)|ROMAN(4000)|ARABIC("LVII")|ARABIC("mcmxii")|ARABIC("ABC")
+CONVERT(1,"lbm","kg")|CONVERT(68,"F","C")|CONVERT(2.5,"ft","sec")|CONVERT(100,"km","mi")|CONVERT(1,"ly","m")|CONVERT(300,"K","F")|CONVERT(5,"gal","l")|CONVERT(1,"cup","ml")|CONVERT(1,"HP","W")|CONVERT(1,"kWh","J")|CONVERT(100,"km/h","mph")|CONVERT(1,"ha","m2")|CONVERT(1,"yd","cm")|CONVERT(1,"x","cm")|CONVERT(1,"psi","Pa")|CONVERT(3,"day","hr")|CONVERT(1,"Nmi","m")|CONVERT(1,"atm","kPa")|CONVERT(1,"Pa","psi")""".replace("\n", "|").split("|")
+MOREDATA = {"G1": -70000, "G2": 12000, "G3": 15000, "G4": 18000, "G5": 21000, "G6": 26000, "H1": -10000, "H2": 2750, "H3": 4250, "H4": 3250, "H5": 2750,
+            "I1": 39448, "I2": 39508, "I3": 39751, "I4": 39859, "I5": 39904, "K1": 41235, "K2": 41247, "K3": 41295}
+MOREKNOWN = {"RATE(12,-100,1200)": "0", "MROUND(5,-2)": "#NUM!", "QUOTIENT(5,0)": "#DIV/0!", "ATAN2(0,0)": "#DIV/0!", "EFFECT(0,4)": "#NUM!", "SKEW(1,1,1)": "#DIV/0!", "MODE(C1:C6)": "#N/A",
+             "PERCENTRANK(C1:C6,5)": "#N/A", "CORREL(C1:C6,F1:F5)": "#N/A", "CONVERT(2.5,\"ft\",\"sec\")": "#N/A", "CONVERT(1,\"x\",\"cm\")": "#N/A",
+             # the units as they are defined (LibreOffice has older, shorter numbers)
+             "CONVERT(1,\"lbm\",\"kg\")": "0.45359237", "CONVERT(1,\"ly\",\"m\")": "9.4607304725808E15", "CONVERT(1,\"HP\",\"W\")": "745.69987158227",
+             "CONVERT(1,\"psi\",\"Pa\")": "6894.75729316836", "CONVERT(1,\"atm\",\"kPa\")": "101.325", "CONVERT(1,\"Pa\",\"psi\")": "0.000145037737730209"}
+SHOWN = re.compile(r"^(I?PMT|PPMT|FV|PV|RATE|CUM|NPV|M?IRR|SLN|SYD|D?DB|EFFECT|NOMINAL)")      # (LibreOffice shows these as money or percent)
 DATES = re.compile(r"^(DATE|TIME|EDATE|EOMONTH|DATEVALUE)\(")
 
 
@@ -201,7 +231,8 @@ def xlsx(path, cells):
         m = re.match(r"([A-Z]+)(\d+)", ref)
         rows.setdefault(int(m.group(2)), []).append((len(m.group(1)), m.group(1), v))
     out = []
-    new = {"CONCAT", "TEXTJOIN", "IFS", "SWITCH", "XLOOKUP", "IFNA", "XOR", "ISOWEEKNUM", "DAYS"}
+    new = {"CONCAT", "TEXTJOIN", "IFS", "SWITCH", "XLOOKUP", "IFNA", "XOR", "ISOWEEKNUM", "DAYS", "MAXIFS", "MINIFS", "BASE", "DECIMAL", "ARABIC",
+           "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT"}
     for r in sorted(rows):
         out.append('<row r="%d">' % r)
         for _, c, v in sorted(rows[r]):
@@ -211,7 +242,7 @@ def xlsx(path, cells):
             elif isinstance(v, (int, float)):
                 out.append('<c %s><v>%r</v></c>' % (a, v))
             elif v.startswith("="):
-                f = re.sub(r"\b([A-Z]+)\(", lambda m: ("_xlfn." if m.group(1) in new else "") + m.group(0), v[1:])
+                f = re.sub(r"\b([A-Z][A-Z0-9.]*)\(", lambda m: ("_xlfn." if m.group(1) in new or "." in m.group(1) else "") + m.group(0), v[1:])
                 out.append('<c %s><f>%s</f></c>' % (a, esc(f)))
             else:
                 out.append('<c %s t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>' % (a, esc(v)))
@@ -247,28 +278,28 @@ def alike(a, b):
         return abs(x - y) <= 1e-8 * max(abs(x), abs(y)) or abs(x - y) < 1e-15
     except ValueError:
         pass
-    err = {"#VALUE!": ("Err:502", "#VALUE!"), "#NUM!": ("Err:502", "Err:503", "#NUM!", "#VALUE!")}
+    err = {"#VALUE!": ("Err:502", "#VALUE!"), "#NUM!": ("Err:502", "Err:503", "Err:504", "Err:523", "#NUM!", "#VALUE!")}
     return b in err.get(a, ())
 
 
-def part_sheet():
+def formulas(name, FORMULAS, DATA, KNOWN):
     rows0 = 1
     cells = {k: v for k, v in DATA.items() if v != ""}
     script = []
     for k, v in cells.items():
         script.append("set %s %s" % (k, "TRUE" if v is True else ("'" if isinstance(v, str) else "") + str(v)))
     for i, f in enumerate(FORMULAS):
-        cells["J%d" % (rows0 + i)] = "=" + f + ("*1" if DATES.match(f) else "")
-        script.append("set J%d =%s" % (rows0 + i, f))
-    script += ["fmt J%d General" % (rows0 + i) for i in range(len(FORMULAS))]
-    ask = ["show J%d" % (rows0 + i) for i in range(len(FORMULAS))]
+        cells["Z%d" % (rows0 + i)] = "=" + f + ("*1" if DATES.match(f) else '&""' if SHOWN.match(f) else "")
+        script.append("set Z%d =%s" % (rows0 + i, f))
+    script += ["fmt Z%d General" % (rows0 + i) for i in range(len(FORMULAS))]
+    ask = ["show Z%d" % (rows0 + i) for i in range(len(FORMULAS))]
     got = run("sheet", "\n".join(script + ask) + "\n")
     said = got[:len(got) - len(ask)]
-    check(not said, "sheet: %d formulas compiled %s" % (len(FORMULAS), said[:3]))
+    check(not said, name + ": %d formulas compiled %s" % (len(FORMULAS), said[:3]))
     got = got[len(got) - len(ask):]
-    edits = run("sheet", "\n".join(script + ["edit J%d" % (rows0 + i) for i in range(len(FORMULAS))]) + "\n")
+    edits = run("sheet", "\n".join(script + ["edit Z%d" % (rows0 + i) for i in range(len(FORMULAS))]) + "\n")
     bad = [(f, e) for f, e in zip(FORMULAS, edits) if e != "=" + f and f not in ("1E+20", "0.000001234", "1000000*1000000")]
-    check(not bad, "sheet: every formula's text comes back from its byte code as typed %s" % bad[:4])
+    check(not bad, name + ": every formula's text comes back from its byte code as typed %s" % bad[:4])
     if not shutil.which("soffice"):
         print("SKIPPED the comparison with LibreOffice: not installed")
     else:
@@ -277,14 +308,77 @@ def part_sheet():
         bad = []
         for i, f in enumerate(FORMULAS):
             r = lo[rows0 - 1 + i] if rows0 - 1 + i < len(lo) else []
-            w = r[9] if len(r) > 9 else ""
+            w = r[25] if len(r) > 25 else ""
             if f in KNOWN:
                 w = KNOWN[f]
             if not alike(got[i], w):
                 bad.append("%s: ours %s, LibreOffice %s" % (f, got[i], w))
         for b in bad:
             print("  " + b)
-        check(not bad, "sheet: %d formulas have LibreOffice's values, %d Excel's where the two differ" % (len(FORMULAS) - len(KNOWN), len(KNOWN)))
+        check(not bad, name + ": %d formulas have LibreOffice's values, %d Excel's where the two differ" % (len(FORMULAS) - len(KNOWN), len(KNOWN)))
+
+
+def part_sheet():
+    formulas("sheet", FORMULAS, DATA, KNOWN)
+
+
+def part_functions():
+    formulas("functions", MORE, {**DATA, **MOREDATA}, MOREKNOWN)
+    # long lists: against Python's own sums, 40 digits
+    vals = [Decimal(random.randrange(-10 ** 7, 10 ** 7)).scaleb(-3) + 5000 for _ in range(900)]
+    ys = [v * Decimal("1.7") + random.randrange(-500, 500) for v in vals]
+    n = Decimal(len(vals))
+    m, my = sum(vals) / n, sum(ys) / n
+    ss, sy, sxy = sum((v - m) ** 2 for v in vals), sum((v - my) ** 2 for v in ys), sum((v - m) * (w - my) for v, w in zip(vals, ys))
+    sd = (ss / (n - 1)).sqrt()
+    z4 = sum(((v - m) / sd) ** 4 for v in vals)
+    srt = sorted(vals)
+    flow = [Decimal(-90000)] + [Decimal(150 + i % 7) for i in range(899)]
+    want = {"STDEV(A1:A900)": sd, "VARP(A1:A900)": ss / n, "AVEDEV(A1:A900)": sum(abs(v - m) for v in vals) / n,
+            "SKEW(A1:A900)": n / ((n - 1) * (n - 2)) * sum(((v - m) / sd) ** 3 for v in vals),
+            "KURT(A1:A900)": n * (n + 1) / ((n - 1) * (n - 2) * (n - 3)) * z4 - 3 * (n - 1) ** 2 / ((n - 2) * (n - 3)),
+            "PERCENTILE(A1:A900,0.25)": srt[224] + (srt[225] - srt[224]) * Decimal("0.75"), "TRIMMEAN(A1:A900,0.1)": sum(srt[45:-45]) / 810,
+            "CORREL(A1:A900,B1:B900)": sxy / (ss * sy).sqrt(), "SLOPE(B1:B900,A1:A900)": sxy / ss, "INTERCEPT(B1:B900,A1:A900)": my - m * sxy / ss,
+            "STEYX(B1:B900,A1:A900)": ((sy - sxy ** 2 / ss) / (n - 2)).sqrt(), "SUMSQ(A1:A900)": sum(v * v for v in vals),
+            "NPV(0.003,C1:C900)": sum(v / Decimal("1.003") ** (i + 1) for i, v in enumerate(flow)), "NPV(IRR(C1:C900,0.01),C1:C900)+1": Decimal(1),
+            "RATE(240,-PMT(0.004,240,-250000),250000)": Decimal("0.004"), "XNPV(XIRR(C1:C900,E1:E900),C1:C900,E1:E900)+1": Decimal(1),
+            "NORMSDIST(NORMSINV(0.00037))": Decimal("0.00037"), "NORMSDIST(NORMSINV(0.9731))": Decimal("0.9731"),
+            "1.0001^20000": Decimal("7.38831727951656068"), "BINOMDIST(5200,10000,0.51,TRUE)": Decimal("0.97781909953631949"), "BINOMDIST(100000,200000,0.5,FALSE)": Decimal("0.0017841218859990199"), "BINOMDIST(50000,100000,0.5,TRUE)": Decimal("0.50126156310709837")}
+    script = ["set %s%d %s" % (c, i + 1, v) for c, l in (("A", vals), ("B", ys), ("C", flow), ("E", [40000 + 30 * i for i in range(900)])) for i, v in enumerate(l)]
+    script += ["set F%d =%s" % (i + 1, f) for i, f in enumerate(want)] + ["set G%d =TEXT(F%d,\"0.00000000000000E+00\")" % (i + 1, i + 1) for i in range(len(want))]
+    got = run("sheet", "\n".join(script + ["show G%d" % (i + 1) for i in range(len(want))]) + "\n")
+    off = {}
+    for (f, w), g in zip(want.items(), got):
+        try:
+            e = abs((Decimal(g) - w) / w)
+        except ArithmeticError:
+            e = Decimal(9)
+        if e > (Decimal("1e-6") if "IRR" in f else Decimal("2e-13")):
+            off[f] = (g, "%.15g" % w)
+    check(len(got) == len(want) and not off, "functions: lists of 900 numbers, right to 13 digits %s" % (off or ""))
+    expect("functions: without the part they say #NAME?, and the rest goes on", ["nofunctions", "set A1 =STDEV(1,2)", "set A2 =SUM(1,2)", "set A3 =IFERROR(PMT(1,1,1),5)", "show A1", "show A2", "show A3"], ["#NAME?", "3", "5"])
+    # other programs' files: written by us, read by LibreOffice; written again by it, read by us
+    if shutil.which("soffice"):
+        fs = [f for f in MORE if f not in MOREKNOWN]
+        cells = {**{k: v for k, v in DATA.items() if v != ""}, **MOREDATA}
+        script = ["set %s %s" % (k, "TRUE" if v is True else ("'" if isinstance(v, str) else "") + str(v)) for k, v in cells.items()]
+        script += ["set Z%d =%s%s" % (i + 1, f, '&""' if SHOWN.match(f) or DATES.match(f) else "") for i, f in enumerate(fs)]
+        ask = ["show Z%d" % (i + 1) for i in range(len(fs))]
+        edit = ["edit Z%d" % (i + 1) for i in range(len(fs))]
+        first = run("sheet", "\n".join(script + ["write %s/fn.xlsx" % T, "write %s/fn.ods" % T] + ask + edit) + "\n")[-2 * len(fs):]
+        env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+        plain = lambda t: t.replace(" ", "").replace("TRUE()", "TRUE").replace("FALSE()", "FALSE").replace("2012,3,9))", "2012,3,9),1)")
+        for k in ("xlsx", "ods"):
+            lo = office_csv("%s/fn.%s" % (T, k))
+            bad = [(f, g, lo[i][25] if len(lo) > i and len(lo[i]) > 25 else "") for i, (f, g) in enumerate(zip(fs, first))]
+            bad = [b for b in bad if not alike(b[1], b[2])]
+            check(not bad, "functions: LibreOffice's values of our .%s %s" % (k, bad[:6]))
+            os.makedirs(T + "/again", exist_ok=True)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", k, "--outdir", T + "/again", "%s/fn.%s" % (T, k)],
+                           env=env, capture_output=True, timeout=180)
+            back = run("sheet", "\n".join(["read %s/again/fn.%s" % (T, k), "recalc"] + ask + edit) + "\n")[-2 * len(fs):]
+            bad = [(a, b) for a, b in zip(first, back) if not alike(a, b) and plain(a) != plain(b)]
+            check(len(back) == len(first) and not bad, "functions: LibreOffice's own .%s of it read back: the same formulas and values %s" % (k, bad[:8]))
 
 
 def colname(c):
@@ -1233,7 +1327,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()
