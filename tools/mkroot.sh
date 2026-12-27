@@ -27,6 +27,10 @@ fi
 # LEAN=1 (the mount tests' RAM disk, whose free blocks are the room those tests write into): no desktop settings
 # (/etc/zdesk: there is no desktop on it, 13 blocks), and /lost+found in one block instead of mke2fs's twelve (below)
 [ -z "$LEAN" ] || rm -rf "$T/etc/zdesk" "$T/etc/keymap"   # (and the keymap's file: keymap is not on it)
+if [ -n "$LEAN" ]; then     # (nor files that set nothing, all comments: a missing one means the same; nor the login screen's without it)
+    for f in screen colors daemons; do grep -qv '^[[:space:]]*\(#\|$\)' "$T/etc/$f" || rm -f "$T/etc/$f"; done
+    case " $PROGS " in *" dlogin "*) ;; *) rm -f "$T/etc/dlogin" ;; esac
+fi
 # the eleven corrupt programs mem.sh feeds to the loader (tools/mkbadzexe.py), with the scripts, so mem.sh also runs on
 # a real machine's card (2026-10-24: on the A1200 they were missing and the check passed for the wrong reason)
 if [ -z "$NOTESTS" ] && [ -f "$B/hello.zx" ]; then

@@ -188,7 +188,9 @@ it, and the floppies have it.) The desktop stays whole: `files` and
 `show` are in its package, and splitting a package is a change of the package set (D22's takes), not of the
 installer. The build checks the size: `mkinstall.py` adds up the set (each file's blocks with its indirect blocks)
 against the RAM disk's free blocks and inodes, keeps 64 KB free, and stops with both numbers and what to do if the set
-outgrows it. **A ZenixFS root needs the second
+outgrows it. The installer's RAM disks leave out what it does not read (`LEAN=1` in tools/mkroot.sh): since
+2026-12-27 also the `/etc` files that hold only comments (screen, colors, daemons: missing means the same) and
+dlogin's, as dlogin is not on them (6 KB; the set had outgrown the room by 1 KB). **A ZenixFS root needs the second
 disk for its kernel** (kernel-zfs).
 
 **No floppy at all: from AmigaOS** (for a machine with fast RAM, such as the A1200 with the Apollo 1260). `make install-floppies` also makes
