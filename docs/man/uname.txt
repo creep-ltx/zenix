@@ -4,7 +4,7 @@ NAME
     uname - print the system name
 
 SYNOPSIS
-    uname
+    uname [-asnrvmp]
 
 DESCRIPTION
     Prints a line naming the system, the running kernel's version (its
@@ -14,7 +14,25 @@ DESCRIPTION
     words are "memory protection" (every program is guarded), "kernel
     protection" (only the kernel is) or "no memory protection" (no MMU,
     or it is switched off). A PiStorm's processor is shown as "Emu68
-    68040". There are no options.
+    68040".
+
+OPTIONS
+    With options only the parts asked for are printed, on one line with a
+    space between them, always in this order:
+    -s    the system's name: Zenix
+    -n    the machine's name, as hostname(1) prints it
+    -r    the kernel's version, such as 0.2.170
+    -v    the kernel's version number, such as 2026122715
+    -m    the machine's kind: m68k
+    -p    the processor: 68020, 68030, 68040 or 68060
+    -a    all of them
+
+EXIT STATUS
+    0, or 2 for an unknown option or an operand.
+
+NOTES
+    Without options other Unix systems print only the system's name:
+    a script that runs on several systems asks with uname -s.
 
 SEE ALSO
     hostname(1), uptime(1)

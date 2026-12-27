@@ -17,6 +17,7 @@ OUT=${ZENIX_OUT:-/tmp/zenix-cmds2}; mkdir -p $OUT
 tools/run-test.sh fsuae/a1200-020-fast.fs-uae ${CMDS2_SECS:-1300} tools/tests/cmds2-test.txt 2>&1 | sed 's/\x1b\[[0-9;:]*[mK]//g' > $OUT/run.log
 pass=1
 want() { if grep -aqF -- "$2" $OUT/run.log; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
+want "uname: its options, in POSIX's order; an unknown one 2; -rv as the plain line" "un=Zenix-m68k-6-zenix 68020-2-0"
 want "cal: February 2024" "February 2024"
 want "cal: a leap day" "25 26 27 28 29"
 want "tree: counts directories" "directories"

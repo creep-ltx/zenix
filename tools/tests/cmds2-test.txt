@@ -1,5 +1,7 @@
 wait zenix:/# 90
 sleep 1
+send echo un=$(uname -s)-$(uname -m)-$(uname -a | wc -w)-$(uname -pn)-$(uname -x 2>/dev/null; echo $?)-$([ "$(uname -rv)" = "$(uname | sed 's/^Zenix //; s/[()]//g; s/ m68k.*//')" ]; echo $?)\r
+wait un=\S+.*-2-\d 30
 send cal 2 2024\r
 sleep 3
 send tree -d /home\r
