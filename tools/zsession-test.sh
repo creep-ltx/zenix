@@ -76,6 +76,7 @@ sleep 100
 key 0x4E
 key 0x4D
 key 0x4D
+key 0x4D
 arm
 key 0x44
 await
@@ -186,6 +187,7 @@ key 0x4D
 key 0x4D
 sleep 100
 key 0x4E
+key 0x4D
 key 0x4D
 key 0x4D
 arm
@@ -319,7 +321,7 @@ check "the launcher open (Amiga+R) with its programs' icons: a screenshot (zs-la
 check "the Places window (the kit's grid) found every one of the theme's 43 icons at 16 and 32 in each run" $?
 grep -aq 'zenith: menu -1 at ' "$L"
 check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
-grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
+grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 3' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
     grep -q '^theme heritage' "$OUT/settings.txt" && grep -q "^# the user's own line" "$OUT/settings.txt" &&
     [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 5 ]
 check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
@@ -354,7 +356,7 @@ set -- $xs; [ $# = 3 ] && [ "$1" = "$2" ] && [ "$2" = "$3" ]
 check "Heritage and back to Daylight (the terminal's cells and window resized each time): it kept its place (x: $xs)" $?
 grep -aq "zenith: launcher open, $NAPPS programs" "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
-grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
+grep -aq 'zenith: pick zenith 7 -1' "$L" && grep -aq 'zenith: leaving' "$L"
 check "Log out ended the session (Amiga+Space, Up and Return in one burst with the terminal focused: the server held Up and Return for the menu, DPYK_HOLD)" $?
 grep -a 'zenith: connected in\|zenith: theme .* published in\|ztgallery: await \|zenith: menu drawn in\|ztgallery: open 0' "$LA" | sed 's/^/  /'
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zs-*.png "$ZT_SHOTS/"; fi

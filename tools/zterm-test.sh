@@ -57,7 +57,7 @@ printf '#!/bin/sh\n/bin/zenith-term -v -p 0,30 -f topaz 8 -e /bin/sh /root/zt/ar
 # the raw keys: the right Amiga key 0x67 held, Shift 0x60, Ctrl 0x63, the left Amiga key 0x66; t 0x14, c 0x33,
 # v 0x34, d 0x22, 1 0x01, Up 0x4C, Down 0x4D, Right 0x4E, Return 0x44, Space 0x40
 # The Zenith menu's Theme sub-menu by the keyboard (as zsession-test): Amiga+Space, Down x3, Right, Down x N, Return
-theme() {   # N: 0 daylight, 1 heritage, 2 undercity
+theme() {   # N: 0 daylight, 1 heritage, 2 platinum, 3 undercity
     printf 'key 0x40 0x66\nsleep 200\nkey 0x4D\nkey 0x4D\nkey 0x4D\nsleep 100\nkey 0x4E\n'
     for _ in $(seq "$1"); do printf 'key 0x4D\n'; done
     printf 'arm\nkey 0x44\nawait\nsleep 2500\nmoveto 790 590\n'
@@ -69,7 +69,7 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     printf 'key 0x14 0x67\nsleep 3000\nmoveto 790 590\ndump /root/zt/a-tab2.raw\n'
     printf 'key 0x01 0x67\nsleep 2500\nmoveto 790 590\ndump /root/zt/a-tab1.raw\n'
     theme 1; printf 'dump /root/zt/a-her.raw\n'
-    theme 2; printf 'dump /root/zt/a-und.raw\n'
+    theme 3; printf 'dump /root/zt/a-und.raw\n'
     theme 0
     logout
 } > "$D/s1.txt"
@@ -79,7 +79,7 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     printf 'drag 12 67 258 67\nsleep 300\nkey 0x33 0x67\nsleep 200\nkey 0x34 0x67\nsleep 600\nkey 0x44\nsleep 200\n'
     printf 'key 0x22 0x63\nsleep 1500\n'
     theme 1; printf 'dump /root/zt/s-her.raw\n'
-    theme 2; printf 'dump /root/zt/s-und.raw\n'
+    theme 3; printf 'dump /root/zt/s-und.raw\n'
     theme 0
     logout
 } > "$D/s2.txt"
@@ -105,7 +105,7 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     # the font a size larger and back (RA+=, RA+-), the 80 x 32 and 80 x 25 presets (RA+H, RA+G)
     printf 'key 0x0C 0x67\nsleep 3000\nkey 0x0B 0x67\nsleep 1500\nkey 0x25 0x67\nsleep 1500\nkey 0x24 0x67\nsleep 1500\n'
     theme 1; printf 'dump /root/zt/t-her.raw\n'
-    theme 2; printf 'dump /root/zt/t-und.raw\n'
+    theme 3; printf 'dump /root/zt/t-und.raw\n'
     theme 0
     logout
 } > "$D/s5.txt"
