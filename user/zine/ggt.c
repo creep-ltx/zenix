@@ -577,6 +577,8 @@ void gt_release(struct gw *g, u8 *gad, int px, int py, u32 qual)
         gt_draw(g, gad);
         if (in)
             post(g, gad, IDCMP_GADGETUP, 0, qual);
+        else                            /* let go outside: SELECTUP, as Intuition's own (ggad.c) */
+            gx_post(g, IDCMP_MOUSEBUTTONS, 0xE8, qual, 0);
         break;
     case CHECKBOX:
         if (in) {

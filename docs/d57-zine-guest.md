@@ -3288,9 +3288,13 @@ uninstalls.
 ### 22.4 Left
 
 - HippoPlayer: its scope windows write the blitter's registers after `OwnBlitter`; on the chipset's desktop that can meet
-  a blit of the display server's. reqtools.library's requester has no frame. Its file requesters and preferences are
-  not tried.
+  a blit of the display server's. Its message requester (reqtools') has no OK button drawn. Its
+  preferences are not tried.
 - audio.device's own playing; a timer for a second guest at the same time.
+
+A gadget let go of (2026-12-27): a boolean gadget the pointer has left, and one that only wants GADGETDOWN, tells the
+program about the release as Intuition does, IDCMP_MOUSEBUTTONS with SELECTUP. reqtools' file list waits for it: without
+it the list and the path field were deaf after the first click. Part b's `ggad` checks both.
 
 ### 22.5 Commands (2026-12-27): Execute, SystemTagList
 

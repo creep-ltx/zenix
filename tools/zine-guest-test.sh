@@ -238,6 +238,8 @@ EOS
     at 203 52;  echo 'wait ggad: up 2 1 30'
     at 340 53;  echo 'wait ggad: up 3 1 30'
     at 465 53;  echo 'wait ggad: up 13 0 30'
+    at 465 53 "0,0,1 0,40,1 0,0,0"; echo 'wait ggad: let go 1 30'      # let go outside: SELECTUP
+    at 465 53;  echo 'wait ggad: let go 2 30'      # GADGETDOWN only: SELECTUP when let go over it
     at 140 77;  key 20 a0 35 b5 33 b3 44 c4; echo 'wait ggad: string 30'
     at 370 77;  key 04 84 02 82 44 c4; echo 'wait ggad: integer 30'
     at 108 108; echo 'wait ggad: down 7 1 30'
@@ -1215,6 +1217,8 @@ ggad_checks() {    # $1 the part
     has 'ggad: up 2 1$'; check "$1: CHECKBOX_KIND: checked (code 1)" $?
     has 'ggad: up 3 1$'; check "$1: CYCLE_KIND: the next choice (code 1)" $?
     has 'ggad: up 13 0$'; check "$1: an Intuition boolean gadget (RELVERIFY)" $?
+    has 'ggad: let go 1$' && has 'ggad: down 13 0$' && has 'ggad: let go 2$'
+    check "$1: let go outside, or GADGETDOWN only: MOUSEBUTTONS with SELECTUP" $?
     has 'ggad: up 4 0$' && has 'ggad: string abc$'; check "$1: STRING_KIND: typed, Return, its text" $?
     has 'ggad: integer 42$'; check "$1: INTEGER_KIND: typed, Return, its number" $?
     has 'ggad: down 7 1$'; check "$1: MX_KIND: GADGETDOWN with the second choice" $?
