@@ -118,6 +118,10 @@ def check_path(p):
 NAME_PKG_RE = re.compile(r'^[a-z0-9][a-z0-9.+-]{0,23}$')
 DESC_RE = re.compile(r'^[\x20-\x7e]{1,72}$')
 BASE_GROUP = "base"
+# a package's most entries: zup makes at most 1024 changes in one install (user/zup.c MAXOPS; every installed zup has that
+# limit), and a first install changes every entry, the manifest and a little more. (zenith had 1,597 with the Workbench
+# themes: no new machine could install it, 2026-12-22 to 12-27, and 2,095 was over zpkg's 2048 entries of a manifest too)
+MAXENTRIES = 1000
 
 
 def make_package(outdir, name, vnum, vstr, entries, group=None, deps=(), desc=None, takes=()):
@@ -142,6 +146,9 @@ def make_package(outdir, name, vnum, vstr, entries, group=None, deps=(), desc=No
     tbuf = io.BytesIO()
     tar = tarfile.open(fileobj=tbuf, mode="w", format=tarfile.USTAR_FORMAT)
     seen = set()
+    if group != BASE_GROUP and len(entries) > MAXENTRIES:
+        die("%s: %d files and directories, at most %d in a package (zup's limit of changes in one install): split it" %
+            (name, len(entries), MAXENTRIES))
     for kind, mode, uid, gid, src, path in entries:
         check_path(path)
         if path.startswith("/etc/svctab.d/") and path != "/etc/svctab.d/" + name:   # D70 4.2: one drop-in, its own name
@@ -286,6 +293,9 @@ FAMILIES = [
     ("sound", "the sound server, play (WAV, 8SVX, AIFF), modplay (MOD, MED, S3M, XM)", "play modplay"),
     ("usb", "the USB server (USB sticks on a CM4 PiStorm, read-only) and lsusb", "lsusb"),
     ("zenith", "Zenith: the desktop for graphics cards (its display server and session)", ""),
+    ("zenith-wb", "Zenith's Workbench themes: WB 1.3, WB 3.x and WB 4.x", ""),    # D122
+    ("zenith-theme-w2k", "a Zenith theme in the look of Windows 2000", ""),    # (zenith-themes.md 7)
+    ("zenith-theme-platinum", "a Zenith theme in the look of Mac OS 8", ""),
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
     ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
@@ -325,6 +335,13 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
                              "etc/zdesk/pointers/slim.pointer", "etc/zdesk/pointers/cross.pointer",
                              "etc/zdesk/pointers/workbench.pointer", "usr/share/fonts/amiga/README",
                              "usr/share/fonts/truetype/README"]}
+def theme_files(*themes):
+    """Zenith's themes' files (tools/mkthemes.py's output): (file, installed path)..."""
+    top = os.path.join(ROOT, "display/zt/themes")
+    return [(os.path.relpath(os.path.join(d, f), ROOT), "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), top))
+            for t in themes for d, _, fs in sorted(os.walk(os.path.join(top, t))) for f in sorted(fs)]
+
+
 # a family's data files from the source tree (DESIGN D51: the TrueType font the desktop ships)
 FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf"),
                            # MicroKnight 7/7 by luNix: the desktop's font on the chipset's screen (screenfile.h)
@@ -343,9 +360,10 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                          [(os.path.relpath(os.path.join(d, f), ROOT),
                            "/usr/share/doc/zenith/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/sample-themes")))
                           for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/sample-themes"))) for f in sorted(fs)] +
-                         [(os.path.relpath(os.path.join(d, f), ROOT),
-                           "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/themes")))
-                          for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
+                         theme_files("daylight", "heritage", "undercity"),
+               "zenith-wb": theme_files("wb13", "wb3", "wb4"),
+               "zenith-theme-w2k": theme_files("w2k"),
+               "zenith-theme-platinum": theme_files("platinum")}
 # a family's tree staged in the build directory, every file under it at the same path (DESIGN D52 section 2: the
 # development package's C library, start-up code and headers, tools/mkdevel.sh)
 FAMILY_TREE = {"devel": "devel",
@@ -545,9 +563,11 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 # Files that moved from one family to another (zup refuses a path another installed package owns unless the new owner
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
 FAMILY_TAKES = {"sysutils": ["desktop"],
+                "zenith-wb": ["zenith"],            # (the Workbench themes were in zenith until 2026122706)
                 "zenith-web": ["zenith-web-js"]}    # (D113: libsvgtiny's licence moved from zenith-web-js to zenith-web)
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
-               "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
+               "zenith": ["desktop", "zenith-wb"],      # (zenith-wb: who had the themes in zenith keeps them)
+               "zenith-theme-w2k": ["zenith"], "zenith-theme-platinum": ["zenith"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
@@ -684,7 +704,7 @@ def std_packages(build, uapps):
         taken = set()
         for fam, desc, members in FAMILIES:
             mine = [p for p in members.split() if p in progs]
-            if not mine and (members or fam not in FAMILY_EXTRA):     # (a family of files only: tls)
+            if not mine and (members or not (fam in FAMILY_EXTRA or fam in FAMILY_DATA)):     # (a family of files only: tls)
                 continue
             ents = [("f", 0o4755 if p in SETUID else 0o755, 0, 0, zx(p), "/bin/" + binname(p)) for p in mine]
             for p in FAMILY_SBIN.get(fam, []):           # a server beside the family's programs (not a command)

@@ -314,7 +314,8 @@ pointers.
   256 files, 32 requests; a heap cap of 160 KB (small) or the cache and 1 MB (large); counts in `df` capped below
   4 TB; 8 unlinked open files kept under `.nfs` names at once (more are removed at once).
 - Updates (DESIGN D15, architecture.md section 3, "Updates"): a bundle of at most 16 MB and 64 parts, 16 packages,
-  8 dependencies a package, 1024 changes in one install, paths in a package of at most 55 bytes (with `.zup-new`
+  8 dependencies a package, 1024 changes in one install (so tools/mkzup.py makes no package of more than 1000 files and
+  directories), paths in a package of at most 55 bytes (with `.zup-new`
   63, the manifest's rule for every zup), a manifest or a journal of at most 1 MB. zenixboot: the trial ends after 3 starts without a sign
   of trouble; its question waits 10 s; boot gives zup 20 minutes.
 - Priorities (DESIGN D10, architecture.md section 6): 32 levels; nice -20..19 (a value outside is taken as the nearest

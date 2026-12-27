@@ -756,7 +756,7 @@ for k, v in ((0, v0), (1, v1)):
     write("p%d" % k, "base", v, ents(man["base"]["entries"]), group="base", deps=[("zup", v)])
 if "zpkg" in man:                                       # zpkg joins the base group with the system update
     write("p1", "zpkg", v1, ents(man["zpkg"]["entries"]), group="base", deps=[("zup", v1)])
-fam = [n for n in names if n not in ("zup", "base", "zpkg", "zenith") and n not in mkzup.BOOTSTRAP]   # (zenith: D70, after the split)
+fam = [n for n in names if n not in ("zup", "base", "zpkg", "zenith", "zenith-wb") and not n.startswith("zenith-theme-") and n not in mkzup.BOOTSTRAP]   # (zenith and its themes: D70, after the split; 2d)
 utils, pages, seen = [], [("d", 0o755, 0, 0, None, "/usr"), ("d", 0o755, 0, 0, None, "/usr/man")], set()
 for n in fam:
     for e in ents(man[n]["entries"]):
@@ -770,6 +770,14 @@ write("p0", "man", v0, pages)
 for n in fam:
     mm = man[n]
     write("f", n, v1, ents(mm["entries"]), deps=[("base", v1)], desc=mm["desc"], takes=mm["takes"])
+# 2d: zenith as it was with the Workbench themes in it (without its own three, so that it fits one install), and as now
+zen, wb = ents(man["zenith"]["entries"]), ents(man["zenith-wb"]["entries"])
+have = {e[5] for e in zen}
+write("z0", "zenith", v1, [e for e in zen 
+      if not e[5].startswith(("/usr/share/themes/daylight", "/usr/share/themes/undercity", "/usr/share/themes/heritage"))] +
+      [e for e in wb if e[5] not in have], deps=[("base", v1)])
+write("z1", "zenith-wb", v1 + 1, wb, deps=[("base", v1)], takes=man["zenith-wb"]["takes"])
+write("z1", "zenith", v1 + 1, zen, deps=[("base", v1), ("zenith-wb", v1 + 1)], takes=man["zenith"]["takes"])
 open(os.path.join(m, "versions"), "w").write("%d %d\n%s\n" % (v0, v1, " ".join(fam)))
 PYEOF
 read -r MV0 MV1 <$M/versions; MFAM=$(sed -n 2p $M/versions)
@@ -797,6 +805,22 @@ printf '%s\n' $(cd $M/p1 && ls *.manifest | sed 's/\.manifest$//') $MFAM | sort 
 [ $bad = 0 ] && cmp -s $M/db $M/dbwant && mfiles $M/r | grep -v zpkg | cmp -s - <(grep -v zpkg $M/files0) && { ! grep -qw zpkg $B/pkg/list || [ -f $M/r/bin/zpkg ]; } && [ "$(python3 -I $U/prevsnap.py $M/r/var/cache/zpkg/prev-$MV1)" = "$pvm" ] && lockfree $M/r &&
     check "the split: each of the $(echo $MFAM | wc -w) families and base-man by zup -f: utils and man gone, every file as it was (zpkg new with the system), the prev set untouched" ok ||
     { check "the split: the families ($bad failed)" bad; diff $M/db $M/dbwant; mfiles $M/r | diff $M/files0 - | head; }
+
+# ---- 2d. zenith, the biggest package: a first install (zup makes at most 1024 changes in one), and the machine that
+# has it with the Workbench themes inside: they move to zenith-wb in the same zup -f, no file missing ----
+for p in z0/zenith z1/zenith-wb z1/zenith; do
+    python3 tools/mkzup.py bundle $M/r/var/cache/zpkg/pkg/${p%/*}-${p#*/}.zup --no-kernel --min $MV1 $M/${p%/*} ${p#*/} >/dev/null || echo "FAIL bundle $p"
+done
+cp -a $M/r $M/r2
+zz() { local r=$1; shift; env ZUP_ROOT=$r ZUP_KVNUM=$MV1 $U/zup -f "$@" >$M/out 2>&1; }
+zfiles() { (cd $1 && find usr/share/themes -type f | sort | xargs sha256sum; grep -h '^version' var/lib/zpkg/zenith.manifest var/lib/zpkg/zenith-wb.manifest); }
+zz $M/r /var/cache/zpkg/pkg/z1-zenith-wb.zup /var/cache/zpkg/pkg/z1-zenith.zup && zfiles $M/r >$M/zwant && [ -x $M/r/bin/zenith ] &&
+    [ "$(grep -c / $M/zwant)" -gt 1000 ] && lockfree $M/r && check "zenith and zenith-wb installed on a machine without them" ok ||
+    { check "zenith and zenith-wb installed on a machine without them" bad; tail -3 $M/out; }
+zz $M/r2 /var/cache/zpkg/pkg/z0-zenith.zup && [ -f $M/r2/usr/share/themes/wb13/theme ] && [ ! -f $M/r2/usr/share/themes/daylight/theme ] &&
+    zz $M/r2 /var/cache/zpkg/pkg/z1-zenith-wb.zup /var/cache/zpkg/pkg/z1-zenith.zup && zfiles $M/r2 | cmp -s - $M/zwant && lockfree $M/r2 &&
+    check "the Workbench themes moved from zenith to zenith-wb in one update: every file there" ok ||
+    { check "the Workbench themes moved from zenith to zenith-wb" bad; tail -3 $M/out; zfiles $M/r2 | diff - $M/zwant | head -5; }
 
 # ---- 3. zup on the real ext2 code (audit 2026-10-26 F5) ----
 # zup's calls served by user/fsd.c and kernel/ext2.c on an image (tools/host/zup-ext2.c, zup-fsd.c); the power goes
