@@ -792,9 +792,13 @@ void menu_hold(int button)
 /* a click on a window's own row of menu titles, or the pointer over another title of it while one is open */
 void menu_row(int id, int button, int x, int y)
 {
-    int w, tx, at;
+    static int lx = -1, ly = -1;        /* (where the pointer last was: standing still over a title, it takes no menu
+                                         * from the keys: the server says it again when a menu's window comes or goes) */
+    int w, tx, at, still = x == lx && y == ly;
+    lx = x;
+    ly = y;
     if (!button) {
-        if (id == row_win && mopen != -2 && !held)
+        if (id == row_win && mopen != -2 && !held && !still)
             track(x, y);
         return;
     }

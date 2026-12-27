@@ -171,10 +171,10 @@ def menus_checks(tag, text):
     """panel-menus window (d122 3.9)"""
     F = [f for f in frames_of(text) if f]
     ok = len(F) >= 3 and all("Controls" in f and len(f) >= 3 for f in (F[0], F[-1]))
-    check(ok, "%s: the frames said three times (%d)" % (tag, len(F)))
+    check(ok, "%s: the frames said (%d times)" % (tag, len(F)))
     if not ok:
         return
-    a, z, b = F[0], F[1], F[-1]
+    a, z, b = F[0], max(F, key=lambda f: f["Controls"][4]), F[-1]     # (z: maximised)
     top = b["Controls"][3] - b["Controls"][1]
     row = a["Controls"][3] - a["Controls"][1] - top
     plain = [t for t in a if t != "Controls" and a[t][3] - a[t][1] == top]
@@ -192,7 +192,7 @@ def menus_checks(tag, text):
     P = re.findall(r"zenith: pick \d+: menu (\d+) item (\d+)", text)
     check(P == [("1", "2"), ("1", "1"), ("0", "1")],
           "%s: picks by the mouse, by the keyboard and by the right button held (%s)" % (tag, P))
-    check([m[0] for m in M] == [0, 1, 0, -1, 0, 1, 0],
+    check([m[0] for m in M] == [0, 1, 0, -1, 0, 1, 0, -1],
           "%s: a second click on the open title closed its menu (%s)" % (tag, [m[0] for m in M]))
     zy, zh = z["Controls"][1], z["Controls"][3] + z["Controls"][5]
     check(zh <= 600 and zh > 560 and z["Controls"][3] - zy == top + row,
