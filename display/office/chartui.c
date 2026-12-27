@@ -133,7 +133,7 @@ int chart_ask(struct chartjob *j)
     legend = zt_add(r, zt_check("Their names below", c ? c->flags & CF_LEGEND : many, 0));
     pile = zt_add(r, zt_check("Piled up", c && ch_stacks(c), 0));
     if (c && c->kind > CH_BAR) pile->flags |= ZWF_OFF;
-    second = zt_add(r, zt_check("Last one: axis to the right", c && c->flags & CF_AXIS2, 0));
+    second = zt_add(row(root, ""), zt_check("Last one: axis to the right", c && c->flags & CF_AXIS2, 0));
     if (c && c->kind != CH_COLUMN && c->kind != CH_LINE) second->flags |= ZWF_OFF;
     note = zt_add(root, zt_label(one ? said : "Its cells are apart: left as they are unless an area is given"));
     note->flags |= ZWF_FILL | ZWF_DIM;
