@@ -102,7 +102,7 @@ fi
 # ---- z: the ZenixFS root ----
 if want_part z; then
 run z fsuae/zroot.fs-uae 120 tools/tests/svc-zroot-test.txt
-rx   z "zfsd serves the ZenixFS root as pid 3" " +3 +0 +8 +-10 msg +[0-9]+ +[0-9]+ zfsd"
+rx   z "zfsd serves the ZenixFS root as pid 3" " +3 +0 +8 +-10 (msg|sleep) +[0-9]+ +[0-9]+ zfsd"     # sleep: a commit is due (init made /dev)
 none z "no fsd serves the root on a ZenixFS boot (the fsd in ps is fstab's ext2 mount)" "svc: fs: started @fsd.*"
 line z "zfsd killed while idle: the log says it ended" "svc: fs: zfsd (pid 3) ended, status 143"
 rx   z "... and the next use started it again" "svc: fs: started @zfsd \(pid [0-9]+, for pid [0-9]+ [a-z]+\)"
@@ -261,7 +261,7 @@ line f "a loader killed in its back-off ends" "a1b-left=0 a1b-end"
 if [ "$(grep -ac 'svctest call f 1: -104 in' "$OUT/f.log")" = 4 ]; then echo "PASS ... at once: it printed nothing after the kill"; else echo "FAIL ... at once: it printed nothing after the kill"; pass=0; fi
 rx   f "a nice 19 loader whose start failed is back at its own level" " +[0-9]+ +[0-9]+ +31 +19 [a-z]+ +[0-9]+ +[0-9]+ svctest"
 none f "... not at the queued nice -20 client's" " +[0-9]+ +[0-9]+ +[0-9] +19 [a-z]+ +[0-9]+ +[0-9]+ svctest"
-line f "... and ends at a kill" "a2-left=0 a2-end"
+rx   f "... and ends at a kill" "a2-left=0 a2-end.?"     # (the next command's first letter may be on the line)
 rx   f "a crash in a request: the next start is told so (start 2 + 65536)" ".*svctest call m 3: 65538 in [0-9]+ ms"
 rx   f "... a clean stop after it clears that: the start after it is not (start 3, audit A8)" ".*svctest call m 3: 3 in [0-9]+ ms"
 line f "the script ran to the end" "svc-f-done"

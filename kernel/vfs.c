@@ -762,7 +762,7 @@ static const struct { char name[8]; u8 type, off; } devnames[NDEVNAMES] = {
 #define DEV_ALL  (DEV_PTS + NPTY)
 
 /* the K-th device file (0 .. DEV_ALL - 1): its name below /dev/ in OUT (12 bytes), what its struct file's off is, its
- * type; 0: not there now (a pty nobody has open, a crashlog that is not recorded) */
+ * type; 0: a pty nobody has open */
 static KCOLD int dev_entry(int k, char *out, u32 *off)
 {
     if (k < NDEVNAMES) {
@@ -781,7 +781,7 @@ static KCOLD int dev_entry(int k, char *out, u32 *off)
         strcpy_(out, "crashlog0");
         out[8] = (char)('0' + k);
         *off = (u32)k << 24;                    /* the run, then the place in it */
-        return crash_size((u32)k) ? FT_CRASH : 0;
+        return FT_CRASH;                        /* (recorded or not: dev_there) */
     }
     k -= 8;
     strcpy_(out, "pts/0");
@@ -789,6 +789,8 @@ static KCOLD int dev_entry(int k, char *out, u32 *off)
     *off = PTY_FIRST + (u32)k;
     return pty_slave_ok(k) == -ENOENT ? 0 : FT_TTY;
 }
+/* listed, with a stat: every device but a crashlog that is not recorded (its open says why: root's only, or not there) */
+static int dev_there(int type, u32 off) { return type && (type != FT_CRASH || crash_size(off >> 24)); }
 /* NAME (below /dev/): its type and *OFF; 0: no device, the filesystem's /dev */
 static int dev_find(const char *name, u32 *off)
 {
@@ -844,7 +846,7 @@ static __attribute__((noinline)) long dev_stat_path(const char *path, struct ust
     u32 off;
     const char *name = dev_path(path, buf);
     int type = name ? dev_find(name, &off) : 0;
-    if (!type)
+    if (!dev_there(type, off))
         return -ENODEV;
     dev_stat(type, off, st);
     return 0;
@@ -863,7 +865,7 @@ static KCOLD int dev_next(struct file *f, char *nm, int *type, u32 *off)
     if (f->off < DEVPOS)
         f->off = DEVPOS + (pts ? DEV_PTS : 0);
     while (f->off < DEVPOS + (pts ? DEV_ALL : DEV_PTS))
-        if ((*type = dev_entry((int)(f->off++ - DEVPOS), nm, off))) {
+        if ((*type = dev_entry((int)(f->off++ - DEVPOS), nm, off)), dev_there(*type, *off)) {
             if (pts) {
                 nm[0] = nm[4];
                 nm[1] = 0;
@@ -915,6 +917,8 @@ static long open_device(const char *name, int flags)
     case FT_CRASH:
         if (current->uid || (flags & (O_WRONLY | O_RDWR)))
             e = -EACCES;
+        else if (!crash_size(off >> 24))
+            e = -ENOENT;
         break;
     case FT_TTY:
         if (off >= PTY_FIRST && name[3] == '/')

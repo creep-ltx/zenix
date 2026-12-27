@@ -2302,6 +2302,10 @@ binaries for `objdump`. Lines can be lost on the serial line (a few gaps of 1.5 
 - **Beam Riders** (68060): reads the VBR, puts its own level 3 handler there (FSAVE/FMOVEM around a callback in an
   unpacked part); the crash is a jump to `$100` from there. The callback's code fell in a gap of the dump. It
   crashes under AmigaOS 3.2.1 on the same emulated 68060 too (2026-12-27), so it is not ZINE's.
+- **Three more of round 16's stops are the programs' own** (2026-12-27, each run under AmigaOS 3.2.1 on the same
+  emulated 68060): Gift (Potion) says it cannot open ahi.device and then crashes, there as in ZINE; Goon Royale
+  (Spaceballs) stands still with a garbage picture where ZINE reports its zero divide; Cebit demo 90 (Red Sector)
+  plays, and restarts the machine after a while, where ZINE stops at its call of exec -912.
 - **Jesus Christ Motocross** (68060): the crash is an `rts` to 0 at the end of its sine and square-root precalc: the
   user stack is 12 bytes short, as if `fmove.x (sp)+,fp7` (or the `fmove.x fp7,-(sp)` at the routine's start) had
   not moved it. A test program doing the same (an unnormalized and a zero value, in user mode, under the 68060
