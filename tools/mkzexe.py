@@ -228,7 +228,7 @@ def main():
                     a += 2
             if at and int(at[1], 16) < past:
                 continue
-            past, table = 0, "jmp %pc@(" in line
+            past, table = 0, "jmp %pc@(" in line and ",%" in line
             if not fn or fn in libgcc or fn == "_zl_abi_ref":   # (crt0-zl.S's version mark: data, not code)
                 continue
             ranges = re.findall(r"%([ad][0-7]|fp|sp)-%([ad][0-7]|fp|sp)", line)   # movem lists: %d2/%a2-%fp

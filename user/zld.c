@@ -1872,6 +1872,15 @@ static void a5scan(struct obj *o, int k, const u8 *c, u32 n, int list, u32 skip)
         while (p < hi) {
             int b = 0;
             u32 l = dinsn(c, hi, p, &b);
+            if (!list && dw(c, hi, p) == 0x4EFB) {  /* a switch's jump: its table follows, words from the table's */
+                u32 t = p + l, a = t, past = hi;    /* start up to the first code one of them names (as mkzexe.py) */
+                while (a < past && a + 2 <= hi) {
+                    if (t + dw(c, hi, a) < past)
+                        past = t + dw(c, hi, a);
+                    a += 2;
+                }
+                l = a - p;
+            }
             if (b && first < 0) first = (int)p;
             x |= b;
             p += l;
