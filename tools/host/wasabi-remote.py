@@ -53,13 +53,27 @@ def nets():
         return 0
 
 
+def booted():
+    try:
+        return os.path.getsize(os.path.join(os.path.dirname(WORK), "console.log")) > 0
+    except OSError:
+        return False
+
+
 def wait_up(limit, why):
     global NETS
     t0, last = time.time(), "no try"
     # (2026-12-27: until netd has the serial line it is the console's keyboard: a knock's bytes were typed into the
     # boot, a ^C among them ended the bringing up of the network now and then, and nothing answered for 500 s)
-    while "boot" in why and nets() <= NETS and time.time() - t0 < min(limit / 2, 240):
-        time.sleep(1)
+    # (the wait was cut at 240 s, which a busy PC needs for the slot and the boot: the same ^C again. The machine's
+    # first byte is waited for as long as another test may hold the slot, then its network for the limit)
+    if "boot" in why:
+        while not booted() and time.time() - t0 < 1800:
+            time.sleep(1)
+        t0 = time.time()
+        while nets() <= NETS and time.time() - t0 < limit:
+            time.sleep(1)
+        t0 = time.time()
     while time.time() - t0 < limit:
         try:
             c = conn(timeout=20)
