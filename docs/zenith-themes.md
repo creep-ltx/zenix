@@ -158,10 +158,10 @@ then choose Slate in Settings or in Look's Themes. To make your own from it, cop
 
 ## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE, GEM and Warp
 
-Two themes in the look of desktops the partner used, a package each (`zenith-theme-w2k`, `zenith-theme-platinum`: a theme
-is some 240 small files; Daylight, Heritage and Undercity come with Zenith, the Workbenches in `zenith-wb`) (docs/decisions.md, 2026-12-23), drawn by
-tools/mkclassicthemes.py from rectangles, lines and numbers: no picture, icon, pointer, logo or font of Microsoft's or
-Apple's is in them. The text is Go at 12, the pictures are pixel art doubled for the 2x scale.
+Six themes in the look of other systems' desktops, a package each (`zenith-theme-w2k` and so on: a theme is some 240 small
+files; Daylight, Heritage and Undercity come with Zenith, the Workbenches in `zenith-wb`; docs/decisions.md, 2026-12-23), drawn by
+tools/mkclassicthemes.py from rectangles, lines and numbers: no picture, icon, pointer, logo or font of the
+originals is in them. The text is Go at 12, the pictures are pixel art doubled for the 2x scale.
 
 | | W2K | Platinum |
 |---|---|---|
