@@ -40,3 +40,10 @@ F("BIN2OCT", 1, 2, 0, g_bin2oct) F("BIN2HEX", 1, 2, 0, g_bin2hex) F("HEX2BIN", 1
 F("OCT2BIN", 1, 2, 0, g_oct2bin) F("OCT2HEX", 1, 2, 0, g_oct2hex) F("BASE", 2, 3, 0, g_base) F("DECIMAL", 2, 2, 0, g_decimal)
 F("BITAND", 2, 2, 0, g_bitand) F("BITOR", 2, 2, 0, g_bitor) F("BITXOR", 2, 2, 0, g_bitxor) F("BITLSHIFT", 2, 2, 0, g_bitlshift)
 F("BITRSHIFT", 2, 2, 0, g_bitrshift) F("ROMAN", 1, 1, 0, g_roman) F("ARABIC", 1, 1, 0, g_arabic) F("CONVERT", 3, 3, 0, g_convert)
+/* fxstat.c again */
+F("T.DIST", 3, 3, 0, s_tdist) F("T.DIST.RT", 2, 2, 0, s_tdistrt) F("T.DIST.2T", 2, 2, 0, s_tdist2) F("TDIST", 3, 3, 0, s_tdisto)
+F("T.INV", 2, 2, 0, s_tinv) F("T.INV.2T", 2, 2, 0, s_tinv2) F("TINV", 2, 2, 0, s_tinv2)
+F("CHISQ.DIST", 3, 3, 0, s_chidist) F("CHISQ.DIST.RT", 2, 2, 0, s_chidistrt) F("CHIDIST", 2, 2, 0, s_chidistrt)
+F("CHISQ.INV", 2, 2, 0, s_chiinv) F("CHISQ.INV.RT", 2, 2, 0, s_chiinvrt) F("CHIINV", 2, 2, 0, s_chiinvrt)
+F("F.DIST", 4, 4, 0, s_fdist) F("F.DIST.RT", 3, 3, 0, s_fdistrt) F("FDIST", 3, 3, 0, s_fdistrt)
+F("F.INV", 3, 3, 0, s_finv) F("F.INV.RT", 3, 3, 0, s_finvrt) F("FINV", 3, 3, 0, s_finvrt)

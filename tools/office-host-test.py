@@ -207,6 +207,9 @@ TRIMMEAN(F1:F6,0.4)|MODE(F1:F6)|MODE(C1:C6)|MODE.SNGL(3,1,1)|RANK(3,F1:F6)|RANK(
 CORREL(C1:C6,F1:F6)|PEARSON(C1:C6,F1:F6)|RSQ(C1:C6,F1:F6)|COVAR(C1:C6,F1:F6)|COVARIANCE.P(C1:C6,F1:F6)|COVARIANCE.S(C1:C6,F1:F6)|SLOPE(F1:F6,C1:C6)|INTERCEPT(F1:F6,C1:C6)|STEYX(F1:F6,C1:C6)|FORECAST(70,F1:F6,C1:C6)|FORECAST.LINEAR(70,F1:F6,C1:C6)|CORREL(C1:C6,F1:F5)|CORREL(A1:A6,C1:C6)
 MAXIFS(C1:C6,F1:F6,3)|MAXIFS(C1:C6,F1:F6,">2",B1:B6,"<>date")|MINIFS(C1:C6,F1:F6,">4")|MINIFS(C1:C6,F1:F6,">40")|STANDARDIZE(42,40,1.5)|NORMSDIST(1.333333)|NORMSDIST(-3.5)|NORMSDIST(0)|NORM.S.DIST(1.3,TRUE)|NORM.S.DIST(1.3,FALSE)|NORMDIST(42,40,1.5,TRUE)|NORM.DIST(42,40,1.5,FALSE)|NORMSINV(0.908789)|NORMSINV(0.5)|NORM.S.INV(0.000001)|NORMSINV(1)|NORMINV(0.908789,40,1.5)|NORM.INV(0.1,40,1.5)|CONFIDENCE(0.05,2.5,50)
 BINOMDIST(6,10,0.5,FALSE)|BINOM.DIST(6,10,0.5,TRUE)|BINOMDIST(3,10,1,TRUE)|POISSON(2,5,TRUE)|POISSON.DIST(2,5,FALSE)|POISSON(-1,5,TRUE)
+T.DIST(2.1,9,TRUE)|T.DIST(-1.3,4,TRUE)|T.DIST(1.5,3,FALSE)|T.DIST(0,5,FALSE)|T.DIST.RT(1.96,60)|T.DIST.2T(1.959999998,60)|TDIST(1.96,60,1)|TDIST(1.96,60,2)|TDIST(-1,5,1)|TDIST(1,5,3)|T.INV(0.75,2)|T.INV(0.025,14.9)|T.INV(0.5,7)|T.INV(1,7)|T.INV.2T(0.546449,60)|TINV(0.05,10)|TINV(1,10)|TINV(0,10)
+CHISQ.DIST(0.5,1,TRUE)|CHISQ.DIST(2,3,FALSE)|CHISQ.DIST(0,2,FALSE)|CHISQ.DIST.RT(18.307,10)|CHIDIST(18.307,10)|CHIDIST(18.307,0)|CHISQ.DIST(-1,2,TRUE)|CHISQ.INV(0.93,1)|CHISQ.INV(0,4)|CHISQ.INV(1,4)|CHISQ.INV.RT(0.050001,10)|CHIINV(0.050001,10)|CHIINV(1,10)|CHIINV(0,10)
+F.DIST(15.2069,6,4,TRUE)|F.DIST(15.2069,6,4,FALSE)|F.DIST(0,2,4,TRUE)|F.DIST.RT(15.2069,6,4)|FDIST(15.2069,6,4)|FDIST(-1,6,4)|FDIST(1,6,0)|F.INV(0.01,6,4)|F.INV.RT(0.01,6,4)|FINV(0.01,6,4)|FINV(1,6,4)|FINV(1.1,6,4)
 FACT(5)|FACT(0)|FACT(20)|FACT(-1)|COMBIN(8,2)|COMBIN(49,6)|COMBIN(3,5)|PERMUT(100,3)|GCD(24,36)|GCD(5,0)|LCM(24,36)|LCM(5,2)|SUMSQ(3,4)|SUMSQ(A1:A6)|QUOTIENT(-10,3)|QUOTIENT(5,0)|MROUND(10,3)|MROUND(-10,-3)|MROUND(1.3,0.2)|MROUND(5,-2)|EVEN(1.5)|EVEN(3)|EVEN(-1)|EVEN(0)|ODD(1.5)|ODD(2)|ODD(-2)|ODD(0)|EVEN(2)|ODD(-1)
 DEGREES(PI())|RADIANS(270)|ATAN2(1,1)|ATAN2(-1,-1)|ATAN2(-1,1)|ATAN2(0,-1)|ATAN2(0,0)|SINH(1)|SINH(0.01)|COSH(4)|TANH(-2)|TANH(0.1)|SQRTPI(2)|ERF(0.745)|ERF(1,2)|ERF(-0.3)|ERFC(1)|ERFC(5)|ERFC(-1)|DELTA(5,4)|DELTA(5,5)|GESTEP(5,4)|GESTEP(-5)
 DEC2BIN(9,4)|DEC2BIN(-100)|DEC2BIN(512)|DEC2BIN(9,2)|DEC2OCT(58,3)|DEC2OCT(-100)|DEC2HEX(100,4)|DEC2HEX(-54)|DEC2HEX(549755813887)|BIN2DEC("1100100")|BIN2DEC(1111111111)|BIN2DEC(2)|OCT2DEC("54")|OCT2DEC("7777777533")|HEX2DEC("A5")|HEX2DEC("FFFFFFFF5B")|HEX2DEC("3da408b9")|BIN2OCT(1001,3)|BIN2HEX("11111011",4)|HEX2BIN("F",8)|HEX2BIN("FFFFFFFFFF")|HEX2OCT("3B4E")|OCT2BIN(3,3)|OCT2HEX(100,4)
@@ -214,7 +217,7 @@ BASE(7,2)|BASE(100,16)|BASE(15,2,10)|DECIMAL("FF",16)|DECIMAL("zap",36)|BITAND(1
 CONVERT(1,"lbm","kg")|CONVERT(68,"F","C")|CONVERT(2.5,"ft","sec")|CONVERT(100,"km","mi")|CONVERT(1,"ly","m")|CONVERT(300,"K","F")|CONVERT(5,"gal","l")|CONVERT(1,"cup","ml")|CONVERT(1,"HP","W")|CONVERT(1,"kWh","J")|CONVERT(100,"km/h","mph")|CONVERT(1,"ha","m2")|CONVERT(1,"yd","cm")|CONVERT(1,"x","cm")|CONVERT(1,"psi","Pa")|CONVERT(3,"day","hr")|CONVERT(1,"Nmi","m")|CONVERT(1,"atm","kPa")|CONVERT(1,"Pa","psi")""".replace("\n", "|").split("|")
 MOREDATA = {"G1": -70000, "G2": 12000, "G3": 15000, "G4": 18000, "G5": 21000, "G6": 26000, "H1": -10000, "H2": 2750, "H3": 4250, "H4": 3250, "H5": 2750,
             "I1": 39448, "I2": 39508, "I3": 39751, "I4": 39859, "I5": 39904, "K1": 41235, "K2": 41247, "K3": 41295}
-MOREKNOWN = {"RATE(12,-100,1200)": "0", "MROUND(5,-2)": "#NUM!", "QUOTIENT(5,0)": "#DIV/0!", "ATAN2(0,0)": "#DIV/0!", "EFFECT(0,4)": "#NUM!", "SKEW(1,1,1)": "#DIV/0!", "MODE(C1:C6)": "#N/A",
+MOREKNOWN = {"RATE(12,-100,1200)": "0", "MROUND(5,-2)": "#NUM!", "QUOTIENT(5,0)": "#DIV/0!", "ATAN2(0,0)": "#DIV/0!", "EFFECT(0,4)": "#NUM!", "SKEW(1,1,1)": "#DIV/0!", "CHISQ.DIST(0,2,FALSE)": "0.5", "MODE(C1:C6)": "#N/A",
              "PERCENTRANK(C1:C6,5)": "#N/A", "CORREL(C1:C6,F1:F5)": "#N/A", "CONVERT(2.5,\"ft\",\"sec\")": "#N/A", "CONVERT(1,\"x\",\"cm\")": "#N/A",
              # the units as they are defined (LibreOffice has older, shorter numbers)
              "CONVERT(1,\"lbm\",\"kg\")": "0.45359237", "CONVERT(1,\"ly\",\"m\")": "9.4607304725808E15", "CONVERT(1,\"HP\",\"W\")": "745.69987158227",
@@ -400,6 +403,47 @@ def part_functions():
             "RATE(240,-PMT(0.004,240,-250000),250000)": Decimal("0.004"), "XNPV(XIRR(C1:C900,E1:E900),C1:C900,E1:E900)+1": Decimal(1),
             "NORMSDIST(NORMSINV(0.00037))": Decimal("0.00037"), "NORMSDIST(NORMSINV(0.9731))": Decimal("0.9731"),
             "1.0001^20000": Decimal("7.38831727951656068"), "BINOMDIST(5200,10000,0.51,TRUE)": Decimal("0.97781909953631949"), "BINOMDIST(100000,200000,0.5,FALSE)": Decimal("0.0017841218859990199"), "BINOMDIST(50000,100000,0.5,TRUE)": Decimal("0.50126156310709837")}
+    # T, chi-squared and F: exact by sums of positive terms (gamma of whole numbers and halves), and the ways back
+    pi = Decimal("3.14159265358979323846264338327950288420")
+    def gam(k):                         # gamma(k / 2)
+        r = pi.sqrt() if k % 2 else Decimal(1)
+        for j in range(1 if k % 2 else 2, k, 2):
+            r *= Decimal(j) / 2
+        return r
+    def below(p, q, x, y):              # the incomplete beta of p/2 and q/2 at x, y being 1 - x
+        a, b = Decimal(p) / 2, Decimal(q) / 2
+        if x > a / (a + b):
+            return 1 - below(q, p, y, x)
+        s = t = 1 / a
+        k = 0
+        while t > s * Decimal("1e-30"):
+            t *= (a + b + k) * x / (a + k + 1)
+            s, k = s + t, k + 1
+        return x ** a * y ** b * gam(p + q) / gam(p) / gam(q) * s
+    def beyond(f, p, q):
+        w = p * f + q
+        return below(q, p, q / w, p * f / w)
+    def chi(x, k):
+        a, x, i = Decimal(k) / 2, x / 2, 1
+        s = t = 1 / a
+        while t > s * Decimal("1e-30"):
+            t *= x / (a + i)
+            s, i = s + t, i + 1
+        return x ** a * (-x).exp() / gam(k) * s
+    for df in (1, 2, 5, 301, 2000):
+        for v in ("0.001", "0.7", "1.96", "40"):
+            want["T.DIST.2T(%s,%d)" % (v, df)] = beyond(Decimal(v) ** 2, 1, df)
+        for r in ("0.6", "1", "1.3"):
+            x = Decimal(r) * df
+            want["CHISQ.DIST(%s,%d,TRUE)" % (x, df)] = chi(x, df)
+        for d2 in (1, 4, 80, 1000):
+            for f in ("0.3", "1", "1.1", "50"):
+                want["FDIST(%s,%d,%d)" % (f, df, d2)] = beyond(Decimal(f), df, d2)
+    for p in ("1E-200", "1E-12", "0.05", "0.5", "0.7", "0.999999"):
+        for df in (1, 2, 45, 3000):
+            for way in ("T.DIST.2T(TINV(%s,%d),%d)", "T.DIST(T.INV(%s,%d),%d,TRUE)", "CHISQ.DIST(CHISQ.INV(%s,%d),%d,TRUE)", "CHIDIST(CHIINV(%s,%d),%d)",
+                        "F.DIST(F.INV(%s,%d,7),%d,7,TRUE)", "FDIST(FINV(%s,%d,700),%d,700)"):
+                want[way % (p, df, df)] = Decimal(p)
     script = ["set %s%d %s" % (c, i + 1, v) for c, l in (("A", vals), ("B", ys), ("C", flow), ("E", [40000 + 30 * i for i in range(900)])) for i, v in enumerate(l)]
     script += ["set F%d =%s" % (i + 1, f) for i, f in enumerate(want)] + ["set G%d =TEXT(F%d,\"0.00000000000000E+00\")" % (i + 1, i + 1) for i in range(len(want))]
     got = run("sheet", "\n".join(script + ["show G%d" % (i + 1) for i in range(len(want))]) + "\n")
@@ -409,7 +453,7 @@ def part_functions():
             e = abs((Decimal(g) - w) / w)
         except ArithmeticError:
             e = Decimal(9)
-        if e > (Decimal("1e-6") if "IRR" in f else Decimal("2e-13")):
+        if e > (Decimal("1e-6") if "IRR" in f else Decimal("1e-12") if "E-200" in f or w < Decimal("1e-150") else Decimal("2e-13")):
             off[f] = (g, "%.15g" % w)
     check(len(got) == len(want) and not off, "functions: lists of 900 numbers, right to 13 digits %s" % (off or ""))
     expect("functions: without the part they say #NAME?, and the rest goes on", ["nofunctions", "set A1 =STDEV(1,2)", "set A2 =SUM(1,2)", "set A3 =IFERROR(PMT(1,1,1),5)", "show A1", "show A2", "show A3"], ["#NAME?", "3", "5"])

@@ -305,14 +305,22 @@ static void styles_close(struct xml *x, const char *el) { if (!number_close(x, e
 /* ================================================================ formulas: [.A1] is A1 */
 static int of_text(const char *p, struct sb *o)         /* -> 0: not one for us */
 {
+    /* OpenFormula's own distributions count from the left, as Excel's newer ones do; Excel's old names are LEGACY. there */
+    static const char *const left[][2] = { { "FDIST(", "F.DIST(" }, { "FINV(", "F.INV(" }, { "CHISQDIST(", "CHISQ.DIST(" }, { "CHISQINV(", "CHISQ.INV(" } };
     int in = 0;                         /* inside { }: ; between a row's values, | between the rows */
+    int of = !strncmp(p, "of:", 3);
     sb_zero(o);
-    if (!strncmp(p, "of:", 3)) p += 3;
+    if (of) p += 3;
     else if (!strncmp(p, "oooc:", 5)) p += 5;
     else if (!strncmp(p, "msoxl:", 6)) { sb_puts(o, p[6] == '=' ? p + 7 : p + 6); return !o->err; }
     if (*p == '=') p++;
     while (*p) {
         if (*p == '"') { const char *q = p++; while (*p && *p != '"') p++; p += *p == '"'; sb_put(o, q, (int)(p - q)); continue; }
+        if (of && (*p == 'F' || *p == 'C') && (!o->n || !(isalnum((u8)o->p[o->n - 1]) || o->p[o->n - 1] == '.' || o->p[o->n - 1] == '_'))) {
+            int i = 0, k = 0;
+            while (i < 4 && strncmp(p, left[i][0], (size_t)(k = (int)strlen(left[i][0])))) i++;
+            if (i < 4) { sb_puts(o, left[i][1]); p += k; continue; }
+        }
         if (*p != '[') { if (*p == '!' || *p == '~') return 0; if (*p == '{') in = 1; if (*p == '}') in = 0; sb_c(o, in && *p == ';' ? ',' : in && *p == '|' ? ';' : *p); p++; continue; }
         int first = 1, at = 0, an = 0;
         for (p++; *p && *p != ']'; ) {  /* a corner: $'a sheet'.$B$7 */

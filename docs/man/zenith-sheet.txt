@@ -61,7 +61,9 @@ DESCRIPTION
     COVARIANCE.S SLOPE INTERCEPT STEYX FORECAST FORECAST.LINEAR MAXIFS
     MINIFS STANDARDIZE NORMSDIST NORM.S.DIST NORMDIST NORM.DIST NORMSINV
     NORM.S.INV NORMINV NORM.INV CONFIDENCE BINOMDIST BINOM.DIST POISSON
-    POISSON.DIST.
+    POISSON.DIST T.DIST T.DIST.RT T.DIST.2T TDIST T.INV T.INV.2T TINV
+    CHISQ.DIST CHISQ.DIST.RT CHIDIST CHISQ.INV CHISQ.INV.RT CHIINV F.DIST
+    F.DIST.RT FDIST F.INV F.INV.RT FINV.
 
     Mathematics, number bases, units: FACT COMBIN PERMUT GCD LCM SUMSQ
     QUOTIENT MROUND EVEN ODD DEGREES RADIANS ATAN2 SINH COSH TANH SQRTPI
@@ -293,9 +295,9 @@ NOTES
     one that is computed 65536 values, more is #MEM!. Whole columns can
     be used in SUMPRODUCT, only the rows in use are looked at.
 
-    Not there yet: the T, CHI and F distributions, the functions for
-    bonds. A Sheet older than the lists, or than the functions read from
-    the file of their own, keeps what they gave, not the formula.
+    Not there yet: the functions for bonds. A Sheet older than the lists,
+    or than the functions read from the file of their own, keeps what they
+    gave, not the formula.
 
     From .xlsx and .ods: names for cells are kept; a name
     of one sheet only, or of something else, becomes what it stands for;

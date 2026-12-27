@@ -1462,9 +1462,15 @@ mathematics, number bases, bits and units (CONVERT). Newer names of the same (ST
 - **Roots** (RATE, IRR, XIRR): two sides go out from the guess until the sign changes, then the chord with halvings. The middle and tail of the normal curve: a series without
   differences, a continued fraction; NORMSINV by Halley's steps from a fraction near by. 13 digits or better in the tests' lists of 900 numbers.
 - **Where Excel and LibreOffice differ, Excel's answer** (MROUND of two signs, ATAN2(0,0), EFFECT of 0 ...). CONVERT's units are the defined ones.
-- **Files:** the newer names get Excel's `_xlfn.` and LibreOffice's `COM.MICROSOFT.`, NORMSDIST and NORMSINV its `LEGACY.`; both ways tested.
-- **Not in it:** the T, chi-squared and F distributions, bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms. The byte code
-  has 22 numbers left for functions; after those it needs an operation with a wider one.
+- **Files:** the newer names get Excel's `_xlfn.` and LibreOffice's `COM.MICROSOFT.`, NORMSDIST, NORMSINV, CHIDIST, CHIINV, FDIST and FINV its
+  `LEGACY.`: OpenFormula's own FDIST and FINV count from the left, so a bare one read from .ods is F.DIST or F.INV (`of_text`); both ways tested.
+- **T, chi-squared and F** (2026-12-27, 19 names): two curves (the incomplete gamma and beta function) and one way back. Their scale is
+  Stirling's formula around the curve's middle, so many degrees of freedom lose no digits; the way back steps on the area's logarithm against
+  ln v, which bends one way only, so it cannot run in circles. Right to 12 digits or more against exact sums, parts down to 1E-200 and
+  degrees up to 100,000. At most 10^10 degrees, whole (cut); a curve that needs more than 200,000 terms (chi-squared or F with
+  thousands of millions of degrees near its middle) is #NUM!, as Excel's limits are. A negative x is #NUM! (Excel's way).
+- **Not in it:** bonds (PRICE, YIELD ...), complex numbers, Bessel functions, ROMAN's shortened forms. The byte code
+  has 3 numbers left for functions; after those it needs an operation with a wider one.
 - **Found by it:** a power above 9999 was refused (`1.0001^20000` said #NUM!, in Calc too): `dec_powi` counts any whole power now.
 
 Cost: `zenith-sheet` 3.7 KB, `budget` and Base's `sheets` 2.9 KB each. Tests: `tools/office-host-test.sh functions` (276 formulas against LibreOffice, 21 against exact sums, .xlsx and .ods both ways),

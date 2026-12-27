@@ -853,7 +853,8 @@ void zf_out(const char *t, struct sb *o, int ods)
                 while (i < all && ((int)strlen(newer[i]) != n || memcmp(newer[i], q, (size_t)n))) i++;
                 for (int k = 0; k < n; k++) if (q[k] == '.') i = 2;           /* (STDEV.S: all of those are newer) */
                 if (i < all && (!ods || (i >= 2 && i < 9))) sb_puts(o, ods ? "COM.MICROSOFT." : "_xlfn.");
-                if (ods && (n == 8 || n == 9) && !memcmp(q, "NORMS", 5)) sb_puts(o, "LEGACY.");     /* (NORMSDIST, NORMSINV) */
+                static const char *const legacy[] = { "NORMSDIST", "NORMSINV", "CHIDIST", "CHIINV", "FDIST", "FINV" };
+                for (i = 0; ods && i < 6; i++) if ((int)strlen(legacy[i]) == n && !memcmp(legacy[i], q, (size_t)n)) sb_puts(o, "LEGACY.");
                 sb_put(o, q, n);
                 continue;
             }
