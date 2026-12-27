@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """The Zenix Desktop's classic themes (docs/decisions.md 2026-12-23; docs/man/zdesk.txt "THEMES"): rootfs/etc/zdesk/
 themes/NAME.theme for wb13, w2k, system7, nextstep, cde, gem, warp and beos. Everything is drawn here, nothing copied.
-Each is made for 16, 8 and 4 colours: `map8` says what the pens 8-15 become, `four` which four colours stay (a striped title's
-line colour must not be the first of them: the style's stripes 0 is "none").
+Each is made for 16, 8 and 4 colours: `map8` says what the pens 8-15 become, `four` which four colours stay (always 0 1 2 first: programs
+draw their text with pen 1 on pen 2; and a striped title's lines must not become pen 0, which is "no stripes").
     mkzdeskthemes.py [DIRECTORY]     (default rootfs/etc/zdesk/themes)
 tools/zdeskthemes-test.sh compares the files with this program's output and checks what can be read on what."""
 import os, sys
@@ -45,8 +45,8 @@ def theme(name, about, palette, map8, four, frame, pens, gadgets, menus="click",
 M8 = "0 1 2 3 4 5 6 7 1 5 5 6 1 6 4 4"
 theme("wb13", ["Zenix Desktop's look \"WB 1.3\": the first Workbench's four colours, blue, white, black and orange; white bars",
                "with blue lines, windows as blue as the desktop, menus on the right button."],
-      "05A 002 FFF F80 F80 002 F80 05A " + ANSI + " FFF AAA", "0 1 2 3 4 5 6 7 3 0 3 0 3 0 2 2", "1 0 2 3",
-      "2 2 12 2 11 0 0 0", "2 2 2 2 0 0 2 2 1 7",
+      "05A 002 FFF F80 F80 002 F80 05A " + ANSI + " FFF AAA", "0 1 2 3 4 5 6 7 3 0 3 0 3 0 2 2", "0 1 2 3",
+      "2 2 12 2 11 0 0 0", "2 2 2 0 0 1 2 2 1 2",
       [("close", "left", 3, ["0000000000", "0222222220", "0222112220", "0222112220", "0222222220", "0000000000"]),
        ("min", "right", 25, ["0000000000", "0222222220", "0222222220", "0221122220", "0221122220", "0000000000"]),
        ("zoom", "right", 13, ["0000000000", "0211111120", "0212222120", "0212222120", "0211111120", "0000000000"])],
@@ -60,7 +60,7 @@ theme("w2k", ["Zenix Desktop's look \"W2K\": Windows 2000's warm grey and navy, 
        ("min", "right", 38, bev([".........", ".........", ".........", "..11111..", "........."]))], barline=5)
 theme("system7", ["Zenix Desktop's look \"System 7\": the classic Mac's white windows and menus with black edges, the active title",
                   "in lines and centred, the close box on the left, the desktop grey."],
-      "889 000 FFF FFF CCC 777 000 99C " + ANSI + " CCF DDD", M8, "1 0 2 4", "1 1 12 1 11 0 1 1", "1 1 2 2 5 1 2 1 1 5",
+      "889 000 FFF FFF BBB 777 000 99C " + ANSI + " CCF DDD", M8, "0 1 2 4", "1 1 12 1 11 0 1 1", "1 1 2 2 5 1 2 1 1 4",
       [("close", "left", 8, box(["2222222"] * 4)),
        ("zoom", "right", 17, box(["2222122", "2222122", "1111122", "2222222"])),
        ("min", "right", 31, box(["2222222", "1111111", "2222222", "2222222"]))],

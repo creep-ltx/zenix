@@ -3,9 +3,9 @@
 # Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
 palette 05A 002 FFF F80 F80 002 F80 05A B22 172 860 239 828 167 FFF AAA
 map8    0 1 2 3 4 5 6 7 3 0 3 0 3 0 2 2
-four    1 0 2 3
+four    0 1 2 3
 frame   2 2 12 2 11 0 0 0
-pens    2 2 2 2 0 0 2 2 1 7
+pens    2 2 2 0 0 1 2 2 1 2
 role desk 0
 role bar 2
 role barline 2

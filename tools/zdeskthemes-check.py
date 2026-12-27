@@ -46,6 +46,7 @@ for path in sorted(glob.glob(os.path.join(TOP, "rootfs/etc/zdesk/themes/*.theme"
         check(0 < len(r) <= int(d["frame"][4]) and len(set(map(len, r))) == 1 and len(r[0]) <= 15, "%s: the picture of %s fits the title bar" % (name, g))
     pal, m8, four = [int(x, 16) for x in d["palette"]], [int(x) for x in d["map8"]], [int(x) for x in d["four"]]
     check(m8[:8] == list(range(8)) and max(m8) < 8, name + ": map8 keeps the first eight")
+    check(all(near(pal[p], pal, four) == p for p in (1, 2)), name + ": with 4 colours the programs' pens 1 and 2 stay theirs")
     for depth in (4, 3, 2):
         # a pen as shown (its number), its colour; what stands on b
         shown = lambda p: p if depth == 4 else m8[p] if depth == 3 else near(pal[p], pal, four)
@@ -65,7 +66,8 @@ for path in sorted(glob.glob(os.path.join(TOP, "rootfs/etc/zdesk/themes/*.theme"
         pens = [int(x) for x in d["pens"]]
         for i, what in ((0, "an inactive"), (1, "the active")):
             q = shown(pens[2 + i])
-            c = contrast(col(over(pens[4 + i], q)), col(q))
+            patch = shown(pens[2]) if i and shown(pens[9]) else q      # a lined title's text stands on the other title's colour
+            c = contrast(col(over(pens[4 + i], q)), col(patch))
             check(c >= (1.8, 3.5)[i], "%s, %d colours: %s title: contrast %.1f" % (name, 1 << depth, what, c))
         check(shown(pens[2]) != shown(pens[3]) or shown(pens[0]) != shown(pens[1]) or shown(pens[9]),
               "%s, %d colours: the active window's title looks different" % (name, 1 << depth))
