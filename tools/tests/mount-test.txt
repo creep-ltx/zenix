@@ -134,3 +134,4 @@ send cat /tmp/al/mnt/s.txt /tmp/al/mnt/sub/o.txt; echo root=$?\r
 sleep 3
 send umount /tmp/al/mnt/sub; umount /tmp/al/mnt; mount; echo f13-$(echo done)\r
 wait f13-done 30
+stop

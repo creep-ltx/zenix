@@ -26,3 +26,4 @@ send crash write 0x1000; echo prot-rc=$?\r
 wait prot-rc= 30
 send echo disk-ok > /home/z60.disk; sync; cat /home/z60.disk; echo zine-060-done\r
 wait zine-060-done 20
+stop

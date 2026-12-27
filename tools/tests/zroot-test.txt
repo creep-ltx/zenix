@@ -16,3 +16,6 @@ send cat /plink\r
 sleep 3
 send sync; echo SYNC-DONE\r
 sleep 8
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

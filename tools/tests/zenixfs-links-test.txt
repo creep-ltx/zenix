@@ -44,3 +44,4 @@ send ln -s /dev/null /mnt/w/nul; echo hi > /mnt/w/nul; echo z10=$?; mkdir /mnt/m
 sleep 10
 send umount /mnt; echo um-end=$?; mount; echo zlinks-$(echo done)\r
 wait zlinks-done 40
+stop

@@ -6,3 +6,4 @@ sleep 1
 send su user\r
 send echo user-id $(id); halt\r
 wait The system is halted 90
+stop

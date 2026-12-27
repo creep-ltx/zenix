@@ -16,7 +16,7 @@ OUT=${ZENIX_OUT:-/tmp/zenix-zine}; mkdir -p $OUT
 # the stray write's place: a byte of upd_release, kernel code that no session's way back runs (D60 7.3)
 NM=${TOOLPREFIX:-$( command -v m68k-elf-nm >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}nm
 off=$($NM $BD/kernel.elf | awk '$3 == "upd_release" { print $1 }')
-withpoke() { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/" > "$2"; }
+withpoke() { { cat "$1" tools/tests/zine-poke-test.txt | sed "s/@OFF@/${off:-0}/"; printf 'stop\n'; } > "$2"; }   # (stop: not idle until the time limit)
 withpoke tools/tests/zine-null-test.txt "$OUT/zine-null.txt"
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 640 "$OUT/zine-null.txt" > $OUT/serial.log 2>&1
 L=$OUT/serial.log

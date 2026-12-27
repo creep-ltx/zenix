@@ -69,3 +69,4 @@ sleep 4
 send echo exfat-test-done\r
 sleep 1
 wait exfat-test-done 20
+stop

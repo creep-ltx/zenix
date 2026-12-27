@@ -54,3 +54,4 @@ send ab\x03c\r
 waitecho (?m)^raw:[0-9a-f]*\n 20
 send echo con-test-""done\r
 wait con-test-done 20
+stop

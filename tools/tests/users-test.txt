@@ -138,3 +138,6 @@ send echo roothome=$HOME cwd=$(pwd); exit\r
 sleep 3
 send mv /tmp/pw.save /etc/passwd\r
 sleep 2
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

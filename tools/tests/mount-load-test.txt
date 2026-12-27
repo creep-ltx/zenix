@@ -12,3 +12,4 @@ send echo m-user-mnt; time sh -c 'for i in $(seq 200); do test -e /f/awk; done';
 sleep 40
 send echo m-root-mnt; time sh -c 'for i in $(seq 200); do test -e /f/awk; done'; umount /f; echo meas-$(echo done)\r
 wait meas-done 60
+stop

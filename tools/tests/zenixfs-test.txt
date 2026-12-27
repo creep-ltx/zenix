@@ -98,3 +98,6 @@ send fsck.zenixfs ide0p2\r
 sleep 12
 send sync\r
 sleep 2
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

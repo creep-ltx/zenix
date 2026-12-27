@@ -92,3 +92,6 @@ send dmesg | grep pfs3d\r
 sleep 3
 send echo pfs3-test-done\r
 sleep 2
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

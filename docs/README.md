@@ -178,6 +178,8 @@ Several FS-UAEs run side by side on one machine as long as each has **its own se
 taken (or while the machine's 1-minute load is above 16), never for another FS-UAE. Another project on the same PC
 takes slot 0 with `flock /tmp/zenix-emulator.lock COMMAND` and keeps one place in the pool. Each run also gets its own
 folder for FS-UAE's save states (a floppy's writes are kept there under the config's name, which runs share).
+A script ends with `stop` once its last answer has come: without it FS-UAE idles until the time limit, which is there
+for a run that hangs (2026-12-27: twelve tests did, over an hour of emulator time in a full run).
 
 **The gate: `make check`** (also `make test`, `tools/check.sh`). It builds every image once and keeps a copy, runs
 the host tests, then the emulator tests side by side, up to `ZENIX_EMU_SLOTS` (6) at once and the longest

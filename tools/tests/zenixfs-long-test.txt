@@ -13,3 +13,6 @@ sleep 5
 send umount /mnt; umount /ext; sync; echo f15-$(echo done)\r
 wait f15-done 30
 sleep 2
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

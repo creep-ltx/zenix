@@ -38,3 +38,6 @@ send kill $!\r
 sleep 2
 send echo prio-done\r
 sleep 2
+send sync; echo script-end-$((40+2))\r
+wait script-end-42 120
+stop

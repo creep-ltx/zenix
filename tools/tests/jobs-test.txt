@@ -123,3 +123,4 @@ send echo cooked-$((5+5)) z000 z001 z002 z003 z004 z005 z006 z007 z008 z009 z010
 wait tty: the line was too long 40
 send echo after-cooked-$((2+2))\r
 wait (?m)^after-cooked- 60
+stop

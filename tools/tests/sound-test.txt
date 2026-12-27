@@ -34,3 +34,4 @@ send sleep 34; pgrep sndd; echo "n=$?"; beep; sleep 1; dmesg | grep 'first beep'
 wait b2-done 70
 send echo sound-test-done\r
 wait sound-test-done 10
+stop

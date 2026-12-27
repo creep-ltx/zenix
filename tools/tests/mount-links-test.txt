@@ -92,3 +92,4 @@ send echo lk-link; /ro/time sh -c 'for i in $(seq 200); do test -e /tmp/dl/f; do
 wait lk-done 120
 send wait; umount /ro; umount /mnt; echo um-end=$?; mount; echo links-$(echo done)\r
 wait links-done 40
+stop
