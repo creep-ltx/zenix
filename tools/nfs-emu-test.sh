@@ -418,7 +418,7 @@ EOS
 
 part_a() {
     image
-    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae | sed "s#^fast_memory *=.*#fast_memory = 8192#; s#^hard_drive_0 = .*#hard_drive_0 = $IMG#" > "$OUT/a2065-fast.fs-uae"
+    sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae | sed "s#^fast_memory *=.*#fast_memory = 8192\nuae_mbresmem_size = 64\nuae_cpu_24bit_addressing = false\nuae_cpu_model = 68020#; s#^hard_drive_0 = .*#hard_drive_0 = $IMG#" > "$OUT/a2065-fast.fs-uae"
     rm -f "$OUT"/most-*.txt
     cat > "$OUT/a.sh" <<EOS
 $LEASE
@@ -439,7 +439,7 @@ echo NEWBYTES > /tmp/nw; dd if=/tmp/nw of=/nas/over.bin bs=1024 seek=32 2> /dev/
 dd if=/nas/over.bin of=/tmp/nb bs=1024 skip=32 count=1 2> /dev/null; head -n 1 /tmp/nb
 sleep 2; dd if=/nas/over.bin of=/tmp/nb bs=1024 skip=32 count=1 2> /dev/null; head -n 1 /tmp/nb
 umount /nas; echo st=\$?
-dmesg | grep nfs
+dmesg | grep nfs; dmesg | grep "netd: serving"
 EOS
     put "$OUT/a.sh" /tests/nfsa.sh 755
     printf 'wait zenix:/# 90\nsend sh /tests/nfsa.sh > /tmp/a.out 2>&1; sync; echo a-do""ne\\r\nwait a-done 300\nstop\n' > "$OUT/a.txt"
@@ -449,6 +449,7 @@ EOS
 import hashlib, sys
 print(hashlib.md5(open(sys.argv[1], "rb").read() * 10 + b"the end\n").hexdigest())' "$OUT/big.bin")
     has a-out.txt 'large profile'; check "a: the large profile" $((! $?)) "$(grep -a profile "$OUT/a-out.txt")"
+    has a-out.txt 'netd: serving net.*wide profile'; check "a: netd's wide profile (40 KB windows)" $((! $?)) "$(grep -a netd "$OUT/a-out.txt")"
     has a-out.txt "$sum"; check "a: 1 MB read through: its checksum" $((! $?)) "$(head -3 "$OUT/a-out.txt" | tr '\n' '|')"
     local n=0 most=0; read -r n most _ < "$OUT/most-1.txt"
     check "a: several READs at the NAS at once ($most), no piece asked twice ($n for 32)" $((most >= 2 && most <= 5 && n == 32)) "$n READs, $most at once"
