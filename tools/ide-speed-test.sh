@@ -24,6 +24,7 @@ clean() { tr -d '\r' | sed 's/\x1b\[[0-9;:]*[mK]//g'; }
 for run in $RUNS; do
     case $run in
     ext2-*) cp $BD/zenix.hdf $BD/ide-speed-ext2.hdf || exit 1
+            e2fsck -fy $BD/ide-speed-ext2.hdf >/dev/null 2>&1; resize2fs $BD/ide-speed-ext2.hdf 32M >/dev/null 2>&1    # (room of its own)
             # the run writes three 1 MB files (/r, /z, /r2) at once: a root too full for them shows only as a wrong
             # SHA-256 (2026-11-14: ZINE's test files had taken the room), so the room is checked first, on the host
             fb=$(dumpe2fs -h $BD/ide-speed-ext2.hdf 2>/dev/null | awk -F: '/^Free blocks/ { print $2 + 0 }')

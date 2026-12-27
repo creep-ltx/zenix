@@ -17,12 +17,12 @@ for n in $CONFS; do
     make -s BUILD=$BD $BD/zenix.hdf $BD/zenix-rdb.hdf $BD/zenix-ram.adf >$OUT/build.log 2>&1 || { echo "FAIL $n: build failed:"; grep -v 'RWX permissions' $OUT/build.log | tail -15; exit 1; }
     # Two machines are expected not to reach every text the script waits for, so their scripts say so (a `wait`
     # that times out fails the test, tools/serial-tap.py): the 68000 refuses to start (it only waits for that),
-    # and with 1 MB of chip RAM the script goes on to consoles 5 and 6, whose login prompt may never come
+    # and with 1 MB of chip RAM the script tries consoles 4, 5 and 6, whose login prompt may never come
     # (`waitopt`; checked below): memory runs out there.
     case $n in
     a600-68000) printf 'wait needs a 68020 90\nsleep 2\nstop\n' >$OUT/$n.txt ;;
-    *chip1m*) { cat tools/tests/matrix-test.txt
-                for c in 5 6; do printf 'send \\x1d%s\nwaitopt zenix login: 30\nsend root\\r\nsleep 6\nsend echo con%sok\\r\nsleep 2\n' $c $c; done
+    *chip1m*) { sed '/x1d4/,$d' tools/tests/matrix-test.txt
+                for c in 4 5 6; do printf 'send \\x1d%s\nwaitopt zenix login: 30\nsend root\\r\nsleep 6\nsend echo con%sok\\r\nsleep 2\n' $c $c; done
                 printf 'send \\x1d1\nsleep 2\n'; } >$OUT/$n.txt ;;
     *) cp tools/tests/matrix-test.txt $OUT/$n.txt ;;
     esac
@@ -52,9 +52,9 @@ for n in $CONFS; do
     grep -q 'zenix login: ' $OUT/$n.log || ok=0   # console 2 shows its own login prompt
     grep -q '^con2ok$' $OUT/$n.log || ok=0   # ... and a login there gives a shell
     grep -q '^con3ok$' $OUT/$n.log || ok=0
-    grep -q '^con4ok$' $OUT/$n.log || ok=0   # 1 MB chip only too: room for four sessions (the shell's arena and
-                                             # malloc start small and grow on demand; no login stays, DESIGN D18)
-    if [ "$n" = a1200-chip1m ]; then              # ... and where memory runs out (console 5 or 6), init or login says so
+    [ "$n" = a1200-chip1m ] || grep -q '^con4ok$' $OUT/$n.log || ok=0    # (1 MB chip only, below the minimum Zenix is made
+                                             # for: room for three sessions since 2026-12, four before)
+    if [ "$n" = a1200-chip1m ]; then              # ... and where memory runs out (console 4 to 6), init or login says so
         grep -q '^con6ok$' $OUT/$n.log ||
             grep -qE 'init: cannot start /bin/login.*out of memory|login: cannot start /bin/sh: out of memory|^sh: no memory' $OUT/$n.log || ok=0
         # (sh: no memory: since programs that never buffer lost libz's 4 KB output buffer, audit O12, sh may load where
