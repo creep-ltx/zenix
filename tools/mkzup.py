@@ -296,6 +296,10 @@ FAMILIES = [
     ("zenith-wb", "Zenith's Workbench themes: WB 1.3, WB 3.x and WB 4.x", ""),    # D122
     ("zenith-theme-w2k", "a Zenith theme in the look of Windows 2000", ""),    # (zenith-themes.md 7)
     ("zenith-theme-platinum", "a Zenith theme in the look of Mac OS 8", ""),
+    ("zenith-theme-nextstep", "a Zenith theme in the look of NeXTSTEP", ""),
+    ("zenith-theme-cde", "a Zenith theme in the look of CDE, the Unix workstations' desktop", ""),
+    ("zenith-theme-gem", "a Zenith theme in the look of the Atari ST's GEM", ""),
+    ("zenith-theme-warp", "a Zenith theme in the look of OS/2 Warp", ""),
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
     ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
@@ -363,7 +367,9 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                          theme_files("daylight", "heritage", "undercity"),
                "zenith-wb": theme_files("wb13", "wb3", "wb4"),
                "zenith-theme-w2k": theme_files("w2k"),
-               "zenith-theme-platinum": theme_files("platinum")}
+               "zenith-theme-platinum": theme_files("platinum"),
+               "zenith-theme-nextstep": theme_files("nextstep"), "zenith-theme-cde": theme_files("cde"),
+               "zenith-theme-gem": theme_files("gem"), "zenith-theme-warp": theme_files("warp")}
 # a family's tree staged in the build directory, every file under it at the same path (DESIGN D52 section 2: the
 # development package's C library, start-up code and headers, tools/mkdevel.sh)
 FAMILY_TREE = {"devel": "devel",
@@ -567,7 +573,9 @@ FAMILY_TAKES = {"sysutils": ["desktop"],
                 "zenith-web": ["zenith-web-js"]}    # (D113: libsvgtiny's licence moved from zenith-web-js to zenith-web)
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop", "zenith-wb"],      # (zenith-wb: who had the themes in zenith keeps them)
-               "zenith-theme-w2k": ["zenith"], "zenith-theme-platinum": ["zenith"], "zenith-dev": ["zenith", "devel", "make"],
+               "zenith-theme-w2k": ["zenith"], "zenith-theme-platinum": ["zenith"],
+               "zenith-theme-nextstep": ["zenith"], "zenith-theme-cde": ["zenith"], "zenith-theme-gem": ["zenith"],
+               "zenith-theme-warp": ["zenith"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
