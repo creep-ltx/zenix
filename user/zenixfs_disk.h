@@ -14,3 +14,4 @@ unsigned zdisk_dostype(void);
 void zdisk_dev(struct zenixfs_dev *dev, unsigned bshift);
 /* n neighbouring blocks in one disk request, for zenixfs_set_readn: 0 or -1 */
 int zdisk_readn(void *ctx, uint32_t blk, uint32_t n, void *buf);
+int zdisk_writen(void *ctx, uint32_t blk, uint32_t n, const void *buf);   /* the same for zenixfs_set_writen */

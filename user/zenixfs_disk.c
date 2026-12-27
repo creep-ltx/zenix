@@ -48,6 +48,7 @@ static int zd_rw(uint32_t op, uint32_t blk, uint32_t n, void *buf)
 static int zd_read(void *ctx, uint32_t blk, void *buf) { (void)ctx; return zd_rw(DISK_READ, blk, 1, buf); }
 static int zd_write(void *ctx, uint32_t blk, const void *buf) { (void)ctx; return zd_rw(DISK_WRITE, blk, 1, (void *)buf); }
 int zdisk_readn(void *ctx, uint32_t blk, uint32_t n, void *buf) { (void)ctx; return zd_rw(DISK_READ, blk, n, buf); }
+int zdisk_writen(void *ctx, uint32_t blk, uint32_t n, const void *buf) { (void)ctx; return zd_rw(DISK_WRITE, blk, n, (void *)buf); }
 static int zd_flush(void *ctx)
 {
     struct umsg m;

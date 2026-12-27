@@ -239,6 +239,7 @@ static int is_under(int node, int anc) { while (1) { if (node == anc) return 1; 
 static int random_op(struct zenixfs *fs, int bounded_write)
 {
     int op = rn(100); uint32_t di, ino;
+    if (bounded_write == 3 && rn(3)) op = 30;                /* mostly writes: the volume's free blocks go round several times */
     if (op < 22) {                                           /* create */
         int d = pick_dir(); const char *nm = NAMES[rn(10)];
         if (node_ino(fs, d, &di)) { printf("  resolve failed\n"); return 1; }
@@ -253,6 +254,7 @@ static int random_op(struct zenixfs *fs, int bounded_write)
         if (node_ino(fs, me[e].dir, &di) || zenixfs_lookup(fs, di, me[e].name, strlen(me[e].name), &ino)) { printf("  lookup failed\n"); return 1; }
         size_t off, len;
         if (bounded_write == 2) { off = rn(30000); len = 1 + rn(30000); }                    /* fat: fills a big volume across several map pages */
+        else if (bounded_write == 3) { off = rn(2) ? rn(12) * 1024 : rn(12000); len = 1 + rn(14000); }     /* several blocks in one operation */
         else if (bounded_write) { size_t blk = 1024; size_t b0 = rn(6) * blk; off = b0 + rn(blk); len = 1 + rn(blk - (off - b0)); }
         else { off = rn(7000); len = 1 + rn(900); }
         static uint8_t buf[32768]; for (size_t i = 0; i < len; i++) buf[i] = (uint8_t)rnd();
@@ -265,7 +267,7 @@ static int random_op(struct zenixfs *fs, int bounded_write)
         int n = me[e].node; if (mn[n].type != 0) return 0;
         if (node_ino(fs, me[e].dir, &di) || zenixfs_lookup(fs, di, me[e].name, strlen(me[e].name), &ino)) return 1;
         size_t sz = bounded_write == 2 ? rn(60000) : rn(7000);
-        if (bounded_write == 1) sz = rn(2) ? 0 : mn[n].size;      /* a shrink to a block edge can be split by a commit; keep it atomic */
+        if (bounded_write == 1 || bounded_write == 3) sz = rn(2) ? 0 : mn[n].size;      /* a shrink to a block edge can be split by a commit; keep it atomic */
         int r = zenixfs_truncate(fs, ino, sz);
         if (r) { printf("  truncate gave %d\n", r); return 1; }
         m_resize(n, sz);
@@ -347,6 +349,7 @@ static int test_random(void)
         struct zenixfs *fs;
         CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0);
         CHECK(zenixfs_mount(&fs, &m->dev, 40) == 0);
+        zenixfs_set_writen(fs, zmem_writen);
         zenixfs_set_readn(fs, zmem_readn);                  /* reads of whole neighbouring blocks in one request (d42) */
         model_reset();
         int ops = 3000;
@@ -386,6 +389,7 @@ static int powercut_run(int bshift, uint32_t nblocks, int mode, int ops, int str
     for (size_t i = 0; i < rec->nlog; i++) free(rec->log[i].data);
     rec->nlog = 0;
     CHECK(zenixfs_mount_ex(&fs, &rec->dev, cacheblk, bmpages) == 0);
+    if (mode >= 2) zenixfs_set_writen(fs, zmem_writen);  /* runs go to the disk before the commit that names them */
     model_reset();
     enum { MAXSIG = 400 };
     char *sigs[MAXSIG]; int nsig = 0; 
@@ -406,6 +410,7 @@ static int powercut_run(int bshift, uint32_t nblocks, int mode, int ops, int str
     int high = 0;
     for (uint32_t b = 8000; b < rec->dev.nblocks && (size_t)b << bshift < ((size_t)rec->dev.nblocks << bshift); b++) { const uint8_t *q = rec->img + ((size_t)b << bshift); for (int i = 0; i < (1 << bshift); i++) if (q[i]) { high++; break; } }
     printf("  power cut: %d states, %zu log entries, %u commits, %d blocks used beyond block 8000\n", nsig, rec->nlog, st.commits, high);
+    if (mode >= 2) { printf("  power cut: %u runs of blocks written\n", rec->writens); CHECK(rec->writens > 20); }
     zenixfs_unmount(fs);
     size_t nlog = rec->nlog - 1;     /* the unmount's own (empty) activity is not part of the workload */
     (void)nlog;
@@ -456,6 +461,8 @@ static int powercut_run(int bshift, uint32_t nblocks, int mode, int ops, int str
 }
 
 static int test_powercut(void) { return powercut_run(10, 700, 1, 300, 1, 0, 32, 0); }
+/* writes of several blocks straight to the disk (zenixfs_set_writen), every prefix */
+static int test_runcut(void) { return powercut_run(10, 700, 3, 390, 1, 0, 400, 0); }
 /* a volume of several map pages with only one page in RAM, large writes, and a sampled replay (slow: not in the default run) */
 static int test_bigpower(void) { return powercut_run(10, 30000, 2, 380, 11, 1, 1000, 120); }     /* 120 x 64 KB = 7.5 MB of fill */
 
@@ -503,12 +510,13 @@ static int test_bigvol(void)
     struct zenixfs *fs;
     CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0);
     CHECK(zenixfs_mount_ex(&fs, &m->dev, 48, 1) == 0);
+    zenixfs_set_writen(fs, zmem_writen);
     model_reset();
     for (int i = 0; i < 20000; i++) {
         zenixfs_set_time(fs, 100 + i);
         if (random_op(fs, 2)) { printf("  op %d\n", i); failures++; return 1; }
         if (i % 2000 == 1999) { CHECK(!compare_to_model(fs, "bigvol periodic")); CHECK(zenixfs_fsck(fs, logmsg, NULL) == 0); }
-        if (i % 5000 == 4999) { CHECK(zenixfs_unmount(fs) == 0); CHECK(zenixfs_mount_ex(&fs, &m->dev, 48, 1) == 0); CHECK(!compare_to_model(fs, "bigvol remount")); }
+        if (i % 5000 == 4999) { CHECK(zenixfs_unmount(fs) == 0); CHECK(zenixfs_mount_ex(&fs, &m->dev, 48, 1) == 0); CHECK(!compare_to_model(fs, "bigvol remount")); if (i / 5000 & 1) zenixfs_set_writen(fs, zmem_writen); }
     }
     struct zenixfs_stats st; zenixfs_get_stats(fs, &st);
     struct zenixfs_statfs sf; zenixfs_statfs(fs, &sf);
@@ -517,8 +525,66 @@ static int test_bigvol(void)
     int high = 0;                                   /* blocks used beyond the first map page (7936 blocks): proves the other pages were in play */
     for (uint32_t b = 8000; b < m->dev.nblocks; b++) { const uint8_t *q = m->img + ((size_t)b << 10); for (int i = 0; i < 1024; i++) if (q[i]) { high++; break; } }
     printf("  bigvol: %d blocks written beyond the first map page\n", high);
-    CHECK(high > 100);
+    printf("  bigvol: %u runs of blocks written\n", m->writens);
+    CHECK(high > 100 && m->writens > 1000);
     zmem_free(m);
+    return 0;
+}
+
+/* ---------- runs of blocks (zenixfs_set_writen): what goes to the disk, a failed request, a full volume ---------- */
+static int free_after_sync(struct zenixfs *fs) { struct zenixfs_statfs s; return zenixfs_sync(fs) || zenixfs_statfs(fs, &s) ? -1 : (int)s.bfree; }
+static int test_runs(void)
+{
+    enum { MB = 1 << 20 };
+    static uint8_t a[MB], b[MB], r[MB];
+    for (int i = 0; i < MB; i++) { a[i] = (uint8_t)(i * 7 + i / 251); b[i] = (uint8_t)(i * 5 + i / 127 + 1); }
+    for (int bs = 10; bs <= 12; bs++) {
+        uint32_t B = 1u << bs, f, g;
+        struct zmem *m = zmem_new(bs, 6u << (20 - bs), 0);
+        struct zenixfs *fs;
+        CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0 && zenixfs_mount(&fs, &m->dev, 48) == 0);
+        zenixfs_set_writen(fs, zmem_writen); zenixfs_set_readn(fs, zmem_readn);
+        CHECK(zenixfs_create(fs, ZENIXFS_ROOT_INO, "f", 1, 0644, 0, 0, &f) == 0);
+        /* a new file of 1 MB in 64 KB writes: 16 requests for the data, nothing else before the commit */
+        unsigned w0 = m->writes;
+        for (int o = 0; o < MB; o += 65536) CHECK(zenixfs_write(fs, f, o, a + o, 65536) == 65536);
+        CHECK(m->writens == 16);
+        unsigned few = m->writes - w0 - (MB >> bs);
+        int f0 = free_after_sync(fs);
+        printf("  runs %u: 1 MB in %u requests, %u other writes before the commit\n", B, m->writens, few);
+        CHECK(few == 0);
+        CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB));
+        /* a request that fails halfway, over old blocks and into a hole: the error is told, nothing changed, no block lost */
+        m->failn = 1; CHECK(zenixfs_write(fs, f, 65536, b, 65536) == ZENIXFS_EIO);
+        m->failn = 1; CHECK(zenixfs_write(fs, f, MB, b, 65536) == ZENIXFS_EIO);
+        struct zenixfs_inode in; CHECK(zenixfs_getattr(fs, f, &in) == 0 && in.size == MB);
+        CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB));
+        CHECK(free_after_sync(fs) == f0 && zenixfs_fsck(fs, logmsg, NULL) == 0);
+        /* the same place again and again with no sync, part of a block, then whole ones: read back at once and later */
+        for (int t = 0; t < 40; t++) {
+            uint32_t off = rn(MB / 2), len = 1 + rn(200000);
+            if (t & 1) off &= ~(B - 1);
+            CHECK(zenixfs_write(fs, f, off, b + off, len) == (int)len); memcpy(a + off, b + off, len);
+            off = rn(MB / 2); len = 1 + rn(5000);
+            CHECK(zenixfs_write(fs, f, off, b + len, len) == (int)len); memcpy(a + off, b + len, len);
+            CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB));
+        }
+        int f1 = free_after_sync(fs);                            /* (the file is in more pieces now: a few tree blocks more) */
+        printf("  runs %u: free blocks %d, after the rewrites %d\n", B, f0, f1);
+        CHECK(f1 <= f0 && f1 >= f0 - 24 && zenixfs_fsck(fs, logmsg, NULL) == 0);
+        /* fill the volume with runs: ENOSPC, the rest intact, and all of it back afterwards */
+        CHECK(zenixfs_create(fs, ZENIXFS_ROOT_INO, "g", 1, 0644, 0, 0, &g) == 0);
+        int e = 0; uint64_t o = 0;
+        while ((e = zenixfs_write(fs, g, o, b, 65536)) == 65536) o += 65536;
+        CHECK(e == ZENIXFS_ENOSPC && o > 2 * MB);
+        CHECK(zenixfs_fsck(fs, logmsg, NULL) == 0);
+        CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB));
+        CHECK(zenixfs_unlink(fs, ZENIXFS_ROOT_INO, "g", 1) == 0);
+        CHECK(free_after_sync(fs) >= f1 - 24);
+        CHECK(zenixfs_unmount(fs) == 0 && zenixfs_mount(&fs, &m->dev, 48) == 0);
+        CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB) && zenixfs_fsck(fs, logmsg, NULL) == 0);
+        zenixfs_unmount(fs); zmem_free(m);
+    }
     return 0;
 }
 
@@ -1041,7 +1107,7 @@ int main(int argc, char **argv)
     const char *only = argc > 2 ? argv[2] : NULL;
     rs ^= seed * 0x9E3779B97F4A7C15ull; for (int i = 0; i < 10; i++) rnd();
     struct { const char *name; int (*fn)(void); } tests[] = {
-        { "basic", test_basic }, { "random", test_random }, { "powercut", test_powercut },
+        { "basic", test_basic }, { "random", test_random }, { "powercut", test_powercut }, { "runcut", test_runcut }, { "runs", test_runs },
         { "bitflip", test_bitflip }, { "full", test_full }, { "orphan", test_orphan }, { "collide", test_collide }, { "readdir-delete", test_readdir_delete },
         { "crafted", test_crafted }, { "crafted-extent", test_crafted_extent }, { "readonly", test_readonly }, { "bigvol", test_bigvol }, { "bigpower", test_bigpower },
         { "renamecut", test_renamecut }, { "round2", test_round2 }, { "round2-geometry", test_round2_geometry },

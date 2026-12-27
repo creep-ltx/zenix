@@ -37,6 +37,15 @@ static int m_write(void *c, uint32_t blk, const void *buf)
     memcpy(m->img + ((size_t)blk << m->dev.bshift), buf, B);
     return 0;
 }
+int zmem_writen(void *c, uint32_t blk, uint32_t n, const void *buf)
+{
+    struct zmem *m = c;
+    if (blk >= m->dev.nblocks || n > m->dev.nblocks - blk) return -1;
+    int fail = m->failn && !--m->failn;
+    m->writens++;
+    for (uint32_t i = 0; i < (fail ? n / 2 : n); i++) if (m_write(c, blk + i, (const uint8_t *)buf + ((size_t)i << m->dev.bshift))) return -1;
+    return fail ? -1 : 0;
+}
 static int m_flush(void *c)
 {
     struct zmem *m = c;

@@ -6,7 +6,7 @@
 older than a durable commit - also on a volume of several map pages with one page in RAM; 600 random bit flips in metadata are detected or harmless; directory hash chains; full volume; orphans.
 The tests were checked by mutation (no flush before the commit record, reuse of blocks freed in the same transaction: both make the power-cut test fail).
 The free-space map is windowed (a few pages in RAM, default 8); nothing is allocated while a server runs. Not done: delayed allocation (data is placed when written), `keep=N`/snapshots,
-data checksums, the defragmenter, merging adjacent blocks into one disk command, any real-hardware measurement. Known limits: a write of more than about 30 blocks is not atomic across a
+data checksums, the defragmenter. Known limits: a write of more than about 30 blocks is not atomic across a
 commit that cache pressure or the list of freed runs forces in its middle (each step is consistent, the whole write is not); a mount that had to fall back to an older commit is reported
 in `zenixfs_stats.mount_damage` and the caller must tell the user; names longer than 63 bytes are not listed through the kernel's 64-byte directory entry.
 
@@ -113,6 +113,16 @@ a buffer (`make -C zenixfs test`: `crafted`, `readdir-delete`). Many small entri
 Data is also copy-on-write, written in the commit order below, with **delayed allocation** so a file written in
 pieces is placed in one contiguous run. After a crash a file is entirely old or entirely new per commit; never
 garbage inside a size the metadata claims.
+
+*Runs of blocks (built 2026-12-27).* With `zenixfs_set_writen` (zfsd: `zdisk_writen`) a write that starts on a block and
+holds two or more whole blocks goes straight from the caller's buffer to newly allocated neighbours, one disk request of up
+to 64 KB (16 blocks where it replaces old ones), at once instead of at the commit; the tree still changes in the cache.
+Nothing committed points at a new block, so a power cut there costs nothing, and the commit's first flush puts the data on
+the disk before the record that names it. Such a block is not in the cache: changing it again before the commit takes a new
+block and the old one is free after the commit. Parts of blocks, blocks already changed in the cache, a nearly full volume and a
+cache half full of changes take the old way, block by block. A request that fails is answered `EIO` to the
+writer and leaves the file as it was. Tests: `runs`, `runcut` (every prefix and random subsets of the writes, on a small
+volume whose free blocks go round several times; reuse of blocks before the commit makes it fail), `bigvol`, `bigpower`.
 
 **Z8. Free space = bitmap, windowed**, one bit per block, with a per-bitmap-block free count so the allocator
 finds long runs without scanning. 4 GB at 4 KB = 128 KB of bitmap = 32 blocks, cached a few at a time. Blocks freed

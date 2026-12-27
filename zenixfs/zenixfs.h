@@ -75,6 +75,9 @@ int  zenixfs_mount_opts(struct zenixfs **out, struct zenixfs_dev *dev, const str
 /* optional, after the mount: a read of n neighbouring blocks in one request (0 or -1); zenixfs_read then reads runs of
  * whole blocks straight into the caller's buffer (docs/d42-faster-ide.md) */
 void zenixfs_set_readn(struct zenixfs *fs, int (*readn)(void *ctx, uint32_t blk, uint32_t n, void *buf));
+/* optional, after the mount: a write of n neighbouring blocks in one request (0 or -1); zenixfs_write then writes runs of
+ * two or more whole blocks straight from the caller's buffer (docs/zenixfs.md "Runs of blocks") */
+void zenixfs_set_writen(struct zenixfs *fs, int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf));
 int  zenixfs_unmount(struct zenixfs *fs);                    /* commits */
 int  zenixfs_sync(struct zenixfs *fs);                       /* commit everything now */
 void zenixfs_set_time(struct zenixfs *fs, uint64_t now);

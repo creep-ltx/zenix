@@ -70,6 +70,7 @@ struct zenixfs {
                                          * (the Zenix malloc cannot give small blocks back, a server must not allocate while running) */
     u32 sc_r_blk;                /* the data block sc_r holds as it is on the disk (0: none): small reads of one block ask once */
     int (*readn)(void *ctx, uint32_t blk, uint32_t n, void *buf);   /* several neighbouring blocks in one request, or NULL */
+    int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf);
     struct zenixfs_stats st;
 };
 
@@ -250,6 +251,27 @@ static u32 alloc_block(struct zenixfs *fs, int data, int *err)
     *err = ZENIXFS_ENOSPC;
     return 0;
 }
+/* a run of neighbouring data blocks, at most WANT: the first free one and the free ones right after it. *got = how many */
+static u32 alloc_run(struct zenixfs *fs, u32 want, u32 *got, int *err)
+{
+    u32 first = alloc_block(fs, 1, err), n = 1;
+    if (!first) return 0;
+    while (n < want && first + n < fs->nblocks && (fs->free_blocks > fs->reserve || fs->in_reserve)) {
+        u32 b = first + n, i = b / fs->bpb;
+        struct bmpage *pg = bm_get(fs, i);
+        if (!pg || bit_get(pg->data, b - i * fs->bpb)) break;
+        bit_set(pg->data, b - i * fs->bpb); pg->dirty = 1;
+        fs->free_blocks--;
+        if (b == fs->sc_r_blk) fs->sc_r_blk = 0;
+        n++;
+    }
+    fs->data_hint = first + n;
+    *got = n;
+    return first;
+}
+/* allocated in this transaction AND still in the cache. A data block written straight to the disk (write_run) is not in
+ * the cache and counts as an old one: changing it takes a new block, freeing it waits for the commit. Safe, only not as
+ * thrifty */
 static inline int isnew(struct zenixfs *fs, u32 b) { struct cb *c = cb_find(fs, b); return c && c->fresh; }
 static void free_block(struct zenixfs *fs, u32 b)
 {
@@ -1103,6 +1125,24 @@ static int f_map_get(struct zenixfs *fs, u32 ino, u32 lb, u32 *phys)
     *phys = (lb < s + n) ? p + (lb - s) : 0;
     return 0;
 }
+/* map the cnt logical blocks from lb, none of them mapped now, to the neighbours from phys; merges with the extents
+ * before and after */
+static int f_map_hole(struct zenixfs *fs, u32 ino, u32 lb, u32 phys, u32 cnt)
+{
+    u32 s, p, n, ls = lb, lp = phys, ln = cnt;
+    int e = ext_floor(fs, ino, lb, &s, &p, &n);
+    if (e && e != ZENIXFS_ENOENT) return e;
+    if (!e && s + n == lb && p + n == phys) { ls = s; lp = p; ln = n + cnt; }
+    e = ext_put(fs, ino, ls, lp, ln);
+    if (e) return e;
+    u32 rs, rp, rn;
+    e = ext_floor(fs, ino, lb + cnt, &rs, &rp, &rn);
+    if (!e && rs == lb + cnt && rp == lp + ln) {
+        e = ext_del(fs, ino, rs); if (e) return e;
+        e = ext_put(fs, ino, ls, lp, ln + rn); if (e) return e;
+    } else if (e && e != ZENIXFS_ENOENT) return e;
+    return 0;
+}
 /* map logical block lb to phys, replacing and freeing any old mapping; merges neighbours */
 static int f_map_set(struct zenixfs *fs, u32 ino, u32 lb, u32 phys)
 {
@@ -1116,19 +1156,7 @@ static int f_map_set(struct zenixfs *fs, u32 ino, u32 lb, u32 phys)
         if (lb + 1 < s + n) { e = ext_put(fs, ino, lb + 1, old + 1, s + n - lb - 1); if (e) return e; }
         free_block(fs, old);
     }
-    u32 ls = lb, lp = phys, ln = 1;
-    e = ext_floor(fs, ino, lb, &s, &p, &n);
-    if (e && e != ZENIXFS_ENOENT) return e;
-    if (!e && s + n == lb && p + n == phys) { ls = s; lp = p; ln = n + 1; }
-    if (ln > 1) e = ext_put(fs, ino, ls, lp, ln); else e = ext_put(fs, ino, ls, lp, ln);
-    if (e) return e;
-    u32 rs, rp, rn;
-    e = ext_floor(fs, ino, lb + 1, &rs, &rp, &rn);
-    if (!e && rs == lb + 1 && rp == lp + ln) {
-        e = ext_del(fs, ino, rs); if (e) return e;
-        e = ext_put(fs, ino, ls, lp, ln + rn); if (e) return e;
-    } else if (e && e != ZENIXFS_ENOENT) return e;
-    return 0;
+    return f_map_hole(fs, ino, lb, phys, 1);
 }
 /* drop every mapping at logical block >= lb, freeing the blocks */
 static int f_map_clear_from(struct zenixfs *fs, u32 ino, u32 lb)
@@ -1233,6 +1261,48 @@ int zenixfs_read(struct zenixfs *fs, uint32_t ino, uint64_t off, void *vbuf, uin
     return len;
 }
 
+void zenixfs_set_writen(struct zenixfs *fs, int (*writen)(void *ctx, uint32_t blk, uint32_t n, const void *buf)) { fs->writen = writen; }
+
+/* Up to WANT whole blocks from logical block lb, written straight from the caller's buffer to newly allocated neighbours,
+ * one request (docs/zenixfs.md "Runs of blocks"). Nothing committed points at those blocks, so it does not matter how much
+ * of them a power cut leaves; the commit flushes the disk before its record names them. Returns how many blocks were
+ * written and mapped, 0 when the one-block way must take this block, or an error. A failed request leaves the file and
+ * the volume as they were. */
+#define RUN_MAPPED 16                                        /* over old blocks: each may change the tree by itself */
+static int write_run(struct zenixfs *fs, u32 ino, u32 lb, const u8 *buf, u32 want)
+{
+    if (want > (65536u >> fs->bshift)) want = 65536u >> fs->bshift;
+    if (want < 2 || fs->ndirty * 2 >= fs->cap) return 0;     /* the tree changes below must find clean cache blocks */
+    u32 s, p, n, hole = 0;
+    int e = ext_floor(fs, ino, lb + want - 1, &s, &p, &n);   /* the last extent that starts before the end of the run */
+    if (e && e != ZENIXFS_ENOENT) return e;
+    if (e || s + n <= lb) hole = 1;
+    else {
+        if (want > RUN_MAPPED) want = RUN_MAPPED;
+        for (u32 k = 0; k < want; k++) {
+            u32 old;
+            if ((e = f_map_get(fs, ino, lb + k, &old))) return e;
+            if (old && isnew(fs, old)) want = k;             /* in the cache and not on the disk yet: changed there */
+        }
+        if (want < 2) return 0;
+    }
+    if (fs->npend + 8 + 4 * RUN_MAPPED > PENDMAX) return 0;
+    {   /* as room(), with the data blocks counted as what they are */
+        u32 avail = fs->free_blocks > fs->pend_blocks ? fs->free_blocks - fs->pend_blocks : 0;
+        if (avail < (fs->in_reserve ? 0 : fs->reserve) + want + (4 + want / 8) * (fs->height + 2)) return 0;
+    }
+    u32 got, first = alloc_run(fs, want, &got, &e);
+    if (!first) return e;
+    for (u32 k = 0; k < got; k++) cb_drop(fs, first + k);
+    fs->st.writes++;
+    u32 done = 0;
+    if (fs->writen(fs->dev->ctx, first, got, buf) < 0) e = ZENIXFS_EIO;
+    else if (hole) { e = f_map_hole(fs, ino, lb, first, got); if (!e) done = got; }
+    else for (e = 0; done < got; done++) if ((e = f_map_set(fs, ino, lb + done, first + done))) break;
+    if (e) { for (u32 k = done; k < got; k++) free_block(fs, first + k); return e; }
+    return (int)got;
+}
+
 /* write whole-block range without touching the inline logic; updates size */
 static int f_write_blocks(struct zenixfs *fs, u32 ino, u64 off, const u8 *buf, u32 len)
 {
@@ -1242,9 +1312,12 @@ static int f_write_blocks(struct zenixfs *fs, u32 ino, u64 off, const u8 *buf, u
         if (!room(fs, 4)) return ZENIXFS_ENOSPC;                       /* the data block, the extent change and the inode */
         u64 pos = off + done; u32 lb = (u32)(pos >> fs->bshift), bo = (u32)(pos & (fs->B - 1)), chunk = fs->B - bo;
         if (chunk > len - done) chunk = len - done;
-        u32 old; e = f_map_get(fs, ino, lb, &old);
-        if (e) return e;
-        if (old && isnew(fs, old)) {
+        int run = !bo && fs->writen ? write_run(fs, ino, lb, buf + done, (len - done) >> fs->bshift) : 0;
+        if (run < 0) return run;
+        u32 old = 0;
+        if (!run && (e = f_map_get(fs, ino, lb, &old))) return e;
+        if (run) chunk = (u32)run << fs->bshift;
+        else if (old && isnew(fs, old)) {
             struct cb *c = cb_find(fs, old);
             if (!c) { c = cb_alloc(fs, old); if (!c) return ZENIXFS_EIO; c->kind = KIND_DATA; if (data_read_blk(fs, old, c->data)) { c->valid = 0; cb_unhash(fs, c); return ZENIXFS_EIO; } }
             else c->pin++;

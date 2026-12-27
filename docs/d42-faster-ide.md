@@ -82,7 +82,8 @@ at; the drive's interrupt stays off (polling); levels 1-2 are masked only around
   cache may be newer than the disk (written in this transaction): the run ends before it, and a cached block is
   copied from the cache as before. Run bounds are checked against the volume. Smaller reads keep using the scratch
   block `sc_r`, which now remembers which data block it holds; any write or new allocation of that block, a cached
-  block copied through `sc_r`, and the repair walk that borrows `sc_r`, forget it. No new memory.
+  block copied through `sc_r`, and the repair walk that borrows `sc_r`, forget it. No new memory. Writes of whole blocks
+  go in runs too since 2026-12-27 (docs/zenixfs.md Z7).
 - **ext2** (`ext2_read`, `bfill`): a read that starts the file or goes on where the last read of the same file ended
   is sequential; when such a read meets a block that is not cached, that block and the ones after it that are its
   neighbours on the disk (and not cached) are read with one request into neighbouring cache slots, the ones whose

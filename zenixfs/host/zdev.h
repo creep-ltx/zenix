@@ -12,12 +12,14 @@ struct zmem {
     uint8_t *img;
     int record;
     struct zlog *log; size_t nlog, caplog;
-    unsigned reads, writes, flushes, readns;
+    unsigned reads, writes, flushes, readns, writens;
+    unsigned failn;                      /* > 0: the failn-th zmem_writen from now writes half of its blocks and fails */
 };
 struct zmem *zmem_new(uint32_t bshift, uint32_t nblocks, int record);
 struct zmem *zmem_clone(const struct zmem *src);          /* copy of the image, no log */
 void zmem_free(struct zmem *m);
 int zmem_readn(void *ctx, uint32_t blk, uint32_t n, void *buf);   /* for zenixfs_set_readn */
+int zmem_writen(void *ctx, uint32_t blk, uint32_t n, const void *buf);   /* for zenixfs_set_writen; the log gets it block by block */
 void zmem_apply(struct zmem *m, const struct zlog *e);    /* apply one logged write to the image */
 
 struct zfile { struct zenixfs_dev dev; int fd; };
