@@ -313,6 +313,7 @@ static void workbench(void)
         if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
             assign_add(as_find(d[i][0]), p);
     }
+    gx_v47();                           /* its programs ask for AmigaOS 3.2's libraries */
 }
 int gx_in_wb(const char *path)
 {

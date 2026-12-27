@@ -4,7 +4,7 @@ send zine workbench; zine workbench /etc; echo A-$?-done\r
 wait A-\d+-done 60
 send mkdir -p /tmp/Wb/LIBS /tmp/Wb/Classes; cp /tests/zine/zt.library /tmp/Wb/LIBS/; cp /tests/zine/zt.library /tmp/Wb/LIBS/bsdsocket.library; cp /tests/zine/zt.library /tmp/Wb/Classes/ztc.library; cp /tests/zine/zt.library /tmp/Wb/LIBS/icon.library; echo B-$?-done\r
 wait B-\d+-done 60
-send zine -g /tests/zine/gopen zt.library; echo C-$?-done\r
+send zine -g /tests/zine/gopen zt.library intuition.library@47; echo C-$?-done\r
 wait C-\d+-done 120
 send cd /tmp; zine workbench Wb; zine workbench; cd /; echo D-$?-done\r
 wait D-\d+-done 60
@@ -16,6 +16,6 @@ send zine workbench none; zine workbench; zine -g /tests/zine/gopen zt.library; 
 wait G-\d+-done 120
 send cp /tests/zine/zt60 /tmp/Wb/LIBS/rexxsyslib.library; zine workbench /tmp/Wb; echo G2-$?-done\r
 wait G2-\d+-done 60
-send zine -g /tests/zine/gopen rexxsyslib.library rexxsyslib.library@45 rexxsyslib.library@61 dos.library@99 =calls; echo H-$?-done\r
+send zine -g /tests/zine/gopen rexxsyslib.library rexxsyslib.library@45 rexxsyslib.library@61 dos.library@99 =calls intuition.library@47 =47; echo H-$?-done\r
 wait H-\d+-done 120
 stop

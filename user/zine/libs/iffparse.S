@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* iffparse.library's start and vectors (DESIGN D57, docs/d57-zine-guest.md 16.5; iffparse_lib.fd's order) */
 #include "zlib.i"
-    LIBRARY iffparse.library, 40, 1, "iffparse 40.1 (7.12.2026) Zenix guest"
+    LIBRARY iffparse.library, 47, 1, "iffparse 47.1 (27.12.2026) Zenix guest"
     VEC if_AllocIFF                 /* -30 */
     VEC if_OpenIFF                  /* -36 */
     VEC if_ParseIFF                 /* -42 */

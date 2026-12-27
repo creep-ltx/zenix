@@ -1017,7 +1017,7 @@ c_checks() {    # $1 the part
     has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)'; check "$1: VClock from the shell: its GimmeZeroZero window as it asked (GetScreenData's borders)" $?
     grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
     check "$1: VClock ended by its menu's Quit (Right Amiga+Q), status 0" $?
-    has 'zine: vClock: icon.library 37.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
+    has 'zine: vClock: icon.library 47.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
     check "$1: zine -w VClock: icon.library loaded on demand, its icon's tool types taken (X=0 Y=15 WIDTH=300 HEIGHT=47)" $?
     ! has 'without replying its Workbench message' && has '^ls-.-vw-1-lw-49'
     check "$1: the Workbench VClock closed by its close gadget (status 0), its Workbench message replied" $?
@@ -1074,7 +1074,7 @@ d_checks() {    # $1 the part
     check "$1: an overlaid program (take-over's zovl) as a guest: its nodes loaded by LoadSeg(NULL, table, handle)" $?
     has '^Calci: uninstalled' && has '^u1-rc=0-51' && ! grep -a -A4 '^Calci: uninstalled' "$L" | grep -aq '^Calci = '
     check "$1: zine uninstall Calci: its folder and its menu line gone, the others kept" $?
-    has 'zine: lister: asl.library 40.1 loaded from /lib/zine/libs/asl.library'
+    has 'zine: lister: asl.library 47.1 loaded from /lib/zine/libs/asl.library'
     check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
     [ "$(grep -ac 'zine: lister: window [0-9]* shown' "$L")" = 2 ]
     check "$1: Lister's ASL requester: a file typed (sys:///etc/motd), Lister opened its window on it" $?

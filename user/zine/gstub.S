@@ -475,6 +475,10 @@ gs_ReleaseSemaphore:
     CF  gs_CreateBehind, l_CreateBehind, 8, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a2
     CF  gs_DeleteLayer, l_DeleteLayer, 1, %a1
     CF  gs_WhichLayer, l_WhichLayer, 3, %a0, %d0, %d1
+    CF  gs_InstallLayerHook, l_InstallLayerHook, 2, %a0, %a1
+    CF  gs_DoHookClipRects, l_DoHookClipRects, 3, %a0, %a1, %a2
+    CF  gs_UpfrontHook, l_UpfrontHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2
+    CF  gs_BehindHook, l_BehindHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2
     .globl  gs_lnop, gs_ltrue
 gs_lnop:
     rts
@@ -595,6 +599,8 @@ gs_StackSwap:
     CF  gs_RefreshTagItemClones, g_RefreshTagItemClones, 2, %a0, %a1
     CF  gs_FilterTagItems, g_FilterTagItems, 3, %a0, %a1, %d0
     CF  gs_ApplyTagChanges, g_ApplyTagChanges, 2, %a0, %a1
+    CF  gs_SetDesignFontA, g_SetDesignFontA, 3, %a0, %a1, %a2   /* g47.c (23.2) */
+    CF  gs_ScaleGadgetRectA, g_ScaleGadgetRectA, 2, %a0, %a1
     CF  gs_AddNamedObject, g_AddNamedObject, 2, %a0, %a1    /* gname.c (23.1) */
     CF  gs_AllocNamedObjectA, g_AllocNamedObjectA, 2, %a0, %a1
     CF  gs_AttemptRemNamedObject, g_AttemptRemNamedObject, 1, %a0

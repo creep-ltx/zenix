@@ -582,6 +582,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     const s16 *zoom = 0;
     const char *pubname = 0, *stitle = 0;
     int fallback = 0, named = 0, busy = 0;
+    u32 fill = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
@@ -638,6 +639,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0x27: fl = d ? fl | 0x10000 : fl & ~0x10000u; break;      /* WA_RMBTrap */
         case 0x2E: fl = d ? fl | WFLG_GIMMEZEROZERO : fl & ~WFLG_GIMMEZEROZERO; break;
         case 0x1A: zoom = (const s16 *)d; break;    /* WA_Zoom: ZipWindow's other box (15.9) */
+        case 0x1C: fill = d; break;                 /* WA_BackFill (23.2) */
         case 0x35: busy = d != 0; break;            /* WA_BusyPointer (21.3) */
         default: break;
         }
@@ -795,9 +797,14 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P32(s, SC_FirstWindow) = (u32)w;
     if (getenv("ZINE_GDEBUG"))          /* (the tests: where and how big, 14.8) */
         gx_say("window %d at %d,%d size %d x %d%s", id, d.x, d.y, W, H, fl & WFLG_GIMMEZEROZERO ? " (GZZ)" : "");
+    if (fill) {                         /* before the frame, which goes on top */
+        l_InstallLayerHook((u8 *)P32(w, WD_WLayer), fill);
+        l_DoHookClipRects(fill, (u8 *)P32(w, WD_RPort), 0);
+    }
     frame(g);
     if (gads) {
         P32(w, WD_FirstGadget) = (u32)gads;
+        gx_cg_layout(g, 1);
         gx_gads_draw(g, gads, -1);
     }
     if (busy)
@@ -1148,6 +1155,13 @@ void g_EraseRect(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
 {
     if (!rp)
         return;
+    u8 *l = (u8 *)P32(rp, RP_Layer);
+    u32 hook = gx_layer_ok(l) ? P32(l, LY_BackFill) : 0;
+    if (hook) {                         /* the layer's backfill hook, or nothing (g47.c, 23.2) */
+        s16 r[4] = { (s16)x0, (s16)y0, (s16)x1, (s16)y1 };
+        l_DoHookClipRects(hook, rp, r);
+        return;
+    }
     u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
     P8(rp, RP_FgPen) = (u8)gx_pens[7], P8(rp, RP_DrawMode) = 1;
     g_RectFill(rp, x0, y0, x1, y1);
@@ -1816,7 +1830,7 @@ static void event(const struct dpyev *raw)
                 gx_say("no memory for the window's new size");
                 break;
             }
-            gx_cg_layout(g, 0);         /* GFLG_RELSPECIAL gadgets placed again (16.4) */
+            gx_cg_layout(g, 0);         /* relative BOOPSI gadgets placed again (16.4) */
             frame(g);
             gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
         }

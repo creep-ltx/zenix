@@ -298,17 +298,18 @@ static void (*const int_fn[])(void) = {
     gs_ScreenToBack, gs_ScreenToFront,
     gs_ScreenDepth, gs_WBenchToFront, gs_WBenchToBack, gs_GetDefaultPubScreen, gs_SetDefaultPubScreen, gs_NextPubScreen,
     gs_lnop, gs_InitRequester, gs_Request, gs_EndRequest, gs_DisplayAlert };
+extern void gs_SetDesignFontA(void), gs_ScaleGadgetRectA(void);
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
     gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),
     gs_GT_FilterIMsg(void), gs_GT_PostFilterIMsg(void), gs_CreateContext(void), gs_DrawBevelBoxA(void),
     gs_GetVisualInfoA(void), gs_FreeVisualInfo(void), gs_GT_GetGadgetAttrsA(void);
-static const u16 gt_lvo[] = { 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 174 };
+static const u16 gt_lvo[] = { 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 174, 138, 144 };
 static void (*const gt_fn[])(void) = { gs_CreateGadgetA, gs_FreeGadgets, gs_GT_SetGadgetAttrsA, gs_CreateMenusA,
     gs_FreeMenus, gs_LayoutMenuItemsA, gs_LayoutMenusA, gs_GT_GetIMsg,
     gs_GT_ReplyIMsg, gs_GT_RefreshWindow, gs_GT_BeginRefresh, gs_GT_EndRefresh,
     gs_GT_FilterIMsg, gs_GT_PostFilterIMsg, gs_CreateContext, gs_DrawBevelBoxA,
-    gs_GetVisualInfoA, gs_FreeVisualInfo, gs_GT_GetGadgetAttrsA };
+    gs_GetVisualInfoA, gs_FreeVisualInfo, gs_GT_GetGadgetAttrsA, gs_SetDesignFontA, gs_ScaleGadgetRectA };
 extern void gs_TBeginIO(void), gs_TAbortIO(void), gs_TAddTime(void), gs_TSubTime(void), gs_TCmpTime(void),
     gs_TReadEClock(void), gs_TGetSysTime(void);
 static const u16 tim_lvo[] = { 30, 36, 42, 48, 54, 60, 66 };
@@ -422,14 +423,17 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
             bn = q + 1, path = 1;
     u32 seg = 0;
     msg[0] = 0;
-    if (!path) {                        /* a plain name: the runtime's own first */
+    /* the Workbench's datatypes.library is the whole one (its classes, every format): before ours, which shows ILBM only */
+    int whole = !path && !ours_only && name_is(bn, "datatypes.library") && gx_path("LIBS:datatypes.library", p, sizeof p) >= 0 &&
+                gx_in_wb(p);
+    if (!path && !whole) {                        /* a plain name: the runtime's own first */
         snprintf(p, sizeof p, "/lib/zine/libs/%s", bn);
         seg = gx_loadseg(p, msg, sizeof msg);
         const u8 *ort = seg && !ours_only ? zr_romtag(seg) : 0;
         if (ort && too_old(ort[11], bn, ver))
             gx_unloadseg(seg), seg = 0, snprintf(msg, sizeof msg, "no such file");
     }
-    if (!seg && (path || strstr(msg, "no such file")) && !ours_only) {   /* the prefix's LIBS: (a path: as given, a
+    if (!seg && (path || whole || strstr(msg, "no such file")) && !ours_only) {   /* the prefix's LIBS: (a path: as given, a
                                                                           * relative one in LIBS:, as ramlib looks) */
         char an[160];
         own = 0;
@@ -747,7 +751,7 @@ static void bases(void)
     P32(G.exec, ZO_ExecBase_ChkBase) = ~(u32)G.exec ^ 1;   /* deliberately wrong: no reset believes it (3.4) */
     G.dos = base_new(libname[1], 170, ZO_DosLibrary_SIZEOF, dos_lvo, dos_fn, sizeof dos_lvo / 2);
     G.gfx = base_new(libname[2], 180, ZO_GfxBase_SIZEOF, gfx_lvo, gfx_fn, sizeof gfx_lvo / 2);
-    G.intui = base_new(libname[3], 140, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
+    G.intui = base_new(libname[3], 202, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
     for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
         P16(G.intui, -(s32)bo_lvo[i]) = 0x4EB9, P32(G.intui, -(s32)bo_lvo[i] + 2) = (u32)gx_boopsi;
     for (u32 i = 0; i < ZS_NI; i++)     /* custom screens on demand (20.4) */
@@ -791,13 +795,16 @@ static void bases(void)
     G.nlib = G_NLIB;
     /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
     extern void gs_NewLayerInfo(void), gs_DisposeLayerInfo(void), gs_InitLayers(void), gs_CreateUpfront(void),
-        gs_CreateBehind(void), gs_DeleteLayer(void), gs_WhichLayer(void);       /* (the program's own layers, 22.18) */
-    static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84, 144, 150, 30, 36, 42, 90, 132, 156, 162 };
+        gs_CreateBehind(void), gs_DeleteLayer(void), gs_WhichLayer(void), gs_InstallLayerHook(void),
+        gs_DoHookClipRects(void), gs_UpfrontHook(void), gs_BehindHook(void);       /* (the program's own layers, 22.18) */
+    static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84, 144, 150, 30, 36, 42, 90, 132, 156, 162, 222, 228, 234, 240, 198, 216,
+                                  186, 192 };
     static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop,
                                            gs_ltrue, gs_lnop, gs_NewLayerInfo, gs_DisposeLayerInfo, gs_InitLayers,
                                            gs_CreateUpfront, gs_CreateBehind, gs_DeleteLayer, gs_WhichLayer, gs_ltrue,
-                                           gs_lnop };
-    gx_lib_add("layers.library", base_new("layers.library", 30, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
+                                           gs_lnop, gs_lnop, gs_ltrue, gs_ltrue, gs_ltrue,    /* (V45: 23.2) */
+                                           gs_InstallLayerHook, gs_DoHookClipRects, gs_UpfrontHook, gs_BehindHook };
+    gx_lib_add("layers.library", base_new("layers.library", 40, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
     /* console.device for RawKeyConvert, keymap.library (14.5, bkeys.c) */
     extern void gs_RawKeyConvert(void), gs_MapANSI(void);
     static const u16 cd_lvo[] = { 48 }, km_lvo[] = { 42, 48 };

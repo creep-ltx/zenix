@@ -26,7 +26,7 @@
 #define GMR_VERIFY 8
 #define GMR_NEXTACTIVE 0x10
 #define GMR_PREVACTIVE 0x20
-#define GFLG_RELSPECIAL 0x4000
+#define GFLG_REL 0x4078                 /* RELBOTTOM, RELRIGHT, RELWIDTH, RELHEIGHT, RELSPECIAL: any gets GM_LAYOUT */
 #define GACT_BORDERS 0x00F0             /* GACT_RIGHT/LEFT/TOP/BOTTOMBORDER */
 #define IECLASS_RAWKEY 1
 #define IECLASS_RAWMOUSE 2
@@ -556,7 +556,7 @@ static void cg_abort(struct gw *g)
 static void cg_layout1(struct gw *g, u8 *q, int initial)
 {
     u8 *set;
-    if (gtype(q) != GTYP_CUSTOMGADGET || !(P16(q, GG_Flags) & GFLG_RELSPECIAL) || !(set = cg_enter()))
+    if (gtype(q) != GTYP_CUSTOMGADGET || !(P16(q, GG_Flags) & GFLG_REL) || !(set = cg_enter()))
         return;
     gx_ginfo(g->w, 0, q, set);
     u32 m[3] = { GM_LAYOUT, (u32)set, (u32)initial };

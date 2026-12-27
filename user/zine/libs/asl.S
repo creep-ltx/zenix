@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* asl.library's start and vectors (DESIGN D57 15.4; asl_lib.fd's order: -30 .. -84) */
 #include "zlib.i"
-    LIBRARY asl.library, 40, 1, "asl 40.1 (7.12.2026) Zenix guest"
+    LIBRARY asl.library, 47, 1, "asl 47.1 (27.12.2026) Zenix guest"
     VEC as_AllocFileRequest         /* -30 */
     VEC as_FreeFileRequest          /* -36 */
     VEC as_RequestFile              /* -42 */

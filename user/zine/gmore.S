@@ -37,6 +37,11 @@ gm_getcc:
     move.w  %ccr,%d0
     rts
 
+    /* AmigaOS 3.5's to 3.2's (g47.c) */
+    MORE 0, 828, g_NewMinList, 1, %a0
+    MORE 3, 834, g_ShowWindow, 2, %a0, %a1
+    MORE 3, 840, g_HideWindow, 1, %a0
+    ENTRY 3, 1212, gm_zero                  /* IntuitionControlA: no public tags */
     /* exec (0) */
     ENTRY 0, 72, gm_nop                 /* InitCode */
     MORE 0, 78, c_InitStruct, 3, %a1, %a2, %d0

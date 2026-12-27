@@ -101,7 +101,11 @@ typedef signed char s8;
 #define RP_Font 52
 #define RP_SIZEOF 100
 #define LY_MinX 16                      /* a Layer's bounds (Rectangle at 16) */
+#define LY_BackFill 118
 #define LY_SIZEOF 160
+#define NCR 64                          /* a clip region's rectangles that are drawn */
+u32 l_InstallLayerHook(u8 *l, u32 hook);
+void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define DRI_SIZEOF 50                   /* dri_Version 0, NumPens 2, Pens 4, Font 8, Depth 12, Resolution 14, Flags 18 */
 
 #define WD_MenuStrip 28
@@ -349,7 +353,7 @@ void gx_str_draw(struct gw *g, u8 *gad);
 void gx_gad_end(struct gw *g);          /* an active string gadget ended without a message (a click elsewhere); an
                                          * active BOOPSI gadget aborted (GM_GOINACTIVE) */
 void gx_border_gads(struct gw *g);      /* the gadgets in the window's borders drawn again (after the frame) */
-void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the GFLG_RELSPECIAL BOOPSI gadgets */
+void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the relative BOOPSI gadgets */
 u32 gx_dometh(u8 *obj, const u32 *msg); /* gstub.S: a BOOPSI method (DoMethod) */
 u8 *gx_dri(void);                       /* gintui.c: the public screen's DrawInfo */
 struct gw *gx_gw_rp(u8 *rp);            /* gintui.c: the window a RastPort draws into, or 0 */
@@ -420,6 +424,7 @@ void gx_latin1(char *s);                /* UTF-8 to Latin-1 in place (gdos.c) */
 void c_PutMsg(u8 *port, u8 *msg);
 u32 c_GetMsg(u8 *port);
 void c_ReplyMsg(u8 *msg);
+void gx_v47(void);                      /* g47.c: the built-in libraries say version 47 (a Workbench folder, 23.2) */
 u32 c_WaitPort(u8 *port);
 u32 c_CreateMsgPort(void);
 void c_DeleteMsgPort(u8 *port);

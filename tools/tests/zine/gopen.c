@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* gopen NAME... (DESIGN D57, docs/d57-zine-guest.md 23): opens each library and closes it: "gopen: NAME V.R" or
  * "gopen: NAME not opened"; +FILE (an Amiga path): opened to be read, then to be written, deleted:
- * "gopen: FILE reads N, write WERR, delete DERR" (0: it was done). NAME@VER: at least that version; "=calls": the
+ * "gopen: FILE reads N, write WERR, delete DERR" (0: it was done). NAME@VER: at least that version; "=47": 23.2's; "=calls": the
  * calls of AmigaOS 3.x's later utility and icon libraries (23.1). Built like gexe. */
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -98,6 +98,45 @@ static void calls(void)
     C(ic, -90, _r[A0] = nw), C(ic, -90, _r[A0] = df), C(ic, -90, _r[A0] = du), C(ic, -90, _r[A0] = g);
     C(Sys, -414, _r[A1] = (u32)ic), C(Sys, -414, _r[A1] = (u32)u);
 }
+/* the calls of V36 to V47 in the built-in libraries (23.2): a layer's hook writes what it was called with */
+u32 hook_seen[6];                       /* times, layer, bounds (two), offsets */
+void hook_in(void);
+__asm__(".text\nhook_in: move.l %a0,-(%sp)\n lea hook_seen,%a0\n addq.l #1,(%a0)+\n move.l (%a1),(%a0)+\n"
+        " move.l 4(%a1),(%a0)+\n move.l 8(%a1),(%a0)+\n move.l 12(%a1),(%a0)+\n move.l 16(%a1),(%a0)+\n"
+        " move.l (%sp)+,%a0\n rts\n");
+static void v47(void)
+{
+    u8 *gt = (u8 *)C(Sys, -552, _r[A1] = (u32)"gadtools.library", _r[D0] = 47);
+    u8 *la = (u8 *)C(Sys, -552, _r[A1] = (u32)"layers.library", _r[D0] = 47);
+    u8 *gr = (u8 *)C(Sys, -552, _r[A1] = (u32)"graphics.library", _r[D0] = 47);
+    if (!gt || !la || !gr) {
+        pr("gopen: no 47 of gadtools, layers or graphics\n", 0, 0, 0, 0);
+        return;
+    }
+    u32 l[3] = { 1, 1, 1 };
+    C(Sys, -828, _r[A0] = (u32)l);
+    pr("gopen: NewMinList %ld\n", l[0] == (u32)(l + 1) && !l[1] && l[2] == (u32)l, 0, 0, 0);
+    u16 ng[15] = { 0x42, 0x4F, 0x80, 0x40 };    /* a cell and 2 pixels, a cell less one, 2 cells, 1 */
+    ng[10] = 0x80;                      /* NG_GRIDLAYOUT */
+    u32 ok = C(gt, -144, _r[A0] = (u32)ng, _r[A1] = 0);
+    pr("gopen: ScaleGadgetRectA %ld,%ld %ld,%ld", ng[0], ng[1], ng[2], ng[3]);
+    pr(" answer %ld flags %ld\n", ok, ng[10], 0, 0);
+    static u32 h[5];
+    h[2] = (u32)hook_in;
+    static u16 r[4] = { 2, 2, 5, 50 };
+    u32 bm = C(gr, -918, _r[D0] = 64, _r[D1] = 32, _r[D2] = 2, _r[D3] = 1), li = C(la, -144, (void)0);
+    u32 ly = C(la, -186, _r[A0] = li, _r[A1] = bm, _r[D0] = 10, _r[D1] = 5, _r[D2] = 29, _r[D3] = 14, _r[D4] = 1,
+               _r[A3] = 1, _r[A2] = 0), rp = *(u32 *)(ly + 12);
+    u32 old = C(la, -198, _r[A0] = ly, _r[A1] = (u32)h);
+    C(la, -216, _r[A0] = (u32)h, _r[A1] = rp, _r[A2] = (u32)r);
+    pr("gopen: layer hook, before %ld, layer %ld", old, hook_seen[1] == ly, 0, 0);
+    pr(" at %lx %lx offset %ld,%ld\n", hook_seen[2], hook_seen[3], hook_seen[4], hook_seen[5]);
+    C(gr, -810, _r[A1] = rp, _r[D0] = 0, _r[D1] = 0, _r[D2] = 3, _r[D3] = 3);
+    pr("gopen: EraseRect by the hook, called %ld at %lx %lx", hook_seen[0], hook_seen[2], hook_seen[3], 0);
+    pr(" gone %ld\n", C(la, -198, _r[A0] = ly, _r[A1] = 0) == (u32)h, 0, 0, 0);
+    C(la, -90, _r[A1] = ly), C(la, -150, _r[A0] = li), C(gr, -924, _r[A0] = bm);
+    C(Sys, -414, _r[A1] = (u32)gr), C(Sys, -414, _r[A1] = (u32)la), C(Sys, -414, _r[A1] = (u32)gt);
+}
 int gmain(void)
 {
     static char a[512];
@@ -120,7 +159,9 @@ int gmain(void)
                     ver = ver * 10 + (u32)(*v - '0');
                 break;
             }
-        if (*w == '=')
+        if (*w == '=' && w[1] == '4')
+            v47();
+        else if (*w == '=')
             calls();
         else if (*w == '+')
             file(w + 1);

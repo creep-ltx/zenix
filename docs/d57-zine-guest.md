@@ -3628,6 +3628,27 @@ Each of the 181 libraries, classes and gadgets of the partner's OS 3.2 drawers w
 - **96 libraries at once** (32 before): one ReAction window opens about 25 small ones.
 
 *Verified* (FS-UAE, 2026-12-27): with these, ReAction's `window.class`, `requester.class`, `layout.gadget`, `listbrowser`,
-`texteditor` and the others open, `arexx.class` and `rexxsupport.library` too. **Not yet**: the datatype classes (they are made
-from `datatypesclass`, which our datatypes.library does not have), `amigaguide.library`, `select.gadget` (a private call of
-layers), `lowlevel.library`'s keyboard, and what drives hardware or a graphics card.
+`texteditor` and the others open, `arexx.class` and `rexxsupport.library` too. **Not yet**: `lowlevel.library`'s
+keyboard, and what drives hardware or a graphics card. The datatype classes and `amigaguide.library` open since 23.2.
+
+### 23.2 What AmigaOS 3.2's own programs needed
+
+Clock, Calculator, TextEdit, IconEdit, Find, and the Time and WBPattern preferences of the partner's Workbench were started on
+Zenith. What they asked for:
+
+- **Version 47 in the ROM's libraries** (`g47.c` `gx_v47`): with a Workbench folder linked, the built-in libraries that say 40
+  say 47. Without one they say 40 as before: a program that finds 47 expects the OS 3.2 files to be there too. Behind it
+  are the public calls of V45 to V47: exec `NewMinList`; intuition `ShowWindow`, `HideWindow` (the desktop has no hidden
+  windows for programs: hidden is behind all the others), `IntuitionControlA` (no public tag: 0); gadtools
+  `SetDesignFontA`, `ScaleGadgetRectA` and `NG_GRIDLAYOUT` (a VisualInfo holds the cell and the grid's corner); layers'
+  hidden layers as answers. asl.library and iffparse.library are 47 always: their files have no later call.
+- **The Workbench's `datatypes.library` goes before ours** (`guest.c` `whole`): its classes are made from
+  `datatypesclass`, which ours does not have. With it the picture, sound, text and AmigaGuide datatypes open.
+- **Backfill hooks** (`g47.c`): `InstallLayerHook`, `DoHookClipRects`, `CreateUpfrontHookLayer`,
+  `CreateBehindHookLayer`, `WA_BackFill`; `EraseRect` clears by the layer's hook. The hook is called once for each
+  rectangle of the clip region, in the canvas's coordinates.
+- **`GM_LAYOUT`** goes to every BOOPSI gadget with a relative flag, also when the window opens with its gadgets
+  (`WA_Gadgets`), not only from `AddGList`. ReAction places its whole window by it.
+
+*Verified*: the calls by `tools/zine-wb-test.sh`; the programs by hand in FS-UAE (68040, 2026-12-27, screenshots): they
+open, draw their gadgets and stay. **Never on the A1200.**

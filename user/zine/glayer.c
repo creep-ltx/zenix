@@ -46,7 +46,6 @@ void zd_enter(u8 *rp)
 }
 
 /* ---- one drawing call, once per rectangle of the layer's clip region (gl_begin, gl_rect, gl_end) ---- */
-#define NCR 64
 static s16 cr[NCR][4];
 static int ncr;
 int gl_begin(u8 *rp)
@@ -334,7 +333,7 @@ void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
 #define LY_Info 68
 u32 l_NewLayerInfo(void) { return gx_alloc(LI_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR); }
 void l_InitLayers(u8 *li) { if (li) zmemset(li, 0, LI_SIZEOF); }
-static u32 create(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 flags, u8 *super, int behind)
+static u32 create(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 flags, u8 *super, int behind, u32 hook)
 {
     static u8 said;
     if (!li || !bm || x1 < x0 || y1 < y0)
@@ -363,13 +362,20 @@ static u32 create(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 flags, u8 
         if (top)
             P32(top, 0) = (u32)l;
     }
+    if (hook) {
+        P32(l, LY_BackFill) = hook;
+        l_DoHookClipRects(hook, rp, 0);
+        return (u32)l;
+    }
     P8(rp, RP_FgPen) = 0;               /* the backfill: pen 0 */
     g_RectFill(rp, 0, 0, x1 - x0, y1 - y0);
     P8(rp, RP_FgPen) = 1;
     return (u32)l;
 }
-u32 l_CreateUpfront(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 0); }
-u32 l_CreateBehind(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 1); }
+u32 l_CreateUpfront(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 0, 0); }
+u32 l_CreateBehind(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 1, 0); }
+u32 l_UpfrontHook(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u32 h, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 0, h); }
+u32 l_BehindHook(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u32 h, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 1, h); }
 u32 l_DeleteLayer(u8 *l)
 {
     if (gx_layer_ok(l) != 2)

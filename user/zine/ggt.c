@@ -766,10 +766,17 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
 
 /* CreateGadgetA(kind d0, previous a0, newgad a1, tags a2) (-30): the gadget after previous; 0 when previous is 0 (the
  * autodoc's chaining) */
+u32 g_ScaleGadgetRectA(u8 *ng, const u32 *tags);   /* g47.c */
 u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
 {
     if (!prev || !ng || kind > 13 || kind == 10)
         return 0;
+    u8 grid[30];
+    if (P32(ng, 18) & 0x80) {           /* NG_GRIDLAYOUT: the place in the font's cells made pixels, the caller's kept */
+        memcpy(grid, ng, sizeof grid);
+        g_ScaleGadgetRectA(grid, tags);
+        ng = grid;
+    }
     u32 max = kind == STRING ? c_GetTagData(GTST_MaxChars, 64, (zu32 *)tags) + 1 :
               kind == INTEGER ? c_GetTagData(GTIN_MaxChars, 10, (zu32 *)tags) + 2 : 0;
     if (max > 4096)
@@ -930,17 +937,22 @@ void g_DrawBevelBoxA(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u32 *tags)
     gx_drew(rp, x, y, x + w, y + h);
 }
 
+#define VI_BYTES 16
 /* GetVisualInfoA(screen a0, tags a1) (-126): the screen and its DrawInfo; FreeVisualInfo (-132) */
 u32 g_GetVisualInfoA(u8 *s, const u32 *tags)
 {
     (void)tags;
     extern u32 g_GetScreenDrawInfo(u8 *s);
-    u32 *v = (u32 *)gx_alloc(8, MEMF_PUBLIC | MEMF_CLEAR);
-    if (v)
+    u32 *v = (u32 *)gx_alloc(VI_BYTES, MEMF_PUBLIC | MEMF_CLEAR);
+    if (v) {
         v[0] = (u32)s, v[1] = g_GetScreenDrawInfo(s);
+        v[2] = 8u << 16 | 8;            /* NG_GRIDLAYOUT's cell and corner (g47.c, SetDesignFontA) */
+        if (s)
+            v[3] = (u32)P8(s, SC_WBorLeft) << 16 | (P8(s, SC_WBorTop) + (P32(s, SC_Font) ? P16(P32(s, SC_Font), 4) : 8) + 1u);
+    }
     return (u32)v;
 }
-void g_FreeVisualInfo(u8 *v) { if (v) zx_FreeMem((u32)v, 8); }
+void g_FreeVisualInfo(u8 *v) { if (v) zx_FreeMem((u32)v, VI_BYTES); }
 
 /* ---- menus: CreateMenusA(newmenu a0, tags a1) (-48), FreeMenus (-54), LayoutMenusA (-66), LayoutMenuItemsA (-60).
  * NewMenu: nm_Type 0 (NM_TITLE 1, NM_ITEM 2, NM_SUB 3, MENU_IMAGE 0x80, NM_IGNORE 0x40, NM_END 0), nm_Label 2
