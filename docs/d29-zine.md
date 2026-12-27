@@ -1770,8 +1770,10 @@ sample skeleton: its handling of the FPU state's E1/E3 flags and the 68040 inexa
   instruction on) and its crash handler, the vectors 11, 48-55, 60, 61 pointed at the entry points. The FPU is
   "there" when `fmove.l fpcr` answers (zb_mmu_save's probe) or the 68060's PCR says a full 68060 (ID $0430; $0431 is
   the EC/LC part): FS-UAE's 68060 starts with the FPU switched off in PCR (DFP), as a 68060 does before 68060.library,
-  and the package's "FPU disabled" call-out switches it on at the first FPU instruction (zb_mmu_back puts Zenix's PCR
-  back after). An EC/LC 68060 gets the integer package only, said with the PCR. The program's output says it once:
+  and ZINE switches it on before the program starts, as 68060.library does (zb_mmu_back puts Zenix's PCR back after).
+  Until 2026-12-27 the package's "FPU disabled" call-out did so at the first FPU instruction: when that was
+  `fmove.x fp7,-(sp)` the stack was 12 bytes short after it, because FS-UAE has moved the address register when it takes
+  the trap (a 68060 does not: MC68060UM 8.2.4). It was Jesus Christ Motocross's crash (16.20, 16.21). An EC/LC 68060 gets the integer package only, said with the PCR. The program's output says it once:
   "ZINE: the 68060's missing instructions are emulated (Motorola's M68060 Software Package)".
 - An FP exception the program enabled in FPCR, after the package's IEEE handling, ends at ZINE's crash handler (no
   task trap handler in ZINE; AmigaOS's default one shows an alert); zine names the vectors 48-55, 60 and 61 now.
@@ -1797,11 +1799,11 @@ the 16 MB test machine; the ZINE gaps found and filled here:
 - **The first large AllocMem that fails** (64 KB or more) is said once: "ZINE: AllocMem of N KB ... refused: the
   largest free block is K KB (C KB chip, F KB fast RAM free)". Most early quits were this (14-49 MB asked for).
 
-*Verified* in FS-UAE (`tools/zine-emu-test.sh`): `zfpux` (tools/tests/zine/zfpux.S) computes 37 instructions and
+*Verified* in FS-UAE (`tools/zine-emu-test.sh`): `zfpux` (tools/tests/zine/zfpux.S) computes 37 instructions (and,
+first of all, pushes and pulls FP7, the stack where it was) and
 compares each with its known value (FSIN ... FREM, FMOVECR, FSINCOS, a packed decimal and a denormal source, an
 immediate double; MULU.L/DIVU.L with 64 bits, MOVEP.L, CAS2.L, CHK2/CMP2): every answer right on FS-UAE's 68030 +
-68882 (in hardware), its 68040 with FPU (the 040 package) and its 68060 with FPU (the 060 package, the FPU switched on
-by the call-out); `zfpu` (FSIN) returns 0 on both; zcrash and zcalls as before, Zenix's memory as before the sessions. `zcon`
+68882 (in hardware), its 68040 with FPU (the 040 package) and its 68060 with FPU (the 060 package); `zfpu` (FSIN) returns 0 on both; zcrash and zcalls as before, Zenix's memory as before the sessions. `zcon`
 (tools/tests/zine/zcon.S, on the 68040 machine): console.device's CMD_WRITE in the output without its control
 sequence, a CMD_READ in progress until AbortIO (WaitIO then -2), the ConUnit's 80 x 25 grid; input.device's
 IND_ADDHANDLER and IND_REMHANDLER; ViewAddress; a refused 1 GB AllocMem said.

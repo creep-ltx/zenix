@@ -320,8 +320,7 @@ static void sp_install(u32 *v)
     int k = Z.mmu[0] & 2 ? 0 : 1, fpu = (Z.mmu[0] & 4) != 0;
     if (!k && (Z.mmu[8] >> 16) == 0x0430)
         fpu = 1;                        /* a full 68060 (PCR's ID; 0x0431 is the EC/LC part) whose FPU is switched off
-                                         * (PCR's DFP, as FS-UAE's starts and 68060.library clears): the package's
-                                         * "FPU disabled" call-out switches it on at the first FPU instruction */
+                                         * (PCR's DFP, as after a reset): on below, as 68060.library does */
     u32 m = vh->sp[k], size = vh->sp_size[k];
     if (!m || (k && !fpu))
         return;
@@ -349,6 +348,10 @@ static void sp_install(u32 *v)
                 v[vec] = (u32)ztr_fstub + 16 * i;
             }
         }
+    if (!k && fpu)                      /* on now, not at the first FPU instruction's trap: FS-UAE has moved the stack
+                                         * pointer when an fmove.x fpN,-(sp) traps, so tried again it moved twice (Jesus
+                                         * Christ Motocross; a real 68060 leaves it). movec pcr,d0; movec d0,pcr */
+        __asm__ volatile(".long 0x4E7A0808\n\tbclr #1,%%d0\n\t.long 0x4E7B0808" : : : "d0", "cc");
     if (fpu)                            /* 16.15: AttnFlags say the FPU, as 68040/68060.library make them say
                                          * (AFF_68881, AFF_68882, AFF_FPU40): Elude's demos look for it there */
         Z.attn |= 0x0070;

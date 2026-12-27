@@ -5,7 +5,7 @@
  * FTANH FATANH FTWOTOX FTENTOX FINT FINTRZ FGETEXP FGETMAN FSCALE FMOD FREM, FMOVECR (pi, 100), FSINCOS (both),
  * a packed decimal source, a denormal source, an immediate double (the 060's unimplemented effective address), then
  * the 060's missing integer ones: MULU.L and DIVU.L with 64 bits, MOVEP.L both ways, CAS2.L and CHK2.L. Each wrong
- * answer is named in the output; at the end "zfpux: all 37 answers right" and 0, else 1. */
+ * answer is named in the output; at the end "zfpux: all 38 answers right" and 0, else 1. */
 #include "zt.i"
     .chip   68060
     .text
@@ -18,7 +18,15 @@
     beq.w   99f
     move.l  %d0,%a5                 /* dos */
     moveq   #0,%d7                  /* wrong answers */
-    fmove.l %d7,%fpcr               /* round to nearest, extended precision, no exceptions */
+    move.l  %sp,%d2                 /* the first FPU instruction a push, as Jesus Christ Motocross's: the stack */
+    fmove.x %fp7,-(%sp)             /* moves once, also when the FPU was off (d29 16.14) */
+    fmove.x (%sp)+,%fp7
+    cmp.l   %sp,%d2
+    beq.s   1f
+    move.l  %d2,%sp
+    lea     n_push(%pc),%a1
+    bsr.w   wrong
+1:  fmove.l %d7,%fpcr               /* round to nearest, extended precision, no exceptions */
 .macro UN op, arg, exp, name        /* fp0 = op(arg) */
     fmove.d \arg(%pc),%fp1
     \op\().x %fp1,%fp0
@@ -209,7 +217,7 @@ out:                                /* d2 text, d3 its length */
 dosname: .asciz "dos.library"
 wrongtxt: .ascii "zfpux: wrong: "
 wrongend:
-allright: .ascii "zfpux: all 37 answers right\n"
+allright: .ascii "zfpux: all 38 answers right\n"
 allend:
 n_sin:   .ascii "FSIN    \n"
 n_cos:   .ascii "FCOS    \n"
@@ -247,6 +255,7 @@ n_divu:  .ascii "DIVU.L64\n"
 n_movep: .ascii "MOVEP   \n"
 n_cas2:  .ascii "CAS2    \n"
 n_chk2:  .ascii "CHK2    \n"
+n_push:  .ascii "FPUPUSH \n"
     .balign 4
 half:    .double 0.5
 one:     .double 1.0
