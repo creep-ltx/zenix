@@ -23,6 +23,10 @@ GADGETS = {
     'wb3': [('close', 1, 1, 20, 9), ('maximize', -46, 1, 23, 9), ('depth', -23, 1, 23, 9), ('size', -18, -10, 18, 10)],
     'wb4': [('close', 6, 3, 18, 18), ('iconify', -62, 3, 18, 18), ('maximize', -42, 3, 18, 18),
             ('depth', -22, 3, 18, 18), ('size', -12, -12, 12, 12)],
+    'w2k': [('close', -22, 5, 16, 14), ('maximize', -40, 5, 16, 14), ('minimize', -56, 5, 16, 14),
+            ('size', -12, -12, 12, 12)],
+    'platinum': [('close', 6, 4, 17, 13), ('maximize', -40, 4, 17, 13), ('minimize', -23, 4, 17, 13),
+                 ('size', -12, -12, 12, 12)],
 }
 ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)
 

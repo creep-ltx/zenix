@@ -97,7 +97,8 @@ struct zt_look {
     /* D108 step 2 (docs/d108-ui-rework.md 4): heights from the UI font, for the hand-drawn programs too: a window's
      * inside to its first widget, a header/path/find/inline bar, a status line (pixels at the scale) */
     short margin, bar, status;
-    short pad_;
+    unsigned char deftext, pad_;        /* (was padding) "default-text text": the theme's default button is a plain one
+                                         * with a ring, its words in the text colour, not accent-text: zt_deftext */
     /* D112 step 1: a check of every look line the settings had when last read (zt_prefs_read, the theme's load), the
      * "@NAME" lines of every program included: the session publishes again when it changed */
     unsigned sum;
@@ -125,6 +126,9 @@ struct zt_look {
     unsigned char panel_menus, sarrows;
     char panel_title[32];
 };
+/* the colour of the words on a default button drawn with the part zp (ZP_DEF, ZP_DEF_H, ZP_DEF_P), after zt_part drew it: the
+ * accent colour's text, or the plain one when the theme's picture is not filled with the accent (zt_lk.deftext) */
+#define zt_deftext(zp) (zt_th.col[zt_lk.deftext && zt_th.part[zp].id ? ZC_TEXT : ZC_ACCENT_TEXT])
 enum { ZTBG_WINDOW, ZTBG_GROUP, ZTBG_BUTTON, ZTBG_LIST, ZTBG_FIELD, ZTBG_PANEL, ZTBG_MENU, ZTBG_N };
 enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's background picture is laid */
 /* D112 step 7: class cls's background picture over the area ox, oy, ow, oh of win, drawn where it meets x, y, w, h

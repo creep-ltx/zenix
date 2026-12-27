@@ -626,3 +626,10 @@ The kernel's size had a ceiling (`tools/ksize-budget`, TOTAL) from the time of t
 may be raised: "So the kernel can grow, but we still want to keep things fast, slim, lean. We are not aiming for a bloated
 system. We want a quick, responsive, good Unix system that can run on real Amiga hardware." So fitting one floppy no longer
 stops a change to the kernel. The budget stays as the measure: each rise is written there with its size and its reason.
+
+## 2026-12-23: more themes for Zenith and zdesk (partner; recorded 2026-12-27)
+
+Not only the Workbenches: Windows 2000 (the partner's favourite Windows, the last one they used daily), the classic Mac (System
+7, Mac OS 8's Platinum) and other classics (proposed: BeOS, NeXTSTEP, OS/2 Warp, Atari GEM, CDE); each from 4 colours to
+full colour, for both desktops. All drawn by us: no images, fonts or logos of the originals. Built 2026-12-27 for
+Zenith: W2K and Platinum (docs/zenith-themes.md 7).

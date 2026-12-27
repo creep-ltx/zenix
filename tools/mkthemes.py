@@ -1113,6 +1113,9 @@ def main():
     import mkwbthemes                   # (D122: the three Workbench themes, drawn in their own file)
     THEMES.update(mkwbthemes.THEMES)
     PAL8.update(mkwbthemes.PAL8)
+    import mkclassicthemes              # (W2K and Platinum)
+    THEMES.update(mkclassicthemes.THEMES)
+    PAL8.update(mkclassicthemes.PAL8)
     if len(sys.argv) > 1 and sys.argv[1] == '--sample':     # (the sample theme only: display/zt/sample-themes)
         out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
             __file__))), 'display', 'zt', 'sample-themes')

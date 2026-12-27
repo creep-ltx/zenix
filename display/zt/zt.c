@@ -966,7 +966,7 @@ static void draw_one(struct zt_w *w)
             zt_bg_draw(id, ZTBG_BUTTON, x + l, y + tp, W - l - r, H - tp - b, x + l, y + tp, W - l - r, H - tp - b);
         }
         int n = w->text ? (int)strlen(w->text) : 0, tw = zt_textw(ZF_BOLD, w->text, n);
-        zt_text(id, ZF_BOLD, x + (W - tw) / 2, text_y(ZF_BOLD, y, H), def && !off ? t->col[ZC_ACCENT_TEXT] : tc, -1,
+        zt_text(id, ZF_BOLD, x + (W - tw) / 2, text_y(ZF_BOLD, y, H), def && !off ? zt_deftext(part) : tc, -1,
                 w->text, n);
         if (foc)
             zt_part(id, ZP_FOCUS, x, y, W, H);

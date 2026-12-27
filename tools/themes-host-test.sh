@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Zenith's three themes on the PC (DESIGN D70, docs/d70-zenith.md 24): tools/mkthemes.py draws them again and every
+# Zenith's themes on the PC (DESIGN D70, docs/d70-zenith.md 24): tools/mkthemes.py draws them again and every
 # picture's pixels and every theme file must equal what is committed (display/zt/themes: the artwork is the script's
 # and nothing else's); the theme files' colours keep text readable (WCAG contrast: 4.5 for text, the dim text
-# included, 3 for an inactive title); the 8-bit palette (pal8 lines) holds at most 112 colours and every flat colour
+# included, 3 for an inactive title and the default button's words); the 8-bit palette (pal8 lines) holds at most 112 colours and every flat colour
 # a theme draws with exactly; every icon of zt_iconname is there at 16, 32 and 64 pixels; every path of the package
 # fits its 55 bytes. D122: the Classic font equals what tools/mkclassicfont.py draws. D123: the settings lines per
 # theme (tools/host/tscope-test.c).
@@ -95,6 +95,13 @@ for t in sorted(os.listdir(ref)):
     mt = 'accent-text' if 'menu-text accent' in open(os.path.join(ref, t, 'theme')).read().split('\n') else 'select-text'
     r = ratio(col[mt], mr << 16 | mg << 8 | mb)
     check(r >= 4.5, '%s: %s on its menu-select picture: contrast %.2f, under 4.5' % (t, mt, r))
+    ls = open(os.path.join(ref, t, 'theme')).read().split('\n')
+    dt = 'text' if any('default-text text' == x.strip() for x in ls) else 'accent-text'
+    for st in ('default', 'default-hover'):     # the default button's words on its picture
+        ms = Image.open(os.path.join(ref, t, st + '.png')).convert('RGB')
+        mr, mg, mb = ms.getpixel((ms.width // 2, ms.height // 2))
+        r = ratio(col[dt], mr << 16 | mg << 8 | mb)
+        check(r >= 3.0, '%s: %s on its %s picture: contrast %.2f, under 3' % (t, dt, st, r))
     p = th.pens()
     check(0 < len(p.ent) <= 112, '%s: %d colours in the 8-bit palette (1-112)' % (t, len(p.ent)))
     ents = {e & 0xFFFFFF for e in p.ent}

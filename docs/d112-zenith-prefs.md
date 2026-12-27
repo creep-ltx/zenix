@@ -598,6 +598,7 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 
 ### 11.1 Step 0: `struct zt_theme` back at its frozen size (2026-12-19)
 
+- (2026-12-27: `zt_lk.deftext`, a theme's `default-text text`, in what was padding after `status`; no size change.)
 - display/zt/zt.h: `struct zt_theme` ends with `syn[11]` again (its D74 size); the new `struct zt_look` (`margin`,
   `bar`, `status` first) and `extern struct zt_look zt_lk`; display/zt/libzt.exports appends `zt_lk` and
   `__zl_abi_7` (display/zt/zlstart.c).

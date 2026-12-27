@@ -63,6 +63,15 @@ ROLES = {
                 green='#3E8E4E', red='#C8423A', amber='#E0A030', purple='#7A50B0', pink='#C8508A',
                 teal='#2A8EA0', dark='#2B3441', grey='#8B95A3', light='#E2E6EC', sky='#9CC0EE', leaf='#4CA060',
                 brown='#B07A40', metal='#C0C8D2', white='#FFFFFF'),
+    # Windows 2000's yellow folders and bright colours; Mac OS 8's lavender ones
+    'w2k': dict(folder='#F5D36B', back='#D9A93A', paper='#FFFFFF', ink='#404A5A', accent='#2C5FB8',
+                green='#2E8B3E', red='#C83232', amber='#F0B020', purple='#7A4FA8', pink='#C8508A',
+                teal='#2A8E9E', dark='#30343C', grey='#8A8A8A', light='#E4E1DA', sky='#A6CAF0', leaf='#4CA060',
+                brown='#A8743A', metal='#C4C0B8', white='#FFFFFF'),
+    'platinum': dict(folder='#A9A9F0', back='#7F7FD0', paper='#FFFFFF', ink='#333333', accent='#4A4AB8',
+                     green='#339966', red='#CC3333', amber='#E8B030', purple='#7A50B0', pink='#CC5590',
+                     teal='#338899', dark='#333333', grey='#888888', light='#EEEEEE', sky='#BBD0FF', leaf='#55A070',
+                     brown='#AA7744', metal='#BBBBBB', white='#FFFFFF'),
     'undercity': dict(folder='#1FB8A6', back='#14796E', paper='#7D8793', ink='#8B96A3', accent='#1FB8A6',
                       green='#3FB950', red='#E5484D', amber='#D29922', purple='#B072D1', pink='#E0559A',
                       teal='#39C5CF', dark='#2A3038', grey='#5A636E', light='#C9D1D9', sky='#2B8F9E', leaf='#3FB950',
@@ -72,7 +81,7 @@ ROLES = {
 
 # D122: the Workbench themes' icons are drawn in an existing style with colours of their own: WB 1.3 and 3.x as
 # Heritage (flat fills, a hard black edge, pixels: in their four and eight colours), WB 4.x as Daylight (soft)
-FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight'}
+FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight', 'w2k': 'daylight', 'platinum': 'daylight'}
 
 
 class Icon:

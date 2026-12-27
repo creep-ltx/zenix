@@ -10,8 +10,8 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
-3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, and WB 1.3, WB 3.x and WB 4.x in
-   the look of the Amiga's Workbench) and themes installed as packages.
+3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, WB 1.3, WB 3.x and WB 4.x in
+   the look of the Amiga's Workbench, W2K and Platinum in that of other classic desktops: 7) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -42,6 +42,8 @@ theme that may carry the look's lines (3.5); a file without it is read the same 
   `title-text-inactive`, `danger`, `ok`, `warn`, `shadow`, `group`.
 - `menu-text accent` - the chosen menu item is written in `accent-text`, for a theme whose `menu-select` picture is in
   its accent colour. Without the line it is `select-text`.
+- `default-text text` - the default button's words are written in `text`, for a theme whose `default` picture is a
+  plain button with a ring (WB 1.3, W2K, Platinum). Without the line they are `accent-text`.
 - `classic` and 16 colours: the pens of classic (AmigaOS-style) programs.
 - `term-palette` and 16 colours, `term-cursor`, `term-select`, `term-font NAME SIZE`: the terminal's.
 - `syntax-NAME` and `editor-line`, `editor-gutter`: the editor's colours.
@@ -153,3 +155,22 @@ Everything else (the frame's shape and its round corners, the buttons, the icons
 from Daylight. To use it, copy the folder: `cp -r /usr/share/doc/zenith/themes/slate ~/.local/share/zenith/themes/`,
 then choose Slate in Settings or in Look's Themes. To make your own from it, copy it under another name, change the
 `name` line, the colours and the pictures.
+
+## 7. The other classic desktops: W2K and Platinum
+
+Two built-in themes in the look of desktops the partner used (docs/decisions.md, 2026-12-23), drawn by
+tools/mkclassicthemes.py from rectangles, lines and numbers: no picture, icon, pointer, logo or font of Microsoft's or
+Apple's is in them. The text is Go at 12, the pictures are pixel art doubled for the 2x scale.
+
+| | W2K | Platinum |
+|---|---|---|
+| Folder | `w2k` | `platinum` |
+| After | Windows 2000 | Mac OS 8 |
+| Window | a raised edge, borders 4, a title 19 high, blue to light blue from left to right (grey when inactive) | a black outline, borders 6, six pinstripes along an active title, the title centred on its own fill |
+| Gadgets | minimise, zoom, close at the right | close at the left; zoom and minimise at the right |
+| Controls | two-pixel bevels on warm grey, white sunken fields, a ring round the default button | rounded buttons with a black edge, a double ring round the default one, lavender thumbs, knobs and bars |
+| Panel | at the bottom (`panel-position bottom`: a user's own line wins) | at the top |
+| Icons | Daylight's drawings, yellow folders | Daylight's drawings, lavender folders |
+
+A trick worth knowing: Platinum's stripes end at the gadgets because the frame picture's side insets (`inset
+frame-active 23 22 41 6`) are wider than the frame's borders (`frame 6 22 6 6`): only the middle is striped.

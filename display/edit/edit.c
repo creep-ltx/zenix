@@ -960,7 +960,7 @@ static void draw_bar(void)
             if (bx + bw > W - U) break;
             zt_part(win, (f == 1 && i == 2 && fcase) || (f == 1 && i == 1) ? ZP_DEF : ZP_BUTTON, bx, fy, bw, ch);
             zt_text(win, ZF_BOLD, bx + 2 * U, fy + (ch - zt_font[ZF_BOLD].height) / 2,
-                    (f == 1 && i == 2 && fcase) || (f == 1 && i == 1) ? C(ZC_ACCENT_TEXT) : C(ZC_TEXT), -1, bt,
+                    (f == 1 && i == 2 && fcase) || (f == 1 && i == 1) ? zt_deftext(ZP_DEF) : C(ZC_TEXT), -1, bt,
                     (int)strlen(bt));
             bx += bw + U;
         }

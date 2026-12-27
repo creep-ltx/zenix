@@ -232,7 +232,7 @@ static void seg_draw(struct zt_w *w, int foc)
         const char *s = w->labels[i];
         int n = (int)strlen(s);
         zt_text(id, ZF_BOLD, sx + (pw - zt_textw(ZF_BOLD, s, n)) / 2, zt__text_y(ZF_BOLD, w->y, w->h),
-                off ? T.col[ZC_DIM] : on ? T.col[ZC_ACCENT_TEXT] : T.col[ZC_TEXT], -1, s, n);
+                off ? T.col[ZC_DIM] : on ? zt_deftext(ZP_DEF) : T.col[ZC_TEXT], -1, s, n);
         if (on && foc)
             zt_part(id, ZP_FOCUS, sx, w->y, pw, w->h);
         sx += pw;

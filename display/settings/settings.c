@@ -1547,7 +1547,7 @@ static void segs(int id, int x, int y, int w, int h, int foc)
         const char *s = vname(id, i, b);
         int f = on ? ZF_BOLD : ZF_UI, k = fit(f, s, ww - 2 * U());
         int tw = zt_textw(f, s, k);
-        zt_text(win, f, sx + (ww - tw) / 2, text_y(f, y, h), on ? C(ZC_ACCENT_TEXT) : C(ZC_TEXT), -1, s, k);
+        zt_text(win, f, sx + (ww - tw) / 2, text_y(f, y, h), on ? zt_deftext(ZP_DEF) : C(ZC_TEXT), -1, s, k);
     }
     if (foc)
         zt_part(win, ZP_FOCUS, x, y, w, h);
@@ -1755,7 +1755,7 @@ static void draw_row(int i)
         zt_part(win, off ? ZP_BUTTON_D : def ? ZP_DEF : ZP_BUTTON, cx, cy, bw, chh);
         int k = fit(ZF_BOLD, r->text, bw - 4 * u);
         zt_text(win, ZF_BOLD, cx + (bw - zt_textw(ZF_BOLD, r->text, k)) / 2, text_y(ZF_BOLD, cy, chh),
-                off ? C(ZC_DIM) : def ? C(ZC_ACCENT_TEXT) : fg, -1, r->text, k);
+                off ? C(ZC_DIM) : def ? zt_deftext(ZP_DEF) : fg, -1, r->text, k);
         if (foc) zt_part(win, ZP_FOCUS, cx, cy, bw, chh);
         break;
     }

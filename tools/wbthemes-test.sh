@@ -4,7 +4,7 @@
 # cage rig: an A1200 (68EC020) with 8 MB of fast RAM, Zenith installed as its package gives it
 # (tools/zenith-install.sh), a pretend card of 800 x 600 at 32 bits, then 640 x 256. ztgallery -s starts the session
 # and drives it; tools/wbthemes-check.py checks the session's and the gallery's lines:
-#  - each of WB 1.3, WB 3.x and WB 4.x published from its pack (no PNG decoded), its 43 icons found, its gadgets where
+#  - each theme published from its pack (no PNG decoded), its 43 icons found, its gadgets where
 #    the theme puts them (RM_GADGETS: close at the left; front and back, or zoom and depth, or iconify, zoom and depth
 #    at the right; the size gadget in the bottom right corner), the gallery's widgets (a screenshot)
 #  - WB 1.3: the to-back gadget sends a window to the back, the to-front gadget brings it back (RM_WINS' order)
@@ -18,14 +18,16 @@
 #  - D123 (first run): an older settings file with Go 18, Go Mono 18 and a red accent set under Daylight; WB 1.3 chosen
 #    (as Settings does: the theme line, SIGHUP) shows its own Classic face and accent, Daylight again the user's, and
 #    the file keeps them as "[daylight] ..." lines (screenshots OUT/wb-d123-*.png)
-# usage: tools/wbthemes-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those;
+# W2K and Platinum (docs/zenith-themes.md 7) are run the same way.
+# usage: tools/wbthemes-test.sh [THEME...]   (ZENIX_SERIAL, ZENIX_OUT as the other tests; WB_THEMES="wb13 ..." only those;
 #        WB_D123=0 without the fonts run)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-wb-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-wb.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-THEMES=${WB_THEMES:-wb13 wb3 wb4}
+THEMES=${*:-${WB_THEMES:-wb13 wb3 wb4 w2k platinum}}
+case " $THEMES " in *" wb13 "*) ;; *) export WB_D123=0;; esac      # (D123's run goes with WB 1.3's)
 tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-term.zx" "$B/zenith-files.zx" "$B/zenith-settings.zx" "$B/zenith-archive.zx" \
     >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }

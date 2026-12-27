@@ -792,6 +792,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
     int menuacc = 0;                    /* "menu-text accent": the menu-select picture is in the accent colour */
+    int deftext = 0;                    /* "default-text text": the default button's words in the text colour */
     int sizefix = 0;                    /* (D122) "size-fixed yes": the theme's UI size kept on a small screen */
     int tpal = 0;                       /* a term-palette given (else the VGA's) */
     unsigned synset = 0;                /* (stage 13) the editor's colours given */
@@ -837,6 +838,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             }
         }
         else if (!strcmp(w[0], "menu-text")) menuacc = !strcmp(w[1], "accent");
+        else if (!strcmp(w[0], "default-text")) deftext = !strcmp(w[1], "text");
         else if (!strcmp(w[0], "dark")) t->dark = !strcmp(w[1], "yes");
         else if (!strcmp(w[0], "gamma")) { int g = tenths(w[1]); t->gamma = (u8)(g >= 10 && g <= 30 ? g : 12); }
         else if (!strcmp(w[0], "classic") && c == 17)
@@ -1057,6 +1059,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             }
             zt__styles(st);
             zt_lk.menuacc = (u8)menuacc;
+            zt_lk.deftext = (u8)deftext;
             zt_lk.stripes = 0;
             for (int k = 0; tp && k < 2; k++)
                 if (tp->ls[k].stripes != LK_NONE)

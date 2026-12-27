@@ -47,6 +47,7 @@ gadget-y 1
 gadget-gap 0
 title-band 2 8
 title-textbg yes
+default-text text
 
 # the look this theme is drawn for (a user's own lines win)
 scroll-arrows yes

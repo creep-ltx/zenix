@@ -637,7 +637,7 @@ THEMES = {
         metrics=['radius 0', 'border 1', 'scrollbar 3',
                  'frame 2 11 16 2', 'title 11', 'corners 0 0', 'title-centre no', 'title-pad 4',
                  'gadget close left 1', 'gadget front right 38', 'gadget back right 19', 'gadget-y 1',
-                 'gadget-gap 0', 'title-band 2 8', 'title-textbg yes',
+                 'gadget-gap 0', 'title-band 2 8', 'title-textbg yes', 'default-text text',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 11', 'panel-height 11', 'menu-row 10',
                  '', '# suggested, never set by the theme: zenith-look\'s Themes page writes them on a click',
