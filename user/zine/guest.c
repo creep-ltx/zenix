@@ -89,7 +89,8 @@ u32 gx_trace_c(u32 ret, const u32 *r)
         /* the name asked for: a file's or a library's (Open, Lock, LoadSeg: d1; OpenLibrary, OpenResource: a1) */
         const char *nm = i == 1 && (off == 30 || off == 84 || off == 150) ? (const char *)r[1] :
                          i == 0 && (off == 408 || off == 552 || off == 498) ? (const char *)r[9] :
-                         i == 0 && off == 444 ? (const char *)r[8] : 0;
+                         i == 0 && off == 444 ? (const char *)r[8] :
+                         b == G.intui && off == 636 && !r[8] ? (const char *)r[9] : 0;     /* NewObjectA's class name */
         if (nm && c_TypeOfMem((u32)nm))
             dprintf(2, "zine: trace   \"%.80s\"\n", nm);
         return gtr[i].to[off / 6];
@@ -97,6 +98,17 @@ u32 gx_trace_c(u32 ret, const u32 *r)
     gx_die("ZINE_GTRACE", "a traced call from a slot not in the table (a SetFunction answer?)");
 }
 extern void gx_trace(void);
+/* a traced library's slots that are a jmp made "jsr gx_trace" (again after an on-demand library filled some in) */
+static void trace_slots(const u8 *b)
+{
+    for (int i = 0; b && i < G_NMAX; i++)
+        if (gtr[i].base == b)
+            for (u32 o = 6; o <= P16(b, ZO_Library_lib_NegSize); o += 6)
+                if (P16(b, -(s32)o) == 0x4EF9) {
+                    gtr[i].to[o / 6] = P32(b, -(s32)o + 2);
+                    P16(b, -(s32)o) = 0x4EB9, P32(b, -(s32)o + 2) = (u32)gx_trace;
+                }
+}
 static void trace_lib(int i)
 {
     const char *t = getenv("ZINE_GTRACE"), *n = libname[i];
@@ -120,12 +132,8 @@ static void trace_lib(int i)
     u32 *to = (u32 *)gx_alloc(neg / 6 * 4 + 4, MEMF_PUBLIC | MEMF_CLEAR);
     if (!to)
         return;
-    for (u32 o = 6; o <= neg; o += 6)
-        if (P16(b, -(s32)o) == 0x4EF9) {
-            to[o / 6] = P32(b, -(s32)o + 2);
-            P16(b, -(s32)o) = 0x4EB9, P32(b, -(s32)o + 2) = (u32)gx_trace;
-        }
     gtr[i].base = b, gtr[i].to = to;
+    trace_slots(b);
     sys3(103, GUEST_CACHE_OP, 0, 0);
 }
 
@@ -636,6 +644,7 @@ void gx_boopsi_need(int fatal)
     setup = 1;
     for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
         memcpy(G.intui - bo_lvo[i], (u8 *)lib - 30 - 6 * i, 6);
+    trace_slots(G.intui);
     sys3(103, GUEST_CACHE_OP, 0, 0);
     done = 1;
 }

@@ -96,10 +96,10 @@ static u32 wb_screen(void)
     if (display() < 0)
         return 0;
     if (!pubscr) {
-        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 12 * 2 + 2 + DRI_SIZEOF + CM_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 13 * 2 + 2 + DRI_SIZEOF + CM_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         if (!s)
             return 0;
-        u8 *ta = s + SC_SIZEOF, *pn = ta + ZO_TextAttr_SIZEOF, *d = pn + 26;
+        u8 *ta = s + SC_SIZEOF, *pn = ta + ZO_TextAttr_SIZEOF, *d = pn + 28;
         P32(ta, ZO_TextAttr_ta_Name) = (u32)"topaz.font";
         P16(ta, ZO_TextAttr_ta_YSize) = 8;
         P16(s, SC_Width) = dpy_w;
@@ -116,15 +116,16 @@ static u32 wb_screen(void)
         P32(s, SC_RastPort + RP_Font) = P32(G.gfx, ZO_GfxBase_DefaultFont);
         for (int i = 0; i < 12; i++)
             P16(pn, 2 * i) = gx_pens[i];
-        P16(pn, 24) = 0xFFFF;
+        P16(pn, 24) = gx_pens[11], P16(pn, 26) = 0xFFFF;         /* BARCONTOURPEN (V47): the trim's */
         P16(s, 20) = 1;                 /* sc_Flags: WBENCHSCREEN */
-        P16(d, 0) = 2;                  /* dri_Version */
-        P16(d, 2) = 12;                 /* dri_NumPens */
+        P16(d, 0) = 3;                  /* dri_Version: AmigaOS 3.2's */
+        P16(d, 2) = 13;                 /* dri_NumPens */
         P32(d, 4) = (u32)pn;
         P32(d, 8) = P32(G.gfx, ZO_GfxBase_DefaultFont);
         P16(d, 12) = (u16)gx_depth;
         P16(d, 14) = 44, P16(d, 16) = 44;
         P32(d, 18) = 1;                 /* DRIF_NEWLOOK */
+        P32(d, 30) = (u32)s;            /* dri_Screen (version 3) */
         u8 *cm = d + DRI_SIZEOF;        /* the ViewPort (16.14, review 8): its size and a ColorMap of the desktop's
                                          * colours, which programs (MUI) read; the bar's and menus' borders */
         P8(cm, 1) = 2, P16(cm, 2) = (u16)(1 << gx_depth);      /* cm_Type COLORMAP_TYPE_V39, cm_Count */

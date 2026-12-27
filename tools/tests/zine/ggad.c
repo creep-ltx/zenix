@@ -229,9 +229,9 @@ int gmain(void)
     u8 *scr = (u8 *)C(Int, -510, _r[A0] = 0);
     void *vi = (void *)C(Gt, -126, _r[A0] = (u32)scr, _r[A1] = 0);
     u32 glist = 0;
-    u8 *txtg, *g = (u8 *)C(Gt, -114, _r[A0] = (u32)&glist);
+    u8 *txtg, *btn, *g = (u8 *)C(Gt, -114, _r[A0] = (u32)&glist);
     mklist();
-    { u32 t[] = { 0 }; g = gad(1, g, 12, 16, 80, 14, "Button", 1, 0, vi, t); }
+    { u32 t[] = { 0 }; g = gad(1, g, 12, 16, 80, 14, "Button", 1, 0, vi, t); btn = g; }
     { u32 t[] = { GT_TB + 4, 0, 0 }; g = gad(2, g, 150, 17, 26, 11, "Check", 2, 1, vi, t); }
     { u32 t[] = { GT_TB + 14, (u32)cyc, 0 }; g = gad(7, g, 250, 16, 110, 14, "Cyc", 3, 1, vi, t); }
     { u32 t[] = { GT_TB + 45, (u32)"", GT_TB + 46, 30, 0 }; g = gad(12, g, 60, 40, 140, 14, "Str", 4, 1, vi, t); }
@@ -292,6 +292,16 @@ int gmain(void)
         C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 250, _r[D1] = 130, _r[D2] = 274, _r[D3] = 140);
         got[3] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 260, _r[D1] = 135);
         pr("ggad: overlap %ld %ld %ld %ld\n", got[0], got[1], got[2], got[3]);
+        /* a picture hung on a GadTools button's own (GadgetRender's NextImage: ReAction's preferences do it) */
+        u8 *own = *(u8 **)(btn + 18);
+        static u8 hung[20];
+        *(s16 *)hung = 4, *(s16 *)(hung + 2) = 4, *(s16 *)(hung + 4) = 3, *(s16 *)(hung + 6) = 3, hung[15] = 3;
+        for (int i = 0; own && i < 2; i++) {
+            *(u32 *)(own + 16) = i ? 0 : (u32)hung;
+            C(Int, -222, _r[A0] = (u32)btn, _r[A1] = (u32)w, _r[A2] = 0);
+            got[i] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 17, _r[D1] = 21);
+        }
+        pr("ggad: hung picture %ld %ld %ld\n", own != 0, got[0], got[1], 0);
         /* a text field is drawn over what is there; its changed text clears the old one's place, no more */
         C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 2);
         C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 334, _r[D1] = 130, _r[D2] = 455, _r[D3] = 137);

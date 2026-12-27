@@ -78,6 +78,7 @@ struct gtx {
     const char *text, *fmt;
     u8 *si;                             /* string, integer: the StringInfo (and its buffers after it) */
     s16 px;                             /* a dragged knob's offset under the pointer */
+    u8 im[20];                          /* GadgetRender: a struct Image, for the pictures a program hangs on it (23.5) */
 };
 #define X(gad) ((struct gtx *)((u8 *)(gad) + GG_SIZEOF))
 #define ZGENERIC (ZGT ^ 0xFF)            /* a GENERIC_KIND gadget: made and freed here, else the program's */
@@ -457,6 +458,8 @@ void gt_draw(struct gw *g, u8 *gad)
     default:
         break;
     }
+    if (P32(gad, GG_Render) == (u32)t->im && P32(t->im, 16))    /* its NextImage: the program's own, over ours */
+        gx_image(rp, (const u8 *)P32(t->im, 16), x, y);
     if (off && t->kind != LISTVIEW) {   /* ghosted (a list view may not be disabled: the autodoc) */
         P8(rp, RP_FgPen) = (u8)SHADOW;
         for (int yy = 0; yy < h; yy++)
@@ -873,6 +876,11 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         int h = P16(g, GG_Height);
         t->max = (s16)h, t->total = (s16)(h == 9 || h < 8 ? 8 : h);
         P16(g, GG_Height) = (u16)((t->n > 1 ? t->n - 1 : 0) * (t->total + t->off) + h);
+    }
+    /* AmigaOS's have an image here, and programs link their own to it (ReAction's preferences: 23.5); ours draws nothing */
+    if (kind == BUTTON || kind == CHECKBOX || kind == CYCLE || kind == PALETTE || kind == MX) {
+        P16(t->im, 4) = P16(g, GG_Width), P16(t->im, 6) = kind == MX ? (u16)t->max : P16(g, GG_Height);
+        P32(g, GG_Render) = (u32)t->im;
     }
     P32(g, GG_Next) = P32(prev, GG_Next);
     P32(prev, GG_Next) = (u32)g;

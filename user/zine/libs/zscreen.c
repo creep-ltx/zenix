@@ -1272,9 +1272,10 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         pp[P_DETAIL] = pp[P_BARDETAIL] = dpen, pp[P_BLOCK] = pp[P_BARBLOCK] = bpen;
     }
     pp[13] = 0xFFFF;
-    P16(dri, 0) = 2, P16(dri, 2) = 12, P32(dri, 4) = (u32)pp, P32(dri, 8) = P32(rt->gfx, GB_DefaultFont);
+    P16(dri, 0) = 3, P16(dri, 2) = 13, P32(dri, 4) = (u32)pp, P32(dri, 8) = P32(rt->gfx, GB_DefaultFont);
     P16(dri, 12) = (u16)depth, P16(dri, 14) = (u16)(s->hires ? 22 : 44), P16(dri, 16) = (u16)(lace ? 22 : 44);
     P32(dri, 18) = pens || like ? 1 : 0;        /* DRIF_NEWLOOK */
+    P32(dri, 30) = (u32)sc;             /* dri_Screen (version 3, AmigaOS 3.2) */
     /* the Screen */
     P32(ta, 0) = (u32)"topaz.font", P16(ta, 4) = 8;
     if (s->font)                        /* (its name is the font's own: it stays open with the screen) */

@@ -105,7 +105,7 @@ void gx_image(u8 *rp, const u8 *im, int x, int y)
         if (d == -1) {                  /* a BOOPSI image (CUSTOMIMAGEDEPTH) draws itself: IM_DRAW (16.4) */
             u32 m[5] = { 0x202, (u32)rp, (u32)(x & 0xFFFF) << 16 | (u32)(y & 0xFFFF), 0, (u32)gx_dri_rp(rp) };
             gx_dometh((u8 *)im, m);
-            return;
+            continue;
         }
         const u8 *data = (const u8 *)P32(im, 10);
         u8 pick = P8(im, 14), onoff = P8(im, 15);

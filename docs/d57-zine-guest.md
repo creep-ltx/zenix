@@ -2810,7 +2810,7 @@ docs/claims.md. No kernel, `usys.h` or `kernel.h` change; displayd's other check
 ### 20.4 The runtime: windows on a screen, composited (`user/zine/libs/zscreen.c`, private, loaded on demand)
 
 - **A screen** is the library's record: the `struct Screen` (346 bytes; its `ViewPort` with a `ColorMap` of type V39,
-  `RasInfo`, `RastPort`, `BitMap`, `Font` topaz 8, `BarHeight` 10, the `WBor*`), its `DrawInfo` (version 2, its pens),
+  `RasInfo`, `RastPort`, `BitMap`, `Font` topaz 8, `BarHeight` 10, the `WBor*`), its `DrawInfo` (version 3, its 13 pens),
   its palette (256 x 24 bits), its window stack, its title bar's own small canvas, its pub-screen name and state. The
   planes: one **chip RAM region of its own** (`gx_chip_region`: displayd's `CON_HOLD` needs a region's base), plane
   after plane, `BytesPerRow` rounded up to 8 bytes (AGA's 64-bit fetch), cleared to pen 0. `SA_BitMap`/
@@ -3694,3 +3694,11 @@ propgclass:
 The same comparison showed two more differences, also changed: GadTools' radio buttons are 17 x 9 whatever the program asks (but
 with GTMX_Scaled), a line of text and GTMX_Spacing apart, their texts on the left without a flag, the gadget's own text ignored;
 and a window with a size gadget has a zoom gadget without WA_Zoom too, its other box the smallest size (ZipWindow's).
+
+### 23.5 ReAction's preferences: the DrawInfo of 3.2, a gadget's own picture
+
+ReAction's preferences crashed on a write to address 16. It hangs a glyph on a GadTools button: `GadgetRender`'s `NextImage`,
+where ours had no image. On AmigaOS 3.2.1 a button, a check box, a cycle, a palette and each radio button have one there (asked
+of each kind by a test program). Ours now have a `struct Image` that draws nothing itself; what a program links to it is drawn
+over the gadget. A chain of images goes on after a BOOPSI image, too. The `DrawInfo` is version 3 as there: 13 pens and
+`dri_Screen`. `ZINE_GTRACE=intuition` also says BOOPSI's calls, with the class NewObjectA is asked for.
