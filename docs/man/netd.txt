@@ -46,6 +46,10 @@ DESCRIPTION
               buffer a connection, 24 KB of buffers in all
       large   2 MB of free fast RAM or more: 32 connections, 16 KB
               windows and send buffers, 200 KB of buffers in all
+      wide    16 MB of free fast RAM or more: as large, with 40 KB
+              windows, 64 KB send buffers, 1 MB of buffers at most: a
+              server some milliseconds away sends no more than a window
+              in that time
     The kernel log says which (dmesg: "netd: serving net, epoch N, small
     profile (24 KB of buffers)"). The users other than root together get
     all TCP connections but 2 and all UDP sockets but 4 (6 and 4 on the

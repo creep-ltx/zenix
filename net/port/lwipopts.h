@@ -84,7 +84,7 @@
 #define LWIP_WND_SCALE                  0
 #define TCP_WND                         netd_tcp_wnd
 #define TCP_SND_BUF                     netd_tcp_snd_buf
-#define TCP_SND_QUEUELEN                64
+#define TCP_SND_QUEUELEN                256     /* (the widest profile; sock.c stops at the machine's own) */
 #define LWIP_DISABLE_TCP_SANITY_CHECKS  1
 #define TCP_QUEUE_OOSEQ                 1
 #define TCP_OOSEQ_BYTES_LIMIT(pcb)      netd_oos_bytes

@@ -124,10 +124,14 @@ part_netd() {
     if "$OUT/netd-host" --config >"$OUT/netd-host-config.log" 2>&1; then say "netd: $(tail -1 "$OUT/netd-host-config.log")"
     else cat "$OUT/netd-host-config.log"; bad "netd's configuration parsers"; fi
     have_slirp && build_slirp || return
+    netd_run small
+    NETD_WIDE=1 netd_run wide
+}
+netd_run() {        # the profile (net/netd/core.c)
     rm -f "$OUT"/netd-host.*.log "$OUT/netd-host.console"
     if in_netns "$OUT/netd-host" "$OUT/zenix-slirp" "$OUT" >"$OUT/netd-host.log" 2>&1; then
-        grep -c '^ok' "$OUT/netd-host.log" | sed 's/^/net-test: netd: checks passed: /'; say "netd PASS"
-    else grep -a '^FAIL\|ERROR\|netd-host:' "$OUT/netd-host.log" | head -40; bad "netd-host (log $OUT/netd-host.log, netd's own $OUT/netd-host.netd.log)"; fi
+        grep -c '^ok' "$OUT/netd-host.log" | sed 's/^/net-test: netd: checks passed: /'; say "netd ($1 profile) PASS"
+    else grep -a '^FAIL\|ERROR\|netd-host:' "$OUT/netd-host.log" | head -40; bad "netd-host, the $1 profile (log $OUT/netd-host.log, netd's own $OUT/netd-host.netd.log)"; fi
 }
 # libFuzzer, one process at a time with a memory limit (this PC's rule: knowledge base claude-code/, memory)
 part_fuzz() {

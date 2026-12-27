@@ -114,7 +114,7 @@ static unsigned tcp_out_ready(struct nsock *s)
     if (!s->tcp) return 0;
     mss = tcp_mss(s->tcp);
     if (mss && mss < need) need = mss;      /* one MSS, or a third of the send buffer, free (rule 8) */
-    if (s->wblocked || tcp_sndbuf(s->tcp) < need || tcp_sndqueuelen(s->tcp) >= TCP_SND_QUEUELEN - 1) return 0;
+    if (s->wblocked || tcp_sndbuf(s->tcp) < need || tcp_sndqueuelen(s->tcp) >= netd_lim.tcp_snd_queue - 1) return 0;
     return NETD_POLLOUT;
 }
 static unsigned compute_bits(struct nsock *s)
@@ -581,7 +581,7 @@ static long tcp_send(struct nsock *s, const void *buf, unsigned long len)
     n = tcp_sndbuf(s->tcp);
     if (n > len) n = len;
     if (n > 0xffff) n = 0xffff;
-    if (!n || tcp_sndqueuelen(s->tcp) >= TCP_SND_QUEUELEN - 1) return -EAGAIN;
+    if (!n || tcp_sndqueuelen(s->tcp) >= netd_lim.tcp_snd_queue - 1) return -EAGAIN;
     e = tcp_write(s->tcp, buf, (u16_t)n, TCP_WRITE_FLAG_COPY);
     if (e == ERR_MEM) {
         /* no memory for the segments: try a smaller piece once, else wait for an ACK (cb_sent clears it) */

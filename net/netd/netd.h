@@ -100,6 +100,7 @@ struct netd_limits {
     unsigned short arp_queue;       /* packets waiting for an ARP answer */
     unsigned short tcp_wnd;         /* receive window per connection, bytes */
     unsigned short tcp_snd_buf;     /* send buffer per connection, bytes */
+    unsigned short tcp_snd_queue;   /* and buffers: at least 2 for every 536 bytes of it */
     unsigned long oos_bytes;        /* out-of-order data per connection, bytes */
     unsigned short oos_pbufs;       /* and buffers */
     unsigned short backlog;         /* the most a listen() backlog may be */
@@ -109,6 +110,7 @@ struct netd_limits {
 };
 #define NETD_PROFILE_SMALL 0        /* the stock A1200 on SLIP: 7.3's left column */
 #define NETD_PROFILE_LARGE 1        /* a machine with fast RAM and Ethernet: the right column */
+#define NETD_PROFILE_WIDE  2        /* the same with much fast RAM: a wide TCP window (core.c) */
 void netd_limits_profile(struct netd_limits *l, int profile);
 /* DHCP option 6 of a message in lwIP's DHCP state `state`: how many name servers are taken (into out, network order);
  * only from an ACK lwIP itself takes in that state (audit 2026-10-28 S9) */

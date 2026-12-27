@@ -562,6 +562,13 @@ is inline.
 The 1 MB chip-only matrix machine (395 KB free, D18) can run netd on SLIP with a session less; the matrix says so.
 netd's memory comes in a few large regions (`SYS_memalloc`, 8 per process).
 
+**A third size, wide** (2026-12-27, `NETD_PROFILE_WIDE`, from 16 MB of free fast RAM). A window is all that may be on its way at a time: with
+16 KB, a NAS 3.5 ms away (*measured* by ping, the partner's network) gives 4.6 MB/s at most, whatever the machine; NFS reads on the PiStorm
+were 3.1-3.3 MB/s with a third of the CPU idle, a stream to a PC 0.25 ms away 14-25. So 40 KB windows (28 whole frames: the drivers have 32
+receive buffers, and what arrives while a polled one sleeps must fit; without that bound a lost frame costs more than the window gains)
+and 64 KB send buffers (the most without window scaling, which lwIP would pay for on every machine). The buffers grow as they are used, to
+1 MB at most. `TCP_SND_QUEUELEN` is 256 for all, the machine's own bound (64, 256) is kept by sock.c.
+
 ### 7.4 The demo floppy (roadmap block 2's end)
 
 One 880 KB RAM floppy with the network, telnet and a web fetcher: netd (~65-70 KB), the commands and their pages must
@@ -1411,7 +1418,8 @@ the loopback queue), both fixed; a 900 s run of 6.9 million inputs found nothing
 Choices where the note was silent (binding for the main line unless changed here): (1) netd's core lives in
 `net/netd/`; the wire protocol (NET_* numbers, `usockreq`, the epoch) is the main line's. (2) A name lookup answers up to
 4 IPv4 addresses (4 bytes each, network order); a missing name and no answer are both -ENOENT. (3) Window, send buffer,
-out-of-order and reassembly limits are variables set per machine profile; `TCP_SND_QUEUELEN` stays the constant 64.
+out-of-order and reassembly limits are variables set per machine profile; `TCP_SND_QUEUELEN` stays the constant 64
+(256 since 2026-12-27, 7.3).
 (4) Profiles: large machines 32 TCP connections, 16 KB send buffer, a 200 KB heap; small machines a 24 KB heap with small
 backlogs and UDP queues; which machine gets which profile is decided in step 4 with measurements (chip-only = small).
 (5) `SOCK_RAW` gives -EPROTONOSUPPORT for now. (6) Socket timeouts are the kernel's; netd answers -ENOPROTOOPT if one

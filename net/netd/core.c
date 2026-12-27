@@ -37,10 +37,19 @@ void netd_mem_refused(void) { netd_st.mem_refused++; }
 
 /* D19 7.3: the stock A1200 on SLIP (16-24 KB of data: MSS 966, a window of 2 x MSS, a 4 KB send buffer, 8 TCP
  * connections, 16 buffers) and an Ethernet machine (100-200 KB: MSS 1460, a 16-32 KB window, 64-128 receive
- * buffers). The numbers 7.3 does not give are this file's choice. */
+ * buffers). The numbers 7.3 does not give are this file's choice.
+ * The wide one (a PiStorm, a 060 with a big card): a window is all that can be on its way at a time, so 16 KB from a NAS
+ * 3.5 ms away is 4.6 MB/s at most, however fast the machine. 28 whole frames: a driver has 32 receive buffers
+ * (NETD_DRV_MAXBUF), and what comes while it sleeps must fit. What is sent has no such bound: the most without scaling. */
 void netd_limits_profile(struct netd_limits *l, int profile)
 {
-    if (profile == NETD_PROFILE_LARGE) {
+    l->tcp_snd_queue = 64;
+    if (profile == NETD_PROFILE_WIDE) {
+        netd_limits_profile(l, NETD_PROFILE_LARGE);
+        l->tcp_segs = 512; l->pbufs = 192; l->ref_pbufs = 256;
+        l->tcp_wnd = 28 * 1460; l->tcp_snd_buf = 44 * 1460; l->tcp_snd_queue = 256;
+        l->oos_bytes = 28 * 1460; l->oos_pbufs = 28; l->heap = 1024 * 1024ul;
+    } else if (profile == NETD_PROFILE_LARGE) {
         l->tcp_pcbs = 32; l->tcp_listen = 8; l->tcp_segs = 256; l->udp_pcbs = 16;
         l->pbufs = 64; l->ref_pbufs = 64; l->reass = 4; l->reass_pbufs = 32; l->arp_queue = 16;
         l->tcp_wnd = 16384; l->tcp_snd_buf = 16384; l->oos_bytes = 16384; l->oos_pbufs = 16;
@@ -59,7 +68,7 @@ static int limits_ok(const struct netd_limits *l)
     unsigned mss = TCP_MSS;
     if (l->tcp_pcbs < 1 || l->tcp_listen < 1 || l->udp_pcbs < 2 || l->pbufs < 2 || l->tcp_segs < 2) return 0;
     if (l->tcp_wnd < 536 || l->tcp_snd_buf < 2 * 536) return 0;                  /* at least two minimum segments */
-    if ((unsigned long)TCP_SND_QUEUELEN < 2ul * (l->tcp_snd_buf / 536)) return 0;   /* TCP_SND_QUEUELEN's rule */
+    if (l->tcp_snd_queue > TCP_SND_QUEUELEN || l->tcp_snd_queue < 2ul * (l->tcp_snd_buf / 536)) return 0;      /* TCP_SND_QUEUELEN's rule */
     if (l->reass > l->reass_pbufs) return 0;                                    /* each reassembly holds 2 pbufs */
     if (l->backlog < 1 || l->backlog > 255 || l->udp_rxq < 1) return 0;
     (void)mss;

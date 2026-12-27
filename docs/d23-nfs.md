@@ -117,7 +117,9 @@ small call back until the first one's ACK, which came with its answer, and nothi
 nfs-emu-test part a; the PC's client had set it all along). *Verified on the A1200* (PiStorm, 2026-12-26), 23 MB with
 `cat`, the middle of three runs, old nfscd and genet / both new: 12.3 / 8.1 s with protection on, 8.7 / 7.2 s with it
 off. Writing 20 MB (`cp` and `sync`, protection on): 15.8 / 17.4 s, about 10% slower, but the runs overlap (14.9-16.3 and
-15.8-18.2) and which of the two programs costs it is not known. Reading is about 3 MB/s, a plain stream over 20: something else limits it now, not known what.
+15.8-18.2) and which of the two programs costs it is not known. Reading is about 3 MB/s, a plain stream over 20: netd's TCP window
+was the limit: 16 KB at a time from a NAS 3.5 ms away (*measured* 2026-12-27; D19 7.3, the wide profile; not write-behind: the CPU was a third idle on
+reads, and a write waits for the same round trips).
 
 **Receiving** (2026-12-26): nfscd took what came in pieces of 2 KB, each a wake-up and a message to netd and back, and
 each opening the TCP window by 2 KB only. The rest of a record under way is now received straight to its place in the

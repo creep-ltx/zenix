@@ -126,11 +126,12 @@ void netd_heap_free(void *p)
 
 /* ---- the machine's profile (D19 7.3): small on chip RAM alone, large with enough fast RAM ---- */
 #define LARGE_FAST (2u << 20)                   /* free fast RAM for the large profile (measured: section 14) */
+#define WIDE_FAST  (16u << 20)                  /* and for the wide one: 1 MB of buffers at most is nothing there */
 static int profile(void)
 {
     u32 m[4];
     if (sys_meminfo(m) < 0) return NETD_PROFILE_SMALL;
-    return m[1] >= LARGE_FAST ? NETD_PROFILE_LARGE : NETD_PROFILE_SMALL;
+    return m[1] >= WIDE_FAST ? NETD_PROFILE_WIDE : m[1] >= LARGE_FAST ? NETD_PROFILE_LARGE : NETD_PROFILE_SMALL;
 }
 
 /* ---- random keys (D19 9.3): from /dev/urandom before lwIP starts; fresh ones when /dev/random says the pool is
@@ -819,7 +820,7 @@ int main(void)
     if_up("");                                  /* the "auto" interfaces (D19 6.3: after the port is open) */
     probe_start();                              /* and the cards no stanza names */
     dprintf(1, "netd: serving net, epoch %u, %s profile (%u KB of buffers)\n", epoch,
-           prof == NETD_PROFILE_LARGE ? "large" : "small", (u32)(lim.heap / 1024));
+           prof == NETD_PROFILE_WIDE ? "wide" : prof == NETD_PROFILE_LARGE ? "large" : "small", (u32)(lim.heap / 1024));
     for (;;) {
         unsigned long ms = netd_turn();
         if (child_ended) drv_reap();
