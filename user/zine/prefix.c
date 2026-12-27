@@ -772,15 +772,62 @@ static int list(void)
     return 0;
 }
 
-static const char USAGE[] = "usage: zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n";
+/* ---- workbench (23): PREFIX/Workbench, a link to the folder with the user's own AmigaOS files ---- */
+static int workbench(const char *dir)
+{
+    char *l = pj(prefix, "Workbench"), t[ZP_MAX];
+    struct ustat st;
+    int n = sys_readlink(l, t, sizeof t - 1);
+    if (!dir) {
+        t[n > 0 ? n : 0] = 0;
+        dprintf(1, "%s%s\n", n > 0 ? t : is_dir(l) ? l : "none", n > 0 && sys_stat(l, &st) < 0 ? " (not there now)" : "");
+        return 0;
+    }
+    if (n < 0 && exists(l)) {
+        say(l, "a folder of its own there, not a link: left as it is");
+        return 1;
+    }
+    char b[ZP_MAX];
+    if (strcmp(dir, "none")) {
+        int r = zrealpath(dir, b, sizeof b);
+        if (r < 0) {
+            say(dir, zwhy("no such file or directory"));
+            return 1;
+        }
+        char **nm;
+        int k = dir_list(b, &nm), libs = 0;
+        if (k < 0) {
+            say(dir, zwhy("cannot read"));
+            return 1;
+        }
+        for (int i = 0; i < k; i++)
+            libs |= ieq(nm[i], "Libs");
+        dir_free(nm, k);
+        if (!libs) {
+            say(dir, "no Libs folder in it: not a Workbench");
+            return 1;
+        }
+    }
+    if (n >= 0)
+        sys_unlink(l);
+    if (strcmp(dir, "none") && (n = sys_symlink(b, l)) < 0) {
+        say(l, zstrerror(n));
+        return 1;
+    }
+    return 0;
+}
+
+static const char USAGE[] = "usage: zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
+                            "       zine workbench [FOLDER | none]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     if (argc < 2)
         zusage(USAGE);
     verb = argv[1];
-    int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list");
-    if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || !(ins || un || ls))
+    int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list"),
+        wb = !strcmp(verb, "workbench");
+    if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || !(ins || un || ls || wb))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
         fail("the prefix", zwhy("name too long"));
@@ -790,6 +837,8 @@ int main(int argc, char **argv)
     free(in);
     if (ls)
         return list();
+    if (wb)
+        return workbench(argc > 2 ? argv[2] : 0);
     /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
     if (zp_tmp(lockp, sizeof lockp - 16) < 0) {
         say(lockp, "not this user's own folder");

@@ -642,3 +642,10 @@ so the few-colour side is zdesk's.
 click the right button. [...] But I like how it looks." Asked whether to add menus inside the program window as a third menu
 style in Zenith: "You already know this. Please carry on." (taken as a yes, and said so). Built as `panel-menus window`
 (docs/d122-workbench-themes.md 3.9), chosen in Look; W2K suggests it, no theme sets it.
+
+## 2026-12-27: ZINE uses the user's own Workbench files (partner)
+
+"Would it be possible to point Zine to a workbench installation? [...] I don't know if this is a good or a bad idea." After
+the plan and its limits: "Yeah, so maybe we can try to do that", with a worry about mounting and disk errors, and no NVMe
+driver. So: a copy on Zenix's disk, read only, looked in last (docs/d57-zine-guest.md 23). AmigaOS's files are the user's own and
+never shipped.

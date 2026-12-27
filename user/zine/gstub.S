@@ -595,6 +595,69 @@ gs_StackSwap:
     CF  gs_RefreshTagItemClones, g_RefreshTagItemClones, 2, %a0, %a1
     CF  gs_FilterTagItems, g_FilterTagItems, 3, %a0, %a1, %d0
     CF  gs_ApplyTagChanges, g_ApplyTagChanges, 2, %a0, %a1
+    CF  gs_AddNamedObject, g_AddNamedObject, 2, %a0, %a1    /* gname.c (23.1) */
+    CF  gs_AllocNamedObjectA, g_AllocNamedObjectA, 2, %a0, %a1
+    CF  gs_AttemptRemNamedObject, g_AttemptRemNamedObject, 1, %a0
+    CF  gs_FindNamedObject, g_FindNamedObject, 3, %a0, %a1, %a2
+    CF  gs_FreeNamedObject, g_FreeNamedObject, 1, %a0
+    CF  gs_NamedObjectName, g_NamedObjectName, 1, %a0
+    CF  gs_ReleaseNamedObject, g_ReleaseNamedObject, 1, %a0
+    CF  gs_RemNamedObject, g_RemNamedObject, 2, %a0, %a1
+    CF  gs_VSNPrintf, g_VSNPrintf, 4, %a0, %d0, %a1, %a2
+    CF  gs_Strncpy, g_Strncpy, 3, %a1, %a0, %d0
+    CF  gs_Strncat, g_Strncat, 3, %a1, %a0, %d0
+/* UDivMod64, SDivMod64(d1:d0 / d2) (-456, -450): d0 the quotient, d1 the remainder; too big for 32 bits, or by 0: the
+ * registers as they were and V set. By shifts: the 68060 has no 64-bit divide. Every other register is kept. */
+    .globl  gs_UDivMod64, gs_SDivMod64
+gs_UDivMod64:
+    cmp.l   %d2,%d1
+    bcc.s   9f                          /* (d2 0 comes here too) */
+    move.l  %d3,-(%sp)
+    moveq   #31,%d3
+1:  add.l   %d0,%d0
+    addx.l  %d1,%d1
+    bcs.s   2f
+    cmp.l   %d2,%d1
+    bcs.s   3f
+2:  sub.l   %d2,%d1
+    addq.l  #1,%d0
+3:  dbra    %d3,1b
+    move.l  (%sp)+,%d3
+    tst.l   %d0                         /* (V clear) */
+    rts
+9:  move.w  #2,%ccr
+    rts
+gs_SDivMod64:
+    movem.l %d0-%d4,-(%sp)
+    move.l  %d1,%d3                     /* the remainder's sign: the dividend's */
+    move.l  %d1,%d4
+    eor.l   %d2,%d4                     /* the quotient's */
+    tst.l   %d3
+    bpl.s   1f
+    neg.l   %d0
+    negx.l  %d1
+1:  tst.l   %d2
+    bpl.s   2f
+    neg.l   %d2
+2:  bsr.s   gs_UDivMod64
+    bvs.s   8f
+    tst.l   %d4
+    bpl.s   3f
+    neg.l   %d0
+    ble.s   4f                          /* (0 or below: it fits) */
+    bra.s   8f
+3:  tst.l   %d0
+    bmi.s   8f
+4:  tst.l   %d3
+    bpl.s   5f
+    neg.l   %d1
+5:  addq.l  #8,%sp
+    movem.l (%sp)+,%d2-%d4
+    tst.l   %d0
+    rts
+8:  movem.l (%sp)+,%d0-%d4
+    move.w  #2,%ccr
+    rts
     CF  gs_SetCurrentDirName, g_SetCurrentDirName, 1, %d1
     CF  gs_FindArg, g_FindArg, 2, %d1, %d2
     CF  gs_StrToLong, g_StrToLong, 2, %d1, %d2

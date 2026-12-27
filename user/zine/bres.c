@@ -135,8 +135,9 @@ void c_AddResource(struct znode *r) { if (r) c_Enqueue(RESLIST, r); }
 u32 c_FindResident(const char *name) { (void)name; return 0; }
 
 /* InitResident (-102): a RomTag checked (its match word and the pointer to itself); auto-init: MakeLibrary from the
- * four longwords rt_Init points to (the base's size, the vectors, the InitStruct table, the init code), and a
- * library added to the library list, a resource to the resources; else rt_Init called with d0 0, a0 the segment
+ * four longwords rt_Init points to (the base's size, the vectors, the InitStruct table, the init code); the base's
+ * type, name, version and id string come from the RomTag where the table gives none (AmigaOS 3.2's own classes rely
+ * on it: their version was 0, too old for every program); and a library added to the library list, a resource to the resources; else rt_Init called with d0 0, a0 the segment
  * list, a6 ExecBase. The answer: what was made (0: nothing) */
 u32 c_InitResident(const u8 *rt, u32 seg)
 {
@@ -148,7 +149,20 @@ u32 c_InitResident(const u8 *rt, u32 seg)
     const u32 *ai = (const u32 *)init;
     if (!ai)
         return 0;
-    u32 lib = c_MakeLibrary((const u8 *)ai[1], (const u8 *)ai[2], ai[3], ai[0], seg);
+    u32 lib = c_MakeLibrary((const u8 *)ai[1], (const u8 *)ai[2], 0, ai[0], seg);
+    if (lib) {
+        u8 *b = (u8 *)lib;              /* what the table left empty comes from the RomTag, before the init code runs */
+        if (!b[8])
+            b[8] = rt[12];                                      /* ln_Type */
+        if (!*(u32 *)(b + 10))
+            *(u32 *)(b + 10) = *(const u32 *)(rt + 14);         /* ln_Name */
+        if (!*(u16 *)(b + 20))
+            *(u16 *)(b + 20) = rt[11];                          /* lib_Version */
+        if (!*(u32 *)(b + 24))
+            *(u32 *)(b + 24) = *(const u32 *)(rt + 18);         /* lib_IdString */
+        if (ai[3])
+            lib = RES_CALL(ai[3], RES_EXEC, lib, seg, 0, 0);
+    }
     if (lib) {
         if (rt[12] == NT_LIBRARY)
             c_AddLibrary((struct zlib *)lib);

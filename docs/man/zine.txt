@@ -10,6 +10,7 @@ SYNOPSIS
     zine install ARCHIVE [NAME]
     zine uninstall NAME
     zine list
+    zine workbench [FOLDER | none]
 
 DESCRIPTION
     Runs PROGRAM, an AmigaOS executable, under ZINE: Zenix pauses, gives
@@ -240,8 +241,25 @@ DESCRIPTION
     replaces the first; a folder in Work: that zine install did not put
     there is refused. zine list shows the installed programs and their
     menu lines. NAME: letters, digits, . _ - + and spaces, at most 30.
-    (An AmigaOS program named install, uninstall or list in the current
-    folder runs as zine ./list.)
+    (An AmigaOS program named install, uninstall, list or workbench in
+    the current folder runs as zine ./list.)
+
+    zine workbench FOLDER points the prefix at your own AmigaOS files: a
+    folder with (some of) Libs, Classes, Fonts, Locale, C and Devs from
+    a Workbench disk or drawer, copied there or on a mounted AmigaOS
+    volume (mount -t pfs3 or ffs, read-only). Programs in guest mode (-g
+    and -w) then find a library, font, catalog or command there when
+    nothing before it has it: Zenix's own come first, then the prefix's
+    SYS folders, then OpenMUI. A program can read the files there, not
+    change or delete them. exec, dos, graphics, intuition and the other
+    parts that live in the Amiga's ROM are always ZINE's, and libraries
+    that drive hardware or need AmigaOS's own insides (68040, 68060,
+    bsdsocket, Picasso96API, cybergraphics, poseidon, ahi, ixemul, mmu
+    and a few more) are not taken from there: the program hears that they
+    are not installed. A program that asks for a newer version of a
+    library than Zenix's own gets the Workbench's. zine workbench prints
+    the folder (or none), zine workbench none takes it away; the files
+    stay. It is a link named Workbench in the prefix.
 
     This version (steps 0, (a) to (d) and (e)'s first part of the design)
     has exec, dos (files, folders, ReadArgs, patterns, variables,
@@ -489,6 +507,7 @@ FILES
     ~/.zine/default            the prefix ($ZINE_PREFIX names another)
     ~/.zine/default/Installed/NAME
                                what zine install put where
+    ~/.zine/default/Workbench  the link zine workbench makes
     ~/.config/zdesk/amiga      the Amiga menu's lines
     ~/.config/zine/screens     custom screens: window or full, the key
     /lib/zine/guest, /lib/zine/prefix, /lib/zine/libs/

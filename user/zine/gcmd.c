@@ -304,7 +304,7 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
         g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
         return -1;
     }
-    if (r->c.out[0] && (gx_path(r->c.out, r->path, PMAX) < 0 ||
+    if (r->c.out[0] && (gx_wpath(r->c.out, r->path, PMAX) < 0 ||
                         (fo = oo = sys_open(r->path, O_WRONLY | O_CREAT | (r->c.append ? O_APPEND : O_TRUNC))) < 0)) {
         g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
         goto done;

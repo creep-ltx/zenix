@@ -5,6 +5,7 @@
  * MakeLibrary (the base's size, the vectors as word displacements, an InitStruct table, the init code).
  *   -30 Double(d0): d0 * 2 + 1      -36 Sum(): the sum of the 16 bytes InitStruct wrote at base + 34
  *   -42 Seg(): the segment list init was given
+ * Its version (3) is only in the RomTag: InitResident gives it to the base, as AmigaOS's own classes need.
  * Its Expunge removes it and frees its base, answering the segment list, or sets LIBF_DELEXP while it is open.
  * tools/mkhunktest.py -r writes it with its absolute addresses as HUNK_RELOC32. */
 #define LVO_Remove  -252
@@ -49,9 +50,6 @@ data:                               /* InitStruct, in the forms exec/initializer
     .byte   0xE0, 0                 /* INITBYTE LIB_FLAGS, LIBF_SUMUSED | LIBF_CHANGED */
     .word   LIB_FLAGS
     .byte   6, 0
-    .byte   0xD0, 0                 /* INITWORD LIB_VERSION, 3 */
-    .word   20
-    .word   3
     .byte   0xD0, 0                 /* INITWORD LIB_REVISION, 7 */
     .word   22
     .word   7

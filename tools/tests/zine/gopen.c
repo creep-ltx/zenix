@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* gopen NAME... (DESIGN D57, docs/d57-zine-guest.md 23): opens each library and closes it: "gopen: NAME V.R" or
+ * "gopen: NAME not opened"; +FILE (an Amiga path): opened to be read, then to be written, deleted:
+ * "gopen: FILE reads N, write WERR, delete DERR" (0: it was done). NAME@VER: at least that version; "=calls": the
+ * calls of AmigaOS 3.x's later utility and icon libraries (23.1). Built like gexe. */
+typedef unsigned int u32;
+typedef unsigned short u16;
+typedef unsigned char u8;
+
+u32 lcall(void *base, int lvo, u32 *r);         /* ggadc.S */
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
+static void *Sys, *Dos;
+#define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; lcall(base, lvo, _r); })
+
+void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+static void pr(const char *f, u32 a, u32 b, u32 c, u32 d)
+{
+    u32 v[4] = { a, b, c, d };
+    C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);     /* VPrintf */
+}
+static void file(const char *n)
+{
+    u8 b[64];
+    u32 fh = C(Dos, -30, _r[D1] = (u32)n, _r[D2] = 1005), got = 0, w = 0, d = 0;
+    if (fh) {
+        got = C(Dos, -42, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = sizeof b);
+        C(Dos, -36, _r[D1] = fh);
+    }
+    if ((fh = C(Dos, -30, _r[D1] = (u32)n, _r[D2] = 1006)))
+        C(Dos, -36, _r[D1] = fh);
+    else
+        w = C(Dos, -132, (void)0);
+    if (!C(Dos, -72, _r[D1] = (u32)n))
+        d = C(Dos, -132, (void)0);
+    pr("gopen: %s reads %ld, write %ld, delete %ld\n", (u32)n, got, w, d);
+}
+extern u32 lcall_d1;
+#define DTAG(n) (0x80009000u + (n))
+static void calls(void)
+{
+    u8 *u = (u8 *)C(Sys, -552, _r[A1] = (u32)"utility.library", _r[D0] = 47);
+    u8 *ic = (u8 *)C(Sys, -552, _r[A1] = (u32)"icon.library", _r[D0] = 44);
+    if (!u || !ic) {
+        pr("gopen: no utility 47 or icon 44\n", 0, 0, 0, 0);
+        return;
+    }
+    char b[12];
+    u32 args[2] = { (u32)"Workbench", 42 };
+    u32 n = C(u, -312, _r[A0] = (u32)b, _r[D0] = sizeof b, _r[A1] = (u32)"%s %ld", _r[A2] = (u32)args);
+    pr("gopen: VSNPrintf %ld <%s>\n", n, (u32)b, 0, 0);
+    u32 e = C(u, -438, _r[A1] = (u32)b, _r[A0] = (u32)"abc", _r[D0] = sizeof b);
+    u32 e2 = C(u, -444, _r[A1] = (u32)b, _r[A0] = (u32)"defghijklmnop", _r[D0] = sizeof b);
+    pr("gopen: Strncpy %ld Strncat %ld <%s>\n", e - (u32)b, e2, (u32)b, 0);
+    u32 q = C(u, -456, _r[D1] = 1, _r[D0] = 5, _r[D2] = 10);            /* 4294967301 / 10 */
+    pr("gopen: UDivMod64 %ld %ld\n", q, lcall_d1, 0, 0);
+    q = C(u, -456, _r[D1] = 0xFFFFFFFE, _r[D0] = 7, _r[D2] = 0xFFFFFFFF);
+    pr("gopen: UDivMod64 %lx %lx\n", q, lcall_d1, 0, 0);
+    q = C(u, -450, _r[D1] = 0xFFFFFFFF, _r[D0] = (u32)-100, _r[D2] = 7);
+    pr("gopen: SDivMod64 %ld %ld\n", q, lcall_d1, 0, 0);
+    q = C(u, -450, _r[D1] = 9, _r[D0] = 8, _r[D2] = 3);                 /* too big: as they were */
+    pr("gopen: SDivMod64 %ld %ld\n", q, lcall_d1, 0, 0);
+    /* named objects: a space of its own without duplicates, found without case, removed when the last user lets go */
+    u32 st[] = { 4000, 1, 4003, 1, 0 }, ut[] = { 4001, 16, 4002, 5, 0 };
+    u32 s = C(u, -228, _r[A0] = (u32)"space", _r[A1] = (u32)st), o = C(u, -228, _r[A0] = (u32)"One", _r[A1] = (u32)ut),
+        o2 = C(u, -228, _r[A0] = (u32)"ONE", _r[A1] = 0);
+    u32 a1 = C(u, -222, _r[A0] = s, _r[A1] = o), a2 = C(u, -222, _r[A0] = s, _r[A1] = o2);
+    u32 f = C(u, -240, _r[A0] = s, _r[A1] = (u32)"one", _r[A2] = 0), f2 = C(u, -240, _r[A0] = s, _r[A1] = 0, _r[A2] = f);
+    pr("gopen: named added %ld %ld, found %ld, next %ld\n", a1, a2, f && f == o && *(u32 *)f, f2);
+    u32 r1 = C(u, -234, _r[A0] = o);
+    C(u, -258, _r[A0] = o);
+    u32 r2 = C(u, -234, _r[A0] = o), r3 = C(u, -240, _r[A0] = s, _r[A1] = (u32)"one", _r[A2] = 0);
+    u32 port = C(Sys, -666, (void)0);
+    u8 msg[20];
+    memset(msg, 0, sizeof msg);
+    *(u32 *)(msg + 14) = port, *(u16 *)(msg + 18) = sizeof msg;
+    C(u, -222, _r[A0] = s, _r[A1] = o2);
+    C(u, -240, _r[A0] = s, _r[A1] = (u32)"one", _r[A2] = 0);    /* two users: the message comes with the second's end */
+    C(u, -264, _r[A0] = o2, _r[A1] = (u32)msg);
+    u32 early = C(Sys, -372, _r[A0] = port);
+    C(u, -258, _r[A0] = o2);
+    u32 got = C(Sys, -372, _r[A0] = port);
+    pr("gopen: named removed %ld %ld, gone %ld, message %ld\n", r1, r2, !r3, !early && got == (u32)msg && *(u32 *)(msg + 10) == o2);
+    C(u, -246, _r[A0] = o), C(u, -246, _r[A0] = o2), C(u, -246, _r[A0] = s);
+    C(Sys, -672, _r[A0] = port);
+    /* icons: an empty one, a default one copied without its tool types, its rectangle, a question */
+    u32 nw = C(ic, -174, _r[D0] = 2), df = C(ic, -120, _r[D0] = 3);
+    u32 dt[] = { DTAG(64), 0, 0 }, err = 9, gt[] = { DTAG(47), 0, DTAG(1), (u32)&err, DTAG(45), 3, 0 };
+    *(u32 *)(df + 50) = (u32)"C:Ed";
+    u32 du = C(ic, -150, _r[A0] = df, _r[A1] = (u32)dt), g = C(ic, -180, _r[A0] = 0, _r[A1] = (u32)gt);
+    short rc[4];
+    u32 ok = C(ic, -168, _r[A0] = 0, _r[A1] = du, _r[A2] = 0, _r[A3] = (u32)rc, _r[A4] = 0);
+    u32 pal = 9, len = 0, ct[] = { DTAG(42), (u32)&pal, DTAG(68), (u32)&len, 0 };
+    u32 cn = C(ic, -156, _r[A0] = du, _r[A1] = (u32)ct);
+    pr("gopen: icon type %ld, copy's tool %s, rect %ld", *(u8 *)(nw + 48), *(u32 *)(du + 50), ok ? rc[2] - rc[0] + 1 : 0, 0);
+    pr(", default %ld error %ld, control %ld", g != 0, err, cn, 0);
+    pr(" palette %ld name %ld\n", pal, len, 0, 0);
+    C(ic, -90, _r[A0] = nw), C(ic, -90, _r[A0] = df), C(ic, -90, _r[A0] = du), C(ic, -90, _r[A0] = g);
+    C(Sys, -414, _r[A1] = (u32)ic), C(Sys, -414, _r[A1] = (u32)u);
+}
+int gmain(void)
+{
+    static char a[512];
+    __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
+    if (!(Dos = (void *)C(Sys, -552, _r[A1] = (u32)"dos.library")))
+        return 20;
+    const char *s = (const char *)C(Dos, -534, (void)0);        /* GetArgStr */
+    u32 n = 0;
+    while (s && s[n] && n < sizeof a - 1) a[n] = s[n], n++;
+    for (char *p = a; *p;) {
+        while (*p == ' ' || *p == '\n') p++;
+        char *w = p;
+        while (*p && *p != ' ' && *p != '\n') p++;
+        if (*p) *p++ = 0;
+        u32 ver = 0;
+        for (char *v = w; *v; v++)
+            if (*v == '@') {
+                *v = 0;
+                while (*++v >= '0' && *v <= '9')
+                    ver = ver * 10 + (u32)(*v - '0');
+                break;
+            }
+        if (*w == '=')
+            calls();
+        else if (*w == '+')
+            file(w + 1);
+        else if (*w) {
+            u8 *l = (u8 *)C(Sys, -552, _r[A1] = (u32)w, _r[D0] = ver);
+            if (l) {
+                pr("gopen: %s %ld.%ld\n", (u32)w, *(u16 *)(l + 20), *(u16 *)(l + 22), 0);
+                C(Sys, -414, _r[A1] = (u32)l);
+            } else
+                pr("gopen: %s not opened\n", (u32)w, 0, 0, 0);
+        }
+    }
+    return 0;
+}

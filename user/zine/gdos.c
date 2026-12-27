@@ -59,11 +59,13 @@ u32 g_SetIoErr(u32 e)
     return o;
 }
 
-/* ---- the assigns (12.4): NAME: -> up to three Zenix folders ---- */
+/* ---- the assigns (12.4): NAME: -> up to NDIR Zenix folders ---- */
 #define NASSIGN 32
 #define PMAX 256
-static struct { char name[32]; char dir[3][PMAX]; } as[NASSIGN];
+#define NDIR 4
+static struct { char name[32]; char dir[NDIR][PMAX]; } as[NASSIGN];
 static char prefix[PMAX], progdir[PMAX];
+static char wbdir[PMAX];                /* the user's Workbench folder, PREFIX/Workbench (23); "": none */
 
 static int ieq(const char *a, const char *b, u32 n)
 {
@@ -99,6 +101,18 @@ static void assign(const char *name, const char *d0, const char *d1)
         snprintf(as[k].dir[1], PMAX, "%s", d1);
 }
 
+static int as_find(const char *n);
+static void workbench(void);
+static int assign_add(int i, const char *dir)       /* one folder more, the last looked in: 1, or 0: no room */
+{
+    for (int k = 1; i >= 0 && k < NDIR; k++)
+        if (!as[i].dir[k][0]) {
+            snprintf(as[i].dir[k], PMAX, "%s", dir);
+            return 1;
+        }
+    return 0;
+}
+
 /* the prefix's assigns file: "NAME: FOLDER [FOLDER...]" lines, # comments */
 static void read_assigns(void)
 {
@@ -117,9 +131,9 @@ static void read_assigns(void)
         e = strchr(l, '\n');
         if (e)
             *e++ = 0;
-        char *w[4];
+        char *w[1 + NDIR];
         int k = 0;
-        for (char *q = l; *q && *q != '#' && k < 4;) {
+        for (char *q = l; *q && *q != '#' && k < 1 + NDIR;) {
             while (*q == ' ' || *q == '\t')
                 q++;
             if (!*q || *q == '#')
@@ -138,6 +152,8 @@ static void read_assigns(void)
         }
         w[0][nl - 1] = 0;
         assign(w[0], w[1], k > 2 ? w[2] : 0);
+        for (int i = 3; i < k; i++)
+            assign_add(as_find(w[0]), w[i]);
     }
 }
 
@@ -191,6 +207,7 @@ void gx_dos_init(void)
         sys_mkdir(c);
         assign("CLIPS", c, 0);
     }
+    workbench();
     read_assigns();
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
@@ -276,6 +293,39 @@ static void nocase(char *path)
     }
 }
 
+/* ---- the user's own Workbench (23, zine workbench FOLDER): PREFIX/Workbench, a link to a folder that holds its Libs,
+ * Classes, Fonts, Locale, C and Devs, each the last folder its assign looks in: only what nothing before it has is
+ * taken from there. Read only for the program, whatever the files' own bits say */
+static void workbench(void)
+{
+    static const char *const d[][2] = { { "LIBS", "Libs" }, { "LIBS", "Classes" }, { "FONTS", "Fonts" },
+                                        { "LOCALE", "Locale" }, { "C", "C" }, { "DEVS", "Devs" } };
+    struct ustat st;
+    char p[PMAX];
+    if ((u32)snprintf(wbdir, sizeof wbdir, "%s/Workbench", prefix) >= sizeof wbdir || sys_stat(wbdir, &st) < 0) {
+        wbdir[0] = 0;
+        return;
+    }
+    for (u32 i = 0; i < sizeof d / sizeof d[0]; i++) {
+        if ((u32)snprintf(p, sizeof p, "%s/%s", wbdir, d[i][1]) >= sizeof p)
+            continue;
+        nocase(p);
+        if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
+            assign_add(as_find(d[i][0]), p);
+    }
+}
+int gx_in_wb(const char *path)
+{
+    u32 n = strlen(wbdir);
+    return n && !strncmp(path, wbdir, n) && (!path[n] || path[n] == '/');
+}
+/* gx_path for a file that is to be written, made, renamed or deleted: -EACCES in the user's Workbench */
+int gx_wpath(const char *a, char *out, u32 max)
+{
+    int r = gx_path(a, out, max);
+    return r >= 0 && gx_in_wb(out) ? -EACCES : r;
+}
+
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds
  * it), ":rest" on SYS:, a name without a volume relative to the current directory's lock (or Zenix's own) */
 static int path2(const char *a, char *out, u32 max);
@@ -319,7 +369,7 @@ static int path2(const char *a, char *out, u32 max)
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || strlen(as[i].name) != nl || !ieq(as[i].name, a, nl))
             continue;
-        for (int k = 0; k < 3 && as[i].dir[k][0]; k++) {   /* the first folder holding it; none: the first (a new
+        for (int k = 0; k < NDIR && as[i].dir[k][0]; k++) {   /* the first folder holding it; none: the first (a new
                                                              * file goes there, as AmigaDOS's multi-assigns) */
             int r = join(out, max, as[i].dir[k], c + 1);
             if (r)
@@ -418,7 +468,7 @@ static u32 fh_named(int fd, const char *p)
 }
 u32 gx_open_path(const char *p)
 {
-    int fd = sys_open(p, O_RDWR);
+    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, O_RDWR);
     if (fd < 0)
         fd = sys_open(p, O_RDONLY);
     if (fd < 0) {
@@ -452,7 +502,7 @@ u32 g_Open(const char *name, s32 mode)
         return 0;
     }
     int fl = mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : mode == MODE_READWRITE ? O_RDWR | O_CREAT : O_RDWR;
-    int fd = sys_open(p, fl);
+    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, fl);
     if (fd < 0 && mode == MODE_OLDFILE)
         fd = sys_open(p, O_RDONLY);     /* a file the user may only read */
     if (fd < 0) {
@@ -530,7 +580,7 @@ s32 g_Seek(u32 fh, s32 pos, s32 mode)
 u32 g_DeleteFile(const char *name)
 {
     char p[PMAX];
-    int r = gx_path(name, p, sizeof p);
+    int r = gx_wpath(name, p, sizeof p);
     if (r >= 0 && (r = sys_unlink(p)) < 0)
         r = sys_rmdir(p);
     if (r < 0) {
@@ -1199,7 +1249,7 @@ const char *gx_lk_path(u32 lk) { return lk_path(lk); }
 u32 g_CreateDir(const char *name)
 {
     char p[PMAX];
-    int r = gx_path(name, p, sizeof p);
+    int r = gx_wpath(name, p, sizeof p);
     if (r < 0 || (r = sys_mkdir(p)) < 0)
         return fail(r);
     return lock_new(p, EXCLUSIVE_LOCK);
@@ -1208,9 +1258,9 @@ u32 g_CreateDir(const char *name)
 u32 g_Rename(const char *a, const char *b)
 {
     char p[PMAX], q[PMAX];
-    int r = gx_path(a, p, sizeof p);
+    int r = gx_wpath(a, p, sizeof p);
     if (r >= 0)
-        r = gx_path(b, q, sizeof q);
+        r = gx_wpath(b, q, sizeof q);
     if (r >= 0)
         r = sys_rename(p, q);
     return r < 0 ? fail(r) : (u32)-1;
@@ -1220,7 +1270,7 @@ u32 g_SetProtection(const char *name, u32 m)
 {
     char p[PMAX];
     struct ustat st;
-    int r = gx_path(name, p, sizeof p);
+    int r = gx_wpath(name, p, sizeof p);
     if (r >= 0)
         r = sys_stat(p, &st);
     if (r >= 0) {
@@ -1763,13 +1813,11 @@ u32 g_AssignAdd(const char *name, u32 lk)
     int i;
     if (as_name(name, n) < 0 || !lk || (i = as_find(n)) < 0)
         return 0;
-    for (int k = 1; k < 3; k++)
-        if (!as[i].dir[k][0]) {
-            snprintf(as[i].dir[k], PMAX, "%s", lk_path(lk));
-            g_UnLock(lk);
-            return 1;
-        }
-    gx_say("assign %s: at most 3 folders", n);
+    if (assign_add(i, lk_path(lk))) {
+        g_UnLock(lk);
+        return 1;
+    }
+    gx_say("assign %s: at most %d folders", n, NDIR);
     return 0;
 }
 u32 g_RemAssignList(const char *name, u32 lk)
@@ -1778,11 +1826,11 @@ u32 g_RemAssignList(const char *name, u32 lk)
     int i;
     if (as_name(name, n) < 0 || !lk || (i = as_find(n)) < 0)
         return 0;
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < NDIR; k++)
         if (as[i].dir[k][0] && !strcmp(as[i].dir[k], lk_path(lk))) {
-            for (int j = k; j < 2; j++)
+            for (int j = k; j < NDIR - 1; j++)
                 memcpy(as[i].dir[j], as[i].dir[j + 1], PMAX);
-            as[i].dir[2][0] = 0;
+            as[i].dir[NDIR - 1][0] = 0;
             if (!as[i].dir[0][0])
                 memset(&as[i], 0, sizeof as[i]);
             return 1;

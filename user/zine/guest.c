@@ -390,7 +390,29 @@ u32 g_LoadSeg(const char *name, u32 tab, u32 fh)
 }
 
 void gx_boopsi_need(int fatal);
-static u32 lib_file(const char *name, int ours_only)
+/* libraries of a real Workbench that drive hardware or need AmigaOS's own insides (23): not taken from there, the
+ * program hears that it is not installed, as on a machine without the card */
+static int wb_not(const char *bn)
+{
+    static const char *const no[] = { "68040.library", "68060.library", "680x0.library", "mmu.library", "bsdsocket.library",
+                                      "Picasso96API.library", "cybergraphics.library", "cgxsystem.library", "poseidon.library",
+                                      "openpci.library", "bcmpcie.library", "gic400.library", "ahi.library", "ixemul.library",
+                                      "ixnet.library", "warp3d.library", "minigl.library", "setpatch.library" };
+    for (u32 i = 0; i < sizeof no / sizeof no[0]; i++)
+        if (name_is(bn, no[i]))
+            return 1;
+    return 0;
+}
+/* is a library of version v older than the program asks for? (said with ZINE_GDEBUG) */
+static int too_old(u32 v, const char *name, u32 ver)
+{
+    if (ver > v && getenv("ZINE_GDEBUG"))
+        gx_say("%s %u was asked for, this one is %u", name, ver, v);
+    return ver > v;
+}
+/* a library from a file: the runtime's own (/lib/zine/libs) first; when that is older than ver, or there is none, the
+ * prefix's LIBS:, the user's Workbench last (23): a second one of the same name beside ours is fine */
+static u32 lib_file(const char *name, int ours_only, u32 ver)
 {
     char p[300], msg[200];
     int own = 1, path = 0;
@@ -403,6 +425,9 @@ static u32 lib_file(const char *name, int ours_only)
     if (!path) {                        /* a plain name: the runtime's own first */
         snprintf(p, sizeof p, "/lib/zine/libs/%s", bn);
         seg = gx_loadseg(p, msg, sizeof msg);
+        const u8 *ort = seg && !ours_only ? zr_romtag(seg) : 0;
+        if (ort && too_old(ort[11], bn, ver))
+            gx_unloadseg(seg), seg = 0, snprintf(msg, sizeof msg, "no such file");
     }
     if (!seg && (path || strstr(msg, "no such file")) && !ours_only) {   /* the prefix's LIBS: (a path: as given, a
                                                                           * relative one in LIBS:, as ramlib looks) */
@@ -412,7 +437,7 @@ static u32 lib_file(const char *name, int ours_only)
             snprintf(an, sizeof an, "%s", name);
         else
             snprintf(an, sizeof an, "LIBS:%s", name);
-        if (gx_path(an, p, sizeof p) < 0)
+        if (gx_path(an, p, sizeof p) < 0 || (gx_in_wb(p) && wb_not(bn)))
             return 0;
         seg = gx_loadseg(p, msg, sizeof msg);
         if (!seg && strstr(msg, "no such file"))
@@ -461,7 +486,7 @@ u32 gx_dev_file(const char *name)
         for (int i = 0; i < G.nlib; i++)
             if (name_is(ours[k], libname[i]))
                 return (u32)G.lib[i];
-        return lib_file(ours[k], 1);
+        return lib_file(ours[k], 1, 0);
     }
     return 0;
 }
@@ -473,8 +498,11 @@ u32 g_OpenLibrary(const char *name, u32 ver)
         return 0;
     for (int i = 0; i < G.nlib; i++)
         if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
-            if (ver > P16(G.lib[i], ZO_Library_lib_Version))
-                return 0;
+            if (too_old(P16(G.lib[i], ZO_Library_lib_Version), libname[i], ver)) {
+                if (i < nbuilt)         /* (exec, dos, intuition...: there is no other) */
+                    return 0;
+                continue;
+            }
             trace_lib(i);
             if (i == 3)
                 gx_intui_opened();
@@ -493,11 +521,11 @@ u32 g_OpenLibrary(const char *name, u32 ver)
             return gx_libcall((u32)n - 6, (u32)n, ver, 0, 0, 0);
     }
     {
-        u32 lib = lib_file(name, 0);
+        u32 lib = lib_file(name, 0, ver);
         if (lib && G.lib[G.nlib - 1] == (u8 *)lib)
             trace_lib(G.nlib - 1);
         if (lib)
-            return ver > P16(lib, ZO_Library_lib_Version) ? 0 : gx_libcall(lib - 6, lib, ver, 0, 0, 0);
+            return too_old(P16(lib, ZO_Library_lib_Version), name, ver) ? 0 : gx_libcall(lib - 6, lib, ver, 0, 0, 0);
     }
     if (probe < 0)
         probe = getenv("ZINE_GPROBE") != 0;
@@ -549,7 +577,7 @@ void gx_boopsi_need(int fatal)
     if (done || busy)
         return;
     busy = 1;                           /* (its own start never comes back through these slots) */
-    u32 lib = lib_file("boopsi.library", 1);
+    u32 lib = lib_file("boopsi.library", 1, 0);
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     bo_rt.abi = BO_ABI, bo_rt.post = gx_post_tags, bo_rt.ginfo = gx_ginfo, bo_rt.dri = gx_dri;
@@ -580,7 +608,7 @@ const struct zc_ops *gx_zcon(void)
     static int tried;
     if (gx_zc || tried++)
         return gx_zc;
-    u32 lib = lib_file("zcon.library", 1);
+    u32 lib = lib_file("zcon.library", 1, 0);
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     const struct zc_ops *o = lib ? (const struct zc_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zc_rt, 0, 0) : 0;
@@ -613,7 +641,7 @@ static void zs_need(void)
     static int tried;
     if (gx_zs || tried++)
         return;
-    u32 lib = lib_file("zscreen.library", 1);
+    u32 lib = lib_file("zscreen.library", 1, 0);
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
@@ -738,14 +766,21 @@ static void bases(void)
     struct zb_mlib { const char *name; u16 slots; const u16 *lvo; void (*const *fn)(void); u16 n; };
     extern const struct zb_mlib zb_mlibs[6];
     extern u8 *gx_timer;
-    G.lib[4] = base_new(libname[4], 45, 64, zu_ut_lvo, zu_ut_fn, zu_ut_n);
+    G.lib[4] = base_new(libname[4], 76, 64, zu_ut_lvo, zu_ut_fn, zu_ut_n);
     {                                   /* the guest's own tag calls beside the shared ones (gutil.c, 16.5) */
         extern void gs_FilterTagChanges(void), gs_MapTags(void), gs_RefreshTagItemClones(void), gs_FilterTagItems(void),
-            gs_ApplyTagChanges(void);
-        static const u16 ul[] = { 54, 60, 84, 96, 186 };
+            gs_ApplyTagChanges(void), gs_AddNamedObject(void), gs_AllocNamedObjectA(void), gs_AttemptRemNamedObject(void),
+            gs_FindNamedObject(void), gs_FreeNamedObject(void), gs_NamedObjectName(void), gs_ReleaseNamedObject(void),
+            gs_RemNamedObject(void), gs_VSNPrintf(void), gs_Strncpy(void), gs_Strncat(void), gs_SDivMod64(void),
+            gs_UDivMod64(void);
+        static const u16 ul[] = { 54, 60, 84, 96, 186, 222, 228, 234, 240, 246, 252, 258, 264, 312, 438, 444, 450, 456 };
         void (*const uf[])(void) = { gs_FilterTagChanges, gs_MapTags, gs_RefreshTagItemClones, gs_FilterTagItems,
-                                     gs_ApplyTagChanges };
-        for (u32 i = 0; i < 5; i++)
+                                     gs_ApplyTagChanges, gs_AddNamedObject, gs_AllocNamedObjectA,
+                                     gs_AttemptRemNamedObject, gs_FindNamedObject, gs_FreeNamedObject,
+                                     gs_NamedObjectName, gs_ReleaseNamedObject, gs_RemNamedObject, gs_VSNPrintf,
+                                     gs_Strncpy, gs_Strncat, gs_SDivMod64, gs_UDivMod64 };
+        P16(G.lib[4], ZO_Library_lib_Version) = 47;     /* all of AmigaOS 3.2's calls are there (gname.c, 23.1) */
+        for (u32 i = 0; i < sizeof ul / sizeof ul[0]; i++)
             P16(G.lib[4], -(s32)ul[i]) = 0x4EF9, P32(G.lib[4], -(s32)ul[i] + 2) = (u32)uf[i];
     }
     G.lib[5] = base_new(libname[5], 29, 64, gt_lvo, gt_fn, sizeof gt_lvo / 2);

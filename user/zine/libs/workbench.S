@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* workbench.library's start and vectors (DESIGN D57, docs/d57-zine-guest.md 17.5; wb_lib.fd's order) */
 #include "zlib.i"
-    LIBRARY workbench.library, 40, 1, "workbench 40.1 (8.12.2026) Zenix guest"
+    LIBRARY workbench.library, 47, 1, "workbench 47.1 (27.12.2026) Zenix guest"
     VEC wb_Zero                     /* -30 UpdateWorkbench */
     VEC wb_Zero                     /* -36 private */
     VEC wb_Zero                     /* -42 private */
@@ -20,6 +20,7 @@
     VEC wb_RemoveDropZone           /* -120 RemoveAppWindowDropZone */
     VEC wb_Zero                     /* -126 ChangeWorkbenchSelectionA */
     VEC wb_Zero                     /* -132 MakeWorkbenchObjectVisibleA */
+    VEC wb_Zero                     /* -138 WhichWorkbenchObjectA (V47: WBO_NONE) */
     ENDLIB
     CF  wb_Zero, c_WbZero, 0
     CF  wb_AddAppWindowA, c_AddAppWindowA, 5, %d0, %d1, %a0, %a1, %a2

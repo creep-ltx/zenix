@@ -196,10 +196,10 @@ pointers.
 
 - ZINE's guest mode (DESIGN D57, steps 0, (a) to (g), docs/d57-zine-guest.md 12-20): a guest has at most 16 tasks, 8
   windows (a requester is one), 4 requesters at once, 32 timer requests waiting, 16 local variables, 32 assigns of up
-  to three folders, paths of 255 bytes, its arenas and big blocks of their own in 15 of its 16 memory regions (the 16th kept for the
+  to four folders, paths of 255 bytes, its arenas and big blocks of their own in 15 of its 16 memory regions (the 16th kept for the
   loader's moment; a request past them fails as on a full Amiga, said once); the main task's stack is 32 KB. exec, dos, graphics, intuition, utility,
   gadtools, layers, keymap and the six math libraries answer `OpenLibrary` (icon and locale from `/lib/zine/libs` on
-  demand, others from the prefix's `LIBS:`; at most 32 libraries in all), timer.device `OpenDevice` (its clock in 10 ms
+  demand, others from the prefix's `LIBS:`; at most 96 libraries in all), timer.device `OpenDevice` (its clock in 10 ms
   steps, the E-clock reported as PAL's), console.device only as unit -1 (`RawKeyConvert`: no console windows, no `CON:`); asl and
   diskfont from `/lib/zine/libs` (step (d)), BOOPSI's classes, commodities (step (e): brokers kept, nothing delivered to them), iffparse (8 entry and exit handlers and 8 collected chunk kinds a handle; handlers hold for the whole parse, whatever their IFFSLI position), workbench (16 AppIcons at once; AppWindows and AppMenuItems kept, nothing dropped or picked), datatypes (ILBM pictures only, at most 1 MB a file and 8 planes), rexxsyslib (no ARexx interpreter) and clipboard.device (units 0-255, a clip of at most 1 MB, 4 units in a sequence at once, posts answered at once) from there at their first use, reqtools not; a call guest mode lacks stops the guest (status 3). A clip region is drawn through
   its first 64 rectangles, an area fill through its first 1,024 edges (said once); 16 folders are read by `ExNext` at

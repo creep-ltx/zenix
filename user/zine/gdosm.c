@@ -114,7 +114,7 @@ u32 g_OpenFromLock(u32 lk)              /* (the lock becomes the handle's when i
 u32 g_SetFileDate(const char *name, const u32 *ds)
 {
     char p[PMAX];
-    int r = ds ? gx_path(name, p, sizeof p) : -EINVAL;
+    int r = ds ? gx_wpath(name, p, sizeof p) : -EINVAL;
     if (r >= 0)
         r = sys_utimes(p, zutc(252460800u + ds[0] * 86400u + ds[1] * 60u + ds[2] / 50u));
     return r < 0 ? gx_dos_fail(r) : DOSTRUE;
@@ -181,7 +181,7 @@ s32 g_ReadLink(u32 port, u32 lk, const char *path, char *b, u32 size)
 u32 g_MakeLink(const char *name, u32 dest, s32 soft)
 {
     char p[PMAX], q[PMAX];
-    int r = gx_path(name, p, sizeof p);
+    int r = gx_wpath(name, p, sizeof p);
     if (r >= 0 && soft)
         r = gx_path((const char *)dest, q, sizeof q);
     if (r >= 0)

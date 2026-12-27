@@ -3585,3 +3585,49 @@ Measured on AmigaOS 3.1 with a small program that runs there and in ZINE; `gcall
   server put it there from its start (`EV_WM_NEW`'s `arg` bit 0x400 tells the desktop). Sent to the back afterwards, it
   sometimes came up in front all the same: the desktop's own raising came last. A backdrop window that asks to be
   active (`WA_Activate`) comes up in front as before.
+
+## 23. A user's own Workbench (2026-12-27)
+
+The partner: "Would it be possible to point Zine to a workbench installation? [...] then it could use the requested
+libraries". 6.1 said a user may do that with their own copies; this is how. Their Workbench is on the PiStorm's NVMe,
+which Zenix has no driver for, so the files are copied to a folder on Zenix's own disk (by AmigaOS, over the network):
+nothing on the AmigaOS drive is mounted or written. A mounted PFS3 or FFS volume (both read-only by default) does as well.
+
+- **`PREFIX/Workbench`**, a link `zine workbench FOLDER` makes (`user/zine/prefix.c`; the folder must hold a `Libs`, in
+  any case). At the guest's start (`gdos.c` `workbench`) its folders become the last ones of their assigns: `Libs` and
+  `Classes` of `LIBS:`, `Fonts` of `FONTS:`, `Locale` of `LOCALE:`, `C` of `C:`, `Devs` of `DEVS:`. So the order is
+  `/lib/zine/libs`, the prefix's `SYS`, OpenMUI, the Workbench: it only fills gaps. An assign holds four folders now
+  (three before); the prefix's `assigns` file is read after it, and a line there replaces the whole assign as ever.
+- **Read only** (`gx_wpath`, `gx_in_wb`): open for writing, delete, rename, protect, date, link and a command's output
+  there answer 223 (write protected), also for root and on a writable copy. A new file goes to the assign's first folder,
+  the prefix's own. The path is judged by its text: the same folder reached as `Zenix:home/...` is an ordinary one.
+- **Not taken** (`guest.c` `wb_not`): libraries that drive hardware or need exec's or the ROM's insides. A program that
+  finds such a library may choose a way that cannot work here, where without it it takes the plain one.
+- **Not used**: `Prefs/Env-Archive` (another machine's settings), `L:`, `S:`, devices in `DEVS:`. Programs that take the
+  whole machine (`zine -t`) see their own folder only, as before.
+
+*Verified* in FS-UAE by `tools/zine-wb-test.sh`, with a "Workbench" made of ZINE's own test library.
+
+### 23.1 What AmigaOS 3.2's own libraries needed
+
+Each of the 181 libraries, classes and gadgets of the partner's OS 3.2 drawers was opened in FS-UAE, a guest for each
+(`tools/tests/zine/gopen.c`). At first about half answered; what was missing:
+
+- **The version from the RomTag.** `InitResident` (`bres.c`, take-over's too) gives an auto-init library's base the type,
+  name, version and id string of its RomTag where its InitStruct table gives none, before its init code runs. The OS's
+  classes have only a revision in their table: their version was 0, older than every program asks for.
+- **A newer one than ours** (`guest.c` `lib_file`): asked for a version above our own file's, `OpenLibrary` goes on to
+  `LIBS:`, so the Workbench's datatypes or rexxsyslib answers; ours stays the one for every program that does not ask.
+  The built-in ones (exec, dos, intuition, graphics...) have no other: refused as before. `ZINE_GDEBUG` says each refusal.
+- **utility.library is 47** (`gname.c`, `gstub.S`): the named objects (V39) and `VSNPrintf`, `Strncpy`, `Strncat`,
+  `SDivMod64`, `UDivMod64` (V47). The divides go by shifts: the 68060 has no 64-bit divide instruction.
+- **icon.library is 47**: the calls of V44 and later (`GetIconTagList`, `DupDiskObjectA`, `DrawIconStateA`,
+  `IconControlA`...) and the memory lists. It reads and draws the planar image; a palette-mapped one (OS 3.5's, NewIcons)
+  is still passed over, `IconControlA` says that there is none. **workbench.library and locale.library are 47**: they had
+  every call, `WhichWorkbenchObjectA` (no Workbench window) apart.
+- **96 libraries at once** (32 before): one ReAction window opens about 25 small ones.
+
+*Verified* (FS-UAE, 2026-12-27): with these, ReAction's `window.class`, `requester.class`, `layout.gadget`, `listbrowser`,
+`texteditor` and the others open, `arexx.class` and `rexxsupport.library` too. **Not yet**: the datatype classes (they are made
+from `datatypesclass`, which our datatypes.library does not have), `amigaguide.library`, `select.gadget` (a private call of
+layers), `lowlevel.library`'s keyboard, and what drives hardware or a graphics card.

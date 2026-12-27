@@ -376,7 +376,7 @@ void gx_systime(u32 *tv);              /* seconds since 1978 and micros: the one
 /* the runtime's state */
 #define G_NLIB 13                       /* exec, dos, graphics, intuition, utility, gadtools, six math, timer */
 #define G_TIMER 12
-#define G_NMAX 32                       /* and those added later (gx_lib_add): built in, loaded on demand, native */
+#define G_NMAX 96                       /* and those added later (gx_lib_add): built in, loaded on demand, native */
 struct gstate {
     u8 *exec, *dos, *gfx, *intui;       /* the bases */
     u8 *lib[G_NMAX];
@@ -431,6 +431,8 @@ void gx_dos_init(void);
 void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the list from it (22.11) */
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */
 int gx_path(const char *amiga, char *out, u32 max);    /* an Amiga name as a Zenix path: 0, or -errno */
+int gx_wpath(const char *amiga, char *out, u32 max);   /* the same for writing: -EACCES in the user's Workbench (23) */
+int gx_in_wb(const char *path);         /* a Zenix path in the user's Workbench folder */
 void gx_progdir(const char *dir);
 void c_Delay(u32 ticks);
 u32 c_Write(u32 fh, const char *buf, s32 n);

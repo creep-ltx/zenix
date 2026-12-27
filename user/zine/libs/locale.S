@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* locale.library's start and vectors (DESIGN D57 14.4; locale_lib.fd's order: -30 .. -180); 0: not written yet */
 #include "zlib.i"
-    LIBRARY locale.library, 38, 1, "locale 38.1 (7.12.2026) Zenix guest"
+    LIBRARY locale.library, 47, 1, "locale 47.1 (27.12.2026) Zenix guest"
     VEC 0                           /* -30 private */
     VEC ls_CloseCatalog             /* -36 */
     VEC ls_CloseLocale              /* -42 */
