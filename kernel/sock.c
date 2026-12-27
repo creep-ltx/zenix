@@ -214,7 +214,7 @@ void sock_release(u32 i)
 void sock_server_gone(void)
 {
     if (net_hung)
-        kprintf("svc: net: %s (pid %d) answered nothing in %u s %s while calls waited: ended (audit O9)\n",
+        kprintf("svc: net: %s (pid %d) answered nothing in %u s %s while calls waited: ended\n",
                 current->name, current->pid, (net_hung == 1 ? NET_HUNG_CPU : NET_HUNG_IDLE) / 100,
                 net_hung == 1 ? "of its own time" : "asleep");
     net_hung = 0;

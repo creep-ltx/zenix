@@ -1893,7 +1893,7 @@ long guest_call(u32 op, u32 a, u32 b)
      * (audit 2026-12-24 ZINE-03): a keyboard without the reset warning (A500, A600, A1200) resets at once, and the ROM
      * would believe an ExecBase the guest had finished after this call: its ColdCapture run in supervisor mode */
     if (mmu_on) {
-        u32 *z = mem_alloc(MMU_PG, MEM_USER, 0);
+        u32 *z = mem_alloc(MMU_PG, MEM_USER | MEM_CHIP, 0);     /* (chip RAM: it is shown for chip RAM too, 22.14) */
         if (z) {
             memset(z, 0, MMU_PG);
             z[1] = a;

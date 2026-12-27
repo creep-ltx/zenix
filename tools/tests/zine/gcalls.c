@@ -338,6 +338,24 @@ static void check_onepic(void)
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
 
+/* writes to colours 30 and 31 and to DMACON (nothing set or cleared) in several ways: under memory protection each is
+ * dropped and the program runs on, its registers as after the instruction (22.14) */
+u32 chipw(u32 *src);                    /* -> the steps done; src: two longs, the second changed by the last step */
+__asm__("chipw: move.l 4(%sp),%a1\n"
+        " movem.l %d2/%a2-%a3,-(%sp)\n"
+        " moveq #0,%d0\n moveq #0,%d1\n moveq #4,%d2\n"
+        " lea 0xDFF000,%a0\n move.l %a1,%a2\n"
+        " move.w %d1,0x1BC(%a0)\n addq.l #1,%d0\n"
+        " move.w #0,0xDFF096\n addq.l #1,%d0\n"
+        " move.l #0x00000000,0x1BC(%a0)\n addq.l #1,%d0\n"
+        " move.l (%a2)+,0x1B8(%a0,%d2.l)\n addq.l #1,%d0\n"
+        " lea 0xDFF1BC,%a3\n move.w %d1,(%a3)+\n move.w %d1,(%a3)+\n addq.l #1,%d0\n"
+        " move.w %d1,-(%a3)\n move.w %d1,-(%a3)\n addq.l #1,%d0\n"
+        " cmp.l #0xDFF1BC,%a3\n bne.s 1f\n addq.l #1,%d0\n"
+        "1: sub.l %a1,%a2\n subq.l #4,%a2\n tst.l %a2\n bne.s 2f\n addq.l #1,%d0\n"
+        "2: move.l %d0,4(%a1)\n move.w %d1,0x1BE(%a0)\n"
+        " movem.l (%sp)+,%d2/%a2-%a3\n rts");
+
 /* a vertical blank server: Z set, the next one's turn */
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
@@ -358,8 +376,28 @@ int gmain(void)
     check_process();
     check_gfx();
     check_onepic();
+    static u32 cw[2];
+    u32 steps = chipw(cw);
+    ok("chip writes", steps == 8 && cw[1] == 8, steps, cw[1]);
+    /* every page of chip RAM read, as SysInfo's speed test does (what is not the program's own is a page of nothing);
+     * chip RAM given to it after that is its own again */
+    u32 bad = 0, sum = 0;
+    for (u32 a = 0x1000; a < 0x200000; a += 0x1000)
+        sum += *(volatile u32 *)a;
+    u32 *cm = (u32 *)C(Sys, -198, _r[D0] = 100000, _r[D1] = 2);
+    for (u32 i = 0; cm && i < 25000; i++)
+        cm[i] = i * 0x10001;
+    for (u32 i = 0; cm && i < 25000; i++)
+        bad += cm[i] != i * 0x10001;
+    if (cm)
+        C(Sys, -210, _r[A1] = (u32)cm, _r[D0] = 100000);
+    ok("chip reads", cm && !bad, bad, sum);
     /* what old programs look for in a machine: an A3000's and A4000's chips (none there), the Kickstart's size (22.11);
      * under memory protection these reads ended the program */
+    volatile u8 *rv = (volatile u8 *)0xDE0003;
+    u8 r0 = *rv;
+    *rv = r0 ^ 4;
+    ok("no A3000 chips", *rv == r0 && (C(Sys, -648, _r[D0] = 0, _r[D1] = 0) & 1), *rv, r0);
     u32 rs = *(volatile u32 *)0xFFFFEC;
     (void)*(volatile u8 *)0xDE0003, (void)*(volatile u8 *)0xDE0043;
     u32 bc = C(Sys, -498, _r[A1] = (u32)"battclock.resource"), ds[3], t0 = 0;

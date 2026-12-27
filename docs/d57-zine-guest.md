@@ -649,7 +649,7 @@ are given.
   (0x4AFC, zdb's breakpoint) and the trace go to the debugger (review A 7). Vectors 5, 6, 7, the TRAPs and the 060's
   60/61 are not reflected: such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
   vector, SIGILL blocked because the handler itself faulted, a non-guest) is killed as today, status 139. The runtime
-  emulates `move sr,Dn` (the user byte), `movec` from VBR (0) and CACR (0), `movec` to CACR (ignored), and `rte` at the
+  emulates `move sr,Dn` (the user byte), `movec` from VBR (0) and CACR (0; since 22.14 the caches on), `movec` to CACR (ignored), and `rte` at the
   end of a `Supervisor()` function; anything else stops the guest with "NAME needs the whole machine (a privileged
   instruction): zine -t NAME". The 68040/060's missing FPU instructions are not emulated in this milestone (their
   stand-ins from ZINE come later); such a program stops with the same line.
@@ -789,13 +789,13 @@ are given.
 ### 12.7 Memory protection, honestly
 
 - On an MMU machine (protection on by default since D60), a guest is a protected process: a write to the custom chips,
-  the CIAs, another process's memory or the kernel's faults (vector 2, never given to K2's handler) and ends that
+  the CIAs, another process's memory or the kernel's faults (vector 2; since 22.14 not one to DMACON, a sprite or a colour) and ends that
   guest with D60's line; zine adds the "zine -t" hint. Page 0 is the only memory added to its view, read only.
 - Without an MMU (the stock A1200, a public Emu68; not D130's) a guest is as trusted as any Zenix program (D8): it can poke
   the chips. The runtime refuses what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddIntServer`
   on hardware levels, `AddICRVector`) with the "needs the whole machine" line; those calls are simply not in the guest's
   tables in this milestone, so they stop it as missing calls.
-- The tests check both on a 68040 with protection on: `gpoke` (writes `$DFF180`) and `gpeek` (reads a fast RAM address
+- The tests check both on a 68040 with protection on: `gpoke` (writes `$DFF080`, the Copper's list) and `gpeek` (reads a fast RAM address
   outside its own memory) end with status 139 and zine's hint; ghello and gwin pass there too; mmu-test and
   dpy-mmu-test are unchanged.
 
@@ -3482,3 +3482,31 @@ takes the picture back before a second window, a menu, a size or a screen buffer
 **Limits:** while a second window or a menu is there, what the program draws on the screen's own RastPort under its
 window is lost when the window is painted again; windows smaller than the screen keep their canvases. `gcalls` checks
 it ("one picture").
+
+### 22.14 What a speed test does: chips written in passing, chip RAM read through (2026-12-27)
+
+SysInfo's SPEED turns the sprites off while it measures and sets a colour; memory protection ended it at the first of
+these writes. A guest's write to DMACON (`$DFF096`), the sprites' registers (`$DFF120-$DFF17F`) or the colours
+(`$DFF180-$DFF1BE`) is now dropped and the program goes on (`chip_write` in kernel/signal.c). None of them would be
+right on a desktop that others share, and none is needed for the program's work. Every other chip register ends the
+program as before, with the hint to `zine -t`: a program that sets a Copper list, the blitter or interrupts needs the
+machine. How the write is dropped is the CPU's: a 68030's fault frame has its DF bit cleared; a 68040's PC is already
+behind the instruction and its other pending write-back is done; a 68060 and Emu68 would run the instruction again, so
+ZINE's handler gets vector 2 and steps over it (`skip_write` in guest.c).
+
+Then SysInfo times chip RAM: it reads the first 512 KB straight through. What is not the program's own holds the kernel
+and other programs' pictures and stays closed; a read there now shows the guest's page 0 (nothing but its ExecBase),
+read only, page by page as they are touched (`G_STUB`, bit 11 of the descriptor: a page the guest is given later takes
+the place). Page 0 is chip RAM for it, so the time is chip RAM's. Fast RAM not its own ends the program as before
+(`gpeek`). A write to an A3000's chips (`$DE0000-$DE1FFF`) is dropped too: SysInfo takes a value that stays for a
+Ramsey. `CacheControl`, and CACR and DTT1 read in
+`Supervisor()`, answer with the caches the CPU has on.
+
+SysInfo 4.4 in FS-UAE's 68040 (the same settings, a clean Workbench 3.1 against Zenith with protection on): 5,727
+against 5,384 Dhrystones, 4.44 against 4.19 MFlops, chip RAM 83.06 against 78.72. An emulator's numbers: only their
+ratio (94%) says anything. With protection off it is 5,403: protection costs about 0.2% here, the rest is what runs
+beside the program.
+
+**Limits:** the condition codes are those from before the instruction where it is stepped over; MOVEM and MOVES to
+these registers end the program. Without memory protection the write reaches the chips, as before. `gcalls` checks it
+("chip writes", "chip reads", "no A3000 chips"), `gpoke` that a Copper pointer still ends the program.

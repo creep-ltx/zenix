@@ -306,7 +306,7 @@ too ("reset by the peer") besides D11's "the server is gone": on a socket the se
    (10 s) or 3,000 asleep (30 s) the kernel kills netd twice (at once, also inside a request), and its end is a crash's:
    the epoch rises, served calls fail with -ENETDOWN, queued ones wait for the next netd (rule 9), D11 counts the end
    and starts netd at the next socket. The log: "svc: net: netd (pid N) answered nothing in 10 s of its own time
-   while calls waited: ended (audit O9)". Only netd's own time counts, never a wait for the CPU, so a loaded machine
+   while calls waited: ended". Only netd's own time counts, never a wait for the CPU, so a loaded machine
    (higher-priority programs, the stock A1200 busy) makes the count slower and never trips it. *Measured* in FS-UAE
    (netd-test, eth-test, bbs-test with its flood, ssh-test, 2026-10-28): netd's longest stretch without a reply while
    calls waited was 8 ticks of CPU and 9 ticks asleep, so the bounds leave a margin of more than 100 (a real 68020

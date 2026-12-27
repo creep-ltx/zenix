@@ -207,7 +207,7 @@ long gcon_grab(int con, u32 a2)
                                          * chip RAM) are the display service's alone, never root's for being root */
         static u8 said;
         if (!said++)
-            kprintf("display: pid %d (%s) is not the display service: the console is not handed over (said once)\n",
+            kprintf("display: pid %d (%s) is not the display service\n",
                     current->pid, current->name);
         return -EPERM;
     }
@@ -590,8 +590,7 @@ void gcon_work(void)
     if (!g || g->state == G_AWAY)
         return;
     if (g->state == G_RELEASING && (s32)(ticks - g->deadline) >= 0) {
-        kprintf("display: pid %d did not let go of console %d within 1 s: switched anyway, the kernel draws with "
-                "the CPU until it answers\n", g->pid, g->con);
+        kprintf("display: pid %d did not let go of console %d within 1 s: switched anyway\n", g->pid, g->con);
         g->forced = 1;
         gfx_blit_cpu(1);
         let_go(g);

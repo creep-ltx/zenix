@@ -158,6 +158,9 @@
 # (its 0x1d p command); kernel.bin about + 1,200, TOTAL 249,400 -> 250,700.
 # 2026-12-25 (28 ordinary message ports, 16 before: more than about 13 desktop programs at once; the partner agreed to
 # about 1 KB): ipc bss 2,328 -> 3,280, budget 2,350 -> 3,300.
+# 2026-12-27 (D57 22.14: a guest's write to DMACON, a sprite or a colour dropped instead of ending it, a page of
+# nothing where it reads chip RAM not its own): signal 2,950 -> 3,520; won back from long log lines (gcon, gfx, floppy,
+# serial, main, card, emmc, tty) and one decoder of access errors for all, TOTAL unchanged.
 start     5010   8200
 # 2026-11-23 (D60 stage 4): drv 3,606 -> 6,856 and bss + 85 (DRV_AUDIO and DRV_PARXFER with the plipbox's line,
 # net/drv/plipbox-line.c, 2.6 KB of it in the protection span, given back when protection is off), main + 104 and bss
@@ -303,7 +306,7 @@ ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    2950      0
+signal    3520      0
 random    4450    410
 sock      4700   1450
 drv       7800    724

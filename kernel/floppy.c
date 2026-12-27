@@ -240,7 +240,7 @@ static void disk_changed(int d)
         cdrive = -1;
     drv[d].cyl = -1;                                    /* recalibrate: a new disk, perhaps a moved head */
     if (!drv[d].changed)
-        kprintf("floppy: df%d: the disk was changed or taken out; requests fail until it is opened again\n", d);
+        kprintf("floppy: df%d: the disk was changed or taken out\n", d);
     drv[d].changed = 1;
 }
 

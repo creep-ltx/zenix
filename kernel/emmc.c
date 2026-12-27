@@ -127,7 +127,7 @@ KINIT __attribute__((noinline)) int pi_mbox_init(void)
         if (b)
             mbox_msg = (u32 *)(((u32)b + 63) & ~63u);
         else
-            kprintf("emmc: no fast RAM below 1 GB for the mailbox message: the clock calls may fail\n");
+            kprintf("emmc: no fast RAM below 1 GB for the mailbox message\n");
     }
     mbox_up = 1;
     if (hw->flags & HW_BCM2711) {

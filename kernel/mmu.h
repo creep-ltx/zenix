@@ -111,6 +111,13 @@ long drv_span_(u32 op, void *claim, u32 a);
 extern const struct ucalldecl *mmu_decl;
 extern const struct mmu_ops *mmu_ops;
 #define G_IO 0x40u              /* mmu_grant: a page of registers (inhibited, serialized; CI on the 030) */
+#define ACC_WR   1              /* mmu_access (signal.c, resident): what an access error was (the 68060's RW numbers) */
+#define ACC_RD   2
+#define ACC_LOCK 3
+#define ACC_CODE 4
+int mmu_access(const u8 *f, u32 fmt, u32 *a);
+#define G_STUB 0x800u           /* mmu_grant (alone): a guest's page 0 shown, read only, at the page of lo, which is not its own
+                                 * (D57 22.14); no grant: it goes with the tree, or when lo is made the guest's */
 #define G_RO 0x04u              /* mmu_grant: read only */
 /* D60 stage 3 (3.1 items 2, 4, 6): [lo, hi) (rounded out to whole pages) valid in p's tree from now on, beside its view:
  * a claimed device's registers, its claim's DMA memory, a shared region it took. 0, or -ENOMEM. Nothing without

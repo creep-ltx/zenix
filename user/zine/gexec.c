@@ -835,7 +835,14 @@ void g_ReleaseSemaphore(u8 *s)
 /* ---- caches: after code was written (a loaded program, a library), the kernel flushes them (12.3, GUEST_CACHE) ---- */
 void g_CacheClearU(void) { sys3(103, 2, 0, 0); }
 void zx_CacheClearU(void) { g_CacheClearU(); }    /* (bres.c's MakeFunctions) */
-u32 g_CacheControl(u32 bits, u32 mask) { (void)bits, (void)mask; sys3(103, 2, 0, 0); return 0; }
+/* the caches are Zenix's: flushed, never switched; the answer is what the CPU has on (a 68040 or 68060: both caches,
+ * copyback; the 68020 and 68030: the instruction cache) */
+u32 g_CacheControl(u32 bits, u32 mask)
+{
+    (void)bits, (void)mask;
+    sys3(103, 2, 0, 0);
+    return G.attn & 0x88 ? 0x80000101u : 1;
+}
 
 /* AllocEntry(memList a0) (-222): a new MemList (the node copied) whose entries hold the memory each one asks for; if
  * one fails, everything is given back and the answer is that entry's requirements with bit 31 set (the autodoc);

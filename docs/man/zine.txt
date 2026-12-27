@@ -401,6 +401,11 @@ DESCRIPTION
     of AmigaOS's are not run, and the guest is told they failed where
     the call can say so.
 
+    With memory protection a guest's writes to the chips' colours, sprites
+    and DMACON are ignored; a write to any other custom chip register ends
+    it (139): such a program needs zine -t. Chip RAM that is not the
+    program's own reads as zeros; fast RAM that is not ends it.
+
     Music players: a program that plays by itself (HippoPlayer 2.45)
     runs as a guest. It gets the vertical blank's interrupts
     (AddIntServer) and those of CIA-A's timer B (ciaa.resource), on

@@ -516,7 +516,7 @@ KMMU static int tflip(u32 *r, u32 lo, u32 hi, u32 how)
             u32 bits = how ? D_PAGE | how | (fam == 2 && !(how & G_IO) ? (lo < 0x01000000u ? cmlo : cmhi) : 0) : 0;
             for (u32 a = lo; a < end; a += MMU_PG, d++) {
                 u32 v = how ? a | bits : 0;
-                if (*d == v || ((*d & D_VALID) && (*d & ~(MMU_PG - 1)) != a))
+                if (*d == v || ((*d & (D_VALID | G_STUB)) == D_VALID && (*d & ~(MMU_PG - 1)) != a))
                     continue;           /* (a window's bounce descriptor: never taken over, never cleared here) */
                 if (*d & D_G)
                     fl_g = 1;                       /* a global entry survives every switch: flushed whatever is loaded */
@@ -1728,8 +1728,8 @@ KMMU KHOT static int mmu_give_i(struct krec *k, u32 *out)
     leave(sr);
     if (e == -EACCES && !eacces_said) {
         eacces_said = 1;
-        kprintf("[kernel] mmu: %s (pid %d) may not see the memory of pid %d (%s): its request refused (D60 5.8%s; said "
-                "once)\n", s->name, s->pid, c->pid, c->name, mmu_strict ? ", MMU=STRICT" : "");
+        kprintf("[kernel] mmu: %s (pid %d) may not see the memory of pid %d (%s): refused\n",
+                s->name, s->pid, c->pid, c->name);
     }
     *out = (u32)sl;
     return e;
@@ -1797,7 +1797,7 @@ KMMU static int gflip(const struct grant *g, int in)
         q = in ? q | D_PAGE | cmode(q) | D_VALID : 0;
         int e = dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0);
         for (const u16 *a = at; a < at + 5; a++)
-            e |= dset(t->root, (u32)*a << 12, q);
+            e |= dset(t->root, (u32)*a << 12, q && *a >= 0xDE0 ? q | D_WP : q);     /* (a write there: guest_access) */
         return e;
     }
     return t->root ? tflip(t->root, g->lo, g->hi, in ? D_VALID | g->how : TIDY) : 0;
@@ -1808,6 +1808,13 @@ KMMU static int mmu_grant_(struct proc *p, u32 lo, u32 hi, u32 how)
     int pi = (int)(p->slot);
     struct grant *g = 0;
     lo &= ~PGM;
+    if (how == G_STUB) {                /* (bit 11: free for the system on a 040 and 060, unused in a 030's 4 KB page) */
+        u16 s = enter();
+        u32 *r = trees[pi].root, z = p->g0;
+        int e = dget(r, lo) || dset(r, lo, z | D_PAGE | cmode(z) | D_VALID | D_WP | G_STUB);
+        leave(s);
+        return e;
+    }
     hi = (hi + PGM) & ~PGM;
     for (int i = 0; i < NGRANT && !g; i++)  /* (a second grant of the same pages, a Paula claim and a grab: an entry
                                              * each, the pages out only with the last) */
@@ -2849,29 +2856,15 @@ KMMU KHOT static void mmu_end_(struct krec *k)
 /* ---- a fault (D41 section 10) ---- */
 KMMU static int mmu_fault_(const u8 *f, u32 pc)
 {
+    (void)pc;
     u16 fv = *(const u16 *)(f + 6);
     if (((fv & 0xFFF) >> 2) != 2)
         return 0;
-    u32 a = pc, fmt = fv >> 12;
-    const char *how = "an instruction fetch at";
-    if (fmt == 7) {                     /* 040: FA, SSW's RW and TM */
-        u16 ssw = *(const u16 *)(f + 0x0C);
-        a = *(const u32 *)(f + 0x14);
-        if ((ssw & 7) != 2)
-            how = ssw & 0x100 ? "a read of" : "a write to";
-    } else if (fmt == 4) {              /* 060: FA, FSLW's IO and RW */
-        u32 fslw = *(const u32 *)(f + 0x0C);
-        a = *(const u32 *)(f + 0x08);
-        if (!(fslw & 0x8000))
-            how = ((fslw >> 23) & 3) == 2 ? "a read of" : "a write to";   /* 11: read-modify-write */
-    } else if (fmt == 0xA || fmt == 0xB) {      /* 030: the data cycle's fault address when DF says so */
-        u16 ssw = *(const u16 *)(f + 0x0A);
-        if (ssw & 0x100) {
-            a = *(const u32 *)(f + 0x10);
-            how = ssw & 0x40 ? "a read of" : "a write to";
-        }
-    } else
+    u32 a;
+    int k = mmu_access(f, fv >> 12, &a);
+    if (k < 0)
         return 0;
+    const char *how = k == ACC_CODE ? "an instruction fetch at" : k == ACC_RD ? "a read of" : "a write to";
     int used = 0;
     u32 o = mem_owner_of(a, &used);
     const char *w = "the kernel's memory";
@@ -2881,7 +2874,7 @@ KMMU static int mmu_fault_(const u8 *f, u32 pc)
     else if (o == MEM_NOT_POOL) {      /* RAM the pools leave out is the kernel's (low memory, its image, the klog
                                          * area, the RAM disk); anything else is the chips, a board or nothing */
         const struct bootinfo *bi = BOOTINFO_K;
-        w = "no memory (the hardware, or nothing)";
+        w = "no memory (hardware or nothing)";
         for (int i = 0; i < bi->nregions && i < 8; i++)
             if ((bi->r[i].attrs & (MEMF_CHIP | MEMF_FAST)) && a >= bi->r[i].lower && a < bi->r[i].upper)
                 w = "the kernel's memory";

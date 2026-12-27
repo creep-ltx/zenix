@@ -786,6 +786,59 @@ static void say_need(const char *what, u32 pc)
     __builtin_unreachable();
 }
 
+/* 22.14: the size in words of an operand's extension at x, a memory operand's (An)+ and -(An) carried out in r */
+static u32 ea_words(u32 *r, u32 ea, u32 size, const u16 *x)
+{
+    u32 mode = (ea >> 3) & 7, reg = ea & 7, step = size == 1 && reg == 7 ? 2 : size;
+    if (mode == 3)
+        r[8 + reg] += step;
+    else if (mode == 4)
+        r[8 + reg] -= step;
+    else if (mode == 5 || (mode == 7 && (reg == 0 || reg == 2)))
+        return 1;
+    else if (mode == 7 && reg == 1)
+        return 2;
+    else if (mode == 7 && reg == 4)
+        return size == 4 ? 2 : 1;
+    else if (mode == 6 || mode == 7) {
+        static const u8 disp[4] = { 0, 0, 1, 2 };
+        return *x & 0x100 ? 1u + disp[(*x >> 4) & 3] + disp[*x & 3] : 1;
+    }
+    return 0;
+}
+
+/* 22.14: the instruction at pc, whose write to the chips is dropped, stepped over: -> the next one's address, 0 for
+ * one that is not known (MOVEM, MOVES) */
+static u32 skip_write(u32 *r, u32 pc)
+{
+    static const u8 msize[4] = { 0, 1, 4, 2 }, size[4] = { 1, 2, 4, 2 };
+    const u16 *p = (const u16 *)pc;
+    u32 op = *p++, top = op >> 12, n = size[(op >> 6) & 3];
+    if (top >= 1 && top <= 3) {         /* move */
+        n = msize[top];
+        p += ea_words(r, op, n, p);
+        p += ea_words(r, ((op >> 9) & 7) | ((op >> 3) & 0x38), n, p);
+        return (u32)p;
+    }
+    if (top == 0) {
+        if ((op & 0x138) == 0x108)      /* movep */
+            return pc + 4;
+        if ((op & 0xF00) == 0xE00)
+            return 0;
+        if (op & 0x100)
+            n = 1;                      /* a bit, its number in Dn */
+        else if ((op & 0xF00) == 0x800) {
+            n = 1;                      /* a bit, its number in the next word */
+            p++;
+        } else
+            p += n == 4 ? 2 : 1;
+    } else if (top == 4 && (op & 0xF80) == 0x880)
+        return 0;
+    else if (top == 5 && (op & 0xC0) == 0xC0)
+        n = 1;                          /* scc */
+    return (u32)(p + ea_words(r, op, n, p));
+}
+
 /* the frame: size, d0-d7/a0-a7 (regs[0..15]), pc, ccr, sig, blocked, vec (struct sigframe, SIGFRAME_GUEST) */
 void gx_signal(int sig, u32 d1, u32 *f)
 {
@@ -804,16 +857,25 @@ void gx_signal(int sig, u32 d1, u32 *f)
         return;
     u32 *r = f + 1, pc = f[17], vec = f[21];
     u16 op = *(const u16 *)pc;
+    if (vec == 2) {                     /* a write to DMACON, a sprite or a colour: dropped (22.14) */
+        u32 next = skip_write(r, pc);
+        if (!next)
+            say_need("a write to the custom chips", pc);
+        f[17] = next;
+        return;
+    }
     if (vec == 8) {                     /* the privilege violation: what Supervisor()'s functions and old programs do */
         if ((op & 0xFFF8) == 0x40C0) {  /* move sr,Dn: the user byte */
             r[op & 7] = (r[op & 7] & 0xFFFF0000u) | (f[18] & 0x1F);
             f[17] = pc + 2;
             return;
         }
-        if (op == 0x4E7A || op == 0x4E7B) {     /* movec: VBR 0, CACR 0; to CACR: the caches flushed */
+        if (op == 0x4E7A || op == 0x4E7B) {     /* movec: VBR 0, CACR and DTT1 as with the caches on
+                                                 * (22.14); to CACR: the caches flushed */
             u16 ext = *(const u16 *)(pc + 2);
             if (op == 0x4E7A)
-                r[(ext >> 12) & 15] = 0;
+                r[(ext >> 12) & 15] = (ext & 0xFFF) == 0x002 ? (G.attn & 0x88 ? 0x80008000u : 1) :
+                                      (ext & 0xFFF) == 0x007 && (G.attn & 0x88) ? 0x00FFC020u : 0;
             else if ((ext & 0xFFF) == 0x002)
                 sys3(103, GUEST_CACHE_OP, 0, 0);
             f[17] = pc + 4;

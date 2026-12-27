@@ -83,7 +83,7 @@ grep -aqx 'hang-st=130' <<<"$(get /tmp/st-h.txt)" && echo "PASS ^C ends a recv t
 k=$(get /tmp/st-k.txt)
 grep -aqE 'svc: net: socktestd \(pid [0-9]+\) ended, status 139, during request 10 for pid [0-9]+' <<<"$k" && echo "PASS the server died in the middle of the request (the log)" || { echo "FAIL the log of the server's death: $k"; pass=0; }
 [ "$(grep -ac 'svc: net: started /bin/socktestd' <<<"$k")" -ge 2 ] && echo "PASS the next socket started it again (the log)" || { echo "FAIL restarts in the log"; pass=0; }
-[ "$(grep -acE 'svc: net: socktestd \(pid [0-9]+\) answered nothing in 10 s of its own time while calls waited: ended \(audit O9\)' <<<"$k")" = 2 ] && echo "PASS the watchdog said so twice (the log)" || { echo "FAIL the watchdog's log lines: $k"; pass=0; }
+[ "$(grep -acE 'svc: net: socktestd \(pid [0-9]+\) answered nothing in 10 s of its own time while calls waited: ended' <<<"$k")" = 2 ] && echo "PASS the watchdog said so twice (the log)" || { echo "FAIL the watchdog's log lines: $k"; pass=0; }
 grep -aqE 'socktestd: serving net, epoch 4' <<<"$k" && echo "PASS ... and the server came back in epoch 4" || { echo "FAIL epoch 4: $k"; pass=0; }
 grep -aqE 'socktestd: serving net, epoch 2' <<<"$k" && echo "PASS ... in a new epoch (2)" || { echo "FAIL the new epoch: $k"; pass=0; }
 e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck.log 2>&1 && echo "PASS the host's e2fsck finds the root clean" || { echo "FAIL e2fsck"; pass=0; }

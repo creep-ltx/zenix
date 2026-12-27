@@ -223,7 +223,7 @@ static void blit_wait(void)
     while (DMACONR & DMAB_BLTBUSY)
         if ((++n & 63) == 0 && (u32)(hr_time() - t0) > BLIT_TIMEOUT) {
             if (!blit_stuck++)
-                kprintf("gfx: the blitter did not finish in 500 ms (DMACONR %x): drawing goes on without waiting\n",
+                kprintf("gfx: the blitter did not finish in 500 ms (DMACONR %x)\n",
                         (u32)DMACONR);
             return;
         }
@@ -673,7 +673,7 @@ int gfx_jump(int k)
         while (base != h && hw_base == h)               /* (nothing new to show: no vertical blank to wait for) */
             if ((++n & 63) == 0 && (u32)(hr_time() - t0) > eclock_hz / 10) {
                 vb_dead = 1;
-                kprintf("gfx: no vertical blank in 100 ms: scrolling goes on without waiting for it\n");
+                kprintf("gfx: no vertical blank in 100 ms\n");
                 break;
             }
         if (k > sp) {                                   /* (dbase is shown now: gfx_done came before) */

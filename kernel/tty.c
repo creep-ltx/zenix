@@ -198,7 +198,7 @@ static void pty_echo(struct tty *t, u8 c)
 {
     if (o_room(t) < (c == '\n' ? 2u : 1u)) {
         if (o_dropped++ % 64 == 0)
-            kprintf("tty: a pty's output ring is full (master not reading), echo dropped (%u so far)\n", o_dropped);
+            kprintf("tty: a pty's output ring is full, echo dropped (%u so far)\n", o_dropped);
         return;
     }
     if (c == '\n')

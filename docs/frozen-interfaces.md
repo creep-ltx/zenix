@@ -698,7 +698,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   "PROG: this build needs an FPU (REASON)" and exit 126. `GUEST_ON`'s answers unchanged.
 - **D57 (ZINE's guest mode, branch d57guest, 2026-12-07; docs/d57-zine-guest.md 12.3, 12.5):** `SYS_guest` 103,
   `guest(op, a, b)`: op `GUEST_ON` 1 (a: the long for address 4; -> the boot's AttnFlags, -EINVAL, -ENOMEM), op
-  `GUEST_CACHE` 2 (-> 0; any process). A guest's SIGILL frame (only after `GUEST_ON`, only for vectors 4, 8, 10, 11):
+  `GUEST_CACHE` 2 (-> 0; any process). A guest's SIGILL frame (only after `GUEST_ON`, only for vectors 4, 8, 10, 11, and since
+  2026-12-27 2: a write to DMACON, a sprite's register or a colour, to be stepped over):
   `struct sigframe` grown by `vec` at 84, `size` `SIGFRAME_GUEST` 88; every other frame stays 84 and D16's "faults
   have no handlers" holds for every process that is not a guest. The display protocol: `DPY_CANVAS` 24 (a[0] the
   window, a[1] `struct dpycanvas *`: `size`, `data`, `pstride`, `bpr`, `depth`, `x`, `y`, `w`, `h`, first size 24;

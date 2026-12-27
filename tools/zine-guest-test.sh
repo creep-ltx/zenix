@@ -17,7 +17,7 @@
 #     (CHANGEWINDOW at the new place) and the depth gadget in front of and behind gwin (pixels); screenshots of the
 #     gadgets, the menus open and the requester
 #  m  the matrix A1200 with a 68040 and memory protection on: ghello, gwin and ggad as in a and b; gpoke (writes
-#     COLOR00) and gpeek (reads the kernel's low memory) end with status 139 and zine's hint
+#     COP1LCH) and gpeek (reads fast RAM not its own) end with status 139 and zine's hint
 #  c  the stock A1200 with 4 MB fast (step (c), docs/d57-zine-guest.md 14.8): three Aminet programs fetched at test
 #     time (tools/aminet-fetch.sh, a cache outside the repository; without it part c says SKIP): VClock from the shell
 #     (its digits, the seconds moving on, its size gadget, its menu's Quit) and from the Workbench (zine -w: icon.library
@@ -986,7 +986,7 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' fontextent getprefs battclock 'vblank counter' 'one picture' 'one picture kept' 'one picture again' rootnode 'machine looked at'; do
+        setmaxpen 'sprites, views' fontextent getprefs battclock 'vblank counter' 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1600,8 +1600,16 @@ send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-do
 wait gfpu-done-42 120
 send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
 wait -43 120
+send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
+wait -79 120
 EOS
+        # the 68030 first: a dropped chip write is another matter on each CPU (22.14; the 68040 is part m's)
+        sed -n '5,$p' "$OUT/f.txt" > "$OUT/f3.txt"
+        run f3 fsuae/matrix/a1200-030.fs-uae "$OUT/f3.txt" ""
+        has 'mmu: memory protection on'; check "f3: memory protection on (68030)" $?
+        calls_checks f3
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
+        calls_checks f
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?
         has 'the math libraries on the FPU' && has 'ggad: math ok' && has 'ggad: utility ok' &&

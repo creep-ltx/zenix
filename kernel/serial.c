@@ -330,7 +330,7 @@ KCOLD long serdev_open(void)
         size = RXQ_DEV_LARGE;
     u8 *ring = kmalloc(size);           /* said while the log still reaches the wire */
     if (!ring)
-        kprintf("serial: no memory for /dev/ttyS0's %u-byte receive ring: the console's %u bytes are used\n", size, RXQ);
+        kprintf("serial: no memory for /dev/ttyS0's %u-byte receive ring\n", size);
     serdev = 1;
     serdev_slip = svc_pid("net") == current->pid;
     u16 s = irq_save();
@@ -677,7 +677,7 @@ void klog_mirror_on(void) { klog_mirror = 1; }
 KINIT void klog_show_prev(void)
 {
     if (prev_state == 3) {
-        kprintf("klog: chip RAM top is in use (kernel or RAM disk): this log will not survive a reset\n");
+        kprintf("klog: chip RAM top is in use: this log will not survive a reset\n");
         return;
     }
     kprintf("klog: boot %u, log kept at %p (top of chip RAM) for the next boot\n", kl->bootno, (u32)kl);

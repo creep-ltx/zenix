@@ -143,8 +143,9 @@ KCOLD void exc_c(u32 *rb)
     u16 vec = (u16)((fv & 0xFFF) >> 2);
     u16 fmt = (u16)(fv >> 12);
 
-    u32 faddr = (fmt == 0xA || fmt == 0xB) ? *(u32 *)(frame + 16) : fmt == 7 ? *(u32 *)(frame + 0x14) :
-                fmt == 4 && vec == 2 ? *(u32 *)(frame + 8) : 0;    /* 030; 040 and 060 access errors (D41) */
+    u32 faddr = 0;
+    if (vec < 4)
+        mmu_access(frame, fmt, &faddr); /* (D41: access and address errors) */
 
     /* D54 section 8: the trace a step over a group 2 exception (TRAP #0, CHK, a division by zero) can raise in
      * supervisor mode, at the handler's first instruction: harmless, whoever runs */
@@ -259,7 +260,7 @@ static void irq_other_report(void)
     static u8 told, storm_told;
     if (irq2_storm && !storm_told) {
         storm_told = 1;
-        kprintf("irq: level 2 is held by a device nobody handles: looked at once a frame, the clock runs slow\n");
+        kprintf("irq: level 2 is held by a device nobody handles\n");
     } else if (!irq2_storm && storm_told) {
         storm_told = 0;
         kprintf("irq: level 2 is quiet again\n");
@@ -270,9 +271,7 @@ static void irq_other_report(void)
     told |= news;
     for (u32 v = 24; v <= 31; v++)
         if (news & (1u << (v - 24)))
-            kprintf("irq: unexpected %s (vector %u), ignored%s\n",
-                    v == 24 ? "spurious interrupt" : v == 31 ? "NMI" : "interrupt", v,
-                    (v == 25 || v == 28 || v == 30) ? "; its level is switched off" : "");
+            kprintf("irq: unexpected interrupt, vector %u (31: NMI), ignored\n", v);
 }
 
 /* ---- deferred input work (audit B4/B5) ----

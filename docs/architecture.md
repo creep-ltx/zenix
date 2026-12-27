@@ -690,7 +690,9 @@ needs its x bit) and reads its header; two kinds start another program instead o
   the kernel (K1) writes its long at address 4 at every switch to it and 0 when the CPU leaves it for a non-guest (and
   before every reset the kernel makes), with memory protection it is a page of its own at address 0 in its tree, read only, and the real address 4 stays 0; (K2) gives its illegal,
   privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
-  sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
+  sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; drops its writes to DMACON, the sprites'
+  registers and the colours that memory protection stopped (`chip_write` in signal.c; vector 2 to the handler where the CPU would
+  run the instruction again) and shows its page 0 where it reads chip RAM not its own (22.14); accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,
   "The FPU"). Every other process: one test at a switch. **A music player's interrupts** (22): `GUEST_TIMER` gives one
   guest at a time CIA-A's timer B (which Zenix does not use): its level-2 interrupt becomes `SIGVTALRM`. For a guest,
@@ -1956,8 +1958,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   merged into an unread one while the qualifiers are the same). **Switching away** (Amiga+F*n* or the serial hook)
   puts `GEV_RELEASE` with a number in the ring; the server ends its blit, stops using the blitter and answers
   `CON_GACK` with that number; then the kernel shows the text console. No answer within 1 s: kwork switches anyway
-  and logs "display: pid N did not let go of console C within 1 s: switched anyway, the kernel draws with the CPU
-  until it answers" (the server may be half-way through a blit's set-up: the kernel leaves the blitter alone until the
+  and logs "display: pid N did not let go of console C within 1 s: switched anyway"; the
+  kernel draws with the CPU until it answers (the server may be half-way through a blit's set-up: the kernel leaves the blitter alone until the
   late answer, which still counts, or the server's end). **Back again:** `GEV_ACQUIRE` (every key counts as up); the
   server's bitplanes were never touched. Two slots of the ring are kept for these two; a full ring drops input
   and says how much with `GEV_LOST`. **The descriptor's last close or the server's end** (whoever else holds the

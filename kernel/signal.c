@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+#include "mmu.h"
 
 /* Unix signals (DESIGN D16, docs/d16-events-and-signals.md sections 4-7 and 14). Numbers and default actions as Linux.
  * The kernel keeps per process the masks (pending, blocked, caught, ignored, restart), one sa_mask per signal and one
@@ -364,13 +365,80 @@ void guest_wait(void)
  * emulate it, edit the saved registers and the PC, and sigreturn. */
 #pragma GCC push_options
 #pragma GCC optimize("Os")              /* cold */
+/* what an access error's frame f (its format fmt: a 68040's 7, a 68060's 4, a 68030's $A or $B) says: ACC_*, its address in *a (a 68030's
+ * instruction fetch: the PC) */
+int mmu_access(const u8 *f, u32 fmt, u32 *a)
+{
+    u32 st = *(const u32 *)(f + 0x0C);
+    if (fmt == 7) {                     /* SSW: TM, LK, RW */
+        *a = *(const u32 *)(f + 0x14);
+        st >>= 16;
+        return (st & 7) == 2 ? ACC_CODE : st & 0x200 ? ACC_LOCK : st & 0x100 ? ACC_RD : ACC_WR;
+    }
+    if (fmt == 4) {                     /* FSLW: IO, RW (3: read-modify-write) */
+        *a = *(const u32 *)(f + 0x08);
+        return st & 0x8000 ? ACC_CODE : (int)((st >> 23) & 3);
+    }
+    if ((fmt & 14) != 10)
+        return -1;
+    st = *(const u16 *)(f + 0x0A);      /* SSW: DF, RM, RW */
+    *a = *(const u32 *)(f + (st & 0x100 ? 0x10 : 2));
+    return !(st & 0x100) ? ACC_CODE : st & 0x80 ? ACC_LOCK : st & 0x40 ? ACC_RD : ACC_WR;
+}
+
+/* D57 22.14: a guest's access that memory protection stopped and that does no harm. A write to DMACON, a sprite's
+ * registers or a colour (what AmigaOS programs do in passing: no sprites while they measure, a colour of their own), or
+ * to an A3000's chips (a look whether a value stays):
+ * 1 done, the write is dropped; 2: the CPU would run the instruction again, so the guest's handler steps over it. A
+ * read of chip RAM that is not its own (SysInfo times it): 1, a page of nothing is there now and the read runs again.
+ * 0: a fault as before (the other chip registers need the whole machine). fr: the CPU's frame. */
+static int guest_access(struct proc *c, u8 *fr, u32 fmt)
+{
+    u32 fa;
+    int k = mmu_access(fr, fmt, &fa), rd = k == ACC_RD;
+    if (mmu_strict || (!rd && k != ACC_WR))
+        return 0;
+    if (rd) {
+        if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
+            return 0;
+    } else if (fa != 0xDFF096u && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000)
+        return 0;
+    if (fmt == 4)
+        return rd ? 1 : 2;
+    if (fmt != 7) {                     /* the 68030 */
+        if (!rd)
+            *(u16 *)(fr + 0x0A) &= (u16)~0x0100;        /* with DF clear the CPU takes the write as done */
+        return 1;
+    }
+    if (!rd && (fr[0x0C] & 0xF0))
+        return 0;                       /* (a MOVEM's write, to be continued) */
+    int r = rd ? 1 : 2;                 /* (no write-back: Emu68, its PC is the instruction's) */
+    for (u32 i = 0x0E; i <= 0x10; i += 2) {     /* write-backs 3 and 2: this write, and perhaps another one */
+        u32 ws = *(u16 *)(fr + i), a = *(u32 *)(fr + i * 4 - 0x20), d = *(u32 *)(fr + i * 4 - 0x1C);
+        if (!(ws & 0x80))
+            continue;
+        r = 1;
+        if ((a ^ (rd ? 0xDFF000u : fa)) < 0x2000)
+            continue;                   /* (dropped) */
+        u32 n = (0x0214u >> (ws >> 3 & 12)) & 7;        /* the size: 0 a long, 1 a byte, 2 a word */
+        if (!user_ok_wr(c, a, n))
+            return 0;
+        memcpy((void *)a, (u8 *)&d + 4 - n, n);
+    }
+    return r;
+}
+
 int guest_fault(u32 *rb, u32 vf)
 {
     struct proc *c = current;
     u32 b = SIGBIT(SIGILL), vec = vf & 0xFFFF, fmt = vf >> 16;
     u8 *fr = (u8 *)(rb + 15);
     u32 pc = *(u32 *)(fr + 2);
-    if ((vec != 4 && vec != 8 && vec != 10 && vec != 11) || (fmt != 0 && fmt != 2))
+    if (vec == 2) {
+        int r = guest_access(c, fr, fmt);
+        if (r != 2)
+            return r;
+    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11) || (fmt != 0 && fmt != 2))
         return 0;
     if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)
         return 0;                       /* zdb's breakpoint stays the debugger's */

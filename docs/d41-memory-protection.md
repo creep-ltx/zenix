@@ -306,7 +306,7 @@ faulting process for any user-mode exception. With protection on it first says w
 
 The line: `[kernel] pid 12 (crash): memory protection: a write to 0x1000 (the kernel's memory): killed (SIGSEGV)`,
 the owner found by the memory manager (`mem_owner_of`: the kernel's, `pid 7 (sh)`'s, shared code, free memory, or
-"no memory (the hardware, or nothing)" for the chips and unmapped space). Then the usual line and `proc_exit(139)`. The frame is never returned
+"no memory (hardware or nothing)" for the chips and unmapped space). Then the usual line and `proc_exit(139)`. The frame is never returned
 from, so the 040's pending write-backs and the 030's continuation state are simply dropped with the process. A fault
 in supervisor mode stays a panic (it would mean the kernel touched an address outside its windows, which section 3's
 refusal rules out).
