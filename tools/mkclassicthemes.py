@@ -1090,7 +1090,7 @@ THEMES = {
                  'gadget close left 4', 'gadget zoom right 17',
                  'gadget-y 3', 'gadget-gap 2', 'title-band 5 16', 'default-text text',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
-                 'scroll-arrows yes', 'title-height 24',
+                 'scroll-arrows yes', 'title-height 19',
                  '', '# suggested, never set by the theme: zenith-look\'s Themes page writes it on a click',
                  'suggest panel-menus window'],
         fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
