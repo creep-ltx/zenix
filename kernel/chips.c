@@ -310,7 +310,8 @@ KMMU static int valid(const struct ucopw *w, int i, u32 x)
 /* the stubs' window (5.4): sleep until a frame's start, then, with interrupts masked and the beam between line 1 and
  * XLINE - 2, send the Copper to its stub (COPJMP1: COP1LC is always one), where its WAIT holds it until line XLINE:
  * -> 0, interrupts masked (*sr), the strobe's time in *t0. After two frames missed in a row (a busy machine: the
- * woken caller came too late) the Copper is stopped instead (COPEN off; a MOVE under way lands before the dummy read ends) -> 1,
+ * woken caller came too late) it watches the beam for the next frame's start itself (at most a frame: no other process
+ * runs meanwhile). Missed three times so too, the Copper is stopped instead (COPEN off; a MOVE under way lands before the dummy read ends) -> 1,
  * and wclose starts it again at its stub (one frame shows the lists from their start mid-frame). A grab not on show
  * runs the kernel's list, never the server's: -> 0 at once, no strobe. Or -EINTR, -ENODEV */
 KMMU static long window(u16 *sr, u32 *t0, u32 *tries)
@@ -328,13 +329,18 @@ KMMU static long window(u16 *sr, u32 *t0, u32 *tries)
             *t0 = (u32)gfx_vwait(CONV_ASK) | 0x80000000u;      /* (the frame of the strobe) */
             return 0;
         }
-        if (*tries >= 2) {
+        if (*tries >= 5) {
             CUST16(0x096) = 0x0080;     /* DMACON: COPEN off */
             (void)CUST16(0x002);
             return 1;
         }
         irq_restore(s);
-        ++*tries;
+        if (++*tries > 2) {             /* (stopped at once before 2026-12-27: a drag's picture torn for a frame) */
+            u32 t = ticks;
+            while ((l = beam_line(), l < 1 || l >= XLINE - 6) && ticks - t < 5)
+                ;
+            continue;
+        }
         long n = gfx_vwait(CONV_ASK);
         if (n < 0)
             return n;

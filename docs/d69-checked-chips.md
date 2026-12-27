@@ -250,7 +250,10 @@ cuts nothing of theirs (displayd's interlace choice of the next field's stub is 
   NTSC): 0.8 ms of window a frame. The server's lists have from line 14 to the display window's first line (`DIW_V`,
   0x2C) for what must happen before the picture: 30 lines. D55's check (screen.c, `VBLINE * (DIW_V - X - 2)`) counts
   with them.
-- **A busy machine** (review A 6): the woken caller may come after line X - 2. After two frames missed in a row the kernel stops
+- **A busy machine** (review A 6): the woken caller may come after line X - 2. After two frames missed in a row the kernel
+  watches the beam for the next frame's start itself, without sleeping (at most 20 ms; kernel code is not preempted, so
+  only interrupts can make it miss; since 2026-12-27: stopped at once, the Copper drew the desktop again from the middle
+  of the frame, seen in dpy-mmu-test's drag). Missed three times so too, it stops
   the Copper instead (`COPEN` off, a dummy read so a MOVE under way lands), writes the group, and starts it again at its
   stub (a strobe, `COPEN` on, a strobe: an instruction run between them finds `COP2LC` rewritten by the stub before
   any jump through it); that frame shows the lists from their start mid-frame, once. So the call always progresses.

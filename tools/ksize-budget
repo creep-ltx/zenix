@@ -317,7 +317,8 @@ gfpu        300      0
 crashlog    400      0
 cache     1800     32
 gcon      5450     17
-chips     7000     80
+# 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
+chips     7050     80
 card      4000     96
 # 2026-12-24 (the file-system audit's fixes, branch fixfs: FS-01 the checks of block and inode numbers against the
 # volume's own tables and read-only after damage, FS-06 the blocks held back in the cache, FS-08 long names, FS-09,
