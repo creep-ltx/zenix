@@ -3329,7 +3329,7 @@ u32 c_OpenWorkBench(void) { return 0; }
 #define X(x) extern void zx_##x(void)
 F(Alert); F(SetIntVector); F(AddIntServer); F(RemIntServer); F(AllocMem); F(AllocAbs); F(FreeMem); F(AvailMem);
 F(Insert); F(AddHead); F(AddTail); F(Remove); F(RemHead); F(RemTail); F(Enqueue); F(FindName); F(FindTask);
-F(SetTaskPri); F(SetSignal); F(Wait); F(Signal); F(AllocSignal); F(FreeSignal); F(OldOpenLibrary); F(OpenLibrary);
+F(SetTaskPri); F(SetExcept); F(SetSignal); F(Wait); F(Signal); F(AllocSignal); F(FreeSignal); F(OldOpenLibrary); F(OpenLibrary);
 F(CloseLibrary); F(TaggedOpenLibrary); F(StackSwap); F(OpenResource); F(OpenDevice); F(CloseDevice); F(SetFunction); F(RawDoFmt); F(TypeOfMem); F(CopyMem);
 F(CacheControl); F(AllocVec); F(FreeVec); F(CreatePool); F(DeletePool); F(AllocPooled); F(FreePooled);
 F(InitRastPort); F(InitBitMap); F(AllocRaster); F(FreeRaster); F(AllocBitMap); F(FreeBitMap);
@@ -3374,7 +3374,7 @@ static const u16 exec_lvo[] = { 30, 108, 114, 120, 126, 132, 138, 144, 162, 168,
     474, 480, 180,
     78, 84, 90, 96, 102, 396, 402, 426, 486, 558, 564, 570, 576, 678, 720,
     150, 156, 504, 510, 516, 654, 660, 354, 360, 390,
-    186, 192, 594, 612, 282, 288 };
+    186, 192, 594, 612, 282, 288, 312 };
 static void (*const exec_fn[])(void) = { zx_Supervisor, zs_Alert, zs_rts, zx_Disable, zx_Enable, zx_Forbid,
     zx_Permit, zx_SetSR, zs_SetIntVector, zs_AddIntServer, zs_RemIntServer, zs_AllocMem, zs_AllocAbs, zs_FreeMem,
     zs_AvailMem, zs_Insert, zs_AddHead, zs_AddTail, zs_Remove, zs_RemHead, zs_RemTail, zs_Enqueue, zs_FindName,
@@ -3390,7 +3390,7 @@ static void (*const exec_fn[])(void) = { zx_Supervisor, zs_Alert, zs_rts, zx_Dis
     zs_ObtainSemaphore, zs_AttemptSemaphore,
     zx_SuperState, zx_UserState, zs_RawIOInit, zs_RawMayGetChar, zs_RawPutChar, zs_CreateIORequest,
     zs_DeleteIORequest, zs_AddPort, zs_RemPort, zs_FindPort,
-    zs_Allocate, zs_Deallocate, zs_FindSemaphore, zs_SumKickData, zs_AddTask, zs_RemTask };
+    zs_Allocate, zs_Deallocate, zs_FindSemaphore, zs_SumKickData, zs_AddTask, zs_RemTask, zs_SetExcept };
 static const u16 gfx_lvo[] = { 192, 222, 228, 270, 288, 384, 456, 462, 390, 492, 498, 918, 924, 882, 852, 198,
     72, 78, 66, 474, 54, 60, 240, 342, 348, 354, 306, 234, 888, 960, 1050,
     792, 798, 300, 408, 414, 246, 336, 708, 588, 216, 210, 966, 972, 942,

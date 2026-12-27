@@ -134,7 +134,7 @@ extern void gs_Supervisor(void), gs_Alert(void), gs_Disable(void), gs_Enable(voi
     gs_SetSR(void), gs_Allocate(void), gs_Deallocate(void), gs_AllocMem(void), gs_FreeMem(void), gs_AvailMem(void),
     gs_Insert(void), gs_AddHead(void), gs_AddTail(void), gs_Remove(void), gs_RemHead(void), gs_RemTail(void),
     gs_Enqueue(void), gs_FindName(void), gs_AddTask(void), gs_RemTask(void), gs_FindTask(void), gs_SetTaskPri(void),
-    gs_SetSignal(void), gs_Wait(void), gs_Signal(void), gs_AllocSignal(void), gs_FreeSignal(void), gs_AddPort(void),
+    gs_SetSignal(void), gs_SetExcept(void), gs_Wait(void), gs_Signal(void), gs_AllocSignal(void), gs_FreeSignal(void), gs_AddPort(void),
     gs_RemPort(void), gs_PutMsg(void), gs_GetMsg(void), gs_ReplyMsg(void), gs_WaitPort(void), gs_FindPort(void),
     gs_OldOpenLibrary(void), gs_CloseLibrary(void), gs_OpenLibrary(void), gs_RawDoFmt(void), gs_TypeOfMem(void),
     gs_InitSemaphore(void), gs_ObtainSemaphore(void), gs_ReleaseSemaphore(void), gs_AttemptSemaphore(void),
@@ -156,7 +156,7 @@ static const u16 exec_lvo[] = {
     ZL_exec_CopyMemQuick, ZL_exec_CacheClearU, ZL_exec_CacheClearE, ZL_exec_CacheControl, ZL_exec_CreateMsgPort,
     ZL_exec_DeleteMsgPort, ZL_exec_AllocVec, ZL_exec_FreeVec, 696, 702, 708, 714,
     444, 450, 456, 462, 468, 474, 480, 654, 660, 222, 228, 84, 204, 396, 402, 678, 720, 420, 732,    /* the pools: V39 */
-    ZL_exec_AddIntServer, ZL_exec_RemIntServer, ZL_exec_Cause, ZL_exec_OpenResource };     /* 22 */
+    ZL_exec_AddIntServer, ZL_exec_RemIntServer, ZL_exec_Cause, ZL_exec_OpenResource, ZL_exec_SetExcept };     /* 22 */
 static void (*const exec_fn[])(void) = {
     gs_Supervisor, gs_Alert, gs_Disable, gs_Enable, gs_Forbid, gs_Permit, gs_SetSR, gs_Allocate, gs_Deallocate,
     gs_AllocMem, gs_FreeMem, gs_AvailMem, gs_Insert, gs_AddHead, gs_AddTail, gs_Remove, gs_RemHead, gs_RemTail,
@@ -169,7 +169,7 @@ static void (*const exec_fn[])(void) = {
     gs_OpenDevice, gs_CloseDevice, gs_DoIO, gs_SendIO, gs_CheckIO, gs_WaitIO, gs_AbortIO, gs_CreateIORequest,
     gs_DeleteIORequest, gs_AllocEntry, gs_FreeEntry, gs_MakeLibrary, gs_AllocAbs, gs_AddLibrary, gs_RemLibrary,
     gs_ObtainSemaphore, gs_AttemptSemaphore, gs_SetFunction, gs_StackSwap,
-    gs_AddIntServer, gs_RemIntServer, gs_Cause, gs_OpenResource };    /* the shared forms: the exclusive ones (one task runs at a time) */
+    gs_AddIntServer, gs_RemIntServer, gs_Cause, gs_OpenResource, gs_SetExcept };    /* the shared forms: the exclusive ones (one task runs at a time) */
 extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Input(void), gs_Output(void),
     gs_Seek(void), gs_DeleteFile(void), gs_Lock(void), gs_UnLock(void), gs_DupLock(void), gs_Examine(void),
     gs_CurrentDir(void), gs_IoErr(void), gs_SetIoErr(void), gs_Delay(void), gs_DateStamp(void),

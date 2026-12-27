@@ -246,6 +246,7 @@ u32 zt_exit_child(u32 code);            /* dos Exit in a task that is not the fi
 u32 c_Wait(u32 sigs);
 void c_Signal(u32 task, u32 sigs);
 u32 c_SetSignal(u32 sigs, u32 mask);
+u32 c_SetExcept(u32 sigs, u32 mask);
 void c_Cause(struct zint *iv);
 void zb_port_put(u8 *mp, struct znode *m, u8 type);   /* blibs.c: a message onto a port, its task told */
 int zb_audio_busy(void);                /* blibload.c: 1 while audio.device has writes queued or playing */

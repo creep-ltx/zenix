@@ -628,6 +628,7 @@ zb_putch:
     CF  zs_FindTask, c_FindTask, 1, %a1
     CFS zs_SetTaskPri, c_SetTaskPri, 2, %a1, %d0
     CF  zs_SetSignal, c_SetSignal, 2, %d0, %d1
+    CF  zs_SetExcept, c_SetExcept, 2, %d0, %d1
     CF  zs_Wait, c_Wait, 1, %d0
     CFS zs_Signal, c_Signal, 2, %a1, %d0
     CFS zs_AddTask, c_AddTask, 3, %a1, %a2, %a3

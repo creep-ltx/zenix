@@ -1953,7 +1953,12 @@ ends the playing write after its current cycle, `ADCMD_WAITCYCLE` is replied whe
 audio.device has writes on it: a program's own level 4 handlers (`SetIntVector`, as module players have) are called
 as before for the other channels.
 
-**Not built** (each named if a program asks): task exceptions (`SetExcept`, `tc_ExceptCode`), traps (`AllocTrap`),
+**Task exceptions** (2026-12-27; Rift stopped at `SetExcept`): a signal of `tc_SigExcept` that has come calls
+`tc_ExceptCode` in the task (d0 the signals, a1 `tc_ExceptData`, a6 exec), those signals off as exceptions meanwhile;
+what the code returns is on again. ZINE does it when the task itself calls `SetExcept`, `SetSignal` or `Wait` (a
+sleeping task is woken for it), not in the middle of the task's own code as exec does.
+
+**Not built** (each named if a program asks): traps (`AllocTrap`),
 `tc_Switch`/`tc_Launch` hooks, a CLI for a new process (`NP_Cli`), `RunCommand`, `SystemTagList`. **Limits:** the
 number of tasks is what memory allows; a task's stack has no guard (as on AmigaOS).
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* ztask (d29 16.16): more than one task. Child processes from dos CreateNewProc and a plain task from exec AddTask,
- * each check named when it fails; "ztask: all 9 parts right" and 0, else 1. The parts:
+ * each check named when it fails; "ztask: all 10 parts right" and 0, else 1. The parts:
  *  A  a child of higher priority runs at once when made; 100 signals ping-ponged, each Signal switching at once
  *  B  10 messages to the child's pr_MsgPort and back by ReplyMsg (a child of lower priority: it runs while we wait)
  *  C  preemption from an interrupt: a vertical blank server signals a child of higher priority while this task
@@ -11,6 +11,8 @@
  *  G  AddTask and RemTask of another task; FindTask finds it, then not
  *  H  a child that calls dos Exit(7): its NP_ExitCode hook gets 7 and it is gone; the session goes on
  *  I  with an FPU: FP0 kept for each task across 20 switches (the FPU's state saved and restored)
+ *  J  a task exception: SetExcept gives the old mask, SetSignal's signal calls tc_ExceptCode with d0 the signals and
+ *     a1 tc_ExceptData, the signal is taken, and what the code returns is an exception again
  * Every child is gone at the end (FindTask). Position-independent code; a4 the data. */
 #include "zt.i"
 #define LVO_AddIntServer -168
@@ -19,6 +21,7 @@
 #define LVO_RemTask     -288
 #define LVO_FindTask    -294
 #define LVO_SetSignal   -306
+#define LVO_SetExcept   -312
 #define LVO_Wait        -318
 #define LVO_Signal      -324
 #define LVO_AllocSignal -330
@@ -346,7 +349,7 @@ partH:
 partI:
     move.w  296(%a6),%d0            /* AttnFlags: AFF_68881, AFF_68882, AFF_FPU40 */
     and.w   #0x70,%d0
-    beq.w   done
+    beq.w   partJ
     clr.l   V(vstarted)
     clr.l   V(vcnt)
     clr.l   V(vfbad)
@@ -379,9 +382,52 @@ partI:
     bsr.w   gone
     lea     sayfpu(%pc),%a0
     bsr.w   say
-    bra.s   done
+    bra.s   partJ
 9:  lea     nI0(%pc),%a0
     bsr.w   wrong
+
+/* ---- J: a task exception ---- */
+partJ:
+    move.l  V(vmain),%a2
+    clr.l   V(vexn)
+    clr.l   V(vexs)
+    lea     V(vexn),%a0
+    move.l  %a0,38(%a2)             /* tc_ExceptData */
+    lea     exhand(%pc),%a0
+    move.l  %a0,42(%a2)             /* tc_ExceptCode */
+    moveq   #0,%d0
+    move.l  V(vmsig),%d1
+    jsr     LVO_SetSignal(%a6)
+    move.l  V(vmsig),%d0
+    move.l  %d0,%d1
+    jsr     LVO_SetExcept(%a6)
+    move.l  %d0,%d5                 /* the mask before: 0 */
+    moveq   #1,%d4                  /* twice: the code's answer turned it on again */
+1:  move.l  V(vmsig),%d0
+    move.l  %d0,%d1
+    jsr     LVO_SetSignal(%a6)
+    dbra    %d4,1b
+    moveq   #0,%d0
+    moveq   #0,%d1
+    jsr     LVO_SetSignal(%a6)
+    and.l   V(vmsig),%d0            /* taken: not there any more */
+    or.l    %d0,%d5
+    moveq   #0,%d0
+    move.l  V(vmsig),%d1
+    jsr     LVO_SetExcept(%a6)
+    cmp.l   V(vmsig),%d0
+    bne.s   2f
+    tst.l   %d5
+    bne.s   2f
+    cmp.l   #2,V(vexn)
+    bne.s   2f
+    move.l  V(vexs),%d0
+    cmp.l   V(vmsig),%d0
+    beq.s   3f
+2:  lea     nJ0(%pc),%a0
+    bsr.w   wrong
+3:  clr.l   42(%a2)
+    clr.l   38(%a2)
 
 done:
     tst.l   %d7
@@ -400,6 +446,11 @@ done:
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
 
+/* exhand: tc_ExceptCode, d0 the signals, a1 &vexn; d0 back: these again */
+exhand:
+    addq.l  #1,(%a1)
+    move.l  %d0,4(%a1)
+    rts
 /* spawn(a0 entry, a1 name, d0 priority) -> d0 the process (CreateNewProc); a6 exec again */
 spawn:
     lea     V(vtags),%a5
@@ -580,7 +631,7 @@ nameF:  .asciz "ztf"
 nameG:  .asciz "ztg"
 nameH:  .asciz "zth"
 nameI:  .asciz "zti"
-allright: .asciz "ztask: all 9 parts right\n"
+allright: .asciz "ztask: all 10 parts right\n"
 sayfpu: .asciz "ztask: FP0 kept for each task\n"
 nA0:    .asciz "ztask: wrong: A: CreateNewProc gave no process\n"
 nA1:    .asciz "ztask: wrong: A: the child of higher priority did not run at once\n"
@@ -606,6 +657,7 @@ nH0:    .asciz "ztask: wrong: H: CreateNewProc gave no process\n"
 nH1:    .asciz "ztask: wrong: H: the exit hook did not get Exit's code 7\n"
 nI0:    .asciz "ztask: wrong: I: CreateNewProc gave no process\n"
 nI1:    .asciz "ztask: wrong: I: FP0 not kept across the switches\n"
+nJ0:    .asciz "ztask: wrong: J: the task exception was not called as it should be\n"
 ngone:  .asciz "ztask: wrong: a finished task is still there\n"
     .balign 4
 tags:   .long NP_Entry, 0, NP_Name, 0, NP_Priority, 0, NP_ExitCode, 0, 0, 0
@@ -625,6 +677,8 @@ vflag:  .long 0
 vgran:  .long 0
 vexit:  .long 0
 vfbad:  .long 0
+vexn:   .long 0
+vexs:   .long 0
 vtags:  .space 40
 vmsg:   .space 24
 vint:   .space 24

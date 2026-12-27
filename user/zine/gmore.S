@@ -45,7 +45,6 @@ gm_getcc:
     MORE 0, 102, c_InitResident, 2, %a1, %d1
     ENTRY 0, 114, gm_nop                /* Debug */
     ENTRY 0, 162, gm_zero               /* SetIntVector */
-    ENTRY 0, 312, gm_zero               /* SetExcept */
     MORE 0, 342, g_AllocTrap, 1, %d0
     MORE 0, 348, g_FreeTrap, 1, %d0
     ENTRY 0, 426, gm_nop                /* SumLibrary */

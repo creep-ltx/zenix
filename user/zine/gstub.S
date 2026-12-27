@@ -294,6 +294,7 @@ gx_jumptable:
     CF  gs_FindTask, c_FindTask, 1, %a1
     CF  gs_SetTaskPri, g_SetTaskPri, 2, %a1, %d0
     CF  gs_SetSignal, c_SetSignal, 2, %d0, %d1
+    CF  gs_SetExcept, c_SetExcept, 2, %d0, %d1
     CF  gs_Wait, c_Wait, 1, %d0
     CF  gs_Signal, c_Signal, 2, %a1, %d0
     CF  gs_AllocSignal, c_AllocSignal, 1, %d0

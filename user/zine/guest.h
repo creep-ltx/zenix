@@ -415,6 +415,7 @@ void c_FreeSignal(u32 n);
 void c_Signal(u8 *task, u32 sigs);
 u32 c_Wait(u32 mask);
 u32 c_SetSignal(u32 nw, u32 mask);
+u32 c_SetExcept(u32 nw, u32 mask);
 void c_PutMsg(u8 *port, u8 *msg);
 u32 c_GetMsg(u8 *port);
 void c_ReplyMsg(u8 *msg);

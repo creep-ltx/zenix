@@ -315,6 +315,18 @@ void c_Signal(u8 *t, u32 sigs)
     gx_resched();
 }
 
+/* task exceptions, as the blob's (btask.c excepts): at SetExcept, SetSignal and Wait */
+#define EXCODE(t) P32(t, 42)            /* tc_ExceptCode; tc_ExceptData at 38 (exec/tasks.h) */
+static void excepts(u8 *t)
+{
+    u32 got;
+    while (EXCODE(t) && (got = P32(t, ZO_Task_tc_SigRecvd) & P32(t, ZO_Task_tc_SigExcept))) {
+        P32(t, ZO_Task_tc_SigRecvd) &= ~got;
+        P32(t, ZO_Task_tc_SigExcept) &= ~got;
+        P32(t, ZO_Task_tc_SigExcept) |= gx_libcall(EXCODE(t), (u32)G.exec, got, 0, 0, P32(t, 38));
+    }
+}
+
 u32 c_Wait(u32 mask)
 {
     u8 *t = THIS;
@@ -322,6 +334,9 @@ u32 c_Wait(u32 mask)
         gx_ints(gx_now());              /* (a program that never waits long: its interrupts too) */
         gx_deferred();
         fold_breaks();
+        u32 ex = EXCODE(t) ? P32(t, ZO_Task_tc_SigExcept) : 0;
+        if (ex)
+            excepts(t);
         if (P32(t, ZO_Task_tc_SigRecvd) & mask) {
             gx_resched();               /* (22.6: a better task an interrupt has woken goes first, or one whose signal
                                          * is always there already keeps the CPU: a scope slower than the frames) */
@@ -330,7 +345,7 @@ u32 c_Wait(u32 mask)
             return got;
         }
         gx_flush_all();                 /* what the program drew is shown before it waits (12.5) */
-        P32(t, ZO_Task_tc_SigWait) = mask;
+        P32(t, ZO_Task_tc_SigWait) = mask | ex;
         P8(t, ZO_Task_tc_State) = TS_WAIT;
         c_AddTail(WAITQ, (struct znode *)t);
         schedule();
@@ -348,6 +363,18 @@ u32 c_SetSignal(u32 nw, u32 mask)
     u8 *t = THIS;
     u32 old = P32(t, ZO_Task_tc_SigRecvd);
     P32(t, ZO_Task_tc_SigRecvd) = (old & ~mask) | (nw & mask);
+    if (P32(t, ZO_Task_tc_SigExcept) && !gx_async)
+        excepts(t);
+    return old;
+}
+
+u32 c_SetExcept(u32 nw, u32 mask)
+{
+    u8 *t = THIS;
+    u32 old = P32(t, ZO_Task_tc_SigExcept);
+    P32(t, ZO_Task_tc_SigExcept) = (old & ~mask) | (nw & mask);
+    if (!gx_async)
+        excepts(t);
     return old;
 }
 

@@ -382,6 +382,39 @@ void c_Signal(u32 t, u32 sigs)
     zt_en(s);
 }
 
+/* task exceptions (exec's autodocs, SetExcept): a signal of tc_SigExcept that has come calls tc_ExceptCode in the task,
+ * d0 the signals, a1 tc_ExceptData, those signals off as exceptions meanwhile; what it returns are on again. ZINE does
+ * it when the task calls SetExcept, SetSignal or Wait, not in the middle of its own code (d29 16.16) */
+#define EXDATA(t) (*(u32 *)((t) + 38))  /* tc_ExceptData, tc_ExceptCode (exec/tasks.h) */
+#define EXCODE(t) (*(u32 *)((t) + 42))
+static void excepts(u32 t)
+{
+    for (;;) {
+        u16 s = zt_dis();
+        u32 got = EXCODE(t) ? T32(t, tc_SigRecvd) & T32(t, tc_SigExcept) : 0;
+        T32(t, tc_SigRecvd) &= ~got;
+        T32(t, tc_SigExcept) &= ~got;
+        zt_en(s);
+        if (!got)
+            return;
+        got = zb_libcall(EXCODE(t), ZEXEC, got, 0, 0, EXDATA(t));
+        s = zt_dis();
+        T32(t, tc_SigExcept) |= got;
+        zt_en(s);
+    }
+}
+
+u32 c_SetExcept(u32 sigs, u32 mask)
+{
+    u32 t = THIS;
+    u16 s = zt_dis();
+    u32 old = T32(t, tc_SigExcept);
+    T32(t, tc_SigExcept) = (old & ~mask) | (sigs & mask);
+    zt_en(s);
+    excepts(t);
+    return old;
+}
+
 u32 c_SetSignal(u32 sigs, u32 mask)
 {
     u32 t = THIS;
@@ -389,6 +422,8 @@ u32 c_SetSignal(u32 sigs, u32 mask)
     u32 old = T32(t, tc_SigRecvd);
     T32(t, tc_SigRecvd) = (old & ~mask) | (sigs & mask);
     zt_en(s);
+    if (T32(t, tc_SigExcept))
+        excepts(t);
     return old;
 }
 
@@ -398,6 +433,9 @@ u32 c_Wait(u32 sigs)
 {
     u32 t = THIS;
     for (;;) {
+        u32 ex = EXCODE(t) ? T32(t, tc_SigExcept) : 0;
+        if (ex)
+            excepts(t);
         u16 s = zt_dis();
         u32 got = T32(t, tc_SigRecvd) & sigs;
         if (got)
@@ -406,7 +444,7 @@ u32 c_Wait(u32 sigs)
         if (got)
             return got;
         if (zt_on && sigs) {
-            T32(t, tc_SigWait) = sigs;
+            T32(t, tc_SigWait) = sigs | ex;
             if (zt_yield(ZT_WAIT))
                 continue;
             poll();                     /* in supervisor mode: no switch, so round as for one task */
