@@ -11,6 +11,7 @@ static int m_read(void *c, uint32_t blk, void *buf)
     struct zmem *m = c;
     if (blk >= m->dev.nblocks) return -1;
     m->reads++;
+    if (m->failr && !--m->failr) return -1;
     memcpy(buf, m->img + ((size_t)blk << m->dev.bshift), (size_t)1 << m->dev.bshift);
     return 0;
 }

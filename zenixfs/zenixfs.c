@@ -1133,15 +1133,18 @@ static int f_map_hole(struct zenixfs *fs, u32 ino, u32 lb, u32 phys, u32 cnt)
     int e = ext_floor(fs, ino, lb, &s, &p, &n);
     if (e && e != ZENIXFS_ENOENT) return e;
     if (!e && s + n == lb && p + n == phys) { ls = s; lp = p; ln = n + cnt; }
+    u32 rs, rp, rn;                                          /* looked up before anything changes: a read error is then only an error */
+    e = ext_floor(fs, ino, lb + cnt, &rs, &rp, &rn);
+    if (e && e != ZENIXFS_ENOENT) return e;
+    int join = !e && rs == lb + cnt && rp == phys + cnt;
     e = ext_put(fs, ino, ls, lp, ln);
     if (e) return e;
-    u32 rs, rp, rn;
-    e = ext_floor(fs, ino, lb + cnt, &rs, &rp, &rn);
-    if (!e && rs == lb + cnt && rp == lp + ln) {
-        e = ext_del(fs, ino, rs); if (e) return e;
-        e = ext_put(fs, ino, ls, lp, ln + rn); if (e) return e;
-    } else if (e && e != ZENIXFS_ENOENT) return e;
-    return 0;
+    if (join) {
+        e = ext_del(fs, ino, rs);
+        if (!e) e = ext_put(fs, ino, ls, lp, ln + rn);
+        if (e) fs->failed = 1;                               /* half changed, and the callers free the blocks: never committed */
+    }
+    return e;
 }
 /* map logical block lb to phys, replacing and freeing any old mapping; merges neighbours */
 static int f_map_set(struct zenixfs *fs, u32 ino, u32 lb, u32 phys)
@@ -1152,9 +1155,11 @@ static int f_map_set(struct zenixfs *fs, u32 ino, u32 lb, u32 phys)
         u32 old = p + (lb - s);
         if (old == phys) return 0;
         e = ext_del(fs, ino, s); if (e) return e;
-        if (lb > s) { e = ext_put(fs, ino, s, p, lb - s); if (e) return e; }
-        if (lb + 1 < s + n) { e = ext_put(fs, ino, lb + 1, old + 1, s + n - lb - 1); if (e) return e; }
-        free_block(fs, old);
+        if (lb > s) e = ext_put(fs, ino, s, p, lb - s);
+        if (!e && lb + 1 < s + n) e = ext_put(fs, ino, lb + 1, old + 1, s + n - lb - 1);
+        if (!e) { free_block(fs, old); e = f_map_hole(fs, ino, lb, phys, 1); }
+        if (e) fs->failed = 1;                               /* the old extent is gone and not all of it is back: never committed */
+        return e;
     }
     return f_map_hole(fs, ino, lb, phys, 1);
 }
@@ -1309,7 +1314,10 @@ static int f_write_blocks(struct zenixfs *fs, u32 ino, u64 off, const u8 *buf, u
     u32 done = 0; int e;
     while (done < len) {
         e = pressure_blk(fs); if (e) return e;
-        if (!room(fs, 4)) return ZENIXFS_ENOSPC;                       /* the data block, the extent change and the inode */
+        if (!room(fs, 4)) {                                            /* the data block, the extent change and the inode */
+            if (fs->npend && (e = commit(fs))) return e;               /* the blocks this write replaced so far are free after it */
+            if (!room(fs, 4)) return ZENIXFS_ENOSPC;
+        }
         u64 pos = off + done; u32 lb = (u32)(pos >> fs->bshift), bo = (u32)(pos & (fs->B - 1)), chunk = fs->B - bo;
         if (chunk > len - done) chunk = len - done;
         int run = !bo && fs->writen ? write_run(fs, ino, lb, buf + done, (len - done) >> fs->bshift) : 0;

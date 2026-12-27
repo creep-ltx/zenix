@@ -14,6 +14,7 @@ struct zmem {
     struct zlog *log; size_t nlog, caplog;
     unsigned reads, writes, flushes, readns, writens;
     unsigned failn;                      /* > 0: the failn-th zmem_writen from now writes half of its blocks and fails */
+    unsigned failr;                      /* > 0: the failr-th single-block read from now fails, once */
 };
 struct zmem *zmem_new(uint32_t bshift, uint32_t nblocks, int record);
 struct zmem *zmem_clone(const struct zmem *src);          /* copy of the image, no log */

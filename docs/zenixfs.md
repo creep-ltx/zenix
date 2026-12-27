@@ -121,7 +121,9 @@ Nothing committed points at a new block, so a power cut there costs nothing, and
 the disk before the record that names it. Such a block is not in the cache: changing it again before the commit takes a new
 block and the old one is free after the commit. Parts of blocks, blocks already changed in the cache, a nearly full volume and a
 cache half full of changes take the old way, block by block. A request that fails is answered `EIO` to the
-writer and leaves the file as it was. Tests: `runs`, `runcut` (every prefix and random subsets of the writes, on a small
+writer and leaves the file as it was. A write over old blocks on a nearly full volume commits in its middle when the room runs
+out, so the blocks it replaced are free again. An error halfway through a change of the extents (a bad block in the tree) stops
+the volume from being written: before, the next commit could have made a used block free. Tests: `runs-full`, `readfail`, `runs`, `runcut` (every prefix and random subsets of the writes, on a small
 volume whose free blocks go round several times; reuse of blocks before the commit makes it fail), `bigvol`, `bigpower`.
 
 **Z8. Free space = bitmap, windowed**, one bit per block, with a per-bitmap-block free count so the allocator

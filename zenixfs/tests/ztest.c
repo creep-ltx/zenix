@@ -588,6 +588,65 @@ static int test_runs(void)
     return 0;
 }
 
+/* a big write over a file on a nearly full volume: the replaced blocks come back by a commit in its middle, not ENOSPC */
+static int test_runs_full(void)
+{
+    enum { MB = 1 << 20 };
+    static uint8_t a[MB], r[MB];
+    for (int bs = 10; bs <= 12; bs++) for (int runs = 0; runs < 2; runs++) for (int call = 65536; call <= MB; call *= 16) {
+        uint32_t B = 1u << bs, f, g;
+        struct zmem *m = zmem_new(bs, 8u << (20 - bs), 0);
+        struct zenixfs *fs; struct zenixfs_statfs st;
+        CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0 && zenixfs_mount(&fs, &m->dev, 48) == 0);
+        if (runs) zenixfs_set_writen(fs, zmem_writen);
+        memset(a, 1, MB);
+        CHECK(zenixfs_create(fs, ZENIXFS_ROOT_INO, "f", 1, 0644, 0, 0, &f) == 0 && zenixfs_write(fs, f, 0, a, MB) == MB);
+        CHECK(zenixfs_create(fs, ZENIXFS_ROOT_INO, "g", 1, 0644, 0, 0, &g) == 0 && zenixfs_sync(fs) == 0);
+        for (uint64_t o = 0; ; o += B) {          /* the rest filled down to 300 KB */
+            CHECK(zenixfs_statfs(fs, &st) == 0);
+            if (st.bfree * B < 300000 + 8u * MB / 50) break;
+            CHECK(zenixfs_write(fs, g, o, a, B) == (int)B);
+        }
+        CHECK(zenixfs_sync(fs) == 0);
+        memset(a, 2, MB);
+        for (int o = 0; o < MB; o += call) CHECK(zenixfs_write(fs, f, o, a + o, call) == call);
+        CHECK(zenixfs_read(fs, f, 0, r, MB) == MB && !memcmp(r, a, MB) && zenixfs_sync(fs) == 0 && zenixfs_fsck(fs, logmsg, NULL) == 0);
+        CHECK(zenixfs_unmount(fs) == 0);
+        zmem_free(m);
+    }
+    return 0;
+}
+/* one read of the tree fails somewhere in a write, at every place where the next extent may be in another leaf: an error,
+ * and what is committed after it is sound (no block both used and free: the next file would be written over this one) */
+static int test_readfail(void)
+{
+    static uint8_t a[32768];
+    memset(a, 1, sizeof a);
+    int errs = 0, stopped = 0;
+    for (int runs = 0; runs < 2; runs++) for (int over = 0; over < 2; over++)
+        for (uint32_t gap = 0; gap < 60; gap++) for (unsigned k = 1; k < 9; k++) {
+            struct zmem *m = zmem_new(10, 4096, 0);
+            struct zenixfs *fs; uint32_t f;
+            CHECK(zenixfs_mkfs(&m->dev, NULL, 0, 5) == 0 && zenixfs_mount(&fs, &m->dev, 48) == 0);
+            CHECK(zenixfs_create(fs, ZENIXFS_ROOT_INO, "f", 1, 0644, 0, 0, &f) == 0);
+            for (uint32_t q = 0; q < 120; q++)           /* many extents: a leaf holds about forty */
+                for (uint32_t z = 0; z < (over ? 8u : 1u); z++) CHECK(zenixfs_write(fs, f, (uint64_t)(q * 16 + z * 2) * 1024, a, 1024) == 1024);
+            CHECK(zenixfs_unmount(fs) == 0 && zenixfs_mount(&fs, &m->dev, 48) == 0);
+            if (runs) zenixfs_set_writen(fs, zmem_writen);
+            m->failr = k;
+            int len = over ? 16384 : 15360, e = zenixfs_write(fs, f, (uint64_t)(gap * 32 + !over) * 1024, a, len), hit = !m->failr;
+            m->failr = 0;
+            CHECK(e == len || (e < 0 && hit));
+            errs += e < 0;
+            if (zenixfs_sync(fs)) { stopped++; zenixfs_unmount(fs); CHECK(zenixfs_mount(&fs, &m->dev, 48) == 0); }
+            CHECK(zenixfs_fsck(fs, logmsg, NULL) == 0);
+            zenixfs_unmount(fs); zmem_free(m);
+        }
+    printf("  a failed read in a write: %d writes answered an error, %d volumes stopped being written, all sound\n", errs, stopped);
+    CHECK(errs > 100);
+    return 0;
+}
+
 /* ---------- 5. full volume: unlink must still work, and space comes back ---------- */
 static int test_full(void)
 {
@@ -1107,7 +1166,7 @@ int main(int argc, char **argv)
     const char *only = argc > 2 ? argv[2] : NULL;
     rs ^= seed * 0x9E3779B97F4A7C15ull; for (int i = 0; i < 10; i++) rnd();
     struct { const char *name; int (*fn)(void); } tests[] = {
-        { "basic", test_basic }, { "random", test_random }, { "powercut", test_powercut }, { "runcut", test_runcut }, { "runs", test_runs },
+        { "basic", test_basic }, { "random", test_random }, { "powercut", test_powercut }, { "runcut", test_runcut }, { "runs", test_runs }, { "runs-full", test_runs_full }, { "readfail", test_readfail },
         { "bitflip", test_bitflip }, { "full", test_full }, { "orphan", test_orphan }, { "collide", test_collide }, { "readdir-delete", test_readdir_delete },
         { "crafted", test_crafted }, { "crafted-extent", test_crafted_extent }, { "readonly", test_readonly }, { "bigvol", test_bigvol }, { "bigpower", test_bigpower },
         { "renamecut", test_renamecut }, { "round2", test_round2 }, { "round2-geometry", test_round2_geometry },
