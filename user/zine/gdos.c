@@ -1612,6 +1612,16 @@ static int as_name(const char *in, char *out)
     out[n] = 0;
     return 0;
 }
+static int as_find(const char *name);
+/* for gcmd.c (22.5): an assign taken away; a handle's descriptor (-1: none, a console window); the current folder */
+void gx_assign_drop(const char *name)
+{
+    int i = as_find(name);
+    if (i > 0)                          /* (SYS: stays) */
+        memset(&as[i], 0, sizeof as[i]);
+}
+int gx_fh_fd(u32 fh) { return con_of(fh) >= 0 ? -1 : fd_of(fh); }
+const char *gx_cwd(void) { u8 *t = THIS; return lk_path(is_proc(t) ? P32(t, ZO_Process_pr_CurrentDir) : 0); }
 static int as_find(const char *name)
 {
     for (int i = 0; i < NASSIGN; i++)

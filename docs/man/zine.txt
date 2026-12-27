@@ -369,6 +369,16 @@ DESCRIPTION
     (workbench, iffparse with the clipboard, datatypes, rexxsyslib) are
     there; Zenix's tests never use MUI 3.8.
 
+    Commands: a guest that runs a command line (Execute, SystemTagList)
+    gets what Zenix has. An AmigaOS program, by its name or in C:, runs
+    as a guest of its own, with its arguments, its <, > and >>, in the
+    same folder; the caller waits for it, unless the line starts with
+    "run". LhA's and LZX's x and e are unlha(1) and unlzx(1), Delete
+    is done here (no patterns, never a whole volume), Assign changes the
+    guest's assigns, Execute runs a file of such lines. Other commands
+    of AmigaOS's are not run, and the guest is told they failed where
+    the call can say so.
+
     Music players: a program that plays by itself (HippoPlayer 2.45)
     runs as a guest. It gets the vertical blank's interrupts
     (AddIntServer) and those of CIA-A's timer B (ciaa.resource), on

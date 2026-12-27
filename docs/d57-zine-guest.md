@@ -3291,3 +3291,25 @@ uninstalls.
   a blit of the display server's. reqtools.library's requester has no frame. Its file requesters and preferences are
   not tried.
 - audio.device's own playing; a timer for a second guest at the same time.
+
+### 22.5 Commands (2026-12-27): Execute, SystemTagList
+
+`user/zine/gcmd.c`. HippoPlayer unpacks an archived song with `c:lha >nil: x -IqmMNQw "FILE"` in a folder of its own, takes
+the folder away with `c:delete FOLDER ALL QUIET`, and starts a program chosen in a requester with `run NAME`. There
+is no AmigaOS Shell here, so a command line is done by what Zenix has:
+
+- An AmigaOS program (the name as given, then `C:NAME`) runs as a guest of its own, `zine -g`, a process beside the
+  caller's: its arguments as typed, `<`, `>` and `>>`, the caller's current directory. The caller waits (its other
+  processes and its interrupts go on: a player plays on) and gets the return code; `run` and `SYS_Asynch` do not wait.
+  It is another process, so the two do not see each other's ports or memory.
+- LhA's and LZX's `x` and `e` are `unlha` and `unlzx` (their own switches are left out; a last `FOLDER/` is `-d`). The
+  prefix's own `C:lha`, when there is one, goes first.
+- `Delete`: the runtime's own, with `ALL` through `rm -r`. A volume or an assign itself and patterns are refused.
+- `Assign` changes the assign table (D29 16.8's parser), `Execute FILE` runs a file's lines (at most 8 KB; no `.KEY`, no `IF`).
+- Another command of AmigaOS's (`zx_known`) is not run and says so: SystemTagList answers 20; Execute, which cannot tell
+  a return code, DOSTRUE. A name that is nothing: DOSFALSE or -1, IoErr 205.
+
+`FindCliProc` and `MaxCli` know the one Shell process, the program itself. `DisplayAlert` is a requester on the desktop
+("Continue" and "Cancel"; "OK" for a dead end). `RunCommand` is not there. The runtime grew by 9 KB of code.
+
+`tools/zine-guest-test.sh` part x: `gexe`'s checks of each of these, and an alert answered both ways from the keyboard.
