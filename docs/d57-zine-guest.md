@@ -3365,3 +3365,78 @@ not ask whether the window has a frame of Zenith's; zdesk's did), and what the g
 of dots. A guest's window gets nothing of either frame now; `zine-desk-test` looks at one that changes its title.
 
 Part p's `gplay` checks the tasks, the keys and the rasters: `scope`, `keys`, `stack` and `raster`.
+
+### 22.7 Workbench programs: the calls they stopped at (2026-12-27)
+
+Thirteen well-known Workbench programs were tried; one worked, most stopped at a call guest mode lacked. About ninety
+were added: `user/zine/gmore.S` (one line a call: library, offset, C function, registers; a table `bases()` puts into
+the jump tables), `gmore.c` (exec, graphics, intuition) and `gdosm.c` (dos). What is behind them:
+
+- **exec:** semaphores by name, `ObtainSemaphoreList`, `Procure`/`Vacate`, `InitStruct`, `MakeFunctions`, `FindResident`
+  and `InitResident`, `AddDevice`, `AddResource`, `AddMemHandler` (kept, never called: memory is given back by nobody
+  here), `SumKickData`; `ColdReboot` is refused with a line.
+- **dos:** a file handle knows its Zenix path (`NameFromFH`, `DupLockFromFH`, `ParentOfFH`, `OpenFromLock`), `ExAll`,
+  `SelectInput`/`SelectOutput`, `MakeLink`, `ReadLink`, `SetFileDate`, `SetFileSize`, `DateToStr`, `StrToDate`, `ReadItem`,
+  `ErrorReport`, `NewLoadSeg` and `RunCommand` (the program in the caller's own process, as AmigaDOS does).
+- **graphics, intuition:** pixel lines and arrays, `BltPattern`, `Flood`, `BltMaskBitMapRastPort`, `FontExtent`;
+  `GetPrefs`, `ViewAddress`, `ViewPortAddress`, `LendMenus`, `TimedDisplayAlert`. A hardware sprite is answered "none".
+- `LoadView`, `MakeVPort` and `MrgCop` stay missing and named: a program that builds its own View wants the whole machine.
+
+- **Text:** a guest's `Text` puts whole bytes into each plane instead of a pixel at a time, and draws `SetSoftStyle`'s
+  bold, italic and underlined, which were left out before.
+
+The guest runtime grew from 200,280 to 222,424 bytes (22.8's settings and 22.10 among them).
+`tools/tests/zine/gcalls.c` (parts a and m of `tools/zine-guest-test.sh`): 33 checks.
+
+### 22.8 A program's own screen in a window, or over the whole display (2026-12-27)
+
+The partner's decision (docs/decisions.md): both, a window by default, and an Amiga monitor's shape. On a deep screen
+(Zenith on a graphics card: `DPYCAP_PIXELS32` and 15 bits or more) no screen of the chips' is asked for and its planes are
+in fast RAM. `zscreen.library` keeps what is shown as a 32-bit picture: the changed part's planes are converted (four
+pixels a plane at a time), with the program's own palette, HAM and Extra Half-Brite decoded, and drawn with `DPY_PIXELS`.
+
+- **Shape:** a monitor of that time drew 640 x 256 as high as 640 x 512. So a hires line is drawn twice, a lores pixel
+  twice both ways, interlaced hires as it is, super-hires half as wide. A window that would not fit the desktop is made
+  smaller with its shape kept. Clicks and the pointer's place are turned back into the screen's pixels.
+- **The window** is a `WK_GUEST` with the new flag `WF_FRAME` 32: the server's own frame, so it moves, hides and closes as
+  every window does. Its close gadget is that of the active Amiga window on the screen, or of the front one that has one.
+- **The whole display** is a `WK_OVERLAY` over it (an overlay may have a `WS_POINTER` too): black around the picture, which
+  is as large as whole steps make it when that fills three quarters one way, else stretched to the edge, its shape
+  kept. It is given back when another window gets the keys. Esc stays the program's.
+- **Switching:** Right Amiga+Return while the program runs; the last way is remembered for it. `~/.config/zine/screens`
+  (`user/zine/gscreen.c`) has the lines `default window|full`, `key <RA-Return>` (or `none`) and `PROGRAM window|full`;
+  `ZINE_SCREEN` (`window`, `full`) goes before the file.
+- **On the chips** (zdesk) a screen of the display's own stays the default; `window` gives the framed window in the desktop's
+  colours, a pixel a pixel, and the key switches there too, as long as the program shows no buffer of its own.
+- A screen on the program's own BitMap may have its planes anywhere.
+- **Left:** a program that writes into its planes by hand (not through graphics.library) is not seen changing in a window;
+  an 8-bit card shows the picture as on the chips, not doubled; HAM8 on a screen of the chips' own has its control
+  planes where the hardware does not want them (d55-screens.md).
+
+`tools/zine-screen-test.sh`: `gscreen` in Zenith, looked at in the card's pixels (colours, sizes, clicks, the key, the file).
+
+### 22.9 Text in a program's own window: console.device (2026-12-27)
+
+A program that opens `console.device` on a window (editors, monitors, old tools) had its writes sent to the shell.
+`/lib/zine/libs/console.device` (`user/zine/libs/console.c`, 7,852 bytes, loaded at the first such `OpenDevice`; unit -1
+stays the runtime's small `RawKeyConvert` base) makes the window's inside a grid in its font:
+
+- **Writing:** text, wrapping, the control characters, the ANSI and private sequences with a sequence split over two
+  writes, colours and styles, tab stops, insert, delete and scroll; the ConUnit's fields (the cursor, the grid, the
+  pens) are kept as programs read them.
+- **Reading:** the keys the window's IDCMP did not ask for, as the USA keymap and the special keys' sequences give them,
+  with the reports asked for (the place, the bounds, raw events, the new size, the close gadget). A read waits, and can
+  be aborted.
+- **Colours:** on the desktop colours 0 and 1 are its window ground and text pens (`GetScreenDrawInfo`), else the text
+  could not be read there; on a program's own screen every colour is as it is.
+- **Not there:** every unit is a `CONU_STANDARD` (no memory of the text, so lines are not wrapped anew by a resize);
+  a program's own keymap (`CD_SETKEYMAP`), copy and paste.
+
+`tools/tests/zine/gcdev.c` (part k): the text looked at in the window's pixels, the reports, an abort, typed keys.
+
+### 22.10 input.device (2026-12-27)
+
+`user/zine/ginput.c`: `IND_ADDHANDLER` and `IND_REMHANDLER` (CygnusEd and every hot key tool need them), `IND_WRITEEVENT`
+and `PeekQualifier`. A handler gets the keys, buttons and pointer moves of the guest's own windows, in the order of the
+handlers' priorities and before Intuition's part; it may change an event or keep it. **Limits:** it never sees what other
+programs' windows get, and there are no timer events. `gcdev` has a handler that keeps one key, and writes another.

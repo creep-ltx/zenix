@@ -5,7 +5,8 @@
 # processes, while the desktop runs:
 #  a  the stock A1200 with 4 MB fast RAM (68EC020, no MMU): ghello's lines (PutStr, VPrintf, a second process and the
 #     task switch, a file on T:, PROGDIR:, AvailMem, Delay, Supervisor with movec and rte through K2); gmiss stops with
-#     the line naming the missing call (status 3); gwin opens an Amiga window on the desktop (zdesk): its frame, text
+#     the line naming the missing call (status 3); gcalls's checks (22.7: some fifty of the further exec, dos, graphics
+#     and intuition calls); gwin opens an Amiga window on the desktop (zdesk): its frame, text
 #     and boxes checked by pixels on a screenshot; keys typed (VANILLAKEY a, RAWKEY for F1 and key-ups), a click inside
 #     (MOUSEBUTTONS with the window's coordinates), its own SizeWindow (NEWSIZE 340 x 130), a click on the close gadget
 #     (CLOSEWINDOW: it ends 0); a second screenshot after it closed: the desktop again
@@ -40,7 +41,8 @@
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
 #  k  the stock A1200 with 4 MB fast (19.6): console windows: gcon's CON: window (its text, the bounds report, a typed
 #     line, raw keys, WaitForChar, Ctrl-C), a RAW: window with AUTO, a WAIT window that stays; a CLI guest started as
-#     the desktop starts it (ZINE_CONSOLE=window): its Output() and Input() in one window
+#     the desktop starts it (ZINE_CONSOLE=window): its Output() and Input() in one window;
+#     gcdev's console.device and input.device in a window (22.9, 22.10)
 #  s  the stock A1200 with 4 MB fast (20.9): custom screens: gscreen's two screens (8 colours hires, 32 colours
 #     lores) as displayd's own screens with their palettes, the title bar, two overlapping windows, a click, the
 #     depth gadget, a drag, the menu on the screen's bar, SetRGB32, LoadRGB4/LoadRGB32, ScreenToFront, Left Amiga+N,
@@ -139,6 +141,8 @@ send zine -g /tests/zine/ghello one two; echo ghello-rc=$?-$((40+1))\r
 wait -41 120
 send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
+send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
+wait -79 120
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
@@ -803,13 +807,14 @@ screens_s() {
     echo 'shot gone'
     echo 'send grep -v "post\|event" /tmp/gs.log; echo gs-$((40+8))\r'
     echo 'wait gs-48 30'
-    # the fallback: the screen in a desktop window at 16,16 (window one's close gadget at 41,41 there)
+    # the fallback: the screen in a desktop window at 16,16, 12 lines of frame above it (22.8;
+    # window one's close gadget at 41,53 there)
     echo 'send ZINE_SCREEN=window sh /tmp/zg gq -g /tests/zine/gscreen quick &\r'
     zf 'window [0-9]* shown' /tmp/gq.log 1 19
     echo 'send sleep 2; echo gq-$((40+0))\r'; echo 'wait gq-40 30'
     echo 'shot fallback'
-    at 140 90; zf 'gscreen: button 1 E8' /tmp/gq.log 1 20
-    at 41 41; zf '^rc=' /tmp/gq.log 1 21
+    at 140 102; zf 'gscreen: button 1 E8' /tmp/gq.log 1 20
+    at 41 53; zf '^rc=' /tmp/gq.log 1 21
     echo 'send grep -v "post\|event" /tmp/gq.log; echo gq-$((40+2))\r'
     echo 'wait gq-42 30'
     if [ -z "${NOMANDEL-}" ]; then
@@ -977,6 +982,15 @@ hello_checks() {    # $1 the part
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
 }
 
+calls_checks() {    # $1 the part
+    for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
+        setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
+        'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
+        setmaxpen 'sprites, views' fontextent getprefs; do
+        has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
+    done
+    has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
+}
 gwin_checks() {    # $1 the part
     has 'gwin: open 300 110 11$'; check "$1: gwin's window 300 x 110 with BorderTop 11 (WBorTop + the font + 1)" $?
     has 'gwin: key a$'; check "$1: a key as IDCMP_VANILLAKEY" $?
@@ -1191,6 +1205,11 @@ wait pf-45 60
 send sleep 2; ps | grep -c term; echo terms-$((40+6))\r
 wait terms-46 30
 shot printdone
+send zine -g /tests/zine/gcdev &\r
+wait gcdev: type 120
+shot cdev
+send gcontest keys 32 b2 4c cc 63 33 b3 e3 50 d0 44 c4 10 90\r
+wait gcdev: end 60
 EOS
 }
 k_checks() {    # $1 the part
@@ -1205,6 +1224,13 @@ k_checks() {    # $1 the part
     has 'gcon: end 1$'; check "$1: a WAIT window written and closed, gcon ended" $?
     grep -a -B2 '^terms-43' "$L" | grep -aqx 1; check "$1: the WAIT window's term stays after the program ended (one term left)" $?
     has 'line:ok$'; check "$1: started as the desktop starts it (ZINE_CONSOLE=window): Output() written and a line read from Input() in one window" $?
+    for t in opened unit 'cursor block' bounds text tab place moves 'next line' 'split sequence' wrap 'no wrap' bottom 'tab stops' \
+        reset colours inverse bold insert delete 'insert line' scroll erase clear abort 'size report'; do
+        has "gcdev: $t ok\$"; check "$1: console.device in a window: $t" $?
+    done
+    { grep -a '^gcdev: read' "$L" | tr -d '\n'; echo; } | sed 's/gcdev: read//g' | grep -qi '^ 78 9b 41 03 9b 30 7e 0d 71$'
+    check "$1: ... the keys x, Up, Ctrl-C, F1, Return, q as the console gives them, the window's IDCMP asking for none" $?
+    has 'gcdev: end$'; check "$1: ... closed" $?
 }
 
 ggad_checks() {    # $1 the part
@@ -1318,6 +1344,7 @@ EOS
         { hello; desk; } > "$OUT/a.txt"
         run a fsuae/a1200-020-fast.fs-uae "$OUT/a.txt" "${ZGUEST_SET-}"
         hello_checks a
+        calls_checks a
         gwin_checks a
         for s in columns win sized closed; do
             [ -f "$OUT/a/d-$s.png" ] || { echo "FAIL a: no screenshot $s"; pass=0; }
@@ -1416,6 +1443,7 @@ EOS
         SHOT_LIMIT=1200 RUN_LIMIT=1500 run m fsuae/matrix/a1200-040.fs-uae "$OUT/m.txt" "uae_fpu_model=68040"
         has 'mmu: memory protection on'; check "m: memory protection on (68040)" $?
         hello_checks m
+        calls_checks m
         gwin_checks m
         ggad_checks m
         has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)' && has 'gscreen: open A 1 1$' &&

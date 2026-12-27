@@ -400,6 +400,34 @@ void gx_con_std(void)
 u32 g_Input(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_CIS) : G.in_fh; }
 u32 c_Output(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_COS) : G.out_fh; }
 
+/* a handle on fd (closed without memory for it) that knows its file's path, in fh_Func3: NameFromFH and its like
+ * (gdosm.c, 22.7); without memory for the path the handle has none */
+static u32 fh_named(int fd, const char *p)
+{
+    u32 fh = gx_fh_new(fd, 1), n = strlen(p) + 1;
+    if (!fh) {
+        sys_close(fd);
+        ioerr(ERROR_NO_FREE_STORE);
+        return 0;
+    }
+    char *k = (char *)c_AllocVec(n, MEMF_PUBLIC);
+    if (k)
+        memcpy(k, p, n);
+    P32(fh << 2, ZO_FileHandle_fh_Func3) = (u32)k;
+    return fh;
+}
+u32 gx_open_path(const char *p)
+{
+    int fd = sys_open(p, O_RDWR);
+    if (fd < 0)
+        fd = sys_open(p, O_RDONLY);
+    if (fd < 0) {
+        ioerr(dos_err(fd));
+        return 0;
+    }
+    return fh_named(fd, p);
+}
+
 u32 g_Open(const char *name, s32 mode)
 {
     char p[PMAX];
@@ -431,12 +459,7 @@ u32 g_Open(const char *name, s32 mode)
         ioerr(dos_err(fd));
         return 0;
     }
-    u32 fh = gx_fh_new(fd, 1);
-    if (!fh) {
-        sys_close(fd);
-        ioerr(ERROR_NO_FREE_STORE);
-    }
-    return fh;
+    return fh_named(fd, p);
 }
 
 u32 g_Close(u32 fh)
@@ -448,6 +471,8 @@ u32 g_Close(u32 fh)
         gx_zc->close(con_of(fh));
     else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
         sys_close((int)P32(f, ZO_FileHandle_fh_Args));
+    if (P32(f, ZO_FileHandle_fh_Func3))
+        c_FreeVec(P32(f, ZO_FileHandle_fh_Func3));
     zx_FreeMem((u32)f, ZO_FileHandle_SIZEOF);
     return 1;
 }
@@ -940,6 +965,7 @@ static void exl_free(struct exl *x)
         zx_FreeMem((u32)x->names, x->bytes);
     memset(x, 0, sizeof *x);
 }
+u32 g_MatchPatternNoCase(const char *pat, const char *s);
 static struct exl *exl_read(u32 lk, const char *dir)
 {
     int fd = sys_open(dir, O_RDONLY);
@@ -1019,6 +1045,74 @@ u32 g_ExNext(u32 lk, u8 *fib)
     fib_name(fib, nm);
     return 1;
 }
+/* ExAll(lock d1, buffer d2, size d3, type d4, control d5) (-432), ExAllEnd (-990): as many of the folder's entries as
+ * the buffer holds, a chain of struct ExAllData {ed_Next 0, ed_Name 4, ed_Type 8, ed_Size 12, ed_Prot 16, ed_Days 20,
+ * ed_Mins 24, ed_Ticks 28, ed_Comment 32, ed_OwnerUID 36}, the fields up to the type asked for (ED_NAME 1 .. ED_OWNER
+ * 7), the names after them. The control {eac_Entries 0, eac_LastKey 4, eac_MatchString 8, eac_MatchFunc 12}: LastKey
+ * our list's number. DOSTRUE while there is more, 0 with ERROR_NO_MORE_ENTRIES at the end (its entries count too) */
+extern u32 gx_hook(u32 hook, const void *obj, const void *msg);        /* gmore.S */
+static struct exl *exl_of(u32 key, u32 lk)
+{
+    for (int i = 0; key && i < NEXL; i++)
+        if (exl[i].id == key && exl[i].lock == lk)
+            return &exl[i];
+    return 0;
+}
+u32 g_ExAll(u32 lk, u8 *buf, u32 size, u32 type, u32 *ctl)
+{
+    static const u8 need[] = { 0, 8, 12, 16, 20, 32, 36, 40 };
+    if (!buf || !ctl || !type || type > 7) {
+        ioerr(type > 7 ? 115 : ERROR_OBJECT_WRONG_TYPE);        /* ERROR_BAD_NUMBER: a type not known */
+        return 0;
+    }
+    u32 fibm[(ZO_FileInfoBlock_SIZEOF + 3) / 4];
+    u8 *fib = (u8 *)fibm, *prev = 0;
+    u32 at = 0;
+    memset(fib, 0, sizeof fibm);
+    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = ctl[1];
+    ctl[0] = 0;
+    for (;;) {
+        struct exl *x = exl_of(ctl[1], lk);
+        u32 pos = x ? x->pos : 0, n = x ? x->at : 0;
+        if (!g_ExNext(lk, fib)) {       /* (IoErr: no more, or why the folder cannot be read) */
+            ctl[1] = 0xFFFFFFFFu;
+            return 0;
+        }
+        ctl[1] = P32(fib, ZO_FileInfoBlock_fib_DiskKey);
+        const char *nm = (const char *)fib + ZO_FileInfoBlock_fib_FileName;
+        if (ctl[2] && !g_MatchPatternNoCase((const char *)ctl[2], nm))
+            continue;
+        u32 nl = strlen(nm) + 1, h = need[type], l = (h + nl + (type >= 6) + 3) & ~3u;
+        u8 *e = buf + at;
+        if (at + l > size) {            /* no room: this one again at the next call */
+            if ((x = exl_of(ctl[1], lk)))
+                x->pos = pos, x->at = n;
+            if (!prev)
+                ioerr(303);             /* ERROR_BUFFER_OVERFLOW: not even one */
+            return prev ? 0xFFFFFFFFu : 0;
+        }
+        memset(e, 0, l);
+        memcpy(e + h, nm, nl);
+        P32(e, 4) = (u32)(e + h);
+        if (type >= 2) P32(e, 8) = P32(fib, ZO_FileInfoBlock_fib_DirEntryType);
+        if (type >= 3) P32(e, 12) = P32(fib, ZO_FileInfoBlock_fib_Size);
+        if (type >= 4) P32(e, 16) = P32(fib, ZO_FileInfoBlock_fib_Protection);
+        if (type >= 5) memcpy(e + 20, fib + ZO_FileInfoBlock_fib_Date, 12);
+        if (type >= 6) P32(e, 32) = (u32)(e + h + nl);          /* (no comments here: an empty one) */
+        if (ctl[3] && !gx_hook(ctl[3], &type, e))
+            continue;
+        if (prev)
+            P32(prev, 0) = (u32)e;
+        prev = e, at += l, ctl[0]++;
+    }
+}
+void g_ExAllEnd(u32 lk, u8 *buf, u32 size, u32 type, u32 *ctl)
+{
+    (void)buf, (void)size, (void)type;
+    struct exl *x = ctl ? exl_of(ctl[1], lk) : 0;
+    if (x)
+        exl_free(x);
+}
 /* ExamineFH(fh d1, fib d2) (-390) */
 u32 g_ExamineFH(u32 fh, u8 *fib)
 {
@@ -1093,6 +1187,9 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
     return (u32)-1;
 }
 static u32 fail(int r) { ioerr(dos_err(r)); return 0; }
+u32 gx_dos_fail(int r) { return fail(r); }                      /* (gdosm.c's) */
+u32 gx_lock_path(const char *p) { return lock_new(p, SHARED_LOCK); }
+const char *gx_lk_path(u32 lk) { return lk_path(lk); }
 /* CreateDir(name d1) (-120): an exclusive lock on the new folder */
 u32 g_CreateDir(const char *name)
 {
@@ -1147,13 +1244,14 @@ u32 g_Info(u32 lk, u32 *id)
 }
 u32 g_IsFileSystem(const char *n) { char p[PMAX]; return gx_path(n, p, sizeof p) >= 0 ? (u32)-1 : 0; }
 /* GetProgramDir (-600): a lock on PROGDIR: (the guest keeps it: never UnLock it, as the autodoc says) */
+static u32 pd;
 u32 g_GetProgramDir(void)
 {
-    static u32 pd;
     if (!pd)
         pd = lock_new(progdir, SHARED_LOCK);
     return pd;
 }
+u32 g_SetProgramDir(u32 lk) { u32 o = g_GetProgramDir(); pd = lk; return o; }       /* (-594) */
 /* StartNotify(notify d1) (-888): no notifications in this step: DOSFALSE, as for a file system without them (MUI
  * then reads its settings when it starts); EndNotify (-894) nothing */
 u32 g_StartNotify(u8 *nr) { (void)nr; ioerr(209); return 0; }     /* ERROR_ACTION_NOT_KNOWN */

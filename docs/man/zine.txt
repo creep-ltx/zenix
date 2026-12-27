@@ -247,7 +247,10 @@ DESCRIPTION
     parts of graphics (areas, ellipses, blits, clip regions) and
     intuition with Intuition's gadgets, GimmeZeroZero windows, gadtools
     (its twelve kinds and its menus), layers, utility, the math
-    libraries, keymap, timer.device and console.device's RawKeyConvert;
+    libraries, keymap, timer.device, input.device (its handlers see the
+    program's own windows' events) and console.device on a window (text
+    with its colours and styles, keys; no memory of the text, no copy
+    and paste);
     icon.library, locale.library (English built in; catalogs from
     LOCALE:Catalogs/LANGUAGE for the language in ENV:Language),
     asl.library (the file, font and screen mode requesters) and
@@ -295,14 +298,15 @@ DESCRIPTION
     iffparse.library (with entry and exit handlers, collections and the
     clipboard), workbench.library, datatypes.library (ILBM pictures),
     rexxsyslib.library (argstrings and messages; there is no ARexx)
-    and clipboard.device are loaded from /lib/zine/libs only when a
-    program first uses them. An iconified program (MUI's iconify)
-    leaves a small icon window at the desktop's lower edge: a
-    double-click on it brings the program back; its icon is the
-    prefix's ENV:Sys/def_TYPE.info (ENVARC: next, as GetDefDiskObject
-    reads them), else a small built-in one. The clipboard's units
-    are the files CLIPS:0 to CLIPS:255 (CLIPS: is T:'s Clipboards
-    folder), shared by the user's guests and gone at the restart.
+    and the devices clipboard and console are loaded from
+    /lib/zine/libs only when a program first uses them. An iconified
+    program (MUI's iconify) leaves a small icon window at the desktop's
+    lower edge: a double-click on it brings the program back; its icon
+    is the prefix's ENV:Sys/def_TYPE.info (ENVARC: next, as
+    GetDefDiskObject reads them), else a small built-in one. The
+    clipboard's units are the files CLIPS:0 to CLIPS:255 (CLIPS: is
+    T:'s Clipboards folder), shared by the user's guests and gone at the
+    restart.
 
     Console windows: a program that opens CON:x/y/w/h/title/options or
     RAW: gets a terminal window on the desktop (term -m on a pty the
@@ -341,9 +345,27 @@ DESCRIPTION
     A program may open up to 4 screens; one at a time is shown (the
     one in front). The screen code (zscreen.library in /lib/zine/libs)
     is loaded at the first screen call. Where the display service
-    cannot show a screen of its own (the desktop on a graphics card, a
-    mode the chips lack, super-hires, a BitMap of the program's own)
-    the screen is shown in a desktop window, in the desktop's colours.
+    cannot show a screen of its own (a mode the chips lack,
+    super-hires, a BitMap of the program's own) the screen is shown in
+    a desktop window, in the desktop's colours.
+
+    In Zenith (a graphics card) a screen is a window with the program's
+    own colours, in the shape an Amiga monitor gave it: each line of a
+    640 x 256 screen is drawn twice, a lores pixel twice both ways.
+    Right Amiga+Return shows it over the whole display, black around
+    it, and back again; ZINE remembers the last way for that program.
+    The display is given back when another window gets the keys. The
+    window's close gadget is that of the Amiga window on the screen. A
+    program that writes into its screen's memory by hand is not seen
+    changing in a window: run it with the whole machine (zine -t).
+    ~/.config/zine/screens holds the settings, one a line:
+        default window       (or full: programs not named below)
+        key <RA-Return>      (another key with a qualifier, or none)
+        PROGRAM full         (or window: one program, by its file's
+                             name)
+    With the desktop on the Amiga's own chips a screen of its own stays
+    the default; "window" and the key work there too, not while the
+    program is double buffered.
     Double buffering (AllocScreenBuffer, ChangeScreenBuffer,
     ChangeVPBitMap): each buffer is a picture of chip RAM held with the
     screen's; the safe and disp messages are replied from the frame the
@@ -434,9 +456,8 @@ ENVIRONMENT
                    a file: its name without .library) said with its
                    d0, d1, a0 and a1 before it runs
     ZINE_PREFIX    another prefix than ~/.zine/default
-    ZINE_SCREEN    window: every custom screen in a desktop window
-                   (in the desktop's colours) instead of a screen of
-                   its own
+    ZINE_SCREEN    window or full: how every custom screen is shown,
+                   before what ~/.config/zine/screens says
 
 EXAMPLES
     zine /home/demos/mydemo
@@ -462,6 +483,7 @@ FILES
     ~/.zine/default/Installed/NAME
                                what zine install put where
     ~/.config/zdesk/amiga      the Amiga menu's lines
+    ~/.config/zine/screens     custom screens: window or full, the key
     /lib/zine/guest, /lib/zine/prefix, /lib/zine/libs/
                                the guest runtime, the prefix tool and
                                the libraries loaded on demand

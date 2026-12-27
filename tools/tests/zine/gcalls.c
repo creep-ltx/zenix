@@ -1,0 +1,319 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* gcalls (DESIGN D57, docs/d57-zine-guest.md 22.7): the further exec, dos, graphics and intuition calls (gmore.c,
+ * gdosm.c). Written in C with the NDK's names and numbers (no NDK file used), built like ggfx. No window: it draws in a
+ * BitMap of its own and reads it with ReadPixel; its files are in T:. One line a check, "gcalls: NAME ok" or
+ * "gcalls: NAME BAD a b"; "gcalls: end" at the end. RunCommand runs PROGDIR:ghello. */
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned short u16;
+typedef short s16;
+typedef unsigned char u8;
+
+u32 lcall(void *base, s32 lvo, u32 *r);         /* ggadc.S */
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
+static void *Sys, *Dos, *Int, *Gfx;
+
+void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+static u32 len(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
+static int seq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static int differ(const char *a, const char *b, u32 n) { while (n && *a == *b) a++, b++, n--; return n != 0; }
+static int ends(const char *a, const char *b) { return len(a) >= len(b) && seq(a + len(a) - len(b), b); }
+
+#define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; lcall(base, lvo, _r); })
+static void pr(const char *f, u32 a, u32 b, u32 c)
+{
+    u32 v[3] = { a, b, c };
+    C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);    /* VPrintf */
+}
+static void ok(const char *what, int good, u32 a, u32 b)
+{
+    pr(good ? "gcalls: %s ok\n" : "gcalls: %s BAD %ld %ld\n", (u32)what, a, b);
+}
+static u32 open(const char *n, u32 mode) { return C(Dos, -30, _r[D1] = (u32)n, _r[D2] = mode); }
+static void close(u32 fh) { if (fh) C(Dos, -36, _r[D1] = fh); }
+static void put(u32 fh, const char *s, u32 n) { C(Dos, -48, _r[D1] = fh, _r[D2] = (u32)s, _r[D3] = n); }
+static s32 get(u32 fh, char *b, u32 n) { return (s32)C(Dos, -42, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = n); }
+static void unlock(u32 l) { if (l) C(Dos, -90, _r[D1] = l); }
+static u32 ioerr(void) { return C(Dos, -132); }
+
+static void nothing(void) {}
+
+static void check_exec(void)
+{
+    static const u16 tab[] = { 0x0100, 0x1111, 0x2222, 0x3333, 0x4444, 0x9014, 0xBEEF, 0 };
+    static u32 m[8];                    /* two longs, then a word at 20 */
+    m[7] = 5;
+    C(Sys, -78, _r[A1] = (u32)tab, _r[A2] = (u32)m, _r[D0] = 28);
+    ok("initstruct", m[0] == 0x11112222 && m[1] == 0x33334444 && m[2] == 0 && *(u16 *)((u8 *)m + 20) == 0xBEEF && m[7] == 5,
+       m[0], m[5]);
+    static u16 jt[8];
+    u32 fn[3] = { (u32)nothing, (u32)nothing, 0xFFFFFFFFu };
+    u32 n = C(Sys, -90, _r[A0] = (u32)(jt + 6), _r[A1] = (u32)fn, _r[A2] = 0);
+    ok("makefunctions", n == 12 && jt[3] == 0x4EF9 && *(u32 *)(jt + 4) == (u32)nothing && jt[0] == 0x4EF9, n, jt[3]);
+    static u8 sem[46];
+    *(const char **)(sem + 10) = "gcalls sem";
+    u32 none = C(Sys, -594, _r[A1] = (u32)"gcalls sem");
+    C(Sys, -600, _r[A1] = (u32)sem);
+    u32 f = C(Sys, -594, _r[A1] = (u32)"gcalls sem");
+    u32 port = C(Sys, -666);            /* CreateMsgPort */
+    static u8 bid[24];
+    *(u32 *)(bid + 14) = port, *(u16 *)(bid + 18) = 24;
+    C(Sys, -540, _r[A0] = (u32)sem, _r[A1] = (u32)bid);         /* Procure */
+    u32 got = C(Sys, -372, _r[A0] = port);
+    int had = *(s16 *)(sem + 14) == 1;
+    C(Sys, -546, _r[A0] = (u32)sem, _r[A1] = (u32)bid);         /* Vacate */
+    C(Sys, -606, _r[A1] = (u32)sem);
+    ok("semaphores", !none && f == (u32)sem && got == (u32)bid && had && *(s16 *)(sem + 14) == 0 &&
+       !C(Sys, -594, _r[A1] = (u32)"gcalls sem"), f, got);
+    C(Sys, -672, _r[A0] = port);
+    s32 a = (s32)C(Sys, -342, _r[D0] = 0xFFFFFFFFu), b = (s32)C(Sys, -342, _r[D0] = (u32)a), c = (s32)C(Sys, -342, _r[D0] = 9);
+    C(Sys, -348, _r[D0] = (u32)a), C(Sys, -348, _r[D0] = 9);
+    ok("traps", a >= 0 && b == -1 && c == 9 && (s32)C(Sys, -342, _r[D0] = 9) == 9, (u32)a, (u32)c);
+    C(Sys, -348, _r[D0] = 9);
+}
+
+static void check_dates(void)
+{
+    static const char *const want[4] = { "27-Dec-26", "26-12-27", "12-27-26", "27-12-26" };
+    static u8 dt[26];
+    static char sd[16], sx[16], st[16];
+    int good = 1;
+    for (int f = 0; f < 4; f++) {
+        *(u32 *)dt = 17892, *(u32 *)(dt + 4) = 9 * 60 + 5, *(u32 *)(dt + 8) = 7 * 50;
+        dt[12] = (u8)f, dt[13] = 0;
+        *(char **)(dt + 14) = sd, *(char **)(dt + 18) = sx, *(char **)(dt + 22) = st;
+        u32 r = C(Dos, -744, _r[D1] = (u32)dt);
+        if (!r || !seq(sd, "Sunday") || !seq(sx, want[f]) || !seq(st, "09:05:07")) {
+            pr("gcalls: format %ld gave %s %s\n", (u32)f, (u32)sx, (u32)st);
+            good = 0;
+        }
+        *(u32 *)dt = *(u32 *)(dt + 4) = *(u32 *)(dt + 8) = 0;
+        r = C(Dos, -750, _r[D1] = (u32)dt);     /* StrToDate: the same date back */
+        good = good && r && *(u32 *)dt == 17892 && *(u32 *)(dt + 4) == 545 && *(u32 *)(dt + 8) == 350;
+    }
+    ok("dates", good, *(u32 *)dt, *(u32 *)(dt + 4));
+    *(const char **)(dt + 18) = "12-Foo-26", dt[12] = 0;
+    ok("date refused", !C(Dos, -750, _r[D1] = (u32)dt), 0, 0);
+    u32 now[3];
+    C(Dos, -192, _r[D1] = (u32)now);
+    *(const char **)(dt + 18) = "yesterday", *(u32 *)(dt + 22) = 0;
+    u32 r = C(Dos, -750, _r[D1] = (u32)dt);
+    ok("yesterday", r && *(u32 *)dt == now[0] - 1, *(u32 *)dt, now[0]);
+}
+
+static void check_items(void)
+{
+    static const char line[] = "  name \"two *\"words\" x=5\n";
+    static const struct { s32 r; const char *s; } want[] = { { 1, "name" }, { 2, "two \"words" }, { 1, "x" }, { -2, "" }, { 1, "5" }, { 0, "" } };
+    u32 cs[3] = { (u32)line, sizeof line - 1, 0 };
+    char b[20];
+    int i;
+    s32 r = 0;
+    for (i = 0; i < 6; i++) {
+        r = (s32)C(Dos, -810, _r[D1] = (u32)b, _r[D2] = sizeof b, _r[D3] = (u32)cs);
+        if (r != want[i].r || !seq(b, want[i].s))
+            break;
+    }
+    ok("readitem", i == 6, (u32)i, (u32)r);
+    s32 at = 0;
+    char p[3][8];
+    for (i = 0; i < 3 && at >= 0; i++)
+        at = (s32)C(Dos, -414, _r[D1] = (u32)"a/bc/def", _r[D2] = '/', _r[D3] = (u32)p[i], _r[D4] = (u32)at, _r[D5] = 8);
+    ok("splitname", i == 3 && at == -1 && seq(p[0], "a") && seq(p[1], "bc") && seq(p[2], "def"), (u32)i, (u32)at);
+}
+
+static void check_files(void)
+{
+    char b[120], c[40];
+    static u32 fib[65];
+    u32 fh = open("T:gcalls.a", 1006);
+    u32 r = C(Dos, -408, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = sizeof b);
+    ok("namefromfh", r && ends(b, "gcalls.a"), r, ioerr());
+    u32 old = C(Dos, -300, _r[D1] = fh);        /* SelectOutput: VPrintf's text in the file */
+    pr("one %ld\n", 1, 0, 0);
+    C(Dos, -300, _r[D1] = old);
+    s32 sz = (s32)C(Dos, -456, _r[D1] = fh, _r[D2] = 100, _r[D3] = 0xFFFFFFFFu);        /* SetFileSize */
+    u32 par = C(Dos, -384, _r[D1] = fh), dup = C(Dos, -372, _r[D1] = fh);
+    close(fh);
+    u32 f2 = dup ? C(Dos, -378, _r[D1] = dup) : 0;      /* OpenFromLock */
+    memset(c, 7, sizeof c);
+    s32 n = f2 ? get(f2, c, sizeof c) : -1;
+    ok("selectoutput", old && n == 40 && !differ(c, "one 1\n", 6) && c[6] == 0, old, (u32)n);
+    C(Dos, -66, _r[D1] = f2, _r[D2] = 0, _r[D3] = 1);
+    s32 end = (s32)C(Dos, -66, _r[D1] = f2, _r[D2] = 0, _r[D3] = 0);
+    ok("setfilesize", sz == 100 && end == 100, (u32)sz, (u32)end);
+    close(f2);
+    u32 l = C(Dos, -84, _r[D1] = (u32)"T:", _r[D2] = (u32)-2);
+    ok("parentoffh", par && l && C(Dos, -420, _r[D1] = par, _r[D2] = l) == 0, par, l);   /* SameLock: LOCK_SAME 0 */
+    unlock(par), unlock(l);
+    u32 ds[3] = { 17000, 600, 0 };
+    r = C(Dos, -396, _r[D1] = (u32)"T:gcalls.a", _r[D2] = (u32)ds);
+    l = C(Dos, -84, _r[D1] = (u32)"T:gcalls.a", _r[D2] = (u32)-2);
+    C(Dos, -102, _r[D1] = l, _r[D2] = (u32)fib);
+    unlock(l);
+    ok("setfiledate", r && fib[33] == 17000 && fib[34] == 600, fib[33], fib[34]);
+    C(Dos, -72, _r[D1] = (u32)"T:gcalls.l");    /* (left by an earlier run) */
+    r = C(Dos, -444, _r[D1] = (u32)"T:gcalls.l", _r[D2] = (u32)"T:gcalls.a", _r[D3] = 1);
+    n = (s32)C(Dos, -438, _r[D1] = 0, _r[D2] = 0, _r[D3] = (u32)"T:gcalls.l", _r[D4] = (u32)b, _r[D5] = sizeof b);
+    fh = open("T:gcalls.l", 1005);
+    ok("links", r && n > 0 && ends(b, "gcalls.a") && fh, r, (u32)n);
+    close(fh);
+    C(Dos, -72, _r[D1] = (u32)"T:gcalls.l"), C(Dos, -72, _r[D1] = (u32)"T:gcalls.a");
+}
+
+static void check_exall(void)
+{
+    char nm[] = "T:gcallsd/f0", pat[24];
+    C(Dos, -120, _r[D1] = (u32)"T:gcallsd");
+    for (int i = 0; i < 9; i++) {
+        nm[10] = i < 6 ? 'f' : 'g', nm[11] = (char)('0' + i);
+        u32 fh = open(nm, 1006);
+        put(fh, "123456789", (u32)i);
+        close(fh);
+    }
+    u32 lk = C(Dos, -84, _r[D1] = (u32)"T:gcallsd", _r[D2] = (u32)-2);
+    static u32 buf[24];                 /* 96 bytes: a few entries a call */
+    for (int k = 0; k < 2; k++) {
+        C(Dos, -966, _r[D1] = (u32)"F#?", _r[D2] = (u32)pat, _r[D3] = sizeof pat);      /* ParsePatternNoCase */
+        u32 *ctl = (u32 *)C(Dos, -228, _r[D1] = 1, _r[D2] = 0);         /* AllocDosObject DOS_EXALLCONTROL */
+        u32 seen = 0, size = 0, rounds = 0, more, n = 0;
+        ctl[2] = k ? (u32)pat : 0;
+        do {
+            more = C(Dos, -432, _r[D1] = lk, _r[D2] = (u32)buf, _r[D3] = sizeof buf, _r[D4] = 3, _r[D5] = (u32)ctl);
+            u32 e = ioerr(), left = ctl[0];
+            for (u32 *d = buf; left; left--, d = (u32 *)d[0])
+                seen |= 1u << (((const char *)d[1])[1] - '0'), size += d[3], n++;
+            if (!more && e != 232)
+                n = 100 + e;
+        } while (more && ++rounds < 20);
+        C(Dos, -234, _r[D1] = 1, _r[D2] = (u32)ctl);
+        ok(k ? "exall pattern" : "exall", (k ? n == 6 && seen == 0x3F && size == 15 : n == 9 && seen == 0x1FF && size == 36) && rounds, n, seen);
+    }
+    unlock(lk);
+    for (int i = 0; i < 9; i++) {
+        nm[10] = i < 6 ? 'f' : 'g', nm[11] = (char)('0' + i);
+        C(Dos, -72, _r[D1] = (u32)nm);
+    }
+    C(Dos, -72, _r[D1] = (u32)"T:gcallsd");
+}
+
+static void check_process(void)
+{
+    C(Sys, -306, _r[D0] = 0x4000, _r[D1] = 0x4000);     /* SetSignal: Ctrl-E */
+    u32 a = C(Dos, -792, _r[D1] = 0x4000), b = C(Dos, -792, _r[D1] = 0x4000);
+    ok("checksignal", a == 0x4000 && !b, a, b);
+    a = C(Dos, -774, _r[D1] = (u32)"gcseg", _r[D2] = 77, _r[D3] = 0);
+    u32 s = C(Dos, -780, _r[D1] = (u32)"GCSEG", _r[D2] = 0, _r[D3] = 0);
+    b = s ? *(u32 *)(s + 8) : 0;
+    u32 rm = C(Dos, -786, _r[D1] = s);
+    ok("segments", a && b == 77 && rm && !C(Dos, -780, _r[D1] = (u32)"gcseg", _r[D2] = 0, _r[D3] = 0), s, b);
+    u32 seg = C(Dos, -768, _r[D1] = (u32)"PROGDIR:ghello", _r[D2] = 0);
+    s32 r = seg ? (s32)C(Dos, -504, _r[D1] = seg, _r[D2] = 8192, _r[D3] = (u32)"\n", _r[D4] = 1) : -1;
+    ok("runcommand", seg && r == 0, seg, (u32)r);
+    if (seg)
+        C(Dos, -156, _r[D1] = seg);
+    /* a packet to the console's handler: refused, and answered */
+    static u32 pk[12], msg[5];
+    u32 port = C(Sys, -666);
+    pk[0] = (u32)msg, pk[2] = 12345;
+    *(u32 *)((u8 *)msg + 10) = (u32)pk;
+    C(Dos, -246, _r[D1] = (u32)pk, _r[D2] = port, _r[D3] = port);
+    ok("packets", C(Sys, -372, _r[A0] = port) == (u32)msg && pk[3] == 0 && pk[4] == 209, pk[3], pk[4]);
+    C(Sys, -672, _r[A0] = port);
+}
+
+#define W 64
+#define H 32
+static u8 rp[100];
+static s32 px(s32 x, s32 y) { return (s32)C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = (u32)x, _r[D1] = (u32)y); }
+static void apen(u32 p) { C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = p); }
+static void rect(s32 a, s32 b, s32 c, s32 d) { C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = (u32)a, _r[D1] = (u32)b, _r[D2] = (u32)c, _r[D3] = (u32)d); }
+static void clear(void) { apen(0), rect(0, 0, W - 1, H - 1); }
+
+static void check_gfx(void)
+{
+    u32 bm = C(Gfx, -918, _r[D0] = W, _r[D1] = H, _r[D2] = 3, _r[D3] = 1), tm = C(Gfx, -918, _r[D0] = W, _r[D1] = H, _r[D2] = 3, _r[D3] = 1);
+    static u8 a[10 * 32], b[10 * 32];
+    C(Gfx, -198, _r[A1] = (u32)rp);
+    *(u32 *)(rp + 4) = bm;
+    int bad = 0;
+    for (int y = 0; y < 10; y++)
+        for (int x = 0; x < 32; x++)
+            a[y * 32 + x] = x < 19 ? (u8)((x * 3 + y) & 7) : 5;
+    C(Gfx, -786, _r[A0] = (u32)rp, _r[D0] = 3, _r[D1] = 2, _r[D2] = 21, _r[D3] = 11, _r[A2] = (u32)a, _r[A1] = 0);
+    for (int y = 0; y < 14; y++)
+        for (int x = 0; x < 30; x++)
+            bad += px(x, y) != (x >= 3 && x < 22 && y >= 2 && y < 12 ? a[(y - 2) * 32 + x - 3] : 0);
+    ok("pixel array written", !bad, (u32)bad, (u32)px(3, 2));
+    s32 n = (s32)C(Gfx, -780, _r[A0] = (u32)rp, _r[D0] = 3, _r[D1] = 2, _r[D2] = 21, _r[D3] = 11, _r[A2] = (u32)b, _r[A1] = 0);
+    for (int y = bad = 0; y < 10; y++)
+        for (int x = 0; x < 19; x++)
+            bad += a[y * 32 + x] != b[y * 32 + x];
+    ok("pixel array read", n == 190 && !bad, (u32)n, (u32)bad);
+    C(Gfx, -774, _r[A0] = (u32)rp, _r[D0] = 40, _r[D1] = 20, _r[D2] = 11, _r[A2] = (u32)(a + 1), _r[A1] = 0);
+    n = (s32)C(Gfx, -768, _r[A0] = (u32)rp, _r[D0] = 41, _r[D1] = 20, _r[D2] = 10, _r[A2] = (u32)b, _r[A1] = 0);
+    ok("pixel lines", n == 10 && px(40, 20) == a[1] && px(51, 20) == 0 && !differ((char *)b, (char *)a + 2, 10), (u32)n, b[0]);
+    clear();
+    C(Gfx, -1056, _r[A0] = (u32)rp, _r[D0] = 8, _r[D1] = 1, _r[D2] = 17, _r[D3] = 3, _r[A2] = (u32)a, _r[D4] = 13);
+    ok("chunky pixels", px(8, 1) == a[0] && px(17, 1) == a[9] && px(8, 2) == a[13] && px(17, 3) == a[35] && px(18, 1) == 0, (u32)px(8, 2), a[13]);
+    /* Flood: a box's inside; a notch in it */
+    clear();
+    apen(1), rect(10, 5, 40, 25), apen(0), rect(12, 7, 38, 23), apen(1), rect(20, 7, 22, 20);
+    apen(5);
+    C(Gfx, -330, _r[A1] = (u32)rp, _r[D2] = 1, _r[D0] = 13, _r[D1] = 8);
+    ok("flood", px(13, 8) == 5 && px(37, 8) == 5 && px(21, 21) == 5 && px(21, 10) == 1 && px(11, 8) == 1 && px(5, 5) == 0 && px(50, 28) == 0,
+       (u32)px(37, 8), (u32)px(5, 5));
+    apen(6), rp[27] = 1;                /* up to the outline's pen */
+    C(Gfx, -330, _r[A1] = (u32)rp, _r[D2] = 0, _r[D0] = 13, _r[D1] = 8);
+    ok("flood outline", px(13, 8) == 6 && px(37, 22) == 6 && px(21, 10) == 1 && px(5, 5) == 0, (u32)px(37, 22), (u32)px(5, 5));
+    /* a mask: every second pixel of two lines */
+    static const u16 mask[4] = { 0xAAAA, 0, 0x5555, 0 };
+    clear();
+    apen(3);
+    C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 0);
+    C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)mask, _r[D0] = 5, _r[D1] = 4, _r[D2] = 20, _r[D3] = 5, _r[D4] = 4);
+    ok("bltpattern", px(5, 4) == 3 && px(6, 4) == 0 && px(5, 5) == 0 && px(6, 5) == 3 && px(21, 5) == 0, (u32)px(5, 4), (u32)px(6, 5));
+    /* a masked picture over another: pen 6 where the mask is, pen 1 kept elsewhere */
+    static u8 mk[8 * H];
+    for (int y = 0; y < H; y++)
+        mk[y * 8] = 0xF0;
+    apen(6), rect(0, 0, W - 1, H - 1);
+    C(Gfx, -30, _r[A0] = bm, _r[D0] = 0, _r[D1] = 0, _r[A1] = tm, _r[D2] = 0, _r[D3] = 0, _r[D4] = W, _r[D5] = H, _r[D6] = 0xC0, _r[D7] = 0xFF, _r[A2] = 0);
+    apen(1), rect(0, 0, W - 1, H - 1);
+    C(Gfx, -636, _r[A0] = tm, _r[D0] = 0, _r[D1] = 0, _r[A1] = (u32)rp, _r[D2] = 20, _r[D3] = 10, _r[D4] = 16, _r[D5] = 8, _r[D6] = 0xE0, _r[A2] = (u32)mk);
+    ok("mask blit", px(19, 12) == 1 && px(20, 12) == 6 && px(23, 17) == 6 && px(24, 12) == 1 && px(20, 18) == 1 && px(20, 9) == 1, (u32)px(20, 12), (u32)px(24, 12));
+    C(Gfx, -990, _r[A0] = (u32)rp, _r[D0] = 5);
+    ok("setmaxpen", rp[24] == 7, rp[24], 0);
+    u8 v[18];
+    C(Gfx, -360, _r[A1] = (u32)v);
+    ok("sprites, views", (s32)C(Gfx, -408, _r[A0] = 0, _r[D0] = 0xFFFFFFFFu) == -1 && *(u16 *)(v + 14) == 0x81, *(u16 *)(v + 14), 0);
+    u8 te[12];
+    u32 ta[2] = { (u32)"topaz.font", 0x00080000 }, tf = C(Gfx, -72, _r[A0] = (u32)ta);
+    if (tf)
+        C(Gfx, -762, _r[A0] = tf, _r[A1] = (u32)te);
+    ok("fontextent", tf && *(u16 *)te == 8 && *(u16 *)(te + 2) == 8 && *(s16 *)(te + 6) == -6, *(u16 *)te, *(u16 *)(te + 2));
+    C(Gfx, -924, _r[A0] = bm), C(Gfx, -924, _r[A0] = tm);
+    static u8 pf[232];
+    u32 r = C(Int, -132, _r[A0] = (u32)pf, _r[D0] = 232);
+    ok("getprefs", r == (u32)pf && pf[0] == 8 && *(u16 *)(pf + 110) == 0xAAA, pf[0], *(u16 *)(pf + 110));
+}
+
+int gmain(void)
+{
+    __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
+    Dos = (void *)C(Sys, -552, _r[A1] = (u32)"dos.library");
+    Int = (void *)C(Sys, -552, _r[A1] = (u32)"intuition.library");
+    Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
+    if (!Dos || !Int || !Gfx)
+        return 20;
+    check_exec();
+    check_dates();
+    check_items();
+    check_files();
+    check_exall();
+    check_process();
+    check_gfx();
+    pr("gcalls: end\n", 0, 0, 0);
+    return 0;
+}

@@ -900,7 +900,7 @@ static void mouse_apply(int x, int y);
  * guest window's (WS_POINTER), else the desktop's; shown when it changed */
 void ptr_update(void)
 {
-    const struct dpyptr *p = scr_shown() ? scr_ptr() : focus >= 0 && wins[focus].id && wins[focus].kind == WK_GUEST ?
+    const struct dpyptr *p = scr_shown() ? scr_ptr() : focus >= 0 && wins[focus].id && (wins[focus].kind == WK_GUEST || wins[focus].kind == WK_OVERLAY) ?
                                                         (const struct dpyptr *)wins[focus].ptr : 0;
     int col = p && scr_shown();
     if (p == ptr_cur && col == ptr_col && !p)
@@ -3060,8 +3060,8 @@ static int req(struct umsg *m)
             }
             return gp.up;               /* 1: let go already, and the client has that release or gets it */
         }
-        if (a[1] == WS_POINTER) {       /* D57 21.3: a guest window's own pointer picture */
-            if (w->kind != WK_GUEST)
+        if (a[1] == WS_POINTER) {       /* D57 21.3: a guest window's own pointer picture; 22.8: an overlay's */
+            if (w->kind != WK_GUEST && w->kind != WK_OVERLAY)
                 return -EINVAL;
             struct dpyptr q;
             if (a[2]) {

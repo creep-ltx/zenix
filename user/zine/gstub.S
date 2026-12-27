@@ -674,6 +674,8 @@ gs_StackSwap:
     CF  gs_TReadEClock, g_ReadEClock, 1, %a0
     CF  gs_TGetSysTime, g_GetSysTime, 1, %a0
     CF  gs_TBeginIO, g_TimerBeginIO, 1, %a1
+    CF  gs_InputBeginIO, g_InputBeginIO, 1, %a1
+    CF  gs_PeekQualifier, g_PeekQualifier, 0
     CF  gs_TAbortIO, g_TimerAbortIO, 1, %a1
     /* utility and the math libraries (zlibx.i, shared with take-over) */
 #include "zlibx.i"

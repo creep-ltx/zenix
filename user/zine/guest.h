@@ -474,5 +474,12 @@ const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment l
 void zx_CacheClearU(void);
 
 u32 gx_key_seen(u32 code, u32 qual, u8 *b);   /* gintui.c: the desktop's characters for a key it sent */
+struct dpyev;
+int gx_input(struct dpyev *e);          /* ginput.c: the input handlers (22.10) */
+u8 *gx_input_dev(void);
+extern u8 *gx_inputdev;
+void g_InputBeginIO(u8 *io);
+void gx_event(const struct dpyev *e);
+void gx_con_event(u8 *w, u32 cls, u32 code, u32 qual, s32 x, s32 y);      /* gtimer.c: console.device's units (22.9) */
 u32 gx_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* a library's code called as exec calls it */
 void gx_jumptable(u8 *base, u32 slots, const u16 *lvo, void (*const *fn)(void), u32 n);

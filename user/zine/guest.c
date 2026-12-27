@@ -454,7 +454,7 @@ static u32 lib_file(const char *name, int ours_only)
 /* a device of the runtime's own from a file (17.6), loaded once: OpenDevice's (gtimer.c) */
 u32 gx_dev_file(const char *name)
 {
-    static const char *const ours[] = { "clipboard.device" };
+    static const char *const ours[] = { "clipboard.device", "console.device" };
     for (u32 k = 0; k < sizeof ours / sizeof ours[0]; k++) {
         if (!name_is(name, ours[k]))
             continue;                   /* (only our devices: a library's name is never taken for one) */
@@ -606,6 +606,8 @@ static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3) { return dpy_call(t, a0
 static void zs_say(const char *s) { gx_say("%s", s); }
 static void zs_free(u32 p, u32 n) { zx_FreeMem(p, n); }
 static struct zs_rt zs_rt;
+void gx_way_read(struct zs_rt *r);      /* gscreen.c (22.8) */
+void gx_way_keep(int way);
 static void zs_need(void)
 {
     static int tried;
@@ -615,8 +617,8 @@ static void zs_need(void)
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
-                            gx_now, getenv("ZINE_GDEBUG") != 0,
-                            getenv("ZINE_SCREEN") && !strcmp(getenv("ZINE_SCREEN"), "window") };
+                            gx_now, getenv("ZINE_GDEBUG") != 0, 0, 0xFFFF, 0, 0, 0, gx_way_keep, G.name };
+    gx_way_read(&zs_rt);
     const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
     if (!o || o->abi != ZS_ABI) {
         dprintf(2, "zine: %s called a screen or display function, and /lib/zine/libs/zscreen.library could not be "
@@ -724,6 +726,10 @@ static void bases(void)
     for (u32 i = 0; i < ZS_NG; i++)
         P16(G.gfx, -(s32)zs_glvo[i]) = 0x4EB9, P32(G.gfx, -(s32)zs_glvo[i] + 2) = (u32)gx_zscreen;
     G.lib[0] = G.exec, G.lib[1] = G.dos, G.lib[2] = G.gfx, G.lib[3] = G.intui;
+    extern const struct { s16 lib; u16 lvo; u32 fn; } gx_more[];       /* 22.7: the further calls (gmore.S) */
+    for (u32 i = 0; gx_more[i].lib >= 0; i++)
+        P16(G.lib[gx_more[i].lib], -(s32)gx_more[i].lvo) = 0x4EF9,
+        P32(G.lib[gx_more[i].lib], -(s32)gx_more[i].lvo + 2) = gx_more[i].fn;
     /* step (b) (13.3): utility, gadtools, the six math libraries (shared with take-over: butil.c, bmath.c, zlibx.i),
      * timer.device */
     extern const u16 zu_ut_lvo[], zu_ut_n;

@@ -146,39 +146,84 @@ void c_SetDrMd(u8 *rp, u32 m) { if (rp) rp[RP_DrawMode] = (u8)m; }
 #define INVERSVID 4
 static void put8(u8 *bm, s32 x, s32 y, u32 bits, u32 nbits, u8 fg, u8 bg, u8 mode, u8 mask)
 {
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
-    u32 depth = bm[ZO_BitMap_Depth];
+    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows), depth = bm[ZO_BitMap_Depth];
     if (y < 0 || (u32)y >= rows || OUTY(y))
         return;
+    s32 lo = 0, hi = (s32)bpr * 8;      /* the columns that may be drawn */
+#ifndef ZINE_BLOB
+    if (zd_clip.x0 > lo) lo = zd_clip.x0;
+    if (zd_clip.x1 + 1 < hi) hi = zd_clip.x1 + 1;
+#endif
+    u32 vis = 0xFF00u >> nbits & 0xFF;
+    if (x + 8 <= lo || x >= hi)
+        return;
+    if (x < lo)
+        vis &= 0xFFu >> (lo - x);
+    if (x + 8 > hi)
+        vis &= 0xFFu << (x + 8 - hi);
     if (mode & INVERSVID)
-        bits = ~bits & ((1u << nbits) - 1) << (8 - nbits);
-    for (u32 px = 0; px < nbits; px++) {
-        s32 xx = x + (s32)px;
-        if (xx < 0 || (u32)xx >= bpr * 8 || OUTX(xx))
+        bits = ~bits;
+    u32 on = bits & vis, off = (mode & (JAM2 | COMPLEMENT)) == JAM2 ? ~bits & vis : 0, sh = (u32)x & 7, all = (on | off) << (8 - sh);
+    s32 o = (s32)((u32)y * bpr) + (x >> 3);
+    if (!all)
+        return;
+    for (u32 pl = 0; pl < depth && pl < 8; pl++) {
+        u8 *p = mask & (1u << pl) ? *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl) : 0;
+        if (!p || p == (u8 *)-1)
             continue;
-        int on = (bits >> (7 - px)) & 1;
-        if (!on && !(mode & JAM2))
+        p += o;
+        if (mode & COMPLEMENT) {
+            if (all >> 8) p[0] ^= (u8)(all >> 8);
+            if (all & 0xFF) p[1] ^= (u8)all;
             continue;
-        u32 o = (u32)y * bpr + (u32)xx / 8;
-        u8 m = (u8)(0x80 >> (xx & 7));
-        for (u32 pl = 0; pl < depth && pl < 8; pl++) {
-            if (!(mask & (1u << pl)))
-                continue;
-            u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-            if (!p || p == (u8 *)-1)
-                continue;
-            if (mode & COMPLEMENT) {
-                if (on)
-                    p[o] ^= m;
-                continue;
-            }
-            u8 col = on ? fg : bg;
-            if (col & (1u << pl))
-                p[o] |= m;
-            else
-                p[o] &= (u8)~m;
         }
+        u32 set = ((fg >> pl & 1 ? on : 0) | (bg >> pl & 1 ? off : 0)) << (8 - sh);
+        if (all >> 8) p[0] = (u8)((p[0] & ~(all >> 8)) | set >> 8);     /* (never a byte outside: its mask is 0) */
+        if (all & 0xFF) p[1] = (u8)((p[1] & ~all) | set);
     }
+}
+
+/* SetSoftStyle's bold, italic and underlined (AlgoStyle 56), made from the plain glyphs: JAM2's background first, as
+ * the letters reach over their own cells; bold a second time tf_BoldSmear (28) to the right, italic leaning a pixel
+ * every second row round the baseline, the line one row under it */
+static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode);
+static void style_text(u8 *rp, u8 *bm, u8 *tf, const u8 *s, u32 n, u8 st)
+{
+    s32 h = *(u16 *)(tf + TF_(tf_YSize)), base = *(s16 *)(tf + TF_(tf_Baseline)), cx = *(s16 *)(rp + RP_cp_x), top = *(s16 *)(rp + RP_cp_y) - base;
+    u8 fg = rp[RP_FgPen], bg = rp[RP_BgPen], md = rp[RP_DrawMode];
+    if ((md & INVERSVID) && (md & JAM2))
+        fg = bg, bg = rp[RP_FgPen], md &= (u8)~INVERSVID;
+    s32 end = cx + (s32)c_TextLength(rp, (const char *)s, n), smear = st & 2 ? *(u16 *)(tf + 28) & 7 : 0;
+    if ((st & 2) && !smear)
+        smear = 1;
+    if ((md & (JAM2 | COMPLEMENT)) == JAM2)
+        fill(rp, cx, top, end - 1, top + h - 1, bg, 0);
+    ENTER(rp);
+    const u8 *cd = *(const u8 **)(tf + TF_(tf_CharData));
+    u32 mod = *(u16 *)(tf + TF_(tf_Modulo));
+    s32 x = cx + OX;
+    for (u32 i = 0; i < n; i++) {
+        u32 bit, w;
+        s32 kern, adv;
+        glyph(tf, s[i], &bit, &w, &kern, &adv);
+        for (s32 r = 0; cd && r < h; r++) {
+            const u8 *row = cd + (u32)r * mod;
+            s32 lean = st & 4 ? (base - r) >> 1 : 0;
+            u32 carry = 0;              /* (the bold's bits pushed out of the eight before) */
+            for (u32 k0 = 0; k0 < (w > 64 ? 64 : w) + (u32)smear; k0 += 8) {
+                u32 b = 0;
+                for (u32 k = 0; k < 8 && k0 + k < w; k++)
+                    b |= ((row[(bit + k0 + k) >> 3] >> (7 - ((bit + k0 + k) & 7))) & 1u) << (7 - k);
+                u32 wide = smear ? b << 8 >> smear : 0;
+                put8(bm, x + kern + lean + (s32)k0, top + OY + r, b | (wide >> 8) | carry, 8, fg, 0, md & COMPLEMENT, rp[RP_Mask]);
+                carry = wide & 0xFF;
+            }
+        }
+        x += adv;
+    }
+    if ((st & 1) && end > cx && base + 1 < h)
+        fill(rp, cx, top + base + 1, end - 1, top + base + 1, fg, md & COMPLEMENT);
+    *(s16 *)(rp + RP_cp_x) = (s16)end;
 }
 
 u32 c_Text(u8 *rp, const u8 *s, u32 n)
@@ -189,6 +234,10 @@ u32 c_Text(u8 *rp, const u8 *s, u32 n)
     u8 *tf = *(u8 **)(rp + RP_Font) ? *(u8 **)(rp + RP_Font) : topaz;
     if (!tf)
         return 0;
+    if ((rp[56] & 7) && bm) {
+        style_text(rp, bm, tf, s, n, rp[56]);
+        return 0;
+    }
     ENTER(rp);
     s32 x = *(s16 *)(rp + RP_cp_x) + OX, y = *(s16 *)(rp + RP_cp_y) - *(s16 *)(tf + TF_(tf_Baseline)) + OY;
     u32 h = *(u16 *)(tf + TF_(tf_YSize)), mod = *(u16 *)(tf + TF_(tf_Modulo));
@@ -451,4 +500,26 @@ void c_DrawBorder(u8 *rp, const u8 *b, s32 left, s32 top)
         for (u32 i = 1; i < b[7]; i++)
             zd_line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6]);
     }
+}
+
+/* GetColorMap(entries d0) (-570), FreeColorMap(colorMap a0) (-576): a V39 ColorMap (cm_Type 2; Count 2, ColorTable
+ * 4, LowColorBits 12, VPModeID 36), its two tables of 12-bit colours after it */
+u32 c_GetColorMap(u32 n)
+{
+    if (n > 256)
+        n = 256;
+    u8 *cm = (u8 *)zx_AllocMem(52 + 4 * n, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!cm)
+        return 0;
+    cm[1] = 2;
+    *(u16 *)(cm + 2) = (u16)n;
+    *(u32 *)(cm + 4) = (u32)(cm + 52);
+    *(u32 *)(cm + 12) = (u32)(cm + 52 + 2 * n);     /* LowColorBits */
+    *(u32 *)(cm + 36) = ~0u;                        /* VPModeID: none yet */
+    return (u32)cm;
+}
+void c_FreeColorMap(u8 *cm)
+{
+    if (cm && c_TypeOfMem((u32)cm) && cm[1] == 2 && *(u32 *)(cm + 4) == (u32)(cm + 52))
+        zx_FreeMem((u32)cm, 52 + 4u * *(u16 *)(cm + 2));
 }

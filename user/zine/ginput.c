@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The guest runtime's input.device (DESIGN D57, docs/d57-zine-guest.md 22.10): input handlers (IND_ADDHANDLER) and events
+ * written back (IND_WRITEEVENT). A guest sees only what the desktop gives its own windows, so a handler gets the keys,
+ * buttons and pointer moves of those, in the handlers' order and before Intuition's work (gintui.c's event() asks
+ * here first); a handler that returns no event keeps it from the window. Written from the RKRM Devices ("Input Device")
+ * and the NDK's names and numbers (devices/input.h, inputevent.h); never from AmigaOS code. */
+#include "guest.h"
+#include "../../display/proto.h"
+
+#define IO_Command 28
+#define IO_Flags 30
+#define IO_Error 31
+#define IO_Length 36
+#define IO_Data 40
+#define IND_ADDHANDLER 9
+#define IND_REMHANDLER 10
+#define IND_WRITEEVENT 11
+struct ie { u32 next; u8 cls, sub; u16 code, qual; s16 x, y; u32 secs, micros; };
+u32 zk_convert(u16 code, u16 q, u8 *b);         /* bkeys.c */
+
+static struct zlist hands;
+u8 *gx_inputdev;                        /* its base, 0 until a program opens it */
+static u16 qual;
+
+/* the character a changed key gives the window (Latin-1 as UTF-8) */
+static void key_char(struct dpyev *e)
+{
+    u8 b[4];
+    e->ch[0] = e->ch[1] = e->ch[2] = e->ch[3] = 0;
+    if (e->code & 0x80)
+        return;
+    u32 n = gx_key_seen(e->code, e->qual, b);
+    if (!n)
+        n = zk_convert(e->code, e->qual, b);
+    if (n == 1 && b[0] < 0x80)
+        e->ch[0] = b[0];
+    else if (n == 1)
+        e->ch[0] = (u8)(0xC0 | b[0] >> 6), e->ch[1] = (u8)(0x80 | (b[0] & 0x3F));
+}
+/* a window's event through the handlers: 0 when one kept it, else 1 (e changed as they changed it) */
+int gx_input(struct dpyev *e)
+{
+    static s16 lx, ly;
+    int key = e->type == EV_KEY, move = e->type == EV_MOTION;
+    if (key || e->type == EV_BUTTON || move)
+        qual = e->qual;
+    else
+        return 1;
+    if (!hands.head || !hands.head->succ)
+        return 1;
+    struct ie ie = { .cls = key ? 1 : 2, .code = key ? e->code : move ? 0xFF : (u16)(0x67 + (e->code & 0x7F)) | (e->code & 0x80),
+                     .qual = (u16)(e->qual | (key ? 0 : 0x8000)) };     /* RAWKEY, RAWMOUSE (relative) */
+    if (move)
+        ie.x = (s16)(e->x - lx), ie.y = (s16)(e->y - ly);
+    if (!key)
+        lx = e->x, ly = e->y;
+    gx_systime(&ie.secs);
+    u32 l = (u32)&ie;
+    for (struct znode *h = hands.head, *n; l && (n = h->succ); h = n)
+        l = gx_libcall(P32(h, 18), (u32)G.exec, 0, l, 0, P32(h, 14));   /* is_Code(events a0, is_Data a1) */
+    const struct ie *r = (const struct ie *)l;
+    while (r && r->cls != ie.cls)       /* (an event of another kind put before it, or this one made nothing) */
+        r = (const struct ie *)r->next;
+    if (!r)
+        return 0;
+    if (key && (r->code != e->code || (u16)r->qual != e->qual)) {
+        e->code = (u8)r->code, e->qual = r->qual;
+        key_char(e);
+    }
+    return 1;
+}
+/* IND_WRITEEVENT: a key or a button for the active window, as if it had been pressed */
+static void write_event(const struct ie *i)
+{
+    u8 *w = (u8 *)P32(G.intui, IB_ActiveWindow);
+    struct gw *g = w ? gx_gw_of(w) : 0;
+    if (!g || (i->cls != 1 && i->cls != 2))
+        return;
+    struct dpyev e;
+    memset(&e, 0, sizeof e);
+    e.win = (u16)g->id, e.qual = i->qual & 0x7FFF, e.x = S16(w, WD_MouseX), e.y = S16(w, WD_MouseY);
+    if (i->cls == 1) {
+        e.type = EV_KEY, e.code = (u8)i->code;
+        key_char(&e);
+    } else {
+        u32 b = (i->code & 0x7F) - 0x67;
+        if (b < 1 || b > 3)
+            return;                     /* (a move: the pointer is the user's) */
+        e.type = EV_BUTTON, e.code = (u8)(b | (i->code & 0x80));
+    }
+    gx_event(&e);
+}
+void g_InputBeginIO(u8 *io)
+{
+    struct znode *n = (struct znode *)P32(io, IO_Data);
+    s32 err = 0;
+    P8(io, IO_Error) = 0;
+    switch (P16(io, IO_Command)) {
+    case IND_ADDHANDLER:
+        if (n && P32(n, 18))
+            c_Enqueue(&hands, n);
+        else
+            err = -5;                   /* IOERR_BADADDRESS */
+        break;
+    case IND_REMHANDLER:
+        for (struct znode *h = hands.head; h->succ; h = h->succ)
+            if (h == n) {
+                c_Remove(n);
+                break;
+            }
+        break;
+    case IND_WRITEEVENT:
+        if (n)
+            write_event((const struct ie *)n);
+        break;
+    case 12: case 13: case 14: case 15: case 16: case 1: case 4: case 5: case 6: case 7: case 8:
+        break;                          /* the repeat's times, the mouse's port and kind: the desktop's settings stay */
+    default:
+        err = -3;                       /* IOERR_NOCMD */
+    }
+    P8(io, IO_Error) = (u8)err;
+    if (!(P8(io, IO_Flags) & 1))
+        c_ReplyMsg(io);
+}
+u32 g_PeekQualifier(void) { return qual; }
+/* the device's base, made at the first OpenDevice: BeginIO -30, AbortIO -36 (nothing ever waits), PeekQualifier -42 */
+u8 *gx_input_dev(void)
+{
+    extern void gs_InputBeginIO(void), gs_PeekQualifier(void), gs_lnop(void);
+    static const u16 lv[] = { 30, 36, 42 };
+    static void (*const fn[])(void) = { gs_InputBeginIO, gs_lnop, gs_PeekQualifier };
+    if (!gx_inputdev) {
+        gx_inputdev = gx_base_new("input.device", 10, 64, lv, fn, 3);
+        P8(gx_inputdev, ZO_Node_ln_Type) = NT_DEVICE;
+        hands.head = (struct znode *)&hands.tail, hands.tail = 0, hands.tailpred = (struct znode *)&hands.head;
+    }
+    return gx_inputdev;
+}

@@ -612,3 +612,10 @@ answered "Sure." Zenith stays on graphics cards only and does not heed it; one d
 The partner wants to make and change icons and fonts under Zenix itself. Delegated to Claude: one program for both
 (`zenith-pixel`), pictures of at most 128 x 128 points, AmigaOS bitmap fonts without colours, a package of its own
 (docs/d134-pixel.md).
+
+## 2026-12-27: Amiga programs' own screens, in a window or over the whole display (partner)
+
+The partner wants to run Workbench programs and programs with a screen of their own in Zenith. Asked whether such a screen
+should be a window: "Yes, an option to run windowed or screened." And: "We need to do a vertical doubling of the pixels in
+windowed mode to get the correct aspect ratio. A 640*256 screen on an Amiga monitor is not widescreen." Delegated to
+Claude: a window by default on a graphics card, a key that switches, remembered per program (docs/d57-zine-guest.md 22.8).

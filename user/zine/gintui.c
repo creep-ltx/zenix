@@ -103,6 +103,7 @@ static u32 wb_screen(void)
         for (int i = 0; i < 12; i++)
             P16(pn, 2 * i) = gx_pens[i];
         P16(pn, 24) = 0xFFFF;
+        P16(s, 20) = 1;                 /* sc_Flags: WBENCHSCREEN */
         P16(d, 0) = 2;                  /* dri_Version */
         P16(d, 2) = 12;                 /* dri_NumPens */
         P32(d, 4) = (u32)pn;
@@ -778,6 +779,8 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
     u8 *w = g->w, *port = (u8 *)P32(w, WD_UserPort);
     if (dbg > 0)
         dprintf(2, "zine: post %x to %x (idcmp %x) qual %x\n", cls, (u32)port, P32(w, WD_IDCMPFlags), qual);
+    if (!port || !(P32(w, WD_IDCMPFlags) & cls) || cls == IDCMP_NEWSIZE)
+        gx_con_event(w, cls, code, qual, mx, my);       /* what the program did not ask for is the console's (22.9) */
     if (!port || !(P32(w, WD_IDCMPFlags) & cls))
         return;
     u32 nt = 0;
@@ -1043,7 +1046,8 @@ u32 g_Text(u8 *rp, const u8 *str, u32 n)
     int x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y), h = P16(rp, 58), base = P16(rp, 62);
     u32 w = c_TextLength(rp, (const char *)str, n), r = 0;
     GL_EACH(rp, r = c_Text(rp, str, n));
-    gx_drew(rp, x - 1, y - base - 1, x + (int)w + 2, y - base + h + 1);    /* a style's extra pixel and its background */
+    int ex = P8(rp, 56) & 7 ? h / 2 + 8 : 1;       /* (a style's letters reach out of their cells) */
+    gx_drew(rp, x - ex, y - base - 1, x + (int)w + ex + 1, y - base + h + 1);
     return r;
 }
 void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
@@ -1625,8 +1629,9 @@ u32 gx_key_seen(u32 code, u32 qual, u8 *b)
 }
 
 struct gw *gx_modal;                    /* a requester's window: the others get no input meanwhile (greq.c) */
-static void event(const struct dpyev *e)
+static void event(const struct dpyev *raw)
 {
+    struct dpyev ev = *raw, *e = &ev;
     if (dbg < 0) {                      /* (ZINE_GDEBUG=quiet: the guest's own lines, not every event and message) */
         const char *d = getenv("ZINE_GDEBUG");
         dbg = d && *d != 'q';
@@ -1643,6 +1648,8 @@ static void event(const struct dpyev *e)
             gx_zs->event(e);
         return;
     }
+    if (!gx_input(e))                   /* (a handler of the program's kept it, 22.10) */
+        return;
     u8 *w = g->w;
     int input = e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION || e->type == EV_MENU ||
                 e->type == EV_CLOSE;

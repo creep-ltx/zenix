@@ -6,7 +6,7 @@
  * DPY_WIN_SET, DPY_CANVAS, DPY_MENU, DPY_WIN_CLOSE) when the window is on a custom screen, and the library answers
  * with the same events (struct dpyev) through rt->event. Plain types only: included by freestanding library code. */
 
-#define ZS_ABI 2
+#define ZS_ABI 3
 #define ZS_WIN 0x4000                   /* a custom screen's window ids: ZS_WIN + n (the desktop's are small numbers) */
 #define ZSR_CANVAS 100                  /* (req, private) a window's canvas is new: a1 struct zs_canvas * */
 
@@ -31,8 +31,17 @@ struct zs_rt {                          /* the runtime's half, given to zs_setup
     unsigned char *(*wb)(void);         /* the public screen (the Workbench's stand-in) */
     unsigned (*now)(void);              /* 100 Hz ticks */
     int debug;                          /* ZINE_GDEBUG set: the library says what it does */
-    int window;                         /* ZINE_SCREEN=window: every screen in a desktop window (20.6) */
+    int way;                            /* (22.8) how its screens are shown: ZSW_* */
+    unsigned short key, kmask, kqual;   /* the key that switches window and full screen: its raw code (0xFFFF none), the
+                                         * qualifiers that count (GQ_*) */
+    unsigned short kboth;                   /* ... and either Shift (1), either Alt (2) */
+    void (*keep)(int way);              /* the user switched: remembered for this program */
+    const char *name;                   /* the program's name (a screen without a title) */
 };
+
+#define ZSW_AUTO 0                      /* nothing said: a screen of the display's own where it can, else a window */
+#define ZSW_WINDOW 1
+#define ZSW_FULL 2
 
 struct zs_ops {                         /* the library's half, the answer of zs_setup */
     unsigned abi;

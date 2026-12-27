@@ -7,6 +7,7 @@ typedef unsigned short u16;
 typedef unsigned int u32;
 typedef int s32;
 typedef short s16;
+typedef signed char s8;
 extern u8 *zl_sys, *zl_dos, *zl_base;
 u32 zl_call(void *base, s32 lvo, u32 *r);
 #define D(n) (n)

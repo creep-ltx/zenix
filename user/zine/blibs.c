@@ -2667,25 +2667,6 @@ void c_ScrollVPort(u8 *vp)
  * colour table (12-bit) and the low nibbles' table, FreeColorMap(cm a0) (-576), GetRGB4(cm a0, entry d0) (-582),
  * SetRGB4CM(cm a0, n d0, r d1, g d2, b d3) (-630), GetRGB32(cm a0, first d0, n d1, table a1) (-900), SetRGB32CM(cm
  * a0, n d0, r d1, g d2, b d3) (-996); InitVPort(vp a0) (-204), InitView(view a1) (-360) cleared as the autodocs say */
-u32 c_GetColorMap(u32 n)
-{
-    if (n > 256)
-        n = 256;
-    u8 *cm = (u8 *)zx_AllocMem(52 + 4 * n, MEMF_PUBLIC | MEMF_CLEAR);
-    if (!cm)
-        return 0;
-    cm[1] = 2;
-    *(u16 *)(cm + CM_Count) = (u16)n;
-    *(u32 *)(cm + CM_ColorTable) = (u32)(cm + 52);
-    *(u32 *)(cm + 12) = (u32)(cm + 52 + 2 * n);     /* LowColorBits */
-    *(u32 *)(cm + 36) = ~0u;                        /* VPModeID: none yet */
-    return (u32)cm;
-}
-void c_FreeColorMap(u8 *cm)
-{
-    if (cm && c_TypeOfMem((u32)cm) && cm[1] == 2 && *(u32 *)(cm + CM_ColorTable) == (u32)(cm + 52))
-        zx_FreeMem((u32)cm, 52 + 4u * *(u16 *)(cm + CM_Count));
-}
 static u16 *cm_tab(const u8 *cm, u32 i, int low)
 {
     if (!cm || !c_TypeOfMem((u32)cm) || i >= *(const u16 *)(cm + CM_Count))

@@ -38,7 +38,7 @@ static int gad_slot = -1, gad_g, gad_st;        /* the gadget shown under the po
 /* managed: placed and kept on the screen as a normal window; framed: also drawn with the manager's frame (D57: a
  * WK_GUEST window is managed but draws its own Amiga frame) */
 static int managed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP && w->kind != WK_OVERLAY; }
-static int framed(const struct win *w) { return managed(w) && w->kind != WK_GUEST; }
+static int framed(const struct win *w) { return managed(w) && (w->kind != WK_GUEST || (w->flags & WF_FRAME)); }
 #ifdef ZENITH
 static int bl(const struct win *w) { return framed(w) ? st2on ? st2.left : style.left : 0; }
 static int br(const struct win *w) { return framed(w) ? st2on ? st2.right : style.right : 0; }

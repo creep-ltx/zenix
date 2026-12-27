@@ -24,7 +24,7 @@
 #define EFREQ 709379u                   /* the PAL E-clock: every machine reports it in this step (13.9) */
 
 u8 *gx_timer;                           /* timer.device's base (guest.c makes it) */
-u8 *gx_console;                         /* console.device's, for RawKeyConvert only */
+u8 *gx_console;                         /* console.device's, for RawKeyConvert only (its windows: a file, 22.9) */
 #define NPEND 32
 static struct { u8 *io; u32 due; } pend[NPEND];
 
@@ -216,6 +216,19 @@ static u8 *fdev_of(u8 *io)
             return d;
     return 0;
 }
+/* console.device's units on windows (22.9): the file's own calls -60 (a unit opened or closed) and -54 (a window's
+ * event its IDCMP did not take), known by its base once a unit was opened */
+static u8 *condev;
+void gx_con_event(u8 *w, u32 cls, u32 code, u32 qual, s32 x, s32 y)
+{
+    if (!condev)
+        return;
+    u32 k = cls == IDCMP_RAWKEY || cls == IDCMP_VANILLAKEY ? 1 : cls == IDCMP_MOUSEBUTTONS ? 2 : cls == IDCMP_CLOSEWINDOW ? 11 :
+            cls == IDCMP_NEWSIZE ? 12 : 0;      /* (devices/inputevent.h's classes) */
+    const u32 e[6] = { (u32)w, k, code, qual, (u32)x, (u32)y };
+    if (k)
+        gx_libcall((u32)condev - 54, (u32)condev, 0, 0, 0, (u32)e);
+}
 /* OpenDevice(name a0, unit d0, ioRequest a1, flags d1) (-444): 0, or IOERR_OPENFAIL */
 s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
 {
@@ -240,6 +253,12 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = 0;
         return 0;
     }
+    if (p && !strcmp(p, "input.device")) {      /* handlers, events written (22.10, ginput.c) */
+        P32(io, IO_Device) = (u32)gx_input_dev();
+        P32(io, IO_Unit) = 0;
+        P8(io, IO_Error) = 0;
+        return 0;
+    }
     if (p && !strcmp(p, "audio.device")) {      /* the sound chip's channels (22, gres.c) */
         s32 e = gx_audio_open(io);
         P8(io, IO_Error) = (u8)e;
@@ -251,6 +270,10 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P32(io, IO_Unit) = unit;
         P8(io, IO_Error) = 0;
         gx_libcall((u32)dev - 6, (u32)dev, unit, 0, flags, (u32)io);     /* its Open */
+        if (!strcmp(p, "console.device")) {
+            condev = dev;
+            gx_libcall((u32)dev - 60, (u32)dev, 1, 0, 0, (u32)io);
+        }
         if (P8(io, IO_Error)) {
             s32 e = (s8)P8(io, IO_Error);
             P32(io, IO_Device) = 0;
@@ -267,8 +290,7 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
     while (k < nsaid && said[k] != h)
         k++;
     if (p && k == nsaid && nsaid < 8 && (said[nsaid++] = h))
-        gx_say("%s%s is not in guest mode yet (opened as missing)", p,
-               !strcmp(p, "console.device") ? "'s console windows" : "");
+        gx_say("%s is not in guest mode yet (opened as missing)", p);
     P8(io, IO_Error) = (u8)IOERR_OPENFAIL;
     return IOERR_OPENFAIL;
 }
@@ -280,6 +302,8 @@ void g_CloseDevice(u8 *io)
     }
     u8 *d = fdev_of(io);
     if (d) {
+        if (d == condev)
+            gx_libcall((u32)d - 60, (u32)d, 0, 0, 0, (u32)io);
         gx_libcall((u32)d - 12, (u32)d, 0, 0, 0, (u32)io);   /* its Close */
         P32(io, IO_Device) = 0;
         return;
@@ -294,6 +318,8 @@ static void begin(u8 *io)
         g_TimerBeginIO(io);
     else if (gx_audio && (u8 *)P32(io, IO_Device) == gx_audio)
         g_AudioBeginIO(io);
+    else if (io && gx_inputdev && (u8 *)P32(io, IO_Device) == gx_inputdev)
+        g_InputBeginIO(io);
     else if ((d = fdev_of(io)))
         gx_libcall((u32)d - 30, (u32)d, 0, 0, 0, (u32)io);   /* its BeginIO */
     else {
