@@ -111,20 +111,25 @@ FILES
                 ends
 
 THEMES
-    flat (the default, look (a)), workbench (b) and platinum (e), in
-    /etc/zdesk/themes. A theme file has these lines: palette with 16
-    12-bit colours; map8 (the pen each of the 16 becomes with 8 colours);
-    four A B C D (the pens whose colours a screen of 4 shows, else 0 1 2 3;
-    the others become the nearest of them);
-    frame LEFT RIGHT TOP BOTTOM TITLE BEVEL SHADOW CENTRE; pens BORDER
-    BORDER-ACTIVE BAR BAR-ACTIVE TEXT TEXT-ACTIVE LIGHT DARK SHADOW
-    STRIPES; role NAME PEN (desk, bar, barline, barfg, logo, barcur,
-    barcurbg, bardim, clock, iconfg, labelbg, ik, if, ia, iw, id, winbg,
-    winfg, btn, btnfg, menubg, menufg, selbg, selfg); gadget close|min|zoom
-    left|right OFFSET followed by its picture, rows starting with | (. no
-    pixel, 0-9 a-f a pen); menus click|hold|both; drag outline|whole|auto
-    (on AGA a move is always the chips' drag when it can be; drag picks
-    the resize and the fallback); bar left|middle|right MODULE....
+    In /etc/zdesk/themes: flat (the default), workbench (2.x), platinum
+    (Mac OS 8), wb13 (Workbench 1.3), w2k (Windows 2000), system7 (the
+    older Mac), nextstep, cde, gem (the Atari ST), warp (OS/2) and beos;
+    choose one in screenprefs(1). Each works with 16, 8 and 4 colours.
+    BeOS's title is a whole bar here, not a tab. A theme file has these
+    lines: palette with 16 12-bit colours; map8 (the pen each of the 16
+    becomes with 8 colours); four A B C D (the pens whose colours a
+    screen of 4 shows, else 0 1 2 3; the others become the nearest of
+    them); frame LEFT RIGHT TOP BOTTOM TITLE BEVEL SHADOW CENTRE; pens
+    BORDER BORDER-ACTIVE BAR BAR-ACTIVE TEXT TEXT-ACTIVE LIGHT DARK
+    SHADOW STRIPES (0, also as fewer colours show it: no stripes); role
+    NAME PEN (desk, bar, barline, barfg, logo, barcur, barcurbg, bardim,
+    clock, iconfg, labelbg, ik, if, ia, iw, id, winbg, winfg, btn,
+    btnfg, menubg, menufg, selbg, selfg); gadget close|min|zoom
+    left|right OFFSET followed by its picture, rows starting with | (.
+    no pixel, 0-9 a-f a pen); menus click|hold|both; drag
+    outline|whole|auto (on AGA a move is always the chips' drag when it
+    can be; drag picks the resize and the fallback); bar
+    left|middle|right MODULE....
 
 NOTES
     The clock is in the user's time zone (~/.config/zenith/settings),

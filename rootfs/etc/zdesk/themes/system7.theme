@@ -1,0 +1,58 @@
+# Zenix Desktop's look "System 7": the classic Mac's white windows and menus with black edges, the active title
+# in lines and centred, the close box on the left, the desktop grey.
+# Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
+palette 889 000 FFF FFF CCC 777 000 99C B22 172 860 239 828 167 CCF DDD
+map8    0 1 2 3 4 5 6 7 1 5 5 6 1 6 4 4
+four    1 0 2 4
+frame   1 1 12 1 11 0 1 1
+pens    1 1 2 2 5 1 2 1 1 5
+role desk 0
+role bar 2
+role barline 1
+role barfg 1
+role logo 1
+role barcur 2
+role barcurbg 6
+role bardim 5
+role clock 1
+role iconfg 1
+role labelbg 2
+role ik 1
+role if 14
+role ia 14
+role iw 2
+role id 4
+role winbg 2
+role winfg 1
+role btn 2
+role btnfg 1
+role menubg 2
+role menufg 1
+role selbg 6
+role selfg 2
+gadget close left 8
+|111111111
+|122222221
+|122222221
+|122222221
+|122222221
+|111111111
+gadget zoom right 17
+|111111111
+|122221221
+|122221221
+|111111221
+|122222221
+|111111111
+gadget min right 31
+|111111111
+|122222221
+|111111111
+|122222221
+|122222221
+|111111111
+menus click
+drag auto
+bar left zenix menus
+bar middle windows
+bar right memory clock

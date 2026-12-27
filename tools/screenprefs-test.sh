@@ -177,7 +177,7 @@ cat <<'EOS'
 sleep 4
 send screenprefs -W -v > /tmp/w3.log 2>&1 &\r
 sleep 5
-send gcontest keys 4e ce 4e ce 4e ce 4d cd 4e ce 4d cd 4d cd 4e ce\r
+send gcontest keys 4e ce 4e ce 4e ce 4d cd 4e ce 4d cd 4d cd 4e ce 4e ce 4e ce\r
 sleep 2
 send gcontest keys 21 a1\r
 sleep 4

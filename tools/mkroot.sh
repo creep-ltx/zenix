@@ -22,6 +22,7 @@ cp -r "$(dirname "$0")/../rootfs/." "$T/"
 if [ -n "$NOTESTS" ]; then                  # and the font folders (the desktop package brings them) and the
     rm -rf "$T/usr/share/fonts" "$T/usr/share/keymaps"     # keymaps (sysutils' with keymap, D70 stage 12), with
     rmdir "$T/usr/share" "$T/usr" 2>/dev/null || true       # the folders left empty
+    case " $3 " in *" zdesk "*) ;; *) rm -rf "$T/etc/zdesk" ;; esac      # and the desktop's settings without the desktop
 fi
 # LEAN=1 (the mount tests' RAM disk, whose free blocks are the room those tests write into): no desktop settings
 # (/etc/zdesk: there is no desktop on it, 13 blocks), and /lost+found in one block instead of mke2fs's twelve (below)

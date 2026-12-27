@@ -1,0 +1,58 @@
+# Zenix Desktop's look "CDE": the Unix workstations' desktop, blue-grey with raised edges, the active window's frame
+# rose; the window's menu bar on the left closes.
+# Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
+palette 467 000 FFF AAC 88A 667 B57 9AB B22 172 860 239 828 167 C95 CCE
+map8    0 1 2 3 4 5 6 7 6 0 6 0 6 0 7 2
+four    0 1 2 3
+frame   3 3 13 3 11 1 0 1
+pens    3 6 3 6 1 2 15 5 1 0
+role desk 0
+role bar 3
+role barline 1
+role barfg 1
+role logo 1
+role barcur 2
+role barcurbg 6
+role bardim 5
+role clock 1
+role iconfg 2
+role labelbg none
+role ik 1
+role if 14
+role ia 14
+role iw 2
+role id 5
+role winbg 3
+role winfg 1
+role btn 3
+role btnfg 1
+role menubg 3
+role menufg 1
+role selbg 5
+role selfg 2
+gadget close left 4
+|ffffffffff5
+|f.........5
+|f.fffffff.5
+|f.5555555.5
+|f.........5
+|f5555555555
+gadget min right 29
+|ffffffffff5
+|f.........5
+|f...fff...5
+|f...555...5
+|f.........5
+|f5555555555
+gadget zoom right 16
+|ffffffffff5
+|f.fffffff.5
+|f.f.....5.5
+|f.f.....5.5
+|f.5555555.5
+|f5555555555
+menus click
+drag auto
+bar left zenix menus
+bar middle windows
+bar right memory clock

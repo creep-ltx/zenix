@@ -1,0 +1,57 @@
+# Zenix Desktop's look "GEM": the Atari ST's green desktop, white windows with black edges, a lined active title.
+# Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
+palette 0A0 000 FFF FFF BBB 555 000 BBB B22 172 860 239 828 167 FFF DDD
+map8    0 1 2 3 4 5 6 7 5 0 5 1 5 1 2 2
+four    0 1 2 4
+frame   1 1 12 1 11 0 0 1
+pens    1 1 2 2 5 1 2 1 1 1
+role desk 0
+role bar 2
+role barline 1
+role barfg 1
+role logo 1
+role barcur 2
+role barcurbg 6
+role bardim 5
+role clock 1
+role iconfg 1
+role labelbg 2
+role ik 1
+role if 14
+role ia 14
+role iw 2
+role id 4
+role winbg 2
+role winfg 1
+role btn 2
+role btnfg 1
+role menubg 2
+role menufg 1
+role selbg 6
+role selfg 2
+gadget close left 1
+|2222222221
+|2112221121
+|2121212121
+|2121212121
+|2112221121
+|2222222221
+gadget zoom right 11
+|1222222222
+|1222212222
+|1222111222
+|1221111122
+|1222212222
+|1222212222
+gadget min right 21
+|1222222222
+|1222222222
+|1222222222
+|1222222222
+|1221111122
+|1222222222
+menus click
+drag auto
+bar left zenix menus
+bar middle windows
+bar right memory clock

@@ -1,0 +1,58 @@
+# Zenix Desktop's look "WB 1.3": the first Workbench's four colours, blue, white, black and orange; white bars
+# with blue lines, windows as blue as the desktop, menus on the right button.
+# Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
+palette 05A 002 FFF F80 F80 002 F80 05A B22 172 860 239 828 167 FFF AAA
+map8    0 1 2 3 4 5 6 7 3 0 3 0 3 0 2 2
+four    1 0 2 3
+frame   2 2 12 2 11 0 0 0
+pens    2 2 2 2 0 0 2 2 1 7
+role desk 0
+role bar 2
+role barline 2
+role barfg 0
+role logo 0
+role barcur 3
+role barcurbg 1
+role bardim 0
+role clock 0
+role iconfg 2
+role labelbg none
+role ik 1
+role if 2
+role ia 3
+role iw 2
+role id 1
+role winbg 0
+role winfg 2
+role btn 2
+role btnfg 0
+role menubg 2
+role menufg 0
+role selbg 1
+role selfg 3
+gadget close left 3
+|0000000000
+|0222222220
+|0222112220
+|0222112220
+|0222222220
+|0000000000
+gadget min right 25
+|0000000000
+|0222222220
+|0222222220
+|0221122220
+|0221122220
+|0000000000
+gadget zoom right 13
+|0000000000
+|0211111120
+|0212222120
+|0212222120
+|0211111120
+|0000000000
+menus hold
+drag auto
+bar left zenix menus
+bar middle windows
+bar right memory clock

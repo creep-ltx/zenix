@@ -336,7 +336,12 @@ FAMILY_SBIN = {"disktools": ["fatd", "ffsd", "pfs3d", "iso9660d", "exfatd"], "de
 # a family's own configuration files, from rootfs/ (kind "c": zup keeps a copy the owner changed, as for base's)
 FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "etc/zdesk/icons", "etc/zdesk/mouse",
                              "etc/zdesk/bar", "etc/zdesk/themes/flat.theme", "etc/zdesk/themes/workbench.theme",
-                             "etc/zdesk/themes/platinum.theme", "etc/zdesk/pointers/arrow.pointer",
+                             "etc/zdesk/themes/platinum.theme", "etc/zdesk/themes/wb13.theme",
+                             "etc/zdesk/themes/w2k.theme", "etc/zdesk/themes/system7.theme",
+                             "etc/zdesk/themes/nextstep.theme", "etc/zdesk/themes/cde.theme",
+                             "etc/zdesk/themes/gem.theme", "etc/zdesk/themes/warp.theme",
+                             "etc/zdesk/themes/beos.theme",
+                             "etc/zdesk/pointers/arrow.pointer",
                              "etc/zdesk/pointers/slim.pointer", "etc/zdesk/pointers/cross.pointer",
                              "etc/zdesk/pointers/workbench.pointer", "usr/share/fonts/amiga/README",
                              "usr/share/fonts/truetype/README"]}

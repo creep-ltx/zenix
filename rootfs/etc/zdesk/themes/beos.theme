@@ -1,0 +1,58 @@
+# Zenix Desktop's look "BeOS": light grey windows on blue, the active title yellow, square gadgets shaded from the
+# corner, the close gadget on the left.
+# Made by tools/mkzdeskthemes.py; the format is in docs/man/zdesk.txt ("THEMES").
+palette 369 000 FFF DDD AAA 777 FC0 FE8 B22 172 860 239 828 167 EB4 EEE
+map8    0 1 2 3 4 5 6 7 5 5 5 0 5 0 6 2
+four    0 1 3 6
+frame   2 2 12 2 11 1 0 0
+pens    3 3 3 6 1 1 2 5 1 0
+role desk 0
+role bar 3
+role barline 1
+role barfg 1
+role logo 1
+role barcur 1
+role barcurbg 6
+role bardim 5
+role clock 1
+role iconfg 2
+role labelbg none
+role ik 1
+role if 14
+role ia 14
+role iw 2
+role id 5
+role winbg 3
+role winfg 1
+role btn 3
+role btnfg 1
+role menubg 3
+role menufg 1
+role selbg 0
+role selfg 2
+gadget close left 4
+|555555555
+|522222775
+|522227775
+|522777665
+|577666665
+|555555555
+gadget zoom right 15
+|55555......
+|52225555555
+|52225222775
+|55555227665
+|....5776665
+|....5555555
+gadget min right 28
+|555555555
+|522222775
+|522227775
+|555555555
+|577666665
+|555555555
+menus click
+drag auto
+bar left zenix menus
+bar middle windows
+bar right memory clock
