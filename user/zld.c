@@ -1837,14 +1837,18 @@ static int is_import(const struct target *t)
     return zexl && t->kind == T_ABS && t->s - IMP_BASE < 0x10000000u && !(t->s & 0xFFFF);
 }
 /* how many words the table of the switch jump at p has: the last "above" branch before it (bhi, at most 32 bytes back)
- * and the number compared with there, cmpi or moveq and cmp.l; 0: not seen */
+ * and the number compared with there, cmpi or moveq and cmp.l, or the same check the other way round: moveq #N,Dn,
+ * cmp.l of the value with that Dn, "below" (bcs); 0: not seen */
 static int switch_size(const u8 *c, u32 hi, u32 lo, u32 p)
 {
     for (u32 q = p; q >= lo + 6 && p - q < 32; ) {
         q -= 2;
-        if ((dw(c, hi, q) & 0xFF00) != 0x6200)
+        u32 v = 0, br = dw(c, hi, q) & 0xFF00;
+        if (br == 0x6500 && q >= lo + 4 && (dw(c, hi, q - 4) & 0xF180) == 0x7000 &&
+            (dw(c, hi, q - 2) & 0xF1F0) == 0xB080 && !((dw(c, hi, q - 4) ^ dw(c, hi, q - 2)) & 0x0E00))
+            return (int)(dw(c, hi, q - 4) & 0x7F) + 1;
+        if (br != 0x6200)
             continue;
-        u32 v = 0;
         if (q >= lo + 4 && (dw(c, hi, q - 4) & 0xFFF8) == 0x0C00) v = (dw(c, hi, q - 2) & 0xFF) + 1;
         else if (q >= lo + 4 && (dw(c, hi, q - 4) & 0xFFF8) == 0x0C40) v = dw(c, hi, q - 2) + 1;
         else if (q >= lo + 6 && (dw(c, hi, q - 6) & 0xFFF8) == 0x0C80 && !dw(c, hi, q - 4)) v = dw(c, hi, q - 2) + 1;

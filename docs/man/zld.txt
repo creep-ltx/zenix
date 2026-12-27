@@ -53,8 +53,9 @@ DESCRIPTION
     any other reference to one is refused; the program may have no
     constructors, its library's path must lie under /lib/, and its code
     may not use the register a5 (the library's): zld reads every
-    instruction of the program's objects (libgcc's excepted) and names
-    the first function that does.
+    instruction of the program's objects (libgcc's excepted; a switch's
+    table of jumps is stepped over) and names the first function that
+    does.
 
 OPTIONS
     -o program        the file to write (mode 755); written only when the
