@@ -49,7 +49,8 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 800\n'
     K 0x4D 100
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 1500\nmoveto 790 590\ndump /root/zs/a-wall.raw\n'
-    K 0x4C 100; K 0x4C 100; K 0x4C 100          # back to the cards: Undercity
+    K 0x4C 100; K 0x4C 100; K 0x4C 100          # back to the cards: over Platinum to Undercity
+    printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 800\n'
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 1500\nmoveto 790 590\ndump /root/zs/a-und.raw\n'
     K 0x4D 150 0x63                             # Display
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/d-und.raw\n'
