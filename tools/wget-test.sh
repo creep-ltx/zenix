@@ -26,6 +26,8 @@ unshare --map-root-user --map-auto -nm true 2>/dev/null || { echo "FAIL unshare 
 T=$OUT/ns; rm -rf "$T"; mkdir -p "$T"
 head -c 64 /dev/urandom > $OUT/seed
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1 || { echo "FAIL the image"; exit 1; }
+# room for two downloads of 1 MB and what is written beside them (the usual image has 2.4 MB free: full since 2026-12)
+e2fsck -fy $BD/zenix.hdf >/dev/null 2>&1; resize2fs $BD/zenix.hdf 32M >/dev/null 2>&1 || { echo "FAIL the image could not be grown"; exit 1; }
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > $OUT/interfaces
 printf '127.0.0.1\tlocalhost\n' > $OUT/hosts
 for n in rsa.test unknown.test wrong.test local.test; do printf '10.0.2.2\t%s\n' $n >> $OUT/hosts; done

@@ -73,6 +73,7 @@ ZENIX_FSUAE_SET="${ZENIX_FSUAE_SET:-fast_memory=8192}" ZENIX_BUILD="$B" python3 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zo.fs-uae" "$OUT/zo-script.txt" "$OUT/zo" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zo-serial-all.txt; tr -d '\r' < "$OUT/zo.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
+debugfs -R "cat /.config/zenith-sheet/recent" "$B/zenix.hdf" > "$OUT/recent.txt" 2>/dev/null
 debugfs -R "ls -l /.cache/zenith-office/unsaved" "$B/zenix.hdf" > "$OUT/unsaved.txt" 2>&1
 debugfs -R "ls -l /root/zo" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$\|\.zsheet$\|\.csv$\|\.pdf$\|\.xlsx$\|\.ods$' | while read -r f; do
     debugfs -R "dump /root/zo/$f $OUT/$f" "$B/zenix.hdf" >/dev/null 2>&1
