@@ -619,3 +619,10 @@ The partner wants to run Workbench programs and programs with a screen of their 
 should be a window: "Yes, an option to run windowed or screened." And: "We need to do a vertical doubling of the pixels in
 windowed mode to get the correct aspect ratio. A 640*256 screen on an Amiga monitor is not widescreen." Delegated to
 Claude: a window by default on a graphics card, a key that switches, remembered per program (docs/d57-zine-guest.md 22.8).
+
+## 2026-12-27: the kernel may grow, and stays lean (partner)
+
+The kernel's size had a ceiling (`tools/ksize-budget`, TOTAL) from the time of the one-floppy demo disk. Asked whether it
+may be raised: "So the kernel can grow, but we still want to keep things fast, slim, lean. We are not aiming for a bloated
+system. We want a quick, responsive, good Unix system that can run on real Amiga hardware." So fitting one floppy no longer
+stops a change to the kernel. The budget stays as the measure: each rise is written there with its size and its reason.

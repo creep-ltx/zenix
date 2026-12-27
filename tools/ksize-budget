@@ -272,6 +272,8 @@ start     5010   8200
 # interrupt as a signal that runs in the middle of a server call, GUEST_TIMER): proc 19,450 -> 20,050, mmu 25,950 ->
 # 26,100, signal 2,500 -> 2,950, ipc 5,150 -> 5,250, start 4,950 -> 5,010, syscall 8,300 -> 8,350; kernel.bin 272,900
 # -> 274,300; 1 KB more of the RAM floppy's free blocks for it (Makefile, RAMDISK_K).
+# 2026-12-27 (partner): TOTAL is no longer a ceiling set by the one-floppy disk; it may rise for what needs it, each
+# time with its size and reason here (docs/decisions.md).
 main      7150   1720
 serial    6700   6510
 mem       6800    252
