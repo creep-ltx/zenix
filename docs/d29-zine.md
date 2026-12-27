@@ -1588,7 +1588,9 @@ the NDK 3.2's include and `.fd` files for names and numbers; nothing from AmigaO
   (the first 5, then a count) and the line says the program will not find them. Only more than 500 entries still
   leaves only the program.
 - **Calls** (bmore.c, bmath.c, blibs.c): exec `RawIOInit`, `RawMayGetChar`, `RawPutChar` (the debug serial port at the
-  speed Zenix set; a timed wait), `CreateIORequest`, `DeleteIORequest`, `AddPort`, `RemPort`, `FindPort`; dos
+  speed Zenix set; a timed wait), `CreateIORequest`, `DeleteIORequest`, `AddPort` (d0 left as
+  `PortList`'s address, as measured on Kickstart 3.1 and 3.2.1: My Kingdom's start-up takes 0 for a failure), `RemPort`,
+  `FindPort`; dos
   `IsInteractive` (the console's own handles are), `FRead`, `FWrite`, `GetProgramName`, `GetArgStr`, `ReadArgs` and
   `FreeArgs` (the template's /A /K /S /T /N /M /F, keywords and aliases, `KEY=value`, quotes and their `*`
   escapes, a /M giving back to /A items after it, the program's arguments or the RDArgs' CSource; errors 114-118 in

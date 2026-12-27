@@ -59,19 +59,22 @@ void c_DeleteIORequest(u8 *io)
 }
 
 /* AddPort(a1) (-354), RemPort(a1) (-360), FindPort(a1 name) (-390): the public ports, ExecBase's PortList (the port's
- * message list made new, as the autodoc says AddPort does) */
+ * message list made new, as the autodoc says AddPort does). AddPort leaves PortList's address in d0, as Kickstart 3.1's
+ * and 3.2.1's do (measured 2026-12-27): My Kingdom takes a 0 there for a failure */
 #define MP_MsgList 20
-void c_AddPort(u8 *mp)
+u32 c_AddPort(u8 *mp)
 {
+    struct zlist *pl = (struct zlist *)(ZEXEC + ZO_ExecBase_PortList);
     if (!mp)
-        return;
+        return 0;
     mp[8] = NT_MSGPORT;
     struct zlist *l = (struct zlist *)(mp + MP_MsgList);
     l->head = (struct znode *)&l->tail;
     l->tail = 0;
     l->tailpred = (struct znode *)&l->head;
     l->type = NT_MESSAGE;
-    c_Enqueue((struct zlist *)(ZEXEC + ZO_ExecBase_PortList), (struct znode *)mp);
+    c_Enqueue(pl, (struct znode *)mp);
+    return (u32)pl;
 }
 void c_RemPort(u8 *mp) { if (mp) c_Remove((struct znode *)mp); }
 u32 c_FindPort(const char *name) { return name ? c_FindName((struct zlist *)(ZEXEC + ZO_ExecBase_PortList), name) : 0; }

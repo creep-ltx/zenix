@@ -821,11 +821,12 @@ void c_DeleteMsgPort(u8 *p)
 }
 
 #define PORTS ((struct zlist *)(G.exec + ZO_ExecBase_PortList))
-void g_AddPort(u8 *p)
+u32 g_AddPort(u8 *p)                    /* (d0: bmore.c c_AddPort) */
 {
     zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
     P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
     c_Enqueue(PORTS, (struct znode *)p);
+    return (u32)PORTS;
 }
 void g_RemPort(u8 *p) { if (p) c_Remove((struct znode *)p); }
 u32 g_FindPort(const char *n) { return n ? c_FindName(PORTS, n) : 0; }

@@ -139,6 +139,9 @@ main:
     move.l  %a0,10(%a1)
     move.l  4.w,%a6
     jsr     LVO_AddPort(%a6)
+    lea     392(%a6),%a0        /* d0: ExecBase's PortList, as Kickstart 3.1 and 3.2.1 leave it (measured) */
+    cmp.l   %a0,%d0
+    bne     fail
     lea     portname(%pc),%a1
     jsr     LVO_FindPort(%a6)
     lea     V_port(%a4),%a1
