@@ -189,11 +189,12 @@ def run_check(out, serial, parts):
         check("not found" not in u and "zenith-pixel-" not in u, "kept: no copy is left after it")
         pics("kept", ("asked", "back"), 800, 600)
     if "chip" in parts:
-        check(sum("start.png: picture 24 x 24" in x for x in say) == 2 and sum("font 7 x 7" in x for x in say) == 2, "chip: a picture and a font opened under zdesk at 8 and 16 colours")
+        more = ("rtg" in parts) + ("small" in parts)        # those parts open each of the two files once themselves
+        check(sum("start.png: picture 24 x 24" in x for x in say) == 2 + more and sum("font 7 x 7" in x for x in say) == 2 + more, "chip: a picture and a font opened under zdesk at 8 and 16 colours")
         for n in [a + b for a in ("chip8", "chip16") for b in ("-picture", "-font")]:
             f = "%s/zp-%s.png" % (out, n)
             check(os.path.exists(f) and os.path.getsize(f) > 8000, "chip: a photograph of the screen that is not empty, %s" % n[4:])
-            k = kinds(f, (505, 440, 700, 560) if n.endswith("picture") else (580, 180, 715, 330)) if os.path.exists(f) else 0
+            k = kinds(f, (686, 420, 890, 570) if n.endswith("picture") else (728, 176, 878, 332)) if os.path.exists(f) else 0
             check(k >= 2, "chip: what is at its right is drawn too, %s (%d colours there)" % (n[4:], k))
     check("displayd: refused" not in log and "refused a drawing order" not in log, "no drawing order refused")
 
