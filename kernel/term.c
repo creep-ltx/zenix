@@ -1060,7 +1060,9 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
     int n = arg(t, 0, 1);
     if (t->priv && c != 'h' && c != 'l')
         return;                                         /* private sequences (CSI > c, CSI ? 6 n ...): not ours */
-    t->wrap = 0;
+    if (c != 'm' && c != 'n')                           /* (a colour or a question does not move the cursor: the full
+                                                         * row still wraps before the next character) */
+        t->wrap = 0;
     switch (c) {
     case 'A': t->cy = clamp(t->cy - n, t->cy >= t->top ? t->top : 0, ROWS - 1); break;
     case 'B': t->cy = clamp(t->cy + n, 0, t->cy <= t->bot ? t->bot : ROWS - 1); break;

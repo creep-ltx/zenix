@@ -1305,6 +1305,11 @@ int main(void)
     reset(); out("aaa\nbbb\nccc\033[2;2H\033[5J\033[7K");
     EXPECT_TRUE(!strncmp(row(0), "aaa", 3) && !strncmp(row(1), "bbb", 3), "CON-09: unknown erase modes erase nothing");
 
+    reset();
+    for (int i = 0; i < 80; i++) out("w");
+    out("\033[1m\033[6nX");
+    EXPECT_TRUE(scr_ch[0][79] == 'w' && scr_ch[1][0] == 'X' && T()->cx == 1, "a colour or a cursor report after a full row: the next character still wraps");
+
     if (bad) { printf("term-test: %d FAILED\n", bad); return 1; }
     printf("term-test: all passed\n");
     return 0;
