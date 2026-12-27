@@ -33,6 +33,7 @@ static int next(struct along *w, const struct cell **k)
         int r = w->r, c = w->c;
         if (++w->c > w->a.c1) { w->c = w->a.c0; w->r++; }
         if (bk_ishid(B->sh[w->a.sh], r)) { w->c = w->a.c0; w->r = r + 1; continue; }
+        if (bk_chid(B->sh[w->a.sh], c)) continue;
         *k = bk_cell(B, w->a.sh, r, c);
         return 1;
     }
@@ -277,22 +278,24 @@ static int ax_wide(const struct dec *lo, const struct dec *step, int nt)        
 
 /* ================================================================ the chart */
 static struct series *S;
-static int ns, np;                      /* series, points */
+static int ns, np, second;              /* series, points; the last series has an axis of its own */
 static const u8 *cats;                  /* the labels */
+/* a line's colour: the series' own, but the one over columns is the text's where there are hardly any (4 pens) */
+static unsigned inkof(int i) { return second && i == ns - 1 && D->look[3].pat ? D->fg : D->look[i % CH_PENS].a; }
 static void key_mark(int kind, int i, int x, int y, int w)      /* a series beside its name: a field, or a line and its mark */
 {
     const struct chlook *k = &D->look[i % CH_PENS];
     int h = D->th * 2 / 3;
     if (kind == CH_LINE) {
-        line(x, y + D->th / 2, x + w, y + D->th / 2, 2 * D->px, k->a);
-        mark(i, x + w / 2, y + D->th / 2, k->a);
+        line(x, y + D->th / 2, x + w, y + D->th / 2, 2 * D->px, inkof(i));
+        mark(i, x + w / 2, y + D->th / 2, inkof(i));
     } else if (kind == CH_POINTS) mark(i, x + w / 2, y + D->th / 2, k->a);
     else box(x, y + (D->th - h) / 2, w, h, k);
 }
 /* names in rows from y down (measure: only counted) -> the rows' height */
 static int legend(int kind, const char (*nm)[64], int n, int x, int y, int w, int column, int measure)
 {
-    int sw = D->th * (kind == CH_LINE ? 5 : 3) / 3 * WIDE, gap = D->th / 3 * WIDE, rh = D->th + D->th / 3, at = 0, rows = 0;
+    int sw = D->th * (kind == CH_LINE || second ? 5 : 3) / 3 * WIDE, gap = D->th / 3 * WIDE, rh = D->th + D->th / 3, at = 0, rows = 0;
     while (at < n) {
         int e = at, sum = 0;
         while (e < n) {                 /* as many beside each other as there is room for */
@@ -308,7 +311,7 @@ static int legend(int kind, const char (*nm)[64], int n, int x, int y, int w, in
             strcpy(t, nm[at]);
             int m = cut(0, t, (int)strlen(t), w - sw - gap);
             if (!measure) {
-                key_mark(kind, at, px, y + rows * rh, sw);
+                key_mark(second && at == n - 1 ? CH_LINE : kind, at, px, y + rows * rh, sw);
                 D->text(D, 0, px + sw + gap, y + rows * rh, D->fg, t, m);
             }
             px += sw + gap + tw(0, t, m) + 3 * gap;
@@ -465,11 +468,17 @@ static void points(int x, int y, int w, int h, int lab, int nt, const struct dec
 }
 static void plot(const struct chart *c, int x, int y, int w, int h)     /* columns, bars, lines, points and their axes */
 {
-    int bar = c->kind == CH_BAR, xy = c->kind == CH_POINTS, free = xy || c->kind == CH_LINE, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
+    int bar = c->kind == CH_BAR, xy = c->kind == CH_POINTS, free = xy || c->kind == CH_LINE, pile = ch_stacks(c), nb = ns - second, px = D->px, gap = D->th / 3, side = gap * WIDE, any = 0;
     struct dec lo = dec_of(0), hi = lo, step, t;
     char s[128];
     if (!np) return;
-    for (int i = 0; i < ns; i++)
+    for (int k = 0; pile && k < np; k++) {      /* (piled up: what is above zero and what is below, each by itself) */
+        struct dec e[2] = { dec_of(0), dec_of(0) };
+        for (int i = 0; i < nb; i++) if (k < S[i].n && S[i].has[k]) { any = 1; dec_add(&e[S[i].v[k].neg], &S[i].v[k]); }
+        if (dec_cmp(&e[1], &lo) < 0) lo = e[1];
+        if (dec_cmp(&e[0], &hi) > 0) hi = e[0];
+    }
+    for (int i = 0; i < nb && !pile; i++)
         for (int k = 0; k < S[i].n; k++) {
             if (!S[i].has[k]) continue;
             const struct dec *v = &S[i].v[k];
@@ -477,7 +486,8 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
             if (dec_cmp(v, &lo) < 0) lo = *v;
             if (dec_cmp(v, &hi) > 0) hi = *v;
         }
-    if (!any) return;
+    if (!any && second) hi = dec_of(1);
+    else if (!any) return;
     if (free) ax_near(&lo, &hi);
     ax = axes;
     int len = bar ? w : h, nt = steps(&lo, &hi, bar ? len / (5 * D->th) : len / (2 * D->th) > 10 ? 10 : len / (2 * D->th), &step), lab = 0, clab = 0;
@@ -485,7 +495,7 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
     ax_set(&lo, &hi);
     const struct cell *k0 = 0;
     struct along l;
-    for (int i = 0; i < ns && !k0; i++) { begin(&l, S[i].tok[2]); while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0; }
+    for (int i = 0; i < nb && !k0; i++) { begin(&l, S[i].tok[2]); while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0; }
     ax_format(k0 ? B->fmt[B->style[k0->style].fmt] : "General", &step);
     for (int again = 0; ; again++) {
         lab = ax_wide(&lo, &step, nt);
@@ -494,6 +504,28 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         ax_set(&lo, &hi);
     }
     if (xy) { points(x, y, w, h, lab, nt, &step); return; }
+    int nt2 = 0, lab2 = 0;
+    struct dec lo2 = dec_of(0), hi2 = lo2, step2;
+    if (second) {                       /* the last series' axis, to the right */
+        const struct series *q = &S[nb];
+        any = 0;
+        for (int k = 0; k < q->n; k++) {
+            if (!q->has[k]) continue;
+            if (!any++) lo2 = hi2 = q->v[k];
+            else if (dec_cmp(&q->v[k], &lo2) < 0) lo2 = q->v[k];
+            else if (dec_cmp(&q->v[k], &hi2) > 0) hi2 = q->v[k];
+        }
+        ax_near(&lo2, &hi2);
+        if (!(nt2 = steps(&lo2, &hi2, len / (2 * D->th) > 10 ? 10 : len / (2 * D->th), &step2))) return;
+        ax = &axes[1];
+        ax_set(&lo2, &hi2);
+        k0 = 0;
+        begin(&l, q->tok[2]);
+        while (next(&l, &k0) && !(k0 && k0->v.t == VT_NUM)) k0 = 0;
+        ax_format(k0 ? B->fmt[B->style[k0->style].fmt] : "General", &step2);
+        lab2 = ax_wide(&lo2, &step2, nt2) + side;
+        ax = axes;
+    }
     /* the labels of the points: how wide the widest is */
     const struct cell *k = 0;
     int texts = 0;
@@ -504,7 +536,7 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         texts |= k && k->v.t == VT_STR;
     }
     if (bar && clab > w / 3) clab = w / 3;
-    int x0 = x + (bar ? clab : lab) + side, x1 = x + w - (bar ? lab / 2 : 0), y0 = y + (bar ? 0 : D->th / 2), y1 = y + h - D->th - gap;
+    int x0 = x + (bar ? clab : lab) + side, x1 = x + w - (bar ? lab / 2 : lab2), y0 = y + (bar ? 0 : D->th / 2), y1 = y + h - D->th - gap;
     if (x1 - x0 < 4 * px || y1 - y0 < 4 * px) return;
     len = bar ? x1 - x0 : y1 - y0;
     /* the lines across and their numbers */
@@ -514,6 +546,17 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         unsigned col = t.m ? D->line : D->fg;
         if (bar) { fill(x0 + p, y0, px, y1 - y0, col); D->text(D, 0, x0 + p - q / 2, y1 + gap, D->fg, s, n); }
         else { fill(x0, y1 - p, x1 - x0, px, col); D->text(D, 0, x0 - side - q, y1 - p - D->th / 2, D->fg, s, n); }
+    }
+    if (second) {
+        ax = &axes[1];
+        t = lo2;
+        for (int i = 0; i <= nt2; i++, dec_add(&t, &step2)) {
+            int p = y1 - pos(&t, len), n = ax_text(&t, s);
+            fill(x1, p, side / 2, px, D->fg);
+            D->text(D, 0, x1 + side, p - D->th / 2, D->fg, s, n);
+        }
+        fill(x1, y0, px, y1 - y0 + px, D->fg);
+        ax = axes;
     }
     struct dec z = dec_of(0);
     int zero = pos(&z, len), room = bar ? y1 - y0 : x1 - x0;
@@ -533,36 +576,39 @@ static void plot(const struct chart *c, int x, int y, int w, int h)     /* colum
         if (bar) D->text(D, 0, x0 - side - q, mid - D->th / 2, D->fg, s, n);
         else if (mid + q / 2 <= x + w + px) D->text(D, 0, mid - q / 2 < x ? x : mid - q / 2, y1 + gap, D->fg, s, n);
     }
-    if (c->kind == CH_LINE) {
-        for (int i = 0; i < ns; i++) {
-            const struct chlook *f = &D->look[i % CH_PENS];
-            int ox = 0, oy = 0, on = 0, apart = slot ? (3 * D->th / 2 + slot - 1) / slot : np / (room / D->th + 1) + 1;
-            for (int mk = 0; mk < 2; mk++, on = 0)      /* the line, then its marks over it */
-                for (int p = 0; p < S[i].n; p++) {
-                    if (!S[i].has[p]) { on = 0; continue; }
-                    int qx = (SLOT(p) + SLOT(p + 1)) / 2, qy = y1 - pos(&S[i].v[p], len);
-                    if (mk) { if ((p + i * apart / (ns + 1)) % apart == 0 || S[i].n <= 1) mark(i, qx, qy, f->a); }
-                    else if (on && (qx != ox || qy != oy)) line(ox, oy, qx, qy, 2 * px, f->a);
-                    ox = qx;
-                    oy = qy;
-                    on = 1;
-                }
-        }
-        return;
-    }
-    for (int p = 0; p < np; p++) {
-        int a = SLOT(p), full = SLOT(p + 1) - a, edge = full / 8, bw = (full - 2 * edge) / ns, sp = bw >= 5 * px ? px : 0;
+    for (int p = 0; p < np && c->kind != CH_LINE; p++) {
+        int a = SLOT(p), full = SLOT(p + 1) - a, edge = full / 8, bw = (full - 2 * edge) / (pile ? 1 : nb), sp = bw >= 5 * px ? px : 0;
+        struct dec e[2] = { z, z };
         if (bw < px) { bw = px; edge = 0; }
-        for (int i = 0; i < ns; i++) {
+        for (int i = 0; i < nb; i++) {
             if (p >= S[i].n || !S[i].has[p]) continue;
-            int v = pos(&S[i].v[p], len), from = v < zero ? v : zero, to = v < zero ? zero : v, at = a + edge + i * bw;
+            int neg = S[i].v[p].neg, base = zero;
+            if (pile) { base = pos(&e[neg], len); dec_add(&e[neg], &S[i].v[p]); }
+            int v = pos(pile ? &e[neg] : &S[i].v[p], len), from = v < base ? v : base, to = v < base ? base : v, at = a + edge + (pile ? 0 : i * bw);
             if (at >= SLOT(p + 1) && full) break;
             if (bar) box(x0 + from, at, to - from, bw - sp, &D->look[i % CH_PENS]);
             else box(at, y1 - to, bw - sp, to - from, &D->look[i % CH_PENS]);
         }
     }
     if (bar) fill(x0 + zero, y0, px, y1 - y0, D->fg);
-    else fill(x0, y1 - zero, x1 - x0, px, D->fg);
+    else if (c->kind != CH_LINE) fill(x0, y1 - zero, x1 - x0, px, D->fg);
+    for (int i = c->kind == CH_LINE ? 0 : nb; i < ns; i++) {
+        unsigned ink = inkof(i);
+        int over = c->kind != CH_LINE;  /* (a line over columns has the ground at its sides) */
+        if (i >= nb) ax = &axes[1];
+        int ox = 0, oy = 0, on = 0, apart = slot ? (3 * D->th / 2 + slot - 1) / slot : np / (room / D->th + 1) + 1;
+        for (int mk = -over; mk < 2; mk++, on = 0)          /* the line, then its marks over it */
+            for (int p = 0; p < S[i].n; p++) {
+                if (!S[i].has[p]) { on = 0; continue; }
+                int qx = (SLOT(p) + SLOT(p + 1)) / 2, qy = y1 - pos(&S[i].v[p], len);
+                if (mk > 0) { if ((p + i * apart / (ns + 1)) % apart == 0 || S[i].n <= 1) mark(i, qx, qy, ink); }
+                else if (on && (qx != ox || qy != oy)) line(ox, oy, qx, qy, mk ? 4 * px : 2 * px, mk ? D->bg : ink);
+                ox = qx;
+                oy = qy;
+                on = 1;
+            }
+    }
+    ax = axes;
 }
 static void draw(const struct book *b, int sh, const struct chart *c, struct chdraw *d, int x, int y, int w, int h)
 {
@@ -589,6 +635,7 @@ static void draw(const struct book *b, int sh, const struct chart *c, struct chd
     }
     ns = c->nser;
     np = 0;
+    second = ch_second(c);
     S = calloc((size_t)ns, sizeof *S);
     int bad = !S;
     for (i = 0; i < ns && !bad; i++) {

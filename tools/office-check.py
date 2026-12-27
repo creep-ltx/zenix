@@ -238,6 +238,7 @@ def script(part):
         s += ["moveto %s" % where("condition"), "sleep 60", "left 1", "sleep 30", "left 0", "sleep 300"] + key(DOWN) * 6 + key(TAB) + typ("20") + dump("filter-condition", w, h) + key(RET, pause=900)
         s += key(DOWN) * 3 + dump("filter-both", w, h) + ctrl("z", 400) + ctrl("z", 400) + ctrl("y", 400) + ctrl("y", 400)
         s += key(DOWN, SHIFT) * 3 + ctrl("c", 300) + key(ESC) + key(RIGHT) * 6 + ctrl("v", 400) + dump("filter-copied", w, h)
+        s += key(0x35, ALT, 600) + dump("filter-column", w, h) + key(0x34, ALT, 500) + key(LEFT) * 2 + key(0x35, ALT, 600)       # Alt+B: the cursor's column not shown; Alt+V: all shown again; another
         s += ctrl("s", 600) + ctrl("l", 500) + key(DOWN, SHIFT) * 2 + key(0x09, CTRL, 300) + dump("filter-hidden", w, h) + ctrl("z", 300) + ctrl("z", 300) + ctrl("w", 700) + key(LEFT) + key(RET, pause=600)      # (undone past what was saved: Do not save)
     elif part == "chart":
         w, h = 800, 600
@@ -246,6 +247,8 @@ def script(part):
         s += typ("What it costs\n", 40) + ["sleep 900"] + dump("chart-new", w, h) + key(ESC) + key(RIGHT) + typ("9900\n") + ["sleep 300"] + dump("chart-live", w, h)
         s += key(0x56, None, 300) + key(DOWN, None, 300) * 2 + key(LEFT, None, 300) * 5 + key(RIGHT, SHIFT, 300) + dump("chart-moved", w, h)                # F7, the arrows
         s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
+        s += key(RET, None, 900) + key(TAB, None, 300) * 4 + typ(" ") + ["sleep 300"] + dump("chart-ask-piled", w, h) + key(RET, None, 1500) + dump("chart-piled", w, h)      # (title, cells, series, names, piled up)
+        s += key(RET, None, 900) + key(TAB, None, 300) * 5 + typ(" ") + ["sleep 300"] + dump("chart-ask-axis", w, h) + key(RET, None, 1500) + dump("chart-axis", w, h)
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
         s += ctrl("s", 700)
         s += key(RET, None, 3000) + key(TAB, SHIFT, 500) + key(RIGHT, None, 300) * 4 + dump("chart-kinds", w, h) + key(RET, None, 3000) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
@@ -400,10 +403,13 @@ def run_check(out, serial, parts):
         check(has("filter on A3:F63"), "filter: the list around the cursor, without its line of sums")
         check(has("filter: 24 of 60 rows shown"), "filter: two values chosen by the keys")
         check(has("filter: 12 of 60 rows shown"), "filter: and a condition, from the heading's button")
+        a = ask(out, "sales.zsheet", "view 0")[-1].split()
+        gone = [i for i, x in enumerate(a[4:]) if x.startswith("-")]
+        check(len(gone) == 1 and int(a[3]) == gone[0] + 1, "filter: a column hidden by the keys, the cursor beside it, saved: %s" % gone)
     if "chart" in parts:
         check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
         a = ask(out, "costs.zsheet", "charts\nedit B2")
-        check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
+        check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 7 'What it costs' "), "chart: moved, its series piled up and the last one's axis to the right by the keys, saved %s" % a[:1])
         check(has("chart 0: kind 5, 3 series"), "chart: made points by the keys: the first column of numbers is their x")
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
     if "kept" in parts:

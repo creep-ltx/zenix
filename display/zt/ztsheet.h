@@ -18,7 +18,7 @@ struct zt_sheet {
     short rowh;                         /* the rows' height in pixels, 0 the font's */
     short rh, hh, hw, ew;               /* the kit's: a row, the headers, the edited text's box */
     unsigned char lines, edit;          /* the lines between the cells; the kit's: a cell is being edited */
-    int (*colw)(struct zt_w *w, int c); /* a column's width in pixels */
+    int (*colw)(struct zt_w *w, int c); /* a column's width in pixels; 0: it is not shown */
     int (*cell)(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel);
     int (*joined)(struct zt_w *w, int r, int c);        /* 1: the cell at its left goes on into this one (0: none does) */
     void (*moved)(struct zt_w *w);      /* the cursor or the area changed */
@@ -56,6 +56,7 @@ void zt_sheet_cells(struct zt_w *w, int r0, int c0, int r1, int c1);    /* drawn
 void zt_sheet_at(const struct zt_w *w, int pane, int r, int c, int *x, int *y);
 int zt_sheet_down(const struct zt_w *w, int r, int px); /* the row whose edge is nearest px pixels below r's (above) */
 int zt_sheet_row(const struct zt_w *w, int r, int n);   /* the row n shown rows below r (n < 0: above), as far as there are any */
+int zt_sheet_col(const struct zt_w *w, int c, int n);   /* the column n shown ones right of c (n < 0: left), as zt_sheet_row; 0: c or the next shown */
 /* the cursor's cell edited in place: its text in buf (cap bytes; w->len, w->cur, as a field), all: chosen whole; buf 0: it
  * ends, with cap -1: the program changed the text or the cursor itself, drawn again */
 void zt_sheet_edit(struct zt_w *w, char *buf, int cap, int all);

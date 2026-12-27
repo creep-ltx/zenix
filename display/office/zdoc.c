@@ -55,7 +55,7 @@ int zd_grow(void *pp, int n, int sz)
 /* ================================================================ what is left out */
 static const char *const words[L_N] = { "charts of other kinds", "pictures", "comments", "some merged cells", "colours by conditions",
     "lists and rules for what is typed", "some filters' conditions", "pivot tables", "links", "lines broken within cells", "fonts and text sizes",
-    "row heights", "hidden columns and sheets (all are shown)", "macros", "protection", "looks of parts of a text", "some number formats", "kinds of lines and grounds",
+    "row heights", "hidden sheets (all are shown)", "macros", "protection", "looks of parts of a text", "some number formats", "kinds of lines and grounds",
     "formulas Sheet cannot compute (their values kept)", "names for cells (formulas name the cells)", "looks of whole rows and columns",
     "placing in the cell's height, indents, turned text", "page setup", "struck-out, raised and lowered text", "the ends of very long texts",
     "cells outside a sheet", "some sheets' names (changed)", "tables' own looks", "charts' axis titles and other details" };

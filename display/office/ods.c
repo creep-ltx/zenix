@@ -43,7 +43,7 @@ struct os {
     struct obj { char *href; int sh, r, c, r1, c1, x, y, w, h; } *obj, fr;
     int nobj, onsheet;                  /* onsheet: it lies on the sheet, not in a cell */
     struct zchart zc;
-    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points, 8 no line */
+    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points, 8 no line, 16 parts of a hundred */
     int ctitle, plot;                   /* inside the title; the plot area has begun */
     struct sb cats, tt, ser[2];
     /* the settings */
@@ -591,8 +591,9 @@ static void ct_open(struct xml *x, const char *el)
         if (!X->tab) return;            /* (outside every sheet) */
         const struct look *l = look_of(xa(x, "table:style-name"), 'w');
         int n = rep(x, "table:number-columns-repeated");
-        if (l && l->width && l->width != BK_COLW && (n <= 200 || X->ncols + n < FX_COLS - 2000))
-            for (int i = 0; i < n && X->ncols + i < FX_COLS; i++) if (bk_colw(X->b, X->sh, X->ncols + i, l->width)) { x->err = -ENOMEM; return; }
+        int w = l && l->width != BK_COLW ? l->width : 0, gone = (v = xa(x, "table:visibility")) && !is(v, "visible");
+        if ((w || gone) && (n <= 200 || X->ncols + n < FX_COLS - 2000))
+            for (int i = 0; i < n && X->ncols + i < FX_COLS; i++) if (bk_colw(X->b, X->sh, X->ncols + i, w | (gone ? CW_HID : 0))) { x->err = -ENOMEM; return; }
         bk_forget(X->b);
         l = look_of(xa(x, "table:default-cell-style-name"), 'c');
         if (zd_grow(&X->cs, X->ncs, sizeof *X->cs)) { x->err = -ENOMEM; return; }
@@ -601,7 +602,7 @@ static void ct_open(struct xml *x, const char *el)
         if (l && zd_shown_look(X->b, l->st)) left(L_AREAS);
         X->ncols += n;
         if (X->ncols > FX_COLS) X->ncols = FX_COLS;
-        if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(L_HIDDEN);
+        if (gone && n > 200 && X->ncols >= FX_COLS - 2000) left(L_HIDDEN);
     } else if (el_is("table:table")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 't');
         if (l) X->j->left |= l->lose;
@@ -773,7 +774,8 @@ static void och_open(struct xml *x, const char *el)
     } else if (el_is("style:chart-properties") && X->ncst) {
         u8 *b = &X->cst[X->ncst - 1].bits;
         if (is(xa(x, "chart:vertical"), "true")) *b |= 1;
-        if (is(xa(x, "chart:stacked"), "true") || is(xa(x, "chart:percentage"), "true")) *b |= 2;
+        if (is(xa(x, "chart:stacked"), "true")) *b |= 2;
+        if (is(xa(x, "chart:percentage"), "true")) *b |= 16;
         if ((v = xa(x, "chart:data-label-number")) && !is(v, "none")) *b |= 4;
     } else if (el_is("chart:chart")) {
         v = xa(x, "chart:class");
@@ -786,11 +788,17 @@ static void och_open(struct xml *x, const char *el)
         const char *n = xa(x, "chart:style-name");
         u8 b = 0;
         for (int i = 0; n && i < X->ncst; i++) if (!strcmp(X->cst[i].name, n)) b = X->cst[i].bits;
-        if (b & 2) X->zc.bad = 1;
+        if (b & 2 && !s && X->zc.kind == CH_COLUMN) X->zc.flags |= CF_STACK;
+        else if (b & 2 && !(X->zc.flags & CF_STACK)) X->zc.bad = 1;
+        if (b & 16) X->zc.bad = 1;
         if (b & 4) left(L_CHPART);
         if (!s) { X->plot = 1; if (b & 1 && X->zc.kind == CH_COLUMN) X->zc.kind = CH_BAR; return; }
         v = xa(x, "chart:class");
-        if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : X->zc.kind == CH_POINTS ? "chart:scatter" : "chart:bar")) X->zc.bad = 1;
+        if (X->zc.flags & CF_AXIS2) X->zc.bad = 1;      /* (only the last one has it) */
+        const char *ay = xa(x, "chart:attached-axis");
+        if (is(ay, "secondary-y") && X->zc.nser && (X->zc.kind == CH_COLUMN || X->zc.kind == CH_LINE) && is(v ? v : "chart:line", "chart:line")) X->zc.flags |= CF_AXIS2;
+        else if (is(ay, "secondary-y")) X->zc.bad = 1;
+        else if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : X->zc.kind == CH_POINTS ? "chart:scatter" : "chart:bar")) X->zc.bad = 1;
         if (X->zc.kind == CH_POINTS && !(b & 8)) left(L_CHPART);        /* (its points are joined there) */
         for (int k = 0; k < 2; k++) {   /* (kept: what is in a series may say its x) */
             sb_zero(&X->ser[k]);
@@ -822,7 +830,7 @@ static void on_cells(const struct obj *q, struct area *a)
     if (q->r >= 0) { c = q->c; r = q->r; x = q->x > 0 ? q->x : 0; y = q->y > 0 ? q->y : 0; }
     for (int k = 0; k < 2; k++) {
         for (; c < FX_COLS - 1; c++) {
-            int w = zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW);
+            int w = bk_chid(h, c) ? 0 : zd_u_width(bk_width(h, c));
             if (x < w / 2) break;
             x -= w;
         }
@@ -1094,8 +1102,8 @@ static void looks_out(struct zout *o, const struct book *b)
         if (!a++) zo_f(o, "<style:style style:name=\"co%d\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"%d.%03din\"/></style:style>",
                        BK_COLW, zd_u_width(BK_COLW) / 1000, zd_u_width(BK_COLW) % 1000);
         for (int c = 0; c < h->ncolw; c++) {
-            int w = h->colw[c], had = !w || w == BK_COLW;
-            for (int t = 0; t <= s && !had; t++) for (int d = 0; d < (t < s ? b->sh[t]->ncolw : c) && !had; d++) had = b->sh[t]->colw[d] == w;
+            int w = bk_width(h, c), had = w == BK_COLW;
+            for (int t = 0; t <= s && !had; t++) for (int d = 0; d < (t < s ? b->sh[t]->ncolw : c) && !had; d++) had = bk_width(b->sh[t], d) == w;
             if (!had) zo_f(o, "<style:style style:name=\"co%d\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"%d.%03din\"/></style:style>",
                            w, zd_u_width(w) / 1000, zd_u_width(w) % 1000);
         }
@@ -1206,7 +1214,7 @@ static void cell_out(struct zout *o, struct book *b, const struct cell *k, struc
     zo_s(o, "</table:table-cell>");
 }
 /* ---- charts: a frame on the sheet, the chart a document of its own ("Object 1/content.xml") ---- */
-static int width_at(const struct sheet *h, int c) { return zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW); }
+static int width_at(const struct sheet *h, int c) { return bk_chid(h, c) ? 0 : zd_u_width(bk_width(h, c)); }
 static void frames_out(struct zout *o, const struct sheet *h, int *n)
 {
     int any = 0;
@@ -1242,14 +1250,15 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
          " xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\"");
     zo_s(o, NSS);
     zo_f(o, "<office:automatic-styles><style:style style:name=\"p\" style:family=\"chart\"><style:chart-properties chart:vertical=\"%s\" chart:symbol-type=\"automatic\""
-            " chart:include-hidden-cells=\"false\" chart:auto-position=\"true\" chart:auto-size=\"true\"/></style:style>", c->kind == CH_BAR ? "true" : "false");
+            " chart:include-hidden-cells=\"false\" chart:auto-position=\"true\" chart:auto-size=\"true\"%s/></style:style>", c->kind == CH_BAR ? "true" : "false", ch_stacks(c) ? " chart:stacked=\"true\"" : "");
     zo_f(o, "<style:style style:name=\"x\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-label-position=\"outside-start\" chart:reverse-direction=\"%s\"/></style:style>",
          c->kind == CH_BAR ? "true" : "false");
-    zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "");
+    zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "", ch_stacks(c) ? " chart:overlap=\"100\"" : "");
+    if (ch_second(c)) zo_s(o, "<style:style style:name=\"y2\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-position=\"end\"/></style:style>");
     for (int i = 0; i < look; i++) {
         zo_f(o, "<style:style style:name=\"s%d\" style:family=\"chart\"><style:chart-properties chart:symbol-type=\"automatic\"/>", i);
         zo_f(o, "<style:graphic-properties draw:stroke=\"%s\" svg:stroke-width=\"0.028in\" svg:stroke-color=\"#%06x\" draw:fill=\"solid\" draw:fill-color=\"#%06x\"/></style:style>",
-             c->kind == CH_LINE ? "solid" : "none", ch_hue[i & 7], ch_hue[i & 7]);
+             c->kind == CH_LINE || (ch_second(c) && i == c->nser - 1) ? "solid" : "none", ch_hue[i & 7], ch_hue[i & 7]);
     }
     zo_s(o, "<style:style style:name=\"w\" style:family=\"chart\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\"/></style:style>"
          "<style:style style:name=\"g\" style:family=\"chart\"><style:graphic-properties svg:stroke-color=\"#c0c4cc\"/></style:style>");
@@ -1261,10 +1270,13 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     if (k[1][0] != OP_MISS && !xy) { zo_s(o, "<chart:categories table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
     if (xy) zo_s(o, "<chart:grid chart:style-name=\"g\" chart:class=\"major\"/>");
     zo_s(o, "</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\" chart:style-name=\"y\"><chart:grid chart:style-name=\"g\" chart:class=\"major\"/></chart:axis>");
+    if (ch_second(c)) zo_s(o, "<chart:axis chart:dimension=\"y\" chart:name=\"secondary-y\" chart:style-name=\"y2\"/>");
     for (int i = 0; i < c->nser; i++) {
+        int own = ch_second(c) && i == c->nser - 1;
         ch_ser(c, i, k);
         if (k[0][0] == OP_STR) zd_left(o->j, L_CHPART);         /* (a name that is no cell's) */
-        zo_f(o, "<chart:series chart:style-name=\"s%d\" chart:class=\"chart:%s\" chart:values-cell-range-address=\"", pie ? 0 : i, cls[c->kind & 7]);
+        zo_f(o, "<chart:series chart:style-name=\"s%d\" chart:class=\"chart:%s\"%s chart:values-cell-range-address=\"", pie ? 0 : i, cls[own ? CH_LINE : c->kind & 7],
+             own ? " chart:attached-axis=\"secondary-y\"" : "");
         zc_out(o, b, sh, k[2], 1);
         if (k[0][0] == OP_REF || k[0][0] == OP_AREA) { zo_s(o, "\" chart:label-cell-address=\""); zc_out(o, b, sh, k[0], 1); }
         zo_s(o, "\">");
@@ -1388,9 +1400,9 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     frames_out(o, h, obj);
     int n = w.cols > h->ncolw ? w.cols : h->ncolw ? h->ncolw : 1;
     for (c = 0; c < n; ) {
-        int u = c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW, e = c + 1;
-        while (e < n && (e < h->ncolw && h->colw[e] ? h->colw[e] : BK_COLW) == u) e++;
-        zo_f(o, "<table:table-column table:style-name=\"co%d\" table:number-columns-repeated=\"%d\"/>", u, e - c);
+        int u = bk_width(h, c), gone = bk_chid(h, c), e = c + 1;
+        while (e < n && bk_width(h, e) == u && bk_chid(h, e) == gone) e++;
+        zo_f(o, "<table:table-column table:style-name=\"co%d\"%s table:number-columns-repeated=\"%d\"/>", u, gone ? " table:visibility=\"collapse\"" : "", e - c);
         c = e;
     }
     while ((r = wk_row(&w)) >= 0 && !o->err) {

@@ -45,7 +45,8 @@ static int textw(void *ctx, int flags, const char *s, int n) { (void)ctx; return
 static int empty(const struct cell *k) { return !k || (k->v.t == VT_EMPTY && !k->f); }
 static int cw(const struct sheet *s, int c, int dig, int sc)
 {
-    int u = c < s->ncolw && s->colw[c] ? s->colw[c] : BK_COLW;
+    int u = bk_wide(s, c);
+    if (!u) return 0;                   /* (not shown: no room, nothing printed) */
     return (int)((long long)(u * dig / 8 + 2 * PAD) * sc / 1000);
 }
 /* ---- rows of several lines: RL[r] of them (0: every row has one) ---- */
@@ -76,6 +77,7 @@ static int lines(struct book *b, int sh, int rows, int cols, int dig, int sc)   
             if (a && (a[0] != a[2] || a[1] != c)) continue;
             int w = cw(s, c, dig, sc);
             for (int i = c + 1; a && i <= a[3]; i++) w += cw(s, i, dig, sc);
+            if (w <= 2 * pad) continue;         /* (its column is not shown) */
             for (int i = 0; i < k->v.len && m < RH_MAX; m++) i += bk_wrap(textw, 0, b->style[k->style].flags, k->v.s + i, k->v.len - i, w - 2 * pad, &show);
             if (m > n) n = m;
         }
@@ -144,7 +146,7 @@ static void merged(struct book *b, int sh, int r0, int r1, int c0, int c1, int x
         for (int c = m[1]; c < c0; c++) x -= cw(s, c, dig, sc);
         for (int c = c0; c < m[1]; c++) x += cw(s, c, dig, sc);
         for (int c = m[1]; c <= m[3]; c++) w += cw(s, c, dig, sc);
-        if (!h) continue;
+        if (!h || !w) continue;
         const struct cell *k = bk_cell(b, sh, m[0], m[1]), *lo = bk_cell(b, sh, m[2], m[1]), *ri = bk_cell(b, sh, m[0], m[3]);
         struct style as;
         const struct style *st = bk_look(b, sh, m[0], m[1], k, &as);
@@ -257,7 +259,7 @@ static int make(struct book *b, struct pdfjob *j)
                     for (int c = c0; c < c1; c++) {     /* the grounds and lines first: texts go over them */
                         const struct cell *q = bk_cell(b, j->sh, r, c);
                         int w = cw(s, c, dig, sc);
-                        if (((q && q->style) || s->rules) && !(s->nmg && bk_merged(s, r, c))) {
+                        if (w && ((q && q->style) || s->rules) && !(s->nmg && bk_merged(s, r, c))) {
                             struct style as;
                             const struct style *st = bk_look(b, j->sh, r, c, q, &as);
                             ground(st, st->flags, x, y, w, rh);
@@ -270,6 +272,7 @@ static int make(struct book *b, struct pdfjob *j)
                         int w = cw(s, c, dig, sc);
                         if (!empty(q) && !(s->nmg && bk_merged(s, r, c))) {
                             int right = x + w;
+                            if (!w) continue;
                             for (int e = c + 1; e < (ps && ps->r1 >= 0 ? cols : c1 + 20) && right < W - m && empty(bk_cell(b, j->sh, r, e)) && !(s->nmg && bk_merged(s, r, e)); e++) right += cw(s, e, dig, sc);
                             struct style as;
                             put(b, q, bk_look(b, j->sh, r, c, q, &as), x, y, w, right > W - m ? W - m : right, rh);

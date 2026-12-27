@@ -841,6 +841,44 @@ SALES = ["set A1 Town", "set B1 Item", "set C1 Pieces", "set D1 Day"] + [
 HEAD = ["autofilter A3:A3"]
 
 
+def part_columns():
+    """columns that are not shown: hidden, shown again, moved by columns put in, saved, .xlsx and .ods, printed, in charts"""
+    base = ["set A1 One", "set B1 Two", "set C1 Three", "set D1 Four", "set E1 Five", "width 1 160", "set A3 text that goes over what is beside it"]
+    w = lambda *x: [" ".join(["0 0 0 0"] + [str(i) for i in x])]        # (the columns after them: the usual width)
+
+    def expect(what, lines, want):
+        got = [re.sub(r"( 0)+$", "", x) if x.count(" ") > 6 else x for x in session(lines)]
+        got = [x + " 0 0 0"[:2 * (3 - x.count(" "))] if x[:1] == "0" and x.count(" ") < 3 else x for x in got]
+        check(got == want, "%s%s" % (what, "" if got == want else ": %s, wanted %s" % (got, want)))
+    expect("columns: hidden and shown again, their widths kept", base + ["hidecols B1 C1", "view 0", "showcols C1 C1", "view 0", "undo", "view 0", "undo", "view 0", "redo", "view 0", "showcols A1 XFD1", "view 0"],
+           w(0, -160, "-0") + w(0, -160) + ["showcols"] + w(0, -160, "-0") + ["hidecols"] + w(0, 160) + ["hidecols"] + w(0, -160, "-0") + w(0, 160))
+    expect("columns: put in before a hidden one, taken out", base + ["hidecols B1 C1", "cols 1 2", "view 0", "undo", "cols 1 -1", "view 0", "undo", "view 0"],
+           w(0, 0, 0, -160, "-0") + ["cols"] + w(0, "-0") + ["cols"] + w(0, -160, "-0"))
+    expect("columns: too many at once refused", ["hidecols A1 XFD1", "view 0"], ["error -7", "0 0 0 0"])
+    keep = base + ["hidecols B1 C1", "hidecols E1 E1"]
+    want = w(0, -160, "-0", 0, "-0")
+    expect("columns: .zsheet", keep + ["save %s/hc.zsheet" % T, "load %s/hc.zsheet" % T, "view 0"], want)
+    env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+    shut = lambda v: [i for i, x in enumerate(v.split()[4:]) if x.startswith("-")]
+    for k in ("xlsx", "ods"):
+        g = "%s/hc.%s" % (T, k)
+        got = session(keep + ["write " + g, "read " + g, "view 0"])
+        check(got[-2] == "read 0 ||0 0" and shut(got[-1]) == [1, 2, 4] and got[-1].split()[5] == "-160", "columns: .%s read back %s" % (k, got))
+        if shutil.which("soffice"):
+            for to in ("xlsx", "ods"):
+                subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", T + "/hco", g], env=env, capture_output=True, timeout=180)
+                got = session(["read %s/hco/hc.%s" % (T, to), "view 0"])
+                check(len(got) == 2 and shut(got[1]) == [1, 2, 4] and abs(int(got[1].split()[5]) + 160) <= 10, "columns: .%s through LibreOffice to .%s %s" % (k, to, got))
+            shutil.rmtree(T + "/hco", ignore_errors=True)
+    session(keep + ["save %s/hc.zsheet" % T])
+    run("print", "", T + "/hc.zsheet", T + "/hc.pdf", "0")
+    t = subprocess.run(["pdftotext", "-layout", T + "/hc.pdf", "-"], capture_output=True, text=True).stdout
+    check("One" in t and "Four" in t and not any(x in t for x in ("Two", "Three", "Five", "#")) and "beside it" in t, "columns: not printed %s" % t.split("\n")[:4])
+    session(BOOK + ["chart A1:E7 G1:M16 1 1 -1", "hidecols C1 D1", "draw 0!0 400 250 0 %s/hc" % T, "chart A1:E7 G1:M16 1 1 -1"])
+    a = [x[2] for x in picture(T + "/hc", 400, 250)[1]]
+    check("Rent" in a and "Travel" in a and "Food" not in a and "Electricity" not in a, "chart: columns that are not shown are not in it %s" % a[-6:])
+
+
 def part_filter():
     def f(what, lines, want):
         expect("filter: " + what, SALES + HEAD + lines, ["A1:D9"] + want)
@@ -1023,6 +1061,100 @@ def chart_points(env):
         check(got == ["read 0 |charts' axis titles and other details|0 0"] + want, "%s: points joined by lines: read, the lines said to be lost %s" % (k, got))
 
 
+def chart_stacked(env):
+    """columns and bars whose series lie on top of each other: heights, what is below zero, files"""
+    hues = ("2a78d6", "eb6834")
+    W, H = 400, 250
+    s = ["set A1 x", "set B1 p", "set C1 q", "set A2 a", "set A3 b", "set A4 c", "set A5 d"]
+    v = ((100, 50), (100, -50), (-25, -75), (0, 150))
+    s += ["set %s%d %d" % (c, r + 2, v[r][i]) for r in range(4) for i, c in enumerate("BC")]
+    one = ["chart A1:C5 E1:K16 1 2 -1 up", "chart A1:C5 E1:K16 2 2 -1 along", "chart A1:C5 E1:K16 3 2 -1 lines"]
+    session(s + one + ["draw 0!%d %d %d %d %s/st%d-%d" % (i, W, H, m, T, i, m) for i in range(3) for m in (0, 4, 8, 16)])
+    out = [(i, m) for i in range(3) for m in (0, 4, 8, 16) if picture("%s/st%d-%d" % (T, i, m), W, H)[2]]
+    check(not out, "chart: piled up: nothing drawn outside it %s" % out)
+    for lies in (0, 1):
+        n, texts, _, px = picture("%s/st%d-0" % (T, lies), W, H)
+        at = (lambda a, b: px[b][a]) if not lies else (lambda a, b: px[a][b])       # a: along the points, b: along the numbers
+        A, B = (W, H) if not lies else (H, W)
+        runs, was = [], None
+        for a in range(A):              # each column's pieces: (colour, from, to), the same as the one before it: once
+            col = [at(a, b) for b in range(B)]
+            r = [(h, col.index(h), B - 1 - col[::-1].index(h)) for h in hues if h in col]
+            if r and r != was:
+                runs.append(r)
+            was = r
+        runs = [r for r in runs if max(x[2] - x[1] for x in r) > 8]
+        if len(runs) != 4 or any(len(r) != (1 if i == 3 else 2) for i, r in enumerate(runs)):
+            check(False, "chart: piled up: four piles %s" % runs)
+            continue
+        ln = lambda x: x[2] - x[1] + 1
+        full = ln(runs[3][0]) / 150     # one unit's pixels
+        ok = all(abs(ln(x) - abs(n) * full) <= 2.5 for r, p in zip(runs, v) for x, n in zip(r, [q for q in p if q]))
+        first, down = runs[0], runs[2]
+        zero = runs[1][0][1 if lies else 2]     # where the first series of b begins
+        up = (lambda x: x[1] - zero) if lies else (lambda x: zero - x[2])
+        ok = ok and abs(up(first[0])) <= 2 and abs(up(first[1]) - ln(first[0])) <= 2 and abs(up(runs[3][0])) <= 2
+        below = (lambda x: zero - x[2]) if lies else (lambda x: x[1] - zero)
+        ok = ok and abs(below(runs[1][1])) <= 2 and abs(below(down[0])) <= 2 and abs(below(down[1]) - ln(down[0])) <= 2
+        check(ok, "chart: piled up, %s: each number's length, on top of the one before, those below zero downwards %s" % ("bars" if lies else "columns", runs))
+        nums = [t[2] for t in texts]
+        check("150" in nums and "-100" in nums and "300" not in nums, "chart: piled up: the axis reaches what they are together %s" % nums)
+    keep = one[:2]
+    want = session(s + keep + ["charts"])[2:]
+    check([x.split("'")[0] for x in want] == ["0!0 1 2 ", "0!1 2 2 "], "chart: piled up is a flag of it %s" % want)
+    f = T + "/st.zsheet"
+    check(session(s + keep + ["save " + f, "load " + f, "charts"])[-2:] == want, "chart: piled up kept in a document")
+    for k in ("xlsx", "ods"):
+        g = "%s/st.%s" % (T, k)
+        got = session(s + keep + ["write " + g, "read " + g, "charts"])[2:]
+        check(got == ["write 0 ||0 0", "read 0 ||0 0"] + want, "%s: charts piled up read back as they were %s" % (k, got))
+        for to in ("xlsx", "ods") if shutil.which("soffice") else ():
+            d = "%s/stlo-%s%s" % (T, k, to)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/st.%s" % (d, to), "charts"])
+            check(got == ["read 0 ||0 0"] + want, "%s: ... and through LibreOffice to .%s %s" % (k, to, got))
+def chart_second(env):
+    """the last series a line with an axis of its own to the right: where it lies, both axes' numbers, files"""
+    W, H = 400, 250
+    s = ["set A1 month", "set B1 rain", "set C1 warm"]
+    v = ((400, 1.5), (800, 2), (200, 3.5), (600, 5))
+    s += ["set %s%d %s" % (c, r + 2, v[r][i]) for r in range(4) for i, c in enumerate("BC")] + ["set A%d m%d" % (r + 2, r) for r in range(4)]
+    all4 = [(k, f) for k in (1, 3) for f in (5, 7)]
+    make = ["chart A1:C5 E1:K16 %d %d -1 both" % x for x in all4]
+    session(s + make + ["draw 0!%d %d %d %d %s/ax%d-%d" % (i, W, H, m, T, i, m) for i in range(4) for m in (0, 4, 8, 16)])
+    out = [(i, m) for i in range(4) for m in (0, 4, 8, 16) if picture("%s/ax%d-%d" % (T, i, m), W, H)[2]]
+    check(not out, "chart: two axes: nothing drawn outside it %s" % out)
+    for i, (kind, _) in enumerate(all4):
+        n, texts, _, px = picture("%s/ax%d-0" % (T, i), W, H)
+        legend = min(t[1] for t in texts if t[2] == "rain")
+        left = [t for t in texts if t[2] in ("0", "200", "400", "600", "800", "1000") and t[0] < W / 2]
+        right = sorted((float(t[2]), t[1]) for t in texts if t[0] > W * 3 / 4 and t[1] < legend and re.fullmatch(r"[0-9.]+", t[2]))
+        ok = len(left) >= 3 and len(right) >= 3 and right[0][1] > right[-1][1]
+        check(ok, "chart: two axes, kind %d: numbers on both sides %s %s" % (kind, [t[2] for t in left], right))
+        if not ok:
+            continue
+        # the line's marks: the middle of what is its colour in the middle of each point's place, by the right axis' numbers
+        unit = (right[0][1] - right[-1][1]) / (right[-1][0] - right[0][0])
+        th = 13 / 2
+        x = [sum(t[0] for t in texts if t[2] == "m%d" % p) + 6 for p in range(4)]
+        at = []
+        for p in range(4):
+            ys = [y for y in range(legend - 4) for a in range(x[p] - 1, x[p] + 2) if px[y][a] == "eb6834"]
+            at.append(right[0][0] + (right[0][1] + th - (min(ys) + max(ys)) / 2) / unit if ys else None)
+        check(all(a is not None and abs(a - q[1]) < .35 for a, q in zip(at, v)), "chart: two axes, kind %d: the last one's line lies by the numbers to the right %s" % (kind, at))
+    want = session(s + make + ["charts"])[4:]
+    f = T + "/ax.zsheet"
+    check(session(s + make + ["save " + f, "load " + f, "charts"])[-4:] == want and "0!0 1 5 " in want[0], "chart: two axes kept in a document %s" % want[:1])
+    clean = [x.replace("0!2 3 5", "0!2 3 5").replace("0!3 3 7", "0!3 3 5") for x in want]     # (lines are not piled up)
+    for k in ("xlsx", "ods"):
+        g = "%s/ax.%s" % (T, k)
+        got = session(s + make + ["write " + g, "read " + g, "charts"])[4:]
+        check(got == ["write 0 ||0 0", "read 0 ||0 0"] + clean, "%s: charts with two axes read back as they were %s" % (k, got))
+        for to in ("xlsx", "ods") if shutil.which("soffice") else ():
+            d = "%s/axlo-%s%s" % (T, k, to)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/ax.%s" % (d, to), "charts"])
+            check(got == ["read 0 ||0 0"] + clean, "%s: ... two axes through LibreOffice to .%s %s" % (k, to, got))
 def part_chart():
     way = lambda a: [x.split(", ", 1)[1] for x in a]
     expect("chart: a heading row and a column of names, a corner empty, texts and days between, numbers alone",
@@ -1045,6 +1177,7 @@ def part_chart():
     n = os.environ.get("ZOFF_FUZZ", "1500")
     got = run("fuzz", "", f, n, "11")
     check(bool(got) and "read" in got[-1], "chart: damaged copies of a document with charts: %s" % got[-1:])
+    env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
     # ---- drawn: what lies where, in full colour (light, dark, no blending) and on 4, 8 and 16 pens
     W, H = 400, 250
     lines, modes = [], (0, 1, 2, 4, 8, 16)
@@ -1062,6 +1195,8 @@ def part_chart():
     a, b = tall("2a78d6"), tall("eb6834")
     ok = len(a) == len(b) == 6 and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(a, COSTS[1][1:])) and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(b, COSTS[2][1:]))
     check(ok, "chart: the columns are as high as their numbers %s %s" % (a, b))
+    chart_stacked(env)
+    chart_second(env)
     lim = {4: 3, 8: 7, 16: 15}
     for m in (4, 8, 16):
         looks = []
@@ -1127,12 +1262,13 @@ def part_chart():
                 o.writestr(n, x)
         return session(["read %s/o2.%s" % (T, k), "charts"])
     c1, s1 = "charts/chart1.xml", "0!0 1 1 'T' G1:M16 B1 A2:A7 B2:B7 C1 A2:A7 C2:C7 D1 A2:A7 D2:D7 E1 A2:A7 E2:E7"
-    odd = [("xlsx", c1, [('val="clustered"', 'val="stacked"')], ["charts of other kinds"]), ("xlsx", c1, [("<c:barChart>", "<c:areaChart>"), ("</c:barChart>", "</c:areaChart>")], ["charts of other kinds"]),
+    odd = [("xlsx", c1, [('val="clustered"', 'val="stacked"')], ["", s1.replace("0!0 1 1", "0!0 1 3")]), ("xlsx", c1, [('val="clustered"', 'val="percentStacked"')], ["charts of other kinds"]), ("xlsx", c1, [("<c:barChart>", "<c:areaChart>"), ("</c:barChart>", "</c:areaChart>")], ["charts of other kinds"]),
            ("xlsx", c1, [("</c:barChart>", "</c:barChart><c:lineChart/>")], ["charts of other kinds"]), ("xlsx", c1, [("$B$2:$B$7", "$B$2:$B$3,'Sheet1'!$B$5")], ["charts of other kinds"]),
            ("xlsx", c1, [("<c:crossAx", "<c:title><c:tx><c:rich><a:p><a:r><a:t>Axis</a:t></a:r></a:p></c:rich></c:tx></c:title><c:crossAx")], ["charts' axis titles and other details", s1]),
            ("xlsx", "drawing1.xml", [("<xdr:twoCellAnchor>", "<xdr:oneCellAnchor>"), ("</xdr:twoCellAnchor>", "</xdr:oneCellAnchor>"), ("<xdr:to>", '<xdr:ext cx="3048000" cy="1905000"/><xdr:x>'), ("</xdr:to>", "</xdr:x>")], ["", s1.replace("M16", "K10")]),
            ("xlsx", "drawing1.xml", [("<xdr:clientData/>", "<xdr:clientData/><xdr:sp/>")], ["pictures", s1]),
-           ("ods", "Object 1/content.xml", [("chart:symbol-type", 'chart:stacked="true" chart:symbol-type')], ["charts of other kinds"]), ("ods", "Object 1/content.xml", [("chart:chart ", "chart:chart "), ('"chart:bar"', '"chart:ring"')], ["charts of other kinds"]),
+           ("ods", "Object 1/content.xml", [("chart:symbol-type", 'chart:stacked="true" chart:symbol-type')], ["", s1.replace("0!0 1 1", "0!0 1 3")]),
+           ("ods", "Object 1/content.xml", [("chart:symbol-type", 'chart:percentage="true" chart:symbol-type')], ["charts of other kinds"]), ("ods", "Object 1/content.xml", [("chart:chart ", "chart:chart "), ('"chart:bar"', '"chart:ring"')], ["charts of other kinds"]),
            ("ods", "Object 1/content.xml", [('chart:style-name="y">', 'chart:style-name="y"><chart:title><text:p>Axis</text:p></chart:title>')], ["charts' axis titles and other details", s1]),
            ("ods", "/content.xml", [("office:chart>", "office:chart>")], ["", s1])]
     bad = []
@@ -1217,7 +1353,7 @@ def part_other():
     zipped(f, FILES_XLSX)
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
     want = ["read 0 |charts of other kinds, pictures, comments, colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
-            "hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+            "hidden sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
             "formulas Sheet cannot compute (their values kept), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
             "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=Rate*2|56.24|0",
@@ -1327,7 +1463,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "columns": part_columns, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()
