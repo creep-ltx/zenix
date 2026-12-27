@@ -2298,14 +2298,14 @@ binaries for `objdump`. Lines can be lost on the serial line (a few gaps of 1.5 
 - **Lupus Reditus** (68060): it plays its whole show and its end part, which waits for the Esc key. Its timeline
   table (frame ranges and routines, walked by its own vertical-blank handler) has no end mark: some 7 minutes after
   the last entry the walk reaches the code after the table and calls a value from there. Its own fault, the same on
-  a real machine.
+  a real machine. Under AmigaOS 3.2.1 on the same emulated 68060 it ends in an alert too (2026-12-27).
 - **Beam Riders** (68060): reads the VBR, puts its own level 3 handler there (FSAVE/FMOVEM around a callback in an
-  unpacked part); the crash is a jump to `$100` from there. The callback's code fell in a gap of the dump. Not
-  settled.
+  unpacked part); the crash is a jump to `$100` from there. The callback's code fell in a gap of the dump. It
+  crashes under AmigaOS 3.2.1 on the same emulated 68060 too (2026-12-27), so it is not ZINE's.
 - **Jesus Christ Motocross** (68060): the crash is an `rts` to 0 at the end of its sine and square-root precalc: the
   user stack is 12 bytes short, as if `fmove.x (sp)+,fp7` (or the `fmove.x fp7,-(sp)` at the routine's start) had
   not moved it. A test program doing the same (an unnormalized and a zero value, in user mode, under the 68060
-  package) moves it right. Not settled.
+  package) moves it right. Settled 2026-12-27: the FPU switched on only at that first push (16.14); it plays now.
 
 *Verified* in FS-UAE: `tools/zine-emu-test.sh` (zlibs: the first nodes of EXTER and PORTS 42 bytes into the
 resources, the mask 40 bytes in, a handler written into timer A's vector called by CIA-B's interrupt and the old one
