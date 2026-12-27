@@ -992,6 +992,18 @@ $(BUILD)/spell-%.zsd: display/office/dict/%.aff display/office/dict/%.dic tools/
 SPELLLANGS := sv_SE en_US
 $(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff keep wpdfimp wfilesimp spellimp) $(BUILD)/recent.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
+# D134 (docs/d134-pixel.md): zenith-pixel, the icon and font editor: its document (pix.c, with the PNG reader and writer, the
+# Amiga font reader and writer) and its window; the package zenith-pixel (tools/mkzup.py)
+$(BUILD)/zx-pix.no $(BUILD)/zx-pixel.no: display/img/png.h display/server/amifont.h display/ttf/ttfont.h display/recent.h display/office/keep.h display/office/iff.h
+$(BUILD)/zx-pix.no $(BUILD)/zx-pixel.no $(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png): UCFLAGS += -ffixed-a5
+$(BUILD)/pix-amifont.no: display/server/amifont.c display/server/amifont.h
+$(BUILD)/pix-ttfont.no: display/ttf/ttfont.c display/ttf/ttfont.h display/ttf/ttf.h
+$(BUILD)/pix-png.no: display/img/png.c display/img/png.h user/miniz/miniz_tinfl.h
+$(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png): user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -Iuser -Os -c $(firstword $(filter %.c,$^)) -o $@
+$(BUILD)/zenith-pixel.uelf: $(BUILD)/zx-pixel.no $(BUILD)/zx-pix.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(patsubst %,$(BUILD)/pix-%.no,amifont ttfont png) $(BUILD)/zo-iff.no $(BUILD)/zo-keep.no $(BUILD)/recent.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-pixel.zx display/ztools/pixel.app     # (the package zenith-pixel)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no: display/lib/zdec.h
@@ -2243,7 +2255,7 @@ GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUI
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
-$(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
+$(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h user/zine/bblit.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@

@@ -33,6 +33,10 @@ part_core() {
     fi
     if "$OUT/zine-core-test" >"$OUT/core.log" 2>&1; then echo "PASS zine-test: core: $(tail -1 "$OUT/core.log" | sed 's/^PASS zine-core: //')"
     else grep -a '^FAIL\|ERROR\|runtime error' "$OUT/core.log" | head -20; bad "core (log $OUT/core.log)"; fi
+    # D57 22.6: the CPU's blit against the bit by bit way
+    if $HOSTCC -O1 -g -Wall -fsanitize=address,undefined -fno-sanitize-recover=undefined -o "$OUT/zblit-test" tools/host/zblit-test.c 2>"$OUT/zblit-build.log" &&
+        "$OUT/zblit-test" >"$OUT/zblit.log" 2>&1; then echo "PASS zine-test: $(tail -1 "$OUT/zblit.log" | sed 's/^PASS //')"
+    else bad "zblit: $(tail -3 "$OUT/zblit-build.log" "$OUT/zblit.log")"; fi
     # 16.21: the trace build's dump read back (each line's check, the two passes, the gaps)
     python3 -I tools/zine-dump.py --test >"$OUT/dump.log" 2>&1 && echo "PASS zine-test: the trace dump's decoder (a joined line dropped, a lost line taken from the other pass, gaps found)" || bad "tools/zine-dump.py --test: $(grep -v '^PASS' "$OUT/dump.log" | head -3)"
 }

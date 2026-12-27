@@ -293,6 +293,7 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-sheet", "Zenith Sheet: a spreadsheet with exact decimal numbers", ""),    # D127
     ("zenith-budget", "Zenith Budget: a household's money, budgets, bank statements", ""),    # D127 6.2
+    ("zenith-pixel", "Zenith Pixel: an editor for icons and bitmap fonts", ""),    # D134
     ("zenith-base", "Zenith Base: a database for a home, with templates and queries", ""),    # D127 19
     ("zenith-write", "Zenith Write: a word processor (pages, styles, .docx and .odt, PDF)", ""),    # D127
     ("zenith-spell-sv", "Swedish spelling for Zenith Office (Den stora svenska ordlistan)", ""),    # D127
@@ -484,6 +485,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                   ("d", 0o755, None, "/usr/lib/zenith-office"),
                                   ("f", 0o644, "build:zenith-office-budget", "/usr/lib/zenith-office/budget"),   # (reports, loaded on demand)
                                   ("f", 0o644, "display/office/budget.app", "/usr/share/zenith/apps/budget.app")],
+                # DESIGN D134: the icon and font editor
+                "zenith-pixel": [("f", 0o755, "build:zenith-pixel.zx", "/bin/zenith-pixel"),
+                                 ("f", 0o644, "display/ztools/pixel.app", "/usr/share/zenith/apps/pixel.app")],
                 # DESIGN D127: Zenith Office's word processor and its launcher entry
                 "zenith-write": [("f", 0o755, "build:zenith-write.zx", "/bin/zenith-write"),
                                  ("d", 0o755, None, "/usr/lib/zenith-office"),
@@ -548,6 +552,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],
                "zenith-budget": ["zenith", "zenith-sheet"],     # (Sheet's parts write its .xlsx, .ods and PDFs; Sheet opens its sheets)
+               "zenith-pixel": ["zenith"],
                "zenith-base": ["zenith-sheet"],
                "zenith-write": ["zenith"],
                "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"],

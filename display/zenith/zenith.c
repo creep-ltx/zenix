@@ -391,6 +391,14 @@ static int wm_event(struct dpyev *e)
             return 1;
         }
         place_new(w, e);
+        if (e->arg & 0x200) {           /* (D57 22.6) its program keeps the keys where they are: on top, not active */
+            dpy_call(DPY_WM_STACK, (u32)w->id, 0, 0, 0);
+            dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
+            panel_draw();
+            if (verbose)
+                dprintf(1, "zenith: window %d \"%s\", the keys left alone\n", w->id, w->title);
+            return 1;
+        }
         /* (audit 2026-12-24, desktop-18) the focus first: the window then comes onto the screen in the active look.
          * Shown first, its frame and shadow were painted inactive and painted again at once for the focus. */
         dpy_call(DPY_WM_FOCUS, (u32)w->id, 0, 0, 0);

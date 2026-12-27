@@ -151,6 +151,7 @@ commit messages and the branch names.
 | D131 | The serial port: the boot menu and the console over the cable | this file |
 | D132 | Emu68's flight recorder read under Zenix: `/dev/crashlog0` .. `/dev/crashlog7` | this file |
 | D133 | **MicroKnight 7 x 7 in the text consoles**: 91 x 36 on PAL, the default since 2026-12-26; `console-font zenix-8x8` in `/etc/screen` is the old look | [d133-console-7x7.md](d133-console-7x7.md) |
+| D134 | An icon and font editor for Zenith, `zenith-pixel` | [d134-pixel.md](d134-pixel.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -741,3 +742,7 @@ long. The pair is used with the interrupts masked. They are touched only after J
 illegal-instruction vector held for the case it is missing. A size under 48 or over 65,536 bytes is no recording.
 **What a report of a Zenix run lacks**: names. The recorder finds the running program through AmigaOS's exec, which is not
 there; the addresses, registers and code are. Cost: 0.6 KB of kernel.
+
+## D134. An icon and font editor for Zenith (the partner, 2026-12-25; built 2026-12-27)
+`zenith-pixel`, a package of its own: PNG pictures of at most 128 x 128 points and AmigaOS bitmap fonts, point by point. One
+program because both are the same work; not a paint program. The design, its limits and what it shares: docs/d134-pixel.md.

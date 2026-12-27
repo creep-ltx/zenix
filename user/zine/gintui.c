@@ -693,7 +693,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     struct dpywin d;
     memset(&d, 0, sizeof d);
     d.kind = WK_GUEST;
-    d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0));
+    d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0) |
+                    (fl & WFLG_ACTIVATE ? 0 : WF_NOFOCUS));
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
         d.minw = (unsigned short)(minw > 0 ? minw : bl + br + 40);
@@ -909,7 +910,14 @@ void g_SetWindowTitles(u8 *w, const char *t, const char *st)
         gx_wreq(g, DPY_WIN_SET, WS_TITLE, (u32)(t ? t : ""), 0);
     frame(g);
 }
-void g_RefreshWindowFrame(u8 *w) { struct gw *g = gx_gw_of(w); if (g) frame(g); }
+void g_RefreshWindowFrame(u8 *w)        /* (every gadget too, as on Kickstart 3.1) */
+{
+    struct gw *g = gx_gw_of(w);
+    if (!g)
+        return;
+    frame(g);
+    gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
+}
 void g_ActivateWindow(u8 *w) { (void)w; }
 void g_BeginRefresh(u8 *w) { (void)w; }
 void g_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }

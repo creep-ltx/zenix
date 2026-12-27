@@ -5,6 +5,7 @@
  * from the RKRM (Libraries, "Graphics Primitives": area fills, blitter operations) and the graphics autodocs, with the
  * NDK 3.2's names and numbers (AreaInfo, TmpRas, RastPort's AOlPen and AREAOUTLINE); never from AmigaOS code. */
 #include "guest.h"
+#include "bblit.h"
 
 #define RP_TmpRas 12
 #define RP_AreaInfo 16
@@ -250,11 +251,17 @@ u32 g_InitTmpRas(u8 *tr, u32 buf, u32 size)
 #define RASSIZE(w, h) ((((w) + 15) >> 4) * 2 * (h))
 u32 g_AllocRaster(u32 w, u32 h)
 {
+    w &= 0xFFFF, h &= 0xFFFF;           /* (words: a program leaves what it likes above them, HippoPlayer's FreeRaster) */
     if (!w || !h || w > 8192 || h > 8192)
         return 0;
     return gx_alloc(RASSIZE(w, h), MEMF_PUBLIC | MEMF_CLEAR);
 }
-void g_FreeRaster(u32 p, u32 w, u32 h) { if (p && w && h) zx_FreeMem(p, RASSIZE(w, h)); }
+void g_FreeRaster(u32 p, u32 w, u32 h)
+{
+    w &= 0xFFFF, h &= 0xFFFF;
+    if (p && w && h)
+        zx_FreeMem(p, RASSIZE(w, h));
+}
 /* SetOutlinePen(rp a0, pen d0) (-978): the old one; the outline on from now on (as SetOPen) */
 u32 g_SetOutlinePen(u8 *rp, u32 pen)
 {
@@ -282,12 +289,6 @@ void g_BltClear(u8 *mem, u32 count, u32 flags)
 }
 
 /* ---- blits by the CPU: a rectangle of planes, any minterm (A is all ones, B the source, C the destination) ---- */
-static int bit(const u8 *p, u32 bpr, s32 x, s32 y) { return (p[(u32)y * bpr + (u32)x / 8] >> (7 - (x & 7))) & 1; }
-static void put(u8 *p, u32 bpr, s32 x, s32 y, int v)
-{
-    u8 *b = p + (u32)y * bpr + (u32)x / 8, m = (u8)(0x80 >> (x & 7));
-    *b = v ? *b | m : *b & (u8)~m;
-}
 static u8 *plane(const u8 *bm, u32 k)  /* 0: no plane (all zeros); -1: all ones (the autodoc) */
 {
     return (u8 *)P32(bm, ZO_BitMap_Planes + 4 * k);
@@ -316,9 +317,10 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
     if (dy + h - 1 > cy1) h = cy1 - dy + 1;
     if (w <= 0 || h <= 0)
         return 0;
+    struct bb_mt bm = bb_minterm(mt);
     u32 depth = P8(dbm, ZO_BitMap_Depth), sdepth = P8(sbm, ZO_BitMap_Depth);
     s32 n = 0;
-    u32 tb = (u32)(w + 7) / 8;
+    u32 tb = (u32)((sx & 7) + w + 7) / 8;
     u8 *tmp = 0;
     for (u32 k = 0; k < depth && k < 8; k++) {
         u8 *d = plane(dbm, k);
@@ -336,29 +338,11 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
             if (!tmp && !(tmp = (u8 *)gx_alloc(tb * (u32)h, MEMF_PUBLIC)))
                 return n;               /* (out of memory: the rest left) */
             for (s32 y = 0; y < h; y++)
-                for (s32 x = 0; x < w; x++)
-                    put(tmp, tb, x, y, bit(s, sbpr, sx + x, sy + y));
-            src = tmp, spr = tb, bx = 0, by = 0;
+                memcpy(tmp + (u32)y * tb, s + (u32)(sy + y) * sbpr + (sx >> 3), tb);
+            src = tmp, spr = tb, bx = sx & 7, by = 0;
         }
-        if (mt == 0xC0 && src && !ones && !((bx ^ dx) & 7) && w >= 16) {     /* a plain copy, the same bit offset: bytes */
-            for (s32 y = 0; y < h; y++) {
-                const u8 *a = src + (u32)(by + y) * spr;
-                u8 *b = d + (u32)(dy + y) * dbpr;
-                s32 x = 0;
-                for (; x < w && ((dx + x) & 7); x++)
-                    put(d, dbpr, dx + x, dy + y, bit(src, spr, bx + x, by + y));
-                for (; x + 8 <= w; x += 8)
-                    b[(dx + x) / 8] = a[(bx + x) / 8];
-                for (; x < w; x++)
-                    put(d, dbpr, dx + x, dy + y, bit(src, spr, bx + x, by + y));
-            }
-            continue;
-        }
-        for (s32 y = 0; y < h; y++)
-            for (s32 x = 0; x < w; x++) {
-                int B = ones ? 1 : src ? bit(src, spr, bx + x, by + y) : 0, C = bit(d, dbpr, dx + x, dy + y);
-                put(d, dbpr, dx + x, dy + y, (int)(mt >> (4 + 2 * B + C)) & 1);
-            }
+        for (s32 y = 0; y < h; y++)     /* 32 pixels at a time (22.6: bit by bit until then) */
+            bb_row(d + (u32)(dy + y) * dbpr, dx, src ? src + (u32)(by + y) * spr : 0, bx, w, ones ? ~0u : 0, &bm);
     }
     if (tmp)
         zx_FreeMem((u32)tmp, tb * (u32)h);
@@ -413,28 +397,39 @@ void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w
 {
     if (!src || !rp || w <= 0 || h <= 0)
         return;
-    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    u8 *bm = (u8 *)P32(rp, RP_BitMap);
+    if (!bm)
+        return;
+    u32 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode), mask = P8(rp, RP_Mask);
+    u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), depth = P8(bm, ZO_BitMap_Depth);
+    s32 bw = (s32)bpr * 8, bh = P16(bm, ZO_BitMap_Rows);
     xs = (s16)xs, mod = (s16)mod, xd = (s16)xd, yd = (s16)yd, w = (s16)w, h = (s16)h;
     int n = gl_begin(rp);
     for (int i = 0; i < n; i++) {
         gl_rect(i);
-        for (s32 y = 0; y < h; y++)
-            for (s32 x = 0; x < w; x++) {
-                int on = (src[y * mod + (xs + x) / 8] >> (7 - ((xs + x) & 7))) & 1;
-                if (md & 4)
-                    on = !on;
-                if (on) {
-                    P8(rp, RP_DrawMode) = md & 2;       /* JAM1 or COMPLEMENT */
-                    c_WritePixel(rp, xd + x, yd + y);
-                } else if (md & 1 && !(md & 2)) {
-                    P8(rp, RP_FgPen) = P8(rp, RP_BgPen), P8(rp, RP_DrawMode) = 0;
-                    c_WritePixel(rp, xd + x, yd + y);
-                    P8(rp, RP_FgPen) = fg;
-                }
-            }
+        s32 cx0 = zd_clip.x0 > 0 ? zd_clip.x0 : 0, cy0 = zd_clip.y0 > 0 ? zd_clip.y0 : 0;
+        s32 cx1 = zd_clip.x1 < bw - 1 ? zd_clip.x1 : bw - 1, cy1 = zd_clip.y1 < bh - 1 ? zd_clip.y1 : bh - 1;
+        s32 x0 = xd + zd_clip.dx, y0 = yd + zd_clip.dy, x1 = x0 + w - 1, y1 = y0 + h - 1, ox = x0, oy = y0;
+        if (x0 < cx0) x0 = cx0;
+        if (y0 < cy0) y0 = cy0;
+        if (x1 > cx1) x1 = cx1;
+        if (y1 > cy1) y1 = cy1;
+        if (x0 > x1 || y0 > y1)
+            continue;
+        for (u32 k = 0; k < depth && k < 8; k++) {
+            u8 *d = plane(bm, k);
+            if (!d || d == (u8 *)-1 || !(mask & (1u << k)))
+                continue;
+            u32 f = fg >> k & 1, b = bg >> k & 1;       /* the template is B, the plane C */
+            u32 mt = md & 2 ? 0x60 : (f ? 0xC0 : 0) | (md & 1 ? (b ? 0x30 : 0) : 0x20);
+            if (md & 4)
+                mt = (mt & 0xC0) >> 2 | (mt & 0x30) << 2;
+            struct bb_mt m = bb_minterm(mt);
+            for (s32 y = y0; y <= y1; y++)
+                bb_row(d + (u32)y * bpr, x0, src + (y - oy) * mod, xs + x0 - ox, x1 - x0 + 1, 0, &m);
+        }
     }
     gl_end();
-    P8(rp, RP_DrawMode) = md;
     gx_drew(rp, xd, yd, xd + w, yd + h);
 }
 /* ScrollRaster(rp a1, dx d0, dy d1, xMin d2, yMin d3, xMax d4, yMax d5) (-396), ScrollRasterBF (-1002): the rectangle's

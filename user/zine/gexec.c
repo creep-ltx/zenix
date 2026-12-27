@@ -320,8 +320,10 @@ u32 c_Wait(u32 mask)
         gx_ints(gx_now());              /* (a program that never waits long: its interrupts too) */
         gx_deferred();
         fold_breaks();
-        u32 got = P32(t, ZO_Task_tc_SigRecvd) & mask;
-        if (got) {
+        if (P32(t, ZO_Task_tc_SigRecvd) & mask) {
+            gx_resched();               /* (22.6: a better task an interrupt has woken goes first, or one whose signal
+                                         * is always there already keeps the CPU: a scope slower than the frames) */
+            u32 got = P32(t, ZO_Task_tc_SigRecvd) & mask;
             P32(t, ZO_Task_tc_SigRecvd) &= ~got;
             return got;
         }
@@ -335,8 +337,12 @@ u32 c_Wait(u32 mask)
 
 u32 c_SetSignal(u32 nw, u32 mask)
 {
-    fold_breaks();
-    gx_pump();                          /* a program that polls (SetSignal(0, 0), CheckSignal) sees its input too */
+    if (!gx_async) {
+        gx_deferred();
+        fold_breaks();
+        gx_pump();                      /* a program that polls (SetSignal(0, 0), CheckSignal) sees its input too */
+        gx_resched();
+    }
     u8 *t = THIS;
     u32 old = P32(t, ZO_Task_tc_SigRecvd);
     P32(t, ZO_Task_tc_SigRecvd) = (old & ~mask) | (nw & mask);
@@ -423,7 +429,8 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
         if (P32(g->stack, 0) != 0x5A475354u)
             g->stack = 0;               /* the program's own stack: no guard of ours there */
     }
-    zl_new((struct zlist *)(t + ZO_Task_tc_MemEntry), 10);
+    if (!P32(t, ZO_Task_tc_MemEntry))   /* (a program's own list, of what is freed with its task, stays: the autodoc) */
+        zl_new((struct zlist *)(t + ZO_Task_tc_MemEntry), 10);
     P8(t, ZO_Task_tc_State) = TS_READY;
     c_Enqueue(READY, (struct znode *)t);
     return t;
@@ -463,11 +470,35 @@ u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 fina
     return t;
 }
 
-/* AddTask(task a1, initialPC a2, finalPC a3): the program's Task with its stack in tc_SPReg */
+/* AddTask(task a1, initialPC a2, finalPC a3): the program's Task with its stack in tc_SPReg. The runtime's own code runs
+ * on the task's stack, where AmigaOS's display and file work is done by other tasks: a stack of 3000 bytes, plenty
+ * there, overflows here (HippoPlayer's scopes). So the task runs on a stack of ours, TASKSTK bytes bigger and with the
+ * guard at its bottom, what the program had put on its own copied; tc_SPLower and tc_SPUpper stay the program's (it may
+ * free its memory by them) (22.6) */
+#define TASKSTK 8192
 u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
 {
-    if (!t || !task_add(t, pc, finalpc))
+    if (!t)
         return 0;
+    u32 lo = P32(t, ZO_Task_tc_SPLower), hi = P32(t, ZO_Task_tc_SPUpper), sp = P32(t, ZO_Task_tc_SPReg), stk = 0, size = 0;
+    if (lo < sp && sp <= hi) {
+        size = ((hi - lo + 7) & ~7u) + TASKSTK;
+        if (!(stk = gx_alloc(size, MEMF_PUBLIC)))
+            return 0;
+        P32(stk, 0) = 0x5A475354u;
+        u32 top = stk + size - ((hi - sp + 3) & ~3u);
+        memcpy((void *)top, (void *)sp, hi - sp);
+        P32(t, ZO_Task_tc_SPReg) = top;
+    }
+    if (!task_add(t, pc, finalpc)) {
+        if (stk)
+            zx_FreeMem(stk, size);
+        return 0;
+    }
+    if (stk) {
+        struct gt *g = gt_of(t);
+        g->stack = stk, g->stacksize = size, g->own = 1;
+    }
     gx_resched();
     return (u32)t;
 }
@@ -510,6 +541,7 @@ void gx_task_done(u32 rc)
         u32 n = P16(ml, 14);
         for (u32 k = 0; k < n && k < 64; k++)
             zx_FreeMem(P32(ml, 16 + 8 * k), P32(ml, 20 + 8 * k));
+        zx_FreeMem((u32)ml, 16 + 8 * n);        /* (the list too, as FreeEntry) */
     }
     u32 stk = g && g->own ? g->stack : 0, ss = g ? g->stacksize : 0;
     if (g)
@@ -700,9 +732,11 @@ void gx_softint(u8 *p)
 u32 c_GetMsg(u8 *p)
 {
     struct zlist *l = (struct zlist *)(p + ZO_MsgPort_mp_MsgList);
-    if (!l->head->succ) {
+    if (!l->head->succ && !gx_async) {
+        gx_deferred();                  /* (22.6: what its interrupts have sent too) */
         fold_breaks();
         gx_pump();                      /* a program that polls its window's port gets its input (3.2) */
+        gx_resched();
     }
     return c_RemHead(l);
 }

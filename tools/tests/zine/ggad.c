@@ -229,7 +229,7 @@ int gmain(void)
     u8 *scr = (u8 *)C(Int, -510, _r[A0] = 0);
     void *vi = (void *)C(Gt, -126, _r[A0] = (u32)scr, _r[A1] = 0);
     u32 glist = 0;
-    u8 *g = (u8 *)C(Gt, -114, _r[A0] = (u32)&glist);
+    u8 *txtg, *g = (u8 *)C(Gt, -114, _r[A0] = (u32)&glist);
     mklist();
     { u32 t[] = { 0 }; g = gad(1, g, 12, 16, 80, 14, "Button", 1, 0, vi, t); }
     { u32 t[] = { GT_TB + 4, 0, 0 }; g = gad(2, g, 150, 17, 26, 11, "Check", 2, 1, vi, t); }
@@ -245,7 +245,7 @@ int gmain(void)
     { u32 t[] = { GT_TB + 38, 0, GT_TB + 39, 10, GT_TB + 40, 5, GT_TB + 42, (u32)"%ld", GT_TB + 41, 2, GT_TB + 43, 2,
                   0x80030016, 1, 0 };
       g = gad(11, g, 60, 124, 180, 12, "Sld", 11, 1, vi, t); }
-    { u32 t[] = { GT_TB + 11, (u32)"Zenix guest", GT_TB + 57, 1, 0 }; g = gad(13, g, 330, 128, 130, 12, "Txt", 12, 1, vi, t); }
+    { u32 t[] = { GT_TB + 11, (u32)"Zenix guest", GT_TB + 57, 1, 0 }; txtg = g = gad(13, g, 330, 128, 130, 12, "Txt", 12, 1, vi, t); }
     if (!g) {
         pr("ggad: a gadget could not be made\n", 0, 0, 0, 0);
         return 20;
@@ -271,6 +271,60 @@ int gmain(void)
     if (strip) {
         C(Gt, -66, _r[A0] = (u32)strip, _r[A1] = (u32)vi, _r[A2] = (u32)lt);
         C(Int, -264, _r[A0] = (u32)w, _r[A1] = (u32)strip);
+    }
+    {   /* two gadgets that overlap: the first in the list is on top, drawn by any call (measured on Kickstart 3.1) */
+        static u8 im[2][20], og[2][44];
+        void *Gfx = lib("graphics.library");
+        u8 *rp = *(u8 **)(w + 50);
+        u32 got[4];
+        for (int i = 0; i < 2; i++) {   /* no data: PlaneOnOff's pen, 1 and 2 */
+            *(s16 *)(im[i] + 4) = 20, *(s16 *)(im[i] + 6) = 10, im[i][15] = (u8)(i + 1);
+            *(s16 *)(og[i] + 4) = (s16)(250 + 4 * i), *(s16 *)(og[i] + 6) = 130, *(s16 *)(og[i] + 8) = 20, *(s16 *)(og[i] + 10) = 10;
+            *(u16 *)(og[i] + 12) = 4 | 3, *(u16 *)(og[i] + 16) = 1, *(u32 *)(og[i] + 18) = (u32)im[i];      /* GADGIMAGE, GADGHNONE */
+        }
+        *(u32 *)og[0] = (u32)og[1];
+        C(Int, -432, _r[A0] = (u32)og[0], _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = 2);         /* RefreshGList */
+        got[0] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 260, _r[D1] = 135);                /* ReadPixel */
+        got[1] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 272, _r[D1] = 135);
+        C(Int, -222, _r[A0] = (u32)og[0], _r[A1] = (u32)w, _r[A2] = 0);                     /* RefreshGadgets */
+        got[2] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 260, _r[D1] = 135);
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 0);                                         /* SetAPen, RectFill: away again */
+        C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 250, _r[D1] = 130, _r[D2] = 274, _r[D3] = 140);
+        got[3] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 260, _r[D1] = 135);
+        pr("ggad: overlap %ld %ld %ld %ld\n", got[0], got[1], got[2], got[3]);
+        /* a text field is drawn over what is there; its changed text clears the old one's place, no more */
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 2);
+        C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 334, _r[D1] = 130, _r[D2] = 455, _r[D3] = 137);
+        C(Gt, -84, _r[A0] = (u32)w, _r[A1] = 0);                                            /* GT_RefreshWindow */
+        got[0] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 450, _r[D1] = 133);
+        for (int i = 0; i < 2; i++) {                                                       /* GT_SetGadgetAttrsA */
+            u32 t[] = { GT_TB + 11, (u32)(i ? "Zenix guest" : "x"), 0 };
+            C(Gt, -42, _r[A0] = (u32)txtg, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)t);
+            got[1 + i] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = i ? 450 : 334 + 84, _r[D1] = 133);
+        }
+        pr("ggad: field %ld %ld %ld\n", got[0], got[1], got[2], 0);
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 0);
+        C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 334, _r[D1] = 130, _r[D2] = 455, _r[D3] = 137);
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 1);
+        /* a proportional gadget with a knob picture of the program's own: Intuition keeps the knob's place in the
+         * picture's LeftEdge, whatever stood there, relative to an inside 4,2 in (Kickstart 3.1: 36, 18, 0) */
+        static u8 kim[20], pi[22], pg[44];
+        *(s16 *)kim = 7, *(s16 *)(kim + 2) = 1, *(s16 *)(kim + 4) = 11, *(s16 *)(kim + 6) = 6, kim[15] = 2;
+        *(u16 *)pi = 2, *(u16 *)(pi + 2) = 0xFFFF, *(u16 *)(pi + 6) = 1023, *(u16 *)(pi + 8) = 0xFFFF;      /* FREEHORIZ */
+        *(s16 *)(pg + 4) = 250, *(s16 *)(pg + 6) = 130, *(s16 *)(pg + 8) = 55, *(s16 *)(pg + 10) = 12;
+        *(u16 *)(pg + 12) = 4 | 3, *(u16 *)(pg + 14) = 1, *(u16 *)(pg + 16) = 3;
+        *(u32 *)(pg + 18) = (u32)kim, *(u32 *)(pg + 34) = (u32)pi;
+        for (int i = 0; i < 3; i++) {
+            *(u16 *)(pi + 2) = i == 0 ? 0xFFFF : i == 1 ? 0x8000 : 0;
+            C(Int, -432, _r[A0] = (u32)pg, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = 1);        /* RefreshGList */
+            u32 in = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = (u32)(254 + *(s16 *)kim), _r[D1] = 133);
+            u32 out = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = (u32)(254 + *(s16 *)kim + 11), _r[D1] = 133);
+            pr("ggad: knob %ld %ld %ld %ld\n", *(s16 *)kim, *(s16 *)(kim + 2), in, out);
+        }
+        pr("ggad: propinfo %ld %ld %ld %ld\n", *(s16 *)(pi + 10), *(u16 *)(pi + 14), *(s16 *)(pi + 18), *(s16 *)(pi + 20));
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 0);
+        C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 250, _r[D1] = 130, _r[D2] = 305, _r[D3] = 142);
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 1);
     }
     pr("ggad: open %ld %ld %ld\n", *(s16 *)(w + 4), *(s16 *)(w + 6), *(u8 *)(w + 55), 0);
     int ticks = 0, run = 1;

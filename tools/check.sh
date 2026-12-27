@@ -44,6 +44,7 @@ HOST="$HOST budget-host-test"; EMU="$EMU budget-test"      # (D127 6.2: Zenith B
 EMU="$EMU con7-test"        # (D133: the consoles in 7 x 7 cells)
 HOST="$HOST base-host-test"; EMU="$EMU base-test"          # (D127 19: Zenith Base)
 HOST="$HOST write-host-test"; EMU="$EMU write-test"        # (D127 20-21: Zenith Write)
+HOST="$HOST pix-host-test"; EMU="$EMU pixel-test"          # (D134: the icon and font editor)
 DEFMODE=fast
 LISTS_ONLY=0
 case "$1" in

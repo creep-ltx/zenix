@@ -980,6 +980,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   TLS 1.3 (TLS_CHACHA20_POLY1305_SHA256, X25519, Ed25519, a client certificate signed by `ca.crt` required) to a
   client whose first byte is 0x16; caps `tls` while it is on; `/etc/wasabid.conf`'s word `plain yes|no` (plain
   clients too while it is on; 127/8 always). Grows only by new words and files.
+- D57 22.6 (2026-12-27): the window flag `WF_NOFOCUS` 16 in `DPY_WIN_NEW` (no keys for the new window while a window of
+  the same client has them) and `EV_WM_NEW`'s `arg` bit 0x200, which tells the manager so. An older manager ignores it.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
@@ -1303,3 +1305,5 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **D65 12.1 (zdesk's own output, branch zdesk-out, 2026-12-26):** `/etc/screen`'s line `zdesk-card auto|off`; the client
   names "zdesk" and "zenith" in `struct dpyhello` as what displayd reads for it; screenprefs' `-s zdesk-card auto|off`, its
   `-l` lines `zdesk-card auto [*]` and `zdesk-card off [*]`, and `, zdesk-card off` at the end of `-q`.
+- **D134 (the icon and font editor, 2026-12-27; docs/d134-pixel.md):** the keys file's action names of zenith-pixel, its setting `grid`
+  (yes, no), and D127 22's and 23's files and `autosave` for it too. A font it saves is AmigaOS's own format, nothing of ours in it.

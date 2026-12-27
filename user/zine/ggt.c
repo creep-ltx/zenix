@@ -91,6 +91,7 @@ int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && 
 #define FILLP GWPEN(g, 5)
 #define HITEXT GWPEN(g, 8)
 
+static int gt_change;                   /* drawn because the program changed it (GT_SetGadgetAttrs) */
 static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
 {
     if (x1 < x0 || y1 < y0)
@@ -338,13 +339,18 @@ void gt_draw(struct gw *g, u8 *gad)
             snprintf(nb, sizeof nb, "%ld", (long)t->num);
             s = nb;
         }
-        fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
+        /* over what is there, the inside not filled: a program may have its own background under it (reqtools' message
+         * has); only a changed text's old place is cleared (measured on Kickstart 3.1, d57 22.4). total: its characters */
+        int in = t->border ? 4 : 0, n = s ? (int)strlen(s) : 0, room = (w - 2 * in) / 8, ty = y + (h - 8) / 2;
+        if (gt_change && t->total > 0)
+            fillr(rp, BGPEN, x + in, ty, x + in + t->total * 8 - 1, ty + 7);
         if (t->border)
             gx_bevel(rp, x, y, w, h, 1);
-        if (s) {
-            int n = (int)strlen(s), room = (w - 8) / 8;
-            text_at(rp, x + 4, y + (h - 8) / 2, TEXTP, s, n < room ? n : room, 0);
-        }
+        if (n > room)
+            n = room > 0 ? room : 0;
+        if (n)
+            text_at(rp, x + in, ty, TEXTP, s, n, 0);
+        t->total = (s16)n;
         break;
     }
     case PALETTE: {
@@ -855,8 +861,11 @@ void g_GT_SetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
     if (g && g->agad == gad && X(gad)->si)
         gx_gad_end(g);
     setattrs(gad, tags, 0);
-    if (g)
+    if (g) {
+        gt_change = 1;
         gt_draw(g, gad);
+        gt_change = 0;
+    }
 }
 
 /* GT_GetGadgetAttrsA(gad a0, win a1, req a2, tags a3) (-174): each tag's ti_Data a place for the value; the count */
@@ -904,10 +913,8 @@ void g_GT_RefreshWindow(u8 *w, u8 *req)
     if (!g)
         return;
     for (u8 *q = (u8 *)P32(w, WD_FirstGadget); q; q = (u8 *)P32(q, GG_Next))
-        if (gt_is(q))
+        if (gt_is(q))                   /* (GadTools' own only, as on Kickstart 3.1) */
             gt_draw(g, q);
-        else if (generic(q))            /* (the program filled its window before this call: reqtools' buttons, 22) */
-            gx_gad_draw(g, q);
 }
 void g_GT_BeginRefresh(u8 *w) { (void)w; }
 void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }

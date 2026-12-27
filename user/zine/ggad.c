@@ -358,30 +358,52 @@ int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
 }
 
 /* ---- proportional gadgets ---- */
+/* the inside, as Kickstart 3.1 measures it: 4,2 in from the frame's corner, 1,1 with the 2.0 look, all of it without a
+ * frame; Intuition writes it into the PropInfo */
 static void prop_inner(struct gw *g, u8 *gad, int *x, int *y, int *w, int *h)
 {
     u8 *pi = (u8 *)P32(gad, GG_Special);
     gx_gad_box(g, gad, x, y, w, h);
-    if (pi && !(P16(pi, PI_Flags) & PROPBORDERLESS))
-        *x += 2, *y += 1, *w -= 4, *h -= 2;
+    if (!pi)
+        return;
+    u16 f = P16(pi, PI_Flags);
+    int bx = f & PROPBORDERLESS ? 0 : f & PROPNEWLOOK ? 1 : 4, by = f & PROPBORDERLESS ? 0 : f & PROPNEWLOOK ? 1 : 2;
+    P16(pi, PI_CWidth) = (u16)*w, P16(pi, PI_CHeight) = (u16)*h;
+    P16(pi, PI_LeftBorder) = (u16)bx, P16(pi, PI_TopBorder) = (u16)by;
+    P16(pi, PI_HPotRes) = zp_page(P16(pi, PI_HBody)), P16(pi, PI_VPotRes) = zp_page(P16(pi, PI_VBody));
+    *x += bx, *y += by, *w -= 2 * bx, *h -= 2 * by;
 }
+/* the knob's place. Intuition keeps it in the gadget's Image, relative to the inside: an AUTOKNOB's whole, a program's
+ * own picture only along the ways it moves (its size, and its place along the other, are the program's) */
 static void prop_knob(struct gw *g, u8 *gad, int *kx, int *ky, int *kw, int *kh)
 {
-    u8 *pi = (u8 *)P32(gad, GG_Special);
-    int x, y, w, h;
+    u8 *pi = (u8 *)P32(gad, GG_Special), *im = (u8 *)P32(gad, GG_Render);
+    int x, y, w, h, own;
     prop_inner(g, gad, &x, &y, &w, &h);
     u16 f = P16(pi, PI_Flags);
-    *kx = x, *ky = y, *kw = w, *kh = h;
+    if (im && !c_TypeOfMem((u32)im))
+        im = 0;
+    own = im && !(f & AUTOKNOB);
+    int ox = own ? S16(im, 0) : 0, oy = own ? S16(im, 2) : 0;
+    *kw = own ? S16(im, 4) : w, *kh = own ? S16(im, 6) : h;
     if (f & FREEHORIZ) {
-        int o, s;
-        zp_knob(w, P16(pi, PI_HBody), P16(pi, PI_HPot), &o, &s);
-        *kx = x + o, *kw = s;
+        if (own)
+            ox = zp_off(w, *kw, P16(pi, PI_HPot));
+        else
+            zp_knob(w, P16(pi, PI_HBody), P16(pi, PI_HPot), &ox, kw);
     }
     if (f & FREEVERT) {
-        int o, s;
-        zp_knob(h, P16(pi, PI_VBody), P16(pi, PI_VPot), &o, &s);
-        *ky = y + o, *kh = s;
+        if (own)
+            oy = zp_off(h, *kh, P16(pi, PI_VPot));
+        else
+            zp_knob(h, P16(pi, PI_VBody), P16(pi, PI_VPot), &oy, kh);
     }
+    if (im) {
+        P16(im, 0) = (u16)ox, P16(im, 2) = (u16)oy;
+        if (!own)
+            P16(im, 4) = (u16)*kw, P16(im, 6) = (u16)*kh;
+    }
+    *kx = x + ox, *ky = y + oy;
 }
 static void prop_draw(struct gw *g, u8 *gad)
 {
@@ -400,7 +422,7 @@ static void prop_draw(struct gw *g, u8 *gad)
         fillr(rp, (P16(pi, PI_Flags) & KNOBHIT) ? FILLP : BGPEN, kx, ky, kx + kw - 1, ky + kh - 1);
         gx_bevel(rp, kx, ky, kw, kh, 0);
     } else if (P32(gad, GG_Render))
-        gx_image(rp, (const u8 *)P32(gad, GG_Render), kx, ky);
+        gx_image(rp, (const u8 *)P32(gad, GG_Render), ix, iy);        /* its place is in it */
     gx_dirty(g, x, y, x + w, y + h);
 }
 /* ---- BOOPSI gadgets (16.4): Intuition's side; the methods sent through the gadget's class ---- */
@@ -555,12 +577,10 @@ void gx_cg_layout(struct gw *g, int initial)
     for (int k = 0; q && k < 512; k++, q = (u8 *)P32(q, GG_Next))
         cg_layout1(g, q, initial);
 }
+static void gads_draw(struct gw *g, u8 *first, int n, int only);
 void gx_border_gads(struct gw *g)
 {
-    u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
-    for (int k = 0; q && k < 512; k++, q = (u8 *)P32(q, GG_Next))
-        if (P16(q, GG_Activation) & GACT_BORDERS)
-            gx_gad_draw(g, q);
+    gads_draw(g, (u8 *)P32(g->w, WD_FirstGadget), -1, GACT_BORDERS);
 }
 
 /* ---- drawing a gadget ---- */
@@ -616,12 +636,24 @@ void gx_gad_draw(struct gw *g, u8 *gad)
     gx_dirty(g, x - 4, y - 12, x + w + 4, y + h + 12);   /* its text may lie around it */
 }
 
-/* n gadgets from first (-1: all) */
-void gx_gads_draw(struct gw *g, u8 *first, int n)
+/* n gadgets from first (-1: all), the last one first: where two overlap the first in the list, which gets the click too, is on
+ * top (measured on Kickstart 3.1, d57 22.4: reqtools' background is its list's last gadget) */
+static void gads_draw(struct gw *g, u8 *first, int n, int only)      /* only: those with this activation flag */
 {
-    for (int k = 0; first && k < 512 && (n < 0 || k < n); k++, first = (u8 *)P32(first, GG_Next))
-        gx_gad_draw(g, first);
+    enum { CH = 32 };                   /* (gathered in pieces: a program's stack may be 4 KB) */
+    u8 *v[CH], *q = first;
+    int m = 0;
+    while (q && m < 512 && (n < 0 || m < n)) m++, q = (u8 *)P32(q, GG_Next);
+    while (m > 0) {
+        int a = (m - 1) / CH * CH, k = 0;
+        for (q = first; q && k < m; k++, q = (u8 *)P32(q, GG_Next))
+            if (k >= a) v[k - a] = q;
+        for (; k > a; k--)              /* (a list a drawing gadget shortened: what is left of it) */
+            if (!only || P16(v[k - 1 - a], GG_Activation) & only) gx_gad_draw(g, v[k - 1 - a]);
+        m = a;
+    }
 }
+void gx_gads_draw(struct gw *g, u8 *first, int n) { gads_draw(g, first, n, 0); }
 
 /* a boolean's highlight on or off (the press, the pointer leaving or coming back) */
 static void bool_hi(struct gw *g, u8 *gad, int on)
@@ -768,12 +800,12 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
         } else {                        /* a page toward the click */
             u16 f = P16(pi, PI_Flags);
             if (f & FREEHORIZ) {
-                u32 p = P16(pi, PI_HPot), b = P16(pi, PI_HBody);
+                u32 p = P16(pi, PI_HPot), b = P16(pi, PI_HPotRes);
                 p = px < kx ? (p > b ? p - b : 0) : (p + b > 0xFFFF ? 0xFFFF : p + b);
                 P16(pi, PI_HPot) = (u16)p;
             }
             if (f & FREEVERT) {
-                u32 p = P16(pi, PI_VPot), b = P16(pi, PI_VBody);
+                u32 p = P16(pi, PI_VPot), b = P16(pi, PI_VPotRes);
                 p = py < ky ? (p > b ? p - b : 0) : (p + b > 0xFFFF ? 0xFFFF : p + b);
                 P16(pi, PI_VPot) = (u16)p;
             }

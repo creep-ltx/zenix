@@ -606,3 +606,9 @@ another, `i` adds one, Space shows and hides them (docs/d127-office.md 18.3b).
 Asked whether zdesk should have a setting of its own for the graphics card or the chipset, beside the consoles', the partner
 answered "Sure." Zenith stays on graphics cards only and does not heed it; one desktop at a time. Built as `/etc/screen`'s
 `zdesk-card` (docs/d65-native-rtg.md 12.1).
+
+## 2026-12-25: an icon and font editor, D134 (partner; recorded 2026-12-27)
+
+The partner wants to make and change icons and fonts under Zenix itself. Delegated to Claude: one program for both
+(`zenith-pixel`), pictures of at most 128 x 128 points, AmigaOS bitmap fonts without colours, a package of its own
+(docs/d134-pixel.md).

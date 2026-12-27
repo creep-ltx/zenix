@@ -52,6 +52,95 @@ static void layout(const struct ttf *t, int size, int *em64, int *base)
     *base = a - 1;
 }
 
+/* the font file (docs/d38-desktop.md "Fonts"): shared by the TrueType fonts and the font editor (D134) */
+const char *af_write(const struct afw *a, void *(*alloc)(unsigned), u8 **out, u32 *outn)
+{
+    u32 nl = slen(a->name), size = (u32)a->h, nent = (u32)(a->hi - a->lo) + 2, total = 0, nrel = 6;
+    *out = 0;
+    *outn = 0;
+    if (!nl || nl > 25)
+        return "a font name of 1-25 bytes is needed";
+    for (u32 i = 0; i < nent; i++)
+        total += (u32)a->g[i].w;
+    if (total > 65535)
+        return "its glyphs side by side are wider than 65535 pixels";
+    u32 mod = (total + 15) / 16 * 2;
+    if (!mod)
+        mod = 2;
+    u32 o_data = (TF + 52 + 3) & ~3u, o_loc = o_data + mod * size, o_space = o_loc + 4 * nent,
+        o_kern = o_space + 2 * nent, hl = (o_kern + 2 * nent + 3) & ~3u;
+    u32 flen = 4 * 6 + 8 + hl + 4 * (4 + nrel) + (a->stamp ? 28 : 4);
+    u8 *f = alloc(flen);
+    if (!f)
+        return "no memory";
+    zero(f, flen);
+    u8 *p = f;
+    p32(p, 0x3F3); p32(p + 8, 1); p32(p + 20, hl / 4);
+    p += 24;
+    p32(p, 0x3E9); p32(p + 4, hl / 4);
+    u8 *h = p + 8;
+    p16(h, 0x70FF);                             /* moveq #-1,d0; rts: a font file run by mistake does nothing */
+    p16(h + 2, 0x4E75);
+    h[4 + 8] = 12;                              /* the DiskFontHeader's node: NT_FONT, its name dfh_Name */
+    p32(h + 4 + 10, 26);
+    p16(h + 18, 0x0F80);                        /* DFH_ID */
+    p16(h + 20, 1);                             /* dfh_Revision */
+    for (u32 k = 0; k < nl; k++)
+        h[26 + k] = (u8)a->name[k];
+    u8 *dn = h + 26 + nl;
+    dn[0] = '.'; dn[1] = 'f'; dn[2] = 'o'; dn[3] = 'n'; dn[4] = 't';
+    u8 *tf = h + TF;
+    tf[8] = 12;                                 /* tf_Message's node: NT_FONT, the same name */
+    p32(tf + 10, 26);
+    u32 ml = o_kern + 2 * nent - TF;
+    p16(tf + 18, ml > 65535 ? 65535 : ml);      /* mn_Length: the TextFont and its tables (a UWORD) */
+    p16(tf + 20, size);                         /* tf_YSize */
+    tf[22] = (u8)a->style;                      /* tf_Style */
+    tf[23] = (u8)a->flags;                      /* tf_Flags */
+    p16(tf + 24, (u32)(a->xsize < 0 ? 0 : a->xsize > 255 ? 255 : a->xsize));
+    p16(tf + 26, (u32)a->base);                 /* tf_Baseline */
+    p16(tf + 28, 1);                            /* tf_BoldSmear */
+    tf[32] = (u8)a->lo;                         /* tf_LoChar, tf_HiChar */
+    tf[33] = (u8)a->hi;
+    p32(tf + 34, o_data);
+    p16(tf + 38, mod);
+    p32(tf + 40, o_loc);
+    p32(tf + 44, o_space);
+    p32(tf + 48, o_kern);
+    u32 x = 0;
+    for (u32 i = 0; i < nent; i++) {
+        const struct afw_glyph *g = &a->g[i];
+        u32 bpr = ((u32)g->w + 7) / 8;
+        for (u32 r = 0; r < size; r++)
+            for (u32 k = 0; k < (u32)g->w; k++)
+                if (a->bits[g->at + r * bpr + k / 8] & (0x80 >> (k & 7))) {
+                    u32 b = x + k;
+                    h[o_data + r * mod + b / 8] |= (u8)(0x80 >> (b & 7));
+                }
+        p16(h + o_loc + 4 * i, x);
+        p16(h + o_loc + 4 * i + 2, (u32)g->w);
+        int empty = !g->w && !g->adv;
+        p16(h + o_space + 2 * i, (u32)(u16)(empty ? 0 : g->adv - g->x0));     /* the pen: space + kern */
+        p16(h + o_kern + 2 * i, (u32)(u16)(empty ? 0 : g->x0));
+        x += (u32)g->w;
+    }
+    p = h + hl;
+    p32(p, 0x3EC); p32(p + 4, nrel);
+    static const u16 rel[6] = { 14, TF + 10, TF + 34, TF + 40, TF + 44, TF + 48 };
+    for (u32 k = 0; k < nrel; k++)
+        p32(p + 12 + 4 * k, rel[k]);
+    p += 16 + 4 * nrel;
+    if (a->stamp) {
+        p32(p, 0x3F1); p32(p + 4, 4); p32(p + 8, 0x5A545446u); p32(p + 12, a->tsize); p32(p + 16, a->tmtime);
+        p32(p + 20, (u32)TTF_STAMP_VER << 16 | size);
+        p += 24;
+    }
+    p32(p, 0x3F2);
+    *out = f;
+    *outn = flen;
+    return 0;
+}
+
 const char *ttf_amifont(const struct ttf *t, int size, int xr, const char *name, u32 tsize, u32 tmtime,
                         void *(*alloc)(unsigned), void (*release)(void *), u8 **out, u32 *outn, struct ttf_size *how)
 {
@@ -66,10 +155,10 @@ const char *ttf_amifont(const struct ttf *t, int size, int xr, const char *name,
     layout(t, size, &em64, &base);
     struct ttf_pic *pic = alloc(sizeof *pic);
     void *work = alloc(TTF_WORK);
-    struct gl { short x0, w, adv; u32 at; } *gl = alloc(sizeof(struct gl) * (NCH + 1));
+    struct afw_glyph *gl = alloc(sizeof *gl * (NCH + 1));
     u8 *bits = alloc((u32)size * 8 * (NCH + 1));                /* every glyph's rows, packed, at most 64 wide */
     const char *why = 0;
-    u32 used = 0, total = 0, nglyphs = 0, bytes = 0;
+    u32 used = 0, nglyphs = 0, bytes = 0;
     int adv0 = -1, prop = 0, wide = 0;
     if (!pic || !work || !gl || !bits) {
         why = "no memory";
@@ -108,7 +197,6 @@ const char *ttf_amifont(const struct ttf *t, int size, int xr, const char *name,
         used += (u32)size * (u32)pic->bpr;
         if (i < NCH)
             bytes += (u32)size * (u32)pic->bpr;
-        total += (u32)pic->w;
         if (i < NCH) {
             nglyphs++;
             if (adv0 < 0)
@@ -126,84 +214,10 @@ const char *ttf_amifont(const struct ttf *t, int size, int xr, const char *name,
         goto done;
     }
     {
-        u32 mod = (total + 15) / 16 * 2, nent = NCH + 1;
-        if (!mod)
-            mod = 2;
-        if (total > 65535) {
-            why = "its glyphs side by side are wider than 65535 pixels";
-            goto done;
-        }
-        u32 o_data = (TF + 52 + 3) & ~3u, o_loc = o_data + mod * (u32)size, o_space = o_loc + 4 * nent,
-            o_kern = o_space + 2 * nent, hl = (o_kern + 2 * nent + 3) & ~3u;
-        u32 nrel = 6, flen = 4 * 6 + 8 + hl + 4 * (4 + nrel) + 28;
-        u8 *f = alloc(flen);
-        if (!f) {
-            why = "no memory";
-            goto done;
-        }
-        zero(f, flen);
-        u8 *p = f;
-        p32(p, 0x3F3); p32(p + 4, 0); p32(p + 8, 1); p32(p + 12, 0); p32(p + 16, 0); p32(p + 20, hl / 4);
-        p += 24;
-        p32(p, 0x3E9); p32(p + 4, hl / 4);
-        u8 *h = p + 8;
-        p16(h, 0x70FF);                         /* moveq #-1,d0; rts: a font file run by mistake does nothing */
-        p16(h + 2, 0x4E75);
-        h[4 + 8] = 12;                          /* the DiskFontHeader's node: NT_FONT, its name dfh_Name */
-        p32(h + 4 + 10, 26);
-        p16(h + 18, 0x0F80);                    /* DFH_ID */
-        p16(h + 20, 1);                         /* dfh_Revision */
-        for (u32 k = 0; k < nl && k < 25; k++)
-            h[26 + k] = (u8)name[k];
-        u8 *dn = h + 26 + (nl < 25 ? nl : 25);
-        dn[0] = '.'; dn[1] = 'f'; dn[2] = 'o'; dn[3] = 'n'; dn[4] = 't';
-        u8 *tf = h + TF;
-        tf[8] = 12;                             /* tf_Message's node: NT_FONT, the same name */
-        p32(tf + 10, 26);
-        u32 ml = o_kern + 2 * nent - TF;
-        p16(tf + 18, ml > 65535 ? 65535 : ml);  /* mn_Length: the TextFont and its tables (a UWORD) */
-        p16(tf + 20, (u32)size);                /* tf_YSize */
-        tf[22] = 0;                             /* tf_Style */
-        tf[23] = 0x02 | 0x40 | (prop ? 0x20 : 0);   /* FPF_DISKFONT | FPF_DESIGNED (| FPF_PROPORTIONAL) */
         int xs = prop && gl['n' - 32].adv ? gl['n' - 32].adv : adv0;     /* tf_XSize: an n's width, or the one */
-        p16(tf + 24, (u32)(xs < 0 ? 0 : xs > 255 ? 255 : xs));
-        p16(tf + 26, (u32)base);                /* tf_Baseline */
-        p16(tf + 28, 1);                        /* tf_BoldSmear */
-        tf[32] = 32;                            /* tf_LoChar, tf_HiChar */
-        tf[33] = 255;
-        p32(tf + 34, o_data);
-        p16(tf + 38, mod);
-        p32(tf + 40, o_loc);
-        p32(tf + 44, o_space);
-        p32(tf + 48, o_kern);
-        u32 x = 0;
-        for (u32 i = 0; i < nent; i++) {
-            const struct gl *g = &gl[i];
-            u32 bpr = ((u32)g->w + 7) / 8;
-            for (int r = 0; r < size; r++)
-                for (u32 k = 0; k < (u32)g->w; k++)
-                    if (bits[g->at + (u32)r * bpr + k / 8] & (0x80 >> (k & 7))) {
-                        u32 b = x + k;
-                        h[o_data + (u32)r * mod + b / 8] |= (u8)(0x80 >> (b & 7));
-                    }
-            p16(h + o_loc + 4 * i, x);
-            p16(h + o_loc + 4 * i + 2, (u32)g->w);
-            int empty = !g->w && !g->adv;
-            p16(h + o_space + 2 * i, (u32)(u16)(empty ? 0 : g->adv - g->x0));     /* the pen: space + kern */
-            p16(h + o_kern + 2 * i, (u32)(u16)(empty ? 0 : g->x0));
-            x += (u32)g->w;
-        }
-        p = h + hl;
-        p32(p, 0x3EC); p32(p + 4, nrel); p32(p + 8, 0);
-        static const u16 rel[6] = { 14, TF + 10, TF + 34, TF + 40, TF + 44, TF + 48 };
-        for (u32 k = 0; k < nrel; k++)
-            p32(p + 12 + 4 * k, rel[k]);
-        p32(p + 12 + 4 * nrel, 0);
-        p += 16 + 4 * nrel;
-        p32(p, 0x3F1); p32(p + 4, 4); p32(p + 8, 0x5A545446u); p32(p + 12, tsize); p32(p + 16, tmtime);
-        p32(p + 20, (u32)TTF_STAMP_VER << 16 | (u32)size); p32(p + 24, 0x3F2);
-        *out = f;
-        *outn = flen;
+        const struct afw a = { name, size, base, xs, 0, 0x02 | 0x40 | (prop ? 0x20 : 0), 32, 255, gl, bits, 1, tsize, tmtime };
+        if ((why = af_write(&a, alloc, out, outn)))     /* (FPF_DISKFONT | FPF_DESIGNED (| FPF_PROPORTIONAL)) */
+            goto done;
         if (how) {
             how->h = size;
             how->base = base;

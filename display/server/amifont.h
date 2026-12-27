@@ -26,7 +26,7 @@ struct af_font {
     unsigned char prop, colour;     /* proportional (FPF_PROPORTIONAL and a spacing table); a colour font read as one */
     unsigned short nglyphs;         /* code points it has */
     unsigned nbytes;                /* bits[]'s size */
-    struct af_glyph g[256];
+    struct af_glyph g[257];         /* (256: the default glyph, af_load_all's only) */
     unsigned char *bits;
 };
 
@@ -38,3 +38,5 @@ const char *af_contents(const unsigned char *d, unsigned n, int ysize, char *fil
  * reason (nothing allocated). With alloc 0 the file is only checked (every check made, f->bits not converted): ZINE's
  * diskfont (user/zine/bfont.c) then loads the file as AmigaOS does. */
 const char *af_load(const unsigned char *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned));
+/* the same with everything in it, for an editor (D134): the control codes' characters and, as g[256], the default glyph */
+const char *af_load_all(const unsigned char *d, unsigned n, struct af_font *f, void *(*alloc)(unsigned));

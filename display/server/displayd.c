@@ -2996,7 +2996,7 @@ static int req(struct umsg *m)
             return s;
         w = &wins[s];
         if (wm_cl >= 0 && cl != wm_cl && w->kind != WK_OVERLAY)
-            ev_wm(EV_WM_NEW, w->id, 0, w->kind, q.x, q.y, w->iw, w->ih);
+            ev_wm(EV_WM_NEW, w->id, 0, w->kind | ((q.flags & WF_NOFOCUS) && focus >= 0 && wins[focus].cl == cl ? 0x200 : 0), q.x, q.y, w->iw, w->ih);
         else
             win_show(s, 1, 0);
         if (w->kind == WK_OVERLAY) {    /* D72: the region picker has the keys (Esc) while it is there */

@@ -205,11 +205,18 @@ typedef signed char s8;
 #define PI_VPot 4
 #define PI_HBody 6
 #define PI_VBody 8
+#define PI_CWidth 10            /* filled in by Intuition from here on */
+#define PI_CHeight 12
+#define PI_HPotRes 14
+#define PI_VPotRes 16
+#define PI_LeftBorder 18
+#define PI_TopBorder 20
 #define PI_SIZEOF 22
 #define AUTOKNOB 0x0001
 #define FREEHORIZ 0x0002
 #define FREEVERT 0x0004
 #define PROPBORDERLESS 0x0008
+#define PROPNEWLOOK 0x0010
 #define KNOBHIT 0x0100
 #define MU_Next 0
 #define MU_Left 4

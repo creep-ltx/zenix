@@ -3287,14 +3287,27 @@ uninstalls.
 
 ### 22.4 Left
 
-- HippoPlayer: its scope windows write the blitter's registers after `OwnBlitter`; on the chipset's desktop that can meet
-  a blit of the display server's. Its message requester (reqtools') has no OK button drawn. Its
-  preferences are not tried.
+- HippoPlayer's scopes use the CPU when `AllocRaster`'s memory is not chip memory, so they meet the display server's
+  blits only on a machine without fast RAM. Saving its preferences is not tried.
 - audio.device's own playing; a timer for a second guest at the same time.
 
 A gadget let go of (2026-12-27): a boolean gadget the pointer has left, and one that only wants GADGETDOWN, tells the
 program about the release as Intuition does, IDCMP_MOUSEBUTTONS with SELECTUP. reqtools' file list waits for it: without
 it the list and the path field were deaf after the first click. Part b's `ggad` checks both.
+
+The order gadgets are drawn in (2026-12-27), measured with a small program on Kickstart 3.1 (40.68): `OpenWindow`,
+`RefreshGadgets`, `RefreshGList` and `RefreshWindowFrame` (which draws all of them, not the border's alone) draw the list's last
+gadget first, so where two overlap the first is on top, as it is the first to get a click; `GT_RefreshWindow` draws GadTools' own
+gadgets only. reqtools relies on it: its message requester's background is the list's last gadget, and drawn last it covered
+the OK button. A text or number field's inside is not filled either: its text goes over what is there, and only
+`GT_SetGadgetAttrs` clears the old text's place. Part b's `ggad` checks both.
+
+A proportional gadget (the same day, the same machine): its inside begins 4,2 in from the frame's corner, 1,1 with the
+2.0 look (`PROPNEWLOOK`), at the corner without a frame. Intuition keeps the knob's place in the gadget's Image, relative
+to the inside; with a program's own picture for a knob the size is the picture's, and only the ways it can move are
+written. HippoPlayer's volume slider has a left-over 36 there, which the runtime had added, so its knob stood on the
+button beside it. `CWidth`, `CHeight`, the borders and `HPotRes`/`VPotRes` (65535 * body / (65535 - body), at most
+65535: a click beside the knob moves the pot by that much) are filled in now.
 
 ### 22.5 Commands (2026-12-27): Execute, SystemTagList
 
@@ -3317,3 +3330,38 @@ is no AmigaOS Shell here, so a command line is done by what Zenix has:
 ("Continue" and "Cancel"; "OK" for a dead end). `RunCommand` is not there. The runtime grew by 9 KB of code.
 
 `tools/zine-guest-test.sh` part x: `gexe`'s checks of each of these, and an alert answered both ways from the keyboard.
+
+### 22.6 A program's own tasks, and who has the keys (2026-12-27)
+
+HippoPlayer's scopes are tasks it makes itself, with a stack of 3000 bytes. On AmigaOS that is enough: drawing, windows
+and input are other tasks' work. Here the runtime's own code runs on the caller's stack, went below its end and wrote
+over the program's memory. `AddTask` gives such a task a stack of the runtime's: the program's size and 8 KB, with the
+guard every other task has; what the program had put on its stack is copied, and `tc_SPLower`/`tc_SPUpper` stay the
+program's own.
+
+A window opened without `WFLG_ACTIVATE` does not take the keys from another window of the same program (the window
+flag `WF_NOFOCUS` 16, `EV_WM_NEW`'s `arg` bit 0x200): it comes up in front, not active, as Intuition does it. A
+program's first window still gets the keys, as every new window on the desktop does.
+
+A signal that is already there when `Wait` is called no longer lets the caller keep the CPU when an interrupt has made
+a better task ready: that one runs first, as with exec. HippoPlayer's scope (priority -30) waits for a signal its
+vertical-blank server sends; once a picture took longer than a frame, the signal was always there and the player's own
+window never ran again. A program that polls (`GetMsg`, `SetSignal`) sees what its interrupts sent, too.
+
+The CPU's blits (`BltBitMap`, `BltBitMapRastPort`, `ClipBlit`, `ScrollRaster`, `BltTemplate`) move 32 pixels at a time
+at any offset (`user/zine/bblit.h`, compared with the bit by bit way by `tools/host/zine-test.sh`); they went bit by bit when source
+and destination differed in their place in a byte, which a scope's picture in a window nearly always does.
+
+`AllocRaster` and `FreeRaster` take words: HippoPlayer leaves dirt above them, and the free then asked for 4 GB (an
+alert when a scope closed). A task's own `tc_MemEntry` list is kept by `AddTask` and freed with the task, the MemLists
+themselves too.
+
+A file of Zenix's given to `zine -g` by its whole path reaches the program with its volume (`/home/x/a.mod` as
+`Zenix:home/x/a.mod`: AmigaDOS's `/` at the start is the folder above, so it was found only while the current folder was
+the root's), and one with a space in quotes. Other arguments go as typed.
+
+Zenith painted its own title and gadgets over a guest's window at every `SetWindowTitles` (the frame of pictures did
+not ask whether the window has a frame of Zenith's; zdesk's did), and what the guest did not draw again stayed as rows
+of dots. A guest's window gets nothing of either frame now; `zine-desk-test` looks at one that changes its title.
+
+Part p's `gplay` checks the tasks, the keys and the rasters: `scope`, `keys`, `stack` and `raster`.
