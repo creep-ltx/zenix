@@ -650,7 +650,7 @@ static int utf8page(void)
 static int erase(void)
 {
     struct uconread h;
-    u8 *g = malloc(64 * 80 * 4), b[64];
+    u8 *g = malloc(100 * 128 * 4), b[64];
     if (!g) return 1;
     sys_ttymode(0);
     take(b, sizeof b);
@@ -669,10 +669,10 @@ static int erase(void)
         { "\x7f\x7f", 1, "... then over the letter and the stray byte" } };
     for (unsigned i = 0; i < sizeof st / sizeof st[0]; i++) {
         sys_coninput(1, CONI_TEXT, st[i].in, (u32)strlen(st[i].in));
-        conread4(1, &h, g, 64 * 80 * 4);
+        conread4(1, &h, g, 100 * 128 * 4);
         int blank = 1;
         for (int x = st[i].col; x < 6; x++) {
-            const u8 *c = g + 4 * (row * 80 + x);
+            const u8 *c = g + 4 * (row * h.cols + x);
             if (c[0] || c[1] != ' ') blank = 0;
         }
         ck(h.crow == row && h.ccol == st[i].col && blank, st[i].what, h.ccol);
@@ -784,14 +784,16 @@ static int grab(const char *path)
  * foreground), and the cursor. Status 1 on a timeout, the grid printed all the same. TYPE (\xHH and \r understood)
  * is then typed into the console (CON_INPUT text), so a script goes on only once the grid was read; \kHH in it is a
  * raw key code (CON_INPUT raw, a run of them one call: a modifier held in it is let go at the run's end). */
-/* row y of a 4-byte grid (DESIGN D28's CON_READ cells) as UTF-8 into t (room for 3 * 80 + 1), trailing blanks kept
+/* row y of a 4-byte grid (DESIGN D28's CON_READ cells) as UTF-8 into t (room for 3 * COLSMAX + 1), trailing blanks kept
  * or cut: a cell up to 0xFF is that Latin-1 character, a wide character's right half adds nothing, one beyond the
  * BMP is '?' */
-static void row_utf8(const u8 *g, int y, char *t, int cut)
+#define COLSMAX 128             /* the largest console: 128 x 100 (D133); its own width is the grid's */
+#define GRIDMAX (100 * COLSMAX * 4)
+static void row_utf8(const u8 *g, int cols, int y, char *t, int cut)
 {
     int k = 0;
-    for (int x = 0; x < 80; x++) {
-        const u8 *c = g + 4 * (y * 80 + x);
+    for (int x = 0; x < cols; x++) {
+        const u8 *c = g + 4 * (y * cols + x);
         u32 v = (u32)c[0] << 8 | c[1];
         if (v == 0xFFFF) continue;
         if (v == 0xFFFE) v = '?';
@@ -809,18 +811,18 @@ static void row_utf8(const u8 *g, int y, char *t, int cut)
  * then type TYPE into it (CON_INPUT) */
 static int screen(const char *tty, const char *want, int secs, const char *type)
 {
-    int fd = sys_open(tty, O_RDWR), rows = 0, found = 0, r = -1;
+    int fd = sys_open(tty, O_RDWR), rows = 0, cols = 80, found = 0, r = -1;
     struct uconread h;
-    u8 *g = malloc(64 * 80 * 4);
-    char *t = malloc(3 * 80 + 1);
+    u8 *g = malloc(GRIDMAX);
+    char *t = malloc(3 * COLSMAX + 1);
     if (fd < 0 || !g || !t) { dprintf(2, "termtest: %s: %s\n", tty, fd < 0 ? zstrerror(fd) : "out of memory"); return 2; }
     u32 end = sys_ticks() + (u32)secs * 100;
     for (;;) {
-        r = conread4(fd, &h, g, 64 * 80 * 4);
-        rows = h.rows;
+        r = conread4(fd, &h, g, GRIDMAX);
+        rows = h.rows, cols = h.cols;
         if (r >= 0)
             for (int y = 0; y < rows && !found; y++) {
-                row_utf8(g, y, t, 0);
+                row_utf8(g, cols, y, t, 0);
                 found = strstr(t, want) != 0;
             }
         if (found || (int)(sys_ticks() - end) >= 0) break;
@@ -828,20 +830,20 @@ static int screen(const char *tty, const char *want, int secs, const char *type)
     }
     for (u32 c = h.changes; found && (int)(sys_ticks() - end) < 0; c = h.changes) {   /* then until it stops changing */
         sys_sleep(20);
-        r = conread4(fd, &h, g, 64 * 80 * 4);
+        r = conread4(fd, &h, g, GRIDMAX);
         if (r < 0 || h.changes == c) break;
     }
     if (r < 0) { dprintf(2, "termtest: CON_READ: %s\n", zstrerror(r)); return 2; }
     for (int y = 0; y < rows; y++) {
         int col = 0;
-        row_utf8(g, y, t, 1);
+        row_utf8(g, cols, y, t, 1);
         dprintf(1, "row %02d|%s|\n", y, t);
-        for (int x = 0; x < 80; x++) {
-            u8 a = g[4 * (y * 80 + x) + 2], c = g[4 * (y * 80 + x) + 3];
+        for (int x = 0; x < cols; x++) {
+            u8 a = g[4 * (y * cols + x) + 2], c = g[4 * (y * cols + x) + 3];
             t[x] = a || c != 0x07 ? "0123456789abcdef"[c & 15] : '.';
             col |= t[x] != '.';
         }
-        t[80] = 0;
+        t[cols] = 0;
         if (col) dprintf(1, "attr %02d|%s|\n", y, t);
     }
     dprintf(1, "cursor %d %d%s\n", h.crow, h.ccol, h.flags & CONRD_CURSOR ? " shown" : "");
