@@ -600,6 +600,15 @@ int bk_colw(struct book *b, int sh, int c, int w)
     e->n = w;
     return change(b, e);
 }
+int bk_hidecols(struct book *b, int sh, int c0, int c1, int on)
+{
+    const struct sheet *s = b->sh[sh];
+    if (c0 < 0 || c1 >= FX_COLS || c1 < c0) return b->err = -EINVAL;
+    if (on && c1 - c0 >= BK_HIDEMAX) return -E2BIG;
+    for (int c = c0; c <= c1 && (on || c < s->ncolw) && !b->err; c++)
+        if (!bk_chid(s, c) == !!on) bk_colw(b, sh, c, ((c < s->ncolw ? s->colw[c] : 0) & ~CW_HID) | (on ? CW_HID : 0));
+    return b->err;
+}
 int bk_rowh(struct book *b, int sh, int r, int n)
 {
     struct uent *e = ent(b, U_ROWH, sh, r, 0);

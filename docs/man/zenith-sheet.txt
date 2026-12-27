@@ -151,6 +151,10 @@ DESCRIPTION
     below; Show all takes the conditions away; Filter once more takes the
     arrows away. Hide rows (Alt+H) hides the chosen rows by hand, Show
     hidden rows (Alt+U) shows the ones between the chosen rows, or all.
+    Hide columns (Alt+B) and Show hidden columns (Alt+V) do the same with
+    columns, 256 at a time at most; a mark beside a column's letter says
+    that columns are hidden there. They keep their widths, are counted by
+    formulas, and are neither printed nor drawn in charts.
 
     With a filter on, as in Excel: copying takes the rows shown; clearing,
     looks, fills, one row pasted into many, sorting and deleting rows
@@ -176,16 +180,16 @@ DESCRIPTION
     Excel's and LibreOffice's files (.xlsx, .ods) are opened and saved
     under their own names: values, formulas, number formats, bold, italic,
     underlined, colours, lines, alignment, wrapped text, column widths,
-    heights set by hand (in whole text lines), the rows and
-    columns that stay in view, filters, hidden rows, colours by such
+    heights set by hand (in whole text lines), the rows and columns that
+    stay in view, filters, hidden rows and columns, colours by such
     conditions, charts of the four kinds, all the sheets, what is printed
     (.ods: the cells and the rows on every page only). Save for Excel and
     Save for LibreOffice give a document such a name; so does Save as with
-    a name that ends in .xlsx or .ods. What such a file has that Sheet
-    does not keep (other charts, pictures, comments ...) is said when it
-    is opened, and asked about before the file is written
-    over; Save as Sheet's leaves the file alone. A formula with a function
-    Sheet does not have keeps its value and is counted among them.
+    a name that ends in .xlsx or .ods. What such a file has that Sheet does
+    not keep (other charts, pictures, comments ...) is said when it is
+    opened, and asked about before the file is written over; Save as
+    Sheet's leaves the file alone. A formula with a function Sheet does not
+    have keeps its value and is counted among them.
 
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-sheet/keys, written with the built-in keys when it is
@@ -274,9 +278,9 @@ NOTES
     a .ods Sheet writes leaves it out, and says so.
 
     Not there yet: lists in { }, the T, CHI and F distributions, the
-    functions for bonds, charts with series piled up or with two axes,
-    hidden columns. A Sheet older than the functions read from the file of
-    their own keeps what they gave, not the formula.
+    functions for bonds, charts with series piled up or with two axes. A
+    Sheet older than the functions read from the file of their own keeps
+    what they gave, not the formula.
 
     From .xlsx and .ods: names for cells are kept; a name
     of one sheet only, or of something else, becomes what it stands for;

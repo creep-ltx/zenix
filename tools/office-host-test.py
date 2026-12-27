@@ -841,6 +841,44 @@ SALES = ["set A1 Town", "set B1 Item", "set C1 Pieces", "set D1 Day"] + [
 HEAD = ["autofilter A3:A3"]
 
 
+def part_columns():
+    """columns that are not shown: hidden, shown again, moved by columns put in, saved, .xlsx and .ods, printed, in charts"""
+    base = ["set A1 One", "set B1 Two", "set C1 Three", "set D1 Four", "set E1 Five", "width 1 160", "set A3 text that goes over what is beside it"]
+    w = lambda *x: [" ".join(["0 0 0 0"] + [str(i) for i in x])]        # (the columns after them: the usual width)
+
+    def expect(what, lines, want):
+        got = [re.sub(r"( 0)+$", "", x) if x.count(" ") > 6 else x for x in session(lines)]
+        got = [x + " 0 0 0"[:2 * (3 - x.count(" "))] if x[:1] == "0" and x.count(" ") < 3 else x for x in got]
+        check(got == want, "%s%s" % (what, "" if got == want else ": %s, wanted %s" % (got, want)))
+    expect("columns: hidden and shown again, their widths kept", base + ["hidecols B1 C1", "view 0", "showcols C1 C1", "view 0", "undo", "view 0", "undo", "view 0", "redo", "view 0", "showcols A1 XFD1", "view 0"],
+           w(0, -160, "-0") + w(0, -160) + ["showcols"] + w(0, -160, "-0") + ["hidecols"] + w(0, 160) + ["hidecols"] + w(0, -160, "-0") + w(0, 160))
+    expect("columns: put in before a hidden one, taken out", base + ["hidecols B1 C1", "cols 1 2", "view 0", "undo", "cols 1 -1", "view 0", "undo", "view 0"],
+           w(0, 0, 0, -160, "-0") + ["cols"] + w(0, "-0") + ["cols"] + w(0, -160, "-0"))
+    expect("columns: too many at once refused", ["hidecols A1 XFD1", "view 0"], ["error -7", "0 0 0 0"])
+    keep = base + ["hidecols B1 C1", "hidecols E1 E1"]
+    want = w(0, -160, "-0", 0, "-0")
+    expect("columns: .zsheet", keep + ["save %s/hc.zsheet" % T, "load %s/hc.zsheet" % T, "view 0"], want)
+    env = dict(os.environ, HOME=T, SAL_USE_VCLPLUGIN="svp")
+    shut = lambda v: [i for i, x in enumerate(v.split()[4:]) if x.startswith("-")]
+    for k in ("xlsx", "ods"):
+        g = "%s/hc.%s" % (T, k)
+        got = session(keep + ["write " + g, "read " + g, "view 0"])
+        check(got[-2] == "read 0 ||0 0" and shut(got[-1]) == [1, 2, 4] and got[-1].split()[5] == "-160", "columns: .%s read back %s" % (k, got))
+        if shutil.which("soffice"):
+            for to in ("xlsx", "ods"):
+                subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", T + "/hco", g], env=env, capture_output=True, timeout=180)
+                got = session(["read %s/hco/hc.%s" % (T, to), "view 0"])
+                check(len(got) == 2 and shut(got[1]) == [1, 2, 4] and abs(int(got[1].split()[5]) + 160) <= 10, "columns: .%s through LibreOffice to .%s %s" % (k, to, got))
+            shutil.rmtree(T + "/hco", ignore_errors=True)
+    session(keep + ["save %s/hc.zsheet" % T])
+    run("print", "", T + "/hc.zsheet", T + "/hc.pdf", "0")
+    t = subprocess.run(["pdftotext", "-layout", T + "/hc.pdf", "-"], capture_output=True, text=True).stdout
+    check("One" in t and "Four" in t and not any(x in t for x in ("Two", "Three", "Five", "#")) and "beside it" in t, "columns: not printed %s" % t.split("\n")[:4])
+    session(BOOK + ["chart A1:E7 G1:M16 1 1 -1", "hidecols C1 D1", "draw 0!0 400 250 0 %s/hc" % T, "chart A1:E7 G1:M16 1 1 -1"])
+    a = [x[2] for x in picture(T + "/hc", 400, 250)[1]]
+    check("Rent" in a and "Travel" in a and "Food" not in a and "Electricity" not in a, "chart: columns that are not shown are not in it %s" % a[-6:])
+
+
 def part_filter():
     def f(what, lines, want):
         expect("filter: " + what, SALES + HEAD + lines, ["A1:D9"] + want)
@@ -1217,7 +1255,7 @@ def part_other():
     zipped(f, FILES_XLSX)
     got = session(["read " + f, "all", "looks D1", "looks E1", "looks F1", "view 0", "rename 1 Two", "edit C3"])
     want = ["read 0 |charts of other kinds, pictures, comments, colours by conditions, lists and rules for what is typed, some filters' conditions, links, "
-            "hidden columns and sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
+            "hidden sheets (all are shown), macros, looks of parts of a text, some number formats, kinds of lines and grounds, "
             "formulas Sheet cannot compute (their values kept), page setup, cells outside a sheet, some sheets' names (changed)|3 0",
             "sheet First 4 6", "A1|plain|plain|0", "B1|28.12|28.12|0", "C1|two looks|two looks|0", "D1|2|€ 2.00|2", "E1|2026-12-24|2026-12-24|1", "F1|0.5|0.5|0",
             "A2|=B1*2+$B$1|84.36|0", "C2|kept|kept|0", "D2|=1/0|#DIV/0!|0", "E2|56|56|0", "A3|=B2*2+$B$1|1|0", "B3|=Rate*2|56.24|0",
@@ -1327,7 +1365,7 @@ def part_other():
             check(len(got) == len(lines) // 2, "hostile: %s: %d files with %s XML changed: %d read, no crash" % (k, len(lines) // 2, "charts' and filters'" if mine else "a hand-made file's" if hand else "our own", sum("read 0" in x for x in got)))
 
 
-ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "xml": part_xml}
+ALL = {"dec": part_dec, "sheet": part_sheet, "functions": part_functions, "edit": part_edit, "files": part_files, "other": part_other, "filter": part_filter, "chart": part_chart, "formulas": part_formulas, "pdf": part_pdf, "page": part_page, "names": part_names, "wrap": part_wrap, "merge": part_merge, "series": part_series, "rules": part_rules, "columns": part_columns, "xml": part_xml}
 for name, fn in ALL.items():
     if not PARTS or name in PARTS:
         fn()

@@ -13,6 +13,7 @@
 #define ID_COLW IFF_ID('C', 'O', 'L', 'W')
 #define ID_CELS IFF_ID('C', 'E', 'L', 'S')
 #define ID_HIDE IFF_ID('H', 'I', 'D', 'E')
+#define ID_HCOL IFF_ID('H', 'C', 'O', 'L')
 #define ID_FILT IFF_ID('F', 'I', 'L', 'T')
 #define ID_CHRT IFF_ID('C', 'H', 'R', 'T')
 #define ID_PAGE IFF_ID('P', 'A', 'G', 'E')
@@ -83,7 +84,13 @@ int bk_pack(struct book *b, u8 **out)
         int v[8] = { h->cr, h->cc, h->ar, h->ac, h->top, h->left, h->fr, h->fc };
         for (int i = 0; i < 8; i++) iw_32(&w, (unsigned)v[i]);
         iw_chunk(&w, ID_COLW);
-        for (int c = 0; c < h->ncolw; c++) if (h->colw[c]) { iw_16(&w, (unsigned)c); iw_16(&w, h->colw[c]); }
+        for (int c = 0; c < h->ncolw; c++) if (h->colw[c] & ~CW_HID) { iw_16(&w, (unsigned)c); iw_16(&w, h->colw[c] & ~(unsigned)CW_HID); }
+        for (int c = 0, e, any = 0; c < h->ncolw; c = e) {      /* columns not shown: from, to */
+            for (e = c + 1; e < h->ncolw && bk_chid(h, e) == bk_chid(h, c); e++) ;
+            if (!bk_chid(h, c)) continue;
+            if (!any++) iw_chunk(&w, ID_HCOL);
+            iw_16(&w, (unsigned)c); iw_16(&w, (unsigned)e - 1);
+        }
         for (int r = 0, e, any = 0; r < h->nrowh; r = e) {      /* heights set by hand: first row, how many, lines */
             int n = bk_hand(h, r);
             for (e = r + 1; e < h->nrowh && bk_hand(h, e) == n; e++) ;
@@ -321,6 +328,12 @@ struct book *bk_unpack(const u8 *p, unsigned n)
                 int c = (int)ir_16(&k), w = (int)ir_16(&k);
                 if (k.err || c >= FX_COLS) e = -EINVAL;
                 else e = bk_colw(b, sh, c, w > 2000 ? 2000 : w);
+            }
+        } else if (id == ID_HCOL && sh >= 0) {
+            while (k.p < k.end && !e) {
+                int c = (int)ir_16(&k), to = (int)ir_16(&k);
+                if (k.err || c > to || to >= FX_COLS) e = -EINVAL;
+                for (; !e && c <= to; c = c + BK_HIDEMAX) e = bk_hidecols(b, sh, c, to - c < BK_HIDEMAX ? to : c + BK_HIDEMAX - 1, 1);
             }
         } else if (id == ID_ROWH && sh >= 0) {
             while (k.p < k.end && !e) {

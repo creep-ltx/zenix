@@ -591,8 +591,9 @@ static void ct_open(struct xml *x, const char *el)
         if (!X->tab) return;            /* (outside every sheet) */
         const struct look *l = look_of(xa(x, "table:style-name"), 'w');
         int n = rep(x, "table:number-columns-repeated");
-        if (l && l->width && l->width != BK_COLW && (n <= 200 || X->ncols + n < FX_COLS - 2000))
-            for (int i = 0; i < n && X->ncols + i < FX_COLS; i++) if (bk_colw(X->b, X->sh, X->ncols + i, l->width)) { x->err = -ENOMEM; return; }
+        int w = l && l->width != BK_COLW ? l->width : 0, gone = (v = xa(x, "table:visibility")) && !is(v, "visible");
+        if ((w || gone) && (n <= 200 || X->ncols + n < FX_COLS - 2000))
+            for (int i = 0; i < n && X->ncols + i < FX_COLS; i++) if (bk_colw(X->b, X->sh, X->ncols + i, w | (gone ? CW_HID : 0))) { x->err = -ENOMEM; return; }
         bk_forget(X->b);
         l = look_of(xa(x, "table:default-cell-style-name"), 'c');
         if (zd_grow(&X->cs, X->ncs, sizeof *X->cs)) { x->err = -ENOMEM; return; }
@@ -601,7 +602,7 @@ static void ct_open(struct xml *x, const char *el)
         if (l && zd_shown_look(X->b, l->st)) left(L_AREAS);
         X->ncols += n;
         if (X->ncols > FX_COLS) X->ncols = FX_COLS;
-        if ((v = xa(x, "table:visibility")) && !is(v, "visible")) left(L_HIDDEN);
+        if (gone && n > 200 && X->ncols >= FX_COLS - 2000) left(L_HIDDEN);
     } else if (el_is("table:table")) {
         const struct look *l = look_of(xa(x, "table:style-name"), 't');
         if (l) X->j->left |= l->lose;
@@ -822,7 +823,7 @@ static void on_cells(const struct obj *q, struct area *a)
     if (q->r >= 0) { c = q->c; r = q->r; x = q->x > 0 ? q->x : 0; y = q->y > 0 ? q->y : 0; }
     for (int k = 0; k < 2; k++) {
         for (; c < FX_COLS - 1; c++) {
-            int w = zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW);
+            int w = bk_chid(h, c) ? 0 : zd_u_width(bk_width(h, c));
             if (x < w / 2) break;
             x -= w;
         }
@@ -1094,8 +1095,8 @@ static void looks_out(struct zout *o, const struct book *b)
         if (!a++) zo_f(o, "<style:style style:name=\"co%d\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"%d.%03din\"/></style:style>",
                        BK_COLW, zd_u_width(BK_COLW) / 1000, zd_u_width(BK_COLW) % 1000);
         for (int c = 0; c < h->ncolw; c++) {
-            int w = h->colw[c], had = !w || w == BK_COLW;
-            for (int t = 0; t <= s && !had; t++) for (int d = 0; d < (t < s ? b->sh[t]->ncolw : c) && !had; d++) had = b->sh[t]->colw[d] == w;
+            int w = bk_width(h, c), had = w == BK_COLW;
+            for (int t = 0; t <= s && !had; t++) for (int d = 0; d < (t < s ? b->sh[t]->ncolw : c) && !had; d++) had = bk_width(b->sh[t], d) == w;
             if (!had) zo_f(o, "<style:style style:name=\"co%d\" style:family=\"table-column\"><style:table-column-properties style:column-width=\"%d.%03din\"/></style:style>",
                            w, zd_u_width(w) / 1000, zd_u_width(w) % 1000);
         }
@@ -1206,7 +1207,7 @@ static void cell_out(struct zout *o, struct book *b, const struct cell *k, struc
     zo_s(o, "</table:table-cell>");
 }
 /* ---- charts: a frame on the sheet, the chart a document of its own ("Object 1/content.xml") ---- */
-static int width_at(const struct sheet *h, int c) { return zd_u_width(c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW); }
+static int width_at(const struct sheet *h, int c) { return bk_chid(h, c) ? 0 : zd_u_width(bk_width(h, c)); }
 static void frames_out(struct zout *o, const struct sheet *h, int *n)
 {
     int any = 0;
@@ -1388,9 +1389,9 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     frames_out(o, h, obj);
     int n = w.cols > h->ncolw ? w.cols : h->ncolw ? h->ncolw : 1;
     for (c = 0; c < n; ) {
-        int u = c < h->ncolw && h->colw[c] ? h->colw[c] : BK_COLW, e = c + 1;
-        while (e < n && (e < h->ncolw && h->colw[e] ? h->colw[e] : BK_COLW) == u) e++;
-        zo_f(o, "<table:table-column table:style-name=\"co%d\" table:number-columns-repeated=\"%d\"/>", u, e - c);
+        int u = bk_width(h, c), gone = bk_chid(h, c), e = c + 1;
+        while (e < n && bk_width(h, e) == u && bk_chid(h, e) == gone) e++;
+        zo_f(o, "<table:table-column table:style-name=\"co%d\"%s table:number-columns-repeated=\"%d\"/>", u, gone ? " table:visibility=\"collapse\"" : "", e - c);
         c = e;
     }
     while ((r = wk_row(&w)) >= 0 && !o->err) {

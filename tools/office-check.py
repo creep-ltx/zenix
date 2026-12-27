@@ -238,6 +238,7 @@ def script(part):
         s += ["moveto %s" % where("condition"), "sleep 60", "left 1", "sleep 30", "left 0", "sleep 300"] + key(DOWN) * 6 + key(TAB) + typ("20") + dump("filter-condition", w, h) + key(RET, pause=900)
         s += key(DOWN) * 3 + dump("filter-both", w, h) + ctrl("z", 400) + ctrl("z", 400) + ctrl("y", 400) + ctrl("y", 400)
         s += key(DOWN, SHIFT) * 3 + ctrl("c", 300) + key(ESC) + key(RIGHT) * 6 + ctrl("v", 400) + dump("filter-copied", w, h)
+        s += key(0x35, ALT, 600) + dump("filter-column", w, h) + key(0x34, ALT, 500) + key(LEFT) * 2 + key(0x35, ALT, 600)       # Alt+B: the cursor's column not shown; Alt+V: all shown again; another
         s += ctrl("s", 600) + ctrl("l", 500) + key(DOWN, SHIFT) * 2 + key(0x09, CTRL, 300) + dump("filter-hidden", w, h) + ctrl("z", 300) + ctrl("z", 300) + ctrl("w", 700) + key(LEFT) + key(RET, pause=600)      # (undone past what was saved: Do not save)
     elif part == "chart":
         w, h = 800, 600
@@ -400,6 +401,9 @@ def run_check(out, serial, parts):
         check(has("filter on A3:F63"), "filter: the list around the cursor, without its line of sums")
         check(has("filter: 24 of 60 rows shown"), "filter: two values chosen by the keys")
         check(has("filter: 12 of 60 rows shown"), "filter: and a condition, from the heading's button")
+        a = ask(out, "sales.zsheet", "view 0")[-1].split()
+        gone = [i for i, x in enumerate(a[4:]) if x.startswith("-")]
+        check(len(gone) == 1 and int(a[3]) == gone[0] + 1, "filter: a column hidden by the keys, the cursor beside it, saved: %s" % gone)
     if "chart" in parts:
         check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
         a = ask(out, "costs.zsheet", "charts\nedit B2")

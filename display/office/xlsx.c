@@ -526,13 +526,13 @@ static void sh_open(struct xml *x, const char *el)
         X->rowdef = (v = xa(x, "defaultRowHeight")) ? zd_milli(v, 0) : 0;
     } else if (is(el, "col")) {
         int a = xa_int(x, "min", 0), b = xa_int(x, "max", 0), s = xa_int(x, "style", 0);
-        if (xa_on(x, "hidden", 0)) left(L_HIDDEN);
+        int gone = xa_on(x, "hidden", 0);
         if (s > 0 && s < X->nxf && zd_shown_look(X->b, X->xf[s].st)) left(L_AREAS);
-        if (a < 1 || b < a || b > FX_COLS || !(v = xa(x, "width"))) return;
-        if (b == FX_COLS && b - a > 200) return;        /* (all the rest: no column anybody uses) */
-        int u = zd_milli(v, 0);
+        if (a < 1 || b < a || b > FX_COLS || (!(v = xa(x, "width")) && !gone)) return;
+        if (b == FX_COLS && b - a > 200) { if (gone) left(L_HIDDEN); return; }  /* (all the rest: no column anybody uses) */
+        int u = v ? zd_milli(v, 0) : 0;
         u = ((u < 0 ? 0 : u > 1000000 ? 1000000 : u) * 8 - 5714 + 500) / 1000;  /* (first: a damaged file's times 8 is past an int) */
-        for (; a <= b; a++) if (bk_colw(X->b, X->sh, a - 1, u < 4 ? 4 : u > 2000 ? 2000 : u)) { x->err = -ENOMEM; return; }
+        for (; a <= b; a++) if (bk_colw(X->b, X->sh, a - 1, (u < 4 ? gone ? 0 : 4 : u > 2000 ? 2000 : u) | (gone ? CW_HID : 0))) { x->err = -ENOMEM; return; }
         bk_forget(X->b);
     } else if (is(el, "pane")) {
         if ((v = xa(x, "state")) && !strncmp(v, "frozen", 6)) {
@@ -1192,9 +1192,9 @@ static int sheet_out(struct zout *o, struct book *b, int sh, struct sb *f, char 
     int any = 0;
     for (c = 0; c < h->ncolw; c++)
         if (h->colw[c]) {
-            int m = h->colw[c] * 125 + 714;
+            int m = bk_width(h, c) * 125 + 714;
             if (!any++) zo_s(o, "<cols>");
-            zo_f(o, "<col min=\"%d\" max=\"%d\" width=\"%d.%03d\" customWidth=\"1\"/>", c + 1, c + 1, m / 1000, m % 1000);
+            zo_f(o, "<col min=\"%d\" max=\"%d\" width=\"%d.%03d\" customWidth=\"1\"%s/>", c + 1, c + 1, m / 1000, m % 1000, bk_chid(h, c) ? " hidden=\"1\"" : "");
         }
     zo_s(o, any ? "</cols><sheetData>" : "<sheetData>");
     int rend = zd_rows_end(h);

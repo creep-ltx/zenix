@@ -215,7 +215,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         char *rest = line + used;
         sscanf(rest, "%511s %511s", a1, a2);
         static const char *const names[] = { "rows", "cols", "clear", "copy", "move", "addsheet", "delsheet", "rename", "fmt", "hide", "unhide",
-            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule", "high", "merge", "apart" };
+            "autofilter", "filter", "unfilter", "chart", "unchart", "movechart", "page", "name", "rule", "high", "merge", "apart", "hidecols", "showcols" };
         const char *name = op;
         for (int i = 0; i < (int)(sizeof names / sizeof *names); i++) if (!strcmp(op, names[i])) name = names[i];
         if (!strcmp(op, "set")) {       /* set A1 text */
@@ -339,7 +339,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
         } else if (!strcmp(op, "view")) {
             const struct sheet *h = B->sh[atoi(a1)];
             printf("%d %d %d %d", h->fr, h->fc, h->cr, h->cc);
-            for (int i = 0; i < h->ncolw; i++) printf(" %d", h->colw[i]);
+            for (int i = 0; i < h->ncolw; i++) printf(" %s%d", bk_chid(h, i) ? "-" : "", h->colw[i] & ~CW_HID);
             puts("");
         } else if (!strcmp(op, "freeze")) { B->sh[0]->fr = atoi(a1); B->sh[0]->fc = atoi(a2); }
         else if (!strcmp(op, "csv")) {
@@ -352,6 +352,7 @@ static int run_sheet(void)              /* commands, one a line: a small Sheet w
             free(p);
         } else if (!strcmp(op, "csvout")) { char *p; int n = csv_write(B, 0, a1[0] ? a1[0] : ',', &p); if (n >= 0) fwrite(p, 1, (size_t)n, stdout); free(p); }
         else if (!strcmp(op, "hide") || !strcmp(op, "unhide")) { area(a1, &a); area(a2, &d); bk_begin(B, name); bk_hide(B, a.sh, a.r0, d.r0, op[0] == 'h'); if ((r = bk_end(B))) printf("error %d\n", r); }
+        else if (!strcmp(op, "hidecols") || !strcmp(op, "showcols")) { area(a1, &a); area(a2, &d); bk_begin(B, name); r = bk_hidecols(B, a.sh, a.c0, d.c0, op[0] == 'h'); if (r) printf("error %d\n", r); if ((r = bk_end(B))) printf("error %d\n", r); }
         else if (!strcmp(op, "autofilter")) {   /* autofilter A1:C9: its area as it is taken */
             char u[16], v[16];
             area(a1, &a);

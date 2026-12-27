@@ -106,7 +106,7 @@ struct sheet {
     char name[32];
     struct column *col;
     int ncol;
-    u16 *colw; int ncolw;               /* the columns' widths in 1/8 characters (0: the default) */
+    u16 *colw; int ncolw;               /* the columns' widths in 1/8 characters (0: the default), CW_HID: not shown */
     u8 *rowh; int nrowh;                /* the rows' heights in text lines (0: one, or as its broken texts need): RH_* */
     int cr, cc, ar, ac, top, left;      /* the cursor, the selection's other corner, the first cell shown */
     int fr, fc;                         /* rows and columns that stay */
@@ -227,6 +227,7 @@ int bk_style(struct book *b, int sh, int r, int c, int style);
 int bk_clear(struct book *b, const struct area *a);     /* the contents (the looks stay) */
 int bk_lines(struct book *b, int sh, int col, int at, int n);   /* n rows (col 0) or columns put in at `at`; n < 0: taken out */
 int bk_colw(struct book *b, int sh, int c, int w);
+int bk_hidecols(struct book *b, int sh, int c0, int c1, int on);        /* on 0: shown again, as wide as before; -E2BIG: more than BK_HIDEMAX */
 int bk_rowh(struct book *b, int sh, int r, int n);      /* n lines high by hand; 0: as high as its texts need */
 int bk_rawrowh(struct sheet *s, int r, int v);          /* a RH_* byte straight in -> 0, -ENOMEM */
 /* the area `from` of src (this book or another: the clipboard's) at r, c, repeated to fill nr x nc cells */
@@ -253,6 +254,15 @@ int bk_fit(const struct book *b, const struct cell *k, bk_tw tw, void *ctx, int 
 /* a text's next line no wider than room -> the bytes it takes (at least 1 of n > 0), *show of them to draw */
 int bk_wrap(bk_tw tw, void *ctx, int flags, const char *s, int n, int room, int *show);
 #define BK_COLW 88                      /* a column's width when none is set, in 1/8 of a digit: a date fits */
+#define CW_HID 0x8000                   /* in colw: the column is not shown (its width is kept) */
+#define BK_HIDEMAX 256                  /* columns hidden in one step (each is a line of the undo) */
+static inline int bk_chid(const struct sheet *s, int c) { return c < s->ncolw && s->colw[c] & CW_HID; }
+static inline int bk_width(const struct sheet *s, int c)       /* its width when it is shown */
+{
+    int u = c < s->ncolw ? s->colw[c] & ~CW_HID : 0;
+    return u ? u : BK_COLW;
+}
+static inline int bk_wide(const struct sheet *s, int c) { return bk_chid(s, c) ? 0 : bk_width(s, c); }      /* its width as it is now */
 int bk_edit_text(const struct book *b, const struct cell *c, char *o, int cap);        /* -> its length */
 int bk_textpos(const char *s, int n, const char *what, int m, int i);    /* what in s from i on, without case -> its place, -1 */
 int bk_replace(struct book *b, int sh, int r, int c, const char *what, const char *with);  /* in the cell's text to edit -> places; with 0: counted; -EINVAL: refused */

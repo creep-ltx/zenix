@@ -33,6 +33,7 @@ static int next(struct along *w, const struct cell **k)
         int r = w->r, c = w->c;
         if (++w->c > w->a.c1) { w->c = w->a.c0; w->r++; }
         if (bk_ishid(B->sh[w->a.sh], r)) { w->c = w->a.c0; w->r = r + 1; continue; }
+        if (bk_chid(B->sh[w->a.sh], c)) continue;
         *k = bk_cell(B, w->a.sh, r, c);
         return 1;
     }

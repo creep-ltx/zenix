@@ -78,18 +78,27 @@ static int mgs[10][4];
 static unsigned rn(void) { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; }
 static int seen_r[2000], bad;
 static int hidden(int r) { return r < S.nhid && bitsh[r / 32] >> (r & 31) & 1; }
+static unsigned long long gone;          /* columns not shown */
+static int cgone(int c) { return (int)(gone >> c & 1); }
 static int cell(struct zt_w *w, int r, int c, int x, int y, int ww, int hh, int sel)
 {
     (void)w; (void)sel; (void)hh;
     const int *m = in(&S, r, c);
     if (m && (r != m[0] || c != m[1])) { bad = 3; return 0; }
-    if (hidden(r) && !m) { bad = 1; return 0; }
+    if ((hidden(r) || cgone(c)) && !m) { bad = 1; return 0; }
     if (r < 2000 && !m) seen_r[r] = y;
     zt_fill(1, x + 2, y + 2, ww < 20 ? ww - 2 : 18, 5, (unsigned)(r * 1000 + c + 1));
     if (m) zt_fill(1, x + ww / 2, y + hh - 6, ww / 2, 5, (unsigned)(r * 1000 + c + 501) ^ (sel ? 0x800000u : 0));      /* (its far corner) */
     return 0;
 }
-static int colw(struct zt_w *w, int c) { (void)w; return 30 + c * 7 % 40; }
+static int colw(struct zt_w *w, int c) { (void)w; return cgone(c) ? 0 : 30 + c * 7 % 40; }
+static int cslow(int c, int n)          /* zt_sheet_col, one by one */
+{
+    int at = c, d = n < 0 ? -1 : 1;
+    if (!n) { for (; at < S.cols; at++) if (!cgone(at)) return at; for (at = c; at >= 0; at--) if (!cgone(at)) return at; return 0; }
+    for (int i = c + d; n && i >= 0 && i < S.cols; i += d) if (!cgone(i)) { at = i; n -= d; }
+    return at;
+}
 /* a picture over the cells B3:D9: one colour for its rows and columns */
 static void over(struct zt_w *w, int pane, int x0, int y0, int x1, int y1)
 {
@@ -132,6 +141,7 @@ int main(int argc, char **argv)
         case 0:                         /* other rows hidden */
             S.nhid = (int)(rn() % 4) * 512;
             for (int j = 0; j < 48; j++) bitsh[j] = rn() % 3 ? rn() & rn() : rn() % 2 ? ~0u : rn() | rn();
+            gone = rn() % 3 ? 0 : ((unsigned long long)(rn() & rn()) << 32 | (rn() & (rn() % 2 ? rn() : ~0u))) & ((1ull << 59) - 1);
             whole = 1;
             break;
         case 1: S.fr = rn() % 3 ? 0 : (int)(rn() % 6); S.fc = rn() % 3 ? 0 : (int)(rn() % 3); S.top = S.fr; S.left = S.fc; whole = 1; break;
@@ -156,14 +166,17 @@ int main(int argc, char **argv)
         case 9: what = "cells"; { int r = (int)(rn() % 40), c = (int)(rn() % 8); zt_sheet_cells(&grid, r, c, r + (int)(rn() % 5), c + (int)(rn() % 3)); break; }
         case 10: case 11: case 12: {
             struct dpyev e = { 0 };
-            static const int ks[4] = { ZK_UP, ZK_DOWN, ZK_SUP, ZK_SDOWN };
+            static const int ks[6] = { ZK_UP, ZK_DOWN, ZK_SUP, ZK_SDOWN, ZK_LEFT, ZK_RIGHT };
             what = "key";
-            zts_key(&grid, last = ks[rn() % 4], &e);
-            if (S.nhid && hidden(S.cr) && !in(&S, S.cr, S.cc) && zt_sheet_row(&grid, S.cr, 1) != S.cr && zt_sheet_row(&grid, S.cr, -1) != S.cr) { puts("FAIL a key led to a hidden row"); return 1; }
+            zts_key(&grid, last = ks[rn() % 6], &e);
+            if (last != ZK_LEFT && last != ZK_RIGHT && S.nhid && hidden(S.cr) && !in(&S, S.cr, S.cc) && zt_sheet_row(&grid, S.cr, 1) != S.cr && zt_sheet_row(&grid, S.cr, -1) != S.cr) { puts("FAIL a key led to a hidden row"); return 1; }
             break;
         }
         }
+        if ((last == ZK_LEFT || last == ZK_RIGHT) && S.cc != occ && cgone(S.cc) && !in(&S, S.cr, S.cc)) { puts("FAIL a key led to a column not shown"); return 1; }
+        if (what[0] == 's' && cgone(S.left) && !in(&S, S.cr, S.left)) { puts("FAIL scrolled to a column not shown"); return 1; }
         if (whole) zt_draw(&grid);
+        { int c = (int)(rn() % 60), k = (int)(rn() % 21) - 10; if (zt_sheet_col(&grid, c, k) != cslow(c, k)) { printf("FAIL the column %d from %d: %d, not %d\n", k, c, zt_sheet_col(&grid, c, k), cslow(c, k)); return 1; } }
         int r = (int)(rn() % 5000), n = (int)(rn() % 400) - 200;
         if (rn() % 2) r %= 1600;
         if (zt_sheet_row(&grid, r, n) != slow(r, n)) { printf("FAIL the row %d from %d: %d, not %d\n", n, r, zt_sheet_row(&grid, r, n), slow(r, n)); return 1; }

@@ -144,8 +144,8 @@ static int tw(int f, const char *s, int n)
 static int col_w(struct zt_w *w, int c)
 {
     (void)w;
-    int u = c < H->ncolw && H->colw[c] ? H->colw[c] : BK_COLW;
-    return u * zt_font[ZF_UI].adv['0'] / 8 + 2 * zt_th.unit;
+    int u = bk_wide(H, c);
+    return !u ? 0 : u * zt_font[ZF_UI].adv['0'] / 8 + 2 * zt_th.unit;
 }
 static int font_of(const struct style *s) { return s->flags & ST_BOLD ? ZF_BOLD : s->flags & ST_ITALIC ? ZF_ITALIC : ZF_UI; }
 static int empty_text(const struct cell *k) { return !k || (k->v.t == VT_EMPTY && !k->f); }
@@ -208,6 +208,7 @@ static int tall(struct zt_w *w, int r)
         const int *a = H->nmg ? bk_merged(H, r, c) : 0;
         if (a && (a[0] != a[2] || a[1] != c)) continue;          /* (one of several rows has their room) */
         int m = 0, room = room_of(r, c), f = B->style[k->style].flags;
+        if (room <= 0) continue;        /* (its column is not shown) */
         for (int i = 0; i < k->v.len && m < RH_MAX; m++) i += bk_wrap(tw_of, 0, f, k->v.s + i, k->v.len - i, room, &show);
         if (m > n) n = m;
     }
@@ -561,7 +562,7 @@ static void status(void)                /* the chosen cells' sum, mean and numbe
     bk_extent(B, S, &rows, &cols);
     if (a.r0 != a.r1 || a.c0 != a.c1)
         for (int c = a.c0; c <= a.c1 && c < cols; c++)
-            for (int r = a.r0; r <= a.r1 && r < rows; r++) {
+            for (int r = a.r0; r <= a.r1 && r < rows && !bk_chid(H, c); r++) {
                 const struct cell *k = bk_cell(B, S, r, c);
                 if (!k) { r |= CHUNK - 1; continue; }
                 if (bk_ishid(H, r)) continue;
@@ -1215,7 +1216,7 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SHEETIN, A_SHEETOUT, A_SHEETNEXT, A_SHEETPREV, A_FIT, A_FREEZE, A_LINES, A_TOOLS, A_CALC, A_GOTO, A_HELP, A_PDF, A_PDFSIDE, A_FIND, A_FINDNEXT, A_RENAME, A_SORTUP, A_SORTDOWN,
        A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_SAVEXLSX, A_SAVEODS, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_CHART, A_CHNEXT, A_REPLACE,
        A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES,
-       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_WRAP, A_MERGE, A_SERIES, A_N };
+       A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW, A_NAMEIT, A_WHENRED, A_WHENYELLOW, A_WHENGREEN, A_WRAP, A_MERGE, A_SERIES, A_HIDECOL, A_SHOWCOL, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right",
     "page-up", "page-down", "page-left", "page-right", "edge-up", "edge-down", "edge-left", "edge-right", "select-edge-up", "select-edge-down",
     "select-edge-left", "select-edge-right", "start", "end", "select-all", "edit", "enter", "next", "previous", "cancel", "clear", "undo", "redo",
@@ -1227,7 +1228,7 @@ static const char *const actname[A_N] = { "none", "up", "down", "left", "right",
     "filter", "filter-column", "filter-again", "filter-clear", "hide-rows", "show-rows",
     "chart", "next-chart", "replace", "text-plain", "text-red", "text-green", "text-blue", "text-grey", "fill-none", "fill-yellow", "fill-green", "fill-red",
     "fill-blue", "fill-grey", "box", "all-lines", "no-lines",
-    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when", "wrap", "merge", "series" };
+    "print-area", "print-all", "print-rows", "page-side", "page-paper", "page-fit", "margins-narrower", "margins-wider", "page-setup", "name-cells", "red-when", "yellow-when", "green-when", "wrap", "merge", "series", "hide-columns", "show-columns" };
 static const char defaults[] =
     "# zenith-sheet's keys (docs/man/zenith-sheet.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Other keys begin a cell's text. While a cell is edited the line editor's keys hold (Left, Right, Ctrl+A ...).\n[main]\n"
@@ -1238,7 +1239,7 @@ static const char defaults[] =
     "<F6> next-sheet\n<S-F6> previous-sheet\n<F9> recalculate\n<F10> tools\n<C-a> select-all\n<C-c> copy\n<C-x> cut\n<C-v> paste\n<C-z> undo\n"
     "<C-y> redo\n<C-d> fill-down\n<C-r> fill-right\n<C-n> new\n<C-o> open\n<C-s> save\n<C-w> close\n<C-q> close\n<C-b> bold\n<C-u> underline\n"
     "<C-e> sum\n<C-p> pdf\n<C-f> find\n<F3> find-next\n<C-h> replace\n<M-s> sort-up\n<M-i> italic\n<M-g> start\n<M-e> end\n<M-n> general\n<M-t> thousands\n<M-p> percent\n<M-d> date\n<M-r> insert-row\n"
-    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n<M-w> wrap\n<M-m> merge\n<M-j> series\n";
+    "<M-c> insert-column\n<M-f> freeze\n<M-l> grid-lines\n<M-x> save-as-xlsx\n<M-o> save-as-ods\n<C-l> filter\n<M-a> filter-column\n<M-h> hide-rows\n<M-u> show-rows\n<M-k> chart\n<F7> next-chart\n<M-w> wrap\n<M-m> merge\n<M-j> series\n<M-b> hide-columns\n<M-v> show-columns\n";
 static struct kbind binds[112];
 static struct keyset K = { actname, A_N, binds, 0, 112, "" };
 
@@ -1251,15 +1252,15 @@ static void edge(int dr, int dc, int ext)
     int far = dr ? (dr > 0 ? FX_ROWS - 1 : 0) : (dc > 0 ? FX_COLS - 1 : 0), used = dr ? rows - 1 : cols - 1;
     int *p = dr ? &r : &c, d = dr + dc;
     if (*p == far) return;
-    int n = dr ? zt_sheet_row(grid, r, d) : 0, on = FULL(r, c) && FULL(dr ? n : r, c + dc);
+    int n = dr ? zt_sheet_row(grid, r, d) : zt_sheet_col(grid, c, d), on = FULL(r, c) && FULL(dr ? n : r, dr ? c : n);
     for (;;) {
         int was = *p;
-        *p = dr ? zt_sheet_row(grid, r, d) : *p + d;    /* (rows not shown are passed over) */
+        *p = dr ? zt_sheet_row(grid, r, d) : zt_sheet_col(grid, c, d);  /* (what is not shown is passed over) */
         if (*p == was) break;
         if (*p == far || (d > 0 && *p > used)) { *p = d > 0 && *p > used ? far : *p; break; }
         if (on ? !FULL(r, c) : FULL(r, c)) { if (on) *p = was; break; }
     }
-    if (*p == far && d > 0 && on) *p = dr && bk_ishid(H, used) ? zt_sheet_row(grid, used, -1) : used;
+    if (*p == far && d > 0 && on) *p = dr && bk_ishid(H, used) ? zt_sheet_row(grid, used, -1) : !dr && bk_chid(H, used) ? zt_sheet_col(grid, used, -1) : used;
     zt_sheet_goto(grid, r, c, ext);
 }
 /* the Page menu: how the sheet is printed, said whole after each change */
@@ -1511,7 +1512,7 @@ static void find_next(void)             /* from the cursor on, row by row, round
     if (r >= rows) r = 0, c = -1;
     for (long n = (long)rows * cols; n >= 0; n--) {
         if (++c >= cols) { c = 0; if (++r >= rows) r = 0; }
-        if (rows && !bk_ishid(H, r) && !bk_under(H, r, c) && holds(bk_cell(B, S, r, c), findt)) { zt_sheet_goto(grid, r, c, 0); say("found %s", name_t); return; }
+        if (rows && !bk_ishid(H, r) && !bk_chid(H, c) && !bk_under(H, r, c) && holds(bk_cell(B, S, r, c), findt)) { zt_sheet_goto(grid, r, c, 0); say("found %s", name_t); return; }
     }
     info(ZTI_INFO, 400, "\"%s\" is not on this sheet", findt);
 }
@@ -1540,7 +1541,7 @@ static int rep_find(int *r, int *c)     /* the next one that has it (rows not sh
         *r = rep_r; *c = rep_c;
         rep_left--;
         if (++rep_c > rep_a.c1) { rep_c = rep_a.c0; if (++rep_r > rep_a.r1) rep_r = rep_a.r0; }
-        if (!bk_ishid(H, *r) && !bk_under(H, *r, *c) && bk_replace(B, S, *r, *c, findt, 0) > 0) return 1;
+        if (!bk_ishid(H, *r) && !bk_chid(H, *c) && !bk_under(H, *r, *c) && bk_replace(B, S, *r, *c, findt, 0) > 0) return 1;
     }
     return 0;
 }
@@ -1802,12 +1803,12 @@ static void act(int a)
     switch (a) {
     case A_UP: zt_sheet_goto(grid, zt_sheet_row(grid, G.cr, -1), G.cc, 0); break;
     case A_DOWN: zt_sheet_goto(grid, zt_sheet_row(grid, G.cr, 1), G.cc, 0); break;
-    case A_LEFT: zt_sheet_goto(grid, G.cr, G.cc - 1, 0); break;
-    case A_RIGHT: zt_sheet_goto(grid, G.cr, G.cc + 1, 0); break;
+    case A_LEFT: zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, G.cc, -1), 0); break;
+    case A_RIGHT: zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, G.cc, 1), 0); break;
     case A_SUP: zt_sheet_goto(grid, zt_sheet_row(grid, G.ar, -1), G.ac, 1); break;
     case A_SDOWN: zt_sheet_goto(grid, zt_sheet_row(grid, G.ar, 1), G.ac, 1); break;
-    case A_SLEFT: zt_sheet_goto(grid, G.ar, G.ac - 1, 1); break;
-    case A_SRIGHT: zt_sheet_goto(grid, G.ar, G.ac + 1, 1); break;
+    case A_SLEFT: zt_sheet_goto(grid, G.ar, zt_sheet_col(grid, G.ac, -1), 1); break;
+    case A_SRIGHT: zt_sheet_goto(grid, G.ar, zt_sheet_col(grid, G.ac, 1), 1); break;
     case A_PGUP: case A_PGDN:
         p = zt_sheet_page(grid, 0) * (a == A_PGUP ? -1 : 1);
         zt_sheet_scroll(grid, zt_sheet_row(grid, G.top, p), G.left);
@@ -1817,7 +1818,8 @@ static void act(int a)
         zt_sheet_page(grid, &q);
         if (a == A_PGLEFT) q = -q;
         zt_sheet_scroll(grid, G.top, G.left + q);
-        zt_sheet_goto(grid, G.cr, G.cc + q, 0);
+        q += G.cc;
+        zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, q < 0 ? 0 : q >= FX_COLS ? FX_COLS - 1 : q, 0), 0);
         break;
     case A_EUP: edge(-1, 0, 0); break;
     case A_EDOWN: edge(1, 0, 0); break;
@@ -1832,8 +1834,8 @@ static void act(int a)
     case A_ALL: { int r, c; bk_extent(B, S, &r, &c); zt_sheet_select(grid, 0, 0, r ? r - 1 : 0, c ? c - 1 : 0); break; }
     case A_EDIT: begin(0); break;
     case A_ENTER: zt_sheet_goto(grid, zt_sheet_row(grid, G.cr, 1), G.cc, 0); break;
-    case A_NEXT: zt_sheet_goto(grid, G.cr, G.cc + 1, 0); break;
-    case A_PREV: zt_sheet_goto(grid, G.cr, G.cc - 1, 0); break;
+    case A_NEXT: zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, G.cc, 1), 0); break;
+    case A_PREV: zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, G.cc, -1), 0); break;
     case A_CANCEL: zt_info(bar, 0, 0, 0, 0, 0); if (G.ar != G.cr || G.ac != G.cc) zt_sheet_goto(grid, G.cr, G.cc, 0); clip_cut = 0; break;
     case A_CLEAR: { struct area s = chosen(); bk_begin(B, "Clear"); bk_clear(B, &s); done(); break; }
     case A_UNDO: again(bk_undo(B), "undo"); break;
@@ -1939,6 +1941,16 @@ static void act(int a)
         done();
         break;
     }
+    case A_HIDECOL: case A_SHOWCOL: {
+        struct area s = chosen();
+        if (a == A_SHOWCOL && s.c0 == s.c1) { s.c0 = 0; s.c1 = FX_COLS - 1; }
+        bk_begin(B, a == A_HIDECOL ? "Hide columns" : "Show columns");
+        int e = bk_hidecols(B, S, s.c0, s.c1, a == A_HIDECOL);
+        done();
+        if (e == -E2BIG) { info(ZTI_INFO, 500, "Choose the columns first, %d at most", BK_HIDEMAX); break; }
+        if (bk_chid(H, G.cc)) zt_sheet_goto(grid, G.cr, zt_sheet_col(grid, G.cc, 0), 0);
+        break;
+    }
     case A_CHART: chart_ask_now(); break;
     case A_CHNEXT: {
         int i = chh.sel, r[4];
@@ -2016,7 +2028,7 @@ static void on_menu(struct zt_win *w, int m, int item)
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_WRAP, A_MERGE },
         { A_FG, A_FGRED, A_FGGREEN, A_FGBLUE, A_FGGREY, A_BG, A_BGYELLOW, A_BGGREEN, A_BGRED, A_BGBLUE, A_BGGREY, A_BOX, A_GRID, A_NOLINES, A_WHENRED, A_WHENYELLOW, A_WHENGREEN },
-        { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE },
+        { A_SORTUP, A_SORTDOWN, A_FILTER, A_FILTCOL, A_FILTAGAIN, A_FILTALL, A_HIDE, A_UNHIDE, A_HIDECOL, A_SHOWCOL },
         { A_PRAREA, A_PRALL, A_PRROWS, A_PRSIDE, A_PRPAPER, A_PRFIT, A_PRLESS, A_PRMORE, A_PRSHOW },
         { A_TOOLS, A_LINES, A_FREEZE, A_FIT, A_CALC, A_HELP } };
     if (m >= 0 && m < 8 && item >= 0 && item < 18 && map[m][item]) act(map[m][item]);
@@ -2027,7 +2039,7 @@ static const char MENUS[] =
     "Insert\tSum\tRow\tColumn\tSheet\tDelete row\tDelete column\tDelete sheet\tRename the sheet...\tChart...\tName these cells...\n"
     "Format\tBold\tItalic\tUnderline\tLeft\tMiddle\tRight\tGeneral\tTwo decimals\tThousands\tPercent\tDate\tTime\tLine above\tLine below\tShade\tPlain\tWrap the text\tMerge the cells\n"
     "Colours\tText as usual\tRed text\tGreen text\tBlue text\tGrey text\tNo fill\tYellow fill\tGreen fill\tRed fill\tBlue fill\tGrey fill\tBox around\tAll lines\tNo lines\tRed when...\tYellow when...\tGreen when...\n"
-    "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\n"
+    "Data\tSort up\tSort down\tFilter\tFilter this column...\tFilter again\tShow all\tHide rows\tShow hidden rows\tHide columns\tShow hidden columns\n"
     "Page\tPrint only these cells\tPrint the whole sheet\tThese rows on every page\tUpright or on its side\tA4 or Letter\tFitted or full size\tNarrower margins\tWider margins\tShow what is set\n"
     "View\tTools\tGrid lines\tFreeze at the cursor\tFit the column\tRecalculate\tHelp\n";
 static void on_close(struct zt_win *w) { (void)w; act(A_CLOSE); }

@@ -831,7 +831,7 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 ### 16.7 Not built
 
-Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
+(Hidden columns: section 25.) Filters inside a "table" of an .xlsx; series piled up, areas, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
 ## 17. Budget: as planned (2026-12-24, branch office-budget)
@@ -1469,3 +1469,17 @@ mathematics, number bases, bits and units (CONVERT). Newer names of the same (ST
 
 Cost: `zenith-sheet` 3.7 KB, `budget` and Base's `sheets` 2.9 KB each. Tests: `tools/office-host-test.sh functions` (276 formulas against LibreOffice, 21 against exact sums, .xlsx and .ods both ways),
 `tools/office-test.sh kept` (the part loaded in FS-UAE). Never run on a real Amiga.
+
+## 25. Hidden columns (2026-12-27, branch sheet-hide)
+
+Data, Hide columns (Alt+B) and Show hidden columns (Alt+V: the ones between the chosen columns, or all). As rows hidden by hand (16.1):
+formulas count them (SUBTOTAL too, as Excel's), copying takes them, a block pasted goes into them; the arrows, Find, Replace, the sum at the bottom, printing and charts pass over them.
+
+- **A bit of the width** (`CW_HID`, 0x8000 of `colw[]`, `bk_chid`, `bk_width`, `bk_wide`): columns put in and taken out, undo and the width kept come with
+  what the widths had already. One undo entry a column, so 256 at a time at most.
+- **The grid** asks `colw()` as before: 0 pixels is a column that is not shown (`zt_sheet_col` steps over them, as `zt_sheet_row`). An accent line at a letter's right edge says where some are.
+- **Files:** `FORM ZSHT`: the chunk `HCOL`, pairs of u16 first and last column; an older Sheet passes over it and shows them. `.xlsx` a `col`'s `hidden`, `.ods` a column's
+  `table:visibility`; a file that hides every column to the last one keeps those shown, said when it is opened.
+- **Cost:** `zenith-sheet` 2.6 KB, Base 0.7 KB (the grid), the parts that print and read files a few hundred bytes.
+- **Tests:** `tools/office-host-test.sh columns` (undo, columns put in, the three files, LibreOffice both ways, the PDF, a chart), `tools/host/ztsheet-test.sh` (the grid's pictures with random
+  columns hidden), `tools/office-test.sh filter` (the keys, in FS-UAE). Never run on a real Amiga.
