@@ -794,7 +794,11 @@ static void och_open(struct xml *x, const char *el)
         if (b & 4) left(L_CHPART);
         if (!s) { X->plot = 1; if (b & 1 && X->zc.kind == CH_COLUMN) X->zc.kind = CH_BAR; return; }
         v = xa(x, "chart:class");
-        if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : X->zc.kind == CH_POINTS ? "chart:scatter" : "chart:bar")) X->zc.bad = 1;
+        if (X->zc.flags & CF_AXIS2) X->zc.bad = 1;      /* (only the last one has it) */
+        const char *ay = xa(x, "chart:attached-axis");
+        if (is(ay, "secondary-y") && X->zc.nser && (X->zc.kind == CH_COLUMN || X->zc.kind == CH_LINE) && is(v ? v : "chart:line", "chart:line")) X->zc.flags |= CF_AXIS2;
+        else if (is(ay, "secondary-y")) X->zc.bad = 1;
+        else if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : X->zc.kind == CH_POINTS ? "chart:scatter" : "chart:bar")) X->zc.bad = 1;
         if (X->zc.kind == CH_POINTS && !(b & 8)) left(L_CHPART);        /* (its points are joined there) */
         for (int k = 0; k < 2; k++) {   /* (kept: what is in a series may say its x) */
             sb_zero(&X->ser[k]);
@@ -1250,10 +1254,11 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     zo_f(o, "<style:style style:name=\"x\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-label-position=\"outside-start\" chart:reverse-direction=\"%s\"/></style:style>",
          c->kind == CH_BAR ? "true" : "false");
     zo_f(o, "<style:style style:name=\"y\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"%s%s/></style:style>", c->kind == CH_BAR ? " chart:axis-position=\"end\"" : "", ch_stacks(c) ? " chart:overlap=\"100\"" : "");
+    if (ch_second(c)) zo_s(o, "<style:style style:name=\"y2\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\" chart:axis-position=\"end\"/></style:style>");
     for (int i = 0; i < look; i++) {
         zo_f(o, "<style:style style:name=\"s%d\" style:family=\"chart\"><style:chart-properties chart:symbol-type=\"automatic\"/>", i);
         zo_f(o, "<style:graphic-properties draw:stroke=\"%s\" svg:stroke-width=\"0.028in\" svg:stroke-color=\"#%06x\" draw:fill=\"solid\" draw:fill-color=\"#%06x\"/></style:style>",
-             c->kind == CH_LINE ? "solid" : "none", ch_hue[i & 7], ch_hue[i & 7]);
+             c->kind == CH_LINE || (ch_second(c) && i == c->nser - 1) ? "solid" : "none", ch_hue[i & 7], ch_hue[i & 7]);
     }
     zo_s(o, "<style:style style:name=\"w\" style:family=\"chart\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\"/></style:style>"
          "<style:style style:name=\"g\" style:family=\"chart\"><style:graphic-properties svg:stroke-color=\"#c0c4cc\"/></style:style>");
@@ -1265,10 +1270,13 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     if (k[1][0] != OP_MISS && !xy) { zo_s(o, "<chart:categories table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
     if (xy) zo_s(o, "<chart:grid chart:style-name=\"g\" chart:class=\"major\"/>");
     zo_s(o, "</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\" chart:style-name=\"y\"><chart:grid chart:style-name=\"g\" chart:class=\"major\"/></chart:axis>");
+    if (ch_second(c)) zo_s(o, "<chart:axis chart:dimension=\"y\" chart:name=\"secondary-y\" chart:style-name=\"y2\"/>");
     for (int i = 0; i < c->nser; i++) {
+        int own = ch_second(c) && i == c->nser - 1;
         ch_ser(c, i, k);
         if (k[0][0] == OP_STR) zd_left(o->j, L_CHPART);         /* (a name that is no cell's) */
-        zo_f(o, "<chart:series chart:style-name=\"s%d\" chart:class=\"chart:%s\" chart:values-cell-range-address=\"", pie ? 0 : i, cls[c->kind & 7]);
+        zo_f(o, "<chart:series chart:style-name=\"s%d\" chart:class=\"chart:%s\"%s chart:values-cell-range-address=\"", pie ? 0 : i, cls[own ? CH_LINE : c->kind & 7],
+             own ? " chart:attached-axis=\"secondary-y\"" : "");
         zc_out(o, b, sh, k[2], 1);
         if (k[0][0] == OP_REF || k[0][0] == OP_AREA) { zo_s(o, "\" chart:label-cell-address=\""); zc_out(o, b, sh, k[0], 1); }
         zo_s(o, "\">");

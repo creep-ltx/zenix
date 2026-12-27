@@ -1113,6 +1113,48 @@ def chart_stacked(env):
             subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
             got = session(["read %s/st.%s" % (d, to), "charts"])
             check(got == ["read 0 ||0 0"] + want, "%s: ... and through LibreOffice to .%s %s" % (k, to, got))
+def chart_second(env):
+    """the last series a line with an axis of its own to the right: where it lies, both axes' numbers, files"""
+    W, H = 400, 250
+    s = ["set A1 month", "set B1 rain", "set C1 warm"]
+    v = ((400, 1.5), (800, 2), (200, 3.5), (600, 5))
+    s += ["set %s%d %s" % (c, r + 2, v[r][i]) for r in range(4) for i, c in enumerate("BC")] + ["set A%d m%d" % (r + 2, r) for r in range(4)]
+    all4 = [(k, f) for k in (1, 3) for f in (5, 7)]
+    make = ["chart A1:C5 E1:K16 %d %d -1 both" % x for x in all4]
+    session(s + make + ["draw 0!%d %d %d %d %s/ax%d-%d" % (i, W, H, m, T, i, m) for i in range(4) for m in (0, 4, 8, 16)])
+    out = [(i, m) for i in range(4) for m in (0, 4, 8, 16) if picture("%s/ax%d-%d" % (T, i, m), W, H)[2]]
+    check(not out, "chart: two axes: nothing drawn outside it %s" % out)
+    for i, (kind, _) in enumerate(all4):
+        n, texts, _, px = picture("%s/ax%d-0" % (T, i), W, H)
+        legend = min(t[1] for t in texts if t[2] == "rain")
+        left = [t for t in texts if t[2] in ("0", "200", "400", "600", "800", "1000") and t[0] < W / 2]
+        right = sorted((float(t[2]), t[1]) for t in texts if t[0] > W * 3 / 4 and t[1] < legend and re.fullmatch(r"[0-9.]+", t[2]))
+        ok = len(left) >= 3 and len(right) >= 3 and right[0][1] > right[-1][1]
+        check(ok, "chart: two axes, kind %d: numbers on both sides %s %s" % (kind, [t[2] for t in left], right))
+        if not ok:
+            continue
+        # the line's marks: the middle of what is its colour in the middle of each point's place, by the right axis' numbers
+        unit = (right[0][1] - right[-1][1]) / (right[-1][0] - right[0][0])
+        th = 13 / 2
+        x = [sum(t[0] for t in texts if t[2] == "m%d" % p) + 6 for p in range(4)]
+        at = []
+        for p in range(4):
+            ys = [y for y in range(legend - 4) for a in range(x[p] - 1, x[p] + 2) if px[y][a] == "eb6834"]
+            at.append(right[0][0] + (right[0][1] + th - (min(ys) + max(ys)) / 2) / unit if ys else None)
+        check(all(a is not None and abs(a - q[1]) < .35 for a, q in zip(at, v)), "chart: two axes, kind %d: the last one's line lies by the numbers to the right %s" % (kind, at))
+    want = session(s + make + ["charts"])[4:]
+    f = T + "/ax.zsheet"
+    check(session(s + make + ["save " + f, "load " + f, "charts"])[-4:] == want and "0!0 1 5 " in want[0], "chart: two axes kept in a document %s" % want[:1])
+    clean = [x.replace("0!2 3 5", "0!2 3 5").replace("0!3 3 7", "0!3 3 5") for x in want]     # (lines are not piled up)
+    for k in ("xlsx", "ods"):
+        g = "%s/ax.%s" % (T, k)
+        got = session(s + make + ["write " + g, "read " + g, "charts"])[4:]
+        check(got == ["write 0 ||0 0", "read 0 ||0 0"] + clean, "%s: charts with two axes read back as they were %s" % (k, got))
+        for to in ("xlsx", "ods") if shutil.which("soffice") else ():
+            d = "%s/axlo-%s%s" % (T, k, to)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/ax.%s" % (d, to), "charts"])
+            check(got == ["read 0 ||0 0"] + clean, "%s: ... two axes through LibreOffice to .%s %s" % (k, to, got))
 def part_chart():
     way = lambda a: [x.split(", ", 1)[1] for x in a]
     expect("chart: a heading row and a column of names, a corner empty, texts and days between, numbers alone",
@@ -1154,6 +1196,7 @@ def part_chart():
     ok = len(a) == len(b) == 6 and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(a, COSTS[1][1:])) and all(abs(p / a[0] - v / 8250) < .02 for p, v in zip(b, COSTS[2][1:]))
     check(ok, "chart: the columns are as high as their numbers %s %s" % (a, b))
     chart_stacked(env)
+    chart_second(env)
     lim = {4: 3, 8: 7, 16: 15}
     for m in (4, 8, 16):
         looks = []

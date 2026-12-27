@@ -6,7 +6,7 @@
 
 static struct chartjob J;
 static struct zt_win *win;
-static struct zt_w *kind, *f_title, *f_data, *way, *legend, *pile, *note;
+static struct zt_w *kind, *f_title, *f_data, *way, *legend, *pile, *second, *note;
 static char title[200], data[40], was[40], said[80];
 static int was_way;
 static const char *const kinds[] = { "Columns", "Bars", "Lines", "Pie", "Points" }, *const ways[] = { "In columns", "In rows" };
@@ -23,6 +23,7 @@ static void on_kind(struct zt_w *w)
 {
     if (w->value == 3) zt_set(legend, 1);       /* (a pie's slices have no other names) */
     zt_enable(pile, w->value < 2);
+    zt_enable(second, !w->value || w->value == 2);
 }
 static void closed(struct zt_win *w) { (void)w; finish(0, 0); }
 static void keyed(struct zt_win *w, int k) { (void)w; if (k == 27) finish(0, 0); }
@@ -66,7 +67,8 @@ static int found(const struct chart *c, struct area *a, int *dir)
 static void ok(struct zt_w *w)
 {
     const struct chart *o = old();
-    int fl = (legend->value ? CF_LEGEND : 0) | (pile->value && kind->value < 2 ? CF_STACK : 0), dir = way->value;
+    int fl = (legend->value ? CF_LEGEND : 0) | (pile->value && kind->value < 2 ? CF_STACK : 0) |
+        (second->value && (!kind->value || kind->value == 2) ? CF_AXIS2 : 0), dir = way->value;
     struct chart *c;
     struct area a;
     (void)w;
@@ -131,6 +133,8 @@ int chart_ask(struct chartjob *j)
     legend = zt_add(r, zt_check("Their names below", c ? c->flags & CF_LEGEND : many, 0));
     pile = zt_add(r, zt_check("Piled up", c && ch_stacks(c), 0));
     if (c && c->kind > CH_BAR) pile->flags |= ZWF_OFF;
+    second = zt_add(r, zt_check("Last one: axis to the right", c && c->flags & CF_AXIS2, 0));
+    if (c && c->kind != CH_COLUMN && c->kind != CH_LINE) second->flags |= ZWF_OFF;
     note = zt_add(root, zt_label(one ? said : "Its cells are apart: left as they are unless an area is given"));
     note->flags |= ZWF_FILL | ZWF_DIM;
     r = row(root, 0);
