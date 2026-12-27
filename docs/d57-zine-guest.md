@@ -3729,3 +3729,12 @@ pages, except going back over lines exactly as wide as the window, where More's 
 full row wraps at once on the Amiga and at the next character on a terminal. Found on the way, in the terminal itself
 (kernel/term.c, the text consoles' and Zenith's): a colour or a cursor report after a full row lost the wrap, so the next
 character was drawn over the last column.
+
+### 23.8 The iconify gadget (2026-12-28)
+
+AmigaOS 3.2's own programs (Calculator is one) ask for a gadget that puts the window away: `WA_IconifyGadget`. Measured on
+AmigaOS 3.2.1 with five windows: it is the leftmost of the gadgets on the right (left of zoom, of depth without a zoom gadget,
+or alone at the edge), as wide as they are, `WFLG_HASICONIFY` (0x40000000) is set in the window's flags, and a click sends
+`IDCMP_CLOSEWINDOW` with code 1, where the close gadget sends 0. Intuition does nothing more: the program closes its window
+and puts an icon on the Workbench itself (17.5's AppIcons). Ours is the same, except that the gadget is not in the window's
+gadget list; none of the frame's are. `gasl` clicks it.

@@ -549,6 +549,9 @@ gasl_run() {
     echo 'send sleep 1; echo zg-$((40+19))\r'; echo 'wait zg-59 30'
     echo 'shot zoomed'
     at 185 35; zf 'gasl: unzoomed' /tmp/gs.log 1 96
+    # the iconify gadget left of the zoom gadget
+    zf 'gasl: iconify-gadget' /tmp/gs.log 1 140
+    at 362 35; zf 'gasl: iconified' /tmp/gs.log 1 141
     zf 'gasl: menus' /tmp/gs.log 1 88
     echo 'shot gaslfont'
     zb '^zdesk: menu drawn' 89
@@ -1094,6 +1097,8 @@ d_checks() {    # $1 the part
     check "$1: a stale unpack folder (a crashed install's) removed by the next install" $?
     has '^gasl: zoomed 1$' && has '^gasl: unzoomed 1$'
     check "$1: the zoom gadget in the title bar (WA_Zoom): to the zoom box and back (ZipWindow, CHANGEWINDOW)" $?
+    has '^gasl: iconify-gadget 40000000$' && has '^gasl: iconified 1$'
+    check "$1: the iconify gadget in the title bar (WA_IconifyGadget): CLOSEWINDOW with code 1" $?
     has '^gasl: fontopts 2 3 0 2$'
     check "$1: the ASL font requester's pen, style and draw mode gadgets: the given choices answered (fo_FrontPen, fo_BackPen, fo_DrawMode, ta_Style)" $?
     has 'files: start /bin/term -H -e /bin/zine install /tests/aminet/arc/Calci.lha' && grep -a -B4 '^fi-62' "$L" | grep -aq '^Calci'

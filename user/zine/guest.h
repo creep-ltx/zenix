@@ -137,6 +137,7 @@ void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r);     /* g47.c */
 #define WFLG_BORDERLESS   0x0800u
 #define WFLG_ACTIVATE     0x1000u
 #define WFLG_HASZOOM      0x20000000u   /* (WA_Zoom: the zoom gadget in the title bar, 18) */
+#define WFLG_HASICONIFY   0x40000000u   /* (WA_IconifyGadget: AmigaOS 3.2's, 23.8) */
 #define WFLG_WINDOWACTIVE 0x2000u
 #define SIGBREAKF_CTRL_C  0x1000u
 #define SIGF_SINGLE       0x0010u

@@ -201,7 +201,7 @@ int gmain(void)
     u8 *vi = (u8 *)C(Gt, -126, _r[A0] = (u32)scr, _r[A1] = 0);
     u32 wt[] = { WA(1), 20, WA(2), 30, WA(3), 400, WA(4), 110, WA(0x0B), (u32)"gasl",
                  WA(7), 0x200u | 0x100u | 0x2000u | 0x2000000u, WA(0x1F), 1, WA(0x20), 1, WA(0x21), 1,
-                 WA(0x1A), (u32)zoom, WA(0x26), 1, 0 };
+                 WA(0x1A), (u32)zoom, WA(0x60), 1, WA(0x26), 1, 0 };
     win = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
     if (!win) {
         pr("gasl: no window\n", 0, 0, 0, 0);
@@ -282,8 +282,13 @@ int gmain(void)
     pr("gasl: zoomed %ld\n", g1, 0, 0, 0);
     int g2 = zip_to(400, 110);
     pr("gasl: unzoomed %ld\n", g2, 0, 0, 0);
-    pr("gasl: menus\n", 0, 0, 0, 0);
     u32 code = 0;
+    /* the iconify gadget left of it (WA_IconifyGadget, 23.8): CLOSEWINDOW with code 1 */
+    pr("gasl: iconify-gadget %lx\n", *(u32 *)(win + 24) & 0x40000000u, 0, 0, 0);
+    if (wait_msg(0x200u, &code))
+        pr("gasl: iconified %ld\n", code, 0, 0, 0);
+    code = 0;
+    pr("gasl: menus\n", 0, 0, 0, 0);
     if (wait_msg(0x2000u, &code))
         pr("gasl: verify %ld\n", code, 0, 0, 0);
     if (wait_msg(0x100u, &code))

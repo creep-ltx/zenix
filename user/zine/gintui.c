@@ -440,6 +440,8 @@ static void frame(struct gw *g)
         gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_DEPTH, gx1, gx1 + BF_WIDE_W - 1, bt);
     if ((fl & WFLG_HASZOOM) && bt > 6)          /* (18) */
         gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_ZOOM, gx1, gx1 + BF_WIDE_W - 1, bt);
+    if ((fl & WFLG_HASICONIFY) && bt > 6)       /* (23.8) */
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_ICONIFY, gx1, gx1 + BF_WIDE_W - 1, bt);
     if (gx1 < W)
         bf_fill(rp, (u32)shadow, gx1 - 1, 1, gx1 - 1, bt - 1);
     if (fl & WFLG_SIZEGADGET) {         /* the bottom right corner */
@@ -633,6 +635,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0x2E: fl = d ? fl | WFLG_GIMMEZEROZERO : fl & ~WFLG_GIMMEZEROZERO; break;
         case 0x1A: zoom = (const s16 *)d; break;    /* WA_Zoom: ZipWindow's other box (15.9) */
         case 0x1C: fill = d; break;                 /* WA_BackFill (23.2) */
+        case 0x60: fl = d ? fl | WFLG_HASICONIFY : fl & ~WFLG_HASICONIFY; break;   /* WA_IconifyGadget (23.8) */
         case 0x35: busy = d != 0; break;            /* WA_BusyPointer (21.3) */
         default: break;
         }
@@ -1636,6 +1639,7 @@ void g_SetABPenDrMd(u8 *rp, u32 a, u32 b, u32 m) { c_SetAPen(rp, a), c_SetBPen(r
 #define FG_DRAG 3
 #define FG_SIZE 4
 #define FG_ZOOM 5
+#define FG_ICONIFY 6
 /* which of the frame's gadgets is at x, y (the window's own coordinates) */
 static int fg_at(struct gw *g, int x, int y)
 {
@@ -1653,8 +1657,10 @@ static int fg_at(struct gw *g, int x, int y)
     int dx = fl & WFLG_DEPTHGADGET ? W - BF_WIDE_W : W;
     if (x >= dx)
         return FG_DEPTH;
-    if ((fl & WFLG_HASZOOM) && x >= dx - BF_WIDE_W)
+    if ((fl & WFLG_HASZOOM) && x >= (dx -= BF_WIDE_W))
         return FG_ZOOM;
+    if ((fl & WFLG_HASICONIFY) && x >= dx - BF_WIDE_W)
+        return FG_ICONIFY;
     return (fl & WFLG_DRAGBAR) ? FG_DRAG : 0;
 }
 
@@ -1780,8 +1786,8 @@ static void event(const struct dpyev *raw)
             g->press = 0;
             if (fg_at(g, e->x, e->y) != f)
                 break;
-            if (f == FG_CLOSE)
-                post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y, 0);
+            if (f == FG_CLOSE || f == FG_ICONIFY)   /* (code 1: put away, not closed; the program does it) */
+                post(g, IDCMP_CLOSEWINDOW, f == FG_ICONIFY, e->qual, 0, e->x, e->y, 0);
             else if (f == FG_ZOOM)
                 g_ZipWindow(w);         /* (its CHANGEWINDOW, NEWSIZE follow from the desktop's answer) */
             break;
