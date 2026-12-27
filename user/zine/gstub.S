@@ -488,7 +488,10 @@ gs_ReleaseSemaphore:
     CF  gs_DoHookClipRects, l_DoHookClipRects, 3, %a0, %a1, %a2
     CF  gs_UpfrontHook, l_UpfrontHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2
     CF  gs_BehindHook, l_BehindHook, 9, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a3, %a2
-    .globl  gs_lnop, gs_ltrue
+    .globl  gs_lnop, gs_ltrue, gs_lzero
+gs_lzero:
+    moveq   #0,%d0
+    rts
 gs_lnop:
     rts
 gs_ltrue:

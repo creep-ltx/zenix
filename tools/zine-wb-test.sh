@@ -45,6 +45,7 @@ want "VSNPrintf: cut, the whole length answered" G2 H "gopen: VSNPrintf 13 <Work
 want "Strncpy, Strncat" G2 H "gopen: Strncpy 3 Strncat 0 <abcdefghijk>"
 want "UDivMod64" G2 H "gopen: UDivMod64 429496730 1"
 want "UDivMod64 at the 32 bits' end" G2 H "gopen: UDivMod64 FFFFFFFF 6"
+want "expansion.library: no boards, nothing to mount" G2 H "gopen: expansion 1, board 0, mounts empty 1"
 want "SDivMod64" G2 H "gopen: SDivMod64 -14 -2"
 want "SDivMod64 too big: the registers as they were" G2 H "gopen: SDivMod64 8 9"
 want "named objects: no duplicate, found without case" G2 H "gopen: named added 1 0, found 1, next 0"

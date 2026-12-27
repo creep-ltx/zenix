@@ -861,6 +861,13 @@ static void bases(void)
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
     P8(gx_console, ZO_Node_ln_Type) = NT_DEVICE;
     gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 2));
+    /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */
+    extern void gs_lzero(void);
+    static const u16 ex_lvo[] = { 48, 72, 84, 120, 126, 132, 138 };
+    static void (*const ex_fn[])(void) = { gs_lzero, gs_lzero, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lzero };
+    u8 *ex = base_new("expansion.library", 25, 88, ex_lvo, ex_fn, sizeof ex_lvo / 2);
+    zl_new((struct zlist *)(ex + 74), 0);
+    gx_lib_add("expansion.library", ex);
     nbuilt = G.nlib;
     for (int i = 0; i < G_NLIB - 1; i++)
         c_AddTail((struct zlist *)(G.exec + ZO_ExecBase_LibList), (struct znode *)G.lib[i]);

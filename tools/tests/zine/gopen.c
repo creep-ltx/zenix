@@ -60,6 +60,11 @@ static void calls(void)
     pr("gopen: SDivMod64 %ld %ld\n", q, lcall_d1, 0, 0);
     q = C(u, -450, _r[D1] = 9, _r[D0] = 8, _r[D2] = 3);                 /* too big: as they were */
     pr("gopen: SDivMod64 %ld %ld\n", q, lcall_d1, 0, 0);
+    u8 *ex = (u8 *)C(Sys, -552, _r[A1] = (u32)"expansion.library", _r[D0] = 40);       /* no boards, an empty MountList (23.6) */
+    pr("gopen: expansion %ld, board %ld, mounts empty %ld\n", ex != 0, ex ? C(ex, -72, _r[A0] = 0, _r[D0] = ~0u, _r[D1] = ~0u) : 9,
+       ex && *(u32 *)(ex + 74) == (u32)(ex + 78), 0);
+    if (ex)
+        C(Sys, -414, _r[A1] = (u32)ex);
     /* named objects: a space of its own without duplicates, found without case, removed when the last user lets go */
     u32 st[] = { 4000, 1, 4003, 1, 0 }, ut[] = { 4001, 16, 4002, 5, 0 };
     u32 s = C(u, -228, _r[A0] = (u32)"space", _r[A1] = (u32)st), o = C(u, -228, _r[A0] = (u32)"One", _r[A1] = (u32)ut),

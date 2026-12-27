@@ -3702,3 +3702,10 @@ where ours had no image. On AmigaOS 3.2.1 a button, a check box, a cycle, a pale
 of each kind by a test program). Ours now have a `struct Image` that draws nothing itself; what a program links to it is drawn
 over the gadget. A chain of images goes on after a BOOPSI image, too. The `DrawInfo` is version 3 as there: 13 pens and
 `dri_Screen`. `ZINE_GTRACE=intuition` also says BOOPSI's calls, with the class NewObjectA is asked for.
+
+### 23.6 expansion.library
+
+Small and built in, for the programs that ask which boards there are (AmigaOS 3.2's ShowConfig ends at once without the
+library). `FindConfigDev` finds none: the boards belong to Zenix's kernel and a guest may not touch them. `MountList` is an
+empty list; `GetCurrentBinding` and `AllocConfigDev` answer 0. The other calls are not there and are named when called.
+ShowConfig then says the processor, the custom chips, the versions and the program's own memory, with no board under BOARDS.
