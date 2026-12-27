@@ -72,6 +72,19 @@ ROLES = {
                      green='#339966', red='#CC3333', amber='#E8B030', purple='#7A50B0', pink='#CC5590',
                      teal='#338899', dark='#333333', grey='#888888', light='#EEEEEE', sky='#BBD0FF', leaf='#55A070',
                      brown='#AA7744', metal='#BBBBBB', white='#FFFFFF'),
+    # NeXTSTEP's four greys
+    'nextstep': dict(folder='#AAAAAA', back='#555555', paper='#FFFFFF', ink='#000000', accent='#555555',
+                     green='#555555', red='#555555', amber='#AAAAAA', purple='#555555', pink='#AAAAAA',
+                     teal='#555555', dark='#000000', grey='#555555', light='#FFFFFF', sky='#AAAAAA', leaf='#555555',
+                     brown='#555555', metal='#AAAAAA', white='#FFFFFF'),
+    'cde': dict(folder='#C0A070', back='#8A7048', paper='#FFFFFF', ink='#3E4046', accent='#B24D7A',
+                green='#4A8A60', red='#A03838', amber='#C89840', purple='#7A5090', pink='#B24D7A',
+                teal='#4A8090', dark='#30323A', grey='#777B88', light='#DCDEE5', sky='#9CB4C8', leaf='#5A8A60',
+                brown='#8A6848', metal='#AEB2C3', white='#FFFFFF'),
+    'gem': dict(folder='#FFFFFF', back='#FFFFFF', paper='#FFFFFF', ink='#000000', accent='#000000',
+                green='#00AA00', red='#AA0000', amber='#FFFFFF', purple='#000000', pink='#FFFFFF',
+                teal='#00AA00', dark='#000000', grey='#AAAAAA', light='#FFFFFF', sky='#FFFFFF', leaf='#00AA00',
+                brown='#AAAAAA', metal='#FFFFFF', white='#FFFFFF'),
     'undercity': dict(folder='#1FB8A6', back='#14796E', paper='#7D8793', ink='#8B96A3', accent='#1FB8A6',
                       green='#3FB950', red='#E5484D', amber='#D29922', purple='#B072D1', pink='#E0559A',
                       teal='#39C5CF', dark='#2A3038', grey='#5A636E', light='#C9D1D9', sky='#2B8F9E', leaf='#3FB950',
@@ -81,7 +94,8 @@ ROLES = {
 
 # D122: the Workbench themes' icons are drawn in an existing style with colours of their own: WB 1.3 and 3.x as
 # Heritage (flat fills, a hard black edge, pixels: in their four and eight colours), WB 4.x as Daylight (soft)
-FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight', 'w2k': 'daylight', 'platinum': 'daylight'}
+FAMILY = {'wb13': 'heritage', 'wb3': 'heritage', 'wb4': 'daylight', 'w2k': 'daylight', 'platinum': 'daylight',
+          'nextstep': 'heritage', 'cde': 'daylight', 'gem': 'heritage'}
 
 
 class Icon:

@@ -23,7 +23,7 @@ static void hit(int x0, int x1, int type, int arg)
 /* ---- the menus' text: the focused program's, and the Zenith menu's own ---- */
 static char amenu[DPY_MENUBIG + 1];
 static int amenu_win = -1;
-#define NTHEME 12
+#define NTHEME 24                       /* (settings.c's too) */
 static char zmenu[64 + NAPP * 33 + NTHEME * 26 + 32 + 48];   /* room for every program and theme name and the fixed items */
 static char themes[NTHEME][24], tnames[NTHEME][24];    /* (the folders; D122: their "name" lines, shown) */
 static int nthemes;

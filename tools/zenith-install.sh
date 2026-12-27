@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Put Zenith's display server on a test image as its package does (DESIGN D70 4.2): /sbin/displayd-zenith and the
 # drop-in /etc/svctab.d/zenith, root's, written with the host's debugfs into the image's ext2 root.
-# usage: tools/zenith-install.sh IMAGE.hdf BUILD
+# usage: tools/zenith-install.sh IMAGE.hdf BUILD   (ZENITH_THEMES="daylight ...": only these of the themes, for a
+#        test that counts its way down the Theme menu)
 cd "$(dirname "$0")/.." || exit 1
 img=$1 b=$2
 [ -f "$b/displayd-zenith.zx" ] || { echo "zenith-install: $b/displayd-zenith.zx is missing" >&2; exit 1; }
@@ -23,7 +24,7 @@ sif /etc/svctab.d/zenith uid 0
 sif /etc/svctab.d/zenith gid 0
 EOD
 debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' || { echo "zenith-install: not written" >&2; exit 1; }
-# D122: the themes need about 10 MB of the image's 1 KB blocks (six themes, their 2x pictures and icons); an image
+# D122: the themes need about 10 MB of the image's 1 KB blocks (their 2x pictures and icons); an image
 # file with less room free is grown by 24 MB first (debugfs fails quietly on a full disk: the library, the fonts and
 # the rest of the package would be missing)
 free=$(dumpe2fs -h "$img" 2>/dev/null | awk -F: '/^Free blocks/ {gsub(/ /, "", $2); print $2}')
@@ -39,6 +40,7 @@ fi
     echo "mkdir /usr/share/themes"
     for d in display/zt/themes/*/; do
         t=$(basename "$d")
+        case " ${ZENITH_THEMES:-$t} " in *" $t "*) ;; *) continue;; esac
         find "$d" -type d | sort | while read -r f; do      # (the theme, 2x, icons/16, icons/32, icons/64)
             f=${f%/}; echo "mkdir /usr/share/themes/${f#display/zt/themes/}"
         done

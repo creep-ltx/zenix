@@ -210,7 +210,7 @@ static int hot_row = -1, hot_pane = -1;
 
 /* ================================================================ the settings' state */
 static struct zt_prefs P, P0;           /* now, and when the window opened (Undo) */
-#define NTHEME 12                      /* (D122: six built-in themes, and the user's) */
+#define NTHEME 24                      /* (the built-in themes, and the user's; panel.c's too) */
 static struct { char name[24], title[24]; unsigned col[6]; } th[NTHEME];   /* desktop, window, title, accent, text, panel */
 static int nth;
 static const unsigned accents[9] = { ZT_THEMES, 0x2F6FDB, 0x1FB8A6, 0x2E9E5B, 0xE8892A, 0xD2453C, 0xD6409F, 0x7E57C2,
@@ -1430,6 +1430,17 @@ static void button(int id, int idx)
 static int SW, CX, CW, LW, CTW, CTL, SB, SBH;     /* the sidebar's width; the content's x and width; the labels';
                                          * the controls' width; a control's height; the scroll bar; the search's */
 static int ch_total;                    /* the content's height */
+/* the theme cards' grid: as many in a row as are 22 steps wide or more (at most 30), the rest in rows below ->
+ * a card's width; a card with its name is card_h() high */
+static int card_w(int *cols)
+{
+    int u = U(), w = CW - 6 * u - SB, gap = 3 * u, c = (w + gap) / (22 * u + gap);
+    c = c < 1 ? 1 : c > nth && nth ? nth : c;
+    *cols = c;
+    w = (w - (c - 1) * gap) / c;
+    return w > 30 * u ? 30 * u : w;
+}
+static int card_h(void) { return 16 * U() + fh(ZF_SMALL) + 3 * U(); }
 static int row_h(const struct row *r)
 {
     int u = U();
@@ -1437,7 +1448,11 @@ static int row_h(const struct row *r)
     case RK_HEAD: return fh(ZF_BOLD) + 4 * u;
     case RK_TEXT: return fh(ZF_SMALL) + u;
     case RK_INFO: return fh(ZF_UI) + 2 * u;
-    case RK_THEMES: return 16 * u + fh(ZF_SMALL) + 3 * u;
+    case RK_THEMES: {
+        int cols;
+        card_w(&cols);
+        return card_h() * (nth ? (nth + cols - 1) / cols : 1);
+    }
     case RK_SAMPLE: return fh(ZF_UI) + fh(ZF_MONO) + 4 * u;
     case RK_TEST: return 10 * u;
     case RK_CLOCK: return fh(ZF_HEAD) + fh(ZF_UI) + 4 * u;
@@ -1610,13 +1625,12 @@ static void swatches(int id, int x, int y, int h, int foc)
     if (foc && v >= 0)
         zt_part(win, ZP_FOCUS, x + v * (s + gap) - 2, y + u - 2, s + 4, s + 4);
 }
-static void theme_cards(int x, int y, int w, int foc)
+static void theme_cards(int x, int y, int foc)
 {
-    int u = U(), n = nth, gap = 3 * u, cw = n ? (w - (n - 1) * gap) / n : w, chh = 16 * u - u;
-    if (cw > 30 * u) cw = 30 * u;
+    int u = U(), n = nth, gap = 3 * u, cols, cw = card_w(&cols), chh = 16 * u - u;
     int v = getv(I_THEME);
     for (int i = 0; i < n; i++) {
-        int cx = x + i * (cw + gap), cy = y + u;
+        int cx = x + i % cols * (cw + gap), cy = y + i / cols * card_h() + u;
         const unsigned *c = th[i].col;
         if (i == v) {
             zt_fill(win, cx - 3, cy - 3, cw + 6, chh + 6, C(ZC_ACCENT));
@@ -1636,7 +1650,7 @@ static void theme_cards(int x, int y, int w, int foc)
                  cy + chh + u + 1, cw, i == v ? C(ZC_TEXT) : C(ZC_DIM), (int)C(ZC_WINDOW), th[i].title);
     }
     if (foc && v >= 0)
-        zt_part(win, ZP_FOCUS, x + v * (cw + gap) - 3, y + u - 3, cw + 6, chh + 6);
+        zt_part(win, ZP_FOCUS, x + v % cols * (cw + gap) - 3, y + v / cols * card_h() + u - 3, cw + 6, chh + 6);
 }
 static void sample(int x, int y, int w)  /* the fonts in use (the session's republish brings a new choice here) */
 {
@@ -1690,7 +1704,7 @@ static void draw_row(int i)
         return;
     }
     case RK_THEMES:
-        theme_cards(x, y, CW - 6 * u - SB, foc);
+        theme_cards(x, y, foc);
         return;
     case RK_SAMPLE:
         sample(cx, y + u, CTW);
@@ -2236,11 +2250,9 @@ static int value_at(const struct row *r, int x, int y)
         return x < cx || k >= n ? -1 : k;
     }
     case RK_THEMES: {
-        int w = CW - 6 * u - SB, gap = 3 * u, cw = n ? (w - (n - 1) * gap) / n : w, x0 = CX + 3 * u;
-        if (cw > 30 * u) cw = 30 * u;
-        int k = (x - x0) / (cw + gap);
-        (void)y;
-        return x < x0 || k >= n ? -1 : k;
+        int gap = 3 * u, cols, cw = card_w(&cols), x0 = CX + 3 * u, c = (x - x0) / (cw + gap);
+        int k = (y - r->y) / card_h() * cols + c;   /* (y as the rows') */
+        return x < x0 || c >= cols || k < 0 || k >= n ? -1 : k;
     }
     }
     return -1;

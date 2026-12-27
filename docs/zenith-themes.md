@@ -11,7 +11,7 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
 3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, WB 1.3, WB 3.x and WB 4.x in
-   the look of the Amiga's Workbench, W2K and Platinum in that of other classic desktops: 7) and themes installed as packages.
+   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE and GEM in that of other classic desktops: 7) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -43,7 +43,7 @@ theme that may carry the look's lines (3.5); a file without it is read the same 
 - `menu-text accent` - the chosen menu item is written in `accent-text`, for a theme whose `menu-select` picture is in
   its accent colour. Without the line it is `select-text`.
 - `default-text text` - the default button's words are written in `text`, for a theme whose `default` picture is a
-  plain button with a ring (WB 1.3, W2K, Platinum). Without the line they are `accent-text`.
+  plain button with a ring (WB 1.3 and the themes of 7). Without the line they are `accent-text`.
 - `classic` and 16 colours: the pens of classic (AmigaOS-style) programs.
 - `term-palette` and 16 colours, `term-cursor`, `term-select`, `term-font NAME SIZE`: the terminal's.
 - `syntax-NAME` and `editor-line`, `editor-gutter`: the editor's colours.
@@ -156,7 +156,7 @@ from Daylight. To use it, copy the folder: `cp -r /usr/share/doc/zenith/themes/s
 then choose Slate in Settings or in Look's Themes. To make your own from it, copy it under another name, change the
 `name` line, the colours and the pictures.
 
-## 7. The other classic desktops: W2K and Platinum
+## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE and GEM
 
 Two themes in the look of desktops the partner used, a package each (`zenith-theme-w2k`, `zenith-theme-platinum`: a theme
 is some 240 small files; Daylight, Heritage and Undercity come with Zenith, the Workbenches in `zenith-wb`) (docs/decisions.md, 2026-12-23), drawn by
@@ -172,6 +172,18 @@ Apple's is in them. The text is Go at 12, the pictures are pixel art doubled for
 | Controls | two-pixel bevels on warm grey, white sunken fields, a ring round the default button | rounded buttons with a black edge, a double ring round the default one, lavender thumbs, knobs and bars |
 | Panel | at the bottom (`panel-position bottom`: a user's own line wins) | at the top |
 | Icons | Daylight's drawings, yellow folders | Daylight's drawings, lavender folders |
+
+| | NeXTSTEP | CDE | GEM |
+|---|---|---|---|
+| Folder | `nextstep` | `cde` | `gem` |
+| After | NeXTSTEP 3 | the Unix workstations' Common Desktop Environment (Motif) | the Atari ST's desktop, two colours |
+| Window | a black line, a black title (light grey when inactive), a sizing bar in three parts along the bottom | a raised border 6 wide with notches at the corners, rose when active, blue-grey when not | black lines, an active title lined across, the title on white |
+| Gadgets | minimise at the left; zoom, close at the right | the window menu's bar at the left (it closes); minimise, zoom at the right | close at the left; minimise, zoom at the right |
+| Controls | light and dark grey bevels with a black shadow, four greys only | mitred two-pixel bevels, lozenge radio buttons, a default button in a hollow | black outlines, a thick one round the default button, chosen things white on black |
+| Icons | Heritage's drawings in greys | Daylight's drawings, tan folders | Heritage's drawings in black, white and grey |
+
+W2K and CDE suggest `panel-menus window` (the menus in the program's window, as there). The middle of a frame's picture
+is stretched, never repeated: GEM's title is lined with whole lines for that reason, not with dots.
 
 A trick worth knowing: Platinum's stripes end at the gadgets because the frame picture's side insets (`inset
 frame-active 23 22 41 6`) are wider than the frame's borders (`frame 6 22 6 6`): only the middle is striped.

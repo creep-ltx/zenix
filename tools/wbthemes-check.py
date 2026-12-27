@@ -27,6 +27,12 @@ GADGETS = {
             ('size', -12, -12, 12, 12)],
     'platinum': [('close', 6, 4, 17, 13), ('maximize', -40, 4, 17, 13), ('minimize', -23, 4, 17, 13),
                  ('size', -12, -12, 12, 12)],
+    'nextstep': [('minimize', 4, 4, 15, 15), ('maximize', -38, 4, 15, 15), ('close', -19, 4, 15, 15),
+                 ('size', -12, -12, 12, 12)],
+    'cde': [('close', 6, 6, 20, 20), ('minimize', -46, 6, 20, 20), ('maximize', -26, 6, 20, 20),
+            ('size', -12, -12, 12, 12)],
+    'gem': [('close', 0, 1, 19, 17), ('minimize', -37, 1, 19, 17), ('maximize', -19, 1, 19, 17),
+            ('size', -12, -12, 12, 12)],
 }
 MENUS = ('w2k', 'platinum')      # (the themes run with panel-menus window too)
 ICON_CLICK = (765, 45)          # (the first iconified window's icon at 800 x 600 in WB 4.x: the checks say if it moved)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Zenith's themes in the look of other classic desktops (docs/zenith-themes.md 7), drawn by tools/mkthemes.py:
-W2K (Windows 2000: warm grey, two-pixel bevels, blue title gradients, the panel at the bottom) and Platinum (Mac OS 8:
-light grey, pinstriped title bars, rounded buttons). The look of each, drawn here from rectangles, lines and numbers:
+W2K (Windows 2000: warm grey, two-pixel bevels, blue title gradients, the panel at the bottom), Platinum (Mac OS 8:
+light grey, pinstriped title bars, rounded buttons), NeXTSTEP (black titles, four greys), CDE (the Unix workstations'
+Motif: mitred bevels in blue-grey, a rose active frame) and GEM (the Atari's: black lines on white). The look of each, drawn here from rectangles, lines and numbers:
 no picture, icon, pointer, logo or font of Microsoft's, Apple's or anyone else's was copied, extracted or traced.
 Pixel art drawn at 1x and doubled for 2x.
 
@@ -344,6 +345,365 @@ def platinum(s):
 
 
 # ================================================================================================== the theme files
+# ================================================================================================== NeXTSTEP
+NG, ND = '#AAAAAA', '#555555'           # the light and the dark grey: with black and white all the colours it has
+
+
+def nxup(p, x0, y0, x1, y1, face=NG):
+    """raised: white at the top left, black at the bottom right with a dark line inside it"""
+    p.r(x0, y0, x1, y1, face)
+    p.frame(x0, y0, x1, y1, W, K)
+    p.r(x0 + 1, y1 - 2, x1 - 1, y1 - 1, ND)
+    p.r(x1 - 2, y0 + 1, x1 - 1, y1 - 1, ND)
+
+
+def nxin(p, x0, y0, x1, y1, face=W):
+    """sunken: dark, then black at the top left, white and light at the bottom right"""
+    p.r(x0, y0, x1, y1, face)
+    p.frame(x0, y0, x1, y1, ND, W)
+    p.frame(x0 + 1, y0 + 1, x1 - 1, y1 - 1, K, NG)
+
+
+def nextstep(s):
+    t = Theme('nextstep', s)
+    # the frame: a black line round it, the title bar raised in black (light grey when inactive), and the bar at the
+    # bottom the window is sized by, its two ends parted off
+    for act in (1, 0):
+        n, h = 30 + 5 + 30, 23 + 5 + 9
+        p = PX(n, h, NG)
+        p.frame(0, 0, n, h, K)
+        p.r(1, 1, n - 1, 22, K if act else NG)
+        p.frame(1, 1, n - 1, 22, NG if act else W, ND)
+        p.r(1, 22, n - 1, 23, K)
+        p.r(1, h - 9, n - 1, h - 8, K)
+        p.frame(1, h - 8, n - 1, h - 1, W, ND)
+        for x in (29, n - 31):
+            p.r(x, h - 7, x + 1, h - 2, ND)
+            p.r(x + 1, h - 7, x + 2, h - 2, W)
+        put(t, s, 'frame-active' if act else 'frame-inactive', p, (31, 23, 31, 9))
+    # the gadgets: 15 x 15 raised boxes with small dark glyphs, white ones pressed
+    X = ["##...##", "###.###", ".#####.", "..###..", ".#####.", "###.###", "##...##"]
+    glyphs = {
+        'close': lambda p, c: p.bits(4, 4, X, c),
+        'min': lambda p, c: (p.frame(3, 3, 12, 12, c), p.r(3, 3, 12, 6, c)),
+        'zoom': lambda p, c: (p.frame(3, 3, 12, 12, c), p.r(3, 3, 9, 4, c), p.frame(3, 3, 9, 9, c)),
+        'iconify': lambda p, c: p.frame(5, 5, 10, 10, c),
+        'depth': lambda p, c: (p.frame(3, 3, 9, 9, c), p.frame(6, 6, 12, 12, c)),
+        'front': lambda p, c: (p.frame(3, 3, 9, 9, c), p.r(6, 6, 12, 12, c)),
+        'back': lambda p, c: (p.frame(6, 6, 12, 12, c), p.r(3, 3, 9, 9, c)),
+    }
+    for g, draw in glyphs.items():
+        for st in ('n', 'p'):
+            p = PX(15, 15)
+            nxup(p, 0, 0, 15, 15)
+            if st == 'p':
+                nxin(p, 0, 0, 15, 15, ND)
+            draw(p, K if st == 'n' else W)
+            put(t, s, 'gad-%s-%s' % (g, st), p)
+    p5 = (2, 2, 2, 2)
+    for name, face, up in (('button-normal', NG, 1), ('button-hover', NG, 1), ('button-pressed', W, 0),
+                           ('button-disabled', NG, 1), ('menu', NG, 1), ('scroll-thumb', NG, 1),
+                           ('scroll-thumb-hover', NG, 1), ('field', W, 0), ('field-focus', W, 0), ('list', W, 0),
+                           ('field-disabled', NG, 0)):
+        p = PX(5, 5)
+        (nxup if up else nxin)(p, 0, 0, 5, 5, face)
+        put(t, s, name, p, p5)
+    # the default button: the mark of the Return key at its right end
+    ret = ["......##", "......##", "..#...##", ".#######", "########", ".#######", "..#....."]
+    for name, face in (('default', NG), ('default-hover', NG), ('default-pressed', W)):
+        p = PX(20, 13)
+        (nxup if face == NG else nxin)(p, 0, 0, 20, 13, face)
+        p.bits(8, 3, ret, '#666666')
+        put(t, s, name, p, (3, 3, 14, 9))
+    fills(t, s, (('scroll-track', '#808080'), ('row-select', NG), ('row-hover', '#D8D8D8'), ('menu-select', W),
+                 ('progress-fill', ND)))
+    p = PX(3, 3, '#808080')
+    p.frame(0, 0, 3, 3, K, W)
+    put(t, s, 'progress-track', p, (1, 1, 1, 1))
+    p = PX(3, 3, W)
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'tooltip', p, (1, 1, 1, 1))
+    p = PX(5, 5, NG)                    # the group: an etched line
+    p.frame(0, 0, 5, 5, ND, W)
+    p.frame(1, 1, 4, 4, W, ND)
+    put(t, s, 'group', p, p5)
+    p = PX(3, 3)
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'focus', p, (1, 1, 1, 1), 1)
+    for name, face in (('slider-track', '#808080'), ('slider-fill', '#808080')):
+        p = PX(5, 5, face)
+        p.frame(0, 0, 5, 5, K, W)
+        put(t, s, name, p, p5)
+    for name in ('slider-knob', 'slider-knob-hover'):
+        p = PX(19, 15)
+        nxup(p, 0, 0, 19, 15)
+        for x in range(6, 12):          # (its dimple)
+            for y in range(4, 10):
+                d = (x - 8.5) ** 2 + (y - 6.5) ** 2
+                if d < 8.6:
+                    p.p(x, y, (K if x + y < 15 else W) if d > 4 else ND if x + y < 15 else NG)
+        put(t, s, name, p)
+    tick = ["........#", ".......#.", "......##.", "#....##..", "##..##...", ".####....", "..##....."]
+    ro = ["....####....", "..##....##..", ".#........#.", ".#........#.", "#..........#", "#..........#",
+          "#..........#", "#..........#", ".#........#.", ".#........#.", "..##....##..", "....####...."]
+    for on in (0, 1):
+        for hov in (0, 1):
+            nm = '%s%s' % ('on' if on else 'off', '-hover' if hov else '')
+            p = PX(14, 14)
+            nxup(p, 0, 0, 14, 14)
+            if on:
+                p.bits(2, 3, tick, W)
+                p.bits(2, 2, tick, K)
+            put(t, s, 'check-' + nm, p)
+            p = PX(12, 12)
+            for y in range(12):
+                for x in range(12):
+                    d = (x - 5.5) ** 2 + (y - 5.5) ** 2
+                    if ro[y][x] == '#':
+                        p.p(x, y, ND if x + y < 11 else W)
+                    elif d < 28:
+                        p.p(x, y, (K if x + y < 11 else NG) if d > 17 else W if on and d < 9 else NG)
+            put(t, s, 'radio-' + nm, p)
+    # tabs: raised, their top corners cut; the chosen one joined to its page
+    p = PX(5, 13)
+    p.r(0, -1, 5, 0, W)
+    put(t, s, 'tab-bar', p, (2, 0, 2, 2))
+    for name, face, joined in (('tab', '#808080', False), ('tab-hover', '#999999', False), ('tab-active', NG, True)):
+        p = PX(9, 12, face)
+        p.r(0, 0, 9, 1, W)
+        p.r(0, 0, 1, 12, W)
+        p.r(7, 1, 8, 12, ND)
+        p.r(8, 1, 9, 12, K)
+        p.a[0, 0] = p.a[0, 8] = p.a[0, 7] = p.a[1, 8] = 0
+        if not joined:
+            p.r(0, -1, 9, 0, W)
+        put(t, s, name, p, (3, 3, 3, 2))
+    return t
+
+
+# ================================================================================================== CDE
+CF, CL, CD, CA, CAL, CAD = '#AEB2C3', '#DCDEE5', '#5D6069', '#B24D7A', '#E0A9C1', '#5E2540'  # the face and its two
+                                        # edges, the active window's colour and its two
+CT, CTR = '#C6C9D6', '#9094A6'          # a field's face, a scroll bar's channel
+
+
+def motif(p, x0, y0, x1, y1, face, up=True, l=CL, d=CD, n=2):
+    """a face with n lines of edge, mitred: light at the top left and dark at the bottom right, or the other way"""
+    p.r(x0, y0, x1, y1, face)
+    for i in range(n):
+        p.frame(x0 + i, y0 + i, x1 - i, y1 - i, l if up else d, d if up else l)
+
+
+def cde(s):
+    t = Theme('cde', s)
+    # the frame: a raised border 6 wide, sunken again round the inside, each corner's piece parted off by a notch 26 from
+    # the corner; the title bar and its gadgets raised in the same colour
+    for act in (1, 0):
+        f, l, d = (CA, CAL, CAD) if act else (CF, CL, CD)
+        n, h = 28 + 5 + 28, 28 + 5 + 28
+        p = PX(n, h, f)
+        motif(p, 0, 0, n, h, f, True, l, d)
+        p.frame(5, 5, n - 5, h - 5, d, l)
+        motif(p, 6, 6, n - 6, 26, f, True, l, d, 1)
+        for a, b in ((26, l), (25, d)):
+            for x in (a, n - 2 - a + (1 if b == l else -1) + 1):
+                p.r(x, 1, x + 1, 5, b)
+                p.r(x, h - 5, x + 1, h - 1, b)
+            y = h - 2 - a + (1 if b == l else -1) + 1
+            p.r(1, y, 5, y + 1, b)
+            p.r(n - 5, y, n - 1, y + 1, b)
+        put(t, s, 'frame-active' if act else 'frame-inactive', p, (28, 26, 28, 28))
+    # the gadgets, 20 x 20 and part of the title bar: a bar for the window's menu (it closes), a small and a big square
+    glyphs = {'close': (5, 8, 15, 12), 'min': (8, 8, 12, 12), 'zoom': (5, 5, 15, 15)}
+    for g in ('close', 'min', 'zoom', 'iconify', 'depth', 'front', 'back'):
+        for st in ('n', 'p'):
+            p = PX(20, 20)
+            up = st == 'n'
+            motif(p, 0, 0, 20, 20, CF if up else CTR, up, CL, CD, 1)
+            if g in glyphs:
+                motif(p, *glyphs[g], CF if up else CTR, up, CL, CD, 1)
+            elif g == 'iconify':
+                motif(p, 7, 10, 13, 15, CF, up, CL, CD, 1)
+            else:
+                a, b = (4, 4, 12, 12), (8, 8, 16, 16)
+                for q, fill in ((a, g == 'back'), (b, g == 'front')):
+                    motif(p, *q, CD if fill else CF, True, CL, CD, 1)
+            put(t, s, 'gad-%s-%s' % (g, st), p)
+    p5 = (2, 2, 2, 2)
+    for name, face, up in (('button-normal', CF, 1), ('button-hover', CF, 1), ('button-pressed', CTR, 0),
+                           ('button-disabled', CF, 1), ('menu', CF, 1), ('scroll-thumb', CF, 1),
+                           ('scroll-thumb-hover', CT, 1), ('field', CT, 0), ('field-focus', CT, 0), ('list', CT, 0),
+                           ('field-disabled', CF, 0), ('scroll-track', CTR, 0), ('progress-track', CTR, 0),
+                           ('slider-track', CTR, 0), ('slider-fill', CTR, 0)):
+        p = PX(5, 5)
+        motif(p, 0, 0, 5, 5, face, up)
+        put(t, s, name, p, p5)
+    for name, face, up in (('default', CF, 1), ('default-hover', CT, 1), ('default-pressed', CTR, 0)):
+        p = PX(11, 11, CF)              # (the default button stands in a hollow of its own)
+        p.frame(0, 0, 11, 11, CD, CL)
+        motif(p, 3, 3, 8, 8, face, up)
+        put(t, s, name, p, (5, 5, 5, 5))
+    fills(t, s, (('row-select', CD), ('row-hover', CL), ('menu-select', CT), ('progress-fill', CA)))
+    p = PX(5, 5, CT)                    # (a menu's chosen row is raised)
+    motif(p, 0, 0, 5, 5, CD, True, CL, K)
+    put(t, s, 'menu-select', p, p5)
+    p = PX(3, 3, '#FFF7E9')
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'tooltip', p, (1, 1, 1, 1))
+    p = PX(5, 5, CF)
+    p.frame(0, 0, 5, 5, CD, CL)
+    p.frame(1, 1, 4, 4, CL, CD)
+    put(t, s, 'group', p, p5)
+    p = PX(3, 3)
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'focus', p, (1, 1, 1, 1), 1)
+    for name, face in (('slider-knob', CF), ('slider-knob-hover', CT)):
+        p = PX(25, 15)
+        motif(p, 0, 0, 25, 15, face)
+        p.r(11, 2, 12, 13, CD)
+        p.r(12, 2, 13, 13, CL)
+        put(t, s, name, p)
+    tick = ["........#", ".......##", "......##.", "#....##..", "##..##...", ".####....", "..##....."]
+    for on in (0, 1):
+        for hov in (0, 1):
+            nm = '%s%s' % ('on' if on else 'off', '-hover' if hov else '')
+            p = PX(13, 13)
+            motif(p, 0, 0, 13, 13, CT if on or hov else CF, not on)
+            if on:
+                p.bits(2, 3, tick, K)
+            put(t, s, 'check-' + nm, p)
+            p = PX(13, 13)              # (Motif's radio button is a lozenge)
+            for y in range(13):
+                w = 6 - abs(6 - y)
+                p.r(6 - w, y, 7 + w, y + 1, CA if on else CT if hov else CF)
+                for i in (0, 1):
+                    if w >= i:
+                        a, b = (CL, CD) if (y < 6) != bool(on) else (CD, CL)
+                        p.p(6 - w + i, y, CD if on and y < 6 else CL if not on and y < 7 else a if y < 6 else CD if not on else CL)
+                        p.p(6 + w - i, y, CD if on and y < 6 else CL if not on and y < 6 else CD if not on else CL)
+            put(t, s, 'radio-' + nm, p)
+    p = PX(5, 13)
+    p.r(0, -1, 5, 0, CL)
+    put(t, s, 'tab-bar', p, (2, 0, 2, 2))
+    for name, face, joined in (('tab', CTR, False), ('tab-hover', CT, False), ('tab-active', CF, True)):
+        p = PX(11, 12, face)
+        for i in (0, 1):
+            p.r(i, i, 11 - i, i + 1, CL)
+            p.r(i, i, i + 1, 12, CL)
+            p.r(10 - i, i + 1, 11 - i, 12, CD)
+        for x in (0, 1, 9, 10):
+            p.a[0, x] = 0
+        p.a[1, 0] = p.a[1, 10] = 0
+        if not joined:
+            p.r(0, -1, 11, 0, CL)
+        put(t, s, name, p, (4, 3, 4, 2))
+    return t
+
+
+# ================================================================================================== GEM
+def gem(s):
+    t = Theme('gem', s)
+
+    def box(p, x0, y0, x1, y1, face=W, line=K, n=1):
+        p.r(x0, y0, x1, y1, line)
+        p.r(x0 + n, y0 + n, x1 - n, y1 - n, face)
+    # the frame: black lines on white; an active title lined across, the title on its own white
+    for act in (1, 0):
+        n, h = 22 + 8 + 22, 20 + 4 + 2
+        p = PX(n, h, W)
+        box(p, 0, 0, n, h)
+        p.r(1, 18, n - 1, 19, K)
+        if act:
+            for y in range(3, 17, 2):   # (whole lines: the middle of a frame's picture is stretched)
+                p.r(22, y, n - 22, y + 1, K)
+        p.r(1, h - 2, n - 1, h - 1, K)
+        p.r(n - 2, 1, n - 1, h - 1, K)
+        put(t, s, 'frame-active' if act else 'frame-inactive', p, (22, 19, 22, 2))
+    bow = ["#.......#", "##.....##", "#.#...#.#", "#..#.#..#", "#...#...#", "#..#.#..#", "#.#...#.#", "##.....##",
+           "#.......#"]
+    full = ["....#....", "...###...", "..#####..", ".#######.", "...###...", "...###...", "...###...", "...###...",
+            "........."]
+    glyphs = {
+        'close': lambda p, c: p.bits(5, 4, bow, c),
+        'zoom': lambda p, c: p.bits(5, 4, full, c),
+        'min': lambda p, c: p.r(5, 11, 14, 13, c),
+        'iconify': lambda p, c: p.r(7, 7, 12, 12, c),
+        'depth': lambda p, c: (p.frame(5, 4, 11, 10, c), p.frame(8, 7, 14, 13, c)),
+        'front': lambda p, c: (p.frame(5, 4, 11, 10, c), p.r(8, 7, 14, 13, c)),
+        'back': lambda p, c: (p.frame(8, 7, 14, 13, c), p.r(5, 4, 11, 10, c)),
+    }
+    for g, draw in glyphs.items():
+        for st in ('n', 'p'):
+            p = PX(19, 17, W if st == 'n' else K)   # (a cell of the title bar with a line at each side)
+            p.r(0, 0, 1, 17, K)
+            p.r(18, 0, 19, 17, K)
+            draw(p, K if st == 'n' else W)
+            put(t, s, 'gad-%s-%s' % (g, st), p)
+    one, two = (1, 1, 1, 1), (2, 2, 2, 2)
+    for name, face in (('button-normal', W), ('button-hover', W), ('button-pressed', K), ('field', W), ('list', W),
+                       ('menu', W), ('tooltip', W), ('scroll-thumb', W), ('scroll-thumb-hover', W), ('progress-track', W),
+                       ('slider-track', W), ('slider-fill', K)):
+        p = PX(3, 3)
+        box(p, 0, 0, 3, 3, face)
+        put(t, s, name, p, one)
+    for name in ('button-disabled', 'field-disabled'):
+        p = PX(3, 3)
+        box(p, 0, 0, 3, 3, W, '#888888')
+        put(t, s, name, p, one)
+    for name, face in (('default', W), ('default-hover', W), ('default-pressed', K)):
+        p = PX(7, 7)                    # (its line three thick)
+        box(p, 0, 0, 7, 7, face, K, 3)
+        put(t, s, name, p, (3, 3, 3, 3))
+    p = PX(5, 5)
+    box(p, 0, 0, 5, 5, W, K, 2)
+    put(t, s, 'field-focus', p, two)
+    p = PX(3, 3, W)
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'group', p, one)
+    p = PX(3, 3)
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'focus', p, one, 2)
+    fills(t, s, (('row-select', K), ('row-hover', '#CCCCCC'), ('menu-select', K), ('progress-fill', K),
+                 ('scroll-track', '#AAAAAA')))
+    for name in ('slider-knob', 'slider-knob-hover'):
+        p = PX(13, 15)
+        box(p, 0, 0, 13, 15)
+        p.r(6, 3, 7, 12, K)
+        put(t, s, name, p)
+    ro = ["....####....", "..##....##..", ".#........#.", ".#........#.", "#..........#", "#..........#",
+          "#..........#", "#..........#", ".#........#.", ".#........#.", "..##....##..", "....####...."]
+    for on in (0, 1):
+        for hov in (0, 1):
+            nm = '%s%s' % ('on' if on else 'off', '-hover' if hov else '')
+            p = PX(12, 12)
+            box(p, 0, 0, 12, 12)
+            if on:
+                for i in range(12):
+                    p.p(i, i, K)
+                    p.p(11 - i, i, K)
+            put(t, s, 'check-' + nm, p)
+            p = PX(12, 12)
+            for y in range(12):
+                for x in range(12):
+                    if ro[y][x] == '#':
+                        p.p(x, y, K)
+                    elif (x - 5.5) ** 2 + (y - 5.5) ** 2 < 28:
+                        p.p(x, y, W)
+            if on:
+                p.bits(3, 3, [".####.", "######", "######", "######", "######", ".####."], K)
+            put(t, s, 'radio-' + nm, p)
+    p = PX(5, 13)
+    p.r(0, -1, 5, 0, K)
+    put(t, s, 'tab-bar', p, (2, 0, 2, 2))
+    for name, face, joined in (('tab', '#CCCCCC', False), ('tab-hover', '#DDDDDD', False), ('tab-active', W, True)):
+        p = PX(5, 12, face)
+        p.frame(0, 0, 5, 13, K)
+        if not joined:
+            p.r(0, -1, 5, 0, K)
+        put(t, s, name, p, (2, 2, 2, 2))
+    return t
+
+
 THEMES = {
     'w2k': dict(fn=w2k, title='W2K', dark='no', gamma=10, colours=dict(
         desktop='#3A6EA5', window=WF, text=K, **{'text-dim': '#555555'}, accent=WB,
@@ -389,6 +749,71 @@ THEMES = {
         pointer=(K, W, K), hot=(1, 1), wallpaper=None,
         classic=[PF, K, W, PV[1], PS, PL, PB, '#CC0000', PF, '#CC0000', '#006600', '#996600', PB, '#882288',
                  '#116677', K]),
+    'nextstep': dict(fn=nextstep, title='NeXTSTEP', dark='no', gamma=10, colours=dict(
+        desktop=ND, window=NG, text=K, **{'text-dim': '#333333'}, accent=ND,
+        **{'accent-text': W, 'select-text': K, 'field-text': K, 'panel-text': K, 'title-active': K,
+           'title-inactive': NG, 'title-text': W, 'title-text-inactive': K},
+        select=W, field=W, border=ND, panel=NG, danger='#800000', ok='#004000', warn='#603000', shadow=K, group=NG),
+        metrics=['radius 0', 'border 1', 'scrollbar 4',
+                 'frame 1 23 1 9', 'title 23', 'corners 0 0', 'title-centre yes', 'title-pad 4',
+                 'gadget min left 4', 'gadget zoom right 38', 'gadget close right 19', 'gadget-y 4',
+                 'gadget-gap 0', 'title-band 3 20', 'default-text text',
+                 '', '# the look this theme is drawn for (a user\'s own lines win)',
+                 'scroll-arrows yes', 'title-height 23'],
+        fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
+               'font-small go 11', 'font-head go-medium 16', 'font-italic go-italic 12'],
+        term=dict(palette=[W, '#800000', '#005000', '#604000', '#303060', '#602060', '#205050', K,
+                           '#555555', '#A01010', '#107010', '#705000', '#404090', '#803080', '#306868', '#333333'],
+                  cursor=ND, select=NG, font='go-mono 12'),
+        syntax=dict(keyword=K, type='#303060', comment='#666666', string='#404040', number='#602060',
+                    preproc='#800000', special='#205050', add='#005000', delete='#800000', line='#E8E8E8', gutter=ND),
+        pointer=(K, W, K), hot=(1, 1), wallpaper=None,
+        classic=[NG, K, W, ND, ND, W, '#808080', '#800000', NG, '#800000', '#004000', '#603000', ND, '#602060',
+                 '#205050', K]),
+    'cde': dict(fn=cde, title='CDE', dark='no', gamma=10, colours=dict(
+        desktop='#4A6B80', window=CF, text=K, **{'text-dim': '#3E4046'}, accent=CD,
+        **{'accent-text': W, 'select-text': W, 'field-text': K, 'panel-text': K, 'title-active': CA,
+           'title-inactive': CF, 'title-text': W, 'title-text-inactive': K},
+        select=CD, field=CT, border=CD, panel=CF, danger='#8E1010', ok='#004A20', warn='#5A3400', shadow=K, group=CF),
+        metrics=['radius 0', 'border 1', 'scrollbar 4',
+                 'frame 6 26 6 6', 'title 26', 'corners 0 0', 'title-centre yes', 'title-pad 4',
+                 'gadget close left 6', 'gadget min right 46', 'gadget zoom right 26', 'gadget-y 6',
+                 'gadget-gap 0', 'title-band 8 24', 'default-text text',
+                 '', '# the look this theme is drawn for (a user\'s own lines win)',
+                 'scroll-arrows yes', 'title-height 26',
+                 '', '# suggested, never set by the theme: zenith-look\'s Themes page writes it on a click',
+                 'suggest panel-menus window'],
+        fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
+               'font-small go 11', 'font-head go-medium 16', 'font-italic go-italic 12'],
+        term=dict(palette=[W, '#A01818', '#106030', '#705000', '#30489A', '#802868', '#106068', K,
+                           '#5D6069', '#C02020', '#188040', '#806000', '#4058B0', '#9A3880', '#187880', '#333333'],
+                  cursor=CA, select='#C8CCDA', font='go-mono 12'),
+        syntax=dict(keyword='#30489A', type='#106068', comment='#5D6069', string='#106030', number='#802868',
+                    preproc='#A01818', special='#705000', add='#106030', delete='#A01818', line='#F0F1F5', gutter=CD),
+        pointer=(K, W, K), hot=(1, 1), wallpaper=None,
+        classic=[CF, K, W, CA, CD, CL, CT, '#A01818', CF, '#8E1010', '#004A20', '#5A3400', '#30489A', '#802868',
+                 '#106068', K]),
+    'gem': dict(fn=gem, title='GEM', dark='no', gamma=10, colours=dict(
+        desktop='#00AA00', window=W, text=K, **{'text-dim': '#555555'}, accent=K,
+        **{'accent-text': W, 'select-text': W, 'field-text': K, 'panel-text': K, 'title-active': W,
+           'title-inactive': W, 'title-text': K, 'title-text-inactive': '#555555'},
+        select=K, field=W, border=K, panel=W, danger='#AA0000', ok='#006600', warn='#884400', shadow=K, group=W),
+        metrics=['radius 0', 'border 1', 'scrollbar 4',
+                 'frame 1 19 2 2', 'title 19', 'corners 0 0', 'title-centre yes', 'title-pad 4',
+                 'gadget close left 0', 'gadget min right 37', 'gadget zoom right 19', 'gadget-y 1',
+                 'gadget-gap 0', 'title-band 2 17', 'title-textbg yes', 'menu-text accent', 'default-text text',
+                 '', '# the look this theme is drawn for (a user\'s own lines win)',
+                 'scroll-arrows yes', 'title-height 19'],
+        fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
+               'font-small go 11', 'font-head go-medium 16', 'font-italic go-italic 12'],
+        term=dict(palette=[W, '#AA0000', '#007700', '#775500', '#0000AA', '#880088', '#007777', K,
+                           '#555555', '#CC0000', '#008800', '#886600', '#2222DD', '#AA00AA', '#008888', '#333333'],
+                  cursor=K, select='#CCCCCC', font='go-mono 12'),
+        syntax=dict(keyword=K, type='#0000AA', comment='#666666', string='#007700', number='#880088',
+                    preproc='#AA0000', special='#007777', add='#007700', delete='#AA0000', line='#EEEEEE', gutter='#666666'),
+        pointer=(K, W, K), hot=(1, 1), wallpaper=None,
+        classic=[W, K, W, K, '#555555', '#CCCCCC', '#AAAAAA', '#AA0000', W, '#AA0000', '#006600', '#884400', '#0000AA',
+                 '#880088', '#007777', K]),
 }
 
 PAL8 = {
@@ -398,4 +823,12 @@ PAL8 = {
     'platinum': (12, [([K, '#333333', '#555555', '#666666', PS, '#888888', PM, '#AAAAAA', '#BBBBBB', PD, PF, PL, W], 20),
                       ([PV[3], PV[2], PV[1], '#B3B3FF', PV[0], W], 24), ([PB, PV[2]], 40), (['#666699', '#666699'], 40),
                       (['#FFFFCC', '#FFFFCC'], 40), ([W, '#CC0000'], 60), ([W, '#006600'], 60), ([W, '#996600'], 60)]),
+    'nextstep': (12, [([K, '#111111', '#222222', '#333333', '#444444', ND, '#666666', '#777777', '#808080', '#999999', NG,
+                       '#BBBBBB', '#CCCCCC', '#DDDDDD', '#EEEEEE', W], 20),
+                      ([W, '#800000'], 60), ([W, '#004000'], 60), ([W, '#603000'], 60)]),
+    'cde': (12, [([K, '#1F2023', '#3E4046', CD, '#777B88', CTR, CF, CT, CL, W], 20),
+                 ([K, CAD, CA, CAL, W], 24), ([K, '#253640', '#4A6B80', '#A5B5C0', W], 24), ([W, '#8E1010'], 60),
+                 ([W, '#004A20'], 60), ([W, '#5A3400'], 60)]),
+    'gem': (12, [([K, '#333333', '#555555', '#777777', '#888888', '#AAAAAA', '#CCCCCC', '#DDDDDD', W], 20),
+                 ([W, '#00AA00', K], 50), ([W, '#AA0000'], 60), ([W, '#006600'], 60), ([W, '#884400'], 60)]),
 }

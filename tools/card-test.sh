@@ -25,6 +25,7 @@
 #         `desktop-card off`: the login screen on the chipset, guest's Zenith session on the card all the same
 # usage: tools/card-test.sh [card] [panic] [mmu] [scale] [zenith] [login]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+export ZENITH_THEMES="daylight heritage undercity"     # (these only: their places in the menu stay)
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-card-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-card.XXXXXX")}; mkdir -p "$OUT"
 pass=1

@@ -24,6 +24,7 @@
 # Screenshots (the card's pixels at true size): OUT/zs-THEME-800x600.png (and -16, -8), copied to ZT_SHOTS when set.
 # usage: tools/zsession-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+export ZENITH_THEMES="daylight heritage undercity"     # (these only: their places in the menu stay)
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zs.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -74,7 +75,6 @@ key 0x4D
 key 0x4D
 sleep 100
 key 0x4E
-key 0x4D
 key 0x4D
 key 0x4D
 arm
@@ -187,7 +187,6 @@ key 0x4D
 key 0x4D
 sleep 100
 key 0x4E
-key 0x4D
 key 0x4D
 key 0x4D
 arm
@@ -321,7 +320,7 @@ check "the launcher open (Amiga+R) with its programs' icons: a screenshot (zs-la
 check "the Places window (the kit's grid) found every one of the theme's 43 icons at 16 and 32 in each run" $?
 grep -aq 'zenith: menu -1 at ' "$L"
 check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
-grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 3' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
+grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
     grep -q '^theme heritage' "$OUT/settings.txt" && grep -q "^# the user's own line" "$OUT/settings.txt" &&
     [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 5 ]
 check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?

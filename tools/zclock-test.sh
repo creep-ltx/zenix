@@ -13,6 +13,7 @@
 # Screenshots: OUT/zc-THEME-800x600.png, OUT/zc-daylight-640x256.png (copied to ZT_SHOTS when set).
 # usage: tools/zclock-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+export ZENITH_THEMES="daylight heritage undercity"     # (these only: their places in the menu stay)
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zc-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zc.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -27,7 +28,7 @@ e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/r
 
 # the raw keys: Space 0x40, Return 0x44, Esc 0x45, Up 0x4C, Down 0x4D, Right 0x4E, t 0x14; Shift 0x60 and the left Amiga
 # key 0x66 held around a key. A theme by the Zenith menu: Amiga+Space, Down x3 (Theme), Right, Down N, Return.
-theme() {   # N: 0 daylight, 1 heritage, 2 platinum, 3 undercity
+theme() {   # N: 0 daylight, 1 heritage, 2 undercity
     printf 'key 0x40 0x66\nsleep 200\nkey 0x4D\nkey 0x4D\nkey 0x4D\nsleep 100\nkey 0x4E\n'
     for _ in $(seq 1 "$1"); do echo "key 0x4D"; done
     printf 'arm\nkey 0x44\nawait\nsleep 300\n'
@@ -40,7 +41,7 @@ opencal() { printf 'moveto %s 12\nleft 1\nleft 0\nsleep 300\nmoveto %s\nsleep 50
     printf 'key 0x4E\nkey 0x4E\nsleep 60\nkey 0x4D\nsleep 60\nkey 0x4E 0x60\nsleep 60\nkey 0x14\nsleep 60\nkey 0x45\nsleep 100\n'
     opencal 780 "400 590"; printf 'left 1\nleft 0\nsleep 100\n'
     theme 1; opencal 780 "300 590"; echo "dump /root/zc/c3.raw"; printf 'key 0x45\nsleep 100\n'
-    theme 3; opencal 780 "300 590"; echo "dump /root/zc/c4.raw"; printf 'key 0x45\nsleep 100\n'
+    theme 2; opencal 780 "300 590"; echo "dump /root/zc/c4.raw"; printf 'key 0x45\nsleep 100\n'
     theme 0
     printf 'key 0x40 0x66\nsleep 300\nkey 0x4C\nsleep 100\nkey 0x44\nsleep 600\nquit\n'
 } >"$OUT/s.txt"

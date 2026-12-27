@@ -18,6 +18,7 @@
 # usage: tools/zsettings-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZS_PART=main|card|big|pi|flicker
 #        runs only that part)
 cd "$(dirname "$0")/.." || exit 1
+export ZENITH_THEMES="daylight heritage undercity"     # (these only: their places in the menu stay)
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zsettings.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -49,8 +50,7 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 800\n'
     K 0x4D 100
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 1500\nmoveto 790 590\ndump /root/zs/a-wall.raw\n'
-    K 0x4C 100; K 0x4C 100; K 0x4C 100          # back to the cards: over Platinum to Undercity
-    printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 800\n'
+    K 0x4C 100; K 0x4C 100; K 0x4C 100          # back to the cards: Undercity
     printf 'arm\n'; K 0x4E 100; printf 'await\nsleep 1500\nmoveto 790 590\ndump /root/zs/a-und.raw\n'
     K 0x4D 150 0x63                             # Display
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/d-und.raw\n'
