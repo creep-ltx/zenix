@@ -1,100 +1,141 @@
 # Zenix
 
-**A Unix-like operating system for the Amiga. Real processes, a real shell, a real filesystem, on a 68020 with no MMU.**
+**A Unix-like operating system for the Amiga, with a desktop of its own. It runs on a 68020 and needs no MMU.**
 
-Zenix boots on the Amiga itself and owns the whole machine: no AmigaOS underneath, no Linux, no emulation layer. It
-borrows Kickstart only long enough to load its kernel, then switches AmigaOS off and runs its own scheduler, memory
-manager, disk servers and ten text consoles.
+![Zenith, the desktop: the file manager, the word processor and a terminal](docs/images/desktop.png)
 
-```
- Zenix - a small Unix-like system for the Amiga
- 68020+, no MMU needed. Type help.
+Zenix boots on the Amiga itself and owns the whole machine: no AmigaOS underneath, no Linux, no emulator. It has real
+processes, a shell, users and permissions, a network and hundreds of commands and programs, and it can live next to
+AmigaOS on the same disk.
 
-zenix:~# uname
-Zenix 0.2 m68k (68020+, no MMU)
-zenix:~# echo "hello from $(uname | cut -d' ' -f1)"
-hello from Zenix
-```
+| It needs | |
+|---|---|
+| **Processor** | 68020, 68030, 68040 or 68060. An FPU or an MMU is used when there is one |
+| **Memory** | made for a stock A1200 with 4 MB of fast RAM; the text system also starts on a bare A1200 |
+| **Kickstart** | 2.04 or later, only to load the kernel |
+| **Graphics** | the Amiga's own chipset, a Picasso II, or a PiStorm's HDMI |
 
-> **Status (2026-10-24): runs on a real Amiga.** It boots on an A1200 (PiStorm32-lite, Emu68, Kickstart 3.2.3) from
-> its SD card, with no floppy, next to AmigaOS on the same card, through a boot menu. Every change is tested first on a
-> set of emulated Amigas (FS-UAE), then on the real one. It is young (started 2026-10-22), changing
-> every day, and not yet released.
+> **Status:** Zenix runs on real Amigas, an A1200 with a PiStorm32-lite and one with a 68060 card, and is tested on
+> emulated ones from a stock A1200 up. It changes every day, and there is no ready-made download yet: you build it from
+> the source.
 
-## Why it's interesting
+## A tour
 
-- 🧠 **No MMU needed.** Any Amiga with a 68020 or better can run it, a stock A1200 included. Programs are relocated as they
-  load, and a crashing program is killed and its memory freed while the rest keep running.
-- 🛡️ **Full memory protection where there is an MMU, on by default.** On a 68030, 68040 or 68060 with a working MMU,
-  every process sees only its own memory, its code read-only, and what it is given on purpose: the system's servers
-  and drivers too, each seeing only the exact bytes of the requests it is serving, the device it claimed and memory
-  shared with it. A stray read or write ends that process with a message naming whose memory it hit, and the kernel
-  and other programs stay safe (the display server still reaches chip RAM through the blitter). `zenixboot MMU=OFF`
-  (or the left mouse button held at boot) turns it off; an LC or EC 68040/68060, which only its MMU's own
-  instructions tell apart, gets it with `MMU=ON` ([docs/d60-full-protection.md](docs/d60-full-protection.md),
-  [docs/d41-memory-protection.md](docs/d41-memory-protection.md)). A 68020, a CPU without an MMU or the PiStorm runs
-  exactly as before.
-- ✉️ **Built on messages, like Exec and QNX.** The disk and the filesystems are separate servers. A call to one passes
-  a pointer, not a copy, so reading a file copies the data exactly once.
-- ⚖️ **Fair and responsive.** 32 priority levels with `nice`, 50 ms time slices, and priority inheritance: a server
-  always works at the speed of whoever is waiting for it.
-- 💾 **Talks to the rest of the world.** Its filesystem is ext2, which Linux reads, writes and checks. It reads Amiga
-  RDB and PC partition tables and keeps AmigaOS partitions untouched. Plus ZenixFS, its own copy-on-write filesystem.
-- 🖥️ **A proper Unix at the keyboard.** A bash-like shell with job control, history and completion, 184 programs with
-  manual pages, users and permissions, ten consoles on Amiga+F1 to F10, an ANSI/VT100 terminal with scrollback.
-- 🌐 **On the network, even a stock A1200.** TCP/IP (lwIP) as a server loaded only when a program opens a socket;
-  BSD sockets, `ping`, `ifconfig`, `route`, `netstat`; SLIP over a null-modem cable to a Linux PC, which shares its
-  network through `zenix-slirp` (no root needed): [docs/network-serial.md](docs/network-serial.md).
-- 🔁 **Lives next to AmigaOS.** A boot menu picks the system; `bootzenix` in AmigaOS and `bootamigaos` in Zenix
-  switch between them with one command.
+### Two desktops
+
+**Zenith** (above) is the desktop for graphics cards and the PiStorm, with smooth fonts and themes. **zdesk** is the
+one for the Amiga's own chipset. Both have movable windows, menus, nine workspaces and shortcuts you can change.
+
+![Nine of Zenith's themes](docs/images/themes.png)
+
+*Nine of the thirteen themes. A theme is a folder with a text file and pictures, so you can
+[make your own](docs/zenith-themes.md).*
+
+### Office and web
+
+| | |
+|---|---|
+| ![A spreadsheet with a chart, and the home budget](docs/images/office.png) | ![The web browser](docs/images/web.png) |
+| **Zenith Office:** a word processor, a spreadsheet, a database and a home budget. Files from Word, Excel and LibreOffice open and save, and all of it prints to PDF. | **Zenith Web:** NetSurf's engine with HTTPS, tabs, CSS and JavaScript that is loaded only when a page needs it. |
+
+### Amiga programs
+
+![HippoPlayer, an Amiga program, in a window on Zenith](docs/images/amiga.png)
+
+**ZINE** runs AmigaOS programs on Zenix. Programs with windows, like HippoPlayer here, run beside everything else on
+the desktop. Demos and games that take the whole machine get it, and Zenix carries on when they end.
+
+### The text console
+
+![The shell on the text console](docs/images/console.png)
+
+Ten consoles on Amiga+F1 to F10, each with its own login, in colour, with UTF-8 and scrollback. This is all of Zenix
+without a desktop, and it is enough for a small machine.
+
+## What is in it
+
+**The system**
+
+| | |
+|---|---|
+| **Kernel** | Pre-emptive, with 32 priorities, signals, shared code and fast messages. Disks, filesystems, network, sound and display are separate servers |
+| **Memory protection** | On by default on a 68030, 68040 or 68060 with an MMU: a program sees only its own memory. Without an MMU a crashing program is stopped and its memory freed |
+| **Filesystems** | ext2 and ZenixFS (copy-on-write) for Zenix itself. FAT, exFAT, Amiga OFS and FFS, and NFS to share files. PFS3 and CD-ROMs, read-only |
+| **Network** | TCP/IP over an A2065, an NE2000 PC Card, a plipbox, the PiStorm's Ethernet or a serial cable. Network cards are found and set up at boot |
+| **Sound** | A sound server for Paula; WAV, 8SVX and AIFF; MOD, MED, S3M and XM modules |
+| **Disks and USB** | IDE and CF, floppies, the A3000's SCSI, the PiStorm's SD card and USB sticks |
+| **Packages** | `zpkg` installs, updates and removes signed packages, and an update can be taken back |
+| **AmigaOS beside it** | A boot menu, and one command in each system to restart into the other |
+
+**On the desktop**
+
+| | |
+|---|---|
+| **Everyday** | Files, terminal, text editor, picture viewer, PDF viewer, calculator, archives, screenshots, help |
+| **Internet** | Web browser, mail, IRC, calendar with CalDAV, file transfer over SFTP and FTP |
+| **Office** | Write, Sheet, Base and Budget, with English and Swedish spelling |
+| **Media** | A player for video and sound, an editor for icons and bitmap fonts |
+| **System** | Settings, software, a system monitor, a theme editor, Amiga programs |
+
+**In the shell**
+
+| | |
+|---|---|
+| **The shell** | In the style of bash: job control, history, completion, functions, scripts |
+| **Commands** | The usual Unix ones, `awk`, `sed`, `grep`, `find`, `tar` and `less` among them, each with a manual page |
+| **Full-screen programs** | The editors `edit` and Sumi, the file manager Ahiru, the monitor `ctop`, a Markdown viewer |
+| **Internet** | `ssh`, `sftp`, `ftp`, `wget`, mail, IRC, and `telnet` for bulletin boards, with Zmodem and the right fonts |
+| **Programming** | A C compiler, assembler, linker, debugger and `make` that run on the Amiga, and Lua |
+| **Games** | Tetris, Adventure and other BSD games, Frotz for text adventures, a light-cycle duel |
+
+The complete list, with how each part was tested, is in [docs/features.md](docs/features.md). What is missing is in
+[docs/limits.md](docs/limits.md).
 
 ## How it fits together
 
 ```
-   sh   ls   grep   edit   less   cu   ...                  programs (user mode, loaded anywhere in RAM)
-     \    |     |    /                                       system calls (TRAP #0), every pointer checked
- ┌──────────────────────────────────────────────────────┐
- │ kernel: scheduler · memory · message ports · files,   │
- │ pipes, tty · console (Copper + blitter) · drivers     │
- └──────────────────────────────────────────────────────┘
-     |               |                 |              |      messages, zero-copy
-   fsd (ext2)    zfsd (ZenixFS)    diskd (disks)   netd (TCP/IP)   servers (user mode)
+   sh   ls   zenith   zenith-web   mail   ...         programs
+    |    |     |          |          |                system calls, every pointer checked
+ +-----------------------------------------------+
+ |  kernel: scheduler, memory, messages, files,  |
+ |  pipes, consoles, drivers                     |
+ +-----------------------------------------------+
+    |         |         |         |          |        messages
+  disks   filesystems  network  sound     display     servers, each a process of its own
 ```
 
-The full picture is in [docs/architecture.md](docs/architecture.md). The reasons behind it (why no `fork`, why
-messages, why ext2, why it boots through Kickstart) are in [docs/why.md](docs/why.md).
+A message carries a pointer, not a copy, and a server works at the priority of whoever is waiting for it.
+[Why it works this way](docs/why.md) explains the big decisions in plain words.
 
 ## Try it
 
-You need the `m68k-elf` cross toolchain (gcc and binutils), Python 3, e2fsprogs and `fakeroot`; for the demo floppies
-also libdeflate (its library, for `make demo`'s packer). For the tests you also need FS-UAE and your own Kickstart ROMs.
+You need Linux with the `m68k-elf` cross compiler (gcc and binutils), Python 3, e2fsprogs and `fakeroot`. To run it in
+an emulator you also need FS-UAE and your own Kickstart ROM.
 
 ```sh
 make              # build/zenix.adf (boot floppy) and build/zenix.hdf (root disk)
-make run          # boot it in an FS-UAE window
-make check        # every test, host and emulator (about 4 hours: 238 minutes when last measured, 2026-11-17)
+make run          # start it in an FS-UAE window
+make packages     # the desktops, Office, the browser and the rest, as packages
 ```
 
-For a PiStorm SD card, `tools/mkdualcard.sh` builds a card image with the boot menu, an AmigaOS partition and Zenix.
-See [docs/pi-first-boot.md](docs/pi-first-boot.md).
+For a PiStorm, `tools/mkdualcard.sh` makes an SD card image with a boot menu, room for AmigaOS, and Zenix:
+[docs/pi-first-boot.md](docs/pi-first-boot.md).
 
-> ⚠️ **Not locked as shipped.** Root logs in by itself on console 1 and nobody has a password. Set them with `passwd`
-> and remove `/etc/autologin`. And without memory protection (no MMU, or `MMU=OFF`), permissions guard against
-> mistakes, not against a program written to cheat ([docs/limits.md](docs/limits.md)); even with it, the system's
-> servers and root stay trusted (d41 section 2).
+> **Before you put it on a network:** root logs in by itself on console 1 and nobody has a password. Set them with
+> `passwd` and remove `/etc/autologin`. Without an MMU, permissions guard against mistakes, not against a program
+> written to cheat.
 
 ## Read more
 
 | | |
 |---|---|
-| [Why it works this way](docs/why.md) | The thinking behind each big decision, in plain words |
-| [Architecture](docs/architecture.md) | Every part, how it works and where it lives |
-| [How it works](docs/how-it-works.md) | Walk-throughs: power-on to prompt, a pipe, a crash |
-| [Source tree](docs/source-tree.md) | What each folder and file is |
-| [Features](docs/features.md) · [Limits](docs/limits.md) | What it can do, what it can't (yet) |
-| [Commands](docs/commands.md) | All 184 programs, each with its manual page |
-| [Roadmap](docs/ROADMAP.md) · [Design decisions](docs/DESIGN.md) | Where it's going, and what was decided |
-| [Next to AmigaOS](docs/vs-amigaos.md) · [Next to Unix](docs/vs-unix-linux.md) | How it compares |
+| [Features](docs/features.md) and [limits](docs/limits.md) | What it can do, and what it cannot |
+| [Commands](docs/commands.md) | Every command, with its manual page |
+| [How it works](docs/how-it-works.md) | From power-on to the prompt, a pipe, a crash |
+| [Architecture](docs/architecture.md) and [source tree](docs/source-tree.md) | Every part and where it lives |
+| [Making Zenith programs](docs/zenith-dev-guide.md) and [themes](docs/zenith-themes.md) | For the desktop, in C or Lua |
+| [Next to AmigaOS](docs/vs-amigaos.md) and [next to Unix](docs/vs-unix-linux.md) | How it compares |
+| [Roadmap](docs/ROADMAP.md) and [design decisions](docs/DESIGN.md) | Where it is going, and why |
 
 All documents: [docs/README.md](docs/README.md).
 
@@ -103,6 +144,9 @@ All documents: [docs/README.md](docs/README.md).
 Zenix's own code is GPL-2.0-only ([LICENSE](LICENSE)). Everything taken from other projects keeps its own licence;
 each is pinned to one version, and its licence text is in the tree at the place named and on the installed system
 in `/usr/share/licenses/` (in the package that carries the code).
+
+<details>
+<summary><b>Everything Zenix includes from other projects, with its version and licence</b></summary>
 
 | Work | Where | Version | Licence | Its text |
 |---|---|---|---|---|
@@ -129,6 +173,8 @@ in `/usr/share/licenses/` (in the package that carries the code).
 | Linux's 8x8 console font | `tools/font_8x8.c` | Linux, 2026-10-27 | GPL-2.0 | `tools/font_8x8.COPYING` |
 | The Raspberry Pi CM4 device tree (a test file, not shipped) | `tools/testdata` | Emu68's release | GPL-2.0 | `tools/testdata/README` |
 | The author's own programs from other repositories: Ahiru, ctop, Sumi, Maki, Markdown, the text-UI library, the Zmodem engine, `user/regex.c` | `ports/ahiru`, `ports/ctop`, `ports/sumi`, `ports/maki`, `ports/markdown`, `ports/tui`, `user/xfer`, `user/regex.c` | the commit in each `README` | MIT | `upstream/LICENSE` in each, `user/xfer/LICENSE`, the file's head |
+
+</details>
 
 `archive/` is the author's older code (MIT, `archive/README`), kept for reference and not built. The optional package
 `openmui` is built from a separate repository at build time (AROS Public License) and is not in this tree.
