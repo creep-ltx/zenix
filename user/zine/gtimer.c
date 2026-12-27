@@ -240,6 +240,11 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = 0;
         return 0;
     }
+    if (p && !strcmp(p, "audio.device")) {      /* the sound chip's channels (22, gres.c) */
+        s32 e = gx_audio_open(io);
+        P8(io, IO_Error) = (u8)e;
+        return e;
+    }
     u8 *dev = p ? fdev_open(p) : 0;     /* a device of the runtime's from a file (17.6: clipboard.device) */
     if (dev) {
         P32(io, IO_Device) = (u32)dev;
@@ -253,8 +258,15 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         }
         return 0;
     }
-    static u8 said;
-    if (p && !said++)
+    static u32 said[8];                 /* (each device once, by its name's sum) */
+    static u8 nsaid;
+    u32 h = 1;
+    int k = 0;
+    for (const char *q = p; q && *q; q++)
+        h = h * 31 + (u8)*q;
+    while (k < nsaid && said[k] != h)
+        k++;
+    if (p && k == nsaid && nsaid < 8 && (said[nsaid++] = h))
         gx_say("%s%s is not in guest mode yet (opened as missing)", p,
                !strcmp(p, "console.device") ? "'s console windows" : "");
     P8(io, IO_Error) = (u8)IOERR_OPENFAIL;
@@ -262,6 +274,10 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
 }
 void g_CloseDevice(u8 *io)
 {
+    if (io && gx_audio && (u8 *)P32(io, IO_Device) == gx_audio) {
+        gx_audio_close(io);
+        return;
+    }
     u8 *d = fdev_of(io);
     if (d) {
         gx_libcall((u32)d - 12, (u32)d, 0, 0, 0, (u32)io);   /* its Close */
@@ -276,6 +292,8 @@ static void begin(u8 *io)
     u8 *d;
     if ((u8 *)P32(io, IO_Device) == gx_timer)
         g_TimerBeginIO(io);
+    else if (gx_audio && (u8 *)P32(io, IO_Device) == gx_audio)
+        g_AudioBeginIO(io);
     else if ((d = fdev_of(io)))
         gx_libcall((u32)d - 30, (u32)d, 0, 0, 0, (u32)io);   /* its BeginIO */
     else {

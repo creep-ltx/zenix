@@ -114,6 +114,8 @@ static u32 wb_screen(void)
                                          * colours, which programs (MUI) read; the bar's and menus' borders */
         P8(cm, 1) = 2, P16(cm, 2) = (u16)(1 << gx_depth);      /* cm_Type COLORMAP_TYPE_V39, cm_Count */
         P32(cm, 20) = (u32)(s + SC_ViewPort);                     /* cm_vp */
+        long ci = sys_console(CON_MODE, CONM_INFO);
+        P32(cm, 36) = ci > 0 && (ci & CONM_NTSC) && !(ci & CONM_PAL) ? 0x00019000 : 0x00029000;     /* cm_VPModeID: hires (22) */
         P32(s, SC_ViewPort + 4) = (u32)cm;
         P16(s, SC_ViewPort + 24) = dpy_w, P16(s, SC_ViewPort + 26) = dpy_h;
         P8(s, 31) = 1, P8(s, 32) = 5, P8(s, 33) = 2, P8(s, 34) = 4;     /* Bar V/HBorder, Menu V/HBorder */
@@ -1084,6 +1086,20 @@ void g_EraseRect(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
     g_RectFill(rp, x0, y0, x1, y1);
     P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
 }
+/* ClearEOL(rp a1) (-42): from the place to the right edge, the font's height; colour 0, or BgPen when the mode is JAM2 */
+void g_ClearEOL(u8 *rp)
+{
+    if (!rp)
+        return;
+    const u8 *l = (const u8 *)P32(rp, 0), *bm = (const u8 *)P32(rp, RP_BitMap);
+    s32 w = l ? S16(l, 20) - S16(l, 16) : bm ? P16(bm, 0) * 8 - 1 : -1;     /* (a Layer's bounds; a BitMap's bytes a row) */
+    s32 x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y) - P16(rp, 62);
+    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    P8(rp, RP_FgPen) = md & 1 ? P8(rp, RP_BgPen) : 0, P8(rp, RP_DrawMode) = 1;
+    if (x <= w)
+        g_RectFill(rp, x, y, w, y + P16(rp, 58) - 1);
+    P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
+}
 void g_SetWriteMask(u8 *rp, u32 m) { if (rp) P8(rp, RP_Mask) = (u8)m; }
 
 /* a RastPort of the runtime's own onto a window's canvas: the gadgets' and requesters' drawing never changes the
@@ -1624,6 +1640,11 @@ static void event(const struct dpyev *e)
                 e->type == EV_CLOSE;
     if (input && gx_modal && g != gx_modal)
         return;                         /* a requester is open: its window alone answers */
+    if (input && P32(w, WD_FirstRequest) && !(e->type == EV_BUTTON && (g->swallow || g->agad))) {   /* (22) */
+        int f = e->type == EV_BUTTON && e->code == 1 ? fg_at(g, e->x, e->y) : 0;
+        if (f != FG_DRAG && f != FG_SIZE && f != FG_DEPTH)
+            return;                     /* the program's own requester: the window hears only its frame */
+    }
     switch (e->type) {
     case EV_KEY: {
         u32 code = e->code, ch = e->ch[0];

@@ -80,6 +80,8 @@ struct gtx {
     s16 px;                             /* a dragged knob's offset under the pointer */
 };
 #define X(gad) ((struct gtx *)((u8 *)(gad) + GG_SIZEOF))
+#define ZGENERIC (ZGT ^ 0xFF)            /* a GENERIC_KIND gadget: made and freed here, else the program's */
+static int generic(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && X(gad)->mark == ZGENERIC; }
 int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && X(gad)->mark == ZGT; }
 
 #define SHINE GWPEN(g, 3)
@@ -758,7 +760,7 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
  * autodoc's chaining) */
 u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
 {
-    if (!prev || !ng || kind < 1 || kind > 13 || kind == 10)
+    if (!prev || !ng || kind > 13 || kind == 10)
         return 0;
     u32 max = kind == STRING ? c_GetTagData(GTST_MaxChars, 64, (zu32 *)tags) + 1 :
               kind == INTEGER ? c_GetTagData(GTIN_MaxChars, 10, (zu32 *)tags) + 2 : 0;
@@ -773,6 +775,14 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     P16(g, GG_Left) = P16(ng, 0), P16(g, GG_Top) = P16(ng, 2), P16(g, GG_Width) = P16(ng, 4), P16(g, GG_Height) = P16(ng, 6);
     P16(g, GG_ID) = P16(ng, 16);
     P32(g, GG_UserData) = P32(ng, 26);
+    if (!kind) {                        /* GENERIC_KIND: the program fills in the rest; Intuition's gadget, not ours (22) */
+        t->mark = ZGENERIC;
+        P16(g, GG_Type) = GTYP_GADTOOLS;
+        P16(g, GG_Flags) = 0;
+        P32(g, GG_Next) = P32(prev, GG_Next);
+        P32(prev, GG_Next) = (u32)g;
+        return (u32)g;
+    }
     t->label = (const char *)P32(ng, 8);
     u32 nf = P32(ng, 18);
     t->place = (u8)(nf ? nf : kind == BUTTON ? PLACETEXT_IN : PLACETEXT_LEFT);
@@ -822,7 +832,7 @@ void g_FreeGadgets(u8 *g)
 {
     for (int n = 0; g && n < 4096; n++) {
         u8 *next = (u8 *)P32(g, GG_Next);
-        if (gt_is(g)) {
+        if (gt_is(g) || generic(g)) {
             if (X(g)->tlen)
                 zx_FreeMem((u32)X(g)->text, X(g)->tlen);
             u32 extra = X(g)->si ? SI_SIZEOF + 2 * ((P16(X(g)->si, SI_MaxChars) + 3) & ~3u) : 0;
@@ -894,6 +904,8 @@ void g_GT_RefreshWindow(u8 *w, u8 *req)
     for (u8 *q = (u8 *)P32(w, WD_FirstGadget); q; q = (u8 *)P32(q, GG_Next))
         if (gt_is(q))
             gt_draw(g, q);
+        else if (generic(q))            /* (the program filled its window before this call: reqtools' buttons, 22) */
+            gx_gad_draw(g, q);
 }
 void g_GT_BeginRefresh(u8 *w) { (void)w; }
 void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }

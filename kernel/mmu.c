@@ -1791,7 +1791,9 @@ KMMU static int gflip(const struct grant *g, int in)
     struct tree *t = &trees[g->slot];
     if (!g->lo && t->root) {            /* ZINE-03: a guest's address 0: its own page g0, never the machine's */
         u32 z = procs[g->slot].g0;
-        return dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0);
+        u32 q = procs[g->slot].gcia, d = in && q ? q | D_PAGE | cmode(q) | D_VALID : 0;     /* (D57 22) */
+        return dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0) | dset(t->root, 0xBFD000u, d) |
+               dset(t->root, 0xBFE000u, d) | dset(t->root, 0xDC0000u, d);
     }
     return t->root ? tflip(t->root, g->lo, g->hi, in ? D_VALID | g->how : TIDY) : 0;
 }

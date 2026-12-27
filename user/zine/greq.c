@@ -265,3 +265,51 @@ u32 g_AutoRequest(u8 *parent, const u8 *body, const u8 *pos, const u8 *neg)
     g_FreeSysRequest(w);
     return ps && ns ? r == 1 : ps != 0;
 }
+
+/* ---- the program's own requesters (22): InitRequester (-138), Request (-240), EndRequest (-120). A Requester (112
+ * bytes) on a window takes the window's input away until EndRequest, which programs use with an empty one to hold a
+ * window still while they work. One with gadgets of its own is refused (Request answers FALSE, as when it cannot be
+ * opened): a window that waits for a click on something not shown would hang. ---- */
+#define RQ_ReqGadget 16
+#define RQ_Flags 28
+#define RQ_RWindow 104
+#define RQ_SIZE 112
+#define REQACTIVE 0x2000
+#define WFLG_INREQUEST 0x4000
+void g_InitRequester(u8 *r)
+{
+    if (r)
+        zmemset(r, 0, RQ_SIZE);
+}
+u32 g_Request(u8 *r, u8 *w)
+{
+    struct gw *g = gx_gw_of(w);
+    if (!r || !g || P32(r, RQ_ReqGadget))
+        return 0;
+    if (P16(r, RQ_Flags) & REQACTIVE)
+        return 1;
+    P32(r, 0) = P32(w, WD_FirstRequest);        /* OlderRequest */
+    P32(w, WD_FirstRequest) = (u32)r;
+    P16(w, WD_ReqCount)++;
+    P16(r, RQ_Flags) |= REQACTIVE;
+    P32(r, RQ_RWindow) = (u32)w;
+    P32(w, WD_Flags) |= WFLG_INREQUEST;
+    gx_post(g, 0x80, 0, 0, 0);                  /* IDCMP_REQSET */
+    return 1;
+}
+void g_EndRequest(u8 *r, u8 *w)
+{
+    struct gw *g = gx_gw_of(w);
+    if (!r || !g)
+        return;
+    for (u32 *p = &P32(w, WD_FirstRequest); *p; p = (u32 *)*p)
+        if (*p == (u32)r) {
+            *p = P32(r, 0);
+            P16(w, WD_ReqCount)--;
+            P16(r, RQ_Flags) &= (u16)~REQACTIVE;
+            if (!P32(w, WD_FirstRequest))
+                P32(w, WD_Flags) &= ~WFLG_INREQUEST;
+            gx_post(g, 0x1000, 0, 0, 0);        /* IDCMP_REQCLEAR */
+            return;
+        }
+}

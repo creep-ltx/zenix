@@ -2225,7 +2225,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
-             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo \
+             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-gres.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
@@ -2233,8 +2233,8 @@ $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h $(ZINEH) us
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
-$(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --split $< $@ $(STACK_DEFAULT)

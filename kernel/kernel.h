@@ -718,6 +718,8 @@ struct proc {                   /* start.S relies on the first three: */
     u32 g4;                     /* K1: the long written at address 4 while it runs (0: not a guest) */
     u32 g0;                     /* ZINE-03: with protection on, the page of the kernel's its tree shows at address 0 (g4 in
                                  * it, read only): the real address 4 stays 0. 0: without protection */
+    u32 gcia;                   /* D57 22: a guest's own page shown at the two CIAs' addresses (0: none) */
+    u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
@@ -1381,6 +1383,9 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
                               * gives is its own faults as signals, page 0 read only and its long at address 4 (audit
                               * 2026-12-24 ZINE-04; ZINE-03, the long a keyboard reset may find there, is open) */
 #define GUEST_CACHE     2    /* the caches flushed as after a program's load -> 0 (any process) */
+#define GUEST_ALLOW     3    /* root only (/bin/zine, for root and the group zine): this process may ask GUEST_CHIPS -> 0 */
+#define GUEST_CHIPS     4    /* D57 22: a 1: this guest may write the custom chips' registers, a 0: only read -> 0, -EPERM (no
+                              * GUEST_ALLOW, MMU=STRICT), -ENOMEM. Without memory protection it changes nothing */
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
 long guest_call(u32 op, u32 a, u32 b);         /* proc.c */

@@ -199,6 +199,19 @@ gx_sigentry:
     trap    #0
 1:  bra.s   1b
 
+/* gx_onstack(fn, top): fn() on a stack of its own */
+    .globl  gx_onstack
+gx_onstack:
+    move.l  4(%sp),%a0
+    move.l  8(%sp),%a1
+    move.l  %a2,-(%sp)
+    move.l  %sp,%a2
+    move.l  %a1,%sp
+    jsr     (%a0)
+    move.l  %a2,%sp
+    move.l  (%sp)+,%a2
+    rts
+
 /* gx_libcall(fn, a6, d0, a0, d1, a1): a library's vector or init code called as exec calls it (14.4); d2-d7/a2-a6
  * kept */
     .globl  gx_libcall
@@ -288,8 +301,21 @@ gx_jumptable:
     CF  gs_RawDoFmt, c_RawDoFmt, 4, %a0, %a1, %a2, %a3
     CF  gs_TypeOfMem, c_TypeOfMem, 1, %a1
     CF  gs_InitSemaphore, g_InitSemaphore, 1, %a0
-    CF  gs_ObtainSemaphore, g_ObtainSemaphore, 1, %a0
-    CF  gs_ReleaseSemaphore, g_ReleaseSemaphore, 1, %a0
+/* ObtainSemaphore (and its shared form), ReleaseSemaphore: every register as it was (exec's autodocs promise it, and
+ * HippoPlayer keeps a list's index in d0 across them, 22) */
+    .globl  gs_ObtainSemaphore, gs_ReleaseSemaphore
+gs_ObtainSemaphore:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    move.l  %a0,-(%sp)
+    jsr     g_ObtainSemaphore
+    bra.s   1f
+gs_ReleaseSemaphore:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    move.l  %a0,-(%sp)
+    jsr     g_ReleaseSemaphore
+1:  addq.l  #4,%sp
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    rts
     CF  gs_AttemptSemaphore, g_AttemptSemaphore, 1, %a0
     CF  gs_CopyMem, c_CopyMem, 3, %a0, %a1, %d0
     CF  gs_CacheClearU, g_CacheClearU, 0
@@ -435,6 +461,23 @@ gs_ltrue:
 
     /* step (b) (13.3): exec's IO, dos's rest, graphics' pens, intuition's gadgets, menus and requesters, gadtools,
      * timer.device's base */
+    CF  gs_VideoControl, g_VideoControl, 2, %a0, %a1
+    CFD gs_ClearEOL, g_ClearEOL, 1, %a1
+    CF  gs_ScalerDiv, g_ScalerDiv, 3, %d0, %d1, %d2
+    CF  gs_BitMapScale, g_BitMapScale, 1, %a0
+    CF  gs_OwnBlitter, g_OwnBlitter, 0
+    CF  gs_ABeginIO, g_AudioBeginIO, 1, %a1
+    CF  gs_InitRequester, g_InitRequester, 1, %a0
+    CF  gs_Request, g_Request, 2, %a0, %a1
+    CF  gs_EndRequest, g_EndRequest, 2, %a0, %a1
+    CF  gs_AddIntServer, g_AddIntServer, 2, %d0, %a1    /* 22 */
+    CF  gs_RemIntServer, g_RemIntServer, 2, %d0, %a1
+    CF  gs_Cause, g_Cause, 1, %a1
+    CF  gs_OpenResource, g_OpenResource, 1, %a1
+    CF  gs_AddICRVector, g_AddICRVector, 3, %a6, %d0, %a1
+    CF  gs_RemICRVector, g_RemICRVector, 3, %a6, %d0, %a1
+    CF  gs_AbleICR, g_AbleICR, 0
+    CF  gs_SetICR, g_SetICR, 0
     CF  gs_OpenDevice, g_OpenDevice, 4, %a0, %d0, %a1, %d1
     CF  gs_CloseDevice, g_CloseDevice, 1, %a1
     CF  gs_DoIO, g_DoIO, 1, %a1

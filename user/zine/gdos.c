@@ -460,6 +460,15 @@ s32 g_Read(u32 fh, char *buf, s32 n)
     if (con_of(fh) >= 0)
         return gx_zc->read(con_of(fh), buf, n);
     int r = sys_read(fd_of(fh), buf, (u32)n);
+    if (r == -EFAULT) {                 /* (more asked for than the buffer holds, at a file's end: AmigaDOS writes only the
+                                         * bytes that are left, the kernel checks the whole length first) */
+        struct ustat st;
+        int fd = fd_of(fh), at = sys_lseek(fd, 0, 1);
+        if (at >= 0 && sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFREG && (u32)at < st.size && st.size - (u32)at < (u32)n)
+            r = sys_read(fd, buf, st.size - (u32)at);
+        else if (at >= 0 && (st.mode & S_IFMT) == S_IFREG && (u32)at >= st.size)
+            r = 0;
+    }
     if (r < 0) {
         ioerr(dos_err(r));
         return -1;
@@ -626,8 +635,11 @@ static void datestamp(u32 *ds, u32 t)
 }
 u32 g_DateStamp(u32 *ds)
 {
-    if (ds)
-        datestamp(ds, zlocal(sys_time()));
+    if (ds) {                           /* (the timer's clock: its fiftieths, and it runs when the date is before 1978) */
+        u32 tv[2];
+        gx_systime(tv);
+        ds[0] = tv[0] / 86400, ds[1] = tv[0] % 86400 / 60, ds[2] = tv[0] % 60 * 50 + tv[1] / 20000;
+    }
     return (u32)ds;
 }
 

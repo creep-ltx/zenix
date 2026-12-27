@@ -1,0 +1,301 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The guest runtime's pretend interrupts (DESIGN D57, docs/d57-zine-guest.md 3.2, 22): exec's vertical blank servers
+ * (AddIntServer), Cause, OpenResource with the two CIA resources and their timer interrupts. No interrupt is real: the
+ * runtime calls the code when its time has come, by SIGALRM and at its switch points, with task switching held off.
+ * Written from the RKRM (Hardware: interrupts, cia.resource's autodoc) and the NDK's names and numbers. */
+#include "guest.h"
+#include "../sndlib.h"
+
+#define INTB_VERTB 5
+#define VB_TICKS 2                      /* the vertical blank servers' step, in ticks of 10 ms (50 a second) */
+#define LATE_MAX 10                     /* (a program that ran this long without a wait: the lost ones are not caught up) */
+extern void gs_AddICRVector(void), gs_RemICRVector(void), gs_AbleICR(void), gs_SetICR(void);
+
+static struct zlist vbl;                /* the servers, by priority */
+static u32 vbnext;                      /* when they are due, in ticks */
+static u8 *cia[2];                      /* ciaa.resource, ciab.resource: made when first opened */
+static u8 *icr[2][5];                   /* the interrupt a program put on a bit (its struct Interrupt) */
+static u32 tbn, tblate, tbworst;        /* the calls made, their lateness summed and at worst, in E-clocks (the log) */
+static u32 tbnext, tbper;              /* CIA-A timer B's next interrupt and its period, in E-clocks (sys_hrtime's) */
+#define TB_50HZ 14188                   /* 709,379 / 50 */
+#define TICK_E 7094                     /* a 10 ms tick, in E-clocks */
+#define CIAA(r) (*(volatile u8 *)(0xBFE001 + (r)))
+
+/* the period the program wrote into timer B's latch: loaded into the counter (CRB's LOAD) and read at once. With memory
+ * protection these addresses are a page of the guest's own (kernel/proc.c guest_call): what it wrote is there */
+static void tb_period(void)
+{
+    tbper = TB_50HZ;
+    if (!(CIAA(0xF00) & 1))
+        return;
+    CIAA(0xF00) = (u8)((CIAA(0xF00) & 0x7F) | 0x10);
+    u8 h = CIAA(0x700), l = CIAA(0x600);
+    if (CIAA(0x700) != h)               /* (the low byte ran under between the two) */
+        l = 0xFF;
+    u32 p = (u32)h << 8 | l;
+    if (p >= TICK_E / 2)                /* (faster than 200 a second: guest mode's clock cannot) */
+        tbper = p + 1;
+}
+static u8 busy;                         /* inside one: never nested */
+
+static const char *const cname[2] = { "ciaa.resource", "ciab.resource" };
+
+/* a struct Interrupt's code as exec calls it: a1 is_Data, a0 the chips, a6 ExecBase; no task switch meanwhile */
+static void call(u8 *is)
+{
+    P8(G.exec, ZO_ExecBase_IDNestCnt)++;
+    gx_libcall(P32(is, 18), (u32)G.exec, 0, 0xDFF000, 0, P32(is, 14));
+    P8(G.exec, ZO_ExecBase_IDNestCnt)--;
+}
+
+/* what is due now, called; -> the ticks to the next, -1 none installed */
+s32 gx_ints(u32 now)
+{
+    int v = vbl.head && vbl.head->succ, t = icr[0][1] != 0;
+    if ((!v && !t) || busy)
+        return -1;
+    busy = 1;
+    if (v && (s32)(now - vbnext) >= 0) {
+        vbnext = (s32)(now - vbnext) > LATE_MAX ? now + VB_TICKS : vbnext + VB_TICKS;
+        for (struct znode *n = vbl.head, *x; (x = n->succ); n = x)
+            call((u8 *)n);
+    }
+    s32 b = 1000;
+    if (t) {                            /* (due within half a tick: now, nearer than a tick later) */
+        u32 e = sys_hrtime();
+        if ((s32)(e - tbnext) >= -TICK_E / 2) {
+            s32 late = (s32)(e - tbnext);
+            late = late < 0 ? -late : late;
+            tbn++, tblate += (u32)late;
+            tbworst = (u32)late > tbworst ? (u32)late : tbworst;
+            if (!(tbn & 255) && getenv("ZINE_GDEBUG"))
+                gx_say("CIA-A timer B: %u calls, period %u, off by %u on average, %u at worst (E-clocks)", tbn, tbper,
+                         tblate / 256, tbworst), tblate = tbworst = 0;
+            call(icr[0][1]);
+            tb_period();                /* (the program may have changed the tempo) */
+            tbnext = (s32)(e - tbnext) > LATE_MAX * TICK_E ? e + tbper : tbnext + tbper;
+        }
+        b = (s32)(tbnext - e) - TICK_E / 2;
+        b = b <= 0 ? 0 : (b + TICK_E - 1) / TICK_E;
+    }
+    busy = 0;
+    s32 a = v ? (s32)(vbnext - now) : 1000;
+    a = a < b ? a : b;
+    return a < 0 ? 0 : a;
+}
+
+/* ---- on time: SIGALRM (D16) cuts the program, or the runtime, wherever it is, and the interrupts due run at once on a
+ * stack of their own. (While the program waits for the display server's or the file server's answer the kernel holds
+ * the signal back: they run when it has come.) The runtime's lists may be half changed then, so a Signal, PutMsg or
+ * ReplyMsg from such an interrupt is kept and done at the runtime's next look (gx_deferred); Disable holds it off */
+#define ISTK 6144
+#define NDEFER 32
+u8 gx_async;
+static u8 *istk;
+static struct { u8 what; u8 *a; u32 b; } dq[NDEFER];
+static volatile u8 dn;
+static s32 anext;
+
+void gx_defer(u32 what, u8 *a, u32 b)
+{
+    for (u32 i = 0; i < dn; i++)
+        if (!what && !dq[i].what && dq[i].a == a) {     /* (one task's signals together) */
+            dq[i].b |= b;
+            return;
+        }
+    if (dn < NDEFER)
+        dq[dn].what = (u8)what, dq[dn].a = a, dq[dn].b = b, dn++;
+}
+void gx_deferred(void)
+{
+    if (!dn || gx_async)
+        return;
+    u32 old, n;
+    static u8 what[NDEFER];
+    static u8 *a[NDEFER];
+    static u32 b[NDEFER];
+    sys_sigprocmask(SIG_BLOCK, 1u << SIGALRM, &old);
+    for (n = 0; n < dn; n++)
+        what[n] = dq[n].what, a[n] = dq[n].a, b[n] = dq[n].b;
+    dn = 0;
+    sys_sigprocmask(SIG_SETMASK, old, 0);
+    for (u32 i = 0; i < n; i++)
+        if (what[i] == 0)
+            gx_wake(a[i], b[i]);
+        else if (what[i] == 1)
+            c_PutMsg(a[i], (u8 *)b[i]);
+        else
+            c_ReplyMsg(a[i]);
+}
+static void alarm_ints(void) { anext = gx_ints(gx_now()); }
+void gx_alarm(u32 pc)
+{
+    (void)pc;
+    anext = 1;
+    if (!busy && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0) {
+        gx_async = 1;
+        gx_onstack(alarm_ints, istk + ISTK);
+        gx_async = 0;
+    }
+    if (vbl.head && vbl.head->succ ? 1 : icr[0][1] != 0)
+        sys_alarm(anext < 1 ? 1 : (u32)anext);
+}
+static void clock_on(void)
+{
+    if (!istk) {
+        if (!(istk = (u8 *)gx_alloc(ISTK, MEMF_PUBLIC | MEMF_CLEAR)))
+            return;                             /* (then at the switch points only) */
+        struct usigaction a = { sizeof a, 2, 1u << SIGALRM, SA_RESTART, (u32)gx_sigentry };
+        sys_sigaction(SIGALRM, &a);
+    }
+    sys_alarm(1);
+}
+
+/* AddIntServer(intNumber d0, interrupt a1) (-168): the vertical blank's only; the others are said once, never called */
+void g_AddIntServer(u32 num, u8 *is)
+{
+    static u8 said;
+    if (!is)
+        return;
+    if (num != INTB_VERTB) {
+        if (!said++)
+            gx_say("an interrupt server on interrupt %u, which guest mode does not call (the vertical blank's only)", num);
+        P32(is, 0) = P32(is, 4) = 0;
+        return;
+    }
+    if (!vbl.head)
+        zl_new(&vbl, 2);
+    if (!vbl.head->succ)
+        vbnext = gx_now() + VB_TICKS;
+    busy = 1;                           /* (the alarm never sees the list half linked) */
+    c_Enqueue(&vbl, (struct znode *)is);
+    busy = 0;
+    clock_on();
+}
+void g_RemIntServer(u32 num, u8 *is)
+{
+    if (num == INTB_VERTB && is && P32(is, 0) && P32(is, 4)) {
+        u8 was = busy;                  /* (a server may take itself off) */
+        busy = 1;
+        c_Remove((struct znode *)is);
+        busy = was;
+    }
+}
+
+/* Cause(interrupt a1) (-180): a software interrupt, run at once */
+void g_Cause(u8 *is)
+{
+    if (is)
+        call(is);
+}
+
+/* OpenResource(resName a1, version d0) (-498) */
+u32 g_OpenResource(const char *name)
+{
+    for (int i = 0; name && i < 2; i++) {
+        if (strcmp(name, cname[i]))
+            continue;
+        if (!cia[i]) {
+            static const u16 lvo[] = { 6, 12, 18, 24 };
+            static void (*const fn[])(void) = { gs_AddICRVector, gs_RemICRVector, gs_AbleICR, gs_SetICR };
+            u8 *b = cia[i] = gx_base_new(cname[i], 4, 64, lvo, fn, 4);
+            P8(b, ZO_Node_ln_Type) = 8;     /* NT_RESOURCE */
+        }
+        return (u32)cia[i];
+    }
+    return 0;
+}
+
+/* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. Only CIA-A's timer B can be had: the
+ * other timers are Zenix's clocks (kernel/main.c), and are answered as taken */
+static u8 taken[22];
+u32 g_AddICRVector(u8 *res, u32 bit, u8 *is)
+{
+    if (res != cia[0] || bit != 1 || !is)
+        return (u32)taken;
+    if (icr[0][1])
+        return (u32)icr[0][1];
+    icr[0][1] = is;
+    tbnext = sys_hrtime() + TB_50HZ;
+    clock_on();
+    return 0;
+}
+void g_RemICRVector(u8 *res, u32 bit, u8 *is)
+{
+    if (res == cia[0] && bit == 1 && icr[0][1] == is)
+        icr[0][1] = 0;
+}
+u32 g_AbleICR(void) { return icr[0][1] ? 2 : 0; }
+u32 g_SetICR(void) { return 0; }
+
+/* ---- audio.device (22): the channels, no sound of its own. A program that opens it with a channel map has Paula's four
+ * channels from Zenix's sound server (a frames stream that is never given a frame, so the server leaves the chip alone)
+ * and writes Paula's registers itself, as players do. The device's own playing (CMD_WRITE) is not here yet. */
+#define ADIOERR_ALLOCFAILED (-11)
+u8 *gx_audio;
+static int snd = -1;
+static u16 aopen;
+s32 gx_audio_open(u8 *io)
+{
+    if (!gx_audio) {
+        extern void gs_ABeginIO(void), gs_lnop(void);
+        static const u16 lvo[] = { 30, 36 };
+        static void (*const fn[])(void) = { gs_ABeginIO, gs_lnop };
+        gx_audio = gx_base_new("audio.device", 6, 64, lvo, fn, 2);
+        P8(gx_audio, ZO_Node_ln_Type) = 3;      /* NT_DEVICE */
+    }
+    const u8 *map = (const u8 *)P32(io, 34);
+    u32 n = P32(io, 38);
+    P32(io, 24) = 0;
+    if (n && map) {
+        if (snd >= 0)
+            return ADIOERR_ALLOCFAILED;         /* (one opener has them all) */
+        snd = snd_open(0, SNDF_FRAMES, 64, 0);
+        if (snd < 0) {
+            gx_say("audio.device: %s", snd_why(snd));
+            return ADIOERR_ALLOCFAILED;
+        }
+        s32 e = sys3(103, GUEST_CHIPS_OP, 1, 0);
+        if (e < 0) {
+            gx_say("the sound chip is not for this program: %s", e == -EPERM ?
+                   "with memory protection on, only root and the group zine may (and never with MMU=STRICT)" :
+                   zstrerror(e));
+            snd_close(snd);
+            snd = -1;
+            return ADIOERR_ALLOCFAILED;
+        }
+        P32(io, 24) = map[0] & 15;              /* io_Unit: the channels */
+        P16(io, 32) = 1;                        /* ioa_AllocKey */
+    }
+    aopen++;
+    P32(io, 20) = (u32)gx_audio;
+    return 0;
+}
+void gx_audio_close(u8 *io)
+{
+    if (P32(io, 24) && snd >= 0) {
+        sys3(103, GUEST_CHIPS_OP, 0, 0);
+        snd_close(snd);                         /* (it turns the channels off) */
+        snd = -1;
+    }
+    P32(io, 20) = 0;
+    if (aopen)
+        aopen--;
+}
+/* its BeginIO (-30): the channels' bookkeeping answers 0, playing is refused */
+void g_AudioBeginIO(u8 *io)
+{
+    u32 c = P16(io, 28);
+    P8(io, 31) = c == 9 || c == 10 || c == 32 || c == 1 || c == 5 || c == 8 ? 0 : (u8)-3;   /* ADCMD_FREE, SETPREC,
+                                                 * ALLOCATE; CMD_RESET, CLEAR, FLUSH. IOERR_NOCMD */
+    if (!(P8(io, 30) & 1))
+        c_ReplyMsg(io);
+}
+
+/* OwnBlitter() (-456): the blit that runs has ended (DisownBlitter: nothing) */
+void g_OwnBlitter(void)
+{
+    if (!prot_full())
+        for (u32 t = sys_hrtime(); (*(volatile u16 *)0xDFF002 & 0x4000) && sys_hrtime() - t < 70000;)
+            ;
+}

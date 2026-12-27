@@ -1004,6 +1004,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     p->cwd_ino = parent ? parent->cwd_ino : 2;
     p->uid = parent ? parent->uid : 0;
     p->ruid = parent ? parent->ruid : 0;
+    p->gchips = parent ? parent->gchips : 0;            /* (D57 22: from /bin/zine to its guest) */
     p->gid = parent ? parent->gid : 0;
     if (parent) {                                   /* the supplementary groups too (kept by set-user-id) */
         p->ngroups = parent->ngroups; p->grp_id = parent->grp_id;
@@ -1421,6 +1422,8 @@ void proc_exit(int code)
     }
     mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
     p->g0 = 0;
+    mem_free((void *)p->gcia);
+    p->gcia = 0;
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1783,6 +1786,21 @@ long guest_call(u32 op, u32 a, u32 b)
         cache_flush_code();
         return 0;
     }
+    if (op == GUEST_ALLOW) {
+        if (c->uid)
+            return -EPERM;
+        c->gchips = 1;
+        return 0;
+    }
+    if (op == GUEST_CHIPS) {            /* D57 22: a player writes Paula itself. The chips' DMA reaches all memory, so it
+                                         * is as ZINE's whole machine: root and the group zine only, never MMU=STRICT */
+        if (!mmu_on)
+            return 0;                   /* (nothing holds a program off the chips) */
+        if (!c->gchips || !c->g4 || mmu_strict)
+            return -EPERM;
+        mmu_ungrant(c, 0xDFF000u);
+        return mmu_grant(c, 0xDFF000u, 0xDFF200u, a ? G_IO : G_IO | G_RO);
+    }
 #ifdef DIAG_IRQSTORM                    /* (tools/kern-test.sh guest4: what a reset would find at address 4) */
     if (op == 0x570004)
         return *(volatile s32 *)4;
@@ -1810,13 +1828,27 @@ long guest_call(u32 op, u32 a, u32 b)
             z[1] = a;
             cache_push_range((u32)z, (u32)z + MMU_PG);
         }
+        /* D57 22: the CIAs' addresses and the clock's (0xDC0000: read as a random number's seed) show a page of its own
+         * too (0xBFD000 the even bytes, 0xBFE001 the odd ones), so
+         * a program's LED, mouse button and timer accesses do no harm; ZINE reads the timer's latch there */
+        u8 *q = mem_alloc(MMU_PG, MEM_USER, 0);
+        if (q) {
+            memset(q, 0xFF, MMU_PG);
+            for (u32 i = 0x800; i < MMU_PG; i++)
+                q[i] = 0;               /* (the clock, the serial byte, the interrupts, both control registers) */
+            cache_push_range((u32)q, (u32)q + MMU_PG);
+        }
+        c->gcia = (u32)q;
         c->g0 = (u32)z;
-        if (!z || mmu_grant(c, 0, MMU_PG, G_RO) < 0) {
+        if (!z || !q || mmu_grant(c, 0, MMU_PG, G_RO) < 0) {
             mem_free(z);
-            c->g0 = 0;
+            mem_free(q);
+            c->g0 = c->gcia = 0;
             kfree(f);
             return -ENOMEM;
         }
+        if (!mmu_strict)                /* D57 22: the chips to read (the beam's place, PAL or NTSC); a write is a fault */
+            mmu_grant(c, 0xDFF000u, 0xDFF200u, G_IO | G_RO);
     }
     u16 s = irq_save();
     c->g4 = a;

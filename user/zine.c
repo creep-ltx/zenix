@@ -583,6 +583,8 @@ static int guest(int argc, char **argv, int wb)
 {
     if (argc < 2)
         zusage(USAGE_G);
+    if (sys_getuid() == 0 || in_zine_group())
+        sys3(103, 3, 0, 0);     /* SYS_guest GUEST_ALLOW (D57 22): a player may have the sound chip, memory protection or not */
     if (sys_setuid((u32)sys_getuid()) < 0)
         die("zine: %s", zwhy("permission denied"));
     char *av[64];

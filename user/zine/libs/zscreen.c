@@ -2482,7 +2482,7 @@ u32 c_NextDisplayInfo(u32 id)
 }
 u32 c_GetDisplayInfoData(u32 handle, u8 *buf, u32 size, u32 tag, u32 id)
 {
-    if (handle && id == INVALID_ID)
+    if (handle)                         /* (the ID counts only without a handle: the autodoc) */
         id = (handle ^ 0x5A000000u) & 0x7FFFFFFFu;
     int w, h, d;
     if (!buf || mode_dims(id, &w, &h, &d) < 0)
@@ -2503,6 +2503,14 @@ u32 c_GetDisplayInfoData(u32 handle, u8 *buf, u32 size, u32 tag, u32 id)
         P16(t, 16) = (u16)d, P16(t, 18) = 16, P16(t, 20) = 1, P16(t, 22) = 4096, P16(t, 24) = 4096;
         for (int r = 0; r < 5; r++)
             P16(t, 26 + 8 * r) = 0, P16(t, 28 + 8 * r) = 0, P16(t, 30 + 8 * r) = (u16)(w - 1), P16(t, 32 + 8 * r) = (u16)(h - 1);
+    } else if (tag == 0x80002000u) {    /* DTAG_MNTR: MonitorInfo, 96 bytes (22: HippoPlayer divides by its rows) */
+        int ntsc = (id & MONITOR_MASK ? id & MONITOR_MASK : monitor()) == NTSC_MONITOR;
+        n = 96;
+        P16(t, 20) = P16(t, 76) = 129, P16(t, 22) = P16(t, 78) = 44;    /* the view's position, the default one */
+        P16(t, 24) = P16(t, 26) = 22;
+        P16(t, 36) = ntsc ? 262 : 312, P16(t, 38) = 227;                /* a frame's rows, a row's colour clocks */
+        P16(t, 40) = ntsc ? 21 : 29;
+        P32(t, 80) = id;
     } else if (tag == 0x80003000u) {    /* DTAG_NAME: NameInfo, 56 bytes */
         n = 56;
         char *p = str((char *)t + 16, (id & MONITOR_MASK) == NTSC_MONITOR ? "NTSC:" : "PAL:");

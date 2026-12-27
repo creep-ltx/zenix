@@ -305,6 +305,10 @@ void gx_wake(u8 *t, u32 sigs)
 
 void c_Signal(u8 *t, u32 sigs)
 {
+    if (gx_async) {
+        gx_defer(0, t, sigs);
+        return;
+    }
     gx_wake(t, sigs);
     gx_resched();
 }
@@ -313,6 +317,8 @@ u32 c_Wait(u32 mask)
 {
     u8 *t = THIS;
     for (;;) {
+        gx_ints(gx_now());              /* (a program that never waits long: its interrupts too) */
+        gx_deferred();
         fold_breaks();
         u32 got = P32(t, ZO_Task_tc_SigRecvd) & mask;
         if (got) {
@@ -602,6 +608,7 @@ static void vgone(void)                 /* the display gone: WaitTOF's tasks wok
 void gx_idle(void)
 {
     for (;;) {
+        gx_deferred();
         gx_pump();
         u32 vc;
         if (vdue(&vc, -1)) {            /* (21.1: a vertical blank awaited: the count's tasks and messages first) */
@@ -624,6 +631,7 @@ void gx_idle(void)
         }
         if (gx_zc)
             gx_zc->drain();             /* console windows' keys: their echo, Ctrl-C (19.4) */
+        s32 t4 = gx_ints(now);
         fold_breaks();
         if (READY->head->succ)
             return;
@@ -634,6 +642,8 @@ void gx_idle(void)
             ticks = t2;
         if (t3 >= 0 && t3 < ticks)
             ticks = t3;
+        if (t4 >= 0 && t4 < ticks)
+            ticks = t4;
         if (ticks > 20)
             ticks = 20;
         if (ticks < 1)
@@ -670,7 +680,13 @@ static void put(u8 *p, u8 *m, u8 type)
     else
         gx_softint(p);
 }
-void c_PutMsg(u8 *p, u8 *m) { put(p, m, NT_MESSAGE); }
+void c_PutMsg(u8 *p, u8 *m)
+{
+    if (gx_async)
+        gx_defer(1, p, (u32)m);
+    else
+        put(p, m, NT_MESSAGE);
+}
 /* PA_SOFTINT (17.12 finding 1): the port's soft interrupt's code at once (a1 is_Data, a6 ExecBase), on whichever task
  * put the message, as exec runs it after the PutMsg; it may put and reply messages, never wait. Other ports: nothing */
 void gx_softint(u8 *p)
@@ -693,6 +709,10 @@ u32 c_GetMsg(u8 *p)
 
 void c_ReplyMsg(u8 *m)
 {
+    if (m && gx_async) {
+        gx_defer(2, m, 0);
+        return;
+    }
     if (!m || gx_imsg_reply(m))
         return;
     u8 *rp = (u8 *)P32(m, ZO_Message_mn_ReplyPort);

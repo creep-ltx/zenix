@@ -75,3 +75,85 @@ void g_ApplyTagChanges(u32 *list, u32 *chg)
             o[1] = t[1];
     }
 }
+
+/* graphics' VideoControl(cm a0, tags a1) (-708) for the desktop's windows (22): the questions a program asks of a
+ * screen's ColorMap are answered (its mode's ID, its ViewPort, everything else 0: no genlock, no blanked border, the
+ * default sprites); what would change the display is the desktop's and is left alone. 0, as for a list understood */
+u32 g_VideoControl(u8 *cm, u32 *t)
+{
+    for (int n = 0; cm && t && n < 200; n++) {
+        u32 tag = t[0];
+        if (tag == 0)
+            break;
+        if (tag == 2) {                 /* TAG_MORE */
+            t = (u32 *)t[1];
+            continue;
+        }
+        if (tag == 3)                   /* TAG_SKIP */
+            t += 2 * t[1];
+        else if (tag == 0x80000020u)    /* VTAG_VPMODEID_GET */
+            t[1] = P8(cm, 1) == 2 ? P32(cm, 36) : ~0u;
+        else if (tag == 0x80000013u) {  /* VTAG_VIEWPORTEXTRA_GET: DisplayClip the part seen, the whole ViewPort (reqtools
+                                         * sizes its requesters by it) */
+            static u8 vpe[72];
+            const u8 *vp = (const u8 *)P32(cm, 20);
+            P32(vpe, 24) = (u32)vp;
+            P16(vpe, 32) = vp ? (u16)(P16(vp, 24) - 1) : 639, P16(vpe, 34) = vp ? (u16)(P16(vp, 26) - 1) : 255;
+            t[1] = (u32)vpe;
+        } else if (tag == 0x8000001Bu)  /* VTAG_ATTACH_CM_GET */
+            t[1] = P32(cm, 20);
+        else if (tag == 0x80000037u) {  /* VTAG_IMMEDIATE: 0, no MakeVPort needed */
+            if (t[1])
+                *(u32 *)t[1] = 0;
+        } else {                        /* the other questions (graphics/videocontrol.h's VTAG_*_GET) */
+            static const u8 get[] = { 0x0F, 0x11, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1C, 0x1D, 0x23, 0x26, 0x27,
+                                      0x28, 0x29, 0x2E, 0x32, 0x34, 0x36, 0x39, 0x3C };
+            for (u32 i = 0; i < sizeof get; i++)
+                if (tag == 0x80000000u + get[i])
+                    t[1] = 0;
+        }
+        t += 2;
+    }
+    return 0;
+}
+
+/* ScalerDiv(factor d0, numerator d1, denominator d2) (-684): factor * numerator / denominator, to the nearest, >= 1 */
+u32 g_ScalerDiv(u32 f, u32 n, u32 d)
+{
+    f = (u16)f, n = (u16)n, d = (u16)d;
+    u32 r = d ? (f * n + d / 2) / d : 0;
+    return r ? r : 1;
+}
+/* BitMapScale(bitScaleArgs a0) (-678): a part of one BitMap made larger or smaller into another; the size it got is
+ * written back. Planes in ordinary memory: a pixel at a time, by the CPU */
+void g_BitMapScale(u8 *a)
+{
+    if (!a)
+        return;
+    u32 sx = P16(a, 0), sy = P16(a, 2), sw = P16(a, 4), sh = P16(a, 6), dx = P16(a, 12), dy = P16(a, 14);
+    u32 dw = g_ScalerDiv(sw, P16(a, 20), P16(a, 8)), dh = g_ScalerDiv(sh, P16(a, 22), P16(a, 10));
+    const u8 *s = (const u8 *)P32(a, 24);
+    u8 *d = (u8 *)P32(a, 28);
+    P16(a, 16) = (u16)dw, P16(a, 18) = (u16)dh;
+    if (!s || !d || !sw || !sh)
+        return;
+    u32 sb = P16(s, 0), db = P16(d, 0), deep = P8(s, 5) < P8(d, 5) ? P8(s, 5) : P8(d, 5);
+    for (u32 y = 0; y < dh && dy + y < P16(d, 2); y++) {
+        u32 fy = sy + y * sh / dh;
+        for (u32 p = 0; p < deep && p < 8 && fy < P16(s, 2); p++) {
+            const u8 *sp = (const u8 *)P32(s, 8 + 4 * p);
+            u8 *dp = (u8 *)P32(d, 8 + 4 * p);
+            if (!dp || !sp)
+                continue;
+            dp += (dy + y) * db;
+            u32 e = 0, fx = sx;         /* (x * sw / dw without a division a pixel) */
+            for (u32 x = dx; x < dx + dw && x < db * 8; x++) {
+                u8 m = (u8)(0x80 >> (x & 7));
+                int on = sp == (const u8 *)~0u ? 1 : fx < sb * 8 ? (sp[fy * sb + (fx >> 3)] << (fx & 7)) & 0x80 : 0;
+                dp[x >> 3] = on ? dp[x >> 3] | m : dp[x >> 3] & (u8)~m;
+                for (e += sw; e >= dw; e -= dw)
+                    fx++;
+            }
+        }
+    }
+}
