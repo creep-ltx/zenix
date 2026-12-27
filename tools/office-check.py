@@ -444,7 +444,7 @@ def run_check(out, serial, parts):
         i = max([0] + [i for i, x in enumerate(say) if x.startswith("saved kept.zsheet")])
         check(any(x.startswith("opened kept.zsheet") for x in say[i:]), "kept: File, Recent opens it again")
         u = open(out + "/recent.txt").read()
-        check(u == "/root/zo/kept.zsheet\n", "kept: the file of recent documents: %r" % u)
+        check(u.startswith("/root/zo/kept.zsheet\n") and u.count("/kept.zsheet") == 1 and ("chart" in parts or u.count("\n") == 1), "kept: the file of recent documents, the newest first, once: %r" % u)     # (the parts before it in the same boot opened some too)
         u = open(out + "/unsaved.txt").read()
         check("not found" not in u and "zenith-sheet-" not in u, "kept: no copy is left after it: %s" % u[-200:])
         p = [pixels(out, "kept-" + n, 800, 600) for n in ("asked", "back")]
