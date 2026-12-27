@@ -192,6 +192,7 @@ struct win {
     struct region vis;          /* what of the whole window (frame, shadow) is on the screen */
     struct rect clip;           /* the client's O_CLIP, inside-relative (x1 0: none) */
     char *menu;                 /* DPY_MENU's text (malloc'd), 0 none */
+    s16 tabw;                    /* DS2_TAB: the tab's width its title asks for (Zenith) */
     u16 nmenu;
     u8 lifted;                  /* in playfield 2 for the chips' drag: not shown on the screen's planes */
     void *ptr;                  /* D57 21.3: a WK_GUEST window's own pointer (WS_POINTER, a struct dpyptr malloc'd), 0 none */

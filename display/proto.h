@@ -653,6 +653,8 @@ struct dpystyle2 {
 #define DS2_CENTRE      1        /* the title centred in its bar (else after the left gadgets) */
 #define DS2_TEXTBG      2        /* (D122) the title on a fill of frame_rgb (a gap of 2 pixels round it), over a
                                   * patterned bar: Workbench 1.3's stripes */
+#define DS2_TAB         4        /* the title bar is a tab at the frame's top left, as wide as its title and gadgets need
+                                  * (their places from the tab's edges); rtop is then 0 */
 
 /* a screen of its own (DPY_SCREEN, DESIGN D55 section 3) */
 struct dpyscr {

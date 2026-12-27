@@ -97,6 +97,14 @@ for t in sorted(os.listdir(ref)):
     check(r >= 4.5, '%s: %s on its menu-select picture: contrast %.2f, under 4.5' % (t, mt, r))
     ls = open(os.path.join(ref, t, 'theme')).read().split('\n')
     dt = 'text' if any('default-text text' == x.strip() for x in ls) else 'accent-text'
+    for st, wt in (('button-normal', 'text'), ('button-pressed', 'text')):   # (the panel's button of the focused window too)
+        ms = Image.open(os.path.join(ref, t, st + '.png')).convert('RGB')
+        mr, mg, mb = ms.getpixel((ms.width // 2, ms.height // 2))
+        r = ratio(col[wt], mr << 16 | mg << 8 | mb)
+        k = 2.3 if t == 'wb13' else 3.0         # (Workbench 1.3's white on orange: one of its four colours)
+        check(r >= k, '%s: %s on its %s picture: contrast %.2f, under %.1f' % (t, wt, st, r, k))
+    gx = [int(x.split()[3]) for x in ls if re.match(r'gadget \w+ (left|right) ', x)]
+    check(all(0 < x < 128 for x in gx), '%s: a gadget\'s place outside 1-127 (it would not be shown)' % t)
     for st in ('default', 'default-hover'):     # the default button's words on its picture
         ms = Image.open(os.path.join(ref, t, st + '.png')).convert('RGB')
         mr, mg, mb = ms.getpixel((ms.width // 2, ms.height // 2))

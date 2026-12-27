@@ -300,6 +300,7 @@ FAMILIES = [
     ("zenith-theme-cde", "a Zenith theme in the look of CDE, the Unix workstations' desktop", ""),
     ("zenith-theme-gem", "a Zenith theme in the look of the Atari ST's GEM", ""),
     ("zenith-theme-warp", "a Zenith theme in the look of OS/2 Warp", ""),
+    ("zenith-theme-beos", "a Zenith theme in the look of BeOS", ""),
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
     ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
@@ -369,7 +370,8 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                "zenith-theme-w2k": theme_files("w2k"),
                "zenith-theme-platinum": theme_files("platinum"),
                "zenith-theme-nextstep": theme_files("nextstep"), "zenith-theme-cde": theme_files("cde"),
-               "zenith-theme-gem": theme_files("gem"), "zenith-theme-warp": theme_files("warp")}
+               "zenith-theme-gem": theme_files("gem"), "zenith-theme-warp": theme_files("warp"),
+               "zenith-theme-beos": theme_files("beos")}
 # a family's tree staged in the build directory, every file under it at the same path (DESIGN D52 section 2: the
 # development package's C library, start-up code and headers, tools/mkdevel.sh)
 FAMILY_TREE = {"devel": "devel",
@@ -575,7 +577,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith": ["desktop", "zenith-wb"],      # (zenith-wb: who had the themes in zenith keeps them)
                "zenith-theme-w2k": ["zenith"], "zenith-theme-platinum": ["zenith"],
                "zenith-theme-nextstep": ["zenith"], "zenith-theme-cde": ["zenith"], "zenith-theme-gem": ["zenith"],
-               "zenith-theme-warp": ["zenith"], "zenith-dev": ["zenith", "devel", "make"],
+               "zenith-theme-warp": ["zenith"], "zenith-theme-beos": ["zenith"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
                "zenith-sheet": ["zenith"],

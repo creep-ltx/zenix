@@ -31,8 +31,9 @@ GADGETS = {
                  ('size', -12, -12, 12, 12)],
     'cde': [('close', 6, 6, 20, 20), ('minimize', -46, 6, 20, 20), ('maximize', -26, 6, 20, 20),
             ('size', -12, -12, 12, 12)],
-    'gem': [('close', 0, 1, 19, 17), ('minimize', -37, 1, 19, 17), ('maximize', -19, 1, 19, 17),
+    'gem': [('close', 1, 1, 19, 17), ('minimize', -37, 1, 19, 17), ('maximize', -19, 1, 19, 17),
             ('size', -12, -12, 12, 12)],
+    'beos': [('close', 4, 3, 13, 13), ('maximize', -17, 3, 13, 13), ('size', -12, -12, 12, 12)],
     'warp': [('minimize', -64, 4, 20, 20), ('maximize', -44, 4, 20, 20), ('close', -24, 4, 20, 20),
              ('size', -12, -12, 12, 12)],
 }
@@ -219,10 +220,13 @@ def checks(out, serial, themes):
             check("ztgallery: icons 43 of 43 found" in text, "%s: every icon found at 16 and 32" % tag)
             g, fr = gadgets_of(text)
             ok = fr is not None
+            if th == "beos" and ok:     # (title-tab: the title bar a tab as wide as its title and gadgets)
+                tw = g.get("title", (0, 0, 0, 0))[2]
+                check(60 <= tw < fr[2] - 20, "%s: the title bar is a tab, %d wide on a frame of %d" % (tag, tw, fr[2]))
             for name, x, y, w, h in GADGETS[th]:
                 if not ok:
                     break
-                ex = fr[0] + (x if x >= 0 else fr[2] + x)
+                ex = fr[0] + (x if x >= 0 else (g["title"][2] if th == "beos" and name != "size" else fr[2]) + x)
                 ey = fr[1] + (y if y >= 0 else fr[3] + y)
                 got = g.get(name)
                 ok = got == (ex, ey, w, h)

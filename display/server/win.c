@@ -69,13 +69,24 @@ void win_inside(const struct win *w, struct rect *r)
     r->y1 = (s16)(r->y0 + w->ih);
 }
 #ifdef ZENITH
+/* DS2_TAB (docs/d122-workbench-themes.md 3.10): the title bar is a tab on the frame's top left, as wide as its title and
+ * its gadgets need; what is beside it is not the window's. w->tabw: the width its title asks for (tab_new) */
+static int tabbed(const struct win *w) { return st2on && (st2.flags & DS2_TAB) && st2.title && framed(w); }
+/* the title bar's rectangle: the frame's top lines, a tab's only its width; its gadgets' places are from its edges */
+static void title_rect(const struct win *w, struct rect *t)
+{
+    win_frame_rect(w, t);
+    t->y1 = (s16)(t->y0 + st2.title);
+    if (tabbed(w) && t->x0 + w->tabw < t->x1)
+        t->x1 = (s16)(t->x0 + w->tabw);
+}
 /* D70: the see-through corners' sizes of w's frame (at most half its width and height) */
 static void corners(const struct win *w, int *rt, int *rb)
 {
     struct rect f;
     win_frame_rect(w, &f);
     int fw = f.x1 - f.x0, fh = f.y1 - f.y0, m = (fw < fh ? fw : fh) / 2;
-    *rt = st2.rtop < m ? st2.rtop : m;
+    *rt = tabbed(w) ? 0 : st2.rtop < m ? st2.rtop : m;
     *rb = st2.rbot < m ? st2.rbot : m;
 }
 #endif
@@ -89,6 +100,10 @@ static int outer(const struct win *w, struct rect *o)
         struct rect f = o[0];
         int rt, rb, n = 0;
         corners(w, &rt, &rb);
+        if (tabbed(w)) {                /* (the tab, then the frame under it) */
+            title_rect(w, &o[n++]);
+            f.y0 = (s16)(f.y0 + st2.title);
+        }
         if (rt)
             o[n++] = (struct rect){ (s16)(f.x0 + rt), f.y0, (s16)(f.x1 - rt), (s16)(f.y0 + rt) };
         o[n++] = (struct rect){ f.x0, (s16)(f.y0 + rt), f.x1, (s16)(f.y1 - rb) };
@@ -181,6 +196,13 @@ static void calc_vis(void)
         win_frame_rect(w, &v->fr);
         bounds(w, &v->sh);
         rg_set(&v->rg, &v->sh);
+        if (tabbed(w)) {                /* (beside a tab: nothing of the frame's to blend) */
+            struct rect t, no = v->fr;
+            title_rect(w, &t);
+            no.x0 = t.x1;
+            no.y1 = t.y1;
+            rg_sub(&v->rg, &no);
+        }
         for (int i = 0, n = outer(w, o); i < n; i++)
             rg_sub(&v->rg, &o[i]);
         for (int j = k + 1; j < norder && v->rg.n; j++) {
@@ -245,8 +267,13 @@ static struct bm *gad2(int i, int st)
     struct bm *b = st ? s2img(gad2_id(i, st)) : 0;
     return b ? b : s2img(gad2_id(i, 0));
 }
-static int gad2_rect(int i, const struct rect *f, struct rect *d)
+static int gad2_rect(int i, const struct win *w, struct rect *d)
 {
+    struct rect fr, *f = &fr;
+    if (i == GSIZE)
+        win_frame_rect(w, f);
+    else
+        title_rect(w, f);
     struct bm *b = gad2_place(i) ? gad2(i, 0) : 0;
     if (!b)
         return 0;
@@ -260,6 +287,35 @@ static int gad2_rect(int i, const struct rect *f, struct rect *d)
     d->x1 = (s16)(d->x0 + b->w);
     d->y1 = (s16)(d->y0 + b->h);
     return 1;
+}
+/* the title's room in t, the title bar: between the gadgets, st2.tpad from them and from the edges */
+static void title_room(const struct win *w, const struct rect *t, int *lx, int *rx)
+{
+    struct rect d;
+    int pad = st2.tpad;
+    *lx = t->x0 + pad;
+    *rx = t->x1 - pad;
+    for (int i = 0; i < NGAD2 - 1; i++)
+        if (gad2_rect(i, w, &d)) {
+            if (gad2_place(i) < 128 && d.x1 + pad > *lx) *lx = d.x1 + pad;
+            if (gad2_place(i) >= 128 && d.x0 - pad < *rx) *rx = d.x0 - pad;
+        }
+}
+/* the width s's title asks of its tab, noted (a new title, a new style) -> 1 if it is another one */
+static int tab_new(int s)
+{
+    struct win *w = &wins[s];
+    struct rect f;
+    int lx, rx, was = w->tabw;
+    if (!tabbed(w))
+        return 0;
+    w->tabw = 0x7FFF;                 /* (the room beside the title, measured on the whole width) */
+    title_rect(w, &f);
+    title_room(w, &f, &lx, &rx);
+    int n = (lx - f.x0) + font_rw(font_rok(st2.font ? st2.font : DPYF_UI), (const u8 *)w->title, strlen(w->title)) +
+            (f.x1 - rx);
+    w->tabw = (s16)(n < 0x7000 ? n : 0x7000);
+    return w->tabw != was;
 }
 static int mr_slot = -1, mr_id, mr_open;        /* the row whose title mr_open is drawn as open (its menu is) */
 static int mr_openof(const struct win *w) { return mr_slot >= 0 && w == &wins[mr_slot] && w->id == mr_id ? mr_open : -1; }
@@ -330,6 +386,19 @@ static void frame_paint2(struct win *w, const struct rect *c)
     struct region b;                    /* the border: the frame minus the inside, opaque */
     rg_set(&b, &f);
     rg_sub(&b, &in);
+    struct rect bar, rest = f;
+    title_rect(w, &bar);
+    if (tabbed(w)) {                    /* the tab: the picture's top lines at the tab's width; the rest at the frame's */
+        struct rect t = { bar.x0, bar.y0, bar.x1, f.y1 };
+        if (r_and(&k, &bar, c)) {
+            if (fi)
+                bm_nine(&scr, fi, st2.fins[0], st2.fins[1], st2.fins[2], st2.fins[3], &t, &k, 255, DPN_COPY);
+            else
+                bm_rfill(&scr, &k, st2.frame_rgb[act] | 0xFF000000u);
+        }
+        rest.y1 = bar.y1;
+        rg_sub(&b, &rest);
+    }
     if (mrow_rect(w, &k)) {
         rg_sub(&b, &k);
         mrow_paint(w, c);
@@ -341,18 +410,13 @@ static void frame_paint2(struct win *w, const struct rect *c)
             else
                 bm_rfill(&scr, &k, st2.frame_rgb[act] | 0xFF000000u);
         }
-    struct rect bar = { f.x0, f.y0, f.x1, (s16)(f.y0 + st2.title) };
     if (!st2.title || !r_and(&kb, &bar, c))
         return;
-    int pad = st2.tpad, lx = f.x0 + pad, rx = f.x1 - pad;  /* the title between the gadgets */
-    for (int i = 0; i < NGAD2 - 1; i++)
-        if (gad2_rect(i, &f, &d)) {
-            if (gad2_place(i) < 128 && d.x1 + pad > lx) lx = d.x1 + pad;
-            if (gad2_place(i) >= 128 && d.x0 - pad < rx) rx = d.x0 - pad;
-        }
+    int lx, rx;
+    title_room(w, &bar, &lx, &rx);
     int tf = font_rok(st2.font ? st2.font : DPYF_UI), fh = font_rh(tf), tw;
     u32 tn = font_rfit(tf, (const u8 *)w->title, strlen(w->title), rx > lx ? rx - lx : 0, &tw);
-    int x = st2.flags & DS2_CENTRE ? (f.x0 + f.x1 - tw) / 2 : lx;
+    int x = st2.flags & DS2_CENTRE ? (bar.x0 + bar.x1 - tw) / 2 : lx;
     if (x + tw > rx) x = rx - tw;
     if (x < lx) x = lx;
     int y = st2.ty ? f.y0 + st2.ty : f.y0 + (st2.title - fh) / 2;
@@ -367,25 +431,24 @@ static void frame_paint2(struct win *w, const struct rect *c)
     }
     for (int i = 0; i < NGAD2 - 1; i++) {
         struct bm *g = gad2(i, s == gad_slot && i == gad_g ? gad_st : 0);
-        if (g && gad2_rect(i, &f, &d) && r_and(&k, &d, &kb))
+        if (g && gad2_rect(i, w, &d) && r_and(&k, &d, &kb))
             bm_rimage(g, 0, k.x0 - d.x0, k.y0 - d.y0, &scr, &k, 255);
     }
 }
 /* D122: the size gadget in the frame's bottom right corner (outside the title bar), clipped to c */
 static void size_paint2(struct win *w, const struct rect *c)
 {
-    struct rect f, d, k;
+    struct rect d, k;
     int s = (int)(w - wins);
     if (!st2.gad2[3 * (GSIZE - 3)])
         return;
-    win_frame_rect(w, &f);
     struct bm *g = gad2(GSIZE, s == gad_slot && gad_g == GSIZE ? gad_st : 0);
-    if (!g || !gad2_rect(GSIZE, &f, &d) || !r_and(&d, &d, c))
+    if (!g || !gad2_rect(GSIZE, w, &d) || !r_and(&d, &d, c))
         return;
     struct rect in, k0;
     struct region b;                    /* (only on the border: never over the inside, the program's) */
     win_inside(w, &in);
-    gad2_rect(GSIZE, &f, &k0);
+    gad2_rect(GSIZE, w, &k0);
     rg_set(&b, &d);
     rg_sub(&b, &in);
     for (int i = 0; i < b.n; i++)
@@ -953,6 +1016,9 @@ int win_new(int cl, const struct dpywin *d)
     w->stepw = d->stepw; w->steph = d->steph;
     memcpy(w->title, d->title, DPY_TITLE);
     w->title[DPY_TITLE - 1] = 0;
+#ifdef ZENITH
+    tab_new(s);
+#endif
     int iw = d->w ? d->w : 160, ih = d->h ? d->h : 80;
     if (w->kind == WK_DESKTOP) { iw = scr.w; ih = scr.h; }
     if (w->kind == WK_BAR && !d->w) iw = scr.w;    /* a bar: the screen's width unless asked (a menu: its own) */
@@ -1171,6 +1237,18 @@ void win_title(int s)
         return;
     struct rect fb;
     bounds(w, &fb);
+#ifdef ZENITH
+    int was = w->tabw;
+    if (tab_new(s)) {                   /* the tab's width: what is under it shows more or less */
+        int now = w->tabw;
+        w->tabw = (s16)was;
+        before();
+        w->tabw = (s16)now;
+        after(&fb);
+        if (!shown(w))
+            return;
+    }
+#endif
     su_touch(s, &fb);
     drag_hide();
     for (int i = 0; i < w->vis.n; i++)
@@ -1204,6 +1282,9 @@ void win_style2(const struct dpystyle2 *st)
         st2 = *st;
     st2on = st != 0;
     gad_slot = -1;
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].id)
+            tab_new(i);
     for (int i = 0; i < NWIN; i++) {
         if (i != dkeep)                 /* (a moving window's copy is its drag's source) */
             bm_free(&wins[i].back);
@@ -1221,12 +1302,11 @@ void win_style2(const struct dpystyle2 *st)
 }
 int win_gadget_at(int s, int x, int y)
 {
-    struct rect f, d;
+    struct rect d;
     if (!st2on || s < 0 || !framed(&wins[s]))
         return -1;
-    win_frame_rect(&wins[s], &f);
     for (int i = 0; i < NGAD2; i++)
-        if (gad2_rect(i, &f, &d) && x >= d.x0 && x < d.x1 && y >= d.y0 && y < d.y1)
+        if (gad2_rect(i, &wins[s], &d) && x >= d.x0 && x < d.x1 && y >= d.y0 && y < d.y1)
             return i;
     return -1;
 }
@@ -1246,13 +1326,13 @@ int win_gadgets_ui(int s, char *t, int cap)
         return 0;
     win_frame_rect(&wins[s], &f);
     for (int i = 0; i < 9; i++) {
-        if (i != 3 && i != 4 && !gad2_rect(gi[i], &f, &d))
+        if (i != 3 && i != 4 && !gad2_rect(gi[i], &wins[s], &d))
             continue;
         if (i == 3) {                   /* (the title bar: dragged by it) */
             if (!st2.title)
                 continue;
-            d = (struct rect){ f.x0, f.y0, f.x1, (s16)(f.y0 + st2.title) };
-        } else if (i == 4 && !gad2_rect(GSIZE, &f, &d))     /* (win_at's corner, or the size gadget: a resize) */
+            title_rect(&wins[s], &d);
+        } else if (i == 4 && !gad2_rect(GSIZE, &wins[s], &d))     /* (win_at's corner, or the size gadget: a resize) */
             d = (struct rect){ (s16)(f.x1 - 12), (s16)(f.y1 - 12), f.x1, f.y1 };
         char l[64];
         int k = snprintf(l, sizeof l, "%s\t%d\t%d\t%d\t%d\t-\t%d\t%s\t\n", kd[i], d.x0 - f.x0, d.y0 - f.y0,
@@ -1267,11 +1347,10 @@ int win_gadgets_ui(int s, char *t, int cap)
 static void gad_paint(int s, int g)
 {
     struct win *w = &wins[s];
-    struct rect f, d, c;
+    struct rect d, c;
     if (!w->id || !shown(w) || !framed(w))
         return;
-    win_frame_rect(w, &f);
-    if (!gad2_rect(g, &f, &d))
+    if (!gad2_rect(g, w, &d))
         return;
     su_touch(s, &d);
     drag_hide();
@@ -1466,6 +1545,14 @@ int win_at(int x, int y, int *part)
         win_inside(w, &in);
         if (x < f.x0 || x >= f.x1 || y < f.y0 || y >= f.y1)
             continue;
+#ifdef ZENITH
+        if (tabbed(w)) {                /* (beside the tab: the window under it) */
+            struct rect t;
+            title_rect(w, &t);
+            if (y < t.y1 && x >= t.x1)
+                continue;
+        }
+#endif
         if (x >= in.x0 && x < in.x1 && y >= in.y0 && y < in.y1) {
             *part = 0;
             return s;

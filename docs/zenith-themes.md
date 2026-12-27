@@ -11,7 +11,7 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
 3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, WB 1.3, WB 3.x and WB 4.x in
-   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE, GEM and Warp in that of other classic desktops: 7) and themes installed as packages.
+   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS in that of other classic desktops: 7) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -66,6 +66,9 @@ the theme was drawn for).
   N` - their line; `gadget-gap N` - the room between gadgets when the user orders them (0-16, 2). Iconify puts the
   window as an icon on the desktop; depth sends it to the back when it is in front, else to the front; front and
   back do one each (Workbench 1.3's pair). (DESIGN D122)
+- `title-tab yes` - the title bar is a tab at the frame's top left, only as wide as its title and gadgets need; beside
+  it the windows under it show. The frame picture's right inset is then the tab's right end in the title bar's rows, and
+  the gadgets at the right count from the tab's right edge. `corners` is 0 at the top (BeOS).
 - `shadow LEFT TOP RIGHT BOTTOM` - how far the shadow reaches.
 - `title-textbg yes` - the window's title drawn on its own fill of the title bar's colour (`title-active`,
   `title-inactive`), for a patterned bar (WB 1.3's stripes).
@@ -156,9 +159,9 @@ from Daylight. To use it, copy the folder: `cp -r /usr/share/doc/zenith/themes/s
 then choose Slate in Settings or in Look's Themes. To make your own from it, copy it under another name, change the
 `name` line, the colours and the pictures.
 
-## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE, GEM and Warp
+## 7. The other classic desktops: W2K, Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS
 
-Six themes in the look of other systems' desktops, a package each (`zenith-theme-w2k` and so on: a theme is some 240 small
+Seven themes in the look of other systems' desktops, a package each (`zenith-theme-w2k` and so on: a theme is some 240 small
 files; Daylight, Heritage and Undercity come with Zenith, the Workbenches in `zenith-wb`; docs/decisions.md, 2026-12-23), drawn by
 tools/mkclassicthemes.py from rectangles, lines and numbers: no picture, icon, pointer, logo or font of the
 originals is in them. The text is Go at 12, the pictures are pixel art doubled for the 2x scale.
@@ -182,7 +185,12 @@ originals is in them. The text is Go at 12, the pictures are pixel art doubled f
 | Controls | light and dark grey bevels with a black shadow, four greys only | mitred two-pixel bevels, lozenge radio buttons, a default button in a hollow | black outlines, a thick one round the default button, chosen things white on black | dark-lined raised buttons, a thick black line round the default one, notebook tabs of coloured paper, petrol bars |
 | Icons | Heritage's drawings in greys | Daylight's drawings, tan folders | Heritage's drawings in black, white and grey | Daylight's drawings, tan folders |
 
-W2K, CDE and Warp suggest `panel-menus window` (the menus in the program's window, as there). The middle of a frame's picture
+BeOS (`beos`): a yellow tab as wide as its title (light grey when inactive, `title-tab`) over a grey border 5 wide, close
+at the tab's left and zoom at its right as small shaded squares (minimise and the others can be added:
+`window-gadgets`), dark-lined grey buttons, the default one in a hollow, blue crosses and focus, Daylight's icons with
+amber folders.
+
+W2K, CDE, Warp and BeOS suggest `panel-menus window` (the menus in the program's window, as there). The middle of a frame's picture
 is stretched, never repeated: GEM's title is lined with whole lines for that reason, not with dots.
 
 A trick worth knowing: Platinum's stripes end at the gadgets because the frame picture's side insets (`inset

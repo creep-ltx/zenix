@@ -40,7 +40,7 @@ title 19
 corners 0 0
 title-centre yes
 title-pad 4
-gadget close left 0
+gadget close left 1
 gadget min right 37
 gadget zoom right 19
 gadget-y 1
@@ -89,8 +89,8 @@ pointer-hot 1 1
 # ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube
 pal8-limit 12
 pal8 #000000 #0A0A0A #141414 #1F1F1F #292929 #333333 #3E3E3E #4A4A4A #555555 #606060 #6C6C6C #777777
-pal8+ #808080 #888888 #939393 #9F9F9F #AAAAAA #B5B5B5 #C1C1C1 #CCCCCC #D4D4D4 #DDDDDD #E8E8E8 #F4F4F4
-pal8+ #FFFFFF
+pal8+ #808080 #888888 #939393 #9F9F9F #AAAAAA #B2B2B2 #BBBBBB #C4C4C4 #CCCCCC #D4D4D4 #DDDDDD #E8E8E8
+pal8+ #F4F4F4 #FFFFFF
 pal8 #FFFFFF #DFF4DF #BFEABF #9FDF9F #80D480 #60CA60 #40BF40 #20B520 #00AA00 #008000 #005500 #002A00
 pal8+ #000000
 pal8 #FFFFFF #F3DBDB #E7B6B6 #DB9292 #CE6D6D #C24949 #B62424 #AA0000

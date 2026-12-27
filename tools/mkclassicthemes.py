@@ -4,7 +4,8 @@
 W2K (Windows 2000: warm grey, two-pixel bevels, blue title gradients, the panel at the bottom), Platinum (Mac OS 8:
 light grey, pinstriped title bars, rounded buttons), NeXTSTEP (black titles, four greys), CDE (the Unix workstations'
 Motif: mitred bevels in blue-grey, a rose active frame), GEM (the Atari's:
-black lines on white) and Warp (OS/2 Warp 4: grey, a petrol title, notebook tabs of coloured paper). The look of each, drawn here from rectangles, lines and numbers:
+black lines on white) Warp (OS/2 Warp 4: grey, a petrol title, notebook tabs of coloured paper) and
+BeOS (a yellow tab as wide as its title over a grey frame). The look of each, drawn here from rectangles, lines and numbers:
 no picture, icon, pointer, logo or font of Microsoft's, Apple's or anyone else's was copied, extracted or traced.
 Pixel art drawn at 1x and doubled for 2x.
 
@@ -636,12 +637,13 @@ def gem(s):
     for g, draw in glyphs.items():
         for st in ('n', 'p'):
             p = PX(19, 17, W if st == 'n' else K)   # (a cell of the title bar with a line at each side)
-            p.r(0, 0, 1, 17, K)
+            if g != 'close':
+                p.r(0, 0, 1, 17, K)     # (close: the frame's own line is at its left)
             p.r(18, 0, 19, 17, K)
             draw(p, K if st == 'n' else W)
             put(t, s, 'gad-%s-%s' % (g, st), p)
     one, two = (1, 1, 1, 1), (2, 2, 2, 2)
-    for name, face in (('button-normal', W), ('button-hover', W), ('button-pressed', K), ('field', W), ('list', W),
+    for name, face in (('button-normal', W), ('button-hover', W), ('button-pressed', '#BBBBBB'), ('field', W), ('list', W),
                        ('menu', W), ('tooltip', W), ('scroll-thumb', W), ('scroll-thumb-hover', W), ('progress-track', W),
                        ('slider-track', W), ('slider-fill', K)):
         p = PX(3, 3)
@@ -651,7 +653,7 @@ def gem(s):
         p = PX(3, 3)
         box(p, 0, 0, 3, 3, W, '#888888')
         put(t, s, name, p, one)
-    for name, face in (('default', W), ('default-hover', W), ('default-pressed', K)):
+    for name, face in (('default', W), ('default-hover', W), ('default-pressed', '#BBBBBB')):
         p = PX(7, 7)                    # (its line three thick)
         box(p, 0, 0, 7, 7, face, K, 3)
         put(t, s, name, p, (3, 3, 3, 3))
@@ -815,6 +817,134 @@ def warp(s):
     return t
 
 
+# ================================================================================================== BeOS
+BF, BL, BD, BK, BY, BYL, BYD = '#D8D8D8', W, '#989898', '#585858', '#FFCB00', '#FFEE90', '#C89000'    # the face, its
+                                        # light, its shadow, the outline; the tab's yellow, its light and its shadow
+
+
+def beos(s):
+    t = Theme('beos', s)
+    # the frame: 19 lines of a tab (its picture's right end is drawn at the tab's right end: title-tab), under it a
+    # border 5 wide: an outline, light, the face, shadow, and a dark line at the inside
+    for act in (1, 0):
+        n, h = 24 + 8 + 24, 19 + 5 + 4 + 5
+        p = PX(n, h, BF)
+        face, l, d = (BY, BYL, BYD) if act else ('#E8E8E8', W, '#B8B8B8')
+        p.r(0, 0, n, 19, BK)
+        p.r(1, 1, n - 1, 19, l)
+        p.r(2, 2, n - 1, 19, d)
+        p.r(2, 2, n - 2, 19, face)
+        p.frame(0, 19, n, h, BK)
+        p.frame(1, 20, n - 1, h - 1, BL, BD)
+        p.frame(4, 23, n - 4, h - 4, BK if act else BD)
+        if act:
+            p.frame(3, 22, n - 3, h - 3, BD, BL)
+        put(t, s, 'frame-active' if act else 'frame-inactive', p, (24, 24, 24, 5))
+
+    def sq(p, x, y, n, st):             # (a little raised square, sunken when pressed, its face shaded to a corner)
+        for j in range(n):
+            for i in range(n):
+                k = (i + j) / (2 * n - 2)
+                p.p(x + i, y + j, mix('#FFF4B0', '#E0A800', k if st == 'n' else 1 - k))
+        p.frame(x, y, x + n, y + n, BYD, W)
+        p.frame(x + 1, y + 1, x + n - 1, y + n - 1, W if st == 'n' else BYD, BYD if st == 'n' else W)
+    glyphs = {
+        'close': lambda p, st: sq(p, 0, 0, 13, st),
+        'zoom': lambda p, st: (sq(p, 0, 0, 8, st), sq(p, 4, 4, 9, st)),
+        'min': lambda p, st: sq(p, 3, 6, 7, st),
+        'iconify': lambda p, st: sq(p, 3, 3, 7, st),
+        'depth': lambda p, st: (sq(p, 4, 4, 9, st), sq(p, 0, 0, 9, st)),
+        'front': lambda p, st: (sq(p, 4, 4, 9, st), sq(p, 0, 0, 9, 'n' if st == 'p' else 'p')),
+        'back': lambda p, st: (sq(p, 0, 0, 9, st), sq(p, 4, 4, 9, 'n' if st == 'p' else 'p')),
+    }
+    for g, draw in glyphs.items():
+        for st in ('n', 'p'):
+            p = PX(13, 13)
+            draw(p, st)
+            put(t, s, 'gad-%s-%s' % (g, st), p)
+    for name, face, up, line in (('button-normal', '#E8E8E8', 1, BK), ('button-hover', '#F4F4F4', 1, BK),
+                                 ('button-pressed', '#B0B0B0', 0, BK), ('button-disabled', '#E8E8E8', 1, BD),
+                                 ('default', '#E8E8E8', 1, K), ('default-hover', '#F4F4F4', 1, K),
+                                 ('default-pressed', '#B0B0B0', 0, K)):
+        d = 2 if name.startswith('default') else 0
+        p = PX(7 + 2 * d, 7 + 2 * d)    # (a dark line with its corners off, a bevel; the default one in a hollow)
+        if d:
+            p.frame(0, 0, 11, 11, BD, BL)
+            p.r(1, 1, 10, 10, BF)
+        motif(p, d, d, 7 + d, 7 + d, face, up, BL, BD, 2)
+        p.frame(d, d, 7 + d, 7 + d, line)
+        if not d:
+            cut(p)
+        put(t, s, name, p, (3 + d, 3 + d, 3 + d, 3 + d))
+    for name, face, up in (('menu', BF, 1), ('scroll-thumb', BF, 1), ('scroll-thumb-hover', '#E8E8E8', 1), ('field', W, 0),
+                           ('list', W, 0), ('field-disabled', BF, 0), ('scroll-track', '#B8B8B8', 0),
+                           ('progress-track', W, 0), ('slider-track', '#B8B8B8', 0), ('slider-fill', '#3296FF', 0)):
+        p = PX(5, 5)
+        motif(p, 0, 0, 5, 5, face, up, BL, BD, 1 if name.startswith('s') else 2)
+        if name in ('menu', 'scroll-thumb', 'scroll-thumb-hover'):
+            p.frame(0, 0, 5, 5, BK)
+            p.frame(1, 1, 4, 4, BL, BD)
+        put(t, s, name, p, (2, 2, 2, 2))
+    p = PX(5, 5, W)
+    p.frame(0, 0, 5, 5, '#0000E5')      # (the keyboard's focus is blue)
+    p.frame(1, 1, 4, 4, '#0000E5')
+    put(t, s, 'field-focus', p, (2, 2, 2, 2))
+    fills(t, s, (('row-select', '#B0B0B0'), ('row-hover', '#E8E8E8'), ('progress-fill', '#3296FF')))
+    put(t, s, 'menu-select', PX(5, 5, '#989898'), (1, 1, 1, 1))
+    p = PX(3, 3, '#FFFFCC')
+    p.frame(0, 0, 3, 3, K)
+    put(t, s, 'tooltip', p, (1, 1, 1, 1))
+    p = PX(5, 5, BF)
+    p.frame(0, 0, 5, 5, BD, BL)
+    p.frame(1, 1, 4, 4, BL, BD)
+    put(t, s, 'group', p, (2, 2, 2, 2))
+    p = PX(4, 4)
+    p.frame(0, 0, 4, 4, '#0000E5')
+    put(t, s, 'focus', p, (1, 1, 1, 1), 2)
+    for name, face in (('slider-knob', '#E8E8E8'), ('slider-knob-hover', W)):
+        p = PX(11, 15)
+        motif(p, 0, 0, 11, 15, face, True, BL, BD, 2)
+        p.frame(0, 0, 11, 15, BK)
+        cut(p)
+        p.r(5, 4, 6, 11, BD)
+        put(t, s, name, p)
+    for on in (0, 1):
+        for hov in (0, 1):
+            nm = '%s%s' % ('on' if on else 'off', '-hover' if hov else '')
+            p = PX(13, 13)
+            motif(p, 0, 0, 13, 13, '#F4F4F4' if hov else W, False, BL, BD, 2)
+            if on:                      # (a blue cross)
+                for i in range(7):
+                    p.r(3 + i, 3 + i, 4 + i + (i < 6), 4 + i, '#0000E5')
+                    p.r(9 - i, 3 + i, 10 - i + (i > 0), 4 + i, '#0000E5')
+            put(t, s, 'check-' + nm, p)
+            p = PX(13, 13)
+            for y in range(13):
+                for x in range(13):
+                    r = ((x - 6) ** 2 + (y - 6) ** 2) ** 0.5
+                    if r < 6.6:
+                        p.p(x, y, (BD if x + y < 12 else BL) if r > 4.9 else '#F4F4F4' if hov else W)
+            if on:
+                p.bits(4, 4, [".###.", "#####", "#####", "#####", ".###."], '#0000E5')
+            put(t, s, 'radio-' + nm, p)
+    p = PX(5, 13)
+    p.r(0, -1, 5, 0, BK)
+    put(t, s, 'tab-bar', p, (2, 0, 2, 2))
+    for name, face, joined in (('tab', '#C0C0C0', False), ('tab-hover', '#CCCCCC', False), ('tab-active', BF, True)):
+        p = PX(11, 12, face)
+        p.frame(0, 0, 11, 13, BK)
+        p.r(1, 1, 10, 2, BL)
+        p.r(1, 1, 2, 12, BL)
+        p.r(9, 2, 10, 12, BD)
+        cut(p, 2)
+        p.p(1, 1, BK)
+        p.p(9, 1, BK)
+        if not joined:
+            p.r(0, -1, 11, 0, BK)
+        put(t, s, name, p, (4, 3, 4, 2))
+    return t
+
+
 THEMES = {
     'w2k': dict(fn=w2k, title='W2K', dark='no', gamma=10, colours=dict(
         desktop='#3A6EA5', window=WF, text=K, **{'text-dim': '#555555'}, accent=WB,
@@ -911,7 +1041,7 @@ THEMES = {
         select=K, field=W, border=K, panel=W, danger='#AA0000', ok='#006600', warn='#884400', shadow=K, group=W),
         metrics=['radius 0', 'border 1', 'scrollbar 4',
                  'frame 1 19 2 2', 'title 19', 'corners 0 0', 'title-centre yes', 'title-pad 4',
-                 'gadget close left 0', 'gadget min right 37', 'gadget zoom right 19', 'gadget-y 1',
+                 'gadget close left 1', 'gadget min right 37', 'gadget zoom right 19', 'gadget-y 1',
                  'gadget-gap 0', 'title-band 2 17', 'title-textbg yes', 'menu-text accent', 'default-text text',
                  '', '# the look this theme is drawn for (a user\'s own lines win)',
                  'scroll-arrows yes', 'title-height 19'],
@@ -949,6 +1079,30 @@ THEMES = {
         pointer=(W, K, K), hot=(1, 1), wallpaper=None,
         classic=[OF, K, W, OT, OD, '#E4E4E4', '#A8A8A8', '#A00000', OF, '#900000', '#004C10', '#603800', '#103C90',
                  '#802080', OTL, K]),
+    'beos': dict(fn=beos, title='BeOS', dark='no', gamma=10, colours=dict(
+        desktop='#336698', window=BF, text=K, **{'text-dim': '#505050'}, accent='#0040B0',
+        **{'accent-text': W, 'select-text': K, 'field-text': K, 'panel-text': K, 'title-active': BY,
+           'title-inactive': '#E8E8E8', 'title-text': K, 'title-text-inactive': '#505050'},
+        select='#B0B0B0', field=W, border=BD, panel=BF, danger='#A00000', ok='#005000', warn='#603800', shadow=K,
+        group=BF),
+        metrics=['radius 0', 'border 1', 'scrollbar 4',
+                 'frame 5 24 5 5', 'title 19', 'corners 0 0', 'title-tab yes', 'title-centre no', 'title-pad 8',
+                 'gadget close left 4', 'gadget zoom right 17',
+                 'gadget-y 3', 'gadget-gap 2', 'title-band 5 16', 'default-text text',
+                 '', '# the look this theme is drawn for (a user\'s own lines win)',
+                 'scroll-arrows yes', 'title-height 24',
+                 '', '# suggested, never set by the theme: zenith-look\'s Themes page writes it on a click',
+                 'suggest panel-menus window'],
+        fonts=['font-ui go 12', 'font-bold go-medium 12', 'font-title go-medium 12', 'font-mono go-mono 12',
+               'font-small go 11', 'font-head go-medium 16', 'font-italic go-italic 12'],
+        term=dict(palette=[W, '#A00000', '#006820', '#705000', '#0040B0', '#802080', '#006878', K,
+                           '#606060', '#C00000', '#008030', '#806000', '#2050D0', '#A030A0', '#107890', '#333333'],
+                  cursor='#0040B0', select='#CCCCCC', font='go-mono 12'),
+        syntax=dict(keyword='#0040B0', type='#006878', comment='#606060', string='#006820', number='#802080',
+                    preproc='#A00000', special='#705000', add='#006820', delete='#A00000', line='#EEEEEE', gutter='#666666'),
+        pointer=(W, K, K), hot=(1, 1), wallpaper=None,
+        classic=[BF, K, W, '#0040B0', BD, '#E8E8E8', '#B0B0B0', '#A00000', BF, '#A00000', '#005000', '#603800', BY,
+                 '#802080', '#3296FF', K]),
 }
 
 PAL8 = {
@@ -964,9 +1118,14 @@ PAL8 = {
     'cde': (12, [([K, '#1F2023', '#3E4046', CD, '#777B88', CTR, CF, CT, CL, W], 20),
                  ([K, CAD, CA, CAL, W], 24), ([K, '#253640', '#4A6B80', '#A5B5C0', W], 24), ([W, '#8E1010'], 60),
                  ([W, '#004A20'], 60), ([W, '#5A3400'], 60)]),
-    'gem': (12, [([K, '#333333', '#555555', '#777777', '#888888', '#AAAAAA', '#CCCCCC', '#DDDDDD', W], 20),
+    'gem': (12, [([K, '#333333', '#555555', '#777777', '#888888', '#AAAAAA', '#BBBBBB', '#CCCCCC', '#DDDDDD', W], 20),
                  ([W, '#00AA00', K], 50), ([W, '#AA0000'], 60), ([W, '#006600'], 60), ([W, '#884400'], 60)]),
     'warp': (12, [([K, '#202020', '#404040', '#5C5C5C', OD, '#A8A8A8', '#B0B0B0', OF, '#D8D8D8', '#E4E4E4', W], 24),
                   ([K, OTD, OT, OTL, W], 40), ([K, '#163640', '#2C6C7C', '#95B5BD', W], 40), ([K, '#E0DCA0', W], 60),
                   ([W, '#900000'], 60), ([W, '#004C10'], 60), ([W, '#603800'], 60)]),
+    'beos': (12, [([K, '#303030', '#505050', BK, '#707070', BD, '#B0B0B0', '#B8B8B8', '#C0C0C0', '#CCCCCC', BF, '#E8E8E8',
+                    '#F4F4F4', W], 24),
+                  ([BYD, '#E0A800', BY, BYL, '#FFF4B0', W], 30), ([K, '#0040B0', W], 50), ([W, '#0000E5'], 90),
+                  ([K, '#336698', '#99B3CC', W], 40), ([W, '#3296FF'], 60),
+                  ([W, '#A00000'], 60), ([W, '#005000'], 60), ([W, '#603800'], 60)]),
 }

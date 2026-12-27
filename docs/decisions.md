@@ -632,7 +632,7 @@ stops a change to the kernel. The budget stays as the measure: each rise is writ
 Not only the Workbenches: Windows 2000 (the partner's favourite Windows, the last one they used daily), the classic Mac (System
 7, Mac OS 8's Platinum) and other classics (proposed: BeOS, NeXTSTEP, OS/2 Warp, Atari GEM, CDE); each from 4 colours to
 full colour, for both desktops. All drawn by us: no images, fonts or logos of the originals. Built 2026-12-27 for
-Zenith: W2K, Platinum, NeXTSTEP, CDE, GEM and Warp (docs/zenith-themes.md 7).
+Zenith: W2K, Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS (docs/zenith-themes.md 7).
 
 ## 2026-12-27: menus inside the program's window (partner)
 

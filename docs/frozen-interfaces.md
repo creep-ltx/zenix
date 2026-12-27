@@ -1217,6 +1217,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   dpymenurow`: `x`, `y`, `w`, `h`, `n`, `t[31][2]`, shorts, 134 bytes. `EV_WM_FRAME`'s part `FP_MENU` 11 (arg 0: the
   pointer over another title while one is open). The settings' `panel-menus window` (an older session takes it as
   `always`).
+- **The title bar as a tab (branch beos-tab, 2026-12-27; docs/d122-workbench-themes.md 3.10):** `struct dpystyle2`'s flag
+  `DS2_TAB` 4 (an older server draws the whole width); the theme file's line `title-tab yes|no`.
 - **D123 (a theme's look per theme, branch d123-theme-fonts, 2026-12-22; docs/d112-zenith-prefs.md 4.2):** the
   settings' line `[NAME] LINE` (NAME a theme's folder name, 1-23 bytes, no `/`): LINE one of a theme's (`font-*`,
   `colour-*`, `accent`, `background-*`, `wallpaper`, `button-style`, `frame-*`, `slider-style`, `menu-style`,

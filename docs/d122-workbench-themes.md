@@ -159,6 +159,15 @@ draws the row as a part of the frame.
 - **Cost:** nothing while the setting is not `window` (one test a frame). With it, the settings' change makes the theme's
   pictures again once.
 
+### 3.10 The title bar as a tab (2026-12-27)
+
+`struct dpystyle2`'s flag `DS2_TAB` 4 (a theme's `title-tab yes`; BeOS): the title bar is a tab at the frame's top left, as wide
+as its gadgets, its title and `tpad` between them ask for, at most the frame. The window covers the tab and the frame
+under it: what is beside the tab is not its own (the window under it shows and gets the clicks). The tab is the
+frame picture's top rows drawn at the tab's width, so its right inset is the tab's right end; the gadgets counted from
+the right count from the tab's. A new title changes the width: the windows under it are painted where it shrank.
+Dragging, the size corner and the row of menus are as before.
+
 ## 4. Tests
 
 - `tools/wbthemes-test.sh` (FS-UAE through the cage rig, an 800 x 600 card and 640 x 256): each WB theme published,

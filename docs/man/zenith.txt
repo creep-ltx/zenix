@@ -250,9 +250,9 @@ FILES
     /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity,
                 WB 1.3, WB 3.x, WB 4.x in the look of the Amiga's
                 Workbench, D122, from the package zenith-wb; W2K,
-                Platinum, NeXTSTEP, CDE, GEM and Warp in those of
+                Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS in those of
                 Windows 2000, Mac OS 8, NeXTSTEP, the Unix workstations,
-                the Atari ST and OS/2, from the packages
+                the Atari ST, OS/2 and BeOS, from the packages
                 zenith-theme-w2k and so on; a user's own in
                 ~/.local/share/zenith/themes/NAME/, then
                 ~/.config/zenith/themes/NAME/, first; at most 24 in the Theme
