@@ -3,7 +3,7 @@ send screenprefs -y console font zenix-8x8; echo pin""ned\r
 wait pinned 30
 send mkdir -p /tmp/a/sub; echo hello ahiru > /tmp/a/one.txt; echo second file > /tmp/a/two.txt; echo kept > /tmp/a/sub/keep.txt; chmod 640 /tmp/a/one.txt; ln -s one.txt /tmp/a/sub/link; free > /tmp/f0.txt; echo ==a""set\r
 wait ==aset 30
-send printf '%s\\n' "termtest screen /dev/tty1 'two.''txt' 60 'jyykl' > /tmp/scr0.txt; free > /tmp/f1.txt; ps > /tmp/ps1.txt" "termtest screen /dev/tty1 'sub/keep.''txt' 60 'pp' > /tmp/scr1.txt" > /tmp/k.sh; echo ==k""1\r
+send printf '%s\\n' "termtest screen /dev/tty1 'keep.''txt' 60 'jyykl' > /tmp/scr0.txt; free > /tmp/f1.txt; ps > /tmp/ps1.txt" "termtest screen /dev/tty1 'sub/keep.''txt' 60 'pp' > /tmp/scr1.txt" > /tmp/k.sh; echo ==k""1\r
 wait ==k1 30
 send printf '%s\\n' "termtest screen /dev/tty1 'one.txt   one.''txt' 60 'hjjddkkl' > /tmp/scr2.txt" "termtest screen /dev/tty1 'cut 1 ''item' 60 'pp' > /tmp/scr3.txt" >> /tmp/k.sh; echo ==k""2\r
 wait ==k2 30
