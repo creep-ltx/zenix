@@ -617,7 +617,8 @@ static void zs_need(void)
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
-                            gx_now, getenv("ZINE_GDEBUG") != 0, 0, 0xFFFF, 0, 0, 0, gx_way_keep, G.name };
+                            gx_now, getenv("ZINE_GDEBUG") != 0, 0, 0xFFFF, 0, 0, 0, gx_way_keep, G.name,
+                            gx_canvas_at };
     gx_way_read(&zs_rt);
     const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
     if (!o || o->abi != ZS_ABI) {

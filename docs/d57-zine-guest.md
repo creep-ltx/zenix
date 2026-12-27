@@ -3469,3 +3469,16 @@ colours until the desktop is started again. displayd grew by 712 bytes.
 
 GadTools, found with DeluxePaint V's demo: a list's label is above it by default, also when `ng_Flags` has only
 `NG_HIGHLABEL`; a check box is 26 x 11 whatever the NewGadget says, unless `GTCB_Scaled`.
+
+### 22.13 A window as big as its screen is the screen (2026-12-27)
+
+On an Amiga a window has no picture of its own. Old programs with a screen open one window over all of it and then draw
+through either RastPort, or into the planes: SysInfo's picture goes into the planes, its text through the screen's
+RastPort and its buttons through the window's. Here every window had its own canvas, so each button wiped what was
+around it. Now such a window, alone on its screen with nothing over it, has the screen's planes for its canvas
+(`direct_on` in zscreen.c, `ZSR_DIRECT` and `canvas` in zscreen.h), and nothing is copied when it draws. Its own canvas
+takes the picture back before a second window, a menu, a size or a screen buffer comes, and it is direct again after.
+
+**Limits:** while a second window or a menu is there, what the program draws on the screen's own RastPort under its
+window is lost when the window is painted again; windows smaller than the screen keep their canvases. `gcalls` checks
+it ("one picture").

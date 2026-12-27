@@ -281,6 +281,9 @@ struct gw {
     u16 *pens;                          /* gx_pens, gx_depth) */
     u8 depth;
     struct dpyptr *ptr;                 /* its own pointer (SetPointer, WA_BusyPointer: 21.3), 0 the default */
+    u8 *oplanes;                        /* (22.13) its own canvas while planes, psize and bpr are the screen's, else 0 */
+    u32 opsize;
+    u16 obpr;
 };
 u16 gx_wpen(const struct gw *g, int i);    /* gintui.c: a pen of a window's screen (DrawInfo order; g 0: the public one) */
 #define GWPEN(g, i) gx_wpen(g, i)
@@ -418,6 +421,7 @@ void c_DeleteMsgPort(u8 *port);
 void gx_port_init(u8 *port, u8 *task, u32 sig);
 
 /* gdos.c */
+void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr);      /* gintui.c: a window on the screen's planes (22.13) */
 void gx_dos_init(void);
 void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the list from it (22.11) */
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */

@@ -129,6 +129,7 @@ struct zw {                             /* a window on a custom screen, or a scr
     u16 minw, minh, maxw, maxh;
     s16 hx0, hy0, hx1, hy1;             /* its changes held while a drag or a menu is on the screen (window's own) */
     u8 held;
+    u8 known;                           /* (22.13) the runtime has its id: ZSR_DIRECT */
     u8 pend;                            /* activated at its first request (the runtime knows its id by then) */
     struct dpyptr *ptr;                 /* (21.3) its own pointer (WS_POINTER from the runtime, a copy), 0 none */
 };
@@ -148,6 +149,7 @@ struct zs {
     int locks;                          /* LockPubScreen's visitors not yet unlocked */
     char pubname[MAXPUB + 1];
     struct zw *L[NZW];                  /* its windows from the back, backdrop windows first */
+    struct zw *direct;                  /* (22.13) the one that draws on the screen's planes themselves, or 0 */
     int nl;
     struct zw bar;
     struct zw *active;
@@ -322,7 +324,7 @@ static void put(struct zs *s, struct zw *w, R r)
     if (empty(r) || !w->c.planes)       /* (the canvas: a resize that failed for memory keeps the old one) */
         return;
     int sx = r.x0 - w->x, sy = r.y0 - w->y, n = r.x1 - r.x0, sw = w->c.bpr / 2;
-    for (int k = 0; k < s->depth; k++)
+    for (int k = 0; k < s->depth && w != s->direct; k++)     /* (a direct window's pixels are there already) */
         for (int y = r.y0; y < r.y1; y++) {
             u16 *d = (u16 *)(plane(s, k) + (u32)y * s->bpr);
             if (k < w->c.depth)
@@ -422,6 +424,38 @@ static void show(struct zw *w, R r)     /* r in the window's coordinates */
     r = isect(isect(r, wrect(w)), srect(s));
     if (idx >= 0 && !empty(r))
         show_rec(s, P, np, idx, idx + 1, r);
+}
+/* ---- a window that draws on the screen itself (22.13) ----
+ * On an Amiga a window has no picture of its own: a program with one window as big as its screen draws through the
+ * window's RastPort and the screen's, or into the planes, and it is one picture. So such a window, while it is alone
+ * and nothing lies over it, gets the screen's planes for its canvas (and is never copied). Its own canvas takes the
+ * picture back before a second window, a menu, a drag or a screen buffer comes. */
+static void direct_off(struct zs *s, int keep)
+{
+    struct zw *w = s->direct;
+    if (!w)
+        return;
+    s->direct = 0;
+    u32 n = w->c.bpr < s->bpr ? w->c.bpr : s->bpr;
+    for (int k = 0; keep && k < s->depth; k++)
+        for (int y = 0; y < s->h; y++)
+            lcopy((u8 *)w->c.planes + (u32)k * w->c.pstride + (u32)y * w->c.bpr, plane(s, k) + (u32)y * s->bpr, n);
+    rt->canvas(w->id, 0, 0, 0);
+}
+static int has_buffers(const struct zs *s);
+static void direct_on(struct zs *s)
+{
+    struct zw *w = s->nl == 1 ? s->L[0] : 0;
+    if (s->direct || !w || !w->known || w->x || w->y || w->w != s->w || w->h != s->h || w->c.w != s->w ||
+        w->c.h != s->h || w->c.depth != s->depth || !w->c.planes || (w->backdrop && s->showtitle && !s->quiet) ||
+        busy(s) || s->curbm != s->sc + SC_BitMap || has_buffers(s))
+        return;
+    for (int k = 1; k < s->depth; k++)
+        if (s->pp[k] != s->pp[0] + (u32)k * s->pstride)
+            return;                     /* (a BitMap of the program's with its planes anywhere) */
+    put(s, w, wrect(w));
+    s->direct = w;
+    rt->canvas(w->id, s->pp[0], s->pstride, s->bpr);
 }
 /* everything in r painted again after the drag or the menu (a background part too): kept as the bar's held
  * rectangle, whose coordinates are the screen's (the bar is at 0, 0), and painted whole by unhold */
@@ -1482,6 +1516,7 @@ static int win_new(struct zs *s, struct dpywin *d, const struct zs_canvas *c)
     w->rmb = (d->flags & WF_RMB) != 0;
     w->c = *c;
     clamp_place(w);
+    direct_off(s, 1);
     d->x = w->x, d->y = w->y, d->w = w->w, d->h = w->h;
     stack_in(s, w, 0);
     w->pend = 1;
@@ -1511,6 +1546,7 @@ static void win_gone(struct zw *w)
         drag_abort();
     if (s->pressw == w)
         s->pressw = 0;
+    direct_off(s, w != s->direct);
     R r = wrect(w);
     unstack(s, w);
     int hadptr = w->ptr != 0;
@@ -1525,10 +1561,12 @@ static void win_gone(struct zw *w)
         FreeVec(w->menu);
     w->used = 0;
     refresh(s, r);
+    direct_on(s);
 }
 static void move_to(struct zw *w, int x, int y, int W, int H)  /* a new place and size; the area it left painted */
 {
     struct zs *s = w->s;
+    direct_off(s, 1);
     R old = wrect(w);
     int sized = W && H && (W != w->w || H != w->h);
     w->x = (s16)x, w->y = (s16)y;
@@ -1543,6 +1581,7 @@ static void move_to(struct zw *w, int x, int y, int W, int H)  /* a new place an
     if (sized)
         tell_size(w);                   /* the runtime's canvas at the new size (ZSR_CANVAS), NEWSIZE */
     refresh(s, unite(old, wrect(w)));
+    direct_on(s);
     if (old.x0 != w->x || old.y0 != w->y)
         tell(w, EV_MOVED, 0, 0, w->x, w->y, 0);
 }
@@ -1558,7 +1597,7 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
     struct zw *w = of_win(id);
     if (!w)
         return -ENOENT;
-    if (w->pend && type != DPY_WIN_CLOSE)
+    if (w->pend && type != DPY_WIN_CLOSE && type != ZSR_DIRECT)
         w->pend = 0, win_activate_new(w);
     switch (type) {
     case DPY_CANVAS: {
@@ -1568,6 +1607,13 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
     }
     case ZSR_CANVAS:
         w->c = *(const struct zs_canvas *)a1;
+        return 0;
+    case ZSR_DIRECT:
+        w->known = 1;
+        if (a1)
+            direct_on(w->s);
+        else
+            direct_off(w->s, 1);
         return 0;
     case DPY_WIN_CLOSE:
         win_gone(w);
@@ -2032,6 +2078,7 @@ static void menu_start(struct zs *s, struct zw *w)
         x += M.m[i].w;
     }
     M.nm = n;
+    direct_off(s, 1);                   /* (what the program draws meanwhile: into its canvas, held) */
     if (save_area(s, rect(0, 0, s->w, s->barh + 1), &M.bar) < 0)
         return;
     M.on = 1;
@@ -2054,6 +2101,7 @@ static void menu_close(void)
     restore_area(s, &M.bar);
     M.on = 0;
     unhold(s);
+    direct_on(s);
 }
 static void menu_abort(void) { if ((mp && M.on)) menu_close(); }
 static void menu_end(void)
@@ -2328,6 +2376,13 @@ static int queued(u8 *port, const u8 *msg)    /* the message is in its reply por
             return 1;
     return 0;
 }
+static int has_buffers(const struct zs *s)
+{
+    for (int k = 0; k < NSCR * NSB; k++)
+        if (sbs[k] && sbs[k]->s == s)
+            return 1;
+    return s->nslot > 1;
+}
 static void reply(u8 *dbi)              /* its SafeMessage, then its DispMessage, each to its port if it has one */
 {
     for (u32 o = 8; o <= 40; o += 32) {
@@ -2420,6 +2475,7 @@ u32 c_AllocScreenBuffer(u8 *sc, u8 *bm, u32 flags)
         k++;
     if (!s || k == NSCR * NSB)
         return 0;
+    direct_off(s, 1);
     struct zsb *b = (struct zsb *)AllocVec(sizeof *b, MEMF_PUBLIC | MEMF_CLEAR);
     u8 *dbi = (u8 *)AllocVec(DBI_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
     if (!b || !dbi)
@@ -2714,9 +2770,11 @@ void c_ShowTitle(u8 *sc, u32 on)
     struct zs *s = of_screen(sc);
     if (!s || !on == !s->showtitle)
         return;
+    direct_off(s, 1);
     s->showtitle = on != 0;
     P16(sc, SC_Flags) = (u16)(on ? P16(sc, SC_Flags) | SHOWTITLE : P16(sc, SC_Flags) & ~SHOWTITLE);
     refresh(s, rect(0, 0, s->w, s->barh + 1));
+    direct_on(s);
 }
 /* PubScreenStatus(screen a0, flags d0) (-552): PSNF_PRIVATE 1 set or cleared; the answer the old flags in bit 0 of
  * a result whose bit 0 is 1 on success (the autodoc: 0 when the screen cannot be made private) */

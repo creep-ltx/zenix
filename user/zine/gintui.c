@@ -460,9 +460,33 @@ static void frame(struct gw *g)
     gx_border_gads(g);                  /* the gadgets in the borders on top of it (MUI's scrollers, 16.4) */
 }
 
+/* the window's BitMap on its canvas */
+static void on_canvas(struct gw *g)
+{
+    P16(g->bm, ZO_BitMap_BytesPerRow) = g->bpr;
+    for (int k = 0; k < 8; k++)
+        P32(g->bm, ZO_BitMap_Planes + 4 * k) = k < g->depth ? (u32)(g->planes + (u32)k * g->psize) : 0;
+}
+/* zscreen.library: window id draws on the screen's planes, or (planes 0) on its own again (22.13) */
+void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr)
+{
+    for (int i = 0; i < NWIN; i++) {
+        struct gw *g = &wins[i];
+        if (!g->w || !g->scr || g->id != id || !planes == !g->oplanes)
+            continue;
+        if (planes) {
+            g->oplanes = g->planes, g->opsize = g->psize, g->obpr = g->bpr;
+            g->planes = (u8 *)planes, g->psize = psize, g->bpr = (u16)bpr;
+        } else
+            g->planes = g->oplanes, g->psize = g->opsize, g->bpr = g->obpr, g->oplanes = 0;
+        on_canvas(g);
+    }
+}
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
 static int canvas(struct gw *g, int W, int H)
 {
+    if (g->oplanes)
+        gx_wreq(g, ZSR_DIRECT, 0, 0, 0);
     int depth = g->depth, bgp = g->pens[7];
     u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)depth;
     u8 *p = (u8 *)gx_alloc(bytes ? bytes : 2, MEMF_PUBLIC | MEMF_CLEAR);
@@ -485,11 +509,9 @@ static int canvas(struct gw *g, int W, int H)
     }
     g->planes = p, g->bytes = bytes ? bytes : 2, g->cw = (u16)W, g->ch = (u16)H, g->bpr = (u16)bpr, g->psize = ps;
     u8 *bm = g->bm;
-    P16(bm, ZO_BitMap_BytesPerRow) = (u16)bpr;
     P16(bm, ZO_BitMap_Rows) = (u16)H;
     P8(bm, ZO_BitMap_Depth) = (u8)depth;
-    for (int k = 0; k < 8; k++)
-        P32(bm, ZO_BitMap_Planes + 4 * k) = k < depth ? (u32)(p + (u32)k * ps) : 0;
+    on_canvas(g);
     u8 *w = g->w;
     P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
     P16(w, WD_GZZWidth) = (u16)(W - P8(w, WD_BorderLeft) - P8(w, WD_BorderRight));
@@ -748,6 +770,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         return 0;
     }
     g->id = id;
+    if (g->scr)
+        gx_wreq(g, ZSR_DIRECT, 1, 0, 0);
     S16(w, WD_LeftEdge) = d.x, S16(w, WD_TopEdge) = d.y;
     if (idcmp) {
         g->port = (u8 *)c_CreateMsgPort();

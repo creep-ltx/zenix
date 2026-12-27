@@ -299,6 +299,45 @@ static void check_gfx(void)
     ok("getprefs", r == (u32)pf && pf[0] == 8 && *(u16 *)(pf + 110) == 0xAAA, pf[0], *(u16 *)(pf + 110));
 }
 
+/* a borderless window as big as its screen and the screen itself are one picture (22.13): drawn through either RastPort
+ * and into the planes, seen by both; kept when a second window has been over it */
+static u32 rpx(u32 r, int x, int y) { return C(Gfx, -318, _r[A1] = r, _r[D0] = (u32)x, _r[D1] = (u32)y); }
+static void rbox(u32 r, u32 pen, int x, int y)
+{
+    C(Gfx, -342, _r[A1] = r, _r[D0] = pen);
+    C(Gfx, -306, _r[A1] = r, _r[D0] = (u32)x, _r[D1] = (u32)y, _r[D2] = (u32)x + 7, _r[D3] = (u32)y + 7);
+}
+static void check_onepic(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0 };
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 wt[] = { 0x80000064, 0, 0x80000065, 0, 0x80000066, 320, 0x80000067, 200, 0x80000070, s, 0x8000006B, 0x800, 0 };
+    u32 w = s ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0;
+    if (!w) {
+        ok("one picture", 0, s, w);
+        return;
+    }
+    u32 sr = s + 84, wr = *(u32 *)(w + 50);
+    rbox(sr, 1, 40, 40), rbox(wr, 2, 60, 40);
+    u8 *bm = (u8 *)(s + 184);
+    for (int k = 0; k < 2; k++)         /* pen 3 at 80, 40 by hand */
+        *(u8 *)(*(u32 *)(bm + 8 + 4 * k) + 40 * *(u16 *)bm + 10) = 0xFF;
+    ok("one picture", rpx(wr, 41, 41) == 1 && rpx(sr, 61, 41) == 2 && rpx(wr, 81, 40) == 3 && rpx(sr, 81, 40) == 3,
+       rpx(wr, 41, 41) << 4 | rpx(sr, 61, 41), rpx(wr, 81, 40));
+    u32 w2t[] = { 0x80000064, 30, 0x80000065, 30, 0x80000066, 100, 0x80000067, 60, 0x80000070, s, 0 };
+    u32 w2 = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)w2t);
+    C(Dos, -198, _r[D1] = 10);          /* (painted at the program's next wait) */
+    u32 over = rpx(sr, 45, 45);
+    rbox(wr, 3, 40, 60);                /* (under the second window) */
+    if (w2)
+        C(Int, -72, _r[A0] = w2);
+    ok("one picture kept", w2 && over != 1 && rpx(sr, 41, 41) == 1 && rpx(sr, 61, 41) == 2 && rpx(sr, 81, 40) == 3 &&
+       rpx(sr, 41, 61) == 3 && rpx(wr, 41, 61) == 3, rpx(sr, 41, 41) << 8 | rpx(sr, 61, 41) << 4 | rpx(sr, 41, 61), over);
+    rbox(sr, 1, 100, 100);
+    ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
+    C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
+}
+
 /* a vertical blank server: Z set, the next one's turn */
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
@@ -318,6 +357,7 @@ int gmain(void)
     check_exall();
     check_process();
     check_gfx();
+    check_onepic();
     /* what old programs look for in a machine: an A3000's and A4000's chips (none there), the Kickstart's size (22.11);
      * under memory protection these reads ended the program */
     u32 rs = *(volatile u32 *)0xFFFFEC;
