@@ -9,7 +9,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         struct ustat st;
         { int e = sys_stat(argv[i], &st); if (e < 0) { dprintf(2, "stat: %s: %s\n", argv[i], zstrerror(e) ? zstrerror(e) : "cannot stat"); rc = 1; continue; } }
-        const char *t = (st.mode & S_IFMT) == S_IFDIR ? "directory" : (st.mode & S_IFMT) == S_IFLNK ? "symbolic link" : "regular file";
+        const char *t = (st.mode & S_IFMT) == S_IFDIR ? "directory" : (st.mode & S_IFMT) == S_IFLNK ? "symbolic link" :
+            (st.mode & S_IFMT) == S_IFCHR ? "character device" : "regular file";
         struct zdt d;
         zldate(st.mtime, &d);
         dprintf(1, "  File: %s\n  Size: %u  Type: %s\n Inode: %u  Links: %u  Mode: %04o  Uid: %u  Gid: %u\nModify: %04d-%02d-%02d %02d:%02d:%02d %s (%u)\n",

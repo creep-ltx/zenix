@@ -1832,6 +1832,12 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `/dev/null`, `/dev/zero`, `/dev/urandom` and `/dev/random` (section 3, "Random numbers"; `O_NONBLOCK` makes
   `/dev/random` answer -EAGAIN while it would wait). `fstat` of a console gives its number in `st_ino` (the
   `ustat` has no device field; `login` uses it to apply `/etc/autologin` to console 1 only).
+  One table in `vfs.c` (`dev_entry`) names them all, for open, `stat` (the same answer as `fstat` of the open file, and
+  the device is not opened: no pty is made) and listings: `/dev` and `/dev/pts` are empty directories on the root
+  filesystem, which `init` makes at boot, and `SYS_readdir`/`SYS_readdirs` add the devices after the server's own
+  names (a pty's slave only while it is open, a crashlog only when recorded; positions from `0xFFFFFF00`, which no
+  server gives). A relative name works too (`cd /dev`, `dev/null` from `/`). Not listed: a `/dev` that is another
+  mount, or reached through a symbolic link while nothing is mounted.
 - **Sockets** (`kernel/sock.c`, DESIGN D19 sections 4.1-4.3; the protocol in `kernel/netproto.h`): a socket is a file
   (`FT_SOCK`, `fstat` gives `S_IFSOCK`, 0140000) whose kernel object, a ksock (32, `NSOCK`; the last 4 only for root),
   names it to the network server on port `net` by its index and a generation. `read`, `write`, `close`, `dup`,

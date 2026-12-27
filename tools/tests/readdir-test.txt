@@ -26,6 +26,13 @@ send echo T-lsl; time ls -l /tmp/big > /dev/null\r
 wait real\s+\d+m[\d.]+s 900
 send echo T-find; time find /tmp/big > /dev/null\r
 wait real\s+\d+m[\d.]+s 900
-send umount /tmp/mid/mnt; svctest rm rd; sync; echo END-$((1+1))\r
+# /dev and /dev/pts: the devices listed, with lstat's answer for each, by absolute and relative names
+send cd /; bench dir -q /dev; echo G-$?-done\r
+wait G-\d+-done 300
+send cd /dev; echo H-$(ls | tr '\n' ,)-$(ls /dev/pts | wc -l)-$(echo ok > null; echo $?)-$(cat ../dev/null | wc -c)-$(cd pts; stat ../zero | grep -c 'character device')-done\r
+wait H-\S+-done 120
+send ls -l /dev/null null /dev/kmsg; ls -d /dev/nosuch /dev/pts/3; echo I-$?-$(cd /; echo t > dev/null; echo $?)-$(find /dev -type f | wc -l)-$(grep -r nosuch /dev; echo $?)-$(ls / | grep -c '^dev$')-done\r
+wait I-\S+-done 120
+send cd /; umount /tmp/mid/mnt; svctest rm rd; sync; echo END-$((1+1))\r
 wait END-2 120
 stop

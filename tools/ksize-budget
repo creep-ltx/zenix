@@ -297,7 +297,7 @@ syscall   8350      0
 # tty + 50 (one console's SIGWINCH); kernel.bin 267,876 -> 272,284, TOTAL 272,600.
 # 2026-12-26 (a typed character drawn once with the cursor, not three times: 2,330 -> 1,130 us in 7 x 7 cells, 1,350 ->
 # 800 in 8 x 8, FS-UAE's 68020): term 18,000 -> 18,300; kernel.bin 272,284 -> 272,600, TOTAL 272,900.
-vfs      12650   1600
+vfs      13700   1600
 tty       6550    100
 gfx      10500   2460
 row7      2150      0
@@ -329,5 +329,6 @@ dbgmod    3750     20
 mmu      26100    360
 embed    55000      0
 # 2026-12-27: +300, Emu68's own ROM boards left out of the board check (cache.c, 40 bytes; the kernel may grow, lean).
-TOTAL   274600
+# 2026-12-27: vfs 12,650 -> 13,700, /dev and /dev/pts listed and their files' stat (one table for open, stat and lists).
+TOTAL   275600
 ROOM       800

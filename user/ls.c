@@ -20,7 +20,7 @@ static void when(u32 t, char *out)      /* local time, by the offset of that dat
 static void modestr(u32 m, char *s)
 {
     u32 t = m & S_IFMT;
-    s[0] = t == S_IFDIR ? 'd' : t == S_IFLNK ? 'l' : '-';
+    s[0] = t == S_IFDIR ? 'd' : t == S_IFLNK ? 'l' : t == S_IFCHR ? 'c' : '-';
     for (int i = 0; i < 9; i++) s[1 + i] = (m & (0400u >> i)) ? "rwxrwxrwx"[i] : '-';
     if (m & 04000) s[3] = s[3] == 'x' ? 's' : 'S';              /* set-user-id */
     if (m & 02000) s[6] = s[6] == 'x' ? 's' : 'S';              /* set-group-id */

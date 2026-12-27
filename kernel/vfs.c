@@ -754,67 +754,182 @@ long fs_exec_read(const struct exec_src *x, u32 off, void *dst, u32 n)
  * /dev/ttyS0 (the serial port, DESIGN D12), /dev/kmsg (root, write only: the kernel log, D24 6.5), /dev/null,
  * /dev/zero, /dev/urandom and /dev/random (DESIGN D19 9.3, random.c: off 1 waits until the pool is seeded),
  * /dev/crashlog0 .. /dev/crashlog7 (root, read only: Emu68's flight recorder, D132, crashlog.c) */
-static long open_device(const char *path, int flags)
+#define NDEVNAMES 9
+static const struct { char name[8]; u8 type, off; } devnames[NDEVNAMES] = {
+    { "null", FT_NULL, 0 }, { "tty", FT_TTY, 0 }, { "kmsg", FT_KLOG, 0 }, { "console", FT_TTY, 1 }, { "zero", FT_ZERO, 0 },
+    { "urandom", FT_RANDOM, 0 }, { "random", FT_RANDOM, 1 }, { "ptmx", FT_PTM, PTY_FIRST }, { "ttyS0", FT_SERIAL, 0 } };
+#define DEV_PTS  (NDEVNAMES + NCONS + 8)        /* the first entry of /dev/pts */
+#define DEV_ALL  (DEV_PTS + NPTY)
+
+/* the K-th device file (0 .. DEV_ALL - 1): its name below /dev/ in OUT (12 bytes), what its struct file's off is, its
+ * type; 0: not there now (a pty nobody has open, a crashlog that is not recorded) */
+static KCOLD int dev_entry(int k, char *out, u32 *off)
 {
-    int type = 0, con = 0;
-    if (!strcmp_(path, "/dev/tty")) { type = FT_TTY; con = tty_of(current); }
-    else if (!strcmp_(path, "/dev/ptmx")) {
-        long i = pty_alloc();
-        if (i < 0)
-            return i;
-        type = FT_PTM;
-        con = (int)i;
+    if (k < NDEVNAMES) {
+        strcpy_(out, devnames[k].name);
+        *off = k == 1 ? (u32)tty_of(current) : devnames[k].off;
+        return devnames[k].type;
     }
-    else if (path[5] == 'p' && path[6] == 't' && path[7] == 's' && path[8] == '/' && path[9] >= '0' && path[9] <= '9' &&
-             !path[10]) {
-        long i = pty_slave_ok(path[9] - '0');
-        if (i < 0)
-            return i;
-        type = FT_TTY;
-        con = (int)i;
+    if ((k -= NDEVNAMES) < NCONS) {
+        strcpy_(out, k == 9 ? "tty10" : "tty1");
+        if (k < 9)
+            out[3] = (char)('1' + k);
+        *off = (u32)k + 1;
+        return FT_TTY;
     }
-    else if (!strcmp_(path, "/dev/ttyS0")) {        /* the serial port (DESIGN D12): root, one owner at a time */
-        if (current->uid != 0)
-            return -EACCES;
-        long e = serdev_open();
-        if (e < 0)
-            return e;
-        type = FT_SERIAL;
+    if ((k -= NCONS) < 8) {
+        strcpy_(out, "crashlog0");
+        out[8] = (char)('0' + k);
+        *off = (u32)k << 24;                    /* the run, then the place in it */
+        return crash_size((u32)k) ? FT_CRASH : 0;
     }
-    else if (!strcmp_(path, "/dev/kmsg")) {         /* DESIGN D24 6.5: root writes lines into the kernel log, as a
-                                                     * service's output goes there (D11 step 8): init's daemons */
-        if (current->uid != 0)
-            return -EACCES;
-        if ((flags & (O_WRONLY | O_RDWR)) != O_WRONLY)
-            return -EINVAL;                 /* write only: reading the log is SYS_klog's (dmesg) */
-        type = FT_KLOG;
+    k -= 8;
+    strcpy_(out, "pts/0");
+    out[4] = (char)('0' + k);
+    *off = PTY_FIRST + (u32)k;
+    return pty_slave_ok(k) == -ENOENT ? 0 : FT_TTY;
+}
+/* NAME (below /dev/): its type and *OFF; 0: no device, the filesystem's /dev */
+static int dev_find(const char *name, u32 *off)
+{
+    char nm[12];
+    for (int k = 0; k < DEV_ALL; k++) {
+        int type = dev_entry(k, nm, off);
+        if (!strcmp_(name, nm))
+            return type;
     }
-    else if (!memcmp_(path, "/dev/crashlog", 13) && path[13] >= '0' && path[13] <= '7' && !path[14]) {
-        if (current->uid != 0 || (flags & (O_WRONLY | O_RDWR)))
-            return -EACCES;
-        if (!crash_size((u32)path[13] - '0'))
+    return 0;
+}
+
+static int is_dev(const char *p)
+{
+    return p[0] == '/' && p[1] == 'd' && p[2] == 'e' && p[3] == 'v' && p[4] == '/';
+}
+/* PATH's name below /dev/, or 0. A relative one is made absolute in BUF (PATHMAX), only where it can lead there */
+static __attribute__((noinline)) const char *dev_path(const char *path, char *buf)
+{
+    if (path[0] != '/') {
+        const char *c = current->cwd;
+        if (!(path[0] == '.' && path[1] == '.') && !(c[1] == 'd' && c[2] == 'e' && c[3] == 'v') && !(!c[1] && path[0] == 'd'))
+            return 0;
+        if (path_abs(buf, c, path))
+            return 0;
+        path = buf;
+    }
+    return is_dev(path) ? path + 5 : 0;
+}
+
+/* a device's stat, for fstat, stat and a listing: the same answer from all three */
+static KCOLD void dev_stat(int type, u32 off, struct ustat *st)
+{
+    memset(st, 0, sizeof *st);
+    st->links = 1;
+    if (type == FT_CRASH) {                 /* D132: a plain file of a known size, so cp and wasabi's get take it */
+        st->mode = 0100400;
+        st->size = crash_size(off >> 24);
+        return;
+    }
+    st->mode = 020000 | (type == FT_KLOG ? 0200 : type == FT_SERIAL ? 0600 : type == FT_TTY ? 0620 : 0666);
+                                            /* (CON-12: who may open it, open_device) */
+    if (type == FT_TTY)
+        st->ino = off;                      /* a console's number (1..NCONS), a pty slave's tty number (PTY_FIRST + N,
+                                             * D20 7.2): the ustat has no device field */
+    if (type == FT_PTM)
+        st->ino = PTY_MINO + off - PTY_FIRST;   /* a master's: ptsname reads N from it */
+}
+/* stat of a device's PATH: 0, or -ENODEV: not one of ours */
+static __attribute__((noinline)) long dev_stat_path(const char *path, struct ustat *st)
+{
+    char buf[PATHMAX];
+    u32 off;
+    const char *name = dev_path(path, buf);
+    int type = name ? dev_find(name, &off) : 0;
+    if (!type)
+        return -ENODEV;
+    dev_stat(type, off, st);
+    return 0;
+}
+
+/* The devices in a listing of /dev and /dev/pts: directories of the root filesystem (init makes them), whose own names
+ * come first; at their end the descriptor's position becomes DEVPOS + the next entry's number, which no server gives.
+ * vfs_open marks such a directory in its file's mode, above the bits a server gives */
+#define DEVDIR_DEV  0x10000u
+#define DEVDIR_PTS  0x20000u
+#define DEVPOS      0xFFFFFF00u
+/* the next entry for F, its name in NM: 1 (F's position is past it), 0 at the end */
+static KCOLD int dev_next(struct file *f, char *nm, int *type, u32 *off)
+{
+    int pts = (f->mode & DEVDIR_PTS) != 0;
+    if (f->off < DEVPOS)
+        f->off = DEVPOS + (pts ? DEV_PTS : 0);
+    while (f->off < DEVPOS + (pts ? DEV_ALL : DEV_PTS))
+        if ((*type = dev_entry((int)(f->off++ - DEVPOS), nm, off))) {
+            if (pts) {
+                nm[0] = nm[4];
+                nm[1] = 0;
+            }
+            return 1;
+        }
+    return 0;
+}
+static KCOLD long dev_readdirs(struct file *f, u32 buf, u32 size)
+{
+    char nm[12];
+    unsigned used = 0;
+    u32 off;
+    int type;
+    while (size - used >= UDIRX_SIZE(sizeof nm - 1) && dev_next(f, nm, &type, &off)) {
+        struct ustat st;
+        dev_stat(type, off, &st);
+        struct udirx *x = udirx_put((char *)buf, size, &used, nm, f->off - DEVPOS, udirx_type(st.mode), f->off);
+        memcpy(&x->st, &st, sizeof st);
+        x->flags = UDX_STAT;
+    }
+    return (long)used;
+}
+
+static long open_device(const char *name, int flags)
+{
+    u32 off;
+    int type = dev_find(name, &off);
+    long e = 0;
+    switch (type) {
+    case 0:
+        if (!memcmp_(name, "pts/", 4) && name[4] >= '0' && name[4] <= '9' && !name[5])
             return -ENOENT;
-        type = FT_CRASH;
-        con = (path[13] - '0') << 24;       /* off: the run, then the place in it */
+        return -ENODEV;                     /* not a device of ours: the filesystem's /dev */
+    case FT_PTM:
+        if ((e = pty_alloc()) >= 0)
+            off = (u32)e;
+        break;
+    case FT_SERIAL:                         /* the serial port (DESIGN D12): root, one owner at a time */
+        e = current->uid ? -EACCES : serdev_open();
+        break;
+    case FT_KLOG:                           /* DESIGN D24 6.5: root writes lines into the kernel log, as a service's output
+                                             * goes there (D11 step 8): init's daemons */
+        if (current->uid)
+            e = -EACCES;
+        else if ((flags & (O_WRONLY | O_RDWR)) != O_WRONLY)
+            e = -EINVAL;                    /* write only: reading the log is SYS_klog's (dmesg) */
+        break;
+    case FT_CRASH:
+        if (current->uid || (flags & (O_WRONLY | O_RDWR)))
+            e = -EACCES;
+        break;
+    case FT_TTY:
+        if (off >= PTY_FIRST && name[3] == '/')
+            e = pty_slave_ok((int)off - PTY_FIRST);
+        else if (name[3]) {                 /* a console by its number; /dev/tty itself is always the caller's own */
+            if (current->uid && (int)off != tty_of(current))
+                e = -EACCES;                /* another console: root only */
+            else if (!con_ready((int)off))
+                e = -ENOMEM;                /* audit 2026-12-24 K-14: a console never used, and no memory for it */
+        }
+        break;
     }
-    else if (!strcmp_(path, "/dev/null")) type = FT_NULL;
-    else if (!strcmp_(path, "/dev/zero")) type = FT_ZERO;
-    else if (!strcmp_(path, "/dev/urandom")) type = FT_RANDOM;
-    else if (!strcmp_(path, "/dev/random")) { type = FT_RANDOM; con = 1; }
-    else {
-        if (!strcmp_(path, "/dev/console"))
-            con = 1;
-        else if (path[5] == 't' && path[6] == 't' && path[7] == 'y' && path[8] >= '1' && path[8] <= '9' &&
-                 (!path[9] || (path[8] == '1' && path[9] == '0' && !path[10])))
-            con = path[9] ? 10 : path[8] - '0';
-        else
-            return -ENODEV;                 /* not a device of ours: the filesystem's /dev */
-        type = FT_TTY;
-        if (current->uid != 0 && con != tty_of(current))
-            return -EACCES;                  /* another console: root only */
-        if (!con_ready(con))
-            return -ENOMEM;                  /* audit 2026-12-24 K-14: a console never used, and no memory for it */
-    }
+    if (e < 0)
+        return e;
+    int con = (int)off;
     struct file *f = file_new(type);
     if (!f) {
         if (type == FT_SERIAL)
@@ -834,19 +949,15 @@ static long open_device(const char *path, int flags)
     return fd;
 }
 
-static int is_dev(const char *p)
-{
-    return p[0] == '/' && p[1] == 'd' && p[2] == 'e' && p[3] == 'v' && p[4] == '/';
-}
-
 long vfs_open(char *path, int flags)
 {
     struct ustat st;
     char other[PATHMAX];                    /* the walk's buffers are PATH's and this scratch one (they swap) */
     char *rb[2] = { path, other };
     struct pwalk w;
-    if (is_dev(path)) {
-        long d = open_device(path, flags);
+    const char *dev = dev_path(path, other);
+    if (dev) {
+        long d = open_device(dev, flags);
         if (d != -ENODEV)
             return d;
     }
@@ -879,7 +990,7 @@ long vfs_open(char *path, int flags)
         if (ino != WC_AGAIN)
             break;
         if (!walk_text(&w, spare) && is_dev(spare)) {   /* a link to /dev/...: the kernel's devices first */
-            long d = open_device(spare, flags);
+            long d = open_device(spare + 5, flags);
             if (d != -ENODEV)
                 return d;
         }
@@ -906,6 +1017,15 @@ long vfs_open(char *path, int flags)
     f->fs = (u8)m;
     f->mode = st.mode;
     f->flags = (u16)flags;
+    if (!m && S_ISDIR(st.mode)) {           /* /dev or /dev/pts: the devices are listed there too */
+        char *abs = w.rel == rb[0] ? rb[1] : rb[0];
+        if (!path_abs(abs, current->cwd, w.rel)) {
+            if (!strcmp_(abs, "/dev"))
+                f->mode |= DEVDIR_DEV;
+            else if (!strcmp_(abs, "/dev/pts"))
+                f->mode |= DEVDIR_PTS;
+        }
+    }
     int fd = fd_install(current, f);
     if (fd < 0)
         file_close(f);
@@ -917,6 +1037,11 @@ long vfs_open(char *path, int flags)
 long vfs_stat(u32 op, char *path, struct ustat *st, u32 n)
 {
     struct pwalk w;
+    if (!dev_stat_path(path, st)) {
+        if (n >= USTAT_SIZE)
+            ((u32 *)st)[7] = 0;
+        return 0;
+    }
     int e = WSTART(w, path, path);
     long r = e ? e : wcall(&w, 0, op, (u32)st, 0);
     if (r >= 0 && n >= USTAT_SIZE)
@@ -930,23 +1055,8 @@ long vfs_fstat(struct file *f, struct ustat *st, u32 n)
     if (n >= USTAT_SIZE && f->type != FT_PIPE_R && f->type != FT_PIPE_W)   /* (a pipe: -EINVAL, nothing written) */
         ((u32 *)st)[7] = f->type == FT_INODE ? mnt[f->fs].inst : 0;
     if (f->type == FT_TTY || f->type == FT_NULL || f->type == FT_ZERO || f->type == FT_SERIAL || f->type == FT_KLOG ||
-        f->type == FT_RANDOM || f->type == FT_PTM) {
-        memset(st, 0, sizeof *st);
-        st->mode = 020000 | (f->type == FT_KLOG ? 0200 : f->type == FT_SERIAL ? 0600 : f->type == FT_TTY ? 0620 : 0666);
-                                            /* (CON-12: who may open it, open_device) */
-        st->links = 1;
-        if (f->type == FT_TTY)
-            st->ino = f->off;               /* a console's number (1..NCONS), a pty slave's tty number (PTY_FIRST + N,
-                                             * D20 7.2): the ustat has no device field */
-        if (f->type == FT_PTM)
-            st->ino = PTY_MINO + f->off - PTY_FIRST;    /* a master's: ptsname reads N from it */
-        return 0;
-    }
-    if (f->type == FT_CRASH) {              /* D132: a plain file of a known size, so cp and wasabi's get take it */
-        memset(st, 0, sizeof *st);
-        st->mode = 0100400;
-        st->links = 1;
-        st->size = crash_size(f->off >> 24);
+        f->type == FT_RANDOM || f->type == FT_PTM || f->type == FT_CRASH) {
+        dev_stat(f->type, f->off, st);
         return 0;
     }
     if (f->type == FT_SOCK) {               /* DESIGN D19: S_IFSOCK, as Linux shows a socket */
@@ -1232,7 +1342,19 @@ long vfs_readdir(struct file *f, struct udirent *out)
     u32 cookie = f->off;
     if (f->type != FT_INODE || !S_ISDIR(f->mode))
         return -ENOTDIR;
-    long r = fs_call_on(f->fs, FS_READDIR, f->ino, f->off, (u32)out, (u32)&cookie);
+    long r = f->off >= DEVPOS ? 0 : fs_call_on(f->fs, FS_READDIR, f->ino, f->off, (u32)out, (u32)&cookie);
+    if (!r && (f->mode & (DEVDIR_DEV | DEVDIR_PTS))) {
+        char nm[12];
+        int type;
+        u32 off;
+        if (!dev_next(f, nm, &type, &off))
+            return 0;
+        memset(out, 0, sizeof *out);
+        strcpy_(out->name, nm);
+        out->ino = f->off - DEVPOS;
+        out->type = type == FT_CRASH ? 1 : 3;
+        return 1;
+    }
     if (r >= 0)
         f->off = cookie;
     return r;
@@ -1252,7 +1374,9 @@ long vfs_readdirs(struct file *f, u32 buf, u32 size)
         return -ENOTDIR;
     q.size = size;
     q.next = f->off;
-    long r = fs_call_on(f->fs, FS_READDIRS, f->ino, f->off, buf, (u32)&q);
+    long r = f->off >= DEVPOS ? 0 : fs_call_on(f->fs, FS_READDIRS, f->ino, f->off, buf, (u32)&q);
+    if (!r && (f->mode & (DEVDIR_DEV | DEVDIR_PTS)))
+        return dev_readdirs(f, buf, size);
     if (r > (long)size || (r > 0 && q.next == f->off))
         return -EIO;                    /* more than asked, or records that do not move on: a loop for ever */
     if (r >= 0)

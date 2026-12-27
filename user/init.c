@@ -506,6 +506,8 @@ static void svc_out(const char *m)
 int main(void)
 {
     console_setup();
+    sys_mkdir("/dev");                                  /* where the kernel lists its devices (there already: no matter) */
+    sys_mkdir("/dev/pts");
     card_setup();
     svc_dropins("init", svc_out);                       /* D70 4.2: before anything calls a service */
     int fd = sys_open("/etc/motd", 0);

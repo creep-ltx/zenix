@@ -26,7 +26,8 @@ OPTIONS
     -o       print only the matching part of the line, one per line
     -q       print nothing; stop at the first match and exit 0
     -h       never print file names        -H   always print file names
-    -r, -R   search directories recursively (current directory if no file)
+    -r, -R   search directories recursively (current directory if no file);
+             devices met on the way (/dev/zero) are passed over
     -E       accepted; extended expressions are always used. Only without -E
              may ( and ) stand unpaired: then they are plain characters
     -F       the pattern is a fixed string, not an expression

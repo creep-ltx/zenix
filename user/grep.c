@@ -142,10 +142,10 @@ static void grep_path(const char *path, int top)
         dir_free(names, n);
         return;
     }
+    if (!top && (st.mode & S_IFMT) == S_IFCHR) return;         /* met on the way (/dev/zero never ends): GNU grep's rule */
     int fd = sys_open(path, O_RDONLY);
     if (fd < 0) { if (!o_s) dprintf(2, "grep: %s: %s\n", path, zwhy("cannot open")); rc_err = 1; return; }
     grep_fd(fd, path); sys_close(fd);
-    (void)top;
 }
 
 /* without -E a pattern whose ( and ) do not pair is taken as other greps' basic patterns take it: they are plain

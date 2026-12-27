@@ -38,6 +38,15 @@ for c in 1 2 3; do
 done
 grep -aq '^W-502-50-500-50-done' $L && check "counts: ls 502 names, the old server's 50, sh's f* 500, ls -l of the old server's 50 files" ok ||
     { check "counts" bad; grep -a '^W-' $L; }
+grep -aq '^bench dir: identical, 22 records, 20 stats$' $L && grep -aq '^G-0-done' $L &&
+    check "bench dir on /dev: the devices the same both ways, every stat lstat's" ok ||
+    { check "bench dir on /dev" bad; grep -a 'bench dir\|^G-' $L | tail -3; }
+grep -aq '^H-console,kmsg,null,ptmx,pts,random,tty,tty1,tty10,tty2,tty3,tty4,tty5,tty6,tty7,tty8,tty9,ttyS0,urandom,zero,-0-0-0-1-done' $L &&
+    check "ls in /dev names every device; devices by relative names" ok || { check "ls in /dev" bad; grep -a '^H-' $L; }
+[ "$(grep -aEc '^crw-rw-rw- .* (/dev/)?null *$' $L)" = 2 ] && grep -aqE '^c-w------- .*/dev/kmsg' $L && check "ls -l of devices" ok ||
+    { check "ls -l of devices" bad; grep -a 'null$\|kmsg$' $L; }
+grep -aq '^I-[1-9]-0-0-1-1-done' $L && check "a name that is no device is not found; find and grep -r pass over devices; / lists dev" ok ||
+    { check "/dev: the rest" bad; grep -a '^I-' $L; }
 grep -aq '^END-2' $L && check "the run ended (umount, sync)" ok || check "the run ended" bad
 echo "emulator figures (FS-UAE, stock A1200 + 4 MB fast; not a real machine's):"
 grep -a 'us total' $L | sed 's/^/  /'
