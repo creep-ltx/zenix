@@ -4,10 +4,11 @@
  * gadgets in the guest runtime (ggad.c) and BOOPSI's propgclass (libs/boopsi.c), so the two always agree. Pots and
  * bodies are 0..0xFFFF as in a PropInfo (intuition/intuition.h). */
 
-/* the room len, a body and a pot -> the knob's offset and size (at least 6 pixels, at most the room) */
+/* the room len, a body and a pot -> the knob's offset and size (rounded up, as measured on AmigaOS 3.2.1, 23.4; at
+ * least 6 pixels, at most the room) */
 static inline void zp_knob(int len, unsigned body, unsigned pot, int *off, int *size)
 {
-    int k = (int)((unsigned)len * body / 0xFFFFu);
+    int k = (int)(((unsigned)len * body + 0xFFFEu) / 0xFFFFu);
     if (k < 6) k = 6;
     if (k > len) k = len;
     *size = k;

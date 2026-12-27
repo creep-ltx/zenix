@@ -846,6 +846,9 @@ static u32 frame_d(u8 *cl, u8 *o, u32 *msg)
 
 #define BF_FILL fill
 #include "../bframe.h"
+#define BS_FILL fill
+#define BS_PAT fill                      /* (graphics' RectFill always goes through the pattern) */
+#include "../bscroll.h"
 /* sysiclass: the window and gadget images drawn from the DrawInfo's pens at Intuition's hires sizes */
 enum { DEPTHIMAGE = 0, ZOOMIMAGE = 1, SIZEIMAGE = 2, CLOSEIMAGE = 3, SDEPTHIMAGE = 5, LEFTIMAGE = 10, UPIMAGE = 11,
        RIGHTIMAGE = 12, DOWNIMAGE = 13, CHECKIMAGE = 14, MXIMAGE = 15, MENUCHECK = 16, AMIGAKEY = 17, ICONIFYIMAGE = 22 };
@@ -865,18 +868,6 @@ static void sysi_size(u8 which, u8 size, s16 *w, s16 *h)
     case AMIGAKEY: *w = lo ? 14 : 23, *h = 8; break;
     default: *w = 16, *h = 10; break;
     }
-}
-static void arrow(u8 *rp, u32 p, s32 cx, s32 cy, int dir)  /* a small solid triangle: 0 left 1 up 2 right 3 down */
-{
-    for (int i = 0; i < 4; i++)
-        if (dir == 0)
-            line(rp, p, cx - 2 + i, cy - i, cx - 2 + i, cy + i);
-        else if (dir == 2)
-            line(rp, p, cx + 2 - i, cy - i, cx + 2 - i, cy + i);
-        else if (dir == 1)
-            line(rp, p, cx - i * 2, cy - 1 + i, cx + i * 2, cy - 1 + i);
-        else
-            line(rp, p, cx - i * 2, cy + 1 - i, cx + i * 2, cy + 1 - i);
 }
 static u32 sysi_d(u8 *cl, u8 *o, u32 *msg)
 {
@@ -909,7 +900,7 @@ static u32 sysi_d(u8 *cl, u8 *o, u32 *msg)
             return 1;
         int sel = st == IDS_SELECTED || st == IDS_INACTIVESELECTED, inact = st >= IDS_INACTIVENORMAL && st <= IDS_INACTIVEDISABLED;
         u32 sh = pen(dri, SHINEPEN), sd = pen(dri, SHADOWPEN), tx = pen(dri, TEXTPEN);
-        u32 bg = pen(dri, s->which <= CLOSEIMAGE || s->which == ICONIFYIMAGE ? (inact ? BACKGROUNDPEN : FILLPEN) :
+        u32 bg = pen(dri, s->which <= CLOSEIMAGE || s->which == ICONIFYIMAGE || (s->which >= LEFTIMAGE && s->which <= DOWNIMAGE) ? (inact ? BACKGROUNDPEN : FILLPEN) :
                           BACKGROUNDPEN);
         drmd(rp, 1);
         s32 x1 = x + w - 1, y1 = y + h - 1, cx = x + w / 2, cy = y + h / 2;
@@ -944,10 +935,10 @@ static u32 sysi_d(u8 *cl, u8 *o, u32 *msg)
             bf_glyph(rp, k, x - lo, y, h, sd, inact ? pen(dri, BACKGROUNDPEN) : sh, bg, pen(dri, BACKGROUNDPEN));
             break;
         }
-        case LEFTIMAGE: arrow(rp, tx, cx, cy, 0); break;
-        case UPIMAGE: arrow(rp, tx, cx, cy, 1); break;
-        case RIGHTIMAGE: arrow(rp, tx, cx, cy, 2); break;
-        case DOWNIMAGE: arrow(rp, tx, cx, cy, 3); break;
+        case LEFTIMAGE: bs_arrow(rp, sd, (int)x, (int)y, (int)w, (int)h, 0, 0); break;
+        case UPIMAGE: bs_arrow(rp, sd, (int)x, (int)y, (int)w, (int)h, 1, 0); break;
+        case RIGHTIMAGE: bs_arrow(rp, sd, (int)x, (int)y, (int)w, (int)h, 2, 0); break;
+        case DOWNIMAGE: bs_arrow(rp, sd, (int)x, (int)y, (int)w, (int)h, 3, 0); break;
         case CHECKIMAGE:
             if (sel)
                 line(rp, tx, x + 7, cy, x + 10, y1 - 3), draw(rp, x1 - 7, y + 2), line(rp, tx, x + 8, cy, x + 11, y1 - 3),
@@ -1199,6 +1190,12 @@ static void label(u8 *g, u8 *rp, u8 *dri, s32 x, s32 y, s32 w, s32 h, int sel)
     }
 }
 
+/* is the box in the window's border? (the borders at 54 to 57, the size at 8) */
+static int in_border(const u8 *win, s32 x, s32 y, s32 w, s32 h)
+{
+    return win &&
+           (x < P8(win, 54) || y < P8(win, 55) || x + w > (s16)P16(win, 8) - P8(win, 56) || y + h > (s16)P16(win, 10) - P8(win, 57));
+}
 /* buttongclass: its image (IM_DRAWFRAME at the gadget's size, selected while pressed) or border and label; a press
  * notifies GA_ID at once and while held (the ticks), its release over it ends with GMR_VERIFY */
 static u32 button_render(u8 *o, u8 *gi, u8 *rp)
@@ -1208,6 +1205,9 @@ static u32 button_render(u8 *o, u8 *gi, u8 *rp)
     int sel = (P16(o, GG_Flags) & GFLG_SELECTED) != 0;
     u8 *dri = gdri(gi), *im = (u8 *)P32(o, GG_Render);
     u32 st = (P16(o, GG_Flags) & GFLG_DISABLED) ? IDS_DISABLED : sel ? IDS_SELECTED : IDS_NORMAL;
+    if (st <= IDS_DISABLED && P32(gi, GI_Window) && !(P32(P32(gi, GI_Window), 24) & 0x2000) &&
+        in_border((const u8 *)P32(gi, GI_Window), x, y, w, h))         /* wd_Flags' WFLG_WINDOWACTIVE */
+        st += IDS_INACTIVENORMAL;       /* (5, 6, 7: the same three in an inactive window's border) */
     if (im && (P16(o, GG_Flags) & GFLG_GADGIMAGE)) {
         if (sel && P32(o, GG_Select))
             im = (u8 *)P32(o, GG_Select);
@@ -1365,7 +1365,8 @@ static u32 prop_top_of(struct prop *p, u32 pot)
 }
 static void prop_pots(struct prop *p)
 {
-    u32 body = p->total > p->visible ? scale(p->visible, 0xFFFF, p->total) : 0xFFFF;
+    u32 ov = p->visible > 1;            /* a page keeps one line of the last (measured, 23.4) */
+    u32 body = p->total > p->visible ? scale(p->visible - ov, 0xFFFF, p->total - ov) : 0xFFFF;
     if (p->top > (p->total > p->visible ? p->total - p->visible : 0))
         p->top = p->total > p->visible ? p->total - p->visible : 0;
     u32 pot = p->total > p->visible ? scale(p->top, 0xFFFF, p->total - p->visible) : 0;
@@ -1403,7 +1404,7 @@ static void prop_inner(struct prop *p, u8 *o, u8 *gi, s32 *x, s32 *y, s32 *w, s3
 {
     gbox(o, gi, x, y, w, h);
     if (!p->borderless)
-        *x += 2, *y += 1, *w -= 4, *h -= 2;
+        *x += p->newlook ? 1 : 4, *y += p->newlook ? 1 : 2, *w -= p->newlook ? 2 : 8, *h -= p->newlook ? 2 : 4;
 }
 static void prop_knob(struct prop *p, u8 *o, u8 *gi, s32 *kx, s32 *ky, s32 *kw, s32 *kh)
 {
@@ -1467,14 +1468,13 @@ static u32 prop_d(u8 *cl, u8 *o, u32 *msg)
             return 0;
         gbox(o, gi, &x, &y, &w, &h);
         drmd(rp, 1);
-        if (!p->borderless)
-            bevel(rp, dri, x, y, w, h, 1, 1);
-        prop_inner(p, o, gi, &x, &y, &w, &h);
-        fill(rp, pen(dri, BACKGROUNDPEN), x, y, x + w - 1, y + h - 1);
         prop_knob(p, o, gi, &kx, &ky, &kw, &kh);
-        fill(rp, pen(dri, (P16(p->pi, PI_Flags) & KNOBHIT) ? FILLPEN : BACKGROUNDPEN), kx + 1, ky + 1, kx + kw - 2,
-             ky + kh - 2);
-        bevel(rp, dri, kx, ky, kw, kh, 0, kw > 2 * kh);
+        const u8 *win = gi ? (const u8 *)P32(gi, GI_Window) : 0;   /* (23.3: as Intuition's own, ggad.c) */
+        int bord = in_border(win, x, y, w, h), hit = (P16(p->pi, PI_Flags) & KNOBHIT) != 0;
+        u32 sh = pen(dri, SHINEPEN), back = pen(dri, bord && (P32(win, 24) & 0x2000) ? FILLPEN : BACKGROUNDPEN);
+        int bx[4] = { (int)x, (int)y, (int)w, (int)h }, k[4] = { (int)kx, (int)ky, (int)kw, (int)kh };
+        bs_prop(rp, (p->newlook ? BS_NEW : 0) | (p->borderless ? 0 : BS_FRAME) | (p->freedom == FREEHORIZ ? 0 : BS_VERT) |
+                (hit ? BS_HELD : 0), bx, k, sh, pen(dri, SHADOWPEN), back, bord && !hit ? back : sh);
         return 1;
     }
     case GM_GOACTIVE: {

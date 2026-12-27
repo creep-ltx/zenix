@@ -2277,7 +2277,7 @@ $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
 GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
-$(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+$(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
 	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o $(DEPTO) $(BUILD)/zlibs/$*-lc.o.dep

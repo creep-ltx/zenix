@@ -742,6 +742,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
                     ((fl & (0x100 | WFLG_ACTIVATE)) == 0x100 ? WF_BACK : 0));    /* WFLG_BACKDROP (22.19) */
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
+        P32(w, WD_Flags) |= WFLG_HASZOOM;       /* a window with a size gadget has a zoom gadget too (23.4, measured) */
         d.minw = (unsigned short)(minw > 0 ? minw : bl + br + 40);
         d.minh = (unsigned short)(minh > 0 ? minh : bt + bb + 10);
         d.maxw = (unsigned short)(maxw > 0 && maxw < 4096 ? maxw : 0);

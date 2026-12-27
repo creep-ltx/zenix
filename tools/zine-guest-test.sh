@@ -1367,7 +1367,7 @@ EOS
         # gwin at 40,40 on the screen, 300 x 110, borders 4/11/4/10: the title bar in FILLPEN (the look's nearest to
         # the Workbench's blue), the inside in BACKGROUNDPEN, the boxes in pens 3 and 2 (blue and white, as
         # the Workbench has them: 22.12), the desktop around it
-        px win 300,45,47B 240,120,BBC 102,86,47B 194,86,EEE 400,200,344 280,75,BBC
+        px win 285,45,47B 240,120,BBC 102,86,47B 194,86,EEE 400,200,344 280,75,BBC
         check "a: the window on the desktop: its Amiga title bar, the inside, the two boxes, the desktop beside it" $?
         px sized 360,45,47B 330,140,BBC 337,100,BBC 200,145,BBC 102,86,47B 194,86,EEE
         check "a: made bigger (340 x 130): the title bar and the inside reach the new edges, the old borders gone, the drawing kept" $?

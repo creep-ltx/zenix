@@ -3671,3 +3671,26 @@ now drawn from measurements of an AmigaOS 3.2 Workbench screenshot (`user/zine/b
 bar alone; an inactive one's gadgets lose their white. The window frame, the sysiclass images and a custom screen's bar use
 the one drawing. The clicked areas (`fg_at`) are the gadgets drawn. GadTools' cycle arrow, radio button and check mark have
 the shapes of the same screenshot.
+
+### 23.4 Scroll bars and arrows
+
+The partner (2026-12-27): "scroll bars and scroll buttons, the arrow buttons are not very nice, so please check Workbench
+screenshots and compare." A test program with every kind of proportional gadget ran on AmigaOS 3.2.1; its pictures, pixel by
+pixel, gave the rules, drawn in one place (`user/zine/bscroll.h`) for Intuition's proportional gadgets, GadTools and
+propgclass:
+
+- **PROPNEWLOOK**: the trough is dotted, every other pixel in the shadow pen, the next line's between them. Without a frame the
+  knob is a raised box with edges one pixel wide; with one (a single dark line) the knob has only a dark line before and after
+  it, the way it moves. The knob is light, held or not.
+- **In a window's border** the trough's ground and the knob have the border's colour (the fill pen in an active window, else the
+  background's); the knob is light while held. A gadget counts as in the border when it reaches into it, whatever its flags say.
+- **Without PROPNEWLOOK**: an even trough, a solid dark knob (light while held), a dark frame two pixels wide at the sides. The
+  inside starts 4,2 in; 1,1 with PROPNEWLOOK.
+- **GadTools**: a raised box, the dotted trough 4,2 in, a raised knob with double sides, in the fill colour while held. A list
+  view's arrows are 9 lines high.
+- **The knob's length** is rounded up; propgclass takes it from one line less than PGA_Visible and PGA_Total.
+- **The arrows** are open angles: 10 x 5 in a window's border, 8 x 5 in GadTools, 8 x 4 to the left and right.
+
+The same comparison showed two more differences, also changed: GadTools' radio buttons are 17 x 9 whatever the program asks (but
+with GTMX_Scaled), a line of text and GTMX_Spacing apart, their texts on the left without a flag, the gadget's own text ignored;
+and a window with a size gadget has a zoom gadget without WA_Zoom too, its other box the smallest size (ZipWindow's).

@@ -394,6 +394,11 @@ static void prop_knob(struct gw *g, u8 *gad, int *kx, int *ky, int *kw, int *kh)
     }
     *kx = x + ox, *ky = y + oy;
 }
+static int in_border(struct gw *g, u8 *q);
+static void patr(u8 *rp, int pen, int x0, int y0, int x1, int y1) { c_SetAPen(rp, (u32)pen), c_RectFillPat(rp, x0, y0, x1, y1); }
+#define BS_FILL(rp, pen, x0, y0, x1, y1) fillr(rp, (int)(pen), x0, y0, x1, y1)
+#define BS_PAT(rp, pen, x0, y0, x1, y1) patr(rp, (int)(pen), x0, y0, x1, y1)
+#include "bscroll.h"
 static void prop_draw(struct gw *g, u8 *gad)
 {
     u8 *pi = (u8 *)P32(gad, GG_Special), *rp = gx_rp(g);
@@ -401,16 +406,18 @@ static void prop_draw(struct gw *g, u8 *gad)
     if (!pi)
         return;
     gx_gad_box(g, gad, &x, &y, &w, &h);
-    if (!(P16(pi, PI_Flags) & PROPBORDERLESS))
-        gx_bevel(rp, x, y, w, h, 1);
-    int ix, iy, iw, ih;
+    /* (23.3) in a window's border the bar has the border's colour, its knob too, light while held; elsewhere always light */
+    u16 f = P16(pi, PI_Flags);
+    int ix, iy, iw, ih, bord = in_border(g, gad), hit = (f & KNOBHIT) != 0;
+    int back = bord && (P32(g->w, WD_Flags) & 0x2000) ? FILLP : BGPEN;      /* WFLG_WINDOWACTIVE */
     prop_inner(g, gad, &ix, &iy, &iw, &ih);
-    fillr(rp, BGPEN, ix, iy, ix + iw - 1, iy + ih - 1);
     prop_knob(g, gad, &kx, &ky, &kw, &kh);
-    if (P16(pi, PI_Flags) & AUTOKNOB) {
-        fillr(rp, (P16(pi, PI_Flags) & KNOBHIT) ? FILLP : BGPEN, kx, ky, kx + kw - 1, ky + kh - 1);
-        gx_bevel(rp, kx, ky, kw, kh, 0);
-    } else if (P32(gad, GG_Render))
+    if (!(f & AUTOKNOB))
+        kx = ix, ky = iy, kw = kh = 0;  /* (the program's own picture, below) */
+    int o[4] = { x, y, w, h }, k[4] = { kx, ky, kw, kh };
+    bs_prop(rp, (f & PROPNEWLOOK ? BS_NEW : 0) | (f & PROPBORDERLESS ? 0 : BS_FRAME) | (f & FREEVERT ? BS_VERT : 0) | (hit ? BS_HELD : 0),
+            o, k, (u32)SHINE, (u32)SHADOW, (u32)back, (u32)(bord && !hit ? back : SHINE));
+    if (!(f & AUTOKNOB) && P32(gad, GG_Render))
         gx_image(rp, (const u8 *)P32(gad, GG_Render), ix, iy);        /* its place is in it */
     gx_dirty(g, x, y, x + w, y + h);
 }
@@ -630,7 +637,16 @@ void gx_gad_draw(struct gw *g, u8 *gad)
 
 /* n gadgets from first (-1: all), the last one first: where two overlap the first in the list, which gets the click too, is on
  * top (measured on Kickstart 3.1, d57 22.4: reqtools' background is its list's last gadget) */
-static void gads_draw(struct gw *g, u8 *first, int n, int only)      /* only: those with this activation flag */
+/* does the gadget reach into the window's border? The frame drawn again covers it, whatever its flags say (MultiView's scroll
+ * arrows; RefreshWindowFrame on AmigaOS draws every gadget again) */
+static int in_border(struct gw *g, u8 *q)
+{
+    int x, y, w, h;
+    gx_gad_box(g, q, &x, &y, &w, &h);
+    return w > 0 && h > 0 && (x < P8(g->w, WD_BorderLeft) || y < P8(g->w, WD_BorderTop) || x + w > g->cw - P8(g->w, WD_BorderRight) ||
+                              y + h > g->ch - P8(g->w, WD_BorderBottom));
+}
+static void gads_draw(struct gw *g, u8 *first, int n, int only)      /* only: those with this activation flag, or in the border */
 {
     enum { CH = 32 };                   /* (gathered in pieces: a program's stack may be 4 KB) */
     u8 *v[CH], *q = first;
@@ -641,7 +657,7 @@ static void gads_draw(struct gw *g, u8 *first, int n, int only)      /* only: th
         for (q = first; q && k < m; k++, q = (u8 *)P32(q, GG_Next))
             if (k >= a) v[k - a] = q;
         for (; k > a; k--)              /* (a list a drawing gadget shortened: what is left of it) */
-            if (!only || P16(v[k - 1 - a], GG_Activation) & only) gx_gad_draw(g, v[k - 1 - a]);
+            if (!only || P16(v[k - 1 - a], GG_Activation) & only || in_border(g, v[k - 1 - a])) gx_gad_draw(g, v[k - 1 - a]);
         m = a;
     }
 }

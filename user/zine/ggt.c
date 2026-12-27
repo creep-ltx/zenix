@@ -91,6 +91,7 @@ int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && 
 #define FILLP GWPEN(g, 5)
 #define HITEXT GWPEN(g, 8)
 
+#define LV_ARROW 9                      /* a list view's arrows' height */
 static int gt_change;                   /* drawn because the program changed it (GT_SetGadgetAttrs) */
 static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
 {
@@ -100,6 +101,10 @@ static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
     c_SetAPen(rp, (u32)pen);
     c_RectFill(rp, x0, y0, x1, y1);
 }
+static void patr(u8 *rp, int pen, int x0, int y0, int x1, int y1) { c_SetAPen(rp, (u32)pen), c_RectFillPat(rp, x0, y0, x1, y1); }
+#define BS_FILL(rp, pen, x0, y0, x1, y1) fillr(rp, (int)(pen), x0, y0, x1, y1)
+#define BS_PAT(rp, pen, x0, y0, x1, y1) patr(rp, (int)(pen), x0, y0, x1, y1)
+#include "bscroll.h"
 static void text_at(u8 *rp, int x, int y, int pen, const char *t, int n, int under)
 {
     P8(rp, RP_FgPen) = (u8)pen, P8(rp, RP_DrawMode) = 0;
@@ -163,8 +168,8 @@ static void track(struct gw *g, u8 *gad, int *tx, int *ty, int *tw, int *th)
     struct gtx *t = X(gad);
     int x, y, w, h;
     box(g, gad, &x, &y, &w, &h);
-    if (t->kind == LISTVIEW)            /* its scroller: the right 16 pixels, two arrows of 8 at the bottom */
-        x = x + w - 16, w = 16, h -= 16;
+    if (t->kind == LISTVIEW)            /* its scroller: the right 16 pixels, two arrows at the bottom */
+        x = x + w - 16, w = 16, h -= 2 * LV_ARROW;
     else if (t->arrows) {
         if (t->vert)
             h -= 2 * t->arrows;
@@ -181,13 +186,13 @@ static void knob(struct gw *g, u8 *gad, int *ko, int *ks, int *len)
     struct gtx *t = X(gad);
     int tx, ty, tw, th, vert = t->vert || t->kind == LISTVIEW;
     track(g, gad, &tx, &ty, &tw, &th);
-    int l = (vert ? th : tw) - 4, r = range(t), v = vis(t), top = topv(t);
+    int in = vert ? 2 : 4, l = (vert ? th : tw) - 2 * in, r = range(t), v = vis(t), top = topv(t);
     if (l < 4) l = 4;
     int k = r > 0 && v < r ? l * v / r : l;
     if (k < 6) k = 6;
     if (k > l) k = l;
     int span = r - v;
-    *ko = 2 + (span > 0 ? (l - k) * (top < 0 ? 0 : top > span ? span : top) / span : 0);
+    *ko = in + (span > 0 ? (l - k) * (top < 0 ? 0 : top > span ? span : top) / span : 0);
     *ks = k;
     *len = l;
 }
@@ -198,28 +203,21 @@ static void draw_track(struct gw *g, u8 *gad)
     int tx, ty, tw, th, ko, ks, l, vert = t->vert || t->kind == LISTVIEW;
     track(g, gad, &tx, &ty, &tw, &th);
     knob(g, gad, &ko, &ks, &l);
-    fillr(rp, BGPEN, tx, ty, tx + tw - 1, ty + th - 1);
-    gx_bevel(rp, tx, ty, tw, th, 1);
-    int kx = vert ? tx + 2 : tx + ko, ky = vert ? ty + ko : ty + 1, kw = vert ? tw - 4 : ks, kh = vert ? ks : th - 2;
-    if (vert)
-        ky = ty + ko - 1;
-    fillr(rp, t->kind == SLIDER ? FILLP : BGPEN, kx, ky, kx + kw - 1, ky + kh - 1);
-    gx_bevel(rp, kx, ky, kw, kh, 0);
+    /* (23.3) a raised box, in it the dotted trough and a raised knob, filled while held */
+    int kx = vert ? tx + 4 : tx + ko, ky = vert ? ty + ko : ty + 2, kw = vert ? tw - 8 : ks, kh = vert ? ks : th - 4;
+    bs_box(rp, (u32)SHINE, (u32)SHADOW, (u32)BGPEN, tx, ty, tw, th, 2);
+    bs_dots(rp, (u32)SHADOW, (u32)BGPEN, tx + 4, ty + 2, tx + tw - 5, ty + th - 3);
+    bs_box(rp, (u32)SHINE, (u32)SHADOW, (u32)(t->part == 1 ? FILLP : BGPEN), kx, ky, kw, kh, 2);
     gx_dirty(g, tx, ty, tx + tw, ty + th);
 }
-/* the arrows: two small raised boxes with a triangle each, after the track */
+/* the arrows: two small raised boxes, after the track */
 static void arrow(u8 *rp, int x, int y, int w, int h, int dir)  /* dir 0 up, 1 down, 2 left, 3 right */
 {
     struct gw *g = gx_gw_rp(rp);
     fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
     gx_bevel(rp, x, y, w, h, 0);
-    int cx = x + w / 2, cy = y + h / 2;
-    for (int k = 0; k < 3; k++) {
-        if (dir == 0) zd_line(rp, cx - k, cy - 1 + k, cx + k, cy - 1 + k, (u8)TEXTP, 1);
-        if (dir == 1) zd_line(rp, cx - k, cy + 1 - k, cx + k, cy + 1 - k, (u8)TEXTP, 1);
-        if (dir == 2) zd_line(rp, cx - 1 + k, cy - k, cx - 1 + k, cy + k, (u8)TEXTP, 1);
-        if (dir == 3) zd_line(rp, cx + 1 - k, cy - k, cx + 1 - k, cy + k, (u8)TEXTP, 1);
-    }
+    static const u8 to[4] = { 1, 3, 0, 2 };
+    bs_arrow(rp, (u32)SHADOW, x, y, w, h, to[dir], 1);
 }
 static int arrows_at(struct gw *g, u8 *gad, int *ax, int *ay, int *aw, int *ah)  /* the first arrow's box */
 {
@@ -227,7 +225,7 @@ static int arrows_at(struct gw *g, u8 *gad, int *ax, int *ay, int *aw, int *ah) 
     int x, y, w, h;
     box(g, gad, &x, &y, &w, &h);
     if (t->kind == LISTVIEW) {
-        *ax = x + w - 16, *ay = y + h - 16, *aw = 16, *ah = 8;
+        *ax = x + w - 16, *ay = y + h - 2 * LV_ARROW, *aw = 16, *ah = LV_ARROW;
         return 1;
     }
     if (!t->arrows)
@@ -349,15 +347,19 @@ void gt_draw(struct gw *g, u8 *gad)
         break;
     }
     case MX:
-        h = t->total;
+        h = t->max;                     /* a button's height; total the text's, off the space after it */
         for (int i = 0; i < t->n; i++) {
-            int iy = y + i * (h + t->off);
+            const char *s = t->labels ? t->labels[i] : 0;
+            int iy = y + i * (t->total + t->off), n = s ? (int)strlen(s) : 0;
             fillr(rp, BGPEN, x, iy, x + w - 1, iy + h - 1);
             radio(rp, x, iy, w, h, i == t->v);
-            if (t->labels && t->labels[i])
-                text_at(rp, x + w + 8, iy + (h - 8) / 2, TEXTP, t->labels[i], (int)strlen(t->labels[i]), 0);
+            int tw = 8 * n, tx = (t->place & 0x1F) == PLACETEXT_RIGHT ? x + w + 8 : x - 8 - tw;    /* (the left without a flag) */
+            if (n) {
+                text_at(rp, tx, iy + (h - 7) / 2, TEXTP, s, n, 0);
+                gx_dirty(g, tx, iy, tx + tw, iy + h + 1);
+            }
         }
-        gx_dirty(g, x, y, x + w + 8 + 8 * 24, y + t->n * (h + t->off));
+        gx_dirty(g, x, y, x + w, y + h + (t->n > 1 ? t->n - 1 : 0) * (t->total + t->off));
         break;
     case NUMBER:
     case TEXT: {
@@ -480,7 +482,7 @@ static void drag_to(struct gw *g, u8 *gad, int px, int py, u32 qual)
     int tx, ty, tw, th, ko, ks, l, vert = t->vert || t->kind == LISTVIEW;
     track(g, gad, &tx, &ty, &tw, &th);
     knob(g, gad, &ko, &ks, &l);
-    int pos = (vert ? py - ty : px - tx) - t->px - 2, span = range(t) - vis(t);
+    int pos = (vert ? py - ty : px - tx) - t->px - (vert ? 2 : 4), span = range(t) - vis(t);
     if (span <= 0 || l - ks <= 0)
         return;
     int nv = (pos * span + (l - ks) / 2) / (l - ks);
@@ -559,6 +561,7 @@ void gt_press(struct gw *g, u8 *gad, int px, int py, u32 qual)
         if (p >= ko && p < ko + ks) {   /* the knob: dragged */
             t->part = 1;
             t->px = (s16)(p - ko);
+            draw_track(g, gad);         /* (its knob filled while held) */
             if (t->imm)
                 post(g, gad, IDCMP_GADGETDOWN, t->v, qual);
         } else {                        /* the track: a page (a slider's a level) toward the pointer */
@@ -663,8 +666,11 @@ void gt_release(struct gw *g, u8 *gad, int px, int py, u32 qual)
     default:
         break;
     }
+    int held = t->part == 1;
     t->part = 0;
     g->arep = 0;
+    if (held)
+        draw_track(g, gad);
 }
 
 /* a string or integer gadget ended (ggad.c): its GADGETUP with the ending key's code */
@@ -820,6 +826,8 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     P32(g, GG_UserData) = P32(ng, 26);
     if (kind == CHECKBOX && !c_GetTagData(0x80080000u + 68, 0, (zu32 *)tags))  /* GTCB_Scaled: else CHECKBOX_WIDTH x _HEIGHT */
         P16(g, GG_Width) = 26, P16(g, GG_Height) = 11;
+    if (kind == MX && !c_GetTagData(0x80080000u + 69, 0, (zu32 *)tags))        /* GTMX_Scaled: else MX_WIDTH x _HEIGHT (23.4) */
+        P16(g, GG_Width) = 17, P16(g, GG_Height) = 9;
     if (!kind) {                        /* GENERIC_KIND: the program fills in the rest; Intuition's gadget, not ours (22) */
         t->mark = ZGENERIC;
         P16(g, GG_Type) = GTYP_GADTOOLS;
@@ -828,7 +836,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         P32(prev, GG_Next) = (u32)g;
         return (u32)g;
     }
-    t->label = (const char *)P32(ng, 8);
+    t->label = kind == MX ? 0 : (const char *)P32(ng, 8);      /* (radio buttons: ignored, RKRM) */
     u32 nf = P32(ng, 18);
     t->place = (u8)(nf & 0x1F ? nf : nf | (kind == BUTTON ? PLACETEXT_IN : kind == LISTVIEW ? PLACETEXT_ABOVE : PLACETEXT_LEFT));
     t->rel = kind == SCROLLER || kind == SLIDER ? 0 : 1;
@@ -861,9 +869,10 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     if (kind == SLIDER || kind == SCROLLER)
         t->vert = 0;
     setattrs(g, tags, 1);
-    if (kind == MX) {                   /* the gadget covers every choice (one item's height kept in total) */
-        t->total = (s16)P16(g, GG_Height);
-        P16(g, GG_Height) = (u16)(t->n * (t->total + t->off));
+    if (kind == MX) {                   /* the gadget covers every choice, a line of text and GTMX_Spacing apart */
+        int h = P16(g, GG_Height);
+        t->max = (s16)h, t->total = (s16)(h == 9 || h < 8 ? 8 : h);
+        P16(g, GG_Height) = (u16)((t->n > 1 ? t->n - 1 : 0) * (t->total + t->off) + h);
     }
     P32(g, GG_Next) = P32(prev, GG_Next);
     P32(prev, GG_Next) = (u32)g;
