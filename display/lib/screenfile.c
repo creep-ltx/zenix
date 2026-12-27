@@ -163,6 +163,8 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
                 s->dc = v, s->dcw = tw, s->dch = th, s->dcbits = tb, s->found |= SF_DCARD;
         } else if (k == 2 && !strcmp(key, "console-cell") && dpy_cellword(w[1]) >= 0)
             s->ccell = dpy_cellword(w[1]), s->found |= SF_CCELL;     /* (D66) */
+        else if (k == 2 && !strcmp(key, "zdesk-card") && (!strcmp(w[1], "off") || !strcmp(w[1], "auto")))
+            s->zc = w[1][0] == 'o' ? -1 : 0, s->found |= SF_ZCARD;     /* (D65 12.1) */
         else if (k == 2 && !strcmp(key, "desktop-scale") && dpy_scaleword(w[1]) >= 0)
             s->dscale = dpy_scaleword(w[1]), s->found |= SF_DSCALE;
         else

@@ -350,6 +350,27 @@ D62 8.1's provider interface, one more entry: `{ "card", card_here, card_modes }
 - **The chipset rows** (Console mode, Console colours) say "(the consoles are on the card)" while they are, and
   count from when the consoles are on the chipset again.
 
+### 12.1 zdesk's own output (2026-12-26, approved by the partner 2026-12-24)
+
+On a machine with a card zdesk may run on the chipset (the Amiga's own video output, a real 15 kHz monitor) while the
+login screen, the consoles and Zenith keep the card. One line of `/etc/screen`: `zdesk-card auto|off` (auto and no line:
+as `desktop-card` says; off: the chipset). `desktop-card` keeps its meaning and its size, so Zenith's Settings and zdesk's
+output do not undo each other.
+
+- **displayd decides at its first client**, when it takes the screen (the hello's name): "zdesk" with `zdesk-card off`
+  takes the chipset; "zenith" takes the card also with `desktop-card off` (Zenith cannot run on the chipset; it refused
+  to start before). Every other first client: `desktop-card`, as before. The screen is chosen once in a server's life; no
+  live move from a card to the chipset.
+- **dlogin** has the server for its login screen, on the card. For a session with another screen it says goodbye and does
+  not name the user; the server ends with its last client, the session's hello starts the next one, whose user is the
+  first client's. When the session ends dlogin opens the display again. The hello may come in the same pass as the
+  goodbye: the server stops taking requests at its last client's goodbye, and the kernel gives what waits to the next one
+  (D11's clean stop).
+- **screenprefs**: the row "Zdesk shown on" (root's, shown with a card), `-s zdesk-card auto|off`, a line in `-l`, and
+  `, zdesk-card off` at the end of `-q` when it is off.
+- A session's program that starts zdesk from a script is not known to dlogin: zdesk then joins the login screen's server.
+- One desktop at a time, as before. Test: `card-test login` (an emulated Picasso II+).
+
 ## 13. Precedence, fallback, the way back
 
 | Situation | Consoles | Desktop |
@@ -358,7 +379,8 @@ D62 8.1's provider interface, one more entry: `{ "card", card_here, card_modes }
 | a card without a Zenix driver, `zenixboot RTG` | chipset (on a Pi: through the C790) | the card, D43 |
 | a card with a driver (default) | the card | the card |
 | `console-card off` | chipset (on the Pi through the C790; on the Picasso II the monitor switch passes the Amiga's picture) | as set |
-| `desktop-card off` | as set | chipset |
+| `desktop-card off` | as set | chipset (Zenith: the card) |
+| `zdesk-card off` | as set | zdesk: chipset; the login screen and Zenith: as `desktop-card` |
 | the left mouse button held at boot | chipset; no driver this boot | chipset, or D43 |
 | full memory protection, a Picasso II | the card | the card (the picture's pages granted to the display server) |
 

@@ -1288,3 +1288,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **D132 (Emu68's flight recorder, branch crashlog, 2026-12-26):** the names `/dev/crashlog0` .. `/dev/crashlog7` (0: the run
   before this one), root's and read only (-EACCES), -ENOENT when there is none; the bytes are the recorder's own (its size
   in the third long, at most 65,536), `fstat` a plain file 0400 with that size.
+- **D65 12.1 (zdesk's own output, branch zdesk-out, 2026-12-26):** `/etc/screen`'s line `zdesk-card auto|off`; the client
+  names "zdesk" and "zenith" in `struct dpyhello` as what displayd reads for it; screenprefs' `-s zdesk-card auto|off`, its
+  `-l` lines `zdesk-card auto [*]` and `zdesk-card off [*]`, and `, zdesk-card off` at the end of `-q`.

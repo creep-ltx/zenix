@@ -14,6 +14,7 @@
 #include "pw.h"
 #include "../../user/zkr.h"
 #include "../zdesk/zdesk.h"
+#include "../screenfile.h"
 #include "../../user/ztz.h"
 
 int depth, verbose;                     /* conf.c's (zdesk's globals) */
@@ -317,6 +318,7 @@ static void say(const char *s)
 
 /* ---- the display: open, the manager's role, the greeter's window ---- */
 static int dpy_up;                      /* connected */
+static int on_card = -1;                /* the greeter's own screen was a graphics card's (-1: not asked yet) */
 static int greeter_up(void)
 {
     int r;
@@ -325,6 +327,8 @@ static int greeter_up(void)
             return r;
         dpy_up = 1;
         depth = dpy_depth;
+        if (on_card < 0)
+            on_card = dpy_mode(DPYM_ASK) == DPYM_RTG;
     }
     if ((r = dpy_call(DPY_SESSION, 0, 0, 0, 0)) < 0)      /* root's again: the last session's programs leave */
         return r;
@@ -363,16 +367,34 @@ static void wipe(void)
     volatile char *p = pass;
     for (u32 i = 0; i < sizeof pass; i++) p[i] = 0;
 }
+/* D65 12.1: the session wants another output than the one shown (zdesk with zdesk-card off: the chipset; Zenith a card
+ * always; every other program the greeter's): the server must start anew, with the session as its first client */
+static int other_screen(void)
+{
+    struct dpyscreen sf;
+    const char *p = sessions[sess].prog;
+    for (const char *q = p; *q && *q != ' '; q++)       /* the program's own name, without its path and arguments */
+        if (*q == '/')
+            p = q + 1;
+    u32 n = 0;
+    while (p[n] && p[n] != ' ')
+        n++;
+    dpy_screenfile(SCREEN_SYS, &sf, "dlogin");
+    int want = n == 5 && !strncmp(p, "zdesk", 5) && sf.zc < 0 ? 0
+             : n == 6 && !strncmp(p, "zenith", 6) && sf.dc < 0 ? 1 : on_card;
+    return want != (dpy_mode(DPYM_ASK) == DPYM_RTG);
+}
 static void session(const struct pw *p)
 {
     int text_s = !strcmp(sessions[sess].prog, "text");
     dpy_destroy(win);                   /* the greeter goes: the session's manager never adopts dlogin's window */
     win = -1;
     dpy_call(DPY_WM_BYE, 0, 0, 0, 0);
-    if (!text_s)
+    if (!text_s && !other_screen())
         dpy_call(DPY_SESSION, p->uid, 0, 0, 0);
     else {
-        dpy_close();                    /* the console is text again (displayd ends with its last client) */
+        dpy_close();                    /* the console is text again (displayd ends with its last client; a desktop's
+                                         * hello starts the next one) */
         dpy_up = 0;
     }
     /* D88: console 1's foreground is nobody's for the session (a text session before may have left its own group

@@ -94,7 +94,9 @@ DESCRIPTION
     gives the card back to the consoles at once. displayd says
     "displayd: the card's desktop WxH, B bits, ...". DPY_CARD changes
     its size live (screenprefs' Card desktop). desktop-card off: the
-    chipset's desktop.
+    chipset's desktop. The first program that connects decides where two
+    settings differ: for zdesk, zdesk-card off is the chipset too; for
+    Zenith, which needs a card, desktop-card off is not heeded.
 
     On any graphics card the desktop has a scale (DESIGN D66,
     docs/d66-ui-scaling.md): /etc/screen's desktop-scale (auto: the

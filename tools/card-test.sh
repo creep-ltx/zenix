@@ -20,7 +20,10 @@
 #         (displayd-zenith's own choice: the deepest the card has), Daylight and Undercity, then at 8 bits (the deep
 #         screen dithered into the fixed palette) as /etc/screen says; the card's memory dumped and compared with
 #         tools/zsmodel.py's model (16 bits: R5G6B5PC; 8 bits: every pixel's index); FS-UAE's screenshots kept
-# usage: tools/card-test.sh [card] [panic] [mmu] [scale] [zenith]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+#  login: D65 12.1: the graphical login on the card with `zdesk-card off` in /etc/screen: guest's Desktop session on the
+#         chipset (the display server started anew for it), Log out: the login screen on the card again; then with
+#         `desktop-card off`: the login screen on the chipset, guest's Zenith session on the card all the same
+# usage: tools/card-test.sh [card] [panic] [mmu] [scale] [zenith] [login]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-card-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-card.XXXXXX")}; mkdir -p "$OUT"
@@ -311,6 +314,96 @@ EOS
     done
 }
 
+# D65 12.1: a login's screen. The daemon below types into the login screen (as rootfs/tests/dlogin.sh does) and says after
+# each step how many display servers were started and how many of them took the card
+login_run() {
+    local n=login L B=$OUT/build-login
+    build "$B" "DIWV=0x38"
+    tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/displayd-zenith.zx" "$B/zenith.zx" >>"$B.log" 2>&1 ||
+        { echo "FAIL build login:"; tail -15 "$B.log"; pass=0; return; }
+    tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; pass=0; return; }
+    e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >/dev/null 2>&1 ||
+        { echo "FAIL login: the image could not be grown"; pass=0; return; }
+    cat >"$OUT/$n-d.sh" <<'EOS'
+# keys into the shown console, a word at a time
+k() { gcontest keys "$@" < /dev/tty2 > /dev/null; sleep 1; }
+n() { dmesg | grep -c "$1"; }
+servers() { n 'svc: display: started'; }
+# try SECONDS CONDITION ACTION: the action again every 20 s until the condition holds (keys sent before a screen was
+# ready are lost: sent again)
+try() {
+    i=0
+    while [ $i -lt $1 ] && ! eval "$2"; do
+        [ $((i % 20)) = 0 ] && eval "$3"
+        sleep 1; i=$((i+1))
+    done
+}
+# the step's state said once the display server has nothing to do (its picture is drawn), then time for the screenshot
+say() {
+    a=x; b=y
+    while [ "$a" != "$b" ]; do a=$b; sleep 3; b=$(ps | grep displayd | grep -v grep); done
+    echo "zl-$1 servers=$(servers) card=$(n "displayd: the card's desktop") zdesk=$(pgrep -x zdesk | wc -l) zenith=$(pgrep -x zenith | wc -l)" > /dev/ttyS0
+    k 60 e0; k 60 e0; k 60 e0; k 60 e0
+}
+who() { k 45 c5; k 24 a4 16 96 12 92 21 a1 14 94 44 c4; k 21 a1 12 92 33 b3 13 93 12 92 14 94; }
+out() { k 66 40 c0 e6; k 4c cc 44 c4; }
+try 60 '[ $(servers) = 1 ]' :
+say greeter
+try 60 'pgrep -x zdesk > /dev/null' 'who; k 44 c4'
+say desk
+try 60 '[ $(servers) = 3 ]' out
+say back
+echo 'desktop-card off' >> /etc/screen
+pkill -x dlogin
+try 60 '[ $(servers) = 4 ]' :
+say greeter2
+try 60 'pgrep -x zenith > /dev/null' 'who; k 42 c2 4f cf 44 c4'
+say zenith
+try 60 '[ $(servers) = 6 ]' out
+say back2
+dmesg | grep -E 'dlogin:|displayd:|zenith:|svc: display' > /dev/ttyS0
+echo zl-end > /dev/ttyS0
+exit 0
+EOS
+    debugfs -w -R "write $OUT/$n-d.sh /root/zl.sh" "$B/zenix.hdf" >/dev/null 2>&1
+    { cat <<'EOS'
+wait zenix:/# 180
+send screenprefs -l | grep '^zdesk'; screenprefs zdesk-card off; echo rc-a=$?; screenprefs -s zdesk-card off; echo rc-b=$?; grep '^zdesk-card' /etc/screen; screenprefs -l | grep '^zdesk'; screenprefs -q; echo p-end-$((40+2))\r
+wait p-end-42 30
+send passwd guest\r
+wait New password 30
+send secret\r
+wait Again 30
+send secret\r
+wait password for guest changed 60
+send echo login graphical >> /etc/console; echo 'zl 0 /bin/sh /root/zl.sh' >> /etc/daemons; sync; reboot\r
+EOS
+      for s in greeter desk back greeter2 zenith back2; do printf 'wait zl-%s 300\nshot %s\n' "$s " "$s"; done
+      echo 'wait zl-end 60'; } >"$OUT/$n-script.txt"
+    ZENIX_FSUAE_SET="$CARD;cpu=68020;fast_memory=4096;zorro_iii_memory=16384" ZENIX_BUILD="$B" \
+        python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/$n.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=900 timeout -k 20 1100 python3 tools/shot.py "$OUT/$n.fs-uae" "$OUT/$n-script.txt" "$OUT/$n" \
+        >/dev/null 2>&1
+    L=$OUT/$n-serial.txt
+    tr -d '\r' < "$OUT/$n.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+    sed '/^p-end-42/q' "$L" > "$OUT/$n-prefs.txt"
+    grep -a -q '^zdesk-card auto [*]$' "$OUT/$n-prefs.txt" && grep -a -q '^rc-a=2$' "$OUT/$n-prefs.txt" &&
+        grep -a -q '^rc-b=0$' "$OUT/$n-prefs.txt" && grep -a -q '^zdesk-card off$' "$OUT/$n-prefs.txt" &&
+        grep -a -q '^zdesk-card off [*]$' "$OUT/$n-prefs.txt" && grep -a -q '^screenprefs: video.*, zdesk-card off$' "$OUT/$n-prefs.txt"
+    check "login: screenprefs zdesk-card: listed, refused without -s (it counts from the next start), saved in /etc/screen" $?
+    st() { grep -a -m1 "^zl-$1 " "$L"; }
+    is() { [ "$(st "$1")" = "zl-$1 $2" ]; check "login: $3 ($(st "$1"))" $?; }
+    is greeter "servers=1 card=1 zdesk=0 zenith=0" "the login screen on the card"
+    is desk "servers=2 card=1 zdesk=1 zenith=0" "zdesk-card off: guest's zdesk on the chipset, by a display server of its own"
+    is back "servers=3 card=2 zdesk=0 zenith=0" "Log out: the login screen on the card again"
+    is greeter2 "servers=4 card=2 zdesk=0 zenith=0" "desktop-card off: the login screen on the chipset"
+    is zenith "servers=5 card=3 zdesk=0 zenith=1" "guest's Zenith session takes the card all the same"
+    is back2 "servers=6 card=3 zdesk=0 zenith=0" "Log out: the login screen on the chipset again"
+    for s in greeter desk back greeter2 zenith back2; do
+        [ -f "$OUT/$n-$s.png" ] || { echo "FAIL login: no screenshot $s"; pass=0; }
+    done
+}
+
 zenith_run() {
     local n=zenith L B=$OUT/build-zenith
     build "$B" "DIWV=0x38"
@@ -444,13 +537,14 @@ EOP
     if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/$n-*.png "$ZT_SHOTS/"; fi
 }
 
-for s in ${*:-card panic mmu scale zenith}; do
+for s in ${*:-card panic mmu scale zenith login}; do
     case $s in
     card) card_run ;;
     panic) panic_run ;;
     mmu) mmu_run ;;
     scale) scale_run ;;
     zenith) zenith_run ;;
+    login) login_run ;;
     *) echo "card-test: unknown part $s"; exit 2 ;;
     esac
 done
