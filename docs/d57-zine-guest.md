@@ -3559,3 +3559,23 @@ screen with `DPYSF_HAMTOP` (128), which zscreen.library sets for HAM with 8 plan
 DesignWorks opens its screen and both its windows. Belle's Paint then writes the blitter's registers itself and
 needs the whole machine (`zine -t`). Iconian ends at once because its classes are not installed, and ends the same
 way on Workbench 3.1 ("chunkyimage.class v2 not available").
+
+### 22.19 Borders and line patterns as measured (2026-12-27)
+
+Measured on AmigaOS 3.1 with a small program that runs there and in ZINE; `gcalls` holds the numbers.
+
+- **The size gadget's border** ("borders"): `WFLG_SIZEGADGET` alone, or with `WFLG_SIZEBRIGHT`, makes the right border
+  18 wide; `WFLG_SIZEBBOTTOM` makes the bottom one 10 high; both make both. ZINE had only ever done one.
+- **Gadgets in a border** make it wide enough for them when the window opens, never narrower: with
+  `GACT_RIGHTBORDER` and `GFLG_RELRIGHT` 1 - LeftEdge (without: the window's width - LeftEdge), with
+  `GACT_BOTTOMBORDER` the same from TopEdge, with `GACT_LEFTBORDER` LeftEdge + Width, with `GACT_TOPBORDER`
+  TopEdge + Height. A borderless window gets such a border too. DesignWorks's page covered its bottom bar.
+- **`Draw` and `PolyDraw` in the RastPort's `LinePtrn`** ("line pattern"): one bit per pixel along the longer side
+  from bit `linpatcnt`, from bit 15 after `FRST_DOT`; a 0 bit is the BgPen in JAM2 and nothing in JAM1, `INVERSVID`
+  turns the pattern round; the count goes on from line to line until a `Move` starts it afresh. Drawn once per clip rectangle, the
+  count moves once. `DrawBorder` follows the
+  pattern too and leaves the pen's place and the count as they were. Not measured, so left solid: ellipses.
+- **A gadget class's RastPort** (`gpr_RPort` and `ObtainGIRPort`; gboopsi's "gadget rastport"): the pens 1 and 0,
+  JAM1, no area pattern, whatever the window's own holds; ZINE gave a copy of the window's (JAM2), and DesignWorks's
+  disabled tools were a grey pattern without their pictures.
+- **An AppIcon** opens under the windows, as an icon on Workbench does; it lay on top of DesignWorks's screen.

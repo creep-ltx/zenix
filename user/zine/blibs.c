@@ -2479,6 +2479,7 @@ u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags)
     *(u32 *)(sc + SC_ViewPort + VP_ColorMap) = (u32)cm;
     *(u32 *)(sc + SC_RastPort + RP_BitMap) = (u32)bm;
     sc[SC_RastPort + RP_Mask] = 0xFF;
+    *(u16 *)(sc + SC_RastPort + 34) = 0xFFFF;   /* LinePtrn: a solid line */
     sc[SC_RastPort + RP_FgPen] = 1;
     sc[SC_RastPort + RP_DrawMode] = 1;  /* JAM2 */
     zb_rp_font(sc + SC_RastPort);

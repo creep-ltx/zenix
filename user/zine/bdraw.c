@@ -134,8 +134,10 @@ u32 c_TextLength(u8 *rp, const char *s, u32 n)
 
 void c_Move(u8 *rp, u32 x, u32 y)
 {
-    if (rp)
-        *(s16 *)(rp + RP_cp_x) = (s16)x, *(s16 *)(rp + RP_cp_y) = (s16)y;
+    if (!rp)
+        return;
+    *(s16 *)(rp + RP_cp_x) = (s16)x, *(s16 *)(rp + RP_cp_y) = (s16)y;
+    rp[30] = 15, *(u16 *)(rp + 32) |= 1;    /* a line pattern starts afresh (22.19) */
 }
 void c_SetAPen(u8 *rp, u32 p) { if (rp) rp[RP_FgPen] = (u8)p; }
 void c_SetBPen(u8 *rp, u32 p) { if (rp) rp[RP_BgPen] = (u8)p; }
@@ -417,9 +419,20 @@ static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
             p[o] &= (u8)~m;
     }
 }
-void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
+/* dash: the line in the RastPort's own pattern, as AmigaOS draws it (22.19, measured on 3.1): LinePtrn (34) from its
+ * bit linpatcnt (30) down, one bit per pixel; FRST_DOT (32, bit 0) starts at bit 15; a 0 bit is the BgPen in JAM2 and
+ * nothing in JAM1; INVERSVID turns the pattern round. The count goes on where the line ends */
+static void line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode, int dash)
 {
     u8 *bm = *(u8 **)(rp + RP_BitMap);
+    u32 pat = 0xFFFF, cnt = 0;
+    if (dash) {
+        s32 w = x1 > x0 ? x1 - x0 : x0 - x1, h = y1 > y0 ? y1 - y0 : y0 - y1;
+        pat = *(u16 *)(rp + 34) ^ (mode & 4 ? 0xFFFFu : 0);
+        cnt = *(u16 *)(rp + 32) & 1 ? 15 : rp[30];
+        rp[30] = (u8)(cnt - (u32)(w > h ? w : h));
+        *(u16 *)(rp + 32) &= (u16)~1u;
+    }
     s32 ex = x1, ey = y1;
     ENTER(rp);
     x0 += OX, y0 += OY, x1 += OX, y1 += OY;
@@ -427,7 +440,10 @@ void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
         s32 dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
         s32 sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
         for (u32 n = 0; n < 4096; n++) {    /* no line on a BitMap is longer */
-            pixel(bm, x0, y0, pen, mode, rp[RP_Mask]);
+            if (pat >> ((cnt - n) & 15) & 1)
+                pixel(bm, x0, y0, pen, mode, rp[RP_Mask]);
+            else if ((mode & 3) == 1)
+                pixel(bm, x0, y0, rp[RP_BgPen], mode, rp[RP_Mask]);
             if (x0 == x1 && y0 == y1)
                 break;
             s32 e2 = 2 * err;
@@ -439,10 +455,12 @@ void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
     }
     *(s16 *)(rp + RP_cp_x) = (s16)ex, *(s16 *)(rp + RP_cp_y) = (s16)ey;
 }
+void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode) { line(rp, x0, y0, x1, y1, pen, mode, 0); }
 void c_Draw(u8 *rp, s32 x, s32 y)
 {
     if (rp)
-        zd_line(rp, *(s16 *)(rp + RP_cp_x), *(s16 *)(rp + RP_cp_y), (s16)x, (s16)y, rp[RP_FgPen], rp[RP_DrawMode]);
+        line(rp, *(s16 *)(rp + RP_cp_x), *(s16 *)(rp + RP_cp_y), (s16)x, (s16)y, rp[RP_FgPen], rp[RP_DrawMode],
+             1);
 }
 void c_PolyDraw(u8 *rp, s32 n, const s16 *xy)
 {
@@ -496,11 +514,14 @@ void c_DrawBorder(u8 *rp, const u8 *b, s32 left, s32 top)
         return;
     for (u32 k = 0; b && c_TypeOfMem((u32)b) && k < 256; k++, b = *(const u8 *const *)(b + 12)) {
         const s16 *xy = *(const s16 *const *)(b + 8);
+        u32 cp = *(u32 *)(rp + RP_cp_x), cnt = *(u32 *)(rp + 30);   /* the caller's place and pattern count stay */
         s32 x0 = (s16)left + *(const s16 *)b, y0 = (s16)top + *(const s16 *)(b + 2);
         if (!xy || !c_TypeOfMem((u32)xy))
             continue;
+        *(u16 *)(rp + 32) |= 1;
         for (u32 i = 1; i < b[7]; i++)
-            zd_line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6]);
+            line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6], 1);
+        *(u32 *)(rp + RP_cp_x) = cp, *(u32 *)(rp + 30) = cnt;
     }
 }
 

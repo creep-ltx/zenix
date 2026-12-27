@@ -94,6 +94,8 @@ typedef signed char s8;
 #define RP_FgPen 25
 #define RP_BgPen 26
 #define RP_DrawMode 28
+#define RP_linpatcnt 30                 /* (and the Flags word with FRST_DOT after it) */
+#define RP_LinePtrn 34
 #define RP_cp_x 36
 #define RP_cp_y 38
 #define RP_Font 52
@@ -305,8 +307,8 @@ int gx_layer_ok(u8 *ly);                /* a layer the runtime made: a window's 
 int gl_begin(u8 *rp);
 void gl_rect(int i);
 void gl_end(void);
-#define GL_EACH(rp, call) do { int n_ = gl_begin(rp); s16 x_ = (rp) ? S16(rp, RP_cp_x) : 0, y_ = (rp) ? S16(rp, RP_cp_y) : 0; \
-        for (int i_ = 0; i_ < n_; i_++) { gl_rect(i_); if (rp) S16(rp, RP_cp_x) = x_, S16(rp, RP_cp_y) = y_; call; } \
+#define GL_EACH(rp, call) do { int n_ = gl_begin(rp); s16 x_ = (rp) ? S16(rp, RP_cp_x) : 0, y_ = (rp) ? S16(rp, RP_cp_y) : 0; u32 l_ = (rp) ? P32(rp, RP_linpatcnt) : 0; \
+        for (int i_ = 0; i_ < n_; i_++) { gl_rect(i_); if (rp) S16(rp, RP_cp_x) = x_, S16(rp, RP_cp_y) = y_, P32(rp, RP_linpatcnt) = l_; call; } \
         gl_end(); } while (0)
 void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1);
 void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr);

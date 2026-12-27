@@ -354,6 +354,79 @@ static void check_layer(void)
     #define IA(n) C(Int, -144, _r[A0] = (u32)mn, _r[D0] = (n))
     ok("itemaddress", IA(0) == (u32)it[0] && IA(0x800) == (u32)it[0] && IA(0x20) == (u32)sub && IA(0xF820) == (u32)it[1], IA(0), IA(0x20));
 }
+/* lines in the RastPort's pattern, and the borders OpenWindow gives a window (22.19): the numbers AmigaOS 3.1 gave */
+static u32 lines_at(u32 rp, u32 p, int x0, int y0, int x1, int y1, int mode, int go_on)
+{
+    if (!go_on) {
+        for (int i = 0; i < 40; i++)
+            ((u32 *)p)[i] = 0;
+        *(u16 *)(rp + 34) = 0xF00A, *(u16 *)(rp + 32) |= 1, *(u8 *)(rp + 30) = 15;
+    }
+    C(Gfx, -354, _r[A1] = rp, _r[D0] = (u32)mode);
+    if (go_on != 1)
+        C(Gfx, -240, _r[A1] = rp, _r[D0] = (u32)x0, _r[D1] = (u32)y0);
+    C(Gfx, -246, _r[A1] = rp, _r[D0] = (u32)x1, _r[D1] = (u32)y1);
+    C(Gfx, -228, (void)0);
+    return *(u8 *)(rp + 30) | (u32)(*(u16 *)(rp + 32) & 1) << 8;
+}
+static void check_lines(void)
+{
+    static u8 rp[100], bm[40];
+    u32 r = (u32)rp, p = C(Sys, -198, _r[D0] = 160, _r[D1] = 0x10002), bad = 0, v = 0;
+    C(Gfx, -198, _r[A1] = r), C(Gfx, -390, _r[A0] = (u32)bm, _r[D0] = 1, _r[D1] = 64, _r[D2] = 20);
+    *(u32 *)(bm + 8) = p, *(u32 *)(rp + 4) = (u32)bm;
+    #define ROW(y, a, b) (((u32 *)p)[2 * (y)] == (a) && ((u32 *)p)[2 * (y) + 1] == (b))
+    if (p) {
+        bad |= (lines_at(r, p, 0, 0, 40, 0, 0, 0) != 231 || !ROW(0, 0xF00AF00A, 0xF0000000)) << 0;
+        bad |= (lines_at(r, p, 0, 0, 63, 0, 0, 1) != 208 || !ROW(0, 0xF00AF00A, 0xF00AF00A)) << 1;
+        lines_at(r, p, 40, 1, 0, 1, 0, 0), bad |= !ROW(1, 0x07A807A8, 0x07800000) << 2;
+        lines_at(r, p, 3, 0, 3, 19, 0, 0);
+        for (int i = 0; i < 20; i++)
+            v = v << 1 | (((u32 *)p)[2 * i] >> 28 & 1);
+        bad |= (v != 0xF00AF) << 3;
+        lines_at(r, p, 0, 2, 40, 2, 5, 0), bad |= !ROW(2, 0x0FF50FF5, 0x0F800000) << 4;
+        lines_at(r, p, 5, 3, 10, 3, 0, 0), lines_at(r, p, 20, 3, 40, 3, 0, 2);
+        bad |= (!ROW(3, 0x07800F00, 0xAF000000) || rp[30] != 251) << 5;
+        ((u32 *)p)[8] = ~0u, *(u16 *)(rp + 32) |= 1;
+        C(Gfx, -354, _r[A1] = r, _r[D0] = 1), C(Gfx, -240, _r[A1] = r, _r[D0] = 0, _r[D1] = 4);
+        C(Gfx, -246, _r[A1] = r, _r[D0] = 31, _r[D1] = 4), C(Gfx, -228, (void)0);
+        bad |= !ROW(4, 0xF00AF00A, 0) << 6;
+        C(Sys, -210, _r[A1] = p, _r[D0] = 160);
+    }
+    ok("line pattern", p && !bad, bad, rp[30]);
+}
+static void check_borders(void)
+{
+    static const struct { u32 fl; s16 l, t, w, h; u16 gf, act; u8 want[4]; } b[] = {    /* left, top, right, bottom */
+        { 0, 0, 0, 0, 0, 0, 0, { 4, 2, 4, 2 } }, { 2, 0, 0, 0, 0, 0, 0, { 4, 11, 4, 2 } },
+        { 1, 0, 0, 0, 0, 0, 0, { 4, 2, 18, 2 } }, { 0x11, 0, 0, 0, 0, 0, 0, { 4, 2, 18, 2 } },
+        { 0x21, 0, 0, 0, 0, 0, 0, { 4, 2, 4, 10 } }, { 0x31, 0, 0, 0, 0, 0, 0, { 4, 2, 18, 10 } },
+        { 2, -15, 20, 14, 30, 0x10, 0x10, { 4, 11, 16, 2 } }, { 2, -25, 20, 10, 30, 0x10, 0x10, { 4, 11, 26, 2 } },
+        { 2, 20, -12, 50, 11, 8, 0x80, { 4, 11, 4, 13 } }, { 2, 0, 20, 20, 30, 0, 0x20, { 20, 11, 4, 2 } },
+        { 2, 5, 20, 20, 30, 0, 0x20, { 25, 11, 4, 2 } }, { 2, 30, 0, 20, 20, 0, 0x40, { 4, 20, 4, 2 } },
+        { 0x31, 20, -8, 50, 6, 8, 0x80, { 4, 2, 18, 10 } }, { 2, 270, 20, 14, 30, 0, 0x10, { 4, 11, 30, 2 } },
+        { 0x800, -15, 20, 14, 30, 0x10, 0x10, { 0, 0, 16, 0 } } };
+    u32 bad = 0, got = 0;
+    for (u32 i = 0; i < sizeof b / sizeof *b; i++) {
+        static u8 g[44];
+        for (int k = 0; k < 44; k++)
+            g[k] = 0;
+        *(s16 *)(g + 4) = b[i].l, *(s16 *)(g + 6) = b[i].t, *(s16 *)(g + 8) = b[i].w, *(s16 *)(g + 10) = b[i].h;
+        *(u16 *)(g + 12) = b[i].gf, *(u16 *)(g + 14) = b[i].act, *(u16 *)(g + 16) = 1;
+        u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 300, 0x80000067, 100, 0x8000006B, b[i].fl,
+                     0x8000006C, b[i].act ? (u32)g : 0, 0 };
+        u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+        int same = w != 0;
+        for (int k = 0; w && k < 4; k++)
+            same &= *(u8 *)(w + 54 + (u32)k) == b[i].want[k];
+        if (!same && !bad)
+            got = w ? *(u16 *)(w + 54) << 16 | *(u16 *)(w + 56) : 0;
+        bad |= (u32)!same << i;
+        if (w)
+            C(Int, -72, _r[A0] = w);
+    }
+    ok("borders", !bad, bad, got);
+}
 /* a window's frame and title are drawn whatever the program set in the window's RastPort (22.16: CygnusEd's mask) */
 static void check_frame(void)
 {
@@ -451,6 +524,8 @@ int gmain(void)
     check_gfx();
     check_parts();
     check_layer();
+    check_lines();
+    check_borders();
     check_frame();
     check_onepic();
     static u32 cw[2];

@@ -452,6 +452,8 @@ u32 c_ObtainGIRPort(u8 *gi)
     u8 *rp = (u8 *)alloc(RP_SIZE);
     if (rp) {
         zl_copy(rp, (u8 *)P32(gi, GI_RastPort), RP_SIZE);
+        P32(rp, 8) = 0, P32(rp, 24) = 0xFF010001, P32(rp, 28) = 0x00000F00; /* as GM_RENDER's: JAM1, pens 1 and 0, no */
+        P32(rp, 32) = 0x0001FFFF;       /* area pattern, a solid line (22.19) */
         if (P32(gi, GI_DrInfo) && P32(P32(gi, GI_DrInfo), DRI_Font))
             C(Gfx, -66, _r[A(1)] = (u32)rp, _r[A(0)] = P32(P32(gi, GI_DrInfo), DRI_Font));
     }

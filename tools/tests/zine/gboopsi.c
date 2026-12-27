@@ -117,11 +117,19 @@ static u32 my_disp(u8 *cl, u8 *o, u32 *msg)
     }
 }
 /* a gadget class of its own on gadgetclass: drawn in pen 3; a press ends it at once with termination code 77 */
+static u32 rend_rp, girp;                /* the RastPorts it was given: pens and mode (22.19), 0 as AmigaOS 3.1 gives them */
+static u32 rp_odd(u8 *rp)
+{
+    return !rp || *(u32 *)(rp + 24) != 0xFF010001u || rp[28] || rp[29] || *(u32 *)(rp + 8) || *(u16 *)(rp + 34) != 0xFFFF;
+}
 static u32 cg_disp(u8 *cl, u8 *o, u32 *msg)
 {
     switch (msg[0]) {
     case GM_RENDER: {
-        u8 *rp = (u8 *)msg[2];
+        u8 *rp = (u8 *)msg[2], *g = (u8 *)C(Int, -558, _r[A0] = msg[1]);
+        rend_rp |= 2 | rp_odd(rp), girp |= rp_odd(g);
+        if (g)
+            C(Int, -564, _r[A0] = (u32)g);
         C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 3);
         C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = *(u16 *)(o + 4), _r[D1] = *(u16 *)(o + 6),
           _r[D2] = *(u16 *)(o + 4) + *(u16 *)(o + 8) - 1u, _r[D3] = *(u16 *)(o + 6) + *(u16 *)(o + 10) - 1u);
@@ -407,6 +415,7 @@ int gmain(void)
     C(Int, -660, _r[A0] = (u32)prop, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)top0);
     ok("gadgetmethod", t20 == 20 && t40 == 40 && dm[1] == (u32)top20, t20, t40);
     ok("drawn", px(160, 60) == 3 && px(189, 79) == 3 && px(20, 60) == pens[3], px(160, 60), px(20, 60));
+    ok("gadget rastport", rend_rp == 2 && !girp, rend_rp, girp);
     pr("gboopsi: open\n", 0, 0, 0, 0);
     u8 *port = *(u8 **)(w + 86);
     for (int done = 0; !done;) {

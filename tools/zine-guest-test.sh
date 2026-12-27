@@ -993,7 +993,7 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1104,7 +1104,7 @@ e_checks() {    # $1 the part
     check "$1: BOOPSI loaded only when a program calls it (ghello: never)" $?
     has 'zine: gboopsi: boopsi.library 40.1 loaded from /lib/zine/libs/boopsi.library'
     check "$1: boopsi.library loaded on demand at gboopsi's first BOOPSI call" $?
-    for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn freed; do
+    for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn 'gadget rastport' freed; do
         has "^gboopsi: $t ok\$"; check "$1: gboopsi $t" $?
     done
     has '^gboopsi: update 1 ' && has '^gboopsi: up 1 1$'

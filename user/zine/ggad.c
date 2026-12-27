@@ -476,8 +476,11 @@ static void cg_render(struct gw *g, u8 *gad, u32 how)
     if (!set)
         return;
     gx_ginfo(g->w, 0, gad, set);
-    memcpy(CG_RP(set), (u8 *)P32(set, 12), RP_SIZEOF);
-    u32 m[4] = { GM_RENDER, (u32)set, (u32)CG_RP(set), how };
+    u8 *rp = CG_RP(set);                /* as Intuition's (22.19, measured on 3.1): JAM1, pens 1 and 0, no pattern */
+    memcpy(rp, (u8 *)P32(set, 12), RP_SIZEOF);
+    P32(rp, 8) = 0, P32(rp, RP_Mask) = 0xFF010001, P32(rp, RP_DrawMode) = 0x00000F00;
+    P16(rp, 32) = 1, P16(rp, RP_LinePtrn) = 0xFFFF;
+    u32 m[4] = { GM_RENDER, (u32)set, (u32)rp, how };
     gx_dometh(gad, m);
     cg_lv--;
 }

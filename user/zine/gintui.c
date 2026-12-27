@@ -371,6 +371,21 @@ static u8 *scr_font(u8 *s)
     u8 *f = s && s != pubscr ? (u8 *)P32(s + SC_RastPort, RP_Font) : 0;
     return f ? f : (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
 }
+/* the borders made wide enough for the gadgets the program puts in them, as OpenWindow does (22.19, measured on 3.1) */
+static void border_room(const u8 *q, int W, int H, int *bl, int *bt, int *br, int *bb)
+{
+    for (int k = 0; q && k < 1000; k++, q = (const u8 *)P32(q, GG_Next)) {
+        u16 a = P16(q, GG_Activation), f = P16(q, GG_Flags);
+        int l = S16(q, GG_Left), t = S16(q, GG_Top), n;
+        int *b = a & 0x10 ? br : a & 0x20 ? bl : a & 0x40 ? bt : a & 0x80 ? bb : 0;   /* GACT_RIGHT-, LEFT-, TOP-, BOTTOMBORDER */
+        if (!b)
+            continue;
+        n = b == br ? (f & GFLG_RELRIGHT ? 1 : W) - l : b == bl ? l + S16(q, GG_Width) :
+            b == bt ? t + S16(q, GG_Height) : (f & GFLG_RELBOTTOM ? 1 : H) - t;
+        if (n > *b && n <= 127 && n < (b == br || b == bl ? W : H))     /* (the Window's border fields are BYTEs) */
+            *b = n;
+    }
+}
 /* ---- the frame (12.5): drawn into the canvas from the DrawInfo's pens ---- */
 static void frame(struct gw *g)
 {
@@ -435,7 +450,7 @@ static void frame(struct gw *g)
         gx1 = x - 2;
     }
     if (fl & WFLG_SIZEGADGET) {         /* the size gadget at the bottom right */
-        int x = W - br, y = H - bb;
+        int x = W - 18, y = H - 10;
         c_SetAPen(rp, (u32)shadow);
         c_Move(rp, (u32)(x + 2), (u32)(H - 3)), c_Draw(rp, W - 3, H - 3), c_Draw(rp, W - 3, y + 2);
         c_Draw(rp, x + 2, H - 3);
@@ -668,14 +683,15 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     int bl = P8(s, SC_WBorLeft), br = P8(s, SC_WBorRight),
         bt = deco ? P8(s, SC_WBorTop) + P16(scr_font(s), ZO_TextFont_tf_YSize) + 1 : P8(s, SC_WBorTop),
         bb = P8(s, SC_WBorBottom);
-    if (fl & WFLG_SIZEGADGET) {
-        if (fl & 0x10)                  /* WFLG_SIZEBRIGHT */
-            br = 18;
-        else
+    if (fl & WFLG_SIZEGADGET) {         /* in the right border, unless only WFLG_SIZEBBOTTOM asks (22.19) */
+        if (fl & 0x20)
             bb = 10;
+        if ((fl & 0x10) || !(fl & 0x20))
+            br = 18;
     }
     if (fl & WFLG_BORDERLESS)
         bl = br = bt = bb = 0;
+    border_room(gads, W ? W : iw ? iw + bl + br : sw - x, H ? H : ih ? ih + bt + bb : sh - y, &bl, &bt, &br, &bb);
     P8(w, WD_BorderLeft) = (u8)bl, P8(w, WD_BorderTop) = (u8)bt, P8(w, WD_BorderRight) = (u8)br, P8(w, WD_BorderBottom) = (u8)bb;
     if (iw)
         W = iw + bl + br;
@@ -706,6 +722,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P8(rp, RP_FgPen) = 1;
     P8(rp, RP_BgPen) = (u8)g->pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
     P8(rp, RP_DrawMode) = 1;            /* JAM2 */
+    P32(rp, RP_linpatcnt) = 0x0F000001, P16(rp, RP_LinePtrn) = 0xFFFF;
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
     P32(g->layer, 12) = (u32)rp;        /* the Layer's rp and its window */
     P32(g->layer, 40) = (u32)w;
@@ -1574,8 +1591,9 @@ void g_InitRastPort(u8 *rp)
 {
     zmemset(rp, 0, RP_SIZEOF);
     P8(rp, RP_Mask) = 0xFF;
-    P8(rp, RP_FgPen) = 1;
+    P8(rp, RP_FgPen) = P8(rp, 27) = 1;  /* (AOlPen) */
     P8(rp, RP_DrawMode) = 1;
+    P32(rp, RP_linpatcnt) = 0x0F000001, P16(rp, RP_LinePtrn) = 0xFFFF;  /* a solid line, from its first dot */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
 }
 void g_InitBitMap(u8 *bm, u32 depth, u32 w, u32 h)

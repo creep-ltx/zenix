@@ -217,6 +217,8 @@ u32 c_AddAppIconA(u32 id, u32 ud, const char *text, u8 *mp, u32 lock, u8 *dobj, 
     a->id = id, a->ud = ud, a->port = mp, a->win = w, a->slot = (u8)s;
     icon[k] = a;
     draw(w, dobj, text, W, H);
+    u32 bk[14] = { [A(0)] = (u32)w };
+    call(ib, -306, bk);                 /* WindowToBack: an icon lies under the windows (22.19) */
     return (u32)a;
 }
 
