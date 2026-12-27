@@ -132,8 +132,8 @@ copies changed neighbours, data and tree alike, into that buffer and writes them
 commit's first flush, as when each went alone. 400 KB written 1000 bytes at a time with 48 cache blocks: 117 requests of 4 KB
 blocks became 29 (`ztest gather`). With 32 MB of fast RAM free zfsd takes 256 cache blocks (1 MB of 4 KB ones) instead of 48 and
 gathers 64 KB: 20 MB written 4 KB at a time in 446 requests and 41 commits, where the plain cache takes 1,337 and 223, and
-block by block 5,789 (counted on the PC). On the PiStorm A1200 (2026-12-27) the plain cache with gathering took 11 s for it, 16 s before; the
-big cache is not measured there yet. A request that fails there gives the volume up as any failed commit does.
+block by block 5,789 (counted on the PC). On the PiStorm A1200 (2026-12-27) the plain cache with gathering took 11 s for it (16 s before), the big
+cache 3.9 to 4.8 s. A request that fails there gives the volume up as any failed commit does.
 
 **Z8. Free space = bitmap, windowed**, one bit per block, with a per-bitmap-block free count so the allocator
 finds long runs without scanning. 4 GB at 4 KB = 128 KB of bitmap = 32 blocks, cached a few at a time. Blocks freed
