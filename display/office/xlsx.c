@@ -44,7 +44,7 @@ struct xs {
     struct shared *sf; int nsf;
     struct { char id[40]; struct area at; } *anc; int nanc;     /* a drawing's charts */
     struct zchart zc;
-    int cd, ctx, lit, groups, chart_at, seen;   /* a chart being read: <chart>'s depth ... */
+    int cd, ctx, lit, bare, serd, groups, chart_at, seen;   /* a chart being read: <chart>'s depth ... */
     struct sb R[3], tt;                 /* a series' references; the title */
     int fcol, fn, fkind, fboth, ftop;   /* a filter's column being read, its texts (in F) */
 };
@@ -727,13 +727,16 @@ static void ch_open(struct xml *x, const char *el)
     else if (X->ctx == 4 && is(el, "t")) x->to = &X->tt;
     else if (d == 2 && ends(el, "Chart")) {
         X->groups++;
-        X->zc.kind = is(el, "barChart") ? CH_COLUMN : is(el, "lineChart") ? CH_LINE : is(el, "pieChart") ? CH_PIE : 0;
+        X->zc.kind = is(el, "barChart") ? CH_COLUMN : is(el, "lineChart") ? CH_LINE : is(el, "pieChart") ? CH_PIE : is(el, "scatterChart") ? CH_POINTS : 0;
         if (!X->zc.kind) X->zc.bad = 1;
     } else if (is(el, "barDir")) { if (is(v, "bar")) X->zc.kind = CH_BAR; }
     else if (is(el, "grouping")) { if (is(v, "stacked") || is(v, "percentStacked")) X->zc.bad = 1; }
     else if (is(el, "legend") && d == 1) X->zc.flags |= CF_LEGEND;
-    else if (is(el, "ser")) { for (int i = 0; i < 3; i++) X->R[i].n = 0; X->lit = 0; X->ctx = 5; }
-    else if (X->ctx >= 5 && (is(el, "tx") || is(el, "cat") || is(el, "val")) && X->ctx < 9) X->ctx = is(el, "tx") ? 6 : is(el, "cat") ? 7 : 8;
+    else if (is(el, "ser")) { for (int i = 0; i < 3; i++) X->R[i].n = 0; X->lit = X->bare = 0; X->serd = x->depth; X->ctx = 5; }
+    else if (X->ctx >= 5 && (is(el, "tx") || is(el, "cat") || is(el, "val") || is(el, "xVal") || is(el, "yVal")) && X->ctx < 9) X->ctx = is(el, "tx") ? 6 : is(el, "cat") || is(el, "xVal") ? 7 : 8;
+    else if (X->ctx == 5 && is(el, "ln") && x->depth - X->serd == 2) X->bare = 1;       /* (points: the line that joins them) */
+    else if (X->ctx == 5 && is(el, "noFill") && X->bare && x->depth - X->serd == 3) X->bare = 2;
+    else if (X->ctx == 7 && ends(el, "Lit") && X->zc.kind == CH_POINTS) X->zc.bad = 1;
     else if (X->ctx >= 6 && is(el, "f")) x->to = &X->R[X->ctx - 6];
     else if (X->ctx == 6 && is(el, "v") && !X->R[0].n) { X->lit = 1; x->to = &X->R[0]; }
     else if (X->ctx >= 5 && (is(el, "trendline") || is(el, "errBars"))) left(L_CHPART);
@@ -744,9 +747,10 @@ static void ch_close(struct xml *x, const char *el)
     if (is(el, "title")) { if (x->depth - X->cd == 1) X->ctx = 0; }
     else if (is(el, "t") || is(el, "f") || is(el, "v")) x->to = 0;
     else if (is(el, "p") && X->ctx == 4 && X->tt.n) sb_c(&X->tt, ' ');
-    else if (X->ctx >= 6 && (is(el, "tx") || is(el, "cat") || is(el, "val"))) X->ctx = 5;
+    else if (X->ctx >= 6 && (is(el, "tx") || is(el, "cat") || is(el, "val") || is(el, "xVal") || is(el, "yVal"))) X->ctx = 5;
     else if (is(el, "ser") && X->ctx) {
         for (int i = 0; i < 3; i++) zc_part(&X->zc, i, X->R[i].n ? X->R[i].p : 0, !i && X->lit);
+        if (X->zc.kind == CH_POINTS && X->bare < 2) left(L_CHPART);     /* (its points are joined there) */
         X->ctx = 0;
     }
 }
@@ -1061,7 +1065,8 @@ static int ncharts(const struct sheet *h) { int n = 0; for (int i = 0; i < h->nc
 #define DR "xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" "
 static void chart_out(struct zout *o, const struct book *b, int sh, const struct chart *c)
 {
-    static const char *const el[] = { "", "bar", "bar", "line", "pie" };
+    int xy = c->kind == CH_POINTS;
+    static const char *const el[] = { "", "bar", "bar", "line", "pie", "scatter" };
     zo_f(o, XMLHEAD "<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" " DR);
     zo_s(o, NR "><c:roundedCorners val=\"0\"/><c:chart>");
     if (c->tlen) {
@@ -1072,20 +1077,23 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     zo_f(o, "<c:autoTitleDeleted val=\"%d\"/><c:plotArea><c:layout/><c:%sChart>", !c->tlen, el[c->kind & 7]);
     if (c->kind < CH_LINE) zo_f(o, "<c:barDir val=\"%s\"/><c:grouping val=\"clustered\"/>", c->kind == CH_BAR ? "bar" : "col");
     else if (c->kind == CH_LINE) zo_s(o, "<c:grouping val=\"standard\"/>");
+    else if (xy) zo_s(o, "<c:scatterStyle val=\"lineMarker\"/>");
     zo_d(o, "<c:varyColors val=\"", c->kind == CH_PIE, "\"/>");
     for (int i = 0; i < c->nser; i++) {
-        static const char *const w[3] = { "tx", "cat", "val" };
+        static const char *const ww[3] = { "tx", "cat", "val" }, *const wxy[3] = { "tx", "xVal", "yVal" };
+        const char *const *w = xy ? wxy : ww;
         const u8 *t[3];
         ch_ser(c, i, t);
         zo_d(o, "<c:ser><c:idx val=\"", i, "\"/>");
         zo_d(o, "<c:order val=\"", i, "\"/>");
         for (int k = 0; k < 3; k++) {
-            const char *num = k == 2 ? "num" : "str";
+            const char *num = k == 2 || (k && xy) ? "num" : "str";
             if (k == 1) {               /* (the looks stand between the name and the labels; without them nothing is seen: there is no theme) */
                 unsigned col = ch_hue[i & 7];
-                if (c->kind == CH_LINE) {
+                if (c->kind == CH_LINE || xy) {
                     static const char *const sym[] = { "square", "diamond", "triangle", "circle", "x" };
-                    zo_f(o, "<c:spPr><a:ln w=\"25400\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></a:ln></c:spPr>", col);
+                    if (xy) zo_s(o, "<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
+                    else zo_f(o, "<c:spPr><a:ln w=\"25400\"><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></a:ln></c:spPr>", col);
                     zo_f(o, "<c:marker><c:symbol val=\"%s\"/><c:size val=\"6\"/><c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></c:spPr></c:marker>", sym[i % 5], col);
                 } else if (c->kind != CH_PIE) zo_f(o, "<c:spPr><a:solidFill><a:srgbClr val=\"%06X\"/></a:solidFill></c:spPr><c:invertIfNegative val=\"0\"/>", col);
                 else for (int q = 0, n = zc_points(b, sh, t[2]); q < n; q++)
@@ -1097,7 +1105,7 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
             zc_out(o, b, sh, t[k], 0);
             zo_f(o, "</c:f></c:%sRef></c:%s>", num, w[k]);
         }
-        zo_s(o, c->kind == CH_LINE ? "<c:smooth val=\"0\"/></c:ser>" : "</c:ser>");
+        zo_s(o, c->kind == CH_LINE || xy ? "<c:smooth val=\"0\"/></c:ser>" : "</c:ser>");
     }
     if (c->kind < CH_LINE) zo_s(o, "<c:gapWidth val=\"33\"/>");
     if (c->kind == CH_LINE) zo_s(o, "<c:marker val=\"1\"/>");
@@ -1105,8 +1113,11 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     else {
         int lie = c->kind == CH_BAR;    /* (bars: the first one on top, the numbers below) */
         zo_f(o, "<c:axId val=\"1\"/><c:axId val=\"2\"/></c:%sChart>", el[c->kind]);
+        if (xy) zo_s(o, "<c:valAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:majorGridlines/><c:tickLblPos val=\"low\"/><c:crossAx val=\"2\"/></c:valAx>");
+        else {
         zo_f(o, "<c:catAx><c:axId val=\"1\"/><c:scaling><c:orientation val=\"%s\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"%s\"/>", lie ? "maxMin" : "minMax", lie ? "l" : "b");
         zo_s(o, "<c:tickLblPos val=\"low\"/><c:crossAx val=\"2\"/></c:catAx>");
+        }
         zo_f(o, "<c:valAx><c:axId val=\"2\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"%s\"/><c:majorGridlines/>", lie ? "b" : "l");
         zo_f(o, "<c:crossAx val=\"1\"/>%s</c:valAx>", lie ? "<c:crosses val=\"max\"/>" : "");
     }

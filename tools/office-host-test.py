@@ -863,6 +863,72 @@ def picture(name, w, h):
     return n, texts, out, px
 
 
+def chart_points(env):
+    """points: a column of numbers or days is the others' x (D127 16.3)"""
+    xs, ys, zs = [2, 4, 5, 9, 12, 20], [10, 40, 20, 80, 60, 100], [5, 0, 15, 30, 90, 50]
+    pts = ["set A1 Km", "set B1 Litres", "set C1 Cost"] + ["set %s%d %d" % (c, i + 2, v) for c, l in (("A", xs), ("B", ys), ("C", zs)) for i, v in enumerate(l)]
+    expect("chart: points take the first numbers or days for x, down or along, with names or without; one column has none",
+           pts + ["chart A1:C7 E1:K16 5 1 -1 Fuel", "chart A2:B7 E1:K16 5 0 -1", "chart B1:B7 E1:K16 5 0 -1", "chart A2:C3 E1:K16 5 0 1", "charts"],
+           ["chart 0, 2 series, way 0", "chart 1, 1 series, way 0", "chart 2, 1 series, way 0", "chart 3, 1 series, way 1",
+            "0!0 5 1 'Fuel' E1:K16 B1 A2:A7 B2:B7 C1 A2:A7 C2:C7", "0!1 5 0 '' E1:K16 - A2:A7 B2:B7", "0!2 5 0 '' E1:K16 B1 - B2:B7", "0!3 5 0 '' E1:K16 - A2:C2 A3:C3"])
+    expect("chart: points: days are an x, texts are none; an empty corner",
+           ["set A2 2026-01-05", "set A3 2026-02-05", "set B1 Kg", "set B2 80", "set B3 79", "set D1 Who", "set E1 Age", "set F1 Kg", "set D2 a", "set D3 b", "set E2 4", "set E3 7", "set F2 16", "set F3 23",
+            "chart A1:B3 H1:N9 5 0 -1", "chart D1:F3 H1:N9 5 0 -1", "charts"],
+           ["chart 0, 1 series, way 0", "chart 1, 1 series, way 0", "0!0 5 0 '' H1:N9 B1 A2:A3 B2:B3", "0!1 5 0 '' H1:N9 F1 E2:E3 F2:F3"])
+    one = "chart A1:B7 E1:K16 5 1 -1 Fuel"
+    session(pts + [one] + ["draw 0!0 400 250 %d %s/p%d" % (m, T, m) for m in (0, 1, 2, 4, 8, 16)])
+    bad = [m for m in (0, 1, 2, 4, 8, 16) if picture("%s/p%d" % (T, m), 400, 250)[2]]
+    n, texts, _, px = picture(T + "/p0", 400, 250)
+    names = [t[2] for t in texts]
+    check(not bad and all(x in names for x in ("Fuel", "Litres", "0", "18", "20", "100")), "chart: points: nothing outside, both axes have numbers %s %s" % (bad, names))
+    # the marks lie where the numbers say: centres of the blobs against the line through the first and last
+    low = min(t[1] for t in texts if t[2] == "Litres")
+    left = {(x, y) for y in range(low - 4) for x in range(400) if px[y][x] == "2a78d6"}
+    blobs = []
+    while left:
+        todo, blob = [left.pop()], []
+        while todo:
+            x, y = todo.pop()
+            blob.append((x, y))
+            for q in [(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]:
+                if q in left:
+                    left.remove(q)
+                    todo.append(q)
+        blobs.append((sum(p[0] for p in blob) / len(blob), sum(p[1] for p in blob) / len(blob)))
+    blobs.sort()
+    ok = len(blobs) == 6
+    if ok:
+        (xa, ya), (xb, yb) = blobs[0], blobs[-1]
+        ok = all(abs(xa + (xb - xa) * (x - 2) / 18 - p[0]) < 1.6 and abs(ya + (yb - ya) * (y - 10) / 90 - p[1]) < 1.6 for x, y, p in zip(xs, ys, blobs))
+    check(ok, "chart: points: the marks lie where x and y say %s" % blobs)
+    odd = {"one": (["3"], ["1"]), "same": (["5", "5"], ["7", "7"]), "text x": (["a", "b"], ["1", "2"]), "a gap": (["1", "", "3"], ["1", "2", "3"]), "large": (["1e300", "-2e300"], ["1e-9", "2"]), "error": (["=1/0", "2"], ["1", "=1/0"])}
+    bad = []
+    for k, (x, y) in odd.items():
+        session(["set A%d %s" % (i + 1, v) for i, v in enumerate(x) if v] + ["set B%d %s" % (i + 1, v) for i, v in enumerate(y)] +
+                ["chart A1:B%d C1:H9 5 1 0 x" % len(x)] + ["draw 0!0 %d %d %d %s/po%d" % (w, h, m, T, i) for i, (w, h, m) in enumerate(((400, 250, 0), (90, 70, 4), (33, 200, 0)))])
+        bad += [(k, i) for i, (w, h) in enumerate(((400, 250), (90, 70), (33, 200))) if not os.path.exists("%s/po%d" % (T, i)) or picture("%s/po%d" % (T, i), w, h)[2]]
+    check(not bad, "chart: points: one, equal, without an x, enormous, in tiny windows %s" % bad)
+    many = ["chart A1:C7 E1:K16 5 1 -1 Fuel", "chart B1:B7 E18:K30 5 0 -1"]
+    want = session(pts + many + ["charts"])[2:]
+    f = T + "/pts.zsheet"
+    check(session(pts + many + ["save " + f, "load " + f, "charts"])[-2:] == want, "chart: points kept in a document")
+    for k in ("xlsx", "ods"):
+        g = "%s/pts.%s" % (T, k)
+        got = session(pts + many + ["write " + g, "read " + g, "charts"])[2:]
+        check(got == ["write 0 ||0 0", "read 0 ||0 0"] + want, "%s: points read back as they were %s" % (k, got))
+        for to in ("xlsx", "ods") if shutil.which("soffice") else ():
+            d = "%s/ptlo-%s%s" % (T, k, to)
+            subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
+            got = session(["read %s/pts.%s" % (d, to), "charts"])
+            check(got == ["read 0 ||0 0"] + want, "%s: ... points through LibreOffice to .%s %s" % (k, to, got))
+        # another program's: joined by lines
+        with zipfile.ZipFile(g) as i, zipfile.ZipFile("%s/ptj.%s" % (T, k), "w") as o:
+            for n in i.namelist():
+                o.writestr(n, i.read(n).decode().replace("<a:noFill/></a:ln>", "</a:ln>") if k == "xlsx" else re.sub(r'(style:name="s\d".*?draw:stroke=)"none"', r'\1"solid"', i.read(n).decode()))
+        got = session(["read %s/ptj.%s" % (T, k), "charts"])
+        check(got == ["read 0 |charts' axis titles and other details|0 0"] + want, "%s: points joined by lines: read, the lines said to be lost %s" % (k, got))
+
+
 def part_chart():
     way = lambda a: [x.split(", ", 1)[1] for x in a]
     expect("chart: a heading row and a column of names, a corner empty, texts and days between, numbers alone",
@@ -952,6 +1018,7 @@ def part_chart():
             subprocess.run(["soffice", "-env:UserInstallation=file://%s/lo-profile" % T, "--headless", "--convert-to", to, "--outdir", d, g], env=env, capture_output=True, timeout=180)
             got = session(["read %s/chf.%s" % (d, to), "charts"])
             check(got == ["read 0 ||0 0"] + want, "%s: ... and through LibreOffice to .%s %s" % (k, to, got[:1] + [x for x in got[1:] if x not in want][:2]))
+    chart_points(env)
     session(BOOK + ["chart A1:E7 G1:M16 1 1 -1 T", "write %s/o.xlsx" % T, "write %s/o.ods" % T])
 
     def foreign(k, part, changes, more=""):

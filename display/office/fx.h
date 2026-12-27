@@ -260,7 +260,7 @@ int bk_mkstyle(struct book *b, const struct style *s);  /* -> its number, -errno
 int bk_mkfmt(struct book *b, const char *code);
 
 /* ---- charts (chart.c) ---- */
-enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE };        /* (a file's numbers: frozen) */
+enum { CH_COLUMN = 1, CH_BAR, CH_LINE, CH_PIE, CH_POINTS };     /* (a file's numbers: frozen; points: their labels are the x) */
 #define CF_LEGEND 1
 extern const unsigned ch_hue[8];        /* the series' colours */
 #define CH_SERIES 64

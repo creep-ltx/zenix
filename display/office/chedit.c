@@ -25,6 +25,20 @@ static int sort_of(const struct book *b, int sh, int r, int c)
     if (!k || k->v.t == VT_EMPTY) return 0;
     return k->v.t == VT_NUM && !nf_isdate(b->fmt[b->style[k->style].fmt]) ? 1 : 2;
 }
+/* points: the column (along: the row) of u that is the others' x, the first with numbers or days; -1 none, or no other */
+static int x_of(const struct book *b, const struct area *u, int along, int head, int side)
+{
+    int i = along ? u->r0 : u->c0, last = along ? u->r1 : u->c1, q0 = along ? u->c0 + side : u->r0 + head, q1 = along ? u->c1 : u->r1, x = -1;
+    for (; i <= last; i++)
+        for (int q = q0; q <= q1; q++) {
+            int r = along ? i : q, c = along ? q : i;
+            const struct cell *k = bk_cell(b, u->sh, r, c);
+            if (!k || k->v.t != VT_NUM) continue;
+            if (x < 0) { x = i; break; }
+            if (sort_of(b, u->sh, r, c) == 1) return x;
+        }
+    return -1;
+}
 /* the series of the area a: down its columns (dir 0), along its rows (1), or the way that makes them longer (-1). Its first
  * row and column name them when they hold no numbers, or when the corner between them is empty -> the series, 0 none;
  * *dir says the way */
@@ -49,15 +63,19 @@ struct chart *ch_make(const struct book *b, const struct area *a, const struct a
     }
     int h = u.r1 - u.r0 + 1 - head, w = u.c1 - u.c0 + 1 - side, along = *dir < 0 ? w > h : *dir;
     *dir = along;
+    int xy = kind == CH_POINTS, x = xy ? x_of(b, &u, along, head, side) : -1;
     k = ch_put_place(code, place);
     for (int i = 0; h > 0 && w > 0 && i < (along ? h : w) && n < CH_SERIES && k < CH_CODE - 40; i++) {
         int r = along ? u.r0 + head + i : u.r0 + head, c = along ? u.c0 + side : u.c0 + side + i, num = 0;
         for (int q = 0; q < (along ? w : h) && !num; q++) num = sort_of(b, u.sh, along ? r : r + q, along ? c + q : c) == 1;
-        if (!num) continue;             /* (a column of texts or days: no series) */
+        if (!num || x == (along ? r : c)) continue;     /* (a column of texts or days: no series) */
         struct area t = { u.sh, r, c, along ? r : u.r1, along ? u.c1 : c };
         if (along ? side : head) k += ch_ref(code + k, place->sh, &(struct area){ u.sh, along ? r : u.r0, along ? u.c0 : c, along ? r : u.r0, along ? u.c0 : c });
         else code[k++] = OP_MISS;
-        if (along ? head : side) k += ch_ref(code + k, place->sh, along ? &(struct area){ u.sh, u.r0, c, u.r0, u.c1 } : &(struct area){ u.sh, r, u.c0, u.r1, u.c0 });
+        if (xy) {
+            if (x < 0) code[k++] = OP_MISS;
+            else k += ch_ref(code + k, place->sh, along ? &(struct area){ u.sh, x, c, x, u.c1 } : &(struct area){ u.sh, r, x, u.r1, x });
+        } else if (along ? head : side) k += ch_ref(code + k, place->sh, along ? &(struct area){ u.sh, u.r0, c, u.r0, u.c1 } : &(struct area){ u.sh, r, u.c0, u.r1, u.c0 });
         else code[k++] = OP_MISS;
         k += ch_ref(code + k, place->sh, &t);
         n++;

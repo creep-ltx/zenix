@@ -371,7 +371,7 @@ struct book *bk_unpack(const u8 *p, unsigned n)
             unsigned kind = ir_8(&k), fl = ir_8(&k), ns = ir_8(&k), tl = ir_8(&k), n = ir_16(&k);
             const u8 *t = ir_get(&k, tl), *c = ir_get(&k, n);
             if (!t || !c) { e = -EINVAL; break; }
-            if (kind < CH_COLUMN || kind > CH_PIE || ch_check(c, (int)n, (int)ns, nsheets)) { bk_left++; continue; }     /* (a later Sheet's) */
+            if (kind < CH_COLUMN || kind > CH_POINTS || ch_check(c, (int)n, (int)ns, nsheets)) { bk_left++; continue; }     /* (a later Sheet's) */
             struct chart *q = ch_new((int)kind, (int)fl, (const char *)t, (int)tl, c, (int)n, (int)ns);
             if (q) for (unsigned i = 0; i < tl; i++) if (q->d[i] < ' ') q->d[i] = ' ';
             e = q ? bk_rawchart(b->sh[sh], q) : -ENOMEM;

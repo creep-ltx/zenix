@@ -43,9 +43,9 @@ struct os {
     struct obj { char *href; int sh, r, c, r1, c1, x, y, w, h; } *obj, fr;
     int nobj, onsheet;                  /* onsheet: it lies on the sheet, not in a cell */
     struct zchart zc;
-    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points */
+    struct { char *name; u8 bits; } *cst; int ncst;     /* a chart's styles: 1 bars lie, 2 piled up, 4 numbers at the points, 8 no line */
     int ctitle, plot;                   /* inside the title; the plot area has begun */
-    struct sb cats, tt;
+    struct sb cats, tt, ser[2];
     /* the settings */
     char item[40];
     int tab, vals[6];
@@ -777,7 +777,7 @@ static void och_open(struct xml *x, const char *el)
         if ((v = xa(x, "chart:data-label-number")) && !is(v, "none")) *b |= 4;
     } else if (el_is("chart:chart")) {
         v = xa(x, "chart:class");
-        X->zc.kind = is(v, "chart:bar") ? CH_COLUMN : is(v, "chart:line") ? CH_LINE : is(v, "chart:circle") ? CH_PIE : 0;
+        X->zc.kind = is(v, "chart:bar") ? CH_COLUMN : is(v, "chart:line") ? CH_LINE : is(v, "chart:circle") ? CH_PIE : is(v, "chart:scatter") ? CH_POINTS : 0;
     } else if (el_is("chart:title")) { if (X->plot) left(L_CHPART); else X->ctitle = x->depth; }
     else if (X->ctitle && el_is("text:p")) x->to = &X->tt;
     else if (el_is("chart:legend")) X->zc.flags |= CF_LEGEND;
@@ -790,21 +790,28 @@ static void och_open(struct xml *x, const char *el)
         if (b & 4) left(L_CHPART);
         if (!s) { X->plot = 1; if (b & 1 && X->zc.kind == CH_COLUMN) X->zc.kind = CH_BAR; return; }
         v = xa(x, "chart:class");
-        if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : "chart:bar")) X->zc.bad = 1;
-        for (int k = 0; k < 3; k++) {
-            v = k == 1 ? X->cats.n ? X->cats.p : 0 : k ? xa(x, "chart:values-cell-range-address") : xa(x, "chart:label-cell-address");
-            sb_zero(&X->V);
-            if (v && *v) { sb_puts(&X->V, "of:=["); sb_puts(&X->V, v); sb_c(&X->V, ']'); }
-            zc_part(&X->zc, k, v && *v ? of_text(X->V.p ? X->V.p : "", &X->u) ? X->u.p : "?" : 0, 0);
+        if (v && !is(v, X->zc.kind == CH_LINE ? "chart:line" : X->zc.kind == CH_PIE ? "chart:circle" : X->zc.kind == CH_POINTS ? "chart:scatter" : "chart:bar")) X->zc.bad = 1;
+        if (X->zc.kind == CH_POINTS && !(b & 8)) left(L_CHPART);        /* (its points are joined there) */
+        for (int k = 0; k < 2; k++) {   /* (kept: what is in a series may say its x) */
+            sb_zero(&X->ser[k]);
+            if ((v = k ? xa(x, "chart:values-cell-range-address") : xa(x, "chart:label-cell-address"))) sb_puts(&X->ser[k], v);
         }
-    } else if (el_is("chart:categories") && (v = xa(x, "table:cell-range-address"))) { X->cats.n = 0; sb_puts(&X->cats, v); }
-    else if (el_is("chart:domain") || el_is("chart:regression-curve") || el_is("chart:error-indicator")) { if (el_is("chart:domain")) X->zc.bad = 1; else left(L_CHPART); }
+    } else if (el_is("style:graphic-properties") && X->ncst) { if (is(xa(x, "draw:stroke"), "none")) X->cst[X->ncst - 1].bits |= 8; }
+    else if ((X->zc.kind == CH_POINTS ? el_is("chart:domain") : el_is("chart:categories")) && (v = xa(x, "table:cell-range-address"))) { X->cats.n = 0; sb_puts(&X->cats, v); }
+    else if (el_is("chart:domain") || el_is("chart:regression-curve") || el_is("chart:error-indicator")) { if (!el_is("chart:domain")) left(L_CHPART); else if (X->zc.kind != CH_POINTS) X->zc.bad = 1; }
     else if (el_is("table:table")) x->skip = x->depth;  /* (its copy of the cells) */
 }
 static void och_close(struct xml *x, const char *el)
 {
     if (el_is("text:p")) x->to = 0;
-    else if (el_is("chart:title")) { if (x->depth == X->ctitle) X->ctitle = 0; }
+    else if (el_is("chart:series")) {   /* (points: a series without an x has the one before's) */
+        const struct sb *w[3] = { &X->ser[0], &X->cats, &X->ser[1] };
+        for (int k = 0; k < 3; k++) {
+            sb_zero(&X->V);
+            if (w[k]->n) { sb_puts(&X->V, "of:=["); sb_puts(&X->V, w[k]->p); sb_c(&X->V, ']'); }
+            zc_part(&X->zc, k, w[k]->n ? of_text(X->V.p ? X->V.p : "", &X->u) ? X->u.p : "?" : 0, 0);
+        }
+    } else if (el_is("chart:title")) { if (x->depth == X->ctitle) X->ctitle = 0; }
 }
 /* the place of a frame said in inches, by the columns' widths and rows of 0.178 inch */
 static void on_cells(const struct obj *q, struct area *a)
@@ -924,6 +931,8 @@ int ods_read(struct filejob *j)
     free(X->obj);
     free(X->cst);
     sb_free(&X->cats);
+    sb_free(&X->ser[0]);
+    sb_free(&X->ser[1]);
     sb_free(&X->tt);
     sb_free(&X->code);
     sb_free(&X->F);
@@ -1218,10 +1227,10 @@ static void frames_out(struct zout *o, const struct sheet *h, int *n)
 }
 static void chart_out(struct zout *o, const struct book *b, int sh, const struct chart *c, int n)
 {
-    static const char *const cls[] = { "", "bar", "bar", "line", "circle" };
+    static const char *const cls[] = { "", "bar", "bar", "line", "circle", "scatter" };
     char t[40];
     const u8 *k[3];
-    int pie = c->kind == CH_PIE, look, w = 0;
+    int pie = c->kind == CH_PIE, xy = c->kind == CH_POINTS, look, w = 0;
     struct area a;
     ch_place(c, &a);
     for (int i = a.c0; i <= a.c1; i++) w += width_at(b->sh[sh], i);
@@ -1249,7 +1258,8 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
     if (c->tlen) { zo_s(o, "<chart:title><text:p>"); zo_esc(o, ch_title(c), c->tlen, 0); zo_s(o, "</text:p></chart:title>"); }
     if (c->flags & CF_LEGEND) zo_f(o, "<chart:legend chart:style-name=\"w\" chart:legend-position=\"%s\"/>", pie ? "end" : "bottom");
     zo_s(o, "<chart:plot-area chart:style-name=\"p\"><chart:axis chart:dimension=\"x\" chart:name=\"primary-x\" chart:style-name=\"x\">");
-    if (k[1][0] != OP_MISS) { zo_s(o, "<chart:categories table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
+    if (k[1][0] != OP_MISS && !xy) { zo_s(o, "<chart:categories table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
+    if (xy) zo_s(o, "<chart:grid chart:style-name=\"g\" chart:class=\"major\"/>");
     zo_s(o, "</chart:axis><chart:axis chart:dimension=\"y\" chart:name=\"primary-y\" chart:style-name=\"y\"><chart:grid chart:style-name=\"g\" chart:class=\"major\"/></chart:axis>");
     for (int i = 0; i < c->nser; i++) {
         ch_ser(c, i, k);
@@ -1258,6 +1268,7 @@ static void chart_out(struct zout *o, const struct book *b, int sh, const struct
         zc_out(o, b, sh, k[2], 1);
         if (k[0][0] == OP_REF || k[0][0] == OP_AREA) { zo_s(o, "\" chart:label-cell-address=\""); zc_out(o, b, sh, k[0], 1); }
         zo_s(o, "\">");
+        if (xy && k[1][0] != OP_MISS) { zo_s(o, "<chart:domain table:cell-range-address=\""); zc_out(o, b, sh, k[1], 1); zo_s(o, "\"/>"); }
         for (int q = 0; pie && q < look; q++) zo_f(o, "<chart:data-point chart:style-name=\"s%d\"/>", q);
         zo_s(o, "</chart:series>");
     }

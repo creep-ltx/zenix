@@ -247,7 +247,8 @@ def script(part):
         s += key(0x56, None, 300) + key(DOWN, None, 300) * 2 + key(LEFT, None, 300) * 5 + key(RIGHT, SHIFT, 300) + dump("chart-moved", w, h)                # F7, the arrows
         s += key(RET, None, 900) + ["moveto 300 106", "sleep 30"] + key(TAB) * 4 + dump("chart-change", w, h) + key(ESC, None, 300)
         s += ["moveto 300 420", "sleep 60", "left 1", "sleep 60", "moveto 345 440", "sleep 60", "moveto 390 468", "sleep 150"] + dump("chart-drag", w, h) + ["moveto 390 468", "left 0", "sleep 600"] + dump("chart-dropped", w, h)
-        s += ctrl("s", 700) + ctrl("w", 800)
+        s += ctrl("s", 700)
+        s += key(RET, None, 900) + key(TAB, SHIFT, 300) + key(RIGHT, None, 200) * 4 + dump("chart-kinds", w, h) + key(RET, None, 900) + dump("chart-points", w, h) + ctrl("z", 500) + ctrl("w", 800)      # its kind by the keys: points
         s += [run + " /root/zo/four.zsheet", "sleep 4500"] + dump("chart-four", w, h) + key(DOWN, ALT, 600) * 2 + dump("chart-bars", w, h) + ctrl("p", 500) + key(RET, pause=4000) + ctrl("w", 800)
     elif part == "kept":
         w, h = 800, 600
@@ -401,6 +402,7 @@ def run_check(out, serial, parts):
         check(has("the charts' part loaded") and has("chart 0: kind 1, 4 series"), "chart: made from the list around the cursor")
         a = ask(out, "costs.zsheet", "charts\nedit B2")
         check(a[-1:] == ["9900"] and a[0].startswith("0!0 1 1 'What it costs' "), "chart: moved, saved %s" % a[:1])
+        check(has("chart 0: kind 5, 3 series"), "chart: made points by the keys: the first column of numbers is their x")
         check(any(re.match(r"pdf four.pdf in \d+ ms", x) for x in say), "chart: four kinds printed")
     if "kept" in parts:
         i = say.index("kept") if "kept" in say else len(say)

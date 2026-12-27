@@ -768,6 +768,10 @@ window waits while it is open.
 - **The axis** goes from and to a multiple of 1, 2 or 5 times a power of ten, from nothing unless lines stay far from it, and
   writes numbers as the cells do with the decimals its steps need. Labels are thinned out, or cut when they are few texts.
 - **Live:** a cell that a series reads makes only the chart's rectangle draw again.
+- **Points** (2026-12-27, kind 5): two axes of numbers. The first column (or row) with numbers or days is the x of the others, kept where
+  the other kinds keep a series' labels, so nothing in the format is new but the number; an older Sheet leaves such a chart out and
+  says so (2.8 KB more in the charts' part, 1.9 KB in the files part, none in the program). A point without an x is not drawn; with no x at all they are 1, 2, 3. Only marks, no lines between them. A chart changed to points, or
+  from them, is made again from its cells.
 - **Bars** start at the top, as they are read; the files say so (Excel's own start at the bottom).
 
 ### 16.4 In files
@@ -775,13 +779,13 @@ window waits while it is open.
 `FORM ZSHT` (version 1, chunks added; an older Sheet passes over them): `HIDE`: a u32 for each 32 rows, the first
 row the lowest bit. `FILT`: four u32 (first row and column, last row and column), then for each condition: u16 column, u8 kind (1 values, 2
 conditions, 3 the largest), u8 both hold, u8 flags of kind 3 (1 the smallest, 2 per cent), u8 0, u16 how many texts (or rows), u32
-their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie), u8 flags (1
+their bytes, the texts with a 0 after each. `CHRT`, one a chart: u8 kind (1 columns, 2 bars, 3 lines, 4 a pie, 5 points: the labels are the x), u8 flags (1
 names shown), u8 series, u8 the title's length, u16 the code's, the title, the code.
 
 `.xlsx`: `autoFilter`, `hidden`, drawings and charts with their relations. `.ods`: database ranges, a row's `visibility`, `Object N` for each
 chart. Both ways, through LibreOffice too: places, series, titles and names came back the same. A chart of another kind,
 with series piled up, two kinds in one, or values that are not one area of cells is named as left out ("charts of
-other kinds"); axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
+other kinds"); points are `scatterChart` and `chart:scatter`, and lines that joined them are named as lost with the details; axis titles and numbers at the points are named and the chart kept. LibreOffice 26.8 itself loses
 some conditions in some directions (the test lists them); the rows hidden were right in all of them.
 
 ### 16.5 Sizes and speed
@@ -827,7 +831,7 @@ on zdesk at 4, 8 and 16 colours. Fifteen documents read by the 68k code in the s
 
 ### 16.7 Not built
 
-Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, points, two axes; a chart's own colours; numbers at the points. A
+Hidden columns; filters inside a "table" of an .xlsx; series piled up, areas, lines between points, two axes for one chart's series; a chart's own colours; numbers at the points. A
 slice's share is written beside its name instead.
 
 ## 17. Budget: as planned (2026-12-24, branch office-budget)
