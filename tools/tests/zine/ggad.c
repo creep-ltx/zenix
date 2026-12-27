@@ -257,7 +257,7 @@ int gmain(void)
     *(u16 *)(bool_gad + 12) = 0, *(u16 *)(bool_gad + 14) = 1, *(u16 *)(bool_gad + 16) = 1;  /* HCOMP, RELVERIFY, BOOL */
     *(u32 *)(bool_gad + 18) = (u32)bborder, *(u32 *)(bool_gad + 26) = (u32)btext, *(u16 *)(bool_gad + 38) = 13;
     *(u32 *)g = (u32)bool_gad;
-    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4;
+    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4 | 0x8;
     u32 wt[] = { TAG(1), 40, TAG(2), 30, TAG(3), 480, TAG(4), 150, TAG(0xB), (u32)"ggad: GadTools in a guest",
                  TAG(7), idcmp, TAG(9), glist, TAG(0x1F), 1, TAG(0x20), 1, TAG(0x21), 1, TAG(0x26), 1, 0 };
     u8 *w = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
@@ -302,6 +302,11 @@ int gmain(void)
             case 0x10:                  /* MOUSEMOVE (a GadTools gadget's: IAddress is it) */
                 if (ia)
                     pr("ggad: move %ld %ld\n", *(u16 *)(ia + 38), (u32)(s32)(s16)code, 0, 0);
+                break;
+            case 0x8:                   /* MOUSEBUTTONS: the Bool gadget let go outside; GADGETDOWN only from then on */
+                if (code == 0xE8)
+                    pr("ggad: let go %ld\n", *(u16 *)(bool_gad + 14), 0, 0, 0);
+                *(u16 *)(bool_gad + 14) = 2;
                 break;
             case 0x100: {               /* MENUPICK */
                 u32 mn = code & 31, in = code >> 5 & 63, sn = code >> 11 & 31;

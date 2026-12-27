@@ -452,6 +452,11 @@ gs_ReleaseSemaphore:
     CF  gs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1
     CF  gs_CreateProc, g_CreateProc, 4, %d1, %d2, %d3, %d4
     CF  gs_AssignLock, g_AssignLock, 2, %d1, %d2
+    CF  gs_Execute, g_Execute, 3, %d1, %d2, %d3
+    CF  gs_SystemTagList, g_SystemTagList, 2, %d1, %d2
+    CF  gs_FindCliProc, g_FindCliProc, 1, %d1
+    CF  gs_MaxCli, g_MaxCli, 0
+    CF  gs_DisplayAlert, g_DisplayAlert, 3, %d0, %a0, %d1
     CF  gs_AssignPath, g_AssignPath, 2, %d1, %d2
     CF  gs_AssignAdd, g_AssignAdd, 2, %d1, %d2
     CF  gs_RemAssignList, g_RemAssignList, 2, %d1, %d2

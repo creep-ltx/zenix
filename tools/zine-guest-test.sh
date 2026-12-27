@@ -49,10 +49,13 @@
 #  j  the stock A1200 with 4 MB fast (21): double buffering (gdbuf: pictures during its run each one whole frame, 50
 #     frames a second with the messages and with WaitTOF), gsmore (the pointer, ASL on the screen, fonts, pens, widths,
 #     two screens in turn)
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j]   (default: all twelve). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#  p, q  music players (22): the comment at play()
+#  x  the stock A1200 with 4 MB fast (22.5): gexe: Execute and SystemTagList (a program of its own with its arguments,
+#     output and folder, LhA's x, Delete, a script, SYS_Asynch), DisplayAlert answered from the keyboard
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j] [p] [q] [x]   (default: all). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
-PARTS="${*:-a b c d e g h m f k s j p q}"
+PARTS="${*:-a b c d e g h m f k s j p q x}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -123,6 +126,7 @@ case " $PARTS " in *" g "*)
         python3 tools/zsign.py sign --key "$ZSIGN_TEST_DIR/zenix-test.key" "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
         { echo "FAIL g: the openmui package bundle"; exit 1; } ;;
 esac
+case " $PARTS " in *" x "*) mkdir -p "$B/zinetests" && cp tools/tests/archives/amiga-1.lha "$B/zinetests/gexe.lha" ;; esac
 # (part d installs HippoPlayer twice: 1.4 MB free on the usual 20 MB test disk is too little)
 { tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" && rm -f "$B/zenix.hdf" &&
     tools/seed-make.sh -s BUILD="$B" DIWV=0x38 ROOTHD_SIZE=28M "$B/zenix.hdf"; } >"$OUT/build.log" 2>&1 ||
@@ -234,6 +238,8 @@ EOS
     at 203 52;  echo 'wait ggad: up 2 1 30'
     at 340 53;  echo 'wait ggad: up 3 1 30'
     at 465 53;  echo 'wait ggad: up 13 0 30'
+    at 465 53 "0,0,1 0,40,1 0,0,0"; echo 'wait ggad: let go 1 30'      # let go outside: SELECTUP
+    at 465 53;  echo 'wait ggad: let go 2 30'      # GADGETDOWN only: SELECTUP when let go over it
     at 140 77;  key 20 a0 35 b5 33 b3 44 c4; echo 'wait ggad: string 30'
     at 370 77;  key 04 84 02 82 44 c4; echo 'wait ggad: integer 30'
     at 108 108; echo 'wait ggad: down 7 1 30'
@@ -1211,6 +1217,8 @@ ggad_checks() {    # $1 the part
     has 'ggad: up 2 1$'; check "$1: CHECKBOX_KIND: checked (code 1)" $?
     has 'ggad: up 3 1$'; check "$1: CYCLE_KIND: the next choice (code 1)" $?
     has 'ggad: up 13 0$'; check "$1: an Intuition boolean gadget (RELVERIFY)" $?
+    has 'ggad: let go 1$' && has 'ggad: down 13 0$' && has 'ggad: let go 2$'
+    check "$1: let go outside, or GADGETDOWN only: MOUSEBUTTONS with SELECTUP" $?
     has 'ggad: up 4 0$' && has 'ggad: string abc$'; check "$1: STRING_KIND: typed, Return, its text" $?
     has 'ggad: integer 42$'; check "$1: INTEGER_KIND: typed, Return, its number" $?
     has 'ggad: down 7 1$'; check "$1: MX_KIND: GADGETDOWN with the second choice" $?
@@ -1269,6 +1277,30 @@ for p in $PARTS; do
         run p fsuae/a1200-020-fast.fs-uae "$OUT/p.txt" "${ZGUEST_SET-}"
         play_checks p
         has '^gplay: poke ok' && has '^poke-rc=0-49'; check "p: without memory protection the chips are open to every program" $?
+        ;;
+    x)
+        { deskup; zwsetup; cwsetup
+          cat <<'EOS'
+send ZINE_GDEBUG=1 zine -g /tests/zine/gexe; echo gexe-rc=$?-$((40+6))\r
+wait -46 180
+send ls -d /tmp/gexe* /tmp/*/gexe*; ps; echo left-$((40+7))\r
+wait left-47 30
+send sh /tmp/zg a1 -g /tests/zine/gexe alert &\r
+EOS
+          zf 'window [0-9]* shown' /tmp/a1.log 1 20
+          echo 'shot alert'
+          key 66 34 b4 e6; zf 'alert answered' /tmp/a1.log 1 21
+          echo 'send sh /tmp/zg a2 -g /tests/zine/gexe alert &\r'
+          zf 'window [0-9]* shown' /tmp/a2.log 1 22
+          key 66 35 b5 e6; zf 'alert answered' /tmp/a2.log 1 23
+          echo 'send cat /tmp/a1.log /tmp/a2.log; echo x-end-$((40+8))\r'; echo 'wait x-end-48 30'; } > "$OUT/x.txt"
+        SHOT_LIMIT=900 RUN_LIMIT=1200 run x fsuae/a1200-020-fast.fs-uae "$OUT/x.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
+        for t in code args folder lha unknown notours delete script async 'goes on' cli; do
+            has "^gexe: $t ok"; check "x: gexe $t: $(grep -a "^gexe: $t " "$L" | tail -1)" $?
+        done
+        has '^gexe-rc=0-46'; check "x: gexe ends (0)" $?
+        has '^gexe: alert answered 1' && has '^gexe: alert answered 0'
+        check "x: DisplayAlert: Left Amiga+V answers TRUE, Left Amiga+B FALSE" $?
         ;;
     q)
         play > "$OUT/q.txt"

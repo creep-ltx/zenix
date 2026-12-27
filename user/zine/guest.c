@@ -187,7 +187,8 @@ extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Inp
     gs_NextDosEntry(void), gs_FindDosEntry(void), gs_GetProgramName(void), gs_StartNotify(void), gs_EndNotify(void),
     gs_AllocDosObject(void), gs_FreeDosObject(void), gs_CompareDates(void), gs_SameLock(void), gs_GetDeviceProc(void),
     gs_FreeDeviceProc(void), gs_TextFit(void), gs_MatchFirst(void), gs_MatchNext(void), gs_MatchEnd(void),
-    gs_WaitForChar(void), gs_SetMode(void);
+    gs_WaitForChar(void), gs_SetMode(void),
+    gs_Execute(void), gs_SystemTagList(void), gs_FindCliProc(void), gs_MaxCli(void);
 static const u16 dos_lvo[] = {
     ZL_dos_Open, ZL_dos_Close, ZL_dos_Read, ZL_dos_Write, ZL_dos_Input, ZL_dos_Output, ZL_dos_Seek, ZL_dos_DeleteFile,
     ZL_dos_Lock, ZL_dos_UnLock, ZL_dos_DupLock, ZL_dos_Examine, ZL_dos_CurrentDir, ZL_dos_IoErr, ZL_dos_SetIoErr,
@@ -197,7 +198,8 @@ static const u16 dos_lvo[] = {
     108, 390, 210, 402, 120, 78, 186, 180, 114, 324, 330, 336, 318, 906, 900, 912, 846, 972, 840, 966, 708, 600, 564,
     558, 804, 816, 798, 858, 468, 474, 150, 156, 138, 612, 618, 624, 630, 636, 654, 660, 690, 684, 576, 888, 894, 228, 234, 738, 420,
     642, 648, 822, 828, 834,     /* 17.3: GetDeviceProc, FreeDeviceProc, MatchFirst, MatchNext, MatchEnd */
-    ZL_dos_WaitForChar, ZL_dos_SetMode };     /* 19.4 */
+    ZL_dos_WaitForChar, ZL_dos_SetMode,       /* 19.4 */
+    ZL_dos_Execute, ZL_dos_SystemTagList, ZL_dos_FindCliProc, ZL_dos_MaxCli };     /* 22.5 */
 static void (*const dos_fn[])(void) = {
     gs_Open, gs_Close, gs_Read, gs_Write, gs_Input, gs_Output, gs_Seek, gs_DeleteFile, gs_Lock, gs_UnLock, gs_DupLock,
     gs_Examine, gs_CurrentDir, gs_IoErr, gs_SetIoErr, gs_Delay, gs_DateStamp, gs_IsInteractive, gs_CreateNewProc,
@@ -210,7 +212,8 @@ static void (*const dos_fn[])(void) = {
     gs_PrintFault, gs_LoadSeg, gs_UnLoadSeg, gs_CreateProc, gs_AssignLock, gs_AssignPath, gs_AssignPath, gs_AssignAdd,
     gs_RemAssignList, gs_LockDosList, gs_UnLockDosList, gs_NextDosEntry, gs_FindDosEntry, gs_GetProgramName, gs_StartNotify, gs_EndNotify, gs_AllocDosObject,
     gs_FreeDosObject, gs_CompareDates, gs_SameLock, gs_GetDeviceProc, gs_FreeDeviceProc, gs_MatchFirst, gs_MatchNext,
-    gs_MatchEnd, gs_WaitForChar, gs_SetMode };
+    gs_MatchEnd, gs_WaitForChar, gs_SetMode,
+    gs_Execute, gs_SystemTagList, gs_FindCliProc, gs_MaxCli };
 extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(void), gs_CloseFont(void),
     gs_AskFont(void), gs_InitRastPort(void), gs_InitBitMap(void), gs_SetRast(void), gs_Move(void), gs_Draw(void),
     gs_PolyDraw(void), gs_RectFill(void), gs_ReadPixel(void), gs_WritePixel(void), gs_SetAPen(void), gs_SetBPen(void),
@@ -269,7 +272,7 @@ extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs
     gs_DoubleClick(void), gs_LockPubScreenList(void), gs_LockIBase(void), gs_ScreenToFront(void), gs_ScreenToBack(void),
     gs_ScreenDepth(void), gs_WBenchToFront(void), gs_WBenchToBack(void), gs_GetDefaultPubScreen(void),
     gs_SetDefaultPubScreen(void), gs_NextPubScreen(void), gs_SetWindowPointerA(void),
-    gs_InitRequester(void), gs_Request(void), gs_EndRequest(void);
+    gs_InitRequester(void), gs_Request(void), gs_EndRequest(void), gs_DisplayAlert(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
@@ -280,7 +283,7 @@ static const u16 int_lvo[] = {
     372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426, 480, 504,
     798, 816, 102, 522, 528, 414, 420, 246, 252,     /* step (e) (16.5) */
     786, 342, 336, 582, 540, 534, 546,               /* step (f) (20.5) */
-    138, 240, 120 };                                 /* 22 */
+    138, 240, 120, ZL_intuition_DisplayAlert };      /* 22 */
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
@@ -294,7 +297,7 @@ static void (*const int_fn[])(void) = {
     gs_ScrollWindowRaster, gs_SetWindowPointerA, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop,
     gs_ScreenToBack, gs_ScreenToFront,
     gs_ScreenDepth, gs_WBenchToFront, gs_WBenchToBack, gs_GetDefaultPubScreen, gs_SetDefaultPubScreen, gs_NextPubScreen,
-    gs_lnop, gs_InitRequester, gs_Request, gs_EndRequest };
+    gs_lnop, gs_InitRequester, gs_Request, gs_EndRequest, gs_DisplayAlert };
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
     gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),

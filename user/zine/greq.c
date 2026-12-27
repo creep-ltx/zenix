@@ -266,6 +266,38 @@ u32 g_AutoRequest(u8 *parent, const u8 *body, const u8 *pos, const u8 *neg)
     return ps && ns ? r == 1 : ps != 0;
 }
 
+/* DisplayAlert(number d0, string a0, height d1) (-90): the red box as a requester on the desktop. The string's lines
+ * are x (a word), y (a byte), the text, 0 and a byte that says whether another follows. A recovery alert asks: TRUE for
+ * the left button; a dead-end alert only tells (FALSE) */
+u32 g_DisplayAlert(u32 num, const u8 *s, u32 h)
+{
+    (void)h;
+    char *t = (char *)gx_alloc(TMAX, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!t)
+        return 0;
+    u32 n = 0;
+    for (int more = s != 0; more && n < TMAX - 64;) {
+        if (n)
+            t[n++] = '\n';
+        for (s += 3; *s; s++)
+            if (n < TMAX - 2)
+                t[n++] = (char)*s;
+        more = s[1] != 0;
+        s += 2;
+    }
+    int dead = (num & 0x80000000u) != 0;
+    u8 *w = build(0, G.name, t, dead ? "OK" : "Continue|Cancel", 0);
+    zx_FreeMem((u32)t, TMAX);
+    if (!w)
+        return 0;
+    s32 r;
+    do
+        r = g_SysReqHandler(w, 0, 1);
+    while (r == -2);
+    g_FreeSysRequest(w);
+    return !dead && r == 1;
+}
+
 /* ---- the program's own requesters (22): InitRequester (-138), Request (-240), EndRequest (-120). A Requester (112
  * bytes) on a window takes the window's input away until EndRequest, which programs use with an empty one to hold a
  * window still while they work. One with gadgets of its own is refused (Request answers FALSE, as when it cannot be

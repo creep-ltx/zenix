@@ -154,10 +154,10 @@ EOS
 part_l() {
     cat > $OUT/remote.sh <<'EOS'
 i=0; while ! dmesg | grep -q 'card probe done\|netd stops' && [ $i -lt 30 ]; do sleep 1; i=$((i+1)); done    # the card probe's drivers gone (D19 6.3)
-free > /tmp/l-free0.txt
+free > /tmp/l-free0.txt; sync             # (each step kept: a machine that gets no further says where)
 /sbin/wasabid 2> /tmp/wd.log &
 sleep 8
-free > /tmp/l-free1.txt; ps > /tmp/l-ps1.txt
+free > /tmp/l-free1.txt; ps > /tmp/l-ps1.txt; sync
 if pgrep -x wasabid > /dev/null; then
     i=0; while [ ! -e /tmp/pc-done ] && [ $i -lt 900 ]; do sleep 1; i=$((i+1)); done
 else

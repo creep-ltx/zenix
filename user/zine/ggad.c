@@ -701,14 +701,13 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
                 gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
             return 1;
         }
-        if (P16(gad, GG_Activation) & GACT_TOGGLESELECT) {
-            if (in && (P16(gad, GG_Activation) & GACT_RELVERIFY))
-                gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
-            return 1;
-        }
-        bool_hi(g, gad, 0);
+        if (!(P16(gad, GG_Activation) & GACT_TOGGLESELECT))
+            bool_hi(g, gad, 0);
         if (in && (P16(gad, GG_Activation) & GACT_RELVERIFY))
             gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
+        else                            /* the release outside, and a GADGETDOWN-only gadget's: SELECTUP (RKRM; a list
+                                         * that follows the button waits for it: reqtools') */
+            gx_post(g, IDCMP_MOUSEBUTTONS, 0xE8, qual, 0);
         return 1;
     }
     if (gx_cust_press(g, px, py, qual))
