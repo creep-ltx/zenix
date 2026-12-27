@@ -770,6 +770,28 @@ if want("view") and os.path.exists(T + "/wview"):
     # turned off
     view("type Words\nstate\nwait 9000\nstate\ngone\n", env={"WV_SAVE": "0"})
     check(left() == [], "kept: autosave 0: never")
+    # File, Recent (display/lib/recent.c, Sheet's, Budget's, Base's and Edit's too)
+    R = T + "/home/.config/zenith-write/recent"
+    out = view("recent\nrecent 1\ntype One\nchoose $H/a.zwrite\nact save\nstate\nact new\ntype Two\nchoose $H/b.zwrite\nact save\nstate\nact new\nrecent\nrecent 2\nstate\nstate\nrecent\n")
+    check(out[0] == "recent none" and out[3] == "recent b.zwrite a.zwrite" and '"One"' in out[4] and out[-1] == "recent a.zwrite b.zwrite", "recent: saved and opened files, the newest first, one picked from the menu: %s" % out)
+    h = os.path.realpath(T + "/home")
+    check(open(R).read() == "%s/a.zwrite\n%s/b.zwrite\n" % (h, h), "recent: the file: %r" % open(R).read())
+    out = view("recent\ntype X\nrecent 2\nbar\nbutton 1\nstate\nstate\nrecent\nrecent 9\nstate\n", same=True)
+    check(out[0] == "recent a.zwrite b.zwrite" and "[buttons]" in out[1] and '"Two"' in out[3] and out[4] == "recent b.zwrite a.zwrite" and '"Two"' in out[5], "recent: there at the next start; changes are asked about first: %s" % out)
+    os.remove(T + "/home/a.zwrite")
+    out = view("recent 2\nbar\nrecent\n", same=True)
+    check(out[0].startswith("bar a.zwrite: ") and out[1] == "recent b.zwrite a.zwrite", "recent: one that is gone is said: %s" % out)
+    deep = T + "/home/" + "/".join(["d" * 60] * 2)
+    os.makedirs(deep, exist_ok=True)
+    s = ""
+    for i in range(14):
+        shutil.copy(T + "/home/b.zwrite", deep + "/%02d%s.zwrite" % (i, "n" * 40)); s += "open %s/%02d%s.zwrite\nstate\n" % (deep, i, "n" * 40)
+    out = view(s + "recent\nrecent 9\nstate\nstate\nrecent\n", same=True)
+    a = [x[:2] for x in out[14].split()[1:]]
+    check(a == ["%02d" % (13 - i) for i in range(len(a))] and 5 <= len(a) <= 10 and len(open(R).read().split("\n")) == 13 and out[-1].split()[1][:2] == "05",
+          "recent: twelve are kept, the menu ends where the server's limit is, a pick is the one meant: %s, then %s" % (a, out[-1][:12]))
+    open(R, "wb").write(b"nothing\n/a\tb\n" + b"/x" * 5000 + b"\n/etc/hosts\n" + bytes(range(256)))
+    check(view("recent\n", same=True)[0] in ("recent none", "recent hosts"), "recent: a damaged file of them")
     # keys at random: typing, every action, clicks, drags, the ruler, questions answered, files saved and opened
     seeds = 6 * FUZZ
     bad = 0

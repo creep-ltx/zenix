@@ -183,6 +183,15 @@ void dpy_rimage(int win, int id, int sx, int sy, int w, int h, int dx, int dy, i
 int dpy_image_argb(int w, int h, const unsigned *argb) { (void)w; (void)h; (void)argb; return 7; }
 int dpy_image_free(int id) { (void)id; return 0; }
 int dpy_flush(void) { return 0; }
+static char menu_now[DPY_MENUBIG + 1];
+int dpy_menu(int win, const char *m, int n)
+{
+    (void)win;
+    if (n > DPY_MENUBIG) { bad("a menu of %d bytes: the server takes %d", n, DPY_MENUBIG); return -EINVAL; }
+    memcpy(menu_now, m, (size_t)n);
+    menu_now[n] = 0;
+    return 0;
+}
 static int fonts_held;
 int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f)
 {
@@ -382,6 +391,17 @@ static int step1(void)
         else if (!strcmp(line, "click")) { int x = 0, y = 0, d = 0; sscanf(arg, "%d %d %d", &x, &y, &d); click(x, y, d, 0); }
         else if (!strcmp(line, "drag")) { int x = 0, y = 0; sscanf(arg, "%d %d", &x, &y); drag_to(x, y); }
         else if (!strcmp(line, "open")) wv_test_open(arg);
+        else if (!strcmp(line, "recent") && arg[0]) {      /* File, Recent: its Nth picked, as the server says it */
+            struct dpyev e;
+            memset(&e, 0, sizeof e);
+            e.type = EV_MENU; e.win = 1; e.code = 0; e.arg = (unsigned short)(2 | atoi(arg) << 8);
+            if (!zt_event_hook(&e)) bad("a pick in Recent is not taken");
+        } else if (!strcmp(line, "recent")) {               /* what the menu shows there */
+            const char *p = strstr(menu_now, "\tOpen...\tRecent\x06"), *q = p ? strchr(p + 9, '\t') : 0;
+            printf("recent");
+            for (p = p ? strchr(p, 6) : 0; p && p < q; p++) if (*p == 6) printf(" "); else if (*p == '/') { const char *z = strpbrk(p + 1, "/\6\t"); if (*z != '/') while (++p < z) putchar(*p); else p = z - 1; if (*z != '/') p--; } else if (*p == '(') { printf("none"); break; }
+            puts(q && !strncmp(q, "\tSave\t", 6) ? "" : " ERR");
+        }
         else if (!strcmp(line, "state")) { paint_all(); state(); }
         else if (!strcmp(line, "bar")) printf("bar %s%s\n", info.text, info.nb ? " [buttons]" : "");
         else if (!strcmp(line, "status")) { paint_all(); printf("status %s\n", "(the label)"); }

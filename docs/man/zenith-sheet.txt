@@ -205,6 +205,8 @@ FILES
     ~/.config/zenith-sheet/settings  tools yes|no, grid-lines yes|no,
                                      autosave MINUTES (0-60),
                                      window W H (kept by the program)
+    ~/.config/zenith-sheet/recent    the last 12 files opened or saved: File,
+                                     Recent shows the newest ten
     ~/.cache/zenith-office/clip      the cells copied last, with their
                                      formulas and looks
     ~/.cache/zenith-office/unsaved/zenith-sheet-...

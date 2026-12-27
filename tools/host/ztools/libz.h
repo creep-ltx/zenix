@@ -81,8 +81,9 @@ static inline char *zslurp(const char *p, u32 max, u32 *len)
     char *b = 0;
     if (fd < 0) { zerrno = errno; return 0; }
     if (!fstat(fd, &st) && (u32)st.st_size <= max && (b = (char *)malloc((size_t)st.st_size + 1))) {
-        *len = (u32)read(fd, b, (size_t)st.st_size);
-        b[*len] = 0;
+        ssize_t k = read(fd, b, (size_t)st.st_size);
+        b[k > 0 ? k : 0] = 0;
+        if (len) *len = k > 0 ? (u32)k : 0;
     }
     close(fd);
     return b;

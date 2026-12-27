@@ -13,6 +13,7 @@
 #include "filtui.h"
 #include "chart.h"
 #include "keep.h"
+#include "../recent.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -1937,6 +1938,8 @@ static int keyhook(struct dpyev *e)
 {
     if ((filt || chh.asked) && win && e->win == (unsigned)win->id && (e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP)) return 1;
     if (busy) return e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
+    const char *old = win ? recent_pick(e, win->id) : 0;
+    if (old) { snprintf(drop_p, sizeof drop_p, "%s", old); if (old[0]) unless_changed(do_drop); return 1; }
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_t = sys_hrtime();
@@ -1985,7 +1988,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
     static const u8 map[8][18] = {
-        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
+        { A_NEW, A_OPEN, 0, A_SAVE, A_SAVEAS, A_SAVEXLSX, A_SAVEODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_CUT, A_COPY, A_PASTE, A_CLEAR, A_FILLD, A_FILLR, A_SERIES, A_ALL, A_FIND, A_FINDNEXT, A_REPLACE, A_GOTO },
         { A_SUM, A_ROWIN, A_COLIN, A_SHEETIN, A_ROWOUT, A_COLOUT, A_SHEETOUT, A_RENAME, A_CHART, A_NAMEIT },
         { A_BOLD, A_ITALIC, A_UNDER, A_LEFTT, A_MIDDLE, A_RIGHTT, A_GENERAL, A_NUMBER, A_THOUSANDS, A_PERCENT, A_DATE, A_TIME, A_LINET, A_LINEB, A_SHADE, A_PLAIN, A_WRAP, A_MERGE },
@@ -2092,7 +2095,8 @@ int main(int argc, char **argv)
     win->focus = grid;
     zt_event_hook = keyhook;
     zt_theme_hook = theme_changed;
-    zt_menu(win, MENUS);
+    recent_load(ME);
+    recent_menu(win->id, MENUS);
     zt_accept_drops(win, on_drop);
     cell_show();
     if (a < argc) open_file(argv[a]);
@@ -2102,6 +2106,7 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
     while (!quit) {
+        recent_see(path, win->id, MENUS);
         charts_go();
         if (filt_over) filter_gone();   /* (its window closed in the last pass: nothing of it is left) */
         if (status_due) status();

@@ -778,7 +778,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock l
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
-    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(patsubst %,$(BUILD)/zo-%.no,sheet fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
+    $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(BUILD)/recent.no $(patsubst %,$(BUILD)/zo-%.no,sheet series fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
 ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont keep wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
@@ -858,7 +858,7 @@ $(BUILD)/zenith-view.uelf: $(BUILD)/zv-zview.no $(BUILD)/imgload.no $(BUILD)/img
 ZEDITOBJS := $(patsubst %,$(BUILD)/ze-%.no,edit buf syn)
 $(BUILD)/ze-%.no: display/edit/%.c display/edit/edit.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-edit.uelf: $(ZEDITOBJS) $(ZLDEPS)
+$(BUILD)/zenith-edit.uelf: $(ZEDITOBJS) $(BUILD)/recent.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D74 (docs/d74-zenith-dev.md): the Zenith developer environment, the package zenith-dev: zenith-debug (zdb in a
 # window, display/dev/zdebug.c), zenith-new (display/dev/zenith-new, a script), the template and the examples
@@ -937,8 +937,7 @@ $(BUILD)/zo-arczip.no: ports/ahiru/upstream/core/zip.c ports/ahiru/upstream/core
 $(BUILD)/zo-sheet.no: display/office/zdoc.h
 $(BUILD)/zt-ztsheet.no: display/zt/ztsheet.h
 $(BUILD)/zo-keep.no $(BUILD)/zo-write.no $(BUILD)/zo-sheet.no $(BUILD)/zo-budget.no: display/office/keep.h   # (D127 22: the unsaved work kept)
-$(BUILD)/zo-series.no: UCFLAGS += -ffixed-a5
-$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-series.no $(BUILD)/zo-keep.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
+$(BUILD)/zenith-sheet.uelf: $(BUILD)/zo-sheet.no $(BUILD)/zo-series.no $(BUILD)/zo-keep.no $(BUILD)/recent.no $(BUILD)/zt-ztsheet.no $(OFFCORE) $(BUILD)/zpart.no $(patsubst %,$(BUILD)/zo-%imp.no,pdf files filt chart) $(ZXCOMMON)
 	$(ZLLINK)
 # D127 6.2 (docs/d127-office.md 17-18): zenith-budget, the home budget: its document (bgt, bgtcsv) and its window; a month
 # or a year as a sheet or a PDF is made by its part `budget`, which holds Sheet's core and the tables of Sheet's parts
@@ -947,7 +946,7 @@ $(BUILD)/zo-budget.no: display/lib/zpart.h
 $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv bgtout budgetimp): UCFLAGS += -ffixed-a5
 $(BUILD)/zo-bgtout.no: display/office/zdoc.h display/office/print.h display/lib/zpart.h
 $(eval $(call OFFPART,budget,office_budget_start,$(BUILD)/zo-bgtout.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
-$(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff keep budgetimp) $(BUILD)/zpart.no $(ZXCOMMON)
+$(BUILD)/zenith-budget.uelf: $(patsubst %,$(BUILD)/zo-%.no,budget bgt bgtcsv iff keep budgetimp) $(BUILD)/recent.no $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-budget.zx $(BUILD)/zenith-office-budget display/office/budget.app     # (the package zenith-budget, tools/mkzup.py)
 # D127 19 (docs/d127-office.md): zenith-base, the database: the record store (zdb.c: its trees are every look at a row,
@@ -959,7 +958,7 @@ $(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zo-base.no: $(BUILD)/zo-%.no: d
 $(BUILD)/zo-basex.no $(BUILD)/zo-sheetsimp.no: UCFLAGS += -ffixed-a5
 $(BUILD)/zo-basex.no: display/office/basex.h display/office/zdb.h display/office/zdoc.h display/office/print.h display/lib/zpart.h
 $(eval $(call OFFPART,sheets,office_sheets_start,$(BUILD)/zo-basex.no $(OFFCORE) $(BUILD)/zo-pdfimp.no $(BUILD)/zo-filesimp.no))
-$(BUILD)/zenith-base.uelf: $(BUILD)/zo-base.no $(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zt-ztsheet.no $(BUILD)/zdec.no $(BUILD)/zpart.no $(BUILD)/zo-sheetsimp.no $(ZXCOMMON)
+$(BUILD)/zenith-base.uelf: $(BUILD)/zo-base.no $(BUILD)/recent.no $(BUILD)/zo-zdb.no $(BUILD)/zo-zbase.no $(BUILD)/zt-ztsheet.no $(BUILD)/zdec.no $(BUILD)/zpart.no $(BUILD)/zo-sheetsimp.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-base.zx $(BUILD)/zenith-office-sheets display/office/base.app      # (the package zenith-base)
 # D127 6.4 (docs/d127-office.md 20-21): zenith-write the word processor: the document, its lines and pages (wdoc, wlay; the
@@ -981,7 +980,7 @@ $(eval $(call OFFPART,spell,office_spell_start,$(BUILD)/zo-wspell.no))
 $(BUILD)/spell-%.zsd: display/office/dict/%.aff display/office/dict/%.dic tools/mkspell.py | $(BUILD)
 	python3 tools/mkspell.py display/office/dict/$*.aff display/office/dict/$*.dic $@ >/dev/null
 SPELLLANGS := sv_SE en_US
-$(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff keep wpdfimp wfilesimp spellimp) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
+$(BUILD)/zenith-write.uelf: $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont iff keep wpdfimp wfilesimp spellimp) $(BUILD)/recent.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/ttf-ttf.no $(BUILD)/zpart.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(ZXCOMMON)
 	$(ZLLINK)
@@ -1217,6 +1216,10 @@ $(BUILD)/zenith-player.uelf: $(ZPLAYOBJS) $(ZLDEPS)
 	$(ZLLINK)
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
 # D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
+# the files a program had open last (File, Recent): zenith-edit and the office programs
+$(BUILD)/recent.no: display/lib/recent.c display/recent.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/ze-edit.no $(BUILD)/zo-sheet.no $(BUILD)/zo-write.no $(BUILD)/zo-budget.no $(BUILD)/zo-base.no: display/recent.h
 $(BUILD)/places.no: display/lib/places.c display/places.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/keys.no: display/lib/keys.c display/keys.h display/proto.h user/libz.h user/usys.h | $(BUILD)

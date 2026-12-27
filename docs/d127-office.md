@@ -541,7 +541,7 @@ passed.
 
 ### 14.7 Not built yet, and what comes next
 
-(Charts and filters: section 16.) From step 1: the function parts.
+(Charts and filters: section 16; recent files: 23.) From step 1: the function parts.
 
 ### 14.8 The page setup (2026-12-26, branch sheet-replace)
 
@@ -1438,3 +1438,12 @@ is never written by this: a copy lies beside the system's other caches, and only
 - **Tests:** `tools/write-host-test.sh` (part `view`): Write's window on the PC dies and starts again, 17 checks and 60 damaged
   copies; `tools/budget-test.sh kept` and `tools/office-test.sh kept`: the program killed in FS-UAE, the work taken back and
   saved, the document read on the PC. Never run on a real Amiga.
+
+## 23. File, Recent (6.1; 2026-12-27, branch sheet-fill)
+
+`display/lib/recent.c` (`display/recent.h`), taken out of zenith-edit and now used by it, Sheet, Write, Budget and Base: `~/.config/PROG/recent`, a whole path a
+line, the newest of 12 first; File, Recent shows ten, fewer when the menus would pass the server's 4096 bytes. The office programs look at their document's path
+in every pass of their loop, so a file opened, dropped, taken back or saved under another name is in the list without a call at each of those places. The file is read
+again before it is written: two windows of a program share it. A file that is gone is said when it is picked, and stays in the list. Edit's own code left a path out that did
+not fit, and every pick after it opened the wrong file; the list ends there now. About 2.2 KB in each office program, 0.8 KB in Edit. Tests: `tools/write-host-test.sh view` (Write's window
+on the PC: 7 checks), `tools/office-test.sh kept` (Sheet's file, written in FS-UAE). Never run on a real Amiga.

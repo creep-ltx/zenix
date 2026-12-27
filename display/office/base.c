@@ -4,6 +4,7 @@
  * sheet grid (a table's rows under its fields' names; one record as a form, a field a row; a query's totals), the
  * tables' names and a status line. The records are the store's (zdb.h): on the disk when a field is left. */
 #include "libz.h"
+#include "../recent.h"
 #include "../zt/ztsheet.h"
 #include "../keys.h"
 #include "../ztools/zx.h"
@@ -1378,6 +1379,8 @@ static int keyhook(struct dpyev *e)
     int mine = win && e->win == (unsigned)win->id, press = e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
     if (busy) { if (e->type == EV_KEY && !(e->code & 0x80) && (e->code & 0x7F) == 0x45) stop = 1; return press; }
     if (pwin && mine && press) return 1;
+    const char *old = win ? recent_pick(e, win->id) : 0;
+    if (old) { if (old[0] && (!editing || commit())) opened(old); return 1; }
     if (e->type != EV_KEY || !mine || (e->code & 0x80)) return 0;
     int k = keys_code(e);
     key_t = sys_hrtime();
@@ -1430,7 +1433,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
     static const u8 map[5][18] = {
-        { A_NEW, A_OPEN, A_IMPORT, A_CSV, A_SHEET, A_XLSX, A_ODS, A_PDF, A_PDFSIDE, A_CLOSE },
+        { A_NEW, A_OPEN, 0, A_IMPORT, A_CSV, A_SHEET, A_XLSX, A_ODS, A_PDF, A_PDFSIDE, A_CLOSE },
         { A_UNDO, A_REDO, A_COPY, A_PASTE, A_CLEAR, A_NEWREC, A_DELREC, A_CHOOSE, A_FIND, A_FINDNEXT, A_GOTO },
         { A_TABLE, A_TEMPLATE, A_TRENAME, A_TDEL, A_FIELD, A_FRENAME, A_FKIND, A_CHOICES, A_PLACES, A_FLEFT, A_FRIGHT, A_FDEL },
         { A_ONLY, A_NOT, A_ATLEAST, A_ATMOST, A_CONTAINS, A_EMPTY, A_ANY, A_ALL, A_SORTUP, A_SORTDOWN, A_SORTNONE, A_TOTALS, A_TOTALSALL, A_QSAVE, A_QUERIES, A_QDEL },
@@ -1533,7 +1536,8 @@ int main(int argc, char **argv)
     win->close = on_close;
     win->focus = grid;
     zt_event_hook = keyhook;
-    zt_menu(win, MENUS);
+    recent_load(ME);
+    recent_menu(win->id, MENUS);
     zt_accept_drops(win, on_drop);
     struct ustat st;
     if (a < argc) { if (open_db(argv[a], 0) == 0 && a + 1 < argc) import_from(argv[a + 1]); }
@@ -1542,6 +1546,7 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d)", (sys_hrtime() - t0) / 709u, win->w, win->h);
     while (!quit) {
+        recent_see(path, win->id, MENUS);
         if (status_due) status();
         if (zt_step(50) < 0) break;
         if (asking && win->focus != form_f) answered();

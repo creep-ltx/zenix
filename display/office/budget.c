@@ -11,6 +11,7 @@
 #include "bgtout.h"
 #include "iff.h"
 #include "keep.h"
+#include "../recent.h"
 #include "../lib/zpart.h"
 #include <stdarg.h>
 
@@ -1360,6 +1361,8 @@ static int prefix;
 static int keyhook(struct dpyev *e)
 {
     if (busy) return e->type == EV_KEY || (e->type == EV_BUTTON && !(e->code & 0x80)) || e->type == EV_MENU || e->type == EV_CLOSE || e->type == EV_DROP;
+    const char *old = win ? recent_pick(e, win->id) : 0;
+    if (old) { snprintf(drop_p, sizeof drop_p, "%s", old); if (old[0]) unless_changed(do_drop); return 1; }
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id || (e->code & 0x80)) return 0;
     int k = keys_code(e), field = win->focus && win->focus->kind == ZW_FIELD;
     key_t = sys_hrtime();
@@ -1393,7 +1396,7 @@ static void on_menu(struct zt_win *w, int m, int item)
 {
     (void)w;
     static const u8 map[3][13] = {
-        { A_NEW, A_OPEN, A_SAVE, A_SAVEAS, A_IMPORT, A_EXPORT, A_SHEETM, A_SHEETY, A_PDFM, A_PDFY, A_CLOSE },
+        { A_NEW, A_OPEN, 0, A_SAVE, A_SAVEAS, A_IMPORT, A_EXPORT, A_SHEETM, A_SHEETY, A_PDFM, A_PDFY, A_CLOSE },
         { A_UNDO, A_REDO, A_ADD, A_TRANSFER, A_ITEM, A_EDIT, A_DELETE, A_FIND, A_DUE, A_RULES },
         { A_VMONTH, A_VYEAR, A_VTXN, A_VACCT, A_VREC, A_VCAT, A_VRULE, A_PREV, A_NEXT, A_TODAY, A_PERIOD, A_ITEMS, A_HELP } };
     if (m >= 0 && m < 3 && item >= 0 && item < 13 && map[m][item]) act(map[m][item]);
@@ -1522,7 +1525,8 @@ int main(int argc, char **argv)
     zt_event_hook = keyhook;
     zt_theme_hook = theme_changed;
     theme_changed();
-    zt_menu(win, MENUS);
+    recent_load(ME);
+    recent_menu(win->id, MENUS);
     zt_accept_drops(win, on_drop);
     /* the household's document: the one named, else the one of the settings, else ~/budget.zbudget (made at the first save) */
     if (a < argc) {
@@ -1547,6 +1551,7 @@ int main(int argc, char **argv)
     zt_step(0);
     say("shown in %u ms (%dx%d), today %d-%02d-%02d", (sys_hrtime() - t0) / 709u, win->w, win->h, ym / 12, ym % 12 + 1, today - bg_day(ym / 12, ym % 12 + 1, 1) + 1);
     while (!quit) {
+        recent_see(path, win->id, MENUS);
         if (view == V_YEAR) {
             if (win->w != last_w) due = 1;
             if (((ychart->flags & ZWF_HIDE) == 0) != ych_room()) { ychart->flags ^= ZWF_HIDE; zt_relayout(win); }

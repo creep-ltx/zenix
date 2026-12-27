@@ -1257,6 +1257,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   an account's kinds `BA_*` 0-3, a category's `BC_EXPENSE` 0 and `BC_INCOME` 1, a recurring item's units `BU_*` 1-3, a
   transaction's flags `BT_BANK` 1, `BT_AUTO` 2, `BT_PART` 4; days are Sheet's day numbers, amounts whole numbers of 10^-decimals.
   The part's path `/usr/lib/zenith-office/budget`; the keys file's action names of zenith-budget, its setting `document`.
+- **D127 23 (File, Recent, 2026-12-27; display/lib/recent.c):** `~/.config/PROG/recent` of zenith-edit, zenith-sheet, zenith-write, zenith-budget and zenith-base: whole paths,
+  one a line, the newest first, at most 12 kept.
 - **D127 22 (unsaved work kept, branch office-keep, 2026-12-26; display/office/keep.c):** the files
   `~/.cache/zenith-office/unsaved/PROG-*`: a document, its path, then 8 big-endian longs (process, time, the file's size and time, the
   path's length, the document's length, 0, `ZKP1`); an update must still offer what the version before it kept. The setting
