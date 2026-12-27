@@ -14,7 +14,7 @@
 
 int zerrno;                             /* (usys.h's system calls set it) */
 
-#define ZC_ABI 1                        /* the runtime and the library ship together: both say it */
+#define ZC_ABI 2                        /* the runtime and the library ship together: both say it */
 struct zc_rt { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32 mask); void (*say)(const char *s); };
 struct zc_ops {
     u32 abi;
@@ -38,7 +38,8 @@ static const struct zc_rt *rt;
 #define SIGBREAKF_CTRL_C 0x1000u
 
 struct con {
-    int refs, fd, pid;                  /* fd: the pty's slave (-1: no window now); pid: its term */
+    int refs, fd, wfd, pid;             /* fd: the pty's slave (-1: no window now); wfd: written to; pid: its term */
+    u8 tty;                             /* the program's own terminal (descriptors 0 and 1) while its keys are raw (23.7) */
     u8 raw, autoo, wait, closeg, gone, eof, started;
     short x, y, cols, rows;             /* -1: the window manager's choice, term's default */
     char title[64];
@@ -77,7 +78,7 @@ static void oflush(struct con *c)
 {
     if (!c->on)
         return;
-    if (c->fd >= 0 && !c->gone && sys_write(c->fd, c->ob, (u32)c->on) < 0)
+    if (c->fd >= 0 && !c->gone && sys_write(c->wfd, c->ob, (u32)c->on) < 0)
         c->gone = 1;                    /* the window was closed: the rest is swallowed, as by AmigaOS's console */
     c->on = 0;
 }
@@ -165,7 +166,10 @@ static void out(struct con *c, const u8 *s, s32 n)
         }
         if (b >= 0x80 && b < 0xA0)
             continue;                   /* other C1 controls: nothing on a VT terminal */
-        olatin(c, b);
+        if (b == 12)
+            obs(c, "\033[H\033[J");     /* a form feed clears the window on the Amiga (More begins its pages so) */
+        else
+            olatin(c, b);
     }
 }
 
@@ -248,14 +252,14 @@ static int window(struct con *c)
         sys_close(s);
         return pid;
     }
-    c->fd = s, c->pid = pid, c->gone = 0, c->eof = 0, c->started = 1;
+    c->fd = c->wfd = s, c->pid = pid, c->gone = 0, c->eof = 0, c->started = 1;
     c->ostate = 0, c->klen = 0, c->uleft = 0;
     return 0;
 }
 static void unwindow(struct con *c)
 {
     oflush(c);
-    if (c->fd >= 0)
+    if (c->fd >= 0 && !c->tty)
         sys_close(c->fd);               /* term sees no slave: it ends (WAIT: -H keeps the window) */
     c->fd = -1;
     if (c->pid > 0 && sys_waitnb(c->pid) == -2)
@@ -439,7 +443,7 @@ static int readable(int fd)
 }
 static void take(struct con *c)
 {
-    if (c->fd < 0 || c->gone)
+    if (c->fd < 0 || c->gone || (c->tty && !c->raw))    /* (a terminal's cooked lines are the kernel's) */
         return;
     u8 b[64];
     for (int k = 0; k < 8 && readable(c->fd); k++) {   /* (always: Ctrl-C works with the input full) */
@@ -479,7 +483,7 @@ static int zc_fds(struct pollfd *pf, int max)
 {
     int n = 0;
     for (int i = 0; i < NCON && n < max; i++)
-        if (cons[i] && cons[i]->fd >= 0 && !cons[i]->gone) {
+        if (cons[i] && cons[i]->fd >= 0 && !cons[i]->gone && (!cons[i]->tty || cons[i]->raw)) {
             pf[n].fd = cons[i]->fd, pf[n].events = POLLIN, pf[n].revents = 0;
             n++;
         }
@@ -521,6 +525,11 @@ static int zc_open(const char *spec, const char *prog)
     if (!c)
         return -ENOMEM;
     c->fd = -1, c->refs = 1;
+    if (*spec == 1) {                   /* the program's own terminal (23.7): no window of its own */
+        c->tty = c->started = 1, c->fd = 0, c->wfd = 1, c->cols = c->rows = -1;
+        cons[id] = c;
+        return id;
+    }
     c->raw = prefix(spec, "RAW:");
     const char *s = spec + 4;
     char f[64];
@@ -678,6 +687,8 @@ static s32 zc_setmode(int id, s32 mode)
         c->llen = 0;
     }
     c->raw = mode != 0;
+    if (c->tty && sys_ttyctl(c->fd, TTYC_MODE, c->raw ? TTY_RAW : 0) < 0)   /* a pty's slave: that one (19.2) */
+        sys_ttymode(c->raw ? TTY_RAW : 0);      /* a console: the controlling terminal, the guest's own */
     return -1;
 }
 

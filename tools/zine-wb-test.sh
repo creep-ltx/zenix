@@ -58,6 +58,9 @@ want "NewMinList" G2 H "gopen: NewMinList 1"
 want "ScaleGadgetRectA: quarters of a cell and pixels" G2 H "gopen: ScaleGadgetRectA 10,7 16,8 answer 1 flags 0"
 want "InstallLayerHook, DoHookClipRects: the layer, the clipped rectangle, its offset" G2 H "gopen: layer hook, before 1, layer 1 at C0007 F000E offset 2,2"
 want "EraseRect clears by the layer's hook" G2 H "gopen: EraseRect by the hook, called 2 at A0005 D0008 gone 1"
+want "the terminal's port answers DISK_INFO put on it: a console without a window" H I "gopen: console packet 1 answer -1 type 434F4E00 window 0"
+part H I | grep -aqE "^gopen: raw -1, bounds 1 <1;1;[0-9]+;[0-9]+ r>" && echo "PASS the raw terminal tells its bounds as the Amiga's console" ||
+    { echo "FAIL the raw terminal's bounds"; pass=0; }
 [ $pass = 1 ] || tail -n 60 $OUT/run.log
 rm -f $D
 exit $((1 - pass))

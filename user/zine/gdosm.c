@@ -208,12 +208,38 @@ u32 g_DeviceProc(const char *name)      /* (-174): a port to send packets to: th
     }
     return 0;
 }
+/* the console's port (23.7): fh_Type of a handle on a terminal and pr_ConsoleTask. A packet put on it (exec's PutMsg:
+ * AmigaOS 3.2's More) is answered at once, as in take-over mode */
+u8 gx_hport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));
+u32 g_IsInteractive(u32 fh), c_Output(void), g_WaitForChar(u32 fh, u32 usec);           /* gdos.c */
 u32 g_DoPkt(u32 port, u32 action, u32 a1)
 {
     (void)port;
     if (action == 994)                  /* ACTION_SCREEN_MODE: raw or cooked keys */
         return g_SetMode(g_Input(), (s32)a1);
+    if (action == 20)                   /* ACTION_WAIT_CHAR */
+        return g_WaitForChar(g_Input(), a1);
+    if (action == 25 && a1 && g_IsInteractive(c_Output())) {    /* ACTION_DISK_INFO: a console with no window, as AUX: */
+        u32 *id = (u32 *)(a1 << 2);
+        memset(id, 0, 36);
+        id[6] = 0x434F4E00;             /* id_DiskType 'CON\0'; id_VolumeNode (the window) 0 */
+        return DOSTRUE;
+    }
+    if (getenv("ZINE_GDEBUG"))
+        gx_say("packet %u is not done here", action);
     return g_NoAction();
+}
+void gx_packet(u8 *m)                   /* a message put on gx_hport: its ln_Name is the DosPacket */
+{
+    u32 *pk = (u32 *)P32(m, ZO_Node_ln_Name);
+    if (!pk || ((u32)pk & 1))
+        return;
+    u8 *reply = (u8 *)P32(pk, PKT_Port);
+    P32(pk, PKT_Res1) = g_DoPkt((u32)gx_hport, P32(pk, PKT_Type), P32(pk, PKT_Arg1));
+    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : 209;
+    P32(pk, PKT_Port) = (u32)gx_hport;
+    if (reply && reply != gx_hport)
+        c_PutMsg(reply, m);
 }
 void g_SendPkt(u32 *pk, u32 port, u8 *reply)
 {

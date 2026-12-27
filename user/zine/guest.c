@@ -649,7 +649,7 @@ void gx_boopsi_need(int fatal)
     done = 1;
 }
 /* ---- console windows on demand (19.4): zcon.library loaded at the first CON:/RAW:, given the runtime's half ---- */
-#define ZC_ABI 1                        /* (as zcon.c's: they ship together) */
+#define ZC_ABI 2                        /* (as zcon.c's: they ship together) */
 static void zc_brk(u32 m) { gx_brk |= m; }
 static void zc_say(const char *s) { gx_say("%s", s); }
 static const struct { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32); void (*say)(const char *); }
@@ -1369,6 +1369,7 @@ int main(int argc, char **argv)
         gx_con_std();                   /* (19.4) ZINE_CONSOLE=window: Input() and Output() a console window */
     P32(pr, ZO_Process_pr_CIS) = G.in_fh;
     P32(pr, ZO_Process_pr_COS) = G.out_fh;
+    P32(pr, ZO_Process_pr_ConsoleTask) = P32(G.in_fh << 2, ZO_FileHandle_fh_Type);
     u8 *cli = (u8 *)gx_alloc(64 + 256 + 4, MEMF_PUBLIC | MEMF_CLEAR);      /* the CLI, then its command name BSTR */
     u32 alen = 0;
     for (int i = 2; i < argc; i++)

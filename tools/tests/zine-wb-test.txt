@@ -18,4 +18,6 @@ send cp /tests/zine/zt60 /tmp/Wb/LIBS/rexxsyslib.library; zine workbench /tmp/Wb
 wait G2-\d+-done 60
 send zine -g /tests/zine/gopen rexxsyslib.library rexxsyslib.library@45 rexxsyslib.library@61 dos.library@99 =calls intuition.library@47 =47; echo H-$?-done\r
 wait H-\d+-done 120
+send zine -g /tests/zine/gopen =tty; echo I-$?-done\r
+wait I-\d+-done 120
 stop

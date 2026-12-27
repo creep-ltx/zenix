@@ -734,6 +734,11 @@ void gx_port_init(u8 *p, u8 *task, u32 sig)
  * NT_REPLYMSG on a reply, as exec's ReplyMsg sets it first) */
 static void put(u8 *p, u8 *m, u8 type)
 {
+    if (p == gx_hport) {                /* the console's port (23.7): answered at once; a reply to it ends there */
+        if (type == NT_MESSAGE)
+            gx_packet(m);
+        return;
+    }
     P8(m, ZO_Node_ln_Type) = type;
     c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)

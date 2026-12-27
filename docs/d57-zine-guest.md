@@ -2658,7 +2658,7 @@ opens no console never loads it.
   Workbench start has no streams, as on AmigaOS, and its startup code opens its own `CON:`).
 - **Limits**: 4 consoles a guest (each a pty of the 8 and a term process); a cooked line 255 bytes; the input kept
   per console 512 bytes (more is left in the pty); no line history, no cursor movement in the line, no copy and
-  paste of the console's own, no raw event reports (`CSI n {`), no menus or `ACTION_*` packets on the console.
+  paste of the console's own, no raw event reports (`CSI n {`), no menus on the console; its packets: 23.7.
 
 ### 19.5 term
 
@@ -3709,3 +3709,23 @@ Small and built in, for the programs that ask which boards there are (AmigaOS 3.
 library). `FindConfigDev` finds none: the boards belong to Zenix's kernel and a guest may not touch them. `MountList` is an
 empty list; `GetCurrentBinding` and `AllocConfigDev` answer 0. The other calls are not there and are named when called.
 ShowConfig then says the processor, the custom chips, the versions and the program's own memory, with no board under BOARDS.
+
+### 23.7 The guest's own terminal as an Amiga console (AmigaOS 3.2's More)
+
+More asks its console for its window with an `ACTION_DISK_INFO` packet and ended with "Console packet failed": there was no
+port to send it to. `pr_ConsoleTask` and `fh_Type` of a handle on a terminal (or on one of 19's console windows) are now one
+port, `gx_hport` (gdosm.c); a packet put on it by `PutMsg`, or sent by `DoPkt` or `SendPkt`, is answered at once, as in
+take-over mode: `DISK_INFO` as AUX: does (type 'CON', `id_VolumeNode` 0: no window), `SCREEN_MODE`, `WAIT_CHAR`; others are
+refused (said with `ZINE_GDEBUG`). A file's handle has no port there, as before.
+
+A program that knows of no window asks the console itself. So once `SetMode` makes the guest's own terminal raw, that
+terminal goes through zcon.library like a console window (19.4): keys as the Amiga's, the bounds report, Latin-1, the
+cursor's on and off. While the terminal is cooked its input is the kernel's as before; its output stays with the library
+(More turns the cursor on after `SetMode(0)`). It takes one of the library's 4 consoles. A form feed now clears a console,
+these and 19's windows, as on the Amiga.
+
+Compared with More on AmigaOS 3.2.1 (pages forward and back, a file of short lines and one of 80 and 81 characters): the same
+pages, except going back over lines exactly as wide as the window, where More's own count is a few characters off, because a
+full row wraps at once on the Amiga and at the next character on a terminal. Found on the way, in the terminal itself
+(kernel/term.c, the text consoles' and Zenith's): a colour or a cursor report after a full row lost the wrap, so the next
+character was drawn over the last column.

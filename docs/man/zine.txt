@@ -350,7 +350,17 @@ DESCRIPTION
     gadget gives the program the end of the file. A CLI program
     started from the desktop's Amiga menu (ZINE_CONSOLE=window) has its
     Input() and Output() in one such window, opened only when it reads
-    or writes. SetMode on the guest's own terminal switches it raw.
+    or writes.
+
+    The guest's own terminal: SetMode(fh, 1) switches it raw, and it is
+    then an Amiga console as well: the arrows and function keys as
+    above, the window's bounds told when asked, Latin-1 letters, a form
+    feed clears it. AmigaOS's More reads a file there. A packet to the
+    console (pr_ConsoleTask, fh_Type) is answered for DISK_INFO (no
+    window: 0), SCREEN_MODE and WAIT_CHAR; others are refused. On a text
+    console, outside the desktop, a program that opens
+    intuition.library takes the screen for the desktop until it ends,
+    and its text is not seen: run it in a terminal window.
 
     Custom screens: a program that opens a screen of its own
     (OpenScreen, OpenScreenTagList) gets one in front of the desktop,

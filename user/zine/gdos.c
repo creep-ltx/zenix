@@ -209,6 +209,8 @@ void gx_dos_init(void)
     }
     workbench();
     read_assigns();
+    gx_port_init(gx_hport, 0, 0);
+    gx_hport[ZO_MsgPort_mp_Flags] = 2;  /* PA_IGNORE */
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
 }
@@ -400,17 +402,27 @@ u32 gx_fh_new(int fd, int own)
         return 0;
     P32(fh, ZO_FileHandle_fh_Args) = (u32)fd;
     P32(fh, ZO_FileHandle_fh_Arg2) = own ? FH_OWN : 0;
+    if (!own && sys_isatty(fd))
+        P32(fh, ZO_FileHandle_fh_Type) = (u32)gx_hport;     /* packets to the terminal (23.7) */
     P32(fh, ZO_FileHandle_fh_Pos) = 0xFFFFFFFFu;
     P32(fh, ZO_FileHandle_fh_End) = 0xFFFFFFFFu;
     return (u32)fh >> 2;
 }
 static int fd_of(u32 fh) { return fh ? (int)P32(fh << 2, ZO_FileHandle_fh_Args) : -1; }
-static int con_of(u32 fh) { return fh && gx_zc && (P32(fh << 2, ZO_FileHandle_fh_Arg2) & FH_CON) ? fd_of(fh) : -1; }
+static int win_of(u32 fh) { return fh && gx_zc && (P32(fh << 2, ZO_FileHandle_fh_Arg2) & FH_CON) ? fd_of(fh) : -1; }
+/* the program's own terminal while its keys are raw goes through zcon.library too (23.7): the Amiga's key codes and
+ * window bounds, Latin-1. ttycon its number there, -1 none yet */
+static int ttycon = -1, ttyraw;
+static int con_of(u32 fh)
+{
+    int w = win_of(fh);
+    return w >= 0 || !ttyraw || !fh || !P32(fh << 2, ZO_FileHandle_fh_Type) ? w : ttycon;
+}
 static u32 con_fh(int id)
 {
     u32 fh = gx_fh_new(id, 0);
     if (fh)
-        P32(fh << 2, ZO_FileHandle_fh_Arg2) = FH_CON;
+        P32(fh << 2, ZO_FileHandle_fh_Arg2) = FH_CON, P32(fh << 2, ZO_FileHandle_fh_Type) = (u32)gx_hport;
     else
         gx_zc->close(id);
     return fh;
@@ -490,7 +502,7 @@ u32 g_Open(const char *name, s32 mode)
             return fh;
     }
     if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {
-        int id = con_of(c_Output());    /* the program's console is a window (the desktop's start): that one */
+        int id = win_of(c_Output());    /* the program's console is a window (the desktop's start): that one */
         if (id >= 0) {
             gx_zc->ref(id);
             return con_fh(id);
@@ -518,8 +530,8 @@ u32 g_Close(u32 fh)
     if (!fh)
         return 1;
     u8 *f = (u8 *)(fh << 2);
-    if (con_of(fh) >= 0)
-        gx_zc->close(con_of(fh));
+    if (win_of(fh) >= 0)
+        gx_zc->close(win_of(fh));
     else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
         sys_close((int)P32(f, ZO_FileHandle_fh_Args));
     if (P32(f, ZO_FileHandle_fh_Func3))
@@ -556,8 +568,11 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
 {
     if (n < 0)
         return (u32)-1;
-    if (con_of(fh) >= 0)
-        return (u32)gx_zc->write(con_of(fh), buf, n);
+    int id = win_of(fh);
+    if (id < 0 && ttycon >= 0 && fh && P32(fh << 2, ZO_FileHandle_fh_Type))
+        id = ttycon;                    /* (cooked again too: a program turns the cursor on last) */
+    if (id >= 0)
+        return (u32)gx_zc->write(id, buf, n);
     int r = n ? sys_write(fd_of(fh), buf, (u32)n) : 0;
     if (r < 0) {
         ioerr(dos_err(r));
@@ -793,10 +808,16 @@ u32 g_WaitForChar(u32 fh, u32 usec)
  * SYS_ttymode (the kernel puts it back at the guest's end); a file: DOSFALSE */
 u32 g_SetMode(u32 fh, s32 mode)
 {
-    if (con_of(fh) >= 0)
-        return (u32)gx_zc->setmode(con_of(fh), mode);
+    if (win_of(fh) >= 0)
+        return (u32)gx_zc->setmode(win_of(fh), mode);
     if (!sys_isatty(fd_of(fh)))
         return 0;
+    if (mode && ttycon < 0 && sys_isatty(0) && sys_isatty(1) && gx_zcon())
+        ttycon = gx_zc->open("\1", G.name);
+    if (ttycon >= 0) {
+        ttyraw = mode != 0;
+        return (u32)gx_zc->setmode(ttycon, mode);
+    }
     if (sys_ttyctl(fd_of(fh), TTYC_MODE, mode ? TTY_RAW : 0) < 0)   /* a pty's slave: that one (19.2) */
         sys_ttymode(mode ? TTY_RAW : 0);        /* a console: the controlling tty, the guest's own */
     return 0xFFFFFFFFu;
@@ -993,6 +1014,7 @@ u32 g_CreateNewProc(const u32 *tags)
     P32(pr, ZO_Process_pr_StackSize) = stack;
     P32(pr, ZO_Process_pr_CIS) = in ? in : g_Input();
     P32(pr, ZO_Process_pr_COS) = out ? out : c_Output();
+    P32(pr, ZO_Process_pr_ConsoleTask) = is_proc(THIS) ? P32(THIS, ZO_Process_pr_ConsoleTask) : 0;
     P32(pr, ZO_Process_pr_WindowPtr) = 0;
     P32(pr, ZO_Process_pr_Arguments) = args;
     P32(pr, ZO_Process_pr_SegList) = seg;

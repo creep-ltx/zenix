@@ -459,6 +459,8 @@ struct zc_ops {
 };
 extern const struct zc_ops *gx_zc;
 const struct zc_ops *gx_zcon(void);
+extern u8 gx_hport[];                  /* gdosm.c: the console's port (23.7) */
+void gx_packet(u8 *msg);
 u32 gx_con_open(const char *spec);      /* a FileHandle on a console window (gdos.c), 0 when there is none */
 void gx_con_std(void);                  /* ZINE_CONSOLE=window: G.in_fh and G.out_fh on one console window */
 

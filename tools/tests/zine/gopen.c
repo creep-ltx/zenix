@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* gopen NAME... (DESIGN D57, docs/d57-zine-guest.md 23): opens each library and closes it: "gopen: NAME V.R" or
  * "gopen: NAME not opened"; +FILE (an Amiga path): opened to be read, then to be written, deleted:
- * "gopen: FILE reads N, write WERR, delete DERR" (0: it was done). NAME@VER: at least that version; "=47": 23.2's; "=calls": the
+ * "gopen: FILE reads N, write WERR, delete DERR" (0: it was done). NAME@VER: at least that version; "=47": 23.2's; "=tty": 23.7's; "=calls": the
  * calls of AmigaOS 3.x's later utility and icon libraries (23.1). Built like gexe. */
 typedef unsigned int u32;
 typedef unsigned short u16;
@@ -150,6 +150,30 @@ static void v47(void)
     C(la, -90, _r[A1] = ly), C(la, -150, _r[A0] = li), C(gr, -924, _r[A0] = bm);
     C(Sys, -414, _r[A1] = (u32)gr), C(Sys, -414, _r[A1] = (u32)la), C(Sys, -414, _r[A1] = (u32)gt);
 }
+/* the program's own terminal as an Amiga console (23.7): DISK_INFO put on pr_ConsoleTask by PutMsg, as More does by DoPkt;
+ * the bounds report while raw */
+static void tty(void)
+{
+    static u32 id[10], pk[12];
+    static u8 msg[20];
+    u8 *me = (u8 *)C(Sys, -294, _r[A1] = 0);
+    u32 *con = *(u32 **)(me + 164), rp = C(Sys, -666, (void)0), a = ((u32)id + 3) & ~3u;
+    *(u32 *)(msg + 10) = (u32)pk, *(u32 *)(msg + 14) = rp;
+    pk[0] = (u32)msg, pk[1] = rp, pk[2] = 25, pk[5] = a >> 2;
+    if (con)
+        C(Sys, -366, _r[A0] = (u32)con, _r[A1] = (u32)msg);
+    u32 got = C(Sys, -372, _r[A0] = rp), t = ((u32 *)a)[6];
+    pr("gopen: console packet %ld answer %ld type %lx window %ld\n", got == (u32)msg, pk[3], t, ((u32 *)a)[7]);
+    C(Sys, -672, _r[A0] = rp);
+    u32 in = C(Dos, -54, (void)0), out = C(Dos, -60, (void)0), n = 0;
+    static char b[40];
+    u32 raw = C(Dos, -426, _r[D1] = in, _r[D2] = 1);
+    C(Dos, -48, _r[D1] = out, _r[D2] = (u32)"\x9b" "0 q", _r[D3] = 4);
+    if (C(Dos, -204, _r[D1] = in, _r[D2] = 200000))
+        n = C(Dos, -42, _r[D1] = in, _r[D2] = (u32)b, _r[D3] = sizeof b - 1);
+    C(Dos, -426, _r[D1] = in, _r[D2] = 0);
+    pr("gopen: raw %ld, bounds %ld <%s>\n", raw, n && (u8)b[0] == 0x9B, (u32)b + 1, 0);
+}
 int gmain(void)
 {
     static char a[512];
@@ -174,6 +198,8 @@ int gmain(void)
             }
         if (*w == '=' && w[1] == '4')
             v47();
+        else if (*w == '=' && w[1] == 't')
+            tty();
         else if (*w == '=')
             calls();
         else if (*w == '+')
