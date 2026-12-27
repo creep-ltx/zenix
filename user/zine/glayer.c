@@ -17,6 +17,17 @@
 #define RR_bounds 8
 #define RR_SIZEOF 16
 
+/* the layers a program made itself (22.18), chained through a field of the Layer that is reserved */
+#define LY_mine 24
+static u8 *mine;
+int gx_layer_ok(u8 *ly)
+{
+    for (u8 *l = mine; ly && l; l = (u8 *)P32(l, LY_mine))
+        if (l == ly)
+            return 2;
+    return gx_gw_of_layer(ly) != 0;
+}
+
 struct zdclip zd_clip = { 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
 
 /* zd_enter (bdraw.c's primitives): the layer's place and bounds, or none (a RastPort on a BitMap of the program's) */
@@ -25,7 +36,7 @@ void zd_enter(u8 *rp)
     if (zd_clip.fixed)
         return;
     u8 *ly = rp ? (u8 *)P32(rp, RP_Layer) : 0;
-    if (!ly || !gx_gw_of_layer(ly)) {
+    if (!gx_layer_ok(ly)) {
         zd_clip = (struct zdclip){ 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
         return;
     }
@@ -43,7 +54,7 @@ int gl_begin(u8 *rp)
     zd_clip.fixed = 0;
     zd_enter(rp);
     u8 *ly = rp ? (u8 *)P32(rp, RP_Layer) : 0;
-    u8 *rg = ly && gx_gw_of_layer(ly) ? (u8 *)P32(ly, LY_ClipRegion) : 0;
+    u8 *rg = gx_layer_ok(ly) ? (u8 *)P32(ly, LY_ClipRegion) : 0;
     ncr = 0;
     if (!rg) {
         cr[0][0] = zd_clip.x0, cr[0][1] = zd_clip.y0, cr[0][2] = zd_clip.x1, cr[0][3] = zd_clip.y1;
@@ -309,3 +320,85 @@ u32 l_InstallClipRegion(u8 *ly, u8 *rg)
 }
 void l_nop(void) {}                     /* LockLayer, UnlockLayer, LockLayerInfo, ...: only the guest's own tasks */
 u32 l_true(void) { return 1; }          /* BeginUpdate: TRUE */
+
+void g_InitRastPort(u8 *rp);
+void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
+/* a program's own layers (22.18): NewLayerInfo and Create...Layer on a BitMap of its own give it a RastPort with a
+ * place and a clip, which is what programs use them for off the screen. Each layer is a rectangle of the BitMap that
+ * may lie past its edges; layers of one Layer_Info do not cover each other (said when a second one overlaps) */
+#define LI_top 0
+#define LI_SIZEOF 102
+#define LY_back 4
+#define LY_rp 12
+#define LY_Flags 30
+#define LY_Info 68
+u32 l_NewLayerInfo(void) { return gx_alloc(LI_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR); }
+void l_InitLayers(u8 *li) { if (li) zmemset(li, 0, LI_SIZEOF); }
+static u32 create(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 flags, u8 *super, int behind)
+{
+    static u8 said;
+    if (!li || !bm || x1 < x0 || y1 < y0)
+        return 0;
+    if (super || (flags & 4)) {         /* LAYERSUPER */
+        gx_say("a layer with a super bitmap, which guest mode does not have");
+        return 0;
+    }
+    u8 *l = (u8 *)gx_alloc(LY_SIZEOF + RP_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR), *rp = l + LY_SIZEOF, *last = 0;
+    if (!l)
+        return 0;
+    for (u8 *o = (u8 *)P32(li, LI_top); o; last = o, o = (u8 *)P32(o, LY_back))
+        if (x0 <= S16(o, LY_bounds + 4) && x1 >= S16(o, LY_bounds) && y0 <= S16(o, LY_bounds + 6) &&
+            y1 >= S16(o, LY_bounds + 2) && !said++)
+            gx_say("two of the program's own layers overlap: both are drawn whole");
+    S16(l, LY_bounds) = (s16)x0, S16(l, LY_bounds + 2) = (s16)y0, S16(l, LY_bounds + 4) = (s16)x1, S16(l, LY_bounds + 6) = (s16)y1;
+    P16(l, LY_Flags) = (u16)flags, P32(l, LY_Info) = (u32)li, P32(l, LY_rp) = (u32)rp;
+    g_InitRastPort(rp);
+    P32(rp, RP_Layer) = (u32)l, P32(rp, RP_BitMap) = (u32)bm;
+    P32(l, LY_mine) = (u32)mine, mine = l;
+    if (behind && last)
+        P32(last, LY_back) = (u32)l, P32(l, 0) = (u32)last;
+    else {
+        u8 *top = (u8 *)P32(li, LI_top);
+        P32(l, LY_back) = (u32)top, P32(li, LI_top) = (u32)l;
+        if (top)
+            P32(top, 0) = (u32)l;
+    }
+    P8(rp, RP_FgPen) = 0;               /* the backfill: pen 0 */
+    g_RectFill(rp, 0, 0, x1 - x0, y1 - y0);
+    P8(rp, RP_FgPen) = 1;
+    return (u32)l;
+}
+u32 l_CreateUpfront(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 0); }
+u32 l_CreateBehind(u8 *li, u8 *bm, s32 x0, s32 y0, s32 x1, s32 y1, u32 fl, u8 *s) { return create(li, bm, x0, y0, x1, y1, fl, s, 1); }
+u32 l_DeleteLayer(u8 *l)
+{
+    if (gx_layer_ok(l) != 2)
+        return 0;
+    u8 *f = (u8 *)P32(l, 0), *b = (u8 *)P32(l, LY_back), *p = mine;
+    P32(f ? f + LY_back : (u8 *)P32(l, LY_Info) + LI_top, 0) = (u32)b;
+    if (b)
+        P32(b, 0) = (u32)f;
+    if (p == l)
+        mine = (u8 *)P32(l, LY_mine);
+    else {
+        while ((u8 *)P32(p, LY_mine) != l)
+            p = (u8 *)P32(p, LY_mine);
+        P32(p, LY_mine) = P32(l, LY_mine);
+    }
+    zx_FreeMem((u32)l, LY_SIZEOF + RP_SIZEOF);
+    return 1;
+}
+void l_DisposeLayerInfo(u8 *li)
+{
+    while (li && P32(li, LI_top) && l_DeleteLayer((u8 *)P32(li, LI_top)))
+        ;
+    if (li)
+        zx_FreeMem((u32)li, LI_SIZEOF);
+}
+u32 l_WhichLayer(u8 *li, s32 x, s32 y)  /* (of the program's own) */
+{
+    for (u8 *o = li ? (u8 *)P32(li, LI_top) : 0; o && gx_layer_ok(o) == 2; o = (u8 *)P32(o, LY_back))
+        if (x >= S16(o, LY_bounds) && y >= S16(o, LY_bounds + 2) && x <= S16(o, LY_bounds + 4) && y <= S16(o, LY_bounds + 6))
+            return (u32)o;
+    return 0;
+}

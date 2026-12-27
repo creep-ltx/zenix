@@ -88,7 +88,7 @@ static u8 *rp_bm(u8 *rp) { return rp ? (u8 *)P32(rp, RP_BitMap) : 0; }
 static void area(u8 *rp, s32 *w, s32 *h)
 {
     u8 *l = (u8 *)P32(rp, RP_Layer), *bm = rp_bm(rp);
-    if (l && gx_gw_of_layer(l))
+    if (gx_layer_ok(l))
         *w = S16(l, 20) - S16(l, 16) + 1, *h = S16(l, 22) - S16(l, 18) + 1;
     else
         *w = P16(bm, 0) * 8, *h = P16(bm, 2);

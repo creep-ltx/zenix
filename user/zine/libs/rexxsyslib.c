@@ -102,4 +102,31 @@ u32 c_IsRexxMsg(u8 *m)
             return 0;
     return n != 0;
 }
+/* InitPort(port a0, name a1) (-228): a MsgPort made in the program's own memory: its fields set, the task's, a signal
+ * allocated (the answer, -1 when there is none); not on the public list (the program's AddPort does that).
+ * FreePort(port a0) (-234): the signal given back. (rexx/rxslib.i names both; DesignWorks makes its port so.) */
+u32 c_RxInitPort(u8 *p, const char *name)
+{
+    u32 r[14] = { [D(0)] = 0xFFFFFFFFu }, t[14] = { [A(1)] = 0 };
+    if (!p)
+        return 0xFFFFFFFFu;
+    u32 sig = zl_call(zl_sys, -330, r) & 0xFF;          /* AllocSignal */
+    for (u32 i = 0; i < 34; i++)
+        p[i] = 0;
+    P8(p, 8) = 4;                       /* NT_MSGPORT */
+    P32(p, 10) = (u32)name;
+    P8(p, 14) = sig == 0xFF ? 2 : 0;    /* PA_IGNORE, PA_SIGNAL */
+    P8(p, 15) = (u8)sig;
+    P32(p, 16) = zl_call(zl_sys, -294, t);              /* FindTask(0) */
+    P32(p, 20) = (u32)(p + 24), P32(p, 28) = (u32)(p + 20), P8(p, 32) = 5;      /* its list, empty; NT_MESSAGE */
+    return sig == 0xFF ? 0xFFFFFFFFu : sig;
+}
+void c_RxFreePort(u8 *p)
+{
+    if (!p || P8(p, 15) == 0xFF)
+        return;
+    u32 r[14] = { [D(0)] = P8(p, 15) };
+    zl_call(zl_sys, -336, r);           /* FreeSignal */
+    P8(p, 14) = 2, P8(p, 15) = 0xFF;
+}
 u32 c_RxLock(u32 res) { (void)res; return 1; }

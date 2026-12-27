@@ -140,7 +140,8 @@ void g_ClearMenuStrip(u8 *w) { g_SetMenuStrip(w, 0); }
 /* the menu, item and sub-item by number (0x1F, 0x3F, 0x1F: none) */
 static u8 *nth_menu(u8 *m, u32 n) { for (u32 k = 0; m && k < n; k++) m = (u8 *)P32(m, MU_Next); return m; }
 static u8 *nth_item(u8 *it, u32 n) { for (u32 k = 0; it && k < n; k++) it = (u8 *)P32(it, MI_Next); return it; }
-/* ItemAddress(menuStrip a0, menuNumber d0) (-144) */
+/* ItemAddress(menuStrip a0, menuNumber d0) (-144); a sub-item's number of an item without sub-items is the item itself
+ * (measured on Kickstart 3.1, 2026-12-27; DesignWorks asks so) */
 u32 g_ItemAddress(u8 *strip, u32 num)
 {
     if (num == MENUNULL)
@@ -150,7 +151,7 @@ u32 g_ItemAddress(u8 *strip, u32 num)
     if (!m || in == NOITEM)
         return 0;
     u8 *it = nth_item((u8 *)P32(m, MU_First), in);
-    if (it && sn != NOSUB)
+    if (it && sn != NOSUB && P32(it, MI_Sub))
         it = nth_item((u8 *)P32(it, MI_Sub), sn);
     return (u32)it;
 }

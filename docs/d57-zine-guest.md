@@ -3541,3 +3541,21 @@ AGA's HAM8 has the control bits in the chips' first two planes; an AmigaOS progr
 and graphics.library gives the chips the planes in that other order. ZINE did not, so a HAM8 picture came out in wrong
 colours (in a window it was right: the picture is worked out by the CPU there). The display service does it for a
 screen with `DPYSF_HAMTOP` (128), which zscreen.library sets for HAM with 8 planes. `gscreen ham` (part s) shows it.
+
+### 22.18 What Belle's Paint, DesignWorks and Iconian asked for (2026-12-27)
+
+- **A big block given back in parts.** A block over half an arena has a region of its own, and any `FreeMem` inside it
+  gave the whole region back to Zenix. A cruncher that frees the end of what it still reads (Belle's Paint's) lost its
+  program. Such a region now keeps its free chunks as every other and goes back when all of it is free ("freed in
+  parts").
+- **`ItemAddress`** with a sub-item's number for an item without sub-items gives the item, as measured on Kickstart 3.1
+  ("itemaddress"); ZINE gave 0, and DesignWorks wrote through it.
+- **rexxsyslib's `InitPort` and `FreePort`** (-228, -234; named in rexx/rxslib.i): a port in the program's own memory
+  ("rexx port").
+- **Layers of the program's own**: `NewLayerInfo`, `CreateUpfrontLayer`, `CreateBehindLayer`, `DeleteLayer`,
+  `WhichLayer`, `DisposeLayerInfo`, `InitLayers`: a RastPort with a place and a clip on a BitMap ("own layer"). Not
+  there: layers that cover each other (said once), super bitmaps, hooks, moving and sizing.
+
+DesignWorks opens its screen and both its windows. Belle's Paint then writes the blitter's registers itself and
+needs the whole machine (`zine -t`). Iconian ends at once because its classes are not installed, and ends the same
+way on Workbench 3.1 ("chunkyimage.class v2 not available").

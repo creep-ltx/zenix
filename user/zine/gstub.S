@@ -467,6 +467,13 @@ gs_ReleaseSemaphore:
     CF  gs_FreeEntry, g_FreeEntry, 1, %a0
     CF  gs_UnLoadSeg, g_UnLoadSeg, 1, %d1
     CF  gs_InstallClipRegion, l_InstallClipRegion, 2, %a0, %a1
+    CF  gs_NewLayerInfo, l_NewLayerInfo, 0
+    CF  gs_DisposeLayerInfo, l_DisposeLayerInfo, 1, %a0
+    CF  gs_InitLayers, l_InitLayers, 1, %a0
+    CF  gs_CreateUpfront, l_CreateUpfront, 8, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a2
+    CF  gs_CreateBehind, l_CreateBehind, 8, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a2
+    CF  gs_DeleteLayer, l_DeleteLayer, 1, %a1
+    CF  gs_WhichLayer, l_WhichLayer, 3, %a0, %d0, %d1
     .globl  gs_lnop, gs_ltrue
 gs_lnop:
     rts

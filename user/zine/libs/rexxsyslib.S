@@ -36,8 +36,8 @@
     VEC 0                      /* -210 private */
     VEC 0                      /* -216 private */
     VEC 0                      /* -222 private */
-    VEC 0                      /* -228 private */
-    VEC 0                      /* -234 private */
+    VEC rx_InitPort            /* -228 InitPort */
+    VEC rx_FreePort            /* -234 FreePort */
     VEC 0                      /* -240 private */
     VEC 0                      /* -246 private */
     VEC 0                      /* -252 private */
@@ -84,4 +84,6 @@
     CF  rx_ClearRexxMsg, c_ClearRexxMsg, 2, %a0, %d0
     CF  rx_FillRexxMsg, c_FillRexxMsg, 3, %a0, %d0, %d1
     CF  rx_IsRexxMsg, c_IsRexxMsg, 1, %a0
+    CF  rx_InitPort, c_RxInitPort, 2, %a0, %a1
+    CF  rx_FreePort, c_RxFreePort, 1, %a0
     CF  rx_Lock, c_RxLock, 1, %d0

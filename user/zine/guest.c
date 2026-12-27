@@ -755,9 +755,13 @@ static void bases(void)
     P8(gx_timer, ZO_Node_ln_Type) = NT_DEVICE;
     G.nlib = G_NLIB;
     /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
-    static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84 };
+    extern void gs_NewLayerInfo(void), gs_DisposeLayerInfo(void), gs_InitLayers(void), gs_CreateUpfront(void),
+        gs_CreateBehind(void), gs_DeleteLayer(void), gs_WhichLayer(void);       /* (the program's own layers, 22.18) */
+    static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84, 144, 150, 30, 36, 42, 90, 132, 156, 162 };
     static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop,
-                                           gs_ltrue, gs_lnop };
+                                           gs_ltrue, gs_lnop, gs_NewLayerInfo, gs_DisposeLayerInfo, gs_InitLayers,
+                                           gs_CreateUpfront, gs_CreateBehind, gs_DeleteLayer, gs_WhichLayer, gs_ltrue,
+                                           gs_lnop };
     gx_lib_add("layers.library", base_new("layers.library", 30, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
     /* console.device for RawKeyConvert, keymap.library (14.5, bkeys.c) */
     extern void gs_RawKeyConvert(void), gs_MapANSI(void);

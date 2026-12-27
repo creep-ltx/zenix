@@ -304,6 +304,56 @@ static void check_gfx(void)
 /* a borderless window as big as its screen and the screen itself are one picture (22.13): drawn through either RastPort
  * and into the planes, seen by both; kept when a second window has been over it */
 static u32 rpx(u32 r, int x, int y) { return C(Gfx, -318, _r[A1] = r, _r[D0] = (u32)x, _r[D1] = (u32)y); }
+/* a big block given back in parts (22.18: Belle's Paint's cruncher frees the end of what it still reads), and
+ * rexxsyslib's InitPort and FreePort */
+static void check_parts(void)
+{
+    u32 n = 200000, a0 = C(Sys, -216, _r[D1] = 0), p = C(Sys, -198, _r[D0] = n, _r[D1] = 1), sum = 0;
+    if (p) {
+        for (u32 i = 0; i < n; i += 4)
+            *(u32 *)(p + i) = i;
+        C(Sys, -210, _r[A1] = p + 160000, _r[D0] = 40000);
+        C(Sys, -210, _r[A1] = p + 100000, _r[D0] = 60000);
+        for (u32 i = 0; i < 100000; i += 4)
+            sum += *(u32 *)(p + i) != i;
+        C(Sys, -210, _r[A1] = p, _r[D0] = 100000);
+    }
+    u32 a1 = C(Sys, -216, _r[D1] = 0);
+    ok("freed in parts", p && !sum && a1 + 4096 > a0, sum, a0 - a1);
+    void *rx = (void *)C(Sys, -552, _r[A1] = (u32)"rexxsyslib.library", _r[D0] = 0);
+    static u8 mp[34];
+    u32 s = rx ? C(rx, -228, _r[A0] = (u32)mp, _r[A1] = (u32)"GCALLS") : 99;
+    int good = s < 32 && mp[15] == s && *(u32 *)(mp + 16) == C(Sys, -294, _r[A1] = 0) && *(u32 *)(mp + 20) == (u32)(mp + 24);
+    if (rx)
+        C(rx, -234, _r[A0] = (u32)mp), C(Sys, -414, _r[A1] = (u32)rx);
+    ok("rexx port", good && mp[15] == 0xFF, s, mp[15]);
+}
+/* a layer of the program's own on a BitMap of its own (22.18), and ItemAddress as Kickstart 3.1 answers it */
+static void check_layer(void)
+{
+    void *L = (void *)C(Sys, -552, _r[A1] = (u32)"layers.library", _r[D0] = 0);
+    u32 bm = C(Gfx, -918, _r[D0] = 64, _r[D1] = 32, _r[D2] = 1, _r[D3] = 1), li = L ? C(L, -144) : 0;
+    u32 l = li ? C(L, -36, _r[A0] = li, _r[A1] = bm, _r[D0] = 8, _r[D1] = 4, _r[D2] = 23, _r[D3] = 11, _r[D4] = 1) : 0;
+    if (!l) {
+        ok("own layer", 0, li, l);
+        return;
+    }
+    C(Gfx, -306, _r[A1] = *(u32 *)(l + 12), _r[D0] = 4, _r[D1] = 2, _r[D2] = 60, _r[D3] = 30);
+    u32 in = 0, all = 0, pl = *(u32 *)(bm + 8), bpr = *(u16 *)bm;
+    for (u32 y = 0; y < 32; y++)
+        for (u32 x = 0; x < 64; x++) {
+            u32 b = *(u8 *)(pl + y * bpr + x / 8) >> (7 - x % 8) & 1;
+            all += b, in += b && x >= 12 && x <= 23 && y >= 6 && y <= 11;
+        }
+    u32 wl = C(L, -132, _r[A0] = li, _r[D0] = 10, _r[D1] = 5) == l && !C(L, -132, _r[A0] = li, _r[D0] = 40, _r[D1] = 5);
+    u32 del = C(L, -90, _r[A1] = l) && !*(u32 *)li;
+    C(L, -150, _r[A0] = li), C(Gfx, -924, _r[A0] = bm);
+    ok("own layer", all == 72 && in == 72 && wl && del, all, in);
+    static u8 mn[30], it[2][34], sub[34];
+    *(u32 *)(mn + 18) = (u32)it[0], *(u32 *)it[0] = (u32)it[1], *(u32 *)(it[1] + 28) = (u32)sub;
+    #define IA(n) C(Int, -144, _r[A0] = (u32)mn, _r[D0] = (n))
+    ok("itemaddress", IA(0) == (u32)it[0] && IA(0x800) == (u32)it[0] && IA(0x20) == (u32)sub && IA(0xF820) == (u32)it[1], IA(0), IA(0x20));
+}
 /* a window's frame and title are drawn whatever the program set in the window's RastPort (22.16: CygnusEd's mask) */
 static void check_frame(void)
 {
@@ -399,6 +449,8 @@ int gmain(void)
     check_exall();
     check_process();
     check_gfx();
+    check_parts();
+    check_layer();
     check_frame();
     check_onepic();
     static u32 cw[2];

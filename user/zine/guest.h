@@ -300,6 +300,7 @@ u32 g_LockPubScreen(const char *name);   /* gintui.c */
 void g_UnlockPubScreen(const char *name, u32 s);
 u8 *gx_wb(void);
 struct gw *gx_gw_of_layer(u8 *ly);      /* the window whose layer ly is (its own or a GZZ inside) */
+int gx_layer_ok(u8 *ly);                /* a layer the runtime made: a window's 1, the program's own 2 (22.18), else 0 */
 /* glayer.c: one drawing call once per rectangle of the RastPort's clip region (14.3) */
 int gl_begin(u8 *rp);
 void gl_rect(int i);

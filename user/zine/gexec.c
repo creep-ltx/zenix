@@ -48,7 +48,8 @@ static int slots_free(void)
     return n;
 }
 
-/* one more region: attrs MEMF_CHIP or MEMF_FAST; own: one block of its own (size bytes usable, all of it taken) */
+/* one more region: attrs MEMF_CHIP or MEMF_FAST; own: one block of its own (size bytes, a multiple of 8, all of it
+ * taken: the program may give it back in parts, 22.18) */
 static struct zmh *region(u32 size, u32 attrs, int own)
 {
     int i, n = 0, o = 0;
@@ -69,7 +70,10 @@ static struct zmh *region(u32 size, u32 attrs, int own)
         peak_n = (u8)n, peak_own = (u8)o;
     if (!own && size > peak_step)
         peak_step = size;
-    return header_add(m, sz, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+    struct zmh *h = header_add(m, sz, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+    if (own)
+        h->upper = h->lower + size;
+    return h;
 }
 
 /* ZINE_GDEBUG at the guest's end (17.4): the regions it needed */
@@ -118,7 +122,6 @@ zu32 zx_AllocMem(zu32 size, zu32 attrs)
                 gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
             return 0;
         }
-        h->free = 0;
         if (attrs & MEMF_CLEAR)
             zmemset((void *)h->lower, 0, (size + 7) & ~7u);
         return h->lower;
@@ -140,18 +143,18 @@ void zx_FreeMem(zu32 p, zu32 size)
     if (!p || !size)
         return;
     struct zmh *h = zm_header_of(p & ~7u, 1);
-    if (h && h->node.pri == -10) {      /* a block's own region: given back to Zenix */
+    int own = h && h->node.pri == -10, all = own && p == h->lower && size >= h->upper - p && !h->first;
+    if (!all && zm_free(p, size) < 0) {
+        gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
+        c_Alert(AT_DeadEnd | AN_BadFreeAddr);
+    }
+    if (own && (all || h->free == h->upper - h->lower)) {      /* a block's own region, all of it free: back to Zenix */
         c_Remove(&h->node);
         for (int i = 0; i < NPOOL; i++)
             if (arena[i].base == (u8 *)h) {
                 arena[i].base = 0;
                 sys_memfree(h);
             }
-        return;
-    }
-    if (zm_free(p, size) < 0) {
-        gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
-        c_Alert(AT_DeadEnd | AN_BadFreeAddr);
     }
 }
 
@@ -164,7 +167,6 @@ u32 gx_chip_region(u32 size, u32 *base, u32 *rsize)
     struct zmh *h = size && size < 0x7FFFFFF0u ? region((size + 7) & ~7u, MEMF_CHIP, 1) : 0;
     if (!h)
         return 0;
-    h->free = 0;
     for (int i = 0; i < NPOOL; i++)
         if (arena[i].base == (u8 *)h)
             *base = (u32)h, *rsize = arena[i].size;

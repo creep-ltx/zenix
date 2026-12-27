@@ -1041,6 +1041,9 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
     int whole;
     struct gw *g = rp_win(rp, &whole);
     if (!g) {                           /* a custom screen's own RastPort: its fallback window shows it (20.6) */
+        u8 *l = rp ? (u8 *)P32(rp, RP_Layer) : 0;
+        if (gx_layer_ok(l) == 2)        /* (a layer of the program's own on it, 22.18) */
+            x0 += S16(l, LY_MinX), x1 += S16(l, LY_MinX), y0 += S16(l, LY_MinX + 2), y1 += S16(l, LY_MinX + 2);
         if (gx_zs && rp)
             gx_zs->bmdirty((u8 *)P32(rp, RP_BitMap), x0, y0, x1, y1);
         return;
