@@ -1836,6 +1836,23 @@ static int is_import(const struct target *t)
 {
     return zexl && t->kind == T_ABS && t->s - IMP_BASE < 0x10000000u && !(t->s & 0xFFFF);
 }
+/* how many words the table of the switch jump at p has: the last "above" branch before it (bhi, at most 32 bytes back)
+ * and the number compared with there, cmpi or moveq and cmp.l; 0: not seen */
+static int switch_size(const u8 *c, u32 hi, u32 lo, u32 p)
+{
+    for (u32 q = p; q >= lo + 6 && p - q < 32; ) {
+        q -= 2;
+        if ((dw(c, hi, q) & 0xFF00) != 0x6200)
+            continue;
+        u32 v = 0;
+        if (q >= lo + 4 && (dw(c, hi, q - 4) & 0xFFF8) == 0x0C00) v = (dw(c, hi, q - 2) & 0xFF) + 1;
+        else if (q >= lo + 4 && (dw(c, hi, q - 4) & 0xFFF8) == 0x0C40) v = dw(c, hi, q - 2) + 1;
+        else if (q >= lo + 6 && (dw(c, hi, q - 6) & 0xFFF8) == 0x0C80 && !dw(c, hi, q - 4)) v = dw(c, hi, q - 2) + 1;
+        else if (q >= lo + 4 && (dw(c, hi, q - 4) & 0xF180) == 0x7000 && (dw(c, hi, q - 2) & 0xF1F8) == 0xB080) v = (dw(c, hi, q - 4) & 0x7F) + 1;
+        if (v) return (int)v;
+    }
+    return 0;
+}
 static int a5bad;             /* functions found using a5 */
 /* the code of section k of o (its bytes in c): from each symbol of the section, instructions to the next one; a
  * region whose code names a5 is said (once) -> or listed (list: "OBJ NAME 0|1", tools/zld-host-test.sh) */
@@ -1873,7 +1890,11 @@ static void a5scan(struct obj *o, int k, const u8 *c, u32 n, int list, u32 skip)
             int b = 0;
             u32 l = dinsn(c, hi, p, &b);
             if (!list && dw(c, hi, p) == 0x4EFB) {  /* a switch's jump: its table follows, words from the table's */
-                u32 t = p + l, a = t, past = hi;    /* start up to the first code one of them names (as mkzexe.py) */
+                u32 t = p + l, a = t, past = hi;    /* start: as many as gcc's check before it lets through, or up to
+                                                     * the first code one of them names (as mkzexe.py) */
+                int many = switch_size(c, hi, lo, p);
+                if (many && t + 2 * (u32)many <= hi)
+                    a = past = t + 2 * (u32)many;
                 while (a < past && a + 2 <= hi) {
                     if (t + dw(c, hi, a) < past)
                         past = t + dw(c, hi, a);
