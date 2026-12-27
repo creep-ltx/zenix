@@ -489,6 +489,7 @@ gs_ltrue:
     CF  gs_RemIntServer, g_RemIntServer, 2, %d0, %a1
     CF  gs_Cause, g_Cause, 1, %a1
     CF  gs_OpenResource, g_OpenResource, 1, %a1
+    CF  gs_ReadBattClock, g_ReadBattClock, 0
     CF  gs_AddICRVector, g_AddICRVector, 3, %a6, %d0, %a1
     CF  gs_RemICRVector, g_RemICRVector, 3, %a6, %d0, %a1
     CF  gs_AbleICR, g_AbleICR, 0

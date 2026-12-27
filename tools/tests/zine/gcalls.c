@@ -299,6 +299,10 @@ static void check_gfx(void)
     ok("getprefs", r == (u32)pf && pf[0] == 8 && *(u16 *)(pf + 110) == 0xAAA, pf[0], *(u16 *)(pf + 110));
 }
 
+/* a vertical blank server: Z set, the next one's turn */
+__asm__("vblank: moveq #0,%d0\n rts");
+extern void vblank(void);
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -314,6 +318,35 @@ int gmain(void)
     check_exall();
     check_process();
     check_gfx();
+    /* what old programs look for in a machine: an A3000's and A4000's chips (none there), the Kickstart's size (22.11);
+     * under memory protection these reads ended the program */
+    u32 rs = *(volatile u32 *)0xFFFFEC;
+    (void)*(volatile u8 *)0xDE0003, (void)*(volatile u8 *)0xDE0043;
+    u32 bc = C(Sys, -498, _r[A1] = (u32)"battclock.resource"), ds[3], t0 = 0;
+    if (bc)
+        C(Dos, -192, _r[D1] = (u32)ds), t0 = C((void *)bc, -12, _r[D0] = 0);
+    ds[0] = ds[0] * 86400 + ds[1] * 60 + ds[2] / 50;
+    ok("battclock", bc && t0 - ds[0] <= 2, t0, ds[0]);
+    /* CIA-A's counter runs while the program has a vertical blank server: half a second of a busy loop at most 3 s */
+    static u8 vs[22];
+    vs[8] = 2, *(u32 *)(vs + 18) = (u32)vblank;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vs);
+    C(Dos, -192, _r[D1] = (u32)ds);
+    u32 c0 = *(volatile u8 *)0xBFE801, n = 0, e[3];
+    do
+        n = (u8)(*(volatile u8 *)0xBFE801 - c0), C(Dos, -192, _r[D1] = (u32)e);
+    while (n < 25 && (e[1] * 3000 + e[2]) - (ds[1] * 3000 + ds[2]) < 150);
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vs);
+    ok("vblank counter", n >= 25, n, 0);
+    /* dos's list walked from DosBase's RootNode, as programs older than LockDosList do: Zenix: is in it */
+    u32 rn = *(u32 *)((u8 *)Dos + 34), di = rn ? *(u32 *)(rn + 24) << 2 : 0, vol = 0, k = 0;
+    for (u32 d = di ? *(u32 *)(di + 4) << 2 : 0; d && k < 100; d = *(u32 *)d << 2, k++) {
+        const u8 *bs = (const u8 *)(*(u32 *)(d + 40) << 2);
+        vol |= *(u32 *)(d + 4) == 2 && bs[0] == 5 && bs[1] == 'Z' && bs[5] == 'x';
+    }
+    di = di ? *(u32 *)(di + 4) << 2 : 0;    /* a device first, with its startup message */
+    ok("rootnode", vol && *(u32 *)(di + 4) == 0 && *(u32 *)(di + 28) > 2 && k > 3 && k < 100, k, vol);
+    ok("machine looked at", rs == 0x80000 || rs == 0x40000 || rs == 0x100000, rs, 0);
     pr("gcalls: end\n", 0, 0, 0);
     return 0;
 }

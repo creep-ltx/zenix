@@ -986,7 +986,7 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' fontextent getprefs; do
+        setmaxpen 'sprites, views' fontextent getprefs battclock 'vblank counter' rootnode 'machine looked at'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1228,7 +1228,7 @@ k_checks() {    # $1 the part
         reset colours inverse bold insert delete 'insert line' scroll erase clear abort 'size report'; do
         has "gcdev: $t ok\$"; check "$1: console.device in a window: $t" $?
     done
-    { grep -a '^gcdev: read' "$L" | tr -d '\n'; echo; } | sed 's/gcdev: read//g' | grep -qi '^ 78 9b 41 03 9b 30 7e 0d 71$'
+    { grep -ao 'gcdev: read [0-9A-F ]*' "$L" | tr -d '\n'; echo; } | sed 's/gcdev: read//g' | grep -qi '^ 78 9b 41 03 9b 30 7e 0d 71$'
     check "$1: ... the keys x, Up, Ctrl-C, F1, Return, q as the console gives them, the window's IDCMP asking for none" $?
     has 'gcdev: end$'; check "$1: ... closed" $?
 }
@@ -1353,10 +1353,11 @@ EOS
         check "a: the screen's geometry ($(head -1 "$OUT/geom"))" $rc
         px() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/a/d-$s.png" "$OUT/geom" "$@"; }
         # gwin at 40,40 on the screen, 300 x 110, borders 4/11/4/10: the title bar in FILLPEN (the look's nearest to
-        # the Workbench's blue), the inside in BACKGROUNDPEN, the boxes in pens 3 and 2, the desktop around it
-        px win 300,45,47B 240,120,BBC 102,86,223 194,86,EEE 400,200,344 280,75,BBC
+        # the Workbench's blue), the inside in BACKGROUNDPEN, the boxes in pens 3 and 2 (blue and white, as
+        # the Workbench has them: 22.12), the desktop around it
+        px win 300,45,47B 240,120,BBC 102,86,47B 194,86,EEE 400,200,344 280,75,BBC
         check "a: the window on the desktop: its Amiga title bar, the inside, the two boxes, the desktop beside it" $?
-        px sized 360,45,47B 330,140,BBC 337,100,BBC 200,145,BBC 102,86,223 194,86,EEE
+        px sized 360,45,47B 330,140,BBC 337,100,BBC 200,145,BBC 102,86,47B 194,86,EEE
         check "a: made bigger (340 x 130): the title bar and the inside reach the new edges, the old borders gone, the drawing kept" $?
         px closed 240,120,344 102,86,344
         check "a: closed: the desktop where it was" $?
@@ -1496,9 +1497,9 @@ EOS
         dt() { python3 tools/dpy-test.py "$1" "${@:2}"; }
         S=$OUT/c/d
         # VClock at 16,40 (308 x 73, GZZ, its inside 20..319 x 51..102): set segments in pen 2 (EEE), the unset ones
-        # and the background in pen 3 (223); the seconds' digit changed in
+        # and the background in pen 3 (47B, the desktop's blue: 22.12); the seconds' digit changed in
         # three seconds; made bigger, digits reach past the old right edge
-        dt colours "$S-vclock1.png" "$OUT/geomc" 20,51,300,52 40 EEE 223
+        dt colours "$S-vclock1.png" "$OUT/geomc" 20,51,300,52 40 EEE 47B
         check "c: VClock's window: its seven-segment digits drawn by the Area calls (the set and unset pens)" $?
         dt differ "$S-vclock1.png" "$S-vclock2.png" "$OUT/geomc" 270,51,49,52
         check "c: VClock's seconds move on (timer.device, its own redraw)" $?

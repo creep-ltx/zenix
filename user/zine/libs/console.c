@@ -67,7 +67,6 @@ struct unit {
     u8 st, pn, priv;                    /* the sequence being read: 0 text, 1 after ESC, 2 in CSI */
     u8 inter;
     s16 arg[NARG];                      /* -1: left out */
-    u8 pen0, pen1;                      /* what colours 0 and 1 are drawn in (pens()) */
     s16 plen, llen, loff, toff;         /* set by the program, -1: from the window */
     u32 raw;                            /* the raw event classes asked for */
     u8 q[QMAX];
@@ -87,18 +86,6 @@ static void done(u8 *io, s32 err)
     if (!(P8(io, IO_Flags) & IOF_QUICK))
         call(zl_sys, -378, 0, 0, 0, (u32)io);   /* ReplyMsg */
 }
-
-/* On the desktop colours 0 and 1, a console's ground and text, are the desktop's window ground and text pens (its own
- * pen 0 is the desktop's ground, where its text could not be read); a program's own screen has its colours as they are */
-static void pens(struct unit *u)
-{
-    u8 *s = (u8 *)P32(u->win, 46), *d, *p;
-    u->pen0 = 0, u->pen1 = 1;
-    if (!s || (P16(s, 20) & 15) != 1 || !(d = (u8 *)call(intui, -690, 0, 0, (u32)s, 0)) || !(p = (u8 *)P32(d, 4)))
-        return;                         /* (WBENCHSCREEN; GetScreenDrawInfo's dri_Pens) */
-    u->pen0 = (u8)P16(p, 14), u->pen1 = (u8)P16(p, 4);          /* BACKGROUNDPEN, TEXTPEN */
-}
-static u32 pen(const struct unit *u, u8 c) { return c == 0 ? u->pen0 : c == 1 ? u->pen1 : c; }
 
 /* ---- the grid ---- */
 static void layout(struct unit *u)
@@ -132,7 +119,7 @@ static void rect(struct unit *u, int pen, int mode, int x0, int y0, int x1, int 
     call(gfx, -342, (u32)pen, 0, 0, (u32)u->rp);        /* SetAPen */
     zl_call(gfx, -306, r);              /* RectFill */
 }
-static void blank(struct unit *u, int x0, int y0, int x1, int y1) { rect(u, (int)pen(u, u->back), 0, x0, y0, x1, y1); }
+static void blank(struct unit *u, int x0, int y0, int x1, int y1) { rect(u, u->back, 0, x0, y0, x1, y1); }
 /* the block of the cursor: the same drawing shows it and takes it away */
 static void cursor(struct unit *u, int on)
 {
@@ -156,7 +143,7 @@ static void shift(struct unit *u, int dx, int dy, int x0, int y0, int x1, int y1
     u32 r[14] = { [D(0)] = (u32)(dx * P16(u->cu, CU_XRSize)), [D(1)] = (u32)(dy * P16(u->cu, CU_YRSize)), [D(2)] = (u32)px(u, x0),
                   [D(3)] = (u32)py(u, y0), [D(4)] = (u32)px(u, x1) - 1, [D(5)] = (u32)py(u, y1) - 1, [A(1)] = (u32)u->rp };
     call(gfx, -354, 1, 0, 0, (u32)u->rp);
-    call(gfx, -348, pen(u, u->back), 0, 0, (u32)u->rp); /* SetBPen */
+    call(gfx, -348, u->back, 0, 0, (u32)u->rp);         /* SetBPen */
     zl_call(gfx, -396, r);              /* ScrollRaster */
 }
 static void down(struct unit *u)
@@ -192,8 +179,8 @@ static void text(struct unit *u, const u8 *s, int n)
         for (int i = 0; i < k; i++)
             t[i] = u->conceal ? ' ' : u->so ? s[i] | 0x80 : s[i];
         call(gfx, -354, 1, 0, 0, (u32)u->rp);           /* JAM2 */
-        call(gfx, -342, pen(u, u->inverse ? u->bg : u->fg), 0, 0, (u32)u->rp);
-        call(gfx, -348, pen(u, u->inverse ? u->fg : u->bg), 0, 0, (u32)u->rp);
+        call(gfx, -342, u->inverse ? u->bg : u->fg, 0, 0, (u32)u->rp);
+        call(gfx, -348, u->inverse ? u->fg : u->bg, 0, 0, (u32)u->rp);
         call(gfx, -90, u->style, 7, 0, (u32)u->rp);     /* SetSoftStyle */
         call(gfx, -240, (u32)px(u, u->x), (u32)py(u, u->y) + P16(u->cu, CU_TxBaseline), 0, (u32)u->rp);        /* Move */
         call(gfx, -60, (u32)k, 0, (u32)t, (u32)u->rp);  /* Text */
@@ -480,7 +467,6 @@ static void open_it(u8 *io)
     P16(c, CU_XRSize) = P16(c, CU_TxWidth) = P16(f, 24) ? P16(f, 24) : 8;
     P16(c, CU_TxBaseline) = P16(f, 26);
     P8(c, CU_Mask) = 0xFF, P8(c, CU_FgPen) = 1, P8(c, CU_DrawMode) = 1;
-    pens(u);
     reset(u);
     layout(u);
     u->next = units, units = u;

@@ -40,6 +40,16 @@ static int tb_period(void)
 }
 static u8 busy;                         /* inside one: never nested */
 
+/* CIA-A's counter of the vertical blanks (0xBFE801, 901, A01), which programs time themselves by: in the guest's own page
+ * nothing counts, so it is written there while the program has a vertical blank server or a timer (22.11) */
+static void tod(void)
+{
+    if (prot_full()) {
+        u32 t = gx_now() / VB_TICKS;
+        CIAA(0xA00) = (u8)(t >> 16), CIAA(0x900) = (u8)(t >> 8), CIAA(0x800) = (u8)t;
+    }
+}
+
 
 static const char *const cname[2] = { "ciaa.resource", "ciab.resource" };
 
@@ -153,6 +163,7 @@ void gx_late(void)
 }
 void gx_alarm(int timer)
 {
+    tod();
     int ok = !busy && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
     if (timer && !icr[0][1])
         return;
@@ -219,6 +230,27 @@ void g_Cause(u8 *is)
         call(is);
 }
 
+/* battclock.resource: ReadBattClock() (-12), the seconds since 1978 (Zenix's clock); ResetBattClock (-6) and
+ * WriteBattClock (-18) do nothing: the machine's clock is not a program's to set */
+u32 g_ReadBattClock(void)
+{
+    u32 tv[2];
+    gx_systime(tv);
+    return tv[0];
+}
+static u32 battclock(void)
+{
+    extern void gs_ReadBattClock(void), gs_lnop(void);
+    static const u16 lvo[] = { 6, 12, 18 };
+    static void (*const fn[])(void) = { gs_lnop, gs_ReadBattClock, gs_lnop };
+    static u8 *b;
+    if (!b) {
+        b = gx_base_new("battclock.resource", 3, 64, lvo, fn, 3);
+        P8(b, ZO_Node_ln_Type) = 8;     /* NT_RESOURCE */
+    }
+    return (u32)b;
+}
+
 /* OpenResource(resName a1, version d0) (-498) */
 u32 g_OpenResource(const char *name)
 {
@@ -233,7 +265,7 @@ u32 g_OpenResource(const char *name)
         }
         return (u32)cia[i];
     }
-    return 0;
+    return name && !strcmp(name, "battclock.resource") ? battclock() : 0;
 }
 
 /* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. Only CIA-A's timer B can be had: the

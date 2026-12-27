@@ -702,7 +702,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `struct sigframe` grown by `vec` at 84, `size` `SIGFRAME_GUEST` 88; every other frame stays 84 and D16's "faults
   have no handlers" holds for every process that is not a guest. The display protocol: `DPY_CANVAS` 24 (a[0] the
   window, a[1] `struct dpycanvas *`: `size`, `data`, `pstride`, `bpr`, `depth`, `x`, `y`, `w`, `h`, first size 24;
-  -> 0, -ENOENT, -EINVAL, -E2BIG, -EFAULT, -ENOMEM) and the window kind `WK_GUEST` 4 (no frame of the server's).
+  -> 0, -ENOENT, -EINVAL, -E2BIG, -EFAULT, -ENOMEM; since 2026-12-27 `map`, 16 bytes at 24, read when `size` is
+  `DPYCANVAS_MAP` 40 or more: the desktop's pen of each of the picture's, all 0 for none) and the window kind
+  `WK_GUEST` 4 (no frame of the server's).
 - **D57 22 (a guest as a music player, branch guest-hippo, 2026-12-27; docs/d57-zine-guest.md 22):** `SYS_guest`'s ops
   `GUEST_ALLOW` 3 (root only; -> 0, -EPERM; kept by the children), `GUEST_CHIPS` 4 (a 1: the custom chips' registers
   may be written, 0: only read; -> 0, -EPERM, -ENOMEM; without protection 0 and nothing changed), `GUEST_TIMER` 5 (a:

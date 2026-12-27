@@ -1175,6 +1175,7 @@ int main(int argc, char **argv)
     P32(cli, ZO_CommandLineInterface_cli_StandardOutput) = G.out_fh;
     P32(cli, ZO_CommandLineInterface_cli_CurrentOutput) = G.out_fh;
     P32(cli, ZO_CommandLineInterface_cli_FailLevel) = 10;
+    gx_dos_root(pr + ZO_Process_pr_MsgPort);
     P32(pr, ZO_Process_pr_CLI) = (u32)cli >> 2;
     u8 *wbmsg = 0, *wbport = 0;
     if (wb) {                           /* no CLI, no streams: the WBStartup message on the process's port */

@@ -1790,10 +1790,15 @@ KMMU static int gflip(const struct grant *g, int in)
 {
     struct tree *t = &trees[g->slot];
     if (!g->lo && t->root) {            /* ZINE-03: a guest's address 0: its own page g0, never the machine's */
-        u32 z = procs[g->slot].g0;
-        u32 q = procs[g->slot].gcia, d = in && q ? q | D_PAGE | cmode(q) | D_VALID : 0;     /* (D57 22) */
-        return dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0) | dset(t->root, 0xBFD000u, d) |
-               dset(t->root, 0xBFE000u, d) | dset(t->root, 0xDC0000u, d);
+        /* and its own page (never 0: guest_call) at the CIAs, the clock (D57 22), an A3000's or A4000's chips and Gayle's
+         * number (FF read: none there; 22.11) */
+        static const u16 at[] = { 0xBFD, 0xBFE, 0xDC0, 0xDE0, 0xDE1 };      /* (4 KB pages) */
+        u32 z = procs[g->slot].g0, q = procs[g->slot].gcia;
+        q = in ? q | D_PAGE | cmode(q) | D_VALID : 0;
+        int e = dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0);
+        for (const u16 *a = at; a < at + 5; a++)
+            e |= dset(t->root, (u32)*a << 12, q);
+        return e;
     }
     return t->root ? tflip(t->root, g->lo, g->hi, in ? D_VALID | g->how : TIDY) : 0;
 }

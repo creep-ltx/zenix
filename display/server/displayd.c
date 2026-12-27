@@ -2953,6 +2953,45 @@ static struct win *mine(int cl, u32 id)
     struct win *w = win_get((int)id);
     return w && (w->cl == cl || cl == wm_cl) ? w : 0;
 }
+/* DPY_CANVAS's line of n bytes (even) in the picture's own pens, src's planes sp apart, into the desktop's pens at dst
+ * (its planes dp apart): 32 pixels at a time, a longer way round only where a pen above 3 is */
+static void canvas_map(u8 *dst, u32 dp, const u8 *src, u32 sp, u32 n, int depth, const u8 *map)
+{
+    u32 l[4] = { 0, 0, 0, 0 }, o[4] = { 0, 0, 0, 0 };
+    int have = 0;
+    for (u32 i = 0; i < n; i += 4) {
+        int two = n - i < 4;            /* (the last word) */
+        u32 v[4] = { 0, 0, 0, 0 }, df = 0;
+        for (int k = 0; k < depth; k++) {
+            const u8 *s = src + (u32)k * sp + i;
+            v[k] = two ? (u32)*(const u16 *)s << 16 : *(const u32 *)s;
+            df |= v[k] ^ l[k];
+        }
+        if (df || !have) {
+            have = 1;
+            o[0] = o[1] = o[2] = o[3] = 0;
+            for (int p = 0; p < (v[2] | v[3] ? 1 << depth : 4); p++) {
+                u32 m = (p & 1 ? v[0] : ~v[0]) & (p & 2 ? v[1] : ~v[1]);
+                if (v[2] | v[3])
+                    m &= (p & 4 ? v[2] : ~v[2]) & (p & 8 ? v[3] : ~v[3]);
+                if (m)
+                    for (int k = 0; k < depth; k++)
+                        if (map[p] >> k & 1)
+                            o[k] |= m;
+            }
+            for (int k = 0; k < depth; k++)
+                l[k] = v[k];
+        }
+        for (int k = 0; k < depth; k++) {
+            u8 *d = dst + (u32)k * dp + i;
+            if (two)
+                *(u16 *)d = (u16)(o[k] >> 16);
+            else
+                *(u32 *)d = o[k];
+        }
+    }
+}
+
 #ifdef ZT_PROFILE
 u32 prof[9], oprof[16], tprofx[6];
 static int req1(struct umsg *m);
@@ -3167,9 +3206,15 @@ static int req(struct umsg *m)
         struct dpycanvas c;
         if (!(w = win_get((int)a[0])) || w->cl != cl)
             return -ENOENT;
+        memset(&c, 0, sizeof c);
         if ((a[1] & 1) || peer(m, PEER_RD, a[1], DPYCANVAS_FIRST) < 0)
             return -EFAULT;
-        memcpy(&c, (const void *)a[1], sizeof c);
+        memcpy(&c, (const void *)a[1], DPYCANVAS_FIRST);
+        if (c.size >= DPYCANVAS_MAP) {
+            if (peer(m, PEER_RD, a[1], DPYCANVAS_MAP) < 0)
+                return -EFAULT;
+            memcpy(&c, (const void *)a[1], DPYCANVAS_MAP);
+        }
         if (c.size < DPYCANVAS_FIRST || c.depth < 1 || c.depth > 4 || c.x < 0 || c.y < 0 || !c.w || !c.h ||
             c.x + c.w > w->iw || c.y + c.h > w->ih || c.bpr < (w->iw + 15) / 16 * 2 || (c.bpr & 1) || (c.data & 1) ||
             (c.depth > 1 && c.pstride < (u32)c.bpr * w->ih))
@@ -3192,7 +3237,11 @@ static int req(struct umsg *m)
             cv.kept = 0;
         }
         blit_idle();                    /* (a blit of the last band may still read it) */
-        for (int k = 0; k < c.depth; k++)
+        if (c.map[0] | c.map[1])
+            for (int y = 0; y < c.h; y++)
+                canvas_map(cv.p + (u32)y * cv.stride, cv.bpr, (const u8 *)c.data + (u32)(c.y + y) * c.bpr + (u32)x0 / 8,
+                           c.pstride, wb, c.depth, c.map);
+        else for (int k = 0; k < c.depth; k++)
             for (int y = 0; y < c.h; y++)
                 memcpy(cv.p + (u32)y * cv.stride + (u32)k * cv.bpr,
                        (const u8 *)c.data + (u32)k * c.pstride + (u32)(c.y + y) * c.bpr + (u32)x0 / 8, wb);

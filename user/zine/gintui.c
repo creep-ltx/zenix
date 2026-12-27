@@ -13,6 +13,7 @@ static int dpy_ok;
 int gx_depth;
 static u8 *pubscr, *dri;
 u16 gx_pens[12];
+static u8 pmap[16];                     /* the desktop's pen of each of the guest's (22.12); all 0: the same */
 static u32 last_flush;
 static const u32 zero_keys;
 void g_InitRastPort(u8 *rp);             /* RAWKEY's IAddress: no earlier keys (dead keys) */
@@ -22,10 +23,12 @@ int gx_dpy_port(void) { return dpy_ok ? dpy_port() : -1; }
 void gx_intui_init(void) {}
 
 /* the Workbench's pens on the desktop: the desktop palette's nearest colours to Workbench 3.1's first eight */
-static int nearest(const u16 *pal, int n, u16 want)
+static int nearest(const u16 *pal, int n, u16 want, u32 not)
 {
     int best = 0, bd = 1 << 30;
     for (int i = 0; i < n; i++) {
+        if (not >> i & 1)
+            continue;
         int dr = (pal[i] >> 8 & 15) - (want >> 8 & 15), dg = (pal[i] >> 4 & 15) - (want >> 4 & 15),
             db = (pal[i] & 15) - (want & 15), d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
         if (d < bd)
@@ -53,7 +56,18 @@ static int display(void)
     memset(pal, 0, sizeof pal);
     dpy_palette(pal, n);
     static const u16 wb[4] = { 0xAAA, 0x000, 0xFFF, 0x68B };    /* grey, black, white, blue */
-    int g = nearest(pal, n, wb[0]), k = nearest(pal, n, wb[1]), w = nearest(pal, n, wb[2]), b = nearest(pal, n, wb[3]);
+    /* the guest's pens 0-3 are the Workbench's, as old programs take for granted: each the nearest colour no other of them
+     * has, the desktop's other colours after them; displayd maps a window's picture as it shows it (22.12) */
+    int g = 0, k = 1, w = 2, b = 3;
+    if (n >= 4) {
+        u32 not = 0;
+        for (int i = 0; i < 4; i++)
+            pmap[i] = (u8)nearest(pal, n, wb[i], not), not |= 1u << pmap[i];
+        for (int i = 4, j = 0; i < n; j++)
+            if (!(not >> j & 1))
+                pmap[i++] = (u8)j;
+    } else
+        g = w = nearest(pal, n, wb[2], 0), k = b = !g;
     /* DETAIL BLOCK TEXT SHINE SHADOW FILL FILLTEXT BACKGROUND HIGHLIGHTTEXT BARDETAIL BARBLOCK BARTRIM */
     u16 p[12] = { (u16)g, (u16)k, (u16)k, (u16)w, (u16)k, (u16)b, (u16)k, (u16)g, (u16)w, (u16)k, (u16)w, (u16)k };
     memcpy(gx_pens, p, sizeof p);
@@ -281,7 +295,7 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
         return;
     if (g->scr) {                       /* a custom screen's window: composited by its library (20.4) */
         struct dpycanvas c = { sizeof c, (u32)g->planes, g->psize, g->bpr, g->depth, (s16)x0, (s16)y0, (u16)(x1 - x0),
-                               (u16)(y1 - y0) };
+                               (u16)(y1 - y0), { 0 } };
         gx_wreq(g, DPY_CANVAS, (u32)&c, 0, 0);
         return;
     }
@@ -293,11 +307,12 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
     for (int y = y0; y < y1; y += band) {
         int h = y1 - y < band ? y1 - y : band;
         struct dpycanvas c = { sizeof c, (u32)g->planes, g->psize, g->bpr, (u16)gx_depth, (s16)x0, (s16)y, (u16)(x1 - x0),
-                               (u16)h };
+                               (u16)h, { 0 } };
+        memcpy(c.map, pmap, sizeof pmap);
         int r = dpy_call(DPY_CANVAS, (u32)g->id, (u32)&c, 0, 0);
         if (r < 0) {
             static u8 said;
-            if (!said++)
+            if (said < 3 && (r != -EINVAL || ++said == 3) && (said = 3))   /* (one: the window made smaller meanwhile) */
                 gx_say("the desktop refused the window's picture (%s)", zwhy(r == -EINVAL ? "invalid argument" :
                        r == -EFAULT ? "bad address" : r == -E2BIG ? "too big" : "an error"));
             return;
@@ -1258,7 +1273,17 @@ void g_LoadRGB32(u8 *vp, u32 *t)
 /* SetRGB4CM(cm a0, n d0, r d1, g d2, b d3) (-630) */
 void g_SetRGB4CM(u8 *cm, u32 n, u32 r, u32 gr, u32 b) { g_SetRGB4(cm, n, r, gr, b); }
 static u16 pal16[16];
-static void pal_get(void) { if (!pal16[1] && !pal16[2]) dpy_palette(pal16, 1 << gx_depth); }
+static void pal_get(void)               /* the desktop's colours in the guest's order */
+{
+    if (pal16[1] || pal16[2])
+        return;
+    u16 p[16];
+    int n = 1 << gx_depth;
+    memset(p, 0, sizeof p);
+    dpy_palette(p, n);
+    for (int i = 0; i < n; i++)
+        pal16[i] = p[pmap[0] | pmap[1] ? pmap[i] : i];
+}
 s32 g_GetRGB4(u8 *cm, u32 i)
 {
     u32 t[3];
@@ -1291,7 +1316,7 @@ u32 g_FindColor(u8 *cm, u32 r, u32 gr, u32 b, s32 max)
     int n = 1 << gx_depth;
     if (max >= 0 && max < n)
         n = max + 1;
-    return (u32)nearest(pal16, n, (u16)((r >> 28) << 8 | (gr >> 28) << 4 | b >> 28));
+    return (u32)nearest(pal16, n, (u16)((r >> 28) << 8 | (gr >> 28) << 4 | b >> 28), 0);
 }
 /* ObtainBestPenA (-840): on a custom screen (21.5) a pen of exactly that colour shared, else a free pen given the
  * colour, else the nearest shared; on the desktop the nearest of its fixed colours */
@@ -1797,8 +1822,8 @@ int gx_desk(u16 *wh, u16 *pal)
     if (display() < 0)
         return -1;
     wh[0] = dpy_w, wh[1] = dpy_h;
-    pal_get();
-    memcpy(pal, pal16, sizeof pal16);
+    memset(pal, 0, 16 * sizeof *pal);
+    dpy_palette(pal, 1 << gx_depth);    /* (its own canvas is in the desktop's pens) */
     return gx_depth;
 }
 

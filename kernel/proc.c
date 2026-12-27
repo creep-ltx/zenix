@@ -1920,6 +1920,7 @@ long guest_call(u32 op, u32 a, u32 b)
         }
         if (!mmu_strict)                /* D57 22: the chips to read (the beam's place, PAL or NTSC); a write is a fault */
             mmu_grant(c, 0xDFF000u, 0xDFF200u, G_IO | G_RO);
+        mmu_grant(c, 0xF80000u, 0x1000000u, G_RO);      /* the Kickstart, its version and size asked for (22.11) */
     }
     u16 s = irq_save();
     c->g4 = a;

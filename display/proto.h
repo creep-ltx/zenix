@@ -169,8 +169,11 @@ struct dpycanvas {
     unsigned short depth;    /* planes, 1-4 */
     short x, y;              /* the rectangle of the inside to show */
     unsigned short w, h;
+    unsigned char map[16];   /* (size DPYCANVAS_MAP or more, d57 22.12) the desktop's pen of each of the picture's; all 0:
+                              * they are the desktop's already */
 };
 #define DPYCANVAS_FIRST 24
+#define DPYCANVAS_MAP   40
 #define DPYCANVAS_BAND  16384
 /* DESIGN D70 (docs/d70-zenith.md 4.5): Zenith's server, the display server's second build (displayd-zenith), draws a
  * graphics card of 15-32 bits in RGB (its deep screen). The base displayd refuses these requests with an error (an

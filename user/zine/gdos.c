@@ -1803,6 +1803,7 @@ static u32 dl_type_ok(u32 t, u32 fl)
 {
     return (t == DLT_DIRECTORY && (fl & LDF_ASSIGNS)) || (t == DLT_VOLUME && (fl & LDF_VOLUMES));
 }
+static u8 *dosinfo;                     /* the RootNode's: programs older than LockDosList walk the list from there */
 static int dl_locks;                    /* the list is made again only when no LockDosList holds it */
 u32 g_LockDosList(u32 fl)
 {
@@ -1835,9 +1836,34 @@ u32 g_LockDosList(u32 fl)
         prev = e;
     }
     P32(head, DOL_Type) = 0xFFFFFFFFu;
+    if (dosinfo)
+        P32(P32(dosinfo, ZO_DosInfo_di_DevInfo) << 2, DOL_Next) = P32(head, DOL_Next);
     return (u32)head;
 }
 void g_UnLockDosList(u32 fl) { (void)fl; if (dl_locks) dl_locks--; }
+/* DosBase's dl_Root and its DosInfo (22.11): the list as it is at the start, or after the last LockDosList; no
+ * CLI table and no segments. One device is before it: an Amiga always has one, and SysInfo ends in a crash without. It
+ * is called Zenix, which is a path too; its exec device cannot be opened, and its port is the process's own */
+void gx_dos_root(u8 *port)
+{
+    u8 *rn = (u8 *)gx_alloc(ZO_RootNode_SIZEOF + 160 + 44 + 16 + 68 + 24, MEMF_PUBLIC | MEMF_CLEAR);   /* (v36's DosInfo has 158 bytes) */
+    if (!rn)
+        gx_die("starting", zwhy("out of memory"));
+    dosinfo = rn + ZO_RootNode_SIZEOF;
+    P32(rn, ZO_RootNode_rn_Info) = (u32)dosinfo >> 2;
+    zl_new((struct zlist *)(rn + ZO_RootNode_rn_CliList), 0);
+    P32(G.dos, ZO_DosLibrary_dl_Root) = (u32)rn;
+    u8 *dn = dosinfo + 160, *fs = dn + 44, *en = fs + 16, *s = en + 68;   /* DeviceNode, FileSysStartupMsg, DosEnvec */
+    P32(dosinfo, ZO_DosInfo_di_DevInfo) = (u32)dn >> 2;
+    P32(dn, 8) = (u32)port;      /* dn_Task */
+    P32(dn, 28) = (u32)fs >> 2, P32(dn, DOL_Name) = (u32)s >> 2;
+    P32(fs, 4) = (u32)(s + 8) >> 2, P32(fs, 8) = (u32)en >> 2;
+    static const u8 env[] = { 16, 128, 0, 1, 1, 32 };       /* de_TableSize... de_BlocksPerTrack: blocks of 512 bytes */
+    for (u32 i = 0; i < sizeof env; i++)
+        P32(en, 4 * i) = env[i];
+    memcpy(s, "\5Zenix", 7), memcpy(s + 8, "\14zenix.device", 14);
+    g_LockDosList(0), g_UnLockDosList(0);
+}
 u32 g_NextDosEntry(u32 dl, u32 fl)
 {
     for (u8 *e = dl ? (u8 *)(P32(dl, DOL_Next) << 2) : 0; e; e = (u8 *)(P32(e, DOL_Next) << 2))

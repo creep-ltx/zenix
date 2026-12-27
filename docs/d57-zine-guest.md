@@ -751,7 +751,7 @@ are given.
   `WFLG_SIZEGADGET`; active and inactive (EV_FOCUS); `WFLG_BORDERLESS` has none. Hit-testing: a left click released
   over the close gadget gives `IDCMP_CLOSEWINDOW`; the depth gadget sends the window to the back or front through
   zdesk (later); dragging by the title bar is step (b) (it needs a request zdesk does not have yet).
-- **Pens**: canvas pixels are the desktop's pen numbers, unmapped (a map at the drawing breaks `COMPLEMENT` and
+- **Pens** (changed by 22.12: the guest has the Workbench's order, the server maps): canvas pixels are the desktop's pen numbers, unmapped (a map at the drawing breaks `COMPLEMENT` and
   `ReadPixel`, and costs take-over cycles: review A 8). The DrawInfo's pens (`SHINEPEN`, `SHADOWPEN`, `FILLPEN`,
   `TEXTPEN`, `BACKGROUNDPEN`...) are the desktop palette's nearest colours to the Workbench's (`DPY_PALETTE`), so
   programs that draw with the DrawInfo look right on any look; programs that assume pens 0-3 are the Workbench's
@@ -881,7 +881,8 @@ Built as 12.2-12.8 say, with these details read from the code:
   where; the next show sends every window whole, band by band (a 300 x 110 window at 4 planes: 1 band). A finer
   rectangle per call is later work if the measured cost on the real A1200 asks for it.
 - **The window's RastPort** starts with `BgPen` = `BACKGROUNDPEN` (the window's background), so `JAM2` text on a fresh
-  window looks as on the Workbench; AmigaOS's own is 0, the Workbench's grey, which the desktop's pen 0 is not.
+  window looks as on the Workbench; AmigaOS's own is 0, the Workbench's grey, which the desktop's pen 0 is not. (Since
+  22.12 both are 0.)
 - **Test** (`tools/zine-guest-test.sh`, all three parts passed 2026-12-07): a 19 checks on the stock A1200 with 4 MB
   fast (ghello, gmiss, gwin with three screenshots checked by pixels), m 18 on the 68040 with protection (the same,
   gpoke and gpeek ended with 139), f two FPU guests on the 68060. Memory there with the desktop and gwin open: chip
@@ -3418,7 +3419,7 @@ pixels a plane at a time), with the program's own palette, HAM and Extra Half-Br
 ### 22.9 Text in a program's own window: console.device (2026-12-27)
 
 A program that opens `console.device` on a window (editors, monitors, old tools) had its writes sent to the shell.
-`/lib/zine/libs/console.device` (`user/zine/libs/console.c`, 7,852 bytes, loaded at the first such `OpenDevice`; unit -1
+`/lib/zine/libs/console.device` (`user/zine/libs/console.c`, 7,600 bytes, loaded at the first such `OpenDevice`; unit -1
 stays the runtime's small `RawKeyConvert` base) makes the window's inside a grid in its font:
 
 - **Writing:** text, wrapping, the control characters, the ANSI and private sequences with a sequence split over two
@@ -3427,8 +3428,6 @@ stays the runtime's small `RawKeyConvert` base) makes the window's inside a grid
 - **Reading:** the keys the window's IDCMP did not ask for, as the USA keymap and the special keys' sequences give them,
   with the reports asked for (the place, the bounds, raw events, the new size, the close gadget). A read waits, and can
   be aborted.
-- **Colours:** on the desktop colours 0 and 1 are its window ground and text pens (`GetScreenDrawInfo`), else the text
-  could not be read there; on a program's own screen every colour is as it is.
 - **Not there:** every unit is a `CONU_STANDARD` (no memory of the text, so lines are not wrapped anew by a resize);
   a program's own keymap (`CD_SETKEYMAP`), copy and paste.
 
@@ -3440,3 +3439,33 @@ stays the runtime's small `RawKeyConvert` base) makes the window's inside a grid
 and `PeekQualifier`. A handler gets the keys, buttons and pointer moves of the guest's own windows, in the order of the
 handlers' priorities and before Intuition's part; it may change an event or keep it. **Limits:** it never sees what other
 programs' windows get, and there are no timer events. `gcdev` has a handler that keeps one key, and writes another.
+
+### 22.11 What programs look for in a machine (2026-12-27)
+
+With memory protection on, some programs ended at their start because they look at the machine itself: SysInfo and
+EaglePlayer read an A3000's and A4000's chips (0xDE0003, 0xDE0043) and Gayle's number (0xDE1000), VirusZ the Kickstart's
+size at its end. A guest now has its own page (22's, for the CIAs and the clock) at 0xDE0000 and 0xDE1000 too, which
+reads FF there (none of those chips), and the Kickstart ROM to read. A write to the ROM or the custom chips still ends
+it. Without an MMU they reach the real machine, as before. `gcalls` reads all three (parts a and m).
+
+SysInfo then waited for ever on the clock chip: **battclock.resource** is there now (`ReadBattClock`; setting the clock
+does nothing), and **CIA-A's counter** (0xBFE801, the vertical blanks), by which it measures the machine, counts in the
+guest's own page while the program has a vertical blank server or a timer interrupt. A program that polls the counter
+with neither still sees it stand. **DosBase's RootNode** has a DosInfo whose list is the volumes and assigns (as
+`LockDosList` gives them, renewed by it), for programs that walk it themselves. Before them is one device,
+`Zenix` (SysInfo crashes on a machine without one); its exec device cannot be opened.
+
+### 22.12 The Workbench's colours for old programs (2026-12-27)
+
+Programs written before the DrawInfo, and many after, take pens 0 to 3 for the Workbench's grey, black, white and blue.
+On the desktop pen 0 is the dark ground, so EaglePlayer's buttons were black, SnoopDos had a strip of another colour and
+a console was dark on dark. Now a guest's desktop has its own order of pens: 0 to 3 are the desktop's colours nearest to
+those four (each a different one), the desktop's others follow; the DrawInfo, `GetRGB4`/`GetRGB32`, `FindColor` and
+`ObtainBestPen` all speak of that order. The guest draws, inverts and reads pixels in it, and `DPY_CANVAS` carries the
+map (`struct dpycanvas`'s `map`): displayd turns each long of the planes into the desktop's pens as it copies them, with
+a short way for the common case that no pen above 3 is in it. (The partner's decision of 2026-11-17, "colours 0-3
+Workbench-like", for every look at once.) A guest with an older displayd shows its windows in the wrong
+colours until the desktop is started again. displayd grew by 712 bytes.
+
+GadTools, found with DeluxePaint V's demo: a list's label is above it by default, also when `ng_Flags` has only
+`NG_HIGHLABEL`; a check box is 26 x 11 whatever the NewGadget says, unless `GTCB_Scaled`.

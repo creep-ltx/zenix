@@ -419,6 +419,7 @@ void gx_port_init(u8 *port, u8 *task, u32 sig);
 
 /* gdos.c */
 void gx_dos_init(void);
+void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the list from it (22.11) */
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */
 int gx_path(const char *amiga, char *out, u32 max);    /* an Amiga name as a Zenix path: 0, or -errno */
 void gx_progdir(const char *dir);

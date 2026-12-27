@@ -783,6 +783,8 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     P16(g, GG_Left) = P16(ng, 0), P16(g, GG_Top) = P16(ng, 2), P16(g, GG_Width) = P16(ng, 4), P16(g, GG_Height) = P16(ng, 6);
     P16(g, GG_ID) = P16(ng, 16);
     P32(g, GG_UserData) = P32(ng, 26);
+    if (kind == CHECKBOX && !c_GetTagData(0x80080000u + 68, 0, (zu32 *)tags))  /* GTCB_Scaled: else CHECKBOX_WIDTH x _HEIGHT */
+        P16(g, GG_Width) = 26, P16(g, GG_Height) = 11;
     if (!kind) {                        /* GENERIC_KIND: the program fills in the rest; Intuition's gadget, not ours (22) */
         t->mark = ZGENERIC;
         P16(g, GG_Type) = GTYP_GADTOOLS;
@@ -793,9 +795,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     }
     t->label = (const char *)P32(ng, 8);
     u32 nf = P32(ng, 18);
-    t->place = (u8)(nf ? nf : kind == BUTTON ? PLACETEXT_IN : PLACETEXT_LEFT);
-    if (kind == CHECKBOX && !(t->place & 0x1F))
-        t->place |= PLACETEXT_LEFT;
+    t->place = (u8)(nf & 0x1F ? nf : nf | (kind == BUTTON ? PLACETEXT_IN : kind == LISTVIEW ? PLACETEXT_ABOVE : PLACETEXT_LEFT));
     t->rel = kind == SCROLLER || kind == SLIDER ? 0 : 1;
     t->v = -1;
     if (kind != LISTVIEW && kind != PALETTE)
