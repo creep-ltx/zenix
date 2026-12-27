@@ -94,7 +94,7 @@ static struct spell *sp_open(const char *file, const char *userwords, const char
     p = s->aff; e = s->aff + n_aff;
     u16 *sp[11] = { &s->f_need, &s->f_forbid, &s->f_only, &s->f_begin, &s->f_mid, &s->f_end, &s->f_permit, &s->f_nosug, &s->f_keep, &s->f_cpd, &s->f_ucase };
     for (int i = 0; i < 11; i++, p += 2) *sp[i] = (u16)g16(p);
-    s->cmin = p[0] ? p[0] : 1; s->cmax = p[1] ? p[1] : 4; s->bits = p[2];
+    s->cmin = p[0] ? p[0] : 1; s->cmax = p[1] ? p[1] < 8 ? p[1] : 8 : 4; s->bits = p[2];
     p += 4;
 #define NEED(n) if ((unsigned)(e - p) < (unsigned)(n)) { sp_close(s); return 0; }
     NEED(2); s->ntry = g16(p); p += 2; NEED(s->ntry); s->tryc = p; p += s->ntry;
@@ -400,8 +400,13 @@ static int check_n(struct spell *s, const char *word, int len, int deep)
         }
     }
     /* parts between hyphens, each a word */
+    unsigned from = 0;
     for (unsigned i = 1; i + 1 < n; i++)
-        if (w[i] == '-') return check_n(s, (const char *)w, (int)i, deep) && check_n(s, (const char *)w + i + 1, (int)(n - i - 1), deep);
+        if (w[i] == '-' && i > from) {          /* (a part has none inside: one level deep, whatever the word) */
+            if (!check_n(s, (const char *)w + from, (int)(i - from), deep)) return 0;
+            from = i + 1;
+        }
+    if (from) return check_n(s, (const char *)w + from, (int)(n - from), deep);
     return 0;
 }
 static int sp_check(struct spell *s, const char *w, int n) { return check_n(s, w, n, 1); }

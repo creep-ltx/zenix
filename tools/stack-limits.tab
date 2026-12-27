@@ -10,6 +10,9 @@ display/ztools/pdfdraw.c run 10 24576          # a form inside a form: I->depth 
 display/ztools/pdfdraw.c cs_comps 9 24576      # a colour space's base: I->depth < 8
 display/ttf/ttf.c glyph 7 8192                 # MAXDEPTH 6: composite glyphs (the display server's 8 KB stack too)
 net/mail/mime.c walk 9 16384                   # MAIL_DEPTH 8: multipart inside multipart
+display/office/docx.c resolve 14 16384         # a style based on another: depth > 12
+display/office/odt.c resolve 14 16384          # the same
+display/office/wspell.c compound 8 16384       # a word made of at most cmax words (8, whatever the dictionary says)
 # ---- folders inside folders: each has a counter ----
 display/ztools/arcz.c azw_file 24 16384        # AZW_DEPTH: packing a folder
 display/ztools/archive.c rm_tree 26 16384      # depth > 24
@@ -31,6 +34,8 @@ display/zt/zt.c walk 16 16384
 display/zt/zt.c own_canvas 16 16384
 display/zt/zt.c draw_part 16 16384
 display/zt/ztw.c tick_tree 16 16384
+display/office/wspell.c check_n 3 16384        # the parts between hyphens: they hold none
+display/office/zbase.c zb_text 2 16384         # a link's field shown: never a link itself
 display/files/files.c paste 2 16384            # a copy's progress handles redraws only (handle -> act -> paste once)
 display/zenith/panel.c panel_draw 2 16384      # menu_close draws the panel, which closes no menu again
 display/zdesk/conf.c pen 3 16384               # a role's pen over what it stands on: two deep at most

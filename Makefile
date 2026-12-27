@@ -310,8 +310,9 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # 621 since the audit of 2026-12-24's kernel fixes (D129 and K-01 to K-14, DRV-01 to DRV-11: tools/ksize-budget): 6 KB
 # more of the RAM floppy's free blocks given to the kernel (32 left); 619 with the second round's (K2-01, ZINE-01,
 # CON-01: 30 left).
-# 611 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.7 KB of kernel.bin).
-RAMDISK_K := 611
+# 611 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.7 KB of kernel.bin); 610 since D57 22 (2026-12-27, a
+# guest's timer interrupt: 1.4 KB).
+RAMDISK_K := 610
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -432,8 +433,13 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 # what it takes from disk 1 is what the set does not get there (the build says how much is left). The kernel and it must fit
 # disk 1 (880 KB): 2026-12-25 they no longer did, so the graphics card drivers, the desktop's settings, ps, free and df
 # are not on it (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
-INSTALLAPPS := init login sh ls cat echo sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd dmesg zinstall
-RAMDISK_INSTALL_K := 612
+INSTALLAPPS := init login sh ls cat echo sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
+# 606 since 2026-12-27 (dmesg left out: the kernel had outgrown disk 1 again, seen only by the nightly's zinstall-test).
+# Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
+RAMDISK_INSTALL_K := 606
+ifneq ($(shell [ $(RAMDISK_INSTALL_K) -lt $(RAMDISK_K) ] && echo y),y)
+$(error RAMDISK_INSTALL_K ($(RAMDISK_INSTALL_K)) must be below RAMDISK_K ($(RAMDISK_K)): the install floppy holds the same kernel)
+endif
 $(BUILD)/root-install.img: $(USERZX) $(SBINZX) $(shell find rootfs -type f) tools/mkroot.sh
 	NOCARD=1 LEAN=1 NOMAN=1 NOPURE=1 NOTESTS=1 MOUNTDIRS="mnt" tools/mkroot.sh $@ $(BUILD) "$(INSTALLAPPS)" $(RAMDISK_INSTALL_K)K 96
 # and, for a start from AmigaOS with no floppy (install/from-amigaos/: zenixboot, the kernel, zinstall-ram.img), the same programs with
@@ -2282,7 +2288,7 @@ $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/diskfont-s.o $(BUILD)/zlibs/diskfont-c.o $(BUILD)/zlibs/diskfont-b.o $(BUILD)/zlibs/diskfont-a.o $(BUILD)/zlibs/diskfont-lc.o -o $(BUILD)/zlibs/diskfont.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/diskfont.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui gmui38 gcon gscreen gdbuf gsmore
+GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui gmui38 gcon gscreen gdbuf gsmore gplay
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -2322,8 +2328,8 @@ $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S 
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gscreen-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gscreen.o $@
-# gdbuf (21.1) and gsmore (21.2-21.5): built as gscreen is
-$(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+# gdbuf (21.1), gsmore (21.2-21.5) and gplay (22): built as gscreen is
+$(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o $(DEPTO) $(BUILD)/zinetests/$*-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/$*-c.o

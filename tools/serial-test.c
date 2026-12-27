@@ -26,6 +26,7 @@ void irq_restore(u16 sr) { (void)sr; }
 static int switched;
 void con_switch(int n) { (void)n; switched++; }
 void term_scroll_view(int d) { (void)d; }
+int term_page(void) { return 24; }
 void proc_dump(int self) { (void)self; }
 void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
