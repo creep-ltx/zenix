@@ -378,7 +378,7 @@ def run_check(out, serial, parts):
         p = pixels(out, "rtg-budget", 800, 600)
         check(p is not None and len({p[i] for i in range(135 * 800 + 76, 135 * 800 + 700)}) >= 2, "rtg: the grid is drawn")
     if "files" in parts:
-        left = "merged cells (shown apart), colours by conditions"
+        left = "colours by conditions"
         check(has("bar Not shown here: charts of other kinds, pictures, comments, " + left), "files: an Excel file opened, what is not shown said")
         check(has("bar other.xlsx loses what Sheet does not keep: charts"), "files: asked before it is written over")
         check(has("bar Saved other.xlsx, without: charts of other kinds, pictures, comments, " + left) and has("saved other.xlsx in"), "files: saved, and said again")
