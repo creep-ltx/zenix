@@ -544,7 +544,8 @@ static int try_mount(const char *name, int restart, int share)
         if (chiponly) o.cache_blocks = (96u << 10) >> bs;       /* (the library's floor is 32) */
         zdisk_dev(&zdev, bs);
         if (zenixfs_mount_opts(&fs, &zdev, &o) == 0) { zenixfs_set_readn(fs, zdisk_readn); zenixfs_set_writen(fs, zdisk_writen);
-            if (!chiponly && !share) zenixfs_set_gather(fs, malloc(GATHER), GATHER);    /* (no room for it: block by block) */
+            static void *gather;                            /* one for the server's life; no room for it: block by block */
+            if (!chiponly && !share && (gather || (gather = malloc(GATHER)))) zenixfs_set_gather(fs, gather, GATHER);
             strncpy(devname, name, sizeof devname - 1); return 0; }
         fs = 0;
     }
