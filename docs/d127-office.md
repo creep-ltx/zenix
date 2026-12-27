@@ -257,7 +257,7 @@ A clipboard of several types at once is a possible later, additive change to `DP
 | `odt-r`, `odt-w` | an .odt opened, saved | 18 KB, 12 KB |
 | `docx-r`, `docx-w` | a .docx opened, saved | 22 KB, 14 KB |
 | `rtf-r`, `rtf-w` | an .rtf opened, saved | 12 KB, 6 KB |
-| `functions` (built as one, 24) | one of its functions is computed | 41 KB |
+| `functions` (built as one, 24) | one of its functions is computed | 53 KB |
 | `chart` | the first chart drawn or exported | 15-20 KB |
 | `spell` + a dictionary package | spell checking switched on | 15 KB + 0.5-1.5 MB in memory |
 | later: `xls-r` (libxls-style), `doc-r` (text only), `sqlite` (Base) | if the partner wants them | 30-60 KB, 30 KB, about 450 KB |
@@ -1454,11 +1454,11 @@ on the PC: 7 checks), `tools/office-test.sh kept` (Sheet's file, written in FS-U
 WORKDAY, DATEDIF ...), statistics (STDEV and its family, percentiles, ranks, correlation, the normal, binomial and Poisson distributions, MAXIFS, MINIFS) and
 mathematics, number bases, bits and units (CONVERT). Newer names of the same (STDEV.S, NORM.DIST) have numbers of their own, so a formula comes back as typed.
 
-- **One part, not three** (`/usr/lib/zenith-office/functions`, 41 KB): three share their arithmetic and would each carry it. The names, the numbers of arguments
+- **One part, not three** (`/usr/lib/zenith-office/functions`, 41 KB; 53 KB with T, chi-squared and F): three share their arithmetic and would each carry it. The names, the numbers of arguments
   and the flags are in every program with the engine (2.5 KB), so a formula is checked, shown and saved without the part. It is loaded the first time one of them is *computed*
   (`fx_load`, set by Sheet) and stays. Without it, and in Base's and Budget's parts, which use none of them, they answer #NAME?; Sheet says why, from its main loop.
 - **Numbers by pointer** (`fxmore.h`): `ad(a, mu(b, c))` on 12-byte numbers handed over whole made 74 KB. The answers lie in a ring of 256, a loop keeps what was
-  answered before it (LOOP, LOCK), and the part is 41 KB.
+  answered before it (LOOP, LOCK), and the part was 41 KB.
 - **Roots** (RATE, IRR, XIRR): two sides go out from the guess until the sign changes, then the chord with halvings. The middle and tail of the normal curve: a series without
   differences, a continued fraction; NORMSINV by Halley's steps from a fraction near by. 13 digits or better in the tests' lists of 900 numbers.
 - **Where Excel and LibreOffice differ, Excel's answer** (MROUND of two signs, ATAN2(0,0), EFFECT of 0 ...). CONVERT's units are the defined ones.
