@@ -25,7 +25,7 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 58 ] && ok "every session came back (the kernel's 'back' line 58 times)" || no "the kernel's 'back' line $n times, not 58 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound)"
+[ "$n" = 59 ] && ok "every session came back (the kernel's 'back' line 59 times)" || no "the kernel's 'back' line $n times, not 59 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
 f1=$(echo "$log" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); f2=$(echo "$log" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
 c1=$(echo "$log" | grep -a -m1 '^chip RAM free' | tr -dc 0-9); c2=$(echo "$log" | grep -a '^chip RAM free' | sed -n 2p | tr -dc 0-9)
@@ -82,6 +82,7 @@ zc '^zine: zbig-pack.lha left out (41 KB): an archive or a disk image' && zc '^z
 # 16.23: zine -c, chip RAM only (as NoFastMem): the program sees no fast RAM and runs
 zc '^ZINE: zhello sees chip RAM only (-c)' && zc '^ZINE: zhello had [0-9]* KB chip and 0 KB fast RAM' && zc '^zhelloc-rc=0' && ok "zhello -c: chip RAM only (16.23): no fast RAM in its memory lists, its hunks in chip RAM; return code 0" || no "zhello -c: $(echo "$log" | grep -a 'zhello' | tail -3)"
 zc '^hello from an AmigaOS program' && zc '^zlatin-rc=0' && ok "a program whose file name is Latin-1 (not UTF-8) on the Zenix disk runs" || no "the Latin-1 name: $(echo "$log" | grep -a 'zlatin\|AmigaDOS name' | tail -2)"
+zc '^zutf-rc=2' && ok "zårg: a program whose name has a UTF-8 letter runs, its argument's é one Latin-1 byte (2 with the line's end)" || no "the UTF-8 name: $(echo "$log" | grep -a 'zutf\|rg ' | tail -3)"
 # 16.13: the third Top 100 round (znext.S, run by tools/tests/zine/zfix17): the calls, and diskfont on the test fonts
 zc '^znext: exec.s Allocate, Deallocate and FindSemaphore answered' && ok "znext: Allocate/Deallocate on a MemHeader of its own (8-byte blocks, a freed block reused, too big 0), FindSemaphore" || no "znext exec: $(echo "$log" | grep -a 'znext' | head -3)"
 zc '^znext: Lock, Examine, ExNext, NameFromLock, ParentDir, CurrentDir and DateStamp answered' && zc '^ZINE: znext asks for the volume ZDisk:, which ZINE takes as the program.s own folder' && ok "znext: Lock/Examine of Data/Sub/f.txt, ExNext of DATA (Sub, then 232), NameFromLock ZINE:Data, ParentDir the top, CurrentDir (Sub/f.txt read, /znext found), a missing Lock 205, DateStamp; ZDisk:Data/Sub/f.txt found in its folder (said), T:znext not" || no "znext dos: $(echo "$log" | grep -a 'znext' | tail -3)"

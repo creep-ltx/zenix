@@ -1232,6 +1232,8 @@ int main(int argc, char **argv)
     u32 nl = strlen(G.name) < 255 ? strlen(G.name) : 255;
     cn[0] = (u8)nl;
     memcpy(cn + 1, G.name, nl);
+    gx_latin1((char *)cn + 1);          /* (0-ended: the block was cleared) */
+    cn[0] = (u8)strlen((char *)cn + 1);
     P32(cli, ZO_CommandLineInterface_cli_CommandName) = (u32)cn >> 2;
     P32(cli, ZO_CommandLineInterface_cli_DefaultStack) = stack / 4;
     P32(cli, ZO_CommandLineInterface_cli_Module) = G.seglist;
@@ -1285,6 +1287,9 @@ int main(int argc, char **argv)
         if (i + 1 < argc)
             args[k++] = ' ';
     }
+    args[k] = 0;
+    gx_latin1((char *)args);
+    k = strlen((char *)args);
     args[k++] = '\n';
     P32(pr, ZO_Process_pr_Arguments) = (u32)args;
     sys3(103, GUEST_CACHE_OP, 0, 0);    /* the program's code and the jump tables written: the caches flushed */

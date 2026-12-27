@@ -309,6 +309,19 @@ static int is_archive(const char *n)
 }
 
 /* a volume name (Latin-1) as UTF-8 into o (room for 2 * 107 + 1) */
+/* what the Amiga program reads (its own name, its arguments): UTF-8 to Latin-1, in place; other bytes stay (the rule of
+ * zvol.c's names, so the name finds its file in the volume) */
+static void latin1_of(char *s)
+{
+    char *o = s;
+    for (; *s; s++)
+        if (((u8)*s == 0xC2 || (u8)*s == 0xC3) && ((u8)s[1] & 0xC0) == 0x80)
+            *o++ = (char)(((u8)*s & 3) << 6 | ((u8)s[1] & 0x3F)), s++;
+        else
+            *o++ = *s;
+    *o = 0;
+}
+
 static void utf8_of(char *o, const char *s)
 {
     for (const u8 *p = (const u8 *)s; *p; p++)
@@ -946,6 +959,7 @@ int main(int argc, char **argv)
         b->magic = ZB_MAGIC;
         b->size = ksize;
         strncpy(b->name, name, sizeof b->name - 1);
+        latin1_of(b->name);
         u32 n = 0;
         for (int i = 2; i < argc; i++) {
             u32 l = strlen(argv[i]);
@@ -956,7 +970,10 @@ int main(int argc, char **argv)
             memcpy(b->args + n, argv[i], l);
             n += l;
         }
+        latin1_of(b->args);             /* (the block is cleared: a 0 ends them) */
+        n = strlen(b->args);
         b->args[n++] = '\n';
+        b->args[n] = 0;
         b->arglen = n;
         if (!tries)
             dprintf(1, "ZINE: handing the machine to %s (Ctrl-Amiga-Amiga restarts the machine into Zenix)\n", name);

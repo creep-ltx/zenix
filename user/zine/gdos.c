@@ -1170,7 +1170,13 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
         ioerr(212);
         return 0;
     }
-    u8 *o = (u8 *)buf;                  /* Zenix's UTF-8 back to AmigaDOS's Latin-1 (in place: it only shrinks) */
+    gx_latin1(buf);
+    return (u32)-1;
+}
+/* Zenix's UTF-8 back to AmigaDOS's Latin-1 (in place: it only shrinks) */
+void gx_latin1(char *buf)
+{
+    u8 *o = (u8 *)buf;
     for (const u8 *q = (const u8 *)buf; *q; q++) {
         u32 c = *q;
         if ((c & 0xE0) == 0xC0 && (q[1] & 0xC0) == 0x80) {
@@ -1184,7 +1190,6 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
         *o++ = (u8)(c > 0xFF ? '?' : c);
     }
     *o = 0;
-    return (u32)-1;
 }
 static u32 fail(int r) { ioerr(dos_err(r)); return 0; }
 u32 gx_dos_fail(int r) { return fail(r); }                      /* (gdosm.c's) */

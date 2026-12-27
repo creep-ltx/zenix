@@ -1615,6 +1615,8 @@ the NDK 3.2's include and `.fd` files for names and numbers; nothing from AmigaO
   utility and the math libraries (their numbers in the block's `lib`, kernel/zine.h).
 - **Latin-1 file names:** a name on the Zenix disk that is not UTF-8 at all (copied byte for byte from an AmigaDOS
   disk) is taken as Latin-1 as it is; UTF-8 names are converted as before (zvol.c).
+  Since 2026-12-27 the program's own name and its arguments are converted too, in both modes (before, a program named
+  `tlu-pdva.exé` in UTF-8 was "not in ZINE's volume").
 
 Not done: disk fonts (diskfont.library; display/server/amifont.c reads them, but OpenDiskFont is not ZINE's yet),
 the 040/060-only and disk-image-only productions (out of scope), and every call still missing (the stop line names

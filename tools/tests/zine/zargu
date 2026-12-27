@@ -1,0 +1,2 @@
+# a program and an argument with UTF-8 letters, under Zenix's guest mode (tools/zine-guest-test.sh)
+mkdir /tmp/zu; cp /tests/zine/zarg /tmp/zu/zårg; zine -g /tmp/zu/zårg é; echo zargu-rc=$?; rm -r /tmp/zu

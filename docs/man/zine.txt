@@ -152,6 +152,8 @@ DESCRIPTION
     the program uses finds the one spelt exactly so, else the first
     found; zine says so once, before the program starts. A file name
     on the Zenix disk that is not UTF-8 is taken as Latin-1 bytes.
+    The program's own name and its arguments become Latin-1 too, which
+    is what AmigaOS programs read.
 
     ZINE also has utility.library and the math libraries (mathffp,
     mathtrans, mathieeesingbas/-singtrans, mathieeedoubbas/-doubtrans,

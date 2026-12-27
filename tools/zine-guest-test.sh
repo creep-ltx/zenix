@@ -139,6 +139,8 @@ hello() {
     cat <<'EOS'
 send zine -g /tests/zine/ghello one two; echo ghello-rc=$?-$((40+1))\r
 wait -41 120
+send sh /tests/zine/zargu; echo zu-$((40+7))\r
+wait zu-47 60
 send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
@@ -977,6 +979,7 @@ run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
 
 hello_checks() {    # $1 the part
     has '^hello$'; check "$1: zine -g ghello: \"hello\" from the guest (PutStr)" $?
+    has '^zargu-rc=2$'; check "$1: a program and an argument with UTF-8 letters: the program reads Latin-1 (2 bytes)" $?
     has '^ghello: printf 12345 string 12ABCDEF$'; check "$1: VPrintf with a long, a string and a number in 16s, in capitals (RawDoFmt, shared with take-over)" $?
     has '^ghello: child runs$' && has '^ghello: signalled$'
     check "$1: a second process (CreateNewProc) runs and signals the first (the user-mode task switch)" $?
