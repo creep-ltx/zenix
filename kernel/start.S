@@ -242,6 +242,38 @@ user_first_entry:
     move.w  #0,-(%sp)               /* sr: user mode, mask 0 */
     rte
 
+/* D57 22: user code run from inside a system call that waits (signal.c sig_upcall). up_enter keeps the kernel's place in
+ * *save and goes to pc in user mode as a signal's handler (d0 the signal, a0 its frame, a5 D13's base); up_leave, from
+ * a later trap or interrupt of that user code, drops what lies above that place and returns from up_enter */
+    .globl  up_enter, up_leave
+up_enter:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    movem.l 48(%sp),%d1/%a0/%a5     /* pc, frame, a5 */
+    move.l  60(%sp),%a1
+    move.l  %sp,(%a1)
+    clr.w   -(%sp)                  /* format 0 */
+    move.l  %d1,-(%sp)
+    clr.w   -(%sp)                  /* user mode, mask 0 */
+    moveq   #0,%d0                  /* (nothing of the kernel's in the registers) */
+    move.l  %d0,%d1
+    move.l  %d0,%d2
+    move.l  %d0,%d3
+    move.l  %d0,%d4
+    move.l  %d0,%d5
+    move.l  %d0,%d6
+    move.l  %d0,%d7
+    move.l  %d0,%a1
+    move.l  %d0,%a2
+    move.l  %d0,%a3
+    move.l  %d0,%a4
+    move.l  %d0,%a6
+    move.w  78(%a0),%d0             /* the signal (struct sigframe's sig, its low word) */
+    rte
+up_leave:
+    move.l  4(%sp),%sp
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
 /* void set_vbr(void *table) */
     .globl  set_vbr
 set_vbr:

@@ -703,6 +703,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   have no handlers" holds for every process that is not a guest. The display protocol: `DPY_CANVAS` 24 (a[0] the
   window, a[1] `struct dpycanvas *`: `size`, `data`, `pstride`, `bpr`, `depth`, `x`, `y`, `w`, `h`, first size 24;
   -> 0, -ENOENT, -EINVAL, -E2BIG, -EFAULT, -ENOMEM) and the window kind `WK_GUEST` 4 (no frame of the server's).
+- **D57 22 (a guest as a music player, branch guest-hippo, 2026-12-27; docs/d57-zine-guest.md 22):** `SYS_guest`'s ops
+  `GUEST_ALLOW` 3 (root only; -> 0, -EPERM; kept by the children), `GUEST_CHIPS` 4 (a 1: the custom chips' registers
+  may be written, 0: only read; -> 0, -EPERM, -ENOMEM; without protection 0 and nothing changed), `GUEST_TIMER` 5 (a:
+  CIA-A timer B's period in E-clocks, 1000 to 65536; 1: the timer as the program set it itself; 0: off; -> 0, -EPERM
+  not a guest, -EBUSY another guest's, -EINVAL). `SIGVTALRM` 26 (Linux's number, default action: ends the process) is
+  the timer's signal. A guest's caught SIGALRM and SIGVTALRM may run their handler in the middle of a system call that
+  waits for a server; there only `exit`, `hrtime`, `alarm`, `sigprocmask`, `sigreturn` and `guest` work, every other
+  call answers -EBUSY, the frame's registers and PC are 0. A guest's view: with protection on, a page of its own at
+  $BFD000, $BFE000 and $DC0000, and $DFF000-$DFF1FF to read (not with `MMU=STRICT`).
 - **D57 step (b) (D2: menus with sub-items and check marks, the guest's own frame; branch d57b, 2026-12-07;
   docs/d57-zine-guest.md 13.2):** `DPY_MENU`'s text may hold the bytes `MNU_OFF` 1, `MNU_CHECKIT` 2, `MNU_CHECKED` 3,
   `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a

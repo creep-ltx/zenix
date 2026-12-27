@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part, section 19 the console windows, section 20 step (f), custom screens (`CON:`, `RAW:`; 15.8's design replaced by 18.4 and 19). Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part, section 19 the console windows, section 20 step (f), custom screens (`CON:`, `RAW:`; 15.8's design replaced by 18.4 and 19), section 22 music players (interrupts, the sound chip). Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -165,8 +165,8 @@ take-over function must keep the line.
 - **Programs that touch the hardware** (`$DFF000`, the CIAs, `OwnBlitter` and then the blitter's registers, their own
   interrupt vectors, `LoadView` of their own View, `Supervisor` for anything but reading the VBR or the cache
   registers). With D41 on, the first touch faults and the guest ends with a line the runtime turns into "NAME touches
-  the custom chips: run it with zine -t (the whole machine)". **Without an MMU** (the stock A1200, the PiStorm's Emu68)
-  nothing can stop the touch: a poked colour register flickers the desktop, a poked `DMACON` can blank it. The runtime
+  the custom chips: run it with zine -t (the whole machine)". **Without an MMU** (the stock A1200, a PiStorm with an
+  Emu68 that has none; ours has one since 2026-12, D130) nothing can stop the touch: a poked colour register flickers the desktop, a poked `DMACON` can blank it. The runtime
   catches what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddICRVector`, `Disable` followed
   by a busy loop is invisible) and stops with the same message; the rest is the no-MMU limit as everywhere in Zenix
   (D8). A list of known take-over programs (`/etc/zine/takeover`, by name and size) can choose the mode before the
@@ -524,7 +524,7 @@ collects them; that list drives the order of work after (c), as the Top 100 drov
   activation, the exact message sequence MUI and others rely on). Our built-ins follow the autodocs; where a program
   relies on behaviour the autodocs do not state, only testing finds it. The native-library cross-check (6.1, the
   partner's own OS 3.x libraries) is the best defence, and the reason to keep it possible.
-- **No MMU, no isolation.** On the stock A1200 and on the PiStorm (Emu68 has no 68k MMU), a guest that pokes the chips
+- **No MMU, no isolation.** On the stock A1200 and on a PiStorm whose Emu68 has no 68k MMU (D130: ours has one), a guest that pokes the chips
   or writes through a bad pointer can damage the desktop or Zenix. On the PiStorm A1200 (one of the three test machines)
   guests run as trusted as any other program. Known take-over programs are caught by name or by their library
   calls first.
@@ -791,7 +791,7 @@ are given.
 - On an MMU machine (protection on by default since D60), a guest is a protected process: a write to the custom chips,
   the CIAs, another process's memory or the kernel's faults (vector 2, never given to K2's handler) and ends that
   guest with D60's line; zine adds the "zine -t" hint. Page 0 is the only memory added to its view, read only.
-- Without an MMU (the stock A1200, the PiStorm's Emu68) a guest is as trusted as any Zenix program (D8): it can poke
+- Without an MMU (the stock A1200, a public Emu68; not D130's) a guest is as trusted as any Zenix program (D8): it can poke
   the chips. The runtime refuses what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddIntServer`
   on hardware levels, `AddICRVector`) with the "needs the whole machine" line; those calls are simply not in the guest's
   tables in this milestone, so they stop it as missing calls.
@@ -3205,3 +3205,78 @@ One independent review of the diff (given the code, not this note's conclusions)
   checks, none skipped; part j joined its split after), zine-test, zine-emu-test, dpy-test, dpy-mmu-test, zdesk-test,
   mmu-test, zup-host-test, zpkg-test and screen-test (the short screen's fix): all passed. True-size pictures in
   `~/.cache/zd57j/shots/` (the partner's PC). Not yet on the A1200.
+
+## 22. Music players (2026-12-27): interrupts, CIA timers and the sound chip (HippoPlayer)
+
+The partner 2026-12-27: "I want to test running a wb program in Zenith. Maybe HippoPlayer". A player is a Workbench
+program that also does what 3.4 lists as breaking the model: it takes the audio channels from audio.device, puts its
+play routine on a CIA timer's interrupt and writes Paula's registers. Facts about AmigaOS from the RKRM (Hardware,
+Devices: audio.device), cia.resource's and exec's autodocs; HippoPlayer 2.67's own source was read for what it calls.
+
+### 22.1 What the guest gets
+
+- **The vertical blank** (`AddIntServer` on interrupt 5; other numbers are said once and never called), **`Cause`** (run
+  at once), **`OpenResource`** for ciaa.resource and ciab.resource. `AddICRVector` gives CIA-A's timer B only; every other
+  timer is answered as taken (they are Zenix's clocks), as on a busy Amiga: a player then tries the next.
+- **audio.device**: an open with a channel map has all four channels: the runtime opens a frames stream at the sound
+  server and gives it no frame, so sndd leaves Paula alone and every other Zenix program finds the sound busy; the
+  program then writes Paula itself. A second opener gets ADIOERR_ALLOCFAILED. `CMD_WRITE` (the device playing by
+  itself) is refused with IOERR_NOCMD: not built.
+- **The chips.** Without memory protection they are open, as ever (D8). With it: the custom chips' page can be read
+  (VPOSR, DMACONR), and written only while the program holds the channels (`GUEST_CHIPS`), only when root or a member
+  of the group zine started it, never with `MMU=STRICT`: the blitter and the Copper reach all chip RAM, so this is the
+  trust that `zine -t` already asks for. The CIAs' addresses and the clock's show a page of the guest's own: LED,
+  mouse button and timer writes do no harm, and the runtime reads timer B's period from it.
+- `OwnBlitter` waits for a running blit when there is no protection (the display server's own blits are not
+  held off: 22.4), `BitMapScale` and `ScalerDiv`, `ClearEOL`, `VideoControl` (nothing), `InitRequester`, `Request`
+  and `EndRequest`, GENERIC_KIND, and a Read that asks for more than the memory behind its buffer.
+
+### 22.2 On time (the kernel's part)
+
+The first version called the interrupts at the runtime's switch points, the second by SIGALRM at the 100 Hz tick. The
+partner heard it: "the sound feels a bit more stuttery". Measured in the runtime: 3 ms off on average, and once a second 20 to
+60 ms, always in the same system call: HippoPlayer changes its window's title every second, and a signal waited for the
+display server's answer. On AmigaOS an interrupt runs whatever a task waits for. So:
+
+- `GUEST_TIMER`: the real timer B, its interrupt as `SIGVTALRM`. Without protection the program sets the timer itself;
+  with it the runtime tells the kernel the period it finds in the guest's page, after every interrupt.
+- The two signals run their handler inside a server call (docs/architecture.md, "ZINE's guest mode"). The handler may
+  ask the kernel for the time and little else (-EBUSY): the message under way is in the program's memory, and a second
+  one would lose it. A fault or an exit there waits for the answer, then ends the guest (139). An interrupt that never
+  returns loses its level after one slice, and kill -9 ends it.
+- The runtime's lists may be half changed when an interrupt comes, so Signal, PutMsg and ReplyMsg from one are kept and
+  done at the runtime's next look (a ring of 32); `Disable` holds the interrupts off, `Enable` runs what
+  came meanwhile.
+- The handler has the highest level until it is done, also in a guest that slept or already ran. What still held it up
+  on the stock A1200, found by timing each one in the kernel: a sleeping guest was woken at its ordinary level, behind
+  the file server; the disk driver's loop, which copies by the CPU inside one system call (now a point before each sector and
+  while the drive seeks, `guest_point`: only the guest's handler runs there); and the kernel's idle loop, which went to
+  sleep on a process woken in the moment between its last look and the STOP, until the next tick (that one was
+  every program's, not only a guest's).
+
+Measured in FS-UAE (an emulator: how even it is, not how fast; E-clocks, 709 to the millisecond, a period of 14,188):
+
+| Machine | before | now |
+|---|---|---|
+| 68040, protection, Zenith on a graphics card's picture, the CPU as fast as it goes | 3 ms off on average, 63 ms at worst | 14,074 to 14,267 in most rounds of 257; 12,213 to 16,117 in the worst |
+| the same at a 68040's own pace | up to 0.5 s | 13,910 to 14,518; 8,432 to 19,942 in the worst |
+| the stock A1200 with 4 MB fast, zdesk, gplay changing titles and reading files without a pause | up to 30,561 (23 ms late) | 14,017 to 14,361 |
+
+The recorded sound against another player's rendering of the same module (loudness onsets, one-second windows): the
+median match 0.47 before, 0.74 now, no drift over a minute. The partner on the second recording: "Sounds amazing".
+**Not yet on a real Amiga.**
+
+### 22.3 Tests
+
+`tools/zine-guest-test.sh` parts p (the stock A1200 with 4 MB fast) and q (68040, protection): `gplay` counts timer B's interrupts
+while it waits and while it changes titles and reads files without a pause (none lost, none half a period late), then the
+vertical blank's, the channels, Paula's registers, the registers semaphores keep, ScalerDiv, the long read; then an
+illegal instruction in the interrupt inside a server call, an interrupt that never returns, the chips after
+CloseDevice (139 under protection), a user who may not have them, and gplay whole once more.
+
+### 22.4 Left
+
+- HippoPlayer: its scope windows write the blitter's registers after `OwnBlitter`; on the chipset's desktop that can meet
+  a blit of the display server's. reqtools.library's requester has no frame. Its file requesters and preferences are
+  not tried.
+- audio.device's own playing; a timer for a second guest at the same time.

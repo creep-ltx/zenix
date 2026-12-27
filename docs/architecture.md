@@ -692,7 +692,14 @@ needs its x bit) and reads its header; two kinds start another program instead o
   privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,
-  "The FPU"). Every other process: one test at a switch.
+  "The FPU"). Every other process: one test at a switch. **A music player's interrupts** (22): `GUEST_TIMER` gives one
+  guest at a time CIA-A's timer B (which Zenix does not use): its level-2 interrupt becomes `SIGVTALRM`. For a guest,
+  that signal and SIGALRM do not wait for a server's answer: `ipc_wait` sleeps through `guest_wait`, which calls the
+  handler from inside the wait (`sig_upcall`, `up_enter`: user mode on top of the kernel stack's present place, at
+  least 2 KB of it left; the handler's sigreturn, its fault, or a kill comes back through `up_leave`), the message
+  staying in flight (`in_call` where the message code asked for the state `P_MSG`). With `GUEST_ALLOW` (root and the group zine, through
+  `/bin/zine`) such a guest runs at the best level until its handler is done, at most one time slice. `GUEST_CHIPS`
+  opens the custom chips' page for writing under protection.
 - **The FPU (DESIGN D105, docs/d105-fpu.md 5; `kernel/proc.c` `fpu_*`, `kernel/gfpu.S`).** The kernel finds the FPU
   at boot (`fpu_init`: Emu68 by the hardware table, a full 68060 by its PCR, else the size of an idle FSAVE frame after
   one FPU instruction; the line "fpu: KIND FPU") and never uses it itself (`-msoft-float`; only `gfpu.S` holds FPU

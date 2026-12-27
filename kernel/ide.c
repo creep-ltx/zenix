@@ -134,11 +134,13 @@ __attribute__((noinline, optimize("Os"))) static void ide_after_block(void)
 /* Wait until (status & mask) == want with BSY clear, at most ms milliseconds. ERR counts only once BSY is clear (I4),
  * and not at all with ST_ERR in mask (an error of the command before, which the next command clears).
  * 0, or -1 with what it waited for on the log. */
-static int ide_wait(u8 mask, u8 want, u32 ms, const char *what)
+__attribute__((optimize("Os"))) static int ide_wait(u8 mask, u8 want, u32 ms, const char *what)
 {
     u32 t0 = 0, lim = 0, n = 0;
     u8 s;
     for (;;) {
+        if (!(n & 15))
+            guest_point();              /* (D57 22: before every sector, and while the drive seeks) */
         s = IDE_REG(7);
         if (!(s & ST_BSY)) {
             if ((s & ST_ERR) && !(mask & ST_ERR))
@@ -502,7 +504,7 @@ out:
     return rc;
 }
 
-static int ide_rw(u32 lba, u32 count, void *buf, int write)
+__attribute__((optimize("Os"))) static int ide_rw(u32 lba, u32 count, void *buf, int write)
 {
     u16 *p = buf;
     /* audit 2026-12-24 DRV-08: a sector past the drive's end was sent on, its number cut to 28 bits (a write to the

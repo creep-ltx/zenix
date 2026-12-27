@@ -41,7 +41,7 @@ the sound server, the USB server, `init`, `boot` and everything the service mana
   request is held. The budget (section 9): a filesystem request at most 10% slower than with protection off, a bare
   message round trip at most 1.5 times (a target the reviews call at risk: the ATC refills); measured in two emulators
   for the ratios and on the 1260, at the end of stage 1 already, for the truth.
-- **Machines without an MMU** (the stock A1200's 68EC020, EC parts, the PiStorm's Emu68) run exactly as today and pay
+- **Machines without an MMU** (the stock A1200's 68EC020, EC parts, the PiStorm's Emu68 before D130) run exactly as today and pay
   nothing but the floppy bytes of the new code and a few resident gates (section 11).
 
 ## 2. Where D41 leaves the doors open: every exemption today
@@ -385,7 +385,7 @@ registers (the IDE's and the PC Card's status) are the kernel's.
 | The parallel port (`plipbox`) | the driver | **nothing mapped**: a new op `DRV_PARXFER` (10) runs one frame's handshake (send or receive, up to 1,536 bytes, the deadline the driver gives) in the kernel on the claimed lines only, into or out of the driver's own buffer (whole pages or its own memory, not a part page of a window); the CIAs stay the kernel's: **fully confined** |
 | Paula (`sndd`) | the sound server | **nothing mapped**: a new op `DRV_AUDIO` (9): a batch of up to 16 writes to `AUDxLC` (as one long), `AUDxLEN`, `PER`, `VOL`, `DAT`, the audio bits of `DMACON` (never `DMAEN` or another device's bit), `INTENA` and `INTREQ` (the audio bits, never the master bit), `ADKCON` bits 0-7; then reads of `INTREQR`'s and `DMACONR`'s audio bits and `VPOSR`; and a wait (until given `INTREQR` bits are set, at most a given number of E-clock ticks), so sndd's short wait loop is one call. The kernel keeps each channel's `LC` and `LEN` and checks the pair, after the batch, against the caller's own chip RAM (`LEN` 0 counted as 65,536 words); a region freed while a channel plays it stops that channel first. sndd calls it a few times a buffer half, or once a tick for modules: **fully confined**, Paula's DMA reads only sndd's memory |
 | The custom chips for the desktop (`displayd`, `CON_GRAB`) | the display server | the custom chips' page, `CM` 10, and its own chip RAM: **trusted for chip RAM** until stage 7 (6.3) |
-| xHCI, GENET (the Pi) | `usbd`, `genet` | unchanged (Emu68 has no MMU); on a future MMU machine a bus-master device's driver is trusted for memory (6.3) |
+| xHCI, GENET (the Pi) | `usbd`, `genet` | unchanged (Emu68 had no MMU when this was written; D130 gives it one); on an MMU machine a bus-master device's driver is trusted for memory (6.3) |
 | IDE, floppy, SD card, the A3000's SCSI | the kernel | unchanged: kernel drivers; `diskd` reaches them through `blk_*` and `SYS_atapi` (its `priv` flag) on its view (5.7) |
 | The boot RAM disk | `diskd` | the RAM disk's pages, read and write, from `SYS_blk_ram` on (3.1 item 6), as a claim |
 

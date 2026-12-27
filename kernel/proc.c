@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+#include "hw.h"
 #define ZENIX_KERNEL_CARD
 #include "card.h"
 #include "mmu.h"
@@ -1298,6 +1299,7 @@ void schedule(void)
  * like a better process becoming ready, only sets need_resched. The switch itself happens when user code was cut (here)
  * or at the end of the system call (syscall_c): the kernel is never preempted. */
 static void kstuck_tick(u16 sr);
+__attribute__((noinline, cold)) static void guest_slice(void) { prio_recalc(current); }
 
 void sched_tick(u16 sr, int tick)
 {
@@ -1305,8 +1307,11 @@ void sched_tick(u16 sr, int tick)
         kstuck_tick(current->pid ? sr : 0);     /* D111: the idle process counts as a switch */
     if (current->pid == 0)
         return;
-    if (tick && slice > 0 && --slice == 0)
+    if (tick && slice > 0 && --slice == 0) {
         need_resched = 1;
+        if (__builtin_expect(current->g4 != 0, 0))
+            guest_slice();              /* (D57 22: a guest's interrupt that ran a whole slice is no interrupt) */
+    }
     if (!(sr & 0x2000) && need_resched)
         resched();
 }
@@ -1366,14 +1371,20 @@ void proc_kill(struct proc *p)
     if (p->state == P_STOP || p->state == P_EV || p->state == P_SLEEP ||
         (p->state == P_MSG && !p->wait_msg))        /* a server in recv, not a client in call */
         ready_force(p);
-    else if (p->state == P_MSG && p->msg_cancel)
+    else if (in_call(p) && p->msg_cancel)
         ipc_cancel(p);                  /* a socket call not yet taken by the server (audit O9) */
     if (p->wait_msg)
         ipc_cancel_mark(p);             /* D23 5.1: its server may answer -EINTR (a call taken back above is done) */
 }
 
+static __attribute__((noinline)) void gtimer_off(struct proc *p);
 void proc_exit(int code)
 {
+    if (current->upsp) {                /* D57 22: a guest's interrupt ended it (a fault, its exit) in the middle of a server
+                                         * call: the answer first (its memory may be lent) */
+        current->killed = 2;
+        up_leave(current->upsp);
+    }
     if (cbl_on)
         cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends first (its memory may be
                                          * freed below) */
@@ -1424,6 +1435,7 @@ void proc_exit(int code)
     p->g0 = 0;
     mem_free((void *)p->gcia);
     p->gcia = 0;
+    gtimer_off(p);
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1778,6 +1790,63 @@ void fpu_fault(u32 fv)
     }
     irq_restore(s);
 }
+/* D57 22: CIA-A's timer B, which Zenix does not use, is one guest's: its interrupt (gtimer_isr, level 2) as SIGVTALRM */
+static struct proc *gt_proc;
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+static void gtimer_off(struct proc *p)
+{
+    if (p != gt_proc)
+        return;
+    CIAA(CIA_ICR) = 0x02;
+    CIAA(CIA_CRB) = 0;
+    gt_proc = 0;
+}
+void gtimer_isr(void)
+{
+    if (gt_proc)
+        sig_send(gt_proc, SIGVTALRM);
+}
+/* out of a server call's wait (not one that loads a service), and, for a guest that may have the chips, before every
+ * other process until its handler is done: an interrupt's place */
+void guest_urgent(struct proc *p)
+{
+    if (p->state == P_MSG && p->wait_msg && !p->svc_role && !p->svc_depth)
+        ready(p);
+    if (p->gchips && p->state == P_READY) {
+        prio_set(p, 0, 8);
+        slice = SLICE;                  /* (the running one's anew: a slice of the handler's own, guest_slice) */
+    }
+}
+/* the disk driver's, before a sector and while the drive seeks: a transfer (20 ms and more on a stock A1200) lets that
+ * interrupt in. Only the guest runs meanwhile: at the handler's end the disk server is before every other program */
+void guest_point(void)
+{
+    if (gt_proc && gt_proc->queued && !gt_proc->prio)
+        schedule();
+}
+static long gtimer_set(struct proc *c, u32 a)
+{
+    if (!c->g4)
+        return -EPERM;
+    if (gt_proc && gt_proc != c)
+        return -EBUSY;
+    if (!a) {
+        gtimer_off(c);
+        return 0;
+    }
+    if (--a) {
+        if (a < 999 || a > 65535)
+            return -EINVAL;
+        CIAA(CIA_TBLO) = (u8)a;         /* (running: the new length from the next round on, as a program's own write) */
+        CIAA(CIA_TBHI) = (u8)(a >> 8);
+        if (gt_proc != c)
+            CIAA(CIA_CRB) = 0x11;       /* the E-clock, continuous, load, start */
+    }
+    gt_proc = c;
+    CIAA(CIA_ICR) = 0x82;
+    return 0;
+}
 long guest_call(u32 op, u32 a, u32 b)
 {
     struct proc *c = current;
@@ -1792,6 +1861,8 @@ long guest_call(u32 op, u32 a, u32 b)
         c->gchips = 1;
         return 0;
     }
+    if (op == GUEST_TIMER)
+        return gtimer_set(c, a);
     if (op == GUEST_CHIPS) {            /* D57 22: a player writes Paula itself. The chips' DMA reaches all memory, so it
                                          * is as ZINE's whole machine: root and the group zine only, never MMU=STRICT */
         if (!mmu_on)
@@ -1858,6 +1929,7 @@ long guest_call(u32 op, u32 a, u32 b)
     irq_restore(s);
     return (long)attn;
 }
+#pragma GCC pop_options
 #pragma GCC pop_options
 
 /* ---- D111: the process table on the serial port (a machine that stands still: who waits on what) ----

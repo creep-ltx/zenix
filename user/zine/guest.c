@@ -786,8 +786,8 @@ void gx_signal(int sig, u32 d1, u32 *f)
     }
     if (sig == SIGTERM)
         sys_exit(143);
-    if (sig == SIGALRM) {               /* (22: the pretend interrupts, gres.c) */
-        gx_alarm(f[17]);
+    if (sig == SIGALRM || sig == SIGVTALRM) {   /* (22: the pretend interrupts, gres.c) */
+        gx_alarm(sig == SIGVTALRM);
         return;
     }
     if (sig != SIGILL || f[0] < SIGFRAME_GUEST)

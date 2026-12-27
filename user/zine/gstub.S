@@ -146,28 +146,38 @@ gs_Supervisor:
 /* Forbid, Permit, Disable, Enable: exec's nest counts (ExecBase's TDNestCnt 295, IDNestCnt 294); only the guest's own
  * tasks are held off. Permit and Enable going below 0 take a switch the runtime held (gx_held) */
     .globl  gs_Forbid, gs_Permit, gs_Disable, gs_Enable
-gs_Forbid:
+gs_Forbid:                          /* (the autodocs: these four keep every register) */
+    move.l  %a0,-(%sp)
     move.l  4.w,%a0
     addq.b  #1,295(%a0)
+    move.l  (%sp)+,%a0
     rts
 gs_Disable:
+    move.l  %a0,-(%sp)
     move.l  4.w,%a0
     addq.b  #1,294(%a0)
+    move.l  (%sp)+,%a0
     rts
 gs_Permit:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
     move.l  4.w,%a0
     subq.b  #1,295(%a0)
     bra.s   1f
 gs_Enable:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
     move.l  4.w,%a0
     subq.b  #1,294(%a0)
+    bge.s   2f
+    tst.b   gx_tblate               /* (22: a timer interrupt held off meanwhile: now) */
+    beq.s   3f
+    jsr     gx_late
+3:  moveq   #-1,%d0
 1:  bge.s   2f
     tst.b   gx_held
     beq.s   2f
-    movem.l %d0-%d1/%a0-%a1,-(%sp)
     jsr     gx_resched
-    movem.l (%sp)+,%d0-%d1/%a0-%a1
-2:  rts
+2:  movem.l (%sp)+,%d0-%d1/%a0-%a1
+    rts
 
 /* RawDoFmt's PutChProc: called with d0 the character, a3 its data (zb_putch(proc, &a3, c)) */
     .globl  zb_putch

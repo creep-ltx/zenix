@@ -367,6 +367,21 @@ DESCRIPTION
     (workbench, iffparse with the clipboard, datatypes, rexxsyslib) are
     there; Zenix's tests never use MUI 3.8.
 
+    Music players: a program that plays by itself (HippoPlayer 2.45)
+    runs as a guest. It gets the vertical blank's interrupts
+    (AddIntServer) and those of CIA-A's timer B (ciaa.resource), on
+    time also while it waits for the desktop or a file; no other
+    interrupt, and one guest at a time has the timer. audio.device
+    gives it the four sound channels, taken from Zenix's sound server
+    until it closes them; it writes the sound chip itself (sounds sent
+    to the device with CMD_WRITE are not played). On a machine with
+    memory protection only root and the members of the group zine get
+    the channels, and nobody with MMU=STRICT: such a program can reach
+    all chip memory. An interrupt may not wait for anything; one that
+    faults ends the program (139), and one that never returns is ended
+    with kill -9. HippoPlayer needs its HippoPlayer.group in the
+    prefix's S: (SYS/S) and reqtools.library in LIBS: (SYS/Libs).
+
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)
     -w, --workbench
@@ -415,6 +430,7 @@ EXAMPLES
     chmod +x mydemo; ./mydemo      (the same, by name)
     zine install Lister.lha        (into ~/.zine/default/Work/Lister)
     zine uninstall Lister
+    zine -w ~/.zine/default/Work/HiP  (HippoPlayer, on the desktop)
 
 EXIT STATUS
     The program's return code; 1 when it could not run, crashed or was

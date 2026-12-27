@@ -84,6 +84,13 @@ static slotmask obj_mask;
 u16 vfs_poll(struct file *f) { (void)f; ev_arm(&obj_mask); return data_ready ? POLLIN : 0; }
 u16 port_poll(int port, u16 ev) { (void)port; (void)ev; return POLLNVAL; }
 
+/* D57 22: a guest's timer signal; the handler inside a server call is the emulator's test (zine-guest-test p and q) */
+static int urgent, urgent_state;
+void guest_urgent(struct proc *p) { urgent++; urgent_state = p->state; }
+void prio_recalc(struct proc *p) { (void)p; }
+void up_enter(u32 pc, u32 frame, u32 a5, u32 *save) { (void)pc; (void)frame; (void)a5; (void)save; }
+void up_leave(u32 sp) { (void)sp; for (;;) ; }
+
 static int bad;
 #define EXPECT_TRUE(c, msg) do { if (!(c)) { printf("FAIL: %s\n", msg); bad++; } else printf("ok:   %s\n", msg); } while (0)
 
@@ -351,6 +358,15 @@ int main(void)
     if (!setjmp(out)) sig_deliver(rb, 0);
     EXPECT_TRUE(killed_exit == 130, "rule 3: a kill is acted on before any handler");
     EXPECT_TRUE(dbg_calls == 0, "D54: no untraced process asks the debugger (dbg_held, dbg_sigint)");
+
+    clear();
+    p = &procs[3];
+    p->state = P_EV; p->ev_wait = EV_IO | EV_SIG; p->g4 = 4; p->sig_catch = SIGBIT(SIGVTALRM) | SIGBIT(SIGUSR1);
+    sig_send(p, SIGUSR1);
+    EXPECT_TRUE(p->state == P_READY && !urgent, "D57 22: a guest's other signals give it no interrupt's level");
+    p->state = P_EV; p->sig_pend = 0;
+    sig_send(p, SIGVTALRM);
+    EXPECT_TRUE(urgent == 1 && urgent_state == P_READY, "... its timer's does, once it is awake (asleep it would keep its own)");
 
     printf("%s: %d failure(s)\n", bad ? "FAIL" : "PASS", bad);
     return bad != 0;

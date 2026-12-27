@@ -564,6 +564,7 @@ extern slotmask serdev_wait;
 #define SIGUSR2  12
 #define SIGPIPE  13
 #define SIGALRM  14
+#define SIGVTALRM 26            /* (D57 22: GUEST_TIMER's; else as Linux: the default action ends the process) */
 #define SIGTERM  15
 #define SIGCHLD  17
 #define SIGCONT  18
@@ -575,6 +576,7 @@ extern slotmask serdev_wait;
 #define NSIG     32
 #define SIGBIT(n) (1u << (n))
 #define SIG_UNCATCHABLE (SIGBIT(SIGKILL) | SIGBIT(SIGSTOP))
+#define SIG_URGENT (SIGBIT(SIGALRM) | SIGBIT(SIGVTALRM))    /* a guest's: handled in the middle of a server call too (D57 22) */
 #define SIG_DUE(p) ((p)->sig_pend & ~(p)->sig_block)        /* a handler is due (only caught ones are pending unblocked) */
 #define SIG_BLOCK   0
 #define SIG_UNBLOCK 1
@@ -720,6 +722,8 @@ struct proc {                   /* start.S relies on the first three: */
                                  * it, read only): the real address 4 stays 0. 0: without protection */
     u32 gcia;                   /* D57 22: a guest's own page shown at the two CIAs' addresses (0: none) */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
+    u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
+                                 * there (0: no), the frame it gives back */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
@@ -1386,9 +1390,20 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
 #define GUEST_ALLOW     3    /* root only (/bin/zine, for root and the group zine): this process may ask GUEST_CHIPS -> 0 */
 #define GUEST_CHIPS     4    /* D57 22: a 1: this guest may write the custom chips' registers, a 0: only read -> 0, -EPERM (no
                               * GUEST_ALLOW, MMU=STRICT), -ENOMEM. Without memory protection it changes nothing */
+#define GUEST_TIMER     5    /* D57 22: CIA-A's timer B as SIGVTALRM to this guest, every a E-clocks (1000 to 65536), a 1: as the
+                              * program itself has set the timer, a 0: off -> 0, -EPERM (no guest), -EBUSY (another's), -EINVAL */
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
 long guest_call(u32 op, u32 a, u32 b);         /* proc.c */
+void gtimer_isr(void);
+void guest_point(void);
+void guest_urgent(struct proc *p);              /* a SIG_URGENT is due for the guest p: out of its wait, before the others */
+int sig_upcall(void);                           /* signal.c */
+void up_enter(u32 pc, u32 frame, u32 a5, u32 *save);    /* start.S */
+void up_leave(u32 sp) __attribute__((noreturn));
+/* p waits for the reply to wait_msg (a guest may run its urgent handler meanwhile, in any state) */
+static inline int in_call(const struct proc *p) { return p->wait_msg && (p->state == P_MSG || p->g4); }
+void guest_wait(void);                          /* ipc_wait's sleep for a guest (signal.c) */
 int guest_fault(u32 *rb, u32 vec);              /* signal.c: K2, 1 when a SIGILL frame was built */
 int guest_stack(const struct proc *p, u32 usp); /* proc.c: usp in one of a guest's regions */
 static inline void guest_put4(u32 v) { __asm__ volatile("move.l %0,4.w" : : "d"(v) : "memory"); }

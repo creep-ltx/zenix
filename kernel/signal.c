@@ -18,6 +18,8 @@ static void sig_wake(struct proc *p)
         ready(p);                       /* a server in an untimed receive: -EINTR there */
     else
         ev_post(p, EV_SIG);             /* event waits, sleep, wait: rule 1 decides */
+    if (__builtin_expect(p->g4 != 0, 0) && (SIG_DUE(p) & SIG_URGENT))
+        guest_urgent(p);                /* (last: awake by now, it gets an interrupt's level) */
 }
 
 /* the default action of sig for p (not caught, not ignored, not blocked) */
@@ -226,6 +228,8 @@ void sig_deliver(u32 *rb, u32 nr)
     struct proc *c = current;
     if (c->pid == 0)
         return;
+    if (c->upsp && c->killed)
+        up_leave(c->upsp);              /* (killed inside a guest's interrupt: the server call it cut is waited for) */
     if (proc_kill_now())
         proc_exit(kill_status(c));
     if (c->stop_req && !c->wait_msg) {
@@ -282,6 +286,8 @@ void sig_deliver(u32 *rb, u32 nr)
 long sig_return(u32 *rb, u32 f)
 {
     struct proc *c = current;
+    if (c->upsp && f == c->upf)
+        up_leave(c->upsp);              /* sig_upcall's */
     const struct sigframe *sf = (const struct sigframe *)f;
     if ((f & 1) || !user_ok_rd(c, f, SIGFRAME_FIRST) || sf->size < SIGFRAME_FIRST || !user_ok_rd(c, f, sf->size) ||
         (sf->pc & 1)) {
@@ -296,8 +302,60 @@ long sig_return(u32 *rb, u32 f)
     *(u32 *)(fr + 2) = sf->pc;
     c->sig_block = sf->blocked & ~SIG_UNCATCHABLE & ~1u;
     sig_unblocked(c);
+    if (c->g4)
+        prio_recalc(c);                 /* (guest_urgent's level) */
     return (long)sf->regs[0];
 }
+
+/* D57 22: the guest waits for a server's answer and its timer (or alarm) signal is due: the handler runs now, called
+ * from inside the wait (ipc_wait) on the user stack, its system calls and interrupts above this place on the kernel
+ * stack, every other signal held off; its sigreturn (or a kill, or its end by a fault: proc_exit) comes back here. As
+ * an interrupt runs on AmigaOS while a task waits for a device. -> 1 it ran, 0 it must wait for the answer (a service is being
+ * loaded, or a stack has no room: 2 KB of the kernel's for what a trap and an interrupt from user mode take) */
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+int sig_upcall(void)
+{
+    struct proc *c = current;
+    u32 usp = get_usp(), f = (usp - sizeof(struct sigframe)) & ~3u, bl = c->sig_block;
+    int sig = SIG_DUE(c) & SIGBIT(SIGALRM) ? SIGALRM : SIGVTALRM;
+    if (c->killed || c->exiting || c->upsp || c->svc_depth || !c->sig_entry ||
+        (u32)__builtin_frame_address(0) - c->kstk < 2048 || f >= usp || !user_ok_wr(c, f, sizeof(struct sigframe)) ||
+        (c->ustk && f >= c->ustk && f <= c->stop && f < c->ustk + SIG_STACK_ROOM))
+        return 0;
+    struct sigframe *sf = (struct sigframe *)f;
+    memset(sf, 0, sizeof *sf);
+    sf->size = SIGFRAME_FIRST;
+    sf->sig = (u32)sig;
+    c->sig_pend &= ~SIGBIT(sig);
+    c->sig_block = ~SIG_UNCATCHABLE & ~1u;
+    c->upf = f;
+    set_usp(f);
+    up_enter(c->sig_entry, f, c->a5, &c->upsp);
+    c->upsp = 0;
+    set_usp(usp);
+    c->sig_block = bl;
+    sig_unblocked(c);
+    prio_recalc(c);
+    return 1;
+}
+
+/* a guest's sleep in a server call: its due handler runs instead (looked for and slept with interrupts off: a timer's
+ * interrupt is never missed) */
+void guest_wait(void)
+{
+    u16 s = irq_save();
+    if (SIG_DUE(current) & SIG_URGENT) {
+        irq_restore(s);
+        if (sig_upcall())
+            return;
+        irq_save();
+    }
+    current->state = P_MSG;
+    schedule();
+    irq_restore(s);
+}
+#pragma GCC pop_options
 
 /* D57 K2 (docs/d57-zine-guest.md 12.3): a guest's illegal, privileged, line-A or line-F instruction as SIGILL, when
  * it catches SIGILL and does not block it (a fault inside its own handler is killed by the caller as before). Not

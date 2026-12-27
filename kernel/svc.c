@@ -380,7 +380,7 @@ void svc_exit(struct proc *p)
         struct umsg *in = 0;
         for (int k = 1; k < nproc; k++) {
             struct proc *c = &procs[k];
-            if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == p->pid)
+            if (in_call(c) && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == p->pid)
                 in = c->wait_msg;
         }
         int was_running = s->state == SV_RUNNING;

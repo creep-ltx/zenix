@@ -158,7 +158,7 @@
 # (its 0x1d p command); kernel.bin about + 1,200, TOTAL 249,400 -> 250,700.
 # 2026-12-25 (28 ordinary message ports, 16 before: more than about 13 desktop programs at once; the partner agreed to
 # about 1 KB): ipc bss 2,328 -> 3,280, budget 2,350 -> 3,300.
-start     4950   8200
+start     5010   8200
 # 2026-11-23 (D60 stage 4): drv 3,606 -> 6,856 and bss + 85 (DRV_AUDIO and DRV_PARXFER with the plipbox's line,
 # net/drv/plipbox-line.c, 2.6 KB of it in the protection span, given back when protection is off), main + 104 and bss
 # + 576 (the boot tables' copies, kboot and khw), mem + 316 (the heap's back-link and merge checks, the kernel's blocks
@@ -265,8 +265,10 @@ start     4950   8200
 # 2026-12-24 (the audit's K-03, K-07): proc 19,000 -> 19,700 and bss 500 -> 504 (the kernel stacks' marks, their report
 # and the dump's figure; fd_exit's call), vfs 12,100 -> 12,300 and syscall 8,050 -> 8,150 (mount's and umount's path
 # buffers in a kernel block); kernel.bin 260,888 -> 261,500 (2,692 bytes left on the RAM floppy).
-# 2026-12-27 (D57 22: a guest's own CIA page and the sound chip for a player, GUEST_ALLOW, GUEST_CHIPS): proc 19,450 ->
-# 19,550, mmu 25,950 -> 26,050; kernel.bin 272,900 -> 273,100.
+# 2026-12-27 (D57 22: a guest's own CIA page and the sound chip for a player, GUEST_ALLOW, GUEST_CHIPS; its timer's
+# interrupt as a signal that runs in the middle of a server call, GUEST_TIMER): proc 19,450 -> 20,050, mmu 25,950 ->
+# 26,100, signal 2,500 -> 2,950, ipc 5,150 -> 5,250, start 4,950 -> 5,010, syscall 8,300 -> 8,350; kernel.bin 272,900
+# -> 274,300; 1 KB more of the RAM floppy's free blocks for it (Makefile, RAMDISK_K).
 main      7150   1720
 serial    6700   6510
 mem       6800    252
@@ -278,8 +280,8 @@ audio      700     36
 a3000     2400    100
 blk        460     16
 rtc       2400     12
-proc     19550    504
-syscall   8300      0
+proc     20050    504
+syscall   8350      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
 # 2026-12-26 (D133 step 1: each console its own size; the scrollback kept over a change of columns): term 16,000 ->
@@ -297,11 +299,11 @@ row7      2150      0
 term     18300    460
 confont   3400     32
 kbd       4300    450
-ipc       5150   3300
+ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    2500      0
+signal    2950      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
@@ -318,7 +320,7 @@ card      4000     96
 # the RAM floppy's RAM disk 619 -> 616 KB for it (Makefile).
 dbg       1300     24
 dbgmod    3750     20
-mmu      26050    360
+mmu      26100    360
 embed    55000      0
-TOTAL   273100
+TOTAL   274300
 ROOM       800

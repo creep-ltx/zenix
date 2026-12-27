@@ -52,7 +52,7 @@
 # usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j]   (default: all twelve). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 export ZSIGN_TEST_DIR=${ZSIGN_TEST_DIR:-$PWD/build/sign-test}   # one TEST key for every build this test makes (the Makefile's default is each build's own)
-PARTS="${*:-a b c d e g h m f k s j}"
+PARTS="${*:-a b c d e g h m f k s j p q}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -1177,8 +1177,55 @@ ggad_checks() {    # $1 the part
     has 'ggad: end$'; check "$1: Right Amiga+Q: Quit, ggad ends" $?
 }
 
+# parts p and q (22): what a music player asks: gplay's checks, then its faults inside the timer's interrupt while the
+# program waits for the display server, the channels asked for by a user who may not have them, and the shell still
+# there after all of it
+play() {
+    deskup
+    cat <<'EOS'
+send ZINE_GDEBUG=1 zine -g /tests/zine/gplay; echo gplay-rc=$?-$((40+6))\r
+wait -46 90
+send zine -g /tests/zine/gplay crash; echo crash-rc=$?-$((40+7))\r
+wait -47 60
+send (zine -g /tests/zine/gplay hang > /tmp/hang.log 2>&1; r=$?; echo; echo hang-rc=$r-$((40+8))) &\r
+send until grep -q hangs /tmp/hang.log; do sleep 1; done; ps; kill -9 $(ps | awk '/guest/ { print $1 }')\r
+wait -48 60
+send zine -g /tests/zine/gplay poke; echo poke-rc=$?-$((40+9))\r
+wait -49 60
+send echo "zine -g /tests/zine/gplay noaudio" | su guest; echo guest-$((40+10))\r
+wait guest-50 60
+send ZINE_GDEBUG=1 zine -g /tests/zine/gplay; echo again-rc=$?-$((40+11))\r
+wait -51 90
+send ps; free; echo play-end-$((40+12))\r
+wait play-end-52 30
+EOS
+}
+play_checks() {
+    for t in timer busy removed vblank audio regs scale read; do
+        [ "$(grep -ac "^gplay: $t ok" "$L")" = 2 ]; rc=$?
+        check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
+    done
+    has '^gplay-rc=0-46' && has '^again-rc=0-51'; check "$1: gplay ends (0), and once more after the faults" $?
+    has '^crash-rc=139-47'; check "$1: a fault in the timer's interrupt, inside a server call: the guest ends (139)" $?
+    has '^hang-rc=[1-9][0-9]*-48'; check "$1: an interrupt that never returns: kill -9 ends the guest" $?
+}
+
 for p in $PARTS; do
     case $p in
+    p)
+        play > "$OUT/p.txt"
+        run p fsuae/a1200-020-fast.fs-uae "$OUT/p.txt" "${ZGUEST_SET-}"
+        play_checks p
+        has '^gplay: poke ok' && has '^poke-rc=0-49'; check "p: without memory protection the chips are open to every program" $?
+        ;;
+    q)
+        play > "$OUT/q.txt"
+        run q fsuae/matrix/a1200-040.fs-uae "$OUT/q.txt" "uae_fpu_model=68040"
+        play_checks q
+        has '^gplay: poke ok' && ! has '^gplay: survived' && has '^poke-rc=139-49'
+        check "q: with memory protection the sound chip is the guest's only while it has the channels (then 139)" $?
+        has '^gplay: refused ok'; check "q: a user outside the group zine gets no sound chip under protection" $?
+        ;;
     a)
         { hello; desk; } > "$OUT/a.txt"
         run a fsuae/a1200-020-fast.fs-uae "$OUT/a.txt" "${ZGUEST_SET-}"

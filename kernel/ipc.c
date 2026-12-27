@@ -117,7 +117,7 @@ u8 ipc_best_client(int pid)
                     best = m->client->prio;
     for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
-        if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid &&
+        if (in_call(c) && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid &&
             c->prio < best)
             best = c->prio;
     }
@@ -128,7 +128,7 @@ int ipc_serving(int pid)
 {
     for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
-        if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid)
+        if (in_call(c) && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == pid)
             return 1;
     }
     return 0;
@@ -301,7 +301,7 @@ KCOLD void ipc_cancel(struct proc *p)
     u16 s = irq_save();
     struct umsg *m = p->wait_msg, *q;
     struct port *pt = port_of(p->wait_port);
-    if (p->state == P_MSG && p->msg_cancel && m && m->state == MSG_QUEUED && pt && pt->op) {
+    if (in_call(p) && p->msg_cancel && m->state == MSG_QUEUED && pt && pt->op) {
         for (q = pt->head; q && q != m; q = q->next)
             ;
         if (q) {
@@ -345,6 +345,10 @@ long ipc_wait(struct umsg *m)
                 current->wait_msg = 0;
                 return r;
             }
+            continue;
+        }
+        if (__builtin_expect(current->g4 != 0, 0)) {
+            guest_wait();                       /* (D57 22: a player's timer interrupt runs, the reply still to come) */
             continue;
         }
         current->state = P_MSG;
@@ -484,18 +488,18 @@ struct umsg *ipc_rec(struct umsg *m)
     struct umsg *k = 0;
     if (__builtin_expect(mmu_on, 0)) {
         k = mmu_ops->held(m);           /* the record whose copy m is, among the slots of current's inbox */
-        if (!k || k->client->state != P_MSG || k->client->wait_msg != k)
+        if (!k || !in_call(k->client) || k->client->wait_msg != k)
             return 0;
     } else if (m) {
         /* audit 2026-12-24 K-10: the request this server took last is remembered with its client (ipc_recv), so the
          * usual reply needs no walk of the process table (64 slots at every SYS_reply and SYS_peer); a server that
          * answers an older request of several it holds is still found by the walk */
         struct proc *c = current->srv_cli;
-        if (m == current->srv_msg && c && c->state == P_MSG && c->wait_msg == m)
+        if (m == current->srv_msg && c && in_call(c) && c->wait_msg == m)
             k = m->client == c ? m : 0;
         else
             for (int i = 1; i < nproc; i++)
-                if (procs[i].state == P_MSG && procs[i].wait_msg == m) {
+                if (in_call(&procs[i]) && procs[i].wait_msg == m) {
                     k = m;
                     if (k->client != &procs[i])
                         return 0;
@@ -545,7 +549,7 @@ KCOLD void ipc_proc_exit(int pid)
     }
     for (int i = 1; i < nproc; i++) {
         struct proc *c = &procs[i];
-        if (c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING &&
+        if (in_call(c) && c->wait_msg->state == MSG_SERVING &&
             c->wait_msg->server == pid)
             ipc_finish(c->wait_msg, -ECONNRESET);
     }

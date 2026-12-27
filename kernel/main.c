@@ -344,6 +344,8 @@ void irq2_c(u32 *rb)
         kbd_isr();                      /* only queues the code */
     if (icr & 0x10)
         par_acks++;                     /* the parallel port's ACK (D39): only counted; the plipbox driver reads it */
+    if (icr & 2)
+        gtimer_isr();                   /* D57 22: a guest's own timer */
     if (icr & 1) {
         ticks++;
         current->cpu++;                 /* D72: whoever runs at the tick (pid 0: the idle count) */
@@ -442,8 +444,9 @@ static __attribute__((noreturn, noinline)) void idle_loop(void)
         serial_tx_drain();
         u16 s = irq_save();     /* checked with interrupts masked: STOP enables them and waits in one instruction,
                                  * so input queued after the check still ends the wait at once */
-        if (!kwork_pending && !serial_tx_pending())
-            cpu_idle();
+        if (!kwork_pending && !need_resched && !serial_tx_pending())
+            cpu_idle();         /* (need_resched: an interrupt after schedule() woke a process: it waited for the next
+                                 * interrupt, up to a tick) */
         irq_restore(s);
     }
 }

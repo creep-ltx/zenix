@@ -491,6 +491,7 @@ static inline int sys_atapi(void *q) { return sys3(98, (u32)q, 0, 0); }
 #define SIGTSTP  20
 #define SIGTTIN  21
 #define SIGTTOU  22
+#define SIGVTALRM 26
 #define SIGWINCH 28
 #define NSIG     32
 #define SIG_BLOCK   0

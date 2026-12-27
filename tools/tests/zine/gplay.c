@@ -1,0 +1,209 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* gplay (DESIGN D57, docs/d57-zine-guest.md 22): what a music player asks of guest mode. Written in C with the NDK's
+ * names and numbers (no NDK file used), built like gscreen. Each check says "gplay: NAME ok" or "gplay: NAME FAILED"
+ * with its numbers:
+ *  timer    ciaa.resource's timer B at 50 a second for 2 s of Delay: 100 interrupts
+ *  busy     the same while the program changes its window's title and reads a file without a pause (it waits for the
+ *           display server and the file system all the time): none lost, no two further apart than 1.5 periods
+ *  removed  no interrupt after RemICRVector
+ *  vblank   an AddIntServer server on the vertical blank: about 50 calls a second
+ *  audio    audio.device gives the four channels; Paula's volume and DMA registers can be written; a second opener is
+ *           refused; closed again
+ *  regs     ObtainSemaphore and ReleaseSemaphore keep d0, d1, a0 and a1
+ *  scale    ScalerDiv
+ *  read     a Read asking for 8 MB of a short file gives its length
+ * `gplay noaudio`: the audio check alone, where the channels are to be refused. `gplay poke`: the chips written after
+ * CloseDevice (with memory protection it ends, 139). `gplay crash`: an illegal instruction in the timer's interrupt
+ * while the program waits for the display server (139). `gplay hang`: the interrupt never returns (the test kills it) */
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned short u16;
+typedef unsigned char u8;
+u32 lcall(void *base, s32 lvo, u32 *r);         /* ggadc.S */
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
+static void *Sys, *Dos, *Int, *Gfx, *Tim, *Cia;
+void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+#define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; lcall(base, lvo, _r); })
+#define P8(p, o)  (*(u8 *)((u8 *)(p) + (o)))
+#define P16(p, o) (*(u16 *)((u8 *)(p) + (o)))
+#define P32(p, o) (*(u32 *)((u8 *)(p) + (o)))
+#define CIAA(r)   (*(volatile u8 *)(0xBFE001 + (r)))
+#define CHIP(r)   (*(volatile u16 *)(0xDFF000 + (r)))
+static void pr(const char *f, u32 a, u32 b, u32 c, u32 d)
+{
+    u32 v[4] = { a, b, c, d };
+    C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);     /* VPrintf */
+}
+static void say(const char *n, int ok, u32 a, u32 b)
+{
+    pr(ok ? "gplay: %s ok (%ld %ld)\n" : "gplay: %s FAILED (%ld %ld)\n", (u32)n, a, b, 0);
+}
+static void *lib(const char *n) { return (void *)C(Sys, -552, _r[A1] = (u32)n, _r[D0] = 37); }
+static void Delay(u32 t) { C(Dos, -198, _r[D1] = t); }
+static u32 eclo(void) { u32 ev[2]; C(Tim, -60, _r[A0] = (u32)ev); return ev[1]; }       /* ReadEClock */
+
+#define PERIOD 14188                    /* 709,379 / 50 (PAL; on NTSC a little faster, the checks' margins hold) */
+static volatile u32 n, last, longest, at[4], gap[4], late;      /* (the first four late ones: which, how long) */
+static char mode;
+/* 1: this interrupt runs in the middle of a server call: there the kernel refuses getuid (61) with -EBUSY */
+static int incall(void)
+{
+    register s32 d0 __asm__("d0") = 61;
+    __asm__ volatile("trap #0" : "+d"(d0) : : "d1", "a0", "a1", "cc", "memory");
+    return d0 == -16;
+}
+static volatile u32 inside;             /* how many did */
+static void ticker(void)                /* timer B's interrupt */
+{
+    u32 e = eclo();
+    int in = incall();
+    inside += (u32)in;
+    if (n++ && e - last > longest)
+        longest = e - last;
+    if (n > 1 && e - last > PERIOD * 5 / 4 && late < 4) {
+        at[late] = n;
+        gap[late++] = e - last;
+    }
+    last = e;
+    if (mode == 'c' && n > 60 && in)
+        __asm__ volatile(".word 0x4AFC");
+    while (mode == 'h' && n > 60 && in)
+        ;
+}
+static volatile u32 vn;
+static u32 vserver(void) { vn++; return 0; }
+static u8 tis[22], vis[22];
+static void start(void)
+{
+    n = longest = late = 0;
+    CIAA(0x600) = (PERIOD - 1) & 255;
+    CIAA(0x700) = (PERIOD - 1) >> 8;
+    CIAA(0xF00) = 0x11;                 /* continuous, load, start */
+    P32(tis, 18) = (u32)ticker;
+    u32 r = C(Cia, -6, _r[D0] = 1, _r[A1] = (u32)tis);  /* AddICRVector */
+    if (r)
+        say("addicr", 0, r, 0);
+}
+static void lates(void)
+{
+    for (u32 i = 0; i < late; i++)
+        pr("gplay: late: interrupt %ld came %ld E-clocks after the one before\n", at[i], gap[i], 0, 0);
+}
+static void stop(void) { C(Cia, -12, _r[D0] = 1, _r[A1] = (u32)tis); }
+
+static u8 aio[2][68], map[1] = { 15 };
+static s32 aopen(int i)
+{
+    P32(aio[i], 34) = (u32)map;
+    P32(aio[i], 38) = 1;
+    return (s32)C(Sys, -444, _r[A0] = (u32)"audio.device", _r[A1] = (u32)aio[i]) << 24 >> 24;   /* OpenDevice: a byte */
+}
+static void aclose(int i) { C(Sys, -450, _r[A1] = (u32)aio[i]); }
+
+static u32 readfile(u8 *buf, u32 len)
+{
+    u32 f = C(Dos, -30, _r[D1] = (u32)"PROGDIR:gplay", _r[D2] = 1005);
+    if (!f)
+        return 0;
+    u32 g = C(Dos, -42, _r[D1] = f, _r[D2] = (u32)buf, _r[D3] = len);
+    C(Dos, -36, _r[D1] = f);
+    return g;
+}
+
+u32 gmain(void)
+{
+    __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
+    Dos = lib("dos.library");
+    Int = lib("intuition.library");
+    Gfx = lib("graphics.library");
+    static u8 tio[40];
+    C(Sys, -444, _r[A0] = (u32)"timer.device", _r[D0] = 4, _r[A1] = (u32)tio);
+    Tim = (void *)P32(tio, 20);
+    const char *args = (const char *)C(Dos, -534, (void)0);
+    mode = args && *args > ' ' ? *args : 0;
+    if (mode == 'n') {
+        s32 e = aopen(0);
+        say("refused", e == -11, (u32)e, 0);
+        return 0;
+    }
+    Cia = (void *)C(Sys, -498, _r[A1] = (u32)"ciaa.resource");
+    static const u32 wt[] = { 0x80000064, 40, 0x80000065, 40, 0x80000066, 300, 0x80000067, 60, 0x8000006E, (u32)"gplay", 0 };
+    u8 *w = (u8 *)C(Int, -606, _r[A1] = (u32)wt);
+    u8 *buf = (u8 *)C(Sys, -198, _r[D0] = 40000, _r[D1] = 1);
+    if (!Cia || !w || !buf) {
+        say("setup", 0, (u32)Cia, (u32)w);
+        return 20;
+    }
+    if (mode == 'p') {
+        s32 e = aopen(0);
+        CHIP(0xA8) = 0;
+        aclose(0);
+        say("poke", !e, (u32)e, 0);
+        CHIP(0xA8) = 0;                 /* AUD0VOL, not its own any more */
+        say("survived", 1, 0, 0);
+        return 0;
+    }
+    if (mode != 'c' && mode != 'h') {
+        start();
+        Delay(100);
+        u32 a = n;
+        say("timer", a >= 98 && a <= 102, a, longest);
+        stop();
+        lates();
+    }
+    if (mode == 'h')
+        pr("gplay: hangs soon\n", 0, 0, 0, 0);
+    start();
+    u32 t0 = eclo(), t, k = 0, len = 0;
+    do {
+        C(Int, -276, _r[A0] = (u32)w, _r[A1] = (u32)(k & 1 ? "gplay: one title and a long one" : "gplay"), _r[A2] = ~0u);
+        if (!(k++ & 3))
+            len = readfile(buf, 40000);
+        t = eclo() - t0;
+    } while (t < 100 * PERIOD || mode);
+    u32 a = n, l = longest;
+    stop();
+    t = eclo() - t0;
+    say("busy", a + 2 >= t / PERIOD && a <= t / PERIOD + 1 && l < PERIOD * 3 / 2, a, l);
+    pr("gplay: busy: %ld titles, a file of %ld bytes read every fourth, %ld interrupts inside a server call\n", k, len, inside, 0);
+    lates();
+    a = n;
+    Delay(10);
+    say("removed", n == a, n - a, 0);
+
+    P8(vis, 8) = 2;                     /* NT_INTERRUPT */
+    P32(vis, 18) = (u32)vserver;
+    C(Sys, -168, _r[D0] = 5, _r[A1] = (u32)vis);        /* AddIntServer */
+    Delay(100);
+    a = vn;
+    C(Sys, -174, _r[D0] = 5, _r[A1] = (u32)vis);
+    Delay(10);
+    say("vblank", a >= 90 && a <= 105 && vn <= a + 1, a, vn);
+
+    s32 e = aopen(0), e2 = aopen(1);
+    CHIP(0xA8) = 0;                     /* AUD0VOL */
+    CHIP(0x96) = 0x000F;                /* DMACON: the four channels off */
+    u32 dma = CHIP(2) & 15;
+    aclose(0);
+    s32 e3 = aopen(1);
+    aclose(1);
+    say("audio", !e && e2 == -11 && !dma && !e3, (u32)e2, dma);
+
+    static u8 sem[46];
+    C(Sys, -558, _r[A0] = (u32)sem);    /* InitSemaphore */
+    register u32 r0 __asm__("d0") = 0x11111111, r1 __asm__("d1") = 0x22222222;
+    register u32 b0 __asm__("a0") = (u32)sem, b1 __asm__("a1") = 0x44444444;
+    __asm__ volatile("move.l %%a6,-(%%sp)\n\tmove.l %4,%%a6\n\tjsr -564(%%a6)\n\tjsr -570(%%a6)\n\tmove.l (%%sp)+,%%a6"
+                     : "+d"(r0), "+d"(r1), "+a"(b0), "+a"(b1) : "m"(Sys) : "cc", "memory");
+    u32 q0 = r0, q1 = r1, p0 = b0, p1 = b1;
+    say("regs", q0 == 0x11111111 && q1 == 0x22222222 && p0 == (u32)sem && p1 == 0x44444444, q0, q1);
+
+    a = C(Gfx, -684, _r[D0] = 10, _r[D1] = 3, _r[D2] = 2) & 0xFFFF;
+    say("scale", a == 15, a, 0);
+    a = readfile(buf, 0x800000);
+    say("read", a == len && a, a, len);
+    C(Int, -72, _r[A0] = (u32)w);
+    pr("gplay: end\n", 0, 0, 0, 0);
+    return 0;
+}

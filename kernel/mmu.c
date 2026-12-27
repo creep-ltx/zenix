@@ -586,14 +586,14 @@ KMMU static int view(u32 *r, const struct proc *p, int in, int code)
 
 KMMU static int serves(const struct proc *c, const struct proc *s)
 {
-    return c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == s->pid;
+    return in_call(c) && c->wait_msg->state == MSG_SERVING && c->wait_msg->server == s->pid;
 }
 
 /* c's request waits in a port of s's (s takes it at its next receive) */
 KMMU static int calling(const struct proc *c, const struct proc *s)
 {
     u32 i = (u32)c->wait_port & 0xFF;
-    return c->state == P_MSG && c->wait_msg && c->wait_msg->state == MSG_QUEUED && i < NPORT && ports[i].used &&
+    return in_call(c) && c->wait_msg->state == MSG_QUEUED && i < NPORT && ports[i].used &&
            ports[i].owner == s->pid;
 }
 
