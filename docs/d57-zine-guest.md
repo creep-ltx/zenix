@@ -3864,4 +3864,5 @@ the icon's picture and the double-click in the display protocol (frozen interfac
   gave up without it. Choosing another keyboard there changes nothing in Zenix (the desktop's own keyboard setting does).
 - `zine workbench` also makes `KEYMAPS:` and `PRINTERS:` from the folder's Devs/Keymaps and Devs/Printers, when they are there.
 
-`gcalls` checks "slider level", "grouped numbers" and "keymap resource". Known: DefaultIcons opens with an empty list.
+`gcalls` checks "slider level", "grouped numbers" and "keymap resource". DefaultIcons' list is empty until there is
+an `ENV:DefIcons.prefs` (AmigaOS has one in Prefs/Env-Archive; a Workbench's settings are not taken over).
