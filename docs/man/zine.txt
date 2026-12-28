@@ -292,7 +292,9 @@ DESCRIPTION
     diskfont.library (the fonts in FONTS:, the prefix's SYS/Fonts then
     /usr/share/fonts/amiga) are loaded from /lib/zine/libs only when a
     program opens them, and a program's own libraries from the prefix's
-    LIBS:. Real Aminet
+    LIBS:. So is cybergraphics.library: a graphics card program's true
+    colours become the nearest of the screen's pens (it has no screens
+    or modes of its own, and says so). Real Aminet
     programs run: VClock, Lister and Calci. The window's menus are in
     the desktop's bar (sub-items, check marks, Right Amiga shortcuts);
     EasyRequest shows a small requester, and a requester of the program's

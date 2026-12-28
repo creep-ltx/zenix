@@ -112,6 +112,77 @@ static void check_shapes(void)
     if (b)
         C(Gfx, -924, _r[A0] = (u32)b);
 }
+/* cybergraphics.library (23.34) onto a window of pens: colours that pens have come out as those pens, by every format */
+static void check_cgx(u8 *rp)
+{
+    void *Cg = (void *)C(Sys, -552, _r[A1] = (u32)"cybergraphics.library", _r[D0] = 41);
+    static u8 px[8 * 4 * 4], idx[8 * 4], back[8 * 3];
+    u32 c[4], ct[4];
+    int bad = 0;
+    if (!Cg) {
+        ok("cybergraphics", 0, 0, 0);
+        return;
+    }
+    for (int k = 0; k < 4; k++) {               /* the colours of pens 0 to 3, read from the window */
+        apen(rp, k), rect(rp, 20 + 4 * k, 80, 23 + 4 * k, 83);
+        ct[k] = c[k] = C(Cg, -108, _r[A1] = (u32)rp, _r[D0] = 21 + 4 * k, _r[D1] = 81);     /* ReadRGBPixel */
+    }
+    for (int i = 0; i < 32; i++) {
+        u32 v = c[i & 3];
+        idx[i] = (u8)(i & 3);
+        px[4 * i] = 0, px[4 * i + 1] = (u8)(v >> 16), px[4 * i + 2] = (u8)(v >> 8), px[4 * i + 3] = (u8)v;
+    }
+#define AT(x, y, k) (bad = bad ? bad : pen(x, y) != (k) ? (x) * 1000 + (y) : 0)
+    /* WritePixelArray, ARGB: 7 x 3 from 1, 1 of 8 x 4 */
+    C(Cg, -126, _r[A0] = (u32)px, _r[D0] = 1, _r[D1] = 1, _r[D2] = 32, _r[A1] = (u32)rp, _r[D3] = 100, _r[D4] = 80,
+      _r[D5] = 7, _r[D6] = 3, _r[D7] = 2);
+    AT(100, 80, 1), AT(101, 81, 2), AT(102, 82, 3), AT(106, 82, 3);
+    /* ScalePixelArray, twice as big; WriteLUTPixelArray; RECTFMT_LUT8 */
+    C(Cg, -90, _r[A0] = (u32)px, _r[D0] = 8, _r[D1] = 4, _r[D2] = 32, _r[A1] = (u32)rp, _r[D3] = 110, _r[D4] = 80,
+      _r[D5] = 16, _r[D6] = 8, _r[D7] = 2);
+    AT(110, 80, 0), AT(113, 81, 1), AT(114, 87, 2), AT(125, 87, 3);
+    C(Cg, -198, _r[A0] = (u32)idx, _r[D0] = 0, _r[D1] = 0, _r[D2] = 8, _r[A1] = (u32)rp, _r[A2] = (u32)ct, _r[D3] = 130,
+      _r[D4] = 80, _r[D5] = 8, _r[D6] = 4, _r[D7] = 0);
+    C(Cg, -126, _r[A0] = (u32)idx, _r[D0] = 0, _r[D1] = 0, _r[D2] = 8, _r[A1] = (u32)rp, _r[D3] = 140, _r[D4] = 80,
+      _r[D5] = 8, _r[D6] = 4, _r[D7] = 3);
+    AT(131, 80, 1), AT(137, 83, 3), AT(142, 80, 2), AT(147, 83, 3);
+    /* FillPixelArray, MovePixelArray, InvertPixelArray, WriteRGBPixel; the pen kept */
+    apen(rp, 3);
+    C(Cg, -150, _r[A1] = (u32)rp, _r[D0] = 150, _r[D1] = 80, _r[D2] = 5, _r[D3] = 5, _r[D4] = c[2]);
+    C(Cg, -132, _r[D0] = 150, _r[D1] = 80, _r[A1] = (u32)rp, _r[D2] = 160, _r[D3] = 80, _r[D4] = 5, _r[D5] = 5);
+    C(Cg, -114, _r[A1] = (u32)rp, _r[D0] = 152, _r[D1] = 82, _r[D2] = c[1]);
+    AT(150, 80, 2), AT(154, 84, 2), AT(160, 80, 2), AT(164, 84, 2), AT(152, 82, 1);
+    int was = pen(140, 80);
+    C(Cg, -144, _r[A1] = (u32)rp, _r[D0] = 140, _r[D1] = 80, _r[D2] = 2, _r[D3] = 2);
+    if (pen(140, 80) == was && !bad)
+        bad = 1;
+    if (rp[25] != 3 && !bad)
+        bad = 2;
+    /* ReadPixelArray, RGB */
+    u32 n = C(Cg, -120, _r[A0] = (u32)back, _r[D2] = 24, _r[A1] = (u32)rp, _r[D3] = 130, _r[D4] = 80, _r[D5] = 8,
+              _r[D6] = 1);
+    for (int i = 0; i < 8 && !bad; i++)
+        if (((u32)back[3 * i] << 16 | (u32)back[3 * i + 1] << 8 | back[3 * i + 2]) != c[i & 3])
+            bad = 10 + i;
+    ok("cybergraphics", !bad && n == 8, (u32)bad, n);
+    /* what it is asked: no BitMap or mode of its own */
+    u32 is = C(Cg, -96, _r[A0] = (u32)bm, _r[D0] = 0x80000008u), dp = C(Cg, -96, _r[A0] = (u32)bm, _r[D0] = 0x80000007u);
+    u32 id = C(Cg, -60, _r[A0] = 0), lk = C(Cg, -168, _r[A0] = (u32)bm);
+    ok("cybergraphics says no", !is && dp == bm[5] && id == ~0u && !lk && !C(Cg, -54, _r[D0] = 0x29000), is, dp);
+}
+/* more big blocks than a process has regions (23.34) */
+static void check_blocks(void)
+{
+    static u8 *b[24];
+    int n = 0, bad = 0;
+    while (n < 24 && (b[n] = (u8 *)C(Sys, -684, _r[D0] = 40000 + 1000 * n, _r[D1] = 0)))
+        b[n][0] = b[n][39999 + 1000 * n] = (u8)(n + 1), n++;
+    for (int i = 0; i < n; i++)
+        bad += b[i][0] != i + 1 || b[i][39999 + 1000 * i] != i + 1;
+    for (int i = 0; i < n; i++)
+        C(Sys, -690, _r[A1] = (u32)b[i]);
+    ok("many big blocks", n == 24 && !bad, (u32)n, (u32)bad);
+}
 static void check_icon(void)
 {
     /* an icon written by hand: a tool, no images (GadgetRender 0), a default tool, two tool types */
@@ -468,6 +539,8 @@ int gmain(void)
        (u32)pen(25, 95));
     C(Gfx, -498, _r[A0] = ras, _r[D0] = 200, _r[D1] = 100);
     check_shapes();
+    check_cgx((u8 *)rp);
+    check_blocks();
     check_icon();
     check_keys();
     check_dos();

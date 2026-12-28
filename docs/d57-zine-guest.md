@@ -4328,3 +4328,23 @@ AmigaColoringBook now plays, then loads a View of its own and is told that it ne
 
 **Checks:** `gplay tracker` (a timer of CIA-B's at 100 a second, Paula written by word, long, byte and MOVEM, the channel's own interrupt
 bit, the Copper register at the end) in parts q (68040), f (68030, 68060) and p (no protection) of `tools/zine-guest-test.sh`.
+
+### 23.34 Programs for graphics cards, and more big blocks than regions (2026-12-28)
+
+**cybergraphics.library** (41.1, 5,256 bytes, `/lib/zine/libs`, loaded when a program opens it). Programs written for graphics
+cards open it even when a screen of pens would do, and ended without it: SAB (a MUI address book) and Bubbles (a game).
+
+- `WritePixelArray`, `ReadPixelArray`, `ScalePixelArray`, `WriteLUTPixelArray`, `FillPixelArray`, `InvertPixelArray`,
+  `MovePixelArray`, `ReadRGBPixel` and `WriteRGBPixel` draw into any RastPort. A true colour becomes the nearest pen of the screen's
+  ColorMap; where no pen is near, a 4 x 4 pattern of two pens. Its tables (15 KB) are made at the first drawing call,
+  not carried in the file.
+- `GetCyberMapAttr` tells the truth: no BitMap is the card's (`CYBRMATTR_ISCYBERGFX` 0), with its real depth and size. The mode calls
+  answer "none" and `LockBitMapTags` 0, so nothing is given an address of pixels that are not there. A program that insists on
+  16 bits a pixel says so itself (DiamondBOX: "Need 16Bit+ display").
+
+**Big blocks.** A guest has 15 of its 16 memory regions for its arenas and for big blocks (over half an arena), one each. Bubbles asks for more than
+15 of those and was told "no memory" with 72 MB free. When 4 or fewer are left, a new region is as big as what the program
+already holds (at most a quarter of the free memory), and big blocks share it.
+
+**Checks:** `ggfx` ("cybergraphics": each call by a pen's own colour, read back; "cybergraphics says no"; "many big blocks": 24 of 40 to
+63 KB) in parts b and m of `tools/zine-guest-test.sh`.

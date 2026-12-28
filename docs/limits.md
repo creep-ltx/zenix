@@ -197,7 +197,7 @@ pointers.
 - ZINE's guest mode (DESIGN D57, steps 0, (a) to (g), docs/d57-zine-guest.md 12-20): a guest has at most 16 tasks, 8
   windows (a requester is one), 4 requesters at once, 32 timer requests waiting, 16 local variables, 32 assigns of up
   to 12 folders, paths of 255 bytes, its arenas and big blocks of their own in 15 of its 16 memory regions (the 16th kept for the
-  loader's moment; a request past them fails as on a full Amiga, said once); the main task's stack is 32 KB. exec, dos, graphics, intuition, utility,
+  loader's moment; when 4 are left, big blocks share larger ones; a request past them fails as on a full Amiga, said once); the main task's stack is 32 KB. exec, dos, graphics, intuition, utility,
   gadtools, layers, keymap and the six math libraries answer `OpenLibrary` (icon and locale from `/lib/zine/libs` on
   demand, others from the prefix's `LIBS:`; at most 96 libraries in all), timer.device `OpenDevice` (its clock in 10 ms
   steps, the E-clock reported as PAL's), console.device only as unit -1 (`RawKeyConvert`: no console windows, no `CON:`); asl and

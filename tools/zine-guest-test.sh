@@ -1110,7 +1110,7 @@ c_checks() {    # $1 the part
     has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
+    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
         'interleaved screen' locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
@@ -1600,7 +1600,7 @@ EOS
         if [ -z "${NOAMINET-}" ]; then
             has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
             check "m: VClock under memory protection (GZZ, Area), ended by its Quit" $?
-            for t in gzz area shapes region template clipblit scroll icon keys getvar exnext assign locale; do
+            for t in gzz area shapes region template clipblit scroll cybergraphics 'cybergraphics says no' 'many big blocks' icon keys getvar exnext assign locale; do
                 has "^ggfx: $t ok\$"; check "m: ggfx $t" $?
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?

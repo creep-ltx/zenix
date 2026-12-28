@@ -93,6 +93,18 @@ int gx_mem_init(void)
     return region(fast_step, MEMF_FAST, 0) ? 0 : -ENOMEM;
 }
 
+/* (23.34) the slots run low: the next arena's room beyond the block it is made for, as much as the program holds already, but at
+ * most a quarter of what the machine has free: the last FEW slots then hold sixteen times as much again */
+#define FEW 4
+static u32 room(u32 step, int chip)
+{
+    u32 held = 0, zi[7] = { 0 };
+    for (int i = 0; i < NPOOL; i++)
+        held += arena[i].base ? arena[i].size : 0;
+    u32 f = sys_machine(zi, 7) < 0 ? 0 : (chip || nofast ? zi[4] : zi[6]) / 4;
+    held = (held < f ? held : f) & ~7u;
+    return held > step ? held : step;
+}
 static u8 said_mem;
 zu32 zx_AllocMem(zu32 size, zu32 attrs)
 {
@@ -105,10 +117,11 @@ zu32 zx_AllocMem(zu32 size, zu32 attrs)
     if (chip && (attrs & MEMF_FAST))
         return 0;
     u32 step = chip ? chip_step : fast_step;
-    if (size > step / 2 && slots_free() == 1) {     /* the pool's last slot: an arena big enough for the block and
-                                                     * what follows it, rather than a region the block alone holds */
-        u32 a = (size + 7) & ~7u, kind = chip ? MEMF_CHIP : MEMF_FAST;
-        if (!region(a + step > a ? a + step : a, kind, 0) && !region(a + 64, kind, 0)) {
+    int few = slots_free() <= FEW;
+    if (size > step / 2 && few) {       /* an arena big enough for the block and what follows it, rather than a region the
+                                         * block alone holds */
+        u32 a = (size + 7) & ~7u, kind = chip ? MEMF_CHIP : MEMF_FAST, m = room(step, chip);
+        if (!(a + m > a && region(a + m, kind, 0)) && !(a + step > a && region(a + step, kind, 0)) && !region(a + 64, kind, 0)) {
             if (!said_mem++)
                 gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
             return 0;
@@ -126,7 +139,7 @@ zu32 zx_AllocMem(zu32 size, zu32 attrs)
             zmemset((void *)h->lower, 0, (size + 7) & ~7u);
         return h->lower;
     }
-    if (!region(step, chip ? MEMF_CHIP : MEMF_FAST, 0)) {
+    if (!(few && region(room(step, chip), chip ? MEMF_CHIP : MEMF_FAST, 0)) && !region(step, chip ? MEMF_CHIP : MEMF_FAST, 0)) {
         if (!said_mem++)
             gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
         return 0;
