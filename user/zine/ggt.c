@@ -87,6 +87,7 @@ struct gtx {
     u32 hook;                           /* listview: GTLV_CallBack, it draws the rows (23.15); slider: GTSL_DispFunc */
     s16 lw, mpix;                       /* slider: the level's width when it was made; GTSL_MaxPixelLen, 0 none */
     s16 itemh;                          /* ... and their height */
+    u32 lvstr;                          /* listview: GTLV_ShowSelected's string gadget, the chosen row's text in it */
     s16 px;                             /* a dragged knob's offset under the pointer */
     u8 im[20];                          /* GadgetRender: a struct Image, for the pictures a program hangs on it (23.5) */
 };
@@ -102,7 +103,8 @@ int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && 
 #define FILLP GWPEN(g, 5)
 #define HITEXT GWPEN(g, 8)
 
-#define LV_ARROW 9                      /* a list view's arrows' height */
+/* a list view's arrows' height: 8, in a low one a quarter of it (AmigaOS 3.2.1's gadgets, 23.18) */
+#define LV_ARROW(h) ((h) < 32 ? (h) / 4 : 8)
 static int gt_change;                   /* drawn because the program changed it (GT_SetGadgetAttrs) */
 static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
 {
@@ -180,7 +182,7 @@ static void track(struct gw *g, u8 *gad, int *tx, int *ty, int *tw, int *th)
     int x, y, w, h;
     box(g, gad, &x, &y, &w, &h);
     if (t->kind == LISTVIEW)            /* its scroller: the right 16 pixels, two arrows at the bottom */
-        x = x + w - 16, w = 16, h -= 2 * LV_ARROW;
+        x = x + w - 16, w = 16, h -= 2 * LV_ARROW(h);
     else if (t->arrows) {
         if (t->vert)
             h -= 2 * t->arrows;
@@ -236,7 +238,7 @@ static int arrows_at(struct gw *g, u8 *gad, int *ax, int *ay, int *aw, int *ah) 
     int x, y, w, h;
     box(g, gad, &x, &y, &w, &h);
     if (t->kind == LISTVIEW) {
-        *ax = x + w - 16, *ay = y + h - 2 * LV_ARROW, *aw = 16, *ah = LV_ARROW;
+        *ax = x + w - 16, *ay = y + h - 2 * LV_ARROW(h), *aw = 16, *ah = LV_ARROW(h);
         return 1;
     }
     if (!t->arrows)
@@ -273,6 +275,14 @@ static int nlist(u8 *list)               /* a List's nodes */
         n++;
     return n;
 }
+static void str_set(struct gtx *t, const char *s)       /* a string gadget's text */
+{
+    char *b = (char *)P32(t->si, SI_Buffer);
+    u32 max = P16(t->si, SI_MaxChars);
+    strncpy(b, s, max - 1);
+    b[max - 1] = 0;
+    P16(t->si, SI_BufferPos) = P16(t->si, SI_DispPos) = 0;
+}
 static const char *lnode(u8 *list, int i)
 {
     if (!list || list == (u8 *)~0u)
@@ -304,6 +314,19 @@ static int level_text(u8 *gad, char *b, u32 max)        /* GTSL_DispFunc: the le
     struct gtx *t = X(gad);
     s32 v = t->hook ? ((s32 (*)(u8 *, s32))t->hook)(gad, t->v) : t->v;
     return num_text(b, max, t->fmt, v);
+}
+/* GTLV_ShowSelected's string gadget: the chosen row's text, none without one */
+static void lv_text(struct gw *g, const struct gtx *t)
+{
+    u8 *st = (u8 *)t->lvstr;
+    if (!gt_is(st) || X(st)->kind != STRING)
+        return;
+    const char *s = t->min >= 0 ? lnode(t->list, t->min) : 0;
+    if (g && g->agad == st)
+        gx_gad_end(g);
+    str_set(X(st), s ? s : "");
+    if (g)
+        gt_draw(g, st);
 }
 /* a row drawn by the program's GTLV_CallBack: its struct LVDrawMsg, the Node the object */
 static void lv_hook(u8 *rp, const struct gtx *t, int i, int hi, int x0, int y0, int x1)
@@ -480,7 +503,7 @@ void gt_draw(struct gw *g, u8 *gad)
         for (int r = 0; r < rows; r++) {
             int i = t->v + r;
             const char *s = i < n ? lnode(t->list, i) : 0;
-            int ry = y + 2 + r * t->itemh, hi = i == t->min && t->min >= 0 && !t->ro;
+            int ry = y + 2 + r * t->itemh, hi = t->showsel && i == t->min && t->min >= 0;
             if (t->hook && i < n) {
                 lv_hook(rp, t, i, hi, x + 2, ry, x + lw - 3);
                 rp = gx_rp(g);          /* (its pens and mode ours again) */
@@ -500,7 +523,7 @@ void gt_draw(struct gw *g, u8 *gad)
     }
     case STRING:
     case INTEGER: {
-        int bx = x - 6, by = y - 3, bw = w + 12, bh = h + 6;    /* the ridge around the editing box */
+        int bx = x - 6, by = y - t->off, bw = w + 12, bh = t->total;   /* the ridge around the editing box */
         fillr(rp, BGPEN, bx, by, bx + bw - 1, by + bh - 1);
         gx_bevel(rp, bx, by, bw, bh, 0);
         gx_bevel(rp, bx + 2, by + 1, bw - 4, bh - 2, 1);
@@ -710,6 +733,7 @@ void gt_release(struct gw *g, u8 *gad, int px, int py, u32 qual)
             if (r >= 0 && r < lv_rows(t, h) && i < nlist(t->list)) {
                 t->min = (s16)i;        /* (min holds the chosen one) */
                 gt_draw(g, gad);
+                lv_text(g, t);
                 post(g, gad, IDCMP_GADGETUP, i, qual);
             }
         }
@@ -834,16 +858,11 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
         case GTLV_CallBack: if (create && t->kind == LISTVIEW) t->hook = d; break;
         case GTLV_ItemHeight: if (create && t->kind == LISTVIEW && (s16)d > 0) t->itemh = (s16)d; break;
         case GTLV_ReadOnly: if (create) t->ro = d != 0; break;
-        case GTLV_ShowSelected: if (create) t->showsel = 1; break;
+        case GTLV_ShowSelected: if (create && t->kind == LISTVIEW) t->showsel = 1, t->lvstr = d; break;
         case GTLV_Selected: if (t->kind == LISTVIEW) t->min = (s16)d; break;
         case GTST_String:
-            if (t->kind == STRING && t->si && d) {
-                char *b = (char *)P32(t->si, SI_Buffer);
-                u32 max = P16(t->si, SI_MaxChars);
-                strncpy(b, (const char *)d, max - 1);
-                b[max - 1] = 0;
-                P16(t->si, SI_BufferPos) = P16(t->si, SI_DispPos) = 0;
-            }
+            if (t->kind == STRING && t->si && d)
+                str_set(t, (const char *)d);
             break;
         case GTIN_Number:
             if (t->kind == INTEGER && t->si) {
@@ -907,7 +926,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     t->place = (u8)(nf & 0x1F ? nf : nf | (kind == BUTTON ? PLACETEXT_IN : kind == LISTVIEW ? PLACETEXT_ABOVE : PLACETEXT_LEFT));
     t->rel = kind == SCROLLER || kind == SLIDER ? 0 : 1;
     t->v = -1;
-    t->itemh = 9;                       /* (topaz 8 and a line) */
+    t->itemh = 8;                       /* the font's height: topaz 8 */
     if (kind != LISTVIEW && kind != PALETTE)
         t->v = 0;
     t->min = kind == LISTVIEW ? -1 : 0;
@@ -927,8 +946,11 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         P32(g, GG_Special) = (u32)si;
         P16(g, GG_Type) = GTYP_GADTOOLS | GTYP_STRGADGET;
         P16(g, GG_Activation) = GACT_RELVERIFY | (kind == INTEGER ? GACT_LONGINT : 0);
-        P16(g, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(g, GG_Top) = (u16)(P16(g, GG_Top) + 3);
-        P16(g, GG_Width) = (u16)(P16(g, GG_Width) - 12), P16(g, GG_Height) = (u16)(P16(g, GG_Height) - 6);
+        int oh = (s16)P16(g, GG_Height), ih = oh > 14 ? oh - 6 : 8;    /* (a line of text at least: 12 high has 2 above, 23.18) */
+        t->total = (s16)oh, t->off = (s16)(oh > ih ? (oh - ih) / 2 : 0);        /* the ridge's height and its room above */
+        P16(g, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(g, GG_Top) = (u16)(P16(g, GG_Top) + t->off);
+        P16(g, GG_Width) = (u16)(P16(g, GG_Width) - 12);
+        P16(g, GG_Height) = (u16)ih;
         P16(g, GG_Flags) = GFLG_TABCYCLE;
         if (kind == INTEGER)
             strcpy((char *)P32(si, SI_Buffer), "0");
@@ -939,6 +961,22 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     if (kind == SLIDER && t->fmt) {
         char lb[40];
         t->lw = (s16)(8 * level_text(g, lb, sizeof lb));
+    }
+    if (kind == LISTVIEW) {             /* whole rows, GTLV_ShowSelected's string gadget right under them (23.18) */
+        u8 *st = gt_is((u8 *)t->lvstr) && X(t->lvstr)->kind == STRING ? (u8 *)t->lvstr : 0;
+        int h = (s16)P16(g, GG_Height), sh = st ? X(st)->total : 0;
+        if (st && P16(st, GG_Width) + 12 != P16(g, GG_Width)) {     /* not as wide as the list: refused, as there */
+            t->mark = 0;
+            zx_FreeMem((u32)g, GG_SIZEOF + sizeof(struct gtx) + extra + 4);
+            return 0;
+        }
+        h = h - sh > 4 ? (h - sh - 4) / t->itemh * t->itemh + 4 : 4;
+        P16(g, GG_Height) = (u16)h;
+        t->lvstr = (u32)st;
+        if (st) {
+            P16(st, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(st, GG_Top) = (u16)(P16(g, GG_Top) + h + 3);
+            lv_text(0, t);
+        }
     }
     if (kind == MX) {                   /* the gadget covers every choice, a line of text and GTMX_Spacing apart */
         int h = P16(g, GG_Height);
@@ -981,9 +1019,13 @@ void g_GT_SetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
     if (g && g->agad == gad && X(gad)->si)
         gx_gad_end(g);
     setattrs(gad, tags, 0);
+    if (!g && X(gad)->kind == LISTVIEW)
+        lv_text(0, X(gad));
     if (g) {
         gt_change = 1;
         gt_draw(g, gad);
+        if (X(gad)->kind == LISTVIEW && c_GetTagData(GTLV_Selected, 0x10000, (zu32 *)tags) != 0x10000)
+            lv_text(g, X(gad));
         gt_change = 0;
     }
 }

@@ -715,7 +715,7 @@ are given.
   `L:`, `LIBS:`, `DEVS:`, `FONTS:`, `ENVARC:` (the prefix's `SYS` folders), `ENV:`, `Work:`, `PROGDIR:` (the
   program's folder), `Home:` (`$HOME`), `RAM:` and `T:` (`/tmp/zine-UID`, made at the start with mode 700),
   `Zenix:` (`/`). `T:`'s folder is used only when it is the user's own folder and not a link (review A 13). The `assigns` file adds or replaces (`NAME: FOLDER [FOLDER ...]`, `#` comments; up to 32 assigns of
-  up to three folders, each path up to 255 bytes). `Assign` from a program and `S:User-Startup` come later.
+  up to 12 folders, each path up to 255 bytes). `Assign` from a program and `S:User-Startup` come later.
 
 ### 12.5 The canvas and the window kind: `DPY_CANVAS` 24, `WK_GUEST` 4
 
@@ -3596,8 +3596,8 @@ nothing on the AmigaOS drive is mounted or written. A mounted PFS3 or FFS volume
 - **`PREFIX/Workbench`**, a link `zine workbench FOLDER` makes (`user/zine/prefix.c`; the folder must hold a `Libs`, in
   any case). At the guest's start (`gdos.c` `workbench`) its folders become the last ones of their assigns: `Libs` and
   `Classes` of `LIBS:`, `Fonts` of `FONTS:`, `Locale` of `LOCALE:`, `C` of `C:`, `Devs` of `DEVS:`. So the order is
-  `/lib/zine/libs`, the prefix's `SYS`, OpenMUI, the Workbench: it only fills gaps. An assign holds four folders now
-  (three before); the prefix's `assigns` file is read after it, and a line there replaces the whole assign as ever.
+  `/lib/zine/libs`, the prefix's `SYS`, OpenMUI, the Workbench: it only fills gaps. An assign held four folders then
+  (three before; 12 since 23.18); the prefix's `assigns` file is read after it, and a line there replaces the whole assign as ever.
 - **Read only** (`gx_wpath`, `gx_in_wb`): open for writing, delete, rename, protect, date, link and a command's output
   there answer 223 (write protected), also for root and on a writable copy. A new file goes to the assign's first folder,
   the prefix's own. The path is judged by its text: the same folder reached as `Zenix:home/...` is an ordinary one.
@@ -3891,3 +3891,31 @@ What it found:
   AmigaOS 3.2 does now, measured on a 640 x 200 screen: dark, with the back box and the front box in the light pen.
 - AmigaOS 3.2's RexxMast ends by a fault: it reads the insides of rexxsyslib.library's base, and ZINE's own has none. ARexx between
   programs would need one ARexx for all guests: not designed.
+
+### 23.18 Eleven more programs from Aminet: file managers, editors, painters (2026-12-28)
+
+As in 23.17: started from Zenith, a picture after some 50 seconds, what looked wrong compared with AmigaOS 3.2.1 on the test machine.
+
+| Program | What happens |
+|---|---|
+| DirWork 1.62, EdWord Pro 6.0.1 | run, each its own screen in a desktop window |
+| DiskMaster 2.5.30, TextEngine 5.3, Digital Quill's demo | run on the desktop (DiskMaster asks for a screen mode first) |
+| Deluxe Paint V's demo | its screen mode window works (one mode only, as on AmigaOS) |
+| FreePaint | runs, its own screen in a desktop window |
+| Iconian 2.98 | ends at once: its classes (`chunkyimage.class`) are not installed; AmigaOS answers the same |
+| Belle's Paint | writes the chips itself: `zine -t` |
+| term 4.7 | starts, then stops: no serial.device in guest mode |
+
+What it found, all measured or read before it was changed:
+
+- **`GTLV_ShowSelected` with a string gadget** was not heeded: Deluxe Paint's box lay across its title bar. AmigaOS moves the
+  string gadget right under the list, keeps the chosen row's text in it (from `GTLV_Selected` and from a click) and makes the list that
+  much lower. The gadget must be exactly as wide as the list: else the list is refused. Without the tag no row is highlighted.
+- **A list view is whole rows:** its height becomes rows x `GTLV_ItemHeight` + 4. A row is the font's 8 lines (ZINE's had 9), its arrows are
+  8 high, in a list lower than 32 a quarter of it.
+- **A string gadget lower than 14** keeps 8 lines for its text (12 high: 2 above it), its box the height asked for.
+- **`AvailFonts` without a buffer** said 2 bytes instead of all it needs, so FreePaint "cannot load fonts".
+- **An assign takes 12 folders** (it was four, and `LIBS:` begins with four, so a program's own could not be added). The table holds each
+  path in a block of its own size: some 31 KB less for every running guest. `GetDeviceProc` goes through all of them (it stopped at three).
+
+Checks: zine-guest-test's `gcalls` "list with its text", "list text's width", "fonts' room", "ten folders".

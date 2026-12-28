@@ -62,8 +62,31 @@ u32 g_SetIoErr(u32 e)
 /* ---- the assigns (12.4): NAME: -> up to NDIR Zenix folders ---- */
 #define NASSIGN 32
 #define PMAX 256
-#define NDIR 4
-static struct { char name[32]; char dir[NDIR][PMAX]; } as[NASSIGN];
+#define NDIR 12                         /* (LIBS: starts with four, and programs add theirs) */
+static struct { char name[32]; char *dir[NDIR]; } as[NASSIGN];  /* dir: each its own block; 0: none */
+static const char *adir(int i, int k) { return as[i].dir[k] ? as[i].dir[k] : ""; }
+static void adir_free(int i, int k)
+{
+    if (as[i].dir[k])
+        zx_FreeMem((u32)as[i].dir[k], strlen(as[i].dir[k]) + 1);
+    as[i].dir[k] = 0;
+}
+static int adir_set(int i, int k, const char *d)         /* (d may be this assign's own: copied before the old one goes) */
+{
+    char *c = (char *)gx_alloc(strlen(d) + 1, MEMF_PUBLIC);
+    if (!c)
+        return 0;
+    strcpy(c, d);
+    adir_free(i, k);
+    as[i].dir[k] = c;
+    return 1;
+}
+static void as_drop(int i)
+{
+    for (int k = 0; k < NDIR; k++)
+        adir_free(i, k);
+    as[i].name[0] = 0;
+}
 static char prefix[PMAX], progdir[PMAX];
 static char wbdir[PMAX];                /* the user's Workbench folder, PREFIX/Workbench (23); "": none */
 
@@ -94,11 +117,15 @@ static void assign(const char *name, const char *d0, const char *d1)
         gx_say("assign %s: no room (at most %d assigns)", name, NASSIGN);
         return;
     }
-    memset(&as[k], 0, sizeof as[k]);
+    if (!adir_set(k, 0, d0)) {
+        gx_say("assign %s: no memory", name);
+        return;
+    }
+    for (int j = 1; j < NDIR; j++)
+        adir_free(k, j);
     strcpy(as[k].name, name);
-    snprintf(as[k].dir[0], PMAX, "%s", d0);
     if (d1)
-        snprintf(as[k].dir[1], PMAX, "%s", d1);
+        adir_set(k, 1, d1);
 }
 
 static int as_find(const char *n);
@@ -106,10 +133,8 @@ static void workbench(void);
 static int assign_add(int i, const char *dir)       /* one folder more, the last looked in: 1, or 0: no room */
 {
     for (int k = 1; i >= 0 && k < NDIR; k++)
-        if (!as[i].dir[k][0]) {
-            snprintf(as[i].dir[k], PMAX, "%s", dir);
-            return 1;
-        }
+        if (!as[i].dir[k])
+            return adir_set(i, k, dir);
     return 0;
 }
 
@@ -366,7 +391,7 @@ static int path2(const char *a, char *out, u32 max)
     }
     u32 nl = (u32)(c - a);
     if (!nl) {
-        int r = join(out, max, as[0].dir[0], c + 1);   /* (as[0] is SYS:, set first) */
+        int r = join(out, max, adir(0, 0), c + 1);   /* (as[0] is SYS:, set first) */
         if (!r)
             nocase(out);
         return r;
@@ -374,17 +399,17 @@ static int path2(const char *a, char *out, u32 max)
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || strlen(as[i].name) != nl || !ieq(as[i].name, a, nl))
             continue;
-        for (int k = 0; k < NDIR && as[i].dir[k][0]; k++) {   /* the first folder holding it; none: the first (a new
+        for (int k = 0; k < NDIR && as[i].dir[k]; k++) {   /* the first folder holding it; none: the first (a new
                                                              * file goes there, as AmigaDOS's multi-assigns) */
-            int r = join(out, max, as[i].dir[k], c + 1);
+            int r = join(out, max, adir(i, k), c + 1);
             if (r)
                 return r;
             nocase(out);
             struct ustat st;
-            if (!as[i].dir[1][0] || sys_lstat(out, &st) >= 0)
+            if (!as[i].dir[1] || sys_lstat(out, &st) >= 0)
                 return 0;
         }
-        int r = join(out, max, as[i].dir[0], c + 1);
+        int r = join(out, max, adir(i, 0), c + 1);
         if (!r)
             nocase(out);
         return r;
@@ -662,12 +687,12 @@ u32 g_GetDeviceProc(const char *name, u8 *dp)
             k = i;
     if (k >= 0) {                       /* an assign: its next folder that exists */
         int nd = 0;
-        for (int j = 0; j < 3; j++)
-            nd += as[k].dir[j][0] != 0;
-        for (; idx < 3 && !lock; idx++) {
+        for (int j = 0; j < NDIR; j++)
+            nd += as[k].dir[j] != 0;
+        for (; idx < NDIR && !lock; idx++) {
             char p[PMAX];
             struct ustat st;
-            const char *d = as[k].dir[idx];
+            const char *d = adir(k, (int)idx);
             if (!d[0] || (strchr(d, ':') ? gx_path(d, p, sizeof p) : snprintf(p, sizeof p, "%s", d)) < 0 ||
                 sys_stat(p, &st) < 0)
                 continue;
@@ -1236,8 +1261,8 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || !strcmp(as[i].name, "Zenix"))
             continue;
-        u32 l = strlen(as[i].dir[0]);
-        if (l > bl && !strncmp(z, as[i].dir[0], l) && (z[l] == 0 || z[l] == '/')) {
+        u32 l = strlen(adir(i, 0));
+        if (l > bl && !strncmp(z, adir(i, 0), l) && (z[l] == 0 || z[l] == '/')) {
             best = as[i].name, rest = z + l + (z[l] == '/'), bl = l;
         }
     }
@@ -1796,7 +1821,7 @@ void gx_assign_drop(const char *name)
 {
     int i = as_find(name);
     if (i > 0)                          /* (SYS: stays) */
-        memset(&as[i], 0, sizeof as[i]);
+        as_drop(i);
 }
 int gx_fh_fd(u32 fh) { return con_of(fh) >= 0 ? -1 : fd_of(fh); }
 const char *gx_cwd(void) { u8 *t = THIS; return lk_path(is_proc(t) ? P32(t, ZO_Process_pr_CurrentDir) : 0); }
@@ -1815,7 +1840,7 @@ u32 g_AssignLock(const char *name, u32 lk)
     if (!lk) {                          /* the assign removed */
         int i = as_find(n);
         if (i >= 0)
-            memset(&as[i], 0, sizeof as[i]);
+            as_drop(i);
         return 1;
     }
     assign(n, lk_path(lk), 0);
@@ -1852,12 +1877,13 @@ u32 g_RemAssignList(const char *name, u32 lk)
     if (as_name(name, n) < 0 || !lk || (i = as_find(n)) < 0)
         return 0;
     for (int k = 0; k < NDIR; k++)
-        if (as[i].dir[k][0] && !strcmp(as[i].dir[k], lk_path(lk))) {
+        if (as[i].dir[k] && !strcmp(as[i].dir[k], lk_path(lk))) {
+            adir_free(i, k);
             for (int j = k; j < NDIR - 1; j++)
-                memcpy(as[i].dir[j], as[i].dir[j + 1], PMAX);
-            as[i].dir[NDIR - 1][0] = 0;
-            if (!as[i].dir[0][0])
-                memset(&as[i], 0, sizeof as[i]);
+                as[i].dir[j] = as[i].dir[j + 1];
+            as[i].dir[NDIR - 1] = 0;
+            if (!as[i].dir[0])
+                as_drop(i);
             return 1;
         }
     return 0;

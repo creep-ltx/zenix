@@ -241,8 +241,10 @@ static void av_add(struct av *a, u16 type, const char *name, u32 nl, u32 ysize, 
 }
 u32 c_AvailFonts(u8 *buf, s32 size, u32 flags)
 {
-    if (!buf || size < 2 || !c_TypeOfMem((u32)buf) || !c_TypeOfMem((u32)buf + (u32)size - 1))
-        return size < 2 ? 2 : 0;
+    if (!buf || size < 2)               /* none yet: only what it needs is asked */
+        size = 0;
+    else if (!c_TypeOfMem((u32)buf) || !c_TypeOfMem((u32)buf + (u32)size - 1))
+        return 0;
     struct av a = { buf, (u32)size, 0, flags & AFF_TAGGED ? 14u : 10u, (u32)size, 2 };
     if (flags & AFF_MEMORY) {
         struct zlist *fl = (struct zlist *)(Z.lib[1] + ZO_GfxBase_TextFonts);

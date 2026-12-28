@@ -74,6 +74,33 @@ static void check_palette(void)
             if (C(Gfx, -318, _r[A1] = rp, _r[D0] = (u32)x, _r[D1] = (u32)y) == *(u16 *)(*(u32 *)(dri + 4) + 4))
                 x >= 52 && x < 92 ? ink++ : out++;
     ok("slider level", sl_n && ink > 40 && !out, ink, out);
+    /* a list view with GTLV_ShowSelected's string gadget: whole rows, the string right under them with the chosen row's
+     * text; one of another width refused (23.18, as AmigaOS 3.2.1) */
+    static u32 none, *np = &none, tt[] = { 0x80080000u + 6, 0, 0x80080000u + 53, 0, 0x80080000u + 54, 1, 0 };
+    tt[1] = (u32)hd;
+    u32 c = C(Gt, -114, _r[A0] = (u32)np);
+    ((u16 *)sg)[0] = 100, ((u16 *)sg)[1] = 70, ((u16 *)sg)[2] = 160, ((u16 *)sg)[3] = 14;
+    u32 e = tt[3] = C(Gt, -30, _r[D0] = 12, _r[A0] = c, _r[A1] = (u32)sg, _r[A2] = 0);
+    ((u16 *)ng)[2] = 160, ((u16 *)ng)[3] = 41;
+    u32 lv = C(Gt, -30, _r[D0] = 4, _r[A0] = e, _r[A1] = (u32)ng, _r[A2] = (u32)tt);
+    const char *et = e ? *(const char **)*(u32 *)(e + 34) : "";
+    ok("list with its text", lv && *(u16 *)(lv + 10) == 20 && *(u16 *)(e + 4) == 16 && *(u16 *)(e + 6) == 43 && et[0] == 'r' && et[2] == 'w',
+       lv ? *(u16 *)(lv + 10) : 0, e ? *(u32 *)(e + 4) : 0);
+    ((u16 *)ng)[2] = 150;
+    ok("list text's width", lv && !C(Gt, -30, _r[D0] = 4, _r[A0] = lv, _r[A1] = (u32)ng, _r[A2] = (u32)tt), lv, 0);
+    C(Gt, -36, _r[A0] = none);
+    void *Df = (void *)C(Sys, -552, _r[A1] = (u32)"diskfont.library", _r[D0] = 0);
+    u32 need = Df ? C(Df, -36, _r[A0] = 0, _r[D0] = 0, _r[D1] = 3) : 0, m = need ? C(Sys, -198, _r[D0] = need, _r[D1] = 1) : 0;
+    u32 left = m ? C(Df, -36, _r[A0] = m, _r[D0] = need, _r[D1] = 3) : 1;
+    ok("fonts' room", need > 20 && !left && *(u16 *)m > 1, need, left);      /* asked without a buffer, then with one that size */
+    if (m)
+        C(Sys, -210, _r[A1] = m, _r[D0] = need);
+    int na = 0;
+    if (C(Dos, -612, _r[D1] = (u32)"many", _r[D2] = C(Dos, -84, _r[D1] = (u32)"SYS:", _r[D2] = (u32)-2)))
+        for (int i = 0; i < 9; i++)
+            na += C(Dos, -630, _r[D1] = (u32)"many", _r[D2] = C(Dos, -84, _r[D1] = (u32)"SYS:", _r[D2] = (u32)-2)) != 0;
+    C(Dos, -612, _r[D1] = (u32)"many", _r[D2] = 0);
+    ok("ten folders", na == 9, (u32)na, 0);
     u32 it[] = { 0x80020000u + 11, 1, 0x80020000u + 0x18, 0, 0 };     /* SYSIA_Which ZOOMIMAGE, SYSIA_DrawInfo */
     it[3] = dri;
     u32 im = C(Int, -636, _r[A0] = 0, _r[A1] = (u32)"sysiclass", _r[A2] = (u32)it);
