@@ -79,7 +79,8 @@ Two rules come with that:
 
 Everything is a `struct zt_w` in a tree of boxes. `zt_add(box, w)` returns `w`, so a widget can be made, added and
 kept in one line. Flags: `ZWF_GROW` (takes spare room), `ZWF_FILL` (as wide or tall as its box), `ZWF_DEFAULT`
-(Return presses it), `ZWF_DIM`, `ZWF_SMALL`, `ZWF_RIGHT`.
+(Return presses it), `ZWF_DIM`, `ZWF_SMALL`, `ZWF_RIGHT`. A row with `ZWX_EVEN` in its `xflags` makes its growing
+children equally wide whatever their words say (a pad of keys; a Zenith before 2026122808 leaves them uneven).
 
 | Widget | Made by | Notes |
 |---|---|---|

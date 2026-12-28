@@ -250,6 +250,8 @@ struct zt_w {
     void *ext;                          /* D127 (__zl_abi_10): a sheet grid's struct zt_sheet (ztsheet.h) */
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
+#define ZWX_EVEN    1                   /* a row (zt_hbox): its ZWF_GROW children all equally wide, whatever their words
+                                         * (a pad of keys: the columns stand under each other), where their words fit */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
 #define ZWX_OVER    4                   /* (D108 step 7) a button its row has no room for: in the row's More menu */
 #define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */

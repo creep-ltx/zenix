@@ -769,6 +769,19 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
             n++;
         }
     int spare = (v ? H : W) - used, each = grow ? spare / grow : 0, left = grow ? spare - each * grow : 0;
+    if (!v && (w->xflags & ZWX_EVEN) && grow) {     /* the growing ones' own widths into the room they share */
+        int room = spare, least = 0;
+        for (struct zt_w *k = w->child; k; k = k->next)
+            if ((k->flags & (ZWF_GROW | ZWF_HIDE)) == ZWF_GROW && !(k->xflags & ZWX_OVER)) {
+                room += k->mw;
+                if (btn_tight(k) > least) least = btn_tight(k);
+            }
+        if (room / grow >= least) {
+            for (struct zt_w *k = w->child; k; k = k->next)
+                if (k->flags & ZWF_GROW) k->mw = 0;
+            spare = room, each = room / grow, left = room - each * grow;
+        }
+    }
     for (struct zt_w *k = w->child; k; k = k->next) {
         if (k->flags & ZWF_HIDE)
             continue;

@@ -438,7 +438,7 @@ static struct zt_w *keypad(struct zt_w *box, const struct key *ks, int n, int co
     struct zt_w *p = zt_add(box, zt_vbox()), *row = 0;
     p->flags |= ZWF_GROW | ZWF_FILL;
     for (int i = 0; i < n; i++) {
-        if (i % cols == 0) { row = zt_add(p, zt_hbox()); row->flags |= ZWF_GROW | ZWF_FILL; }
+        if (i % cols == 0) { row = zt_add(p, zt_hbox()); row->flags |= ZWF_GROW | ZWF_FILL; row->xflags |= ZWX_EVEN; }
         struct zt_w *b = zt_add(row, zt_button(ks[i].label, pad_pressed));
         b->user = (void *)&ks[i];
         b->flags |= ZWF_GROW | ZWF_FILL;
