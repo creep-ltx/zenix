@@ -10,6 +10,7 @@
  *   6  "nosuchpart x": DOSFALSE, IoErr() ERROR_OBJECT_NOT_FOUND (205)
  *   7  "stack 20000": not run, DOSTRUE
  *   9  "zpart hand": a part that puts another segment list in cli_Module, as a decruncher does: DOSTRUE, 0
+ *  10  SystemTagList (16.28): "zpart >NIL: one x": 5, its return code; "nosuchpart x": -1
  *   8  the marks deleted, AvailMem as at the start (every part's segments and stack freed: for "hand" the list in
  *      cli_Module when it ended, as the Shell unloads it)
  * Exit 0 when everything held; else the return code names the step (and a line says it). PC-relative code. */
@@ -20,6 +21,7 @@
 #define LVO_IoErr       -132
 #define LVO_Execute     -222
 #define LVO_DeleteFile  -72
+#define LVO_SystemTagList -606
 #define LVO_FindTask    -294
 #define MODE_OLDFILE    1005
 #define V_dos   0
@@ -126,6 +128,23 @@ main:
     bne     fail
     tst.l   %d0
     bne     fail
+    /* 10: SystemTagList: the answer is the return code, -1 for one that is not there */
+    moveq   #10,%d6
+    lea     c_one(%pc),%a0
+    move.l  %a0,%d1
+    moveq   #0,%d2
+    jsr     LVO_SystemTagList(%a6)
+    moveq   #5,%d1
+    cmp.l   %d1,%d0
+    bne     fail
+    lea     c_none(%pc),%a0
+    move.l  %a0,%d1
+    moveq   #0,%d2
+    jsr     LVO_SystemTagList(%a6)
+    addq.l  #1,%d0
+    bne     fail
+    lea     m_sys(%pc),%a0
+    bsr     puts
     /* 8: the marks deleted, the memory as at the start */
     moveq   #8,%d6
     lea     f_one(%pc),%a0
@@ -224,6 +243,7 @@ a_oneend:
 m_one:    .asciz "zexec: part one ran with its arguments, its output to NIL:, return code 5\n"
 m_nest:   .asciz "zexec: the nested parts ran, return code 3\n"
 m_none:   .asciz "zexec: a missing part answered DOSFALSE, ERROR_OBJECT_NOT_FOUND\n"
+m_sys:    .asciz "zexec: SystemTagList answered 5 and -1\n"
 m_mem:    .asciz "zexec: memory as at the start\n"
 m_fail:   .asciz "zexec: failed (the return code names the step)\n"
     .even

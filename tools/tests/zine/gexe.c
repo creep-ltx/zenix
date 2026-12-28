@@ -5,6 +5,7 @@
  *  args     the quotes and the redirection of the line reach it (`gexe say "two  words" >T:gexe.out`)
  *  folder   it runs in the caller's current directory
  *  unknown  a name that is nothing: -1 from SystemTagList, DOSFALSE from Execute, IoErr 205
+ *  cpu      CPU's line, and 0 or 5 for its CHECK
  *  notours  a command of AmigaOS's that is not run: 20 from SystemTagList, never 0
  *  lha      "c:lha >nil: x -q "FILE"" unpacks into the current directory (as HippoPlayer asks)
  *  delete   "c:delete FOLDER ALL QUIET" takes it away; "delete T: ALL" is refused and T: stays
@@ -119,6 +120,10 @@ u32 gmain(void)
     say("unknown", r == (u32)-1 && e == 205 && !x && ioerr() == 205, r, e);
     r = sys("c:format drive df0: name x", 0);
     say("notours", r == 20, r, 0);
+    r = sys("cpu >T:gexe.cpu check 68020", 0);
+    x = sys("C:CPU >nil: Check MMU", 0);
+    get("T:gexe.cpu", b, sizeof b);
+    say("cpu", !r && x == 5 && begins(b, "System: 680"), r, x);
     r = sys("c:delete T: ALL", 0);
     x = execute("c:delete T:gexe.dir ALL QUIET");
     say("delete", r == 20 && x && there("T:") && there("T:gexe.out") && !there("T:gexe.dir"), r, x);
@@ -154,7 +159,7 @@ u32 gmain(void)
         bl++;
     x = wb ? C(wb, -96, _r[A0] = (u32)"T:gexe.nosuch", _r[A1] = 0) : 1;
     say("open", r && !x && ioerr() == 205 && bl > 12 && begins(b + bl - 11, "gexe.script"), r, bl);
-    static const char *const gone[] = { "T:gexe.wb", "T:gexe.out", "T:gexe.slow", "T:gexe.script", "T:gexe.two", 0 };
+    static const char *const gone[] = { "T:gexe.wb", "T:gexe.cpu", "T:gexe.out", "T:gexe.slow", "T:gexe.script", "T:gexe.two", 0 };
     for (int i = 0; gone[i]; i++)
         C(Dos, -72, _r[D1] = (u32)gone[i]);
     return 0;

@@ -2637,6 +2637,14 @@ check in window mode in part a of `tools/zine-guest-test.sh`.
 intuition's `ShowTitle` (-282) keeps the screen's `SHOWTITLE` flag. This mode draws no title bar, so nothing changes on
 the screen. **Size:** zine.blob 151,188 bytes (64 more).
 
+### 16.28 SystemTagList (2026-12-28)
+
+dos `SystemTagList` (-606) runs a command the way `Execute` does (16.11), but answers its return code, or -1 when there is no such
+program. `SYS_Asynch` runs to its end as well, since this mode has one program at a time, and closes the files it was given.
+Calgor runs `CPU` through it; it then stops because this mode has no `workbench.library`.
+
+**Size:** zine.blob 151,400 bytes (212 more). *Verified* in FS-UAE: `zexec` ("SystemTagList") in `tools/zine-emu-test.sh`.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

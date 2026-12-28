@@ -4234,3 +4234,16 @@ Aminet programs that ZINE had never met were run, 27 of them: 12 needed nothing.
 
 **Checks:** `ggad` (a requester shown, typed in, moved with its window, ended by its button) in parts b and m, `gcalls` ("keyboard.device read",
 "keyboard.device aborted", "packer's flicker", "own folder as a volume") in part a of `tools/zine-guest-test.sh`.
+
+### 23.29 The CPU command, a View of the program's own (2026-12-28)
+
+- **`CPU` is built in** (`gcmd.c`): some programs run it at their start. It prints the line AmigaOS's prints ("System: 68040 FPU
+  (INST: Cache) (DATA: Cache)"), and `CHECK NAME` returns 0 when the machine has that part, 5 when not. The switches do nothing:
+  caches and the MMU are the kernel's.
+- **`GfxNew` for a ViewExtra** is what a program asks for that builds a View of its own (Calgor). It got 0 before, and Calgor
+  ended without a word. Now the runtime's line says that it needs the whole machine and names `zine -t`, as with `LoadView`. Other
+  kinds still get 0.
+
+**Size:** `/lib/zine/guest` 264,496 bytes (808 more).
+
+**Checks:** `gexe` ("cpu") in part x, `gcalls new` in part a of `tools/zine-guest-test.sh`.

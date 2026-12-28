@@ -94,6 +94,14 @@ s32 g_MakeVPort(u8 *v, u8 *vp)
     return (s32)gx_libcall((u32)G.intui - 378, (u32)G.intui, 0, (u32)s, 0, 0);
 }
 
+/* GfxNew(type d0) (-660, 23.29): a ViewExtra is asked for by a program that builds a View of its own; the others: none */
+u32 g_GfxNew(u32 type)
+{
+    if (type == 1)                      /* VIEW_EXTRA_TYPE */
+        gx_need("its own display: GfxNew", type);
+    return 0;
+}
+
 /* $ZINE_GTRACE (a debugging aid, 18): "graphics,intuition,...": every call through those libraries' jmp slots said
  * with d0, d1, a0, a1 on the error output before it runs. Each slot of a library named there becomes "jsr gx_trace"
  * when the library is first opened, its target kept in a table of the library's own; nothing is paid without it */

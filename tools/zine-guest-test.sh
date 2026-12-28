@@ -155,6 +155,8 @@ send zine -g /tests/zine/gcalls patch; echo patch-rc=$?-$((40+37))\r
 wait -77 60
 send zine -g /tests/zine/gcalls view; echo view-rc=$?-$((40+36))\r
 wait -76 60
+send zine -g /tests/zine/gcalls new; echo new-rc=$?-$((40+35))\r
+wait -75 60
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
@@ -1049,6 +1051,8 @@ hello_checks() {    # $1 the part
     check "$1: a call guest mode lacks, patched by the program; the old one ends it with that call's name (status 3)" $?
     has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^view-rc=3-76'
     check "$1: LoadView of a View of the program's own is told to use zine -t (status 3)" $?
+    has '^gcalls: no ViewPortExtra ok' && has 'zine: gcalls needs the whole machine (its own display: GfxNew at 1): zine -t gcalls' && has '^new-rc=3-75'
+    check "$1: GfxNew for a View of the program's own is told to use zine -t (status 3)" $?
 }
 
 calls_checks() {    # $1 the part
@@ -1441,7 +1445,7 @@ EOS
           key 66 35 b5 e6; zf 'alert answered' /tmp/a2.log 1 23
           echo 'send cat /tmp/a1.log /tmp/a2.log; echo x-end-$((40+8))\r'; echo 'wait x-end-48 30'; } > "$OUT/x.txt"
         SHOT_LIMIT=900 RUN_LIMIT=1200 run x fsuae/a1200-020-fast.fs-uae "$OUT/x.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
-        for t in code args folder lha unknown notours delete script async 'goes on' cli open; do
+        for t in code args folder lha unknown notours cpu delete script async 'goes on' cli open; do
             has "^gexe: $t ok"; check "x: gexe $t: $(grep -a "^gexe: $t " "$L" | tail -1)" $?
         done
         has '^gexe-rc=0-46'; check "x: gexe ends (0)" $?

@@ -1792,6 +1792,7 @@ static u32 run_file(const struct zx_cmd *c, const char *line, const char *where,
 
 /* one line of an Execute: DOSTRUE (done, run, or answered as done) or DOSFALSE; *stop when the rest is not run,
  * *next where the next line starts */
+static u32 exec_rc;                     /* the last command's return code (SystemTagList's answer) */
 static u32 exec_line(const char *line, u32 n, u32 out, int *stop, u32 *next)
 {
     struct zx_cmd c;
@@ -1864,6 +1865,7 @@ static u32 exec_line(const char *line, u32 n, u32 out, int *stop, u32 *next)
         *stop = 1;
         return 0;
     }
+    exec_rc = rc;
     say3("ZINE: the command ", c.name, " ended with return code ");
     say_at("", rc, "; ");
     say3(cur_name, " goes on\n", "");
@@ -1899,6 +1901,22 @@ u32 c_Execute(u32 cmd, u32 in, u32 out)
     if (in && !stop)
         say3("ZINE: ", cur_name, "'s Execute names a file to read more commands from: not read (ZINE has no shell)\n");
     return ok;
+}
+
+/* SystemTagList(command d1, tags d2) (-606; 16.28): Execute's way, but the answer is the command's return code, -1 when it did
+ * not start. SYS_Asynch (0x80000023) runs to its end as well, and closes SYS_Input and SYS_Output */
+u32 c_SystemTagList(u32 cmd, zu32 *tags)
+{
+    u32 in = c_GetTagData(0x80000021u, 0, tags), out = c_GetTagData(0x80000022u, 0, tags);
+    exec_rc = 0;
+    u32 ok = c_Execute(cmd, 0, out);
+    if (ok && c_GetTagData(0x80000023u, 0, tags)) {
+        if (in)
+            c_Close(in);
+        if (out && out != in)
+            c_Close(out);
+    }
+    return ok ? exec_rc : (u32)-1;
 }
 
 /* dos CreateNewProc and CreateProc: btask.c (d29 16.16) */
@@ -3318,7 +3336,7 @@ F(ScreenToBack); F(ShowTitle); F(FreeCprList); F(UCopperListInit); F(CMove); F(C
 F(LoadRGB32); F(SetRGB32); F(OpenScreenTagList); F(OpenScreen); F(CloseScreen); F(ScreenToFront);
 F(LoadView); F(WaitTOF); F(WaitBlit); F(OwnBlitter); F(DisownBlitter); F(VBeamPos); F(SetRGB4); F(LoadRGB4);
 F(Output); F(Input); F(Write); F(Read); F(PutStr); F(VPrintf); F(VFPrintf); F(FPuts); F(FPutC); F(Flush); F(IoErr);
-F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(CloseWorkBench); F(OpenWorkBench); F(rts);
+F(SetIoErr); F(CompareDates); F(LockDosList); F(UnLockDosList); F(NextDosEntry); F(FindDosEntry); F(GetDeviceProc); F(FreeDeviceProc); F(DeviceProc); F(Delay); F(Execute); F(SystemTagList); F(CloseWorkBench); F(OpenWorkBench); F(rts);
 F(InitStruct); F(MakeLibrary); F(MakeFunctions); F(FindResident); F(InitResident); F(AddLibrary); F(RemLibrary);
 F(SumLibrary); F(AddResource); F(InitSemaphore); F(ObtainSemaphore); F(ReleaseSemaphore); F(AttemptSemaphore);
 F(DeleteFile); F(AudioBeginIO); F(AudioAbortIO); F(ConBeginIO); F(ConAbortIO); F(ViewAddress); F(InpBeginIO); F(ZiBeginIO); F(ZiAbortIO); F(RawKeyConvert); F(PeekQualifier); F(RetA0);
@@ -3387,7 +3405,7 @@ static const u16 dos_lvo[] = { 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
     738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
-    612, 618, 624, 630, 636 };
+    612, 618, 624, 630, 636, 606 };
 static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -3397,7 +3415,7 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_PathPart, zs_AddPart, zs_Fault, zs_PrintFault, zs_CreateNewProc, zs_CreateProc, zs_CompareDates, zs_LockDosList,
     zs_UnLockDosList, zs_LockDosList, zs_NextDosEntry, zs_FindDosEntry, zs_GetDeviceProc, zs_FreeDeviceProc,
     zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
-    zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList };
+    zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList, zs_SystemTagList };
 static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294, 282 };

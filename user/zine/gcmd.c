@@ -6,6 +6,7 @@
  *  - Assign is the assign table's (gdos.c); Execute reads a file of command lines;
  *  - LhA's and LZX's "x" and "e" are unlha and unlzx, Delete is the runtime's own (ALL: rm -r): what programs that
  *    read archives ask for (HippoPlayer);
+ *  - CPU prints what the machine is;
  *  - another command of AmigaOS's C: or Shell is not run and says so; a name that is nothing is ERROR_OBJECT_NOT_FOUND.
  * Written from the AmigaDOS Manual and the dos autodocs (behaviour), the NDK's numbers. */
 #include "guest.h"
@@ -335,6 +336,26 @@ static int script(const char *path, u32 in, u32 out, int depth, int *rc)
     return ok;
 }
 
+/* CPU (23.29): the line AmigaOS's command prints, to fd; with CHECK NAME its return code, 5 when that is not there. What
+ * switches a cache or burst mode is taken and does nothing: they are Zenix's. Programs run it at their start (Calgor) */
+static int cpu(struct cmdrun *r, int k, int fd)
+{
+    u32 at = G.attn;
+    const char *m = at & 0x80 ? "68060" : at & 8 ? "68040" : at & 4 ? "68030" : "68020";
+    int have = 1;
+    for (int i = 0; i + 1 < k; i++)
+        if (same(r->w[i], "CHECK")) {
+            const char *n = r->w[i + 1];
+            have = same(n, m) || same(n, "68010") || same(n, "68020") || (same(n, "68030") && at & 4) || (same(n, "68040") && at & 8) ||
+                   ((same(n, "FPU") || same(n, "68881")) && at & 0x70) || (same(n, "68882") && at & 0x20);
+        }
+    int l = snprintf(r->buf, sizeof r->buf, "System: %s %s%s\n", m, at & 0x40 ? "FPU " : at & 0x20 ? "68882 " : at & 0x10 ? "68881 " : "",
+                     at & 0x8C ? " (INST: Cache) (DATA: Cache)" : " (INST: Cache)");
+    if (fd >= 0)
+        sys_write(fd, r->buf, (u32)l);
+    return have ? 0 : 5;
+}
+
 /* one line: 0 done (*rc its return code), -1 not started (IoErr set) */
 static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int async, int depth, int *rc, u32 *next)
 {
@@ -423,6 +444,10 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
         }
     } else if (same(nm, "Delete")) {
         *rc = delete(r, k);
+        ret = 0;
+        goto done;
+    } else if (same(nm, "CPU")) {
+        *rc = cpu(r, k, fo);
         ret = 0;
         goto done;
     } else if (same(nm, "Execute") && k == 1 && gx_path(r->w[0], r->path, PMAX) >= 0) {

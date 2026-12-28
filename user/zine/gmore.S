@@ -153,8 +153,8 @@ gm_getcc:
     MORE 2, 570, c_GetColorMap, 1, %d0
     MORE 2, 576, c_FreeColorMap, 1, %a0
     MORE 2, 636, g_BltMaskBitMapRastPort, 10, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6, %a2
-    ENTRY 2, 660, gm_zero               /* GfxNew, GfxFree, GfxAssociate, GfxLookUp, OpenMonitor */
-    ENTRY 2, 666, gm_nop
+    MORE 2, 660, g_GfxNew, 1, %d0
+    ENTRY 2, 666, gm_nop                /* GfxFree, GfxAssociate, GfxLookUp, OpenMonitor */
     ENTRY 2, 672, gm_nop
     ENTRY 2, 702, gm_zero
     ENTRY 2, 714, gm_zero
