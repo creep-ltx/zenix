@@ -1066,12 +1066,16 @@ void zx_FreeMem(u32 p, u32 size)
         return;
     /* Audit 2026-12-24 ZINE-08: a region's MemHeader spans the whole region, Zenix's used blocks included, so a
      * FreeMem with too big a size (or of a stale pointer) whose bytes lay in a used Zenix block was taken, and the
-     * next AllocMem handed Zenix's memory to the program. Only memory the plan gave the program can come back: the
-     * block must lie inside one of its chunks. */
+     * next AllocMem handed Zenix's memory to the program. Only memory that is the program's can come back: the block
+     * must lie inside one of the plan's chunks, or of the regions its own hunks were loaded into before the hand-over
+     * (16.12: a program may free a hunk it is done with, as Ephidrena's Concrete does). */
     u32 fp = p & ~7u, fn = (size + (p & 7) + 7) & ~7u;
     int mine = 0;
     for (u32 i = 0; i < Z.nchunk && !mine; i++)
         mine = fp >= Z.chunk[i].addr && fn <= Z.chunk[i].len && fp - Z.chunk[i].addr <= Z.chunk[i].len - fn;
+    const struct zv_hdr *vh = (const struct zv_hdr *)Z.a.vol;
+    for (u32 i = 0; i < vh->nkeep && !mine; i++)
+        mine = fp >= vh->keep[i].addr && fn <= vh->keep[i].size && fp - vh->keep[i].addr <= vh->keep[i].size - fn;
     if (!mine || zm_free(p, size) < 0) {    /* say which block before the alert: the address tells whose it was */
         static const char hx[] = "0123456789abcdef";
         char t[] = "ZINE: FreeMem of 00000000 bytes at 00000000, in no memory list\n";

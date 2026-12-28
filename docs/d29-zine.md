@@ -2402,6 +2402,9 @@ says; `MEMF_CLEAR` clears each block. Signals now ends by itself after its whole
 
 **A bad FreeMem says which block.** Before `AN_BadFreeAddr`, ZINE writes "FreeMem of N bytes at A, in no memory list"
 into the program's output: that line pointed at the pool above.
+Since 2026-12-24 the block must lie inside memory that is the program's (the plan's chunks), not only inside a memory header; since
+2026-12-28 the regions its hunks were loaded into before the hand-over (16.12) count too: Ephidrena's Concrete frees a hunk of
+6.6 MB it is done with, and was stopped (Top 100, round 16). `zbig` frees one of its own.
 
 **Not ZINE's, or not settled:**
 - **Elysium** (Sanity, 68020 machine): black in six runs on the 68EC020 and a CHK instruction crash in a seventh; on a full 68020 and on a 68030 with the

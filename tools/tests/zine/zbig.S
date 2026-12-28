@@ -69,6 +69,25 @@ main:
     move.l  %d0,%a6
     lea     m_load(%pc),%a0
     bsr     puts
+    move.l  %a6,%a5             /* its fast data hunk given back, as a segment: its length and link before the data */
+    move.l  4.w,%a6
+    moveq   #4,%d1              /* MEMF_FAST */
+    jsr     LVO_AvailMem(%a6)
+    move.l  %d0,%d6
+    move.l  p_fast(%pc),%a1
+    subq.l  #8,%a1
+    move.l  (%a1),%d0
+    add.l   %d0,%d6
+    jsr     LVO_FreeMem(%a6)
+    moveq   #4,%d1
+    jsr     LVO_AvailMem(%a6)
+    move.l  %a5,%a6
+    moveq   #15,%d7
+    sub.l   %d6,%d0             /* (rounded to 8 bytes) */
+    cmp.l   #8,%d0
+    bhi     9f
+    lea     m_free(%pc),%a0
+    bsr     puts
     moveq   #5,%d7              /* zbig.small found and read */
     lea     f_small(%pc),%a0
     bsr     open
@@ -272,6 +291,7 @@ f_lha:   .asciz "zbig-pack.lha"
 f_mid1:  .asciz "zbig.mid1"
 f_mid6:  .asciz "zbig.mid6"
 m_load:  .asciz "zbig: loaded from its file before the hand-over: its chip, fast and BSS hunks right\n"
+m_free:  .asciz "zbig: its fast hunk freed by itself, the memory there again\n"
 m_vol:   .asciz "zbig: zbig.small found; zbig.huge and zbig-pack.lha left out of the volume\n"
 m_disk:  .asciz "zbig: zbig.small found; zbig.huge read from the disk (its first longword, 1 KB, across sectors, the last bytes, the end, 100 KB across runs) right; zbig.mid1 and .mid6 right; zbig-pack.lha left out\n"
     .even
