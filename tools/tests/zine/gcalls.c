@@ -44,6 +44,8 @@ static void nothing(void) {}
 u32 lv_n, lv_b[2];
 __asm__(".text\n.globl lv_cb\nlv_cb: addq.l #1,lv_n\n cmp.l #0x202,(%a1)\n bne.s 1f\n move.l 12(%a1),lv_b\n move.l 16(%a1),lv_b+4\n1: moveq #0,%d0\n rts\n");
 extern void lv_cb(void);
+static u32 sl_n;
+static s32 sl_disp(u8 *g, s32 v) { sl_n++; return g ? v * 1000 + 600 : 0; }
 static void check_palette(void)
 {
     static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0 }, wt[] = { 0x80000070u, 0, 0x80000066u, 200, 0x80000067u, 100, 0x8000006Cu, 0, 0 };
@@ -58,10 +60,20 @@ static void check_palette(void)
     ((u16 *)ng)[0] = 10, ((u16 *)ng)[1] = 20, ((u16 *)ng)[2] = 100, ((u16 *)ng)[3] = 40, *(u32 *)((u8 *)ng + 22) = vi;
     lt[1] = (u32)hd, lt[5] = (u32)hook;
     g = C(Gt, -30, _r[D0] = 4, _r[A0] = g, _r[A1] = (u32)ng, _r[A2] = (u32)lt);
+    static u32 sg[8], slt[] = { 0x80080000u + 40, 9, 0x80080000u + 42, (u32)"%6lD", 0x80080000u + 41, 6, 0x80080000u + 44, 0, 0 };
+    ((u16 *)sg)[0] = 100, ((u16 *)sg)[1] = 70, ((u16 *)sg)[2] = 80, ((u16 *)sg)[3] = 10, *(u32 *)((u8 *)sg + 22) = vi;
+    slt[7] = (u32)sl_disp;
+    g = C(Gt, -30, _r[D0] = 11, _r[A0] = g, _r[A1] = (u32)sg, _r[A2] = (u32)slt);
     wt[1] = s, wt[7] = list;
     u32 w = s && g ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0, rp = w ? *(u32 *)(w + 50) : 0;
     ok("window place", w && *(s16 *)(w + 4) == 0 && *(s16 *)(w + 6) == *(u8 *)(s + 30) + 1, w ? *(u16 *)(w + 6) : 0, w);
     ok("list callback", lv_n == 3 && (lv_b[1] & 0xFFFF) - (lv_b[0] & 0xFFFF) == 11, lv_n, lv_b[1]);
+    u32 ink = 0, out = 0;               /* " 9,600" in the 48 pixels left of the slider, 8 from it; none in the first 8 */
+    for (int y = 71; rp && y < 79; y++)
+        for (int x = 40; x < 100; x++)
+            if (C(Gfx, -318, _r[A1] = rp, _r[D0] = (u32)x, _r[D1] = (u32)y) == *(u16 *)(*(u32 *)(dri + 4) + 4))
+                x >= 52 && x < 92 ? ink++ : out++;
+    ok("slider level", sl_n && ink > 40 && !out, ink, out);
     u32 it[] = { 0x80020000u + 11, 1, 0x80020000u + 0x18, 0, 0 };     /* SYSIA_Which ZOOMIMAGE, SYSIA_DrawInfo */
     it[3] = dri;
     u32 im = C(Int, -636, _r[A0] = 0, _r[A1] = (u32)"sysiclass", _r[A2] = (u32)it);
@@ -705,6 +717,16 @@ int gmain(void)
     ok("machine looked at", rs == 0x80000 || rs == 0x40000 || rs == 0x100000, rs, 0);
     check_modes();
     check_palette();
+    static char fb[32];
+    static s32 fv[] = { 9600, -1234567, 999 };
+    C(Sys, -522, _r[A0] = (u32)"%lD %lD %lD", _r[A1] = (u32)fv, _r[A2] = (u32)"\x16\xC0\x4E\x75", _r[A3] = (u32)fb);
+    static const char want[] = "9,600 -1,234,567 999";
+    u32 gbad = 0;
+    for (int i = 0; i < (int)sizeof want; i++) gbad |= fb[i] != want[i];
+    ok("grouped numbers", !gbad, gbad, *(u32 *)fb);
+    u32 kr = C(Sys, -498, _r[A1] = (u32)"keymap.resource"), kn = kr ? *(u32 *)(kr + 14) : 0;
+    ok("keymap resource", kn && *(u32 *)kn && *(u32 *)*(u32 *)*(u32 *)kn == 0 && ((const u8 *)*(u32 *)(*(u32 *)kn + 10))[3] == '1' && *(u8 *)(*(u32 *)(kn + 10)) == 'u' &&
+       ((const u8 *)*(u32 *)(kn + 14))[1] == 1, kr, kn);
     pr("gcalls: end\n", 0, 0, 0);
     return 0;
 }

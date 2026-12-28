@@ -381,6 +381,7 @@ int gx_menu_key(struct gw *g, u32 ch, u32 qual);    /* 1: a shortcut */
 /* gtimer.c */
 s32 gx_timer_soon(u32 now);
 s32 gx_intui_soon(u32 now);              /* gintui.c: ticks to the next INTUITICKS or a held arrow's repeat, -1 */
+u32 gx_keymap(void);                   /* the USA keymap as a struct KeyMap (bkeys.c), 0 no memory */
 void gx_systime(u32 *tv);              /* seconds since 1978 and micros: the one clock (13.9 review 10) */             /* ticks to the earliest request (-1 none); due ones replied */
 
 /* the runtime's state */

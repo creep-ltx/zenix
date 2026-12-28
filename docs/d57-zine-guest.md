@@ -3851,3 +3851,17 @@ Found on the way: `zine` ended by `kill` left its guest running, windows and all
 **Later: an AppIcon without its grey window.** A program's icon on the desktop is a small window here. Zenith could hide that window
 and draw its picture and name with the code of its own iconified windows, giving a double-click to the program. That needs
 the icon's picture and the double-click in the display protocol (frozen interfaces, `docs/claims.md`), so it waits.
+
+### 23.16 Sliders' levels and the keymaps (2026-12-28: AmigaOS 3.2's Serial, Input and Printer)
+
+- A GadTools slider's level goes through the program's `GTSL_DispFunc` and is written by exec's formatting (it was C's printf: Serial's
+  "%lD" showed "?"). Its place as measured on AmigaOS 3.2.1, which is not quite what the autodoc says: the room starts at
+  `GTSL_MaxPixelLen`, or else at the width of the first level shown, 8 pixels left of the slider (7 right of it, 12 above, 3 below);
+  `GTSL_Justification` counts from there over `GTSL_MaxPixelLen`, or else `GTSL_MaxLevelLen` characters; without `GTSL_MaxLevelLen` there is
+  no level. `GTNM_Format` is heeded for a number gadget.
+- `%lD` and `%lU` group the digits (9,600), as exec's RawDoFmt does on AmigaOS once locale.library is there; always with a comma.
+- `keymap.resource` lists "usa" and "usa1", the two in AmigaOS 3.2's ROM; both are the USA keymap here. Input asks for "usa1" and
+  gave up without it. Choosing another keyboard there changes nothing in Zenix (the desktop's own keyboard setting does).
+- `zine workbench` also makes `KEYMAPS:` and `PRINTERS:` from the folder's Devs/Keymaps and Devs/Printers, when they are there.
+
+`gcalls` checks "slider level", "grouped numbers" and "keymap resource". Known: DefaultIcons opens with an empty list.

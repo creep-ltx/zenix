@@ -117,7 +117,7 @@ const u8 *zl_fmt(const char *f, const u8 *d, zput put, void *u)
         }
         if (*f == 'l')
             lng = 1, f++;
-        char buf[12], *s = buf + sizeof buf, *str = 0;
+        char buf[16], *s = buf + sizeof buf, *str = 0;
         u32 len = 0, v = 0;
         switch (*f) {
         case 'd': case 'D': case 'u': case 'U': case 'x': case 'X': case 'c':
@@ -148,9 +148,11 @@ const u8 *zl_fmt(const char *f, const u8 *d, zput put, void *u)
                 neg = 1, v = -v;
             /* fall through */
         case 'u': case 'U':
-            do
+            do {                        /* (D, U: the locale's groups, as locale.library's RawDoFmt writes them) */
+                if ((*f == 'D' || *f == 'U') && ((buf + sizeof buf - s) & 3) == 3)
+                    *--s = ',';
                 *--s = (char)('0' + v % 10);
-            while (v /= 10);
+            } while (v /= 10);
             if (neg)
                 *--s = '-';
             str = s, len = (u32)(buf + sizeof buf - s);

@@ -302,7 +302,8 @@ static void nocase(char *path)
 static void workbench(void)
 {
     static const char *const d[][2] = { { "LIBS", "Libs" }, { "LIBS", "Classes" }, { "FONTS", "Fonts" },
-                                        { "LOCALE", "Locale" }, { "C", "C" }, { "DEVS", "Devs" } };
+                                        { "LOCALE", "Locale" }, { "C", "C" }, { "DEVS", "Devs" },
+                                        { "KEYMAPS", "Devs/Keymaps" }, { "PRINTERS", "Devs/Printers" } };  /* (as its startup makes them) */
     struct ustat st;
     char p[PMAX];
     if ((u32)snprintf(wbdir, sizeof wbdir, "%s/Workbench", prefix) >= sizeof wbdir || sys_stat(wbdir, &st) < 0) {
@@ -314,7 +315,7 @@ static void workbench(void)
             continue;
         nocase(p);
         if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
-            assign_add(as_find(d[i][0]), p);
+            i < 6 ? assign_add(as_find(d[i][0]), p) : assign(d[i][0], p, 0);
     }
     gx_v47();                           /* its programs ask for AmigaOS 3.2's libraries */
 }

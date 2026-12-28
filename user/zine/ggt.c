@@ -34,6 +34,10 @@
 #define GTSL_MaxLevelLen (GT_TB + 41)
 #define GTSL_LevelFormat (GT_TB + 42)
 #define GTSL_LevelPlace (GT_TB + 43)
+#define GTSL_DispFunc (GT_TB + 44)
+#define GTSL_MaxPixelLen (GT_TB + 80)
+#define GTSL_Justification (GT_TB + 81)
+#define GTNM_Format (GT_TB + 75)
 #define GTST_String (GT_TB + 45)
 #define GTST_MaxChars (GT_TB + 46)
 #define GTIN_Number (GT_TB + 47)
@@ -70,7 +74,7 @@ struct gtx {
     u32 mark;
     u8 kind, place, under, vert;        /* place: PLACETEXT_*; under: the underscore character or 0 */
     u8 imm, rel, ro, showsel;
-    u8 arrows, border, depth, maxlen, lplace, part, n, pad;
+    u8 arrows, border, depth, maxlen, lplace, part, n, just;
     s16 v, min, max, total, visible, off;    /* the state: checked/active/level/top/number/colour, the bounds */
     s16 numcol;
     s32 num;                            /* NUMBER_KIND's number (a long) */
@@ -80,7 +84,8 @@ struct gtx {
     u8 *list;                           /* listview: a struct List of Nodes */
     const char *text, *fmt;
     u8 *si;                             /* string, integer: the StringInfo (and its buffers after it) */
-    u32 hook;                           /* listview: GTLV_CallBack, it draws the rows (23.15) */
+    u32 hook;                           /* listview: GTLV_CallBack, it draws the rows (23.15); slider: GTSL_DispFunc */
+    s16 lw, mpix;                       /* slider: the level's width when it was made; GTSL_MaxPixelLen, 0 none */
     s16 itemh;                          /* ... and their height */
     s16 px;                             /* a dragged knob's offset under the pointer */
     u8 im[20];                          /* GadgetRender: a struct Image, for the pictures a program hangs on it (23.5) */
@@ -280,6 +285,26 @@ static const char *lnode(u8 *list, int i)
 }
 extern u32 gx_hook(u32 hook, const void *obj, const void *msg);        /* gmore.S */
 static int lv_rows(const struct gtx *t, int h) { return (h - 4) / t->itemh; }
+struct nbuf { char *b; u32 n, max; };
+static void nb_put(void *u, zu32 c)
+{
+    struct nbuf *b = u;
+    if (b->n + 1 < b->max)
+        b->b[b->n++] = (char)c;
+}
+static int num_text(char *b, u32 max, const char *fmt, s32 v)      /* a long as an exec format says (%lD: 9,600) */
+{
+    struct nbuf nb = { b, 0, max };
+    zl_fmt(fmt, (const zu8 *)&v, nb_put, &nb);
+    b[nb.n] = 0;
+    return (int)nb.n;
+}
+static int level_text(u8 *gad, char *b, u32 max)        /* GTSL_DispFunc: the level to show, its arguments on the stack */
+{
+    struct gtx *t = X(gad);
+    s32 v = t->hook ? ((s32 (*)(u8 *, s32))t->hook)(gad, t->v) : t->v;
+    return num_text(b, max, t->fmt, v);
+}
 /* a row drawn by the program's GTLV_CallBack: its struct LVDrawMsg, the Node the object */
 static void lv_hook(u8 *rp, const struct gtx *t, int i, int hi, int x0, int y0, int x1)
 {
@@ -385,7 +410,7 @@ void gt_draw(struct gw *g, u8 *gad)
         char nb[16];
         const char *s = t->text;
         if (t->kind == NUMBER) {
-            snprintf(nb, sizeof nb, "%ld", (long)t->num);
+            num_text(nb, sizeof nb, t->fmt ? t->fmt : "%ld", t->num);
             s = nb;
         }
         /* over what is there, the inside not filled: a program may have its own background under it (reqtools' message
@@ -431,16 +456,21 @@ void gt_draw(struct gw *g, u8 *gad)
         draw_track(g, gad);
         draw_arrows(g, gad);
         if (t->kind == SLIDER && t->fmt) {      /* the level, where GTSL_LevelPlace says */
-            char lb[24];
-            snprintf(lb, sizeof lb, t->fmt, (int)t->v);
-            int n = (int)strlen(lb), ml = t->maxlen ? t->maxlen : n;
-            if (n > ml)
-                n = ml;                 /* (cut to its room) */
-            int lx = t->lplace == PLACETEXT_RIGHT ? x + w + 8 :
-                                                                              x - ml * 8 - 8;
-            fillr(rp, BGPEN, lx, y + (h - 8) / 2, lx + ml * 8 - 1, y + (h - 8) / 2 + 7);
-            text_at(rp, lx + (ml - n) * 8, y + (h - 8) / 2, TEXTP, lb, n, 0);
-            gx_dirty(g, lx, y, lx + ml * 8, y + h);
+            char lb[40];
+            int n = level_text(gad, lb, sizeof lb);
+            if (n > t->maxlen)
+                n = t->maxlen;          /* (cut to its room; none asked for: no level) */
+            /* as measured on AmigaOS 3.2.1 (23.16): its place from GTSL_MaxPixelLen, else from the first level's width;
+             * GTSL_Justification within GTSL_MaxPixelLen, else GTSL_MaxLevelLen characters, from there */
+            int pw = t->mpix ? t->mpix : t->lw, jw = t->mpix ? t->mpix : t->maxlen * 8, ly = y + (h - 8) / 2;
+            int lx = t->lplace == PLACETEXT_RIGHT ? x + w + 7 : t->lplace & (PLACETEXT_ABOVE | PLACETEXT_BELOW) ? x + (w - pw) / 2 :
+                                                                              x - pw - 8;
+            if (t->lplace == PLACETEXT_ABOVE) ly = y - 12;
+            if (t->lplace == PLACETEXT_BELOW) ly = y + h + 3;
+            int x1 = lx + (jw > pw ? jw : pw), tx = lx + (t->just == 1 ? jw - n * 8 : t->just == 2 ? (jw - n * 8) / 2 : 0);
+            fillr(rp, BGPEN, lx, ly, (lx < x && x1 > x && ly >= y && ly < y + h ? x : x1) - 1, ly + 7);
+            text_at(rp, tx, ly, TEXTP, lb, n, 0);
+            gx_dirty(g, lx, ly, x1, ly + 8);
         }
         break;
     case LISTVIEW: {
@@ -791,6 +821,10 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
         case GTSL_LevelFormat: t->fmt = (const char *)d; break;
         case GTSL_MaxLevelLen: t->maxlen = (u8)d; break;
         case GTSL_LevelPlace: t->lplace = (u8)d; break;
+        case GTSL_DispFunc: if (t->kind == SLIDER) t->hook = d; break;
+        case GTSL_MaxPixelLen: if (create && t->kind == SLIDER) t->mpix = (s16)d; break;
+        case GTSL_Justification: if (create && t->kind == SLIDER) t->just = (u8)d; break;
+        case GTNM_Format: if (t->kind == NUMBER) t->fmt = (const char *)d; break;
         case GTLV_Labels: if (t->kind == LISTVIEW) t->list = (u8 *)d; break;
         case GTLV_Top: if (t->kind == LISTVIEW) t->v = (s16)d; break;
         case GTLV_MakeVisible:
@@ -902,6 +936,10 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     if (kind == SLIDER || kind == SCROLLER)
         t->vert = 0;
     setattrs(g, tags, 1);
+    if (kind == SLIDER && t->fmt) {
+        char lb[40];
+        t->lw = (s16)(8 * level_text(g, lb, sizeof lb));
+    }
     if (kind == MX) {                   /* the gadget covers every choice, a line of text and GTMX_Spacing apart */
         int h = P16(g, GG_Height);
         t->max = (s16)h, t->total = (s16)(h == 9 || h < 8 ? 8 : h);

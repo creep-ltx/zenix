@@ -251,6 +251,27 @@ static u32 battclock(void)
     return (u32)b;
 }
 
+/* keymap.resource (devices/keymap.h): a Node and the List of the keymaps loaded. AmigaOS 3.2's ROM has "usa" and "usa1"
+ * (Input asks for the second when nothing is set); both are the USA keymap here */
+static u32 keymapres(void)
+{
+    static u8 *b;
+    u32 km;
+    if (!b && (km = gx_keymap()) && (b = (u8 *)gx_alloc(14 + 14 + 2 * 46, MEMF_PUBLIC | MEMF_CLEAR))) {
+        static const char *const nm[] = { "usa", "usa1" };
+        u8 *l = b + 14, *last = l;
+        b[8] = NT_RESOURCE, *(u32 *)(b + 10) = (u32)"keymap.resource";
+        for (int k = 0; k < 2; k++) {
+            u8 *n = b + 28 + 46 * k;    /* struct KeyMapNode: a Node, the KeyMap */
+            *(u32 *)last = (u32)n, *(u32 *)(n + 4) = (u32)last, *(u32 *)(n + 10) = (u32)nm[k];
+            memcpy(n + 14, (const void *)km, 32);
+            last = n;
+        }
+        *(u32 *)last = (u32)(l + 4), *(u32 *)(l + 8) = (u32)last;
+    }
+    return (u32)b;
+}
+
 /* OpenResource(resName a1, version d0) (-498) */
 u32 g_OpenResource(const char *name)
 {
@@ -264,7 +285,7 @@ u32 g_OpenResource(const char *name)
         }
         return (u32)cia[i];
     }
-    return name && !strcmp(name, "battclock.resource") ? battclock() : 0;
+    return !name ? 0 : !strcmp(name, "battclock.resource") ? battclock() : !strcmp(name, "keymap.resource") ? keymapres() : 0;
 }
 
 /* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. Only CIA-A's timer B can be had: the
