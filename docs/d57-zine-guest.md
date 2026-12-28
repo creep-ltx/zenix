@@ -3866,3 +3866,28 @@ the icon's picture and the double-click in the display protocol (frozen interfac
 
 `gcalls` checks "slider level", "grouped numbers" and "keymap resource". DefaultIcons' list is empty until there is
 an `ENV:DefIcons.prefs` (AmigaOS has one in Prefs/Env-Archive; a Workbench's settings are not taken over).
+
+### 23.17 Ten programs from Aminet (2026-12-28)
+
+Started with `zine -w` in Zenith (FS-UAE, a 68040 with a graphics card), a Workbench's files there (23), each beside AmigaOS 3.2 where it
+looked wrong:
+
+| Program | What happens |
+|---|---|
+| OctaMED Professional 4.00 | runs: its own screen in a desktop window |
+| OctaMED Soundstudio 1.03c | runs: its screen and its four windows; says that there is no ARexx |
+| ViewTEK 2.1, FreeCell 1.8, On The Ball 1.30 | run (their first windows seen, not all they do) |
+| Klondike92 | runs; its table is empty until New Game is picked, on AmigaOS too |
+| MegaBall AGA | gets to its title screen, then wants hardware sprites (`AllocSpriteDataA`): it needs the whole machine (`zine -t`) |
+| ProTracker 3.15, ABank 1.1 (AMOS) | end by a fault, both write the chips themselves: `zine -t` |
+| NComm 3.07 | stops: no serial.device in guest mode |
+
+What it found:
+
+- **A program started from the desktop hung at its first picture through the Workbench's datatypes.library.** `C:AddDataTypes` runs in the
+  program's own process (23.2), which has no CLI then, so the command waited for a Workbench's message. It is lent the guest's CLI
+  and output while it runs. (No test: it needs AmigaOS's own files; seen with MegaBall.)
+- **The depth gadget of a screen in the old look** (`OpenScreen` without pens) was half invisible, drawn in one pen on itself; it is drawn as
+  AmigaOS 3.2 does now, measured on a 640 x 200 screen: dark, with the back box and the front box in the light pen.
+- AmigaOS 3.2's RexxMast ends by a fault: it reads the insides of rexxsyslib.library's base, and ZINE's own has none. ARexx between
+  programs would need one ARexx for all guests: not designed.

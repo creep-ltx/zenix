@@ -535,6 +535,16 @@ static void bar_draw(struct zs *s)
     Text(rp, buf, n);
     SetDrMd(rp, 1);
     int x = W - gw;                     /* the depth gadget: a raised box, two overlapping boxes in it */
+    if (pn[P_SHADOW] == pn[P_BARBLOCK] || pn[P_SHINE] == pn[P_SHADOW]) {        /* the old look, two pens: dark, light boxes in it */
+        u32 lt = pn[P_BARBLOCK], dk = pn[P_BARDETAIL];
+        int k = s->hires ? 2 : 1, bh = s->barh;
+        bf_fill(rp, dk, x + (k > 1), 1, W - 2, bh - 1);
+        bf_fill(rp, lt, x + 2 * k, 2, x + 7 * k, bh - 4);
+        bf_fill(rp, dk, x + 2 * k + 1, 3, x + 7 * k - 1, bh - 5);
+        bf_fill(rp, lt, x + 4 * k, 4, x + 9 * k, bh - 2);
+        show(&s->bar, rect(0, 0, W, s->barh + 1));
+        return;
+    }
     SetAPen(rp, pn[P_SHINE]);
     Move(rp, x, s->barh - 1), Draw(rp, x, 0);
     SetAPen(rp, pn[P_SHADOW]);

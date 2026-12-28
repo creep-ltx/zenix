@@ -459,7 +459,17 @@ void gx_dtlist(void)
         return;
     }
     static const char args[] = "REFRESH QUIET\n";
+    /* it runs in the caller's process; one started from the desktop has no CLI, and the command would wait for a
+     * Workbench's message: it is lent the guest's CLI and output */
+    u8 *pr = ((u8 *)EXEC(ZO_ExecBase_ThisTask));
+    u32 cli = P32(pr, ZO_Process_pr_CLI), cos = P32(pr, ZO_Process_pr_COS);
+    if (!cli) {
+        P32(pr, ZO_Process_pr_CLI) = (u32)G.cli >> 2;
+        if (!cos)
+            P32(pr, ZO_Process_pr_COS) = G.out_fh;
+    }
     s32 r = g_RunCommand(seg, 8192, args, sizeof args - 1);
+    P32(pr, ZO_Process_pr_CLI) = cli, P32(pr, ZO_Process_pr_COS) = cos;
     if (r)
         gx_say("C:AddDataTypes answered %d", r);
     g_UnLoadSeg(seg);
