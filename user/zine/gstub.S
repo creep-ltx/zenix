@@ -471,7 +471,7 @@ gs_ReleaseSemaphore:
     CF  gs_ZipWindow, g_ZipWindow, 1, %a0
     CF  gs_MoveWindowInFrontOf, g_MoveWindowInFrontOf, 2, %a0, %a1
     CF  gs_LoadSeg, g_LoadSeg, 3, %d1, %d2, %d3
-    CF  gs_AllocEntry, g_AllocEntry, 1, %a0
+    CF  gs_AllocEntry, c_AllocEntry, 1, %a0
     CF  gs_RawKeyConvert, c_RawKeyConvert, 3, %a0, %a1, %d1
     CF  gs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1
     CF  gs_AskKeyMapDefault, gx_keymap, 0
@@ -489,7 +489,7 @@ gs_ReleaseSemaphore:
     CF  gs_UnLockDosList, g_UnLockDosList, 1, %d1
     CF  gs_NextDosEntry, g_NextDosEntry, 2, %d1, %d2
     CF  gs_FindDosEntry, g_FindDosEntry, 3, %d1, %d2, %d3
-    CF  gs_FreeEntry, g_FreeEntry, 1, %a0
+    CF  gs_FreeEntry, c_FreeEntry, 1, %a0
     CF  gs_UnLoadSeg, g_UnLoadSeg, 1, %d1
     CF  gs_InstallClipRegion, l_InstallClipRegion, 2, %a0, %a1
     CF  gs_NewLayerInfo, l_NewLayerInfo, 0

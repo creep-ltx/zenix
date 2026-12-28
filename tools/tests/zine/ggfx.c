@@ -170,6 +170,44 @@ static void check_cgx(u8 *rp)
     u32 id = C(Cg, -60, _r[A0] = 0), lk = C(Cg, -168, _r[A0] = (u32)bm);
     ok("cybergraphics says no", !is && dp == bm[5] && id == ~0u && !lk && !C(Cg, -54, _r[D0] = 0x29000), is, dp);
 }
+/* a font of the program's own, put on the list by AddFont, named in an IntuiText (AIBB's buttons), and the system time finer than
+ * a tick (its clock speeds): 23.35 */
+static void check_ownfont(void *rp)
+{
+    static u32 loc[4];
+    static s16 sp[4] = { 3, 3, 3, 3 }, kn[4] = { 1, 1, 1, 1 };
+    static u8 cd[16], tf[52], it[20];
+    static struct { const char *n; u16 y; u8 s, f; } ta = { "ggfx-own.font", 8, 0, 0 };
+    for (int i = 0; i < 4; i++)
+        loc[i] = 3;
+    for (int i = 0; i < 16; i++)
+        cd[i] = 0xFF;
+    tf[8] = 12, *(u32 *)(tf + 10) = (u32)ta.n, *(u16 *)(tf + 18) = 52, *(u16 *)(tf + 20) = 8, tf[23] = 0x62;
+    *(u16 *)(tf + 24) = 4, *(u16 *)(tf + 26) = 5, *(u16 *)(tf + 28) = 1, tf[32] = 'A', tf[33] = 'C';
+    *(u32 *)(tf + 34) = (u32)cd, *(u16 *)(tf + 38) = 2, *(u32 *)(tf + 40) = (u32)loc, *(u32 *)(tf + 44) = (u32)sp, *(u32 *)(tf + 48) = (u32)kn;
+    C(Gfx, -480, _r[A1] = (u32)tf);
+    it[0] = 2, it[2] = 0, *(u32 *)(it + 8) = (u32)&ta, *(u32 *)(it + 12) = (u32)"ABCA";
+    u32 n = C(Int, -330, _r[A0] = (u32)it), old = *(u32 *)((u8 *)rp + 52);
+    apen(rp, 0), rect(rp, 180, 80, 220, 95);
+    C(Int, -216, _r[A0] = (u32)rp, _r[A1] = (u32)it, _r[D0] = 180, _r[D1] = 82);
+    int good = pen(180, 84) == 0 && pen(181, 82) == 2 && pen(183, 89) == 2 && pen(184, 84) == 0 && pen(195, 84) == 2 && pen(196, 84) == 0;
+    ok("own font", good && n == 16 && old == *(u32 *)((u8 *)rp + 52), n, (u32)good);
+    C(Gfx, -486, _r[A1] = (u32)tf);
+    static u32 io[10];
+    u32 a[2], b[2], least = ~0u;
+    C(Sys, -444, _r[A0] = (u32)"timer.device", _r[A1] = (u32)io);
+    void *Tim = (void *)io[5];
+    C(Tim, -66, _r[A0] = (u32)a);
+    for (int i = 0; i < 200; i++) {     /* (the shortest step: a display's answer may come between two) */
+        C(Tim, -66, _r[A0] = (u32)b);
+        u32 d = (b[0] - a[0]) * 1000000 + b[1] - a[1];
+        if (d && d < least)
+            least = d;
+        a[0] = b[0], a[1] = b[1];
+    }
+    ok("fine time", least < 9000 && b[1] < 1000000, least, b[1]);
+    C(Sys, -450, _r[A1] = (u32)io);
+}
 /* more big blocks than a process has regions (23.34) */
 static void check_blocks(void)
 {
@@ -540,6 +578,7 @@ int gmain(void)
     C(Gfx, -498, _r[A0] = ras, _r[D0] = 200, _r[D1] = 100);
     check_shapes();
     check_cgx((u8 *)rp);
+    check_ownfont((u8 *)rp);
     check_blocks();
     check_icon();
     check_keys();

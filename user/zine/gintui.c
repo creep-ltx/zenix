@@ -812,7 +812,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P8(w, WD_BlockPen) = bpen == 255 ? P8(s, SC_BlockPen) : (u8)bpen;
     P32(w, WD_WScreen) = (u32)s;
     P32(w, WD_RPort) = (u32)g->rp;
-    P32(w, WD_IFont) = P32(G.gfx, ZO_GfxBase_DefaultFont);
+    u8 *wf = scr_font(s);               /* (the screen's font: RKRM Libraries, table 3-4; 23.35) */
+    P32(w, WD_IFont) = (u32)wf;
     P32(w, WD_WLayer) = (u32)g->layer;
     P16(w, WD_MinWidth) = (u16)minw, P16(w, WD_MinHeight) = (u16)minh;
     P16(w, WD_MaxWidth) = (u16)maxw, P16(w, WD_MaxHeight) = (u16)maxh;
@@ -825,7 +826,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P8(rp, RP_BgPen) = (u8)g->pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
     P8(rp, RP_DrawMode) = 1;            /* JAM2 */
     P32(rp, RP_linpatcnt) = 0x0F000001, P16(rp, RP_LinePtrn) = 0xFFFF;
-    c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
+    c_SetFont(rp, wf);
     P32(g->layer, 12) = (u32)rp;        /* the Layer's rp and its window */
     P32(g->layer, 40) = (u32)w;
     if (g->irp) {                       /* GZZ (14.3): the program draws on the inside, the frame on the border */

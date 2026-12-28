@@ -102,6 +102,7 @@ typedef signed char s8;
 #define RP_cp_x 36
 #define RP_cp_y 38
 #define RP_Font 52
+#define RP_TxBaseline 62
 #define RP_SIZEOF 100
 #define LY_MinX 16                      /* a Layer's bounds (Rectangle at 16) */
 #define LY_BackFill 118

@@ -29,20 +29,36 @@ u8 *gx_console;                         /* console.device's, for RawKeyConvert o
 static struct { u8 *io; u32 due; } pend[NPEND];
 
 /* ---- the clock ---- */
-static u32 base_sec, base_tick;
-static int clock_set;
+/* the system time to the microsecond (23.35: in steps of 10 ms a speed test's short loop took no time at all): the seconds
+ * and E-clock steps counted on at every look; after a long silence (the E-clock's 32 bits last 100 minutes) by the
+ * ticks, which also say after 3 seconds whether the E-clock is an NTSC machine's. An interrupt's look changes nothing */
+static u32 t_sec, t_ec, t_last, t_tick, t_hz, t_n, t_d;
 void gx_systime(u32 *tv)
 {
-    u32 now = gx_now();
-    if (!clock_set) {
+    int was = gx_async ? 0 : gx_ints_hold(1);
+    u32 now = gx_now(), ec = sys_hrtime();
+    if (!t_hz) {
         u32 t = zlocal(sys_time());         /* (AmigaOS's clock keeps local time: D128) */
-        base_sec = t > 252460800u ? t - 252460800u : 0;     /* seconds since 1978-01-01 */
-        base_tick = now;
-        clock_set = 1;
+        t_sec = t > 252460800u ? t - 252460800u : 0;     /* seconds since 1978-01-01 */
+        t_hz = EFREQ, t_tick = now, t_last = ec;
     }
-    u32 d = now - base_tick;
-    tv[0] = base_sec + d / 100;
-    tv[1] = d % 100 * 10000;
+    u32 n = now - t_tick, d = ec - t_last, sec = t_sec, e = t_ec;
+    if (n > 300000)
+        sec += n / 100;
+    else if ((s32)d > 0 || n > 100) {
+        e += d % t_hz;
+        sec += d / t_hz + e / t_hz;
+        e %= t_hz;
+    }
+    u32 ms = e * 1000;
+    tv[0] = sec;
+    tv[1] = ms / t_hz * 1000 + ms % t_hz * 1000 / t_hz;
+    if (gx_async)
+        return;
+    t_sec = sec, t_ec = e, t_tick = now, t_last = ec;
+    if (t_n < 300 && n < 300000 && (t_n += n, t_d += d, t_n >= 300) && t_d / t_n > 7126)
+        t_hz = 715909, t_ec = t_ec < t_hz ? t_ec : 0;
+    gx_ints_hold(was);
 }
 static u32 ec_hi, ec_last;
 static int ec_used;                     /* ReadEClock or an E-clock unit was used: its wrap watched at every look */

@@ -145,6 +145,44 @@ void c_FreeVec(u32 p)
         zx_FreeMem(p - 4, *(u32 *)(p - 4));
 }
 
+/* AllocEntry(memList a0) (-222): a new MemList (the node copied) whose entries hold the memory each one asks for; if
+ * one fails, everything is given back and the answer is that entry's requirements with bit 31 set (the autodoc);
+ * FreeEntry(memList a0) (-228): each entry's memory and the list itself */
+u32 c_AllocEntry(const u8 *ml)
+{
+    if (!ml)
+        return 0x80000000u;
+    u32 n = *(const zu16 *)(ml + ZO_MemList_ml_NumEntries);
+    u8 *nl = (u8 *)zx_AllocMem(ZO_MemList_ml_ME + n * 8, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!nl)
+        return 0x80000000u | MEMF_PUBLIC;
+    zmemcpy(nl, ml, ZO_MemList_ml_ME);
+    for (u32 i = 0; i < n; i++) {
+        u32 reqs = *(u32 *)(ml + ZO_MemList_ml_ME + 8 * i), len = *(u32 *)(ml + ZO_MemList_ml_ME + 8 * i + 4);
+        u32 m = len ? zx_AllocMem(len, reqs) : 0;
+        if (len && !m) {
+            for (u32 k = 0; k < i; k++)
+                if (*(u32 *)(nl + ZO_MemList_ml_ME + 8 * k + 4))
+                    zx_FreeMem(*(u32 *)(nl + ZO_MemList_ml_ME + 8 * k), *(u32 *)(nl + ZO_MemList_ml_ME + 8 * k + 4));
+            zx_FreeMem((u32)nl, ZO_MemList_ml_ME + n * 8);
+            return 0x80000000u | reqs;
+        }
+        *(u32 *)(nl + ZO_MemList_ml_ME + 8 * i) = m;
+        *(u32 *)(nl + ZO_MemList_ml_ME + 8 * i + 4) = len;
+    }
+    return (u32)nl;
+}
+void c_FreeEntry(u8 *ml)
+{
+    if (!ml)
+        return;
+    u32 n = *(const zu16 *)(ml + ZO_MemList_ml_NumEntries);
+    for (u32 i = 0; i < n; i++)
+        if (*(u32 *)(ml + ZO_MemList_ml_ME + 8 * i) && *(u32 *)(ml + ZO_MemList_ml_ME + 8 * i + 4))
+            zx_FreeMem(*(u32 *)(ml + ZO_MemList_ml_ME + 8 * i), *(u32 *)(ml + ZO_MemList_ml_ME + 8 * i + 4));
+    zx_FreeMem((u32)ml, ZO_MemList_ml_ME + n * 8);
+}
+
 void c_CopyMem(u32 s, u32 d, u32 n)
 {
     zmemcpy((void *)d, (const void *)s, n);

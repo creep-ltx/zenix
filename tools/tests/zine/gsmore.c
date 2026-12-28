@@ -126,6 +126,7 @@ u32 gmain(void)
     pr("gsmore: bar %ld\n", P8(Cs, 30), 0, 0, 0);
     w1 = window(Cs, 10, 20, 180, 100, "w1", 4);
     pr("gsmore: border %ld\n", w1 ? P8(w1, 55) : 0, 0, 0, 0);
+    pr("gsmore: window font %ld %ld\n", P32(P32(w1, 50), 52) == (u32)font, P32(w1, 128) == (u32)font, 0, 0);   /* (table 3-4) */
     u8 *cm = (u8 *)P32(Cs, 48);
     s32 p1 = (s32)C(Gfx, -954, _r[A0] = (u32)cm, _r[D0] = (u32)-1, _r[D1] = 0xFFFFFFFFu, _r[D2] = 0xFFFFFFFFu,
                     _r[D3] = 0xFFFFFFFFu, _r[D4] = 0);

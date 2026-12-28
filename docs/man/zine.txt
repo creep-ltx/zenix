@@ -203,7 +203,8 @@ DESCRIPTION
     largest free block (a program that quits at once for want of
     memory shows why).
 
-    ZINE is being built (DESIGN D29): real demos run in FS-UAE.
+    ZINE is being built (DESIGN D29): real demos run in FS-UAE and on
+    an A1200 with a PiStorm.
 
     Ctrl-Amiga-Amiga while the program runs restarts the machine into
     Zenix.

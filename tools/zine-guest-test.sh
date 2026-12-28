@@ -960,7 +960,7 @@ j_checks() {    # $1 the part
     read -r f t < <(grep -a 'gdbuf: frames' "$L" | sed -n 2p | sed 's/.*frames \([0-9]*\) ticks \([0-9]*\).*/\1 \2/')
     [ -n "$f" ] && [ "$f" = 750 ] && [ "$t" -gt 0 ] && [ $((f * 50 / t)) -ge 48 ]
     check "$1: gdbuf tof (ChangeScreenBuffer, WaitTOF): 750 frames in ${t-?} ticks (WaitTOF in step with the frames)" $?
-    has '^gsmore: font 9$' && has '^gsmore: bar 11$' && has '^gsmore: border 12$'
+    has '^gsmore: font 9$' && has '^gsmore: bar 11$' && has '^gsmore: border 12$' && has '^gsmore: window font 1 1$'
     check "$1: SA_Font (zfixed 9 from diskfont): BarHeight 11, a window's BorderTop 12 (WBorTop + 9 + 1)" $?
     has '^gsmore: pens 31 30 -1 31$'; check "$1: ObtainPen(-1) gives free pens from the top (31, 30), an exclusive one taken refused, ReleasePen" $?
     has 'zine: gsmore: screen 0 256 x 200 depth 5 (its own screen, lores)'; check "$1: a 256-pixel screen is displayd's own (centred)" $?
@@ -1059,7 +1059,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
@@ -1110,7 +1110,7 @@ c_checks() {    # $1 the part
     has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
+    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'own font' 'fine time' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
         'interleaved screen' locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
@@ -1600,7 +1600,7 @@ EOS
         if [ -z "${NOAMINET-}" ]; then
             has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
             check "m: VClock under memory protection (GZZ, Area), ended by its Quit" $?
-            for t in gzz area shapes region template clipblit scroll cybergraphics 'cybergraphics says no' 'many big blocks' icon keys getvar exnext assign locale; do
+            for t in gzz area shapes region template clipblit scroll cybergraphics 'cybergraphics says no' 'own font' 'fine time' 'many big blocks' icon keys getvar exnext assign locale; do
                 has "^ggfx: $t ok\$"; check "m: ggfx $t" $?
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?

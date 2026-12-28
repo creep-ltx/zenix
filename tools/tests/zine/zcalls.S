@@ -152,6 +152,20 @@ main:
     jsr     LVO_FindPort(%a6)
     tst.l   %d0
     bne     fail
+    lea     memlist(%pc),%a0    /* AllocEntry: a list of its own, both entries' memory in it; FreeEntry (23.35) */
+    jsr     -222(%a6)
+    tst.l   %d0
+    ble     fail
+    move.l  %d0,%a0
+    cmp.w   #2,14(%a0)
+    bne     fail
+    tst.l   16(%a0)
+    beq     fail
+    tst.l   24(%a0)
+    beq     fail
+    cmp.l   #200,28(%a0)
+    bne     fail
+    jsr     -228(%a6)
     STEP    4                   /* the debug serial port: a line out, a byte maybe in */
     jsr     LVO_RawIOInit(%a6)
     jsr     LVO_RawMayGetChar(%a6)
@@ -199,6 +213,12 @@ main:
     lea     V_buf(%a4),%a0
     lea     myname(%pc),%a1
     bsr     streq
+    bne     fail
+    jsr     -600(%a6)           /* GetProgramDir: a lock, the same at every call (23.35) */
+    move.l  %d0,%d5
+    beq     fail
+    jsr     -600(%a6)
+    cmp.l   %d0,%d5
     bne     fail
     STEP    8                   /* ReadArgs on "one two TO=dest NUM 42 QUIET" */
     moveq   #5,%d0
@@ -597,6 +617,9 @@ m_util:   .asciz "zcalls: utility.library's tags, division, multiply, Stricmp an
 m_math:   .asciz "zcalls: the six math libraries computed\n"
 m_fail:   .asciz "zcalls: a step failed\n"
     .even
+memlist:  .space 14           /* a MemList: 100 bytes cleared, 200 of any */
+          .word 2
+          .long 0x10001, 100, 0, 200
 ta_topaz: .long 0
           .word 8, 0
 ta_none:  .long 0

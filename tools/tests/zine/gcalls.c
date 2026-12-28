@@ -1017,6 +1017,14 @@ int gmain(void)
     if (cm)
         C(Sys, -210, _r[A1] = (u32)cm, _r[D0] = 100000);
     ok("chip reads", cm && !bad, bad, sum);
+    ok("no Akiko", *(volatile u16 *)0xB80002 != 0xCAFE, *(volatile u16 *)0xB80002, 0);       /* (StoneBench's look, 23.35) */
+    /* the only task, woken, is running: its own SetTaskPri must not list it as ready too (AIBB, 23.35) */
+    u8 *me = (u8 *)C(Sys, -294, _r[A1] = 0);
+    C(Dos, -198, _r[D1] = 2);
+    u32 ts = me[15];
+    C(Sys, -300, _r[A1] = (u32)me, _r[D0] = 5), C(Dos, -198, _r[D1] = 2), C(Dos, -198, _r[D1] = 2);
+    C(Sys, -300, _r[A1] = (u32)me, _r[D0] = 0);
+    ok("a woken task runs", ts == 2 && me[15] == 2, ts, me[15]);
     /* what old programs look for in a machine: an A3000's and A4000's chips (none there), the Kickstart's size (22.11);
      * under memory protection these reads ended the program */
     volatile u8 *rv = (volatile u8 *)0xDE0003;

@@ -1065,7 +1065,7 @@ above where marked; the rest:
 | 7: the right button and `RMBTRAP` | `WF_RMB` (13.2) |
 | 8: `FP_DEPTH` with hidden windows, focus, `STACK_DEPTH`'s meaning | done by the server on shown windows, the focus kept; `STACK_DEPTH` withdrawn (never used) |
 | 9: `ReportMouse` later | `WS_FLAGS` (13.2) |
-| 10: timer clock and rules | one clock: the wall time read once at the start plus the 100 Hz ticks since (`IM_Seconds/Micros`, `GetSysTime`, `TR_GETSYSTIME`, `WAITUNTIL` all from it; 10 ms resolution, said in the notes); `ReadEClock` from `hrtime` widened to 64 bits at every look (the runtime looks at least each idle wake, far under its 1.7-hour wrap); `CmpTime`'s sign as the autodoc's (+1 when dest is less); `CheckIO`, `AbortIO` (`IOERR_ABORTED` -2, the request replied), `WaitIO` taking the reply off its port; due requests are replied also from `GetMsg`, `SetSignal` and `CheckIO` (a polling program); the E-clock frequency stays PAL's (709,379) on every machine in this step (said) |
+| 10: timer clock and rules | one clock: the wall time read once at the start plus the 100 Hz ticks since (`IM_Seconds/Micros`, `GetSysTime`, `TR_GETSYSTIME`, `WAITUNTIL` all from it; 10 ms resolution; the system time by the E-clock since 23.35); `ReadEClock` from `hrtime` widened to 64 bits at every look (the runtime looks at least each idle wake, far under its 1.7-hour wrap); `CmpTime`'s sign as the autodoc's (+1 when dest is less); `CheckIO`, `AbortIO` (`IOERR_ABORTED` -2, the request replied), `WaitIO` taking the reply off its port; due requests are replied also from `GetMsg`, `SetSignal` and `CheckIO` (a polling program); the E-clock frequency stays PAL's (709,379) on every machine in this step (said) |
 | 11: `EasyRequest` modal | while a requester is open the guest's other windows' input is dropped; it is centred on its window, the pump and the other windows' showing run on; `-1` when it cannot open; `SysReqHandler` answers -2 while there is no answer yet |
 | 12: GadTools' and menus' details | sliders and scrollers: `GADGETDOWN` only with `GA_Immediate`, `GADGETUP` only with `GA_RelVerify`, `MOUSEMOVE` only when the level changes, codes as signed words; the cycle's Shift+click goes back; `CHECKIT` without `MENUTOGGLE` only sets; a shortcut that picks is not also given as a key; a disabled item's shortcut does nothing; a menu closed without a pick gives no `MENUNULL` message (the bar does not say; step (c) if a program needs it); one pick a message |
 | 13: resize, missing calls, clipping | `WS_FRAME` `FP_SIZE` for the size gadget; `MoveWindow`, `WindowToFront`/`Back`, `SetPointer`/`ClearPointer` (accepted, the desktop's pointer kept), `AllocRemember`/`FreeRemember`, `TextExtent`, `GetRGB4`, `GetBitMapAttr` added; gadget text cut to its gadget's box; BOOPSI, `ClipBlit`, the blits, `Area*` stay steps (c)/(e) as section 9 says |
@@ -4348,3 +4348,23 @@ already holds (at most a quarter of the free memory), and big blocks share it.
 
 **Checks:** `ggfx` ("cybergraphics": each call by a pen's own colour, read back; "cybergraphics says no"; "many big blocks": 24 of 40 to
 63 KB) in parts b and m of `tools/zine-guest-test.sh`.
+
+### 23.35 Two benchmarks: AIBB 6.5 and StoneBench 1.99 (2026-12-29)
+
+The partner wanted their numbers in Zenith beside AmigaOS's. Neither got as far as a number at first. What they needed:
+
+- **A task that is woken while it runs** was put on the ready list twice when it then changed its own priority, and waited
+  for ever (AIBB). `switch_to` marks the running task as running also when it stays the one that runs.
+- **An IntuiText's own font** (`ITextFont`) is used by `PrintIText`, by gadgets' texts and by `IntuiTextLength`; it was always
+  topaz 8 before.
+- **A window's RastPort and `IFont` have the font its screen was opened with** (RKRM Libraries, table 3-4), else the default font.
+- **The system time has microseconds**: `GetSysTime` and `TR_GETSYSTIME` count the E-clock instead of the 100 Hz ticks.
+- **A read at `$B80000`**, where a CD32 has its Akiko, gives what an empty page gives (kernel/signal.c), as chip RAM's do
+  (22.14): programs look for the chip there.
+- **Whole-machine mode**: `AllocEntry`, `FreeEntry` (shared with guest mode, `bmem.c`) and `GetProgramDir`.
+
+**What does not work:** AIBB's "CPU Clock" and "FPU Clock" say "InfMHz". It starts CIA-B's timer A by hand with the interrupts off,
+runs a loop and reads the timer; a guest's CIA page is its own memory, where nothing counts. Its tests use timer.device.
+
+**Checks:** `gcalls` ("no Akiko", "a woken task runs"), `ggfx` ("own font", "fine time") and `gsmore` ("window font") in
+`tools/zine-guest-test.sh`; `zcalls` (the three calls) in `tools/zine-emu-test.sh`.

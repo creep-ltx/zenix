@@ -628,6 +628,8 @@ zb_putch:
     CF  zs_AllocAbs, c_AllocAbs, 2, %d0, %a1
     CF  zs_FreeMem, zx_FreeMem, 2, %a1, %d0
     CF  zs_AvailMem, c_AvailMem, 1, %d1
+    CF  zs_AllocEntry, c_AllocEntry, 1, %a0
+    CF  zs_FreeEntry, c_FreeEntry, 1, %a0
     CF  zs_Insert, c_Insert, 3, %a0, %a1, %a2
     CF  zs_AddHead, c_AddHead, 2, %a0, %a1
     CF  zs_AddTail, c_AddTail, 2, %a0, %a1
@@ -889,6 +891,7 @@ zs_ReleaseSemaphore:
     CF  zs_FRead, c_FRead, 4, %d1, %d2, %d3, %d4
     CF  zs_FWrite, c_FWrite, 4, %d1, %d2, %d3, %d4
     CF  zs_GetProgramName, c_GetProgramName, 2, %d1, %d2
+    CF  zs_GetProgramDir, c_GetProgramDir, 0
     CF  zs_GetArgStr, c_GetArgStr, 0
     CF  zs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
     CF  zs_FreeArgs, c_FreeArgs, 1, %d1

@@ -80,7 +80,9 @@ void gx_bevel(u8 *rp, int x, int y, int w, int h, int recessed)
     line(rp, b, x + w - 2, y + 1, x + w - 2, y + h - 1);
 }
 
-/* IntuiText chains (PrintIText's): each at its own offset, topaz 8, its pens and mode; the text's top at y */
+u32 g_OpenFont(const u8 *ta);
+/* IntuiText chains (PrintIText's): each at its own offset, its pens and mode, in its own font (23.35) or else the
+ * RastPort's; the text's top at y */
 void gx_itext(u8 *rp, const u8 *it, int x, int y)
 {
     for (int k = 0; it && k < 1000 && c_TypeOfMem((u32)it); k++, it = (const u8 *)P32(it, IT_Next)) {
@@ -90,8 +92,13 @@ void gx_itext(u8 *rp, const u8 *it, int x, int y)
         P8(rp, RP_FgPen) = P8(it, IT_FrontPen);
         P8(rp, RP_BgPen) = P8(it, IT_BackPen);
         P8(rp, RP_DrawMode) = P8(it, IT_DrawMode);
-        c_Move(rp, (u32)(x + S16(it, IT_Left)), (u32)(y + S16(it, IT_Top) + 6));
+        u8 *old = (u8 *)P32(rp, RP_Font), *f = P32(it, IT_Font) ? (u8 *)g_OpenFont((const u8 *)P32(it, IT_Font)) : 0;
+        if (f)
+            c_SetFont(rp, f);
+        c_Move(rp, (u32)(x + S16(it, IT_Left)), (u32)(y + S16(it, IT_Top) + S16(rp, RP_TxBaseline)));
         c_Text(rp, (const u8 *)t, strlen(t));
+        if (f)
+            c_SetFont(rp, old), c_CloseFont(f);
     }
 }
 
@@ -1036,9 +1043,16 @@ void g_PrintIText(u8 *rp, const u8 *it, s16 x, s16 y)
     S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
     drew_rp(rp, 0, 0, 0, 0);
 }
-/* IntuiTextLength(itext a0) (-330): the first IntuiText's width in topaz 8 */
+/* IntuiTextLength(itext a0) (-330): the first IntuiText's width in its font, or the system's */
 u32 g_IntuiTextLength(const u8 *it)
 {
     const char *t = it ? (const char *)P32(it, IT_Text) : 0;
-    return t ? (u32)strlen(t) * 8 : 0;
+    if (!t)
+        return 0;
+    u8 rp[RP_SIZEOF], *f = P32(it, IT_Font) ? (u8 *)g_OpenFont((const u8 *)P32(it, IT_Font)) : 0;
+    P32(rp, RP_Font) = f ? (u32)f : P32(G.gfx, ZO_GfxBase_DefaultFont);
+    u32 n = c_TextLength(rp, t, (u16)strlen(t));
+    if (f)
+        c_CloseFont(f);
+    return n;
 }
