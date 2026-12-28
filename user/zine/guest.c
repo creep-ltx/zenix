@@ -54,6 +54,8 @@ void gx_missing_c(u32 slot)
         if (!b || slot >= (u32)b || slot < (u32)b - P16(b, ZO_Library_lib_NegSize))
             continue;
         u32 off = (u32)b - slot;
+        if (b == G.gfx && off == 222)   /* a picture of the program's own Copper list (AMOS): no window can show it */
+            gx_need("its own display: LoadView", slot);
         const char *fn = zl_name(libname[i], off);
         if (!fn)
             fn = zl_name40(libname[i], off);
@@ -815,8 +817,20 @@ u32 g_SetFunction(u8 *lib, s32 off, u32 fn)
     if (gl_slot(lib, (u32)-(s16)off))
         gl_need();                      /* (a slot patched before its first call: its real vector first) */
     u8 *slot = lib + (s16)off;
-    u32 old = P16(slot, 0) == 0x4EF9 ? P32(slot, 2) : (u32)slot;   /* (a "jsr stop" slot: the slot itself, which
-                                                                     * stops as the call it is) */
+    u32 old = P32(slot, 2);
+    if (old == (u32)gx_trace) {         /* (a traced call's own target; the new one is not traced) */
+        for (int i = 0; i < G_NMAX; i++)
+            if (gtr[i].base == lib)
+                old = gtr[i].to[-(s16)off / 6];
+    } else if (P16(slot, 0) != 0x4EF9 && old != (u32)gx_missing)
+        old = (u32)slot;                /* (a loader's "jsr": the slot itself) */
+    else if (P16(slot, 0) != 0x4EF9) {       /* a call guest mode lacks: a stub that stops as the call it is (the slot itself
+                                         * would be the new function: AMOS's LoadView then called itself for ever) */
+        extern void gx_missing_old(void);
+        u32 t = gx_alloc(10, MEMF_PUBLIC);
+        if (t)
+            P16(t, 0) = 0x4EB9, P32(t, 2) = (u32)gx_missing_old, P32(t, 6) = (u32)slot, old = t;
+    }
     P16(slot, 0) = 0x4EF9, P32(slot, 2) = fn;
     P8(lib, ZO_Library_lib_Flags) |= 2;  /* LIBF_CHANGED */
     sys3(103, GUEST_CACHE_OP, 0, 0);

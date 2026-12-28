@@ -28,6 +28,37 @@ lcall:
     .data
 lcall_d1: .long 0
 
+/* gcalls (d29 16.25): keeps(base, lvo): the vector called with d0, d1, a0 and a1 known; which of them it changed, bits 0-3 */
+    .text
+    .globl  keeps
+keeps:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  48(%sp),%a6             /* base */
+    move.l  52(%sp),%d2             /* lvo */
+    pea     1f(%pc)
+    pea     0(%a6,%d2.l)
+    move.l  #0x11223344,%d0
+    move.l  #0x55667788,%d1
+    move.l  #0x00ABCDE0,%a0
+    move.l  #0x00FEDCB0,%a1
+    rts
+1:  moveq   #0,%d2
+    cmp.l   #0x11223344,%d0
+    beq.s   2f
+    addq.l  #1,%d2
+2:  cmp.l   #0x55667788,%d1
+    beq.s   3f
+    addq.l  #2,%d2
+3:  cmp.l   #0x00ABCDE0,%a0
+    beq.s   4f
+    addq.l  #4,%d2
+4:  cmp.l   #0x00FEDCB0,%a1
+    beq.s   5f
+    addq.l  #8,%d2
+5:  move.l  %d2,%d0
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
 /* ggfx (14.8): a Hook's entry (a0 the hook, a1 a character): the character stored at the hook's h_Data, which moves
  * on (FormatDate's and FormatString's output collected) */
     .text

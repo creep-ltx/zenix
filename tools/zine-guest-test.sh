@@ -147,6 +147,8 @@ send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gcalls take; echo take-rc=$?-$((40+38))\r
 wait -78 60
+send zine -g /tests/zine/gcalls patch; echo patch-rc=$?-$((40+37))\r
+wait -77 60
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
@@ -1018,14 +1020,16 @@ hello_checks() {    # $1 the part
     has '^ghello: mem and delay ok$'; check "$1: AvailMem and Delay" $?
     has '^ghello: supervisor ok$'; check "$1: Supervisor() with movec VBR and rte (K2: privileged instructions to the guest)" $?
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
-    has 'zine: gmiss called graphics.library LoadView (offset -222), which guest mode does not have yet' && has '^gmiss-rc=3-43'
+    has 'zine: gmiss called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
+    has '^gcalls: patched call ok$' && has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^patch-rc=3-77'
+    check "$1: a call guest mode lacks, patched by the program; the old one (LoadView: a display of its own) ends it with zine -t (status 3)" $?
 }
 
 calls_checks() {    # $1 the part
-    for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
+    for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \

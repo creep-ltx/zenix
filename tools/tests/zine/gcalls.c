@@ -12,6 +12,7 @@ typedef unsigned char u8;
 u32 lcall(void *base, s32 lvo, u32 *r);         /* ggadc.S */
 enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
 static void *Sys, *Dos, *Int, *Gfx;
+static int drawing;             /* "draw": the drawing checks alone, for the whole-machine mode (d29 16.25) */
 
 void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
 void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
@@ -422,6 +423,8 @@ static void check_gfx(void)
        (*(u32 **)(tf + 40))[224] == (*(u32 **)(tf + 40))[0x81 - 32], *(u8 *)(tf + 33), (*(u32 **)(tf + 40))[0xA9 - 32]);
     ok("fontextent", tf && *(u16 *)te == 8 && *(u16 *)(te + 2) == 8 && *(s16 *)(te + 6) == -6, *(u16 *)te, *(u16 *)(te + 2));
     C(Gfx, -924, _r[A0] = bm), C(Gfx, -924, _r[A0] = tm);
+    if (drawing)
+        return;
     static u8 pf[232];
     u32 r = C(Int, -132, _r[A0] = (u32)pf, _r[D0] = 232);
     ok("getprefs", r == (u32)pf && pf[0] == 8 && *(u16 *)(pf + 110) == 0xAAA, pf[0], *(u16 *)(pf + 110));
@@ -445,7 +448,7 @@ static void check_parts(void)
         C(Sys, -210, _r[A1] = p, _r[D0] = 100000);
     }
     u32 a1 = C(Sys, -216, _r[D1] = 0);
-    ok("freed in parts", p && !sum && a1 + 4096 > a0, sum, a0 - a1);
+    ok("freed in parts", p && !sum && a1 + 8192 > a0, sum, a0 - a1);   /* (the runtime may take a block of its own meanwhile) */
     void *rx = (void *)C(Sys, -552, _r[A1] = (u32)"rexxsyslib.library", _r[D0] = 0);
     static u8 mp[34];
     u32 s = rx ? C(rx, -228, _r[A0] = (u32)mp, _r[A1] = (u32)"GCALLS") : 99;
@@ -483,6 +486,8 @@ static void check_layer(void)
     u32 del = C(L, -90, _r[A1] = l) && !*(u32 *)li;
     C(L, -150, _r[A0] = li), C(Gfx, -924, _r[A0] = bm);
     ok("own layer", all == 72 && in == 72 && wl && del, all, in);
+    if (drawing)
+        return;
     static u8 mn[30], it[2][34], sub[34];
     *(u32 *)(mn + 18) = (u32)it[0], *(u32 *)it[0] = (u32)it[1], *(u32 *)(it[1] + 28) = (u32)sub;
     #define IA(n) C(Int, -144, _r[A0] = (u32)mn, _r[D0] = (n))
@@ -832,6 +837,13 @@ static void check_input(void)
     C(Sys, -672, _r[A0] = (u32)mp);
 }
 /* a vertical blank server: Z set, the next one's turn */
+/* OwnBlitter, WaitBlit and DisownBlitter change no register (measured on Kickstart 3.2.1; AMOS counts on it) */
+u32 keeps(void *base, s32 lvo);         /* ggadc.S */
+static void check_keeps(void)
+{
+    u32 o = keeps(Gfx, -456), w = keeps(Gfx, -228), d = keeps(Gfx, -462);
+    ok("blitter calls keep registers", !(o | w | d), o << 8 | w, d);
+}
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
 
@@ -843,10 +855,27 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
-    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "take" or nothing */
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "draw", "patch", "take" or nothing */
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
+        pr("gcalls: end\n", 0, 0, 0);
+        return 0;
+    }
+    if (as && as[0] == 'd') {
+        drawing = 1;
+        check_keeps();
+        check_gfx();
+        check_layer();
+        check_lines();
+        pr("gcalls: end\n", 0, 0, 0);
+        return 0;
+    }
+    if (as && as[0] == 'p') {           /* "patch": LoadView, which window mode lacks, patched; the old one ends the program */
+        extern void vblank(void);
+        void (*old)(void) = (void (*)(void))C(Sys, -420, _r[A1] = (u32)Gfx, _r[A0] = (u32)-222, _r[D0] = (u32)vblank);
+        ok("patched call", old && !C(Gfx, -222), (u32)old, 0);
+        old();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -856,6 +885,7 @@ int gmain(void)
         for (;;)
             ;
     }
+    check_keeps();
     check_exec();
     check_dates();
     check_items();

@@ -604,7 +604,8 @@ are given.
   the C stack) moves into `user/zine/zcf.i`, included by both `.S` files. **New, guest only** (the "(2')" of 3.3):
   `guest.c` (the start, the prefix, the loader's memory, the bases and their jump tables, the stop line),
   `gexec.c` (tasks as coroutines, signals, ports, the arenas, `Forbid`/`Disable` as counters), `gdos.c` (files),
-  `gintui.c` (intuition and graphics glue: the public screen, windows, the frame, IDCMP, the canvas), `gstub.S`
+  `gintui.c` (intuition and graphics glue: the public screen, windows, the frame, IDCMP, the canvas; its drawing calls are in
+  `gdraw.c` since 2026-12-28, which the whole-machine mode's layers.library shares, d29 16.25), `gstub.S`
   (the stubs, the switch, the fault entry). Tasks and dos are written again rather than shared: the take-over ones
   are built around the supervisor switch and the in-memory volume (3.3's "where a function mixes"); sharing them is
   later work, and the rule stays: a fix to a shared function helps both.
@@ -3879,7 +3880,7 @@ looked wrong:
 | ViewTEK 2.1, FreeCell 1.8, On The Ball 1.30 | run (their first windows seen, not all they do) |
 | Klondike92 | runs; its table is empty until New Game is picked, on AmigaOS too |
 | MegaBall AGA | gets to its title screen, then wants hardware sprites (`AllocSpriteDataA`): it needs the whole machine (`zine -t`) |
-| ProTracker 3.15, ABank 1.1 (AMOS) | end by a fault, both write the chips themselves: `zine -t` |
+| ProTracker 3.15, ABank 1.1 (AMOS) | end by a fault, both write the chips themselves: `zine -t` (AMOS programs there: d29 16.25) |
 | NComm 3.07 | stops: no serial.device in guest mode |
 
 What it found:
@@ -4118,3 +4119,19 @@ from the next `MrgCop`). `nextLine`, `lastColor` and `sprRsrvd` are not used: no
 
 **Size:** zgels.library 5,652 bytes, zscreen.library 48,064 (46,812 before). **Checks:** `ggels`' 906 lines the same as 3.2.1's (parts m and f of
 `tools/zine-guest-test.sh`; `tools/tests/zine/ggels.txt`); a VSprite shown and taken off (`gsmore`'s key v in `tools/zine-desk-test.sh`).
+
+### 23.25 A patched call that guest mode lacks; LoadView (2026-12-28)
+
+An AMOS game in a window showed an empty strip and stood still. AMOS patches graphics' `LoadView` with SetFunction and
+calls the old one from its patch. For a call guest mode lacks, `g_SetFunction` answered the slot itself, which was by then a
+jump to the patch: the patch called itself for ever. Now the answer is a small stub that remembers the slot
+(`gx_missing_old`, gstub.S) and stops the guest with that call's name, as calling it unpatched does. This held for any
+missing call a program patched.
+
+`LoadView` itself, patched or not, now says what to do instead of only naming the call: "needs the whole machine (its own
+display: LoadView at ...): zine -t NAME". A program calls it to show a picture through a Copper list of its own, which no
+window can show. Zenith's Amiga Programs shows the line when the program ends. AMOS programs run with `zine -t` (d29 16.25).
+
+**Size:** `/lib/zine/guest` 254,904 bytes.
+
+**Checks:** `gcalls patch` and gmiss (now `QBlit`) in parts a and m of `tools/zine-guest-test.sh`.

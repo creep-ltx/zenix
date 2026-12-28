@@ -2252,7 +2252,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # ---- ZINE's guest mode (DESIGN D57, docs/d57-zine-guest.md 12): /lib/zine/guest, an ordinary user program (ZEXE,
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
-GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
+GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gstub.o \
              $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
@@ -2261,7 +2261,7 @@ $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h user/zine/b
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
-$(BUILD)/gq-gmores.o: user/zine/gmore.S user/zine/zcf.i | $(BUILD)
+$(BUILD)/gq-gmores.o: user/zine/gmore.S user/zine/zcf.i user/zine/zhook.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 $(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -2277,7 +2277,7 @@ $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
-GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels
+GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels tlayers
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -2287,6 +2287,14 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/$*.S -o $(BUILD)/zlibs/$*-s.o
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
+# layers for the whole-machine mode (d29 16.25): the window mode's drawing files built once more, what is not called left out
+TLSRC := bdraw butil glayer garea gdraw gmore gutil g47
+$(BUILD)/zlibs/tlayers.library: user/zine/libs/tlayers.c user/zine/libs/tlayers.S $(TLSRC:%=user/zine/%.c) user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zlibs
+	for f in $(TLSRC:%=user/zine/%.c) user/zine/libs/tlayers.c user/zine/libs/zlibc.c; do $(CC) $(ZLCF) -ffunction-sections -fdata-sections -c $$f -o $(BUILD)/zlibs/tl-$$(basename $$f .c).o || exit 1; TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/tl-$$(basename $$f .c).o || exit 1; done
+	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/tlayers.S -o $(BUILD)/zlibs/tl-s.o
+	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tl_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tl-s.o $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o $(LIBGCC) -o $(BUILD)/zlibs/tlayers.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/tlayers.o $@
 # the runtime's devices from files (17.6: clipboard.device), built as the libraries are
 GUESTDEVS := clipboard console
 $(BUILD)/zlibs/%.device: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)

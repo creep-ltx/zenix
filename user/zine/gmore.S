@@ -197,17 +197,7 @@ gm_getcc:
     .long   0
     .text
 
-/* gx_hook(hook, object, message): a struct Hook's h_Entry (8) called with a0, a2, a1 */
-    .globl  gx_hook
-gx_hook:
-    movem.l %d2-%d7/%a2-%a6,-(%sp)
-    move.l  48(%sp),%a0
-    move.l  52(%sp),%a2
-    move.l  56(%sp),%a1
-    move.l  8(%a0),%a3
-    jsr     (%a3)
-    movem.l (%sp)+,%d2-%d7/%a2-%a6
-    rts
+#include "zhook.i"
 
 /* gx_readfn(fn, dos, handle, buffer, length): InternalLoadSeg's read function, called with the autodoc's registers (d1, a0,
  * d0) and dos Read's own (d1, d2, d3), which programs that share one function for both take */

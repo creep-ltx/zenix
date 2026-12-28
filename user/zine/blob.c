@@ -84,6 +84,20 @@ void zb_waitblit(void)
     }
 }
 
+/* a call of graphics' this file set does not have (blobs.S zx_unsup; ret the slot + 6), made for the first time: the rest
+ * of its drawing is in layers.library (libs/tlayers.c, d29 16.25), which puts its calls into the slots as it loads.
+ * 1: the slot has changed, the call can go on (drawing is a task's, so dos may read the file) */
+u32 zb_late(u32 ret)
+{
+    static u8 tried;
+    u32 slot = ret - 6, g = Z.lib[1];
+    if (tried || !g || slot >= g || g - slot > ((const struct zlib *)g)->negsize)
+        return 0;
+    tried = 1;
+    u32 was = *(const u32 *)(slot + 2);
+    return zb_lib_open("layers.library", 0) && *(const u32 *)(slot + 2) != was;
+}
+
 /* ---- the plan (4.3), on the kernel's stack: nothing touched yet ---- */
 struct bootregion { u32 attrs, lower, upper; };
 struct bootinfo { u16 attn, nregions; u32 kernel_pa, kernel_size, font; struct bootregion r[8]; };

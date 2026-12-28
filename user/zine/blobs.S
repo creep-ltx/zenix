@@ -377,8 +377,19 @@ zx_Exit:
 zx_ColdReboot:
     move.l  #3,zr_how               /* ZH_REBOOT */
     bra.s   zs_catch
-/* a vector ZINE does not have: its slot is "jsr zx_unsup", so the return address is the slot + 6 */
+/* a vector ZINE does not have: its slot is "jsr zx_unsup", so the return address is the slot + 6. One of graphics' may be
+ * in the drawing library read beside the program (blob.c zb_late, d29 16.25): then the call goes on through its slot */
 zx_unsup:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    move.l  16(%sp),-(%sp)
+    jsr     zb_late
+    addq.l  #4,%sp
+    tst.l   %d0
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    beq.s   1f
+    subq.l  #6,(%sp)                /* the slot again */
+    rts
+1:
     move.l  %d1,zr_d1               /* dos's first argument: a text, often (zb_back shows it) */
     move.l  (%sp),zr_ret6
     move.l  4(%sp),zr_callpc
@@ -655,9 +666,19 @@ zb_putch:
     /* graphics */
     CF  zs_LoadView, c_LoadView, 1, %a1
     CF  zs_WaitTOF, c_WaitTOF, 0
-    CF  zs_WaitBlit, c_WaitBlit, 0
-    CF  zs_OwnBlitter, c_OwnBlitter, 0
-    CF  zs_DisownBlitter, c_DisownBlitter, 0
+/* the blitter's three keep every register, as Kickstart 3.2.1's do (measured 2026-12-28): AMOS keeps a picture's size in d1
+ * over its WaitBlit, and copied its mouse pointer over its own memory (d29 16.25) */
+.macro CFKEEP name, fn
+    .globl  \name
+\name:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr     \fn
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    rts
+.endm
+    CFKEEP  zs_WaitBlit, c_WaitBlit
+    CFKEEP  zs_OwnBlitter, c_OwnBlitter
+    CFKEEP  zs_DisownBlitter, c_DisownBlitter
     CF  zs_VBeamPos, c_VBeamPos, 0
     CF  zs_SetRGB4, c_SetRGB4, 4, %d0, %d1, %d2, %d3
     CF  zs_LoadRGB4, c_LoadRGB4, 2, %a1, %d0

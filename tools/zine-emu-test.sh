@@ -25,10 +25,12 @@ ok() { echo "PASS $1"; }
 no() { echo "FAIL $1"; pass=0; }
 log=$(tr -d '\r' < $L)
 n=$(echo "$log" | grep -ac '^zine: back after [0-9]* s (0)')
-[ "$n" = 59 ] && ok "every session came back (the kernel's 'back' line 59 times)" || no "the kernel's 'back' line $n times, not 59 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound)"
+[ "$n" = 60 ] && ok "every session came back (the kernel's 'back' line 60 times)" || no "the kernel's 'back' line $n times, not 60 (21 null sessions; zexit, the long name, zhello, ztake, zcrash, zbadcall, zalloc three times, zscreen, zovl twice, zpkt twice, zcrunch, zsuper, zcalls, zbig twice, zhello -c, zlean, the Latin-1 name, the UTF-8 name, znext, zlibs, zwrite, zcase, zexec, zmmu, zfpu; ztake with the background writer; three by name; the group member twice; ztask, zsound, gcalls draw)"
 echo "$log" | grep -aq '^count=20 ok=20' && ok "the console's shell ran zine twenty times and went on" || no "the console's loop: $(echo "$log" | grep -a '^count=')"
-f1=$(echo "$log" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); f2=$(echo "$log" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
-c1=$(echo "$log" | grep -a -m1 '^chip RAM free' | tr -dc 0-9); c2=$(echo "$log" | grep -a '^chip RAM free' | sed -n 2p | tr -dc 0-9)
+# the best of three readings each: the process before may still be taken apart (some 9 KB)
+best() { echo "${3:-$log}" | grep -a "^$1 RAM free" | sed -n "$2p" | tr -dc '0-9\n' | sort -n | tail -1; }
+f1=$(best fast 1,3); f2=$(best fast 4,6)
+c1=$(best chip 1,3); c2=$(best chip 4,6)
 [ -n "$f1" ] && [ "$f1" = "$f2" ] && [ "$c1" = "$c2" ] && ok "free memory after twenty more sessions as after the first (chip $c1 KB, fast $f1 KB)" \
     || no "free memory changed: chip $c1 -> $c2 KB, fast $f1 -> $f2 KB"
 echo "$log" | grep -aq '^typed-after' && ok "the console takes input afterwards" || no "the console's input afterwards"
@@ -144,14 +146,20 @@ echo "$log" | grep -aq '^byname1=7' && ok "an AmigaOS program run by its path (/
 echo "$log" | grep -aq '^byname2=7' && ok "an AmigaOS program run as ./zexit" || no "./zexit: $(echo "$log" | grep -a 'byname2' | tail -1)"
 echo "$log" | grep -aq '^byname3=7' && ok "an AmigaOS program found on PATH" || no "on PATH: $(echo "$log" | grep -a 'byname3' | tail -1)"
 echo "$log" | grep -aq '^byname4=126' && ok "an AmigaOS program without the x bit is not run by name" || no "without x: $(echo "$log" | grep -a 'byname4' | tail -1)"
-f3=$(echo "$log" | grep -a '^fast RAM free' | tail -1 | tr -dc 0-9); c3=$(echo "$log" | grep -a '^chip RAM free' | tail -1 | tr -dc 0-9)
+f3=$(best fast 10,12); c3=$(best chip 10,12)
+# (up to 8 KB less: the login shell takes one more block for its history of these long lines)
 # the mark: taken after the files above are written, just before the real programs (they stay in the RAM disk)
-f1=$(echo "$log" | grep -a '^fast RAM free' | sed -n 3p | tr -dc 0-9); c1=$(echo "$log" | grep -a '^chip RAM free' | sed -n 3p | tr -dc 0-9)
-[ "$f3" = "$f1" ] && [ "$c3" = "$c1" ] && ok "free memory after the real programs as before them" || no "free memory after the real programs: chip $c3 KB, fast $f3 KB (before: $c1, $f1)"
+f1=$(best fast 7,9); c1=$(best chip 7,9)
+[ -n "$f3" ] && [ "$f3" -le "$f1" ] && [ "$f3" -ge $((f1 - 8)) ] && [ "$c3" = "$c1" ] && ok "free memory after the real programs as before them" || no "free memory after the real programs: chip $c3 KB, fast $f3 KB (before: $c1, $f1)"
 echo "$log" | grep -aq '^zgroup1=1' && echo "$log" | grep -aq 'zine: not allowed: root and the members of the group zine' && ok "a user outside the group zine is refused" || no "zine group, outside: $(echo "$log" | grep -a 'zgroup1\|group zine' | tail -2)"
 echo "$log" | grep -aq '^zgroup2=7' && ok "after gpasswd -a user zine the user runs zine (set-user-id root, the group checked by zine)" || no "zine group, member: $(echo "$log" | grep -a 'zgroup2' | tail -2)"
 echo "$log" | grep -aq '^zgroup3=7' && ok "zine reads a 640 program of the group zine for a user in it as a supplementary group" || no "zine group, a group-readable program: $(echo "$log" | grep -a 'zgroup3' | tail -1)"
 echo "$log" | grep -aq '^zgroup4=1' && ok "zine refuses a 640 program of root's group to that user (it reads only what the user may)" || no "zine group, root's group: $(echo "$log" | grep -a 'zgroup4' | tail -1)"
+# 16.25: the rest of graphics' drawing and layers, from layers.library read when they are first asked for; the blitter's calls
+for t in "blitter calls keep registers" "pixel array written" "pixel array read" "pixel lines" "chunky pixels" "flood" "flood outline" bltpattern "mask blit" setmaxpen fontextent "layer scroll" "own layer" "line pattern"; do
+    echo "$log" | grep -aq "^gcalls: $t ok\$" && ok "the whole machine: gcalls $t" || no "the whole machine: gcalls $t: $(echo "$log" | grep -a "^gcalls: $t\|^ZINE: gcalls" | tail -2)"
+done
+echo "$log" | grep -aq '^draw-rc=0' && ok "gcalls draw ends with status 0" || no "gcalls draw: $(echo "$log" | grep -a '^draw-rc\|^ZINE: gcalls' | tail -2)"
 echo "$log" | grep -aq '^zine-null-done' || no "the script did not reach its end"
 # audit 2026-12-24 ZINE-01: the same stray write without memory protection: the kernel's own sum finds it
 echo "$log" | grep -aq "^zine: Zenix's memory was changed while the Amiga program had the machine" &&
@@ -185,7 +193,7 @@ echo "$log4" | grep -aq '^zcon: written through console.device$' && echo "$log4"
 # 16.15: a program that switches the 040's data cache on itself and writes chip RAM: the blitter sees the write
 echo "$log4" | grep -aq '^zcache: all answered' && echo "$log4" | grep -aq '^zcache-rc=0' && ok "68040: zcache: the data cache switched on by the program, a chip RAM write seen by the blitter (DTT0 inhibits the first 16 MB); MOVEC CAAR a no-op; AttnFlags say the FPU; CacheControl keeps the data cache off ($(echo "$log4" | grep -a '^zcache: control' | sed 's/.*(//; s/)//'))" || no "68040 zcache: $(echo "$log4" | grep -a 'zcache\|CAAR' | tail -3)"
 echo "$log4" | grep -aq '^ztake-rc=0' && echo "$log4" | grep -aq '^zcrash-rc=1' && ok "68040: ztake and zcrash, Zenix back each time (the MMU registers and caches restored)" || no "68040 ztake/zcrash: $(echo "$log4" | grep -a 'ztake-rc\|zcrash-rc' | tail -2)"
-g1=$(echo "$log4" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); g2=$(echo "$log4" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
+g1=$(best fast 1,3 "$log4"); g2=$(best fast 4,6 "$log4")
 [ -n "$g1" ] && [ "$g1" = "$g2" ] && echo "$log4" | grep -aq '^zine-040-done' && echo "$log4" | grep -aq '^disk-ok' && ok "68040: free memory as before, the disk written afterwards" || no "68040: memory $g1 -> $g2 KB, or the end not reached"
 # D41 section 19: memory protection is on there by default (FS-UAE's MMU model): every session switched it off and back
 # on (the kernel's 'back' lines), and after them a stray write is still stopped
@@ -215,7 +223,7 @@ echo "$log6" | grep -aq '^zsound: played and drew' && echo "$log6" | grep -aq '^
 # 16.23: zine -l on the machine with 8 MB of fast RAM below 16 MB and 64 MB above: the program sees only the 8 MB
 f1=$(echo "$log6" | grep -a -m1 '^ZINE: zexit had' | sed 's/.* and \([0-9]*\) KB fast.*/\1/'); fl=$(echo "$log6" | grep -a '^ZINE: zalloc had' | sed 's/.* and \([0-9]*\) KB fast.*/\1/')
 echo "$log6" | grep -aq '^ZINE: zalloc sees chip RAM and the fast RAM below 16 MB only (-l)' && [ -n "$fl" ] && [ "$fl" -gt 1024 ] && [ "$fl" -le 8192 ] && [ -n "$f1" ] && [ "$f1" -gt 16384 ] && echo "$log6" | grep -aq '^zallocl-rc=0' && ok "68060: zine -l: zalloc sees $fl KB of fast RAM below 16 MB (zexit without -l: $f1 KB), its AllocMem of 1 MB fast and the pool there; return code 0" || no "68060 zine -l: fast $f1 -> $fl KB: $(echo "$log6" | grep -a 'zalloc' | tail -3)"
-h1=$(echo "$log6" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); h2=$(echo "$log6" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
+h1=$(best fast 1,3 "$log6"); h2=$(best fast 4,6 "$log6")
 [ -n "$h1" ] && [ "$h1" = "$h2" ] && echo "$log6" | grep -aq '^zine-060-done' && echo "$log6" | grep -aq '^disk-ok' && ok "68060: free memory as before, the disk written afterwards" || no "68060: memory $h1 -> $h2 KB, or the end not reached"
 prot 68060 "$log6"
 n6=$(echo "$log6" | grep -ac '^mmu: memory protection back on, the kernel checked'); z6=$(echo "$log6" | grep -ac '^zine: back after')
@@ -230,7 +238,7 @@ log3=$(tr -d '\r' < $L3)
 echo "$log3" | grep -aq '^first-rc=7' && echo "$log3" | grep -aq '^zhello-rc=0' && echo "$log3" | grep -aq '^ztake-rc=0' &&
     echo "$log3" | grep -aq '^zcrash-rc=1' && echo "$log3" | grep -aq '^zalloc-rc=0' &&
     ok "68030: zexit, zhello, ztake, zcrash and zalloc as on the 68020" || no "68030: $(echo "$log3" | grep -a -- '-rc=' | tr '\n' ' ')"
-k1=$(echo "$log3" | grep -a -m1 '^fast RAM free' | tr -dc 0-9); k2=$(echo "$log3" | grep -a '^fast RAM free' | sed -n 2p | tr -dc 0-9)
+k1=$(best fast 1,3 "$log3"); k2=$(best fast 4,6 "$log3")
 [ -n "$k1" ] && [ "$k1" = "$k2" ] && echo "$log3" | grep -aq '^zine-030-done' && echo "$log3" | grep -aq '^disk-ok' && ok "68030: free memory as before, the disk written afterwards" || no "68030: memory $k1 -> $k2 KB, or the end not reached"
 prot 68030 "$log3"
 damaged 68030 "$log3"

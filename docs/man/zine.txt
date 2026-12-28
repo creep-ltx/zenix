@@ -156,6 +156,11 @@ DESCRIPTION
     The program's own name and its arguments become Latin-1 too, which
     is what AmigaOS programs read.
 
+    layers.library and the rest of graphics.library's drawing (areas,
+    regions, flood fill, pixel arrays, masked and clipped blits) are
+    read from /lib/zine/libs when a program first asks for them, as
+    programs written in AMOS do. They take 30 KB of fast RAM.
+
     ZINE also has utility.library and the math libraries (mathffp,
     mathtrans, mathieeesingbas/-singtrans, mathieeedoubbas/-doubtrans,
     computed in software), and topaz 8 as the ROM font (its glyphs are
@@ -397,6 +402,8 @@ DESCRIPTION
     window's close gadget is that of the Amiga window on the screen. A
     program that writes into its screen's memory by hand is not seen
     changing in a window: run it with the whole machine (zine -t).
+    One that asks graphics for the display itself (LoadView), as games
+    written in AMOS do, stops with a line that says so.
     A user Copper list's colours are shown on both kinds of screen.
     Hardware sprites (GetSprite, MoveSprite; 16 pixels wide) are shown
     on a screen in a window, not on one that fills the display; zine

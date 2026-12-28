@@ -3,9 +3,10 @@
  * each one's single code hunk. LIBRARY name, version, revision, idstring, then VEC lines (a function's stub, or 0: a
  * call not written yet, which the runtime turns into its stop line) and ENDLIB. The library's C code (freestanding: only
  * exec and dos through their bases, zl_call) gets ExecBase and DOSBase in zl_sys and zl_dos at its initialisation.
+ * A setup function (C, no arguments) runs last in the initialisation, when one is named.
  * The RomTag, the auto-init table and Open/Close/Expunge as the RKRM Libraries ("Exec Libraries") describe them. */
 #include "../zcf.i"
-.macro LIBRARY name, ver, rev, id, nvec
+.macro LIBRARY name, ver, rev, id, setup
     .section .text.start,"ax"
     .globl  _start
 _start:
@@ -48,6 +49,9 @@ zl_init:
     moveq   #36,%d0
     jsr     -552(%a6)               /* OpenLibrary */
     move.l  %d0,zl_dos
+    .ifnb \setup
+    jsr     \setup
+    .endif
     move.l  %a5,%d0
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts

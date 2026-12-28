@@ -2,14 +2,14 @@ wait zenix:/# 120
 sleep 1
 send zine --blob /tests/zine/null.blob /tests/zine/zexit; echo first-rc=$?\r
 wait first-rc= 20
-send free\r
-wait (?m)^fast RAM free.*\n 20
+send free; free; free\r
+wait (?s)(fast RAM free[^$]*?){3}\n 30
 send sh /tests/zine/null20; echo zn-loop-done\r
 wait (?m)^zn-loop-done 150
 send echo count=$(grep -c . /tmp/zn.count) ok=$(grep -c '^1$' /tmp/zn.count)\r
 wait (?m)^count=.*\n 20
-send free\r
-wait (?m)^fast RAM free.*\n 20
+send free; free; free\r
+wait (?s)(fast RAM free[^$]*?){3}\n 30
 send termtest type 1 'echo typed-after > /tmp/zn.after'\r
 wait zenix:/# 20
 sleep 2
@@ -19,8 +19,8 @@ send sh /tests/zine/zprep17\r
 wait zenix:/# 20
 send echo disk-ok > /home/zn.disk; sync; cat /home/zn.disk 2>/dev/null || (echo disk-ok > /tmp/zn.disk; cat /tmp/zn.disk)\r
 wait (?m)^disk-ok 20
-send free\r
-wait (?m)^fast RAM free.*\n 20
+send free; free; free\r
+wait (?s)(fast RAM free[^$]*?){3}\n 30
 send zine /tests/zine/zexit; echo zexit-rc=$?\r
 wait zexit-rc= 60
 send zine /tests/zine/zexit-with-a-name-longer-than-31-bytes; echo zlong-rc=$?\r
@@ -69,8 +69,8 @@ send (PATH=/tmp/zx:$PATH; zexit; echo byname3=$?)\r
 wait byname3= 60
 send chmod 644 /tmp/zx/zexit; /tmp/zx/zexit; echo byname4=$?; rm -r /tmp/zx\r
 wait byname4= 30
-send free\r
-wait (?m)^fast RAM free.*\n 20
+send free; free; free\r
+wait (?s)(fast RAM free[^$]*?){3}\n 30
 send su user\r
 wait $ 20
 send zine /tests/zine/zexit; echo zgroup1=$?\r
@@ -93,5 +93,7 @@ send zine /tests/zine/zalloc b; echo zallocb-rc=$?\r
 wait zallocb-rc= 60
 send zine /tests/zine/zalloc c; echo zallocc-rc=$?\r
 wait zallocc-rc= 60
+send zine -t /tests/zine/gcalls draw; echo draw-rc=$?\r
+wait draw-rc= 90
 send date; echo zine-null-done\r
 wait zine-null-done 20

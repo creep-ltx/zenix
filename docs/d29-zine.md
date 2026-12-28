@@ -2576,6 +2576,48 @@ gained; superkewl found failing, the same with round 14's build), 68060 361 -> 3
 was lost to this round's changes. Of 20 black screens rerun at five times the limit, 17 stayed
 black: they are stuck, not slow, and none of them was traced to ZINE.
 
+### 16.25 AMOS programs: layers.library and the rest of graphics' drawing (2026-12-28)
+
+Three programs written in AMOS from Aminet (Ross Fuller's Tetris, The Home Accountant 1.2, Shanghai II) stopped at once with
+"no library layers.library". AMOS draws in BitMaps of its own through a layer, and shows them with a Copper list of its own.
+What each needed, in the order it was found:
+
+**The blitter's three calls keep every register.** With layers.library there, all three hung without a word: AMOS keeps a
+picture's size in d1 over its WaitBlit, ours changed d1, and the blit that followed copied over AMOS's own memory. The
+autodocs promise nothing about d0, d1, a0 and a1. Measured on AmigaOS 3.2.1 (a test program, each call made with the four
+registers known): `WaitBlit`, `OwnBlitter`, `DisownBlitter`, and exec's `Forbid`, `Permit`, `Disable`, `Enable` keep all
+four; `VBeamPos` changes only d0; `CacheClearU` d0, d1 and a0; `WaitTOF` all four. The blitter's three now keep them in
+both modes (`CFKEEP`, blobs.S; `gs_OwnBlitter`, gstub.S).
+
+**layers.library** (`/lib/zine/libs/tlayers.library`, `user/zine/libs/tlayers.c`, `tlayers.S`) is the window mode's own
+drawing code built once more, not a second copy: `glayer.c`, `garea.c`, `gmore.c`, `gutil.c`, `g47.c`, `bdraw.c`, and
+`gdraw.c` (new: the drawing calls moved unchanged out of `gintui.c`). `tlayers.c` gives them what they ask of the runtime:
+no windows, no screens, no canvas, and the blitter waited for before the CPU draws. The linker leaves out what is not
+called. As it loads it puts its calls (`tl_table`: BltBitMap, BltTemplate, Text, areas, ellipses, Flood, BltPattern,
+regions, ClipBlit, ScrollRaster, pixel arrays, TextExtent, the pens and more, some sixty) into graphics' slots with SetFunction.
+
+It is read only when it is needed: at `OpenLibrary("layers.library")`, or at the first call of a graphics vector the blob
+lacks (`zb_late`, blob.c): the library is opened once, and when that slot has changed the call goes on through it; else
+the session stops with the call's name, as before. Not there: MoveLayer, SizeLayer, MoveSizeLayer, MoveLayerInFrontOf,
+UpfrontLayer, BehindLayer, SwapBitsRastPortClipRect, SortLayerCR, InstallLayerInfoHook (they stop, named).
+
+**Libraries looked for as files.** The Home Accountant looks for `LIBS:mathtrans.library` before it opens it, and refuses
+to run without the file. The five libraries an Amiga has in LIBS: and ZINE has inside (mathtrans, mathieeedoubbas,
+mathieeedoubtrans, mathieeesingtrans, diskfont) are in the volume's Libs as empty files; OpenLibrary finds the built-in
+one first. A library the program brings itself stays as it is.
+
+**Cost:** tlayers.library is 30,260 bytes, zine.blob 150,144 (149,960 before). The library's file is in the session's volume
+whether the program asks for it or not: 30 KB of fast RAM less for every program (left out when it does not fit the
+volume's budget). Not left out for a big program (16.18's lean one): a compiled AMOS game is big, and needs it.
+
+*Seen* in FS-UAE (A1200, 68030): Tetris shows its menu and field, The Home Accountant its first page, Shanghai II its title
+with its moving text and, at a click, its board of 144 tiles with the clock running. Not played through. *Verified* in FS-UAE: `tools/zine-emu-test.sh` runs `zine -t gcalls draw`, the
+window mode's own drawing checks with the whole machine (pixel arrays, Flood, BltPattern, mask blits, a layer with its clip
+and scroll, line patterns), and the three calls' registers; `tools/zine-guest-test.sh` checks the same in window mode.
+**Never on the A1200.** That test's free memory is now the best of
+three readings each time: a process still being taken apart made a single one 9 KB low now and then. After the long series
+the login shell may hold one more block (62 -> 68 KB, seen with ps) for its history.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

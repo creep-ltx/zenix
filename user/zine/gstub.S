@@ -74,6 +74,15 @@ gx_missing:
     rts
 gx_missing_slot:
     jsr     gx_missing
+/* the old function SetFunction gives for such a slot: "jsr gx_missing_old", then the slot (guest.c g_SetFunction) */
+    .globl  gx_missing_old
+gx_missing_old:
+    move.l  (%sp)+,%a0
+    move.l  (%a0),-(%sp)
+    jsr     gx_missing_c
+    addq.l  #4,%sp
+    moveq   #0,%d0
+    rts
 
 /* $ZINE_GTRACE (18): "jsr gx_trace" in a traced slot: the call said (gx_trace_c, which answers the slot's real
  * target), then on to that target with every register and the caller's return address as they were */
@@ -511,7 +520,12 @@ gs_ltrue:
     CFD gs_ClearEOL, g_ClearEOL, 1, %a1
     CF  gs_ScalerDiv, g_ScalerDiv, 3, %d0, %d1, %d2
     CF  gs_BitMapScale, g_BitMapScale, 1, %a0
-    CF  gs_OwnBlitter, g_OwnBlitter, 0
+    .globl  gs_OwnBlitter           /* every register kept, as Kickstart 3.2.1 (d29 16.25) */
+gs_OwnBlitter:
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr     g_OwnBlitter
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+    rts
     CF  gs_ABeginIO, g_AudioBeginIO, 1, %a1
     CF  gs_InitRequester, g_InitRequester, 1, %a0
     CF  gs_Request, g_Request, 2, %a0, %a1

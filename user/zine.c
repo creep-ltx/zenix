@@ -146,6 +146,10 @@ static const char *const libs[NLIBS] = { "exec.library", "graphics.library", "do
     "utility.library", "mathffp.library", "mathtrans.library", "mathieeedoubbas.library",
     "mathieeedoubtrans.library", "mathieeesingbas.library", "mathieeesingtrans.library", "diskfont.library",
     "keymap.library", "gadtools.library", "lowlevel.library" };
+/* the ones an Amiga has as files in LIBS: (Workbench 1.3 to 3.x): there as empty files, for a program that looks for its
+ * library there before it opens it (The Home Accountant; d29 16.25) */
+static const char *const libfile[] = { "mathtrans.library", "mathieeedoubbas.library", "mathieeedoubtrans.library",
+    "mathieeesingtrans.library", "diskfont.library" };
 const char *zl_name40(const char *lib, unsigned offset);    /* user/zine/lvo40.c: the NDK 3.2's names */
 
 static const char *vecname(u32 v)
@@ -286,6 +290,7 @@ static struct {
                                          * folders; merged into the volume's FONTS, the program's own files first */
 } W;
 #define FONTDIR "/usr/share/fonts/amiga"
+#define TAKELIB "/lib/zine/libs/tlayers.library"   /* layers.library for the whole-machine mode (d29 16.25) */
 #define ZA_ARCH 0x80000000u
 
 /* an archive or a disk image by its name's end: what a production's folder carries as it was downloaded, never a
@@ -856,6 +861,10 @@ int main(int argc, char **argv)
         W.n = n0, W.bytes = b0, W.sz = sz0, W.top = top0, W.over = over0, W.fonts = 0;
         memcpy(W.path, wpath, sizeof wpath);
     }
+    struct ustat ls;                    /* 16.25: the libraries kept as files (TAKELIB), read by the programs that ask */
+    if (sys_stat(TAKELIB, &ls) || !zv_fits(nent + fn + 10, vbytes + fbytes + ls.size, budget))
+        ls.size = 0;
+    fn += 2 + sizeof libfile / sizeof libfile[0], fbytes += ls.size;
     u32 pf = whole ? len : 0;           /* the program's file in the volume */
     u32 druns = W.druns + 8 * W.dn;     /* 16.23: the runs, and room for a few more each (the files may change) */
     if (W.thr != 0xFFFFFFFFu && W.sz && !inmem && !dv_off)
@@ -914,6 +923,20 @@ int main(int argc, char **argv)
             walk(sizeof FONTDIR - 1, (u32)e, 0);
             W.fonts = 0;
         }
+    }
+    {                                   /* into LIBS (the program's own, or one made for it), what it does not bring itself */
+        zu32 ld, have;
+        int e = zv_find(W.vol, 0, "LIBS:", &ld), fd;
+        e = e ? zv_add(W.vol, 0, "Libs", 1, S_IFDIR | 0755, zlocal(sys_time()), 0, 0) : (int)ld;
+        if (e > 0 && ls.size && zv_find(W.vol, (u32)e, "layers.library", &have) && (fd = sys_open(TAKELIB, 0)) >= 0) {
+            if (zv_add(W.vol, (u32)e, "layers.library", 0, ls.mode, zlocal(ls.mtime), ls.size, &data) > 0 &&
+                sys_read(fd, data, ls.size) != (int)ls.size)
+                dprintf(2, "zine: %s: %s\n", TAKELIB, zwhy("cannot be read"));
+            sys_close(fd);
+        }
+        for (u32 i = 0; e > 0 && i < sizeof libfile / sizeof libfile[0]; i++)
+            if (zv_find(W.vol, (u32)e, libfile[i], &have))
+                zv_add(W.vol, (u32)e, libfile[i], 0, S_IFREG | 0644, zlocal(sys_time()), 0, &data);
     }
     u8 *vol = W.vol;
     ((struct zv_hdr *)vol)->now = zlocal(sys_time());  /* dos DateStamp's clock (16.13): local time (D128) */
