@@ -1397,6 +1397,8 @@ send until grep -q hangs /tmp/hang.log; do sleep 1; done; ps; kill -9 $(ps | awk
 wait -48 60
 send zine -g /tests/zine/gplay poke; echo poke-rc=$?-$((40+9))\r
 wait -49 60
+send ZINE_GDEBUG=1 zine -g /tests/zine/gplay tracker; echo tracker-rc=$?-$((40+14))\r
+wait -54 60
 send echo "zine -g /tests/zine/gplay noaudio" | su guest; echo guest-$((40+10))\r
 wait guest-50 60
 send ZINE_GDEBUG=1 zine -g /tests/zine/gplay; echo again-rc=$?-$((40+11))\r
@@ -1407,11 +1409,18 @@ send ps; free; echo play-end-$((40+12))\r
 wait play-end-52 30
 EOS
 }
+tracker_checks() {  # $1 the part, $2 the status (139 under protection: its last write is to no register of Paula's); 23.33
+    for t in timer sound stop; do
+        has "^gplay: tracker $t ok"; check "$1: gplay tracker $t: $(grep -a "^gplay: tracker $t " "$L" | tail -1)" $?
+    done
+    has "^tracker-rc=$2-54"; check "$1: gplay tracker ends ($2)" $?
+}
 play_checks() {
     for t in timer busy removed vblank audio scope keys stack raster regs scale read; do
         [ "$(grep -ac "^gplay: $t ok" "$L")" = 2 ]; rc=$?
         check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
     done
+    tracker_checks "$1" $([ "$1" = q ] && echo 139 || echo 0)
     for t in alloc queue cycles forever finish stop flush key closed; do
         has "^gaud: $t ok"; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $?
     done
@@ -1738,6 +1747,8 @@ send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/gplay tracker; echo tracker-rc=$?-$((40+14))\r
+wait -54 60
 send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha256sum /tmp/gg.txt; tail -n 1 /tmp/gg.txt; echo gg-$((40+36))\r
 wait gg-76 120
 EOS
@@ -1747,9 +1758,11 @@ EOS
         has 'mmu: memory protection on'; check "f3: memory protection on (68030)" $?
         calls_checks f3
         blit_checks f3
+        tracker_checks f3 139
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
         calls_checks f
         blit_checks f
+        tracker_checks f 139
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?
         has 'the math libraries on the FPU' && has 'ggad: math ok' && has 'ggad: utility ok' &&

@@ -726,6 +726,7 @@ struct proc {                   /* start.S relies on the first three: */
     u32 gcia;                   /* D57 22: a guest's own page shown at the two CIAs' addresses (0: none) */
     u32 gblit;                  /* ... GUEST_BLIT's struct gblits, 0 none */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
+    u8 gsnd;                    /* ... GUEST_CHIPS 2: its writes to Paula's registers are done for it */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
                                  * there (0: no), the frame it gives back */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
@@ -1397,12 +1398,17 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
 #define GUEST_CACHE     2    /* the caches flushed as after a program's load -> 0 (any process) */
 #define GUEST_ALLOW     3    /* root only (/bin/zine, for root and the group zine): this process may ask GUEST_CHIPS -> 0 */
 #define GUEST_CHIPS     4    /* D57 22: a 1: this guest may write the custom chips' registers, a 0: only read -> 0, -EPERM (no
-                              * GUEST_ALLOW, MMU=STRICT), -ENOMEM. Without memory protection it changes nothing */
+                              * GUEST_ALLOW, MMU=STRICT), -ENOMEM. Without memory protection it changes nothing.
+                              * a 2 (23.33): only read, and a write to Paula's channels or the sound bits of DMACON, INTREQ and
+                              * ADKCON, stopped by memory protection, is done by the kernel (MOVEM, and where the CPU runs the
+                              * instruction again: vector 2, and the guest asks GUEST_PAULA) */
 #define GUEST_TIMER     5    /* D57 22: CIA-A's timer B as SIGVTALRM to this guest, every a E-clocks (1000 to 65536), a 1: as the
                               * program itself has set the timer, a 0: off -> 0, -EPERM (no guest), -EBUSY (another's), -EINVAL */
 #define GUEST_BLIT      6    /* D57 23.21: a: a struct gblits in the caller's memory, 0: none. A write of the guest's to the blitter's
                               * registers, stopped by memory protection, is noted there; at one that starts a blit, or when it is full,
                               * the guest gets SIGILL with vector 2 -> 0, -EINVAL */
+#define GUEST_PAULA     7    /* D57 23.33: a: the register's address, the write's size (1, 2, 4) in the top byte; b: the value. The
+                              * write done, as above -> 0, -EPERM (no GUEST_CHIPS 2) */
 struct gblits {
     u32 n, fa;                  /* how many are noted; the last access's address (n 0: the CPU runs the instruction again) */
     struct { u32 a, d; } w[30]; /* the address, its top byte the size (1, 2, 4); the data in the low bytes */
@@ -1410,8 +1416,10 @@ struct gblits {
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
 long guest_call(u32 op, u32 a, u32 b);         /* proc.c */
+void paula_put(u32 a, u32 d, u32 n);           /* signal.c */
 void gtimer_isr(void);
 void guest_point(void);
+void guest_calmed(struct proc *p);              /* ... and its handler has run there: the server back to its level */
 void guest_urgent(struct proc *p);              /* a SIG_URGENT is due for the guest p: out of its wait, before the others */
 int sig_upcall(void);                           /* signal.c */
 void up_enter(u32 pc, u32 frame, u32 a5, u32 *save);    /* start.S */

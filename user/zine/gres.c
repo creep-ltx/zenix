@@ -13,23 +13,26 @@ extern void gs_AddICRVector(void), gs_RemICRVector(void), gs_AbleICR(void), gs_S
 static struct zlist vbl;                /* the servers, by priority */
 static u32 vbnext;                      /* when they are due, in ticks */
 static u8 *cia[2];                      /* ciaa.resource, ciab.resource: made when first opened */
-static u8 *icr[2][5];                   /* the interrupt a program put on a bit (its struct Interrupt) */
-static u32 tbper;                       /* CIA-A timer B's period as told to the kernel (1: the program's own timer runs) */
+static u8 *tint;                        /* the interrupt a program put on a CIA's timer (its struct Interrupt), ... */
+static u8 tcia, tbit;                   /* ... and which: 0 CIA-A, 1 CIA-B; bit 0 timer A, 1 timer B */
+static u32 tbper;                       /* the timer's period as told to the kernel (1: the program's own timer runs) */
 u8 gx_tblate;                           /* ... an interrupt of it that came while the program held them off */
 static u32 held;                        /* (the log's: how many were held off) */
 static u32 tbn, tbt, tblo, tbhi;        /* the log's: how many, when the last, the shortest and longest between two */
 #define TB_50HZ 14188                   /* 709,379 / 50 */
 #define CIAA(r) (*(volatile u8 *)(0xBFE001 + (r)))
+#define CIAT(r) (*(volatile u8 *)((tcia ? 0xBFD000 : 0xBFE001) + (r)))      /* the chip the program's timer is in */
 
-/* the period the program wrote into timer B's latch, told to the kernel, which has the real timer: with memory
+/* the period the program wrote into the timer's latch, told to the kernel, which has the real timer: with memory
  * protection these addresses are a page of the guest's own (kernel/proc.c guest_call), and what it wrote is there.
  * Without protection the program has set the timer itself */
 static int tb_period(void)
 {
     u32 p = 1;
     if (prot_full()) {
-        p = ((u32)CIAA(0x700) << 8 | CIAA(0x600)) + 1;
-        if (!(CIAA(0xF00) & 1) || p < 1000)     /* (not started yet; faster than 700 a second: refused) */
+        u32 l = tbit ? 0x600 : 0x400;
+        p = ((u32)CIAT(l + 0x100) << 8 | CIAT(l)) + 1;
+        if (!(CIAT(tbit ? 0xF00 : 0xE00) & 1) || p < 1000)     /* (not started yet; faster than 700 a second: refused) */
             p = TB_50HZ;
     }
     if (p == tbper)
@@ -87,8 +90,8 @@ static void tb_int(void)
         tbhi = d > tbhi ? d : tbhi;
     }
     tbt = e;
-    call(icr[0][1]);
-    if (icr[0][1])
+    call(tint);
+    if (tint)
         tb_period();                    /* (the program may have changed the tempo) */
 }
 
@@ -104,7 +107,7 @@ s32 gx_ints(u32 now)
         in = au;
     if (gx_tblate) {
         gx_tblate = 0;
-        if (icr[0][1])
+        if (tint)
             tb_int();
     }
     if (v && (s32)(now - vbnext) >= 0) {
@@ -134,7 +137,8 @@ int gx_ints_hold(int d)
 #define ISTK 6144
 #define NDEFER 32
 u8 gx_async;
-static u8 *istk;
+static u8 *istk, *tstk;                 /* tstk: a timer's own, had with the timer; it may come while look() is on istk */
+static u8 looking;
 static struct { u8 what; u8 *a; u32 b; } dq[NDEFER];
 static volatile u8 dn;
 static s32 anext;
@@ -149,12 +153,15 @@ void gx_defer(u32 what, u8 *a, u32 b)
     if (dn < NDEFER)
         dq[dn].what = (u8)what, dq[dn].a = a, dq[dn].b = b, dn++;
 }
+static u8 asked;
 void gx_deferred(void)
 {
     if (tbn > 90 && !gx_async && getenv("ZINE_GDEBUG")) {
-        gx_say("CIA-A timer B: %u interrupts, period %u, %u to %u E-clocks between two, %u held off", tbn, tbper, tblo, tbhi, held);
+        gx_say("the CIA timer: %u interrupts, period %u, %u to %u E-clocks between two, %u held off", tbn, tbper, tblo, tbhi, held);
         held = tbn = tbhi = 0, tblo = ~0u;
     }
+    if (!gx_async && !gx_chip && !asked && gx_blits.fa - 0xDFF0A0u < 0x40)
+        asked = 1, gx_player();         /* it plays by hand, or from the vertical blank: heard from here on */
     if (!dn || gx_async)
         return;
     u32 old, n;
@@ -178,9 +185,10 @@ static u32 anow;                        /* the tick the signal came with */
 static void alarm_ints(void) { anext = gx_ints(anow); }
 static void timer_int(void)
 {
+    u8 was = busy;                      /* (look()'s) */
     busy = 1;
     tb_int();
-    busy = 0;
+    busy = was;
 }
 /* a timer interrupt held off (Disable, another interrupt): at once when that ends (gs_Enable; below) */
 void gx_late(void)
@@ -195,17 +203,20 @@ void gx_late(void)
 #define WATCH 25                        /* ticks between two pictures */
 #define LOOK 10                         /* ... and two looks at the events */
 /* what a program that calls nothing misses: the desktop's events (a click it waits for in CIA-A's port, 23.21), and what it
- * drew shown. Its own code was cut, so the runtime's lists are whole and messages go straight to their ports; no other
- * interrupt and no task switch meanwhile */
+ * drew shown. Its own code was cut, so the runtime's lists are whole and messages go straight to their ports; no task switch
+ * meanwhile, and no interrupt but the program's timer: the pictures take the display server tens of milliseconds, and a player
+ * would lose beats (22.2). Letting it in also gives the interrupt's level back (kernel/signal.c sig_procmask) */
 static void look(void)
 {
-    gx_async = 0, busy = 1;
+    gx_async = 0, busy = 1, looking = tstk != 0;
+    sys_sigprocmask(SIG_UNBLOCK, 1u << SIGVTALRM, 0);
     P8(G.exec, ZO_ExecBase_TDNestCnt)++;
     if ((s32)(gx_now() - gx_shown) >= WATCH)
         gx_flush_all();
     gx_pump();
     P8(G.exec, ZO_ExecBase_TDNestCnt)--;
-    busy = 0, gx_async = 1;
+    sys_sigprocmask(SIG_BLOCK, 1u << SIGVTALRM, 0);
+    busy = 0, gx_async = 1, looking = 0;
 }
 /* (23.19) A program that waits in a loop of its own (for the mouse button in CIA-A's port, say) calls nothing, so nothing
  * would show what it drew. While gx_watching the alarm comes at least every LOOK ticks, and when it cuts the program's own code
@@ -245,15 +256,16 @@ void gx_alarm(int timer, u32 now, u32 pc)
         }
     tod(anow = now);
     button(now);
-    int ok = !busy && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
-    if (timer && !icr[0][1])
+    int ok = (!busy || (timer && looking)) && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
+    if (timer && !tint)
         return;
     if (!timer)
         armed = 0;
-    anext = 1;                          /* (held off: a tick later again) */
+    if (!ok)
+        anext = 1;                      /* (held off: a tick later again) */
     if (ok) {
         gx_async = 1;
-        gx_onstack(timer ? timer_int : alarm_ints, istk + ISTK);
+        gx_onstack(timer ? timer_int : alarm_ints, (timer && tstk ? tstk : istk) + ISTK);
         if (gx_watching && !timer && in_program(pc))
             gx_onstack(look, istk + ISTK);
         gx_async = 0;
@@ -377,34 +389,41 @@ u32 g_OpenResource(const char *name)
     return !name ? 0 : !strcmp(name, "battclock.resource") ? battclock() : !strcmp(name, "keymap.resource") ? keymapres() : 0;
 }
 
-/* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. Only CIA-A's timer B can be had: the
- * other timers are Zenix's clocks (kernel/main.c), and are answered as taken */
+/* AddICRVector(iCRBit d0, interrupt a1) (-6): 0, or the interrupt that has the bit. One timer at a time. With memory protection
+ * it may be any of the four: the registers are the guest's own page, and the kernel has the real timer. Without, only
+ * CIA-A's timer B: the others are Zenix's clocks (kernel/main.c), and are answered as taken */
 static u8 taken[22];
 u32 g_AddICRVector(u8 *res, u32 bit, u8 *is)
 {
-    if (res != cia[0] || bit != 1 || !is)
+    u8 c = res == cia[1];
+    if (bit > 1 || !is || ((c || !bit) && !prot_full()))
         return (u32)taken;
-    if (icr[0][1])
-        return (u32)icr[0][1];
-    if (!clock_on())
+    if (tint)
+        return c == tcia && bit == tbit ? (u32)tint : (u32)taken;
+    int may = gx_async ? 0 : gx_player();       /* (who takes a timer plays, and may never ask audio.device) */
+    if (!clock_on() || (!may && (c || !bit)))
         return (u32)taken;
-    icr[0][1] = is;
+    if (!tstk && !gx_async)
+        tstk = (u8 *)gx_alloc(ISTK, MEMF_PUBLIC | MEMF_CLEAR);     /* (none: istk, and look() holds it off) */
+    tint = is, tcia = c, tbit = (u8)bit;
     tbper = tbn = tbhi = 0;
     tblo = ~0u;
     if (tb_period() < 0) {              /* (another guest has the timer) */
-        icr[0][1] = 0;
+        tint = 0;
         return (u32)taken;
     }
     return 0;
 }
 void g_RemICRVector(u8 *res, u32 bit, u8 *is)
 {
-    if (res == cia[0] && bit == 1 && icr[0][1] == is) {
-        icr[0][1] = 0;
+    if (res == cia[tcia] && bit == tbit && tint && tint == is) {
+        tint = 0;
         sys3(103, GUEST_TIMER_OP, 0, 0);
+        if (!gx_async)
+            gx_player_off();
     }
 }
-u32 g_AbleICR(void) { return icr[0][1] ? 2 : 0; }
+u32 g_AbleICR(void) { return tint ? 1u << tbit : 0; }
 u32 g_SetICR(void) { return 0; }
 
 /* OwnBlitter() (-456): the blit that runs has ended (DisownBlitter: nothing) */

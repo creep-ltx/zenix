@@ -109,6 +109,13 @@ static void ready_(struct proc *p, int force)
 void ready(struct proc *p) { ready_(p, 0); }
 static void ready_force(struct proc *p) { ready_(p, 1); }
 
+/* the server of p's request (0: answered) */
+static __attribute__((noinline)) struct proc *prio_srv(struct proc *p)
+{
+    struct umsg *m = p->wait_msg;
+    return m->state == MSG_SERVING ? proc_by_pid(m->server) : m->state == MSG_QUEUED ? port_owner(p->wait_port) : 0;
+}
+
 /* the effective level of p becomes l: a queued p moves to that level's list; a client in a call passes the change on
  * to the server of its request (fsd calling diskd for a client: the chain is short, depth caps it) */
 static void prio_set(struct proc *p, u8 l, int depth)
@@ -130,10 +137,7 @@ static void prio_set(struct proc *p, u8 l, int depth)
     irq_restore(s);
 #ifndef NO_PRIO_INHERIT
     if (p->state == P_MSG && p->wait_msg && depth < 8) {
-        struct umsg *m = p->wait_msg;
-        struct proc *srv = m->state == MSG_SERVING ? proc_by_pid(m->server) : 0;
-        if (m->state == MSG_QUEUED)
-            srv = port_owner(p->wait_port);
+        struct proc *srv = prio_srv(p);
         if (srv) {
             if (l < srv->prio)
                 prio_set(srv, l, depth + 1);
@@ -171,6 +175,21 @@ void prio_recalc(struct proc *p)
     }
 #endif
     prio_set(p, l, 0);
+}
+
+/* D57 22: a guest's interrupt has run in the middle of its server call. A request sent while that interrupt was due took its
+ * level to the server; the guest was not waiting when it gave the level back, so the server's goes down here. Else the
+ * server would hold up the next interrupt for a whole slice */
+__attribute__((optimize("Os"))) void guest_calmed(struct proc *p)
+{
+    u16 s = irq_save();
+    struct proc *srv = prio_srv(p);
+    if (srv) {
+        p->state = P_MSG;               /* (counted among its clients) */
+        prio_recalc(srv);
+        p->state = P_READY;
+    }
+    irq_restore(s);
 }
 
 /* the base priority (nice) of p; its effective level follows, keeping a boost it has while serving */
@@ -1474,7 +1493,7 @@ void proc_exit(int code)
     mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
     p->g0 = 0;
     mem_free((void *)p->gcia);
-    p->gcia = p->gblit = 0;
+    p->gcia = p->gblit = p->gsnd = 0;
     gtimer_off(p);
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
@@ -1890,7 +1909,6 @@ static long gtimer_set(struct proc *c, u32 a)
 long guest_call(u32 op, u32 a, u32 b)
 {
     struct proc *c = current;
-    (void)b;
     if (op == GUEST_CACHE) {
         cache_flush_code();
         return 0;
@@ -1915,8 +1933,15 @@ long guest_call(u32 op, u32 a, u32 b)
             return 0;                   /* (nothing holds a program off the chips) */
         if (!c->gchips || !c->g4 || mmu_strict)
             return -EPERM;
+        c->gsnd = a == 2;
         mmu_ungrant(c, 0xDFF000u);
-        return mmu_grant(c, 0xDFF000u, 0xDFF200u, a ? G_IO : G_IO | G_RO);
+        return mmu_grant(c, 0xDFF000u, 0xDFF200u, a == 1 ? G_IO : G_IO | G_RO);
+    }
+    if (op == GUEST_PAULA) {
+        if (!c->gsnd)
+            return -EPERM;
+        paula_put(a & 0xFFFFFF, b, a >> 24);
+        return 0;
     }
 #ifdef DIAG_IRQSTORM                    /* (tools/kern-test.sh guest4: what a reset would find at address 4) */
     if (op == 0x570004)

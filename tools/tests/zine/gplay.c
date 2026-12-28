@@ -115,6 +115,62 @@ static u32 readfile(u8 *buf, u32 len)
     return g;
 }
 
+/* `gplay tracker`: what the players of many games do (23.33): a timer of CIA-B's, or CIA-A's timer B when that is taken, and Paula
+ * written without a word to audio.device, by words, longs, a byte and a MOVEM; at the end a register that is not Paula's (a
+ * Copper list), at which the guest ends (139) under protection. The sound: 64 silent words */
+static volatile u32 tn;
+static void titick(void) { tn++; }
+static int heard(void)                  /* the channel has begun: its bit in INTREQ, within a tenth of a second */
+{
+    for (u32 t = eclo(); eclo() - t < 5 * PERIOD;)
+        if (CHIP(0x1E) & 0x80)
+            return 1;
+    return 0;
+}
+static u32 tracker(void)
+{
+    static const char *const nm[2] = { "ciab.resource", "ciaa.resource" };
+    u32 at = 0, r = 1, k;
+    P32(tis, 18) = (u32)titick;
+    for (k = 0; k < 2; k++) {
+        at = k ? 0xBFE001 : 0xBFD000;
+        Cia = (void *)C(Sys, -498, _r[A1] = (u32)nm[k]);
+        if (!(r = C(Cia, -6, _r[D0] = 1, _r[A1] = (u32)tis)))
+            break;
+    }
+    u32 other = C(Cia, -6, _r[D0] = 0, _r[A1] = (u32)tis);      /* (one at a time) */
+    P8(at, 0x600) = (PERIOD / 2 - 1) & 255, P8(at, 0x700) = (PERIOD / 2 - 1) >> 8, P8(at, 0xF00) = 0x11;
+    Delay(20);                          /* (the new period is seen after the first) */
+    u32 n0 = tn;
+    Delay(100);
+    n0 = tn - n0;
+    say("tracker timer", !r && other && n0 >= 190 && n0 <= 206, n0, k);
+    u8 *smp = (u8 *)C(Sys, -198, _r[D0] = 128, _r[D1] = 0x10002);
+    CHIP(0x96) = 1, CHIP(0x9C) = 0x80;
+    *(volatile u32 *)0xDFF0A0 = (u32)smp;
+    CHIP(0xA4) = 64, CHIP(0xA6) = 200, CHIP(0xA8) = 0;
+    P8(0xDFF000, 0xA9) = 1;
+    CHIP(0x96) = 0x8001;
+    int h1 = heard();
+    u32 dma = CHIP(2) & 0x20F;
+    CHIP(0x96) = 1, CHIP(0x9C) = 0x80;
+    Delay(1);
+    CHIP(0x9C) = 0x80;
+    register u32 d0 __asm__("d0") = (u32)smp, d1 __asm__("d1") = 64u << 16 | 300;
+    __asm__ volatile("movem.l %0-%1,0xDFF0A0" : : "d"(d0), "d"(d1) : "memory");
+    CHIP(0x96) = 0x8001;
+    int h2 = heard();
+    CHIP(0x96) = 1;
+    say("tracker sound", h1 && h2 && dma == 0x201, (u32)(h1 | h2 << 1), dma);
+    C(Cia, -12, _r[D0] = 1, _r[A1] = (u32)tis);
+    n0 = tn;
+    Delay(10);
+    say("tracker stop", tn == n0, tn - n0, 0);
+    if (!k)                             /* (without protection it had CIA-A's timer, and this would reach the chip) */
+        CHIP(0x80) = 0;
+    return 0;
+}
+
 static volatile u32 frames, sstop, sdone;
 static struct { u8 below[256]; u8 stk[3000]; } *sm;
 static u8 st[92];
@@ -189,6 +245,8 @@ u32 gmain(void)
         say("refused", e == -11, (u32)e, 0);
         return 0;
     }
+    if (mode == 't')
+        return tracker();
     Cia = (void *)C(Sys, -498, _r[A1] = (u32)"ciaa.resource");
     static const u32 wt[] = { 0x80000064, 40, 0x80000065, 40, 0x80000066, 300, 0x80000067, 60, 0x8000006E, (u32)"gplay", 0 };
     u8 *w = (u8 *)C(Int, -606, _r[A1] = (u32)wt);

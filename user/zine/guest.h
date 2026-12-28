@@ -393,6 +393,10 @@ extern u32 gx_shown;                    /* gintui.c: the tick of the last flush 
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */
 #define GUEST_CHIPS_OP 4                /* kernel.h: the custom chips' page for this guest (22) */
+#define GUEST_PAULA_OP 7                /* ... one write to Paula's registers (23.33) */
+extern u8 gx_chip;                      /* gaudio.c: 1 the program has the chips' page, 2 its writes to Paula are passed on */
+void gx_player_off(void);
+int gx_player(void);                    /* ... it writes Paula without audio.device: 2 from here on, when it can be had */
 extern u8 *gx_audio;                    /* gaudio.c: audio.device's base, made when first opened */
 extern u8 gx_audio_on;                  /* ... its CMD_WRITEs are playing */
 s32 gx_audio_tick(u32 now);

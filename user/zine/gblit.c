@@ -150,14 +150,18 @@ static void put(u32 a, u32 v)           /* a word to the register at a */
             area(w, h);
     }
 }
+/* Paula's registers, while the program's writes to them are passed on (23.33; kernel/signal.c is_paula) */
+static int is_snd(u32 a) { return a - 0xDFF0A0u < 0x40 || a - 0xDFF096u < 2 || a - 0xDFF09Cu < 4; }
 static void put_n(u32 a, u32 v, u32 n)
 {
-    if (n == 4)
+    if (is_snd(a))
+        sys3(103, GUEST_PAULA_OP, a | n << 24, v);
+    else if (n == 4)
         put(a, v >> 16), put(a + 2, v & 0xFFFF);
     else
         put(a, n == 1 ? (v & 0xFF) * 0x101 : v & 0xFFFF);       /* (a byte is on both halves of the bus) */
 }
-static int is_blit(u32 a) { return a - 0xDFF040u < 0x40; }
+static int is_blit(u32 a) { return a - 0xDFF040u < 0x40 || (gx_chip == 2 && is_snd(a)); }
 
 /* the address of a memory operand, 0 for a kind not known here; *x moves behind its extension, (An)+ and -(An) are
  * carried out in r */
@@ -192,7 +196,7 @@ static u32 ea(u32 *r, u32 mode, u32 reg, u32 n, const u16 **x)
     return a + (u32)(s8)e + ((e & 0x800 ? i : (u32)(s16)i) << (e >> 9 & 3));
 }
 static u32 fetch(u32 a, u32 n) { return n == 4 ? *(const u32 *)a : n == 2 ? *(const u16 *)a : *(const u8 *)a; }
-/* the instruction at *pc, when it is a MOVE, CLR or MOVEM to the blitter's registers: done, *pc behind it, 1; else 0
+/* the instruction at *pc, when it is a MOVE, CLR or MOVEM to the blitter's registers (or Paula's): done, *pc behind it, 1; else 0
  * and nothing changed */
 static int step(u32 *r, u32 *pc, u32 *ccr)
 {

@@ -722,6 +722,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the address below it) and `d` (the value). The guest empties it by writing 0 to `n`. With it set, a write to
   $DFF040-$DFF07F is noted and dropped, and vector 2 given at one that starts a blit (BLTSIZE, BLTSIZH), when 28 are
   noted, or where the CPU runs the instruction again (then nothing is noted; `fa` says where).
+- **D57 23.33 (a guest's writes to Paula's registers, 2026-12-28):** `GUEST_CHIPS` with a 2: the chips' page only read, and a
+  write to $DFF0A0-$DFF0DF, or to the sound's bits of DMACON, INTREQ and ADKCON, done by the kernel (-> as for 1). Where the CPU runs the
+  instruction again, and for a 68040's MOVEM, the guest gets vector 2 and asks `SYS_guest`'s op `GUEST_PAULA` 7 (a: the
+  address, the size, 1, 2 or 4, in the top byte; b: the value; -> 0, -EPERM without `GUEST_CHIPS` 2).
 - **D57 step (b) (D2: menus with sub-items and check marks, the guest's own frame; branch d57b, 2026-12-07;
   docs/d57-zine-guest.md 13.2):** `DPY_MENU`'s text may hold the bytes `MNU_OFF` 1, `MNU_CHECKIT` 2, `MNU_CHECKED` 3,
   `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The guest runtime's audio.device (DESIGN D57, docs/d57-zine-guest.md 22, 23.27). Two ways, chosen by what the program does:
+/* The guest runtime's audio.device (DESIGN D57, docs/d57-zine-guest.md 22, 23.27). Three ways, chosen by what the program does:
  *  - it allocates channels and writes Paula's registers itself, as players do: the four channels are taken from Zenix's sound
  *    server (a frames stream that is never given a frame, so the server leaves the chip alone) and the chip's page is granted;
+ *  - it writes Paula's registers and never asked for channels (many players of the 1990s): the same stream, and the kernel passes
+ *    on those writes alone (GUEST_CHIPS 2, 23.33), so that the rest of the chips stays closed to it;
  *  - it plays with CMD_WRITE: the four channels are mixed here into one stereo stream of the server, which needs no
  *    permission. The stream has the first write's period, so one sound alone is played byte for byte as it is.
  * Written from the RKRM Devices ("Audio Device"), the autodocs and the NDK's names and numbers (devices/audio.h). IOAudio:
@@ -29,6 +31,7 @@ enum { CMD_RESET = 1, CMD_READ, CMD_WRITE, CMD_UPDATE, CMD_CLEAR, CMD_STOP, CMD_
 u8 *gx_audio;
 u8 gx_audio_on;                         /* CMD_WRITEs are playing: gx_ints calls gx_audio_tick */
 static int snd = -1;                    /* the frames stream of a program that has the chip itself */
+u8 gx_chip;
 static u16 key[4], lastkey;             /* a channel's allocation, 0: free */
 static u8 *lock;                        /* an ADCMD_LOCK: done when one of its channels is freed */
 static struct ch {
@@ -226,7 +229,42 @@ static void chip_off(void)              /* the chip and its channels given back 
         return;
     sys3(103, GUEST_CHIPS_OP, 0, 0);
     snd_close(snd);                     /* (it turns the channels off) */
-    snd = -1;
+    snd = -1, gx_chip = 0;
+}
+static s32 chip_on(int how)             /* ... had: 1 the chips' page, 2 Paula's registers passed on; 0, or why not */
+{
+    if (snd < 0)
+        snd = snd_open(0, SNDF_FRAMES, 64, 0);
+    s32 e = snd < 0 ? snd : sys3(103, GUEST_CHIPS_OP, (u32)how, 0);
+    if (e >= 0)
+        gx_chip = (u8)how;
+    return e;
+}
+static void why_not(s32 e)
+{
+    if (snd < 0)
+        gx_say("audio.device: %s", snd_why(snd));
+    else
+        gx_say("the sound chip is not for this program: %s", e == -EPERM ?
+               "with memory protection on, only root and the group zine may (and never with MMU=STRICT)" : zstrerror(e));
+}
+int gx_player(void)
+{
+    static u8 said;
+    if (gx_chip || gx_audio_on)
+        return 1;
+    s32 e = chip_on(2);
+    if (e >= 0)
+        return 1;
+    if (!said++)
+        why_not(e);
+    chip_off();
+    return 0;
+}
+void gx_player_off(void)                /* its timer given back: the channels too, unless audio.device gave it some */
+{
+    if (gx_chip == 2 && !(key[0] | key[1] | key[2] | key[3]))
+        chip_off();
 }
 static void go(void)                    /* a write or a start: the stream, when there is none */
 {
@@ -291,20 +329,13 @@ static s32 allocate(u8 *io)
         u32 m = map[k] & 15;
         if ((m & used) || (!m && map[k]))
             continue;
-        if (m && snd < 0 && !gx_audio_on) {     /* it may be a player: the chip too, when it can be had */
-            snd = snd_open(0, SNDF_FRAMES, 64, 0);
-            s32 e = snd < 0 ? snd : sys3(103, GUEST_CHIPS_OP, 1, 0);
+        if (m && gx_chip != 1 && !gx_audio_on) {        /* it may be a player: the chip too, when it can be had */
+            s32 e = chip_on(1);
             int all = m == 15 && n == 1;
             if (e < 0) {
-                if (all && snd < 0)
-                    gx_say("audio.device: %s", snd_why(snd));
-                else if (all)
-                    gx_say("the sound chip is not for this program: %s", e == -EPERM ?
-                           "with memory protection on, only root and the group zine may (and never with MMU=STRICT)" :
-                           zstrerror(e));
-                if (snd >= 0)
-                    snd_close(snd);
-                snd = -1;
+                if (all)
+                    why_not(e);
+                chip_off();
                 if (all)
                     return ADIOERR_ALLOCFAILED;
             }

@@ -3225,8 +3225,8 @@ Devices: audio.device), cia.resource's and exec's autodocs; HippoPlayer 2.67's o
 ### 22.1 What the guest gets
 
 - **The vertical blank** (`AddIntServer` on interrupt 5; other numbers are said once and never called), **`Cause`** (run
-  at once), **`OpenResource`** for ciaa.resource and ciab.resource. `AddICRVector` gives CIA-A's timer B only; every other
-  timer is answered as taken (they are Zenix's clocks), as on a busy Amiga: a player then tries the next.
+  at once), **`OpenResource`** for ciaa.resource and ciab.resource. `AddICRVector` gives CIA-A's timer B (any
+  one of the four under memory protection: 23.33); the others are answered as taken, as on a busy Amiga: a player then tries the next.
 - **audio.device**: an open with a channel map has all four channels: the runtime opens a frames stream at the sound
   server and gives it no frame, so sndd leaves Paula alone and every other Zenix program finds the sound busy; the
   program then writes Paula itself. A second opener gets ADIOERR_ALLOCFAILED. `CMD_WRITE` (the device playing by
@@ -3262,6 +3262,14 @@ display server's answer. On AmigaOS an interrupt runs whatever a task waits for.
   while the drive seeks, `guest_point`: only the guest's handler runs there); and the kernel's idle loop, which went to
   sleep on a process woken in the moment between its last look and the STOP, until the next tick (that one was
   every program's, not only a guest's).
+- (2026-12-28) The server's level comes back down with the guest's. A request sent in the moment an interrupt was due took the
+  interrupt's level to the server; the handler then ran and gave the level back, but the guest was not waiting just then, so the
+  server kept it, and the next interrupt, only its equal, waited for the server's slice. `guest_calmed` (kernel/proc.c) after every handler that ran inside a call.
+- (2026-12-28) A timer's interrupt comes also while the runtime shows what a program drew from inside the alarm's handler (`look`,
+  23.19): the display server's 40 ms held the timer off, at an interrupt's level at that. `look` lets SIGVTALRM in, which gives
+  the level back, and the timer's interrupts have a stack of their own (6 KB, for a program that takes a timer). Both together lost one or
+  two beats in one of four rounds of `gplay busy` on the 68040 (found with a line from the kernel for each interrupt that found
+  the one before still waiting).
 
 Measured in FS-UAE (an emulator: how even it is, not how fast; E-clocks, 709 to the millisecond, a period of 14,188):
 
@@ -4017,9 +4025,8 @@ kind. The same program on AmigaOS 3.2.1 (the emulator's real blitter) gave the r
 68060 must be the same. `gblit show` blits a bar into its window and waits for the button: the bar's pixels and the click are checked
 (part m).
 
-Writes to Paula's channels (`$DFF0A0-$DFF0DF`) by a program that does not hold them through audio.device are dropped like a colour:
-ShanghaiII blits its board and then plays its sounds by hand. It goes on, silent; a program that waits for the
-audio interrupt waits for ever.
+Writes to Paula's channels (`$DFF0A0-$DFF0DF`) by a program that does not hold them are dropped like a colour, until the runtime has
+got them for it (23.33): ShanghaiII blits its board and then plays its sounds by hand.
 
 The same goes for POTGO (`$DFF034`), written before a look at the right mouse button.
 
@@ -4292,8 +4299,32 @@ Natural stops: Pcb, FLeagues, WBTRIZ, DiamondBOX and CyberShutDown want a librar
 line does); scrabble is a Shell program without an icon and fails when started as from the Workbench; supertv, without its TV card's
 library, gives back a message port it never made; Casino and AsciiArtPro4 drive the display themselves.
 
-Left: AmigaColoringBook's music. Its player asks for CIA-B's timers, which guest mode answers as taken, then writes Paula
-without asking audio.device, and waits in its interrupt for the sound to start. A timer alone would hang it; it needs Paula's
-registers passed on for such a program, without the rest of the chips' page.
+AmigaColoringBook stopped at its music's timer: 23.33.
 
 **Checks:** `ggfx` ("tool types without an end") in part m of `tools/zine-guest-test.sh`.
+
+### 23.33 Players that never ask audio.device (2026-12-28)
+
+The replay routine many games and tools of the 1990s carry (ProTracker's "CIA" player) asks for a timer of CIA-B, then for one of
+CIA-A, puts its interrupt there and writes Paula's registers. It never opens audio.device. Guest mode had only CIA-A's timer B for
+it, so such a program said "Error allocating CIA timers", and its writes to Paula were dropped.
+
+- **Any of the four timers, one at a time**, under memory protection: the registers a program sees there are its own page, the
+  period is read from the chip and timer it took, and the kernel's real timer (`GUEST_TIMER`) is the same one for all. Without
+  protection the others are Zenix's clocks, so there it is CIA-A's timer B alone, as before.
+- **Paula's registers passed on** (`GUEST_CHIPS` 2, `paula_put` in kernel/signal.c). The program's writes stay access errors, and the
+  kernel does those to `$DFF0A0-$DFF0DF`, and the sound's bits of DMACON, INTREQ and ADKCON, for it. The rest of the chips' page
+  stays closed: a Copper list still ends the program with the hint to `zine -t`. A 68030 and a 68040 have the value in their
+  frame; a 68060, Emu68 and MOVEM on a 68040 give the guest vector 2, and the runtime reads the write from the instruction (as the
+  blitter's, 23.21) and hands it over with `GUEST_PAULA`.
+- **Who gets it**: a program that takes a timer has the channels before its first interrupt, because the player waits in that
+  interrupt for Paula to begin a sound. One that writes a channel's register without a timer (from the vertical blank, or by hand
+  as ShanghaiII does) gets them at the runtime's next look, so its first notes are lost. They come from the sound server as
+  audio.device's do (22.1), by the same rule (root and the group zine, never `MMU=STRICT`), and go back with the timer or the
+  program. Busy or not allowed: said once, the timer refused as taken, the writes dropped as before. A program that asks
+  audio.device after all gets the whole page as before.
+
+AmigaColoringBook now plays, then loads a View of its own and is told that it needs the whole machine.
+
+**Checks:** `gplay tracker` (a timer of CIA-B's at 100 a second, Paula written by word, long, byte and MOVEM, the channel's own interrupt
+bit, the Copper register at the end) in parts q (68040), f (68030, 68060) and p (no protection) of `tools/zine-guest-test.sh`.

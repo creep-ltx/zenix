@@ -17,7 +17,7 @@ wait p5= 30
 send printf 'not sound' > /tmp/x; play /tmp/x; echo "p6=$?"\r
 wait p6= 20
 send play /snd/long.wav\r
-sleep 1.5
+wait long.wav: 20
 send \x03
 sleep 1
 send echo "p7=$?"; play -S; echo M7\r

@@ -1121,6 +1121,8 @@ void gx_signal(int sig, u32 d1, u32 *f)
             gx_need("a write to the blitter", pc);
         return;
     }
+    if (vec == 2 && gx_chip == 2 && gx_blit(r, &f[17], &f[18]))         /* Paula's (23.33) */
+        return;
     if (vec == 2) {                     /* a write to DMACON, a sprite or a colour: dropped (22.14) */
         u32 next = skip_write(r, pc);
         if (!next)

@@ -701,7 +701,8 @@ needs its x bit) and reads its header; two kinds start another program instead o
   least 2 KB of it left; the handler's sigreturn, its fault, or a kill comes back through `up_leave`), the message
   staying in flight (`in_call` where the message code asked for the state `P_MSG`). With `GUEST_ALLOW` (root and the group zine, through
   `/bin/zine`) such a guest runs at the best level until its handler is done, at most one time slice. `GUEST_CHIPS`
-  opens the custom chips' page for writing under protection.
+  opens the custom chips' page for writing under protection; with 2 the page stays closed and the kernel does the guest's writes
+  to Paula's registers for it (`paula_put`, `GUEST_PAULA`; docs/d57-zine-guest.md 23.33).
 - **The FPU (DESIGN D105, docs/d105-fpu.md 5; `kernel/proc.c` `fpu_*`, `kernel/gfpu.S`).** The kernel finds the FPU
   at boot (`fpu_init`: Emu68 by the hardware table, a full 68060 by its PCR, else the size of an idle FSAVE frame after
   one FPU instruction; the line "fpu: KIND FPU") and never uses it itself (`-msoft-float`; only `gfpu.S` holds FPU

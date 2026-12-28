@@ -167,6 +167,8 @@ long sig_procmask(u32 how, u32 set, u32 uold)
     u32 m = how == SIG_BLOCK ? c->sig_block | set : how == SIG_UNBLOCK ? c->sig_block & ~set : set;
     c->sig_block = m & ~SIG_UNCATCHABLE & ~1u;
     sig_unblocked(c);
+    if (c->g4 && !(c->sig_block & SIGBIT(SIGVTALRM)))
+        prio_recalc(c);                 /* (its interrupt lets the next one in: no longer guest_urgent's level) */
     return 0;
 }
 
@@ -364,8 +366,10 @@ void guest_wait(void)
     u16 s = irq_save();
     if (SIG_DUE(current) & SIG_URGENT) {
         irq_restore(s);
-        if (sig_upcall())
+        if (sig_upcall()) {
+            guest_calmed(current);
             return;
+        }
         irq_save();
     }
     current->state = P_MSG;
@@ -420,6 +424,25 @@ static int gblit_note(struct gblits *g, u32 a, u32 d, u32 n)
     a &= 0x7F;
     return g->n >= 28 || (a <= 0x58 && a + n > 0x58) || (a <= 0x5E && a + n > 0x5E);
 }
+/* D57 23.33: a guest's write of n bytes to Paula's registers (GUEST_CHIPS 2), done for it: a channel's as it is; of DMACON, INTREQ
+ * and ADKCON only the sound's bits. Every other register is left alone */
+static int is_paula(u32 a)
+{
+    a -= 0xDFF000u;
+    return a - 0xA0 < 0x40 || a - 0x96 < 2 || a - 0x9C < 4;
+}
+void paula_put(u32 a, u32 d, u32 n)
+{
+    if (n == 1)
+        d = (u8)d * 0x101;              /* (a byte is on both halves of the bus) */
+    if (n != 4)
+        d <<= 16;
+    for (int k = n == 4; k >= 0; k--, a += 2, d <<= 16) {
+        u32 r = a & 0x1FE, v = d >> 16, m = r == 0x96 ? 0x000F : r == 0x9C ? 0x0780 : r == 0x9E ? 0x00FF : 0xFFFF;
+        if (is_paula(a) && (m == 0xFFFF || (v & m)))
+            *(volatile u16 *)(a & ~1u) = (u16)(v & (m | 0x8000));
+    }
+}
 static int guest_access(struct proc *c, u8 *fr, u32 fmt)
 {
     u32 fa;
@@ -432,11 +455,13 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
         if (g->n >= 28)
             return 0;                   /* (not one that was ever filled here) */
     }
+    int snd = !rd && c->gsnd && is_paula(fa);
     if (rd) {
         if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
             return 0;
     } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
-               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && !(g && fa - 0xDFF040u < 0x40))
+               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && !snd &&
+               !(g && fa - 0xDFF040u < 0x40))
         /* ($DFF0A0: Paula's channels, silent; $DFF034, POTGO: before a look at the right button; $DFF102, BPLCON1: a
          * packer's flicker while it unpacks a program, 23.28) */
         return 0;
@@ -447,13 +472,15 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
             u16 *ssw = (u16 *)(fr + 0x0A);
             *ssw &= (u16)~0x0100;       /* with DF clear the CPU takes the write as done */
             u32 n = *ssw >> 4 & 3;      /* its size: 0 a long, 1 a byte, 2 a word */
-            if (g && gblit_note(g, fa, *(u32 *)(fr + 0x18), n ? n : 4))
+            if (snd)
+                paula_put(fa, *(u32 *)(fr + 0x18), n ? n : 4);
+            else if (g && gblit_note(g, fa, *(u32 *)(fr + 0x18), n ? n : 4))
                 *(u16 *)fr |= 0x8000;
         }
         return 1;
     }
     int movem = !rd && (fr[0x0C] & 0xF0);      /* (to be continued: the blitter's is done anew by the guest) */
-    if (movem && !(g && fa - 0xDFF040u < 0x40))
+    if (movem && !(g && (snd || fa - 0xDFF040u < 0x40)))
         return 0;
     int act = 0, r = rd ? 1 : 2;                 /* (no write-back: Emu68, its PC is the instruction's) */
     for (u32 i = 0x10; i >= 0x0E; i -= 2) {     /* write-backs 2 and 3, the older first: this write, and perhaps another one */
@@ -463,7 +490,10 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
         r = 1;
         u32 n = (0x0214u >> (ws >> 3 & 12)) & 7;        /* the size: 0 a long, 1 a byte, 2 a word */
         if ((a ^ (rd ? 0xDFF000u : fa)) < 0x2000) {
-            act |= g && !movem && gblit_note(g, a, d, n);
+            if (!movem && c->gsnd && is_paula(a))
+                paula_put(a, d, n);
+            else
+                act |= g && !movem && gblit_note(g, a, d, n);
             continue;                   /* (dropped) */
         }
         if (!user_ok_wr(c, a, n))
