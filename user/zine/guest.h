@@ -300,7 +300,40 @@ struct gw {
     u16 obpr;
     int pic;                            /* (23.11) an AppIcon's true-colour picture: its id at the display, 0 none */
     s16 picx, picy, picw, pich;
+    struct gw *parent;                  /* (23.28) this is a program's Requester, shown over its window: the window, */
+    u8 *req;                            /* the Requester, and where it is in the window */
+    s16 rx, ry;
+    u8 reqend;                          /* a GACT_ENDGADGET gadget was chosen: ended after the event */
+    u8 foc;                             /* the desktop's focus is here (a window is active for its requesters too) */
 };
+struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad);   /* gintui.c: where a gadget of w, or of a Requester on it, is drawn */
+struct gw *gx_req_open(u8 *r, struct gw *p);
+void gx_req_close(struct gw *c);
+struct gw *gx_req_find(const struct gw *p, const u8 *r);
+#define GACT_ENDGADGET 0x0004
+#define GTYP_REQGADGET 0x1000
+/* struct Requester (the RKRM's) */
+#define RQ_LeftEdge 4
+#define RQ_TopEdge 6
+#define RQ_Width 8
+#define RQ_Height 10
+#define RQ_RelLeft 12
+#define RQ_RelTop 14
+#define RQ_ReqGadget 16
+#define RQ_ReqBorder 20
+#define RQ_ReqText 24
+#define RQ_Flags 28
+#define RQ_BackFill 30
+#define RQ_ReqLayer 32
+#define RQ_ImageBMap 68
+#define RQ_RWindow 72
+#define RQ_ReqImage 76
+#define RQ_SIZE 112
+#define POINTREL 0x0001
+#define PREDRAWN 0x0002
+#define NOISYREQ 0x0004
+#define USEREQIMAGE 0x0020
+#define REQACTIVE 0x2000
 u16 gx_wpen(const struct gw *g, int i);    /* gintui.c: a pen of a window's screen (DrawInfo order; g 0: the public one) */
 #define GWPEN(g, i) gx_wpen(g, i)
 int gx_wreq(struct gw *g, int type, u32 a1, u32 a2, u32 a3);   /* a request about g: to displayd, or to the custom
@@ -363,6 +396,7 @@ extern void gx_onstack(void (*fn)(void), u8 *top);
 extern u8 *gx_audio;                    /* gaudio.c: audio.device's base, made when first opened */
 extern u8 gx_audio_on;                  /* ... its CMD_WRITEs are playing */
 s32 gx_audio_tick(u32 now);
+void g_EndRequest(u8 *r, u8 *w);
 void g_AudioAbortIO(u8 *io);
 s32 gx_audio_open(u8 *io);
 void gx_audio_close(u8 *io);
@@ -383,6 +417,7 @@ void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the relative BOOP
 u32 gx_dometh(u8 *obj, const u32 *msg); /* gstub.S: a BOOPSI method (DoMethod) */
 u8 *gx_dri(void);                       /* gintui.c: the public screen's DrawInfo */
 struct gw *gx_gw_rp(u8 *rp);            /* gintui.c: the window a RastPort draws into, or 0 */
+extern char gx_vol_gone[32];           /* gdos.c: the last volume that was not found */
 extern u8 gx_had_win;                   /* gintui.c: the program has opened a window */
 u8 *gx_dri_rp(u8 *rp);                  /* gintui.c: the DrawInfo of the screen a RastPort's window is on */
 
@@ -528,7 +563,9 @@ u32 gx_key_seen(u32 code, u32 qual, u8 *b);   /* gintui.c: the desktop's charact
 struct dpyev;
 int gx_input(struct dpyev *e);          /* ginput.c: the input handlers (22.10) */
 u8 *gx_input_dev(void);
-extern u8 *gx_inputdev;
+extern u8 *gx_inputdev, *gx_kbddev;     /* input.device's base, 0 until opened; keyboard.device's (23.28) */
+void g_KbdBeginIO(u8 *io);
+void g_KbdAbortIO(u8 *io);
 void g_InputBeginIO(u8 *io);
 void gx_event(const struct dpyev *e);
 void gx_con_event(u8 *w, u32 cls, u32 code, u32 qual, s32 x, s32 y);      /* gtimer.c: console.device's units (22.9) */

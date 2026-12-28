@@ -996,6 +996,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the same client has them) and `EV_WM_NEW`'s `arg` bit 0x200, which tells the manager so. An older manager ignores it.
 - D57 22.19 (2026-12-27): the window flag `WF_BACK` 64 in `DPY_WIN_NEW` (the new window comes up behind the others, not
   active) and `EV_WM_NEW`'s `arg` bit 0x400 for it; an older server shows it in front.
+- D57 23.28 (2026-12-28): the window flag `WF_PART` 128 in `DPY_WIN_NEW` (a part of another window of its program: not on the
+  desktop's list of windows) with `EV_WM_NEW`'s `arg` bit 0x800; `DPY_WIN_SET`'s what `WS_OVER` 9 (a[2] the id of a window of
+  the same client that this `WK_GUEST` window lies on: raised, lowered, hidden and shown with it; 0 no more; -EINVAL). An older
+  server lists the window and answers -EINVAL.
 - D57 22.8 (2026-12-27): the window flag `WF_FRAME` 32 (a `WK_GUEST` window with the server's frame; an older server shows
   it without one); `WS_POINTER` for a `WK_OVERLAY` too. The file `~/.config/zine/screens`: lines `default window|full`,
   `key KEY|none` (display/lib/keys.c's names, a qualifier wanted) and `PROGRAM window|full` (the last word is the value: a

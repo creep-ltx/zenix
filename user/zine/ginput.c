@@ -58,6 +58,60 @@ s32 gx_input_tick(u32 now)
     }
     return (s32)(next - now);
 }
+/* keyboard.device (23.28): the matrix (KBD_READMATRIX 10) and the events (KBD_READEVENT 9) of the keys the program's own windows
+ * get; a key held as the window loses the focus counts as up. The reset handlers (11-13) are taken and never called */
+u8 *gx_kbddev;
+static u8 kmat[16], *kread;
+#define IO_Actual 32
+static void kbd_done(u8 *io, s32 err)
+{
+    P8(io, IO_Error) = (u8)err;
+    if (!(P8(io, IO_Flags) & 1))
+        c_ReplyMsg(io);
+}
+static void kbd_key(u32 code)
+{
+    u8 b = (u8)(1 << (code & 7)), *m = &kmat[code >> 3 & 15];
+    *m = code & 0x80 ? *m & ~b : *m | b;
+    if (!kread)
+        return;
+    u8 *io = kread;
+    struct ie *ie = (struct ie *)P32(io, IO_Data);
+    kread = 0;
+    *ie = (struct ie){ .cls = 1, .code = (u16)code, .qual = qual };
+    gx_systime(&ie->secs);
+    P32(io, IO_Actual) = sizeof *ie;
+    kbd_done(io, 0);
+}
+void g_KbdBeginIO(u8 *io)
+{
+    u8 *d = (u8 *)P32(io, IO_Data);
+    u32 cmd = P16(io, IO_Command), n = P32(io, IO_Length);
+    s32 err = 0;
+    P8(io, 8) = NT_MESSAGE;
+    if (cmd == 9) {
+        if (d && n >= sizeof(struct ie) && !kread) {
+            P8(io, IO_Flags) &= (u8)~1;
+            kread = io;
+            return;
+        }
+        err = -4;                       /* IOERR_BADLENGTH */
+    } else if (cmd == 10) {
+        n = n > sizeof kmat ? sizeof kmat : n;
+        if (d)
+            memcpy(d, kmat, n);
+        P32(io, IO_Actual) = d ? n : 0;
+    } else if (!cmd || cmd > 13 || cmd == 2 || cmd == 3)
+        err = -3;                       /* IOERR_NOCMD */
+    kbd_done(io, err);
+}
+void g_KbdAbortIO(u8 *io)
+{
+    if (io && io == kread) {
+        kread = 0;
+        kbd_done(io, -2);               /* IOERR_ABORTED */
+    }
+}
 /* a window's event through the handlers: 0 when one kept it, else 1 (e changed as they changed it) */
 int gx_input(struct dpyev *e)
 {
@@ -65,8 +119,13 @@ int gx_input(struct dpyev *e)
     int key = e->type == EV_KEY, move = e->type == EV_MOTION;
     if (key || e->type == EV_BUTTON || move)
         qual = e->qual;
-    else
+    else {
+        if (e->type == EV_FOCUS && !e->arg)
+            memset(kmat, 0, sizeof kmat);
         return 1;
+    }
+    if (key)
+        kbd_key(e->code);
     if (!hands.head || !hands.head->succ)
         return 1;
     struct ie ie = { .cls = key ? 1 : 2, .code = key ? e->code : move ? 0xFF : (u16)(0x67 + (e->code & 0x7F)) | (e->code & 0x80),

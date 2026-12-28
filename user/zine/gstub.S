@@ -790,6 +790,8 @@ gs_SDivMod64:
     CF  gs_TBeginIO, g_TimerBeginIO, 1, %a1
     CF  gs_InputBeginIO, g_InputBeginIO, 1, %a1
     CF  gs_PeekQualifier, g_PeekQualifier, 0
+    CF  gs_KbdBeginIO, g_KbdBeginIO, 1, %a1
+    CF  gs_KbdAbortIO, g_KbdAbortIO, 1, %a1
     CF  gs_TAbortIO, g_TimerAbortIO, 1, %a1
     /* utility and the math libraries (zlibx.i, shared with take-over) */
 #include "zlibx.i"

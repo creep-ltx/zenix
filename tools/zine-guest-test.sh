@@ -286,7 +286,14 @@ EOS
     key 67 13 93 e7; echo 'wait ggad: asking 30'; zm 'code 0 arg 4 at' 19
     echo 'shot request'
     key 66 34 b4 e6; echo 'wait ggad: req 1 30'
+    # its own Requester, at 140,70 on the screen (23.28): its string field typed in, a key it does not use (x), a press on
+    # the window's button beside it; the window dragged by 40,20 with it, then its button there
+    key 13 93; echo 'wait ggad: activate 30'
+    key 17 97 22 a2 44 c4; echo 'wait ggad: req text 30'
+    key 32 b2; at 90 53
+    echo 'shot requester'
     at 240 35 "0,0,1 0,0,1 0,0,1 0,0,1 20,0,1 20,0,1 0,40,1 0,0,0"; echo 'wait ggad: change 80 50 30'
+    at 210 136; echo 'shot reqmoved'; echo 'wait ggad: reqclear 30'
     cat <<'EOS'
 send zine -g /tests/zine/gwin &\r
 wait gwin: open 120
@@ -1051,7 +1058,7 @@ calls_checks() {    # $1 the part
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'own Libs and Fonts'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1363,6 +1370,9 @@ ggad_checks() {    # $1 the part
     has 'ggad: menu 0 0 31$'; check "$1: Right Amiga+O: the item's shortcut" $?
     has 'ggad: req 1$'; check "$1: EasyRequest from a menu shortcut, answered (Left Amiga+V: 1)" $?
     has 'ggad: ticks$'; check "$1: INTUITICKS" $?
+    has 'ggad: requester 1 1 2 1$' && has 'ggad: activate 1$' && has 'ggad: reqset$' && has 'ggad: req text id window 1$' &&
+        has 'ggad: req button at 13[0-9] 8[0-9]$' && has 'ggad: reqclear 0 0$' && ! has 'ggad: key x$' && [ "$(grep -c 'ggad: up 1 0$' "$L")" = 1 ]
+    check "$1: a Requester with gadgets: shown, typed in, over its window as it moves, ended by its button" $?
     has 'ggad: change 80 50$'; check "$1: dragged by its title bar (CHANGEWINDOW, the new place)" $?
     has 'ggad: end$'; check "$1: Right Amiga+Q: Quit, ggad ends" $?
 }

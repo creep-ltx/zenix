@@ -278,7 +278,7 @@ right:;
     int by = PU / 2 < 1 ? 1 : PU / 2, bh = panel_h - 1 - 2 * by;
     for (int j = 0; j < NZW; j++) {
         struct zw *z = &zws[j];
-        if (!z->id || own_win(z->id) || z->ws != cur_ws)
+        if (!z->id || z->part || own_win(z->id) || z->ws != cur_ws)
             continue;
         const char *t = z->title[0] ? z->title : "?";
         /* (panel-buttons fixed: all the widest; fit: as wide as the title, 16-30 steps; D122: at most 30 steps or 12

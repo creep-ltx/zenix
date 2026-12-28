@@ -298,15 +298,10 @@ u32 g_DisplayAlert(u32 num, const u8 *s, u16 h)
     return !dead && r == 1;
 }
 
-/* ---- the program's own requesters (22): InitRequester (-138), Request (-240), EndRequest (-120). A Requester (112
- * bytes) on a window takes the window's input away until EndRequest, which programs use with an empty one to hold a
- * window still while they work. One with gadgets of its own is refused (Request answers FALSE, as when it cannot be
- * opened): a window that waits for a click on something not shown would hang. ---- */
-#define RQ_ReqGadget 16
-#define RQ_Flags 28
-#define RQ_RWindow 104
-#define RQ_SIZE 112
-#define REQACTIVE 0x2000
+/* ---- the program's own requesters (22, 23.28): InitRequester (-138), Request (-240), EndRequest (-120). A Requester
+ * (112 bytes) on a window takes the window's input away until EndRequest. One with a size is shown as a window without a
+ * border over its window (gx_req_open); programs use an empty one to hold a window still while they work. One with
+ * gadgets that cannot be shown is refused (FALSE): a window that waits for a click on something not shown would hang. */
 #define WFLG_INREQUEST 0x4000
 void g_InitRequester(u8 *r)
 {
@@ -316,10 +311,13 @@ void g_InitRequester(u8 *r)
 u32 g_Request(u8 *r, u8 *w)
 {
     struct gw *g = gx_gw_of(w);
-    if (!r || !g || P32(r, RQ_ReqGadget))
+    if (!r || !g || g->parent)
         return 0;
     if (P16(r, RQ_Flags) & REQACTIVE)
         return 1;
+    gx_gad_end(g);
+    if (S16(r, RQ_Width) > 0 && S16(r, RQ_Height) > 0 ? !gx_req_open(r, g) && P32(r, RQ_ReqGadget) : P32(r, RQ_ReqGadget) != 0)
+        return 0;
     P32(r, 0) = P32(w, WD_FirstRequest);        /* OlderRequest */
     P32(w, WD_FirstRequest) = (u32)r;
     P16(w, WD_ReqCount)++;
@@ -338,6 +336,9 @@ void g_EndRequest(u8 *r, u8 *w)
         if (*p == (u32)r) {
             *p = P32(r, 0);
             P16(w, WD_ReqCount)--;
+            struct gw *c = gx_req_find(g, r);
+            if (c)
+                gx_req_close(c);
             P16(r, RQ_Flags) &= (u16)~REQACTIVE;
             if (!P32(w, WD_FirstRequest))
                 P32(w, WD_Flags) &= ~WFLG_INREQUEST;

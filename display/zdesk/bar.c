@@ -156,7 +156,7 @@ void bar_draw(void)
             } else if (k->kind == B_WINDOWS) {
                 for (int j = 0; j < NZW; j++) {
                     struct zw *w = &zws[j];
-                    if (!w->id || w->own || w->ws != cur_ws)
+                    if (!w->id || w->own || w->part || w->ws != cur_ws)
                         continue;
                     int n = (int)strlen(w->title);
                     if (n > 12) n = 12;

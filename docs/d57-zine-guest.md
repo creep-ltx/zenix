@@ -4203,3 +4203,34 @@ recorded sound (18 s) 92 holes of up to 120 ms before the longer halves, one or 
 **Size:** `/lib/zine/guest` 259,940 bytes (4,452 more), zscreen.library 48,840.
 
 **Checks:** `gcalls patch` (now `QBlit`) and `gcalls view` in parts a and m, `gaud` in parts p and q, `gcalls` ("a task's own traps"), `gsmore`'s key b in part j of `tools/zine-guest-test.sh`.
+
+### 23.28 Requesters with gadgets, a missing assign, keyboard.device's requests (2026-12-28)
+
+Aminet programs that ZINE had never met were run, 27 of them: 12 needed nothing. What stopped the others:
+
+- **PennyWise: `Request`.** A program's own `struct Requester` with gadgets was refused until now (section 22), and programs from the
+  1.3 days ask their questions with one. It is now shown (`gx_req_open` in `gintui.c`): a window without a border of the runtime's
+  own, at the Requester's place over its window, drawn as Intuition draws it (the back filled, picture, border, text, gadgets;
+  `PREDRAWN` and `USEREQIMAGE` too; `POINTREL` at the pointer, kept inside the window). For the program there is only its window: the
+  messages come to that window's port with its address and with coordinates from its corner, it stays active, and the
+  requester's window is not on the screen's list. A gadget with `GACT_ENDGADGET` ends it (`GADGETUP`, then `REQCLEAR`). Keys and
+  clicks no gadget takes are the program's only with `NOISYREQ`. The gadget calls with a requester argument find the right
+  window, also when the argument was left out. One without a size stays what it was, a window held still.
+- **For the desktop** it is a part of its window: `WF_PART` keeps it off the list of windows, and `WS_OVER` has the display server raise,
+  lower, hide and show the two together. (Asked for by the guest after each click it came too early: the manager raises the
+  clicked window last.) The guest moves it when its window has moved. *Not there:* a double click's requester
+  (`SetDMRequest`), and it is not cut at the window's edge.
+- **PennyWise: a packer that flickers.** It writes `$DFF102` while it unpacks. That write is dropped like the colours'.
+- **Schedule!: an assign its installer would have made.** An unknown volume or assign is the program's own folder when that has the name
+  or holds what is asked for, as in the whole machine. Said once, as it is a guess. A program that closes without a window after
+  one that was not found ends with a line that names it.
+- **PowerCalc: the 68881's bits.** It looks for them in `AttnFlags`. A 68040's or 68060's own FPU now sets them too, as AmigaOS does.
+- **keyboard.device** takes `KBD_READEVENT` and `KBD_READMATRIX` now (23.26 only listed it). The keys are the ones the program's
+  windows get; none is held down once they lose the focus.
+
+*Seen* in FS-UAE (Zenith, 68040): PennyWise past its two requesters, PowerCalc's graph, Schedule!.
+
+**Size:** `/lib/zine/guest` 263,688 bytes (3,748 more).
+
+**Checks:** `ggad` (a requester shown, typed in, moved with its window, ended by its button) in parts b and m, `gcalls` ("keyboard.device read",
+"keyboard.device aborted", "packer's flicker", "own folder as a volume") in part a of `tools/zine-guest-test.sh`.

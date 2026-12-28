@@ -70,7 +70,7 @@ int conf_screen(char *path, int *mode, int *depth, char *font, int *size, int *s
 #define NZW 32
 struct zw {
     int id, ws;                 /* 0 free; its workspace 1..9 */
-    u8 min, zoomed, own;        /* minimised; maximised; one of zdesk's own */
+    u8 min, zoomed, own, part;  /* minimised; maximised; one of zdesk's own; a requester on another (WF_PART) */
     short ox, oy;               /* the place before zoom */
     unsigned short ow, oh;
     int pid;

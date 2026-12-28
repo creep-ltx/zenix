@@ -240,6 +240,35 @@ struct gw *gx_gw_of(u8 *w)
             return &wins[i];
     return 0;
 }
+/* ---- a program's Requester as a window of its own (23.28): it has no border, lies on its window at LeftEdge, TopEdge
+ * and follows it; what happens in it is said to the window's port (post) ---- */
+struct gw *gx_req_find(const struct gw *p, const u8 *r)     /* r 0: any of p's */
+{
+    for (int i = 0; p && i < NWIN; i++)
+        if (wins[i].w && wins[i].parent == p && (!r || wins[i].req == r))
+            return &wins[i];
+    return 0;
+}
+/* the gadget calls' window: the requester gad is in (a program may leave the req argument out), or req's, else w's; 0 for
+ * a requester's gadget while it is not shown (GTYP_REQGADGET) */
+struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad)
+{
+    struct gw *g = gx_gw_of(w), *c = 0;
+    if (!g || g->parent)
+        return g;
+    for (int i = 0; gad && i < NWIN; i++)
+        if (wins[i].w && wins[i].parent == g) {
+            const u8 *q = (const u8 *)P32(wins[i].w, WD_FirstGadget);
+            for (int k = 0; q && k < 512; k++, q = (const u8 *)P32(q, GG_Next))
+                if (q == gad)
+                    return &wins[i];
+        }
+    if (!gad || !(P16(gad, GG_Type) & GTYP_REQGADGET))
+        return g;
+    if (req)
+        c = gx_req_find(g, req);
+    return req ? c : g;
+}
 struct gw *gx_gw_of_layer(u8 *ly)
 {
     for (int i = 0; i < NWIN; i++)
@@ -634,6 +663,7 @@ static void pointer(struct gw *g, const u16 *rows, s32 h, s32 x, s32 y)
         p->image[2 * i] = rows[2 * i], p->image[2 * i + 1] = rows[2 * i + 1];
     gx_wreq(g, DPY_WIN_SET, WS_POINTER, (u32)p, 0);
 }
+static u8 as_part;                      /* the window being opened is a Requester's (gx_req_open) */
 u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
@@ -817,7 +847,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     d.kind = WK_GUEST;
     d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0) |
                     (fl & WFLG_ACTIVATE ? 0 : WF_NOFOCUS) |
-                    ((fl & (0x100 | WFLG_ACTIVATE)) == 0x100 ? WF_BACK : 0));    /* WFLG_BACKDROP (22.19) */
+                    ((fl & (0x100 | WFLG_ACTIVATE)) == 0x100 ? WF_BACK : 0) |    /* WFLG_BACKDROP (22.19) */
+                    (as_part ? WF_PART : 0));
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
         P32(w, WD_Flags) |= WFLG_HASZOOM;       /* a window with a size gadget has a zoom gadget too (23.4, measured) */
@@ -905,6 +936,8 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
 void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr)
 {
     post(g, cls, code, qual, iaddr, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY), 0);
+    if (g->parent && cls == IDCMP_GADGETUP && iaddr && P16(iaddr, GG_Activation) & GACT_ENDGADGET)
+        g->reqend = 1;
 }
 /* IDCMP_IDCMPUPDATE (16.4: a BOOPSI object's ICTARGET_IDCMP): IAddress a copy of tags (the system tags followed),
  * freed with the message when it is replied; an interim notification's Qualifier has IEQUALIFIER_REPEAT */
@@ -916,6 +949,13 @@ void gx_post_tags(u8 *w, const u32 *tags, u32 code, u32 qual)
 }
 static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my, const u32 *tags)
 {
+    if (g->parent) {                    /* a requester's: its window hears it, at its own coordinates */
+        if (cls & (IDCMP_NEWSIZE | IDCMP_CHANGEWINDOW | IDCMP_REFRESHWINDOW | IDCMP_CLOSEWINDOW | IDCMP_MENUPICK) ||
+            (cls & (IDCMP_RAWKEY | IDCMP_VANILLAKEY | IDCMP_MOUSEBUTTONS) && !(P16(g->req, RQ_Flags) & NOISYREQ)))
+            return;
+        mx += g->rx, my += g->ry;
+        g = g->parent;
+    }
     u8 *w = g->w, *port = (u8 *)P32(w, WD_UserPort);
     if (dbg > 0)
         dprintf(2, "zine: post %x to %x (idcmp %x) qual %x\n", cls, (u32)port, P32(w, WD_IDCMPFlags), qual);
@@ -988,6 +1028,8 @@ void g_CloseWindow(u8 *w)
     struct gw *g = gx_gw_of(w);
     if (!g)
         return;
+    for (struct gw *c; !g->parent && (c = gx_req_find(g, 0));)
+        gx_req_close(c);                /* its requesters go with it */
     gx_gad_end(g);                      /* an active BOOPSI gadget hears it ends (GM_GOINACTIVE, 16.4) */
     if (g->id)
         gx_wreq(g, DPY_WIN_CLOSE, 0, 0, 0);
@@ -1225,8 +1267,12 @@ void g_MoveWindow(u8 *w, s16 dx, s16 dy)
 static void stack(u8 *w, u32 back)
 {
     struct gw *g = gx_gw_of(w);
-    if (g && g->id)
-        gx_wreq(g, DPY_WIN_SET, WS_STACK, back, 0);
+    if (!g || !g->id)
+        return;
+    gx_wreq(g, DPY_WIN_SET, WS_STACK, back, 0);
+    for (int i = 0; g->scr && i < NWIN; i++)    /* (the desktop keeps its requesters on it: WS_OVER) */
+        if (wins[i].w && wins[i].parent == g)
+            gx_wreq(&wins[i], DPY_WIN_SET, WS_STACK, 0, 0);
 }
 void g_WindowToFront(u8 *w) { stack(w, 0); }
 void g_WindowToBack(u8 *w) { stack(w, 1); }
@@ -1639,6 +1685,106 @@ u32 gx_key_seen(u32 code, u32 qual, u8 *b)
     return 0;
 }
 
+/* a window made the active one, or not (EV_FOCUS). One with a requester stays active while that has the focus: a loss
+ * is believed when neither has it 0.2 seconds later */
+#define FOC_WAIT 20
+static u32 foc_at;
+static u8 foc_wait;
+static void focus(struct gw *g, int on)
+{
+    u8 *w = g->w;
+    if (on) {
+        P32(w, WD_Flags) |= WFLG_WINDOWACTIVE;
+        P32(G.intui, IB_ActiveWindow) = (u32)w;
+    } else {
+        P32(w, WD_Flags) &= ~WFLG_WINDOWACTIVE;
+        if (P32(G.intui, IB_ActiveWindow) == (u32)w)
+            P32(G.intui, IB_ActiveWindow) = 0;
+    }
+    frame(g);
+    post(g, on ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0, 0);
+}
+static void focus_late(u32 now)
+{
+    if (!foc_wait || (s32)(now - foc_at) < 0)
+        return;
+    foc_wait = 0;
+    for (int i = 0; i < NWIN; i++) {
+        struct gw *g = &wins[i];
+        int on = g->foc;
+        if (!g->w || g->parent || !(P32(g->w, WD_Flags) & WFLG_WINDOWACTIVE))
+            continue;
+        for (int k = 0; k < NWIN; k++)
+            on |= wins[k].w && wins[k].parent == g && wins[k].foc;
+        if (!on)
+            focus(g, 0);
+    }
+}
+
+#define BACKFILL_NO 0x40
+void g_BltBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt);
+/* the Requester r shown over p's window -> its window here, 0 when there is no room for one */
+struct gw *gx_req_open(u8 *r, struct gw *p)
+{
+    int x = S16(r, RQ_LeftEdge), y = S16(r, RQ_TopEdge), W = S16(r, RQ_Width), H = S16(r, RQ_Height);
+    if (P16(r, RQ_Flags) & POINTREL)    /* its middle at the pointer, plus RelLeft and RelTop */
+        x = S16(p->w, WD_MouseX) + S16(r, RQ_RelLeft) - W / 2, y = S16(p->w, WD_MouseY) + S16(r, RQ_RelTop) - H / 2;
+    if (P16(r, RQ_Flags) & POINTREL) {  /* ... and inside the window */
+        x = x + W > p->cw ? p->cw - W : x, y = y + H > p->ch ? p->ch - H : y;
+        x = x < 0 ? 0 : x, y = y < 0 ? 0 : y;
+    }
+    gx_req_scr = p->scr, as_part = 1;
+    u8 *w = (u8 *)gx_open_internal(S16(p->w, WD_LeftEdge) + x, S16(p->w, WD_TopEdge) + y, W, H, 0, 0,
+                                   WFLG_BORDERLESS | WFLG_ACTIVATE | WFLG_RMBTRAP | (P32(p->w, WD_Flags) & WFLG_REPORTMOUSE), 0);
+    gx_req_scr = 0, as_part = 0;
+    struct gw *c = gx_gw_of(w);
+    if (!c)
+        return 0;
+    c->parent = p, c->req = r, c->rx = (s16)x, c->ry = (s16)y;
+    for (u32 *l = (u32 *)(P32(w, WD_WScreen) + SC_FirstWindow); *l; l = (u32 *)(*l + WD_NextWindow))
+        if (*l == (u32)w) {             /* (not a window the program should meet on the screen's list) */
+            *l = P32(w, WD_NextWindow);
+            break;
+        }
+    P32(r, RQ_ReqLayer) = (u32)c->layer;
+    if (!c->scr)
+        gx_wreq(c, DPY_WIN_SET, WS_OVER, (u32)p->id, 0);
+    u8 *rp = gx_rp(c);
+    const u8 *im = (const u8 *)P32(r, P16(r, RQ_Flags) & USEREQIMAGE ? RQ_ReqImage : RQ_ImageBMap);
+    P32(rp, RP_Layer) = (u32)c->layer;
+    if (P16(r, RQ_Flags) & PREDRAWN) {
+        if ((im = (const u8 *)P32(r, RQ_ImageBMap)))
+            g_BltBitMapRastPort(im, 0, 0, rp, 0, 0, (s16)c->cw, (s16)c->ch, 0xC0);
+    } else {
+        if (!(P16(r, RQ_Flags) & BACKFILL_NO))
+            c_SetAPen(rp, P8(r, RQ_BackFill)), c_RectFill(rp, 0, 0, c->cw - 1, c->ch - 1);
+        if (P16(r, RQ_Flags) & USEREQIMAGE && im)
+            gx_image(rp, im, 0, 0);
+        if (P32(r, RQ_ReqBorder))
+            c_DrawBorder(rp, (const u8 *)P32(r, RQ_ReqBorder), 0, 0);
+        if (P32(r, RQ_ReqText))
+            gx_itext(rp, (const u8 *)P32(r, RQ_ReqText), 0, 0);
+    }
+    P32(w, WD_FirstGadget) = P32(r, RQ_ReqGadget);
+    gx_cg_layout(c, 1);
+    if (!(P16(r, RQ_Flags) & PREDRAWN))
+        gx_gads_draw(c, (u8 *)P32(w, WD_FirstGadget), -1);
+    gx_dirty(c, 0, 0, c->cw, c->ch);
+    return c;
+}
+void gx_req_close(struct gw *c)
+{
+    u8 *r = c->req;
+    gx_gad_end(c);
+    P32(c->w, WD_FirstGadget) = 0;      /* (the program's own) */
+    if (c->foc)                         /* the desktop gives the focus to its window now, or to another program's */
+        foc_wait = 1, foc_at = gx_now() + FOC_WAIT;
+    P16(r, RQ_Flags) &= (u16)~REQACTIVE;
+    P32(r, RQ_ReqLayer) = 0;
+    g_CloseWindow(c->w);
+    c->parent = 0;
+}
+
 struct gw *gx_modal;                    /* a requester's window: the others get no input meanwhile (greq.c) */
 static void event(const struct dpyev *raw)
 {
@@ -1670,8 +1816,17 @@ static void event(const struct dpyev *raw)
         return;                         /* a requester is open: its window alone answers */
     if (input && P32(w, WD_FirstRequest) && !(e->type == EV_BUTTON && (g->swallow || g->agad))) {   /* (22) */
         int f = e->type == EV_BUTTON && e->code == 1 ? fg_at(g, e->x, e->y) : 0;
-        if (f != FG_DRAG && f != FG_SIZE && f != FG_DEPTH)
+        struct gw *c = e->type == EV_KEY ? gx_req_find(g, (u8 *)P32(w, WD_FirstRequest)) : 0;
+        if (c)                          /* the keys are the requester's (23.28) */
+            g = c, w = c->w;
+        else if (f != FG_DRAG && f != FG_SIZE && f != FG_DEPTH)
             return;                     /* the program's own requester: the window hears only its frame */
+    }
+    if (input && g->parent) {
+        if ((u32)g->req != P32(g->parent->w, WD_FirstRequest) && !(e->type == EV_BUTTON && (g->swallow || g->agad)))
+            return;                     /* (another requester lies on this one) */
+        if (e->type == EV_BUTTON || e->type == EV_MOTION)
+            S16(g->parent->w, WD_MouseX) = (s16)(e->x + g->rx), S16(g->parent->w, WD_MouseY) = (s16)(e->y + g->ry);
     }
     switch (e->type) {
     case EV_KEY: {
@@ -1685,7 +1840,7 @@ static void event(const struct dpyev *raw)
             break;
         if (!(code & 0x80) && ch && (e->qual & GQ_RAMIGA) && gx_menu_key(g, ch, e->qual))
             break;
-        if (!(code & 0x80) && ch && (P32(w, WD_IDCMPFlags) & IDCMP_VANILLAKEY))
+        if (!(code & 0x80) && ch && (P32(g->parent ? g->parent->w : w, WD_IDCMPFlags) & IDCMP_VANILLAKEY))
             post(g, IDCMP_VANILLAKEY, ch, e->qual, 0, e->x, e->y, 0);
         else
             post(g, IDCMP_RAWKEY, code, e->qual, (u32)&zero_keys, e->x, e->y, 0);
@@ -1777,24 +1932,26 @@ static void event(const struct dpyev *raw)
         S16(w, WD_LeftEdge) = e->x, S16(w, WD_TopEdge) = e->y;
         if (g->placed || g->scr)              /* (not for the place the desktop first gives it: AmigaOS says nothing then) */
             post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
+        for (int i = 0; i < NWIN; i++)  /* its requesters follow (23.28) */
+            if (wins[i].w && wins[i].parent == g)
+                gx_wreq(&wins[i], DPY_WIN_SET, WS_PLACE, (u32)(u16)(s16)(e->x + wins[i].rx) << 16 | (u16)(s16)(e->y + wins[i].ry), 0);
         break;
     case EV_EXPOSE:
         g->placed = 1;
         dirty(g, e->x, e->y, e->x + e->w, e->y + e->h);
         break;
     case EV_FOCUS:
-        if (e->arg) {
-            P32(w, WD_Flags) |= WFLG_WINDOWACTIVE;
-            P32(G.intui, IB_ActiveWindow) = (u32)w;
-        } else {
-            P32(w, WD_Flags) &= ~WFLG_WINDOWACTIVE;
-            if (P32(G.intui, IB_ActiveWindow) == (u32)w)
-                P32(G.intui, IB_ActiveWindow) = 0;
-            gx_gad_end(g);
-            g->press = 0;
-        }
-        frame(g);
-        post(g, e->arg ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0, 0);
+        g->foc = e->arg != 0;
+        if (!e->arg)
+            gx_gad_end(g), g->press = 0;
+        if (g->parent || gx_req_find(g, 0)) {
+            struct gw *p = g->parent ? g->parent : g;
+            if (!e->arg)
+                foc_wait = 1, foc_at = gx_now() + FOC_WAIT;
+            else if (!(P32(p->w, WD_Flags) & WFLG_WINDOWACTIVE))
+                focus(p, 1);
+        } else if (!e->arg || !foc_wait || !(P32(w, WD_Flags) & WFLG_WINDOWACTIVE))   /* (never lost it: a requester closed) */
+            focus(g, e->arg != 0);
         break;
     case EV_CLOSE:
         post(g, IDCMP_CLOSEWINDOW, 0, 0, 0, 0, 0, 0);
@@ -1802,6 +1959,8 @@ static void event(const struct dpyev *raw)
     default:
         break;
     }
+    if (g->w && g->parent && g->reqend)
+        g_EndRequest(g->req, g->parent->w);
 }
 
 /* the custom screens' library hands the runtime its windows' events (20.4), as displayd would */
@@ -1821,7 +1980,7 @@ int gx_desk(u16 *wh, u16 *pal)
 static u32 last_tick;
 s32 gx_intui_soon(u32 now)
 {
-    s32 soon = -1;
+    s32 soon = foc_wait ? (s32)(foc_at - now) < 0 ? 0 : (s32)(foc_at - now) : -1;
     for (int i = 0; i < NWIN; i++) {
         struct gw *g = &wins[i];
         if (!g->w)
@@ -1860,6 +2019,7 @@ void gx_pump(void)
     if (dpy_lost())                     /* events dropped: every window shown again */
         mark_all();
     u32 now = gx_now();
+    focus_late(now);
     if ((s32)(now - last_tick) >= 10) {
         last_tick = now;
         for (int i = 0; i < NWIN; i++) {

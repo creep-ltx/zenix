@@ -895,6 +895,8 @@ static void check_assign(void)
     C(Dos, -72, _r[D1] = (u32)"RAM:gcas");
     ok("assigns", r == 0x1FF, r, 0);
     if (!drawing)                       /* (d57 23.26: the test made both beside this program) */
+        ok("own folder as a volume", there("GCOWN:gcalls") && there("gcown:Libs/gcown.library") && !there("GCNONE:nosuch"), 0, 0);
+    if (!drawing)
         ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font"), 0, 0);
 }
 __asm__("vblank: moveq #0,%d0\n rts");
@@ -1000,6 +1002,27 @@ int gmain(void)
     ok("timer.device listed", td && *(u8 *)(td + 8) == 3 && !C(Sys, -276, _r[A0] = td, _r[A1] = (u32)"timer.device"), td, 0);
     td = C(Sys, -276, _r[A0] = dl, _r[A1] = (u32)"keyboard.device");
     ok("keyboard.device listed", td && *(u8 *)(td + 8) == 3 && *(u16 *)(td + 18) >= 116, td, 0);
+    /* (23.28) its keys read; a packer's flicker, BPLCON1, dropped; a 68040's FPU in AttnFlags as a 68881 too */
+    {
+        u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48), km[17];
+        for (int i = 0; i < 17; i++)
+            km[i] = 0x55;
+        s32 od = (s32)C(Sys, -444, _r[A0] = (u32)"keyboard.device", _r[D0] = 0, _r[A1] = (u32)io, _r[D1] = 0);
+        *(u16 *)(io + 28) = 10, *(u32 *)(io + 36) = 16, *(u32 *)(io + 40) = (u32)km;
+        C(Sys, -456, _r[A1] = (u32)io);
+        ok("keyboard.device read", !od && !io[31] && *(u32 *)(io + 32) == 16 && !km[0] && !km[15] && km[16] == 0x55, km[0], km[16]);
+        *(u16 *)(io + 28) = 9, *(u32 *)(io + 36) = 22;
+        C(Sys, -462, _r[A1] = (u32)io);
+        u32 early = C(Sys, -468, _r[A1] = (u32)io);
+        C(Sys, -480, _r[A1] = (u32)io);
+        ok("keyboard.device aborted", !early && (signed char)C(Sys, -474, _r[A1] = (u32)io) == -2, early, io[31]);
+        C(Sys, -450, _r[A1] = (u32)io);
+        C(Sys, -660, _r[A0] = (u32)io);
+        C(Sys, -672, _r[A0] = (u32)mp);
+        *(volatile u16 *)0xDFF102 = 0;
+        u32 af = *(u16 *)((u8 *)Sys + 296);
+        ok("packer's flicker", !(af & 0x40) || (af & 0x30) == 0x30, af, 0);
+    }
     ok("battclock listed", C(Sys, -276, _r[A0] = rl, _r[A1] = (u32)"battclock.resource") == bc && *(u8 *)(bc + 8) == 8, bc, 0);
     /* CIA-A's counter runs while the program has a vertical blank server: half a second of a busy loop at most 3 s */
     static u8 vs[22];

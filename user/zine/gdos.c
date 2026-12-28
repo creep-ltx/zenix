@@ -381,6 +381,33 @@ int gx_wpath(const char *a, char *out, u32 max)
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds
  * it), ":rest" on SYS:, a name without a volume relative to the current directory's lock (or Zenix's own) */
 static int path2(const char *a, char *out, u32 max);
+/* (23.28) a volume or assign nobody has: the program's own folder, when it has that name or holds what is asked for there,
+ * from now on: the assign its installer was to make (the whole machine does so too). Else its name is kept for the last line */
+char gx_vol_gone[32];
+static int own_volume(const char *a, u32 nl, char *out, u32 max)
+{
+    char n[32];
+    struct ustat st;
+    if (nl >= sizeof n)
+        return 0;
+    memcpy(n, a, nl), n[nl] = 0;
+    if (strchr(n, '/'))
+        return 0;
+    const char *b = strrchr(progdir, '/');
+    b = b ? b + 1 : progdir;
+    int own = progdir[0] && strlen(b) == nl && ieq(b, a, nl);
+    if (progdir[0] && !own && a[nl + 1] && !join(out, max, progdir, a + nl + 1)) {
+        nocase(out);
+        own = sys_lstat(out, &st) >= 0;
+    }
+    if (!own) {
+        strcpy(gx_vol_gone, n);
+        return 0;
+    }
+    gx_say("%s: is taken as the program's own folder (no such volume or assign)", n);
+    assign(n, progdir, 0);
+    return as_find(n) >= 0;
+}
 int gx_path(const char *a, char *out, u32 max)
 {
     if (!a)
@@ -440,7 +467,7 @@ static int path2(const char *a, char *out, u32 max)
         snprintf(out, max, "/dev/null");
         return 0;
     }
-    return -ENOENT;
+    return own_volume(a, nl, out, max) ? path2(a, out, max) : -ENOENT;
 }
 
 /* ---- FileHandles and locks ---- */

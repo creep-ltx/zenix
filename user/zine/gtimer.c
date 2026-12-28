@@ -259,6 +259,12 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = 0;
         return 0;
     }
+    if (p && !strcmp(p, "keyboard.device")) {   /* the keys the program's windows get (23.28, ginput.c) */
+        P32(io, IO_Device) = (u32)gx_kbddev;
+        P32(io, IO_Unit) = 0;
+        P8(io, IO_Error) = 0;
+        return 0;
+    }
     if (p && !strcmp(p, "audio.device")) {      /* the sound chip's channels (22, gaudio.c) */
         s32 e = gx_audio_open(io);
         P8(io, IO_Error) = (u8)e;
@@ -320,6 +326,8 @@ static void begin(u8 *io)
         g_AudioBeginIO(io);
     else if (io && gx_inputdev && (u8 *)P32(io, IO_Device) == gx_inputdev)
         g_InputBeginIO(io);
+    else if (io && (u8 *)P32(io, IO_Device) == gx_kbddev)
+        g_KbdBeginIO(io);
     else if ((d = fdev_of(io)))
         gx_libcall((u32)d - 30, (u32)d, 0, 0, 0, (u32)io);   /* its BeginIO */
     else {
@@ -368,6 +376,8 @@ void g_AbortIO(u8 *io)
         g_TimerAbortIO(io);
     else if (io && gx_audio && (u8 *)P32(io, IO_Device) == gx_audio)
         g_AudioAbortIO(io);
+    else if (io && (u8 *)P32(io, IO_Device) == gx_kbddev)
+        g_KbdAbortIO(io);
     else if (fdev_of(io))
         gx_libcall(P32(io, IO_Device) - 36, P32(io, IO_Device), 0, 0, 0, (u32)io);     /* its AbortIO */
 }

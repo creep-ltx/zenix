@@ -200,6 +200,7 @@ struct win {
     u16 nui;
     u8 uiask;                   /* EV_UI sent, no WS_UI yet: only then is one taken */
     u16 ofocus;                 /* (D78) a WK_OVERLAY: the id of the window that had the keys before it (0 none) */
+    u16 over;                   /* (D57 23.28) WS_OVER: the id of the window it lies on (0 none) */
 };
 extern struct win *wins;
 extern u16 *order;              /* slots, back to front */

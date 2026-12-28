@@ -436,8 +436,9 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
         if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
             return 0;
     } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
-               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && !(g && fa - 0xDFF040u < 0x40))
-        /* ($DFF0A0: Paula's channels, silent; $DFF034, POTGO: before a look at the right button) */
+               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && !(g && fa - 0xDFF040u < 0x40))
+        /* ($DFF0A0: Paula's channels, silent; $DFF034, POTGO: before a look at the right button; $DFF102, BPLCON1: a
+         * packer's flicker while it unpacks a program, 23.28) */
         return 0;
     if (fmt == 4)
         return rd ? 1 : 2;

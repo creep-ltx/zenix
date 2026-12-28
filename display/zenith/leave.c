@@ -31,7 +31,7 @@ static int still(void)                  /* the programs' windows still open */
 {
     int n = 0;
     for (int i = 0; i < NZW; i++)
-        if (zws[i].id && !own_win(zws[i].id)) {
+        if (zws[i].id && !zws[i].part && !own_win(zws[i].id)) {
             pid_add(zws[i].pid);        /* (a question's window opened meanwhile is its program's too) */
             rows[n++] = i;
         }

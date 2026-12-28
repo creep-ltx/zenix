@@ -430,9 +430,11 @@ static void prop_draw(struct gw *g, u8 *gad)
  * for its inside's gadgets, with its RastPort and layer */
 int gx_ginfo(u8 *w, u8 *req, u8 *gad, u8 *gi)
 {
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (!g || !gi)
         return 0;
+    if (g->parent)                      /* a requester's gadget: the window it is on, the Requester (23.28) */
+        w = g->parent->w, req = g->req;
     memset(gi, 0, GI_SIZE);
     u8 *rp = g->rp, *ly = g->layer;
     s16 d[4] = { 0, 0, (s16)g->cw, (s16)g->ch };
@@ -748,6 +750,8 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
             bool_hi(g, gad, 0);
         if (in && (P16(gad, GG_Activation) & GACT_RELVERIFY))
             gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
+        else if (in && g->parent && (P16(gad, GG_Activation) & GACT_ENDGADGET))
+            g->reqend = 1;
         else                            /* the release outside, and a GADGETDOWN-only gadget's: SELECTUP (RKRM; a list
                                          * that follows the button waits for it: reqtools') */
             gx_post(g, IDCMP_MOUSEBUTTONS, 0xE8, qual, 0);
@@ -898,15 +902,20 @@ static void unlink_from(u8 *w, u8 *gad)
  * list) put at position (-1 or past the end: the end); the position where they went */
 u32 g_AddGList(u8 *w, u8 *gad, u16 pos, s16 num, u8 *req)
 {
-    (void)req;
     if (!w || !gad)
         return 0;
+    /* a Requester's list: of one shown, its window's too; of one not yet shown, its own (23.28) */
+    struct gw *g = gx_gw_of(w), *c = req && g ? gx_req_find(g, req) : 0;
+    u8 *lw = c ? c->w : w;
+    u32 *head = req && !c && P16(gad, GG_Type) & GTYP_REQGADGET ? &P32(req, RQ_ReqGadget) : &P32(lw, WD_FirstGadget);
+    if (c)
+        g = c;
     u8 *last = gad;
     int n = 1;
     while ((num < 0 || n < num) && P32(last, GG_Next) && n < 512)
         last = (u8 *)P32(last, GG_Next), n++;
     u32 p = 0;
-    u8 *prev = 0, *q = (u8 *)P32(w, WD_FirstGadget);
+    u8 *prev = 0, *q = (u8 *)*head;
     while (q && p < pos) {
         prev = q;
         q = (u8 *)P32(q, GG_Next);
@@ -916,9 +925,10 @@ u32 g_AddGList(u8 *w, u8 *gad, u16 pos, s16 num, u8 *req)
     if (prev)
         P32(prev, GG_Next) = (u32)gad;
     else
-        P32(w, WD_FirstGadget) = (u32)gad;
-    struct gw *g = gx_gw_of(w);
-    for (u8 *r = gad; g && r; r = r == last ? 0 : (u8 *)P32(r, GG_Next))
+        *head = (u32)gad;
+    if (c)
+        P32(req, RQ_ReqGadget) = *head;
+    for (u8 *r = gad; g && r && (c || head == &P32(w, WD_FirstGadget)); r = r == last ? 0 : (u8 *)P32(r, GG_Next))
         cg_layout1(g, r, 1);            /* GM_LAYOUT at AddGList time to the new ones (16.4) */
     return p;
 }
@@ -928,13 +938,15 @@ u32 g_RemoveGList(u8 *w, u8 *gad, s16 num)
 {
     if (!w || !gad)
         return (u32)-1;
+    struct gw *g = gx_req_gw(w, 0, gad);        /* (a shown requester's gadget: in its list, 23.28) */
+    if (g)
+        w = g->w;
     u32 p = 0;
     u8 *q = (u8 *)P32(w, WD_FirstGadget);
     while (q && q != gad)
         q = (u8 *)P32(q, GG_Next), p++;
     if (!q)
         return (u32)-1;
-    struct gw *g = gx_gw_of(w);
     if (g && g->agad) {                 /* the active gadget among them: it ends first (a BOOPSI one aborted) */
         u8 *r = gad;
         for (int n = 0; r && (num < 0 || n < num) && n < 512; n++, r = (u8 *)P32(r, GG_Next))
@@ -953,19 +965,20 @@ u32 g_RemoveGList(u8 *w, u8 *gad, s16 num)
             P32(gad, GG_Next) = 0;
         gad = nx;
     }
+    if (g && g->parent)
+        P32(g->req, RQ_ReqGadget) = P32(w, WD_FirstGadget);
     return p;
 }
 u32 g_RemoveGadget(u8 *w, u8 *gad) { return g_RemoveGList(w, gad, 1); }
 /* RefreshGList(gadgets a0, window a1, requester a2, numgad d0) (-432), RefreshGadgets (-222): drawn again */
 void g_RefreshGList(u8 *gad, u8 *w, u8 *req, s16 num)
 {
-    (void)req;
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (g)
         gx_gads_draw(g, gad, num);
 }
 void g_RefreshGadgets(u8 *gad, u8 *w, u8 *req) { g_RefreshGList(gad, w, req, -1); }
-static void onoff(u8 *gad, u8 *w, int off)
+static void onoff(u8 *gad, u8 *w, u8 *req, int off)
 {
     if (!gad)
         return;
@@ -973,7 +986,7 @@ static void onoff(u8 *gad, u8 *w, int off)
         P16(gad, GG_Flags) |= GFLG_DISABLED;
     else
         P16(gad, GG_Flags) &= ~GFLG_DISABLED;
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (g) {
         if (!off && !gt_is(gad) && gtype(gad) == GTYP_BOOLGADGET) {     /* the ghosting gone: the box cleared */
             int x, y, wd, h;
@@ -983,13 +996,12 @@ static void onoff(u8 *gad, u8 *w, int off)
         gx_gad_draw(g, gad);
     }
 }
-void g_OnGadget(u8 *gad, u8 *w, u8 *req) { (void)req; onoff(gad, w, 0); }
-void g_OffGadget(u8 *gad, u8 *w, u8 *req) { (void)req; onoff(gad, w, 1); }
+void g_OnGadget(u8 *gad, u8 *w, u8 *req) { onoff(gad, w, req, 0); }
+void g_OffGadget(u8 *gad, u8 *w, u8 *req) { onoff(gad, w, req, 1); }
 /* ActivateGadget(gadget a0, window a1, requester a2) (-462): a string gadget made the active one */
 u32 g_ActivateGadget(u8 *gad, u8 *w, u8 *req)
 {
-    (void)req;
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (!g || !gad || (gtype(gad) != GTYP_STRGADGET && gtype(gad) != GTYP_CUSTOMGADGET) ||
         (P16(gad, GG_Flags) & GFLG_DISABLED))
         return 0;
@@ -1000,13 +1012,12 @@ u32 g_ActivateGadget(u8 *gad, u8 *w, u8 *req)
  * numgad d5) (-468); ModifyProp the same without numgad (-156) */
 void g_NewModifyProp(u8 *gad, u8 *w, u8 *req, u16 fl, u16 hp, u16 vp, u16 hb, u16 vb)
 {
-    (void)req;
     u8 *pi = gad ? (u8 *)P32(gad, GG_Special) : 0;
     if (!pi)
         return;
     P16(pi, PI_Flags) = (u16)((fl & ~KNOBHIT) | (P16(pi, PI_Flags) & KNOBHIT));
     P16(pi, PI_HPot) = (u16)hp, P16(pi, PI_VPot) = (u16)vp, P16(pi, PI_HBody) = (u16)hb, P16(pi, PI_VBody) = (u16)vb;
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (g)
         prop_draw(g, gad);
 }

@@ -908,6 +908,14 @@ static int layer(const struct win *w)
 {
     return w->kind == WK_DESKTOP ? 0 : w->kind == WK_BAR ? 2 : w->kind == WK_OVERLAY ? 3 : 1;
 }
+/* (D57 23.28) the windows that lie on window s (WS_OVER), k 0 on; -1 no more */
+static int over_next(int s, int k)
+{
+    for (; k < NWIN; k++)
+        if (k != s && wins[k].id && wins[k].over && wins[k].over == wins[s].id && wins[k].over != wins[k].id)
+            return k;
+    return -1;
+}
 static void order_put(int s, int back)
 {
     order_rm(s);
@@ -1033,6 +1041,8 @@ int win_new(int cl, const struct dpywin *d)
 void win_close(int s)
 {
     struct win *w = &wins[s];
+    for (int k = -1; (k = over_next(s, k + 1)) >= 0;)
+        wins[k].over = 0;
     struct rect d;
     su_go = s == su_slot;               /* (D125: a menu's place from its save-under) */
     before();
@@ -1126,11 +1136,11 @@ int win_front(int s)
     while (k < norder && order[k] != s)
         k++;
     for (k++; k < norder; k++)
-        if (shown(&wins[order[k]]) && layer(&wins[order[k]]) == layer(&wins[s]))
+        if (shown(&wins[order[k]]) && layer(&wins[order[k]]) == layer(&wins[s]) && wins[order[k]].over != wins[s].id)
             return 0;
     return 1;
 }
-void win_stack(int s, int back)
+static void stack1(int s, int back)
 {
     struct rect d;
     before();
@@ -1143,8 +1153,26 @@ void win_stack(int s, int back)
         drag_show();
     }
 }
+/* to the front or the back of its layer, the windows that lie on it with it, on top of it */
+void win_stack(int s, int back)
+{
+    if (!back)
+        stack1(s, 0);
+    for (int k = -1; (k = over_next(s, k + 1)) >= 0;)
+        stack1(k, back);
+    if (back)
+        stack1(s, 1);
+}
 
+static void show1(int s, int show, int why);
 void win_show(int s, int show, int why)
+{
+    show1(s, show, why);
+    for (int k = -1; (k = over_next(s, k + 1)) >= 0;)       /* (hidden and shown with it, once it has been shown) */
+        if (wins[k].placed)
+            show1(k, show, why);
+}
+static void show1(int s, int show, int why)
 {
     struct win *w = &wins[s];
     struct rect d;

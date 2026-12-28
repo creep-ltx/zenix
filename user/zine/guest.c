@@ -1001,11 +1001,15 @@ static void bases(void)
     static void (*const cd_fn[])(void) = { gs_RawKeyConvert }, (*const km_fn[])(void) = {
         gs_lnop, gs_AskKeyMapDefault, gs_RawKeyConvert, gs_MapANSI };     /* (SetKeyMapDefault: the desktop's stays) */
     extern u8 *gx_console;
+    extern void gs_KbdBeginIO(void), gs_KbdAbortIO(void);
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
     listed(gx_console, NT_DEVICE);
-    /* keyboard.device: on the list only (it is not opened). A game maker's runtime of 1993 walks the list for its name
-     * with no end check, then writes in its base at 61 and 112 to hold the keyboard (23.26) */
-    listed(base_new("keyboard.device", 7, 128, 0, 0, 0), NT_DEVICE);
+    /* keyboard.device (ginput.c). A game maker's runtime of 1993 walks the list for its name with no end check, then
+     * writes in its base at 61 and 112 to hold the keyboard (23.26) */
+    static const u16 kb_lvo[] = { 30, 36 };
+    static void (*const kb_fn[])(void) = { gs_KbdBeginIO, gs_KbdAbortIO };
+    gx_kbddev = base_new("keyboard.device", 7, 128, kb_lvo, kb_fn, 2);
+    listed(gx_kbddev, NT_DEVICE);
     gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 4));
     /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */
     extern void gs_lzero(void);
@@ -1529,6 +1533,8 @@ int main(int argc, char **argv)
     long attn = sys3(103, GUEST_ON_OP, (u32)G.exec, 0);    /* K1-K3 (12.3) */
     if (attn < 0)
         gx_die("guest mode", zwhy(attn == -ENOSYS ? "not supported by this kernel" : "refused by the kernel"));
+    if (attn & 0x40)                    /* a 68040's FPU: the 68881's bits too, as 68040.library sets them (23.28) */
+        attn |= 0x30;
     G.attn = (u32)attn;
     P16(G.exec, ZO_ExecBase_AttnFlags) = (u16)attn;
     G.fpu = (attn & 0x70) != 0;
@@ -1663,5 +1669,8 @@ int main(int argc, char **argv)
     if (wb && lib_gone[0] && !gx_had_win && !gx_zs)     /* closed at once, nothing seen: why, most likely (23.26) */
         gx_say("closed without a window; not found: %s (put it in a folder Libs beside the program, or zine install "
                "its archive)", lib_gone);
+    else if (wb && gx_vol_gone[0] && !gx_had_win && !gx_zs)     /* (23.28) */
+        gx_say("closed without a window; not found: the volume or assign %s: (a line \"%s: FOLDER\" in ~/.zine/default/assigns "
+               "makes it)", gx_vol_gone, gx_vol_gone);
     sys_exit((int)(rc & 0xFF));
 }

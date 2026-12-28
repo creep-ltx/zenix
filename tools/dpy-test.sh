@@ -104,11 +104,11 @@ python3 tools/colour-test.py columns "$OUT/d-columns.png" > "$OUT/geom"; rc=$?; 
 px() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/d-$s.png" "$OUT/geom" "$@"; }
 grep -q "^svc: display: started /sbin/displayd" "$L" && grep -q "^dpytest: open 0 screen 640x256 depth 4" "$L"
 check "dpytest starts displayd (the display service) and says hello: 640 x 256, 4 planes" $?
-grep -q "^dpytest: info A 23 16 200 80 24 28 1" "$L" && grep -q "^dpytest: info B 39 28 160 64 40 40 1" "$L"
+grep -q "dpytest: info A 23 16 200 80 24 28 1" "$L" && grep -q "dpytest: info B 39 28 160 64 40 40 1" "$L"
 check "no window manager: the windows placed one below the other, the insides on 8-pixel columns" $?
-grep -q "^dpytest: info C 535 203 100 40 " "$L"
+grep -q "dpytest: info C 535 203 100 40 " "$L"
 check "a window asking for 900,400 opens wholly on the screen, its frame's bottom on the screen's (535,203)" $?
-grep -q "^dpytest: info A 7 0 200 80 " "$L" && grep -q "^dpytest: info A 431 163 200 80 " "$L"
+grep -q "dpytest: info A 7 0 200 80 " "$L" && grep -q "dpytest: info A 431 163 200 80 " "$L"
 check "placed at -300,-50 and at 600,250: kept on the screen (7,0 and 431,163; D38 'Windows stay on the screen')" $?
 px two 120,72,D54 210,60,47B 400,200,344 100,20,BBC; check "two windows: B over A, A's uncovered part, the desktop, A's title" $?
 px moved 210,60,344 30,20,344 250,150,47B 120,72,D54 150,102,D54; check "A moved: its old place is the desktop, it is under B where they overlap" $?

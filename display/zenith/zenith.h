@@ -16,7 +16,7 @@ typedef unsigned u32;
 #define NZW 64                          /* (the display server has room for 64 windows on a big machine: desktop-12) */
 struct zw {
     int id, ws;                         /* 0 free; its workspace 1..9 */
-    u8 min, zoomed;                     /* minimised; maximised */
+    u8 min, zoomed, part;               /* minimised; maximised; a requester on its program's window (WF_PART) */
     u16 icon;                           /* D122: iconified (an icon on the desktop): its order, 0 not */
     char iname[24];                     /* (its icon's name, the program's) */
     short ox, oy;                       /* the place before zoom */

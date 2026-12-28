@@ -1012,10 +1012,9 @@ void g_FreeGadgets(u8 *g)
 /* GT_SetGadgetAttrsA(gad a0, win a1, req a2, tags a3) (-42): drawn again when it is in a window */
 void g_GT_SetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
 {
-    (void)req;
     if (!gt_is(gad))
         return;
-    struct gw *g = gx_gw_of(w);
+    struct gw *g = gx_req_gw(w, req, gad);
     if (g && g->agad == gad && X(gad)->si)
         gx_gad_end(g);
     setattrs(gad, tags, 0);

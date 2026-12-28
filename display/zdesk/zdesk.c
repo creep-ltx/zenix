@@ -463,6 +463,7 @@ static void event(const struct dpyev *e)
         struct zw *w = zw_add(e->win);
         if (!w)
             break;
+        w->part = (e->arg & 0x800) != 0;
         title_of(w);
         if (!w->own)
             wins_new++;                 /* (a program's window: what run() watches has started) */
@@ -895,7 +896,7 @@ static void windows_again(void)
         memset(&e, 0, sizeof e);
         e.type = EV_WM_NEW;
         e.win = rw[k].id;
-        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0));
+        e.arg = (u16)(rw[k].kind | ((rw[k].state & WST_SHOWN) ? 0x100 : 0) | (rw[k].flags & WF_PART ? 0x800 : 0));
         e.x = rw[k].fx, e.y = rw[k].fy, e.w = rw[k].iw, e.h = rw[k].ih;
         event(&e);
     }

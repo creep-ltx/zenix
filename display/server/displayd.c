@@ -3040,7 +3040,7 @@ static int req(struct umsg *m)
             win_stack(s, 1);
         if (wm_cl >= 0 && cl != wm_cl && w->kind != WK_OVERLAY)
             ev_wm(EV_WM_NEW, w->id, 0, w->kind | ((q.flags & WF_NOFOCUS) && focus >= 0 && wins[focus].cl == cl ? 0x200 : 0) |
-                                         (q.flags & WF_BACK ? 0x400 : 0), q.x, q.y, w->iw, w->ih);
+                                         (q.flags & WF_BACK ? 0x400 : 0) | (q.flags & WF_PART ? 0x800 : 0), q.x, q.y, w->iw, w->ih);
         else
             win_show(s, 1, 0);
         if (w->kind == WK_OVERLAY) {    /* D72: the region picker has the keys (Esc) while it is there */
@@ -3122,6 +3122,13 @@ static int req(struct umsg *m)
                 free(p);
             }
             ptr_update();
+            return 0;
+        }
+        if (a[1] == WS_OVER) {          /* (D57 23.28) a requester on its program's window */
+            struct win *o = a[2] ? mine(cl, a[2]) : 0;
+            if (w->kind != WK_GUEST || o == w || (a[2] && (!o || o->over)))
+                return -EINVAL;
+            w->over = (u16)a[2];
             return 0;
         }
         if (a[1] == WS_UI) {            /* D24 parity: the window's widgets, for wasabid (an answer to EV_UI) */
@@ -3840,7 +3847,7 @@ static int req(struct umsg *m)
         for (int k = 0; k < norder; k++) {      /* the windows there already are the new manager's */
             struct win *x = &wins[order[k]];
             if (x->id && x->cl != cl)
-                ev_wm(EV_WM_NEW, x->id, 0, x->kind | ((x->state & WST_SHOWN) ? 0x100 : 0), x->fx, x->fy, x->iw, x->ih);
+                ev_wm(EV_WM_NEW, x->id, 0, x->kind | ((x->state & WST_SHOWN) ? 0x100 : 0) | (x->flags & WF_PART ? 0x800 : 0), x->fx, x->fy, x->iw, x->ih);
         }
         return 0;
     }

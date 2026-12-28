@@ -34,6 +34,31 @@ static void pr(const char *f, u32 a, u32 b, u32 c, u32 d)
 }
 static void *lib(const char *n) { return (void *)C(Sys, -552, _r[A1] = (u32)n, _r[D0] = 0); }
 
+/* a Requester with gadgets (23.28): 200 x 60 at 100,40 in the window: a string gadget (40), a button that ends it (41,
+ * GACT_ENDGADGET), a text; no NOISYREQ, so keys it does not use are nobody's */
+static u8 req[112], sgad[44], ogad[44], sinfo[36], rtext[20], otext[20], sbuf[20], undo[20];
+static void requester(u8 *w)
+{
+    void *Gfx = lib("graphics.library");
+    memset(sgad, 0, 44), memset(ogad, 0, 44), memset(sinfo, 0, 36), memset(sbuf, 0, 20);
+    *(u32 *)sinfo = (u32)sbuf, *(u32 *)(sinfo + 4) = (u32)undo, *(s16 *)(sinfo + 10) = 20;
+    *(s16 *)(sgad + 4) = 20, *(s16 *)(sgad + 6) = 24, *(s16 *)(sgad + 8) = 120, *(s16 *)(sgad + 10) = 8;
+    *(u16 *)(sgad + 14) = 1, *(u16 *)(sgad + 16) = 0x1004, *(u32 *)(sgad + 34) = (u32)sinfo, *(u16 *)(sgad + 38) = 40;
+    *(s16 *)(ogad + 4) = 20, *(s16 *)(ogad + 6) = 40, *(s16 *)(ogad + 8) = 40, *(s16 *)(ogad + 10) = 12;
+    *(u16 *)(ogad + 14) = 5, *(u16 *)(ogad + 16) = 0x1001, *(u32 *)(ogad + 26) = (u32)otext, *(u16 *)(ogad + 38) = 41;
+    otext[0] = 1, *(s16 *)(otext + 4) = 12, *(s16 *)(otext + 6) = 2, *(u32 *)(otext + 12) = (u32)"OK";
+    rtext[0] = 1, *(s16 *)(rtext + 4) = 20, *(s16 *)(rtext + 6) = 8, *(u32 *)(rtext + 12) = (u32)"A name, please";
+    C(Int, -138, _r[A0] = (u32)req);                    /* InitRequester */
+    *(s16 *)(req + 4) = 100, *(s16 *)(req + 6) = 40, *(s16 *)(req + 8) = 200, *(s16 *)(req + 10) = 60;
+    *(u32 *)(req + 16) = (u32)sgad, *(u32 *)(req + 24) = (u32)rtext, req[30] = 2;
+    u32 pos = C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)ogad, _r[D0] = 0xFFFF, _r[D1] = 1, _r[A2] = (u32)req);   /* AddGList */
+    u32 ok = C(Int, -240, _r[A0] = (u32)req, _r[A1] = (u32)w);
+    u8 *ly = *(u8 **)(req + 32), *rp = ly ? *(u8 **)(ly + 12) : 0;
+    u32 px = rp ? C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 195, _r[D1] = 55) : 99;
+    pr("ggad: requester %ld %ld %ld %ld\n", ok, pos, px, *(u8 **)(req + 72) == w && *(u8 **)(w + 36) == req);
+    pr("ggad: activate %ld\n", C(Int, -462, _r[A0] = (u32)sgad, _r[A1] = (u32)w, _r[A2] = (u32)req), 0, 0, 0);
+}
+
 /* ---- the start's checks ---- */
 static void check_utility(void)
 {
@@ -257,7 +282,7 @@ int gmain(void)
     *(u16 *)(bool_gad + 12) = 0, *(u16 *)(bool_gad + 14) = 1, *(u16 *)(bool_gad + 16) = 1;  /* HCOMP, RELVERIFY, BOOL */
     *(u32 *)(bool_gad + 18) = (u32)bborder, *(u32 *)(bool_gad + 26) = (u32)btext, *(u16 *)(bool_gad + 38) = 13;
     *(u32 *)g = (u32)bool_gad;
-    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4 | 0x8;
+    u32 idcmp = 0x40 | 0x20 | 0x10 | 0x100 | 0x200 | 0x200000 | 0x400000 | 0x2000000 | 0x4 | 0x8 | 0x80 | 0x1000;
     u32 wt[] = { TAG(1), 40, TAG(2), 30, TAG(3), 480, TAG(4), 150, TAG(0xB), (u32)"ggad: GadTools in a guest",
                  TAG(7), idcmp, TAG(9), glist, TAG(0x1F), 1, TAG(0x20), 1, TAG(0x21), 1, TAG(0x26), 1, 0 };
     u8 *w = (u8 *)C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
@@ -344,11 +369,16 @@ int gmain(void)
         u8 *m;
         while ((m = (u8 *)C(Gt, -72, _r[A0] = (u32)port))) {
             u32 cls = *(u32 *)(m + 20), code = *(u16 *)(m + 24);
-            u8 *ia = *(u8 **)(m + 28);
+            u8 *ia = *(u8 **)(m + 28), *mw = *(u8 **)(m + 44);
+            s16 mx_ = *(s16 *)(m + 32), my_ = *(s16 *)(m + 34);
             C(Gt, -78, _r[A1] = (u32)m);
             switch (cls) {
             case 0x40:                  /* GADGETUP */
                 pr("ggad: up %ld %ld\n", *(u16 *)(ia + 38), (u32)(s32)(s16)code, 0, 0);
+                if (*(u16 *)(ia + 38) == 40)
+                    pr("ggad: req text %s window %ld\n", (u32)sbuf, (u32)(mw == w), 0, 0);
+                if (*(u16 *)(ia + 38) == 41)
+                    pr("ggad: req button at %ld %ld\n", (u32)(s32)mx_, (u32)(s32)my_, 0, 0);
                 if (*(u16 *)(ia + 38) == 4) {
                     u32 sp = 0, at[] = { GT_TB + 45, (u32)&sp, 0 };
                     C(Gt, -174, _r[A0] = (u32)ia, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)at);
@@ -400,6 +430,14 @@ int gmain(void)
             }
             case 0x200000:              /* VANILLAKEY */
                 pr("ggad: key %lc\n", code, 0, 0, 0);
+                if (code == 'r')
+                    requester(w);
+                break;
+            case 0x80:                  /* REQSET, REQCLEAR */
+                pr("ggad: reqset\n", 0, 0, 0, 0);
+                break;
+            case 0x1000:
+                pr("ggad: reqclear %ld %ld\n", *(u16 *)(req + 28) & 0x2000, *(u32 *)(w + 36) != 0, 0, 0);
                 break;
             case 0x400000:              /* INTUITICKS */
                 if (++ticks == 5)
