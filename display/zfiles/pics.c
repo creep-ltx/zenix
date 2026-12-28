@@ -4,10 +4,12 @@
  * picture's decoder program, /lib/img/NAME through display/lib/imgload.c, already reduced to the thumbnail's size (a
  * JPEG decoded at 1/8), its stream read a piece a pass so a big picture never stops the window; kept in
  * ~/.cache/zenith/thumbs/, named by the file's path, size and time). At most PICMAX pictures held: the server's image
- * table is shared by every program. Amiga icons are read from the RKRM's DiskObject layout with the NDK's numbers (as
+ * table is shared by every program. Amiga icons: the colour picture of 3.5 and later when there is one (amicon.c), else the
+ * planes, are read from the RKRM's DiskObject layout with the NDK's numbers (as
  * ZINE's icon.library, user/zine/libs/icon.c). */
 #include "zfiles.h"
 #include "../imgload.h"
+#include "amicon.h"
 
 #define PICMAX 32
 extern int vis_first, vis_count;        /* the entries on view (main.c), indexes into L.vis */
@@ -34,7 +36,25 @@ int info_image(const char *path, int *ow, int *oh)
     if (!f)
         return -zerrno;
     int r = -EINVAL;
-    u32 o = DO_SIZEOF;
+    u32 o = DO_SIZEOF, bw = (u32)zt_iconpx(32) * 3 / 2, bh = (u32)zt_iconpx(32), cw, ch;
+    u32 *cp = n >= DO_SIZEOF && be16(f) == 0xE310 ? amicon(f, n, &cw, &ch, malloc, free) : 0;
+    if (cp) {                           /* its colour picture, made for square pixels: fitted in the same box */
+        u32 tw = cw, th = ch;
+        if (tw > bw) { th = th * bw / tw; tw = bw; }
+        if (th > bh) { tw = tw * bh / th; th = bh; }
+        if (!tw) tw = 1;
+        if (!th) th = 1;
+        u32 *px = malloc(tw * th * 4);
+        r = -ENOMEM;
+        if (px) {
+            amicon_fit(cp, cw, ch, px, tw, th);
+            r = dpy_image_argb((int)tw, (int)th, px);
+            *ow = (int)tw, *oh = (int)th;
+        }
+        free(px);
+        free(cp);
+        goto out;
+    }
     if (n < DO_SIZEOF + 20 || be16(f) != 0xE310 || be16(f + 2) != 1 || !be32(f + DO_RENDER))
         goto out;
     if (be32(f + DO_DRAWER))
@@ -49,7 +69,7 @@ int info_image(const char *path, int *ow, int *oh)
         goto out;
     /* tall pixels (a hires screen's) on a square-pixel card: each row twice; then fitted in a box of 48 x 32 x the
      * scale */
-    u32 H2 = 2 * h, bw = (u32)zt_iconpx(32) * 3 / 2, bh = (u32)zt_iconpx(32), tw = w, th = H2;
+    u32 H2 = 2 * h, tw = w, th = H2;
     if (tw > bw) { th = th * bw / tw; tw = bw; }
     if (th > bh) { tw = tw * bh / th; th = bh; }
     if (!tw) tw = 1;

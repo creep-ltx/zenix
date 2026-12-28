@@ -776,7 +776,7 @@ $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py to
 $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
 	$(CC) $(ASFLAGS) $(if $(FPU),-m68881 -DZENIX_FPU) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
-ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
+ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock leave notice) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics amicon) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
@@ -813,9 +813,9 @@ $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $
 	$(ZLLINK)
 # DESIGN D70 stage 9: zenith-files, Zenith's file manager (display/zfiles/), over libzt; its thumbnails made by the
 # picture decoders (stage 10, imgload). In the package zenith only (/bin/zenith-files)
-ZFILESOBJS := $(patsubst %,$(BUILD)/zf-%.no,main list ops pics)
-$(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/imgload.h user/libz.h user/usys.h | $(BUILD)
-	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay/img -Os -c $< -o $@
+ZFILESOBJS := $(patsubst %,$(BUILD)/zf-%.no,main list ops pics amicon)
+$(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zfiles/amicon.h user/miniz/miniz_tinfl.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/imgload.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Iuser/miniz -Idisplay/zt -Idisplay/img -Os -c $< -o $@
 $(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(BUILD)/places.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D70 stage 10: the picture library's decoders, each a program of its own (display/img/imgdec.c built once a

@@ -101,8 +101,9 @@ NOTES
     were more). At most 16 KB of paths
     are dragged at once, 1,024 paths and 64 KB copied or cut (more is
     refused and said). A name with a line break cannot be dragged, copied
-    or cut (said). Amiga icons are shown with
-    Workbench's first eight colours. A folder changed by another program
+    or cut (said). An Amiga icon is shown with its colour picture
+    (AmigaOS 3.5's and later), an older one with Workbench's first eight
+    colours. A folder changed by another program
     is read again within two seconds. On a server without Zenith's
     drawing (the chipset's desktop) it draws with the 16 pens. Emptying
     the trash empties your home's; another filesystem's .Trash-UID stays.

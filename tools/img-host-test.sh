@@ -25,4 +25,11 @@ done
 for f in "$T"/d/pics/*.iff "$T"/d/pics/*.gif; do
     "$T/img-host-test" fuzz "$f" 300 2 2>/dev/null || { echo "FAIL fuzz $(basename "$f")"; exit 1; }
 done
+# Amiga icons' colour pictures (zenith-files, display/zfiles/amicon.c)
+cc $SAN -Idisplay/zfiles -o "$T/amicontest" tools/tests/amicontest.c display/zfiles/amicon.c user/miniz/miniz_tinfl.c 2>"$T/cc2.log" ||
+    { echo "FAIL amicontest's build"; cat "$T/cc2.log"; exit 1; }
+python3 tools/tests/amicontest.py "$T/amicontest" "$T/ic" || exit 1
+for f in "$T"/ic/*.info; do
+    "$T/amicontest" fuzz "$f" "$N" 2>"$T/fuzz.log" || { echo "FAIL fuzz $(basename "$f")"; tail -5 "$T/fuzz.log"; exit 1; }
+done
 echo "img-host-test: ok"
