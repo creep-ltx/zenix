@@ -816,6 +816,7 @@ static void poll_loads(void)
             flush_strip();
             P.loading = 0;
             P.done = r > 0 || P.L.y > 0;
+            idle_since = sys_ticks();   /* (the loop awake for idle_work: turned while fitted, a sharper base is due) */
             P.part = r <= 0 || P.oom;          /* (rows missing: the backdrop under the picture stays) */
             P.ms = (sys_hrtime() - P.t0) / 709u;
             if (r < 0)
