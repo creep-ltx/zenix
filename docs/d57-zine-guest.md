@@ -3789,3 +3789,15 @@ two tags of the runtime's own (`libs/zlib.h`) carry it, `ICON_PICTURE` (icon.lib
 premultiplied) and `WA_ZPICTURE` (`OpenWindowTagList`: an image at the display, drawn after each part of the canvas shown).
 zdesk's display, or a card of 8 bits, refuses such an image: the pens stay. The box round an icon is still the
 window's grey. `gasl` checks what is kept, copied, dropped and drawn (`colouricon`, `drawcolour`, `colourgone`).
+
+### 23.12 Areas and ellipses as AmigaOS draws them (2026-12-28: AmigaOS 3.2's Clock)
+
+Clock's second hand was a few dots and its face had corners. It draws a hand as an area of almost no width; `AreaEnd` filled only
+what lies between the edges, and an ellipse was a polygon of 64 sides. What AmigaOS 3.2.1 sets was measured, 24 areas and 15
+ellipses, and is now drawn pixel for pixel (`garea.c`): an edge crosses a row at the first pixel its line has there, its
+lowest row left out; the edges' lines belong to the area; an ellipse is followed by its error at each step (A. Zingl's
+integer algorithm). Each pixel is drawn once, so COMPLEMENT and an area pattern come out right. The memory is taken for each area
+and given back (16 KB were kept before) and no longer limits its edges. `ggfx` compares 42 shapes with AmigaOS's own pictures
+(`shapes`).
+
+Tried the same day: Time (every gadget), ShowConfig, Clock.

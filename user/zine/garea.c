@@ -71,172 +71,215 @@ s32 g_AreaEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
     return 0;
 }
 
-/* ---- AreaEnd: every polygon of the table filled in one even-odd pass, the outline in AOlPen when asked ---- */
-#define NEDGE 1024
-struct edge { s32 x0, y0, x1, y1; };
-static struct edge *edges;              /* the runtime's scratch (allocated once, NEDGE edges) */
-static int nedge;
-static s32 lim(s32 v) { return v < -16383 ? -16383 : v > 16383 ? 16383 : v; }
-static void edge(s32 x0, s32 y0, s32 x1, s32 y1)
+/* ---- the shapes (23.12: measured on AmigaOS 3.2.1; ggfx's areas). An area is filled row by row, even-odd: an edge crosses a
+ * row at the first pixel its line (Draw's, in the direction given) has on it, its lowest row left out, and every edge's line
+ * belongs to the area too, so a shape of no width is a line. An ellipse crosses each of its rows at its outermost pixels.
+ * Every pixel is drawn once (COMPLEMENT, the area pattern) ---- */
+struct item { s32 x0, y0, x1, y1; s16 (*sp)[2]; };      /* an edge; with sp an ellipse: its centre, its radii, its rows */
+static s32 lim(s32 v) { return v < -16383 ? -16383 : v > 16383 ? 16383 : v; }  /* (run()'s products stay in 32 bits) */
+/* edge e's pixels on its row y: from *i, the first its line comes to, to *j */
+static void run(const struct item *e, s32 y, s32 *i, s32 *j)
 {
-    x0 = lim(x0), y0 = lim(y0), x1 = lim(x1), y1 = lim(y1);   /* (the fill's products stay within 32 bits) */
-    if (nedge < NEDGE)
-        edges[nedge++] = (struct edge){ x0, y0, x1, y1 };
+    u32 dx = (u32)(e->x1 > e->x0 ? e->x1 - e->x0 : e->x0 - e->x1), dy = (u32)(e->y1 > e->y0 ? e->y1 - e->y0 : e->y0 - e->y1);
+    u32 m = (u32)(y > e->y0 ? y - e->y0 : e->y0 - y), a = 0, b = dx;
+    if (dx <= dy)
+        a = b = dy ? (2 * dx * m + dy) / (2 * dy) : 0;
+    else if (dy) {
+        if (m)
+            a = ((2 * m - 1) * dx + 2 * dy - 1) / (2 * dy);
+        if (m < dy)
+            b = ((2 * m + 1) * dx + 2 * dy - 1) / (2 * dy) - 1;
+    }
+    *i = e->x1 > e->x0 ? e->x0 + (s32)a : e->x0 - (s32)a;
+    *j = e->x1 > e->x0 ? e->x0 + (s32)b : e->x0 - (s32)b;
 }
-/* an ellipse as a polygon of n points (enough that its steps are under a pixel) */
-static int ell_n(s32 a, s32 b)
+/* the rows of an ellipse of radii a, b: on row k from the centre the pixels r[k][0] to r[k][1] beside it (and mirrored): the
+ * curve followed by its error at each step, exact in integers (A. Zingl, "A Rasterizing Algorithm for Drawing Curves").
+ * 0: too large, or no memory */
+#define ELL_MAX 8191
+static s16 (*ell_rows(s32 a, s32 b))[2]
 {
-    s32 r = a > b ? a : b;
-    return r < 8 ? 16 : r < 32 ? 32 : r < 96 ? 64 : 128;
+    s16 (*r)[2] = a < 0 || b < 0 || a > ELL_MAX || b > ELL_MAX ? 0 :
+                  (s16 (*)[2])gx_alloc(((u32)b + 1) * 4, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!r)
+        return 0;
+    long long a2 = (u32)(a * a), b2 = (u32)(b * b), ex = (1 - 2 * a) * b2, ey = a2, err = a2 + ex;
+    s32 x = a, y = 0;
+    r[0][1] = (s16)a;
+    while (x >= 0 && y <= b) {
+        r[y][0] = (s16)x;
+        if (!r[y][1])
+            r[y][1] = (s16)x;
+        long long e2 = 2 * err;
+        if (e2 >= ex)
+            x--, ex += 2 * b2, err += ex;
+        if (e2 <= ey)
+            y++, ey += 2 * a2, err += ey;
+    }
+    return r;
 }
-static void ell_pt(s32 cx, s32 cy, s32 a, s32 b, int i, int n, s32 *x, s32 *y)
+static void ell_free(s16 (*r)[2], s32 b) { zx_FreeMem((u32)r, ((u32)b + 1) * 4); }
+
+/* the runs v (nv pairs), sorted and those that touch made one, drawn on row y */
+static void runs_draw(u8 *rp, s16 (*v)[2], int nv, s32 y)
 {
-    /* a quarter-wave table of sines (Q14) for 32 steps a quarter, read at i of n */
-    static const s16 sn[33] = { 0, 804, 1606, 2404, 3196, 3981, 4756, 5520, 6270, 7005, 7723, 8423, 9102, 9760, 10394,
-                                11003, 11585, 12140, 12665, 13160, 13623, 14053, 14449, 14811, 15137, 15426, 15679,
-                                15893, 16069, 16207, 16305, 16364, 16384 };
-    int k = i * 128 / n;                /* 0..127: the angle in 128ths of a turn */
-    int q = k / 32, r = k % 32;
-    s32 s = q == 0 ? sn[r] : q == 1 ? sn[32 - r] : q == 2 ? -sn[r] : -sn[32 - r];
-    s32 c = q == 0 ? sn[32 - r] : q == 1 ? -sn[r] : q == 2 ? -sn[32 - r] : sn[r];
-    *x = cx + (a * c + (c >= 0 ? 8192 : -8192)) / 16384;
-    *y = cy + (b * s + (s >= 0 ? 8192 : -8192)) / 16384;
+    for (int i = 1; i < nv; i++) {
+        s16 a = v[i][0], b = v[i][1];
+        int k = i;
+        for (; k > 0 && v[k - 1][0] > a; k--)
+            v[k][0] = v[k - 1][0], v[k][1] = v[k - 1][1];
+        v[k][0] = a, v[k][1] = b;
+    }
+    for (int i = 0; i < nv; ) {
+        s32 a = v[i][0], b = v[i][1];
+        for (i++; i < nv && v[i][0] <= b + 1; i++)
+            if (v[i][1] > b)
+                b = v[i][1];
+        c_RectFillPat(rp, a, y, b, y);
+    }
 }
-static void outline(u8 *rp)
+static int run_add(s16 (*v)[2], int n, s32 a, s32 b)
+{
+    v[n][0] = (s16)(a < b ? a : b), v[n][1] = (s16)(a < b ? b : a);
+    return n + 1;
+}
+/* the rows of the n items within the clip; v, c: room for 3 n runs and 2 n crossings */
+static void fillpass(u8 *rp, const struct item *it, int n, s32 y0, s32 y1, s16 (*v)[2], s16 *c)
+{
+    if (y0 < zd_clip.y0 - zd_clip.dy)
+        y0 = zd_clip.y0 - zd_clip.dy;
+    if (y1 > zd_clip.y1 - zd_clip.dy)
+        y1 = zd_clip.y1 - zd_clip.dy;
+    for (s32 y = y0; y <= y1; y++) {
+        int nv = 0, nc = 0;
+        for (const struct item *e = it; e < it + n; e++) {
+            s32 i, j, k;
+            if (e->sp) {
+                k = y > e->y0 ? y - e->y0 : e->y0 - y;
+                if (k > e->y1)
+                    continue;
+                i = e->sp[k][0], j = e->sp[k][1];
+                nv = run_add(v, run_add(v, nv, e->x0 - j, e->x0 - i), e->x0 + i, e->x0 + j);
+                c[nc++] = (s16)(e->x0 - j), c[nc++] = (s16)(e->x0 + j);
+                continue;
+            }
+            k = e->y0 > e->y1 ? e->y0 : e->y1;
+            if (y > k || y < e->y0 + e->y1 - k)
+                continue;
+            run(e, y, &i, &j);
+            nv = run_add(v, nv, i, j);
+            if (y < k)
+                c[nc++] = (s16)i;
+        }
+        for (int i = 1; i < nc; i++)    /* (a few crossings a row: insertion sort) */
+            for (int k = i; k > 0 && c[k - 1] > c[k]; k--) {
+                s16 t = c[k];
+                c[k] = c[k - 1], c[k - 1] = t;
+            }
+        for (int i = 0; i + 1 < nc; i += 2)
+            nv = run_add(v, nv, c[i], c[i + 1]);
+        runs_draw(rp, v, nv, y);
+    }
+}
+static void ell_draw(u8 *rp, const struct item *e, u8 pen, u8 mode)     /* its outline, each pixel once */
+{
+    for (s32 k = 0; k <= e->y1; k++)
+        for (s32 y = e->y0 - k; ; y = e->y0 + k) {
+            s32 i = e->sp[k][0], j = e->sp[k][1];
+            zd_line(rp, e->x0 + i, y, e->x0 + j, y, pen, mode);
+            if (j && !i)
+                i = 1;
+            if (j)
+                zd_line(rp, e->x0 - i, y, e->x0 - j, y, pen, mode);
+            if (y == e->y0 + k)
+                break;
+        }
+}
+static void outline(u8 *rp, const struct item *it, int n)
 {
     u8 pen = P8(rp, RP_AOlPen), mode = P8(rp, RP_DrawMode) & 2;    /* COMPLEMENT kept, else the pen */
     s16 cx = S16(rp, RP_cp_x), cy = S16(rp, RP_cp_y);
-    for (int i = 0; i < nedge; i++)
-        zd_line(rp, edges[i].x0, edges[i].y0, edges[i].x1, edges[i].y1, pen, mode);
+    for (const struct item *e = it; e < it + n; e++)
+        if (e->sp)
+            ell_draw(rp, e, pen, mode);
+        else
+            zd_line(rp, e->x0, e->y0, e->x1, e->y1, pen, mode);
     S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
 }
-static void fillpass(u8 *rp)
+static struct item *edge(struct item *e, s32 x0, s32 y0, s32 x1, s32 y1)
 {
-    s32 ymin = 0x7FFF, ymax = -0x8000;
-    for (int i = 0; i < nedge; i++) {
-        struct edge *e = &edges[i];
-        if (e->y0 < ymin) ymin = e->y0;
-        if (e->y1 < ymin) ymin = e->y1;
-        if (e->y0 > ymax) ymax = e->y0;
-        if (e->y1 > ymax) ymax = e->y1;
-    }
-    if (ymin < zd_clip.y0 - zd_clip.dy)     /* only the lines the clip holds */
-        ymin = zd_clip.y0 - zd_clip.dy;
-    if (ymax > zd_clip.y1 - zd_clip.dy)
-        ymax = zd_clip.y1 - zd_clip.dy;
-    s32 xs[64];
-    static u8 said;
-    for (s32 y = ymin; y <= ymax; y++) {
-        int n = 0;
-        for (int i = 0; i < nedge; i++) {
-            if (n == 64) {
-                if (!said++)
-                    gx_say("an area with more than 64 crossings of a line: the rest left out");
-                break;
-            }
-            struct edge *e = &edges[i];
-            if (e->y0 == e->y1)
-                continue;
-            s32 ya = e->y0 < e->y1 ? e->y0 : e->y1, yb = e->y0 < e->y1 ? e->y1 : e->y0;
-            if (y < ya || y >= yb)      /* half-open: a vertex between two edges counts once */
-                continue;
-            /* x at the line's centre (y + 0.5), rounded: 2x the slope in integers */
-            s32 num = (2 * (y - e->y0) + 1) * (e->x1 - e->x0), den = 2 * (e->y1 - e->y0);   /* (edges within
-                                         * +-16383: no overflow, edge() says why) */
-            if (den < 0)
-                num = -num, den = -den;
-            xs[n++] = e->x0 + (num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den));
-        }
-        for (int i = 1; i < n; i++)     /* a few crossings a line: insertion sort */
-            for (int k = i; k > 0 && xs[k - 1] > xs[k]; k--) {
-                s32 t = xs[k];
-                xs[k] = xs[k - 1], xs[k - 1] = t;
-            }
-        for (int i = 0; i + 1 < n; i += 2)
-            if (xs[i] <= xs[i + 1])
-                c_RectFillPat(rp, xs[i], y, xs[i + 1], y);
-    }
+    *e = (struct item){ lim(x0), lim(y0), lim(x1), lim(y1), 0 };
+    return e + 1;
 }
 s32 g_AreaEnd(u8 *rp)
 {
     u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
     if (!ai || !P32(rp, RP_TmpRas))     /* AmigaOS needs its TmpRas: the same answer without one */
         return -1;
-    if (!edges && !(edges = (struct edge *)gx_alloc(NEDGE * sizeof *edges, MEMF_PUBLIC)))
-        return -1;
-    nedge = 0;
     s32 cnt = S16(ai, AI_Count);
+    if (cnt <= 0)
+        return 0;
+    /* a vector is at most an edge, and one more closes its polygon */
+    u32 room = 2 * (u32)cnt, size = room * (sizeof(struct item) + 3 * 4 + 2 * 2);
+    struct item *it = (struct item *)gx_alloc(size, MEMF_PUBLIC), *e = it;
+    if (!it)
+        return -1;
     s16 *v = (s16 *)P32(ai, AI_VctrTbl);
     u8 *f = (u8 *)P32(ai, AI_FlagTbl);
-    s32 fx = 0, fy = 0, px = 0, py = 0;
-    int open = 0;
+    s32 fx = 0, fy = 0, px = 0, py = 0, ok = 0;
     for (s32 i = 0; i < cnt; i++) {
         s32 x = v[2 * i], y = v[2 * i + 1];
+        if (f[i] == AF_DRAW) {
+            e = edge(e, px, py, x, y);
+            px = x, py = y;
+            continue;
+        }
+        if (px != fx || py != fy)       /* the polygon before is closed */
+            e = edge(e, px, py, fx, fy);
+        fx = px = x, fy = py = y;
         if (f[i] == AF_ELLIPSE && i + 1 < cnt) {
-            if (open && (px != fx || py != fy))
-                edge(px, py, fx, fy);
-            open = 0;
-            s32 a = v[2 * i + 2], b = v[2 * i + 3], x0, y0, x1, y1;
-            int n = ell_n(a, b);
-            ell_pt(x, y, a, b, 0, n, &x0, &y0);
-            for (int k = 1; k <= n; k++) {
-                ell_pt(x, y, a, b, k % n, n, &x1, &y1);
-                edge(x0, y0, x1, y1);
-                x0 = x1, y0 = y1;
-            }
             i++;
-            continue;
+            *e = (struct item){ x, y, v[2 * i], v[2 * i + 1], ell_rows(v[2 * i], v[2 * i + 1]) };
+            if (e->sp)
+                e++;
+            else if (v[2 * i] >= 0 && v[2 * i + 1] >= 0)
+                ok = -1;
         }
-        if (f[i] == AF_MOVE) {
-            if (open && (px != fx || py != fy))
-                edge(px, py, fx, fy);   /* the polygon before is closed */
-            fx = px = x, fy = py = y, open = 1;
-            continue;
-        }
-        edge(px, py, x, y);
-        px = x, py = y;
     }
-    if (open && (px != fx || py != fy))
-        edge(px, py, fx, fy);
-    static u8 said;
-    if (nedge == NEDGE && !said++)
-        gx_say("an area of more than %d edges: the rest left out", NEDGE);
-    /* (an area pattern, SetAfPt: RectFill's, each span below goes through it, 18) */
-    GL_EACH(rp, fillpass(rp); if (P16(rp, RP_Flags) & AREAOUTLINE) outline(rp));
+    if (px != fx || py != fy)
+        e = edge(e, px, py, fx, fy);
+    int n = (int)(e - it);
     s32 x0 = 0x7FFF, y0 = 0x7FFF, x1 = -0x8000, y1 = -0x8000;
-    for (int i = 0; i < nedge; i++) {
-        struct edge *e = &edges[i];
-        if (e->x0 < x0) x0 = e->x0;
-        if (e->x1 < x0) x0 = e->x1;
-        if (e->y0 < y0) y0 = e->y0;
-        if (e->y1 < y0) y0 = e->y1;
-        if (e->x0 > x1) x1 = e->x0;
-        if (e->x1 > x1) x1 = e->x1;
-        if (e->y0 > y1) y1 = e->y0;
-        if (e->y1 > y1) y1 = e->y1;
+    for (e = it; e < it + n; e++) {
+        s32 a = e->sp ? e->x0 - e->x1 : e->x0, b = e->sp ? e->x0 + e->x1 : e->x1,
+            c = e->sp ? e->y0 - e->y1 : e->y0, d = e->sp ? e->y0 + e->y1 : e->y1;
+        x0 = a < x0 ? a : x0, x0 = b < x0 ? b : x0, x1 = a > x1 ? a : x1, x1 = b > x1 ? b : x1;
+        y0 = c < y0 ? c : y0, y0 = d < y0 ? d : y0, y1 = c > y1 ? c : y1, y1 = d > y1 ? d : y1;
     }
-    if (nedge)
+    s16 (*vr)[2] = (s16 (*)[2])(it + room);
+    if (n) {
+        GL_EACH(rp, fillpass(rp, it, n, y0, y1, vr, (s16 *)(vr + 3 * room)); if (P16(rp, RP_Flags) & AREAOUTLINE) outline(rp, it, n));
         gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
+    }
+    for (e = it; e < it + n; e++)
+        if (e->sp)
+            ell_free(e->sp, e->y1);
+    zx_FreeMem((u32)it, size);
     g_InitArea(ai, (u8 *)P32(ai, AI_VctrTbl), S16(ai, AI_MaxCount));
-    return 0;
+    return ok;
 }
 
 /* DrawEllipse(rp a1, cx d0, cy d1, a d2, b d3) (-180): the outline in FgPen */
 void g_DrawEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
 {
-    if (!rp || a < 0 || b < 0)
+    struct item e = { (s16)cx, (s16)cy, (s16)a, (s16)b, rp ? ell_rows((s16)a, (s16)b) : 0 };
+    if (!e.sp)
         return;
     s16 px = S16(rp, RP_cp_x), py = S16(rp, RP_cp_y);
-    int n = ell_n(a, b);
-    s32 x0, y0, x1, y1;
-    ell_pt(cx, cy, a, b, 0, n, &x0, &y0);
-    for (int k = 1; k <= n; k++) {
-        ell_pt(cx, cy, a, b, k % n, n, &x1, &y1);
-        GL_EACH(rp, zd_line(rp, x0, y0, x1, y1, P8(rp, RP_FgPen), P8(rp, RP_DrawMode)));
-        x0 = x1, y0 = y1;
-    }
+    GL_EACH(rp, ell_draw(rp, &e, P8(rp, RP_FgPen), P8(rp, RP_DrawMode)));
+    ell_free(e.sp, e.y1);
     S16(rp, RP_cp_x) = px, S16(rp, RP_cp_y) = py;
-    gx_drew(rp, cx - a, cy - b, cx + a + 1, cy + b + 1);
+    gx_drew(rp, e.x0 - e.x1, e.y0 - e.y1, e.x0 + e.x1 + 1, e.y0 + e.y1 + 1);
 }
 
 /* InitTmpRas(tmpras a0, buffer a1, size d0) (-468): filled and given back (our fills need no TmpRas) */

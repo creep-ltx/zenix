@@ -59,6 +59,59 @@ static int cpen(int x, int y) { return pen(x - bl, y - bt); }      /* at the can
 static void rect(void *rp, int a, int b, int c, int d) { C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = a, _r[D1] = b, _r[D2] = c, _r[D3] = d); }
 static void apen(void *rp, int p) { C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = p); }
 
+/* areas and ellipses, pixel for pixel as AmigaOS 3.2.1 draws them (D57 23.12) */
+static const s16 shapes[] = {       /* 1 AreaMove x, y; 2 AreaDraw; 3 AreaEllipse x, y, a, b; 4 DrawEllipse; 0 the end */
+    1,10,50,2,57,50,2,66,50,2,57,50,2,10,50,0, 1,10,50,2,55,58,2,64,60,2,54,60,2,10,50,0,
+    1,10,20,2,30,58,2,33,66,2,28,60,2,10,20,0, 1,40,60,2,38,20,2,40,10,2,42,20,2,40,60,0, 1,10,10,2,10,30,0,
+    1,40,30,2,10,10,0, 1,10,10,0, 1,10,10,2,10,10,0, 1,10,10,2,20,10,2,20,15,2,10,15,0, 1,10,10,2,40,20,2,15,35,0,
+    1,50,10,2,40,40,2,70,22,0, 1,10,10,2,40,30,2,40,10,2,10,30,0, 1,40,5,2,50,40,2,20,18,2,60,18,2,30,40,0,
+    1,10,10,2,40,10,2,40,40,2,10,40,1,20,20,2,30,20,2,30,30,2,20,30,0,
+    1,10,10,2,40,10,2,40,40,2,10,40,1,30,30,2,50,30,2,50,50,2,30,50,0,
+    1,10,10,2,20,10,2,20,20,2,10,20,1,20,10,2,30,10,2,30,20,2,20,20,0, 3,60,49,30,30,3,60,49,15,12,0,
+    3,60,49,30,30,3,80,49,25,12,0, 3,60,49,30,30,1,40,40,2,100,40,2,100,60,2,40,60,0,
+    1,40,40,2,100,40,2,100,60,2,40,60,3,60,49,30,4,0, 4,75,49,0,0,0, 3,75,49,0,0,0, 4,75,49,1,1,0, 3,75,49,1,1,0,
+    4,75,49,3,2,0, 3,75,49,3,2,0, 4,75,49,9,4,0, 3,75,49,9,4,0, 4,75,49,47,46,0, 3,75,49,47,46,0, 4,75,49,4,40,0,
+    3,75,49,4,40,0, 4,75,49,60,3,0, 3,75,49,60,3,0, 4,75,49,1,5,0, 3,75,49,1,5,0, 4,75,49,0,6,0, 3,75,49,0,6,0,
+    4,75,49,6,0,0, 3,75,49,6,0,0, 1,10,10,2,40,20,2,15,35,0, 4,60,49,30,10,0,
+    -1 };
+static const u32 want[] = {         /* each shape's picture on AmigaOS 3.2.1: a sum of its plane */
+    0x4B792BBF, 0x4333030E, 0xFF7B8FCE, 0x4AFAEB80, 0xB90B2AA0, 0x16F73D80, 0x00000000, 0x5FEB6820, 0x02CEE8AA,
+    0x184017E0, 0x217049EF, 0x5B6F64EE, 0x5AAC0F13, 0xAB669E83, 0x22EC7481, 0xCC17400A, 0xBC44D37A, 0xD337C5DE,
+    0x6D2308AF, 0xAA613B09, 0xEF125C10, 0xEF125C10, 0xE3B69E48, 0xD2C8FA58, 0x8C1996FE, 0x3A0664EA, 0xCB795A28,
+    0x33BC5104, 0x8FE81D54, 0xC4F78930, 0xC7673110, 0xF5BCD2E6, 0x2A1BCAA6, 0x7A739322, 0x4BBABB58, 0x73B33FC8,
+    0x29FAACD0, 0x29FAACD0, 0x16943318, 0x16943318, 0x184017E0, 0x75BD8D6C
+};
+#define NCOMPL 2                       /* the last ones in COMPLEMENT: a pixel drawn twice would be missing */
+static void check_shapes(void)
+{
+    static u8 rp[100], ai[24], tr[8], buf[5 * 20];
+    u8 *b = (u8 *)C(Gfx, -918, _r[D0] = 160, _r[D1] = 100, _r[D2] = 1, _r[D3] = 1, _r[A0] = 0);     /* AllocBitMap */
+    u32 ras = C(Gfx, -492, _r[D0] = 160, _r[D1] = 100), n = 0, bad = 0, got = 0;
+    C(Gfx, -198, _r[A1] = (u32)rp);                                     /* InitRastPort */
+    C(Gfx, -282, _r[A0] = (u32)ai, _r[A1] = (u32)buf, _r[D0] = 20);     /* InitArea */
+    *(u32 *)(rp + 4) = (u32)b, *(u32 *)(rp + 16) = (u32)ai;
+    *(u32 *)(rp + 12) = C(Gfx, -468, _r[A0] = (u32)tr, _r[A1] = ras, _r[D0] = 20 * 100);            /* InitTmpRas */
+    for (const s16 *p = shapes; b && ras && *p >= 0; p++, n++) {
+        C(Gfx, -234, _r[A1] = (u32)rp, _r[D0] = 0);                     /* SetRast */
+        apen(rp, 1);
+        C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = n + NCOMPL < sizeof want / 4 ? 0 : 2);              /* SetDrMd */
+        for (int k; (k = *p); p += k > 2 ? 5 : 3)
+            C(Gfx, k == 1 ? -252 : k == 2 ? -258 : k == 3 ? -186 : -180, _r[A1] = (u32)rp, _r[D0] = (u32)p[1], _r[D1] = (u32)p[2],
+              _r[D2] = k > 2 ? (u32)p[3] : 0, _r[D3] = k > 2 ? (u32)p[4] : 0);
+        C(Gfx, -264, _r[A1] = (u32)rp);                                 /* AreaEnd */
+        u32 h = 0, bpr = *(u16 *)b;
+        for (u32 y = 0; y < 100; y++)
+            for (u32 x = 0; x < 20; x++)
+                h = h * 31 + (*(u8 **)(b + 8))[y * bpr + x];
+        if (h != want[n] && !bad)
+            bad = n + 1, got = h;
+    }
+    ok("shapes", n == sizeof want / 4 && !bad, bad, got);
+    if (ras)
+        C(Gfx, -498, _r[A0] = ras, _r[D0] = 160, _r[D1] = 100);
+    if (b)
+        C(Gfx, -924, _r[A0] = (u32)b);
+}
 static void check_icon(void)
 {
     /* an icon written by hand: a tool, no images (GadgetRender 0), a default tool, two tool types */
@@ -294,6 +347,7 @@ int gmain(void)
     ok("scroll", pen(25, 25) == 2 && pen(25, 95) == 0 && cpen(bl - 1, bt + 95) == b0, (u32)pen(25, 25),
        (u32)pen(25, 95));
     C(Gfx, -498, _r[A0] = ras, _r[D0] = 200, _r[D1] = 100);
+    check_shapes();
     check_icon();
     check_keys();
     check_dos();
