@@ -37,6 +37,9 @@ EXIT STATUS
     command line (no file and the input a terminal).
 
 NOTES
+    What stood on the screen before is there again when less ends (a
+    second screen, about 10 KB while it runs; without that memory the
+    screen is left cleared or as it was drawn).
     Ctrl+Z stops less (and the command it pages for, its whole job: man
     too) with the screen left tidy; fg brings it back drawn anew. SIGINT,
     SIGTERM and SIGHUP put the terminal back before it ends.

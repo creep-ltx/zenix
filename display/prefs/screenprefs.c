@@ -1948,9 +1948,11 @@ int main(int argc, char **argv)
     if (text_face) {
         zscr_init();
         sys_ttymode(TTY_RAW | TTY_NOSIG);
+        zscr_second(1);
         run();
         sys_ttymode(0);
         oputs("\033[H\033[2J");
+        zscr_second(0);
         oflush();
     } else {
         for (int k = 0; k < nrows; k++)

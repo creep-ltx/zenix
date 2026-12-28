@@ -180,6 +180,8 @@ FILES
     ~/.config/zdesk/theme     the desktop's theme (/etc/zdesk/theme)
 
 NOTES
+    What stood on the screen before is there again when
+    screenprefs' form ends.
     conprefs and deskprefs are other names of screenprefs. The settings
     they wrote (/etc/console's colours, font and mode lines;
     /etc/zdesk/screen and ~/.config/zdesk/screen) still count while the

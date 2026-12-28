@@ -441,7 +441,7 @@ pointers.
   program it builds is bigger than gcc's (about 1.6 times: Lua 387 KB against gcc's 244 KB).
 - The text-UI library (roadmap block 3, `ports/tui/README`; the owner's tui.library linked in, used by
   `/tests/tuitest`, `sumi`, `maki`, `markdown` and `ahiru`): UTF-8 output and the C library's widths since the console's UTF-8
-  (DESIGN D28; `make TUI_UTF8=0` the Latin-1 build), no composing of a separate accent onto its letter; no mouse, no pastes, no resize events, no second screen (closing clears it); `TuiSignal` bit 8 (the
+  (DESIGN D28; `make TUI_UTF8=0` the Latin-1 build), no composing of a separate accent onto its letter; no mouse, no pastes, no resize events; `TuiSignal` bit 8 (the
   terminal's input, which the AmigaOS layer's `Wait` polls), `TuiWait`'s extra signals at most 8 descriptors; a grid of at most 400 x 200 cells; 64 events queued (upstream drops the one
   past that); about 80 KB of memory while a terminal is open on 80 x 32 (two grids of 6-byte cells, 31 KB, which the
   allocator keeps for reuse after closing until the program ends).

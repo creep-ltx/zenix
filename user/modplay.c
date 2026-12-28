@@ -697,6 +697,7 @@ int main(int argc, char **argv)
             zscr_init();                /* the size, and its changes followed (SIGWINCH) */
             if (zscr_rows < 8) zscr_rows = 8;
             if (zscr_cols < 40) zscr_cols = 40;
+            zscr_second(1);
             put("\033[?25l\033[2J", -1);
             flush();
         }
@@ -735,7 +736,7 @@ int main(int argc, char **argv)
         }
         if (cur < 0) cur = 0;
     }
-    if (tty) { put("\033[?25h\033[2J\033[H", -1); flush(); }
+    if (tty) { put("\033[?25h\033[2J\033[H", -1); zscr_second(0); flush(); }
     if (tty && lasterr[0]) dprintf(2, "%s", lasterr);
     if (errmsg) dprintf(2, "modplay: %s\n", errmsg);
     if (ks.bad[0] && !quiet) dprintf(2, "modplay: %s\n", ks.bad);

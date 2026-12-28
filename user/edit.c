@@ -795,7 +795,7 @@ static int quit_ok(void)
  * SIGHUP: cooked mode back, the screen cleared, then the end (128 + the signal; unsaved changes are lost, as in nano
  * without its backup file). SIGTSTP (a kill: Ctrl+Z is undo here): the same, then it stops; SIGCONT: raw mode again and
  * the screen drawn anew. */
-static void leave_screen(void) { sys_ttymode(0); oputs("\033[2J\033[H"); oflush(); }
+static void leave_screen(void) { sys_ttymode(0); oputs("\033[2J\033[H"); zscr_second(0); oflush(); }
 static void on_end(int sig) { leave_screen(); sys_exit(128 + sig); }
 static void on_tstp(int sig)
 {
@@ -810,6 +810,7 @@ static void on_cont(int sig)
 {
     (void)sig;
     sys_ttymode(TTY_RAW | TTY_NOSIG);
+    zscr_second(1);
     oputs("\033[2J\033[H");
     shadow_valid = 0;
     render();
@@ -844,6 +845,7 @@ int main(int argc, char **argv)
     sys_ttymode(TTY_RAW | TTY_NOSIG);
     signal(SIGINT, on_end); signal(SIGTERM, on_end); signal(SIGHUP, on_end);
     signal(SIGTSTP, on_tstp); signal(SIGCONT, on_cont);
+    zscr_second(1);
     oputs("\033[2J\033[H"); shadow_valid = 0;
     int want = -1;                                              /* the visual column to return to when moving up and down */
     for (;;) {

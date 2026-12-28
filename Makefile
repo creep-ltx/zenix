@@ -312,7 +312,8 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # CON-01: 30 left).
 # 611 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.7 KB of kernel.bin); 610 since D57 22 (2026-12-27, a
 # guest's timer interrupt: 1.4 KB); 609 since /dev is listed (2026-12-27: 0.8 KB).
-RAMDISK_K := 609
+# 608 since the second screen (2026-12-28, D14 12).
+RAMDISK_K := 608
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).

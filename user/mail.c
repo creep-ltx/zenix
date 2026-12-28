@@ -626,11 +626,13 @@ static int editor(const char *path)
     if (strchr(av[0], '/')) snprintf(prog, sizeof prog, "%s", av[0]);
     else if (!path_find(av[0], prog, sizeof prog)) { say("no editor %s", av[0]); return -1; }
     oputs("\033[r\033[2J\033[H");
+    zscr_second(0);
     oflush();
     sys_ttymode(0);
     int pid = sys_spawn(prog, av, 0);
     int st = pid < 0 ? pid : sys_wait(pid);
     sys_ttymode(TTY_RAW | TTY_NOSIG);
+    zscr_second(1);
     oputs("\033[2J");
     if (pid < 0) { say("cannot start %s: %s", prog, zstrerror(pid) ? zstrerror(pid) : "failed"); return -1; }
     return st;
@@ -1014,6 +1016,7 @@ int main(int argc, char **argv)
     keys_load(&ks, defkeys, sizeof defkeys - 1, "mail");
     zscr_init();
     sys_ttymode(TTY_RAW | TTY_NOSIG);
+    zscr_second(1);
     oputs("\033[2J");
     if (ks.bad[0]) snprintf(msg, sizeof msg, "%s", ks.bad);
     draw();
@@ -1049,6 +1052,7 @@ int main(int argc, char **argv)
     ms_logout(&S);
     c_close(&IN);
     oputs("\033[r\033[2J\033[H");
+    zscr_second(0);
     oflush();
     sys_ttymode(0);
     pager_close();

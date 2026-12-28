@@ -168,6 +168,8 @@ EXIT STATUS
     terminal. Help is on ?, F1 and Help.
 
 NOTES
+    What stood on the screen before is there again when
+    mail ends.
     Not done: attachments in what you send (only text), a local mailbox
     or a cache (online only), searching, threads, sorting other than the
     server's order, S/MIME and PGP, OAuth2 logins (servers that need it,

@@ -55,8 +55,8 @@ static void layout(void)
     }
 }
 /* a row; a row that continues a long line first gets the colour codes of the line's earlier rows, and every row
- * ends with the colours reset, so a colour never runs into the rows below or the status line */
-static void put_row(const struct row *r)
+ * ends with the colours reset, so a colour never runs into the rows below or the status line. The columns it took */
+static u32 put_row(const struct row *r)
 {
     u32 col = 0, ls = r->off, end = r->off + r->len;
     while (ls > 0 && text[ls - 1] != '\n') ls--;
@@ -72,6 +72,7 @@ static void put_row(const struct row *r)
         else { oputc(c); col++; }
     }
     if (coloured) oputs("\033[m");
+    return col;
 }
 static int row_matches(u32 r)
 {
@@ -93,8 +94,8 @@ static void draw(const char *extra)
 {
     oputs("\033[H");
     for (int r = 0; r < ROWS - 1; r++) {
-        if ((u32)(top + r) < nrows) put_row(&rows[top + r]);
-        oputs("\033[K\r\n");
+        u32 w = (u32)(top + r) < nrows ? put_row(&rows[top + r]) : 0;
+        oputs(w < (u32)zscr_cols ? "\033[K\r\n" : "\r\n");      /* (a full row: the erase would take its last cell) */
     }
     status(extra);
     oflush();
@@ -195,13 +196,15 @@ static void help(void)
     read_key();
 }
 /* signals (DESIGN D16): the terminal is left as it was found whatever ends or stops less. SIGINT, SIGTERM, SIGHUP:
- * cooked mode back, the cursor on the last line, then the end (128 + the signal). SIGTSTP (Ctrl+Z, which less sends its
+ * cooked mode back, the cursor on the last line (on a terminal with a second screen: what stood there before less),
+ * then the end (128 + the signal). SIGTSTP (Ctrl+Z, which less sends its
  * job itself, or a kill): the same, then it stops; SIGCONT: raw mode again and the page drawn anew. */
 static void leave_screen(void)
 {
     sys_ttymode(0);
     oputs("\033[H"); for (int r = 0; r < ROWS - 1; r++) oputs("\033[B");
     oputs("\r\033[K");
+    zscr_second(0);
     oflush();
 }
 static void on_end(int sig) { leave_screen(); sys_exit(128 + sig); }
@@ -218,6 +221,7 @@ static void on_cont(int sig)
 {
     (void)sig;
     sys_ttymode(TTY_RAW | TTY_NOSIG);
+    zscr_second(1);
     oputs("\033[2J");
     draw(0);
 }
@@ -259,6 +263,7 @@ int main(int argc, char **argv)
     sys_ttymode(TTY_RAW | TTY_NOSIG);
     signal(SIGINT, on_end); signal(SIGTERM, on_end); signal(SIGHUP, on_end);
     signal(SIGTSTP, on_tstp); signal(SIGCONT, on_cont);
+    zscr_second(1);
     oputs("\033[2J");
     draw(0);
     for (;;) {

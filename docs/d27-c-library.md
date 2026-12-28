@@ -749,8 +749,8 @@ a Zenix implementation), as built; the files and the way to update them are in `
     would map the colours onto Workbench's four pens and hide the cursor with `CSI 0 SP p`, which the console does
     not know. `UTF8` 0, `CellW`/`CellH` 0; no mouse, no pastes. A program reading `CTerm` as "CTerm's mouse" gets
     no mouse events, nothing worse.
-  - The console has no second screen: closing and suspending clear it (upstream does so in a plain console);
-    `ESC [ ? 1049 h/l` and `ESC [ ? 7 l` are still sent, for a terminal that has them.
+  - `ESC [ ? 1049 h/l`: the second screen (D14 12), so closing and suspending bring back what stood there before;
+    `ESC [ ? 7 l` is sent for a terminal that has it. Without memory for the second screen it is cleared.
   - `TuiSignal` answers 0 and `TuiWait`'s extra signals are none: a program with a loop of its own polls
     descriptor 0 and calls `TuiPoll` (Ahiru's port decides whether it needs more, e.g. a call giving the descriptor:
     an upstream interface addition, not made here). A signal that interrupts a wait (its handler ran) ends it with

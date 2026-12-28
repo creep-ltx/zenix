@@ -265,3 +265,23 @@ The owner's decision above, as built (branch `diet`):
   machine's default.
 - **Seen in FS-UAE only:** FMODE 3 at 2 and 3 planes, like the 4-plane values; the A1200 confirms them on the owner's
   weekend, with the speed of each depth.
+
+## 12. The second screen (partner 2026-12-28)
+
+A full-screen program (`less`, `edit`, `mail`, `irc`, `modplay`, `screenprefs`'s text form, the TUI library's programs, and
+any program over ssh or telnet) asks for a second screen with `ESC[?1049h` and gives it back with `ESC[?1049l`, as in xterm
+and the Linux terminals: what stood on the console before is then there again, with its cursor and colours. The older
+`?47` and `?1047` do the same. It is in `kernel/term.c`, so the text console, `term` and `zenith-term` all have it.
+
+- `struct term`'s `under` holds the main screen meanwhile; `screen2()` takes a blank grid and swaps. The hot paths are
+  unchanged: they draw into the grids in front.
+- Memory only while such a program runs: one more grid (about 10 KB for 80 x 32, plus the high plane when the program
+  writes characters beyond Latin-1). None to be had: nothing happens, the program draws over the text as before.
+- The second screen has no scrollback; the scrollback of the main one stays and can be looked at.
+- A change of size meanwhile changes both; the main one's top rows then go into the scrollback, as they would alone.
+- `ESC c`, the console's hang-up and a closed tab give it back too. A program killed with SIGKILL leaves the second screen up
+  (as everywhere): `reset` or `printf '\033[?1049l'` brings the text back.
+- Programs ask through libz's `zscr_second(1)` and `(0)`. The BSD games do not ask.
+
+Tests: `tools/term-test.sh` (the text, cursor, colours and high cells back, the scrollback, resizes while it is up, no
+memory).

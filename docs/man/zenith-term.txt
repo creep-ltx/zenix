@@ -97,6 +97,8 @@ FILES
                   term-palette, term-cursor, term-select, term-font
 
 NOTES
+    A full-screen program (less, edit) has a second screen: when it ends,
+    what stood in the window before is back.
     The grids are as wide as the screen holds in the font at the start
     (a maximised window fills the screen), at most 252 columns (the
     console's parser keeps a column in a byte); a smaller font later

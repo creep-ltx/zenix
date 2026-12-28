@@ -72,6 +72,8 @@ EXIT STATUS
     RAM). Help is on ?, F1 and Help.
 
 NOTES
+    What stood on the screen before is there again when
+    modplay ends.
     MOD: every ProTracker effect but E0, E8 and EF; FLT8 and tags not
     known are refused.
     MED: sample instruments (8- and 16-bit); synthetic, hybrid and

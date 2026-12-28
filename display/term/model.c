@@ -96,6 +96,7 @@ void m_tab_free(int n)                  /* a closed tab's grids, scrollback and 
     struct term *t = n >= 1 && n <= NCONS ? wsp[n] : 0;
     if (!t)
         return;
+    screen2(t, 0, 0);
     hist_drop(t);
     kfree(t->ch);                       /* (the grids' block: ch is its start) */
     kfree(t->hi);

@@ -55,7 +55,15 @@ static int hlines = HLINES;             /* audit OS-4: 100 lines (16 KB a consol
 #define V_TAIL 0xFFFF                   /* D28: the right half of a wide character */
 #define CO_DEF 0x07                     /* colour byte: foreground in the low nibble, background in the high one */
 
+/* The second screen (ESC[?1049h, D14 12): while a full-screen program has it, what the console showed before, kept here:
+ * the grids' block, the high plane, the new ones of a resize, the cursor and the colours, the saved ones of ESC 7 */
+struct scr {
+    u8 *ch, *hi, *ng, *nhi;
+    int cx, cy, sx, sy;
+    u8 attr, colour, cor, sattr, scolour, scor;
+};
 struct term {
+    struct scr *under;                  /* the main screen while the second is shown, else 0 */
     u8 *ch, *at, *co;                   /* D28 22: the grids, one block of 3 x n bytes (rows of stride cells): the
                                          * glyph bytes, the attributes and the colours, n bytes apart */
     u32 n;
@@ -166,6 +174,19 @@ static void set_grid(struct term *t, u8 *g, int rows, int cols)     /* the conso
     t->at = g + t->n;
     t->co = g + 2 * t->n;
     t->rx = (u16 *)(g + 3 * t->n);
+}
+
+/* the two screens change places; rows x cols: the size of the one that comes to the front */
+KCOLD static void scr_swap(struct term *t, int rows, int cols)
+{
+    struct scr *o = t->under, s = { t->ch, t->hi, t->ng, t->nhi, t->cx, t->cy, t->sx, t->sy, t->attr, t->colour, t->cor,
+                                    t->sattr, t->scolour, t->scor };
+    set_grid(t, o->ch, rows, cols);
+    t->hi = o->hi, t->ng = o->ng, t->nhi = o->nhi;
+    t->cx = o->cx, t->cy = o->cy, t->sx = o->sx, t->sy = o->sy;
+    t->attr = o->attr, t->colour = o->colour, t->cor = o->cor;
+    t->sattr = o->sattr, t->scolour = o->scolour, t->scor = o->scor;
+    *o = s;
 }
 
 /* Console w's record and grids, made at its first use (about 13 KB). With memory full (audit 2026-12-24 K-14: this was
@@ -495,6 +516,8 @@ static __attribute__((noinline)) void hist_high(struct term *t, int y, u8 *l, in
 
 static void hist_push(struct term *t, int y)
 {
+    if (t->under)
+        return;                                         /* (the second screen has no scrollback) */
     if (!t->hist) {
         if (panicked)
             return;                                     /* nothing allocated while a panic prints */
@@ -696,29 +719,43 @@ KCOLD static void hist_fit(struct term *t, int cols)
 /* the new grids of one console for rows x cols cells: taken (-ENOMEM: none), given back */
 KCOLD static void grid_untake(struct term *t)
 {
+    struct scr *o = t->under;
     kfree(t->ng);
     kfree(t->nhi);
     t->ng = t->nhi = 0;
+    if (o) {
+        kfree(o->ng);
+        kfree(o->nhi);
+        o->ng = o->nhi = 0;
+    }
 }
 KCOLD static int grid_take(struct term *t, int rows, int cols)
 {
+    struct scr *o = t->under;
+    u32 n = (u32)rows * (u32)STRIDE4(cols);
     t->ng = kmalloc(grid_bytes(rows, cols));
     if (t->hi)
-        t->nhi = kmalloc((u32)rows * (u32)STRIDE4(cols));
-    if (t->ng && (!t->hi || t->nhi))
+        t->nhi = kmalloc(n);
+    if (o) {
+        o->ng = kmalloc(grid_bytes(rows, cols));
+        if (o->hi)
+            o->nhi = kmalloc(n);
+    }
+    if (t->ng && (!t->hi || t->nhi) && (!o || (o->ng && (!o->hi || o->nhi))))
         return 0;
     grid_untake(t);
     return -ENOMEM;
 }
-/* the console's text into the grids taken: it has rows x cols cells from now on */
-KCOLD static void grid_move(struct term *t, int rows, int cols)
+/* one screen's text into the grids taken: it has rows x cols cells from now on */
+KCOLD static void grid_move1(struct term *t, int rows, int cols)
 {
     if (!t->ng || (t->hi && !t->nhi))
         panic("term: a console without its new grids");         /* (nothing but the scrollback allocates between) */
     int orows = t->rows, oc = t->cols, drop = t->cy >= rows ? t->cy - rows + 1 : 0;
     for (int y = 0; y < drop; y++)
         hist_push(t, y);
-    hist_fit(t, cols);
+    if (!t->under)                                      /* (the main screen's: fitted with it) */
+        hist_fit(t, cols);
     u8 *och = t->ch, *ohi = t->hi;
     const u16 *orx = t->rx;                             /* (in the old block, freed after the move) */
     u32 on = t->n;
@@ -754,6 +791,20 @@ KCOLD static void grid_move(struct term *t, int rows, int cols)
     t->back = 0;
     t->wrap = 0;
     t->changes++;
+}
+/* the console's: both screens', the main one first (its rows go into the scrollback) */
+KCOLD static void grid_move(struct term *t, int rows, int cols)
+{
+    struct scr *o = t->under;
+    int or = t->rows, oc = t->cols;
+    if (o) {
+        scr_swap(t, or, oc);
+        t->under = 0;
+        grid_move1(t, rows, cols);
+        t->under = o;
+        scr_swap(t, or, oc);
+    }
+    grid_move1(t, rows, cols);
 }
 KCOLD void term_regrid_cancel(void)           /* D65: the new grids given back (the switch failed after term_regrid(rows)) */
 {
@@ -970,6 +1021,45 @@ static void erase_screen(struct term *t, int vis, int mode)
     }
 }
 
+/* ESC[?1049h, and the older ?47h and ?1047h: a second screen, blank, for a full-screen program; l: it is thrown away
+ * and what stood there before is shown again, the cursor and the colours too. No memory for it: nothing happens, the
+ * program draws over the text as it did before there was one. */
+KCOLD static void screen2(struct term *t, int vis, int on)
+{
+    struct scr *o = t->under;
+    int rows = ROWS, cols = COLS;
+    if (on == (o != 0))
+        return;
+    if (on) {
+        u8 *g = panicked ? 0 : kmalloc(grid_bytes(rows, cols));
+        if (!g || !(o = kmalloc(sizeof *o))) {
+            kfree(g);
+            return;
+        }
+        *o = (struct scr){ g, 0, 0, 0, t->cx, t->cy, t->sx, t->sy, t->attr, t->colour, t->cor, t->sattr, t->scolour, t->scor };
+        t->under = o;
+        scr_swap(t, rows, cols);
+        for (int y = 0, i = 0; y < rows; y++, i += t->stride)
+            t->rx[y] = (u16)i;
+        blank_rows(t, 0, rows);
+    } else {
+        scr_swap(t, rows, cols);
+        t->under = 0;
+        kfree(o->ch);
+        kfree(o->hi);
+        kfree(o);
+        if (t->cx >= WCOLS)                             /* (a window made narrower meanwhile) */
+            t->cx = WCOLS - 1;
+        if (t->sx >= WCOLS)
+            t->sx = WCOLS - 1;
+    }
+    t->top = 0;
+    t->bot = rows - 1;
+    t->wrap = 0;
+    if (vis)
+        whole(0, rows);
+}
+
 static int arg(struct term *t, int i, int def)
 {
     return (i < t->nparam && t->param[i] > 0) ? t->param[i] : def;
@@ -1139,6 +1229,7 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
             for (int i = 0; i < t->nparam; i++) {
                 if (t->param[i] == 25) t->curvis = (c == 'h');
                 else if (t->param[i] == 1) t->ckm = (c == 'h');     /* DECCKM */
+                else if (t->param[i] == 1049 || t->param[i] == 1047 || t->param[i] == 47) screen2(t, vis, c == 'h');
             }
         break;
     case 'n':
@@ -1350,7 +1441,7 @@ static __attribute__((noinline, optimize("O2"))) void put1_more(struct term *t, 
             case 'M':
                 if (t->cy == t->top) region_move(t, vis, t->top, 1, 0); else if (t->cy > 0) t->cy--;
                 return;
-            case 'c': reset_term(t); if (vis) whole(0, ROWS); return;
+            case 'c': screen2(t, vis, 0); reset_term(t); if (vis) whole(0, ROWS); return;
             }
             if (ch >= 0x20 && ch <= 0x2F)               /* ESC ( B and the like: swallowed up to the final byte */
                 t->esc = E_ESCI;

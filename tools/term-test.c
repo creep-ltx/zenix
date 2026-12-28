@@ -760,7 +760,7 @@ int main(void)
     reset(); out("ab\033[999;999Hc\033[Hx");
     EXPECT_TRUE(scr_ch[0][0] == 'x' && scr_ch[trows - 1][COLS - 1] == 'c', "cursor addressing, clamped to the screen");
 
-    reset(); out("A\033[>4;1mB\033[?1049hC\033[=5uD\033[<0;1;2MZ");
+    reset(); out("A\033[>4;1mB\033[?2004hC\033[=5uD\033[<0;1;2MZ");
     EXPECT_TRUE(only("ABCDZ"), "private markers > ? = <: swallowed whole, nothing printed");
     EXPECT_TRUE(wsp[1]->attr == 0, "... and CSI > 4;1 m is not SGR (no bold)");
 
@@ -1309,6 +1309,36 @@ int main(void)
     for (int i = 0; i < 80; i++) out("w");
     out("\033[1m\033[6nX");
     EXPECT_TRUE(scr_ch[0][79] == 'w' && scr_ch[1][0] == 'X' && T()->cx == 1, "a colour or a cursor report after a full row: the next character still wraps");
+
+    /* D14 12: the second screen */
+    resize(32, 80); reset();
+    for (int i = 0; i < 40; i++) out("before\n");
+    out("\033[31mmine \xe2\x94\x80\033[5;7H");
+    int h0 = T()->hn, bytes0 = T()->hi != 0;
+    out("\033[?1049h");
+    EXPECT_TRUE(only("") && T()->cy == 4 && T()->cx == 6 && !T()->hi, "?1049h: a blank screen, the cursor where it was");
+    out("\033[0m\033[H\033[3;9r"); for (int i = 0; i < 90; i++) out("editor\n");
+    out("\033[r\033[H"); for (int i = 0; i < 90; i++) out("editor\n");
+    EXPECT_TRUE(T()->hn == h0, "... its lines do not go into the scrollback");
+    out("\033[?1049h"); EXPECT_TRUE(!strncmp(row(3), "editor", 6), "... asked twice: nothing");
+    out("\033[?1049l");
+    EXPECT_TRUE(!strncmp(row(0), "before", 6) && !strncmp(row(31), "mine ", 5) && scr_ch[31][0] == 'm', "?1049l: the text before is back");
+    EXPECT_TRUE(T()->cy == 4 && T()->cx == 6 && (T()->colour & 15) == 1 && T()->hn == h0 && (T()->hi != 0) == bytes0 && !T()->under
+                && T()->top == 0 && T()->bot == 31, "... with the cursor, the colour, the high cells and the scrollback");
+    out("\033[?1049l"); EXPECT_TRUE(!strncmp(row(0), "before", 6), "... again: nothing");
+    out("\0337\033[?47h\033[2J\033[Hvi\033[?47l\0338"); EXPECT_TRUE(!strncmp(row(0), "before", 6) && T()->cy == 4, "?47h, ?47l with ESC 7 and 8 round them");
+    out("\033[32;1H\033[?1049hsecond");
+    resize(20, 60);
+    EXPECT_TRUE(T()->under && !strncmp(row(19), "second", 6), "a smaller screen meanwhile: the second one's text");
+    int h1 = T()->hn; out("\033[?1049l");
+    EXPECT_TRUE(h1 == h0 + 12 && !strncmp(row(0), "before", 6) && !strncmp(row(19), "mine ", 5) && T()->rows == 20 && T()->cols == 60,
+                "... the first one's rows went into the scrollback, once, its last ones are there");
+    resize(32, 80);
+    out("\033[?1049h\xe2\x94\x80"); resize(40, 100); resize(32, 80); out("\033[?1049l"); reset();
+    out("mine\033[?1049heditor\033c"); EXPECT_TRUE(!T()->under && only(""), "ESC c: the second screen gone, all blank");
+    out("mine\033[?1049heditor"); term_hangup(1); EXPECT_TRUE(!T()->under && only(""), "the hang-up too");
+    out("mine\r"); kmalloc_fail = 1; out("\033[?1049h"); kmalloc_fail = 0;
+    EXPECT_TRUE(!T()->under && !strncmp(row(0), "mine", 4), "no memory for it: as if not asked"); out("\033[?1049l"); reset();
 
     if (bad) { printf("term-test: %d FAILED\n", bad); return 1; }
     printf("term-test: all passed\n");

@@ -157,6 +157,8 @@ EXIT STATUS
     a terminal.
 
 NOTES
+    What stood on the screen before is there again when
+    irc ends.
     Not done: DCC (files and chats), several servers at once, logs to
     files, IRCv3's extras beyond SASL (message tags, server-time), a list
     of nicks beside the text, mIRC colours shown (they are dropped), SASL

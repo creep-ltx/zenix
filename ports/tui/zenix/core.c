@@ -21,7 +21,7 @@
  *    and ESC [ ? 25 h / l for the cursor: upstream's CTerm path. UTF8 is 1 with ZENIX_TUI_UTF8 (the default build
  *    since the console's UTF-8, DESIGN D28; ports/tui/README): UTF-8 output and the C library's wcwidth; without it 0,
  *    the Latin-1 toolkit of before. CellW and CellH are 0; no mouse, no pastes;
- *  - the console has no second screen: closing (and suspending) clears it, as upstream does in a plain console;
+ *  - closing (and suspending) gives the second screen back: what stood on the console before is there again;
  *  - TuiSignal answers bit 8 and notes the terminal's input descriptor (tui_zenix_tfd): the AmigaOS layer's Wait()
  *    (ports/common/dos.c, Ahiru's main loop) polls it for that bit; a program with a poll loop of its own polls
  *    descriptor 0 and calls TuiPoll. TuiWait's extra signals are descriptors: tui_zenix_sigfd(bit) names the one behind a signal bit (the
@@ -134,7 +134,7 @@ static void zcooked(Priv *p)
 
 static void zmodes_on(Priv *p)
 {
-    outs(p, "\x1b[?1049h\x1b[?7l");     /* a second screen and no wrap where the terminal has them (the console not) */
+    outs(p, "\x1b[?1049h\x1b[?7l");     /* the second screen, and no wrap where the terminal has it (the console not) */
     p->pub.CTerm = 1;
     p->pub.UTF8 = ZUTF8;
     forget(p);
@@ -142,7 +142,7 @@ static void zmodes_on(Priv *p)
 
 static void zmodes_off(Priv *p)
 {
-    outs(p, "\x1b[0m\x1b[?7h\x1b[?25h\x1b[H\x1b[J\x1b[?1049l");   /* no second screen: cleared */
+    outs(p, "\x1b[0m\x1b[?7h\x1b[?25h\x1b[H\x1b[J\x1b[?1049l");   /* (cleared for a terminal without a second screen) */
     oflush(p);
 }
 

@@ -481,6 +481,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     zscr_init();
     sys_ttymode(TTY_RAW | TTY_NOSIG);
+    zscr_second(1);
     oputs("\033[2J");
     redraw();
     if (ks.bad[0]) irc_print(&S, 0, IRC_K_ERR, "-!- %s", ks.bad);
@@ -524,6 +525,7 @@ int main(int argc, char **argv)
     N.stop = 1;
     if (N.state != IRCN_OFF) ircnet_close(&N, 0);
     oputs("\033[r\033[2J\033[H");
+    zscr_second(0);
     oflush();
     sys_ttymode(0);
     if (quit == 2) dprintf(1, "irc: %s\n", S.quit);

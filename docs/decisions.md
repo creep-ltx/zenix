@@ -649,3 +649,9 @@ style in Zenith: "You already know this. Please carry on." (taken as a yes, and 
 the plan and its limits: "Yeah, so maybe we can try to do that", with a worry about mounting and disk errors, and no NVMe
 driver. So: a copy on Zenix's disk, read only, looked in last (docs/d57-zine-guest.md 23). AmigaOS's files are the user's own and
 never shipped.
+
+## 2026-12-28: a second screen in the text console and Zenith's terminal (partner)
+
+Asked whether to add it, so that the old text comes back after an editor or `less` (a small kernel addition, about 10 KB of
+memory only while such a program is open; without the memory all works as before): "Yeah, sure." Built the same day
+(docs/d14-colour-console.md 12).

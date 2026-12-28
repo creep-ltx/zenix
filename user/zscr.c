@@ -63,6 +63,7 @@ void zscr_at(int row, int col)
     oputn(b, (u32)zscr_move(b, row, col));
 }
 #ifndef ZENIX_LIBC                     /* (the UTF-8 widths are libz's: the C library's programs, the games, need none) */
+void zscr_second(int on) { oputs(on ? "\033[?1049h" : "\033[?1049l"); }
 void zscr_putw(const char *s, int w)
 {
     u32 n = (u32)strlen(s), k = zu8fit(s, n, w);

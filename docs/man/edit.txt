@@ -34,6 +34,9 @@ FILES
     when you save.
 
 NOTES
+    What stood on the screen before is there again when the editor ends
+    or is stopped (a second screen, about 10 KB while it runs; without
+    that memory the screen is left cleared).
     Signals (DESIGN D16): SIGTSTP (kill -TSTP; Ctrl+Z is undo here) leaves
     the screen and stops the editor, fg (SIGCONT) draws it again; SIGINT,
     SIGTERM and SIGHUP put the terminal back and end it (status 128 + the

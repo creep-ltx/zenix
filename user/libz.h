@@ -93,6 +93,8 @@ extern int zscr_rows, zscr_cols;      /* the terminal's size: 80 x 25 when it gi
 void zscr_init(void);                 /* the size now; a SIGWINCH from now on noted for zscr_resized */
 int zscr_size(void);                  /* the size read again: 1 if it changed */
 int zscr_resized(void);               /* 1 once after a SIGWINCH (the size read again): draw everything anew */
+void zscr_second(int on);             /* 1: the terminal's second screen (blank; the program clears it all the same: a
+                                       * terminal may have none); 0: what stood there before is shown again */
 void zscr_at(int row, int col);       /* the cursor to row, col (1-based) */
 int zscr_move(char *b, int row, int col);   /* the same escape into b (24 bytes): its length */
 void zscr_putw(const char *s, int w); /* s in exactly w columns: cut on whole characters, then spaces */

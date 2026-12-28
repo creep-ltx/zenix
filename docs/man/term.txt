@@ -12,8 +12,9 @@ DESCRIPTION
     /bin/sh), or COMMAND, on a pseudo-terminal. It is the console's own
     terminal: the same escape codes, colours, UTF-8 and scrollback (200
     lines; Shift+Up and Shift+Down move through it), built from the same
-    source; its 16 colours are the screen's nearest. TERM is
-    xterm-16color.
+    source and with the same second screen for full-screen programs (the
+    text before is back when they end); its 16 colours are the screen's
+    nearest. TERM is xterm-16color.
 
     Its characters are the text consoles' own: MicroKnight 7 in 7 x 7
     pixels on the Amiga's screen, or 8 x 8 when /etc/screen's console-font
