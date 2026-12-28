@@ -1021,7 +1021,7 @@ c_checks() {    # $1 the part
     has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)'; check "$1: VClock from the shell: its GimmeZeroZero window as it asked (GetScreenData's borders)" $?
     grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
     check "$1: VClock ended by its menu's Quit (Right Amiga+Q), status 0" $?
-    has 'zine: vClock: icon.library 47.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
+    has 'zine: vClock: icon.library 47\.[0-9]* loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
     check "$1: zine -w VClock: icon.library loaded on demand, its icon's tool types taken (X=0 Y=15 WIDTH=300 HEIGHT=47)" $?
     ! has 'without replying its Workbench message' && has '^ls-.-vw-1-lw-49'
     check "$1: the Workbench VClock closed by its close gadget (status 0), its Workbench message replied" $?
@@ -1082,7 +1082,7 @@ d_checks() {    # $1 the part
     check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
     [ "$(grep -ac 'zine: lister: window [0-9]* shown' "$L")" = 2 ]
     check "$1: Lister's ASL requester: a file typed (sys:///etc/motd), Lister opened its window on it" $?
-    for t in offsets doslist volume envsys catalog parsedate strconvert puticon zip; do
+    for t in offsets doslist volume envsys catalog parsedate strconvert puticon colouricon drawcolour colourgone zip; do
         has "^gasl: $t ok\$"; check "$1: gasl $t" $?
     done
     has '^gasl: file Zenix:tests/zine ghello$'; check "$1: the ASL file requester: a name typed, Return (fr_Drawer, fr_File)" $?
@@ -1486,7 +1486,7 @@ EOS
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?
             has '^Lister: installed in Work:Lister' && has '^mi-rc=0-58'; check "m: zine install under protection" $?
-            for t in offsets doslist volume envsys catalog parsedate strconvert puticon; do
+            for t in offsets doslist volume envsys catalog parsedate strconvert puticon colouricon drawcolour colourgone; do
                 has "^gasl: $t ok\$"; check "m: gasl $t" $?
             done
             has '^mg-rc=0-59'; check "m: gasl's checks end (status 0)" $?

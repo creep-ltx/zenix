@@ -3,8 +3,10 @@
  * from NAME.info files and their tool types. Written from the RKRM (Libraries, "Workbench and Icon Library": the
  * DiskObject, DrawerData, the tool types) and the icon.library autodocs, with the NDK 3.2's names and numbers; the
  * file's layout (the DiskObject, then the DrawerData, the images, the default tool, the tool types, the tool window,
- * DrawerData2) checked on real icons, each length against the file's end. Never from AmigaOS code. */
+ * DrawerData2) checked on real icons, each length against the file's end. Never from AmigaOS code. The colour picture after
+ * all that (OS 3.5 and later: a FORM ICON, read by the file manager's amicon.c) is kept beside the DiskObject (23.11). */
 #include "zlib.h"
+#include "amicon.h"
 
 #define WB_DISKMAGIC 0xE310
 #define DO_SIZEOF 78                    /* struct DiskObject */
@@ -23,6 +25,86 @@
 #define MAXICON (256u * 1024)
 
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c >= 0xC0 && c <= 0xDE && c != 0xD7 ? c + 32 : c; }
+
+/* ---- the colour pictures (23.11): an icon read from a file with a FORM ICON at its end has that form kept here, in a node
+ * of its own (a DiskObject has no room for it), with a sum of its planes: a program that writes the icon back gets its
+ * colour picture written with it, unless it has changed the planes (a drawing program's work must not be hidden behind
+ * the old picture) ---- */
+struct own { struct own *next; const u8 *d; u32 sum, len; u8 form[]; };
+static struct own *owns;
+static u32 images_sum(const u8 *d)
+{
+    u32 s = 1;
+    for (u32 o = DO_Gadget + 18; o <= DO_Gadget + 22; o += 4) {
+        const u8 *im = (const u8 *)P32(d, o);
+        s = s * 31 + (im != 0);
+        if (!im)
+            continue;
+        u32 w = P16(im, 4), h = P16(im, 6), dep = P16(im, 8), n = P32(im, 10) && w <= 1024 && h <= 1024 && dep <= 8 ? (w + 15) / 16 * h * dep : 0;
+        s = s * 31 + (w << 16 | h) + dep;
+        for (const u16 *p = (const u16 *)P32(im, 10); n; n--)
+            s = (s << 5 | s >> 27) + *p++;
+    }
+    return s;
+}
+static void forbid(int on) { u32 r[14] = { 0 }; zl_call(zl_sys, on ? -132 : -138, r); }
+static struct own *own_of(const u8 *d)
+{
+    forbid(1);
+    struct own *o = owns;
+    while (o && o->d != d)
+        o = o->next;
+    forbid(0);
+    return o;
+}
+static void own_add(const u8 *d, const u8 *f, u32 n)    /* (no memory: an icon without its colours) */
+{
+    if (n < 20 || P32(f, 0) != 0x464F524D || P32(f, 8) != 0x49434F4E || P32(f, 4) > n - 8)     /* FORM, ICON */
+        return;
+    n = 8 + P32(f, 4);
+    struct own *o = (struct own *)AllocVec(sizeof *o + n, MEMF_PUBLIC);
+    if (!o)
+        return;
+    o->d = d, o->len = n, o->sum = images_sum(d);
+    zl_copy(o->form, f, n);
+    forbid(1);
+    o->next = owns, owns = o;
+    forbid(0);
+}
+static void own_drop(const u8 *d)
+{
+    forbid(1);
+    struct own **p = &owns, *o;
+    while ((o = *p) && o->d != d)
+        p = &o->next;
+    if (o)
+        *p = o->next;
+    forbid(0);
+    if (o)
+        FreeVec(o);
+}
+int memcmp(const void *a, const void *b, unsigned long n)      /* (what amicon.c calls) */
+{
+    const u8 *p = a, *q = b;
+    for (; n; n--, p++, q++)
+        if (*p != *q)
+            return *p - *q;
+    return 0;
+}
+static void *own_get(unsigned long n) { return (void *)AllocVec((u32)n, MEMF_PUBLIC); }
+/* d's colour picture (FreeVec), 0: none */
+static u32 *own_picture(const u8 *d, u32 *w, u32 *h)
+{
+    struct own *o = own_of(d);
+    return o && o->sum == images_sum(d) ? amicon_form(o->form, o->len, w, h, own_get, FreeVec) : 0;
+}
+static void icon_size(const u8 *d, s32 *w, s32 *h)      /* the picture's, else the gadget's */
+{
+    struct own *o = own_of(d);
+    *w = (s16)P16(d, DO_Gadget + 8), *h = (s16)P16(d, DO_Gadget + 10);
+    if (o && o->len >= 22 && P32(o->form, 12) == 0x46414345 && o->sum == images_sum(d))        /* FACE */
+        *w = o->form[20] + 1, *h = o->form[21] + 1;
+}
 
 /* a parse of the file into one block of memory: the DiskObject at its start (FreeDiskObject frees the block) */
 struct rd { const u8 *f; u32 n, at; u8 *out; u32 used, cap; int bad; };
@@ -139,12 +221,12 @@ static u32 parse(const u8 *f, u32 size)
         if (x)
             zl_copy((u8 *)P32(d, DO_DrawerData) + DD_FILE, x, 6);
     }
-    /* (a tail after this, as OS 3.5's icons have, is left alone) */
     if (r.bad) {
         FreeVec(r.out);
         SetIoErr(ERROR_OBJECT_WRONG_TYPE);
         return 0;
     }
+    own_add(r.out, f + r.at, r.n - r.at);       /* (the colour picture OS 3.5's and later icons have after this) */
     return (u32)r.out;
 }
 /* GetDiskObject(name a0) (-78): NAME.info read; 0 and IoErr when there is none or it is not an icon */
@@ -180,7 +262,13 @@ u32 c_GetDiskObject(const char *name)
     return d;
 }
 /* FreeDiskObject(diskobj a0) (-90) */
-void c_FreeDiskObject(u8 *d) { if (d) FreeVec(d); }
+void c_FreeDiskObject(u8 *d)
+{
+    if (!d)
+        return;
+    own_drop(d);
+    FreeVec(d);
+}
 /* GetDefDiskObject(type d0) (-120, 18): ENV:Sys/def_TYPE.info, else ENVARC:'s (what PutDefDiskObject writes), else
  * the built-in icon (one for every type): a small window in two planes (frame pen 1, title bar pen 3, inside pen 2) */
 static const char *const defname[] = { "", "disk", "drawer", "tool", "project", "trashcan", "disk", "kick", "appicon" };
@@ -393,6 +481,9 @@ static void icon_out(struct wr *w_, const u8 *d)
     if (tw) wstring(wp, tw);
     if (dd2)
         wput(wp, dd + DD_FILE, 6);
+    const struct own *o = own_of(d);
+    if (o && o->sum == images_sum(d))
+        wput(wp, o->form, o->len);
 }
 /* PutDiskObject(name a0, diskobj a1) (-84): NAME.info written; TRUE, or FALSE and IoErr */
 u32 c_PutDiskObject(const char *name, const u8 *d)
@@ -654,7 +745,7 @@ u32 c_PutIconTagList(const char *name, u8 *d, const u32 *tags)
         if (old) {
             P32(old, 58) = P32(d, 58), P32(old, 62) = P32(d, 62);
             ok = c_PutDiskObject(name, old);
-            FreeVec(old);
+            c_FreeDiskObject(old);
         }
     } else
         ok = c_PutDiskObject(name, d);
@@ -680,6 +771,18 @@ u32 c_IconControlA(const u8 *d, const u32 *tags)
         u32 *to = (u32 *)t[1];
         if (id == 1 || id == 75)
             continue;
+        if (id == ICON_PICTURE - IA(0) && to) {
+            u32 max = to[0], w, h, *px = d ? own_picture(d, &w, &h) : 0, *o = 0;
+            if (px) {
+                u32 tw = w > max ? max : w, th = h > max ? max : h;
+                if ((o = (u32 *)AllocVec(8 + 4 * tw * th, MEMF_PUBLIC)))
+                    o[0] = tw, o[1] = th, amicon_fit(px, w, h, o + 2, tw, th);
+                FreeVec(px);
+            }
+            to[0] = (u32)o;
+            done++;
+            continue;
+        }
         for (u32 i = 0; i < sizeof g / sizeof g[0]; i++)
             if (id == g[i].set)
                 *g[i].v = t[1], known = 1;
@@ -719,7 +822,9 @@ u32 c_GetIconRectangleA(u32 rp, const u8 *d, const char *label, s16 *q, const u3
 {
     if (!d || !q || (label && !rp))
         return 0;
-    s32 w = (s16)P16(d, DO_Gadget + 8), h = (s16)P16(d, DO_Gadget + 10), x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
+    s32 w, h;
+    icon_size(d, &w, &h);
+    s32 x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
     if (!tagv(tags, IA(83), 0))
         x0 = gl.emboss[0], y0 = gl.emboss[1], x1 += gl.emboss[2], y1 += gl.emboss[3];
     if (label && *label) {
@@ -742,6 +847,49 @@ static void fill(u32 rp, u32 pen, s32 x0, s32 y0, s32 x1, s32 y1)
     u32 r[14] = { [A(1)] = rp, [D(0)] = (u32)x0, [D(1)] = (u32)y0, [D(2)] = (u32)x1, [D(3)] = (u32)y1 };
     zl_call(Gfx, -306, r);              /* RectFill */
 }
+/* the colour picture in the pens the screen has, each pixel the nearest (graphics' FindColor, asked once for a colour of 12
+ * bits: 4096 answers at most, kept in a table), a selected one darker; the see-through parts left as they are. 0: no picture */
+static int colours(u32 rp, const u8 *d, s32 x, s32 y, int sel)
+{
+    u32 w, h, *px = own_picture(d, &w, &h), sr[14] = { [A(0)] = 0 };
+    if (!px)
+        return 0;
+    u8 *pen = (u8 *)AllocVec(4096 + 512 + w, MEMF_PUBLIC | MEMF_CLEAR), *has = pen + 4096;
+    u32 layer = P32(rp, 0), win = layer ? P32(layer, 40) : 0, scr = win ? P32(win, 46) : 0, lock = 0;   /* (the window's screen) */
+    if (!scr)
+        scr = lock = zl_call(Int, -510, sr);    /* LockPubScreen(NULL) */
+    u32 cm = scr ? P32(scr, 44 + 4) : 0;        /* sc_ViewPort.ColorMap */
+    for (u32 v = 0; pen && cm && v < h; v++)
+        for (u32 u = 0, from = 0; u <= w; u++) {
+            u32 q = u < w ? px[v * w + u] : 0;
+            if (q >> 31) {
+                if (sel)
+                    q = (q >> 1 & 0x7F7F7F) + (q >> 3 & 0x1F1F1F);
+                u32 r = q >> 16 & 255, g = q >> 8 & 255, b = q & 255, k = (r >> 4) << 8 | (g >> 4) << 4 | b >> 4;
+                if (!(has[k >> 3] & 1 << (k & 7))) {
+                    u32 f[14] = { [A(3)] = cm, [D(1)] = r * 0x1010101u, [D(2)] = g * 0x1010101u, [D(3)] = b * 0x1010101u, [D(4)] = ~0u };
+                    pen[k] = (u8)zl_call(Gfx, -1008, f);        /* FindColor */
+                    has[k >> 3] |= (u8)(1 << (k & 7));
+                }
+                pen[4096 + 512 + u] = pen[k];
+                continue;
+            }
+            if (u > from) {
+                u32 l[14] = { [A(0)] = rp, [D(0)] = (u32)x + from, [D(1)] = (u32)y + v, [D(2)] = (u32)x + u - 1, [D(3)] = (u32)y + v,
+                              [D(4)] = w, [A(2)] = (u32)pen + 4096 + 512 + from };
+                zl_call(Gfx, -1056, l);         /* WriteChunkyPixels: the run before a see-through pixel */
+            }
+            from = u + 1;
+        }
+    if (lock) {
+        u32 un[14] = { [A(0)] = 0, [A(1)] = lock };
+        zl_call(Int, -516, un);
+    }
+    if (pen)
+        FreeVec(pen);
+    FreeVec(px);
+    return pen && cm;
+}
 /* DrawIconStateA(rp a0, icon a1, label a2, left d0, top d1, state d2, tags a3) (-162) */
 void c_DrawIconStateA(u32 rp, const u8 *d, const char *label, s32 x, s32 y, u32 state, const u32 *tags)
 {
@@ -749,7 +897,8 @@ void c_DrawIconStateA(u32 rp, const u8 *d, const char *label, s32 x, s32 y, u32 
         return;
     u32 dri = tagv(tags, IA(66), 0), sel = state == 1 || state == 6;    /* IDS_SELECTED, IDS_INACTIVESELECTED */
     const u16 *pens = dri ? (const u16 *)P32(dri, 4) : 0;
-    s32 w = (s16)P16(d, DO_Gadget + 8), h = (s16)P16(d, DO_Gadget + 10);
+    s32 w, h;
+    icon_size(d, &w, &h);
     u8 was = P8(rp, 25);                        /* FgPen */
     int frameless = tagv(tags, IA(70), gl.frameless) != 0;
     if (!tagv(tags, IA(83), 0)) {
@@ -767,7 +916,9 @@ void c_DrawIconStateA(u32 rp, const u8 *d, const char *label, s32 x, s32 y, u32 
     u32 im = P32(d, DO_Gadget + 18), im2 = P32(d, DO_Gadget + 22);
     if (sel && im2)
         im = im2, state = 0;
-    if (im) {
+    if (colours(rp, d, x, y, sel))
+        ;
+    else if (im) {
         u32 r[14] = { [A(0)] = rp, [A(1)] = im, [A(2)] = dri, [D(0)] = (u32)x, [D(1)] = (u32)y, [D(2)] = state };
         zl_call(Int, -618, r);          /* DrawImageState */
     }

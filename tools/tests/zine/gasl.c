@@ -149,6 +149,79 @@ static void check_icon(void)
     u32 gone = !C(Icon, -78, _r[A0] = (u32)"T:gaslicon");
     ok("puticon", good && del && gone, w, (u32)g);
 }
+/* an icon with a colour picture at its end (23.11: 2 x 2, white, black, nothing, white): kept when the icon is written back with
+ * other tool types, gone when its planes were changed, drawn by DrawIconStateA in the screen's pens */
+static const u8 colour_form[] = {
+        0x46, 0x4F, 0x52, 0x4D, 0x00, 0x00, 0x00, 0x40, 0x49, 0x43, 0x4F, 0x4E, 0x46, 0x41, 0x43, 0x45, 0x00, 0x00,
+        0x00, 0x06, 0x01, 0x01, 0x00, 0x11, 0x00, 0x00, 0x41, 0x52, 0x47, 0x42, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x1A, 0x00, 0x00, 0x78, 0x01, 0x01, 0x10, 0x00, 0xEF, 0xFF, 0xFF, 0xFF, 0xFF,
+        0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0x4F, 0xC0, 0x08, 0xF8, 0x00
+};
+static int form_at_end(const char *name)
+{
+    static u8 b[4096];
+    u32 fh = C(Dos, -30, _r[D1] = (u32)name, _r[D2] = 1005), n = fh ? C(Dos, -42, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = sizeof b) : 0;
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    if (n < sizeof colour_form || n >= sizeof b)
+        return 0;
+    for (u32 i = 0; i < sizeof colour_form; i++)
+        if (b[n - sizeof colour_form + i] != colour_form[i])
+            return 0;
+    return 1;
+}
+static void check_colour_icon(void)
+{
+    static char *tt[] = { "B=2", 0 };
+    static u32 rp[26];                  /* (a RastPort: 100 bytes) */
+    u8 *d = (u8 *)C(Icon, -120, _r[D0] = 3);
+    u32 w = d ? C(Icon, -84, _r[A0] = (u32)"T:gaslcol", _r[A1] = (u32)d) : 0;
+    if (d)
+        C(Icon, -90, _r[A0] = (u32)d);
+    int none = !form_at_end("T:gaslcol.info");
+    u32 fh = C(Dos, -30, _r[D1] = (u32)"T:gaslcol.info", _r[D2] = 1005);
+    if (fh) {
+        C(Dos, -66, _r[D1] = fh, _r[D2] = 0, _r[D3] = 1);       /* Seek: the end */
+        C(Dos, -48, _r[D1] = fh, _r[D2] = (u32)colour_form, _r[D3] = sizeof colour_form);
+        C(Dos, -36, _r[D1] = fh);
+    }
+    u8 *g = (u8 *)C(Icon, -78, _r[A0] = (u32)"T:gaslcol");
+    if (!w || !g) {
+        ok("colouricon", 0, w, (u32)g);
+        return;
+    }
+    u32 old = *(u32 *)(g + 54), was;
+    *(u32 *)(g + 54) = (u32)tt;
+    C(Icon, -84, _r[A0] = (u32)"T:gaslcol2", _r[A1] = (u32)g);
+    *(u32 *)(g + 54) = old;
+    int kept = form_at_end("T:gaslcol2.info");
+    u32 dup = C(Icon, -150, _r[A0] = (u32)g, _r[A1] = 0);       /* DupDiskObjectA: a copy has it, too */
+    C(Icon, -84, _r[A0] = (u32)"T:gaslcol2", _r[A1] = dup);
+    int duped = form_at_end("T:gaslcol2.info");
+    C(Icon, -90, _r[A0] = dup);
+    ok("colouricon", none && kept && duped, (u32)none << 1 | (u32)kept, (u32)duped);
+    /* drawn: over pen 3, the see-through pixel stays */
+    static const u32 bl[] = { 0x80009000u + 83, 1, 0 };         /* ICONDRAWA_Borderless */
+    u32 bm = C(Gfx, -918, _r[D0] = 16, _r[D1] = 8, _r[D2] = 2, _r[D3] = 1, _r[A0] = 0), px = 0;
+    C(Gfx, -198, _r[A1] = (u32)rp);     /* InitRastPort */
+    rp[1] = bm;
+    if (bm) {
+        C(Gfx, -234, _r[A1] = (u32)rp, _r[D0] = 3);             /* SetRast */
+        C(Icon, -162, _r[A0] = (u32)rp, _r[A1] = (u32)g, _r[A2] = 0, _r[D0] = 4, _r[D1] = 2, _r[D2] = 0, _r[A3] = (u32)bl);
+        for (u32 i = 0; i < 6; i++)     /* (its four pixels, then two beside it) */
+            px = px << 4 | (C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 4 + i % 2 + 2 * (i / 4), _r[D1] = 2 + i / 2 % 2) & 15);
+        C(Gfx, -924, _r[A0] = bm);
+    }
+    ok("drawcolour", px == 0x213233, px, bm);
+    u16 *pl = (u16 *)*(u32 *)(*(u32 *)(g + 22) + 10);           /* a pixel of its planes changed: another picture */
+    was = pl[0], pl[0] = (u16)~was;
+    C(Icon, -84, _r[A0] = (u32)"T:gaslcol2", _r[A1] = (u32)g);
+    pl[0] = (u16)was;
+    ok("colourgone", !form_at_end("T:gaslcol2.info"), 0, 0);
+    C(Icon, -90, _r[A0] = (u32)g);
+    C(Icon, -138, _r[A0] = (u32)"T:gaslcol");
+    C(Icon, -138, _r[A0] = (u32)"T:gaslcol2");
+}
 
 /* the window's messages: the next of class cls (others dropped), 0 when only others came */
 static u8 *win;
@@ -213,6 +286,7 @@ int gmain(void)
     check_catalog();
     check_locale();
     check_icon();
+    check_colour_icon();
     if (args && args[0] == 'c') {       /* `gasl checks`: the checks only (part m, with memory protection) */
         pr("gasl: end\n", 0, 0, 0, 0);
         return 0;

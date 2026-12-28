@@ -83,32 +83,37 @@ static int argb(const u8 *b, u32 l, u32 *px, u32 n, void *(*get)(unsigned long),
     return 0;
 }
 
+/* the same from the FORM ICON itself, of n bytes (icon.library keeps only that) */
+u32 *amicon_form(const u8 *f, u32 n, u32 *w, u32 *h, void *(*get)(unsigned long), void (*put)(void *))
+{
+    if (n < 12 || memcmp(f, "FORM", 4) || memcmp(f + 8, "ICON", 4))
+        return 0;
+    u32 end = b32(f + 4) < n - 8 ? 8 + b32(f + 4) : n, p = 12;
+    *w = 0;
+    while (p + 8 <= end) {
+        const u8 *b = f + p + 8;
+        u32 l = b32(f + p + 4);
+        if (l > end - p - 8)
+            return 0;
+        int im = !memcmp(f + p, "IMAG", 4), ar = !memcmp(f + p, "ARGB", 4);
+        if (!memcmp(f + p, "FACE", 4) && l >= 2)
+            *w = b[0] + 1u, *h = b[1] + 1u;
+        else if (*w && (im || ar)) {
+            u32 *px = get(*w * *h * 4);
+            if (px && (im ? imag : argb)(b, l, px, *w * *h, get, put) == 0)
+                return px;
+            if (px)
+                put(px);
+        }
+        p += 8 + l + (l & 1);
+    }
+    return 0;
+}
 u32 *amicon(const u8 *f, u32 n, u32 *w, u32 *h, void *(*get)(unsigned long), void (*put)(void *))
 {
-    for (u32 i = 78; i + 12 <= n; i++) {
-        if (f[i] != 'F' || memcmp(f + i, "FORM", 4) || memcmp(f + i + 8, "ICON", 4))
-            continue;
-        u32 end = b32(f + i + 4) < n - i - 8 ? i + 8 + b32(f + i + 4) : n, p = i + 12;
-        *w = 0;
-        while (p + 8 <= end) {
-            const u8 *b = f + p + 8;
-            u32 l = b32(f + p + 4);
-            if (l > end - p - 8)
-                return 0;
-            int im = !memcmp(f + p, "IMAG", 4), ar = !memcmp(f + p, "ARGB", 4);
-            if (!memcmp(f + p, "FACE", 4) && l >= 2)
-                *w = b[0] + 1u, *h = b[1] + 1u;
-            else if (*w && (im || ar)) {
-                u32 *px = get(*w * *h * 4);
-                if (px && (im ? imag : argb)(b, l, px, *w * *h, get, put) == 0)
-                    return px;
-                if (px)
-                    put(px);
-            }
-            p += 8 + l + (l & 1);
-        }
-        return 0;
-    }
+    for (u32 i = 78; i + 12 <= n; i++)
+        if (f[i] == 'F' && !memcmp(f + i, "FORM", 4) && !memcmp(f + i + 8, "ICON", 4))
+            return amicon_form(f + i, n - i, w, h, get, put);
     return 0;
 }
 

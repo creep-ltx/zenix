@@ -291,6 +291,8 @@ struct gw {
     u8 *oplanes;                        /* (22.13) its own canvas while planes, psize and bpr are the screen's, else 0 */
     u32 opsize;
     u16 obpr;
+    int pic;                            /* (23.11) an AppIcon's true-colour picture: its id at the display, 0 none */
+    s16 picx, picy, picw, pich;
 };
 u16 gx_wpen(const struct gw *g, int i);    /* gintui.c: a pen of a window's screen (DrawInfo order; g 0: the public one) */
 #define GWPEN(g, i) gx_wpen(g, i)

@@ -3772,4 +3772,20 @@ FALSE and `IoErr` when nothing was there. `CloseWorkbenchObjectA` and `Workbench
 Zenith's file manager showed the 3.2 programs' icons as black scraps: their planes hold a stub and the picture is at the
 file's end, an IFF `FORM ICON`, a palette picture (`IMAG`, AmigaOS 3.5's) or true colour in a zlib stream (`ARGB`). It now reads
 both (`display/zfiles/amicon.c`, 2 KB; the inflater is libzt's), checked on the PC by `tools/img-host-test.sh` with made
-icons and damaged ones. An AppIcon still draws the planes.
+icons and damaged ones. An AppIcon did not yet: 23.11.
+
+### 23.11 Icons keep and show their colour picture (2026-12-28)
+
+icon.library 47.2 read an icon's planes and left the `FORM ICON` after them alone, so a program that wrote an icon back
+(new tool types, a new position) **lost its colour picture**. The form is now kept beside the DiskObject, in a list of the
+library's own (the DiskObject has no room for it), with a sum of the planes: `PutDiskObject`, `PutIconTagList` and
+`DupDiskObjectA` write it again, unless the program changed the planes (what was drawn must not hide behind the old picture).
+`FreeDiskObject` frees it.
+
+`DrawIconStateA` draws the picture in the nearest of the screen's pens, and `GetIconRectangleA` answers its size; the readers are
+the file manager's (`display/zfiles/amicon.c`) and miniz's inflater, +8.5 KB in a library that is only loaded when asked for.
+An AppIcon (workbench.library 47.3) is drawn by them, and on Zenith's true-colour display the picture itself lies over its window:
+two tags of the runtime's own (`libs/zlib.h`) carry it, `ICON_PICTURE` (icon.library's `IconControlA`: the picture,
+premultiplied) and `WA_ZPICTURE` (`OpenWindowTagList`: an image at the display, drawn after each part of the canvas shown).
+zdesk's display, or a card of 8 bits, refuses such an image: the pens stay. The box round an icon is still the
+window's grey. `gasl` checks what is kept, copied, dropped and drawn (`colouricon`, `drawcolour`, `colourgone`).

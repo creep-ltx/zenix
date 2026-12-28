@@ -2309,6 +2309,17 @@ $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/diskfont.S -o $(BUILD)/zlibs/diskfont-s.o
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/diskfont-s.o $(BUILD)/zlibs/diskfont-c.o $(BUILD)/zlibs/diskfont-b.o $(BUILD)/zlibs/diskfont-a.o $(BUILD)/zlibs/diskfont-lc.o -o $(BUILD)/zlibs/diskfont.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/diskfont.o $@
+# icon (23.11): the file manager's reader of colour pictures, with the inflater
+$(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c display/zfiles/amicon.h user/miniz/miniz_tinfl.c user/zine/libs/icon.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zlibs
+	$(CC) $(ZLCF) -Idisplay/zfiles -c user/zine/libs/icon.c -o $(BUILD)/zlibs/icon-c.o $(DEPTO) $(BUILD)/zlibs/icon-c.o.dep
+	$(CC) $(ZLCF) $(MINIZ_CFLAGS) -c display/zfiles/amicon.c -o $(BUILD)/zlibs/icon-a.o $(DEPTO) $(BUILD)/zlibs/icon-a.o.dep
+	$(CC) $(ZLCF) $(MINIZ_CFLAGS) -DMINIZ_NO_MALLOC -c user/miniz/miniz_tinfl.c -o $(BUILD)/zlibs/icon-t.o $(DEPTO) $(BUILD)/zlibs/icon-t.o.dep
+	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/icon-lc.o $(DEPTO) $(BUILD)/zlibs/icon-lc.o.dep
+	for o in c a t; do TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/icon-$$o.o || exit 1; done
+	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/icon.S -o $(BUILD)/zlibs/icon-s.o
+	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
 GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gexe gopen
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer

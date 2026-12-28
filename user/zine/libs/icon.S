@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* icon.library's start and vectors (DESIGN D57 14.4; icon_lib.fd's order: -30 .. -204); 0: not written yet */
 #include "zlib.i"
-    LIBRARY icon.library, 47, 1, "icon 47.1 (27.12.2026) Zenix guest"
+    LIBRARY icon.library, 47, 2, "icon 47.2 (28.12.2026) Zenix guest"
     VEC 0                           /* -30 .. -48 private */
     VEC 0
     VEC 0

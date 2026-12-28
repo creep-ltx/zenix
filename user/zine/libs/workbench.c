@@ -40,12 +40,10 @@
 #define SC_Width 12
 #define SC_Height 14
 #define DO_GadgetRender (4 + 18)        /* do_Gadget's GadgetRender */
-#define IG_Width 4
-#define IG_Height 6
 #define NICON 16
 #define SLOTW 96                        /* each icon's place along the lower edge */
 
-static u8 *ib, *gfx;                    /* intuition, graphics: opened at the first AppIcon */
+static u8 *ib, *gfx, *icb;              /* intuition, graphics, icon: opened at the first AppIcon */
 static u8 *port;                        /* the icon windows' shared port (PA_SOFTINT) */
 static u8 irq[22];                      /* its Interrupt: Node, is_Data 14, is_Code 18 */
 struct appicon { u32 id, ud; u8 *port, *win; u32 sec, mic; u8 slot; u8 down; };
@@ -177,8 +175,10 @@ static int setup(void)
     ib = (u8 *)call(zl_sys, -552, r);
     u32 g[14] = { [A(1)] = (u32)"graphics.library", [D(0)] = 39 };
     gfx = (u8 *)call(zl_sys, -552, g);
+    u32 k[14] = { [A(1)] = (u32)"icon.library", [D(0)] = 44 };
+    icb = (u8 *)call(zl_sys, -552, k);
     u32 c[14] = { 0 };
-    u8 *p = ib && gfx ? (u8 *)call(zl_sys, -666, c) : 0;     /* CreateMsgPort */
+    u8 *p = ib && gfx && icb ? (u8 *)call(zl_sys, -666, c) : 0;     /* CreateMsgPort */
     if (!p)
         return 0;
     P8(irq, 8) = 2;                     /* NT_INTERRUPT */
@@ -189,6 +189,18 @@ static int setup(void)
     return 1;
 }
 
+/* the size of an icon as drawn (its colour picture's when it has one); 0: no image, a plain box is drawn */
+static int size(u8 *dobj, int *w, int *h)
+{
+    static const u32 t[] = { 0x80009000u + 83, 1, 0 };          /* ICONDRAWA_Borderless */
+    s16 q[4];
+    *w = 32, *h = 16;
+    u32 r[14] = { [A(0)] = 0, [A(1)] = (u32)dobj, [A(2)] = 0, [A(3)] = (u32)q, [A(4)] = (u32)t };
+    if (!dobj || !P32(dobj, DO_GadgetRender) || !call(icb, -168, r))    /* GetIconRectangleA */
+        return 0;
+    *w = q[2] - q[0] + 1, *h = q[3] - q[1] + 1;
+    return 1;
+}
 static void draw(u8 *w, u8 *dobj, const char *text, int W, int H)
 {
     u8 *rp = (u8 *)P32(w, WD_RPort);
@@ -196,11 +208,11 @@ static void draw(u8 *w, u8 *dobj, const char *text, int W, int H)
     call(gfx, -342, a);                 /* SetAPen 0 */
     u32 f[14] = { [A(1)] = (u32)rp, [D(0)] = 0, [D(1)] = 0, [D(2)] = (u32)W - 1, [D(3)] = (u32)H - 1 };
     call(gfx, -306, f);                 /* RectFill */
-    u8 *img = dobj ? (u8 *)P32(dobj, DO_GadgetRender) : 0;
-    int iw = img ? (s16)P16(img, IG_Width) : 32, ih = img ? (s16)P16(img, IG_Height) : 16;
-    if (img) {
-        u32 d[14] = { [A(0)] = (u32)rp, [A(1)] = (u32)img, [D(0)] = (u32)(W - iw) / 2, [D(1)] = 2 };
-        call(ib, -114, d);              /* DrawImage */
+    int iw, ih;
+    if (size(dobj, &iw, &ih)) {
+        static const u32 t[] = { 0x80009000u + 83, 1, 0 };
+        u32 d[14] = { [A(0)] = (u32)rp, [A(1)] = (u32)dobj, [A(2)] = 0, [D(0)] = (u32)(W - iw) / 2, [D(1)] = 2, [D(2)] = 0, [A(3)] = (u32)t };
+        call(icb, -162, d);             /* DrawIconStateA */
     } else {                            /* no image: a plain box */
         u32 p1[14] = { [A(1)] = (u32)rp, [D(0)] = 1 };
         call(gfx, -342, p1);
@@ -244,8 +256,7 @@ u32 c_AddAppIconA(u32 id, u32 ud, const char *text, u8 *mp, u32 lock, u8 *dobj, 
     struct appicon *a = (struct appicon *)AllocVec(sizeof *a, MEMF_PUBLIC | MEMF_CLEAR);
     if (!a)
         return 0;
-    u8 *img = dobj ? (u8 *)P32(dobj, DO_GadgetRender) : 0;
-    int iw = img ? (s16)P16(img, IG_Width) : 32, ih = img ? (s16)P16(img, IG_Height) : 16;
+    int iw, ih, isz = size(dobj, &iw, &ih);
     int tn = text ? (int)zl_strlen(text) : 0;
     tn = tn > SLOTW / 8 - 1 ? SLOTW / 8 - 1 : tn;
     int W = (iw > tn * 8 ? iw : tn * 8) + 8, H = ih + 4 + 10;
@@ -257,13 +268,19 @@ u32 c_AddAppIconA(u32 id, u32 ud, const char *text, u8 *mp, u32 lock, u8 *dobj, 
     int x = 8 + s * SLOTW + (SLOTW - 4 - W) / 2, y = sh - H - 4;
     if (x + W > sw)
         x = sw - W;
-    u32 wt[] = { WA_Left, (u32)x, WA_Top, (u32)y, WA_Width, (u32)W, WA_Height, (u32)H, WA_Borderless, 1, WA_Backdrop, 1,
+    u32 q = 256, ct[] = { ICON_PICTURE, (u32)&q, 0 }, cr[14] = { [A(0)] = (u32)dobj, [A(1)] = (u32)ct };
+    if (!isz || !call(icb, -156, cr) || q == 256)       /* IconControlA: its colour picture, for the window (23.11) */
+        q = 0;
+    u32 pic[3] = { (u32)(W - iw) / 2, 2, q };
+    u32 wt[] = { WA_ZPICTURE, (u32)pic, WA_Left, (u32)x, WA_Top, (u32)y, WA_Width, (u32)W, WA_Height, (u32)H, WA_Borderless, 1, WA_Backdrop, 1,
                  WA_SmartRefresh, 1, WA_RMBTrap, 1, WA_IDCMP, 0, WA_PubScreen, (u32)scr, 0 };
     u32 ow[14] = { [A(0)] = 0, [A(1)] = (u32)wt };
     u8 *w = (u8 *)call(ib, -606, ow);   /* OpenWindowTagList */
     u32 ur[14] = { [A(0)] = 0, [A(1)] = (u32)scr };
     if (scr)
         call(ib, -516, ur);             /* UnlockPubScreen */
+    if (q)
+        FreeVec((void *)q);
     if (!w) {
         FreeVec(a);
         return 0;

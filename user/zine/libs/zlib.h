@@ -28,6 +28,11 @@ static inline void SetIoErr(u32 e) { u32 r[14] = { [D(1)] = e }; zl_call(zl_dos,
 #define MODE_NEWFILE 1006
 #define OFFSET_BEGINNING (-1)
 #define OFFSET_END 1
+/* the runtime's own tags between its libraries (23.11), in no NDK: IconControlA's (a long: in, the largest side wanted; out, 0
+ * or a block for FreeVec: width, height, then the icon's colour picture, 0xAARRGGBB premultiplied), and OpenWindowTagList's
+ * (longs: x, y, then such a block: drawn over the window where the desktop's display can, true colour) */
+#define ICON_PICTURE 0x80009F00u
+#define WA_ZPICTURE 0x80005A00u
 #define P8(p, o)  (*(u8 *)((u8 *)(p) + (o)))
 #define P16(p, o) (*(u16 *)((u8 *)(p) + (o)))
 #define P32(p, o) (*(u32 *)((u8 *)(p) + (o)))

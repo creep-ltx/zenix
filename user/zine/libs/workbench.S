@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* workbench.library's start and vectors (DESIGN D57, docs/d57-zine-guest.md 17.5; wb_lib.fd's order) */
 #include "zlib.i"
-    LIBRARY workbench.library, 47, 2, "workbench 47.2 (28.12.2026) Zenix guest"
+    LIBRARY workbench.library, 47, 3, "workbench 47.3 (28.12.2026) Zenix guest"
     VEC wb_Zero                     /* -30 UpdateWorkbench */
     VEC wb_Zero                     /* -36 private */
     VEC wb_Zero                     /* -42 private */

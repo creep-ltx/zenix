@@ -323,12 +323,12 @@ DESCRIPTION
     and the devices clipboard and console are loaded from
     /lib/zine/libs only when a program first uses them. An iconified
     program (MUI's iconify) leaves a small icon window at the desktop's
-    lower edge: a double-click on it brings the program back; its icon
-    is the prefix's ENV:Sys/def_TYPE.info (ENVARC: next, as
-    GetDefDiskObject reads them), else a small built-in one. The
-    clipboard's units are the files CLIPS:0 to CLIPS:255 (CLIPS: is
-    T:'s Clipboards folder), shared by the user's guests and gone at the
-    restart.
+    lower edge, in its icon's own colours when the icon has them: a
+    double-click on it brings the program back; its icon is the prefix's
+    ENV:Sys/def_TYPE.info (ENVARC: next, as GetDefDiskObject reads
+    them), else a small built-in one. The clipboard's units are the
+    files CLIPS:0 to CLIPS:255 (CLIPS: is T:'s Clipboards folder),
+    shared by the user's guests and gone at the restart.
 
     Console windows: a program that opens CON:x/y/w/h/title/options or
     RAW: gets a terminal window on the desktop (term -m on a pty the

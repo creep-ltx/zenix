@@ -319,6 +319,14 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
             return;
         }
     }
+    if (g->pic) {                       /* its true-colour picture over that part (23.11) */
+        int ax = x0 > g->picx ? x0 : g->picx, ay = y0 > g->picy ? y0 : g->picy,
+            bx = x1 < g->picx + g->picw ? x1 : g->picx + g->picw, by = y1 < g->picy + g->pich ? y1 : g->picy + g->pich;
+        if (ax < bx && ay < by) {
+            dpy_rimage(g->id, g->pic, ax - g->picx, ay - g->picy, bx - ax, by - ay, ax, ay, 255);
+            dpy_flush();
+        }
+    }
 }
 
 static void flush(struct gw *g)
@@ -578,6 +586,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     const char *pubname = 0, *stitle = 0;
     int fallback = 0, named = 0, busy = 0;
     u32 fill = 0;
+    const u32 *pic = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
@@ -603,6 +612,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
             continue;
         }
         switch (tag - 0x80000063u) {
+        case 0x80005A00u - 0x80000063u: pic = (const u32 *)d; break;    /* WA_ZPICTURE (23.11, libs/zlib.h) */
         case 1: x = (s32)d; break;
         case 2: y = (s32)d; break;
         case 3: W = (s32)d; break;
@@ -782,6 +792,15 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         return 0;
     }
     g->id = id;
+    if (pic && !g->scr && pic[2]) {     /* (refused by a display without true colour: the planes it is) */
+        const u32 *b = (const u32 *)pic[2];
+        int pi = dpy_image_argb((int)b[0], (int)b[1], b + 2);
+        if (pi > 0) {
+            g->pic = pi, g->picx = (s16)pic[0], g->picy = (s16)pic[1], g->picw = (s16)b[0], g->pich = (s16)b[1];
+            if (getenv("ZINE_GDEBUG"))
+                gx_say("window %d has a picture %d x %d", id, g->picw, g->pich);
+        }
+    }
     if (g->scr)
         gx_wreq(g, ZSR_DIRECT, 1, 0, 0);
     S16(w, WD_LeftEdge) = d.x, S16(w, WD_TopEdge) = d.y;
@@ -907,6 +926,8 @@ void g_CloseWindow(u8 *w)
     gx_gad_end(g);                      /* an active BOOPSI gadget hears it ends (GM_GOINACTIVE, 16.4) */
     if (g->id)
         gx_wreq(g, DPY_WIN_CLOSE, 0, 0, 0);
+    if (g->pic)
+        dpy_image_free(g->pic), g->pic = 0;
     u8 *ws = (u8 *)P32(w, WD_WScreen);
     for (u32 *l = ws ? (u32 *)(ws + SC_FirstWindow) : 0; l && *l; l = (u32 *)(*l + WD_NextWindow))
         if (*l == (u32)w) {             /* off the screen's window list */

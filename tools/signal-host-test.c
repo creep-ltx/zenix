@@ -19,6 +19,8 @@ void *memcpy(void *d, const void *s, unsigned long n) { char *a = d; const char 
 void *memset(void *d, int c, unsigned long n) { char *a = d; while (n--) *a++ = (char)c; return d; }
 
 /* ---- the model ---- */
+u8 mmu_on, mmu_strict, mmu_d41;         /* (no memory protection here: its gates test mmu_on) */
+const struct mmu_ops *mmu_ops;
 static struct proc proc_table[NPROC_MAX];
 struct proc *procs = proc_table;
 int nproc = NPROC_MAX;
