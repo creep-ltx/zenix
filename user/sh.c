@@ -1846,9 +1846,16 @@ static int run_traps(void)
 }
 static int last_pg;                     /* the group of the job started last */
 static int bg_pids[8], bg_np;           /* the processes of the pipeline started last in the background */
-static void job_join(int pid, int pg)   /* pid joins group pg (its own when pg is pid) */
+static void job_join(int pid, int pg)   /* pid was started in group pg (job_spawn) */
 {
-    if (interactive && pid > 0) { setpgid(pid, pg); last_pg = pg; }
+    if (interactive && pid > 0) last_pg = pg;
+}
+/* a job's program started in group pg (0: one of its own), fg: which holds the terminal from its first instruction. Set
+ * after the spawn it came too late for what the program had started itself by then ((cd x; ./prog)'s prog) */
+static int job_spawn(const char *path, char **argv, int pg, int fg)
+{
+    if (interactive) sys_setpgid(fg ? -2 : -1, pg);
+    return sys_spawn(path, argv, 0);
 }
 
 #define MAXJOBS 16
@@ -2007,12 +2014,12 @@ static void why_not_run(const char *name, const char *path, int e)
     errs("\n");
 }
 
-static int start_program(char **argv)
+static int start_program(char **argv, int pg, int fg)
 {
     char path[ZPATH_MAX];
     if (!find_program(argv[0], path, sizeof path)) { errm(argv[0], "command not found"); return -127; }
     if (env_dirty) { env_sync(); env_dirty = 0; }
-    int pid = sys_spawn(path, argv, 0);
+    int pid = job_spawn(path, argv, pg, fg);
     if (pid < 0) { why_not_run(argv[0], path, pid); return -126; }
     return pid;
 }
@@ -2071,7 +2078,7 @@ static int run_words(char **argv, int argc, int *pidout, int background)
     struct func *f = func_find(argv[0]);
     if (f) return run_function(f, argv, argc);
     if (is_builtin(argv[0])) return run_builtin(argv, argc);
-    int pid = start_program(argv);
+    int pid = start_program(argv, 0, !background);
     if (pid < 0) return -pid;
     job_join(pid, pid);
     if (pidout) *pidout = pid;
@@ -2183,7 +2190,7 @@ __attribute__((optimize("Os"))) static char *subshell_text(const char *cmd)   /*
     return buf;
 }
 
-static int spawn_stage(struct node *c, int background_text_only)
+static int spawn_stage(struct node *c, int background_text_only, int pg, int fg)
 {
     (void)background_text_only;
     if (c->type == N_SIMPLE && !c->nassign) {
@@ -2192,7 +2199,7 @@ static int spawn_stage(struct node *c, int background_text_only)
         if (argc && !func_find(argv[0]) && !is_builtin(argv[0]) && !alias_find(argv[0])) {
             struct rsave rs; rs_init(&rs);
             if (c->redirs && apply_redirs(c->redirs, &rs)) { rs_restore(&rs); return -1; }
-            int pid = start_program(argv);
+            int pid = start_program(argv, pg, fg);
             rs_restore(&rs);
             return pid < 0 ? -1 : pid;
         }
@@ -2200,7 +2207,7 @@ static int spawn_stage(struct node *c, int background_text_only)
     /* builtins, functions and compound commands run in a child shell */
     char *argv[5] = { "sh", "-c", subshell_text(c->src ? c->src : "true"), 0, 0 };
     if (env_dirty) { env_sync(); env_dirty = 0; }
-    return sys_spawn("/bin/sh", argv, 0);
+    return job_spawn("/bin/sh", argv, pg, fg);
 }
 
 static int run_pipeline(struct node *p, int background, int *pidout)
@@ -2216,7 +2223,7 @@ static int run_pipeline(struct node *p, int background, int *pidout)
         if (pp[1] >= 0) sys_dup2(pp[1], 1);
         if (pp[1] >= 0) sys_close(pp[1]);
         if (prev >= 0) sys_close(prev);
-        int pid = spawn_stage(p->cmds[i], 0);
+        int pid = spawn_stage(p->cmds[i], 0, np ? pids[0] : 0, !background);
         rs_restore(&rs);
         prev = pp[0];
         if (pid >= 0) { job_join(pid, np ? pids[0] : pid); pids[np++] = pid; }
@@ -2322,12 +2329,12 @@ static int exec_node(struct node *n)
             struct rsave rs; rs_init(&rs);
             if (argc < 0) pid = 0;
             else if (argc && !func_find(argv[0]) && !is_builtin(argv[0]) && !alias_find(argv[0])) {
-                if (!a->redirs || !apply_redirs(a->redirs, &rs)) { pid = start_program(argv); if (pid < 0) pid = 0; }
+                if (!a->redirs || !apply_redirs(a->redirs, &rs)) { pid = start_program(argv, 0, 0); if (pid < 0) pid = 0; }
                 rs_restore(&rs);
-            } else pid = spawn_stage(a, 1);
+            } else pid = spawn_stage(a, 1, 0, 0);
             job_join(pid, pid);
         } else if (a->type == N_PIPE) { bg_np = 0; run_pipeline(a, 1, &pid); }
-        else { pid = spawn_stage(a, 1); job_join(pid, pid); }
+        else { pid = spawn_stage(a, 1, 0, 0); job_join(pid, pid); }
         arel(mark);
         if (pid > 0) {
             last_bg = pid;
@@ -2410,7 +2417,7 @@ static int exec_node(struct node *n)
         char *mark = abrk;
         char *argv[5] = { "sh", "-c", subshell_text(n->name), 0, 0 };
         if (env_dirty) { env_sync(); env_dirty = 0; }
-        int pid = sys_spawn("/bin/sh", argv, 0);
+        int pid = job_spawn("/bin/sh", argv, 0, 1);
         job_join(pid, pid);
         st = pid < 0 ? 126 : wait_fg(pid, "subshell");
         arel(mark);

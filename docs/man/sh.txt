@@ -158,8 +158,9 @@ JOBS
     Done); wait waits; kill %1 sends SIGTERM to one (kill -NAME %1 another
     signal). An interactive shell puts every job (a command or a whole
     pipeline) in a process group of its own and makes it the terminal's
-    foreground while it runs, so Ctrl+C (SIGINT) and Ctrl+Z (SIGTSTP) reach
-    every process of it and nothing else; Ctrl+C during a loop the shell
+    foreground from its start to its end, also what a subshell ( ) starts
+    itself, so Ctrl+C (SIGINT) and Ctrl+Z (SIGTSTP) reach every process of
+    it and nothing else; Ctrl+C during a loop the shell
     itself is running stops the loop. Ctrl+Z stops the job and gives the
     prompt back: bg lets it run on in the background, fg brings it back to
     the foreground (both send SIGCONT; the job is %n from jobs; without a

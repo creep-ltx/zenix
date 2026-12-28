@@ -45,7 +45,9 @@ DESCRIPTION
     select   poll on the tty, a pipe and a port: a typed line wakes it
              (needs a line typed: xyz); select's timeout
     group    setpgid, getpgid; kill(-g) ends every member; an empty group
-             is ESRCH; a zombie child may still join a group
+             is ESRCH; a zombie child may still join a group;
+             a group asked for before a spawn (setpgid -1) is the next
+             child's from its start, and only that one's
     cont     a caught signal waits while the process is stopped; SIGCONT
              continues it and both handlers run
     srvcall  a signal sent during a server call is delivered after the

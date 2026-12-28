@@ -627,7 +627,7 @@ static void col4(const struct zs *s, int i, u16 *d)    /* (the ColorMap's 12-bit
     u32 c = s->pal[i];
     *d = (u16)((c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 0xF));
 }
-static void remap(struct zs *s);
+static void remap(struct zs *s, int all);
 static void show_ptr(struct zs *s);
 /* (21.5) the offset SS_PLANES shows the installed planes from (RyOffset's lines, RxOffset's whole fetch units), and
  * BPLCON1's delay for the rest of RxOffset (lores or hires pixels of the screen) */
@@ -833,7 +833,8 @@ static int win_open(struct zs *s, int front)
     zero(&d, sizeof d);
     d.size = sizeof d;
     d.kind = WK_GUEST;
-    d.flags = WF_MOTION | WF_RMB | WF_FRAME;
+    d.flags = WF_MOTION | WF_RMB | WF_FRAME | (front ? 0 : WF_BACK);        /* (SA_Behind: the desktop's manager puts it
+                                         * behind when it places it; WS_STACK alone came before that, 23.21) */
     d.x = d.y = 16;                     /* (a place of its own near the top left, as a program's first window) */
     view_of(s);
     if (deep_server() && (s->argb = (u32 *)AllocVec(((u32)s->vw * s->vh + 256) * 4, MEMF_PUBLIC)))
@@ -863,7 +864,7 @@ static int win_open(struct zs *s, int front)
         p = str(p, " size "), p = num(p, s->dw), p = str(p, " x "), num(p, s->dh);
         say(m);
     }
-    remap(s);
+    remap(s, 1);
     if (!front)
         rt->dpy(DPY_WIN_SET, (u32)id, WS_STACK, 1, 0);
     else                                /* (the manager gives a new window the keys when it has placed it: an overlay
@@ -871,14 +872,52 @@ static int win_open(struct zs *s, int front)
         s->wantfull = way == ZSW_FULL && s->deep;
     return 0;
 }
-/* each screen colour's nearest desktop colour (12 bits a colour there); the deep picture's table exactly */
-static void remap(struct zs *s)
+/* the shown part that uses one of the n pens, marked: a colour that changes all the time (a word that blinks, AS-Quadrille)
+ * costs its own part of the picture, not the whole of it. HAM, or many pens: everything */
+static void mark_pens(struct zs *s, const u8 *pen, int n)
 {
-    if (s->deep) {
-        for (int i = 0; i < 256; i++)
-            s->argb[i] = 0xFF000000u | (s->ehb && i >= 32 ? s->pal[i & 31] >> 1 & 0x7F7F7Fu : s->pal[i]);
+    if (s->ham || n > 8) {
         mark(s, srect(s));
         return;
+    }
+    int top = s->deep ? s->ry : 0, end = top + (s->deep ? s->vh : s->dh), words = (s->w + 15) >> 4, x0 = words, x1 = -1, y0 = -1, y1 = -1;
+    if (end > s->h)
+        end = s->h;
+    for (int y = top; y < end; y++)
+        for (int i = 0; i < n; i++) {
+            const u16 *p[8];
+            for (int k = 0; k < s->depth; k++)
+                p[k] = (const u16 *)(plane(s, k) + (u32)y * s->bpr);
+#define USED(w) ({ u32 v = 0xFFFF; for (int k = 0; k < s->depth && v; k++) v &= pen[i] >> k & 1 ? p[k][w] : ~p[k][w]; v; })
+            int a = 0, b = words - 1;
+            while (a <= b && !USED(a))
+                a++;
+            if (a > b)
+                continue;
+            while (b > a && b > x1 && !USED(b))
+                b--;
+#undef USED
+            x0 = a < x0 ? a : x0, x1 = b > x1 ? b : x1, y1 = y;
+            if (y0 < 0)
+                y0 = y;
+        }
+    if (y0 >= 0)
+        mark(s, rect(x0 * 16, y0, (x1 + 1) * 16, y1 + 1));
+}
+/* each screen colour's nearest desktop colour (12 bits a colour there); the deep picture's table exactly. What changes on
+ * the screen is marked, all: everything */
+static void remap(struct zs *s, int all)
+{
+    u8 pen[256];
+    int np = 0;
+    if (s->deep) {
+        for (int i = 0; i < 256; i++) {
+            u32 v = 0xFF000000u | (s->ehb && i >= 32 ? s->pal[i & 31] >> 1 & 0x7F7F7Fu : s->pal[i]);
+            if (v != s->argb[i] && i < 1 << s->depth)
+                pen[np++] = (u8)i;
+            s->argb[i] = v;
+        }
+        goto out;
     }
     u16 wh[2], dpal[16];
     int dd = rt->desk(wh, dpal), n = 1 << (dd > 4 ? 4 : dd < 1 ? 1 : dd);
@@ -891,9 +930,15 @@ static void remap(struct zs *s)
             if (d < bd)
                 bd = d, best = k;
         }
+        if (s->map[i] != best)
+            pen[np++] = (u8)i;
         s->map[i] = (u8)best;
     }
-    mark(s, srect(s));
+out:
+    if (all)
+        mark(s, srect(s));
+    else if (np)
+        mark_pens(s, pen, np);
 }
 /* one line of the planes, bytes b0..b1 of it, as colours at o (8 pixels a byte): four pixels a plane at a time, a
  * nibble's bits spread over a long's bytes. HAM (6 or 8 planes): the top two bits say what the rest change, held from
@@ -1066,7 +1111,7 @@ static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] change
     if (s->mode == 1 && d55 == s)
         rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)n << 16, (u32)&s->pal[first], 0);
     else if (s->mode == 2)
-        remap(s);
+        remap(s, 0);
     if (first <= 19 && first + n > 17 && s->active && s->active->ptr)
         show_ptr(s);                    /* (21.3: the pointer's colours) */
 }
@@ -1080,14 +1125,15 @@ static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
         return s->ncol;
     if (n > (u32)s->ncol - first)
         n = (u32)s->ncol - first;
+    int same = 1;                       /* (the colours it has already, loaded again: nothing to show) */
     for (u32 i = 0; i < n; i++, rgb += 3) {
         u32 c = s->pal[first + i];
         if (set)
-            s->pal[first + i] = rgb24(rgb[0], rgb[1], rgb[2]);
+            same &= c == (s->pal[first + i] = rgb24(rgb[0], rgb[1], rgb[2]));
         else
             rgb[0] = (c >> 16 & 255) * 0x01010101u, rgb[1] = (c >> 8 & 255) * 0x01010101u, rgb[2] = (c & 255) * 0x01010101u;
     }
-    if (set)
+    if (set && !same)
         pal_set(s, (int)first, (int)n);
     return s->ncol;
 }
@@ -1104,11 +1150,14 @@ static u32 c12(u16 v) { return (u32)(v >> 8 & 15) * 0x110000u | (u32)(v >> 4 & 1
 #define OSERR_NOCHIPMEM 4
 #define OSERR_PUBNOTUNIQUE 5
 #define OSERR_UNKNOWNMODE 6
-static const u32 *nexttag(const u32 **tp)  /* utility's NextTagItem for the tags we read: TAG_IGNORE/MORE/SKIP */
+/* utility's NextTagItem for the tags we read: TAG_IGNORE/MORE/SKIP. A value without the top bit (TAG_USER) is no tag of
+ * anyone's: the list has no end and this is what lies behind it (AS-Quadrille: the free memory's own words, then its
+ * last screen's list), so it ends there */
+static const u32 *nexttag(const u32 **tp)
 {
     const u32 *t = *tp;
     for (int guard = 0; t && guard < 1000; guard++) {
-        if (t[0] == 0)
+        if (t[0] == 0 || (t[0] > 3 && !(t[0] >> 31)))
             return *tp = 0, (const u32 *)0;
         if (t[0] == 1) { t += 2; continue; }
         if (t[0] == 2) { t = (const u32 *)t[1]; continue; }

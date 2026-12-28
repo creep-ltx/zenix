@@ -194,16 +194,11 @@ long sig_alarm(u32 t)
 
 /* SYS_setpgid: pid (0: the caller), pgid (0: pid). Rule 7: only oneself or one's own children (a zombie child too);
  * the group is the process's own pid or one that exists, every member of it one the caller may signal (audit
- * 2026-11-14 K1: joining root's or another user's group, then making it the foreground, gave ^C and ^Z over it) */
-long sig_setpgid(int pid, int pg)
+ * 2026-11-14 K1: joining root's or another user's group, then making it the foreground, gave ^C and ^Z over it).
+ * SETPG_NEXT, SETPG_NEXTFG: noted for the next spawn (sig_born). A group set after the spawn comes too late for what the
+ * child has started by then: a subshell's program stayed in the shell's group, so in the background */
+static long pg_join(struct proc *p, int pg)
 {
-    struct proc *p = pid ? proc_by_pid(pid) : current;
-    if (!p || (p != current && p->ppid != current->pid))
-        return -ESRCH;
-    if (pg < 0)
-        return -EINVAL;
-    if (!pg)
-        pg = p->pid;
     if (pg != p->pid) {
         int ok = 0;
         for (int i = 1; i < nproc; i++)
@@ -217,6 +212,26 @@ long sig_setpgid(int pid, int pg)
     }
     p->pgid = pg;
     return 0;
+}
+long sig_setpgid(int pid, int pg)
+{
+    struct proc *p = pid ? proc_by_pid(pid) : current;
+    int next = pid == SETPG_NEXT || pid == SETPG_NEXTFG;
+    if (!next && (!p || (p != current && p->ppid != current->pid)))
+        return -ESRCH;
+    if (pg < 0)
+        return -EINVAL;
+    if (!next)
+        return pg_join(p, pg ? pg : p->pid);
+    current->nextpg = pg ? pg : -1;
+    current->nextfg = pid == SETPG_NEXTFG;
+    return 0;
+}
+void sig_born(struct proc *p, struct proc *parent)
+{
+    int pg = parent->nextpg;
+    if (pg && !pg_join(p, pg < 0 ? p->pid : pg) && parent->nextfg && p->ctty == parent->ctty)
+        tty_setfg(p->ctty, p->pgid, 1);
 }
 
 /* The last step before a return to user mode, on both paths: the end of a system call (nr: its number) and the level-2
@@ -421,7 +436,8 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
         if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
             return 0;
     } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
-               fa - 0xDFF0A0u >= 0x40 && !(g && fa - 0xDFF040u < 0x40))   /* ($DFF0A0: Paula's channels, silent) */
+               fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && !(g && fa - 0xDFF040u < 0x40))
+        /* ($DFF0A0: Paula's channels, silent; $DFF034, POTGO: before a look at the right button) */
         return 0;
     if (fmt == 4)
         return rd ? 1 : 2;

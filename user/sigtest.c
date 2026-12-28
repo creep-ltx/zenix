@@ -561,10 +561,17 @@ static void t_group(void)
     sys_sleep(10);
     int zomb = setpgid(z, z) == 0;
     sys_wait(z);
+    /* SETPG_NEXT: the next child starts in the group asked for, the one after it in ours again */
+    int n1 = sys_setpgid(-1, 0), d = child("_sleeper", 0), dg = getpgid(d);
+    int n2 = sys_setpgid(-1, d), e = child("_sleeper", 0), f = child("_sleeper", 0);
+    int next = !n1 && !n2 && dg == d && getpgid(e) == d && getpgid(f) == mine;
+    kill(-d, SIGTERM);
+    kill(f, SIGTERM);
+    next = next && sys_wait(d) == 143 && sys_wait(e) == 143 && sys_wait(f) == 143;
     result("group", !r1 && !r2 && !r3 && g == a && mine != a && notmine && !k && sa == 143 && sb == 143 && sc == 143 &&
-           empty && zomb, "joined %d, getpgid %d, own group apart %d, not a child: ESRCH %d, kill(-g) ended all three: "
-           "%d %d %d, empty: ESRCH %d, a zombie child joins %d", !r1 && !r2 && !r3, g == a, mine != a, notmine, sa, sb,
-           sc, empty, zomb);
+           empty && zomb && next, "joined %d, getpgid %d, own group apart %d, not a child: ESRCH %d, kill(-g) ended all three: "
+           "%d %d %d, empty: ESRCH %d, a zombie child joins %d, the next child's group %d", !r1 && !r2 && !r3, g == a, mine != a, notmine, sa, sb,
+           sc, empty, zomb, next);
 }
 
 /* ---- cont: a caught signal waits while stopped; SIGCONT continues and runs its handler ---- */

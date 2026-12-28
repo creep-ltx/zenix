@@ -309,7 +309,7 @@ ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    4000      0
+signal    4200      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
@@ -334,6 +334,8 @@ embed    55000      0
 # 2026-12-28: term 18,300 -> 19,300, the second screen for full-screen programs (D14 12; cold code, the hot paths as
 # they were); kernel.bin 276,556.
 # 2026-12-28 (D57 23.21: a guest's writes to the blitter's registers noted for the software blitter): signal 3,550 ->
-# 4,000; the RAM floppy's RAM disk 608 -> 607 KB for it; kernel.bin 276,940.
-TOTAL   277200
+# 4,050; the RAM floppy's RAM disk 608 -> 607 KB for it; kernel.bin 276,940.
+# 2026-12-28 (setpgid's SETPG_NEXT and SETPG_NEXTFG: a job's group from its first instruction): signal 4,050 -> 4,200,
+# TOTAL 277,200 -> 277,400.
+TOTAL   277400
 ROOM       800

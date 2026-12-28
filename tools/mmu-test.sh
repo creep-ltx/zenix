@@ -315,8 +315,10 @@ for cpu in $CPUS; do
         if grep -qa 'paula: wrote Paula myself' "$L"; then echo "  FAIL the sound server wrote Paula itself"; ok=0; fi
         chk "an old sound server (not PEER_EXACT) writes Paula itself through the chips' page of its claim (5.8)" \
             'msgpingd: paula \(old\): wrote Paula myself'
-        [ "$(grep -caE 'memory protection: a write to 0xdff0a8' "$L")" = 1 ] && echo "  ok   ... and is not ended for it" ||
-            { echo "  FAIL ... the protection line for 0xdff0a8 $(grep -caE 'memory protection: a write to 0xdff0a8' "$L") times, not 1"; ok=0; }
+        # (the new one before it ends once for each start its queued call gets: 1 to 5)
+        n=$(tr -d '\r' < "$L" | sed -n '/^paula-done/,$p' | grep -caE 'memory protection: a write to 0xdff0a8')
+        [ "$n" = 0 ] && grep -qa '^paula-done' "$L" && echo "  ok   ... and is not ended for it" ||
+            { echo "  FAIL ... the protection line for 0xdff0a8 $n times after paula-done, not 0"; ok=0; }
         chk "D69: the checked blitter refuses a blit outside the display server's own chip RAM, line mode, a big one" \
             'msgpingd: dpy blit kernel -14 past -14 fast -14 below -14 akernel -14 line -22 area -22 own 0 filled 1'
         chk "D69: the checked Copper refuses foreign pointers, jumps out, lone halves, the danger registers; a valid list" \

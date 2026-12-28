@@ -1085,7 +1085,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     if (p->ctty < 1 || p->ctty >= NTTYS)
         p->ctty = 1;
     if (parent)
-        tty_spawned(p, parent->ctty);   /* the session leader rule (D20 7.2) */
+        tty_spawned(p, parent->ctty), sig_born(p, parent);      /* the session leader rule (D20 7.2); its group */
     p->priv = priv;
     if (suid >= 0 || !rdok)
         p->dbgf |= DBGF_NODEBUG;        /* D54 section 4: only root may debug it */
@@ -1170,7 +1170,7 @@ int proc_spawn(const char *path, char *const *argv, int argc, struct proc *paren
     if (pid != SPAWN_HUNK && pid != SPAWN_SCRIPT) {
         kfree(line);                    /* a script's line read, then -EIO / -ENOMEM: given back */
         if (parent)
-            parent->dbgf &= (u8)~DBGF_NEXT;     /* D54 11: any attempt takes it (a failed open too) */
+            parent->dbgf &= (u8)~DBGF_NEXT, parent->nextpg = 0;     /* D54 11: any attempt takes it (a failed open too) */
         return pid;
     }
     char **v = 0;
@@ -1211,7 +1211,7 @@ out:
     kfree(v);
     kfree(line);
     if (parent)
-        parent->dbgf &= (u8)~DBGF_NEXT;         /* (the interpreter's spawn took it, or nothing did) */
+        parent->dbgf &= (u8)~DBGF_NEXT, parent->nextpg = 0;     /* (the interpreter's spawn took it, or nothing did) */
     return pid;
 }
 

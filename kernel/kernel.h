@@ -605,6 +605,7 @@ long sig_action(u32 sig, u32 uact);
 long sig_procmask(u32 how, u32 set, u32 uold);
 long sig_alarm(u32 t);
 long sig_setpgid(int pid, int pg);
+void sig_born(struct proc *p, struct proc *parent);     /* the group its parent asked for (setpgid -1, -2) */
 void sig_deliver(u32 *rb, u32 nr);
 long sig_return(u32 *rb, u32 f);
 int may_signal(const struct proc *p);   /* syscall.c: 0, -ESRCH or -EACCES */
@@ -728,6 +729,8 @@ struct proc {                   /* start.S relies on the first three: */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
                                  * there (0: no), the frame it gives back */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
+    int nextpg;                 /* setpgid(-1 or -2, pg): the group its next program starts in, -1 one of its own (0: its own) */
+    u8 nextfg;                  /* ... -2: the terminal's foreground too */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
 extern struct proc *procs;            /* nproc slots (proc_alloc, at boot) */
@@ -1122,7 +1125,9 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define SYS_sigprocmask 85   /* how (SIG_BLOCK ...), set, u32 *old (0: none) */
 #define SYS_sigreturn   86   /* the frame the entry was given: back from a handler (returns the frame's d0) */
 #define SYS_alarm       87   /* ticks (0: off) -> ticks the previous alarm had left */
-#define SYS_setpgid     88   /* pid (0: self), pgid (0: pid): oneself or one's own children */
+#define SYS_setpgid     88   /* pid (0: self; SETPG_NEXT, SETPG_NEXTFG), pgid (0: pid): oneself or one's own children */
+#define SETPG_NEXT   -1  /* ... the next program the caller spawns (one spawn, also one that fails): it starts in that group */
+#define SETPG_NEXTFG -2  /* ... which is also the terminal's foreground from its start */
 #define SYS_console     89   /* op (CON_*), value: the text console's settings (the 2 MB diet, D14 section 11) */
 #define CON_COLOURS     1    /* value 2, 4, 8 or 16: set (root only); 0: ask -> the colours shown now */
 /* DESIGN D20 4.5 (frozen): the op word is op | (fd + 1) << 8; the ops below name their console by that descriptor

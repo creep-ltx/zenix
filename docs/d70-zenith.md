@@ -2713,4 +2713,6 @@ Verified on the A1200 with test programs from /tmp (the editor, the terminal, th
   (a grab) only once the session has handled Amiga+Space; keys that reach the server before go to the window. Seen in
   zsession-test on the emulated 14 MHz 68020 just after two theme switches with a terminal open (the menu's Up and
   Return went to the terminal); the server would have to hold keys after a grab-starting key until the manager answers.
+- ~~**The Zenith menu closed when the focused window went away**~~ (fixed 2026-12-28): the program's menus change then, which
+  closes an open one of them; it closed Zenith's own too, and the next keys went to another window. Zenith's own stays open now.
 

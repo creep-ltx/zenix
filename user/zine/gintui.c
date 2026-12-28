@@ -396,10 +396,13 @@ static void blits_shown(void)
     gx_ints_hold(was);
 }
 
+u32 gx_rest;                            /* ticks between two pictures of a program that polls: twice the last one's cost, 2 to 50, so
+                                         * showing them takes at most a third of its time (23.21) */
 void gx_flush_all(void)
 {
     if (!dpy_ok)
         return;
+    u32 t0 = gx_now();
     if (nblq)
         blits_shown();
     if (gx_drawn) {
@@ -414,6 +417,8 @@ void gx_flush_all(void)
     if (gx_zs)
         gx_zs->flush();
     gx_shown = gx_now();
+    u32 rest = (gx_shown - t0) * 2;
+    gx_rest = rest < 2 ? 2 : rest > 50 ? 50 : rest;
 }
 
 /* a screen's font (21.5): a custom screen's RastPort's (its SA_Font), else topaz 8 */
@@ -2015,7 +2020,7 @@ void gx_pump(void)
     for (int i = 0; i < NWIN; i++)
         if (wins[i].w && wins[i].agad && wins[i].arep && (s32)(now - wins[i].arep) >= 0)
             gx_gad_tick(&wins[i]);
-    if ((s32)(now - gx_shown) >= 2)   /* a program that polls is shown at most every 2 ticks (12.5) */
+    if ((s32)(now - gx_shown) >= (s32)gx_rest)   /* a program that polls is shown at most every 2 ticks (12.5) */
         gx_flush_all();
     in = 0;
 }

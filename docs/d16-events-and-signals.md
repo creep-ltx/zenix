@@ -116,7 +116,8 @@ even in CPU-bound code.
 ## 6. Process groups
 
 - **`pgid`** in `struct proc`, inherited at spawn; **`SYS_setpgid`**: a parent sets its child's group just after spawn
-  (there is no `fork`).
+  (there is no `fork`); since 2026-12-28 just before it (`SETPG_NEXT`, `SETPG_NEXTFG`: architecture.md, "Process groups"),
+  so that what the child starts at once is in the group too.
 - **The tty's foreground becomes a group:** `setfg(pid)` keeps its frozen meaning ("this one process"); the group
   meaning comes through a new argument old callers pass as 0 (or a new number). When nobody is in the foreground the
   tty still sets `intr`, so an old shell's `SYS_ttyintr` keeps working.

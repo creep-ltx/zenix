@@ -279,7 +279,7 @@ static inline int sys_sigaction(int sig, const struct usigaction *a) { return sy
 static inline int sys_sigprocmask(int how, u32 set, u32 *old) { return sys3(85, (u32)how, set, (u32)old); }
 static inline int sys_sigreturn(void *frame) { return sys3(86, (u32)frame, 0, 0); }
 static inline int sys_alarm(u32 ticks) { return sys3(87, ticks, 0, 0); }       /* ticks the previous alarm had left */
-static inline int sys_setpgid(int pid, int pg) { return sys3(88, (u32)pid, (u32)pg, 0); }
+static inline int sys_setpgid(int pid, int pg) { return sys3(88, (u32)pid, (u32)pg, 0); }     /* (pid -1: the next program spawned; -2: and it is the terminal's foreground) */
 static inline int sys_killsig(int pid, int sig) { return sys3(24, (u32)pid, (u32)sig, 1); }   /* pid 0: own group, -g: group g */
 static inline int sys_setfgpg(int pg) { return sys3(23, (u32)pg, 1, 0); }     /* the tty's foreground: process group pg */
 #define CON_COLOURS 1           /* sys_console: value 2, 4, 8 or 16 (root), 0 asks -> the colours shown now */

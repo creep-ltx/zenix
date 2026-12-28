@@ -941,7 +941,9 @@ pattern (section 6).
 - **Process groups** (DESIGN D16). `pgid` is inherited at spawn; a process with no parent (boot, the servers) is its
   own group; `login` and every interactive `sh` make their own, and the shell puts each job in one (its first
   process's pid). `SYS_setpgid(pid, pgid)` only on oneself or one's own children (a zombie child too), into its own
-  pid or a group that exists. A terminal's foreground is a process group (`SYS_setfg(pgid, 1)`) or, in the old form,
+  pid or a group that exists. With `SETPG_NEXT` (-1) for the pid it is noted for the next program the caller spawns, which then starts in
+  that group; `SETPG_NEXTFG` (-2) makes the group the terminal's foreground as well. The shell starts every job so: a group set after the
+  spawn came too late for a program the child had started by then (`(cd x; ./prog)` could run in the background). A terminal's foreground is a process group (`SYS_setfg(pgid, 1)`) or, in the old form,
   one process; ^C sends SIGINT and ^Z SIGTSTP to every member, so every stage of a pipeline gets them; when nobody is
   in the foreground ^C still sets the tty's `intr` (`SYS_ttyintr`). `SYS_kill(pid, sig, 1)` is the new form (pid 0:
   the caller's group, -g: group g, sig 0 only asks): 0 if at least one process got the signal, -EPERM if none was

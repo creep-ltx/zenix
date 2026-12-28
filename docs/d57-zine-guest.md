@@ -4017,5 +4017,19 @@ Writes to Paula's channels (`$DFF0A0-$DFF0DF`) by a program that does not hold t
 ShanghaiII blits its board and then plays its sounds by hand. It goes on, silent; a program that waits for the
 audio interrupt waits for ever.
 
+The same goes for POTGO (`$DFF034`), written before a look at the right mouse button.
+
+**Two habits of Blitz Basic's programs** (AS-Quadrille). A tag list without `TAG_DONE`: ZINE's reading of a screen's tags ends at a word that
+can be no tag (above 3 and without `TAG_USER`'s bit). A new screen opened with `SA_Behind` goes behind the screen in front also as a
+desktop window; before, the loading picture was covered by the empty screen of the game.
+
+**A colour that changes** no longer sends the whole picture of a screen in a desktop window: the shown lines are searched for the changed
+pens (at most eight, not HAM) and the part that uses them is sent; the same colours loaded again send nothing. AS-Quadrille's blinking "Laden"
+took 99% of the time while it loaded; it now loads in about a quarter of the time (FS-UAE's 68040). A program that polls is shown at most
+every 2 ticks or twice what the last picture took, whichever is longer, so pictures take at most a third of its time (`gx_rest`).
+
+AS-Quadrille now runs from its loading picture to its high-score list. ShanghaiII opens and plays, but shows its board by a Copper
+list of its own on a screen of 480 x 12: `zine -t` is for that one.
+
 **Limits:** a fill without any source channel gives another pattern than the chip. The blitter's interrupt is not
 raised, BZERO is the real chip's. BLTCON0L's and the ECS sizes work on every machine. Without memory protection the writes reach the chips, as before.

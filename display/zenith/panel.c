@@ -127,16 +127,21 @@ static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >
         zcat(bm_amigaos ? "\x06Zenix\x06" "AmigaOS\x06" "Boot menu" : "\x06Zenix\x06" "Boot menu");
     zcat("\tShut down\tLog out");       /* (Log out the last item, as it always was: Up and Return) */
 }
+static int mopen;                       /* (below) */
+static void row_get(int open);
 static void app_menus(void)
 {
-    if (menu_open())
-        menu_close();                   /* the program's menus change under an open one of them: it closes */
+    if (menu_open() && mopen >= 0)
+        menu_close();                   /* the program's menus change under an open one of them: it closes (Zenith's own stays: a
+                                         * program that ended took it away, and the next keys went to another window) */
     amenu[0] = 0;
     amenu_win = focus_id;
     if (focus_id > 0 && !own_win(focus_id)) {
         int n = dpy_call(DPY_WM_MENUGET, (u32)focus_id, (u32)amenu, DPY_MENUBIG, 0);
         amenu[n > 0 ? n : 0] = 0;
     }
+    if (mopen == -1)
+        row_get(-1);                    /* (Left and Right go on in the new window's row) */
 }
 void panel_menus_changed(void)
 {
