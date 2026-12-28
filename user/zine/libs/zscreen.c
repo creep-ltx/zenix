@@ -159,12 +159,15 @@ struct zs {
     s16 mx, my;                         /* the pointer (the screen's pixels) */
     int fwin;                           /* the fallback's desktop window */
     s16 dx0, dy0, dx1, dy1;             /* the fallback: the screen's changed rectangle, isdirty */
-    u8 isdirty;
+    u8 isdirty, recol;                  /* recol: colours changed since the last picture */
     u8 map[256];                        /* the fallback: each colour's nearest desktop colour */
     u8 *band;                           /* the fallback: the window's canvas in the desktop's pens */
     u32 *argb;                          /* (22.8) deep: 256 colours, then the shown part as 32-bit pixels, vw x vh */
     u8 wantfull;                        /* (22.8) the whole display as soon as its window has the keys */
     u8 deep, super, foc;                /* ... on a deep screen; super-hires; the program told it is in front */
+    u8 il;                              /* SA_Interleaved: a line is a row of every plane, bpr all of them (as AmigaOS) */
+    u8 multi, twice;                    /* a multiscan monitor's mode (VGA, EURO72, SUPER72: super-hires is its width in
+                                         * square pixels); its laced form (twice the lines, bit 0 of the key) */
     u16 vw, vh, nw, nh;                 /* the part of the BitMap shown; its size on an Amiga monitor */
     s16 gx, gy;
     u16 gw, gh;                         /* where the picture is in the window (or the overlay), its size there */
@@ -716,11 +719,12 @@ static int deep_server(void)            /* the server draws 32-bit pictures on t
  * monitor in the desktop's square pixels */
 static void view_of(struct zs *s)
 {
-    int wide = s->super ? 1536 : s->hires ? 768 : 384, tall = 288 << s->lace;
+    int wide = s->super ? 1536 : s->hires ? 768 : 384, tall = 288 << s->lace << s->twice;
     s->vw = (u16)(s->w <= wide ? s->w : s->super ? 1280 : s->showw);
     s->vh = s->h <= tall ? s->h : s->showh;
-    s->nw = (u16)(s->super ? s->vw / 2 : s->hires ? s->vw : s->vw * 2);
-    s->nh = (u16)(s->lace ? s->vh : s->vh * 2);
+    s->nw = (u16)((s->super ? s->vw / 2 : s->hires ? s->vw : s->vw * 2) << s->multi);
+    s->nh = (u16)(s->twice ? s->vh / 2 : s->lace ? s->vh : s->vh * 2);
+    if (!s->nh) s->nh = 1;
     if (!s->nw) s->nw = 1;
 }
 /* the picture in an inside of W x H: as large as it goes in whole steps when that fills most of it, else stretched
@@ -1058,7 +1062,13 @@ static void flush32(struct zs *s)       /* the changed part converted, then draw
  * DPY_CANVAS wants a whole canvas), then sent band by band */
 static void win_flush(struct zs *s)
 {
-    if (s->mode != 2 || !s->isdirty || !s->fwin)
+    if (s->mode != 2 || !s->fwin)
+        return;
+    if (s->recol) {
+        s->recol = 0;
+        remap(s, 0);
+    }
+    if (!s->isdirty)
         return;
     s->isdirty = 0;
     if (s->deep) {
@@ -1138,7 +1148,8 @@ static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] change
     if (s->mode == 1 && d55 == s)
         rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)n << 16, (u32)&s->pal[first], 0);
     else if (s->mode == 2)
-        remap(s, 0);
+        s->recol = 1;                   /* (what it changes is looked for once, before the next picture: a program that
+                                         * sets 256 colours one at a time had the whole screen searched 256 times) */
     if (first <= 19 && first + n > 17 && s->active && s->active->ptr)
         show_ptr(s);                    /* (21.3: the pointer's colours) */
 }
@@ -1216,7 +1227,7 @@ static void debug_open(const struct zs *s, int n)
 static void lose_focus(struct zs *s, int out);
 static u8 *c_open(const u8 *ns, const u32 *tags)
 {
-    int W = 0, H = 0, depth = 1, behind = 0, quiet = 0, showtitle = 1, like = 0, wantpub = 0, i;
+    int W = 0, H = 0, depth = 1, behind = 0, quiet = 0, showtitle = 1, like = 0, wantpub = 0, il = 0, i;
     u32 id = INVALID_ID, *err = 0, type = CUSTOMSCREEN, vmodes = 0;
     const char *title = 0, *pubname = 0;
     const u16 *pens = 0;
@@ -1264,6 +1275,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         case SA(0x17): behind = d != 0; break;
         case SA(0x18): quiet = d != 0; break;
         case SA(0x1A): pens = (const u16 *)d; break;
+        case SA(0x22): il = d != 0; break;                          /* SA_Interleaved */
         case SA(0x23): colors32 = (const u32 *)d; break;
         default: break;
         }
@@ -1281,11 +1293,12 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     int known = mon == 0 || mon == NTSC_MONITOR || mon == PAL_MONITOR;
     int super = (key & SUPER_KEY) == SUPER_KEY, hires = (key & HIRES_KEY) != 0, lace = (key & LACE_BIT) != 0;
     int ham = (key & HAM_KEY) != 0, ehb = (key & EHB_KEY) != 0 && !ham;
-    int lines = pal ? 256 : 200;
+    int multi = mon == 0x00031000 || mon == 0x00061000 || mon == 0x00081000, twice = !known && (key & 1) && lace;
+    int lines = multi ? 240 : pal ? 256 : 200;
     if (W <= 0 || W > 4096)              /* STDSCREENWIDTH (-1), or nothing asked: the mode's own */
-        W = super ? 1280 : hires ? 640 : 320;
+        W = (super ? 1280 : hires ? 640 : 320) >> multi;
     if (H <= 0 || H > 4096)
-        H = lines << lace;
+        H = lines << lace << twice;
     if (depth < 1) depth = 1;
     if (depth > 8) depth = 8;
     if (ham && depth != 6 && depth != 8) depth = 6;
@@ -1312,7 +1325,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     }
     zero(s, sizeof *s);
     s->w = (u16)W, s->h = (u16)H, s->depth = (u16)depth;
-    s->super = (u8)super;
+    s->super = (u8)super, s->multi = (u8)multi, s->twice = (u8)twice;
     s->hires = (u8)(hires || super), s->lace = (u8)lace, s->ham = (u8)ham, s->ehb = (u8)ehb;
     s->quiet = (u8)quiet, s->showtitle = (u8)showtitle;
     s->modeid = (known ? (mon ? mon : (pal ? PAL_MONITOR : NTSC_MONITOR)) : mon) | key;
@@ -1322,7 +1335,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     int full = known && !super && !bitmap && !(rt->desk(dwh, dcol) > 0 && deep_server());    /* (22.8: a graphics
                                          * card's screen is never asked for one of the chips', nor chip RAM taken) */
     s->showw = (u16)(hires ? 640 : 320);
-    s->showh = (u16)(H < (lines << lace) ? H : lines << lace);
+    s->showh = (u16)(H < (lines << lace << twice) ? H : lines << lace << twice);
     if (lace)
         s->showh &= (u16)~1u;
     u32 bpw = (u32)(W > s->showw ? W : s->showw);
@@ -1336,6 +1349,8 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         s->bpr = (u16)((unit + ((u32)W + 15) / 16 * 2 + unit + 7) / 8 * 8);
     }
     s->psize = s->pstride = (u32)s->bpr * (u32)H;
+    if (il && !bitmap && depth > 1)
+        s->il = 1, s->pstride = s->bpr, s->bpr = (u16)(s->bpr * depth);
     /* (21.5) the screen's font: SA_Font's when it is in memory (OpenFont), else topaz 8; the bar its height + 2 */
     if (fta) {
         u32 fr[14] = { [A(0)] = (u32)fta };
@@ -2753,7 +2768,7 @@ static int change(struct zs *s, struct zsb *b, u8 *dbi)
     if (b->foreign && s->mode == 1)     /* the program's own BitMap into its slot */
         for (int i = 0; i < s->depth; i++) {
             const u8 *src = (const u8 *)P32(b->bm, BM_Planes + 4 * i);
-            u32 sb = P16(b->bm, BM_BytesPerRow), n = sb < (u32)(s->bpr - s->xoff) ? sb : (u32)(s->bpr - s->xoff);
+            u32 sb = P16(b->bm, BM_BytesPerRow), row = (s->il ? s->pstride : s->bpr) - s->xoff, n = sb < row ? sb : row;
             for (int y = 0; src && y < s->h; y++)
                 lcopy((void *)(pl + (u32)i * s->pstride + (u32)y * s->bpr), src + (u32)y * sb, n);
         }

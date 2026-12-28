@@ -4040,3 +4040,23 @@ list of its own on a screen of 480 x 12: `zine -t` is for that one.
 
 **Limits:** a fill without any source channel gives another pattern than the chip. The blitter's interrupt is not
 raised, BZERO is the real chip's. BLTCON0L's and the ECS sizes work on every machine. Without memory protection the writes reach the chips, as before.
+
+### 23.22 Nineteen more programs from Aminet: small games, tables and drawings (2026-12-28)
+
+Thirteen ran as they were: 4Wins, MasterMind, Chess 2.0, the Fifteen game, Minesweeper, BizCalc, MicroChart, SchematiCAD, EClock,
+Keyboarder, BlackJack, MultiCalc, and AmyFreeCell once its own font is installed (its InstallSJYGamesFONT; without it, it ends, as on AmigaOS).
+Plotter needs `mtool.library`, which its archive names but does not hold. The other five open now too:
+
+- **LogicSim: OpenLibrary's version.** It asks for mathffp.library with an address in d0. AmigaOS compares the low words, signed (seen
+  on 3.2: 0xB960000 and 0xFFFFFFFF open version 47, 200 and 0x100C8 do not); so does ZINE, as a guest and with the whole machine.
+- **Eddy: `RAM:Env`.** ENV: is that folder on an Amiga, and programs write `ram:env/NAME`. The folder RAM: stands for now has a link of that name.
+- **Flashcards: `UnLock(GetProgramDir())`**, twice, and then the folder used again. The program's own folder's lock is kept.
+- **DataEasy: a part that ends early.** Its overlay part lists two hunks, gives one and then a HUNK_BREAK; the program reads the
+  second from the file by itself. The loader stops there and leaves the file at that place, instead of saying that the file is damaged.
+- **Pairs: `SA_Interleaved`.** Such a screen has a row of each plane in turn, and `BytesPerRow` counts them all (seen on 3.2: 640 x 448 x 8: 640,
+  the planes 80 bytes apart); a program that writes the planes itself counts on it. `BMF_INTERLEAVED` likewise for AllocBitMap, and
+  GetBitMapAttr says both (BMA_WIDTH, BMA_FLAGS).
+  Its **VGA mode** (Productivity, 640 x 480) was shown at half its width: on a multiscan monitor (VGA, EURO72, SUPER72) super-hires is the
+  width in square pixels. And it sets **256 colours one at a time**: each had the whole screen searched for the places that show it (about 0.2 s
+  each on FS-UAE's 68040); the search is now done once, before the next picture.
+

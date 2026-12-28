@@ -327,8 +327,10 @@ static int walk1(struct walk *w, struct zh_info *inf)
                 body = 0, cur++;
             /* the root's hunks the header lists but its file does not give before HUNK_OVERLAY (a cruncher's form:
              * two hunks listed, the second of size 0, one before the table) are allocated as the header sizes
-             * them and stay empty, as a loader that allocates the header's hunks first leaves them (d29 16.12) */
-            if (cur < n && (w->node || t == HUNK_BREAK))
+             * them and stay empty, as a loader that allocates the header's hunks first leaves them (d29 16.12). An
+             * overlay part's likewise: DataEasy's ends with HUNK_BREAK after the first of its two, and the program reads
+             * the second from the file itself, whose place is after the HUNK_BREAK */
+            if (cur < n && (w->node ? t != HUNK_BREAK : t == HUNK_BREAK))
                 return fail(w, " is damaged (it ends before its last hunk)", ~0u);
             w->pos -= 4;                /* the block is read after the loop */
             goto after;

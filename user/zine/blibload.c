@@ -115,7 +115,7 @@ u32 zb_lib_open(const char *name, u32 version)
             return 0;
     }
     struct zlib *l = (struct zlib *)lib;
-    if (l->version < version) {
+    if ((short)l->version < (short)version) {   /* (exec's rule: the low words, signed) */
         say("ZINE: ", bn, " is ");
         say_num("version ", l->version, "");
         say_num(", the program asks for version ", version, "\n");

@@ -231,6 +231,11 @@ void gx_dos_init(void)
         snprintf(c, sizeof c, "%s/Clipboards", q);
         sys_mkdir(c);
         assign("CLIPS", c, 0);
+        char e[PMAX];                   /* RAM:Env, where ENV: is on an Amiga (Eddy writes "ram:env/...") */
+        snprintf(c, sizeof c, "%s/Env", q);
+        snprintf(e, sizeof e, "%s/ENV", prefix);
+        if (sys_symlink(e, c) == -EEXIST && sys_unlink(c) >= 0)     /* (another prefix's, from an earlier run) */
+            sys_symlink(e, c);
     }
     workbench();
     read_assigns();
@@ -725,8 +730,12 @@ u32 g_GetDeviceProc(const char *name, u8 *dp)
 }
 
 static void exl_unlock(u32 lk);
+static u32 pd;                          /* PROGDIR:'s lock (GetProgramDir) */
 void g_UnLock(u32 lk)
 {
+    if (lk && lk == pd)                 /* the program's own folder's, which it was told to leave alone (Flashcards unlocks
+                                         * it, twice) */
+        return;
     exl_unlock(lk);
     if (lk) {
         u8 *l = (u8 *)(lk << 2);
@@ -1352,7 +1361,6 @@ u32 g_Info(u32 lk, u32 *id)
 }
 u32 g_IsFileSystem(const char *n) { char p[PMAX]; return gx_path(n, p, sizeof p) >= 0 ? (u32)-1 : 0; }
 /* GetProgramDir (-600): a lock on PROGDIR: (the guest keeps it: never UnLock it, as the autodoc says) */
-static u32 pd;
 u32 g_GetProgramDir(void)
 {
     if (!pd)

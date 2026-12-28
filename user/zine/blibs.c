@@ -106,7 +106,7 @@ u32 c_OpenLibrary(const char *name, u32 version)
     for (int i = 0; i < 4; i++)
         if (name && streq(name, libname[i])) {
             struct zlib *l = (struct zlib *)Z.lib[i];
-            if (version > l->version)
+            if ((short)version > (short)l->version)     /* (the low words, signed: exec's rule, seen on 3.2) */
                 return 0;
             l->opencnt++;
             return (u32)l;

@@ -382,7 +382,7 @@ u32 zb_more_open(const char *name, u32 version)
     for (int i = 0; i < ZB_NXLIB; i++)
         if (name_eq(xname[i], name) && zb_xlib[i]) {
             struct zlib *l = (struct zlib *)zb_xlib[i];
-            if (version > l->version)
+            if ((short)version > (short)l->version)     /* (the low words, signed: exec's rule, seen on 3.2) */
                 return 0;
             l->opencnt++;
             if (i == 10)

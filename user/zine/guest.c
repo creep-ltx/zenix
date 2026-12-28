@@ -423,9 +423,10 @@ static int wb_not(const char *bn)
 /* is a library of version v older than the program asks for? (said with ZINE_GDEBUG) */
 static int too_old(u32 v, const char *name, u32 ver)
 {
-    if (ver > v && getenv("ZINE_GDEBUG"))
-        gx_say("%s %u was asked for, this one is %u", name, ver, v);
-    return ver > v;
+    s16 want = (s16)ver;                /* (AmigaOS compares the low words, signed: LogicSim asks with an address in d0) */
+    if (want > (s16)v && getenv("ZINE_GDEBUG"))
+        gx_say("%s %u was asked for, this one is %u", name, (u32)(u16)want, v);
+    return want > (s16)v;
 }
 /* the Workbench's datatypes.library finds a file's type in a list that AmigaOS's startup makes with C:AddDataTypes from
  * DEVS:DataTypes. The list is the guest's own, so it is made here, at the first call that needs it: a program that only

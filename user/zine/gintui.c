@@ -1573,7 +1573,8 @@ u32 g_SetSoftStyle(u8 *rp, u32 st, u32 en)
 }
 u32 g_AskSoftStyle(u8 *rp) { (void)rp; return 7; }
 /* AllocBitMap(w d0, h d1, depth d2, flags d3, friend a0) (-918): a planar BitMap, its planes one after another in any
- * memory (the guest's drawing is the CPU's), cleared with BMF_CLEAR (1); FreeBitMap (-924). The planes' block and
+ * memory (the guest's drawing is the CPU's), cleared with BMF_CLEAR (1), a row of each plane in turn with
+ * BMF_INTERLEAVED (4: BytesPerRow counts them all, seen on 3.2); FreeBitMap (-924). The planes' block and
  * the BitMap in one allocation: 40 bytes, then the size, then the planes */
 u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
 {
@@ -1587,9 +1588,10 @@ u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
     P32(m, 0) = n;
     u8 *bm = m + 8;
     memset(bm, 0, 40);
-    P16(bm, 0) = (u16)bpr, P16(bm, 2) = (u16)h, P8(bm, 5) = (u8)depth;
+    int il = (fl & 4) && depth > 1;
+    P16(bm, 0) = (u16)(il ? bpr * depth : bpr), P16(bm, 2) = (u16)h, P8(bm, 5) = (u8)depth;
     for (u32 i = 0; i < depth; i++)
-        P32(bm, 8 + 4 * i) = (u32)(m + 48 + i * ps);
+        P32(bm, 8 + 4 * i) = (u32)(m + 48 + i * (il ? bpr : ps));
     P32(m, 4) = 0x5A424D50u;            /* "ZBMP": FreeBitMap's check */
     return (u32)bm;
 }
@@ -1651,7 +1653,10 @@ u32 g_GetBitMapAttr(const u8 *bm, u32 a)
 {
     if (!bm)
         return 0;
-    return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? P8(bm, ZO_BitMap_Depth) : a == 8 ? P16(bm, ZO_BitMap_BytesPerRow) * 8u : 0;
+    u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), d = P8(bm, ZO_BitMap_Depth), p = P32(bm, ZO_BitMap_Planes);
+    int il = d > 1 && !(bpr % d) && P32(bm, ZO_BitMap_Planes + 4) - p == bpr / d;
+    return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? d : a == 8 ? (il ? bpr / d : bpr) * 8 :
+           a == 12 ? 8u | (c_TypeOfMem(p) & MEMF_CHIP ? 2u : 0) | (il ? 4u : 0) : 0;    /* (standard, displayable, interleaved) */
 }
 
 /* ---- graphics' calls that need the runtime ---- */

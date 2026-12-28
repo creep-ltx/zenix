@@ -6,7 +6,7 @@
  * drawing code's origin: review 4). One line per check, "ggfx: NAME ok" or "ggfx: NAME BAD ...": GetScreenData, the
  * GZZ origin and clip, Area (a polygon with its outline, an ellipse), a clip region of two rectangles, BltTemplate,
  * ClipBlit, ScrollRaster, icon.library (an icon it writes itself, its tool types), console.device's RawKeyConvert and
- * keymap's MapRawKey, locale.library (its English strings, FormatDate, FormatString), dos (GetVar's rule for a value longer than the buffer, ExNext over 40 files, Assign), MoveWindow (CHANGEWINDOW at
+ * keymap's MapRawKey, locale.library (its English strings, FormatDate, FormatString), dos (GetVar's rule for a value longer than the buffer, ExNext over 40 files, Assign, RAM:Env, the program's own lock), OpenLibrary's versions, interleaved BitMaps and screens, MoveWindow (CHANGEWINDOW at
  * its new place, "ggfx: moved X Y"), WindowToBack and WindowToFront. Then "ggfx: ready"; the close gadget ends it
  * ("ggfx: end"). */
 typedef unsigned int u32;
@@ -216,6 +216,55 @@ static void check_dos(void)
     if (fh3)
         C(Dos, -36, _r[D1] = fh3);
     ok("assign", as && fh && rm && !fh2 && ap && fh3, fh, fh3);
+    /* RAM:Env is ENV:'s folder */
+    fh = C(Dos, -30, _r[D1] = (u32)"ram:env/ggfxe", _r[D2] = 1006);
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    fh2 = C(Dos, -30, _r[D1] = (u32)"ENV:ggfxe", _r[D2] = 1005);
+    if (fh2)
+        C(Dos, -36, _r[D1] = fh2);
+    C(Dos, -72, _r[D1] = (u32)"ENV:ggfxe");
+    ok("ram env", fh && fh2, fh, fh2);
+    /* the program's folder's lock given back by mistake (twice): still good */
+    char d1[80], d2[80];
+    u32 pd = C(Dos, -600), a = C(Dos, -402, _r[D1] = pd, _r[D2] = (u32)d1, _r[D3] = 80);
+    C(Dos, -90, _r[D1] = pd);
+    C(Dos, -90, _r[D1] = pd);
+    pd = C(Dos, -600);
+    u32 b2 = C(Dos, -402, _r[D1] = pd, _r[D2] = (u32)d2, _r[D3] = 80);
+    ok("program dir", pd && a && b2 && seq(d1, d2), a, b2);
+}
+/* OpenLibrary's version: the low words compared, signed (seen on AmigaOS 3.2) */
+static int opens(u32 v)
+{
+    u32 l = C(Sys, -552, _r[A1] = (u32)"intuition.library", _r[D0] = v);
+    if (l)
+        C(Sys, -414, _r[A1] = l);
+    return l != 0;
+}
+/* interleaved: a row of each plane in turn, BytesPerRow counting them all (seen on AmigaOS 3.2) */
+static void check_interleaved(void)
+{
+    ok("versions", opens(39) && opens(0xB960000) && opens(0xFFFFFFFF) && !opens(200) && !opens(0x100C8), 0, 0);
+    u8 *b = (u8 *)C(Gfx, -918, _r[D0] = 100, _r[D1] = 50, _r[D2] = 3, _r[D3] = 5);
+    u32 gap = b ? *(u32 *)(b + 12) - *(u32 *)(b + 8) : 0, fl = C(Gfx, -960, _r[A0] = (u32)b, _r[D1] = 12);
+    ok("interleaved", b && gap == 14 && *(u16 *)b == 42 && C(Gfx, -960, _r[A0] = (u32)b, _r[D1] = 8) == 112 && (fl & 12) == 12, gap, fl);
+    if (b)
+        C(Gfx, -924, _r[A0] = (u32)b);
+    static const u32 t[] = { 0x80000023, 320, 0x80000024, 100, 0x80000025, 2, 0x80000042, 1, 0x80000037, 1, 0x80000038, 1, 0 };
+    u8 *s = (u8 *)C(Int, -612, _r[A0] = 0, _r[A1] = (u32)t);
+    int good = 0;
+    if (s) {
+        u8 *sb = s + 184;
+        u32 row = *(u32 *)(sb + 12) - *(u32 *)(sb + 8), p = *(u32 *)(sb + 8), bpr = *(u16 *)sb;
+        apen(s + 84, 2);
+        rect(s + 84, 16, 50, 31, 50);   /* plane 1 only, one line of it */
+        good = row == 40 && bpr == 80 && *(u16 *)(p + 50 * 80 + 40 + 2) == 0xFFFF && !*(u16 *)(p + 50 * 80 + 2) &&
+               !*(u16 *)(p + 51 * 80 + 2) && !*(u16 *)(p + 49 * 80 + 40 + 2);
+        fl = row, gap = bpr;
+        C(Int, -66, _r[A0] = (u32)s);
+    }
+    ok("interleaved screen", good, fl, gap);
 }
 
 extern void hook_put(void);             /* ggadc.S */
@@ -351,6 +400,7 @@ int gmain(void)
     check_icon();
     check_keys();
     check_dos();
+    check_interleaved();
     check_locale();
     /* MoveWindow: CHANGEWINDOW at the new place */
     s16 x0 = *(s16 *)(w + 4), y0 = *(s16 *)(w + 6);
