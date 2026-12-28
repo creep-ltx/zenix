@@ -297,6 +297,7 @@ syscall   8350      0
 # tty + 50 (one console's SIGWINCH); kernel.bin 267,876 -> 272,284, TOTAL 272,600.
 # 2026-12-26 (a typed character drawn once with the cursor, not three times: 2,330 -> 1,130 us in 7 x 7 cells, 1,350 ->
 # 800 in 8 x 8, FS-UAE's 68020): term 18,000 -> 18,300; kernel.bin 272,284 -> 272,600, TOTAL 272,900.
+# 2026-12-28 (D57 23.19: a guest's writes to INTENA and INTREQ dropped like one to DMACON, its traps): signal 3,520 -> 3,550.
 vfs      13700   1600
 tty       6550    100
 gfx      10500   2460
@@ -308,7 +309,7 @@ ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    3520      0
+signal    3550      0
 random    4450    410
 sock      4700   1450
 drv       7800    724

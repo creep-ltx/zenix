@@ -1795,7 +1795,7 @@ KMMU static int gflip(const struct grant *g, int in)
         static const u16 at[] = { 0xBFD, 0xBFE, 0xDC0, 0xDE0, 0xDE1 };      /* (4 KB pages) */
         u32 z = procs[g->slot].g0, q = procs[g->slot].gcia;
         q = in ? q | D_PAGE | cmode(q) | D_VALID : 0;
-        int e = dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID | D_WP : 0);
+        int e = dset(t->root, 0, in ? z | D_PAGE | cmode(z) | D_VALID : 0);
         for (const u16 *a = at; a < at + 5; a++)
             e |= dset(t->root, (u32)*a << 12, q && *a >= 0xDE0 ? q | D_WP : q);     /* (a write there: guest_access) */
         return e;

@@ -83,24 +83,24 @@ void c_DeletePool(zu32 pool);
 extern zu8 *zd_topaz;                           /* topaz 8, the TextFont zd_topaz_make built */
 #define ZD_TOPAZ_BYTES (ZO_TextFont_SIZEOF + 225 * 4 + 8 * 192)
 zu8 *zd_topaz_make(zu8 *mem);                   /* topaz 8 into ZD_TOPAZ_BYTES at mem (Zenix's console glyphs, zfont.h) */
-zu32 c_TextLength(zu8 *rp, const char *s, zu32 n);
-void c_Move(zu8 *rp, zu32 x, zu32 y);
-void c_SetAPen(zu8 *rp, zu32 p);
-void c_SetBPen(zu8 *rp, zu32 p);
-void c_SetDrMd(zu8 *rp, zu32 m);
-zu32 c_Text(zu8 *rp, const zu8 *s, zu32 n);
-void c_RectFill(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+zu32 c_TextLength(zu8 *rp, const char *s, zu16 n);
+void c_Move(zu8 *rp, zu16 x, zu16 y);
+void c_SetAPen(zu8 *rp, zu8 p);
+void c_SetBPen(zu8 *rp, zu8 p);
+void c_SetDrMd(zu8 *rp, zu8 m);
+zu32 c_Text(zu8 *rp, const zu8 *s, zu16 n);
+void c_RectFill(zu8 *rp, int16_t x0, int16_t y0, int16_t x1, int16_t y1);
 void c_RectFillPat(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1);   /* (guest only: through the area pattern, D57 18) */
-void c_SetRast(zu8 *rp, zu32 pen);
+void c_SetRast(zu8 *rp, zu8 pen);
 void c_SetFont(zu8 *rp, zu8 *tf);
 void c_AskFont(zu8 *rp, zu8 *ta);
 void c_CloseFont(zu8 *tf);
-void c_Draw(zu8 *rp, int32_t x, int32_t y);
-void c_PolyDraw(zu8 *rp, int32_t n, const int16_t *xy);
-int32_t c_WritePixel(zu8 *rp, int32_t x, int32_t y);
-int32_t c_ReadPixel(zu8 *rp, int32_t x, int32_t y);
+void c_Draw(zu8 *rp, int16_t x, int16_t y);
+void c_PolyDraw(zu8 *rp, int16_t n, const int16_t *xy);
+int32_t c_WritePixel(zu8 *rp, int16_t x, int16_t y);
+int32_t c_ReadPixel(zu8 *rp, int16_t x, int16_t y);
 void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
-void c_DrawBorder(zu8 *rp, const zu8 *b, int32_t left, int32_t top);
+void c_DrawBorder(zu8 *rp, const zu8 *b, int16_t left, int16_t top);
 #ifndef ZINE_BLOB
 /* D57 14.3, the guest build only: the drawing primitives move every coordinate by (dx, dy), the RastPort's layer's
  * place in the canvas, and clip to the rectangle x0..x1, y0..y1 (inclusive, the canvas's) besides the BitMap;

@@ -14,7 +14,7 @@ int gx_depth;
 static u8 *pubscr, *dri;
 u16 gx_pens[12];
 static u8 pmap[16];                     /* the desktop's pen of each of the guest's (22.12); all 0: the same */
-static u32 last_flush;
+u32 gx_shown;
 static const u32 zero_keys;
 void g_InitRastPort(u8 *rp);             /* RAWKEY's IAddress: no earlier keys (dead keys) */
 
@@ -105,7 +105,7 @@ static u32 wb_screen(void)
         P16(s, SC_Width) = dpy_w;
         P16(s, SC_Height) = dpy_h;
         P32(s, SC_Title) = P32(s, SC_DefaultTitle) = (u32)"Zenix desktop";
-        P8(s, SC_BarHeight) = 10;
+        P8(s, SC_BarHeight) = 10, P8(s, SC_BlockPen) = 1;
         P8(s, SC_WBorTop) = 2, P8(s, SC_WBorLeft) = 4, P8(s, SC_WBorRight) = 4, P8(s, SC_WBorBottom) = 2;
         P32(s, SC_Font) = (u32)ta;
         u8 *bm = s + SC_BitMap;         /* the true size and depth, no planes: drawing there draws nothing */
@@ -162,7 +162,7 @@ void gx_intui_opened(void)
 }
 /* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the public screen's structure, at most the
  * size asked (the Workbench's, or a "custom" screen that is the public one) */
-u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
+u32 g_GetScreenData(u8 *buf, u16 size, u16 type, u8 *scr)
 {
     u8 *s = (u8 *)wb_screen();
     if (type == 15 && scr && scr != s && gx_zs && gx_zs->dri(scr))  /* CUSTOMSCREEN: a custom screen's own (20.5) */
@@ -258,6 +258,8 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
     if (y1 > g->ch) y1 = g->ch;
     if (x1 <= x0 || y1 <= y0)
         return;
+    if (!gx_watching)
+        gx_watch();
     int best = -1;
     u32 bestg = ~0u;
     for (int k = 0; k < g->nr; k++) {
@@ -371,7 +373,7 @@ void gx_flush_all(void)
             flush(&wins[i]);
     if (gx_zs)
         gx_zs->flush();
-    last_flush = gx_now();
+    gx_shown = gx_now();
 }
 
 /* a screen's font (21.5): a custom screen's RastPort's (its SA_Font), else topaz 8 */
@@ -495,6 +497,14 @@ void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr)
         on_canvas(g);
     }
 }
+int gx_covered;
+void gx_cover(int d) { gx_covered += d; }
+void gx_uncover(u8 *ly)
+{
+    struct gw *g = gx_gw_of_layer(ly);
+    if (g && g->oplanes)
+        gx_zs->uncover(g->id);
+}
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
 static int canvas(struct gw *g, int W, int H)
 {
@@ -584,12 +594,12 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u8 *gads = 0, *target = 0;
     const s16 *zoom = 0;
     const char *pubname = 0, *stitle = 0;
-    int fallback = 0, named = 0, busy = 0, placed = nw != 0;
+    int fallback = 0, named = 0, busy = 0, placed = nw != 0, dpen = 255, bpen = 255;
     u32 fill = 0;
     const u32 *pic = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
-        idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
+        dpen = P8(nw, 8), bpen = P8(nw, 9), idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
         if ((P16(nw, 46) & 0xF) == 15 || (P16(nw, 46) & 0xF) == 2)    /* Type CUSTOMSCREEN or PUBLICSCREEN: its
                                          * Screen (20.5); WBENCHSCREEN 1 or 0 the desktop */
@@ -617,6 +627,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 2: y = (s32)d, placed = 1; break;
         case 3: W = (s32)d; break;
         case 4: H = (s32)d; break;
+        case 5: dpen = (u8)d; break;                /* WA_DetailPen, WA_BlockPen (23.19) */
+        case 6: bpen = (u8)d; break;
         case 7: idcmp = d; break;
         case 8: fl = d; break;
         case 9: gads = (u8 *)d; break;
@@ -718,6 +730,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P32(w, WD_Flags) = fl & ~WFLG_WINDOWACTIVE;
     P32(w, WD_Title) = (u32)title;
     P32(w, WD_ScreenTitle) = (u32)stitle;
+    P8(w, WD_DetailPen) = dpen == 255 ? P8(s, SC_DetailPen) : (u8)dpen;
+    P8(w, WD_BlockPen) = bpen == 255 ? P8(s, SC_BlockPen) : (u8)bpen;
     P32(w, WD_WScreen) = (u32)s;
     P32(w, WD_RPort) = (u32)g->rp;
     P32(w, WD_IFont) = P32(G.gfx, ZO_GfxBase_DefaultFont);
@@ -1015,7 +1029,7 @@ u32 g_WindowLimits(u8 *w, s32 a, s32 b, u32 c, u32 d)
     return 1;
 }
 /* SizeWindow, ChangeWindowBox: the new size asked of the desktop (WS_SIZE; zdesk decides), NEWSIZE when it comes */
-void g_SizeWindow(u8 *w, s32 dx, s32 dy)
+void g_SizeWindow(u8 *w, s16 dx, s16 dy)
 {
     struct gw *g = gx_gw_of(w);
     if (g && g->id)
@@ -1023,7 +1037,7 @@ void g_SizeWindow(u8 *w, s32 dx, s32 dy)
 }
 /* ChangeWindowBox(window a0, left d0, top d1, width d2, height d3) (V36): place and size in one request (14.2,
  * review 6); an older desktop without WS_PLACE: the size only */
-void g_ChangeWindowBox(u8 *w, s32 x, s32 y, s32 W, s32 H)
+void g_ChangeWindowBox(u8 *w, s16 x, s16 y, s16 W, s16 H)
 {
     struct gw *g = gx_gw_of(w);
     if (!g || !g->id)
@@ -1089,8 +1103,11 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
         u8 *l = rp ? (u8 *)P32(rp, RP_Layer) : 0;
         if (gx_layer_ok(l) == 2)        /* (a layer of the program's own on it, 22.18) */
             x0 += LY_X0(l), x1 += LY_X0(l), y0 += LY_Y0(l), y1 += LY_Y0(l);
-        if (gx_zs && rp)
+        if (gx_zs && rp) {
+            if (!gx_watching)
+                gx_watch();
             gx_zs->bmdirty((u8 *)P32(rp, RP_BitMap), x0, y0, x1, y1);
+        }
         return;
     }
     if (whole)
@@ -1121,7 +1138,7 @@ u8 *gx_dri_rp(u8 *rp)
     struct gw *g = rp_win(rp, &whole);
     return g ? g->dri : dri;
 }
-u32 g_Text(u8 *rp, const u8 *str, u32 n)
+u32 g_Text(u8 *rp, const u8 *str, u16 n)
 {
     if (!rp)
         return 0;
@@ -1132,23 +1149,23 @@ u32 g_Text(u8 *rp, const u8 *str, u32 n)
     gx_drew(rp, x - ex, y - base - 1, x + (int)w + ex + 1, y - base + h + 1);
     return r;
 }
-void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1)
 {
     GL_EACH(rp, c_RectFillPat(rp, x0, y0, x1, y1));
     gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
 }
-void g_SetRast(u8 *rp, u32 pen)
+void g_SetRast(u8 *rp, u8 pen)
 {
     GL_EACH(rp, c_SetRast(rp, pen));
     gx_drew(rp, -30000, -30000, 30000, 30000);
 }
-void g_Draw(u8 *rp, s32 x, s32 y)
+void g_Draw(u8 *rp, s16 x, s16 y)
 {
     int x0 = rp ? S16(rp, RP_cp_x) : 0, y0 = rp ? S16(rp, RP_cp_y) : 0;
     GL_EACH(rp, c_Draw(rp, x, y));
     gx_drew(rp, (x0 < x ? x0 : x), (y0 < y ? y0 : y), (x0 > x ? x0 : x) + 1, (y0 > y ? y0 : y) + 1);
 }
-void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
+void g_PolyDraw(u8 *rp, s16 n, const s16 *xy)
 {
     if (!rp || !xy || n <= 0)
         return;
@@ -1163,7 +1180,7 @@ void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
     GL_EACH(rp, c_PolyDraw(rp, n, xy));
     gx_drew(rp, a, b, c + 1, d + 1);
 }
-s32 g_WritePixel(u8 *rp, s32 x, s32 y)
+s32 g_WritePixel(u8 *rp, s16 x, s16 y)
 {
     s32 r = -1;                         /* -1 unless some rectangle of the clip held the pixel */
     GL_EACH(rp, if (c_WritePixel(rp, x, y) == 0) r = 0);
@@ -1171,7 +1188,7 @@ s32 g_WritePixel(u8 *rp, s32 x, s32 y)
     return r;
 }
 /* EraseRect(rp a1, xmin d0, ymin d1, xmax d2, ymax d3) (-810): the window's background */
-void g_EraseRect(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+void g_EraseRect(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1)
 {
     if (!rp)
         return;
@@ -1231,7 +1248,7 @@ void g_ReportMouse(u32 on, u8 *w)       /* ReportMouse(flag d0, window a0) (-234
 /* MoveWindow(window a0, dx d0, dy d1) (-168): asked of the desktop (WS_PLACE; the window manager decides), the
  * window's place and IDCMP_CHANGEWINDOW when it comes (EV_MOVED); WindowToFront/Back (-312/-306) and
  * MoveWindowInFrontOf (-480, as to the front) by WS_STACK, the focus kept (14.2) */
-void g_MoveWindow(u8 *w, s32 dx, s32 dy)
+void g_MoveWindow(u8 *w, s16 dx, s16 dy)
 {
     struct gw *g = gx_gw_of(w);
     if (g && g->id && (dx || dy))
@@ -1250,7 +1267,7 @@ void g_MoveWindowInFrontOf(u8 *w, u8 *behind) { (void)behind; stack(w, 0); }
 /* SetPointer(window a0, data a1, height d0, width d1, xoffset d2, yoffset d3) (-270), ClearPointer (-60),
  * SetWindowPointerA(window a0, tags a1) (-816; WA_Pointer 0: the default, WA_BusyPointer: ours) (21.3): the window's
  * own picture while it is active, through displayd's WS_POINTER (on a custom screen its library's SS_POINTER) */
-void g_SetPointer(u8 *w, u16 *d, s32 h, s32 wd, s32 x, s32 y)
+void g_SetPointer(u8 *w, u16 *d, s16 h, s16 wd, s16 x, s16 y)
 {
     (void)wd;
     struct gw *g = gx_gw_of(w);
@@ -1302,7 +1319,7 @@ u32 g_AllocRemember(u32 *key, u32 size, u32 flags)
         *key = (u32)r;
     return m;
 }
-void g_FreeRemember(u32 *key, u32 forget)
+void g_FreeRemember(u32 *key, u16 forget)
 {
     for (u32 n = 0; key && *key && n < 100000; n++) {
         u32 *r = (u32 *)*key;
@@ -1319,12 +1336,12 @@ static int zcol(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
     return gx_zs && vpcm ? gx_zs->colours(vpcm, first, n, rgb, set) : -1;
 }
 static u32 c4(u32 v) { return (v & 15) * 0x11111111u; }
-void g_SetRGB4(u8 *vp, u32 n, u32 r, u32 gr, u32 b)
+void g_SetRGB4(u8 *vp, u16 n, u8 r, u8 gr, u8 b)
 {
     u32 t[3] = { c4(r), c4(gr), c4(b) };
     zcol(vp, n, 1, t, 1);
 }
-void g_LoadRGB4(u8 *vp, u16 *c, u32 n)
+void g_LoadRGB4(u8 *vp, u16 *c, u16 n)
 {
     for (u32 i = 0; c && i < n && i < 256; i++) {
         u32 t[3] = { c4(c[i] >> 8), c4(c[i] >> 4), c4(c[i]) };
@@ -1345,7 +1362,7 @@ void g_LoadRGB32(u8 *vp, u32 *t)
     }
 }
 /* SetRGB4CM(cm a0, n d0, r d1, g d2, b d3) (-630) */
-void g_SetRGB4CM(u8 *cm, u32 n, u32 r, u32 gr, u32 b) { g_SetRGB4(cm, n, r, gr, b); }
+void g_SetRGB4CM(u8 *cm, u16 n, u8 r, u8 gr, u8 b) { g_SetRGB4(cm, n, r, gr, b); }
 static u16 pal16[16];
 static void pal_get(void)               /* the desktop's colours in the guest's order */
 {
@@ -1456,8 +1473,8 @@ void g_SetRGB32(u8 *vp, u32 n, u32 r, u32 gr, u32 b)
 }
 /* ScrollWindowRaster(win a1, dx d0, dy d1, xmin d2, ymin d3, xmax d4, ymax d5) (-798): ScrollRaster in the window's
  * RastPort; every guest window keeps its pixels, so the uncovered strip is cleared and nothing is to be refreshed */
-void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1);
-void g_ScrollWindowRaster(u8 *w, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
+void g_ScrollRaster(u8 *rp, s16 dx, s16 dy, s16 x0, s16 y0, s16 x1, s16 y1);
+void g_ScrollWindowRaster(u8 *w, s16 dx, s16 dy, s16 x0, s16 y0, s16 x1, s16 y1)
 {
     if (w && P32(w, WD_RPort))
         g_ScrollRaster((u8 *)P32(w, WD_RPort), dx, dy, x0, y0, x1, y1);
@@ -1574,7 +1591,7 @@ void g_GetRPAttrsA(u8 *rp, u32 *tags)
 }
 /* TextExtent(rp a1, string a0, count d0, textExtent a2) (-690): te_Width 0, te_Height 2, te_Extent 4 (MinX, MinY,
  * MaxX, MaxY) */
-u32 g_TextExtent(u8 *rp, const char *s, u32 n, s16 *te)
+u32 g_TextExtent(u8 *rp, const char *s, u16 n, s16 *te)
 {
     u32 w = c_TextLength(rp, s, n);
     int h = rp ? P16(rp, 58) : 8, base = rp ? P16(rp, 62) : 6;
@@ -1631,7 +1648,7 @@ void g_InitRastPort(u8 *rp)
     P32(rp, RP_linpatcnt) = 0x0F000001, P16(rp, RP_LinePtrn) = 0xFFFF;  /* a solid line, from its first dot */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
 }
-void g_InitBitMap(u8 *bm, u32 depth, u32 w, u32 h)
+void g_InitBitMap(u8 *bm, u8 depth, u16 w, u16 h)
 {
     zmemset(bm, 0, ZO_BitMap_SIZEOF);
     P16(bm, ZO_BitMap_BytesPerRow) = (u16)((w + 15) / 16 * 2);
@@ -1956,7 +1973,7 @@ void gx_pump(void)
     for (int i = 0; i < NWIN; i++)
         if (wins[i].w && wins[i].agad && wins[i].arep && (s32)(now - wins[i].arep) >= 0)
             gx_gad_tick(&wins[i]);
-    if ((s32)(now - last_flush) >= 2)   /* a program that polls is shown at most every 2 ticks (12.5) */
+    if ((s32)(now - gx_shown) >= 2)   /* a program that polls is shown at most every 2 ticks (12.5) */
         gx_flush_all();
     in = 0;
 }

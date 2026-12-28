@@ -117,7 +117,7 @@ static void glyph(const u8 *tf, u32 ch, u32 *bit, u32 *w, s32 *kern, s32 *adv)
 }
 
 /* TextLength(rp a1, string a0, count d0) (-54): the pen's movement over the text */
-u32 c_TextLength(u8 *rp, const char *s, u32 n)
+u32 c_TextLength(u8 *rp, const char *s, u16 n)
 {
     u8 *tf = rp ? *(u8 **)(rp + RP_Font) : 0;
     if (!tf || !s)
@@ -132,16 +132,16 @@ u32 c_TextLength(u8 *rp, const char *s, u32 n)
     return (u32)x;
 }
 
-void c_Move(u8 *rp, u32 x, u32 y)
+void c_Move(u8 *rp, u16 x, u16 y)
 {
     if (!rp)
         return;
     *(s16 *)(rp + RP_cp_x) = (s16)x, *(s16 *)(rp + RP_cp_y) = (s16)y;
     rp[30] = 15, *(u16 *)(rp + 32) |= 1;    /* a line pattern starts afresh (22.19) */
 }
-void c_SetAPen(u8 *rp, u32 p) { if (rp) rp[RP_FgPen] = (u8)p; }
-void c_SetBPen(u8 *rp, u32 p) { if (rp) rp[RP_BgPen] = (u8)p; }
-void c_SetDrMd(u8 *rp, u32 m) { if (rp) rp[RP_DrawMode] = (u8)m; }
+void c_SetAPen(u8 *rp, u8 p) { if (rp) rp[RP_FgPen] = (u8)p; }
+void c_SetBPen(u8 *rp, u8 p) { if (rp) rp[RP_BgPen] = (u8)p; }
+void c_SetDrMd(u8 *rp, u8 m) { if (rp) rp[RP_DrawMode] = (u8)m; }
 
 /* one byte-aligned or not run of 8 pixels into every plane: bits the glyph row's (set: FgPen), the others BgPen
  * (JAM2), left alone (JAM1), or every set pixel complemented (COMPLEMENT); INVERSVID swaps set and clear first */
@@ -230,7 +230,7 @@ static void style_text(u8 *rp, u8 *bm, u8 *tf, const u8 *s, u32 n, u8 st)
     *(s16 *)(rp + RP_cp_x) = (s16)end;
 }
 
-u32 c_Text(u8 *rp, const u8 *s, u32 n)
+u32 c_Text(u8 *rp, const u8 *s, u16 n)
 {
     if (!rp || !s)
         return 0;
@@ -363,7 +363,7 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
         }
     }
 }
-void c_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+void c_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1)
 {
     if (rp && x0 <= x1 && y0 <= y1)
         fill(rp, x0, y0, x1, y1, rp[RP_FgPen], rp[RP_DrawMode]);
@@ -377,7 +377,7 @@ void c_RectFillPat(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
         fill(rp, x0, y0, x1, y1, rp[RP_FgPen], (u8)(rp[RP_DrawMode] | 0x40));
 }
 #endif
-void c_SetRast(u8 *rp, u32 pen)
+void c_SetRast(u8 *rp, u8 pen)
 {
     u8 *bm = rp ? *(u8 **)(rp + RP_BitMap) : 0;
     if (!bm)
@@ -456,13 +456,13 @@ static void line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode, int da
     *(s16 *)(rp + RP_cp_x) = (s16)ex, *(s16 *)(rp + RP_cp_y) = (s16)ey;
 }
 void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode) { line(rp, x0, y0, x1, y1, pen, mode, 0); }
-void c_Draw(u8 *rp, s32 x, s32 y)
+void c_Draw(u8 *rp, s16 x, s16 y)
 {
     if (rp)
         line(rp, *(s16 *)(rp + RP_cp_x), *(s16 *)(rp + RP_cp_y), (s16)x, (s16)y, rp[RP_FgPen], rp[RP_DrawMode],
              1);
 }
-void c_PolyDraw(u8 *rp, s32 n, const s16 *xy)
+void c_PolyDraw(u8 *rp, s16 n, const s16 *xy)
 {
     for (s32 i = 0; rp && xy && i < n && i < 4096; i++)
         c_Draw(rp, xy[2 * i], xy[2 * i + 1]);
@@ -470,7 +470,7 @@ void c_PolyDraw(u8 *rp, s32 n, const s16 *xy)
 
 /* WritePixel(rp a1, x d0, y d1) (-324): the FgPen's colour (a pixel outside the BitMap: -1); ReadPixel (-318): the
  * pen at x, y (-1 outside) */
-s32 c_WritePixel(u8 *rp, s32 x, s32 y)
+s32 c_WritePixel(u8 *rp, s16 x, s16 y)
 {
     u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
     ENTER(rp);
@@ -485,7 +485,7 @@ s32 c_WritePixel(u8 *rp, s32 x, s32 y)
     pixel(bm, x, y, rp[RP_FgPen], rp[RP_DrawMode], rp[RP_Mask]);
     return 0;
 }
-s32 c_ReadPixel(u8 *rp, s32 x, s32 y)
+s32 c_ReadPixel(u8 *rp, s16 x, s16 y)
 {
     u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
     ENTER(rp);
@@ -508,7 +508,7 @@ s32 c_ReadPixel(u8 *rp, s32 x, s32 y)
 
 /* DrawBorder(rp a0, border a1, left d0, top d1) (-108): each Border (LeftEdge 0, TopEdge 2, FrontPen 4, DrawMode 6,
  * Count 7, XY 8, NextBorder 12) drawn as Count - 1 lines through its XY pairs, offset by left/top and its own edges */
-void c_DrawBorder(u8 *rp, const u8 *b, s32 left, s32 top)
+void c_DrawBorder(u8 *rp, const u8 *b, s16 left, s16 top)
 {
     if (!rp || !c_TypeOfMem((u32)rp))
         return;

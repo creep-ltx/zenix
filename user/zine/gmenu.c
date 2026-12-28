@@ -142,7 +142,7 @@ static u8 *nth_menu(u8 *m, u32 n) { for (u32 k = 0; m && k < n; k++) m = (u8 *)P
 static u8 *nth_item(u8 *it, u32 n) { for (u32 k = 0; it && k < n; k++) it = (u8 *)P32(it, MI_Next); return it; }
 /* ItemAddress(menuStrip a0, menuNumber d0) (-144); a sub-item's number of an item without sub-items is the item itself
  * (measured on Kickstart 3.1, 2026-12-27; DesignWorks asks so) */
-u32 g_ItemAddress(u8 *strip, u32 num)
+u32 g_ItemAddress(u8 *strip, u16 num)
 {
     if (num == MENUNULL)
         return 0;
@@ -174,8 +174,8 @@ static void onoff(u8 *w, u32 num, int on)
     if (g)
         send(g);
 }
-void g_OnMenu(u8 *w, u32 num) { onoff(w, num, 1); }
-void g_OffMenu(u8 *w, u32 num) { onoff(w, num, 0); }
+void g_OnMenu(u8 *w, u16 num) { onoff(w, num, 1); }
+void g_OffMenu(u8 *w, u16 num) { onoff(w, num, 0); }
 
 /* a pick (13.3): check marks as Intuition sets them, then MENUPICK with the FULLMENUNUM; one pick a message */
 static void picked(struct gw *g, u32 mn, u32 in, u32 sn, u32 qual)

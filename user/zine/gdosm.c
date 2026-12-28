@@ -152,10 +152,9 @@ s32 g_SetFileSize(u32 fh, s32 pos, s32 mode)
 }
 /* SplitName(name d1, separator d2, buf d3, oldpos d4, size d5) (-414): the part from oldpos to the separator into buf;
  * the next part's place, -1 after the last */
-s32 g_SplitName(const char *s, u32 sep, char *b, s32 at, s32 size)
+s32 g_SplitName(const char *s, u8 sep, char *b, s16 at, s32 size)
 {
     s32 n = 0;
-    at = (s16)at;
     for (; s[at] && (u8)s[at] != (u8)sep; at++)
         if (n < size - 1)
             b[n++] = s[at];

@@ -716,7 +716,7 @@ static void zs_need(void)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
     zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
                             gx_now, getenv("ZINE_GDEBUG") != 0, 0, 0xFFFF, 0, 0, 0, gx_way_keep, G.name,
-                            gx_canvas_at };
+                            gx_canvas_at, gx_cover };
     gx_way_read(&zs_rt);
     const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
     if (!o || o->abi != ZS_ABI) {
@@ -935,8 +935,7 @@ static void bases(void)
 }
 
 /* ---- the kernel's faults (K2) and Unix signals ---- */
-static void say_need(const char *what, u32 pc) __attribute__((noreturn));
-static void say_need(const char *what, u32 pc)
+void gx_need(const char *what, u32 pc)
 {
     dprintf(2, "zine: %s needs the whole machine (%s at %x): zine -t %s\n", G.name, what, pc, G.name);
     sys_exit(3);
@@ -1006,7 +1005,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
     if (sig == SIGTERM)
         sys_exit(143);
     if (sig == SIGALRM || sig == SIGVTALRM) {   /* (22: the pretend interrupts, gres.c) */
-        gx_alarm(sig == SIGVTALRM, d1);         /* (the kernel's tick in d1) */
+        gx_alarm(sig == SIGVTALRM, d1, f[17]);         /* (the kernel's tick in d1) */
         return;
     }
     if (sig != SIGILL || f[0] < SIGFRAME_GUEST)
@@ -1016,8 +1015,30 @@ void gx_signal(int sig, u32 d1, u32 *f)
     if (vec == 2) {                     /* a write to DMACON, a sprite or a colour: dropped (22.14) */
         u32 next = skip_write(r, pc);
         if (!next)
-            say_need("a write to the custom chips", pc);
+            gx_need("a write to the custom chips", pc);
         f[17] = next;
+        return;
+    }
+    u32 h = vec - 33 < 15 ? *(volatile u32 *)(vec * 4) : 0;
+    if (h && !(h & 1) && h >> 19 != 31) {   /* trap #1 to #15 with a handler of the program's in page 0, not the ROM's (23.19) */
+        const u16 *q = (const u16 *)h;
+        u16 *t = (u16 *)(pc - 2);
+        if (q[0] == 0x4A79 && q[3] == 0x6600 && !*(const u16 *)*(const u32 *)(q + 1))
+            q += 5;                     /* (tst.w its flag, bne.w) */
+        if ((q[0] == 0x50AF || q[0] == 0x5CAF) && q[1] == 2 && q[2] == 0x4E73) {
+            u32 n = q[0] == 0x50AF ? 8 : 6;     /* Blitz Basic's, at every statement: step over n bytes and return. The
+                                                 * trap becomes a bra over them, so that each costs its signal once */
+            *t = (u16)(0x6000 | n);
+            sys3(103, GUEST_CACHE_OP, 0, 0);
+            f[17] = pc + n;
+            return;
+        }
+        u32 usp = r[15] -= 8;           /* the frame its rte takes, as Supervisor()'s (the 8 bytes between
+                                         * the signal's frame and the program's stack, guest_fault) */
+        *(u16 *)usp = f[18] & 0x1F;
+        *(u32 *)(usp + 2) = pc;
+        *(u16 *)(usp + 6) = (u16)(vec * 4);
+        f[17] = h;
         return;
     }
     if (vec == 8) {                     /* the privilege violation: what Supervisor()'s functions and old programs do */
@@ -1055,10 +1076,10 @@ void gx_signal(int sig, u32 d1, u32 *f)
             f[17] = pc + 2;
             return;
         }
-        say_need("a privileged instruction", pc);
+        gx_need("a privileged instruction", pc);
     }
-    say_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
-             vec == 10 ? "a line-A instruction" : "an illegal instruction", pc);
+    gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
+             vec == 10 ? "a line-A instruction" : vec > 32 ? "a trap instruction without a handler" : "an illegal instruction", pc);
 }
 
 static void signals(void)
@@ -1501,7 +1522,9 @@ int main(int argc, char **argv)
     sys3(103, GUEST_CACHE_OP, 0, 0);    /* the program's code and the jump tables written: the caches flushed */
     u32 top = P32(pr, ZO_Task_tc_SPUpper) - 4;
     P32(top, 0) = stack;                /* 4(sp) at the entry: the stack's size, as the CLI gives it */
+    P32(pr, ZO_Process_pr_ReturnAddr) = top;        /* ("just above the return address") */
     trace_lib(0);                       /* (exec is never opened: programs take it from address 4) */
+    gx_vecs();
     u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? 0 : (u32)args, wb ? 0 : k);
     gx_flush_all();
     if (getenv("ZINE_GDEBUG")) {

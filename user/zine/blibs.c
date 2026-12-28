@@ -36,9 +36,9 @@ u32 c_AllocSignal(u32 n)
     return (u32)-1;
 }
 
-void c_FreeSignal(u32 n)
+void c_FreeSignal(s8 n)
 {
-    if ((s32)n >= 0 && n < 32)
+    if (n >= 0 && n < 32)
         TASK(tc_SigAlloc, u32) &= ~(1u << n);
 }
 
@@ -1987,20 +1987,20 @@ void c_LoadView(u32 view)
     zb_blank_view();
 }
 
-void c_SetRGB4(u32 n, u32 r, u32 g, u32 bl)
+void c_SetRGB4(u16 n, u8 r, u8 g, u8 bl)
 {
     if (n < 32)
         COLOR(n) = (u16)((r & 15) << 8 | (g & 15) << 4 | (bl & 15));
 }
 
-void c_LoadRGB4(const u16 *c, u32 n)
+void c_LoadRGB4(const u16 *c, u16 n)
 {
     for (u32 i = 0; i < n && i < 32; i++)
         COLOR(i) = c[i];
 }
 
 /* graphics' bitmaps (the RKRM autodocs; offsets amigaofs.h): plain data, and planes in chip RAM */
-void c_InitBitMap(u8 *bm, u32 depth, u32 width, u32 height)
+void c_InitBitMap(u8 *bm, u8 depth, u16 width, u16 height)
 {
     *(u16 *)(bm + ZO_BitMap_BytesPerRow) = (u16)(((width + 15) >> 4) * 2);
     *(u16 *)(bm + ZO_BitMap_Rows) = (u16)height;
@@ -2012,8 +2012,8 @@ void c_InitBitMap(u8 *bm, u32 depth, u32 width, u32 height)
 #define RASSIZE(w, h) ((u32)(h) * (((u32)(w) + 15) >> 3 & ~1u))
 /* MEMF_CHIP, and cleared: AmigaOS's AllocRaster does not promise it, but after a boot its chip RAM is mostly zeros and
  * programs show rows they never draw; ZINE's chip RAM still holds Zenix's old data */
-u32 c_AllocRaster(u32 w, u32 h) { return zx_AllocMem(RASSIZE(w, h), 2 | 1 << 16); }
-void c_FreeRaster(u32 p, u32 w, u32 h) { if (p) zx_FreeMem(p, RASSIZE(w, h)); }
+u32 c_AllocRaster(u16 w, u16 h) { return zx_AllocMem(RASSIZE(w, h), 2 | 1 << 16); }
+void c_FreeRaster(u32 p, u16 w, u16 h) { if (p) zx_FreeMem(p, RASSIZE(w, h)); }
 
 /* InitRastPort: the RKRM's defaults (all pens and pointers 0 but Mask 0xFF, FgPen and AOlPen 1, JAM2, a solid line
  * pattern; RastPort 100 bytes: Mask 24, FgPen 25, AOlPen 27, DrawMode 28, linpatcnt 30, Flags 32, LinePtrn 34) */
@@ -2188,7 +2188,7 @@ static int cl_mine(const u8 *cl)
     return n && c_TypeOfMem((u32)cl + CL_HDR + 6 * n + 7) && *(const u32 *)(cl + CL_HDR + 6 * n) == ZUCL &&
            *(const u32 *)(cl + CL_HDR + 6 * n + 4) == n;
 }
-u32 c_UCopperListInit(u8 *ucl, u32 n)
+u32 c_UCopperListInit(u8 *ucl, u16 n)
 {
     u8 *cl = ucl ? cl_new(n & 0xFFFF) : 0;
     if (cl)
@@ -2202,13 +2202,13 @@ static u8 *ucl_ins(u8 *ucl)             /* the instruction at the block's CopPtr
         return 0;
     return *(u8 **)(cl + 16);
 }
-void c_CMove(u8 *ucl, u32 reg, u32 val)
+void c_CMove(u8 *ucl, u32 reg, u16 val)
 {
     u8 *i = ucl_ins(ucl);
     if (i)
         *(u16 *)i = 0, *(u16 *)(i + 2) = (u16)reg, *(u16 *)(i + 4) = (u16)val;
 }
-void c_CWait(u8 *ucl, u32 v, u32 h)
+void c_CWait(u8 *ucl, u16 v, u16 h)
 {
     u8 *i = ucl_ins(ucl);
     if (i)
@@ -2615,7 +2615,7 @@ void c_MakeScreen(u8 *sc)
         show_screen(sc);
     }
 }
-void c_MoveScreen(u8 *sc, s32 dx, s32 dy) { (void)sc, (void)dx, (void)dy; }
+void c_MoveScreen(u8 *sc, s16 dx, s16 dy) { (void)sc, (void)dx, (void)dy; }
 
 /* a View of the program's own (graphics' InitView/InitVPort/MakeVPort/MrgCop/LoadView, 16.13): its first ViewPort shown
  * as ZINE shows a screen, from a screen of ZINE's own made for it (the ViewPort copied in: its RasInfo, BitMap,
@@ -2680,7 +2680,7 @@ s32 c_GetRGB4(const u8 *cm, u32 i)
     u16 *t = cm_tab(cm, i, 0);
     return t ? (s32)(*t & 0xFFF) : -1;
 }
-void c_SetRGB4CM(u8 *cm, u32 i, u32 r, u32 g, u32 b)
+void c_SetRGB4CM(u8 *cm, u16 i, u8 r, u8 g, u8 b)
 {
     u16 *t = cm_tab(cm, i, 0), *lo = cm_tab(cm, i, 1);
     if (t)

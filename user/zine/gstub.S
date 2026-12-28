@@ -166,7 +166,12 @@ gs_Disable:
     move.l  4.w,%a0
     addq.b  #1,294(%a0)
     move.l  (%sp)+,%a0
-    rts
+    tst.b   gx_watching             /* (23.19: does it take the machine over? gx_alarm looks) */
+    bne.s   1f
+    movem.l %d0-%d1/%a0-%a1,-(%sp)
+    jsr     gx_watch
+    movem.l (%sp)+,%d0-%d1/%a0-%a1
+1:  rts
 gs_Permit:
     movem.l %d0-%d1/%a0-%a1,-(%sp)
     move.l  4.w,%a0

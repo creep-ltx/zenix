@@ -1891,7 +1891,8 @@ long guest_call(u32 op, u32 a, u32 b)
     u8 *f = 0;
     if (fpu_kind && !c->fpu && !(f = fpu_area()))
         return -ENOMEM;                 /* K3, D105 5.3: every guest is an FPU user on a machine with an FPU */
-    /* K1 under D60: page 0, read only: a page of its own that holds nothing but the long at 4. Never the real one
+    /* K1 under D60: page 0: a page of its own that holds nothing but the long at 4, the program's to write since D57 23.19
+     * (its trap vectors, a pointer that is NULL). Never the real one
      * (audit 2026-12-24 ZINE-03): a keyboard without the reset warning (A500, A600, A1200) resets at once, and the ROM
      * would believe an ExecBase the guest had finished after this call: its ColdCapture run in supervisor mode */
     if (mmu_on) {
@@ -1913,7 +1914,7 @@ long guest_call(u32 op, u32 a, u32 b)
         }
         c->gcia = (u32)q;
         c->g0 = (u32)z;
-        if (!z || !q || mmu_grant(c, 0, MMU_PG, G_RO) < 0) {
+        if (!z || !q || mmu_grant(c, 0, MMU_PG, 0) < 0) {
             mem_free(z);
             mem_free(q);
             c->g0 = c->gcia = 0;

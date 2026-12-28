@@ -68,6 +68,8 @@ typedef signed char s8;
 #define SC_Title 22
 #define SC_DefaultTitle 26
 #define SC_BarHeight 30
+#define SC_DetailPen 330
+#define SC_BlockPen 331
 #define SC_WBorTop 35
 #define SC_WBorLeft 36
 #define SC_WBorRight 37
@@ -339,7 +341,12 @@ s32 gx_ints(u32 now);                   /* gres.c: the pretend interrupts that a
 extern u8 gx_async;                     /* gres.c: inside an interrupt that cut the program (or the runtime) anywhere */
 void gx_defer(u32 what, u8 *a, u32 b);  /* a Signal (0), PutMsg (1) or ReplyMsg (2) from there: done by gx_deferred */
 void gx_deferred(void);
-void gx_alarm(int timer, u32 now);               /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
+void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
+void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
+extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
+void gx_watch(void);
+void gx_vecs(void);
+extern u32 gx_shown;                    /* gintui.c: the tick of the last flush */
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */
 #define GUEST_CHIPS_OP 4                /* kernel.h: the custom chips' page for this guest (22) */
@@ -422,7 +429,7 @@ void gx_sleeper(u8 *task, u32 at);      /* SIGF_SINGLE to task at the tick at */
 void gx_vsleeper(u8 *task, u32 vc);     /* ... when the vertical-blank count reaches vc (WaitTOF, 21.1) */
 u32 c_FindTask(const char *name);
 u32 c_AllocSignal(u32 n);
-void c_FreeSignal(u32 n);
+void c_FreeSignal(s8 n);
 void c_Signal(u8 *task, u32 sigs);
 u32 c_Wait(u32 mask);
 u32 c_SetSignal(u32 nw, u32 mask);
@@ -439,6 +446,9 @@ void gx_port_init(u8 *port, u8 *task, u32 sig);
 
 /* gdos.c */
 void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr);      /* gintui.c: a window on the screen's planes (22.13) */
+extern int gx_covered;                  /* (23.19) such windows with others over them in the planes now */
+void gx_cover(int d);
+void gx_uncover(u8 *ly);                /* layer ly's window whole in the planes before it is drawn on or read */
 void gx_dos_init(void);
 void gx_dos_root(u8 *port);               /* gdos.c: DosBase's RootNode and the list from it (22.11) */
 u32 gx_fh_new(int fd, int own);         /* a FileHandle on descriptor fd (a BPTR) */

@@ -151,6 +151,7 @@ struct zs {
     char pubname[MAXPUB + 1];
     struct zw *L[NZW];                  /* its windows from the back, backdrop windows first */
     struct zw *direct;                  /* (22.13) the one that draws on the screen's planes themselves, or 0 */
+    u8 over, bare;                      /* (23.19) others lie over it; the planes hold it whole now, without those */
     int nl;
     struct zw bar;
     struct zw *active;
@@ -184,6 +185,10 @@ struct zs {
                                          * screen's own: never given out) */
     u8 *curbm, *scrbm;                  /* the BitMap installed (Screen->RastPort's), the library's RastPort's own */
     u32 zmem;                           /* the fallback: a freed buffer's planes still shown (freed at the next change) */
+    u32 *rows;                          /* (23.19) the fallback: each shown line's sum at the last look, or 0 */
+    u32 looked, drew;                   /* ... when that was; when the program last drew through the system */
+    u16 every;                          /* ... ticks between two looks */
+    u8 own;                             /* ... 255: the program writes the planes itself; else looks that found nothing, to 8 */
     u8 penref[256];                     /* (21.5) ObtainPen's pens: how many hold each (255: exclusive) */
 };
 static struct zs *scrs[NSCR];          /* each allocated while it is open (none in the library's file) */
@@ -318,14 +323,24 @@ static void complement(struct zs *s, R r)
             rowset((u16 *)(plane(s, k) + (u32)y * s->bpr), r.x0, r.x1 - r.x0, 0, 1);
     mark(s, r);
 }
-/* a layer's canvas into the screen at r (the screen's coordinates, inside the layer) */
+/* a layer's canvas into the screen at r (the screen's coordinates, inside the layer); the window drawing on the screen
+ * itself is there already, and while the planes are bare the others wait for cover (bmove 0). bmove 1: always copied, not
+ * shown; 2: the other way, the screen into the canvas */
+static int bmove;
 static void put(struct zs *s, struct zw *w, R r)
 {
     r = isect(isect(isect(r, wrect(w)), srect(s)), rect(w->x, w->y, w->x + w->c.w, w->y + w->c.h));
     if (empty(r) || !w->c.planes)       /* (the canvas: a resize that failed for memory keeps the old one) */
         return;
     int sx = r.x0 - w->x, sy = r.y0 - w->y, n = r.x1 - r.x0, sw = w->c.bpr / 2;
-    for (int k = 0; k < s->depth && w != s->direct; k++)     /* (a direct window's pixels are there already) */
+    if (bmove == 2) {
+        for (int k = 0; k < w->c.depth && k < s->depth; k++)
+            for (int y = 0; y < r.y1 - r.y0; y++)
+                rowcopy((u16 *)(w->c.planes + (u32)k * w->c.pstride + (u32)(sy + y) * w->c.bpr), sx,
+                        (const u16 *)(plane(s, k) + (u32)(r.y0 + y) * s->bpr), s->bpr / 2, r.x0, n);
+        return;
+    }
+    for (int k = 0; k < s->depth && (bmove || (w != s->direct && (!s->bare || w->isbar))); k++)
         for (int y = r.y0; y < r.y1; y++) {
             u16 *d = (u16 *)(plane(s, k) + (u32)y * s->bpr);
             if (k < w->c.depth)
@@ -334,7 +349,8 @@ static void put(struct zs *s, struct zw *w, R r)
             else
                 rowset(d, r.x0, n, 0, 0);
         }
-    mark(s, r);
+    if (!bmove)
+        mark(s, r);
 }
 
 /* ---- the layers' order from the back: the bar behind everything after ShowTitle(FALSE), else in front of the
@@ -426,37 +442,82 @@ static void show(struct zw *w, R r)     /* r in the window's coordinates */
     if (idx >= 0 && !empty(r))
         show_rec(s, P, np, idx, idx + 1, r);
 }
-/* ---- a window that draws on the screen itself (22.13) ----
- * On an Amiga a window has no picture of its own: a program with one window as big as its screen draws through the
- * window's RastPort and the screen's, or into the planes, and it is one picture. So such a window, while it is alone
- * and nothing lies over it, gets the screen's planes for its canvas (and is never copied). Its own canvas takes the
- * picture back before a second window, a menu, a drag or a screen buffer comes. */
+/* ---- a window that draws on the screen itself (22.13, 23.19) ----
+ * On an Amiga a window has no picture of its own: a program with one window over most of its screen draws through the
+ * window's RastPort and the screen's, or into the planes, and it is one picture. So the backmost window, when it is half
+ * the screen or more, gets the screen's planes for its canvas (and is never copied). Its own canvas takes the picture
+ * back before the windows change, a menu, a drag or a screen buffer comes.
+ * Other windows may lie over it on a screen shown in a desktop window. The planes then have two states: covered (what is
+ * shown), and bare, the backmost window whole. The runtime asks for bare (c_uncover) before that window is drawn on or
+ * read; cover puts the others back before the picture is shown. The part under them is kept in its own canvas. */
+static void covers(struct zs *s, struct zw *w, int how)       /* where others lie over the direct window: w moved, or (0) they */
+{
+    struct zw *d = s->direct, *P[NZW + 1];
+    int np = order(s, P);
+    bmove = how;
+    for (int i = 0; i < s->nl; i++)
+        if (s->L[i] != d) {
+            if (w)
+                put(s, w, isect(wrect(s->L[i]), wrect(d)));
+            else
+                refresh_rec(s, P, np, isect(wrect(s->L[i]), srect(s)));
+        }
+    bmove = 0;
+}
+static void cover(struct zs *s)
+{
+    if (!s->bare)
+        return;
+    s->bare = 0;
+    covers(s, s->direct, 2);
+    covers(s, 0, 1);
+    rt->covered(1);
+}
+static void c_uncover(int id)
+{
+    struct zw *w = of_win(id);
+    if (!w || w->s->direct != w || !w->s->over || w->s->bare)
+        return;
+    covers(w->s, w, 1);
+    w->s->bare = 1;
+    rt->covered(-1);
+}
 static void direct_off(struct zs *s, int keep)
 {
     struct zw *w = s->direct;
     if (!w)
         return;
-    s->direct = 0;
-    u32 n = w->c.bpr < s->bpr ? w->c.bpr : s->bpr;
-    for (int k = 0; keep && k < s->depth; k++)
-        for (int y = 0; y < s->h; y++)
-            lcopy((u8 *)w->c.planes + (u32)k * w->c.pstride + (u32)y * w->c.bpr, plane(s, k) + (u32)y * s->bpr, n);
+    cover(s);
+    if (keep) {
+        bmove = 2;
+        show(w, rect(0, 0, w->w, w->h));
+        bmove = 0;
+    }
+    if (s->over)
+        rt->covered(-1);
+    s->direct = 0, s->over = 0;
     rt->canvas(w->id, 0, 0, 0);
 }
 static int has_buffers(const struct zs *s);
 static void direct_on(struct zs *s)
 {
-    struct zw *w = s->nl == 1 ? s->L[0] : 0;
-    if (s->direct || !w || !w->known || w->x || w->y || w->w != s->w || w->h != s->h || w->c.w != s->w ||
-        w->c.h != s->h || w->c.depth != s->depth || !w->c.planes || (w->backdrop && s->showtitle && !s->quiet) ||
+    struct zw *w = s->nl ? s->L[0] : 0;
+    if (s->direct || !w || !w->known || (w->x & 15) || w->x < 0 || w->y < 0 || w->x + w->w > s->w || w->y + w->h > s->h ||
+        (u32)w->w * w->h * 2 < (u32)s->w * s->h || w->c.w != w->w || w->c.h != w->h || w->c.depth != s->depth ||
+        !w->c.planes || (w->backdrop && s->showtitle && !s->quiet && w->y <= s->barh) || (s->nl > 1 && s->mode != 2) ||
         busy(s) || s->curbm != s->sc + SC_BitMap || has_buffers(s))
         return;
     for (int k = 1; k < s->depth; k++)
         if (s->pp[k] != s->pp[0] + (u32)k * s->pstride)
             return;                     /* (a BitMap of the program's with its planes anywhere) */
-    put(s, w, wrect(w));
+    show(w, rect(0, 0, w->w, w->h));
     s->direct = w;
-    rt->canvas(w->id, s->pp[0], s->pstride, s->bpr);
+    for (int i = 1; i < s->nl; i++)
+        if (!empty(isect(wrect(s->L[i]), wrect(w))))
+            s->over = 1;
+    if (s->over)
+        rt->covered(1);
+    rt->canvas(w->id, s->pp[0] + (u32)w->y * s->bpr + (u32)w->x / 8, s->pstride, s->bpr);
 }
 /* everything in r painted again after the drag or the menu (a background part too): kept as the bar's held
  * rectangle, whose coordinates are the screen's (the bar is at 0, 0), and painted whole by unhold */
@@ -757,7 +818,9 @@ static void win_shut(struct zs *s)      /* the window (and the overlay) and its 
         FreeVec(s->band);
     if (s->argb)
         FreeVec(s->argb);
-    s->band = 0, s->argb = 0, s->deep = 0;
+    if (s->rows)
+        FreeVec(s->rows);
+    s->band = 0, s->argb = 0, s->rows = 0, s->deep = 0;
 }
 static int win_open(struct zs *s, int front)
 {
@@ -1666,9 +1729,11 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
             move_to(w, (s16)(a2 >> 16), (s16)(a2 & 0xFFFF), a3 ? (int)(a3 >> 16) : 0, a3 ? (int)(a3 & 0xFFFF) : 0);
             return 0;
         case WS_STACK:
+            direct_off(w->s, 1);
             unstack(w->s, w);
             stack_in(w->s, w, a2 != 0);
             refresh(w->s, wrect(w));
+            direct_on(w->s);
             return 0;
         case WS_FLAGS:
             w->rmb = (a2 & WF_RMB) != 0;
@@ -1737,13 +1802,16 @@ static int frame_press(struct zw *w, int part)
         for (int j = i + 1; j < s->nl; j++)
             if (s->L[j]->backdrop == w->backdrop && !empty(isect(wrect(s->L[j]), wrect(w))))
                 covered = 1;
+        direct_off(s, 1);
         unstack(s, w);
         stack_in(s, w, !covered);
         refresh(s, wrect(w));
+        direct_on(s);
         return 0;
     }
     if ((part != FP_TITLE && part != FP_SIZE) || dr.w)
         return -EINVAL;
+    direct_off(s, 1);
     dr.w = w, dr.kind = part == FP_TITLE ? 1 : 2, dr.ox = s->mx, dr.oy = s->my;
     dr.cur = wrect(w);
     outline(s, dr.cur);
@@ -1780,6 +1848,7 @@ static void drag_abort(void)
     outline(s, dr.cur);
     dr.w = 0;
     unhold(s);
+    direct_on(s);
 }
 
 /* ---- menus on the screen's bar (20.4): the runtime's menu text (DPY_MENU's bytes) drawn here ---- */
@@ -2178,10 +2247,9 @@ static void close_ask(struct zs *s)     /* the active window's close gadget pres
 }
 /* (22.8) the user's key: window <-> the whole display on a deep screen; on the chips a screen of the display's own <->
  * a desktop window, when its planes are the chips' and no buffer of the program's is installed */
-static void switch_way(struct zs *s)
+static void switch_way1(struct zs *s)
 {
     int to, r;
-    menu_abort(), drag_abort();
     if (s->mode == 2 && s->deep) {
         to = wfull(s) ? ZSW_WINDOW : ZSW_FULL;
         r = 0;
@@ -2219,6 +2287,13 @@ static void switch_way(struct zs *s)
     way = to;
     relink();
     rt->keep(to);
+}
+static void switch_way(struct zs *s)
+{
+    menu_abort(), drag_abort();
+    direct_off(s, 1);
+    switch_way1(s);
+    direct_on(s);
 }
 static int switch_key(struct zs *s, const struct dpyev *e)
 {
@@ -2713,11 +2788,89 @@ static void c_bmdirty(u8 *bm, int x0, int y0, int x1, int y1)
                 mark(scrs[i], rect(x0, y0, x1, y1));
         }
 }
+/* (23.19) A program that writes its screen's planes itself (FileMaster's lists) says so to nobody. So each shown line has
+ * a sum, looked at again when the program has been quiet for a while: the lines that changed are shown. What the program
+ * drew through the system changed its lines too and is shown a second time, unless eight looks found that nothing else
+ * had changed: then those lines' sums are taken when they are shown. A look costs at most some 3% of the time. */
+static u32 sum(const u8 *p, u32 n, u32 h)
+{
+    const u32 *q = (const u32 *)p;
+    for (; n >= 4; n -= 4)
+        h = (h << 1 | h >> 31) + *q++;
+    return n ? (h << 1 | h >> 31) + *(const u16 *)q : h;
+}
+static R look(struct zs *s, int y0, int y1)     /* the lines y0 to y1 of the shown part: those whose sum is another now */
+{
+    int top = s->deep ? s->ry : 0, a = -1, b = 0;
+    u32 n = (u32)(s->w + 15) / 16 * 2;
+    for (int y = y0; y < y1; y++) {
+        u32 h = 0;
+        for (int k = 0; k < s->depth; k++)
+            h = sum(plane(s, k) + (u32)y * s->bpr, n, h);
+        if (s->rows[y - top] != h) {
+            s->rows[y - top] = h;
+            a = a < 0 ? y : a;
+            b = y + 1;
+        }
+    }
+    return rect(0, a < 0 ? 0 : a, s->w, b);
+}
+static u32 shown(struct zs *s, R r)     /* the sum of what the window has of the lines r */
+{
+    u32 h = 0;
+    if (s->deep)
+        return sum((u8 *)(s->argb + 256 + (u32)(r.y0 - s->ry) * s->vw), (u32)(r.y1 - r.y0) * s->vw * 4, 0);
+    u32 row = (u32)(s->dw + 15) / 16 * 2;
+    for (int k = 0; k < s->ddepth; k++)
+        h = sum(s->band + ((u32)k * s->dh + (u32)r.y0) * row, (u32)(r.y1 - r.y0) * row, h);
+    return h;
+}
+static void looks(struct zs *s)
+{
+    int top = s->deep ? s->ry : 0, n = s->deep ? s->vh : s->dh;
+    if (top + n > s->h)
+        n = s->h - top;
+    if (n <= 0 || !s->fwin || (!s->rows && !(s->rows = (u32 *)AllocVec((u32)(s->deep ? s->vh : s->dh) * 4, MEMF_PUBLIC | MEMF_CLEAR))))
+        return;
+    u32 now = rt->now();
+    if (s->isdirty) {
+        if (s->own == 8) {
+            R r = isect(rect(0, s->dy0, s->w, s->dy1), rect(0, top, s->w, top + n));
+            if (!empty(r))
+                look(s, r.y0, r.y1);
+        }
+        s->every = 10;
+        s->drew = now;
+        if (s->own == 8 || now - s->looked < 300)
+            return;
+    } else if (now - s->looked < s->every || now - s->drew < 10)
+        return;
+    win_flush(s);
+    R r = look(s, top, top + n);
+    s->looked = rt->now();
+    u32 cost = (s->looked - now) * 30;
+    if (empty(r)) {
+        s->every = (u16)(s->every < 50 ? s->every * 2 + 1 : 100);
+    } else {
+        u32 h = shown(s, r);
+        mark(s, r);
+        win_flush(s);
+        if (h != shown(s, r))
+            s->own = 255, s->every = 5;
+        else if (s->own < 8)
+            s->own++;
+    }
+    if (s->every < cost)
+        s->every = (u16)(cost < 1000 ? cost : 1000);
+}
 static void c_flush(void)
 {
     for (int i = 0; i < NSCR; i++)
-        if (scrs[i] && scrs[i]->mode == 2)
+        if (scrs[i] && scrs[i]->mode == 2) {
+            cover(scrs[i]);
+            looks(scrs[i]);
             win_flush(scrs[i]);
+        }
 }
 static int c_publock(u8 *sc, int d)
 {
@@ -2729,7 +2882,7 @@ static int c_publock(u8 *sc, int d)
     return s->locks;
 }
 static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush,
-                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree };
+                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree, c_uncover };
 
 /* zs_setup (-30, private): the runtime's half; the answer the library's */
 u32 c_zs_setup(const struct zs_rt *r)
@@ -2789,7 +2942,7 @@ u32 c_CloseScreen(u8 *sc)
     return 1;
 }
 /* ShowTitle(screen a0, showIt d0) (-282): the bar in front of the backdrop windows, or behind them */
-void c_ShowTitle(u8 *sc, u32 on)
+void c_ShowTitle(u8 *sc, u16 on)
 {
     struct zs *s = of_screen(sc);
     if (!s || !on == !s->showtitle)
@@ -2802,7 +2955,7 @@ void c_ShowTitle(u8 *sc, u32 on)
 }
 /* PubScreenStatus(screen a0, flags d0) (-552): PSNF_PRIVATE 1 set or cleared; the answer the old flags in bit 0 of
  * a result whose bit 0 is 1 on success (the autodoc: 0 when the screen cannot be made private) */
-u32 c_PubScreenStatus(u8 *sc, u32 fl)
+u32 c_PubScreenStatus(u8 *sc, u16 fl)
 {
     struct zs *s = of_screen(sc);
     if (!s || !s->ispub)
@@ -2851,7 +3004,7 @@ u32 c_RethinkDisplay(void)
 void c_ScrollVPort(u8 *vp) { struct zs *s = of_vpcm(vp); if (s) scroll(s); }
 /* QueryOverscan(displayID a0, rect a1, type d0) (-474): the mode's nominal size (no overscan here) */
 static int mode_dims(u32 id, int *w, int *h, int *depth);
-u32 c_QueryOverscan(u32 id, s16 *r, u32 type)
+u32 c_QueryOverscan(u32 id, s16 *r, u16 type)
 {
     (void)type;
     int w, h, d;
@@ -2860,7 +3013,7 @@ u32 c_QueryOverscan(u32 id, s16 *r, u32 type)
     r[0] = r[1] = 0, r[2] = (s16)(w - 1), r[3] = (s16)(h - 1);
     return 1;
 }
-void c_MoveScreen(u8 *sc, s32 dx, s32 dy) { (void)sc, (void)dx, (void)dy; }     /* (displayd's screens do not move) */
+void c_MoveScreen(u8 *sc, s16 dx, s16 dy) { (void)sc, (void)dx, (void)dy; }     /* (displayd's screens do not move) */
 void c_ScreenPosition(u8 *sc, u32 fl, s32 a, s32 b, s32 c, s32 d) { (void)sc, (void)fl, (void)a, (void)b, (void)c, (void)d; }
 
 /* ---- the display database (graphics -792 on): the modes displayd shows, PAL or NTSC as the machine ---- */

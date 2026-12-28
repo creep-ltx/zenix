@@ -947,7 +947,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
         P16(g, GG_Type) = GTYP_GADTOOLS | GTYP_STRGADGET;
         P16(g, GG_Activation) = GACT_RELVERIFY | (kind == INTEGER ? GACT_LONGINT : 0);
         int oh = (s16)P16(g, GG_Height), ih = oh > 14 ? oh - 6 : 8;    /* (a line of text at least: 12 high has 2 above, 23.18) */
-        t->total = (s16)oh, t->off = (s16)(oh > ih ? (oh - ih) / 2 : 0);        /* the ridge's height and its room above */
+        t->total = (s16)oh, t->off = (s16)(oh > ih ? (oh - ih + 1) / 2 : 0);        /* the ridge's height and its room above */
         P16(g, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(g, GG_Top) = (u16)(P16(g, GG_Top) + t->off);
         P16(g, GG_Width) = (u16)(P16(g, GG_Width) - 12);
         P16(g, GG_Height) = (u16)ih;
@@ -1079,7 +1079,7 @@ void g_GT_RefreshWindow(u8 *w, u8 *req)
             gt_draw(g, q);
 }
 void g_GT_BeginRefresh(u8 *w) { (void)w; }
-void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
+void g_GT_EndRefresh(u8 *w, u16 done) { (void)w, (void)done; }
 
 /* DrawBevelBoxA(rport a0, left d0, top d1, width d2, height d3, tags a1) (-120): a raised or recessed box; GTBB_Scale's
  * place in the design font's cells (as NG_GRIDLAYOUT's), GTBB_FrameType's ridge (a string gadget's double edge) and
@@ -1094,16 +1094,15 @@ void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
 #define BBFT_ICONDROPBOX 3
 #define BBFT_CTXTFRAME 7
 u32 g_ScaleGadgetRectA(u8 *ng, const u32 *tags);
-void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
-u32 g_Text(u8 *rp, const u8 *str, u32 n);
+void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
+u32 g_Text(u8 *rp, const u8 *str, u16 n);
 u32 g_OpenFont(const u8 *ta);
-void g_DrawBevelBoxA(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u32 *tags)
+void g_DrawBevelBoxA(u8 *rp, s16 x, s16 y, s16 w, s16 h, const u32 *tags)
 {
     if (!rp)
         return;
 #define BBT(t, d) c_GetTagData((t), (d), (zu32 *)tags)
     u8 *vi = (u8 *)BBT(GT_VisualInfo, 0);
-    x = (s16)x, y = (s16)y, w = (s16)w, h = (s16)h;
     if (BBT(GTBB_Scale, 0)) {
         u8 ng[30];
         memset(ng, 0, sizeof ng);

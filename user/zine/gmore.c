@@ -73,15 +73,15 @@ void g_ColdReboot(void)
 }
 
 /* ---- graphics ---- */
-void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
+void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
 void g_ClearEOL(u8 *rp);
-void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w, s32 h);
-s32 g_BltBitMap(const u8 *s, s32 sx, s32 sy, u8 *d, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask, u8 *tmp);
-void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt);
-void g_ClipBlit(u8 *srp, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt);
+void g_BltTemplate(const u8 *src, s16 xs, s16 mod, u8 *rp, s16 xd, s16 yd, s16 w, s16 h);
+s32 g_BltBitMap(const u8 *s, s16 sx, s16 sy, u8 *d, s16 dx, s16 dy, s16 w, s16 h, u8 mt, u8 mask, u8 *tmp);
+void g_BltBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt);
+void g_ClipBlit(u8 *srp, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt);
 u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr);
 void g_FreeBitMap(u8 *bm);
-s32 g_WritePixel(u8 *rp, s32 x, s32 y);
+s32 g_WritePixel(u8 *rp, s16 x, s16 y);
 
 static u8 *rp_bm(u8 *rp) { return rp ? (u8 *)P32(rp, RP_BitMap) : 0; }
 /* a RastPort's drawing area: its layer's size, or its BitMap's */
@@ -120,9 +120,8 @@ u32 g_VBeamPos(void)
     return line = (line + 7) % 312;
 }
 /* BltPattern(rp a1, mask a0, xMin d0, yMin d1, xMax d2, yMax d3, maskBPR d4) (-312) */
-void g_BltPattern(u8 *rp, const u8 *mask, s32 x0, s32 y0, s32 x1, s32 y1, s32 bpr)
+void g_BltPattern(u8 *rp, const u8 *mask, s16 x0, s16 y0, s16 x1, s16 y1, u16 bpr)
 {
-    x0 = (s16)x0, y0 = (s16)y0, x1 = (s16)x1, y1 = (s16)y1;
     if (!rp_bm(rp) || x1 < x0 || y1 < y0)
         return;
     if (mask)
@@ -133,10 +132,9 @@ void g_BltPattern(u8 *rp, const u8 *mask, s32 x0, s32 y0, s32 x1, s32 y1, s32 bp
 /* BltMaskBitMapRastPort(src a0, xSrc d0, ySrc d1, rp a1, xDest d2, yDest d3, xSize d4, ySize d5, minterm d6, mask a2)
  * (-636): the source where the mask (a plane of the source's shape) is set, complemented with minterm ANBC (0x20),
  * the destination kept elsewhere: a masked copy of the source, then the hole cut and the copy put in it */
-void g_BltMaskBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask)
+void g_BltMaskBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt, u32 mask)
 {
     u8 *bm = rp_bm(rp);
-    sx = (s16)sx, sy = (s16)sy, dx = (s16)dx, dy = (s16)dy, w = (s16)w, h = (s16)h;
     if (!s || !bm || !mask || w <= 0 || h <= 0)
         return;
     u32 depth = P8(bm, ZO_BitMap_Depth);
@@ -256,24 +254,24 @@ static s32 pix_get(u8 *rp, s32 x, s32 y, s32 w, s32 h, u8 *px, u32 mod)
  * ReadPixelArray8 (-780), WritePixelArray8 (-786): (rp a0, xstart d0, ystart d1, xstop d2, ystop d3, array a2, tempRP
  * a1), a line's bytes rounded up to 16; WriteChunkyPixels (-1056, V40): the bytes a line in d4. The temporary RastPort
  * is not needed here */
-s32 g_ReadPixelLine8(u8 *rp, s32 x, s32 y, s32 w, u8 *a) { return pix_get(rp, (s16)x, (s16)y, (u16)w, 1, a, 0); }
-s32 g_WritePixelLine8(u8 *rp, s32 x, s32 y, s32 w, const u8 *a)
+s32 g_ReadPixelLine8(u8 *rp, u16 x, u16 y, u16 w, u8 *a) { return pix_get(rp, (s16)x, (s16)y, (u16)w, 1, a, 0); }
+s32 g_WritePixelLine8(u8 *rp, u16 x, u16 y, u16 w, const u8 *a)
 {
     pix_put(rp, (s16)x, (s16)y, (u16)w, 1, a, 0);
     return (u16)w;
 }
-s32 g_ReadPixelArray8(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 *a)
+s32 g_ReadPixelArray8(u8 *rp, u16 x0, u16 y0, u16 x1, u16 y1, u8 *a)
 {
     s32 w = (s16)x1 - (s16)x0 + 1;
     return pix_get(rp, (s16)x0, (s16)y0, w, (s16)y1 - (s16)y0 + 1, a, (u32)(w + 15) & ~15u);
 }
-s32 g_WritePixelArray8(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, const u8 *a)
+s32 g_WritePixelArray8(u8 *rp, u16 x0, u16 y0, u16 x1, u16 y1, const u8 *a)
 {
     s32 w = (s16)x1 - (s16)x0 + 1, h = (s16)y1 - (s16)y0 + 1;
     pix_put(rp, (s16)x0, (s16)y0, w, h, a, (u32)(w + 15) & ~15u);
     return w > 0 && h > 0 ? w * h : 0;
 }
-void g_WriteChunkyPixels(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, const u8 *a, s32 bpr)
+void g_WriteChunkyPixels(u8 *rp, u16 x0, u16 y0, u16 x1, u16 y1, const u8 *a, s32 bpr)
 {
     pix_put(rp, (s16)x0, (s16)y0, (s16)x1 - (s16)x0 + 1, (s16)y1 - (s16)y0 + 1, a, (u32)bpr);
 }
@@ -281,13 +279,12 @@ void g_WriteChunkyPixels(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, const u8 *a, s3
 /* Flood(rp a1, mode d2, x d0, y d1) (-330): the area round x, y in FgPen: mode 1 every connected pixel of the first
  * one's pen, mode 0 up to the pen AOlPen; spans, each remembered by its first pixel; the ones done in a plane of bits
  * (the area pattern may leave a pixel its old pen) */
-s32 g_Flood(u8 *rp, u32 mode, s32 x, s32 y)
+s32 g_Flood(u8 *rp, u32 mode, s16 x, s16 y)
 {
     s32 w, h;
     if (!rp_bm(rp))
         return 0;
     area(rp, &w, &h);
-    x = (s16)x, y = (s16)y;
     if (x < 0 || y < 0 || x >= w || y >= h || w > 4096 || h > 4096)
         return 0;
     u32 bpr = ((u32)w + 7) / 8, dsz = bpr * (u32)h, cap = 4096, n = 0;
@@ -334,7 +331,7 @@ s32 g_Flood(u8 *rp, u32 mode, s32 x, s32 y)
 /* ---- intuition ---- */
 /* GetPrefs(buffer a0, size d0) (-132), GetDefPrefs (-126): struct Preferences (232 bytes) as Workbench 3.1's defaults:
  * topaz 8, the key repeat and the double click, the pointer's and the screen's colours, the printer's page */
-u32 g_GetPrefs(u8 *b, s32 n)
+u32 g_GetPrefs(u8 *b, s16 n)
 {
     static const struct { u8 o, z; u16 v; } set[] = {
         { 0, 1, 8 }, { 2, 2, 5 },                               /* FontHeight, BaudRate (9600) */

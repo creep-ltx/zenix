@@ -186,7 +186,7 @@ u32 g_BuildEasyRequestArgs(u8 *parent, const u8 *es, u32 idcmp, const u8 *args)
 
 /* SysReqHandler(window a0, idcmpPtr a1, waitInput d0) (-600): -2 no answer yet, -1 one of the program's IDCMP
  * classes came (its class at *idcmpPtr), else the answer */
-s32 g_SysReqHandler(u8 *w, u32 *idcmp, u32 wait)
+s32 g_SysReqHandler(u8 *w, u32 *idcmp, u16 wait)
 {
     struct rq *r = rq_of(w);
     if (!r)
@@ -269,7 +269,7 @@ u32 g_AutoRequest(u8 *parent, const u8 *body, const u8 *pos, const u8 *neg)
 /* DisplayAlert(number d0, string a0, height d1) (-90): the red box as a requester on the desktop. The string's lines
  * are x (a word), y (a byte), the text, 0 and a byte that says whether another follows. A recovery alert asks: TRUE for
  * the left button; a dead-end alert only tells (FALSE) */
-u32 g_DisplayAlert(u32 num, const u8 *s, u32 h)
+u32 g_DisplayAlert(u32 num, const u8 *s, u16 h)
 {
     (void)h;
     char *t = (char *)gx_alloc(TMAX, MEMF_PUBLIC | MEMF_CLEAR);

@@ -387,9 +387,10 @@ int mmu_access(const u8 *f, u32 fmt, u32 *a)
     return !(st & 0x100) ? ACC_CODE : st & 0x80 ? ACC_LOCK : st & 0x40 ? ACC_RD : ACC_WR;
 }
 
-/* D57 22.14: a guest's access that memory protection stopped and that does no harm. A write to DMACON, a sprite's
- * registers or a colour (what AmigaOS programs do in passing: no sprites while they measure, a colour of their own), or
- * to an A3000's chips (a look whether a value stays):
+/* D57 22.14: a guest's access that memory protection stopped and that does no harm. A write to DMACON,
+ * INTENA or INTREQ (old programs' own Disable and Enable, 23.19), a sprite's registers or a colour (what AmigaOS programs
+ * do in passing: no sprites while they measure, a colour of their own), or to an A3000's chips (a look whether a value
+ * stays):
  * 1 done, the write is dropped; 2: the CPU would run the instruction again, so the guest's handler steps over it. A
  * read of chip RAM that is not its own (SysInfo times it): 1, a page of nothing is there now and the read runs again.
  * 0: a fault as before (the other chip registers need the whole machine). fr: the CPU's frame. */
@@ -402,7 +403,7 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
     if (rd) {
         if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
             return 0;
-    } else if (fa != 0xDFF096u && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000)
+    } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000)
         return 0;
     if (fmt == 4)
         return rd ? 1 : 2;
@@ -439,13 +440,13 @@ int guest_fault(u32 *rb, u32 vf)
         int r = guest_access(c, fr, fmt);
         if (r != 2)
             return r;
-    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11) || (fmt != 0 && fmt != 2))
+    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11 && vec - 33 >= 15) || (fmt != 0 && fmt != 2))
         return 0;
     if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)
         return 0;                       /* zdb's breakpoint stays the debugger's */
     if (!(c->sig_catch & b) || (c->sig_block & b) || c->killed || c->exiting || !c->sig_entry)
         return 0;
-    u32 usp = get_usp(), f = (usp - SIGFRAME_GUEST) & ~3u;
+    u32 usp = get_usp(), f = (usp - SIGFRAME_GUEST - 8) & ~3u;   /* (8 under usp stay free: a trap's frame, 23.19) */
     if (f >= usp || !user_ok_wr(c, f, SIGFRAME_GUEST))
         return 0;
     struct sigframe *sf = (struct sigframe *)f;

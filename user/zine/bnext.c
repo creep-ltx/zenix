@@ -222,7 +222,7 @@ static s32 spr_take(s32 num, int pair, u32 ww)
     }
     return -1;
 }
-s32 c_GetSprite(u8 *ss, s32 num)
+s32 c_GetSprite(u8 *ss, s16 num)
 {
     s32 i = spr_take(num, 0, 1);
     if (ss_ok(ss))
@@ -231,7 +231,7 @@ s32 c_GetSprite(u8 *ss, s32 num)
         spr_widths();
     return i;
 }
-void c_FreeSprite(s32 num)
+void c_FreeSprite(s16 num)
 {
     if (num < 0 || num > 7 || !(sprites_taken & (1u << num)))
         return;
@@ -268,11 +268,10 @@ static void spr_pos(const u8 *vp, u8 *ss, s32 x, s32 y, int ext, u32 ww, int att
     d[ww] = (u16)((v1 & 0xFF) << 8 | ((d[ww] & 0x80) | (att ? 0x80 : 0)) | (v0 >> 8 & 1) << 2 | (v1 >> 8 & 1) << 1 |
                   (h & 1));
 }
-void c_MoveSprite(const u8 *vp, u8 *ss, s32 x, s32 y)
+void c_MoveSprite(const u8 *vp, u8 *ss, s16 x, s16 y)
 {
     if (!ss_ok(ss))
         return;
-    x = (s16)x, y = (s16)y;
     *(s16 *)(ss + 6) = (s16)x;
     *(s16 *)(ss + 8) = (s16)y;
     s32 n = ss_num(ss);
@@ -449,7 +448,7 @@ void c_FreeSpriteData(u8 *es)
  * 241) from -16, -14 (NTSC -10); OSCAN_MAX (3) and OSCAN_VIDEO (4) 368 x 283 (241) from -24, -14 (-10). Hires twice
  * as wide, superhires four times, interlace twice as tall. ZINE's own choice of values (the user's Overscan
  * preferences decide them under AmigaOS); TRUE, or FALSE for INVALID_ID or an unknown type. */
-u32 c_QueryOverscan(u32 id, s16 *r, s32 type)
+u32 c_QueryOverscan(u32 id, s16 *r, s16 type)
 {
     if (id == ~0u || !r || !c_TypeOfMem((u32)r) || type < 1 || type > 4)
         return 0;
@@ -473,7 +472,7 @@ void c_ActivateWindow(u8 *w) { if (w) zi_activate(w); }
 /* DisplayAlert(alertNumber d0, string a0, height d1) (-90): the alert's text in the program's output (each part: a
  * 16-bit x, an 8-bit y, the text, a continuation byte), answered as if the right mouse button was pressed: FALSE, as
  * a DEADEND_ALERT and a RECOVERY_ALERT that could not be shown both answer */
-u32 c_DisplayAlert(u32 num, const u8 *s, u32 h)
+u32 c_DisplayAlert(u32 num, const u8 *s, u16 h)
 {
     (void)h;
     zb_say("ZINE: the program shows an alert:");
@@ -512,7 +511,7 @@ u32 c_AllocRemember(u32 *key, u32 size, u32 flags)
     *key = (u32)r;
     return m;
 }
-void c_FreeRemember(u32 *key, u32 forget)
+void c_FreeRemember(u32 *key, u16 forget)
 {
     if (!key)
         return;

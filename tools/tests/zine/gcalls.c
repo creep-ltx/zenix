@@ -608,6 +608,41 @@ static void check_frame(void)
     C(Int, -72, _r[A0] = w);
 }
 
+/* a proportional gadget without PROPNEWLOOK has the window's own pens: the trough DetailPen, the knob and the frame
+ * BlockPen (23.19, measured on AmigaOS 3.2.1); -1 there means the screen's */
+static void check_oldprop(void)
+{
+    static u8 pi[22], im[20];
+    static u32 gd[11];
+    u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0x80000068, 3, 0x80000069, 2, 0x8000006B, 0x800, 0 };
+    u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+    wt[9] = wt[11] = 0xFFFFFFFFu;
+    u32 v = w ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0;
+    if (!v) {
+        ok("window's pens", 0, w, 0);
+        return;
+    }
+    u8 *g = (u8 *)gd;                   /* a Gadget: 10,20 120 x 12, GTYP_PROPGADGET, AUTOKNOB | FREEHORIZ */
+    *(s16 *)(g + 4) = 10, *(s16 *)(g + 6) = 20, *(s16 *)(g + 8) = 120, *(s16 *)(g + 10) = 12;
+    *(u16 *)(g + 14) = 1, *(u16 *)(g + 16) = 3, *(u32 *)(g + 18) = (u32)im, *(u32 *)(g + 34) = (u32)pi;
+    *(u16 *)pi = 3, *(u16 *)(pi + 2) = 0x4000, *(u16 *)(pi + 6) = 0x5000;
+    C(Int, -42, _r[A0] = w, _r[A1] = (u32)g, _r[D0] = 0xFFFF);
+    C(Int, -432, _r[A0] = (u32)g, _r[A1] = w, _r[A2] = 0, _r[D0] = 1);
+    u32 r = *(u32 *)(w + 50), p = rpx(r, 10, 26) << 8 | rpx(r, 15, 26) << 4 | rpx(r, 50, 26);
+    ok("window's pens", p == 0x232 && *(u16 *)(w + 98) == 0x302 && *(u16 *)(v + 98) == 1, p, *(u16 *)(v + 98));
+    /* a string gadget's text at its top, one line and whole characters cleared, whatever the gadget's size */
+    static u8 sb[8] = "HHHH", su[8];
+    static u32 si[9];
+    si[0] = (u32)sb, si[1] = (u32)su, *(s16 *)((u8 *)si + 10) = 8;
+    memset(g, 0, 44);
+    *(s16 *)(g + 4) = 10, *(s16 *)(g + 6) = 40, *(s16 *)(g + 8) = 61, *(s16 *)(g + 10) = 12, *(u16 *)(g + 16) = 4, *(u32 *)(g + 34) = (u32)si;
+    C(Gfx, -342, _r[A1] = r, _r[D0] = 3), C(Gfx, -306, _r[A1] = r, _r[D0] = 5, _r[D1] = 35, _r[D2] = 90, _r[D3] = 58);
+    C(Int, -42, _r[A0] = w, _r[A1] = (u32)g, _r[D0] = 0xFFFF);
+    C(Int, -432, _r[A0] = (u32)g, _r[A1] = w, _r[A2] = 0, _r[D0] = 1);
+    p = rpx(r, 11, 40) << 16 | rpx(r, 65, 47) << 12 | rpx(r, 66, 47) << 8 | rpx(r, 11, 48) << 4 | rpx(r, 11, 39);
+    ok("string's place", p == 0x10333, p, 0);
+    C(Int, -72, _r[A0] = v), C(Int, -72, _r[A0] = w);
+}
 static void rbox(u32 r, u32 pen, int x, int y)
 {
     C(Gfx, -342, _r[A1] = r, _r[D0] = pen);
@@ -643,8 +678,109 @@ static void check_onepic(void)
     ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
+/* the same with a backdrop window below the bar and another window over it all the time, on a screen in a desktop window
+ * (23.19): what is written into the planes stays, what is drawn under the other window is there when that one goes */
+static void byhand(u32 s, int x, int y)
+{
+    u8 *bm = (u8 *)(s + 184);
+    for (int k = 0; k < 2; k++)
+        *(u8 *)(*(u32 *)(bm + 8 + 4 * k) + (u32)y * *(u16 *)bm + (u32)x / 8) = 0xFF;
+}
+static void check_over(void)
+{
+    u32 st[] = { 0x80000023, 640, 0x80000024, 200, 0x80000025, 2, 0x80000032, 0x8000, 0 };
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 wt[] = { 0x80000064, 0, 0x80000065, 12, 0x80000066, 640, 0x80000067, 188, 0x80000070, s, 0x8000006B, 0x900, 0 };
+    u32 vt[] = { 0x80000064, 100, 0x80000065, 50, 0x80000066, 120, 0x80000067, 60, 0x80000070, s, 0 };
+    u32 w = s ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0, v = w ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)vt) : 0;
+    if (!v) {
+        ok("written over", 0, s, w);
+        return;
+    }
+    u32 sr = s + 84, wr = *(u32 *)(w + 50), vr = *(u32 *)(v + 50);
+    C(Dos, -198, _r[D1] = 10);
+    byhand(s, 40, 32);
+    rbox(wr, 1, 60, 20), rbox(wr, 1, 20, 10), rbox(wr, 1, 60, 40);     /* (around it) */
+    C(Dos, -198, _r[D1] = 10);
+    ok("written over", rpx(sr, 41, 32) == 3 && rpx(wr, 41, 20) == 3 && rpx(sr, 61, 33) == 1, rpx(sr, 41, 32), rpx(wr, 41, 20));
+    rbox(vr, 3, 20, 20), rbox(wr, 2, 104, 60);          /* the second is at 104, 72 of the screen, under the other window */
+    u32 r = rpx(wr, 105, 61);
+    C(Dos, -198, _r[D1] = 10);
+    u32 a = rpx(sr, 105, 73), b = rpx(sr, 121, 71), c = rpx(wr, 105, 61);
+    C(Dos, -198, _r[D1] = 10);
+    ok("drawn under", r == 2 && a != 2 && b == 3 && c == 2 && rpx(sr, 105, 73) != 2, r << 8 | a << 4 | b, c);
+    /* what is drawn is shown though the program only counts from now on: the planes hold the picture shown again */
+    rbox(wr, 2, 104, 60);
+    volatile u8 *pb = (volatile u8 *)(*(u32 *)(s + 184 + 12) + 73 * *(u16 *)(s + 184) + 13);
+    u8 b0 = *pb;
+    u32 n = 0;
+    while (*pb == b0 && n < 20000000)
+        n++;
+    ok("shown while busy", b0 == 0xFF && n < 20000000, n, b0);
+    C(Int, -168, _r[A0] = v, _r[D0] = 40, _r[D1] = 30); /* MoveWindow */
+    C(Dos, -198, _r[D1] = 20);
+    ok("moved over", rpx(sr, 105, 73) == 2 && rpx(sr, 161, 101) == 3 && rpx(sr, 41, 32) == 3, rpx(sr, 105, 73), rpx(sr, 161, 101));
+    C(Int, -72, _r[A0] = v);
+    ok("gone over", rpx(sr, 105, 73) == 2 && rpx(sr, 161, 101) == 0 && rpx(sr, 41, 32) == 3 && rpx(wr, 61, 41) == 1, rpx(sr, 105, 73), rpx(sr, 161, 101));
+    C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
+}
 
-/* writes to colours 30 and 31 and to DMACON (nothing set or cleared) in several ways: under memory protection each is
+/* 23.19: the upper halves of registers whose argument AmigaOS declares as 16 or 8 bits hold what they like; a program in
+ * what it takes for supervisor mode; what a process finds on its stack */
+u32 np_v[4], superst(void);
+__asm__("superst: movem.l %d2-%d3/%a6,-(%sp)\n move.l 4.w,%a6\n jsr -150(%a6)\n move.l %d0,%d3\n"
+        " move.w %sr,%d2\n move.w #0x2700,%sr\n move.w %d2,%sr\n"
+        " move.l %d3,%d0\n jsr -156(%a6)\n move.l %d3,%d0\n movem.l (%sp)+,%d2-%d3/%a6\n rts\n"
+        "newproc: move.l 4(%sp),np_v\n move.l 4.w,%a0\n move.l 276(%a0),%a0\n move.l 176(%a0),%d0\n"
+        " sub.l %sp,%d0\n move.l %d0,np_v+4\n addq.l #1,np_v+8\n moveq #0,%d0\n rts");
+extern void newproc(void);
+/* the program's own trap handlers in page 0: Blitz Basic's (it steps over 8 bytes) four times, and one of another kind */
+u32 trapt(void);
+__asm__("trapt: lea 0x84.w,%a0\n move.l (%a0),-(%sp)\n move.l 8(%a0),-(%sp)\n move.l #th1,(%a0)\n move.l #th3,8(%a0)\n"
+        " moveq #0,%d0\n moveq #3,%d1\n"
+        "1: trap #1\n .long 0x70637063,0x70637063\n addq.l #1,%d0\n dbf %d1,1b\n"
+        " trap #3\n .word 0x7063\n addq.l #1,%d0\n"
+        " lea 0x84.w,%a0\n move.l (%sp)+,8(%a0)\n move.l (%sp)+,(%a0)\n rts\n"
+        "th1: tst.w thflag\n bne.w 2f\n addq.l #8,2(%sp)\n2: rte\n"
+        "th3: addq.l #1,np_v+12\n addq.l #2,2(%sp)\n rte\n"
+        ".data\nthflag: .word 0\n.balign 4\n.text");
+#define HI 0x5A7B0000u
+static void check_registers(void)
+{
+    static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0 }, buf[120];
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), rp = s + 84;
+    buf[48] = buf[119] = 0x12345678;
+    u32 lk = C(Dos, -84, _r[D1] = (u32)"T:", _r[D2] = (u32)-2), v = lk ? *(u32 *)((lk << 2) + 16) << 2 : 0;
+    const char *vn = v ? (const char *)(*(u32 *)(v + 40) << 2) : "";
+    ok("lock's volume", v && *(u32 *)(v + 4) == 2 && vn[0] == 5 && vn[1] == 'Z' && vn[5] == 'x', lk, v);
+    unlock(lk);
+    u32 r = C(Int, -426, _r[A0] = (u32)buf, _r[D0] = HI | 190, _r[D1] = HI | 1, _r[A1] = 0);     /* GetScreenData */
+    ok("screen data's size", r && buf[3] && buf[48] == 0x12345678 && buf[119] == 0x12345678, r, buf[48]);
+    if (!s)
+        return;
+    C(Gfx, -342, _r[A1] = rp, _r[D0] = HI | 2);                                 /* SetAPen, RectFill, WritePixel, Move, Draw */
+    C(Gfx, -306, _r[A1] = rp, _r[D0] = HI | 20, _r[D1] = HI | 50, _r[D2] = HI | 29, _r[D3] = HI | 59);
+    C(Gfx, -324, _r[A1] = rp, _r[D0] = HI | 40, _r[D1] = HI | 50);
+    C(Gfx, -240, _r[A1] = rp, _r[D0] = HI | 50, _r[D1] = HI | 50);
+    C(Gfx, -246, _r[A1] = rp, _r[D0] = HI | 60, _r[D1] = HI | 50);
+    static const u8 at[] = { 25, 55, 40, 50, 55, 50, 30, 55, 41, 50 };
+    u32 got = 0;
+    for (int i = 0; i < 5; i++)
+        got = got * 4 + C(Gfx, -318, _r[A1] = rp, _r[D0] = HI | at[2 * i], _r[D1] = HI | at[2 * i + 1]);
+    ok("words in registers", got == 0x2A0, got, 0);
+    C(Int, -66, _r[A0] = s);
+    ok("superstate", superst() != 0, 0, 0);
+    u32 tr = trapt();
+    ok("own traps", tr == 5 && np_v[3] == 1, tr, np_v[3]);
+    static u32 nt[] = { 0x800003E8u + 3, 0, 0x800003E8u + 11, 8192, 0 };
+    nt[1] = (u32)newproc;
+    C(Dos, -498, _r[D1] = (u32)nt);
+    for (int i = 0; i < 50 && !np_v[2]; i++)
+        C(Dos, -198, _r[D1] = 2);
+    ok("process's stack", np_v[2] == 1 && np_v[0] == 8192 && np_v[1] == 4, np_v[0], np_v[1]);
+}
+
+/* writes to colours 30 and 31, to INTENA, INTREQ, DMACON (nothing set or cleared) and address 0 in several ways: under memory protection each is
  * dropped and the program runs on, its registers as after the instruction (22.14) */
 u32 chipw(u32 *src);                    /* -> the steps done; src: two longs, the second changed by the last step */
 __asm__("chipw: move.l 4(%sp),%a1\n"
@@ -653,6 +789,8 @@ __asm__("chipw: move.l 4(%sp),%a1\n"
         " lea 0xDFF000,%a0\n move.l %a1,%a2\n"
         " move.w %d1,0x1BC(%a0)\n addq.l #1,%d0\n"
         " move.w #0,0xDFF096\n addq.l #1,%d0\n"
+        " move.w #0x4000,0x9A(%a0)\n move.w #0xC000,0x9A(%a0)\n move.w #0,0x9C(%a0)\n addq.l #1,%d0\n"
+        " move.l 0.w,%d1\n move.l %d1,0.w\n moveq #0,%d1\n addq.l #1,%d0\n"
         " move.l #0x00000000,0x1BC(%a0)\n addq.l #1,%d0\n"
         " move.l (%a2)+,0x1B8(%a0,%d2.l)\n addq.l #1,%d0\n"
         " lea 0xDFF1BC,%a3\n move.w %d1,(%a3)+\n move.w %d1,(%a3)+\n addq.l #1,%d0\n"
@@ -674,6 +812,19 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "take" or nothing */
+    if (as && as[0] == 'o') {
+        check_onepic();
+        check_over();
+        pr("gcalls: end\n", 0, 0, 0);
+        return 0;
+    }
+    if (as && as[0] == 't') {           /* "take": its own interrupt handler, then waiting for it: ZINE ends it (23.19) */
+        C(Sys, -120);
+        *(volatile u32 *)0x6C = (u32)vblank;
+        for (;;)
+            ;
+    }
     check_exec();
     check_dates();
     check_items();
@@ -687,10 +838,12 @@ int gmain(void)
     check_borders();
     check_image();
     check_frame();
+    check_oldprop();
     check_onepic();
+    check_registers();
     static u32 cw[2];
     u32 steps = chipw(cw);
-    ok("chip writes", steps == 8 && cw[1] == 8, steps, cw[1]);
+    ok("chip writes", steps == 10 && cw[1] == 10, steps, cw[1]);
     /* every page of chip RAM read, as SysInfo's speed test does (what is not the program's own is a page of nothing);
      * chip RAM given to it after that is its own again */
     u32 bad = 0, sum = 0;

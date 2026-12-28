@@ -97,7 +97,7 @@ void gx_itext(u8 *rp, const u8 *it, int x, int y)
 
 /* Image chains (DrawImage's): planar data, rows of whole words, plane after plane; PlanePick says which of the
  * canvas's planes get the next plane of data, PlaneOnOff what the others get */
-void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt);
+void g_BltBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt);
 void gx_image(u8 *rp, const u8 *im, int x, int y)
 {
     for (int k = 0; im && k < 1000 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
@@ -168,8 +168,10 @@ void gx_str_draw(struct gw *g, u8 *gad)
     int chars = w / 8, n = buf ? (int)strlen(buf) : 0, act = g->agad == gad;
     str_scroll(si, chars);
     int disp = P16(si, SI_DispPos), pos = P16(si, SI_BufferPos);
-    fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
-    int ty = y + (h - 8) / 2;
+    /* (23.19) Intuition's own: the text at the gadget's top whatever its height, whole characters and one line cleared;
+     * GadTools' in the middle of a cleared box */
+    int gt = P16(gad, GG_Type) & 0x100, ty = gt ? y + (h - 8) / 2 : y;
+    fillr(rp, BGPEN, x, y, x + (gt ? w : chars * 8) - 1, y + (gt ? h : 8) - 1);
     P8(rp, RP_FgPen) = (u8)TEXTP, P8(rp, RP_BgPen) = (u8)BGPEN, P8(rp, RP_DrawMode) = 1;
     if (n > disp) {
         int k = n - disp < chars ? n - disp : chars;
@@ -180,7 +182,7 @@ void gx_str_draw(struct gw *g, u8 *gad)
         complement(rp, x + (pos - disp) * 8, ty, x + (pos - disp) * 8 + 7, ty + 7);
     if (P16(gad, GG_Flags) & GFLG_DISABLED)
         ghost(rp, x, y, w, h);
-    gx_dirty(g, x, y, x + w, y + h);
+    gx_dirty(g, x, y, x + w, y + (h > 8 ? h : 8));
 }
 
 static void str_start(struct gw *g, u8 *gad, int px)
@@ -416,7 +418,8 @@ static void prop_draw(struct gw *g, u8 *gad)
         kx = ix, ky = iy, kw = kh = 0;  /* (the program's own picture, below) */
     int o[4] = { x, y, w, h }, k[4] = { kx, ky, kw, kh };
     bs_prop(rp, (f & PROPNEWLOOK ? BS_NEW : 0) | (f & PROPBORDERLESS ? 0 : BS_FRAME) | (f & FREEVERT ? BS_VERT : 0) | (hit ? BS_HELD : 0),
-            o, k, (u32)SHINE, (u32)SHADOW, (u32)back, (u32)(bord && !hit ? back : SHINE));
+            o, k, (u32)SHINE, f & PROPNEWLOOK ? (u32)SHADOW : P8(g->w, WD_BlockPen),    /* (23.19) the old look: the window's pens */
+            f & PROPNEWLOOK ? (u32)back : P8(g->w, WD_DetailPen), (u32)(bord && !hit ? back : SHINE));
     if (!(f & AUTOKNOB) && P32(gad, GG_Render))
         gx_image(rp, (const u8 *)P32(gad, GG_Render), ix, iy);        /* its place is in it */
     gx_dirty(g, x, y, x + w, y + h);
@@ -893,7 +896,7 @@ static void unlink_from(u8 *w, u8 *gad)
 }
 /* AddGList(window a0, gadget a1, position d0, numgad d1, requester a2) (-438): numgad gadgets (-1: the rest of the
  * list) put at position (-1 or past the end: the end); the position where they went */
-u32 g_AddGList(u8 *w, u8 *gad, u32 pos, s32 num, u8 *req)
+u32 g_AddGList(u8 *w, u8 *gad, u16 pos, s16 num, u8 *req)
 {
     (void)req;
     if (!w || !gad)
@@ -919,9 +922,9 @@ u32 g_AddGList(u8 *w, u8 *gad, u32 pos, s32 num, u8 *req)
         cg_layout1(g, r, 1);            /* GM_LAYOUT at AddGList time to the new ones (16.4) */
     return p;
 }
-u32 g_AddGadget(u8 *w, u8 *gad, u32 pos) { return g_AddGList(w, gad, pos, 1, 0); }
+u32 g_AddGadget(u8 *w, u8 *gad, u16 pos) { return g_AddGList(w, gad, pos, 1, 0); }
 /* RemoveGList(window a0, gadget a1, numgad d0) (-444): the position the first was at, -1 if not there */
-u32 g_RemoveGList(u8 *w, u8 *gad, s32 num)
+u32 g_RemoveGList(u8 *w, u8 *gad, s16 num)
 {
     if (!w || !gad)
         return (u32)-1;
@@ -954,7 +957,7 @@ u32 g_RemoveGList(u8 *w, u8 *gad, s32 num)
 }
 u32 g_RemoveGadget(u8 *w, u8 *gad) { return g_RemoveGList(w, gad, 1); }
 /* RefreshGList(gadgets a0, window a1, requester a2, numgad d0) (-432), RefreshGadgets (-222): drawn again */
-void g_RefreshGList(u8 *gad, u8 *w, u8 *req, s32 num)
+void g_RefreshGList(u8 *gad, u8 *w, u8 *req, s16 num)
 {
     (void)req;
     struct gw *g = gx_gw_of(w);
@@ -995,7 +998,7 @@ u32 g_ActivateGadget(u8 *gad, u8 *w, u8 *req)
 }
 /* NewModifyProp(gadget a0, window a1, requester a2, flags d0, horizPot d1, vertPot d2, horizBody d3, vertBody d4,
  * numgad d5) (-468); ModifyProp the same without numgad (-156) */
-void g_NewModifyProp(u8 *gad, u8 *w, u8 *req, u32 fl, u32 hp, u32 vp, u32 hb, u32 vb)
+void g_NewModifyProp(u8 *gad, u8 *w, u8 *req, u16 fl, u16 hp, u16 vp, u16 hb, u16 vb)
 {
     (void)req;
     u8 *pi = gad ? (u8 *)P32(gad, GG_Special) : 0;
@@ -1009,9 +1012,9 @@ void g_NewModifyProp(u8 *gad, u8 *w, u8 *req, u32 fl, u32 hp, u32 vp, u32 hb, u3
 }
 /* DrawBorder (-108), DrawImage (-114), PrintIText (-216): onto any RastPort; a window's changed rectangle added */
 #define drew_rp(rp, a, b, c, d) gx_drew(rp, 0, 0, 30000, 30000)     /* its window, whole */
-void g_DrawBorder(u8 *rp, const u8 *b, s32 x, s32 y) { c_DrawBorder(rp, b, x, y); drew_rp(rp, 0, 0, 0, 0); }
-void g_DrawImage(u8 *rp, const u8 *im, s32 x, s32 y) { if (rp) gx_image(rp, im, x, y); drew_rp(rp, 0, 0, 0, 0); }
-void g_PrintIText(u8 *rp, const u8 *it, s32 x, s32 y)
+void g_DrawBorder(u8 *rp, const u8 *b, s16 x, s16 y) { c_DrawBorder(rp, b, x, y); drew_rp(rp, 0, 0, 0, 0); }
+void g_DrawImage(u8 *rp, const u8 *im, s16 x, s16 y) { if (rp) gx_image(rp, im, x, y); drew_rp(rp, 0, 0, 0, 0); }
+void g_PrintIText(u8 *rp, const u8 *it, s16 x, s16 y)
 {
     if (!rp)
         return;

@@ -7,7 +7,7 @@
 
 u32 g_OpenFont(const u8 *ta);
 u32 gx_hook(u32 hook, const void *obj, const void *msg);
-void g_EraseRect(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
+void g_EraseRect(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
 void g_WindowToFront(u8 *w);
 void g_WindowToBack(u8 *w);
 

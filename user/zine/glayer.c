@@ -40,6 +40,8 @@ void zd_enter(u8 *rp)
         zd_clip = (struct zdclip){ 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
         return;
     }
+    if (gx_covered)
+        gx_uncover(ly);
     zd_clip.dx = (s16)LY_X0(ly), zd_clip.dy = (s16)LY_Y0(ly);
     zd_clip.x0 = S16(ly, LY_bounds), zd_clip.y0 = S16(ly, LY_bounds + 2);
     zd_clip.x1 = S16(ly, LY_bounds + 4), zd_clip.y1 = S16(ly, LY_bounds + 6);
@@ -327,7 +329,7 @@ void l_ScrollLayer(u8 *ly, s32 dx, s32 dy)
 u32 l_true(void) { return 1; }          /* BeginUpdate: TRUE */
 
 void g_InitRastPort(u8 *rp);
-void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1);
+void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
 /* a program's own layers (22.18): NewLayerInfo and Create...Layer on a BitMap of its own give it a RastPort with a
  * place and a clip, which is what programs use them for off the screen. Each layer is a rectangle of the BitMap that
  * may lie past its edges; layers of one Layer_Info do not cover each other (said when a second one overlaps) */

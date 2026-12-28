@@ -128,8 +128,8 @@ u32 c_Strnicmp(const u8 *a, const u8 *b, s32 n)
     }
     return 0;
 }
-u32 c_ToUpper(u32 c) { return zu_up1(c); }
-u32 c_ToLower(u32 c) { return zu_low1(c); }
+u32 c_ToUpper(u8 c) { return zu_up1(c); }
+u32 c_ToLower(u8 c) { return zu_low1(c); }
 
 /* Amiga2Date(seconds d0, ClockData a0) (-120), Date2Amiga(a0) (-126), CheckDate(a0) (-132): seconds since 1978-01-01
  * (a Sunday); ClockData sec, min, hour, mday, month (1-12), year, wday (0 Sunday) as UWORDs */

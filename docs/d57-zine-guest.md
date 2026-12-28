@@ -635,9 +635,9 @@ are given.
   would believe at a reset (ColdCapture run in supervisor mode): so no guest's long is ever left at address 4 when a
   reset can come from the kernel (review A 2). Without an MMU any process can write address 4 anyway (D8). Nobody else reads address 4 in Zenix (*read*: kernel and servers; the boot loaders read it under AmigaOS only,
   before Zenix). With memory protection on, the guest's tree shows a page of
-  its own at address 0, read only (since the audit of 2026-12-24, ZINE-03: a kernel page, `struct proc`'s `g0`, zeros but
+  its own at address 0 (read only until 23.19; since the audit of 2026-12-24, ZINE-03: a kernel page, `struct proc`'s `g0`, zeros but
   the long at 4; before, the machine's page 0): the real address 4 stays 0, so a keyboard that resets without a warning
-  never finds a guest's pointer. A guest's write there faults as any stray write. A take-over session writes its own
+  never finds a guest's pointer.  A take-over session writes its own
   ExecBase at the real address 4; without protection the next switch to a guest writes the guest's again.
 - **K2, faults to the guest**: in `exc_c`, before the kill: a guest whose fault is vector 4 (illegal), 8
   (privilege), 10 (line A) or 11 (line F), in a frame of format 0 or 2, and that catches SIGILL without having it
@@ -646,8 +646,8 @@ are given.
   other frame stays 84), the same checks of the user stack, d0 = SIGILL, a0 = the frame. The frame's PC is the
   faulting instruction, so the handler can emulate it, edit the saved registers and the PC, and `sigreturn`
   (`sig_return` restores all of them). D54: a traced guest's emulated instructions go to K2 first; only an `ILLEGAL`
-  (0x4AFC, zdb's breakpoint) and the trace go to the debugger (review A 7). Vectors 5, 6, 7, the TRAPs and the 060's
-  60/61 are not reflected: such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
+  (0x4AFC, zdb's breakpoint) and the trace go to the debugger (review A 7). Vectors 5, 6, 7 and the 060's
+  60/61 are not reflected (the TRAPs are since 23.19): such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
   vector, SIGILL blocked because the handler itself faulted, a non-guest) is killed as today, status 139. The runtime
   emulates `move sr,Dn` (the user byte), `movec` from VBR (0) and CACR (0; since 22.14 the caches on), `movec` to CACR (ignored), and `rte` at the
   end of a `Supervisor()` function; anything else stops the guest with "NAME needs the whole machine (a privileged
@@ -790,7 +790,7 @@ are given.
 
 - On an MMU machine (protection on by default since D60), a guest is a protected process: a write to the custom chips,
   the CIAs, another process's memory or the kernel's faults (vector 2; since 22.14 not one to DMACON, a sprite or a colour) and ends that
-  guest with D60's line; zine adds the "zine -t" hint. Page 0 is the only memory added to its view, read only.
+  guest with D60's line; zine adds the "zine -t" hint. Page 0 is the only memory added to its view (its own copy; its to write since 23.19).
 - Without an MMU (the stock A1200, a public Emu68; not D130's) a guest is as trusted as any Zenix program (D8): it can poke
   the chips. The runtime refuses what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddIntServer`
   on hardware levels, `AddICRVector`) with the "needs the whole machine" line; those calls are simply not in the guest's
@@ -3478,15 +3478,15 @@ around it. Now such a window, alone on its screen with nothing over it, has the 
 (`direct_on` in zscreen.c, `ZSR_DIRECT` and `canvas` in zscreen.h), and nothing is copied when it draws. Its own canvas
 takes the picture back before a second window, a menu, a size or a screen buffer comes, and it is direct again after.
 
-**Limits:** while a second window or a menu is there, what the program draws on the screen's own RastPort under its
-window is lost when the window is painted again; windows smaller than the screen keep their canvases. `gcalls` checks
-it ("one picture").
+**Limits:** while a menu is there, what the program draws on the screen's own RastPort under its window is lost when the
+window is painted again; so it is while a second window is there on a screen of the display's own (in a desktop window:
+23.19). `gcalls` checks it ("one picture").
 
 ### 22.14 What a speed test does: chips written in passing, chip RAM read through (2026-12-27)
 
 SysInfo's SPEED turns the sprites off while it measures and sets a colour; memory protection ended it at the first of
 these writes. A guest's write to DMACON (`$DFF096`), the sprites' registers (`$DFF120-$DFF17F`) or the colours
-(`$DFF180-$DFF1BE`) is now dropped and the program goes on (`chip_write` in kernel/signal.c). None of them would be
+(`$DFF180-$DFF1BE`) is now dropped (INTENA's and INTREQ's since 23.19) and the program goes on (`guest_access` in kernel/signal.c). None of them would be
 right on a desktop that others share, and none is needed for the program's work. Every other chip register ends the
 program as before, with the hint to `zine -t`: a program that sets a Copper list, the blitter or interrupts needs the
 machine. How the write is dropped is the CPU's: a 68030's fault frame has its DF bit cleared; a 68040's PC is already
@@ -3919,3 +3919,52 @@ What it found, all measured or read before it was changed:
   path in a block of its own size: some 31 KB less for every running guest. `GetDeviceProc` goes through all of them (it stopped at three).
 
 Checks: zine-guest-test's `gcalls` "list with its text", "list text's width", "fonts' room", "ten folders".
+
+### 23.19 Words in registers, supervisor mode, pictures written by hand (2026-12-28)
+
+Five programs from Aminet that ended by a fault, each looked at until its cause was known.
+
+- **The upper half of a register is not the argument.** AmigaOS declares many arguments as 16 or 8 bits (`WORD`, `UWORD`, `UBYTE`, `BOOL`), and
+  a program may leave what it likes above them. WallyWare's Klondike sets the size for `GetScreenData` with `move.w #190,d0`; ZINE read
+  32 bits, copied over the program's stack and it jumped to 0. All calls were compared with the register types in the NDK's inline
+  prototypes: some 115 C functions now declare those parameters as `s16`, `u16` or `u8`, so the compiler reads the low half alone and
+  nothing is added to a call. A new call's parameters are declared the same way.
+- **`SuperState` and `UserState`** exist: the program stays in user mode and its privileged instructions are done for it, as in a
+  `Supervisor()` function (12.3). `SuperState` answers a value that is not 0 (0 says that it was in supervisor mode already).
+- **Writes to INTENA and INTREQ** (`$DFF09A`, `$DFF09C`), the inline `Disable()` and `Enable()` of old programs, are dropped like one to
+  DMACON (22.14). They do not hold off the guest's other tasks.
+- **Page 0 is the guest's to write** with memory protection on (it was read only): the page is its own copy (12.3, ZINE-03), so nothing
+  else sees it. AmigaOS without a debugging tool lets a write through a NULL pointer pass, and programs that do it run there. A Zenix
+  program still ends at one.
+- **`trap #1` to `trap #15` with the program's own handler** in page 0 (`$84-$BC`) work: the kernel gives vectors 33 to 47 to the guest, and the
+  runtime enters the handler with the frame its `rte` takes (in 8 bytes `guest_fault` leaves free under the program's stack pointer). Programs made with Blitz Basic II have a `trap #1` and 8 bytes of line number at
+  every statement, whose handler only steps over them: such a trap is replaced by a `bra.s` the first time it is met, so it costs nothing after that.
+  `trap #0` stays Zenix's system call: Blitz's run-time errors use it and are not shown. Without memory protection the vectors are the
+  machine's page 0, which Zenix does not use, and two such programs at once share them.
+- **A lock's `fl_Volume`** (and `fl_Task`) was 0. FileMaster goes through it to the volume's name and wrote over memory not its own. Every
+  lock points at the one entry of the volume Zenix: in dos's list, which now stays when the list is made again.
+- **A process made by `CreateNewProc`** finds its stack's size at 4(sp), as the main program does, and `pr_ReturnAddr` is set for both.
+- **A window over most of its screen is the screen** (22.13 had it for one window exactly as big). FileMaster has a backdrop window
+  below the bar and a small one on it, and writes its lists into the screen's planes; those were covered by the window's own canvas. Now the
+  backmost window draws on the screen's planes when it is half the screen or more, starts at a multiple of 16 and the bar is not in front
+  of it. On a screen shown in a desktop window others may lie over it: the planes are then either *covered* (what is shown) or
+  *bare* (the backmost window whole). `zd_enter`, which every drawing and reading call passes, asks for bare when it is that window's
+  turn; the next flush puts the others back. What is under them is kept in the window's own canvas, so nothing is lost and the
+  picture never shows the bare state. A screen of the display's own shows its planes at once, so there it stays with one window.
+- **What a program writes into the planes itself is found** on a screen in a desktop window: nothing tells ZINE of it, so each shown line has a
+  sum, looked at again when the program has been quiet for 10 ticks (`looks` in zscreen.c). Lines that changed are sent. A look waits
+  at least 30 times its own cost, so it takes at most some 3% of the time; it is rarer while it finds nothing. So such a picture comes up to
+  a second late.
+- **A program that waits in a loop of its own** (AS-Quadrille and many old programs test the mouse button in `$BFE001`) calls nothing, and only
+  calls showed what was drawn. Now the first change sets an alarm (`gx_watch` in gres.c): when it cuts the program's own code and nothing was
+  shown for 25 ticks, the changes are shown from there. When every task waits it stops, so a program that waits as it should has at most
+  one alarm a wait. The button itself is read from the chip: a mouse in the Amiga's own port, not one on USB.
+- **A program with its own interrupt handlers** (CheckersConquest 2: `Disable`, then its addresses in `$64-$78` of page 0) waited for ever for
+  interrupts that never come. The same alarm looks there, also after a `Disable`, and ends it with the line that names `zine -t`.
+- **`DetailPen` and `BlockPen` of a window** were always 0. They come from `NewWindow` or `WA_DetailPen` and `WA_BlockPen`, -1 for the
+  screen's. A proportional gadget without `PROPNEWLOOK` is drawn in them, in a border or not (measured on AmigaOS 3.2.1): trough
+  `DetailPen`, knob and frame `BlockPen`. FileMaster's scroll bars are white by that.
+- **Intuition's string gadget** has its text at the gadget's top, and clears one line of whole characters, whatever the gadget's height
+  (measured on 3.2.1); it was in the middle of a cleared box, which only GadTools' is. GadTools' rounds the room above up (11 high: 2).
+
+Checks: `gcalls over` (part s): "written over", "drawn under", "shown while busy", "moved over", "gone over"; "window's pens", "string's place"; `gcalls take` (own interrupt handlers). zine-guest-test's `gcalls` "lock's volume", "screen data's size", "words in registers", "superstate", "own traps", "process's stack", "chip writes".

@@ -633,6 +633,7 @@ u32 g_DeleteFile(const char *name)
     return 1;
 }
 
+static u32 gx_vol;                      /* the volume Zenix:'s entry in dos's list: one, as every lock points at it */
 static u32 lock_new(const char *path, s32 mode)
 {
     u32 n = strlen(path) + 1;
@@ -643,6 +644,8 @@ static u32 lock_new(const char *path, s32 mode)
     }
     P32(l, ZO_FileLock_fl_Access) = (u32)mode;
     P32(l, ZO_FileLock_fl_Key) = n;
+    P32(l, ZO_FileLock_fl_Task) = (u32)gx_vport;
+    P32(l, ZO_FileLock_fl_Volume) = gx_vol >> 2;        /* (FileMaster reads its volume's name through it, 23.19) */
     memcpy(l + ZO_FileLock_SIZEOF, path, n);
     return (u32)l >> 2;
 }
@@ -1892,7 +1895,8 @@ u32 g_RemAssignList(const char *name, u32 lk)
 /* ---- dos's list (15.4): LockDosList, NextDosEntry, FindDosEntry, UnLockDosList over the assign table. Every assign
  * is a DLT_DIRECTORY entry and Zenix: (the whole file system) a DLT_VOLUME; dol_Lock is 0 (the name is what programs
  * use: a requester's "Volumes", Assign's listing). The volume has a dol_Task, gx_vport, or it counts as not in its
- * drive (AmigaOS 3.2's Find passes it by, 23.9). The entries are made again at each LockDosList. ---- */
+ * drive (AmigaOS 3.2's Find passes it by, 23.9). The entries are made again at each LockDosList, all but the
+ * volume's (gx_vol): every lock's fl_Volume points at that one. ---- */
 #define DOL_Next 0
 #define DOL_Type 4
 #define DOL_DiskType 32
@@ -1932,14 +1936,17 @@ u32 g_LockDosList(u32 fl)
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || !strcmp(as[i].name, "PROGDIR"))
             continue;
-        u8 *e = dl_mem + k++ * (DOL_SIZEOF + 36), *bs = e + DOL_SIZEOF;
-        u32 l = strlen(as[i].name);
-        bs[0] = (u8)l;
-        memcpy(bs + 1, as[i].name, l);
-        P32(e, DOL_Type) = strcmp(as[i].name, "Zenix") ? DLT_DIRECTORY : DLT_VOLUME;
-        if (P32(e, DOL_Type) == DLT_VOLUME)
-            P32(e, ZO_DosList_dol_Task) = (u32)gx_vport, P32(e, DOL_DiskType) = 0x444F5301;     /* as Info's */
-        P32(e, DOL_Name) = (u32)bs >> 2;
+        u8 *e = (u8 *)gx_vol;
+        if (!e || strcmp(as[i].name, "Zenix")) {
+            e = dl_mem + k++ * (DOL_SIZEOF + 36);
+            u8 *bs = e + DOL_SIZEOF;
+            u32 l = strlen(as[i].name);
+            bs[0] = (u8)l;
+            memcpy(bs + 1, as[i].name, l);
+            P32(e, DOL_Type) = DLT_DIRECTORY;
+            P32(e, DOL_Name) = (u32)bs >> 2;
+        }
+        P32(e, DOL_Next) = 0;
         P32(prev, DOL_Next) = (u32)e >> 2;
         prev = e;
     }
@@ -1954,7 +1961,7 @@ void g_UnLockDosList(u32 fl) { (void)fl; if (dl_locks) dl_locks--; }
  * is called Zenix, which is a path too; its exec device cannot be opened, and its port is the process's own */
 void gx_dos_root(u8 *port)
 {
-    u8 *rn = (u8 *)gx_alloc(ZO_RootNode_SIZEOF + 160 + 44 + 16 + 68 + 24, MEMF_PUBLIC | MEMF_CLEAR);   /* (v36's DosInfo has 158 bytes) */
+    u8 *rn = (u8 *)gx_alloc(ZO_RootNode_SIZEOF + 160 + 44 + 16 + 68 + 24 + DOL_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);   /* (v36's DosInfo has 158 bytes) */
     if (!rn)
         gx_die("starting", zwhy("out of memory"));
     dosinfo = rn + ZO_RootNode_SIZEOF;
@@ -1970,6 +1977,10 @@ void gx_dos_root(u8 *port)
     for (u32 i = 0; i < sizeof env; i++)
         P32(en, 4 * i) = env[i];
     memcpy(s, "\5Zenix", 7), memcpy(s + 8, "\14zenix.device", 14);
+    u8 *v = s + 24;
+    P32(v, DOL_Type) = DLT_VOLUME, P32(v, DOL_DiskType) = 0x444F5301;   /* as Info's */
+    P32(v, ZO_DosList_dol_Task) = (u32)gx_vport, P32(v, DOL_Name) = (u32)s >> 2;
+    gx_vol = (u32)v;
     g_LockDosList(0), g_UnLockDosList(0);
 }
 u32 g_NextDosEntry(u32 dl, u32 fl)

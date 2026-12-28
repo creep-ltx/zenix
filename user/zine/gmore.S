@@ -27,6 +27,10 @@ gm_zero:
 gm_true:                                /* DOSTRUE, and the sprites' "none": -1 */
     moveq   #-1,%d0
     rts
+gm_super:                               /* SuperState (23.19): the program stays in user mode, its privileged instructions are
+                                         * done for it (gx_signal); not 0, which says "was in supervisor mode already" */
+    move.l  %sp,%d0
+    rts
 gm_one:
     moveq   #1,%d0
     rts
@@ -49,6 +53,8 @@ gm_getcc:
     ENTRY 0, 96, gm_zero                /* FindResident: no resident modules */
     MORE 0, 102, c_InitResident, 2, %a1, %d1
     ENTRY 0, 114, gm_nop                /* Debug */
+    ENTRY 0, 150, gm_super              /* SuperState */
+    ENTRY 0, 156, gm_nop                /* UserState */
     ENTRY 0, 162, gm_zero               /* SetIntVector */
     MORE 0, 342, g_AllocTrap, 1, %d0
     MORE 0, 348, g_FreeTrap, 1, %d0

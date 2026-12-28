@@ -145,6 +145,8 @@ send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
+send zine -g /tests/zine/gcalls take; echo take-rc=$?-$((40+38))\r
+wait -78 60
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
@@ -830,6 +832,8 @@ screens_s() {
     at 41 53; zf '^rc=' /tmp/gq.log 1 21
     echo 'send grep -v "post\|event" /tmp/gq.log; echo gq-$((40+2))\r'
     echo 'wait gq-42 30'
+    echo 'send ZINE_SCREEN=window zine -g /tests/zine/gcalls over; echo go-rc=$?-$((40+6))\r'
+    echo 'wait go-rc=[0-9]*-46 60'          # (23.19: a backdrop window, another over it, bytes into the planes)
     if [ -z "${NOMANDEL-}" ]; then
         echo 'send sh /tmp/zg mandel -g /tests/aminet/mandel/mandel.000 &\r'
         zf 'screen 0 320 x 256' /tmp/mandel.log 1 22
@@ -960,6 +964,10 @@ s_checks() {    # $1 the part
     check "$1: ZINE_SCREEN=window: the screen in a desktop window" $?
     grep -a -A20 'gq-' "$L" | grep -aq 'gscreen: button 1 68 104 54' || has 'gscreen: button 1 68 104 54$'
     check "$1: the fallback window: a click reaches window one at its own 104,54" $?
+    for s in 'written over' 'drawn under' 'shown while busy' 'moved over' 'gone over'; do
+        has "^gcalls: $s ok\$"; check "$1: two windows on one screen in a desktop window: gcalls $s" $?
+    done
+    has '^go-rc=0-46'; check "$1: gcalls over ends with status 0" $?
     if [ -z "${NOMANDEL-}" ]; then
         has 'zine: mandel.000: screen 0 320 x 256 depth [0-9] (its own screen, lores)'
         check "$1: Mandel (Aminet): its 320 x 256 lores screen as displayd's own" $?
@@ -994,16 +1002,18 @@ hello_checks() {    # $1 the part
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
     has 'zine: gmiss called graphics.library LoadView (offset -222), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
+    has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
+    check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
 }
 
 calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' 'grouped numbers' 'keymap resource'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "process's stack" 'grouped numbers' 'keymap resource'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?

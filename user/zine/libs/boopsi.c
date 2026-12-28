@@ -339,7 +339,7 @@ static u8 *find_class(const char *id)
 }
 
 /* MakeClass(classID a0, superClassID a1, superClassPtr a2, instanceSize d0, flags d1) (-678) */
-u32 c_MakeClass(const char *id, const char *sid, u8 *super, u32 isize, u32 flags)
+u32 c_MakeClass(const char *id, const char *sid, u8 *super, u16 isize, u32 flags)
 {
     (void)flags;
     if (!super && sid)
@@ -485,7 +485,7 @@ void c_GadgetMouse(u8 *g, u8 *gi, s16 *pt)
 
 /* DrawImageState(rp a0, image a1, left d0, top d1, state d2, drawInfo a2) (-618): a BOOPSI image (Depth
  * CUSTOMIMAGEDEPTH) draws itself (IM_DRAW); a plain one as DrawImage */
-void c_DrawImageState(u8 *rp, u8 *im, s32 x, s32 y, u32 state, u8 *dri)
+void c_DrawImageState(u8 *rp, u8 *im, s16 x, s16 y, u32 state, u8 *dri)
 {
     if (!rp || !im)
         return;
@@ -510,7 +510,7 @@ u32 c_PointInImage(u32 pt, u8 *im)
            y < (s16)P16(im, IM_Top) + (s16)P16(im, IM_Height);
 }
 /* EraseImage(rp a0, image a1, left d0, top d1) (-630) */
-void c_EraseImage(u8 *rp, u8 *im, s32 x, s32 y)
+void c_EraseImage(u8 *rp, u8 *im, s16 x, s16 y)
 {
     if (!rp || !im)
         return;
@@ -1474,7 +1474,8 @@ static u32 prop_d(u8 *cl, u8 *o, u32 *msg)
         u32 sh = pen(dri, SHINEPEN), back = pen(dri, bord && (P32(win, 24) & 0x2000) ? FILLPEN : BACKGROUNDPEN);
         int bx[4] = { (int)x, (int)y, (int)w, (int)h }, k[4] = { (int)kx, (int)ky, (int)kw, (int)kh };
         bs_prop(rp, (p->newlook ? BS_NEW : 0) | (p->borderless ? 0 : BS_FRAME) | (p->freedom == FREEHORIZ ? 0 : BS_VERT) |
-                (hit ? BS_HELD : 0), bx, k, sh, pen(dri, SHADOWPEN), back, bord && !hit ? back : sh);
+                (hit ? BS_HELD : 0), bx, k, sh, p->newlook || !gi ? pen(dri, SHADOWPEN) : P8(gi, 29),
+                p->newlook || !gi ? back : P8(gi, 28), bord && !hit ? back : sh);
         return 1;
     }
     case GM_GOACTIVE: {

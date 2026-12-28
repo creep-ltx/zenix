@@ -392,9 +392,9 @@ u32 c_AllocSignal(u32 n)
     return (u32)-1;
 }
 
-void c_FreeSignal(u32 n)
+void c_FreeSignal(s8 n)
 {
-    if ((s32)n >= 16 && n < 32)
+    if (n >= 16 && n < 32)
         P32(THIS, ZO_Task_tc_SigAlloc) &= ~(1u << n);
 }
 
@@ -491,6 +491,11 @@ u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 fina
         P8(t, ZO_Task_tc_State) = TS_RUN;
         EXEC(ZO_ExecBase_ThisTask) = (u32)t;
         return t;
+    }
+    if (type == NT_PROCESS) {           /* 4(sp) at its entry: the stack's size, as for the main program (23.19) */
+        u32 top = (u32)s + stack - 4;
+        P32(top, 0) = stack;
+        P32(t, ZO_Task_tc_SPReg) = P32(t, ZO_Process_pr_ReturnAddr) = top;
     }
     if (!task_add(t, pc, finalpc))
         return 0;
@@ -668,6 +673,7 @@ static void vgone(void)                 /* the display gone: WaitTOF's tasks wok
 }
 void gx_idle(void)
 {
+    gx_watching = 0;                    /* (23.19) */
     for (;;) {
         gx_deferred();
         gx_pump();

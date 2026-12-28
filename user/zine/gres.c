@@ -163,23 +163,64 @@ void gx_late(void)
     gx_onstack(alarm_ints, istk + ISTK);
     gx_async = 0;
 }
-void gx_alarm(int timer, u32 now)
+/* (23.19) A program that waits in a loop of its own (for the mouse button in CIA-A's port, say) calls nothing, so nothing
+ * would show what it drew. While gx_watching the alarm comes at least every WATCH ticks, and when it cuts the program's own code
+ * and nothing was shown for that long, the changes are shown from there. Set at the first change, cleared when every task
+ * waits: a program that waits as it should has at most one alarm a wait */
+#define WATCH 25
+u8 gx_watching;
+static u8 armed;                        /* an alarm is on its way */
+static int clock_on(void);
+void gx_watch(void)
 {
+    if (!clock_on())
+        return;
+    gx_watching = 1;
+    if (!armed)
+        armed = 1, sys_alarm(WATCH);
+}
+static int in_program(u32 pc)           /* in one of the program's own hunks: not in the runtime or a library of ZINE's */
+{
+    for (u32 s = G.seglist << 2; s; s = P32(s, 0) << 2)
+        if (pc >= s && pc < s - 4 + P32(s - 4, 0))
+            return 1;
+    return 0;
+}
+static u32 vec0[6];                     /* page 0's vectors of levels 1 to 6 when the program began: an earlier one's may be left */
+void gx_vecs(void)
+{
+    for (int i = 0; i < 6; i++)
+        vec0[i] = ((volatile u32 *)0x64)[i];
+}
+void gx_alarm(int timer, u32 now, u32 pc)
+{
+    if (gx_watching)                    /* its own interrupt handlers there: it waits for them for ever */
+        for (int i = 0; i < 6; i++) {
+            u32 h = ((volatile u32 *)0x64)[i];
+            if (h != vec0[i] && in_program(h))
+                gx_need("its own interrupt handlers", h);
+        }
     tod(anow = now);
     int ok = !busy && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
     if (timer && !icr[0][1])
         return;
+    if (!timer)
+        armed = 0;
     anext = 1;                          /* (held off: a tick later again) */
     if (ok) {
         gx_async = 1;
         gx_onstack(timer ? timer_int : alarm_ints, istk + ISTK);
+        if (gx_watching && !timer && (s32)(now - gx_shown) >= WATCH && in_program(pc))
+            gx_onstack(gx_flush_all, istk + ISTK);
         gx_async = 0;
         if (gx_tblate)
             gx_late();
     } else if (timer)
         gx_tblate = 1, held++;
+    if (gx_watching && !timer && (anext < 0 || anext > WATCH))
+        anext = WATCH;
     if (timer ? !ok : anext >= 0)
-        sys_alarm(anext < 1 ? 1 : (u32)anext);
+        armed = 1, sys_alarm(anext < 1 ? 1 : (u32)anext);
 }
 static int clock_on(void)
 {
@@ -213,7 +254,7 @@ void g_AddIntServer(u32 num, u8 *is)
     c_Enqueue(&vbl, (struct znode *)is);
     busy = 0;
     if (clock_on())
-        sys_alarm(1);
+        armed = 1, sys_alarm(1);
 }
 void g_RemIntServer(u32 num, u8 *is)
 {

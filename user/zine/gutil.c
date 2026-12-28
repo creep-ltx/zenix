@@ -118,9 +118,8 @@ u32 g_VideoControl(u8 *cm, u32 *t)
 }
 
 /* ScalerDiv(factor d0, numerator d1, denominator d2) (-684): factor * numerator / denominator, to the nearest, >= 1 */
-u32 g_ScalerDiv(u32 f, u32 n, u32 d)
+u32 g_ScalerDiv(u16 f, u16 n, u16 d)
 {
-    f = (u16)f, n = (u16)n, d = (u16)d;
     u32 r = d ? (f * n + d / 2) / d : 0;
     return r ? r : 1;
 }

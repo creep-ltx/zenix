@@ -6,7 +6,7 @@
  * DPY_WIN_SET, DPY_CANVAS, DPY_MENU, DPY_WIN_CLOSE) when the window is on a custom screen, and the library answers
  * with the same events (struct dpyev) through rt->event. Plain types only: included by freestanding library code. */
 
-#define ZS_ABI 4
+#define ZS_ABI 5
 #define ZS_WIN 0x4000                   /* a custom screen's window ids: ZS_WIN + n (the desktop's are small numbers) */
 #define ZSR_CANVAS 100                  /* (req, private) a window's canvas is new: a1 struct zs_canvas * */
 
@@ -42,6 +42,8 @@ struct zs_rt {                          /* the runtime's half, given to zs_setup
     const char *name;                   /* the program's name (a screen without a title) */
     void (*canvas)(int id, unsigned planes, unsigned pstride, unsigned bpr);   /* (22.13) window id draws on these
                                          * planes now (the screen's); planes 0: on its own again */
+    void (*covered)(int d);             /* (23.19) one more (1) or less (-1) such window with others drawn over it: uncover
+                                         * is asked for before its picture is touched */
 };
 
 #define ZSW_AUTO 0                      /* nothing said: a screen of the display's own where it can, else a window */
@@ -71,6 +73,7 @@ struct zs_ops {                         /* the library's half, the answer of zs_
     int (*pen)(unsigned char *vpcm, int n, unsigned *rgb, unsigned flags);     /* (21.5) ObtainPen on a custom
                                          * screen's ColorMap: n -1 a free pen -> the pen, -1 none; -2 not ours */
     void (*penfree)(unsigned char *vpcm, int n);        /* ReleasePen */
+    void (*uncover)(int id);            /* (23.19) the planes hold window id whole until the next flush */
 };
 /* (21.3) a window's own pointer reaches the library as DPY_WIN_SET WS_POINTER (a2 its struct dpyptr, copied): the
  * screen shows its active window's (SS_POINTER, the screen's colours 17-19) */

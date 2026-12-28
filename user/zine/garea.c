@@ -25,7 +25,7 @@
 #define AF_ELLIPSE 2                    /* this vector the centre, the next one the radii */
 
 /* ---- the area table (InitArea, AreaMove, AreaDraw, AreaEllipse) ---- */
-void g_InitArea(u8 *ai, u8 *buf, s32 max)
+void g_InitArea(u8 *ai, u8 *buf, s16 max)
 {
     if (!ai)
         return;
@@ -46,7 +46,7 @@ static s32 add(u8 *rp, s32 x, s32 y, u8 flag)
     S16(ai, AI_Count)++;
     return 0;
 }
-s32 g_AreaMove(u8 *rp, s32 x, s32 y)
+s32 g_AreaMove(u8 *rp, s16 x, s16 y)
 {
     u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
     if (add(rp, x, y, AF_MOVE) < 0)
@@ -54,14 +54,14 @@ s32 g_AreaMove(u8 *rp, s32 x, s32 y)
     S16(ai, AI_FirstX) = (s16)x, S16(ai, AI_FirstY) = (s16)y;
     return 0;
 }
-s32 g_AreaDraw(u8 *rp, s32 x, s32 y)
+s32 g_AreaDraw(u8 *rp, s16 x, s16 y)
 {
     u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
     if (ai && !S16(ai, AI_Count))       /* a first point without AreaMove starts the polygon */
         return g_AreaMove(rp, x, y);
     return add(rp, x, y, AF_DRAW);
 }
-s32 g_AreaEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
+s32 g_AreaEllipse(u8 *rp, s16 cx, s16 cy, s16 a, s16 b)
 {
     u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
     if (!ai || S16(ai, AI_Count) + 2 > S16(ai, AI_MaxCount))
@@ -270,7 +270,7 @@ s32 g_AreaEnd(u8 *rp)
 }
 
 /* DrawEllipse(rp a1, cx d0, cy d1, a d2, b d3) (-180): the outline in FgPen */
-void g_DrawEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
+void g_DrawEllipse(u8 *rp, s16 cx, s16 cy, s16 a, s16 b)
 {
     struct item e = { (s16)cx, (s16)cy, (s16)a, (s16)b, rp ? ell_rows((s16)a, (s16)b) : 0 };
     if (!e.sp)
@@ -292,16 +292,14 @@ u32 g_InitTmpRas(u8 *tr, u32 buf, u32 size)
 /* AllocRaster(width d0, height d1) (-492), FreeRaster(p a0, width d0, height d1) (-498): any memory (review 9: the
  * guest's blits are the CPU's), cleared */
 #define RASSIZE(w, h) ((((w) + 15) >> 4) * 2 * (h))
-u32 g_AllocRaster(u32 w, u32 h)
+u32 g_AllocRaster(u16 w, u16 h)
 {
-    w &= 0xFFFF, h &= 0xFFFF;           /* (words: a program leaves what it likes above them, HippoPlayer's FreeRaster) */
     if (!w || !h || w > 8192 || h > 8192)
         return 0;
     return gx_alloc(RASSIZE(w, h), MEMF_PUBLIC | MEMF_CLEAR);
 }
-void g_FreeRaster(u32 p, u32 w, u32 h)
+void g_FreeRaster(u32 p, u16 w, u16 h)
 {
-    w &= 0xFFFF, h &= 0xFFFF;
     if (p && w && h)
         zx_FreeMem(p, RASSIZE(w, h));
 }
@@ -393,7 +391,7 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
 }
 
 /* BltBitMap(src a0, sx d0, sy d1, dst a1, dx d2, dy d3, w d4, h d5, minterm d6, mask d7, temp a2) (-30) */
-s32 g_BltBitMap(const u8 *s, s32 sx, s32 sy, u8 *d, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask, u8 *tmp)
+s32 g_BltBitMap(const u8 *s, s16 sx, s16 sy, u8 *d, s16 dx, s16 dy, s16 w, s16 h, u8 mt, u8 mask, u8 *tmp)
 {
     (void)tmp;
     s32 n = blit(s, (s16)sx, (s16)sy, d, (s16)dx, (s16)dy, (s16)w, (s16)h, mt & 0xFF, mask, 0, 0, 0x7FFF, 0x7FFF);
@@ -417,13 +415,13 @@ static void to_rp(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s3
     gx_drew(rp, dx, dy, dx + w, dy + h);
 }
 /* BltBitMapRastPort(src a0, sx d0, sy d1, rp a1, dx d2, dy d3, w d4, h d5, minterm d6) (-606) */
-void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt)
+void g_BltBitMapRastPort(const u8 *s, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt)
 {
     to_rp(s, (s16)sx, (s16)sy, rp, (s16)dx, (s16)dy, (s16)w, (s16)h, mt & 0xFF);
 }
 /* ClipBlit(srcrp a0, sx d0, sy d1, dstrp a1, dx d2, dy d3, w d4, h d5, minterm d6) (-552): the source through its
  * layer's place too */
-void g_ClipBlit(u8 *srp, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt)
+void g_ClipBlit(u8 *srp, s16 sx, s16 sy, u8 *rp, s16 dx, s16 dy, s16 w, s16 h, u8 mt)
 {
     u8 *sbm = srp ? (u8 *)P32(srp, RP_BitMap) : 0;
     if (!sbm)
@@ -436,7 +434,7 @@ void g_ClipBlit(u8 *srp, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u
 /* BltTemplate(source a0, xSrc d0, srcMod d1, rp a1, xDest d2, yDest d3, xSize d4, ySize d5) (-36): a one-plane
  * template's set bits in FgPen (JAM1), its clear ones in BgPen too (JAM2), set ones complemented (COMPLEMENT);
  * INVERSVID swaps set and clear */
-void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w, s32 h)
+void g_BltTemplate(const u8 *src, s16 xs, s16 mod, u8 *rp, s16 xd, s16 yd, s16 w, s16 h)
 {
     if (!src || !rp || w <= 0 || h <= 0)
         return;
@@ -446,7 +444,6 @@ void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w
     u32 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode), mask = P8(rp, RP_Mask);
     u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), depth = P8(bm, ZO_BitMap_Depth);
     s32 bw = (s32)bpr * 8, bh = P16(bm, ZO_BitMap_Rows);
-    xs = (s16)xs, mod = (s16)mod, xd = (s16)xd, yd = (s16)yd, w = (s16)w, h = (s16)h;
     int n = gl_begin(rp);
     for (int i = 0; i < n; i++) {
         gl_rect(i);
@@ -477,10 +474,9 @@ void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w
 }
 /* ScrollRaster(rp a1, dx d0, dy d1, xMin d2, yMin d3, xMax d4, yMax d5) (-396), ScrollRasterBF (-1002): the rectangle's
  * pixels move by (-dx, -dy); what they leave is filled with BgPen (the layer's backfill: the same here) */
-void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
+void g_ScrollRaster(u8 *rp, s16 dx, s16 dy, s16 x0, s16 y0, s16 x1, s16 y1)
 {
     u8 *bm = rp ? (u8 *)P32(rp, RP_BitMap) : 0;
-    dx = (s16)dx, dy = (s16)dy, x0 = (s16)x0, y0 = (s16)y0, x1 = (s16)x1, y1 = (s16)y1;
     if (!bm || x0 > x1 || y0 > y1)
         return;
     s32 w = x1 - x0 + 1, h = y1 - y0 + 1;
@@ -515,7 +511,7 @@ void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
 /* TextFit(rp a1, string a0, strLen d0, textExtent a2, constrainingExtent a3, strDirection d1, constrainingBitWidth d2,
  * constrainingBitHeight d3) (-696, 17.3): how many characters (from the start, or from the end with strDirection -1)
  * fit the width (the constraining extent's when one is given) when the font's height fits; their TextExtent */
-u32 g_TextFit(u8 *rp, const char *s, u32 n, u8 *te, const u8 *ce, s32 dir, u32 bw, u32 bh)
+u32 g_TextFit(u8 *rp, const char *s, u16 n, u8 *te, const u8 *ce, s16 dir, u16 bw, u16 bh)
 {
     u8 *tf = rp ? (u8 *)P32(rp, RP_Font) : 0;
     u32 ys = tf ? P16(tf, 20) : 8, base = tf ? P16(tf, 26) : 6, w = 0, k = 0;
