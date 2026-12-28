@@ -42,7 +42,7 @@ void zp_make(const char *prefix)
 {
     static const char *const sub[] = { "", "/SYS", "/SYS/C", "/SYS/S", "/SYS/L", "/SYS/Libs", "/SYS/Devs", "/SYS/Fonts",
                                        "/SYS/Prefs", "/SYS/Envarc", "/SYS/Envarc/Sys", "/SYS/Locale", "/SYS/Locale/Catalogs", "/ENV",
-                                       "/Work" };
+                                       "/ENV/Sys", "/Work" };
     char p[ZP_MAX];
     for (unsigned i = 0; i < sizeof sub / sizeof sub[0]; i++)
         if ((unsigned)snprintf(p, sizeof p, "%s%s", prefix, sub[i]) < sizeof p)

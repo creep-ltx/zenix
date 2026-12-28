@@ -78,7 +78,7 @@ gm_getcc:
 
     /* dos (1) */
     MORE 1, 174, g_DeviceProc, 1, %d1
-    MORE 1, 240, g_DoPkt, 3, %d1, %d2, %d3
+    MORE 1, 240, g_DoPkt, 4, %d1, %d2, %d3, %d4
     MORE 1, 246, g_SendPkt, 3, %d1, %d2, %d3
     MORE 1, 252, g_WaitPkt, 0
     MORE 1, 258, g_ReplyPkt, 3, %d1, %d2, %d3

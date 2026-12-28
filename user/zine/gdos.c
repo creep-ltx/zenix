@@ -210,7 +210,8 @@ void gx_dos_init(void)
     workbench();
     read_assigns();
     gx_port_init(gx_hport, 0, 0);
-    gx_hport[ZO_MsgPort_mp_Flags] = 2;  /* PA_IGNORE */
+    gx_port_init(gx_vport, 0, 0);
+    gx_hport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
 }
@@ -1230,7 +1231,7 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
         z = abs;
     }
     const char *best = "Zenix", *rest = z + 1;
-    u32 bl = 0;
+    u32 bl = 1;                         /* (an assign to "/", as Home: is with HOME=/, never names the root) */
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || !strcmp(as[i].name, "Zenix"))
             continue;
@@ -1863,9 +1864,11 @@ u32 g_RemAssignList(const char *name, u32 lk)
 
 /* ---- dos's list (15.4): LockDosList, NextDosEntry, FindDosEntry, UnLockDosList over the assign table. Every assign
  * is a DLT_DIRECTORY entry and Zenix: (the whole file system) a DLT_VOLUME; dol_Lock is 0 (the name is what programs
- * use: a requester's "Volumes", Assign's listing). The entries are made again at each LockDosList. ---- */
+ * use: a requester's "Volumes", Assign's listing). The volume has a dol_Task, gx_vport, or it counts as not in its
+ * drive (AmigaOS 3.2's Find passes it by, 23.9). The entries are made again at each LockDosList. ---- */
 #define DOL_Next 0
 #define DOL_Type 4
+#define DOL_DiskType 32
 #define DOL_Name 40
 #define DOL_SIZEOF 44
 #define DLT_DIRECTORY 1
@@ -1907,6 +1910,8 @@ u32 g_LockDosList(u32 fl)
         bs[0] = (u8)l;
         memcpy(bs + 1, as[i].name, l);
         P32(e, DOL_Type) = strcmp(as[i].name, "Zenix") ? DLT_DIRECTORY : DLT_VOLUME;
+        if (P32(e, DOL_Type) == DLT_VOLUME)
+            P32(e, ZO_DosList_dol_Task) = (u32)gx_vport, P32(e, DOL_DiskType) = 0x444F5301;     /* as Info's */
         P32(e, DOL_Name) = (u32)bs >> 2;
         P32(prev, DOL_Next) = (u32)e >> 2;
         prev = e;

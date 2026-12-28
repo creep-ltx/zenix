@@ -3738,3 +3738,38 @@ or alone at the edge), as wide as they are, `WFLG_HASICONIFY` (0x40000000) is se
 `IDCMP_CLOSEWINDOW` with code 1, where the close gadget sends 0. Intuition does nothing more: the program closes its window
 and puts an icon on the Workbench itself (17.5's AppIcons). Ours is the same, except that the gadget is not in the window's
 gadget list; none of the frame's are. `gasl` clicks it.
+
+### 23.9 The volume answers for itself (2026-12-28: AmigaOS 3.2's Find, WBPattern)
+
+Find, with "All" ticked, searched nothing: it takes the volumes of dos's list, passes by one without a `dol_Task` (on AmigaOS a
+disk not in its drive), and asks the rest by packets. `Zenix:` now has a task, the port `gx_vport`, answered at once like the
+console's (23.7): `ACTION_IS_FILESYSTEM`, `DISK_INFO`, `LOCATE_OBJECT` (a lock 0 and an empty name: the root), `FREE_LOCK`; other
+packets are refused with error 209. The volume's disk type is the one `Info` tells.
+
+WBPattern's Use ended in "Error accessing file ENV:Sys/WBPattern.prefs": the prefix had no `ENV/Sys`. It is made with the
+other folders (on AmigaOS the startup copies it from `ENVARC:`).
+
+Menu shortcuts were compared, too: 3.2.1 takes the first item with the letter whatever its case or Shift, as ours did; when
+that item is disabled it sends `MENUPICK` with `MENUNULL` and looks no further, where ours went on to the next. Now the same.
+
+Tried in Zenith the same day, with a user's own copies of the programs: Calculator (and its icon on the desktop and back),
+TextEdit (typing, Save As), IconEdit (drawing, Save As), MultiView (a text, a PNG), Find, WBPattern.
+
+### 23.10 Opening things as the Workbench does (2026-12-28: Find's "View File" and "Open Drawer")
+
+`OpenWorkbenchObjectA` (workbench.library 47.2) answered 0, so Find's buttons did nothing. It makes a command line of the name
+and the files its tags give (`WBOPENA_ArgLock`, `WBOPENA_ArgName`), `WBRun "NAME" ["FILE"...]`, which gcmd.c does for
+`SystemTagList` and `Execute` too:
+
+- an AmigaOS program: `zine -w` with the files, a process of its own, never waited for;
+- a drawer, or another file: the desktop opens it, with whatever it opens such a file with (`zenith-files -o`; on zdesk alone
+  `files`, `less` in a terminal window, or `show`);
+- a program that is not there leaves its files to the desktop: Find asks for the Workbench's MultiView, and a user without a
+  Workbench sees the file all the same.
+
+FALSE and `IoErr` when nothing was there. `CloseWorkbenchObjectA` and `WorkbenchControlA` still answer 0. `gexe` checks it.
+
+Zenith's file manager showed the 3.2 programs' icons as black scraps: their planes hold a stub and the picture is at the
+file's end, an IFF `FORM ICON`, a palette picture (`IMAG`, AmigaOS 3.5's) or true colour in a zlib stream (`ARGB`). It now reads
+both (`display/zfiles/amicon.c`, 2 KB; the inflater is libzt's), checked on the PC by `tools/img-host-test.sh` with made
+icons and damaged ones. An AppIcon still draws the planes.

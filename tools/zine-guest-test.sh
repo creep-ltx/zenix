@@ -271,6 +271,7 @@ EOS
     echo 'shot menucheck'
     key 4d cd 4d cd 44 c4; echo 'wait ggad: checks 1 0 1 30'
     key 67 18 98 e7; echo 'wait ggad: menu 0 0 31 30'
+    key 67 27 a7 e7; echo 'wait ggad: menunull 30'     # (the disabled item's)
     zb 'code 0 arg 4 at' 18
     key 67 13 93 e7; echo 'wait ggad: asking 30'; zm 'code 0 arg 4 at' 19
     echo 'shot request'
@@ -1081,7 +1082,7 @@ d_checks() {    # $1 the part
     check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
     [ "$(grep -ac 'zine: lister: window [0-9]* shown' "$L")" = 2 ]
     check "$1: Lister's ASL requester: a file typed (sys:///etc/motd), Lister opened its window on it" $?
-    for t in offsets doslist catalog parsedate strconvert puticon zip; do
+    for t in offsets doslist volume envsys catalog parsedate strconvert puticon zip; do
         has "^gasl: $t ok\$"; check "$1: gasl $t" $?
     done
     has '^gasl: file Zenix:tests/zine ghello$'; check "$1: the ASL file requester: a name typed, Return (fr_Drawer, fr_File)" $?
@@ -1278,6 +1279,7 @@ ggad_checks() {    # $1 the part
     has 'ggad: menu 0 3 1$'; check "$1: a sub-item picked in zdesk's bar from the keyboard (FULLMENUNUM 0 3 1)" $?
     has 'ggad: checks 1 1 0$' && has 'ggad: checks 1 0 1$'
     check "$1: check marks: a toggle set, a mutually exclusive pair switched" $?
+    has 'ggad: menunull$'; check "$1: Right Amiga+K, a disabled item's shortcut: MENUPICK with MENUNULL, as on 3.2.1" $?
     has 'ggad: menu 0 0 31$'; check "$1: Right Amiga+O: the item's shortcut" $?
     has 'ggad: req 1$'; check "$1: EasyRequest from a menu shortcut, answered (Left Amiga+V: 1)" $?
     has 'ggad: ticks$'; check "$1: INTUITICKS" $?
@@ -1343,7 +1345,7 @@ EOS
           key 66 35 b5 e6; zf 'alert answered' /tmp/a2.log 1 23
           echo 'send cat /tmp/a1.log /tmp/a2.log; echo x-end-$((40+8))\r'; echo 'wait x-end-48 30'; } > "$OUT/x.txt"
         SHOT_LIMIT=900 RUN_LIMIT=1200 run x fsuae/a1200-020-fast.fs-uae "$OUT/x.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
-        for t in code args folder lha unknown notours delete script async 'goes on' cli; do
+        for t in code args folder lha unknown notours delete script async 'goes on' cli open; do
             has "^gexe: $t ok"; check "x: gexe $t: $(grep -a "^gexe: $t " "$L" | tail -1)" $?
         done
         has '^gexe-rc=0-46'; check "x: gexe ends (0)" $?
@@ -1484,7 +1486,7 @@ EOS
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?
             has '^Lister: installed in Work:Lister' && has '^mi-rc=0-58'; check "m: zine install under protection" $?
-            for t in offsets doslist catalog parsedate strconvert puticon; do
+            for t in offsets doslist volume envsys catalog parsedate strconvert puticon; do
                 has "^gasl: $t ok\$"; check "m: gasl $t" $?
             done
             has '^mg-rc=0-59'; check "m: gasl's checks end (status 0)" $?

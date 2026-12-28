@@ -191,7 +191,7 @@ static struct nm menus[] = {
     { 2, 0, "Sub", 0, 0, 0, 0 },
     { 3, 0, "Alpha", 0, 0, 0, 0 },
     { 3, 0, "Beta", "B", 0, 0, 0 },
-    { 2, 0, "Disabled", 0, 0x10, 0, 0 },        /* NM_ITEMDISABLED */
+    { 2, 0, "Disabled", "K", 0x10, 0, 0 },        /* NM_ITEMDISABLED */
     { 2, 0, "Quit", "Q", 0, 0, 0 },
     { 1, 0, "Options", 0, 0, 0, 0 },
     { 2, 0, "Toggle", 0, 1 | 8, 0, 0 },         /* CHECKIT | MENUTOGGLE */
@@ -374,8 +374,10 @@ int gmain(void)
                 break;
             case 0x100: {               /* MENUPICK */
                 u32 mn = code & 31, in = code >> 5 & 63, sn = code >> 11 & 31;
-                if (code == 0xFFFF)
+                if (code == 0xFFFF) {
+                    pr("ggad: menunull\n", 0, 0, 0, 0);
                     break;
+                }
                 pr("ggad: menu %ld %ld %ld\n", mn, in, sn, 0);
                 if (mn == 1) {
                     u32 f[3];

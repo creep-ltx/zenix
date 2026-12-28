@@ -17,6 +17,7 @@
 #define SCRIPTMAX 8192
 #define ERROR_NO_FREE_STORE 103
 #define ERROR_LINE_TOO_LONG 120
+#define ERROR_REQUIRED_ARG_MISSING 116
 #define ERROR_FILE_NOT_OBJECT 121
 #define ERROR_OBJECT_NOT_FOUND 205
 #define ERROR_OBJECT_WRONG_TYPE 212
@@ -250,6 +251,69 @@ static int delete(struct cmdrun *r, int k)
     return rc;
 }
 
+/* WBRun NAME [FILE...]: started or opened as from an icon (23.10; workbench.library's OpenWorkbenchObjectA is this): an
+ * Amiga program as zine -w does it, with the files as its icons; a drawer or a file by the desktop, with what it opens
+ * such a file with. A program that is not there (SYS:Utilities/MultiView without a Workbench) leaves its files to
+ * the desktop too. Its pid, or -1 (IoErr set) */
+static int wbrun(struct cmdrun *r, int k)
+{
+    struct ustat st;
+    int n = 0, m = 0;
+    if (k < 1) {
+        g_SetIoErr(ERROR_REQUIRED_ARG_MISSING);
+        return -1;
+    }
+    for (int i = 1; i < k; i++)
+        if (abspath(r->w[i], r->wp[m]) >= 0 && sys_stat(r->wp[m], &st) >= 0)
+            m++;
+        else
+            gx_say("WBRun: %s: %s", r->w[i], zwhy("no such file"));
+    int have = abspath(r->w[0], r->path) >= 0 && sys_stat(r->path, &st) >= 0;
+    if (have && (st.mode & S_IFMT) == S_IFREG) {
+        u32 magic = 0;
+        int fd = sys_open(r->path, O_RDONLY);
+        if (fd >= 0) {
+            sys_read(fd, &magic, 4);
+            sys_close(fd);
+        }
+        if (magic == 0x3F3) {
+            r->av[n++] = "zine", r->av[n++] = "-w", r->av[n++] = r->path;
+            for (int i = 0; i < m; i++)
+                r->av[n++] = r->wp[i];
+            r->av[n] = 0;
+            return start(r, "/bin/zine", -1, -1);
+        }
+    }
+    if (have)
+        strcpy(r->wp[0], r->path), m = 1;
+    if (!m || sys_stat(r->wp[0], &st) < 0) {
+        g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
+        return -1;
+    }
+    const char *prog = "/bin/zenith-files";
+    if (isfile(prog)) {
+        r->av[n++] = "zenith-files", r->av[n++] = "-o";
+        for (int i = 0; i < m; i++)
+            r->av[n++] = r->wp[i];
+    } else if ((st.mode & S_IFMT) == S_IFDIR)
+        r->av[n++] = "files", r->av[n++] = r->wp[0], prog = "/bin/files";
+    else {                              /* (zdesk without Zenith: a text in less, the rest is show's) */
+        int fd = sys_open(r->wp[0], O_RDONLY), g = fd >= 0 ? sys_read(fd, r->buf, sizeof r->buf) : -1;
+        if (fd >= 0)
+            sys_close(fd);
+        int text = g >= 0;
+        for (int i = 0; i < g; i++)
+            text &= r->buf[i] != 0;
+        if (text)
+            r->av[n++] = "term", r->av[n++] = "-H", r->av[n++] = "-e", r->av[n++] = "/bin/less", prog = "/bin/term";
+        else
+            r->av[n++] = "show", prog = "/bin/show";
+        r->av[n++] = r->wp[0];
+    }
+    r->av[n] = 0;
+    return start(r, prog, -1, -1);
+}
+
 static int run_text(const char *s, u32 n, u32 in, u32 out, int async, int depth, int *rc);
 
 /* Execute FILE: its lines, each a command (no arguments, no .KEY, no IF: what a program writes for itself) */
@@ -307,6 +371,13 @@ static int one(struct cmdrun *r, const char *s, u32 n, u32 in, u32 out, int asyn
     if (r->c.out[0] && (gx_wpath(r->c.out, r->path, PMAX) < 0 ||
                         (fo = oo = sys_open(r->path, O_WRONLY | O_CREAT | (r->c.append ? O_APPEND : O_TRUNC))) < 0)) {
         g_SetIoErr(ERROR_OBJECT_NOT_FOUND);
+        goto done;
+    }
+    if (same(r->c.name, "WBRun")) {     /* (never waited for: as from an icon) */
+        if ((pid = k < 0 ? -1 : wbrun(r, k)) >= 0)
+            keep_bg(pid), pid = -1, ret = 0;
+        else if (k < 0)
+            g_SetIoErr(ERROR_LINE_TOO_LONG);
         goto done;
     }
     /* a program: the name as given, then C:NAME */

@@ -5,7 +5,7 @@
 #define ZP_MAX 256
 /* the prefix's folder ($ZINE_PREFIX, or ~/.zine/default; ~/.zine made) into out: 0, or -ENAMETOOLONG */
 int zp_where(char *out, unsigned max);
-/* the prefix's folders made (SYS and its C S L Libs Devs Fonts Prefs Envarc Locale Locale/Catalogs, ENV, Work) and
+/* the prefix's folders made (SYS and its C S L Libs Devs Fonts Prefs Envarc Locale Locale/Catalogs, ENV ENV/Sys, Work) and
  * its assigns file with its first comment when it is missing */
 void zp_make(const char *prefix);
 /* the user's own folder for temporary files (T:, RAM:, the install lock) into out: 0, or -1 */

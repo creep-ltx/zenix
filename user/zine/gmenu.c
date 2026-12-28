@@ -230,8 +230,8 @@ void gx_menu_pick(struct gw *g, u32 menu, u32 arg, u32 qual)
     picked(g, menu, in, sub ? sub - 1 : NOSUB, qual);
 }
 
-/* Right Amiga + a key: the first enabled item or sub-item with that Command letter; 1 if one was picked (the key is
- * then not given to the program as well) */
+/* Right Amiga + a key: the first item or sub-item with that Command letter, whatever its case; a disabled one ends the
+ * search with MENUNULL (both measured on 3.2.1). 1 if one was found (the key is then not given to the program as well) */
 int gx_menu_key(struct gw *g, u32 ch, u32 qual)
 {
     u8 *m = (u8 *)P32(g->w, WD_MenuStrip);
@@ -243,20 +243,25 @@ int gx_menu_key(struct gw *g, u32 ch, u32 qual)
             continue;
         u8 *it = (u8 *)P32(m, MU_First);
         for (u32 in = 0; it && in < 63; in++, it = (u8 *)P32(it, MI_Next)) {
-            if (!(P16(it, MI_Flags) & ITEMENABLED))
-                continue;
+            int on = (P16(it, MI_Flags) & ITEMENABLED) != 0;
             if ((P16(it, MI_Flags) & COMMSEQ) && zu_up1(P8(it, MI_Command)) == want && !P32(it, MI_Sub)) {
+                if (!on)
+                    goto off;
                 picked(g, mn, in, NOSUB, qual);
                 return 1;
             }
             u8 *s = (u8 *)P32(it, MI_Sub);
             for (u32 sn = 0; s && sn < 31; sn++, s = (u8 *)P32(s, MI_Next))
-                if ((P16(s, MI_Flags) & ITEMENABLED) && (P16(s, MI_Flags) & COMMSEQ) &&
-                    zu_up1(P8(s, MI_Command)) == want) {
+                if ((P16(s, MI_Flags) & COMMSEQ) && zu_up1(P8(s, MI_Command)) == want) {
+                    if (!on || !(P16(s, MI_Flags) & ITEMENABLED))
+                        goto off;
                     picked(g, mn, in, sn, qual);
                     return 1;
                 }
         }
     }
     return 0;
+off:
+    gx_post(g, IDCMP_MENUPICK, MENUNULL, qual, 0);
+    return 1;
 }

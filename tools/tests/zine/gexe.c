@@ -12,6 +12,8 @@
  *  async    SYS_Asynch comes back before the program ends (`gexe slow`), which writes its file later
  *  goes on  timer.device's clock and another process run while the caller waits
  *  cli      FindCliProc(1) is this process, MaxCli 1
+ *  open     workbench.library's OpenWorkbenchObjectA (23.10): gexe started as from an icon with a file's (it writes the
+ *           name it got to T:gexe.wb); a name that is nothing: FALSE, IoErr 205
  * `gexe alert`: DisplayAlert, its answer printed. `gexe rc N`, `gexe say TEXT`, `gexe slow`: what the checks start */
 typedef unsigned int u32;
 typedef int s32;
@@ -71,6 +73,18 @@ u32 gmain(void)
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
     Dos = lib("dos.library");
     Int = lib("intuition.library");
+    u32 me = C(Sys, -294, (void)0);
+    if (!*(u32 *)(me + 172)) {          /* no pr_CLI: from an icon, its second argument's name written down */
+        C(Sys, -384, _r[A0] = me + 92);
+        u32 m = C(Sys, -372, _r[A0] = me + 92);
+        const u32 *wa = *(const u32 **)(m + 36);
+        if (*(u32 *)(m + 28) == 2 && C(Dos, -402, _r[D1] = wa[2], _r[D2] = (u32)b, _r[D3] = sizeof b)) {
+            C(Dos, -882, _r[D1] = (u32)b, _r[D2] = wa[3], _r[D3] = sizeof b);
+            put("T:gexe.wb", b);
+        }
+        C(Sys, -378, _r[A1] = m);
+        return 0;
+    }
     const char *a = (const char *)C(Dos, -534, (void)0);
     if (begins(a, "rc "))
         return (u32)(a[3] - '0');
@@ -128,7 +142,19 @@ u32 gmain(void)
         Delay(5);
     x = C(Dos, -546, _r[D1] = 1);
     say("cli", x == C(Sys, -294, (void)0) && C(Dos, -552, (void)0) == 1 && !C(Dos, -546, _r[D1] = 2), x, 0);
-    static const char *const gone[] = { "T:gexe.out", "T:gexe.slow", "T:gexe.script", "T:gexe.two", 0 };
+    void *wb = lib("workbench.library");
+    l = lock("T:");
+    const u32 wt[] = { 0x8000A010, l, 0x8000A011, (u32)"gexe.script", 0 };      /* WBOPENA_ArgLock, WBOPENA_ArgName */
+    r = wb ? C(wb, -96, _r[A0] = (u32)"PROGDIR:gexe", _r[A1] = (u32)wt) : 0;
+    unlock(l);
+    for (int i = 0; i < 30 && !get("T:gexe.wb", b, sizeof b); i++)
+        Delay(25);
+    u32 bl = 0;
+    while (b[bl])
+        bl++;
+    x = wb ? C(wb, -96, _r[A0] = (u32)"T:gexe.nosuch", _r[A1] = 0) : 1;
+    say("open", r && !x && ioerr() == 205 && bl > 12 && begins(b + bl - 11, "gexe.script"), r, bl);
+    static const char *const gone[] = { "T:gexe.wb", "T:gexe.out", "T:gexe.slow", "T:gexe.script", "T:gexe.two", 0 };
     for (int i = 0; gone[i]; i++)
         C(Dos, -72, _r[D1] = (u32)gone[i]);
     return 0;

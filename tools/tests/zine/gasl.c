@@ -64,6 +64,7 @@ static void check_offsets(void)         /* the UserData fields where libraries/a
 static void check_doslist(void)
 {
     int work = 0, home = 0;
+    u32 task = 0;
     u32 dl = C(Dos, -654, _r[D1] = 16 | 8 | 1);       /* LDF_ASSIGNS | LDF_VOLUMES | LDF_READ */
     for (u32 e = dl; (e = C(Dos, -690, _r[D1] = e, _r[D2] = 16 | 8)) != 0;) {
         const u8 *b = (const u8 *)(*(u32 *)(e + 40) << 2);
@@ -73,10 +74,31 @@ static void check_doslist(void)
         n[k] = 0;
         work |= seq(n, "Work");
         home |= seq(n, "Home");
+        if (*(u32 *)(e + 4) == 2)       /* DLT_VOLUME: its dol_Task */
+            task = *(u32 *)(e + 8);
     }
     u32 f = C(Dos, -684, _r[D1] = dl, _r[D2] = (u32)"work:", _r[D3] = 16);
     C(Dos, -660, _r[D1] = 16 | 8 | 1);
     ok("doslist", work && home && f, (u32)work, (u32)home);
+    /* what AmigaOS 3.2's Find asks the volume (23.9): ACTION_IS_FILESYSTEM, its root by ACTION_LOCATE_OBJECT, a name in it */
+    static u8 nm[2][8] __attribute__((aligned(4))) = { "\0", "\5tests" };
+    static u32 id[9] __attribute__((aligned(4)));
+    char b1[40] = "", b2[40] = "";
+    s32 fs = task ? (s32)C(Dos, -240, _r[D1] = task, _r[D2] = 1027) : 0;
+    u32 l1 = task ? C(Dos, -240, _r[D1] = task, _r[D2] = 8, _r[D4] = (u32)nm[0] >> 2, _r[D5] = (u32)-2) : 0;
+    u32 l2 = l1 ? C(Dos, -240, _r[D1] = task, _r[D2] = 8, _r[D3] = l1, _r[D4] = (u32)nm[1] >> 2, _r[D5] = (u32)-2) : 0;
+    u32 di = task ? C(Dos, -240, _r[D1] = task, _r[D2] = 25, _r[D3] = (u32)id >> 2) : 0;
+    C(Dos, -402, _r[D1] = l1, _r[D2] = (u32)b1, _r[D3] = 40);
+    C(Dos, -402, _r[D1] = l2, _r[D2] = (u32)b2, _r[D3] = 40);
+    C(Dos, -90, _r[D1] = l1);
+    C(Dos, -90, _r[D1] = l2);
+    pr("gasl: vol <%s> <%s> %ld", (u32)b1, (u32)b2, fs, 0);
+    pr(" %ld %lx %ld\n", di, id[6], id[3], 0);
+    ok("volume", fs == -1 && l1 && l2 && di && id[6] == 0x444F5301u && seq(b1, "Zenix:") && seq(b2, "Zenix:tests"), l1, l2);
+    u32 fh = C(Dos, -30, _r[D1] = (u32)"ENV:Sys/gasl.prefs", _r[D2] = 1006);      /* the preferences' folder (23.9) */
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    ok("envsys", fh && C(Dos, -72, _r[D1] = (u32)"ENV:Sys/gasl.prefs"), fh, 0);
 }
 static void check_catalog(void)         /* a catalog of two strings in svenska, written here */
 {

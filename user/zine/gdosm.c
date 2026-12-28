@@ -45,6 +45,7 @@ u32 g_SetConsoleTask(u32 t) { return swap(ZO_Process_pr_ConsoleTask, t); }
 u32 g_GetFileSysTask(void) { return have(ZO_Process_pr_FileSystemTask); }
 u32 g_SetFileSysTask(u32 t) { return swap(ZO_Process_pr_FileSystemTask, t); }
 u32 g_SetArgStr(u32 s) { return swap(ZO_Process_pr_Arguments, s); }
+u32 g_IoErr(void);
 u32 g_NoAction(void) { g_SetIoErr(209); return 0; }     /* ERROR_ACTION_NOT_KNOWN */
 u32 g_FindVar(void) { g_SetIoErr(205); return 0; }      /* (the local variables are the runtime's own table) */
 u32 g_ErrorReport(u32 code) { g_SetIoErr(code); return DOSTRUE; }      /* as when the user chose Cancel */
@@ -211,10 +212,39 @@ u32 g_DeviceProc(const char *name)      /* (-174): a port to send packets to: th
 /* the console's port (23.7): fh_Type of a handle on a terminal and pr_ConsoleTask. A packet put on it (exec's PutMsg:
  * AmigaOS 3.2's More) is answered at once, as in take-over mode */
 u8 gx_hport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));
-u32 g_IsInteractive(u32 fh), c_Output(void), g_WaitForChar(u32 fh, u32 usec);           /* gdos.c */
-u32 g_DoPkt(u32 port, u32 action, u32 a1)
+u8 gx_vport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* the volume Zenix:'s (23.9), answered the same way */
+u32 g_Info(u32 lk, u32 *id), g_IsInteractive(u32 fh), c_Output(void), g_WaitForChar(u32 fh, u32 usec);           /* gdos.c */
+/* what a program asks the volume itself (23.9): is it a file system, its size, its root (a lock 0 and an empty name) or
+ * something under a lock */
+static u32 volume(u32 action, u32 a1, u32 a2)
 {
-    (void)port;
+    char p[PMAX];
+    switch (action) {
+    case 1027:                          /* ACTION_IS_FILESYSTEM */
+        return DOSTRUE;
+    case 25:                            /* ACTION_DISK_INFO */
+        return g_Info(0, (u32 *)(a1 << 2));
+    case 15:                            /* ACTION_FREE_LOCK */
+        g_UnLock(a1);
+        return DOSTRUE;
+    case 8: {                           /* ACTION_LOCATE_OBJECT (lock, BSTR name, mode): to be read, as Lock's own */
+        const u8 *n = (const u8 *)(a2 << 2);
+        const char *d = a1 ? gx_lk_path(a1) : "/", *c = (const char *)n + 1;
+        int l = n ? n[0] : 0;
+        for (int i = 0; i < l; i++)
+            if (c[i] == ':')            /* (a name with its volume starts at the root) */
+                c += i + 1, l -= i + 1, i = -1, d = "/";
+        if ((u32)snprintf(p, sizeof p, "Zenix:%s%s%.*s", d + 1, d[1] && l ? "/" : "", l, c) < sizeof p)
+            return g_Lock(p, -2);
+        return gx_dos_fail(-ENAMETOOLONG);
+    }
+    }
+    return g_NoAction();
+}
+u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2)
+{
+    if (port == (u32)gx_vport)
+        return volume(action, a1, a2);
     if (action == 994)                  /* ACTION_SCREEN_MODE: raw or cooked keys */
         return g_SetMode(g_Input(), (s32)a1);
     if (action == 20)                   /* ACTION_WAIT_CHAR */
@@ -229,24 +259,24 @@ u32 g_DoPkt(u32 port, u32 action, u32 a1)
         gx_say("packet %u is not done here", action);
     return g_NoAction();
 }
-void gx_packet(u8 *m)                   /* a message put on gx_hport: its ln_Name is the DosPacket */
+void gx_packet(u8 *p, u8 *m)            /* a message put on gx_hport or gx_vport: its ln_Name is the DosPacket */
 {
     u32 *pk = (u32 *)P32(m, ZO_Node_ln_Name);
     if (!pk || ((u32)pk & 1))
         return;
     u8 *reply = (u8 *)P32(pk, PKT_Port);
-    P32(pk, PKT_Res1) = g_DoPkt((u32)gx_hport, P32(pk, PKT_Type), P32(pk, PKT_Arg1));
-    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : 209;
-    P32(pk, PKT_Port) = (u32)gx_hport;
-    if (reply && reply != gx_hport)
+    P32(pk, PKT_Res1) = g_DoPkt((u32)p, P32(pk, PKT_Type), P32(pk, PKT_Arg1), P32(pk, PKT_Arg1 + 4));
+    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : g_IoErr();
+    P32(pk, PKT_Port) = (u32)p;
+    if (reply && reply != gx_hport && reply != gx_vport)
         c_PutMsg(reply, m);
 }
 void g_SendPkt(u32 *pk, u32 port, u8 *reply)
 {
     if (!pk || !reply)
         return;
-    P32(pk, PKT_Res1) = g_DoPkt(port, P32(pk, PKT_Type), P32(pk, PKT_Arg1));
-    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : 209;
+    P32(pk, PKT_Res1) = g_DoPkt(port, P32(pk, PKT_Type), P32(pk, PKT_Arg1), P32(pk, PKT_Arg1 + 4));
+    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : g_IoErr();
     P32(pk, PKT_Port) = port;
     u8 *m = (u8 *)P32(pk, PKT_Link);
     if (m)

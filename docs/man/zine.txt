@@ -429,7 +429,10 @@ DESCRIPTION
     same folder; the caller waits for it, unless the line starts with
     "run". LhA's and LZX's x and e are unlha(1) and unlzx(1), Delete
     is done here (no patterns, never a whole volume), Assign changes the
-    guest's assigns, Execute runs a file of such lines. Other commands
+    guest's assigns, Execute runs a file of such lines. WBRun NAME FILE...
+    starts or opens NAME as from its icon, a drawer or another file with
+    what the desktop opens it with; so does a program that asks the
+    Workbench to (OpenWorkbenchObject). Other commands
     of AmigaOS's are not run, and the guest is told they failed where
     the call can say so.
 

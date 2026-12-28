@@ -64,6 +64,62 @@ u32 c_AddDropZone(u32 aw, u32 id, u32 ud, u32 *tags) { (void)id, (void)ud, (void
 u32 c_RemoveAppThing(void *t) { if (t) FreeVec(t); return t != 0; }
 u32 c_RemoveDropZone(u32 aw, void *z) { (void)aw; if (z) FreeVec(z); return z != 0; }
 
+/* OpenWorkbenchObjectA(name, tags) (V44): the object opened as by a double-click, a program with the files the tags give
+ * (WBOPENA_ArgLock, then WBOPENA_ArgName in it; a name 0 or empty: the lock's own drawer): the guest's WBRun does it (gcmd.c), so
+ * the names go as a command line, quoted. FALSE and IoErr when nothing was started */
+#define WBOPENA_ArgLock 0x8000A010u
+#define WBOPENA_ArgName 0x8000A011u
+#define OBJLINE 512
+static u32 quoted(char *l, u32 at, const char *s)
+{
+    if (at + 3 > OBJLINE)
+        return OBJLINE;
+    l[at++] = ' ', l[at++] = '"';
+    for (; *s; s++) {
+        if (at + 4 > OBJLINE)
+            return OBJLINE;
+        if (*s == '"' || *s == '*')
+            l[at++] = '*';
+        l[at++] = *s;
+    }
+    l[at++] = '"', l[at] = 0;
+    return at;
+}
+u32 c_OpenWorkbenchObjectA(const char *name, u32 *t)
+{
+    char *l = name && *name ? (char *)AllocVec(OBJLINE + 256, MEMF_PUBLIC) : 0, *p = l + OBJLINE;
+    if (!l)
+        return 0;
+    zl_copy(l, "WBRun", 6);
+    u32 at = quoted(l, 5, name), lock = 0, ok = 0;
+    while (t && t[0] && at < OBJLINE) {
+        if (t[0] == 2) {                /* TAG_MORE */
+            t = (u32 *)t[1];
+            continue;
+        }
+        if (t[0] == 3)                  /* TAG_SKIP */
+            t += 2 * t[1];
+        else if (t[0] == WBOPENA_ArgLock)
+            lock = t[1];
+        else if (t[0] == WBOPENA_ArgName) {
+            u32 r[14] = { [D(1)] = lock, [D(2)] = (u32)p, [D(3)] = 256 }, q[14] = { [D(1)] = (u32)p, [D(2)] = t[1], [D(3)] = 256 };
+            p[0] = 0;
+            if ((!lock || zl_call(zl_dos, -402, r)) && (!t[1] || zl_call(zl_dos, -882, q)))     /* NameFromLock, AddPart */
+                at = quoted(l, at, p);
+            else
+                at = OBJLINE;
+        }
+        t += 2;
+    }
+    if (at < OBJLINE) {
+        u32 s[14] = { [D(1)] = (u32)l, [D(2)] = 0 };
+        ok = zl_call(zl_dos, -606, s) == 0;                     /* SystemTagList */
+    } else
+        SetIoErr(120);                  /* ERROR_LINE_TOO_LONG */
+    FreeVec(l);
+    return ok;
+}
+
 /* the shared port's soft interrupt: the icon windows' IntuiMessages (a double-click: the AppMessage) and our own
  * AppMessages coming back replied (freed). The list is looked at before GetMsg: an empty GetMsg would pump the
  * desktop's events from inside a message's delivery */
