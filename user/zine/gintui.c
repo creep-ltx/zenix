@@ -75,6 +75,7 @@ static int display(void)
 }
 
 /* ---- the public screen (12.6) ---- */
+u8 gx_had_win;                          /* a window was opened */
 static char defpub[40];                 /* SetDefaultPubScreen's name (one of the guest's public custom screens), or "" */
 static u32 wb_screen(void);
 u32 g_LockPubScreen(const char *name)
@@ -855,6 +856,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         return 0;
     }
     g->id = id;
+    gx_had_win = 1;
     if (pic && !g->scr && pic[2]) {     /* (refused by a display without true colour: the planes it is) */
         const u32 *b = (const u32 *)pic[2];
         int pi = dpy_image_argb((int)b[0], (int)b[1], b + 2);

@@ -569,6 +569,7 @@ u32 gx_dev_file(const char *name)
 }
 
 static u8 said_lib[8];
+static char lib_gone[64];               /* the last library that was not found */
 u32 g_OpenLibrary(const char *name, u32 ver)
 {
     if (!name)
@@ -620,6 +621,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
             return (u32)base;
         }
     }
+    snprintf(lib_gone, sizeof lib_gone, "%s", name);
     static const char *const later[] = { "asl.library", "diskfont.library", "locale.library",
                                          "reqtools.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
@@ -978,6 +980,9 @@ static void bases(void)
     extern u8 *gx_console;
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
     listed(gx_console, NT_DEVICE);
+    /* keyboard.device: on the list only (it is not opened). A game maker's runtime of 1993 walks the list for its name
+     * with no end check, then writes in its base at 61 and 112 to hold the keyboard (23.26) */
+    listed(base_new("keyboard.device", 7, 128, 0, 0, 0), NT_DEVICE);
     gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 4));
     /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */
     extern void gs_lzero(void);
@@ -1627,5 +1632,8 @@ int main(int argc, char **argv)
     }
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
+    if (wb && lib_gone[0] && !gx_had_win && !gx_zs)     /* closed at once, nothing seen: why, most likely (23.26) */
+        gx_say("closed without a window; not found: %s (put it in a folder Libs beside the program, or zine install "
+               "its archive)", lib_gone);
     sys_exit((int)(rc & 0xFF));
 }

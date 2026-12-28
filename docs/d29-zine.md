@@ -2618,6 +2618,20 @@ and scroll, line patterns), and the three calls' registers; `tools/zine-guest-te
 three readings each time: a process still being taken apart made a single one 9 KB low now and then. After the long series
 the login shell may hold one more block (62 -> 68 KB, seen with ps) for its history.
 
+### 16.26 Assigns a program makes itself (2026-12-28)
+
+Liga3 (AMOS, a league table) stopped at dos `AssignLock` (-612). It, `AssignLate` and `AssignPath` (-618, -624), `AssignAdd`
+(-630) and `RemAssignList` (-636) now set the table that an executed `Assign` command sets (16.8): 8 names with 3 folders
+each, for the session. A path given to AssignLate or AssignPath is kept as written and followed when it is used. When there is
+no room, the call answers FALSE and the session says so; the lock then stays the caller's, as AmigaOS has it. RemAssignList
+never unlocks the lock it is given.
+
+Liga3 goes on to intuition's `GetScreenDrawInfo` and stops there: it builds windows with gadgets and menus on a screen of its
+own, which the whole-machine mode does not have.
+
+**Size:** zine.blob 151,124 bytes (980 more). *Verified* in FS-UAE: `gcalls draw` ("assigns") in `tools/zine-emu-test.sh`; the same
+check in window mode in part a of `tools/zine-guest-test.sh`.
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts

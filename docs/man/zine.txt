@@ -123,7 +123,8 @@ DESCRIPTION
     "done". A name that is no file answers "failed". The output names
     each command and what was done. An Assign command ("Assign LIBS:
     Ram:", also as "C:Assign" or "Ram:Assign") ZINE does itself: up to
-    8 names of up to 3 directories each.
+    8 names of up to 3 directories each, those that the program sets
+    with dos's own Assign calls included.
 
     A program may write files on any path (RAM:, T:, ENV:, its own
     folder, SYS:, DH0:), read them back by that path, load and delete
@@ -323,7 +324,10 @@ DESCRIPTION
     prefix's SYS/Libs is used instead; its classes go where its own
     installer puts them, with a line "MUI: FOLDER" in the prefix's
     assigns file. An assigns line for LIBS: replaces both folders: add
-    /lib/zine/openmui/Libs to it to keep OpenMUI. An archive that brings
+    /lib/zine/openmui/Libs to it to keep OpenMUI. Folders Libs and Fonts
+    beside the program are looked in last, whatever the assigns file
+    says. A program started with -w that closes without a window after a
+    library was not found says which one. An archive that brings
     a muimaster.library of its own puts it into SYS/Libs at zine install
     and so replaces OpenMUI for that prefix. BOOPSI (intuition's object
     classes: rootclass, imageclass, frameiclass, sysiclass, gadgetclass,

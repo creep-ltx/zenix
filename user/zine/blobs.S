@@ -994,6 +994,10 @@ zs_DoPkt:
     CF  zs_ExamineFH, c_ExamineFH, 2, %d1, %d2
     CF  zs_NameFromLock, c_NameFromLock, 3, %d1, %d2, %d3
     CF  zs_SameLock, c_SameLock, 2, %d1, %d2
+    CF  zs_AssignLock, c_AssignLock, 2, %d1, %d2
+    CF  zs_AssignPath, c_AssignPath, 2, %d1, %d2
+    CF  zs_AssignAdd, c_AssignAdd, 2, %d1, %d2
+    CF  zs_RemAssignList, c_RemAssignList, 2, %d1, %d2
     CF  zs_AllocDBufInfo, c_AllocDBufInfo, 1, %a0
     CF  zs_FreeDBufInfo, c_FreeDBufInfo, 1, %a1
     CF  zs_ChangeVPBitMap, c_ChangeVPBitMap, 3, %a0, %a1, %a2

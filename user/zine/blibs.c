@@ -1331,6 +1331,67 @@ s32 c_SameLock(u32 a, u32 b)
     return (locks[i].kind == LK_VOL) == (locks[j].kind == LK_VOL) ? 1 : -1;
 }
 
+/* AssignLock(name d1, lock d2) (-612), AssignLate and AssignPath(name d1, path d2) (-618, -624), AssignAdd(name d1,
+ * lock d2) (-630), RemAssignList(name d1, lock d2) (-636): the assigns Execute's Assign sets (16.8), for this session.
+ * A lock given to the first and the fourth is the assign's from then on (its path is kept, so it is unlocked here); a
+ * path is taken as it is. No room or no such assign: FALSE, and the lock stays the caller's (16.26) */
+static u32 as_set(const char *name, const char *path, int add)
+{
+    u32 n = name ? slen(name) : 0;
+    if (n && name[n - 1] == ':')
+        n--;
+    if (path && slen(path) > ZA_PATHMAX) {
+        Z.ioerr = 120;                  /* ERROR_LINE_TOO_LONG */
+        return 0;
+    }
+    int e = za_set(&assigns, name, n, &path, path ? 1 : 0, add);
+    if (e) {
+        Z.ioerr = e == -ZE_NOSPC ? 103 : 120;   /* ERROR_NO_FREE_STORE */
+        if (e == -ZE_NOSPC)
+            say3("ZINE: no room for the assign ", name, " (8 names, 3 directories each)\n");
+    }
+    return e ? 0 : (u32)-1;
+}
+static struct za_assign *as_find(const char *name)
+{
+    u32 n = name ? slen(name) : 0;
+    if (n && name[n - 1] == ':')
+        n--;
+    for (int i = 0; n && i < ZA_MAX; i++)
+        if (assigns.a[i].name[0] && zv_same(name, n, assigns.a[i].name))
+            return &assigns.a[i];
+    Z.ioerr = ERROR_OBJECT_NOT_FOUND;
+    return 0;
+}
+static u32 as_lock(const char *name, u32 lock, int add)
+{
+    char p[ZPATH];
+    if (!c_NameFromLock(lock, p, sizeof p) || !as_set(name, p, add))
+        return 0;
+    c_UnLock(lock);
+    return (u32)-1;
+}
+u32 c_AssignLock(const char *name, u32 lock) { return lock ? as_lock(name, lock, 0) : as_set(name, 0, 0); }
+u32 c_AssignPath(const char *name, const char *path) { return path ? as_set(name, path, 0) : 0; }
+u32 c_AssignAdd(const char *name, u32 lock) { return lock && as_find(name) ? as_lock(name, lock, 1) : 0; }
+u32 c_RemAssignList(const char *name, u32 lock)
+{
+    struct za_assign *a = as_find(name);
+    for (u32 i = 0; a && lock && i < a->n; i++) {
+        u32 l = c_Lock(a->tgt[i], -2);
+        int hit = l && !c_SameLock(l, lock);
+        c_UnLock(l);
+        if (!hit)
+            continue;
+        for (a->n--; i < a->n; i++)
+            zmemcpy(a->tgt[i], a->tgt[i + 1], sizeof a->tgt[i]);
+        if (!a->n)
+            a->name[0] = 0;
+        return (u32)-1;
+    }
+    return 0;
+}
+
 /* ---- LoadSeg and overlays (docs/d29-zine.md 16.6; the Guru Book 17.1.76, 19.3.2.2, 22.2.10; the AmigaDOS Manual's
  * "hunk_overlay"). LoadSeg(name) loads a program of the volume. An overlaid one (its root, then HUNK_OVERLAY) is
  * loaded as AmigaOS leaves it for its overlay supervisor: the root's hunks, a hunk table (its header's table size +
@@ -3269,7 +3330,7 @@ F(FreeSprite); F(Draw); F(PolyDraw); F(VideoControl); F(ScrollVPort); F(MakeVPor
 F(WBenchTo); F(ActivateWindow); F(DisplayAlert); F(AllocRemember); F(FreeRemember); F(DrawBorder);
 F(EasyRequestArgs); F(RethinkDisplay); F(MakeScreen); F(MoveScreen); F(Lock); F(UnLock); F(DupLock); F(Examine);
 F(ExNext); F(Info); F(CurrentDir); F(ParentDir); F(DateStamp); F(DupLockFromFH); F(OpenFromLock); F(ParentOfFH);
-F(ExamineFH); F(NameFromLock); F(SameLock);
+F(ExamineFH); F(NameFromLock); F(SameLock); F(AssignLock); F(AssignPath); F(AssignAdd); F(RemAssignList);
 F(GetColorMap); F(FreeColorMap); F(GetRGB4); F(SetRGB4CM); F(SetRGB32CM); F(GetRGB32); F(InitVPort); F(InitView);
 F(SumKickData); F(Fault); F(PrintFault); F(WaitBOVP); F(WritePixel); F(ReadPixel);
 F(AllocDBufInfo); F(FreeDBufInfo); F(ChangeVPBitMap); F(FilePart); F(PathPart); F(AddPart);
@@ -3319,7 +3380,8 @@ static void (*const gfx_fn[])(void) = { zs_LoadRGB4, zs_LoadView, zs_WaitBlit, z
 static const u16 dos_lvo[] = { 42, 48, 54, 60, 132, 144, 198, 312, 342, 354, 360, 462, 948, 954, 30, 36, 66, 150,
     156, 222, 72, 216, 324, 330, 576, 534, 798, 858, 228, 234,
     84, 90, 96, 102, 108, 114, 126, 210, 192, 372, 378, 384, 390, 402, 420, 870, 876, 882, 468, 474, 498, 138,
-    738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336 };
+    738, 654, 660, 666, 690, 684, 642, 648, 174, 240, 186, 180, 396, 306, 318, 336,
+    612, 618, 624, 630, 636 };
 static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, zs_IoErr, zx_Exit, zs_Delay,
     zs_FPutC, zs_FPuts, zs_VFPrintf, zs_Flush, zs_SetIoErr, zs_PutStr, zs_VPrintf, zs_Open, zs_Close, zs_Seek,
     zs_LoadSeg, zs_UnLoadSeg, zs_Execute, zs_DeleteFile, zs_IsInteractive, zs_FRead, zs_FWrite, zs_GetProgramName,
@@ -3328,7 +3390,8 @@ static void (*const dos_fn[])(void) = { zs_Read, zs_Write, zs_Input, zs_Output, 
     zs_DupLockFromFH, zs_OpenFromLock, zs_ParentOfFH, zs_ExamineFH, zs_NameFromLock, zs_SameLock, zs_FilePart,
     zs_PathPart, zs_AddPart, zs_Fault, zs_PrintFault, zs_CreateNewProc, zs_CreateProc, zs_CompareDates, zs_LockDosList,
     zs_UnLockDosList, zs_LockDosList, zs_NextDosEntry, zs_FindDosEntry, zs_GetDeviceProc, zs_FreeDeviceProc,
-    zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets };
+    zs_DeviceProc, zs_DoPkt, zs_SetAttr, zs_SetAttr, zs_SetAttr, zs_FGetC, zs_UnGetC, zs_FGets,
+    zs_AssignLock, zs_AssignPath, zs_AssignPath, zs_AssignAdd, zs_RemAssignList };
 static const u16 int_lvo[] = { 78, 210, 612, 198, 66, 252, 246, 606, 204, 72, 150, 270, 60, 300,
     510, 516, 768, 774, 780,
     474, 342, 336, 450, 90, 396, 408, 108, 588, 390, 384, 378, 162, 294 };

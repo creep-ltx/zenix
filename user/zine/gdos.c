@@ -193,7 +193,24 @@ static void tmpdir(char *out)
 
 static char tdir[PMAX];
 const char *gx_tdir(void) { return tdir; }        /* T:'s folder, checked ("/nonexistent" when refused) */
-void gx_progdir(const char *dir) { assign("PROGDIR", dir, 0); snprintf(progdir, sizeof progdir, "%s", dir); }
+static void nocase(char *path);
+/* the program's folder: PROGDIR:, and its Libs and Fonts as the last folders of LIBS: and FONTS: (23.26): an archive
+ * brings there what its reader was to copy to the system's own */
+void gx_progdir(const char *dir)
+{
+    static const char *const own[][2] = { { "LIBS", "Libs" }, { "FONTS", "Fonts" } };
+    struct ustat st;
+    char p[PMAX];
+    assign("PROGDIR", dir, 0);
+    snprintf(progdir, sizeof progdir, "%s", dir);
+    for (u32 i = 0; i < 2; i++) {
+        if ((u32)snprintf(p, sizeof p, "%s/%s", dir, own[i][1]) >= sizeof p)
+            continue;
+        nocase(p);
+        if (sys_stat(p, &st) >= 0 && (st.mode & S_IFMT) == S_IFDIR)
+            assign_add(as_find(own[i][0]), p);
+    }
+}
 
 void gx_dos_init(void)
 {
@@ -461,6 +478,7 @@ static u32 con_fh(int id)
 }
 /* CON:x/y/w/h/title/options and RAW: (19.4): a terminal window of zcon.library's; 0 when there is none (the
  * library or the kernel's TTYC_MODE missing, all four in use: IoErr set) */
+static int lastcon = -1;               /* the console window opened last, while its handle is open */
 u32 gx_con_open(const char *spec)
 {
     if (!gx_zcon())
@@ -470,6 +488,7 @@ u32 gx_con_open(const char *spec)
         ioerr(id == -ENOTSUP ? ERROR_OBJECT_WRONG_TYPE : id == -ENOMEM ? ERROR_NO_FREE_STORE : ERROR_OBJECT_IN_USE);
         return 0;
     }
+    lastcon = id;
     return con_fh(id);
 }
 /* a CLI guest started by the desktop (zdesk's Amiga menu sets ZINE_CONSOLE=window): no terminal, so Input() and
@@ -535,6 +554,10 @@ u32 g_Open(const char *name, s32 mode)
     }
     if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {
         int id = win_of(c_Output());    /* the program's console is a window (the desktop's start): that one */
+        /* started as the Workbench does (no CLI): the window it opened itself and made its console (SAS/C's start:
+         * CON:, pr_ConsoleTask, then "*" for its error output), or its messages were lost (23.26) */
+        if (id < 0 && is_proc(THIS) && !P32(THIS, ZO_Process_pr_CLI) && P32(THIS, ZO_Process_pr_ConsoleTask))
+            id = lastcon;
         if (id >= 0) {
             gx_zc->ref(id);
             return con_fh(id);
@@ -562,9 +585,11 @@ u32 g_Close(u32 fh)
     if (!fh)
         return 1;
     u8 *f = (u8 *)(fh << 2);
-    if (win_of(fh) >= 0)
+    if (win_of(fh) >= 0) {
+        if (win_of(fh) == lastcon)
+            lastcon = -1;
         gx_zc->close(win_of(fh));
-    else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
+    } else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
         sys_close((int)P32(f, ZO_FileHandle_fh_Args));
     if (P32(f, ZO_FileHandle_fh_Func3))
         c_FreeVec(P32(f, ZO_FileHandle_fh_Func3));

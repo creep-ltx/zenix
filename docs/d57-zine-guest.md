@@ -4135,3 +4135,30 @@ window can show. Zenith's Amiga Programs shows the line when the program ends. A
 **Size:** `/lib/zine/guest` 254,904 bytes.
 
 **Checks:** `gcalls patch` and gmiss (now `QBlit`) in parts a and m of `tools/zine-guest-test.sh`.
+
+### 23.26 A program's own Libs and Fonts, a missing library named, the program's console (2026-12-28)
+
+What stopped five more programs from Aminet:
+
+- **KaiClock and MoneyTracker: `keyboard.device`.** Their runtime (one game maker's, 1993) walks exec's device list for this name
+  without looking for the list's end, so it never came back. The device is now on the list (it is not opened); its base is
+  128 bytes, because the runtime writes at 61 and 112 in it to hold the keyboard.
+- **Liga3 and CD-Datei: a library in the program's own folder.** An archive brings a `Libs` or `Fonts` folder whose files the
+  reader was to copy to the system's. The two folders beside a program are now the last ones LIBS: and FONTS: look in, so such
+  a program runs from where it was unpacked. **This is not what AmigaOS does** (23.23: 3.2 does not look there); a file found
+  nowhere else is all it can change. Zenix's own libraries, the prefix's and the user's Workbench's still come first. (CD-Datei's
+  `Libs` lies one folder up in its archive: `zine install` puts it right, or move it.)
+- **A library that is found nowhere is named.** A program started from the desktop that closes without having opened a window or a
+  screen, and asked for a library that is not there, ends with "closed without a window; not found: NAME (...)", which Amiga
+  Programs shows. The last one it asked for is named: programs try the ones they can do without first or go on after them.
+- **xfig: messages lost.** The start code of SAS/C opens a CON: window, makes it the process's console (`pr_ConsoleTask`) and opens
+  `*` for its error output. `*` went to Zenix's terminal, and the window stayed empty. In a process without a CLI, `*` is now the
+  console window the program opened last. (xfig itself also needs its libX11 files.)
+
+*Seen* in FS-UAE (Zenith, 68040): KaiClock, MoneyTracker and CD-Datei (with its `Libs` beside it) open their windows. Liga3 finds its
+library and then says that it needs the whole machine (d29 16.26).
+
+**Size:** `/lib/zine/guest` 255,488 bytes.
+
+**Checks:** `gcalls` ("assigns", "keyboard.device listed", "own Libs and Fonts") and `gneed` in part a, `gcon` ("star") in part k of
+`tools/zine-guest-test.sh`.

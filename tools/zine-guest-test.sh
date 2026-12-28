@@ -143,6 +143,10 @@ send sh /tests/zine/zargu; echo zu-$((40+7))\r
 wait zu-47 60
 send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
+send zine -w /tests/zine/gneed; echo gneed-rc=$?-$((40+4))\r
+wait -44 60
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
+wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gcalls take; echo take-rc=$?-$((40+38))\r
@@ -1022,6 +1026,8 @@ hello_checks() {    # $1 the part
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
     has 'zine: gmiss called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
+    has 'zine: gneed: closed without a window; not found: nosuch.library (put it in' && has '^gneed-rc=0-44'
+    check "$1: a tool that closes at once for want of a library: the library named" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
     has '^gcalls: patched call ok$' && has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^patch-rc=3-77'
@@ -1035,7 +1041,7 @@ calls_checks() {    # $1 the part
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'own Libs and Fonts'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1294,6 +1300,7 @@ EOS
 }
 k_checks() {    # $1 the part
     has 'gcon: open ok$'; check "$1: CON:20/30/400/120/gcon test/CLOSE opened (zcon.library on demand, a pty, term -m)" $?
+    has 'gcon: star 1$'; check "$1: \"*\" without a CLI: the console window the program opened itself" $?
     has 'gcon: bounds 13 47$'; check "$1: the window's bounds asked (CSI 0 SP q) and answered on the input: 13 rows, 47 columns" $?
     has 'gcon: line abc (4)$'; check "$1: a typed line read in cooked mode, edited by Backspace, echoed by the guest" $?
     has 'gcon: key 113 (1)$'; check "$1: SetMode(1): one key at once (q)" $?
@@ -1692,6 +1699,8 @@ send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-do
 wait gfpu-done-42 120
 send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
 wait -43 120
+send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
+wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r

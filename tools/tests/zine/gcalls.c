@@ -844,6 +844,41 @@ static void check_keeps(void)
     u32 o = keeps(Gfx, -456), w = keeps(Gfx, -228), d = keeps(Gfx, -462);
     ok("blitter calls keep registers", !(o | w | d), o << 8 | w, d);
 }
+/* AssignLock, AssignAdd, RemAssignList, AssignPath (d29 16.26): this program's own folder, then RAM: after it */
+static u32 there(const char *p)
+{
+    u32 l = C(Dos, -84, _r[D1] = (u32)p, _r[D2] = (u32)-2);
+    if (l)
+        C(Dos, -90, _r[D1] = l);
+    return l != 0;
+}
+static void check_assign(void)
+{
+    u32 f = C(Dos, -30, _r[D1] = (u32)"RAM:gcas", _r[D2] = 1006), t = 0, r = 0;
+    if (f)
+        C(Dos, -36, _r[D1] = f);
+    u32 l = C(Dos, -84, _r[D1] = (u32)"PROGDIR:", _r[D2] = (u32)-2);
+    if (l && C(Dos, -612, _r[D1] = (u32)"GCA", _r[D2] = l))
+        r |= there("gca:gcalls") | !there("GCA:gcas") << 1;
+    l = C(Dos, -84, _r[D1] = (u32)"RAM:", _r[D2] = (u32)-2);
+    if (l && C(Dos, -630, _r[D1] = (u32)"GCA", _r[D2] = l))
+        r |= there("GCA:gcalls") << 2 | there("GCA:gcas") << 3;
+    t = C(Dos, -84, _r[D1] = (u32)"RAM:", _r[D2] = (u32)-2);
+    if (t && C(Dos, -636, _r[D1] = (u32)"GCA", _r[D2] = t))
+        r |= there("GCA:gcalls") << 4 | !there("GCA:gcas") << 5;
+    r |= !C(Dos, -630, _r[D1] = (u32)"GCNO", _r[D2] = t) << 6;  /* no such assign: the lock stays ours */
+    /* removed: nothing to add to (the whole machine takes a name it does not know as the program's folder) */
+    r |= (C(Dos, -612, _r[D1] = (u32)"GCA", _r[D2] = 0) && !C(Dos, -630, _r[D1] = (u32)"GCA", _r[D2] = t)) << 7;
+    if (t)
+        C(Dos, -90, _r[D1] = t);
+    if (C(Dos, -624, _r[D1] = (u32)"GCP", _r[D2] = (u32)"RAM:"))
+        r |= there("GCP:gcas") << 8;
+    C(Dos, -612, _r[D1] = (u32)"GCP", _r[D2] = 0);
+    C(Dos, -72, _r[D1] = (u32)"RAM:gcas");
+    ok("assigns", r == 0x1FF, r, 0);
+    if (!drawing)                       /* (d57 23.26: the test made both beside this program) */
+        ok("own Libs and Fonts", there("LIBS:gcown.library") && there("FONTS:gcown.font"), 0, 0);
+}
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
 
@@ -865,6 +900,7 @@ int gmain(void)
     if (as && as[0] == 'd') {
         drawing = 1;
         check_keeps();
+        check_assign();
         check_gfx();
         check_layer();
         check_lines();
@@ -886,6 +922,7 @@ int gmain(void)
             ;
     }
     check_keeps();
+    check_assign();
     check_exec();
     check_dates();
     check_items();
@@ -936,6 +973,8 @@ int gmain(void)
     u32 dl = (u32)Sys + 350, rl = (u32)Sys + 336;
     u32 td = C(Sys, -276, _r[A0] = dl, _r[A1] = (u32)"timer.device");
     ok("timer.device listed", td && *(u8 *)(td + 8) == 3 && !C(Sys, -276, _r[A0] = td, _r[A1] = (u32)"timer.device"), td, 0);
+    td = C(Sys, -276, _r[A0] = dl, _r[A1] = (u32)"keyboard.device");
+    ok("keyboard.device listed", td && *(u8 *)(td + 8) == 3 && *(u16 *)(td + 18) >= 116, td, 0);
     ok("battclock listed", C(Sys, -276, _r[A0] = rl, _r[A1] = (u32)"battclock.resource") == bc && *(u8 *)(bc + 8) == 8, bc, 0);
     /* CIA-A's counter runs while the program has a vertical blank server: half a second of a busy loop at most 3 s */
     static u8 vs[22];

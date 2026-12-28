@@ -97,6 +97,13 @@ int gmain(void)
         return 20;
     }
     pr("gcon: open ok\n", 0, 0, 0, 0);
+    /* "*" in a process without a CLI, its console's port set: the window just opened (23.26) */
+    u8 *me = (u8 *)C(Sys, -294, _r[A1] = 0);            /* FindTask(0): pr_ConsoleTask 164, pr_CLI 172 */
+    u32 cli = *(u32 *)(me + 172), ct = *(u32 *)(me + 164), *h = (u32 *)(fh << 2);
+    *(u32 *)(me + 172) = 0, *(u32 *)(me + 164) = h[2];
+    u32 star = Open("*", 1005);
+    *(u32 *)(me + 172) = cli, *(u32 *)(me + 164) = ct;
+    pr("gcon: star %ld\n", star && ((u32 *)(star << 2))[9] == h[9] && ((u32 *)(star << 2))[10] == h[10], 0, 0, 0);
     Puts(fh, "Hello from \2331;32mgcon\2330m: caf\351 \233" "0 p\233 p\n");
     bounds(fh);
     pr("gcon: type a line\n", 0, 0, 0, 0);
