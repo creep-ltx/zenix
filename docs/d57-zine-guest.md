@@ -4247,3 +4247,25 @@ Aminet programs that ZINE had never met were run, 27 of them: 12 needed nothing.
 **Size:** `/lib/zine/guest` 264,496 bytes (808 more).
 
 **Checks:** `gexe` ("cpu") in part x, `gcalls new` in part a of `tools/zine-guest-test.sh`.
+
+### 23.30 Aztec C's start, any number of files open, locale.library's flag (2026-12-28)
+
+Another 26 Aminet programs ZINE had never met. 13 needed nothing; these were stopped:
+
+- **AMaster, IFSLab, STScan: Aztec C.** Every program built with that compiler resets the FPU as it starts, when `AttnFlags` says there
+  is one: `frestore` of a null frame inside a `Supervisor()` function. Since 23.28 the 68881's bits are set, so they all ended with
+  "a privileged instruction". `frestore (An)+` of a null frame and `fsave -(An)` are now carried out (the frame a long, as on
+  the 68881 and 68040, on every CPU). The registers are left as they are.
+- **CodeWar: 32 files open.** The picture datatype keeps each picture's file open; a Zenix process has 16 descriptors. Of the files
+  opened by name, 8 hold a descriptor now. Past that the one used longest ago is parked: its descriptor closed, its
+  place kept, and opened again when it is used next. A rename is followed; a file deleted while open keeps its descriptor.
+  Devices are never parked. The system's own limit of 64 open files counts only the 8.
+- **ARTIKELFinder: `lb_SysPatches`.** It takes a locale.library with that word zero for none at all. It is set now, as in AmigaOS.
+
+Natural stops: PIXX Master, Atoms3, Blobz, SplatterPaint and BangBoo drive the display themselves (`zine -t` runs SplatterPaint and
+BangBoo); 80Questions, MasterGrabber, FotoBestellung and CRobots each want a library that is not there, and the last line names it.
+*Seen* in FS-UAE (Zenith, 68040): AMaster, IFSLab, STScan, CodeWar, ARTIKELFinder.
+
+**Size:** `/lib/zine/guest` 265,320 bytes (824 more).
+
+**Checks:** `gcalls` ("many files", "locale patches") in part a and `gfpu` in part f of `tools/zine-guest-test.sh`.

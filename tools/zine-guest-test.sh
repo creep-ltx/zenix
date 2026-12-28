@@ -1056,7 +1056,7 @@ hello_checks() {    # $1 the part
 }
 
 calls_checks() {    # $1 the part
-    for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
+    for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \

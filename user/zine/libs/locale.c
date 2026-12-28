@@ -17,6 +17,10 @@ static const char *const str[51] = { 0,
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     "Yes", "No", "AM", "PM", "-", "-", "\"", "\"", "Yesterday", "Today", "Tomorrow", "Future" };
 
+/* lb_SysPatches: AmigaOS has it set, and ARTIKELFinder takes a locale.library without it for none (23.30) */
+void c_setup(void);
+void c_setup(void) { P16(zl_base, 34) = 1; }
+
 /* OpenLocale(name a0) (-156): the built-in English one, whatever is asked */
 u32 c_OpenLocale(const char *name)
 {

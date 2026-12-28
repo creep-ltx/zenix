@@ -1183,6 +1183,17 @@ void gx_signal(int sig, u32 d1, u32 *f)
             f[17] = pc + 4;
             return;
         }
+        u32 *an = &r[8 + (op & 7)];
+        if ((op & 0xFFF8) == 0xF358 && *(const u8 *)*an == 0) {    /* frestore (An)+ of a null frame: Aztec C's start (23.30) */
+            *an += 4;
+            f[17] = pc + 2;
+            return;
+        }
+        if ((op & 0xFFF8) == 0xF320) {  /* fsave -(An): a null frame */
+            *(u32 *)(*an -= 4) = 0;
+            f[17] = pc + 2;
+            return;
+        }
         if (op == 0x4E73) {             /* rte: the end of a Supervisor() function (its 68010-style frame) */
             u32 usp = r[15];
             f[18] = *(const u16 *)usp & 0x1F;

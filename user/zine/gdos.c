@@ -484,7 +484,72 @@ u32 gx_fh_new(int fd, int own)
     P32(fh, ZO_FileHandle_fh_End) = 0xFFFFFFFFu;
     return (u32)fh >> 2;
 }
-static int fd_of(u32 fh) { return fh ? (int)P32(fh << 2, ZO_FileHandle_fh_Args) : -1; }
+/* Files open at once (23.30): a process has NFD descriptors, an Amiga program as many files as it likes. NPLAIN of the
+ * files opened by name hold a descriptor; past that the one used longest ago is parked: its descriptor closed, its
+ * place kept, both back when it is used next. Private fields: fh_Link the next such handle, fh_Funcs the place of a
+ * parked one, fh_Func2 when it was used, fh_Func3 its path (0: never parked), fh_Args PARKED */
+#define NPLAIN 8
+#define PARKED -2
+static u32 named, nplain, used;         /* (the first handle, an address) */
+static void park(void)
+{
+    u32 best = 0;
+    struct ustat st;
+    for (u32 h = named; h; h = P32(h, ZO_FileHandle_fh_Link)) {
+        int fd = (int)P32(h, ZO_FileHandle_fh_Args);
+        if (fd >= 0 && P32(h, ZO_FileHandle_fh_Func3) && (!best || P32(h, ZO_FileHandle_fh_Func2) < P32(best, ZO_FileHandle_fh_Func2)) &&
+            sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFREG)
+            best = h;
+    }
+    int fd = best ? (int)P32(best, ZO_FileHandle_fh_Args) : -1, at = fd >= 0 ? sys_lseek(fd, 0, 1) : -1;
+    if (at < 0)
+        return;
+    P32(best, ZO_FileHandle_fh_Funcs) = (u32)at;
+    P32(best, ZO_FileHandle_fh_Args) = (u32)PARKED;
+    sys_close(fd);
+    nplain--;
+}
+static int open_rw(const char *p)
+{
+    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, O_RDWR);
+    return fd < 0 && fd != -EISDIR ? sys_open(p, O_RDONLY) : fd;
+}
+static int fd_of(u32 fh)
+{
+    if (!fh)
+        return -1;
+    u8 *f = (u8 *)(fh << 2);
+    if (P32(f, ZO_FileHandle_fh_Func2))
+        P32(f, ZO_FileHandle_fh_Func2) = ++used;
+    if ((int)P32(f, ZO_FileHandle_fh_Args) == PARKED) {
+        int fd = open_rw((const char *)P32(f, ZO_FileHandle_fh_Func3));
+        if (fd < 0)
+            return -1;
+        sys_lseek(fd, (s32)P32(f, ZO_FileHandle_fh_Funcs), 0);
+        P32(f, ZO_FileHandle_fh_Args) = (u32)fd;
+        if (++nplain > NPLAIN)
+            park();
+    }
+    return (int)P32(f, ZO_FileHandle_fh_Args);
+}
+/* path p is renamed to q, or deleted (q 0): its open handles follow, a deleted one's descriptor stays open */
+static void fh_moved(const char *p, const char *q)
+{
+    for (u32 h = named; h; h = P32(h, ZO_FileHandle_fh_Link)) {
+        char *k = (char *)P32(h, ZO_FileHandle_fh_Func3);
+        if (!k || strcmp(k, p))
+            continue;
+        char *n = q ? (char *)c_AllocVec(strlen(q) + 1, MEMF_PUBLIC) : 0;
+        if (n)
+            strcpy(n, q);
+        else if (q)
+            continue;
+        else
+            fd_of(h >> 2);
+        P32(h, ZO_FileHandle_fh_Func3) = (u32)n;
+        c_FreeVec((u32)k);
+    }
+}
 static int win_of(u32 fh) { return fh && gx_zc && (P32(fh << 2, ZO_FileHandle_fh_Arg2) & FH_CON) ? fd_of(fh) : -1; }
 /* the program's own terminal while its keys are raw goes through zcon.library too (23.7): the Amiga's key codes and
  * window bounds, Latin-1. ttycon its number there, -1 none yet */
@@ -555,13 +620,16 @@ static u32 fh_named(int fd, const char *p)
     if (k)
         memcpy(k, p, n);
     P32(fh << 2, ZO_FileHandle_fh_Func3) = (u32)k;
+    P32(fh << 2, ZO_FileHandle_fh_Func2) = ++used;
+    P32(fh << 2, ZO_FileHandle_fh_Link) = named;
+    named = fh << 2;
+    if (++nplain > NPLAIN)
+        park();
     return fh;
 }
 u32 gx_open_path(const char *p)
 {
-    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, O_RDWR);
-    if (fd < 0)
-        fd = sys_open(p, O_RDONLY);
+    int fd = open_rw(p);
     if (fd < 0) {
         ioerr(dos_err(fd));
         return 0;
@@ -596,10 +664,8 @@ u32 g_Open(const char *name, s32 mode)
         ioerr(r == -ENOENT ? ERROR_DIR_NOT_FOUND : ERROR_INVALID_COMPONENT_NAME);
         return 0;
     }
-    int fl = mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : mode == MODE_READWRITE ? O_RDWR | O_CREAT : O_RDWR;
-    int fd = gx_in_wb(p) ? -EACCES : sys_open(p, fl);
-    if (fd < 0 && fd != -EISDIR && mode == MODE_OLDFILE)
-        fd = sys_open(p, O_RDONLY);     /* a file the user may only read (never a folder: AS-Quadrille opens "") */
+    int fd = mode != MODE_NEWFILE && mode != MODE_READWRITE ? open_rw(p) :  /* (never a folder: AS-Quadrille opens "") */
+             gx_in_wb(p) ? -EACCES : sys_open(p, mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : O_RDWR | O_CREAT);
     if (fd < 0) {
         ioerr(dos_err(fd));
         return 0;
@@ -617,7 +683,13 @@ u32 g_Close(u32 fh)
             lastcon = -1;
         gx_zc->close(win_of(fh));
     } else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
-        sys_close((int)P32(f, ZO_FileHandle_fh_Args));
+        sys_close((int)P32(f, ZO_FileHandle_fh_Args));      /* (a parked one's: no descriptor, nothing) */
+    for (u32 *l = &named; *l; l = &P32(*l, ZO_FileHandle_fh_Link))
+        if (*l == (u32)f) {
+            nplain -= (int)P32(f, ZO_FileHandle_fh_Args) >= 0;
+            *l = P32(f, ZO_FileHandle_fh_Link);
+            break;
+        }
     if (P32(f, ZO_FileHandle_fh_Func3))
         c_FreeVec(P32(f, ZO_FileHandle_fh_Func3));
     zx_FreeMem((u32)f, ZO_FileHandle_SIZEOF);
@@ -681,6 +753,8 @@ u32 g_DeleteFile(const char *name)
 {
     char p[PMAX];
     int r = gx_wpath(name, p, sizeof p);
+    if (r >= 0)
+        fh_moved(p, 0);
     if (r >= 0 && (r = sys_unlink(p)) < 0)
         r = sys_rmdir(p);
     if (r < 0) {
@@ -1378,8 +1452,8 @@ u32 g_Rename(const char *a, const char *b)
     int r = gx_wpath(a, p, sizeof p);
     if (r >= 0)
         r = gx_wpath(b, q, sizeof q);
-    if (r >= 0)
-        r = sys_rename(p, q);
+    if (r >= 0 && (r = sys_rename(p, q)) >= 0)
+        fh_moved(p, q);
     return r < 0 ? fail(r) : (u32)-1;
 }
 /* SetProtection(name d1, mask d2) (-186): the owner's read, write and execute from RWED (set: not allowed) */

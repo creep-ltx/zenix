@@ -287,6 +287,34 @@ static void check_files(void)
     ok("links", r && n > 0 && ends(b, "gcalls.a") && fh, r, (u32)n);
     close(fh);
     C(Dos, -72, _r[D1] = (u32)"T:gcalls.l"), C(Dos, -72, _r[D1] = (u32)"T:gcalls.a");
+    /* 40 files open at once (23.30): each written in two goes, one renamed meanwhile, and read back */
+    static u32 many[40];
+    u32 opened = 0, good = 0;
+    char nm[] = "T:gcalls.m00";
+    for (int i = 0; i < 40; i++) {
+        nm[10] = (char)('0' + i / 10), nm[11] = (char)('0' + i % 10);
+        opened += (many[i] = open(nm, 1006)) != 0;
+        C(Dos, -48, _r[D1] = many[i], _r[D2] = (u32)(nm + 10), _r[D3] = 2);
+    }
+    C(Dos, -72, _r[D1] = (u32)"T:gcalls.mm");
+    C(Dos, -78, _r[D1] = (u32)"T:gcalls.m07", _r[D2] = (u32)"T:gcalls.mm");
+    for (int i = 0; i < 40; i++)
+        C(Dos, -48, _r[D1] = many[i], _r[D2] = (u32)"ab", _r[D3] = 2);
+    for (int i = 0; i < 40; i++) {
+        C(Dos, -66, _r[D1] = many[i], _r[D2] = 0, _r[D3] = (u32)-1);
+        n = get(many[i], c, sizeof c);
+        good += n == 4 && c[0] == '0' + i / 10 && c[1] == '0' + i % 10 && c[2] == 'a' && c[3] == 'b';
+    }
+    for (int i = 0; i < 40; i++) {
+        nm[10] = (char)('0' + i / 10), nm[11] = (char)('0' + i % 10);
+        close(many[i]);
+        C(Dos, -72, _r[D1] = (u32)(i == 7 ? "T:gcalls.mm" : nm));
+    }
+    u32 lo = C(Sys, -552, _r[A1] = (u32)"locale.library", _r[D0] = 38);
+    ok("locale patches", lo && *(u16 *)(lo + 34), lo, 0);       /* lb_SysPatches */
+    if (lo)
+        C(Sys, -414, _r[A1] = lo);
+    ok("many files", opened == 40 && good == 40, opened, good);
 }
 
 static void check_exall(void)
