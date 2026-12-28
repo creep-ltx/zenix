@@ -1,14 +1,14 @@
-# ZenixFS - the native Zenix filesystem (design 2026-10-22; built; status last checked 2026-10-23)
+# ZenixFS - the native Zenix filesystem (design 2026-10-22; built; status last checked 2026-12-28)
 
-**Status (2026-10-23):** the format is final for version 1 (`zenixfs-format.md`). The library in `zenixfs/` runs on the host and **inside Zenix**
-(the `zfsd` server that `mount` starts, `mkfs.zenixfs`, `fsck.zenixfs`, on top of the mount table); ZenixFS can be the root filesystem (*verified* in FS-UAE, not on real hardware: `tools/zroot-test.sh`, `tools/zroot-card-test.sh`, DESIGN D34): only the kernel `kernel-zfs.bin` carries zfsd built in, the shipped system has it as the file `/sbin/zfsd` for mounts. *Verified* on the host (60+ random seeds, AddressSanitizer and UBSan): ~3000 random operations against a model,
+**Status (2026-12-28):** the format is final for version 1 (`zenixfs-format.md`). The library in `zenixfs/` runs on the host and **inside Zenix**
+(the `zfsd` server that `mount` starts, `mkfs.zenixfs`, `fsck.zenixfs`, on top of the mount table); ZenixFS can be the root filesystem (*verified* in FS-UAE, `tools/zroot-test.sh`, `tools/zroot-card-test.sh`, DESIGN D34, and run on the project's PiStorm A1200 and a 68060 A1200, 2026-11-04): only the kernel `kernel-zfs.bin` carries zfsd built in, the shipped system has it as the file `/sbin/zfsd` for mounts. *Verified* on the host (60+ random seeds, AddressSanitizer and UBSan): ~3000 random operations against a model,
 `fsck` clean, remount; power-cut replay (every prefix of the recorded writes plus random subsets inside each flush epoch) always mounts, passes `fsck`, equals a committed state and is never
 older than a durable commit - also on a volume of several map pages with one page in RAM; 600 random bit flips in metadata are detected or harmless; directory hash chains; full volume; orphans.
 The tests were checked by mutation (no flush before the commit record, reuse of blocks freed in the same transaction: both make the power-cut test fail).
 The free-space map is windowed (a few pages in RAM, default 8); nothing is allocated while a server runs. Not done: delayed allocation (data is placed when written), `keep=N`/snapshots,
 data checksums, the defragmenter. Known limits: a write of more than about 30 blocks is not atomic across a
 commit that cache pressure or the list of freed runs forces in its middle (each step is consistent, the whole write is not); a mount that had to fall back to an older commit is reported
-in `zenixfs_stats.mount_damage` and the caller must tell the user; names longer than 63 bytes are not listed through the kernel's 64-byte directory entry.
+in `zenixfs_stats.mount_damage` and the caller must tell the user; a name longer than 63 bytes does not fit the kernel's 64-byte directory entry and is listed as its start, `~` and its inode number, a name that opens it.
 
 ## 0. Try it on Linux (host tool, 2026-10-22)
 ```
@@ -97,8 +97,8 @@ matches CF erase-page behaviour better than 512 B.
 
 **Z4. Big-endian on disk.** The CPU's own order, no swapping, simple fields. (The Amiga handler later is easier too.)
 
-**Z5. Names are opaque bytes**, 1-255, only NUL and `/` forbidden, case-sensitive. Zenix convention today is
-Latin-1 (keyboard, font, AmigaOS agree) and UTF-8 is planned: both work, because names are bytes. The superblock records which one the volume uses (`charset`, a hint), and the operating system converts at the boundary when it differs from its own (mount option). The two can even be mixed on one volume; they are different byte strings. See the Latin-1 note in the research file.
+**Z5. Names are opaque bytes**, 1-255, only NUL and `/` forbidden, case-sensitive. Zenix's convention is
+UTF-8 (D28); AmigaOS's and older volumes' is Latin-1: both work, because names are bytes. The superblock records which one the volume uses (`charset`, a hint), and the operating system converts at the boundary when it differs from its own (mount option). The two can even be mixed on one volume; they are different byte strings. See the Latin-1 note in the research file.
 
 **Z6. Directories are hashed.** A directory entry is a tree item with key `(dir, hash32(name), n)`; lookup is one
 tree descent; no scan. `readdir` walks in key order and the cookie is the hash, so it stays valid while the
@@ -201,8 +201,8 @@ Compression, encryption, deduplication, quotas, data checksums, ACLs, atime, mul
    figures measured on a real Amiga with a real drive; the host/emulator figures are labelled as such.
 5. **Fuzz** the mounted image (one fuzzer at a time on this PC, memory limits per the machine notes).
 
-## 5b. What can and cannot be measured here (owner, 2026-10-22)
-The only Amiga available is an A1200 with a PiStorm: the "disk" is the Pi's SD card (about 17 MB/s) behind Emu68, and the CPU is a JIT, not a real 68030.
+## 5b. What can and cannot be measured here (2026-10-22)
+When this was written the only Amiga available was an A1200 with a PiStorm (an A1200 with a 68060 and a CompactFlash card, real hardware, has been used since 2026-11). On the PiStorm the "disk" is the Pi's SD card (about 17 MB/s) behind Emu68, and the CPU is a JIT, not a real 68030.
 So **speed figures from it are not valid for real Amigas** and must never be quoted as such. What we can do:
 - **Correctness and crash safety are fully testable** on the host: format, power-cut replay, bit-flip detection, fsck. This is where ZenixFS earns its name.
 - **Counted costs instead of timings:** the library counts disk reads, writes, flushes, commits and cache hits (`zenixfs_get_stats`). Fewer, larger, sequential
@@ -216,7 +216,7 @@ So **speed figures from it are not valid for real Amigas** and must never be quo
 - **Z-0 Spec (done):** write `docs/zenixfs-format.md` (every field, offsets, checksums, worked examples) from this plan; review it.
 - **Z-1 Host library (done):** tree, inode, inline files, extents, bitmap, commit, mkfs, fsck, dump; unit tests; the power-cut tester.
 - **Z-2 FUSE + stress** on the host; fix what the tests find.
-- **Z-3 Zenix server:** after main has the multi-filesystem VFS (mount table, several servers). Runs beside ext2; boot from ZenixFS later. Measure on the A1200.
+- **Z-3 Zenix server (done):** after main has the multi-filesystem VFS (mount table, several servers). Runs beside ext2; boot from ZenixFS later. Measure on the A1200.
 - **Z-4 Speed and safety extras:** hash directory tuning, read-ahead, defragmenter, scrub, dup metadata, keep=N / snapshots.
 - **Z-5 AmigaOS handler** (read-only first) so the other half of a dual-boot machine can read Zenix disks (Latin-1 names, big-endian: easy).
   Notes (2026-10-22, an idea, not a plan): feasible as an ordinary AmigaDOS handler around the same library (big-endian and Latin-1 already match; RDB loading works like PFS3/SFS). The work is the AmigaDOS model
@@ -226,7 +226,7 @@ So **speed figures from it are not valid for real Amigas** and must never be quo
 Dependencies on the other branches: VFS mount table (main), partition type id for RDB (here: DosType `ZEN\1`), `FS_*` message set in
 `kernel/fsproto.h` already fits (open, read, write, readdir, rename, link, symlink, statfs, sync); add `FS_FSYNC`.
 
-## 6b. Storage varies a lot (owner's reminder, 2026-10-22): design for the whole range
+## 6b. Storage varies a lot (2026-10-22): design for the whole range
 Amiga disks hang on very different hardware (from general knowledge, to be checked per machine): Gayle IDE (A600/A1200) and A4000 IDE with
 a CF card or a disk, fast-ATA add-on cards and IDE-fixes, Zorro/accelerator SCSI (e.g. Blizzard SCSI kits, some with **DMA**), the A3000/A4000T on-board
 SCSI, PCMCIA CF, and PiStorm's SD card (about 17 MB/s, measured elsewhere in the notes). Speed spans roughly 1 MB/s to 20 MB/s, and the bottleneck moves:
@@ -250,9 +250,9 @@ So ZenixFS must not be tuned for one case:
   Test by really cutting power on each kind of device we claim to support, not only in the simulator.
 - Measure each kind (Gayle+CF, Gayle+disk, SCSI with/without DMA, SD) with the same benchmark script and write the table; the defaults come from that table.
 
-## 7. Decisions by the owner (2026-10-22)
+## 7. Decisions (2026-10-22)
 1. **Name: ZenixFS.** Decided.
-2. **Block size:** the owner asked for pros and cons; recommendation: `mkfs.zenixfs` picks by volume size (under 16 MB: 1 KB,
+2. **Block size:** pros and cons were asked for; recommendation: `mkfs.zenixfs` picks by volume size (under 16 MB: 1 KB,
    under 256 MB: 2 KB, larger: 4 KB) and `-b` overrides. Reasons in the table below.
 3. **Undo (`keep=N`, snapshots):** not in the first version. Reserve the room in the format now (root list in the commit
    record, feature flag); build it in phase Z-4, after the power-cut tests pass, because it changes when blocks may be reused.

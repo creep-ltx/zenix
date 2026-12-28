@@ -1,7 +1,8 @@
 # Future ideas (after the feature halt)
 
-Ideas the owner wants kept for later (decided 2026-10-23). **None of them is built**, and none may be built while the
-feature halt holds (CLAUDE.md), except the stack guard, which the owner moved into the hardening work as a safety fix.
+Ideas kept for later, written from 2026-10-23 on. **Many have since been built:** the marks below (checked
+2026-12-28) say which, and features.md is the list of what exists. An idea here is not an approval: what may be built is
+recorded in `docs/decisions.md` (CLAUDE.md "What is approved").
 Each idea is grounded in public documentation: the ROM Kernel Reference Manuals and the Hardware Reference Manual, as
 searchable text in the knowledge base (`Knowledge/manuals/`, read its INDEX.md, then grep), or textbook practice. The
 first list came from another session's study of a classic microkernel's design, passed on as ideas only (clean room).
@@ -33,7 +34,8 @@ that volume): `AllocSignal`, `Signal`, `Wait` and the mask that `Wait` returns. 
 Autodocs* (`exec.library/Wait`, `exec.library/Signal`).
 
 ## 2. Wake only the process that waits
-**Today:** `wake_io()` (proc.c) walks every process slot and readies every process waiting for I/O, on any pipe or tty
+**Done** with D16 (waiter masks on each object). The idea as it was written:
+**Then:** `wake_io()` (proc.c) walked every process slot and readies every process waiting for I/O, on any pipe or tty
 event. Each one wakes up, checks, and sleeps again.
 
 **Idea:** each object (a pipe end, a tty) records which process waits on it, and which bit to raise if idea 1 is built.
@@ -57,7 +59,9 @@ An event then wakes exactly that process. Without idea 1, a small list of waiter
 **Done** (audit batch F, 2026-10-23): architecture.md section 6 ("Stack guard").
 
 ## 4. CPU time per process and an idle counter
-**Today:** there is no per-process CPU time, no idle counter and no profiling hook.
+**Done** in its smallest form with D72 (the 100 Hz tick's sample: `cpu` in `struct proc` and `struct uproc`, the idle
+count in slot 0); no profiling hook. The idea as it was written:
+**Then:** there was no per-process CPU time, no idle counter and no profiling hook.
 
 **Idea:**
 - At each switch, read `hr_time()` (the CIA-B E-clock counter) and add the difference to the outgoing process's CPU
@@ -79,7 +83,7 @@ it (pid 0's slot is the idle count). One `u32 cpu` at the end of `struct proc` a
 bytes), filled in `SYS_procinfo` (`u->cpu = p->cpu;`). Built and measured on branch hw1105, then taken out: **code +18
 bytes** (proc.o +6, syscall.o +12), **RAM +128 bytes** (proc's bss: 4 bytes in each of the 32 slots), **the mount
 tests' floppy 812 -> 796 bytes left, under the 800 rule by 4**; proc's bss budget line 21,500 -> 21,600. So it needs
-the main session (kernel.h, the floppy's room: the RAM disk or another part 4 bytes smaller) and the owner's yes.
+the main session (kernel.h, the floppy's room: the RAM disk or another part 4 bytes smaller) and a yes.
 **ctop's side then** (`ports/ctop/zenix/cu.c`): `cu_cpumeasure` takes each process's `cpu` and the idle slot's, keeps
 the last values by pid, and gives each task its share of the ticks since the last call (`CuShare`), idle = pid 0's
 share; `cu_cpuexact()` stays 0 (sampled at 100 Hz: a process that runs between ticks is not seen, one that is cut by
@@ -119,46 +123,46 @@ is not preemptive.
   Done with D10 (`priotest fair`); it found that the slice only counted ticks taken in user mode.
 
 ## Other ideas noted on 2026-10-23
-- **Shared libraries:** one copy in memory used by many programs (AmigaOS-style jump tables work without an MMU).
+- **Shared libraries** (partly built: shared program code, D13, and the kit's `/lib/libzt.1`, D74): one copy in memory used by many programs (AmigaOS-style jump tables work without an MMU).
   First candidates: libz, the regex engine, the line editor, a text-user-interface library for porting Sumi and Maki.
   The ZEXE format left room for it (DESIGN D3).
-- **newlib** as a fuller C library, to make porting small Unix and Minix programs easy.
+- **newlib** (built as picolibc instead, D27) as a fuller C library, to make porting small Unix and Minix programs easy.
 - **PFS3 support:** reading is built (D32, `/sbin/pfs3d`, written from the on-disk format: facts, not code). Writing is not
   planned: PFS3's code is 4-clause BSD, which cannot be mixed into GPL code; its authors could be asked to drop the
   advertising clause.
-- **SD card log area:** once the SD driver is proven on the owner's card, save the kernel log to a small area of that
+- **SD card log area:** once the SD driver is proven on the project's card, save the kernel log to a small area of that
   card, so it can be read on a PC.
-- **Zenix as its own ROM: not pursued (owner's decision, 2026-10-23: "not for now, maybe never").** Zenix must run on
-  Amigas in general, booted the normal way from a floppy or disk, not only on the owner's PiStorm. A clean-room hand-off
-  note about ROM booting (2026-10-23) is kept with the owner's research notes, outside the repository. Two points from
+- **Zenix as its own ROM: not pursued (decided 2026-10-23: "not for now, maybe never").** Zenix must run on
+  Amigas in general, booted the normal way from a floppy or disk, not only on one PiStorm. A clean-room hand-off
+  note about ROM booting (2026-10-23) is kept with the research notes, outside the repository. Two points from
   it still matter without a ROM:
   - Zenix borrows the Topaz 8 font from the running Kickstart at boot. Checked 2026-10-23: no Topaz data is copied into
     Zenix's files, and none may ever be (the font is Commodore's).
   - Emu68 also puts a standard flattened device tree (magic $D00DFEED) on its ROM board, a possible second way for
     stage0 to find the Pi's addresses.
-- **The data cache without an MMU** on 68030/040/060 (audit Part 3 item 2): the transparent-translation registers
+- **The data cache without an MMU** (built for the 68040 and 68060, D37) on 68030/040/060 (audit Part 3 item 2): the transparent-translation registers
   (DTT0/DTT1 on the 040/060, TT0/TT1 on the 030, ACRs on the EC parts) can mark chip RAM non-cacheable and cache the
   rest, without paging. Public: the MC68040 and MC68030 user manuals in `Knowledge/manuals`, section "Transparent
   Translation". Needs measuring on hardware.
-- **A boot menu on the small boot partition** (owner's idea, 2026-10-23): the Startup-Sequence runs a menu (Kickstart's
+- **A boot menu on the small boot partition** (built: `bootmenu`; an idea of 2026-10-23): the Startup-Sequence runs a menu (Kickstart's
   own graphics, keyboard and mouse, a default with a countdown) offering Zenix (runs `zenixboot`) and one or more AmigaOS
   partitions. The reliable way to start another AmigaOS partition is to give it the highest boot priority for one boot
   and reboot (the menu restores the order next time), not to chain into its startup files. Until then, Kickstart's own
   Early Startup menu (hold both mouse buttons at power-on, Kickstart 2.0+) already chooses the boot partition. Pi-side
   choices (several FAT partitions, each with its own Emu68 and ROM, picked by the Pi firmware) are in the knowledge base
   note `amiga/emu68-and-pistorm.md`.
-- **Remote access for Zenix, like Wasabi** (owner's idea, 2026-10-24): a daemon that lets the PC (and Claude) run
+- **Remote access for Zenix, like Wasabi** (built: `wasabid`, D24; an idea of 2026-10-24): a daemon that lets the PC (and Claude) run
   commands, move files and see the screen on a running Zenix, as `wasabid` does on AmigaOS. Needs the network driver
   (GENET) and a TCP/IP stack first; until then the serial cable is the way in.
-- **`zc`, Zenix Commander** (owner's idea, 2026-10-23): a text-mode two-panel file manager in the spirit of Midnight
+- **`zc`, Zenix Commander** (not built; Ahiru was ported instead: an idea of 2026-10-23): a text-mode two-panel file manager in the spirit of Midnight
   Commander - copy, move, delete, rename, view (with the pager) and edit (with the editor), a command line under the
-  panels. Fits the owner's rules: works in 80x32 / 80x25 (no wide-screen layout), every key configurable (as Ahiru and
-  CFile do), and loaded parts only when used. Natural after the shared text-interface library (and newlib); the owner's
+  panels. Fits the project's rules: works in 80x32 / 80x25 (no wide-screen layout), every key configurable (as Ahiru and
+  CFile do), and loaded parts only when used. Natural after the shared text-interface library (and newlib);
   Ahiru and CFile (AmigaOS) have file-manager experience to borrow ideas from, but Zenix needs its own code (their
   shared core is built on AmigaOS).
 
-## The kernel: the best idea from each system (owner's goal, 2026-10-23: "an outstanding kernel")
-The owner wants the best of Exec, Linux, BSD, Minix, Fuzix, QNX, the Hurd and Darwin in one kernel. Principle 2 ("one way to do
+## The kernel: the best idea from each system (the goal of 2026-10-23: "an outstanding kernel")
+The aim is the best of Exec, Linux, BSD, Minix, Fuzix, QNX, the Hurd and Darwin in one kernel. Principle 2 ("one way to do
 a thing") still rules: for each area **one** idea is taken, the one that fits a 68020+ Amiga without an MMU, not all of
 them. Ideas only: code may come only from GPL-2-compatible sources (Linux, Fuzix, BSD, Minix); Exec and QNX are
 proprietary, so from them only the documented behaviour (the ROM Kernel Manuals; QNX's published papers).
@@ -170,21 +174,21 @@ proprietary, so from them only the documented behaviour (the ROM Kernel Manuals;
 | Waiting | **Exec** | Signal bits per process (section 1 above); `select`/`poll` built on them | **done** (D16, 2026-10-26) |
 | Event API for programs | **BSD** | kqueue-style: register many events once, get the ready ones in one call (a thin layer on the signal bits) | - |
 | Messages | **QNX / Minix 3** | Synchronous send/receive/reply, pointers not copies | **done** |
-| Reliability | **Minix 3** | The reincarnation server: a supervisor restarts a crashed server or driver (fsd, diskd, the network server) instead of the system stopping | a dead server stays dead |
-| Devices | **Exec** | Servers loaded on first use (like `OpenDevice` loading from `DEVS:`), unloaded when unused | all start at boot |
+| Reliability | **Minix 3** | The reincarnation server: a supervisor restarts a crashed server or driver (fsd, diskd, the network server) instead of the system stopping | **done** (D11) |
+| Devices | **Exec** | Servers loaded on first use (like `OpenDevice` loading from `DEVS:`), unloaded when unused | **done** for the services (D11: started on first call) |
 | User-level servers | **the Hurd** | Translators: a program can serve a file or directory (an FTP site, an archive, `/proc`) and any user may attach one to their own files | mount is root-only |
 | `/proc` and `/dev` | **Linux / Plan 9 via the Hurd idea** | System information as files, served by a translator, not by special system calls | special calls (`procinfo`, `meminfo`) |
 | Memory | **Linux/BSD slab + Exec pools** | Slab caches for kernel objects (no fragmentation from many small objects); pools for programs | general allocator; size classes in libz |
 | No-MMU discipline | **uClinux / Fuzix** | Relocated flat binaries, `vfork`/spawn, careful fragmentation rules; Fuzix's habit of keeping everything small | **done** (ZEXE, spawn) |
-| Shared libraries | **Exec** | Libraries with jump tables, opened by name, one copy in memory (works without an MMU) | static only |
+| Shared libraries | **Exec** | Libraries with jump tables, opened by name, one copy in memory (works without an MMU) | partly (shared program code and the kit's library) |
 | Timers | **Linux** | One ordered timer list (or a timer wheel); sleeping processes cost nothing until due | scan of every process |
-| Port security | **Darwin (Mach)** | Port rights: a process may only send to a port it holds a send right for, handed out by the kernel or by another holder. Replaces batch D's reserved names and kernel flag with one clean rule | reserved names + a kernel-only flag |
-| Starting and keeping servers | **Darwin (launchd)** | One service manager that creates a server's port at boot but starts the server only on the first message, and restarts it if it dies (joins the Exec "on first use" and the Minix 3 restart rows) | all start at boot |
+| Port security | **Darwin (Mach)** | Port rights: a process may only send to a port it holds a send right for, handed out by the kernel or by another holder. Replaces batch D's reserved names and kernel flag with one clean rule | reserved names + a kernel-only flag (unchanged) |
+| Starting and keeping servers | **Darwin (launchd)** | One service manager that creates a server's port at boot but starts the server only on the first message, and restarts it if it dies (joins the Exec "on first use" and the Minix 3 restart rows) | **done** (D11) |
 | Drivers | **Darwin (IOKit)** | A registry of hardware found (Zorro boards, the Pi's device tree) and drivers matched to it by properties, instead of each driver probing for itself | each driver probes |
 | Users and permissions | **Unix/BSD** | The classic model, with the honest no-MMU limit | **done** (batch D) |
 
 
-**How these get built without making a mess (owner, 2026-10-24: "keep it nice and tidy"):**
+**How these get built without making a mess (2026-10-24: "keep it nice and tidy"):**
 - **One idea per area.** Where two rows overlap they become one mechanism: Exec's "on first use", Minix 3's restart and
   launchd are **one** service manager (grown from today's `boot`); the signal bits are the base and `select`/`poll`
   and the kqueue-style call are thin layers on them, not three systems.
@@ -192,7 +196,7 @@ proprietary, so from them only the documented behaviour (the ROM Kernel Manuals;
   flag; the service manager replaces "start everything at boot"; the ordered timer list replaces the scan. Nothing is
   kept "for now" next to its replacement.
 - **A design note first:** each idea gets a numbered decision in DESIGN.md (what, why, what it replaces, what it costs)
-  before code, and the owner agrees to it.
+  before code, and it is approved.
 - **Measured and tested:** each one comes with checking tests in `make check`, and a before/after measurement on the
   real A1200 (kernel size, switch cost, message cost).
 - **An audit after every batch,** as on 2026-10-22, before the next one starts.
@@ -200,13 +204,12 @@ proprietary, so from them only the documented behaviour (the ROM Kernel Manuals;
 What stays deliberately out: `fork` (needs an MMU), Linux's size and its thousands of system calls, Exec's lack of
 users and of resource tracking (Zenix keeps per-process ownership: everything a process held is freed when it dies).
 
-Last checked: 2026-10-24.
+Last checked: 2026-12-28.
 
-## The software list (owner, 2026-10-24: "an operating system isn't better than its software")
-A list of programs Zenix could have, by area, from a read-only survey on 2026-10-24 and the owner's goal. **None of
-it is approved** unless marked: the feature halt still holds, and each item needs the owner's OK, a design note where
-it touches the architecture, tests, and a build on the A1200. Marks: **[built]**, **[approved]**, **[owner]** (the owner's
-own wish: a terminal good enough to run Claude Code from the A1200), otherwise an idea. Where an idea needs a foundation first, the
+## The software list (2026-10-24: "an operating system isn't better than its software")
+A list of programs Zenix could have, by area, from a read-only survey on 2026-10-24 and the project's goal. **Since then much of it has been built: features.md says what exists; the marks below are those of 2026-10-24.** Each
+unbuilt item still needs an approval, a design note where
+it touches the architecture, tests, and a build on the A1200. Marks: **[built]**, **[approved]**, **[wished]** (the project's own wish: a terminal good enough to run Claude Code from the A1200), otherwise an idea. Where an idea needs a foundation first, the
 foundation is named.
 
 **Foundations that most of the list depends on** (each is its own decision):
@@ -214,7 +217,7 @@ newlib, a fuller C library (porting) · signal bits and `select`/`poll` (item 1 
 text-UI library (full-screen tools) · the TCP/IP server [approved, after D11 and self-updates] · a display server and a
 sound server (phase 5) · the service manager [approved: D11, being built].
 
-**1. Shell and terminal life:** `zc` Zenix Commander · ports of the owner's Sumi (editor), Maki (pager), Markdown
+**1. Shell and terminal life:** `zc` Zenix Commander · ports of Sumi (editor), Maki (pager), Markdown
 (viewer) · `top`/`ctop` (needs CPU time per process, item 4) · FuzzyFind (`fzf`, `locate`, `updatedb`) · tmux/screen-style
 panes and detachable sessions · an `ncdu`-style disk browser · `htop`-style process tree, `pstree` · `script` and
 `ttyrec` · `bc`/`dc`, `units` · fish-style suggestions, a `.zenixrc` setup wizard · `cron`/`at` · `logger` and a syslog
@@ -232,17 +235,17 @@ programs' command ports · a small version-control tool.
 
 **4. Networking (after TCP/IP):** `ifconfig`/`ip`, real `ping`, `route`, `netstat`, a DHCP client, `/etc/hosts` and DNS ·
 network cards as servers (the Pi's GENET first [approved], Zorro cards, SLIP/PPP over serial) · the Wasabi-like remote
-daemon [owner's idea, later] · `telnet` [owner], `ssh` client/server, `nc` · `wget`/`curl`, `ftp`, `tftp`, rsync-lite ·
-an NFS client (the owner's AmiNFSv3 knowledge), an SMB client for the NAS · a tiny `httpd` status page · IRC, Gemini,
+daemon [an idea of later] · `telnet` [wished], `ssh` client/server, `nc` · `wget`/`curl`, `ftp`, `tftp`, rsync-lite ·
+an NFS client (what AmiNFSv3 taught), an SMB client for the NAS · a tiny `httpd` status page · IRC, Gemini,
 Gopher, a lynx-style browser · a BBS client with ANSI and Zmodem (`sz`/`rz`), BBX's door protocol · NTP · a mutt-style
-mail reader · **Claude on Zenix** [owner: `cu` over serial **[built]**, then over the network].
+mail reader · **Claude on Zenix** [wished: `cu` over serial **[built]**, then over the network].
 
 **5. Desktop (phase 5):** the display server (planar, blitter, Copper) · a terminal window first · workspaces and an
 i3-style bar · a tiling window manager (the Sprawl idea) · an Ahiru-style file manager · picture viewer (IFF ILBM, PNG,
 QOI, GIF, JPEG) · text-art viewer (ANSI, Amiga ASCII) · clock, calendar, meters · screenshot, screen blanker · a
 Deluxe Paint-lite, a font editor · one preferences program (ControlPanel-style).
 
-**6. Sound and music (a Paula server):** `play` (WAV, 8SVX, QOA, FLAC) · a MOD/tracker player (the owner's bbmp
+**6. Sound and music (a Paula server):** `play` (WAV, 8SVX, QOA, FLAC) · a MOD/tracker player (the bbmp
 knowledge) · AHX/HivelyTracker, SID later · `mixer`, a notify sound · a small tracker or sequencer (much later).
 
 **7. Games and fun:** rogue/nethack-lite, a Z-machine (Zork), tetris, snake, 2048, minesweeper, chess, sokoban · after
@@ -254,27 +257,27 @@ tools · an AmigaOS CLI-program runner through a dos.library translation layer (
 
 **9. Administration and reliability:** the service manager [approved: D11] · `useradd`, `userdel`, `groupadd`,
 `chpasswd`, shadow passwords · `/proc`-style information, `lsof`, `fuser`, `vmstat`, `iostat` · `lsdev` (Zorro boards,
-Gayle, the Pi) · an installer (partition, format, copy, boot menu) · **a package manager like Arch's pacman** (owner's wish, 2026-10-24, see below) · backups, ZenixFS
+Gayle, the Pi) · an installer (partition, format, copy, boot menu) · **a package manager like Arch's pacman** (a wish of 2026-10-24, see below) · backups, ZenixFS
 snapshots · disk health, `badblocks` · Zenix installing its own updates [approved, after D11] · serial tools: `getty`
 on serial, `stty`, a minicom-style terminal (`cu` **[built]**), file transfer over serial.
 
 **10. Drivers (as servers):** USB (keyboard, mouse, memory sticks) · RTG graphics cards · faster IDE, CF, CD drives ·
 the clock on every model · joysticks, the parallel port (printer, sampler) · a printing service.
 
-**The order proposed on 2026-10-24:** the owner's wish first (TCP/IP, `telnet`, a better console), then newlib,
-shared libraries and the text-UI library (they unlock most of the rest), then the owner's own tools (Sumi, Maki, `zc`),
+**The order proposed on 2026-10-24:** the wish first (TCP/IP, `telnet`, a better console), then newlib,
+shared libraries and the text-UI library (they unlock most of the rest), then the project's own tools (Sumi, Maki, `zc`),
 `lha`/FFS/FAT and an installer, then the display and sound servers with a MOD player and games.
 
-**More ideas (100, added by the owner 2026-10-24; ideas only, same rules as the list above).** The owner's marks the
-same day: the ten under *Claude and the terminal* are **wanted** (the first five are also the owner's own wish); the rest were
+**More ideas (100, added 2026-10-24; ideas only, same rules as the list above).** The marks the
+same day: the ten under *Claude and the terminal* are **wanted** (the first five are wished for most); the rest were
 skimmed, "yes" for the list, to be looked at properly before any is built. Instead of porting csh: **Zenix's own `sh`
-is to be excellent from the start** - the best of bash, zsh and fish, as the owner's csh was designed.
-- *Claude and the terminal* (**wanted**): a `claude` command that connects to Claude on the PC (serial or network) [owner] · a console
-  mode tuned for Claude Code's screen (status line, symbol stand-ins) [owner] · UTF-8 in the console with Topaz stand-ins
-  [owner] · a 640x512 interlaced or 132-column console [owner] · a colour console (2-4 bitplanes, ANSI colours) [owner] ·
+is to be excellent from the start** - the best of bash, zsh and fish, as csh for AmigaOS was designed.
+- *Claude and the terminal* (**wanted**): a `claude` command that connects to Claude on the PC (serial or network) [wished] · a console
+  mode tuned for Claude Code's screen (status line, symbol stand-ins) [wished] · UTF-8 in the console with Topaz stand-ins
+  [wished] · a 640x512 interlaced or 132-column console [wished] · a colour console (2-4 bitplanes, ANSI colours) [wished] ·
   `ansiview` for text-art files · a clipboard shared by the consoles (Amiga+C / Amiga+V) · mouse text selection · search
   in the scrollback · saving a console's history to a file.
-- *The owner's programs ported:* CTerm's tabs and layouts in the console · CUtils' `ls` colours
+- *Programs ported:* CTerm's tabs and layouts in the console · CUtils' `ls` colours
   and `ctop` look · Ahiru in text mode · the utf8 and tui libraries as Zenix shared libraries · a `json` command and
   library · Charcoal's text-art viewer · a Wasabi-compatible daemon so the existing `wasabi` tool works with Zenix.
 - *BBS and the scene:* a BBX client · a small BBS running on Zenix (serial or telnet) · message-network tools (FidoNet,
@@ -286,7 +289,7 @@ is to be excellent from the start** - the best of bash, zsh and fish, as the own
   reader · a pomodoro timer · an encrypted password store · unit and currency conversion · a world clock · a small
   spreadsheet (sc-style) · a word processor with page layout · an address book · a dashboard console (clock, CPU,
   memory, network, news).
-- *For drivers (the owner's DropPoint domain):* a route and stop list · a trip log (km, fuel, notes) with totals · an EU
+- *For drivers (road haulage):* a route and stop list · a trip log (km, fuel, notes) with totals · an EU
   driving-hours calculator.
 - *System and safety:* a health screen (Pi temperature and voltage, as `wasabi health`) · a crash reporter (after a panic,
   the log saved to the card and shown at the next boot) · a disk check at boot after an unclean stop · a safe-mode boot
@@ -313,16 +316,18 @@ is to be excellent from the start** - the best of bash, zsh and fish, as the own
 - *Long term:* an optional MMU mode on 68030/040/060 (open question in DESIGN.md) · letting the Pi's ARM side do jobs
   for Zenix (compression, networking) · Zenix on other 68k machines (Atari ST/TT, 68k Macs, Sun 3).
 
-**A pacman-like package system (the owner's wish, 2026-10-24).** Installing and updating programs, and Zenix itself, the
+**A pacman-like package system (wished for 2026-10-24).** Installing and updating programs, and Zenix itself, the
 way Arch Linux's `pacman` does: a repository with a package database, `zpkg -S name` to install with its dependencies, `zpkg -Ss word` to search the repository (names and descriptions),
 `zpkg -Syu` to bring the whole system up to date, `zpkg -R` to remove (`-Rns`: also the dependencies nothing else needs, and the package's saved settings files, as pacman), a record of which package owns which file. The
-repository lives on the owner's NAS (served over the network: HTTP or NFS, once Zenix has TCP/IP), built on the PC from
+repository lives on a NAS (served over the network: HTTP or NFS, once Zenix has TCP/IP), built on the PC from
 the Zenix build. It must be **one mechanism with the approved self-updates** (Zenix installing updates by itself, after
 D11): the self-update is designed as the first part of it (the kernel, the boot files and the system as packages, with
 the old version kept to boot back to from the menu), so there is never a second way to update. Needs: the network,
 checksums on every package (sha256sum exists), and a design note before any code.
 
-## Amiga demos on Zenix (the owner's wish, 2026-10-26; **approved 2026-10-29**, now ROADMAP block 3½)
+## Amiga demos on Zenix (wished for 2026-10-26; **approved 2026-10-29**, ROADMAP block 3½)
+
+**Built** as ZINE (D29; man/zine.txt says what runs). The plan as it was written:
 
 Choosing a demo from one's own collection in Zenix and watching it run on the real hardware. A demo does not want an
 operating system, it wants the machine: Zenix's part is to hand it over cleanly and to get it back. After block 4 (Zenix
@@ -351,13 +356,16 @@ very fast CPUs (Emu68) fail the same way under AmigaOS; Zenix cannot change that
 programs (a dos/exec layer, as amitools' vamos does on the PC) and window programs (a whole second system, AROS-sized),
 was discussed the same day: shell programs are realistic later, window programs are left to the dual boot.
 
-## Amiga programs on Zenix: the Wine route (the owner's wish, 2026-10-26; a long-term idea, not approved as a feature)
+## Amiga programs on Zenix: the Wine route (wished for 2026-10-26)
 
-The owner: not the highest priority, but even a small share (10%, 40%: examples, not goals) of Amiga programs
+**Since approved and being built** as ZINE's guest mode (D57, [d57-zine-guest.md](d57-zine-guest.md), which says how it
+is really done). The idea as it was first written:
+
+Not the highest priority, but even a small share (10%, 40%: examples, not goals) of Amiga programs
 working unlocks a large software library.
 After the demos above (easier, first). The idea, as Wine does for Windows: rewrite only the core parts that clash with
 Zenix and load everything else unchanged from the machine. MUI, ReAction and GadTools sit on top of intuition,
-graphics, layers, exec and dos; graphics, layers, intuition and the input/timer devices are in the owner's own
+graphics, layers, exec and dos; graphics, layers, intuition and the input/timer devices are in the user's own
 Kickstart ROM and mostly talk to the chips, which are really there (no emulation). Zenix writes:
 
 - **its own exec** (tasks as Zenix processes, memory, messages, libraries and devices, signals on D16's event bits),
@@ -375,10 +383,12 @@ Size estimate (proposed): 15,000-25,000 lines, about half of Zenix's 37,500 line
 long part is the compatibility hunt afterwards, months of small fixes, as with Wine. MorphOS runs old Amiga programs in
 a similar way.
 
-## The desktop: notes from a talk with the owner (2026-10-26; ideas, nothing decided)
+## The desktop: notes from a talk (2026-10-26)
 
-Block 5, "much later, when the foundation is rock solid" (the owner). **Two desktops on one base:** a tiling one (the
-owner's taste, i3-like) and a classic one with icons and floating windows for everyone else. Both on the same window
+**A desktop has since been built** (zdesk, D38; Zenith, D70). The notes as they were written:
+
+Block 5, "much later, when the foundation is rock solid". **Two desktops on one base:** a tiling one (the
+one taste, i3-like) and a classic one with icons and floating windows for everyone else. Both on the same window
 server and toolkit; only the window manager's policy differs, so every program runs in both.
 
 - **Tiling on 640x256 PAL hires:** one full-screen program per workspace with tabs (i3's tabbed mode) as the default;
@@ -391,7 +401,7 @@ server and toolkit; only the window manager's policy differs, so every program r
   bitmap (programs redraw on a switch); with fast RAM recent ones stay ready. On a graphics card each workspace is a
   card screen and the bar is drawn on each.
 - **Toolkit: our own, small, not from zero.** Borrow microui's minimal core (MIT), EmuTOS GEM's bitplane drawing know-how
-  (GPL-2+), MUI's box/group layout as an idea (no code), and the owner's tui.library model, so the block-3 text-UI
+  (GPL-2+), MUI's box/group layout as an idea (no code), and the tui.library model, so the block-3 text-UI
   toolkit and the window toolkit share one way of building programs. Two drawing backends (bitplanes + blitter; chunky
   pixels for graphics cards), keyboard first, configurable keys, designed for 4-8 colours; a shared library (D13 stage
   2), estimate 30-50 KB of code. Ported toolkits (Nuklear, LVGL, Nano-X) assume chunky pixels or floating point.
@@ -401,13 +411,13 @@ server and toolkit; only the window manager's policy differs, so every program r
 - **First program:** a terminal (day one is an i3 full of terminals), then a file manager, settings, an editor, telnet
   for BBSes in a window and the demo browser.
 
-### The owner's further thoughts (2026-10-30)
+### Further thoughts (2026-10-30)
 
 - Most people who watch demos have at least a 68030 and 8 MB of fast RAM: the demo feature may require fast RAM.
 - AmigaOS is usually installed somewhere: for a program such as Directory Opus, Zenix could mount the AmigaOS
   partition and make the assigns (SYS:, LIBS:, C: ...) before running it (needs block 4's FFS/PFS3).
 - "Wouldn't it be nice if we could have our own AmigaOS kernel that can run inside of Zenix, so that the two can
-  operate simultaneously": the Wine route of this file, much later.- Demos ask for fast RAM too, some for 16 MB or more (owner 2026-10-30): Zenix keeps only a small corner of fast RAM
+  operate simultaneously": the Wine route of this file, much later.- Demos ask for fast RAM too, some for 16 MB or more (2026-10-30): Zenix keeps only a small corner of fast RAM
   (about 1-2 MB at its top, marked as in use in the memory list the demo's AmigaOS sees) and hands over the rest with
   all of chip RAM. A demo that writes outside what it was given may hit Zenix's corner: Zenix checks a checksum of it on
   the way back and, if damaged, says so and reboots cleanly (the disks were saved before the demo started).

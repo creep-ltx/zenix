@@ -1,11 +1,11 @@
 # Limits: what is missing and what is not known
 
-Read from the source; last checked against the code 2026-10-25. This is the home of the hard numbers: other documents
+Read from the source; last checked against the code 2026-12-28. This is the home of the hard numbers: other documents
 point here instead of repeating them.
 
-## The no-MMU limit (permanent unless an MMU mode is added)
+## Without an MMU
 
-Any program can read or write any memory and touch the hardware. Zenix **contains visible crashes** (exceptions
+On a machine without one (or with memory protection off) any program can read or write any memory and touch the hardware. Zenix **contains visible crashes** (exceptions
 kill only the faulting process; its memory is freed; the kernel validates every pointer passed to a system call;
 a magic word in every memory block's header catches overruns of the heap; a guard pattern at the bottom of every
 stack, checked at every task switch, system call and tick, kills a process whose stack overflowed - after the fact:
@@ -121,16 +121,16 @@ pointers.
 
 ## Not done yet (the plan: ROADMAP.md)
 
-- Real hardware. Everything is verified in FS-UAE only. Emulator timing is not CPU timing, so **no speed claim is
-  made**; the TRAP cost, message cost and cache effects are unmeasured on a real 68020+.
-- Disk access on the user's own A1200 (a PiStorm): its disk is the Pi's SD card behind Emu68's drivers, which
-  die when Zenix kills AmigaOS. Done in code (`kernel/emmc.c`, stage0 device-tree handover; see architecture.md
-  section 3), **verified on the A1200 2026-10-23/24** (the root and /home mounted from the card; the mailbox fix of
+- Real hardware: much is verified only in FS-UAE or on the PC; [features.md](features.md) says so feature by feature.
+  Emulator timing is not CPU timing, so **no speed claim is made from it**.
+- Disk access on a PiStorm: its disk is the Pi's SD card behind Emu68's drivers, which
+  die when Zenix kills AmigaOS. Zenix has its own driver (`kernel/emmc.c`, stage0 device-tree handover; see architecture.md
+  section 3), **verified on the PiStorm A1200 2026-10-23/24** (the root and /home mounted from the card; the mailbox fix of
   2026-10-24, audit-2026-10-22.md); the SD controller is modelled from the SD Host Controller and SD
   Physical Layer specifications, so clocks, the mailbox calls and card-detect are unverified.
   Partition tables: an RDB or a PC MBR (primary entries; verified in FS-UAE with disk images). The Emu68 boot card
   holds Emu68 and the Kickstart ROM in its FAT partition: `mount -t fat` can write there, so never do without a plan. Not done: extended
-  partitions, GPT, the 50 MHz high-speed mode, eMMC. Until then: RAM-disk root from the floppy.
+  partitions, GPT, the 50 MHz high-speed mode, eMMC.
 - Signals (DESIGN D16) have no SIGSEGV/SIGBUS handlers (a fault ends the program, 139), no POSIX session ids (a
   tty's session leader only, DESIGN D20 7.2); SIGQUIT, SIGTTIN and SIGTTOU are never generated (SIGHUP at a pty's
   hang-up and SIGWINCH at its size change are); `poll` takes at most 32 items, `select` 32 descriptors; a signal
@@ -169,15 +169,13 @@ pointers.
   loop in the kernel: a track's 200 ms, a motor's 800 ms, a weak sector's seconds with nothing else running. Now the
   motor's start and a track's reading are slept through a tick at a time; a long seek gives the others a turn at
   every eighth step. Verified in FS-UAE: `tools/floppy-test.sh`; writes on a real drive still to be checked.)
-- A graphical programs API, a mouse pointer (the mouse is only read, `input`; untested), a
-  network card (the network runs over the loopback and SLIP; drivers from D19 step 7), DHCP (step 6), USB, RTG. The floppy driver is experimental: DD disks only (an HD drive or disk is not recognised), no drive-type
-  ID, never run on a real drive or a Gotek.
-- Display server (the terminal and the consoles are inside the kernel; workspaces and a bar come with the desktop),
-  index server for `locate`/`fzf`.
+- The floppy driver is experimental: DD disks only (an HD drive or disk is not recognised), no drive-type ID, never run
+  on a real drive or a Gotek.
+- An index server for `locate`/`fzf`.
 - ext2: a journal (an ext3 volume mounts read-only, ext4 is refused), moving a directory to another parent (`mv`
   copies it; ZenixFS moves it), triple-indirect blocks, files over 4 GB. ZenixFS: what zenixfs.md lists as not done.
 - ZenixFS as the root: verified in FS-UAE (DESIGN D34) and run on the real A1200 (2026-11-04: the A1200 with the Apollo 1260's CF card, d37's
-  measurement; the partner's PiStorm card has a ZenixFS root and /home, reported), and only with the kernel `kernel-zfs.bin`
+  measurement; a PiStorm card with a ZenixFS root and /home, reported), and only with the kernel `kernel-zfs.bin`
   (the shipped one has no ZenixFS server built in). A ZenixFS mount needs `/sbin/zfsd` on the root, and its restart reads that file from the root.
 - Kernel is single-CPU by design. Priorities have no ageing and no CPU-time share (DESIGN D10, "Not taken").
 - 68000 support (not a target).
@@ -188,8 +186,8 @@ pointers.
   itself, with no FileSysHeader in the RDB: verified for DOS\3 and DOS\1 (plain FFS, what the images use: the type
   every FFS ROM registers) with Kickstart 3.1, 3.2 and 2.05 in FS-UAE. Emu68's own SD driver (`brcm-emmc.device`)
   mounts the RDB inside a 0x76 partition and looks a partition's type up in the RDB's FileSysHeaders, then in
-  `FileSystem.resource` (read from the strings in its binary, not its source); that it boots this partition is not
-  yet seen on the PiStorm. The SD
+  `FileSystem.resource` (read from the strings in its binary, not its source); it boots this partition on the
+  PiStorm A1200. The SD
   card image's FAT partition is empty (tools/write-card.sh fills it or keeps the card's).
 
 ## Hard numbers worth knowing
@@ -220,14 +218,14 @@ pointers.
   bytes on the disk, 86 KB in memory before the program; gwin's guest 164 KB with its window open on the stock A1200
   with 4 MB fast (chip 1,690 KB and fast 3,050 KB free with the desktop and gwin), `zine` waiting beside it 66 KB.
 
-- The kernel's memory (DESIGN D45): `kernel.bin` 193,948 bytes; of its image, 25,328 bytes of boot-only code and data,
-  752 of CD-drive code and 2,928 of memory protection's runtime code are given back to the pool after the boot (the
-  CD's kept when a drive answered, the MMU's while protection is on), so a running kernel holds about 28.4 KB less
-  than its image and BSS; a span that finds no free range slot (16) stays. A graphics card's requests (D65, about
-  2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
-  (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
+- The kernel's memory (DESIGN D45): the size of `kernel.bin` and of each of its parts is budgeted in
+  `tools/ksize-budget`. Its boot-only code and data, the CD-drive code and memory protection's runtime code are given
+  back to the pool after the boot (the CD's kept when a drive answered, the MMU's while protection is on), so a running
+  kernel holds less than its image and BSS; a span that finds no free range slot (16) stays. A graphics card's requests
+  (D65) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
+  (`/lib/card/NAME.card`) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
-- Without memory protection (a 68020, an EC030, an Emu68 without the partner's table walk: d130-emu68-mmu.md) a program that writes outside its memory is found only when
+- Without memory protection (a 68020, an EC030, an Emu68 without the table walk of d130-emu68-mmu.md) a program that writes outside its memory is found only when
   it hits something the kernel checks: a stack's guard words, or a memory block's header. A damaged header is
   rebuilt and the program ended where the kernel can be certain (architecture.md 5, audit 2026-12-24 K-02);
   otherwise the system stops with "mem: heap corrupt" and the names it knows. What else the program overwrote is
@@ -323,7 +321,7 @@ pointers.
 - The shell: no fixed count of arguments, glob matches, words, pipeline stages, `for` items or positional
   parameters, and no limit on a script's length (it is read and run a command at a time). They grow in its arena,
   which starts at 8 KB and takes more from the kernel while a command needs it (chunks of at least 16 KB, each
-  four times the last, so the 16 memory regions a process may have reach several MB), given back when the
+  four times the last, so few memory regions reach several MB), given back when the
   command is done; when the kernel has no more: "sh: out of memory" and that shell ends (status 2); a word of at most 4095 characters (longer is an error, status 1; an expanded here-document has no limit: it is built in the arena);
   at most 8 here-documents on one line, 16 nested alias expansions, 64 `local` variables in the running functions,
   128 variables, 48 aliases and 48 functions, 200 history lines; a typed line of 478 characters (the line editor: a
@@ -347,8 +345,8 @@ pointers.
   chip RAM and no fast RAM has room for four (three before D18); on the next console login says "cannot start
   /bin/sh: out of memory" or init "cannot start /bin/login: out of memory" (the matrix checks both; that message was
   lost before 2026-10-25, init never flushed it).
-- Shared code (DESIGN D13, architecture.md section 4): at most 8 segments (`NSEG`) at a time; a ninth program with
-  shared code runs as a private copy. A ZEX2 program's address table is at most 32 KB (16-bit offsets: a larger one
+- Shared code (DESIGN D13, architecture.md section 4): at most 12 segments (`NSEG`) at a time (a shared library takes
+  one); a thirteenth runs as a private copy. A ZEX2 program's address table is at most 32 KB (16-bit offsets: a larger one
   is a link error).
 - Memory per process: at most 1,024 regions at a time (`SYS_memalloc`, `NREG_MAX`; 16 until 2026-12-24, DESIGN D129:
   a program asks `SYS_memalloc(0, MEMA_NREG)`, which answers 0 on a kernel with the old limit), each at most 64 MB;
@@ -439,7 +437,7 @@ pointers.
   (`STACK_tcc`): about 135 levels of brackets, fewer of nested calls or initializers. A program linked by `tcc -o`
   is a plain ZEXE program (no shared code). It holds a whole file's code and symbols in memory: about 1.2 MB for a 2,200-line file (d52 section 7). A
   program it builds is bigger than gcc's (about 1.6 times: Lua 387 KB against gcc's 244 KB).
-- The text-UI library (roadmap block 3, `ports/tui/README`; the owner's tui.library linked in, used by
+- The text-UI library (roadmap block 3, `ports/tui/README`; the project's tui.library linked in, used by
   `/tests/tuitest`, `sumi`, `maki`, `markdown` and `ahiru`): UTF-8 output and the C library's widths since the console's UTF-8
   (DESIGN D28; `make TUI_UTF8=0` the Latin-1 build), no composing of a separate accent onto its letter; no mouse, no pastes, no resize events; `TuiSignal` bit 8 (the
   terminal's input, which the AmigaOS layer's `Wait` polls), `TuiWait`'s extra signals at most 8 descriptors; a grid of at most 400 x 200 cells; 64 events queued (upstream drops the one
@@ -515,8 +513,8 @@ pointers.
 - The reset warning (Ctrl+Amiga+Amiga) gives init at most 8 s to sync the filesystems; only keyboards that send the
   warning give that time at all (the HRM: not every model). After it, disk writes are refused until the reset.
 - Kernel log: 8 KB, kept in the top 16.5 KB of chip RAM (two 8 KB slots: this boot's and the previous one's). The
-  previous-boot log needs chip RAM to survive the reset: it is lost after a power-off, and on the PiStorm it is not
-  yet known whether a warm reset keeps it. It holds the last 8 KB of the previous boot; the next boot shows its last
+  previous-boot log needs chip RAM to survive the reset: it is lost after a power-off; a warm reset keeps it on the
+  PiStorm A1200. It holds the last 8 KB of the previous boot; the next boot shows its last
   20 lines. A boot that stops before the display only shows its colour (no text) until the next boot. With little chip
   RAM (the kernel or the RAM disk in the top 16.5 KB) the log is not kept there at all.
 

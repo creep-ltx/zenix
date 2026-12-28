@@ -1,30 +1,31 @@
 # Zenix architecture
 
-Zenix is a small Unix-like operating system for Amigas with a 68020 or better and **no MMU**. It does not sit on
-top of AmigaOS: the floppy bootblock borrows Kickstart only to load the kernel and read the memory map, then
-switches the OS off and owns the machine. The sources are about 24,000 lines of kernel C, assembler and headers
-(`kernel/`), about 86,000 lines of user-mode programs and servers (`user/`, its folders included), the desktop
-(`display/`), the network (`net/`), the ZenixFS library (`zenixfs/`) and the ported programs (`ports/`). Line
-counts checked 2026-11-23 (audit 2026-11-23 OS-41).
+Zenix is a small Unix-like operating system for Amigas with a 68020 or better. It needs no MMU, and uses one for
+memory protection where the CPU has one. It does not sit on top of AmigaOS: the floppy bootblock borrows Kickstart
+only to load the kernel and read the memory map, then switches the OS off and owns the machine. The sources are the
+kernel (`kernel/`), the user-mode programs and servers (`user/`), the desktop (`display/`), the network (`net/`), the
+ZenixFS library (`zenixfs/`) and the ported programs (`ports/`); [source-tree.md](source-tree.md) has the whole tree.
 
 ## 1. The shape of the system
 
 ```
- user mode    sh  ls  cat  grep  sed  edit  less  ...   (ZEXE programs from the ext2 disk, /bin)
+ user mode    sh  ls  cat  grep  sed  edit  less  ...  the desktop's programs      (from /bin and others)
                  |     (TRAP #0 system calls)
  ------------------------------------------------------------------------------------------
- kernel       scheduler | memory manager | ports + messages | file table, pipes, tty line
-              discipline | terminal + display (Copper/blitter) | keyboard | serial | IDE | clock
-                 |      (messages: "fs" port, "disk" port)
- user mode    boot (starts init)   fsd (ext2)   zfsd (ZenixFS)   diskd (disk server)
-              ^-- these four are linked into the kernel image and started before any disk is readable
+ kernel       scheduler | memory manager and protection | ports + messages | file table, pipes, tty
+              line discipline | terminal + text display | keyboard | serial | disk drivers | clock
+                 |      (messages)
+ user mode    boot (starts init)   diskd (disk server)   fsd (ext2)      <- in the kernel image, started first
+ servers      zfsd and the other filesystems' servers, netd and its drivers, displayd (the display),
+              sndd (sound), usbd (USB), keyringd, ...                     <- files on the disk
 ```
 
 Principles (from `docs/ROADMAP.md`): small kernel, servers for everything else; one way to do a thing; messages
 pass pointers, not copies; the standard build contains only what the standard system uses.
 
-Today the kernel is *not* a pure microkernel: the terminal, display, tty, pipes and the file table are still in
-it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisions stand").
+The kernel is *not* a pure microkernel: the text console and its display, the tty, pipes, the file table and the
+disk and floppy drivers are in it. The filesystems, the disk server, the network, the display server, sound and USB
+are processes of their own (section 9; DESIGN.md, "Where the decisions stand").
 
 ## 2. Hardware assumptions
 
@@ -245,7 +246,7 @@ screen as text; grey means the display could not start. A stop on an error befor
 (`panic`, an exception in the kernel, a 68000 in `start.S`) calls `diag_halt()` (`start.S`, plain 68000 code): it
 polls the beam counter and paints the stage colour above line 150 and red below, forever. After the display is up a
 panic turns the screen dark red with white text (`gfx_panic`) and leaves its text there. The whole screen red is the bootblock's
-own failure. The table for the owner (colour, where, likely cause) is in pi-first-boot.md. Test builds:
+own failure. The table for the user (colour, where, likely cause) is in pi-first-boot.md. Test builds:
 `make DIAG=-DDIAG_STOP=N` hangs at stage N, `DIAG=-DDIAG_PANIC=N` panics there (`tools/diag-test.sh`).
 
 ### Pi hardware table (stage0, `boot/stage0.c`, `kernel/hwinfo.h`)
@@ -286,7 +287,7 @@ HCHalted (`boot/xhci-stop.h`, `XSTOP_*` bits: it ran, it did not halt in time, t
 After `board[]` (offset 408, `HWFB_OFF`) comes **`struct hwfb`** (DESIGN D43): an RTG screen `zenixboot RTG` took over
 from AmigaOS's Picasso96 (the front screen's memory, size, bytes a row, `RGBFormat`, bytes a pixel), and on a Pi the
 HVS's display-list register (`SCALER_DISPLIST1`, the peripheral base + 0x400024) with its value showing the card's
-picture and the one AmigaOS showed after `LoadView(NULL)` (the chipset's, through the C790's capture on the owner's
+picture and the one AmigaOS showed after `LoadView(NULL)` (the chipset's, through the C790's capture on the project's
 machine). zenixboot writes it after stage0 has cleared the table; stage0 and the kernel never write it, and
 `DRV_HWINFO` gives drivers only the first 408 bytes. The display server reads it (below).
 Right after the table (0x1100 + 440, `HWDISP_ADDR`, in the same cleared 1 KB the boot hands over) the kernel leaves
@@ -495,7 +496,7 @@ docs/d86-package-versions.md); the kernel image carries both in a 24-byte record
 - **Packages** (`make packages`, `tools/mkzup.py`): `build/pkg/NAME.manifest` and `NAME.tgz`. The manifest is text,
   one item a line: `zpkg 1`, `name NAME`, `version NUMBER STRING`, `group base` (the packages that move as one),
   `depends NAME NUMBER` (at least that version), then the entries: `f MODE UID GID SHA256 SIZE /PATH` (a file),
-  `c ...` (the same for a config file the owner may edit), `l TARGET /PATH` (a symbolic link), `d MODE UID GID /PATH`
+  `c ...` (the same for a config file the user may edit), `l TARGET /PATH` (a symbolic link), `d MODE UID GID /PATH`
   (a directory); since D22 also `desc TEXT` (one line) and `takes OTHER` (8.4.4). Words a later format adds are
   ignored by older readers. A path is at most 55 bytes (with
   `.zup-new` it fits a system call's 63). The `.tgz` is a gzip'd ustar archive of the `f` and `c` files in manifest
@@ -541,8 +542,8 @@ docs/d86-package-versions.md); the kernel image carries both in a 24-byte record
   had changed nothing. A journal `undo VERSION` is a rollback to the previous version (from the logs of
   prev-VERSION, last change first) and is repeated to its end after a cut. A newer `zup` package is installed in its
   own transaction first and the new `/sbin/zup -2` does the rest (transaction 2 of the same version). Config files
-  (`c`) are replaced only when their SHA-256 is the installed manifest's (the owner never changed them), else written
-  as `PATH.new`; one the owner deleted is not brought back; a file the new version no longer lists is removed (a
+  (`c`) are replaced only when their SHA-256 is the installed manifest's (the user never changed them), else written
+  as `PATH.new`; one the user deleted is not brought back; a file the new version no longer lists is removed (a
   config file never). The database is the installed manifests, `/var/lib/zpkg/NAME.manifest`; the one-line result
   goes to `/var/lib/zpkg/result`. Built for the PC with `tools/host/zup-host.c` (the same system calls on a directory,
   a power cut before any chosen change) for `tools/zup-host-test.sh`.
@@ -598,8 +599,9 @@ stream's length in longwords, so zenixboot's check of `nreloc * 4` against the f
 about a quarter of the plain table (2932 bytes instead of 11576 on 2026-10-26). `tools/mkzexe-test.sh` checks that
 both tables give the same image and the same offsets. Programs declare their stack size in the header: 16 KB unless the
 Makefile's `STACK_<program>` says otherwise (`sh` 24 KB, `gzip` and `edit` 32 KB; the numbers and how they were measured
-are in limits.md). A guard pattern lies at the bottom of every stack (section 6). There is no shared-library format yet; programs are linked
-statically against `user/libz.c` (with `--gc-sections`, so each takes only the libz functions it calls). libz's 4 KB
+are in limits.md). A guard pattern lies at the bottom of every stack (section 6). Most programs are linked statically against
+`user/libz.c` (with `--gc-sections`, so each takes only the libz functions it calls); the Zenith programs share a
+library instead (ZEXL and ZLB1, below). libz's 4 KB
 output buffer (`oputs`, `oprintf`) is in a program only if it uses it: the exit flushes it through a pointer the first
 write sets (audit O12, 2026-10-29: diskd, wasabid, every nfscd and every program that never buffers its output take
 4 KB less memory).
@@ -668,7 +670,7 @@ words the data address minus `text_size`) and the first register frame gets `a5`
 10th of the 11 words `switch_to` pops; `struct proc` keeps it in `a5`). A segment is listed under a key, (mount slot,
 the mount's generation, inode, size, modification time), and is found only while nothing the kernel saw can have
 changed the file (section 10, "Loaded code"). A copy that may not be listed - the file was open for writing at the
-spawn, it may have changed during the load, the table of `NSEG` = 8 segments is full - is the process's own (a
+spawn, it may have changed during the load, the table of `NSEG` = 12 segments is full - is the process's own (a
 private copy, freed with it). The process drops its reference in `proc_exit`; the last one frees the code at once.
 The checksum (a 32-bit add-and-rotate over every long word of the code) is checked at every reuse (a mismatch: "exec:
 PATH: its shared code in memory is damaged (checksum): loading a fresh copy", the segment leaves the list) and when a
@@ -784,8 +786,8 @@ Nothing can be moved once handed out (no MMU, no paging), so fragmentation is th
 - Every block records its owner. `mem_free_owner(pid)` hands back everything a process held, which is how a
   crashed or killed process is cleaned up without any cooperation from it.
 - Free-byte counters are O(1), so `free` and `SYS_meminfo` read them cheaply.
-- `kmalloc`/`kfree` for kernel objects; `SYS_memalloc` gives processes extra regions (at most `NREG` = 16 at a time,
-  each at most `MEMALLOC_MAX` = 64 MB; its second argument `MEMA_CHIP` asks for chip RAM, DESIGN D38: the display
+- `kmalloc`/`kfree` for kernel objects; `SYS_memalloc` gives processes extra regions (at most `NREG_MAX` = 1,024 at a
+  time, each at most `MEMALLOC_MAX` = 64 MB; its second argument `MEMA_CHIP` asks for chip RAM, DESIGN D38: the display
   server's screen; `MEMA_LOW` (`MEM_LOW16M` inside) for a region ending below 16 MB, cut from the low end like
   `MEM_LOW1G`, d29 16.19: ZINE's loader puts an old program's hunks where a 24-bit program expects them; without fast
   RAM there it falls back to chip RAM as a plain call does; other bits are ignored, as all of it was). **Every memory call answers 0 (NULL) on failure, never -1.** `mem_alloc`
@@ -1110,7 +1112,7 @@ pattern (section 6).
   every machine), which refuses a block whose last byte is not 0 (-EINVAL, audit B3-12). The handlers' `sa_mask`
   table (D16, 128 bytes) is taken from the kernel heap only by a program that sets a mask.
 - Each process has 16 file descriptors; the system has 64 open-file slots (a slot's reference count is 16 bits)
-  and 16 message ports.
+  and 40 message port slots (section 8).
 
 ## 7. System calls (`kernel/syscall.c`)
 
@@ -1162,7 +1164,7 @@ process owns (since D13 its `memalloc` regions and a private code copy too; befo
 data, stack: an accepted one-time change of meaning, audit3 B7 and CLAUDE.md "Frozen interfaces"), `shared` the bytes of shared code it runs (`ps` shows them as
 SHR). `SYS_meminfo` fills four words: chip free, fast free, the bytes of shared code in memory, and what sharing saves
 (for each segment, its size times its users beyond the first); `free` prints the last two. Strings are copied into kernel buffers with bounds; a path
-argument longer than 63 bytes is -ENAMETOOLONG.
+argument longer than 255 bytes (`FS_PATHMAX` - 1, "Paths" below) is -ENAMETOOLONG.
 
 **Errors are negative errno numbers** (audit E), the Linux/POSIX values in one header, `kernel/errno.h`, shared by
 the kernel, the servers, libz and the host tests: -ENOENT, -EACCES, -EEXIST, -ENOTDIR, -EISDIR, -EINVAL, -ENOSPC,
@@ -1192,7 +1194,7 @@ boot a 4-minute limit for zup and makes a zup started as the second stage hang (
 
 **Priorities** (section 6): `SYS_getpriority(which, who)` and `SYS_setpriority(which, who, nice)`, POSIX's calls.
 `PRIO_PROCESS`: who is a pid, 0 the caller; `PRIO_USER`: every process whose real uid is who (0: the caller's);
-`PRIO_PGRP` is -EINVAL (there are no process groups). getpriority answers 20 - nice (1..40, the best of the matching
+`PRIO_PGRP` is -EINVAL (not supported). getpriority answers 20 - nice (1..40, the best of the matching
 processes, as Linux's system call does), so no nice value looks like an error number; libz's `getpriority()` turns
 it back into the nice value (-1 with `zerrno` set on failure, as POSIX). setpriority clamps to -20..19; a value below
 the process's present nice needs root (-EACCES), another process needs the kill rule (section 14); with `PRIO_USER`
@@ -1224,7 +1226,7 @@ the working directory does not count; with anything mounted it does.
 and the absolute limit was 160 (`cwd[160]` in each process slot; since 2026-11-24 the working directory's text is a
 counted heap string shared by the processes that inherited it, `"/"` a built-in one: audit 2026-11-23 OS-6, 8 KB of
 process table less). Nothing but those arrays made it 63: the walks,
-messages and servers already took whatever fitted in `FS_PATHMAX`. Real AmigaOS volumes are deeper (of the owner's card
+messages and servers already took whatever fitted in `FS_PATHMAX`. Real AmigaOS volumes are deeper (of a real AmigaOS disk's
 57,102 names, 34,855 were over 63 bytes from `/mnt`, 5 over 159), so `cp -r` and `find` stopped halfway.
 
 **Design.**
@@ -1235,8 +1237,8 @@ messages and servers already took whatever fitted in `FS_PATHMAX`. Real AmigaOS 
   only a mount point's 48 bytes. So a path costs one buffer a call and the deepest chains stay about where they were
   (-fstack-usage, the numbers in `docs/limits.md`). No path buffer on a user stack in a recursive function (the
   directory tools already keep theirs on the heap).
-- `struct proc.cwd` is `FS_PATHMAX` bytes: 96 more in each of the 32 slots. That is the cost in RAM of the raise to 255
-  (the rest is stack, used only during a call).
+- The working directory's text is a counted heap string (above), so the longer limit costs the process table nothing;
+  the path buffers are stack, used only during a call.
 - **Frozen interfaces only grow** (docs/frozen-interfaces.md): no message or struct changes. `FS_PATHMAX` is not in a
   message, only in the two sides' buffers. An older program passes paths of at most 63 bytes, which still work; its
   `getcwd` with a small buffer is -ERANGE, never an overrun, when someone has gone deeper. An older server has 160-byte
@@ -1311,8 +1313,8 @@ sys_call(port, &msg)   -> blocks until the server replies, returns msg.result
   (mounts) and `net` (the network server, DESIGN D19: the kernel sends it every socket call) not registered as
   services are reserved: only root may create them (`port_create` answers -EACCES), so a
   dead server's name cannot be taken over by a normal user. Audit D, D11.
-- 28 port slots: the first 12 are the held ports of the services (one per entry, never given to another port), the
-  other 16 ordinary ones, so creating ports until the ordinary ones run out cannot stop a service.
+- 40 port slots: the first 12 are the held ports of the services (one per entry, never given to another port), the
+  other 28 ordinary ones, so creating ports until the ordinary ones run out cannot stop a service.
 - **Serving clients that are not the kernel** (DESIGN D38 step 3, `ipc.c`): a server that takes requests straight from
   programs (the display server) must not trust their pointers, and must never wait for a client. `SYS_peer` (msg, op,
   arg) answers about the client of a request the caller is serving (looked up as `ipc_reply` does): `PEER_CTTY` its
@@ -1540,7 +1542,7 @@ it stays mounted and answers -EIO until `umount`. A filesystem type with no buil
 ZenixFS is now. With only the
 root mounted, paths go to its server untouched. Otherwise the kernel makes every path absolute and normalised as text
 (working-directory text + path, `.` and `..` removed; `path_abs`, the one normaliser, also used for the
-working-directory text itself and for mount points; at most 159 bytes, `FS_PATHMAX` in fsproto.h, longer is
+working-directory text itself and for mount points; at most 255 bytes, `FS_PATHMAX` in fsproto.h, longer is
 -ENAMETOOLONG and never cut: before, the working directory text was cut at 95 characters, so relative paths could
 act on the wrong directory once something was mounted), picks the longest mount point that prefixes it and hands the server
 the rest as a path inside that filesystem together with that filesystem's root inode as the working directory. A
@@ -1593,7 +1595,7 @@ and waits for at most 20 minutes; then `FS_QUIT` to it and `fs` registered with 
 the writable server; the kernel forgets that a service served when its program text changes, so a writable root
 server that fails to start is still D11's panic; a root fsck.ext2 could not repair, or could not check, stays with
 the read-only check server while boot asks on console 1 - go on read-only (the default after 30 s), read-write, a
-rescue shell as root, or reboot: D17's owner decision, man/rescue.txt), runs `/sbin/zup` (not on a read-only root),
+rescue shell as root, or reboot: D17's decision, man/rescue.txt), runs `/sbin/zup` (not on a read-only root),
 takes the random seed (DESIGN D19 9.3, `user/randseed.h`: the old seed in `/var/lib/random-seed` is mixed into the pool
 through `/dev/urandom`; on a writable disk root a new seed is written and synced, and only then is the old one
 credited, by root's write to `/dev/random`, if its flag says the boot that wrote it had a seeded pool; never on a
@@ -1695,7 +1697,7 @@ server writes the continuation TEXT over that path argument and answers -(1024 +
 (`FS_RENAME` and `FS_LINK`'s new name, always `FS_SYMLINK`'s path; never `FS_SYMLINK`'s target text), `FSL_LAST` when
 an `FS_OPEN`'s link was the original path's last name. TEXT is the target plus the rest of the path; a relative target
 is put after the link's directory inside the volume (without its leading `/`), and the server does not normalise it.
-An empty target is -ENOENT, a NUL in one -EIO, a target over 255 bytes or a TEXT over 159 -ENAMETOOLONG. The decision
+An empty target is -ENOENT, a NUL in one -EIO, a target or a TEXT over 255 bytes -ENAMETOOLONG. The decision
 comes first: the ext2 server (fsd) walks a changing request's paths before its read-only refusal and its clean mark
 (D17), so a `chmod` through a link out of a read-only volume is bounced, not refused, and a bounced request writes
 nothing; the ZenixFS server (zfsd) walks before it changes anything anyway; nfscd's core answers it at the first
@@ -1949,7 +1951,7 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   until `ifup`). DHCP (lwIP's client, no ARP probe) for an `inet dhcp` stanza; its name servers are used when
   `/etc/resolv.conf` names none and are shown by `ifconfig` with the lease. 1,741 bytes of kernel code;
   `tools/drv-test.sh` tests it in FS-UAE with the test driver `fake` (answers ARP and ICMP itself, test images only).
-- **Virtual consoles** (owner's decision 2026-10-23: the text console behaves like Unix/Linux): ten, `/dev/tty1` ..
+- **Virtual consoles** (decided 2026-10-23: the text console behaves like Unix/Linux): ten, `/dev/tty1` ..
   `/dev/tty10`, each with its own text grid, scrollback and tty, allocated when first used. **Amiga+F1 .. Amiga+F10**
   shows console 1-10 (Linux: Alt+F1..); plain F-keys stay with the programs and send their escape codes; other
   Amiga+key combinations do nothing. The whole screen is text: no bar, no status line, no workspaces (those are
@@ -2260,7 +2262,7 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   2026-11-12): `/etc/console`'s `mode hires|hires-lace|auto` (init, after the colours) and conprefs (now screenprefs) switch with
   `CON_MODE` (op 11, no descriptor, root; `CONM_HIRES` 0, `CONM_LACE` 1, `CONM_ASK` 0xFF): the same switch (one
   routine for depth and mode), interlaced with two Copper lists that keep the fields right by themselves (the line-312
-  wait, as displayd's), 64 rows (50 NTSC, `TROWS_MAX` 64); every used console's grids are allocated for the new rows
+  wait, as displayd's), 64 rows (50 NTSC); every used console's grids are allocated for the new rows
   before (-ENOMEM: nothing changes), its text moved into them from the top (rows above the cursor that do not fit
   into the scrollback), its scroll region the whole screen, its foreground told by `SIGWINCH`. **Each console has its
   own size** (D133: `rows`, `cols` and `stride`, the columns rounded up to 4, in `struct term`; `trows` and `tcols` are
@@ -2298,13 +2300,13 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   the ring. Every wait for the blitter gives up after 500 ms and says so once on the log; the wait for the vertical
   blank after 100 ms (not with interrupts masked). **A cell stored again unchanged** (character, attributes and
   colour) is not drawn again, nor an erased cell already blank in the erase colour (ESC[K, ESC[2K): a program that
-  redraws a line rewrites only what changed on the screen (owner 2026-11-04: flicker while typing). The cursor is
+  redraws a line rewrites only what changed on the screen (2026-11-04: flicker while typing). The cursor is
   hidden at the start of each write and drawn where the write ends. A glyph is drawn by the CPU from its 8 bytes:
   `(glyph & m1) ^ m2` per plane (m1 set where the foreground and background bits differ, m2 where the background
   bit is set); four cells in one attribute and colour that start at a multiple of 4 are drawn a long word per plane
   and line (`gfx_cells`: a quarter of the chip RAM writes), four spaces without reading a glyph. The CPU never reads
-  chip RAM to draw. Glyphs come from the ROM Topaz 8 font, grabbed from `GfxBase` by the bootblock before the OS is
-  killed. A kernel panic turns the background dark red and every other colour white.
+  chip RAM to draw. Until `init` loads the console's font ("UTF-8 and the Unicode font" below) the glyphs are the ROM
+  Topaz 8 font's, grabbed from `GfxBase` by the bootblock before the OS is killed. A kernel panic turns the background dark red and every other colour white.
 - **Graphics cards** (DESIGN D65, docs/d65-native-rtg.md; `kernel/card.c`, `kernel/card.h`, `kernel/cardproto.h`,
   `card/`). A card's driver is kernel code in a file, `/lib/card/NAME.card`: a ZEXE image with the `ZCRD` header at
   offset 32 (magic, `CARD_LAYOUT`, the file's CRC32, `CARDH_PI4`, up to 8 Zorro manufacturer/product pairs, its name).
@@ -2576,16 +2578,17 @@ top of DESIGN D16's system calls (section 6): `sigaction`, `signal` (BSD style, 
 pc-relative only, a5-relative data, so it works in a program with shared code) are libz's; the entry keeps `zerrno`.
 
 **`malloc`** (`user/zmalloc.c`, one allocator for libz and the C library; its policy and measurements:
-docs/d27-c-library.md "The allocator") lives with `NREG` = 16 regions per process, so most blocks share regions
-("chunks"). Every block has an 8-byte header (its capacity and a tag) and is 8-aligned; a request is rounded up to 8
+docs/d27-c-library.md "The allocator") lives with a limited number of regions per process (1,024, `NREG_MAX`; 16
+before DESIGN D129), so most blocks share regions ("chunks"). Every block has an 8-byte header (its capacity and a tag) and is 8-aligned; a request is rounded up to 8
 bytes, never to a power of two. The blocks of a chunk lie end to end: a free one sits in a bin of its size (powers of
 two), its capacity repeated in its last word and a flag in the next block's header, so `free` joins it with both
 neighbours at once, and a chunk wholly free again goes back to the kernel (the first one stays). Small blocks (at most
 256 bytes, 8-byte steps) and medium ones (up to 8 KB, by bin) go on quick lists when freed and are taken back from
 there in O(1); the quick lists go back into their chunks, joined, before the heap grows, when they hold more than 32 KB
 or when the heap has a free block of 64 KB. A new chunk is the request with its headers, else 4 KB times 1.41 for each
-region the allocator holds (from 10 regions on at least the heap so far, at most 4 MB; smaller when memory is short).
-A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10, and `free` gives it back.
+region the allocator holds, up to 256 KB; only near the region limit does it grow with the heap (smaller when memory is
+short; the exact rules are at the top of `user/zmalloc.c`). A request of 8 KB or more gets a region of its own while
+the allocator holds fewer than 10, and `free` gives it back.
 `free` and `realloc` check the tag: a pointer `malloc` did not give out, or one freed twice, is reported on standard
 error and ignored; a damaged header found while joining stops the program (status 134, its address said). `realloc`
 grows in place when the block or the free block after it is big enough (taking only what it needs of that free block:
@@ -2621,7 +2624,7 @@ at each call), so they outlive the command that defined them. When the kernel gi
 heap array that grows as needed (no limit on entries; `dir_free` gives it back; a read that fails part way is -1 and the error,
 so a tool that acts on the names never acts on half of them, and `dir_list_some`, which `ls` uses, gives what was read and the error), and `path_join` makes "dir/name" in
 a new heap string, or refuses (NULL, `zerrno` ENAMETOOLONG, "file name too long") when it would be longer than the
-63 bytes a system call takes. Programs that start another program by name (`find -exec`, `xargs`, `timeout`) find it
+255 bytes a system call takes. Programs that start another program by name (`find -exec`, `xargs`, `timeout`) find it
 with `path_find`, the shell's `$PATH` search; `sed` and `expr :` share `bre_to_ere`. libz and the programs are built
 with `-ffunction-sections -fdata-sections`, so the linker's `--gc-sections` leaves out the libz parts a program does
 not use. A level of recursion costs 72-170 bytes of stack instead of 1.4-2.7 KB. `dprintf`, `vdprintf` (POSIX's: straight to a
@@ -2636,7 +2639,7 @@ outputs (`tools/cmds-test.sh`).
 
 ## 13. Build and test
 
-- Toolchain: `m68k-elf-gcc` and binutils, prefix `TOOLPREFIX` (README.md); `make` produces `build/zenix.adf` (bootblock + kernel only),
+- Toolchain: `m68k-elf-gcc` and binutils, prefix `TOOLPREFIX` (the top of the `Makefile`); `make` produces `build/zenix.adf` (bootblock + kernel only),
   `build/zenix.hdf` (ext2 root disk) and, as a separate dev/test build, `build/zenix-ram.adf` (the same plus a RAM
   root image). That floppy holds the bootblock, the kernel and the RAM disk (`RAMDISK_K` in the Makefile), so
   the kernel may be at most `KERNEL_MAX` bytes (the floppy less the bootblock and the RAM disk): every build of `kernel.bin` prints how much is left, and

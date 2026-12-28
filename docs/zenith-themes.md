@@ -11,7 +11,7 @@ Zenith looks for a theme called NAME in these folders, the first one found wins:
 1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
 2. `~/.config/zenith/themes/NAME/` - the older place, still read.
 3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity, WB 1.3, WB 3.x and WB 4.x in
-   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS in that of other classic desktops: 7) and themes installed as packages.
+   the look of the Amiga's Workbench, W2K, Platinum, NeXTSTEP, CDE, GEM, Warp and BeOS in that of other classic desktops: section 7) and themes installed as packages.
 
 Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
 `~/.config/zenith/settings`.
@@ -133,7 +133,7 @@ suggestions and writes them into the settings with "Use its suggestions". (DESIG
 - **Install by hand**: unpack it into `~/.local/share/zenith/themes/`.
 - **As a package** (*later*: a template): a zpkg package that installs the folder into `/usr/share/themes/NAME/`
   for every user.
-- The three built-in themes are made by tools/mkthemes.py in this same format: copy one to start from.
+- The themes Daylight, Heritage and Undercity are made by tools/mkthemes.py in this same format: copy one to start from.
 
 ## 5. When something is wrong
 

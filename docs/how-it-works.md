@@ -76,7 +76,8 @@ The shell parses the line and builds a pipeline:
 1. `pipe(fds)` - the kernel allocates a 4 KB ring buffer and two entries in the open-file table.
 2. `spawn("/bin/cat", argv, stdio={0, pipe_w, 2})` - the syscall copies the path and argv into kernel buffers,
    asks the filesystem server (message `FS_OPEN`, then repeated `FS_READ` into a kernel buffer) for the file,
-   then `proc_load`: allocate **one block** for image+BSS+stack+arguments (owner = new pid), copy the image,
+   then `proc_load`: allocate the process's memory (owner = new pid: one block for image+BSS+stack+arguments, up to
+   three for a big program), read the image into it,
    apply the relocation table, put `argc/argv` at the top of the stack, build a first kernel-stack frame, give the
    child fds 0-2 duplicated from the parent's chosen descriptors, and push it on the run queue.
 3. The same for `grep`, with stdin = the pipe's read end.
@@ -87,7 +88,7 @@ The shell parses the line and builds a pipeline:
    buf, len}`; **`fsd` copies from its cache directly into `cat`'s buffer** (no intermediate copy) and replies
    with the byte count.
 6. `cat` calls `write(1, ...)` on the pipe: bytes go into the ring; a waiting `grep` is made ready. A full ring
-   blocks the writer (`P_IO`); `wake_io()` re-checks blocked peers when either side changes.
+   blocks the writer; either side's change wakes the ones that wait on that pipe (architecture.md section 6).
 7. `grep` reads the pipe, filters with the regex engine, writes to the tty. The kernel's `tty_write` passes the
    bytes to the terminal parser, which updates that console's grid; if the console is on the screen the glyphs are
    drawn with the blitter-assisted display code, and its output is mirrored to the serial port.
@@ -119,8 +120,9 @@ Context switches happen at those blocking points and at the 50 ms time slice, in
 4. If the exception was in **supervisor mode**, it's a kernel bug: print the vector, PC and fault address and
    `panic` (halt).
 
-What this does **not** catch: a program that writes through a wild but *valid* pointer into someone else's
-memory. With no MMU every address is valid for every program. See limits.md.
+On a machine with an MMU memory protection stops a wild write too: the program sees only its own memory, and is
+killed when it writes elsewhere (architecture.md section 2). Without one, a program that writes through a wild but
+*valid* pointer into someone else's memory is not caught: every address is valid for every program. See limits.md.
 
 Note that on a 68020 odd-address word/long access does *not* fault, so crash tests must use `illegal`, not an odd
 pointer.

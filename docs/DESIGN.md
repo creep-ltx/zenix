@@ -1,6 +1,6 @@
 # Zenix design decisions
 
-The numbered decisions. The index below names every number ever given, D1-D127, in one line, with the file that
+The numbered decisions. The index below names every number ever given, D1-D134, in one line, with the file that
 describes it; the sections after it hold D1-D65, D68, D70 and some later ones in a paragraph each (each heading names
 the decision's design note and when it was approved; the headings' build notes are of their day). What is built and
 verified is in features.md (one fact in one place). When the partner approved what, in the order it came:
@@ -179,7 +179,7 @@ D5. **Filesystem: ext2** behind a VFS layer. Standard little-endian format (swap
     always. Later added: ZenixFS, the native filesystem (zenixfs.md), behind the same server protocol.
 D6. **Scheduler:** preemptive, priority-based, round-robin within a priority, event-driven wake-ups;
     interactive tasks (terminal, display server) high priority; lazy FPU save only if an FPU exists.
-D7. **Boot/test:** FS-UAE (68EC020, no MMU, and the matrix of other setups) first, then the owner's A1200 with a
+D7. **Boot/test:** FS-UAE (68EC020, no MMU, and the matrix of other setups) first, then the project's A1200 with a
     PiStorm (Emu68), the target (ROADMAP principle 6).
 
 ## Basics
@@ -214,15 +214,15 @@ root's powers go through checked doors; the display server still reaches chip RA
   mode & ~umask. ext2 already stores uid, gid and mode.
 - /etc/passwd, /etc/group (plain text, no shadow file until there is something to protect), `login`, `su`, `id`,
   `whoami`, `chown`, `chgrp`, `umask`, `passwd`; a home directory per user. A login on each of the ten virtual consoles
-  (owner, 2026-10-23: like Linux; switch user with `su`, or log in on another console).
+  (2026-10-23: like Linux; switch user with `su`, or log in on another console).
 - The shell prompt shows `$` for a normal user and `#` for root (it already does, from $USER).
 
-## D9. Licence: GPL-2.0-only (decided by the owner, 2026-10-22)
+## D9. Licence: GPL-2.0-only (decided 2026-10-22)
 "Only" on purpose: nobody may close it, and code from Linux, Fuzix and U-Boot (GPL-2) can be taken. Code from other
 projects must be GPL-2 compatible and keeps its own licence header (miniz and `user/regex.c` from CUtils: MIT). Every
 Zenix file carries `SPDX-License-Identifier: GPL-2.0-only`. (The "MIT" seen earlier was inherited from zenix-old, never chosen.)
 
-## D10. Priorities (approved by the owner 2026-10-24, to be built after the audit fixing and its closing report; first item of future-ideas "the kernel best-of list")
+## D10. Priorities (approved 2026-10-24, to be built after the audit fixing and its closing report; first item of future-ideas "the kernel best-of list")
 **What.** Every process has a priority. The highest ready priority always runs; processes of the same priority take
 turns (round robin, 50 ms slices) - the Exec rule, which DESIGN D6 always intended.
 - **Levels:** 32 levels inside the kernel. Users see the Unix `nice` scale (-20 most favoured ... 19 least), mapped onto
@@ -255,7 +255,7 @@ slowed by a low-priority busy program while a server works for it; the existing 
 desktop beside one waited for the end of a 50 ms slice. It is no ageing and no fairness count: a slice is still the most
 anyone gets before the others' turn. Decided under the partner's standing wish (a snappy system), as delegated.
 
-## D11. Service manager (built: steps 0-5 merged, steps 6-9 on branch d11, the note's section 15; reviewed twice and revised; approved by the owner 2026-10-24, questions answered in the note section 12. Owner 2026-10-24: may be built after D10 once its design is complete and fully thought through - a full design note, reviewed, before any code)
+## D11. Service manager (built and merged, the note's section 15; reviewed twice and revised; approved 2026-10-24, questions answered in the note section 12. 2026-10-24: may be built after D10 once its design is complete and fully thought through - a full design note, reviewed, before any code)
 **What.** One mechanism for starting and keeping the servers (Exec "load on first use" + Minix 3 restart + launchd, as
 the future-ideas table asks): a registered port name always exists, in a slot range of its own; the first message to
 it starts its server, and a server that dies is started again by the next message, with limits (5 ends in 60 s:
@@ -269,10 +269,9 @@ in `kmain`, the polling for ports in boot, fsd, zfsd and mount, `/bin/mount.ext2
 dead server stays dead". **Not in it:** port rights, stopping idle servers when memory is low, keep-alive servers,
 dependency lists. **Interface (proposed):** one system call (`SYS_svc`: register, remove, self, save, load, opens), one
 error number (ECONNRESET), no new message types, no new command. **Cost (estimated):** about 2.7-3.6 KB of the 5.1 KB
-left on the RAM floppy, about 1.8 KB of RAM, one test per message call. The full design, its tests, build order, the
-owner's open questions and the bugs found in today's code: [d11-service-manager.md](d11-service-manager.md).
+left on the RAM floppy, about 1.8 KB of RAM, one test per message call. The full design, its tests, build order, the open questions and the bugs found in today's code: [d11-service-manager.md](d11-service-manager.md).
 
-## D12. The serial port as a device, and `cu` (approved by the owner 2026-10-24)
+## D12. The serial port as a device, and `cu` (approved 2026-10-24)
 **Why.** Zenix needs a way to talk to another computer before there is a network: a terminal session on a PC
 through the null-modem cable. Today the serial port belongs to the console: everything shown is
 copied there (the mirror), what arrives is typed into the shown console, and `kprintf` writes the kernel log there.
@@ -305,7 +304,7 @@ arrives, the mirror off while `cu` runs and back after `~.`, -EBUSY for a second
 kernel log not on the wire while the device is open. On the A1200 with the cable (from 2026-10-31): a terminal session on
 the PC, shown in Zenix.
 
-## D13. Shared libraries and shared program code (approved by the owner 2026-10-24 as the step after D11; design note to come, reviewed before any code)
+## D13. Shared libraries and shared program code (approved 2026-10-24 as the step after D11; built: stage 1, shared program code, and the kit's shared library, D74)
 **Why.** Zenix is for machines with little memory. Today every program carries its own copy of the libz functions it
 uses (5-7 KB each, measured 2026-10-24), and worse, every running copy of a program loads its whole code again: four
 shells on four consoles hold four copies of `sh` (86 KB each). AmigaOS solved both without an MMU: libraries with jump
@@ -314,7 +313,7 @@ data. D3 left room for this in the program format. D13 builds it: one copy of th
 register, as gcc's `-msep-data`/`-mid-shared-library` for no-MMU systems), libz as the first shared library. It comes
 before the self-updates (so they ship the final format), newlib and the network (which make programs much larger).
 The full design is in [d13-shared-code.md](d13-shared-code.md) (revision 3, 2026-10-25, after a first review and a second look: stage 1 makes `sh` and `login` pure; ready to build).
-## D14. The colour console (approved by the owner 2026-10-25; reviewed; built and merged 2026-10-26)
+## D14. The colour console (approved 2026-10-25; reviewed; built and merged 2026-10-26)
 **Why.** Colours in the text console, as every Unix terminal has: `ls`, `grep`, the prompt, `less`, and programs using
 the standard ANSI colour codes. **How.** More bitplanes behind the same text console, chosen by the machine at boot (4
 planes and 16 colours on AGA with fast RAM at the 64-bit fetch, which costs the chip bus what one plane did; 3 and 8
@@ -323,11 +322,11 @@ RAM; 1, today's look, on chip-only machines below 2 MB; `/etc/console` chooses 2
 cell and in the scrollback, the ANSI codes in term.c (256 and true colour mapped to the nearest of 16), region scrolls
 by blitter, `ls`/`grep --color` with GNU's bytes. The full design and what the build changed:
 [d14-colour-console.md](d14-colour-console.md) (sections 10 and 11).
-## D15. Zenix updates itself (approved by the owner 2026-10-24; design note revision 3 after two reviews: ready to build)
-**Why.** No more SD card swaps and `dd` on the PC (which also reset the owner's settings). **How.** One update bundle on
+## D15. Zenix updates itself (approved 2026-10-24; design note revision 3 after two reviews; steps 1-5 built)
+**Why.** No more SD card swaps and `dd` on the PC (which also reset the user's settings). **How.** One update bundle on
 BOOT:; zenixboot (still in AmigaOS) installs the new kernel and keeps the old one, and hands the root packages to Zenix
 in memory, as it already does for a RAM disk; Zenix's installer applies them transactionally (a journal, rename-over,
-the previous version kept, the owner's changed settings never overwritten); the boot menu's "Zenix (previous)" goes
+the previous version kept, the user's changed settings never overwritten); the boot menu's "Zenix (previous)" goes
 back. The same bundle and installer serve the serial cable and the network later (`zpkg`). The full design:
 [d15-self-updates.md](d15-self-updates.md).
 ## D16. Events and signals (roadmap block 2, the first item; design note revision 3 after two reviews; built on branch d16, 2026-10-26)
@@ -344,7 +343,7 @@ ext2 volume before the first change and clean again one second after the last on
 idle switch-off costs nothing), never over a half-done change; boot checks a marked root with `fsck.ext2 -y` while a
 read-only server serves it, then starts the writable one; `mount -a` checks a marked volume of `/etc/fstab`. No new
 system call or message. The full design: [d17-ext2-clean-mark.md](d17-ext2-clean-mark.md).
-## D18. The 2 MB diet (approved by the owner 2026-10-26; built on branch diet, one commit per step)
+## D18. The 2 MB diet (approved 2026-10-26; built on branch diet, one commit per step)
 **Why.** The stock A1200 (2 MB of chip RAM, no fast RAM) is the floor Zenix stays on as long as possible, and one login
 left 1,151 KB free where Workbench 3.1 leaves 1,737 KB (FS-UAE, 2026-10-26). **How**, each step taking nothing the user
 feels: (1) without fast RAM the console shows 8 colours (3 planes, 120 KB of screen) instead of 16, and
@@ -367,7 +366,7 @@ chip-only 254 -> 395 KB (four sessions instead of three; a session 78 KB instead
 features.md. **Not taken**, and why: the kernel's fixed tables for 32 processes (about 15 KB: halving them would be
 felt with ten consoles in use, and a dynamic table is a kernel change of its own); fewer scrollback lines (felt); the
 7 KB glyph table for more than one plane (drawing speed); libz's 4 KB output buffer in every program (output speed,
-and every program would need a change); the double-height screen buffer (the owner waits for a real-68020 scroll
+and every program would need a change); the double-height screen buffer (waiting for a real-68020 scroll
 test); fsd's 16 KB stack (its path walk recurses up to 9 symlink levels); **the embedded server images** (fsd,
 diskd, boot and zfsd: 79 KB of the kernel image stay in memory, and each running server is a copy; zfsd's 37 KB are
 never used with an ext2 root): the biggest remaining win, but it needs execute-in-place or zfsd from the disk, a
@@ -388,9 +387,9 @@ alias to that file, never for the root); the kernel 176,144 -> 139,644 bytes, fr
 block 4 (the test kernel `kernel-zfs.bin`; zenixboot refuses an update that would take its server away; owner question
 5 of the note still open). The full design: [d19-network.md](d19-network.md).
 ## D20. telnet, the BBS terminal and pseudo-terminals (D19 step 11; design note revision 2 after independent reviews; steps 0-5 built: the console's font and rules (t12), telnet's modes (t3), Zmodem and the phone book (m4), 2026-10-27)
-**Why.** The owner's daily use of the Amiga is telnet to BBSes. **How.** One `telnet` process (`poll` on the socket and the tty; BINARY, ECHO, SGA, TERMINAL-TYPE, NAWS 80 x 32) whose PC, Amiga and Unix modes translate keys and filter the stream, while the console draws (a CP437 font and seven board rules per console, loaded on demand by two `SYS_console` ops that name the console by a file descriptor); Zmodem by `rz`/`sz` (CTerm's engine), started by itself; pseudo-terminals, SIGHUP and a telnet server later, as a step of their own. The full design: [d20-telnet.md](d20-telnet.md).
+**Why.** The Amiga's daily use here is telnet to BBSes. **How.** One `telnet` process (`poll` on the socket and the tty; BINARY, ECHO, SGA, TERMINAL-TYPE, NAWS 80 x 32) whose PC, Amiga and Unix modes translate keys and filter the stream, while the console draws (a CP437 font and seven board rules per console, loaded on demand by two `SYS_console` ops that name the console by a file descriptor); Zmodem by `rz`/`sz` (CTerm's engine), started by itself; pseudo-terminals, SIGHUP and a telnet server later, as a step of their own. The full design: [d20-telnet.md](d20-telnet.md).
 ## D21. The crypto library, `ssh` and HTTPS (roadmap block 2; design note revision 2 after two reviews; steps 0-3 built: the library and ssh's core on the PC, `cryptotest`, `ssh` and `ssh-keygen` (branch m4, 2026-10-27); the A1200's time table pending)
-**Why.** The owner must reach the Linux PC properly by ssh, `wget` needs HTTPS, and updates and packages need
+**Why.** It must be possible to reach the Linux PC properly by ssh, `wget` needs HTTPS, and updates and packages need
 signatures (D15 step 7). **How.** One static library, `crypto/`: BearSSL (MIT; TLS 1.2, X.509, RSA, ECDSA, AES, its
 16-bit-multiply code that suits every 68020-68060) and Monocypher (CC0; Ed25519, ChaCha20-Poly1305; X25519 from whichever of the two is faster on a
 68020, measured first), assembler only where measured to pay; Zenix's own small ssh client (`net/ssh/`, OpenSSH's file formats, D20's Unix-mode
@@ -398,10 +397,10 @@ keys and filter shared) instead of a Dropbear port; randomness only from `/dev/r
 `.sig` files over D15's header digest, verified by zenixboot (once per bundle) and `zpkg`; root certificates as a compact
 anchors file, the time from the battery clock, SNTP and a floor. No kernel change. The full design:
 [d21-crypto-ssh-https.md](d21-crypto-ssh-https.md).
-## D22. `zpkg`, the package manager (the owner's wish 2026-10-24; design note revision 2 after two reviews; built, features.md "zpkg")
+## D22. `zpkg`, the package manager (wished for 2026-10-24; design note revision 2 after two reviews; built, features.md "zpkg")
 **Why.** Installing and updating programs and Zenix itself the way Arch's `pacman` does (`-S`, `-Ss`, `-Syu`, `-R`,
 `-Rns`, which package owns which file), as **one mechanism with the self-updates** (D15). **How.** A static
-repository (plain files: the owner's NAS for testing over HTTP, GitHub Pages for stable over HTTPS): immutable package
+repository (plain files: a NAS for testing over HTTP, GitHub Pages for stable over HTTPS): immutable package
 files in `pool/` that are D15 bundles without a kernel, a signed package list per channel (`index-SERIAL` with D21's
 signature, a serial against replay, an expiry against a frozen mirror) and a one-line `latest`. `zpkg` fetches,
 checks and decides; **`/sbin/zup` stays the only installer** (two new modes: a package from a file, a removal; its
@@ -413,7 +412,7 @@ FFS volume in AmigaOS's safe order, after a check of the whole volume; owner req
 the way back). A package's way back is its previous version in the download cache. The full design:
 [d22-zpkg.md](d22-zpkg.md).
 ## D23. The NFS client (roadmap block 2; design note revision 2 after two reviews; steps 0-4 built: reading, writing, users and nosuid)
-**Why.** Mount the owner's NAS (or a Linux PC) as a directory: `ls`, `cp`, running programs from it. **How.** NFSv3
+**Why.** Mount a NAS (or a Linux PC) as a directory: `ls`, `cp`, running programs from it. **How.** NFSv3
 over TCP (MOUNT v3 and the portmapper to find mountd; no UDP, no NFSv4), AUTH_SYS from a privileged source port; one
 server process per mount, `/sbin/nfscd`, a file service registered by `mount -t nfs HOST:/EXPORT DIR` as `fs.nfsN`
 (D11 6.4; the host resolved by nfscd at each connect, the export's root handle kept in D11's saved table to check a
@@ -425,9 +424,8 @@ by default, made killable by two small kernel changes: **the cancel mark** (`UMS
 client, `POLLPRI` on the server's port) and **the reboot sync** (network mounts synced last, `FS_SYNC` bounded). The
 full design: [d23-nfs.md](d23-nfs.md).
 ## D24. The remote control, `wasabid` (roadmap block 2; design note revision 2 after two reviews; steps 0-2 built on branch wasabi1, 2026-10-28; step 3, the console ops 5-7 and the screen commands, on branch wasabi3, 2026-10-29)
-**Why.** Test Zenix on the real A1200 with nobody at it, and let the owner's tools (the `wasabi` command, its Python
-API, its MCP server for Claude, the apps) drive Zenix as they drive AmigaOS. **How.** `/sbin/wasabid` speaks the owner's
-Wasabi protocol version 1 (frames, `caps`, discovery) and offers what fits Zenix: files (regular files only; network
+**Why.** Test Zenix on the real A1200 with nobody at it, and let the Wasabi tools (the `wasabi` command, its Python
+API, its MCP server for Claude, the apps) drive Zenix as they drive AmigaOS. **How.** `/sbin/wasabid` speaks the Wasabi protocol version 1 (frames, `caps`, discovery) and offers what fits Zenix: files (regular files only; network
 mounts through a killable helper), `RUN` with two slots and live output, `PS`/`KILL`, the kernel log as `DEBUG`,
 `HEALTH`, `REBOOT` (to Zenix or AmigaOS, through `reboot`, guarded), the console as pixels (`GRAB`, `SUM`) and as text
 (a new `TEXT` that can wait for a pattern), keys; at most 4 connections within the 16 descriptors a process has; on its
@@ -438,7 +436,7 @@ network first, encryption a later step. Five small root-only kernel interfaces (
 lines of `/etc/daemons` with D11's numbers (amends D11 1 and 4.4, D19 2.3; closes D20 7.2's open point). The full
 design: [d24-remote.md](d24-remote.md).
 ## D25. The demo floppy (design note revision 3, 2026-11-04: the desktop edition first; built: `make demo`, features.md)
-**Why.** The owner (2026-11-04): "We have a desktop. Now can we have a demo disk that boots into the desktop? ONE adf.
+**Why.** The wish (2026-11-04): "We have a desktop. Now can we have a demo disk that boots into the desktop? ONE adf.
 With ahiru, Sumi, ctop, preferably." One DD floppy (880 KB ADF) that boots an Amiga with a 68020+ and 4 MB of fast RAM
 (the minimum) straight into Zenix Desktop, logged in as `guest`, with Ahiru, Sumi, ctop, 65 small tools in one
 multi-call program, the manual pages and, when a card is found, the network by DHCP with `telnet` and Zmodem.
@@ -462,9 +460,8 @@ and sends the request again, at most 40 links per path (Linux's), then -ELOOP. `
 working directory's text and mount points are kept resolved. A server not asked, and an old server, follow links
 inside their volume as today. The bit is set only on a kernel buffer with an absolute path; each path is resolved
 once per system call (D13's checks on the resolved mount); `umount` matches the text before asking any server. The full design: [d26-links-across-mounts.md](d26-links-across-mounts.md).
-## D28. UTF-8 in the console, and the console's fonts (roadmap block 3; design note revision 2 after two reviews; approved by the owner 2026-10-28; steps 1-6 built on branch utf8, 2026-10-29)
-**Why.** The console showed Latin-1 only, so UTF-8 from Linux, the web, `ssh`, Claude Code over `cu` and the
-owner's own programs showed as junk. **How.** The kernel's terminal decodes UTF-8 in `put1` (one more parser state:
+## D28. UTF-8 in the console, and the console's fonts (roadmap block 3; design note revision 2 after two reviews; approved 2026-10-28; steps 1-6 built on branch utf8, 2026-10-29)
+**Why.** The console showed Latin-1 only, so UTF-8 from Linux, the web, `ssh`, Claude Code over `cu` and the ported programs showed as junk. **How.** The kernel's terminal decodes UTF-8 in `put1` (one more parser state:
 ASCII pays one test and one read, about 5 instructions of 266); nothing is decoded inside an escape sequence; a byte
 that is not part of a character is one cell, its Latin-1 glyph (old Amiga text stays readable) or a box, never a
 control. A cell is 16 bits: an `A_HI` mark in its attributes and a high plane allocated on first use (2,560 bytes;
@@ -476,14 +473,14 @@ glyphs) is loaded by init at boot (`/etc/console`'s `font` line; `font none` tur
 `CON_UFONT`. 8-bit mode (a `CON_FONT`, or the new rule `CONR_8BIT`): no decoding, Latin-1 keys (telnet's Amiga and PC
 modes). Keys are UTF-8; cooked Backspace and `sh`, `edit`, `less`, `ls` work by characters and columns; `LANG=C.UTF-8`;
 the C library's `setlocale("")` reads the environment. The full design: [d28-console-text.md](d28-console-text.md). Its section 20 (2026-11-04) made the screen a ring of rows shown by the Copper; section 21 (2026-11-07) draws at the end of each write: all its scrolls one move of the Copper's pointers, at most a screenful drawn, glyphs a long word per plane for four cells, no cell copied on a scroll.
-## Where the decisions stand (2026-10-24)
-D1 messages: ports + synchronous zero-copy calls done; the filesystems (ext2 `fsd`, ZenixFS `zfsd`) and the disk (`diskd`, the only one with raw-disk system calls) are user-mode servers; fsd and diskd are built into the kernel image, zfsd is the file `/sbin/zfsd` since D19 step 1. Drivers, tty, pipes and the display are still in the kernel. A hung server blocks its clients (a client in a call is only freed by the reply or by the server dying); a killed client of a hung server is cancelled (D23: `UMSG_CANCEL`, `POLLPRI` on the port; a server that answers it, nfscd, frees it).
-D2 user mode + TRAP: done; the TRAP cost is **not measured** (emulator timing is not CPU timing).
-D3 relocating loader, no fork: done (ZEXE format, tools/mkzexe.py); shared libraries not started.
-D4 planar display server: not started; the kernel draws ten text consoles through Copper + blitter; a client API is not designed.
-D5 ext2: rev 0/1, 128+ byte inodes, read and write (write-through, e2fsck-clean) done; RDB and MBR partitions done; no journal. ZenixFS built and verified in FS-UAE, also as the root.
-D6 scheduler: preemptive on a 100 Hz tick, with priorities and round robin within a priority (D10); the kernel itself is not preempted (a switch waits for the return to user mode); no lazy FPU save yet (no FPU code).
-D7 boot/test: FS-UAE done (the matrix, `make check`); the owner's A1200 not yet.
+## Where the decisions stand (2026-12-28)
+D1 messages: ports + synchronous zero-copy calls done (with memory protection on, a server gets a copy, D60); the filesystem and disk servers are user-mode processes (`fsd` and `diskd` built into the kernel image, `zfsd` and the others files under `/sbin`), and so are the network (`netd` and its card drivers), the display (`displayd`), sound (`sndd`) and USB (`usbd`). The keyboard, tty, pipes, the text consoles, the floppy driver and the graphics card drivers (D65, loaded on demand) are in the kernel. A hung server blocks its clients (a client in a call is only freed by the reply or by the server dying); a killed client of a hung server is cancelled (D23: `UMSG_CANCEL`, `POLLPRI` on the port; a server that answers it, nfscd, frees it).
+D2 user mode + TRAP: done; no TRAP cost figure from real hardware is recorded here (emulator timing is not CPU timing).
+D3 relocating loader, no fork: done (ZEXE format, tools/mkzexe.py); shared program code (D13, ZEX2) and a shared library for Zenith's kit (D74, ZEXL) built.
+D4 display server: built (`displayd`, D38; Zenith's build of it, D70); the ten text consoles stay in the kernel.
+D5 ext2: rev 0/1, 128+ byte inodes, read and write (write-through, e2fsck-clean) done; RDB and MBR partitions done; no journal. ZenixFS built, also as the root. More filesystems have servers of their own (FAT, FFS, PFS3, exFAT, ISO 9660, NFS: D30-D32, D47, D44, D23).
+D6 scheduler: preemptive on a 100 Hz tick, with priorities and round robin within a priority (D10); the kernel itself is not preempted (a switch waits for the return to user mode); the FPU's registers are saved lazily (D105).
+D7 boot/test: FS-UAE (the matrix, `make check`); runs on the project's PiStorm A1200 since 2026-10-23 and on an Apollo 1260 A1200 since 2026-11 (features.md says what was checked where).
 D8 multi-user: built (architecture.md section 14).
 D9 licence: decided.
 D10 priorities: built 2026-10-24 (branch d10): 32 levels, nice -20..19, the run queue per level with BFFFO, the
@@ -495,10 +492,8 @@ and NI in `ps`; verified in FS-UAE (`tools/prio-test.sh`); not yet measured on t
   for `locate`, `fzf` and tab completion, and is told about every create/delete/rename by the filesystem server so
   it is never stale. May also cache directory listings. Decide after the benchmark (tools/bench) shows where directory
   reads really spend their time. Reuses the FuzzyFind project's index layout and matcher.
-- **display server**: the text consoles now inside the kernel, moved behind a port with a drawing API (D4); the
-  desktop's workspaces and bar live there.
 
-## Milestones (0-2 done in FS-UAE; none run on real hardware yet)
+## Milestones (the first plan, 2026-10-22; all of 0-3 built)
 0. Boots in FS-UAE as an A1200 (68EC020, no MMU) and prints to the serial port.
 1. Memory manager, task switcher, system calls, first program from disk.
 2. Filesystem, tty, shell: the first "it is a Unix" moment.
@@ -507,28 +502,28 @@ and NI in `ps`; verified in FS-UAE (`tools/prio-test.sh`); not yet measured on t
 
 Open questions: how much of the old user programs port unchanged. (Whether to use an MMU optionally: D41.)
 
-Written 2026-10-22; decisions updated and checked against the code 2026-10-23.
+Written 2026-10-22; "Where the decisions stand" checked against the code 2026-12-28.
 
-## D30. FAT (roadmap block 4; decided in the note, the owner delegated the details 2026-10-31; built on branch fat)
+## D30. FAT (roadmap block 4; decided in the note, the details delegated 2026-10-31; built on branch fat)
 `/sbin/fatd`, a file service per mount: FAT12, FAT16, FAT32 with long names, read and write, through `kernel/fsproto.h`
 like zfsd. No owners or modes on disk: mount options. Writes in the order data, FAT, directories, a freed chain zeroed
 only after its directory is on the disk; the boot sector never written; the dirty mark in `FAT[1]`; a volume not clean is
 read-only unless `-o force`. Details: `docs/d30-fat.md`.
 
-## D31. OFS and FFS (roadmap block 4; decided in the note, the owner delegated the details 2026-10-31; built on branch ffs)
+## D31. OFS and FFS (roadmap block 4; decided in the note, the details delegated 2026-10-31; built on branch ffs)
 `/sbin/ffsd`, a file service per mount: AmigaDOS volumes `DOS\0`-`DOS\7`, read; `DOS\0`-`DOS\3` also written with `-o rw`, after a
 check of the whole volume. The root's bitmap flag is never cleared: the order new blocks, bitmap, changed extension blocks,
 changed headers leaves at worst lost blocks after a cut. Details: `docs/d31-ffs.md`.
 
-## D32. PFS3 (roadmap block 4; decided in the note, the owner delegated the details 2026-10-31; built on branch pfs3)
+## D32. PFS3 (roadmap block 4; decided in the note, the details delegated 2026-10-31; built on branch pfs3)
 `/sbin/pfs3d`, a file service per mount: PFS3 volumes, read-only, with no write code at all and `-o rw` refused. Written from the
 on-disk format's facts, no PFS3 code (its licence does not mix with GPL). What the root block names is the state read; nothing is
 replayed or finished. A damaged volume answers errors. Details: `docs/d32-pfs3.md`.
 
-## D34. ZenixFS as the root on a real machine (roadmap block 4; the owner delegated the details 2026-10-31; built on branch zroot)
+## D34. ZenixFS as the root on a real machine (roadmap block 4; the details delegated 2026-10-31; built on branch zroot)
 A machine's own choice, never a default: the kernel `kernel-zfs.bin`, as a second system bundle (`zenixz-VNUM.zup`, the list's `systemz` line), the same tree as an ext2 root. No check after a cut; a root only readable gets boot's choices; `fsck.zenixfs -y`. Repair never frees what it could not read, and rebuilds inner nodes from the leaves. Details, the trial's steps and risks: `docs/d34-zenixfs-root.md`.
 
-## D35. The installer (roadmap block 4; the outline the owner's, the details delegated; built on branch install)
+## D35. The installer (roadmap block 4; the outline given, the details delegated; built on branch install)
 `zinstall`, a text dialogue on Zenix itself: from the install floppies, or an existing Zenix through `zpkg --fetch`. Free space by default on an RDB, or a new type 0x76 on an MBR; an existing partition by typing its name; a whole disk by typing `ERASE ide0`, never with a FAT partition on it. One sector write turns each table old to new, new partitions unbootable and unmounted until everything is written and read back. Details: `docs/d35-installer.md`.
 
 ## D36. An NE2000 PC Card in the A1200's slot (roadmap block 4; approved 2026-11-03, the details decided in the note; built on branch ne2000)
@@ -540,7 +535,7 @@ On a real 68040/68060 with fast RAM above the first 16 MB, the data cache is on 
 ## D39. Ethernet through a plipbox on the parallel port (approved 2026-11-04, "Maybe we can get it on also while we wait?"; built on branch plip)
 `/sbin/net/plipbox`, a D19 driver, polled, for plipbox 0.6 (an AVR and an ENC28J60 on the parallel port). The kernel's part: one more base `DRV_CLAIM` takes, `DRV_PARPORT` (CIA-A's port B and CIA-B's bits 0-2; its quiesce steps checked one by one, the serial port's bits never), CIA-A's FLG interrupt on while it is claimed, the level-2 handler counting the ACK line's edges, `DRV_PARACK` to read them. Sends in bursts, receives handshaked (a burst receive is unsafe from a process that can be interrupted); the box's own MAC kept; a box left in a burst freed. Details, the tests and the first steps on the A1200: `docs/d39-plipbox.md`.
 
-## D38. The desktop (roadmap block 5; design note revision 1, proposed 2026-11-04, for the owner to pick a look and answer its questions; nothing built, not reviewed)
+## D38. The desktop (roadmap block 5; design note revision 1, 2026-11-04; built: `displayd`, `zdesk` and `term`, features.md)
 Two programs, as X11 keeps them: `displayd` owns the screen, the blitter, the pointer and the keys while the desktop is shown, and draws everything; `desk` (the floating desktop) is the window manager: placement, focus, stacking, the frame style, the top bar. A tiling desktop later is another program in its place. Programs send drawing orders in batches over port `display` (one message per batch, read in place); the server draws into the one screen with the blitter, clipped, and keeps hidden parts of windows in chip RAM (Intuition's smart refresh; simple refresh with expose events past a budget), never composites. Window insides start on 8-pixel columns (byte-aligned text). 4 planes at FMODE 3 on AGA (16 colours), 8 colours on OCS/ECS, one plane for the two-colour look. The kernel keeps the text consoles and hands one console to `displayd`, a switch waiting for its answer; the pointer is sprite 0. Pseudo-terminals (D20 7.2) come first; `term` shares the console's parser. Details, the estimates, the four looks and the questions: [d38-desktop.md](d38-desktop.md).
 
 ## D40. Sound: the Paula server, `play`, `modplay` (roadmap block 6; design note revision 2 after one independent review; built on branch sound, 2026-11-12)
@@ -582,7 +577,7 @@ A client of the display protocol like `files`: one window showing an IFF ILBM (1
 A tool, `ttf2font FONT.ttf SIZE...`, draws the characters 32-255 of a .ttf at SIZE lines into an AmigaOS bitmap font (`NAME/SIZE` and `NAME.font`, the files displayd's reader and AmigaOS's diskfont read), with a stamp in a `HUNK_DEBUG` block naming the .ttf's size and time and the renderer's version. displayd, finding `font NAME SIZE` in no Amiga font but in `/usr/share/fonts/truetype/NAME.ttf`, runs it once into the system-wide cache `/var/cache/fonts` (again when the stamp no longer matches) and then reads the file as any Amiga font: nothing new downstream. Our own rasteriser (display/ttf/ttf.c, 8.4 KB of 68k code; stb_truetype measured 22.5 KB with the soft-float it needs): integer only, no FPU, nonzero rule on pixel centres with dropout control, no hinting; black and white (decided: one mask, one pen, the theme's 16 pens; grey a question); a glyph drawn 1.875 times as wide as its height's scale, the hires pixel's shape. deskprefs lists the .ttf fonts in eight sizes; `ttf2font -c` makes the console's ZCF1 Unicode font (D28 7). Go Regular shipped, cut to 34 KB (BSD-3). No new number or message; the cache file's stamp is frozen. Details: [d51-truetype.md](d51-truetype.md).
 
 ## D52. Zenix builds itself, and fun: the plan for roadmap block 7 (proposed 2026-11-13; the first item, Lua, built on branch block7, on the PC and in FS-UAE)
-The order of the block: Lua, `make` (pdpmake, public domain), our own linker `zld` (ELF objects and archives straight to ZEXE/ZEX2, checked byte for byte against `ld` + `mkzexe.py`), the assembler, the C compiler, the debugger, the fun, then the full audit and 1.0 with the owner's yes. One ABI: whatever compiles on Zenix follows gcc's m68k-elf ABI, so its objects link with the C library the PC builds; a `devel` package carries the headers and `libc.a` (913 KB without its debug sections). **For the partner:** the assembler, our own `zas` (recommended) or vasm (not GPL-compatible: a separate package only with its author's written consent); the C compiler, tcc (LGPL-2.1) with a 68k back end of our own (recommended: free, small, fast to compile; the largest item) or vbcc (same terms as vasm); a live debugger is a kernel change (stopping a process, the trace bit, breakpoints routed to the debugger, a private copy of shared code), so only a crash-time `zdb` is planned without the partner's yes; which games and demos. **Lua** (built): 5.4.9 pinned unchanged in `ports/lua/upstream`, Zenix's settings by compiler flags and upstream's user-header hook; a plain ZEXE (libgcc's soft float is not pure, so not ZEX2); `LUAI_MAXCCALLS` 100, the pattern matcher's 100 and 256-byte buffers against a fixed 128 KB stack, its use measured exactly in FS-UAE (a painted stack) for 18 kinds of C recursion a script can make from source (binary chunks are not checked by Lua: the man page says so). Found and fixed on the way: the allocator's `realloc` swallowing the whole free block after a grown block (13 MB held for a 5 KB script), picolibc's `fflush(NULL)` crashing. Details: [d52-self-hosting.md](d52-self-hosting.md).
+The order of the block: Lua, `make` (pdpmake, public domain), our own linker `zld` (ELF objects and archives straight to ZEXE/ZEX2, checked byte for byte against `ld` + `mkzexe.py`), the assembler, the C compiler, the debugger, the fun, then the full audit and 1.0 once approved. One ABI: whatever compiles on Zenix follows gcc's m68k-elf ABI, so its objects link with the C library the PC builds; a `devel` package carries the headers and `libc.a` (913 KB without its debug sections). **For the partner:** the assembler, our own `zas` (recommended) or vasm (not GPL-compatible: a separate package only with its author's written consent); the C compiler, tcc (LGPL-2.1) with a 68k back end of our own (recommended: free, small, fast to compile; the largest item) or vbcc (same terms as vasm); a live debugger is a kernel change (stopping a process, the trace bit, breakpoints routed to the debugger, a private copy of shared code), so only a crash-time `zdb` is planned without the partner's yes; which games and demos. **Lua** (built): 5.4.9 pinned unchanged in `ports/lua/upstream`, Zenix's settings by compiler flags and upstream's user-header hook; a plain ZEXE (libgcc's soft float is not pure, so not ZEX2); `LUAI_MAXCCALLS` 100, the pattern matcher's 100 and 256-byte buffers against a fixed 128 KB stack, its use measured exactly in FS-UAE (a painted stack) for 18 kinds of C recursion a script can make from source (binary chunks are not checked by Lua: the man page says so). Found and fixed on the way: the allocator's `realloc` swallowing the whole free block after a grown block (13 MB held for a 5 KB script), picolibc's `fflush(NULL)` crashing. Details: [d52-self-hosting.md](d52-self-hosting.md).
 
 ## D53. Scripts started by their `#!` line (the partner's yes 2026-11-13, decisions.md "Block 7's choices" item 4; built on branch shebang, on the PC and in FS-UAE)
 In the kernel's spawn, as on Unix (Linux's `binfmt_script`), beside the AmigaOS-program redirection to ZINE (D29 12.1): the one place the shell, make's recipes, `xargs`, `env`, `find -exec`, `posix_spawn`, init's boot lines and the service manager all pass through, one copy of the code (libz would put a copy in every program that starts others and miss the rest; the shell alone would miss every C program). A file with the x bit starting `#!` runs as `INTERPRETER [ARG] PATH ARGS...`: the line at most 127 bytes (longer: -ENOEXEC, never cut), one argument with its inner spaces, the interpreter a Zenix program (one level), the list held to spawn's limits, set-user-id honoured neither on the script nor on its interpreter (the hole of a set-id interpreter opening the path again, and `#!/bin/sudo` looping), the process named after the script, a script of any size. The shell names the interpreter and the reason when a script cannot start; a file with neither header nor `#!` stays refused (`sh FILE` runs it). `xargs` leaves room for a script's three words. Two design reviews before, one code review after. Kernel: proc +707 bytes (kernel.bin 198,780 -> 199,492; the mount tests' RAM disk 684 -> 683 KB). Details: [d53-shebang.md](d53-shebang.md).
@@ -626,7 +621,7 @@ default, `NO_COLOR`), one table of 24 named colours (`ZENIX_COLORS`, then `/etc/
 `user/zcolors.h`; libz `zcolor`), and the programs: `man` colours the plain-text pages by their layout (headings, the
 command, options, references) into a pipe to `less -R`; `diff --color` with GNU's bytes; `dmesg` (part names, error and
 warning lines); `zpkg` (failures, warnings, done, package names); the shell's `help`; `edit`'s syntax colours for C,
-shell scripts, Lua and Makefiles. The shell's errors stay plain and the owner's ported programs keep their own colours.
+shell scripts, Lua and Makefiles. The shell's errors stay plain and the ported programs keep their own colours.
 The full design, the costs and the tests: [d64-colour.md](d64-colour.md).
 
 ## D65. Native RTG: the text consoles and the desktop on a graphics card, with Zenix's own drivers (the partner 2026-12-06, decisions.md "Native RTG for the console and the desktop, no AmigaOS"; design note revision 3 after two independent reviews; built on branch nrtg, 2026-12-06, in FS-UAE)
@@ -635,7 +630,7 @@ A card driver is kernel code in a file (`/lib/card/NAME.card`, a ZEXE image with
 ## D68. The debugger's kernel part loaded only when a debugger is used (the partner 2026-11-17 and 2026-12-06, decisions.md "New approvals" item 5 and "Five approvals" item 3; design note revision 2 after two independent reviews; built on branch dbgdemand, 2026-12-06, in FS-UAE)
 D54's kernel part (`SYS_debug`'s operations, the holds, breakpoints, registers, the private copy of shared code) leaves the resident kernel: it is `/lib/zdb/dbg.kmod` (base), linked against the kernel's own symbols, and the first `zdb` after a start hands it to the kernel (`DBG_LOAD`, op 15), which takes it only if its length and BLAKE2s-256 are the ones written into `kernel.bin` at the build. So no one, root included, can load other code this way (D65's rule holds), anyone may load it once a start, and a machine that never debugs has about 2.9 KB more free memory. Resident stay the stub, the loader, the `nodebug` rule, the crash lines (`zdb -c` needs no part) and the stray trace rule; the hooks call the part through a table, each behind a bit only the part sets. Until a load, ops 1-14 answer -ENOSYS (one accepted change of meaning); zdb loads on that answer and says plainly when the file is missing or not this kernel's. ZINE's check sums the loaded part too. Details: [d68-debugger-on-demand.md](d68-debugger-on-demand.md).
 
-## D70. Zenith: a modern desktop for graphics cards (the partner 2026-12-13: "Create a fast, stylish, modern desktop environment for Zenix with RTG. And create modern apps for it."; design note revision 1, branch d70-design; proposed, stage 1 built on the PC; not yet approved past it)
+## D70. Zenith: a modern desktop for graphics cards (the partner 2026-12-13: "Create a fast, stylish, modern desktop environment for Zenix with RTG. And create modern apps for it."; design note revision 1, branch d70-design; built in stages, features.md; never run on a real card)
 An optional set of packages for machines with a graphics card at 15-32 bits or the PiStorm: displayd's second build `displayd-zenith` (a deep 32-bit bitmap in fast RAM, alpha-blended images and frame pictures, smooth TrueType text from a grey cache that `ttf2font -a` makes), chosen by a drop-in `/etc/svctab.d/zenith`, so the base `displayd`, `zdesk` and the stock A1200 stay unchanged; protocol v1 grown at its end (`DPY_CAPS`, RGB orders, ARGB and shared images, `DPY_WM_STYLE2`); a widget kit `libzt`; themes as folders (three shipped: Daylight, Heritage, Undercity); PNG/JPEG/GIF/ILBM/BMP in one picture library; the session `zenith` (window manager, panel, launcher, notifications, wallpaper) and the programs files, view, settings, edit, play, with `term` grown. Minimum: a 68030 with 16 MB of fast RAM and a card. The full design, its self-review and the stages: [d70-zenith.md](d70-zenith.md).
 
 ## D115. A process's memory freed when it ends, not when it is waited for (the main session, 2026-12-20, after player-test's black picture)

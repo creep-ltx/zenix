@@ -54,7 +54,7 @@ spot-checked against the code that day.
 | [base64](man/base64.txt), [md5sum](man/md5sum.txt) | encoding and checksum |
 | [diff](man/diff.txt), [cmp](man/cmp.txt), [hexdump](man/hexdump.txt) | compare, dump |
 | [echo](man/echo.txt), [printf](man/printf.txt), [seq](man/seq.txt), [yes](man/yes.txt), [expr](man/expr.txt) | generate and calculate |
-| [less](man/less.txt) / [more](man/more.txt), [edit](man/edit.txt), [sumi](man/sumi.txt), [maki](man/maki.txt), [markdown](man/markdown.txt) | pagers and editors (the owner's: sumi the editor with tabs and colours for code, maki the pager with colours, pipes and directories, markdown the Markdown viewer and editor; `ports/`) |
+| [less](man/less.txt) / [more](man/more.txt), [edit](man/edit.txt), [sumi](man/sumi.txt), [maki](man/maki.txt), [markdown](man/markdown.txt) | pagers and editors (ported: sumi the editor with tabs and colours for code, maki the pager with colours, pipes and directories, markdown the Markdown viewer and editor; `ports/`) |
 | [zdesk](man/zdesk.txt), [term](man/term.txt) | Zenix Desktop (DESIGN D38): the floating window manager with its bar, workspaces and icons, typed after logging in as startx; the terminal window |
 | [zenith](man/zenith.txt) | Zenith's session (DESIGN D70 stage 6; the package `zenith`): the window manager of the desktop on a graphics card, its panel (menus, windows, clock), launcher and themes |
 | [zenith-files](man/zenith-files.txt) | Zenith's file manager (DESIGN D70 stage 9; the package `zenith`): icons or a list with the theme's icons, thumbnails of JPEG, PNG, BMP, IFF and GIF pictures and Amiga icons, places, a path bar, a filter as you type, copy, move, rename, the trash and delete with progress, drag and drop between windows, configurable keys |
@@ -98,9 +98,9 @@ spot-checked against the code that day.
 | [gfxcard](man/gfxcard.txt) | `/sbin/gfxcard`, run by init at boot (DESIGN D65): a graphics card's driver (`/lib/card/*.card`: the Picasso II/II+, the PiStorm's VideoCore) into the kernel, then the consoles onto the card (`/etc/screen`'s `console-card`) |
 | [mouseprefs](man/mouseprefs.txt) | the mouse's preferences with Test, Use, Save and Cancel (a window): speed, acceleration, swapped buttons, the double-click time with a test, the pointer (files and a 16 x 16 editor) |
 | [ttf2font](man/ttf2font.txt) | a TrueType font drawn once a size into an AmigaOS bitmap font (the desktop runs it for a `.ttf` it has no size of), or the console's Unicode font |
-| [ahiru](man/ahiru.txt) | the owner's file manager in three columns: previews, marks, copy, move, delete, archives and disk images as folders, tabs, find (`ports/ahiru`) |
+| [ahiru](man/ahiru.txt) | a file manager in three columns: previews, marks, copy, move, delete, archives and disk images as folders, tabs, find (`ports/ahiru`) |
 | [zine](man/zine.txt) | runs an AmigaOS program under ZINE, Zenix's own small AmigaOS (DESIGN D29; being built: real demos run in FS-UAE); an executable AmigaOS program also runs by its name |
-| [ctop](man/ctop.txt) | the owner's monitor in the way of btop: memory, disks, the network's rates and every process in four boxes (`ports/ctop`) |
+| [ctop](man/ctop.txt) | a monitor in the way of btop: memory, disks, the network's rates and every process in four boxes (`ports/ctop`) |
 | [cu](man/cu.txt) | a terminal on another computer through the serial port (DESIGN D12) |
 | [man](man/man.txt) | these manuals |
 
@@ -163,7 +163,7 @@ spot-checked against the code that day.
 | [ne2000](man/ne2000.txt) | not a command: the driver of an NE2000 PC Card (the Netgear FA411) in the A600/A1200's slot (`/sbin/net/ne2000`), started by netd |
 | [plipbox](man/plipbox.txt) | not a command: the driver of a plipbox, Ethernet through the parallel port (`/sbin/net/plipbox`), started by netd |
 | [nfscd](man/nfscd.txt) | not a command: an NFS mount's server (`/sbin/nfscd`, DESIGN D23), started by the kernel for `mount -t nfs`; its manual is mount's |
-| [wasabid](man/wasabid.txt) | not a command: the remote control daemon (`/sbin/wasabid`, DESIGN D24), the owner's Wasabi protocol on TCP 1236; off until root writes `/etc/wasabid.conf`, kept running by init through `/etc/daemons` |
+| [wasabid](man/wasabid.txt) | not a command: the remote control daemon (`/sbin/wasabid`, DESIGN D24), the Wasabi protocol on TCP 1236; off until root writes `/etc/wasabid.conf`, kept running by init through `/etc/daemons` |
 
 ## Games
 In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52 section 8, "As built: the games").

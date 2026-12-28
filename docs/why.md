@@ -13,27 +13,32 @@ program gets its own private memory, `fork` copies a process cheaply, and a bad 
 Zenix keeps what a Unix *user* sees (processes, a shell, pipes, files, users, permissions) and finds another way to
 build each piece that would need an MMU. The sections below are those other ways.
 
-## No MMU: all programs share one memory
+## No MMU needed: one address space
 
-**What we do.** Every program and the kernel live in the same memory. A program file (ZEXE) carries a relocation
-table, and the loader patches the program for wherever it lands, as AmigaOS does with its hunks. Every block of memory
-has an owner, so when a program ends or crashes, everything it had is given back.
+**What we do.** Programs and the kernel live in one address space: an address means the same everywhere. A program file
+(ZEXE) carries a relocation table, and the loader patches the program for wherever it lands, as AmigaOS does with its
+hunks. Every block of memory has an owner, so when a program ends or crashes, everything it had is given back.
 
 **Why.** It is the only way to run on a stock A1200. Requiring an MMU would rule out most Amigas, and the target is
 real Amigas ([ROADMAP](ROADMAP.md), principle 6).
 
-**The price, said openly.** A program can write anywhere, so a wild pointer can damage another program. Zenix limits
-the damage: CPU faults kill only the faulting program, a guard pattern below every stack catches overflows, and a
-check word on every memory block catches heap overruns. But it cannot prevent a deliberate cheat. Permissions protect
-against mistakes, not against attacks ([limits.md](limits.md)). AmigaOS has the same trust level.
+**Where there is an MMU, it is used.** On a 68030, 68040 or 68060 with an MMU, memory protection is on by default: each
+program sees only its own memory, and one that writes elsewhere is killed ([DESIGN](DESIGN.md) D41, D60). Nothing moves
+for it: the addresses stay the physical ones.
+
+**The price without one, said openly.** A program can write anywhere, so a wild pointer can damage another program.
+Zenix limits the damage: CPU faults kill only the faulting program, a guard pattern below every stack catches
+overflows, and a check word on every memory block catches heap overruns. But it cannot prevent a deliberate cheat:
+there, permissions protect against mistakes, not against attacks ([limits.md](limits.md)). AmigaOS has the same trust
+level.
 
 ## `spawn` instead of `fork`
 
 **What we do.** A new program is started in one step: `spawn(path, arguments, which files it gets)`.
 
 **Why.** `fork` makes a copy of the running process. With an MMU the copy is free (both share pages until one
-writes). Without one, the copy would land at another address, and every pointer inside it would still point into the
-original. There is no way to fix that in general. No-MMU Linux has the same problem and uses `vfork`. `spawn` (as in
+writes). Without one, or with addresses that stay the physical ones as here, the copy would land at another address,
+and every pointer inside it would still point into the original. There is no way to fix that in general. No-MMU Linux has the same problem and uses `vfork`. `spawn` (as in
 POSIX `posix_spawn`) is the clean answer: it never copies anything, so it is also faster.
 
 ## A small kernel and servers that talk in messages
@@ -44,9 +49,10 @@ When `cat` reads a file, the kernel sends the ext2 server a message and waits fo
 
 **Why.**
 - **A crash stays small.** A filesystem bug kills the server, not the whole machine. Its clients get an error instead
-  of hanging, and D11 will restart it.
+  of hanging, and it is started again (D11, below).
 - **Parts can be replaced.** ZenixFS was added as a second server speaking the same protocol, without touching the
-  kernel. The network and the display will come the same way.
+  kernel. The network, the display, sound and
+  USB came the same way.
 - **It's the Amiga way.** Exec, the heart of AmigaOS, is built on message ports, and QNX proved the idea for a
   professional Unix-like system. Zenix takes the best of both.
 
@@ -116,11 +122,10 @@ real A1200 were debugged.
 
 ## Text consoles first, like Linux
 
-**What we do.** Ten text consoles on Amiga+F1 to F10, each with its own login, drawn with the Copper and the blitter
-in the ROM's Topaz font.
+**What we do.** Ten text consoles on Amiga+F1 to F10, each with its own login, drawn with the Copper and the blitter.
 
-**Why.** A terminal you can live in is the foundation. It is what a Unix user needs first. The windowed desktop comes later as its own server (D4) and stays out of the text
-console, so neither gets in the other's way.
+**Why.** A terminal you can live in is the foundation. It is what a Unix user needs first. The desktops run on top of it, through a display server of their own, and
+stay out of the text console, so neither gets in the other's way.
 
 ## Multi-user, with an honest limit
 
@@ -135,16 +140,16 @@ normal user. Without an MMU it can't be a security wall, and the documents say s
 **What we do.** `/dev/ttyS0` belongs to one program at a time, and `cu` connects the console to another computer.
 While it is in use, the kernel's own copy of the console stays off the wire (D12).
 
-**Why.** It's Zenix's first link to another computer, before there is a network driver: a terminal session on
-a PC or a server, from the Amiga's own keyboard.
+**Why.** It was Zenix's first link to another computer, and it needs no network: a terminal session on a PC or a
+server, from the Amiga's own keyboard.
 
-## Coming next: servers that come back (D11)
+## Servers that come back
 
-**What we'll do.** A service manager that starts a server when it is first needed and restarts it if it crashes. The
-clients' open files and mounts carry over, so a program notices only a short pause (its design note, `docs/d11-service-manager.md`, is on the `d11` branch
-while it is being built).
+**What we do.** A service manager starts a server when it is first needed and starts it again if it crashes. The
+clients' open files and mounts carry over, so a program notices only a short pause
+([design note](d11-service-manager.md)).
 
-**Why.** Servers were chosen so a crash stays small. D11 finishes that thought: a crash should not even be noticed.
+**Why.** Servers were chosen so a crash stays small. This finishes that thought: a crash should not even be noticed.
 
 ## GPL-2.0-only
 
@@ -162,4 +167,4 @@ reviewed before any code is written.
 ([audit-closing-2026-10-24.md](audit-closing-2026-10-24.md)). The way of working is the lesson from that: slower
 steps, each proven, so the system you boot is one you can trust.
 
-Last checked against the code: 2026-10-24.
+Last checked against the code: 2026-12-28.

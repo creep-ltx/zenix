@@ -110,7 +110,8 @@ A message carries a pointer, not a copy, and a server works at the priority of w
 ## Try it
 
 You need Linux with the `m68k-elf` cross compiler (gcc and binutils), Python 3, e2fsprogs and `fakeroot`. To run it in
-an emulator you also need FS-UAE and your own Kickstart ROM.
+an emulator you also need FS-UAE and your own Kickstart ROM. The Makefile finds `m68k-elf-gcc` on your PATH or in
+`~/opt/m68k-elf/bin`; if yours is elsewhere, give `make TOOLPREFIX=/path/to/bin/m68k-elf-`.
 
 ```sh
 make              # build/zenix.adf (boot floppy) and build/zenix.hdf (root disk)

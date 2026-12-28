@@ -55,17 +55,19 @@ zenix/
 | The network's kernel part (DESIGN D19) | `sock.c` (sockets: the calls to netd and the waiting), `drv.c` (the network's drivers: claims, DMA memory, quiesce, their blocks to netd), `netproto.h` (the protocol), `random.c` (the entropy pool) |
 | System calls | `syscall.c` (the TRAP #0 table, every pointer checked), `errno.h` |
 | Files | `vfs.c` (open files, pipes, the mount table, devices), `ext2.c` (the ext2 code the `fsd` server runs) |
-| Terminal and screen | `tty.c` (line discipline, consoles, pseudo-terminals), `term.c` (the ANSI/VT100 parser), `gfx.c` (Copper and blitter drawing), `gcon.c` (a console handed to the display server, DESIGN D38), `confont.c` (the console's widths and Unicode font, DESIGN D28) |
+| Terminal and screen | `tty.c` (line discipline, consoles, pseudo-terminals), `row7.c` (the 7 x 7 cells, D133), `term.c` (the ANSI/VT100 parser), `gfx.c` (Copper and blitter drawing), `gcon.c` (a console handed to the display server, DESIGN D38), `confont.c` (the console's widths and Unicode font, DESIGN D28) |
 | Input | `kbd.c` (keyboard, keymaps, console keys), `input.c` (mouse and joystick) |
 | Disks | `blk.c` (picks the disk), `ide.c` (Gayle and A4000 IDE), `emmc.c` (the Pi's SD card), `a3000.c` (A3000 SCSI), `floppy.c` |
-| Other hardware | `serial.c` (serial port, kernel log, `/dev/ttyS0`), `rtc.c` (battery clock), `audio.c` (the bell) |
+| Other hardware | `crashlog.c` (Emu68's flight recorder, D132), `serial.c` (serial port, kernel log, `/dev/ttyS0`), `rtc.c` (battery clock), `audio.c` (the bell) |
 | Shared definitions | `kernel.h` (system call numbers, limits), `clock.h` (the wall clock behind `SYS_time`), `fsproto.h` and `diskproto.h` (the server protocols), `hw.h`, `hwinfo.h`, `diag.h` (boot colours) |
 | Built-in servers | `embed.S` puts `diskd`, `fsd` and `boot` inside the kernel image (and `zfsd` in `kernel-zfs.bin`, the kernel for a ZenixFS root, D34; the shipped system has it as `/sbin/zfsd`, DESIGN D19) |
 
 ## user/: programs and servers
 
 - **Servers:** `diskd.c` (disks and partitions), `fsd.c` (ext2), `zenixfsd.c` (ZenixFS), `boot.c` (starts init),
-  `init.c` (logins on the consoles), `msgpingd.c` (the message benchmark's partner).
+  `init.c` (logins on the consoles), `msgpingd.c` (the message benchmark's partner). Other servers: `fatd`, `ffsd`,
+  `pfs3d`, `exfatd`, `iso9660d` (filesystems), `nfscd` (in `net/nfs/`), `sndd` (sound), `usbd` (in `usb/`), `keyringd`,
+  `wasabid`, `gfxcard` (loads a graphics card's driver), `socktestd` (tests).
 - **The C library:** `libz.c`, `libz.h`, `usys.h` (system call wrappers), `socket.h` (the BSD socket calls, DESIGN D19), `crt0.S` (program start-up). Zenix's
   own small library, which every program built so far uses; the files it shares with the standard C library (DESIGN
   D27): `zshare.h`, `zmalloc.c` (the allocator), `zenv.c` (the environment), `zout.c` (the buffered output),
@@ -176,13 +178,13 @@ the source, the commit, what the layer does and how to update.
 
 | Folder | What it is |
 |---|---|
-| `tui/` | the text-UI library (roadmap block 3): the owner's tui.library (MIT, AmigaLibs), `upstream/` from `tools/tui-vendor.sh`; `zenix/core.c` compiles upstream's `core.c` unchanged with its terminal half given over termios, `poll` and `TIOCGWINSZ`, `zenix/glue.c` the old `tui_*` names, `zenix/sigfd.c` the descriptors behind `TuiWait`'s extra signals (none; `ports/common` gives a program's own), `zenix/include/` the AmigaOS names over the C library. Built into `build/libtui.a`; its test program is `user/tuitest.c` (`/tests/tuitest`, `tools/tui-test.sh`). `README` has the rest |
-| `common/` | the AmigaOS layer of the owner's terminal programs (Sumi, Maki, Markdown), one for the three: `include/amigados.h` and the AmigaOS header names upstream includes, `dos.c` (files, locks, dates, protection bits, packets, the reply ports' signals for the text-UI library's wait) over the C library, compiled once per program with the settings names it maps; `ports/common/README` has the choices |
-| `sumi/` | Sumi, the owner's text editor (roadmap block 3, MIT, TextTools), `/bin/sumi`: `upstream/` from `tools/texttools-vendor.sh`, compiled unchanged over `ports/common`; linked with `libtui-pure.a` and `libc-pure.a` as a program with shared code; `ports/sumi/README` has the source, the commit, the choices and how to update |
-| `maki/` | Maki, the owner's pager (MIT, TextTools), `/bin/maki`: as Sumi (`ports/maki/README`) |
-| `markdown/` | Markdown, the owner's Markdown viewer and editor (MIT, TextTools), `/bin/markdown`: as Sumi (`ports/markdown/README`) |
-| `ahiru/` | Ahiru, the owner's file manager (MIT, CFile), `/bin/ahiru`: as Sumi, over `ports/common` and the text-UI library; its LhA and LZX readers are Zenix's own (`user/arcread.c`, DESIGN D33) |
-| `ctop/` | ctop, the owner's btop-like monitor (MIT, CUtils), `/bin/ctop` |
+| `tui/` | the text-UI library (roadmap block 3): tui.library (MIT, AmigaLibs), `upstream/` from `tools/tui-vendor.sh`; `zenix/core.c` compiles upstream's `core.c` unchanged with its terminal half given over termios, `poll` and `TIOCGWINSZ`, `zenix/glue.c` the old `tui_*` names, `zenix/sigfd.c` the descriptors behind `TuiWait`'s extra signals (none; `ports/common` gives a program's own), `zenix/include/` the AmigaOS names over the C library. Built into `build/libtui.a`; its test program is `user/tuitest.c` (`/tests/tuitest`, `tools/tui-test.sh`). `README` has the rest |
+| `common/` | the AmigaOS layer of the ported terminal programs (Sumi, Maki, Markdown), one for the three: `include/amigados.h` and the AmigaOS header names upstream includes, `dos.c` (files, locks, dates, protection bits, packets, the reply ports' signals for the text-UI library's wait) over the C library, compiled once per program with the settings names it maps; `ports/common/README` has the choices |
+| `sumi/` | Sumi, a text editor (roadmap block 3, MIT, TextTools), `/bin/sumi`: `upstream/` from `tools/texttools-vendor.sh`, compiled unchanged over `ports/common`; linked with `libtui-pure.a` and `libc-pure.a` as a program with shared code; `ports/sumi/README` has the source, the commit, the choices and how to update |
+| `maki/` | Maki, a pager (MIT, TextTools), `/bin/maki`: as Sumi (`ports/maki/README`) |
+| `markdown/` | Markdown, a Markdown viewer and editor (MIT, TextTools), `/bin/markdown`: as Sumi (`ports/markdown/README`) |
+| `ahiru/` | Ahiru, a file manager (MIT, CFile), `/bin/ahiru`: as Sumi, over `ports/common` and the text-UI library; its LhA and LZX readers are Zenix's own (`user/arcread.c`, DESIGN D33) |
+| `ctop/` | ctop, a btop-like monitor (MIT, CUtils), `/bin/ctop` |
 | `lua/` | Lua 5.4.9 (MIT), `/bin/lua` (DESIGN D52) |
 | `pdpmake/` | pdpmake 2.0.4 (public domain, the Unlicense), `/bin/make` (DESIGN D52) |
 | `tcc/` | TinyCC (LGPL-2.1) with a 68k back end of Zenix's own in `zenix/`, `/bin/tcc` (DESIGN D52) |
@@ -205,7 +207,7 @@ Every imported work, its version and its licence: the table in [README.md](../RE
 | What | Files |
 |---|---|
 | The gate | `check.sh` (`make check`: every test, a table at the end) |
-| Images | `mkzexe.py` (ELF to ZEXE), `mkadf.py`, `mkroot.sh`, `mkdisk.py`, `mkrdb.py`, `mkmbr.py`, `mkcard.py`, `mkdualcard.sh` (the dual-boot SD card), `write-card.sh` (writes a card safely), `mkcardpkg.sh` (the owner's card package), `mkdom.sh` (the DoM image), `write-root.sh` and `cardroot.py` (a new root onto the dual card's partition 3, the owner's settings carried) |
+| Images | `mkzexe.py` (ELF to ZEXE), `mkadf.py`, `mkroot.sh`, `mkdisk.py`, `mkrdb.py`, `mkmbr.py`, `mkcard.py`, `mkdualcard.sh` (the dual-boot SD card), `write-card.sh` (writes a card safely), `mkcardpkg.sh` (the card package), `mkdom.sh` (the DoM image), `write-root.sh` and `cardroot.py` (a new root onto the dual card's partition 3, the user's settings carried) |
 | The emulator rig | `fsuae_conf.py` (writes a configuration), `run-test.sh`, `serial-tap.py` (types a script into the serial port and waits for answers), `shot.py` (screenshots) |
 | Emulator tests | `*-test.sh` and the scripts they type, in `tools/tests/` |
 | Host tests | `host/` (the disk and ext2 servers built for the PC; the network's tests, `host/net-test.sh`: lwIP's unit tests, netd on the PC against `zenix-slirp`, the fuzzer; `host/zine-test.sh`: ZINE's cores, their tables against the RKRM text (`zine-tables.py`) and their fuzzers), `*-test.c` (drivers against software models of the hardware) |

@@ -1,26 +1,26 @@
-# The card package: putting a new Zenix on the owner's card, and the DoM
+# The card package: putting a new Zenix on the project's card, and the DoM
 
-The owner's first card package of DESIGN D15 (docs/d15-self-updates.md section 12, step 6): it moves the kernel to
+The first card package of DESIGN D15 (docs/d15-self-updates.md section 12, step 6): it moves the kernel to
 `BOOT:Zenix/`, adds the "Zenix (previous)" line to the boot menu, brings the fixed bootmenu, and puts a new Zenix root
 on the card. `tools/mkcardpkg.sh` builds it from a tree into `build/cardpkg/` (never onto a device) and copies the
 part below the line into the package as its `README.md`. It also carries the DoM image (`tools/mkdom.sh`).
 
-**Why the root comes as an image this once:** the root on the owner's card (Zenix of 2026-10-24) has no `/sbin/zup`,
+**Why the root comes as an image this once:** the root on the project's card (Zenix of 2026-10-24) has no `/sbin/zup`,
 so the new kernel cannot install a bundle's root half there (D15 section 8: "the first D15 update has no menu way
 back; the way back then is the card on the PC"). So the card goes into the PC one last time and
 `tools/write-root.sh` writes partition 3 only, after saving the old root and carrying its settings across
 (`tools/cardroot.py`: users and passwords, groups, the `/home` line in fstab, autologin, the random seed, any other
 file in `/etc`). From then on every update is a bundle copied to `BOOT:Zenix/` from AmigaOS.
 
-**Why the DoM is Zenix only:** it is for the stock A1200 and the Apollo 060, where none of the owner's AmigaOS lives
+**Why the DoM is Zenix only:** it is for the stock A1200 and the Apollo 060, where none of the user's AmigaOS lives
 on it; a dual-boot layout needs the AmigaOS partitions, which only the card has. It has the same boot menu and the same
 `Zenix/` place as the card, so updates work the same way there.
 
 **Signatures (DESIGN D21 step 5):** the package's zenixboot checks the signature of every update. `RELEASE=1
-tools/mkcardpkg.sh` makes the owner's package: its zenixboot trusts only the release keys in `tools/keys/` and the
+tools/mkcardpkg.sh` makes the release package: its zenixboot trusts only the release keys in `tools/keys/` and the
 trial bundle is signed with the release key (kept outside every repository, D21 6.3). Without `RELEASE=1` it is a
 test package: its zenixboot trusts this tree's TEST key (`build/sign-test`, made on the PC that built it and lost with
-`make clean`), and the README's first lines say "A TEST PACKAGE". A test package never goes onto the owner's card:
+`make clean`), and the README's first lines say "A TEST PACKAGE". A test package never goes onto the project's card:
 that zenixboot would refuse every update not signed on that one PC.
 
 Tested in FS-UAE by `tools/cardpkg-test.sh` (the steps below on an emulated copy of the card's layout, the trial
@@ -74,7 +74,7 @@ changed yours, the same). If you copied `bootzenix` into your AmigaOS as well (`
 new one there too: `Copy RAM:zenixpkg/bootmenu C:bootzenix` (with the place `Which` named).
 
 AmigaOS names ignore upper and lower case, so the old kernel file `BOOT:zenix` must be renamed before the folder
-`BOOT:Zenix` can be made (found on the owner's card, 2026-10-30). `BOOT:zenix.pre-d15` and `BOOT:zenix.old` (the old kernels) stay: the new zenixboot takes the kernel from
+`BOOT:Zenix` can be made (found on the project's card, 2026-10-30). `BOOT:zenix.pre-d15` and `BOOT:zenix.old` (the old kernels) stay: the new zenixboot takes the kernel from
 `BOOT:Zenix/` now, and the old files are the way back. Do not start Zenix yet: the root comes first (step 2).
 
 Switch the Amiga off (wait until the drive light is out).

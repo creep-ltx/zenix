@@ -1,11 +1,14 @@
 # ZINE and the Top 100 Amiga productions (measured 2026-11-07)
 
+The first run's findings, with later rounds added further down: a section about an earlier round says what was true
+then, and man/zine.txt says what runs now.
+
 What stops the 500 most-liked Amiga productions on Pouet (five lists of 100: AGA demos, OCS demos, 64k, 40k
 and 4k intros) under ZINE (DESIGN D29, [d29-zine.md](d29-zine.md)), so the most common gaps get fixed first. Every
 production with an AmigaOS executable was run by `zine` in FS-UAE, once on the stock-style A1200 and, if it was
 blocked, again on a bigger machine. *Verified* in FS-UAE (not on real hardware); ZINE was not changed for this.
 The demos themselves, the harness and the per-production results (ZINE's lines, serial logs, screenshots) are kept
-outside the repository, on the owner's PC; only this summary is here. Production numbers are the rank in their list
+outside the repository, on the project's PC; only this summary is here. Production numbers are the rank in their list
 (e.g. "Demos-AGA 010" = rank 10 of the AGA demos).
 
 ## How it was run
@@ -14,7 +17,7 @@ outside the repository, on the owner's PC; only this summary is here. Production
   level, not a WHDLoad/install/C: tool, the plain version before `_uae`, `_uncrunched`, `_060`...), the folder
   written into a copy of the root disk (`/demo`, names in UTF-8), `cd` to its folder and `zine ./PROGRAM` typed
   at the console. Folders with only an ADF/DMS image are counted as "disk image only" and not run (ZINE runs
-  executables, not disk images: owner decision 2026-10-30).
+  executables, not disk images: decided 2026-10-30).
 - Outcomes: *running* = still going at the limit (a screenshot about 20 s emulated after the hand-over and one at
   the limit: "changing" if they differ, "unchanged", or "black"); *ended cleanly* = return code 0, or ended by
   itself after 60 s or more of emulated time (intros often return whatever d0 held); otherwise the line ZINE
@@ -737,7 +740,7 @@ resource's Interrupt first in its chain 42 bytes in, the vectors 64 bytes in, a 
 
 **What the dumps settled** (d29 16.20): Loonies' CIA check (fixed; The Morning Trip's clouds are hardware sprites,
 gone in a build with only the null sprite); Relic's AGA check (fixed); destroy fascism (the 68020's instruction
-cache, not memory: a 1993 intro copying code without a flush; runs with the cache off; a question for the owner);
+cache, not memory: a 1993 intro copying code without a flush; runs with the cache off; an open question);
 Lupus Reditus (plays its whole show and its end part, then its own timeline walk runs off its table about 7 minutes
 later: its own bug; screenshots show the show). **Not settled:** Beam Riders on the 68060 (a jump to `$100` from a
 callback in its own level 3 handler; the callback fell in a gap of the dump) and Jesus Christ Motocross on the 68060

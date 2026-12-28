@@ -122,8 +122,8 @@ Zenith draws only what changed, and every program follows the same three rules:
 3. **Use the theme, not numbers.** Colours by role: `zt_th.col[ZC_ACCENT]`, `ZC_TEXT`, `ZC_FIELD`, `ZC_BORDER` ...;
    fonts by role: `ZF_UI`, `ZF_MONO`, `ZF_BOLD`, `ZF_SMALL`; sizes in grid units: `zt_px(units)`, the kit's heights `zt_th.control`, `zt_th.row` and (D112) `zt_lk.margin`,
    `zt_lk.bar`, `zt_lk.status`. A `struct zt_theme` of your own (for `zt_theme_read`) is fine: it never grows; the
-   kit's newer values are in `zt_lk`, which only the kit allocates. Then the three
-   themes (Daylight, Heritage, Undercity) and the scales 1, 1.5 and 2 are right without a line of your own.
+   kit's newer values are in `zt_lk`, which only the kit allocates. Then every
+   theme and the scales 1, 1.5 and 2 are right without a line of your own.
 
 **The look is the user's (D112).** Fonts, spacing, the frames' styles, the colours, background pictures and the
 window decorations come from the user's settings (`zenith-look(1)`, `zenith(1)`) and the theme; a program made of

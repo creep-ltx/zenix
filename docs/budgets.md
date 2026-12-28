@@ -4,7 +4,8 @@ Every place in the tree where a size is held to a number, with what is measured,
 the ceiling has moved. Written 2026-12-24 for the audit of that day (SYS-10: "budgets are raised when they are
 hit"). The measurements are of one build of that day (m68k-elf-gcc, `make`, the tree at commit e1c6fc4f plus this
 branch); they are *measured* unless a line says otherwise. A budget that is changed gets its line in the history
-here, in the same commit.
+here, in the same commit. The measured figures are a snapshot of that day; the current ceilings are the ones in
+`tools/ksize-budget` and the Makefile.
 
 ## 1. In plain words
 
