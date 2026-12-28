@@ -75,6 +75,7 @@ struct zs_ops {                         /* the library's half, the answer of zs_
     void (*penfree)(unsigned char *vpcm, int n);        /* ReleasePen */
     void (*uncover)(int id);            /* (23.19) the planes hold window id whole until the next flush */
     void (*wrote)(unsigned a, unsigned b);     /* (23.21) the memory a to b was written: a screen's lines there changed */
+    void (*vsprites)(unsigned char *vp, unsigned char **v, unsigned n);        /* (23.24) a screen's VSprites are these now */
 };
 /* (21.3) a window's own pointer reaches the library as DPY_WIN_SET WS_POINTER (a2 its struct dpyptr, copied): the
  * screen shows its active window's (SS_POINTER, the screen's colours 17-19) */

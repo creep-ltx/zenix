@@ -3380,7 +3380,7 @@ the jump tables), `gmore.c` (exec, graphics, intuition) and `gdosm.c` (dos). Wha
   `SelectInput`/`SelectOutput`, `MakeLink`, `ReadLink`, `SetFileDate`, `SetFileSize`, `DateToStr`, `StrToDate`, `ReadItem`,
   `ErrorReport`, `NewLoadSeg` and `RunCommand` (the program in the caller's own process, as AmigaDOS does).
 - **graphics, intuition:** pixel lines and arrays, `BltPattern`, `Flood`, `BltMaskBitMapRastPort`, `FontExtent`;
-  `GetPrefs`, `ViewAddress`, `ViewPortAddress`, `LendMenus`, `TimedDisplayAlert`. A hardware sprite is answered "none".
+  `GetPrefs`, `ViewAddress`, `ViewPortAddress`, `LendMenus`, `TimedDisplayAlert`. (Hardware sprites: 23.23.)
 - `LoadView`, `MakeVPort` and `MrgCop` stay missing and named: a program that builds its own View wants the whole machine.
 
 - **Text:** a guest's `Text` puts whole bytes into each plane instead of a pixel at a time, and draws `SetSoftStyle`'s
@@ -4060,3 +4060,61 @@ Plotter needs `mtool.library`, which its archive names but does not hold. The ot
   width in square pixels. And it sets **256 colours one at a time**: each had the whole screen searched for the places that show it (about 0.2 s
   each on FS-UAE's 68040); the search is now done once, before the next picture.
 
+### 23.23 Twenty more: Copper colours, hardware sprites, trap handlers (2026-12-28)
+
+Ten opened untouched. What stopped five of the others was in ZINE:
+
+- **CD-Worm: a library in the current folder.** After LIBS:, OpenLibrary looks for the name from the current folder (seen on 3.2; not in
+  the program's own folder or its `Libs`, and LIBS: wins).
+- **Hp-10c: its own trap handler.** `trap #1` to `#15` with a handler in `tc_TrapCode` runs it as AmigaOS does: the vector's number, then
+  the exception's frame, on a stack of 4 KB; its `rte` goes on after the trap. `move An,usp` and `move usp,An` in it read and set the
+  program's stack. (It runs in user mode; without a handler a trap ends the program with its line, as before.)
+- **AmiCAD: WeighTAMatch, and ParentDir without an end.** The weights are 3.2's: 32,767, less 32 for each line smaller, 128 for each
+  larger, 4, 8 or 16 for a style asked for and lacking, 2,048, 512 or 1,024 for one too many (underlined, bold, italic); 0 for another
+  direction or no designed size where it was asked for. ParentDir works from the whole path and ends at the top, which Examine
+  calls "Zenix" (`ST_ROOT`): AmiCAD went up until its table was full, and past it.
+- **AmigaGnuChess** opens once its two archives lie in one folder.
+- **Solitaire Sampler: ViewPortAddress(0).** It asks before its window is stored. AmigaOS answers something that is not 0; ZINE answers
+  the front screen's ViewPort. Then it wanted GELs: 23.24.
+
+**User Copper lists** (`user/zine/ucop.h`, shared by the take-over runtime and zscreen.library): `UCopperListInit`, `CMove`, `CWait`, `CBump`,
+`FreeCopList`, `FreeVPortCopLists`. A list in a ViewPort's `UCopIns` is read at `MakeScreen` and `RethinkDisplay`. Its colours are shown, in a window
+and on a screen of the display's own; a move to another register is left out. (A list whose ViewPort's screen is a window changes the picture's lines, so
+those lines are converted again.)
+
+**Hardware sprites** (`GetSprite`, `FreeSprite`, `ChangeSprite`, `MoveSprite`): SimpleSprites 1 to 7, 16 lores pixels wide, in the colours 16 on, over
+the picture of a screen in a window. Attached sprites (15 colours) and wide ones are not made. A screen of the display's own does not
+show them, and says so once: displayd has only the pointer's sprite. A screen's ColorMap answers for 32 colours at least, as the sprites need them.
+
+**Size:** zscreen.library 42,608 to 46,812 bytes, loaded only by a program that opens a screen.
+**Checks:** `ggfx` (trap handler, parents, library here, font weights, no window, user copper: parts c and m of `tools/zine-guest-test.sh`), `gsmore`'s keys
+u (part j: the colours down the screen, and gone) and s (`tools/zine-desk-test.sh`: a sprite over a window's picture, moved, gone).
+
+### 23.24 GELs: Bobs, VSprites, collisions, AnimObs (2026-12-28)
+
+Graphics' fifteen GELs calls (`InitGels`, `AddBob`, `AddVSprite`, `SortGList`, `DrawGList`, `RemIBob`, `RemVSprite`, `InitMasks`,
+`SetCollision`, `DoCollision`, `AddAnimOb`, `Animate`, `GetGBuffers`, `InitGMasks`, `FreeGBuffers`) are in a library of their own,
+`/lib/zine/libs/zgels.library` (`user/zine/libs/zgels.c`), loaded at the first one as zscreen.library is (guest.c `gl_glvo`): a program without
+Bobs pays nothing. It draws through graphics.library, so a window's clipping, the screens and the canvas are as for any other drawing.
+
+*Read:* the RKRM Libraries' chapter on sprites, Bobs and animation; the NDK's `graphics/gels.h`. *Seen:* what 3.2.1 does where the
+book is silent, by the test program `ggels`, which prints the lists, the flags and a checksum of the planes after every call:
+
+- A Bob is added before others at the same place. When a sequence turns, its next component is added at the old one's place, and the old
+  one goes to -32767, -32767 until the draw takes it out.
+- The background is put back in the reverse order of the drawing (`ClearPath`), all of it, before anything is drawn. `RemIBob` puts back its own only.
+- A Bob waiting for its `After` is passed over; it follows as `Before` of the one it waited for.
+- A double-buffered Bob's place, `SaveBuffer`, `ClearPath` and `BACKSAVED` change places with those in its `DBufPacket` at each draw's end.
+- `InitMasks` makes `BorderLine` of the image's first Width x Height words only (a Bob's first plane).
+- A plane `PlanePick` leaves out is set or cleared where the shadow is, with OVERLAY and without.
+- `DoCollision` does not see a lower object that comes in from the left with its last word only. ZINE does the same: the programs know no other.
+- An AnimOb's place is moved by its velocity first, then the velocity by the acceleration; places are rounded (+32, then a shift by 6).
+
+**Other than 3.2.1:** without OVERLAY, a plane left out by `PlanePick` gets the shadow at the Bob's own place (3.2.1 puts it at the word before);
+`SetCollision` refuses a number above 15 (3.2.1 writes behind the table).
+
+**VSprites** are shown like the hardware sprites of 23.23, in their own colours, on a screen in a window; at most 32 at once, from `DrawGList` on (AmigaOS:
+from the next `MrgCop`). `nextLine`, `lastColor` and `sprRsrvd` are not used: no sprite runs out here.
+
+**Size:** zgels.library 5,652 bytes, zscreen.library 48,064 (46,812 before). **Checks:** `ggels`' 906 lines the same as 3.2.1's (parts m and f of
+`tools/zine-guest-test.sh`; `tools/tests/zine/ggels.txt`); a VSprite shown and taken off (`gsmore`'s key v in `tools/zine-desk-test.sh`).

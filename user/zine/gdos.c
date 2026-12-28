@@ -804,6 +804,7 @@ static void fib_fill(u8 *fib, const struct ustat *st)
     datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), zlocal(st->mtime));
     P8(fib, ZO_FileInfoBlock_fib_Comment) = 0;
 }
+static const char *lk_abs(u32 lk, char *buf);
 u32 g_Examine(u32 lk, u8 *fib)
 {
     const char *p = lk ? (const char *)((lk << 2) + ZO_FileLock_SIZEOF) : ".";
@@ -817,7 +818,10 @@ u32 g_Examine(u32 lk, u8 *fib)
     P32(fib, ZO_FileInfoBlock_fib_DiskKey) = 0;       /* (ExNext's place in the directory: its private field) */
     P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = dir ? 2 : (u32)-3;
     P32(fib, ZO_FileInfoBlock_fib_EntryType) = dir ? 2 : (u32)-3;
-    const char *b = strrchr(p, '/') ? strrchr(p, '/') + 1 : p;
+    char abs[PMAX];
+    const char *z = lk_abs(lk, abs), *b = strrchr(z, '/') + 1;
+    if (!*b)                            /* the top: the volume's name, ST_ROOT (23.23) */
+        b = "Zenix", P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = P32(fib, ZO_FileInfoBlock_fib_EntryType) = 1;
     fib_name(fib, b);
     /* the RWED bits are set when NOT allowed (AmigaOS's protection), from the owner's Unix bits */
     u32 prot = (st.mode & 0400 ? 0 : 8) | (st.mode & 0200 ? 0 : 5) | (st.mode & 0100 || !dir ? 0 : 2);
@@ -1238,36 +1242,35 @@ u32 g_ExamineFH(u32 fh, u8 *fib)
     fib_name(fib, "");
     return 1;
 }
-/* ParentDir(lock d1) (-210): the folder above, 0 at the top */
+/* a lock's place from the top: its path, or (one relative to where the program was started) that folder's and it, in buf */
+static const char *lk_abs(u32 lk, char *buf)
+{
+    const char *z = lk_path(lk);
+    if (z[0] == '/')
+        return z;
+    if (sys_getcwd(buf, PMAX) < 0)
+        strcpy(buf, "/");
+    u32 n = strlen(buf);
+    if (strcmp(z, ".") && n + 1 + strlen(z) < PMAX)
+        snprintf(buf + n, PMAX - n, "%s%s", n > 1 ? "/" : "", z);
+    return buf;
+}
+/* ParentDir(lock d1) (-210): the folder above, 0 at the top (from the top always, 23.23: ".." has no end) */
 u32 g_ParentDir(u32 lk)
 {
-    char p[PMAX];
-    snprintf(p, sizeof p, "%s", lk_path(lk));
+    char b[PMAX], p[PMAX];
+    snprintf(p, sizeof p, "%s", lk_abs(lk, b));
     char *s = strrchr(p, '/');
-    if (!strcmp(p, "/") || !strcmp(p, ".")) {
-        if (!strcmp(p, "."))
-            snprintf(p, sizeof p, "..");
-        else
-            return 0;
-    } else if (s)
-        *s = 0, s == p ? strcpy(p, "/") : 0;
-    else
-        strcpy(p, ".");
+    if (!s || !strcmp(p, "/"))
+        return 0;
+    s[s == p] = 0;
     return lock_new(p, SHARED_LOCK);
 }
 /* NameFromLock(lock d1, buffer d2, len d3) (-402): the Amiga name: an assign's when the path is under one */
 u32 g_NameFromLock(u32 lk, char *buf, u32 len)
 {
-    const char *z = lk_path(lk);
     char abs[PMAX];
-    if (z[0] != '/') {
-        if (sys_getcwd(abs, sizeof abs) < 0)
-            strcpy(abs, "/");
-        u32 n = strlen(abs);
-        if (strcmp(z, ".") && n + 1 + strlen(z) < sizeof abs)
-            snprintf(abs + n, sizeof abs - n, "%s%s", n > 1 ? "/" : "", z);
-        z = abs;
-    }
+    const char *z = lk_abs(lk, abs);
     const char *best = "Zenix", *rest = z + 1;
     u32 bl = 1;                         /* (an assign to "/", as Home: is with HOME=/, never names the root) */
     for (int i = 0; i < NASSIGN; i++) {

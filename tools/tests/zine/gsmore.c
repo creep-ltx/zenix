@@ -14,6 +14,9 @@
  *     e  an EasyRequest without a window (the default public screen: C): "gsmore: easy R"
  *     d  screen D: 480 x 256 lores, 8 colours, stripes of 16 pixels in pens 1-7 on its own RastPort, window "w2"
  *     x  D scrolled by RxOffset 100 (ScrollVPort)      a  ScreenToFront(C)      n  ScreenToFront(D)
+ *     u  C's user Copper list: the background blue from line 100, green from 150; again: freed ("gsmore: copper N")
+ *     s  hardware sprite 2 on C, yellow; moved down; freed
+ *     v  a VSprite on C, cyan; taken off
  *     w  a desktop window "w0" (WA_PubScreenName "Workbench": the default public screen is C) with its own pointer
  *     q  (or w1's close gadget) everything closed: "gsmore: end" */
 typedef unsigned int u32;
@@ -192,6 +195,59 @@ u32 gmain(void)
                         *(s16 *)(ri + 8) = 100;
                         C(Gfx, -588, _r[A0] = (u32)(Ds + 44));         /* ScrollVPort */
                         pr("gsmore: scrolled\n", 0, 0, 0, 0);
+                    } else if (code == 's') {   /* a hardware sprite: 16 x 20 of colour 21 at 220, 40; again: moved to 220, 80; then freed */
+                        static u8 ss[12];
+                        static u16 sd[2 + 40 + 2];
+                        static int at;
+                        s32 n = P16(ss, 10);
+                        if (!at) {
+                            for (int j = 0; j < 20; j++)
+                                sd[2 + 2 * j] = 0xFFFF;
+                            P32(ss, 0) = (u32)sd, P16(ss, 4) = 20;
+                            n = (s32)C(Gfx, -408, _r[A0] = (u32)ss, _r[D0] = 2);
+                            C(Gfx, -288, _r[A0] = (u32)(Cs + 44), _r[D0] = 21, _r[D1] = 15, _r[D2] = 15, _r[D3] = 0);
+                        }
+                        if (at < 2)
+                            C(Gfx, -426, _r[A0] = (u32)(Cs + 44), _r[A1] = (u32)ss, _r[D0] = 220, _r[D1] = at ? 80 : 40);
+                        else
+                            C(Gfx, -414, _r[D0] = (u32)n);
+                        at = (at + 1) % 3;
+                        pr("gsmore: sprite %ld %ld\n", (u32)n, (u32)at, 0, 0);
+                    } else if (code == 'v') {   /* a VSprite (23.24): 16 x 20, its own colour cyan, at 220, 120; again: taken off */
+                        static u8 vs[60], hd[60], tl[60], gi[40], rp[100];
+                        static u16 vd[40], vc[3] = { 0x0FF, 0, 0 };
+                        static int in;
+                        if (!in) {
+                            for (int j = 0; j < 20; j++)
+                                vd[2 * j] = 0xFFFF;
+                            C(Gfx, -198, _r[A1] = (u32)rp);
+                            P32(rp, 4) = P32(Cs, 84 + 4), P32(rp, 20) = (u32)gi;       /* the screen's BitMap, GelsInfo */
+                            C(Gfx, -120, _r[A0] = (u32)hd, _r[A1] = (u32)tl, _r[A2] = (u32)gi);
+                            P16(vs, 20) = 1, P16(vs, 22) = 120, P16(vs, 24) = 220, P16(vs, 26) = 20, P16(vs, 28) = 1, P16(vs, 30) = 2;
+                            P32(vs, 36) = (u32)vd, P32(vs, 48) = (u32)vc;
+                            C(Gfx, -102, _r[A0] = (u32)vs, _r[A1] = (u32)rp);
+                        } else
+                            C(Gfx, -138, _r[A0] = (u32)vs);
+                        C(Gfx, -150, _r[A1] = (u32)rp);
+                        C(Gfx, -114, _r[A1] = (u32)rp, _r[A0] = (u32)(Cs + 44));
+                        in = !in;
+                        pr("gsmore: vsprite %ld\n", (u32)in, 0, 0, 0);
+                    } else if (code == 'u') {   /* its Copper list: COLOR00 blue from line 100, green from 150; again: none */
+                        static u32 ucl[3];
+                        u8 *vp = Cs + 44;
+                        if (P32(vp, 20))
+                            C(Gfx, -540, _r[A0] = (u32)vp);
+                        else {
+                            static const u16 l[][3] = { { 1, 100, 0 }, { 0, 0x180, 0x00F }, { 1, 150, 0 }, { 0, 0x180, 0x0F0 }, { 1, 10000, 255 } };
+                            C(Gfx, -594, _r[A0] = (u32)ucl, _r[D0] = 3);
+                            for (int j = 0; j < 5; j++) {
+                                C(Gfx, l[j][0] ? -378 : -372, _r[A1] = (u32)ucl, _r[D0] = l[j][1], _r[D1] = l[j][2]);
+                                C(Gfx, -366, _r[A1] = (u32)ucl);
+                            }
+                            P32(vp, 20) = (u32)ucl;
+                        }
+                        C(Int, -390);           /* RethinkDisplay */
+                        pr("gsmore: copper %ld\n", P32(vp, 20) != 0, 0, 0, 0);
                     } else if (code == 'a')
                         C(Int, -252, _r[A0] = (u32)Cs), pr("gsmore: front C\n", 0, 0, 0, 0);
                     else if (code == 'n' && Ds)

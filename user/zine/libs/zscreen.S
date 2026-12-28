@@ -29,6 +29,16 @@
     VEC zs_AllocDBufInfo            /* graphics -966 */
     VEC zs_FreeDBufInfo             /* -972 */
     VEC zs_ChangeVPBitMap           /* -942 */
+    VEC zs_UCopperListInit          /* graphics -594 (23.23) */
+    VEC zs_CMove                    /* -372 */
+    VEC zs_CWait                    /* -378 */
+    VEC zs_CBump                    /* -366 */
+    VEC zs_FreeCopList              /* -546 */
+    VEC zs_FreeVPortCopLists        /* -540 */
+    VEC zs_GetSprite                /* -408 */
+    VEC zs_FreeSprite               /* -414 */
+    VEC zs_ChangeSprite             /* -420 */
+    VEC zs_MoveSprite               /* -426 */
     ENDLIB
     CF  zs_setup, c_zs_setup, 1, %a0
     CF  zs_OpenScreen, c_OpenScreen, 1, %a0
@@ -54,3 +64,13 @@
     CF  zs_AllocDBufInfo, c_AllocDBufInfo, 1, %a0
     CF  zs_FreeDBufInfo, c_FreeDBufInfo, 1, %a1
     CF  zs_ChangeVPBitMap, c_ChangeVPBitMap, 3, %a0, %a1, %a2
+    CF  zs_UCopperListInit, c_UCopperListInit, 2, %a0, %d0
+    CF  zs_CMove, c_CMove, 3, %a1, %d0, %d1
+    CF  zs_CWait, c_CWait, 3, %a1, %d0, %d1
+    CF  zs_CBump, c_CBump, 1, %a1
+    CF  zs_FreeCopList, c_FreeCopList, 1, %a0
+    CF  zs_FreeVPortCopLists, c_FreeVPortCopLists, 1, %a0
+    CF  zs_GetSprite, c_GetSprite, 2, %a0, %d0
+    CF  zs_FreeSprite, c_FreeSprite, 1, %d0
+    CF  zs_ChangeSprite, c_ChangeSprite, 3, %a0, %a1, %a2
+    CF  zs_MoveSprite, c_MoveSprite, 4, %a0, %a1, %d0, %d1

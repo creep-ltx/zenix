@@ -413,7 +413,7 @@ static void check_gfx(void)
     ok("setmaxpen", rp[24] == 7, rp[24], 0);
     u8 v[18];
     C(Gfx, -360, _r[A1] = (u32)v);
-    ok("sprites, views", (s32)C(Gfx, -408, _r[A0] = 0, _r[D0] = 0xFFFFFFFFu) == -1 && *(u16 *)(v + 14) == 0x81, *(u16 *)(v + 14), 0);
+    ok("sprites, views", (s32)C(Gfx, -408, _r[A0] = 0, _r[D0] = 0xFFFFFFFFu) == 1 && *(u16 *)(v + 14) == 0x81, *(u16 *)(v + 14), 0);
     u8 te[12];
     u32 ta[2] = { (u32)"topaz.font", 0x00080000 }, tf = C(Gfx, -72, _r[A0] = (u32)ta);
     if (tf)

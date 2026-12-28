@@ -266,6 +266,72 @@ static void check_interleaved(void)
     }
     ok("interleaved screen", good, fl, gap);
 }
+/* 23.23. A trap with the task's own handler (tc_TrapCode): the vector's number, then the frame; its rte goes on after the
+ * trap with the stack move An,usp left */
+extern u32 gt_hits, gt_try(void);
+extern void gt_code(void);
+__asm__("    .text\n    .even\ngt_code:\n    move.w  #0x2700,%sr\n    cmp.l   #39,(%sp)+\n    bne.s   1f\n"
+        "    addq.l  #1,gt_hits\n    move.l  %usp,%a0\n    addq.l  #4,%a0\n    move.l  %a0,%usp\n1:  rte\n"
+        "gt_try:\n    pea     5.w\n    pea     3.w\n    trap    #7\n    move.l  (%sp)+,%d0\n    rts\n"
+        "    .data\n    .even\ngt_hits: .long 0\n    .text\n");
+static void check_23(void)
+{
+    u8 *me = (u8 *)C(Sys, -294, _r[A1] = 0);
+    u32 old = *(u32 *)(me + 50), n = C(Sys, -342, _r[D0] = 7), v = 0;
+    *(u32 *)(me + 50) = (u32)gt_code;
+    if (n == 7)
+        v = gt_try();
+    *(u32 *)(me + 50) = old;
+    C(Sys, -348, _r[D0] = 7);
+    ok("trap handler", n == 7 && v == 5 && gt_hits == 1, v, gt_hits);
+    /* the way up from the current folder has an end, and its top a name */
+    static u32 fib[65];
+    u32 l = C(Dos, -84, _r[D1] = (u32)"", _r[D2] = (u32)-2), k = 0;
+    for (; l && k < 40; k++) {
+        C(Dos, -102, _r[D1] = l, _r[D2] = (u32)fib);
+        u32 up = C(Dos, -210, _r[D1] = l);
+        C(Dos, -90, _r[D1] = l);
+        l = up;
+    }
+    ok("parents", k && !l && seq((char *)fib + 8, "Zenix") && fib[1] == 1, k, fib[1]);
+    /* a library in the current folder, LIBS: without it */
+    u32 dir = C(Dos, -84, _r[D1] = (u32)"Zenix:lib/zine", _r[D2] = (u32)-2);
+    u32 was = C(Dos, -126, _r[D1] = dir), q = C(Sys, -552, _r[A1] = (u32)"libs/iffparse.library", _r[D0] = 0);
+    if (q)
+        C(Sys, -414, _r[A1] = q);
+    C(Dos, -90, _r[D1] = C(Dos, -126, _r[D1] = was));
+    ok("library here", dir && q, dir, q);
+    /* WeighTAMatch, as AmigaOS 3.2 weighs */
+    static const struct { u16 y; u8 s, f; } w[][2] = { { { 8, 0, 0 }, { 8, 0, 0 } }, { { 8, 0, 0 }, { 6, 0, 0 } },
+        { { 8, 0, 0 }, { 9, 0, 0 } }, { { 8, 7, 0 }, { 8, 0, 0 } }, { { 8, 0, 0 }, { 8, 7, 0 } }, { { 8, 1, 0 }, { 7, 2, 0 } },
+        { { 8, 0, 4 }, { 8, 0, 0 } }, { { 8, 0, 64 }, { 8, 0, 32 } }, { { 8, 0, 32 }, { 8, 0, 64 } } };
+    static const s16 want[] = { 32767, 32703, 32639, 32739, 29183, 32219, 0, 0, 32767 };
+    int good = 1;
+    for (u32 i = 0; i < sizeof want / 2; i++) {
+        struct { u32 n; u16 y; u8 s, f; } a = { 0, w[i][0].y, w[i][0].s, w[i][0].f }, b = { 0, w[i][1].y, w[i][1].s, w[i][1].f };
+        s16 r = (s16)C(Gfx, -804, _r[A0] = (u32)&a, _r[A1] = (u32)&b);
+        if (r != want[i])
+            good = 0, k = i, v = (u32)r;
+    }
+    ok("font weights", good, k, v);
+    /* a window not stored yet: the front screen's ViewPort, never 0 */
+    u32 vf = C(Int, -300, _r[A0] = 0);
+    ok("no window", vf == *(u32 *)((u8 *)Int + 60) + 44, vf, 0);
+    /* a user Copper list: a full block goes on in the next; freed with its ViewPort */
+    u32 ucl[3] = { 0, 0, 0 };
+    static u8 vp[40];
+    u32 cl = C(Gfx, -594, _r[A0] = (u32)ucl, _r[D0] = 2);
+    for (u32 i = 0; i < 3; i++) {
+        C(Gfx, -378, _r[A1] = (u32)ucl, _r[D0] = i, _r[D1] = 0), C(Gfx, -366, _r[A1] = (u32)ucl);
+        C(Gfx, -372, _r[A1] = (u32)ucl, _r[D0] = 0x180, _r[D1] = i), C(Gfx, -366, _r[A1] = (u32)ucl);
+    }
+    u32 nx = cl ? *(u32 *)cl : 0;
+    const u16 *in = nx ? *(const u16 **)(nx + 12) : 0;
+    good = cl && ucl[1] == cl && nx && *(u16 *)(cl + 28) == 2 && in[0] == 1 && in[1] == 1 && in[3] == 0 && in[4] == 0x180 && in[5] == 1;
+    *(u32 *)(vp + 20) = (u32)ucl;
+    C(Gfx, -540, _r[A0] = (u32)vp);
+    ok("user copper", good && !*(u32 *)(vp + 20) && !ucl[1], cl, nx);
+}
 
 extern void hook_put(void);             /* ggadc.S */
 static void check_locale(void)
@@ -401,6 +467,7 @@ int gmain(void)
     check_keys();
     check_dos();
     check_interleaved();
+    check_23();
     check_locale();
     /* MoveWindow: CHANGEWINDOW at the new place */
     s16 x0 = *(s16 *)(w + 4), y0 = *(s16 *)(w + 6);

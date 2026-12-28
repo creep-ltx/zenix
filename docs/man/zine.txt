@@ -397,6 +397,11 @@ DESCRIPTION
     window's close gadget is that of the Amiga window on the screen. A
     program that writes into its screen's memory by hand is not seen
     changing in a window: run it with the whole machine (zine -t).
+    A user Copper list's colours are shown on both kinds of screen.
+    Hardware sprites (GetSprite, MoveSprite; 16 pixels wide) are shown
+    on a screen in a window, not on one that fills the display; zine
+    says so once.
+
     ~/.config/zine/screens holds the settings, one a line:
         default window       (or full: programs not named below)
         key <RA-Return>      (another key with a qualifier, or none)

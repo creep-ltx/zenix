@@ -73,6 +73,20 @@ void g_ColdReboot(void)
 }
 
 /* ---- graphics ---- */
+/* WeighTAMatch(reqTextAttr a0, targetTextAttr a1, tags a2) (-804): 32767 as asked, less for each difference, 0 no match
+ * (numbers measured on AmigaOS 3.2, 23.23: the other direction or a proportional-by-design font asked for and not had: none; a
+ * pixel lower 32, higher 128; a style asked for that can be made: 4, 8, 16; one it has that was not asked for: 2048, 512,
+ * 1024). The tags (FSF_TAGGED's) do not count here */
+s32 g_WeighTAMatch(const u8 *q, const u8 *t)
+{
+    if (!q || !t || ((q[7] ^ t[7]) & 4) || (q[7] & ~t[7] & 64))
+        return 0;
+    static const u16 lack[3] = { 4, 8, 16 }, extra[3] = { 2048, 512, 1024 };
+    s32 d = P16(t, 4) - P16(q, 4), w = 32767 - (d > 0 ? d * 128 : -d * 32);
+    for (int k = 0; k < 3; k++)
+        w -= q[6] & ~t[6] & 1 << k ? lack[k] : t[6] & ~q[6] & 1 << k ? extra[k] : 0;
+    return w > 0 ? w : 0;
+}
 void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
 void g_ClearEOL(u8 *rp);
 void g_BltTemplate(const u8 *src, s16 xs, s16 mod, u8 *rp, s16 xd, s16 yd, s16 w, s16 h);
@@ -364,7 +378,13 @@ u32 g_ViewAddress(void)
     }
     return (u32)v;
 }
-u32 g_ViewPortAddress(const u8 *w) { return w && P32(w, WD_WScreen) ? P32(w, WD_WScreen) + SC_ViewPort : 0; }
+/* ViewPortAddress(window a0) (-300): without a window AmigaOS answers from low memory, never 0, which a program may take as
+ * done (Solitaire Sampler asks before it has kept its window, 23.23): the front screen's here */
+u32 g_ViewPortAddress(const u8 *w)
+{
+    u32 s = w ? P32(w, WD_WScreen) : P32(G.intui, IB_FirstScreen);
+    return s ? s + SC_ViewPort : 0;
+}
 s32 g_SetMouseQueue(u8 *w, u32 n)       /* the old length: Intuition's 5 at first */
 {
     static u8 *of;

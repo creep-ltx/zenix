@@ -900,6 +900,12 @@ screens_j() {
     echo 'shot easyC'
     key 66 34 b4 e6; zf 'gsmore: easy' /tmp/gm.log 1 24             # Left Amiga+V: its first button
     at 264 80; zf 'gsmore: button 1' /tmp/gm.log 6 42
+    key 16 96; zf 'gsmore: copper 1' /tmp/gm.log 1 43               # u: its user Copper list (23.23)
+    echo 'send sleep 1; echo gd-$((40+44))\r'; echo 'wait gd-84 30'
+    echo 'shot copperC'
+    key 16 96; zf 'gsmore: copper 0' /tmp/gm.log 1 45               # u: freed
+    echo 'send sleep 1; echo gd-$((40+46))\r'; echo 'wait gd-86 30'
+    echo 'shot copperOff'
     key 22 a2; zf 'gsmore: open D' /tmp/gm.log 1 25                 # d: screen D (480 wide) in front
     echo 'send sleep 1; echo gd-$((40+26))\r'; echo 'wait gd-66 30'
     echo 'shot screenD'
@@ -1035,6 +1041,8 @@ blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on
         has "^gblit: $t\$"; check "$1: a program that owns the blitter: ${t% *} as the real one's" $?
     done
     has '^gblit-rc=0-73'; check "$1: gblit ends with status 0" $?
+    has '^ggels-rc=0-74' && has "^$(sha256sum < tools/tests/zine/ggels.txt | cut -d' ' -f1)  /tmp/gg.txt"
+    check "$1: GELs (Bobs, collisions, AnimObs): ggels' $(wc -l < tools/tests/zine/ggels.txt) lines as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt)" $?
     [ "$1" = m ] || return
     has 'gblit: button$'; check "$1: a click ends its loop on CIA-A's port" $?
     python3 - "$OUT/m/d-gblit.png" <<'EOP'
@@ -1071,7 +1079,7 @@ c_checks() {    # $1 the part
     has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll icon 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions interleaved \
+    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll icon 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
         'interleaved screen' locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
@@ -1498,6 +1506,8 @@ EOS
         check "j: SetPointer on a custom screen: w1's block in colour 17 (yellow); ClearPointer: the arrow in the screen's 18" $?
         pxj againC 60,5,000 68,5,888 572,5,888 600,5,000 70,10,888 70,11,FFF 110,50,F00 && pxj ptrC 500,170,FFF
         check "j: screen C centred (the bar from the glass's 32 to 288), SA_Font's bar 11 lines, w1's red box, ObtainPen's white" $?
+        pxj copperC 524,90,000 524,130,00F 554,170,0F0 110,50,F00 && pxj copperOff 524,130,000 554,170,000
+        check "j: a user Copper list's colours down screen C (blue from line 100, green from 150), gone when it is freed" $?
         pxj screenD 16,100,F00 48,100,0F0 80,100,00F
         check "j: screen D's left part (16-pixel stripes)" $?
         pxj scrolledD 8,100,FFF 40,100,F00 60,100,0F0 && pxj againD 8,100,FFF 40,100,F00
@@ -1510,6 +1520,8 @@ EOS
         { hello; desk; gblit_show; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha256sum /tmp/gg.txt; tail -n 1 /tmp/gg.txt; echo gg-$((40+36))\r
+wait gg-76 120
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
@@ -1680,6 +1692,8 @@ send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
 send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
 wait -73 120
+send zine -g /tests/zine/ggels > /tmp/gg.txt; echo ggels-rc=$?-$((40+34)); sha256sum /tmp/gg.txt; tail -n 1 /tmp/gg.txt; echo gg-$((40+36))\r
+wait gg-76 120
 EOS
         # the 68030 first: a dropped chip write is another matter on each CPU (22.14; the 68040 is part m's)
         sed -n '5,$p' "$OUT/f.txt" > "$OUT/f3.txt"

@@ -1,0 +1,906 @@
+ggels: init -32767 -32767 1111 1111 32767 32767 coll 0
+ggels: masks 0: 73856B66 0000F95C
+ggels: add 100 0 101 back 101 0 100
+ggels: masks 1: 66E61B7B 0000EADD
+ggels: add 100 0 1 101 back 101 1 0 100
+ggels: masks 2: 66808F95 0000C47D
+ggels: add 100 2 0 1 101 back 101 1 0 2 100
+ggels: masks 3: 365586D7 00007FBF
+ggels: add 100 3 2 0 1 101 back 101 1 0 2 3 100
+ggels: masks 4: 46C97AF0 0000F3BA
+ggels: add 100 3 4 2 0 1 101 back 101 1 0 2 4 3 100
+ggels: masks 5: 816E75D8 0000FF51
+ggels: add 100 3 4 5 2 0 1 101 back 101 1 0 2 5 4 3 100
+ggels: added: 4C5C7FB9 9C29D30E
+ggels:  0 fl 0006 bob 0000 old 30,20 draw -1 clear -1
+ggels:  1 fl 0006 bob 0000 old 10,40 draw -1 clear -1
+ggels:  2 fl 0006 bob 0000 old 30,20 draw -1 clear -1
+ggels:  3 fl 0006 bob 0000 old 50,5 draw -1 clear -1
+ggels:  4 fl 0006 bob 0000 old 10,20 draw -1 clear -1
+ggels:  5 fl 0006 bob 0000 old 30,20 draw -1 clear -1
+ggels: sort 100 1 4 5 2 0 3 101 back 101 3 0 2 5 4 1 100
+ggels: RemVSprite 100 1 4 5 0 3 101 back 101 3 0 5 4 1 100
+ggels: masks 0: 2D540C14 00207ADF
+ggels: kind: 18646704 13CAE597
+ggels:  0 fl 0000 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: 911610B4 13CAE597
+ggels:  0 fl 0000 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 21182B13 13CAE597
+ggels:  0 fl 0000 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 55182334 13CAE597
+ggels:  0 fl 0000 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 55182334 13CAE597
+ggels:  0 fl 0400 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: E40BC813 13CAE597
+ggels:  0 fl 0000 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: F1CBAB54 13CAE597
+ggels:  0 fl 0000 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: F1CBAB54 13CAE597
+ggels:  0 fl 0000 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 9CBE5D18 0020EDDF
+ggels: kind: 9217BCD9 9BF32719
+ggels:  0 fl 0102 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: F7FC5750 9BF32719
+ggels:  0 fl 0102 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: FB818231 9BF32719
+ggels:  0 fl 0102 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 4FD73909 9BF32719
+ggels:  0 fl 0102 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 5BD73888 9BF32719
+ggels:  0 fl 0402 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 470B7D9A 9BF32719
+ggels:  0 fl 0102 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: E1BF0A2A 9BF32719
+ggels:  0 fl 0102 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: E1BF0A2A 9BF32719
+ggels:  0 fl 0002 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 966C89EE 00205D9D
+ggels: kind: 73831357 48F58C30
+ggels:  0 fl 0004 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: 73000393 48F58C30
+ggels:  0 fl 0004 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 02F647C5 48F58C30
+ggels:  0 fl 0004 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 02F64B03 48F58C30
+ggels:  0 fl 0004 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 02F64B03 48F58C30
+ggels:  0 fl 0404 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 2C00B2F8 48F58C30
+ggels:  0 fl 0004 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 54B716F0 48F58C30
+ggels:  0 fl 0004 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 54B716F0 48F58C30
+ggels:  0 fl 0004 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: F6BB1B57 0020FFDF
+ggels: kind: 62BDBAC0 353A8F86
+ggels:  0 fl 0106 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: 150F2EB3 353A8F86
+ggels:  0 fl 0106 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: D825AB58 353A8F86
+ggels:  0 fl 0106 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 1824B5A2 353A8F86
+ggels:  0 fl 0106 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: D824BAD5 353A8F86
+ggels:  0 fl 0406 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 9C0594E7 353A8F86
+ggels:  0 fl 0106 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 8DF8689D 353A8F86
+ggels:  0 fl 0106 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 8DF8689D 353A8F86
+ggels:  0 fl 0006 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 61B33F6C 0010FDDB
+ggels: kind: 37637762 231D4A43
+ggels:  0 fl 0004 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: 5727DC4C 231D4A43
+ggels:  0 fl 0004 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 372BE738 231D4A43
+ggels:  0 fl 0004 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 972BEBF3 231D4A43
+ggels:  0 fl 0004 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 972BEBF3 231D4A43
+ggels:  0 fl 0404 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 502F1E38 231D4A43
+ggels:  0 fl 0004 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 851CFD99 231D4A43
+ggels:  0 fl 0004 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 851CFD99 231D4A43
+ggels:  0 fl 0004 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 07DF80CA 00147F4F
+ggels: kind: 3B3CE416 5DA73F6F
+ggels:  0 fl 0106 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: FE1EC9A3 5DA73F6F
+ggels:  0 fl 0106 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 3D7BE463 5DA73F6F
+ggels:  0 fl 0106 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: F17446A1 5DA73F6F
+ggels:  0 fl 0106 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: DD7445FE 5DA73F6F
+ggels:  0 fl 0406 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 8E1A9021 5DA73F6F
+ggels:  0 fl 0106 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 7AD659AF 5DA73F6F
+ggels:  0 fl 0106 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 7AD659AF 5DA73F6F
+ggels:  0 fl 0006 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: F633D71D 0020CFDF
+ggels: kind: 49503A8D 20D50168
+ggels:  0 fl 0004 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: B0764AF0 20D50168
+ggels:  0 fl 0004 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: F077621A 20D50168
+ggels:  0 fl 0004 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: B4777088 20D50168
+ggels:  0 fl 0004 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: B4777088 20D50168
+ggels:  0 fl 0404 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 9A366319 20D50168
+ggels:  0 fl 0004 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: D376A151 20D50168
+ggels:  0 fl 0004 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: D376A151 20D50168
+ggels:  0 fl 0004 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 29D143DB 0020AFDF
+ggels: kind: 2E040C37 7F591915
+ggels:  0 fl 0106 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: A09FC7CC 7F591915
+ggels:  0 fl 0106 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 8D88A904 7F591915
+ggels:  0 fl 0106 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 91837991 7F591915
+ggels:  0 fl 0106 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: ED837359 7F591915
+ggels:  0 fl 0406 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 0648EFDB 7F591915
+ggels:  0 fl 0106 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 23500CAE 7F591915
+ggels:  0 fl 0106 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 23500CAE 7F591915
+ggels:  0 fl 0006 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: C0D31EA9 0020FFCD
+ggels: kind: 4AF30CE5 CA51A4FC
+ggels:  0 fl 0004 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: 9136BEB4 CA51A4FC
+ggels:  0 fl 0004 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: D1323342 CA51A4FC
+ggels:  0 fl 0004 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 293230DA CA51A4FC
+ggels:  0 fl 0004 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 293230DA CA51A4FC
+ggels:  0 fl 0404 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 97594D4F CA51A4FC
+ggels:  0 fl 0004 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 6D094778 CA51A4FC
+ggels:  0 fl 0004 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 6D094778 CA51A4FC
+ggels:  0 fl 0004 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 85ABDA66 002075DB
+ggels: kind: BA877E63 858CBBF6
+ggels:  0 fl 0106 bob 0000 old 20,10 draw 101 clear 101
+ggels: moved: F13BA707 858CBBF6
+ggels:  0 fl 0106 bob 0000 old 27,14 draw 101 clear 101
+ggels: corner: 3F4DA9D9 858CBBF6
+ggels:  0 fl 0106 bob 0000 old -9,-3 draw 101 clear 101
+ggels: corner 2: 832BDF6A 858CBBF6
+ggels:  0 fl 0106 bob 0000 old 85,60 draw 101 clear 101
+ggels: outside: 3F2BDA2C 858CBBF6
+ggels:  0 fl 0406 bob 0000 old 200,60 draw 101 clear 101
+ggels: SAVEBOB: 04E5E074 858CBBF6
+ggels:  0 fl 0106 bob 0001 old 40,30 draw 101 clear 101
+ggels: SAVEBOB 2: 61383F86 858CBBF6
+ggels:  0 fl 0106 bob 0001 old 45,30 draw 101 clear 101
+ggels: BOBSAWAY: 61383F86 858CBBF6
+ggels:  0 fl 0006 bob 0C01 old 45,30 draw 101 clear 101
+ggels: gone 100 101 back 101 100
+ggels: masks 0: 60851A4E 0000FFFE
+ggels: masks 1: 716B0CF1 0020EFDF
+ggels: masks 2: CD7E3447 0000FFFF
+ggels: masks 3: A1015E95 0020FFDF
+ggels: frame: D8F4928F DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 21,15 draw 3 clear 3
+ggels:  1 fl 0106 bob 0000 old 27,11 draw 0 clear 0
+ggels:  2 fl 0106 bob 0000 old 33,19 draw 101 clear 101
+ggels:  3 fl 0106 bob 0000 old 39,15 draw 2 clear 2
+ggels: frame: 73263300 DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 22,17 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 29,12 draw 3 clear 3
+ggels:  2 fl 0106 bob 0000 old 36,19 draw 101 clear 101
+ggels:  3 fl 0106 bob 0000 old 43,14 draw 0 clear 0
+ggels: frame: 99DE773D DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 23,19 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 31,13 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 39,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 47,13 draw 0 clear 0
+ggels: frame: 1605AEE4 DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 24,21 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 33,14 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 42,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 51,12 draw 0 clear 0
+ggels: frame: E7AC94CC DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 25,23 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 35,15 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 45,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 55,11 draw 0 clear 0
+ggels: frame: E674A1DF DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 59,10 draw 0 clear 0
+ggels: RemIBob: 42320458 DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 59,10 draw 0 clear 0
+ggels: RemIBob 100 3 2 0 101 back 101 0 2 3 100
+ggels: frame: 317FFC8D DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 101 clear 101
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 0 clear 0
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 0 101 back 101 0 2 100
+ggels: frame: 317FFC8D DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 101 clear 101
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 0 clear 0
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 0 101 back 101 0 2 100
+ggels: frame: 317FFC8D DD8B9BA3
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 101 clear 101
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 0 clear 0
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 0 101 back 101 0 2 100
+ggels: masks 0: 1E5E1D37 0000FDFF
+ggels: masks 1: C082D11F 001CFEDF
+ggels: masks 2: 839C88C0 0000FFFF
+ggels: masks 3: CD863415 0020DFBF
+ggels: frame: 6EF2FFCF D572F32F
+ggels:  0 fl 0006 bob 1000 old 0,0 draw 3 clear -1 db 21,15 3 save 0
+ggels:  1 fl 0006 bob 1000 old 0,0 draw 0 clear -1 db 27,11 0 save 0
+ggels:  2 fl 0006 bob 1000 old 0,0 draw 101 clear -1 db 33,19 101 save 0
+ggels:  3 fl 0006 bob 1000 old 0,0 draw 2 clear -1 db 39,15 2 save 0
+ggels: frame: 6EF2FFCF 0AA58FE4
+ggels:  0 fl 0106 bob 1000 old 21,15 draw 2 clear 3 db 22,17 2 save 1
+ggels:  1 fl 0106 bob 1000 old 27,11 draw 3 clear 0 db 29,12 3 save 1
+ggels:  2 fl 0106 bob 1000 old 33,19 draw 101 clear 101 db 36,19 101 save 1
+ggels:  3 fl 0106 bob 1000 old 39,15 draw 0 clear 2 db 43,14 0 save 1
+ggels: frame: 1C27231A 0AA58FE4
+ggels:  0 fl 0106 bob 1000 old 22,17 draw 2 clear 2 db 23,19 2 save 0
+ggels:  1 fl 0106 bob 1000 old 29,12 draw 101 clear 3 db 31,13 101 save 0
+ggels:  2 fl 0106 bob 1000 old 36,19 draw 1 clear 101 db 39,19 1 save 0
+ggels:  3 fl 0106 bob 1000 old 43,14 draw 0 clear 0 db 47,13 0 save 0
+ggels: frame: 1C27231A 532DE60C
+ggels:  0 fl 0106 bob 1000 old 23,19 draw 2 clear 2 db 24,21 2 save 1
+ggels:  1 fl 0106 bob 1000 old 31,13 draw 101 clear 101 db 33,14 101 save 1
+ggels:  2 fl 0106 bob 1000 old 39,19 draw 1 clear 1 db 42,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 47,13 draw 0 clear 0 db 51,12 0 save 1
+ggels: frame: E95FF8D8 532DE60C
+ggels:  0 fl 0106 bob 1000 old 24,21 draw 2 clear 2 db 25,23 2 save 0
+ggels:  1 fl 0106 bob 1000 old 33,14 draw 101 clear 101 db 35,15 101 save 0
+ggels:  2 fl 0106 bob 1000 old 42,19 draw 1 clear 1 db 45,19 1 save 0
+ggels:  3 fl 0106 bob 1000 old 51,12 draw 0 clear 0 db 55,11 0 save 0
+ggels: frame: E95FF8D8 82DCF113
+ggels:  0 fl 0106 bob 1000 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0106 bob 1000 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 45,19 draw 1 clear 1 db 48,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 55,11 draw 0 clear 0 db 59,10 0 save 1
+ggels: RemIBob: 3D60D4EC 82DCF113
+ggels:  0 fl 0106 bob 1000 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 45,19 draw 1 clear 1 db 48,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 55,11 draw 0 clear 0 db 59,10 0 save 1
+ggels: RemIBob 100 3 2 0 101 back 101 0 2 3 100
+ggels: frame: 7A93320C 82DCF113
+ggels:  0 fl 0106 bob 1000 old 26,25 draw 101 clear 2 db 26,25 101 save 0
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 0 clear 1 db 48,19 0 save 0
+ggels:  3 fl 0106 bob 2400 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 3 2 0 101 back 101 0 2 3 100
+ggels: frame: 7A93320C 0CF4970C
+ggels:  0 fl 0106 bob 1000 old 26,25 draw 101 clear 101 db 26,25 101 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 0 clear 0 db 48,19 0 save 1
+ggels:  3 fl 0006 bob 2C00 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 2 0 101 back 101 0 2 100
+ggels: frame: 7A93320C 0CF4970C
+ggels:  0 fl 0106 bob 1000 old 26,25 draw 101 clear 101 db 26,25 101 save 0
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 0 clear 0 db 48,19 0 save 0
+ggels:  3 fl 0006 bob 2C00 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 2 0 101 back 101 0 2 100
+ggels: masks 0: 8DF72D5B 0000FFFF
+ggels: masks 1: 4D77BB96 0020FFDF
+ggels: masks 2: 754BDF5E 0000FFFF
+ggels: masks 3: 7B8BB50C 0020FFDE
+ggels: frame: 77B84243 85A79A23
+ggels:  0 fl 0106 bob 0000 old 21,15 draw 3 clear 3
+ggels:  1 fl 0106 bob 0000 old 27,11 draw 0 clear 0
+ggels:  2 fl 0106 bob 0000 old 33,19 draw 101 clear 101
+ggels:  3 fl 0106 bob 0000 old 39,15 draw 2 clear 2
+ggels: frame: 16C6C4B3 85A79A23
+ggels:  0 fl 0106 bob 0000 old 22,17 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 29,12 draw 3 clear 3
+ggels:  2 fl 0106 bob 0000 old 36,19 draw 101 clear 101
+ggels:  3 fl 0106 bob 0000 old 43,14 draw 0 clear 0
+ggels: frame: FB157A20 85A79A23
+ggels:  0 fl 0106 bob 0000 old 23,19 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 31,13 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 39,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 47,13 draw 0 clear 0
+ggels: frame: 60470D66 85A79A23
+ggels:  0 fl 0106 bob 0000 old 24,21 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 33,14 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 42,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 51,12 draw 0 clear 0
+ggels: frame: 1ACB87DF 85A79A23
+ggels:  0 fl 0106 bob 0000 old 25,23 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 35,15 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 45,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 55,11 draw 0 clear 0
+ggels: frame: CA834DD2 85A79A23
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 2 clear 2
+ggels:  1 fl 0106 bob 0000 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 59,10 draw 0 clear 0
+ggels: RemIBob: 51BA36AE 85A79A23
+ggels:  0 fl 0106 bob 0000 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 59,10 draw 0 clear 0
+ggels: RemIBob 100 3 2 0 101 back 101 0 2 3 100
+ggels: RemIBob 0: 2CAE9E02 85A79A23
+ggels:  0 fl 0006 bob 0800 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 1 clear 1
+ggels:  3 fl 0106 bob 0000 old 59,10 draw 0 clear 0
+ggels: RemIBob 0 100 3 2 101 back 101 2 3 100
+ggels: frame: 6689DED4 85A79A23
+ggels:  0 fl 0006 bob 0800 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 101 clear 101
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 101 back 101 2 100
+ggels: frame: 6689DED4 85A79A23
+ggels:  0 fl 0006 bob 0800 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 101 clear 101
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 101 back 101 2 100
+ggels: frame: 6689DED4 85A79A23
+ggels:  0 fl 0006 bob 0800 old 26,25 draw 2 clear 2
+ggels:  1 fl 0006 bob 0800 old 37,16 draw 101 clear 101
+ggels:  2 fl 0106 bob 0000 old 48,19 draw 101 clear 101
+ggels:  3 fl 0006 bob 0C00 old 59,10 draw 0 clear 0
+ggels: frame 100 2 101 back 101 2 100
+ggels: masks 0: 6E7CD096 0000FFFF
+ggels: masks 1: 453906A8 0010FB5E
+ggels: masks 2: D8E928C9 0000FFFF
+ggels: masks 3: 15D865F1 0020F7DF
+ggels: frame: 2EBB630E 002054C9
+ggels:  0 fl 0006 bob 1000 old 0,0 draw 3 clear -1 db 21,15 3 save 0
+ggels:  1 fl 0006 bob 1000 old 0,0 draw 0 clear -1 db 27,11 0 save 0
+ggels:  2 fl 0006 bob 1000 old 0,0 draw 101 clear -1 db 33,19 101 save 0
+ggels:  3 fl 0006 bob 1000 old 0,0 draw 2 clear -1 db 39,15 2 save 0
+ggels: frame: 2EBB630E CBE3B133
+ggels:  0 fl 0106 bob 1000 old 21,15 draw 2 clear 3 db 22,17 2 save 1
+ggels:  1 fl 0106 bob 1000 old 27,11 draw 3 clear 0 db 29,12 3 save 1
+ggels:  2 fl 0106 bob 1000 old 33,19 draw 101 clear 101 db 36,19 101 save 1
+ggels:  3 fl 0106 bob 1000 old 39,15 draw 0 clear 2 db 43,14 0 save 1
+ggels: frame: 19BC009E CBE3B133
+ggels:  0 fl 0106 bob 1000 old 22,17 draw 2 clear 2 db 23,19 2 save 0
+ggels:  1 fl 0106 bob 1000 old 29,12 draw 101 clear 3 db 31,13 101 save 0
+ggels:  2 fl 0106 bob 1000 old 36,19 draw 1 clear 101 db 39,19 1 save 0
+ggels:  3 fl 0106 bob 1000 old 43,14 draw 0 clear 0 db 47,13 0 save 0
+ggels: frame: 19BC009E 362702E5
+ggels:  0 fl 0106 bob 1000 old 23,19 draw 2 clear 2 db 24,21 2 save 1
+ggels:  1 fl 0106 bob 1000 old 31,13 draw 101 clear 101 db 33,14 101 save 1
+ggels:  2 fl 0106 bob 1000 old 39,19 draw 1 clear 1 db 42,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 47,13 draw 0 clear 0 db 51,12 0 save 1
+ggels: frame: 2E8BD5A9 362702E5
+ggels:  0 fl 0106 bob 1000 old 24,21 draw 2 clear 2 db 25,23 2 save 0
+ggels:  1 fl 0106 bob 1000 old 33,14 draw 101 clear 101 db 35,15 101 save 0
+ggels:  2 fl 0106 bob 1000 old 42,19 draw 1 clear 1 db 45,19 1 save 0
+ggels:  3 fl 0106 bob 1000 old 51,12 draw 0 clear 0 db 55,11 0 save 0
+ggels: frame: 2E8BD5A9 F200A5E0
+ggels:  0 fl 0106 bob 1000 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0106 bob 1000 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 45,19 draw 1 clear 1 db 48,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 55,11 draw 0 clear 0 db 59,10 0 save 1
+ggels: RemIBob: 542B7C7F F200A5E0
+ggels:  0 fl 0106 bob 1000 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 45,19 draw 1 clear 1 db 48,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 55,11 draw 0 clear 0 db 59,10 0 save 1
+ggels: RemIBob 100 3 2 0 101 back 101 0 2 3 100
+ggels: RemIBob 0: 09EEE46D F200A5E0
+ggels:  0 fl 0006 bob 1800 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 45,19 draw 1 clear 1 db 48,19 1 save 1
+ggels:  3 fl 0106 bob 1000 old 55,11 draw 0 clear 0 db 59,10 0 save 1
+ggels: RemIBob 0 100 3 2 101 back 101 2 3 100
+ggels: frame: F5454EA7 F200A5E0
+ggels:  0 fl 0006 bob 1800 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 101 clear 1 db 48,19 101 save 0
+ggels:  3 fl 0106 bob 2400 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 3 2 101 back 101 2 3 100
+ggels: frame: F5454EA7 2B7B2E1B
+ggels:  0 fl 0006 bob 1800 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 101 clear 101 db 48,19 101 save 1
+ggels:  3 fl 0006 bob 2C00 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 2 101 back 101 2 100
+ggels: frame: F5454EA7 2B7B2E1B
+ggels:  0 fl 0006 bob 1800 old 25,23 draw 2 clear 2 db 26,25 2 save 1
+ggels:  1 fl 0006 bob 1800 old 35,15 draw 101 clear 101 db 37,16 101 save 1
+ggels:  2 fl 0106 bob 1000 old 48,19 draw 101 clear 101 db 48,19 101 save 0
+ggels:  3 fl 0006 bob 2C00 old 59,10 draw 0 clear 0 db 59,10 0 save 0
+ggels: frame 100 2 101 back 101 2 100
+ggels: coll 1 1 1 0
+ggels: masks 0: DF171166 0000B9FF
+ggels: masks 1: 0D2C3BE7 00007FEF
+ggels: masks 2: 985DCA9C 0018BFBF
+ggels: masks 3: 156E9822 0000F9FF
+ggels: 0 at 47,21
+ggels: 1 at 16,36
+ggels: 2 at 19,50
+ggels: 3 at 29,41
+ggels: hit 1: 1 3
+ggels: hit 0: 2 2
+ggels: 0 at 75,45
+ggels: 1 at 27,18
+ggels: 2 at 27,11
+ggels: 3 at 12,26
+ggels: hit 1: 2 1
+ggels: hit 0: 0 10
+ggels: 0 at 1,5
+ggels: 1 at 42,14
+ggels: 2 at 37,10
+ggels: 3 at -4,50
+ggels: hit 0: 0 4
+ggels: hit 1: 2 1
+ggels: hit 0: 3 6
+ggels: 0 at 35,28
+ggels: 1 at -3,10
+ggels: 2 at 14,49
+ggels: 3 at 77,42
+ggels: hit 0: 1 4
+ggels: hit 0: 3 8
+ggels: hit 0: 2 2
+ggels: 0 at 72,18
+ggels: 1 at 62,29
+ggels: 2 at 1,6
+ggels: 3 at 66,16
+ggels: hit 0: 2 4
+ggels: hit 0: 3 8
+ggels: hit 3: 3 0
+ggels: hit 0: 0 8
+ggels: 0 at 76,-1
+ggels: 1 at 82,38
+ggels: 2 at 28,2
+ggels: 3 at 81,-3
+ggels: hit 0: 3 9
+ggels: hit 0: 0 9
+ggels: hit 0: 2 1
+ggels: hit 0: 1 8
+ggels: 0 at 77,27
+ggels: 1 at 46,7
+ggels: 2 at 72,22
+ggels: 3 at 11,33
+ggels: hit 0: 2 8
+ggels: hit 0: 0 8
+ggels: 0 at 65,14
+ggels: 1 at 36,-1
+ggels: 2 at 14,40
+ggels: 3 at 24,20
+ggels: hit 0: 1 1
+ggels: 0 at 76,24
+ggels: 1 at 64,-2
+ggels: 2 at -2,10
+ggels: 3 at 66,-1
+ggels: hit 0: 1 1
+ggels: hit 1: 1 3
+ggels: hit 0: 3 9
+ggels: hit 0: 2 4
+ggels: hit 0: 0 8
+ggels: 0 at 11,33
+ggels: 1 at 34,51
+ggels: 2 at 3,42
+ggels: 3 at 75,8
+ggels: hit 0: 3 8
+ggels: hit 0: 2 4
+ggels: hit 0: 1 2
+ggels: 0 at 84,49
+ggels: 1 at 25,48
+ggels: 2 at 72,18
+ggels: 3 at 67,32
+ggels: hit 0: 2 8
+ggels: hit 0: 3 8
+ggels: hit 0: 1 2
+ggels: hit 0: 0 10
+ggels: 0 at 54,40
+ggels: 1 at 84,12
+ggels: 2 at 55,24
+ggels: 3 at 78,-1
+ggels: hit 0: 3 9
+ggels: hit 0: 1 8
+ggels: hit 0: 2 8
+ggels: 0 at 49,46
+ggels: 1 at 29,46
+ggels: 2 at 39,14
+ggels: 3 at 42,5
+ggels: hit 0: 1 2
+ggels: hit 0: 0 2
+ggels: 0 at 27,35
+ggels: 1 at 82,40
+ggels: 2 at 49,10
+ggels: 3 at 1,51
+ggels: hit 0: 1 8
+ggels: hit 0: 3 6
+ggels: 0 at 14,-1
+ggels: 1 at 19,1
+ggels: 2 at 23,38
+ggels: 3 at 81,23
+ggels: hit 0: 0 1
+ggels: hit 1: 0 1
+ggels: hit 0: 1 1
+ggels: hit 0: 3 8
+ggels: 0 at 27,18
+ggels: 1 at 31,49
+ggels: 2 at 72,0
+ggels: 3 at 33,50
+ggels: hit 0: 2 9
+ggels: hit 0: 1 2
+ggels: hit 1: 1 3
+ggels: hit 0: 3 2
+ggels: 0 at 4,20
+ggels: 1 at 7,15
+ggels: 2 at 7,50
+ggels: 3 at 67,4
+ggels: hit 0: 3 8
+ggels: hit 0: 0 4
+ggels: hit 0: 2 2
+ggels: 0 at -4,5
+ggels: 1 at 5,37
+ggels: 2 at 0,26
+ggels: 3 at 42,6
+ggels: hit 0: 0 4
+ggels: hit 0: 2 4
+ggels: 0 at 59,13
+ggels: 1 at 29,34
+ggels: 2 at 41,26
+ggels: 3 at 36,22
+ggels: hit 3: 3 2
+ggels: 0 at 7,20
+ggels: 1 at 61,30
+ggels: 2 at 10,40
+ggels: 3 at 33,-3
+ggels: hit 0: 3 1
+ggels: 0 at 70,18
+ggels: 1 at 62,24
+ggels: 2 at 42,14
+ggels: 3 at 5,35
+ggels: hit 0: 0 8
+ggels: 0 at 67,23
+ggels: 1 at 59,34
+ggels: 2 at 24,18
+ggels: 3 at 12,32
+ggels: hit 0: 0 8
+ggels: 0 at 78,35
+ggels: 1 at 20,19
+ggels: 2 at 46,21
+ggels: 3 at 62,5
+ggels: hit 0: 0 8
+ggels: 0 at 60,38
+ggels: 1 at 29,10
+ggels: 2 at 49,24
+ggels: 3 at 37,48
+ggels: hit 0: 3 2
+ggels: masks 0: 4A01111B 0000FAFE
+ggels: masks 1: A19A4634 0000FFC7
+ggels: masks 2: 549571D9 0000FFFE
+ggels: masks 3: 4FC17B19 0000FDE9
+ggels: key 1 0 0
+ggels: AddAnimOb 100 3 0 101 back 101 0 3 100
+ggels: ob 1280,960 old 3,0 vel 40,-20 clock 77 head 0
+ggels:  comp 0 timer 1 next 3 prev -1 before 3 after -1 at 0,0
+ggels:  comp 1 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 0 before -1 after 0 at 0,0
+ggels: ob at 1320,940 clock 78
+ggels: comp 1 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 1 3 0 101 back 101 0 3 1 100
+ggels: ob 1320,940 old 1280,960 vel 45,-13 clock 78 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 2 next 3 prev -1 before 3 after -1 at 24,17
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 30,21
+ggels: frame: FE92F80C 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 0,0 draw -1 clear -1
+ggels:  1 fl 0106 bob 0002 old 24,17 draw 3 clear 3
+ggels:  2 fl 0006 bob 0002 old 0,0 draw -1 clear -1
+ggels:  3 fl 0106 bob 0002 old 30,21 draw 101 clear 101
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 1365,927 clock 79
+ggels: comp 1 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 1 3 101 back 101 3 1 100
+ggels: ob 1365,927 old 1320,940 vel 50,-6 clock 79 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 1 next 3 prev -1 before 3 after -1 at 24,17
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 30,21
+ggels: frame: FE92F80C 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 0,0 draw -1 clear -1
+ggels:  1 fl 0106 bob 0002 old 24,17 draw 3 clear 3
+ggels:  2 fl 0006 bob 0002 old 0,0 draw -1 clear -1
+ggels:  3 fl 0106 bob 0002 old 30,21 draw 101 clear 101
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 1415,921 clock 80
+ggels: comp 2 timer 3
+ggels: comp 3 timer 0
+ggels: Animate 100 2 1 3 101 back 101 3 1 2 100
+ggels: ob 1607,985 old 1365,927 vel 55,1 clock 80 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 3 next 3 prev -1 before 3 after -1 at 31,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 34,22
+ggels: frame: 3B48A2D3 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 0,0 draw -1 clear -1
+ggels:  1 fl 0006 bob 0C02 old 24,17 draw 3 clear 3
+ggels:  2 fl 0106 bob 0002 old 31,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 34,22 draw 101 clear 101
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: ob at 1662,986 clock 81
+ggels: comp 2 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 2 3 101 back 101 3 2 100
+ggels: ob 1662,986 old 1607,985 vel 60,8 clock 81 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 2 next 3 prev -1 before 3 after -1 at 32,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 35,22
+ggels: frame: 8D7BE49B 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 0,0 draw -1 clear -1
+ggels:  1 fl 0006 bob 0C02 old 24,17 draw 3 clear 3
+ggels:  2 fl 0106 bob 0002 old 32,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 35,22 draw 101 clear 101
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: ob at 1722,994 clock 82
+ggels: comp 2 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 2 3 101 back 101 3 2 100
+ggels: ob 1722,994 old 1662,986 vel 65,15 clock 82 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 1 next 3 prev -1 before 3 after -1 at 33,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 36,22
+ggels: frame: 33818EAA 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 0,0 draw -1 clear -1
+ggels:  1 fl 0006 bob 0C02 old 24,17 draw 3 clear 3
+ggels:  2 fl 0106 bob 0002 old 33,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 36,22 draw 101 clear 101
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: ob at 1787,1009 clock 83
+ggels: comp 0 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 0 2 3 101 back 101 3 2 0 100
+ggels: ob 1787,1009 old 1722,994 vel 70,22 clock 83 head 0
+ggels:  comp 0 timer 1 next 3 prev -1 before 3 after -1 at 28,16
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 0 before -1 after 0 at 37,22
+ggels: frame: FDD1430C 6A319F25
+ggels:  0 fl 0106 bob 0002 old 28,16 draw 3 clear 3
+ggels:  1 fl 0006 bob 0C02 old 24,17 draw 3 clear 3
+ggels:  2 fl 0006 bob 0C02 old 33,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 37,22 draw 101 clear 101
+ggels: drawn 100 0 3 101 back 101 3 0 100
+ggels: ob at 1857,1031 clock 84
+ggels: comp 1 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 1 0 3 101 back 101 3 0 1 100
+ggels: ob 1857,1031 old 1787,1009 vel 75,29 clock 84 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 2 next 3 prev -1 before 3 after -1 at 32,19
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 38,23
+ggels: frame: D7276EDA 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 28,16 draw 3 clear 3
+ggels:  1 fl 0106 bob 0002 old 32,19 draw 3 clear 3
+ggels:  2 fl 0006 bob 0C02 old 33,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 38,23 draw 101 clear 101
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 1932,1060 clock 85
+ggels: comp 1 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 1 3 101 back 101 3 1 100
+ggels: ob 1932,1060 old 1857,1031 vel 80,36 clock 85 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 1 next 3 prev -1 before 3 after -1 at 33,19
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 39,23
+ggels: frame: A0A7CD21 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 28,16 draw 3 clear 3
+ggels:  1 fl 0106 bob 0002 old 33,19 draw 3 clear 3
+ggels:  2 fl 0006 bob 0C02 old 33,20 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 39,23 draw 101 clear 101
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 2012,1096 clock 86
+ggels: comp 2 timer 3
+ggels: comp 3 timer 0
+ggels: Animate 100 2 1 3 101 back 101 3 1 2 100
+ggels: ob 2204,1160 old 1932,1060 vel 85,43 clock 86 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 3 next 3 prev -1 before 3 after -1 at 40,23
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 43,25
+ggels: frame: CD4D4F9A 6A319F25
+ggels:  0 fl 0006 bob 0C02 old 28,16 draw 3 clear 3
+ggels:  1 fl 0006 bob 0C02 old 33,19 draw 3 clear 3
+ggels:  2 fl 0106 bob 0002 old 40,23 draw 3 clear 3
+ggels:  3 fl 0106 bob 0002 old 43,25 draw 101 clear 101
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: masks 0: 23027798 0000FE97
+ggels: masks 1: FEF622F9 0000CFDB
+ggels: masks 2: 9067338A 00005BFA
+ggels: masks 3: E1C7A0B3 0000FFE7
+ggels: key 1 0 0
+ggels: AddAnimOb 100 3 0 101 back 101 0 3 100
+ggels: ob 1280,960 old 3,0 vel 40,-20 clock 77 head 0
+ggels:  comp 0 timer 1 next 3 prev -1 before 3 after -1 at 0,0
+ggels:  comp 1 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 0 before -1 after 0 at 0,0
+ggels: ob at 1320,940 clock 78
+ggels: comp 1 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 1 3 0 101 back 101 0 3 1 100
+ggels: ob 1320,940 old 1280,960 vel 45,-13 clock 78 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 2 next 3 prev -1 before 3 after -1 at 24,17
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 30,21
+ggels: frame: 57635E9D 0086AA75
+ggels:  0 fl 0006 bob 2402 old 0,0 draw -1 clear -1 db -32767,-32767 -1 save 0
+ggels:  1 fl 0006 bob 1002 old 0,0 draw 3 clear -1 db 24,17 3 save 0
+ggels:  2 fl 0006 bob 0002 old 0,0 draw -1 clear -1 db 0,0 -1 save 1
+ggels:  3 fl 0006 bob 1002 old 0,0 draw 101 clear -1 db 30,21 101 save 0
+ggels: drawn 100 0 1 3 101 back 101 3 1 0 100
+ggels: ob at 1365,927 clock 79
+ggels: comp 1 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 0 1 3 101 back 101 3 1 0 100
+ggels: ob 1365,927 old 1320,940 vel 50,-6 clock 79 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 1 next 3 prev -1 before 3 after -1 at 24,17
+ggels:  comp 2 timer 0 next -1 prev -1 before -1 after -1 at 0,0
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 30,21
+ggels: frame: 57635E9D 403AF4D1
+ggels:  0 fl 0006 bob 2C02 old 0,0 draw -1 clear -1 db -32767,-32767 -1 save 0
+ggels:  1 fl 0106 bob 1002 old 24,17 draw 3 clear 3 db 24,17 3 save 1
+ggels:  2 fl 0006 bob 0002 old 0,0 draw -1 clear -1 db 0,0 -1 save 1
+ggels:  3 fl 0106 bob 1002 old 30,21 draw 101 clear 101 db 30,21 101 save 1
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 1415,921 clock 80
+ggels: comp 2 timer 3
+ggels: comp 3 timer 0
+ggels: Animate 100 2 1 3 101 back 101 3 1 2 100
+ggels: ob 1607,985 old 1365,927 vel 55,1 clock 80 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 3 next 3 prev -1 before 3 after -1 at 31,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 34,22
+ggels: frame: BAF9615C 403AF4D1
+ggels:  0 fl 0006 bob 2C02 old 0,0 draw -1 clear -1 db -32767,-32767 -1 save 0
+ggels:  1 fl 0106 bob 2402 old 24,17 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  2 fl 0006 bob 1002 old 0,0 draw 3 clear -1 db 31,20 3 save 0
+ggels:  3 fl 0106 bob 1002 old 30,21 draw 101 clear 101 db 34,22 101 save 0
+ggels: drawn 100 1 2 3 101 back 101 3 2 1 100
+ggels: ob at 1662,986 clock 81
+ggels: comp 2 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 1 2 3 101 back 101 3 2 1 100
+ggels: ob 1662,986 old 1607,985 vel 60,8 clock 81 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 2 next 3 prev -1 before 3 after -1 at 32,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 35,22
+ggels: frame: BAF9615C 0091514A
+ggels:  0 fl 0006 bob 2C02 old 0,0 draw -1 clear -1 db -32767,-32767 -1 save 0
+ggels:  1 fl 0006 bob 2C02 old 24,17 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  2 fl 0106 bob 1002 old 31,20 draw 3 clear 3 db 32,20 3 save 1
+ggels:  3 fl 0106 bob 1002 old 34,22 draw 101 clear 101 db 35,22 101 save 1
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: ob at 1722,994 clock 82
+ggels: comp 2 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 2 3 101 back 101 3 2 100
+ggels: ob 1722,994 old 1662,986 vel 65,15 clock 82 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 1 next 3 prev -1 before 3 after -1 at 33,20
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 36,22
+ggels: frame: 7B5F2F19 0091514A
+ggels:  0 fl 0006 bob 2C02 old 0,0 draw -1 clear -1 db -32767,-32767 -1 save 0
+ggels:  1 fl 0006 bob 2C02 old 24,17 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  2 fl 0106 bob 1002 old 32,20 draw 3 clear 3 db 33,20 3 save 0
+ggels:  3 fl 0106 bob 1002 old 35,22 draw 101 clear 101 db 36,22 101 save 0
+ggels: drawn 100 2 3 101 back 101 3 2 100
+ggels: ob at 1787,1009 clock 83
+ggels: comp 0 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 0 2 3 101 back 101 3 2 0 100
+ggels: ob 1787,1009 old 1722,994 vel 70,22 clock 83 head 0
+ggels:  comp 0 timer 1 next 3 prev -1 before 3 after -1 at 28,16
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 0 before -1 after 0 at 37,22
+ggels: frame: 7B5F2F19 0FCBFC4C
+ggels:  0 fl 0006 bob 1002 old -32767,-32767 draw 3 clear -1 db 28,16 3 save 1
+ggels:  1 fl 0006 bob 2C02 old 24,17 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  2 fl 0106 bob 2402 old 33,20 draw 3 clear 3 db -32767,-32767 3 save 1
+ggels:  3 fl 0106 bob 1002 old 36,22 draw 101 clear 101 db 37,22 101 save 1
+ggels: drawn 100 2 0 3 101 back 101 3 0 2 100
+ggels: ob at 1857,1031 clock 84
+ggels: comp 1 timer 2
+ggels: comp 3 timer 0
+ggels: Animate 100 2 1 0 3 101 back 101 3 0 1 2 100
+ggels: ob 1857,1031 old 1787,1009 vel 75,29 clock 84 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 2 next 3 prev -1 before 3 after -1 at 32,19
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 38,23
+ggels: frame: E91F7ADA 0FCBFC4C
+ggels:  0 fl 0106 bob 2402 old 28,16 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  1 fl 0006 bob 1002 old -32767,-32767 draw 3 clear 3 db 32,19 3 save 1
+ggels:  2 fl 0006 bob 2C02 old 33,20 draw 3 clear 3 db -32767,-32767 3 save 1
+ggels:  3 fl 0106 bob 1002 old 37,22 draw 101 clear 101 db 38,23 101 save 0
+ggels: drawn 100 0 1 3 101 back 101 3 1 0 100
+ggels: ob at 1932,1060 clock 85
+ggels: comp 1 timer 1
+ggels: comp 3 timer 0
+ggels: Animate 100 0 1 3 101 back 101 3 1 0 100
+ggels: ob 1932,1060 old 1857,1031 vel 80,36 clock 85 head 1
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 1 next 3 prev -1 before 3 after -1 at 33,19
+ggels:  comp 2 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 3 timer 0 next -1 prev 1 before -1 after 1 at 39,23
+ggels: frame: E91F7ADA 006804B5
+ggels:  0 fl 0006 bob 2C02 old 28,16 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  1 fl 0106 bob 1002 old 32,19 draw 3 clear 3 db 33,19 3 save 0
+ggels:  2 fl 0006 bob 2C02 old 33,20 draw 3 clear 3 db -32767,-32767 3 save 1
+ggels:  3 fl 0106 bob 1002 old 38,23 draw 101 clear 101 db 39,23 101 save 1
+ggels: drawn 100 1 3 101 back 101 3 1 100
+ggels: ob at 2012,1096 clock 86
+ggels: comp 2 timer 3
+ggels: comp 3 timer 0
+ggels: Animate 100 2 1 3 101 back 101 3 1 2 100
+ggels: ob 2204,1160 old 1932,1060 vel 85,43 clock 86 head 2
+ggels:  comp 0 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 1 timer 0 next 3 prev -1 before 3 after -1 at -32767,-32767
+ggels:  comp 2 timer 3 next 3 prev -1 before 3 after -1 at 40,23
+ggels:  comp 3 timer 0 next -1 prev 2 before -1 after 2 at 43,25
+ggels: frame: E157B3DB 006804B5
+ggels:  0 fl 0006 bob 2C02 old 28,16 draw 3 clear 3 db -32767,-32767 3 save 0
+ggels:  1 fl 0106 bob 2402 old 33,19 draw 3 clear 3 db -32767,-32767 3 save 1
+ggels:  2 fl 0006 bob 1002 old -32767,-32767 draw 3 clear 3 db 40,23 3 save 0
+ggels:  3 fl 0106 bob 1002 old 39,23 draw 101 clear 101 db 43,25 101 save 0
+ggels: drawn 100 1 2 3 101 back 101 3 2 1 100
+ggels: masks 0: 71AA9CC9 0020384D
+ggels: masks 1: AC3826D8 0018D93F
+ggels: buffers 1 1
+ggels: VSprite's masks B7EB15F2 0000FB6D
+ggels: InitGMasks 71AA9CC9 0018D93F
+ggels: buffers 1 1
+ggels: InitGMasks 71AA9CC9 0018D93F
+ggels: end

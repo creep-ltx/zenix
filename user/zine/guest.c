@@ -7,6 +7,7 @@
 #include "hunk.h"
 #include "lvo.h"
 #include "zscreen.h"
+#include "zgels.h"
 #include "../../display/display.h"
 const char *zl_name40(const char *lib, unsigned offset);     /* lvo40.c */
 
@@ -505,9 +506,13 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
             snprintf(an, sizeof an, "%s", name);
         else
             snprintf(an, sizeof an, "LIBS:%s", name);
-        if (gx_path(an, p, sizeof p) < 0 || (gx_in_wb(p) && wb_not(bn)))
+        int in = gx_path(an, p, sizeof p) >= 0 && !(gx_in_wb(p) && wb_not(bn));
+        if (in)
+            seg = gx_loadseg(p, msg, sizeof msg);
+        if (!seg && (!in || strstr(msg, "no such file")) && !strchr(name, ':') && gx_path(name, p, sizeof p) >= 0)
+            in = 1, seg = gx_loadseg(p, msg, sizeof msg);       /* then the current folder's (23.23, as AmigaOS 3.2) */
+        if (!in)
             return 0;
-        seg = gx_loadseg(p, msg, sizeof msg);
         if (!seg && strstr(msg, "no such file"))
             return 0;
     }
@@ -694,7 +699,7 @@ const struct zc_ops *gx_zcon(void)
  * loads zscreen.library, gives it the runtime's half and copies its vectors (-36 on) into those slots ---- */
 extern void gx_zscreen(void);
 static const u16 zs_ilvo[] = { 198, 66, 612, 282, 552, 378, 384, 390, 474, 162, 792, 768, 774, 780 };
-static const u16 zs_glvo[] = { 792, 798, 726, 732, 756, 1050, 588, 966, 972, 942 };
+static const u16 zs_glvo[] = { 792, 798, 726, 732, 756, 1050, 588, 966, 972, 942, 594, 372, 378, 366, 546, 540, 408, 414, 420, 426 };
 #define ZS_NI (sizeof zs_ilvo / 2)
 #define ZS_NG (sizeof zs_glvo / 2)
 const struct zs_ops *gx_zs;
@@ -733,6 +738,40 @@ static void zs_need(void)
     gx_zs = o;
     gx_watch();
 }
+/* graphics' GELs on demand (23.24): zgels.library's vectors, their slots loaded as the screens' are */
+static const u16 gl_glvo[] = { 96, 102, 108, 114, 120, 126, 132, 138, 144, 150, 156, 162, 168, 174, 600 };
+#define GL_N (sizeof gl_glvo / 2)
+static int gl_slot(const u8 *base, u32 off)
+{
+    for (u32 i = 0; base == G.gfx && i < GL_N; i++)
+        if (off == gl_glvo[i])
+            return 1;
+    return 0;
+}
+static void gl_vsprites(u8 *vp, u8 **v, u32 n)
+{
+    if (gx_zs)                          /* (without a screen of its own there is nothing they could be shown on) */
+        gx_zs->vsprites(vp, v, n);
+}
+static void gl_need(void)
+{
+    static struct zgels_rt rt;
+    static int tried;
+    if (tried++)
+        return;
+    rt = (struct zgels_rt){ ZGELS_ABI, G.gfx, gl_vsprites };
+    u32 lib = lib_file("zgels.library", 1, 0);
+    if (lib)
+        lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
+    if (!lib || !gx_libcall(lib - 30, lib, 0, (u32)&rt, 0, 0)) {
+        dprintf(2, "zine: %s called a GELs function, and /lib/zine/libs/zgels.library could not be loaded (or is not this "
+                "runtime's)\n", G.name);
+        sys_exit(3);
+    }
+    for (u32 i = 0; i < GL_N; i++)
+        memcpy(G.gfx - gl_glvo[i], (u8 *)lib - 36 - 6 * i, 6);
+    sys3(103, GUEST_CACHE_OP, 0, 0);
+}
 /* gstub.S's gx_zscreen: ret is the slot + 6 (in intuition's or graphics' table) */
 static int zs_slot(u8 *base, u32 off)
 {
@@ -747,6 +786,10 @@ void gx_zscreen_load(u32 ret);
 void gx_zscreen_load(u32 ret)
 {
     u32 slot = ret - 6;
+    if (slot < (u32)G.gfx && gl_slot(G.gfx, (u32)G.gfx - slot)) {
+        gl_need();
+        return;
+    }
     u32 ni = P16(G.intui, ZO_Library_lib_NegSize), ng = P16(G.gfx, ZO_Library_lib_NegSize);
     if (!((slot < (u32)G.intui && slot >= (u32)G.intui - ni && zs_slot(G.intui, (u32)G.intui - slot)) ||
           (slot < (u32)G.gfx && slot >= (u32)G.gfx - ng && zs_slot(G.gfx, (u32)G.gfx - slot)))) {
@@ -768,7 +811,9 @@ u32 g_SetFunction(u8 *lib, s32 off, u32 fn)
             if ((s16)off == -(s32)bo_lvo[i])
                 gx_boopsi_need(1);
     if ((lib == G.intui || lib == G.gfx) && zs_slot(lib, (u32)-(s16)off))
-        zs_need();                      /* (a screen slot patched before its first call: its real vector first) */
+        zs_need();
+    if (gl_slot(lib, (u32)-(s16)off))
+        gl_need();                      /* (a slot patched before its first call: its real vector first) */
     u8 *slot = lib + (s16)off;
     u32 old = P16(slot, 0) == 0x4EF9 ? P32(slot, 2) : (u32)slot;   /* (a "jsr stop" slot: the slot itself, which
                                                                      * stops as the call it is) */
@@ -862,6 +907,8 @@ static void bases(void)
         P16(G.intui, -(s32)zs_ilvo[i]) = 0x4EB9, P32(G.intui, -(s32)zs_ilvo[i] + 2) = (u32)gx_zscreen;
     for (u32 i = 0; i < ZS_NG; i++)
         P16(G.gfx, -(s32)zs_glvo[i]) = 0x4EB9, P32(G.gfx, -(s32)zs_glvo[i] + 2) = (u32)gx_zscreen;
+    for (u32 i = 0; i < GL_N; i++)      /* the GELs (23.24) */
+        P16(G.gfx, -(s32)gl_glvo[i]) = 0x4EB9, P32(G.gfx, -(s32)gl_glvo[i] + 2) = (u32)gx_zscreen;
     G.lib[0] = G.exec, G.lib[1] = G.dos, G.lib[2] = G.gfx, G.lib[3] = G.intui;
     extern const struct { s16 lib; u16 lvo; u32 fn; } gx_more[];       /* 22.7: the further calls (gmore.S) */
     for (u32 i = 0; gx_more[i].lib >= 0; i++)
@@ -1048,6 +1095,20 @@ void gx_signal(int sig, u32 d1, u32 *f)
         f[17] = h;
         return;
     }
+    /* a trap with the task's own handler (tc_TrapCode, 23.23): exec gives it the vector's number, then the frame, on a
+     * supervisor stack; its rte comes back to the program's stack, which it may have moved (move An,usp) */
+    static u32 tsp, *tstk;
+    h = vec - 33 < 15 && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
+    if (h && !(h & 1) && (tstk || (tstk = (u32 *)gx_alloc(4096, MEMF_PUBLIC)))) {
+        tsp = r[15];
+        u32 sp = r[15] = (u32)tstk + 4096 - 12;
+        *(u32 *)sp = vec;
+        *(u16 *)(sp + 4) = f[18] & 0x1F;
+        *(u32 *)(sp + 6) = pc;
+        *(u16 *)(sp + 10) = (u16)(vec * 4);
+        f[17] = h;
+        return;
+    }
     if (vec == 8) {                     /* the privilege violation: what Supervisor()'s functions and old programs do */
         if ((op & 0xFFF8) == 0x40C0) {  /* move sr,Dn: the user byte */
             r[op & 7] = (r[op & 7] & 0xFFFF0000u) | (f[18] & 0x1F);
@@ -1069,7 +1130,16 @@ void gx_signal(int sig, u32 d1, u32 *f)
             u32 usp = r[15];
             f[18] = *(const u16 *)usp & 0x1F;
             f[17] = *(const u32 *)(usp + 2);
-            r[15] = usp + 8;
+            r[15] = tsp ? tsp : usp + 8;
+            tsp = 0;
+            return;
+        }
+        if (tsp && (op & 0xFFF0) == 0x4E60) {   /* move An,usp; move usp,An */
+            if (op & 8)
+                r[8 + (op & 7)] = tsp;
+            else
+                tsp = r[8 + (op & 7)];
+            f[17] = pc + 2;
             return;
         }
         if (op == 0x007C || op == 0x027C || op == 0x46FC) {     /* ori, andi, move #imm to sr: the condition codes */

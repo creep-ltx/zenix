@@ -13,6 +13,7 @@
 #include "../../usys.h"
 #include "../../../display/proto.h"
 #include "../zscreen.h"
+#include "../zgels.h"
 
 int zerrno;                             /* (usys.h's system calls set it) */
 
@@ -134,6 +135,7 @@ struct zw {                             /* a window on a custom screen, or a scr
     u8 pend;                            /* activated at its first request (the runtime knows its id by then) */
     struct dpyptr *ptr;                 /* (21.3) its own pointer (WS_POINTER from the runtime, a copy), 0 none */
 };
+struct zcop { u16 y, x, reg, pad; u32 rgb; };    /* from line y, pixel x: colour reg */
 struct zs {
     u8 used, mode;                      /* mode 1: a D55 screen; 2: the fallback window */
     u8 *sc, *dri, *mem;                 /* the Screen, its DrawInfo; mem the one block holding them (memsize) */
@@ -192,6 +194,9 @@ struct zs {
     u32 looked, drew;                   /* ... when that was; when the program last drew through the system */
     u16 every;                          /* ... ticks between two looks */
     u8 own;                             /* ... 255: the program writes the planes itself; else looks that found nothing, to 8 */
+    struct zcop *cop;                   /* (23.23) the ViewPort's user Copper list: its colours down the screen, or 0 */
+    u32 ncop, ucsum;                    /* ... how many, the list's sum when it was read */
+    u16 copmax;                         /* ... what the D55 screen was opened with */
     u8 penref[256];                     /* (21.5) ObtainPen's pens: how many hold each (255: exclusive) */
 };
 static struct zs *scrs[NSCR];          /* each allocated while it is open (none in the library's file) */
@@ -652,10 +657,30 @@ static u16 bplcon1(const struct zs *s)
     u32 v = (q >> 2 & 15) | (q & 3) << 8 | (q >> 6 & 3) << 10;
     return (u16)((v | v << 4) & 0xFFFF);
 }
-static int hscroll_set(const struct zs *s)     /* the one-instruction list: BPLCON1 */
+/* the screen's Copper list: BPLCON1 of a wide one, then the user list's colours (23.23: a wait where the place is another) */
+static int copper_set(const struct zs *s)
 {
-    struct dpycop c = { CO_SCROLL, bplcon1(s), 0, 0 };
-    return rt->dpy(DPY_SCR_SET, SS_COPPER, (u32)&c, 1, 0);
+    struct dpycop one = { CO_SCROLL, bplcon1(s), 0, 0 }, *l = &one;
+    u32 n = s->hscroll ? 1 : 0;
+    if (!s->ncop)
+        return rt->dpy(DPY_SCR_SET, SS_COPPER, (u32)l, n, 0);
+    if (!(l = (struct dpycop *)AllocVec((s->ncop * 2 + 1) * sizeof *l, MEMF_PUBLIC)))
+        return -ENOMEM;
+    if (n)
+        l[0] = one;
+    int y = -1, x = -1, ncol = conminfo & CONMI_AGA ? 256 : 32;
+    for (const struct zcop *c = s->cop, *e = c + s->ncop; c < e; c++) {
+        if (c->y >= s->showh)
+            break;
+        if (c->reg >= ncol)
+            continue;
+        if (c->y != y || c->x != x)
+            y = c->y, x = c->x, l[n++] = (struct dpycop){ CO_WAIT, c->y, c->x, 0 };
+        l[n++] = (struct dpycop){ CO_COLOUR, c->reg, (u16)(c->rgb >> 16), (u16)c->rgb };
+    }
+    int e = n <= s->copmax ? rt->dpy(DPY_SCR_SET, SS_COPPER, (u32)l, n, 0) : -EINVAL;
+    FreeVec(l);
+    return e;
 }
 static int d55_open(struct zs *s, int front)
 {
@@ -666,7 +691,7 @@ static int d55_open(struct zs *s, int front)
     q.flags = (unsigned short)((s->lace ? DPYSF_LACE : 0) | (s->ham ? DPYSF_HAM | (s->depth == 8 ? DPYSF_HAMTOP : 0) : 0) | (s->ehb ? DPYSF_EHB : 0) |
                                DPYSF_MOTION | DPYSF_BACK | (nopointer ? 0 : DPYSF_POINTER) |
                                (s->hscroll ? DPYSF_SCROLL : 0));
-    q.ncop = s->hscroll ? 1 : 0;
+    q.ncop = s->copmax = (u16)(s->ncop * 2 + 1 > DPYSCR_COPMAX ? DPYSCR_COPMAX : s->ncop ? s->ncop * 2 + 1 : s->hscroll ? 1 : 0);
     q.planes = s->base, q.bytes = s->rsize, q.pstride = s->pstride, q.bpr = s->bpr;
     q.ncol = (unsigned short)(s->ncol > 256 ? 256 : s->ncol), q.palette = (unsigned)s->pal;
     int r = rt->dpy(DPY_SCREEN, (u32)&q, 0, 0, 0);
@@ -681,8 +706,8 @@ static int d55_open(struct zs *s, int front)
         return r;
     d55 = s;
     infront = 0;
-    if (s->hscroll)
-        hscroll_set(s);
+    if (s->copmax)
+        copper_set(s);
     if ((r = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0)) < 0) {
         rt->dpy(DPY_SCR_CLOSE, 0, 0, 0, 0);     /* (never shown from the region's base, its header) */
         d55 = 0;
@@ -971,9 +996,8 @@ static void line32l(const u8 *const *p, int n, int b, int b1, const u32 *t, u32 
  * the pixel before, so a line starts at its first byte */
 static const u32 spread[16] = { 0, 1, 0x100, 0x101, 0x10000, 0x10001, 0x10100, 0x10101, 0x1000000, 0x1000001, 0x1000100,
                                 0x1000101, 0x1010000, 0x1010001, 0x1010100, 0x1010101 };
-static void line32(const struct zs *s, int y, int b0, int b1, u32 *o)
+static void line32(const struct zs *s, const u32 *t, int y, int b0, int b1, u32 *o)
 {
-    const u32 *t = s->argb;
     const u8 *p[8];
     int n = s->depth;
     for (int k = 0; k < n; k++)
@@ -1015,8 +1039,25 @@ static void line32(const struct zs *s, int y, int b0, int b1, u32 *o)
         }
     }
 }
+/* (23.23) the colours of line y, from the screen's and what its user Copper list has set down to there: k how far the
+ * list is taken, t the table (the screen's own without a list) */
+static const u32 *line_colours(const struct zs *s, int y, u32 *k, u32 *t)
+{
+    if (!s->ncop)
+        return s->argb;
+    if (!*k)
+        zl_copy(t, s->argb, 256 * 4);
+    for (; *k < s->ncop && s->cop[*k].y <= y - s->ry; (*k)++) {
+        const struct zcop *c = &s->cop[*k];
+        t[c->reg] = 0xFF000000u | c->rgb;
+        if (s->ehb && c->reg < 32)
+            t[c->reg + 32] = 0xFF000000u | (c->rgb >> 1 & 0x7F7F7Fu);
+    }
+    return t;
+}
 #define LINEB (1536 + 16)               /* a line converted whole (HAM, a scroll off a byte): view_of's widest */
-static u32 *lineb;                      /* ... its pixels, allocated at the first */
+static void spr_draw(const struct zs *s, R r, u32 *pic);
+static u32 *lineb;                      /* ... its pixels, then a line's colours, allocated at the first */
 static void flush32(struct zs *s)       /* the changed part converted, then drawn at its size */
 {
     R v = rect(s->rx, s->ry, s->rx + s->vw, s->ry + s->vh);
@@ -1024,26 +1065,31 @@ static void flush32(struct zs *s)       /* the changed part converted, then draw
     if (empty(r))
         return;
     u32 *pic = s->argb + 256;
+    u32 k = 0, *ct = lineb ? lineb + LINEB : 0;
     int off = s->rx & 7;                /* (scrolled off a byte: a line converted whole and moved) */
-    if (!off && !s->ham) {
+    if ((off || s->ham || s->ncop) && !lineb && (lineb = (u32 *)AllocVec((LINEB + 256) * 4, MEMF_PUBLIC)))
+        ct = lineb + LINEB;
+    if (!off && !s->ham && (ct || !s->ncop)) {
         int b0 = r.x0 >> 3, b1 = (r.x1 + 7) >> 3, last = (s->rx + s->vw) >> 3;
         int tail = b1 > last;           /* (a width that is no whole byte: its last pixels by themselves) */
         for (int y = r.y0; y < r.y1; y++) {
             u32 *o = pic + (u32)(y - s->ry) * s->vw, end[8];
-            line32(s, y, b0, tail ? last : b1, o + (b0 * 8 - s->rx));
+            const u32 *t = line_colours(s, y, &k, ct);
+            line32(s, t, y, b0, tail ? last : b1, o + (b0 * 8 - s->rx));
             if (tail) {
-                line32(s, y, last, last + 1, end);
+                line32(s, t, y, last, last + 1, end);
                 for (int i = 0, x = last * 8 - s->rx; x < s->vw; x++, i++)
                     o[x] = end[i];
             }
         }
-    } else if (lineb || (lineb = (u32 *)AllocVec(LINEB * 4, MEMF_PUBLIC)))
+    } else if (lineb)
         for (int y = r.y0; y < r.y1; y++) {     /* a byte at a time through a line of its own: HAM's from the part's left edge, as the chips do */
             u32 *o = pic + (u32)(y - s->ry) * s->vw, *t = lineb;
-            line32(s, y, s->rx >> 3, (s->rx + s->vw + 7) >> 3, t);
+            line32(s, line_colours(s, y, &k, ct), y, s->rx >> 3, (s->rx + s->vw + 7) >> 3, t);
             for (int x = 0; x < s->vw; x++)
                 o[x] = t[off + x];
         }
+    spr_draw(s, r, pic);
     struct dpypixels q;
     zero(&q, sizeof q);
     q.size = sizeof q, q.format = PIXF_ARGB32, q.scale = 1;
@@ -1137,6 +1183,124 @@ static void relink(void)
     P32(rt->intui, IB_ActiveScreen) = (u32)(infront && d55 ? d55->sc : front_scr && front_scr->mode == 2 ? front_scr->sc : wb);
 }
 
+static u32 c12(u16 v);
+/* ---- hardware sprites (23.23): SimpleSprites (posctldata 0, height 4, x 6, y 8, num 10; the NDK's graphics/sprite.h),
+ * 16 lores pixels wide in the colours 16 on (each pair three of its own), drawn over a deep desktop window's picture. A
+ * screen of the display's own does not show them: said once ---- */
+#define NSPR (8 + ZGELS_VS)              /* the hardware's, then zgels.library's VSprites (23.24: their words and colours) */
+static struct zspr { u8 *ss; struct zs *s; s16 x, y; u16 h; const u16 *img, *col; } sprs[NSPR];
+static u8 sprs_taken = 1;               /* (0 is the mouse pointer's) */
+static R spr_rect(const struct zspr *p) /* where it is on the BitMap */
+{
+    int w = 16 << (p->s->super ? 2 : p->s->hires ? 1 : 0), x = p->x + p->s->rx, y = p->y + p->s->ry;
+    return rect(x, y, x + w, y + (p->h << (p->s->lace ? 1 : 0)));
+}
+static void spr_mark(struct zs *s)
+{
+    for (int i = 0; i < NSPR; i++)
+        if (sprs[i].s == s)
+            mark(s, isect(spr_rect(&sprs[i]), srect(s)));
+}
+static void spr_draw(const struct zs *s, R r, u32 *pic)        /* those over the lines of r, the lower numbers in front */
+{
+    int sx = s->super ? 2 : s->hires ? 1 : 0, sy = s->lace ? 1 : 0;
+    for (int i = NSPR - 1; i >= 0; i--) {
+        const struct zspr *p = &sprs[i];
+        if (p->s != s)
+            continue;
+        const u16 *d = p->img ? p->img - 2 : p->ss ? (const u16 *)P32(p->ss, 0) : 0;
+        if (!d || ((u32)d & 1))
+            continue;
+        for (int y = p->y < r.y0 - s->ry ? r.y0 - s->ry : p->y; y < p->y + (p->h << sy) && y < r.y1 - s->ry; y++) {
+            const u16 *q = d + 2 + 2 * ((y - p->y) >> sy);
+            for (int k = 0; k < 16 << sx; k++) {
+                int b = 15 - (k >> sx), c = (q[0] >> b & 1) | (q[1] >> b & 1) << 1, x = p->x + k;
+                if (c && x >= 0 && x < s->vw)
+                    pic[y * s->vw + x] = 0xFF000000u | (p->col ? c12(p->col[c - 1]) : s->pal[16 + (i >> 1) * 4 + c]);
+            }
+        }
+    }
+}
+/* GetSprite(ss a0, num d0) (-408), FreeSprite(num d0) (-414), ChangeSprite(vp a0, ss a1, data a2) (-420), MoveSprite(vp
+ * a0, ss a1, x d0, y d1) (-426): the place in the ViewPort's own pixels; vp 0, the View: the screen in front */
+s32 c_GetSprite(u8 *ss, s16 num)
+{
+    s32 n = num;
+    if (n < 0)
+        for (n = 1; n < 8 && (sprs_taken >> n & 1); n++) ;
+    if (n > 7 || (n && (sprs_taken >> n & 1)))
+        n = -1;
+    if (ss)
+        P16(ss, 10) = (u16)n;
+    if (n >= 0)
+        sprs_taken |= (u8)(1u << n), sprs[n].s = 0, sprs[n].ss = 0;
+    return n;
+}
+static void spr_off(struct zspr *p)
+{
+    struct zs *s = p->s;
+    R r;
+    if (!s)
+        return;
+    r = spr_rect(p), p->s = 0;
+    mark(s, isect(r, srect(s)));
+}
+void c_FreeSprite(s16 n)
+{
+    if (n > 0 && n < 8)
+        spr_off(&sprs[n]), sprs_taken &= (u8)~(1u << n);
+}
+static void spr_said(const struct zs *s)
+{
+    static u8 said;
+    if (!s->deep && !said++)
+        say("its hardware sprites are not shown on this screen (they are in a window of Zenith's)");
+}
+/* zgels.library's VSprites (gels.h: y 22, x 24, height 26, ImageData 36, SprColors 48): lores pixels of the screen */
+static void c_vsprites(u8 *vp, u8 **v, u32 n)
+{
+    struct zs *s = vp ? of_vpcm(vp) : front_scr;
+    if (!s)
+        return;
+    for (u32 i = 0; i < ZGELS_VS; i++)
+        if (sprs[8 + i].s == s)
+            spr_off(&sprs[8 + i]);
+    for (u32 i = 0, k = 8; i < n && k < NSPR; k++)
+        if (!sprs[k].s) {
+            const u8 *q = v[i++];
+            if (!P32(q, 36) || !P32(q, 48))
+                continue;
+            spr_said(s);
+            sprs[k] = (struct zspr){ 0, s, (s16)((s16)P16(q, 24) << (s->super ? 2 : s->hires ? 1 : 0)),
+                                     (s16)((s16)P16(q, 22) << (s->lace ? 1 : 0)), P16(q, 26), (const u16 *)P32(q, 36), (const u16 *)P32(q, 48) };
+            mark(s, isect(spr_rect(&sprs[k]), srect(s)));
+        }
+}
+void c_MoveSprite(u8 *vp, u8 *ss, s16 x, s16 y)
+{
+    if (!ss)
+        return;
+    P16(ss, 6) = (u16)x, P16(ss, 8) = (u16)y;
+    u32 n = P16(ss, 10);
+    struct zs *s = vp ? of_vpcm(vp) : front_scr;
+    if (!n || n > 7 || !(sprs_taken >> n & 1))
+        return;
+    struct zspr *p = &sprs[n];
+    spr_off(p);
+    if (!s || !P32(ss, 0))
+        return;
+    spr_said(s);
+    *p = (struct zspr){ ss, s, x, y, P16(ss, 4), 0, 0 };
+    mark(s, isect(spr_rect(p), srect(s)));
+}
+void c_ChangeSprite(u8 *vp, u8 *ss, u32 data)
+{
+    if (!ss)
+        return;
+    P32(ss, 0) = data;
+    c_MoveSprite(vp, ss, (s16)P16(ss, 6), (s16)P16(ss, 8));
+}
+
 /* ---- the colours ---- */
 static u32 rgb24(u32 r, u32 g, u32 b) { return (r >> 24) << 16 | (g >> 24) << 8 | b >> 24; }
 static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] changed: shown */
@@ -1145,11 +1309,15 @@ static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] change
         return;
     for (int i = first; i < first + n; i++)
         col4(s, i, &s->ctab[i]);
-    if (s->mode == 1 && d55 == s)
-        rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)n << 16, (u32)&s->pal[first], 0);
-    else if (s->mode == 2)
+    if (s->mode == 1 && d55 == s) {     /* (the server has the screen's own colours, no more) */
+        int m = first + n > s->ncol ? s->ncol - first : n;
+        if (m > 0)
+            rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)m << 16, (u32)&s->pal[first], 0);
+    } else if (s->mode == 2)
         s->recol = 1;                   /* (what it changes is looked for once, before the next picture: a program that
                                          * sets 256 colours one at a time had the whole screen searched 256 times) */
+    if (first + n > 16)
+        spr_mark(s);
     if (first <= 19 && first + n > 17 && s->active && s->active->ptr)
         show_ptr(s);                    /* (21.3: the pointer's colours) */
 }
@@ -1159,10 +1327,11 @@ static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
     struct zs *s = of_vpcm(vpcm);
     if (!s)
         return -1;
-    if (first >= (u32)s->ncol || !rgb)
-        return s->ncol;
-    if (n > (u32)s->ncol - first)
-        n = (u32)s->ncol - first;
+    u32 have = s->ncol < 32 ? 32 : (u32)s->ncol;        /* (a ColorMap has 32 at least: the sprites', 23.23) */
+    if (first >= have || !rgb)
+        return (int)have;
+    if (n > have - first)
+        n = have - first;
     int same = 1;                       /* (the colours it has already, loaded again: nothing to show) */
     for (u32 i = 0; i < n; i++, rgb += 3) {
         u32 c = s->pal[first + i];
@@ -1173,7 +1342,7 @@ static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
     }
     if (set && !same)
         pal_set(s, (int)first, (int)n);
-    return s->ncol;
+    return (int)have;
 }
 /* the palette a new screen starts with: the Workbench's first four, then the default's, the pointer's 17-19 */
 static const u16 defpal[32] = { 0xAAA, 0x000, 0xFFF, 0x68B, 0x999, 0xBBB, 0xBA9, 0xFBA, 0x000, 0xD22, 0x0B0, 0xEE0,
@@ -2985,7 +3154,7 @@ static int c_publock(u8 *sc, int d)
     return s->locks;
 }
 static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush,
-                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree, c_uncover, c_wrote };
+                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree, c_uncover, c_wrote, c_vsprites };
 
 /* zs_setup (-30, private): the runtime's half; the answer the library's */
 u32 c_zs_setup(const struct zs_rt *r)
@@ -3039,6 +3208,11 @@ u32 c_CloseScreen(u8 *sc)
             d55_open(front_scr, 1);
     }
     relink();
+    for (int i = 0; i < NSPR; i++)
+        if (sprs[i].s == s)
+            sprs[i].s = 0;
+    if (s->cop)
+        FreeVec(s->cop);
     fontclose(s);
     FreeVec(s->mem);
     FreeVec(s);
@@ -3086,7 +3260,7 @@ static void scroll(struct zs *s)
     s->ry = ry, s->rx = rx;
     mark(s, srect(s));                  /* (its window; nothing for a screen of the display's own) */
     if (d55 == s) {
-        int r1 = dx ? hscroll_set(s) : 0, r2 = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0);
+        int r1 = dx ? copper_set(s) : 0, r2 = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0);
         if (rt->debug || r1 < 0 || r2 < 0) {
             char m[100], *p = str(m, "screen scrolled to ");
             p = num(p, (u32)rx), p = str(p, ","), p = num(p, (u32)ry);
@@ -3096,12 +3270,93 @@ static void scroll(struct zs *s)
         }
     }
 }
-u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) scroll(s); return 0; }
+/* ---- user Copper lists (23.23): UCopperListInit, CMove, CWait, CBump, FreeCopList, FreeVPortCopLists (graphics) are
+ * ucop.h's. MakeScreen and RethinkDisplay read the ViewPort's list (UCopIns, 20): what it does to the colours is shown,
+ * by the display's own Copper list on a screen of its own, line by line in a deep desktop's window; its other registers are
+ * said once with ZINE_GDEBUG ---- */
+static u32 zx_AllocMem(u32 n, u32 f) { return AllocVec(n, f); }
+static void zx_FreeMem(u32 p, u32 n) { (void)n; FreeVec((void *)p); }
+static u32 c_TypeOfMem(u32 a) { u32 r[14] = { [A(1)] = a }; return zl_call(zl_sys, -534, r); }
+#include "../ucop.h"
+/* the list's instructions in turn; into the colours at o when it is there; the colours it sets, *sum of all it holds */
+static u32 ucop_read(const struct zs *s, struct zcop *o, u32 *sum)
+{
+    const u8 *ucl = (const u8 *)P32(s->sc, SC_ViewPort + 20);
+    u32 n = 0, h = 0, con3 = 0;
+    int y = 0, x = 0;
+    u16 hi[32] = { 0 };                 /* (LOCT writes the low four bits: the high ones are the last MOVE's) */
+    for (u32 g = 0; ucl && c_TypeOfMem((u32)ucl) && g < 64; ucl = (const u8 *)P32(ucl, 0), g++)
+        for (const u8 *cl = (const u8 *)P32(ucl, 4); cl_mine(cl) && n < 4096; cl = (const u8 *)P32(cl, 0)) {
+            const u16 *i = (const u16 *)P32(cl, 12);
+            for (u32 c = P16(cl, 28); c-- && n < 4096; i += 3) {
+                h = (h << 5 | h >> 27) ^ ((u32)i[0] << 30) ^ ((u32)i[1] << 16 | i[2]);
+                if ((i[0] & 3) == 1) {          /* a wait: beam lines of the ViewPort, the copper's horizontal position */
+                    int v = (s16)i[1] * (s->lace ? 2 : 1), p = (i[2] & 0xFE) * 2 - 0x81;
+                    if (s->hires)
+                        p *= 2;
+                    if (p < 0)
+                        p = 0;
+                    if (p >= s->showw)
+                        p = 0, v += s->lace ? 2 : 1;
+                    if (v > y || (v == y && p > x))     /* (never back: the beam is past it) */
+                        y = v, x = p;
+                } else if (!(i[0] & 3) && (i[1] & 0x1FE) == 0x106)
+                    con3 = i[2];
+                else if (!(i[0] & 3) && (i[1] & 0x1FE) >= 0x180 && (i[1] & 0x1FE) < 0x1C0) {
+                    u32 r = ((i[1] & 0x1FEu) - 0x180) / 2, v = i[2] & 0xFFF;
+                    u32 rgb = c12((u16)v);
+                    if (con3 & 0x200)
+                        rgb = (c12(hi[r]) & 0xF0F0F0u) | (rgb & 0x0F0F0Fu);
+                    else
+                        hi[r] = (u16)v;
+                    if (o)
+                        o[n] = (struct zcop){ (u16)y, (u16)(o && s->mode == 1 ? x : 0), (u16)(r + (con3 >> 13) * 32), 0, rgb };
+                    if (o && s->mode != 1 && x > s->showw / 2)
+                        o[n].y = (u16)(y + 1);  /* (a window's picture changes colours at a line's start) */
+                    n++;
+                }
+            }
+        }
+    *sum = h ^ n;
+    return n;
+}
+static void ucop(struct zs *s)
+{
+    u32 sum, n = 0;
+    if (P32(s->sc, SC_ViewPort + 20) || s->ncop)
+        n = ucop_read(s, 0, &sum);
+    else
+        return;
+    if (n == s->ncop && sum == s->ucsum)
+        return;
+    struct zcop *c = n ? (struct zcop *)AllocVec(n * sizeof *c, MEMF_PUBLIC) : 0;
+    if (!c)
+        n = 0;
+    else
+        ucop_read(s, c, &sum);
+    if (s->cop)
+        FreeVec(s->cop);
+    s->cop = c, s->ncop = n, s->ucsum = sum;
+    mark(s, srect(s));
+    if (d55 != s)
+        return;
+    int r = 0;
+    if (n * 2 + 1 > s->copmax && s->copmax < DPYSCR_COPMAX) {   /* (opened without room for them: opened again) */
+        int f = infront;
+        d55_close();
+        r = d55_open(s, f);
+    } else
+        r = copper_set(s);
+    static u8 said;
+    if (r < 0 && !said++)
+        say("the display refused the colours of its Copper list");
+}
+u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) ucop(s), scroll(s); return 0; }
 u32 c_RethinkDisplay(void)
 {
     for (int i = 0; i < NSCR; i++)
         if (scrs[i])
-            scroll(scrs[i]);
+            ucop(scrs[i]), scroll(scrs[i]);
     return 0;
 }
 void c_ScrollVPort(u8 *vp) { struct zs *s = of_vpcm(vp); if (s) scroll(s); }

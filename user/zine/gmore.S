@@ -148,10 +148,6 @@ gm_getcc:
     MORE 2, 330, g_Flood, 4, %a1, %d2, %d0, %d1
     MORE 2, 360, g_InitView, 1, %a1
     MORE 2, 384, g_VBeamPos, 0
-    ENTRY 2, 408, gm_true               /* GetSprite: none free (-1) */
-    ENTRY 2, 414, gm_nop
-    ENTRY 2, 420, gm_nop
-    ENTRY 2, 426, gm_nop
     ENTRY 2, 444, gm_nop                /* SyncSBitMap, CopySBitMap */
     ENTRY 2, 450, gm_nop
     MORE 2, 570, c_GetColorMap, 1, %d0
@@ -168,6 +164,7 @@ gm_getcc:
     MORE 2, 774, g_WritePixelLine8, 5, %a0, %d0, %d1, %d2, %a2
     MORE 2, 780, g_ReadPixelArray8, 6, %a0, %d0, %d1, %d2, %d3, %a2
     MORE 2, 786, g_WritePixelArray8, 6, %a0, %d0, %d1, %d2, %d3, %a2
+    MORE 2, 804, g_WeighTAMatch, 2, %a0, %a1
     ENTRY 2, 816, gm_one                /* ExtendFont */
     ENTRY 2, 822, gm_nop                /* StripFont */
     MORE 2, 888, g_SetChipRev, 0

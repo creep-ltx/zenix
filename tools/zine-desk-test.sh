@@ -12,6 +12,8 @@
 #  - the guest started in a window, no question, ended 0
 #  - a guest that changes its window's title all the time: Zenith paints nothing of its own frame over the window (two
 #    dumps, only the guest's few colours in it)
+#  - hardware sprites on a program's own screen in a window (d57 23.23): gsmore's yellow one shown, moved, gone;
+#    a VSprite (23.24)
 #  - zine with /dev/null as standard input (not the console) refused with the plain message
 # The screenshots are kept as OUT/amiga-*.png (and copied to ZD_SHOTS when it is set).
 # usage: tools/zine-desk-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -46,6 +48,7 @@ ZINE_GDEBUG=1 /bin/zine -g /tests/zine/gplay hang > /root/zx/title.txt 2>&1 &
 until [ -s /root/zx/title3.raw ]; do sleep 1; done
 kill -9 $(ps | awk '/guest/ { print $1 }')
 EOF
+printf '#!/bin/sh\nZINE_GDEBUG=1 /bin/zine -w /tests/zine/gsmore > /root/zx/spr.txt 2>&1\n' > "$D/r-spr.sh"
 # ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
 cat > "$D/s.txt" <<'EOF'
 session
@@ -76,6 +79,22 @@ run /bin/sh /root/zx/r-nocon.sh
 sleep 3000
 key 0x45
 sleep 800
+run /bin/sh /root/zx/r-spr.sh
+waitpixel 120 470 280 000000 2
+key 0x21
+waitpixel 30 470 280 FFFF00 2
+dump /root/zx/spr1.raw
+key 0x21
+waitpixel 30 470 360 FFFF00 2
+dump /root/zx/spr2.raw
+key 0x21
+waitpixel 30 470 360 000000 2
+dump /root/zx/spr3.raw
+key 0x34
+waitpixel 30 470 440 00FFFF 2
+key 0x34
+waitpixel 30 470 440 000000 2
+key 0x10
 run /bin/sh /root/zx/r-title.sh
 waitpixel 120 200 80 778899 2
 dump /root/zx/title1.raw
@@ -91,7 +110,7 @@ EOF
 {
     echo "mkdir /root/zx"; echo "mkdir /.config"; echo "mkdir /.config/zdesk"
     echo "write $D/amiga /.config/zdesk/amiga"
-    for f in s.txt r-nocon.sh r-title.sh; do echo "write $D/$f /root/zx/$f"; done
+    for f in s.txt r-nocon.sh r-title.sh r-spr.sh; do echo "write $D/$f /root/zx/$f"; done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
@@ -112,11 +131,12 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in amiga-list amiga-ask amiga-back title1 title2; do
+for f in amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /root/zx/spr.txt $OUT/spr.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/nocon.txt $OUT/nocon.txt" "$B/zenix.hdf" >/dev/null 2>&1
 grep -a 'zenith-amiga: \|^zine: \|display: ' "$L" | sed 's/^/  /' | head -60
 
@@ -177,6 +197,27 @@ EOF
 )
 case $r in clean*) ok "a guest changing its title: nothing of Zenith's frame over its window ($r)" ;;
 *) no "a guest changing its title: ${r:-no answer}" ;; esac
+r=$(python3 - "$OUT"/spr[123].raw 2>&1 <<'EOF'
+import sys
+got = []
+for f in sys.argv[1:]:
+    d = open(f, "rb").read()
+    p = [(i // 4 % 800, i // 4 // 800) for i in range(0, len(d) - 3, 4) if d[i + 1:i + 4] == b"\xff\xff\x00"]
+    got.append((min(p)[0], min(y for _, y in p), max(p)[0] + 1, max(y for _, y in p) + 1, len(p)) if p else None)
+if len(got) != 3 or not got[0] or not got[1] or got[2]:
+    sys.exit("yellow at %s" % got)
+a, b = got[:2]
+w, h = a[2] - a[0], a[3] - a[1]
+full = a[4] == w * h and b[4] == a[4]
+print("%s: %d x %d at %d,%d, then %d,%d" % ("shown" if full and h >= 20 and w >= 16 and b[0] == a[0] and b[1] - a[1] == 2 * h
+      else "wrong", w, h, a[0], a[1], b[0], b[1]))
+EOF
+)
+case $r in shown*) ok "a hardware sprite over a program's screen in a window, moved, gone when freed ($r)" ;;
+*) no "a hardware sprite in a window: ${r:-no answer}" ;; esac
+has "waitpixel 470 440 00ffff: shown" && has "waitpixel 470 440 000000: shown" &&
+    ok "a VSprite (zgels.library) in its own colour there, gone when it is off the list" ||
+    no "a VSprite: $(grep -a 'waitpixel 470 440' "$L" | head -2)"
 grep -q "zine: not allowed here (only at the Amiga's own console, or from the desktop's Amiga Programs)" "$OUT/nocon.txt" &&
     grep -q 'status 1' "$OUT/nocon.txt" && ok "zine without the console as standard input is refused, status 1" ||
     no "the refusal: $(cat "$OUT/nocon.txt" 2>/dev/null | head -2)"
