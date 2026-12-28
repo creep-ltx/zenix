@@ -3801,3 +3801,10 @@ and given back (16 KB were kept before) and no longer limits its edges. `ggfx` c
 (`shapes`).
 
 Tried the same day: Time (every gadget), ShowConfig, Clock.
+
+### 23.13 Devices and resources on exec's lists (2026-12-28: AmigaOS 3.2's ShowConfig)
+
+Programs look for a device or a resource by its name on `SysBase`'s DeviceList and ResourceList; ZINE's own were on neither, and
+ShowConfig's pages were empty. Each is now put there when it is made: timer.device and console.device at the start, input.device,
+audio.device, battclock.resource and the CIAs when first opened. A device from a file is added by `InitResident`, as exec
+does, unless its name is there already (console.device's file). `gcalls` checks both lists.

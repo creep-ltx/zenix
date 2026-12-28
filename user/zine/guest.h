@@ -344,7 +344,7 @@ extern u8 *gx_audio;                    /* gres.c: audio.device's base, made whe
 s32 gx_audio_open(u8 *io);
 void gx_audio_close(u8 *io);
 void g_AudioBeginIO(u8 *io);
-u8 *gx_base_new(const char *name, u32 slots, u32 possize, const u16 *lvo, void (*const *fn)(void), u32 n);
+u8 *gx_base_new(const char *name, u8 type, u32 slots, u32 possize, const u16 *lvo, void (*const *fn)(void), u32 n);
 void gx_softint(u8 *port);              /* gexec.c: a PA_SOFTINT port's interrupt code run (17.5) */  /* 1: an active BOOPSI gadget took the press (17.7) */
 void gx_gad_motion(struct gw *g, int x, int y, u32 qual);
 int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual);             /* 1: the active string gadget took it */

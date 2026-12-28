@@ -246,10 +246,8 @@ static u32 battclock(void)
     static const u16 lvo[] = { 6, 12, 18 };
     static void (*const fn[])(void) = { gs_lnop, gs_ReadBattClock, gs_lnop };
     static u8 *b;
-    if (!b) {
-        b = gx_base_new("battclock.resource", 3, 64, lvo, fn, 3);
-        P8(b, ZO_Node_ln_Type) = 8;     /* NT_RESOURCE */
-    }
+    if (!b)
+        b = gx_base_new("battclock.resource", NT_RESOURCE, 3, 64, lvo, fn, 3);
     return (u32)b;
 }
 
@@ -262,8 +260,7 @@ u32 g_OpenResource(const char *name)
         if (!cia[i]) {
             static const u16 lvo[] = { 6, 12, 18, 24 };
             static void (*const fn[])(void) = { gs_AddICRVector, gs_RemICRVector, gs_AbleICR, gs_SetICR };
-            u8 *b = cia[i] = gx_base_new(cname[i], 4, 64, lvo, fn, 4);
-            P8(b, ZO_Node_ln_Type) = 8;     /* NT_RESOURCE */
+            cia[i] = gx_base_new(cname[i], NT_RESOURCE, 4, 64, lvo, fn, 4);
         }
         return (u32)cia[i];
     }
@@ -313,8 +310,7 @@ s32 gx_audio_open(u8 *io)
         extern void gs_ABeginIO(void), gs_lnop(void);
         static const u16 lvo[] = { 30, 36 };
         static void (*const fn[])(void) = { gs_ABeginIO, gs_lnop };
-        gx_audio = gx_base_new("audio.device", 6, 64, lvo, fn, 2);
-        P8(gx_audio, ZO_Node_ln_Type) = 3;      /* NT_DEVICE */
+        gx_audio = gx_base_new("audio.device", NT_DEVICE, 6, 64, lvo, fn, 2);
     }
     const u8 *map = (const u8 *)P32(io, 34);
     u32 n = P32(io, 38);

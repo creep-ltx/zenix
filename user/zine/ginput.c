@@ -130,8 +130,7 @@ u8 *gx_input_dev(void)
     static const u16 lv[] = { 30, 36, 42 };
     static void (*const fn[])(void) = { gs_InputBeginIO, gs_lnop, gs_PeekQualifier };
     if (!gx_inputdev) {
-        gx_inputdev = gx_base_new("input.device", 10, 64, lv, fn, 3);
-        P8(gx_inputdev, ZO_Node_ln_Type) = NT_DEVICE;
+        gx_inputdev = gx_base_new("input.device", NT_DEVICE, 10, 64, lv, fn, 3);
         hands.head = (struct znode *)&hands.tail, hands.tail = 0, hands.tailpred = (struct znode *)&hands.head;
     }
     return gx_inputdev;

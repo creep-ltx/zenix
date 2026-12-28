@@ -352,9 +352,17 @@ static u8 *base_new(const char *name, u32 slots, u32 possize, const u16 *lvo, vo
     return b;
 }
 
-u8 *gx_base_new(const char *name, u32 slots, u32 possize, const u16 *lvo, void (*const *fn)(void), u32 n)
+/* a device's or a resource's base on exec's list, where programs look for one by its name */
+static u8 *listed(u8 *b, u8 type)
 {
-    u8 *b = base_new(name, slots, possize, lvo, fn, n);
+    P8(b, ZO_Node_ln_Type) = type;
+    c_Enqueue((struct zlist *)(G.exec + (type == NT_DEVICE ? ZO_ExecBase_DeviceList : ZO_ExecBase_ResourceList)), (struct znode *)b);
+    return b;
+}
+/* type: NT_DEVICE or NT_RESOURCE */
+u8 *gx_base_new(const char *name, u8 type, u32 slots, u32 possize, const u16 *lvo, void (*const *fn)(void), u32 n)
+{
+    u8 *b = listed(base_new(name, slots, possize, lvo, fn, n), type);
     sys3(103, GUEST_CACHE_OP, 0, 0);    /* (made while the program runs: its jump table is new code) */
     return b;
 }
@@ -839,7 +847,7 @@ static void bases(void)
     for (int i = 0; i < 6; i++)
         G.lib[6 + i] = base_new(libname[6 + i], zb_mlibs[i].slots, 64, zb_mlibs[i].lvo, zb_mlibs[i].fn, zb_mlibs[i].n);
     G.lib[12] = gx_timer = base_new(libname[12], 11, 64, tim_lvo, tim_fn, sizeof tim_lvo / 2);
-    P8(gx_timer, ZO_Node_ln_Type) = NT_DEVICE;
+    listed(gx_timer, NT_DEVICE);
     G.nlib = G_NLIB;
     /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
     extern void gs_NewLayerInfo(void), gs_DisposeLayerInfo(void), gs_InitLayers(void), gs_CreateUpfront(void),
@@ -859,7 +867,7 @@ static void bases(void)
     static void (*const cd_fn[])(void) = { gs_RawKeyConvert }, (*const km_fn[])(void) = { gs_RawKeyConvert, gs_MapANSI };
     extern u8 *gx_console;
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
-    P8(gx_console, ZO_Node_ln_Type) = NT_DEVICE;
+    listed(gx_console, NT_DEVICE);
     gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 2));
     /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */
     extern void gs_lzero(void);

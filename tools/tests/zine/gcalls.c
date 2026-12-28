@@ -585,6 +585,11 @@ int gmain(void)
         C(Dos, -192, _r[D1] = (u32)ds), t0 = C((void *)bc, -12, _r[D0] = 0);
     ds[0] = ds[0] * 86400 + ds[1] * 60 + ds[2] / 50;
     ok("battclock", bc && t0 - ds[0] <= 2, t0, ds[0]);
+    /* exec's lists hold them, once each, with their types (23.13): programs look there by name */
+    u32 dl = (u32)Sys + 350, rl = (u32)Sys + 336;
+    u32 td = C(Sys, -276, _r[A0] = dl, _r[A1] = (u32)"timer.device");
+    ok("timer.device listed", td && *(u8 *)(td + 8) == 3 && !C(Sys, -276, _r[A0] = td, _r[A1] = (u32)"timer.device"), td, 0);
+    ok("battclock listed", C(Sys, -276, _r[A0] = rl, _r[A1] = (u32)"battclock.resource") == bc && *(u8 *)(bc + 8) == 8, bc, 0);
     /* CIA-A's counter runs while the program has a vertical blank server: half a second of a busy loop at most 3 s */
     static u8 vs[22];
     vs[8] = 2, *(u32 *)(vs + 18) = (u32)vblank;

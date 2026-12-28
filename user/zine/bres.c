@@ -19,6 +19,7 @@
 
 #define LIBLIST ((struct zlist *)(RES_EXEC + ZO_ExecBase_LibList))
 #define RESLIST ((struct zlist *)(RES_EXEC + ZO_ExecBase_ResourceList))
+#define DEVLIST ((struct zlist *)(RES_EXEC + ZO_ExecBase_DeviceList))
 #define LIBF_CHANGED 2
 #define RTC_MATCHWORD 0x4AFC
 #define RTF_AUTOINIT 0x80
@@ -168,6 +169,8 @@ u32 c_InitResident(const u8 *rt, u32 seg)
             c_AddLibrary((struct zlib *)lib);
         else if (rt[12] == NT_RESOURCE)
             c_AddResource((struct znode *)lib);
+        else if (rt[12] == NT_DEVICE && !c_FindName(DEVLIST, (const char *)((struct znode *)lib)->name))
+            c_Enqueue(DEVLIST, (struct znode *)lib);    /* (console.device's file: its name is the runtime's own there) */
     }
     return lib;
 }
