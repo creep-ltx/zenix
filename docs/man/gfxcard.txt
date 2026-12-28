@@ -59,8 +59,8 @@ NOTES
     does it for good. The modes are screenprefs -l's. A card without a
     Zenix driver keeps zenixboot RTG's hand-over of the desktop
     (docs/d43-rtg.md). The Picasso II driver is verified in FS-UAE only;
-    the PiStorm's has not run on a Pi yet (docs/d65-native-rtg.md, "On
-    the PiStorm").
+    the PiStorm's runs on a PiStorm A1200 (docs/d70-zenith.md section
+    31).
 
 EXAMPLES
     dmesg | grep card

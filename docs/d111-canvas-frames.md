@@ -1,4 +1,4 @@
-# D111: canvas frames from the program's memory, and the blitter on chip screens (design note, not built)
+# D111: canvas frames from the program's memory, and the blitter on chip screens (design note)
 
 Status: *built* (D113, render round 10, 2026-12-19; section 4 says how, docs/d94-render.md section 21 the figures);
 approved by the partner (D111's note, D113's go). First *proposed* in render round 9 (docs/d94-render.md section 20). Hardware use is

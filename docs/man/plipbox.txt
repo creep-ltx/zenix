@@ -85,11 +85,10 @@ NOTES
     The box's own serial console (its USB port on a PC) shows what it
     does and has its settings; Zenix does not need it.
 
-    Not yet tried on a real plipbox: FS-UAE has none, so the protocol
-    is tested on the PC against a model of the box's firmware, and in
-    FS-UAE only what the driver does with nothing on the port
-    (tools/eth-test.sh l). DESIGN D39 (docs/d39-plipbox.md) has the
-    first steps on the A1200.
+    Works with a real plipbox on an A1200 (2026-11-04; docs/d39-plipbox.md
+    section 13). FS-UAE has none, so the protocol is otherwise tested on
+    the PC against a model of the box's firmware, and in FS-UAE only what
+    the driver does with nothing on the port (tools/eth-test.sh l).
 
 SEE ALSO
     netd(8), ifconfig(8), ne2000(4), a2065(4), genet(4)

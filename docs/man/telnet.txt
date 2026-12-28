@@ -61,9 +61,9 @@ DESCRIPTION
     when it is the same file, names beginning with a dot refused. When
     the board waits for files, telnet asks "send which files?" on the
     bottom row (names separated by spaces; Return with none, or Esc,
-    tells the board no) and starts sz(1). Progress is shown on the bottom
-    row, what happened to each file as a line. Ctrl-X five times, or
-    Ctrl-] and c, cancels a transfer. Without the binary mode (a board
+    tells the board no) and starts sz (rz(1)). Progress is shown on the
+    bottom row, what happened to each file as a line. Ctrl-X five times,
+    or Ctrl-] and c, cancels a transfer. Without the binary mode (a board
     that refuses it) every control character is escaped (rz -e, sz -e).
 
     The phone book: ~/.phonebook, one place a line,

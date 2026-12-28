@@ -66,8 +66,7 @@ NOTES
     the size it really got (80 columns of 8 x 8 and a frame do not fit the
     640-pixel screen: zdesk makes it 78 or 79); a later resize is told by
     SIGWINCH,
-    which the full-screen programs here (Ahiru, Sumi, ctop) do not follow
-    yet.
+    which the full-screen programs here (Ahiru, Sumi, ctop) follow.
 
 SEE ALSO
     zdesk(1), displayd(8), zenith-term(1) (Zenith's terminal: smooth fonts,

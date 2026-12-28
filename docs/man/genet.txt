@@ -72,10 +72,10 @@ DIAGNOSTICS
     for.
 
 NOTES
-    Not yet tried on the real A1200 (the owner's checklist is
-    docs/a1200-checklist-network.md): tested on the PC against a model
-    of the chip and the PHY (tools/genet-test.sh) and, in FS-UAE, only
-    that it refuses cleanly where there is no GENET. No interrupts, no
+    Runs on a real PiStorm A1200 (CM4; speeds measured there
+    2026-12-26). Also tested on the PC against a model of the chip and
+    the PHY (tools/genet-test.sh) and, in FS-UAE, that it refuses
+    cleanly where there is no GENET. No interrupts, no
     checksum offload, no multicast, no promiscuous mode, no jumbo
     frames (at most 1,500 bytes of packet). Only GENET v5 (Pi 4, CM4,
     Pi 400); a PHY that is not a Broadcom BCM54xx is used with its

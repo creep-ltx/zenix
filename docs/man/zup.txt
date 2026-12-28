@@ -161,17 +161,17 @@ NOTES
     The bundle lies in memory that is no process's own: zup copies what it
     writes through its own buffers (a system call would refuse a pointer
     into the bundle). Only the root filesystem is changed; /home and other
-    mounts are not touched. Signatures are not checked yet: whoever can
-    write the boot partition can replace the kernel anyway, and the
-    checksums catch damage, not a deliberate fake. The formats (bundle,
-    manifest, journal) are described in docs/architecture.md section 3,
-    "Updates". Verified on the PC (tools/zup-host-test.sh: refusals, the
-    three-way compare, a power cut before each change, the way back; and on
-    the real ext2 server, a power cut after each block write; the same
-    for -f, -r and a takes hand-over, with the prev set checked byte for
-    byte). A zup -f or -r cut by a power cut is finished or rolled back
-    by zup at the next start (its messages say which; it leaves no result
-    line and no note: zpkg can simply run again).
+    mounts are not touched. zup itself checks no signature: zpkg
+    (packages) and zenixboot (the system bundle) do, before zup sees them.
+    zup's checksums catch damage, not a deliberate fake. The formats
+    (bundle, manifest, journal) are described in docs/architecture.md
+    section 3, "Updates". Verified on the PC (tools/zup-host-test.sh:
+    refusals, the three-way compare, a power cut before each change, the
+    way back; and on the real ext2 server, a power cut after each block
+    write; the same for -f, -r and a takes hand-over, with the prev set
+    checked byte for byte). A zup -f or -r cut by a power cut is finished
+    or rolled back by zup at the next start (its messages say which; it
+    leaves no result line and no note: zpkg can simply run again).
     A test build (UDIAG=-DDIAG_SLOWZUP) hangs when it runs as the second
     stage, for boot's time-limit test (tools/update-test.sh slowzup).
     Every message is on the console the moment zup says it (one write

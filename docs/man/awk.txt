@@ -82,18 +82,19 @@ EXAMPLES
 NOTES
     system() runs the command in awk's process group (the shell's job):
     Ctrl+C reaches both.
-    Numbers are doubles computed in software (Zenix uses no FPU), so heavy
-    arithmetic is slow on a real 68020. Whole numbers print in full up to
-    16 digits (as gawk); larger ones use CONVFMT/OFMT (%.6g). The stack is
-    fixed at 64 KB: a program nested very deeply (endless recursion,
-    hundreds of nested parentheses) stops with "nested too deeply" and
-    status 2 instead of crashing. An RS of more than one character, the
-    gawk extensions (BEGINFILE, regex RS, gensub, arrays of arrays,
-    @include) and locales are not supported. Regular expressions are the
-    extended ones of grep -E; they have no back-references. Running out of
-    memory ends awk with "awk: out of memory". A printf or sprintf
-    field width or precision (also one given with *) is at most 4096: a
-    larger one stops awk with "field width too large" and status 2.
+    Numbers are doubles computed in software (awk is built without FPU
+    code), so heavy arithmetic is slow on a real 68020. Whole numbers
+    print in full up to 16 digits (as gawk); larger ones use CONVFMT/OFMT
+    (%.6g). The stack is fixed at 64 KB: a program nested very deeply
+    (endless recursion, hundreds of nested parentheses) stops with "nested
+    too deeply" and status 2 instead of crashing. An RS of more than one
+    character, the gawk extensions (BEGINFILE, regex RS, gensub, arrays of
+    arrays, @include) and locales are not supported. Regular expressions
+    are the extended ones of grep -E; they have no back-references.
+    Running out of memory ends awk with "awk: out of memory". A printf or
+    sprintf field width or precision (also one given with *) is at most
+    4096: a larger one stops awk with "field width too large" and status
+    2.
 
 EXIT STATUS
     0, the value given to exit, or 2 for a syntax error, an unreadable

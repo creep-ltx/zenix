@@ -118,8 +118,8 @@ NOTES
     (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At
     most 16 files are open. Not built: a side panel of the folder's
     files (the Open window and the tabs do that), the mouse wheel (Zenix
-    has none yet). Not on a real card yet: every time measured is an
-    emulator's.
+    has none yet). Times on a PiStorm A1200's card:
+    docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), zenith-term(1), tcc(1), make(1), edit(1)

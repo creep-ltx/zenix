@@ -41,10 +41,11 @@ EXIT STATUS
 NOTES
     The command runs in nice's process group, the shell's job: Ctrl+C
     and Ctrl+Z reach both.
-    The command is looked up in $PATH like the shell does. There is no
-    CPU-time accounting, so a lower priority means "runs when nothing
-    better is ready", not "a smaller share" as on Linux: a busy program
-    at nice 0 keeps one at nice 5 from running at all until it waits.
+    The command is looked up in $PATH like the shell does. The scheduler
+    goes by priority alone, not by shares of CPU time, so a lower priority
+    means "runs when nothing better is ready", not "a smaller share" as on
+    Linux: a busy program at nice 0 keeps one at nice 5 from running at
+    all until it waits.
 
 SEE ALSO
     renice(1), ps(1), sh(1)

@@ -9,7 +9,7 @@ SYNOPSIS
 DESCRIPTION
     A test server in the network server's place on port "net" (DESIGN
     D19 step 3): the kernel starts it at the first socket call, as it
-    will start netd. It answers the kernel's requests from a small table
+    starts netd. It answers the kernel's requests from a small table
     as netd does: every request at once, done or -EAGAIN, with the
     socket's new ready bits in the same call; changes to other sockets
     are pushed once a turn. Its network is a loopback of stream sockets

@@ -25,8 +25,8 @@ DESCRIPTION
 
     Each page is a plain text file. The pages for most programs are made
     when the system disk is built, from the comment at the top of the
-    program's source; pages written by hand (sh, edit, less and others in
-    the rootfs/usr/man directory) replace those.
+    program's source; pages written by hand (docs/man in the source)
+    replace those.
 
 OPTIONS
     --color[=when], --colour[=when]

@@ -52,8 +52,8 @@ EXIT STATUS
     The number of checks that failed.
 
 NOTES
-    Calls the kernel's SYS_sock directly: libz's BSD socket functions
-    come with the network server (D19 step 4). Ports 7001-7100 and 8100
+    Calls the kernel's SYS_sock directly: libz's BSD socket
+    functions are user/zsock.c. Ports 7001-7100 and 8100
     are used; tools/sock-test.sh runs every check in the emulator.
 
 SEE ALSO

@@ -71,7 +71,8 @@ KEYS
     Esc cancels (clears the search, keeps the old display size) and,
     with nothing to cancel, closes the window, Ctrl-Up and Ctrl-Down
     the previous and next pane, Shift-Up and Shift-Down a page, Ctrl-Z
-    Undo, F1 or Help the keys, Ctrl-Q closes.
+    Undo, F1 or Help the keys, Ctrl-Q or Ctrl-W
+    closes.
     In a field the keys are the kit's fields' keys (the search takes
     Ctrl-A too):
     Ctrl-A chooses the whole text (typing, Backspace or Del replaces

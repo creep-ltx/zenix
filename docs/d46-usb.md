@@ -3,8 +3,9 @@
 Roadmap block 6, "USB" (docs/ROADMAP.md "The order of work", approved by the owner 2026-10-25). Revision 2,
 2026-11-12, branch `usb`, after two independent reviews of revision 1 and two code reviews (section 12) and the partner's answers (section
 8), which changed the scope from keyboards and mice to USB sticks. Steps U1 and U3 (section 9: the controller, then
-sticks read-only) are built on this branch against a model of the controller and a stick on the PC; **nothing has run
-on real hardware.** No emulator offers USB on an Amiga, so every line of a USB driver can only be proved on a real
+sticks read-only) are built on this branch against a model of the controller and a stick on the PC; **nothing had run
+on real hardware when this was written** (since: the controller's self-test on the partner's A1200, 2026-12-25,
+docs/d130-emu68-mmu.md 7.2; still no stick). No emulator offers USB on an Amiga, so every line of a USB driver can only be proved on a real
 machine, and real-hardware time is scarce: this note says what to build so the first run on the partner's PiStorm is
 short and every step of it says what it found. Each fact is marked *verified* (seen on the real machine, its card or a
 file from it), *read* (from a source named next to it) or *proposed* (this note's choice).

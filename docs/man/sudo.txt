@@ -57,10 +57,11 @@ NOTES
     Add someone with "gpasswd -a NAME wheel", remove them with
     "gpasswd -d NAME wheel".
 
-    Zenix runs without an MMU, so users and permissions keep people and
-    programs from changing each other's files by mistake, through every
-    file and system call; they cannot stop a program written to poke
-    another's memory.
+    Without memory protection (no MMU: the stock A1200) users and
+    permissions keep people and programs from changing each other's
+    files by mistake, through every file and system call; they cannot
+    stop a program written to poke another's memory. With an MMU memory
+    protection is on (zenixboot(8), MMU=).
 
 SEE ALSO
     su(1), gpasswd(8), useradd(8), passwd(1), id(1)

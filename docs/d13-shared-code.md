@@ -1,6 +1,7 @@
 # D13: shared libraries and shared program code (design note, revision 3)
 
-Status: **ready to build (revision 3, 2026-10-25),** after a first review and a second look (both independent). Approved
+Status: **stage 1 built (section 14). Stage 2 (section 9) was not built as written: shared libraries came later as
+D72 (libzt).** Revision 3 (2026-10-25), after a first review and a second look (both independent). Approved
 by the owner on 2026-10-24 as the step after D11 and before the self-updates; the owner's standing order of 2026-10-24
 says to build it without waiting for them, the A1200 measurements excepted. The short version is in
 [DESIGN.md](DESIGN.md) D13. Facts marked *measured* were taken with the project's own cross compiler (gcc 16.1,

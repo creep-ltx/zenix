@@ -42,9 +42,10 @@ EXAMPLE (the numbers will differ)
         ...
 
 NOTES
-    Zenix has room for 32 processes in all (a login and a shell on each of
-    the ten consoles, the servers and the commands they run), so ps shows
-    at most 32 lines.
+    Zenix has room for 64 processes in all, 32 on a machine without fast
+    RAM (zenixboot(8), PROCS=): a login and a shell on each of the ten
+    consoles, the servers and the commands they run. ps shows no more
+    lines than that.
     The idle process (pid 0) is listed first, with no level. boot is
     pid 1, diskd pid 2 and the root's server pid 3 on a normal boot; the
     servers (diskd, fsd or zfsd for the root and for each mount, and the

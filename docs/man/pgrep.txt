@@ -18,6 +18,7 @@ EXIT STATUS
 
 
 NOTES
-    It looks through the whole process table (32 entries).
+    It looks through the whole process table (64 entries; 32 without
+    fast RAM; zenixboot(8), PROCS=).
 SEE ALSO
     ps(1), kill(1)

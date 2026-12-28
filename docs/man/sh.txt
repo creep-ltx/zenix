@@ -26,12 +26,15 @@ STANDARD INPUT
 
 LINE EDITING
     Left, Right      move
-    Ctrl+Left, Ctrl+Right (Home, End)   start / end of the line
-    Ctrl+A, Ctrl+E   start / end         Ctrl+B, Ctrl+F   back / forward
-    Alt+Left/Right   a word back / on
+    Home, End, Ctrl+A, Ctrl+E   start / end of the line
+    Ctrl+B, Ctrl+F   back / forward
+    Ctrl+Left/Right, Alt+Left/Right   a word back / on
     Backspace, Del, Ctrl+D   delete (Ctrl+D on an empty line ends the shell)
     Ctrl+K   cut to the end              Ctrl+U   cut to the start
     Ctrl+W   cut the word before         Ctrl+T   swap two characters
+    With the cursor at the end, the rest of the newest history line that
+    starts with what is typed shows in grey: Right, End, Ctrl+E or
+    Ctrl+F takes it, Ctrl+Right or Alt+Right one word of it.
     Up, Down (Ctrl+P, Ctrl+N)   earlier and later commands; the history is
              kept in ~/.sh_history (a command longer than the 478
              characters the line holds comes back cut, with the bell,
@@ -136,7 +139,8 @@ VARIABLES THE SHELL USES
         the C library read it with LC_ALL and LC_CTYPE; LANG=C gives bytes)
     NO_COLOR (set to something: no colours from ls, grep, edit or the
         prompt; no-color.org)
-    LINES, COLUMNS (from the terminal: 32 x 80 on PAL, 25 x 80 on NTSC; a
+    LINES, COLUMNS (from the terminal: 36 x 91 on PAL, 28 x 91 on NTSC
+        with the default font, 32 x 80 and 25 x 80 with an 8 x 8 one; a
         graphics card's consoles their own, as 75 x 100)
     PS1 (the prompt: \w directory, \W its name, \u user, \h host,
         \$ # or $, \n, \e ESC, \[ \] around codes that take no room;

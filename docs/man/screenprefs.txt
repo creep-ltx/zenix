@@ -195,8 +195,9 @@ NOTES
     The form and the window offer every size of every Amiga and TrueType
     font installed; a command, -l and -q do not read the fonts at all
     (they name the one they set or show).
-    The chipset's console is 80 columns in every mode; a card's has the
-    columns its size and cell give (at most 128 x 100). Super-hires is
+    The chipset's console has the same columns in every mode (91 with the
+    default font, 80 with an 8 x 8 one); a card's has the columns its
+    size and cell give (at most 128 x 100). Super-hires is
     AGA's only here; the 31 kHz modes (DblPAL, Multiscan) are not offered
     yet. The bigger cells are the 8 x 8 font enlarged, not fonts of their
     own; the desktop's scale enlarges every pixel (TrueType text is not

@@ -161,9 +161,9 @@ CONFIGURATION
 
     Without encryption the key crosses the network in the clear at
     every command: anyone who can watch the home network can read it,
-    and whoever has it can do anything on the machine as root (no MMU:
-    every program can also read it from memory). Keep it off other
-    networks.
+    and whoever has it can do anything on the machine as root (without
+    memory protection every program can also read it from memory). Keep it
+    off other networks.
 
 ENCRYPTION
     Optional, as the AmigaOS Wasabi's: when /etc/wasabid/ holds

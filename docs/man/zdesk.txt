@@ -83,7 +83,7 @@ FILES
                 network, cpu and "cmd N COMMAND..." (to a ";" or the
                 line's end); a zone the file names replaces the theme's
     menu        the Zenix menu's programs: LABEL = COMMAND
-    amiga       the Amiga programs zine install(1) put in the prefix
+    amiga       the Amiga programs zine(1)'s install put in the prefix
                 (LABEL = COMMAND, at most 31): when there are any, the
                 Zenix menu's item Amiga shows them as its sub-menu; read
                 again when the Zenix menu opens and the file changed
@@ -100,9 +100,9 @@ FILES
                 hires|hires-lace and font NAME SIZE: read when
                 ~/.config/screen/screen (screenprefs(1) FILES) is not
                 there. zdesk applies the user's desktop lines (desktop,
-                desktop-depth, desktop-font) when the session starts and
-                puts back the mode, depth and font displayd had when it
-                ends; displayd reads the system's /etc/screen itself.
+                desktop-depth, desktop-scale, desktop-font) when the session
+                starts and puts back the mode, depth and font displayd had
+                when it ends; displayd reads the system's /etc/screen itself.
                 A taller font makes the bar and the title bars taller
     themes/NAME.theme
                 a theme (THEMES)

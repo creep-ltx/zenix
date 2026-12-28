@@ -1,6 +1,8 @@
 # D22: `zpkg`, the package manager (design note, revision 2)
 
-Status: **design, revision 2 after two independent reviews (section 13), nothing built.** The owner's wish of
+Status: **built: steps 1-7 (the "As built" sections; step 7 as amendment 2 describes it, not the slot of the
+plan), with amendments since (amendment 4 is D76). Open: step 9 (HTTPS in zpkg; the stable channel on GitHub
+Pages).** Revision 2 of the plan, after two independent reviews (section 13). The owner's wish of
 2026-10-24 (future-ideas.md, "A pacman-like package system"): `zpkg -S`, `-Ss`, `-Syu`, `-R`, `-Rns`, a record of
 which package owns which file, and **one mechanism with the self-updates** (D15), never a second way to update. Built
 on the versioning model the owner approved on 2026-10-25 (ROADMAP, "Versions and updates": a package per part, the

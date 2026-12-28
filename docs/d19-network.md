@@ -4,8 +4,9 @@ Status: **design, revision 2 after two independent reviews (section 13); step 1 
 image) built on branch zfout 2026-10-27; steps 0, 2 and 3 (msgping, random numbers, the kernel's socket layer with a
 test server) built on branch n023 2026-10-27; steps 4 and 5 (netd over the loopback; SLIP, the interfaces, ping) on branch n45
 2026-10-27; steps 6-8 (names, the driver protocol, the A2065) on branch n678 2026-10-27; step 9 (the CM4's Ethernet,
-GENET) on branch n9 2026-10-27, tested against a model, not yet on the A1200 (section 14, "As built"); steps 10-11 not
-built.** Roadmap block 2, "Zenix
+GENET) on branch n9 2026-10-27, tested against a model (section 14, "As built"), run and measured on the A1200 since;
+step 11 done (docs/audit-2026-10-28-network.md, then the programs it lists). Open: step 10, driver interrupts
+(`DRV_IRQ`): the drivers poll.** Roadmap block 2, "Zenix
 reaches the world": the network, the CM4's Ethernet, TCP/IP as a server, DHCP, DNS, `ping`; telnet, the crypto
 library, ssh, HTTPS, NFS, remote control and `zpkg` come after it. A deep core change (a kernel file kind, new system
 calls, a message family, the way servers are loaded). The short version is DESIGN.md D19. Facts about today's code are

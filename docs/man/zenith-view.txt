@@ -91,8 +91,8 @@ NOTES
     coefficients while it decodes: a large one is decoded smaller (at
     most 6 MB for them). The mouse wheel is not read (Zenix has none
     yet). On the classic desktop (a server without Zenith's pictures)
-    show(1) opens the picture instead. Not on a real card yet: every
-    time measured is an emulator's.
+    show(1) opens the picture instead. Times on a PiStorm A1200's card:
+    docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), show(1)

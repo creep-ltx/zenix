@@ -164,8 +164,7 @@ WHAT IT MAKES
 ZENIXFS
     A root on ZenixFS needs no check after a power cut, and costs about
     188-252 KB more memory on a 2 MB machine (docs/d34-zenixfs-root.md).
-    It has not run on real hardware yet. From the floppies its kernel
-    comes from the set.
+    From the floppies its kernel comes from the set.
 
 SAFETY
     Every change to a table is one sector write, with the new blocks
@@ -209,7 +208,8 @@ NOTES
 
 EXIT STATUS
     0 done, or stopped by you with nothing written; 1 something refused or
-    failed (the message says what, and whether anything was written).
+    failed (the message says what, and whether anything was written); 2
+    for a wrong command line.
 
 FILES
     /etc/zinstall.set  the install floppies' list (on their RAM disk)

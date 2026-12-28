@@ -20,4 +20,4 @@ EXIT STATUS
     0, 1 if a file or process could not be used, 2 for a wrong option.
 
 SEE ALSO
-    cut(1), join(1)
+    cut(1)

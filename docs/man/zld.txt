@@ -9,8 +9,8 @@ SYNOPSIS
         [--start-group archive... --end-group]
 
 DESCRIPTION
-    Reads ELF relocatable objects (.o, as the 68k gcc, and later Zenix's
-    own assembler and compiler, write them) and ar archives (.a: the C
+    Reads ELF relocatable objects (.o, as the 68k gcc, and Zenix's own
+    assembler and compiler, write them) and ar archives (.a: the C
     library, libgcc) and writes a program Zenix runs. It does in one step
     what the PC's build does with GNU ld and tools/mkzexe.py, and gives
     the same program byte for byte.
@@ -108,9 +108,10 @@ FILES
                                     include, libm, in that order for -I)
 
 EXIT STATUS
-    0 when the program was written, 1 on any error: a message names the
-    symbol and the object (undefined reference, multiple definition, a
-    relocation that does not fit or is not supported, a damaged file).
+    0 when the program was written, 1 on any error (2 for a wrong command
+    line): a message names the symbol and the object (undefined reference,
+    multiple definition, a relocation that does not fit or is not
+    supported, a damaged file).
 
 NOTES
     Not a general ELF linker: no linker scripts beyond import lists (the

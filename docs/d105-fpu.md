@@ -1,6 +1,8 @@
 # D105: the FPU for ordinary processes (design note)
 
-Status: **revision 2, decided (section 16), being built on branch `d105-fpu`** (revision 1 2026-12-18; revision 2 the same day, after the two
+Status: **revision 2, decided (section 16); the kernel's part and the FPU builds built and merged (`SYS_fpu`,
+`make FPU=1`, the package `zenith-web-js-fpu`). Open: the FPSP kernel parts for a real 68040/060 (step 2, section
+6), which keeps the soft build until then; the kernel's part is not yet measured on the PiStorm.** (revision 1 2026-12-18; revision 2 the same day, after the two
 independent reviews, section 17) (the partner 2026-12-18, docs/decisions.md "programs use the machine's
 hardware": "Zenix programs should use every tool the machine has ... in a safe manner. First step: the FPU for
 processes (68881/2, 68040/060 with Motorola's FPSP), designed in a note with two independent reviews before any kernel

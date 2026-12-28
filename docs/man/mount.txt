@@ -257,7 +257,7 @@ NOTES
     and the kernel follows every symbolic link itself, into a mount and out
     of one (DESIGN D26). The mount point is recorded with its links
     followed (mount through /tmp/l with /tmp/l -> /tmp/mp lists /tmp/mp),
-    so mount -l and umount see where it really is; a link to / or to a mount
+    so mount and umount see where it really is; a link to / or to a mount
     point is "device or resource busy", as / is. ".." written directly after
     a link is taken on the text (/bin/../etc is /etc with /bin -> /usr/bin;
     Linux gives /usr/etc). Hard links and renames across two mounts fail,

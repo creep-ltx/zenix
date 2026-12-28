@@ -1,7 +1,8 @@
 # D60: full memory protection on CPUs with an MMU
 
 Revision 2, 2026-11-18: revision 1 after its two independent design reviews, every finding folded in or answered
-(section 17); proposed, nothing built, for the partner to see before any code (it changes base decisions). The
+(section 17); written as a proposal for the partner to see before any code (it changes base decisions). **Since built: stages 0
+to 7 (sections 18-24; stage 7 is D69). Each "As built" section says what it left undone.** The
 partner's decision of 2026-11-17 (docs/decisions.md, "Full memory protection"): "the memory protection should be like
 real full memory protection, like you expect from a modern operating system. We are trying to build a modern operating
 system for an ancient computer." It builds on D41 (docs/d41-memory-protection.md, revision 3: on by default where the

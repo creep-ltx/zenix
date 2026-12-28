@@ -56,10 +56,10 @@ EXIT STATUS
 NOTES
     What Zenix does not tell yet stays empty: how busy the processor is
     (the cpu box's graph and meter, a CPU% for each process and TIME+:
-    Zenix keeps no CPU time a process; the help line then says "CPU% is
-    sampled", which on Zenix means not known), a process's stack and its
-    free part, CLI numbers (the Shells' list is empty), the Pi's
-    temperature and clock (not under Emu68 here).
+    this port does not read the kernel's CPU ticks; the help line then
+    says "CPU% is sampled", which on Zenix means not known), a process's
+    stack and its free part, CLI numbers (the Shells' list is empty), the
+    Pi's temperature and clock (not under Emu68 here).
     The memory's size is what the kernel had to give at boot (its log's
     "mem:" line, shown by dmesg); if the log no longer holds that line
     the memory rows are not shown. The largest free block is not known

@@ -72,10 +72,10 @@ NOTES
     the same. Zenix uses the HVS's list memory words 0x800-0x9FF only (the
     consoles' plane at 0x860, its palette at 0x880),
     so what AmigaOS left there (the capture's list) stays. Not with
-    full memory protection (no Emu68 has a 68k MMU). The monitor's EDID
-    extension blocks are not read. Nothing here has run on a real Pi
-    yet: docs/d63-pistorm-gfx.md section "On the A1200" is the first
-    trial.
+    full memory protection (stock Emu68 has no 68k MMU). The monitor's EDID
+    extension blocks are not read. pidisplay's
+    own commands are not recorded as run on a real Pi:
+    docs/d63-pistorm-gfx.md section 12 is the checklist.
 
 EXAMPLES
     pidisplay --list

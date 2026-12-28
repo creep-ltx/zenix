@@ -12,7 +12,7 @@ DESCRIPTION
     (DESIGN D19): its samples are mixed with BLAKE2s, its output comes
     from ChaCha20 and every read replaces the key. /dev/urandom never
     waits. /dev/random waits until the pool has been seeded with an
-    estimated 256 bits, then is the same as /dev/urandom, and poll(2)
+    estimated 256 bits, then is the same as /dev/urandom, and poll()
     reports it readable from then on. A read moves at most 4096 bytes.
 
     What counts (credited): key presses and releases (one bit each), the

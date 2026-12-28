@@ -84,8 +84,9 @@ EXAMPLES
             --defsym=vfscanf=__l_vfscanf /usr/lib/crt0.o prog.o -lc -lgcc
 
 EXIT STATUS
-    0 when the object was written, 1 on any error: every error is shown
-    with its file and line, then nothing is written.
+    0 when the object was written, 1 on any error (2 for a wrong command
+    line): every error is shown with its file and line, then nothing is
+    written.
 
 NOTES
     GNU as's syntax only: Motorola's (Devpac, vasm: dc.l, xdef, $ hex,

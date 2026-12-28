@@ -8,13 +8,14 @@ SYNOPSIS
     command | less
 
 KEYS
-    Space, f         next page            b          previous page
-    Enter, j, Down   next line            k, Up      previous line
-    d, u             half a page          g, Home    top
-    G, End           bottom
+    Space, f, PageDown   next page        b, PageUp     previous page
+    Enter, j, e, Down    next line        k, y, Up      previous line
+    d, u                 half a page      g, <, Home    top
+    G, >, End            bottom
     /pattern         search forward       ?pattern   search backward
     n, N             next / previous match (a regular expression)
-    h                help                 q          quit
+    h, F1, Help          help             q, Q, Ctrl+C  quit
+    Ctrl+Z               stop the job (fg brings it back)
 
     A short text is just printed. When the output is not a terminal, less
     acts like cat.
@@ -50,10 +51,10 @@ NOTES
     widths (a wide character two) and never break a character; a byte
     that is not UTF-8 is one column, as the console shows it; a search
     pattern is matched as bytes.
-    It pages as many rows as the terminal has (32 on PAL, 25 on NTSC) and
-    lays the rows out again when a terminal window changes size. In
-    a pipe (ls | less) the keys come from the console less runs on, its
-    controlling tty, not from console 1.
+    It pages as many rows as the terminal has (36 on PAL, 28 on NTSC with
+    the default font) and lays the rows out again when a terminal window
+    changes size. In a pipe (ls | less) the keys come from the console
+    less runs on, its controlling tty, not from console 1.
 
 SEE ALSO
     man(1), edit(1), colors(1)

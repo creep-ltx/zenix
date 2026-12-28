@@ -187,14 +187,13 @@ NOTES
     user a login manager (root's, dlogin(8)) names with DPY_SESSION; a
     change drops the clients of every other user. Only the
     console of the first client is taken: a program on a pseudo-terminal
-    or a service cannot start the desktop. One font: the console's (Topaz
-    8 from the kernel, the Unicode supplement); a wide character draws as
-    one cell. In interlace the same 8 x 8 font gives twice the rows (half
-    as tall on the glass), the pointer is as large as in hires and its
-    tip moves two lines a step (the kernel's pointer is in frame lines);
-    the mode flickers on a TV or 15 kHz monitor (a flicker fixer or
-    scandoubler shows it steady). At most 32 windows (64 when more
-    than 12 MB of fast RAM are free as the server starts), 32 client
+    or a service cannot start the desktop. A wide character of the 8 x 8
+    font draws as one cell. In interlace the same 8 x 8 font gives twice
+    the rows (half as tall on the glass), the pointer is as large as in
+    hires and its tip moves two lines a step (the kernel's pointer is in
+    frame lines); the mode flickers on a TV or 15 kHz monitor (a flicker
+    fixer or scandoubler shows it steady). At most 32 windows (64 when
+    more than 12 MB of fast RAM are free as the server starts), 32 client
     programs and 48 images (64 KB of chip RAM a program; Zenith's
     server: 544, 288 of them the window manager's theme's, 128 a
     program); a window's
@@ -206,7 +205,7 @@ NOTES
     palette screens); the card is never switched off or back except on a
     PiStorm. On every card the chips' drag is the chipset's only and
     screens of their own fall back to a window. The Picasso II's driver
-    is verified in FS-UAE only; the PiStorm's has not run on a Pi yet.
+    is verified in FS-UAE only; the PiStorm's runs on a PiStorm A1200.
 
 SEE ALSO
     zdesk(1), term(1), dlogin(8)

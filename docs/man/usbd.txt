@@ -63,8 +63,10 @@ NOTES
     kernel stops the controller when usbd ends, and before a ZINE
     program runs (a mount of the stick is stale afterwards); five ends
     within 60 s (five ZINE programs, say) make the service manager give
-    it up until the next boot. Not yet run on a real PiStorm:
-    docs/d46-usb.md section 6.2 is its first run.
+    it up until the next boot. On a real PiStorm only
+    the controller's self-test has run, with no device plugged in
+    (docs/d130-emu68-mmu.md 7.2); docs/d46-usb.md section 6.2 is the
+    first run with a stick.
 
 SEE ALSO
     lsusb(1), diskd(8), mount(8), eject(8), init(8), docs/d46-usb.md,

@@ -83,8 +83,9 @@ PRAGMAS
 BUILT-IN RULES
     The usual inference rules and macros (CC, CFLAGS, YACC, LEX, AR, ARFLAGS,
     LDFLAGS) are built in: .c.o runs $(CC) $(CFLAGS) -c, and so on, with CC
-    the name c17 (cc with the extensions on). Zenix has no compiler,
-    yacc, lex or ar yet, so these rules only work once they are installed;
+    the name c17 (cc with the extensions on). Zenix's
+    compiler is tcc (package devel): say CC=tcc. There is no c17, yacc,
+    lex or ar, so the rules that name them fail;
     SHELL is always /bin/sh and is not taken from the environment.
 
 EXIT STATUS

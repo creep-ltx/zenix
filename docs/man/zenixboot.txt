@@ -324,8 +324,8 @@ NOTES
     Verified in FS-UAE (tools/zenixboot-test.sh, DCACHE= in its setups
     dcache and dcache-off; updates and signatures: tools/update-test.sh;
     an update zpkg wrote, installed by the zenixboot of the owner's card:
-    tools/sysupdate-test.sh); not yet
-    run on a real Amiga. Not verified:
+    tools/sysupdate-test.sh); run on a real
+    A1200 with a PiStorm since 2026-10-23. Not verified:
     whether an RTG card gives the monitor back to the chipset when no
     screen is shown. RTG: only its refusals are tested (no Picasso96 in
     the tests: the errors setup); the hand-over itself was read from

@@ -72,12 +72,12 @@ NOTES
     Some A1200s with an accelerator do not start with a card in the
     slot: put the card in after power-on.
 
-    Not yet tried on a real card: FS-UAE emulates no PC Card network
-    card, so the chip is tested on the PC against a model, and in
-    FS-UAE only what the driver does with an empty slot, a PC Card IDE
-    disk and memory in the slot's addresses (tools/eth-test.sh p i m).
-    DESIGN D36 (docs/d36-pcmcia-ne2000.md) has the first steps on the
-    A1200.
+    Tried with a real card (a NetGear FA411 in an A1200 with an Apollo
+    1260, 2026-11-04). FS-UAE emulates no PC Card network card, so the
+    chip is otherwise tested on the PC against a model, and in FS-UAE
+    only what the driver does with an empty slot, a PC Card IDE disk and
+    memory in the slot's addresses (tools/eth-test.sh p i m). DESIGN D36
+    (docs/d36-pcmcia-ne2000.md) has the record.
 
 SEE ALSO
     netd(8), ifconfig(8), a2065(4), genet(4)
