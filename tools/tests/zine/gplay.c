@@ -202,7 +202,9 @@ u32 gmain(void)
         CHIP(0xA8) = 0;
         aclose(0);
         say("poke", !e, (u32)e, 0);
-        CHIP(0xA8) = 0;                 /* AUD0VOL, not its own any more */
+        CHIP(0xA8) = 0;                 /* AUD0VOL, not its own any more: dropped (23.21) */
+        say("dropped", 1, 0, 0);
+        CHIP(0x9E) = 0;                 /* ADKCON, no bit: the page is closed */
         say("survived", 1, 0, 0);
         return 0;
     }

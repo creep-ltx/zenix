@@ -700,8 +700,11 @@ void gx_idle(void)
             gx_zc->drain();             /* console windows' keys: their echo, Ctrl-C (19.4) */
         s32 t4 = gx_ints(now);
         fold_breaks();
-        if (READY->head->succ)
+        if (READY->head->succ) {
+            if (gx_zs)                  /* (it may draw on its screen from here on without a call: AS-Quadrille) */
+                gx_watch();
             return;
+        }
         /* at most 20 ticks: a Ctrl-C that came between the look above and the wait is seen within 0.2 s (a signal
          * that arrives during the wait ends it at once, -EINTR) */
         s32 ticks = soon ? (s32)(soon - now) : 20, t2 = gx_timer_soon(now), t3 = gx_intui_soon(now);

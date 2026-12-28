@@ -10,6 +10,7 @@
 
 #define GUEST_ON_OP    1                /* SYS_guest (103)'s ops (kernel/kernel.h GUEST_ON, GUEST_CACHE) */
 #define GUEST_CACHE_OP 2
+#define GUEST_BLIT_OP 6                 /* the blitter's registers noted for gblit.c (23.21) */
 #define SIGFRAME_GUEST 88               /* a guest's SIGILL frame: struct sigframe and the vector (K2) */
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -345,7 +346,15 @@ void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: t
 void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
 extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
 void gx_watch(void);
+void gx_button(int up);                 /* gres.c: the left button, for CIA-A's port (23.21) */
 void gx_vecs(void);
+struct blits { u32 n, fa; struct { u32 a, d; } w[30]; };       /* gblit.c: the kernel's struct gblits */
+extern struct blits gx_blits;
+int gx_blit(u32 *r, u32 *pc, u32 *ccr);
+void gx_blitted(u32 a, u32 b);          /* gintui.c: a blit wrote there: what of it is a picture is shown */
+void gx_clock_go(void);               /* the pretend interrupts looked at at the next tick */
+int gx_ints_hold(int d);                /* 1: none meanwhile (-> what was before, to be given back) */
+s32 gx_input_tick(u32 now);             /* ginput.c: a timer event for the input handlers; the ticks to the next, -1 none */
 extern u32 gx_shown;                    /* gintui.c: the tick of the last flush */
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */

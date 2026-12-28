@@ -393,41 +393,69 @@ int mmu_access(const u8 *f, u32 fmt, u32 *a)
  * stays):
  * 1 done, the write is dropped; 2: the CPU would run the instruction again, so the guest's handler steps over it. A
  * read of chip RAM that is not its own (SysInfo times it): 1, a page of nothing is there now and the read runs again.
- * 0: a fault as before (the other chip registers need the whole machine). fr: the CPU's frame. */
+ * 0: a fault as before (the other chip registers need the whole machine). fr: the CPU's frame.
+ * The blitter's registers (GUEST_BLIT, 23.21): the write is noted for the guest; 3: it has to act on it now. A 68030 stands inside
+ * the instruction, which only its RTE can end: there the trace bit brings the guest back here behind it. */
+static int gblit_note(struct gblits *g, u32 a, u32 d, u32 n)
+{
+    if (a - 0xDFF040u >= 0x40)
+        return 0;
+    g->w[g->n].a = a | n << 24;
+    g->w[g->n++].d = d;
+    a &= 0x7F;
+    return g->n >= 28 || (a <= 0x58 && a + n > 0x58) || (a <= 0x5E && a + n > 0x5E);
+}
 static int guest_access(struct proc *c, u8 *fr, u32 fmt)
 {
     u32 fa;
     int k = mmu_access(fr, fmt, &fa), rd = k == ACC_RD;
     if (mmu_strict || (!rd && k != ACC_WR))
         return 0;
+    struct gblits *g = c->gblit && user_ok_wr(c, c->gblit, sizeof *g) ? (struct gblits *)c->gblit : 0;
+    if (g) {
+        g->fa = fa;
+        if (g->n >= 28)
+            return 0;                   /* (not one that was ever filled here) */
+    }
     if (rd) {
         if (fa - MMU_PG >= 0x200000u - MMU_PG || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
             return 0;
-    } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000)
+    } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
+               fa - 0xDFF0A0u >= 0x40 && !(g && fa - 0xDFF040u < 0x40))   /* ($DFF0A0: Paula's channels, silent) */
         return 0;
     if (fmt == 4)
         return rd ? 1 : 2;
     if (fmt != 7) {                     /* the 68030 */
-        if (!rd)
-            *(u16 *)(fr + 0x0A) &= (u16)~0x0100;        /* with DF clear the CPU takes the write as done */
+        if (!rd) {
+            u16 *ssw = (u16 *)(fr + 0x0A);
+            *ssw &= (u16)~0x0100;       /* with DF clear the CPU takes the write as done */
+            u32 n = *ssw >> 4 & 3;      /* its size: 0 a long, 1 a byte, 2 a word */
+            if (g && gblit_note(g, fa, *(u32 *)(fr + 0x18), n ? n : 4))
+                *(u16 *)fr |= 0x8000;
+        }
         return 1;
     }
-    if (!rd && (fr[0x0C] & 0xF0))
-        return 0;                       /* (a MOVEM's write, to be continued) */
-    int r = rd ? 1 : 2;                 /* (no write-back: Emu68, its PC is the instruction's) */
-    for (u32 i = 0x0E; i <= 0x10; i += 2) {     /* write-backs 3 and 2: this write, and perhaps another one */
+    int movem = !rd && (fr[0x0C] & 0xF0);      /* (to be continued: the blitter's is done anew by the guest) */
+    if (movem && !(g && fa - 0xDFF040u < 0x40))
+        return 0;
+    int act = 0, r = rd ? 1 : 2;                 /* (no write-back: Emu68, its PC is the instruction's) */
+    for (u32 i = 0x10; i >= 0x0E; i -= 2) {     /* write-backs 2 and 3, the older first: this write, and perhaps another one */
         u32 ws = *(u16 *)(fr + i), a = *(u32 *)(fr + i * 4 - 0x20), d = *(u32 *)(fr + i * 4 - 0x1C);
         if (!(ws & 0x80))
             continue;
         r = 1;
-        if ((a ^ (rd ? 0xDFF000u : fa)) < 0x2000)
-            continue;                   /* (dropped) */
         u32 n = (0x0214u >> (ws >> 3 & 12)) & 7;        /* the size: 0 a long, 1 a byte, 2 a word */
+        if ((a ^ (rd ? 0xDFF000u : fa)) < 0x2000) {
+            act |= g && !movem && gblit_note(g, a, d, n);
+            continue;                   /* (dropped) */
+        }
         if (!user_ok_wr(c, a, n))
             return 0;
         memcpy((void *)a, (u8 *)&d + 4 - n, n);
     }
-    return r;
+    if (movem)
+        fr[0x0C] &= 0x0F;               /* (or the RTE into the handler would go on with it there) */
+    return movem ? 2 : act ? 3 : r;
 }
 
 int guest_fault(u32 *rb, u32 vf)
@@ -438,8 +466,13 @@ int guest_fault(u32 *rb, u32 vf)
     u32 pc = *(u32 *)(fr + 2);
     if (vec == 2) {
         int r = guest_access(c, fr, fmt);
-        if (r != 2)
+        if (r < 2)
             return r;
+    } else if (vec == 9 && c->gblit && !(c->dbgf & DBGF_TRACED)) {      /* behind a 68030's write (guest_access) */
+        *(u16 *)fr &= 0x7FFF;
+        if (!user_ok_rd(c, c->gblit, 4) || !*(u32 *)c->gblit)
+            return 1;
+        vec = 2;
     } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11 && vec - 33 >= 15) || (fmt != 0 && fmt != 2))
         return 0;
     if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)

@@ -41,7 +41,7 @@ rx   "... diskd serves its port disk at level 8" "kdump: 2<0 diskd msg L8/8 cpu 
 rx   "... the sleeper with its ticks to wake" "kdump: [0-9]+<[0-9]+ sleep sleep L16/16 cpu [0-9]+ in [0-9]+ ticks upc [0-9a-f]+ \(\+[0-9a-f]+\) kstack [0-9]+"
 rx   "... kernel stack addresses" "   kstack:( [0-9a-f]+)+"
 rx   "... and its end, with the deepest stack of the ended" "kdump: end \(deepest ended kstack [0-9]+\)"
-for t in fair prio wake inherit stale; do
+for t in fair prio wake step share inherit stale; do
     l=$(grep -a "^priotest $t: " $OUT/run.log | head -1)
     case "$l" in *": PASS"*) echo "PASS ${l#priotest }" ;; *) echo "FAIL priotest $t: ${l:-no result}"; pass=0 ;; esac
 done

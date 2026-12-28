@@ -290,6 +290,18 @@ EOS
     key 67 10 90 e7; echo 'wait ggad: end 30'
 }
 
+# gblit show (23.21): a bar blitted into its window at 40,40, then a loop without a call until CIA-A's port has the button
+gblit_show() {
+    echo 'send zine -g /tests/zine/gblit show &\r'
+    echo 'wait gblit: shown 60'
+    echo 'send sleep 2; echo bs-$((40+34))\r'
+    echo 'wait bs-74 30'
+    echo 'shot gblit'
+    at 150 100
+    echo 'wait gblit: (no )?button 90'
+    echo 'wait gblit: end 90'
+}
+
 # step (c) (14.8): small scripts typed once: zg NAME -g|-w PROGRAM ARGS (a guest with ZINE_GDEBUG, its lines and then
 # "rc=STATUS" in /tmp/NAME.log), zf PATTERN FILE N MARK (FILE has PATTERN N times, then the marker zf-MARK)
 cwsetup() {
@@ -1013,10 +1025,28 @@ calls_checks() {    # $1 the part
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "process's stack" 'grouped numbers' 'keymap resource'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
+}
+blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on AmigaOS 3.2.1, 23.21)
+    for t in 'up FEBC9341' 'down 6051A35F' 'fill D6B50B7E' 'lines 25A39A6B' 'dots 7182A39B' 'forms DAD5F56A'; do
+        has "^gblit: $t\$"; check "$1: a program that owns the blitter: ${t% *} as the real one's" $?
+    done
+    has '^gblit-rc=0-73'; check "$1: gblit ends with status 0" $?
+    [ "$1" = m ] || return
+    has 'gblit: button$'; check "$1: a click ends its loop on CIA-A's port" $?
+    python3 - "$OUT/m/d-gblit.png" <<'EOP'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('L')
+n = sum(im.getpixel((x, y)) < 60 for x in range(170, 244) for y in range(170, 262))     # the bar, light around it
+m = sum(im.getpixel((x, y)) > 150 for x in range(256, 380) for y in range(170, 262))
+print("gblit's bar:", n, "of", 74 * 92, "dark,", m, "of", 124 * 92, "light")
+sys.exit(n < 6700 or m < 11300)
+EOP
+    check "$1: what it blitted into its window is shown though it calls nothing" $?
 }
 gwin_checks() {    # $1 the part
     has 'gwin: open 300 110 11$'; check "$1: gwin's window 300 x 110 with BorderTop 11 (WBorTop + the font + 1)" $?
@@ -1376,7 +1406,7 @@ EOS
         play > "$OUT/q.txt"
         run q fsuae/matrix/a1200-040.fs-uae "$OUT/q.txt" "uae_fpu_model=68040"
         play_checks q
-        has '^gplay: poke ok' && ! has '^gplay: survived' && has '^poke-rc=139-49'
+        has '^gplay: poke ok' && has '^gplay: dropped ok' && ! has '^gplay: survived' && has '^poke-rc=139-49'
         check "q: with memory protection the sound chip is the guest's only while it has the channels (then 139)" $?
         has '^gplay: refused ok'; check "q: a user outside the group zine gets no sound chip under protection" $?
         ;;
@@ -1476,7 +1506,9 @@ EOS
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -8
         ;;
     m)
-        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
+        { hello; desk; gblit_show; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
+send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
+wait -73 120
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
@@ -1487,6 +1519,7 @@ EOS
         has 'mmu: memory protection on'; check "m: memory protection on (68040)" $?
         hello_checks m
         calls_checks m
+        blit_checks m
         gwin_checks m
         ggad_checks m
         has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)' && has 'gscreen: open A 1 1$' &&
@@ -1644,14 +1677,18 @@ send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$
 wait -43 120
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
 wait -79 120
+send zine -g /tests/zine/gblit; echo gblit-rc=$?-$((40+33))\r
+wait -73 120
 EOS
         # the 68030 first: a dropped chip write is another matter on each CPU (22.14; the 68040 is part m's)
         sed -n '5,$p' "$OUT/f.txt" > "$OUT/f3.txt"
         run f3 fsuae/matrix/a1200-030.fs-uae "$OUT/f3.txt" ""
         has 'mmu: memory protection on'; check "f3: memory protection on (68030)" $?
         calls_checks f3
+        blit_checks f3
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
         calls_checks f
+        blit_checks f
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?
         has 'the math libraries on the FPU' && has 'ggad: math ok' && has 'ggad: utility ok' &&

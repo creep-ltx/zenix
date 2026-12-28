@@ -313,7 +313,8 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # 611 since DESIGN D133 (2026-12-26, consoles of 7 x 7 cells: 4.7 KB of kernel.bin); 610 since D57 22 (2026-12-27, a
 # guest's timer interrupt: 1.4 KB); 609 since /dev is listed (2026-12-27: 0.8 KB).
 # 608 since the second screen (2026-12-28, D14 12).
-RAMDISK_K := 608
+# 607 since D57 23.21 (2026-12-28, the blitter's registers noted for the guest: 0.4 KB).
+RAMDISK_K := 607
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -2252,7 +2253,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
-             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gres.uo \
+             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
@@ -2322,7 +2323,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gexe gopen
+GUESTTESTS := ghello gwin gblit gpoke gpeek gfpu gmiss ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gexe gopen
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -2347,6 +2348,14 @@ $(BUILD)/zinetests/gcalls: tools/tests/zine/gcalls.c tools/tests/zine/ggadc.S to
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gcalls-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gcalls-s.o $(BUILD)/zinetests/gcalls-c.o -o $(BUILD)/zinetests/gcalls.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gcalls.o $@
+# gblit (23.21) in C, built as ggfx is
+$(BUILD)/zinetests/gblit: tools/tests/zine/gblit.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gblit.c -o $(BUILD)/zinetests/gblit-c.o $(DEPTO) $(BUILD)/zinetests/gblit-c.o.dep
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gblit-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gblit-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gblit-s.o $(BUILD)/zinetests/gblit-c.o -o $(BUILD)/zinetests/gblit.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gblit.o $@
 # gcdev (22.9) in C, built as ggfx is
 $(BUILD)/zinetests/gcdev: tools/tests/zine/gcdev.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

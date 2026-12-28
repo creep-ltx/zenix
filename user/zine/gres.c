@@ -50,6 +50,25 @@ static void tod(u32 t)
     }
 }
 
+/* the left mouse button in CIA-A's port ($BFE001, bit 6: 0 held), which games wait for in a loop: from the events of
+ * the program's own windows and screens, in the guest's own page (23.21). Let go: a tenth of a second later, so a short
+ * click is seen by a loop that looks between two alarms */
+#define HOLD 10
+static u32 bup;                         /* the tick it is let go at, 0: it is up, or held */
+static void button(u32 now)
+{
+    if (bup && (s32)(now - bup) >= 0)
+        bup = 0, CIAA(0) |= 0x40;
+}
+void gx_button(int up)
+{
+    if (!prot_full())
+        return;
+    if (up)
+        bup = (gx_now() + HOLD) | 1;
+    else
+        bup = 0, CIAA(0) &= 0xBF;
+}
 
 static const char *const cname[2] = { "ciaa.resource", "ciab.resource" };
 
@@ -78,9 +97,10 @@ static void tb_int(void)
 s32 gx_ints(u32 now)
 {
     int v = vbl.head && vbl.head->succ;
-    if ((!v && !gx_tblate) || busy)
+    if ((!v && !gx_tblate && !gx_inputdev) || busy)
         return -1;
     busy = 1;
+    s32 in = gx_inputdev ? gx_input_tick(now) : -1;
     if (gx_tblate) {
         gx_tblate = 0;
         if (icr[0][1])
@@ -93,7 +113,15 @@ s32 gx_ints(u32 now)
     }
     busy = 0;
     s32 a = v ? (s32)(vbnext - now) : -1;
-    return v && a < 0 ? 0 : a;
+    if (v && a < 0)
+        a = 0;
+    return a < 0 || (in >= 0 && in < a) ? in : a;
+}
+int gx_ints_hold(int d)
+{
+    int was = busy;
+    busy = (u8)d;
+    return was;
 }
 
 /* ---- on time: two signals (D16) cut the program, or the runtime, wherever it is, and the interrupts due run at once on
@@ -163,11 +191,25 @@ void gx_late(void)
     gx_onstack(alarm_ints, istk + ISTK);
     gx_async = 0;
 }
+#define WATCH 25                        /* ticks between two pictures */
+#define LOOK 10                         /* ... and two looks at the events */
+/* what a program that calls nothing misses: the desktop's events (a click it waits for in CIA-A's port, 23.21), and what it
+ * drew shown. Its own code was cut, so the runtime's lists are whole and messages go straight to their ports; no other
+ * interrupt and no task switch meanwhile */
+static void look(void)
+{
+    gx_async = 0, busy = 1;
+    P8(G.exec, ZO_ExecBase_TDNestCnt)++;
+    if ((s32)(gx_now() - gx_shown) >= WATCH)
+        gx_flush_all();
+    gx_pump();
+    P8(G.exec, ZO_ExecBase_TDNestCnt)--;
+    busy = 0, gx_async = 1;
+}
 /* (23.19) A program that waits in a loop of its own (for the mouse button in CIA-A's port, say) calls nothing, so nothing
- * would show what it drew. While gx_watching the alarm comes at least every WATCH ticks, and when it cuts the program's own code
+ * would show what it drew. While gx_watching the alarm comes at least every LOOK ticks, and when it cuts the program's own code
  * and nothing was shown for that long, the changes are shown from there. Set at the first change, cleared when every task
  * waits: a program that waits as it should has at most one alarm a wait */
-#define WATCH 25
 u8 gx_watching;
 static u8 armed;                        /* an alarm is on its way */
 static int clock_on(void);
@@ -177,7 +219,7 @@ void gx_watch(void)
         return;
     gx_watching = 1;
     if (!armed)
-        armed = 1, sys_alarm(WATCH);
+        armed = 1, sys_alarm(LOOK);
 }
 static int in_program(u32 pc)           /* in one of the program's own hunks: not in the runtime or a library of ZINE's */
 {
@@ -190,17 +232,18 @@ static u32 vec0[6];                     /* page 0's vectors of levels 1 to 6 whe
 void gx_vecs(void)
 {
     for (int i = 0; i < 6; i++)
-        vec0[i] = ((volatile u32 *)0x64)[i];
+        vec0[i] = *(volatile u32 *)(0x64u + 4u * (u32)i);
 }
 void gx_alarm(int timer, u32 now, u32 pc)
 {
     if (gx_watching)                    /* its own interrupt handlers there: it waits for them for ever */
         for (int i = 0; i < 6; i++) {
-            u32 h = ((volatile u32 *)0x64)[i];
+            u32 h = *(volatile u32 *)(0x64u + 4u * (u32)i);
             if (h != vec0[i] && in_program(h))
                 gx_need("its own interrupt handlers", h);
         }
     tod(anow = now);
+    button(now);
     int ok = !busy && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
     if (timer && !icr[0][1])
         return;
@@ -210,15 +253,15 @@ void gx_alarm(int timer, u32 now, u32 pc)
     if (ok) {
         gx_async = 1;
         gx_onstack(timer ? timer_int : alarm_ints, istk + ISTK);
-        if (gx_watching && !timer && (s32)(now - gx_shown) >= WATCH && in_program(pc))
-            gx_onstack(gx_flush_all, istk + ISTK);
+        if (gx_watching && !timer && in_program(pc))
+            gx_onstack(look, istk + ISTK);
         gx_async = 0;
         if (gx_tblate)
             gx_late();
     } else if (timer)
         gx_tblate = 1, held++;
-    if (gx_watching && !timer && (anext < 0 || anext > WATCH))
-        anext = WATCH;
+    if (gx_watching && !timer && (anext < 0 || anext > LOOK))
+        anext = LOOK;
     if (timer ? !ok : anext >= 0)
         armed = 1, sys_alarm(anext < 1 ? 1 : (u32)anext);
 }
@@ -234,6 +277,11 @@ static int clock_on(void)
     return 1;
 }
 
+void gx_clock_go(void)
+{
+    if (clock_on())
+        armed = 1, sys_alarm(1);
+}
 /* AddIntServer(intNumber d0, interrupt a1) (-168): the vertical blank's only; the others are said once, never called */
 void g_AddIntServer(u32 num, u8 *is)
 {
@@ -253,8 +301,7 @@ void g_AddIntServer(u32 num, u8 *is)
     busy = 1;                           /* (the alarm never sees the list half linked) */
     c_Enqueue(&vbl, (struct znode *)is);
     busy = 0;
-    if (clock_on())
-        armed = 1, sys_alarm(1);
+    gx_clock_go();
 }
 void g_RemIntServer(u32 num, u8 *is)
 {

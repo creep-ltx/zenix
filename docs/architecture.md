@@ -868,12 +868,22 @@ pattern (section 6).
     code, the places where `kwork()` already runs. A better level switches at once; at the end of a slice the next
     process of the same level gets its turn (the running one goes to the back), and with nobody of its level waiting
     it starts a new slice. A process of the same level that becomes ready waits for the end of the running one's
-    slice, so equal priorities alternate only there.
+    slice, so equal priorities alternate only there - except one that was woken with some of its own slice left (next).
+  - **A woken process beside a busy one** (2026-12-28). A process that waits for something keeps what is left of its slice
+    (`left`; a whole one again after a wait of a slice or longer). Woken with some left it goes before those of its
+    level that used their turn up, behind the woken ones that wait already (so none of them is passed again and again), and the next tick gives it the processor (`woken_first`), so it waits 10 ms at most, not up to 50 ms; when a
+    server's reply woke it, it runs as soon as the server waits again. It runs only for the rest of its slice, then waits its
+    turn at the back as everyone; while it does, another woken one does not cut it. The busy one that was cut
+    goes on with the rest of its turn after it, before the others of its level (`LEFT_CUT`). So a program that draws in many short
+    steps (Zenith, a shell) is not held up at each step by a program that never waits, and the busy one still gets its
+    share. Not at once but at the tick: a pipe's writer is not switched away at each write (at most 100 switches a second
+    more).
   - **Sleepers.** `schedule()` still scans the process table for due sleepers (the ordered timer list is a later
     item of future-ideas.md), but only once one is due: `sleep_until()` keeps `wake_min`, the earliest wake-up, and the
     scan readies every due sleeper onto its own level and finds the next one.
   - Verified in FS-UAE by `tools/prio-test.sh` (in `make check`): equal priorities take turns in whole 50 ms slices,
-    a higher priority keeps the processor, a woken higher priority runs within a tick, inheritance (section 8), and
+    a higher priority keeps the processor, a woken higher priority runs within a tick, one of the same priority too
+    (`priotest step`; `tools/floppy-test.sh`: beside a floppy that is read, 3 ticks at most), while two that wake each other all the time leave a busy one its share (`priotest share`), inheritance (section 8), and
     the nice/renice rules for a user and for root.
 - **Events** (DESIGN D16, `kernel/event.c`, docs/d16-events-and-signals.md). Exec's model underneath: every process has
   fixed event bits pending and bits it waits for (`EV_IO` an object it registered on changed, `EV_SIG` a signal that

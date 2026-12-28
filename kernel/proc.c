@@ -23,7 +23,8 @@ volatile u8 need_resched;               /* a better process than the running one
 /* ---- the run queue (DESIGN D10) ----
  * One list per level (0 the highest) and a mask of the non-empty ones, level L as bit 31 - L, so that the 68020's
  * BFFFO (find the first set bit from the top; on every CPU up to the 68060) gives the best level in one instruction:
- * O(1). Round robin within a level: a process joins at the back. pid 0 (idle) is never queued; it runs when the mask is
+ * O(1). Round robin within a level: a process joins at the back, a woken one before those that used their turn up
+ * (rq_push). pid 0 (idle) is never queued; it runs when the mask is
  * empty. Changed with interrupts masked where an interrupt path could also reach it (ready). */
 static struct proc *rq_head[NLEVEL], *rq_tail[NLEVEL];
 static u32 rq_mask;
@@ -35,17 +36,29 @@ static inline int rq_top(void)          /* the best non-empty level, NLEVEL if n
     return off;
 }
 
+/* a level's line: first the woken ones that have some of their slice left, in the order they were woken (one woken later
+ * never passes one that waits already), then one whose turn a woken one cut (LEFT_CUT: it goes on with the rest), then
+ * those that used their turn up */
+#define LEFT_CUT 0x80
+#define WOKEN(p) ((u8)((p)->left - 1) < LEFT_CUT - 1)
 static void rq_push(struct proc *p)
 {
     u8 l = p->prio;
-    p->rnext = 0;
+    struct proc *q = 0, *n = rq_head[l];
+    if (!p->left)
+        q = rq_tail[l], n = 0;
+    else
+        while (n && WOKEN(n))
+            q = n, n = n->rnext;
+    p->rnext = n;
     p->queued = 1;
     p->qlevel = l;
-    if (rq_tail[l])
-        rq_tail[l]->rnext = p;
+    if (q)
+        q->rnext = p;
     else
         rq_head[l] = p;
-    rq_tail[l] = p;
+    if (!n)
+        rq_tail[l] = p;
     rq_mask |= 0x80000000u >> l;
 }
 
@@ -85,7 +98,9 @@ static void ready_(struct proc *p, int force)
             ntimer--;
         p->state = P_READY;
         if (p->pid != 0 && !p->queued) {
-            rq_push(p);
+            if ((u16)((u16)ticks - p->off) >= SLICE)
+                p->left = SLICE;        /* it waited a slice or longer: a whole one again */
+            rq_push(p);                 /* one that did not use its turn up goes before those that did (woken_first) */
             want_switch(p);
         }
     }
@@ -214,6 +229,15 @@ static void wake_sleepers(void)
     wake_min = next;
 }
 static int slice;
+static u8 slice_rest;                   /* the running one was woken and runs on the rest of its slice */
+/* one of the running one's own level was woken with some of its slice left, and the running one is in a turn of its own:
+ * the tick lets the woken one in (so a program beside a busy one waits a tick, not a slice, at each step). A woken one
+ * is not cut that way, and one that used its slice up waits its turn at the back: neither can keep the other out */
+static int woken_first(void)
+{
+    const struct proc *h = rq_head[current->prio];
+    return h && WOKEN(h) && !slice_rest;
+}
 #define KSTACK 4096u
 #define USTACK_DEFAULT 16384u
 
@@ -1224,8 +1248,13 @@ void schedule(void)
             stack_fail(old, bad);       /* pid 0: a panic; else killed when it next runs */
     }
 
-    if (old->state == P_READY && old->pid != 0 && !old->queued)
-        rq_push(old);                   /* yielded or preempted: back of its level's line */
+    if (old->state == P_READY) {
+        if (old->pid != 0 && !old->queued)
+            rq_push(old);           /* yielded or preempted: back of its level's line; cut (resched): before those */
+    } else {
+        old->off = (u16)ticks;
+        old->left = slice > 0 ? (u8)slice : 0;
+    }
     wake_sleepers();
     need_resched = 0;
     int l = rq_top();
@@ -1240,7 +1269,11 @@ void schedule(void)
     } else {
         n = &procs[0];                  /* nothing to run: idle */
     }
-    slice = SLICE;
+    if (n->prio != n->blevel)
+        n->left = 0;                /* one that serves a better client, a guest's interrupt: a whole slice */
+    slice_rest = WOKEN(n);
+    slice = n->left ? n->left & ~LEFT_CUT : SLICE;
+    n->left = 0;
     if (n != old) {
         /* ... and the saved stack pointers of the one coming in (pid 0 has no user stack: ustk 0). A kernel stack
          * pointer outside its stack means the process table itself is damaged: it cannot be resumed, nor killed in
@@ -1314,24 +1347,29 @@ void sched_tick(u16 sr, int tick)
         if (__builtin_expect(current->g4 != 0, 0))
             guest_slice();              /* (D57 22: a guest's interrupt that ran a whole slice is no interrupt) */
     }
+    if (tick && woken_first())
+        need_resched = 1;
     if (!(sr & 0x2000) && need_resched)
         resched();
 }
 
 /* act on need_resched (at a return to user mode): a strictly better level takes the CPU at once; at the end of the
- * slice the next one of the same level gets its turn (equal levels alternate only there); with nobody of the same
- * level waiting, the running one starts a new slice */
+ * slice the next one of the same level gets its turn, a woken one with some of its slice left at the next tick
+ * (woken_first); with nobody of the same level waiting, the running one starts a new slice */
 void resched(void)
 {
     u16 s = irq_save();
     need_resched = 0;
     wake_sleepers();
     int l = rq_top();
+    int go = l < current->prio || (l == current->prio && (slice <= 0 || woken_first()));
     irq_restore(s);
-    if (l < current->prio || (slice <= 0 && l <= current->prio))
+    if (go) {
+        if (l == current->prio && slice > 0)
+            current->left = (u8)slice | LEFT_CUT;       /* a woken one cuts in: the rest of the turn comes after */
         schedule();
-    else if (slice <= 0)
-        slice = SLICE;
+    } else if (slice <= 0)
+        slice = SLICE, slice_rest = 0;
 }
 
 void proc_stop(struct proc *p)
@@ -1436,7 +1474,7 @@ void proc_exit(int code)
     mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
     p->g0 = 0;
     mem_free((void *)p->gcia);
-    p->gcia = 0;
+    p->gcia = p->gblit = 0;
     gtimer_off(p);
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
@@ -1865,6 +1903,12 @@ long guest_call(u32 op, u32 a, u32 b)
     }
     if (op == GUEST_TIMER)
         return gtimer_set(c, a);
+    if (op == GUEST_BLIT) {
+        if (a && (!c->g4 || (a & 1) || !user_ok_wr(c, a, sizeof(struct gblits))))
+            return -EINVAL;
+        c->gblit = a;
+        return 0;
+    }
     if (op == GUEST_CHIPS) {            /* D57 22: a player writes Paula itself. The chips' DMA reaches all memory, so it
                                          * is as ZINE's whole machine: root and the group zine only, never MMU=STRICT */
         if (!mmu_on)

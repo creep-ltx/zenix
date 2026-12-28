@@ -730,6 +730,7 @@ static void zs_need(void)
         memcpy(G.gfx - zs_glvo[i], (u8 *)lib - 36 - 6 * (ZS_NI + i), 6);
     sys3(103, GUEST_CACHE_OP, 0, 0);
     gx_zs = o;
+    gx_watch();
 }
 /* gstub.S's gx_zscreen: ret is the slot + 6 (in intuition's or graphics' table) */
 static int zs_slot(u8 *base, u32 off)
@@ -1012,6 +1013,11 @@ void gx_signal(int sig, u32 d1, u32 *f)
         return;
     u32 *r = f + 1, pc = f[17], vec = f[21];
     u16 op = *(const u16 *)pc;
+    if (vec == 2 && (gx_blits.n || gx_blits.fa - 0xDFF040u < 0x40)) {     /* the blitter's registers (23.21) */
+        if (!gx_blit(r, &f[17], &f[18]))
+            gx_need("a write to the blitter", pc);
+        return;
+    }
     if (vec == 2) {                     /* a write to DMACON, a sprite or a colour: dropped (22.14) */
         u32 next = skip_write(r, pc);
         if (!next)
@@ -1084,7 +1090,9 @@ void gx_signal(int sig, u32 d1, u32 *f)
 
 static void signals(void)
 {
-    struct usigaction a = { sizeof a, 2, 0, 0, (u32)gx_sigentry };
+    /* (no pretend interrupt in the middle of one: the program's own code in it may trap, and the kernel gives no second
+     * SIGILL inside the first: AS-Quadrille's vertical blank server during a blit, 23.21) */
+    struct usigaction a = { sizeof a, 2, 1u << SIGALRM | 1u << SIGVTALRM, 0, (u32)gx_sigentry };
     sys_sigaction(SIGILL, &a);
     a.mask = 1u << SIGINT;
     sys_sigaction(SIGINT, &a);
@@ -1525,6 +1533,7 @@ int main(int argc, char **argv)
     P32(pr, ZO_Process_pr_ReturnAddr) = top;        /* ("just above the return address") */
     trace_lib(0);                       /* (exec is never opened: programs take it from address 4) */
     gx_vecs();
+    sys3(103, GUEST_BLIT_OP, (u32)&gx_blits, 0);
     u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? 0 : (u32)args, wb ? 0 : k);
     gx_flush_all();
     if (getenv("ZINE_GDEBUG")) {

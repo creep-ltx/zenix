@@ -716,6 +716,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   waits for a server; there only `exit`, `hrtime`, `alarm`, `sigprocmask`, `sigreturn` and `guest` work, every other
   call answers -EBUSY, the frame's registers and PC are 0. A guest's view: with protection on, a page of its own at
   $BFD000, $BFE000 and $DC0000, and $DFF000-$DFF1FF to read (not with `MMU=STRICT`).
+- **D57 23.21 (a guest's blitter in software, 2026-12-28; docs/d57-zine-guest.md 23.21):** `SYS_guest`'s op `GUEST_BLIT` 6
+  (a: a `struct gblits` in the guest's memory at an even address, 0: none; -> 0, -EINVAL). `struct gblits`, 248 bytes:
+  `n` the writes noted, `fa` the address of the last access error, then up to 30 pairs `a` (the size, 1, 2 or 4, in the top byte,
+  the address below it) and `d` (the value). The guest empties it by writing 0 to `n`. With it set, a write to
+  $DFF040-$DFF07F is noted and dropped, and vector 2 given at one that starts a blit (BLTSIZE, BLTSIZH), when 28 are
+  noted, or where the CPU runs the instruction again (then nothing is noted; `fa` says where).
 - **D57 step (b) (D2: menus with sub-items and check marks, the guest's own frame; branch d57b, 2026-12-07;
   docs/d57-zine-guest.md 13.2):** `DPY_MENU`'s text may hold the bytes `MNU_OFF` 1, `MNU_CHECKIT` 2, `MNU_CHECKED` 3,
   `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a

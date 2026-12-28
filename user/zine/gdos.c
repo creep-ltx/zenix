@@ -543,8 +543,8 @@ u32 g_Open(const char *name, s32 mode)
     }
     int fl = mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : mode == MODE_READWRITE ? O_RDWR | O_CREAT : O_RDWR;
     int fd = gx_in_wb(p) ? -EACCES : sys_open(p, fl);
-    if (fd < 0 && mode == MODE_OLDFILE)
-        fd = sys_open(p, O_RDONLY);     /* a file the user may only read */
+    if (fd < 0 && fd != -EISDIR && mode == MODE_OLDFILE)
+        fd = sys_open(p, O_RDONLY);     /* a file the user may only read (never a folder: AS-Quadrille opens "") */
     if (fd < 0) {
         ioerr(dos_err(fd));
         return 0;

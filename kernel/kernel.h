@@ -673,6 +673,7 @@ struct proc {                   /* start.S relies on the first three: */
                                  * the process owns (freed with it); inherited by children. Was a 1 KB array in every
                                  * slot: 32 KB of BSS, given back for D16's memory (2026-10-26) */
     u16 envlen;
+    u16 off;                    /* D10: the tick (low half) it last stopped running at to wait for something */
     struct proc *rnext;         /* run queue link */
     u8 queued;                  /* on the run queue (of level qlevel) */
     u8 qlevel;
@@ -690,6 +691,7 @@ struct proc {                   /* start.S relies on the first three: */
     u8 svc_role;                /* D11: woken to load (SVC_ROLE_LOAD) or to keep a start's deadline (SVC_ROLE_WATCH) */
     u8 svc_depth;               /* D11: service loads under way in this process (at most 2 nested); its calls carry uid 0 */
     u8 call_ns;                 /* D11: the call in flight may not start a server (a no-start call, svc.c) */
+    u8 left;                    /* D10: what was left of its slice then: woken, it goes before those that used theirs up */
     struct seg *seg;            /* D13: the shared code segment it runs (0: none, or a private copy) */
     u32 code, csize;            /* D13, a ZEX2 program: where its code is (the segment's or its own private copy); user
                                  * pointers into it may be read by system calls, never written (user_ok_rd) */
@@ -721,6 +723,7 @@ struct proc {                   /* start.S relies on the first three: */
     u32 g0;                     /* ZINE-03: with protection on, the page of the kernel's its tree shows at address 0 (g4 in
                                  * it, read only): the real address 4 stays 0. 0: without protection */
     u32 gcia;                   /* D57 22: a guest's own page shown at the two CIAs' addresses (0: none) */
+    u32 gblit;                  /* ... GUEST_BLIT's struct gblits, 0 none */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
                                  * there (0: no), the frame it gives back */
@@ -1392,6 +1395,13 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
                               * GUEST_ALLOW, MMU=STRICT), -ENOMEM. Without memory protection it changes nothing */
 #define GUEST_TIMER     5    /* D57 22: CIA-A's timer B as SIGVTALRM to this guest, every a E-clocks (1000 to 65536), a 1: as the
                               * program itself has set the timer, a 0: off -> 0, -EPERM (no guest), -EBUSY (another's), -EINVAL */
+#define GUEST_BLIT      6    /* D57 23.21: a: a struct gblits in the caller's memory, 0: none. A write of the guest's to the blitter's
+                              * registers, stopped by memory protection, is noted there; at one that starts a blit, or when it is full,
+                              * the guest gets SIGILL with vector 2 -> 0, -EINVAL */
+struct gblits {
+    u32 n, fa;                  /* how many are noted; the last access's address (n 0: the CPU runs the instruction again) */
+    struct { u32 a, d; } w[30]; /* the address, its top byte the size (1, 2, 4); the data in the low bytes */
+};
 #define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
 #define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
 long guest_call(u32 op, u32 a, u32 b);         /* proc.c */

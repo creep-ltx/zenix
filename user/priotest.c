@@ -5,6 +5,8 @@
  *   fair     two spinners of the same priority take turns only at the end of a 50 ms slice
  *   prio     a spinner at nice 0 gets the CPU and keeps it; one at nice 5 does not run meanwhile
  *   wake     a nice 0 process waking from a one-tick sleep runs at once, although a nice 5 spinner is busy
+ *   step     the same beside a spinner at nice 0: a woken process waits for the next tick, not for a whole slice
+ *   share    a client and a server at nice 0 that wake each other all the time leave a nice 0 spinner a third at least
  *   inherit  a nice 0 client calling a nice 10 server is not held up by a nice 5 spinner: the server works at the
  *            client's level while it serves it (QNX-style priority inheritance), and drops back after the reply
  * The children share one region of the parent's memory: its address passed as an argument, offered to each child with
@@ -14,7 +16,7 @@
 #define GAP    (2 * E_MS)               /* a pause this long in a spinner's own clock readings: it was off the CPU */
 #define MAXS   64
 
-struct rec { volatile u32 n, done; u32 start[MAXS], end[MAXS]; };
+struct rec { volatile u32 n, done, on; u32 start[MAXS], end[MAXS]; };
 struct shared { struct rec r[2]; volatile u32 ready, serving_pri; };
 
 static struct shared *sh;
@@ -30,6 +32,8 @@ static void spin(struct rec *r, u32 ms)
             r->end[r->n - 1] = last;
             r->start[r->n++] = t;
         }
+        if (t - last <= GAP)
+            r->on += t - last;
         last = t;
         if (t - t0 >= ms * E_MS)
             break;
@@ -173,9 +177,9 @@ static int t_prio(void)
                   overlap ? "RAN" : "did not run");
 }
 
-static int t_wake(void)
+static int t_wake(const char *mode, int nice)
 {
-    int lp = start("0", 5, 1500);
+    int lp = start("0", nice, 1500);
     sys_sleep(20);
     u32 worst = 0, sum = 0;
     for (int i = 0; i < 30; i++) {
@@ -188,8 +192,33 @@ static int t_wake(void)
     int busy = !sh->r[0].done;
     sys_wait(lp);
     int ok = busy && ms_of(worst) <= 25;
-    return result("wake", ok, "(30 one-tick sleeps: worst %u ms, mean %u ms, want <= 25; the spinner %s)", ms_of(worst),
+    return result(mode, ok, "(30 one-tick sleeps: worst %u ms, mean %u ms, want <= 25; the spinner %s)", ms_of(worst),
                   ms_of(sum / 30), busy ? "was busy all along" : "had ENDED");
+}
+
+static int t_share(void)
+{
+    int sp = start("s", 0, 0);
+    for (int i = 0; i < 200 && !sh->ready; i++) sys_sleep(1);
+    int port = sys_port_find("priot");
+    if (port < 0) return result("share", 0, "(the server did not start)");
+    int lp = start("0", 0, 3000);
+    sys_sleep(20);
+    struct umsg m;
+    u32 t0 = sys_hrtime(), on = sh->r[0].on, calls = 0, t;
+    do {
+        m.type = 1;
+        if (sys_call(port, &m) == 0) calls++;
+        t = sys_hrtime();
+    } while (t - t0 < 1500 * E_MS);
+    on = sh->r[0].on - on;
+    int busy = !sh->r[0].done;
+    m.type = 9;
+    sys_call(port, &m);
+    sys_wait(sp);
+    sys_wait(lp);
+    u32 pc = on / ((t - t0) / 100);
+    return result("share", busy && pc >= 33 && pc <= 70, "(%u calls of 1 ms; the spinner had %u%% of the time, want 33..70)", calls, pc);
 }
 
 static int t_inherit(void)
@@ -246,7 +275,7 @@ static int t_stale(void)
                   r_old < 0 ? "refused" : "REACHED the new port", r_now == 0 ? "works" : "FAILED");
 }
 
-static const char USAGE[] = "usage: priotest fair|prio|wake|inherit|stale\n";
+static const char USAGE[] = "usage: priotest fair|prio|wake|step|share|inherit|stale\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -257,7 +286,9 @@ int main(int argc, char **argv)
     memset(sh, 0, sizeof *sh);
     if (!strcmp(argv[1], "fair")) return t_fair();
     if (!strcmp(argv[1], "prio")) return t_prio();
-    if (!strcmp(argv[1], "wake")) return t_wake();
+    if (!strcmp(argv[1], "wake")) return t_wake("wake", 5);
+    if (!strcmp(argv[1], "step")) return t_wake("step", 0);
+    if (!strcmp(argv[1], "share")) return t_share();
     if (!strcmp(argv[1], "inherit")) return t_inherit();
     if (!strcmp(argv[1], "stale")) return t_stale();
     zusage(USAGE);

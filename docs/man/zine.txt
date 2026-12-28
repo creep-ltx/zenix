@@ -444,8 +444,12 @@ DESCRIPTION
     the call can say so.
 
     With memory protection a guest's writes to the chips' colours, sprites
-    and DMACON are ignored; a write to any other custom chip register ends
-    it (139): such a program needs zine -t. Chip RAM that is not the
+    and DMACON are ignored, and a blit it starts by writing the blitter's
+    registers is done by the CPU in its own memory; the left mouse button
+    is where it looks for it in the CIA. What it writes to the
+    sound chip by itself is ignored too (a music player's is not, below). A
+    write to any other custom chip register ends it (139): such a program
+    needs zine -t. Chip RAM that is not the
     program's own reads as zeros; fast RAM that is not ends it.
 
     Music players: a program that plays by itself (HippoPlayer 2.45)

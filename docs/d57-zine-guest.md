@@ -3435,9 +3435,9 @@ stays the runtime's small `RawKeyConvert` base) makes the window's inside a grid
 ### 22.10 input.device (2026-12-27)
 
 `user/zine/ginput.c`: `IND_ADDHANDLER` and `IND_REMHANDLER` (CygnusEd and every hot key tool need them), `IND_WRITEEVENT`
-and `PeekQualifier`. A handler gets the keys, buttons and pointer moves of the guest's own windows, in the order of the
+and `PeekQualifier`. A handler gets (timer events since 23.20) the keys, buttons and pointer moves of the guest's own windows, in the order of the
 handlers' priorities and before Intuition's part; it may change an event or keep it. **Limits:** it never sees what other
-programs' windows get, and there are no timer events. `gcdev` has a handler that keeps one key, and writes another.
+programs' windows get. `gcdev` has a handler that keeps one key, and writes another.
 
 ### 22.11 What programs look for in a machine (2026-12-27)
 
@@ -3488,8 +3488,8 @@ SysInfo's SPEED turns the sprites off while it measures and sets a colour; memor
 these writes. A guest's write to DMACON (`$DFF096`), the sprites' registers (`$DFF120-$DFF17F`) or the colours
 (`$DFF180-$DFF1BE`) is now dropped (INTENA's and INTREQ's since 23.19) and the program goes on (`guest_access` in kernel/signal.c). None of them would be
 right on a desktop that others share, and none is needed for the program's work. Every other chip register ends the
-program as before, with the hint to `zine -t`: a program that sets a Copper list, the blitter or interrupts needs the
-machine. How the write is dropped is the CPU's: a 68030's fault frame has its DF bit cleared; a 68040's PC is already
+program as before, with the hint to `zine -t`: a program that sets a Copper list or interrupts needs the
+machine (the blitter is done in software since 23.21). How the write is dropped is the CPU's: a 68030's fault frame has its DF bit cleared; a 68040's PC is already
 behind the instruction and its other pending write-back is done; a 68060 and Emu68 would run the instruction again, so
 ZINE's handler gets vector 2 and steps over it (`skip_write` in guest.c).
 
@@ -3968,3 +3968,54 @@ Five programs from Aminet that ended by a fault, each looked at until its cause 
   (measured on 3.2.1); it was in the middle of a cleared box, which only GadTools' is. GadTools' rounds the room above up (11 high: 2).
 
 Checks: `gcalls over` (part s): "written over", "drawn under", "shown while busy", "moved over", "gone over"; "window's pens", "string's place"; `gcalls take` (own interrupt handlers). zine-guest-test's `gcalls` "lock's volume", "screen data's size", "words in registers", "superstate", "own traps", "process's stack", "chip writes".
+
+### 23.20 Timer events for input handlers (2026-12-28)
+
+AS-Quadrille (Blitz Basic) stood with an empty window: it adds an input handler (`IND_ADDHANDLER`), then waits in a loop for the
+handler's first call, without a call of its own. On an Amiga that comes at once, since input.device passes every handler an
+`IECLASS_TIMER` event ten times a second. ZINE's handlers now get them too, from the same alarm as the pretend interrupts
+(`gx_input_tick` in ginput.c, called by `gx_ints`); no window event is passed in the middle of one. A program without a handler pays
+nothing. The watch for pictures drawn without a call (23.19) starts when the program's first screen opens and when it
+runs again after a wait, not only at a drawing call.
+
+The same program opens a file with an empty name. `Open` of a folder gave a handle to read from; now it fails with
+`ERROR_OBJECT_WRONG_TYPE` (212), as on AmigaOS 3.2.1 (measured).
+
+Checks: `gcalls` "open a folder"; "input timer": ten events counted in a loop without a call, in 0.8 to 1.8 seconds.
+
+### 23.21 The blitter in software (2026-12-28)
+
+Many games of the 1990s (Blitz Basic's above all: AS-Quadrille, ShanghaiII; also Belle's Paint) open their windows and screens through
+Intuition, call `OwnBlitter` and then write the blitter's registers themselves. The real blitter reaches all chip RAM, so
+a guest cannot have it; memory protection ended such a program. Now the CPU does the blit, in the program's own memory.
+
+- **The kernel** (`guest_access` in kernel/signal.c) notes each write to `$DFF040-$DFF07F` in a table of the guest's (`GUEST_BLIT`,
+  `struct gblits`) and drops it. At one that starts a blit (BLTSIZE, BLTSIZH) the guest's handler gets vector 2. A 68040
+  has the write in its write-backs; a 68030 stands inside the instruction, which only its RTE can end, so the trace bit brings the
+  guest back right behind it. A 68060 and Emu68 run the instruction again: the guest reads the write from the instruction itself (MOVE,
+  CLR and MOVEM in every form; on the 68040 MOVEM too).
+- **The runtime** (`user/zine/gblit.c`) keeps the registers and does the blit at once: areas with all four channels, shifts, masks,
+  minterms, modulos, descending, both fills, lines with their texture and one dot a row. A blit that would leave the program's own memory
+  is an access error like any other. The blit is over when
+  its instruction is; a wait on DMACONR reads the real chip's, busy only while the desktop itself draws. A blit into a screen or a window's picture is
+  shown at the next drawing pass (`gx_blitted`).
+
+**The mouse button in CIA-A's port** (`$BFE001` bit 6): these games wait for it in a loop without a call. The alarm that shows what
+such a program drew (23.19) now also takes the desktop's events, ten times a second, and a press on one of the program's
+windows or screens clears the bit in the guest's own page until a tenth of a second after it is let go. Nothing else of the hardware's
+input is there (the port's second button, the counters in JOY0DAT).
+
+**No interrupt in the middle of a trap or a blit**: the guest's SIGILL handler blocks the two timer signals. AS-Quadrille's vertical blank
+server came during a blit and trapped itself, and the kernel gives no second SIGILL inside the first.
+
+`tools/tests/zine/gblit.c` runs 750 random blits, the forms of the instructions, fills and lines and gives a checksum of each
+kind. The same program on AmigaOS 3.2.1 (the emulator's real blitter) gave the reference sums; ZINE's on the 68030, 68040 and
+68060 must be the same. `gblit show` blits a bar into its window and waits for the button: the bar's pixels and the click are checked
+(part m).
+
+Writes to Paula's channels (`$DFF0A0-$DFF0DF`) by a program that does not hold them through audio.device are dropped like a colour:
+ShanghaiII blits its board and then plays its sounds by hand. It goes on, silent; a program that waits for the
+audio interrupt waits for ever.
+
+**Limits:** a fill without any source channel gives another pattern than the chip. The blitter's interrupt is not
+raised, BZERO is the real chip's. BLTCON0L's and the ECS sizes work on every machine. Without memory protection the writes reach the chips, as before.

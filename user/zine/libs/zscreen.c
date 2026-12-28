@@ -2792,6 +2792,18 @@ static void c_bmdirty(u8 *bm, int x0, int y0, int x1, int y1)
  * a sum, looked at again when the program has been quiet for a while: the lines that changed are shown. What the program
  * drew through the system changed its lines too and is shown a second time, unless eight looks found that nothing else
  * had changed: then those lines' sums are taken when they are shown. A look costs at most some 3% of the time. */
+static u32 sum(const u8 *p, u32 n, u32 h);
+static void c_wrote(u32 a, u32 b)
+{
+    for (int i = 0; i < NSCR; i++) {
+        struct zs *s = scrs[i];
+        for (int k = 0; s && s->mode == 2 && k < s->depth; k++) {
+            u32 p = (u32)plane(s, k), n = (u32)s->bpr * s->h;
+            if (a < p + n && b > p)
+                mark(s, rect(0, a > p ? (int)((a - p) / s->bpr) : 0, s->w, b < p + n ? (int)((b - p - 1) / s->bpr) + 1 : s->h));
+        }
+    }
+}
 static u32 sum(const u8 *p, u32 n, u32 h)
 {
     const u32 *q = (const u32 *)p;
@@ -2882,7 +2894,7 @@ static int c_publock(u8 *sc, int d)
     return s->locks;
 }
 static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush,
-                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree, c_uncover };
+                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree, c_uncover, c_wrote };
 
 /* zs_setup (-30, private): the runtime's half; the answer the library's */
 u32 c_zs_setup(const struct zs_rt *r)

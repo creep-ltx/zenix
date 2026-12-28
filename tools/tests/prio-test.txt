@@ -26,6 +26,10 @@ send priotest prio\r
 sleep 8
 send priotest wake\r
 sleep 8
+send priotest step\r
+wait priotest step: 20
+send priotest share\r
+wait priotest share: 20
 send priotest inherit\r
 sleep 10
 send priotest stale\r

@@ -358,10 +358,50 @@ static void mark_all(void)
             dirty(&wins[i], 0, 0, wins[i].cw, wins[i].ch);
 }
 
+/* (23.21) a blit of the program's own wrote the memory from a to b: noted (an interrupt of its may do it, in the middle of
+ * anything), and at the next flush the lines of windows and screens there are the changed ones */
+static struct { u32 a, b; } blq[8];
+static u8 nblq;
+void gx_blitted(u32 a, u32 b)
+{
+    int i = 0;
+    while (i < nblq && (a > blq[i].b + 256 || b + 256 < blq[i].a))
+        i++;
+    if (i == nblq && nblq < 8)
+        blq[nblq].a = a, blq[nblq++].b = b;
+    else {
+        i = i < 8 ? i : 7;
+        blq[i].a = a < blq[i].a ? a : blq[i].a;
+        blq[i].b = b > blq[i].b ? b : blq[i].b;
+    }
+    if (!gx_watching)
+        gx_watch();
+}
+static void blits_shown(void)
+{
+    int was = gx_ints_hold(1);
+    for (int i = 0; i < nblq; i++) {
+        u32 a = blq[i].a, b = blq[i].b;
+        for (int j = 0; j < NWIN; j++) {
+            struct gw *g = &wins[j];
+            u32 n = (u32)g->bpr * g->ch, p = (u32)g->planes;
+            for (int k = 0; g->w && p && n && k < g->depth; k++, p += g->psize)
+                if (a < p + n && b > p)
+                    gx_dirty(g, 0, a > p ? (int)((a - p) / g->bpr) : 0, g->cw, b < p + n ? (int)((b - p - 1) / g->bpr) + 1 : g->ch);
+        }
+        if (gx_zs)
+            gx_zs->wrote(a, b);
+    }
+    nblq = 0;
+    gx_ints_hold(was);
+}
+
 void gx_flush_all(void)
 {
     if (!dpy_ok)
         return;
+    if (nblq)
+        blits_shown();
     if (gx_drawn) {
         gx_drawn = 0;
         mark_all();
@@ -1755,6 +1795,8 @@ static void event(const struct dpyev *raw)
     if (dbg)
         dprintf(2, "zine: event %d win %d code %x qual %x arg %d at %d,%d\n", e->type, e->win, e->code, e->qual, e->arg,
                 e->x, e->y);
+    if (e->type == EV_BUTTON && (e->code & 0x7F) == 1)
+        gx_button(e->code & 0x80);
     struct gw *g = 0;
     for (int i = 0; i < NWIN && !g; i++)
         if (wins[i].w && wins[i].id == e->win)

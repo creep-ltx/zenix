@@ -37,6 +37,27 @@ static void key_char(struct dpyev *e)
     else if (n == 1)
         e->ch[0] = (u8)(0xC0 | b[0] >> 6), e->ch[1] = (u8)(0x80 | (b[0] & 0x3F));
 }
+static const struct ie *through(struct ie *e)
+{
+    u32 l = (u32)e;
+    for (struct znode *h = hands.head, *n; l && (n = h->succ); h = n)
+        l = gx_libcall(P32(h, 18), (u32)G.exec, 0, l, 0, P32(h, 14));   /* is_Code(events a0, is_Data a1) */
+    return (const struct ie *)l;
+}
+/* IECLASS_TIMER, ten a second (23.20): programs time by them, and some wait in a loop for a handler's first call */
+s32 gx_input_tick(u32 now)
+{
+    static u32 next;
+    if (!hands.head->succ)
+        return -1;
+    if ((s32)(now - next) >= 0 || (s32)(next - now) > 10) {
+        struct ie ie = { .cls = 6, .qual = qual };
+        next = now + 10;
+        gx_systime(&ie.secs);
+        through(&ie);
+    }
+    return (s32)(next - now);
+}
 /* a window's event through the handlers: 0 when one kept it, else 1 (e changed as they changed it) */
 int gx_input(struct dpyev *e)
 {
@@ -55,10 +76,9 @@ int gx_input(struct dpyev *e)
     if (!key)
         lx = e->x, ly = e->y;
     gx_systime(&ie.secs);
-    u32 l = (u32)&ie;
-    for (struct znode *h = hands.head, *n; l && (n = h->succ); h = n)
-        l = gx_libcall(P32(h, 18), (u32)G.exec, 0, l, 0, P32(h, 14));   /* is_Code(events a0, is_Data a1) */
-    const struct ie *r = (const struct ie *)l;
+    int was = gx_ints_hold(1);          /* (no timer event in the middle of a handler) */
+    const struct ie *r = through(&ie);
+    gx_ints_hold(was);
     while (r && r->cls != ie.cls)       /* (an event of another kind put before it, or this one made nothing) */
         r = (const struct ie *)r->next;
     if (!r)
@@ -97,15 +117,20 @@ void g_InputBeginIO(u8 *io)
     P8(io, IO_Error) = 0;
     switch (P16(io, IO_Command)) {
     case IND_ADDHANDLER:
-        if (n && P32(n, 18))
+        if (n && P32(n, 18)) {
+            int was = gx_ints_hold(1);
             c_Enqueue(&hands, n);
-        else
+            gx_ints_hold(was);
+            gx_clock_go();
+        } else
             err = -5;                   /* IOERR_BADADDRESS */
         break;
     case IND_REMHANDLER:
         for (struct znode *h = hands.head; h->succ; h = h->succ)
             if (h == n) {
+                int was = gx_ints_hold(1);
                 c_Remove(n);
+                gx_ints_hold(was);
                 break;
             }
         break;
@@ -130,8 +155,8 @@ u8 *gx_input_dev(void)
     static const u16 lv[] = { 30, 36, 42 };
     static void (*const fn[])(void) = { gs_InputBeginIO, gs_lnop, gs_PeekQualifier };
     if (!gx_inputdev) {
-        gx_inputdev = gx_base_new("input.device", NT_DEVICE, 10, 64, lv, fn, 3);
         hands.head = (struct znode *)&hands.tail, hands.tail = 0, hands.tailpred = (struct znode *)&hands.head;
+        gx_inputdev = gx_base_new("input.device", NT_DEVICE, 10, 64, lv, fn, 3);
     }
     return gx_inputdev;
 }

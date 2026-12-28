@@ -249,6 +249,8 @@ static void check_items(void)
 
 static void check_files(void)
 {
+    u32 df = C(Dos, -30, _r[D1] = (u32)"", _r[D2] = 1005), de = C(Dos, -132);   /* a folder does not open (23.20) */
+    ok("open a folder", !df && de == 212, df, de);
     char b[120], c[40];
     static u32 fib[65];
     u32 fh = open("T:gcalls.a", 1006);
@@ -800,6 +802,35 @@ __asm__("chipw: move.l 4(%sp),%a1\n"
         "2: move.l %d0,4(%a1)\n move.w %d1,0x1BE(%a0)\n"
         " movem.l (%sp)+,%d2/%a2-%a3\n rts");
 
+/* an input handler that counts the timer events (IECLASS_TIMER, ten a second), waited for in a loop without a call (23.20) */
+__asm__("ihand: cmp.b #6,4(%a0)\n bne.s 1f\n addq.l #1,(%a1)\n1: move.l %a0,%d0\n rts");
+extern void ihand(void);
+static void check_input(void)
+{
+    static volatile u32 n;
+    static u8 is[22];
+    static u32 ds[3], d2[3];
+    u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48);
+    u32 bad = !io || C(Sys, -444, _r[A0] = (u32)"input.device", _r[D0] = 0, _r[A1] = (u32)io, _r[D1] = 0);
+    is[9] = 60, *(u32 *)(is + 14) = (u32)&n, *(u32 *)(is + 18) = (u32)ihand;
+    C(Dos, -192, _r[D1] = (u32)ds);
+    if (!bad) {
+        *(u16 *)(io + 28) = 9, *(u32 *)(io + 40) = (u32)is;     /* IND_ADDHANDLER */
+        C(Sys, -456, _r[A1] = (u32)io);
+        do {
+            for (volatile u32 i = 0; i < 100000 && n < 10; i++)
+                ;
+            C(Dos, -192, _r[D1] = (u32)d2);
+        } while (n < 10 && (d2[1] - ds[1]) * 3000 + d2[2] - ds[2] < 250);
+        *(u16 *)(io + 28) = 10;                                 /* IND_REMHANDLER */
+        C(Sys, -456, _r[A1] = (u32)io);
+        C(Sys, -450, _r[A1] = (u32)io);
+    }
+    u32 t = (d2[1] - ds[1]) * 3000 + d2[2] - ds[2];             /* fiftieths: 10 events are 45 to 50 of them */
+    ok("input timer", !bad && n >= 10 && t >= 40 && t <= 90, n, t);
+    C(Sys, -660, _r[A0] = (u32)io);
+    C(Sys, -672, _r[A0] = (u32)mp);
+}
 /* a vertical blank server: Z set, the next one's turn */
 __asm__("vblank: moveq #0,%d0\n rts");
 extern void vblank(void);
@@ -841,6 +872,7 @@ int gmain(void)
     check_oldprop();
     check_onepic();
     check_registers();
+    check_input();
     static u32 cw[2];
     u32 steps = chipw(cw);
     ok("chip writes", steps == 10 && cw[1] == 10, steps, cw[1]);
