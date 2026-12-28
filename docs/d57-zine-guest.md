@@ -4278,3 +4278,22 @@ cycle gadgets are now drawn at the size they were made with, and only the clicks
 AmigaOS 3.2.
 
 **Size:** `/lib/zine/guest` 265,364 bytes (44 more). **Checks:** `ggad` ("widened") in parts b and m of `tools/zine-guest-test.sh`.
+
+### 23.32 Tool types without an end (2026-12-28)
+
+Another 37 Aminet programs ZINE had never met; most open their windows as they are. One was stopped by ZINE:
+
+- **Chaos (an address book)** copies its icon's tool types to an array of its own, with room for exactly as many as there are and
+  none for the 0 at the end. `FindToolType` then takes the text behind the array for an address. On AmigaOS that reads
+  something harmless; here memory protection ended the program. An entry that is no memory (`TypeOfMem`) now ends the array.
+  Seen beside AmigaOS 3.2, where it runs.
+
+Natural stops: Pcb, FLeagues, WBTRIZ, DiamondBOX and CyberShutDown want a library or a font that is not there and say so (or the last
+line does); scrabble is a Shell program without an icon and fails when started as from the Workbench; supertv, without its TV card's
+library, gives back a message port it never made; Casino and AsciiArtPro4 drive the display themselves.
+
+Left: AmigaColoringBook's music. Its player asks for CIA-B's timers, which guest mode answers as taken, then writes Paula
+without asking audio.device, and waits in its interrupt for the sound to start. A timer alone would hang it; it needs Paula's
+registers passed on for such a program, without the rest of the chips' page.
+
+**Checks:** `ggfx` ("tool types without an end") in part m of `tools/zine-guest-test.sh`.

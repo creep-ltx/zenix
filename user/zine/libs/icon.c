@@ -320,10 +320,14 @@ u32 c_GetDiskObjectNew(const char *name)
     u32 d = c_GetDiskObject(name);
     return d ? d : c_GetDefDiskObject(4);   /* WBPROJECT */
 }
-/* FindToolType(array a0, name a1) (-96): the value after "NAME=" (or the end of "NAME"), the name without case */
+/* FindToolType(array a0, name a1) (-96): the value after "NAME=" (or the end of "NAME"), the name without case. An entry
+ * that is no memory ends the array as a 0 does: a program that builds its own may forget the 0 (23.32) */
 u32 c_FindToolType(char **tt, const char *name)
 {
     for (u32 i = 0; tt && name && tt[i] && i < 1024; i++) {
+        u32 r[14] = { [A(1)] = (u32)tt[i] };
+        if (!zl_call(zl_sys, -534, r))  /* TypeOfMem */
+            return 0;
         const char *s = tt[i], *n = name;
         while (*n && *s && lower((u8)*s) == lower((u8)*n))
             s++, n++;

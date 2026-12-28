@@ -140,6 +140,11 @@ static void check_icon(void)
     u32 none = tt ? C(Icon, -96, _r[A0] = (u32)tt, _r[A1] = (u32)"SIZ") : 1;
     ok("icon", dob && sz && seq(sz, "12") && m1 && !m2 && !none && *(u32 *)(dob + 74) == 8192 &&
        seq(*(const char **)(dob + 50), "more"), (u32)dob, (u32)sz);
+    /* an array of the program's own without the 0 at its end, a string right behind it (23.32) */
+    static const u32 noend[] = { (u32)"ONE=1", (u32)"TWO=2", 0x4368616F, 0x73000000 };
+    const char *two = (const char *)C(Icon, -96, _r[A0] = (u32)noend, _r[A1] = (u32)"two");
+    u32 past = C(Icon, -96, _r[A0] = (u32)noend, _r[A1] = (u32)"THREE");
+    ok("tool types without an end", two && seq(two, "2") && !past, (u32)two, past);
     if (dob)
         C(Icon, -90, _r[A0] = (u32)dob);
     u8 bad[] = { 0xE3, 0x10, 0, 1 };    /* a damaged icon (cut short): refused */
