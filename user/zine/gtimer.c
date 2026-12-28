@@ -259,7 +259,7 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = 0;
         return 0;
     }
-    if (p && !strcmp(p, "audio.device")) {      /* the sound chip's channels (22, gres.c) */
+    if (p && !strcmp(p, "audio.device")) {      /* the sound chip's channels (22, gaudio.c) */
         s32 e = gx_audio_open(io);
         P8(io, IO_Error) = (u8)e;
         return e;
@@ -366,6 +366,8 @@ void g_AbortIO(u8 *io)
 {
     if (io && (u8 *)P32(io, IO_Device) == gx_timer)
         g_TimerAbortIO(io);
+    else if (io && gx_audio && (u8 *)P32(io, IO_Device) == gx_audio)
+        g_AudioAbortIO(io);
     else if (fdev_of(io))
         gx_libcall(P32(io, IO_Device) - 36, P32(io, IO_Device), 0, 0, 0, (u32)io);     /* its AbortIO */
 }

@@ -693,6 +693,7 @@ zb_putch:
     CF  zs_CloseScreen, c_CloseScreen, 1, %a0
     CF  zs_ScreenToFront, c_ScreenToFront, 1, %a0
     CF  zs_ScreenToBack, c_ScreenToBack, 1, %a0
+    CF  zs_ShowTitle, c_ShowTitle, 2, %a0, %d0
     CF  zs_FreeCprList, c_FreeCprList, 1, %a0
     CF  zs_GetMsg, c_GetMsg, 1, %a0
     CF  zs_Open, c_Open, 2, %d1, %d2

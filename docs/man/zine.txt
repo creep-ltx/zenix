@@ -406,8 +406,9 @@ DESCRIPTION
     window's close gadget is that of the Amiga window on the screen. A
     program that writes into its screen's memory by hand is not seen
     changing in a window: run it with the whole machine (zine -t).
-    One that asks graphics for the display itself (LoadView), as games
-    written in AMOS do, stops with a line that says so.
+    One that asks graphics for a display of its own (LoadView), as games
+    written in AMOS do, stops with a line that says so. A BitMap of its
+    own put into its screen's ViewPort is shown.
     A user Copper list's colours are shown on both kinds of screen.
     Hardware sprites (GetSprite, MoveSprite; 16 pixels wide) are shown
     on a screen in a window, not on one that fills the display; zine
@@ -468,17 +469,20 @@ DESCRIPTION
     needs zine -t. Chip RAM that is not the
     program's own reads as zeros; fast RAM that is not ends it.
 
+    Sound: what a program plays through audio.device (CMD_WRITE) is
+    mixed into Zenix's sound, next to other programs'. This needs no
+    permission. Many loud sounds at once are cut at the top.
+
     Music players: a program that plays by itself (HippoPlayer 2.45)
     runs as a guest. It gets the vertical blank's interrupts
     (AddIntServer) and those of CIA-A's timer B (ciaa.resource), on
     time also while it waits for the desktop or a file; no other
     interrupt, and one guest at a time has the timer. audio.device
     gives it the four sound channels, taken from Zenix's sound server
-    until it closes them; it writes the sound chip itself (sounds sent
-    to the device with CMD_WRITE are not played). On a machine with
-    memory protection only root and the members of the group zine get
-    the channels, and nobody with MMU=STRICT: such a program can reach
-    all chip memory. An interrupt may not wait for anything; one that
+    until it closes them; it writes the sound chip itself. On a machine
+    with memory protection only root and the members of the group zine
+    get the channels, and nobody with MMU=STRICT: such a program can
+    reach all chip memory. An interrupt may not wait for anything; one that
     faults ends the program (139), and one that never returns is ended
     with kill -9. HippoPlayer needs its HippoPlayer.group in the
     prefix's S: (SYS/S) and reqtools.library in LIBS: (SYS/Libs): zine

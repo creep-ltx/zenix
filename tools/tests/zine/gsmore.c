@@ -15,6 +15,7 @@
  *     d  screen D: 480 x 256 lores, 8 colours, stripes of 16 pixels in pens 1-7 on its own RastPort, window "w2"
  *     x  D scrolled by RxOffset 100 (ScrollVPort)      a  ScreenToFront(C)      n  ScreenToFront(D)
  *     u  C's user Copper list: the background blue from line 100, green from 150; again: freed ("gsmore: copper N")
+ *     b  C shows a BitMap of the program's own through its RasInfo; again: its own ("gsmore: bitmap N 1")
  *     s  hardware sprite 2 on C, yellow; moved down; freed
  *     v  a VSprite on C, cyan; taken off
  *     w  a desktop window "w0" (WA_PubScreenName "Workbench": the default public screen is C) with its own pointer
@@ -248,6 +249,26 @@ u32 gmain(void)
                         }
                         C(Int, -390);           /* RethinkDisplay */
                         pr("gsmore: copper %ld\n", P32(vp, 20) != 0, 0, 0, 0);
+                    } else if (code == 'b') {   /* a BitMap of its own (2 planes, pen 2 from line 100) in the RasInfo, through a View of its own; again: C's */
+                        static u8 view[18], bm[40];
+                        static u32 own, pl;
+                        u8 *vp = Cs + 44, *ri = (u8 *)P32(vp, 36);
+                        u32 rb = P32(Cs, 84 + 4);
+                        if (!pl) {
+                            pl = C(Sys, -198, _r[D0] = 2 * 32 * 200, _r[D1] = 0x10002);
+                            own = P32(ri, 4);
+                            C(Gfx, -390, _r[A0] = (u32)bm, _r[D0] = 2, _r[D1] = 256, _r[D2] = 200);     /* InitBitMap */
+                            P32(bm, 8) = pl, P32(bm, 12) = pl + 32 * 200;
+                            for (u32 j = 32 * 100; pl && j < 32 * 200; j++)
+                                P8(P32(bm, 12), j) = 0xFF;
+                            C(Gfx, -360, _r[A1] = (u32)view);           /* InitView */
+                            P32(view, 0) = (u32)vp;
+                        }
+                        P32(ri, 4) = P32(ri, 4) == own ? (u32)bm : own;
+                        C(Gfx, -216, _r[A0] = (u32)view, _r[A1] = (u32)vp);     /* MakeVPort, MrgCop, LoadView */
+                        C(Gfx, -210, _r[A1] = (u32)view);
+                        C(Gfx, -222, _r[A1] = (u32)view);
+                        pr("gsmore: bitmap %ld %ld\n", P32(ri, 4) == (u32)bm, P32(Cs, 84 + 4) == rb, 0, 0);
                     } else if (code == 'a')
                         C(Int, -252, _r[A0] = (u32)Cs), pr("gsmore: front C\n", 0, 0, 0, 0);
                     else if (code == 'n' && Ds)

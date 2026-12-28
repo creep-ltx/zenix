@@ -915,6 +915,9 @@ void syscall_c(u32 *rb)
                 sig_send(p, (int)a2);
         }
         break;
+    default:                            /* a guest's own TRAP #0 (D57 23.27): no call's number, so its program's trap */
+        if (current->g4 && nr >= 0x10000 && guest_fault(rb, 32))
+            return;
     }
     rb[0] = (u32)r;
     mmu_unsync();                       /* D60 5.7: a window's copy page given back to its client is the server's again */

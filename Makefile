@@ -2253,7 +2253,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gcmd.uo $(BUILD)/gq-zpath.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gdraw.uo $(BUILD)/gq-gstub.o \
-             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo \
+             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo $(BUILD)/gq-ginput.uo $(BUILD)/gq-gblit.uo $(BUILD)/gq-gres.uo $(BUILD)/gq-gaudio.uo \
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
@@ -2331,7 +2331,7 @@ $(BUILD)/zlibs/icon.library: user/zine/libs/icon.c display/zfiles/amicon.c displ
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/icon-s.o $(BUILD)/zlibs/icon-c.o $(BUILD)/zlibs/icon-a.o $(BUILD)/zlibs/icon-t.o $(BUILD)/zlibs/icon-lc.o -o $(BUILD)/zlibs/icon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/icon.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gblit ggels gpoke gpeek gfpu gmiss gneed ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gexe gopen
+GUESTTESTS := ghello gwin gblit ggels gpoke gpeek gfpu gmiss gneed ggad ggfx gcalls gasl gboopsi gfakemui gmui38 gcon gcdev gscreen gdbuf gsmore gplay gaud gexe gopen
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -2403,8 +2403,8 @@ $(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S 
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gscreen-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gscreen.o $@
-# gdbuf (21.1), gsmore (21.2-21.5) and gplay (22): built as gscreen is
-$(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+# gdbuf (21.1), gsmore (21.2-21.5) gplay (22) and gaud (23.27): built as gscreen is
+$(BUILD)/zinetests/gdbuf $(BUILD)/zinetests/gsmore $(BUILD)/zinetests/gplay $(BUILD)/zinetests/gaud $(BUILD)/zinetests/gexe $(BUILD)/zinetests/gopen: $(BUILD)/zinetests/%: tools/tests/zine/%.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/$*.c -o $(BUILD)/zinetests/$*-c.o $(DEPTO) $(BUILD)/zinetests/$*-c.o.dep
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/$*-c.o

@@ -489,7 +489,7 @@ int guest_fault(u32 *rb, u32 vf)
         if (!user_ok_rd(c, c->gblit, 4) || !*(u32 *)c->gblit)
             return 1;
         vec = 2;
-    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11 && vec - 33 >= 15) || (fmt != 0 && fmt != 2))
+    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11 && vec - 32 >= 16) || (fmt != 0 && fmt != 2))
         return 0;
     if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)
         return 0;                       /* zdb's breakpoint stays the debugger's */

@@ -188,6 +188,8 @@ struct zs {
                                          * screen's own BitMap); a D55 screen's slots are its one chip region */
     u8 nslot, cur, slotref[4];          /* the slots allocated, the one installed, each slot's buffers (slot 0 the
                                          * screen's own: never given out) */
+    u32 rasbm, rasof[2], blank;         /* the RasInfo's BitMap shown (23.27); a program's own: whose copies ras[] are, an empty plane */
+    u8 ras[2][BM_SIZEOF], apart;        /* ... it is shown: the screen's windows are in the other one, not seen */
     u8 *curbm, *scrbm;                  /* the BitMap installed (Screen->RastPort's), the library's RastPort's own */
     u32 zmem;                           /* the fallback: a freed buffer's planes still shown (freed at the next change) */
     u32 *rows;                          /* (23.19) the fallback: each shown line's sum at the last look, or 0 */
@@ -314,7 +316,7 @@ static void mark(struct zs *s, R r)     /* the fallback window shows r at the ne
 static void fill(struct zs *s, R r, u32 pen)
 {
     r = isect(r, srect(s));
-    if (empty(r))
+    if (empty(r) || s->apart)
         return;
     for (int k = 0; k < s->depth; k++)
         for (int y = r.y0; y < r.y1; y++)
@@ -338,7 +340,7 @@ static int bmove;
 static void put(struct zs *s, struct zw *w, R r)
 {
     r = isect(isect(isect(r, wrect(w)), srect(s)), rect(w->x, w->y, w->x + w->c.w, w->y + w->c.h));
-    if (empty(r) || !w->c.planes)       /* (the canvas: a resize that failed for memory keeps the old one) */
+    if (empty(r) || !w->c.planes || s->apart)   /* (the canvas: a resize that failed for memory keeps the old one) */
         return;
     int sx = r.x0 - w->x, sy = r.y0 - w->y, n = r.x1 - r.x0, sw = w->c.bpr / 2;
     if (bmove == 2) {
@@ -1643,7 +1645,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     InitRastPort(scrrp);                /* (its own BitMap: the installed buffer's planes, 21.1) */
     zl_copy(scrbm, bm, BM_SIZEOF);
     P32(scrrp, RP_BitMap) = (u32)scrbm;
-    s->scrbm = scrbm, s->curbm = bm;
+    s->scrbm = scrbm, s->curbm = bm, s->rasbm = (u32)bm;
     s->p0 = s->planes - s->xoff, s->slotsz = (bytes + s->xoff + 7) & ~7u, s->nslot = 1;
     if (wantpub) {                      /* private until PubScreenStatus */
         for (i = 0; pubname[i] && i < MAXPUB; i++)
@@ -2948,7 +2950,7 @@ static int change(struct zs *s, struct zsb *b, u8 *dbi)
         s->pp[i] = P32(s->scrbm, BM_Planes + 4 * i) = P32(b->bm, BM_Planes + 4 * i);
     if (s->zmem && s->zmem != pl)
         FreeVec((void *)s->zmem), s->zmem = 0;
-    s->curbm = (u8 *)b->bm;
+    s->curbm = (u8 *)b->bm, s->rasbm = b->bm;
     P32(s->sc + SC_RastPort, RP_BitMap) = b->bm;
     u8 *ri = (u8 *)P32(s->sc, SC_ViewPort + VP_RasInfo);
     if (ri)
@@ -3190,6 +3192,8 @@ u32 c_CloseScreen(u8 *sc)
     sb_drop(s);                         /* (21.1: its buffers' records; their planes are the slots freed here) */
     if (s->zmem)
         FreeVec((void *)s->zmem);
+    if (s->blank)
+        FreeVec((void *)s->blank);
     if (s->base)
         rt->chipfree(s->p0, s->slotsz * s->nslot);
     else if (!(P16(sc, SC_Flags) & CUSTOMBITMAP))
@@ -3242,7 +3246,7 @@ u32 c_PubScreenStatus(u8 *sc, u16 fl)
     return old ? 1 : 1;
 }
 /* MakeScreen (-378), RethinkDisplay (-390), RemakeDisplay (-384), ScrollVPort (graphics -588): the RasInfo's
- * RyOffset shown (SS_PLANES: the BitMap's lines from there) */
+ * BitMap and RyOffset shown (SS_PLANES: the BitMap's lines from there) */
 static void scroll(struct zs *s)
 {
     u8 *ri = (u8 *)P32(s->sc, SC_ViewPort + VP_RasInfo);
@@ -3351,12 +3355,60 @@ static void ucop(struct zs *s)
     if (r < 0 && !said++)
         say("the display refused the colours of its Copper list");
 }
-u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) ucop(s), scroll(s); return 0; }
+/* (23.27) a BitMap of the program's own in the ViewPort's RasInfo: shown, as the Copper list made from it would. One with
+ * fewer planes than the screen: the others empty. The Screen's RastPort keeps its BitMap */
+static void raster(struct zs *s)
+{
+    u8 *vp = s->sc + SC_ViewPort, *ri = (u8 *)P32(vp, VP_RasInfo), *rp = s->sc + SC_RastPort;
+    if (!ri || !c_TypeOfMem((u32)ri) || busy(s))
+        return;
+    u32 bm = P32(ri, 4), was = P32(rp, RP_BitMap), mine = bm == (u32)s->sc + SC_BitMap;
+    for (int k = 0; k < NSCR * NSB; k++)
+        mine |= sbs[k] && sbs[k]->s == s && sbs[k]->bm == bm;
+    if (!bm || !c_TypeOfMem(bm) || (mine && bm == s->rasbm))
+        return;
+    u8 *b = (u8 *)bm;
+    if (!mine) {
+        static u8 said;
+        u32 dep = P8(bm, BM_Depth);
+        int k = s->rasof[1] == bm || (s->rasof[0] != bm && s->rasof[0] == s->rasbm);
+        if (!dep || P16(bm, BM_Rows) < s->h || (s->mode == 2 && P16(bm, BM_BytesPerRow) != s->bpr)) {
+            if (!said++)
+                say("the ViewPort's own BitMap has another size than the screen: not shown");
+            return;
+        }
+        if (dep < s->depth && !s->blank && !(s->blank = AllocVec((u32)P16(bm, BM_BytesPerRow) * P16(bm, BM_Rows),
+                                                                 MEMF_PUBLIC | MEMF_CLEAR)))
+            return;
+        b = s->ras[k];
+        zl_copy(b, (const void *)bm, BM_SIZEOF);
+        P8(b, BM_Depth) = s->depth;
+        for (u32 i = dep; i < s->depth; i++)
+            P32(b, BM_Planes + 4 * i) = s->blank;
+        int have = s->mode == 2;
+        for (int i = 0; i < NSCR * NSB && !have; i++)
+            have = sbs[i] && sbs[i]->s == s && sbs[i]->bm == (u32)b;
+        if (!have && !c_AllocScreenBuffer(s->sc, b, 0))
+            return;
+        s->rasof[k] = bm;
+    }
+    direct_off(s, 1);
+    c_ChangeVPBitMap(vp, b, 0);
+    P32(ri, 4) = s->rasbm = bm;
+    P32(rp, RP_BitMap) = was;
+    if (!(s->apart = !mine))            /* (what the windows drew meanwhile) */
+        for (int i = 0; i <= s->nl; i++) {
+            struct zw *w = i < s->nl ? s->L[i] : &s->bar;
+            show(w, rect(0, 0, w->w, w->h));
+        }
+}
+static void remake(struct zs *s) { ucop(s), raster(s), scroll(s); }
+u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) remake(s); return 0; }
 u32 c_RethinkDisplay(void)
 {
     for (int i = 0; i < NSCR; i++)
         if (scrs[i])
-            ucop(scrs[i]), scroll(scrs[i]);
+            remake(scrs[i]);
     return 0;
 }
 void c_ScrollVPort(u8 *vp) { struct zs *s = of_vpcm(vp); if (s) scroll(s); }

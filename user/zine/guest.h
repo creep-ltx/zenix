@@ -360,7 +360,10 @@ extern u32 gx_shown;                    /* gintui.c: the tick of the last flush 
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */
 #define GUEST_CHIPS_OP 4                /* kernel.h: the custom chips' page for this guest (22) */
-extern u8 *gx_audio;                    /* gres.c: audio.device's base, made when first opened */
+extern u8 *gx_audio;                    /* gaudio.c: audio.device's base, made when first opened */
+extern u8 gx_audio_on;                  /* ... its CMD_WRITEs are playing */
+s32 gx_audio_tick(u32 now);
+void g_AudioAbortIO(u8 *io);
 s32 gx_audio_open(u8 *io);
 void gx_audio_close(u8 *io);
 void g_AudioBeginIO(u8 *io);

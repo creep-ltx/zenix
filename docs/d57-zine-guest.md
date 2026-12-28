@@ -3291,7 +3291,7 @@ uninstalls.
 
 - HippoPlayer's scopes use the CPU when `AllocRaster`'s memory is not chip memory, so they meet the display server's
   blits only on a machine without fast RAM. Saving its preferences is not tried.
-- audio.device's own playing; a timer for a second guest at the same time.
+- A timer for a second guest at the same time. (audio.device's own playing: 23.27.)
 
 A gadget let go of (2026-12-27): a boolean gadget the pointer has left, and one that only wants GADGETDOWN, tells the
 program about the release as Intuition does, IDCMP_MOUSEBUTTONS with SELECTUP. reqtools' file list waits for it: without
@@ -3382,7 +3382,7 @@ the jump tables), `gmore.c` (exec, graphics, intuition) and `gdosm.c` (dos). Wha
   `ErrorReport`, `NewLoadSeg` and `RunCommand` (the program in the caller's own process, as AmigaDOS does).
 - **graphics, intuition:** pixel lines and arrays, `BltPattern`, `Flood`, `BltMaskBitMapRastPort`, `FontExtent`;
   `GetPrefs`, `ViewAddress`, `ViewPortAddress`, `LendMenus`, `TimedDisplayAlert`. (Hardware sprites: 23.23.)
-- `LoadView`, `MakeVPort` and `MrgCop` stay missing and named: a program that builds its own View wants the whole machine.
+- `LoadView`, `MakeVPort` and `MrgCop` work for a screen's own ViewPort since 23.27; a program that builds its own View wants the whole machine, and is told so.
 
 - **Text:** a guest's `Text` puts whole bytes into each plane instead of a pixel at a time, and draws `SetSoftStyle`'s
   bold, italic and underlined, which were left out before.
@@ -3940,7 +3940,7 @@ Five programs from Aminet that ended by a fault, each looked at until its cause 
 - **`trap #1` to `trap #15` with the program's own handler** in page 0 (`$84-$BC`) work: the kernel gives vectors 33 to 47 to the guest, and the
   runtime enters the handler with the frame its `rte` takes (in 8 bytes `guest_fault` leaves free under the program's stack pointer). Programs made with Blitz Basic II have a `trap #1` and 8 bytes of line number at
   every statement, whose handler only steps over them: such a trap is replaced by a `bra.s` the first time it is met, so it costs nothing after that.
-  `trap #0` stays Zenix's system call: Blitz's run-time errors use it and are not shown. Without memory protection the vectors are the
+  `trap #0` with no system call's number in `d0` is the program's too since 23.27 (Blitz's run-time errors). Without memory protection the vectors are the
   machine's page 0, which Zenix does not use, and two such programs at once share them.
 - **A lock's `fl_Volume`** (and `fl_Task`) was 0. FileMaster goes through it to the volume's name and wrote over memory not its own. Every
   lock points at the one entry of the volume Zenix: in dos's list, which now stays when the list is made again.
@@ -4162,3 +4162,44 @@ library and then says that it needs the whole machine (d29 16.26).
 
 **Checks:** `gcalls` ("assigns", "keyboard.device listed", "own Libs and Fonts") and `gneed` in part a, `gcon` ("star") in part k of
 `tools/zine-guest-test.sh`.
+
+### 23.27 Sound through audio.device, trap #0, a screen's own BitMap (2026-12-28)
+
+**audio.device plays** (`gaudio.c`, moved out of `gres.c`). Until now it only gave out the four channels, for players that write
+Paula's registers themselves (section 22). `CMD_WRITE` and the rest now work as well, and need no permission:
+
+- The four channels are mixed in the runtime into one stereo stream of Zenix's sound server, 0 and 3 left, 1 and 2 right, so other
+  programs' sounds go on. The stream has the first write's period; while that is over 360 it is halved. A sound at the
+  stream's period is copied byte for byte, another is resampled (nearest byte).
+- A write is replied when it has been *heard*, not when it was mixed: at most 32 ends are remembered, with the frame they fall on.
+  `ioa_WriteMsg` and `ADCMD_WAITCYCLE` go the same way. `ADCMD_ALLOCATE`, `FREE`, `LOCK`, `FINISH`, `PERVOL`, `CMD_STOP`, `START`,
+  `FLUSH`, `RESET`, `READ` and `AbortIO` are there; every channel has its allocation key.
+- **How far ahead.** The server has two halves of 40 ms. The mixing runs from the alarm, and the kernel lets an interrupt that cut
+  a call of the display server ask for nothing but the time (`-EBUSY`), so a call of more than a half leaves a hole. When the
+  server says that one was late, the stream is opened again with halves 20 ms longer, 120 ms at most, for as long as the
+  program runs. A program with short calls keeps the short delay.
+- With no stream to be had, the time passes in silence and the replies still come: a game goes on without sound.
+- **A program that wants the chip** is still served first: at an allocation the runtime asks for the four channels and the
+  chip, as in section 22. A program that asks for all four at once and may not have the chip is refused with the reason. Any other
+  gets its channels for `CMD_WRITE` only.
+- **Not as Paula does it:** four loud sounds on one side are cut at the top (8 bits a side); a volume or period changed by `ADCMD_PERVOL` is heard
+  after what is already mixed; modulation (`ADKCON`) is not there.
+
+**`trap #0`.** Zenix's system calls use it, and Blitz Basic II's run-time errors do too, with the text's address in `d0`. A guest's
+`trap #0` with 0x10000 or more in `d0` is no system call and goes to the program (vector 32), through page 0 or `tc_TrapCode` like
+`#1` to `#15`. TacyCacy now says "Can't Open Font", as it does on AmigaOS 3.2 without its font settings.
+
+**A screen's own ViewPort.** A program that changes its screen's `RasInfo->BitMap` and calls `MakeScreen` and `RethinkDisplay`, or
+graphics' `MakeVPort`, `MrgCop` and `LoadView`, gets that BitMap shown. While it is one of the program's own, the windows of
+the screen are not painted over it: on the Amiga they are in the other BitMap, too. One with fewer planes has the rest empty; one of another
+size is not shown, and said once. A View or ViewPort that is no screen's stops the program with the advice to use `zine -t`.
+
+**Stack.** A program started as from Workbench has 512 bytes more than its icon asks for: DataM_II compares what is left when
+it begins with that number and closed at once.
+
+*Seen* in FS-UAE (Zenith, 68040): BeachBirds (1987) with its picture, colour cycling, birds and sound; DataM_II opens. In BeachBirds'
+recorded sound (18 s) 92 holes of up to 120 ms before the longer halves, one or two of about 6 ms after.
+
+**Size:** `/lib/zine/guest` 259,940 bytes (4,452 more), zscreen.library 48,840.
+
+**Checks:** `gcalls patch` (now `QBlit`) and `gcalls view` in parts a and m, `gaud` in parts p and q, `gcalls` ("a task's own traps"), `gsmore`'s key b in part j of `tools/zine-guest-test.sh`.

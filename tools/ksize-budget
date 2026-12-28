@@ -286,7 +286,7 @@ a3000     2400    100
 blk        460     16
 rtc       2400     12
 proc     20050    504
-syscall   8350      0
+syscall   8400      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
 # 2026-12-26 (D133 step 1: each console its own size; the scrollback kept over a change of columns): term 16,000 ->
@@ -337,5 +337,6 @@ embed    55000      0
 # 4,050; the RAM floppy's RAM disk 608 -> 607 KB for it; kernel.bin 276,940.
 # 2026-12-28 (setpgid's SETPG_NEXT and SETPG_NEXTFG: a job's group from its first instruction): signal 4,050 -> 4,200,
 # TOTAL 277,200 -> 277,400.
+# 2026-12-28 (D57 23.27, a guest's own TRAP #0): syscall 8,350 -> 8,400 (28 bytes used).
 TOTAL   277400
 ROOM       800

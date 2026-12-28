@@ -153,6 +153,8 @@ send zine -g /tests/zine/gcalls take; echo take-rc=$?-$((40+38))\r
 wait -78 60
 send zine -g /tests/zine/gcalls patch; echo patch-rc=$?-$((40+37))\r
 wait -77 60
+send zine -g /tests/zine/gcalls view; echo view-rc=$?-$((40+36))\r
+wait -76 60
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
@@ -912,6 +914,12 @@ screens_j() {
     key 16 96; zf 'gsmore: copper 0' /tmp/gm.log 1 45               # u: freed
     echo 'send sleep 1; echo gd-$((40+46))\r'; echo 'wait gd-86 30'
     echo 'shot copperOff'
+    key 35 b5; zf 'gsmore: bitmap 1 1' /tmp/gm.log 1 47             # b: a BitMap of its own in the RasInfo (23.27)
+    echo 'send sleep 1; echo gd-$((40+48))\r'; echo 'wait gd-88 30'
+    echo 'shot ownmapC'
+    key 35 b5; zf 'gsmore: bitmap 0 1' /tmp/gm.log 1 49
+    echo 'send sleep 1; echo gd-$((40+50))\r'; echo 'wait gd-90 30'
+    echo 'shot ownmapOff'
     key 22 a2; zf 'gsmore: open D' /tmp/gm.log 1 25                 # d: screen D (480 wide) in front
     echo 'send sleep 1; echo gd-$((40+26))\r'; echo 'wait gd-66 30'
     echo 'shot screenD'
@@ -1030,8 +1038,10 @@ hello_checks() {    # $1 the part
     check "$1: a tool that closes at once for want of a library: the library named" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
-    has '^gcalls: patched call ok$' && has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^patch-rc=3-77'
-    check "$1: a call guest mode lacks, patched by the program; the old one (LoadView: a display of its own) ends it with zine -t (status 3)" $?
+    has '^gcalls: patched call ok$' && has 'zine: gcalls called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^patch-rc=3-77'
+    check "$1: a call guest mode lacks, patched by the program; the old one ends it with that call's name (status 3)" $?
+    has 'zine: gcalls needs the whole machine (its own display: LoadView at [0-9a-f]*): zine -t gcalls' && has '^view-rc=3-76'
+    check "$1: LoadView of a View of the program's own is told to use zine -t (status 3)" $?
 }
 
 calls_checks() {    # $1 the part
@@ -1041,7 +1051,7 @@ calls_checks() {    # $1 the part
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'own Libs and Fonts'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'own Libs and Fonts'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1376,6 +1386,8 @@ send echo "zine -g /tests/zine/gplay noaudio" | su guest; echo guest-$((40+10))\
 wait guest-50 60
 send ZINE_GDEBUG=1 zine -g /tests/zine/gplay; echo again-rc=$?-$((40+11))\r
 wait -51 90
+send echo "ZINE_GDEBUG=1 zine -g /tests/zine/gaud" | su guest; echo gaud-$((40+13))\r
+wait gaud-53 60
 send ps; free; echo play-end-$((40+12))\r
 wait play-end-52 30
 EOS
@@ -1385,6 +1397,10 @@ play_checks() {
         [ "$(grep -ac "^gplay: $t ok" "$L")" = 2 ]; rc=$?
         check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
     done
+    for t in alloc queue cycles forever finish stop flush key closed; do
+        has "^gaud: $t ok"; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $?
+    done
+    has 'audio.device: plays at period 355,'; check "$1: gaud: the stream at the sound's own period" $?
     has '^gplay-rc=0-46' && has '^again-rc=0-51'; check "$1: gplay ends (0), and once more after the faults" $?
     has '^crash-rc=139-47'; check "$1: a fault in the timer's interrupt, inside a server call: the guest ends (139)" $?
     has '^hang-rc=[1-9][0-9]*-48'; check "$1: an interrupt that never returns: kill -9 ends the guest" $?
@@ -1519,6 +1535,8 @@ EOS
         check "j: screen C centred (the bar from the glass's 32 to 288), SA_Font's bar 11 lines, w1's red box, ObtainPen's white" $?
         pxj copperC 524,90,000 524,130,00F 554,170,0F0 110,50,F00 && pxj copperOff 524,130,000 554,170,000
         check "j: a user Copper list's colours down screen C (blue from line 100, green from 150), gone when it is freed" $?
+        pxj ownmapC 524,90,000 524,130,888 554,190,888 110,50,000 && pxj ownmapOff 524,130,000 110,50,F00 70,11,FFF
+        check "j: a BitMap of the program's own in the RasInfo (MakeVPort, MrgCop, LoadView): shown without the screen's windows, then the screen again" $?
         pxj screenD 16,100,F00 48,100,0F0 80,100,00F
         check "j: screen D's left part (16-pixel stripes)" $?
         pxj scrolledD 8,100,FFF 40,100,F00 60,100,0F0 && pxj againD 8,100,FFF 40,100,F00

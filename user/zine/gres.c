@@ -4,7 +4,6 @@
  * runtime calls the code when its time has come, by SIGALRM and at its switch points, with task switching held off.
  * Written from the RKRM (Hardware: interrupts, cia.resource's autodoc) and the NDK's names and numbers. */
 #include "guest.h"
-#include "../sndlib.h"
 
 #define INTB_VERTB 5
 #define VB_TICKS 2                      /* the vertical blank servers' step, in ticks of 10 ms (50 a second) */
@@ -97,10 +96,12 @@ static void tb_int(void)
 s32 gx_ints(u32 now)
 {
     int v = vbl.head && vbl.head->succ;
-    if ((!v && !gx_tblate && !gx_inputdev) || busy)
+    if ((!v && !gx_tblate && !gx_inputdev && !gx_audio_on) || busy)
         return -1;
     busy = 1;
-    s32 in = gx_inputdev ? gx_input_tick(now) : -1;
+    s32 in = gx_inputdev ? gx_input_tick(now) : -1, au = gx_audio_on ? gx_audio_tick(now) : -1;
+    if (au >= 0 && (in < 0 || au < in))
+        in = au;
     if (gx_tblate) {
         gx_tblate = 0;
         if (icr[0][1])
@@ -405,69 +406,6 @@ void g_RemICRVector(u8 *res, u32 bit, u8 *is)
 }
 u32 g_AbleICR(void) { return icr[0][1] ? 2 : 0; }
 u32 g_SetICR(void) { return 0; }
-
-/* ---- audio.device (22): the channels, no sound of its own. A program that opens it with a channel map has Paula's four
- * channels from Zenix's sound server (a frames stream that is never given a frame, so the server leaves the chip alone)
- * and writes Paula's registers itself, as players do. The device's own playing (CMD_WRITE) is not here yet. */
-#define ADIOERR_ALLOCFAILED (-11)
-u8 *gx_audio;
-static int snd = -1;
-static u16 aopen;
-s32 gx_audio_open(u8 *io)
-{
-    if (!gx_audio) {
-        extern void gs_ABeginIO(void), gs_lnop(void);
-        static const u16 lvo[] = { 30, 36 };
-        static void (*const fn[])(void) = { gs_ABeginIO, gs_lnop };
-        gx_audio = gx_base_new("audio.device", NT_DEVICE, 6, 64, lvo, fn, 2);
-    }
-    const u8 *map = (const u8 *)P32(io, 34);
-    u32 n = P32(io, 38);
-    P32(io, 24) = 0;
-    if (n && map) {
-        if (snd >= 0)
-            return ADIOERR_ALLOCFAILED;         /* (one opener has them all) */
-        snd = snd_open(0, SNDF_FRAMES, 64, 0);
-        if (snd < 0) {
-            gx_say("audio.device: %s", snd_why(snd));
-            return ADIOERR_ALLOCFAILED;
-        }
-        s32 e = sys3(103, GUEST_CHIPS_OP, 1, 0);
-        if (e < 0) {
-            gx_say("the sound chip is not for this program: %s", e == -EPERM ?
-                   "with memory protection on, only root and the group zine may (and never with MMU=STRICT)" :
-                   zstrerror(e));
-            snd_close(snd);
-            snd = -1;
-            return ADIOERR_ALLOCFAILED;
-        }
-        P32(io, 24) = map[0] & 15;              /* io_Unit: the channels */
-        P16(io, 32) = 1;                        /* ioa_AllocKey */
-    }
-    aopen++;
-    P32(io, 20) = (u32)gx_audio;
-    return 0;
-}
-void gx_audio_close(u8 *io)
-{
-    if (P32(io, 24) && snd >= 0) {
-        sys3(103, GUEST_CHIPS_OP, 0, 0);
-        snd_close(snd);                         /* (it turns the channels off) */
-        snd = -1;
-    }
-    P32(io, 20) = 0;
-    if (aopen)
-        aopen--;
-}
-/* its BeginIO (-30): the channels' bookkeeping answers 0, playing is refused */
-void g_AudioBeginIO(u8 *io)
-{
-    u32 c = P16(io, 28);
-    P8(io, 31) = c == 9 || c == 10 || c == 32 || c == 1 || c == 5 || c == 8 ? 0 : (u8)-3;   /* ADCMD_FREE, SETPREC,
-                                                 * ALLOCATE; CMD_RESET, CLEAR, FLUSH. IOERR_NOCMD */
-    if (!(P8(io, 30) & 1))
-        c_ReplyMsg(io);
-}
 
 /* OwnBlitter() (-456): the blit that runs has ended (DisownBlitter: nothing) */
 void g_OwnBlitter(void)

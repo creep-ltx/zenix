@@ -751,6 +751,24 @@ __asm__("trapt: lea 0x84.w,%a0\n move.l (%a0),-(%sp)\n move.l 8(%a0),-(%sp)\n mo
         "th1: tst.w thflag\n bne.w 2f\n addq.l #8,2(%sp)\n2: rte\n"
         "th3: addq.l #1,np_v+12\n addq.l #2,2(%sp)\n rte\n"
         ".data\nthflag: .word 0\n.balign 4\n.text");
+/* (23.27) traps to the task's own handler (tc_TrapCode): the vector's number on the stack, then the frame. #0, which is a
+ * Zenix call's too, with a text's address in d0 as Blitz Basic's programs give it, and #5 */
+void tc0(void), tcq(void), tch(void);
+extern volatile u32 tcn[2];
+__asm__("tc0: move.l #tcn,%d0\n trap #0\n move.l %d0,tcn+4\n rts\n"
+        "tcq: trap #5\n rts\n"
+        "tch: move.l (%sp)+,%d1\n add.l %d1,tcn\n rte\n"
+        ".data\n.balign 4\ntcn: .long 0,0\n.text");
+static void check_traps(void)
+{
+    u32 t = C(Sys, -294, (void)0), was = *(u32 *)(t + 50);
+    *(u32 *)(t + 50) = (u32)tch;
+    tc0();
+    u32 a = tcn[0];
+    tcq();
+    *(u32 *)(t + 50) = was;
+    ok("a task's own traps", a == 32 && tcn[0] == 32 + 37 && tcn[1] == (u32)tcn, a, tcn[0]);
+}
 #define HI 0x5A7B0000u
 static void check_registers(void)
 {
@@ -890,7 +908,7 @@ int gmain(void)
     Gfx = (void *)C(Sys, -552, _r[A1] = (u32)"graphics.library");
     if (!Dos || !Int || !Gfx)
         return 20;
-    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "draw", "patch", "take" or nothing */
+    const u8 *as = (const u8 *)C(Dos, -534);            /* GetArgStr: "over", "draw", "patch", "view", "take" or nothing */
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
@@ -907,11 +925,17 @@ int gmain(void)
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
-    if (as && as[0] == 'p') {           /* "patch": LoadView, which window mode lacks, patched; the old one ends the program */
+    if (as && as[0] == 'p') {           /* "patch": QBlit, which window mode lacks, patched; the old one ends the program */
         extern void vblank(void);
-        void (*old)(void) = (void (*)(void))C(Sys, -420, _r[A1] = (u32)Gfx, _r[A0] = (u32)-222, _r[D0] = (u32)vblank);
-        ok("patched call", old && !C(Gfx, -222), (u32)old, 0);
+        void (*old)(void) = (void (*)(void))C(Sys, -420, _r[A1] = (u32)Gfx, _r[A0] = (u32)-276, _r[D0] = (u32)vblank);
+        ok("patched call", old && !C(Gfx, -276), (u32)old, 0);
         old();
+        pr("gcalls: end\n", 0, 0, 0);
+        return 0;
+    }
+    if (as && as[0] == 'v') {           /* "view": LoadView of a View of its own ends it too (23.25, 23.27) */
+        static u32 view[8];
+        C(Gfx, -222, _r[A1] = (u32)view);
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -939,6 +963,7 @@ int gmain(void)
     check_oldprop();
     check_onepic();
     check_registers();
+    check_traps();
     check_input();
     static u32 cw[2];
     u32 steps = chipw(cw);

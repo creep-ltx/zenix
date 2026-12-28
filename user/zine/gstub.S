@@ -517,6 +517,8 @@ gs_ltrue:
     /* step (b) (13.3): exec's IO, dos's rest, graphics' pens, intuition's gadgets, menus and requesters, gadtools,
      * timer.device's base */
     CF  gs_VideoControl, g_VideoControl, 2, %a0, %a1
+    CF  gs_LoadView, g_LoadView, 1, %a1
+    CF  gs_MakeVPort, g_MakeVPort, 2, %a0, %a1
     CFD gs_ClearEOL, g_ClearEOL, 1, %a1
     CF  gs_ScalerDiv, g_ScalerDiv, 3, %d0, %d1, %d2
     CF  gs_BitMapScale, g_BitMapScale, 1, %a0
@@ -527,6 +529,7 @@ gs_OwnBlitter:
     movem.l (%sp)+,%d0-%d1/%a0-%a1
     rts
     CF  gs_ABeginIO, g_AudioBeginIO, 1, %a1
+    CF  gs_AAbortIO, g_AudioAbortIO, 1, %a1
     CF  gs_InitRequester, g_InitRequester, 1, %a0
     CF  gs_Request, g_Request, 2, %a0, %a1
     CF  gs_EndRequest, g_EndRequest, 2, %a0, %a1

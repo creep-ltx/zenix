@@ -54,8 +54,6 @@ void gx_missing_c(u32 slot)
         if (!b || slot >= (u32)b || slot < (u32)b - P16(b, ZO_Library_lib_NegSize))
             continue;
         u32 off = (u32)b - slot;
-        if (b == G.gfx && off == 222)   /* a picture of the program's own Copper list (AMOS): no window can show it */
-            gx_need("its own display: LoadView", slot);
         const char *fn = zl_name(libname[i], off);
         if (!fn)
             fn = zl_name40(libname[i], off);
@@ -69,6 +67,31 @@ void gx_missing_c(u32 slot)
     if (probe)
         return;
     sys_exit(3);
+}
+
+static u8 *on_screen(const u8 *vp)      /* the screen this ViewPort is of */
+{
+    u8 *s = (u8 *)P32(G.intui, IB_FirstScreen);
+    while (s && vp != s + SC_ViewPort)
+        s = (u8 *)P32(s, 0);
+    return s;
+}
+/* LoadView(view a1) (-222, 23.27): Intuition's own View loaded again after MakeVPort and MrgCop: it is what is shown. A
+ * picture of the program's own Copper list (AMOS): no window can show it */
+void g_LoadView(u8 *v)
+{
+    if (!v || (v != G.intui + 34 && !on_screen((const u8 *)P32(v, 0))))
+        gx_need("its own display: LoadView", (u32)v);
+}
+/* MakeVPort(view a0, viewport a1) (-216, 23.27): a screen's own ViewPort as MakeScreen does it (what MrgCop and LoadView do
+ * after it is done then); any other is a display of the program's own */
+s32 g_MakeVPort(u8 *v, u8 *vp)
+{
+    u8 *s = on_screen(vp);
+    (void)v;
+    if (!s)
+        gx_need("its own display: MakeVPort", (u32)vp);
+    return (s32)gx_libcall((u32)G.intui - 378, (u32)G.intui, 0, (u32)s, 0, 0);
 }
 
 /* $ZINE_GTRACE (a debugging aid, 18): "graphics,intuition,...": every call through those libraries' jmp slots said
@@ -241,7 +264,7 @@ extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(vo
     gs_GetRGB32(void), gs_SetRGB32(void), gs_GetAPen(void), gs_GetBPen(void), gs_GetDrMd(void), gs_SetSoftStyle(void),
     gs_AskSoftStyle(void), gs_AllocBitMap(void), gs_FreeBitMap(void), gs_SetRPAttrsA(void), gs_GetRPAttrsA(void),
     gs_LoadRGB32(void), gs_SetRGB4CM(void), gs_VideoControl(void),
-    gs_ClearEOL(void), gs_ScalerDiv(void), gs_BitMapScale(void), gs_OwnBlitter(void);
+    gs_ClearEOL(void), gs_ScalerDiv(void), gs_BitMapScale(void), gs_OwnBlitter(void), gs_MakeVPort(void), gs_LoadView(void);
 static const u16 gfx_lvo[] = {
     ZL_graphics_TextLength, ZL_graphics_Text, ZL_graphics_SetFont, ZL_graphics_OpenFont, ZL_graphics_CloseFont,
     ZL_graphics_AskFont, ZL_graphics_InitRastPort, ZL_graphics_InitBitMap, ZL_graphics_SetRast, ZL_graphics_Move,
@@ -251,7 +274,7 @@ static const u16 gfx_lvo[] = {
     282, 252, 258, 264, 186, 180, 468, 492, 498, 978, 876, 300, 30, 606, 552, 36, 396, 1002, 516, 534, 528, 510, 504,
     558, 522, 612, 624, 618, 432, 438, 654, 480, 486,
     954, 900, 852, 882, 996, 858, 864, 870, 90, 84, 918, 924, 1038, 1044, 228, 696, 630,
-    402, 708, 42, 678, 684, 456, 462 };    /* 21.1: WaitBOVP; 22: VideoControl .. */    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
+    402, 708, 42, 678, 684, 456, 462, 216, 210, 222 };    /* 21.1: WaitBOVP; 22: VideoControl .. */    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
@@ -266,7 +289,7 @@ static void (*const gfx_fn[])(void) = {
     gs_ObtainPen, gs_GetRGB32, gs_SetRGB32, gs_LoadRGB32, gs_SetRGB32, gs_GetAPen, gs_GetBPen, gs_GetDrMd,
     gs_SetSoftStyle, gs_AskSoftStyle, gs_AllocBitMap, gs_FreeBitMap, gs_SetRPAttrsA, gs_GetRPAttrsA, gs_lnop, gs_TextFit,
     gs_SetRGB4CM, gs_WaitTOF, gs_VideoControl, gs_ClearEOL,
-    gs_BitMapScale, gs_ScalerDiv, gs_OwnBlitter, gs_lnop };   /* WaitBlit: nothing */
+    gs_BitMapScale, gs_ScalerDiv, gs_OwnBlitter, gs_lnop, gs_MakeVPort, gs_lnop, gs_LoadView };   /* WaitBlit: nothing */
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
@@ -1063,6 +1086,7 @@ static u32 skip_write(u32 *r, u32 pc)
     return (u32)(p + ea_words(r, op, n, p));
 }
 
+static u32 trap0;                       /* page 0's vector of trap #0 when the program began */
 /* d1: the kernel's tick. The frame: size, d0-d7/a0-a7 (regs[0..15]), pc, ccr, sig, blocked, vec (struct sigframe, SIGFRAME_GUEST) */
 void gx_signal(int sig, u32 d1, u32 *f)
 {
@@ -1092,8 +1116,10 @@ void gx_signal(int sig, u32 d1, u32 *f)
         f[17] = next;
         return;
     }
-    u32 h = vec - 33 < 15 ? *(volatile u32 *)(vec * 4) : 0;
-    if (h && !(h & 1) && h >> 19 != 31) {   /* trap #1 to #15 with a handler of the program's in page 0, not the ROM's (23.19) */
+    u32 h = vec - 32 < 16 ? *(volatile u32 *)(vec * 4) : 0;
+    if (vec == 32 && h == trap0)
+        h = 0;                          /* (Zenix's own) */
+    if (h && !(h & 1) && h >> 19 != 31) {   /* trap #0 to #15 with a handler of the program's in page 0, not the ROM's (23.19) */
         const u16 *q = (const u16 *)h;
         u16 *t = (u16 *)(pc - 2);
         if (q[0] == 0x4A79 && q[3] == 0x6600 && !*(const u16 *)*(const u32 *)(q + 1))
@@ -1117,7 +1143,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
     /* a trap with the task's own handler (tc_TrapCode, 23.23): exec gives it the vector's number, then the frame, on a
      * supervisor stack; its rte comes back to the program's stack, which it may have moved (move An,usp) */
     static u32 tsp, *tstk;
-    h = vec - 33 < 15 && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
+    h = vec - 32 < 16 && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
     if (h && !(h & 1) && (tstk || (tstk = (u32 *)gx_alloc(4096, MEMF_PUBLIC)))) {
         tsp = r[15];
         u32 sp = r[15] = (u32)tstk + 4096 - 12;
@@ -1175,7 +1201,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
         gx_need("a privileged instruction", pc);
     }
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
-             vec == 10 ? "a line-A instruction" : vec > 32 ? "a trap instruction without a handler" : "an illegal instruction", pc);
+             vec == 10 ? "a line-A instruction" : vec >= 32 ? "a trap instruction without a handler" : "an illegal instruction", pc);
 }
 
 static void signals(void)
@@ -1531,7 +1557,8 @@ int main(int argc, char **argv)
         if (is > stack)
             stack = (is + 3) & ~3u;
     }
-    u8 *pr = gx_task_new(ZO_Process_SIZEOF, G.name, 0, stack, 0, 0, NT_PROCESS);
+    /* (23.27) some programs compare the stack that is left when they begin with what their icon asks for: a little more */
+    u8 *pr = gx_task_new(ZO_Process_SIZEOF, G.name, 0, stack + (wb ? 512 : 0), 0, 0, NT_PROCESS);
     if (!pr)
         gx_die("starting", zwhy("out of memory"));
     G.main = pr;
@@ -1623,6 +1650,7 @@ int main(int argc, char **argv)
     P32(pr, ZO_Process_pr_ReturnAddr) = top;        /* ("just above the return address") */
     trace_lib(0);                       /* (exec is never opened: programs take it from address 4) */
     gx_vecs();
+    trap0 = *(volatile u32 *)0x80u;
     sys3(103, GUEST_BLIT_OP, (u32)&gx_blits, 0);
     u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? 0 : (u32)args, wb ? 0 : k);
     gx_flush_all();

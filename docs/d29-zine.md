@@ -2632,6 +2632,11 @@ own, which the whole-machine mode does not have.
 **Size:** zine.blob 151,124 bytes (980 more). *Verified* in FS-UAE: `gcalls draw` ("assigns") in `tools/zine-emu-test.sh`; the same
 check in window mode in part a of `tools/zine-guest-test.sh`.
 
+### 16.27 ShowTitle (2026-12-28)
+
+intuition's `ShowTitle` (-282) keeps the screen's `SHOWTITLE` flag. This mode draws no title bar, so nothing changes on
+the screen. **Size:** zine.blob 151,188 bytes (64 more).
+
 ## 17. Questions for the owner (what ZINE should be)
 
 1. Owner answer 1 allowed "the Amiga's own console or through Wasabi". Typing into the console through Wasabi counts
