@@ -39,6 +39,91 @@ static u32 ioerr(void) { return C(Dos, -132); }
 
 static void nothing(void) {}
 
+/* AmigaOS 3.2's Palette (23.15): a list view's rows drawn by GTLV_CallBack, the image classes leaving the RastPort's
+ * pens as they were, a window without a place on a screen of its own */
+u32 lv_n, lv_b[2];
+__asm__(".text\n.globl lv_cb\nlv_cb: addq.l #1,lv_n\n cmp.l #0x202,(%a1)\n bne.s 1f\n move.l 12(%a1),lv_b\n move.l 16(%a1),lv_b+4\n1: moveq #0,%d0\n rts\n");
+extern void lv_cb(void);
+static void check_palette(void)
+{
+    static u32 st[] = { 0x80000023u, 320, 0x80000024u, 200, 0x80000025u, 2, 0 }, wt[] = { 0x80000070u, 0, 0x80000066u, 200, 0x80000067u, 100, 0x8000006Cu, 0, 0 };
+    static u32 hook[5], hd[3], nd[3][4], ng[8], lt[] = { 0x80080006u, 0, 0x80080000u + 79, 12, 0x80080000u + 83, 0, 0 };
+    void *Gt = (void *)C(Sys, -552, _r[A1] = (u32)"gadtools.library", _r[D0] = 0);
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), dri = s ? C(Int, -690, _r[A0] = s) : 0, vi = s ? C(Gt, -126, _r[A0] = s) : 0;
+    static u32 list, *lp = &list;
+    u32 g = C(Gt, -114, _r[A0] = (u32)lp);
+    hook[2] = (u32)lv_cb, hd[0] = (u32)nd[0], hd[1] = 0, hd[2] = (u32)nd[2];
+    for (int i = 0; i < 3; i++)         /* an exec list of three: "row" */
+        nd[i][0] = i < 2 ? (u32)nd[i + 1] : (u32)&hd[1], nd[i][1] = i ? (u32)nd[i - 1] : (u32)hd, *(u32 *)((u8 *)nd[i] + 10) = (u32)"row";
+    ((u16 *)ng)[0] = 10, ((u16 *)ng)[1] = 20, ((u16 *)ng)[2] = 100, ((u16 *)ng)[3] = 40, *(u32 *)((u8 *)ng + 22) = vi;
+    lt[1] = (u32)hd, lt[5] = (u32)hook;
+    g = C(Gt, -30, _r[D0] = 4, _r[A0] = g, _r[A1] = (u32)ng, _r[A2] = (u32)lt);
+    wt[1] = s, wt[7] = list;
+    u32 w = s && g ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0, rp = w ? *(u32 *)(w + 50) : 0;
+    ok("window place", w && *(s16 *)(w + 4) == 0 && *(s16 *)(w + 6) == *(u8 *)(s + 30) + 1, w ? *(u16 *)(w + 6) : 0, w);
+    ok("list callback", lv_n == 3 && (lv_b[1] & 0xFFFF) - (lv_b[0] & 0xFFFF) == 11, lv_n, lv_b[1]);
+    u32 it[] = { 0x80020000u + 11, 1, 0x80020000u + 0x18, 0, 0 };     /* SYSIA_Which ZOOMIMAGE, SYSIA_DrawInfo */
+    it[3] = dri;
+    u32 im = C(Int, -636, _r[A0] = 0, _r[A1] = (u32)"sysiclass", _r[A2] = (u32)it);
+    if (rp && im) {
+        C(Gfx, -342, _r[A1] = rp, _r[D0] = 3), C(Gfx, -348, _r[A1] = rp, _r[D0] = 2), C(Gfx, -354, _r[A1] = rp, _r[D0] = 0);
+        C(Gfx, -240, _r[A1] = rp, _r[D0] = 7, _r[D1] = 9);
+        C(Int, -618, _r[A0] = rp, _r[A1] = im, _r[D0] = 120, _r[D1] = 30, _r[D2] = 0, _r[A2] = dri);
+    }
+    ok("image keeps pens", rp && im && *(u8 *)(rp + 25) == 3 && *(u8 *)(rp + 26) == 2 && *(u8 *)(rp + 28) == 0 && *(u32 *)(rp + 36) == 0x70009, im, rp ? *(u8 *)(rp + 28) : 9);
+    if (im) C(Int, -642, _r[A0] = im);
+    if (w) C(Int, -72, _r[A0] = w);
+    C(Gt, -36, _r[A0] = list);
+    if (vi) C(Gt, -132, _r[A0] = vi);
+    if (s) C(Int, -696, _r[A0] = s, _r[A1] = dri), C(Int, -66, _r[A0] = s);
+}
+/* the display database and keymap.library's KeyMap against what AmigaOS 3.2.1 gives on a PAL A1200 (23.15) */
+static void check_modes(void)
+{
+    static const u32 want[][2] = { { 0x21000, 0x1CEBE0 }, { 0x29000, 0x1CEBE0 }, { 0x29004, 0x1CEBE1 }, { 0x21800, 0x1CEAE8 },
+                                   { 0x21080, 0x1CFAE0 }, { 0x29804, 0x1DEAE9 } };
+    static u8 b[96];
+    u32 bad = 0, fl = 0;
+    for (int i = 0; i < 6; i++) {
+        u32 n = C(Gfx, -756, _r[A0] = 0, _r[A1] = (u32)b, _r[D0] = 56, _r[D1] = 0x80000000u, _r[D2] = want[i][0]);
+        if (n != 48 || *(u32 *)(b + 18) != want[i][1])
+            bad = want[i][0], fl = *(u32 *)(b + 18);
+    }
+    ok("mode flags", !bad, bad, fl);
+    u32 n = C(Gfx, -756, _r[A0] = 0, _r[A1] = (u32)b, _r[D0] = 96, _r[D1] = 0x80002000u, _r[D2] = 0x29000);
+    const u8 *gb = (const u8 *)Gfx, *ms = *(const u8 **)(gb + 398);     /* GfxBase->default_monitor */
+    ok("graphics base", *(u16 *)(gb + 206) == 0x14 && *(u16 *)(gb + 216) == 256 && *(u16 *)(gb + 218) == 640 && ms &&
+       *(const u8 **)(gb + 384) == ms && *(u16 *)(ms + 34) == 312 && *(u16 *)(ms + 36) == 226 && seq(*(const char **)(ms + 10), "pal.monitor"),
+       *(u16 *)(gb + 206), *(u16 *)(gb + 216));
+    ok("monitor info", n == 88 && *(const u8 **)(b + 16) == ms && *(u32 *)(b + 84) == 0x29000 && *(u16 *)(b + 36) == 312 && *(u16 *)(b + 38) == 226 && *(u16 *)(b + 40) == 29, *(u16 *)(b + 36), *(u16 *)(b + 38));
+    static const u32 best[][6] = {      /* width, height, depth, flags that must be, the source mode; the answer */
+        { 0, 0, 0, 0, 0, 0x29000 }, { 320, 200, 5, 0, 0, 0x21000 }, { 320, 256, 6, 8, 0, 0x21800 }, { 640, 512, 0, 0, 0, 0x29004 },
+        { 640, 480, 4, 0, 0, 0x29004 }, { 320, 256, 0, 0, 0, 0x21000 }, { 800, 600, 0, 0, 0, 0x29004 },
+        { 0, 0, 0, 0, 0x29000, 0x29000 }, { 0, 0, 0, 0, 0x29004, 0x29004 } };
+    bad = 0;
+    for (int i = 0; i < 9; i++) {
+        u32 t[11], k = 0;
+        const u32 *w = best[i];
+        if (w[0]) t[k++] = 0x80000004u, t[k++] = w[0], t[k++] = 0x80000005u, t[k++] = w[1];
+        if (w[2]) t[k++] = 0x80000008u, t[k++] = w[2];
+        if (w[3]) t[k++] = 0x80000001u, t[k++] = w[3];
+        if (w[4]) t[k++] = 0x8000000Au, t[k++] = w[4];
+        t[k] = 0;
+        n = C(Gfx, -1050, _r[A0] = (u32)t);
+        if (n != w[5])
+            bad = (u32)i + 1, fl = n;
+    }
+    ok("best mode", !bad, bad, fl);
+    u32 kl = C(Sys, -552, _r[D0] = 36, _r[A1] = (u32)"keymap.library"), *km = kl ? (u32 *)C((void *)kl, -36, _r[D0] = 0) : 0;
+    const u8 *ty = km ? (const u8 *)km[0] : 0, *hi = km ? (const u8 *)km[4] : 0;
+    const u32 *lm = km ? (const u32 *)km[1] : 0, *hm = km ? (const u32 *)km[5] : 0;
+    const u8 *up = hm ? (const u8 *)hm[0x0C] : 0;       /* cursor up: a string key */
+    ok("keymap", km && ty[1] == 1 && (lm[1] & 0xFFFF) == 0x2131 && ty[0x20] == 7 && (lm[0x20] & 0xFFFF) == 0x4161 &&
+       ty[0x0E] == 0x80 && ty[0x0F] == 0 && lm[0x0F] == '0' && hi[1] == 0 && hm[1] == 8 && hi[4] == 4 && hm[4] == 0x0A0D &&
+       hi[0x0C] == 0x41 && up[0] == 2 && up[up[1]] == 0x9B && up[up[1] + 1] == 'A' && up[2] == 2 && up[up[3] + 1] == 'T' &&
+       ((const u8 *)km[2])[4] == 0xFF && ((const u8 *)km[2])[0] == 0, km ? ty[0x20] : 0, km ? lm[0x20] : 0);
+}
+
 static void check_exec(void)
 {
     static const u16 tab[] = { 0x0100, 0x1111, 0x2222, 0x3333, 0x4444, 0x9014, 0xBEEF, 0 };
@@ -345,6 +430,14 @@ static void check_layer(void)
             u32 b = *(u8 *)(pl + y * bpr + x / 8) >> (7 - x % 8) & 1;
             all += b, in += b && x >= 12 && x <= 23 && y >= 6 && y <= 11;
         }
+    /* ScrollLayer (23.15): (0,0) drawn at (3,2) of the layer, its left edge clipped as before */
+    u32 lrp = *(u32 *)(l + 12), p2;
+    C(L, -72, _r[A1] = l, _r[D0] = (u32)-3, _r[D1] = (u32)-2);
+    C(Gfx, -354, _r[A1] = lrp, _r[D0] = 1), C(Gfx, -342, _r[A1] = lrp, _r[D0] = 0);
+    C(Gfx, -324, _r[A1] = lrp, _r[D0] = 1, _r[D1] = 1);      /* 8 + 3 + 1, 4 + 2 + 1: one of the pixels set above */
+    p2 = *(u8 *)(pl + 7 * bpr + 1);
+    C(L, -72, _r[A1] = l, _r[D0] = 3, _r[D1] = 2);
+    ok("layer scroll", p2 == 0x07 && *(s16 *)(l + 44) == 0 && *(s16 *)(l + 46) == 0, p2, *(u16 *)(l + 44));
     u32 wl = C(L, -132, _r[A0] = li, _r[D0] = 10, _r[D1] = 5) == l && !C(L, -132, _r[A0] = li, _r[D0] = 40, _r[D1] = 5);
     u32 del = C(L, -90, _r[A1] = l) && !*(u32 *)li;
     C(L, -150, _r[A0] = li), C(Gfx, -924, _r[A0] = bm);
@@ -610,6 +703,8 @@ int gmain(void)
     di = di ? *(u32 *)(di + 4) << 2 : 0;    /* a device first, with its startup message */
     ok("rootnode", vol && *(u32 *)(di + 4) == 0 && *(u32 *)(di + 28) > 2 && k > 3 && k < 100, k, vol);
     ok("machine looked at", rs == 0x80000 || rs == 0x40000 || rs == 0x100000, rs, 0);
+    check_modes();
+    check_palette();
     pr("gcalls: end\n", 0, 0, 0);
     return 0;
 }

@@ -780,6 +780,42 @@ void gx_boopsi_load(u32 ret)
     gx_boopsi_need(1);
 }
 
+/* graphics' public fields and its monitor (d57 23.15): what programs read of GfxBase to know PAL from NTSC and the screen's
+ * size, and the machine's own MonitorSpec on its MonitorList (GetDisplayInfoData's Mspc too), measured on AmigaOS 3.2.1 */
+#define GB_CURRENT_MONITOR 380
+#define GB_MONITORLIST 384
+#define GB_DEFAULT_MONITOR 398
+#define GB_MONITORLISTSEM 402
+static void gfx_facts(void)
+{
+    extern void gs_lzero(void), g_InitSemaphore(u8 *s);
+    static u8 ms[160], sem[46];
+    u8 *g = G.gfx;
+    long i = sys_console(CON_MODE, CONM_INFO);
+    int ntsc = i > 0 && (i & CONM_NTSC) && !(i & CONM_PAL), rows = ntsc ? 262 : 312, first = ntsc ? 21 : 29;
+    P16(g, ZO_GfxBase_DisplayFlags) = ntsc ? 1 : 0x14;                  /* NTSC, or PAL and REALLY_PAL */
+    if (i > 0 && (i & CONMI_AGA))
+        P8(g, ZO_GfxBase_ChipRevBits0) = 0x1F;                          /* (what SetChipRev answers) */
+    P16(g, ZO_GfxBase_MaxDisplayRow) = (u16)(rows - 1), P16(g, ZO_GfxBase_MaxDisplayColumn) = 455;
+    P16(g, ZO_GfxBase_NormalDisplayRows) = ntsc ? 200 : 256, P16(g, ZO_GfxBase_NormalDisplayColumns) = 640;
+    P16(g, ZO_GfxBase_NormalDPMX) = 1226, P16(g, ZO_GfxBase_NormalDPMY) = ntsc ? 1015 : 1299;
+    P16(g, ZO_GfxBase_MicrosPerLine) = 16285, P16(g, ZO_GfxBase_MinDisplayColumn) = 93;
+    P8(ms, 8) = 18, P32(ms, 10) = (u32)(ntsc ? "ntsc.monitor" : "pal.monitor"), P8(ms, 14) = 2, P8(ms, 15) = 4;
+    P16(ms, 24) = 2, P32(ms, 26) = P32(ms, 30) = 16;                    /* ms_Flags, ratioh, ratiov */
+    P16(ms, 34) = (u16)rows, P16(ms, 36) = 226, P16(ms, 38) = 455, P16(ms, 40) = ntsc ? 0 : 0x20;
+    P16(ms, 42) = (u16)first, P16(ms, 48) = 1, P16(ms, 62) = 9;         /* min_row, ms_OpenCount, ms_xoffset */
+    P16(ms, 66) = 93, P16(ms, 68) = (u16)first, P16(ms, 70) = 135, P16(ms, 72) = ntsc ? 62 : 56;    /* ms_LegalView */
+    P16(ms, 82) = 93;                   /* DeniseMinDisplayColumn */
+    static const u8 fn[] = { 50, 54, 58, 74, 78, 148, 152, 156 };       /* its functions: they answer 0 */
+    for (u32 k = 0; k < sizeof fn; k++)
+        P32(ms, fn[k]) = (u32)gs_lzero;
+    zl_new((struct zlist *)(ms + 88), 0);
+    g_InitSemaphore(ms + 102), g_InitSemaphore(sem);
+    zl_new((struct zlist *)(g + GB_MONITORLIST), 0);
+    c_AddTail((struct zlist *)(g + GB_MONITORLIST), (struct znode *)ms);
+    P32(g, GB_CURRENT_MONITOR) = P32(g, GB_DEFAULT_MONITOR) = (u32)ms, P32(g, GB_MONITORLISTSEM) = (u32)sem;
+}
+
 static void bases(void)
 {
     /* ExecBase: 152 slots (up to -912, the NDK 3.2's exec_lib.fd), its lists, the attributes the kernel reported */
@@ -852,23 +888,24 @@ static void bases(void)
     /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
     extern void gs_NewLayerInfo(void), gs_DisposeLayerInfo(void), gs_InitLayers(void), gs_CreateUpfront(void),
         gs_CreateBehind(void), gs_DeleteLayer(void), gs_WhichLayer(void), gs_InstallLayerHook(void),
-        gs_DoHookClipRects(void), gs_UpfrontHook(void), gs_BehindHook(void);       /* (the program's own layers, 22.18) */
+        gs_DoHookClipRects(void), gs_UpfrontHook(void), gs_BehindHook(void), gs_ScrollLayer(void);       /* (the program's own layers, 22.18) */
     static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84, 144, 150, 30, 36, 42, 90, 132, 156, 162, 222, 228, 234, 240, 198, 216,
-                                  186, 192 };
+                                  186, 192, 72 };
     static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop,
                                            gs_ltrue, gs_lnop, gs_NewLayerInfo, gs_DisposeLayerInfo, gs_InitLayers,
                                            gs_CreateUpfront, gs_CreateBehind, gs_DeleteLayer, gs_WhichLayer, gs_ltrue,
                                            gs_lnop, gs_lnop, gs_ltrue, gs_ltrue, gs_ltrue,    /* (V45: 23.2) */
-                                           gs_InstallLayerHook, gs_DoHookClipRects, gs_UpfrontHook, gs_BehindHook };
+                                           gs_InstallLayerHook, gs_DoHookClipRects, gs_UpfrontHook, gs_BehindHook, gs_ScrollLayer };
     gx_lib_add("layers.library", base_new("layers.library", 40, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
     /* console.device for RawKeyConvert, keymap.library (14.5, bkeys.c) */
-    extern void gs_RawKeyConvert(void), gs_MapANSI(void);
-    static const u16 cd_lvo[] = { 48 }, km_lvo[] = { 42, 48 };
-    static void (*const cd_fn[])(void) = { gs_RawKeyConvert }, (*const km_fn[])(void) = { gs_RawKeyConvert, gs_MapANSI };
+    extern void gs_RawKeyConvert(void), gs_MapANSI(void), gs_AskKeyMapDefault(void);
+    static const u16 cd_lvo[] = { 48 }, km_lvo[] = { 30, 36, 42, 48 };
+    static void (*const cd_fn[])(void) = { gs_RawKeyConvert }, (*const km_fn[])(void) = {
+        gs_lnop, gs_AskKeyMapDefault, gs_RawKeyConvert, gs_MapANSI };     /* (SetKeyMapDefault: the desktop's stays) */
     extern u8 *gx_console;
     gx_console = base_new("console.device", 10, 64, cd_lvo, cd_fn, 1);
     listed(gx_console, NT_DEVICE);
-    gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 2));
+    gx_lib_add("keymap.library", base_new("keymap.library", 10, 64, km_lvo, km_fn, 4));
     /* expansion.library (23.6): the boards are the kernel's, a program finds none; its MountList is an empty list */
     extern void gs_lzero(void);
     static const u16 ex_lvo[] = { 48, 72, 84, 120, 126, 132, 138 };
@@ -884,6 +921,7 @@ static void bases(void)
     P32(G.gfx, ZO_GfxBase_DefaultFont) = (u32)tf;
     zl_new((struct zlist *)(G.gfx + ZO_GfxBase_TextFonts), NT_FONT);
     c_AddTail((struct zlist *)(G.gfx + ZO_GfxBase_TextFonts), (struct znode *)tf);
+    gfx_facts();
 }
 
 /* ---- the kernel's faults (K2) and Unix signals ---- */

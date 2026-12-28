@@ -584,7 +584,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u8 *gads = 0, *target = 0;
     const s16 *zoom = 0;
     const char *pubname = 0, *stitle = 0;
-    int fallback = 0, named = 0, busy = 0;
+    int fallback = 0, named = 0, busy = 0, placed = nw != 0;
     u32 fill = 0;
     const u32 *pic = 0;
     if (nw) {
@@ -614,7 +614,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         switch (tag - 0x80000063u) {
         case 0x80005A00u - 0x80000063u: pic = (const u32 *)d; break;    /* WA_ZPICTURE (23.11, libs/zlib.h) */
         case 1: x = (s32)d; break;
-        case 2: y = (s32)d; break;
+        case 2: y = (s32)d, placed = 1; break;
         case 3: W = (s32)d; break;
         case 4: H = (s32)d; break;
         case 7: idcmp = d; break;
@@ -713,6 +713,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (H < bt + bb + 4) H = bt + bb + 4;
     if (W > sw) W = sw;
     if (H > sh) H = sh;
+    if (!placed && g->scr)              /* no place asked for: under the screen's title bar, or as high as it fits (23.15) */
+        y = sh - H < P8(s, SC_BarHeight) + 1 ? sh - H : P8(s, SC_BarHeight) + 1;
     P32(w, WD_Flags) = fl & ~WFLG_WINDOWACTIVE;
     P32(w, WD_Title) = (u32)title;
     P32(w, WD_ScreenTitle) = (u32)stitle;
@@ -1086,7 +1088,7 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
     if (!g) {                           /* a custom screen's own RastPort: its fallback window shows it (20.6) */
         u8 *l = rp ? (u8 *)P32(rp, RP_Layer) : 0;
         if (gx_layer_ok(l) == 2)        /* (a layer of the program's own on it, 22.18) */
-            x0 += S16(l, LY_MinX), x1 += S16(l, LY_MinX), y0 += S16(l, LY_MinX + 2), y1 += S16(l, LY_MinX + 2);
+            x0 += LY_X0(l), x1 += LY_X0(l), y0 += LY_Y0(l), y1 += LY_Y0(l);
         if (gx_zs && rp)
             gx_zs->bmdirty((u8 *)P32(rp, RP_BitMap), x0, y0, x1, y1);
         return;
@@ -1095,7 +1097,7 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
         dirty(g, 0, 0, g->cw, g->ch);
     else {
         u8 *ly = (u8 *)P32(rp, RP_Layer);   /* the layer's place in the canvas (a GZZ inside) */
-        int dx = S16(ly, LY_MinX), dy = S16(ly, LY_MinX + 2);
+        int dx = LY_X0(ly), dy = LY_Y0(ly);
         dirty(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
     }
 }

@@ -102,6 +102,9 @@ typedef signed char s8;
 #define RP_SIZEOF 100
 #define LY_MinX 16                      /* a Layer's bounds (Rectangle at 16) */
 #define LY_BackFill 118
+/* where a layer's (0,0) is in its BitMap: its bounds less Scroll_X, Scroll_Y (ScrollLayer, or set by the program; 23.15) */
+#define LY_X0(l) (S16(l, LY_MinX) - S16(l, 44))
+#define LY_Y0(l) (S16(l, LY_MinX + 2) - S16(l, 46))
 #define LY_SIZEOF 160
 #define NCR 64                          /* a clip region's rectangles that are drawn */
 u32 l_InstallLayerHook(u8 *l, u32 hook);

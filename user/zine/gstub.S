@@ -460,6 +460,7 @@ gs_ReleaseSemaphore:
     CF  gs_AllocEntry, g_AllocEntry, 1, %a0
     CF  gs_RawKeyConvert, c_RawKeyConvert, 3, %a0, %a1, %d1
     CF  gs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1
+    CF  gs_AskKeyMapDefault, gx_keymap, 0
     CF  gs_CreateProc, g_CreateProc, 4, %d1, %d2, %d3, %d4
     CF  gs_AssignLock, g_AssignLock, 2, %d1, %d2
     CF  gs_Execute, g_Execute, 3, %d1, %d2, %d3
@@ -483,6 +484,7 @@ gs_ReleaseSemaphore:
     CF  gs_CreateUpfront, l_CreateUpfront, 8, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a2
     CF  gs_CreateBehind, l_CreateBehind, 8, %a0, %a1, %d0, %d1, %d2, %d3, %d4, %a2
     CF  gs_DeleteLayer, l_DeleteLayer, 1, %a1
+    CF  gs_ScrollLayer, l_ScrollLayer, 3, %a1, %d0, %d1
     CF  gs_WhichLayer, l_WhichLayer, 3, %a0, %d0, %d1
     CF  gs_InstallLayerHook, l_InstallLayerHook, 2, %a0, %a1
     CF  gs_DoHookClipRects, l_DoHookClipRects, 3, %a0, %a1, %a2

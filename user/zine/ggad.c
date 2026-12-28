@@ -83,7 +83,7 @@ void gx_bevel(u8 *rp, int x, int y, int w, int h, int recessed)
 /* IntuiText chains (PrintIText's): each at its own offset, topaz 8, its pens and mode; the text's top at y */
 void gx_itext(u8 *rp, const u8 *it, int x, int y)
 {
-    for (int k = 0; it && k < 64 && c_TypeOfMem((u32)it); k++, it = (const u8 *)P32(it, IT_Next)) {
+    for (int k = 0; it && k < 1000 && c_TypeOfMem((u32)it); k++, it = (const u8 *)P32(it, IT_Next)) {
         const char *t = (const char *)P32(it, IT_Text);
         if (!t)
             continue;
@@ -100,7 +100,7 @@ void gx_itext(u8 *rp, const u8 *it, int x, int y)
 void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt);
 void gx_image(u8 *rp, const u8 *im, int x, int y)
 {
-    for (int k = 0; im && k < 64 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
+    for (int k = 0; im && k < 1000 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
         int w = S16(im, 4), h = S16(im, 6), d = S16(im, 8);
         if (d == -1) {                  /* a BOOPSI image (CUSTOMIMAGEDEPTH) draws itself: IM_DRAW (16.4) */
             u32 m[5] = { 0x202, (u32)rp, (u32)(x & 0xFFFF) << 16 | (u32)(y & 0xFFFF), 0, (u32)gx_dri_rp(rp) };

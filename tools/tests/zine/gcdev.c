@@ -135,6 +135,11 @@ int gmain(void)
     C(Sys, -480, _r[A1] = (u32)rio);
     e = (s32)C(Sys, -474, _r[A1] = (u32)rio);
     ok("abort", !busy && e == -2, busy, (u32)e);
+    static u32 km[8];                   /* CD_ASKKEYMAP: keymap.library's KeyMap, copied (23.15) */
+    *(u16 *)(wio + 28) = 9, *(u32 *)(wio + 36) = 32, *(u32 **)(wio + 40) = km;
+    C(Sys, -456, _r[A1] = (u32)wio);    /* DoIO */
+    ok("keymap", !*(u8 *)(wio + 31) && km[0] && *(u8 *)(km[0] + 1) == 1 && (((u32 *)km[1])[1] & 0xFFFF) == 0x2131,
+       *(u8 *)(wio + 31), km[0]);
     put("\23312{");                     /* a new size reported */
     C(Int, -288, _r[A0] = (u32)w, _r[D0] = 40, _r[D1] = 24);
     n = get();

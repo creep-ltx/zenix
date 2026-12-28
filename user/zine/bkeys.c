@@ -112,3 +112,63 @@ s32 c_MapANSI(const u8 *s, s32 n, u8 *buf, s32 len)
     return k / 2;
 }
 
+
+#ifndef ZINE_BLOB
+/* AskKeyMapDefault (keymap.library -36): the USA keymap above as a struct KeyMap (NDK devices/keymap.h; the RKRM's
+ * "Keymap Library": a type byte and a long a key, bit arrays for Caps Lock and repeat, strings by their offset from
+ * the key's own descriptor), made when first asked for (d57 23.15: KeyShow draws it). 0 without memory. */
+#define KCF_SHIFT 0x01
+#define KCF_CONTROL 0x04
+#define KC_VANILLA 0x07
+#define KCF_STRING 0x40
+#define KCF_NOP 0x80
+struct kmap {
+    u32 km[8];                          /* low types, low map, low caps, low repeat, then the high ones */
+    u32 map[120];
+    u8 type[120], caps[15], rep[15];
+    u8 str[24][12];                     /* a string key: its descriptor's (length, offset) pairs, the characters */
+};
+u32 gx_keymap(void)
+{
+    static struct kmap *k;
+    /* the keys that do not repeat: Tab's neighbours Esc, Return, the qualifiers, Help, as AmigaOS 3.2.1 has them */
+    static const u8 rep[15] = { 0xFF, 0xBF, 0xFF, 0xEF, 0xFF, 0xEF, 0xFF, 0xF7, 0x47, 0xFF, 0xFF, 0x7F, 0, 0, 0 };
+    if (k)
+        return (u32)k;
+    if (!(k = (struct kmap *)gx_alloc(sizeof *k, MEMF_PUBLIC | MEMF_CLEAR)))
+        return 0;
+    u32 ns = 0;
+    for (u32 c = 0; c < 120; c++) {
+        k->type[c] = KCF_NOP;
+        if (c < 15)
+            k->rep[c] = rep[c];
+        if (c < 64 && klo[c]) {
+            u8 l = (u8)klo[c], h = (u8)khi[c];
+            u32 v = (u32)h << 8 | l;
+            if (l >= 'a' && l <= 'z')
+                k->caps[c >> 3] |= (u8)(1 << (c & 7));
+            k->type[c] = l == h ? 0 : h >= '@' && h <= '_' ? KC_VANILLA : KCF_SHIFT;    /* (Ctrl: 0x40-0x5F) */
+            k->map[c] = k->type[c] == KC_VANILLA ? v << 16 | v : l == h ? l : v;    /* (Alt gives no character of its own) */
+        } else if (c == 0x44) {
+            k->type[c] = KCF_CONTROL, k->map[c] = 0x0A0D;       /* Return, Ctrl: a line feed */
+        } else if (c >= 0x40 && c < 0x60 && c != 0x42 && k40[c - 0x40]) {
+            k->type[c] = 0, k->map[c] = (u8)k40[c - 0x40];
+        } else if (c == 0x42 || (c >= 0x4C && c < 0x60)) {
+            u8 *s = k->str[ns++], a[4], b[4];
+            u32 na = zk_convert((u16)c, 0, a), nb = zk_convert((u16)c, IEQ_SHIFT, b);
+            if (c == 0x42)
+                b[0] = 0x9B, b[1] = 'Z', nb = 2;                /* Shift-Tab */
+            s[0] = (u8)na, s[1] = 4, s[2] = (u8)nb, s[3] = (u8)(4 + na);
+            for (u32 i = 0; i < na; i++) s[4 + i] = a[i];
+            for (u32 i = 0; i < nb; i++) s[4 + na + i] = b[i];
+            k->type[c] = c == 0x5F ? KCF_STRING : KCF_STRING | KCF_SHIFT;
+            k->map[c] = (u32)s;
+        }
+    }
+    for (u32 i = 0; i < 2; i++) {
+        k->km[i * 4] = (u32)(k->type + 64 * i), k->km[i * 4 + 1] = (u32)(k->map + 64 * i);
+        k->km[i * 4 + 2] = (u32)(k->caps + 8 * i), k->km[i * 4 + 3] = (u32)(k->rep + 8 * i);
+    }
+    return (u32)k;
+}
+#endif

@@ -3815,3 +3815,39 @@ does, unless its name is there already (console.device's file). `gcalls` checks 
 Utilities, Tools and Programs, with the install's own code (15.3), so they are started from Zenith's Amiga Programs and zdesk's Amiga
 menu without typing. The lines are known by the link's path: pointing anew, or `none`, takes out exactly those. System and
 Prefs are left out: their programs format disks and set up AmigaOS itself. It takes the install's lock, as it writes the same file.
+
+### 23.15 Screen modes and the keymap as AmigaOS gives them (2026-12-28: AmigaOS 3.2's ScreenMode, Overscan, Palette, KeyShow)
+
+Eighteen of a Workbench's Prefs and Tools were opened one after another. ScreenMode ended with a division by zero: it lists the
+modes whose flags say "for the Workbench" and "draggable", ours said neither, and its list was empty. Palette's own screen
+opened in low resolution. KeyShow drew every key as `^@`. What AmigaOS 3.2.1 answers on a PAL A1200 was measured with a small
+program (the flags of 68 modes, twelve questions to `BestModeID`, the default keymap) and is given now:
+
+- `GetDisplayInfoData`: the plain modes 0x1CEBE0, HAM 0x1CEAE8, extra half-brite 0x1CFAE0, + 0x10000 for these in high
+  resolution, + 1 interlaced; without AGA the flags of AGA's sprites are left out (not measured on such a machine). A mode without a
+  monitor is the machine's own, PAL or NTSC.
+- `BestModeIDA`: 640 x 200 where no size is asked for; `BIDTAG_SourceID` and `BIDTAG_ViewPort` give the size and the kind (HAM, EHB)
+  of that mode, `BIDTAG_MonitorID` the monitor; interlace can be asked for.
+- `AskKeyMapDefault` gives a real struct KeyMap of the USA keymap `MapRawKey` uses (about 1.1 KB, made when first asked for);
+  console.device's CD_ASKKEYMAP and CD_ASKDEFAULTKEYMAP copy it. Alt's characters and the dead keys are not in it. It is not the desktop's
+  own layout: a program that wants the character of a key uses `MapRawKey`, which does give that.
+
+- GfxBase says what the machine is: DisplayFlags (PAL or NTSC), the normal and the greatest rows and columns, ChipRevBits0, and one
+  MonitorSpec (`pal.monitor` or `ntsc.monitor`) on MonitorList, which MonitorInfo's Mspc is too; all of it was zero before. ScreenMode
+  divided by that MonitorSpec's rows, Overscan lists only a monitor whose MaxOScan is larger than its nominal size
+  (DimensionInfo has AmigaOS's; `QueryOverscan` stays at the nominal size, the size shown here).
+- A chain of IntuiTexts or Images is drawn to its end (it stopped after 64: KeyShow's last keys had no text).
+- A layer's Scroll_X and Scroll_Y move what is drawn, set by `ScrollLayer` or by the program itself (Palette's sample).
+- `GTLV_CallBack` draws a list view's rows, `GTLV_ItemHeight` and `GTLV_MakeVisible` are heeded (Palette's coloured squares).
+- frameiclass and sysiclass leave the RastPort's pens, mode and pen position alone; a window without a place, on a custom screen,
+  opens under its title bar, or as high as it fits.
+
+ScreenMode, Overscan, Palette and KeyShow now look as on AmigaOS 3.2. `gcalls` (its last eleven checks) and `gcdev`
+("keymap") check all this against the measured values.
+
+Found on the way: `zine` ended by `kill` left its guest running, windows and all, as only Ctrl-C (sent to the whole group) reached it.
+`zine` now passes SIGTERM and SIGHUP on as SIGTERM and ends with the guest's status, 143 (part k). `kill -9` cannot be passed on.
+
+**Later: an AppIcon without its grey window.** A program's icon on the desktop is a small window here. Zenith could hide that window
+and draw its picture and name with the code of its own iconified windows, giving a double-click to the program. That needs
+the icon's picture and the double-click in the display protocol (frozen interfaces, `docs/claims.md`), so it waits.

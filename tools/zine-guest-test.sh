@@ -1000,7 +1000,9 @@ calls_checks() {    # $1 the part
     for t in initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed'; do
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
+        'window place' 'list callback' 'image keeps pens'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
@@ -1228,6 +1230,12 @@ wait gcdev: type 120
 shot cdev
 send gcontest keys 32 b2 4c cc 63 33 b3 e3 50 d0 44 c4 10 90\r
 wait gcdev: end 60
+send zine -g /tests/zine/gcdev & p=$!\r
+wait gcdev: type 120
+send kill $p; wait $p; echo killed-rc=$?-$((40+8))\r
+wait -48 60
+send ps | grep -c '[g]uest --zine'; echo guests-$((40+9))\r
+wait guests-49 30
 EOS
 }
 k_checks() {    # $1 the part
@@ -1243,12 +1251,13 @@ k_checks() {    # $1 the part
     grep -a -B2 '^terms-43' "$L" | grep -aqx 1; check "$1: the WAIT window's term stays after the program ended (one term left)" $?
     has 'line:ok$'; check "$1: started as the desktop starts it (ZINE_CONSOLE=window): Output() written and a line read from Input() in one window" $?
     for t in opened unit 'cursor block' bounds text tab place moves 'next line' 'split sequence' wrap 'no wrap' bottom 'tab stops' \
-        reset colours inverse bold insert delete 'insert line' scroll erase clear abort 'size report'; do
+        reset colours inverse bold insert delete 'insert line' scroll erase clear abort keymap 'size report'; do
         has "gcdev: $t ok\$"; check "$1: console.device in a window: $t" $?
     done
     { grep -ao 'gcdev: read [0-9A-F ]*' "$L" | tr -d '\n'; echo; } | sed 's/gcdev: read//g' | grep -qi '^ 78 9b 41 03 9b 30 7e 0d 71$'
     check "$1: ... the keys x, Up, Ctrl-C, F1, Return, q as the console gives them, the window's IDCMP asking for none" $?
     has 'gcdev: end$'; check "$1: ... closed" $?
+    has 'killed-rc=143-48' && grep -a -B2 '^guests-49' "$L" | grep -aqx 0; check "$1: zine ended by kill ends its program too (status 143, no guest left)" $?
 }
 
 ggad_checks() {    # $1 the part

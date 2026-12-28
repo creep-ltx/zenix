@@ -564,7 +564,20 @@ void c_CnBeginIO(u8 *io)
     case 10: case 12:                   /* CD_SETKEYMAP, CD_SETDEFAULTKEYMAP: the desktop's keymap stays */
         done(io, 0);
         return;
-    default:                            /* (CD_ASKKEYMAP among them: there is no struct KeyMap to give) */
+    case 9: case 11: {                  /* CD_ASKKEYMAP, CD_ASKDEFAULTKEYMAP: keymap.library's, a copy of the struct */
+        static u8 *kml;
+        if (!kml) kml = (u8 *)call(zl_sys, -552, 36, 0, 0, (u32)"keymap.library");
+        const void *km = kml ? (const void *)call(kml, -36, 0, 0, 0, 0) : 0;
+        if (!km || !P32(io, IO_Data) || P32(io, IO_Length) < 32) {
+            done(io, IOERR_BADLENGTH);
+            return;
+        }
+        zl_copy((void *)P32(io, IO_Data), km, 32);
+        P32(io, IO_Actual) = 32;
+        done(io, 0);
+        return;
+    }
+    default:
         done(io, IOERR_NOCMD);
     }
 }

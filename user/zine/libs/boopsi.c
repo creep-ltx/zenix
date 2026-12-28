@@ -1885,12 +1885,24 @@ u32 c_zb_setup(const struct zb_rt *r)
 }
 
 /* the classes' dispatchers' entries take (class a0, object a2, message a1) through the stubs in boopsi.S */
+/* the image classes leave the RastPort's pens, mode and pen position as they were, as AmigaOS's do (measured, d57 23.15) */
+static u32 keeps_rp(u32 (*d)(u8 *, u8 *, u32 *), u8 *cl, u8 *o, u32 *m)
+{
+    u8 *rp = m[0] == IM_DRAW || m[0] == IM_DRAWFRAME ? (u8 *)m[1] : 0;
+    if (!rp)
+        return d(cl, o, m);
+    u32 pens = P32(rp, 25 - 1), at = P32(rp, 36);       /* (Mask), FgPen, BgPen, AOlPen; cp_x, cp_y */
+    u8 mode = P8(rp, 28);
+    u32 r = d(cl, o, m);
+    P32(rp, 25 - 1) = pens, P32(rp, 36) = at, P8(rp, 28) = mode;
+    return r;
+}
 u32 zb_root(u8 *cl, u8 *o, u32 *m) { return root_d(cl, o, m); }
 u32 zb_ic(u8 *cl, u8 *o, u32 *m) { return ic_d(cl, o, m); }
 u32 zb_model(u8 *cl, u8 *o, u32 *m) { return model_d(cl, o, m); }
 u32 zb_image(u8 *cl, u8 *o, u32 *m) { return image_d(cl, o, m); }
-u32 zb_frame(u8 *cl, u8 *o, u32 *m) { return frame_d(cl, o, m); }
-u32 zb_sysi(u8 *cl, u8 *o, u32 *m) { return sysi_d(cl, o, m); }
+u32 zb_frame(u8 *cl, u8 *o, u32 *m) { return keeps_rp(frame_d, cl, o, m); }
+u32 zb_sysi(u8 *cl, u8 *o, u32 *m) { return keeps_rp(sysi_d, cl, o, m); }
 u32 zb_fillrect(u8 *cl, u8 *o, u32 *m) { return fillrect_d(cl, o, m); }
 u32 zb_itext(u8 *cl, u8 *o, u32 *m) { return itext_d(cl, o, m); }
 u32 zb_gadget(u8 *cl, u8 *o, u32 *m) { return gadget_d(cl, o, m); }

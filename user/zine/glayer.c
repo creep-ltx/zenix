@@ -40,8 +40,8 @@ void zd_enter(u8 *rp)
         zd_clip = (struct zdclip){ 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
         return;
     }
-    zd_clip.dx = S16(ly, LY_bounds), zd_clip.dy = S16(ly, LY_bounds + 2);
-    zd_clip.x0 = zd_clip.dx, zd_clip.y0 = zd_clip.dy;
+    zd_clip.dx = (s16)LY_X0(ly), zd_clip.dy = (s16)LY_Y0(ly);
+    zd_clip.x0 = S16(ly, LY_bounds), zd_clip.y0 = S16(ly, LY_bounds + 2);
     zd_clip.x1 = S16(ly, LY_bounds + 4), zd_clip.y1 = S16(ly, LY_bounds + 6);
 }
 
@@ -318,6 +318,12 @@ u32 l_InstallClipRegion(u8 *ly, u8 *rg)
     return old;
 }
 void l_nop(void) {}                     /* LockLayer, UnlockLayer, LockLayerInfo, ...: only the guest's own tasks */
+/* ScrollLayer(li a0, layer a1, dx d0, dy d1) (-72): the coordinates moved, nothing drawn (no layer here has a SuperBitMap) */
+void l_ScrollLayer(u8 *ly, s32 dx, s32 dy)
+{
+    if (ly)
+        S16(ly, 44) = (s16)(S16(ly, 44) + dx), S16(ly, 46) = (s16)(S16(ly, 46) + dy);
+}
 u32 l_true(void) { return 1; }          /* BeginUpdate: TRUE */
 
 void g_InitRastPort(u8 *rp);

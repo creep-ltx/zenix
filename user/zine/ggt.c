@@ -46,6 +46,9 @@
 #define GTSC_Arrows (GT_TB + 59)
 #define GTMX_Spacing (GT_TB + 61)
 #define GT_Underscore (GT_TB + 64)
+#define GTLV_MakeVisible (GT_TB + 78)
+#define GTLV_ItemHeight (GT_TB + 79)
+#define GTLV_CallBack (GT_TB + 83)
 #define GTPA_NumColors (GT_TB + 70)
 #define GA_Disabled 0x8003000Eu
 #define GA_Immediate 0x80030015u
@@ -77,6 +80,8 @@ struct gtx {
     u8 *list;                           /* listview: a struct List of Nodes */
     const char *text, *fmt;
     u8 *si;                             /* string, integer: the StringInfo (and its buffers after it) */
+    u32 hook;                           /* listview: GTLV_CallBack, it draws the rows (23.15) */
+    s16 itemh;                          /* ... and their height */
     s16 px;                             /* a dragged knob's offset under the pointer */
     u8 im[20];                          /* GadgetRender: a struct Image, for the pictures a program hangs on it (23.5) */
 };
@@ -273,7 +278,20 @@ static const char *lnode(u8 *list, int i)
             return (const char *)P32(nd, ZO_Node_ln_Name);
     return 0;
 }
-static int lv_rows(int h) { return (h - 4) / 9; }
+extern u32 gx_hook(u32 hook, const void *obj, const void *msg);        /* gmore.S */
+static int lv_rows(const struct gtx *t, int h) { return (h - 4) / t->itemh; }
+/* a row drawn by the program's GTLV_CallBack: its struct LVDrawMsg, the Node the object */
+static void lv_hook(u8 *rp, const struct gtx *t, int i, int hi, int x0, int y0, int x1)
+{
+    u8 *nd = (u8 *)P32(t->list, 0);
+    while (i-- > 0 && nd && P32(nd, 0))
+        nd = (u8 *)P32(nd, 0);
+    if (!nd || !P32(nd, 0))
+        return;
+    struct { u32 id, rp, dri; s16 b[4]; u32 state; } m = { 0x202, (u32)rp, (u32)gx_dri_rp(rp),      /* LV_DRAW */
+        { (s16)x0, (s16)y0, (s16)x1, (s16)(y0 + t->itemh - 1) }, (u32)hi };                         /* LVR_NORMAL, _SELECTED */
+    gx_hook(t->hook, nd, &m);
+}
 
 /* a small picture, a character a pixel: # the text's pen (or the shadow), o the shine, + the fill, else left as it is;
  * the shapes measured on an AmigaOS 3.2 screenshot (23.3) */
@@ -426,15 +444,20 @@ void gt_draw(struct gw *g, u8 *gad)
         }
         break;
     case LISTVIEW: {
-        int lw = w - 16, rows = lv_rows(h), n = nlist(t->list);
+        int lw = w - 16, rows = lv_rows(t, h), n = nlist(t->list);
         fillr(rp, BGPEN, x, y, x + lw - 1, y + h - 1);
         gx_bevel(rp, x, y, lw, h, t->ro);
         for (int r = 0; r < rows; r++) {
             int i = t->v + r;
             const char *s = i < n ? lnode(t->list, i) : 0;
-            int ry = y + 2 + r * 9, hi = i == t->min && t->min >= 0 && !t->ro;
+            int ry = y + 2 + r * t->itemh, hi = i == t->min && t->min >= 0 && !t->ro;
+            if (t->hook && i < n) {
+                lv_hook(rp, t, i, hi, x + 2, ry, x + lw - 3);
+                rp = gx_rp(g);          /* (its pens and mode ours again) */
+                continue;
+            }
             if (hi)
-                fillr(rp, FILLP, x + 2, ry, x + lw - 3, ry + 8);
+                fillr(rp, FILLP, x + 2, ry, x + lw - 3, ry + t->itemh - 1);
             if (s) {
                 int k = (int)strlen(s), room = (lw - 8) / 8;
                 text_at(rp, x + 4, ry, hi ? GWPEN(g, 6) : TEXTP, s, k < room ? k : room, 0);
@@ -653,8 +676,8 @@ void gt_release(struct gw *g, u8 *gad, int px, int py, u32 qual)
         break;
     case LISTVIEW:
         if (t->part == 4 && in && !t->ro) {
-            int r = (py - y - 2) / 9, i = t->v + r;
-            if (r >= 0 && r < lv_rows(h) && i < nlist(t->list)) {
+            int r = (py - y - 2) / t->itemh, i = t->v + r;
+            if (r >= 0 && r < lv_rows(t, h) && i < nlist(t->list)) {
                 t->min = (s16)i;        /* (min holds the chosen one) */
                 gt_draw(g, gad);
                 post(g, gad, IDCMP_GADGETUP, i, qual);
@@ -770,6 +793,12 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
         case GTSL_LevelPlace: t->lplace = (u8)d; break;
         case GTLV_Labels: if (t->kind == LISTVIEW) t->list = (u8 *)d; break;
         case GTLV_Top: if (t->kind == LISTVIEW) t->v = (s16)d; break;
+        case GTLV_MakeVisible:
+            if (t->kind == LISTVIEW && (s16)d >= 0)
+                t->v = (s16)d < t->v || !t->visible ? (s16)d : (s16)d >= t->v + t->visible ? (s16)((s16)d - t->visible + 1) : t->v;
+            break;
+        case GTLV_CallBack: if (create && t->kind == LISTVIEW) t->hook = d; break;
+        case GTLV_ItemHeight: if (create && t->kind == LISTVIEW && (s16)d > 0) t->itemh = (s16)d; break;
         case GTLV_ReadOnly: if (create) t->ro = d != 0; break;
         case GTLV_ShowSelected: if (create) t->showsel = 1; break;
         case GTLV_Selected: if (t->kind == LISTVIEW) t->min = (s16)d; break;
@@ -844,6 +873,7 @@ u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
     t->place = (u8)(nf & 0x1F ? nf : nf | (kind == BUTTON ? PLACETEXT_IN : kind == LISTVIEW ? PLACETEXT_ABOVE : PLACETEXT_LEFT));
     t->rel = kind == SCROLLER || kind == SLIDER ? 0 : 1;
     t->v = -1;
+    t->itemh = 9;                       /* (topaz 8 and a line) */
     if (kind != LISTVIEW && kind != PALETTE)
         t->v = 0;
     t->min = kind == LISTVIEW ? -1 : 0;

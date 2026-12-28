@@ -54,6 +54,7 @@ static const struct zs_rt *rt;
 #define WD_Flags 24
 #define WD_ScreenTitle 104
 #define GB_DefaultFont 154              /* GfxBase->DefaultFont */
+#define GB_default_monitor 398          /* GfxBase->default_monitor */
 #define IB_ActiveScreen 56
 #define IB_FirstScreen 60
 #define TAG_USER 0x80000000u
@@ -2913,30 +2914,44 @@ u32 c_GetDisplayInfoData(u32 handle, u8 *buf, u32 size, u32 tag, u32 id)
     u8 t[96];
     zero(t, sizeof t);
     u32 n = 0, key = id & ~MONITOR_MASK;
+    int ntsc = (id & MONITOR_MASK ? id & MONITOR_MASK : monitor()) == NTSC_MONITOR, aga = (conminfo & CONMI_AGA) != 0;
     P32(t, 0) = tag, P32(t, 4) = id;
     if (tag == 0x80000000u) {           /* DTAG_DISP: DisplayInfo, 56 bytes */
         n = 56;
-        P32(t, 18) = (key & LACE_BIT ? 1 : 0) | (key & HAM_KEY ? 8 : 0) | (key & EHB_KEY ? 0x1000 : 0) | 0x40 |
-                     ((id & MONITOR_MASK) == NTSC_MONITOR ? 0 : 0x20) | (conminfo & CONMI_AGA ? 0x10000 : 0);
-        P16(t, 22) = (u16)(key & HIRES_KEY ? 22 : 44), P16(t, 24) = (u16)(key & LACE_BIT ? 22 : 44);
-        P16(t, 26) = (u16)(key & HIRES_KEY ? 70 : 140), P16(t, 28) = 8, P16(t, 30) = 4096;
-        P8(t, 40) = P8(t, 41) = P8(t, 42) = conminfo & CONMI_AGA ? 8 : 4;
+        /* the flags AmigaOS 3.2.1 gives on an A1200 (measured, d57 23.15): sprites, genlock, draggable and so on for
+         * every mode; DIPF_IS_WB (0x100) for the plain ones: ScreenMode and Overscan list only those */
+        P32(t, 18) = (key & LACE_BIT ? 1 : 0) | (key & HAM_KEY ? 8 : 0) | (key & EHB_KEY ? 0x1000 : 0) | 0x102AC0 |
+                     (key & (HAM_KEY | EHB_KEY) ? 0 : 0x100) | (ntsc ? 0 : 0x20) | (aga ? 0xCC000 : 0) |
+                     (aga && (key & HIRES_KEY) && (key & (HAM_KEY | EHB_KEY)) ? 0x10000 : 0);
+        P16(t, 22) = (u16)(key & HIRES_KEY ? 22 : 44), P16(t, 24) = (u16)((ntsc ? 52 : 44) >> (key & LACE_BIT ? 1 : 0));
+        P16(t, 26) = (u16)(key & HIRES_KEY ? 70 : 140), P16(t, 28) = 8, P16(t, 30) = aga ? 65535 : 4096;
+        P16(t, 32) = P16(t, 34) = ntsc ? 52 : 44;   /* SpriteResolution */
+        P8(t, 40) = P8(t, 41) = P8(t, 42) = aga ? 8 : 4;
     } else if (tag == 0x80001000u) {    /* DTAG_DIMS: DimensionInfo, 88 bytes */
         n = 88;
-        P16(t, 16) = (u16)d, P16(t, 18) = 16, P16(t, 20) = 1, P16(t, 22) = 4096, P16(t, 24) = 4096;
+        P16(t, 16) = (u16)d, P16(t, 18) = key & HIRES_KEY ? 32 : 16, P16(t, 20) = 1, P16(t, 22) = 16368, P16(t, 24) = 16384;
         for (int r = 0; r < 5; r++)
             P16(t, 26 + 8 * r) = 0, P16(t, 28 + 8 * r) = 0, P16(t, 30 + 8 * r) = (u16)(w - 1), P16(t, 32 + 8 * r) = (u16)(h - 1);
+        /* MaxOScan and VideoOScan as AmigaOS has them (Overscan lists no monitor without them); QueryOverscan and
+         * SA_Overscan keep to the nominal size, which is what is shown */
+        int m = key & HIRES_KEY ? 2 : 1, l = key & LACE_BIT ? 2 : 1;
+        for (int r = 1; r < 3; r++)
+            P16(t, 26 + 8 * r) = (u16)(-36 * m), P16(t, 28 + 8 * r) = (u16)((ntsc ? -23 : -15) * l),
+            P16(t, 30 + 8 * r) = (u16)((r == 1 ? 326 : 332) * m - 1), P16(t, 32 + 8 * r) = (u16)((ntsc ? 218 : 268) * l - 1);
     } else if (tag == 0x80002000u) {    /* DTAG_MNTR: MonitorInfo, 96 bytes (22: HippoPlayer divides by its rows) */
-        int ntsc = (id & MONITOR_MASK ? id & MONITOR_MASK : monitor()) == NTSC_MONITOR;
         n = 96;
-        P16(t, 20) = P16(t, 76) = 129, P16(t, 22) = P16(t, 78) = 44;    /* the view's position, the default one */
-        P16(t, 24) = P16(t, 26) = 22;
-        P16(t, 36) = ntsc ? 262 : 312, P16(t, 38) = 227;                /* a frame's rows, a row's colour clocks */
+        if (ntsc == (monitor() == NTSC_MONITOR))
+            P32(t, 16) = P32(rt->gfx, GB_default_monitor);              /* (as AmigaOS: none for the other one) */
+        P16(t, 20) = P16(t, 80) = 129, P16(t, 22) = P16(t, 82) = 44;    /* the view's position, the default one */
+        P16(t, 24) = 44, P16(t, 26) = ntsc ? 52 : 44;                   /* ViewResolution */
+        P16(t, 28) = 93, P16(t, 30) = ntsc ? 21 : 29, P16(t, 32) = 136, P16(t, 34) = ntsc ? 63 : 57;    /* its range */
+        P16(t, 76) = 22, P16(t, 78) = ntsc ? 26 : 22;                   /* MouseTicks */
+        P16(t, 36) = ntsc ? 262 : 312, P16(t, 38) = 226;                /* a frame's rows, a row's colour clocks */
         P16(t, 40) = ntsc ? 21 : 29;
-        P32(t, 80) = id;
+        P32(t, 84) = (ntsc ? NTSC_MONITOR : PAL_MONITOR) | HIRES_KEY;   /* PreferredModeID */
     } else if (tag == 0x80003000u) {    /* DTAG_NAME: NameInfo, 56 bytes */
         n = 56;
-        char *p = str((char *)t + 16, (id & MONITOR_MASK) == NTSC_MONITOR ? "NTSC:" : "PAL:");
+        char *p = str((char *)t + 16, ntsc ? "NTSC:" : "PAL:");
         p = str(p, key & HIRES_KEY ? "High Res" : "Low Res");
         if (key & LACE_BIT) p = str(p, " Laced");
         if (key & HAM_KEY) p = str(p, " HAM");
@@ -2944,28 +2959,47 @@ u32 c_GetDisplayInfoData(u32 handle, u8 *buf, u32 size, u32 tag, u32 id)
     } else
         return 0;
     P32(t, 12) = (n - 16) / 8;          /* (the local data's length in double longwords) */
+    if (n != 56 || tag == 0x80000000u)  /* (AmigaOS leaves the reserved longs at the end out: 48, 66, 88) */
+        n = n == 96 ? 88 : n == 88 ? 66 : 48;
     if (n > size)
         n = size;
     zl_copy(buf, t, n);
     return n;
 }
 /* BestModeIDA(tags a0) (-1050): BIDTAG_NominalWidth/Height, DesiredWidth/Height, Depth, DIPFMustHave (HAM, EHB,
- * LACE); the smallest mode that holds them */
+ * LACE), MonitorID, SourceID and ViewPort (their mode's size and kind, where no tag says otherwise); the smallest mode
+ * that holds them. Without a size 640 x 200, as the autodoc and AmigaOS 3.2.1 have it */
 u32 c_BestModeIDA(const u32 *tags)
 {
-    int W = 320, H = 200, D = 1;
-    u32 must = 0;
+    int W = 0, H = 0, D = 0, w, h, d;
+    u32 must = 0, mon = 0, src = INVALID_ID;
+    u8 *vp = 0;
     for (const u32 *l = tags, *t; (t = nexttag(&l));) {
         u32 tag = t[0] - TAG_USER;
         if (tag == 4 || tag == 6) W = (int)t[1];        /* BIDTAG_NominalWidth, DesiredWidth */
         if (tag == 5 || tag == 7) H = (int)t[1];        /* ... Height */
         if (tag == 8) D = (int)t[1];                    /* BIDTAG_Depth */
         if (tag == 1) must = t[1];                      /* BIDTAG_DIPFMustHave */
+        if (tag == 3) vp = (u8 *)t[1];                  /* BIDTAG_ViewPort */
+        if (tag == 9) mon = t[1] & MONITOR_MASK;        /* BIDTAG_MonitorID */
+        if (tag == 10) src = t[1];                      /* BIDTAG_SourceID */
     }
-    u32 key = (W > 320 ? HIRES_KEY : 0) | (H > ((monitor() == PAL_MONITOR) ? 256 : 200) ? LACE_BIT : 0) |
+    if (vp) {
+        u8 *ri = (u8 *)P32(vp, 36), *bm = ri ? (u8 *)P32(ri, 4) : 0;    /* RasInfo, its BitMap */
+        if (src == INVALID_ID) src = c_GetVPModeID(vp);
+        if (!D && bm) D = P8(bm, 5);
+    }
+    if (mode_dims(src, &w, &h, &d) == 0) {
+        if (!W) W = w;
+        if (!H) H = h;
+        must |= (src & HAM_KEY ? 8 : 0) | (src & EHB_KEY ? 0x1000 : 0);
+    }
+    if (mon != PAL_MONITOR && mon != NTSC_MONITOR) mon = monitor();
+    if (!W) W = mode_dims(mon | HIRES_KEY, &w, &h, &d) == 0 && D > d ? 320 : 640;    /* (OCS: 32 colours in low res) */
+    if (!H) H = 200;
+    u32 key = (W > 320 ? HIRES_KEY : 0) | (H > (mon == PAL_MONITOR ? 256 : 200) || (must & 1) ? LACE_BIT : 0) |
               (must & 8 ? HAM_KEY : 0) | (must & 0x1000 ? EHB_KEY : 0);
-    u32 id = monitor() | key;
-    int w, h, d;
+    u32 id = mon | key;
     if (mode_dims(id, &w, &h, &d) < 0 || D > d)
         return INVALID_ID;
     return id;

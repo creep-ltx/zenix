@@ -580,6 +580,15 @@ static void detached(int sig)
     }
     sys_exit(b);
 }
+/* zine ended by kill or by its terminal going away: the guest with it, else its windows stayed with nobody to end them */
+static int guestpid;
+static void end_guest(int sig)
+{
+    if (guestpid > 0)
+        sys_killsig(guestpid, SIGTERM);
+    else
+        sys_exit(128 + sig);
+}
 /* zine install, uninstall, list (15.3): the prefix tool, as the user */
 static int prefix_tool(char **argv)
 {
@@ -615,11 +624,16 @@ static int guest(int argc, char **argv, int wb)
         die("zine: %s", zwhy("argument list too long"));
     av[n] = 0;
     signal(SIGUSR1, detached);          /* (before the spawn: a guest may detach at once) */
-    int pid = sys_spawn("/lib/zine/guest", av, 0);
+    signal(SIGTERM, end_guest);
+    signal(SIGHUP, end_guest);
+    int pid = guestpid = sys_spawn("/lib/zine/guest", av, 0);
     if (pid < 0)
         die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
     signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
-    int st = sys_wait(pid);
+    int st;
+    do
+        st = sys_wait(pid);
+    while (st == -EINTR);
     if (st == 139) {
         const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];
         dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine -t %s)\n",
