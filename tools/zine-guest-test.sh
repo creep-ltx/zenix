@@ -1350,6 +1350,7 @@ ggad_checks() {    # $1 the part
     has 'ggad: open 40 30 11$'; check "$1: ggad's window at 40,30 with its gadgets" $?
     has 'ggad: overlap 1 2 1 0$'; check "$1: of two gadgets that overlap the first in the list is on top" $?
     has 'ggad: hung picture 1 3 [^3]$'; check "$1: a picture hung on a GadTools button's own is drawn over it" $?
+    has 'ggad: widened 3$'; check "$1: a GadTools gadget the program widens keeps its picture's size" $?
     has 'ggad: field 2 [^2] 2$'; check "$1: a text field is drawn over what is there, a changed text clears the old one's place only" $?
     has 'ggad: knob 36 1 2 [^2]$' && has 'ggad: knob 18 1 2 [^2]$' && has 'ggad: knob 0 1 2 [^2]$' && has 'ggad: propinfo 55 1039 4 2$'
     check "$1: a program's own knob picture is where the pot says, whatever its LeftEdge was" $?

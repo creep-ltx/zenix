@@ -389,6 +389,9 @@ void gt_draw(struct gw *g, u8 *gad)
     u8 *rp = gx_rp(g);
     int x, y, w, h;
     box(g, gad, &x, &y, &w, &h);
+    if (t->kind == BUTTON || t->kind == CHECKBOX || t->kind == CYCLE)   /* the picture as it was made: a program widens the
+                                         * gadget itself so that its text can be clicked too (TweakWB, 23.31) */
+        w = P16(t->im, 4), h = P16(t->im, 6);
     int sel = (P16(gad, GG_Flags) & GFLG_SELECTED) != 0, off = (P16(gad, GG_Flags) & GFLG_DISABLED) != 0;
     switch (t->kind) {
     case BUTTON:

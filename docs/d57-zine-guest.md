@@ -4269,3 +4269,12 @@ BangBoo); 80Questions, MasterGrabber, FotoBestellung and CRobots each want a lib
 **Size:** `/lib/zine/guest` 265,320 bytes (824 more).
 
 **Checks:** `gcalls` ("many files", "locale patches") in part a and `gfpu` in part f of `tools/zine-guest-test.sh`.
+
+### 23.31 A GadTools gadget the program widens (2026-12-28)
+
+TweakWB makes its checkboxes wider after GadTools made them, so that a click on the text counts too. GadTools drew the box when the
+gadget was made and keeps it that size; here it became as wide as the row and pushed the text aside. Buttons, checkboxes and
+cycle gadgets are now drawn at the size they were made with, and only the clicks follow the program's. Compared with
+AmigaOS 3.2.
+
+**Size:** `/lib/zine/guest` 265,364 bytes (44 more). **Checks:** `ggad` ("widened") in parts b and m of `tools/zine-guest-test.sh`.

@@ -327,6 +327,17 @@ int gmain(void)
             got[i] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = 17, _r[D1] = 21);
         }
         pr("ggad: hung picture %ld %ld %ld\n", own != 0, got[0], got[1], 0);
+        /* a gadget the program widens itself, so that more of it can be clicked: its picture stays as it was made (23.31) */
+        s16 bw = *(s16 *)(btn + 8), ex = *(s16 *)(btn + 4) + bw + 1, ey = *(s16 *)(btn + 6) + 3;
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 3);
+        C(Gfx, -324, _r[A1] = (u32)rp, _r[D0] = (u32)ex, _r[D1] = (u32)ey);                 /* WritePixel */
+        *(s16 *)(btn + 8) = bw + 6;
+        C(Int, -222, _r[A0] = (u32)btn, _r[A1] = (u32)w, _r[A2] = 0);
+        got[0] = C(Gfx, -318, _r[A1] = (u32)rp, _r[D0] = (u32)ex, _r[D1] = (u32)ey);
+        *(s16 *)(btn + 8) = bw;
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 0);
+        C(Gfx, -324, _r[A1] = (u32)rp, _r[D0] = (u32)ex, _r[D1] = (u32)ey);
+        pr("ggad: widened %ld\n", got[0], 0, 0, 0);
         /* a text field is drawn over what is there; its changed text clears the old one's place, no more */
         C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 2);
         C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = 334, _r[D1] = 130, _r[D2] = 455, _r[D3] = 137);
