@@ -3808,3 +3808,10 @@ Programs look for a device or a resource by its name on `SysBase`'s DeviceList a
 ShowConfig's pages were empty. Each is now put there when it is made: timer.device and console.device at the start, input.device,
 audio.device, battclock.resource and the CIAs when first opened. A device from a file is added by `InitResident`, as exec
 does, unless its name is there already (console.device's file). `gcalls` checks both lists.
+
+### 23.14 A Workbench's programs in the Amiga menu (2026-12-28)
+
+`zine workbench FOLDER` also writes a line `NAME = zine -w 'PREFIX/Workbench/DRAWER/NAME'` for each program with a tool icon in its
+Utilities, Tools and Programs, with the install's own code (15.3), so they are started from Zenith's Amiga Programs and zdesk's Amiga
+menu without typing. The lines are known by the link's path: pointing anew, or `none`, takes out exactly those. System and
+Prefs are left out: their programs format disks and set up AmigaOS itself. It takes the install's lock, as it writes the same file.

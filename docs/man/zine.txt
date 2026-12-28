@@ -261,7 +261,11 @@ DESCRIPTION
     goes before Zenix's (it shows every picture type it has a class for;
     C/AddDataTypes and Devs/DataTypes are needed too). zine workbench prints
     the folder (or none), zine workbench none takes it away; the files
-    stay. It is a link named Workbench in the prefix.
+    stay. It is a link named Workbench in the prefix. The programs with a
+    tool icon in its drawers Utilities, Tools and Programs are put in
+    ~/.config/zdesk/amiga, so Zenith's Amiga Programs and zdesk's Amiga
+    menu start them (run it again after adding one); another folder, or
+    none, takes those lines out and leaves the others.
 
     This version (steps 0, (a) to (d) and (e)'s first part of the design)
     has exec, dos (files, folders, ReadArgs, patterns, variables,

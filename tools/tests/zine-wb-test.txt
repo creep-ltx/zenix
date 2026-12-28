@@ -20,4 +20,12 @@ send zine -g /tests/zine/gopen rexxsyslib.library rexxsyslib.library@45 rexxsysl
 wait H-\d+-done 120
 send zine -g /tests/zine/gopen =tty; echo I-$?-done\r
 wait I-\d+-done 120
+send mkdir -p /tmp/Wb/UTILITIES ~/.config/zdesk; cd /tmp/Wb/UTILITIES; cp /tests/zine/gopen "Show it"; cp /tests/zine/gopen Plain; cp /tests/zine/tool.info "Show it.info"; cd /; echo I2-$?-done\r
+wait I2-\d+-done 60
+send M=~/.config/zdesk/amiga; echo "Mine = zine -g /tests/zine/gopen" > $M; zine workbench /tmp/Wb; zine workbench /tmp/Wb; echo menu $(wc -l < $M) $(grep -c "^Mine" $M) $(grep -c "^Show it = zine -w '.*/Workbench/UTILITIES/Show it'" $M); echo J-$?-done\r
+wait J-\d+-done 60
+send grep "^Show" $M | sed 's/.* = //' > /tmp/line; sh /tmp/line; echo K-$?-done\r
+wait K-\d+-done 120
+send zine workbench none; cat $M; echo menu $(wc -l < $M); echo L-$?-done\r
+wait L-\d+-done 60
 stop

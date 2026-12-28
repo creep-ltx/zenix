@@ -772,7 +772,40 @@ static int list(void)
     return 0;
 }
 
-/* ---- workbench (23): PREFIX/Workbench, a link to the folder with the user's own AmigaOS files ---- */
+/* ---- workbench (23): PREFIX/Workbench, a link to the folder with the user's own AmigaOS files; the programs with a
+ * tool icon in its drawers of programs are in the Amiga menu, by the link's path (23.14) ---- */
+static int wb_menu(const char *l, int on)
+{
+    char *mt = menu_text(), key[ZP_MAX + 16];
+    int n = 0;
+    if (!mt)
+        return -1;
+    snprintf(key, sizeof key, " = zine -w '%s/", l);
+    u32 was = strlen(mt);
+    for (char *p = mt; *p;) {           /* an earlier Workbench's lines out */
+        char *e = strchr(p, '\n'), *k = strstr(p, key), *nx = e ? e + 1 : p + strlen(p);
+        if (k && k < nx)
+            memmove(p, nx, strlen(nx) + 1);
+        else
+            p = nx;
+    }
+    if (strlen(mt) != was && menu_write(mt) < 0)
+        n = -1;
+    free(mt);
+    static const char *const drawers[] = { "Utilities", "Tools", "Programs" };
+    char **nm;
+    int k = on && n == 0 ? dir_list(l, &nm) : -1;
+    for (int i = 0; i < k; i++)
+        for (u32 d = 0; d < sizeof drawers / sizeof drawers[0]; d++)
+            if (ieq(nm[i], drawers[d])) {
+                char *p = pj(l, nm[i]);
+                n += entries(p, 1);
+                free(p);
+            }
+    if (k >= 0)
+        dir_free(nm, k);
+    return n;
+}
 static int workbench(const char *dir)
 {
     char *l = pj(prefix, "Workbench"), t[ZP_MAX];
@@ -814,7 +847,10 @@ static int workbench(const char *dir)
         say(l, zstrerror(n));
         return 1;
     }
-    return 0;
+    n = wb_menu(l, strcmp(dir, "none"));
+    if (n > 0)
+        dprintf(1, "%s: %d program%s in the Amiga menu\n", b, n, n == 1 ? "" : "s");
+    return n < 0;
 }
 
 static const char USAGE[] = "usage: zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
@@ -837,8 +873,8 @@ int main(int argc, char **argv)
     free(in);
     if (ls)
         return list();
-    if (wb)
-        return workbench(argc > 2 ? argv[2] : 0);
+    if (wb && argc == 2)
+        return workbench(0);
     /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
     if (zp_tmp(lockp, sizeof lockp - 16) < 0) {
         say(lockp, "not this user's own folder");
@@ -847,13 +883,13 @@ int main(int argc, char **argv)
     strcat(lockp, "/install.lock");
     lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL);
     if (lockfd < 0) {
-        say(lockp, "another install or uninstall is running (remove the file if none is)");
+        say(lockp, "another install, uninstall or workbench is running (remove the file if none is)");
         return 1;
     }
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = ins ? install(argv[2], argc == 4 ? argv[3] : 0) : uninstall(argv[2], 0);
+    int r = wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0) : uninstall(argv[2], 0);
     cleanup();
     return r;
 }

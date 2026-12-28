@@ -15,9 +15,10 @@ import sys
 d = bytearray(open(sys.argv[1], 'rb').read()); i = d.index(b'\x4a\xfc'); assert d[i + 11] == 3
 d[i + 11] = 60; open(sys.argv[2], 'wb').write(d)
 END
+python3 -c 'import sys; d = bytearray(78); d[0:4] = b"\xe3\x10\0\1"; d[48] = 3; open(sys.argv[1], "wb").write(d)' $OUT/tool.info || exit 1
 D=$BD/zine-wb.hdf; cp $BD/zenix.hdf $D || exit 1
 for f in "mkdir /tests/zine" "write $BD/zinetests/gopen /tests/zine/gopen" "write $BD/zinetests/ztlib.hunk /tests/zine/zt.library" \
-    "write $OUT/zt60 /tests/zine/zt60" \
+    "write $OUT/zt60 /tests/zine/zt60" "write $OUT/tool.info /tests/zine/tool.info" \
     "sif /tests/zine/gopen mode 0100755"; do debugfs -w -R "$f" $D >/dev/null 2>&1; done
 sed 's#\.\./build/zenix\.hdf#../build/zine-wb.hdf#' fsuae/a1200-020-fast.fs-uae > $OUT/wb.fs-uae
 tools/run-test.sh $OUT/wb.fs-uae 600 tools/tests/zine-wb-test.txt 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;:]*[mK]//g' > $OUT/run.log
@@ -61,6 +62,11 @@ want "EraseRect clears by the layer's hook" G2 H "gopen: EraseRect by the hook, 
 want "the terminal's port answers DISK_INFO put on it: a console without a window" H I "gopen: console packet 1 answer -1 type 434F4E00 window 0"
 part H I | grep -aqE "^gopen: raw -1, bounds 1 <1;1;[0-9]+;[0-9]+ r>" && echo "PASS the raw terminal tells its bounds as the Amiga's console" ||
     { echo "FAIL the raw terminal's bounds"; pass=0; }
+want "its programs with a tool icon in the Amiga menu, one without is not" I2 J "/tmp/Wb: 1 program in the Amiga menu"
+want "... by the link's path, beside the user's own line, once when pointed twice" I2 J "menu 2 1 1"
+want "... started by its line, as the Workbench starts a tool (gopen knows no Workbench message: said)" J K "zine: Show it: the program ended without replying its Workbench message"
+want "none: its lines out, the user's own stays" K L "Mine = zine -g /tests/zine/gopen"
+want "... only that" K L "menu 1"
 [ $pass = 1 ] || tail -n 60 $OUT/run.log
 rm -f $D
 exit $((1 - pass))
