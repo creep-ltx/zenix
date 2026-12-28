@@ -4005,6 +4005,9 @@ such a program drew (23.19) now also takes the desktop's events, ten times a sec
 windows or screens clears the bit in the guest's own page until a tenth of a second after it is let go. Nothing else of the hardware's
 input is there (the port's second button, the counters in JOY0DAT).
 
+**A window's first place** on the desktop (which moves it to a multiple of 8 pixels) no longer gives the program an `IDCMP_CHANGEWINDOW`,
+only its new `LeftEdge`: since the alarm takes events, it came in the middle of the program's start.
+
 **No interrupt in the middle of a trap or a blit**: the guest's SIGILL handler blocks the two timer signals. AS-Quadrille's vertical blank
 server came during a blit and trapped itself, and the kernel gives no second SIGILL inside the first.
 
@@ -4027,6 +4030,10 @@ desktop window; before, the loading picture was covered by the empty screen of t
 pens (at most eight, not HAM) and the part that uses them is sent; the same colours loaded again send nothing. AS-Quadrille's blinking "Laden"
 took 99% of the time while it loaded; it now loads in about a quarter of the time (FS-UAE's 68040). A program that polls is shown at most
 every 2 ticks or twice what the last picture took, whichever is longer, so pictures take at most a third of its time (`gx_rest`).
+
+The planes of such a picture are turned into colours 32 pixels at a time (`line32l`: a long of each plane, three passes of swaps, a look-up a
+pixel): 1.7 times as fast as eight at a time, side by side in FS-UAE on the 68020 (236 -> 133 ticks for 640 x 512 in 16 colours), and a
+quarter of the reads from chip RAM.
 
 AS-Quadrille now runs from its loading picture to its high-score list. ShanghaiII opens and plays, but shows its board by a Copper
 list of its own on a screen of 480 x 12: `zine -t` is for that one.

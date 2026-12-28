@@ -278,6 +278,7 @@ struct gw {
     u8 press;                           /* the frame's gadget the left button went down on (FG_*) */
     u8 swallow;                         /* the left button's release belongs to a press the runtime took */
     u8 ticked;                          /* an INTUITICKS not yet replied */
+    u8 placed;                          /* shown for the first time, or asked to move: from then on EV_MOVED is a CHANGEWINDOW */
     u8 *port;                           /* the UserPort the runtime made (0: the program's own, or none) */
     u8 *agad;                           /* the gadget the left button holds, or the active string gadget */
     u8 amode;                           /* what agad is doing (ggad.c) */

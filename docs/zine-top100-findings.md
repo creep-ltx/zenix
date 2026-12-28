@@ -1025,3 +1025,24 @@ the 2 final runs (black before the merge, playing after), so it stays uncounted.
 - 68060: black at the limit (36), illegal instructions (8).
 
 From the sample above, about 17 in 20 of the black ones are stuck, not slow.
+
+## Round 16 (2026-12-27/28, a full rerun on release 2026122810's ZINE)
+
+All 500 on the three machines, the same limits as before, to see what the changes since round 15 (memory
+protection, the system's own growth, D57's work on the desktop's guests) did to programs that take the whole machine. Counted by how each
+run ended; whether a picture was black was not looked at again, so these figures do not compare with round 15's "working" ones.
+
+| Machine | Ran until the limit | Ended by itself | Crashed | Missing call | Could not be loaded, other stops |
+|---|---|---|---|---|---|
+| 68060 with FPU, 64 MB | 206 (205) | 202 (201) | 14 (15) | 2 (3) | 2 (2) |
+| 68030 + 68882, 16 MB | 196 (192) | 181 (187) | 21 (19) | 2 (3) | 26 (25) |
+| 68EC020, 8 MB fast | 157 (158) | 144 (144) | 52 (54) | 3 (3) | 70 (67) |
+
+In brackets the run before it. 73 are disk images only, one has no Amiga executable.
+
+- **Better:** Klone, Concrete and Machinist no longer crash; killer (68EC020) and Three Men and a Glenz Vector (68030, 68EC020) run.
+- **Crashes at their own end:** Gift, Cebit demo 90, Zeon and Norwegian Kindness play through and crash while they leave. Zenix goes on.
+- **Memory:** Tribute to Acid (68030) is 61 KB short of one free piece. On the 68EC020 Norwegian Kindness, Fetish 2 and Dual Panoply no longer
+  find theirs: the system takes more than it did in November. A demo's own needs are close to the machine's 8 MB there.
+- **Not steady from run to run:** scifi, No Sleeping!, HAM Eager and A500 Homage end in an illegal instruction in one run and play or name
+  `execPrivate33` in another (a jump into the library's private entries: they have lost their way before). Open.

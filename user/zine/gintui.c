@@ -288,6 +288,8 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
 u16 gx_wpen(const struct gw *g, int i) { return g ? g->pens[i] : gx_pens[i]; }
 int gx_wreq(struct gw *g, int type, u32 a1, u32 a2, u32 a3)
 {
+    if (type == DPY_WIN_SET && a1 == WS_PLACE)
+        g->placed = 1;
     if (g->scr)
         return gx_zs ? gx_zs->req(g->id, type, a1, a2, a3) : -ENOENT;
     return dpy_call(type, (u32)g->id, a1, a2, a3);
@@ -1925,9 +1927,11 @@ static void event(const struct dpyev *raw)
     }
     case EV_MOVED:
         S16(w, WD_LeftEdge) = e->x, S16(w, WD_TopEdge) = e->y;
-        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
+        if (g->placed || g->scr)              /* (not for the place the desktop first gives it: AmigaOS says nothing then) */
+            post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
         break;
     case EV_EXPOSE:
+        g->placed = 1;
         dirty(g, e->x, e->y, e->x + e->w, e->y + e->h);
         break;
     case EV_FOCUS:

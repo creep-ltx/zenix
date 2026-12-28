@@ -940,6 +940,28 @@ out:
     else if (np)
         mark_pens(s, pen, np);
 }
+/* 32 pixels at a time: a long of each plane (one chip RAM access where the byte loop has four), the bits turned over in
+ * three passes of swaps (rows of 8 planes to columns of 8 pixels), then a look-up a pixel */
+static void line32l(const u8 *const *p, int n, int b, int b1, const u32 *t, u32 *o)
+{
+    for (; b < b1; b += 4, o += 8) {
+        u32 r[8];
+        for (int k = 0; k < 8; k++)
+            r[7 - k] = k < n ? *(const u32 *)(p[k] + b) : 0;
+#define SWAP(x, y, sh, m) ({ u32 v = (r[x] ^ r[y] >> sh) & m; r[x] ^= v; r[y] ^= v << sh; })
+        SWAP(0, 4, 4, 0x0F0F0F0Fu); SWAP(1, 5, 4, 0x0F0F0F0Fu); SWAP(2, 6, 4, 0x0F0F0F0Fu); SWAP(3, 7, 4, 0x0F0F0F0Fu);
+        SWAP(0, 2, 2, 0x33333333u); SWAP(1, 3, 2, 0x33333333u); SWAP(4, 6, 2, 0x33333333u); SWAP(5, 7, 2, 0x33333333u);
+        SWAP(0, 1, 1, 0x55555555u); SWAP(2, 3, 1, 0x55555555u); SWAP(4, 5, 1, 0x55555555u); SWAP(6, 7, 1, 0x55555555u);
+#undef SWAP
+        for (int i = 0; i < 8; i++, o++) {
+            u32 v = r[i];
+            o[24] = t[v & 255], v >>= 8;
+            o[16] = t[v & 255], v >>= 8;
+            o[8] = t[v & 255], o[0] = t[v >> 8];
+        }
+        o += 16;
+    }
+}
 /* one line of the planes, bytes b0..b1 of it, as colours at o (8 pixels a byte): four pixels a plane at a time, a
  * nibble's bits spread over a long's bytes. HAM (6 or 8 planes): the top two bits say what the rest change, held from
  * the pixel before, so a line starts at its first byte */
@@ -953,6 +975,11 @@ static void line32(const struct zs *s, int y, int b0, int b1, u32 *o)
     for (int k = 0; k < n; k++)
         p[k] = plane(s, k) + (u32)y * s->bpr;
     u32 held = t[0];
+    if (!s->ham) {
+        int e = b0 + ((b1 - b0) & ~3);
+        line32l(p, n, b0, e, t, o);
+        o += (e - b0) * 8, b0 = e;
+    }
     for (int b = b0; b < b1; b++) {
         u32 px[2] = { 0, 0 };
         for (int k = 0; k < n; k++) {
