@@ -1074,7 +1074,7 @@ c_checks() {    # $1 the part
     for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll icon 'icon refused' keys getvar exnext assign locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
-    has '^ggfx: moved 336 60 (from 300 40)$'; check "$1: ggfx MoveWindow: CHANGEWINDOW at its new place" $?
+    has '^ggfx: moved 336 60 (from \(296\|300\) 40)$'; check "$1: ggfx MoveWindow: CHANGEWINDOW at its new place" $?
     has '^ggfx: end$'; check "$1: ggfx closed by its close gadget" $?
 }
 

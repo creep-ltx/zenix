@@ -507,6 +507,29 @@ unsigned dp_nvisit, dp_nover;           /* (the profile: blended pixels visited,
 #endif
 static void cpyrow(dpx *d, const dpx *s, int n);    /* (below: n pixels copied; D111's repeated stretched rows) */
 
+/* n pixels of q onto p: an opaque one (or any, copy) written, the others blended -> 1 when all were written */
+static __attribute__((noinline)) int row1(dpx *p, const dpx *q, int n, int copy)
+{
+    int all = 1;
+    while (n > 0) {
+        for (; n >= 4; n -= 4, p += 4, q += 4) {
+            dpx a = q[0], b = q[1], c = q[2], e = q[3];
+            if (!copy && (a & b & c & e) < 0xFF000000u)
+                break;
+            p[0] = a & 0xFFFFFFu;
+            p[1] = b & 0xFFFFFFu;
+            p[2] = c & 0xFFFFFFu;
+            p[3] = e & 0xFFFFFFu;
+        }
+        for (int k = n < 4 ? n : 4; k > 0; k--, n--, p++, q++) {    /* (the last few, or four with one to blend) */
+            if (!copy && *q < 0xFF000000u)
+                all = 0;
+            *p = copy ? *q & 0xFFFFFFu : over(*q, *p);
+        }
+    }
+    return all;
+}
+
 /* the part (sx, sy, sw, sh) of s stretched (nearest pixel) onto (dx, dy, dw, dh) of d, only inside c; copy: each
  * pixel written as it is (its alpha dropped: a frame known to be opaque), else blended at the opacity ga */
 static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const struct dpmap *d, int dx, int dy,
@@ -569,6 +592,18 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
                     p[k] = mr[k];
                 }
             CNT((unsigned)n, y == y0 ? (unsigned)n : 0u);
+            continue;
+        }
+        if (sw == dw && ga == 255) {    /* (a program's picture, not stretched across: read once, four pixels at a time) */
+            const dpx *q = row + ix0;
+            u32 sr = (u32)(y - dy) * (u32)sh / (u32)dh;
+            if (y > y0 && sr == op_row && op_ok) {
+                cpyrow(p, at(d, x0, y - 1), n);
+                continue;
+            }
+            op_row = sr;
+            op_ok = row1(p, q, n, copy);
+            CNT(op_ok ? 0u : (unsigned)n, op_ok ? 0u : (unsigned)n);
             continue;
         }
         int opaque = copy;

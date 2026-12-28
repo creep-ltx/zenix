@@ -140,7 +140,9 @@ sends the 40-byte form with zeros (`sizeof`); no new export: zenith-web builds t
 copy through `each()` inside the client's clip and the window's own (`O_CLIP`'s: the kit's bar over the page stays
 on top; a first build replaced the window's clip and drew the cracktro's frames over the bar), each drawn by `dp_nine2` without corners
 reading the client's rows in place (deep.c's `stretch`: an opaque row written, a repeated row copied, a row with alpha
-blended). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). The sizes: docs/d94-render.md section 21.
+blended). A picture not stretched across, a program's window in ZINE for one, is read once, four pixels at a time, instead of once to
+see that it is opaque and once to write it (`row1`, 660 bytes): 2.4 times as fast side by side in FS-UAE on the 68020 (855 -> 357 ticks for ten of
+640 x 256). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). The sizes: docs/d94-render.md section 21.
 
 **The browser** (zplot.c `p_bitmap`): a bitmap NetSurf has changed twice or more (`modified`: a canvas, an animated
 picture) and drawn without repeats goes by `DPY_PIXELS` when the server says `DPYCAP_PIXELS32`: the orders before it
