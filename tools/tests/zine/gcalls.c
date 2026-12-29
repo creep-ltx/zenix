@@ -382,6 +382,50 @@ static void check_notify(void)
     C(Dos, -72, _r[D1] = (u32)"T:gcn/f"), C(Dos, -72, _r[D1] = (u32)"T:gcn");
     C(Sys, -672, _r[A0] = port);
 }
+/* 23.46: two tasks that only compute, calling nothing: a lower one while this one waits (its Delay must end), an equal one
+ * beside this one's own loop (both must run); every register of a cut task kept, the condition codes too */
+volatile u32 spins, spinbad, spinstop;
+static volatile u32 sws, launches;
+u32 spinner(void);                      /* below */
+void spin_switch(void) { sws++; }
+void spin_launch(void) { launches++; }
+__asm__(".text\n.even\nspinner:\n"
+        "\tmove.l #0x11111111,%d2\n\tmove.l #0x22222222,%d3\n\tmove.l #0x33333333,%d4\n\tmove.l %d2,%a2\n\tmove.l %d3,%a3\n\tmove.l %d4,%a5\n"
+        "1:\taddq.l #1,spins\n\tmoveq #5,%d0\n\tmove.l #0x55555,%d1\n\tmove.l %d1,%a0\n\tmove.l %d1,%a1\n"
+        "\tcmp.l #0x11111111,%d2\n\tbne.s 2f\n\tcmp.l #0x22222222,%d3\n\tbne.s 2f\n\tcmp.l #0x33333333,%d4\n\tbne.s 2f\n"
+        "\tcmp.l %a2,%d2\n\tbne.s 2f\n\tcmp.l %a3,%d3\n\tbne.s 2f\n\tcmp.l %a5,%d4\n\tbne.s 2f\n"
+        "\tcmp.l %a0,%d1\n\tbne.s 2f\n\tcmp.l %a1,%d1\n\tbne.s 2f\n\tsubq.l #5,%d0\n\tbne.s 2f\n"
+        "\ttst.l spinstop\n\tbeq.s 1b\n\trts\n2:\taddq.l #1,spinbad\n\tbra.s 1b\n");
+static u32 stick(void) { static u32 ds[3]; C(Dos, -192, _r[D1] = (u32)ds); return ds[1] * 3000 + ds[2]; }
+static void check_spin(void)
+{
+    static u32 st[2][500];
+    static u8 tc[2][92];
+    u32 got[2], mine = 0, ticks;
+    for (int k = 0; k < 2; k++) {
+        u8 *t = tc[k];
+        t[8] = 1, t[9] = k ? 0 : (u8)-5, *(u32 *)(t + 10) = (u32)"spin";
+        t[14] = 0xC0, *(u32 *)(t + 66) = (u32)spin_switch, *(u32 *)(t + 70) = (u32)spin_launch;
+        *(u32 *)(t + 58) = (u32)st[k], *(u32 *)(t + 62) = *(u32 *)(t + 54) = (u32)(st[k] + 500);
+        spins = spinstop = 0;
+        u32 t0 = stick();
+        C(Sys, -282, _r[A1] = (u32)t, _r[A2] = (u32)spinner, _r[A3] = 0);
+        if (!k)
+            C(Dos, -198, _r[D1] = 50);
+        else {                          /* (no call for a while: only the switch gives the other one its turn; then a look at the time) */
+            u32 s0 = spins;
+            for (volatile u32 i = 0; i < 40000000 && spins == s0; i++)
+                mine++;
+            for (volatile u32 i = 0; i < 1000; i++)
+                ;
+        }
+        got[k] = spins, spinstop = 1, ticks = k ? ticks : stick() - t0;
+        C(Dos, -198, _r[D1] = 20);
+    }
+    ok("a task that computes", got[0] > 10 && ticks >= 50 && ticks < 100 && !spinbad, got[0], ticks);
+    ok("turns", got[1] && mine < 40000000 && !spinbad, got[1], mine);
+    ok("tc_Switch, tc_Launch", sws && launches, sws, launches);
+}
 static void check_exall(void)
 {
     char nm[] = "T:gcallsd/f0", pat[24];
@@ -649,6 +693,16 @@ static void check_image(void)
             }
     }
     ok("drawimage", bm && chip && !bad && rp[25] == 5 && rp[26] == 4 && !rp[28], bad, rp[25] << 8 | rp[28]);
+    /* the letter spacing stays through SetFont; DrawImage writes every plane whatever the mask (3.1, 23.46) */
+    u32 tf = *(u32 *)(rp + 52), px = 0;
+    *(u16 *)(rp + 64) = 3, rp[24] = 0;
+    if (bm && chip && tf) {
+        C(Gfx, -66, _r[A1] = r, _r[A0] = tf);
+        C(Int, -114, _r[A0] = r, _r[A1] = (u32)im, _r[D0] = 3, _r[D1] = 5);
+        px = rpx(r, 3, 5);
+    }
+    ok("SetFont, DrawImage", *(u16 *)(rp + 64) == 3 && px == 3 && !rp[24], *(u16 *)(rp + 64), px);
+    rp[24] = 0xFF;
     if (chip)
         C(Sys, -210, _r[A1] = chip, _r[D0] = 8);
     if (bm)
@@ -1070,6 +1124,7 @@ int gmain(void)
     check_files();
     check_exall();
     check_notify();
+    check_spin();
     check_process();
     check_gfx();
     check_parts();
@@ -1112,6 +1167,11 @@ int gmain(void)
     u32 low = C(Sys, -198, _r[D0] = 1071, _r[D1] = 0x10201), la = low ? C(Sys, -534, _r[A1] = low) : 0;     /* MEMF_24BITDMA (ACDPlay) */
     ok("memory for DMA", low && low < 0x1000000 && (la & 0x202) == 0x202, low, la);
     C(Sys, -210, _r[A1] = low, _r[D0] = 1071);
+    u32 chip = 0, fast = 0;             /* the machine's memory added up from the MemList (AmyInfo) */
+    for (u32 *h = *(u32 **)((u8 *)Sys + 322); *h; h = (u32 *)*h)
+        *(((u16 *)h) + 7) & 2 ? (chip += h[6] - h[5]) : (fast += h[6] - h[5]);
+    u32 tc = C(Sys, -216, _r[D1] = 2 | 1 << 19), tf = C(Sys, -216, _r[D1] = 4 | 1 << 19);
+    ok("MemList", chip + 4096 >= tc && (!tf || fast >= tf), chip, fast);
     ok("fast first", got == 600 && (!slow || !C(Sys, -216, _r[D1] = 4 | 1 << 19)), slow, got);
     ok("no Akiko", *(volatile u16 *)0xB80002 != 0xCAFE, *(volatile u16 *)0xB80002, 0);       /* (StoneBench's look, 23.35) */
     /* the only task, woken, is running: its own SetTaskPri must not list it as ready too (AIBB, 23.35) */

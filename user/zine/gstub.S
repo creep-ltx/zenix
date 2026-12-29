@@ -232,6 +232,36 @@ gx_sigentry:
     trap    #0
 1:  bra.s   1b
 
+/* (23.46) a task cut in its own code makes way: its condition codes and pc are in gx_cut (guest.c gx_signal), every register is
+ * kept, the FPU's too */
+    .globl  gx_preempt
+gx_preempt:
+    move.l  gx_cut+2,-(%sp)
+    move.w  gx_cut,-(%sp)
+    movem.l %d0-%d7/%a0-%a6,-(%sp)
+    tst.b   zm_fpu
+    beq.s   1f
+    fmovem.x %fp0-%fp7,-(%sp)
+    fmovem.l %fpcr/%fpsr/%fpiar,-(%sp)
+    jsr     gx_yield
+    fmovem.l (%sp)+,%fpcr/%fpsr/%fpiar
+    fmovem.x (%sp)+,%fp0-%fp7
+    bra.s   2f
+1:  jsr     gx_yield
+2:  movem.l (%sp)+,%d0-%d7/%a0-%a6
+    rtr
+    .globl  gx_fpsave, gx_fprest
+gx_fpsave:
+    move.l  4(%sp),%a0
+    fmove.l %fpcr,(%a0)+
+    fmovem.x %fp2-%fp7,(%a0)
+    rts
+gx_fprest:
+    move.l  4(%sp),%a0
+    fmove.l (%a0)+,%fpcr
+    fmovem.x (%a0),%fp2-%fp7
+    rts
+
 /* gx_onstack(fn, top): fn() on a stack of its own */
     .globl  gx_onstack
 gx_onstack:

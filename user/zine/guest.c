@@ -949,6 +949,7 @@ static void bases(void)
     for (struct znode *n; (n = (struct znode *)c_RemHead(zm_list));)
         c_Enqueue(ml, n);
     zm_list = ml;
+    gx_mem_show();
     P16(G.exec, ZO_ExecBase_SoftVer) = 40;
     P8(G.exec, ZO_ExecBase_IDNestCnt) = 0xFF;
     P8(G.exec, ZO_ExecBase_TDNestCnt) = 0xFF;
@@ -1110,6 +1111,8 @@ static u32 skip_write(u32 *r, u32 pc)
     return (u32)(p + ea_words(r, op, n, p));
 }
 
+static u32 tsp;                         /* the program's stack while a trap handler of a task's runs (tc_TrapCode) */
+struct { u16 ccr; u32 pc; } __attribute__((packed)) gx_cut;     /* where gx_preempt goes back to */
 static u32 trap0;                       /* page 0's vector of trap #0 when the program began */
 /* d1: the kernel's tick. The frame: size, d0-d7/a0-a7 (regs[0..15]), pc, ccr, sig, blocked, vec (struct sigframe, SIGFRAME_GUEST) */
 void gx_signal(int sig, u32 d1, u32 *f)
@@ -1121,7 +1124,10 @@ void gx_signal(int sig, u32 d1, u32 *f)
     if (sig == SIGTERM)
         sys_exit(143);
     if (sig == SIGALRM || sig == SIGVTALRM) {   /* (22: the pretend interrupts, gres.c) */
-        gx_alarm(sig == SIGVTALRM, d1, f[17]);         /* (the kernel's tick in d1) */
+        if (gx_alarm(sig == SIGVTALRM, d1, f[17], f[16]) && !tsp) {     /* (the kernel's tick in d1) */
+            gx_cut.ccr = (u16)(f[18] & 0x1F), gx_cut.pc = f[17];    /* (the frame lies right under the program's stack) */
+            f[17] = (u32)gx_preempt;    /* the program goes on as if it had called that here (23.46) */
+        }
         return;
     }
     if (sig != SIGILL || f[0] < SIGFRAME_GUEST)
@@ -1168,7 +1174,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
     }
     /* a trap with the task's own handler (tc_TrapCode, 23.23): exec gives it the vector's number, then the frame, on a
      * supervisor stack; its rte comes back to the program's stack, which it may have moved (move An,usp) */
-    static u32 tsp, *tstk;
+    static u32 *tstk;
     h = vec - 32 < 16 && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
     if (h && !(h & 1) && (tstk || (tstk = (u32 *)gx_alloc(4096, MEMF_PUBLIC)))) {
         tsp = r[15];

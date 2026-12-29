@@ -24,6 +24,7 @@ struct zint { struct znode node; zu32 data, code; };
 #define MEMF_FAST     (1u << 2)
 #define MEMF_LOCAL    (1u << 8)
 #define MEMF_24BITDMA (1u << 9)
+#define ZM_SHOWN (-127)                 /* a MemHeader's priority: it only tells the machine's memory (guest mode, 23.46) */
 #define MEMF_KICK     (1u << 10)
 #define MEMF_CLEAR    (1u << 16)
 #define MEMF_LARGEST  (1u << 17)

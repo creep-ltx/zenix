@@ -218,6 +218,7 @@ static void look(void)
     P8(G.exec, ZO_ExecBase_TDNestCnt)++;
     if ((s32)(gx_now() - gx_shown) >= (s32)(gx_rest > WATCH ? gx_rest : WATCH))
         gx_flush_all();
+    gx_wakes();
     gx_pump();
     P8(G.exec, ZO_ExecBase_TDNestCnt)--;
     sys_sigprocmask(SIG_BLOCK, 1u << SIGVTALRM, 0);
@@ -252,6 +253,16 @@ static int in_own_code(u32 pc)          /* ... or in code it put in memory itsel
         return 1;
     return (pc < (u32)_start || pc >= (u32)__bss_start) && c_TypeOfMem(pc) && !gx_in_lib(pc);
 }
+/* a word of the stack: where a hook, a class's method or a handler returns to in the runtime or a library? (23.46) Those are
+ * called by their address, so what is before it is a jsr (An), d16(An) or indexed; what an ordinary call left behind there
+ * (a function's unset variables are full of them) does not count, nor does a library's own call of another (d16(a6)) */
+int gx_caller(u32 v)
+{
+    if ((v & 1) || (!(v >= (u32)_start + 6 && v < (u32)__bss_start) && !gx_in_lib(v)))
+        return 0;
+    const u16 *p = (const u16 *)v;
+    return (p[-1] & 0xFFF8) == 0x4E90 || ((p[-2] & 0xFFF8) == 0x4EA8 && p[-2] != 0x4EAE) || (p[-2] & 0xFFF8) == 0x4EB0;
+}
 static u32 vec0[6];                     /* page 0's vectors of levels 1 to 6 when the program began: an earlier one's may be left */
 volatile u32 gx_tick = ~0u;
 void gx_vecs(void)
@@ -261,8 +272,10 @@ void gx_vecs(void)
     for (int i = 0; i < 6; i++)
         vec0[i] = *(volatile u32 *)(0x64u + 4u * (u32)i);
 }
-void gx_alarm(int timer, u32 now, u32 pc)
+/* 1: another task takes the CPU now (guest.c gx_signal) */
+int gx_alarm(int timer, u32 now, u32 pc, u32 sp)
 {
+    int want = 0;
     if (gx_watching)                    /* its own interrupt handlers there: it waits for them for ever */
         for (int i = 0; i < 6; i++) {
             u32 h = *(volatile u32 *)(0x64u + 4u * (u32)i);
@@ -273,7 +286,7 @@ void gx_alarm(int timer, u32 now, u32 pc)
     button(now);
     int ok = (!busy || (timer && looking)) && !gx_async && (s8)P8(G.exec, ZO_ExecBase_IDNestCnt) < 0;
     if (timer && !tint)
-        return;
+        return 0;
     if (!timer)
         armed = 0;
     if (!ok)
@@ -282,7 +295,7 @@ void gx_alarm(int timer, u32 now, u32 pc)
         gx_async = 1;
         gx_onstack(timer ? timer_int : alarm_ints, (timer && tstk ? tstk : istk) + ISTK);
         if (gx_watching && !timer && in_own_code(pc))
-            gx_onstack(look, istk + ISTK);
+            gx_onstack(look, istk + ISTK), want = gx_wants(sp);
         gx_async = 0;
         if (gx_tblate)
             gx_late();
@@ -292,6 +305,7 @@ void gx_alarm(int timer, u32 now, u32 pc)
         anext = LOOK;
     if (timer ? !ok : anext >= 0)
         armed = 1, sys_alarm(anext < 1 ? 1 : (u32)anext);
+    return want;
 }
 static int clock_on(void)
 {

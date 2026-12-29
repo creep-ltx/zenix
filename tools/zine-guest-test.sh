@@ -995,6 +995,7 @@ s_checks() {    # $1 the part
     has 'gscreen: change 2 260 120$'; check "$1: window two dragged by its title bar to 260,120 (CHANGEWINDOW)" $?
     has 'gscreen: menu 1 F800$'; check "$1: the menu on the screen's bar: Project, Hello (MENUPICK F800)" $?
     has 'gscreen: palette 0 0 FF$'; check "$1: SetRGB32 colour 4, GetRGB32 gives it back" $?
+    has 'gscreen: rgb4 C4 64 99$'; check "$1: SetRGB4 with values over 15, as AmigaOS 3.1" $?
     has 'zine: gscreen: screen 1 320 x 256 depth 5 (its own screen, lores)' && has 'gscreen: open B 1$'
     check "$1: screen B: 320 x 256 lores, 32 colours, a window on it" $?
     has 'gscreen: key 3 a$' && has 'gscreen: front A$'; check "$1: a key to B's window, ScreenToFront(A)" $?
@@ -1059,7 +1060,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' 'fast first' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do

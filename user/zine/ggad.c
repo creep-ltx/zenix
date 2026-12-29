@@ -129,7 +129,10 @@ void gx_image(u8 *rp, const u8 *im, int x, int y)
                 src++;
             } else
                 P32(bm, ZO_BitMap_Planes + 4 * pl) = onoff >> pl & 1 ? ~0u : 0;
+        u8 mask = P8(rp, RP_Mask);
+        P8(rp, RP_Mask) = 0xFF;         /* (every plane, whatever the RastPort's write mask: measured on 3.1, 23.46) */
         g_BltBitMapRastPort(bm, 0, 0, rp, x0, y0, w, h, 0xC0);
+        P8(rp, RP_Mask) = mask;
     }
 }
 

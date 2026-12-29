@@ -384,7 +384,7 @@ extern struct zlist gx_vbl;             /* gres.c: the vertical blank's servers 
 extern volatile u8 gx_dn;               /* ... how many calls are deferred */
 extern u8 gx_asked;                     /* ... gx_player was asked */
 extern u8 gx_tblate;                     /* ... a timer interrupt held off is due */
-void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
+int gx_alarm(int timer, u32 now, u32 pc, u32 sp); /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
 void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
 extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
 void gx_watch(void);
@@ -563,6 +563,10 @@ void gx_flush_all(void);
 int gx_imsg_reply(u8 *msg);             /* 1 when msg was an IntuiMessage (freed) */
 
 /* gstub.S */
+void gx_fpsave(u32 *fp), gx_fprest(const u32 *fp);      /* fp2 to fp7, fpcr (23.46) */
+void gx_mem_show(void);                 /* the machine's memory on the MemList (23.46) */
+int gx_wants(u32 sp), gx_caller(u32 v);
+void gx_wakes(void), gx_preempt(void);
 void gx_swap(u32 *save, u32 sp);        /* the task switch: d2-d7/a2-a6 and sp saved at *save, sp loaded */
 u32 gx_run(u32 pc, u32 sp, u32 args, u32 arglen);    /* into the program; its return code */
 void gx_exit(u32 rc) __attribute__((noreturn));      /* back out of gx_run with rc */

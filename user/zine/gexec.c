@@ -93,6 +93,29 @@ int gx_mem_init(void)
     return region(fast_step, MEMF_FAST, 0) ? 0 : -ENOMEM;
 }
 
+/* (23.46) the machine's memory as two more headers at the list's end, chip and fast: a program that adds the MemList up for the
+ * machine's totals (AmyInfo divides by them) finds what is there, not only the arenas it was given. Nothing is allocated from
+ * them and no address is looked up in them; their free bytes are what was free at the program's start */
+void gx_mem_show(void)
+{
+    static struct zmh sh[2];
+    u32 zi[7] = { 0 }, at = (u32)arena[0].base & ~0xFFFFFu;
+    if (sys_machine(zi, 7) < 0)
+        return;
+    for (int i = 0; i < 2; i++) {
+        struct zmh *h = &sh[i];
+        u32 all = zi[i ? UZI_CHIP : UZI_FAST] & ~7u;
+        if (!all)
+            continue;
+        h->node.type = NT_MEMORY, h->node.pri = ZM_SHOWN;
+        h->node.name = i ? "chip memory" : "expansion memory";
+        h->attrs = MEMF_PUBLIC | (i ? MEMF_CHIP | MEMF_24BITDMA : MEMF_FAST);
+        h->lower = i || !at ? 0x400 : at, h->upper = i ? all : h->lower + all;
+        h->free = zi[i ? UZI_CHIPFREE : UZI_FASTFREE] & ~7u;
+        c_AddTail(zm_list, &h->node);
+    }
+}
+
 /* (23.34) the slots run low: the next arena's room beyond the block it is made for, as much as the program holds already, but at
  * most a quarter of what the machine has free: the last FEW slots then hold sixteen times as much again */
 #define FEW 4
@@ -201,7 +224,7 @@ u32 g_AvailMem(u32 attrs)
         attrs |= MEMF_CHIP;
     u32 mi[4] = { 0, 0, 0, 0 }, req = attrs & MEMF_REQ, a = 0, big = 0;
     for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
-        if ((h->attrs & req) != req)
+        if ((h->attrs & req) != req || h->node.pri <= ZM_SHOWN)
             continue;
         a += h->free;
         for (struct zchunk *c = h->first; c; c = c->next)
@@ -257,8 +280,9 @@ static inline void l_enqueue(struct zlist *l, struct znode *n)
 
 /* ---- tasks (12.4) ---- */
 #define NTASK 16
-struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw; };   /* vwake: the
-                                         * vertical-blank count WaitTOF waits for (vw set, 21.1) */
+struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw; u32 fp[19]; };
+                                        /* vwake: the vertical-blank count WaitTOF waits for (vw set, 21.1); fp: fp2 to
+                                         * fp7 and fpcr while another task runs (23.46) */
 static struct gt tasks[NTASK];
 u8 zt_fpu;                              /* (bfpu.S's take-over task switch reads it: unused here) */
 u8 gx_held;                             /* a switch due while Forbid or Disable held it (gstub.S's Permit, Enable) */
@@ -284,6 +308,21 @@ static struct gt *gt_of(u8 *tc)
 
 /* to task n (already off the lists, state set): the running one's nest counts kept, n's taken (Wait breaks Forbid
  * and Disable: the autodoc), its stack's guard checked */
+static u32 since;                       /* the tick the running task got the CPU */
+/* tc_Switch and tc_Launch (23.46), called as the CPU leaves a task and comes to one that asks for it, with exec's counters of
+ * the quantum (4 frames) as they would be: a meter of the free time reads them */
+static void handlers(u8 *cur, u8 *n)
+{
+    u32 used = (gx_now() - since) / 2;
+    P16(G.exec, ZO_ExecBase_Quantum) = 4;
+    P16(G.exec, ZO_ExecBase_Elapsed) = (u16)(used < 4 ? 4 - used : 0);
+    TDN++;
+    if ((P8(cur, 14) & 0x40) && P32(cur, ZO_Task_tc_Switch) && P8(cur, ZO_Task_tc_State) != TS_REMOVED)
+        gx_libcall(P32(cur, ZO_Task_tc_Switch), (u32)G.exec, 0, 0, 0, 0);
+    if ((P8(n, 14) & 0x80) && P32(n, ZO_Task_tc_Launch))
+        gx_libcall(P32(n, ZO_Task_tc_Launch), (u32)G.exec, 0, 0, 0, 0);
+    TDN--;
+}
 static void switch_to(u8 *n)
 {
     u8 *cur = THIS;
@@ -291,6 +330,9 @@ static void switch_to(u8 *n)
         P8(n, ZO_Task_tc_State) = TS_RUN;       /* (not left "ready", or its own SetTaskPri lists it a second time: 23.35) */
         return;
     }
+    if ((P8(cur, 14) & 0x40) || (P8(n, 14) & 0x80))
+        handlers(cur, n);
+    since = gx_tick != ~0u ? gx_tick : gx_now();
     struct gt *a = gt_of(cur), *b = gt_of(n);
     gt_prev = a, gt_cur = b;
     a->td = TDN, a->id = IDN;
@@ -299,7 +341,11 @@ static void switch_to(u8 *n)
     P8(n, ZO_Task_tc_State) = TS_RUN;
     if (b->stack && P32(b->stack, 0) != 0x5A475354u)    /* "ZGST" */
         gx_die(P32(n, ZO_Node_ln_Name) ? (const char *)P32(n, ZO_Node_ln_Name) : "a task", "overflowed its stack");
+    if (G.fpu)
+        gx_fpsave(a->fp);
     gx_swap(&a->sp, b->sp);
+    if (G.fpu)
+        gx_fprest(a->fp);
 }
 
 /* gx_deferred, when there is anything for it */
@@ -325,11 +371,45 @@ static void schedule(void)
         fold_breaks();
         u8 *n = l_remhead(READY);
         if (n) {
+            if (!gx_watching && (((struct zlist *)READY)->head->succ || WAITQ->head->succ))
+                gx_watch();             /* (another task may have to take the CPU from this one: 23.46) */
             switch_to(n);
             return;
         }
         gx_idle();
     }
+}
+
+/* (23.46) from the alarm: does a ready task want the CPU from the one running, and may it have it? As exec: a better one at
+ * once, an equal one after its turn. The program's own code was cut at sp; if a function of the runtime or of a library
+ * called that code (a hook, a class's method), its caller is on the stack and is not made for a second task coming in
+ * meanwhile: then later */
+int gx_wants(u32 sp)
+{
+    struct znode *h = READY->head;
+    u8 *t = THIS;
+    struct gt *g = gt_of(t);
+    if (!g || !h->succ || h->pri < ((struct znode *)t)->pri || TDN >= 0 || IDN >= 0)
+        return 0;
+    u32 hi = g->stack + g->stacksize, lo = g->stack;
+    if (sp < lo || sp >= hi)            /* (StackSwap) */
+        lo = P32(t, ZO_Task_tc_SPLower), hi = P32(t, ZO_Task_tc_SPUpper);
+    if (sp < lo + 700 || sp > hi)
+        return 0;
+    for (u32 p = sp & ~1u; p + 4 <= hi; p += 2)
+        if (gx_caller(P32(p, 0)))
+            return 0;
+    return 1;
+}
+/* the task makes way (gstub.S gx_preempt: as if the program had called it where it was cut) */
+void gx_yield(void)
+{
+    struct znode *h = READY->head;
+    if (!h->succ || h->pri < ((struct znode *)THIS)->pri)
+        return;
+    P8(THIS, ZO_Task_tc_State) = TS_READY;
+    l_enqueue(READY, (struct znode *)THIS);
+    schedule();
 }
 
 /* the running task makes way if a ready task is better, unless Forbid or Disable holds it (then gx_held) */
@@ -358,6 +438,8 @@ void gx_wake(u8 *t, u32 sigs)
         l_remove((struct znode *)t);
         P8(t, ZO_Task_tc_State) = TS_READY;
         l_enqueue(READY, (struct znode *)t);
+        if (!gx_watching && P8(THIS, ZO_Task_tc_State) == TS_RUN)
+            gx_watch();                 /* (the running one may compute on: 23.46) */
     }
 }
 
@@ -599,6 +681,7 @@ u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
         struct gt *g = gt_of(t);
         g->stack = stk, g->stacksize = size, g->own = 1;
     }
+    gx_watch();
     gx_resched();
     return (u32)t;
 }
@@ -737,6 +820,31 @@ static void vgone(void)                 /* the display gone: WaitTOF's tasks wok
     if (gx_zs)
         gx_zs->vdue(~0u);
 }
+static u32 sleepers(u32 now)            /* Delay's tasks whose time came are woken; the next one's time, or 0 */
+{
+    u32 soon = 0;
+    for (int i = 0; i < NTASK; i++) {
+        struct gt *g = &tasks[i];
+        if (!g->tc || !g->wake)
+            continue;
+        if ((s32)(now - g->wake) >= 0) {
+            g->wake = 0;
+            gx_wake(g->tc, SIGF_SINGLE);
+        } else if (!soon || (s32)(g->wake - soon) < 0)
+            soon = g->wake;
+    }
+    return soon;
+}
+void gx_wakes(void)                     /* what the idle loop wakes, while a task computes (23.46; gres.c's look) */
+{
+    u32 vc;
+    sleepers(gx_now());
+    if (vdue(&vc, -1)) {
+        s32 now = sys_vblank(CONV_ASK);
+        if (now >= 0)
+            vdue(&vc, now);
+    }
+}
 void gx_idle(void)
 {
     gx_watching = 0;                    /* (23.19) */
@@ -751,17 +859,7 @@ void gx_idle(void)
             else
                 vdue(&vc, now);
         }
-        u32 now = gx_now(), soon = 0;
-        for (int i = 0; i < NTASK; i++) {
-            struct gt *g = &tasks[i];
-            if (!g->tc || !g->wake)
-                continue;
-            if ((s32)(now - g->wake) >= 0) {
-                g->wake = 0;
-                gx_wake(g->tc, SIGF_SINGLE);
-            } else if (!soon || (s32)(g->wake - soon) < 0)
-                soon = g->wake;
-        }
+        u32 now = gx_now(), soon = sleepers(now);
         if (gx_zc)
             gx_zc->drain();             /* console windows' keys: their echo, Ctrl-C (19.4) */
         gx_reads_due();                 /* reads by packet (23.44) */

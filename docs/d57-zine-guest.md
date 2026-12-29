@@ -132,8 +132,8 @@ it holds off while it changes the lists).
   `VERTB` server is installed. So an idle Amiga program costs nothing, as on AmigaOS.
 - **Preemption** between the guest's own tasks: at first only at those waits (cooperative), which is enough for
   programs with one task and for the common "main task plus a helper that waits" pattern. Later, if a program needs
-  it, a D16 `alarm` every 4 frames (exec's quantum) whose handler switches tasks when the interrupted code is the
-  program's (never the runtime's). Between the guest and other Zenix programs Zenix's own scheduler preempts as for
+  it, a D16 `alarm` whose handler switches tasks when the interrupted code is the program's, never the runtime's
+  (built 2026-12-29: 23.46). Between the guest and other Zenix programs Zenix's own scheduler preempts as for
   any process.
 - **Pretend interrupts:** `AddIntServer(INTB_VERTB)` servers and soft interrupts (`Cause`, `PA_SOFTINT` ports) are
   called by the runtime at its switch points and after each vertical blank it waited for, with "interrupt" state
@@ -4557,6 +4557,30 @@ AMOS programs need the whole machine and say so; five ask for a file of their ow
 - Not ZINE's: FRANTICFREDDIE writes to an address of its own choosing, 2Runes to the Copper's registers; D_Engine needs DOOM's
   `doom.wad`; UHC-GUI needs UHC Tools.
 - **Checks:** `tools/zine-guest-test.sh` (gcalls `memory for DMA`), `tools/ext2-host-test.sh`.
+
+### 23.46 A task that only computes: the guest's own tasks take turns (2026-12-29)
+
+3.2 left it for when a program needs it: the CPU went from one of the guest's tasks to another only when the running one waited or
+made a call. AmyInfo (a clock with a meter of the free time) starts a task at the lowest priority that counts and never calls
+anything, so its own window never got the CPU back.
+
+- **How:** while more than one task exists the alarm of 23.19 comes at least every 10 ticks (100 ms) until every task waits. When it
+  cuts the program's own code, the runtime does what its idle loop would (`Delay`s, timer requests, vertical blanks, the
+  desktop's events), and if a ready task is better than the running one, or its equal, the program goes on in `gx_preempt`
+  (gstub.S) as if it had called that where it was cut: every register, the condition codes and the FPU are kept on its own
+  stack, it goes to the end of its priority's queue, and the next one runs. The switch itself is the ordinary one.
+- **Not then:** under `Forbid` or `Disable`; in the runtime or a library; in a hook or a method that one of those called (its
+  return address is on the stack: they are not made for a second task coming in), in an interrupt. Then at a later alarm.
+- **The FPU:** fp2 to fp7 and fpcr are kept for each task at every switch, as AmigaOS does; two tasks that both computed shared them before.
+- **`tc_Switch` and `tc_Launch`** are called, with exec's `Quantum` and `Elapsed` as they would be.
+- **The MemList** has two more headers at its end that say what chip and fast RAM the machine has (`gx_mem_show`): a program that adds
+  the list up found only the arenas it had been given, and AmyInfo divided by a chip RAM of 0. Nothing is allocated from them.
+- **`SetRGB4` with values over 15** (TopYahtzee gives 0x10 to 0xA0): AmigaOS 3.1 shows `v | v << 4`, the low 8 bits (measured on the test
+  Amiga: 0x84 as 0xC4, 0x64 as 0x64). ZINE took the low 4 bits.
+- **`SetFont` leaves `rp_TxSpacing` as it is, and `DrawImage` draws every plane whatever the RastPort's mask** (both measured on 3.1).
+  TopYahtzee gives `SetFont` its ViewPort for the RastPort; the spacing ZINE cleared there was the screen's mask, and its title was
+  not drawn.
+- **Checks:** `tools/zine-guest-test.sh` (gcalls `a task that computes`, `turns`, `tc_Switch, tc_Launch`, `MemList`, `SetFont, DrawImage`; gscreen `rgb4`).
 
 ## 24. A missing library or font: choose the file (2026-12-29)
 

@@ -79,6 +79,7 @@ void c_CloseFont(u8 *tf)
         (*(u16 *)(tf + TF_(tf_Accessors)))--;
 }
 
+/* (rp_TxSpacing is left as it is: measured on AmigaOS 3.1, d57 23.46) */
 void c_SetFont(u8 *rp, u8 *tf)
 {
     if (!rp || !tf)
@@ -87,7 +88,6 @@ void c_SetFont(u8 *rp, u8 *tf)
     *(u16 *)(rp + RP_TxHeight) = *(u16 *)(tf + TF_(tf_YSize));
     *(u16 *)(rp + RP_TxWidth) = *(u16 *)(tf + TF_(tf_XSize));
     *(u16 *)(rp + RP_TxBaseline) = *(u16 *)(tf + TF_(tf_Baseline));
-    *(u16 *)(rp + RP_TxSpacing) = 0;
 }
 
 /* AskFont(rp a1, textAttr a0) (-474): the RastPort's font as a TextAttr */

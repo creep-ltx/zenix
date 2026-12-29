@@ -1381,7 +1381,9 @@ static int zcol(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
 static u32 c4(u32 v) { return (v & 15) * 0x11111111u; }
 void g_SetRGB4(u8 *vp, u16 n, u8 r, u8 gr, u8 b)
 {
-    u32 t[3] = { c4(r), c4(gr), c4(b) };
+    /* (a value over 15, as TopYahtzee gives it: measured on AmigaOS 3.1, 0x84 is shown as 0xC4, 0x64 as 0x64; 23.46) */
+#define C8(v) (((v) | (v) << 4) & 0xFF) * 0x01010101u
+    u32 t[3] = { C8(r), C8(gr), C8(b) };
     zcol(vp, n, 1, t, 1);
 }
 void g_LoadRGB4(u8 *vp, u16 *c, u16 n)

@@ -58,7 +58,7 @@ u32 zm_alloc(u32 size, u32 attrs)
 struct zmh *zm_header_of(u32 p, u32 n)
 {
     for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ)
-        if (p >= h->lower && p < h->upper && n <= h->upper - p)
+        if (p >= h->lower && p < h->upper && n <= h->upper - p && h->node.pri > ZM_SHOWN)
             return h;
     return 0;
 }

@@ -246,6 +246,12 @@ u32 gmain(void)
                         C(Gfx, -852, _r[A0] = (u32)(A + 44), _r[D0] = 4, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0xFFFFFFFF);
                         u32 rgb[3];
                         C(Gfx, -900, _r[A0] = P32(A, 48), _r[D0] = 4, _r[D1] = 1, _r[A1] = (u32)rgb);  /* GetRGB32 */
+                        u32 was[3], t[3];       /* (SetRGB4 with values over 15: 23.46) */
+                        C(Gfx, -900, _r[A0] = P32(A, 48), _r[D0] = 7, _r[D1] = 1, _r[A1] = (u32)was);
+                        C(Gfx, -288, _r[A0] = (u32)(A + 44), _r[D0] = 7, _r[D1] = 0x84, _r[D2] = 0x64, _r[D3] = 9);
+                        C(Gfx, -900, _r[A0] = P32(A, 48), _r[D0] = 7, _r[D1] = 1, _r[A1] = (u32)t);
+                        C(Gfx, -852, _r[A0] = (u32)(A + 44), _r[D0] = 7, _r[D1] = was[0], _r[D2] = was[1], _r[D3] = was[2]);
+                        pr("gscreen: rgb4 %lx %lx %lx\n", t[0] >> 24, t[1] >> 24, t[2] >> 24, 0);
                         pr("gscreen: palette %lx %lx %lx\n", rgb[0] >> 24, rgb[1] >> 24, rgb[2] >> 24, 0);
                     } else if (code == 'b' && !B)
                         screen_b();

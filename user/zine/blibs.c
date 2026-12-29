@@ -2069,7 +2069,7 @@ void c_LoadView(u32 view)
 void c_SetRGB4(u16 n, u8 r, u8 g, u8 bl)
 {
     if (n < 32)
-        COLOR(n) = (u16)((r & 15) << 8 | (g & 15) << 4 | (bl & 15));
+        COLOR(n) = (u16)(((r | r >> 4) & 15) << 8 | ((g | g >> 4) & 15) << 4 | ((bl | bl >> 4) & 15));    /* (23.46) */
 }
 
 void c_LoadRGB4(const u16 *c, u16 n)
