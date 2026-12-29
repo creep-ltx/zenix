@@ -11,3 +11,4 @@ wait real 120
 sleep 1
 send sh /tests/batch-u.sh > /tmp/bu.out 2>&1; sync; echo finished-""bu\r
 wait finished-bu 900
+stop

@@ -174,7 +174,11 @@ static void env_sync(void)
     for (int i = 0; i < 128; i++) {
         if (!vars[i].used || !vars[i].exp) continue;
         u32 a = strlen(vars[i].name), b = strlen(vars[i].val);
-        if (n + a + b + 3 > sizeof blk) break;
+        if (n + a + b + 3 > sizeof blk) {       /* (the kernel's limit, ENVMAX: said once, a smaller one may still fit) */
+            static u8 said;
+            if (!said++) errm(vars[i].name, "too much to export (1024 bytes in all): programs do not get it");
+            continue;
+        }
         memcpy(blk + n, vars[i].name, a); n += a; blk[n++] = '=';
         memcpy(blk + n, vars[i].val, b); n += b; blk[n++] = 0;
     }
@@ -1875,6 +1879,7 @@ static void on_hup(int sig)
 static int add_job(int pid, const char *cmd)
 {
     for (int i = 0; i < MAXJOBS; i++) if (!jobs[i].used) { jobs[i].used = 1; jobs[i].done = 0; jobs[i].stopped = 0; jobs[i].pid = pid; jobs[i].pgid = interactive ? last_pg : 0; jobs[i].pids[0] = pid; jobs[i].np = 1; jobs[i].cmd = pdup(cmd); return i + 1; }
+    errm(cmd, "too many jobs: it runs, but jobs, fg and bg do not know it");
     return 0;
 }
 static int cur_job;             /* the job most recently started or stopped (what fg and bg use without an argument) */
@@ -2426,7 +2431,9 @@ static int exec_node(struct node *n)
     case N_FUNC: {
         struct func *f = func_find(n->name);
         if (!f) for (int i = 0; i < 48; i++) if (!funcs[i].used) { f = &funcs[i]; f->used = 1; f->name = pdup(n->name); f->body = 0; break; }
-        if (f) { if (f->body) free(f->body); f->body = pdup(n->src); }
+        if (!f) { errm(n->name, "too many functions (48)"); st = 1; break; }
+        if (f->body) free(f->body);
+        f->body = pdup(n->src);
         st = 0; break;
     }
     }
@@ -2754,7 +2761,7 @@ static int do_echo(char **argv, int argc)
 
 static int do_read(char **argv, int argc)
 {
-    char line[512]; int n = 0; int eof = 0;
+    char line0[512], *line = line0; int n = 0, cap = sizeof line0, eof = 0, ret;
     int vi = 1;
     while (vi < argc && argv[vi][0] == '-') {
         if (!strcmp(argv[vi], "-p") && vi + 1 < argc) { outs(argv[vi + 1]); vi += 2; } else vi++;
@@ -2764,10 +2771,18 @@ static int do_read(char **argv, int argc)
         int r = sys_read(0, &c, 1);
         if (r <= 0) { eof = 1; break; }
         if (c == '\n') break;
-        if (n < (int)sizeof line - 1) line[n++] = c;
+        if (n == cap - 1) {
+            char *nl = malloc((u32)cap * 2);
+            if (!nl) { errm("read", "out of memory"); break; }
+            memcpy(nl, line, (u32)n);
+            if (line != line0) free(line);
+            line = nl, cap *= 2;
+        }
+        line[n++] = c;
     }
     line[n] = 0;
-    if (vi >= argc) { var_set("REPLY", line, -1); return eof && !n; }
+    ret = eof && !n;
+    if (vi >= argc) { var_set("REPLY", line, -1); goto end; }
     const char *ifs = var_get("IFS"); if (!ifs) ifs = " \t\n";
     char *p = line;
     for (int k = vi; k < argc; k++) {
@@ -2777,7 +2792,9 @@ static int do_read(char **argv, int argc)
         char sv = *e; *e = 0; var_set(argv[k], p, -1); *e = sv;
         p = e;
     }
-    return eof && !n;
+end:
+    if (line != line0) free(line);
+    return ret;
 }
 
 static int do_type(const char *n)
@@ -2927,6 +2944,7 @@ __attribute__((optimize("Os"))) static int run_builtin(char **argv, int argc)
         npos -= k; return 0;
     }
     if (!strcmp(n, "alias")) {
+        int bad = 0;
         if (argc == 1) { for (int i = 0; i < 48; i++) if (aliases[i].used) { outs("alias "); outs(aliases[i].name); outs("='"); outs(aliases[i].val); outs("'\n"); } return 0; }
         for (int i = 1; i < argc; i++) {
             char *eq = strchr(argv[i], '=');
@@ -2935,9 +2953,10 @@ __attribute__((optimize("Os"))) static int run_builtin(char **argv, int argc)
             struct alias *a = alias_find(argv[i]);
             if (!a) for (int k = 0; k < 48; k++) if (!aliases[k].used) { a = &aliases[k]; a->used = 1; a->name = pdup(argv[i]); a->val = 0; break; }
             if (a) { if (a->val) free(a->val); a->val = pdup(eq + 1); }
+            else { errm(argv[i], "too many aliases (48)"); bad = 1; }
             *eq = '=';
         }
-        return 0;
+        return bad;
     }
     if (!strcmp(n, "unalias")) { for (int i = 1; i < argc; i++) { struct alias *a = alias_find(argv[i]); if (a) { free(a->name); free(a->val); a->name = a->val = 0; a->used = 0; } } return 0; }
     if (!strcmp(n, "history")) {

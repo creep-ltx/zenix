@@ -1,6 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
-/* tr [-d] [-s] SET1 [SET2]: translate, delete or squeeze characters; ranges a-z, classes [:upper:] [:lower:] [:digit:] [:alpha:] [:alnum:] [:space:], \n \t \\ */
+/* tr [-d] [-s] SET1 [SET2]: translate, delete or squeeze characters; ranges a-z, classes [:upper:] [:lower:] [:digit:] [:alpha:] [:alnum:] [:space:], \n \t \\ \0 \ooo */
+/* what follows a backslash: a letter's control character, one to three octal digits, or the character itself */
+static int esc(const char **s)
+{
+    static const char from[] = "ntrabfv", to[] = "\n\t\r\a\b\f\v";
+    int c = (unsigned char)*(*s)++;
+    const char *p = strchr(from, c);
+    if (p) return to[p - from];
+    if (c < '0' || c > '7') return c;
+    c -= '0';
+    for (int k = 0; k < 2 && **s >= '0' && **s <= '7'; k++) c = c * 8 + *(*s)++ - '0';
+    return c & 255;
+}
 static int expand(const char *s, unsigned char *out, int max)
 {
     int n = 0;
@@ -17,10 +29,10 @@ static int expand(const char *s, unsigned char *out, int max)
             }
         }
         int c = (unsigned char)*s++;
-        if (c == '\\' && *s) { c = *s++; c = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c; }
+        if (c == '\\' && *s) c = esc(&s);
         if (*s == '-' && s[1]) {
             int hi = (unsigned char)s[1]; s += 2;
-            if (hi == '\\' && *s) { hi = *s++; hi = hi == 'n' ? '\n' : hi == 't' ? '\t' : hi; }
+            if (hi == '\\' && *s) hi = esc(&s);
             for (int k = c; k <= hi && n < max; k++) out[n++] = (unsigned char)k;
         } else out[n++] = (unsigned char)c;
     }

@@ -203,7 +203,7 @@ int getpriority(int which, int who);            /* POSIX: the nice value (-20..1
 int setpriority(int which, int who, int nice);  /* POSIX: 0, or -1 and zerrno (EACCES: only root may raise) */
 
 /* buffered line reader */
-struct rd { int fd; int pos, len, eof; char buf[2048]; };
+struct rd { int fd; int pos, len, eof; char buf[2048]; int err; };    /* err: the end was not the file's (a read error, no memory) */
 void rd_init(struct rd *r, int fd);
 /* next line into *line (malloc'd, grown as needed, without the newline); returns its length, or -1 at the end */
 int rd_getline(struct rd *r, char **line, u32 *cap);

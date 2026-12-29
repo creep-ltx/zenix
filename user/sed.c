@@ -174,13 +174,19 @@ static int do_subst(struct cmd *c, char **ps, u32 *cap)
     return 1;
 }
 
+static int werr;                /* -i: the new file could not be written whole */
+static void outw(int fd, const char *s, u32 n)
+{
+    int r = werr ? 0 : sys_write(fd, s, n);
+    if (r != (int)n && !werr) werr = r < 0 ? r : -ENOSPC;
+}
 static int run_stream(int fd, int outfd)
 {
     rd_init(&rdr, fd); lineno = 0; have_next = 0; quit_now = 0;
     char *ps = 0, *hold = 0; u32 pcap = 0, hcap = 0; (void)hold; (void)hcap;
     for (int k = 0; k < ncmd; k++) cmds[k].in_range = 0;
-    #define OUTS(str) do { if (outfd == 1) oputs(str); else sys_write(outfd, str, strlen(str)); } while (0)
-    #define OUTNL() do { if (outfd == 1) oputc('\n'); else sys_write(outfd, "\n", 1); } while (0)
+    #define OUTS(str) do { if (outfd == 1) oputs(str); else outw(outfd, str, strlen(str)); } while (0)
+    #define OUTNL() do { if (outfd == 1) oputc('\n'); else outw(outfd, "\n", 1); } while (0)
     while (read_line(&ps, &pcap)) {
         lineno++;
         int deleted = 0, printed_auto = !o_n; const char *pending = 0;
@@ -236,8 +242,14 @@ int main(int argc, char **argv)
         if (o_i) {
             char *tmp = xmalloc(strlen(argv[i]) + 8); strcpy(tmp, argv[i]); strcat(tmp, ".sedtmp");
             int out = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC); if (out < 0) { dprintf(2, "sed: cannot write %s\n", tmp); rc = 2; sys_close(fd); free(tmp); continue; }
-            run_stream(fd, out); sys_close(fd); sys_close(out);
-            sys_unlink(argv[i]); sys_rename(tmp, argv[i]);
+            struct ustat st;
+            int r = sys_fstat(fd, &st);
+            werr = 0; run_stream(fd, out); sys_close(fd);
+            int c = sys_close(out);
+            if (r >= 0) r = sys_chmod(tmp, st.mode & 07777);
+            if (rdr.err) r = rdr.err; else if (werr) r = werr; else if (c < 0) r = c;
+            if (r >= 0) r = sys_rename(tmp, argv[i]);           /* (over the old file: it is there until the new one is) */
+            if (r < 0) { zerrno = -r; dprintf(2, "sed: %s: %s (left as it was)\n", argv[i], zwhy("cannot write")); sys_unlink(tmp); rc = 2; }
             free(tmp);
         } else { run_stream(fd, 1); sys_close(fd); }
         if (quit_now) break;

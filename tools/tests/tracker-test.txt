@@ -44,5 +44,6 @@ send modplay -B 5 /trk/busy8.xm; echo "b1=$?"\r
 wait b1= 120
 send modplay /trk/nothing.mod; echo "e1=$?"\r
 wait e1= 20
-send echo tracker-test-done\r
-wait tracker-test-done 10
+send echo tracker-test-done-$((40+2))\r
+wait tracker-test-done-42 10
+stop

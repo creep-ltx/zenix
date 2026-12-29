@@ -58,6 +58,7 @@ send mount -t iso9660 -o norock,nojoliet,uid=5,dmode=750 cd0 /mnt\r
 sleep 5
 send ls -l /mnt ; ls -ld /mnt/MAPP ; cat /mnt/hello.txt ; echo plain-cat=$? ; umount /mnt\r
 sleep 8
-send echo cd-test-done\r
+send echo cd-test-done-$((40+2))\r
 sleep 1
-wait cd-test-done 20
+wait cd-test-done-42 20
+stop

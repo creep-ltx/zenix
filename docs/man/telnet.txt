@@ -123,4 +123,4 @@ NOTES
     Unencrypted: for the home network and for boards.
 
 SEE ALSO
-    rz(1), cu(1), host(1), ifconfig(1), docs/d20-telnet.md
+    rz(1), cu(1), host(1), ifconfig(8), docs/d20-telnet.md

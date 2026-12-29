@@ -81,4 +81,15 @@ set -- x; n=0; for a in "$@" "$@"; do n=$((n+1)); done; echo "two-at=$n"
 set --; for a in "$*"; do n=1; done; echo "star=$n"
 set -- p q; set -- "x$@"; echo "xat=$# $1"
 set --; echo "[$@]" "a$@" ""
+# find -delete removes what matches, never an empty directory that does not (2026-12-29)
+mkdir -p $T/fd/keep $T/fd/a.bak $T/fd/sub; echo x > $T/fd/sub/b.bak; echo x > $T/fd/sub/c
+find $T/fd -name '*.bak' -delete; echo "fd=$? $(find $T/fd | sort | sed "s#$T/##" | tr '\n' ' ')"; rm -r $T/fd
+# sed -i keeps the file's mode, and on a full disk the file (2026-12-29)
+seq 1 9000 > $T/si; chmod 640 $T/si; sed -i 's/^1$/one/' $T/si; echo "si=$? $(head -n 1 $T/si) $(ls -l $T/si | cut -c1-10)"
+dd if=/dev/zero of=$T/fill bs=1024 count=300000 > /dev/null 2>&1; sed -i 's/.*/&&&&&&&&/' $T/si > /dev/null 2>&1
+echo "si=$? $(wc -l < $T/si | tr -d ' ') $(head -n 1 $T/si) $(ls $T | grep -c sedtmp)"; rm $T/fill $T/si
+# the shell says what does not fit, and read takes a line of any length (2026-12-29)
+i=0; while [ $i -lt 60 ]; do eval "ff$i() { :; }"; i=$((i+1)); done 2>&1 | head -n 1 | cut -d: -f1,3
+head -c 3000 /dev/zero | tr '\0' 'k' > $T/ll; read l < $T/ll; echo "read=${#l}"; rm $T/ll
+printf 'a\0b\n' | tr '\0\142' '\n\103' | tr '\n' .; echo
 echo batch-e-done

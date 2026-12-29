@@ -17,7 +17,7 @@ pass=1
 L=$OUT/run.log
 has() { if tr -d '\r' < "$L" | grep -aqE -- "$2"; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 ZENIX_BUILD=$BD tools/run-test.sh fsuae/a1200-020-fast.fs-uae 240 tools/tests/usb-test.txt 2>&1 | sed 's/\x1b\[[0-9;:]*[mK]//g' > "$L"
-has "the script ran to the end" '^(.*# )?usb-test-done$'
+has "the script ran to the end" '^(.*# )?usb-test-done-42$'
 has "lsusb: no USB controller on this machine" '^lsusb: no USB controller on this machine'
 has "... exit 1" '^(.*# )?l0=1'
 has "lsusb --hold: nothing to keep running, exit 0" '^(.*# )?h0=0'

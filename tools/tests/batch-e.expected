@@ -73,4 +73,10 @@ two-at=2
 star=1
 xat=2 xp
 [] a 
+fd=0 fd fd/keep fd/sub fd/sub/c 
+si=0 one -rw-r-----
+si=2 9000 one 0
+sh: too many functions (48)
+read=3000
+a.C.
 batch-e-done

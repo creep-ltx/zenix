@@ -8,5 +8,6 @@ send /sbin/usbd; echo "u0=$?"\r
 wait u0= 20
 send lsusb -v; echo "l1=$?"\r
 wait l1= 40
-send echo D-START; dmesg | grep -E 'usbd|svc: usb'; echo usb-test-done\r
-wait usb-test-done 20
+send echo D-START; dmesg | grep -E 'usbd|svc: usb'; echo usb-test-done-$((40+2))\r
+wait usb-test-done-42 20
+stop

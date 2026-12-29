@@ -41,9 +41,8 @@ static void __attribute__((noinline)) run_exec(const char *path)
 }
 static void visit(const char *path, const char *name, int depth, const struct ustat *st)
 {
-    int isdir = (st->mode & S_IFMT) == S_IFDIR;
-    if (depth >= mindepth) {
-        int ok = 1;
+    int isdir = (st->mode & S_IFMT) == S_IFDIR, ok = depth >= mindepth;
+    if (ok) {
         if (p_name && !gm(p_name, name, 0)) ok = 0;
         if (p_iname && !gm(p_iname, name, 1)) ok = 0;
         if (p_type == 'f' && (st->mode & S_IFMT) != S_IFREG) ok = 0;
@@ -54,7 +53,7 @@ static void visit(const char *path, const char *name, int depth, const struct us
                 oputc('\n');
             }
             if (exec_n) run_exec(path);
-            if (do_delete && !isdir) sys_unlink(path);
+            if (do_delete && !isdir && sys_unlink(path) < 0) { dprintf(2, "find: %s: %s\n", path, zwhy("cannot remove")); rc = 1; }
         }
     }
     if (isdir && depth < maxdepth) {
@@ -69,8 +68,9 @@ static void visit(const char *path, const char *name, int depth, const struct us
             free(child);
         }
         dir_free(names, nn);
-        if (do_delete && depth >= mindepth) sys_rmdir(path);
     }
+    /* (a directory that matches, after what is in it: one that does not match stays, empty or not) */
+    if (isdir && ok && do_delete && sys_rmdir(path) < 0) { dprintf(2, "find: %s: %s\n", path, zwhy("cannot remove")); rc = 1; }
 }
 static const char USAGE[] = "usage: find [path...] [expression]\n";
 int main(int argc, char **argv)

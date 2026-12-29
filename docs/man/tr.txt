@@ -14,7 +14,7 @@ DESCRIPTION
 
     A set is written as characters, ranges (a-z), the classes [:upper:]
     [:lower:] [:digit:] [:alpha:] [:alnum:] [:space:], and the escapes \n \t
-    \r \\.
+    \r \a \b \f \v \\ and \0 to \377, a byte by its octal number.
 
 OPTIONS
     -d    delete the characters in set1 (no set2)
@@ -24,6 +24,7 @@ OPTIONS
 EXAMPLES
     tr a-z A-Z < file               upper case
     tr -d '\r' < dos.txt            remove carriage returns
+    tr '\0' '\n' < list             names ended by 0 bytes, one a line
     tr -s ' ' < file                collapse runs of spaces
     echo hello | tr '[:lower:]' '[:upper:]'
 

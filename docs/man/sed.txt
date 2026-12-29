@@ -45,7 +45,9 @@ OPTIONS
           ( ) { } | + ?). The default is basic expressions, where those
           need a backslash.
     -e s  add a script       -f file   read a script from a file
-    -i    edit the files in place (written to a temporary file, then renamed)
+    -i    edit the files in place: written to FILE.sedtmp, which then takes
+          the file's place and mode. When it cannot be written whole (a
+          full disk) the file stays as it was: a message, status 2
     -s    accepted
 
 EXAMPLES

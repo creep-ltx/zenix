@@ -758,7 +758,10 @@ int main(int argc, char **argv)
         dprintf(2, "telnet: %s port %d: %s\n", host, port, why);
         return 1;
     }
-    dprintf(1, "Connected to %s. Escape key is %s.\n", host, esc_key < 0 ? "off" : "Ctrl-]");
+    char ek[16] = "off";
+    if (esc_key >= 0 && (esc_key < 32 || esc_key == 127)) { strcpy(ek, "Ctrl-"); ek[5] = (char)(esc_key == 127 ? '?' : esc_key + 64); ek[6] = 0; }
+    else if (esc_key >= 0) { ek[0] = (char)esc_key; ek[1] = 0; }
+    dprintf(1, "Connected to %s. Escape key is %s.\n", host, ek);
     int pr = getpriority(PRIO_PROCESS, 0);      /* one level lower than started at (the SLIP plan) */
     if (pr < 19)
         setpriority(PRIO_PROCESS, 0, pr + 1);
@@ -778,7 +781,7 @@ int main(int argc, char **argv)
     if (mode != TN_UNIX && sys_isatty(1)) {     /* the owner's rule: said once, at the start of a call */
         int col = sys_console(CON_COLOURS, 0);
         if (col > 0 && col < 16)                /* the screen takes 40 KB a plane: 16 colours are 4 planes */
-            dprintf(1, "telnet: %d colours: ANSI art loses its shading; `colours 16` in /etc/console shows it fully "
+            dprintf(1, "telnet: %d colours: ANSI art loses its shading; `console-colours 16` in /etc/screen shows it fully "
                    "(%d KB more chip RAM)\n", col, 40 * (col == 8 ? 1 : col == 4 ? 2 : 3));
     }
     term_on();

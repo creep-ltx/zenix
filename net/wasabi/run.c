@@ -641,7 +641,8 @@ void cmd_ps(struct conn *c)
 
 static int is_server(const char *n)
 {
-    return !strcmp(n, "netd") || !strcmp(n, "diskd") || !strcmp(n, "fsd") || !strcmp(n, "zfsd") || !strcmp(n, "nfscd");
+    return !strcmp(n, "netd") || !strcmp(n, "diskd") || !strcmp(n, "fsd") || !strcmp(n, "zfsd") || !strcmp(n, "nfscd") ||
+           !strcmp(n, "fatd") || !strcmp(n, "exfatd") || !strcmp(n, "ffsd") || !strcmp(n, "pfs3d") || !strcmp(n, "iso9660d");
 }
 
 void cmd_kill(struct conn *c, const uint8_t *p, uint32_t len)

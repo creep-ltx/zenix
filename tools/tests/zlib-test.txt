@@ -28,3 +28,4 @@ send printf 'b main\nc\nb snprintf\nc\nbt\nk\n' | zdb /tests/zltest run > /tmp/z
 wait (?m)^==zend 120
 send /tests/zltest run; echo still=$?; echo ==end\r
 wait (?m)^==end 20
+stop

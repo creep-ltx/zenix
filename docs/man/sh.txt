@@ -35,10 +35,10 @@ LINE EDITING
     With the cursor at the end, the rest of the newest history line that
     starts with what is typed shows in grey: Right, End, Ctrl+E or
     Ctrl+F takes it, Ctrl+Right or Alt+Right one word of it.
-    Up, Down (Ctrl+P, Ctrl+N)   earlier and later commands; the history is
-             kept in ~/.sh_history (a command longer than the 478
-             characters the line holds comes back cut, with the bell,
-             and does not run)
+    Up, Down (Ctrl+P, Ctrl+N)   earlier and later commands (200); an
+             interactive shell saves the last 100 in ~/.sh_history when
+             it ends (a command longer than the 478 characters the line
+             holds comes back cut, with the bell, and does not run)
     Tab      complete a command, a file name or a $variable; twice lists
              the choices, a path's by their last part (Latex/ Loonies/,
              as bash shows them)
@@ -114,7 +114,8 @@ LANGUAGE
 BUILTINS
     cd [dir|-]  exit [n]  export NAME[=value]  unset NAME  set [-- args]
     alias [name=value]  unalias name  history [-c]  source file (or . file)
-    read [-p prompt] name...  shift [n] (n >= 0)  return  break  continue
+    read [-p prompt] [name...] (no name: REPLY)
+    shift [n] (n >= 0)  return  break  continue
     jobs
     fg [%n]  bg [%n]  wait [pid|%n]  kill [-SIGNAL] pid|%n|-pgid  kill -l
     type name
@@ -207,7 +208,7 @@ NOTES
     kernel keeps the carriage return in the interpreter's name, as Linux.
     A file with neither a program's header nor #! is not run as a shell
     script ("not a Zenix program"); sh FILE runs it.
-    No silent limits: the number of arguments, wildcard matches, words in a
+    No fixed limits: the number of arguments, wildcard matches, words in a
     command, pipeline stages and for-loop items grows as needed (in the
     shell's work area, which starts at 8 KB, grows while a command needs more
     and gives it back when the command is done; when memory runs out the shell
@@ -223,6 +224,11 @@ NOTES
     bash). Arithmetic nested too deeply is an error. Each round of a loop
     gives back what it used, so a long while-read loop runs in the same
     memory.
+    Fixed limits, each said when it is met: 128 variables ("too many
+    variables"), 48 aliases, 48 functions; 16 background jobs (one more
+    runs, but jobs, fg and bg do not know it); the exported variables
+    given to programs take at most 1 KB in all (one that no longer fits
+    is named, once). read takes a line of any length.
     Not done: redirections of fds 3-9 to files (only N>&M).
     A here-document is kept in /tmp/.shPID_XXXXXXXX (random letters),
     created exclusively and readable only by the user, and removed when

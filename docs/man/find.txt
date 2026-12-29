@@ -23,7 +23,8 @@ TESTS
 ACTIONS
     -print           print the path (the default)
     -exec cmd args ; run the command for each match; {} in the arguments is
-                     replaced by the path. The command is found through
+                     replaced by the path (only an argument that is exactly
+                     {}). The command is found through
                      $PATH, as the shell does, unless it contains a slash.
                      The ";" must reach find as a separate argument: write
                      \; or ';' in the shell.
@@ -37,6 +38,9 @@ EXAMPLES
     find . -type f -exec wc -l {} ';'
 
 NOTES
+    -delete removes a directory only when it matches the tests and is
+    empty by then; one that is not empty is reported ("directory not
+    empty"), and so is anything else that could not be removed.
     On a terminal a control character in a name is printed as "?" (as
     ls does); into a pipe or a file, and for -exec, the bytes as they are.
     Symbolic links below the starting paths are never followed (as GNU
@@ -49,7 +53,8 @@ NOTES
 
 EXIT STATUS
     0, 1 if a starting path does not exist (or may not be read: the
-    message says which), a directory or path below it could not be read, or
+    message says which), a directory or path below it could not be read, a
+    match could not be removed, or
     an -exec command could not be found or started; 2 unknown expression.
     The status of the -exec command itself does not change find's.
 

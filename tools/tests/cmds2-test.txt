@@ -49,7 +49,8 @@ wait pipesum=[a-z] 120
 send v=; x=$(echo a  b); y=$(cd /tmp; pwd); z=$(pwd); w=$(echo ${v:=set}); n=$(echo $(echo in) b); q=`echo bq`; t=$(test -d / && echo yes); f() { echo fn; }; g=$(f); echo "sub""st=[$x][$y][$z][$v][$w][$n][$q][$t][$g]"\r
 wait subst=. 60
 sleep 1
-send sh /tests/batch-e.sh > /tmp/be.out 2>&1; sync; echo finished-be\r
-sleep 330
-send sh /tests/conv.sh > /tmp/conv.out 2>&1; sync; echo finished-conv\r
-wait (?m)^finished-conv$ 900
+send sh /tests/batch-e.sh > /tmp/be.out 2>&1; sync; echo finished-be-$((40+2))\r
+wait finished-be-42 600
+send sh /tests/conv.sh > /tmp/conv.out 2>&1; sync; echo finished-conv-$((40+2))\r
+wait finished-conv-42 900
+stop

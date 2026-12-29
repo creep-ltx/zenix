@@ -36,7 +36,7 @@ cp "$ISO" "$OUT/before.iso"
 tools/run-test.sh "$OUT/cd.fs-uae" 600 tools/tests/cd-test.txt > "$L" 2>&1
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 echo "--- in the emulator"
-has "the script ran to the end" '^(.*# )?cd-test-done$'
+has "the script ran to the end" '^(.*# )?cd-test-done-42$'
 has "the kernel finds the CD drive as the slave" 'ide: ATAPI slave CD drive: '
 has "a raw read inside a 2048-byte block (cd0 sectors 65-67)" "^$(dd if="$ISO" bs=512 skip=65 count=3 status=none | sha256sum | cut -d' ' -f1)  /tmp/odd.bin"
 has "the whole disc read raw is the image" "^$(sum "$ISO")  /tmp/whole.iso"

@@ -271,6 +271,7 @@ static int rd_fill(struct rd *r)
 {
     if (r->eof) return 0;
     int n = sys_read(r->fd, r->buf, sizeof r->buf);
+    if (n < 0) r->err = n;
     if (n <= 0) { r->eof = 1; return 0; }
     r->pos = 0; r->len = n;
     return 1;
@@ -283,11 +284,11 @@ int rd_getc(struct rd *r)
 int rd_getline(struct rd *r, char **line, u32 *cap)
 {
     u32 n = 0;
-    if (!*line) { *cap = 128; *line = malloc(*cap); if (!*line) return -1; }
+    if (!*line) { *cap = 128; *line = malloc(*cap); if (!*line) { r->err = -ENOMEM; return -1; } }
     int c = rd_getc(r);
     if (c < 0) return -1;
     for (; c >= 0 && c != '\n'; c = rd_getc(r)) {
-        if (n + 2 > *cap) { char *nb = realloc(*line, *cap * 2); if (!nb) break; *line = nb; *cap *= 2; }   /* out of memory: the line is cut here */
+        if (n + 2 > *cap) { char *nb = realloc(*line, *cap * 2); if (!nb) { r->err = -ENOMEM; break; } *line = nb; *cap *= 2; }   /* out of memory: the line is cut here */
         (*line)[n++] = (char)c;
     }
     (*line)[n] = 0;
