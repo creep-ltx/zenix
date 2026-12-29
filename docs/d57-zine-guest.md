@@ -2053,7 +2053,7 @@ Built as 16.2-16.10 and the review's answers (16.12) say, with these details rea
   HelloZune's button pressed (MUI's filled, recessed look) and its close gadget, Esc closing the others (MUI's own
   shortcut through commodities' `ParseIX`/`MatchIX`), MUImem's menus in the desktop's bar and its figures from
   `AvailMem`. The probe's list was short: after BOOPSI, HelloZune stopped only at `AddLibrary`, the shared semaphores,
-  commodities, `GetRGB32` and `StartNotify`.
+  commodities, `GetRGB32` and `StartNotify` (real since 23.44).
 - **Files**: `user/zine/libs/boopsi.c`/`.S` (boopsi.library: the 17 functions and the 14 public classes),
   `libs/commodities.c`/`.S`, `libs/iffparse.c`/`.S` (no clipboard, entry/exit handlers or collections: their slots stop
   as missing calls), `user/zine/gutil.c` (utility's tag calls, guest only), `user/zine/bprop.h` (the knob's
@@ -4523,6 +4523,40 @@ As 23.42. Sixteen worked at once; four need the whole machine and say so. What w
   where addresses have 24 bits; ReadDisk is a Shell program; WBArmy, CBAdress and SoftBoot ask for a font, a library and a
   Kickstart file of their own.
 - **Checks:** `tools/zine-guest-test.sh` (ggfx `big pictures`; gblit's window is now shown from a loop in memory of its own).
+
+### 23.44 Twenty-seven more programs (2026-12-29)
+
+As 23.42. Nine worked at once (among them CUIWin, MultiRename, McAgenda, LanguageTeacher and PlayCDDA, which says rightly that there is no
+scsi.device), and five Shell tools; three AMOS programs need the whole machine. What was ZINE's:
+
+- **`StartNotify` and `EndNotify`** (`gnotify.c`) only answered no. SunWindow, and any program that follows its settings file, asks for
+  them. Zenix has no call that watches a file, so its number, size and date are looked at twice a second while every task of the
+  program waits, and the program is told (a message or a signal, `NRF_WAIT_REPLY` and `NRF_NOTIFY_INITIAL` as documented) when
+  the file has stopped changing. Dates go by whole seconds: a folder's names are compared too, read again only while its date is
+  fresh. Not seen: a file rewritten within one second at the same size, and a file changed inside a watched folder.
+- **Reading and writing a console by packets** (`ACTION_READ`, `ACTION_WRITE`; PlayMud): a program that waits for keys and for
+  something else at once sends a read and goes on. It is answered when there is something to read (at most eight wait; a ninth
+  waits in the call), and with 0 when its window is closed. A console window's handle has a port of its own (`gx_cport`), the packet's
+  `fh_Arg1` says which window; the window's program tells without waiting whether a line is there (`ZC_POLL`).
+- Not ZINE's: ASCIITable, viewbmp and PaletteDeck ask for libraries of their own (`gtlayout`, `vilintuisup`, `cando`), am for MultiUser;
+  UL writes to an address that is not its own.
+- Open: AmiCFA (a CanDo deck) stops with "No window open" at its file requester, PlayMud ends by itself (there is no
+  `bsdsocket.library` for a guest).
+- **Checks:** `tools/zine-guest-test.sh` (gcalls `notify`, `notify signal`, `notify wait`, `notify ended`; gcon `packets`, `read at close`).
+
+### 23.45 Thirty-two more programs (2026-12-29)
+
+As 23.42. Fifteen show their window at once (Etiketti, MBE, MartinsReader, Gleichung, Orm, Whelpz Info, ConFile, SpeedInfo, ...); three
+AMOS programs need the whole machine and say so; five ask for a file of their own. What was ZINE's:
+
+- **`MEMF_24BITDMA`** (ACDPlay asks for it, for a SCSI command) found no memory, as no region said it was that kind. Chip RAM always is, so
+  such a request gets chip RAM, as on an Amiga without other memory below 16 MB.
+- **A folder's date** (Zenix's own fault, found by `StartNotify` on a folder): ext2 set it only when the folder grew by a block or got or
+  lost a subfolder. Every new, removed or renamed name sets it now, at most one more write a second
+  (`tools/ext2-host-test.sh`, the seven operations).
+- Not ZINE's: FRANTICFREDDIE writes to an address of its own choosing, 2Runes to the Copper's registers; D_Engine needs DOOM's
+  `doom.wad`; UHC-GUI needs UHC Tools.
+- **Checks:** `tools/zine-guest-test.sh` (gcalls `memory for DMA`), `tools/ext2-host-test.sh`.
 
 ## 24. A missing library or font: choose the file (2026-12-29)
 

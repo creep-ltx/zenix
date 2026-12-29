@@ -67,6 +67,42 @@ static void bounds(u32 fh)
     pr("gcon: bounds %ld %ld\n", (u32)rows, (u32)cols, 0, 0);
 }
 
+/* 23.44: packets put on the handle's port (fh_Type), its fh_Arg1 naming it: a read ('R') is answered when there is something
+ * to read, a write ('W') at once */
+static u32 pkport, pks[2][17];
+static u32 *pk_send(u32 fh, int i, u32 type, const void *b, u32 n)
+{
+    u32 *m = pks[i], *p = m + 5, *h = (u32 *)(fh << 2);
+    if (!pkport)
+        pkport = C(Sys, -666, (void)0);
+    *(u32 *)((u8 *)m + 10) = (u32)p;
+    p[0] = (u32)m, p[1] = pkport, p[2] = type, p[3] = 99, p[5] = h[9], p[6] = (u32)b, p[7] = n;
+    C(Sys, -366, _r[A0] = h[2], _r[A1] = (u32)m);
+    return p;
+}
+static u32 *pk_get(int wait)
+{
+    if (wait)
+        C(Sys, -384, _r[A0] = pkport);
+    u32 m = C(Sys, -372, _r[A0] = pkport);
+    return m ? *(u32 **)(m + 10) : 0;
+}
+static void packets(u32 fh)
+{
+    u8 b[32];
+    u32 *r = pk_send(fh, 0, 'R', b, 1), early = (u32)pk_get(0);
+    Delay(10);
+    early |= (u32)pk_get(0);
+    u32 *w = pk_send(fh, 1, 'W', "\2330 q", 4), *g = pk_get(1), wr = g == w && w[3] == 4;
+    g = pk_get(1);
+    u32 rd = g == r && r[3] == 1 && b[0] == 0x9B;
+    while (rd && b[0] != 'r') {
+        r = pk_send(fh, 0, 'R', b, 1);
+        rd = pk_get(1) == r && r[3] == 1;
+    }
+    pr("gcon: packets early %ld, write %ld, read %ld\n", early, wr, rd, 0);
+}
+
 static int print_mode(void)
 {
     u32 out = C(Dos, -60, (void)0), in = C(Dos, -54, (void)0);   /* Output(), Input() */
@@ -106,6 +142,7 @@ int gmain(void)
     pr("gcon: star %ld\n", star && ((u32 *)(star << 2))[9] == h[9] && ((u32 *)(star << 2))[10] == h[10], 0, 0, 0);
     Puts(fh, "Hello from \2331;32mgcon\2330m: caf\351 \233" "0 p\233 p\n");
     bounds(fh);
+    packets(fh);
     pr("gcon: type a line\n", 0, 0, 0, 0);
     Puts(fh, "Name: ");
     char b[80];
@@ -141,7 +178,10 @@ int gmain(void)
     if (r) {
         Puts(r, "a raw window\n");
         Delay(50);
+        u8 b[4];
+        u32 *q = pk_send(r, 0, 'R', b, 4), was = (u32)pk_get(0);
         Close(r);
+        pr("gcon: read at close %ld\n", !was && pk_get(1) == q && q[3] == 0, 0, 0, 0);
     }
     Puts(fh, "bye\n");
     Delay(25);

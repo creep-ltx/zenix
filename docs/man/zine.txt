@@ -400,8 +400,10 @@ DESCRIPTION
     then an Amiga console as well: the arrows and function keys as
     above, the window's bounds told when asked, Latin-1 letters, a form
     feed clears it. AmigaOS's More reads a file there. A packet to the
-    console (pr_ConsoleTask, fh_Type) is answered for DISK_INFO (no
-    window: 0), SCREEN_MODE and WAIT_CHAR; others are refused. On a text
+    console (pr_ConsoleTask, fh_Type) is answered for READ, WRITE,
+    DISK_INFO (no window: 0), SCREEN_MODE and WAIT_CHAR; others are
+    refused. A file or folder watched with StartNotify is looked at
+    twice a second while the program waits. On a text
     console, outside the desktop, a program that opens
     intuition.library takes the screen for the desktop until it ends,
     and its text is not seen: run it in a terminal window.

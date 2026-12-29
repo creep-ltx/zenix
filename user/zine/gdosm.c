@@ -211,6 +211,7 @@ u32 g_DeviceProc(const char *name)      /* (-174): a port to send packets to: th
 /* the console's port (23.7): fh_Type of a handle on a terminal and pr_ConsoleTask. A packet put on it (exec's PutMsg:
  * AmigaOS 3.2's More) is answered at once, as in take-over mode */
 u8 gx_hport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));
+u8 gx_cport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* the console windows' (23.44): a packet names its window */
 u8 gx_vport[ZO_MsgPort_SIZEOF] __attribute__((aligned(4)));     /* the volume Zenix:'s (23.9), answered the same way */
 u32 g_Info(u32 lk, u32 *id), g_IsInteractive(u32 fh), c_Output(void), g_WaitForChar(u32 fh, u32 usec);           /* gdos.c */
 /* what a program asks the volume itself (23.9): is it a file system, its size, its root (a lock 0 and an empty name) or
@@ -240,14 +241,29 @@ static u32 volume(u32 action, u32 a1, u32 a2)
     }
     return g_NoAction();
 }
-u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2)
+s32 g_Read(u32 fh, char *buf, s32 n);
+u32 c_Write(u32 fh, const char *buf, s32 n);
+#define ACT_READ 82                     /* 'R', 'W': the handle's fh_Arg1, the buffer, the length */
+#define ACT_WRITE 87
+#define RW(a) ((a) == ACT_READ || (a) == ACT_WRITE)
+/* the handle a packet to port is about: a console window's (fh_Arg1's, or the one opened last), else the program's own */
+static u32 pkt_fh(u32 port, u32 action, u32 a1)
+{
+    u32 h = port == (u32)gx_cport ? gx_con_h(RW(action) ? a1 : ~0u) : 0;
+    return h ? h : action == ACT_WRITE ? c_Output() : g_Input();
+}
+u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2, u32 a3)
 {
     if (port == (u32)gx_vport)
         return volume(action, a1, a2);
     if (action == 994)                  /* ACTION_SCREEN_MODE: raw or cooked keys */
-        return g_SetMode(g_Input(), (s32)a1);
+        return g_SetMode(pkt_fh(port, action, 0), (s32)a1);
     if (action == 20)                   /* ACTION_WAIT_CHAR */
-        return g_WaitForChar(g_Input(), a1);
+        return g_WaitForChar(pkt_fh(port, action, 0), a1);
+    if (RW(action) && (port == (u32)gx_hport || port == (u32)gx_cport)) {
+        u32 fh = pkt_fh(port, action, a1);
+        return action == ACT_WRITE ? c_Write(fh, (const char *)a2, (s32)a3) : (u32)g_Read(fh, (char *)a2, (s32)a3);
+    }
     if (action == 25 && a1 && g_IsInteractive(c_Output())) {    /* ACTION_DISK_INFO: a console with no window, as AUX: */
         u32 *id = (u32 *)(a1 << 2);
         memset(id, 0, 36);
@@ -258,28 +274,79 @@ u32 g_DoPkt(u32 port, u32 action, u32 a1, u32 a2)
         gx_say("packet %u is not done here", action);
     return g_NoAction();
 }
-void gx_packet(u8 *p, u8 *m)            /* a message put on gx_hport or gx_vport: its ln_Name is the DosPacket */
+static void pkt_done(u8 *p, u32 *pk, u32 *m, u8 *reply, u32 r)
+{
+    int bad = !r || (RW(P32(pk, PKT_Type)) && r == ~0u);
+    P32(pk, PKT_Res2) = bad ? g_IoErr() : 0;
+    P32(pk, PKT_Res1) = r;
+    P32(pk, PKT_Port) = (u32)p;
+    if (m && reply && reply != gx_hport && reply != gx_cport && reply != gx_vport)
+        c_PutMsg(reply, (u8 *)m);
+}
+/* a read by packet is answered when there is something to read (23.44): a program that waits for its keys and for other
+ * things at once sends one and goes on. Looked at when every task waits (gx_idle) */
+static struct prd { u32 *pk, *m; u8 *p, *reply; u32 fh; } prd[8];
+static int nprd;
+static u32 rd_fh(const struct prd *q) { return q->p == gx_cport ? gx_con_h(P32(q->pk, PKT_Arg1)) : q->fh; }
+static void rd_end(int i, int read)
+{
+    struct prd q = prd[i];
+    nprd--;
+    for (int k = i; k < nprd; k++)
+        prd[k] = prd[k + 1];
+    u32 r = 0, was = g_SetIoErr(0);     /* (no process's own: every task waits) */
+    if (read)
+        r = (u32)g_Read(rd_fh(&q), (char *)P32(q.pk, PKT_Arg1 + 4), (s32)P32(q.pk, PKT_Arg1 + 8));
+    pkt_done(q.p, q.pk, q.m, q.reply, r);
+    g_SetIoErr(was);
+}
+void gx_reads_due(void)
+{
+    for (int i = 0; i < nprd; i++) {
+        int first = 1;                  /* (one window's reads are answered in the order they came) */
+        for (int j = 0; j < i; j++)
+            first &= prd[j].p != prd[i].p || P32(prd[j].pk, PKT_Arg1) != P32(prd[i].pk, PKT_Arg1);
+        int r = first ? gx_con_poll(rd_fh(&prd[i])) : 0;
+        if (r)
+            rd_end(i--, r == 1);
+    }
+}
+void gx_reads_end(u32 id)
+{
+    for (int i = 0; i < nprd; i++)
+        if (prd[i].p == gx_cport && P32(prd[i].pk, PKT_Arg1) == id)
+            rd_end(i--, 0);
+}
+static void pkt_do(u8 *p, u32 *pk, u32 *m, u8 *reply)
+{
+    u32 a = P32(pk, PKT_Type), a1 = P32(pk, PKT_Arg1);
+    if (a == ACT_READ && m && (p == gx_hport || p == gx_cport)) {
+        u32 fh = pkt_fh((u32)p, a, a1);
+        int r = nprd ? 0 : gx_con_poll(fh);
+        if (r == 2) {
+            g_SetIoErr(0);
+            pkt_done(p, pk, m, reply, 0);
+            return;
+        }
+        if (!r && nprd < 8) {
+            prd[nprd++] = (struct prd){ pk, m, p, reply, fh };
+            return;
+        }
+    }
+    pkt_done(p, pk, m, reply, g_DoPkt((u32)p, a, a1, P32(pk, PKT_Arg1 + 4), P32(pk, PKT_Arg1 + 8)));
+}
+void gx_packet(u8 *p, u8 *m)            /* a message put on gx_hport, gx_cport or gx_vport: its ln_Name is the DosPacket */
 {
     u32 *pk = (u32 *)P32(m, ZO_Node_ln_Name);
     if (!pk || ((u32)pk & 1))
         return;
-    u8 *reply = (u8 *)P32(pk, PKT_Port);
-    P32(pk, PKT_Res1) = g_DoPkt((u32)p, P32(pk, PKT_Type), P32(pk, PKT_Arg1), P32(pk, PKT_Arg1 + 4));
-    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : g_IoErr();
-    P32(pk, PKT_Port) = (u32)p;
-    if (reply && reply != gx_hport && reply != gx_vport)
-        c_PutMsg(reply, m);
+    pkt_do(p, pk, (u32 *)m, (u8 *)P32(pk, PKT_Port));
 }
 void g_SendPkt(u32 *pk, u32 port, u8 *reply)
 {
     if (!pk || !reply)
         return;
-    P32(pk, PKT_Res1) = g_DoPkt(port, P32(pk, PKT_Type), P32(pk, PKT_Arg1), P32(pk, PKT_Arg1 + 4));
-    P32(pk, PKT_Res2) = P32(pk, PKT_Res1) ? 0 : g_IoErr();
-    P32(pk, PKT_Port) = port;
-    u8 *m = (u8 *)P32(pk, PKT_Link);
-    if (m)
-        c_PutMsg(reply, m);
+    pkt_do((u8 *)port, pk, (u32 *)P32(pk, PKT_Link), reply);
 }
 u32 g_WaitPkt(void)
 {

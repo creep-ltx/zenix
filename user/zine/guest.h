@@ -543,7 +543,12 @@ struct zc_ops {
 extern const struct zc_ops *gx_zc;
 const struct zc_ops *gx_zcon(void);
 extern u8 gx_vport[];                  /* gdosm.c: the volume's (23.9) */
-extern u8 gx_hport[];                  /* gdosm.c: the console's port (23.7) */
+extern u8 gx_hport[], gx_cport[];      /* gdosm.c: the terminal's port (23.7), the console windows' (23.44) */
+u32 gx_con_h(u32 id);                   /* gdos.c: a handle on console window id (~0: the one opened last), or 0 */
+int gx_con_poll(u32 fh);                /* ... a read of it now: 0 would wait, 1 has something, 2 the window is gone */
+void gx_reads_due(void);                /* gdosm.c: console reads sent as packets that can be answered now */
+void gx_reads_end(u32 id);              /* ... console window id closes: its reads answered with the end */
+void gx_notify_due(u32 now);            /* gnotify.c: the files StartNotify watches (23.44) */
 void gx_packet(u8 *port, u8 *msg);
 u32 gx_con_open(const char *spec);      /* a FileHandle on a console window (gdos.c), 0 when there is none */
 void gx_con_std(void);                  /* ZINE_CONSOLE=window: G.in_fh and G.out_fh on one console window */

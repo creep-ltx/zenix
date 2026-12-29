@@ -14,7 +14,8 @@
 
 int zerrno;                             /* (usys.h's system calls set it) */
 
-#define ZC_ABI 2                        /* the runtime and the library ship together: both say it */
+#define ZC_POLL 0xFFFFFFFFu             /* wait's time for a packet's read (d57 23.44) */
+#define ZC_ABI 3                        /* the runtime and the library ship together: both say it */
 struct zc_rt { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32 mask); void (*say)(const char *s); };
 struct zc_ops {
     u32 abi;
@@ -655,6 +656,12 @@ static s32 zc_read(int id, char *buf, s32 n)
 static s32 zc_wait(int id, u32 usec)
 {
     struct con *c = con_of(id);
+    if (usec == ZC_POLL) {              /* would a read end at once, with keys or because the window is gone? */
+        if (!c || (c->gone && !ready(c)) || need(c) < 0)
+            return 2;                   /* (2: the end; an AUTO window is not opened again for a read sent before it closed) */
+        take(c);
+        return ready(c) ? 1 : c->gone ? 2 : 0;
+    }
     if (!c || need(c) < 0)
         return c && ready(c) ? -1 : 0;
     u32 t0 = sys_ticks(), ticks = usec / 10000;

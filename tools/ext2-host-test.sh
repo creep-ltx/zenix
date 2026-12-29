@@ -347,6 +347,14 @@ fsd $T/sym.img $T/sym.txt $T/out
 free1=$(dumpe2fs -h $T/sym.img 2>/dev/null | awk '/^Free blocks/ {print $3}')
 ! grep -q damaged $T/out && [ "$free0" = "$free1" ] && clean $T/sym.img && check "rm of 30 fast symlinks: no block freed, e2fsck clean" ok || { check "rm of fast symlinks" bad; cat $T/e2fsck.log; }
 
+# ---- a folder's date: every new, removed or moved name sets it ----
+cp $T/plain.img $T/date.img
+{ printf 'mount\nmkdir /d\nopen /t wc\nclose %%1\n'
+  for op in 'open /d/a wc\nclose %%2' 'link /t /d/b' 'symlink x /d/s' 'mkdir /d/m' 'rename /d/a /d/c' 'unlink /d/c' 'rmdir /d/m'; do printf "utimes /d 1000\\n$op\\nstat /d\\n"; done; } > $T/date.txt
+fsd $T/date.img $T/date.txt $T/out
+[ "$(grep -c '^stat -> 0 .* mtime 1761190000$' $T/out)" = 7 ] && clean $T/date.img && check "a folder's date is set by create, link, symlink, mkdir, rename, unlink and rmdir" ok \
+    || { check "a folder's date" bad; cat $T/out; }
+
 # ---- C5: an open file that is unlinked ----
 cp $T/plain.img $T/open.img
 cat > $T/o2.txt <<EOF

@@ -1187,13 +1187,18 @@ int ext2_iput(const struct inode *in)
     return bwrite_copy(blk, off, raw, 128);
 }
 
-/* a directory Zenix changes is no longer indexed: drop the htree flag (the index blocks read as empty entries) */
-static int dir_unindex(struct inode *dir)
+/* a directory whose entries were changed: its date is now (at most one inode write a second, and one that fails is not
+ * the change's failure: the entry is there), and it is no longer indexed (the index blocks read as empty entries) */
+static int dir_touch(struct inode *dir)
 {
-    if (!(dir->flags & EXT2_INDEX_FL))
+    u32 now = fs_now();
+    int was = dir->flags & EXT2_INDEX_FL;
+    if (!was && dir->mtime == now)
         return 0;
+    dir->mtime = now;
     dir->flags &= ~(u32)EXT2_INDEX_FL;
-    return ext2_iput(dir);
+    int r = ext2_iput(dir);
+    return was ? r : 0;
 }
 
 /* block number for file block n, allocating it (and indirect blocks) if missing: 0 when there is no free block (or
@@ -1506,7 +1511,7 @@ static int dir_add(struct inode *dir, const char *name, u32 len, u32 ino, u32 mo
                 memcpy(dbuf + at + 8, name, len);
                 if (bwrite_copy(blk, 0, dbuf, bsize))
                     return -EIO;
-                return dir_unindex(dir);
+                return dir_touch(dir);
             }
             o += rl;
         }
@@ -1563,7 +1568,7 @@ static int dir_change(struct inode *dir, const char *name, u32 len, u32 *ino_out
                     wr32(dbuf + o, 0);
                 if (bwrite_copy(blk, 0, dbuf, bsize))
                     return -EIO;
-                return dir_unindex(dir);
+                return dir_touch(dir);
             }
             prev = o;
             o += rl;
@@ -1791,7 +1796,7 @@ int ext2_rmdir(struct inode *dir, const char *name)
         return -ENOTEMPTY;
     if ((r = dir_remove(dir, name, len, &ino)))
         return r;
-    if ((r = ext2_iget(dir->ino, dir)))       /* dir_remove may have rewritten it (index flag) */
+    if ((r = ext2_iget(dir->ino, dir)))       /* dir_remove may have rewritten it (its date, the index flag) */
         return r;
     unlinked(&in);
     if (dir->links > 2)

@@ -317,6 +317,71 @@ static void check_files(void)
     ok("many files", opened == 40 && good == 40, opened, good);
 }
 
+/* 23.44: StartNotify, EndNotify: a file made, written and deleted (messages), a folder (a signal), WAIT_REPLY, and
+ * nothing more after EndNotify */
+static void put_file(const char *n, const char *s)
+{
+    u32 f = C(Dos, -30, _r[D1] = (u32)n, _r[D2] = 1006), k = 0;
+    while (s[k])
+        k++;
+    C(Dos, -48, _r[D1] = f, _r[D2] = (u32)s, _r[D3] = k);
+    C(Dos, -36, _r[D1] = f);
+}
+static u8 *told(u32 port, int secs)
+{
+    u32 m = 0;
+    for (int i = 0; i < secs * 5 && !(m = C(Sys, -372, _r[A0] = port)); i++)
+        C(Dos, -198, _r[D1] = 10);
+    return (u8 *)m;
+}
+static void check_notify(void)
+{
+    static u32 a[12], b[12];
+    u32 port = C(Sys, -666), n = 0;
+    C(Dos, -72, _r[D1] = (u32)"T:gcn/f"), C(Dos, -72, _r[D1] = (u32)"T:gcn");
+    unlock(C(Dos, -120, _r[D1] = (u32)"T:gcn"));
+    a[0] = (u32)"T:gcn/f", a[3] = 1 | 16, a[4] = port;                  /* SEND_MESSAGE, NOTIFY_INITIAL: not there yet */
+    u32 r = C(Dos, -888, _r[D1] = (u32)a);
+    u8 *m = (u8 *)C(Sys, -372, _r[A0] = port);
+    put_file("T:gcn/f", "one");
+    u8 *m1 = told(port, 8);
+    n = r && !m && m1 && *(u32 *)(m1 + 20) == 0x40000000 && *(u16 *)(m1 + 24) == 0x1234 && *(u32 *)(m1 + 26) == (u32)a;
+    if (m1)
+        C(Sys, -378, _r[A1] = (u32)m1);
+    C(Dos, -72, _r[D1] = (u32)"T:gcn/f");
+    u8 *m2 = told(port, 8);
+    if (m2)
+        C(Sys, -378, _r[A1] = (u32)m2);
+    ok("notify", n && m2, n, (u32)m2);
+    s32 bit = (s32)C(Sys, -330, _r[D0] = (u32)-1);
+    b[0] = (u32)"T:gcn", b[3] = 2, b[4] = C(Sys, -294, _r[A1] = 0), ((u8 *)b)[20] = (u8)bit;
+    r = C(Dos, -888, _r[D1] = (u32)b);
+    put_file("T:gcn/f", "two");
+    u32 s = 0;
+    for (int i = 0; i < 40 && !s; i++)
+        C(Dos, -198, _r[D1] = 10), s = C(Sys, -306, _r[D0] = 0, _r[D1] = 1u << bit) & 1u << bit;
+    ok("notify signal", r && s, r, s);
+    C(Dos, -894, _r[D1] = (u32)b), C(Sys, -336, _r[D0] = (u32)bit);
+    m1 = told(port, 8);                 /* the file made again: that one kept, so WAIT_REPLY has nothing more until it is replied */
+    a[3] |= 8;
+    put_file("T:gcn/f", "three");
+    m = told(port, 3);
+    if (m1)
+        C(Sys, -378, _r[A1] = (u32)m1);
+    m2 = told(port, 8);
+    ok("notify wait", m1 && !m && m2, (u32)m, (u32)m2);
+    if (m2)
+        C(Sys, -378, _r[A1] = (u32)m2);
+    put_file("T:gcn/f", "four4");
+    C(Dos, -198, _r[D1] = 150);         /* told, still on the port: taken back */
+    n = a[10];
+    C(Dos, -894, _r[D1] = (u32)a);
+    m = (u8 *)C(Sys, -372, _r[A0] = port);
+    put_file("T:gcn/f", "five55");
+    ok("notify ended", n == 1 && !m && !told(port, 2), n, (u32)m);
+    C(Dos, -72, _r[D1] = (u32)"T:gcn/f"), C(Dos, -72, _r[D1] = (u32)"T:gcn");
+    C(Sys, -672, _r[A0] = port);
+}
 static void check_exall(void)
 {
     char nm[] = "T:gcallsd/f0", pat[24];
@@ -805,7 +870,7 @@ __asm__("tc0: move.l #tcn,%d0\n trap #0\n move.l %d0,tcn+4\n rts\n"
         ".data\n.balign 4\ntcn: .long 0,0\n.text");
 static void check_traps(void)
 {
-    u32 t = C(Sys, -294, (void)0), was = *(u32 *)(t + 50);
+    u32 t = C(Sys, -294, _r[A1] = 0), was = *(u32 *)(t + 50);
     *(u32 *)(t + 50) = (u32)tch;
     tc0();
     u32 a = tcn[0];
@@ -1004,6 +1069,7 @@ int gmain(void)
     check_items();
     check_files();
     check_exall();
+    check_notify();
     check_process();
     check_gfx();
     check_parts();
@@ -1043,6 +1109,9 @@ int gmain(void)
     for (; ls; ls = lb)
         lb = (u32 *)*ls, C(Sys, -210, _r[A1] = (u32)ls, _r[D0] = 1000);
     C(Sys, -210, _r[A1] = cb, _r[D0] = 1000);
+    u32 low = C(Sys, -198, _r[D0] = 1071, _r[D1] = 0x10201), la = low ? C(Sys, -534, _r[A1] = low) : 0;     /* MEMF_24BITDMA (ACDPlay) */
+    ok("memory for DMA", low && low < 0x1000000 && (la & 0x202) == 0x202, low, la);
+    C(Sys, -210, _r[A1] = low, _r[D0] = 1071);
     ok("fast first", got == 600 && (!slow || !C(Sys, -216, _r[D1] = 4 | 1 << 19)), slow, got);
     ok("no Akiko", *(volatile u16 *)0xB80002 != 0xCAFE, *(volatile u16 *)0xB80002, 0);       /* (StoneBench's look, 23.35) */
     /* the only task, woken, is running: its own SetTaskPri must not list it as ready too (AIBB, 23.35) */

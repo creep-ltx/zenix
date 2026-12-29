@@ -70,7 +70,7 @@ static struct zmh *region(u32 size, u32 attrs, int own)
         peak_n = (u8)n, peak_own = (u8)o;
     if (!own && size > peak_step)
         peak_step = size;
-    struct zmh *h = header_add(m, sz, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+    struct zmh *h = header_add(m, sz, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | MEMF_24BITDMA | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
     if (own)
         h->upper = h->lower + size;
     return h;
@@ -118,6 +118,8 @@ zu32 zx_AllocMem(zu32 size, zu32 attrs)
 {
     if (!size || size > 0x7FFFFFF0u)
         return 0;
+    if ((attrs & (MEMF_24BITDMA | MEMF_FAST)) == MEMF_24BITDMA)
+        attrs |= MEMF_CHIP;             /* (23.45: below 16 MB for old DMA: chip RAM is, always) */
     int chip = (attrs & MEMF_CHIP) != 0;
     /* a block that may lie anywhere: fast RAM as long as Zenix has some, not the room left beside a chip block (23.36) */
     u32 want = chip || nofast ? attrs : attrs | MEMF_FAST, kind = chip ? MEMF_CHIP : MEMF_FAST;
@@ -195,6 +197,8 @@ u32 gx_chip_region(u32 size, u32 *base, u32 *rsize)
 u32 g_AllocAbs(u32 size, u32 at) { (void)size, (void)at; return 0; }
 u32 g_AvailMem(u32 attrs)
 {
+    if (attrs & MEMF_24BITDMA)
+        attrs |= MEMF_CHIP;
     u32 mi[4] = { 0, 0, 0, 0 }, req = attrs & MEMF_REQ, a = 0, big = 0;
     for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
         if ((h->attrs & req) != req)
@@ -760,6 +764,8 @@ void gx_idle(void)
         }
         if (gx_zc)
             gx_zc->drain();             /* console windows' keys: their echo, Ctrl-C (19.4) */
+        gx_reads_due();                 /* reads by packet (23.44) */
+        gx_notify_due(now);             /* files watched (23.44) */
         s32 t4 = gx_ints(now);
         fold_breaks();
         if (READY->head->succ) {
@@ -805,7 +811,7 @@ void gx_port_init(u8 *p, u8 *task, u32 sig)
  * NT_REPLYMSG on a reply, as exec's ReplyMsg sets it first) */
 static void put(u8 *p, u8 *m, u8 type)
 {
-    if (p == gx_hport || p == gx_vport) {   /* the console's port (23.7), the volume's (23.9): answered at once; a reply to it ends there */
+    if (p == gx_hport || p == gx_cport || p == gx_vport) {   /* the console's port (23.7), the volume's (23.9): answered at once; a reply to it ends there */
         if (type == NT_MESSAGE)
             gx_packet(p, m);
         return;

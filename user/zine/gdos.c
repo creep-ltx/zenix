@@ -256,8 +256,9 @@ void gx_dos_init(void)
     workbench();
     read_assigns();
     gx_port_init(gx_hport, 0, 0);
+    gx_port_init(gx_cport, 0, 0);
     gx_port_init(gx_vport, 0, 0);
-    gx_hport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
+    gx_hport[ZO_MsgPort_mp_Flags] = gx_cport[ZO_MsgPort_mp_Flags] = gx_vport[ZO_MsgPort_mp_Flags] = 2;     /* PA_IGNORE */
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
 }
@@ -562,7 +563,7 @@ static u32 con_fh(int id)
 {
     u32 fh = gx_fh_new(id, 0);
     if (fh)
-        P32(fh << 2, ZO_FileHandle_fh_Arg2) = FH_CON, P32(fh << 2, ZO_FileHandle_fh_Type) = (u32)gx_hport;
+        P32(fh << 2, ZO_FileHandle_fh_Arg2) = FH_CON, P32(fh << 2, ZO_FileHandle_fh_Type) = (u32)gx_cport;
     else
         gx_zc->close(id);
     return fh;
@@ -570,6 +571,16 @@ static u32 con_fh(int id)
 /* CON:x/y/w/h/title/options and RAW: (19.4): a terminal window of zcon.library's; 0 when there is none (the
  * library or the kernel's TTYC_MODE missing, all four in use: IoErr set) */
 static int lastcon = -1;               /* the console window opened last, while its handle is open */
+u32 gx_con_h(u32 id)                    /* a packet's handle: the console port's packets name the window, not a FileHandle */
+{
+    static u8 h[ZO_FileHandle_SIZEOF] __attribute__((aligned(4)));
+    if (id == ~0u)
+        id = (u32)lastcon;
+    if (!gx_zc || id > 255)
+        return 0;
+    P32(h, ZO_FileHandle_fh_Args) = id, P32(h, ZO_FileHandle_fh_Arg2) = FH_CON;
+    return (u32)h >> 2;
+}
 u32 gx_con_open(const char *spec)
 {
     if (!gx_zcon())
@@ -683,6 +694,7 @@ u32 g_Close(u32 fh)
     if (win_of(fh) >= 0) {
         if (win_of(fh) == lastcon)
             lastcon = -1;
+        gx_reads_end((u32)win_of(fh));
         gx_zc->close(win_of(fh));
     } else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
         sys_close((int)P32(f, ZO_FileHandle_fh_Args));      /* (a parked one's: no descriptor, nothing) */
@@ -974,6 +986,11 @@ u32 g_WaitForChar(u32 fh, u32 usec)
     if (p.fd < 0)
         return 0;
     return sys_evwait(&p, 1, (int)(usec / 10000)) > 0 && (p.revents & (POLLIN | POLLHUP)) ? 0xFFFFFFFFu : 0;
+}
+int gx_con_poll(u32 fh)
+{
+    int id = con_of(fh);
+    return id >= 0 ? (int)gx_zc->wait(id, 0xFFFFFFFFu) : g_WaitForChar(fh, 0) != 0;
 }
 /* SetMode(fh d1, mode d2) (-426): 1 raw, 0 cooked: a console window's own line editing, the guest's terminal by
  * SYS_ttymode (the kernel puts it back at the guest's end); a file: DOSFALSE */
@@ -1499,10 +1516,6 @@ u32 g_GetProgramDir(void)
     return pd;
 }
 u32 g_SetProgramDir(u32 lk) { u32 o = g_GetProgramDir(); pd = lk; return o; }       /* (-594) */
-/* StartNotify(notify d1) (-888): no notifications in this step: DOSFALSE, as for a file system without them (MUI
- * then reads its settings when it starts); EndNotify (-894) nothing */
-u32 g_StartNotify(u8 *nr) { (void)nr; ioerr(209); return 0; }     /* ERROR_ACTION_NOT_KNOWN */
-void g_EndNotify(u8 *nr) { (void)nr; }
 /* AllocDosObject(type d1, tags d2) (-228): the NDK's types (dos/dos.h) DOS_FILEHANDLE 0 (44 bytes), DOS_EXALLCONTROL 1
  * (16), DOS_FIB 2 (260), DOS_STDPKT 3 (a StandardPacket, 68: its Message's mn_Node.ln_Name pointing at its DosPacket, and
  * the packet's dp_Link back at the Message, as the autodoc sets them up), DOS_CLI 4 (64), DOS_RDARGS 5 (32), cleared;

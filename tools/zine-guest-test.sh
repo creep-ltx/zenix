@@ -1057,9 +1057,9 @@ hello_checks() {    # $1 the part
 
 calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
-        setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
+        setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'fast first' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' 'fast first' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
@@ -1325,6 +1325,7 @@ k_checks() {    # $1 the part
     has 'gcon: open ok$'; check "$1: CON:20/30/400/120/gcon test/CLOSE opened (zcon.library on demand, a pty, term -m)" $?
     has 'gcon: star 1$'; check "$1: \"*\" without a CLI: the console window the program opened itself" $?
     has 'gcon: bounds 13 47$'; check "$1: the window's bounds asked (CSI 0 SP q) and answered on the input: 13 rows, 47 columns" $?
+    has 'gcon: packets early 0, write 1, read 1$' && has 'gcon: read at close 1$'; check "$1: the console by packets: a write answered at once, a read when there is something, the end when the window closes" $?
     has 'gcon: line abc (4)$'; check "$1: a typed line read in cooked mode, edited by Backspace, echoed by the guest" $?
     has 'gcon: key 113 (1)$'; check "$1: SetMode(1): one key at once (q)" $?
     has 'gcon: csi A$'; check "$1: the Up arrow as the Amiga's CSI A" $?
