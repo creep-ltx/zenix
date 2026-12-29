@@ -15,8 +15,10 @@ DESCRIPTION
     & time).
 
     The window: a month (each day with the events that fit, "+N more"
-    below), a week or a day (the hours as rows, all-day events on top,
-    events at the same time side by side; Up and Down scroll the hours).
+    below; a dot where there is no room for words), a week or a day (the
+    hours as rows, all-day events on top, three rows of them and then
+    "+N", events at the same time side by side; Up and Down scroll the
+    hours, a mark at the edge tells of events above or below).
     Month, Week and Day choose; < and > go back and forward; Today comes
     back. A click on a day chooses it, a double click on a day of the
     month shows that day, a double click on an hour makes an event
@@ -44,8 +46,9 @@ DESCRIPTION
 
     The sync is calsync(1), started while it runs: when the window opens,
     with Sync (F5), after a change to a synced calendar, and every 15
-    minutes (the setting sync) while the window is open; nothing runs
-    when it is closed. While it runs the window keeps drawing and the
+    minutes (the setting sync) while the window is open; without an
+    account or a subscription it does not start by itself. Nothing runs
+    when the window is closed. While it runs the window keeps drawing and the
     inline bar says what happens; Esc cancels. A password calsync cannot
     find is asked in the window, with "Remember the password".
 
@@ -75,7 +78,8 @@ FILES
                                    (calsync(1)'s; no passwords)
     ~/.config/zenith-calendar/keys the keys
     ~/.config/zenith-calendar/settings
-                                   sync MINUTES (0: never; 15), view
+                                   sync MINUTES (0: never; 15; at most
+                                   1440), view
                                    month|week|day, calendar FOLDER (new
                                    events), hour H (the first hour shown),
                                    window W H
@@ -85,7 +89,13 @@ NOTES
     page (OAuth2) and are not there yet (docs/d80-calendar.md 11). No
     reminders, invitations, tasks or search; a repeating event's one day
     cannot be changed alone (only deleted); notes are one line in the
-    window. At most 64 calendars, 512 KB a file and 1000 events in all;
+    window, 1023 bytes at most: of longer ones the beginning is shown, and
+    they cannot be changed there. A title or a place shows its first 255
+    bytes; when such a longer one is changed, the rest is lost.
+    .ics files that lie in the store itself, not in a folder, are
+    shown as the calendar "Other", which cannot be changed. A day of the
+    week or day view shows at most 64 events with a time. At most 64
+    calendars, 512 KB a file and 1000 events in all;
     the bottom line says how many events or files were left out. A conflict
     (an event changed here and on the server) keeps the server's and puts
     yours in the calendar's .conflicts folder.

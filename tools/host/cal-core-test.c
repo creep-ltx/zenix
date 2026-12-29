@@ -140,6 +140,23 @@ static void t_new(void)
     CHECK(t && ical_read(&r, t, n) == 0 && strlen(r.summary) > 200 && !strncmp(r.summary, lng, strlen(r.summary)) &&
           ((unsigned char)r.summary[strlen(r.summary) - 1] & 0xC0) != 0xC0, "read back unfolded, cut on a whole character");
     {
+        static char big[1200];
+        int c1, c2;
+        struct cal_edit f = e;
+        memset(big, 'n', sizeof big - 1);
+        f.what = CE_NOTES;
+        f.notes = big;
+        u32 m;
+        char *q = ical_edit(0, 0, "n@zenix", &f, &m);
+        c1 = q && ical_read(&r, q, m) == 0 && r.notes_cut && strlen(r.notes) == sizeof r.notes - 1;
+        free(q);
+        big[sizeof r.notes - 1] = 0;
+        q = ical_edit(0, 0, "n@zenix", &f, &m);
+        c2 = q && ical_read(&r, q, m) == 0 && !r.notes_cut && !strcmp(r.notes, big);
+        free(q);
+        CHECK(c1 && c2, "notes longer than their room are marked so (the window leaves them alone), those that just fit are not");
+    }
+    {
         int okfold = 1;
         for (u32 i = 0; t && i + 2 < n; i++)
             if (t[i] == '\r' && t[i + 1] == '\n' && t[i + 2] == ' ' && i + 3 < n && ((unsigned char)t[i + 3] & 0xC0) == 0x80) okfold = 0;

@@ -182,7 +182,8 @@ struct book {
     /* undo */
     struct ustep *undo, *redo, *cur;
     int nundo;
-    unsigned edits, saved;              /* counts for "changed since saved" */
+    unsigned edits, saved, states;      /* the state shown and the one saved ("changed" when they differ), each a number
+                                         * of its own; states: the last one given */
     unsigned evals;                     /* formulas computed (the tests read it) */
     /* the area where a formula's texts live while it runs */
     struct tmpblk *tmp;

@@ -28,12 +28,14 @@ DESCRIPTION
                 A number over its budget is red and has a ! after it.
                 Above it, in a high enough window, a chart: income and
                 expenses a month; on a category's line that category,
-                its budget a line over the bars. Click a month to see it
+                its budget a line over the bars. Click a month to see it.
+                Return on a category shows it in Month.
     Transactions
                 the lines of the month, the year or all (F3), newest
                 first; a click on a heading sorts by it. Ctrl+F or /
                 finds a text in the notes, categories and accounts,
-                digits in the days and amounts too; Esc shows all again.
+                digits in the days and amounts too; when a month is
+                shown, All is shown from then on. Esc ends the finding.
     Accounts    their balances today.
     Recurring   what comes again: rent, salary, subscriptions.
     Categories  their names, kinds and usual budgets.
@@ -55,11 +57,12 @@ DESCRIPTION
     Left and Right go a month back and on (a year in Year), Shift with
     them a year, Ctrl+G to this month.
 
-    a (or the button Add) adds a line to the view shown, Return changes
-    the chosen one, Del deletes it; a form opens below the list, Tab goes
-    from field to field, Return takes it, Esc closes it. Adding goes on
-    with the next line until Esc. Everything can be undone (Ctrl+Z) and
-    done again (Ctrl+Y), without limit.
+    a (or the button Add) adds a line to the view shown (in Month and
+    Year a transaction), Return changes the chosen one, Del deletes it; a
+    form opens below the list, Tab goes from field to field, Return takes
+    it, Esc closes it. Adding transactions goes on with the next line
+    until Esc. Every change can be undone (Ctrl+Z) and done again
+    (Ctrl+Y), as many as memory holds.
 
     A transaction is a day, an amount, a category, an account and a
     note. The day: 2026-12-24, 24/12, 24 (of this month), or nothing for
@@ -75,7 +78,7 @@ DESCRIPTION
     A recurring item has a first day and comes back every week, 2 weeks,
     month, 3 months (quarter) or year. When its day has come it is
     entered as a transaction: when the document is opened, when the item
-    is made, or with Ctrl+D. An item of the 31st comes on a shorter
+    is made or changed, or with Ctrl+D. An item of the 31st comes on a shorter
     month's last day.
 
     A bank's statement (Ctrl+B, the button Bank file..., or a file
@@ -92,12 +95,14 @@ DESCRIPTION
     left out, so statements that overlap can be read again. All of it
     is one step to undo.
 
-    Rules give a bank's lines their categories. Giving one to a bank's
-    line by hand (Return, the category, Return) remembers the first
-    words of its note as a rule, and the bank's other lines without a
-    category that have those words get it too; the bar says what was
-    remembered. Rules are changed and deleted in their view; the longest
-    text that fits wins. Ctrl+R applies them to every line without a
+    Rules give a bank's lines their categories. Giving one by hand to a
+    bank's line that has none (Return, the category, Return) remembers
+    the first one or two words of its note as a rule, without words such
+    as "payment" and those with digits, and the other lines from banks'
+    files without a category that have those words get it too; the bar
+    says what was remembered. Rules are added, changed and deleted in
+    their view; the longest text that fits wins. A rule added or changed
+    there, and Ctrl+R for all of them, goes to every line without a
     category.
 
     File, Transactions as CSV writes the lines shown. The month as a
@@ -106,7 +111,8 @@ DESCRIPTION
     with the sums as formulas, the accounts, and the transactions on a
     second sheet; a name ending in .xlsx or .ods gives Excel's or
     LibreOffice's file. Print the month and Print the year (Ctrl+P,
-    Alt+P) write a PDF on A4, the year on its side.
+    Alt+P) write a PDF on A4, the year on its side; the month's has its
+    transactions too, the year's has not.
 
     Keys: every key is the keys file's (KEYS ACTION a line),
     ~/.config/zenith-budget/keys, written with the built-in keys when it
@@ -120,7 +126,8 @@ OPTIONS
     -size W H
             the window's inside, W x H pixels
     -K      print the built-in keys (the keys file's format) and end
-    FILE    the document to open, or to begin under that name
+    FILE    the document to open, or to begin under that name; a bank's
+            statement here is read into a new, untitled document
     BANKFILE
             a bank's statement to read into it
 
@@ -165,13 +172,19 @@ NOTES
     At most 63 accounts, 511 categories and items, 4000 rules, 2000
     recurring items and a million transactions, as memory allows: a
     transaction takes 22 bytes and its note. A recurring item enters at
-    most 60 lines at once (the next 60 at the next opening). A note is
-    at most 200 bytes.
+    most 60 lines at once (the next 60 at the next opening, or with
+    Ctrl+D). A note is at most 200 bytes; a name, and a rule's text, 39:
+    what is longer is cut. The place of a deleted account or category is
+    not used again: those deleted count among the 63 and the 511.
 
-    An account with transactions cannot be deleted. Deleting a category
-    leaves its transactions without one, and its items as categories of
-    their own. Items have no items, and no name is used twice: two
-    categories cannot both have an item called Insurance. A Budget from
+    A document is at most 32 MB (a transaction takes 18 bytes in it and its
+    note), a bank's file 16 MB: a larger one is not opened.
+
+    An account with transactions or recurring items cannot be deleted.
+    Deleting a category takes its rules and budgets with it, leaves its
+    transactions without one, and its items as categories of their own.
+    Items have no items, and no name is used twice: two categories cannot
+    both have an item called Insurance. A Budget from
     before the items (2026-12-26) shows them as plain categories, and
     forgets where they belong if it saves the document.
 

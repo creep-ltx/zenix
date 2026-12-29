@@ -8,7 +8,7 @@
 static struct zt_win *ew;
 static struct zt_w *f_title, *f_all, *f_sdate, *f_stime, *f_edate, *f_etime, *f_place, *f_notes, *f_rep, *f_cal, *ebar;
 static struct zt_w *b_del, *b_save, *l_custom, *l_ro;
-static char b_title[256], b_sdate[16], b_stime[16], b_edate[16], b_etime[16], b_place[256], b_notes[1100], calbtn[96];
+static char b_title[256], b_sdate[16], b_stime[16], b_edate[16], b_etime[16], b_place[256], b_notes[2060], calbtn[96];
 static int e_ev = -1, e_ro;
 static char e_name[64], e_fold[80], e_fold0[80];   /* the file and its calendar's folder (names: a sync may read the
                                                     * store again while the window is open), the calendar chosen */
@@ -138,7 +138,7 @@ static void e_save(struct zt_w *w)
     if (!all && zk_tparse(b_stime, &ssec) < 0) { bad("The start is not a time (10:00)"); return; }
     if (!all && zk_tparse(b_etime, &esec) < 0) { bad("The end is not a time (11:30)"); return; }
     if (all ? eday < sday : (eday * 86400 + esec < sday * 86400 + ssec)) { bad("The end is before the start"); return; }
-    static char notes[1100];
+    static char notes[2060];
     notes_from_field(notes, sizeof notes, b_notes);
     for (const char *p = b_title; *p; p++) if ((unsigned char)*p < 32) { bad("The title may not hold control characters"); return; }
     struct cal_edit ed;
@@ -160,7 +160,7 @@ static void e_save(struct zt_w *w)
     else {
         if (strcmp(b_title, orig.summary)) ed.what |= CE_SUMMARY;
         if (strcmp(b_place, orig.location)) ed.what |= CE_LOCATION;
-        if (strcmp(notes, orig.notes)) ed.what |= CE_NOTES;
+        if (strcmp(notes, orig.notes) && !orig.notes_cut) ed.what |= CE_NOTES;
         if (all != o_all || sday != o_sday || eday != o_eday || (!all && (ssec != o_ssec || esec != o_esec))) ed.what |= CE_TIME;
         if (ed.freq != orig.freq) ed.what |= CE_RRULE;
     }
@@ -387,6 +387,10 @@ void zk_edit(int ev, long eday, long day, long sec, int allday)
     if (e_ro) {
         struct zt_w *ws[] = { f_title, f_all, f_sdate, f_stime, f_edate, f_etime, f_rep, f_place, f_notes, f_cal };
         for (unsigned i = 0; i < sizeof ws / sizeof *ws; i++) zt_enable(ws[i], 0);
+    }
+    if (orig.notes_cut) {               /* (only their beginning is here: written back they would lose the rest) */
+        zt_enable(f_notes, 0);
+        zt_info(ebar, ZTI_INFO, "The notes are longer than fits here: their beginning is shown, and they stay as they are.", 0, 0, 0);
     }
     calbtn[0] = 0;
     f_cal->text = calbtn;

@@ -144,7 +144,7 @@ static void compute_scale(void)
     } else scale = (s32)((s64)zoom * 65536 / 100);    /* 100 %: a point a pixel */
     if (scale < 0x1000) scale = 0x1000;
     if (scale > FX(8)) scale = FX(8);
-    zoom = (int)((s64)scale * 100 / 65536);
+    zoom = (int)(((s64)scale * 100 + 32768) / 65536);  /* (rounded: 90 % stays 90 % at the next page) */
 }
 static int laid_w = -1, laid_h = -1;
 static int view_dirty;                  /* (the page to be drawn again at the pass's end: once, however often asked) */
@@ -413,19 +413,25 @@ static void set_fit(int f, int z)
     set_status();
     say("zoom %d %% (%s)", zoom, f == FIT_WIDTH ? "width" : f == FIT_PAGE ? "page" : "set");
 }
-static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
+static int lower(int c) { return (c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7) ? c + 32 : c; }
 static void find_here(void)
 {
     nmatch = 0;
     curmatch = 0;
-    mlen = (int)strlen(findbuf);
+    u16 f[sizeof findbuf];              /* what is looked for, as the page's characters are: Unicode */
+    mlen = 0;
+    for (const u8 *p = (const u8 *)findbuf; *p;) {
+        int c = *p++, more = c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        if (more) for (c &= more == 2 ? 0x0F : 0x1F; more && (*p & 0xC0) == 0x80; more--) c = c << 6 | (*p++ & 0x3F);
+        f[mlen++] = (u16)c;
+    }
     if (!have || !mlen) return;
     int w, h;
     struct ptext *t = 0;
     if (!list_of(page, scale, &w, &h, &t) || !t) return;
     for (u32 i = 0; i + (u32)mlen <= t->n && nmatch < 512; i++) {
         int k = 0;
-        while (k < mlen && lower(t->ch[i + (u32)k]) == lower((u8)findbuf[k])) k++;
+        while (k < mlen && lower(t->ch[i + (u32)k]) == lower(f[k])) k++;
         if (k == mlen) mfirst[nmatch++] = (int)i;
     }
 }

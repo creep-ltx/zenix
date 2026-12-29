@@ -14,7 +14,8 @@ DESCRIPTION
     100 % a point is a pixel). A sidebar (Pages) shows the pages small; a
     click on one goes there. The page field in the header shows where you
     are; Ctrl+G or a click on it takes a page number. Find (Ctrl+F) marks
-    the matches on the page and goes from page to page with Return or F3.
+    the matches on the page and goes from page to page with Return or F3,
+    round from the last page to the first; A-Z and a-z are the same to it.
     Scrolling past a page's end goes on to the next one. A file dropped on
     the window is opened; zenith-files opens .pdf files with it.
 
@@ -23,11 +24,11 @@ DESCRIPTION
     the filters Flate (with predictors), LZW, ASCIIHex, ASCII85 and
     RunLength; text in embedded TrueType fonts drawn smooth through Zenith's
     TrueType rasteriser, other fonts (the standard ones, Type1, CFF) in a
-    stand-in TrueType font placed by the document's own widths; paths
-    filled and stroked with smooth edges; pictures (8, 4, 2 and 1 bit,
-    grey, RGB, CMYK, indexed, image masks; JPEG through the picture
-    decoders, /lib/img/jpeg); Form XObjects; colours in grey, RGB and CMYK.
-    What a page uses that is left out is said in the status line.
+    stand-in TrueType font (Go, or Go Mono) placed by the document's own
+    widths; paths filled and stroked with smooth edges; pictures (8, 4, 2
+    and 1 bit, grey, RGB, CMYK, indexed, image masks; JPEG through the
+    picture decoders, /lib/img/jpeg); Form XObjects; colours in grey, RGB
+    and CMYK. What a page uses that is left out is said in the status line.
 
 OPTIONS
     -p PAGE start at page PAGE
@@ -52,11 +53,16 @@ EXIT STATUS
 
 FILES
     ~/.config/zenith-pdf/keys       the keys
-    ~/.config/zenith-pdf/settings   window W H, fit, zoom, sidebar
+    ~/.config/zenith-pdf/settings   window W H, fit width|page|zoom, zoom
+                                    PERCENT, sidebar 1|0 (all kept by the
+                                    program)
     /usr/share/fonts/truetype/go.ttf, go-mono.ttf
                                     the stand-in fonts
 
 NOTES
+    Find marks at most 512 matches a page; capitals and small letters are
+    the same to it in Western European text only.
+
     Not drawn yet, and said in the status line when a page has them: Type3
     fonts, shadings (left out), patterns (grey), soft masks, JPEG 2000,
     JBIG2 and fax pictures, filtered inline pictures, clipping paths other
@@ -64,7 +70,10 @@ NOTES
     16-bit pictures, CMaps other than Identity, a page of over 2 million
     drawing operations (cut). Not drawn and not said: transparency groups,
     blend modes, dashed lines, line caps and joins (drawn square),
-    annotations and forms. At most 20000 pages are read. Encrypted PDFs are
+    annotations and forms, a picture's turning (drawn level in
+    its box), a picture over 4000 pixels wide or high at the zoom.
+    A page that would be over 8000 pixels wide or high at the zoom chosen
+    is not shown, and said. At most 20000 pages are read. Encrypted PDFs are
     refused. A stream over 4 MB is refused. Text cannot be selected or
     copied yet. Glyphs larger than 46 pixels are drawn at a smaller size and
     enlarged.

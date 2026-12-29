@@ -528,6 +528,31 @@ static int run_print(const char *in, const char *out, int land)
     bk_free(B);
     return 0;
 }
+static int run_saved(void)
+{                                   /* "changed since saved": saved, one step undone, another made: changed (2026-12-29) */
+    struct book *b = bk_new();
+    int ok2 = b != 0;
+#define STEP(t) (bk_begin(b, "x"), bk_input(b, 0, 0, 0, t), bk_end(b))
+    if (b) {
+        hold(b);
+        if (!b->nsh) bk_sheet_add(b, "S", -1);
+        STEP("1");
+        STEP("2");
+        b->saved = b->edits;
+        bk_undo(b);
+        ok2 &= b->edits != b->saved;
+        bk_redo(b);
+        ok2 &= b->edits == b->saved;
+        bk_undo(b);
+        STEP("3");
+        ok2 &= b->edits != b->saved;
+        bk_undo(b);
+        ok2 &= b->edits != b->saved;
+        bk_free(b);
+    }
+    printf("saved state %s\n", ok2 ? "ok" : "WRONG");
+    return 0;
+}
 static int run_fuzz(const char *f, int rounds, int seed)        /* mutated copies of a document, in one process */
 {
     unsigned n;
@@ -728,6 +753,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "dec")) return run_dec();
     if (argc > 1 && !strcmp(argv[1], "sheet")) return run_sheet();
     if (argc > 2 && !strcmp(argv[1], "check")) return run_check(argv[2]);
+    if (argc > 1 && !strcmp(argv[1], "saved")) return run_saved();
     if (argc > 4 && !strcmp(argv[1], "fuzz")) return run_fuzz(argv[2], atoi(argv[3]), atoi(argv[4]));
     if (argc > 5 && !strcmp(argv[1], "zfuzz")) return run_zfuzz(argv[2], atoi(argv[3]), atoi(argv[4]), argv[5]);
     if (argc > 3 && !strcmp(argv[1], "formulas")) return run_formulas(atoi(argv[2]), atoi(argv[3]));

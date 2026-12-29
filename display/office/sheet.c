@@ -881,7 +881,7 @@ static void open_file(const char *p)
         info(ZTI_ERROR, 0, "%s: Excel's old kind (.xls), or locked with a password: not read here", base_of(p));
         return;
     }
-    char *d = zslurp(p, 16u << 20, &n);
+    char *d = zslurp(p, 32u << 20, &n);         /* (as big as one is written: SB_MAX) */
     if (!d) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); return; }
     if (n >= 12 && !memcmp(d, "FORM", 4)) {
         struct book *b = bk_unpack((u8 *)d, n);
@@ -1085,7 +1085,7 @@ static int keep_take(const char *p, u8 *d, unsigned n)
     b->now = now;
     want_sep = 0;
     newbook(b, kind_of(p) == ZD_NONE && !is_csv(p) ? p : "");     /* (another program's file: what it had besides is not in here) */
-    B->saved = B->edits - 1;
+    B->saved = ++B->states;             /* (no state has this number: not saved) */
     show_title();
     say("kept work back: %d sheets", B->nsh);
     return 0;
@@ -1168,7 +1168,7 @@ static void paste(void)
     struct area a = clip_a, to = chosen();
     if (!clip || s != clip_serial) {    /* somebody else's: an office program's cells, else text */
         unsigned m = 0;
-        char *d = zslurp(side_file(), 16u << 20, &m);
+        char *d = zslurp(side_file(), 32u << 20, &m);
         clip_cut = 0;
         src = tmp = d ? bk_unpack((u8 *)d, m) : 0;
         free(d);
@@ -1898,6 +1898,8 @@ static void act(int a)
     case A_FREEZE:
         if (G.fr || G.fc) G.fr = G.fc = 0;
         else { G.fr = G.cr < 100 ? G.cr : 0; G.fc = G.cc < 30 ? G.cc : 0; G.top = G.fr; G.left = G.fc; }
+        B->saved = ++B->states;         /* (it is in the document, but no step to undo: not saved until it is) */
+        show_title();
         if (G.fr + G.fc) info(ZTI_INFO, 400, "The rows above and the columns at the left of the cursor stay in view");
         zt_draw(grid);
         break;

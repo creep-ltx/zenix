@@ -1011,7 +1011,7 @@ static void imported(const char *p, char *d, unsigned n)
 static void open_file(const char *p)
 {
     unsigned n = 0, t0 = sys_hrtime();
-    char *d = zslurp(p, 16u << 20, &n);
+    char *d = zslurp(p, 32u << 20, &n);         /* (as big as one is written: SB_MAX) */
     if (!d) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), zwhy("not opened")); return; }
     if (n >= 12 && !memcmp(d, "FORM", 4)) {
         struct budget *b = bg_unpack((u8 *)d, n);

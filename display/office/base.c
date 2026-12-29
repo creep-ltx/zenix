@@ -687,6 +687,7 @@ static void add_cond(int op, const char *text)
     int f = cur_field();
     if (f < 0 || mode == M_TOTALS) return;
     if (Q.ncond >= ZB_CONDS) { info(ZTI_INFO, 500, "A query takes %d conditions: Query - Show all begins again", ZB_CONDS); return; }
+    if (strlen(text) >= sizeof Q.c[0].text) { info(ZTI_INFO, 500, "A condition takes %d bytes of text: use \"has\" with a part of it", (int)sizeof Q.c[0].text - 1); return; }
     struct zcond *c = &Q.c[Q.ncond++];
     c->fid = TP->f[f].id;
     c->op = (u8)op;
@@ -1170,17 +1171,18 @@ static void import_from(const char *p)
 /* ================================================================ the clipboard: cells as text with tabs between */
 static void copy(void)
 {
-    static char t[600];
+    char *t = malloc(ZB_REC);           /* (a text is never longer than its record) */
     int r0 = G.cr < G.ar ? G.cr : G.ar, r1 = G.cr < G.ar ? G.ar : G.cr, c0 = G.cc < G.ac ? G.cc : G.ac, c1 = G.cc < G.ac ? G.ac : G.cc, n = 0, cap = 4096, right;
     char *o = malloc((size_t)cap);
-    if (!have() || !o) { free(o); return; }
+    if (!have() || !o || !t) { free(o); free(t); return; }
     if (mode == M_TABLE && r1 >= vn) r1 = vn - 1;
     for (int r = r0; r <= r1 && o; r++) for (int c = c0; c <= c1; c++) {
-        int k = cell_text(r, c, t, sizeof t, &right);
+        int k = cell_text(r, c, t, ZB_REC, &right);
         if (n + k + 2 > cap) { char *p = cap > (512 << 10) ? 0 : realloc(o, (size_t)(cap = cap * 2 + k)); if (!p) { free(o); o = 0; info(ZTI_ERROR, 0, "Too much to copy at once"); break; } o = p; }
         for (int i = 0; i < k; i++) o[n++] = t[i] == '\t' || t[i] == '\n' ? ' ' : t[i];
         o[n++] = c == c1 ? '\n' : '\t';
     }
+    free(t);
     if (!o) return;
     int r = dpy_clip_set(CLIP_TEXT, o, (unsigned)n);
     free(o);
@@ -1193,7 +1195,7 @@ static void paste(void)
     unsigned len = 0;
     int row = mode == M_FORM ? form_row : G.cr, f0 = cur_field(), bad = 0, done = 0, fresh = 0;
     if (!t || f0 < 0 || dpy_clip_get(ty, t, 65535, &len) < 0 || strcmp(ty, CLIP_TEXT) || !len) { free(t); info(ZTI_INFO, 400, "Nothing to paste here"); return; }
-    if (len > 65535) len = 65535;
+    if (len >= 65535) { free(t); info(ZTI_ERROR, 0, "Too much to paste at once: 64 KB at most"); return; }
     t[len] = 0;
     int lines = 1;
     for (unsigned i = 0; i + 1 < len; i++) lines += t[i] == '\n';

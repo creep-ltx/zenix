@@ -13,7 +13,7 @@ struct uent {                           /* one change: what was there before */
     struct val v;
     union { struct form *f; struct sheet *s; char *name; unsigned *hid; struct filter *flt; struct chart *ch; struct pageset *pr; struct aname *nm; struct crules *cr; int (*mg)[4]; };
 };
-struct ustep { struct ustep *next; const char *what; struct uent *e; };
+struct ustep { struct ustep *next; const char *what; struct uent *e; unsigned was, now; };      /* the states before and after it */
 
 /* ================================================================ cells */
 struct cell *bk_make(struct book *b, int sh, int r, int c)
@@ -429,7 +429,8 @@ int bk_end(struct book *b)
         b->nundo++;
         step_free(b->redo);
         b->redo = 0;
-        b->edits++;
+        u->was = b->edits;
+        u->now = b->edits = ++b->states;
     } else step_free(u);
     e = bk_recalc(b);
     return r ? r : e;
@@ -457,8 +458,8 @@ static const char *back(struct book *b, struct ustep **from, struct ustep **to)
     if (r) b->err = r;
     return u->what;
 }
-const char *bk_undo(struct book *b) { const char *w = back(b, &b->undo, &b->redo); if (w) { b->edits--; b->nundo--; } return w; }
-const char *bk_redo(struct book *b) { const char *w = back(b, &b->redo, &b->undo); if (w) { b->edits++; b->nundo++; } return w; }
+const char *bk_undo(struct book *b) { const char *w = back(b, &b->undo, &b->redo); if (w) { b->edits = b->redo->was; b->nundo--; } return w; }
+const char *bk_redo(struct book *b) { const char *w = back(b, &b->redo, &b->undo); if (w) { b->edits = b->undo->now; b->nundo++; } return w; }
 
 /* ================================================================ what the program asks for */
 static u8 scratch[FX_CODE];             /* a formula being made (never two at once) */

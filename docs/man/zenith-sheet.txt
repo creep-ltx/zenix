@@ -14,8 +14,10 @@ DESCRIPTION
     the window is opened too.
 
     Cells: type, then Return (down), Tab (right) or an arrow. A number may
-    be written 12, 1,234.5, 1 234,5, 3,5 or 12%; a date 2026-12-24 or
-    24/12/2026, a time 13:45; ' before a text keeps it a text ('007). F2,
+    be written 12, 1,234.5, 1 234,5, 3,5 or 12%, and is shown with a
+    decimal point (with a comma in a document Budget made); a date
+    2026-12-24, 24/12/2026 or 24.12.2026, a time 13:45; ' before a text
+    keeps it a text ('007). F2,
     a double click or a click in the field above the cells edits a cell;
     Esc leaves it as it was.
 
@@ -94,15 +96,19 @@ DESCRIPTION
 
     The menus put in and take out rows, columns and sheets, give the
     chosen cells a format and a look, keep rows and columns in view
-    (Freeze: those above and at the left of the cursor) and fit a column
-    to its texts; a column's edge in the header is dragged too, a double
-    click there fits it. Everything done can be undone, step by step.
+    (Freeze: those above and at the left of the cursor, 99 rows and 29
+    columns at most; the same again ends it) and fit a column to its
+    texts; a column's edge in the header is dragged too, a double click
+    there fits it. Every change of the cells and their looks can be
+    undone, step by step. Freeze cannot; it is a change of the document all
+    the same, saved with it.
 
     Cells can have a name: Insert, Name these cells asks for it (letters
     and digits, _ and . after a letter; no name: it is taken away). A
     formula takes it for the cells, =SUM(Food), on any sheet, and Go to
     goes there; the name stands before the field when its cells are
-    chosen. It follows its cells. One area has one name: a new one takes
+    chosen. A name that could be a cell's place (TAX1, R1C1) is refused.
+    It follows its cells. One area has one name: a new one takes
     the old one's place in the formulas too, and a name given to other
     cells takes its formulas along.
 
@@ -234,10 +240,13 @@ FILES
                     the old one's place with its owner and permissions; a
                     link stays a link, the file it leads to is replaced
                     (so for every kind below)
-    NAME.csv        the shown sheet's values, separated as the file was;
-                    numbers in full, formulas and looks left out (said).
+    NAME.csv        the shown sheet's values, separated as the file was
+                    (a new one by commas); numbers in full, formulas and
+                    looks left out (said). A name ending in .txt is
+                    written so too, one ending in .tsv with tabs.
                     Read: , ; tab or | between the values, UTF-8 or
-                    Latin-1; 007 and very long numbers stay texts
+                    Latin-1; 007, very long numbers and everything in
+                    quotes stay texts
     NAME.xlsx, NAME.ods              other programs' documents, written as
                     NAME.new and put in the old one's place
     /usr/lib/zenith-office/pdf       the PDF writer, loaded when needed
@@ -271,10 +280,15 @@ NOTES
     own kind.
 
     At most 1048576 rows, 16384 columns and 250 sheets, as memory allows:
-    a filled cell takes about 20 bytes, a formula about 60 more. A
-    formula is at most 8192 characters, 64 levels deep, with 255
-    arguments; a text 32767 bytes. When memory runs out the step that
-    needed it stops and says so; what was there before stays.
+    a filled cell takes about 20 bytes, a formula about 60 more. A formula
+    is at most 8192 characters, 64 levels deep, with 255 arguments; a text
+    32767 bytes, one inside a formula 255. A document has at most 1000
+    names for cells; a sheet 100 conditions for colours (61 characters
+    each) and 200 charts. Filling takes at most 200000 cells at a time,
+    putting in or taking out 5000 rows or columns. A .zsheet or CSV file
+    larger than 32 MB is not opened, nor one written. When memory runs out
+    the step that needed it stops and says so; what was there before
+    stays.
 
     A filter's list shows the first 5000 different values. A chart has at
     most 64 series and 4096 points in each; a pie shows its first 11

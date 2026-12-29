@@ -11,7 +11,9 @@ DESCRIPTION
     Draws small pictures and AmigaOS bitmap fonts point by point (the
     package zenith-pixel), in a window on Zenith and on the classic
     desktop. FILE is a PNG picture of at most 128 x 128 points, or a font:
-    NAME.font, or the file of one size, NAME/SIZE. Without FILE it begins
+    NAME.font, or the file of one size, NAME/SIZE. NAME.font opens the
+    size nearest 8 lines and names the others it has; open one of those as
+    NAME/SIZE. A file over 1 MB is not opened. Without FILE it begins
     with an empty picture of 32 x 32; File, New picture and New font ask
     for another size.
 
@@ -20,24 +22,27 @@ DESCRIPTION
     Pen         draws in the colour chosen. In a font it turns the point
                 over: a set one is cleared
     Eraser      clears
-    Fill        colours the area of one colour under the pointer
+    Fill        colours the area of one colour under the pointer; in a
+                font a set area is cleared
     Line, Box, Oval
                 from where the button goes down to where it comes up;
                 boxes and ovals are lines, or filled after s
-    Pick        takes the colour under the pointer
+    Pick        takes the colour under the pointer, then the pen is back
 
-    Beside a picture: the usual colours, then the picture's own. The
-    first one is nothing: what is behind the icon shows. A colour can be
-    typed: RRGGBB, with two more digits for how much it covers
-    (RRGGBBAA), or none. Under it the picture as it is, twice and three
-    times as large where there is room, on light and on dark.
+    Beside a picture: the usual colours, then the picture's own (at most
+    16). The first one is nothing: what is behind the icon shows. A colour
+    can be typed: RRGGBB (or RGB), with two more digits for how much it
+    covers (RRGGBBAA), or none. Under it the picture as it is, twice and
+    three times as large where there is room, on light and on dark.
 
     Beside a font: its characters (a click opens one; those the font
     does not have are shaded), then the open one's measures and a line
     of text in the font, which you can change. Width is its points; Moved
     is how far it is drawn to the right of the pen's place (or, below 0,
     to the left); Step is how far the next character is from it. The
-    coloured line is where the letters stand. The last character in the
+    coloured line is where the letters stand; the menu Font moves it up or
+    down (a step back does not undo that) and takes a character out of the
+    font. The last character in the
     list is what is shown for the ones the font lacks.
 
     The keys do everything the mouse does: the arrows move a frame over
@@ -54,7 +59,8 @@ DESCRIPTION
                         each other
     p e f l b o c       pen, eraser, fill, line, box, oval, pick
     s, k                filled or not; to the colour field
-    h v r i             flipped sideways, over, a quarter turned, inverted
+    h v r i             flipped sideways, over, a quarter turned (in a font
+                        only a character as wide as high), inverted
     Shift+arrows        moved a point; what leaves at one side comes in
                         at the other
     Del                 all of it cleared
@@ -108,15 +114,18 @@ NOTES
     A character is at most 64 points wide, a font 4 to 64 lines high. A font
     keeps its height. In a font of one width every step is that width; a
     character made wider than the others makes it one of different widths.
-    Fonts in colour are refused, and a font file over 256 KB is not written.
+    Moved goes from -64 to 64, Step from 0 to 255. Fonts in colour are
+    refused. A font file over 256 KB, or one whose characters take over
+    64 KB, is not written.
     A NAME.font with tags loses them when a size is added to it. What is cut
     or copied stays inside the program.
 
     The display server reads a font when it is chosen: choose it again
     to see a change on the desktop.
 
-    PNG files are written with transparency, 8 bits a colour, whatever
-    they were before.
+    A picture is always written as PNG, whatever its name ends in (.png is
+    added to a name without an ending), with transparency, 8 bits a
+    colour, whatever it was before.
 
 EXAMPLES
     zenith-pixel ~/icons/games.png

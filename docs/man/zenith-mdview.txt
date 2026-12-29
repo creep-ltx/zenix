@@ -24,11 +24,15 @@ DESCRIPTION
     shown in the bar with Copy address (it does not start a browser). The
     pointer over a link shows its target in the status line. Pictures alone
     in their paragraph are drawn at the page's width or smaller, through the
-    picture decoders (/lib/img), while the text is already shown. A file
-    dropped on the window is opened. zenith-files opens .md files with it.
+    picture decoders (/lib/img), while the text is already shown; a picture
+    inside a line of text is its description, a link to the picture. Back
+    remembers 16 documents. A file dropped on the window is opened.
+    zenith-files opens .md files with it.
 
     Find: Ctrl+F (or /) opens a field in the header; the matches are marked,
-    Return goes to the next, Shift+Return to the one before.
+    Return goes to the next, Shift+Return to the one before, round at the
+    ends. A-Z and a-z are the same to it. A phrase that goes over a line's
+    end, or changes its look inside, is not found.
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
     a line), ~/.config/zenith-mdview/keys, written with the built-in keys
@@ -55,16 +59,19 @@ EXIT STATUS
 FILES
     ~/.config/zenith-mdview/keys    the keys
     ~/.config/zenith-mdview/settings
-                                    window W H
+                                    window W H (kept by the program)
 
 NOTES
     The renderer is Zenith's own (display/ztools/mdr.c), shared with
     zenith-help(1); Zenix's Markdown (markdown(1)) lays text out in a
-    terminal's cells, which does not fit proportional fonts. Not drawn: HTML
-    in the file (shown as text), footnotes, a link's title, nested quotes
-    past 32 levels, tables past 16 columns, pictures after the first 8. A
-    file over 4 MB is refused. Remote pictures are not fetched. Text cannot
-    be selected with the mouse.
+    terminal's cells, which does not fit proportional fonts. Not drawn:
+    HTML in the file (shown as text), footnotes, a link's title, nested
+    quotes past 32 levels, tables past 16 columns, pictures after the
+    first 8 (their description is shown), links by reference
+    ([text][name]), a line break made by two spaces. Of a paragraph with
+    more than 768 changes of look the rest is shown in the last one's, its
+    marks with it. A file over 4 MB is refused. Remote pictures are not
+    fetched. Text cannot be selected with the mouse.
 
 SEE ALSO
     markdown(1), zenith-help(1), zenith-view(1), zenith-files(1)

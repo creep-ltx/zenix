@@ -561,6 +561,7 @@ def part_files():
         open(f + ".c", "wb").write(d[:n])
         cut += run("check", "", f + ".c")[0] in ("The document is damaged", "This is not a Sheet document")
     check(cut == len(range(0, len(d), 7)), "files: cut short at %d places, refused each time" % cut)
+    check(run("saved", "") == ["saved state ok"], "files: saved, a step undone and another made: changed, not saved")
     n = os.environ.get("ZOFF_FUZZ", "1500")
     r = run("fuzz", "", f, n, "1") + run("fuzz", "", f, n, "2")
     check(len(r) == 2, "files: 2 x " + n + " damaged copies read, computed, rows put in: no crash (%s)" % ", ".join(r))

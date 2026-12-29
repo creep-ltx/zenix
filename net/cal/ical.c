@@ -238,7 +238,7 @@ static int is_begin(const struct ln *x) { char n[8]; lname(x->s, n, sizeof n); r
 static int is_end(const struct ln *x) { char n[8]; lname(x->s, n, sizeof n); return !strcmp(n, "END"); }
 
 /* ---------------------------------------------------------------- one event read */
-static void untext(char *out, int cap, const char *v)
+static int untext(char *out, int cap, const char *v)        /* -> 1: cut */
 {
     int n = 0;
     for (; *v && n < cap - 1; v++) {
@@ -254,6 +254,7 @@ static void untext(char *out, int cap, const char *v)
     }
     out[n] = 0;
     if (*v) cut_utf8(out, n, *v);
+    return *v != 0;
 }
 static void cpyn(char *d, const char *s, int cap)
 {
@@ -304,7 +305,7 @@ int ical_read(struct cal_ev *e, const char *text, u32 len)
         const char *v = lvalue(x->s);
         if (!strcmp(n, "SUMMARY")) untext(e->summary, sizeof e->summary, v);
         else if (!strcmp(n, "LOCATION")) untext(e->location, sizeof e->location, v);
-        else if (!strcmp(n, "DESCRIPTION")) untext(e->notes, sizeof e->notes, v);
+        else if (!strcmp(n, "DESCRIPTION")) e->notes_cut = untext(e->notes, sizeof e->notes, v);
         else if (!strcmp(n, "UID")) cpyn(e->uid, v, sizeof e->uid);
         else if (!strcmp(n, "RRULE")) { cpyn(e->rrule, v, sizeof e->rrule); rule_of(e, e->rrule); }
     }

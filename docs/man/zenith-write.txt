@@ -24,9 +24,9 @@ DESCRIPTION
 
     Looks of letters (menu Format): bold (Ctrl+B), italic (Alt+I),
     underline (Ctrl+U), strike through, raised, lowered, bigger (Alt+B),
-    smaller (Alt+S), a size in points, the fonts Sans (Go), Serif and
-    Mono, any font by its name, four colours, a marker. They go onto what
-    is chosen, or onto what is typed next.
+    smaller (Alt+S), a size in points (4 to 200, halves too), the
+    fonts Sans (Go), Serif and Mono, any font by its name, four colours, a
+    marker. They go onto what is chosen, or onto what is typed next.
 
     Paragraphs (menu Paragraph): the styles Body (F4), Title (Shift+F4)
     and Heading 1-3 (F5, F6, Shift+F6); bullets (Alt+L) and numbers (Alt+N),
@@ -54,28 +54,32 @@ DESCRIPTION
     Pictures (Insert, Picture; PNG or JPEG) stand in the line like a
     large letter, no wider than the text. Tables (Insert, Table): rows
     and columns of cells with thin lines; Tab goes to the next cell and
-    adds a row after the last one.
+    adds a row after the last one. A table is made with 1 to 100 rows and
+    1 to 12 columns and can grow to 255 rows; no table goes inside a cell.
 
     Find (Ctrl+F, F3 again, Shift+F3 back) looks without regard to
-    capitals. Replace (Ctrl+R) asks for both texts and then at each
-    place: Replace, All or Skip. Undo (Ctrl+Z) and redo (Ctrl+Y) have no
-    limit but memory; letters typed in a row are one step. Copy, cut and
-    paste (Ctrl+C, X, V) carry the looks between office programs and the
+    capitals and goes round at the document's end. Replace (Ctrl+R) asks
+    for both texts and then at each place from the cursor to the
+    document's end: Replace, All or Skip. Undo (Ctrl+Z) and redo (Ctrl+Y)
+    have no limit but memory; letters typed in a row are one step. Copy, cut
+    and paste (Ctrl+C, X, V) carry the looks between office programs and the
     plain text to and from every other program. Word count (Alt+W) counts
     the document and what is chosen; the status line shows the page, the
-    style, the font and the words.
+    style, the font and, in a document of up to 400 paragraphs, the words.
 
-    Spelling (F7): the words the dictionary does not know get a wavy line
-    a moment after they are typed. F8 goes to the next one; Shift+F7
-    shows what the word could be, its number takes one; Alt+A adds the
-    word to the user's own list. The language (Swedish or English, menu
-    Spelling) is the document's; a dictionary is a package of its own
+    Spelling is off until F7 turns it on (F7 again: off): the words the
+    dictionary does not know get a wavy line a moment after they are
+    typed, at most 24 in a paragraph. F8 goes to the next one; Shift+F7
+    shows what the word could be (at most nine), its number takes one;
+    Alt+A adds the word to the user's own list; these three turn the
+    spelling on too. The language (Swedish or English, menu Spelling) is
+    the document's, English in a new one; a dictionary is a package of its own
     (zenith-spell-sv, zenith-spell-en). Swedish words put together
     (sjukhus, husbil) are known when their parts are.
 
     View: the paper's width fitted to the window (Alt+F), the text's
-    width fitted (Alt+X: the usual on a screen of 640 pixels), 100, 150
-    and 200 per cent; the ruler (F9) and the tools (F10) shown or not.
+    width fitted (Alt+X: the usual on the chipset's screens), 100, 150 and
+    200 per cent; the ruler (F9) and the tools (F10) shown or not.
 
     PDF (Ctrl+P) is how a document is printed: the pages as the window shows
     them, the fonts inside the file. Alt+V saves for Word, Alt+Q for
@@ -105,7 +109,7 @@ FILES
     NAME.docx, NAME.odt              other programs' documents (see NOTES)
     NAME.md         Markdown: headings, lists, bold, italic and `mono`
                     are read and written; the other looks are left out
-                    (said)
+                    (said). See NOTES
     NAME.txt        plain text, a paragraph a line, UTF-8 (Latin-1 is
                     read)
     /usr/lib/zenith-office/wpdf      the PDF writer, loaded when needed
@@ -119,7 +123,8 @@ FILES
                                      serif and serif-bold when installed
     ~/.config/zenith-write/keys      the keys
     ~/.config/zenith-write/settings  ruler yes|no, tools yes|no, zoom
-                                     width|text|PERCENT, spelling yes|no,
+                                     width|text|PERCENT (50-300),
+                                     spelling yes|no,
                                      autosave MINUTES (0-60),
                                      window W H (kept by the program)
     ~/.config/zenith-write/words     the user's own words, one a line
@@ -146,7 +151,10 @@ NOTES
 
     A paragraph holds at most 65000 bytes; a longer one of a file is cut
     in two, and said. A document has at most 64 named styles and 32
-    fonts' names. A paragraph has 8 tab stops; all of them set text to
+    fonts' names. A part of a header or footer holds 79 bytes, a picture's
+    file 8 MB. A .zwrite, .md or .txt file over 32 MB is not opened. The
+    first row of a document that begins with a table cannot be deleted.
+    A paragraph has 8 tab stops; all of them set text to
     their right. When memory runs out the step that needed it stops and
     says so; what was there before stays.
 
@@ -157,6 +165,12 @@ NOTES
     Go, and its lines and pages then break at other places than in the
     program that made it. The fonts' names are kept in the file.
 
+    Markdown is written with the title as a heading of the first level, so
+    it comes back as Heading 1; pictures are left out and a table's cells
+    become paragraphs. Read from a .md file are headings (deeper than
+    three levels as Heading 3), lists, code, bold, italic and mono; its
+    tables, links, pictures and quotes stay the text they are written as.
+
     From .docx and .odt are kept: paragraphs with their named styles,
     fonts' names, sizes, bold, italic, underline, strike, raised and
     lowered, colours and marker, alignment, indents, spacing, tab stops,
@@ -166,8 +180,12 @@ NOTES
     opened and again before it is written over: footnotes, comments,
     tracked changes (the text as it would be when accepted is kept),
     text boxes and drawings, columns, sections with another paper, other
-    fields, pictures beside the text (they are put in the line), merged
-    cells, tables inside tables, formulas. Word's old .doc and files
+    fields (their last text is kept), pictures beside the text (they are
+    put in the line), pictures of other kinds, merged cells, cells' own
+    borders and colours, tables inside tables, links' targets, a table of
+    contents' links, capitals made by a style, lists' own numbering
+    styles, more than a line in a header or footer, tab stops of other
+    kinds, formulas and objects, styles beyond 64. Word's old .doc and files
     locked with a password are not read.
 
     The spelling checker reads Hunspell's dictionaries but is not

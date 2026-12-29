@@ -380,7 +380,12 @@ static void run_add(u32 off, u32 n, int st, int link)
     if (!n) return;
     if (nrun && runs[nrun - 1].st == st && runs[nrun - 1].link == link && runs[nrun - 1].off + runs[nrun - 1].n == off &&
         runs[nrun - 1].n + n < 60000) { runs[nrun - 1].n = (u16)(runs[nrun - 1].n + n); return; }
-    if (nrun >= NRUN) { if (nrun) runs[nrun - 1].n = (u16)(runs[nrun - 1].n + 0); return; }
+    if (nrun >= NRUN) {                 /* no room for another look: the rest in the last one's, its marks shown, but no text lost */
+        if (off < runs[nrun - 1].off) return;       /* (a note's own text: its place in the pool is another) */
+        u32 all = off + n - runs[nrun - 1].off;
+        runs[nrun - 1].n = (u16)(all > 60000 ? 60000 : all);
+        return;
+    }
     runs[nrun++] = (struct run){ off, (u16)(n > 60000 ? 60000 : n), (u8)st, (short)link };
 }
 static int punct(char c) { return c && strchr("\\`*_{}[]()#+-.!|~<>\"'", c) != 0; }
