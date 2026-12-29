@@ -47,7 +47,9 @@ DESCRIPTION
 
     The keys do everything the mouse does: the arrows move a frame over
     the picture, Space draws there; with a line, a box or an oval the
-    first Space begins it and the next ends it, Esc lets it go.
+    first Space begins it and the next ends it, Esc lets it go. The
+    mouse's wheel over the picture makes it larger and smaller, the point
+    under the pointer kept in its place.
 
     Ctrl+N, Alt+N       a new picture, a new font
     Ctrl+O, Ctrl+S, Ctrl+A, Ctrl+W

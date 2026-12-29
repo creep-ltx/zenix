@@ -38,7 +38,7 @@ opencal() { printf 'moveto %s 12\nleft 1\nleft 0\nsleep 300\nmoveto %s\nsleep 50
     echo session; echo "moveto 300 590"; echo "sleep 1500"
     echo "dump /root/zc/c0.raw"; echo "sleep 150"; echo "dump /root/zc/c1.raw"
     opencal 780 "300 590"; echo "dump /root/zc/c2.raw"
-    printf 'key 0x4E\nkey 0x4E\nsleep 60\nkey 0x4D\nsleep 60\nkey 0x4E 0x60\nsleep 60\nkey 0x14\nsleep 60\nkey 0x45\nsleep 100\n'
+    printf 'key 0x4E\nkey 0x4E\nsleep 60\nkey 0x4D\nsleep 60\nkey 0x4E 0x60\nsleep 60\nkey 0x14\nsleep 60\nmoveto 700 120\nwheel -1\nsleep 60\nkey 0x14\nsleep 60\nkey 0x45\nsleep 100\n'
     opencal 780 "400 590"; printf 'left 1\nleft 0\nsleep 100\n'
     theme 1; opencal 780 "300 590"; echo "dump /root/zc/c3.raw"; printf 'key 0x45\nsleep 100\n'
     theme 2; opencal 780 "300 590"; echo "dump /root/zc/c4.raw"; printf 'key 0x45\nsleep 100\n'
@@ -176,6 +176,7 @@ grep -aq 'day 2026-12-17 chosen, 1 events' "$L" && grep -aq 'day 2026-12-24 chos
     grep -aq 'zenith: calendar 2027-01 shown, day 2027-01-24 chosen' "$L" &&
     [ "$(grep -ac 'zenith: calendar 2026-12 shown, day 2026-12-15 chosen, 3 events' "$L")" -ge 2 ]
 check "Right, Right (the 17th), Down (the 24th: Christmas Eve and the stand-up), Shift+Right (January 2027), t (back to today)" $?
+grep -aq 'zenith: calendar 2026-11 shown' "$L"; check "the mouse's wheel over it: a month back (2026-11)" $?
 [ "$(grep -ac 'zenith: calendar closed' "$L")" -ge 4 ] && [ "$(grep -ac 'zenith: calendar open at' "$L")" -ge 4 ]
 check "Esc, a click on the desktop and the theme menus closed it each time" $?
 for d in c2:daylight c3:heritage c4:undercity; do

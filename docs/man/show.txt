@@ -66,8 +66,9 @@ KEYS
 
 MOUSE
     A left click shows the next picture, Shift and a click the
-    previous. The bar's menu Show has Next, Previous, Fit or real size,
-    Dither, Own screen, Keys and Quit.
+    previous. The wheel moves up and down in a picture taller than what
+    shows it, an eighth of that a step. The bar's menu Show has Next,
+    Previous, Fit or real size, Dither, Own screen, Keys and Quit.
 
 OPTIONS
     -K      write the built-in keys to standard output, as the keys

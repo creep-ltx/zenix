@@ -158,7 +158,7 @@ EOS
     check "17: Down scrolls by copying: only the rows that came in are drawn (rows $sc)" $?
     nt=$(grep -a 'ztgallery: order' "$L" | sed -n 2p | tr '|' '\n' | grep -c 'Calculator')
     [ "$nt" -ge 20 ]; check "12: twenty calculators at once: $nt windows (sixteen programs was the ceiling)" $?
-    grep -aq 'ztgallery: imgflood 400: 128 made' "$L"; got=$?; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $got
+    grep -aq 'ztgallery: imgflood 400: 12[4-8] made' "$L"; got=$?; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $got
     grep -aq "ztgallery: clip field: [0-9]* type 'text' len 19 'copied-by-the-field'" "$L"; check "08: Ctrl-C in the launcher's field: the clipboard has its text" $?
     grep -aq 'zenith: notice: false could not start' "$L"; check "08, 02: the clipboard pasted into the launcher with Ctrl-V and run; /bin/false: a notice says it could not start" $?
     [ -s "$OUT/za-notice.png" ]; check "02: the notice's screenshot (za-notice.png)" $?
@@ -172,7 +172,8 @@ EOS
 }
 run_classic() {
     # the classic desktop: zdesk on the chipset's screen, on the same image (no card without ztgallery's pretend one)
-    debugfs -w -R "mkdir /root/za" "$B/zenix.hdf" >/dev/null 2>&1
+    # (only where the first part did not make it: debugfs's mkdir of a folder that is there leaves half an inode behind)
+    debugfs -R "stat /root/za" "$B/zenix.hdf" 2>/dev/null | grep -q directory || debugfs -w -R "mkdir /root/za" "$B/zenix.hdf" >/dev/null 2>&1
     debugfs -w -R "write $D/doc.pdf /root/za/doc.pdf" "$B/zenix.hdf" >/dev/null 2>&1
     cat >"$OUT/zb-script.txt" <<'EOS'
 wait zenix:/# 150

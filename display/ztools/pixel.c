@@ -486,8 +486,22 @@ static void stroke_end(void)
 }
 static int view_input(struct zt_w *w, const struct dpyev *e)
 {
-    int x, y, on;
+    int x, y, on, d = keys_wheel(e);
     (void)w;
+    if (d) {                            /* (D135) the wheel: nearer or further, the pixel under the pointer kept there */
+        if (drawing) return 1;
+        at_of(e, &x, &y);
+        zoom = d < 0 ? z + (z >= 12 ? 4 : z >= 6 ? 2 : 1) : z - (z > 12 ? 4 : z > 6 ? 2 : 1);
+        if (zoom < 1) zoom = 1;
+        if (zoom > 40) zoom = 40;
+        z = zoom;
+        say("the wheel: %d times as large, the pixel %d,%d kept", z, x, y);
+        vx = x - (e->x - view->x) / z;
+        vy = y - (e->y - view->y) / z;
+        fit();
+        changed();
+        return 1;
+    }
     if (e->type != EV_BUTTON && e->type != EV_MOTION) return 0;
     on = at_of(e, &x, &y);
     if (e->type == EV_BUTTON && !(e->code & 0x80)) {

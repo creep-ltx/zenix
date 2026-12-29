@@ -305,7 +305,17 @@ static void paint_side(struct zt_w *w, int x0, int y0, int ww, int hh)
 static void go_page(long pg, int at_end);
 static int side_input(struct zt_w *w, const struct dpyev *e)
 {
-    if (!have || e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
+    if (!have) return 0;
+    int d = keys_wheel(e);
+    if (d) {                            /* (D135) the wheel: a page's picture a step */
+        int rh = th_h(), most = (int)P.npages * rh - w->h, was = side_top;
+        side_top += d / 3 * rh;
+        if (side_top > most) side_top = most;
+        if (side_top < 0) side_top = 0;
+        if (side_top != was) { zt_draw(w); say("sidebar at page %d", side_top / rh + 1); }
+        return 1;
+    }
+    if (e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
     u32 pg = (u32)((e->y - w->y + side_top) / th_h());
     if (pg < P.npages) go_page((long)pg, 0);
     return 1;
@@ -451,8 +461,10 @@ static void find_next(int dir)
 {
     if (!have || !findbuf[0]) return;
     if (nmatch && curmatch + dir >= 0 && curmatch + dir < nmatch) { curmatch += dir; show_match(); return; }
-    for (u32 k = 1; k < P.npages; k++) {        /* the next page with a match (its text read as its list is made) */
-        long pg = ((long)page + (long)(dir > 0 ? k : P.npages - k)) % (long)P.npages;
+    long from = (long)page;
+    for (u32 k = 1; k <= P.npages; k++) {       /* the next page with a match (its text read as its list is made), this
+                                                 * one's first again when no other has any */
+        long pg = (from + (long)(dir > 0 ? k : P.npages - k)) % (long)P.npages;
         page = (u32)pg;
         top = 0;
         relay(0);
@@ -581,7 +593,11 @@ static int keyhook(struct dpyev *e)
 {
     if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
         return 0;
-    int k = keys_code(e);
+    int k = keys_code(e), d = keys_wheel(e);
+    if (d && e->x >= view->x && e->x < view->x + view->w && e->y >= view->y && e->y < view->y + view->h) {
+        scroll_by(d * zt_font[ZF_UI].height);   /* (D135) the wheel: at a page's end the next one */
+        return 1;
+    }
     if (!k) return 0;
     if (win->focus == page_f) {         /* the page field: digits, Return goes there, Esc leaves */
         if (k == 13 || k == 27) {

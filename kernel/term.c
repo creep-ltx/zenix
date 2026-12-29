@@ -856,6 +856,7 @@ void term_redraw(void)
 
 /* the console on the screen asked for cursor-key mode (kbd.c sends ESC O A for the arrows then) */
 int term_ckm(void) { return wsp[con_cur] ? wsp[con_cur]->ckm : 0; }
+int term_second(void) { return wsp[con_cur] && wsp[con_cur]->under; }  /* a full-screen program has the second screen */
 
 /* ---- scrolling inside the region ---- */
 

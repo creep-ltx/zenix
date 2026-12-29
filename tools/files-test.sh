@@ -124,6 +124,7 @@ EOS
 echo "send echo st-27; grep 'say: keys' /tmp/f.log | cat\\r"; echo "sleep 2"
 typ w; st 28
 typ J; st 46 12
+key "7b"; st 50 12; key "7a"; st 51 12       # the mouse's wheel (DESIGN D135): three down, three up
 typ G; echo "sleep 3"; st 29; echo "shot bigend"
 cat <<'EOS'
 send echo st-30; grep '^files: (window|folder)' /tmp/f.log | cat; ps | grep files | cat; ls -l /bin/files\r
@@ -192,6 +193,7 @@ s26=$(after 26); echo "$s26" | grep -qx 'gg top' && [ "$(echo "$s26" | grep -x '
 rc=$?; check "q: files ended; ~/.config/files/keys written with the built-in keys ($(echo "$s26" | grep -x '[0-9]*' | tail -1) lines)" $rc
 after 27 | grep -q 'say: keys: line [0-9]*: unknown action frob'; check "the keys file changed: its bad line said at the start" $?
 hascur 46 f109 && after 46 | grep -q 'row 20:  f125 '; check "J: half a page (the cursor on f109), the rows scrolled in drawn (row 20 f125)" $?
+hascur 50 f111; r1=$?; hascur 51 f109; r2=$?; check "the wheel: three entries down and up again ($(cur 50); $(cur 51))" $((r1 | r2))
 hascur 28 f10; check "... its new key w moves down (f1 -> f10, by name)" $?
 s30=$(after 30)
 echo "$s30" | grep -q '^files: folder /tmp/big: 500 entries in'; check "/tmp/big: 500 entries" $?

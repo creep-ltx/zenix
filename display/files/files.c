@@ -1314,17 +1314,22 @@ static void draw_help(void)
     draw_status();
     dpy_flush();
 }
-static void help_key(int k)
+static void help_go(int d)
 {
     int n = rows - 2;
-    if (k == 'j' || k == KM_DOWN) help_top++;
-    else if (k == 'k' || k == KM_UP) help_top--;
-    else if (k == ' ' || k == KM_SDOWN) help_top += n;
-    else if (k == KM_SUP) help_top -= n;
-    else { mode = M_LIST; draw_all(); return; }
+    help_top += d;
     if (help_top > nbinds - n) help_top = nbinds - n;
     if (help_top < 0) help_top = 0;
     draw_help();
+}
+static void help_key(int k)
+{
+    int n = rows - 2;
+    if (k == 'j' || k == KM_DOWN) help_go(1);
+    else if (k == 'k' || k == KM_UP) help_go(-1);
+    else if (k == ' ' || k == KM_SDOWN) help_go(n);
+    else if (k == KM_SUP) help_go(-n);
+    else { mode = M_LIST; draw_all(); }
 }
 
 /* ================================================================ actions */
@@ -1431,6 +1436,19 @@ static void key(const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;
+    int d = keys_wheel(e);              /* (D135) the wheel: the list with its cursor, or the keys */
+    if (d) {
+        if (mode == M_HELP) help_go(d);
+        else if (mode == M_LIST) {
+            int old = L.cur;
+            mtop = L.top;
+            msg[0] = 0;
+            L.cur += d;
+            L.top += d;
+            moved(old);
+        }
+        return;
+    }
     if (mode == M_LINE) { line_key(e); return; }
     int k = key_code(e);
     if (!k)

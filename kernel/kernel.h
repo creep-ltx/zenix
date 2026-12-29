@@ -327,6 +327,7 @@ u32 term_write_some(int con, const char *s, u32 n, u32 max);  /* tty_write: may 
                                                  * run (D20 6); never inside a UTF-8 character: then up to max (D28 4) */
 void term_scroll_view(int delta);       /* Shift+Up/Down: scrollback */
 int term_ckm(void);                     /* the console on the screen wants ESC O A arrows (DECCKM) */
+int term_second(void);                  /* ... shows a full-screen program: the second screen (D14 12) */
 int term_size(int con);                 /* console con's rows << 16 | columns (D133: each has its own) */
 int term_page(void);                    /* the shown console's rows but one */
 void con_switch(int con);               /* show console con (1..NCONS); an unused one asks init for a login */
@@ -1324,6 +1325,7 @@ int gfx_diwv(void);                     /* the display window's first line */
 void gfx_geom(u16 *w, u16 *h);          /* the screen in hires pixels and lines */
 int gfx_aga(void);
 void gfx_topaz(u8 *dst);                /* the console's Topaz 8: 224 glyphs (Latin-1 32-255) of 8 bytes */
+void kbd_wheel(int n);                  /* the wheel on a text console, n steps up (D135) */
 u16 kbd_qual(void);                     /* the qualifiers held now (GQ_* bits, no buttons) */
 void input_wheel_ask(int busy);         /* the scroll wheel (D135): asked at the vertical blank, read by timer B */
 int input_wheel_isr(void);

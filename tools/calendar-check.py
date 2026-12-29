@@ -83,7 +83,8 @@ def script(port):
     s += key(LEFT, 100) + key(DEL, 400) + key(DEL, 10000)  # yesterday's first event (the dentist) deleted
     s += typ("w") + ["sleep 300"] + dump("week")
     s += typ("d") + ["sleep 300"] + dump("day")
-    s += typ("m") + ["sleep 300"]
+    s += typ("m") + ["sleep 300", "moveto %d %d" % (W // 2, H // 2), "wheel -1", "sleep 500", "wheel 1", "sleep 500"]    # (D135)
+    s += typ("t") + ["sleep 300"]
     # a subscription (c, s): a name and its address
     s += typ("c") + ["sleep 300"] + dump("cals") + typ("s") + ["sleep 300"]
     s += typ("Holidays") + key(TAB) + typ(url + "feeds/holidays.ics")
@@ -142,6 +143,7 @@ def checks(out, serial_path, srv):
     check("keyring: open" in after(log, 1), "login unlocked the keyring")
     check("zenith-calendar: made the calendar personal" in zc and re.search(r"window shown: 9\d\d x \d+", zc) is not None,
           "first start: a local calendar made, the window shown")
+    check(len(re.findall(r"zenith-calendar: showing [A-Z][a-z]+ \d{4}$", first, re.M)) >= 2, "the mouse's wheel over the month: a month back and on")
     check("zenith-calendar: account form shown" in first and
           re.search(r"account added: cloud, https://rsa\.test:\d+/, user alice", first) is not None,
           "the account form: the server and the user name written")

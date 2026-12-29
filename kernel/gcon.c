@@ -553,8 +553,10 @@ static __attribute__((noinline)) s32 axis(s32 p, s32 d, const struct gcon *g, u3
 void gcon_vblank(void)
 {
     struct gcon *g = gc;
-    if (!g || g->state == G_AWAY)
+    if (!g || g->state == G_AWAY) {
+        input_wheel_ask(gtimer_busy());         /* (the text consoles have the wheel, and no pointer) */
         return;
+    }
     s32 dx, dy;
     u32 b;
     input_poll();                       /* (the counters' read is atomic: the tick reads them too) */
@@ -590,8 +592,10 @@ void gcon_work(void)
             con_show(to);
     }
     struct gcon *g = gc;
-    if (!g || g->state == G_AWAY)
+    if (!g || g->state == G_AWAY) {
+        kbd_wheel(input_wheel());
         return;
+    }
     if (g->state == G_RELEASING && (s32)(ticks - g->deadline) >= 0) {
         kprintf("display: pid %d did not let go of console %d within 1 s: switched anyway\n", g->pid, g->con);
         g->forced = 1;

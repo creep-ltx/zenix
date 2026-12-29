@@ -304,7 +304,7 @@ gfx      10500   2460
 row7      2150      0
 term     19300    460
 confont   3400     32
-kbd       4300    450
+kbd       4500    450
 ipc       5250   3300
 svc       5600   1420
 seg       1550    440
@@ -317,7 +317,7 @@ zine      2350     16
 gfpu        300      0
 crashlog    400      0
 cache     1800     32
-gcon      5450     17
+gcon      5500     17
 # 2026-12-27: chips + 50, the busy machine's wait for the next frame (D69 5.4).
 chips     7050     80
 card      4000     96
@@ -347,5 +347,6 @@ embed    55000      0
 # 2026-12-29 (d57 23.47: a guest's stray reads shown as empty): signal 4,650 -> 4,850, TOTAL 278,200 -> 278,400.
 # 2026-12-29 (D135: the mouse's scroll wheel, asked at the vertical blank, read by CIA-A's timer B): input 600 -> 1,050
 # (1,036), TOTAL 278,400 -> 278,900; the RAM floppy's RAM disk 606 -> 605 KB for its ROOM.
-TOTAL   278900
+# 2026-12-29 (D135: the wheel on the text consoles too): kbd 4,300 -> 4,500, gcon 5,450 -> 5,500, TOTAL 278,900 -> 279,150.
+TOTAL   279150
 ROOM       800

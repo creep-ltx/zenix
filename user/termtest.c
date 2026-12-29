@@ -359,6 +359,20 @@ static int rawkeys(void)
     keys_give("\x31", 1, "z", 1, "raw keys: z down, no up");
     sys_sleep(100);
     keys_give("\xb1", 1, "", 0, "raw keys: ... does not repeat after its call (1 s later)");
+    /* DESIGN D135: the mouse's wheel (0x7A up, 0x7B down): the scrollback, nothing typed; on the second screen the
+     * arrows, three a step, as the program's cursor-key mode has them */
+    for (int i = 0; i < 100; i++) out("wheel\r\n");
+    keys_give("\x7a", 1, "", 0, "the wheel up: nothing typed");
+    conread(1, &h, 0, 0);
+    ck(h.flags & CONRD_BACK, "the wheel up: ... the scrollback shown", h.flags);
+    keys_give("\x7b", 1, "", 0, "the wheel down: nothing typed");      /* (a step a call: one ends early after a redraw) */
+    conread(1, &h, 0, 0);
+    ck(!(h.flags & CONRD_BACK), "the wheel down: ... the last lines again", h.flags);
+    out(ESC "[?1049h");
+    keys_give("\x7a", 1, "\x1b[A\x1b[A\x1b[A", 9, "the wheel up on the second screen: three arrows");
+    out(ESC "[?1h");
+    keys_give("\x7b", 1, "\x1bOB\x1bOB\x1bOB", 9, "the wheel down there in cursor-key mode");
+    out(ESC "[?1l" ESC "[?1049l");
     ck(sys_coninput(1, CONI_RAW, "\x20\x78", 2) == -EINVAL && sys_coninput(1, CONI_RAW, "\xf9", 1) == -EINVAL,
        "raw keys: the reset warning and status codes refused", 0);
     keys_give("", 0, "", 0, "raw keys: ... and nothing of that call typed");

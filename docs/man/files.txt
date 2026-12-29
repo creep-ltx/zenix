@@ -16,7 +16,8 @@ DESCRIPTION
     menu's Files and the desktop's Files icon start it. Its keys are
     Ahiru's (ahiru(1)), and the mouse works too: a click picks a row, a
     second click on it within half a second opens it, Shift and a click
-    marks it. The bar shows its menus, Files and Edit.
+    marks it, the wheel moves through the list, three entries a step (and
+    through the help). The bar shows its menus, Files and Edit.
 
     A window 72 columns wide or more (zoomed, or a wide screen) shows the
     parent folder on its left; a click there goes to that folder. Names

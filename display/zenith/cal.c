@@ -672,7 +672,9 @@ void cal_event(const struct dpyev *e)
     case EV_KEY: {
         if (e->code & 0x80)
             break;
-        int k = keys_code(e);
+        int k = keys_code(e), d = keys_wheel(e);
+        if (d)                          /* (D135) the wheel: a month a step */
+            move_months(d / 3);
         if (!k)
             break;
         const struct kbind *b;

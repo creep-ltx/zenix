@@ -19,7 +19,8 @@ DESCRIPTION
     hours as rows, all-day events on top, three rows of them and then
     "+N", events at the same time side by side; Up, Down and the wheel
     scroll the hours, a mark at the edge tells of events above or below).
-    Month, Week and Day choose; < and > go back and forward; Today comes
+    Month, Week and Day choose; < and > go back and forward, in the
+    month view the wheel too; Today comes
     back. A click on a day chooses it, a double click on a day of the
     month shows that day, a double click on an hour makes an event
     there; a click on an event opens it.

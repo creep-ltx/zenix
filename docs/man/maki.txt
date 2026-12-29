@@ -80,9 +80,9 @@ EXIT STATUS
 
 NOTES
     Maki does not replace less and more: all three are there. There is no
-    mouse (so no wheel). A terminal window's new size is followed (the
-    text console never changes size). Ctrl+C is a key here, never a
-    signal: a long search cannot be stopped by it.
+    mouse; its wheel comes as the arrow keys. A terminal window's new size
+    is followed (the text console never changes size). Ctrl+C is a key
+    here, never a signal: a long search cannot be stopped by it.
     A soft link in a directory's list shows as what it points to. Some
     messages keep the AmigaOS words of the original. A path is at most
     255 bytes (PATH_MAX). Of one line only the first 32 KB are shown,

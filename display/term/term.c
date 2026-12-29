@@ -9,6 +9,7 @@
 #include "../display.h"
 #include "model.h"
 #include "tio.h"
+#include "../keys.h"
 
 static struct dpyfont F;                /* the cells' font */
 static int cw = 8, ch = 8;              /* a cell's pixels */
@@ -226,7 +227,13 @@ static void colours(void)
 /* ---- keys, as kernel/kbd.c sends them to a raw-mode program (tio.c) ---- */
 static void key(const struct dpyev *e)
 {
-    int c = e->code;
+    int c = e->code, d = keys_wheel(e);
+    if (d) {                            /* (D135) the scrollback; a full-screen program gets the arrows */
+        if (!m_second()) { m_scrollback(-d); dpy_flush(); return; }
+        for (; d; d += d < 0 ? 1 : -1)
+            to_pty(m_ckm() ? d < 0 ? "\33OA" : "\33OB" : d < 0 ? "\33[A" : "\33[B", 3);
+        return;
+    }
     if (!(c & 0x80) && (c == 0x4C || c == 0x4D) && (e->qual & (GQ_LSHIFT | GQ_RSHIFT))) {
         m_scrollback(c == 0x4C ? 1 : -1);   /* Shift+Up/Down: the scrollback, a line (the console's Amiga+Up) */
         dpy_flush();

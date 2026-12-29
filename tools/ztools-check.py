@@ -251,7 +251,9 @@ def pdf(theme, w, h):
     s = ["run /bin/zenith-pdf -v -at 20 40 -size %d %d /root/zx/test.pdf" % (min(720, w - 40), min(520, h - 70)),
          "sleep 9000"]
     s += dump("pdf-%s-page1" % theme, w, h)
+    s += ["moveto %d %d" % (w // 2 + 60, h // 2)] + ["wheel 8", "sleep 1500"] * 8     # (D135) the wheel: past page 1's end
     s += ctrl("f") + typ("needle\n") + ["sleep 6000"]
+    s += key(0x44, None, 6000)                  # Return again: no other page has it, this page's match once more
     s += dump("pdf-%s-find" % theme, w, h)
     s += key(0x45, None, 300) + key(0x45, None, 300)
     s += typ("+") + ["sleep 4000"]              # zoom in
@@ -457,7 +459,10 @@ def checks(out, serial, tools):
         check(re.search(r"zenith-pdf: opened /root/zx/test.pdf: 2 pages", log) is not None, "pdf: the test PDF opened (2 pages)")
         check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, \d+ characters", log) is not None, "pdf: page 1 read")
         check(re.search(r"zenith-pdf: drawn rows \d+-\d+ of page 1 in \d+ ms", log) is not None, "pdf: page 1 drawn")
-        check(re.search(r'zenith-pdf: find "needle": page 2, 1 matches', log) is not None, "pdf: find went to page 2's match")
+        check("zenith-pdf: page 2 of 2 at" in log.split('zenith-pdf: find "needle"')[0],
+              "pdf: the mouse's wheel scrolled past page 1's end, on to page 2")
+        check(re.search(r'zenith-pdf: find "needle": page 2, 1 matches', log) is not None, "pdf: find showed page 2's match")
+        check('zenith-pdf: find "needle": none' not in log, "pdf: find again with the one match in front: not said to be missing")
         check(re.search(r"zenith-pdf: zoom \d+ % \(set\)", log) is not None, "pdf: zoomed in")
         if os.path.exists(os.path.join(out, "..", "tt.pdf")) or "tt.pdf" in log:
             check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, [1-9]\d+ characters", log) is not None,

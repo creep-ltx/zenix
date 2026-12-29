@@ -37,6 +37,8 @@ def script(part):
         w, h = 800, 600
         # a picture: a box, its inside filled in a colour typed, a line with the mouse, turned back and saved under a name
         s += [run + DIR + "start.png", "sleep 3000"] + dump("rtg-start", w, h)
+        # the mouse's wheel (DESIGN D135): nearer, further, and 0 for the size that fits again
+        s += ["moveto 300 300", "wheel -1", "sleep 300", "wheel 1", "sleep 300"] + typ("0") + ["sleep 300"]
         s += typ("b") + key(RIGHT) * 2 + key(DOWN) * 2 + key(SPACE) + key(RIGHT) * 10 + key(DOWN) * 8 + key(SPACE)
         s += typ("k") + ["sleep 200"] + typ("ff8800\n") + ["sleep 200"] + typ("f") + key(LEFT) * 3 + key(UP) * 3 + key(SPACE, None, 300)
         s += typ("h") + ["sleep 200"] + typ("h") + ["sleep 200"] + typ("p") + drag((250, 420), (330, 440)) + dump("rtg-drawn", w, h)
@@ -157,6 +159,9 @@ def run_check(out, serial, parts):
     if "rtg" in parts:
         pics("rtg", ("start", "drawn", "saved", "font", "new"), 800, 600)
         check(any(x.endswith("start.png: picture 24 x 24") for x in say), "rtg: a picture opened")
+        z = [re.search(r"the wheel: (\d+) times as large, the pixel (\d+,\d+) kept", x) for x in say]
+        z = [(int(m.group(1)), m.group(2)) for m in z if m]
+        check(len(z) == 2 and z[0][0] > z[1][0] and z[0][1] == z[1][1], "rtg: the mouse's wheel, nearer and further about the pixel under the pointer (%s)" % z)
         p, blk, org = got(png, "made.png"), (0, 0, 0, 255), (255, 0x88, 0, 255)
         if p:
             box = all(p[y][x] == (blk if x in (2, 12) or y in (2, 10) else org) for y in range(2, 11) for x in range(2, 13))

@@ -844,7 +844,11 @@ static int rs_input(struct zt_w *w, const struct dpyev *e)
         return 1;
     }
     if (e->type != EV_KEY || (e->code & 0x80)) return 0;
-    int k = keys_code(e);
+    int k = keys_code(e), d = keys_wheel(e) / 3;
+    if (d) {                            /* the wheel (D135): the rows, the chosen one stays */
+        if (rs_top + d >= 0 && rs_top + d <= nrs - RS_ROWS) { rs_top += d; zt_draw(rs_list); }
+        return 1;
+    }
     if (k == ZK_UP) { rs_choose(rs_sel - 1); return 1; }
     if (k == ZK_DOWN) { rs_choose(rs_sel + 1); return 1; }
     if (k == 127) { on_rs_remove(0); return 1; }

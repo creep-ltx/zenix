@@ -277,7 +277,8 @@ and the Linux terminals: what stood on the console before is then there again, w
   unchanged: they draw into the grids in front.
 - Memory only while such a program runs: one more grid (about 10 KB for 80 x 32, plus the high plane when the program
   writes characters beyond Latin-1). None to be had: nothing happens, the program draws over the text as before.
-- The second screen has no scrollback; the scrollback of the main one stays and can be looked at.
+- The second screen has no scrollback; the scrollback of the main one stays and can be looked at (Amiga+Up; the mouse's
+  wheel gives the program on the second screen its arrow keys instead, D135).
 - A change of size meanwhile changes both; the main one's top rows then go into the scrollback, as they would alone.
 - `ESC c`, the console's hang-up and a closed tab give it back too. A program killed with SIGKILL leaves the second screen up
   (as everywhere): `reset` or `printf '\033[?1049l'` brings the text back.

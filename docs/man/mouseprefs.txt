@@ -74,7 +74,8 @@ NOTES
     zdesk applies the file when a session starts and puts back what the
     desktop had when the session ends; the login screen uses the
     desktop's own defaults (100%, low, normal, 0.5 s, the arrow).
-    There is no scroll wheel setting: Zenix reads no wheel yet. The
+    There is no setting for the scroll wheel, which is read by itself
+    (three lines a step; docs/man/zenith.txt says which mice). The
     middle button of a three-button mouse is passed on as button 3.
     The speed and the acceleration are counted per frame: on NTSC (60
     frames a second) the threshold is taken as 5/6 of it.

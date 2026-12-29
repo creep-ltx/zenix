@@ -69,7 +69,9 @@ DESCRIPTION
     The mouse's wheel (a wheel mouse for the Amiga's mouse port that
     speaks the Cocolino protocol: the laser tank mouse, the EZ-Mouse)
     scrolls the list, page or text under the pointer, also in a window
-    without the keys. AmigaOS programs get it as NewMouse's key codes.
+    without the keys. AmigaOS programs get it as NewMouse's key codes. The
+    clock's calendar goes a month a step. On a text console it scrolls
+    back, as Amiga+Shift+Up; a full-screen program there gets the arrows.
 
     The desktop shows the theme's wallpaper: a gradient or a tile, and a
     picture along the bottom of the screen (hills in Daylight, a floor to

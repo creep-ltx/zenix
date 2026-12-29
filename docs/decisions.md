@@ -678,3 +678,7 @@ the Amiga OS partition. And it's the new laser tank mouse with like a sense scro
 can't just click in the scroll bar in the window on an where the scroll bar is not, and have it, you know, move one page up
 or down, and that is quite annoying." Built the same day: DESIGN D135; and a click beside the thumb goes a page on in every
 list, table, the editor and the settings (the view was pulled back to the chosen row before), where the thumb can be dragged.
+
+The same day: "Everything that scrolls should have mouse wheel support. Even the console." So the text consoles too (the
+scrollback; a full-screen program gets the cursor keys), the classic desktop's terminal, files and show, and the last Zenith
+programs that scroll (the PDF viewer, Pixel, the calendars, the browser's list of render servers): DESIGN D135.

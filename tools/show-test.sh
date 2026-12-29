@@ -28,8 +28,8 @@ check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi;
 typ() { python3 tools/keycodes.py -c 40 "$1" | while read -r l; do echo "send gcontest keys $l\\r"; echo "sleep 1"; done; }
 key() { echo "send gcontest keys $1\\r"; echo "sleep ${2:-2}"; }      # raw codes (4e ce Right)
 st() { echo "send t $1 ${2:-6}\\r"; echo "sleep 2"; }  # t: a shell function, defined first
-clk() {         # a left click at screen pixel X, Y (files-test's way: the pointer to the top left, then counts)
-    local x=$(($1 >> 1)) y=$2 m="-128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0" b="0,0,1 0,0,0"
+clk() {         # a left click (or the records $3) at screen pixel X, Y (files-test's way: the pointer to the top left, then counts)
+    local x=$(($1 >> 1)) y=$2 m="-128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0" b="${3-0,0,1 0,0,0}"
     while [ "$x" -gt 0 ] || [ "$y" -gt 0 ]; do
         local dx=$((x > 127 ? 127 : x)) dy=$((y > 127 ? 127 : y))
         m="$m $dx,$dy,0"; x=$((x - dx)); y=$((y - dy))
@@ -71,6 +71,8 @@ typ n; echo "sleep 8"; st 5 4; echo "shot wide"
 typ n; echo "sleep 2"; st 6 2
 typ z; echo "sleep 2"; echo "send w 'real size' \$((40+2))\\r"; echo "wait rdy-42 120"; st 7 3
 key "4e ce" 4; st 8 2; echo "shot pan"
+clk $((IX + 300)) $((IY + 60)) ""               # the wheel (DESIGN D135), the pointer over the picture (no click)
+key "7b" 4; st 20 2; key "7a" 4; st 21 2
 typ d; echo "sleep 2"; echo "send w 'Floyd' \$((40+3))\\r"; echo "wait rdy-43 120"; st 9 3
 typ d; echo "sleep 8"; st 17 3
 typ gg; echo "sleep 8"; st 10 3
@@ -172,6 +174,8 @@ rc=$?; check "n: notes.txt skipped, wide.iff: 8 colours, hires, lace ($(shown 5)
 after 6 | grep -q '^show: say: the last picture'; check "n at the end: the last picture" $?
 shown 7 | grep -q '^show: shown wide.iff 800 x 300 at 0 0 in 616 x 128 (real size)'; rc=$?; check "z: the real size, 800 x 300 ($(shown 7))" $rc
 shown 8 | grep -q '^show: shown wide.iff 800 x 300 at -160 0 in 616 x 128 (real size)'; rc=$?; check "Right: moved left by a quarter of the window, in 16s ($(shown 8))" $rc
+shown 20 | grep -q '^show: shown wide.iff 800 x 300 at -160 -16 in 616 x 128 (real size)' && shown 21 | grep -q ' at -160 0 in '
+rc=$?; check "the wheel: an eighth of the window down, and up again ($(shown 20))" $rc
 after 9 | grep -q '^show: rendered 800 x 300 in [0-9]* ms (Floyd-Steinberg)'; rc=$?; check "d: Floyd-Steinberg ($(after 9 | grep rendered | tail -1))" $rc
 after 17 | grep -q '^show: rendered 800 x 300 in [0-9]* ms (nearest)'; rc=$?; check "d again: the nearest pen ($(after 17 | grep rendered | tail -1))" $rc
 shown 10 | grep -q '^show: shown bars.iff'; check "gg: the first picture again" $?

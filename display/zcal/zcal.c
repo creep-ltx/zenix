@@ -887,7 +887,7 @@ static int cv_input(struct zt_w *w, const struct dpyev *e)
     if (e->type == EV_KEY) {
         if (e->code & 0x80) return 0;
         int d = keys_wheel(e);
-        if (d) { if (view != V_MONTH) act(A_SCROLL, d / 3); return 1; }
+        if (d) { if (view == V_MONTH) step(d / 3); else act(A_SCROLL, d / 3); return 1; }
         const struct kbind *b = keys_find(&zk_keys, keys_code(e), 0);
         if (!b || !b->act) return 0;
         act(b->act, atoi(b->arg));

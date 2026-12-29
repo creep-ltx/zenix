@@ -16,7 +16,8 @@ DESCRIPTION
     are; Ctrl+G or a click on it takes a page number. Find (Ctrl+F) marks
     the matches on the page and goes from page to page with Return or F3,
     round from the last page to the first; A-Z and a-z are the same to it.
-    Scrolling past a page's end goes on to the next one. A file dropped on
+    Scrolling past a page's end, with the mouse's wheel too, goes on to
+    the next one; the wheel over the sidebar scrolls that. A file dropped on
     the window is opened; zenith-files opens .pdf files with it.
 
     The renderer is Zenix's own: the file's cross-reference (tables and

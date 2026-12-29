@@ -534,8 +534,10 @@ static void scr_key(const struct dpyev *e)
     }
     if (e->type != EV_KEY || (e->code & 0x80))
         return;
-    int c = e->ch[0], raw = e->code & 0x7F;
-    if (c == 's' || c == 'q' || raw == 0x45)
+    int c = e->ch[0], raw = e->code & 0x7F, d = keys_wheel(e);
+    if (d)
+        scr_pan(0, d * sh / 24);
+    else if (c == 's' || c == 'q' || raw == 0x45)
         scr_off();
     else if (c == 'n' || c == ' ' || c == 'p' || raw == 0x41) {
         int was = cur;
@@ -590,6 +592,11 @@ static void key(const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;
+    int d = keys_wheel(e);
+    if (d) {                            /* (D135) the wheel: up and down in a picture larger than the window */
+        if (!helping) pan(0, -d * wh / 24);
+        return;
+    }
     int k = keys_code(e);
     if (!k)
         return;

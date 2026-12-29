@@ -753,7 +753,7 @@ speak the Cocolino protocol answer a question instead: the middle button's pin p
 movement lines carry a code while the right button's line is low (Y1 Y0 X1 X0, each pair's high bit folded into its low
 one: 1010 a step up, 1001 a step down; the public AmigaOS driver TankMouse, MIT). A Micromys-kind mouse uses the pot counters
 instead: not read.
-**The kernel asks** (`kernel/input.c`) once a frame while a console is in graphics mode, right after the vertical blank's
+**The kernel asks** (`kernel/input.c`) once a frame, in graphics mode right after the vertical blank's
 reading of the pointer, and CIA-A's timer B's interrupt takes the answer: nothing waits, the cost is one short interrupt
 a frame. While the lines carry the code they are no movement (the next reading takes all of it), and it does not ask
 while a button of that port is down: an ordinary mouse's right button would pass for an answer. A guest of ZINE that has
@@ -765,5 +765,13 @@ ZINE. No new record or event: an older program sees a key it does not know.
 program's own is in front, to it. The kit scrolls the list, table, sheet or document under the pointer, 3 rows a step (a grid of
 icons one row), and gives a canvas the event; the choice stays where it is, seen or not. The pictures' viewer zooms about the
 pointer; the terminal scrolls back, or sends the arrow keys to a full-screen program.
-**The text console** has no wheel (no pointer there). **Not done:** a setting for the rows a step, the wheel's press and
+The PDF viewer's page, at its end, goes on to the next one; Pixel zooms about the pointer; the calendars go a month a step.
+**The text console** (the partner, the same day: "Everything that scrolls should have mouse wheel support. Even the
+console.") has the wheel without a pointer: asked at the vertical blank there too, and a step is three lines of the
+scrollback, as Amiga+Shift+Up. While a full-screen program has the second screen (D14 12) there is no scrollback to see:
+it gets three cursor keys a step, in its cursor-key mode, so `less`, `edit`, `man` and the ported programs scroll without
+knowing of a mouse. A full-screen program that does not ask for the second screen leaves the wheel to the scrollback. Nothing for a
+line being typed: at the prompt the wheel never brings back old commands. The cost there is the same one short
+interrupt a frame. The classic desktop's terminal, files and show have it too.
+**Not done:** a setting for the rows a step, the wheel's press and
 sideways steps, scrolling while a button is held.

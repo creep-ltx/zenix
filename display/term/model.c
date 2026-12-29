@@ -154,7 +154,7 @@ void m_draw_cells(int y, int x0, int x1)
 }
 int m_back(void) { return wsp[m_tab] && wsp[m_tab]->back; }
 int m_ckm(void) { return term_ckm(); }
-int m_second(void) { return wsp[m_tab] && wsp[m_tab]->under; }
+int m_second(void) { return term_second(); }
 void m_scrollback(int d) { term_scroll_view(d); }
 
 /* ---- D70 stage 11: Zenith's terminal reads the model directly (its own scrollback view, selection, rules) ---- */

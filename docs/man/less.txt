@@ -17,6 +17,9 @@ KEYS
     h, F1, Help          help             q, Q, Ctrl+C  quit
     Ctrl+Z               stop the job (fg brings it back)
 
+    The mouse's wheel scrolls, three lines a step (the terminal sends the
+    arrows for it).
+
     A short text is just printed. When the output is not a terminal, less
     acts like cat.
 
