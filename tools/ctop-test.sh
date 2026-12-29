@@ -182,8 +182,8 @@ check(any(re.search(r"[v^] \d+(\.\d)?[KMG]/s +\u2502", x) for x in box(r[1])),
       "during the download: a rate of 1K/s or more, blanks after it", box(r[1])[24:32])
 for i, (k, what) in enumerate((("v", "download"), ("^", "upload")), 2):
     lines = [x for x in box(r[i]) if re.search(re.escape(k) + r" \S", x)]
-    check(len(lines) == 1 and re.search(re.escape(k) + r" 0B/s {10,}\u2502$", lines[0]) is not None,
-          "after it: the %s line at 0B/s with nothing after it but blanks (no leftover of the longer rate)" % what,
+    check(len(lines) == 1 and re.search(re.escape(k) + r" \d{1,3}B/s {8,}\u2502$", lines[0]) is not None,
+          "after it: the %s line under 1K/s (a stray packet may leave) with nothing after it but blanks (no leftover of the longer rate)" % what,
           lines)
 sys.exit(1 if bad else 0)
 PY
