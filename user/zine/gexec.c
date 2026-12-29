@@ -106,49 +106,50 @@ static u32 room(u32 step, int chip)
     return held > step ? held : step;
 }
 static u8 said_mem;
+/* no new arena: what is left in the old ones, chip RAM too for a block that may lie anywhere */
+static u32 left(u32 size, u32 attrs)
+{
+    u32 r = zm_alloc(size, attrs);
+    if (!r && !said_mem++)
+        gx_say("no memory for %u bytes (%s)", size, attrs & MEMF_CHIP ? "chip" : "any");
+    return r;
+}
 zu32 zx_AllocMem(zu32 size, zu32 attrs)
 {
     if (!size || size > 0x7FFFFFF0u)
         return 0;
-    u32 r = zm_alloc(size, attrs);
+    int chip = (attrs & MEMF_CHIP) != 0;
+    /* a block that may lie anywhere: fast RAM as long as Zenix has some, not the room left beside a chip block (23.36) */
+    u32 want = chip || nofast ? attrs : attrs | MEMF_FAST, kind = chip ? MEMF_CHIP : MEMF_FAST;
+    if (chip && (attrs & MEMF_FAST) && !nofast)
+        return 0;                       /* (no memory is both) */
+    u32 r = zm_alloc(size, want);
     if (r)
         return r;
-    int chip = (attrs & MEMF_CHIP) != 0;
-    if (chip && (attrs & MEMF_FAST))
-        return 0;
     u32 step = chip ? chip_step : fast_step;
     int few = slots_free() <= FEW;
     if (size > step / 2 && few) {       /* an arena big enough for the block and what follows it, rather than a region the
                                          * block alone holds */
-        u32 a = (size + 7) & ~7u, kind = chip ? MEMF_CHIP : MEMF_FAST, m = room(step, chip);
-        if (!(a + m > a && region(a + m, kind, 0)) && !(a + step > a && region(a + step, kind, 0)) && !region(a + 64, kind, 0)) {
-            if (!said_mem++)
-                gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
-            return 0;
-        }
-        return zm_alloc(size, attrs);
+        u32 a = (size + 7) & ~7u, m = room(step, chip);
+        if (!(a + m > a && region(a + m, kind, 0)) && !(a + step > a && region(a + step, kind, 0)) && !region(a + 64, kind, 0))
+            return left(size, attrs);
+        return zm_alloc(size, want);
     }
     if (size > step / 2) {              /* a big block: a region of its own */
-        struct zmh *h = region((size + 7) & ~7u, chip ? MEMF_CHIP : MEMF_FAST, 1);
-        if (!h) {
-            if (!said_mem++)
-                gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
-            return 0;
-        }
+        struct zmh *h = region((size + 7) & ~7u, kind, 1);
+        if (!h)
+            return left(size, attrs);
         if (attrs & MEMF_CLEAR)
             zmemset((void *)h->lower, 0, (size + 7) & ~7u);
         return h->lower;
     }
-    if (!(few && region(room(step, chip), chip ? MEMF_CHIP : MEMF_FAST, 0)) && !region(step, chip ? MEMF_CHIP : MEMF_FAST, 0)) {
-        if (!said_mem++)
-            gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
-        return 0;
-    }
+    if (!(few && region(room(step, chip), kind, 0)) && !region(step, kind, 0))
+        return left(size, attrs);
     if (chip)
         chip_step = chip_step < 262144 ? chip_step * 2 : chip_step;
     else
         fast_step = fast_step < 524288 ? fast_step * 2 : fast_step;
-    return zm_alloc(size, attrs);
+    return zm_alloc(size, want);
 }
 
 void zx_FreeMem(zu32 p, zu32 size)

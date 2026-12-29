@@ -106,6 +106,7 @@ typedef signed char s8;
 #define RP_SIZEOF 100
 #define LY_MinX 16                      /* a Layer's bounds (Rectangle at 16) */
 #define LY_BackFill 118
+#define LY_ClipRegion 126
 /* where a layer's (0,0) is in its BitMap: its bounds less Scroll_X, Scroll_Y (ScrollLayer, or set by the program; 23.15) */
 #define LY_X0(l) (S16(l, LY_MinX) - S16(l, 44))
 #define LY_Y0(l) (S16(l, LY_MinX + 2) - S16(l, 46))
@@ -363,6 +364,7 @@ void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr);
 u8 *gx_rp(struct gw *g);                /* a RastPort of the runtime's own onto g's canvas (pens JAM2, topaz 8) */
 void gx_flush_now(struct gw *g);
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1);  /* a RastPort drew there: its window's rectangle */
+int gx_dot(u8 *rp, int x, int y);       /* WritePixel's short way: 0 drawn and told, -1 outside, 1 not for it */
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1);   /* a BitMap written there: a window's canvas changed */
 u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads);
 extern u8 *gx_req_scr;                  /* the screen gx_open_internal opens on (0: the public one) */
@@ -381,6 +383,7 @@ void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: t
 void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
 extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
 void gx_watch(void);
+extern u32 gx_rest;                     /* gintui.c: ticks until the next picture of a program that polls or calls nothing */
 void gx_button(int up);                 /* gres.c: the left button, for CIA-A's port (23.21) */
 void gx_vecs(void);
 struct blits { u32 n, fa; struct { u32 a, d; } w[30]; };       /* gblit.c: the kernel's struct gblits */

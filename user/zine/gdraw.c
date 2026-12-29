@@ -50,7 +50,10 @@ void g_PolyDraw(u8 *rp, s16 n, const s16 *xy)
 }
 s32 g_WritePixel(u8 *rp, s16 x, s16 y)
 {
-    s32 r = -1;                         /* -1 unless some rectangle of the clip held the pixel */
+    s32 r = gx_dot(rp, x, y);
+    if (r <= 0)
+        return r;
+    r = -1;                             /* -1 unless some rectangle of the clip held the pixel */
     GL_EACH(rp, if (c_WritePixel(rp, x, y) == 0) r = 0);
     gx_drew(rp, x, y, x + 1, y + 1);
     return r;

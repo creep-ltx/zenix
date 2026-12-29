@@ -211,7 +211,7 @@ static void look(void)
     gx_async = 0, busy = 1, looking = tstk != 0;
     sys_sigprocmask(SIG_UNBLOCK, 1u << SIGVTALRM, 0);
     P8(G.exec, ZO_ExecBase_TDNestCnt)++;
-    if ((s32)(gx_now() - gx_shown) >= WATCH)
+    if ((s32)(gx_now() - gx_shown) >= (s32)(gx_rest > WATCH ? gx_rest : WATCH))
         gx_flush_all();
     gx_pump();
     P8(G.exec, ZO_ExecBase_TDNestCnt)--;

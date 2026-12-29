@@ -4368,3 +4368,48 @@ runs a loop and reads the timer; a guest's CIA page is its own memory, where not
 
 **Checks:** `gcalls` ("no Akiko", "a woken task runs"), `ggfx` ("own font", "fine time") and `gsmore` ("window font") in
 `tools/zine-guest-test.sh`; `zcalls` (the three calls) in `tools/zine-emu-test.sh`.
+
+### 23.36 Ordinary memory comes from fast RAM first (2026-12-29)
+
+A guest's chip arena is larger than the block it was made for, and `AllocMem` without `MEMF_CHIP` or `MEMF_FAST` could be given
+the room left in it: slower memory on a real Amiga, and chip RAM that a later chip block then lacked. AmigaOS's own memory
+list puts fast RAM first. So does `zx_AllocMem` now: such a block is asked for as fast, a new fast arena is made before the
+room beside a chip block is used, and chip RAM is taken only when Zenix has no fast RAM left (or the machine has none).
+A block asked for as both chip and fast still gets nothing.
+
+**Check:** `gcalls` "fast first" (part `m` of `tools/zine-guest-test.sh`).
+
+### 23.37 Drawing through graphics.library made faster (2026-12-29)
+
+AIBB beside AmigaOS 3.1 on the same emulated 68040 showed where ZINE's drawing lost: its processor tests ran at about 93% of
+AmigaOS's speed, its drawing tests at 12 to 35%. The program's place was sampled during each test, and what was found:
+
+- **Lines** were drawn a pixel at a time, each with its own clipping and its own walk over the planes. `line` (bdraw.c) now
+  looks at the clip once: a level solid line is a fill, a line wholly inside goes one plane after another with its place
+  and bit carried along (`plane_line`), one wholly outside costs nothing, and only a line that crosses the clip's edge goes
+  the old way. The pixels are the same ones: old and new were compared over six million random lines (every mode, pattern,
+  mask and direction, missing planes, with and without a clip). Shared with whole-machine mode; about 1 KB more code.
+- **Text**: a glyph's bits were gathered one by one and each row of eight pixels clipped by itself. `strip8` clips a strip of a
+  glyph once and draws it a plane at a time (compared with the old way over a million and a half random texts).
+- **Scrolling** a window's own picture up or down went through a copy; the rows now go straight, in the right order.
+- **One pixel** (`WritePixel`) in a window with no clip region and nothing over it takes a short way (`gx_dot`) that looks the
+  window up once. A layer's window is remembered from the last call.
+- **A program's own RastPort without a layer**, on a window's BitMap, marked the whole window as changed at every call. Its
+  coordinates are the canvas's, so the part drawn is marked.
+- **The pause between two pictures** of a program that draws without waiting is twice the last picture's cost, now up to a
+  second (it was half a second, so a large window's pictures took over half the time), and holds also when the alarm shows
+  them (`look`).
+
+| AIBB 6.5, FS-UAE's 68040 (proportions only) | AmigaOS 3.1 | Zenith before | now |
+|---|---|---|---|
+| EllipseTest, seconds | 6.35 | 47.12 | 5.8 to 10.3 |
+| LineTest, lines a second | 1475 | 184 | 825 to 960 |
+| WritePixel, pixels a second | 11630 | 2701 | 6185 to 6308 |
+| TGTest (text), characters a second | 1834 | 568 | 819 |
+
+(The range is how many of the window's pictures fell inside the test.)
+
+**What is left:** showing a large window's picture, which takes the display server longer than the drawing takes the program.
+
+**Checks:** `ggfx` "lines" (150 lines and pixels of every direction, pen and mode, clipped at two edges, beside the same worked out in
+the test; a RastPort without a layer), its "shapes" and "scroll" as before.

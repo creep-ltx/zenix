@@ -170,6 +170,62 @@ static void check_cgx(u8 *rp)
     u32 id = C(Cg, -60, _r[A0] = 0), lk = C(Cg, -168, _r[A0] = (u32)bm);
     ok("cybergraphics says no", !is && dp == bm[5] && id == ~0u && !lk && !C(Cg, -54, _r[D0] = 0x29000), is, dp);
 }
+/* lines and pixels of every direction, pen and mode, some out over the inside's left and top edges, beside the same worked out
+ * here a pixel at a time (23.37: the runtime's quick ways); then pixels through a RastPort of the program's own, no layer */
+#define LW 64
+#define LH 40
+static u8 lines[LH][LW];
+static int want_dot(int x, int y, int p, int mode)
+{
+    if (x < 0 || y < 0)
+        return -1;
+    if (x < LW && y < LH)
+        lines[y][x] = (u8)(mode == 2 ? lines[y][x] ^ ((1 << bm[5]) - 1) : p);
+    return 0;
+}
+static void check_lines(void *rp)
+{
+    static u8 own[100];
+    u32 s = 12345, bad = 0, n = 0, at = 0;
+    apen(rp, 0), rect(rp, 0, 0, LW - 1, LH - 1);
+    for (int i = 0; i < 150; i++) {
+        int v[4], p = (int)(s >> 9 & 3), mode = i % 5 == 4 ? 2 : i % 5 == 3;    /* JAM1, JAM2, COMPLEMENT */
+        for (int k = 0; k < 4; k++)
+            s = s * 1103515245 + 12345, v[k] = (int)((s >> 16) % (k & 1 ? LH + 6 : LW + 10)) - (k & 1 ? 6 : 10);
+        if (i % 7 == 5) v[3] = v[1];
+        if (i % 7 == 6) v[2] = v[0];
+        apen(rp, p);
+        C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = (u32)mode);             /* SetDrMd */
+        if (i % 3 == 2) {
+            s32 r = (s32)C(Gfx, -324, _r[A1] = (u32)rp, _r[D0] = (u32)v[0], _r[D1] = (u32)v[1]);        /* WritePixel */
+            bad += r != want_dot(v[0], v[1], p, mode);
+        } else {
+            C(Gfx, -240, _r[A1] = (u32)rp, _r[D0] = (u32)v[0], _r[D1] = (u32)v[1]);     /* Move, Draw */
+            C(Gfx, -246, _r[A1] = (u32)rp, _r[D0] = (u32)v[2], _r[D1] = (u32)v[3]);
+            int x = v[0], y = v[1], sx = x < v[2] ? 1 : -1, sy = y < v[3] ? 1 : -1, dx = v[2] > x ? v[2] - x : x - v[2], dy = v[3] > y ? y - v[3] : v[3] - y, e = dx + dy, e2;
+            for (;;) {
+                want_dot(x, y, p, mode);
+                if (x == v[2] && y == v[3])
+                    break;
+                e2 = 2 * e;
+                if (e2 >= dy) e += dy, x += sx;
+                if (e2 <= dx) e += dx, y += sy;
+            }
+        }
+        for (int y = 0; i % 10 == 9 && y < LH; y++)
+            for (int x = 0; x < LW; x++)
+                if (pen(x, y) != lines[y][x] && !n++)
+                    at = (u32)(i * 1000000 + x * 10000 + y * 100 + pen(x, y) * 10 + lines[y][x]);
+    }
+    C(Gfx, -198, _r[A1] = (u32)own);                                    /* InitRastPort */
+    *(u32 *)(own + 4) = (u32)bm;
+    apen(own, 2);
+    s32 in = (s32)C(Gfx, -324, _r[A1] = (u32)own, _r[D0] = (u32)(bl + 5), _r[D1] = (u32)(bt + 7));
+    s32 out = (s32)C(Gfx, -324, _r[A1] = (u32)own, _r[D0] = 30000, _r[D1] = 7);
+    ok("lines", !n && !bad && !in && out == -1 && pen(5, 7) == 2, at, bad);
+    C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 1);
+    apen(rp, 0), rect(rp, 0, 0, LW - 1, LH - 1);
+}
 /* a font of the program's own, put on the list by AddFont, named in an IntuiText (AIBB's buttons), and the system time finer than
  * a tick (its clock speeds): 23.35 */
 static void check_ownfont(void *rp)
@@ -540,7 +596,7 @@ int gmain(void)
     ok("area", trr == (u32)tr && ae == 0 && ae2 == 0 && pen(25, 35) == 2 && pen(10, 35) == 1 && pen(25, 20) == 1 &&
        pen(9, 35) == 3 && pen(100, 50) == 2 && pen(100, 65) == 3 && pen(80, 50) == 1,
        (u32)pen(25, 35), (u32)pen(10, 35));
-    *(u32 *)((u8 *)rp + 32) &= ~8u;     /* (the outline off again: RastPort Flags AREAOUTLINE) */
+    *(u16 *)((u8 *)rp + 32) &= (u16)~8u;    /* (the outline off again: RastPort Flags AREAOUTLINE) */
     /* a clip region of two rectangles: a fill across both leaves the gap between them */
     u8 *rg = (u8 *)C(Gfx, -516);
     s16 r1[4] = { 0, 60, 49, 79 }, r2[4] = { 100, 60, 149, 79 };
@@ -578,6 +634,7 @@ int gmain(void)
     C(Gfx, -498, _r[A0] = ras, _r[D0] = 200, _r[D1] = 100);
     check_shapes();
     check_cgx((u8 *)rp);
+    check_lines(rp);
     check_ownfont((u8 *)rp);
     check_blocks();
     check_icon();

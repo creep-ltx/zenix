@@ -8,7 +8,6 @@
 #include "guest.h"
 
 #define LY_bounds 16                    /* MinX, MinY, MaxX, MaxY (the canvas's) */
-#define LY_ClipRegion 126
 #define RG_bounds 0                     /* struct Region: bounds, then the first RegionRectangle at 8 */
 #define RG_First 8
 #define RG_SIZEOF 12

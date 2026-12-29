@@ -335,7 +335,8 @@ static u8 *plane(const u8 *bm, u32 k)  /* 0: no plane (all zeros); -1: all ones 
     return (u8 *)P32(bm, ZO_BitMap_Planes + 4 * k);
 }
 /* src's rectangle (sx, sy, w, h) onto dst at (dx, dy), each clipped to its BitMap and dst also to x0..x1, y0..y1;
- * through a copy of the source when the two overlap. The planes copied */
+ * through a copy of the source when the two overlap, unless they are the same plane's rows moved up or down (a scroll, 23.37:
+ * the rows then go in the order that reads each before it is written). The planes copied */
 static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask,
                 s32 cx0, s32 cy0, s32 cx1, s32 cy1)
 {
@@ -375,15 +376,18 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
         const u8 *src = s;
         u32 spr = sbpr;
         s32 bx = sx, by = sy;
-        if (s && s + (u32)sy * sbpr < d + (u32)(dy + h) * dbpr && d + (u32)dy * dbpr < s + (u32)(sy + h) * sbpr) {
+        int rows = s == d && sbpr == dbpr && sy != dy, down = rows && dy > sy;
+        if (s && !rows && s + (u32)sy * sbpr < d + (u32)(dy + h) * dbpr && d + (u32)dy * dbpr < s + (u32)(sy + h) * sbpr) {
             if (!tmp && !(tmp = (u8 *)gx_alloc(tb * (u32)h, MEMF_PUBLIC)))
                 return n;               /* (out of memory: the rest left) */
             for (s32 y = 0; y < h; y++)
                 memcpy(tmp + (u32)y * tb, s + (u32)(sy + y) * sbpr + (sx >> 3), tb);
             src = tmp, spr = tb, bx = sx & 7, by = 0;
         }
-        for (s32 y = 0; y < h; y++)     /* 32 pixels at a time (22.6: bit by bit until then) */
+        for (s32 i = 0; i < h; i++) {   /* 32 pixels at a time (22.6: bit by bit until then) */
+            s32 y = down ? h - 1 - i : i;
             bb_row(d + (u32)(dy + y) * dbpr, dx, src ? src + (u32)(by + y) * spr : 0, bx, w, ones ? ~0u : 0, &bm);
+        }
     }
     if (tmp)
         zx_FreeMem((u32)tmp, tb * (u32)h);

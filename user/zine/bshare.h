@@ -101,6 +101,7 @@ int32_t c_WritePixel(zu8 *rp, int16_t x, int16_t y);
 int32_t c_ReadPixel(zu8 *rp, int16_t x, int16_t y);
 void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
 void c_DrawBorder(zu8 *rp, const zu8 *b, int16_t left, int16_t top);
+void zd_dot(zu8 *bm, int32_t x, int32_t y, zu8 pen, zu8 mode, zu8 mask);
 #ifndef ZINE_BLOB
 /* D57 14.3, the guest build only: the drawing primitives move every coordinate by (dx, dy), the RastPort's layer's
  * place in the canvas, and clip to the rectangle x0..x1, y0..y1 (inclusive, the canvas's) besides the BitMap;

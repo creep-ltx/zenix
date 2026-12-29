@@ -36,6 +36,7 @@ static void blitter(void) { u32 r[14] = { 0 }; zl_call(G.gfx, -228, r); }
 struct gw *gx_gw_of_layer(u8 *ly) { (void)ly; blitter(); return 0; }    /* (no window's layer; asked at every drawing) */
 void gx_uncover(u8 *ly) { (void)ly; blitter(); }
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1) { (void)rp, (void)x0, (void)y0, (void)x1, (void)y1; }
+int gx_dot(u8 *rp, int x, int y) { (void)rp, (void)x, (void)y; return 1; }
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1) { (void)bm, (void)x0, (void)y0, (void)x1, (void)y1; }
 void gx_say(const char *f, ...)         /* the text as it is, "ZINE: " before it (no numbers in this mode's) */
 {

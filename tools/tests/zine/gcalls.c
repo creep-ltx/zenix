@@ -1017,6 +1017,16 @@ int gmain(void)
     if (cm)
         C(Sys, -210, _r[A1] = (u32)cm, _r[D0] = 100000);
     ok("chip reads", cm && !bad, bad, sum);
+    /* memory that may lie anywhere is fast RAM while there is some, not the room beside a chip block (23.36) */
+    u32 cb = C(Sys, -198, _r[D0] = 1000, _r[D1] = 2), slow = 0, got = 0, *ls = 0, *lb;
+    for (; got < 600 && (lb = (u32 *)C(Sys, -198, _r[D0] = 1000, _r[D1] = 1)); got++) {
+        slow += !(C(Sys, -534, _r[A1] = (u32)lb) & 4);
+        *lb = (u32)ls, ls = lb;
+    }
+    for (; ls; ls = lb)
+        lb = (u32 *)*ls, C(Sys, -210, _r[A1] = (u32)ls, _r[D0] = 1000);
+    C(Sys, -210, _r[A1] = cb, _r[D0] = 1000);
+    ok("fast first", got == 600 && (!slow || !C(Sys, -216, _r[D1] = 4 | 1 << 19)), slow, got);
     ok("no Akiko", *(volatile u16 *)0xB80002 != 0xCAFE, *(volatile u16 *)0xB80002, 0);       /* (StoneBench's look, 23.35) */
     /* the only task, woken, is running: its own SetTaskPri must not list it as ready too (AIBB, 23.35) */
     u8 *me = (u8 *)C(Sys, -294, _r[A1] = 0);

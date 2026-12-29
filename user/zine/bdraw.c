@@ -187,6 +187,62 @@ static void put8(u8 *bm, s32 x, s32 y, u32 bits, u32 nbits, u8 fg, u8 bg, u8 mod
     }
 }
 
+/* a strip of a glyph, nb (1 to 8) pixels wide and h rows high at x, y: src its rows, mod bytes apart, from bit on (0: no
+ * picture, all background); as put8 draws a row, but clipped once and a plane at a time (23.37) */
+static void strip8(u8 *bm, s32 x, s32 y, s32 h, const u8 *src, u32 mod, u32 bit, u32 nb, const u8 *rp)
+{
+    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), depth = bm[ZO_BitMap_Depth];
+    s32 lo = 0, hi = (s32)bpr * 8, t = 0, b = *(u16 *)(bm + ZO_BitMap_Rows) - 1;
+#ifndef ZINE_BLOB
+    if (zd_clip.x0 > lo) lo = zd_clip.x0;
+    if (zd_clip.x1 + 1 < hi) hi = zd_clip.x1 + 1;
+    if (zd_clip.y0 > t) t = zd_clip.y0;
+    if (zd_clip.y1 < b) b = zd_clip.y1;
+#endif
+    u32 vis = 0xFF00u >> nb & 0xFF, sh = (u32)x & 7;
+    if (x + 8 <= lo || x >= hi)
+        return;
+    if (x < lo)
+        vis &= 0xFFu >> (lo - x);
+    if (x + 8 > hi)
+        vis &= 0xFFu << (x + 8 - hi);
+    if (y < t) {
+        if (src)
+            src += (u32)(t - y) * mod;
+        h -= t - y, y = t;
+    }
+    if (h > b - y + 1)
+        h = b - y + 1;
+    if (h <= 0 || !vis)
+        return;
+    u8 fg = rp[RP_FgPen], bg = rp[RP_BgPen], mode = rp[RP_DrawMode], mask = rp[RP_Mask];
+    u32 inv = mode & INVERSVID ? 0xFF : 0, jam2 = (mode & (JAM2 | COMPLEMENT)) == JAM2, all = vis << (8 - sh), two = (bit & 7) + nb > 8;
+    s32 o = y * (s32)bpr + (x >> 3);
+    if (src)
+        src += bit >> 3;
+    bit = 8 - (bit & 7);
+    for (u32 pl = 0; pl < depth && pl < 8; pl++) {
+        u8 *p = mask & (1u << pl) ? *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl) : 0;
+        if (!p || p == (u8 *)-1)
+            continue;
+        p += o;
+        const u8 *q = src;
+        u32 f = mode & COMPLEMENT || (fg >> pl & 1) ? ~0u : 0, g = jam2 && (bg >> pl & 1) ? ~0u : 0;
+        u32 clr1 = mode & COMPLEMENT ? 0 : ~0u, clr0 = jam2 ? ~0u : 0;      /* what a 1 and a 0 of the glyph take away first */
+        for (s32 r = 0; r < h; r++, p += bpr) {
+            u32 v = inv;
+            if (q) {
+                v ^= ((u32)q[0] << 8 | (two ? q[1] : 0)) >> bit;
+                q += mod;
+            }
+            v &= vis;
+            u32 on = v << (8 - sh), off = all & ~on, clr = (on & clr1) | (off & clr0), set = (on & f) | (off & g);
+            if (all >> 8) p[0] = (u8)((p[0] & ~(clr >> 8)) ^ set >> 8);     /* (never a byte outside: its mask is 0) */
+            if (all & 0xFF) p[1] = (u8)((p[1] & ~clr) ^ set);
+        }
+    }
+}
+
 /* SetSoftStyle's bold, italic and underlined (AlgoStyle 56), made from the plain glyphs: JAM2's background first, as
  * the letters reach over their own cells; bold a second time tf_BoldSmear (28) to the right, italic leaning a pixel
  * every second row round the baseline, the line one row under it */
@@ -252,18 +308,11 @@ u32 c_Text(u8 *rp, const u8 *s, u16 n)
         glyph(tf, s[i], &bit, &w, &kern, &adv);
         if (w > 64)
             w = 64;
-        for (u32 r = 0; bm && cd && r < h; r++) {
-            const u8 *row = cd + r * mod;
-            for (u32 k0 = 0; k0 < w || (!w && !k0 && adv > 0); k0 += 8) {   /* 8 pixels at a time, any bit offset */
-                u32 b = 0, nb = w - k0 < 8 ? w - k0 : 8;
-                for (u32 k = 0; k < nb; k++)
-                    b |= ((row[(bit + k0 + k) >> 3] >> (7 - ((bit + k0 + k) & 7))) & 1u) << (7 - k);
-                put8(bm, x + kern + (s32)k0, y + (s32)r, b, nb ? nb : (u32)(adv < 8 ? adv : 8), rp[RP_FgPen],
-                     rp[RP_BgPen], rp[RP_DrawMode], rp[RP_Mask]);
-                if (!w)
-                    break;
-            }
-        }
+        if (bm && cd && w)
+            for (u32 k0 = 0; k0 < w; k0 += 8)       /* 8 pixels at a time, any bit offset */
+                strip8(bm, x + kern + (s32)k0, y, (s32)h, cd, mod, bit + k0, w - k0 < 8 ? w - k0 : 8, rp);
+        else if (bm && cd && adv > 0)
+            strip8(bm, x + kern, y, (s32)h, 0, 0, 0, (u32)(adv < 8 ? adv : 8), rp);
         x += adv;
     }
     *(s16 *)(rp + RP_cp_x) = (s16)(x - OX);
@@ -405,6 +454,12 @@ static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
     if (x < 0 || y < 0 || (u32)x >= bpr * 8 || (u32)y >= rows || OUTX(x) || OUTY(y))
         return;
+    zd_dot(bm, x, y, pen, mode, mask);
+}
+/* the same, x and y inside the BitMap and the clip */
+void zd_dot(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
+{
+    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
     u32 o = (u32)y * bpr + (u32)x / 8;
     u8 m = (u8)(0x80 >> (x & 7));
     for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
@@ -418,6 +473,38 @@ static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
         else
             p[o] &= (u8)~m;
     }
+}
+/* a line of n + 1 pixels from x, y whose ends are inside: one plane after another, its place and bit moved along with the
+ * line (23.37). pat: the pattern turned so that its next bit is bit 15 (0xFFFF: solid); and, xor: what the pattern's 1s and
+ * its 0s do to the plane's bit (p = p & ~and ^ xor), 0xFF or 0 each */
+struct plop { u8 a1, x1, a0, x0; };
+static void plane_line(u8 *p, u8 m, s32 down, int left, s32 dx, s32 dy, u32 n, u32 pat, struct plop o)
+{
+    s32 err = dx + dy;                  /* (dy is negative) */
+#define STEP(DRAW) for (;;) {                                                       \
+        DRAW;                                                                       \
+        if (!n--)                                                                   \
+            return;                                                                 \
+        s32 e2 = 2 * err;                                                           \
+        if (e2 >= dy) {                                                             \
+            err += dy;                                                              \
+            if (left) {                                                             \
+                if (!(m = (u8)(m << 1))) m = 1, p--;                                \
+            } else if (!(m >>= 1))                                                  \
+                m = 0x80, p++;                                                      \
+        }                                                                           \
+        if (e2 <= dx)                                                               \
+            err += dx, p += down;                                                   \
+    }
+    if (pat != 0xFFFF)
+        STEP(int on = pat & 0x8000; pat = (pat << 1 | (on ? 1 : 0)) & 0xFFFF;
+             *p = (u8)((*p & ~(m & (on ? o.a1 : o.a0))) ^ (m & (on ? o.x1 : o.x0))))
+    if (!o.a1)
+        STEP(*p ^= m)
+    if (o.x1)
+        STEP(*p |= m)
+    STEP(*p &= (u8)~m)
+#undef STEP
 }
 /* dash: the line in the RastPort's own pattern, as AmigaOS draws it (22.19, measured on 3.1): LinePtrn (34) from its
  * bit linpatcnt (30) down, one bit per pixel; FRST_DOT (32, bit 0) starts at bit 15; a 0 bit is the BgPen in JAM2 and
@@ -437,8 +524,37 @@ static void line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode, int da
     ENTER(rp);
     x0 += OX, y0 += OY, x1 += OX, y1 += OY;
     if (bm && c_TypeOfMem((u32)bm)) {
+        u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
+        s32 l = 0, t = 0, r = (s32)bpr * 8 - 1, b = *(u16 *)(bm + ZO_BitMap_Rows) - 1;     /* what may be drawn on */
+#ifndef ZINE_BLOB
+        if (zd_clip.x0 > l) l = zd_clip.x0;
+        if (zd_clip.y0 > t) t = zd_clip.y0;
+        if (zd_clip.x1 < r) r = zd_clip.x1;
+        if (zd_clip.y1 < b) b = zd_clip.y1;
+#endif
+        s32 bx0 = x0 < x1 ? x0 : x1, bx1 = x0 < x1 ? x1 : x0, by0 = y0 < y1 ? y0 : y1, by1 = y0 < y1 ? y1 : y0;
         s32 dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
         s32 sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+        if (bx1 < l || bx0 > r || by1 < t || by0 > b)
+            goto end;
+        if (!dy && pat == 0xFFFF) {     /* a row: its bytes at once */
+            fill(rp, bx0 - OX, y0 - OY, bx1 - OX, y0 - OY, pen, mode & COMPLEMENT);
+            goto end;
+        }
+        if (bx0 >= l && bx1 <= r && by0 >= t && by1 <= b) {
+            u32 o = (u32)y0 * bpr + ((u32)x0 >> 3), n = (u32)(dx > -dy ? dx : -dy), k = 15 - (cnt & 15);
+            pat = (pat << k | pat >> (16 - k)) & 0xFFFF;
+            for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
+                u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
+                if (!(rp[RP_Mask] & (1u << pl)) || !p || p == (u8 *)-1)
+                    continue;
+                struct plop op = { mode & COMPLEMENT ? 0 : 0xFF, mode & COMPLEMENT || (pen >> pl) & 1 ? 0xFF : 0, 0, 0 };
+                if ((mode & 3) == 1)
+                    op.a0 = 0xFF, op.x0 = (rp[RP_BgPen] >> pl) & 1 ? 0xFF : 0;
+                plane_line(p + o, (u8)(0x80 >> (x0 & 7)), sy < 0 ? -(s32)bpr : (s32)bpr, sx < 0, dx, dy, n, pat, op);
+            }
+            goto end;
+        }
         for (u32 n = 0; n < 4096; n++) {    /* no line on a BitMap is longer */
             if (pat >> ((cnt - n) & 15) & 1)
                 pixel(bm, x0, y0, pen, mode, rp[RP_Mask]);
@@ -453,6 +569,7 @@ static void line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode, int da
                 err += dx, y0 += sy;
         }
     }
+end:
     *(s16 *)(rp + RP_cp_x) = (s16)ex, *(s16 *)(rp + RP_cp_y) = (s16)ey;
 }
 void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode) { line(rp, x0, y0, x1, y1, pen, mode, 0); }

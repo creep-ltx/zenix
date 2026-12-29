@@ -271,9 +271,14 @@ struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad)
 }
 struct gw *gx_gw_of_layer(u8 *ly)
 {
-    for (int i = 0; i < NWIN; i++)
-        if (ly && wins[i].w && (wins[i].layer == ly || wins[i].ilayer == ly))
-            return &wins[i];
+    static struct gw *last = wins;      /* (asked several times for every pixel a program draws, 23.37) */
+    if (!ly)
+        return 0;
+    if (last->w && (last->layer == ly || last->ilayer == ly))
+        return last;
+    for (struct gw *g = wins; g < wins + NWIN; g++)
+        if (g->w && (g->layer == ly || g->ilayer == ly))
+            return last = g;
     return 0;
 }
 
@@ -290,6 +295,9 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
         return;
     if (!gx_watching)
         gx_watch();
+    for (int k = 0; k < g->nr; k++)     /* most often inside one already (23.37) */
+        if (x0 >= g->r[k][0] && x1 <= g->r[k][2] && y0 >= g->r[k][1] && y1 <= g->r[k][3])
+            return;
     int best = -1;
     u32 bestg = ~0u;
     for (int k = 0; k < g->nr; k++) {
@@ -428,8 +436,8 @@ static void blits_shown(void)
     gx_ints_hold(was);
 }
 
-u32 gx_rest;                            /* ticks between two pictures of a program that polls: twice the last one's cost, 2 to 50, so
-                                         * showing them takes at most a third of its time (23.21) */
+u32 gx_rest;                            /* ticks between two pictures of a program that polls: twice the last one's cost, 2 to 100, so
+                                         * showing them takes about a third of its time (23.21; a slow picture's more: at 50 it was over half, 23.37) */
 void gx_flush_all(void)
 {
     if (!dpy_ok)
@@ -450,7 +458,7 @@ void gx_flush_all(void)
         gx_zs->flush();
     gx_shown = gx_now();
     u32 rest = (gx_shown - t0) * 2;
-    gx_rest = rest < 2 ? 2 : rest > 50 ? 50 : rest;
+    gx_rest = rest < 2 ? 2 : rest > 100 ? 100 : rest;
 }
 
 /* a screen's font (21.5): a custom screen's RastPort's (its SA_Font), else topaz 8 */
@@ -1169,28 +1177,24 @@ void g_CurrentTime(u32 *s, u32 *us)
 }
 
 /* ---- the drawing calls' rectangles (13.4) ---- */
-/* the window a RastPort draws into: by its layer, or by its BitMap (a program's own RastPort on the window's BitMap:
- * the whole window, as gx_drawn) */
-static struct gw *rp_win(u8 *rp, int *whole)
+/* the window a RastPort draws into: by its layer, or by its BitMap (a program's own RastPort without a layer on the window's
+ * BitMap: its coordinates are the canvas's) */
+static struct gw *rp_win(u8 *rp)
 {
-    *whole = 0;
     if (!rp)
         return 0;
     u8 *ly = (u8 *)P32(rp, RP_Layer), *bm = (u8 *)P32(rp, RP_BitMap);
+    struct gw *g = gx_gw_of_layer(ly);
+    if (g)
+        return g;
     for (int i = 0; i < NWIN; i++)
-        if (wins[i].w && ly && (ly == wins[i].layer || ly == wins[i].ilayer))
+        if (wins[i].w && bm == wins[i].bm)
             return &wins[i];
-    for (int i = 0; i < NWIN; i++)
-        if (wins[i].w && bm == wins[i].bm) {
-            *whole = 1;
-            return &wins[i];
-        }
     return 0;
 }
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
 {
-    int whole;
-    struct gw *g = rp_win(rp, &whole);
+    struct gw *g = rp_win(rp);
     if (!g) {                           /* a custom screen's own RastPort: its fallback window shows it (20.6) */
         u8 *l = rp ? (u8 *)P32(rp, RP_Layer) : 0;
         if (gx_layer_ok(l) == 2)        /* (a layer of the program's own on it, 22.18) */
@@ -1202,13 +1206,27 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
         }
         return;
     }
-    if (whole)
-        dirty(g, 0, 0, g->cw, g->ch);
-    else {
-        u8 *ly = (u8 *)P32(rp, RP_Layer);   /* the layer's place in the canvas (a GZZ inside) */
-        int dx = LY_X0(ly), dy = LY_Y0(ly);
-        dirty(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
-    }
+    u8 *ly = (u8 *)P32(rp, RP_Layer);   /* the layer's place in the canvas (a GZZ inside), or none */
+    int dx = 0, dy = 0;
+    if (gx_layer_ok(ly))                /* (a layer of the program's own there too, 22.18) */
+        dx = LY_X0(ly), dy = LY_Y0(ly);
+    dirty(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+}
+/* (23.37) one pixel in a window with no clip region and nothing lying over it: programs plot whole pictures so, and the general
+ * way (gl_begin, c_WritePixel, gx_drew) asks for the window, the layer and the memory again and again */
+int gx_dot(u8 *rp, int x, int y)
+{
+    u8 *ly = rp ? (u8 *)P32(rp, RP_Layer) : 0, *bm;
+    struct gw *g = gx_gw_of_layer(ly);
+    if (!g || gx_covered || P32(ly, LY_ClipRegion) || (bm = (u8 *)P32(rp, RP_BitMap)) != g->bm)
+        return 1;
+    x += LY_X0(ly), y += LY_Y0(ly);
+    if (x < S16(ly, LY_MinX) || y < S16(ly, LY_MinX + 2) || x > S16(ly, LY_MinX + 4) || y > S16(ly, LY_MinX + 6) ||
+        x < 0 || y < 0 || x >= P16(bm, ZO_BitMap_BytesPerRow) * 8 || y >= P16(bm, ZO_BitMap_Rows))
+        return -1;
+    zd_dot(bm, x, y, P8(rp, RP_FgPen), P8(rp, RP_DrawMode), P8(rp, RP_Mask));
+    gx_dirty(g, x, y, x + 1, y + 1);
+    return 0;
 }
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1)
 {
@@ -1221,13 +1239,11 @@ void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1)
 }
 struct gw *gx_gw_rp(u8 *rp)
 {
-    int whole;
-    return rp_win(rp, &whole);
+    return rp_win(rp);
 }
 u8 *gx_dri_rp(u8 *rp)
 {
-    int whole;
-    struct gw *g = rp_win(rp, &whole);
+    struct gw *g = rp_win(rp);
     return g ? g->dri : dri;
 }
 /* a RastPort of the runtime's own onto a window's canvas: the gadgets' and requesters' drawing never changes the

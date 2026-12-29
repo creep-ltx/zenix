@@ -13,7 +13,7 @@
     .globl  __wrap___\name
 __wrap___\name:
     tst.b   zm_fpu
-    beq.w   __real___\name
+    beq.l   __real___\name
     fmovem.x %fp0,-(%sp)
     fmove.d 16(%sp),%fp0
     \op\().d 24(%sp),%fp0
@@ -27,7 +27,7 @@ __wrap___\name:
     .globl  __wrap___\name
 __wrap___\name:
     tst.b   zm_fpu
-    beq.w   __real___\name
+    beq.l   __real___\name
     fmovem.x %fp0,-(%sp)
     fmove.s 16(%sp),%fp0
     \op\().s 20(%sp),%fp0
@@ -47,13 +47,13 @@ __wrap___\name:
     .globl  __wrap___floatsidf, __wrap___floatsisf, __wrap___extendsfdf2, __wrap___truncdfsf2
 __wrap___floatsidf:
     tst.b   zm_fpu
-    beq.w   __real___floatsidf
+    beq.l   __real___floatsidf
     fmovem.x %fp0,-(%sp)
     fmove.l 16(%sp),%fp0
     bra.s   1f
 __wrap___extendsfdf2:
     tst.b   zm_fpu
-    beq.w   __real___extendsfdf2
+    beq.l   __real___extendsfdf2
     fmovem.x %fp0,-(%sp)
     fmove.s 16(%sp),%fp0
 1:  fmove.d %fp0,-(%sp)
@@ -63,13 +63,13 @@ __wrap___extendsfdf2:
     rts
 __wrap___floatsisf:
     tst.b   zm_fpu
-    beq.w   __real___floatsisf
+    beq.l   __real___floatsisf
     fmovem.x %fp0,-(%sp)
     fmove.l 16(%sp),%fp0
     bra.s   2f
 __wrap___truncdfsf2:
     tst.b   zm_fpu
-    beq.w   __real___truncdfsf2
+    beq.l   __real___truncdfsf2
     fmovem.x %fp0,-(%sp)
     fmove.d 16(%sp),%fp0
 2:  fmove.s %fp0,%d0
@@ -80,13 +80,13 @@ __wrap___truncdfsf2:
     .globl  __wrap___fixdfsi, __wrap___fixsfsi
 __wrap___fixdfsi:
     tst.b   zm_fpu
-    beq.w   __real___fixdfsi
+    beq.l   __real___fixdfsi
     fmovem.x %fp0,-(%sp)
     fmove.d 16(%sp),%fp0
     bra.s   3f
 __wrap___fixsfsi:
     tst.b   zm_fpu
-    beq.w   __real___fixsfsi
+    beq.l   __real___fixsfsi
     fmovem.x %fp0,-(%sp)
     fmove.s 16(%sp),%fp0
 3:  fmove.l %fpcr,%d1
