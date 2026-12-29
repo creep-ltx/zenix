@@ -687,7 +687,7 @@ STACK_exfatd := 8192
 # protocol, the input and the font reader cold, -Os; the drawing and the fonts -O2: the golden path, input to screen), the client
 # library display/lib/libdisplay.c linked into each client (static, D38 5), the test client dpytest ----
 DPYDOBJS := $(patsubst %,$(BUILD)/dpyd-%.no,displayd win draw font cell7 amifont fb screen)
-$(BUILD)/dpyd-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dpyd-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h display/penmap.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
 $(BUILD)/displayd.uelf: $(DPYDOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -703,7 +703,7 @@ $(BUILD)/pidisplay.uelf: $(BUILD)/pidisplay.uo $(BUILD)/dpyd-hvslist.no $(BUILD)
 # branches (their bootblock writes no card record, D43 3), and -DNO_SCREEN, without screen.c (D55: no program on them
 # opens a screen of its own), put on them as /sbin/displayd; every other image the full one
 DPYDNOBJS := $(patsubst %,$(BUILD)/dpydn-%.no,displayd win draw font cell7 amifont)
-$(BUILD)/dpydn-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h kernel/hwinfo.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dpydn-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h kernel/hwinfo.h display/proto.h display/penmap.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DNO_RTG -DNO_SCREEN -DDIW_V=$(DIWV) $(if $(filter displayd win amifont,$*),-Os) -c $< -o $@
 $(BUILD)/displayd-nortg.uelf: $(DPYDNOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDNOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -712,7 +712,7 @@ STACK_displayd-nortg := 8192
 # screen in RGB on a card of 15-32 bits), installed by the package zenith as /sbin/displayd-zenith; displayd itself is
 # built without it (not one byte different). deep.c's blending and smooth text are the golden path: -O2
 DPYDZOBJS := $(patsubst %,$(BUILD)/dpydz-%.no,displayd win draw font cell7 amifont fb screen deep)
-$(BUILD)/dpydz-%.no: display/server/%.c display/server/dpyd.h display/server/deep.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dpydz-%.no: display/server/%.c display/server/dpyd.h display/server/deep.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h display/penmap.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DZENITH -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
 $(BUILD)/displayd-zenith.uelf: $(DPYDZOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDZOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -2280,7 +2280,7 @@ $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
 GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels cybergraphics tlayers
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
-$(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+$(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/bframe.h user/zine/bscroll.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i display/penmap.h tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
 	$(CC) $(ZLCF) -c user/zine/libs/zlibc.c -o $(BUILD)/zlibs/$*-lc.o $(DEPTO) $(BUILD)/zlibs/$*-lc.o.dep

@@ -4444,3 +4444,26 @@ eight times: the clock (three or four times), the display's port, and the clock 
 | `os.alloc`, thousand a second | 10.71 | 6.61 | 6.71 |
 
 (The numbers before were in a window, the ones now in the text console's guest mode.)
+
+### 23.39 A program's pens into the desktop's, a line at a time (2026-12-29)
+
+On a desktop of up to 16 colours a custom screen in a window is turned into the desktop's pens by `zscreen.library` (`win_flush`), and an
+ordinary window's canvas in the program's own pens by the display server (`DPY_CANVAS` with a map). The library went pixel by
+pixel, plane by plane, about a thousand instructions for 16 pixels; the server went pen by pen for each 32.
+
+`display/penmap.h`, shared by both, works out one formula for each plane written: the XOR of ANDs of the planes read that gives the
+mapped pen's bit (its algebraic normal form). A line whose pens are all below 4 is then written a plane at a time, often a plain copy or
+inversion of one plane; below 16, 32 pixels cost the eleven ANDs and a few XORs; above that, 32 pixels are turned from planes to
+bytes, looked up, and turned back.
+
+| The part turned (FS-UAE, the stock A1200 with 4 MB fast; proportions only) | before | now |
+|---|---|---|
+| 640 x 200, 4 colours | 3.85 s | 0.09 s |
+| 320 x 200, 4 colours | 1.92 s | 0.05 s |
+| 400 x 180, 8 colours | 2.90 s | 0.21 s |
+
+**Checks:** one and a half million random lines (1 to 8 planes read and written, any map, widths of an odd word) beside the same worked
+out a pixel at a time, on the PC; the pictures of the custom screens in a window (`tools/zine-guest-test.sh`, parts `s` and `m`).
+
+**Not changed:** a true-colour desktop (a graphics card), where a screen's planes become colours and the server stretches
+them: 0.32 s and 0.42 s for 640 x 200 on the emulated 68040.

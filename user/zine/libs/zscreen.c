@@ -12,6 +12,7 @@
 #include "zlib.h"
 #include "../../usys.h"
 #include "../../../display/proto.h"
+#include "../../../display/penmap.h"
 #include "../zscreen.h"
 #include "../zgels.h"
 
@@ -1128,23 +1129,14 @@ static void win_flush(struct zs *s)
         return;
     int w0 = r.x0 >> 4, w1 = (r.x1 + 15) >> 4, dd = s->ddepth;
     u32 row = (u32)(s->dw + 15) / 16 * 2, ps = row * s->dh;
-    for (int y = r.y0; y < r.y1; y++)
-        for (int wd = w0; wd < w1; wd++) {
-            u16 src[8], out[4] = { 0, 0, 0, 0 };
-            u32 off = (u32)y * s->bpr + (u32)wd * 2;
-            for (int k = 0; k < s->depth; k++)
-                src[k] = *(u16 *)(plane(s, k) + off);
-            for (int b = 15; b >= 0; b--) {
-                u32 pen = 0;
-                for (int k = 0; k < s->depth; k++)
-                    pen |= (u32)(src[k] >> b & 1) << k;
-                u32 m = s->map[pen & 255];
-                for (int k = 0; k < dd; k++)
-                    out[k] |= (u16)((m >> k & 1) << b);
-            }
-            for (int k = 0; k < dd; k++)
-                *(u16 *)(s->band + (u32)k * ps + (u32)y * row + (u32)wd * 2) = out[k];
-        }
+    struct penmap pm;
+    const u8 *ln[8];
+    pens_set(&pm, s->depth, dd, s->map);
+    for (int y = r.y0; y < r.y1; y++) {
+        for (int k = 0; k < s->depth; k++)
+            ln[k] = plane(s, k) + (u32)y * s->bpr + (u32)w0 * 2;
+        pens_line(&pm, s->band + (u32)y * row + (u32)w0 * 2, ps, ln, (u32)(w1 - w0) * 2);
+    }
     u32 wb = (u32)(w1 - w0) * 2, band = DPYCANVAS_BAND / (wb * (u32)dd);
     if (!band)
         band = 1;
