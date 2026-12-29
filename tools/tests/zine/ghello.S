@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* ghello (DESIGN D57 12.8): guest mode's step 0. Prints "hello" with PutStr, then one line per check: VPrintf with
  * numbers and a string, a second process (CreateNewProc) that prints and signals the first (the task switch), a file
- * written and read back on T: (Close leaves d1 0), PROGDIR: found, AvailMem, Delay, Supervisor() with movec VBR and RTE (K2). Ends 0. */
+ * written and read back on T: (Seek past the end refused; Close leaves d1 0), PROGDIR: found, AvailMem, Delay, Supervisor() with movec VBR and RTE (K2). Ends 0. */
 #include "gt.i"
     .text
 start:
@@ -75,6 +75,30 @@ start:
     moveq   #8,%d3
     jsr     LVO_Read(%a6)
     move.l  %d0,%d6
+    move.l  %d7,%d1                     /* past the end: -1, and the place stays (8, the end) */
+    moveq   #9,%d2
+    moveq   #-1,%d3
+    jsr     LVO_Seek(%a6)
+    addq.l  #1,%d0
+    bne     fail
+    move.l  %d7,%d1
+    moveq   #1,%d2
+    moveq   #0,%d3
+    jsr     LVO_Seek(%a6)
+    addq.l  #1,%d0
+    bne     fail
+    move.l  %d7,%d1
+    moveq   #-3,%d2
+    moveq   #1,%d3
+    jsr     LVO_Seek(%a6)               /* 3 before the end: it was at 8 */
+    subq.l  #8,%d0
+    bne     fail
+    move.l  %d7,%d1
+    moveq   #0,%d2
+    moveq   #0,%d3
+    jsr     LVO_Seek(%a6)
+    subq.l  #5,%d0
+    bne     fail
     move.l  %d7,%d1
     jsr     LVO_Close(%a6)
     tst.l   %d1                         /* 0 left there, as on 3.1 (zcf.i CFZ) */

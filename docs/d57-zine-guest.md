@@ -4721,6 +4721,16 @@ the desktop. **Checks:** gcalls `gameport`, `gameport time`.
 `UnLock` and a small number after `Read` and `Seek` (measured with a program that prints the registers); the leftovers of ZINE's own code were
 addresses. Tanx sets only the low word of `Delay`'s ticks after a `Close`, and slept for weeks. **Checks:** ghello (d1 after `Close`).
 
+### 23.57 Seek past the end of a file, a trap after a missing library (2026-12-29)
+
+- **Seek** to a place past the end (or before the start) answered as Unix does: allowed. AmigaDOS answers -1 with
+  `ERROR_SEEK_ERROR` and the place stays, and programs ask that way whether a file has ended (Blitz Basic's `Eof`: Buttonz
+  read its settings' last byte again until the memory was full). As on AmigaOS now; the take-over mode was right already.
+- **A trap instruction without a handler** after a library was not found, before any window: StormC's startup ends so without
+  `wizard.library`. It was said to need the whole machine; it counts as an end by a fault now, so the missing file is named and
+  the window of 24 asks for it.
+- **Checks:** `ghello` (part a and m).
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

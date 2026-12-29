@@ -754,16 +754,25 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
     return (u32)r;
 }
 
-s32 g_Seek(u32 fh, s32 pos, s32 mode)
+s32 g_Seek(u32 fh, s32 pos, s32 mode)      /* OFFSET_BEGINNING -1, CURRENT 0, END 1 */
 {
     int fd = con_of(fh) >= 0 ? -1 : fd_of(fh);
     int old = sys_lseek(fd, 0, 1);
-    int r = sys_lseek(fd, pos, mode + 1);       /* OFFSET_BEGINNING -1, CURRENT 0, END 1 */
-    if (old < 0 || r < 0) {
-        ioerr(ERROR_SEEK_ERROR);
-        return -1;
+    if (old < 0)
+        goto bad;
+    if (!mode && !pos)                  /* only asked where it is */
+        return old;
+    s32 end = mode > 0 || pos > (mode ? old : 0) ? sys_lseek(fd, 0, 2) : old;
+    s32 to = pos + (mode < 0 ? 0 : mode ? end : old);
+    if (to < 0 || to > end) {           /* past the end is an error here, and the place stays (Blitz Basic's Eof asks so) */
+        sys_lseek(fd, old, 0);
+        goto bad;
     }
-    return old;
+    if (sys_lseek(fd, to, 0) >= 0)
+        return old;
+bad:
+    ioerr(ERROR_SEEK_ERROR);
+    return -1;
 }
 
 u32 g_DeleteFile(const char *name)

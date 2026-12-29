@@ -1311,6 +1311,8 @@ void gx_signal(int sig, u32 d1, u32 *f)
         gx_say("a jump to %x (from %x or %x, a6 %x)", pc, P32(r[15], 0), P32(r[15], 4), r[14]);
     if (gx_nowhere(pc))                 /* it jumped to where nothing is (a library that did not come, say): a fault, as the kernel's */
         sys_exit(139);
+    if (vec >= 32 && gx_gone[0] && !gx_had_win && !had_scr)     /* (StormC's way out without its library) */
+        sys_exit(139);                  /* a fault: zine says what was missing */
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
              vec == 10 ? "a line-A instruction" : vec >= 32 ? "a trap instruction without a handler" : "an illegal instruction", pc);
 }
