@@ -6,6 +6,7 @@ void card_panic_begin(void);            /* D65 (card.c) */
 #include "hwinfo.h"
 #include "diag.h"
 #include "random.h"
+#include "lcopy.h"
 
 static u32 vector_table[256] __attribute__((aligned(4)));
 volatile u32 ticks;
@@ -16,10 +17,8 @@ void *memset(void *d, int c, unsigned long n)
 {
     u8 *p = d;
     if (n >= 8 && !((u32)p & 3)) {
-        u32 v = (u32)(u8)c * 0x01010101u, *pl = (u32 *)p;
-        for (unsigned long k = n >> 2; k; k--)
-            *pl++ = v;
-        p = (u8 *)pl;
+        u32 k = n >> 2;
+        LSET(p, (u32)(u8)c * 0x01010101u, k);
         n &= 3;
     }
     while (n--)
@@ -36,12 +35,8 @@ void *memcpy(void *d, const void *s, unsigned long n)
             *p++ = *q++;                /* read a long at any address (OS-13: a pipe's ring against a user's buffer) */
             n--;
         }
-        u32 *pl = (u32 *)p;
-        const u32 *ql = (const u32 *)q;
-        for (unsigned long k = n >> 2; k; k--)
-            *pl++ = *ql++;
-        p = (u8 *)pl;
-        q = (const u8 *)ql;
+        u32 k = n >> 2;
+        LCOPY(p, q, k);
         n &= 3;
     }
     while (n--)
@@ -640,12 +635,8 @@ void *memmove(void *d, const void *s, unsigned long n)
     int lw = n >= 8 && !(((u32)p | (u32)q) & 3);
     if (p < q) {
         if (lw) {
-            u32 *pl = (u32 *)p;
-            const u32 *ql = (const u32 *)q;
-            for (unsigned long k = n >> 2; k; k--)
-                *pl++ = *ql++;
-            p = (u8 *)pl;
-            q = (const u8 *)ql;
+            u32 k = n >> 2;
+            LCOPY(p, q, k);
             n &= 3;
         }
         while (n--)
@@ -656,10 +647,8 @@ void *memmove(void *d, const void *s, unsigned long n)
         if (lw) {
             for (unsigned long k = n & 3; k; k--)       /* the tail first: both ends have the same offset in a long */
                 *--p = *--q;
-            u32 *pl = (u32 *)p;
-            const u32 *ql = (const u32 *)q;
-            for (unsigned long k = n >> 2; k; k--)
-                *--pl = *--ql;
+            n >>= 2;
+            LCOPYDOWN(p, q, n);
             return d;
         }
         while (n--)

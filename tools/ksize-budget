@@ -328,7 +328,7 @@ card      4000     96
 dbg       1300     24
 dbgmod    3750     20
 mmu      26100    360
-embed    55000      0
+embed    55250      0
 # 2026-12-27: +300, Emu68's own ROM boards left out of the board check (cache.c, 40 bytes; the kernel may grow, lean).
 # 2026-12-27: vfs 12,650 -> 13,700, /dev and /dev/pts listed and their files' stat (one table for open, stat and lists).
 # 2026-12-28: term 18,300 -> 19,300, the second screen for full-screen programs (D14 12; cold code, the hot paths as
@@ -350,5 +350,7 @@ embed    55000      0
 # 2026-12-29 (D135: the wheel on the text consoles too): kbd 4,300 -> 4,500, gcon 5,450 -> 5,500, TOTAL 278,900 -> 279,150.
 # 2026-12-29 (the names the built-in fsd remembers, ext2.c nc: a lookup in /bin read it from its start): kernel.bin + 496,
 # TOTAL 279,150 -> 279,400.
-TOTAL   279400
+# 2026-12-29 (lcopy.h: memcpy, memmove and memset eight long words a round, in the kernel, its built-in fsd and diskd): + 432, embed 55,000 -> 55,250,
+# TOTAL 279,400 -> 279,850.
+TOTAL   279850
 ROOM       800

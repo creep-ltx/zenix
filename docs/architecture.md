@@ -2688,7 +2688,8 @@ outputs (`tools/cmds-test.sh`).
   `do_priority`. **Kept `-O2`, unchanged:** the console (`term`'s character path, `kbd`'s interrupt and work), the
   messages (all of `ipc.c` but the three above), the task switch (`schedule`, `ready`, the sleepers, the tick, the
   idle loop, `start.S`), the system call entry (`syscall_c` and its helpers, `start.S`), the user-pointer checks, the
-  serial device and its interrupt (SLIP), `memcpy`/`memset`/`memmove`, the allocator, the block layer and the IDE
+  serial device and its interrupt (SLIP), `memcpy`/`memset`/`memmove` (eight
+  long words a round, `kernel/lcopy.h`, libz's too), the allocator, the block layer and the IDE
   commands (`ide_cmd`, `ide_wait`, the reads and writes); the ext2 read path is fsd's (a program, `-O2`). Checked
   when made: every function of these files compared instruction by instruction with the `-O2` build before (only the
   listed cold ones differ; the idle loop, moved out of `kmain`, is the same instructions). The kernel is linked with

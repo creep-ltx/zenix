@@ -27,6 +27,7 @@ char *strstr(const char *h, const char *n)
     for (; *h; h++) if (!strncmp(h, n, l)) return (char *)h;
     return 0;
 }
+#include "../kernel/lcopy.h"
 /* long words wherever there are 8 bytes or more (DESIGN D74 2): bytes until the destination is 4-aligned, then long
  * words whatever the source's alignment (the 68020 and later move a long word at any address; gcc would split a
  * packed read into four bytes, so the loop is written out), then the tail. Before, a copy was byte by byte unless
@@ -37,7 +38,7 @@ void *memcpy(void *d, const void *s, size_t n)
     if (n >= 8) {
         while ((unsigned long)p & 3) { *p++ = *q++; n--; }
         unsigned long k = n >> 2;
-        __asm__ volatile("1: move.l (%0)+,(%1)+\n\tsubq.l #1,%2\n\tbne.s 1b" : "+a"(q), "+a"(p), "+d"(k) : : "memory", "cc");
+        LCOPY(p, q, k);
         n &= 3;
     }
     while (n--) *p++ = *q++;
@@ -54,7 +55,7 @@ void *memmove(void *d, const void *s, size_t n)
     if (n >= 8) {
         while ((unsigned long)p & 3) { *--p = *--q; n--; }
         unsigned long k = n >> 2;
-        __asm__ volatile("1: move.l -(%0),-(%1)\n\tsubq.l #1,%2\n\tbne.s 1b" : "+a"(q), "+a"(p), "+d"(k) : : "memory", "cc");
+        LCOPYDOWN(p, q, k);
         n &= 3;
     }
     while (n--) *--p = *--q;
@@ -64,9 +65,9 @@ void *memset(void *d, int c, size_t n)
 {
     char *p = d;
     if (n >= 8 && !((unsigned long)p & 3)) {
-        u32 v = (u32)(unsigned char)c * 0x01010101u, *pl = (u32 *)p;
-        for (unsigned long k = n >> 2; k; k--) *pl++ = v;
-        p = (char *)pl; n &= 3;
+        unsigned long k = n >> 2;
+        LSET(p, (u32)(unsigned char)c * 0x01010101u, k);
+        n &= 3;
     }
     while (n--) *p++ = (char)c;
     return d;
