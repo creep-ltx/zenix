@@ -569,7 +569,7 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
     const u8 *rt = zr_romtag(seg);
     if (nlibseg < G_NMAX)
         libseg[nlibseg++] = seg;
-    u8 *lib = rt ? (u8 *)c_InitResident(rt, seg) : 0;
+    u8 *lib = rt ? (u8 *)zr_init_file(rt, seg) : 0;
     if (!lib) {
         gx_say("%s: %s", p, rt ? "its initialisation failed" : "holds no RomTag: not a library");
         gx_unloadseg(seg);
@@ -989,13 +989,14 @@ static void bases(void)
             gs_ApplyTagChanges(void), gs_AddNamedObject(void), gs_AllocNamedObjectA(void), gs_AttemptRemNamedObject(void),
             gs_FindNamedObject(void), gs_FreeNamedObject(void), gs_NamedObjectName(void), gs_ReleaseNamedObject(void),
             gs_RemNamedObject(void), gs_VSNPrintf(void), gs_Strncpy(void), gs_Strncat(void), gs_SDivMod64(void),
-            gs_UDivMod64(void);
-        static const u16 ul[] = { 54, 60, 84, 96, 186, 222, 228, 234, 240, 246, 252, 258, 264, 312, 438, 444, 450, 456 };
+            gs_UDivMod64(void), gs_PackStructureTags(void), gs_UnpackStructureTags(void);
+        static const u16 ul[] = { 54, 60, 84, 96, 186, 222, 228, 234, 240, 246, 252, 258, 264, 312, 438, 444, 450, 456, 210, 216 };
         void (*const uf[])(void) = { gs_FilterTagChanges, gs_MapTags, gs_RefreshTagItemClones, gs_FilterTagItems,
                                      gs_ApplyTagChanges, gs_AddNamedObject, gs_AllocNamedObjectA,
                                      gs_AttemptRemNamedObject, gs_FindNamedObject, gs_FreeNamedObject,
                                      gs_NamedObjectName, gs_ReleaseNamedObject, gs_RemNamedObject, gs_VSNPrintf,
-                                     gs_Strncpy, gs_Strncat, gs_SDivMod64, gs_UDivMod64 };
+                                     gs_Strncpy, gs_Strncat, gs_SDivMod64, gs_UDivMod64,
+                                     gs_PackStructureTags, gs_UnpackStructureTags };
         P16(G.lib[4], ZO_Library_lib_Version) = 47;     /* all of AmigaOS 3.2's calls are there (gname.c, 23.1) */
         for (u32 i = 0; i < sizeof ul / sizeof ul[0]; i++)
             P16(G.lib[4], -(s32)ul[i]) = 0x4EF9, P32(G.lib[4], -(s32)ul[i] + 2) = (u32)uf[i];

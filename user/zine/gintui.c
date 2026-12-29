@@ -78,6 +78,14 @@ static int display(void)
 u8 gx_had_win;                          /* a window was opened */
 static char defpub[40];                 /* SetDefaultPubScreen's name (one of the guest's public custom screens), or "" */
 static u32 wb_screen(void);
+/* the window IntuitionBase calls the active one while none of the guest's is: on AmigaOS there always is one (the
+ * Shell the program was started from, or Workbench's own), and a program compiled with ACE Basic draws nothing and
+ * ends without it. The Workbench screen's size, on no window list, nothing sent to it (d57 23.48) */
+static u8 *restwin;
+static void no_active(void)
+{
+    P32(G.intui, IB_ActiveWindow) = (u32)restwin;
+}
 u32 g_LockPubScreen(const char *name)
 {
     u8 *p = 0;
@@ -106,7 +114,7 @@ static u32 wb_screen(void)
     if (display() < 0)
         return 0;
     if (!pubscr) {
-        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 13 * 2 + 2 + DRI_SIZEOF + CM_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 13 * 2 + 2 + DRI_SIZEOF + CM_SIZEOF + WD_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         if (!s)
             return 0;
         u8 *ta = s + SC_SIZEOF, *pn = ta + ZO_TextAttr_SIZEOF, *d = pn + 28;
@@ -149,6 +157,14 @@ static u32 wb_screen(void)
         P16(s, SC_RastPort + 58) = 8, P16(s, SC_RastPort + 60) = 8, P16(s, SC_RastPort + 62) = 6;
         pubscr = s;
         dri = d;
+        u8 *rw = cm + CM_SIZEOF;
+        P16(rw, WD_Width) = dpy_w, P16(rw, WD_Height) = dpy_h;
+        P32(rw, WD_Flags) = WFLG_WINDOWACTIVE | 0x900;           /* BACKDROP, BORDERLESS */
+        P32(rw, WD_Title) = (u32)"Workbench";
+        P32(rw, WD_WScreen) = (u32)s, P32(rw, WD_RPort) = (u32)(s + SC_RastPort);
+        restwin = rw;
+        if (!P32(G.intui, IB_ActiveWindow))
+            no_active();
         /* IntuitionBase's fields programs read directly (review 11): the screen list is the public screen */
         P32(G.intui, IB_FirstScreen) = P32(G.intui, IB_ActiveScreen) = (u32)s;
     }
@@ -1073,7 +1089,7 @@ void g_CloseWindow(u8 *w)
             break;
         }
     if (P32(G.intui, IB_ActiveWindow) == (u32)w)
-        P32(G.intui, IB_ActiveWindow) = 0;
+        no_active();
     u8 *port = (u8 *)P32(w, WD_UserPort);
     if (port) {                         /* its messages not yet taken go with it */
         struct zlist *l = (struct zlist *)(port + ZO_MsgPort_mp_MsgList);
@@ -1649,11 +1665,12 @@ void g_WaitTOF(void)
         c_Delay(1);
         return;
     }
-    gx_flush_all();
     u8 *t = (u8 *)P32(G.exec, ZO_ExecBase_ThisTask);
     P32(t, ZO_Task_tc_SigRecvd) &= ~SIGF_SINGLE;
     gx_vsleeper(t, ((u32)c + 1) & 0x7FFFFFFFu);
+    gx_tof = 1;                         /* (Wait shows what was drawn, or leaves it for the next: 23.48) */
     c_Wait(SIGF_SINGLE);
+    gx_tof = 0;
     gx_vsleeper(t, ~0u);                /* (woken by another SIGF_SINGLE: the vertical blank's wake not left behind) */
 }
 
@@ -1742,7 +1759,7 @@ static void focus(struct gw *g, int on)
     } else {
         P32(w, WD_Flags) &= ~WFLG_WINDOWACTIVE;
         if (P32(G.intui, IB_ActiveWindow) == (u32)w)
-            P32(G.intui, IB_ActiveWindow) = 0;
+            no_active();
     }
     frame(g);
     post(g, on ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0, 0);

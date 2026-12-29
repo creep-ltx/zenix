@@ -175,6 +175,27 @@ u32 c_InitResident(const u8 *rt, u32 seg)
     return lib;
 }
 
+/* a library's or device's file initialised, as ramlib does it: an init code of Kickstart 1.3's days answers any number
+ * (diskfont.library 33.16: 1), so what it put on the list is found there by the RomTag's name, the last of that name
+ * when ours has the same one. 0: nothing was made */
+u32 zr_init_file(const u8 *rt, u32 seg)
+{
+    u32 r = c_InitResident(rt, seg);
+    if (!r || rt[12] != NT_LIBRARY)
+        return r;
+    u32 f = 0;
+    for (struct znode *n = LIBLIST->head; n->succ; n = n->succ)
+        if ((u32)n == r)
+            return r;
+    for (struct zlist *l = LIBLIST;;) {
+        u32 g = c_FindName(l, (const char *)*(const u32 *)(rt + 14));
+        if (!g)
+            break;
+        f = g, l = (struct zlist *)g;   /* (FindName goes on behind a node given as the list) */
+    }
+    return f ? f : r & 1 ? 0 : r;       /* (an even answer: a library made and not added) */
+}
+
 /* the first RomTag in the segment list: a match word whose next longword points to it (the autodoc: the first code
  * hunk holds it; every hunk is searched) */
 const u8 *zr_romtag(u32 seg)

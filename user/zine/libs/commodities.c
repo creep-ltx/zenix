@@ -88,19 +88,22 @@ u32 c_CxObjType(struct cxo *o) { return o ? o->type : 0; }
 s32 c_CxObjError(struct cxo *o) { return o ? o->err : 0; }
 void c_ClearCxObjError(struct cxo *o) { if (o) o->err = 0; }
 void c_SetCxObjPri(struct cxo *o, s32 p) { if (o) o->pri = p; }
-void c_AttachCxObj(struct cxo *h, struct cxo *o)
+/* AttachCxObj answers nothing (the autodoc), but Blitz Basic programs take a 0 left in d0 as "it failed" (Viewfonts:
+ * "Could not add hotkey"): the head is left there */
+u32 c_AttachCxObj(struct cxo *h, struct cxo *o)
 {
     if (!o)
-        return;
+        return (u32)h;
     if (!h) {                           /* the autodoc: a NULL head deletes the object */
         c_DeleteCxObjAll(o);
-        return;
+        return 0;
     }
     for (struct cxo *p = h; p; p = p->parent)
         if (p == o)
-            return;                     /* into itself or its own child: refused (a cycle) */
+            return 0;                   /* into itself or its own child: refused (a cycle) */
     unlink_obj(o);
     link_obj(&h->kids, o, h);
+    return (u32)h;
 }
 /* EnqueueCxObj(head a0, co a1) (-90): among the head's children in priority order, highest first, after its equals */
 void c_EnqueueCxObj(struct cxo *h, struct cxo *o)

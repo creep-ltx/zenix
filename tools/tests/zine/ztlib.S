@@ -7,6 +7,8 @@
  *   -42 Seg(): the segment list init was given
  * Its version (3) is only in the RomTag: InitResident gives it to the base, as AmigaOS's own classes need.
  * Its Expunge removes it and frees its base, answering the segment list, or sets LIBF_DELEXP while it is open.
+ * With OLD13 (gold13.S) it starts as Kickstart 1.3's disk libraries did: no RTF_AUTOINIT, a start code that calls
+ * MakeLibrary and AddLibrary itself and answers 1, not the base (d57 23.48).
  * tools/mkhunktest.py -r writes it with its absolute addresses as HUNK_RELOC32. */
 #define LVO_Remove  -252
 #define LVO_FreeMem -210
@@ -26,10 +28,33 @@ start:
 rt: .word   0x4AFC                  /* RTC_MATCHWORD */
     .long   rt                      /* rt_MatchTag */
     .long   end                     /* rt_EndSkip */
+#ifdef OLD13
+    .byte   0, 3, 9, 0
+    .long   name
+    .long   idstr
+    .long   oldinit
+oldinit:                            /* a0 the segment list, a6 ExecBase */
+    move.l  %a2,-(%sp)
+    move.l  %a0,%d1
+    lea     funcs(%pc),%a0
+    lea     data(%pc),%a1
+    lea     init(%pc),%a2
+    moveq   #BASESIZE,%d0
+    jsr     -84(%a6)                /* MakeLibrary */
+    move.l  (%sp)+,%a2
+    tst.l   %d0
+    beq.s   1f
+    move.l  %d0,%a1
+    move.w  #3,20(%a1)              /* lib_Version */
+    jsr     -396(%a6)               /* AddLibrary */
+    moveq   #1,%d0
+1:  rts
+#else
     .byte   0x80, 3, 9, 0           /* RTF_AUTOINIT, version 3, NT_LIBRARY, priority 0 */
     .long   name
     .long   idstr
     .long   autoinit
+#endif
 autoinit:
     .long   BASESIZE
     .long   funcs

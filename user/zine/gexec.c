@@ -280,7 +280,7 @@ static inline void l_enqueue(struct zlist *l, struct znode *n)
 
 /* ---- tasks (12.4) ---- */
 #define NTASK 16
-struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw; u32 fp[19]; };
+struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw, moved; u32 fp[19]; };
                                         /* vwake: the vertical-blank count WaitTOF waits for (vw set, 21.1); fp: fp2 to
                                          * fp7 and fpcr while another task runs (23.46) */
 static struct gt tasks[NTASK];
@@ -339,8 +339,13 @@ static void switch_to(u8 *n)
     EXEC(ZO_ExecBase_ThisTask) = (u32)n;
     TDN = b->td, IDN = b->id;
     P8(n, ZO_Task_tc_State) = TS_RUN;
-    if (b->stack && P32(b->stack, 0) != 0x5A475354u)    /* "ZGST" */
-        gx_die(P32(n, ZO_Node_ln_Name) ? (const char *)P32(n, ZO_Node_ln_Name) : "a task", "overflowed its stack");
+    if (b->stack && P32(b->stack, 0) != 0x5A475354u && !b->moved) {     /* "ZGST" */
+        /* (a program that went over to a stack of its own may use the old one's memory for anything: Messlabor, 23.48) */
+        if (b->sp + 2048 < b->stack || b->sp >= b->stack + b->stacksize)
+            b->moved = 1;
+        else
+            gx_die(P32(n, ZO_Node_ln_Name) ? (const char *)P32(n, ZO_Node_ln_Name) : "a task", "overflowed its stack");
+    }
     if (G.fpu)
         gx_fpsave(a->fp);
     gx_swap(&a->sp, b->sp);
@@ -492,7 +497,13 @@ u32 c_Wait(u32 mask)
             P32(t, ZO_Task_tc_SigRecvd) &= ~got;
             return got;
         }
-        gx_flush_all();                 /* what the program drew is shown before it waits (12.5) */
+        /* what the program drew is shown before it waits (12.5); one that waits for the next frame, when a picture costs
+         * more than two of them: after as long as the last one took, the pictures between left out (23.48), so the program keeps its speed */
+        if (gx_tof && gx_rest >= 8 && gx_now() - gx_shown < gx_rest / 2)
+            gx_watch();
+        else
+            gx_flush_all();
+        gx_tof = 0;
         P32(t, ZO_Task_tc_SigWait) = mask | ex;
         P8(t, ZO_Task_tc_State) = TS_WAIT;
         l_addtail(WAITQ, (struct znode *)t);
@@ -613,24 +624,27 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
     return t;
 }
 
+#define TASKSTK 8192                    /* the runtime's own part of a task's stack (22.6, below) */
 u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 finalpc, u8 type)
 {
     u8 *t = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
-    u8 *s = (u8 *)gx_alloc(stack, MEMF_PUBLIC);
+    u32 room = pc ? TASKSTK : 0;        /* (a process a program makes: room for the runtime's own code, as AddTask's; its
+                                         * tc_SPLower is where its own stack ends. The main one has 32 KB at least) */
+    u8 *s = (u8 *)gx_alloc(stack + room, MEMF_PUBLIC);
     if (!t || !s) {
         if (t)
             zx_FreeMem((u32)t, size);
         if (s)
-            zx_FreeMem((u32)s, stack);
+            zx_FreeMem((u32)s, stack + room);
         return 0;
     }
     P32(s, 0) = 0x5A475354u;            /* the guard at its bottom */
     P8(t, ZO_Node_ln_Type) = type;
     P8(t, ZO_Node_ln_Pri) = (u8)pri;
     P32(t, ZO_Node_ln_Name) = (u32)name;
-    P32(t, ZO_Task_tc_SPLower) = (u32)s;
-    P32(t, ZO_Task_tc_SPUpper) = (u32)s + stack;
-    P32(t, ZO_Task_tc_SPReg) = (u32)s + stack;
+    P32(t, ZO_Task_tc_SPLower) = (u32)s + room;
+    P32(t, ZO_Task_tc_SPUpper) = (u32)s + room + stack;
+    P32(t, ZO_Task_tc_SPReg) = (u32)s + room + stack;
     P32(t, ZO_Task_tc_SigAlloc) = 0xFFFF;
     if (!pc) {                          /* the main task: its record only (gx_run enters it) */
         struct gt *g = &tasks[0];
@@ -641,14 +655,14 @@ u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 fina
         return t;
     }
     if (type == NT_PROCESS) {           /* 4(sp) at its entry: the stack's size, as for the main program (23.19) */
-        u32 top = (u32)s + stack - 4;
+        u32 top = (u32)s + room + stack - 4;
         P32(top, 0) = stack;
         P32(t, ZO_Task_tc_SPReg) = P32(t, ZO_Process_pr_ReturnAddr) = top;
     }
     if (!task_add(t, pc, finalpc))
         return 0;
     struct gt *g = gt_of(t);
-    g->stack = (u32)s, g->stacksize = stack, g->own = 1;
+    g->stack = (u32)s, g->stacksize = stack + room, g->own = 1;
     return t;
 }
 
@@ -657,7 +671,6 @@ u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 fina
  * there, overflows here (HippoPlayer's scopes). So the task runs on a stack of ours, TASKSTK bytes bigger and with the
  * guard at its bottom, what the program had put on its own copied; tc_SPLower and tc_SPUpper stay the program's (it may
  * free its memory by them) (22.6) */
-#define TASKSTK 8192
 u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
 {
     if (!t)
@@ -775,6 +788,7 @@ void gx_sleeper(u8 *t, u32 at)
 }
 
 /* WaitTOF's wait (21.1): SIGF_SINGLE to task t when the vertical-blank count reaches vc */
+u8 gx_tof;                              /* the next Wait is WaitTOF's (23.48) */
 void gx_vsleeper(u8 *t, u32 vc)         /* (vc ~0: the wait cancelled) */
 {
     struct gt *g = gt_of(t);

@@ -399,6 +399,7 @@ void gx_blitted(u32 a, u32 b);          /* gintui.c: a blit wrote there: what of
 void gx_clock_go(void);               /* the pretend interrupts looked at at the next tick */
 int gx_ints_hold(int d);                /* 1: none meanwhile (-> what was before, to be given back) */
 s32 gx_input_tick(u32 now);             /* ginput.c: a timer event for the input handlers; the ticks to the next, -1 none */
+extern u8 gx_tof;                       /* gexec.c: the next Wait is WaitTOF's */
 extern u32 gx_shown;                    /* gintui.c: the tick of the last flush */
 extern void gx_onstack(void (*fn)(void), u8 *top);
 #define GUEST_TICKS_OP 8                /* ... the ticks written to gx_tick (23.38) */
@@ -583,6 +584,7 @@ void c_SumLibrary(u32 lib);
 void c_AddResource(struct znode *r);
 u32 c_FindResident(const char *name);
 u32 c_InitResident(const u8 *rt, u32 seg);
+u32 zr_init_file(const u8 *rt, u32 seg);    /* a file's library initialised: its base, also when its init code answers another number */
 const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
 void zx_CacheClearU(void);
 

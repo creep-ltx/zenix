@@ -164,6 +164,7 @@ void c_SumLibrary(u32 lib);
 void c_AddResource(struct znode *r);
 u32 c_FindResident(const char *name);
 u32 c_InitResident(const u8 *rt, u32 seg);
+u32 zr_init_file(const u8 *rt, u32 seg);    /* a file's library initialised: its base, also when its init code answers another number */
 const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
 void zx_CacheClearU(void);
 

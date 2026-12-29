@@ -10,6 +10,42 @@ u32 c_TagInArray(u32 tag, const u32 *a);    /* butil.c */
 #define TAGFILTER_AND 0
 #define MAP_KEEP_NOT_FOUND 1
 
+/* PackStructureTags, UnpackStructureTags (-210, -216; V39, 23.48): tag values into a structure and back by a table (the
+ * NDK's utility/pack.h): its first long the base tag, then an entry a long: bit 31 signed (a flag: turned over), 30 not
+ * out of the structure, 29 not into it, 28-27 byte, word, long or flag, 26 the tag's being there is TRUE, 25-16 the tag from
+ * the base, 15-13 the flag's bit, 12-0 the offset; -1: a new base follows, 0: the end. How many were done */
+static u32 pack(u8 *st, const u32 *tab, u32 *tl, int in)
+{
+    u32 n = 0, base = 0, e;
+    if (!st || !tab || !tl)
+        return 0;
+    base = *tab++;
+    while ((e = *tab++)) {
+        if (e == ~0u) {
+            base = *tab++;
+            continue;
+        }
+        u32 *t = e & (in ? 1u << 29 : 1u << 30) ? 0 : (u32 *)c_FindTagItem(base + (e >> 16 & 0x3FF), (zu32 *)tl);
+        if (!t)
+            continue;
+        u8 *p = st + (e & 0x1FFF), m = (u8)(1 << (e >> 13 & 7));
+        int kind = e >> 27 & 3, neg = (e >> 31) != 0;
+        n++;
+        if (in) {
+            u32 v = t[1];
+            if (kind == 0) *p = (u8)v;
+            else if (kind == 1) P16(p, 0) = (u16)v;
+            else if (kind == 2) P32(p, 0) = v;
+            else *p = (e & 1u << 26 || v) != neg ? *p | m : *p & (u8)~m;
+        } else
+            *(u32 *)t[1] = kind == 0 ? neg ? (u32)(s8)*p : *p : kind == 1 ? neg ? (u32)(s16)P16(p, 0) : P16(p, 0) :
+                           kind == 2 ? P32(p, 0) : (u32)(((*p & m) != 0) != neg);
+    }
+    return n;
+}
+u32 g_PackStructureTags(u8 *st, const u32 *tab, u32 *tl) { return pack(st, tab, tl, 1); }
+u32 g_UnpackStructureTags(u8 *st, const u32 *tab, u32 *tl) { return pack(st, tab, tl, 0); }
+
 /* FilterTagChanges(changeList a0, originalList a1, apply d0) (-54): a change equal to the original made TAG_IGNORE; the
  * others written into the original when apply */
 void g_FilterTagChanges(u32 *chg, u32 *orig, u32 apply)

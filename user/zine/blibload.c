@@ -67,7 +67,7 @@ static u32 lib_load(const char *name, const char *path)
         c_UnLoadSeg(seg);
         return 0;
     }
-    u32 lib = c_InitResident(rt, seg);
+    u32 lib = zr_init_file(rt, seg);
     if (!lib) {
         say("ZINE: ", path, "'s initialisation failed (its init code answered 0)\n");
         c_UnLoadSeg(seg);

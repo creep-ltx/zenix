@@ -665,6 +665,8 @@ gs_StackSwap:
     CF  gs_RefreshTagItemClones, g_RefreshTagItemClones, 2, %a0, %a1
     CF  gs_FilterTagItems, g_FilterTagItems, 3, %a0, %a1, %d0
     CF  gs_ApplyTagChanges, g_ApplyTagChanges, 2, %a0, %a1
+    CF  gs_PackStructureTags, g_PackStructureTags, 3, %a0, %a1, %a2
+    CF  gs_UnpackStructureTags, g_UnpackStructureTags, 3, %a0, %a1, %a2
     CF  gs_SetDesignFontA, g_SetDesignFontA, 3, %a0, %a1, %a2   /* g47.c (23.2) */
     CF  gs_ScaleGadgetRectA, g_ScaleGadgetRectA, 2, %a0, %a1
     CF  gs_AddNamedObject, g_AddNamedObject, 2, %a0, %a1    /* gname.c (23.1) */

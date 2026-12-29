@@ -4602,6 +4602,39 @@ Oslide, Toptile, CheckItOut, ListDIZ, Surveymem). What the others showed:
   (no AmigaOS program, a damaged file), PatchMan (`serial.device`), PARpro and Molec3D (a library to be given: 24).
 - **Checks:** `tools/zine-guest-test.sh` (`gpeek` in part m; gcalls `CloseWorkBench`, `names and bases`).
 
+### 23.48 A hundred more programs (2026-12-29)
+
+Three more random batches from Aminet, started as from the Workbench. More than half ran as they were (among them Serious Backgammon,
+Blitz 31, Chezy, Snakes, bBaseIII, VIB, GSD, Geodesik, SnakeByte, JSplit, IoTools, CatTrap, Trapezik, MLink, DGraph, SeaHaven,
+AmIndex, SceneManager, Gui4Cli, SSG). What the others showed:
+
+- **A library that starts the old way.** The start code of Kickstart 1.3's disk libraries makes the library, puts it on the list and
+  answers any number (`diskfont.library` 33.16: 1). ramlib finds it on the list then, and so does ZINE now, in both modes
+  (`zr_init_file`): the last one with the RomTag's name. The number was taken for the base (AGGerman, which brings that library).
+- **`AttachCxObj` leaves no 0 in d0.** It answers nothing by the autodoc, but Blitz Basic's commodities code looks (Viewfonts: "Could not
+  add hotkey").
+- **Room on a process's stack.** `CreateNewProc`'s stack has 8 KB of the runtime's own below it, as `AddTask`'s has (22.6); `tc_SPLower`
+  is where the program's part ends.
+- **The guard counts only for a task that is on that stack.** Messlabor goes over to a bigger stack of its own and keeps its texts at the
+  bottom of the old one; it was stopped for an overflow.
+- **A lock given back twice** is left alone the second time (nVmDIZ): `fl_Task` is the volume's port only while it is a lock.
+- **A program that draws every frame keeps its speed.** `WaitTOF` showed all that had changed each time, so where a picture costs a second
+  (a palette flash of a whole true-colour screen window: Bones) the program took a second a frame. When the last picture cost more
+  than 4 ticks, the next one in `WaitTOF` comes after as long again, and what changed between is in it. Any other wait shows
+  everything first, as before, and the watch of 23.19 shows the last picture of a program that then only computes.
+- **There is always an active window.** `IntuitionBase`'s `ActiveWindow` was 0 until the program had one of its own; on AmigaOS it is
+  then the Shell's or Workbench's. A program compiled with ACE Basic takes its RastPort and screen from it at the start and ends
+  without a word when it is 0 (EyeCandy, Mapper). It is now a window of the Workbench screen's size, on no window list; what is drawn in it is
+  not shown.
+- **`PackStructureTags`, `UnpackStructureTags`** (utility.library; AnimMaker).
+- **Not ZINE's:** TypoGrapherFix, DropIt, fim and DagensTV (files or a handler missing), Presenter, rpgbbs and PFS3ud (a library to be given: 24),
+  QED and VEd (no serial or midi), ArtOfBreakingHeads (`AMOS.library`), SaveBB (`trackdisk.device`), WBStars and WBSnow (they draw behind the
+  Workbench's icons), MultiK, GFMaster, Dump_Manager, Atomic Food Chess, Maxwell, GOX2, TimeBomb,
+  PowerMeter, CheckersConquest, Tetris, ATOMS and RDSGen (the whole machine), HAMCu (a copper list on the Workbench screen), SayMore,
+  303Edit and MultiClock (`translator.library`, `gtlayout.library`, `narrator.device`).
+- **Checks:** `tools/zine-guest-test.sh` (gcalls `an active window`, `an old library` with `gold13`, `a lock given back twice`, `a small stack`, `a stack left`,
+  `PackStructureTags`, `AttachCxObj`). The frames left out were seen with Bones, not checked by a test.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

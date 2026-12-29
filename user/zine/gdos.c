@@ -876,9 +876,15 @@ void g_UnLock(u32 lk)
     if (lk && lk == pd)                 /* the program's own folder's, which it was told to leave alone (Flashcards unlocks
                                          * it, twice) */
         return;
+    u8 *l = (u8 *)(lk << 2);
+    if (lk && P32(l, ZO_FileLock_fl_Task) != (u32)gx_vport) {   /* given back before (nVmDIZ does it twice) or never a lock: left alone (23.48) */
+        if (getenv("ZINE_GDEBUG"))
+            gx_say("UnLock of %x, which is no lock", lk);
+        return;
+    }
     exl_unlock(lk);
     if (lk) {
-        u8 *l = (u8 *)(lk << 2);
+        P32(l, ZO_FileLock_fl_Task) = 0;
         zx_FreeMem((u32)l, ZO_FileLock_SIZEOF + P32(l, ZO_FileLock_fl_Key));
     }
 }
