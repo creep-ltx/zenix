@@ -8,7 +8,8 @@
  * Its version (3) is only in the RomTag: InitResident gives it to the base, as AmigaOS's own classes need.
  * Its Expunge removes it and frees its base, answering the segment list, or sets LIBF_DELEXP while it is open.
  * With OLD13 (gold13.S) it starts as Kickstart 1.3's disk libraries did: no RTF_AUTOINIT, a start code that calls
- * MakeLibrary and AddLibrary itself and answers 1, not the base (d57 23.48).
+ * MakeLibrary and AddLibrary itself and answers 1, not the base (d57 23.48), and starts a task of its own that waits
+ * for ever: the program must end all the same (d57 23.49).
  * tools/mkhunktest.py -r writes it with its absolute addresses as HUNK_RELOC32. */
 #define LVO_Remove  -252
 #define LVO_FreeMem -210
@@ -41,14 +42,34 @@ oldinit:                            /* a0 the segment list, a6 ExecBase */
     lea     init(%pc),%a2
     moveq   #BASESIZE,%d0
     jsr     -84(%a6)                /* MakeLibrary */
-    move.l  (%sp)+,%a2
     tst.l   %d0
     beq.s   1f
     move.l  %d0,%a1
     move.w  #3,20(%a1)              /* lib_Version */
     jsr     -396(%a6)               /* AddLibrary */
+    lea     task(%pc),%a1
+    move.b  #1,8(%a1)               /* NT_TASK */
+    lea     tstack(%pc),%a0
+    move.l  %a0,58(%a1)             /* tc_SPLower, tc_SPUpper, tc_SPReg */
+    lea     2048(%a0),%a0
+    move.l  %a0,62(%a1)
+    move.l  %a0,54(%a1)
+    move.l  %a3,-(%sp)
+    lea     helper(%pc),%a2
+    sub.l   %a3,%a3
+    jsr     -282(%a6)               /* AddTask */
+    move.l  (%sp)+,%a3
     moveq   #1,%d0
-1:  rts
+1:  move.l  (%sp)+,%a2
+    rts
+helper:
+    move.l  4.w,%a6
+    move.l  #0x1000,%d0
+    jsr     -318(%a6)               /* Wait: nobody signals it */
+    bra.s   helper
+    .balign 4
+task:   .space  92
+tstack: .space  2048
 #else
     .byte   0x80, 3, 9, 0           /* RTF_AUTOINIT, version 3, NT_LIBRARY, priority 0 */
     .long   name

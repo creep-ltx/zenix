@@ -795,8 +795,17 @@ void moved_c(void)
 }
 void moved_in(void);
 __asm__(".text\n.even\nmoved_in:\n\tmove.l %sp,ownsp\n\tlea ownstk+4096,%sp\n\tjsr moved_c\n\tmove.l ownsp,%sp\n\trts\n");
+/* the condition codes through exec: SetSR's are set when it returns (one bit of them by its mask), GetCC's are the caller's */
+u32 ccs(void *sys);
+__asm__(".text\n.even\nccs:\n\tmovem.l %d2-%d4/%a6,-(%sp)\n\tmove.l 20(%sp),%a6\n\tmoveq #0x15,%d0\n\tmoveq #0x1f,%d1\n"
+        "\tjsr -144(%a6)\n\tmove.w %ccr,%d2\n\tmove.w #0,%ccr\n\tmoveq #4,%d0\n\tmoveq #4,%d1\n\tmove.w #0x11,%ccr\n"
+        "\tjsr -144(%a6)\n\tmove.w %ccr,%d3\n\tmove.l %d0,%d4\n\tmove.w #0x1a,%ccr\n\tjsr -528(%a6)\n\tand.l #0x1f,%d0\n"
+        "\tlsl.l #8,%d0\n\tmove.b %d2,%d0\n\tlsl.l #8,%d0\n\tmove.b %d3,%d0\n\tlsl.l #8,%d0\n\tmove.b %d4,%d0\n"
+        "\tmovem.l (%sp)+,%d2-%d4/%a6\n\trts\n");
 static void check_old(void)
 {
+    u32 cc = ccs(Sys);
+    ok("SetSR, GetCC", cc == 0x1A151511, cc, 0);
     /* no window of ours: IntuitionBase's ActiveWindow is still one, on the Workbench screen (ACE Basic's start code) */
     u32 aw = *(u32 *)((u8 *)Int + 52), as = *(u32 *)((u8 *)Int + 56);
     ok("an active window", aw && as && *(u32 *)(aw + 46) == as && *(u32 *)(aw + 50) == as + 84 && *(u16 *)(aw + 8) == *(u16 *)(as + 12), aw, as);
@@ -805,6 +814,9 @@ static void check_old(void)
     if (z)
         C(Sys, -414, _r[A1] = (u32)z);
     ok("an old library", v == 3 && d == 41, v, d);
+    /* the process's array of segment lists: the program's own is the fourth (CanDo's programs find their pages by it) */
+    u32 me = C(Sys, -294, _r[A1] = 0), *sa = (u32 *)(*(u32 *)(me + 128) << 2);
+    ok("pr_SegList", sa && sa[0] == 2 && sa[3] && sa[3] == *(u32 *)((*(u32 *)(me + 172) << 2) + 60), sa ? sa[0] : 0, sa ? sa[3] : 0);
     static u32 mp[9];                   /* AddPort: a port kept in 32 bytes, something else of the program's after it */
     u8 *lt = (u8 *)mp + 32;
     mp[2] = 0, mp[8] = 0x636F6E73;

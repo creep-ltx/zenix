@@ -85,15 +85,19 @@ gx_missing_old:
     rts
 
 /* $ZINE_GTRACE (18): "jsr gx_trace" in a traced slot: the call said (gx_trace_c, which answers the slot's real
- * target), then on to that target with every register and the caller's return address as they were */
+ * target), then on to that target with every register, the condition codes and the caller's return address as they were */
     .globl  gx_trace
 gx_trace:
     movem.l %d0-%d7/%a0-%a6,-(%sp)
-    move.l  %sp,-(%sp)
-    move.l  64(%sp),-(%sp)          /* the slot + 6 */
+    move.w  %ccr,-(%sp)
+    subq.l  #2,%sp
+    pea     4(%sp)                  /* the registers */
+    move.l  68(%sp),-(%sp)          /* the slot + 6 */
     jsr     gx_trace_c
     addq.l  #8,%sp
-    move.l  %d0,60(%sp)             /* the target in the return address's place */
+    move.l  %d0,64(%sp)             /* the target in the return address's place */
+    addq.l  #2,%sp
+    move.w  (%sp)+,%ccr
     movem.l (%sp)+,%d0-%d7/%a0-%a6
     rts
 
@@ -328,7 +332,20 @@ gx_jumptable:
 /* ---- the stubs ---- */
     /* exec */
     CF  gs_Alert, c_Alert, 1, %d7
-    CF  gs_SetSR, g_SetSR, 2, %d0, %d1
+/* SetSR(newSR d0, mask d1) -> the old SR: a user program's condition codes are all it can change, and they are what it
+ * finds set when the call returns (CanDo's interpreter keeps its flags this way, 23.50) */
+    .globl  gs_SetSR
+gs_SetSR:
+    move.w  %ccr,-(%sp)
+    and.w   %d1,%d0
+    not.w   %d1
+    and.w   (%sp),%d1
+    or.w    %d0,%d1
+    moveq   #0,%d0
+    move.w  (%sp),%d0
+    move.w  %d1,(%sp)
+    move.w  (%sp)+,%ccr
+    rts
     CF  gs_Allocate, c_Allocate, 2, %a0, %d0
     CF  gs_Deallocate, c_Deallocate, 3, %a0, %a1, %d0
     CF  gs_AllocMem, zx_AllocMem, 2, %d0, %d1

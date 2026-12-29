@@ -1384,7 +1384,8 @@ Built as 14.2-14.8 and 14.9's answers say, with these details read from the code
   looks for the reply and says once if there was none. `zine` passes its pid (`--zine PID`): a guest whose main task
   ends while another task lives sends it SIGUSR1, and zine ends with status 0 (the program's own status is not known
   then).
-- **The detach** keeps the guest until its last task ends; a task waiting for ever keeps it for ever, as on AmigaOS.
+- **The detach** keeps the guest until its last task ends; a task waiting for ever keeps it for ever, as on AmigaOS (not a
+  library's own helper: 23.49).
 - **`$ZINE_GPROBE`** (a test aid, said in the code): a missing call is named and answers 0, and a library guest mode
   does not have opens as a base of missing calls, so one run lists what a program needs.
 - **IntuitionBase** gets `FirstScreen`/`ActiveScreen` at the first `OpenLibrary("intuition.library")` (quietly without
@@ -4640,6 +4641,30 @@ changed for them. What the others showed:
 - **Checks:** `tools/zine-guest-test.sh` (gcalls `an active window`, `an old library` with `gold13`, `a short port`, `a lock given back twice`, `a small stack`, `a stack left`,
   `PackStructureTags`, `AttachCxObj`; gcon's windows as `KRAW:` and `KON:`). The frames left out were seen with Bones, not checked by a test.
 
+### 23.49 A library's own helper task does not keep the program (2026-12-29)
+
+AnimMaker wrote why it gave up, ended, and its guest stayed: one of the MUI classes it had loaded had started a process that
+waits for ever. On AmigaOS such a helper belongs to the library, which stays in memory. In guest mode the libraries live in
+the program's own process, and that ended only with its last task (14.5), so the whole program stayed in memory, unseen, and
+ZINE's last lines and its window for a missing file (24) never came.
+
+- A task or process whose code lies in a library from a file is that library's helper (`gt.lib`, set where every task is
+  made). When the main task has ended and only helpers are left, the guest ends with the main task's status; so too when a
+  detached task is the last of the program's own. While a window is open the helpers keep it, for it may be theirs.
+- *Limit:* a library that goes on with work it was given (a sound playing on) after the program ended is cut off.
+- **Checks:** `gold13` starts a task that waits for ever; `gneed` and `gcalls` open it and must end all the same.
+
+### 23.50 CanDo's programs (2026-12-29)
+
+A program made with CanDo (PC-Kauf, AmiCFA) carries its pages in its own file, as a hunk, and closed at once. Two things:
+
+- Started from the Workbench it finds that hunk by its process's `pr_SegList`: a BPTR to an array whose fourth element is the
+  program's segment list (the AmigaDOS Manual, the RKM's file system example). It was 0. Every process has the array now, in
+  guest mode and with the whole machine (`z_segarray`, right behind the Process).
+- Its interpreter keeps the condition codes with exec's `GetCC` and gives them back with `SetSR(flags, 0x1F)`, then branches
+  on them. The guest's `SetSR` did nothing. It sets them now; a traced call keeps them too.
+- **Checks:** gcalls `pr_SegList` and `SetSR, GetCC`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given
@@ -4648,7 +4673,9 @@ it by hand: ZINE does not carry every library there is.
 - **When it asks.** Many programs look for a library and do without it, so a miss alone says nothing. ZINE asks when a program
   started as from the Workbench (`zine -w`) ended without having opened a window or a screen (its own "I need X" requester does
   not count) and the runtime has the name of a library or a `FONTS:` file that was not found: the last one asked for, as in
-  23.26. That is a guess, and the window says what is known: "closed at once. The last file it asked for ... was not found".
+  23.26. A name found after all in another folder does not
+  count (MUI looks for an add-on class in three), then the one missed before it is named; screen calls that open no screen do
+  not count as one (AnimMaker, which wants `InfoText.mcc`). That is a guess, and the window says what is known: "closed at once. The last file it asked for ... was not found".
 - **Where it asks.** In a window when the program was started from the desktop, that is when its error output is no terminal
   (Amiga Programs and the Amiga menu read it through a pipe). In a terminal or the text console the line is all there is:
   "not found: NAME (if you have it: zine add FILE)". `zine -g` prints it too, for a program that ended with 10 or more.
@@ -4658,7 +4685,7 @@ it by hand: ZINE does not carry every library there is.
   have the name asked for. Then `zine add`, and `zine -w PROGRAM FILE...` in the same place again. Closed: the program's own
   status. Without a desktop, the kit or memory: as before.
 - **`zine add FILE...`** (the prefix tool): a library, class, gadget, image class or datatype (a hunk file, by the end of its
-  name) into `SYS/Libs` and its folders, a font's `.font` file with the folder of its sizes into `SYS/Fonts`. A file already
+  name) into `SYS/Libs` and its folders (MUI's add-on classes, `.mcc`, `.mcp` and `.mui`, into `MUI`), a font's `.font` file with the folder of its sizes into `SYS/Fonts`. A file already
   there is replaced (this one was chosen), through a new file and a rename. Listed in `Installed/added`: `zine list` shows
   them, `zine uninstall added` takes them all out again. An archive is refused with a pointer to `zine install`.
 - **muimaster.library**: the window names the package `openmui` beside the choice.

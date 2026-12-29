@@ -280,7 +280,7 @@ static inline void l_enqueue(struct zlist *l, struct znode *n)
 
 /* ---- tasks (12.4) ---- */
 #define NTASK 16
-struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw, moved; u32 fp[19]; };
+struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw, moved, lib; u32 fp[19]; };
                                         /* vwake: the vertical-blank count WaitTOF waits for (vw set, 21.1); fp: fp2 to
                                          * fp7 and fpcr while another task runs (23.46) */
 static struct gt tasks[NTASK];
@@ -580,14 +580,6 @@ u32 g_SetTaskPri(u8 *t, s32 pri)
     return (u32)(s32)old;
 }
 
-u32 g_SetSR(u32 nw, u32 mask)
-{
-    (void)nw, (void)mask;
-    u32 sr;
-    __asm__ volatile("move.w %%ccr,%0" : "=d"(sr));
-    return sr & 0x1F;
-}
-
 /* a task's record and its first stack: t the Task (or Process) the program made (0: one of size bytes is made here),
  * its stack [lo, hi) the program's (stack 0) or made here; the first swap into it lands in gx_task_entry, which jumps
  * to pc with finalpc as its return address */
@@ -611,6 +603,7 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
     zmemset(g, 0, sizeof *g);
     g->tc = t;
     g->sp = (u32)sp;
+    g->lib = gx_in_lib(pc);
     g->td = -1, g->id = -1;
     if (P32(t, ZO_Task_tc_SPLower) && P32(t, ZO_Task_tc_SPLower) + 4 < (u32)sp) {
         g->stack = P32(t, ZO_Task_tc_SPLower);
@@ -703,15 +696,25 @@ u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
  * (the stack we made, its tc_MemEntry lists) freed, the CPU to another. The main task's end ends the guest. */
 static int main_gone;                   /* the main task ended while others lived (14.5, review 5): its return code */
 static u32 main_rc;
+/* a library's own helper (its code in the library: MUI's classes start such, and they wait for ever) does not keep the
+ * guest: what it serves is the program (23.49). While a window is open it does: it may be the helper's */
 static int others(void)
 {
-    return ((struct zlist *)READY)->head->succ || ((struct zlist *)(G.exec + ZO_ExecBase_TaskWait))->head->succ;
+    int helper = 0;
+    for (int k = 0; k < 2; k++)
+        for (struct znode *n = (k ? WAITQ : READY)->head; n->succ; n = n->succ) {
+            struct gt *g = gt_of((u8 *)n);
+            if (!g || !g->lib)
+                return 1;
+            helper = 1;
+        }
+    return helper && gx_any_win();
 }
 void gx_task_done(u32 rc)
 {
     u8 *t = THIS;
-    if (t == G.main && !others())
-        gx_exit(rc);
+    if ((t == G.main || main_gone) && !others())
+        gx_exit(main_gone ? main_rc : rc);
     if (t == G.main) {                  /* a detached task lives on: the guest ends with the last one, and the shell
                                          * that started it gets its prompt back (zine ends) */
         extern int gx_zine_pid;

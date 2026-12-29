@@ -4086,7 +4086,7 @@ void zb_libs_init(void)
     if (mem != ZV_MEM_ALL)              /* what zine says the program had: what it could see */
         b->fast_free = vfree, b->fast_largest = vbig;
     /* the process and its CLI (6) */
-    u8 *pr = (u8 *)take(ZO_Process_SIZEOF + 16);
+    u8 *pr = (u8 *)take(ZO_Process_SIZEOF + PROC_SEGS);
     Z.proc = (u32)pr;
     struct znode *pn = (struct znode *)pr;
     pn->type = NT_PROCESS;

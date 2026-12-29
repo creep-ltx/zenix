@@ -48,6 +48,16 @@ struct zint { struct znode node; zu32 data, code; };
 #define NT_FONT      12
 #define NT_PROCESS   13
 
+/* a process's pr_SegList: a BPTR to an array, its size, two for resident code (none here), then the program's segment
+ * list (AmigaDOS Manual, 3rd edition); it lies right behind the Process, PROC_SEGS bytes (23.50) */
+#define PROC_SEGS 20
+static inline void z_segarray(void *pr, zu32 seg)
+{
+    zu32 *a = (zu32 *)((zu8 *)pr + ZO_Process_SIZEOF);
+    a[0] = 2, a[1] = a[2] = 0, a[3] = seg, a[4] = 0;
+    *(zu32 *)((zu8 *)pr + ZO_Process_pr_SegList) = (zu32)a >> 2;
+}
+
 /* bcore.c: exec's lists, RawDoFmt */
 void zl_new(struct zlist *l, zu8 type);
 void c_AddHead(struct zlist *l, struct znode *n);

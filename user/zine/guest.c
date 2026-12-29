@@ -612,11 +612,40 @@ u32 gx_dev_file(const char *name)
 }
 
 static u8 said_lib[8];
-char gx_gone[64];                       /* the last library or font (gdos.c) that was not found */
+char gx_gone[64];                       /* the last library, class or font (gdos.c) that was not found */
+static char gone_before[64];            /* the one before it, of another name */
+static const char *base_name(const char *p)
+{
+    for (const char *q = p; *q; q++)
+        if (*q == ':' || *q == '/')
+            p = q + 1;
+    return p;
+}
+void gx_miss(const char *name)
+{
+    if (strcmp(base_name(name), base_name(gx_gone)))
+        memcpy(gone_before, gx_gone, sizeof gx_gone);
+    snprintf(gx_gone, sizeof gx_gone, "%s", name);
+}
+/* found after all, in another folder (MUI looks for a class in three): the one missed before it counts again (24) */
+static void gone_not(const char *name)
+{
+    const char *b = base_name(name);
+    if (!strcmp(b, base_name(gone_before)))
+        gone_before[0] = 0;
+    if (!strcmp(b, base_name(gx_gone)))
+        memcpy(gx_gone, gone_before, sizeof gx_gone), gone_before[0] = 0;
+}
+static u32 open_lib(const char *name, u32 ver);
 u32 g_OpenLibrary(const char *name, u32 ver)
 {
-    if (!name)
-        return 0;
+    u32 lib = name ? open_lib(name, ver) : 0;
+    if (lib && gx_gone[0])
+        gone_not(name);
+    return lib;
+}
+static u32 open_lib(const char *name, u32 ver)
+{
     for (int i = 0; i < G.nlib; i++)
         if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
             if (too_old(P16(G.lib[i], ZO_Library_lib_Version), libname[i], ver)) {
@@ -664,7 +693,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
             return (u32)base;
         }
     }
-    snprintf(gx_gone, sizeof gx_gone, "%s", name);
+    gx_miss(name);
     static const char *const later[] = { "asl.library", "diskfont.library", "locale.library",
                                          "reqtools.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
@@ -753,7 +782,13 @@ const struct zs_ops *gx_zs;
 void gx_event(const struct dpyev *e);   /* gintui.c */
 int gx_desk(u16 *wh, u16 *pal);
 u8 *gx_wb(void);
-static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3) { return dpy_call(t, a0, a1, a2, a3); }
+static u8 had_scr;                      /* a screen was asked for (zscreen.library alone may be there for its layers) */
+static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3)
+{
+    if (t == DPY_SCREEN || t == DPY_WIN_NEW)
+        had_scr = 1;
+    return dpy_call(t, a0, a1, a2, a3);
+}
 static void zs_say(const char *s) { gx_say("%s", s); }
 static void zs_free(u32 p, u32 n) { zx_FreeMem(p, n); }
 static struct zs_rt zs_rt;
@@ -1628,13 +1663,13 @@ int main(int argc, char **argv)
             stack = (is + 3) & ~3u;
     }
     /* (23.27) some programs compare the stack that is left when they begin with what their icon asks for: a little more */
-    u8 *pr = gx_task_new(ZO_Process_SIZEOF, G.name, 0, stack + (wb ? 512 : 0), 0, 0, NT_PROCESS);
+    u8 *pr = gx_task_new(ZO_Process_SIZEOF + PROC_SEGS, G.name, 0, stack + (wb ? 512 : 0), 0, 0, NT_PROCESS);
     if (!pr)
         gx_die("starting", zwhy("out of memory"));
     G.main = pr;
     gx_port_init(pr + ZO_Process_pr_MsgPort, pr, 8);          /* SIGB_DOS */
     P32(pr, ZO_Task_tc_SigAlloc) = 0xFFFF;
-    P32(pr, ZO_Process_pr_SegList) = 0;
+    z_segarray(pr, G.seglist);
     P32(pr, ZO_Process_pr_StackSize) = stack;
     P32(pr, ZO_Process_pr_WindowPtr) = 0xFFFFFFFFu;
     if (!wb)
@@ -1730,14 +1765,14 @@ int main(int argc, char **argv)
     }
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
-    int quiet = !gx_had_win && !gx_zs;
+    int quiet = !gx_had_win && !had_scr;
     if (wb && gx_gone[0] && quiet) {    /* closed at once, nothing seen: why, most likely (23.26) */
         gx_say("closed without a window; not found: %s (if you have it: zine add FILE)", gx_gone);
         if (!sys_isatty(2))             /* started from the desktop: ask for it (24) */
             ask_file((int)(rc & 0xFF), argc - 1, argv + 1);
     } else if (!wb && gx_gone[0] && quiet && (rc & 0xFF) >= 10)     /* (AmigaDOS: 10 an error, 20 a failure) */
         gx_say("ended with an error; not found: %s (if you have it: zine add FILE)", gx_gone);
-    else if (wb && gx_vol_gone[0] && !gx_had_win && !gx_zs)     /* (23.28) */
+    else if (wb && gx_vol_gone[0] && quiet)     /* (23.28) */
         gx_say("closed without a window; not found: the volume or assign %s: (a line \"%s: FOLDER\" in ~/.zine/default/assigns "
                "makes it)", gx_vol_gone, gx_vol_gone);
     sys_exit((int)(rc & 0xFF));

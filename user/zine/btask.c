@@ -502,7 +502,7 @@ static u32 new_proc(u32 seg, u32 entry, u32 freeseg, u32 stack, const char *name
     if (!name || !c_TypeOfMem((u32)name))
         name = "New Process";
     u32 nl = (slen(name) + 4) & ~3u;
-    u32 size = sizeof(struct zt) + ZO_Process_SIZEOF + nl + stack;
+    u32 size = sizeof(struct zt) + ZO_Process_SIZEOF + PROC_SEGS + nl + stack;
     u32 m = zx_AllocMem(size, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m) {
         zb_ioerr_set(103);              /* ERROR_NO_FREE_STORE */
@@ -510,7 +510,7 @@ static u32 new_proc(u32 seg, u32 entry, u32 freeseg, u32 stack, const char *name
     }
     struct zt *z = (struct zt *)m;
     u8 *pr = (u8 *)m + sizeof *z;
-    char *nm = (char *)pr + ZO_Process_SIZEOF;
+    char *nm = (char *)pr + ZO_Process_SIZEOF + PROC_SEGS;
     u32 lo = (u32)nm + nl, top = lo + stack;
     zmemcpy(nm, name, slen(name) + 1);
     z->mem = m;
@@ -518,6 +518,7 @@ static u32 new_proc(u32 seg, u32 entry, u32 freeseg, u32 stack, const char *name
     z->exitcode = ecode;
     z->exitdata = edata;
     z->seglist = freeseg ? seg : 0;
+    z_segarray(pr, seg);
     struct znode *pn = (struct znode *)pr;
     pn->type = NT_PROCESS;
     pn->pri = (s8)pri;

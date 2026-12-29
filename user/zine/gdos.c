@@ -682,7 +682,7 @@ u32 g_Open(const char *name, s32 mode)
     if (fd < 0) {
         u32 l = strlen(name);
         if (fd == -ENOENT && l > 11 && ieq(name, "FONTS:", 6) && ieq(name + l - 5, ".font", 5) && !strchr(name, '/'))
-            snprintf(gx_gone, sizeof gx_gone, "%s", name + 6);      /* (24) a font it asked for */
+            gx_miss(name + 6);      /* (24) a font it asked for */
         ioerr(dos_err(fd));
         return 0;
     }
@@ -1210,7 +1210,7 @@ u32 g_CreateNewProc(const u32 *tags)
     if (!nm)
         return 0;
     memcpy(nm, name, nl);
-    u8 *pr = gx_task_new(ZO_Process_SIZEOF, nm, pri, (stack + 7) & ~7u, entry, 0, NT_PROCESS);
+    u8 *pr = gx_task_new(ZO_Process_SIZEOF + PROC_SEGS, nm, pri, (stack + 7) & ~7u, entry, 0, NT_PROCESS);
     if (!pr)
         return 0;
     gx_port_init(pr + ZO_Process_pr_MsgPort, pr, 8);
@@ -1220,7 +1220,7 @@ u32 g_CreateNewProc(const u32 *tags)
     P32(pr, ZO_Process_pr_ConsoleTask) = is_proc(THIS) ? P32(THIS, ZO_Process_pr_ConsoleTask) : 0;
     P32(pr, ZO_Process_pr_WindowPtr) = 0;
     P32(pr, ZO_Process_pr_Arguments) = args;
-    P32(pr, ZO_Process_pr_SegList) = seg;
+    z_segarray(pr, seg);
     extern void gx_resched(void);
     gx_resched();
     return (u32)pr;

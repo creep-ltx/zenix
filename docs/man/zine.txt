@@ -262,7 +262,8 @@ DESCRIPTION
     zine add FILE... puts a library or a font of yours into the prefix: a
     file named *.library, *.class, *.gadget, *.image or *.datatype into
     SYS/Libs (the last three into its folder gadgets, images or
-    datatypes), a *.font file with the folder of its sizes, which must
+    datatypes), an add-on class of MUI (*.mcc, *.mcp, *.mui) into its
+    folder MUI, a *.font file with the folder of its sizes, which must
     lie beside it, into SYS/Fonts. One of that name there already is
     replaced. zine list shows them under "added", and zine uninstall
     added removes them all.
@@ -326,7 +327,8 @@ DESCRIPTION
     WindowToFront and WindowToBack do from the program. A program that
     detaches from the shell (its main task ends while another lives on)
     gives the prompt back at once, zine ending with the main task's
-    return code; the guest ends with its last task. A menu closed
+    return code; the guest ends with its last task (a helper task that
+    a library started for itself does not count). A menu closed
     without a pick gives the program MENUNULL; MENUVERIFY is sent before
     its menus show, but they do not wait for the answer. A
     program that calls a function guest mode does not have yet stops

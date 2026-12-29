@@ -476,7 +476,7 @@ loaded:
     *(u32 *)(pr + ZO_Process_pr_Task + ZO_Task_tc_SPLower) = sp;
     *(u32 *)(pr + ZO_Process_pr_Task + ZO_Task_tc_SPUpper) = sp + stack;
     *(u32 *)(pr + ZO_Process_pr_Task + ZO_Task_tc_SPReg) = usp;
-    *(u32 *)(pr + ZO_Process_pr_SegList) = 0;
+    z_segarray(pr, seg);
     *(u32 *)(pr + ZO_Process_pr_StackSize) = stack;
     *(u32 *)(pr + ZO_Process_pr_StackBase) = (sp + stack) >> 2;
     *(u32 *)(pr + ZO_Process_pr_ReturnAddr) = usp + 4;     /* "just above the return address" (6; 16.1) */

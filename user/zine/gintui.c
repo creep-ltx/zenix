@@ -295,6 +295,13 @@ struct gw *gx_req_gw(u8 *w, u8 *req, const u8 *gad)
         c = gx_req_find(g, req);
     return req ? c : g;
 }
+int gx_any_win(void)
+{
+    for (struct gw *g = wins; g < wins + NWIN; g++)
+        if (g->w)
+            return 1;
+    return 0;
+}
 struct gw *gx_gw_of_layer(u8 *ly)
 {
     static struct gw *last = wins;      /* (asked several times for every pixel a program draws, 23.37) */
