@@ -4602,11 +4602,13 @@ Oslide, Toptile, CheckItOut, ListDIZ, Surveymem). What the others showed:
   (no AmigaOS program, a damaged file), PatchMan (`serial.device`), PARpro and Molec3D (a library to be given: 24).
 - **Checks:** `tools/zine-guest-test.sh` (`gpeek` in part m; gcalls `CloseWorkBench`, `names and bases`).
 
-### 23.48 A hundred more programs (2026-12-29)
+### 23.48 A hundred and sixty more programs (2026-12-29)
 
-Three more random batches from Aminet, started as from the Workbench. More than half ran as they were (among them Serious Backgammon,
+Five more random batches from Aminet, started as from the Workbench. More than half ran as they were (among them Serious Backgammon,
 Blitz 31, Chezy, Snakes, bBaseIII, VIB, GSD, Geodesik, SnakeByte, JSplit, IoTools, CatTrap, Trapezik, MLink, DGraph, SeaHaven,
-AmIndex, SceneManager, Gui4Cli, SSG). What the others showed:
+AmIndex, SceneManager, Gui4Cli, SSG, Pranger, cHEXx, Tottogol, Ocqua, MemTest, PCalc, GraphX, MBq, NameGame,
+RistiNolla, Vokabi 2, Zaphod, AddressAssist, MandelPAUG, View 3.2, SysMon, Samotnik, DevsMan). Of the last thirty 25 did, with nothing
+changed for them. What the others showed:
 
 - **A library that starts the old way.** The start code of Kickstart 1.3's disk libraries makes the library, puts it on the list and
   answers any number (`diskfont.library` 33.16: 1). ramlib finds it on the list then, and so does ZINE now, in both modes
@@ -4626,14 +4628,17 @@ AmIndex, SceneManager, Gui4Cli, SSG). What the others showed:
   then the Shell's or Workbench's. A program compiled with ACE Basic takes its RastPort and screen from it at the start and ends
   without a word when it is 0 (EyeCandy, Mapper). It is now a window of the Workbench screen's size, on no window list; what is drawn in it is
   not shown.
+- **`AddPort` leaves the list's type byte.** The port's message list is made new, but its `lh_Type` was written too; FileMaster 1.2 keeps its
+  port in 32 bytes with `console.device`'s name right after it. In both modes.
+- **`KCON:`, `KRAW:`, `KON:`** (KingCON's names) open the same windows as `CON:` and `RAW:` (RexxCD).
 - **`PackStructureTags`, `UnpackStructureTags`** (utility.library; AnimMaker).
 - **Not ZINE's:** TypoGrapherFix, DropIt, fim and DagensTV (files or a handler missing), Presenter, rpgbbs and PFS3ud (a library to be given: 24),
   QED and VEd (no serial or midi), ArtOfBreakingHeads (`AMOS.library`), SaveBB (`trackdisk.device`), WBStars and WBSnow (they draw behind the
   Workbench's icons), MultiK, GFMaster, Dump_Manager, Atomic Food Chess, Maxwell, GOX2, TimeBomb,
-  PowerMeter, CheckersConquest, Tetris, ATOMS and RDSGen (the whole machine), HAMCu (a copper list on the Workbench screen), SayMore,
+  PowerMeter, CheckersConquest, Tetris, ATOMS and RDSGen (the whole machine), Turbogroove and Punter (the whole machine), HAMCu (a copper list on the Workbench screen), Ambassador (it only starts from the Shell), SayMore,
   303Edit and MultiClock (`translator.library`, `gtlayout.library`, `narrator.device`).
-- **Checks:** `tools/zine-guest-test.sh` (gcalls `an active window`, `an old library` with `gold13`, `a lock given back twice`, `a small stack`, `a stack left`,
-  `PackStructureTags`, `AttachCxObj`). The frames left out were seen with Bones, not checked by a test.
+- **Checks:** `tools/zine-guest-test.sh` (gcalls `an active window`, `an old library` with `gold13`, `a short port`, `a lock given back twice`, `a small stack`, `a stack left`,
+  `PackStructureTags`, `AttachCxObj`; gcon's windows as `KRAW:` and `KON:`). The frames left out were seen with Bones, not checked by a test.
 
 ## 24. A missing library or font: choose the file (2026-12-29)
 

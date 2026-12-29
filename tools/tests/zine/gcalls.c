@@ -805,6 +805,13 @@ static void check_old(void)
     if (z)
         C(Sys, -414, _r[A1] = (u32)z);
     ok("an old library", v == 3 && d == 41, v, d);
+    static u32 mp[9];                   /* AddPort: a port kept in 32 bytes, something else of the program's after it */
+    u8 *lt = (u8 *)mp + 32;
+    mp[2] = 0, mp[8] = 0x636F6E73;
+    C(Sys, -354, _r[A1] = (u32)mp);
+    u32 lh = mp[5] == (u32)(mp + 6) && !mp[6] && mp[7] == (u32)(mp + 5);
+    C(Sys, -360, _r[A1] = (u32)mp);
+    ok("a short port", lh && lt[0] == 0x63 && lt[1] == 0x6F, lh, lt[0]);
     u32 l = C(Dos, -84, _r[D1] = (u32)"PROGDIR:gcalls", _r[D2] = (u32)-2), m;
     C(Dos, -90, _r[D1] = l), C(Dos, -90, _r[D1] = l);       /* (nVmDIZ gives its lock back twice) */
     l = C(Dos, -84, _r[D1] = (u32)"PROGDIR:gcalls", _r[D2] = (u32)-2), m = C(Dos, -96, _r[D1] = l);

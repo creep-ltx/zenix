@@ -60,7 +60,8 @@ void c_DeleteIORequest(u8 *io)
 
 /* AddPort(a1) (-354), RemPort(a1) (-360), FindPort(a1 name) (-390): the public ports, ExecBase's PortList (the port's
  * message list made new, as the autodoc says AddPort does). AddPort leaves PortList's address in d0, as Kickstart 3.1's
- * and 3.2.1's do (measured 2026-12-27): My Kingdom takes a 0 there for a failure */
+ * and 3.2.1's do (measured 2026-12-27): My Kingdom takes a 0 there for a failure.
+ * The list's type byte is left as it is (FileMaster's port is 32 bytes, a name right after it) */
 #define MP_MsgList 20
 u32 c_AddPort(u8 *mp)
 {
@@ -72,7 +73,6 @@ u32 c_AddPort(u8 *mp)
     l->head = (struct znode *)&l->tail;
     l->tail = 0;
     l->tailpred = (struct znode *)&l->head;
-    l->type = NT_MESSAGE;
     c_Enqueue(pl, (struct znode *)mp);
     return (u32)pl;
 }

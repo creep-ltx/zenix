@@ -1017,7 +1017,8 @@ void c_DeleteMsgPort(u8 *p)
 #define PORTS ((struct zlist *)(G.exec + ZO_ExecBase_PortList))
 u32 g_AddPort(u8 *p)                    /* (d0: bmore.c c_AddPort) */
 {
-    zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
+    struct zlist *l = (struct zlist *)(p + ZO_MsgPort_mp_MsgList);
+    zl_new(l, l->type);                 /* the list's type byte stays: FileMaster keeps its port in 32 bytes, a name after it */
     P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
     l_enqueue(PORTS, (struct znode *)p);
     return (u32)PORTS;

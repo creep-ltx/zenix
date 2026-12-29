@@ -652,12 +652,15 @@ u32 g_Open(const char *name, s32 mode)
     char p[PMAX];
     if (!name)
         return 0;
-    if (ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {    /* a window (19.4); without zcon.library the terminal */
+    if (ieq(name, "KCON:", 5) || ieq(name, "KRAW:", 5)) /* KingCON's names for the same windows */
+        name++;
+    int kon = ieq(name, "KON:", 4);     /* (zcon.library reads from the fifth character) */
+    if (kon || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {    /* a window (19.4); without zcon.library the terminal */
         u32 fh = gx_con_open(name);
         if (fh || gx_zc)
             return fh;
     }
-    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {
+    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || kon || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {
         int id = win_of(c_Output());    /* the program's console is a window (the desktop's start): that one */
         /* started as the Workbench does (no CLI): the window it opened itself and made its console (SAS/C's start:
          * CON:, pr_ConsoleTask, then "*" for its error output), or its messages were lost (23.26) */

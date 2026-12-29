@@ -173,7 +173,7 @@ int gmain(void)
     }
     pr(got ? "gcon: break ok\n" : "gcon: break BAD\n", 0, 0, 0, 0);
     SetMode(fh, 0);
-    u32 r = Open("RAW:////gcon raw/AUTO", 1006);
+    u32 r = Open("KRAW:////gcon raw/AUTO", 1006);
     pr("gcon: raw open %ld\n", r ? 1 : 0, 0, 0, 0);
     if (r) {
         Puts(r, "a raw window\n");
@@ -186,7 +186,7 @@ int gmain(void)
     Puts(fh, "bye\n");
     Delay(25);
     Close(fh);
-    u32 wt = Open("CON:0/150/300/60/gcon wait/WAIT", 1006);
+    u32 wt = Open("KON:0/150/300/60/gcon wait/WAIT", 1006);
     if (wt) {
         Puts(wt, "this window stays\n");
         Close(wt);
