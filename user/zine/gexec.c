@@ -228,6 +228,29 @@ void c_Alert(zu32 code)
 void *zmemset(void *d, int c, zu32 n) { return memset(d, c, n); }
 void *zmemcpy(void *d, const void *s, zu32 n) { memmove(d, s, n); return d; }
 
+/* exec's list calls inside this file, without a call each (23.41) */
+static inline void l_remove(struct znode *n) { n->pred->succ = n->succ, n->succ->pred = n->pred; }
+static inline u8 *l_remhead(struct zlist *l)
+{
+    struct znode *n = l->head;
+    if (!n->succ)
+        return 0;
+    l_remove(n);
+    return (u8 *)n;
+}
+static inline void l_addtail(struct zlist *l, struct znode *n)
+{
+    struct znode *p = l->tailpred;
+    n->succ = (struct znode *)&l->tail, n->pred = p, p->succ = n, l->tailpred = n;
+}
+static inline void l_enqueue(struct zlist *l, struct znode *n)
+{
+    struct znode *s = l->head;
+    while (s->succ && s->pri >= n->pri)
+        s = s->succ;
+    n->succ = s, n->pred = s->pred, s->pred->succ = n, s->pred = n;
+}
+
 /* ---- tasks (12.4) ---- */
 #define NTASK 16
 struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw; };   /* vwake: the
@@ -241,8 +264,14 @@ u8 gx_held;                             /* a switch due while Forbid or Disable 
 #define TDN (*(s8 *)(G.exec + ZO_ExecBase_TDNestCnt))
 #define IDN (*(s8 *)(G.exec + ZO_ExecBase_IDNestCnt))
 
+static struct gt *gt_cur, *gt_prev;     /* the running task's record and the one's before it: two tasks that take turns
+                                         * are not searched for (23.41); checked at each use */
 static struct gt *gt_of(u8 *tc)
 {
+    if (gt_prev && gt_prev->tc == tc)
+        return gt_prev;
+    if (gt_cur && gt_cur->tc == tc)
+        return gt_cur;
     for (int i = 0; i < NTASK; i++)
         if (tasks[i].tc == tc)
             return &tasks[i];
@@ -259,6 +288,7 @@ static void switch_to(u8 *n)
         return;
     }
     struct gt *a = gt_of(cur), *b = gt_of(n);
+    gt_prev = a, gt_cur = b;
     a->td = TDN, a->id = IDN;
     EXEC(ZO_ExecBase_ThisTask) = (u32)n;
     TDN = b->td, IDN = b->id;
@@ -268,7 +298,13 @@ static void switch_to(u8 *n)
     gx_swap(&a->sp, b->sp);
 }
 
-static void fold_breaks(void)
+/* gx_deferred, when there is anything for it */
+static inline void deferred(void)
+{
+    if (gx_dn || (!gx_asked && gx_blits.fa - 0xDFF0A0u < 0x40))
+        gx_deferred();
+}
+static inline void fold_breaks(void)
 {
     u32 b = gx_brk;
     if (b) {
@@ -283,7 +319,7 @@ static void schedule(void)
 {
     for (;;) {
         fold_breaks();
-        u8 *n = (u8 *)c_RemHead(READY);
+        u8 *n = l_remhead(READY);
         if (n) {
             switch_to(n);
             return;
@@ -304,7 +340,7 @@ void gx_resched(void)
         return;
     }
     P8(THIS, ZO_Task_tc_State) = TS_READY;
-    c_Enqueue(READY, (struct znode *)THIS);
+    l_enqueue(READY, (struct znode *)THIS);
     schedule();
 }
 
@@ -315,12 +351,21 @@ void gx_wake(u8 *t, u32 sigs)
         return;
     P32(t, ZO_Task_tc_SigRecvd) |= sigs;
     if (P8(t, ZO_Task_tc_State) == TS_WAIT && (P32(t, ZO_Task_tc_SigRecvd) & P32(t, ZO_Task_tc_SigWait))) {
-        c_Remove((struct znode *)t);
+        l_remove((struct znode *)t);
         P8(t, ZO_Task_tc_State) = TS_READY;
-        c_Enqueue(READY, (struct znode *)t);
+        l_enqueue(READY, (struct znode *)t);
     }
 }
 
+/* gx_resched, when a ready task is there at all */
+static inline void resched(void)
+{
+    struct znode *h = READY->head;
+    if (h->succ && h->pri > ((struct znode *)THIS)->pri)
+        gx_resched();
+    else
+        gx_held = 0;
+}
 void c_Signal(u8 *t, u32 sigs)
 {
     if (gx_async) {
@@ -328,7 +373,7 @@ void c_Signal(u8 *t, u32 sigs)
         return;
     }
     gx_wake(t, sigs);
-    gx_resched();
+    resched();
 }
 
 /* task exceptions, as the blob's (btask.c excepts): at SetExcept, SetSignal and Wait */
@@ -347,14 +392,15 @@ u32 c_Wait(u32 mask)
 {
     u8 *t = THIS;
     for (;;) {
-        gx_ints_poll();                 /* (a program that never waits long: its interrupts too) */
-        gx_deferred();
+        if ((gx_vbl.head && gx_vbl.head->succ) || gx_tblate || gx_inputdev || gx_audio_on)
+            gx_ints_poll();             /* (a program that never waits long: its interrupts too) */
+        deferred();
         fold_breaks();
         u32 ex = EXCODE(t) ? P32(t, ZO_Task_tc_SigExcept) : 0;
         if (ex)
             excepts(t);
         if (P32(t, ZO_Task_tc_SigRecvd) & mask) {
-            gx_resched();               /* (22.6: a better task an interrupt has woken goes first, or one whose signal
+            resched();                  /* (22.6: a better task an interrupt has woken goes first, or one whose signal
                                          * is always there already keeps the CPU: a scope slower than the frames) */
             u32 got = P32(t, ZO_Task_tc_SigRecvd) & mask;
             P32(t, ZO_Task_tc_SigRecvd) &= ~got;
@@ -363,7 +409,7 @@ u32 c_Wait(u32 mask)
         gx_flush_all();                 /* what the program drew is shown before it waits (12.5) */
         P32(t, ZO_Task_tc_SigWait) = mask | ex;
         P8(t, ZO_Task_tc_State) = TS_WAIT;
-        c_AddTail(WAITQ, (struct znode *)t);
+        l_addtail(WAITQ, (struct znode *)t);
         schedule();
     }
 }
@@ -371,7 +417,7 @@ u32 c_Wait(u32 mask)
 u32 c_SetSignal(u32 nw, u32 mask)
 {
     if (!gx_async) {
-        gx_deferred();
+        deferred();
         fold_breaks();
         gx_pump();                      /* a program that polls (SetSignal(0, 0), CheckSignal) sees its input too */
         gx_resched();
@@ -430,8 +476,8 @@ u32 g_SetTaskPri(u8 *t, s32 pri)
     s8 old = ((struct znode *)t)->pri;
     ((struct znode *)t)->pri = (s8)pri;
     if (P8(t, ZO_Task_tc_State) == TS_READY) {
-        c_Remove((struct znode *)t);
-        c_Enqueue(READY, (struct znode *)t);
+        l_remove((struct znode *)t);
+        l_enqueue(READY, (struct znode *)t);
     }
     gx_resched();
     return (u32)(s32)old;
@@ -477,7 +523,7 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
     if (!P32(t, ZO_Task_tc_MemEntry))   /* (a program's own list, of what is freed with its task, stays: the autodoc) */
         zl_new((struct zlist *)(t + ZO_Task_tc_MemEntry), 10);
     P8(t, ZO_Task_tc_State) = TS_READY;
-    c_Enqueue(READY, (struct znode *)t);
+    l_enqueue(READY, (struct znode *)t);
     return t;
 }
 
@@ -587,7 +633,7 @@ void gx_task_done(u32 rc)
     struct gt *g = gt_of(t);
     P8(t, ZO_Task_tc_State) = TS_REMOVED;
     struct zlist *me = (struct zlist *)(t + ZO_Task_tc_MemEntry);
-    for (u8 *ml; (ml = (u8 *)c_RemHead(me));) {     /* MemList: 14 node, 2 count, then {addr, length} */
+    for (u8 *ml; (ml = l_remhead(me));) {     /* MemList: 14 node, 2 count, then {addr, length} */
         u32 n = P16(ml, 14);
         for (u32 k = 0; k < n && k < 64; k++)
             zx_FreeMem(P32(ml, 16 + 8 * k), P32(ml, 20 + 8 * k));
@@ -601,7 +647,7 @@ void gx_task_done(u32 rc)
     u8 *n;
     for (;;) {
         fold_breaks();
-        if ((n = (u8 *)c_RemHead(READY)))
+        if ((n = l_remhead(READY)))
             break;
         if (main_gone && !others())
             gx_exit(main_rc);
@@ -626,7 +672,7 @@ void g_RemTask(u8 *t)
     struct gt *g = gt_of(t);
     if (!g)
         return;
-    c_Remove((struct znode *)t);
+    l_remove((struct znode *)t);
     P8(t, ZO_Task_tc_State) = TS_REMOVED;
     if (g->own)
         zx_FreeMem(g->stack, g->stacksize);
@@ -765,7 +811,7 @@ static void put(u8 *p, u8 *m, u8 type)
         return;
     }
     P8(m, ZO_Node_ln_Type) = type;
-    c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
+    l_addtail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
         c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
     else
@@ -792,12 +838,12 @@ u32 c_GetMsg(u8 *p)
 {
     struct zlist *l = (struct zlist *)(p + ZO_MsgPort_mp_MsgList);
     if (!l->head->succ && !gx_async) {
-        gx_deferred();                  /* (22.6: what its interrupts have sent too) */
+        deferred();                     /* (22.6: what its interrupts have sent too) */
         fold_breaks();
         gx_pump();                      /* a program that polls its window's port gets its input (3.2) */
-        gx_resched();
+        resched();
     }
-    return c_RemHead(l);
+    return (u32)l_remhead(l);
 }
 
 void c_ReplyMsg(u8 *m)
@@ -855,10 +901,10 @@ u32 g_AddPort(u8 *p)                    /* (d0: bmore.c c_AddPort) */
 {
     zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
     P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
-    c_Enqueue(PORTS, (struct znode *)p);
+    l_enqueue(PORTS, (struct znode *)p);
     return (u32)PORTS;
 }
-void g_RemPort(u8 *p) { if (p) c_Remove((struct znode *)p); }
+void g_RemPort(u8 *p) { if (p) l_remove((struct znode *)p); }
 u32 g_FindPort(const char *n) { return n ? c_FindName(PORTS, n) : 0; }
 
 /* ---- semaphores: one owner (nested), others wait their turn (exclusive only in this milestone) ---- */

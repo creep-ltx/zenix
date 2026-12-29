@@ -4479,6 +4479,17 @@ them: 0.32 s and 0.42 s for 640 x 200 on the emulated 68040.
   10.59 (thousand a second; AmigaOS 10.71, 6.89, 18.24).
 - **Checks:** two million random lines beside the old conversion, on the PC, no difference; `tools/zine-guest-test.sh`.
 
+### 23.41 Messages and task switches (2026-12-29)
+
+- **The lists' four calls** (`Remove`, `RemHead`, `AddTail`, `Enqueue`) are inline where the task and message code uses them;
+  the current task's record is remembered (`gt_of`), as the last one before it, instead of looked up in the table.
+- **What every call asked on its way out** (a task to switch to, a break to pass on, a timer that is due, a window to send) is a
+  test of a few words first; the work is called only when there is some. Windows drawn into are counted by one flag (`wdirty`),
+  so nobody walks the list of windows to find none.
+- **StoneBench beside 23.40:** `os.msg` 3.61 to 4.96, `os.taskswitch` 10.62 to 14.51, `os.alloc` 7.33 to 7.37 (thousand a second;
+  AmigaOS 10.71 for alloc, 6.89 for msg, 18.24 for taskswitch, all on FS-UAE's 68040: proportions only).
+- **Checks:** `tools/zine-guest-test.sh`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

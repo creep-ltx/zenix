@@ -143,15 +143,13 @@ static void read_assigns(void)
 {
     char p[PMAX];
     snprintf(p, sizeof p, "%s/assigns", prefix);
-    int fd = sys_open(p, O_RDONLY);
-    if (fd < 0)
+    u32 n;
+    char *buf = zslurp(p, 65536, &n);
+    if (!buf) {
+        if (zerrno != ENOENT)
+            gx_say("%s: %s", p, zwhy("cannot be read"));
         return;
-    static char buf[2048];
-    int n = sys_read(fd, buf, sizeof buf - 1);
-    sys_close(fd);
-    if (n <= 0)
-        return;
-    buf[n] = 0;
+    }
     for (char *l = buf, *e; l && *l; l = e) {
         e = strchr(l, '\n');
         if (e)
@@ -180,6 +178,7 @@ static void read_assigns(void)
         for (int i = 3; i < k; i++)
             assign_add(as_find(w[0]), w[i]);
     }
+    free(buf);
 }
 
 /* T: and RAM: a folder of this user's own (zprefix.c zp_tmp) */

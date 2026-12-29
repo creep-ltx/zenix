@@ -10,7 +10,7 @@
 #define LATE_MAX 10                     /* (a program that ran this long without a wait: the lost ones are not caught up) */
 extern void gs_AddICRVector(void), gs_RemICRVector(void), gs_AbleICR(void), gs_SetICR(void);
 
-static struct zlist vbl;                /* the servers, by priority */
+struct zlist gx_vbl;                /* the servers, by priority */
 static u32 vbnext;                      /* when they are due, in ticks */
 static u8 *cia[2];                      /* ciaa.resource, ciab.resource: made when first opened */
 static u8 *tint;                        /* the interrupt a program put on a CIA's timer (its struct Interrupt), ... */
@@ -98,7 +98,7 @@ static void tb_int(void)
 /* what is due now, called; -> the ticks to the next, -1 none installed */
 s32 gx_ints(u32 now)
 {
-    int v = vbl.head && vbl.head->succ;
+    int v = gx_vbl.head && gx_vbl.head->succ;
     if ((!v && !gx_tblate && !gx_inputdev && !gx_audio_on) || busy)
         return -1;
     busy = 1;
@@ -112,7 +112,7 @@ s32 gx_ints(u32 now)
     }
     if (v && (s32)(now - vbnext) >= 0) {
         vbnext = (s32)(now - vbnext) > LATE_MAX ? now + VB_TICKS : vbnext + VB_TICKS;
-        for (struct znode *n = vbl.head, *x; (x = n->succ); n = x)
+        for (struct znode *n = gx_vbl.head, *x; (x = n->succ); n = x)
             call((u8 *)n);
     }
     busy = 0;
@@ -123,7 +123,7 @@ s32 gx_ints(u32 now)
 }
 void gx_ints_poll(void)                 /* ... at a wait: the clock asked (a system call) only when something may be due */
 {
-    if ((vbl.head && vbl.head->succ) || gx_tblate || gx_inputdev || gx_audio_on)
+    if ((gx_vbl.head && gx_vbl.head->succ) || gx_tblate || gx_inputdev || gx_audio_on)
         gx_ints(gx_now());
 }
 int gx_ints_hold(int d)
@@ -145,38 +145,38 @@ u8 gx_async;
 static u8 *istk, *tstk;                 /* tstk: a timer's own, had with the timer; it may come while look() is on istk */
 static u8 looking;
 static struct { u8 what; u8 *a; u32 b; } dq[NDEFER];
-static volatile u8 dn;
+volatile u8 gx_dn;
 static s32 anext;
 
 void gx_defer(u32 what, u8 *a, u32 b)
 {
-    for (u32 i = 0; i < dn; i++)
+    for (u32 i = 0; i < gx_dn; i++)
         if (!what && !dq[i].what && dq[i].a == a) {     /* (one task's signals together) */
             dq[i].b |= b;
             return;
         }
-    if (dn < NDEFER)
-        dq[dn].what = (u8)what, dq[dn].a = a, dq[dn].b = b, dn++;
+    if (gx_dn < NDEFER)
+        dq[gx_dn].what = (u8)what, dq[gx_dn].a = a, dq[gx_dn].b = b, gx_dn++;
 }
-static u8 asked;
+u8 gx_asked;
 void gx_deferred(void)
 {
     if (tbn > 90 && !gx_async && getenv("ZINE_GDEBUG")) {
         gx_say("the CIA timer: %u interrupts, period %u, %u to %u E-clocks between two, %u held off", tbn, tbper, tblo, tbhi, held);
         held = tbn = tbhi = 0, tblo = ~0u;
     }
-    if (!gx_async && !gx_chip && !asked && gx_blits.fa - 0xDFF0A0u < 0x40)
-        asked = 1, gx_player();         /* it plays by hand, or from the vertical blank: heard from here on */
-    if (!dn || gx_async)
+    if (!gx_async && !gx_chip && !gx_asked && gx_blits.fa - 0xDFF0A0u < 0x40)
+        gx_asked = 1, gx_player();         /* it plays by hand, or from the vertical blank: heard from here on */
+    if (!gx_dn || gx_async)
         return;
     u32 old, n;
     static u8 what[NDEFER];
     static u8 *a[NDEFER];
     static u32 b[NDEFER];
     sys_sigprocmask(SIG_BLOCK, 1u << SIGALRM | 1u << SIGVTALRM, &old);
-    for (n = 0; n < dn; n++)
+    for (n = 0; n < gx_dn; n++)
         what[n] = dq[n].what, a[n] = dq[n].a, b[n] = dq[n].b;
-    dn = 0;
+    gx_dn = 0;
     sys_sigprocmask(SIG_SETMASK, old, 0);
     for (u32 i = 0; i < n; i++)
         if (what[i] == 0)
@@ -315,12 +315,12 @@ void g_AddIntServer(u32 num, u8 *is)
         P32(is, 0) = P32(is, 4) = 0;
         return;
     }
-    if (!vbl.head)
-        zl_new(&vbl, 2);
-    if (!vbl.head->succ)
+    if (!gx_vbl.head)
+        zl_new(&gx_vbl, 2);
+    if (!gx_vbl.head->succ)
         vbnext = gx_now() + VB_TICKS;
     busy = 1;                           /* (the alarm never sees the list half linked) */
-    c_Enqueue(&vbl, (struct znode *)is);
+    c_Enqueue(&gx_vbl, (struct znode *)is);
     busy = 0;
     gx_clock_go();
 }

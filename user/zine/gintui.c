@@ -281,6 +281,7 @@ struct gw *gx_gw_of_layer(u8 *ly)
             return last = g;
     return 0;
 }
+static u8 wdirty;                       /* a window may have a changed part (gx_flush_all looks no further without: 23.41) */
 
 /* the changed rectangles (13.4): up to GW_NRECT a window; one that overlaps or touches another joins it, a fifth
  * joins the one it grows least */
@@ -318,6 +319,7 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
         return;
     }
     s16 *r = g->r[g->nr++];
+    wdirty = 1;
     r[0] = (s16)x0, r[1] = (s16)y0, r[2] = (s16)x1, r[3] = (s16)y1;
 }
 #define dirty gx_dirty
@@ -442,10 +444,7 @@ void gx_flush_all(void)
 {
     if (!dpy_ok)
         return;
-    int any = nblq | gx_drawn | (gx_zs != 0);
-    for (int i = 0; i < NWIN && !any; i++)
-        any = wins[i].w && wins[i].nr;
-    if (!any)                           /* (tasks that only send each other messages: no system call, 23.38) */
+    if (!(nblq | gx_drawn | wdirty | (gx_zs != 0)))                           /* (tasks that only send each other messages: no system call, 23.38) */
         return;
     u32 t0 = gx_now();
     if (nblq)
@@ -456,9 +455,13 @@ void gx_flush_all(void)
         if (gx_zs)
             gx_zs->bmdirty(0, 0, 0, 0, 0);    /* (every custom screen's fallback window too) */
     }
+    wdirty = 0;
     for (int i = 0; i < NWIN; i++)
-        if (wins[i].w)
+        if (wins[i].w) {
             flush(&wins[i]);
+            if (wins[i].nr)             /* (not shown yet: looked at again) */
+                wdirty = 1;
+        }
     if (gx_zs)
         gx_zs->flush();
     gx_shown = gx_now();

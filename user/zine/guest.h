@@ -380,6 +380,10 @@ s32 gx_ints(u32 now);                   /* gres.c: the pretend interrupts that a
 extern u8 gx_async;                     /* gres.c: inside an interrupt that cut the program (or the runtime) anywhere */
 void gx_defer(u32 what, u8 *a, u32 b);  /* a Signal (0), PutMsg (1) or ReplyMsg (2) from there: done by gx_deferred */
 void gx_deferred(void);
+extern struct zlist gx_vbl;             /* gres.c: the vertical blank's servers */
+extern volatile u8 gx_dn;               /* ... how many calls are deferred */
+extern u8 gx_asked;                     /* ... gx_player was asked */
+extern u8 gx_tblate;                     /* ... a timer interrupt held off is due */
 void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: the interrupts due, wherever the program is */
 void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
 extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
