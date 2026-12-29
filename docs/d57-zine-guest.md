@@ -4716,6 +4716,11 @@ direction, a button or the timeout, `AbortIO`. While a read waits, a vertical bl
 runs. *Limits:* a kind another program set is not known (each program has the device to itself); the pointer is not taken from
 the desktop. **Checks:** gcalls `gameport`, `gameport time`.
 
+### 23.56 d1 after dos.library's file calls (2026-12-29)
+`Close`, `UnLock`, `Read`, `Write` and `Seek` leave 0 in d1, in both modes (`zcf.i` `CFZ`). AmigaOS 3.1 leaves 0 after `Close` and
+`UnLock` and a small number after `Read` and `Seek` (measured with a program that prints the registers); the leftovers of ZINE's own code were
+addresses. Tanx sets only the low word of `Delay`'s ticks after a `Close`, and slept for weeks. **Checks:** ghello (d1 after `Close`).
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

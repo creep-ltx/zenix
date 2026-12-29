@@ -423,15 +423,15 @@ gs_ReleaseSemaphore:
     CF  gs_FreePooled, c_FreePooled, 3, %a0, %a1, %d0
     /* dos */
     CF  gs_Open, g_Open, 2, %d1, %d2
-    CF  gs_Close, g_Close, 1, %d1
-    CF  gs_Read, g_Read, 3, %d1, %d2, %d3
-    CF  gs_Write, c_Write, 3, %d1, %d2, %d3
+    CFZ gs_Close, g_Close, 1, %d1
+    CFZ gs_Read, g_Read, 3, %d1, %d2, %d3
+    CFZ gs_Write, c_Write, 3, %d1, %d2, %d3
     CF  gs_Input, g_Input, 0
     CF  gs_Output, c_Output, 0
-    CF  gs_Seek, g_Seek, 3, %d1, %d2, %d3
+    CFZ gs_Seek, g_Seek, 3, %d1, %d2, %d3
     CF  gs_DeleteFile, g_DeleteFile, 1, %d1
     CF  gs_Lock, g_Lock, 2, %d1, %d2
-    CF  gs_UnLock, g_UnLock, 1, %d1
+    CFZ gs_UnLock, g_UnLock, 1, %d1
     CF  gs_DupLock, g_DupLock, 1, %d1
     CF  gs_Examine, g_Examine, 2, %d1, %d2
     CF  gs_CurrentDir, g_CurrentDir, 1, %d1

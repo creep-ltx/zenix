@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* ghello (DESIGN D57 12.8): guest mode's step 0. Prints "hello" with PutStr, then one line per check: VPrintf with
  * numbers and a string, a second process (CreateNewProc) that prints and signals the first (the task switch), a file
- * written and read back on T:, PROGDIR: found, AvailMem, Delay, Supervisor() with movec VBR and RTE (K2). Ends 0. */
+ * written and read back on T: (Close leaves d1 0), PROGDIR: found, AvailMem, Delay, Supervisor() with movec VBR and RTE (K2). Ends 0. */
 #include "gt.i"
     .text
 start:
@@ -77,6 +77,8 @@ start:
     move.l  %d0,%d6
     move.l  %d7,%d1
     jsr     LVO_Close(%a6)
+    tst.l   %d1                         /* 0 left there, as on 3.1 (zcf.i CFZ) */
+    bne     fail
     cmp.l   #8,%d6
     bne     fail
     move.l  32(%a4),%d0

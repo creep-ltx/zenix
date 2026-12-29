@@ -699,8 +699,8 @@ zb_putch:
     CF  zs_FreeCprList, c_FreeCprList, 1, %a0
     CF  zs_GetMsg, c_GetMsg, 1, %a0
     CF  zs_Open, c_Open, 2, %d1, %d2
-    CF  zs_Close, c_Close, 1, %d1
-    CF  zs_Seek, c_Seek, 3, %d1, %d2, %d3
+    CFZ zs_Close, c_Close, 1, %d1
+    CFZ zs_Seek, c_Seek, 3, %d1, %d2, %d3
     CF  zs_Execute, c_Execute, 3, %d1, %d2, %d3
     CF  zs_SystemTagList, c_SystemTagList, 2, %d1, %d2
     CF  zs_UnLoadSeg, c_UnLoadSeg, 1, %d1
@@ -766,8 +766,8 @@ zs_AllocBitMap:
     /* dos */
     CF  zs_Output, c_Output, 0
     CF  zs_Input, c_Input, 0
-    CF  zs_Write, c_Write, 3, %d1, %d2, %d3
-    CF  zs_Read, c_Read, 3, %d1, %d2, %d3
+    CFZ zs_Write, c_Write, 3, %d1, %d2, %d3
+    CFZ zs_Read, c_Read, 3, %d1, %d2, %d3
     CF  zs_PutStr, c_PutStr, 1, %d1
     CF  zs_VPrintf, c_VPrintf, 2, %d1, %d2
     CF  zs_VFPrintf, c_VFPrintf, 3, %d1, %d2, %d3
@@ -977,7 +977,7 @@ zs_DoPkt:
     CF  zs_MakeScreen, c_MakeScreen, 1, %a0
     CF  zs_MoveScreen, c_MoveScreen, 3, %a0, %d0, %d1
     CF  zs_Lock, c_Lock, 2, %d1, %d2
-    CF  zs_UnLock, c_UnLock, 1, %d1
+    CFZ zs_UnLock, c_UnLock, 1, %d1
     CF  zs_DupLock, c_DupLock, 1, %d1
     CF  zs_Examine, c_Examine, 2, %d1, %d2
     CF  zs_ExNext, c_ExNext, 2, %d1, %d2
