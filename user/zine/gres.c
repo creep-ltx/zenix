@@ -121,6 +121,11 @@ s32 gx_ints(u32 now)
         a = 0;
     return a < 0 || (in >= 0 && in < a) ? in : a;
 }
+void gx_ints_poll(void)                 /* ... at a wait: the clock asked (a system call) only when something may be due */
+{
+    if ((vbl.head && vbl.head->succ) || gx_tblate || gx_inputdev || gx_audio_on)
+        gx_ints(gx_now());
+}
 int gx_ints_hold(int d)
 {
     int was = busy;
@@ -241,8 +246,11 @@ static int in_program(u32 pc)           /* in one of the program's own hunks: no
     return 0;
 }
 static u32 vec0[6];                     /* page 0's vectors of levels 1 to 6 when the program began: an earlier one's may be left */
+volatile u32 gx_tick = ~0u;
 void gx_vecs(void)
 {
+    sys3(103, GUEST_TICKS_OP, (u32)&gx_tick, 0);
+    prot_full();                        /* (asked here first: in an interrupt inside a server call the kernel says -EBUSY) */
     for (int i = 0; i < 6; i++)
         vec0[i] = *(volatile u32 *)(0x64u + 4u * (u32)i);
 }

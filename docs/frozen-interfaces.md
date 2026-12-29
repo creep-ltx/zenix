@@ -726,6 +726,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   write to $DFF0A0-$DFF0DF, or to the sound's bits of DMACON, INTREQ and ADKCON, done by the kernel (-> as for 1). Where the CPU runs the
   instruction again, and for a 68040's MOVEM, the guest gets vector 2 and asks `SYS_guest`'s op `GUEST_PAULA` 7 (a: the
   address, the size, 1, 2 or 4, in the top byte; b: the value; -> 0, -EPERM without `GUEST_CHIPS` 2).
+- **D57 23.38 (the clock without a system call, 2026-12-29):** `SYS_guest`'s op `GUEST_TICKS` 8 (a: a long at an even address in
+  the guest's own data block, 0: none; -> 0, -EINVAL). The kernel writes the ticks (`SYS_ticks`) there at once and at each tick
+  that finds the guest running.
 - **D57 step (b) (D2: menus with sub-items and check marks, the guest's own frame; branch d57b, 2026-12-07;
   docs/d57-zine-guest.md 13.2):** `DPY_MENU`'s text may hold the bytes `MNU_OFF` 1, `MNU_CHECKIT` 2, `MNU_CHECKED` 3,
   `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a

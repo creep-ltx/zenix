@@ -375,6 +375,7 @@ void gx_gad_draw(struct gw *g, u8 *gad);
 void gx_gads_draw(struct gw *g, u8 *first, int n);
 int gx_gad_button(struct gw *g, int down, int x, int y, u32 qual);   /* 1: a gadget took it */
 int gx_cust_press(struct gw *g, int x, int y, u32 qual);
+void gx_ints_poll(void);
 s32 gx_ints(u32 now);                   /* gres.c: the pretend interrupts that are due (22) */
 extern u8 gx_async;                     /* gres.c: inside an interrupt that cut the program (or the runtime) anywhere */
 void gx_defer(u32 what, u8 *a, u32 b);  /* a Signal (0), PutMsg (1) or ReplyMsg (2) from there: done by gx_deferred */
@@ -395,6 +396,8 @@ int gx_ints_hold(int d);                /* 1: none meanwhile (-> what was before
 s32 gx_input_tick(u32 now);             /* ginput.c: a timer event for the input handlers; the ticks to the next, -1 none */
 extern u32 gx_shown;                    /* gintui.c: the tick of the last flush */
 extern void gx_onstack(void (*fn)(void), u8 *top);
+#define GUEST_TICKS_OP 8                /* ... the ticks written to gx_tick (23.38) */
+extern volatile u32 gx_tick;            /* gres.c: the clock without a system call, right from the next tick on; ~0 on an older kernel */
 #define GUEST_TIMER_OP 5                /* ... CIA-A's timer B as SIGVTALRM */
 #define GUEST_CHIPS_OP 4                /* kernel.h: the custom chips' page for this guest (22) */
 #define GUEST_PAULA_OP 7                /* ... one write to Paula's registers (23.33) */
@@ -544,6 +547,7 @@ void gx_intui_init(void);
 void gx_intui_opened(void);             /* the public screen made at the first OpenLibrary("intuition.library") */
 void gx_pump(void);                     /* the display's events into IDCMP messages; changed canvases shown */
 int gx_dpy_port(void);                  /* the display's port, or -1 */
+void gx_pump_now(void);                 /* gintui.c: gx_pump without its limit of once a tick (the idle loop's) */
 void gx_flush_all(void);
 int gx_imsg_reply(u8 *msg);             /* 1 when msg was an IntuiMessage (freed) */
 

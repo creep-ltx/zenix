@@ -700,7 +700,9 @@ int prot_full(void)
 {
     if (prot_seen < 0) {
         u32 w[5];
-        prot_seen = (signed char)(sys_meminfo5(w) >= 0 && w[4] == 2);
+        if (sys_meminfo5(w) < 0)        /* (-EBUSY in a guest's interrupt inside a server call: asked again next time) */
+            return 0;
+        prot_seen = w[4] == 2;
     }
     return prot_seen;
 }

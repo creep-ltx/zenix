@@ -1361,6 +1361,8 @@ void sched_tick(u16 sr, int tick)
         kstuck_tick(current->pid ? sr : 0);     /* D111: the idle process counts as a switch */
     if (current->pid == 0)
         return;
+    if (tick && __builtin_expect(current->gtick != 0, 0))
+        *(u32 *)current->gtick = ticks; /* (D57 23.38) */
     if (tick && slice > 0 && --slice == 0) {
         need_resched = 1;
         if (__builtin_expect(current->g4 != 0, 0))
@@ -1455,6 +1457,7 @@ void proc_exit(int code)
      * themselves below. */
     struct proc *p = current;
     p->exiting = 1;
+    p->gtick = 0;
     if (ndbg)
         dbg_exit(p, code);              /* D54 13-14: as a debugger and as a debugged process */
     mmu_forget(p);                      /* D41: its view never applied again (before seg_put drops its code) */
@@ -1925,6 +1928,14 @@ long guest_call(u32 op, u32 a, u32 b)
         if (a && (!c->g4 || (a & 1) || !user_ok_wr(c, a, sizeof(struct gblits))))
             return -EINVAL;
         c->gblit = a;
+        return 0;
+    }
+    if (op == GUEST_TICKS) {            /* (its data block's: that one lives as long as it does) */
+        if (a && (!c->g4 || (a & 1) || a < c->base || a - c->base > c->span - 4))
+            return -EINVAL;
+        if (a)
+            *(u32 *)a = ticks;
+        c->gtick = a;
         return 0;
     }
     if (op == GUEST_CHIPS) {            /* D57 22: a player writes Paula itself. The chips' DMA reaches all memory, so it

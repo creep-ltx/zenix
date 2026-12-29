@@ -285,7 +285,7 @@ audio      700     36
 a3000     2400    100
 blk        460     16
 rtc       2400     12
-proc     20250    504
+proc     20350    504
 syscall   8400      0
 # 2026-12-26 (D132, /dev/crashlogN: Emu68's flight recorder as files): crashlog new 400; vfs 12,400 -> 12,650 (the name,
 # its open, its stat, its read); about 600 bytes of kernel together.
@@ -309,7 +309,7 @@ ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    4600      0
+signal    4650      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
@@ -342,5 +342,7 @@ embed    55000      0
 # 607 -> 606 KB for it; proc 20,050 -> 20,100; TOTAL 277,400 -> 277,800.
 # 2026-12-28 (d57 22.2: the server's level back down after a guest's interrupt): proc 20,100 -> 20,250; TOTAL 277,800 -> 278,000
 # (and the level given back when a guest lets its timer in again: signal within its budget).
-TOTAL   278000
+# 2026-12-29 (d57 22.2: a guest's next interrupt before anything else): signal 4,600 -> 4,650, TOTAL as it was.
+# 2026-12-29 (d57 23.38, GUEST_TICKS: the clock without a system call): proc 20,250 -> 20,350, TOTAL 278,000 -> 278,200.
+TOTAL   278200
 ROOM       800

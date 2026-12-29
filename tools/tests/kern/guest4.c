@@ -29,6 +29,23 @@ int main(int argc, char **argv)
             sys_sleep(2);
             v = real4();
         }
+        static volatile u32 tick;
+        long e = sys3(103, 8, (u32)&tick, 0);           /* GUEST_TICKS (D57 23.38) */
+        u32 t0 = sys_ticks(), far = 0, seen = 0, last = tick;
+        while (sys_ticks() - t0 < 20) {
+            u32 k = tick;
+            if ((int)(sys_ticks() - k) < 0)
+                far++;                                  /* (ahead of the clock: never) */
+            else if (k != last)
+                last = k, seen++;
+        }
+        result("ticks", !e && !far && seen >= 10, "the kernel's clock in its memory: seen to change in 20 ticks", seen);
+        e = sys3(103, 8, (u32)&tick + 1, 0) == -EINVAL && sys3(103, 8, 0x1000, 0) == -EINVAL && sys3(103, 8, 0, 0) == 0;
+        t0 = tick;
+        sys_sleep(3);
+        for (u32 t = sys_ticks(); sys_ticks() - t < 3;)
+            ;
+        result("ticks off", e && tick == t0, "a bad address refused, then none", tick - t0);
         result("the machine's", v == want, "the real address 4 while it runs", v);
         if (prot) {
             result("nothing else there", !low(0) && !low(0x1000 - 4), "the rest of its page 0", low(0));

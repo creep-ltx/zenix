@@ -167,8 +167,12 @@ long sig_procmask(u32 how, u32 set, u32 uold)
     u32 m = how == SIG_BLOCK ? c->sig_block | set : how == SIG_UNBLOCK ? c->sig_block & ~set : set;
     c->sig_block = m & ~SIG_UNCATCHABLE & ~1u;
     sig_unblocked(c);
-    if (c->g4 && !(c->sig_block & SIGBIT(SIGVTALRM)))
-        prio_recalc(c);                 /* (its interrupt lets the next one in: no longer guest_urgent's level) */
+    if (c->g4 && !(c->sig_block & SIGBIT(SIGVTALRM))) {     /* (its interrupt lets the next one in: ... */
+        if (SIG_DUE(c) & SIG_URGENT)
+            guest_urgent(c);            /* ... one came meanwhile: now */
+        else
+            prio_recalc(c);             /* ... no longer guest_urgent's level) */
+    }
     return 0;
 }
 
@@ -298,6 +302,14 @@ void sig_deliver(u32 *rb, u32 nr)
     *(u32 *)(fr + 2) = c->sig_entry;
 }
 
+/* a guest's handler has ended: guest_urgent's level goes back, unless the next interrupt came while it ran: that one is
+ * handled first (at the level the handler had: guest_slice may have taken it) */
+static void guest_done(struct proc *c)
+{
+    if (c->g4 && !(SIG_DUE(c) & SIG_URGENT))
+        prio_recalc(c);
+}
+
 /* SYS_sigreturn: back from a handler. Rule 5 and section 5: the frame must lie in the process's memory before a word
  * of it is read; the PC must be even; only the condition codes come from the frame (the status register's upper byte
  * is always 0: user mode, interrupts on); the blocked mask never holds SIGKILL or SIGSTOP. A bad frame kills the
@@ -321,8 +333,7 @@ long sig_return(u32 *rb, u32 f)
     *(u32 *)(fr + 2) = sf->pc;
     c->sig_block = sf->blocked & ~SIG_UNCATCHABLE & ~1u;
     sig_unblocked(c);
-    if (c->g4)
-        prio_recalc(c);                 /* (guest_urgent's level) */
+    guest_done(c);
     return (long)sf->regs[0];
 }
 
@@ -355,7 +366,7 @@ int sig_upcall(void)
     set_usp(usp);
     c->sig_block = bl;
     sig_unblocked(c);
-    prio_recalc(c);
+    guest_done(c);
     return 1;
 }
 

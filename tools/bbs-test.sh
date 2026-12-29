@@ -381,8 +381,8 @@ check(any(r["answer"] == "\x9b1;1;32;80 r" for r in w1) and any(r["answer"] == "
       "the Amiga window bounds (CSI 0 SP q) answered 1;1;32;80 (after the prompt's switch to the Amiga mode too)", (w1, w2))
 rules = [int(x) for x in re.findall(rb"rules (\d+)", log)]
 check(rules[:3] == [111, 174, 0], "the console's rules: PC mode 111, Amiga mode 174 (with CONR_8BIT, D28), none after the calls", rules)
-note = rb"telnet: %d colours: ANSI art loses its shading; `colours 16` in /etc/console shows it fully" % col
-n = log.count(note) if col < 16 else log.count(b"`colours 16`")
+note = rb"telnet: %d colours: ANSI art loses its shading; `console-colours 16` in /etc/screen shows it fully" % col
+n = log.count(note) if col < 16 else log.count(b"`console-colours 16`")
 check(n == (2 if col < 16 else 0), f"the colours note: once a call on the console at {col} colours" if col < 16 else
       "no colours note at 16 colours", n)
 check(b"telnet> " in log and b"stp=0" in log and b"sta=0" in log, "the escape prompt; both calls ended with status 0")

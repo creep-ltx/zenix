@@ -725,6 +725,7 @@ struct proc {                   /* start.S relies on the first three: */
                                  * it, read only): the real address 4 stays 0. 0: without protection */
     u32 gcia;                   /* D57 22: a guest's own page shown at the two CIAs' addresses (0: none) */
     u32 gblit;                  /* ... GUEST_BLIT's struct gblits, 0 none */
+    u32 gtick;                  /* ... GUEST_TICKS' long, 0 none (cleared before its memory goes) */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
     u8 gsnd;                    /* ... GUEST_CHIPS 2: its writes to Paula's registers are done for it */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
@@ -1409,6 +1410,8 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
                               * the guest gets SIGILL with vector 2 -> 0, -EINVAL */
 #define GUEST_PAULA     7    /* D57 23.33: a: the register's address, the write's size (1, 2, 4) in the top byte; b: the value. The
                               * write done, as above -> 0, -EPERM (no GUEST_CHIPS 2) */
+#define GUEST_TICKS     8    /* D57 23.38: a: a long in the caller's own data (0: none), where the kernel writes the ticks (SYS_ticks) at
+                              * each one that finds it running -> 0, -EINVAL */
 struct gblits {
     u32 n, fa;                  /* how many are noted; the last access's address (n 0: the CPU runs the instruction again) */
     struct { u32 a, d; } w[30]; /* the address, its top byte the size (1, 2, 4); the data in the low bytes */

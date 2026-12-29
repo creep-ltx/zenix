@@ -3270,6 +3270,14 @@ display server's answer. On AmigaOS an interrupt runs whatever a task waits for.
   the level back, and the timer's interrupts have a stack of their own (6 KB, for a program that takes a timer). Both together lost one or
   two beats in one of four rounds of `gplay busy` on the 68040 (found with a line from the kernel for each interrupt that found
   the one before still waiting).
+- (2026-12-29) The next interrupt comes before the level is given back. One that came while a handler ran waits until it ends;
+  the kernel then took the guest's level down first, and the disk or display server ran before the waiting one was handled:
+  a beat or more lost in 3 of 30 rounds of `gplay busy` on a loaded emulator, none in 30 since. `guest_done` (kernel/signal.c) leaves the
+  level as it is while another interrupt is due; a handler that ran a whole slice has lost it already, as before.
+- (2026-12-29) `prot_full` (user/libz.c) asked its question once and kept the answer. In an interrupt inside a server call the
+  kernel answers almost every call with `-EBUSY`, and that was kept as "no protection": a guest whose first question came there
+  told the kernel nothing about the tempo its player had set, and got its interrupts at the timer's slowest. A guest asks
+  at its start now, and a refusal is no longer kept.
 
 Measured in FS-UAE (an emulator: how even it is, not how fast; E-clocks, 709 to the millisecond, a period of 14,188):
 
@@ -4413,3 +4421,26 @@ AmigaOS's speed, its drawing tests at 12 to 35%. The program's place was sampled
 
 **Checks:** `ggfx` "lines" (150 lines and pixels of every direction, pen and mode, clipped at two edges, beside the same worked out in
 the test; a RastPort without a layer), its "shapes" and "scroll" as before.
+
+### 23.38 Messages and task switches without a system call (2026-12-29)
+
+StoneBench's own numbers for exec (`os.msg`, `os.taskswitch`) were 12% and 17% of AmigaOS's on the same emulated 68040. A guest's
+tasks switch inside the runtime, without the kernel, but every wait and every look at an empty port asked the kernel up to
+eight times: the clock (three or four times), the display's port, and the clock again around a flush with nothing to show.
+
+- **The desktop is looked at once a tick** (`gx_pump`): what comes in is dated in ticks of 10 ms, so a program that polls, or two tasks
+  that send each other messages, look once in each. The idle loop still looks every time (`gx_pump_now`), and so does a program
+  that waits for a screen buffer's messages (21.1). A timer request for no time at all is answered when it is sent.
+- **The clock is in the guest's own memory**: `GUEST_TICKS` names a long where the kernel writes the ticks at each one that finds the
+  guest running (one test in `sched_tick`). After another
+  process has run it is behind until the next tick. An older kernel refuses, and the clock is asked for as before.
+- **A flush with nothing drawn** does nothing (`gx_flush_all`), and `Wait` runs the pretend interrupts only when there are any
+  (`gx_ints_poll`).
+
+| StoneBench 1.99, FS-UAE's 68040 (proportions only) | AmigaOS 3.1 | before | now |
+|---|---|---|---|
+| `os.msg`, thousand messages a second | 6.89 | 0.80 | 3.38 |
+| `os.taskswitch`, thousand switches a second | 18.24 | 3.13 | 9.74 |
+| `os.alloc`, thousand a second | 10.71 | 6.61 | 6.71 |
+
+(The numbers before were in a window, the ones now in the text console's guest mode.)

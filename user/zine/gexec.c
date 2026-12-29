@@ -347,7 +347,7 @@ u32 c_Wait(u32 mask)
 {
     u8 *t = THIS;
     for (;;) {
-        gx_ints(gx_now());              /* (a program that never waits long: its interrupts too) */
+        gx_ints_poll();                 /* (a program that never waits long: its interrupts too) */
         gx_deferred();
         fold_breaks();
         u32 ex = EXCODE(t) ? P32(t, ZO_Task_tc_SigExcept) : 0;
@@ -692,7 +692,7 @@ void gx_idle(void)
     gx_watching = 0;                    /* (23.19) */
     for (;;) {
         gx_deferred();
-        gx_pump();
+        gx_pump_now();
         u32 vc;
         if (vdue(&vc, -1)) {            /* (21.1: a vertical blank awaited: the count's tasks and messages first) */
             s32 now = sys_vblank(CONV_ASK);

@@ -442,6 +442,11 @@ void gx_flush_all(void)
 {
     if (!dpy_ok)
         return;
+    int any = nblq | gx_drawn | (gx_zs != 0);
+    for (int i = 0; i < NWIN && !any; i++)
+        any = wins[i].w && wins[i].nr;
+    if (!any)                           /* (tasks that only send each other messages: no system call, 23.38) */
+        return;
     u32 t0 = gx_now();
     if (nblq)
         blits_shown();
@@ -2017,6 +2022,15 @@ s32 gx_intui_soon(u32 now)
 }
 
 void gx_pump(void)
+{
+    static u32 last = ~0u;              /* what comes in is dated in ticks: a program that polls, or tasks that send each */
+    u32 now = gx_tick, vc;              /* other messages, look once in a tick (23.38); but a frame's messages at once */
+    if (now == ~0u)
+        now = gx_now();
+    if (now != last || (gx_zs && gx_zs->vnext(&vc)))
+        last = now, gx_pump_now();
+}
+void gx_pump_now(void)
 {
     static int in;                      /* a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
                                          * inside event(): the desktop's next events wait until it returns (16.12) */

@@ -183,10 +183,10 @@ guest4_part() {
     prog guest4 16384 --split
     diag_disk guest4 || return
     put "$OUT/guest4.zx" /tests/guest4
-    simple_part guest4 fsuae/matrix/a1200-040.fs-uae 120 5 "/tests/guest4 prot"
+    simple_part guest4 fsuae/matrix/a1200-040.fs-uae 120 7 "/tests/guest4 prot"
     diag_disk guest4-020 || return
     put "$OUT/guest4.zx" /tests/guest4
-    simple_part guest4-020 fsuae/a1200-020-fast.fs-uae 120 4 "/tests/guest4"
+    simple_part guest4-020 fsuae/a1200-020-fast.fs-uae 120 6 "/tests/guest4"
 }
 storm_part() {
     prog stormtest 16384 --split
