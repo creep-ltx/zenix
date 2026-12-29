@@ -1361,8 +1361,12 @@ void sched_tick(u16 sr, int tick)
         kstuck_tick(current->pid ? sr : 0);     /* D111: the idle process counts as a switch */
     if (current->pid == 0)
         return;
-    if (tick && __builtin_expect(current->gtick != 0, 0))
+    if (tick && __builtin_expect(current->gtick != 0, 0)) {
         *(u32 *)current->gtick = ticks; /* (D57 23.38) */
+        u8 *q = (u8 *)current->gcia + 1;        /* (23.53) the joystick's fire button, in CIA-A's port of its own */
+        if (current->gcia)
+            *q = (*q & 0x7F) | (*(volatile u8 *)0xBFE001 & 0x80);
+    }
     if (tick && slice > 0 && --slice == 0) {
         need_resched = 1;
         if (__builtin_expect(current->g4 != 0, 0))

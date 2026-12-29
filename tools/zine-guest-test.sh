@@ -147,6 +147,10 @@ send zine -w /tests/zine/gneed; echo gneed-rc=$?-$((40+4))\r
 wait -44 60
 send zine -w /tests/zine/gfall; echo gfall-rc=$?-$((40+51))\r
 wait -91 60
+send zine -w /tests/zine/gdet; echo gdet-rc=$?-$((40+52))\r
+wait -92 60
+send until [ -s /tests/zine/gdet.txt ]; do sleep 1; done; cat /tests/zine/gdet.txt; echo gdet-$((40+53))\r
+wait gdet-93 30
 send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
 wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
@@ -1011,6 +1015,7 @@ s_checks() {    # $1 the part
     for s in 'written over' 'drawn under' 'shown while busy' 'moved over' 'gone over'; do
         has "^gcalls: $s ok\$"; check "$1: two windows on one screen in a desktop window: gcalls $s" $?
     done
+    has '^gcalls: lowlevel keys ok$'; check "$1: lowlevel.library's keys of the active window: GetKey, QueryKeys, AddKBInt" $?
     has '^go-rc=0-46'; check "$1: gcalls over ends with status 0" $?
     if [ -z "${NOMANDEL-}" ]; then
         has 'zine: mandel.000: screen 0 320 x 256 depth [0-9] (its own screen, lores)'
@@ -1050,6 +1055,8 @@ hello_checks() {    # $1 the part
     check "$1: a tool that closes at once for want of a library: the library named" $?
     has 'zine: gfall ended by a fault; not found: nowhere.library (if you have it: zine add FILE)' && has '^gfall-rc=139-91'
     check "$1: a tool that calls the library it did not get: the library named (status 139)" $?
+    has '^gdet-rc=0-92' && has '^lives on'
+    check "$1: a main task that ends with a process living on: its stack is freed from the other one's (gdet)" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
     has '^gcalls: patched call ok$' && has 'zine: gcalls called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^patch-rc=3-77'
@@ -1067,7 +1074,7 @@ calls_checks() {    # $1 the part
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
-        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
+        'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' trapv 'a date to nowhere' 'lowlevel ports' 'lowlevel interrupts' 'lowlevel time' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?

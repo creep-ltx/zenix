@@ -389,7 +389,8 @@ void guest_wait(void)
 }
 #pragma GCC pop_options
 
-/* D57 K2 (docs/d57-zine-guest.md 12.3): a guest's illegal, privileged, line-A or line-F instruction as SIGILL, when
+/* D57 K2 (docs/d57-zine-guest.md 12.3): a guest's illegal, privileged, line-A or line-F instruction, a division by zero, CHK
+ * or TRAPV (whose PC is the next instruction's) as SIGILL, when
  * it catches SIGILL and does not block it (a fault inside its own handler is killed by the caller as before). Not
  * sig_deliver: that one takes the lowest pending signal. The frame is struct sigframe and the vector after it (size
  * SIGFRAME_GUEST), on the user stack as sig_deliver puts one; the PC is the faulting instruction's, so the handler can
@@ -539,7 +540,7 @@ int guest_fault(u32 *rb, u32 vf)
         if (!user_ok_rd(c, c->gblit, 4) || !*(u32 *)c->gblit)
             return 1;
         vec = 2;
-    } else if ((vec != 4 && vec != 8 && vec != 10 && vec != 11 && vec - 32 >= 16) || (fmt != 0 && fmt != 2))
+    } else if ((vec - 4 > 4 && vec != 10 && vec != 11 && vec - 32 >= 16) || (fmt != 0 && fmt != 2))
         return 0;
     if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)
         return 0;                       /* zdb's breakpoint stays the debugger's */

@@ -1233,7 +1233,7 @@ void gx_signal(int sig, u32 d1, u32 *f)
     /* a trap with the task's own handler (tc_TrapCode, 23.23): exec gives it the vector's number, then the frame, on a
      * supervisor stack; its rte comes back to the program's stack, which it may have moved (move An,usp) */
     static u32 *tstk;
-    h = vec - 32 < 16 && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
+    h = (vec - 32 < 16 || vec - 5 < 3) && !tsp ? P32(EXEC(ZO_ExecBase_ThisTask), ZO_Task_tc_TrapCode) : 0;
     if (h && !(h & 1) && (tstk || (tstk = (u32 *)gx_alloc(4096, MEMF_PUBLIC)))) {
         tsp = r[15];
         u32 sp = r[15] = (u32)tstk + 4096 - 12;
@@ -1243,6 +1243,12 @@ void gx_signal(int sig, u32 d1, u32 *f)
         *(u16 *)(sp + 10) = (u16)(vec * 4);
         f[17] = h;
         return;
+    }
+    if (vec == 7)                       /* TRAPV without a handler: on (MemoMile's per cent of more than 21 MB) */
+        return;
+    if (vec - 5 < 2) {
+        gx_say("%s at %x", vec == 5 ? "a division by zero" : "a value out of its range (CHK)", pc);
+        sys_exit(139);
     }
     if (vec == 8) {                     /* the privilege violation: what Supervisor()'s functions and old programs do */
         if ((op & 0xFFF8) == 0x40C0) {  /* move sr,Dn: the user byte */
@@ -1301,6 +1307,8 @@ void gx_signal(int sig, u32 d1, u32 *f)
         }
         gx_need("a privileged instruction", pc);
     }
+    if (gx_nowhere(pc) && getenv("ZINE_GDEBUG"))
+        gx_say("a jump to %x (from %x or %x, a6 %x)", pc, P32(r[15], 0), P32(r[15], 4), r[14]);
     if (gx_nowhere(pc))                 /* it jumped to where nothing is (a library that did not come, say): a fault, as the kernel's */
         sys_exit(139);
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :

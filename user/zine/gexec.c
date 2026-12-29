@@ -323,6 +323,16 @@ static void handlers(u8 *cur, u8 *n)
         gx_libcall(P32(n, ZO_Task_tc_Launch), (u32)G.exec, 0, 0, 0, 0);
     TDN--;
 }
+/* the stack of a task that ended (gx_task_done), freed by whoever runs next: it may be all of its region, which is then gone at
+ * once, from under the code that frees it */
+static u32 dead_stk, dead_size;
+static void bury(void)
+{
+    u32 s = dead_stk;
+    dead_stk = 0;
+    if (s)
+        zx_FreeMem(s, dead_size);
+}
 static void switch_to(u8 *n)
 {
     u8 *cur = THIS;
@@ -349,6 +359,7 @@ static void switch_to(u8 *n)
     if (G.fpu)
         gx_fpsave(a->fp);
     gx_swap(&a->sp, b->sp);
+    bury();
     if (G.fpu)
         gx_fprest(a->fp);
 }
@@ -620,6 +631,7 @@ static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
 #define TASKSTK 8192                    /* the runtime's own part of a task's stack (22.6, below) */
 u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 finalpc, u8 type)
 {
+    bury();
     u8 *t = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
     u32 room = pc ? TASKSTK : 0;        /* (a process a program makes: room for the runtime's own code, as AddTask's; its
                                          * tc_SPLower is where its own stack ends. The main one has 32 KB at least) */
@@ -713,6 +725,7 @@ static int others(void)
 void gx_task_done(u32 rc)
 {
     u8 *t = THIS;
+    bury();
     if ((t == G.main || main_gone) && !others())
         gx_exit(main_gone ? main_rc : rc);
     if (t == G.main) {                  /* a detached task lives on: the guest ends with the last one, and the shell
@@ -743,8 +756,7 @@ void gx_task_done(u32 rc)
     u32 stk = g && g->own ? g->stack : 0, ss = g ? g->stacksize : 0;
     if (g)
         g->tc = 0;
-    /* the stack this code runs on is freed only after the switch away: the next task to start reuses no arena
-     * memory before its first swap, and nothing allocates between the free and the swap */
+    /* the stack this code runs on is freed after the switch away (bury) */
     u8 *n;
     for (;;) {
         fold_breaks();
@@ -754,8 +766,7 @@ void gx_task_done(u32 rc)
             gx_exit(main_rc);
         gx_idle();
     }
-    if (stk)
-        zx_FreeMem(stk, ss);
+    dead_stk = stk, dead_size = ss;
     struct gt *b = gt_of(n);
     EXEC(ZO_ExecBase_ThisTask) = (u32)n;
     TDN = b->td, IDN = b->id;

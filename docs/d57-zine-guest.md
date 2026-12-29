@@ -3645,8 +3645,7 @@ Each of the 181 libraries, classes and gadgets of the partner's OS 3.2 drawers w
 - **96 libraries at once** (32 before): one ReAction window opens about 25 small ones.
 
 *Verified* (FS-UAE, 2026-12-27): with these, ReAction's `window.class`, `requester.class`, `layout.gadget`, `listbrowser`,
-`texteditor` and the others open, `arexx.class` and `rexxsupport.library` too. **Not yet**: `lowlevel.library`'s
-keyboard, and what drives hardware or a graphics card. The datatype classes and `amigaguide.library` open since 23.2.
+`texteditor` and the others open, `arexx.class` and `rexxsupport.library` too. `lowlevel.library`: 23.53. **Not yet**: what drives hardware or a graphics card. The datatype classes and `amigaguide.library` open since 23.2.
 
 ### 23.2 What AmigaOS 3.2's own programs needed
 
@@ -4680,6 +4679,30 @@ out, because the bar lies over it, so it kept a picture of its own: Scrubber's d
   there by a call long over: any call by address in the runtime counted as "called from here". It calls the program by address in
   two assembly files only, and only those count now (`gx_caller`).
 - **Checks:** gcalls `under the bar`, `the bar stays`, `by the window's BitMap`, `behind the bar`, `turns`.
+
+### 23.52 Programs that end first, and what an Amiga forgives (2026-12-29)
+- **A main task that ends while a process of its own lives on** (Perverter): its stack was freed by the code still running on it. A
+  block that is all of its region goes back to Zenix at once, so the next read of the stack was a fault. The stack is now freed by
+  whoever runs next (`bury` in gexec.c).
+- **`DateToStr` with text fields never set** (TMD): on an Amiga the text goes to where no memory is; a field that is not memory is
+  now left out.
+- **TRAPV, CHK and a division by zero** (MemoMile's per cent of the free memory overflows above 21 MB): the kernel gives vectors 5
+  to 7 to the guest. The task's own handler (`tc_TrapCode`) has them first; without one TRAPV goes on with the next instruction, the
+  other two end the program with a line that says which it was.
+- `ZINE_GDEBUG` says where a jump to nowhere came from.
+- **Checks:** gcalls `trapv`, `a date to nowhere`; `gdet` (part a).
+
+### 23.53 lowlevel.library: the joystick and the keys (2026-12-29)
+Games of the CD32's time (Klotz) read the ports and the keys through `lowlevel.library`. A copy of Commodore's own, from a Workbench,
+takes the keyboard's interrupt from `ciaa.resource` and cannot work beside a desktop.
+- **`/lib/zine/libs/lowlevel.library`** (`user/zine/libs/lowlevel.c`), before any other of the name: `ReadJoyPort` (port 1 the
+  joystick, port 0 the mouse), `SetJoyPortAttrsA`, `GetKey`, `QueryKeys`, `AddKBInt`, `AddVBlankInt`, `AddTimerInt` and its
+  start and stop, `ElapsedTime`. It uses only the calls programs have: `input.device`, `keyboard.device`, the CIA's resource.
+- **The joystick in port 2 for every guest:** its directions were there to read (`$DFF00C`); its fire button is in CIA-A's port, which
+  is a page of the guest's own. The kernel's tick now keeps bit 7 there as the real one (`sched_tick`), for games without the library too.
+- *Limits:* the keys are those of the program's own windows; a CD32 pad is a joystick (red and blue only); a timer
+  faster than 1.4 ms comes at 50 Hz, and only for who may play music (22); `GetLanguageSelection` says English; one interrupt of each kind.
+- **Checks:** gcalls `lowlevel ports`, `lowlevel interrupts`, `lowlevel time`, and with a desktop `lowlevel keys` (the stick at rest: no test moves one).
 
 ## 24. A missing library or font: choose the file (2026-12-29)
 

@@ -380,6 +380,12 @@ u32 g_DateToStr(u8 *dt)
     u16 d[7];
     c_Amiga2Date(ds[0] * 86400u, d);
     char *sd = (char *)P32(dt, 14), *sx = (char *)P32(dt, 18), *st = (char *)P32(dt, 22);
+    if (!c_TypeOfMem((u32)sd))          /* (a field TMD never set: on an Amiga the text goes to where nothing is) */
+        sd = 0;
+    if (!c_TypeOfMem((u32)sx))
+        sx = 0;
+    if (!c_TypeOfMem((u32)st))
+        st = 0;
     if (sd)
         strcpy(sd, day[d[6] % 7]);
     if (sx) {

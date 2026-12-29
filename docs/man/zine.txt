@@ -366,6 +366,7 @@ DESCRIPTION
     strgclass, groupgclass, icclass, modelclass, pointerclass and the
     others), commodities.library, iffparse.library (with entry and exit
     handlers, collections and the clipboard), workbench.library,
+    lowlevel.library (the joystick, the keys, timers),
     datatypes.library (ILBM pictures), rexxsyslib.library (argstrings
     and messages; there is no ARexx) and the devices clipboard and
     console are loaded from /lib/zine/libs only when a program first

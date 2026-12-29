@@ -218,6 +218,9 @@ static void check_dates(void)
         good = good && r && *(u32 *)dt == 17892 && *(u32 *)(dt + 4) == 545 && *(u32 *)(dt + 8) == 350;
     }
     ok("dates", good, *(u32 *)dt, *(u32 *)(dt + 4));
+    *(u32 *)(dt + 14) = 0x19000B96, *(u32 *)(dt + 22) = 0x7F000001, sx[0] = 0;
+    ok("a date to nowhere", C(Dos, -744, _r[D1] = (u32)dt) && sx[0], *(u32 *)dt, 0);    /* (fields never set: TMD) */
+    *(char **)(dt + 14) = sd, *(char **)(dt + 22) = st;
     *(const char **)(dt + 18) = "12-Foo-26", dt[12] = 0;
     ok("date refused", !C(Dos, -750, _r[D1] = (u32)dt), 0, 0);
     u32 now[3];
@@ -1078,6 +1081,11 @@ static void check_traps(void)
     u32 a = tcn[0];
     tcq();
     *(u32 *)(t + 50) = was;
+    u32 big = 0x7FFFFFFF, z = 0;
+    *(u32 *)(t + 50) = 0;
+    __asm__ volatile("addq.l #1,%0\n\ttrapv\n\taddq.l #1,%1" : "+d"(big), "+d"(z));
+    ok("trapv", z == 1, z, 0);
+    *(u32 *)(t + 50) = was;
     ok("a task's own traps", a == 32 && tcn[0] == 32 + 37 && tcn[1] == (u32)tcn, a, tcn[0]);
 }
 #define HI 0x5A7B0000u
@@ -1165,6 +1173,69 @@ static void check_input(void)
     C(Sys, -660, _r[A0] = (u32)io);
     C(Sys, -672, _r[A0] = (u32)mp);
 }
+/* (23.53) lowlevel.library: the ports at rest, its three interrupts, a key put in for a window of ours (IND_WRITEEVENT) */
+static volatile u32 lln[3], llk[2];
+void llkb(void), llct(void);
+__asm__("llct: addq.l #1,(%a1)\n moveq #0,%d0\n rts\n"
+        "llkb: move.l (%a1),4(%a1)\n move.l %d0,(%a1)\n moveq #0,%d0\n rts\n");
+static void check_lowlevel(void)
+{
+    static const u32 pad[] = { 0x80C00101u, 1, 0 }, own[] = { 0x80C00102u, 1, 0 };
+    static u32 ctx[2];
+    void *L = (void *)C(Sys, -552, _r[A1] = (u32)"lowlevel.library", _r[D0] = 40);
+    if (!L) {
+        ok("lowlevel ports", 0, 0, 0);
+        return;
+    }
+    u32 j1 = C(L, -30, _r[D0] = 1), j0 = C(L, -30, _r[D0] = 0);
+    C(L, -132, _r[D0] = 1, _r[A1] = (u32)pad);
+    u32 jp = C(L, -30, _r[D0] = 1);
+    C(L, -132, _r[D0] = 1, _r[A1] = (u32)own);
+    ok("lowlevel ports", j1 == 3u << 28 && j0 >> 28 == 2 && jp == 1u << 28 && !C(L, -30, _r[D0] = 2) && C(L, -30, _r[D0] = 1) == j1, j1, jp);
+    u32 v = C(L, -108, _r[A0] = (u32)llct, _r[A1] = (u32)&lln[0]), t = C(L, -78, _r[A0] = (u32)llct, _r[A1] = (u32)&lln[1]);
+    C(L, -102, _r[A0] = (u32)ctx);
+    C(L, -96, _r[A1] = t, _r[D0] = 10000, _r[D1] = 1);
+    C(Dos, -198, _r[D1] = 50);
+    C(L, -90, _r[A1] = t);
+    u32 e = C(L, -102, _r[A0] = (u32)ctx), many = lln[1];
+    C(L, -96, _r[A1] = t, _r[D0] = 10000, _r[D1] = 0);
+    C(Dos, -198, _r[D1] = 10);
+    u32 once = lln[1] - many;
+    C(L, -84, _r[A1] = t), C(L, -114, _r[A1] = v);
+    ok("lowlevel interrupts", v && t && lln[0] >= 40 && many >= 60 && many <= 160 && once == 1, many, once);
+    ok("lowlevel time", e >= 0xE000 && e < 0x30000, e, 0);
+    C(Sys, -414, _r[A1] = (u32)L);
+}
+static void check_lowkeys(void)         /* (gcalls over: only a desktop makes a window active) */
+{
+    static u32 wt[] = { 0x80000064u, 20, 0x80000065u, 30, 0x80000066u, 120, 0x80000067u, 60, 0x80000089u, 1, 0 };
+    static u32 ev[6];
+    static u16 q[4] = { 0x20, 9, 0x21, 9 };
+    void *L = (void *)C(Sys, -552, _r[A1] = (u32)"lowlevel.library", _r[D0] = 40);
+    if (!L) {
+        ok("lowlevel keys", 0, 0, 0);
+        return;
+    }
+    u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt), k0 = C(L, -48), h = C(L, -60, _r[A0] = (u32)llkb, _r[A1] = (u32)llk);
+    u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48);
+    C(Sys, -444, _r[A0] = (u32)"input.device", _r[D0] = 0, _r[A1] = (u32)io, _r[D1] = 0);
+    for (int i = 0; i < 50 && *(u32 *)((u8 *)Int + 52) != w; i++)
+        C(Dos, -198, _r[D1] = 2);
+    ((u8 *)ev)[4] = 1, ((u16 *)ev)[3] = 0x20;                   /* a RAWKEY event: A down, then up */
+    *(u16 *)(io + 28) = 11, *(u32 *)(io + 40) = (u32)ev;
+    C(Sys, -456, _r[A1] = (u32)io);
+    u32 k1 = C(L, -48);
+    C(L, -54, _r[A0] = (u32)q, _r[D1] = 2);
+    ((u16 *)ev)[3] = 0xA0;
+    C(Sys, -456, _r[A1] = (u32)io);
+    ok("lowlevel keys", h && k0 == 0xFF && k1 == 0x20 && q[1] == 0xFFFF && !q[3] && C(L, -48) == 0xFF && llk[1] == 0x20 && llk[0] == 0xA0,
+       k1, llk[0]);
+    C(L, -66, _r[A1] = h);
+    C(Sys, -450, _r[A1] = (u32)io), C(Sys, -660, _r[A0] = (u32)io), C(Sys, -672, _r[A0] = (u32)mp);
+    if (w)
+        C(Int, -72, _r[A0] = w);
+    C(Sys, -414, _r[A1] = (u32)L);
+}
 /* a vertical blank server: Z set, the next one's turn */
 /* OwnBlitter, WaitBlit and DisownBlitter change no register (measured on Kickstart 3.2.1; AMOS counts on it) */
 u32 keeps(void *base, s32 lvo);         /* ggadc.S */
@@ -1225,6 +1296,7 @@ int gmain(void)
     if (as && as[0] == 'o') {
         check_onepic();
         check_over();
+        check_lowkeys();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -1289,6 +1361,7 @@ int gmain(void)
     check_registers();
     check_traps();
     check_input();
+    check_lowlevel();
     static u32 cw[2];
     u32 steps = chipw(cw);
     ok("chip writes", steps == 10 && cw[1] == 10, steps, cw[1]);

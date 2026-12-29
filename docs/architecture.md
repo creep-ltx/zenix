@@ -691,7 +691,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   answer the boot's AttnFlags) and `GUEST_CACHE` (the caches flushed after code was written; any process). For a guest
   the kernel (K1) writes its long at address 4 at every switch to it and 0 when the CPU leaves it for a non-guest (and
   before every reset the kernel makes), with memory protection it is a page of its own at address 0 in its tree, read only, and the real address 4 stays 0; (K2) gives its illegal,
-  privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
+  privileged, line-A and line-F instructions, a division by zero, CHK and TRAPV to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; drops its writes to DMACON, the sprites'
   registers and the colours that memory protection stopped (`chip_write` in signal.c; vector 2 to the handler where the CPU would
   run the instruction again) and shows its page 0 where it reads chip RAM not its own (22.14); accepts its user stack pointer in any of
@@ -705,7 +705,8 @@ needs its x bit) and reads its header; two kinds start another program instead o
   `/bin/zine`) such a guest runs at the best level until its handler is done, at most one time slice. `GUEST_CHIPS`
   opens the custom chips' page for writing under protection; with 2 the page stays closed and the kernel does the guest's writes
   to Paula's registers for it (`paula_put`, `GUEST_PAULA`; docs/d57-zine-guest.md 23.33). A guest's read of memory not its own
-  shows its page 0 there, read only (`guest_access`, `G_STUB`; 22.14, 23.47). `GUEST_TICKS` names a long in the guest's data
+  shows its page 0 there, read only (`guest_access`, `G_STUB`; 22.14, 23.47). The tick also keeps the joystick's fire button (bit 7) in the guest's own
+  CIA page (23.53). `GUEST_TICKS` names a long in the guest's data
   where `sched_tick` writes the ticks, so that its runtime reads the clock without a system call (23.38).
 - **The FPU (DESIGN D105, docs/d105-fpu.md 5; `kernel/proc.c` `fpu_*`, `kernel/gfpu.S`).** The kernel finds the FPU
   at boot (`fpu_init`: Emu68 by the hardware table, a full 68060 by its PCR, else the size of an idle FSAVE frame after
