@@ -1,3 +1,0 @@
-sleep 22
-send bench\r
-sleep 40

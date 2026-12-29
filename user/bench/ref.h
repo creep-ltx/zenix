@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* what bench compares with when no file is given: a stock A1200, 68EC020 at 14.18 MHz, 2 MB of chip memory and nothing
+ * else (thousandths of the unit; without a group: floating point in software, which an FPU is compared with too).
+ * Made by tools/bench-ref.py. Measured on: FS-UAE, cycle-exact, 2026-12-29. */
+#define REF_NAME "a stock A1200"
+#define REF_FROM "FS-UAE, cycle-exact, 2026-12-29"
+static const struct { const char *name; bu64 v; } ref[] = {
+    { "cpu.alu", 2184110936ull },
+    { "cpu.mul", 307833129ull },
+    { "cpu.div", 166094541ull },
+    { "cpu.branch", 407652232ull },
+    { "cpu.call", 156090234ull },
+    { "cpu.sieve", 20276ull },
+    { "cpu.sort", 13368366ull },
+    { "cpu.matrix", 26520ull },
+    { "cpu.tree", 28258827ull },
+    { "cpu.text", 127389029ull },
+    { "cpu.crc", 256479753ull },
+    { "cpu.unpack", 283811651ull },
+    { "add", 10104964ull },
+    { "mul", 3832700ull },
+    { "div", 4824022ull },
+    { "sqrt", 1364785ull },
+    { "matrix", 1653ull },
+    { "mandel", 192ull },
+    { "bodies", 23384ull },
+    { "mem.read", 6639701525ull },
+    { "mem.write", 6459758525ull },
+    { "mem.copy", 3299680758ull },
+    { "mem.lat-128", 603142ull },
+    { "mem.lat-2k", 603136ull },
+    { "mem.lat-6k", 603164ull },
+    { "mem.lat-32k", 603187ull },
+    { "mem.lat-256k", 603363ull },
+    { "mem.chip-read", 6607991321ull },
+    { "mem.chip-write", 6392183947ull },
+    { "mem.chip-copy", 3277042148ull },
+    { "mem.chip-lat", 603187ull },
+    { "sys.call", 94635322ull },
+    { "sys.malloc", 50067315ull },
+    { "sys.memory", 1818902036ull },
+    { "sys.msg", 1201797795ull },
+    { "sys.trip", 1854053207ull },
+    { "sys.pipe", 394136583ull },
+    { "sys.stat", 12088389875ull },
+    { "sys.read", 910864510ull },
+    { "sys.start", 41627959000ull },
+};

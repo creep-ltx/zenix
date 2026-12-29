@@ -32,7 +32,7 @@ sleep 2
 send msgpingd & sleep 1; msgping 500\r
 wait round.trips.in 60
 sleep 2
-send touch /tmp/bench; bench > /tmp/b1; rm /tmp/bench; bench > /tmp/b2; echo bench f1=$(grep -c FAILED /tmp/b1) f2=$(grep -c FAILED /tmp/b2); grep 'small files' /tmp/b1\r
+send touch /tmp/bench; bench files > /tmp/b1; rm /tmp/bench; bench files > /tmp/b2; echo bench f1=$(grep -c FAILED /tmp/b1) f2=$(grep -c FAILED /tmp/b2); grep 'small files' /tmp/b1\r
 wait bench.f1=[0-9] 240
 sleep 2
 send awk 'BEGIN { printf "%5000d\n", 1 }'; echo awkrc=$?; awk 'BEGIN { printf "%.*f\n", 9999, 1 }'; echo awkrc2=$?\r

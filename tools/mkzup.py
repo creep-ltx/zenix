@@ -317,8 +317,9 @@ FAMILIES = [
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
     ("zenith-web-js-fpu", "Zenith Web's JavaScript for the FPU: faster on 68881/2, 040/060, Emu68", ""),
+    ("bench", "bench: how fast the processor, the FPU, the memory and Zenix are", "bench"),    # D136
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
-                    "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
+                    "socktestd socktest termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
 BASE_SBIN = ["zfsd", "netd", "nfscd", "gfxcard"]              # not in UAPPS (not commands): build/NAME.zx, installed as /sbin/NAME
 # the licence notices of the code from other projects (owner decision, DESIGN D19 2026-10-27), as tools/mkroot.sh
@@ -581,9 +582,11 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 # Files that moved from one family to another (zup refuses a path another installed package owns unless the new owner
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
 FAMILY_TAKES = {"sysutils": ["desktop"],
+                "bench": ["zenix-tests"],           # (D136: a package of its own since 2026-12-29)
                 "zenith-wb": ["zenith"],            # (the Workbench themes were in zenith until 2026122706)
                 "zenith-web": ["zenith-web-js"]}    # (D113: libsvgtiny's licence moved from zenith-web-js to zenith-web)
-FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
+FAMILY_DEPS = {"zenix-tests": ["bench"],                # (who had bench in zenix-tests keeps it)
+               "games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop", "zenith-wb"],      # (zenith-wb: who had the themes in zenith keeps them)
                "zenith-theme-w2k": ["zenith"], "zenith-theme-platinum": ["zenith"],
                "zenith-theme-nextstep": ["zenith"], "zenith-theme-cde": ["zenith"], "zenith-theme-gem": ["zenith"],

@@ -1,61 +1,78 @@
 BENCH(1)			Zenix manual
 
 NAME
-    bench - measure how fast Zenix is
+    bench - measure how fast the machine and Zenix are
 
 SYNOPSIS
-    bench
+    bench [-rv] [-n RUNS] [-t MS] [-c FILE] [GROUP|TEST]...
+    bench -l
+    bench files | screen
     bench dir [-q] DIRECTORY
     bench mmu [FILE]
 
 DESCRIPTION
-    Times a set of operations with the CIA E-clock (709,379 Hz on PAL, far
-    finer than the 100 Hz tick) and prints microseconds per operation:
-    first a tight CPU loop, then a null system call, a malloc and free of
-    small blocks (12 to 200
-    bytes, in turn) and of blocks of 300 to 3,800 bytes, stat through the
-    filesystem server, a message round
-    trip, cached and uncached file reads, creating and deleting 50 small
-    files, listing /bin, and printing 300 lines to the terminal (/dev/tty)
-    twice: with the serial copy of the console off (only root may switch it
-    off; for others that line says so) and on. With the copy on, the screen
-    waits for the 115200-baud serial port only if the port has received
-    something since boot (a terminal is attached); otherwise the copy drops
-    what does not fit and the two lines are close. It is a development tool
-    and is not meant for everyday use.
+    Names the processor, its clock, the FPU and the memory, then times
+    five groups of tests: cpu (whole-number work), fpu (floating point by
+    the FPU), soft (the same in software), mem (memory, fast and chip)
+    and sys (what Zenix's own services cost). Name groups or tests to run
+    only those: "bench mem cpu.sort".
 
-    Every open, read, write, close, mkdir, unlink and stat is checked: when
-    calls fail, the line says "FAILED", how many and the first error, and
-    gives no timing (a failed call is fast, so its time would mislead). The
-    create and delete lines need a writable /tmp; their files are written
-    through to the disk before each call returns (no write-back cache), so
-    on a real disk they take milliseconds, not microseconds.
+    Each line gives the best of five runs of a tenth of a second and, with
+    "x", how many times as fast that is as a stock A1200; a group ends with
+    the geometric mean of its lines. The heading says where the A1200's
+    figures were measured. The FPU's lines compare with the A1200's
+    software, as it has no FPU.
 
-    bench dir DIRECTORY reads the directory both ways (DESIGN D49): one
-    record a call (readdir) and in batches (readdirs, through libz), and
-    checks that both give the same names, inodes and order, that every
-    stat a batch gave is what lstat answers, and the call's own refusals
-    (a buffer under 104 bytes or not 4-aligned). It prints the times of
-    both, of an lstat of every name, the null call, a trip to the
-    directory's server (fstat), a plain message trip (msgpingd), and an
-    lstat of the first and the last name; then "bench dir: identical, N
-    records, S stats" and status 0, or "bench dir: BAD" lines and status
-    1. -q: only the checks.
+    Every result is checked. "WRONG RESULT": the machine did not compute
+    what it should (too fast a clock, bad memory). "WRONG TIME": more work
+    took no longer, so it was not timed right. Both give no figure.
+
+    The clock is found by timing additions. Under Emu68 it says what clock
+    a real processor would need to add as fast.
+
+    Stop other programs first. A line that ends in "+-" and a percentage
+    was disturbed: its runs differed by more than 5 %.
+
+OPTIONS
+    -c FILE  compare with FILE, written by bench -r, not with the A1200
+    -l       list the tests
+    -n RUNS  so many runs a test (1 to 15; 5)
+    -r       raw: "bench: NAME VALUE UNIT SPREAD" a test, to keep or
+             compare; UNIT is 1/s, B/s or ns, SPREAD a percentage
+    -t MS    a run's length in milliseconds (10 to 5000; 100)
+    -v       show every line's spread, and the tests left out and why
+
+OTHER MEASUREMENTS
+    bench files times the disk: six files read for the first time since
+    the boot, 50 small files made and deleted in /tmp, /bin listed. bench
+    screen prints 300 lines to the terminal, without and with the serial
+    copy of the console (only root may turn that off). A call that fails
+    is counted and named, and gives no time.
+
+    bench dir DIRECTORY reads the directory one record a call and in
+    batches (DESIGN D49), checks that both give the same names, inodes,
+    order and stats, and that wrong calls are refused, and times both. It
+    ends with "bench dir: identical, N records, S stats", or "bench dir:
+    BAD" lines and status 1. -q: only the checks.
 
     bench mmu FILE gives the figures memory protection is judged on
-    (DESIGN D60 section 9.4), one line "mmubench: NAME VALUE UNIT" each:
-    bigread (FILE read once, 16 KB a call, KB/s), nullcall, stat,
-    read4k (a cached 4 KB read and its lseek, us a call), msgcall (a call
-    to a msgpingd it starts and back), pipetrip (a byte to cat and back
-    through two pipes), pipe (cat FILE into a pipe it reads, KB/s) and
-    lsr (ls -laR of what is in / on the root's own disk, to /dev/null,
-    ms: a mounted disk or NAS is left out). FILE defaults to /bin/tcc. Every
-    result is checked: "mmubench: NAME FAILED" and status 1 if one fails,
-    else "mmubench: done". tools/mmubench-test.sh runs it with protection
-    off and on.
+    (DESIGN D60 9.4), a line "mmubench: NAME VALUE UNIT" each: bigread
+    (FILE read once, KB/s), nullcall, stat, read4k, msgcall and pipetrip
+    (us a call), pipe (KB/s) and lsr (ls -laR of the root's disk, ms).
+    FILE defaults to /bin/tcc.
 
-    Numbers taken in an emulator are NOT hardware numbers. Run it on the real
-    Amiga and write the result down with the date.
+EXIT STATUS
+    0, 1 when a result or a time was wrong or a check failed, 2 for a
+    usage error.
+
+NOTES
+    Figures taken in an emulator are not an Amiga's. Write down what a
+    figure was measured on, and the date.
+
+EXAMPLES
+    bench                       everything
+    bench -r > before           keep this machine's figures
+    bench -c before             how much faster is it now?
 
 SEE ALSO
     msgping(1), uptime(1)
