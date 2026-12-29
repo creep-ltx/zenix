@@ -1059,13 +1059,14 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'fast first' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'fast first' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
         has "^gcalls: $t ok\$"; check "$1: gcalls $t" $?
     done
     has '^gcalls: end$' && has '^gcalls-rc=0-79'; check "$1: gcalls ends with status 0" $?
+    ! has "the desktop refused the window's picture"; check "$1: gcalls: every window drawn at the size it opened with" $?
 }
 blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on AmigaOS 3.2.1, 23.21)
     for t in 'up FEBC9341' 'down 6051A35F' 'fill D6B50B7E' 'lines 25A39A6B' 'dots 7182A39B' 'forms DAD5F56A'; do
@@ -1110,7 +1111,7 @@ c_checks() {    # $1 the part
     has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'own font' lines 'fine time' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
+    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'own font' lines 'fine time' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'font prefs' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
         'interleaved screen' locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
@@ -1422,7 +1423,7 @@ play_checks() {
         check "$1: gplay $t: $(grep -a "^gplay: $t " "$L" | tail -1)" $rc
     done
     tracker_checks "$1" $([ "$1" = q ] && echo 139 || echo 0)
-    for t in alloc queue cycles forever finish stop flush key closed; do
+    for t in alloc queue cycles forever finish stop flush key 'key only' closed; do
         has "^gaud: $t ok"; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $?
     done
     has 'audio.device: plays at period 355,'; check "$1: gaud: the stream at the sound's own period" $?

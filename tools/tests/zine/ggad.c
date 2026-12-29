@@ -86,7 +86,8 @@ static void check_math(void)
     u32 h81 = C(Dbas, -36, _r[D0] = 81), l81 = lcall_d1;
     u32 rh = C(Dtr, -96, _r[D0] = h81, _r[D1] = l81), rl = lcall_d1;    /* IEEEDPSqrt: 9 */
     s32 ds = (s32)C(Dbas, -30, _r[D0] = rh, _r[D1] = rl);
-    if (f == 12 && sq == 4 && df == 42 && ds == 9)
+    s32 cm = (s32)C(Ffp, -42, _r[D1] = b, _r[D0] = a);                  /* SPCmp(d1 4, d0 3): 1, as Kickstart answers */
+    if (f == 12 && sq == 4 && df == 42 && ds == 9 && cm == 1)
         pr("ggad: math ok\n", 0, 0, 0, 0);
     else
         pr("ggad: math BAD %ld %ld %ld %ld\n", (u32)f, (u32)sq, (u32)df, (u32)ds);

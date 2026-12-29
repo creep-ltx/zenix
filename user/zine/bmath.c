@@ -5,9 +5,10 @@
  * (gcc's soft float, libgcc): the same on every CPU, an FPU or none; the transcendental functions are ZINE's own
  * (range reduction and series, accurate to about 1e-15 relative in double). Never from AmigaOS code.
  * FFP (the autodocs' "Motorola fast floating point"): bits 31-8 the mantissa with its top bit set (0.5 <= m < 1),
- * bit 7 the sign, bits 6-0 the exponent + 64; 0 is all zero. Two-argument FFP calls take d1 and d0 and answer as
- * the autodocs say: SPCmp "GT: fnum2 > fnum1" (fnum2 the d0 one), SPPow "fnum2 raised to the fnum1 power"; so
- * SPSub and SPDiv are d0 - d1 and d0 / d1 (the same order; *read*, the autodocs' wording, not measured on AmigaOS). */
+ * bit 7 the sign, bits 6-0 the exponent + 64; 0 is all zero. Two-argument FFP calls take d1 and d0: SPSub and SPDiv are
+ * d0 - d1 and d0 / d1, and SPCmp's condition codes say "GT: d0 > d1" while its answer in d0 is the other way round, +1
+ * when d1 > d0 (the manuals disagree; measured on Kickstart 3.1's mathffp 40.1, 2026-12-29). SPPow is the autodoc's
+ * "fnum2 raised to the fnum1 power". */
 #include "bshare.h"
 typedef zu8 u8;
 typedef zu16 u16;
@@ -18,7 +19,7 @@ typedef unsigned long long u64;
 union f32 { float f; u32 u; };
 union f64 { double d; u64 u; u32 w[2]; };
 
-u32 zm_cc;                              /* the condition codes the stubs (blobs.S) put in the CCR: N 8, Z 4 */
+u32 zm_cc;                              /* the condition codes the stubs (zlibx.i) put in the CCR: N 8, Z 4, V 2 (FFP overflow) */
 
 static double dbl(u32 hi, u32 lo) { union f64 x; x.w[0] = hi; x.w[1] = lo; return x.d; }
 static u64 ret(double d)
@@ -50,16 +51,16 @@ static u32 f2ffp(float f)
 {
     union f32 x;
     x.f = f;
-    u32 e = x.u >> 23 & 0xFF, s = x.u >> 31 ? 0x80 : 0, r;
+    u32 e = x.u >> 23 & 0xFF, s = x.u >> 31 ? 0x80 : 0, r, v = 0;
     if (e == 0)
         r = 0;
     else if (e == 255 || e > 127 + 62)
-        r = 0xFFFFFF7Fu | s;
+        r = 0xFFFFFF7Fu | s, v = 2;
     else if (e < 62)
         r = 0;
     else
         r = ((x.u & 0x7FFFFF) | 0x800000) << 8 | s | (e - 62);
-    zm_cc = (r && s ? 8 : 0) | (!r ? 4 : 0);
+    zm_cc = (r && s ? 8 : 0) | (!r ? 4 : 0) | v;
     return r;
 }
 
@@ -268,9 +269,15 @@ static s32 cmp(double a, double b) { return a < b ? -1 : a > b ? 1 : 0; }
 
 /* ---- mathffp (fd: SPFix(d0) SPFlt(d0) SPCmp(d1,d0) SPTst(d1) SPAbs SPNeg SPAdd(d1,d0) SPSub SPMul SPDiv SPFloor
  * SPCeil) and mathtrans (SPAtan ... SPLog10; SPSincos(cosResult d1, parm d0), SPPow(power d1, arg d0)) ---- */
-s32 c_SPFix(u32 a) { return fix(ffp2f(a)); }
+s32 c_SPFix(u32 a)
+{
+    float f = ffp2f(a);
+    s32 r = fix(f);
+    zm_cc = (r < 0 ? 8 : 0) | (!r ? 4 : 0) | (f >= 2147483648.0f || f < -2147483648.0f ? 2 : 0);
+    return r;
+}
 u32 c_SPFlt(s32 i) { return f2ffp((float)i); }
-s32 c_SPCmp(u32 a1, u32 a0) { return cmp(ffp2f(a0), ffp2f(a1)); }    /* GT: d0 > d1 */
+s32 c_SPCmp(u32 a1, u32 a0) { return cmp(ffp2f(a0), ffp2f(a1)); }    /* the codes' sign; the stub answers minus this */
 s32 c_SPTst(u32 a) { return cmp(ffp2f(a), 0); }
 u32 c_SPAbs(u32 a) { return f2ffp(ffp2f(a) < 0 ? -ffp2f(a) : ffp2f(a)); }
 u32 c_SPNeg(u32 a) { return f2ffp(-ffp2f(a)); }

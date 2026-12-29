@@ -643,6 +643,22 @@ static void check_frame(void)
     C(Int, -72, _r[A0] = w);
 }
 
+/* a window that opens smaller than its own WA_MinWidth and WA_MinHeight keeps the size it opened with */
+static void check_small(void)
+{
+    u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0x80000072, 260, 0x80000073, 140, 0x8000006B, 1, 0 };
+    u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+    if (w) {
+        C(Dos, -198, _r[D1] = 50);      /* Delay: the desktop's answer is here */
+        C(Gfx, -234, _r[A1] = *(u32 *)(w + 50), _r[D0] = 3);    /* SetRast */
+        C(Dos, -198, _r[D1] = 10);
+    }
+    ok("small window", w && *(s16 *)(w + 8) == 200 && *(s16 *)(w + 10) == 60 && *(s16 *)(w + 18) == 140, w ? *(u16 *)(w + 8) : 0,
+       w ? *(u16 *)(w + 10) : 0);
+    if (w)
+        C(Int, -72, _r[A0] = w);
+}
+
 /* a proportional gadget without PROPNEWLOOK has the window's own pens: the trough DetailPen, the knob and the frame
  * BlockPen (23.19, measured on AmigaOS 3.2.1); -1 there means the screen's */
 static void check_oldprop(void)
@@ -997,6 +1013,7 @@ int gmain(void)
     check_image();
     check_frame();
     check_oldprop();
+    check_small();
     check_onepic();
     check_registers();
     check_traps();

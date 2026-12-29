@@ -135,6 +135,7 @@ static u32 wb_screen(void)
         P32(cm, 36) = ci > 0 && (ci & CONM_NTSC) && !(ci & CONM_PAL) ? 0x00019000 : 0x00029000;     /* cm_VPModeID: hires (22) */
         P32(s, SC_ViewPort + 4) = (u32)cm;
         P16(s, SC_ViewPort + 24) = dpy_w, P16(s, SC_ViewPort + 26) = dpy_h;
+        P16(s, SC_ViewPort + 32) = 0x8000;      /* Modes: HIRES, as cm_VPModeID says */
         P8(s, 31) = 1, P8(s, 32) = 5, P8(s, 33) = 2, P8(s, 34) = 4;     /* Bar V/HBorder, Menu V/HBorder */
         P16(s, SC_RastPort + 58) = 8, P16(s, SC_RastPort + 60) = 8, P16(s, SC_RastPort + 62) = 6;
         pubscr = s;
@@ -873,6 +874,10 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         d.minh = (unsigned short)(minh > 0 ? minh : bt + bb + 10);
         d.maxw = (unsigned short)(maxw > 0 && maxw < 4096 ? maxw : 0);
         d.maxh = (unsigned short)(maxh > 0 && maxh < 4096 ? maxh : 0);
+        if (d.minw > W) d.minw = (unsigned short)W;     /* the size it opens with is allowed, whatever its limits say */
+        if (d.minh > H) d.minh = (unsigned short)H;
+        if (d.maxw && d.maxw < W) d.maxw = (unsigned short)W;
+        if (d.maxh && d.maxh < H) d.maxh = (unsigned short)H;
     } else
         d.minw = d.maxw = (unsigned short)W, d.minh = d.maxh = (unsigned short)H;
     if (zoom) {                         /* the desktop allows both boxes' sizes */

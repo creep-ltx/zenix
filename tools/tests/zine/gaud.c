@@ -145,6 +145,10 @@ s32 gmain(void)
     a = aopen(io[3], maps + 3, 1);
     if (!a)
         C(Sys, -450, _r[A1] = (u32)io[3]);
+    memset(io[0], 0, 68), P32(io[0], 14) = (u32)port;
+    e = aopen(io[0], 0, 0);             /* no channels asked for: open, and a key of its own all the same */
+    say("key only", !e && P16(io[0], 32) && !P32(io[0], 24), e, P16(io[0], 32), (s32)P32(io[0], 24));
+    C(Sys, -450, _r[A1] = (u32)io[0]);
     say("closed", !a, a, 0, 0);
     return 0;
 }

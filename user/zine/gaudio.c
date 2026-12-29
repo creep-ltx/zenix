@@ -394,6 +394,8 @@ s32 gx_audio_open(u8 *io)
         if (e)
             return e;
     }
+    if (!P16(io, 32))                   /* the autodoc: a unique key whenever the open succeeds, channels or not */
+        P16(io, 32) = ++lastkey ? lastkey : ++lastkey;
     P32(io, 20) = (u32)gx_audio;
     return 0;
 }

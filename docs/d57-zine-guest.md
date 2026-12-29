@@ -4490,6 +4490,25 @@ them: 0.32 s and 0.42 s for 640 x 200 on the emulated 68040.
   AmigaOS 10.71 for alloc, 6.89 for msg, 18.24 for taskswitch, all on FS-UAE's 68040: proportions only).
 - **Checks:** `tools/zine-guest-test.sh`.
 
+### 23.42 Thirty-three more programs (2026-12-29)
+
+Picked at random from Aminet and started as from the Workbench in a Zenith session. What did not work and was ZINE's:
+
+- **mathffp's `SPCmp` answered the wrong sign** (Graph3D scaled its axis until the number overflowed, and quit). Its condition
+  codes compare d0 with d1; its answer in d0 is the other way round, +1 when d1 is the larger. The manuals disagree about it:
+  measured on Kickstart 3.1 and 3.2, all twelve calls over a table of numbers. An overflow now sets V too, as there.
+- **`ENV:Sys/font.prefs`** is there from the start (topaz 8 for icons, system and screens, what the screen has): BackdPattGener
+  takes the height of its rows from it and had none. Made once, in the prefix's `SYS/Envarc/Sys`; the user's own stays.
+- **audio.device opened for no channels** (`ioa_Length` 0) gives an allocation key as well, as its autodoc says (Physiognomik
+  called the device missing without one).
+- **A window that opens smaller than its own smallest size** (Satellites: 220 lines, at least 300) keeps the size it opened
+  with; the desktop made it bigger than its picture and showed neither.
+- **The public screen's ViewPort** has its `Modes` (HIRES), as its mode id says.
+- Not ZINE's: InScript reads its window's screen before it has opened one; Colors, snakes, SKemoCAD, easyplay and GoldenWing
+  write to the hardware and are told so (`zine -t`); AvidGUI wants candogfx.library.
+- **Checks:** `tools/zine-guest-test.sh` (ggad's math, ggfx `font prefs`, gaud `key only`, gcalls `small window`),
+  `tools/zine-emu-test.sh` (zcalls).
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

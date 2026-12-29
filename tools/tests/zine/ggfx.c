@@ -395,6 +395,14 @@ static void check_dos(void)
         C(Dos, -36, _r[D1] = fh2);
     C(Dos, -72, _r[D1] = (u32)"ENV:ggfxe");
     ok("ram env", fh && fh2, fh, fh2);
+    /* the user's fonts, a file programs count on: IFF PREF with three FONT chunks, the first's name */
+    static u8 fp[600];
+    fh = C(Dos, -30, _r[D1] = (u32)"ENV:SYS/Font.Prefs", _r[D2] = 1005);
+    u32 fn = fh ? C(Dos, -42, _r[D1] = fh, _r[D2] = (u32)fp, _r[D3] = 600) : 0;
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    ok("font prefs", fn == 518 && *(u32 *)(fp + 4) == 510 && *(u32 *)(fp + 26) == 0x464F4E54 && *(u16 *)(fp + 26 + 8 + 24) == 8 &&
+       *(u32 *)(fp + 26 + 8 + 28) == 0x746F7061, fn, *(u32 *)(fp + 4));
     /* the program's folder's lock given back by mistake (twice): still good */
     char d1[80], d2[80];
     u32 pd = C(Dos, -600), a = C(Dos, -402, _r[D1] = pd, _r[D2] = (u32)d1, _r[D3] = 80);
@@ -554,7 +562,8 @@ int gmain(void)
     }
     static u8 sd[346];
     u32 g = C(Int, -426, _r[A0] = (u32)sd, _r[D0] = 346, _r[D1] = 1, _r[A1] = 0);   /* GetScreenData */
-    ok("screendata", g && *(u16 *)(sd + 12) >= 320 && *(u32 *)(sd + 40) && *(u32 *)(sd + 22), g, *(u16 *)(sd + 12));
+    ok("screendata", g && *(u16 *)(sd + 12) >= 320 && *(u32 *)(sd + 40) && *(u32 *)(sd + 22) &&
+       *(u16 *)(sd + 76) & 0x8000, g, *(u16 *)(sd + 12));
     u32 idcmp = 0x200 | 0x2000000;      /* CLOSEWINDOW, CHANGEWINDOW */
     u32 wt[] = { TAG(1), 300, TAG(2), 40, TAG(0x13), 200, TAG(0x14), 100, TAG(0xB), (u32)"ggfx", TAG(7), idcmp,
                  TAG(0x1F), 1, TAG(0x20), 1, TAG(0x21), 1, TAG(0x2E), 1, 0 };   /* InnerWidth/Height, GZZ */

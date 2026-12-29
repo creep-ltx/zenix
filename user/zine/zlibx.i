@@ -59,10 +59,22 @@ zs_UDivMod32:
     tst.l   %d0
     rts
 .endm
+/* SPCmp: the answer's sign is the opposite of the condition codes' (measured, bmath.c): the codes from c_SPCmp's, then d0
+ * negated under them */
+.macro CFN name, fn, n, r1=%d0, r2=%d0
+    CF  \name\()_c, \fn, \n, \r1, \r2
+    .globl  \name
+\name:
+    bsr.s   \name\()_c
+    neg.l   %d0
+    beq.s   1f
+    eori.b  #0x19,%ccr          /* N back to what it was before, X and C (set by neg) off; Z and V are 0 */
+1:  rts
+.endm
     /* mathffp, mathtrans */
-    CFT zs_SPFix, c_SPFix, 1, %d0
+    CFM zs_SPFix, c_SPFix, 1, %d0
     CFM zs_SPFlt, c_SPFlt, 1, %d0
-    CFT zs_SPCmp, c_SPCmp, 2, %d1, %d0
+    CFN zs_SPCmp, c_SPCmp, 2, %d1, %d0
     CFT zs_SPTst, c_SPTst, 1, %d1
     CFM zs_SPAbs, c_SPAbs, 1, %d0
     CFM zs_SPNeg, c_SPNeg, 1, %d0

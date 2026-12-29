@@ -1608,9 +1608,10 @@ the NDK 3.2's include and `.fd` files for names and numbers; nothing from AmigaO
   `ToUpper`, `ToLower`, `Amiga2Date`, `Date2Amiga`, `CheckDate`, `GetUniqueID`. **The math libraries** (version 40):
   mathffp, mathtrans, mathieeesingbas/-singtrans and mathieeedoubbas/-doubtrans, every function of their `.fd`
   files, in software on every CPU (gcc's soft float; the transcendental functions ZINE's own), the condition codes
-  set as the autodocs say for the compares and tests. FFP's two-argument calls take d1 and d0 as the autodocs word
-  them (SPCmp "GT: fnum2 > fnum1", SPPow "fnum2 raised to the fnum1 power"), so `SPSub` and `SPDiv` answer d0 - d1
-  and d0 / d1: *read*, not measured on AmigaOS.
+  set as the autodocs say for the compares and tests. FFP's two-argument calls take d1 and d0: `SPSub` and `SPDiv`
+  answer d0 - d1 and d0 / d1, and `SPCmp`'s condition codes say how d0 compares with d1 while its answer has the
+  opposite sign (+1 when d1 is the larger; the manuals disagree, measured on Kickstart 3.1, 2026-12-29). An FFP
+  overflow answers the largest number with V set.
 - **Names for every offset:** `zine` names a stopping call from the NDK 3.2's `.fd` files when the RKRM's V37 table
   has none (`user/zine/lvo40.c`, made by `tools/zine-ndk-names.py`): graphics -888 SetChipRev, -960 GetBitMapAttr,
   -1050 BestModeIDA, intuition -768 AllocScreenBuffer, exec -912 (a private slot: `execPrivate33`), and the calls of

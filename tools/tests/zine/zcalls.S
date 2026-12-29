@@ -498,7 +498,7 @@ main:
     move.l  %d3,%d1
     jsr     LVO_DPTst(%a6)
     bne     fail
-    STEP    22                  /* FFP: 10 / 2 = 5 (SPDiv d0 / d1); SPCmp(d1 2, d0 10) is GT */
+    STEP    22                  /* FFP: 10 / 2 = 5 (SPDiv d0 / d1); SPCmp(d1 2, d0 10) is GT and answers -1 */
     OPENLIB ffpname, V_tmp
     moveq   #2,%d0
     CALL    V_tmp, LVO_SPFlt
@@ -509,6 +509,8 @@ main:
     move.l  %d4,%d1
     jsr     LVO_SPCmp(%a6)
     ble     fail
+    addq.l  #1,%d0
+    bne     fail
     move.l  %d5,%d0
     move.l  %d4,%d1
     jsr     LVO_SPDiv(%a6)
