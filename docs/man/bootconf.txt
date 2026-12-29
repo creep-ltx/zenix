@@ -1,0 +1,70 @@
+BOOTCONF(8)		Zenix manual
+
+NAME
+    bootconf - the boot menu's settings
+
+SYNOPSIS
+    bootconf
+    bootconf SETTING VALUE...
+    bootconf -e
+    bootconf -u
+
+DESCRIPTION
+    On a disk with AmigaOS and Zenix the boot menu (bootmenu(8)) comes
+    first. Its settings are in S/BootMenu.conf on the AmigaDOS boot
+    partition, which Zenix does not mount; bootconf reads and changes them
+    there. Alone it shows them, with the menu's entries and their numbers.
+    The settings, in any case:
+
+        timeout N       seconds before the default entry starts (0-600)
+        default N       that entry's number
+        LMB WHAT        what the left mouse button, held at power-on,
+                        starts without showing the menu: amigaos (the
+                        first AmigaOS entry), zenix (the first Zenix
+                        entry), menu (nothing: the menu comes) or an
+                        entry's number. Without the line: amigaos
+        RMB WHAT        the same for the right one. Without: zenix
+        background grey|black
+        serial yes|no   the menu on the serial port as well
+
+    A change counts from the next start. The entries themselves, the
+    comments and lines bootconf does not know stay as they are; to change
+    them, edit S:BootMenu.conf in AmigaOS.
+
+    Only root runs it (sudo bootconf). Zenith's Settings has it under
+    Startup, "Boot menu...".
+
+OPTIONS
+    -e    show the settings, then ask for each; Return keeps the one in
+          brackets
+    -u    put the menu program of the package zinstall in the place of the
+          one on the boot partition (bootmenu, and its copies bootzenix
+          and bootamigaos where they are there), when it is another one.
+          zpkg -Syu does not do that. LMB and RMB need bootmenu 0.1b11 or
+          newer; bootconf says when the one there is older.
+
+EXIT STATUS
+    0 done, or nothing to change; 1 the partition was not found, could not
+    be checked or written (the reason is said), or -e was ended early; 2 a
+    wrong option, setting or value.
+
+FILES
+    S/BootMenu.conf                 on the boot partition
+    /lib/zinstall/bootmenu          the menu program -u writes
+
+NOTES
+    The boot partition is the one zpkg(8) finds for a system update: the
+    one FFS partition with a Zenix folder that holds a kernel. The whole
+    volume is walked and checked first; one with anything wrong is not
+    written (start AmigaOS once, it repairs its volumes). A file is
+    written new beside the old one and then takes its place, so a power
+    cut leaves the old one or the new one; it is read back afterwards. A
+    partition that is mounted is not written.
+
+EXAMPLES
+    sudo bootconf
+    sudo bootconf timeout 10 default 2
+    sudo bootconf LMB zenix RMB amigaos
+
+SEE ALSO
+    bootmenu(8), zenixboot(8), reboot(8), zpkg(8)

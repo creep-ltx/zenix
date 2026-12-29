@@ -1,0 +1,38 @@
+wait zenix:/# 200
+sleep 2
+send bootconf\r
+wait brings the new one 60
+wait zenix:/# 30
+send bootconf default 9; a=$?; bootconf LMB left; b=$?; bootconf colour red; echo rc $a $b $?\r
+wait (?m)^rc [0-9] 60
+wait zenix:/# 30
+send bootconf rmb 1 lmb MENU\r
+wait Saved: 60
+wait zenix:/# 30
+send bootconf -e\r
+wait default entry starts \[2\]: 60
+send 999\r
+wait please 30
+send 7\r
+wait number \[2\]: 30
+send \r
+wait Left .*\[menu\]: 30
+send \r
+wait Right .*\[1\]: 30
+send \r
+wait Background .*: 30
+send \r
+wait serial .*: 30
+send \r
+wait Saved: 60
+wait zenix:/# 30
+send bootconf -u\r
+wait bootzenix: 0.1b9 60
+wait zenix:/# 30
+send bootconf -u; echo upd=$?\r
+wait (?m)^upd= 60
+wait zenix:/# 30
+send reboot\r
+wait starts in 7 s 150
+wait zenix:/# 150
+sleep 1

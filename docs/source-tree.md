@@ -91,7 +91,7 @@ zenix/
 - **Commands:** one file per program, `NAME.c`, each with a manual page in `docs/man/NAME.txt`. The list:
   [commands.md](commands.md).
 - **Cores of single programs, plain C that the PC tests build too:** `wget/` (wget's plan, DESIGN D21 step 7),
-  `zpkg/` (the package manager's index, resolver and boot partition, DESIGN D22), `zinstall/` (the installer's, DESIGN D35: `table.c`
+  `zpkg/` (the package manager's index, resolver and boot partition, DESIGN D22; `bootpart.c` finds the partition for `bootconf` too), `zinstall/` (the installer's, DESIGN D35: `table.c`
   what a disk holds and what may be done, fuzzed on the PC, `ffsw.c` a fresh FFS boot volume, `bootkeep.c`;
   `user/zinstall.c` is the dialogue).
 - **Taken from other projects:** `miniz/` (for `gzip`) and `regex.c` (from CUtils), both MIT; `xfer/` (DESIGN D20 5:

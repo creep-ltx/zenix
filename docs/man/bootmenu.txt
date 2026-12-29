@@ -98,6 +98,9 @@ REBOOTING BETWEEN THE SYSTEMS
     boot after shows the menu again.
 
 S:BOOTMENU.CONF
+    From Zenix, bootconf(8) (Zenith's Settings, Startup) changes the
+    settings; from AmigaOS any text editor does.
+
     One setting or entry per line; "#" starts a comment line, unknown lines
     are ignored. At most 9 entries.
         timeout 5                   the countdown in seconds

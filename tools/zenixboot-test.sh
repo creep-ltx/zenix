@@ -24,6 +24,8 @@
 #   menu-noise   noise all through the countdown: it goes on, and the default starts
 #   menu-no      "serial no" in S:BootMenu.conf; menu-busy: another program has the port (serhog): the menu without it
 #   menu-left, menu-right   a mouse button held: AmigaOS's and Zenix's entries at once; menu-button: as the file says
+#   bootconf     Zenix on such a disk: bootconf shows, changes and refuses, -e asks, -u brings the new menu program; the
+#                volume is whole afterwards (ffsread.py check) and the menu goes by the changed file at the restart
 #   menu-time    how long the menu takes with the port, menu-alone with no serial port at all: the same
 #   errors       A1200 3.1, a Startup-Sequence that runs zenixboot six times: a missing kernel, a damaged one, two bad RAM disks
 #                (each an error, back to AmigaOS), CHECK (loads, checks, returns), then RAM=ramdisk (Zenix with its
@@ -43,7 +45,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zenixboot-serial}
 KDIR=$(python3 -c 'import sys; sys.path.insert(0, "tools"); import fsuae_conf; print(fsuae_conf.kickstart_dir())')
 K32=${ZENIX_KICK32:-$KDIR/kick32-a1200.rom}
 K205=${ZENIX_KICK205:-$KDIR/kick205-a600.rom}
-SETUPS="${*:-a1200-31 a1200-040 a1200-32 a600-205 a600-68000 card-root errors bootmenu menu-serial menu-noise menu-no menu-busy menu-left menu-right menu-button menu-time menu-alone dcache dcache-off a1200-030mmu}"
+SETUPS="${*:-a1200-31 a1200-040 a1200-32 a600-205 a600-68000 card-root errors bootmenu menu-serial menu-noise menu-no menu-busy menu-left menu-right menu-button bootconf menu-time menu-alone dcache dcache-off a1200-030mmu}"
 B=$(cd "$BD" && pwd)
 pass=1
 check() { if [ "$2" = ok ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
@@ -133,6 +135,14 @@ MB='timeout 60\ndefault 3\nZenix = run SYS:zenixboot\nAmiga = partition NOSUCH\n
 menudisk menu-left 'SYS:lmb\nSYS:bootmenu\n' "$MB"
 menudisk menu-right 'SYS:rmb\nSYS:bootmenu\n' "$MB"
 menudisk menu-button 'SYS:lmb\nSYS:bootmenu\n' "LMB 3\n$MB"
+# (an older menu under the names bootmenu and bootzenix, to be replaced; nothing under bootamigaos)
+printf 'timeout 2\n# a comment = kept\ndefault 1\nSerial console = shell\nZenix = run SYS:zenixboot\nAmiga = partition NOSUCH\n' >"$OUT/bc-conf"
+sed -i 's/^default 1/default 2/' "$OUT/bc-conf"; printf 'SYS:bootmenu\n' >"$OUT/bc-ss"
+python3 -c 'import sys; d = open(sys.argv[1], "rb").read(); i = d.index(b"$VER: bootmenu ") + 15; j = d.index(b" ", i)
+open(sys.argv[2], "wb").write(d[:i] + b"0.1b9".ljust(j - i, b" ")[:j - i] + d[j:])' "$B/bootmenu" "$OUT/bc-old"
+python3 tools/mkffs.py "$OUT/bc-ffs.img" 16632K ZenixBoot "$OUT/bc-ss=S/Startup-Sequence" "$OUT/bc-conf=S/BootMenu.conf" "$OUT/bc-old=bootmenu" \
+    "$OUT/bc-old=bootzenix" "$B/zenixboot=zenixboot" "$B/kernel.bin=Zenix/zenix" >/dev/null || { echo "FAIL mkffs (bootconf)"; exit 1; }
+python3 tools/mkcard.py ide "$OUT/bootconf.hdf" "$OUT/bc-ffs.img" "$B/zenix.hdf" >/dev/null || { echo "FAIL mkcard (bootconf)"; exit 1; }
 menudisk menu-time 'Echo >SYS:t0 a\nSYS:bootmenu\n' 'timeout 5\nMark = run Echo >SYS:t1 b\n'
 cp "$OUT/menu-time.hdf" "$OUT/menu-alone.hdf"
 
@@ -253,6 +263,23 @@ for s in $SETUPS; do
         check "$s: nothing of the menu on the serial port, typed lines do nothing, the default starts after the countdown" \
             "$(! grep -aq 'Boot menu\|Starting\|Not understood' "$OUT/$s.log" && [ "$(grep -ac '^serchk: ' "$OUT/$s.log")" = 2 ] && echo ok || echo bad)"
         [ $s = menu-busy ] && check "$s: the port stays the other program's" "$(has $s '^serchk: port taken bits free')"
+        ;;
+    bootconf)
+        conf $s A1200 '$ZENIX_KICKSTART_DIR/kicka1200.rom' "" 4096 "$OUT/bootconf.hdf"; run $s 400 tools/tests/bootconf-test.txt
+        tr -d '\r' <"$OUT/$s.log" | sed 's/\x1b\[[0-9;:?]*[a-zA-Z]//g' >"$OUT/$s.txt"
+        check "$s: it shows the settings and the entries" "$(grep -aq '^  default     2   Zenix$' "$OUT/$s.txt" && grep -aq '^  LMB         amigaos$' "$OUT/$s.txt" &&
+            grep -aq '^  1  Serial console$' "$OUT/$s.txt" && grep -aq '^The boot menu on ide0p1 (bootmenu 0.1b9)$' "$OUT/$s.txt" && echo ok || echo bad)"
+        check "$s: wrong values and settings are refused (2, 2, 2)" "$(has $s '^rc 2 2 2$')"
+        check "$s: changed, and the older menu named" "$(grep -aq '^RMB 1$' "$OUT/$s.txt" && grep -aq '^Saved: it counts' "$OUT/$s.txt" && grep -aq 'older than LMB and RMB' "$OUT/$s.txt" && echo ok || echo bad)"
+        check "$s: -e asks again after a wrong answer" "$(has $s 'a number of seconds, 0 to 600, please')"
+        check "$s: -u brings the new menu, twice does nothing" "$(grep -aq '^bootmenu: 0.1b9 -> ' "$OUT/$s.txt" && grep -aq '^bootzenix: 0.1b9 -> ' "$OUT/$s.txt" && grep -aq '^bootmenu: .* already$' "$OUT/$s.txt" && echo ok || echo bad)"
+        check "$s: the restarted menu counts down from the new time" "$(has $s '^Entry 2 (\*) starts in 7 s')"
+        python3 tools/ffsread.py "$OUT/bootconf.hdf" --part ZB0 get S/BootMenu.conf "$OUT/bc-new"
+        python3 tools/ffsread.py "$OUT/bootconf.hdf" --part ZB0 get bootmenu "$OUT/bc-menu"
+        printf 'timeout 7\n# a comment = kept\ndefault 2\nLMB menu\nRMB 1\nSerial console = shell\nZenix = run SYS:zenixboot\nAmiga = partition NOSUCH\n' >"$OUT/bc-want"
+        check "$s: only the settings' lines changed" "$(sort "$OUT/bc-want" | cmp -s - <(sort "$OUT/bc-new") && [ "$(tail -n 3 "$OUT/bc-new")" = "$(tail -n 3 "$OUT/bc-want")" ] && echo ok || echo bad)"
+        check "$s: the menu program is the new one, byte for byte" "$(cmp -s "$B/bootmenu" "$OUT/bc-menu" && echo ok || echo bad)"
+        check "$s: the volume is whole" "$([ "$(python3 tools/ffsread.py "$OUT/bootconf.hdf" --part ZB0 check | tail -1)" = "ok, 0 leaked blocks" ] && echo ok || echo bad)"
         ;;
     menu-left|menu-right|menu-button)
         case $s in menu-left) E="2  Amiga";; menu-right) E="1  Zenix";; *) E="3  Shell";; esac

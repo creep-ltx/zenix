@@ -61,7 +61,10 @@ DESCRIPTION
                  it is shown) or started anew (the old file kept)
     Startup      two lists: what starts when you log in (the settings' "start"
                  lines, in order; at most eight) and what starts with the
-                 Amiga (root's services, /etc/daemons)
+                 Amiga (root's services, /etc/daemons); "Boot menu..." opens
+                 bootconf(8) in a terminal: the countdown, the default and
+                 what a mouse button held at power-on starts (your password
+                 is asked: it is the machine's, for the group wheel)
     About        the processor, its maths, the memory protection, the
                  memory, the graphics, the theme, Zenix's version
 

@@ -1,6 +1,6 @@
 # Command reference
 
-Zenix has 184 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
+Zenix has 185 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
 page in `docs/man/NAME.txt`; a few more pages are for names that start the same program (`gunzip`, `zcat`, `chgrp`,
 `more`, `pkill`, `ifup`, `ifdown`, `unlzx`). The pages use the exact format that Zenix's own `man` reads (plain text of at most 78 columns, a
 `NAME(section)` header, `NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `EXIT STATUS`, `SEE ALSO`); the
@@ -115,6 +115,7 @@ spot-checked against the code that day.
 | [login](man/login.txt), [su](man/su.txt), [passwd](man/passwd.txt), [sha256sum](man/sha256sum.txt) | users: logging in on a console, switching user, passwords, checksums |
 | [keyring](man/keyring.txt), [keyringd](man/keyringd.txt) | the saved passwords (DESIGN D75): their state, list, add, remove, a repair; the service that holds their keys |
 | [useradd](man/useradd.txt), [userdel](man/userdel.txt), [gpasswd](man/gpasswd.txt) | add and remove users, group members (root) |
+| [bootconf](man/bootconf.txt) | the boot menu's settings from Zenix: the countdown, the default, what a mouse button held at power-on starts; a newer menu program (root) |
 | [sudo](man/sudo.txt) | run one command as root: members of the group wheel, with their own password |
 | [dd](man/dd.txt), [fdisk](man/fdisk.txt), [mkfs.ext2](man/mkfs.ext2.txt), [fsck.ext2](man/fsck.ext2.txt), [mkfs.zenixfs](man/mkfs.zenixfs.txt), [fsck.zenixfs](man/fsck.zenixfs.txt), [sync](man/sync.txt), [reboot](man/reboot.txt) (bootamigaos, halt, poweroff, shutdown) | disks |
 | [zinstall](man/zinstall.txt) | put Zenix on a hard disk, CF or SD card, from the install floppies or an existing Zenix (DESIGN D35) |
@@ -190,7 +191,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 
 ## Run on AmigaOS, not on Zenix
 [zenixboot](man/zenixboot.txt) starts Zenix from files on a hard disk, CF or SD card partition, so that no floppy is
-needed (not one of the 184 programs: it is an AmigaOS program on the AmigaDOS boot partition).
+needed (not one of the 185 programs: it is an AmigaOS program on the AmigaDOS boot partition).
 [bootmenu](man/bootmenu.txt) is the boot menu of a disk with AmigaOS and Zenix on it (the SD card of
 `tools/mkdualcard.sh`): it boots a chosen AmigaOS partition or runs zenixboot.
 

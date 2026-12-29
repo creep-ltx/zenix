@@ -276,5 +276,5 @@ NOTES
     the SD card's layout (tools/sysupdate-test.sh).
 
 SEE ALSO
-    zinstall(8), zup(8), zenixboot(8), zpkg-new(8), colors(1),
+    zinstall(8), zup(8), zenixboot(8), bootconf(8), zpkg-new(8), colors(1),
     docs/d22-zpkg.md

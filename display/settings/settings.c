@@ -182,7 +182,7 @@ static const struct { const char *name, *icon, *words, *sub; } panes[NP] = {
     { "Users", "home", "account password user group login", "Who uses this Amiga" },
     { "Passwords", "config", "keyring saved remembered password secret network share sudo sftp mail irc",
       "Passwords you chose to remember" },
-    { "Startup", "program", "autostart login programs start session daemons services", "Programs started for you" },
+    { "Startup", "program", "autostart login programs start session daemons services boot menu mouse button amigaos", "Programs started for you" },
     { "About", "zenith", "version processor cpu fpu mmu memory ram card graphics system", "This Amiga and Zenix" },
 };
 enum { RK_HEAD, RK_TEXT, RK_INFO, RK_CHOICE, RK_SPIN, RK_TOGGLE, RK_SLIDER, RK_SWATCH, RK_FIELD, RK_BUTTON, RK_THEMES,
@@ -194,7 +194,8 @@ enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, 
        I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART,     /* (D73: the clock's) */
        I_KRDEL, I_KROLD, I_KRNEW,                                         /* (D75: the keyring's) */
        I_LOOK,                                                            /* (D112: zenith-look) */
-       I_DST, I_RTCKEEP, I_SYNC, I_EVERY, I_WRTC };                       /* (D121: the time's) */
+       I_DST, I_RTCKEEP, I_SYNC, I_EVERY, I_WRTC,                         /* (D121: the time's) */
+       I_BOOTCONF };
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -905,6 +906,9 @@ static void build_pane(int p)
                 add(RK_TEXT, 0, "", "(none)");
             }
         }
+        add(RK_HEAD, 0, "AmigaOS or Zenix", 0);
+        add(RK_TEXT, 0, "", "What starts by itself, and what a mouse button held at power-on starts.");
+        add(RK_BUTTON, I_BOOTCONF, "", "Boot menu...");
         break;
     case P_ABOUT: {
         struct uupdate u;
@@ -1415,6 +1419,12 @@ static void button(int id, int idx)
     case I_PASSWD: {
         char *av[] = { "/bin/zenith-term", "-e", "/bin/passwd", 0 };
         say(sys_spawn(av[0], av, 0) < 0 ? "zenith-term could not be started" : "passwd runs in a terminal");
+        break;
+    }
+    case I_BOOTCONF: {                  /* (the boot partition is root's: sudo asks for the password, root's own passes) */
+        char *av[] = { "/bin/zenith-term", "-t", "Boot menu", "-e", "/bin/sh", "-c",
+                       "sudo bootconf -e; echo; printf 'Return closes this window. '; read x", 0 };
+        say(sys_spawn(av[0], av, 0) < 0 ? "zenith-term could not be started" : "The boot menu's settings are in a terminal");
         break;
     }
     case I_KRDEL:                       /* D75: an entry removed from the keyring */

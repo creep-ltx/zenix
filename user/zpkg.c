@@ -10,17 +10,15 @@
  * HTTPS in step 9); a system update is downloaded and named, its update slot comes in step 7. */
 #include "socket.h"
 #include "zpkg/zpkg.h"
+#include "zpkg/bootpart.h"
 #include "zpkgfmt.h"
 #include "sha256.h"
 #include "../net/http/http.h"
 #include "../crypto/zc/zc.h"
 #include "../crypto/zc/zc_clock.h"
 #include "builddate.h"
-#include "ztz.h"
 #include "zpkgkeys.h"
 #include "zcolors.h"
-#include "rdb.h"
-#include "../kernel/diskproto.h"
 
 typedef unsigned char u8;
 
@@ -933,24 +931,6 @@ static void say_running(const char *name)
  * found (exactly one FFS partition of the RDB with a Zenix folder holding a kernel), the whole volume checked, the
  * .sig and then the bundle written as new files in the safe order, then read back from the disk and checked. */
 static const char B_ZUP[] = "zenix-update.zup", B_SIG[] = "zenix-update.zup.sig", B_KEYS[] = "zenix-keys";
-static int dport = -1;
-struct dpart { int h; };
-static int dmsg(u32 type, u32 a0, u32 a1, u32 a2, u32 a3)
-{
-    struct umsg m;
-    m.type = type; m.a[0] = a0; m.a[1] = a1; m.a[2] = a2; m.a[3] = a3;
-    int r = sys_call(dport, &m);
-    return r == -ECONNRESET ? sys_call(dport, &m) : r;     /* a restarted diskd kept every handle (diskcall.h) */
-}
-static int dk_read(void *u, zp_u32 b, unsigned char *buf) { return dmsg(DISK_READ, (u32)((struct dpart *)u)->h, b, 1, (u32)buf) < 0 ? -EIO : 0; }
-static int dk_write(void *u, zp_u32 b, unsigned char *buf) { return dmsg(DISK_WRITE, (u32)((struct dpart *)u)->h, b, 1, (u32)buf) < 0 ? -EIO : 0; }
-static int dk_flush(void *u) { return dmsg(DISK_FLUSH, (u32)((struct dpart *)u)->h, 0, 0, 0) < 0 ? -EIO : 0; }
-static int rdb_h;
-static u32 rdb_base;
-static int rdb_rd(unsigned lba, void *buf) { return dmsg(DISK_READ, (u32)rdb_h, rdb_base + lba, 1, (u32)buf) < 0 ? -1 : 0; }
-
-#define DT_RDB_IN_MBR 0x52444200u       /* diskd: MBR type 0x76, an Amiga RDB inside (Emu68's convention) */
-struct bootpart { char name[16]; struct zp_ffs f; struct dpart d; };
 static int boot_refused;                /* no usable boot partition was found, or the one found was refused */
 /* the system could not be placed: when /bin/zpkg-new is installed and newer than this zpkg, it may know the partition
  * better (D22 4.5's bootstrap: an older zpkg left behind by a writer's fix, the owner's finding of 2026-11-04) */
@@ -968,79 +948,24 @@ static void zpkg_new_hint(void)
             "run zpkg-new -Syu", k.vnum, me ? me->vnum : 0);
 }
 /* the boot partition: 0 (bp filled, opened for reading), or < 0 with the reason said */
-static int boot_find2(struct bootpart *bp, struct diskinfo *di, struct rdb *rr, char *why2);
-static int boot_find(struct bootpart *bp)
+static int boot_find(struct zp_bootpart *bp)
 {
-    static char why2[240];
-    struct diskinfo *di = malloc(sizeof *di * 20);          /* (on the heap: zpkg must still load on 1 MB machines) */
-    struct rdb *rp_ = malloc(sizeof *rp_);
-    int rc = boot_find2(bp, di, rp_, why2);
-    free(di);
-    free(rp_);
-    return rc;
-}
-static int boot_find2(struct bootpart *bp, struct diskinfo *di, struct rdb *rr, char *why2)
-{
-#define r (*rr)
-    struct bootpart c;
-    int n = 0, found = 0, hd = -1;
-    const char *why = 0;
-    if (!di || !rr) { say("!out of memory"); return -ENOMEM; }
-    why2[0] = 0;
-    dport = sys_port_find("disk");
-    if (dport < 0) { say("!no disk server: the system update cannot be put on a boot partition"); return -ENODEV; }
-    while (n < 20 && dmsg(DISK_LISTSZ, (u32)n, (u32)&di[n], sizeof di[n], 0) >= 0) n++;
-    for (int i = 0; i < n; i++) if (!strcmp(di[i].name, "ide0")) hd = dmsg(DISK_OPEN, (u32)di[i].name, 0, 0, 0);
-    for (int i = 0; hd >= 0 && i < n; i++) {
-        if (strcmp(di[i].name, "ide0") && di[i].dostype != DT_RDB_IN_MBR) continue;
-        rdb_h = hd; rdb_base = strcmp(di[i].name, "ide0") ? di[i].start : 0;
-        if (rdb_read(rdb_rd, &r) != 1) continue;
-        for (int k = 0; k < r.nparts; k++) {
-            const struct rdb_part *rp = &r.part[k];
-            if ((rp->dostype != ZP_DOS1 && rp->dostype != ZP_DOS3) || !rp->sectors) continue;
-            for (int j = 0; j < n; j++) {
-                if (di[j].start != rdb_base + rp->start || di[j].sectors != rp->sectors || di[j].dostype != rp->dostype) continue;
-                struct zp_bootvol v;
-                memset(&c, 0, sizeof c);
-                strcpy(c.name, di[j].name);
-                c.d.h = dmsg(DISK_OPEN, (u32)di[j].name, 0, 0, 0);
-                if (c.d.h < 0) continue;
-                c.f.blocksize = rp->blksize; c.f.reserved = rp->reserved; c.f.dostype = rp->dostype;
-                c.f.nblocks = di[j].sectors; c.f.canflush = (di[j].caps & DISKCAP_FLUSH) != 0;
-                c.f.read = dk_read; c.f.flush = dk_flush; c.f.u = 0;
-                struct zp_ffs f = c.f;
-                f.u = &c.d;
-                const char *w = 0;
-                if (zp_boot_open(&f, "Zenix", &v, &w) == 0) {
-                    struct zp_bootfile bf;
-                    int kern = 0;
-                    static const char *const kn[3] = { "zenix", "zenix.new", "zenix.old" };   /* zenixboot's own rule */
-                    for (int q = 0; q < 3 && !kern; q++) { kern = zp_boot_find(&v, kn[q], &bf, 0) == 0; zp_boot_file_free(&bf); }
-                    zp_boot_close(&v);
-                    if (!kern) continue;
-                    if (found++) { say("!two AmigaDOS partitions with a Zenix folder (%s, %s): zpkg does not choose one", bp->name, c.name); return -EEXIST; }
-                    *bp = c;
-                } else {                            /* (every partition it could not check: said if none is found) */
-                    u32 l = (u32)strlen(why2);
-                    snprintf(why2 + l, 240 - l, "%s%s (%s): %s", l ? "; " : "", di[j].name, di[j].label, w ? w : "refused");
-                    why = why2;
-                }
-            }
-        }
-    }
-    if (found) { bp->f.u = &bp->d; return 0; }
+    char why[240];
+    int rc = zp_bootpart_find(bp, why, sizeof why);
+    if (!rc) return 0;
+    if (rc == -ENOMEM) { say("!out of memory"); return rc; }
+    if (rc == -ENODEV) { say("!no disk server: the system update cannot be put on a boot partition"); return rc; }
+    if (rc == -EEXIST) { say("!two AmigaDOS partitions with a Zenix folder (%s): zpkg does not choose one", why); return rc; }
     boot_refused = 1;
-    if (why) {
+    if (rc == -EINVAL)
         say("!no usable AmigaDOS boot partition with a Zenix folder was found; these could not be checked: %s. If one "
             "of them is the boot partition, that is why nothing is written; start AmigaOS on it once (it checks and "
             "repairs its volumes) and try again", why);
-        return -EINVAL;
-    }
-    say("!no AmigaDOS boot partition with a Zenix folder (zenixboot's) was found, so the system (the kernel and the "
-        "base) is not updated here: this Zenix was not started by zenixboot from a disk (a floppy start?). Programs "
-        "update as before; the system needs a start from a boot partition (man zenixboot)");
-    return -ENOENT;
-#undef r
+    else
+        say("!no AmigaDOS boot partition with a Zenix folder (zenixboot's) was found, so the system (the kernel and the "
+            "base) is not updated here: this Zenix was not started by zenixboot from a disk (a floppy start?). Programs "
+            "update as before; the system needs a start from a boot partition (man zenixboot)");
+    return rc;
 }
 struct fsrc { int fd; };
 static int file_src(void *u, zp_u32 off, unsigned char *buf, zp_u32 n)
@@ -1094,15 +1019,6 @@ static int state_get(struct zp_bootvol *v, struct bstate *s)
     }
     return -ENOENT;
 }
-static int mem_src(void *u, zp_u32 off, unsigned char *buf, zp_u32 n) { memcpy(buf, (const char *)u + off, n); return 0; }
-static void boot_date(zp_u32 date[3])
-{
-    u32 t = sys_clockbits() > 0 && (sys_clockbits() & (CLOCK_RTC | CLOCK_NET)) ? sys_time() : ZENIX_BUILD_DATE;
-    ztz_who(ZTZ_CLOCK);                 /* AmigaOS's datestamps: local time, the machine's zone (D128) */
-    t = zlocal(t);
-    u32 secs = t > 252460800u ? t - 252460800u : 0;
-    date[0] = secs / 86400; date[1] = secs % 86400 / 60; date[2] = secs % 60 * 50;
-}
 struct tidy { u32 waiting; int installed; };    /* a bundle that stays (its version), and zenixboot installed it */
 /* 0 nothing done, 1 done (said), 2 (dry) a write is needed, <0 (said) */
 static int boot_tidy(struct zp_bootvol *v, const char *pname, int dry, struct tidy *td)
@@ -1127,7 +1043,7 @@ static int boot_tidy(struct zp_bootvol *v, const char *pname, int dry, struct ti
     if (have && !retire) { td->waiting = bv; td->installed = st && s.version == bv && (s.phase == BPH_TRIAL || s.phase == BPH_INSTALLING); }
     if (dry) return confirm || retire ? 2 : 0;
     zp_u32 date[3];
-    boot_date(date);
+    zp_boot_date(date);
     if (confirm) {
         static char nt[sizeof s.t + 8];
         char *p = strstr(s.t, "\nphase ") + 7, *e = strchr(p, '\n');
@@ -1135,7 +1051,7 @@ static int boot_tidy(struct zp_bootvol *v, const char *pname, int dry, struct ti
         memcpy(nt, s.t, a);
         memcpy(nt + a, "confirmed", 9);
         memcpy(nt + a + 9, e, rest);
-        if (zp_boot_replace(v, s.name, a + 9 + rest, mem_src, nt, date, &why)) {
+        if (zp_boot_replace(v, s.name, a + 9 + rest, zp_mem_src, nt, date, &why)) {
             say("!%s: Zenix/%s: %s: the system update stays unconfirmed", pname, s.name, why);
             return -EIO;
         }
@@ -1153,14 +1069,11 @@ static int boot_tidy(struct zp_bootvol *v, const char *pname, int dry, struct ti
     return did;
 }
 /* the boot partition opened for writing (bp from boot_find): 0, or 1 (said) */
-static int boot_open_rw(struct bootpart *bp, struct zp_bootvol *v)
+static int boot_open_rw(struct zp_bootpart *bp, struct zp_bootvol *v)
 {
     const char *why = "";
-    int h = dmsg(DISK_OPEN, (u32)bp->name, DISK_RAW, 0, 0);
+    int h = zp_bootpart_rw(bp);
     if (h < 0) { say("!%s: cannot open it for writing (%s)", bp->name, h == -EBUSY ? "something has it mounted" : zstrerror(h)); return 1; }
-    bp->d.h = h;
-    bp->f.write = dk_write;
-    bp->f.u = &bp->d;
     if (zp_boot_open(&bp->f, "Zenix", v, &why)) {
         say("!%s, the boot partition: %s: nothing written", bp->name, why);
         boot_refused = 1;
@@ -1173,7 +1086,7 @@ static int boot_open_rw(struct bootpart *bp, struct zp_bootvol *v)
  * none. The version of a system that waits there for the restart, or 0 */
 static u32 boot_look(void)
 {
-    struct bootpart bp;
+    struct zp_bootpart bp;
     struct zp_bootvol v;
     struct tidy td;
     const char *why = "";
@@ -1202,7 +1115,7 @@ static int system_put(const char *file, int verified)
     int sys = 0, rc = 1;
     u32 size, ksize = 0;
     u8 sha[32], sig[ZC_SIG_SIZE], got[32];
-    struct bootpart bp;
+    struct zp_bootpart bp;
     struct zp_bootvol v;
     struct zp_bootfile bf;
     struct tidy td;
@@ -1262,10 +1175,10 @@ static int system_put(const char *file, int verified)
     }
     if (v.nleak) say("%s: %u blocks of the boot partition were in use with no file (a cut write): given back now", bp.name, v.nleak);
     zp_u32 date[3];
-    boot_date(date);
+    zp_boot_date(date);
     say("writing Zenix %s (%u) to the boot partition (%s, Zenix/%s, %u KB)", b.vstr, b.vnum, bp.name, B_ZUP, (size + 1023) / 1024);
     /* zenixboot's copy of the key list first (D21 amendment 1): the old file or the new one after a cut, each whole */
-    if (keylen && zp_boot_replace(&v, B_KEYS, keylen, mem_src, keylist, date, &why)) {
+    if (keylen && zp_boot_replace(&v, B_KEYS, keylen, zp_mem_src, keylist, date, &why)) {
         say("!%s: Zenix/%s: %s: nothing more written", bp.name, B_KEYS, why);
         goto out;
     }

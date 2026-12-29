@@ -73,7 +73,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           whoami hostname id uptime cmp hexdump stat expr find xargs du \
           sed diff chmod ln readlink date hwclock less edit man gzip tar input beep dmesg dd login su passwd keyring chown sha256sum printf \
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
-          nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail sftp ftp \
+          nice renice priotest reboot bootconf cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail sftp ftp \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
           play modplay lsusb lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
@@ -1453,7 +1453,7 @@ $(BUILD)/sntp.uo: net/sntp/sntp.h kernel/rtcdigits.h display/zenith/zclock.h use
 # zpkg (DESIGN D22, docs/man/zpkg.txt) over its cores (user/zpkg/: the list and the trust rules, the resolver),
 # net/http/, the package formats (zpkgfmt.c), Ed25519 from the library, the clock file's code; its trusted keys built
 # in (tools/zsign.py cheader: the TEST key, or with RELEASE=1 tools/keys/zenix-release-*.pub, D21 6.3)
-ZPKGOBJS := $(BUILD)/cr/user/zpkg/index.o $(BUILD)/cr/user/zpkg/resolve.o $(BUILD)/cr/user/zpkg/bootfs.o $(BUILD)/cr/net/http/http.o $(BUILD)/zpkgfmt.uo \
+ZPKGOBJS := $(BUILD)/zpkg-bootpart.uo $(BUILD)/cr/user/zpkg/index.o $(BUILD)/cr/user/zpkg/resolve.o $(BUILD)/cr/user/zpkg/bootfs.o $(BUILD)/cr/net/http/http.o $(BUILD)/zpkgfmt.uo \
             $(BUILD)/sha256.uo $(BUILD)/cr/crypto/zc/zc_clock.o
 # RELEASE_KEYS: where the release public keys are (default tools/keys; the tests give a folder of their own)
 RELEASE_KEYS ?= tools/keys
@@ -1470,7 +1470,15 @@ export ZSIGN_TEST_DIR ?= $(abspath $(BUILD))/sign-test
 $(BUILD)/zpkgkeys.h: tools/zsign.py FORCE | $(BUILD)
 	@python3 tools/zsign.py cheader $@ $(if $(RELEASE),--release $(RELEASE_KEYS))
 $(BUILD)/cr/user/zpkg/index.o $(BUILD)/cr/user/zpkg/resolve.o $(BUILD)/cr/user/zpkg/bootfs.o: user/zpkg/zpkg.h
-$(BUILD)/zpkg.uo: user/zpkg.c $(BUILD)/zpkgkeys.h $(BUILD)/builddate.h user/zpkg/zpkg.h user/zpkgfmt.h net/http/http.h crypto/zc/zc.h crypto/zc/zc_clock.h user/socket.h user/libz.h user/usys.h user/rdb.h kernel/diskproto.h | $(BUILD)
+# the boot partition found (user/zpkg/bootpart.c): zpkg's and bootconf's (docs/man/bootconf.txt)
+$(BUILD)/zpkg-bootpart.uo: user/zpkg/bootpart.c user/zpkg/bootpart.h user/zpkg/zpkg.h $(BUILD)/builddate.h user/rdb.h user/ztz.h user/libz.h user/usys.h kernel/diskproto.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -I$(BUILD) -c $< -o $@
+$(BUILD)/bootconf.uo: user/bootconf.c user/zpkg/bootpart.h user/zpkg/zpkg.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+BOOTCONFOBJS := $(BUILD)/zpkg-bootpart.uo $(BUILD)/cr/user/zpkg/bootfs.o
+$(BUILD)/bootconf.uelf: $(BUILD)/bootconf.uo $(BOOTCONFOBJS) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/bootconf.uo $(BOOTCONFOBJS) $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zpkg.uo: user/zpkg.c $(BUILD)/zpkgkeys.h $(BUILD)/builddate.h user/zpkg/bootpart.h user/zpkg/zpkg.h user/zpkgfmt.h net/http/http.h crypto/zc/zc.h crypto/zc/zc_clock.h user/socket.h user/libz.h user/usys.h user/rdb.h kernel/diskproto.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -I$(BUILD) -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
 $(BUILD)/zpkg.uelf: $(BUILD)/zpkg.uo $(ZPKGOBJS) $(BUILD)/libcrypto.a $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zpkg.uo $(ZPKGOBJS) $(BUILD)/libcrypto.a $(BUILD)/libz.uo $(LIBGCC) -o $@
