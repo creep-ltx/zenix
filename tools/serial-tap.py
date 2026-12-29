@@ -127,7 +127,11 @@ def fail_wait(text):
 
 def wait_for(pattern, timeout, echo=False, optional=False):
     global pending
-    rx = re.compile(pattern.encode("latin1"))
+    try:
+        rx = re.compile(pattern.encode("latin1"))
+    except re.error as e:               # (said: the script ended there without a word, and its test ran out its time)
+        fail_wait(f"not a regular expression ({e}): {pattern}")
+        return False
     t0 = time.time()
     end = t0 + timeout
     pending = (pattern, optional)

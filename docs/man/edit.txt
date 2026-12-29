@@ -54,13 +54,16 @@ NOTES
     Signals (DESIGN D16): SIGTSTP (kill -TSTP; Ctrl+Z is undo here) leaves
     the screen and stops the editor, fg (SIGCONT) draws it again; SIGINT,
     SIGTERM and SIGHUP put the terminal back and end it (status 128 + the
-    signal), unsaved changes are lost.
+    signal).
+    Text not yet saved when a signal ends the editor or memory runs out
+    ("edit: out of memory") is kept in FILE.save beside the file, for you
+    only (FILE.save.1 and on when that is there, /tmp/edit.save when the
+    folder cannot be written); the file itself is not touched, and the
+    name is printed.
     Find and replace go round from the end of the file to its start, once;
     text just put in is not looked at again. A file that cannot be read
     whole (too large for the free memory, a read error) is not opened.
     The carriage returns of a CR LF file stay in the text and show as "?".
-    Running out of memory ends the editor with "edit: out of memory"; changes
-    not yet saved are lost.
     The text is UTF-8 (kept byte for byte): the cursor moves and deletes by
     characters, a wide character takes two columns, a combining accent
     none (it is not shown), a byte that is not UTF-8 is one character of

@@ -59,32 +59,33 @@ DESCRIPTION
     shows and their times (DPY_STAT; dpytest's stat) are how the tests
     check what an action costs.
 
-    Drags run in the server. On AGA a move is done by the chips: the
-    window is lifted into the second playfield (dual playfield, 4 + 4
-    planes) and each move rewrites a few Copper words, in a list the
-    Copper takes at the top of a frame, so it moves at the frame rate on
-    any CPU, never torn, with no blit; on the drop it is drawn back into
-    the screen. It takes chip RAM for the drag only: (the window's width
-    in bytes + 88) x 4 planes x its height (about 81 KB for 400 x 140).
-    Pen 0 is transparent in a playfield: a window using pen 0 has those
-    pixels shown in an unused pen of pen 0's colour (one using all 16
-    pens, a resize, OCS/ECS or no chip RAM: the ways below, as the frame
-    style's drag setting says). Otherwise an outline (XOR lines, the
-    window moved once at the release) or the whole window. A whole
-    window's drag draws into a second screen in chip RAM (80 KB at 4
+    Drags run in the server. On AGA, in hires with 16 colours (laced or
+    not), a move is done by the chips: the window is lifted into the
+    second playfield (dual playfield, 4 + 4 planes) and each move rewrites
+    a few Copper words, in a list the Copper takes at the top of a frame,
+    so it moves at the frame rate on any CPU, never torn, with no blit; on
+    the drop it is drawn back into the screen. It takes chip RAM for the
+    drag only: (the window's width in bytes + 88) x 4 planes x its height
+    (about 81 KB for 400 x 140). Pen 0 is transparent in a playfield: a
+    window using pen 0 has those pixels shown in an unused pen of pen 0's
+    colour. Every other drag (a resize, OCS/ECS, another mode or depth, a
+    window using all 16 pens, no chip RAM for the lift) is an outline (XOR
+    lines, the window moved once at the release) or the whole window, as
+    the frame style's drag setting says; without a window manager's, the
+    whole window on a 68040 or 68060 and an outline on a slower CPU. A
+    whole window's drag draws into a second screen in chip RAM (80 KB at 4
     planes, for the drag only) and shows what changed once a pass, at
     most one move a pass whatever the mouse did meanwhile: one copy of
     whole words, started where the raster can neither overtake it nor
     come round to meet it before it ends, so every frame shows the
-    window whole at one place. A part the
-    move uncovered that a program draws itself (the desktop, a simple
-    refresh window) is shown when that program has drawn it, or after
-    60 ms. Without the chip RAM for the second screen the drag is an
-    outline.
+    window whole at one place. A part the move uncovered that a program
+    draws itself (the desktop, a simple refresh window) is shown when
+    that program has drawn it, or after 60 ms. Without the chip RAM for
+    the second screen the drag is an outline.
 
     Without a window manager new windows are placed one below the other, a
-    click raises and focuses a window, its title bar drags its outline and
-    its close gadget asks the program to close it.
+    click raises and focuses a window, its title bar drags it and its
+    close gadget asks the program to close it.
 
     On a graphics card with a Zenix driver in the kernel (DESIGN D65,
     docs/d65-native-rtg.md; gfxcard(8)), the desktop is drawn on the
@@ -102,7 +103,7 @@ DESCRIPTION
 
     On any graphics card the desktop has a scale (DESIGN D66,
     docs/d66-ui-scaling.md): /etc/screen's desktop-scale (auto: the
-    largest whole scale that leaves at least 640 x 400), changed live
+    largest whole scale up to 4 that leaves at least 640 x 400), changed live
     by DPY_SCALE (screenprefs' Desktop scale; zdesk applies a user's).
     At 2x the screen programs see is half the card's size each way and
     every pixel, the pointer's too, is drawn as 2 x 2 of the card's;
@@ -135,11 +136,13 @@ DESCRIPTION
     palette and planes in its own chip RAM, which the kernel holds while
     they are shown, and a Copper list in Zenix's own instructions that
     displayd checks (every fetch inside the planes, every line's moves
-    in time) and turns into Copper words itself. A new screen comes in
-    front; Left Amiga+N puts the desktop in front and back again (Left
-    Amiga+M too while a screen is in front); keys and the mouse go to the
-    screen's program while it is in front, and there is no pointer on it.
-    It goes when its program closes it or ends. Not on a graphics card.
+    in time) and turns into Copper words itself. At most 4 such screens
+    are open at once, one a program. A new screen comes in front; Left
+    Amiga+N puts the desktop in front and back again (Left Amiga+M too
+    while a screen is in front); keys and the mouse go to the screen's
+    program while it is in front. The pointer is on it only when the
+    program asks for it (the desktop's picture or its own). The screen
+    goes when its program closes it or ends. Not on a graphics card.
     It says "displayd: a screen's program ended" when the kernel hands
     it the planes of a program that ended with its screen open.
 
@@ -153,7 +156,9 @@ ZENITH
     DROP-INS). On a graphics card its screen is deep: 4 bytes a pixel in
     fast RAM, converted into the card's format where it changed; on a
     card of 8 bits dithered (a 4 x 4 ordered dither into a fixed palette:
-    the 16 pens, a 6 x 6 x 6 cube and 24 greys; the pens' colours exact).
+    the 16 pens, a 6 x 6 x 6 cube and 24 greys, or with a theme that
+    brings its own colour ramps, those and a 5 x 5 x 5 cube; the pens'
+    colours exact).
     With a driver and no desktop-card size it takes the output's own size
     (the PiStorm's HDMI) when fast RAM is left to spare, else the
     driver's default size, at the deepest the driver offers (16 bits on a

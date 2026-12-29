@@ -25,12 +25,19 @@ sleep 3
 send printf 'xax\\nb\\nax\\n' > /tmp/e2.txt; ln -s e2.txt /tmp/e2l; edit +3 /tmp/e2l\r
 wait F1 30
 send \x12a\raa\ra
-wait replaced 30
+waitecho replaced 30
 send \x13
-wait lines) 30
+waitecho 3.lines 30
 send \x11
+waitecho zenix:/# 30
+send (sleep 10; pkill -HUP edit) & edit /tmp/e3.txt\r
+wait F1 30
+send kept\rtext
+waitecho not saved is in 60
+send sync\r
 wait zenix:/# 30
 send edit /tmp/e1.txt\r
 sleep 3
 send \x1b[1;2Bxx\x03\x18\x16\x16abc\x1a\x1a
 sleep 3
+stop

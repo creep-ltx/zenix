@@ -27,18 +27,52 @@ enum { H_COMMENT = 3, H_STRING, H_NUMBER, H_KEYWORD, H_PREPROC };   /* DESIGN D6
 static char hsgr[5][ZC_MAX];            /* their colours */
 static int hl_ok = 1;                   /* DESIGN D64: the lines whose start state the colours know (from an edit's line on: not) */
 
+static struct line *split_tail; static int split_y;     /* the end of a line being split (buf_insert), and the line it follows */
+/* the end without a save (no memory, or a signal): text not saved goes to FILE.save (nano's name for it), or
+ * /tmp/edit.save where that cannot be written, never over a file that is there; line by line, no memory taken */
+static void rescue(void)
+{
+    static char p[ZPATH_MAX + 16];
+    int fd = -1, bad = 0;
+    if (!modified) return;
+    for (int i = 0; i < 40 && fd < 0; i++) {
+        const char *b = i >= 20 ? "/tmp/edit" : filename[0] ? filename : "edit";
+        if (i % 20) snprintf(p, sizeof p, "%s.save.%d", b, i % 20); else snprintf(p, sizeof p, "%s.save", b);
+        fd = sys_open(p, O_WRONLY | O_CREAT | O_EXCL);
+        if (fd < 0 && fd != -EEXIST && i < 20) i = 19;
+    }
+    if (fd < 0) { zerrno = -fd; dprintf(2, "edit: the text not saved could not be kept: %s\n", zwhy("no file could be made")); return; }
+    sys_chmod(p, 0600);
+    for (int y = 0; y < nL && !bad; y++) {
+        if (L[y].len && sys_write(fd, L[y].s, (u32)L[y].len) != L[y].len) bad = 1;
+        if (split_tail && y == split_y && split_tail->len && sys_write(fd, split_tail->s, (u32)split_tail->len) != split_tail->len) bad = 1;
+        if ((y + 1 < nL || final_newline) && sys_write(fd, "\n", 1) != 1) bad = 1;
+    }
+    if (sys_close(fd) < 0) bad = 1;
+    dprintf(2, bad ? "edit: %s: not whole: writing it failed\n" : "edit: the text not saved is in %s\n", p);
+}
+static void leave_screen(void);
+static void oom(void)
+{
+    leave_screen();
+    dprintf(2, "edit: out of memory\n");
+    rescue();
+    _zexit(1);
+}
+static void *emalloc(u32 n) { void *p = malloc(n); if (!p) oom(); return p; }
+
 static void line_reserve(struct line *l, int n)
 {
     if (n + 1 <= l->cap) return;
     int nc = l->cap ? l->cap * 2 : 32; while (nc < n + 1) nc *= 2;
-    char *ns = realloc(l->s, (u32)nc); if (!ns) { dprintf(2, "edit: out of memory\n"); _zexit(1); }
+    char *ns = realloc(l->s, (u32)nc); if (!ns) { oom(); }
     l->s = ns; l->cap = nc;
 }
 static void lines_reserve(int n)
 {
     if (n <= capL) return;
     int nc = capL ? capL * 2 : 256; while (nc < n) nc *= 2;
-    struct line *nl = realloc(L, (u32)nc * sizeof *nl); if (!nl) { dprintf(2, "edit: out of memory\n"); _zexit(1); }
+    struct line *nl = realloc(L, (u32)nc * sizeof *nl); if (!nl) { oom(); }
     L = nl; capL = nc;
 }
 static void insert_line_at(int y)                       /* a new empty line before index y */
@@ -65,7 +99,7 @@ static void buf_insert(int y, int x, const char *t, int n, int *ey, int *ex)
         if (first) {
             struct line *l = &L[y];
             int rest = l->len - x;
-            if (i < n) { tail.s = xmalloc((u32)rest + 1); if (rest) memcpy(tail.s, l->s + x, (u32)rest); tail.len = tail.cap = rest; }
+            if (i < n) { tail.s = emalloc((u32)rest + 1); if (rest) memcpy(tail.s, l->s + x, (u32)rest); tail.len = tail.cap = rest; split_tail = &tail; split_y = y; }
             line_reserve(l, x + seglen + (i < n ? 0 : rest));
             if (i == n) memmove(l->s + x + seglen, l->s + x, (u32)rest);
             memcpy(l->s + x, t + start, (u32)seglen);
@@ -73,7 +107,7 @@ static void buf_insert(int y, int x, const char *t, int n, int *ey, int *ex)
             *ey = y; *ex = x + seglen;
             first = 0;
         } else {
-            insert_line_at(++y);
+            insert_line_at(++y); split_y = y;
             struct line *l = &L[y];
             if (i == n) {                                   /* the last segment: followed by the old tail */
                 line_reserve(l, seglen + tail.len);
@@ -84,6 +118,7 @@ static void buf_insert(int y, int x, const char *t, int n, int *ey, int *ex)
         }
         start = i + 1;
     }
+    split_tail = 0;
     free(tail.s);
 }
 /* remove [y1,x1) .. [y2,x2) and return the removed text (malloc'd) */
@@ -92,7 +127,7 @@ static char *buf_delete(int y1, int x1, int y2, int x2, int *outn)
     int total = 0;
     if (hl_ok > y1 + 1) hl_ok = y1 + 1;
     for (int y = y1; y <= y2; y++) total += (y == y2 ? x2 : L[y].len) - (y == y1 ? x1 : 0) + (y < y2 ? 1 : 0);
-    char *out = xmalloc((u32)total + 1); int o = 0;
+    char *out = emalloc((u32)total + 1); int o = 0;
     for (int y = y1; y <= y2; y++) {
         int a = y == y1 ? x1 : 0, b = y == y2 ? x2 : L[y].len;
         memcpy(out + o, L[y].s + a, (u32)(b - a)); o += b - a;
@@ -116,11 +151,11 @@ static int group_id, last_typed_end_y = -1, last_typed_end_x;
 
 static void note(int kind, int y, int x, const char *t, int n)
 {
-    if (nU == capU) { int nc = capU ? capU * 2 : 128; struct undo *nu = realloc(U, (u32)nc * sizeof *nu); if (!nu) { dprintf(2, "edit: out of memory\n"); _zexit(1); } U = nu; capU = nc; }
+    if (nU == capU) { int nc = capU ? capU * 2 : 128; struct undo *nu = realloc(U, (u32)nc * sizeof *nu); if (!nu) { oom(); } U = nu; capU = nc; }
     redo_to = 0;
     struct undo *u = &U[nU++];
     u->kind = kind; u->y = y; u->x = x; u->n = n; u->group = group_id; u->cy0 = cy; u->cx0 = cx;
-    u->t = xmalloc((u32)n + 1); memcpy(u->t, t, (u32)n); u->t[n] = 0;
+    u->t = emalloc((u32)n + 1); memcpy(u->t, t, (u32)n); u->t[n] = 0;
 }
 static void end_pos(int y, int x, const char *t, int n, int *ey, int *ex)
 {
@@ -193,7 +228,7 @@ static char *get_sel(int *n)
 {
     int y1, x1, y2, x2; sel_range(&y1, &x1, &y2, &x2);
     int total = 0; for (int y = y1; y <= y2; y++) total += (y == y2 ? x2 : L[y].len) - (y == y1 ? x1 : 0) + (y < y2 ? 1 : 0);
-    char *out = xmalloc((u32)total + 1); int o = 0;
+    char *out = emalloc((u32)total + 1); int o = 0;
     for (int y = y1; y <= y2; y++) { int a = y == y1 ? x1 : 0, b = y == y2 ? x2 : L[y].len; memcpy(out + o, L[y].s + a, (u32)(b - a)); o += b - a; if (y < y2) out[o++] = '\n'; }
     out[o] = 0; *n = o; return out;
 }
@@ -204,7 +239,7 @@ static void delete_selection(void)
     do_delete(y1, x1, y2, x2); cy = y1; cx = x1; sel_on = 0;
 }
 static int has_newline(const char *t, int n) { for (int i = 0; i < n; i++) if (t[i] == '\n') return 1; return 0; }
-static void set_clip(const char *t, int n) { free(clip); clip = xmalloc((u32)n + 1); memcpy(clip, t, (u32)n); clip[n] = 0; clip_n = n; }
+static void set_clip(const char *t, int n) { free(clip); clip = emalloc((u32)n + 1); memcpy(clip, t, (u32)n); clip[n] = 0; clip_n = n; }
 
 /* ------------------------------------------------------------ editing commands */
 static void clamp_cursor(void)
@@ -248,7 +283,7 @@ static void delete_forward(void)
 static void cut_line(void)
 {
     group_id++; last_typed_end_y = -1;
-    char *t = xmalloc((u32)L[cy].len + 2); memcpy(t, L[cy].s, (u32)L[cy].len); t[L[cy].len] = '\n';
+    char *t = emalloc((u32)L[cy].len + 2); memcpy(t, L[cy].s, (u32)L[cy].len); t[L[cy].len] = '\n';
     set_clip(t, L[cy].len + 1); free(t);
     if (cy + 1 < nL) do_delete(cy, 0, cy + 1, 0);
     else if (cy > 0) { int py = cy - 1; do_delete(py, L[py].len, cy, L[cy].len); cy = py; }
@@ -258,7 +293,7 @@ static void cut_line(void)
 static void copy_cmd(void)
 {
     if (has_sel()) { int n; char *t = get_sel(&n); set_clip(t, n); free(t); snprintf(message, sizeof message, "copied"); }
-    else { char *t = xmalloc((u32)L[cy].len + 2); memcpy(t, L[cy].s, (u32)L[cy].len); t[L[cy].len] = '\n'; set_clip(t, L[cy].len + 1); free(t); snprintf(message, sizeof message, "line copied"); }
+    else { char *t = emalloc((u32)L[cy].len + 2); memcpy(t, L[cy].s, (u32)L[cy].len); t[L[cy].len] = '\n'; set_clip(t, L[cy].len + 1); free(t); snprintf(message, sizeof message, "line copied"); }
 }
 static void cut_cmd(void)
 {
@@ -278,7 +313,7 @@ static void paste_cmd(void)
 static void dup_line(void)
 {
     group_id++; last_typed_end_y = -1;
-    char *t = xmalloc((u32)L[cy].len + 2); t[0] = '\n'; memcpy(t + 1, L[cy].s, (u32)L[cy].len);
+    char *t = emalloc((u32)L[cy].len + 2); t[0] = '\n'; memcpy(t + 1, L[cy].s, (u32)L[cy].len);
     int ey, ex; do_insert(cy, L[cy].len, t, L[cy].len + 1, &ey, &ex); cy = ey; free(t);
 }
 static void indent(int dir)
@@ -807,11 +842,10 @@ static int quit_ok(void)
 }
 
 /* signals (DESIGN D16): the terminal is left as it was found whatever ends or stops the editor. SIGINT, SIGTERM,
- * SIGHUP: cooked mode back, the screen cleared, then the end (128 + the signal; unsaved changes are lost, as in nano
- * without its backup file). SIGTSTP (a kill: Ctrl+Z is undo here): the same, then it stops; SIGCONT: raw mode again and
+ * SIGHUP: cooked mode back, the screen cleared, unsaved text kept in FILE.save, then the end (128 + the signal). SIGTSTP (a kill: Ctrl+Z is undo here): the same, then it stops; SIGCONT: raw mode again and
  * the screen drawn anew. */
 static void leave_screen(void) { sys_ttymode(0); oputs("\033[2J\033[H"); zscr_second(0); oflush(); }
-static void on_end(int sig) { leave_screen(); sys_exit(128 + sig); }
+static void on_end(int sig) { leave_screen(); rescue(); sys_exit(128 + sig); }
 static void on_tstp(int sig)
 {
     leave_screen();

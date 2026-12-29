@@ -92,8 +92,9 @@ EXIT STATUS
     written.
 
 NOTES
-    GNU as's syntax only: Motorola's (Devpac, vasm: dc.l, xdef, $ hex,
-    registers without %) is not read. No C preprocessor: a .S file needs
+    GNU as's syntax only: Motorola's (Devpac, vasm: xdef, $ hex,
+    registers without %) is not read, but for the dc.* and ds
+    directives GNU as has too. No C preprocessor: a .S file needs
     cpp first (on the PC, gcc -E). No global common symbols (.comm only
     for a .local symbol, as gcc writes it; else use .bss or .lcomm), no
     section groups, no listing. The output is big-endian

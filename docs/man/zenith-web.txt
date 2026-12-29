@@ -8,17 +8,17 @@ SYNOPSIS
     zenith-web-remote [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]
 
 DESCRIPTION
-    A web browser for Zenith (zenith(1); the package zenith-web):
-    NetSurf's engine, which lays the page out and draws it on the Amiga
-    itself (HTML parsed as browsers do, CSS 2.1 with parts of CSS 3:
-    floats, tables, flexbox, positioning), with Zenith's own window, its
-    smooth fonts and its three themes. URL is opened at the start;
-    without one, the home page. More than one URL opens a tab each (16
-    at most). A URL and what is typed in the address field are read so:
-    a path starting with / is a file; words (a space, or neither a dot
-    nor a colon, localhost excepted) are searched for; a name without a
-    scheme is https://, or http:// with the setting https-first no. When
-    such a name has no secure page, the bar offers "Try http://".
+    A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
+    engine, which lays the page out and draws it on the Amiga itself (HTML
+    parsed as browsers do, CSS 2.1 with parts of CSS 3: floats, tables,
+    flexbox, grid, columns, positioning), with Zenith's own window, its
+    smooth fonts and its three themes. URL is opened at the start; without
+    one, the home page. More than one URL opens a tab each (16 at most). A
+    URL and what is typed in the address field are read so: a path starting
+    with / is a file; words (a space, or neither a dot nor a colon,
+    localhost excepted) are searched for; a name without a scheme is
+    https://, or http:// with the setting https-first no. When such a name
+    has no secure page, the bar offers "Try http://".
 
     JavaScript: a page runs its scripts when the setting javascript
     is on (off at first) or its site's line in script-sites says so
@@ -382,20 +382,21 @@ NOTES
     makes after the page has loaded is not filled in; a password is
     filled only into the page shown when it loads.
 
-    Steps 1 to 3 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs
-    and 8 downloads at once; a form's file field is sent empty;
-    SVG pictures and inline <svg> are drawn (libsvgtiny: shapes and paths,
-    no text, no filters); CSS variables (var()) are replaced as
-    each style sheet is read: a variable set on one element for its
-    children is taken only where the root does not set it and every
-    rule that sets it gives the same value; HTTP/1.1 only
-    (gzip and deflate bodies), IPv4 only, no proxies; host names in
-    ASCII only; a response's head may be 64 KB (a header line over 4 KB
-    that the browser does not read, a site's Content-Security-Policy, is
-    left out);
-    HTTP logins are Basic only. The pointer keeps its shape over links
-    and text (the display server takes no pointer picture from a normal
-    window yet).
+    Steps 1 to 3 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs and 8
+    downloads at once; a form's file field is sent empty; SVG pictures and
+    inline <svg> are drawn (libsvgtiny: shapes and paths, text only plain,
+    black and in one size, no filters; an inline one of 256 KB at most); CSS
+    variables (var()) are replaced as each style sheet is read: a variable
+    set on one element for its children is taken only where the root does
+    not set it and every rule that sets it gives the same value; HTTP/1.1
+    only (gzip and deflate bodies), IPv4 only, no proxies; host names in
+    ASCII only; a response's head may be 64 KB (a header line over 4 KB that
+    the browser does not read, a site's Content-Security-Policy, is left
+    out); HTTP logins are Basic only. What lies deeper than 120 boxes inside
+    each other is left out; a page makes 24 frames at most (48 in all tabs,
+    4 inside each other) and has 2000 timers at once. The pointer keeps its
+    shape over links and text (the display server takes no pointer picture
+    from a normal window yet).
 
     External rendering (zenith-web-remote, D119): one tab is shown at a time
     (the others live on the server, Ctrl+Tab steps through them; no tab bar
@@ -409,7 +410,7 @@ NOTES
     first that asks); a server on Windows or macOS is silent. Files: at
     most 4 downloads a session at once on the server, 16 files a drop,
     1 GB a file sent; text only on the clipboard, 8 KB each way.
-    zenith-web-remote takes about 89 KB on disk.
+    zenith-web-remote takes about 92 KB on disk.
 
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more
