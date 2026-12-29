@@ -14,6 +14,7 @@
 #   - a 1 MB copy in 1 KB pieces read back the same, FS_BMAP's runs read off the image (holes as zeros), a copy that
 #     does not fit ends with ENOSPC (d29 16.23);
 #   - audit 2026-12-24 FS-01: a damaged bitmap, block pointer or name never reaches the volume's own tables;
+#   - the names the server remembers against a model of the tree (tools/ext2-names.py);
 #   - a bounded fuzz loop: randomly damaged images must never crash the server (AddressSanitizer build).
 # usage: tools/ext2-host-test.sh [fuzz-rounds]     (default 150; memory: one small image at a time)
 cd "$(dirname "$0")/.." || exit 1
@@ -987,6 +988,13 @@ for kind in types rev0; do
     grep "^rdx / " $T/rd-$kind.out | head -1 > $T/rd-root
     stat_long=$(grep -c "^rdx-bad.*LLLL" $T/rd-$kind.out)
     [ "$stat_long" = 0 ] && check "D49 ($kind): the 70-byte name is listed cut, without a stat" ok || check "D49 ($kind): the cut name" bad
+done
+
+# ---- the names the server remembers (kernel/ext2.c nc) against a model of the tree ----
+for v in "1 1024" "2 1024" "3 4096"; do
+    rm -f $T/nc.img; mke2fs -q -F -t ext2 -b ${v#* } $T/nc.img 16M
+    r=$(HOSTDISK=$T/nc.img tools/ext2-names.py $T/fsd-asan ${v% *} 6000) && clean $T/nc.img &&
+        check "names remembered: made, removed, renamed, a folder's number used again (${r#*: })" ok || { check "names remembered (seed ${v% *})" bad; echo "$r"; }
 done
 
 # every block write fsd made in all of these tests was inside the mark (fs_blk_write counts the others)

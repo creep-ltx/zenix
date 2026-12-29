@@ -348,5 +348,7 @@ embed    55000      0
 # 2026-12-29 (D135: the mouse's scroll wheel, asked at the vertical blank, read by CIA-A's timer B): input 600 -> 1,050
 # (1,036), TOTAL 278,400 -> 278,900; the RAM floppy's RAM disk 606 -> 605 KB for its ROOM.
 # 2026-12-29 (D135: the wheel on the text consoles too): kbd 4,300 -> 4,500, gcon 5,450 -> 5,500, TOTAL 278,900 -> 279,150.
-TOTAL   279150
+# 2026-12-29 (the names the built-in fsd remembers, ext2.c nc: a lookup in /bin read it from its start): kernel.bin + 496,
+# TOTAL 279,150 -> 279,400.
+TOTAL   279400
 ROOM       800

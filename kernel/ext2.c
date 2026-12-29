@@ -114,6 +114,29 @@ static int damaged(const char *what, u32 v)
     return EIO_;
 }
 
+/* Names looked up lately, found or not (a server's only, ext2_guard): a directory is read entry by entry from its start,
+ * and /bin has hundreds. One slot a hash value, 2 KB in all; names over 23 bytes are not kept. Every change of a
+ * directory passes dir_add or dir_change, which forget the name's slot; a directory's number given back (free_inode) and
+ * a mount forget everything */
+#define NNAME 64
+static struct { u32 dir, ino; u8 len; char name[23]; } nc[NNAME];   /* dir 0: empty; ino 0: no such name */
+static int nc_slot(u32 dir, const char *name, u32 len)              /* -1: a name that is not kept */
+{
+    u32 h = dir;
+    if (!ext2_guard || !len || len > sizeof nc[0].name)
+        return -1;
+    for (u32 i = 0; i < len; i++)
+        h = (h << 5) + h + (u8)name[i];
+    return (int)((h ^ h >> 7) % NNAME);
+}
+static void nc_forget(u32 dir, const char *name, u32 len)
+{
+    int i = nc_slot(dir, name, len);
+    if (i >= 0)
+        nc[i].dir = 0;
+}
+static void nc_drop(void) { for (int i = 0; i < NNAME; i++) nc[i].dir = 0; }
+
 static void cache_drop(void)            /* forget every cached block (a new device, maybe another block size) */
 {
     if (pool)
@@ -127,6 +150,7 @@ static void cache_drop(void)            /* forget every cached block (a new devi
     }
     npend = 0;
     last_slot = 0;
+    nc_drop();
 }
 
 /* the cache's blocks in one piece (malloc's chunks, grown block by block, held a third more than the blocks): as
@@ -821,6 +845,17 @@ int ext2_lookup(const struct inode *dir, const char *name, u32 len, u32 *ino)
 {
     if (!S_ISDIR(dir->mode))
         return -ENOTDIR;
+    int c = nc_slot(dir->ino, name, len);
+    if (c >= 0) {
+        if (nc[c].dir == dir->ino && nc[c].len == len && !memcmp_(nc[c].name, name, len)) {
+            *ino = nc[c].ino;
+            return nc[c].ino ? 0 : -ENOENT;
+        }
+        nc[c].dir = 0;
+        nc[c].ino = 0;
+        nc[c].len = (u8)len;
+        memcpy(nc[c].name, name, len);
+    }
     for (u32 b = 0; b < dir->size / bsize; b++) {
         u32 blk = ext2_bmap(dir, b);
         const u8 *p = blk ? bptr(blk) : 0;
@@ -830,13 +865,20 @@ int ext2_lookup(const struct inode *dir, const char *name, u32 len, u32 *ino)
             if (dirent_bad(p + o, bsize - o))
                 return damaged("directory entry in inode", dir->ino);
             u32 rl = rd16(p + o + 4);
-            if (rd32(p + o) != 0 && ent_is(p + o, name, len)) {
+            u32 nl = p[o + 6];
+            if ((nl == len || nl > 63) && rd32(p + o) != 0 && ent_is(p + o, name, len)) {
                 *ino = rd32(p + o);
+                if (c >= 0) {
+                    nc[c].ino = *ino;
+                    nc[c].dir = dir->ino;
+                }
                 return 0;
             }
             o += rl;
         }
     }
+    if (c >= 0)
+        nc[c].dir = dir->ino;           /* the whole directory read: the name is not there */
     return -ENOENT;
 }
 
@@ -1135,6 +1177,8 @@ static u32 alloc_inode(int is_dir)
 
 static void free_inode(u32 ino, int is_dir)
 {
+    if (is_dir)
+        nc_drop();                      /* its number may become another directory's */
     if (ino < first_ino || ino > ninodes) {
         damaged("freeing an inode number out of range:", ino);
         return;
@@ -1488,6 +1532,7 @@ static int dir_add(struct inode *dir, const char *name, u32 len, u32 ino, u32 mo
         return -EINVAL;
     if (len > 255)
         return -ENAMETOOLONG;
+    nc_forget(dir->ino, name, len);
     for (u32 i = 0; i < nblk; i++) {
         u32 blk = ext2_bmap(dir, i);
         if (!blk || bread_copy(blk, 0, dbuf, bsize))
@@ -1548,6 +1593,7 @@ int ext2_link(struct inode *dir, const char *name, u32 ino)
 static int dir_change(struct inode *dir, const char *name, u32 len, u32 *ino_out, u32 newino, u32 mode)
 {
     u32 nblk = dir->size / bsize;
+    nc_forget(dir->ino, name, len);
     for (u32 i = 0; i < nblk; i++) {
         u32 blk = ext2_bmap(dir, i);
         if (!blk || bread_copy(blk, 0, dbuf, bsize))

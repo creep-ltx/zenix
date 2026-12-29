@@ -1737,7 +1737,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   symlinks). Little-endian on disk, swapped on read/write of metadata. Write-through block cache with an MRU/hash
   lookup and least-recently-used replacement (three kinds of block are held back for a moment since audit 2026-12-24
   FS-06 - bitmaps and a file's blocks of block numbers until the request's end, the free counts until the quiet
-  second -, in an order a power cut survives: docs/d17-ext2-clean-mark.md section 15); directory entries are parsed in place in the cache. **The cache's size
+  second -, in an order a power cut survives: docs/d17-ext2-clean-mark.md section 15); directory entries are parsed in place in the cache. **Names looked
+  up lately** are remembered, found or not (64 slots, 2 KB; names up to 23 bytes): a directory is read from its start, and `/bin` has hundreds
+  of names. A change of a directory forgets the name it changes; a removed directory and a mount forget all (`stat` of `/bin/sh` on a
+  stock A1200 12.2 -> 3.4 ms, starting `true` 42 -> 30 ms: `bench` in FS-UAE, 2026-12-29). **The cache's size
   by the machine** (the 2 MB diet, DESIGN D18): one region of memory, allocated at the first block read after a
   mount: with fast RAM 48 blocks (as before), without fast RAM 24 KB (24 blocks of 1 KB), never fewer than 12 blocks.
   Measured on the host (a session's requests: logins, `ls -l /bin` twice, ten program loads, 20 files written and
