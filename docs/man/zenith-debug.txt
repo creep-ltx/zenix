@@ -23,8 +23,9 @@ DESCRIPTION
     caller; Restart starts the program again; Stop ends it.
 
     The lines and variables come from PROGRAM.dbg, which tcc -g writes
-    beside the program (zld --debug), the names from PROGRAM.map. A
-    program built without -g is debugged by its functions' names only.
+    beside the program (zld --debug), the names from PROGRAM.map. A program
+    built without -g can only be run, paused and stopped: no lines, no
+    stepping, no breakpoints, no variables.
 
     -c opens the program's last crash from the kernel's log (dmesg) at its
     line, with its registers and calls.
@@ -50,11 +51,13 @@ FILES
     ~/.config/zenith-debug/keys   the keys
 
 NOTES
-    The program's standard input is /dev/null and its output is shown in
-    the window. Variables are read in the current function only, as 32-bit
-    words by their kinds (a struct or an array as its first bytes); a
-    float or double is shown as bytes. At most 16 breakpoints (zdb's).
-    zdb -O is the protocol: commands in, replies ending in a line (zdb).
+    The program's standard input is /dev/null and its output is shown in the
+    window. Variables are read in the current function only, as 32-bit words
+    by their kinds (a struct or an array as its first bytes); a float or
+    double is shown as bytes. At most 16 breakpoints (zdb's), 32 calls, 28
+    variables of a function (the first 256 bytes of its frame) and the last
+    500 lines of output. zdb -O is the protocol: commands in, replies ending
+    in a line (zdb).
 
 SEE ALSO
     zdb(1), tcc(1), zld(1), zenith-edit(1); docs/d74-zenith-dev.md 6

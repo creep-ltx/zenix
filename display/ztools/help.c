@@ -506,6 +506,11 @@ static void install(const char *src)
     snprintf(job_src, sizeof job_src, "%s", src);
     snprintf(job_dir, sizeof job_dir, "%s/", ttf ? TTFDIR : AMIDIR);
     job.on_line = job_line;
+    if (ttf) {                          /* (NAME.TTF as NAME.ttf: the lists look for that) */
+        const char *b = strrchr(src, '/');
+        b = b ? b + 1 : src;
+        snprintf(job_dir, sizeof job_dir, "%s/%.*s.ttf", TTFDIR, (int)strlen(b) - 4, b);
+    }
     char *av[] = { "/bin/cp", job_src, job_dir, 0 };
     job_step = amiga ? 1 : 0;           /* (an Amiga font: its folder copied after the .font) */
     int r = zrun_start(&job, zrun_root(av));

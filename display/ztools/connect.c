@@ -169,7 +169,7 @@ static void start(int kind, int i)
     if (busy()) return;
     char d[ZPATH_MAX];
     if (places_dir(&P[i], d, sizeof d)) { info(ZTI_ERROR, 0, "%s: the name is too long for a mount", P[i].name); return; }
-    static char dir[ZPATH_MAX], addr[96];
+    static char dir[ZPATH_MAX], addr[96], opts[sizeof P[0].opts];
     snprintf(dir, sizeof dir, "%s", d);
     snprintf(addr, sizeof addr, "%s", P[i].addr);
     if (kind == 1) {                    /* ~/Network and ~/Network/NAME: the user's own */
@@ -179,7 +179,10 @@ static void start(int kind, int i)
         sys_mkdir(n);
         sys_mkdir(d);
     }
-    char *mnt[] = { "/bin/mount", "-t", "nfs", addr, dir, 0 }, *um[] = { "/bin/umount", dir, 0 };
+    char *mnt[8] = { "/bin/mount", "-t", "nfs" }, *um[] = { "/bin/umount", dir, 0 };
+    int k = 3;
+    if (P[i].opts[0]) { snprintf(opts, sizeof opts, "%s", P[i].opts); mnt[k++] = "-o", mnt[k++] = opts; }
+    mnt[k++] = addr, mnt[k] = dir;
     job.on_line = on_line;
     job_last[0] = 0;
     kr_tried = kr_used = kr_refused = 0;

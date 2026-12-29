@@ -32,14 +32,14 @@ DESCRIPTION
     with zine -t instead (a demo that zine install listed as a guest).
     Other... (Ctrl+O) picks any AmigaOS program file and asks the same.
 
-    zine gets this program's standard input: started from the desktop
-    (its panel, menus or launcher) that is the Amiga's own console 1,
-    which is what the kernel asks of a hand-over (zine(1): not over ssh,
-    telnet, a terminal window or wasabi run). zine's output comes back
-    on a pipe: the last line is shown in the bar when it ends (as an
-    error when it failed), and every line is passed on to this
-    program's error output.
-    Root and the members of the group zine may hand the machine over.
+    zine gets this program's standard input: started from the desktop (its
+    panel, menus or launcher) that is the Amiga's own console 1, which is
+    what the kernel asks of a hand-over (zine(1): not over ssh, telnet, a
+    terminal window or wasabi run). A hand-over's output (and any program's
+    errors) comes back on a pipe: the last line is shown in the bar when it
+    ends (as an error when it failed), and every line is passed on to this
+    program's error output. Root and the members of the group zine may hand
+    the machine over.
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS
     ACTION a line), ~/.config/zenith-amiga/keys, written with the
@@ -61,11 +61,11 @@ FILES
     /usr/share/zenith/apps/amiga.app          its line in the launcher
 
 NOTES
-    At most 256 lines are listed (the file is read up to 16 KB). A line
-    that needs the shell (; | & < > $ and the like) is run as a command,
-    never as a hand-over. Eight programs started from one window run at
-    once at most. The question is the only guard: ZINE itself cannot save
-    the other windows' work.
+    At most 256 programs are listed; a file over 16 KB is not read at all. A
+    line that needs the shell (; | & < > $ and the like) is run by sh -c; if
+    it mentions zine it is asked about first, as a hand-over. Eight programs
+    started from one window run at once at most. The question is the only
+    guard: ZINE itself cannot save the other windows' work.
 
 EXAMPLES
     zine install Lister.lha    (Lister appears in the list)

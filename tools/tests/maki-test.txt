@@ -7,7 +7,7 @@ send (termtest screen /dev/tty1 'line 1-''31/300' 60 ' ' > /tmp/scr0.txt; free >
 waitecho st=0 90
 send termtest screen /dev/tty1 'sec''ond' 60 'q' > /tmp/scr3.txt & (echo first; sleep 2; echo sec""ond) | maki; echo st2=$?\r
 waitecho st2=0 60
-send termtest screen /dev/tty1 'm.t''xt' 60 'q' > /tmp/scr4.txt & maki /tmp; echo st3=$?\r
+send termtest screen /dev/tty1 '/tmp  li''ne 1-' 60 'q' > /tmp/scr4.txt & maki /tmp; echo st3=$?\r
 waitecho st3=0 60
 send printf 'b\\303\\245r \\342\\224\\200 \\344\\270\\200x\\n' > /tmp/u.txt; termtest screen /dev/tty1 'line 1-''1/1' 60 'q' > /tmp/scr5.txt & maki /tmp/u.txt; echo st4=$?\r
 waitecho st4=0 60

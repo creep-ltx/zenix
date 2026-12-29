@@ -35,8 +35,9 @@ DESCRIPTION
     chosen page, Shift+Up and Shift+Down (or Space) a page, Ctrl+Up and
     Ctrl+Down the top and the end, Backspace or Shift+Left back, Ctrl+L the
     search, Ctrl+F find, F3 the next match, F2 manuals, F4 documents, F5
-    fonts, F1 or Help the keys, Ctrl+Q or Ctrl+W end, Esc clears the search,
-    else ends.
+    fonts, Ctrl+O the field to install a font, F1 or Help the keys, Ctrl+Q
+    or Ctrl+W end, Esc closes the bar, the find or the search, else ends. In
+    a page Tab goes to the next link and Return follows it.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)
@@ -59,6 +60,7 @@ FILES
     /usr/share/fonts/truetype, amiga
                                     the fonts
     ~/.config/zenith-help/keys      the keys
+    ~/.config/zenith-help/settings  window W H (kept by the program)
 
 NOTES
     A manual page's layout is read from its plain text: lines in capitals at

@@ -66,6 +66,8 @@ DESCRIPTION
     Alt+Left, Alt+Right         moved less, more
     Ctrl+Down, Ctrl+Up          its step less, more
 
+    F1, Help or ?       this page, in zenith-help
+
     Every key is the keys file's (KEYS ACTION a line); -K prints them.
 
 OPTIONS
@@ -88,9 +90,11 @@ FILES
                         list has stay in it
     ~/.config/zenith-pixel/keys       the keys, written with the built-in
                         ones when missing
-    ~/.config/zenith-pixel/settings   grid yes|no, autosave MINUTES (0-60),
+    ~/.config/zenith-pixel/settings   grid yes|no, autosave MINUTES
+                        (0: never; 1; at most 60),
                         window W H (kept by the program)
-    ~/.config/zenith-pixel/recent     the last 12 files: File, Recent
+    ~/.config/zenith-pixel/recent     the last 12 files; File, Recent
+                        shows ten of them
     ~/.cache/zenith-office/unsaved/zenith-pixel-...
                         what is not saved yet, while the editor runs or
                         after it ended without saving
@@ -101,12 +105,12 @@ NOTES
 
     Steps back: at most 100, and 256 KB; the oldest go first.
 
-    A character is at most 64 points wide, a font 4 to 64 lines high. A
-    font keeps its height. In a font of one width every step is that
-    width; a character made wider than the others makes it one of
-    different widths. Fonts in colour are refused. A NAME.font with tags
-    loses them when a size is added to it. What is cut or copied stays
-    inside the program.
+    A character is at most 64 points wide, a font 4 to 64 lines high. A font
+    keeps its height. In a font of one width every step is that width; a
+    character made wider than the others makes it one of different widths.
+    Fonts in colour are refused, and a font file over 256 KB is not written.
+    A NAME.font with tags loses them when a size is added to it. What is cut
+    or copied stays inside the program.
 
     The display server reads a font when it is chosen: choose it again
     to see a change on the desktop.

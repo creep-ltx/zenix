@@ -148,16 +148,16 @@ DESCRIPTION
     size) work as for FFS.
 
     ISO 9660 (DESIGN D44): a CD in the CD drive, cd0 (mount cd0 /mnt),
-    or an ISO image on any device. Only ever read: -o rw and any other
-    type on cd0 are refused, every change answers "read-only file
-    system". Rock Ridge discs show their Unix names, modes (without
-    set-id) and symbolic links; else a disc's Joliet names (long, any
-    letters); else the plain ISO names (;1 cut), found in any case.
-    Options: uid=, gid= (the owner of everything, default root),
+    or an ISO image on any device. Only ever read: -o rw is refused, and
+    on cd0 the types ext2, zenixfs, ffs and pfs3 are too; every change
+    answers "read-only file system". Rock Ridge discs show their Unix names,
+    modes (without set-id) and symbolic links; else a disc's Joliet names
+    (long, any letters); else the plain ISO names (;1 cut), found in any
+    case. Options: uid=, gid= (the owner of everything, default root),
     fmode=, dmode= (octal; the modes without Rock Ridge, default 555),
-    norock (ignore Rock Ridge), nojoliet (ignore Joliet). With no disc
-    mount says "no disc in cd0". A disc taken out or changed while
-    mounted answers "stale file handle": umount, then mount the new one.
+    norock (ignore Rock Ridge), nojoliet (ignore Joliet). With no disc mount
+    says "no disc in cd0". A disc taken out or changed while mounted answers
+    "stale file handle": umount, then mount the new one.
 
     exFAT (DESIGN D47, D67): a USB stick or card formatted exFAT, on a PC
     partition (mount usb0p1 /mnt) or without a table (mount usb0 /mnt),
@@ -206,12 +206,13 @@ DESCRIPTION
                  still trying" and later "the NAS answers again".
       soft       a request fails with an I/O error after the retries
                  (programs that do not expect errors may lose data).
-      timeo=S    seconds without an answer before a retry (default 30).
-      retrans=N  the retries of a soft mount (default 3).
+      timeo=S    seconds without an answer before a retry (1-600,
+                 default 30).
+      retrans=N  the retries of a soft mount (1-100, default 3).
       ro         read-only.
       sync       each write is on the NAS's disk when it returns.
       actimeo=S  file and directory attributes are trusted for S
-                 seconds (0: asked every time; default 3-60).
+                 seconds (0-3600; 0: asked every time; default 3-60).
       rw, defaults, async: accepted, the defaults.
     While the NAS does not answer, mount's list, df and sync never wait
     (the last known sizes; sync tells of unsaved data in dmesg), and
@@ -231,7 +232,8 @@ DESCRIPTION
     (read from the partition type);
     options is defaults, or a comma list in which "noauto" leaves the line
     out of mount -a. Lines starting with # and empty lines are ignored.
-    A line that fails is reported and the others are still mounted.
+    A line that fails is reported and the others are still mounted. A
+    file over 16 KB is refused with an error.
 
 EXAMPLES
     mkdir /mnt
@@ -265,11 +267,13 @@ NOTES
     copies). netd's files may lead through links into a disk mount, never
     into a network mount (netd would wait for itself). A link on a mounted
     volume can point at files elsewhere: the permissions checked are always
-    the caller's, but mount only volumes whose names root may trust. Only
-    the first 8 mounts fit, and 12 services in all (the disk and root
-    servers included):
-    beyond that mount says "too many filesystems mounted". A mount does not
-    survive a reboot unless it is in /etc/fstab.
+    the caller's, but mount only volumes whose names root may trust. The
+    mount table holds 8 entries, the root among them (7 mounts besides
+    it), and a mount point is at most 47 bytes. There are 12 services in
+    all (the disk and root servers included): with those full mount says
+    "too many filesystems mounted". A mount does not survive a reboot
+    unless it is in /etc/fstab. -o is refused for ext2 and zenixfs, and
+    mount -a ignores the options of their fstab lines but noauto.
     A mount the kernel refuses says why (for example "not a directory",
     "device or resource busy" for a directory that is already a mount
     point, "permission denied" for a normal user); a server that did not

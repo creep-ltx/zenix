@@ -5,8 +5,9 @@ NAME
 
 DESCRIPTION
     This Zenix started from the demo floppy: one disk that boots any Amiga
-    with a 68020 or better and 4 MB of fast RAM straight into Zenix
-    Desktop. There are two: the DD disk (880 KB, every drive and Gotek)
+    with Kickstart 2.04 or newer, a 68020 or better and 4 MB of fast RAM
+    straight into Zenix Desktop. There are two: the DD disk (880 KB,
+    every drive and Gotek)
     and the HD disk (1.76 MB, HD drives, Goteks and emulators), which also
     has the picture viewer show(1), wget(1) with its root certificates,
     ssh(1), maki(1), markdown(1), zine(1), the plipbox(8) driver and the
@@ -42,8 +43,9 @@ FILES
     /home/guest/WELCOME    the welcome text
 
 NOTES
-    The loader refuses a machine without 4 MB of fast RAM, a 68000 and a
-    damaged disk, saying why on the screen; nothing is changed then.
+    The loader refuses a machine without 4 MB of fast RAM, a 68000, a
+    Kickstart before 2.04 and a damaged disk, saying why on the screen;
+    nothing is changed then.
     Before that, the bootblock fills the screen with one colour when it
     fails: red, no memory; yellow, the disk's tracks are not the drive's
     (the HD disk in a drive Kickstart runs as a DD one, such as a Gotek

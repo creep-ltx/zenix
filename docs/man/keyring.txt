@@ -15,7 +15,7 @@ DESCRIPTION
     "Remember the password"; later mail, calendar sync, SFTP, IRC)
     encrypted in ~/.local/share/keyring/store. Logging in with your
     password opens it, logging out locks it (keyringd(8)). An entry is
-    named by its service (sudo, nfs, sftp, imap, irc...), a user and a
+    named by its service (sudo, nfs, sftp, mail, irc...), a user and a
     host. keyring never prints a password; zenith-settings' Passwords
     page shows the same.
     keyring          the state: open, locked, or locked with an older
@@ -59,7 +59,7 @@ NOTES
     up to 127.
 
 EXAMPLES
-    keyring add imap alice mail.example
+    keyring add mail alice mail.example
     keyring remove sudo alice zenix
 
 SEE ALSO

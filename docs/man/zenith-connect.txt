@@ -11,11 +11,12 @@ DESCRIPTION
     A window of remembered network places, for Zenith (zenith(1); the
     package zenith): NFS exports (a NAS's shared folders) in a table with
     their state. Add (Ctrl+N) asks for the export as HOST:/EXPORT (for
-    example server:/export/music); the place is named after the export's last
-    part. Connect (Return, or a double click) makes the folder
+    example server:/export/music); the place is named after the export's
+    last part. Connect (Return, or a double click) makes the folder
     ~/Network/NAME and mounts the export there (mount -t nfs, mount(8)):
     root does it itself, another user through sudo(8), whose password is
-    asked in the window's bar. Disconnect unmounts it.
+    asked in the window's bar. Disconnect (Return) unmounts it; a double
+    click on a connected place opens it in zenith-files.
 
     The keyring (keyring(1)): when sudo asks, zenith-connect first asks
     the user's open keyring for the entry sudo / USER / the machine's
@@ -56,8 +57,12 @@ EXIT STATUS
 FILES
     ~/.config/zenith-files/places   the remembered places, a line each:
                                     nfs NAME HOST:/EXPORT [OPTIONS]
-                                    (# comments kept); shared with
+                                    (# comments kept; OPTIONS go to
+                                    mount as -o); shared with
                                     zenith-files; no password is in it
+    ~/.config/zenith-connect/settings
+                                    window W H (kept by the program)
+    ~/.config/zenith-connect/keys   the keys
     ~/Network/NAME                  where a place is mounted
 
 NOTES

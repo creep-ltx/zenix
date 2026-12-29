@@ -156,7 +156,7 @@ static void reseed(const char *dev)
 /* ---- drivers (D19 2.3): each a child of netd, /sbin/net/NAME IFACE [ARGS], with a pipe as its standard input: the
  * doorbell (one byte when netd has work for it and has not rung since its last DRV_XFER; netd ignores SIGPIPE, and
  * the driver takes POLLHUP on the pipe as netd's end). netd supervises them as init does a console's login, with
- * D11's numbers: an end is logged, the interface goes down, the driver starts again after 0, 0, 1, 2, 4 s, and the
+ * D11's numbers: an end is logged, the interface goes down, the driver starts again after 0, 1, 2, 4 s, and the
  * fifth end in 60 s gives it up until ifup ---- */
 #define NDRV NETD_IFMAX
 #define DRV_WINDOW 6000u                /* ends are counted in 60 s (ticks) */

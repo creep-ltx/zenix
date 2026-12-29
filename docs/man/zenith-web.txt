@@ -69,20 +69,19 @@ DESCRIPTION
     text field); Ctrl+R or F5 reload; Esc stop; Ctrl+T a new tab; Ctrl+W
     close the tab (the last one ends the program); Ctrl+Tab and Shift+Tab
     the next and the previous tab; Ctrl+D bookmark the page; Ctrl+B the
-    bookmarks; Ctrl+H the history; Ctrl+J the downloads folder; F1 or
-    Help a line of help; F6 scripts on or off for the page's site
-    (javascript_reload);
-    Shift+F6 always use JavaScript, on or off (javascript); Ctrl+O the
-    options window; Ctrl+Q quit. The keys file also knows stop_scripts,
-    copy (Ctrl+C), paste (Ctrl+V) and cut (Ctrl+X): the left button
-    held and moved over a page chooses text, copy puts it on the
-    session's clipboard, paste puts the clipboard into the page's text
-    field (in the address field and the other fields of the window the
-    same keys copy and paste the field); and (external rendering only,
-    D124) sound (F8), volume_down (Shift+F8), volume_up (Shift+F9).
-    The menus (the right mouse button on the panel): Page (with
-    Options...), Go, Bookmarks, JavaScript (Stop scripts, Scripts on
-    this site, Always use JavaScript).
+    bookmarks; Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a
+    line of help; F6 scripts on or off for the page's site
+    (javascript_reload); Shift+F6 always use JavaScript, on or off
+    (javascript); Ctrl+O the options window; Ctrl+Q quit. The keys file also
+    knows stop_scripts, home (no key of its own), copy (Ctrl+C), paste
+    (Ctrl+V) and cut (Ctrl+X): the left button held and moved over a page
+    chooses text, copy puts it on the session's clipboard, paste puts the
+    clipboard into the page's text field (in the address field and the other
+    fields of the window the same keys copy and paste the field); and
+    (external rendering only, D124) sound (F8), volume_down (Shift+F8),
+    volume_up (Shift+F9). The menus (the right mouse button on the panel):
+    Page (with Options...), Go, Bookmarks, JavaScript (Stop scripts, Scripts
+    on this site, Always use JavaScript).
 
     Options: zenith-web-options(1), the options window, writes the
     settings (FILES) and tells the browser, which lays its pages out
@@ -279,7 +278,8 @@ FILES
                                     scripts; may be removed)
     ~/.config/zenith-web/keys       the keys (written with the defaults
                                     when missing)
-    ~/.config/zenith-web/bookmarks  URL<Tab>title lines
+    ~/.config/zenith-web/bookmarks  URL<Tab>title lines, at
+                                    most 500
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
@@ -288,7 +288,8 @@ FILES
                                     most; cleared with the cookies
     ~/.config/zenith-web/render-servers  the render servers, NAME
                                     HOST[:PORT] TOKEN a line in the
-                                    order of use (port 8119 when not
+                                    order of use, 16 at most (port
+                                    8119 when not
                                     given; mode 600: the tokens)
     ~/.config/zenith-web/render-sites  the sites rendered externally,
                                     a host a line (example.com covers

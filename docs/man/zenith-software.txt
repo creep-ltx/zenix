@@ -15,10 +15,11 @@ DESCRIPTION
     chosen package's details (zpkg -Si or -Qi) are at the right with its
     action: Install, Remove (asked in the bar first) or Update.
 
-    While zpkg works its output is shown at the right as it comes, its last
-    line in the bar with a progress bar; at the end the bar says what was
-    done, "Everything is up to date", or zpkg's error. When zpkg says the
-    update needs a restart, the bar offers Restart now.
+    While zpkg works the right side says what it is doing (fetching,
+    installing) over a progress bar; Ctrl+L shows zpkg's own lines there. At
+    the end the bar says what was done, "Up to date", or that it did not
+    finish (Ctrl+L shows why). When zpkg says the update needs a restart,
+    the bar offers Restart now.
 
     Changes are root's, as zpkg's are: root runs zpkg itself, any other user
     runs it through sudo(8). When sudo asks for the password, the bar shows
@@ -30,9 +31,10 @@ DESCRIPTION
     Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
     a line), ~/.config/zenith-software/keys, written with the built-in keys
     when missing; zenith-software -K prints them. The built-in keys: F2-F4
-    the views, Ctrl+F or / search, Return install or remove the chosen
-    package, Ctrl+U check for updates, Ctrl+R read the lists again, Ctrl+L
-    zpkg's output, F1 or Help the keys, Ctrl+Q or Ctrl+W end, Esc cancel.
+    the views, Ctrl+F or / search, Return install, update or remove the
+    chosen package, Ctrl+U check for updates, Ctrl+R read the lists again,
+    Ctrl+L zpkg's output, F1 or Help the keys, Ctrl+Q or Ctrl+W end, Esc
+    cancel.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)

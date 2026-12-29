@@ -4,7 +4,7 @@ NAME
     zenith-mdview - Zenith's Markdown viewer
 
 SYNOPSIS
-    zenith-mdview [-v] [-at X Y] [-size W H] FILE
+    zenith-mdview [-v] [-at X Y] [-size W H] [FILE]
     zenith-mdview -K
 
 DESCRIPTION
@@ -17,10 +17,11 @@ DESCRIPTION
     laid out in a column of a comfortable width in the theme's fonts and
     follows the window's size.
 
-    Links: a click on a link to a local .md file opens it in the window
-    (Back, Backspace or Shift+Left returns), #name scrolls to that heading,
-    a picture opens in zenith-view, an address (http, https, mailto) is
-    shown in the bar with Copy address (there is no web browser yet). The
+    Links: a click on a link to a local .md, .markdown or .txt file opens it
+    in the window (Back, Backspace or Shift+Left returns), #name scrolls to
+    that heading, a picture opens in zenith-view, another file in the
+    program zenith-files would choose, an address (http, https, mailto) is
+    shown in the bar with Copy address (it does not start a browser). The
     pointer over a link shows its target in the status line. Pictures alone
     in their paragraph are drawn at the page's width or smaller, through the
     picture decoders (/lib/img), while the text is already shown. A file
@@ -36,8 +37,9 @@ DESCRIPTION
     Ctrl+Up and Ctrl+Down (or g, G) the top and the end, Backspace or
     Shift+Left back, Ctrl+F or / find, F3 or n the next match, N the one
     before, Ctrl+R read the file again, Ctrl+C copy the address in the bar
-    (else the file's path), ? or F1 the keys, q, Ctrl+Q or Ctrl+W end, Esc
-    closes the bar or the find, else ends.
+    (else the file's path), Tab and Ctrl+P the next link and the one before,
+    Return follows it, ? or F1 the keys, q, Ctrl+Q or Ctrl+W end, Esc closes
+    the bar or the find, else ends.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)
@@ -57,12 +59,12 @@ FILES
 
 NOTES
     The renderer is Zenith's own (display/ztools/mdr.c), shared with
-    zenith-help(1); the partner's Markdown (markdown(1)) lays text out in a
+    zenith-help(1); Zenix's Markdown (markdown(1)) lays text out in a
     terminal's cells, which does not fit proportional fonts. Not drawn: HTML
     in the file (shown as text), footnotes, a link's title, nested quotes
-    past 8 levels, tables past 16 columns. A file over 4 MB is refused.
-    Remote pictures are named, not fetched. Text cannot be selected with the
-    mouse.
+    past 32 levels, tables past 16 columns, pictures after the first 8. A
+    file over 4 MB is refused. Remote pictures are not fetched. Text cannot
+    be selected with the mouse.
 
 SEE ALSO
     markdown(1), zenith-help(1), zenith-view(1), zenith-files(1)

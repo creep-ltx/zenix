@@ -19,7 +19,7 @@
                                          * ends: a picture shown meanwhile (the server's request: 60-450 ms on a
                                          * 68020) must fit in that slack; a stream's network work in the kernel
                                          * holds sndd up too (D40 6) */
-#define START_MS 1000                   /* sound queued before playing starts: three halves (a stream: 2.5 s) */
+#define START_MS 1000                   /* sound queued before playing starts: three halves */
 #define VQMAX 64                        /* compressed frames queued */
 #define VQBYTES (192u << 10)            /* the pictures' queue at most: the film's 3 s, at least 32 KB */
 #define FILEBUF (64u << 10)             /* the source's buffer at first (grown to the header's needs; a stream to 4 s) */
@@ -893,7 +893,7 @@ static int ready(void)
     if (media_end || vq_n >= VQMAX - 1)     /* (the pictures' queue full: nothing more can be read until they go) */
         return 1;
     if (kind == 2 || orate)
-        return aq_ms() >= (unsigned long)(S.net ? START_MS * 5 / 2 : START_MS) || aq_have() * 2 > aq_cap;
+        return aq_ms() >= START_MS || aq_have() * 2 > aq_cap;    /* (the queue holds 2 s: a stream's too) */
     return vq_frames() >= (S.net ? 25 : 8) || vq_n == VQMAX;
 }
 /* the frames whose time has come: decoded, the last one shown */

@@ -977,9 +977,19 @@ out:
 static void line32l(const u8 *const *p, int n, int b, int b1, const u32 *t, u32 *o)
 {
     for (; b < b1; b += 4, o += 8) {
-        u32 r[8];
+        u32 r[8], one = 0;
         for (int k = 0; k < 8; k++)
             r[7 - k] = k < n ? *(const u32 *)(p[k] + b) : 0;
+        int k = 0;
+        for (; k < n && r[7 - k] + 1 <= 1; k++)
+            one |= (r[7 - k] & 1) << k;
+        if (k == n) {                   /* (32 pixels of one pen, the most of most screens: its colour, written) */
+            u32 c = t[one];
+            for (u32 *e = o + 32; o < e; o += 8)
+                o[0] = c, o[1] = c, o[2] = c, o[3] = c, o[4] = c, o[5] = c, o[6] = c, o[7] = c;
+            o -= 8;
+            continue;
+        }
 #define SWAP(x, y, sh, m) ({ u32 v = (r[x] ^ r[y] >> sh) & m; r[x] ^= v; r[y] ^= v << sh; })
         SWAP(0, 4, 4, 0x0F0F0F0Fu); SWAP(1, 5, 4, 0x0F0F0F0Fu); SWAP(2, 6, 4, 0x0F0F0F0Fu); SWAP(3, 7, 4, 0x0F0F0F0Fu);
         SWAP(0, 2, 2, 0x33333333u); SWAP(1, 3, 2, 0x33333333u); SWAP(4, 6, 2, 0x33333333u); SWAP(5, 7, 2, 0x33333333u);

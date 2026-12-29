@@ -2258,8 +2258,11 @@ GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUI
              $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-gmore.uo $(BUILD)/gq-gdosm.uo $(BUILD)/gq-gmores.o $(BUILD)/gq-gscreen.uo $(BUILD)/keys.no $(BUILD)/cfgfile.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo $(BUILD)/gq-gname.uo $(BUILD)/gq-g47.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
+# small, but for exec's tasks, messages, lists and memory, which programs call all the time (D57 23.40)
+GQOPT := -Os
+$(BUILD)/gq-gexec.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bcore.uo: GQOPT := -O2
 $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h user/zine/bblit.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
-	$(CC) $(UCFLAGS) -Os -c $< -o $@
+	$(CC) $(UCFLAGS) $(GQOPT) -c $< -o $@
 $(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 $(BUILD)/gq-gmores.o: user/zine/gmore.S user/zine/zcf.i user/zine/zhook.i | $(BUILD)
@@ -2290,11 +2293,20 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
 # layers for the whole-machine mode (d29 16.25): the window mode's drawing files built once more, what is not called left out
 TLSRC := bdraw butil glayer garea gdraw gmore gutil g47
-$(BUILD)/zlibs/tlayers.library: user/zine/libs/tlayers.c user/zine/libs/tlayers.S $(TLSRC:%=user/zine/%.c) user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
+TLOBJS := $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o
+TLHDRS := user/zine/zhook.i $(ZINEH) user/libz.h user/usys.h user/zine/libs/zlib.i user/zine/zcf.i
+define TLOBJ
 	@mkdir -p $(BUILD)/zlibs
-	for f in $(TLSRC:%=user/zine/%.c) user/zine/libs/tlayers.c user/zine/libs/zlibc.c; do $(CC) $(ZLCF) -ffunction-sections -fdata-sections -c $$f -o $(BUILD)/zlibs/tl-$$(basename $$f .c).o || exit 1; TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zlibs/tl-$$(basename $$f .c).o || exit 1; done
+	$(CC) $(ZLCF) -ffunction-sections -fdata-sections -c $< -o $@
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $@
+endef
+$(TLSRC:%=$(BUILD)/zlibs/tl-%.o): $(BUILD)/zlibs/tl-%.o: user/zine/%.c $(TLHDRS) | $(BUILD)
+	$(TLOBJ)
+$(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o: $(BUILD)/zlibs/tl-%.o: user/zine/libs/%.c $(TLHDRS) | $(BUILD)
+	$(TLOBJ)
+$(BUILD)/zlibs/tlayers.library: $(TLOBJS) user/zine/libs/tlayers.S user/zine/libs/libs.ld $(TLHDRS) tools/mkhunktest.py | $(BUILD)
 	$(CC) $(ASFLAGS) -Iuser/zine/libs user/zine/libs/tlayers.S -o $(BUILD)/zlibs/tl-s.o
-	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tl_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tl-s.o $(TLSRC:%=$(BUILD)/zlibs/tl-%.o) $(BUILD)/zlibs/tl-tlayers.o $(BUILD)/zlibs/tl-zlibc.o $(LIBGCC) -o $(BUILD)/zlibs/tlayers.o
+	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tl_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tl-s.o $(TLOBJS) $(LIBGCC) -o $(BUILD)/zlibs/tlayers.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/tlayers.o $@
 # the runtime's devices from files (17.6: clipboard.device), built as the libraries are
 GUESTDEVS := clipboard console

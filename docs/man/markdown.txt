@@ -16,7 +16,8 @@ DESCRIPTION
     task boxes), quotes and GitHub's [!NOTE] alerts, code blocks in a box
     with colours for their language, tables with box lines, rules, links,
     entities and the HTML that READMEs use. Other files, and a .md file
-    with -e, open to edit. Each FILE opens in a tab of its own.
+    with -e, open to edit. Each FILE opens in a tab of its own
+    (at most 24).
 
     Links: Tab chooses one, Return follows it: another Markdown file opens
     in a tab, #heading jumps there. The outline (o) lists every heading.
@@ -42,7 +43,9 @@ KEYS IN THE VIEW (the defaults; every one can be changed, FILES)
     Return, Right                follow the link (or tick the box)
     Backspace, Left              back
     x                            tick or untick a task box (Ctrl+S saves)
-    / ? n N                      find, back, the next, the one before
+    / or ?, n, N                 find, the next, the one before
+    c                            copy the chosen link's address
+    i                            pictures on or off (none on this console)
     e, Ctrl+E                    edit (in the editor: back to the view)
     p, Ctrl+P                    edit with the view beside
     q / Ctrl+W                   close the tab / quit
@@ -78,11 +81,11 @@ EXIT STATUS
 NOTES
     The console has no mouse, no pictures and no clipboard shared between
     programs; following an address (http:...) copies it inside the
-    program (no browser). The console is Latin-1: characters beyond it
-    show as stand-ins. Ctrl+C is a key here, never a signal. Footnotes
-    show as written. A link that goes up a folder (../x) is taken the
-    AmigaOS way and opens the wrong file. A path is at most 255 bytes
-    (PATH_MAX).
+    program (no browser). The console is UTF-8: a character its font lacks
+    shows as a small box or a look-alike. Ctrl+C is a key here, never a
+    signal. Footnotes show as written. A link that goes up a folder (../x)
+    is taken the AmigaOS way and opens the wrong file. A path is at most 255
+    bytes (PATH_MAX).
     Memory on the stock A1200 (80 x 32): about 135 KB of its own (its
     stack is 32 KB, as the original's: the renderer goes one level deeper
     for each quote or list inside another, up to 24) and 136 KB of code

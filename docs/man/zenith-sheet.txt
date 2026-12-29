@@ -133,20 +133,20 @@ DESCRIPTION
     column; formulas go along with their rows. Find (Ctrl+F, F3 the next
     one), Go to and Rename the sheet ask in the field above the cells.
     Replace (Ctrl+H) asks for two texts, then at each cell that has the
-    first: Replace, All or Skip. It works on what the cell has to edit,
-    so also on a formula's names and numbers, without regard to capitals:
-    in the chosen cells, or with one cell chosen in the whole sheet from
-    the cursor on. A formula that would become wrong stays as it was, and
-    their number is said. Rows not shown are left alone.
+    first: Replace, All or Skip. It works on what the cell has to edit, so
+    also on a formula's names and numbers, without regard to capitals: in
+    the chosen cells, or with one cell chosen in the whole sheet from the
+    cursor on. A formula that would become wrong stays as it was, and their
+    number is said. Rows not shown are left alone.
     PDF... writes the shown sheet as a PDF, how it is printed: A4, upright
-    or on its side, made smaller to fit its width (to 45 per cent, then
-    more pages beside each other). The Page menu sets it for the sheet,
-    and the document keeps it: only the chosen cells or the whole sheet,
-    the chosen rows on the top of every page (the same rows again: no
-    more), upright or on its side, A4 or Letter, fitted to the width or
-    full size, margins of 5 to 50 mm. Each choice says what is set now,
-    and can be undone; the cells and rows follow rows and columns put in
-    and taken out.
+    or on its side, made smaller to fit its width (to 45 per cent, then more
+    pages beside each other). The Page menu sets it for the sheet, and the
+    document keeps it: only the chosen cells or the whole sheet, the chosen
+    rows (20 at most) on the top of every page (the same rows again: no
+    more), upright or on its side, A4 or Letter, fitted to the width or full
+    size, margins of 5 to 50 mm. Each choice says what is set now, and can
+    be undone; the cells and rows follow rows and columns put in and taken
+    out.
 
     Filters show some rows of a list and hide the rest. Data, Filter
     (Ctrl+L) puts an arrow in each heading of the list around the cursor
@@ -209,11 +209,11 @@ DESCRIPTION
     missing; zenith-sheet -K prints them. Some of the built-in ones:
     Ctrl+arrow to the end of the filled cells, Alt+Up and Alt+Down a page,
     Alt+G to A1, Alt+E to the last cell, F5 go to a place, F6 the next
-    sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E
-    the sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P
-    percent, Alt+D date, Alt+S sort up, Ctrl+L filter, Alt+K chart, Ctrl+P
-    a PDF, Ctrl+S save, Alt+X save for Excel, Alt+O for LibreOffice,
-    Ctrl+W close.
+    sheet, F9 compute everything again (RAND, TODAY and NOW too), Ctrl+E the
+    sum of the numbers above, Ctrl+B bold, Alt+T thousands, Alt+P percent,
+    Alt+D date, Alt+S sort up, Ctrl+L filter, Alt+K chart, Ctrl+P a PDF,
+    Ctrl+S save, Alt+X save for Excel, Alt+O for LibreOffice, Ctrl+W close,
+    F10 the tools shown or not.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)

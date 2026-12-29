@@ -69,7 +69,8 @@ DESCRIPTION
     slip      through SLIP to the PC's test servers (tools/slip-test.sh,
               on 10.0.2.2, or -p ADDR: a PC on the LAN running
               tools/slip-host.py with SLIP_HOST_ADDR, as the A1200
-              checklist for the CM4's Ethernet does): the checks below
+              checklist for the CM4's Ethernet does): sliptcp, slipget,
+              slipudp and slipdns (not slipflood)
     sliptcp   10 KB echoed by TCP port 7100
     slipget   100 KB from port 7102, checked byte by byte, and the
               bytes a second (-n BYTES: another amount)
@@ -78,15 +79,16 @@ DESCRIPTION
     slipflood a SYN flood: four listeners (ports 7200-7203) that never
               accept, while the PC opens 400 connections to them; 100
               sleeps of 20 ms timed meanwhile, /bin/true started; netd
-              must not end, its memory stays in its profile, and a
-              connection to the PC works afterwards
-
-EXIT STATUS
-    The number of checks that failed.
+              must not end (its memory before and after is printed),
+              and a connection to the PC works afterwards
 
     nettest serve tcp PORT flood plays a hostile telnet board for
     tools/bbs-test.sh: it sends IAC DO 200 over and over to its first
     caller and never reads, until the caller is gone or 120 s pass.
+
+EXIT STATUS
+    The number of checks that failed (a check it does not know counts
+    as one); 2 for a usage error.
 
 NOTES
     A test program, run by tools/netd-test.sh and tools/slip-test.sh in

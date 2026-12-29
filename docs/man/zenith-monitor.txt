@@ -13,11 +13,11 @@ DESCRIPTION
     next):
 
     Overview
-            the processor's use as a graph of the last minute and its figure
-            now; chip and fast memory as bars of the used part with the
-            totals the kernel had at boot, the shared code and what sharing
-            saves; the network's bytes a second in and out as a graph (when
-            the network server runs: none is started for a look); the
+            the processor's use as a graph of the last minute or two and its
+            figure now; chip and fast memory as bars of the used part with
+            the totals the kernel had at boot, the shared code and what
+            sharing saves; the network's bytes a second in and out as a graph
+            (when the network server runs: none is started for a look); the
             uptime, the processor, the processes
     Processes
             a table: name, PID, state, memory, shared code, nice. A click on
@@ -28,7 +28,7 @@ DESCRIPTION
             sends SIGKILL. Who may end what is the kernel's rule (a user
             their own processes, root all)
     Disks   each mount: its folder, device and kind, a bar of the used part,
-            used of total
+            used of total (the first 8 mounts)
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
     a line), ~/.config/zenith-monitor/keys, written with the built-in keys

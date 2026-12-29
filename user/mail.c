@@ -52,10 +52,12 @@ static struct mlink IN = MLINK_INIT, OUT = MLINK_INIT;
 static int prompt(const char *q, char *out, int cap, int echo, const char *init, int complete);
 
 static char pw_in[256], pw_out[256];
+static int no_in, no_out;               /* the server refused that password: the next one is asked for, not the stored one again */
 /* the keyring's entry (DESIGN D77 4: service mail, the user, the server; zenith-mail saves it) is tried before asking */
-static int get_pass(char *pw, const char *pass, const char *cmd, const char *who, int ask, const char *host)
+static int get_pass(char *pw, const char *pass, const char *cmd, const char *who, int ask, const char *host, int refused)
 {
     if (pw[0]) return 0;
+    if (refused && ask) pass = cmd = host = 0;
     if (pass) { snprintf(pw, 256, "%s", pass); return 0; }
     if (cmd) {
         if (ml_passcmd(cmd, pw, 256) < 0) {
@@ -96,7 +98,7 @@ static int session(void)                /* connected and logged in: 0, else -1 (
         return -1;
     }
     c_close(&IN);
-    if (get_pass(pw_in, cf.pass, cf.passcmd, cf.user ? cf.user : "the server", 1, cf.user ? host : 0) < 0) {
+    if (get_pass(pw_in, cf.pass, cf.passcmd, cf.user ? cf.user : "the server", 1, cf.user ? host : 0, no_in) < 0) {
         say("no password: not logged in");
         return -1;
     }
@@ -110,12 +112,13 @@ static int session(void)                /* connected and logged in: 0, else -1 (
     say("logging in to %s", host);
     int e = ms_login(&S, cf.tls, cf.user ? cf.user : "", pw_in, cf.plain_auth);
     if (e < 0) {
-        if (e == ME_NO) pw_in[0] = 0;   /* asked again next time */
+        if (e == ME_NO) pw_in[0] = 0, no_in = 1;        /* asked for next time */
         say("%s: %s", host, S.err);
         c_close(&IN);
         return -1;
     }
     logged_in = 1;
+    no_in = 0;
     return 0;
 }
 
@@ -647,12 +650,12 @@ static int send_now(const char *m, u32 n, char *const *rcpt, int nr, const char 
         return -1;
     }
     const char *user = cf.smtp_user ? cf.smtp_user : cf.user;
-    const char *pass = cf.smtp_pass ? cf.smtp_pass : cf.smtp_user ? 0 : cf.pass;
+    const char *pass = cf.smtp_pass ? cf.smtp_pass : cf.smtp_user || cf.smtp_passcmd ? 0 : cf.pass;
     const char *pcmd = cf.smtp_passcmd ? cf.smtp_passcmd : cf.smtp_user ? 0 : cf.passcmd;
-    if (user && !pass && !pcmd && !cf.smtp_user && pw_in[0]) pass = pw_in;      /* the one asked for reading */
+    if (user && !pass && !pcmd && !no_out && !cf.smtp_user && pw_in[0]) pass = pw_in;      /* the one asked for reading */
     /* the keyring: the account's entry (the reading server's) unless sending has its own user */
     const char *khost = cf.smtp_user ? cf.smtp : cf.imap ? cf.imap : cf.pop;
-    if (user && get_pass(pw_out, pass, pcmd, user, ask, khost) < 0) {
+    if (user && get_pass(pw_out, pass, pcmd, user, ask, khost, no_out) < 0) {
         say("no password for sending");
         return -1;
     }
@@ -664,10 +667,11 @@ static int send_now(const char *m, u32 n, char *const *rcpt, int nr, const char 
     int e = smtp_send(&oc, cf.smtp_tls, user, pw_out, cf.plain_auth, from, rcpt, nr, m, n, err, sizeof err);
     c_close(&OUT);
     if (e < 0) {
-        if (e == ME_NO && strstr(err, "login")) pw_out[0] = 0;
+        if (e == ME_NO && strstr(err, "login")) pw_out[0] = 0, no_out = 1;
         say("not sent: %s", err);
         return -1;
     }
+    no_out = 0;
     return 0;
 }
 
@@ -863,8 +867,8 @@ static void act(int a)
     case A_SYNC: {
         if (view == V_FOLDERS) break;
         char cur[256];
-        snprintf(cur, sizeof cur, "%s", S.cur);
         if (ensure() < 0) break;
+        snprintf(cur, sizeof cur, "%s", S.cur);         /* (after it: the first login may be here) */
         say("removing the deleted messages");
         if (failed(ms_expunge(&S), "sync")) break;
         if (S.pop) { logged_in = 0; c_close(&IN); }

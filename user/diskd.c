@@ -102,7 +102,7 @@ static u32 usb_in, usb_out, usb_news;   /* the last record taken; the last reque
 static u32 usb_rw_ok;                   /* (D67) the stick may be written (UR_ADD's UR_WRITABLE) */
 static u32 usb_late;                    /* (D67) a request whose answer did not come in time (its seq), 0: none */
 static int usb_res;
-static struct diskinfo usb_cands[8];    /* the stick's devices as its table was read (a rescan for df0 or cd0 does not
+static struct diskinfo usb_cands[MAXDEV];    /* the stick's devices as its table was read (a rescan for df0 or cd0 does not
                                          * read the stick again), -1: read it at the next scan */
 static int usb_nc = -1;
 #define USB_DONE_WAIT 0x7FFFFFFF
@@ -262,7 +262,7 @@ static u32 le32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | 
 
 /* A PC partition table (MBR) at sector 0: four primary entries. Type 0x83 (Linux) is ext2 for us (fsd checks the
  * filesystem's features before it uses one; ext3/ext4 are refused or read-only); type 0x76 holds an Amiga RDB of
- * its own (the partitions inside are listed too); the rest (FAT boot partitions, ...) are listed but never mounted.
+ * its own (the partitions inside are listed too); the rest are listed under their type byte (mount(8) takes the FAT and exFAT ones).
  * Returns 1 if sector 0 really is a partition table: every entry has a plausible status and lies inside the disk
  * (a bare FAT volume also ends in 55 AA but has boot code where the table is). */
 static int add_mbr(int *count)
@@ -326,7 +326,7 @@ static void scan(void)
         rd_dev = "usb0p"; rd_limit = usb_sectors; count = 0;
         if (!add_rdb(0, usb_sectors, &count)) add_mbr(&count);
         rd_dev = "ide0p";
-        for (usb_nc = 0; first + usb_nc < ncand && usb_nc < 8; usb_nc++) usb_cands[usb_nc] = cand[first + usb_nc];
+        for (usb_nc = 0; first + usb_nc < ncand; usb_nc++) usb_cands[usb_nc] = cand[first + usb_nc];
     }
     for (int f = 0; f < 4; f++) {                         /* floppy drives with a disk in them: df0 ... df3 */
         if (!(fd_probe & (1 << f))) continue;

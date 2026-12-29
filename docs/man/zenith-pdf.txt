@@ -57,15 +57,17 @@ FILES
                                     the stand-in fonts
 
 NOTES
-    Not drawn yet (said in the status line when a page has them): Type3
-    fonts, shadings (left out), patterns (grey), soft masks and
-    transparency groups, blend modes, JPEG 2000, JBIG2 and fax pictures,
-    dashed lines, line caps and joins (drawn square), clipping paths other
+    Not drawn yet, and said in the status line when a page has them: Type3
+    fonts, shadings (left out), patterns (grey), soft masks, JPEG 2000,
+    JBIG2 and fax pictures, filtered inline pictures, clipping paths other
     than rectangles (their box), text turned at an angle (drawn level),
-    annotations and forms, 16-bit pictures, CMaps other than Identity.
-    Encrypted PDFs are refused. A stream over 4 MB is refused. Text cannot
-    be selected or copied yet. Glyphs larger than 46 pixels are drawn at a
-    smaller size and enlarged.
+    16-bit pictures, CMaps other than Identity, a page of over 2 million
+    drawing operations (cut). Not drawn and not said: transparency groups,
+    blend modes, dashed lines, line caps and joins (drawn square),
+    annotations and forms. At most 20000 pages are read. Encrypted PDFs are
+    refused. A stream over 4 MB is refused. Text cannot be selected or
+    copied yet. Glyphs larger than 46 pixels are drawn at a smaller size and
+    enlarged.
 
     On the classic desktop (the chipset's screen, no graphics card) the
     page is drawn in the screen's pens and the sidebar shows the pages'

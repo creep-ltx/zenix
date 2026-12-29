@@ -158,7 +158,7 @@ void zx_FreeMem(zu32 p, zu32 size)
         return;
     struct zmh *h = zm_header_of(p & ~7u, 1);
     int own = h && h->node.pri == -10, all = own && p == h->lower && size >= h->upper - p && !h->first;
-    if (!all && zm_free(p, size) < 0) {
+    if (!all && zm_free_in(h, p, size) < 0) {
         gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
         c_Alert(AT_DeadEnd | AN_BadFreeAddr);
     }

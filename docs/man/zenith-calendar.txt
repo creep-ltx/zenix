@@ -65,7 +65,7 @@ OPTIONS
     in the event window Ctrl+S save and Esc cancel.
 
 EXIT STATUS
-    0 closed; 1 no display; 2 a usage error.
+    0 closed; 1 no desktop or window; 2 a usage error, no HOME, or a bad -d.
 
 FILES
     ~/.local/share/calendar/       the store (a folder a calendar, one
@@ -81,12 +81,14 @@ FILES
                                    window W H
 
 NOTES
-    Google Calendar and Microsoft 365 need a sign-in through the
-    provider's page (OAuth2) and are not there yet (docs/d80-calendar.md
-    11). No reminders, invitations, tasks or search; a repeating event's
-    one day cannot be changed alone (only deleted); notes are one line in
-    the window. A conflict (an event changed here and on the server) keeps
-    the server's and puts yours in the calendar's .conflicts folder.
+    Google Calendar and Microsoft 365 need a sign-in through the provider's
+    page (OAuth2) and are not there yet (docs/d80-calendar.md 11). No
+    reminders, invitations, tasks or search; a repeating event's one day
+    cannot be changed alone (only deleted); notes are one line in the
+    window. At most 64 calendars, 512 KB a file and 1000 events in all;
+    the bottom line says how many events or files were left out. A conflict
+    (an event changed here and on the server) keeps the server's and puts
+    yours in the calendar's .conflicts folder.
 
 SEE ALSO
     calsync(1), keyring(1), zenith(1), date(1)

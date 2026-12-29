@@ -4467,3 +4467,14 @@ out a pixel at a time, on the PC; the pictures of the custom screens in a window
 
 **Not changed:** a true-colour desktop (a graphics card), where a screen's planes become colours and the server stretches
 them: 0.32 s and 0.42 s for 640 x 200 on the emulated 68040.
+
+### 23.40 Pictures on a true-colour desktop, memory, and the calls made most (2026-12-29)
+
+- **A screen's planes into colours** (`line32l`): 32 pixels of one pen, the most of most screens, are its colour written, without
+  turning the bits over. AIBB's screen full of lines, 640 x 200: 0.32 s before, 0.27 s now; an almost empty 320 x 200: 0.16 and
+  0.08 s (FS-UAE's 68040, proportions only). The server's part (0.42 s) is as before.
+- **`AllocMem`** passes over a region that has less free in all than is asked for, without walking its chunks; `FreeMem` looks its region up once.
+- **`gexec`, `bmem` and `bcore` are compiled for speed** (`GQOPT` in the Makefile; the rest of the runtime stays small): 4.5 KB more in
+  `/lib/zine/guest`. StoneBench beside the table of 23.38: `os.alloc` 6.72 to 7.35, `os.msg` 3.39 to 3.66, `os.taskswitch` 9.73 to
+  10.59 (thousand a second; AmigaOS 10.71, 6.89, 18.24).
+- **Checks:** two million random lines beside the old conversion, on the PC, no difference; `tools/zine-guest-test.sh`.

@@ -38,18 +38,17 @@ static void read_dir(const char *dir, int depth)
     struct zdir *d = zdir_open(dir);
     const struct udirx *x;
     char p[ZPATH_MAX];
-    int nf = 0;
     if (!d)
         return;
-    while ((x = zdir_next(d)) && nf < 256) {
+    while ((x = zdir_next(d))) {
         if (x->name[0] == '.' || strlen(dir) + strlen(x->name) + 2 > sizeof p)
             continue;
         snprintf(p, sizeof p, "%s/%s", dir, x->name);
         if (x->type == 2 && depth == 0)
             read_dir(p, 1);             /* (a calendar's folder: one level) */
         else if (x->type != 2 && is_ics(x->name)) {
-            read_file(p);
-            nf++;
+            if (st.n >= ICS_MAXEV) st.full++;   /* (said by the calendar) */
+            else read_file(p);
         }
     }
     zdir_close(d);

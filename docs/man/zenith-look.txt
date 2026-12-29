@@ -17,33 +17,35 @@ DESCRIPTION
     Every change is written at once and the desktop told: every running
     Zenith program, this window too, draws in the new look. A choice of
     segments counts when it is clicked; a field (a font, a number) when
-    Return is pressed in it, and empty means the default (the theme's or
-    the kit's rule). Undo puts the settings file back as the window found
-    it; Defaults removes the look's lines of the rows it shows.
+    Return is pressed in it, and empty means the default (the theme's or the
+    kit's rule). Undo puts the settings file back as the window found it;
+    Defaults removes the look's lines of all its rows (every category, not
+    only the one in view) and the colours.
 
     Text: a font for each role, as NAME SIZE (a font in
     /usr/share/fonts/truetype, its size in lines); the normal text's size is
-    the one every other size follows. Spacing: the step all gaps and controls
-    follow (-2 to +4), a window's margin, the gap in a group. Frames: buttons,
-    fields, lists, groups, sliders, menus and tabs drawn from the theme's
-    pictures, flat, as a line, or not at all. Lists: the rows' spacing, the
-    scroll bars' width and style, every second row darker (stripes). Colours:
-    the 22 colours' roles; a role chosen shows its colour, Set writes the
-    field's #RRGGBB, Theme's goes back to the theme's. Backgrounds: behind
-    windows, groups, buttons, lists, fields, the top bar and the menus:
-    #RRGGBB, gradient #A #B [across], dither #A #B, pattern /FILE.png or
-    picture /FILE.png [fill|centre|tile] (the pictures and patterns, the top
-    bar's and the menus' for every program only). Lists also: arrow buttons
-    at the end of the scroll bars. Windows: the title bars' height, the
-    title's place, the gadgets' side, and the gadget editor (D122): for each
-    gadget (close, iconify, minimise, zoom, depth, to front, to back) Left,
-    Right or Off (a gadget moved goes to the inner end of its side; Theme's
-    puts every gadget back at the theme's place), and Order, the line itself
-    (close|iconify,zoom,depth: the left ones, then the right ones, left to
-    right). Top bar: its height, its place (top or bottom), its window
-    buttons, its menus' rows, its menus always or only while the right button
-    is held, its title then. Themes: the themes found (the user's first); Use
-    chooses one, Save as theme writes the look now as a theme of its own in
+    the one every other size follows. Spacing: the step all gaps and
+    controls follow (-2 to +4), a window's margin, the gap in a group.
+    Frames: buttons, fields, lists, groups, sliders, menus and tabs drawn
+    from the theme's pictures, flat, as a line, or not at all. Lists: the
+    rows' spacing, the scroll bars' width and style, every second row darker
+    (stripes). Colours: the 22 colours' roles; a role chosen shows its
+    colour, Set writes the field's #RRGGBB, Theme's goes back to the
+    theme's. Backgrounds: behind windows, groups, buttons, lists, fields,
+    the top bar and the menus: #RRGGBB, gradient #A #B [across], dither #A
+    #B, pattern /FILE.png or picture /FILE.png [fill|centre|tile] (the
+    pictures and patterns, the top bar's and the menus' for every program
+    only). Lists also: arrow buttons at the end of the scroll bars. Windows:
+    the title bars' height, the title's place, the gadgets' side, and the
+    gadget editor (D122): for each gadget (close, iconify, minimise, zoom,
+    depth, to front, to back) Left, Right or Off (a gadget moved goes to the
+    inner end of its side; Theme's puts every gadget back at the theme's
+    place), and Order, the line itself (close|iconify,zoom,depth: the left
+    ones, then the right ones, left to right). Top bar: its height, its
+    place (top or bottom), its window buttons, its menus' rows, its menus
+    always, only while the right button is held (its title then), or in the
+    window. Themes: the themes found (the user's first); Use chooses one,
+    Save as theme writes the look now as a theme of its own in
     ~/.local/share/zenith/themes/NAME/theme, over the theme in use ("base"),
     to be shared or changed further (with the theme in use's own lines). The
     theme in use's suggestions (its suggest lines, D122) are listed; Use its
@@ -75,12 +77,15 @@ OPTIONS
     PROGRAM     set one program's look (its name, as zenith-edit)
 
 EXIT STATUS
-    0 when closed, 1 when there is no desktop or the settings file cannot
-    be read, 2 for a usage error.
+    0 when closed, 1 when there is no desktop, window or home folder, or
+    the settings file cannot be read (one over 16 KB is refused), 2 for a
+    usage error.
 
 FILES
     ~/.config/zenith/settings
                 the look's lines (zenith(1) lists them all)
+    ~/.config/zenith-look/settings
+                the window's size
     ~/.config/zenith-look/keys
                 the keys: Ctrl+Z undo, Ctrl+D defaults, Ctrl+PageDown and
                 Ctrl+PageUp the next and the previous category, F1 or Help

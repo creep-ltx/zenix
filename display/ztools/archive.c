@@ -326,14 +326,14 @@ static int m_add(void *ctx, const struct arcent *e)
     if (nm == mcap) {
         int nc = mcap ? mcap * 2 : 256;
         struct mem *n = realloc(M, (u32)nc * sizeof *M);
-        if (!n) return 0;
+        if (!n) { snprintf(listerr, sizeof listerr, "no memory for more than %d members", nm); return 0; }
         M = n; mcap = nc;
     }
     if (pused + l > pcap) {
         u32 nc = pcap ? pcap * 2 : 16384;
         while (nc < pused + l) nc *= 2;
         char *n = realloc(pool, nc);
-        if (!n) return 0;
+        if (!n) { snprintf(listerr, sizeof listerr, "no memory for more than %d members", nm); return 0; }
         pool = n; pcap = nc;
     }
     memcpy(pool + pused, e->name, l);
@@ -967,12 +967,18 @@ static void here_dir(char *d, int room)  /* the archive's folder, else home */
     char *s = arcpath[0] ? strrchr(d, '/') : 0;
     if (s && s != d) *s = 0;
 }
+/* p loaded and shown; what went wrong, or that not all of it is listed, in the bar */
+static void open_arc(const char *p)
+{
+    int r = load(p);
+    if (listerr[0]) info(r ? ZTI_ERROR : ZTI_WARN, 0, "%s: %s", base(p), listerr);
+    refresh();
+}
 static void chose_open(const char *p)
 {
     if (!p) return;
     cwd[0] = 0;
-    if (load(p)) info(ZTI_ERROR, 0, "%s: %s", base(p), listerr);
-    refresh();
+    open_arc(p);
 }
 static void chose_add(const char *p)
 {
@@ -1076,8 +1082,7 @@ static void on_drop(struct zt_win *w, const char *paths)
     zx_say_verbose("drop of %d paths", n);
     if (n == 1 && !have_arc && az_kind_by_name(v[0]) != AZ_NONE && !is_dir(v[0])) {   /* an archive dropped: opened */
         cwd[0] = 0;
-        if (load(v[0])) info(ZTI_ERROR, 0, "%s: %s", base(v[0]), listerr);
-        refresh();
+        open_arc(v[0]);
     } else if (n)
         add_paths(v, n);
     free_list(v, n);
@@ -1203,8 +1208,7 @@ int main(int argc, char **argv)
         char p[ZPATH_MAX];
         if (argv[a][0] != '/' && sys_getcwd(p, sizeof p) >= 0) { u32 l = strlen(p); snprintf(p + l, sizeof p - l, "/%s", argv[a]); }
         else snprintf(p, sizeof p, "%s", argv[a]);
-        if (load(p)) info(ZTI_ERROR, 0, "%s: %s", base(p), listerr);
-        refresh();
+        open_arc(p);
         zx_say_verbose("listed in %u ms", (sys_hrtime() - t0) / 709u);
     }
     while (!quit && zt_step(busy() ? 20 : -1) > 0)     /* (asleep until an event while no job runs) */

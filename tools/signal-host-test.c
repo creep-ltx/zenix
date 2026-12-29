@@ -32,6 +32,8 @@ static jmp_buf out;
 static void (*producer_hook)(void);     /* runs once at the next irq_save: "just before the masked test" */
 u16 irq_save(void) { if (producer_hook) { void (*h)(void) = producer_hook; producer_hook = 0; h(); } return 0; }
 void irq_restore(u16 s) { (void)s; }
+void tty_setfg(int tty, int id, int group) { (void)tty, (void)id, (void)group; }
+void guest_calmed(struct proc *p) { (void)p; }
 void ready(struct proc *p)
 {
     if (p->state == P_STOP || p->state == P_READY || p->state == P_FREE || p->state == P_ZOMBIE)

@@ -504,7 +504,7 @@ wallpaper. So a compressor of its own, written from RFC 1951, for that data and 
   Disconnect, Open (in Files). Connect makes `~/Network/NAME` (the user's own folder: no privilege needed) and runs
   `mount -t nfs HOST:/EXPORT ~/Network/NAME` as root through `zrun_root` (root: itself; another user: `sudo`, the
   password asked in the inline bar, as zenith-software). Disconnect is `umount` the same way. Errors from mount's own
-  words go to the bar. `zenith-connect -c NAME` connects one at once and ends (the window only for a question).
+  words go to the bar. `zenith-connect -c NAME` connects one at once and ends (it always opens its window).
 - **The hook in zenith-files (small, self-contained, done last):** the places list reads the places file after the
   mounts: a remembered place that is mounted is the mount's row (named by the place's name); one that is not is a dim
   row with the network icon; a click on it runs `zenith-connect -c NAME` and reads the places again when it ends; a

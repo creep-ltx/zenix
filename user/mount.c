@@ -274,13 +274,12 @@ static int mount_nfs(const char *src, const char *dir, const char *opts, int laz
 /* mount -a: the lines of /etc/fstab */
 static int mount_all(void)
 {
-    static char buf[2048];
-    int fd = sys_open("/etc/fstab", O_RDONLY);
-    if (fd < 0) return 0;                                  /* no fstab: nothing to do */
-    int n = sys_read(fd, buf, sizeof buf - 1);
-    sys_close(fd);
-    if (n <= 0) return 0;
-    buf[n] = 0;
+    char *buf = zslurp("/etc/fstab", 16384, 0);
+    if (!buf) {                                            /* no fstab: nothing to do */
+        if (zerrno == ENOENT) return 0;
+        dprintf(2, "mount: /etc/fstab: %s\n", zwhy("cannot read it"));
+        return 1;
+    }
     int bad = 0;
     for (char *line = buf; *line; ) {
         char *eol = line;

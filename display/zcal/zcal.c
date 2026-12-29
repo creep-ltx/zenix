@@ -124,12 +124,13 @@ static char *small_file(int cal, const char *leaf)
     if (t) { char *e = strchr(t, '\n'); if (e) *e = 0; }
     return t;
 }
-static int nbad, store_ms;
+static int nbad, nleft, store_ms;      /* files not read; files past the most events (and events, zk_st.full) */
 static void add_file(int cal, const char *name)
 {
+    if (zk_st.n >= ICS_MAXEV) { nleft++; return; }
     if (zk_nfile % 64 == 0) {
         struct zfile *n = realloc(zk_file, (u32)(zk_nfile + 64) * sizeof *n);
-        if (!n) return;
+        if (!n) { nbad++; return; }
         zk_file = n;
     }
     char p[ZPATH_MAX];
@@ -150,9 +151,8 @@ static void read_cal(int cal)
     zk_path(p, sizeof p, cal, "");
     struct zdir *d = zdir_open(p);
     const struct udirx *x;
-    int nf = 0;
-    while (d && (x = zdir_next(d)) && nf < 256)
-        if (x->type != 2 && is_ics(x->name)) { add_file(cal, x->name); nf++; }
+    while (d && (x = zdir_next(d)))
+        if (x->type != 2 && is_ics(x->name)) add_file(cal, x->name);
     if (d) zdir_close(d);
 }
 static void make_personal(void)
@@ -176,7 +176,7 @@ static void read_store(void)
     ics_free(&zk_st);
     free(zk_file);
     zk_file = 0;
-    zk_nfile = zk_ncal = nbad = 0;
+    zk_nfile = zk_ncal = nbad = nleft = 0;
     for (int pass = 0; pass < 2; pass++) {
         struct zdir *d = zdir_open(zk_store);
         const struct udirx *x;
@@ -694,6 +694,8 @@ static void set_status(void)
         snprintf(stext, sizeof stext, "%d calendar%s  -  synced at %s%s", zk_ncal, zk_ncal == 1 ? "" : "s", t, errs ? " (with errors)" : "");
     } else
         snprintf(stext, sizeof stext, "%d calendar%s  -  %d event%s", zk_ncal, zk_ncal == 1 ? "" : "s", zk_st.n, zk_st.n == 1 ? "" : "s");
+    if (nleft + zk_st.full) snprintf(stext + strlen(stext), sizeof stext - strlen(stext), "  -  %d more not shown (at most %d events)", nleft + zk_st.full, ICS_MAXEV);
+    if (nbad) snprintf(stext + strlen(stext), sizeof stext - strlen(stext), "  -  %d file%s not read", nbad, nbad == 1 ? "" : "s");
     zt_settext(status, stext);
     if (tb_sync) zt_enable(tb_sync, hpid <= 0);
 }

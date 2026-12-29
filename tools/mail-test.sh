@@ -12,7 +12,7 @@
 # end). Then mail -s from the command line with its text on standard input. Checked: the screen's text at each step,
 # the attachment saved byte for byte, and each message the fake SMTP server received byte for byte against the same
 # draft built on the PC by mail's core (tools/host/mail-client build; only Date and Message-ID differ), the envelope,
-# the commands on the wire (APPEND, EXPUNGE). The memory with mail open (and the TLS helper) is printed.
+# the commands on the wire (APPEND, EXPUNGE). At last a settings file with a wrong password: refused once, then asked for. The memory with mail open (and the TLS helper) is printed.
 #   tools/mail-test.sh
 # Needs a C compiler, Python's cryptography module, debugfs and unprivileged user namespaces with an /etc/subuid range.
 cd "$(dirname "$0")/.." || exit 1
@@ -69,6 +69,11 @@ termtest screen /dev/tty1 'a copy kept' 900 'd' > /tmp/s8.txt
 termtest screen /dev/tty1 'deleted (sync' 120 'Q' > /tmp/s9.txt
 termtest screen /dev/tty1 'Remove the 1 deleted' 120 'y' > /tmp/s10.txt
 EOS
+cat > $OUT/k2.sh <<'EOS'
+termtest screen /dev/tty1 'wrong user or password' 900 '$' > /tmp/s11.txt
+termtest screen /dev/tty1 'Password for amiga@example.org' 300 'fake-pass-1\r' > /tmp/s12.txt
+termtest screen /dev/tty1 'hello from alice' 900 'Q' > /tmp/s13.txt
+EOS
 cat > $OUT/k.txt <<'EOS'
 wait zenix:/# 120
 sleep 1
@@ -78,7 +83,11 @@ send sh /tests/k1.sh & HOME=/tmp/h mail; echo st1=$?\r
 wait st1= 3000
 send printf 'Batch text: åäö\\n.dot first\\nend\\n' | HOME=/tmp/h mail -s 'Batch ünïcode' carol@example.org dave@example.org; echo st2=$?\r
 wait st2= 900
-send for i in 0 1 2 3 4 5 6 7 8 9 10; do echo ==s$i; cat /tmp/s$i.txt; done; echo ==mem; cat /tmp/free.txt /tmp/ps.txt; echo ==files; ls -l /tmp/h/.config/mail; grep -c reply_all /tmp/h/.config/mail/keys; echo helpkeys=$(grep -cE '^(\\?|<F1>|<Help>) help$' /tmp/h/.config/mail/keys); sync; echo ==m""done\r
+send mkdir -p /tmp/w/.config/mail; sed 's/fake-pass-1/an-old-one/' /tests/config > /tmp/w/.config/mail/config; chmod 600 /tmp/w/.config/mail/config\r
+wait zenix:/# 60
+send sh /tests/k2.sh & HOME=/tmp/w mail; echo st3=$?\r
+wait st3= 1500
+send for i in 0 1 2 3 4 5 6 7 8 9 10 11 12 13; do echo ==s$i; cat /tmp/s$i.txt; done; echo ==mem; cat /tmp/free.txt /tmp/ps.txt; echo ==files; ls -l /tmp/h/.config/mail; grep -c reply_all /tmp/h/.config/mail/keys; echo helpkeys=$(grep -cE '^(\\?|<F1>|<Help>) help$' /tmp/h/.config/mail/keys); sync; echo ==m""done\r
 wait ==mdone 120
 stop
 EOS
@@ -103,7 +112,7 @@ put $OUT/clock /etc/clock 644
 put $T/tls/test.anchors /etc/ssl/anchors 644
 put $OUT/seed /tests/seed 600
 put $OUT/config /tests/config 600
-for f in setup k1 ed; do put $OUT/$f.sh /tests/$f.sh 755; done
+for f in setup k1 k2 ed; do put $OUT/$f.sh /tests/$f.sh 755; done
 ZENIX_BUILD=$BD tools/run-test.sh "$OUT/a1200-a2065.fs-uae" 3600 "$OUT/k.txt"
 rm -f $OUT/saved.pdf $OUT/drafts.txt
 debugfs -R "dump /tests/saved.pdf $OUT/saved.pdf" $img >/dev/null 2>&1
@@ -137,8 +146,8 @@ check = L.check
 check("==mdone" in L.text, "the run reached its end (the emulator ran the whole script)", L.text[-400:])
 srv = open(sys.argv[2], encoding="utf-8", errors="replace").read() if os.path.exists(sys.argv[2]) else ""
 smtp, out = sys.argv[3], sys.argv[4]
-s = [rows(L.part("s%d" % i, "s%d" % (i + 1) if i < 10 else "mem")) for i in range(11)]
-a = [attrs(L.part("s%d" % i, "s%d" % (i + 1) if i < 10 else "mem")) for i in range(11)]
+s = [rows(L.part("s%d" % i, "s%d" % (i + 1) if i < 13 else "mem")) for i in range(14)]
+a = [attrs(L.part("s%d" % i, "s%d" % (i + 1) if i < 13 else "mem")) for i in range(14)]
 txt = lambda rr: "\n".join(rr.get(i, "") for i in sorted(rr))
 st = lambda k: (lambda m: m and int(m.group(1)))(re.search(r"%s=(\d+)" % k, L.text))   # (mail's last escape ends in a letter)
 check(st("st1") == 0 and st("st2") == 0, "mail ended with status 0, and mail -s too", (st("st1"), st("st2")))
@@ -193,6 +202,9 @@ r3 = open(os.path.join(smtp, "smtp-3.eml"), "rb").read() if os.path.exists(os.pa
 check(envs[0] == "amiga@example.org\nmallory@example.org\n" and envs[1] == "amiga@example.org\nbob@example.org\n" and
       envs[2] == "amiga@example.org\ncarol@example.org dave@example.org\n" and b"Subject: =?UTF-8?B?" in r3 and
       b"\r\n.dot first\r\n" in r3, "the envelopes; mail -s: the subject as words, the text from standard input", (envs, r3[:500]))
+check(st("st3") == 0 and "wrong user or password" in txt(s[11]) and "Password for amiga@example.org:" in txt(s[12]) and
+      "fake-pass-1" not in txt(s[12]) and "hello from alice" in txt(s[13]) and srv.count("an-old-one") == 1,
+      "a stored password the server refused: tried once, the next try asks for one", txt(s[12]))
 check("STARTTLS" in srv and "SMTP 3 > STARTTLS" in srv, "every message sent through STARTTLS", srv[-600:])
 f = L.part("files", "mdone")
 check(re.search(r"^-rw------- .* config$", f, re.M) is not None and re.search(r"^1$", f, re.M) is not None,

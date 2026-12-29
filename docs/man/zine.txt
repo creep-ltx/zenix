@@ -245,12 +245,13 @@ DESCRIPTION
     otherwise). What went where is listed in the prefix's
     Installed/NAME; zine uninstall NAME removes only what that list
     names, and only under the prefix's own folders and the menu file.
-    An Installer script is not run. A second install of the same NAME
-    replaces the first; a folder in Work: that zine install did not put
-    there is refused. zine list shows the installed programs and their
-    menu lines. NAME: letters, digits, . _ - + and spaces, at most 30.
-    (An AmigaOS program named install, uninstall, list or workbench in
-    the current folder runs as zine ./list.)
+    An Installer script is not run, and an archive of more than 512 entries
+    is refused. A second install of the same NAME replaces the first; a
+    folder in Work: that zine install did not put there is refused. zine
+    list shows the installed programs and their menu lines. NAME: letters,
+    digits, . _ - + and spaces, at most 30. (An AmigaOS program named
+    install, uninstall, list or workbench in the current folder runs as zine
+    ./list.)
 
     zine workbench FOLDER points the prefix at your own AmigaOS files: a
     folder with (some of) Libs, Classes, Fonts, Locale, C and Devs from
@@ -428,7 +429,7 @@ DESCRIPTION
                              name)
     With the desktop on the Amiga's own chips a screen of its own stays
     the default; "window" and the key work there too, not while the
-    program is double buffered.
+    program is double buffered. A file over 4 KB is not read.
     Double buffering (AllocScreenBuffer, ChangeScreenBuffer,
     ChangeVPBitMap): each buffer is a picture of chip RAM held with the
     screen's; the safe and disp messages are replied from the frame the
@@ -508,7 +509,7 @@ OPTIONS
                   the whole machine, as without an option
     install, uninstall, list
                   the prefix's programs (above)
-    --blob FILE   use FILE instead of /lib/zine/zine.blob (the tests'
+    --blob FILE   (root only) use FILE instead of zine.blob (the tests'
                   /tests/zine/null.blob pauses and resumes only)
     -c, --chip-only
                   the program gets chip RAM only, as AmigaOS's
@@ -521,6 +522,7 @@ OPTIONS
     -m, --in-memory
                   every file of the folder copied into memory, none
                   read from the disk during the session
+    Without -g or -w the ARGS are at most 255 bytes together.
 
 ENVIRONMENT
     ZINE_CONSOLE   window: a CLI guest's Input() and Output() are a

@@ -63,8 +63,9 @@ THE MODULE zt
 
     Colours are 0xRRGGBB numbers or the theme's roles: desktop, window,
     text, dim, accent, accent-text, select, select-text, field, field-text,
-    border, panel, panel-text, danger, ok, warn, group. Fonts: ui, bold,
-    title, mono, small, head, italic.
+    border, panel, panel-text, title-active, title-inactive,
+    title-text-active, title-text-inactive, shadow, danger, ok, warn, group.
+    Fonts: ui, bold, title, mono, small, head, italic.
 
     An error in a callback is said on the error stream and in a small
     window; the program goes on.
@@ -79,10 +80,12 @@ FILES
     /usr/share/zenith-dev/examples/lua   hello, list, canvas, form
 
 NOTES
-    /bin/lua is unchanged and has no zt: zenith-lua is a second build of
-    Lua (about 260 KB) that only a Lua Zenith program starts. The kit's
-    widgets live as long as the program. zenith-edit's F5 runs a .lua file
-    through zenith-lua when it is installed.
+    /bin/lua is unchanged and has no zt: zenith-lua is a second build of Lua
+    (about 260 KB) that only a Lua Zenith program starts. The kit's widgets
+    live as long as the program. Limits: a field's text 255 bytes (longer is
+    cut), a table 1 to 12 columns, a segment 1 to 8 labels, 32 timers, 3
+    buttons in a message (more are dropped), 64 KB pasted. zenith-edit's F5
+    runs a .lua file through zenith-lua when it is installed.
 
 SEE ALSO
     lua(1), zenith-new(1), zenith-debug(1); docs/d74-zenith-dev.md,

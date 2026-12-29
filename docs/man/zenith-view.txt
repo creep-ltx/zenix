@@ -23,14 +23,15 @@ DESCRIPTION
     an interlaced picture's wide ones corrected). A picture with
     see-through pixels is shown over the window's backdrop.
 
-    At the bottom the status line: the picture's name, size, zoom and
-    place in the folder (or what went wrong), with buttons for the
-    previous and next picture, zoom out and in, fit, turning a quarter
-    right, and the info panel. The info panel (i) at the right says the
-    format, the mode (4:2:0, progressive, HAM6, hires ...), the size,
-    the file's size and date, the size it was decoded at and how long it
-    took. A double click on the picture shows it at 100 % there, a
-    second one fits it again. A file dropped on the window is opened.
+    At the bottom the status line: the picture's name, size, zoom and place
+    in the folder (or what went wrong), with buttons for the previous and
+    next picture, zoom out and in, fit, turning a quarter right, and the
+    info panel. The info panel (i) at the right says the format, the mode
+    (4:2:0, progressive, HAM6, hires ...), the size, the file's size and
+    date, the size it was decoded at and how long it took. It is not shown
+    in a window narrower than 110 units, nor in full screen (which hides the
+    status line too). A double click on the picture shows it at 100 % there,
+    a second one fits it again. A file dropped on the window is opened.
 
     The window's menus are in the panel: Picture, View, Turn and
     Slideshow. A slideshow (s) shows the next picture every few seconds
@@ -69,30 +70,29 @@ FILES
             the picture is made (docs/d70-zenith.md 26)
 
 NOTES
-    The program keeps no copy of the picture: the decoder makes it the
-    size it is shown at (a JPEG decoded at 1/2, 1/4 or 1/8 when that is
-    enough, the rest by averaging the area each pixel covers) and it
-    goes to the display server in tiles as it decodes, so it appears
-    while it comes. Made larger by a whole step (200 %, 300 %) pixels
-    stay square and crisp; by a step that is not whole the decoder makes
-    it smooth (with the setting smooth, the default on a 68040, 68060 or
-    the PiStorm). A PNG of the screen's own size (a screenshot) opens at
-    100 % from its top left; w fits it. The server's room for one
-    program's pictures (4 MB, or a screenful and a quarter on a larger
-    screen) and the free memory set how large
-    a picture is kept: a larger one is kept smaller, and at 100 % and
-    more only the part on view is decoded at full size (moved, the next
-    part follows when the program is idle). A zoom or a new window size
-    shows the picture stretched at once and a sharper one follows. A
-    turn decodes the picture again. Pictures larger than 8192 x 8192,
-    12-bit, arithmetic-coded, lossless and hierarchical JPEGs, BMPs with
-    a JPEG or PNG inside are refused with a reason; a damaged file shows
-    what could be read and says so. A progressive JPEG keeps its
-    coefficients while it decodes: a large one is decoded smaller (at
-    most 6 MB for them). The mouse wheel is not read (Zenix has none
-    yet). On the classic desktop (a server without Zenith's pictures)
-    show(1) opens the picture instead. Times on a PiStorm A1200's card:
-    docs/d70-zenith.md section 31.
+    The program keeps no copy of the picture: the decoder makes it the size
+    it is shown at (a JPEG decoded at 1/2, 1/4 or 1/8 when that is enough,
+    the rest by averaging the area each pixel covers) and it goes to the
+    display server in tiles as it decodes, so it appears while it comes.
+    Made larger by a whole step (200 %, 300 %) pixels stay square and crisp;
+    by a step that is not whole the decoder makes it smooth (with the
+    setting smooth, the default on a 68040, 68060 or the PiStorm). A PNG of
+    the screen's own size (a screenshot) opens at 100 % from its top left; w
+    fits it. The server's room for one program's pictures (4 MB, or a
+    screenful and a quarter on a larger screen) and the free memory set how
+    large a picture is kept: a larger one is kept smaller, and at 100 % and
+    more only the part on view is decoded at full size (moved, the next part
+    follows when the program is idle). A zoom or a new window size shows the
+    picture stretched at once and a sharper one follows. A turn decodes the
+    picture again. Pictures larger than 8192 x 8192, 12-bit,
+    arithmetic-coded, lossless and hierarchical JPEGs, BMPs with a JPEG or
+    PNG inside, and run-length coded BMPs over 16 million pixels, are
+    refused with a reason; a damaged file shows what could be read and says
+    so. A progressive JPEG keeps its coefficients while it decodes: a large
+    one is decoded smaller (at most 6 MB for them). The mouse wheel is not
+    read (Zenix has none yet). On the classic desktop (a server without
+    Zenith's pictures) show(1) opens the picture instead. Times on a PiStorm
+    A1200's card: docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), show(1)

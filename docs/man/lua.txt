@@ -16,6 +16,8 @@ DESCRIPTION
     is skipped, so a script may carry a #! line for other systems.
 
     This is Lua 5.4.9, the reference interpreter from lua.org, unchanged.
+    Zenix adds one module, zenix (require "zenix"): a desktop window,
+    pictures, keys, mouse, sound and time for games, see zenix-lua(1).
     The language and every standard library are there: strings with
     patterns, tables, maths, utf8, coroutines, io, os, debug, require of
     Lua modules, string.pack, metatables, goto, <close> and <const>.
@@ -99,4 +101,4 @@ NOTES
     (DESIGN D52).
 
 SEE ALSO
-    sh(1), awk(1)
+    sh(1), awk(1), zenix-lua(1), zenith-lua(1)

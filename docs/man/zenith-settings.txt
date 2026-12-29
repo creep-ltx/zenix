@@ -19,7 +19,8 @@ DESCRIPTION
                  fit, centre or tile), the fonts and sizes of the
                  interface and the terminal, the interface's scale (1x,
                  1.5x, 2x), soft shadows, how windows move (outline,
-                 whole, or automatic by the processor). Written into
+                 whole, or automatic by the processor), and a button
+                 to zenith-look ("More look settings"). Written into
                  ~/.config/zenith/settings; the session reads it again
                  and every program draws itself again
     Display      the graphics card's sizes (screenprefs -l), a new one
@@ -71,7 +72,7 @@ KEYS
     Esc cancels (clears the search, keeps the old display size) and,
     with nothing to cancel, closes the window, Ctrl-Up and Ctrl-Down
     the previous and next pane, Shift-Up and Shift-Down a page, Ctrl-Z
-    Undo, F1 or Help the keys, Ctrl-Q or Ctrl-W
+    Undo, Ctrl-F to the search, F1 or Help the keys, Ctrl-Q or Ctrl-W
     closes.
     In a field the keys are the kit's fields' keys (the search takes
     Ctrl-A too):

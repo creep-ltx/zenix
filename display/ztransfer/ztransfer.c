@@ -430,7 +430,9 @@ static void op_connect(void)
     say("Connecting to %s (Esc cancels)", C.host);
     vsay("connecting: %s %s%s%s port %d", C.proto == FXP_SFTP ? "sftp" : C.proto == FXP_FTPS ? "ftps" : "ftp",
          C.user, C.user[0] ? "@" : "", C.host, C.port);
+    C.typed = spw[0] != 0;              /* (typed now: it wins over an old one in the keyring) */
     int r = fxc_open(&C);
+    C.typed = 0;                        /* (a lost connection made again: the keyring has it) */
     wipe(spw, sizeof spw);
     fpw->len = fpw->cur = 0;
     zt_draw(fpw);

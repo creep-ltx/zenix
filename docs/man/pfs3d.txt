@@ -31,7 +31,8 @@ DESCRIPTION
 NOTES
     The deleted-files directory (.deldir) and comments are not shown. A
     file of 4 GB or more is listed but cannot be opened. Rollover files
-    read as their virtual contents.
+    read as their virtual contents. At most 64 files of a volume are
+    open at once.
 
 SEE ALSO
     mount(8), umount(8), ffsd(8)

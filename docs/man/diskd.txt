@@ -77,9 +77,10 @@ PARTITION TABLES
     MBR (sector 0 ends in 55 AA and holds plausible primary entries): each
     entry is a device; type 0x83 (Linux) is taken as ext2; type 0x76 holds an
     Amiga RDB of its own, whose partitions are listed after it (Emu68's way of
-    putting Amiga partitions on a PC-partitioned card); every other type (FAT
-    boot partitions, ...) is listed as "other" and never mounted. Extended
-    partitions and GPT are not read.
+    putting Amiga partitions on a PC-partitioned card); every other type is
+    served under its type byte (mount(8) takes the FAT types to fatd and an
+    exFAT one of type 07 to exfatd). Extended partitions and GPT are not
+    read.
 
 NOTES
     Not done: extended partitions, GPT. At most 20 devices are served.

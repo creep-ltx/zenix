@@ -77,9 +77,11 @@ DESCRIPTION
     width fitted (Alt+X: the usual on a screen of 640 pixels), 100, 150
     and 200 per cent; the ruler (F9) and the tools (F10) shown or not.
 
-    PDF (Ctrl+P) is how a document is printed: the pages as the window
-    shows them, the fonts inside the file. Alt+V saves for Word, Alt+Q
-    for LibreOffice; Alt+G puts a picture in, Alt+Y a table.
+    PDF (Ctrl+P) is how a document is printed: the pages as the window shows
+    them, the fonts inside the file. Alt+V saves for Word, Alt+Q for
+    LibreOffice; Alt+G puts a picture in, Alt+Y a table, Alt+R a table row.
+    Ctrl+G goes to a page, Alt+M and Alt+O indent more and less, Alt+K
+    strikes through, Alt+Z asks for a size.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)

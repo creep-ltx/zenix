@@ -97,8 +97,8 @@ NOTES
     The console has no mouse and no clipboard shared between programs:
     Ctrl+C and Ctrl+V copy and paste inside Sumi, between its tabs. The
     Help key is Insert here (F1 is the help). The
-    console is Latin-1: a UTF-8 file is shown and kept as UTF-8, its
-    characters beyond Latin-1 shown as stand-ins.
+    console is UTF-8: a character its font lacks shows as a small box or
+    a look-alike, and a file is kept in its own encoding.
     Saving through a symbolic or hard link replaces the link with the new
     file and leaves its target as it was; edit the target itself. A
     path is at most 255 bytes (PATH_MAX). Some messages keep the AmigaOS

@@ -39,7 +39,7 @@ DESCRIPTION
     Nothing in a message or from a server can move the cursor or change
     the screen: control characters, escape sequences (also C1 ones such
     as U+009B) and bidirectional overrides are dropped before anything is
-    shown, file names of attachments lose '/', '\' and ':'.
+    shown, and '/', '\' and ':' in an attachment's file name become '_'.
 
     Writing: m a new message, r a reply (to Reply-To, else From), g a
     reply to everyone (To and Cc, without you), f forward. mail starts
@@ -50,9 +50,9 @@ DESCRIPTION
     asks: y send, e edit again, q drop it. A draft not changed is not
     sent. The message goes out as UTF-8 (quoted-printable when it is not
     ASCII), names and subjects outside ASCII as RFC 2047 words, Bcc only
-    to the server, never in the message; a copy is appended to the
-    "sent" folder (IMAP). A message that cannot be sent is said, and you
-    may try again or edit it.
+    to the server, never in the message; with the setting "sent" a copy
+    is appended to that folder (IMAP). A message that cannot be sent is
+    said, and you may try again or edit it.
 
     mail -s sends TEXT from standard input to the ADDRESSes with the
     SUBJECT, through the settings' SMTP server, with no screen (the
@@ -77,8 +77,8 @@ DESCRIPTION
     "Remember the password" is ticked; keyring(1)), else mail asks for
     it (not shown as you type). Sending uses the same unless smtp_user,
     smtp_password or smtp_passcmd say otherwise (with smtp_user, the
-    keyring's entry for that user and the SMTP server). A refused
-    password is asked again.
+    keyring's entry for that user and the SMTP server). After the server
+    refused a password, wherever it came from, the next try asks for it.
 
     A lost connection (the server's idle limit) is made again at the
     next key.
@@ -151,7 +151,8 @@ FILES
         limit N            the newest messages in the index (300;
                            10-5000)
         plain_auth on|off  send the password without TLS (off)
-        An unknown setting is an error, with its line.
+        An unknown setting is an error, with its line. So are imap and
+        pop together. The file is at most 8 KB.
     ~/.config/mail/keys
         the keys (KEYS above)
     ~/.config/mail/draft-PID
@@ -163,9 +164,11 @@ FILES
 
 EXIT STATUS
     0 at the end (mail -s: the message was taken); 1 when mail -s could
-    not send; 2 for a wrong option or setting, a settings file others may
-    read or change, no server, or when the keys or the screen are not a
-    terminal. Help is on ?, F1 and Help.
+    not send; 2 for a wrong option or setting, a control character in
+    mail -s's SUBJECT or ADDRESS, a settings file that is not yours or
+    that others may change (or read, with a password in it), no server,
+    no HOME, or when the keys or the screen are not a terminal. Help is
+    on ?, F1 and Help.
 
 NOTES
     What stood on the screen before is there again when
@@ -178,7 +181,8 @@ NOTES
     read marks. A message's text over 1 MB is cut and said. Dates
     are local time (date(1)) whatever the sender's zone, but "all headers"
     shows them as they came; a message sent carries local time and its
-    offset. Never run on the real A1200 yet.
+    offset. At most 200 folders are listed and a message goes to at most
+    50 recipients. Never run on the real A1200 yet.
     DESIGN D59 (docs/d59-mail.md).
 
 SEE ALSO

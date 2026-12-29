@@ -26,6 +26,7 @@ struct fxc {
     int (*ask)(int kind, const char *text, const char *note, char *buf, int cap);  /* note: "the saved password
                                          * was refused" and the like, or 0 */
     void (*prog)(u32 done, u32 total);  /* a copy's progress; may be 0 */
+    int typed;                          /* (the caller's) a password was typed already: the ask hook first, not the keyring */
     int remember;                       /* (set by the ask hook) a password the server accepts is saved */
     /* ---- the connection's ---- */
     int up;                             /* connected and logged in */

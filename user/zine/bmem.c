@@ -43,7 +43,7 @@ u32 zm_alloc(u32 size, u32 attrs)
     if (!size || n < size)
         return 0;
     for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
-        if ((h->attrs & req) != req)
+        if ((h->attrs & req) != req || h->free < n)  /* (too little in all: its chunks are not walked) */
             continue;
         u32 r = hdr_alloc(h, n, attrs);
         if (!r)
@@ -90,16 +90,19 @@ static void hdr_free(struct zmh *h, u32 p, u32 n)
 }
 
 
-/* FreeMem's part: 0, or -1 when no header holds the block (the build says so) */
-int zm_free(u32 p, u32 size)
+/* FreeMem's part: 0, or -1 when no header (h: the block's own, already looked up) holds the block (the build says so) */
+int zm_free_in(struct zmh *h, u32 p, u32 size)
 {
     u32 n = (size + (p & 7) + 7) & ~7u;
     p &= ~7u;
-    struct zmh *h = zm_header_of(p, n);
-    if (!h)
+    if (!h || p < h->lower || p >= h->upper || n > h->upper - p)
         return -1;
     hdr_free(h, p, n);
     return 0;
+}
+int zm_free(u32 p, u32 size)
+{
+    return zm_free_in(zm_header_of(p & ~7u, 1), p, size);
 }
 
 /* Allocate(memHeader a0, byteSize d0) (-186), Deallocate(memHeader a0, memoryBlock a1, byteSize d0) (-192): a

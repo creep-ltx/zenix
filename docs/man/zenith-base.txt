@@ -43,8 +43,8 @@ DESCRIPTION
     from the cursor on, new records after the last.
 
     The form (F7) shows one record, a field a row, in the fields' order;
-    Alt+Down and Alt+Up are the next and the previous record, Ctrl+N a
-    new one.
+    Alt+Down and Alt+Up are the next and the previous record, Ctrl+N a new
+    one. F10 shows or hides the tools.
 
     Order. Alt+S sorts the rows by the cursor's field, Alt+Z the other
     way round (empty fields are last both ways; texts without regard to
@@ -85,7 +85,8 @@ OPTIONS
     -K          print the built-in keys and their actions
 
 EXIT STATUS
-    0, or 1 when there is no desktop; 2 for a wrong command line.
+    0, or 1 when there is no desktop, window or memory; 2 for a wrong
+    command line.
 
 FILES
     NAME.zbase                      a database (docs/frozen-interfaces.md)
@@ -103,10 +104,11 @@ FILES
                 sheets and PDF (with zenith-sheet's parts files and pdf)
 
 NOTES
-    Limits: a file of 2 GB; 32 tables; 64 fields a table; a text of
-    32,767 bytes; a record of 66,000 bytes; 64 kept queries of 8
-    conditions; totals of 2,000 groups; names of 31 bytes. Texts sort by
-    their first 40 bytes. A link's column sorts by the text it shows.
+    Limits: a file of 2 GB; 32 tables; 64 fields a table; a text of 32,767
+    bytes; a record of 66,000 bytes; 64 kept queries of 8 conditions; totals
+    of 2,000 groups; names of 31 bytes; a choice field's list of 2,000
+    bytes. Undo keeps 256 KB of changes, the oldest going first. Texts sort
+    by their first 40 bytes. A link's column sorts by the text it shows.
 
     Safety: before a page of the file is changed its old contents are
     written to the journal and synced; a journal found at opening is

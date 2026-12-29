@@ -133,21 +133,21 @@ def serial(sp, fp, pcuser):
     # sftp: the host key asked on the terminal (yes), the key logs in, a batch of commands
     s += send("sftp -b tt/s1.txt -P %s %s@10.0.2.2; echo st-$?-x" % (sp, pcuser)) + ["wait continue connecting 900"]
     s += send("yes") + ["wait st-[0-9]*-x 900"]
-    s += mark(2, "cmp up.bin back.bin && echo same-1")
+    s += mark(2, "cmp up.bin back.bin && echo same-$((1+40))")
     # ftp: the password asked on the terminal; the batch stops at the get of a missing file (status 1)
     s += send("ftp -b tt/f1.txt -P %s -u tester 10.0.2.2; echo st-$?-x" % fp) + ["wait password: 600"]
     s += send(FTP_PW) + ["wait st-[0-9]*-x 900"]
-    s += mark(3, "cmp up.bin fback.bin && echo same-2")
+    s += mark(3, "cmp up.bin fback.bin && echo same-$((2+40))")
     # ftps: AUTH TLS and PROT P (the data connections in TLS through the helper too)
     s += send("ftp -s -b tt/f2.txt -P %s -u tester rsa.test; echo st-$?-x" % fp) + ["wait password: 900"]
     s += send(FTP_PW) + ["wait st-[0-9]*-x 1800"]
-    s += mark(4, "cmp up.bin tls.bin && echo same-3")
+    s += mark(4, "cmp up.bin tls.bin && echo same-$((3+40))")
     # the desktop: zenith-transfer (FTP, then SFTP)
     s += send("sudo /bin/ztgallery -fb %dx%dx4 -s /root/tt/s.txt" % (W, H)) + ["wait password for user 60", "sleep 1"]
     s += send(LOGIN_PW) + ["wait zenith: leaving 9000", "sleep 8"]
     # the terminal's ftp takes the password zenith-transfer saved
     s += mark(5, "ftp -b tt/f3.txt -P %s -u tester 10.0.2.2 < /dev/null; echo st-$?-x" % fp, 600)
-    s += mark(6, "ls -l gui gui/newdir; keyring list; cat .config/zenith-transfer/settings; cmp gui/moved.bin up.bin && echo same-4")
+    s += mark(6, "ls -l gui gui/newdir; keyring list; cat .config/zenith-transfer/settings; cmp gui/moved.bin up.bin && echo same-$((4+40))")
     s += ["sleep 2", "shot end"]
     print("\n".join(s))
 
@@ -175,17 +175,17 @@ def checks(out, serial_path, srv):
     check(len(st) >= 1 and st[0] == "0", "sftp's batch ended with status 0 (%s)" % st[:1])
     check("ED25519 key fingerprint is SHA256:" in log, "sftp: the unknown host's key asked on the terminal")
     check(rd("sftproot", "zdir", "moved.bin") == up, "sftp: put, rename: the file on the server byte for byte")
-    check("same-1" in a2, "sftp: get: the file back byte for byte")
+    check("same-41" in a2, "sftp: get: the file back byte for byte")
     check(re.search(r"^-rw-r--r-- +%d .* moved\.bin" % len(up), log, re.M) is not None, "sftp: ls -l (mode, size, name)")
     check(re.search(r"sftp: nothing-here: [Nn]o such file", log) is not None, "sftp: -rm of a missing file said, the batch went on")
     a3 = after(log, 3)
     check(len(st) >= 2 and st[1] == "1", "ftp's batch stopped at the failing get: status 1 (%s)" % st[1:2])
     flog = open(os.path.join(srv, "ftp.log"), errors="replace").read() if os.path.exists(os.path.join(srv, "ftp.log")) else ""
-    check("same-2" in a3 and "> RNFR up.bin" in flog and "> RNTO f.bin" in flog, "ftp: put, get byte for byte, rename "
+    check("same-42" in a3 and "> RNFR up.bin" in flog and "> RNTO f.bin" in flog, "ftp: put, get byte for byte, rename "
           "(f.bin is fetched by ftps below, then renamed and deleted by zenith-transfer)")
     check(re.search(r"^ftp: missing\.bin: 550 ", log, re.M) is not None, "ftp: the server's refusal said")
     a4 = after(log, 4)
-    check(len(st) >= 3 and st[2] == "0" and "same-3" in a4 and rd("ftproot", "fdir", "tlsup.bin") == up,
+    check(len(st) >= 3 and st[2] == "0" and "same-43" in a4 and rd("ftproot", "fdir", "tlsup.bin") == up,
           "ftps: AUTH TLS, PROT P: a get and a put byte for byte")
     check("> PROT P (TLS)" in flog and "> RETR f.bin (TLS)" in flog, "ftps: the commands went over TLS")
     check("PASS made-up" not in flog and FTP_PW not in log, "the FTP password never on the console or in the log")
@@ -215,7 +215,7 @@ def checks(out, serial_path, srv):
     check("st-0-x" in a5 and "password:" not in a5, "the terminal's ftp took the password zenith-transfer saved")
     a6 = after(log, 6)
     check(re.search(r"ftp\s+tester\s+10\.0\.2\.2", a6) is not None, "keyring list: the ftp entry")
-    check("same-4" in a6, "the SFTP download byte for byte")
+    check("same-44" in a6, "the SFTP download byte for byte")
     check(re.search(r"^last sftp://\S+@rsa\.test:\d+", a6, re.M) is not None and FTP_PW not in a6,
           "the settings: the last server, no password")
     for f in ("ftp", "download", "dragged", "again", "hostkey", "sftp", "sftpget"):

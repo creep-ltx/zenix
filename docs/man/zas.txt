@@ -60,8 +60,8 @@ DESCRIPTION
     shared code.
 
 OPTIONS
-    -o object        the file to write; nothing is written (and an old
-                     file of that name is removed) when there was an error
+    -o object        the file to write; when assembling fails nothing is
+                     written and an old file of that name is removed
     -m68000 ... -m68060, -mcpu=68020 ...
                      the CPU (default 68020 with a 68881 and a 68851;
                      -m68020-60 is -m68020, as gcc's code for it is)
@@ -73,6 +73,8 @@ OPTIONS
                      registers also without %
     -I dir           look for .include and .incbin files in dir too
     -v               print the object's sizes at the end
+    -g, --gdwarf*, --traditional-format, -W, --no-warn
+                     accepted and ignored
     --version        the system's series (x.y, as 0.2); the package's
                      own x.y.z is in zpkg -Q devel
 
@@ -91,8 +93,9 @@ EXIT STATUS
 NOTES
     GNU as's syntax only: Motorola's (Devpac, vasm: dc.l, xdef, $ hex,
     registers without %) is not read. No C preprocessor: a .S file needs
-    cpp first (on the PC, gcc -E). No common symbols (.comm; use .bss or
-    .lcomm), no section groups, no listing. The output is big-endian
+    cpp first (on the PC, gcc -E). No global common symbols (.comm only
+    for a .local symbol, as gcc writes it; else use .bss or .lcomm), no
+    section groups, no listing. The output is big-endian
     ELF32 with RELA relocations: R_68K_32, 16, 8, PC32, PC16, PC8,
     GOT32O, GOT16O, GOT8O, PLT32, PLT16, PLT8.
 

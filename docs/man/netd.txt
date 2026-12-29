@@ -65,9 +65,9 @@ DESCRIPTION
     batches; netd rings it (a byte on a pipe) when it has work. When a
     driver ends, netd logs it ("net: eth0: /sbin/net/a2065 (pid N)
     ended, status S"), takes the interface down and starts the driver
-    again (after 0, 0, 1, 2, 4 seconds); the fifth end within a minute
-    gives the driver up until ifup. The kernel stops the card (the
-    driver's quiesce program) whenever a driver or netd ends, before
+    again (at once, then after 1, 2 and 4 seconds); the fifth end within
+    a minute gives the driver up until ifup. The kernel stops the card
+    (the driver's quiesce program) whenever a driver or netd ends, before
     any of their memory is freed ("drv: claim of ... released" in the
     log). An "inet dhcp" stanza asks a DHCP server for its address,
     netmask, gateway and name servers; DHCP's name servers are used
@@ -98,7 +98,9 @@ NOTES
     (but those of a card probe's driver that has not found its card). The
     kernel log is also copied to the serial port, so a serial console
     shows these lines too. Drivers are polled (no interrupts yet); no ARP
-    probe of a DHCP address.
+    probe of a DHCP address. At most 4 interfaces, 64 names in
+    /etc/hosts and 2 name servers; a configuration file over 16 KB is
+    not read.
 
 SEE ALSO
     ifconfig(8), route(8), ping(1), netstat(1), nettest(1), boot(8)

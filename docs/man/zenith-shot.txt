@@ -40,7 +40,7 @@ OPTIONS
     -w      the window with the keyboard at once
     -r      a region at once
     -d SECONDS
-            wait first (0-3600)
+            with -s, -w or -r: wait first (0-3600)
     -o FILE
             with -s, -w or -r: saved as FILE, no window
     -at X Y

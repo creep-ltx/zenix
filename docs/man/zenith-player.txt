@@ -19,24 +19,25 @@ DESCRIPTION
     320 x 180), 256 colours, compressed in 4 x 4 blocks that a 68020
     decodes with a few instructions each, and 4-bit ADPCM or 8-bit sound.
 
-    The window: the picture (doubled when it fits), then a bar for
-    messages, then Play/Pause, the time, the seek slider, the volume,
-    Open and Full. Full shows the picture over the whole screen at the
-    largest whole size that fits; a click or Esc goes back.
+    The window: the picture (on a 68040, 68060 or Emu68 doubled when it
+    fits, else at its own size; x switches), then a bar for messages, then
+    Play/Pause, the time, the seek slider, the volume, Open and Full. Full
+    shows the picture over the whole screen at the largest whole size that
+    fits, up to 4 times; a click or Esc goes back.
 
-    The sound is the clock: the pictures follow it, and a picture that
-    is late is skipped (decoded, not shown) rather than the sound. A
-    stream starts when about 1.5 s are there and waits ("buffering") when
-    the network cannot keep up. Seeking goes to the key picture at or
-    before the place (every 2-4 s); in a stream it asks the server for
-    that part of the file (an HTTP Range); a server that sends only whole
-    files is read again up to the place.
+    The sound is the clock: the pictures follow it, and a picture that is
+    late is skipped (decoded, not shown) rather than the sound. A stream
+    starts when about 1 s is there and waits ("buffering") when the network
+    cannot keep up. Seeking goes to the key picture at or before the place
+    (every 2-4 s); in a stream it asks the server for that part of the file
+    (an HTTP Range); a server that sends only whole files is read again up
+    to the place.
 
 OPTIONS
     FILE        a .zmv, .wav, .8svx or .aiff file
     URL         http://HOST[:PORT]/PATH of a .zmv file
     -f          start in full screen
-    -x          the picture at its own size in the window (x switches)
+    -x          the picture doubled in the window if it fits (x switches)
     -v          what it does, on standard output, and at the end the
                 pictures shown, dropped, skipped and refused, the time a
                 picture took to decode and to show, how late each half of

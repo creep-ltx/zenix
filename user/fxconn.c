@@ -106,7 +106,7 @@ static const char *kuser(struct fxc *c)
 /* the n-th password question of this login (n 0: the first) into pw -> 0, -1 not answered */
 static int password(struct fxc *c, int n, const char *prompt)
 {
-    if (n == 0) {
+    if (n == 0 && !c->typed) {
         int r = zkr_get(fxc_svc(c), kuser(c), c->host, c->pw, sizeof c->pw);
         if (r > 0) { c->pw_src = 1; sayf(c, "the password from the keyring"); return 0; }
     }

@@ -57,7 +57,9 @@ KEYS (the defaults; every one can be changed, FILES)
     =, Ctrl+G                    about the file
     h, F1                        the keys as bound now
     q                            quit
-    Esc                          stop (following, a number)
+    r, Ctrl+R                    draw everything again
+    Esc                          stop (following, a number), or take
+                                 the search's marks off
     A number typed first counts: 5 Space goes five pages on.
 
 FILES
@@ -77,12 +79,14 @@ EXIT STATUS
     used.
 
 NOTES
-    Maki does not replace less and more: all three are there. The console
-    has no mouse (the wheel) and no resize. Ctrl+C is a key here, never
-    a signal: a long search cannot be stopped by it.
+    Maki does not replace less and more: all three are there. There is no
+    mouse (so no wheel). A terminal window's new size is followed (the
+    text console never changes size). Ctrl+C is a key here, never a
+    signal: a long search cannot be stopped by it.
     A soft link in a directory's list shows as what it points to. Some
     messages keep the AmigaOS words of the original. A path is at most
-    255 bytes (PATH_MAX).
+    255 bytes (PATH_MAX). Of one line only the first 32 KB are shown,
+    and at most 32 files are taken; nothing says so.
     Memory on the stock A1200 (80 x 32): about 115 KB of its own and 68 KB
     of code shared by every Maki running (measured in FS-UAE,
     tools/maki-test.sh); its buffers grow with the longest line shown

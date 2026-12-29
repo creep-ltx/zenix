@@ -40,22 +40,21 @@ DESCRIPTION
     finds the next, All replaces every one (one undo step each); Aa
     makes case matter. Go to line: Ctrl-G. Esc closes the bar.
 
-    Build and Run: F7 builds in the file's folder - make where a
-    Makefile is there or in a parent folder up to your home, else tcc
-    for a C file (tcc -o NAME FILE), sh -n for a shell script (a syntax
-    check), zas for an assembler file. The output fills a pane at the
-    bottom; its FILE:LINE: lines are errors: they are marked on their
-    lines with the message after the line's end, F8 and Shift-F8 go to
-    the next and the previous, a click on one goes there. F5 runs the
-    program in the pane (C: built first when the program is older than
-    the file; make run with a Makefile; a Lua file through zenith-lua
-    when the package zenith-dev is there, else lua; sh FILE); Esc or F5
-    again stops it. Shift-F5 runs it in a zenith-term window instead,
-    for programs that read the keyboard. Shift-F7 debugs: make debug with
-    a Makefile, else the C file built with tcc -g and opened in
-    zenith-debug(1). Build -> New Zenith app... asks for a folder and a
-    name in the file chooser, runs zenith-new(1) there and opens the new
-    program's main.c (the package zenith-dev; DESIGN D74).
+    Build and Run: F7 builds in the file's folder - make where a Makefile is
+    there or in a parent folder up to your home, else tcc for a C file (tcc
+    -o NAME FILE), sh -n for a shell script (a syntax check), zas for an
+    assembler file. The output fills a pane at the bottom; its FILE:LINE:
+    lines are errors: they are marked on their lines with the message after
+    the line's end, F8 and Shift-F8 go to the next and the previous, a click
+    on one goes there. F5 runs the program in the pane (C: a program older
+    than the file is built first, and F5 again runs it; make run with a
+    Makefile; a Lua file through zenith-lua when the package zenith-dev is
+    there, else lua; sh FILE); Esc or F5 again stops it. Shift-F5 runs it in
+    a zenith-term window instead, for programs that read the keyboard.
+    Shift-F7 debugs: make debug with a Makefile, else the C file built with
+    tcc -g and opened in zenith-debug(1). Build -> New Zenith app... asks
+    for a folder and a name in the file chooser, runs zenith-new(1) there
+    and opens the new program's main.c (the package zenith-dev; DESIGN D74).
 
     The window's menus are in the panel: File (with the recent files),
     Edit, View (word wrap, line numbers, the current line, the tab
@@ -93,6 +92,7 @@ FILES
             (yes), current-line yes|no (yes)
     ~/.config/zenith-edit/session   the window's size and the open files
     ~/.config/zenith-edit/recent    the last 12 files opened or saved
+            (the menu shows ten)
     /usr/share/zenith-edit/syntax/  the languages: index (a language a
             line: NAME, then .EXT endings, whole file names, /PATH
             prefixes, ~/PART parts of a home's path, #!WORD the first
@@ -106,20 +106,19 @@ FILES
             read first
 
 NOTES
-    The cursor blinks for ten seconds after the last key or click and
-    then stays on; the editor then sleeps until something happens.
-    A file that is not valid UTF-8 is read as Latin-1 and saved as
-    Latin-1 (a character it cannot hold refuses the save, saying the
-    line); a file whose lines all end in CR LF is saved so; a file with
-    a NUL byte is not text and is not opened; at most 64 MB. Saving
-    writes NAME.new~ and renames it over NAME (the old file stays whole
-    if the disk is full), keeping the mode. A line longer than 64 KB
-    shows its first 64 KB. Syntax colours come from the theme
-    (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At
-    most 16 files are open. Not built: a side panel of the folder's
-    files (the Open window and the tabs do that), the mouse wheel (Zenix
-    has none yet). Times on a PiStorm A1200's card:
-    docs/d70-zenith.md section 31.
+    The cursor blinks for ten seconds after the last key or click and then
+    stays on; the editor then sleeps until something happens. A file that is
+    not valid UTF-8 is read as Latin-1 and saved as Latin-1 (a character it
+    cannot hold refuses the save, saying the line); a file whose lines all
+    end in CR LF is saved so; a file with a NUL byte is not text and is not
+    opened; at most 64 MB. Saving writes NAME.new~ and renames it over NAME
+    (the old file stays whole if the disk is full), keeping the mode. A line
+    longer than 64 KB shows its first 64 KB. Syntax colours come from the
+    theme (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At
+    most 16 files are open. The output pane keeps its last 400 lines; at
+    most 24 errors are marked. Not built: a side panel of the folder's files
+    (the Open window and the tabs do that), the mouse wheel (Zenix has none
+    yet). Times on a PiStorm A1200's card: docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), zenith-term(1), tcc(1), make(1), edit(1)

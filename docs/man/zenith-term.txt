@@ -5,7 +5,7 @@ NAME
 
 SYNOPSIS
     zenith-term [-v] [-r ROWS] [-c COLUMNS] [-p X,Y] [-t TITLE]
-                [-f FONT SIZE] [-m | -e COMMAND [ARGUMENTS]]
+                [-f FONT SIZE] [-H] [-m | -e COMMAND [ARGUMENTS]]
     zenith-term -K
 
 DESCRIPTION
@@ -48,7 +48,8 @@ DESCRIPTION
 OPTIONS
     -c COLUMNS    columns (20-252; default the setting's, else 80)
     -r ROWS       rows (4-100; default the setting's, else 25); both at
-                  most what the screen holds
+                  most what the screen holds. Giving either -c
+                  or -r ignores the settings' size.
     -p X,Y        the window's place
     -t TITLE      the first tab's title
     -f FONT SIZE  the font: "topaz 8" the 8 x 8, a TrueType font's name in
@@ -82,7 +83,7 @@ KEYS
     prev-tab, tab N, copy, paste, line-up, line-down, page-up,
     page-down, top, bottom, font-larger, font-smaller, font, size CxR,
     new-window, keys; ACTION none takes a key away. The panel's menus
-    (the right button) have the same.
+    (the right button) have the main ones.
 
 EXIT STATUS
     0 when the last tab's program ended or the window was closed, 1 when

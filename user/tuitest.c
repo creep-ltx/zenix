@@ -384,7 +384,8 @@ int main(int argc, char **argv)
     check("closed: cooked", cooked(), "");
     if (readgrid() == 0) {
         check("closed: the cursor shown", (grid.flags & CONRD_CURSOR) != 0, "");
-        checkt("closed: the screen cleared", 1, 0, "                            ");
+        const char *now = text(1, 0, 28);
+        check("closed: the text before is back", strncmp(now, "tuitest", 7) && strspn(now, " ") < strlen(now), now);     /* (D14 12) */
     }
     check("tui_wait after tui_close: TE_END", tui_wait(&e, -1, 0, NULL) == 1 && e.type == TE_END, "");
     unsigned m2 = mymem();

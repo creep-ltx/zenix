@@ -66,6 +66,7 @@ const zu8 *zl_fmt(const char *f, const zu8 *d, zput put, void *u);
 extern struct zlist *zm_list;
 zu32 zm_alloc(zu32 size, zu32 attrs);           /* first fit in the headers whose attributes match; 0 if none */
 int zm_free(zu32 p, zu32 size);                 /* 0, or -1: in no header (the caller says so); AN_FreeTwice alerts */
+int zm_free_in(struct zmh *h, zu32 p, zu32 size);      /* ... in the header that holds p (0: none) */
 struct zmh *zm_header_of(zu32 p, zu32 n);
 zu32 c_Allocate(struct zmh *h, zu32 size);
 void c_Deallocate(struct zmh *h, zu32 p, zu32 size);
