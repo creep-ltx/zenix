@@ -1015,6 +1015,32 @@ static void __attribute__((noinline)) check_old_look(void)
        rpx(wr, 18, 5) == 0 && rpx(wr, 177, 5) == 0 && rpx(wr, 190, 6) == 0, rpx(wr, 3, 3) << 8 | rpx(wr, 7, 5) << 4 | rpx(wr, 18, 5), pn[2] << 4 | pn[5]);
     C(Int, -696, _r[A0] = s, _r[A1] = dri), C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
+/* a window's size changed by its program (23.61, measured on 3.1): one without a size gadget may be any size, one with it is
+ * held to its limits; on the desktop and on a screen of its own */
+static void __attribute__((noinline)) check_box(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000028, (u32)"Box", 0 };
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), z[4];
+    for (int i = 0; i < 4; i++) {
+        u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 100, 0x80000067, 50, i & 2 ? 0x80000070 : 1, s, 0x8000006B, i & 1 ? 0x100F : 0x100E,
+                     0x80000072, 80, 0x80000073, 40, 0x80000074, 200, 0x80000075, 90, 0 };
+        u32 w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt);
+        z[i] = 0;
+        if (!w)
+            continue;
+        C(Dos, -198, _r[D1] = 10);
+        C(Int, -486, _r[A0] = w, _r[D0] = 40, _r[D1] = 30, _r[D2] = 250, _r[D3] = 120);     /* ChangeWindowBox */
+        C(Dos, -198, _r[D1] = 25);
+        z[i] = *(u32 *)(w + 8);
+        C(Int, -288, _r[A0] = w, _r[D0] = (u32)-190, _r[D1] = (u32)-90);    /* SizeWindow */
+        C(Dos, -198, _r[D1] = 25);
+        z[i] = z[i] == (i & 1 ? 200u << 16 | 90 : 250u << 16 | 120) ? *(u32 *)(w + 8) : z[i];
+        C(Int, -72, _r[A0] = w);
+    }
+    C(Int, -66, _r[A0] = s);
+    ok("changed box", z[0] == (60u << 16 | 30) && z[1] == (80u << 16 | 40), z[0], z[1]);
+    ok("changed box, own screen", z[2] == (60u << 16 | 30) && z[3] == (80u << 16 | 40), z[2], z[3]);
+}
 /* a backdrop window as big as its screen, the screen's title bar in front of it (23.51): what the program draws on the
  * screen itself stays when the window is drawn on, and the window's drawing does not reach the bar */
 static void __attribute__((noinline)) check_bar(void)
@@ -1434,7 +1460,7 @@ int gmain(void)
     check_old();
     check_oldprop();
     check_small();
-    check_insert(), check_onepic(), check_old_look(), check_bar();
+    check_insert(), check_onepic(), check_old_look(), check_box(), check_bar();
     check_registers();
     check_traps();
     check_input();

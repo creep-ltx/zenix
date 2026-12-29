@@ -1922,6 +1922,12 @@ static void win_gone(struct zw *w)
     refresh(s, r);
     direct_on(s);
 }
+static void allow(u16 *lo, u16 *hi, int v)
+{
+    if (*lo && *lo == *hi) *lo = *hi = (u16)v;
+    else if (*lo > v) *lo = (u16)v;
+    else if (*hi && *hi < v) *hi = (u16)v;
+}
 static void move_to(struct zw *w, int x, int y, int W, int H)  /* a new place and size; the area it left painted */
 {
     struct zs *s = w->s;
@@ -1930,10 +1936,9 @@ static void move_to(struct zw *w, int x, int y, int W, int H)  /* a new place an
     int sized = W && H && (W != w->w || H != w->h);
     w->x = (s16)x, w->y = (s16)y;
     if (sized) {
-        if (w->minw && W < w->minw) W = w->minw;
-        if (w->minh && H < w->minh) H = w->minh;
-        if (w->maxw && W > w->maxw) W = w->maxw;
-        if (w->maxh && H > w->maxh) H = w->maxh;
+        if (W > s->w) W = s->w;         /* (23.61: the program's own wish; the runtime has held it to the limits a */
+        if (H > s->h) H = s->h;         /*  window with a size gadget has. A fixed size becomes the new one) */
+        allow(&w->minw, &w->maxw, W), allow(&w->minh, &w->maxh, H);
         w->w = (u16)W, w->h = (u16)H;
     }
     clamp_place(w);

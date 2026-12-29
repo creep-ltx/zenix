@@ -1209,11 +1209,22 @@ u32 g_WindowLimits(u8 *w, s32 a, s32 b, u32 c, u32 d)
     return 1;
 }
 /* SizeWindow, ChangeWindowBox: the new size asked of the desktop (WS_SIZE; zdesk decides), NEWSIZE when it comes */
+/* (the window's limits hold only one with a size gadget, measured on 3.1: 23.61) */
+static s32 inlim(u8 *w, s32 v, u32 lo, u32 hi)
+{
+    if (!(P32(w, WD_Flags) & WFLG_SIZEGADGET))
+        return v;
+    if (v < P16(w, lo)) return P16(w, lo);
+    return P16(w, hi) && v > P16(w, hi) ? P16(w, hi) : v;
+}
 void g_SizeWindow(u8 *w, s16 dx, s16 dy)
 {
     struct gw *g = gx_gw_of(w);
-    if (g && g->id)
-        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)(g->cw + dx) << 16 | (u16)(g->ch + dy), 0);
+    if (!g || !g->id)
+        return;
+    s32 W = inlim(w, g->cw + dx, WD_MinWidth, WD_MaxWidth), H = inlim(w, g->ch + dy, WD_MinHeight, WD_MaxHeight);
+    if (W > 0 && H > 0)
+        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u16)H, 0);
 }
 /* ChangeWindowBox(window a0, left d0, top d1, width d2, height d3) (V36): place and size in one request (14.2,
  * review 6); an older desktop without WS_PLACE: the size only */
@@ -1224,6 +1235,7 @@ void g_ChangeWindowBox(u8 *w, s16 x, s16 y, s16 W, s16 H)
         return;
     if (W < 1 || H < 1 || W > 4095 || H > 4095)
         return;
+    W = (s16)inlim(w, W, WD_MinWidth, WD_MaxWidth), H = (s16)inlim(w, H, WD_MinHeight, WD_MaxHeight);
     if (gx_wreq(g, DPY_WIN_SET, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
         gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u32)H, 0);
 }

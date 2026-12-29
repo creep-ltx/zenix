@@ -1087,6 +1087,21 @@ void win_close(int s)
     }
 }
 
+/* a guest's own wish for a size is within its limits from now on: a fixed size becomes the new one (23.61: a window
+ * without a size gadget may be any size its program says; the runtime holds the others to theirs) */
+static void allow1(u16 *lo, u16 *hi, int v)
+{
+    if (*lo && *lo == *hi) *lo = *hi = (u16)v;
+    else if (*lo > v) *lo = (u16)v;
+    else if (*hi && *hi < v) *hi = (u16)v;
+}
+void win_allow(struct win *w, int iw, int ih)
+{
+    if (iw < 1 || ih < 1)
+        return;
+    allow1(&w->minw, &w->maxw, iw);
+    allow1(&w->minh, &w->maxh, ih);
+}
 /* the frame's top left at x, y and the inside w x h; the inside's left edge on an 8-pixel column (D38 3.2) */
 void win_place(int s, int x, int y, int iw, int ih)
 {

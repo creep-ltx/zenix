@@ -4753,6 +4753,18 @@ gadget half there; the screen's own depth gadget is on pen 0 too. **Checks:** gc
 library). `ZINE_GTRACE` now says when address 4 has changed, and `ZINE_GDEBUG` what stands at an illegal instruction and on
 the stack. **Checks:** gcalls `insert at the end`.
 
+### 23.61 A window's size changed by its program (2026-12-29)
+
+`ChangeWindowBox` and `SizeWindow` are held to a window's limits (`WindowLimits`, `WA_MinWidth` and its like) only when it has a
+size gadget; without one a program may give its window any size (tried on AmigaOS 3.1). A guest window without a size gadget was
+fixed for the desktop too, so Tetrapuz, which opens a window of 16 x 17 and then makes it its real size, stayed that small.
+Now the runtime holds the windows with a size gadget to their limits, and what a guest asks for itself is within the desktop's
+limits from then on: a fixed window is fixed at its new size (the user still cannot size it). **Checks:** gcalls `changed box`,
+`changed box, own screen`.
+
+A program started as `zine -w ./NAME` got `./` in the name of its folder, which is a folder's name on an Amiga: Band did not find
+the libraries beside it. The name is given without it now.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

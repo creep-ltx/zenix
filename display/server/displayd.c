@@ -3129,6 +3129,7 @@ static int req(struct umsg *m)
             }
             int nx = (s16)(a[2] >> 16), ny = (s16)(a[2] & 0xFFFF);
             int nw = a[3] ? (int)(a[3] >> 16) : w->iw, nh = a[3] ? (int)(a[3] & 0xFFFF) : w->ih;
+            win_allow(w, nw, nh);
             if (wm_cl >= 0 && cl != wm_cl)
                 ev_wm(EV_WM_SIZE, w->id, 0, 0, nx, ny, nw, nh);
             else
@@ -3136,6 +3137,8 @@ static int req(struct umsg *m)
             return 0;
         }
         if (a[1] == WS_SIZE) {
+            if (w->kind == WK_GUEST)
+                win_allow(w, (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));
             if (wm_cl >= 0 && cl != wm_cl)
                 ev_wm(EV_WM_SIZE, w->id, 0, 0, w->fx, w->fy, (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));
             else

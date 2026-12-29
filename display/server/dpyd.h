@@ -212,6 +212,7 @@ void win_frame_rect(const struct win *w, struct rect *r);   /* the frame (border
 void win_inside(const struct win *w, struct rect *r);       /* the inside on the screen */
 int win_new(int cl, const struct dpywin *d);                /* -> slot, or -errno */
 void win_close(int slot);
+void win_allow(struct win *w, int iw, int ih);             /* a guest asks for a size: its limits let it through */
 void win_place(int slot, int x, int y, int w, int h);       /* move and/or resize */
 void win_stack(int slot, int back);
 void win_show(int slot, int show, int why);

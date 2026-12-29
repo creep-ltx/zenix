@@ -1592,6 +1592,12 @@ static char *amiga_name(const char *zp)
     char *a = (char *)gx_alloc(n, MEMF_PUBLIC);
     if (a)
         snprintf(a, n, "Zenix:%s%s%s", rel ? cwd + 1 : "", rel && cwd[1] ? "/" : "", rel ? zp : zp + 1);
+    for (char *d = a; d && *d; ) {      /* ("./" says nothing on an Amiga: a folder of that name) */
+        if (d[0] == '.' && d[1] == '/' && (d == a + 6 || d[-1] == '/'))
+            memmove(d, d + 2, strlen(d + 2) + 1);
+        else
+            d++;
+    }
     return a;
 }
 /* a WBArg for path: a lock on its folder and its last part (14.5) */

@@ -230,6 +230,7 @@ int main(int argc, char **argv)
     int c, edit = 0, upd = 0, changed = 0, ch[NSET] = { 0 };
     char w[240], ver[16] = "", nv[12];
     u32 n = 0, vn = 0;
+    zopt(argc, argv, USAGE);
     while ((c = zoptget(argc, argv, "eu", USAGE)) != -1) { if (c == 'e') edit = 1; else upd = 1; }
     argc -= zoptnext; argv += zoptnext;
     if ((edit && upd) || ((edit || upd) && argc) || argc % 2) zusage(USAGE);
