@@ -118,6 +118,11 @@ u32 gx_trace_c(u32 ret, const u32 *r)
         const char *fn = zl_name(libname[i], off);
         if (!fn)
             fn = zl_name40(libname[i], off);
+        static u8 said4;
+        u32 b4;
+        __asm__ volatile("move.l 4.w,%0" : "=d"(b4));
+        if (b4 != (u32)G.exec && !said4)        /* (a list's end written through a null pointer, most often) */
+            said4 = 1, dprintf(2, "zine: address 4 holds %x since the call before this one\n", b4);
         dprintf(2, "zine: trace %s %s(-%u) d0=%x d1=%x a0=%x a1=%x d2=%x d3=%x from %x\n", libname[i], fn && *fn ? fn : "?", off, r[0],
                 r[1], r[8], r[9], r[2], r[3], r[16]);     /* (r[15] the slot, r[16] the caller) */
         /* the name asked for: a file's or a library's (Open, Lock, LoadSeg: d1; OpenLibrary, OpenResource: a1) */
@@ -1311,6 +1316,12 @@ void gx_signal(int sig, u32 d1, u32 *f)
         gx_say("a jump to %x (from %x or %x, a6 %x)", pc, P32(r[15], 0), P32(r[15], 4), r[14]);
     if (gx_nowhere(pc))                 /* it jumped to where nothing is (a library that did not come, say): a fault, as the kernel's */
         sys_exit(139);
+    if (getenv("ZINE_GDEBUG") && !gx_nowhere(pc & ~1u)) {       /* what is there, and who came */
+        const u32 *i = (const u32 *)(pc & ~1u), *sp = (const u32 *)r[15];
+        gx_say("vector %d at %x: %08x %08x %08x; a0 %x a1 %x a2 %x a3 %x a4 %x a5 %x a6 %x", vec, pc, i[0], i[1], i[2], r[8], r[9],
+               r[10], r[11], r[12], r[13], r[14]);
+        gx_say("the stack at %x: %x %x %x %x %x %x %x %x", r[15], sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+    }
     if (vec >= 32 && gx_gone[0] && !gx_had_win && !had_scr)     /* (StormC's way out without its library) */
         sys_exit(139);                  /* a fault: zine says what was missing */
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :

@@ -983,6 +983,19 @@ static void check_onepic(void)
     ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
+/* Insert after the list's end, &lh_Tail: added last (23.60; written through its null successor it would be address 4) */
+static void __attribute__((noinline)) check_insert(void)
+{
+    static u32 l[4], a[4], b[4];
+    u32 was, now;
+    __asm__ volatile("move.l 4.w,%0" : "=d"(was));
+    l[0] = (u32)&l[1], l[1] = 0, l[2] = (u32)&l[0];
+    C(Sys, -246, _r[A0] = (u32)l, _r[A1] = (u32)a);
+    C(Sys, -234, _r[A0] = (u32)l, _r[A1] = (u32)b, _r[A2] = (u32)&l[1]);
+    __asm__ volatile("move.l 4.w,%0" : "=d"(now) : : "memory");
+    ok("insert at the end", now == was && l[0] == (u32)a && a[0] == (u32)b && b[0] == (u32)&l[1] && b[1] == (u32)a && l[2] == (u32)b && !l[1],
+       a[0], l[2]);
+}
 /* a screen without pens, the old look (23.59): the DrawInfo's pens are the screen's two; an active window's borders are filled
  * with BlockPen, their gadgets drawn in pen 0 */
 static void __attribute__((noinline)) check_old_look(void)
@@ -1421,7 +1434,7 @@ int gmain(void)
     check_old();
     check_oldprop();
     check_small();
-    check_onepic(), check_old_look(), check_bar();
+    check_insert(), check_onepic(), check_old_look(), check_bar();
     check_registers();
     check_traps();
     check_input();

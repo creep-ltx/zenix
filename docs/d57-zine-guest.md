@@ -4746,6 +4746,13 @@ DetailPen; an inactive one's borders are pen 0, all else BlockPen; the window's 
 DrawInfo's pens are the screen's two and 0 for BACKGROUNDPEN. ZINE drew shine on shine, so the close gadget was gone and the depth
 gadget half there; the screen's own depth gadget is on pen 0 too. **Checks:** gcalls `old look`.
 
+### 23.60 Insert after a list's end (2026-12-29)
+
+`Insert(list, node, &list->lh_Tail)` adds the node last on AmigaOS 3.1 (tried there). ZINE wrote the end's missing successor's
+`ln_Pred`, which is address 4: ExecBase was gone, and the program ended in a later call (EZP@ger, when it opened its second
+library). `ZINE_GTRACE` now says when address 4 has changed, and `ZINE_GDEBUG` what stands at an illegal instruction and on
+the stack. **Checks:** gcalls `insert at the end`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

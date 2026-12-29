@@ -43,6 +43,8 @@ void c_Insert(struct zlist *l, struct znode *n, struct znode *after)
         c_AddHead(l, n);
         return;
     }
+    if (!after->succ)                   /* the list's end (&lh_Tail): the last one, as on 3.1 */
+        after = after->pred;
     n->succ = after->succ;
     n->pred = after;
     after->succ->pred = n;
