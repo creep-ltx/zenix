@@ -14,8 +14,8 @@ typedef unsigned long u32;
 typedef unsigned short u16;
 typedef unsigned char u8;
 
-#define BM_VERSION "0.1b10"
-#define BM_DATE "25.12.2026"
+#define BM_VERSION "0.1b11"
+#define BM_DATE "29.12.2026"
 static const char version[] __attribute__((used, section(".text.start"))) = "$VER: bootmenu " BM_VERSION " (" BM_DATE ")";
 
 long bm_os(void *base, long lvo, long d0, long d1, long d2, long d3, long a0, long a1);
@@ -79,6 +79,9 @@ enum { A_PARTITION, A_RUN, A_SHELL };
 struct entry { char label[LINEMAX]; int action; char arg[LINEMAX]; };
 static struct entry entries[MAXENTRY];
 static int nentries, timeout = 5, defchoice, black, serial_off;
+/* the mouse buttons held at power-on, left and right: an entry's number, 0 the menu, B_AMIGAOS or B_ZENIX the first of these */
+enum { B_AMIGAOS = -1, B_ZENIX = -2 };
+static int button[2] = { B_AMIGAOS, B_ZENIX };
 static long out;
 
 /* the compiler copies initialised local arrays (the tag lists) with these */
@@ -105,7 +108,8 @@ static void copytrim(char *d, const char *s, int max)
 }
 static int atoi_(const char *s) { int n = 0; s = skipsp(s); while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0'; return n; }
 
-/* One line of S:BootMenu.conf: "timeout N", "default N", "background black|grey", "serial no|yes", or "LABEL = partition NAME | run COMMAND | shell".
+/* One line of S:BootMenu.conf: "timeout N", "default N", "background black|grey", "serial no|yes",
+ * "LMB amigaos|zenix|menu|N", "RMB ..." (the same), or "LABEL = partition NAME | run COMMAND | shell".
  * Anything else (blank lines, "#" comments, unknown words) is ignored, so an older menu reads a newer file. */
 static void conf_line(char *l)
 {
@@ -118,6 +122,14 @@ static void conf_line(char *l)
         const char *v = skipsp(l + 6);
         if (startswith(v, "no")) { serial_off = 1; return; }
         if (startswith(v, "yes")) { serial_off = 0; return; }
+    }
+    int b = startswith(l, "lmb") ? 0 : startswith(l, "rmb") ? 1 : -1;
+    if (b >= 0) {
+        const char *v = skipsp(l + 3);
+        if (startswith(v, "amigaos")) { button[b] = B_AMIGAOS; return; }
+        if (startswith(v, "zenix")) { button[b] = B_ZENIX; return; }
+        if (startswith(v, "menu")) { button[b] = 0; return; }
+        if (*v >= '1' && *v <= '9') { button[b] = atoi_(v); return; }
     }
     char *eq = l;
     while (*eq && *eq != '=') eq++;
@@ -744,6 +756,30 @@ static int note_entry(u32 kind)
     return -1;
 }
 
+/* the mouse button held (port 1): 0 left, 1 right, -1 none, or both (Kickstart's own Early Startup menu took those, and a
+ * mouse that is not there reads as none). Three looks over 40 ms, all the same. The right button's pin has to be driven high
+ * to be read: input.device's mouse driver does that when it has the pin, else it is done here (potgo.resource) */
+static int held(void)
+{
+    void *potgo = OpenResource("potgo.resource");
+    long pin = potgo ? bm_os(potgo, -6, 0x0C00, 0, 0, 0, 0, 0) & 0x0C00 : 0;        /* AllocPotBits: OUTLY, DATLY */
+    if (pin == 0x0C00) { bm_os(potgo, -18, 0x0C00, 0x0C00, 0, 0, 0, 0); Delay(1); } /* WritePotgo */
+    u32 was = 3;
+    for (int i = 0; i < 3; i++) {
+        if (i) Delay(1);
+        was &= (*(volatile u8 *)0xBFE001 & 0x40 ? 0u : 1u) | (CUSTOM(0x16) & 0x0400 ? 0u : 2u);     /* CIA-A; POTGOR */
+    }
+    if (pin) bm_os(potgo, -12, pin, 0, 0, 0, 0, 0);                                 /* FreePotBits */
+    return was == 1 ? 0 : was == 2 ? 1 : -1;
+}
+/* the entry the button held asks for, or -1: the menu */
+static int button_entry(void)
+{
+    int b = held(), n = b < 0 ? 0 : button[b];
+    if (n < 0) return note_entry(n == B_AMIGAOS ? BOOTNOTE_AMIGAOS : BOOTNOTE_ZENIX);
+    return n >= 1 && n <= nentries ? n - 1 : -1;
+}
+
 long bm_main(void)
 {
     DOSBase = OpenLibrary("dos.library", 37);
@@ -776,12 +812,16 @@ long bm_main(void)
         return 5;
     }
     if (defchoice < 0 || defchoice >= nentries) defchoice = 0;
+    int asked = note_entry(note_take()), b = button_entry();    /* reboot amigaos / bootzenix: no menu this time */
+    if (b >= 0) asked = b;                          /* a button held now says more than the note */
     menu_open();
     ser_open();
-    int asked = note_entry(note_take());            /* reboot amigaos / bootzenix: no menu this time */
     for (;;) {
         if (asked < 0) asked = choose();
         struct entry *e = &entries[asked];
+        /* Zenix reads a held left button as "no memory protection": give the hand five seconds to let go */
+        for (int i = 0; b >= 0 && e->action == A_RUN && i < 250 && !(*(volatile u8 *)0xBFE001 & 0x40); i++) Delay(1);
+        b = -1;
         ser_puts("Starting ");
         ser_putn(asked + 1);
         ser_puts("  ");

@@ -661,3 +661,12 @@ memory only while such a program is open; without the memory all works as before
 Asked whether to build a "choose the file" window: "Yeah, there's just the missing file window. We need to have that, but
 shouldn't that go into Zine and not into Sonnet?" (dictated: Zenith). So it is ZINE's own (`/lib/zine/need`, the command
 `zine add`), and Zenith only shows it (docs/d57-zine-guest.md 24).
+
+## 2026-12-29: the boot menu and the mouse buttons (partner)
+
+"I was thinking for the boot menu, [...] it would be nice to have the ability to hold, say, left mouse button to boot
+directly into Amiga OS, right mouse button to boot directly into Xenix, no mouse button to get directly, you know, it's
+default, you get the boot menu. It should be possible to configure in the settings and things like that." The names in the
+file are LMB and RMB (the partner's, "the Amiga way"); their form, a line each like `default N`, is ours: an older menu
+ignores such a line, where a mark at the end of an entry's line would become part of the partition's name
+(docs/man/bootmenu.txt).

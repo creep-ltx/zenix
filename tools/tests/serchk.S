@@ -2,10 +2,49 @@
 /* serchk: an AmigaOS program for tools/zenixboot-test.sh's boot menu setups (DESIGN D131). It says on the serial port
  * who has the port: misc.resource's two units (0: free, taken and given back here; else "taken"), the RBF interrupt's
  * enable bit and exec's RBF vector (IntVects[11]: data, code, node), so a run can compare them before and after the
- * menu. Assembled with HOG defined it takes MR_SERIALPORT and keeps it: a port somebody else has. Position
- * independent; tools/zenixboot-test.sh assembles it and wraps it as a one-hunk executable. */
+ * menu. Assembled with HOG defined it takes MR_SERIALPORT and keeps it: a port somebody else has. With HOLD=1 or 2 it
+ * holds the left or the right mouse button down instead. Position independent;
+ * tools/zenixboot-test.sh assembles it and wraps it as a one-hunk executable. */
     .text
 start:
+.ifdef HOLD                         /* a mouse button "held" until the reset: its line driven low by the chip itself */
+    .if HOLD == 1
+    bset    #6,0xBFE201             /* left: CIA-A's port A, bit 6 an output, 0 */
+    bclr    #6,0xBFE001
+    .else
+    movem.l %a2/%a6,-(%sp)          /* right: input.device's mouse driver drives the pin high in every frame, so it is */
+    move.l  4.w,%a6                 /* driven to 0 again at the end of every vertical blank, by a server that stays */
+    moveq   #HELDLEN,%d0
+    moveq   #1,%d1                  /* MEMF_PUBLIC */
+    jsr     -198(%a6)               /* AllocMem: never given back, the test ends in a reset */
+    move.l  %d0,%a1
+    move.l  %d0,%a2
+    lea     heldint(%pc),%a0
+    moveq   #HELDLEN/2-1,%d0
+1:  move.w  (%a0)+,(%a2)+
+    dbf     %d0,1b
+    lea     heldcode-heldint(%a1),%a0
+    move.l  %a0,18(%a1)             /* is_Code */
+    move.l  %a0,10(%a1)             /* ln_Name: any readable address */
+    move.l  %a1,-(%sp)
+    jsr     -636(%a6)               /* CacheClearU */
+    move.l  (%sp)+,%a1
+    moveq   #5,%d0                  /* INTB_VERTB */
+    jsr     -168(%a6)               /* AddIntServer */
+    movem.l (%sp)+,%a2/%a6
+    .endif
+    moveq   #0,%d0
+    rts
+heldint:
+    .long   0, 0
+    .byte   2, -127                 /* NT_INTERRUPT, after every other server */
+    .long   0, 0, 0
+heldcode:
+    move.w  #0xFB00,0xDFF034        /* POTGO: every pin an output, port 1's right button (DATLY) 0 */
+    moveq   #0,%d0
+    rts
+    .equ    HELDLEN, . - heldint
+.endif
     movem.l %d2-%d3/%a2-%a6,-(%sp)
     move.l  4.w,%a6
     lea     misc(%pc),%a1

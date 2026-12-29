@@ -23,6 +23,11 @@ DESCRIPTION
     number. When nothing is pressed, the default entry starts after the
     countdown; any key stops the countdown.
 
+    A mouse button held from power-on until the screen changes skips the
+    menu: the left one starts AmigaOS (the first "partition" entry), the
+    right one Zenix (the first "run ...zenixboot"). The file's LMB and
+    RMB lines choose something else.
+
     The same menu is on the serial port (THE SERIAL PORT below).
 
     An entry does one of three things:
@@ -101,6 +106,12 @@ S:BOOTMENU.CONF
                                     Workbench's colours, the default)
         serial no                   keep the menu off the serial port
                                     (yes: the default)
+        LMB amigaos                 what the left mouse button, held at
+                                    power-on, starts: amigaos (the
+                                    default), zenix, menu (nothing: the
+                                    menu), or an entry's number
+        RMB zenix                   the same for the right one (the
+                                    default: zenix)
         AmigaOS = partition DH0
         Zenix = run SYS:zenixboot
         Zenix (previous) = run SYS:zenixboot PREVIOUS
@@ -110,6 +121,12 @@ S:BOOTMENU.CONF
     ...zenixboot" entry.
 
 NOTES
+    The buttons are the mouse's in the Amiga's own port: a USB mouse is
+    not there yet when the menu starts. A button held wins over a note
+    (above). Zenix itself turns memory protection off when it finds the
+    left button held (zenixboot(8)): choose Zenix in the menu, then hold
+    it. With an LMB line that starts Zenix, the menu waits up to five
+    seconds for the button to be let go first.
     Needs Kickstart 2.04 or newer and a 68020 or better (the build is the
     same as zenixboot's). The helper needs chip RAM that survives a reset,
     which it does on a real Amiga and on Emu68; the partition's boot

@@ -1281,7 +1281,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **`SYS_umount` and `FS_QUIT` (audit 2026-12-24 FS-04, branch fixfs):** `FS_QUIT`'s answer, which the kernel dropped, now means "0: my last save is on the disk; below 0: it is not"; `SYS_umount` then answers -EIO *after* it has unmounted. An older `umount` prints the error's text and ends with status 1 (the mount is gone either way); an older server answers 0 as before. Nothing else changed.
 - **D131 (the serial port, branch d131-serial, 2026-12-25):** `SYS_ttymirror` 37 grew: 2 stops the typing of received bytes
   on the console (and the 0x1D hook), 3 starts it again; 0 and 1 stay the copy's; root only, -EACCES. `/etc/console`'s
-  line `serial-input on|off` (init; no line: on). S:BootMenu.conf's line `serial yes|no` (bootmenu; no line: yes) and
+  line `serial-input on|off` (init; no line: on). S:BootMenu.conf's lines `serial yes|no` (bootmenu; no line: yes), `LMB` and `RMB`
+  `amigaos|zenix|menu|N` (2026-12-29; no line: amigaos, zenix) and
   the menu's typed lines `boot N`, `stop`, `menu` at 115200 8N1 (scripts on another computer send them). Not frozen: the
   menu's texts, `USER_PTYS`.
   `ZENIX_ABI` is 8 (`sys_serialin` in user/usys.h).
