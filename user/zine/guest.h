@@ -436,6 +436,10 @@ void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the relative BOOP
 u32 gx_dometh(u8 *obj, const u32 *msg); /* gstub.S: a BOOPSI method (DoMethod) */
 u8 *gx_dri(void);                       /* gintui.c: the public screen's DrawInfo */
 struct gw *gx_gw_rp(u8 *rp);            /* gintui.c: the window a RastPort draws into, or 0 */
+const char *gx_tdir(void);              /* gdos.c: T:'s folder, checked */
+extern int gx_zine_pid;                 /* zine, which waits for this guest, or 0 */
+void gx_gone_tell(void);                /* (24) ... told zine, which asks for it if the program ends by a fault */
+int gx_nowhere(u32 pc);                 /* no code can be there: not memory of the program's, the runtime or a library */
 extern char gx_gone[64];               /* guest.c: the last library, class or font that was not found */
 void gx_miss(const char *name);         /* guest.c: remembers it */
 extern char gx_vol_gone[32];           /* gdos.c: the last volume that was not found */

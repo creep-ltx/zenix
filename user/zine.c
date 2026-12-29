@@ -563,27 +563,32 @@ static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /*
 
 /* zine -g (DESIGN D57, docs/d57-zine-guest.md 12.2): the program as a guest, an ordinary process (/lib/zine/guest)
  * running as the user who started zine (the set-user-id given up first); zine waits for it and passes its status on */
+/* what the guest left in its T: folder for this zine (KIND.PID), taken away: how many bytes, 0 for nothing */
+static int take_note(const char *kind, void *b, int n)
+{
+    char f[320];
+    const char *home = getenv("HOME");
+    u32 uid = (u32)sys_getuid();
+    snprintf(f, sizeof f, "/tmp/zine-%u/%s.%d", uid, kind, sys_getpid());
+    struct ustat st;                    /* only the user's own plain file (no link) */
+    if (sys_lstat(f, &st) < 0 && home)  /* (T: elsewhere: zprefix.c zp_tmp) */
+        snprintf(f, sizeof f, "%s/.zine/tmp/%s.%d", home, kind, sys_getpid());
+    int fd = sys_lstat(f, &st) == 0 && (st.mode & S_IFMT) == S_IFREG && st.uid == uid ? sys_open(f, O_RDONLY) : -1;
+    if (fd < 0)
+        return 0;
+    int k = sys_read(fd, b, (u32)n);
+    sys_close(fd);
+    sys_unlink(f);
+    return k > 0 ? k : 0;
+}
 /* the guest's main task ended, its others live on: zine ends with the main task's return code, which the guest wrote
  * into its T: folder before the signal (15.2) */
 static void detached(int sig)
 {
     (void)sig;
-    char f[320];
-    const char *home = getenv("HOME");
-    u8 b = 0;
-    u32 uid = (u32)sys_getuid();
-    snprintf(f, sizeof f, "/tmp/zine-%u/detach.%d", uid, sys_getpid());
-    struct ustat st;                    /* only the user's own plain file (no link) */
-    if (sys_lstat(f, &st) < 0 && home)  /* (T: elsewhere: zprefix.c zp_tmp) */
-        snprintf(f, sizeof f, "%s/.zine/tmp/detach.%d", home, sys_getpid());
-    int fd = sys_lstat(f, &st) == 0 && (st.mode & S_IFMT) == S_IFREG && st.uid == uid ? sys_open(f, O_RDONLY) : -1;
-    if (fd >= 0) {
-        if (sys_read(fd, &b, 1) != 1)
-            b = 0;
-        sys_close(fd);
-        sys_unlink(f);
-    }
-    sys_exit(b);
+    u8 b[64];
+    take_note("gone", b, sizeof b);
+    sys_exit(take_note("detach", b, 1) ? b[0] : 0);
 }
 /* zine ended by kill or by its terminal going away: the guest with it, else its windows stayed with nobody to end them */
 static int guestpid;
@@ -635,14 +640,31 @@ static int guest(int argc, char **argv, int wb)
     if (pid < 0)
         die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
     signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
-    int st;
+    int st, asked = 0;
+again:
     do {
         st = sys_wait(pid);
         if (st >= 0 && (st & ST_HANDED))    /* (24) the window that asks for a missing file, then the program again */
             guestpid = pid = st & ~ST_HANDED, st = -EINTR;
     } while (st == -EINTR);
-    if (st == 139) {
+    char lost[64] = "";
+    take_note("gone", lost, sizeof lost - 1);       /* (d57 24) the last file it did not find, kept there by the guest */
+    if (st == 139 && !asked) {
         const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];
+        if (lost[0]) {
+            dprintf(2, "zine: %s ended by a fault; not found: %s (if you have it: zine add FILE)\n", nm, lost);
+            if (!wb || sys_isatty(2))
+                return st;
+            char *nv[64] = { "need", "139", lost };     /* started from the desktop: the window that asks for it */
+            for (int i = 1; i < argc && i < 60; i++)
+                nv[i + 2] = argv[i];
+            pid = sys_spawn("/lib/zine/need", nv, 0);
+            if (pid <= 0)
+                return st;
+            guestpid = pid;
+            asked = 1;
+            goto again;
+        }
         dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine -t %s)\n",
                 nm, argv[1]);
     }

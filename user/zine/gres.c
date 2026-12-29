@@ -253,6 +253,10 @@ static int in_own_code(u32 pc)          /* ... or in code it put in memory itsel
         return 1;
     return (pc < (u32)_start || pc >= (u32)__bss_start) && c_TypeOfMem(pc) && !gx_in_lib(pc);
 }
+int gx_nowhere(u32 pc)
+{
+    return !in_program(pc) && !(pc >= (u32)_start && pc < (u32)__bss_start) && !gx_in_lib(pc) && !c_TypeOfMem(pc);
+}
 /* a word of the stack: where a hook, a class's method or a handler returns to in the runtime or a library? (23.46) Those are
  * called by their address, so what is before it is a jsr (An), d16(An) or indexed (not a library's call of another, d16(a6)).
  * The runtime calls the program by address only in gstub.S and gmore.S: a word an ended call left on the stack from anywhere

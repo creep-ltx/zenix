@@ -145,6 +145,8 @@ send zine -g /tests/zine/gmiss; echo gmiss-rc=$?-$((40+3))\r
 wait -43 60
 send zine -w /tests/zine/gneed; echo gneed-rc=$?-$((40+4))\r
 wait -44 60
+send zine -w /tests/zine/gfall; echo gfall-rc=$?-$((40+51))\r
+wait -91 60
 send mkdir -p /tests/zine/Libs /tests/zine/fonts; echo > /tests/zine/Libs/gcown.library; echo > /tests/zine/fonts/gcown.font; echo own-$((40+8))\r
 wait own-48 60
 send zine -g /tests/zine/gcalls; echo gcalls-rc=$?-$((40+39))\r
@@ -1046,6 +1048,8 @@ hello_checks() {    # $1 the part
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
     has 'zine: gneed: closed without a window; not found: nosuch.library (if you have it: zine add FILE)' && has '^gneed-rc=0-44'
     check "$1: a tool that closes at once for want of a library: the library named" $?
+    has 'zine: gfall ended by a fault; not found: nowhere.library (if you have it: zine add FILE)' && has '^gfall-rc=139-91'
+    check "$1: a tool that calls the library it did not get: the library named (status 139)" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
     has '^gcalls: patched call ok$' && has 'zine: gcalls called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^patch-rc=3-77'

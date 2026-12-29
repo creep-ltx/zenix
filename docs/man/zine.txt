@@ -272,7 +272,8 @@ DESCRIPTION
     window, after a library or font was not found, gets a last line that
     names it. Started from the desktop (Amiga Programs, the Amiga menu)
     a window asks for the file instead: choose it, and ZINE adds it as
-    zine add does and starts the program again. The name is the last one
+    zine add does and starts the program again. So too for a program that
+    ends by a fault after it did not get such a file. The name is the last one
     the program asked for, which is most likely, not surely, the reason.
 
     zine workbench FOLDER points the prefix at your own AmigaOS files: a

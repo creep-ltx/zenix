@@ -966,7 +966,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         return 0;
     }
     g->id = id;
-    gx_had_win = 1;
+    if (!gx_had_win)
+        gx_had_win = 1, gx_gone_tell();
     if (pic && !g->scr && pic[2]) {     /* (refused by a display without true colour: the planes it is) */
         const u32 *b = (const u32 *)pic[2];
         int pi = dpy_image_argb((int)b[0], (int)b[1], b + 2);

@@ -4692,6 +4692,11 @@ it by hand: ZINE does not carry every library there is.
   23.26. A name found after all in another folder does not
   count (MUI looks for an add-on class in three), then the one missed before it is named; screen calls that open no screen do
   not count as one (AnimMaker, which wants `InfoText.mcc`). That is a guess, and the window says what is known: "closed at once. The last file it asked for ... was not found".
+- **A program that ends by a fault** has often called a library it did not get and did not look (AmiTOTOGOL's `wizard.library`,
+  AmNetController's `Icon.mcc`). It can say nothing itself, so the guest keeps the last name in a file of `T:`
+  (`gone.PID`, `gx_gone_tell`; gone again once there is a window or a screen), and `zine`, which waits for it, takes it and prints
+  "ended by a fault; not found: NAME" and starts the same window. A jump to an address where no memory is counts as a fault too
+  (`gx_nowhere`); it was said to need the whole machine.
 - **Where it asks.** In a window when the program was started from the desktop, that is when its error output is no terminal
   (Amiga Programs and the Amiga menu read it through a pipe). In a terminal or the text console the line is all there is:
   "not found: NAME (if you have it: zine add FILE)". `zine -g` prints it too, for a program that ended with 10 or more.
@@ -4708,5 +4713,5 @@ it by hand: ZINE does not carry every library there is.
 - **Not done:** a missing volume or assign (23.28's line), a program that opens a window first and then gives up, a library that is
   there but too old, a "do not ask again".
 - **Checks:** `tools/zine-desk-test.sh` (the window, a wrong file refused, the right one kept, the program started again, the
-  file listed and taken out), `tools/zine-guest-test.sh` part a (the line in a terminal) and part d (a font added, then
+  file listed and taken out), `tools/zine-guest-test.sh` part a (the line in a terminal, also after a fault: `gfall`) and part d (a font added, then
   opened by a program).

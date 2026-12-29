@@ -612,6 +612,7 @@ u32 gx_dev_file(const char *name)
 }
 
 static u8 said_lib[8];
+int gx_zine_pid;
 char gx_gone[64];                       /* the last library, class or font (gdos.c) that was not found */
 static char gone_before[64];            /* the one before it, of another name */
 static const char *base_name(const char *p)
@@ -621,11 +622,29 @@ static const char *base_name(const char *p)
             p = q + 1;
     return p;
 }
+/* a program that ends by a fault cannot say what it missed: zine, which waits for it, finds the name in a file of T:'s, there
+ * from the first miss until a window or a screen comes (as gexec.c's detach.PID) */
+static u8 gone_file;
+static u8 had_scr;                      /* a screen was asked for (zscreen.library alone may be there for its layers) */
+void gx_gone_tell(void)
+{
+    char f[300];
+    int put = gx_gone[0] && !gx_had_win && !had_scr;
+    if (gx_zine_pid <= 0 || (!put && !gone_file))
+        return;
+    snprintf(f, sizeof f, "%s/gone.%d", gx_tdir(), gx_zine_pid);
+    sys_unlink(f);
+    gone_file = 0;
+    int fd = put ? sys_open(f, O_WRONLY | O_CREAT | O_EXCL) : -1;
+    if (fd >= 0)
+        gone_file = 1, sys_write(fd, gx_gone, strlen(gx_gone)), sys_close(fd);
+}
 void gx_miss(const char *name)
 {
     if (strcmp(base_name(name), base_name(gx_gone)))
         memcpy(gone_before, gx_gone, sizeof gx_gone);
     snprintf(gx_gone, sizeof gx_gone, "%s", name);
+    gx_gone_tell();
 }
 /* found after all, in another folder (MUI looks for a class in three): the one missed before it counts again (24) */
 static void gone_not(const char *name)
@@ -634,7 +653,7 @@ static void gone_not(const char *name)
     if (!strcmp(b, base_name(gone_before)))
         gone_before[0] = 0;
     if (!strcmp(b, base_name(gx_gone)))
-        memcpy(gx_gone, gone_before, sizeof gx_gone), gone_before[0] = 0;
+        memcpy(gx_gone, gone_before, sizeof gx_gone), gone_before[0] = 0, gx_gone_tell();
 }
 static u32 open_lib(const char *name, u32 ver);
 u32 g_OpenLibrary(const char *name, u32 ver)
@@ -782,11 +801,10 @@ const struct zs_ops *gx_zs;
 void gx_event(const struct dpyev *e);   /* gintui.c */
 int gx_desk(u16 *wh, u16 *pal);
 u8 *gx_wb(void);
-static u8 had_scr;                      /* a screen was asked for (zscreen.library alone may be there for its layers) */
 static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3)
 {
-    if (t == DPY_SCREEN || t == DPY_WIN_NEW)
-        had_scr = 1;
+    if (!had_scr && (t == DPY_SCREEN || t == DPY_WIN_NEW))
+        had_scr = 1, gx_gone_tell();
     return dpy_call(t, a0, a1, a2, a3);
 }
 static void zs_say(const char *s) { gx_say("%s", s); }
@@ -1283,6 +1301,8 @@ void gx_signal(int sig, u32 d1, u32 *f)
         }
         gx_need("a privileged instruction", pc);
     }
+    if (gx_nowhere(pc))                 /* it jumped to where nothing is (a library that did not come, say): a fault, as the kernel's */
+        sys_exit(139);
     gx_need(vec == 11 ? "a line-F instruction (an FPU or MMU instruction this CPU lacks)" :
              vec == 10 ? "a line-A instruction" : vec >= 32 ? "a trap instruction without a handler" : "an illegal instruction", pc);
 }
@@ -1606,7 +1626,6 @@ static void ask_file(int rc, int argc, char **argv)
         sys_exit_handing(ST_HANDED | pid, pid);
 }
 
-int gx_zine_pid;
 static const char USAGE[] = "usage: /lib/zine/guest [--zine PID] [-w] PROGRAM [ARGS...] (run by zine -g and zine -w)\n";
 int main(int argc, char **argv)
 {
