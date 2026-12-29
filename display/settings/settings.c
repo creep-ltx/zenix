@@ -1234,7 +1234,11 @@ static void setv(int id, int v)
 static void undo(void)
 {
     if (pane == P_APPEAR) {
-        P = P0;
+        static struct zt_prefs old;     /* (the programs at the start are Startup's, not this page's) */
+        old = P0;
+        memcpy(old.start, P.start, sizeof old.start);
+        old.nstart = P.nstart;
+        P = old;
         snprintf(wpath, sizeof wpath, "%s", P.wallpath);
         static const char *const k[8] = { "theme", "accent", "wallpaper", "font-ui", "font-mono", "scale", "shadows",
                                           "drag" };

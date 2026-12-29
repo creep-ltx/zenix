@@ -6,12 +6,23 @@ NAME
 SYNOPSIS
     edit [+LINE] [--color[=when]] [file]
 
+OPTIONS
+    +LINE           start at that line
+    --color[=when]  colours: always, never or auto (the default; NOTES)
+    One file is edited; further file names are ignored.
+
+EXIT STATUS
+    0 after quitting; 1 when the file cannot be read or is a directory,
+    its name is too long, standard input is not a terminal or memory runs
+    out; 2 for a wrong option; 128 + the signal when a signal ends it.
+
 KEYS
     Ctrl+S   save                  F2         save as
     Ctrl+Q   quit (asks about unsaved changes)      F1   help
     Ctrl+Z   undo                  Ctrl+Y     redo
     Ctrl+C   copy                  Ctrl+X     cut          Ctrl+V   paste
-             (with nothing selected: the whole line)
+             (with nothing selected: the whole line; the clipboard is the
+             editor's own, not the desktop's)
     Ctrl+K   cut the line          Ctrl+D     duplicate the line
     Ctrl+A   select everything     Shift + arrows   select
     Ctrl+F   find (a regular expression; a capital letter in the pattern
@@ -30,8 +41,11 @@ KEYS
 
 FILES
     Saving writes a new copy and replaces the old file only when it is
-    complete, keeping its permissions. A file that does not exist is created
-    when you save.
+    complete, keeping its permissions (and, for root, its owner). The new
+    copy is written next to it under a name of its own (FILE.new0~); no
+    other file is touched. Through a symbolic link the file it names is
+    written. A last line without a newline gets one. A file that does not
+    exist is created when you save.
 
 NOTES
     What stood on the screen before is there again when the editor ends
@@ -41,6 +55,10 @@ NOTES
     the screen and stops the editor, fg (SIGCONT) draws it again; SIGINT,
     SIGTERM and SIGHUP put the terminal back and end it (status 128 + the
     signal), unsaved changes are lost.
+    Find and replace go round from the end of the file to its start, once;
+    text just put in is not looked at again. A file that cannot be read
+    whole (too large for the free memory, a read error) is not opened.
+    The carriage returns of a CR LF file stay in the text and show as "?".
     Running out of memory ends the editor with "edit: out of memory"; changes
     not yet saved are lost.
     The text is UTF-8 (kept byte for byte): the cursor moves and deletes by
@@ -50,8 +68,8 @@ NOTES
     pattern is matched as bytes.
     It uses all the rows and columns of the terminal: 34 text rows on a
     PAL screen, 26 on NTSC with the default font (the other two are the
-    title and the status line), and draws itself anew when a terminal
-    window changes size.
+    status line and the message line), and draws itself anew when a
+    terminal window changes size.
     The status line is white on blue where colours are wanted (the rule of
     ls --color=auto: a terminal, TERM set and not "dumb", NO_COLOR not
     set; --color=always or never decides instead), else inverse; a

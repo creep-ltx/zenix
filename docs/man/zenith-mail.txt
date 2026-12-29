@@ -35,18 +35,22 @@ DESCRIPTION
 
     Delete moves a message to the trash (a folder named Trash, Deleted
     Items, Deleted Messages or Papierkorb); without one it is marked and
-    removed from the server when the window closes. Unread switches the
+    removed from the server when the window closes (those in the folder
+    then shown). Unread switches the
     message between read and unread (not with POP3).
 
     The first start (no IMAP or POP3 server, or no "from" in the settings)
     shows a form: your name, your address, the password with "Remember the
     password", and the servers, guessed from the address (the big providers
     by name, else imap.DOMAIN and smtp.DOMAIN); a server may carry its port
-    (HOST:PORT). Save writes imap, tls on, user, smtp, smtp_tls starttls and
-    from into mail's settings (mode 600, the other lines kept; never the
-    password). A settings file that is not yours, that others can write, or
-    that holds a password and others can read is not used (chmod 600). The
-    menu Mail, Account shows the form again.
+    (HOST:PORT). Save writes imap (pop for a POP3 account), tls, user, smtp,
+    smtp_tls and from into mail's settings (mode 600, the other lines kept;
+    never the password). A server left as it was keeps its TLS setting and
+    port. Another one gets TLS from the start (993, 995), or STARTTLS with
+    port 143 or 110; sending gets STARTTLS (587), or TLS with port 465.
+    A settings file that is not yours, that others
+    can write, or that holds a password and others can read is not used
+    (chmod 600). The menu Mail, Account shows the form again.
 
     The password: "password" or "passcmd" in the settings, else the
     keyring's entry (keyring(1); service mail, the user, the IMAP server),
@@ -86,8 +90,8 @@ EXIT STATUS
 FILES
     ~/.config/mail/config          the account (mail(1)'s settings)
     ~/.config/zenith-mail/keys     the keys
-    ~/.config/zenith-mail/settings check MINUTES (0: never; 5), window
-                                   W H (kept at the end)
+    ~/.config/zenith-mail/settings check MINUTES (0: never, at most 1440;
+                                   5), window W H (kept at the end)
 
 NOTES
     Online only, as mail(1): the messages stay on the server. One account;
@@ -96,7 +100,9 @@ NOTES
     refuse the password). The server's name is looked up before the window
     can answer again (the connection itself and TLS do not hold it). A
     message is read up to 512 KB and its text shown up to 1 MB (mail(1)'s
-    limits). Text in the compose window cannot be selected or copied yet.
+    limits); an attachment reaching past the first 512 KB is saved or
+    forwarded incomplete, and that is said. Text in the compose window
+    cannot be selected or copied yet.
 
 SEE ALSO
     mail(1), keyring(1), zenith(1), zenith-files(1)

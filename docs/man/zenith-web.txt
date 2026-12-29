@@ -8,16 +8,17 @@ SYNOPSIS
     zenith-web-remote [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]
 
 DESCRIPTION
-    A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
-    engine, which lays the page out and draws it on the Amiga itself
-    (HTML parsed as browsers do, CSS 2.1 with parts of CSS 3: floats,
-    tables, flexbox, positioning), with Zenith's own window, its smooth
-    fonts and its three themes. URL is opened at the start (a path is
-    taken as file://, a name without a scheme as https://, or http://
-    with the setting https-first no; words (a space, or neither a dot
-    nor a colon) are searched for); without one, the home page. More
-    than one URL opens a tab each. When a name typed without a scheme
-    has no secure page, the bar offers "Try http://".
+    A web browser for Zenith (zenith(1); the package zenith-web):
+    NetSurf's engine, which lays the page out and draws it on the Amiga
+    itself (HTML parsed as browsers do, CSS 2.1 with parts of CSS 3:
+    floats, tables, flexbox, positioning), with Zenith's own window, its
+    smooth fonts and its three themes. URL is opened at the start;
+    without one, the home page. More than one URL opens a tab each (16
+    at most). A URL and what is typed in the address field are read so:
+    a path starting with / is a file; words (a space, or neither a dot
+    nor a colon, localhost excepted) are searched for; a name without a
+    scheme is https://, or http:// with the setting https-first no. When
+    such a name has no secure page, the bar offers "Try http://".
 
     JavaScript: a page runs its scripts when the setting javascript
     is on (off at first) or its site's line in script-sites says so
@@ -33,7 +34,8 @@ DESCRIPTION
     build is read instead (ZENIX_NOFPU=1 in the environment keeps the
     standard one). A page that a script changes is laid out and drawn
     again. JavaScript is meant for bigger machines (a 68060, the
-    PiStorm): a 68020 runs small scripts, but big ones take minutes.
+    PiStorm): a 68020 runs small scripts, but big ones are very slow
+    there.
     The JavaScript menu ("Scripts on this site"), or F6, turns scripts
     on or off for the page's site, kept in script-sites, and loads the
     page again; "Always use
@@ -90,7 +92,8 @@ DESCRIPTION
 
     The address field offers the newest visited page whose address starts
     with what is typed (http://, https:// and www. left out) in the
-    status line; Tab takes it. The bookmarks and the history open in a
+    status line (a bookmark's when no visited page does); Tab takes it.
+    The bookmarks and the history open in a
     list window: Return or a double click opens a row, Del removes a
     bookmark, Esc closes it.
 
@@ -112,9 +115,11 @@ DESCRIPTION
     The password is kept only in the keyring (keyring(1): service
     web-form for https pages, web-form-http for http ones, the user,
     the site as HOST:PORT). At the next visit the form is filled in by
-    itself on an https page with one saved login; otherwise the bar
-    offers the saved users. A script's login that cancels the form and
-    posts the fields itself is noticed too. Not saved: a form sent with
+    itself on an https page with one saved login (one saved on an
+    https page, logins-fill auto); otherwise the bar offers the saved
+    users. A script's login that cancels the form and
+    posts the fields itself is noticed too. Not saved: a password over
+    127 bytes or a name over 63, a form sent with
     GET (its address, with the password, is also kept out of the
     history), an https page sending to an http address, a locked
     keyring (said once), a site on the never list.
@@ -144,9 +149,11 @@ DESCRIPTION
     and data:). The network goes through the system's connect helper;
     https:// through /lib/tls/tlspipe (TLS 1.2, the certificates checked
     against /etc/ssl/anchors and /etc/ssl/local/). A finished connection
-    is kept a minute for the next request to the same server: on a 68020
-    a TLS handshake takes up to a minute, so a site's pictures and style
-    sheets do not each pay one. TLS needs the random pool: a new
+    is kept a minute for the next request to the same server: a TLS
+    handshake is slow on a 68020 (wget(1)), so a site's pictures and
+    style sheets do not each pay one. A request that gets nothing for a
+    minute fails, as does one that after five minutes has brought less
+    than 16 bytes a second. TLS needs the random pool: a new
     machine without a seed file waits until about 130 key presses, or
     two minutes of moving the mouse, have filled it (random(4)); the
     status line says so while it waits, and the error page says why if
@@ -188,7 +195,8 @@ DESCRIPTION
     the next one opens the page again. It also runs without a graphics
     card: on the chipset's screen (up to 16 colours: 4 planes) the
     server dithers the page to the screen's own pens. Pages rendered
-    externally always run their scripts (on the server).
+    externally always run their scripts (on the server). The tabs are
+    not handed over while a download runs.
 
     Rendered externally (DESIGN D124, docs/d124-remote-full.md), a page
     is fully usable. A download comes from the server while Firefox
@@ -275,7 +283,8 @@ FILES
     ~/.cache/zenith-web/            the JavaScript part's compiled
                                     bytecode of its own JavaScript
                                     (made at the first page with
-                                    scripts; may be removed)
+                                    scripts; may be removed), and the
+                                    pages scripts write into new windows
     ~/.config/zenith-web/keys       the keys (written with the defaults
                                     when missing)
     ~/.config/zenith-web/bookmarks  URL<Tab>title lines, at
@@ -388,15 +397,15 @@ NOTES
     and text (the display server takes no pointer picture from a normal
     window yet).
 
-    External rendering (zenith-web-remote, D119): one tab is shown at a
-    time (the others live on the server, Ctrl+Tab steps through them;
-    no tab bar yet); a page's field is typed here only when it is a
-    one-line text, search, e-mail, address, number or password field or
-    a text area (others take the keys as the page's); the picture is
-    not kept here, so a part the display server lost (a window
-    uncovered) is asked of the server again (a redraw of the window's
-    own is not); the token is checked when a page opens, not by
-    Options' Test. Sound: one Amiga at a time per render server (the
+    External rendering (zenith-web-remote, D119): one tab is shown at a time
+    (the others live on the server, Ctrl+Tab steps through them; no tab bar
+    yet; a new tab is empty); a page's field is typed here only when it is a
+    one-line text, search, e-mail, address, number or password field or a
+    text area (others take the keys as the page's); the picture is not kept
+    here, so a part the display server lost (a window uncovered) is asked of
+    the server again (a redraw of the window's own is not); the token is
+    checked when a page opens, not by Options' Test.
+    Sound: one Amiga at a time per render server (the
     first that asks); a server on Windows or macOS is silent. Files: at
     most 4 downloads a session at once on the server, 16 files a drop,
     1 GB a file sent; text only on the clipboard, 8 KB each way.

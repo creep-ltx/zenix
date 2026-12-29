@@ -80,7 +80,7 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/start-day.raw\n'
     K 0x4D 150 0x63
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/about-day.raw\n'
-    printf 'arm\nrun /bin/sh /root/zs/r-pic.sh\nawait\nsleep 6000\nmoveto 790 590\ndump /root/zs/pic-day.raw\n'
+    printf 'arm\nrun /bin/sh /root/zs/r-pic.sh\nawait\nwaitpixel 180 10 590 49668a 40\nsleep 200\nmoveto 790 590\ndump /root/zs/pic-day.raw\n'
     printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'
 } > "$D/s2.txt"
 {   # 640 x 256: the settings window on the smallest screen

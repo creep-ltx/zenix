@@ -137,6 +137,9 @@ struct mmsg {
 };
 int mime_parse(struct mmsg *m, const char *raw, u32 n);     /* 0, or ME_MEM */
 void mime_free(struct mmsg *m);
+/* attachment i reaches the end of raw (n bytes), a message read only in part: it is not whole */
+static inline int mime_att_cut(const struct mmsg *m, int i, const char *raw, u32 n)
+{ return m->att[i].body + m->att[i].len + 4 >= raw + n; }
 /* an attachment decoded: malloc'd bytes, *n; 0 when out of memory */
 char *mime_decode_part(const struct mpart *p, u32 *n);
 /* a header's value (unfolded, RFC 2047 words decoded) as clean UTF-8, malloc'd ("" when missing) */

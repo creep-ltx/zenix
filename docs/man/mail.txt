@@ -67,8 +67,8 @@ DESCRIPTION
     /etc/ssl/anchors and your roots in /etc/ssl/local/, for the server's
     name, its dates by the clock's rules (sntp(1)). The TLS code is the
     helper /lib/tls/tlspipe (the package tls, shared with irc(1)),
-    started for each encrypted connection; a handshake takes up to a
-    minute on a 68020. A password is never sent without TLS unless the
+    started for each encrypted connection; a handshake is slow on a 68020
+    (wget(1)). A password is never sent without TLS unless the
     setting "plain_auth on" asks for it (a test server at home).
 
     The password: "password" in the settings, or the first line that
@@ -120,10 +120,11 @@ KEYS
     ?, F1, Help          the keys (help)
     Ctrl-L               draw the screen again (redraw)
 
-    Deleted messages are removed from the server by $ or when you quit
-    (mail asks). Moving copies the message and marks it deleted. In a
-    question on the last row: Return answers, Esc (or Ctrl-G, Ctrl-C)
-    gives up, Ctrl-U clears, Backspace erases.
+    Deleted messages are removed from the server by $ or when you quit (mail
+    asks; at quit, for those in the folder then shown). Moving copies the
+    message and marks it deleted. In a question on the last row: Return
+    answers, Esc (or Ctrl-G, Ctrl-C) gives up, Ctrl-U clears, Backspace
+    erases.
 
 FILES
     ~/.config/mail/config
@@ -170,20 +171,19 @@ EXIT STATUS
     no HOME, or when the keys or the screen are not a terminal. Help is
     on ?, F1 and Help.
 
-NOTES
-    What stood on the screen before is there again when
-    mail ends.
-    Not done: attachments in what you send (only text), a local mailbox
-    or a cache (online only), searching, threads, sorting other than the
+    NOTES What stood on the screen before is there again when mail ends.
+    Not done: attachments in what you send (only text), a local mailbox or
+    a cache (online only), searching, threads, sorting other than the
     server's order, S/MIME and PGP, OAuth2 logins (servers that need it,
     such as Gmail without an app password, refuse LOGIN), format=flowed,
     charsets beyond the four above, IMAP IDLE (new mail shows at $), POP3
-    read marks. A message's text over 1 MB is cut and said. Dates
-    are local time (date(1)) whatever the sender's zone, but "all headers"
-    shows them as they came; a message sent carries local time and its
-    offset. At most 200 folders are listed and a message goes to at most
-    50 recipients. Never run on the real A1200 yet.
-    DESIGN D59 (docs/d59-mail.md).
+    read marks. A message's text over 1 MB is cut and said. An attachment
+    that reaches past a message's first 512 KB is saved incomplete, and
+    that is said. Dates are local time (date(1)) whatever the sender's
+    zone, but "all headers" shows them as they came; a message sent carries
+    local time and its offset. At most 200 folders are listed and a message
+    goes to at most 50 recipients. Never run on the real A1200 yet. DESIGN
+    D59 (docs/d59-mail.md).
 
 SEE ALSO
     irc(1), wget(1), sntp(1), edit(1), files(1), zenith-mail(1), keyring(1)

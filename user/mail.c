@@ -155,6 +155,7 @@ static int failed(int e, const char *what)
 enum { V_INDEX, V_PAGER, V_FOLDERS, V_HELP };
 static int view = V_INDEX, icur, itop, fcur, ftop;
 /* the message read: raw, parsed, and its rows (offsets into ptext) */
+static u32 prawn;                       /* its bytes when only its first part was read, else 0 */
 static char *praw;
 static struct mmsg pm;
 static int pidx = -1, pall, phdr, prow, nrows_, rcap;
@@ -543,6 +544,7 @@ static int pager_open(int i)            /* message i fetched and parsed */
     say("reading the message (%u KB)", (S.m[i].size + 1023) / 1024);
     u32 n;
     int cut, e = ms_fetch(&S, i, &praw, &n, &cut);
+    prawn = cut ? n : 0;
     if (failed(e, "reading")) return -1;
     if (mime_parse(&pm, praw, n) < 0) { say("out of memory for this message"); pager_close(); return -1; }
     pidx = i;
@@ -784,6 +786,8 @@ static void save_att(void)
     int e = write_file(path, d, n, 0644);
     free(d);
     if (e < 0) say("%s: %s", path, zstrerror(e) ? zstrerror(e) : "cannot write");
+    else if (prawn && mime_att_cut(&pm, i, praw, prawn))
+        say("saved only the first %u bytes to %s: the message is over %u KB", n, path, MAIL_MSGMAX / 1024);
     else say("saved %u bytes to %s", n, path);
 }
 

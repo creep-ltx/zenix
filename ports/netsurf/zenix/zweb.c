@@ -1214,6 +1214,26 @@ static bool words(const char *t)
                               strncmp(t, "localhost/", 10));
 }
 static char upgraded[1024];             /* (D110) the https:// address made of the last name typed without a scheme */
+/* what is typed, or given on the command line, as an address in b: a file's path, words to search for, or a server's
+ * name (*up: https:// put before it) -> 0, or -1 when the search is too long */
+static int address(const char *text, char *b, size_t cap, int *up)
+{
+    *up = 0;
+    if (strstr(text, "://") || !strncmp(text, "about:", 6) || !strncmp(text, "data:", 5) ||
+        !strncmp(text, "window:", 7))   /* (zpopup.c's: a page a script wrote) */
+        snprintf(b, cap, "%s", text);
+    else if (text[0] == '/')
+        snprintf(b, cap, "file://%s", text);
+    else if (words(text)) {             /* (D110) searched: the setting's address, the words encoded */
+        if (zset_search_url(&zweb_set, text, b, cap) < 0)
+            return -1;
+        zweb_log("search: %s", b);
+    } else {                            /* (D110) https:// first, http:// on the bar's offer when it fails */
+        *up = zweb_set.https_first;
+        snprintf(b, cap, "%s%s", *up ? "https://" : "http://", text);
+    }
+    return 0;
+}
 static void go(const char *text, bool tab)
 {
     char b[sizeof urlbuf + 8];
@@ -1221,22 +1241,10 @@ static void go(const char *text, bool tab)
     int up = 0;
     if (!*text)
         return;
-    if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5) &&
-        strncmp(text, "window:", 7)) {  /* (zpopup.c's: a page a script wrote) */
-        if (text[0] == '/')
-            snprintf(b, sizeof b, "file://%s", text);
-        else if (words(text)) {         /* (D110) searched: the setting's address, the words encoded */
-            if (zset_search_url(&zweb_set, text, b, sizeof b) < 0) {
-                zweb_status("Too long to search for");
-                return;
-            }
-            zweb_log("search: %s", b);
-        } else {                        /* (D110) https:// first, http:// on the bar's offer when it fails */
-            up = zweb_set.https_first;
-            snprintf(b, sizeof b, "%s%s", up ? "https://" : "http://", text);
-        }
-    } else
-        snprintf(b, sizeof b, "%s", text);
+    if (address(text, b, sizeof b, &up) < 0) {
+        zweb_status("Too long to search for");
+        return;
+    }
     if (nsurl_create(b, &u) != NSERROR_OK) {
         zweb_status("Not an address: %s", text);
         return;
@@ -1897,8 +1905,14 @@ int main(int argc, char **argv)
 
     struct browser_window *bw;
     nsurl *u;
+    static char sb[2048];
+    int sup = 0;
+    if (start && *start && address(start, sb, sizeof sb, &sup) == 0)
+        start = sb;
     if (nsurl_create(start ? start : HOME, &u) != NSERROR_OK && nsurl_create(HOME, &u) != NSERROR_OK)
         return 1;
+    if (sup)
+        snprintf(upgraded, sizeof upgraded, "%s", nsurl_access(u));
     if (browser_window_create(BW_CREATE_HISTORY | BW_CREATE_FOREGROUND, u, NULL, NULL, &bw) != NSERROR_OK) {
         dprintf(2, PROG ": no browser window\n");
         return 1;

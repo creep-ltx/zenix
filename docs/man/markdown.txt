@@ -86,6 +86,9 @@ NOTES
     signal. Footnotes show as written. A link that goes up a folder (../x)
     is taken the AmigaOS way and opens the wrong file. A path is at most 255
     bytes (PATH_MAX).
+    The view shows quotes and lists inside each other 24 deep (deeper text
+    is left out) and at most 32 columns of a table; the file itself is not
+    changed by that.
     Memory on the stock A1200 (80 x 32): about 135 KB of its own (its
     stack is 32 KB, as the original's: the renderer goes one level deeper
     for each quote or list inside another, up to 24) and 136 KB of code

@@ -10,4 +10,10 @@ OUT=${ZENIX_OUT:-/tmp/zenix-edit}; mkdir -p $OUT
 tools/run-test.sh fsuae/a1200-020-fast.fs-uae 70 tools/tests/edit-test.txt > $OUT/edit-regress.log 2>&1
 debugfs -R "cat /tmp/e1.txt" $BD/zenix.hdf 2>/dev/null > $OUT/edit-regress.out
 printf 'hellXo there\nsecond line\nthird\n' > $OUT/edit-regress.want
+# replace all with a text the pattern matches again, from the end round to the start, saved through a symbolic link
+debugfs -R "cat /tmp/e2.txt" $BD/zenix.hdf 2>/dev/null > $OUT/edit-regress2.out
+printf 'xaax\nb\naax\n' > $OUT/edit-regress2.want
+rc=0
+if cmp -s $OUT/edit-regress2.out $OUT/edit-regress2.want; then echo "PASS: edit replaced all once round the text and saved through a link"; else echo "FAIL: the replaced file differs:"; diff $OUT/edit-regress2.want $OUT/edit-regress2.out; rc=1; fi
 if cmp -s $OUT/edit-regress.out $OUT/edit-regress.want; then echo "PASS: edit typed, moved, saved, reopened, replaced and undone correctly"; else echo "FAIL: saved file differs:"; diff $OUT/edit-regress.want $OUT/edit-regress.out; exit 1; fi
+exit $rc

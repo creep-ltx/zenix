@@ -176,6 +176,8 @@ ZENITH
     screen handed over by zenixboot RTG at 8 bits, it draws as displayd does
     and DPY_CAPS says no RGB. Its kept copies may take 4 MB of fast RAM (2
     MB for the pens).
+    It also holds the session's clipboard (libdisplay; up to 1 MB at a
+    time).
 
 OPTIONS
     -persist  stay when the last client has gone (a login manager's)

@@ -189,7 +189,8 @@ static void order(int col, int desc);
 static int sortcol = 3, sortdesc = 1;
 
 /* ---- the message read ---- */
-static char *praw;
+u32 zm_rawcut;                      /* its bytes when only its first part was read, else 0 */
+char *zm_raw;
 static struct mmsg pm;
 static u32 puid;                        /* its UID (0: none) */
 static int pmok;
@@ -201,8 +202,8 @@ static int nrows, rcap, rtop, rbuilt = -1, rtotal;
 static short chipx[MAIL_PARTMAX], chipw[MAIL_PARTMAX];
 static void reader_close(void)
 {
-    free(praw);
-    praw = 0;
+    free(zm_raw);
+    zm_raw = 0;
     if (pmok) mime_free(&pm);
     pmok = 0;
     puid = 0;
@@ -658,7 +659,9 @@ static void att_saved(const char *path)
     if (fd >= 0) { sys_chmod(path, 0644); sys_close(fd); }
     free(d);
     if (w != (int)n) { say_err("%s: %s", path, zstrerror(w < 0 ? w : -EIO) ? zstrerror(w < 0 ? w : -EIO) : "cannot write"); return; }
-    say_ok("Saved %s", path);
+    if (zm_rawcut && mime_att_cut(&pm, i, zm_raw, zm_rawcut))
+        say_err("%s is not whole: only the first %u KB of the message were read", path, MAIL_MSGMAX / 1024);
+    else say_ok("Saved %s", path);
     zm_vsay("saved an attachment: %s (%u bytes)", path, n);
 }
 
@@ -680,7 +683,8 @@ static void op_read(int row)            /* the message of that row fetched, show
         if (!failed(e, "Reading the message")) {
             if (mime_parse(&pm, raw, n) < 0) { free(raw); say_err("Out of memory for this message"); }
             else {
-                praw = raw;
+                zm_raw = raw;
+                zm_rawcut = cut ? n : 0;
                 pmok = 1;
                 puid = uid;
                 if (!(S.m[i].flags & MF_SEEN) && !S.pop) failed(ms_flag(&S, i, MF_SEEN, 1), "Marking it read");

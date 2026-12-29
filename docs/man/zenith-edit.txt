@@ -24,7 +24,8 @@ DESCRIPTION
 
     Editing: typing replaces the selection; undo and redo without a
     limit but memory; cut, copy and paste through the desktop's
-    clipboard (other programs, zenith-term); Tab indents the selected
+    clipboard (other programs, zenith-term; with nothing selected copy
+    and cut take the whole line); Tab indents the selected
     lines, Shift-Tab takes the indent away; Return keeps the line's
     indent. The mouse: a click places the cursor, Shift-click extends
     the selection, a double click selects a word, a triple click the
@@ -50,7 +51,8 @@ DESCRIPTION
     than the file is built first, and F5 again runs it; make run with a
     Makefile; a Lua file through zenith-lua when the package zenith-dev is
     there, else lua; sh FILE); Esc or F5 again stops it. Shift-F5 runs it in
-    a zenith-term window instead, for programs that read the keyboard.
+    a zenith-term window instead, for programs that read the keyboard
+    (a Lua file with plain lua there).
     Shift-F7 debugs: make debug with a Makefile, else the C file built with
     tcc -g and opened in zenith-debug(1). Build -> New Zenith app... asks
     for a folder and a name in the file chooser, runs zenith-new(1) there
@@ -111,7 +113,9 @@ NOTES
     not valid UTF-8 is read as Latin-1 and saved as Latin-1 (a character it
     cannot hold refuses the save, saying the line); a file whose lines all
     end in CR LF is saved so; a file with a NUL byte is not text and is not
-    opened; at most 64 MB. Saving writes NAME.new~ and renames it over NAME
+    opened; at most 64 MB. A selection over 64 KB is not copied or cut
+    (the editor says so); of a larger clipboard the first 64 KB are pasted,
+    and that is said. Saving writes NAME.new~ and renames it over NAME
     (the old file stays whole if the disk is full), keeping the mode. A line
     longer than 64 KB shows its first 64 KB. Syntax colours come from the
     theme (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At

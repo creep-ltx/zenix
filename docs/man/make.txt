@@ -132,8 +132,9 @@ NOTES
     recipe that runs $(MAKE)): the second costs only its data.
 
     Not done: parallel jobs (-j is ignored), GNU make's functions
-    ($(shell ...), $(wildcard ...)), % pattern rules as targets (the %
-    in a macro substitution works) and VPATH.
+    ($(shell ...), $(wildcard ...)), define ... endef, export, unexport and
+    override, % pattern rules as targets (the % in a macro substitution
+    works) and VPATH.
 
 SEE ALSO
     sh(1), touch(1), lua(1), ports/pdpmake/README

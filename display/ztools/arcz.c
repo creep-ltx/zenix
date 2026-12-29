@@ -73,12 +73,12 @@ struct gzs {
     unsigned long pos;                  /* the stream's offset of dict[seg + used] */
     u32 crc, total;
 };
-static int gz_header(struct azarc *a, unsigned long *start, char *name, int room)
+static int gz_header(struct azarc *a, unsigned long at, unsigned long *start, char *name, int room)
 {
     u8 h[10];
-    if (file_read(a, 0, h, 10) != 10 || h[0] != 0x1F || h[1] != 0x8B) return ARC_ECORRUPT;
+    if (file_read(a, at, h, 10) != 10 || h[0] != 0x1F || h[1] != 0x8B) return ARC_ECORRUPT;
     if (h[2] != 8 || (h[3] & 0xE0)) return ARC_EUNSUP;
-    unsigned long o = 10;
+    unsigned long o = at + 10;
     if (h[3] & 4) {                     /* FEXTRA */
         u8 x[2];
         if (file_read(a, o, x, 2) != 2) return ARC_ECORRUPT;
@@ -144,6 +144,15 @@ static int gz_more(struct gzs *g)        /* the next run decoded -> 1, 0 the end
             u32 c = t[0] | (u32)t[1] << 8 | (u32)t[2] << 16 | (u32)t[3] << 24;
             u32 n = t[4] | (u32)t[5] << 8 | (u32)t[6] << 16 | (u32)t[7] << 24;
             if (c != g->crc || n != g->total) return g->err = ARC_ECRC;
+            unsigned long next;         /* another member after it (cat a.gz b.gz, pigz): its bytes go on; zeros or
+                                         * anything else after the last one is padding, as gzip has it */
+            if (at + 18 < g->a->size && gz_header(g->a, at + 8, &next, 0, 0) == ARC_OK) {
+                tinfl_init(&g->d);
+                g->foff = next;
+                g->in_n = g->in_p = 0;
+                g->eof = g->done = 0;
+                g->crc = g->total = 0;
+            }
         }
         if (outb) return 1;
     }
@@ -371,7 +380,7 @@ int az_open(struct azarc *a, const char *path)
         g->dict = dict;
         a->gz = g;
         a->gzname[0] = 0;
-        int r = gz_header(a, &g->start, a->gzname, sizeof a->gzname);
+        int r = gz_header(a, 0, &g->start, a->gzname, sizeof a->gzname);
         if (r) { az_close(a); return r; }
         gz_restart(g);
         a->src.read = gz_read;
@@ -462,7 +471,7 @@ struct azw {
     u32 mcrc, msize, mpacked, mhdr, mleft, mcd;   /* mcd: zip: its central record's offset in cd */
     int mstored;
     u8 *cd;                             /* zip: the central directory */
-    u32 cdn, cdcap;
+    u32 cdn, cdcap, nent;
 };
 static int fput(struct azw *w, const void *p, u32 n)   /* to the file */
 {
@@ -603,6 +612,8 @@ static int mem_begin(struct azw *w, const char *name, u32 size, u32 mtime, u32 m
     char full[256];
     snprintf(full, sizeof full, "%s%s", name, dir ? "/" : "");
     u32 fl = strlen(full);
+    if (w->nent >= 65535) return w->err = -EFBIG;       /* (more needs ZIP64, which is not written) */
+    w->nent++;
     w->mhdr = w->off;
     w->mcrc = w->msize = w->mpacked = 0;
     w->mstored = dir || stored || w->level == 0;

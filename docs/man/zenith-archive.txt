@@ -90,17 +90,18 @@ FILES
     ~/.cache/zenith-archive/            members taken out for a drag or to
                                         open (emptied at the next start)
 
-NOTES
-    The readers are the system's own: LhA and LZX are unlha's (D33), zip is
-    Ahiru's, gzip's inflate is miniz's; tar and gz are read by
+    NOTES The readers are the system's own: LhA and LZX are unlha's (D33),
+    zip is Ahiru's, gzip's inflate is miniz's; tar and gz are read by
     zenith-archive itself and written with Zenith's deflate (zdefl). LhA and
     LZX archives cannot be made (Zenix has no LhA or LZX compressor). Zip:
-    no encryption, no ZIP64 (members over 4 GB), no other methods than
-    stored and deflate. Tar: files, folders and long names (GNU, pax path);
-    links are listed and refused; ownership is not restored. A .gz holding
-    several members is read to the end of its first. The window lists 20000
-    members at most (said in the bar; -l and -x take all). Members cannot be
-    renamed inside an archive.
+    no encryption and no other methods than stored and deflate. ZIP64
+    records are read where every size and offset fits in 32 bits (nothing
+    over 4 GB); none are written. Tar: files, folders and long names (GNU,
+    pax path); links are listed and refused; ownership is not restored. A
+    .gz or .tar.gz of several gzip members is read whole. A zip is written
+    with at most 65,535 members. The window lists 20000 members at most
+    (said in the bar; -l and -x take all). Members cannot be renamed inside
+    an archive.
 
 SEE ALSO
     unlha(1), tar(1), gzip(1), zenith-files(1)

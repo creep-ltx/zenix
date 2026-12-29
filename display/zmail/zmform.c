@@ -30,7 +30,7 @@ int zm_form_tick(void)                  /* (zm_step) the servers follow the addr
     snprintf(laddr, sizeof laddr, "%s", baddr);
     char im[120], sm[120];
     mail_guess(baddr, im, sizeof im, sm, sizeof sm);
-    if (!strcmp(bimap, gimap)) setf(fimap, bimap, sizeof bimap, im);
+    if (!zm_cf.pop && !strcmp(bimap, gimap)) setf(fimap, bimap, sizeof bimap, im);
     if (!strcmp(bsmtp, gsmtp)) setf(fsmtp, bsmtp, sizeof bsmtp, sm);
     if (!strcmp(buser, guser)) setf(fuser, buser, sizeof buser, baddr);
     snprintf(gimap, sizeof gimap, "%s", im);
@@ -88,7 +88,24 @@ static void f_save(struct zt_w *w)
         zt_info(fbar, ZTI_ERROR, "A port is 1-65535 (server:port)", 0, 0, 0);
         return;
     }
-    const char *val[] = { ih, 0, "on", ip[0] ? ip : 0, buser[0] ? buser : a[0].addr, sh, "starttls", sp[0] ? sp : 0, from };
+    /* a server left as it was keeps its TLS and port; another one: TLS from the start, or STARTTLS on its port (143, 110;
+     * sending 587, and "on" for 465). A POP3 account stays one */
+    static const char *const tlsw[] = { "off", "on", "starttls" };
+    const char *was = zm_cf.pop ? zm_cf.pop : zm_cf.imap;
+    int plain = zm_cf.pop ? 110 : 143, tls = atoi(ip) == plain ? TLS_STARTTLS : TLS_ON;
+    int stls = atoi(sp) == 465 ? TLS_ON : TLS_STARTTLS;
+    if (was && !strcmp(was, ih) && zm_cf.port == (ip[0] ? atoi(ip) : zm_cf.pop ? 995 : 993)) {
+        tls = zm_cf.tls;
+        snprintf(ip, sizeof ip, "%d", zm_cf.port);
+    }
+    if (zm_cf.smtp && !strcmp(zm_cf.smtp, sh) && zm_cf.smtp_port == (sp[0] ? atoi(sp) : 587)) {
+        stls = zm_cf.smtp_tls;
+        snprintf(sp, sizeof sp, "%d", zm_cf.smtp_port);
+    }
+    if (tls == TLS_ON && atoi(ip) == (zm_cf.pop ? 995 : 993)) ip[0] = 0;      /* (the usual ports are not written) */
+    if (stls == TLS_STARTTLS && atoi(sp) == 587) sp[0] = 0;
+    const char *val[] = { zm_cf.pop ? 0 : ih, zm_cf.pop ? ih : 0, tlsw[tls], ip[0] ? ip : 0, buser[0] ? buser : a[0].addr, sh,
+                          tlsw[stls], sp[0] ? sp : 0, from };
     char *old = zslurp(zm_cfgpath, MAIL_CONFMAX, 0);
     char *t = mail_cfg_set(old ? old : "# mail's and zenith-mail's settings (docs/man/mail.txt)\n", key, val, 9);
     free(old);
@@ -155,10 +172,11 @@ void zm_form_open(void (*done)(int saved))
         snprintf(laddr, sizeof laddr, "%s", baddr);
     }
     if (zm_cf.imap) snprintf(bimap, sizeof bimap, zm_cf.port != 993 ? "%s:%d" : "%s", zm_cf.imap, zm_cf.port);
+    if (zm_cf.pop) snprintf(bimap, sizeof bimap, zm_cf.port != 995 ? "%s:%d" : "%s", zm_cf.pop, zm_cf.port);
     if (zm_cf.smtp) snprintf(bsmtp, sizeof bsmtp, zm_cf.smtp_port != 587 ? "%s:%d" : "%s", zm_cf.smtp, zm_cf.smtp_port);
     if (zm_cf.user) snprintf(buser, sizeof buser, "%s", zm_cf.user);
     struct zt_w *root = zt_vbox();
-    zt_add(root, zt_head(zm_cf.imap ? "Your mail account" : "Welcome to Mail"));
+    zt_add(root, zt_head(zm_cf.imap || zm_cf.pop ? "Your mail account" : "Welcome to Mail"));
     struct zt_w *l = zt_add(root, zt_label("Your name and address, as others will see them, and your password."));
     l->flags |= ZWF_DIM;
     fbar = zt_add(root, zt_infobar());
@@ -175,10 +193,11 @@ void zm_form_open(void (*done)(int saved))
     l->flags |= ZWF_DIM;
     struct zt_w *g2 = zt_add(root, zt_group());
     g2->flags |= ZWF_FILL;
-    fimap = row(g2, "IMAP server", bimap, sizeof bimap);
+    fimap = row(g2, zm_cf.pop ? "POP3 server" : "IMAP server", bimap, sizeof bimap);
     fsmtp = row(g2, "SMTP server", bsmtp, sizeof bsmtp);
     fuser = row(g2, "User name", buser, sizeof buser);
-    l = zt_add(g2, zt_label("IMAP over TLS (port 993); sending with STARTTLS (port 587)."));
+    l = zt_add(g2, zt_label(zm_cf.pop ? "POP3 over TLS (port 995); sending with STARTTLS (port 587) or TLS (server:465)."
+                                    : "IMAP over TLS (port 993); sending with STARTTLS (port 587) or TLS (server:465)."));
     l->flags |= ZWF_DIM | ZWF_SMALL;
     struct zt_w *bb = zt_add(root, zt_hbox());
     bb->flags |= ZWF_FILL;

@@ -46,7 +46,10 @@ DESCRIPTION
     While zine writes the disks out and the program runs, other
     programs' file requests wait (they go on when Zenix is back). If any
     local disk cannot be written out, zine refuses; Ctrl-C during that
-    gives up before anything is handed over. Afterwards every floppy
+    gives up before anything is handed over. It also refuses while
+    another session runs, while an update is not yet confirmed, and
+    while Zenix holds more than half of the fast RAM (stop some
+    programs first). Afterwards every floppy
     drive's disk counts as changed (the program may have swapped it):
     open it again before using it.
 
@@ -65,8 +68,7 @@ DESCRIPTION
     memory) and its own code and variables just before the program gets
     the machine and again just after. If the two differ, the program
     wrote into Zenix's memory: "zine: Zenix's memory was changed ...",
-    nothing is written to any disk, and the machine is reset. The sums
-    take about a second each for 3 MB in use on a 14 MHz 68020. Not
+    nothing is written to any disk, and the machine is reset. Not
     summed: chip RAM (saved and put back) and free memory.
 
     On a 68040 or 68060 (and the PiStorm's Emu68) a 68030 MMU
@@ -94,7 +96,8 @@ DESCRIPTION
     hunks do not fit in memory together is loaded by zine from its
     file before the hand-over, and its file is not kept (zine says so);
     so is a big plain one (no overlays, nothing after its hunks; its
-    file at least 128 KB and a sixteenth of the free memory), whose
+    file at least 128 KB and a sixteenth of the free memory) when
+    memory is not plentiful and neither -c nor -l is given, as its
     file would only take memory from it. Hunks loaded so go below
     16 MB when they fit there, as old programs expect. That cannot be
     done for an overlaid program, or for chip RAM hunks
@@ -140,9 +143,11 @@ DESCRIPTION
 
     The program sees its folder and its subfolders (8 levels deep, at
     most 2000 files and folders, 48 MB, and half the fast RAM the program
-    leaves free), copied into memory first. A bigger folder: its
-    archives and disk images are left out first, then its largest
-    files, each named (a program that loads one will not find it);
+    leaves free), copied into memory first; names starting with a dot
+    are left out. A bigger folder: its archives and disk images are
+    left out first, then its largest files (those that cannot stay on
+    the disk, below), the first five named (a program that loads one
+    will not find it);
     with more than 2000 entries only the program goes in.
     A data file of 64 KB or more stays on the disk and is read from
     there while the program runs (zine says how many), when the
@@ -250,9 +255,9 @@ DESCRIPTION
     is refused. A second install of the same NAME replaces the first; a
     folder in Work: that zine install did not put there is refused. zine
     list shows the installed programs and their menu lines. NAME: letters,
-    digits, . _ - + and spaces, at most 30. (An AmigaOS program named
-    install, uninstall, list, add or workbench in the current folder runs as
-    zine ./list.)
+    digits, . _ - + and spaces (not first a dot or a space), at most
+    30. (An AmigaOS program named install, uninstall, list, add or
+    workbench in the current folder runs as zine ./list.)
 
     zine add FILE... puts a library or a font of yours into the prefix: a
     file named *.library, *.class, *.gadget, *.image or *.datatype into
@@ -270,8 +275,9 @@ DESCRIPTION
     the program asked for, which is most likely, not surely, the reason.
 
     zine workbench FOLDER points the prefix at your own AmigaOS files: a
-    folder with (some of) Libs, Classes, Fonts, Locale, C and Devs from
-    a Workbench disk or drawer, copied there or on a mounted AmigaOS
+    folder with Libs (it is refused without) and any of Classes, Fonts,
+    Locale, C and Devs from a Workbench disk or drawer, copied there or
+    on a mounted AmigaOS
     volume (mount -t pfs3 or ffs, read-only). Programs in guest mode (-g
     and -w) then find a library, font, catalog or command there when
     nothing before it has it: Zenix's own come first, then the prefix's

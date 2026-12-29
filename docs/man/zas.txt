@@ -75,6 +75,7 @@ OPTIONS
     -v               print the object's sizes at the end
     -g, --gdwarf*, --traditional-format, -W, --no-warn
                      accepted and ignored
+    --help           the usage line
     --version        the system's series (x.y, as 0.2); the package's
                      own x.y.z is in zpkg -Q devel
 

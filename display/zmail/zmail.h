@@ -42,3 +42,5 @@ int zm_wrap(const char *s, int n, int f, int room, int *cut);    /* the bytes of
 int zm_step(int ticks);                 /* the window's loop once (zt_step, the timers) */
 int zm_form_tick(void);                 /* (zmform.c) the servers follow the address typed -> 1 while the form is open */
 struct zt_w *zm_curbar(struct zt_w *b); /* progress and errors into b (0: the main window's bar) */
+extern char *zm_raw;                    /* zmail.c: the message read, raw; ... */
+extern unsigned zm_rawcut;              /* ... its bytes when only its first part was read, else 0 */

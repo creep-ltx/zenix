@@ -529,10 +529,12 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     cur = 0;
     vtop = 0;
     wrapw = 0;
+    const char *cutname = 0;            /* an attachment that is not whole (the message was read in part) */
     if (kind == ZC_FWD && m)            /* a forward carries the original's files */
         for (int i = 0; i < m->natt; i++) {
             u32 n;
             char *b = mime_decode_part(&m->att[i], &n);
+            if (b && zm_rawcut && mime_att_cut(m, i, zm_raw, zm_rawcut)) cutname = m->att[i].name[0] ? m->att[i].name : "attachment";
             if (b && att_add(m->att[i].name[0] ? m->att[i].name : "attachment", b, n) < 0) break;
         }
 
@@ -558,6 +560,11 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     cw = zt_window(title[kind & 3], root, zt_px(150), zt_px(110));
     if (!cw) { close_now(); return; }
     cw->close = c_closed;
+    if (cutname) {
+        char t[200];
+        snprintf(t, sizeof t, "%.96s is not whole: only the first %u KB of the message were read", cutname, MAIL_MSGMAX / 1024);
+        zt_info(cbar, ZTI_WARN, t, 0, 0, 0);
+    }
     cw->key = c_key;
     cw->focus = kind == ZC_REPLY || kind == ZC_ALL ? ced : cto;
     zm_vsay("compose: %s window open", title[kind & 3]);

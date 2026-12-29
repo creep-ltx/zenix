@@ -203,6 +203,12 @@ def mkzip(p, how):
 mk("d.zip", lambda p: mkzip(p, zipfile.ZIP_DEFLATED))
 mk("s.zip", lambda p: mkzip(p, zipfile.ZIP_STORED))
 mk("n.txt.gz", lambda p: open(p, "wb").write(gzip.compress(files["sub/n.txt"])))
+def mkmulti(p):                 # one tar in three gzip members, as pigz and cat make them, padded with zeros
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w") as tf: tf.add(src, arcname=".")
+    d = b.getvalue(); k = len(d) // 3 + 7
+    open(p, "wb").write(b"".join(gzip.compress(d[i:i + k]) for i in range(0, len(d), k)) + bytes(512))
+mk("m.tar.gz", mkmulti)
 LHA = os.environ.get("ZT_LHA", "lha")       # (an lha that makes archives: LHa for UNIX; lhasa only reads)
 if shutil.which(LHA) and subprocess.run([LHA, "aq", os.path.join(A, "t.lha"), "a.txt", "empty", "sub"], cwd=src,
                                         capture_output=True).returncode == 0:

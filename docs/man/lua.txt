@@ -79,7 +79,7 @@ NOTES
     without an MMU writes into memory that is not Lua's. Source text is
     always checked.
 
-    Lua runs as one program per Lua: its 244 KB of code are not shared
+    Lua runs as one program per Lua: its 234 KB of code are not shared
     between two Luas running at once.
 
     Numbers printed with more digits than they need show their shortest

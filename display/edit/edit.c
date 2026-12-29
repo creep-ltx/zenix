@@ -299,7 +299,12 @@ static int doc_load(struct doc *d, const char *path)
     }
     for (;;) {
         int k = sys_read(fd, t + n, cap - n > 262144 ? 262144 : cap - n);
-        if (k <= 0) break;
+        if (k < 0) {                    /* (half a file is never shown: a save would cut the rest off) */
+            sys_close(fd);
+            free(t);
+            return k;
+        }
+        if (!k) break;
         n += (u32)k;
         if (n == cap) break;
     }
@@ -369,8 +374,10 @@ static int doc_save(struct doc *d, const char *path)
         say("%s: %s", base_of(path), zwhy("cannot be written"));
         return r;
     }
-    if (had)
+    if (had) {
+        sys_chown(path, st.uid, st.gid);        /* (root's edit of another's file; else refused) */
         sys_chmod(path, st.mode & 07777);
+    }
     if (sys_stat(path, &st) == 0)
         d->mtime = st.mtime;
     if (strcmp(d->path, path)) {
@@ -1249,6 +1256,7 @@ static void paste(void)
             if (t[i] && !(t[i] == '\r' && i + 1 < n && t[i + 1] == '\n'))
                 t[o++] = t[i];
         insert(t, (u32)o, 0);
+        if (len > (unsigned)n) say("Only the first %u KB of the clipboard were pasted", (unsigned)n / 1024);
         if (verbose) dprintf(1, "zenith-edit: pasted %d bytes\n", o);
     } else
         say("The clipboard holds no text");
@@ -1742,19 +1750,23 @@ static void run_in_term(void)
 {
     if (!D->path[0]) { say("Save the file first (it has no name)"); return; }
     if (eb_dirty(&D->b) && doc_save(D, D->path) < 0) return;
-    char dir[ZPATH_MAX], cmd[ZPATH_MAX + 64];
+    char dir[ZPATH_MAX], cmd[160], n[ZPATH_MAX];
     snprintf(dir, sizeof dir, "%s", D->path);
     char *s = strrchr(dir, '/');
     if (s && s != dir) *s = 0; else strcpy(dir, "/");
     const char *f = base_of(D->path);
     char md[ZPATH_MAX];
-    if (make_dir(D->path, md)) snprintf(cmd, sizeof cmd, "cd '%s' && make run", md);
-    else if (lang_is("c")) { char n[ZPATH_MAX]; snprintf(n, sizeof n, "%s", f); char *d = strrchr(n, '.'); if (d) *d = 0;
-                             snprintf(cmd, sizeof cmd, "tcc -o '%s' '%s' && './%s'", n, f, n); }
-    else if (lang_is("lua")) snprintf(cmd, sizeof cmd, "lua '%s'", f);
-    else snprintf(cmd, sizeof cmd, "sh '%s'", f);
-    strcat(cmd, "; echo; echo '[ended: Return closes]'; read x");
-    char *av[] = { "/bin/zenith-term", "-e", "/bin/sh", "-c", cmd, 0 };
+    /* (the names are the shell's $1 and $2, never part of its text: a name may hold any character) */
+    const char *run;
+    snprintf(n, sizeof n, "%s", f);
+    char *d = strrchr(n, '.');
+    if (make_dir(D->path, md)) { run = "cd \"$1\" && make run"; f = md; }
+    else if (lang_is("c") && d) { *d = 0; run = "tcc -o \"./$2\" \"./$1\" && \"./$2\""; }
+    else if (lang_is("lua")) run = "lua \"./$1\"";
+    else if (lang_is("asm")) { say("Run an assembler program through its Makefile"); return; }
+    else run = "sh \"./$1\"";
+    snprintf(cmd, sizeof cmd, "%s; echo; echo '[ended: Return closes]'; read x", run);
+    char *av[] = { "/bin/zenith-term", "-e", "/bin/sh", "-c", cmd, "sh", (char *)f, n, 0 };
     char cwd[ZPATH_MAX];
     int back = sys_getcwd(cwd, sizeof cwd) >= 0;
     sys_chdir(dir);
@@ -1767,7 +1779,7 @@ static void debug_it(void)
 {
     if (!D->path[0]) { say("Save the file first (it has no name)"); return; }
     if (eb_dirty(&D->b) && doc_save(D, D->path) < 0) return;
-    char dir[ZPATH_MAX], md[ZPATH_MAX], cmd[3 * ZPATH_MAX];
+    char dir[ZPATH_MAX], md[ZPATH_MAX];
     snprintf(dir, sizeof dir, "%s", D->path);
     char *s = strrchr(dir, '/');
     if (s && s != dir) *s = 0; else strcpy(dir, "/");
@@ -1783,8 +1795,8 @@ static void debug_it(void)
     snprintf(n, sizeof n, "%s", f);
     char *d = strrchr(n, '.');
     if (d) *d = 0;
-    snprintf(cmd, sizeof cmd, "tcc -g -o '%s' '%s' && exec zenith-debug './%s'", n, f, n);
-    char *av[] = { "/bin/sh", "-c", cmd, 0 };
+    if (!d) { say("A C file's name ends in .c"); return; }
+    char *av[] = { "/bin/sh", "-c", "tcc -g -o \"./$2\" \"./$1\" && exec zenith-debug \"./$2\"", "sh", (char *)f, n, 0 };
     start_job(av, dir, 1);
     say("Building with -g, then zenith-debug");
 }

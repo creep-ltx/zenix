@@ -301,14 +301,13 @@ static int load_file(const char *path)
     int fd = sys_open(path, O_RDONLY);
     if (fd < 0) return -1;
     struct rd r; rd_init(&r, fd);
-    nL = 0; char *line = 0; u32 cap = 0; int len; int last_had_nl = 1;
+    nL = 0; char *line = 0; u32 cap = 0; int len;
     while ((len = rd_getline(&r, &line, &cap)) >= 0) {
         lines_reserve(nL + 1); memset(&L[nL], 0, sizeof L[nL]);
         line_reserve(&L[nL], len); memcpy(L[nL].s, line, (u32)len); L[nL].len = len; nL++;
-        last_had_nl = r.pos > 0 || !r.eof ? 1 : 1;
     }
     free(line); sys_close(fd);
-    (void)last_had_nl;
+    if (r.err) return -1;                                   /* (half a file is never shown: a save would cut the rest off) */
     final_newline = 1;
     hl_ok = 1;
     if (!nL) { lines_reserve(1); memset(&L[0], 0, sizeof L[0]); nL = 1; }
@@ -316,17 +315,22 @@ static int load_file(const char *path)
 }
 static int save_file(const char *path)
 {
-    char tmp[140]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    int fd = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0) return -1;
-    struct ustat st; int had = sys_stat(path, &st) == 0;
-    for (int y = 0; y < nL; y++) {
-        if (L[y].len && sys_write(fd, L[y].s, (u32)L[y].len) != L[y].len) { sys_close(fd); return -1; }
-        if ((y + 1 < nL || final_newline) && sys_write(fd, "\n", 1) != 1) { sys_close(fd); return -1; }
+    char real[ZPATH_MAX], tmp[ZPATH_MAX + 16];
+    struct ustat st; int had = sys_stat(path, &st) == 0, fd = -1, bad = 0;
+    if (!had || zrealpath(path, real, sizeof real) < 0) snprintf(real, sizeof real, "%s", path);    /* (a link stays a link: the file it names is written) */
+    for (int i = 0; i < 20 && fd < 0; i++) {                 /* a name of its own beside it, never a file that is there */
+        snprintf(tmp, sizeof tmp, "%s.new%d~", real, i);
+        fd = sys_open(tmp, O_WRONLY | O_CREAT | O_EXCL);
+        if (fd < 0 && fd != -EEXIST) return -1;
     }
-    sys_close(fd);
-    if (had) sys_chmod(tmp, st.mode & 07777);
-    if (sys_rename(tmp, path) < 0) return -1;                /* the new copy replaces the old one only when complete */
+    if (fd < 0) return -1;
+    if (had) { sys_chown(tmp, st.uid, st.gid); sys_chmod(tmp, st.mode & 07777); }    /* (the owner: root's edits; else refused) */
+    for (int y = 0; y < nL && !bad; y++) {
+        if (L[y].len && sys_write(fd, L[y].s, (u32)L[y].len) != L[y].len) bad = 1;
+        else if ((y + 1 < nL || final_newline) && sys_write(fd, "\n", 1) != 1) bad = 1;
+    }
+    if (sys_close(fd) < 0) bad = 1;
+    if (bad || sys_rename(tmp, real) < 0) { sys_unlink(tmp); return -1; }   /* the new copy replaces the old one only when complete */
     modified = 0;
     return 0;
 }
@@ -702,7 +706,7 @@ static int find_match(int dir)
 {
     if (!rx) return 0;
     int caps[2 * RE_GROUPS];
-    for (int pass = 0; pass < nL; pass++) {
+    for (int pass = 0; pass <= nL; pass++) {               /* (the cursor's line twice: past the cursor, and at last the rest of it) */
         int y = ((cy + dir * pass) % nL + nL) % nL;
         int from = pass == 0 ? (dir > 0 ? (has_sel() ? (cx > ax ? cx : ax) : cx) : 0) : 0;
         if (dir > 0) {
@@ -737,17 +741,28 @@ static void replace_cmd(void)
     if (!prompt("with: ", with, sizeof with, 0)) return;
     strcpy(pattern, find);
     if (!compile_pattern()) { snprintf(message, sizeof message, "bad pattern: %s", pattern); return; }
-    int all = 0, count = 0; sel_on = 0; cy = cy; 
+    int all = 0, count = 0, quit = 0, wl = (int)strlen(with), sy = cy, lim = cx;
+    sel_on = 0;
     group_id++; last_typed_end_y = -1;
-    while (find_match(1)) {
-        int ans = 'y';
-        if (!all) { render(); ans = ask("replace? (y)es (n)o (a)ll (q)uit ", "ynaq"); if (!ans || ans == 'q') break; if (ans == 'a') { all = 1; ans = 'y'; } }
-        if (ans == 'y') {
-            int y1, x1, y2, x2; sel_range(&y1, &x1, &y2, &x2);
-            do_delete(y1, x1, y2, x2); int ey, ex; do_insert(y1, x1, with, (int)strlen(with), &ey, &ex);
-            cy = ey; cx = ex; sel_on = 0; count++;
-            if (!*with && x2 == x1) cx += cx < L[cy].len ? u8n(cy, cx) : 1;    /* an empty match: step on */
-        } else { sel_on = 0; }
+    /* once round the text: from the cursor to the end, then from the top to where it began (lim); what was put in is
+     * not looked at again */
+    for (int step = 0; step <= nL && !quit; step++) {
+        int y = (sy + step) % nL, x = step ? 0 : lim, caps[2 * RE_GROUPS];
+        while (x <= L[y].len && re_exec(rx, L[y].s, L[y].len, x, caps)) {
+            int b = caps[0], e = caps[1], ans = 'y';
+            if (step == nL && b >= lim) break;
+            ay = y; ax = b; cy = y; cx = e; sel_on = 1;
+            if (!all) { render(); ans = ask("replace? (y)es (n)o (a)ll (q)uit ", "ynaq"); if (!ans || ans == 'q') { quit = 1; break; } if (ans == 'a') { all = 1; ans = 'y'; } }
+            sel_on = 0;
+            x = e;
+            if (ans == 'y') {
+                int ey, ex;
+                do_delete(y, b, y, e); do_insert(y, b, with, wl, &ey, &ex);
+                x = cx = b + wl; count++;
+                if (step == nL) lim += wl - (e - b);
+            }
+            if (e == b) x += x < L[y].len ? u8n(y, x) : 1;  /* an empty match: step on */
+        }
     }
     sel_on = 0;
     snprintf(message, sizeof message, "%d replaced", count);

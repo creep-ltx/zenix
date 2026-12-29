@@ -47,8 +47,8 @@ DESCRIPTION
               move, Del removes) under a line with how many of the
               keyring's 256 entries are used
     Rendering (D119) where pages are drawn: On this Amiga, Listed sites
-              or Every site on a render server, and the zoom there (50
-              to 150 per cent); the render servers (a list of two rows
+              or Every site on a render server, and the zoom there (50,
+              75, 100 or 150 per cent); the render servers (a list of two rows
               under a line saying plainly what crosses the network in
               the clear with the choice at Encrypt; Up and Down move,
               Del removes): a
@@ -97,7 +97,7 @@ OPTIONS
 
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no
-    desktop); 2 for a wrong command line.
+    desktop or no window); 2 for a wrong command line.
 
 FILES
     ~/.config/zenith-web/settings     the settings (zenith-web(1) lists
