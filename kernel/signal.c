@@ -422,7 +422,8 @@ int mmu_access(const u8 *f, u32 fmt, u32 *a)
  * do in passing: no sprites while they measure, a colour of their own), or to an A3000's chips (a look whether a value
  * stays):
  * 1 done, the write is dropped; 2: the CPU would run the instruction again, so the guest's handler steps over it. A
- * read of chip RAM that is not its own (SysInfo times it): 1, a page of nothing is there now and the read runs again.
+ * read of memory that is not its own (SysInfo times chip RAM; a stray pointer): 1, a page of nothing is there now and the read
+ * runs again.
  * 0: a fault as before (the other chip registers need the whole machine). fr: the CPU's frame.
  * The blitter's registers (GUEST_BLIT, 23.21): the write is noted for the guest; 3: it has to act on it now. A 68030 stands inside
  * the instruction, which only its RTE can end: there the trace bit brings the guest back here behind it. */
@@ -454,6 +455,7 @@ void paula_put(u32 a, u32 d, u32 n)
             *(volatile u16 *)(a & ~1u) = (u16)(v & (m | 0x8000));
     }
 }
+#define NSTRAY 64
 static int guest_access(struct proc *c, u8 *fr, u32 fmt)
 {
     u32 fa;
@@ -468,9 +470,14 @@ static int guest_access(struct proc *c, u8 *fr, u32 fmt)
     }
     int snd = !rd && c->gsnd && is_paula(fa);
     if (rd) {
-        /* (chip RAM, 22.14, and $B80000, where a CD32 has its Akiko: programs look for one, 23.35) */
-        if ((fa - MMU_PG >= 0x200000u - MMU_PG && fa - 0xB80000u >= 0x10000) || !c->g0 || mmu_grant(c, fa, 0, G_STUB))
+        /* (chip RAM, 22.14, and $B80000, where a CD32 has its Akiko: programs look for one, 23.35; since 23.47 all but
+         * the hardware's own addresses, NSTRAY pages: a pointer that is none does no harm on an Amiga) */
+        int chip = fa - MMU_PG < 0x200000u - MMU_PG || fa - 0xB80000u < 0x10000;
+        if ((!chip && (fa - MMU_PG >= 0xA00000u - MMU_PG && fa < 0x1000000u)) || (!chip && c->gstray >= NSTRAY) || !c->g0 ||
+            mmu_grant(c, fa, 0, G_STUB))
             return 0;
+        if (!chip && !c->gstray++)
+            kprintf("\n[kernel] pid %d (%s) read %p, memory not its own: shown as empty\n", c->pid, c->name, fa);
     } else if (fa - 0xDFF096u >= 8 && fa - 0xDFF120u >= 0x0A0 && fa - 0xDE0000u >= 0x2000 &&
                fa - 0xDFF0A0u >= 0x40 && fa != 0xDFF034 && fa != 0xDFF102 && !snd &&
                !(g && fa - 0xDFF040u < 0x40))

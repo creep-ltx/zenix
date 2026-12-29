@@ -762,6 +762,24 @@ static void check_frame(void)
     C(Int, -72, _r[A0] = w);
 }
 
+/* CloseWorkBench: yes, but not with a window of the program's on the desktop; the default font's and the desktop's font names
+ * are memory, IntuitionBase's old copies of the bases, IsInteractive of no file handle (23.47) */
+static void check_closewb(void)
+{
+    u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0 };
+    u32 a = C(Int, -78, (void)0), w = C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt), b = C(Int, -78, (void)0);
+    if (w)
+        C(Int, -72, _r[A0] = w);
+    ok("CloseWorkBench", a == 1 && w && !b, a, b);
+    u32 s = C(Int, -510, _r[A0] = 0), bad = 0;
+    bad |= !C(Sys, -534, _r[A1] = *(u32 *)(*(u32 *)((u8 *)Gfx + 154) + 10));
+    bad |= (!s || !C(Sys, -534, _r[A1] = **(u32 **)(s + 40))) << 1;
+    bad |= (*(u32 *)((u8 *)Int + 96) != (u32)Sys || *(u32 *)((u8 *)Int + 100) != (u32)Gfx) << 2;
+    bad |= (C(Dos, -216, _r[D1] = 0x02E56CEC) != 0) << 3;
+    if (s)
+        C(Int, -516, _r[A0] = 0, _r[A1] = s);
+    ok("names and bases", !bad, bad, s);
+}
 /* a window that opens smaller than its own WA_MinWidth and WA_MinHeight keeps the size it opened with */
 static void check_small(void)
 {
@@ -1133,6 +1151,7 @@ int gmain(void)
     check_borders();
     check_image();
     check_frame();
+    check_closewb();
     check_oldprop();
     check_small();
     check_onepic();

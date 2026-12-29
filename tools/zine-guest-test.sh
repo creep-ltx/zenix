@@ -17,7 +17,7 @@
 #     (CHANGEWINDOW at the new place) and the depth gadget in front of and behind gwin (pixels); screenshots of the
 #     gadgets, the menus open and the requester
 #  m  the matrix A1200 with a 68040 and memory protection on: ghello, gwin and ggad as in a and b; gpoke (writes
-#     COP1LCH) and gpeek (reads fast RAM not its own) end with status 139 and zine's hint
+#     COP1LCH) and gpeek (reads memory not its own, too much of it) end with status 139 and zine's hint
 #  c  the stock A1200 with 4 MB fast (step (c), docs/d57-zine-guest.md 14.8): three Aminet programs fetched at test
 #     time (tools/aminet-fetch.sh, a cache outside the repository; without it part c says SKIP): VClock from the shell
 #     (its digits, the seconds moving on, its size gadget, its menu's Quit) and from the Workbench (zine -w: icon.library
@@ -1060,7 +1060,7 @@ calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
         'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
-        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
+        setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \
         'slider level' 'list with its text' "list text's width" "fonts' room" 'ten folders' "lock's volume" "screen data's size" 'words in registers' superstate 'own traps' "a task's own traps" 'input timer' 'open a folder' "process's stack" 'grouped numbers' 'keymap resource' assigns 'keyboard.device listed' 'keyboard.device read' 'keyboard.device aborted' "packer's flicker" 'own folder as a volume' 'own Libs and Fonts'; do
@@ -1600,7 +1600,8 @@ EOS
         has '^gpoke-rc=139-44' && has 'zine: gpoke ended by a fault'
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
-        check "m: a guest that reads memory not its own ends (139)" $?
+        check "m: a guest's stray reads give zeros, the 65th page ends it (139)" $?
+        has 'read 0x57000010, memory not its own: shown as empty'; check "m: the kernel's log says the first stray read" $?
         if [ -z "${NOAMINET-}" ]; then
             has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
             check "m: VClock under memory protection (GZZ, Area), ended by its Quit" $?

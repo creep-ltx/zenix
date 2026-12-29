@@ -92,6 +92,15 @@ u32 g_LockPubScreen(const char *name)
     return name && strcmp(name, "Workbench") ? 0 : wb_screen();
 }
 u8 *gx_wb(void) { return (u8 *)wb_screen(); }
+/* CloseWorkBench (-78): yes while the guest has no window on the desktop, as AmigaOS answers (23.47); the desktop
+ * stays, and the next window without a screen opens on it as before */
+u32 g_CloseWorkBench(void)
+{
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && !wins[i].scr)
+            return 0;
+    return 1;
+}
 static u32 wb_screen(void)
 {
     if (display() < 0)
@@ -101,7 +110,7 @@ static u32 wb_screen(void)
         if (!s)
             return 0;
         u8 *ta = s + SC_SIZEOF, *pn = ta + ZO_TextAttr_SIZEOF, *d = pn + 28;
-        P32(ta, ZO_TextAttr_ta_Name) = (u32)"topaz.font";
+        P32(ta, ZO_TextAttr_ta_Name) = P32((u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont), ZO_Node_ln_Name);
         P16(ta, ZO_TextAttr_ta_YSize) = 8;
         P16(s, SC_Width) = dpy_w;
         P16(s, SC_Height) = dpy_h;

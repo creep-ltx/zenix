@@ -214,7 +214,7 @@ pointers.
   itself. Without memory protection a guest can poke the chips like any program (D8), and at a reset
   by a keyboard without the reset warning its ExecBase may be at address 4 (the ROM then needs a checksum the runtime
   never gives it); with protection address 4 is always 0 (a guest sees a page of its own there: audit 2026-12-24
-  ZINE-03, 4 KB a guest). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
+  ZINE-03, 4 KB a guest), and its stray reads outside chip RAM show at most 64 empty pages before one ends it (23.47). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
   bytes on the disk, 86 KB in memory before the program; gwin's guest 164 KB with its window open on the stock A1200
   with 4 MB fast (chip 1,690 KB and fast 3,050 KB free with the desktop and gwin), `zine` waiting beside it 66 KB.
 

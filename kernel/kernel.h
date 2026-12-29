@@ -728,6 +728,7 @@ struct proc {                   /* start.S relies on the first three: */
     u32 gtick;                  /* ... GUEST_TICKS' long, 0 none (cleared before its memory goes) */
     u8 gchips;                  /* ... GUEST_ALLOW was said for it (its children too) */
     u8 gsnd;                    /* ... GUEST_CHIPS 2: its writes to Paula's registers are done for it */
+    u8 gstray;                  /* ... its reads of memory not its own that were let through (guest_access) */
     u32 upsp, upf;              /* ... its handler runs in the middle of a server call (signal.c sig_upcall): the kernel's stack
                                  * there (0: no), the frame it gives back */
     u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */

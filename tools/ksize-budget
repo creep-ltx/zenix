@@ -309,7 +309,7 @@ ipc       5250   3300
 svc       5600   1420
 seg       1550    440
 event      800      0
-signal    4650      0
+signal    4850      0
 random    4450    410
 sock      4700   1450
 drv       7800    724
@@ -344,5 +344,6 @@ embed    55000      0
 # (and the level given back when a guest lets its timer in again: signal within its budget).
 # 2026-12-29 (d57 22.2: a guest's next interrupt before anything else): signal 4,600 -> 4,650, TOTAL as it was.
 # 2026-12-29 (d57 23.38, GUEST_TICKS: the clock without a system call): proc 20,250 -> 20,350, TOTAL 278,000 -> 278,200.
-TOTAL   278200
+# 2026-12-29 (d57 23.47: a guest's stray reads shown as empty): signal 4,650 -> 4,850, TOTAL 278,200 -> 278,400.
+TOTAL   278400
 ROOM       800

@@ -796,8 +796,8 @@ are given.
   the chips. The runtime refuses what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddIntServer`
   on hardware levels, `AddICRVector`) with the "needs the whole machine" line; those calls are simply not in the guest's
   tables in this milestone, so they stop it as missing calls.
-- The tests check both on a 68040 with protection on: `gpoke` (writes `$DFF080`, the Copper's list) and `gpeek` (reads a fast RAM address
-  outside its own memory) end with status 139 and zine's hint; ghello and gwin pass there too; mmu-test and
+- The tests check both on a 68040 with protection on: `gpoke` (writes `$DFF080`, the Copper's list) and `gpeek` (reads fast RAM
+  outside its own memory, since 23.47 more of it than is let through) end with status 139 and zine's hint; ghello and gwin pass there too; mmu-test and
   dpy-mmu-test are unchanged.
 
 ### 12.8 Tests, sizes and what is measured
@@ -3513,8 +3513,7 @@ ZINE's handler gets vector 2 and steps over it (`skip_write` in guest.c).
 Then SysInfo times chip RAM: it reads the first 512 KB straight through. What is not the program's own holds the kernel
 and other programs' pictures and stays closed; a read there now shows the guest's page 0 (nothing but its ExecBase),
 read only, page by page as they are touched (`G_STUB`, bit 11 of the descriptor: a page the guest is given later takes
-the place). Page 0 is chip RAM for it, so the time is chip RAM's. Fast RAM not its own ends the program as before
-(`gpeek`). A write to an A3000's chips (`$DE0000-$DE1FFF`) is dropped too: SysInfo takes a value that stays for a
+the place). Page 0 is chip RAM for it, so the time is chip RAM's. Other memory not its own: 23.47. A write to an A3000's chips (`$DE0000-$DE1FFF`) is dropped too: SysInfo takes a value that stays for a
 Ramsey. `CacheControl`, and CACR and DTT1 read in
 `Supervisor()`, answer with the caches the CPU has on.
 
@@ -4581,6 +4580,27 @@ anything, so its own window never got the CPU back.
   TopYahtzee gives `SetFont` its ViewPort for the RastPort; the spacing ZINE cleared there was the screen's mask, and its title was
   not drawn.
 - **Checks:** `tools/zine-guest-test.sh` (gcalls `a task that computes`, `turns`, `tc_Switch, tc_Launch`, `MemList`, `SetFont, DrawImage`; gscreen `rgb4`).
+
+### 23.47 Thirty more programs (2026-12-29)
+
+A fourth random batch from Aminet, started as from the Workbench. Half of them ran as they were (among them Cathedral, BeamSolver, Hawk,
+Oslide, Toptile, CheckItOut, ListDIZ, Surveymem). What the others showed:
+
+- **A stray read does no harm** with memory protection on. IntuiCookie reads the time in seconds as if it were a text's address, WordPad
+  a BPTR as if it were a pointer; on an Amiga such a read gives whatever is there, and the program goes on. Now the page of 22.14 (the
+  guest's page 0, read only) is shown at any address that is not the program's own, but for the hardware's (`$A00000-$FFFFFF`: what waits
+  for a chip there would wait for ever). At most 64 pages of it a program, chip RAM not counted; the kernel's log names the first. Nothing of
+  another's memory is seen. A write, an instruction fetch and a locked access end the program as before, and so does `MMU=STRICT`.
+- **`CloseWorkBench` answers yes** while the guest has no window on the desktop, as AmigaOS does; the desktop stays. It said no always, and
+  Paradroid II asked for every program to be closed. (It then shows its own View: `zine -t`.)
+- **The default font's name is in the program's memory**, and so is the public screen's: `OpenDiskFont` looks whether a name is memory
+  (`TypeOfMem`), and refused the name Cheat had from `GfxBase->DefaultFont`.
+- **IntuitionBase's old end**: 1.3's structure went on with its own copies of ExecBase and GfxBase (at 96 and 100); SoundEditor takes
+  graphics.library from there. (On a real 3.1 something else is there, measured, and the program cannot run.)
+- **`IsInteractive` of what is no file handle** is no.
+- **Not ZINE's:** SPlayer (its own font is not in its archive), Pengo, Wonderland, impsbru and Eurochart (the whole machine), PlaySID and MyCLI
+  (no AmigaOS program, a damaged file), PatchMan (`serial.device`), PARpro and Molec3D (a library to be given: 24).
+- **Checks:** `tools/zine-guest-test.sh` (`gpeek` in part m; gcalls `CloseWorkBench`, `names and bases`).
 
 ## 24. A missing library or font: choose the file (2026-12-29)
 

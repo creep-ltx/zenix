@@ -960,7 +960,9 @@ static void bases(void)
     P32(G.exec, ZO_ExecBase_ChkBase) = ~(u32)G.exec ^ 1;   /* deliberately wrong: no reset believes it (3.4) */
     G.dos = base_new(libname[1], 170, ZO_DosLibrary_SIZEOF, dos_lvo, dos_fn, sizeof dos_lvo / 2);
     G.gfx = base_new(libname[2], 180, ZO_GfxBase_SIZEOF, gfx_lvo, gfx_fn, sizeof gfx_lvo / 2);
-    G.intui = base_new(libname[3], 202, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
+    G.intui = base_new(libname[3], 202, 112, int_lvo, int_fn, sizeof int_lvo / 2);
+    /* the end of 1.3's IntuitionBase, its own copies of the bases: programs of 1990 take graphics from there (23.47) */
+    P32(G.intui, 96) = (u32)G.exec, P32(G.intui, 100) = (u32)G.gfx;
     for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
         P16(G.intui, -(s32)bo_lvo[i]) = 0x4EB9, P32(G.intui, -(s32)bo_lvo[i] + 2) = (u32)gx_boopsi;
     for (u32 i = 0; i < ZS_NI; i++)     /* custom screens on demand (20.4) */
@@ -1043,7 +1045,9 @@ static void bases(void)
     for (int i = 0; i < G_NLIB - 1; i++)
         c_AddTail((struct zlist *)(G.exec + ZO_ExecBase_LibList), (struct znode *)G.lib[i]);
     /* graphics: topaz 8 its default font, on its font list */
-    u8 *tf = zd_topaz_make((u8 *)gx_alloc(ZD_TOPAZ_BYTES, MEMF_PUBLIC | MEMF_CLEAR));
+    u8 *tf = zd_topaz_make((u8 *)gx_alloc(ZD_TOPAZ_BYTES + 12, MEMF_PUBLIC | MEMF_CLEAR));
+    memcpy(tf + ZD_TOPAZ_BYTES, "topaz.font", 11);     /* its name in the program's memory: OpenDiskFont looks (23.47) */
+    P32(tf, ZO_Node_ln_Name) = (u32)tf + ZD_TOPAZ_BYTES;
     P32(G.gfx, ZO_GfxBase_DefaultFont) = (u32)tf;
     zl_new((struct zlist *)(G.gfx + ZO_GfxBase_TextFonts), NT_FONT);
     c_AddTail((struct zlist *)(G.gfx + ZO_GfxBase_TextFonts), (struct znode *)tf);

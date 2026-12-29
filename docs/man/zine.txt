@@ -496,9 +496,11 @@ DESCRIPTION
     its own memory; the left mouse button is where it looks for it in the
     CIA. What it writes to the sound chip is passed on (below). A write to
     any other custom chip register ends it (139): such a program needs zine
-    -t. Chip RAM that is not the program's own reads as zeros; fast RAM that
-    is not ends it. With MMU=STRICT none of this is allowed for: the first
-    such access ends the guest.
+    -t. Memory that is not the program's own reads as zeros (a pointer that
+    is none does no harm on an Amiga; the kernel's log says the first one),
+    outside chip RAM 64 pages of 4 KB at most; a write there ends the
+    program. With MMU=STRICT none of this is allowed for: the first such
+    access ends the guest.
 
     Sound: what a program plays through audio.device (CMD_WRITE) is
     mixed into Zenix's sound, next to other programs'. This needs no

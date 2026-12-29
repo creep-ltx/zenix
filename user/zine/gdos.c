@@ -972,7 +972,13 @@ u32 g_Examine(u32 lk, u8 *fib)
     return 1;
 }
 
-u32 g_IsInteractive(u32 fh) { return con_of(fh) >= 0 || sys_isatty(fd_of(fh)) ? 0xFFFFFFFFu : 0; }
+/* (some C start-ups ask about a handle that is none, and AmigaOS answers from whatever is there: no) */
+u32 g_IsInteractive(u32 fh)
+{
+    if (!fh || !c_TypeOfMem(fh << 2))
+        return 0;
+    return con_of(fh) >= 0 || sys_isatty(fd_of(fh)) ? 0xFFFFFFFFu : 0;
+}
 /* WaitForChar(fh d1, timeout d2 in microseconds) (-204): DOSTRUE when a read would not wait (19.4) */
 #define FH_UNGET 0x10000u                /* fh_Arg2: a character UnGetC put back, + 1, in the bits above */
 u32 g_WaitForChar(u32 fh, u32 usec)

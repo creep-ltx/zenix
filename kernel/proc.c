@@ -1496,7 +1496,7 @@ void proc_exit(int code)
     mem_free((void *)p->g0);            /* ZINE-03 (its tree is gone: mmu_forget) */
     p->g0 = 0;
     mem_free((void *)p->gcia);
-    p->gcia = p->gblit = p->gsnd = 0;
+    p->gcia = p->gblit = p->gsnd = p->gstray = 0;
     gtimer_off(p);
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;

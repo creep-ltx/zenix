@@ -178,7 +178,7 @@ gm_getcc:
     /* intuition (3) */
     ENTRY 3, 48, gm_one                 /* ClearDMRequest, SetDMRequest */
     ENTRY 3, 258, gm_zero
-    ENTRY 3, 78, gm_zero                /* CloseWorkBench: it is in use */
+    MORE 3, 78, g_CloseWorkBench, 0     /* yes, with no window of the guest's on it */
     MORE 3, 126, g_GetPrefs, 2, %a0, %d0
     MORE 3, 132, g_GetPrefs, 2, %a0, %d0
     MORE 3, 210, gx_wb, 0               /* OpenWorkBench */
