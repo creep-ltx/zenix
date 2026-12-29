@@ -334,7 +334,8 @@ int gmain(void)
     /* (18) with the pen, style and draw mode gadgets (FOF_DOFRONTPEN | DOBACKPEN | DOSTYLE | DODRAWMODE): front pen 2,
      * back pen 3, bold, JAM1 given, answered back as chosen when the user changes nothing */
     u32 ot[] = { ASL_TB + 10, (u32)"ztest.font", ASL_TB + 11, 11, ASL_TB + 2, (u32)win, ASL_TB + 20, 0x0F,
-                 ASL_TB + 14, 2, ASL_TB + 15, 3, ASL_TB + 12, 2, ASL_TB + 59, 0, 0 };
+                 ASL_TB + 14, 2, ASL_TB + 15, 3, ASL_TB + 12, 2, ASL_TB + 59, 0,
+                 ASL_TB + 5, 360, ASL_TB + 6, 230, 0 };   /* (a size of the program's own: the lists fill it) */
     u8 *fo = (u8 *)C(Asl, -48, _r[D0] = 1, _r[A0] = (u32)ot);
     pr("gasl: font-req\n", 0, 0, 0, 0);
     if (fo && C(Asl, -60, _r[A0] = (u32)fo, _r[A1] = 0)) {

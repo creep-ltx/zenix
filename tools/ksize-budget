@@ -352,5 +352,6 @@ embed    55250      0
 # TOTAL 279,150 -> 279,400.
 # 2026-12-29 (lcopy.h: memcpy, memmove and memset eight long words a round, in the kernel, its built-in fsd and diskd): + 432, embed 55,000 -> 55,250,
 # TOTAL 279,400 -> 279,850.
-TOTAL   279850
+# 2026-12-29 (memset's big clears with MOVEM, eight registers at a time): + 144, TOTAL 279,850 -> 280,000.
+TOTAL   280000
 ROOM       800

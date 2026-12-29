@@ -11,4 +11,11 @@
 #define LCOPYDOWN(p, q, k) __asm__ volatile(LROW("move.l -(%1),-(%0)") : "+a"(p), "+a"(q), "+d"(k) : : "d0", "memory", "cc")
 #define LSET(p, v, k) \
     do { u32 v_ = (v); __asm__ volatile(LROW("move.l %1,(%0)+") : "+a"(p), "+d"(v_), "+d"(k) : : "d0", "memory", "cc"); } while (0)
+/* n blocks of 128 bytes (n > 0) set, eight registers at a time: a big clear (memory given to a program with protection on) */
+#define LSETBIG(p, v, n) \
+    do { u32 v_ = (v); __asm__ volatile("movem.l %%d2-%%d7/%%a2-%%a3,-(%%sp)\n\tmove.l %1,%%d2\n\tmove.l %2,%%d0\n\tmove.l %%d2,%%d3\n\t" \
+        "move.l %%d2,%%d4\n\tmove.l %%d2,%%d5\n\tmove.l %%d2,%%d6\n\tmove.l %%d2,%%d7\n\tmove.l %%d2,%%a2\n\tmove.l %%d2,%%a3\n" \
+        "1:\tmovem.l %%d2-%%d7/%%a2-%%a3,(%0)\n\tmovem.l %%d2-%%d7/%%a2-%%a3,32(%0)\n\tmovem.l %%d2-%%d7/%%a2-%%a3,64(%0)\n\t" \
+        "movem.l %%d2-%%d7/%%a2-%%a3,96(%0)\n\tlea 128(%0),%0\n\tsubq.l #1,%%d0\n\tbne.s 1b\n\tmovem.l (%%sp)+,%%d2-%%d7/%%a2-%%a3" \
+        : "+a"(p) : "d"(v_), "a"(n) : "d0", "memory", "cc"); } while (0)
 #endif

@@ -193,6 +193,19 @@ static void box_screen(struct req *q, struct box *b)
     b->bl = b->scr ? P8(b->scr, SC_WBorLeft) : 4;
     b->bt = (b->scr ? P8(b->scr, SC_WBorTop) : 2) + (ta ? P16(ta, 4) : 8) + 1;
 }
+/* the size asked for (or remembered), on the screen: the inside's width, and *rows, the list's rows, so that the list fills
+ * the height beside the other things' (extra); not less than minw and minrows */
+static int fit(struct req *q, struct box *b, int iw, int minw, int *rows, int minrows, int extra)
+{
+    int sw = b->scr ? P16(b->scr, SC_Width) : 640, sh = b->scr ? P16(b->scr, SC_Height) : 256;
+    if (q->h > sh - 12) q->h = (s16)(sh - 12);  /* (the screen's bar) */
+    if (q->w > sw) q->w = (s16)sw;
+    if (q->w > 0) iw = q->w - b->bl - 8;
+    if (iw < minw) iw = minw;
+    if (q->h > 0) *rows = (q->h - b->bt - extra) / 9;
+    if (*rows < minrows) *rows = minrows;
+    return iw;
+}
 static u8 *win_open(struct req *q, struct box *b, int iw, int ih, u8 *glist, const char *title)
 {
     int sw = b->scr ? P16(b->scr, SC_Width) : 640, sh = b->scr ? P16(b->scr, SC_Height) : 256;
@@ -365,12 +378,7 @@ static int file_req(struct req *q)
         if (b.pub) C(Int, -516, _r[A(0)] = 0, _r[A(1)] = (u32)b.pub);
         return 0;
     }
-    int iw = q->w > 0 ? q->w - b.bl - 8 : 304, pats = (q->f1 & FRF_DOPATTERNS) != 0;
-    if (iw < 240) iw = 240;
-    if (iw > 600) iw = 600;
-    int rows = q->h > 0 ? (q->h - b.bt - 4 - (4 + 4 + 16 * (2 + pats) + 2 + 14 + 4) - 4) / 9 : 12;
-    if (rows < 5) rows = 5;
-    if (rows > 40) rows = 40;
+    int pats = (q->f1 & FRF_DOPATTERNS) != 0, rows = 12, iw = fit(q, &b, 304, 240, &rows, 5, 36 + 16 * (2 + pats));
     int lh = rows * 9 + 4, y = 4 + b.bt, x = 4 + b.bl, sy = y + lh + 4, by = sy + 16 + 16 * pats;
     int ih = by - b.bt + 14 + 4, bw = (iw - 3 * 4) / 4;
     struct elist l = { { 0 }, 0, 0, 0 };
@@ -603,16 +611,16 @@ static int font_req(struct req *q)
         scopy(q->fname, nm.v[0]->name, sizeof q->fname);
         font_list(q, 0, &sz, q->fname);
     }
-    el_link(&nm, 22);
-    el_link(&sz, 6);
-    int iw = 288, x = 4 + b.bl, y = 4 + b.bt, lh = 10 * 9 + 4, sy = y + lh + 4, by = sy + 36;
     u32 pens = q->f1 & (FOF_DOFRONTPEN | FOF_DOBACKPEN), sty = q->f1 & FOF_DOSTYLE, dm = q->f1 & FOF_DODRAWMODE;
-    int oy = by;                        /* (18) the option rows asked for, between the sample and the buttons */
-    by += (pens ? 18 : 0) + (sty ? 16 : 0) + (dm ? 18 : 0);
+    int opts = (pens ? 18 : 0) + (sty ? 16 : 0) + (dm ? 18 : 0), rows = 10;     /* (18) the option rows asked for */
+    int iw = fit(q, &b, 288, 288, &rows, sty || pens || dm ? 5 : 8, 70 + opts), x = 4 + b.bl, y = 4 + b.bt, lh = rows * 9 + 4;
+    int sy = y + lh + 4, oy = sy + 36, by = oy + opts;  /* (the options between the sample and the buttons) */
+    el_link(&nm, (iw - 112) / 8);
+    el_link(&sz, 6);
     u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
     u32 t1[] = { GTLV_Labels, (u32)nm.head, 0 }, t2[] = { GTLV_Labels, (u32)sz.head, 0 };
-    u8 *ln = g = gad_new(g, LISTVIEW, x, y, 208, lh, 0, F_NAMES, 0, vi, t1);
-    u8 *ls = g = gad_new(g, LISTVIEW, x + 216, y, iw - 216, lh, 0, F_SIZES, 0, vi, t2);
+    u8 *ln = g = gad_new(g, LISTVIEW, x, y, iw - 80, lh, 0, F_NAMES, 0, vi, t1);
+    u8 *ls = g = gad_new(g, LISTVIEW, x + iw - 72, y, 72, lh, 0, F_SIZES, 0, vi, t2);
     u32 depth = b.scr ? P8(b.scr, SC_BitMap + 5) : 2;
     if (depth > 4)
         depth = 4;                      /* (16 colours at most in a row of 100 pixels) */
@@ -761,7 +769,7 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
         P32(nd, 0) = (u32)(h + 4), P32(nd, 4) = (u32)tail, P32(nd, 10) = (u32)e->show;
         P32(tail, 0) = (u32)nd, P32(h, 8) = (u32)nd;
     }
-    int iw = 288, x = 4 + b.bl, y = 4 + b.bt, lh = 8 * 9 + 4, by = y + lh + 6, bw = (iw - 4) / 2;
+    int rows = 8, iw = fit(q, &b, 288, 288, &rows, 5, 36), x = 4 + b.bl, y = 4 + b.bt, lh = rows * 9 + 4, by = y + lh + 6, bw = (iw - 4) / 2;
     u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
     u32 t1[] = { GTLV_Labels, (u32)l.head, GTLV_ShowSelected, 0, GTLV_Selected, (u32)sel, 0 };
     u8 *lv = g = gad_new(g, LISTVIEW, x, y, iw, lh, 0, S_LIST, 0, vi, t1);

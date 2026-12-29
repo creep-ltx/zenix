@@ -17,8 +17,14 @@ void *memset(void *d, int c, unsigned long n)
 {
     u8 *p = d;
     if (n >= 8 && !((u32)p & 3)) {
-        u32 k = n >> 2;
-        LSET(p, (u32)(u8)c * 0x01010101u, k);
+        u32 v4 = (u32)(u8)c * 0x01010101u, k;
+        if (n >= 256) {
+            k = n >> 7;
+            LSETBIG(p, v4, k);
+            n &= 127;
+        }
+        k = n >> 2;
+        LSET(p, v4, k);
         n &= 3;
     }
     while (n--)

@@ -4765,6 +4765,12 @@ limits from then on: a fixed window is fixed at its new size (the user still can
 A program started as `zine -w ./NAME` got `./` in the name of its folder, which is a folder's name on an Amiga: Band did not find
 the libraries beside it. The name is given without it now.
 
+### 23.62 asl.library's requesters fill their window (2026-12-29)
+
+The file requester laid its list out for at most 40 rows, the font and screen mode ones theirs for one size, whatever size the
+program asked: the rest of the window was empty (Gui4Cli). The list now fills the size asked for, or remembered, held to the
+screen. Still not there: a size gadget on them.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given
