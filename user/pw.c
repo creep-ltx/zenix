@@ -86,17 +86,17 @@ int gr_has(const char *list, const char *name)
 /* take NAME out of a comma-separated member list, in place */
 void gr_drop(char *list, const char *name)
 {
-    char out[256]; u32 o = 0, nl = strlen(name);
-    for (char *p = list; *p; ) {
-        char *c = strchr(p, ','); u32 len = c ? (u32)(c - p) : strlen(p);
-        if (!(len == nl && !strncmp(p, name, nl)) && len && o + len + 2 < sizeof out) {
-            if (o) out[o++] = ',';
-            memcpy(out + o, p, len); o += len;
+    char *o = list; u32 nl = strlen(name);
+    for (char *p = list; *p; ) {        /* (what is written is never past what is read) */
+        char *c = strchr(p, ','), *next = c ? c + 1 : 0; u32 len = c ? (u32)(c - p) : strlen(p);
+        if (!(len == nl && !strncmp(p, name, nl)) && len) {
+            if (o > list) *o++ = ',';
+            memmove(o, p, len); o += len;
         }
-        if (!c) break;
-        p = c + 1;
+        if (!next) break;
+        p = next;
     }
-    out[o] = 0; strcpy(list, out);
+    *o = 0;
 }
 
 /* add NAME to (ADD) or take it out of GROUP's member list in /etc/group, replacing the file safely. The caller checks
@@ -113,17 +113,16 @@ int gr_edit_at(const char *who, const char *path, const char *group, const char 
     int done = 0;
     for (char *l = old; *l; ) {
         char *e = strchr(l, '\n'); u32 len = e ? (u32)(e - l) : strlen(l);
-        char line[300];
-        if (!done && len > gl && len < 256 && l[gl] == ':' && !strncmp(l, group, gl)) {
+        if (!done && len > gl && l[gl] == ':' && !strncmp(l, group, gl)) {
+            char *line = nf + o, *f = line; int k = 0;       /* the 4th field: name:pass:gid:members */
             memcpy(line, l, len); line[len] = 0;
-            char *f = line; int k = 0;                       /* the 4th field: name:pass:gid:members */
             for (; *f && k < 3; f++) if (*f == ':') k++;
             if (k == 3) {
                 if (!add) gr_drop(f, name);
                 else { if (*f) strcat(f, ","); strcat(f, name); }
                 done = 1;
             }
-            u32 ll = strlen(line); memcpy(nf + o, line, ll); o += ll;
+            o += strlen(line);
         } else { memcpy(nf + o, l, len); o += len; }
         nf[o++] = '\n';
         if (!e) break;

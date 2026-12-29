@@ -25,14 +25,12 @@ EXAMPLES
 EXIT STATUS
     0, 1 for an unknown user, a root account, a file that cannot be
     written or a caller who is not root, 2 for bad arguments. When the
-    user was removed but /etc/group could not be written, or the home
-    directory could not be removed, it says so and the status is still 0.
-
+    user was removed but /etc/group could not be written, or -r could not
+    remove the home directory, it says so and the status is 1.
 
 NOTES
     Files the user owns outside the home directory are kept (with the old
-    user number), and a user's running programs are not stopped. A line of
-    /etc/group longer than 255 characters is kept unchanged.
+    user number), and a user's running programs are not stopped.
 
 SEE ALSO
     useradd(8), passwd(1), rm(1)

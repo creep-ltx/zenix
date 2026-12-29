@@ -19,14 +19,12 @@ static int rewrite(const char *file, const char *name, int group, int *found)
             if (len > nl && l[nl] == ':' && !strncmp(l, name, nl)) *found = 1;      /* the user's line: left out */
             else { memcpy(nf + o, l, len); o += len; nf[o++] = '\n'; }
         } else {
-            char line[256];
-            if (len < sizeof line) {
-                memcpy(line, l, len); line[len] = 0;
-                char *f = line; int k = 0;                   /* the 4th field: name:pass:gid:members */
-                for (; *f && k < 3; f++) if (*f == ':') k++;
-                if (k == 3 && *f) gr_drop(f, name);
-                u32 ll = strlen(line); memcpy(nf + o, line, ll); o += ll;
-            } else { memcpy(nf + o, l, len); o += len; }    /* a line too long to edit is kept unchanged */
+            char *line = nf + o, *f = line;     /* (edited where it is written: only shorter) */
+            memcpy(line, l, len); line[len] = 0;
+            int k = 0;                          /* the 4th field: name:pass:gid:members */
+            for (; *f && k < 3; f++) if (*f == ':') k++;
+            if (k == 3 && *f) gr_drop(f, name);
+            o += strlen(line);
             nf[o++] = '\n';
         }
         if (!e) break;
@@ -53,15 +51,16 @@ int main(int argc, char **argv)
     if (p.uid == 0) { dprintf(2, "userdel: %s is a root account: not removed\n", name); return 1; }
     int found = 0;
     if (rewrite("/etc/passwd", name, 0, &found) || !found) return 1;
-    if (rewrite("/etc/group", name, 1, &found)) dprintf(2, "userdel: %s was removed, but /etc/group was not updated\n", name);
+    int bad = 0;
+    if (rewrite("/etc/group", name, 1, &found)) { bad = 1; dprintf(2, "userdel: %s was removed, but /etc/group was not updated\n", name); }
     if (rmhome) {
-        if (!strcmp(p.home, "/") || p.home[0] != '/') dprintf(2, "userdel: home %s not removed (not a user's own directory)\n", p.home);
+        if (!strcmp(p.home, "/") || p.home[0] != '/') bad = 1, rmhome = 0, dprintf(2, "userdel: home %s not removed (not a user's own directory)\n", p.home);
         else {
             char *av[] = { "rm", "-r", p.home, 0 };
             int pid = sys_spawn("/bin/rm", av, 0);
-            if (pid < 0 || sys_wait(pid) != 0) dprintf(2, "userdel: %s: could not be removed completely\n", p.home);
+            if (pid < 0 || sys_wait(pid) != 0) bad = 1, rmhome = 0, dprintf(2, "userdel: %s: could not be removed completely\n", p.home);
         }
     }
     dprintf(1, "userdel: %s removed%s\n", name, rmhome ? ", with the home directory" : "");
-    return 0;
+    return bad;
 }
