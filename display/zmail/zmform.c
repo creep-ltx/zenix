@@ -25,7 +25,8 @@ static void wipe(char *p, u32 n) { volatile char *v = p; while (n--) *v++ = 0; }
 
 int zm_form_tick(void)                  /* (zm_step) the servers follow the address */
 {
-    if (!fw || !strcmp(baddr, laddr)) return 0;
+    if (!fw) return 0;
+    if (!strcmp(baddr, laddr)) return 1;
     snprintf(laddr, sizeof laddr, "%s", baddr);
     char im[120], sm[120];
     mail_guess(baddr, im, sizeof im, sm, sizeof sm);

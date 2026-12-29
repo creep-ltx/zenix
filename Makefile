@@ -785,7 +785,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock l
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
     $(BUILD)/zltest.uo $(BUILD)/zkr.no \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
-    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look) $(BUILD)/places.no \
+    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat look need) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no \
     $(BUILD)/zdec.no $(BUILD)/zdecfn.no $(BUILD)/recent.no $(patsubst %,$(BUILD)/zo-%.no,sheet series fxcomp fxeval fxfn numfmt book recalc bookio filter chart iff pdfw print pdfimp xlsx ods zdoc arczip filesimp filtui filtimp chdraw chedit chartui chartimp fxmore fxfin fxstat fxeng functionsimp) $(BUILD)/zpart.no $(BUILD)/zt-ztsheet.no
 ZLAPPOBJS += $(patsubst %,$(BUILD)/zo-%.no,write wextra wdoc wlay wio wfont keep wprint wzip docx odt wspell wpdfimp wfilesimp spellimp)     # (D127: zenith-write and its parts)
@@ -2278,7 +2278,12 @@ $(BUILD)/zprefix.uelf: $(BUILD)/gq-prefix.uo $(BUILD)/gq-zprefix.uo $(BUILD)/crt
 $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
-$(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
+$(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx $(BUILD)/zneed.zx
+# the window that asks for a missing library or font (d57 24): /lib/zine/need, one of the kit's programs, run by the guest runtime
+$(BUILD)/zx-need.no: user/zine/need.c display/ztools/zrun.h display/zt/zt.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/zneed.uelf: $(BUILD)/zx-need.no $(BUILD)/zx-zrun.no $(ZLDEPS)
+	$(ZLLINK)
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
 GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen zgels cybergraphics tlayers

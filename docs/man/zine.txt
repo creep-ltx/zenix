@@ -10,6 +10,7 @@ SYNOPSIS
     zine install ARCHIVE [NAME]
     zine uninstall NAME
     zine list
+    zine add FILE...
     zine workbench [FOLDER | none]
 
 DESCRIPTION
@@ -250,8 +251,23 @@ DESCRIPTION
     folder in Work: that zine install did not put there is refused. zine
     list shows the installed programs and their menu lines. NAME: letters,
     digits, . _ - + and spaces, at most 30. (An AmigaOS program named
-    install, uninstall, list or workbench in the current folder runs as zine
-    ./list.)
+    install, uninstall, list, add or workbench in the current folder runs as
+    zine ./list.)
+
+    zine add FILE... puts a library or a font of yours into the prefix: a
+    file named *.library, *.class, *.gadget, *.image or *.datatype into
+    SYS/Libs (the last three into its folder gadgets, images or
+    datatypes), a *.font file with the folder of its sizes, which must
+    lie beside it, into SYS/Fonts. One of that name there already is
+    replaced. zine list shows them under "added", and zine uninstall
+    added removes them all.
+
+    A program that zine -w started and that ends without having opened a
+    window, after a library or font was not found, gets a last line that
+    names it. Started from the desktop (Amiga Programs, the Amiga menu)
+    a window asks for the file instead: choose it, and ZINE adds it as
+    zine add does and starts the program again. The name is the last one
+    the program asked for, which is most likely, not surely, the reason.
 
     zine workbench FOLDER points the prefix at your own AmigaOS files: a
     folder with (some of) Libs, Classes, Fonts, Locale, C and Devs from
@@ -559,19 +575,22 @@ EXIT STATUS
     The program's return code; 1 when it could not run, crashed or was
     stopped; 2 for bad arguments. A guest (-g): 3 when it called what
     guest mode does not have yet, 139 when it ended by a fault.
-    install, uninstall, list: 0, 1 when something failed (said), 2 for
+    install, uninstall, list, add: 0, 1 when something failed (said), 2 for
     bad arguments.
 
 FILES
     ~/.zine/default            the prefix ($ZINE_PREFIX names another)
     ~/.zine/default/Installed/NAME
-                               what zine install put where
+                               what zine install put where (added: what
+                               zine add did)
     ~/.zine/default/Workbench  the link zine workbench makes
     ~/.config/zdesk/amiga      the Amiga menu's lines
     ~/.config/zine/screens     custom screens: window or full, the key
-    /lib/zine/guest, /lib/zine/prefix, /lib/zine/libs/
-                               the guest runtime, the prefix tool and
-                               the libraries loaded on demand
+    /lib/zine/guest, /lib/zine/prefix, /lib/zine/need,
+    /lib/zine/libs/
+                               the guest runtime, the prefix tool, the
+                               window that asks for a file and the
+                               libraries loaded on demand
     /lib/zine/openmui/Libs     OpenMUI (its own package), the second
                                folder of LIBS:
     /tmp/zine-UID/Clipboards   CLIPS:, the clipboard's units

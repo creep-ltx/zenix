@@ -57,6 +57,8 @@
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas, field; dbl a double click)
  *   kitfield             the kit window's (secret) field's text: "ztgallery: kitfield 'TEXT'"
+ *   waitfile SECS PATH BYTES  until the file has that many bytes, at most SECS ("ztgallery: waitfile PATH: there")
+ *   waitwin SECS [!]TITLE  until a window whose title starts so is shown (!: is gone), at most SECS
  *   waitpixel SECS X Y RRGGBB [TOL]  until the screen's pixel X, Y has that colour (TOL a channel, 8), at most SECS:
  *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
  *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
@@ -1595,6 +1597,24 @@ static void command(char *line)
             o += snprintf(b + o, sizeof b - (u32)o, "%s%s", k > 1 ? " " : "", w[k]);
         say("ztgallery: clipset: %d\n", dpy_clip_set(CLIP_TEXT, b, (unsigned)o));
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
+    else if (!strcmp(w[0], "waitwin") && n >= 3) {     /* until a shown window's title starts with TITLE (!TITLE: until
+                                                         * none's does), its program named so counts too; at most SECS */
+        int gone = w[2][0] == '!', ok;
+        u32 t0 = sys_ticks();
+        while (!(ok = (rwin(w[2] + gone) != 0) != gone) && sys_ticks() - t0 < (u32)atoi(w[1]) * 100)
+            zt_step(20);
+        settle();
+        say("ztgallery: waitwin %s: %s after %u ms\n", w[2], ok ? "yes" : "not in time", (unsigned)(sys_ticks() - t0) * 10u);
+    }
+    else if (!strcmp(w[0], "waitfile") && n >= 4) {    /* until PATH has BYTES bytes, at most SECS: another program's
+                                                         * copy waited for, however slow the line is */
+        struct ustat st;
+        u32 t0 = sys_ticks(), want = (u32)atoi(w[3]);
+        int ok;
+        while (!(ok = sys_stat(w[2], &st) == 0 && st.size >= want) && sys_ticks() - t0 < (u32)atoi(w[1]) * 100)
+            zt_step(200);
+        say("ztgallery: waitfile %s: %s after %u ms\n", w[2], ok ? "there" : "not in time", (unsigned)(sys_ticks() - t0) * 10u);
+    }
     else if (!strcmp(w[0], "waitpixel") && n >= 5) {   /* until the screen's pixel X, Y is RRGGBB (within TOL a
                                                          * channel, 8), at most SECS: another program's drawing waited
                                                          * for (the pretend card's memory read) */

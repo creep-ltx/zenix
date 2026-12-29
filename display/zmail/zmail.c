@@ -14,7 +14,8 @@ static const char USAGE[] = "usage: zenith-mail [-v] [-at X Y] [-size W H] [-c C
                             "       zenith-mail -K\n";
 struct mail_cfg zm_cf;
 char zm_cfgpath[ZPATH_MAX];
-int zm_verbose, zm_busy;
+int zm_verbose, zm_busy, zm_quiet;
+void (*zm_later)(void);
 #define cf zm_cf
 
 /* ---- the keys (~/.config/zenith-mail/keys) ---- */
@@ -59,11 +60,15 @@ static void link_say(const char *m) { zm_say("%s%s", m, zm_busy ? " (Esc cancels
 
 /* ---- waiting for the network with the window alive ---- */
 static int cancel_req, quit_req;
-static int hold(struct dpyev *e)        /* (zt_event_hook) while busy: input held back, Esc cancels */
+static struct zt_win *win;
+/* (zt_event_hook) while busy: input held back, Esc cancels. While new mail is looked for by itself (zm_quiet) nothing is
+ * held back: what is typed in a message arrives, what needs the connection waits (zm_later), and then Esc cancels */
+static int hold(struct dpyev *e)
 {
     if (!zm_busy) return 0;
+    if (zm_quiet && !(win && e->win == win->id && (e->type == EV_CLOSE || (e->type == EV_KEY && zm_later)))) return 0;
     if (e->type == EV_KEY) {
-        if (!(e->code & 0x80) && keys_code(e) == 27) cancel_req = 1;
+        if (!(e->code & 0x80) && keys_code(e) == 27) cancel_req = 1, zm_later = 0;
         return 1;
     }
     if (e->type == EV_CLOSE) { cancel_req = quit_req = 1; return 1; }
@@ -168,7 +173,6 @@ static int session(void)
 }
 
 /* ---- the window's parts ---- */
-static struct zt_win *win;
 static struct zt_w *tb_back, *tb_folders, *tb_write, *tb_reply, *tb_all, *tb_fwd, *tb_del, *tb_unread, *tb_check;
 static struct zt_w *fl, *tbl, *rd, *right, *status, *pwrow, *pwfield, *pwcheck, *pwlabel;
 static char pwbuf[256], pwtext[160], stext[200];
@@ -292,6 +296,7 @@ static unsigned ccolour(struct zt_w *w, int row, int col)
 }
 static void sorted(struct zt_w *w, int col, int desc)
 {
+    if (frozen) return;                 /* (the index is being read again: a click then does nothing) */
     int i = msg_at(w->value);
     u32 uid = i >= 0 ? S.m[i].uid : 0;
     order(col, desc);
@@ -848,14 +853,14 @@ static void set_status(void)
 static void set_buttons(void)
 {
     if (!tb_reply) return;
-    int sel = msg_at(tbl->value) >= 0, rdy = pmok && !zm_busy;
+    int busy = zm_busy && !zm_quiet, sel = msg_at(tbl->value) >= 0 || (zm_quiet && frozen), rdy = pmok && !busy;
     zt_enable(tb_reply, rdy);
     zt_enable(tb_all, rdy);
     zt_enable(tb_fwd, rdy);
-    zt_enable(tb_del, sel && !zm_busy);
-    zt_enable(tb_unread, sel && !zm_busy && !S.pop);
-    zt_enable(tb_check, !zm_busy);
-    zt_enable(tb_write, !zm_busy);
+    zt_enable(tb_del, sel && !busy);
+    zt_enable(tb_unread, sel && !busy && !S.pop);
+    zt_enable(tb_check, !busy);
+    zt_enable(tb_write, !busy);
 }
 static void hide(struct zt_w *w, int h) { if (h) w->flags |= ZWF_HIDE; else w->flags &= ~ZWF_HIDE; }
 static void view_flags(void)            /* the parts shown for the view (narrow: one at a time) */
@@ -893,8 +898,11 @@ static void b_fwd(struct zt_w *w) { (void)w; act(A_FWD); }
 static void b_del(struct zt_w *w) { (void)w; act(A_DELETE); }
 static void b_unread(struct zt_w *w) { (void)w; act(A_UNREAD); }
 static void b_check(struct zt_w *w) { (void)w; act(A_CHECK); }
+static void opened(struct zt_w *w);
+static void open_later(void) { opened(tbl); }
 static void opened(struct zt_w *w)      /* Return or a double click on a message */
 {
+    if (zm_quiet) { zm_later = open_later; return; }
     if (msg_at(w->value) < 0) return;
     int i = msg_at(w->value);
     if (!pmok || puid != S.m[i].uid) op_read(w->value);
@@ -913,9 +921,18 @@ static void box_chosen(struct zt_w *w)
 static const char helptext[] =
     "Keys: Ctrl+N write, Ctrl+R reply, Ctrl+E reply to all, Ctrl+L forward, Del delete, Ctrl+U unread, F5 check, "
     "Ctrl+S send (keys: ~/.config/zenith-mail/keys)";
+static int later_a;
+static void act_later(void) { act(later_a); }
 static void act(int a)
 {
-    if (zm_busy) return;
+    if (zm_quiet && a != A_BACK && a != A_HELP && a != A_CHECK) {
+        later_a = a;
+        zm_later = act_later;
+        zm_say("Looking for new mail first (Esc cancels)");
+        return;
+    }
+    if (zm_busy && !zm_quiet) return;
+    if (zm_busy && a == A_CHECK) return;
     switch (a) {
     case A_CHECK: if (logged_in || curname[0]) op_check(0); else op_open(); break;
     case A_WRITE: zm_compose(ZC_NEW, 0, 0); break;
@@ -1020,7 +1037,7 @@ static u32 row_t;
 int zm_step(int ticks)
 {
     int r = zt_step(ticks);
-    zm_form_tick();
+    int form = zm_form_tick();
     if (!win || zm_busy) return r;
     int nw = win->w < 800;
     if (nw != narrow) {
@@ -1039,7 +1056,16 @@ int zm_step(int ticks)
         select_box(fl->value);
         busy_end();
     }
-    if (check_min && (logged_in || curname[0]) && sys_ticks() - last_check >= (u32)check_min * 6000) op_check(1);
+    if (check_min && (logged_in || curname[0]) && !form && (pwrow->flags & ZWF_HIDE) &&
+        sys_ticks() - last_check >= (u32)check_min * 6000) {
+        zm_quiet = 1;
+        zm_later = 0;
+        op_check(1);
+        zm_quiet = 0;
+        void (*f)(void) = zm_later;
+        zm_later = 0;
+        if (f && !quit_req) f();
+    }
     return r;
 }
 

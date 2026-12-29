@@ -60,7 +60,9 @@ DESCRIPTION
     window is open, and with Check (F5). Nothing runs when it is closed;
     there are no notifications. While a server is answering the window
     keeps drawing and says what it waits for; Esc cancels (the connection
-    is made again at the next action).
+    is made again at the next action). While it looks for new mail by
+    itself you can go on writing and choosing; what needs the server
+    (Send, Reply, Delete) is done right after.
 
 OPTIONS
     -c CONFIG  the account's settings (mail's format; default

@@ -600,7 +600,7 @@ u32 gx_dev_file(const char *name)
 }
 
 static u8 said_lib[8];
-static char lib_gone[64];               /* the last library that was not found */
+char gx_gone[64];                       /* the last library or font (gdos.c) that was not found */
 u32 g_OpenLibrary(const char *name, u32 ver)
 {
     if (!name)
@@ -652,7 +652,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
             return (u32)base;
         }
     }
-    snprintf(lib_gone, sizeof lib_gone, "%s", name);
+    snprintf(gx_gone, sizeof gx_gone, "%s", name);
     static const char *const later[] = { "asl.library", "diskfont.library", "locale.library",
                                          "reqtools.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
@@ -1528,6 +1528,23 @@ static u32 icon_stack(const char *path)
     return n == (int)sizeof d && P16(d, 0) == 0xE310 ? P32(d, 74) : 0;
 }
 
+/* (24) the window that asks for the file that was not found, /lib/zine/need (user/zine/need.c): it takes this process's
+ * place (zine waits on for it) and starts the program again when it has the file. Not there, or no memory: as before */
+static void ask_file(int rc, int argc, char **argv)
+{
+    char code[8], *av[64] = { "need", code, gx_gone };
+    int n = 3;
+    if (argc > 60)
+        return;
+    snprintf(code, sizeof code, "%d", rc);
+    for (int i = 0; i < argc; i++)
+        av[n++] = argv[i];
+    av[n] = 0;
+    int pid = sys_spawn("/lib/zine/need", av, 0);
+    if (pid > 0)
+        sys_exit_handing(ST_HANDED | pid, pid);
+}
+
 int gx_zine_pid;
 static const char USAGE[] = "usage: /lib/zine/guest [--zine PID] [-w] PROGRAM [ARGS...] (run by zine -g and zine -w)\n";
 int main(int argc, char **argv)
@@ -1687,9 +1704,13 @@ int main(int argc, char **argv)
     }
     if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
         gx_say("the program ended without replying its Workbench message");
-    if (wb && lib_gone[0] && !gx_had_win && !gx_zs)     /* closed at once, nothing seen: why, most likely (23.26) */
-        gx_say("closed without a window; not found: %s (put it in a folder Libs beside the program, or zine install "
-               "its archive)", lib_gone);
+    int quiet = !gx_had_win && !gx_zs;
+    if (wb && gx_gone[0] && quiet) {    /* closed at once, nothing seen: why, most likely (23.26) */
+        gx_say("closed without a window; not found: %s (if you have it: zine add FILE)", gx_gone);
+        if (!sys_isatty(2))             /* started from the desktop: ask for it (24) */
+            ask_file((int)(rc & 0xFF), argc - 1, argv + 1);
+    } else if (!wb && gx_gone[0] && quiet && (rc & 0xFF) >= 10)     /* (AmigaDOS: 10 an error, 20 a failure) */
+        gx_say("ended with an error; not found: %s (if you have it: zine add FILE)", gx_gone);
     else if (wb && gx_vol_gone[0] && !gx_had_win && !gx_zs)     /* (23.28) */
         gx_say("closed without a window; not found: the volume or assign %s: (a line \"%s: FOLDER\" in ~/.zine/default/assigns "
                "makes it)", gx_vol_gone, gx_vol_gone);

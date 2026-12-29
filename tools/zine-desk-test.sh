@@ -49,6 +49,17 @@ until [ -s /root/zx/title3.raw ]; do sleep 1; done
 kill -9 $(ps | awk '/guest/ { print $1 }')
 EOF
 printf '#!/bin/sh\nZINE_GDEBUG=1 /bin/zine -w /tests/zine/gsmore > /root/zx/spr.txt 2>&1\n' > "$D/r-spr.sh"
+# (d57 24) gneed asks for nosuch.library and closes at once: its window, a wrong file, then the right one (a library of
+# ours under that name), the program again; its error output is no terminal, as when the desktop starts it
+cat > "$D/r-need.sh" <<'EOF'
+#!/bin/sh
+/bin/zine -w /tests/zine/gneed < /dev/null > /root/zx/need.txt 2>&1
+echo status $? >> /root/zx/need.txt
+/bin/zine list >> /root/zx/need.txt
+/bin/zine uninstall added >> /root/zx/need.txt
+ls /.zine/default/SYS/Libs/nosuch.library >> /root/zx/need.txt 2>&1
+echo done > /root/zx/need-done
+EOF
 # ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
 cat > "$D/s.txt" <<'EOF'
 session
@@ -100,6 +111,20 @@ waitpixel 120 200 80 778899 2
 dump /root/zx/title1.raw
 dump /root/zx/title2.raw
 dump /root/zx/title3.raw
+waitwin 30 !gplay
+run /bin/sh /root/zx/r-need.sh
+waitwin 60 ZINE
+dump /root/zx/need1.raw
+key 0x44
+waitwin 30 Choose
+type /other.library\n
+waitwin 30 !Choose
+dump /root/zx/need2.raw
+key 0x44
+waitwin 30 Choose
+type /nosuch.library\n
+waitwin 60 !ZINE
+waitfile 60 /root/zx/need-done 1
 key 0x40 0x66
 sleep 100
 key 0x4C
@@ -107,10 +132,15 @@ key 0x44
 sleep 600
 quit
 EOF
+while IFS= read -r l; do                # "type TEXT": its raw keys
+    case $l in "type "*) python3 tools/keycodes.py -c 8 "${l#type }" | while read -r k; do echo "raw $k"; echo "sleep 40"; done ;;
+    *) printf '%s\n' "$l" ;; esac
+done < "$D/s.txt" > "$D/s2.txt" && mv "$D/s2.txt" "$D/s.txt"
 {
     echo "mkdir /root/zx"; echo "mkdir /.config"; echo "mkdir /.config/zdesk"
     echo "write $D/amiga /.config/zdesk/amiga"
-    for f in s.txt r-nocon.sh r-title.sh r-spr.sh; do echo "write $D/$f /root/zx/$f"; done
+    for f in s.txt r-nocon.sh r-title.sh r-spr.sh r-need.sh; do echo "write $D/$f /root/zx/$f"; done
+    echo "write $B/zlibs/locale.library /nosuch.library"; echo "write $B/zlibs/icon.library /other.library"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
@@ -131,11 +161,12 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
     >"$OUT/shot.log" 2>&1
 L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
-for f in amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3; do
+for f in amiga-list amiga-ask amiga-back title1 title2 spr1 spr2 spr3 need1 need2; do
     debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /root/zx/title.txt $OUT/title.txt" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /root/zx/need.txt $OUT/need.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/spr.txt $OUT/spr.txt" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "dump /root/zx/nocon.txt $OUT/nocon.txt" "$B/zenix.hdf" >/dev/null 2>&1
 grep -a 'zenith-amiga: \|^zine: \|display: ' "$L" | sed 's/^/  /' | head -60
@@ -221,5 +252,15 @@ has "waitpixel 470 440 00ffff: shown" && has "waitpixel 470 440 000000: shown" &
 grep -q "zine: not allowed here (only at the Amiga's own console, or from the desktop's Amiga Programs)" "$OUT/nocon.txt" &&
     grep -q 'status 1' "$OUT/nocon.txt" && ok "zine without the console as standard input is refused, status 1" ||
     no "the refusal: $(cat "$OUT/nocon.txt" 2>/dev/null | head -2)"
-if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$ZD_SHOTS/" 2>/dev/null; fi
+tr -d '\r' < "$OUT/need.txt" > "$OUT/need-t.txt" 2>/dev/null
+if [ "$(cat "$OUT/need-t.txt")" = "zine: gneed: closed without a window; not found: nosuch.library (if you have it: zine add FILE)
+zine: nosuch.library: added, gneed started again
+status 0
+added
+    nosuch.library
+added: uninstalled (1 files removed)
+ls: /.zine/default/SYS/Libs/nosuch.library: not found" ]; then
+    ok "a missing library asked for in a window, a wrong file refused, the right one kept, the program started again"
+else no "the missing file's window: $(cat "$OUT/need-t.txt" | head -8)"; fi
+if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$OUT"/need*.png "$ZD_SHOTS/" 2>/dev/null; fi
 exit $((1 - pass))

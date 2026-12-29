@@ -544,6 +544,8 @@ static int install(const char *arc, const char *want)
         fail(arc, zwhy("out of memory"));
     if (!good_name(name))
         fail(name, "not a name for a program (give one: zine install ARCHIVE NAME)");
+    if (!strcmp(name, "added"))         /* (zine add's list) */
+        fail(name, "a name zine keeps for itself (give another: zine install ARCHIVE NAME)");
     char *dest = pj(prefix, "Work"), *d2 = pj(dest, name);
     free(dest);
     dest = d2;
@@ -747,6 +749,97 @@ static int uninstall(const char *name, int quiet)
     return 0;
 }
 
+/* ---- add (24): a library or a font from the user's own files into SYS:, listed in Installed/added (zine uninstall
+ * added takes them out again); one there already is replaced: this file was chosen ---- */
+#define ADDED "added"
+static void put(const char *s, const char *d, char kind)
+{
+    u32 l = strlen(d);
+    char *t = malloc(l + 5);
+    if (!t)
+        fail(s, zwhy("out of memory"));
+    memcpy(t, d, l);
+    strcpy(t + l, ".new");
+    sys_unlink(t);
+    if (copy_file(s, t, 0) < 0 || sys_rename(t, d) < 0) {
+        sys_unlink(t);
+        fail(d, zwhy("cannot be written"));
+    }
+    free(t);
+    char *had = zslurp(listp, 65536, 0), line[ZP_MAX + 4];
+    snprintf(line, sizeof line, "%c %s\n", kind, d);
+    if (!had || !strstr(had, line))
+        note(kind, d);
+    free(had);
+}
+static int is_font(const char *p)       /* a font's contents file: FCH_ID, TFCH_ID or OFCH_ID first */
+{
+    u8 b[2];
+    int fd = sys_open(p, O_RDONLY), n = fd < 0 ? 0 : sys_read(fd, b, 2);
+    if (fd >= 0)
+        sys_close(fd);
+    return n == 2 && b[0] == 0x0F && (b[1] == 0 || b[1] == 2 || b[1] == 3);
+}
+static void add_font(const char *src, const char *base)
+{
+    char dir[ZP_MAX], stem[64];
+    u32 dl = (u32)(base - src), sl = strlen(base) - 5;
+    if (dl >= sizeof dir || !sl || sl >= sizeof stem)
+        fail(src, zwhy("name too long"));
+    memcpy(dir, src, dl), dir[dl] = 0;
+    memcpy(stem, base, sl), stem[sl] = 0;
+    char *from = sub(dl ? dir : ".", stem), **nm;       /* its sizes: the folder of its name beside it */
+    if (!from)
+        fail(src, "the folder with its sizes is not beside it");
+    char *f = pj(prefix, "SYS/Fonts"), *to = pj(f, stem), *d = pj(f, base);
+    sys_mkdir(f);
+    if (!exists(to) && sys_mkdir(to) == 0)
+        note('d', to);
+    int k = dir_list(from, &nm), n = 0;
+    for (int i = 0; i < k; i++) {
+        char *s = pj(from, nm[i]), *t = pj(to, nm[i]);
+        if (!is_dir(s))
+            put(s, t, 'f'), n++;
+        free(s), free(t);
+    }
+    if (k >= 0)
+        dir_free(nm, k);
+    if (!n)
+        fail(src, "the folder with its sizes is empty");
+    put(src, d, 'f');                   /* (last: a font is there when its sizes are) */
+    free(from), free(f), free(to), free(d);
+}
+static int add(int n, char **files)
+{
+    static const struct { char end[12], dir[20]; } to[] = { { ".library", "SYS/Libs" }, { ".class", "SYS/Libs" },
+        { ".gadget", "SYS/Libs/gadgets" }, { ".image", "SYS/Libs/images" }, { ".datatype", "SYS/Libs/datatypes" } };
+    if ((u32)snprintf(listp, sizeof listp, "%s/Installed/" ADDED, prefix) >= sizeof listp)
+        fail(prefix, zwhy("name too long"));
+    if ((listfd = sys_open(listp, O_WRONLY | O_CREAT | O_APPEND)) < 0)
+        fail(listp, zwhy("cannot be written"));
+    for (int i = 0; i < n; i++) {
+        const char *s = files[i], *b = strrchr(s, '/') ? strrchr(s, '/') + 1 : s;
+        struct ustat st;
+        int r = sys_stat(s, &st);
+        u32 k = 0;
+        if (r < 0)
+            fail(s, zstrerror(r));
+        while (k < sizeof to / sizeof to[0] && !ends(b, to[k].end))
+            k++;
+        if ((st.mode & S_IFMT) == S_IFREG && ends(b, ".font") && is_font(s))
+            add_font(s, b);
+        else if ((st.mode & S_IFMT) == S_IFREG && k < sizeof to / sizeof to[0] && hunk_file(s)) {
+            char *d = pj(prefix, to[k].dir), *t = pj(d, b);
+            sys_mkdir(d);
+            put(s, t, 'l');
+            free(d), free(t);
+        } else
+            fail(s, "not an AmigaOS library or font (an archive: zine install)");
+        dprintf(1, "%s: added\n", b);
+    }
+    return 0;
+}
+
 /* ---- list ---- */
 static int list(void)
 {
@@ -762,6 +855,8 @@ static int list(void)
             if (e) *e = 0;
             if (l[0] == 'm' && l[1] == ' ')
                 dprintf(1, "    %s\n", l + 2);
+            else if (!strcmp(nm[i], ADDED) && (l[0] == 'l' || (l[0] == 'f' && ends(l, ".font"))))
+                dprintf(1, "    %s\n", strrchr(l, '/') ? strrchr(l, '/') + 1 : l + 2);
             l = e ? e + 1 : 0;
         }
         free(t), free(p);
@@ -854,7 +949,7 @@ static int workbench(const char *dir)
 }
 
 static const char USAGE[] = "usage: zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
-                            "       zine workbench [FOLDER | none]\n";
+                            "       zine add FILE... | zine workbench [FOLDER | none]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -862,8 +957,9 @@ int main(int argc, char **argv)
         zusage(USAGE);
     verb = argv[1];
     int ins = !strcmp(verb, "install"), un = !strcmp(verb, "uninstall"), ls = !strcmp(verb, "list"),
-        wb = !strcmp(verb, "workbench");
-    if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || !(ins || un || ls || wb))
+        wb = !strcmp(verb, "workbench"), ad = !strcmp(verb, "add");
+    if ((ins && (argc < 3 || argc > 4)) || (un && argc != 3) || (ls && argc != 2) || (wb && argc > 3) || (ad && argc < 3) ||
+        !(ins || un || ls || wb || ad))
         zusage(USAGE);
     if (zp_where(prefix, sizeof prefix) < 0)
         fail("the prefix", zwhy("name too long"));
@@ -883,13 +979,13 @@ int main(int argc, char **argv)
     strcat(lockp, "/install.lock");
     lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL);
     if (lockfd < 0) {
-        say(lockp, "another install, uninstall or workbench is running (remove the file if none is)");
+        say(lockp, "another install, uninstall, add or workbench is running (remove the file if none is)");
         return 1;
     }
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
     signal(SIGHUP, on_sig);
-    int r = wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0) : uninstall(argv[2], 0);
+    int r = ad ? add(argc - 2, argv + 2) : wb ? workbench(argv[2]) : ins ? install(argv[2], argc == 4 ? argv[3] : 0) : uninstall(argv[2], 0);
     cleanup();
     return r;
 }

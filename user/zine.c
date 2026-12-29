@@ -636,9 +636,11 @@ static int guest(int argc, char **argv, int wb)
         die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
     signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
     int st;
-    do
+    do {
         st = sys_wait(pid);
-    while (st == -EINTR);
+        if (st >= 0 && (st & ST_HANDED))    /* (24) the window that asks for a missing file, then the program again */
+            guestpid = pid = st & ~ST_HANDED, st = -EINTR;
+    } while (st == -EINTR);
     if (st == 139) {
         const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];
         dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine -t %s)\n",
@@ -649,7 +651,7 @@ static int guest(int argc, char **argv, int wb)
 
 static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n"
                             "       zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n"
-                            "       zine workbench [FOLDER | none]\n";
+                            "       zine add FILE... | zine workbench [FOLDER | none]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -658,7 +660,7 @@ int main(int argc, char **argv)
     if (argc > 1 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "--workbench")))
         return guest(argc - 1, argv + 1, 1);
     if (argc > 1 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "uninstall") || !strcmp(argv[1], "list") ||
-                     !strcmp(argv[1], "workbench")))
+                     !strcmp(argv[1], "workbench") || !strcmp(argv[1], "add")))
         return prefix_tool(argv);
     if (argc > 1 && (!strcmp(argv[1], "-t") || !strcmp(argv[1], "--take-over")))
         argv++, argc--;                 /* the whole machine: as without an option */

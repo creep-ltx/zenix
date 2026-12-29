@@ -732,7 +732,8 @@ needs its x bit) and reads its header; two kinds start another program instead o
   loaded by the guest only when a program opens them, as a disk library is (`LoadSeg`, its RomTag, `InitResident`).
   Step (d) (docs/d57-zine-guest.md 15): asl.library and diskfont.library join them (asl draws its requesters with the
   guest's own GadTools through the bases, as a native library would; diskfont is take-over's `bfont.c` built with its
-  files through dos). `zine install`, `uninstall` and `list` run the prefix tool `/lib/zine/prefix` as the user; zdesk
+  files through dos). `zine install`, `uninstall`, `list` and `add` run the prefix tool `/lib/zine/prefix` as the user (24: a missing
+  library or font asked for in a window, `/lib/zine/need`); zdesk
   shows `~/.config/zdesk/amiga` as its Zenix menu's Amiga sub-menu, read again when the file changed. zdesk sends
   `DPY_WM_MENUPICK` menu 255 `MENUPICK_NULL`/`MENUPICK_VERIFY` when a program's menus close without a pick or are
   about to show; displayd passes them on only to `WK_GUEST` windows. Console windows (docs/d57-zine-guest.md 19): a

@@ -667,6 +667,9 @@ u32 g_Open(const char *name, s32 mode)
     int fd = mode != MODE_NEWFILE && mode != MODE_READWRITE ? open_rw(p) :  /* (never a folder: AS-Quadrille opens "") */
              gx_in_wb(p) ? -EACCES : sys_open(p, mode == MODE_NEWFILE ? O_RDWR | O_CREAT | O_TRUNC : O_RDWR | O_CREAT);
     if (fd < 0) {
+        u32 l = strlen(name);
+        if (fd == -ENOENT && l > 11 && ieq(name, "FONTS:", 6) && ieq(name + l - 5, ".font", 5) && !strchr(name, '/'))
+            snprintf(gx_gone, sizeof gx_gone, "%s", name + 6);      /* (24) a font it asked for */
         ioerr(dos_err(fd));
         return 0;
     }

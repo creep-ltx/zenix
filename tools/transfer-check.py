@@ -77,6 +77,9 @@ def batches(d):
     open("zt800.sh", "w").write("/bin/zenith-transfer -v -at %d %d -size 800 520\n" % AT)
 
 
+UPLEN = 300000                           # up.bin's bytes (tools/transfer-test.sh)
+
+
 def script(sp, fp, pcuser):
     zt = "/bin/zenith-transfer"
     s = ["session", "sleep 1500", "sessionuid 1000", "frameat %d %d" % AT]
@@ -87,7 +90,7 @@ def script(sp, fp, pcuser):
     s += dump("ftp")
     # into fdir (the server's first row), f.bin downloaded with Ctrl+D
     s += ["clickin %d %d" % RROW0, "sleep 300"] + key(RET, 1200)   # (a double click is too quick to make on a slow machine)
-    s += ctrl("d", 1500)
+    s += ctrl("d") + ["waitfile 120 /home/user/gui/f.bin %d" % UPLEN, "sleep 1000"]
     s += dump("download")
     # g.bin (the local side's second row after f.bin came) dragged onto the server's table: uploaded
     s += ["dragin %d %d %d %d" % (LROW0[0], LROW0[1] + ROWH, RROW0[0], RROW0[1] + 2 * ROWH), "sleep 1500"]
@@ -111,7 +114,7 @@ def script(sp, fp, pcuser):
     s += key(RET, 4000)
     s += dump("sftp")
     s += ["clickin %d %d" % RROW0, "sleep 300"] + key(RET, 1500)
-    s += ctrl("d", 2500)
+    s += ctrl("d") + ["waitfile 120 /home/user/gui/moved.bin %d" % UPLEN, "sleep 1000"]
     s += dump("sftpget")
     s += ctrl("q", 2000)
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]     # the Zenith menu: Log out

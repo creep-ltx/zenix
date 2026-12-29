@@ -418,6 +418,7 @@ static void close_now(void)
 static void discard_answer(struct zt_w *w) { if (w->value == 0) { zm_vsay("compose: discarded"); close_now(); } }
 static void ask_discard(void)
 {
+    if (zm_quiet) { zm_later = ask_discard; return; }
     if (zm_busy) return;
     if (!changed && !natt && !bto[0]) { close_now(); return; }
     static const char *const b[2] = { "Discard", "Keep writing" };
@@ -431,9 +432,12 @@ static int ctl_free(const char *s)
     for (; *s; s++) if ((unsigned char)*s < 32 || *s == 127) return 0;
     return 1;
 }
+static void b_send(struct zt_w *w);
+static void send_later(void) { if (cw) b_send(0); }
 static void b_send(struct zt_w *w)
 {
     (void)w;
+    if (zm_quiet) { zm_later = send_later; say(ZTI_INFO, "Looking for new mail, then it is sent"); return; }
     if (zm_busy) return;
     if (!zm_cf.from) { say(ZTI_ERROR, "No sender: set up the account first (Mail, Account)"); return; }
     if (!bto[0] && !bcc[0]) { say(ZTI_ERROR, "Who is it to? Fill in To"); cw->focus = cto; zt_draw(cto); return; }

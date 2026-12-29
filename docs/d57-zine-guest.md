@@ -4478,3 +4478,31 @@ them: 0.32 s and 0.42 s for 640 x 200 on the emulated 68040.
   `/lib/zine/guest`. StoneBench beside the table of 23.38: `os.alloc` 6.72 to 7.35, `os.msg` 3.39 to 3.66, `os.taskswitch` 9.73 to
   10.59 (thousand a second; AmigaOS 10.71, 6.89, 18.24).
 - **Checks:** two million random lines beside the old conversion, on the PC, no difference; `tools/zine-guest-test.sh`.
+
+## 24. A missing library or font: choose the file (2026-12-29)
+
+Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given
+it by hand: ZINE does not carry every library there is.
+
+- **When it asks.** Many programs look for a library and do without it, so a miss alone says nothing. ZINE asks when a program
+  started as from the Workbench (`zine -w`) ended without having opened a window or a screen (its own "I need X" requester does
+  not count) and the runtime has the name of a library or a `FONTS:` file that was not found: the last one asked for, as in
+  23.26. That is a guess, and the window says what is known: "closed at once. The last file it asked for ... was not found".
+- **Where it asks.** In a window when the program was started from the desktop, that is when its error output is no terminal
+  (Amiga Programs and the Amiga menu read it through a pipe). In a terminal or the text console the line is all there is:
+  "not found: NAME (if you have it: zine add FILE)". `zine -g` prints it too, for a program that ended with 10 or more.
+- **How.** The guest runtime starts `/lib/zine/need STATUS NAME PROGRAM [FILE...]` and hands its place to it
+  (`sys_exit_handing`, as login does, D18), so the program's memory is free while the window waits and `zine`, still the
+  desktop's child, waits on for it. The window is the kit's (3 KB, loaded only then), its file chooser the kit's. The file must
+  have the name asked for. Then `zine add`, and `zine -w PROGRAM FILE...` in the same place again. Closed: the program's own
+  status. Without a desktop, the kit or memory: as before.
+- **`zine add FILE...`** (the prefix tool): a library, class, gadget, image class or datatype (a hunk file, by the end of its
+  name) into `SYS/Libs` and its folders, a font's `.font` file with the folder of its sizes into `SYS/Fonts`. A file already
+  there is replaced (this one was chosen), through a new file and a rename. Listed in `Installed/added`: `zine list` shows
+  them, `zine uninstall added` takes them all out again. An archive is refused with a pointer to `zine install`.
+- **muimaster.library**: the window names the package `openmui` beside the choice.
+- **Not done:** a missing volume or assign (23.28's line), a program that opens a window first and then gives up, a library that is
+  there but too old, a "do not ask again".
+- **Checks:** `tools/zine-desk-test.sh` (the window, a wrong file refused, the right one kept, the program started again, the
+  file listed and taken out), `tools/zine-guest-test.sh` part a (the line in a terminal) and part d (a font added, then
+  opened by a program).

@@ -558,7 +558,7 @@ EOS
 }
 # gasl (15.12): its checks, then each requester answered from the keyboard, its menus opened and closed
 gasl_run() {
-    echo 'send cp -r /tests/fonts/ztest /tests/fonts/ztest.font ~/.zine/default/SYS/Fonts/; echo gf-$((40+13))\r'
+    echo 'send zine add /tests/fonts/ztest.font; echo add-rc=$?; echo gf-$((40+13))\r'
     echo 'wait gf-53 30'
     echo 'send sh /tmp/zg gs -g /tests/zine/gasl &\r'
     zf 'gasl: file-req' /tmp/gs.log 1 80
@@ -1043,7 +1043,7 @@ hello_checks() {    # $1 the part
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
     has 'zine: gmiss called graphics.library QBlit (offset -276), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
-    has 'zine: gneed: closed without a window; not found: nosuch.library (put it in' && has '^gneed-rc=0-44'
+    has 'zine: gneed: closed without a window; not found: nosuch.library (if you have it: zine add FILE)' && has '^gneed-rc=0-44'
     check "$1: a tool that closes at once for want of a library: the library named" $?
     has 'zine: gcalls needs the whole machine (its own interrupt handlers at [0-9a-f]*): zine -t gcalls' && has '^take-rc=3-78'
     check "$1: a program with its own interrupt handlers is told to use zine -t (status 3)" $?
@@ -1170,6 +1170,7 @@ d_checks() {    # $1 the part
     done
     has '^gasl: file Zenix:tests/zine ghello$'; check "$1: the ASL file requester: a name typed, Return (fr_Drawer, fr_File)" $?
     has '^gasl: cancel$'; check "$1: the ASL file requester cancelled by Esc (FALSE)" $?
+    has '^ztest.font: added$' && has '^add-rc=0$'; check "$1: zine add puts a font and its sizes into the prefix" $?
     has '^gasl: font ztest.font 11$' && has '^gasl: diskfont ok ztest.font 11$'
     check "$1: the ASL font requester, its font opened by diskfont.library (FONTS: in the prefix) and drawn" $?
     has '^gasl: mode [0-9a-f]* 640 256 [34]$'; check "$1: the ASL screen mode requester (the desktop's mode)" $?

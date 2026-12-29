@@ -16,6 +16,8 @@
 extern struct mail_cfg zm_cf;           /* ~/.config/mail/config (shared with mail) */
 extern char zm_cfgpath[ZPATH_MAX];
 extern int zm_verbose, zm_busy;
+extern int zm_quiet;                    /* busy with the check for new mail nobody asked for: input goes on as ever */
+extern void (*zm_later)(void);          /* what was asked for meanwhile and needs the connection: done after it */
 extern struct keyset zm_keys;
 enum { A_NONE, A_CHECK, A_WRITE, A_REPLY, A_ALL, A_FWD, A_DELETE, A_UNREAD, A_BACK, A_NEXT, A_PREV, A_QUIT, A_HELP,
        A_SEND, A_ATTACH, A_SAVE, A_N };
@@ -38,5 +40,5 @@ int zm_send(const char *msg, u32 n, char *const *rcpt, int nr, const char *from,
 /* a canvas's text: rows of a wrapped UTF-8 text in font f, room pixels wide (zmcomp.c, shared with the reader) */
 int zm_wrap(const char *s, int n, int f, int room, int *cut);    /* the bytes of the first row; *cut: a space ended it */
 int zm_step(int ticks);                 /* the window's loop once (zt_step, the timers) */
-int zm_form_tick(void);                 /* (zmform.c) the servers follow the address typed */
+int zm_form_tick(void);                 /* (zmform.c) the servers follow the address typed -> 1 while the form is open */
 struct zt_w *zm_curbar(struct zt_w *b); /* progress and errors into b (0: the main window's bar) */

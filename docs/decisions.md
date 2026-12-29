@@ -655,3 +655,9 @@ never shipped.
 Asked whether to add it, so that the old text comes back after an editor or `less` (a small kernel addition, about 10 KB of
 memory only while such a program is open; without the memory all works as before): "Yeah, sure." Built the same day
 (docs/d14-colour-console.md 12).
+
+## 2026-12-29: ZINE asks for a missing library or font (partner)
+
+Asked whether to build a "choose the file" window: "Yeah, there's just the missing file window. We need to have that, but
+shouldn't that go into Zine and not into Sonnet?" (dictated: Zenith). So it is ZINE's own (`/lib/zine/need`, the command
+`zine add`), and Zenith only shows it (docs/d57-zine-guest.md 24).
