@@ -82,6 +82,17 @@ static const u32 want[] = {         /* each shape's picture on AmigaOS 3.2.1: a 
     0x29FAACD0, 0x29FAACD0, 0x16943318, 0x16943318, 0x184017E0, 0x75BD8D6C
 };
 #define NCOMPL 2                       /* the last ones in COMPLEMENT: a pixel drawn twice would be missing */
+/* 23.43: pictures larger than any screen: a strip 9600 lines high, a BitMap 16400 pixels wide (TileFall, PhotoAlbum) */
+static void check_big(void)
+{
+    u8 *r = (u8 *)C(Gfx, -492, _r[D0] = 40, _r[D1] = 9600);
+    int z = r && !r[0] && !r[6 * 9600 - 1];
+    if (r)
+        C(Gfx, -498, _r[A0] = (u32)r, _r[D0] = 40, _r[D1] = 9600);
+    u8 *b = (u8 *)C(Gfx, -918, _r[D0] = 16400, _r[D1] = 1, _r[D2] = 4, _r[D3] = 1, _r[A0] = 0);
+    ok("big pictures", z && b && *(u16 *)b == 2050 && *(u16 *)(b + 2) == 1 && b[5] == 4, z, b ? *(u16 *)b : 0);
+    C(Gfx, -924, _r[A0] = (u32)b);
+}
 static void check_shapes(void)
 {
     static u8 rp[100], ai[24], tr[8], buf[5 * 20];
@@ -641,6 +652,7 @@ int gmain(void)
     ok("scroll", pen(25, 25) == 2 && pen(25, 95) == 0 && cpen(bl - 1, bt + 95) == b0, (u32)pen(25, 25),
        (u32)pen(25, 95));
     C(Gfx, -498, _r[A0] = ras, _r[D0] = 200, _r[D1] = 100);
+    check_big();
     check_shapes();
     check_cgx((u8 *)rp);
     check_lines(rp);

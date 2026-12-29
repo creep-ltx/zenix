@@ -1111,7 +1111,7 @@ c_checks() {    # $1 the part
     has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'own font' lines 'fine time' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'font prefs' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
+    for t in screendata gzz area shapes region template clipblit 'clipblit bytes' scroll cybergraphics 'cybergraphics says no' 'own font' lines 'fine time' 'many big blocks' icon 'tool types without an end' 'icon refused' keys getvar exnext assign 'ram env' 'font prefs' 'big pictures' 'program dir' versions 'trap handler' parents 'library here' 'font weights' 'no window' 'user copper' interleaved \
         'interleaved screen' locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done

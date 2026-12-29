@@ -4509,6 +4509,21 @@ Picked at random from Aminet and started as from the Workbench in a Zenith sessi
 - **Checks:** `tools/zine-guest-test.sh` (ggad's math, ggfx `font prefs`, gaud `key only`, gcalls `small window`),
   `tools/zine-emu-test.sh` (zcalls).
 
+### 23.43 Twenty-nine more programs (2026-12-29)
+
+As 23.42. Sixteen worked at once; four need the whole machine and say so. What was ZINE's:
+
+- **Pictures larger than 8192 lines or pixels** (`AllocRaster`, `AllocBitMap`) were refused: TileFall keeps its tiles in a strip
+  9600 lines high, PhotoAlbum asks for a BitMap 16400 pixels wide. The limit is what the BitMap's own numbers hold now. An
+  interleaved BitMap whose rows would not fit in `BytesPerRow` is made as an ordinary one.
+- **A program that loads its own code** (PPlot: a small loader reads the rest into memory it allocated) and then waits in a
+  loop without a call was never shown what it drew: 23.19's look at the screen came only when the alarm cut one of the
+  program's hunks. Any code in the program's memory counts now, except the libraries loaded from files (`gx_in_lib`).
+- Not ZINE's: East (compiled with PCQ) clears the top byte of an address when it is started from an icon, which only works
+  where addresses have 24 bits; ReadDisk is a Shell program; WBArmy, CBAdress and SoftBoot ask for a font, a library and a
+  Kickstart file of their own.
+- **Checks:** `tools/zine-guest-test.sh` (ggfx `big pictures`; gblit's window is now shown from a loop in memory of its own).
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

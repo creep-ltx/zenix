@@ -107,6 +107,8 @@ static u32 insns(void)
     return sum();
 }
 /* a window of the Workbench's: plane 0 of the inside filled by blits, then a loop without a call */
+void waitb(void);                       /* until CIA-A's port has the left button, 60 million looks at most */
+__asm__(".text\n .balign 4\nwaitb: move.l #60000000,%d0\n1: btst #6,0xBFE001\n beq.s 2f\n subq.l #1,%d0\n bne.s 1b\n2: rts\n .skip 64\n");
 static void show(void)
 {
     void *Int = (void *)C(Sys, -552, _r[A1] = (u32)"intuition.library");
@@ -123,8 +125,15 @@ static void show(void)
     L(0x54) = (*(u32 *)(bm + 8) + (u32)y * bpr + (u32)(x >> 3)) & ~1u;
     W(0x58) = 40 << 6 | 4;
     pr("gblit: shown\n", 0, 0);
-    for (volatile u32 i = 0; i < 40000000 && (*(volatile u8 *)0xBFE001 & 0x40); i++)
-        ;
+    u16 *lp = (u16 *)C(Sys, -198, _r[D0] = 64, _r[D1] = 1);      /* the loop in memory of its own, as a program that loads its
+                                                                 * code itself has it (d57 23.43) */
+    if (!lp)
+        return;
+    for (int i = 0; i < 32; i++)
+        lp[i] = ((const u16 *)waitb)[i];
+    C(Sys, -636);                                               /* CacheClearU */
+    ((void (*)(void))lp)();
+    C(Sys, -210, _r[A1] = (u32)lp, _r[D0] = 64);
     pr(*(volatile u8 *)0xBFE001 & 0x40 ? "gblit: no button\n" : "gblit: button\n", 0, 0);
     C(Gfx, -462);
     C(Int, -72, _r[A0] = (u32)w);

@@ -509,6 +509,16 @@ void gx_dtlist(void)
         gx_say("C:AddDataTypes answered %d", r);
     g_UnLoadSeg(seg);
 }
+static u32 libseg[G_NMAX];              /* the libraries from files: their segments, for gx_in_lib */
+static int nlibseg;
+int gx_in_lib(u32 pc)
+{
+    for (int i = 0; i < nlibseg; i++)
+        for (u32 s = libseg[i] << 2; s; s = P32(s, 0) << 2)
+            if (pc >= s && pc < s - 4 + P32(s - 4, 0))
+                return 1;
+    return 0;
+}
 /* a library from a file: the runtime's own (/lib/zine/libs) first; when that is older than ver, or there is none, the
  * prefix's LIBS:, the user's Workbench last (23): a second one of the same name beside ours is fine */
 static u32 lib_file(const char *name, int ours_only, u32 ver)
@@ -557,6 +567,8 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
         gx_boopsi_need(0);              /* MUI and reqtools use BOOPSI: loaded now, on the opening task's stack, not later
                                          * on some small task's (16.12); a failure here is said at the first BOOPSI call */
     const u8 *rt = zr_romtag(seg);
+    if (nlibseg < G_NMAX)
+        libseg[nlibseg++] = seg;
     u8 *lib = rt ? (u8 *)c_InitResident(rt, seg) : 0;
     if (!lib) {
         gx_say("%s: %s", p, rt ? "its initialisation failed" : "holds no RomTag: not a library");
@@ -1400,6 +1412,9 @@ u32 gx_loadseg(const char *path, char *msg, u32 cap)
 }
 void gx_unloadseg(u32 seg)
 {
+    for (int i = 0; seg && i < nlibseg; i++)
+        if (libseg[i] == seg)
+            libseg[i--] = libseg[--nlibseg];
     for (u32 n = 0; seg && n < 4096; n++) {
         u32 a = (seg << 2) - 4, next = P32(a, 4);
         zx_FreeMem(a, P32(a, 0));

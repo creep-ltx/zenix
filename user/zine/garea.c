@@ -291,10 +291,10 @@ u32 g_InitTmpRas(u8 *tr, u32 buf, u32 size)
 }
 /* AllocRaster(width d0, height d1) (-492), FreeRaster(p a0, width d0, height d1) (-498): any memory (review 9: the
  * guest's blits are the CPU's), cleared */
-#define RASSIZE(w, h) ((((w) + 15) >> 4) * 2 * (h))
+#define RASSIZE(w, h) (((u32)((w) + 15) >> 4) * 2 * (h))
 u32 g_AllocRaster(u16 w, u16 h)
 {
-    if (!w || !h || w > 8192 || h > 8192)
+    if (!w || !h)                       /* (no other limit: a picture strip 9600 lines high is real, 23.43) */
         return 0;
     return gx_alloc(RASSIZE(w, h), MEMF_PUBLIC | MEMF_CLEAR);
 }

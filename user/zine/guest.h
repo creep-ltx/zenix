@@ -388,6 +388,7 @@ void gx_alarm(int timer, u32 now, u32 pc);       /* SIGALRM, or (1) SIGVTALRM: t
 void gx_need(const char *what, u32 pc) __attribute__((noreturn));    /* guest.c: the program needs zine -t */
 extern u8 gx_watching;                  /* (23.19) what is drawn is shown though the program calls nothing: gx_watch */
 void gx_watch(void);
+int gx_in_lib(u32 pc);                  /* in a library loaded from a file (guest.c) */
 extern u32 gx_rest;                     /* gintui.c: ticks until the next picture of a program that polls or calls nothing */
 void gx_button(int up);                 /* gres.c: the left button, for CIA-A's port (23.21) */
 void gx_vecs(void);

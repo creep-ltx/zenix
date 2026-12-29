@@ -1561,16 +1561,18 @@ u32 g_LockIBase(u32 x) { (void)x; return 0; }
 u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
 {
     (void)fr;
-    if (depth > 8 || !w || !h || w > 8192 || h > 8192)
+    if (depth > 8 || !w || !h || w > 0xFFFF || h > 0xFFFF)     /* (what the BitMap's own numbers hold: 23.43) */
         return 0;
     u32 bpr = (w + 15) / 16 * 2, ps = bpr * h, n = 48 + ps * depth;
+    if (ps > 0x0FFFFFFF)
+        return 0;
     u8 *m = (u8 *)gx_alloc(n, (fl & 1) ? MEMF_PUBLIC | MEMF_CLEAR : MEMF_PUBLIC);
     if (!m)
         return 0;
     P32(m, 0) = n;
     u8 *bm = m + 8;
     memset(bm, 0, 40);
-    int il = (fl & 4) && depth > 1;
+    int il = (fl & 4) && depth > 1 && bpr * depth <= 0xFFFF;
     P16(bm, 0) = (u16)(il ? bpr * depth : bpr), P16(bm, 2) = (u16)h, P8(bm, 5) = (u8)depth;
     for (u32 i = 0; i < depth; i++)
         P32(bm, 8 + 4 * i) = (u32)(m + 48 + i * (il ? bpr : ps));

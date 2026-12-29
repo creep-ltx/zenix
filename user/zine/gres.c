@@ -245,6 +245,13 @@ static int in_program(u32 pc)           /* in one of the program's own hunks: no
             return 1;
     return 0;
 }
+extern char _start[], __bss_start[];
+static int in_own_code(u32 pc)          /* ... or in code it put in memory itself (its own loader or unpacker, 23.43): neither */
+{                                       /* the runtime nor a library */
+    if (in_program(pc))
+        return 1;
+    return (pc < (u32)_start || pc >= (u32)__bss_start) && c_TypeOfMem(pc) && !gx_in_lib(pc);
+}
 static u32 vec0[6];                     /* page 0's vectors of levels 1 to 6 when the program began: an earlier one's may be left */
 volatile u32 gx_tick = ~0u;
 void gx_vecs(void)
@@ -274,7 +281,7 @@ void gx_alarm(int timer, u32 now, u32 pc)
     if (ok) {
         gx_async = 1;
         gx_onstack(timer ? timer_int : alarm_ints, (timer && tstk ? tstk : istk) + ISTK);
-        if (gx_watching && !timer && in_program(pc))
+        if (gx_watching && !timer && in_own_code(pc))
             gx_onstack(look, istk + ISTK);
         gx_async = 0;
         if (gx_tblate)
