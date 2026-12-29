@@ -108,6 +108,7 @@ FILES
                   not of this form, or that the kernel refuses (a name a
                   port already has, more than 12 services), is reported
                   ("boot: /etc/svctab: line skipped: PORT") and skipped.
+                  Only its first 2047 bytes are read.
                   The file is read once, at boot: a change takes effect at
                   the next boot. A package changes a service's program with
                   a drop-in in /etc/svctab.d/, which init applies right

@@ -8,7 +8,7 @@ SYNOPSIS
     sumi -K
 
 DESCRIPTION
-    Sumi is the owner's text editor for the Amiga, in the way of micro and
+    Sumi is a text editor from the Amiga, in the way of micro and
     nano; Zenix carries a copy of its source (ports/sumi, version 0.2b7).
     It draws in the terminal it is started from. Each FILE opens in a tab
     of its own; with none, an empty one. +LINE jumps to that line of the
@@ -52,6 +52,8 @@ KEYS (the defaults; every one can be changed, FILES)
     Shift+F5, Shift+F6 record keys (again: stop), play them
     Ctrl+Left/Right    the line's start (twice: the very start) / end
     Alt+Left/Right     a word back / on
+    Alt+Backspace, Alt+Del  delete the word before / after
+
     Alt+Up/Down, Ctrl+P/N  a page up / down
     Ctrl+Up/Down       the file's start / end
     Shift + a moving key   select

@@ -10,11 +10,12 @@ DESCRIPTION
     Asks sums with numbers up to RANGE (10) and the operations given (+
     and - by default; x is times, / is division). Type the answer and
     Return; a wrong answer is asked again at once until it is right, and
-    the sums you got wrong come up more often after. At the end of input
-    (Ctrl-D) or Ctrl-C it says how many were right and how long they took.
+    the sums you got wrong come up more often after. After every 20 sums,
+    and on Ctrl-C, it says how many answers were right and wrong and how
+    long the right ones took. The end of input (Ctrl-D) ends it.
 
 EXIT STATUS
-    0.
+    0, 1 for a wrong option, operation or range.
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

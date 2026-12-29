@@ -40,7 +40,7 @@ Left out, and why: rogue (its notice forbids selling: not GPL-compatible), hack 
 (their prime tables are 50-90 KB), trek, sail, phantasia and the rest: a lean set, not forty.
 
 Data on the disk (tools/mkzup.py FAMILY_EXTRA, the same list on the images): /usr/share/games/fortune/fortunes and
-fortunes.dat, /usr/share/games/wump.info (upstream's), /usr/share/dict/words (games/words: 300 words of Zenix's own
+fortunes.dat, /usr/share/games/wump.info (upstream's), /usr/share/dict/words (games/words: about 300 words of Zenix's own
 for hangman), /var/games (1777) with robots_roll and tetris.scores (0666: every user's scores; nothing on Zenix is
 set-group-id).
 

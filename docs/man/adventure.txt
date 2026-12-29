@@ -11,10 +11,12 @@ DESCRIPTION
     adventure: explore the cave, gather its treasures, mind the dwarves.
     Type one or two words: "enter building", "get lamp", "north", "xyzzy".
     "info" tells more, "score" the score, "quit" ends. "suspend" saves the
-    game in a file and ends; adventure FILE goes on from it.
+    game in a file and ends; adventure FILE goes on from it and removes the
+    file. As in the original, a suspended game can be taken up again only
+    45 minutes later or more.
 
 EXIT STATUS
-    0.
+    0, 1 if SAVEFILE cannot be read as a saved game.
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

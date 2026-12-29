@@ -15,6 +15,7 @@ DESCRIPTION
     when decompressing, "name.gz" becomes "name" (a ".tgz" file becomes
     ".tar"). With no file names the standard input is read and the result is
     written to the standard output. Concatenated gzip members are handled.
+    An output file that exists already is replaced without asking.
     The crc and the length are checked when decompressing.
 
 OPTIONS

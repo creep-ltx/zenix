@@ -94,8 +94,10 @@ NOTES
     longer than 63 bytes cannot be made (a folder's names).
 
     irc(1)'s and mail(1)'s TLS is the same helper (one copy of the code).
-    A TLS session is not reused between connections (each is a new
-    helper): a connection the server closed costs a whole handshake.
+    Within one run a TLS session is kept per server and offered again when
+    wget has to connect to it anew; a server that takes it up saves the
+    handshake's public-key work. Nothing is kept from one run to the next.
+
 
 SEE ALSO
     sntp(8), ssh(1), host(1), irc(1)

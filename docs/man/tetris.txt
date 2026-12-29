@@ -24,7 +24,8 @@ FILES
     /var/games/tetris.scores   the high scores (every user writes them)
 
 EXIT STATUS
-    0.
+    0, or 1 for a wrong option or level.
+
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

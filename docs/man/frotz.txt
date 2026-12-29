@@ -5,7 +5,7 @@ NAME
 
 SYNOPSIS
     frotz [-m] [-q] [-p] [-w COLS] [-h ROWS] [-s SEED] [-u SLOTS] [-L SAVE]
-          [-Z LEVEL] STORY
+          [-Z LEVEL] [-R DIR] STORY
 
 DESCRIPTION
     Plays a story file for the Z-machine, the virtual computer of the

@@ -10,10 +10,11 @@ SYNOPSIS
 
 DESCRIPTION
     Writes or reads "ustar" tape archives: regular files, directories and
-    symbolic links with their names, permissions and times. The first
-    argument holds single-letter modes; the leading "-" is optional.
-    Without "f archive" (or with "f -") the archive is written to the standard
-    output and read from the standard input, so tar works in pipes. To make a
+    symbolic links with their names, permissions and times (x restores
+    the time of regular files only). The first argument holds
+    single-letter modes; the leading "-" is optional. Without "f archive"
+    (or with "f -") the archive is written to the standard output and
+    read from the standard input, so tar works in pipes. To make a
     compressed archive pipe it through gzip.
 
 MODES

@@ -8,12 +8,14 @@ SYNOPSIS
 
 DESCRIPTION
     Worms crawl over the screen until Ctrl-C. -n NUMBER worms (3) of
-    -l LENGTH (16), -d DELAY between steps (0-1000); -f fills the
-    screen with the word WORM for them to eat, -t leaves a trail of dots,
-    -S SEED makes the same worms again.
+    -l LENGTH (16; 2-1024), -d DELAY between steps in milliseconds
+    (0-1000, default 0); -f fills the screen with the word WORM for them
+    to eat, -t leaves a trail of dots, -S SEED makes the same worms
+    again. A small screen allows fewer and shorter worms.
 
 EXIT STATUS
-    0.
+    0; 1 for a wrong option or value, or a screen too small.
+
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

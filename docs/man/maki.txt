@@ -9,7 +9,7 @@ SYNOPSIS
     command | maki
 
 DESCRIPTION
-    Maki is the owner's pager for the Amiga, in the way of less; Zenix
+    Maki is a pager from the Amiga, in the way of less; Zenix
     carries a copy of its source (ports/maki, version 0.1b7). It draws in
     the terminal it is started from. Each FILE is one of a list ([ and ]
     go between them); a DIRECTORY shows what is in it, as ls -l does

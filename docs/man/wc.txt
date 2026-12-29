@@ -10,8 +10,10 @@ DESCRIPTION
     Counts the lines (newline characters), words (runs of characters that are
     not blank, tab, newline or return) and bytes in each file, or in the
     standard input if no file is given. With more than one file a "total"
-    line is added. When exactly one kind of count is requested only the bare
-    number is printed (no padding); otherwise each count is 7 wide.
+    line is added. When exactly one kind of count is requested the number
+    is not padded (the "total" line's still is); otherwise each count is 7
+    wide.
+
 
 OPTIONS
     -l    lines        -w    words        -c    bytes

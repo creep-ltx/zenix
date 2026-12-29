@@ -9,8 +9,9 @@ SYNOPSIS
 
 DESCRIPTION
     Not a command: the one table of colours every colouring program reads
-    (DESIGN D64): ls, grep, diff, man, dmesg, zpkg, edit and the shell's
-    help. Each colour has a NAME; its VALUE is what goes between ESC [
+    (DESIGN D64): ls, grep, diff, man, dmesg, zpkg, edit, eject and the
+    shell's help. Each colour has a NAME; its VALUE is what goes between
+    ESC [
     and m (the SGR parameters: digits and ';', at most 15 characters),
     for example 01;33 for bold yellow. A program takes a colour from:
       1. ZENIX_COLORS, a user's (in ~/.shrc, or for one command):
@@ -32,7 +33,7 @@ COLOURS
     Name      Default  Used by
     error     01;31    zpkg's failures, dmesg's error lines
     warning   01;35    zpkg's "go on, but look", dmesg's warnings
-    ok        01;32    zpkg's "done" lines
+    ok        01;32    zpkg's "done" lines, eject's
     name      01;37    package names, a man page's command, man -k
     heading   01;33    man's headings, the shell's help
     option    32       options in man pages

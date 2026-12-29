@@ -8,7 +8,7 @@ SYNOPSIS
     ahiru -K
 
 DESCRIPTION
-    Ahiru is the owner's file manager for the Amiga, in the way of ranger
+    Ahiru is a file manager from the Amiga, in the way of ranger
     and yazi; Zenix carries a copy of its source and of the CFile core it
     is built on (ports/ahiru, version 0.3b6). It draws in the terminal it
     is started from, in three columns: the parent folder, the folder

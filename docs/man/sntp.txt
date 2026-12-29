@@ -62,9 +62,10 @@ EXAMPLES
     echo server pool.ntp.org > /etc/sntp; sntp
 
 EXIT STATUS
-    0 the clock was set (or -r done); 1 no accepted answer, no
-    /etc/sntp, no network within 2 minutes (--auto), or not root;
-    2 wrong arguments.
+    0 the clock was set (or -r done, or --auto found nothing to do); 1
+    no accepted answer, no /etc/sntp, no network within 2 minutes
+    (--auto), or not root; 2 wrong arguments.
+
 
 NOTES
     Plain SNTP: the answer is not signed, so a machine on the path can

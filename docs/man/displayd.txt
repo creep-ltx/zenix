@@ -155,7 +155,7 @@ ZENITH
     before (a change of the palette draws every window again); programs
     that ask DPY_CAPS get RGB fills with alpha (O_RFILL), pictures with
     alpha (IMG_ARGB, O_RIMAGE, 4 MB a program, 8 MB for all), a shared
-    table of 16 fonts, 8 a program (DPY_FONT with DPYFN_LOAD: Amiga
+    table of 32 fonts, 12 a program (DPY_FONT with DPYFN_LOAD: Amiga
     bitmap fonts, TrueType ones in one bit, or smooth: ttf2font(1) -a's
     cache, run once a size) and text in RGB in any of them (O_RTEXT,
     DPY_TEXTW). The window manager may name its pictures for every
@@ -197,15 +197,15 @@ NOTES
     programs and 48 images (64 KB of chip RAM a program; Zenith's
     server: 544, 288 of them the window manager's theme's, 128 a
     program); a window's
-    visible part is at most 24 rectangles (more: the change is painted
-    whole and the programs asked to draw). A program's events go only
-    into its own ring (the port it names must be its own). The protocol
-    is display/proto.h. On a card handed over by zenixboot RTG: only the
-    screen AmigaOS left (its size and format: no mode of its own, no
-    palette screens); the card is never switched off or back except on a
-    PiStorm. On every card the chips' drag is the chipset's only and
-    screens of their own fall back to a window. The Picasso II's driver
-    is verified in FS-UAE only; the PiStorm's runs on a PiStorm A1200.
+    visible part is at most 24 rectangles, 64 in Zenith's server (more: the
+    change is painted whole and the programs asked to draw). A program's
+    events go only into its own ring (the port it names must be its own).
+    The protocol is display/proto.h. On a card handed over by zenixboot RTG:
+    only the screen AmigaOS left (its size and format: no mode of its own,
+    no palette screens); the card is never switched off or back except on a
+    PiStorm. On every card the chips' drag is the chipset's only and screens
+    of their own fall back to a window. The Picasso II's driver is verified
+    in FS-UAE only; the PiStorm's runs on a PiStorm A1200.
 
 SEE ALSO
     zdesk(1), term(1), dlogin(8)

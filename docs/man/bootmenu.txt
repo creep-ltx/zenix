@@ -18,8 +18,8 @@ DESCRIPTION
     S:Startup-Sequence is the one line "SYS:bootmenu". tools/bootpri.py
     shows or sets a partition's boot priority on an image or a card.
 
-    bootmenu reads S:BootMenu.conf, shows the entries in the boot Shell's
-    window and waits for a choice: Up/Down and Return, or the entry's
+    bootmenu reads S:BootMenu.conf, shows the entries on a screen of its
+    own and waits for a choice: Up/Down and Return, or the entry's
     number. When nothing is pressed, the default entry starts after the
     countdown; any key stops the countdown.
 
@@ -82,7 +82,8 @@ REBOOTING BETWEEN THE SYSTEMS
     of chip RAM (in the spare bytes of Zenix's log area) and reboots; the
     menu then starts the first "run ...zenixboot" entry at once, without
     a countdown. Zenix's "reboot amigaos" (reboot(8)) leaves "next boot:
-    AmigaOS", and the menu starts the first "partition" entry. The note
+    AmigaOS" (as does the program started under the name bootamigaos),
+    and the menu starts the first "partition" entry. The note
     is read only after AllocAbs() on the whole 16.5 KB log area succeeded
     (memory in use by AmigaOS is never read or written; the whole area,
     because exec writes a free-memory header at the start of what an

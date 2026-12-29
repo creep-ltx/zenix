@@ -56,7 +56,7 @@ OPTIONS
                press of a button, and each button's result
                ("mouseprefs: use: speed 100%, ...")
     --help     the usage line on standard output
-    --version  "mouseprefs (Zenix) 1"
+    --version  "mouseprefs 0.2"
 
 EXIT STATUS
     0 the window closed, 1 no desktop, 2 a wrong argument.

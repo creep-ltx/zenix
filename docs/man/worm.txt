@@ -9,12 +9,14 @@ SYNOPSIS
 DESCRIPTION
     Steer the worm to the numbers; each one eaten makes it that much
     longer and scores it. Do not run into the wall or into yourself.
-    Keys: h left, j down, k up, l right; the capitals move until you
-    stop; Ctrl-L redraws, Ctrl-C ends. LENGTH is the worm's length at
-    the start (7). The score is printed when the game is over.
+    Keys: h left, j down, k up, l right, or the arrows; the capitals run
+    several steps; Ctrl-L redraws; Ctrl-D ends the game, Ctrl-C leaves
+    at once. LENGTH is the worm's length at the start (7). The score is
+    printed when the game is over (not after Ctrl-C).
 
 EXIT STATUS
-    0.
+    0; 1 when the screen is smaller than 18 x 5.
+
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

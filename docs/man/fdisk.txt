@@ -13,7 +13,8 @@ SYNOPSIS
 DESCRIPTION
     Shows and changes the Rigid Disk Block, the partition table that Amiga
     disks use. Disks are named by the disk server: "ide0" is the whole IDE
-    disk, "ide0p1", "ide0p2" ... its partitions. Changes are written at once
+    disk, "ide0p1", "ide0p2" ... its partitions; init, add, del and boot
+    take only disks named ideN. Changes are written at once
     and the disk server re-reads the table. The disk must be a whole disk
     that no filesystem has mounted (the disk the system runs from is mounted,
     so use a second disk or a scratch image): on a disk with a mounted

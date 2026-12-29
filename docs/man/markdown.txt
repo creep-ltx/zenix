@@ -8,7 +8,7 @@ SYNOPSIS
     markdown -K
 
 DESCRIPTION
-    Markdown is the owner's Markdown viewer and editor for the Amiga, a
+    Markdown is a viewer and editor of Markdown files from the Amiga, a
     sibling of Sumi and Maki; Zenix carries a copy of its source
     (ports/markdown, version 0.1b6). It draws in the terminal it is
     started from. A .md file opens in the view, the way it reads:

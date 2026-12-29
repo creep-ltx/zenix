@@ -14,13 +14,15 @@ DESCRIPTION
     -t print the program's own debugging and tracing output.
 
 EXIT STATUS
-    0, 1 for a message too long (more than 1024 characters).
+    0, 1 for a wrong option, a message too long (more than 1023
+    characters) or one with a character the program has no letter for.
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in
     ports/bsdgames; the BSD licence: /usr/share/licenses/bsdgames), in
     the games package (zpkg -S games).
-    Letters outside ASCII are left out with a warning.
+    A character it has no letter for (any outside ASCII, for one) is named
+    in a warning and nothing is printed.
 
 SEE ALSO
     figlet is not here; fortune(1)

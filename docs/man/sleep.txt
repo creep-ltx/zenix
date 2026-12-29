@@ -9,7 +9,9 @@ SYNOPSIS
 DESCRIPTION
     Waits for the given time. Whole seconds, or a fraction rounded down to
     hundredths of a second (the system clock ticks 100 times a second):
-    "sleep 0.5". Suffixes like "m" or "h" are not understood.
+    "sleep 0.5". There are no suffixes: what follows the number is
+    ignored, so "sleep 2m" waits 2 seconds.
+
 
 EXAMPLES
     sleep 2; echo done

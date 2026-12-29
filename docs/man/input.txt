@@ -20,7 +20,7 @@ DESCRIPTION
     not lost between two reads; the read clears the counts.
 
 EXIT STATUS
-    Always 0.
+    0; 2 for a wrong argument.
 
 NOTES
     Not done: a mouse pointer, events and a /dev/mouse file, a mouse in

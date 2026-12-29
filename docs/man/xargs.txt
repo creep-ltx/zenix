@@ -11,7 +11,7 @@ DESCRIPTION
     single or double quotes keep blanks inside a word) and runs the command
     with those words added after the given arguments. The default command is
     echo. A command without a slash is found through $PATH, as the shell
-    does.
+    does. With no words on the input the command is not run.
 
 OPTIONS
     -n count   use at most count words per run of the command (at least 1)
@@ -36,8 +36,10 @@ NOTES
 
 EXIT STATUS
     0 if every run succeeded, 123 if a command exited non-zero, 127 if it
-    was not found or could not be started, 1 a word too long to pass, 2
-    unknown option or a bad -n or -I.
+    was not found or could not be started, 1 a word too long to pass or
+    out of memory, 2 unknown option, a bad -n or -I, or a command too long
+    by itself.
+
 
 SEE ALSO
     find(1), sh(1)

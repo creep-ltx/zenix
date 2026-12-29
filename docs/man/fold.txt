@@ -7,8 +7,10 @@ SYNOPSIS
     fold [-w width] [-s] [file...]
 
 DESCRIPTION
-    Breaks lines longer than width columns (default 80). With -s the break
-    is made at the last blank before the limit when there is one.
+    Breaks lines longer than width columns (default 80); -N is the same as
+    -w N. Each byte counts as one column (a TAB, or each byte of a UTF-8
+    letter). With -s the break is made at the last blank before the limit
+    when there is one.
 
 EXIT STATUS
     0, 1 if a file or process could not be used, 2 for a wrong option.

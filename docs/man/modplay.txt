@@ -44,7 +44,7 @@ OPTIONS
               channels' meters); the keys still work
     -q        nothing on the terminal and no keys, for scripts
     -K        print the default keys (the keys file's format)
-    -B SECS   measure: mix SECS seconds of FILE without playing them
+    -B SECS   measure: mix SECS (1-600) seconds of FILE without playing them
               and say how long it took (the replayer and the mixer)
 
 KEYS
@@ -69,7 +69,7 @@ KEYS
 EXIT STATUS
     0 everything played; 1 a file it could not play (it goes on with the
     next); 2 no sound (no server, the channels in use, not enough chip
-    RAM). Help is on ?, F1 and Help.
+    RAM) or a wrong command line. Help is on ?, F1 and Help.
 
 NOTES
     What stood on the screen before is there again when

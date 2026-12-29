@@ -220,5 +220,6 @@ FILES
                        Restart reads it: zdesk(1), zenith(1))
 
 SEE ALSO
-    fdisk(8), zpkg(8), bootmenu(8), zenixboot(8), mkfs.ext2(8),
-    mkfs.zenixfs(8)
+    fdisk(1), zpkg(8), bootmenu(8), zenixboot(8), mkfs.ext2(1),
+    mkfs.zenixfs(1)
+

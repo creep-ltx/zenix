@@ -7,11 +7,12 @@ SYNOPSIS
     rev [file...]
 
 DESCRIPTION
-    Writes every line with its characters in reverse order. Bytes are
-    reversed, so UTF-8 text with multi-byte characters comes out wrong.
+    Writes every line with its characters in reverse order. With no file,
+    or "-", standard input is read. Bytes are reversed, so UTF-8 text
+    with multi-byte characters comes out wrong.
 
 EXIT STATUS
-    0, 1 if a file or process could not be used, 2 for a wrong option.
+    0, 1 if a file could not be opened, 2 for a wrong option.
 
 SEE ALSO
     tac(1)

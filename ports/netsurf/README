@@ -142,7 +142,8 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
 Zenix's changes to upstream: the patches in patches/ (applied in name order by tools/netsurf-vendor.sh; each one's
 head says what, why and what it saved): D85's slim-libdom (smaller strings and attributes) and slim-box (boxes from an
 arena, a hook as each element is built), docs/d85-browser-memory.md; D87's slim-early (the parser let go before the
-boxes are made), slim-inline (inlines that draw nothing lose their two boxes), slim-boxside (a box's borders apart,
+boxes are made), slim-inline (inlines that draw nothing lose their two boxes; since slim-zscripts, D120, only on a page
+without scripts), slim-boxside (a box's borders apart,
 shared by the boxes without any) and slim-zones (the parser's allocation hints, a node dropped without events),
 docs/d87-browser-memory.md; D82 step 3's 0001-0008 (JavaScript: re-layout,
 modules, form events, the back end; flex layout; inline SVG; hash indexes masked; logins by script), docs/d82-browser.md

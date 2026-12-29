@@ -89,7 +89,12 @@ DESCRIPTION
         scrbig             a screen whose plane stride is past its memory
         vblank N           N frames waited for (CON_VBLANK) against the
                            E-clock, then a far count given up after 100 ms
+        scalecheck NAME    (an 8-bit card) an 8 x 8 block of the window
+                           compared with the card's pixels at the scale
         quit               the end
+
+    -f FILE reads the commands from FILE instead, and goes on reading as
+    it grows.
 
     EV_EXPOSE is answered by drawing the window again.
 

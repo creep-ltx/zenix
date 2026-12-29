@@ -27,6 +27,8 @@ DESCRIPTION
       lls [-l] [DIR], lcd [DIR], lpwd   the same here
       help, ?              the commands
       quit, bye, exit      the end (so does Ctrl-D)
+    dir is ls and delete is rm; a line that starts with # is skipped.
+
     On a terminal a copy shows a line with the name, the percentage, the
     bytes so far and the speed.
 

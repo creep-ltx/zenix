@@ -139,5 +139,6 @@ NOTES
     damaged files under the PC's sanitizers, a longer run thousands).
 
 SEE ALSO
-    make(1), sh(1), tcc(1), zpkg(1), zenith-debug(1);
+    make(1), sh(1), tcc(1), zpkg(8), zenith-debug(1);
+
     docs/d52-self-hosting.md section 5, docs/d74-zenith-dev.md 3.2

@@ -14,8 +14,8 @@ upstream/  the owner's source, one source for AmigaOS and Zenix (D27 9, rule 1; 
            library's as ctop-tui). tools/ctop-vendor.sh copies them.
 zenix/     Zenix's own files (GPL-2.0-only):
            cu.h       the part of CUtils' library (lib/cu.h) ctop calls, with the same names and types: the command
-                      line, the messages, the task list (CuTask; CU_MAXTASKS 32, the kernel's NPROC, where upstream
-                      has 256: ctop's task arrays are 52 KB smaller), the CPU (CuShare), the Pi (CuPi)
+                      line, the messages, the task list (CuTask; CU_MAXTASKS 64, the kernel's NPROC_MAX, where upstream
+                      has 256: ctop's task arrays are about 45 KB smaller), the CPU (CuShare), the Pi (CuPi)
            cu.c       those calls over Zenix's: the command line from the C library's argv (Unix flags as cu_opt
                       gives them), messages on standard error; cu_tasks from SYS_procinfo (each process a node of
                       its own, its priority the nice value the other way round, ctop itself running, a process ready

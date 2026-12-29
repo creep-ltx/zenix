@@ -12,14 +12,18 @@ DESCRIPTION
     rustle of the bats that carry you off. Move (m) or shoot (s) a
     crooked arrow through a list of rooms; wake the Wumpus and it may
     move, or eat you. "Instructions?" at the start shows the whole story
-    through less(1). -h is the hard cave; the other options set how many
-    of each there are.
+    through less(1). -h is the hard cave (more bats and pits, at random);
+    the other options set how many of each there are: 5 arrows, 3 bats,
+    3 pits, 20 rooms (10-250) and 3 tunnels from each room (2-25, at most
+    three quarters of the rooms) unless given. Bats and pits may each be
+    at most half the number of rooms.
 
 FILES
     /usr/share/games/wump.info   the instructions
 
 EXIT STATUS
-    0.
+    0; 1 for a wrong option or number.
+
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

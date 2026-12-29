@@ -15,7 +15,7 @@ DESCRIPTION
     permission rules. It comes with the base package.
 
     Changes are kept in memory and committed atomically: 3 seconds after
-    the first change, at sync(8) and at umount. A power cut loses at
+    the first change, at sync(1) and at umount. A power cut loses at
     most the last few seconds, never the volume.
 
 OPTIONS
@@ -34,4 +34,5 @@ NOTES
     dmesg start with zfsd.
 
 SEE ALSO
-    mount(8), umount(8), fsck.zenixfs(8), mkfs.zenixfs(8)
+    mount(8), umount(8), fsck.zenixfs(1), mkfs.zenixfs(1)
+

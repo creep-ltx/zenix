@@ -7,7 +7,7 @@ SYNOPSIS
     crash
     crash stack
     crash kstack | idle
-    crash sleep N | poke | damage | literal
+    crash sleep N [FILE] | poke | damage | literal
     crash victim N [FILE] | read ADDR | write ADDR
 
 DESCRIPTION
@@ -28,7 +28,8 @@ DESCRIPTION
 
     The last four are for the shared-code tests (tools/pure-test.sh runs
     a build of crash with shared code, /tests/crashpure): crash sleep N
-    sleeps N seconds and exits 0 (another process running the same code);
+    sleeps N seconds (or until FILE exists) and exits 0 (another process
+    running the same code);
     crash poke changes a byte of its own constants and exits 0 (in the
     shared build: the code every process of it runs; the next start must
     find the damage); crash damage does the same and then faults (the

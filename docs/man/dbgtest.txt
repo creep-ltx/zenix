@@ -4,7 +4,7 @@ NAME
     dbgtest - the program the debugger's test debugs
 
 SYNOPSIS
-    dbgtest [N | wait | loop | crash | trap]
+    dbgtest [N | wait | loop | crash | trap | sysport]
 
 DESCRIPTION
     A test program for zdb (tools/zdb-test.sh, DESIGN D54), on the test

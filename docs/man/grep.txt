@@ -35,7 +35,8 @@ OPTIONS
     -x       the match must be the whole line
     -s       do not complain about missing or unreadable files
     -e pat   use pat as the pattern (lets a pattern start with "-");
-             so does "--": everything after it is a pattern or a file
+             so does "--": everything after it is a pattern or a file;
+             one pattern only: a second -e replaces the first
     -A n     also print n lines after each match
     -B n     also print n lines before each match
     -C n     both: n lines before and after

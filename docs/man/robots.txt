@@ -12,26 +12,31 @@ DESCRIPTION
     (*), are scrap. Clear the field to go on to the next level.
     Keys: h j k l y u b n move (left, down, up, right and the diagonals);
     the capitals move until something is in the way; . or space waits a
-    turn; w waits until the robots are done; t teleports you somewhere
-    else (perhaps next to a robot); q quits; Ctrl-L redraws.
+    turn; > waits and w waits until the robots are done; t teleports you
+    somewhere else (perhaps next to a robot); q quits (after asking);
+    Ctrl-L redraws. A number typed before a key repeats it. The screen
+    must be at least 80x24.
 
 OPTIONS
     -r    real time: the robots move every 3 seconds, ready or not
     -s    show the scores and end
-    -j    jump: the moves are not shown, only their end
-    -t    teleport on the move that would kill you, if one is left
+    -j    jump: running, waiting and repeated moves are not shown, only
+          their end
+    -t    teleport by itself when no move is safe
     -a    start at level 4
     -A    the computer plays (watch)
     -n    one more game in a row (for each -n)
     MAXIMUM  how many scores one user keeps in SCOREFILE (5)
     SCOREFILE  another score file (one named pattern_roll or stand_still
-          changes how the robots are placed)
+          also makes the player move by itself: in a fixed pattern, or
+          standing still, teleporting when it must)
 
 FILES
     /var/games/robots_roll   the high scores (every user writes them)
 
 EXIT STATUS
-    0.
+    0, or 1 for a wrong option or a screen that is too small.
+
 
 NOTES
     One of the BSD games (NetBSD 10.2's, pinned unchanged in

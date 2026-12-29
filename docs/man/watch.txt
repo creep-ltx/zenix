@@ -8,10 +8,12 @@ SYNOPSIS
 
 DESCRIPTION
     Clears the screen, runs the command through sh -c, waits and repeats
-    (every 2 seconds unless -n). Ctrl+C ends it.
+    (every 2 seconds unless -n; whole seconds, at least 1). Ctrl+C ends it.
 
 EXIT STATUS
-    Only ends with Ctrl+C or when sh cannot be started (1).
+    Only ends with Ctrl+C or when sh cannot be started (1); 2 for wrong
+    usage.
+
 
 
 NOTES

@@ -35,8 +35,9 @@ DESCRIPTION
     halted. You can switch the Amiga off now". An Amiga cannot switch
     itself off, so poweroff is the same as halt. Ctrl-Amiga-Amiga
     restarts a halted machine. shutdown halts (-h, the default) or
-    reboots (-r) at once; "now" is accepted as on Linux, and there is no
-    delay or message to other users.
+    reboots (-r) at once; "now" is accepted as on Linux (and -P, which
+    changes nothing), and there is no delay or message to other users.
+
 
     With a system named, the boot menu (bootmenu(8), on a disk that has
     one) starts that system at once instead of showing the menu:

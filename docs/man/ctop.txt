@@ -8,7 +8,7 @@ SYNOPSIS
     ctop -K
 
 DESCRIPTION
-    ctop is the owner's monitor for the Amiga, in the way of btop; Zenix
+    ctop is a monitor from the Amiga, in the way of btop; Zenix
     carries a copy of its source (ports/ctop, from CUtils). It draws in
     the terminal it is started from, in four boxes, each shown or hidden
     with its key (1 to 4):
@@ -51,7 +51,7 @@ KEYS
 EXIT STATUS
     0 when it quits; 10 for a bad argument (a delay that is not a number
     of seconds, a word after the options); 20 when there is no terminal
-    to draw in.
+    to draw in or not enough memory.
 
 NOTES
     What Zenix does not tell yet stays empty: how busy the processor is

@@ -168,7 +168,8 @@ THE CONSOLE'S COLOURS, MODE AND FONT
     console-font none
                 no font: every character above U+00FF shows as a small box
                 (the columns stay right).
-    font NAME   /usr/share/consolefonts/NAME.zcf (a plain name, at most 23
+    console-font NAME
+                /usr/share/consolefonts/NAME.zcf (a plain name, at most 23
                 letters).
     console-font microknight7
                 MicroKnight 7 by luNix, 7 x 7 pixels a character: every
@@ -247,8 +248,8 @@ THE LIMITS
     understood is said on the console.
 
 FILES
-    /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons,
-    /etc/sntp, /etc/limits; removes
+    /etc/console, /etc/screen, /etc/keymap, /etc/svctab.d/, /etc/motd,
+    /etc/fstab, /etc/daemons, /etc/sntp, /etc/limits; removes
     /var/run/console (screenprefs)
 
 SEE ALSO

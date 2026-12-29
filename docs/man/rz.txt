@@ -17,15 +17,16 @@ DESCRIPTION
 
     Where a download goes: the current directory (or DIR with -d). The
     name the other side gives is cleaned: a name that begins with a dot
-    (.profile) or is empty is refused, control characters become _, a
-    long name is shortened in front of its extension (a name is at most
-    63 bytes). A file is written as NAME.part and renamed to NAME when
-    it is whole. An existing NAME is never overwritten: the same size is
-    the same file and is skipped; another file is saved as NAME.1,
-    NAME.2 ... A NAME.part from an earlier try that is shorter than the
-    file is gone on from only when the sender's CRC of that many bytes
-    (Zmodem's ZCRC) says it is the same file; otherwise the part is kept
-    and the file comes whole under the next free name.
+    (.profile) or is empty is refused, control characters and / become
+    _, and a name over 54 bytes is shortened in front of its extension
+    (so that NAME.999.part fits). A file is written as NAME.part and
+    renamed to NAME when it is whole. An existing NAME is never
+    overwritten: the same size is the same file and is skipped; another
+    file is saved as NAME.1, NAME.2 ... A NAME.part from an earlier try
+    that is shorter than the file is gone on from only when the sender's
+    CRC of that many bytes (Zmodem's ZCRC) says it is the same file;
+    otherwise the part is kept and the file comes whole under the next
+    free name.
 
     Progress and what happened to each file go to standard error.
 

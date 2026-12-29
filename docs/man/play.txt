@@ -39,7 +39,8 @@ OPTIONS
               (20-1000, default 60). More rides over the system being
               busy (a floppy read), at the cost of chip RAM and delay
     -r        raw bytes, 8-bit signed (no header): with -u unsigned,
-              -2 stereo (left, right), -R RATE samples a second (8000)
+              -2 stereo (left, right), -R RATE samples a second (8000;
+              1000 to 100000). -u, -2 and -R each imply -r
     -S        print the sound server's state and end: the streams, the
               underruns, DMACONR and each channel's period, volume,
               block, how often it started a block, its stream
@@ -48,7 +49,8 @@ EXIT STATUS
     0 every file played; 1 a file could not be read or is not sound
     (play goes on with the next); 2 no sound: no server, the channels
     in use by other programs (two streams play at once at most), or
-    not enough chip RAM.
+    not enough chip RAM. 2 also for wrong options.
+
 
 NOTES
     Not done: MP3, Ogg, FLAC and other packed formats; WAV's ADPCM and

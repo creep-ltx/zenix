@@ -14,12 +14,13 @@ SYNOPSIS
     another's writes") rather than risk writes to the wrong device
 
 DESCRIPTION
-    Owns the disk hardware through privileged system calls (an IDE drive, or
-    the SD card of a Raspberry Pi 4 / CM4 under Emu68) and offers the port
-    "disk". It reads the partition table - an Amiga RDB at the start of the
-    disk, else a PC table (MBR) - and serves named devices: ide0 (the whole
-    disk, whatever the hardware), ide0p1, ide0p2 ... (partitions, numbered in
-    the order found), ram0 (the RAM disk loaded by the bootblock, when
+    Owns the disk hardware through privileged system calls (an IDE drive,
+    the A3000's SCSI disk, or the SD card of a Raspberry Pi 4 / CM4 under
+    Emu68) and offers the port "disk". It reads the partition table - an
+    Amiga RDB at the start of the disk, else a PC table (MBR) - and serves
+    named devices: ide0 (the whole disk, whatever the hardware), ide0p1,
+    ide0p2 ... (partitions, numbered in the order found), ram0 (the RAM
+    disk loaded by the bootblock, when
     there is one), df0-df3 (floppy drives, 1760 sectors; df0 is looked
     for at start, df1-df3 on first use; no partitions) and cd0 (an ATAPI
     CD drive on the IDE port, DESIGN D44: listed whenever the kernel found
@@ -61,8 +62,9 @@ DESCRIPTION
     DISK_FLUSH on such a device answers -EOPNOTSUPP (95). Floppies write
     synchronously with verify and count as flushable; the RAM disk as RAM.
     Only root may use it (the filesystem servers run as root): from any
-    other user every request but DISK_LIST and DISK_INFO is answered
-    -EACCES (13), because raw sectors would bypass every file permission.
+    other user every request but DISK_LIST, DISK_INFO and their sized
+    forms (below) is answered -EACCES (13), because raw sectors would
+    bypass every file permission.
     The port name "disk" is reserved for root.
     Protocol: kernel/diskproto.h.
 
@@ -80,7 +82,7 @@ PARTITION TABLES
     partitions and GPT are not read.
 
 NOTES
-    Not done: extended partitions, GPT.
+    Not done: extended partitions, GPT. At most 20 devices are served.
     Errors are negative errno numbers (kernel/errno.h): an unknown device
     -ENODEV, a bad handle -EBADF, a range outside the device or a count of
     0 or 0x800000 sectors and more -EINVAL, an overlapping mount -EBUSY.

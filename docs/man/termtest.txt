@@ -8,6 +8,9 @@ SYNOPSIS
     termtest [conops|rawkeys|text|readline|readraw N|grab FILE|depth N|size]
     termtest [mode N|winch|cells FONT [pc]|keyspeed]
     termtest screen TTY TEXT SECS [TYPE]
+    termtest type N TEXT
+    termtest erase|utf8
+
 
 DESCRIPTION
     Draws a test page: bold, underline and inverse text, a 36-column box
@@ -78,7 +81,11 @@ DESCRIPTION
     of its foreground colour), and the cursor; exit status 1 if TEXT never
     came; then it types TYPE into that console (\xHH and \r for control keys,
     \kHH for a raw key code: 60 42 c2 e0 is Shift+Tab), so a test goes on only
-    once the grid was read (tools/sumi-test.sh).
+    once the grid was read (tools/sumi-test.sh). termtest type N TEXT
+    types TEXT and Return into console N (root). termtest erase checks
+    cooked Backspace over multi-byte and wide characters, and termtest
+    utf8 the console's UTF-8 drawing; both print PASS and FAIL lines.
+
 
 SEE ALSO
     clear(1), edit(1)

@@ -19,7 +19,8 @@ NOTES
     it has a slash.
 
 EXIT STATUS
-    The command's own status; 127 if it cannot be run.
+    The command's own status; 127 if it cannot be run; 2 for wrong usage.
+
 
 SEE ALSO
     sh(1)

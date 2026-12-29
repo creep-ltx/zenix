@@ -46,7 +46,7 @@ DESCRIPTION
     the classic desktop (zdesk) zenith-term starts term(1) instead.
 
 OPTIONS
-    -c COLUMNS    columns (20-128; default the setting's, else 80)
+    -c COLUMNS    columns (20-252; default the setting's, else 80)
     -r ROWS       rows (4-100; default the setting's, else 25); both at
                   most what the screen holds
     -p X,Y        the window's place
@@ -60,6 +60,8 @@ OPTIONS
                   run the shell)
     -v            say the window's cells and what is copied (the tests)
     -K            print the built-in keys and end
+    -H            accepted as term's is, and does nothing
+
 
 KEYS
     Every key goes to the program but these (RA is the right Amiga key;

@@ -325,12 +325,12 @@ NOTES
     dcache and dcache-off; updates and signatures: tools/update-test.sh;
     an update zpkg wrote, installed by the zenixboot of the owner's card:
     tools/sysupdate-test.sh); run on a real
-    A1200 with a PiStorm since 2026-10-23. Not verified:
-    whether an RTG card gives the monitor back to the chipset when no
-    screen is shown. RTG: only its refusals are tested (no Picasso96 in
-    the tests: the errors setup); the hand-over itself was read from
-    Picasso96's and VideoCore.card's interfaces, never run
-    (docs/d43-rtg.md section 11 is its first trial on the PiStorm).
+    A1200 with a PiStorm since 2026-10-23. RTG: the emulator tests reach
+    only its refusals (no Picasso96 there: the errors setup); the
+    hand-over ran on that PiStorm on 2026-11-23, 1280 x 960 at 32 bits
+    (docs/d43-rtg.md section 14). Not verified: whether another RTG card
+    gives the monitor back to the chipset when no screen is shown.
+
 
 SEE ALSO
     zup(8), bootmenu(8), docs/how-it-works.md, docs/pi-first-boot.md,

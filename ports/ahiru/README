@@ -69,7 +69,7 @@ Ahiru's own (for the main session to confirm with the layer's choices):
   disk images on Zenix; Enter on an ADF, ISO, lha, lzx or zip opens it as a folder (the core's arcfs). Changing an lha,
   lzx or zip archive needs C:lha, C:lzx or C:zip, which Zenix does not have: those archives are read only (unpack
   with x, copy out with yank and paste); ADF images are written by the core itself.
-- E: the editor is $EDITOR, else Ahiru.config's EDITOR, else upstream's C:Ed, which the layer runs as /bin/sumi (the
+- E: the editor is Ahiru.config's EDITOR, else $EDITOR, else upstream's C:Ed, which the layer runs as /bin/sumi (the
   owner's editor): in the terminal, Ahiru waiting, then drawn again. ! and S (a command, a shell) run in the
   terminal; S runs $SHELL, else /bin/sh ("EndShell goes back" is upstream's word: exit).
 - Patterns (s find, f filter, cr rename by pattern): Unix wildcards (* ? [...]); "#?" still means *. Names match by

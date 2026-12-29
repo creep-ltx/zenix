@@ -42,7 +42,8 @@ DESCRIPTION
                      512, and on AGA super-hires 1280 x 256 and
                      super-hires laced 1280 x 512. On a graphics card the
                      card's size.
-    Desktop depth    auto, 8 or 16 colours (16: AGA).
+    Desktop depth    auto, 4, 8 or 16 colours (16: AGA).
+
     Desktop font     topaz 8 or an Amiga or TrueType font. Not chosen:
                      MicroKnight 7 (by luNix) on the Amiga's own screen,
                      topaz 8 on a graphics card.

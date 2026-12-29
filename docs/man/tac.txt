@@ -14,7 +14,9 @@ NOTES
     with a non-zero status; nothing is cut short silently.
 
 EXIT STATUS
-    0, 1 if a file or process could not be used, 2 for a wrong option.
+    0, 1 if a file could not be opened or memory ran out, 2 for a wrong
+    option.
+
 
 SEE ALSO
     cat(1), rev(1)

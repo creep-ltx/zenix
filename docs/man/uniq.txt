@@ -22,14 +22,15 @@ EXAMPLES
     sort file | uniq -c | sort -rn
 
 EXIT STATUS
-    0, 1 if the input cannot be opened, 2 unknown option.
+    0, 1 if the input cannot be opened or memory runs out, 2 unknown
+    option.
 
 NOTES
     The optional second file name ("output") is accepted but ignored: the
     result always goes to the standard output. Use ">" instead.
     An access the user is not allowed is reported as "permission denied".
-    Running out of memory is reported ("out of memory") and ends the command
-    with a non-zero status; nothing is cut short silently.
+    A line too long for the free memory is split, with no message.
+
 
 SEE ALSO
     sort(1)

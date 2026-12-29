@@ -67,13 +67,16 @@ FILES
                                          /usr/share/licenses/gofont)
 
 EXIT STATUS
-    0 every size written, 1 a font or size that could not be made (said
-    on standard error), 2 a wrong argument.
+    0 every size written, 1 a font, name or size that could not be used
+    or made (said on standard error), 2 wrong options or too few
+    arguments.
 
 NOTES
     Only TrueType outlines: not PostScript (CFF) OpenType fonts or font
     collections (.ttc); a variable font gives its default style. No
-    kerning pairs (Amiga fonts have none) and no grey levels. A glyph
+    kerning pairs (Amiga fonts have none) and no grey levels (except in
+    -a sizes). A glyph
+
     wider than 64 pixels (or 255 across) at a size is left out and said;
     the desktop draws such a character, and any the font lacks, with its
     8 x 8. A size whose glyphs take more than 64 KB together is refused

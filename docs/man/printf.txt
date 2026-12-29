@@ -24,7 +24,9 @@ DESCRIPTION
     the character code of c. Missing arguments count as empty or zero.
 
 NOTES
-    Numbers are 32 bits. No floating point, no %q.
+    Numbers are 32 bits. No floating point, no %q. A %b argument is cut
+    after 511 bytes.
+
 
 EXIT STATUS
     0, 1 if an argument is not a number or a conversion is unknown, 2 if no

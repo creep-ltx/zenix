@@ -61,8 +61,9 @@ DESCRIPTION
     ls     Wasabi's lines: the mode as AmigaDOS protection bits, the
            time as a DateStamp; a symbolic link shows its target.
     kill   SIGINT, with the flag SIGKILL; never boot, init or wasabid;
-           netd, diskd and the filesystem servers only with the flag.
-           ps shows each pid as 0x%08x, which kill takes.
+           netd, diskd, fsd, zfsd and nfscd only with the flag (the
+           FAT, exFAT, FFS, PFS3 and ISO 9660 servers are not held
+           back). ps shows each pid as 0x%08x, which kill takes.
     debug  the kernel log, a line a frame, read every 100 ms; a log that
            wrapped past the client says "[wasabi: N bytes of the kernel
            log were lost]"; heartbeats every 5 s. A new subscriber first
@@ -76,7 +77,8 @@ DESCRIPTION
     restart  ends with status 75, which init (--init) answers by
            starting it again at once; refused when started by hand.
     quit   ends with status 0 (init does not start it again).
-    info   the system's line ("Zenix 0.4 (2026122600) m68k"), then the
+    info   the system's line ("Zenix 0.2.170 (2026122600) m68k"), then the
+
            rest as on AmigaOS.
     health key-value lines: mem.chip.free, mem.fast.free, emu68,
            zenix.version, uptime, procs, load.ready, net.IFACE.rx/tx/

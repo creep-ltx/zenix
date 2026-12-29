@@ -24,8 +24,9 @@ DESCRIPTION
     The LANCE moves frames between the cable and the board's memory;
     the driver copies them between that memory and netd's buffers, in
     batches. It is polled (no interrupts yet): it looks at the board
-    again at once while frames move, then after 10 ms, and every 20 ms
-    when idle; netd's doorbell wakes it when there is a frame to send.
+    again at once while frames move, then after 10 ms, then every 20
+    ms, and after about a second of silence every 40 ms; netd's doorbell
+    wakes it when there is a frame to send.
 
     FS-UAE emulates the board (network_card = a2065, with its own
     user-mode NAT behind it: DHCP gives 10.0.2.15, the gateway is

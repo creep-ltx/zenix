@@ -8,9 +8,11 @@ DESCRIPTION
     with a 68020 or better and 4 MB of fast RAM straight into Zenix
     Desktop. There are two: the DD disk (880 KB, every drive and Gotek)
     and the HD disk (1.76 MB, HD drives, Goteks and emulators), which also
-    has wget(1) with its root certificates, ssh(1), maki(1), markdown(1),
-    zine(1), the plipbox(8) driver and the disk tools (fdisk(8),
-    mkfs.ext2(8), fsck.ext2(8), mount(8) for FAT, OFS/FFS and PFS3 disks).
+    has the picture viewer show(1), wget(1) with its root certificates,
+    ssh(1), maki(1), markdown(1), zine(1), the plipbox(8) driver and the
+    disk tools (fdisk(1), dd(1), mkfs.ext2(1), mkfs.zenixfs(1), the two
+    fsck programs, and the servers for FAT, OFS/FFS, PFS3 and ZenixFS
+    disks that mount(8) uses).
 
     While the bar fills, the loader on the floppy reads the whole disk
     and unpacks it into memory: the kernel, and a RAM disk that is the
