@@ -544,6 +544,17 @@ static void check_gfx(void)
     C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 0);
     C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)mask, _r[D0] = 5, _r[D1] = 4, _r[D2] = 20, _r[D3] = 5, _r[D4] = 4);
     ok("bltpattern", px(5, 4) == 3 && px(6, 4) == 0 && px(5, 5) == 0 && px(6, 5) == 3 && px(21, 5) == 0, (u32)px(5, 4), (u32)px(6, 5));
+    /* with JAM2 what the mask leaves out stays; a pattern's 0s in BgPen inside the mask */
+    static const u16 full[4] = { 0xFF00, 0, 0xFF00, 0 }, apt[2] = { 0xAAAA, 0x5555 };
+    apen(2), rect(0, 0, 40, 10), apen(3);
+    C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 1);
+    C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)mask, _r[D0] = 5, _r[D1] = 4, _r[D2] = 20, _r[D3] = 5, _r[D4] = 4);
+    ok("bltpattern jam2", px(5, 4) == 3 && px(6, 4) == 2 && px(5, 5) == 2 && px(6, 5) == 3 && rp[28] == 1, (u32)px(5, 4), (u32)px(6, 4));
+    *(const u16 **)(rp + 8) = apt, rp[29] = 1, rp[26] = 4;
+    C(Gfx, -312, _r[A1] = (u32)rp, _r[A0] = (u32)full, _r[D0] = 5, _r[D1] = 4, _r[D2] = 20, _r[D3] = 5, _r[D4] = 4);
+    ok("bltpattern pattern", px(5, 4) == 4 && px(6, 4) == 3 && px(5, 5) == 3 && px(6, 5) == 4 && px(12, 4) == 3 && px(14, 4) == 2, (u32)px(5, 4), (u32)px(6, 4));
+    *(const u16 **)(rp + 8) = 0, rp[29] = 0, rp[26] = 0;
+    C(Gfx, -354, _r[A1] = (u32)rp, _r[D0] = 0);
     /* a masked picture over another: pen 6 where the mask is, pen 1 kept elsewhere */
     static u8 mk[8 * H];
     for (int y = 0; y < H; y++)
@@ -972,6 +983,25 @@ static void check_onepic(void)
     ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
+/* a screen without pens, the old look (23.59): the DrawInfo's pens are the screen's two; an active window's borders are filled
+ * with BlockPen, their gadgets drawn in pen 0 */
+static void __attribute__((noinline)) check_old_look(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000026, 2, 0x80000027, 3, 0x80000028, (u32)"Old", 0 };
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st), dri = s ? C(Int, -690, _r[A0] = s) : 0;
+    u32 wt[] = { 0x80000064, 20, 0x80000065, 20, 0x80000066, 200, 0x80000067, 60, 0x80000070, s, 0x8000006B, 0x100E, 0 };
+    u32 w = s ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0;
+    if (!w || !dri) {
+        ok("old look", 0, s, w);
+        return;
+    }
+    const u16 *pn = *(const u16 **)(dri + 4);
+    u32 wr = *(u32 *)(w + 50);
+    C(Dos, -198, _r[D1] = 5);
+    ok("old look", pn[0] == 2 && pn[1] == 3 && pn[2] == 3 && pn[5] == 3 && pn[6] == 2 && pn[7] == 0 && rpx(wr, 3, 3) == 3 && rpx(wr, 7, 5) == 0 &&
+       rpx(wr, 18, 5) == 0 && rpx(wr, 177, 5) == 0 && rpx(wr, 190, 6) == 0, rpx(wr, 3, 3) << 8 | rpx(wr, 7, 5) << 4 | rpx(wr, 18, 5), pn[2] << 4 | pn[5]);
+    C(Int, -696, _r[A0] = s, _r[A1] = dri), C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
+}
 /* a backdrop window as big as its screen, the screen's title bar in front of it (23.51): what the program draws on the
  * screen itself stays when the window is drawn on, and the window's drawing does not reach the bar */
 static void __attribute__((noinline)) check_bar(void)
@@ -1391,7 +1421,7 @@ int gmain(void)
     check_old();
     check_oldprop();
     check_small();
-    check_onepic(), check_bar();
+    check_onepic(), check_old_look(), check_bar();
     check_registers();
     check_traps();
     check_input();

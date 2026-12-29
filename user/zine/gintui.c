@@ -534,6 +534,12 @@ static void bf_fill(u8 *rp, u32 pen, int x0, int y0, int x1, int y1)
 /* a title bar gadget x to x1: its raised edge (the bar's own top and bottom lines close it) and its picture */
 static void bar_gad(u8 *rp, const u16 *pens, int act, int which, int x, int x1, int bt)
 {
+    if (act & 2) {                      /* the old look (23.59): one line to its neighbour, all in one pen */
+        u32 in = act & 1 ? pens[5] : pens[7], line = act & 1 ? pens[7] : pens[5];
+        bf_fill(rp, line, which == BF_CLOSE ? x1 : x, 1, which == BF_CLOSE ? x1 : x, bt - 2);
+        bf_glyph(rp, which, x, 0, bt, line, which == BF_DEPTH ? line : in, in, in);
+        return;
+    }
     bf_fill(rp, pens[3], x, 0, x, bt - 2);
     bf_fill(rp, pens[4], x1, 1, x1, bt - 1);
     bf_glyph(rp, which, x, 0, bt, pens[4], act ? pens[3] : pens[7], act ? pens[5] : pens[7], pens[7]);
@@ -548,7 +554,7 @@ static void frame(struct gw *g)
         return;
     g_InitRastPort(rp);                 /* its own: the program's may have a mask, a pattern or a style set (22.16) */
     P32(rp, RP_Layer) = P32(g->rp, RP_Layer), P32(rp, RP_BitMap) = P32(g->rp, RP_BitMap);
-    int act = (fl & WFLG_WINDOWACTIVE) != 0;
+    int act = (fl & WFLG_WINDOWACTIVE) != 0, old = g->scr && !(P32(g->dri, 18) & 1) ? 2 : 0;    /* (no DRIF_NEWLOOK) */
     const u16 *pens = g->pens;
     int shine = pens[3], shadow = pens[4], fill = act ? pens[5] : pens[7], bgp = pens[7];
     P8(rp, RP_DrawMode) = 1;
@@ -568,23 +574,26 @@ static void frame(struct gw *g)
     }
     int gx0 = 0, gx1 = W;
     if ((fl & WFLG_CLOSEGADGET) && bt > 6) {
-        bar_gad(rp, pens, act, BF_CLOSE, 0, BF_CLOSE_W - 1, bt);
+        bar_gad(rp, pens, act | old, BF_CLOSE, 0, BF_CLOSE_W - 1, bt);
         gx0 = BF_CLOSE_W;
-        bf_fill(rp, (u32)shine, gx0, 0, gx0, bt - 2);
+        if (!old)
+            bf_fill(rp, (u32)shine, gx0, 0, gx0, bt - 2);
     }
     if ((fl & WFLG_DEPTHGADGET) && bt > 6)
-        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_DEPTH, gx1, gx1 + BF_WIDE_W - 1, bt);
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act | old, BF_DEPTH, gx1, gx1 + BF_WIDE_W - 1, bt);
     if ((fl & WFLG_HASZOOM) && bt > 6)          /* (18) */
-        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_ZOOM, gx1, gx1 + BF_WIDE_W - 1, bt);
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act | old, BF_ZOOM, gx1, gx1 + BF_WIDE_W - 1, bt);
     if ((fl & WFLG_HASICONIFY) && bt > 6)       /* (23.8) */
-        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act, BF_ICONIFY, gx1, gx1 + BF_WIDE_W - 1, bt);
-    if (gx1 < W)
+        gx1 -= BF_WIDE_W, bar_gad(rp, pens, act | old, BF_ICONIFY, gx1, gx1 + BF_WIDE_W - 1, bt);
+    if (gx1 < W && !old)
         bf_fill(rp, (u32)shadow, gx1 - 1, 1, gx1 - 1, bt - 1);
     if (fl & WFLG_SIZEGADGET) {         /* the bottom right corner */
         int x = W - BF_SIZE_W, y = H - BF_SIZE_H;
         bf_fill(rp, (u32)fill, x + 1, y + 1, W - 2, H - 2);
         bf_fill(rp, (u32)shine, x, y, W - 2, y), bf_fill(rp, (u32)shine, x, y, x, H - 2);
-        bf_glyph(rp, BF_SIZE, x, y, BF_SIZE_H, (u32)shadow, act ? (u32)shine : (u32)bgp, 0, 0);
+        if (old && act)
+            bf_fill(rp, (u32)bgp, x + 1, y, W - 2, y);
+        bf_glyph(rp, BF_SIZE, x, y, BF_SIZE_H, (u32)(old && act ? bgp : shadow), (u32)(old ? fill : act ? shine : bgp), 0, 0);
     }
     const char *t = (const char *)P32(w, WD_Title);
     u8 *tf = scr_font((u8 *)P32(w, WD_WScreen));

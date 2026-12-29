@@ -4731,6 +4731,21 @@ addresses. Tanx sets only the low word of `Delay`'s ticks after a `Close`, and s
   the window of 24 asks for it.
 - **Checks:** `ghello` (part a and m).
 
+### 23.58 BltPattern leaves what its mask leaves out (2026-12-29)
+
+`BltPattern` through a mask was drawn as `BltTemplate`, so with JAM2 (a RastPort's usual mode) the pixels outside the mask got
+BgPen. It is an area fill: they stay as they are, and the pattern of `SetAfPt` counts within the mask. Chess 2.02's pieces stood
+in black boxes; compared with the same program on AmigaOS 3.1. A pattern of several planes counts as one plane, as in `RectFill`.
+**Checks:** gcalls `bltpattern jam2`, `bltpattern pattern`.
+
+### 23.59 Windows on a screen in the old look (2026-12-29)
+
+A screen opened without pens (`OpenScreen`, no `SA_Pens`) is black and white for its windows on AmigaOS 3.1: every line in one pen.
+Measured there: an active window's borders are filled with the screen's BlockPen, its gadgets drawn in pen 0 and its title in
+DetailPen; an inactive one's borders are pen 0, all else BlockPen; the window's own DetailPen and BlockPen are not used. The
+DrawInfo's pens are the screen's two and 0 for BACKGROUNDPEN. ZINE drew shine on shine, so the close gadget was gone and the depth
+gadget half there; the screen's own depth gadget is on pen 0 too. **Checks:** gcalls `old look`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

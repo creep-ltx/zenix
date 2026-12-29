@@ -611,13 +611,17 @@ static void bar_draw(struct zs *s)
     Text(rp, buf, n);
     SetDrMd(rp, 1);
     int x = W - gw;                     /* the depth gadget: a raised box, two overlapping boxes in it */
-    if (pn[P_SHADOW] == pn[P_BARBLOCK] || pn[P_SHINE] == pn[P_SHADOW]) {        /* the old look, two pens: dark, light boxes in it */
-        u32 lt = pn[P_BARBLOCK], dk = pn[P_BARDETAIL];
-        int k = s->hires ? 2 : 1, bh = s->barh;
-        bf_fill(rp, dk, x + (k > 1), 1, W - 2, bh - 1);
-        bf_fill(rp, lt, x + 2 * k, 2, x + 7 * k, bh - 4);
-        bf_fill(rp, dk, x + 2 * k + 1, 3, x + 7 * k - 1, bh - 5);
-        bf_fill(rp, lt, x + 4 * k, 4, x + 9 * k, bh - 2);
+    if (pn[P_SHADOW] == pn[P_BARBLOCK] || pn[P_SHINE] == pn[P_SHADOW]) {        /* the old look: pen 0, light boxes in it (3.1) */
+        u32 lt = pn[P_BARBLOCK], dk = pn[P_BACK];
+        int bh = s->barh;
+        bf_fill(rp, dk, x + !!s->hires, 1, W - 2, bh - 1);
+        if (s->hires)
+            bf_glyph(rp, BF_DEPTH, x, 0, bh + 1, lt, lt, 0, dk);
+        else {
+            bf_fill(rp, lt, x + 2, 2, x + 7, bh - 4);
+            bf_fill(rp, dk, x + 3, 3, x + 6, bh - 5);
+            bf_fill(rp, lt, x + 4, 4, x + 9, bh - 2);
+        }
         show(&s->bar, rect(0, 0, W, s->barh + 1));
         return;
     }
@@ -1607,10 +1611,10 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     if (pens || like)
         for (i = 0; pens && i < 13 && pens[i] != 0xFFFF; i++)
             pp[i] = (u16)(pens[i] & 255);
-    else {                              /* the old look: DetailPen and BlockPen from the screen, the rest 1 and 0 */
+    else {                              /* the old look: all in the screen's DetailPen and BlockPen (measured on 3.1) */
         static const u16 old[13] = { 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
         for (i = 0; i < 13; i++)
-            pp[i] = old[i];
+            pp[i] = i == P_BACK ? 0 : dpen == 255 || bpen == 255 ? old[i] : old[i] ? bpen : dpen;
         pp[P_DETAIL] = pp[P_BARDETAIL] = dpen, pp[P_BLOCK] = pp[P_BARBLOCK] = bpen;
     }
     pp[13] = 0xFFFF;
