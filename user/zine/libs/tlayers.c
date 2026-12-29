@@ -35,6 +35,9 @@ void g_FreeBitMap(u8 *bm) { u32 r[14] = { [A(0)] = (u32)bm }; zl_call(G.gfx, -92
 static void blitter(void) { u32 r[14] = { 0 }; zl_call(G.gfx, -228, r); }
 struct gw *gx_gw_of_layer(u8 *ly) { (void)ly; blitter(); return 0; }    /* (no window's layer; asked at every drawing) */
 void gx_uncover(u8 *ly) { (void)ly; blitter(); }
+int gx_barred;                          /* (no screens here: 23.51) */
+int gx_top(const u8 *ly, const u8 *bm) { (void)ly, (void)bm; return 0; }
+void gx_under(const u8 *bm, int on) { (void)bm, (void)on; }
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1) { (void)rp, (void)x0, (void)y0, (void)x1, (void)y1; }
 int gx_dot(u8 *rp, int x, int y) { (void)rp, (void)x, (void)y; return 1; }
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1) { (void)bm, (void)x0, (void)y0, (void)x1, (void)y1; }

@@ -297,6 +297,7 @@ struct gw {
     u16 *pens;                          /* gx_pens, gx_depth) */
     u8 depth;
     struct dpyptr *ptr;                 /* its own pointer (SetPointer, WA_BusyPointer: 21.3), 0 the default */
+    u16 top;                            /* (23.51) ... but for its first lines, under the title bar: in oplanes */
     u8 *oplanes;                        /* (22.13) its own canvas while planes, psize and bpr are the screen's, else 0 */
     u32 opsize;
     u16 obpr;
@@ -356,6 +357,7 @@ int gx_layer_ok(u8 *ly);                /* a layer the runtime made: a window's 
 int gl_begin(u8 *rp);
 void gl_rect(int i);
 void gl_end(void);
+extern int gl_seen;                     /* (23.51) of gl_begin's rectangles the ones on the screen; the rest are under its title bar */
 #define GL_EACH(rp, call) do { int n_ = gl_begin(rp); s16 x_ = (rp) ? S16(rp, RP_cp_x) : 0, y_ = (rp) ? S16(rp, RP_cp_y) : 0; u32 l_ = (rp) ? P32(rp, RP_linpatcnt) : 0; \
         for (int i_ = 0; i_ < n_; i_++) { gl_rect(i_); if (rp) S16(rp, RP_cp_x) = x_, S16(rp, RP_cp_y) = y_, P32(rp, RP_linpatcnt) = l_; call; } \
         gl_end(); } while (0)
@@ -514,7 +516,10 @@ void c_DeleteMsgPort(u8 *port);
 void gx_port_init(u8 *port, u8 *task, u32 sig);
 
 /* gdos.c */
-void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr);      /* gintui.c: a window on the screen's planes (22.13) */
+void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr, int top);      /* gintui.c: a window on the screen's planes (22.13) */
+extern int gx_barred;                   /* (23.51) such windows with the title bar of their screen over their first lines */
+int gx_top(const u8 *ly, const u8 *bm); /* how many lines that is for this layer's window, or the one with this BitMap */
+void gx_under(const u8 *bm, int on);    /* the BitMap is that window's own canvas for a moment (1), the screen's planes again (0) */
 extern int gx_covered;                  /* (23.19) such windows with others over them in the planes now */
 void gx_cover(int d);
 void gx_uncover(u8 *ly);                /* layer ly's window whole in the planes before it is drawn on or read */
@@ -600,5 +605,6 @@ void g_KbdAbortIO(u8 *io);
 void g_InputBeginIO(u8 *io);
 void gx_event(const struct dpyev *e);
 void gx_con_event(u8 *w, u32 cls, u32 code, u32 qual, s32 x, s32 y);      /* gtimer.c: console.device's units (22.9) */
+u32 gx_stkcall(u32 fn, u32 a, u32 b);   /* a function of the program's with its arguments on the stack */
 u32 gx_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* a library's code called as exec calls it */
 void gx_jumptable(u8 *base, u32 slots, const u16 *lvo, void (*const *fn)(void), u32 n);

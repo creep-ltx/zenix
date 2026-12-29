@@ -507,15 +507,19 @@ static void direct_off(struct zs *s, int keep)
     if (s->over)
         rt->covered(-1);
     s->direct = 0, s->over = 0;
-    rt->canvas(w->id, 0, 0, 0);
+    rt->canvas(w->id, 0, 0, 0, 0);
 }
 static int has_buffers(const struct zs *s);
+static int barred(const struct zs *s, const struct zw *w)     /* the title bar in front of w: over how many of its lines */
+{
+    return w->backdrop && s->showtitle && !s->quiet && w->y <= s->barh ? s->barh + 1 - w->y : 0;
+}
 static void direct_on(struct zs *s)
 {
     struct zw *w = s->nl ? s->L[0] : 0;
     if (s->direct || !w || !w->known || (w->x & 15) || w->x < 0 || w->y < 0 || w->x + w->w > s->w || w->y + w->h > s->h ||
         (u32)w->w * w->h * 2 < (u32)s->w * s->h || w->c.w != w->w || w->c.h != w->h || w->c.depth != s->depth ||
-        !w->c.planes || (w->backdrop && s->showtitle && !s->quiet && w->y <= s->barh) || (s->nl > 1 && s->mode != 2) ||
+        !w->c.planes || (s->nl > 1 && s->mode != 2) ||
         busy(s) || s->curbm != s->sc + SC_BitMap || has_buffers(s))
         return;
     for (int k = 1; k < s->depth; k++)
@@ -528,7 +532,7 @@ static void direct_on(struct zs *s)
             s->over = 1;
     if (s->over)
         rt->covered(1);
-    rt->canvas(w->id, s->pp[0] + (u32)w->y * s->bpr + (u32)w->x / 8, s->pstride, s->bpr);
+    rt->canvas(w->id, s->pp[0] + (u32)w->y * s->bpr + (u32)w->x / 8, s->pstride, s->bpr, barred(s, w));
 }
 /* everything in r painted again after the drag or the menu (a background part too): kept as the bar's held
  * rectangle, whose coordinates are the screen's (the bar is at 0, 0), and painted whole by unhold */

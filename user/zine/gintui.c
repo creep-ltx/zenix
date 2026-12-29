@@ -609,7 +609,7 @@ static void on_canvas(struct gw *g)
         P32(g->bm, ZO_BitMap_Planes + 4 * k) = k < g->depth ? (u32)(g->planes + (u32)k * g->psize) : 0;
 }
 /* zscreen.library: window id draws on the screen's planes, or (planes 0) on its own again (22.13) */
-void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr)
+void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr, int top)
 {
     for (int i = 0; i < NWIN; i++) {
         struct gw *g = &wins[i];
@@ -618,9 +618,34 @@ void gx_canvas_at(int id, u32 planes, u32 psize, u32 bpr)
         if (planes) {
             g->oplanes = g->planes, g->opsize = g->psize, g->obpr = g->bpr;
             g->planes = (u8 *)planes, g->psize = psize, g->bpr = (u16)bpr;
+            g->top = (u16)top, gx_barred += top != 0;
         } else
-            g->planes = g->oplanes, g->psize = g->opsize, g->bpr = g->obpr, g->oplanes = 0;
+            g->planes = g->oplanes, g->psize = g->opsize, g->bpr = g->obpr, g->oplanes = 0,
+            gx_barred -= g->top != 0, g->top = 0;
         on_canvas(g);
+    }
+}
+int gx_barred;
+int gx_top(const u8 *ly, const u8 *bm)
+{
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && wins[i].top && wins[i].bm == bm && (!ly || gx_gw_of_layer((u8 *)ly) == &wins[i]))
+            return wins[i].top;
+    return 0;
+}
+void gx_under(const u8 *bm, int on)
+{
+    for (int i = 0; i < NWIN; i++) {
+        struct gw *g = &wins[i];
+        if (!g->w || !g->top || g->bm != bm)
+            continue;
+        if (!on) {
+            on_canvas(g);
+            continue;
+        }
+        P16(g->bm, ZO_BitMap_BytesPerRow) = g->obpr;
+        for (int k = 0; k < g->depth && k < 8; k++)
+            P32(g->bm, ZO_BitMap_Planes + 4 * k) = (u32)(g->oplanes + (u32)k * g->opsize);
     }
 }
 int gx_covered;
@@ -1266,6 +1291,8 @@ int gx_dot(u8 *rp, int x, int y)
     if (!g || gx_covered || P32(ly, LY_ClipRegion) || (bm = (u8 *)P32(rp, RP_BitMap)) != g->bm)
         return 1;
     x += LY_X0(ly), y += LY_Y0(ly);
+    if (y < g->top)
+        return 1;
     if (x < S16(ly, LY_MinX) || y < S16(ly, LY_MinX + 2) || x > S16(ly, LY_MinX + 4) || y > S16(ly, LY_MinX + 6) ||
         x < 0 || y < 0 || x >= P16(bm, ZO_BitMap_BytesPerRow) * 8 || y >= P16(bm, ZO_BitMap_Rows))
         return -1;

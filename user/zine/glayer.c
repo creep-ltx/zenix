@@ -37,6 +37,8 @@ void zd_enter(u8 *rp)
     u8 *ly = rp ? (u8 *)P32(rp, RP_Layer) : 0;
     if (!gx_layer_ok(ly)) {
         zd_clip = (struct zdclip){ 0, 0, 0, 0, 0x7FFF, 0x7FFF, 0 };
+        if (gx_barred && rp)
+            zd_clip.y0 = gx_top(0, (u8 *)P32(rp, RP_BitMap));
         return;
     }
     if (gx_covered)
@@ -44,11 +46,18 @@ void zd_enter(u8 *rp)
     zd_clip.dx = (s16)LY_X0(ly), zd_clip.dy = (s16)LY_Y0(ly);
     zd_clip.x0 = S16(ly, LY_bounds), zd_clip.y0 = S16(ly, LY_bounds + 2);
     zd_clip.x1 = S16(ly, LY_bounds + 4), zd_clip.y1 = S16(ly, LY_bounds + 6);
+    if (gx_barred) {                    /* (23.51) the screen's title bar in front of it */
+        s32 t = gx_top(ly, (u8 *)P32(rp, RP_BitMap));
+        if (zd_clip.y0 < t)
+            zd_clip.y0 = t;
+    }
 }
 
 /* ---- one drawing call, once per rectangle of the layer's clip region (gl_begin, gl_rect, gl_end) ---- */
 static s16 cr[NCR][4];
 static int ncr;
+int gl_seen;
+static u8 *under;                       /* the BitMap whose lines under the title bar are being drawn, or 0 */
 int gl_begin(u8 *rp)
 {
     zd_clip.fixed = 0;
@@ -56,6 +65,9 @@ int gl_begin(u8 *rp)
     u8 *ly = rp ? (u8 *)P32(rp, RP_Layer) : 0;
     u8 *rg = gx_layer_ok(ly) ? (u8 *)P32(ly, LY_ClipRegion) : 0;
     ncr = 0;
+    s32 top = gx_barred && rp ? gx_top(gx_layer_ok(ly) ? ly : 0, (u8 *)P32(rp, RP_BitMap)) : 0;
+    if (top)                            /* (all of it here, divided below) */
+        zd_clip.y0 = gx_layer_ok(ly) ? S16(ly, LY_bounds + 2) : 0;
     if (!rg) {
         cr[0][0] = zd_clip.x0, cr[0][1] = zd_clip.y0, cr[0][2] = zd_clip.x1, cr[0][3] = zd_clip.y1;
         ncr = 1;
@@ -85,14 +97,37 @@ int gl_begin(u8 *rp)
         cr[0][0] = 1, cr[0][1] = 1, cr[0][2] = 0, cr[0][3] = 0;
         ncr = 1;
     }
+    gl_seen = ncr;
+    under = 0;
+    for (int i = 0; top && i < gl_seen; i++) {      /* (23.51) what is under the title bar: into the window's own canvas */
+        if (cr[i][1] >= top || cr[i][1] > cr[i][3])
+            continue;
+        if (ncr < NCR) {
+            cr[ncr][0] = cr[i][0], cr[ncr][1] = cr[i][1], cr[ncr][2] = cr[i][2];
+            cr[ncr][3] = cr[i][3] < top ? cr[i][3] : (s16)(top - 1);
+            ncr++;
+        }
+        cr[i][1] = (s16)top;
+        if (cr[i][3] < top)
+            cr[i][0] = 1, cr[i][1] = 1, cr[i][2] = 0, cr[i][3] = 0;
+        under = (u8 *)P32(rp, RP_BitMap);
+    }
     zd_clip.fixed = 1;
     return ncr;
 }
 void gl_rect(int i)
 {
     zd_clip.x0 = cr[i][0], zd_clip.y0 = cr[i][1], zd_clip.x1 = cr[i][2], zd_clip.y1 = cr[i][3];
+    if (under && i == gl_seen)
+        gx_under(under, 1);
 }
-void gl_end(void) { zd_clip.fixed = 0; }
+void gl_end(void)
+{
+    zd_clip.fixed = 0;
+    if (under && ncr > gl_seen)
+        gx_under(under, 0);
+    under = 0;
+}
 
 /* ---- regions: kept as the NDK's list of disjoint rectangles, worked on as absolute ones ---- */
 struct rl { s32 n, cap; s32 (*r)[4]; };

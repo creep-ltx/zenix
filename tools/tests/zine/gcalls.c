@@ -966,6 +966,36 @@ static void check_onepic(void)
     ok("one picture again", rpx(wr, 101, 101) == 1, rpx(wr, 101, 101), 0);
     C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
 }
+/* a backdrop window as big as its screen, the screen's title bar in front of it (23.51): what the program draws on the
+ * screen itself stays when the window is drawn on, and the window's drawing does not reach the bar */
+static void __attribute__((noinline)) check_bar(void)
+{
+    u32 st[] = { 0x80000023, 320, 0x80000024, 200, 0x80000025, 2, 0x80000028, (u32)"Bar", 0 };
+    u32 s = C(Int, -612, _r[A0] = 0, _r[A1] = (u32)st);
+    u32 wt[] = { 0x80000064, 0, 0x80000065, 0, 0x80000066, 320, 0x80000067, 200, 0x80000070, s, 0x8000006B, 0x900, 0 };
+    u32 w = s ? C(Int, -606, _r[A0] = 0, _r[A1] = (u32)wt) : 0;
+    if (!w) {
+        ok("under the bar", 0, s, w);
+        return;
+    }
+    u32 sr = s + 84, wr = *(u32 *)(w + 50), was = rpx(sr, 150, 5);
+    rbox(wr, 2, 20, 40), rbox(sr, 1, 40, 40), rbox(wr, 2, 60, 40);
+    C(Int, -222, _r[A0] = *(u32 *)(w + 62), _r[A1] = w, _r[A2] = 0);   /* RefreshGadgets */
+    C(Dos, -198, _r[D1] = 5);
+    ok("under the bar", rpx(sr, 21, 41) == 2 && rpx(sr, 41, 41) == 1 && rpx(wr, 41, 41) == 1 && rpx(sr, 61, 41) == 2,
+       rpx(sr, 21, 41) << 8 | rpx(sr, 41, 41) << 4 | rpx(sr, 61, 41), rpx(wr, 41, 41));
+    C(Gfx, -342, _r[A1] = wr, _r[D0] = was ^ 3);
+    C(Gfx, -306, _r[A1] = wr, _r[D0] = 140, _r[D1] = 2, _r[D2] = 160, _r[D3] = 20);
+    C(Gfx, -324, _r[A1] = wr, _r[D0] = 150, _r[D1] = 5);                /* (WritePixel) */
+    ok("the bar stays", rpx(sr, 150, 5) == was && rpx(sr, 150, 15) == (was ^ 3), rpx(sr, 150, 5), rpx(sr, 150, 15));
+    u8 *p = *(u8 **)(*(u32 *)(wr + 4) + 8) + *(u16 *)*(u32 *)(wr + 4) * 60;     /* by hand into the window's BitMap */
+    p[10] = 0xFF;
+    ok("by the window's BitMap", rpx(sr, 83, 60) & 1, rpx(sr, 83, 60), 0);
+    C(Int, -282, _r[A0] = s, _r[D0] = 0);                               /* ShowTitle(FALSE): what was drawn under it */
+    ok("behind the bar", rpx(sr, 150, 5) == (was ^ 3) && rpx(sr, 150, 15) == (was ^ 3) && rpx(sr, 41, 41) == 1,
+       rpx(sr, 150, 5) << 4 | rpx(sr, 150, 15), was);
+    C(Int, -72, _r[A0] = w), C(Int, -66, _r[A0] = s);
+}
 /* the same with a backdrop window below the bar and another window over it all the time, on a screen in a desktop window
  * (23.19): what is written into the planes stays, what is drawn under the other window is there when that one goes */
 static void byhand(u32 s, int x, int y)
@@ -1255,7 +1285,7 @@ int gmain(void)
     check_old();
     check_oldprop();
     check_small();
-    check_onepic();
+    check_onepic(), check_bar();
     check_registers();
     check_traps();
     check_input();

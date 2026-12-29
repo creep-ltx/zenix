@@ -4,6 +4,8 @@
  * stub), which guest.c puts into the jump tables. The registers are the NDK's .fd files'. */
 #include "zcf.i"
     .text
+    .globl  gx_more0, gx_more1      /* (gx_caller, as gx_stub0) */
+gx_more0:
 .macro ENTRY lib, lvo, stub
     .section .rodata.gxmore,"a"
     .word   \lib, \lvo
@@ -231,3 +233,4 @@ gx_runcmd:
     move.l  (%sp),%sp
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
+gx_more1:

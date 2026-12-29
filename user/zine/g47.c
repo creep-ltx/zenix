@@ -67,7 +67,7 @@ void l_DoHookClipRects(u32 hook, u8 *rp, const s16 *r)
     }
     s16 c[NCR][4];
     int n = gl_begin(rp), k = 0;
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && i < gl_seen; i++) {
         gl_rect(i);
         s32 a = zd_clip.x0, b = zd_clip.y0, x = zd_clip.x1, y = zd_clip.y1;
         if (r) {

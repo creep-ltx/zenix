@@ -312,7 +312,7 @@ static int num_text(char *b, u32 max, const char *fmt, s32 v)      /* a long as 
 static int level_text(u8 *gad, char *b, u32 max)        /* GTSL_DispFunc: the level to show, its arguments on the stack */
 {
     struct gtx *t = X(gad);
-    s32 v = t->hook ? ((s32 (*)(u8 *, s32))t->hook)(gad, t->v) : t->v;
+    s32 v = t->hook ? (s32)gx_stkcall((u32)t->hook, (u32)gad, (u32)t->v) : t->v;
     return num_text(b, max, t->fmt, v);
 }
 /* GTLV_ShowSelected's string gadget: the chosen row's text, none without one */

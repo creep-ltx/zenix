@@ -254,11 +254,13 @@ static int in_own_code(u32 pc)          /* ... or in code it put in memory itsel
     return (pc < (u32)_start || pc >= (u32)__bss_start) && c_TypeOfMem(pc) && !gx_in_lib(pc);
 }
 /* a word of the stack: where a hook, a class's method or a handler returns to in the runtime or a library? (23.46) Those are
- * called by their address, so what is before it is a jsr (An), d16(An) or indexed; what an ordinary call left behind there
- * (a function's unset variables are full of them) does not count, nor does a library's own call of another (d16(a6)) */
+ * called by their address, so what is before it is a jsr (An), d16(An) or indexed (not a library's call of another, d16(a6)).
+ * The runtime calls the program by address only in gstub.S and gmore.S: a word an ended call left on the stack from anywhere
+ * else in it does not count (23.51). A call of the program's by address written in C has to go through one of those */
 int gx_caller(u32 v)
 {
-    if ((v & 1) || (!(v >= (u32)_start + 6 && v < (u32)__bss_start) && !gx_in_lib(v)))
+    extern char gx_stub0[], gx_stub1[], gx_more0[], gx_more1[];
+    if ((v & 1) || (!(v > (u32)gx_stub0 && v < (u32)gx_stub1) && !(v > (u32)gx_more0 && v < (u32)gx_more1) && !gx_in_lib(v)))
         return 0;
     const u16 *p = (const u16 *)v;
     return (p[-1] & 0xFFF8) == 0x4E90 || ((p[-2] & 0xFFF8) == 0x4EA8 && p[-2] != 0x4EAE) || (p[-2] & 0xFFF8) == 0x4EB0;

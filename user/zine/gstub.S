@@ -6,6 +6,8 @@
 #include "zcf.i"
 
     .text
+    .globl  gx_stub0, gx_stub1      /* (gx_caller: the code that calls the program by address) */
+gx_stub0:
 /* void gx_swap(u32 *save, u32 sp): the running task's registers on its stack, its stack pointer into *save; the other
  * task's stack pointer loaded and its registers taken back: it returns from its own gx_swap (or into gx_task_entry) */
     .globl  gx_swap
@@ -281,6 +283,15 @@ gx_onstack:
 
 /* gx_libcall(fn, a6, d0, a0, d1, a1): a library's vector or init code called as exec calls it (14.4); d2-d7/a2-a6
  * kept */
+/* gx_stkcall(fn, a, b): a function of the program's that takes its arguments on the stack */
+    .globl  gx_stkcall
+gx_stkcall:
+    move.l  4(%sp),%a0
+    move.l  12(%sp),-(%sp)
+    move.l  12(%sp),-(%sp)
+    jsr     (%a0)
+    addq.l  #8,%sp
+    rts
     .globl  gx_libcall
 gx_libcall:
     movem.l %d2-%d7/%a2-%a6,-(%sp)
@@ -847,6 +858,7 @@ gs_SDivMod64:
     .globl  zs_rts
 zs_rts:
     rts
+gx_stub1:
 
     .bss
 gx_rootsp: .long 0

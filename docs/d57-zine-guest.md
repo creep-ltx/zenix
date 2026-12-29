@@ -4665,6 +4665,22 @@ A program made with CanDo (PC-Kauf, AmiCFA) carries its pages in its own file, a
   on them. The guest's `SetSR` did nothing. It sets them now; a traced call keeps them too.
 - **Checks:** gcalls `pr_SegList` and `SetSR, GetCC`.
 
+### 23.51 A backdrop window under the screen's title bar (2026-12-29)
+
+Scrubber and PED open a backdrop window as big as their screen and leave the title bar in front of it. Scrubber draws on the
+screen's own RastPort; PED takes the address of its window's planes and writes into them by hand. 22.13 left such a window
+out, because the bar lies over it, so it kept a picture of its own: Scrubber's drives were painted over, PED's text never seen.
+
+- Such a window has the screen's planes too now, from its opening. What it draws is divided at the bar (`gl_begin`): the part
+  below it goes on the screen, the part under it into the window's own canvas (`gx_under`), as AmigaOS's layers keep what is
+  hidden. `ShowTitle(FALSE)` shows it.
+- *Limits:* a pixel read back under the bar is -1; a scroll does not carry the lines from below the bar in under it; the bar's
+  own lines written by hand stay only until the bar is painted again.
+- **Turns that never came** (23.46): a task that computes was not cut when its stack held an old return address of the runtime's, left
+  there by a call long over: any call by address in the runtime counted as "called from here". It calls the program by address in
+  two assembly files only, and only those count now (`gx_caller`).
+- **Checks:** gcalls `under the bar`, `the bar stays`, `by the window's BitMap`, `behind the bar`, `turns`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

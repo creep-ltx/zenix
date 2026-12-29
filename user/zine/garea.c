@@ -446,11 +446,12 @@ void g_BltTemplate(const u8 *src, s16 xs, s16 mod, u8 *rp, s16 xd, s16 yd, s16 w
     if (!bm)
         return;
     u32 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode), mask = P8(rp, RP_Mask);
-    u32 bpr = P16(bm, ZO_BitMap_BytesPerRow), depth = P8(bm, ZO_BitMap_Depth);
-    s32 bw = (s32)bpr * 8, bh = P16(bm, ZO_BitMap_Rows);
+    u32 depth = P8(bm, ZO_BitMap_Depth);
     int n = gl_begin(rp);
     for (int i = 0; i < n; i++) {
         gl_rect(i);
+        u32 bpr = P16(bm, ZO_BitMap_BytesPerRow);       /* (of this rectangle: 23.51) */
+        s32 bw = (s32)bpr * 8, bh = P16(bm, ZO_BitMap_Rows);
         s32 cx0 = zd_clip.x0 > 0 ? zd_clip.x0 : 0, cy0 = zd_clip.y0 > 0 ? zd_clip.y0 : 0;
         s32 cx1 = zd_clip.x1 < bw - 1 ? zd_clip.x1 : bw - 1, cy1 = zd_clip.y1 < bh - 1 ? zd_clip.y1 : bh - 1;
         s32 x0 = xd + zd_clip.dx, y0 = yd + zd_clip.dy, x1 = x0 + w - 1, y1 = y0 + h - 1, ox = x0, oy = y0;
