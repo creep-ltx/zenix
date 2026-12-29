@@ -196,7 +196,7 @@ int main(void)
     }
     mail_local = 0;
     /* the message written */
-    char *rc[60], rb[2000], from[300];
+    char *rc[60], rb[3200], from[300];
     int nr;
     unsigned mn;
     char *msg = mail_build("From: Me Myself <me@example.org>\nTo: Åsa <asa@example.org>, \"Doe, John\" <j@example.org>\n"
@@ -301,6 +301,40 @@ int main(void)
           && strstr(s, "\ntext\n") && !strstr(s, "In-Reply-To"), "forward");
     free(s);
     mime_free(&m);
+    /* a long list: whole in the draft, refused with its reason when it is too many to send to */
+    {
+        static char raw[8000];
+        int o = snprintf(raw, sizeof raw, "From: Bob <bob@example.org>\r\nTo: me@example.org\r\nCc: ");
+        for (int i = 0; i < 70; i++) o += snprintf(raw + o, sizeof raw - (unsigned)o, "%sPerson Number %02d <person.number.%02d@long-domain-name.example.org>", i ? ",\r\n " : "", i, i);
+        snprintf(raw + o, sizeof raw - (unsigned)o, "\r\nSubject: many\r\n\r\nhi\r\n");
+        parse(&m, raw);
+        s = mail_draft(DRAFT_ALL, &m, "Me <me@example.org>", 0);
+        int all = s != 0;
+        for (int i = 0; i < 70 && s; i++) { char w[80]; snprintf(w, sizeof w, "<person.number.%02d@long-domain-name.example.org>", i); if (!strstr(s, w)) all = 0; }
+        CHECK(all, "reply to all: 70 people, all of them in the draft");
+        msg = s ? mail_build(s, 0, 0, &mn, rc, &nr, rb, sizeof rb, from, sizeof from, err, sizeof err) : 0;
+        CHECK(!msg && strstr(err, "more than"), "70 people: too many to send to, said");
+        char *cut = s ? strstr(s, ", Person Number 45 ") : 0, *nl = cut ? strchr(cut, '\n') : 0;
+        if (nl) memmove(cut, nl, strlen(nl) + 1);
+        msg = nl ? mail_build(s, 0, 0, &mn, rc, &nr, rb, sizeof rb, from, sizeof from, err, sizeof err) : 0;
+        CHECK(msg && nr == 46 && !strcmp(rc[45], "person.number.44@long-domain-name.example.org"), "46 people in one line: sent to them all");
+        free(msg);
+        free(s);
+        mime_free(&m);
+    }
+    msg = mail_build("From: me@example.org\nTo: x@example.org\nX-Note: h\xc3\xa4lsningar\nSubject: x\n\nb\n", 0, 0, &mn, rc, &nr, rb, sizeof rb, from,
+                     sizeof from, err, sizeof err);
+    CHECK(msg && strstr(msg, "X-Note: =?UTF-8?B?aMOkbHNuaW5nYXI=?=\r\n"), "a header of the user's outside ASCII: sent as words");
+    free(msg);
+    {                                   /* parts past the 64 split out are counted */
+        static char raw[8000];
+        int o = snprintf(raw, sizeof raw, "Content-Type: multipart/mixed; boundary=b\r\n\r\n");
+        for (int i = 0; i < 70; i++) o += snprintf(raw + o, sizeof raw - (unsigned)o, "--b\r\nContent-Type: image/png\r\n\r\nx\r\n");
+        snprintf(raw + o, sizeof raw - (unsigned)o, "--b--\r\n");
+        parse(&m, raw);
+        CHECK(m.natt == MAIL_PARTMAX && m.natt + m.moreatt == 70, "70 parts: the ones not listed are counted");
+        mime_free(&m);
+    }
     /* folder names */
     CHECK(mutf7_decode("Entw&APw-rfe &-", b, sizeof b) > 0 && !strcmp(b, "Entwürfe &"), "modified UTF-7");
     CHECK(mutf7_decode("bad&ZZZ", b, sizeof b) < 0, "modified UTF-7: a broken one refused");

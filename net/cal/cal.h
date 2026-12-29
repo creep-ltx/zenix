@@ -38,7 +38,7 @@ void cb_printf(struct cbuf *b, const char *fmt, ...);
 struct cal_ev {
     char uid[200];
     char summary[256], location[256], notes[1024];      /* TEXT unescaped (UTF-8, line breaks as '\n') */
-    int notes_cut;                      /* the event's notes are longer than what is here */
+    int summary_cut, location_cut, notes_cut;   /* the event's is longer than what is here */
     char rrule[200];                    /* the master's RRULE as written ("" none) */
     int freq;                           /* ICS_NONE .. ICS_YEARLY (its FREQ) */
     int custom;                         /* the RRULE says more than FREQ (kept unless the repeat is changed) */

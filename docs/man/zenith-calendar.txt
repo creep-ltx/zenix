@@ -90,8 +90,8 @@ NOTES
     reminders, invitations, tasks or search; a repeating event's one day
     cannot be changed alone (only deleted); notes are one line in the
     window, 1023 bytes at most: of longer ones the beginning is shown, and
-    they cannot be changed there. A title or a place shows its first 255
-    bytes; when such a longer one is changed, the rest is lost.
+    they cannot be changed there. The same goes for a title or a place
+    over 255 bytes.
     .ics files that lie in the store itself, not in a folder, are
     shown as the calendar "Other", which cannot be changed. A day of the
     week or day view shows at most 64 events with a time. At most 64

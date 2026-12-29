@@ -27,14 +27,16 @@ DESCRIPTION
 
     A message shows Date, From, To, Cc, Reply-To (when it differs) and
     Subject, then its text: the plain-text part (an HTML-only message is
-    made text: paragraphs, lists, links as <URL>, no scripts or styles),
+    made text: paragraphs, lists, web and mail links as <URL>, no scripts
+    or styles),
     quoted-printable and base64 decoded, ISO-8859-1, ISO-8859-15,
     Windows-1252 and UTF-8 shown right (another charset: UTF-8 where it
     is valid, else ISO-8859-1). Quoted lines are cyan. A forwarded message
     inside is shown in place. The attachments are listed at the end with
-    their numbers; s saves one to a file. h shows every header. A message
-    is read whole up to 512 KB (of a bigger one its first 512 KB, and that
-    is said); its text is shown up to 1 MB.
+    their numbers (the first 32; more are only counted); s saves one to a
+    file. h shows every header. A message is read whole up to 512 KB (of a
+    bigger one its first 512 KB, and that is said); its text is shown up to
+    1 MB.
 
     Nothing in a message or from a server can move the cursor or change
     the screen: control characters, escape sequences (also C1 ones such
@@ -49,10 +51,10 @@ DESCRIPTION
     line, the text (a reply's quoted with "> "). Leave the editor and mail
     asks: y send, e edit again, q drop it. A draft not changed is not
     sent. The message goes out as UTF-8 (quoted-printable when it is not
-    ASCII), names and subjects outside ASCII as RFC 2047 words, Bcc only
-    to the server, never in the message; with the setting "sent" a copy
-    is appended to that folder (IMAP). A message that cannot be sent is
-    said, and you may try again or edit it.
+    ASCII or has a line over 998 bytes), names and subjects outside ASCII as
+    RFC 2047 words, Bcc only to the server, never in the message; with the
+    setting "sent" a copy is appended to that folder (IMAP). A message that
+    cannot be sent is said, and you may try again or edit it.
 
     mail -s sends TEXT from standard input to the ADDRESSes with the
     SUBJECT, through the settings' SMTP server, with no screen (the

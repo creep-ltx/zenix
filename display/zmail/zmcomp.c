@@ -40,7 +40,9 @@ int zm_wrap(const char *s, int n, int f, int room, int *cut)
 /* ---- the window's state (one compose window at a time) ---- */
 static struct zt_win *cw;
 static struct zt_w *cto, *ccc, *csubj, *ced, *cbar, *catt, *catrow, *csend;
-static char bto[1024], bcc[1024], bsubj[300], *hdrx;    /* hdrx: In-Reply-To, References (as the draft had them) */
+static char *bto, *bcc, *bsubj;         /* the fields' texts (the heap: the draft's own length and room to type) */
+static int capto, capcc, capsubj;
+static char *hdrx;                      /* In-Reply-To, References (as the draft had them) */
 static int ckind;
 static u32 cuid;
 static char *tb;                        /* the text, tlen bytes (NUL after) */
@@ -403,17 +405,27 @@ static void b_attach(struct zt_w *w)
     zt_choose("Attach a file", h && *h ? h : "/", "", 0, chosen);
 }
 /* ---- the end ---- */
-static void close_now(void)
+static void fields_free(void)
 {
-    if (!cw) return;
-    zt_close(cw);
-    cw = 0;
+    free(bto); free(bcc); free(bsubj);
+    bto = bcc = bsubj = 0;
+}
+static void drop_all(void)              /* everything the window held */
+{
     for (int i = 0; i < natt; i++) free(att[i].data);
     natt = 0;
     attsum = 0;
     free(tb); tb = 0; tlen = tcap = 0;
     free(vr); vr = 0; nvr = vcap = 0;
     free(hdrx); hdrx = 0;
+    fields_free();
+}
+static void close_now(void)
+{
+    if (!cw) return;
+    zt_close(cw);
+    cw = 0;
+    drop_all();
 }
 static void discard_answer(struct zt_w *w) { if (w->value == 0) { zm_vsay("compose: discarded"); close_now(); } }
 static void ask_discard(void)
@@ -488,7 +500,19 @@ static struct zt_w *frow(struct zt_w *box, const char *label, char *buf, int cap
     f->flags |= ZWF_GROW;
     return f;
 }
-static void field_from(char *buf, int cap, const char *v) { snprintf(buf, (u32)cap, "%s", v); }
+/* a field's text, whole (an address cut short is another address), with room to type more: 0, or -1 no memory */
+static int field_from(char **buf, int *cap, const char *v)
+{
+    u32 n = (u32)strlen(v);
+    if (n > 60000) return -1;           /* (a kit field counts in 16 bits) */
+    char *b = malloc(n + 1024);
+    if (!b) return -1;
+    memcpy(b, v, n + 1);
+    free(*buf);
+    *buf = b;
+    *cap = (int)n + 1024;
+    return 0;
+}
 
 void zm_compose(int kind, const struct mmsg *m, u32 uid)
 {
@@ -498,7 +522,7 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     ckind = kind;
     cuid = uid;
     changed = 0;
-    bto[0] = bcc[0] = bsubj[0] = 0;
+    int bad = field_from(&bto, &capto, "") | field_from(&bcc, &capcc, "") | field_from(&bsubj, &capsubj, "");
     struct sb x;
     sb_init(&x, 8192);
     char *p = d;
@@ -507,19 +531,20 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
         if (!e) e = p + strlen(p);
         char c = *e;
         *e = 0;
-        if (!strncmp(p, "To:", 3)) field_from(bto, sizeof bto, p[3] == ' ' ? p + 4 : p + 3);
-        else if (!strncmp(p, "Cc:", 3)) field_from(bcc, sizeof bcc, p[3] == ' ' ? p + 4 : p + 3);
-        else if (!strncmp(p, "Subject:", 8)) field_from(bsubj, sizeof bsubj, p[8] == ' ' ? p + 9 : p + 8);
+        if (!strncmp(p, "To:", 3)) bad |= field_from(&bto, &capto, p[3] == ' ' ? p + 4 : p + 3);
+        else if (!strncmp(p, "Cc:", 3)) bad |= field_from(&bcc, &capcc, p[3] == ' ' ? p + 4 : p + 3);
+        else if (!strncmp(p, "Subject:", 8)) bad |= field_from(&bsubj, &capsubj, p[8] == ' ' ? p + 9 : p + 8);
         else if (strncmp(p, "From:", 5) && strncmp(p, "Bcc:", 4)) { sb_puts(&x, p); sb_puts(&x, "\n"); }
         *e = c;
         p = *e ? e + 1 : e;
     }
     if (*p == '\n') p++;
+    bad |= x.nomem | x.full;
     hdrx = x.n ? sb_take(&x) : 0;
     if (!hdrx) sb_free(&x);
     u32 bl = (u32)strlen(p), lead = kind == ZC_REPLY || kind == ZC_ALL ? 2 : 0;
     tlen = 0;
-    if (grow(bl + lead) < 0) { free(d); return; }
+    if (bad || grow(bl + lead) < 0) { free(d); drop_all(); zm_say("Not written: out of memory, or too many addresses"); return; }
     memcpy(tb, "\n\n", lead);
     memcpy(tb + lead, p, bl);
     tlen = bl + lead;
@@ -530,12 +555,13 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     vtop = 0;
     wrapw = 0;
     const char *cutname = 0;            /* an attachment that is not whole (the message was read in part) */
+    int left = kind == ZC_FWD && m ? m->moreatt : 0;    /* attachments a forward has no room for */
     if (kind == ZC_FWD && m)            /* a forward carries the original's files */
         for (int i = 0; i < m->natt; i++) {
             u32 n;
             char *b = mime_decode_part(&m->att[i], &n);
             if (b && zm_rawcut && mime_att_cut(m, i, zm_raw, zm_rawcut)) cutname = m->att[i].name[0] ? m->att[i].name : "attachment";
-            if (b && att_add(m->att[i].name[0] ? m->att[i].name : "attachment", b, n) < 0) break;
+            if (!b || att_add(m->att[i].name[0] ? m->att[i].name : "attachment", b, n) < 0) left++;
         }
 
     struct zt_w *root = zt_vbox(), *tbx = zt_add(root, zt_hbox());
@@ -547,9 +573,9 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     zt_add(tbx, zt_button("Discard", b_discard));
     cbar = zt_add(root, zt_infobar());
     cbar->flags |= ZWF_FILL;
-    cto = frow(root, "To", bto, sizeof bto);
-    ccc = frow(root, "Cc", bcc, sizeof bcc);
-    csubj = frow(root, "Subject", bsubj, sizeof bsubj);
+    cto = frow(root, "To", bto, capto);
+    ccc = frow(root, "Cc", bcc, capcc);
+    csubj = frow(root, "Subject", bsubj, capsubj);
     ced = zt_add(root, zt_canvas(zt_px(120), zt_px(50), paint, ed_input));
     catrow = zt_add(root, zt_hbox());
     catrow->flags |= ZWF_FILL | (natt ? 0 : ZWF_HIDE);
@@ -558,9 +584,15 @@ void zm_compose(int kind, const struct mmsg *m, u32 uid)
     catt->flags &= ~ZWF_FILL;
     static const char *const title[4] = { "New message", "Reply", "Reply to all", "Forward" };
     cw = zt_window(title[kind & 3], root, zt_px(150), zt_px(110));
-    if (!cw) { close_now(); return; }
+    if (!cw) { drop_all(); return; }
     cw->close = c_closed;
-    if (cutname) {
+    if (left) {
+        char t[200];
+        snprintf(t, sizeof t, "%d of the message's attachments %s not in this forward (at most %d files, %u MB together)", left,
+                 left == 1 ? "is" : "are", ZM_NATT, ZM_ATTMAX >> 20);
+        zt_info(cbar, ZTI_WARN, t, 0, 0, 0);
+        zm_vsay("compose: %s", t);
+    } else if (cutname) {
         char t[200];
         snprintf(t, sizeof t, "%.96s is not whole: only the first %u KB of the message were read", cutname, MAIL_MSGMAX / 1024);
         zt_info(cbar, ZTI_WARN, t, 0, 0, 0);

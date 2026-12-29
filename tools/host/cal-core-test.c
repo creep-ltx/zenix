@@ -154,6 +154,12 @@ static void t_new(void)
         q = ical_edit(0, 0, "n@zenix", &f, &m);
         c2 = q && ical_read(&r, q, m) == 0 && !r.notes_cut && !strcmp(r.notes, big);
         free(q);
+        big[sizeof r.notes - 1] = 'n';
+        f.what = CE_SUMMARY | CE_LOCATION;
+        f.summary = f.location = big;
+        q = ical_edit(0, 0, "n@zenix", &f, &m);
+        CHECK(q && ical_read(&r, q, m) == 0 && r.summary_cut && r.location_cut && !r.notes_cut, "a title and a place longer than their room are marked so");
+        free(q);
         CHECK(c1 && c2, "notes longer than their room are marked so (the window leaves them alone), those that just fit are not");
     }
     {

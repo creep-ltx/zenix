@@ -389,9 +389,12 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
                 if ((u8)p[q] <= 32 || (u8)p[q] >= 127) ok = 0;
             for (int q = 0; q < 5; q++)
                 if (strlen(own[q]) == hn && !ncase(p, own[q], hn)) ok = 0;
-            if (ok && v[0] && ascii(v)) {
+            if (ok && v[0]) {
                 sb_put(&other, p, hn);
-                sb_printf(&other, ": %s\r\n", v);
+                sb_puts(&other, ": ");
+                if (ascii(v)) sb_puts(&other, v);
+                else words(&other, v);
+                sb_puts(&other, "\r\n");
             }
             free(v);
         }
@@ -402,14 +405,17 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
     /* the addresses */
     struct maddr fa[1], ra[MAIL_RCPTMAX], rp[4];
     char fb[300], rpb[600];
-    if (!(ab = malloc(4096))) { snprintf(err, (u32)errn, "out of memory"); goto out; }
+    u32 al[3], ao = 0;                  /* room for all of To, Cc and Bcc: a value's length, and 2 more an address */
+    for (int h = 1; h <= 3; h++) al[h - 1] = val[h] ? (u32)strlen(val[h]) * 2 + 2 * MAIL_RCPTMAX + 8 : 0;
+    if (!(ab = malloc(al[0] + al[1] + al[2] + 1))) { snprintf(err, (u32)errn, "out of memory"); goto out; }
     int nf = val[0] ? addr_parse(val[0], fa, 1, fb, sizeof fb, err, errn) : 0;
     if (nf < 0) goto out;
     if (nf != 1) { snprintf(err, (u32)errn, "From: one address (the \"from\" setting fills it in)"); goto out; }
     int nr = 0, cnt[3];
     for (int h = 1; h <= 3; h++) {
-        int k = val[h] && *val[h] ? addr_parse(val[h], ra + nr, MAIL_RCPTMAX - nr, ab + (h - 1) * 1360, 1360, err, errn) : 0;
+        int k = val[h] && *val[h] ? addr_parse(val[h], ra + nr, MAIL_RCPTMAX - nr, ab + ao, (int)al[h - 1], err, errn) : 0;
         if (k < 0) goto out;
+        ao += al[h - 1];
         cnt[h - 1] = k;
         nr += k;
     }
@@ -447,6 +453,8 @@ char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int
     sb_printf(&out, "Message-ID: <%08x.%08x@%s>\r\n", now, rnd, dom);
     for (int i = 6; i < 8; i++)
         if (val[i] && *val[i] && ascii(val[i])) sb_printf(&out, "%s: %s\r\n", known[i], val[i]);
+    if (other.nomem) out.nomem = 1;
+    if (other.full) out.full = 1;
     if (other.p) sb_put(&out, other.p, other.n);
     /* the body: clean UTF-8, tabs kept; quoted-printable when not ASCII or with a line over 998 bytes */
     struct sb body;
@@ -544,6 +552,7 @@ static void quote(struct sb *b, const char *t)
     }
 }
 
+#define DRAFTMAX 400                    /* the addresses in one line of a draft */
 char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *to)
 {
     struct sb b;
@@ -553,20 +562,24 @@ char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *t
         sb_printf(&b, "To: %s\nCc: \nBcc: \nSubject: \n\n", to ? to : "");
         return sb_take(&b);
     }
-    char err[8], *ab = malloc(4096), mb[300], pb[600];
-    struct maddr me[1], who[2], all[MAIL_RCPTMAX + 1];
-    if (!ab) { sb_free(&b); return 0; }
+    /* the addresses, whole: at most DRAFTMAX, far over what mail_build2 sends to (it says so, and the sender picks) */
+    const char *rt = m->replyto && *m->replyto ? m->replyto : m->from, *tos = m->to ? m->to : "", *ccs = m->cc ? m->cc : "";
+    if (!rt) rt = "";
+    u32 rl = (u32)strlen(rt) * 2 + 2 * DRAFTMAX, tl = (u32)strlen(tos) * 2 + 2 * DRAFTMAX, cl = (u32)strlen(ccs) * 2 + 2 * DRAFTMAX;
+    char err[8], mb[300], *ab = kind == DRAFT_FWD ? 0 : malloc(rl + tl + cl);
+    struct maddr me[1], *who = kind == DRAFT_FWD ? 0 : malloc((2 * DRAFTMAX + 1) * sizeof *who), *all = who ? who + DRAFTMAX : 0;
+    if (kind != DRAFT_FWD && (!ab || !who)) { free(ab); free(who); sb_free(&b); return 0; }
+    b.max += rl + tl + cl;
     int nme = from ? addr_parse(from, me, 1, mb, sizeof mb, err, sizeof err) : 0;
     if (kind == DRAFT_FWD) {
         sb_puts(&b, "To: \nCc: \nBcc: \n");
     } else {
-        const char *rt = m->replyto && *m->replyto ? m->replyto : m->from;
-        int nw = addr_parse_some(rt, who, 2, pb, sizeof pb);
+        int nw = addr_parse_some(rt, who, DRAFTMAX, ab, (int)rl);
         addr_line(&b, "To", who, nw);
         int na = 0;
         if (kind == DRAFT_ALL) {        /* everyone else: To and Cc, without you and without whoever is in To */
-            na = addr_parse_some(m->to, all, MAIL_RCPTMAX, ab, 2048);
-            na += addr_parse_some(m->cc, all + na, MAIL_RCPTMAX - na, ab + 2048, 2048);
+            na = addr_parse_some(tos, all, DRAFTMAX, ab + rl, (int)tl);
+            na += addr_parse_some(ccs, all + na, DRAFTMAX - na, ab + rl + tl, (int)cl);
             int o = 0;
             for (int i = 0; i < na; i++) {
                 int drop = nme == 1 && !ncase(all[i].addr, me[0].addr, (u32)strlen(me[0].addr) + 1);
@@ -622,6 +635,7 @@ char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *t
         sb_putc(&b, '\n');
     }
     free(ab);
+    free(who);
     return sb_take(&b);
 }
 

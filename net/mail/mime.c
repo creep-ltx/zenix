@@ -271,7 +271,7 @@ static int hraw(const char *h, u32 n, const char *name, char *out, int cap)
 char *mime_hdecode(const char *v, u32 n)
 {
     struct sb b;
-    sb_init(&b, 4096);
+    sb_init(&b, n * 3 + 64);            /* (a byte of an old charset is at most 3 in UTF-8) */
     u32 i = 0;
     int last_enc = 0;
     while (i < n) {
@@ -323,9 +323,10 @@ char *mime_hdecode(const char *v, u32 n)
 
 char *mime_header(const char *hdr, u32 hlen, const char *name)
 {
-    char *t = malloc(4096);
+    int cap = hlen < 60000 ? (int)hlen + 1 : 60000;     /* whole: a long To or Cc cut short names other people */
+    char *t = malloc((u32)cap);
     if (!t) return 0;
-    int n = hraw(hdr, hlen, name, t, 4096);
+    int n = hraw(hdr, hlen, name, t, cap);
     char *r = mime_hdecode(t, n < 0 ? 0 : (u32)n);
     free(t);
     return r;
@@ -706,7 +707,8 @@ static char *decode(int enc, const char *b, u32 n, u32 *on)
 char *mime_decode_part(const struct mpart *p, u32 *n) { return decode(p->enc, p->body, p->len, n); }
 
 /* a multipart body's parts: start and length of each (at most max); the delimiter "--boundary" at a line's start */
-static int split(const char *b, u32 n, const char *bd, u32 *st, u32 *ln, int max)
+/* (*more: the parts past max, not split out) */
+static int split(const char *b, u32 n, const char *bd, u32 *st, u32 *ln, int max, int *more)
 {
     u32 bl = (u32)strlen(bd);
     int np = -1;
@@ -719,7 +721,7 @@ static int split(const char *b, u32 n, const char *bd, u32 *st, u32 *ln, int max
             int last = i + 4 + bl <= n && b[i + 2 + bl] == '-' && b[i + 3 + bl] == '-';
             u32 j = i + 2 + bl;
             while (j < n && b[j] != '\n') j++;
-            if (last) return np + 1 < max ? np + 1 : max;
+            if (last) break;
             np++;
             if (np < max) { st[np] = j < n ? j + 1 : n; ln[np] = n - st[np]; }
             i = j < n ? j + 1 : n;
@@ -728,7 +730,9 @@ static int split(const char *b, u32 n, const char *bd, u32 *st, u32 *ln, int max
         while (i < n && b[i] != '\n') i++;
         i++;
     }
-    return np + 1 < max ? np + 1 : max;
+    np++;
+    *more = np > max ? np - max : 0;
+    return np < max ? np : max;
 }
 
 static void walk(struct mmsg *m, struct sb *t, const char *p, u32 n, int depth, const char *deftype);
@@ -761,7 +765,7 @@ static void walk(struct mmsg *m, struct sb *t, const char *p, u32 n, int depth, 
     if (!strncmp(e.type, "multipart/", 10) && e.boundary[0] && depth < MAIL_DEPTH) {
         u32 *st = malloc(2 * 64 * sizeof *st), *ln = st + 64;    /* (the heap: 9 levels on a 16 KB stack) */
         if (!st) { t->nomem = 1; ent_free(&e); return; }
-        int np = split(body, bn, e.boundary, st, ln, 64);
+        int more, np = split(body, bn, e.boundary, st, ln, 64, &more);
         const char *sub = !strcmp(e.type, "multipart/digest") ? "message/rfc822" : "text/plain";
         if (!strcmp(e.type, "multipart/alternative")) {
             int best = -1, rank = 0;     /* text/plain first, then HTML, else the last */
@@ -777,7 +781,7 @@ static void walk(struct mmsg *m, struct sb *t, const char *p, u32 n, int depth, 
             if (best >= 0) walk(m, t, body + st[best], ln[best], depth + 1, "text/plain");
         } else
             for (int i = 0; i < np; i++)
-                walk(m, t, body + st[i], ln[i], depth + 1, sub);
+                walk(m, t, body + st[i], ln[i], depth + 1, sub), m->moreatt += i == np - 1 ? more : 0;
         free(st);
     } else if (!strcmp(e.type, "message/rfc822") && !e.attach && depth < MAIL_DEPTH) {
         u32 ih = hdr_end(body, bn);

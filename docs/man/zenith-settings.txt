@@ -25,10 +25,12 @@ DESCRIPTION
                  to zenith-look ("More look settings"). Written into
                  ~/.config/zenith/settings; the session reads it again
                  and every program draws itself again
-    Display      the graphics card's sizes (screenprefs -l), a new one
-                 set with screenprefs: it asks to be kept, and without
-                 an answer the size before comes back in 15 seconds;
-                 a kept size is saved in /etc/screen by root
+    Display      the graphics card's sizes (screenprefs -l; on the
+                 PiStorm's HDMI also a half and a third of the
+                 monitor's size), a new one set with screenprefs: it
+                 asks to be kept, and without an answer the size before
+                 comes back in 15 seconds, or when the window closes;
+                 only root's kept size is saved (/etc/screen)
     Keyboard     the keymap and the key repeat (keymap(1); the
                  machine's: root's), a field to try them
     Mouse        the speed, the acceleration, the buttons for the left
@@ -98,6 +100,9 @@ FILES
     ~/.config/zenith/settings   theme, accent, wallpaper, font-ui,
                                 font-mono, scale, shadows, drag, start
                                 and the panel clock's lines (zenith(1))
+    ~/.config/zdesk/mouse       the mouse (root's: /etc/zdesk/mouse)
+    ~/.local/share/keyring/store
+                                the saved passwords (keyring(1))
     ~/.config/zenith-settings/keys
     /etc/keymap, /etc/screen, /etc/zdesk/mouse, /etc/sntp,
     /etc/clock, /etc/hostname   the system's, root's

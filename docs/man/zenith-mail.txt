@@ -27,16 +27,16 @@ DESCRIPTION
     and the text (Return, Backspace, Del, the arrows, Ctrl+A and Ctrl+E the
     row's ends, Ctrl+V pastes); Attach adds a file through the file dialog
     (at most 16 files, 4 MB together); a forward carries the original's
-    attachments. Send (Ctrl+S) sends it, keeps a copy in the sent folder
-    (the setting sent, else the server's folder named Sent, Sent Items, Sent
-    Messages or Sent Mail) and marks the answered message (IMAP only: with
-    POP3 no copy is kept). Discard (Esc) asks first when something was
-    written.
+    attachments, and says so when they are more than fit. Send
+    (Ctrl+S) sends it, keeps a copy in the sent folder (the setting sent,
+    else the server's folder named Sent, Sent Items, Sent Messages or Sent
+    Mail) and marks the answered message (IMAP only: with POP3 no copy is
+    kept). Discard (Esc) asks first when something was written.
 
     Delete moves a message to the trash (a folder named Trash, Deleted
-    Items, Deleted Messages or Papierkorb); without one it is marked and
-    removed from the server when the window closes (those in the folder
-    then shown). Unread switches the
+    Items, Deleted Messages or Papierkorb); without one, or in the trash
+    itself, it is marked and removed from the server when the window closes
+    (those in the folder then shown). Unread switches the
     message between read and unread (not with POP3).
 
     The first start (no IMAP or POP3 server, or no "from" in the settings)

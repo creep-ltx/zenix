@@ -158,8 +158,8 @@ static void e_save(struct zt_w *w)
     int fresh = e_ev < 0;
     if (fresh) ed.what = CE_SUMMARY | CE_LOCATION | CE_NOTES | CE_TIME | CE_RRULE;
     else {
-        if (strcmp(b_title, orig.summary)) ed.what |= CE_SUMMARY;
-        if (strcmp(b_place, orig.location)) ed.what |= CE_LOCATION;
+        if (strcmp(b_title, orig.summary) && !orig.summary_cut) ed.what |= CE_SUMMARY;
+        if (strcmp(b_place, orig.location) && !orig.location_cut) ed.what |= CE_LOCATION;
         if (strcmp(notes, orig.notes) && !orig.notes_cut) ed.what |= CE_NOTES;
         if (all != o_all || sday != o_sday || eday != o_eday || (!all && (ssec != o_ssec || esec != o_esec))) ed.what |= CE_TIME;
         if (ed.freq != orig.freq) ed.what |= CE_RRULE;
@@ -388,9 +388,13 @@ void zk_edit(int ev, long eday, long day, long sec, int allday)
         struct zt_w *ws[] = { f_title, f_all, f_sdate, f_stime, f_edate, f_etime, f_rep, f_place, f_notes, f_cal };
         for (unsigned i = 0; i < sizeof ws / sizeof *ws; i++) zt_enable(ws[i], 0);
     }
-    if (orig.notes_cut) {               /* (only their beginning is here: written back they would lose the rest) */
-        zt_enable(f_notes, 0);
-        zt_info(ebar, ZTI_INFO, "The notes are longer than fits here: their beginning is shown, and they stay as they are.", 0, 0, 0);
+    if (orig.summary_cut || orig.location_cut || orig.notes_cut) {     /* (only the beginning is here: written back it would lose the rest) */
+        if (orig.summary_cut) zt_enable(f_title, 0);
+        if (orig.location_cut) zt_enable(f_place, 0);
+        if (orig.notes_cut) zt_enable(f_notes, 0);
+        zt_info(ebar, ZTI_INFO, orig.summary_cut || orig.location_cut ?
+                "A grey field's text is longer than fits here: its beginning is shown, and it stays as it is." :
+                "The notes are longer than fits here: their beginning is shown, and they stay as they are.", 0, 0, 0);
     }
     calbtn[0] = 0;
     f_cal->text = calbtn;
@@ -399,7 +403,7 @@ void zk_edit(int ev, long eday, long day, long sec, int allday)
     if (!ew) { zk_say(ZTI_ERROR, "%s", zwhy("no window")); return; }
     ew->close = e_closed;
     ew->key = ekey;
-    ew->focus = f_title;
+    ew->focus = orig.summary_cut ? f_sdate : f_title;
     zk_vsay("event window: %s, %s %s, %s, calendar %s%s", e_ev < 0 ? "new" : "open", b_sdate, allday ? "all day" : b_stime,
             b_title[0] ? b_title : "(no title)", e_fold[0] ? e_fold : "-", e_ro ? " (read-only)" : "");
 }

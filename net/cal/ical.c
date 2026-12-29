@@ -303,8 +303,8 @@ int ical_read(struct cal_ev *e, const char *text, u32 len)
         char n[24];
         lname(x->s, n, sizeof n);
         const char *v = lvalue(x->s);
-        if (!strcmp(n, "SUMMARY")) untext(e->summary, sizeof e->summary, v);
-        else if (!strcmp(n, "LOCATION")) untext(e->location, sizeof e->location, v);
+        if (!strcmp(n, "SUMMARY")) e->summary_cut = untext(e->summary, sizeof e->summary, v);
+        else if (!strcmp(n, "LOCATION")) e->location_cut = untext(e->location, sizeof e->location, v);
         else if (!strcmp(n, "DESCRIPTION")) e->notes_cut = untext(e->notes, sizeof e->notes, v);
         else if (!strcmp(n, "UID")) cpyn(e->uid, v, sizeof e->uid);
         else if (!strcmp(n, "RRULE")) { cpyn(e->rrule, v, sizeof e->rrule); rule_of(e, e->rrule); }

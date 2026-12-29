@@ -399,6 +399,14 @@ static void modes_read(void)
             if (modes[i].cur)
                 mode_sel = i;
     }
+    int known = !have;
+    for (int i = 0; i < nmodes; i++)
+        known |= modes[i].cur;
+    if (!known && c.w && c.h) {         /* the size now is not a listed one: listed too, it is what a revert goes back to */
+        int i = nmodes < NMODE ? nmodes++ : NMODE - 1;
+        modes[i].w = c.w, modes[i].h = c.h, modes[i].bits = (u8)c.bits, modes[i].cur = 1;
+        mode_sel = i;
+    }
     if (have)
         snprintf(cardline, sizeof cardline, "%u x %u, %u bits%s", c.w, c.h, c.bits,
                  c.flags & DPYCF_LIVE ? "" : " (its size counts from the next start)");
@@ -616,7 +624,7 @@ static void keyboard_apply(int map)
     say("%s", r == 0 ? (map ? "keymap set and saved in /etc/keymap" : "key repeat set and saved in /etc/keymap") :
         out[0] ? out : "keymap could not be run");
 }
-static void mode_apply(int i, int keep_old)
+static int mode_apply(int i, int keep_old)      /* 1: that is the size now */
 {
     char sz[24], *av[] = { "/bin/screenprefs", "-W", "-y", "desktop-card", sz, 0 };   /* (-W: the desktop's face) */
     snprintf(sz, sizeof sz, "%ux%ux%u", modes[i].w, modes[i].h, modes[i].bits);
@@ -626,7 +634,7 @@ static void mode_apply(int i, int keep_old)
         char *nl = strchr(out, '\n');
         if (nl) *nl = 0;
         say("%s", out[0] ? out : "the size could not be set");
-        return;
+        return 0;
     }
     for (int k = 0; k < nmodes; k++)    /* (the size now: for the next choice and its revert) */
         modes[k].cur = k == i;
@@ -634,16 +642,20 @@ static void mode_apply(int i, int keep_old)
         revert_at = (int)sys_ticks() + 1500;    /* (15 s: a monitor that cannot show it stays dark meanwhile) */
         say("The new size. Keep it? Back to the old one in 15 seconds");
     }
+    return 1;
 }
 static void mode_keep(int keep)
 {
     if (!revert_at)
         return;
     revert_at = 0;
-    if (!keep && mode_old >= 0) {
-        mode_sel = mode_old;
-        mode_apply(mode_old, 0);
-        say("The size before is back");
+    if (!keep) {                        /* (never saved: nobody said it can be seen) */
+        if (mode_old < 0)
+            say("The size before is not known: pick one");
+        else if (mode_apply(mode_old, 0)) {
+            mode_sel = mode_old;
+            say("The size before is back");
+        }
     } else if (root()) {                /* kept: saved for the next start (root: /etc/screen) */
         char sz[24], *av[] = { "/bin/screenprefs", "-W", "-s", "-y", "desktop-card", sz, 0 };
         snprintf(sz, sizeof sz, "%ux%ux%u", modes[mode_sel].w, modes[mode_sel].h, modes[mode_sel].bits);

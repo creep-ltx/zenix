@@ -57,7 +57,7 @@ part_size() {
 # the core on any message and on hostile IMAP, POP3 and SMTP servers (tools/host/mail-fuzz.c; audit 2026-12-24 userland-06)
 part_fuzz() {
     tools/host/fuzz-one.sh mail-fuzz "$1" "$OUT/fuzz" tools/host/fuzz-seeds/mail 4000 -DMAIL_HOST -Inet/mail \
-        tools/host/mail-fuzz.c net/mail/*.c
+        tools/host/mail-fuzz.c net/mail/*.c user/zenc.c
     case $? in 0) ;; 77) ;; *) fails=$((fails + 1)) ;; esac
 }
 
