@@ -76,6 +76,7 @@ struct term {
     u8 attr, colour;                    /* attributes and colours for new characters */
     u8 sattr, scolour;                  /* saved with the cursor by ESC 7 */
     u8 ckm;                             /* cursor-key mode (DECCKM, ESC[?1h): arrows are sent as ESC O A */
+    u8 wsgr;                            /* the program takes the mouse's wheel as xterm reports it (ESC[?1006h, D135) */
     int top, bot;                       /* scroll region (rows, inclusive) */
     int wrap;                           /* last column written: wrap before the next character */
     int curvis;
@@ -153,7 +154,7 @@ static void reset_term(struct term *t)
     t->cx = t->cy = t->sx = t->sy = 0;
     t->attr = t->sattr = 0;
     t->colour = t->scolour = CO_DEF;
-    t->ckm = 0;
+    t->ckm = t->wsgr = 0;
     t->top = 0;
     t->bot = ROWS - 1;
     t->wrap = 0;
@@ -856,7 +857,38 @@ void term_redraw(void)
 
 /* the console on the screen asked for cursor-key mode (kbd.c sends ESC O A for the arrows then) */
 int term_ckm(void) { return wsp[con_cur] ? wsp[con_cur]->ckm : 0; }
-int term_second(void) { return wsp[con_cur] && wsp[con_cur]->under; }  /* a full-screen program has the second screen */
+/* two numbers of at most three digits and their ends into b at k (audit 2026-12-24 CON-04: a card's console has 100
+ * columns by default and up to 128 x 100) -> the new k */
+KCOLD static int two(char *b, int k, int v, int w, char end)
+{
+    for (int i = 0; i < 2; i++, v = w) {
+        if (v >= 100) b[k++] = (char)('0' + v / 100);
+        if (v >= 10) b[k++] = (char)('0' + v / 10 % 10);
+        b[k++] = (char)('0' + v % 10);
+        b[k++] = i ? end : ';';
+    }
+    b[k] = 0;
+    return k;
+}
+/* D135: what a step of the mouse's wheel is to a full-screen program (the second screen) into s (20 bytes): xterm's
+ * report at the cell x, y when it asked for that (ESC[?1006h), else three cursor keys -> its length; 0: no such
+ * program, the scrollback's */
+KCOLD int term_wheel(int up, int x, int y, char *s)
+{
+    struct term *t = wsp[con_cur];
+    int k = 0;
+    if (!t || !t->under)
+        return 0;
+    if (t->wsgr) {
+        s[k++] = 27; s[k++] = '['; s[k++] = '<'; s[k++] = '6'; s[k++] = up ? '4' : '5'; s[k++] = ';';
+        return two(s, k, x + 1, y + 1, 'M');
+    }
+    while (k < 9) {
+        s[k++] = 27; s[k++] = t->ckm ? 'O' : '['; s[k++] = up ? 'A' : 'B';
+    }
+    s[k] = 0;
+    return k;
+}
 
 /* ---- scrolling inside the region ---- */
 
@@ -1230,7 +1262,11 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
             for (int i = 0; i < t->nparam; i++) {
                 if (t->param[i] == 25) t->curvis = (c == 'h');
                 else if (t->param[i] == 1) t->ckm = (c == 'h');     /* DECCKM */
-                else if (t->param[i] == 1049 || t->param[i] == 1047 || t->param[i] == 47) screen2(t, vis, c == 'h');
+                else if (t->param[i] == 1006) t->wsgr = (c == 'h');
+                else if (t->param[i] == 1049 || t->param[i] == 1047 || t->param[i] == 47) {
+                    t->wsgr = 0;                        /* (asked for after it: a program that crashed leaves none) */
+                    screen2(t, vis, c == 'h');
+                }
             }
         break;
     case 'n':
@@ -1238,15 +1274,7 @@ static __attribute__((noinline)) void csi(struct term *t, int vis, char c)
             char b[16];
             int k = 0;
             b[k++] = 27; b[k++] = '[';
-            /* (audit 2026-12-24 CON-04: two digits at most gave "ESC[5;:0R" for column 100; a card's console has 100
-             * columns by default and up to 128 x 100) */
-            for (int i = 0, v = t->cy + 1; i < 2; i++, v = t->cx + 1) {
-                if (v >= 100) b[k++] = (char)('0' + v / 100);
-                if (v >= 10) b[k++] = (char)('0' + v / 10 % 10);
-                b[k++] = (char)('0' + v % 10);
-                b[k++] = i ? 'R' : ';';
-            }
-            b[k] = 0;
+            two(b, k, t->cy + 1, t->cx + 1, 'R');
             tty_inject(t->con, b);          /* the asking program's console, not the one on screen (audit3 B9) */
         }
         break;

@@ -51,8 +51,9 @@ termtest screen /dev/tty1 'welcome (connection 2)' 900 '\x1bOR' > /tmp/s5.txt
 termtest screen /dev/tty1 '[3:bob]' 60 '/whois\r' > /tmp/s6.txt
 termtest screen /dev/tty1 'Bob Fake' 60 'räksmörgås\r' > /tmp/s7.txt
 termtest screen /dev/tty1 '<amiga> räksmörgås' 60 '\x0e' > /tmp/s8.txt
-termtest screen /dev/tty1 '[1:status]' 60 '\x1b[1;2A' > /tmp/s9.txt
-termtest screen /dev/tty1 '-more-' 60 '/quit bye from zenix\r' > /tmp/s10.txt
+termtest screen /dev/tty1 '[1:status]' 60 '\x1b[<64;40;16M' > /tmp/s9.txt
+termtest screen /dev/tty1 '-more-' 60 '\x1b[1;2A' > /tmp/s10.txt
+termtest screen /dev/tty1 '-more-' 60 '/quit bye from zenix\r' > /tmp/s11.txt
 EOS
 cat > $OUT/k2.sh <<'EOS'
 termtest screen /dev/tty1 'welcome (connection 3)' 300 '/quit\r' > /tmp/p0.txt
@@ -68,7 +69,7 @@ send sh /tests/k1.sh & HOME=/tmp/h irc; echo st1=$?\r
 wait st1= 1800
 send sh /tests/k2.sh & HOME=/tmp/h irc -n plain2 10.0.2.2 '#plain'; echo st2=$?\r
 wait st2= 600
-send for i in 0 1 2 3 4 5 6 7 8 9 10; do echo ==s$i; cat /tmp/s$i.txt; done; echo ==p0; cat /tmp/p0.txt; echo ==mem; cat /tmp/free.txt /tmp/ps.txt; echo ==files; ls -l /tmp/h/.config/irc; grep -c window /tmp/h/.config/irc/keys; echo ==i""done\r
+send for i in 0 1 2 3 4 5 6 7 8 9 10 11; do echo ==s$i; cat /tmp/s$i.txt; done; echo ==p0; cat /tmp/p0.txt; echo ==mem; cat /tmp/free.txt /tmp/ps.txt; echo ==files; ls -l /tmp/h/.config/irc; grep -c window /tmp/h/.config/irc/keys; echo ==i""done\r
 wait ==idone 120
 stop
 EOS
@@ -106,7 +107,7 @@ from screenlog import Log, rows, attrs, cursor
 L = Log(sys.argv[1])
 check = L.check
 srv = open(sys.argv[2], encoding="utf-8", errors="replace").read() if len(sys.argv) > 2 else ""
-s = [rows(L.part("s%d" % i, "s%d" % (i + 1) if i < 10 else "p0")) for i in range(11)]
+s = [rows(L.part("s%d" % i, "s%d" % (i + 1) if i < 11 else "p0")) for i in range(12)]
 p0 = rows(L.part("p0", "mem"))
 check(L.status("st1") == 0 and L.status("st2") == 0, "irc ended with status 0 twice (/quit)", (L.status("st1"), L.status("st2")))
 r = s[0]
@@ -136,7 +137,8 @@ check("[1:status]" in s[9].get(n - 1, "") and "Latin-1: räksmörgås" in t9 and
 check("- red bold and [2Jclear" in t9 and re.search(r"over 512 bytes: \d+ bytes cut", t9) and "nul here c12J done" in t9
       and "<>" not in t9,
       "mIRC codes and the escape sequence dropped; the long line cut and said; NUL and C1 handled; garbage not shown", t9)
-check("-more-" in s[10].get(n - 1, "") and txt(s[10]) != t9, "Shift-Up: scrolled back, -more- in the status row", txt(s[10]))
+check("-more-" in s[10].get(n - 1, "") and txt(s[10]) != t9, "the mouse's wheel (xterm's report): scrolled back, -more- in the status row", txt(s[10]))
+check("-more-" in s[11].get(n - 1, "") and txt(s[11]) != txt(s[10]), "Shift-Up: a page further back", txt(s[11]))
 check("welcome (connection 3)" in txt(p0) and "[2:#plain]" in p0.get(max(p0) - 1 if p0 else 0, ""),
       "the plain run from the command line: a channel given there joined", txt(p0))
 check(re.search(r"^1 > PONG :fake-token-1$", srv, re.M) is not None, "the server's PING answered (TLS)")

@@ -228,10 +228,11 @@ static void colours(void)
 static void key(const struct dpyev *e)
 {
     int c = e->code, d = keys_wheel(e);
-    if (d) {                            /* (D135) the scrollback; a full-screen program gets the arrows */
-        if (!m_second()) { m_scrollback(-d); dpy_flush(); return; }
-        for (; d; d += d < 0 ? 1 : -1)
-            to_pty(m_ckm() ? d < 0 ? "\33OA" : "\33OB" : d < 0 ? "\33[A" : "\33[B", 3);
+    if (d) {                            /* (D135) to a full-screen program, else the scrollback */
+        char w[20];
+        int n = m_wheel(d < 0, e->x / cw, e->y / ch, w);
+        if (n) to_pty(w, n);
+        else { m_scrollback(-d); dpy_flush(); }
         return;
     }
     if (!(c & 0x80) && (c == 0x4C || c == 0x4D) && (e->qual & (GQ_LSHIFT | GQ_RSHIFT))) {

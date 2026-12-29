@@ -87,7 +87,8 @@ EXIT STATUS
 NOTES
     Only inside the terminal: the original's own screen and Workbench
     window (MODE screen or window, SCREEN or WINDOW) end with "cannot
-    open a screen or window". No mouse, no picture previews, no sound
+    open a screen or window". Of the mouse only the wheel (three entries
+    a step). No picture previews, no sound
     (P says so), no ARexx, no clipboard shared with other programs, no
     background copies (a paste runs while you wait, Esc stops it), no
     drives for disk images (=d). lha, lzx and zip archives are read only

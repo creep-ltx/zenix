@@ -55,7 +55,8 @@ DESCRIPTION
     console never used answers ENXIO; termtest rawkeys types raw key codes
     through CON_INPUT and checks the bytes (the Swedish layers, Caps Lock,
     Ctrl, an arrow, what a call leaves held released, Amiga+F2 and back)
-    and the mouse's wheel (the scrollback, a full-screen program's arrows);
+    and the mouse's wheel (the scrollback, a full-screen program's arrows
+    or report);
     termtest text types through CON_INPUT in raw and cooked mode and prints
     the bytes read as "raw:HEX" and "line:HEX", as termtest readline (one
     cooked line) and readraw N (N raw bytes) print what was typed on the

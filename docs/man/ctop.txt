@@ -33,7 +33,8 @@ KEYS
     with the built-in ones; h lists what is bound). The usual ones:
     q Esc Ctrl-C     quit
     h ?              the keys
-    Up Down k j      select a process (PgUp PgDn, Home End too)
+    Up Down k j      select a process (PgUp PgDn, Home End too;
+                     the mouse's wheel three a step)
     Return           the selected process's details
     t K              send it SIGINT (ctop's "break", Ctrl-C)
     s                send it C (SIGINT), D (SIGTERM), E (SIGUSR1) or

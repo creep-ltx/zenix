@@ -747,8 +747,9 @@ a Zenix implementation), as built; the files and the way to update them are in `
   - `CTerm` is 1 on Zenix: upstream's CTerm path is the ANSI one (the colours as they are, `ESC [ ? 25 h/l` for the
     cursor, the last cell drawn: the console's wrap is deferred, it does not scroll). Upstream's plain-console path
     would map the colours onto Workbench's four pens and hide the cursor with `CSI 0 SP p`, which the console does
-    not know. `UTF8` 0, `CellW`/`CellH` 0; no mouse, no pastes. A program reading `CTerm` as "CTerm's mouse" gets
-    no mouse events, nothing worse.
+    not know. `UTF8` 0, `CellW`/`CellH` 0; of the mouse only the wheel (below), no pastes. A program reading
+    `CTerm` as "CTerm's mouse" gets no clicks, nothing worse.
+  - `ESC [ ? 1006 h/l`: the mouse's wheel as an event (TB_WHEELUP, TB_WHEELDOWN; DESIGN D135), no clicks;
   - `ESC [ ? 1049 h/l`: the second screen (D14 12), so closing and suspending bring back what stood there before;
     `ESC [ ? 7 l` is sent for a terminal that has it. Without memory for the second screen it is cleared.
   - `TuiSignal` answers 0 and `TuiWait`'s extra signals are none: a program with a loop of its own polls

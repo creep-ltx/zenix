@@ -367,6 +367,7 @@ static void keys_in(void)
         return;
     }
     int k2 = 0;
+    if (k == KM_WUP || k == KM_WDOWN) { scroll_by(k == KM_WUP ? 3 : -3); return; }
     if (keys_prefix(&ks, k)) {
         struct pollfd pf = { 0, POLLIN, 0 };
         if (poll(&pf, 1, 2000) <= 0 || (k2 = read_key()) < 0) return;
@@ -482,6 +483,7 @@ int main(int argc, char **argv)
     zscr_init();
     sys_ttymode(TTY_RAW | TTY_NOSIG);
     zscr_second(1);
+    oputs("\033[?1006h");               /* the wheel as itself, not as Up and Down (D135) */
     oputs("\033[2J");
     redraw();
     if (ks.bad[0]) irc_print(&S, 0, IRC_K_ERR, "-!- %s", ks.bad);
@@ -524,7 +526,7 @@ int main(int argc, char **argv)
     S.now = sys_time();
     N.stop = 1;
     if (N.state != IRCN_OFF) ircnet_close(&N, 0);
-    oputs("\033[r\033[2J\033[H");
+    oputs("\033[?1006l\033[r\033[2J\033[H");
     zscr_second(0);
     oflush();
     sys_ttymode(0);

@@ -770,7 +770,12 @@ The PDF viewer's page, at its end, goes on to the next one; Pixel zooms about th
 console.") has the wheel without a pointer: asked at the vertical blank there too, and a step is three lines of the
 scrollback, as Amiga+Shift+Up. While a full-screen program has the second screen (D14 12) there is no scrollback to see:
 it gets three cursor keys a step, in its cursor-key mode, so `less`, `edit`, `man` and the ported programs scroll without
-knowing of a mouse. A full-screen program that does not ask for the second screen leaves the wheel to the scrollback. Nothing for a
+knowing of a mouse. A program there that asks with `ESC[?1006h` (after `ESC[?1049h`, which forgets it) gets the step as
+xterm reports it instead, `ESC[<64;X;YM` up and `65` down, X and Y the cell under the pointer (the text console, without one:
+40, 16): the text-UI library's programs (`sumi`, `ahiru`, `maki`, `markdown`, `ctop`), which knew the report from the Amiga, and
+`irc`, where Up and Down are the lines typed before. Only the wheel is reported, never a click. One function decides it
+for the console and both terminals (`term_wheel()`, kernel/term.c). A full-screen program that does not ask for the second screen leaves the
+wheel to the scrollback. Nothing for a
 line being typed: at the prompt the wheel never brings back old commands. The cost there is the same one short
 interrupt a frame. The classic desktop's terminal, files and show have it too.
 **Not done:** a setting for the rows a step, the wheel's press and

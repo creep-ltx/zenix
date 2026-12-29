@@ -1102,10 +1102,11 @@ static int event(struct dpyev *e)
         if (e->code & 0x80)
             break;
         int d = keys_wheel(e);
-        if (d) {                        /* (D135) the scrollback; a full-screen program gets the arrows */
-            if (!m_second()) { view_by(-d); title_show(); break; }
-            for (; d; d += d < 0 ? 1 : -1)
-                to_pty(cur, m_ckm() ? d < 0 ? "\33OA" : "\33OB" : d < 0 ? "\33[A" : "\33[B", 3);
+        if (d) {                        /* (D135) to a full-screen program, else the scrollback */
+            char w[20];
+            int k, c, r = cell_of(e->x, e->y, &k, &c), n = m_wheel(d < 0, c, r, w);
+            if (n) to_pty(cur, w, n);
+            else { view_by(-d); title_show(); }
             break;
         }
         const struct kb *b = key_find(e);

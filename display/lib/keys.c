@@ -315,7 +315,14 @@ int keys_tty(int fd)
     if (s1 == 'O') { ch = tgetb(fd, 30); return ch >= 'P' && ch <= 'S' ? KM_F1 + ch - 'P' : ch == 'A' ? KM_UP :
                      ch == 'B' ? KM_DOWN : ch == 'C' ? KM_RIGHT : ch == 'D' ? KM_LEFT : ch == 'H' ? 1 : ch == 'F' ? 5 : 0; }
     if (s1 != '[') return 0;
-    while ((ch = tgetb(fd, 30)) >= 0 && ((ch >= '0' && ch <= '9') || ch == ';')) {
+    if ((ch = tgetb(fd, 30)) == '<') {  /* the mouse, as xterm reports it: ESC [ < button ; x ; y M (or m) */
+        while ((ch = tgetb(fd, 30)) >= 0 && ((ch >= '0' && ch <= '9') || ch == ';')) {
+            if (ch == ';') semi = 1;
+            else if (!semi) num = num * 10 + ch - '0';
+        }
+        return ch != 'M' ? 0 : num == 64 ? KM_WUP : num == 65 ? KM_WDOWN : 0;
+    }
+    for (; (ch >= '0' && ch <= '9') || ch == ';'; ch = tgetb(fd, 30)) {
         if (ch == ';') semi = 1;
         else if (semi) mod = mod * 10 + ch - '0';
         else num = num * 10 + ch - '0';

@@ -353,6 +353,14 @@ int main(int argc, char **argv)
     say("events: %s\n", got);
     check("the keys: letters, arrows, function keys, modifiers, Latin-1, ^C, a lone Esc", !bad &&
           nev == (int)(sizeof want / sizeof want[0]), got);
+    /* the mouse's wheel (DESIGN D135): asked for by TuiOpen, so the console gives xterm's report */
+    static const unsigned char wheel[2] = { 0x7A, 0x7B };
+    int up = 0, down = 0;
+    if (sys_coninput(0, CONI_RAW, wheel, 2) == 2) {
+        up = TuiWait(t, &e, 2000000, 0, NULL) && e.type == TE_MOUSE && e.mact == TB_WHEELUP;
+        down = TuiWait(t, &e, 2000000, 0, NULL) && e.type == TE_MOUSE && e.mact == TB_WHEELDOWN;
+    }
+    check("the mouse's wheel, up and down, as events", up && down, "");
     TuiPut(t, 40, 12, "waiting", 7, 7, TC_DEFAULT, 0);
     TuiFlush(t);
     long t0 = ms_now();

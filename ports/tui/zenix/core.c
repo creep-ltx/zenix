@@ -135,6 +135,7 @@ static void zcooked(Priv *p)
 static void zmodes_on(Priv *p)
 {
     outs(p, "\x1b[?1049h\x1b[?7l");     /* the second screen, and no wrap where the terminal has it (the console not) */
+    outs(p, "\x1b[?1006h");              /* the mouse's wheel as xterm's report (D135; elsewhere it alone does nothing) */
     p->pub.CTerm = 1;
     p->pub.UTF8 = ZUTF8;
     forget(p);
@@ -142,7 +143,7 @@ static void zmodes_on(Priv *p)
 
 static void zmodes_off(Priv *p)
 {
-    outs(p, "\x1b[0m\x1b[?7h\x1b[?25h\x1b[H\x1b[J\x1b[?1049l");   /* (cleared for a terminal without a second screen) */
+    outs(p, "\x1b[0m\x1b[?7h\x1b[?25h\x1b[H\x1b[J\x1b[?1006l\x1b[?1049l");   /* (cleared for a terminal without a second screen) */
     oflush(p);
 }
 

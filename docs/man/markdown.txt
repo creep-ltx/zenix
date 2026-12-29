@@ -79,7 +79,8 @@ EXIT STATUS
     there is not enough memory or the terminal cannot be used.
 
 NOTES
-    The console has no mouse, no pictures and no clipboard shared between
+    Of the mouse only the wheel: it scrolls, three lines a step. The
+    console has no pictures and no clipboard shared between
     programs; following an address (http:...) copies it inside the
     program (no browser). The console is UTF-8: a character its font lacks
     shows as a small box or a look-alike. Ctrl+C is a key here, never a

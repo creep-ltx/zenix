@@ -2210,7 +2210,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **Terminal** (`term.c`): a text grid per console, 80 columns on the chipset (on a graphics card the card's, D65 below: the stride `tcols`), as many rows as the display has (32 on PAL, 25 on
   NTSC: `trows`), plus 200 lines of scrollback, ANSI/VT100/xterm: cursor motion, erase, insert/delete, scroll regions,
   bold (pixel smear), underline, inverse; a second screen for full-screen programs (`ESC[?1049h/l`, `screen2()`,
-  d14-colour-console.md 12); `ESC[6n` answers with the cursor position, as input on the console of the
+  d14-colour-console.md 12), which gets the mouse's wheel as cursor keys or, asked for with `ESC[?1006h`, as xterm's report
+  (`term_wheel()`, D135); `ESC[6n` answers with the cursor position, as input on the console of the
   program that asked (it went to the console on screen, so a background program could type into another console's
   input: audit3 B9). Arrows and function keys
   arrive as escape codes. `SYS_ttyinfo` gives the size; the shell sets `LINES` from it, `LANG=C.UTF-8` (D28 11) and `TERM=xterm-16color`

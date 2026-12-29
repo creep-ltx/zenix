@@ -424,14 +424,18 @@ void kbd_reset_flush(void)
 }
 
 /* one raw code, in process context: modifiers, console keys, repeat, then the keymap and the tty */
-/* D135: the mouse's wheel on a text console, n steps up (down: negative), three lines a step: the scrollback, as
- * Amiga+Shift+Up; in a full-screen program (the second screen, D14 12), which has none, the cursor keys, as xterm */
+/* D135: the mouse's wheel on a text console, n steps up (down: negative): to a full-screen program (term_wheel; there is
+ * no pointer: the middle of the screen), else three lines of the scrollback, as Amiga+Shift+Up */
 KCOLD void kbd_wheel(int n)
 {
-    if (!term_second())
-        term_scroll_view(3 * n);
-    else for (int i = 3 * (n < 0 ? -n : n); i > 0; i--)
-        special_key(n > 0 ? 0x4C : 0x4D);
+    char s[20];
+    for (int up = n > 0; n; n += up ? -1 : 1)
+        if (term_wheel(up, 39, 15, s))
+            emit_seq(s);
+        else {
+            term_scroll_view(3 * n);
+            break;
+        }
 }
 
 static void key_code(u8 code)

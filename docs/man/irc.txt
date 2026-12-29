@@ -110,6 +110,7 @@ KEYS
     Shift-Up, Shift-Down, PageUp, PageDown   scroll back a page, forward
                          (page_up, page_down)
     Ctrl-Up, Ctrl-Down   a line (line_up, line_down)
+    the mouse's wheel    three lines
     F1 .. F10            window 1 .. 10 (window N)
     Ctrl-N, Ctrl-P, Shift-Right, Shift-Left   the next, previous window
                          (next_window, prev_window)

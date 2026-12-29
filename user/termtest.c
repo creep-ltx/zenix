@@ -372,7 +372,10 @@ static int rawkeys(void)
     keys_give("\x7a", 1, "\x1b[A\x1b[A\x1b[A", 9, "the wheel up on the second screen: three arrows");
     out(ESC "[?1h");
     keys_give("\x7b", 1, "\x1bOB\x1bOB\x1bOB", 9, "the wheel down there in cursor-key mode");
-    out(ESC "[?1l" ESC "[?1049l");
+    out(ESC "[?1l" ESC "[?1006h");
+    keys_give("\x7a", 1, "\x1b[<64;40;16M", 12, "the wheel up there as xterm's report (?1006h)");
+    keys_give("\x7b", 1, "\x1b[<65;40;16M", 12, "the wheel down as xterm's report");
+    out(ESC "[?1049l");
     ck(sys_coninput(1, CONI_RAW, "\x20\x78", 2) == -EINVAL && sys_coninput(1, CONI_RAW, "\xf9", 1) == -EINVAL,
        "raw keys: the reset warning and status codes refused", 0);
     keys_give("", 0, "", 0, "raw keys: ... and nothing of that call typed");
