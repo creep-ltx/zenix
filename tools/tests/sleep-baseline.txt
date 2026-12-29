@@ -55,7 +55,6 @@
 2 tools/tests/arc-test.txt
 3 tools/tests/audio-test.txt
 4 tools/tests/batchu-test.txt
-2 tools/tests/bench-test.txt
 4 tools/tests/bootmenu-test.txt
 1 tools/tests/box-test.txt
 31 tools/tests/cd-test.txt

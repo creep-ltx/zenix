@@ -1,0 +1,82 @@
+# D136. A benchmark: `bench`
+
+The partner's wish of 2026-12-29 (docs/decisions.md): a benchmark as SysSpeed, SysInfo and StoneBench are for AmigaOS,
+no graphical interface at first, "but we need to have a really good engine running underneath it".
+
+## 1. What it is for
+
+Three questions: how fast is this machine beside a stock A1200; what does Zenix itself cost (a system call, a message, a
+program's start); did a change make anything faster or slower. The old `bench` answered the second in part, with one
+run a line and no comparison. It grew into this one; there is no second program.
+
+It is not a demonstration (no graphics yet), and it is not a stress test, though it does find a machine that computes
+wrongly.
+
+## 2. The engine (`user/bench/engine.c`)
+
+- **A test is one table entry**: a name (`cpu.sort`), what it is, its unit, how many operations one round has, and a
+  function that does `n` rounds and returns how many came out wrong.
+- **The clock** is the CIA's E-clock (709,379 Hz on PAL, `sys_hrtime`). What reading it costs is measured first and
+  taken away. On an NTSC machine the clock is 715,909 Hz: every figure is 0.9 % low there (a program cannot ask yet).
+- **As many rounds as a run needs**: the count grows until a run is an eighth of the time asked for (100 ms, `-t`), and
+  is then set from that. So one program serves a 14 MHz 68020 and a PiStorm.
+- **The best of five runs** (`-n`): an interrupt, another process or a refresh only ever makes a run longer. The spread
+  (how much longer the middle run took) is shown when it is over 5 %, or always with `-v`.
+- **Every result is checked.** The processor and floating-point tests have one right answer each, made on a PC by the
+  same C (`want-cpu.h`, `want-flt.h`). Wrong: "WRONG RESULT", no figure, status 1.
+- **Every time is checked too.** The first version said that branches ran 2^32 times too fast: the compiler had seen
+  that a round always gives the same answer and did it once. The work is opaque to it now (`WORK`, gcc's `noipa`), and
+  when ever more rounds take no more time the line says "WRONG TIME".
+- **No floating point in the engine**: thousandths in 64 bits, the geometric mean through a whole-number logarithm.
+
+## 3. The tests
+
+| Group | Tests |
+|---|---|
+| `cpu` | shifts and adds, multiplications, divisions, unpredictable branches, calls, sieve, heap sort, a matrix, a tree, text, CRC-32, unpacking |
+| `fpu` | add, multiply, divide, square root, a matrix, the Mandelbrot set, four bodies' orbits: by the FPU |
+| `soft` | the same seven in software: what every ordinary Zenix program's floating point costs |
+| `mem` | reading, writing, copying (MOVEM); one load's time in blocks of 128 bytes to 4 MB (the caches show as steps); the same in chip memory |
+| `sys` | a system call, malloc, memory from the system, a message to a server and back, pipes, stat, a cached read, a program's start |
+
+- **`fpu` and `soft` are one source** (`flt.c`) built twice. The FPU's object is entered only after `fpu(FPU_ON)` (D105)
+  and only whole numbers pass its border, as in `fputorture`: so one `bench` runs on every machine. With the FPU
+  rounding to double both must give the same bits, and those of the PC.
+- **A load's time** comes from a ring of addresses in a mixed order, 32 bytes apart: each load needs the one before, so
+  nothing can be fetched ahead.
+- **The clock frequency** comes from a chain of `add.l d0,d0`, each waiting for the last: 2 clocks each on a 68020 and
+  68030, 1 on a 68040 and 68060 (the user's manuals' timing tables). Two loops that differ only in the chain's length
+  are timed, so the loop itself cancels out. Under Emu68 the figure says what a real one would need for its additions.
+- **A buffer larger than the caches** where memory allows: 4 MB with 16 MB free, else 256 KB, else 32 KB. The figures of
+  machines with different buffers compare with that in mind; the size is printed.
+
+## 4. Comparing
+
+Each line ends with "x": how many times as fast as a stock A1200, and each group with the geometric mean of its lines
+(no single test can carry a group). The built-in figures are in `user/bench/ref.h`, which `tools/bench-ref.py` makes
+from `bench -r`. **They come from FS-UAE's cycle-exact A1200 until a real one has been measured**, and the heading says
+so. The FPU's lines compare with the A1200's software: that is what an FPU replaces.
+
+`bench -r` writes one line a test, `bench: NAME VALUE UNIT SPREAD`, and `bench -c FILE` compares with such a file: a
+machine before and after a change, or two machines.
+
+## 5. The older parts
+
+`bench files` and `bench screen` keep the disk's and the terminal's lines (timed once, as a disk is), `bench dir` (D49)
+and `bench mmu` (D60) are unchanged. Plain `bench` runs the five groups, in about a minute on a stock A1200.
+
+**The package.** `bench` was in `zenix-tests`. It is about 64 KB, so it is a package of its own, `bench`, which takes the
+program and its page from `zenix-tests` (D22 8.4.4). `zenix-tests` depends on it, so whoever had it keeps it.
+
+## 6. Tests
+
+- `tools/bench-host-test.sh`, on the PC in seconds: the answers made again, the software square root against the PC's,
+  and the built 68k program itself in Musashi (`tools/bench-sim.py`, where the Python package machine68k is installed).
+- `tools/bench-test.sh`, in FS-UAE: every test timed and none wrong on a stock A1200, a 68020 with a 68881 and a 68030
+  with a 68882; the FPU's answers the same as the software's; the options and their refusals.
+
+## 7. Limits, and what could come
+
+- The FPU of a real 68040 or 68060 waits for D105's support code: `bench` says so and measures the software only.
+- No MOVE16, no graphics, no disk in the groups.
+- A window for it in Zenith would show the same table; `bench -r` is what it would read.

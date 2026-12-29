@@ -181,9 +181,10 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 | [fortune](man/fortune.txt), [banner](man/banner.txt), [number](man/number.txt), [arithmetic](man/arithmetic.txt) | a message from the night city (Zenix's own fortunes), big letters, numbers in words, a sums quiz (NetBSD's) |
 
 ## Internals and test programs
+[bench](man/bench.txt) (how fast the processor, the FPU, the memory and Zenix are; the package `bench`, D136);
 [init](man/init.txt), [boot](man/boot.txt), [diskd](man/diskd.txt) (the built-in start-up programs);
 [hello](man/hello.txt), [spin](man/spin.txt), [crash](man/crash.txt), [badptr](man/badptr.txt),
-[msgping](man/msgping.txt), [msgpingd](man/msgpingd.txt), [bench](man/bench.txt), [termtest](man/termtest.txt),
+[msgping](man/msgping.txt), [msgpingd](man/msgpingd.txt), [termtest](man/termtest.txt),
 [priotest](man/priotest.txt), [svctest](man/svctest.txt), [sigtest](man/sigtest.txt), [ptytest](man/ptytest.txt), [gcontest](man/gcontest.txt), [dpytest](man/dpytest.txt),
 [socktest](man/socktest.txt), [socktestd](man/socktestd.txt) (the socket layer and its test server, DESIGN D19),
 [nettest](man/nettest.txt) (the network over the loopback, D19), [cryptotest](man/cryptotest.txt) (the crypto library's known answers and times, D21).

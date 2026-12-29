@@ -682,3 +682,10 @@ list, table, the editor and the settings (the view was pulled back to the chosen
 The same day: "Everything that scrolls should have mouse wheel support. Even the console." So the text consoles too (the
 scrollback; a full-screen program gets the cursor keys), the classic desktop's terminal, files and show, and the last Zenith
 programs that scroll (the PDF viewer, Pixel, the calendars, the browser's list of render servers): DESIGN D135.
+
+## 2026-12-29: a benchmark (partner)
+
+"So maybe you could create a benchmark program for Zenix. It could be, you know, a benchmark like sysspeed or sysinfo,
+stonebench, something like that. It doesn't have to be a graphical interface at the beginning, but we need to have a
+really good engine running underneath it. And I know we only have emulators to test on at the moment" (dictated). Decided
+by Claude: the existing `bench` grown, not a second program, and a package of its own (docs/d136-bench.md).

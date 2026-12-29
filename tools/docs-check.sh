@@ -148,7 +148,8 @@ once() {    # once <what and where the one is> <the constant> <the files that ma
         bad "$f has its own $1"
     done
 }
-once "CRC-32: call libz's zcrc32 (user/zcrc.c)" edb88320 'user/zcrc\.c|user/libz\.h|user/xfer/zmodem\.c|boot/demounpack\.c'
+# (user/bench/cpu.c: a benchmark's work stays the same when the library's gets faster, D136)
+once "CRC-32: call libz's zcrc32 (user/zcrc.c)" edb88320 'user/zcrc\.c|user/libz\.h|user/xfer/zmodem\.c|boot/demounpack\.c|user/bench/cpu\.c'
 once "base64: call libz's zb64enc, zb64dec (user/zenc.c)" 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/' \
      'user/zenc\.c|net/ssh/wire\.c'
 
