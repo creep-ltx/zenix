@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* bench's engine and command (docs/d134-bench.md): how a test is timed, checked, compared and printed. No floating
+/* bench's engine and command (docs/d136-bench.md): how a test is timed, checked, compared and printed. No floating
  * point here: figures are kept in thousandths of their unit in 64 bits. */
 #include "bench.h"
 #include "../zhost.h"

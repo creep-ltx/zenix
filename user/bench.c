@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
 
-/* bench (docs/d134-bench.md): the machine and Zenix measured. The engine and the command are user/bench/engine.c, its
+/* bench (docs/d136-bench.md): the machine and Zenix measured. The engine and the command are user/bench/engine.c, its
  * tests user/bench/{cpu,mem,flt,sys}.c; here the parts that time a disk, a screen or a directory once, in lines of
  * their own (`bench files`, `bench screen`, `bench dir`, `bench mmu`). Times come from the CIA's E-clock (709379 Hz on
  * PAL), not the 100 Hz tick. Numbers from an emulator are not hardware numbers. */

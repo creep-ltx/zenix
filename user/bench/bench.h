@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* bench's engine (docs/d134-bench.md): one table entry a test. run(n) does the work n times and returns how many of
+/* bench's engine (docs/d136-bench.md): one table entry a test. run(n) does the work n times and returns how many of
  * the n came out wrong (0: all right); it is called with ever larger n until one run is long enough for the clock,
  * then several times, and the best run counts (what disturbs a run only ever makes it longer). */
 #ifndef BENCH_H

@@ -2131,7 +2131,7 @@ $(BUILD)/zdb.uo $(BUILD)/dbgtest.uo $(BUILD)/dbgcheck.uo: kernel/dbgproto.h
 $(BUILD)/fputorture.uo: UCFLAGS := $(subst -msoft-float,-m68881,$(UCFLAGS))
 $(BUILD)/%.uo: user/%.c user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -c $< -o $@
-# bench (docs/d134-bench.md): user/bench.c and user/bench/. flt.c is built twice, for the FPU (behind the system call
+# bench (docs/d136-bench.md): user/bench.c and user/bench/. flt.c is built twice, for the FPU (behind the system call
 # fpu) and for the software arithmetic; only whole numbers pass between it and the rest, which stays soft-float
 BENCHO := $(BUILD)/bench.uo $(patsubst %,$(BUILD)/bench-%.uo,engine cpu mem sys soft hard)
 $(BUILD)/bench-hard.uo: user/bench/flt.c user/bench/bench.h user/bench/want-flt.h user/libz.h user/usys.h | $(BUILD)

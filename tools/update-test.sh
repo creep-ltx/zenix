@@ -66,17 +66,17 @@ python3 tools/mkzup.py repack $P zenix-tests /bin/hello=$OUT/hello2 >/dev/null |
 TKEY=$(python3 tools/zsign.py testkey | cut -d' ' -f1) || { echo "FAIL the test key"; exit 1; }
 sign() { python3 tools/zsign.py sign --key ${2:-$TKEY} $1 >/dev/null; }
 for k in b2 b2t1 b2t2 b2t3; do
-    python3 tools/mkzup.py bundle $OUT/$k.zup --kernel $OUT/$k/kernel.bin $P zup base zenix-tests >/dev/null && sign $OUT/$k.zup ||
+    python3 tools/mkzup.py bundle $OUT/$k.zup --kernel $OUT/$k/kernel.bin $P zup base zenix-tests bench >/dev/null && sign $OUT/$k.zup ||
         { echo "FAIL bundle $k"; exit 1; }
 done
 make -s BUILD=$OUT/b2s ZVNUM=$V2 UDIAG=-DDIAG_SLOWZUP $OUT/b2s/kernel.bin $OUT/b2s/pkg/list >>$OUT/make.log 2>&1 ||
     { echo "FAIL build slowzup"; exit 1; }
 rm -rf $OUT/pkgs; mkdir -p $OUT/pkgs; cp $P/* $OUT/pkgs/; cp $OUT/b2s/pkg/zup.* $OUT/pkgs/
-python3 tools/mkzup.py bundle $OUT/b2s.zup --kernel $OUT/b2s/kernel.bin $OUT/pkgs zup base zenix-tests >/dev/null &&
+python3 tools/mkzup.py bundle $OUT/b2s.zup --kernel $OUT/b2s/kernel.bin $OUT/pkgs zup base zenix-tests bench >/dev/null &&
     sign $OUT/b2s.zup || { echo "FAIL bundle b2s"; exit 1; }
-python3 tools/mkzup.py bundle $OUT/b2z.zup --kernel $OUT/b2/kernel-zfs.bin $P zup base zenix-tests >/dev/null &&
+python3 tools/mkzup.py bundle $OUT/b2z.zup --kernel $OUT/b2/kernel-zfs.bin $P zup base zenix-tests bench >/dev/null &&
     sign $OUT/b2z.zup || { echo "FAIL bundle b2z"; exit 1; }
-python3 tools/mkzup.py bundle $OUT/b2min.zup --kernel $OUT/b2/kernel.bin --min 4000000000 $P zup base zenix-tests >/dev/null &&
+python3 tools/mkzup.py bundle $OUT/b2min.zup --kernel $OUT/b2/kernel.bin --min 4000000000 $P zup base zenix-tests bench >/dev/null &&
     sign $OUT/b2min.zup || { echo "FAIL bundle b2min"; exit 1; }
 # the owner's root: this build's, with a line added to /etc/passwd
 cp $B/zenix.hdf $OUT/root.img
@@ -453,7 +453,7 @@ setup_sig() {
         { check $n "a release key for the test (openssl)" bad; return; }
     tools/seed-make.sh -s BUILD=$OUT/rel RELEASE=1 RELEASE_KEYS=$k/pub $OUT/rel/zenixboot >$d/make.log 2>&1 || { check $n "the release build of zenixboot" bad; return; }
     local relid; relid=$(python3 tools/zsign.py keyid $k/pub/zenix-release-test.pub)
-    python3 tools/mkzup.py bundle $d/rel.zup --channel testing --kernel $OUT/b2/kernel.bin $P zup base zenix-tests >/dev/null &&
+    python3 tools/mkzup.py bundle $d/rel.zup --channel testing --kernel $OUT/b2/kernel.bin $P zup base zenix-tests bench >/dev/null &&
         sign $d/rel.zup $k/rel.key || { check $n "a release bundle signed by the release key" bad; return; }
     check $n "zsign.py refuses to sign a release bundle with the test key" "$(cp $d/rel.zup $d/relt.zup; sign $d/relt.zup 2>/dev/null && echo bad || echo ok)"
     # the forged one: the test key's signature over the release bundle (zsign.py told not to know the test key)
