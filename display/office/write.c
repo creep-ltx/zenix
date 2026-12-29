@@ -1399,8 +1399,7 @@ static void on_drop(struct zt_win *w, const char *paths)
     snprintf(drop_p, sizeof drop_p, "%s", paths);
     char *n = strchr(drop_p, '\n');
     if (n) *n = 0;
-    int k = (int)strlen(drop_p);
-    if (k > 4 && (!strcmp(drop_p + k - 4, ".png") || !strcmp(drop_p + k - 4, ".jpg") || !strcmp(drop_p + k - 5, ".jpeg"))) { wv_picture(drop_p); return; }
+    if (zext(drop_p, ".png") || zext(drop_p, ".jpg") || zext(drop_p, ".jpeg")) { wv_picture(drop_p); return; }
     unless_changed(do_drop);
 }
 /* the work in no file, kept (keep.h) */

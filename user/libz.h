@@ -104,6 +104,14 @@ const char *zprogname(void);                          /* argv[0]'s last part, as
 struct zdt { int year, mon, day, hour, min, sec, wday, yday; };  /* mon 1-12, day 1-31, wday 0 = Sunday, yday 0-365 */
 void zdate(u32 t, struct zdt *d);                     /* seconds since 1970 (UTC, to 2106) as a date */
 long zdays(int y, int m, int d);                      /* the days from 1970-01-01 to a date (m 1-12) */
+static inline int zext(const char *p, const char *e)     /* does the name end so (".jpg", in small letters)? capitals are the same */
+{
+    unsigned n = strlen(p), m = strlen(e);
+    if (n <= m) return 0;
+    for (p += n - m; *p; p++, e++)
+        if ((*p >= 'A' && *p <= 'Z' ? *p + 32 : *p) != *e) return 0;
+    return 1;
+}
 /* CRC-32 (gzip's, zip's, PNG's; start with 0, feed the result back in to go on): zcrc32 (user/zcrc.c) by its 1 KB
  * table, for data; zcrc32s without a table, a bit a step and inline: for one small file checked once */
 unsigned zcrc32(unsigned crc, const void *p, unsigned n);

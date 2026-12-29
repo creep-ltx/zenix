@@ -145,12 +145,12 @@ NOTES
     When a database cannot be opened, the bar says why and offers to open
     another or make a new one.
 
-    Memory: the records are not read into memory; 128 KB of the file's
-    pages are kept (1 MB when 8 MB are free), so a table of 100,000
-    records opens as fast as a small one. A query and Find read the
-    table once (Esc stops them). Writing for Sheet, Excel, LibreOffice
-    and PDF builds the rows in memory first: on a small machine a large
-    table is refused with "not enough memory"; CSV has no such limit.
+    Memory: the records are not read into memory; 128 KB of the file's pages
+    are kept (1 MB when 8 MB are free), so a large table opens without being
+    read first. A query and Find read the table once (Esc stops them).
+    Writing for Sheet, Excel, LibreOffice and PDF builds the rows in memory
+    first: on a small machine a large table is refused with "not enough
+    memory"; CSV has no such limit.
 
     Not there: a query language, reports with a layout of their own, a
     form designer, calculated fields, pictures in records, several

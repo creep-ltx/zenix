@@ -844,8 +844,7 @@ static int now(int *day, int *sec)
 }
 static int is_csv(const char *p)
 {
-    const char *e = strrchr(base_of(p), '.');
-    return e && (!strcmp(e, ".csv") || !strcmp(e, ".tsv") || !strcmp(e, ".txt") || !strcmp(e, ".CSV"));
+    return zext(p, ".csv") || zext(p, ".tsv") || zext(p, ".txt");
 }
 static void opened_other(const char *p, int kind)
 {

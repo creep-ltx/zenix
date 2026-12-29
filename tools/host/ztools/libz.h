@@ -88,3 +88,11 @@ static inline char *zslurp(const char *p, u32 max, u32 *len)
     close(fd);
     return b;
 }
+static inline int zext(const char *p, const char *e)     /* does the name end so (".jpg", in small letters)? capitals are the same */
+{
+    unsigned n = strlen(p), m = strlen(e);
+    if (n <= m) return 0;
+    for (p += n - m; *p; p++, e++)
+        if ((*p >= 'A' && *p <= 'Z' ? *p + 32 : *p) != *e) return 0;
+    return 1;
+}

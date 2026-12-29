@@ -1136,7 +1136,7 @@ static void out_ask(int op, int kind, int land)
     if (editing && !commit()) return;
     out_op = op; out_kind = kind; out_land = land;
     snprintf(t, sizeof t, "%.60s%s", TP->name, ext[op == BX_PDF ? 3 : op < 0 ? 4 : kind]);
-    zt_choose(op == BX_PDF ? land ? "PDF of what is shown, on its side" : "PDF of what is shown" : "Write what is shown as", dir_now(), t, 1, out_to);
+    zt_choose(op == BX_PDF ? land ? "PDF of what is shown, on its side" : "PDF of what is shown" : op < 0 ? "Write what is shown as CSV" : "Write what is shown as", dir_now(), t, 1, out_to);
 }
 static void import_from(const char *p)
 {
@@ -1147,9 +1147,8 @@ static void import_from(const char *p)
     if (!p || !B) return;
     snprintf(name, sizeof name, "%.31s", base_of(p));
     if ((e = strrchr(name, '.'))) name[e - name] = 0;
-    e = strrchr(base_of(p), '.');
     B->step = step;
-    if (e && (!strcmp(e, ".zsheet") || !strcmp(e, ".xlsx") || !strcmp(e, ".ods"))) {
+    if (zext(p, ".zsheet") || zext(p, ".xlsx") || zext(p, ".ods")) {
         struct bxjob j = { .op = BX_IMPORT, .path = p };
         if ((r = bridge(&j))) { info(ZTI_ERROR, 0, "%s: %s", base_of(p), j.why); return; }
         struct mem m = { j.csv, j.ncsv, 0 };

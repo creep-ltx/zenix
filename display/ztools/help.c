@@ -30,7 +30,7 @@ static void say(const char *fmt, ...)
     va_end(ap);
     dprintf(1, "%s: %s\n", ME, b);
 }
-static const char USAGE[] = "usage: zenith-help [-v] [-at X Y] [-size W H] [PAGE | -f]\n       zenith-help -K\n";
+static const char USAGE[] = "usage: zenith-help [-v] [-at X Y] [-size W H] [PAGE | FILE | -f]\n       zenith-help -K\n";
 #define MANDIR "/usr/man"
 #define DOCDIR "/usr/share/doc"
 #define TTFDIR "/usr/share/fonts/truetype"
@@ -58,7 +58,6 @@ static void list_add(int v, const char *name, const char *path, int kind)
     snprintf(it->path, sizeof it->path, "%s", path);
     it->kind = (u8)kind;
 }
-static int ends(const char *s, const char *e) { u32 n = strlen(s), k = strlen(e); return n > k && !strcmp(s + n - k, e); }
 static void read_dir(int v, const char *dir, int depth)
 {
     char **names = 0;
@@ -67,8 +66,8 @@ static void read_dir(int v, const char *dir, int depth)
         char *p = path_join(dir, names[i]);
         if (!p) continue;
         struct ustat st;
-        if (v == V_MAN && ends(names[i], ".txt")) { char nm[48]; snprintf(nm, sizeof nm, "%.*s", (int)strlen(names[i]) - 4, names[i]); list_add(v, nm, p, 0); }
-        else if (v == V_DOC && (ends(names[i], ".md") || ends(names[i], ".txt"))) {
+        if (v == V_MAN && zext(names[i], ".txt")) { char nm[48]; snprintf(nm, sizeof nm, "%.*s", (int)strlen(names[i]) - 4, names[i]); list_add(v, nm, p, 0); }
+        else if (v == V_DOC && (zext(names[i], ".md") || zext(names[i], ".txt"))) {
             char nm[48];
             const char *rel = p + strlen(DOCDIR) + 1;
             snprintf(nm, sizeof nm, "%s", rel);
@@ -86,7 +85,7 @@ static void read_fonts(void)
     char **names = 0;
     int err = 0, n = dir_list_some(TTFDIR, &names, &err);
     for (int i = 0; i < n; i++)
-        if (ends(names[i], ".ttf")) {
+        if (zext(names[i], ".ttf")) {
             char nm[48], p[ZPATH_MAX];
             snprintf(nm, sizeof nm, "%.*s", (int)strlen(names[i]) - 4, names[i]);
             snprintf(p, sizeof p, "%s/%s", TTFDIR, names[i]);
@@ -96,7 +95,7 @@ static void read_fonts(void)
     names = 0;
     n = dir_list_some(AMIDIR, &names, &err);
     for (int i = 0; i < n; i++)
-        if (ends(names[i], ".font")) {
+        if (zext(names[i], ".font")) {
             char nm[48], p[ZPATH_MAX];
             snprintf(nm, sizeof nm, "%.*s", (int)strlen(names[i]) - 5, names[i]);
             snprintf(p, sizeof p, "%s/%s", AMIDIR, nm);
@@ -359,7 +358,10 @@ static int open_item(int v, int i, int push)
     if (!t) { info(ZTI_ERROR, 0, "%s: %s", it->path, zwhy("cannot be read")); return -1; }
     char *md = t;
     u32 mlen = len;
-    if (v == V_MAN || ends(it->path, ".txt")) { md = man2md(t, len, &mlen); free(t); t = md; }
+    char sec = '1';                     /* (a manual page's section, from its first line: "INIT(8)") */
+    for (u32 i = 0; i + 2 < len && t[i] != '\n'; i++)
+        if (t[i] == '(' && t[i + 1] >= '1' && t[i + 1] <= '9' && t[i + 2] == ')') { sec = t[i + 1]; break; }
+    if (v == V_MAN || zext(it->path, ".txt")) { md = man2md(t, len, &mlen); free(t); t = md; }
     char dir[ZPATH_MAX];
     snprintf(dir, sizeof dir, "%s", it->path);
     char *sl = strrchr(dir, '/');
@@ -367,7 +369,7 @@ static int open_item(int v, int i, int push)
     md_free(doc);
     doc = md ? md_parse(md, mlen, dir) : 0;
     free(t);
-    snprintf(title, sizeof title, v == V_MAN ? "%s(1)" : "%s", it->name);
+    snprintf(title, sizeof title, v == V_MAN ? "%s(%c)" : "%s", it->name, sec);
     zt_settext(title_l, title);
     if (findbuf[0] && doc) snprintf(doc->find, sizeof doc->find, "%s", findbuf);
     if (doc) md_layout(doc, page->w > 0 ? colw() : 160 * zt_th.unit);
@@ -501,7 +503,7 @@ static void install(const char *src)
     struct ustat st;
     if (!*src) { info(ZTI_ERROR, 0, "Type the font file's path, or drop it here"); return; }
     if (sys_stat(src, &st) < 0) { info(ZTI_ERROR, 0, "%s: %s", src, zwhy("not found")); return; }
-    int ttf = ends(src, ".ttf") || ends(src, ".TTF"), amiga = ends(src, ".font");
+    int ttf = zext(src, ".ttf"), amiga = zext(src, ".font");
     if (!ttf && !amiga) { info(ZTI_ERROR, 0, "Not a font file: a .ttf (TrueType) or an Amiga .font"); return; }
     snprintf(job_src, sizeof job_src, "%s", src);
     snprintf(job_dir, sizeof job_dir, "%s/", ttf ? TTFDIR : AMIDIR);
@@ -699,13 +701,13 @@ static void on_drop(struct zt_win *w, const char *paths)
     char p[ZPATH_MAX];
     const char *nl = strchr(paths, '\n');
     snprintf(p, sizeof p, "%.*s", nl ? (int)(nl - paths) : (int)strlen(paths), paths);
-    if (ends(p, ".ttf") || ends(p, ".font")) {
+    if (zext(p, ".ttf") || zext(p, ".font")) {
         set_view(V_FONT);
         snprintf(instbuf, sizeof instbuf, "%s", p);
         inst_f->len = inst_f->cur = (unsigned short)strlen(instbuf);
         zt_draw(inst_f);
         install(p);
-    } else if (ends(p, ".md") || ends(p, ".txt")) {
+    } else if (zext(p, ".md") || zext(p, ".txt")) {
         list_add(V_DOC, strrchr(p, '/') ? strrchr(p, '/') + 1 : p, p, 0);
         open_item(V_DOC, nit[V_DOC] - 1, 1);
     }
@@ -822,13 +824,13 @@ int main(int argc, char **argv)
     else if (a < argc) {                /* a page by its name, or a file */
         int i = find_item(V_MAN, argv[a]);
         if (i >= 0) open_item(V_MAN, i, 0);
-        else if (ends(argv[a], ".ttf") || ends(argv[a], ".font")) {   /* a font file from Files: ready to install */
+        else if (zext(argv[a], ".ttf") || zext(argv[a], ".font")) {   /* a font file from Files: ready to install */
             set_view(V_FONT);
             snprintf(instbuf, sizeof instbuf, "%s", argv[a]);
             inst_f->len = inst_f->cur = (unsigned short)strlen(instbuf);
             info(ZTI_INFO, 0, "Install puts %s with the system's fonts", argv[a]);
         }
-        else if (argv[a][0] == '/' || ends(argv[a], ".md")) { list_add(V_DOC, argv[a], argv[a], 0); open_item(V_DOC, nit[V_DOC] - 1, 0); }
+        else if (argv[a][0] == '/' || zext(argv[a], ".md")) { list_add(V_DOC, argv[a], argv[a], 0); open_item(V_DOC, nit[V_DOC] - 1, 0); }
         else info(ZTI_ERROR, 0, "No manual page %s", argv[a]);
     }
     zt_step(0);

@@ -15,7 +15,7 @@ void zx_size_save(const char *prog, int w, int h);
 #include <stdarg.h>
 
 typedef unsigned char u8;
-static const char USAGE[] = "usage: zenith-mdview [-v] [-at X Y] [-size W H] FILE\n       zenith-mdview -K\n";
+static const char USAGE[] = "usage: zenith-mdview [-v] [-at X Y] [-size W H] [FILE]\n       zenith-mdview -K\n";
 #define ME "zenith-mdview"
 int zx_copy(const char *text);          /* (zx.c: the clipboard) */
 
@@ -208,8 +208,7 @@ static void link_follow(const char *l)
     snprintf(p, sizeof p, "%s%s%s", l[0] == '/' ? "" : doc->dir, l[0] == '/' ? "" : "/", l);
     char *h = strchr(p, '#');
     if (h) { snprintf(frag, sizeof frag, "%s", h + 1); *h = 0; }
-    const char *e = strrchr(p, '.');
-    if (e && (!strcmp(e, ".md") || !strcmp(e, ".markdown") || !strcmp(e, ".txt"))) {
+    if (zext(p, ".md") || zext(p, ".markdown") || zext(p, ".txt")) {
         if (open_doc(p, 1) == 0 && frag[0]) { int y = md_anchor(doc, frag); if (y >= 0) scroll_to(y - 2 * zt_th.unit); }
         return;
     }

@@ -1154,9 +1154,8 @@ static void out_to(const char *p)
     if (!p) return;
     x = strrchr(base_of(p), '.');
     snprintf(t, sizeof t, "%s%s", p, x ? "" : out_pdf ? ".pdf" : ".zsheet");
-    x = strrchr(base_of(t), '.');
     memset(&j, 0, sizeof j);
-    j.kind = out_pdf ? BGO_PDF : !strcmp(x, ".xlsx") ? BGO_XLSX : !strcmp(x, ".ods") ? BGO_ODS : BGO_ZSHEET;
+    j.kind = out_pdf ? BGO_PDF : zext(t, ".xlsx") ? BGO_XLSX : zext(t, ".ods") ? BGO_ODS : BGO_ZSHEET;
     bgout_fn (*start)(void) = (bgout_fn (*)(void))zpart_load(BUDGET_PART, &imp, &w);
     if (!start) { info(ZTI_ERROR, 0, "No report: " BUDGET_PART " %s (the package zenith-budget brings it)", w); return; }
     j.b = B;

@@ -175,25 +175,14 @@ static long gz_read(void *ctx, unsigned long off, void *buf, long n)
 }
 
 /* ---- kinds ---- */
-static int ends(const char *p, const char *e)
-{
-    u32 n = strlen(p), m = strlen(e);
-    if (n < m) return 0;
-    for (u32 i = 0; i < m; i++) {
-        char c = p[n - m + i];
-        if (c >= 'A' && c <= 'Z') c += 32;
-        if (c != e[i]) return 0;
-    }
-    return 1;
-}
 int az_kind_by_name(const char *p)
 {
-    if (ends(p, ".tar.gz") || ends(p, ".tgz")) return AZ_TGZ;
-    if (ends(p, ".tar")) return AZ_TAR;
-    if (ends(p, ".gz")) return AZ_GZ;
-    if (ends(p, ".zip")) return AZ_ZIP;
-    if (ends(p, ".lha") || ends(p, ".lzh")) return AZ_LHA;
-    if (ends(p, ".lzx")) return AZ_LZX;
+    if (zext(p, ".tar.gz") || zext(p, ".tgz")) return AZ_TGZ;
+    if (zext(p, ".tar")) return AZ_TAR;
+    if (zext(p, ".gz")) return AZ_GZ;
+    if (zext(p, ".zip")) return AZ_ZIP;
+    if (zext(p, ".lha") || zext(p, ".lzh")) return AZ_LHA;
+    if (zext(p, ".lzx")) return AZ_LZX;
     return AZ_NONE;
 }
 static int tar_header_ok(const u8 *h);
@@ -397,7 +386,7 @@ int az_open(struct azarc *a, const char *path)
                 const char *b = strrchr(path, '/');
                 snprintf(a->gzname, sizeof a->gzname, "%s", b ? b + 1 : path);
                 u32 l = strlen(a->gzname);
-                if (l > 3 && ends(a->gzname, ".gz")) a->gzname[l - 3] = 0;
+                if (l > 3 && zext(a->gzname, ".gz")) a->gzname[l - 3] = 0;
                 else snprintf(a->gzname + (l > 200 ? 200 : l), 20, ".out");
             }
         }
@@ -762,7 +751,7 @@ static int packed_already(const char *n)
 {
     static const char *const ext[] = { ".zip", ".gz", ".tgz", ".lha", ".lzh", ".lzx", ".png", ".jpg", ".jpeg", ".gif",
                                        ".mp3", ".ogg", ".xz", ".bz2", ".7z", ".zpk", 0 };
-    for (int i = 0; ext[i]; i++) if (ends(n, ext[i])) return 1;
+    for (int i = 0; ext[i]; i++) if (zext(n, ext[i])) return 1;
     return 0;
 }
 /* a folder is this function again for each member: AZW_DEPTH folders inside each other and no more (a level is 124
