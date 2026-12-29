@@ -599,7 +599,7 @@ static u32 lib_file(const char *name, int ours_only, u32 ver)
 /* a device of the runtime's own from a file (17.6), loaded once: OpenDevice's (gtimer.c) */
 u32 gx_dev_file(const char *name)
 {
-    static const char *const ours[] = { "clipboard.device", "console.device" };
+    static const char *const ours[] = { "clipboard.device", "console.device", "gameport.device" };
     for (u32 k = 0; k < sizeof ours / sizeof ours[0]; k++) {
         if (!name_is(name, ours[k]))
             continue;                   /* (only our devices: a library's name is never taken for one) */

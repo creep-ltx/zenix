@@ -4709,6 +4709,13 @@ Seen beside AmigaOS 3.1 with the same program (WordSearch and its `req.library`)
 program's `BufferPos` says (the start, when it says nothing), not at the text's end; `Text` with a count of -1 (counted by a register
 that `RawDoFmt` gives back unchanged) draws nothing. **Checks:** gcalls `text of -1`; the typed fields of the parts with windows.
 
+### 23.55 gameport.device (2026-12-29)
+`/lib/zine/libs/gameport.device` (`user/zine/libs/gameport.c`), loaded at the first `OpenDevice` as `clipboard.device` is: unit 1 the
+joystick in port 2, unit 0 the mouse as the active window has it; the controller's kind, the trigger, `GPD_READEVENT` for a
+direction, a button or the timeout, `AbortIO`. While a read waits, a vertical blank server looks at the port 50 times a second; else nothing
+runs. *Limits:* a kind another program set is not known (each program has the device to itself); the pointer is not taken from
+the desktop. **Checks:** gcalls `gameport`, `gameport time`.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given

@@ -489,6 +489,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/zgels.library", "/lib/zine/libs/zgels.library"),   # 23.24: Bobs and AnimObs
                          ("f", 0o644, "build:zlibs/tlayers.library", "/lib/zine/libs/tlayers.library"),   # d29 16.25: zine -t's layers
                          ("f", 0o644, "build:zlibs/lowlevel.library", "/lib/zine/libs/lowlevel.library"),   # 23.53: ports and keys
+                         ("f", 0o644, "build:zlibs/gameport.device", "/lib/zine/libs/gameport.device"),   # 23.55
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
                 # DESIGN D77: Zenith Mail and its launcher entry (the launcher lists what is installed)
                 "zenith-mail": [("f", 0o755, "build:zenith-mail.zx", "/bin/zenith-mail"),

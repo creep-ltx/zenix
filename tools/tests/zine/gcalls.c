@@ -1209,6 +1209,37 @@ static void check_lowlevel(void)
     ok("lowlevel time", e >= 0xE000 && e < 0x30000, e, 0);
     C(Sys, -414, _r[A1] = (u32)L);
 }
+/* (23.55) gameport.device: the joystick at rest: an event only for the timeout (10 fiftieths), an abort */
+static void check_gameport(void)
+{
+    static u8 e[22], ct = 3;
+    static u16 tr[4] = { 3, 10, 1, 1 }, tq[4];
+    static u32 a[3], b[3];
+    u8 *mp = (u8 *)C(Sys, -666), *io = (u8 *)C(Sys, -654, _r[A0] = (u32)mp, _r[D0] = 48), c2 = 9;
+    s32 od = (s32)C(Sys, -444, _r[A0] = (u32)"gameport.device", _r[D0] = 1, _r[A1] = (u32)io, _r[D1] = 0);
+    if (od) {
+        ok("gameport", 0, (u32)od, 0);
+        return;
+    }
+#define GP(cmd, p, n) (*(u16 *)(io + 28) = cmd, *(u32 *)(io + 36) = n, *(u32 *)(io + 40) = (u32)(p), C(Sys, -456, _r[A1] = (u32)io))
+    u32 none = GP(9, e, 22), s = GP(11, &ct, 1);
+    GP(10, &c2, 1), GP(13, tr, 8), GP(12, tq, 8);
+    ok("gameport", none == 1 && !s && c2 == 3 && tq[1] == 10 && tq[3] == 1, none, c2);
+    C(Dos, -192, _r[D1] = (u32)a);
+    u32 r = GP(9, e, 22);
+    C(Dos, -192, _r[D1] = (u32)b);
+    u32 t = (b[1] - a[1]) * 3000 + b[2] - a[2];
+    tr[1] = 0;
+    GP(13, tr, 8);
+    *(u16 *)(io + 28) = 9, *(u32 *)(io + 36) = 22, *(u32 *)(io + 40) = (u32)e;
+    C(Sys, -462, _r[A1] = (u32)io);
+    C(Dos, -198, _r[D1] = 5);
+    u32 early = C(Sys, -468, _r[A1] = (u32)io);
+    C(Sys, -480, _r[A1] = (u32)io);
+    s32 ab = (s32)C(Sys, -474, _r[A1] = (u32)io);
+    ok("gameport time", !r && e[4] == 2 && *(u16 *)(e + 6) == 0xFF && !*(u32 *)(e + 10) && t >= 8 && t <= 60 && !early && (signed char)ab == -2, t, (u32)ab);
+    C(Sys, -450, _r[A1] = (u32)io), C(Sys, -660, _r[A0] = (u32)io), C(Sys, -672, _r[A0] = (u32)mp);
+}
 static void check_lowkeys(void)         /* (gcalls over: only a desktop makes a window active) */
 {
     static u32 wt[] = { 0x80000064u, 20, 0x80000065u, 30, 0x80000066u, 120, 0x80000067u, 60, 0x80000089u, 1, 0 };
@@ -1365,6 +1396,7 @@ int gmain(void)
     check_traps();
     check_input();
     check_lowlevel();
+    check_gameport();
     static u32 cw[2];
     u32 steps = chipw(cw);
     ok("chip writes", steps == 10 && cw[1] == 10, steps, cw[1]);

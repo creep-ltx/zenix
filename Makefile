@@ -2314,7 +2314,7 @@ $(BUILD)/zlibs/tlayers.library: $(TLOBJS) user/zine/libs/tlayers.S user/zine/lib
 	$(TOOLPREFIX)ld -r -S --gc-sections -e _start -u tl_table -T user/zine/libs/libs.ld $(BUILD)/zlibs/tl-s.o $(TLOBJS) $(LIBGCC) -o $(BUILD)/zlibs/tlayers.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/tlayers.o $@
 # the runtime's devices from files (17.6: clipboard.device), built as the libraries are
-GUESTDEVS := clipboard console
+GUESTDEVS := clipboard console gameport
 $(BUILD)/zlibs/%.device: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
 	$(CC) $(ZLCF) -c $< -o $(BUILD)/zlibs/$*-c.o $(DEPTO) $(BUILD)/zlibs/$*-c.o.dep
