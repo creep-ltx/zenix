@@ -153,6 +153,7 @@ commit messages and the branch names.
 | D133 | **MicroKnight 7 x 7 in the text consoles**: 91 x 36 on PAL, the default since 2026-12-26; `console-font zenix-8x8` in `/etc/screen` is the old look | [d133-console-7x7.md](d133-console-7x7.md) |
 | D134 | An icon and font editor for Zenith, `zenith-pixel` | [d134-pixel.md](d134-pixel.md) |
 | D135 | The mouse's scroll wheel: read by the kernel, a step a key code to the window under the pointer | below |
+| D136 | A benchmark, `bench` | [d136-bench.md](d136-bench.md) |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -780,3 +781,7 @@ line being typed: at the prompt the wheel never brings back old commands. The co
 interrupt a frame. The classic desktop's terminal, files and show have it too.
 **Not done:** a setting for the rows a step, the wheel's press and
 sideways steps, scrolling while a button is held.
+
+## D136. A benchmark (the partner, 2026-12-29)
+`bench` grown into one program with an engine: self-calibrating runs, the best of five, every result and every time checked,
+a comparison with a stock A1200 or a saved run. A package of its own (it was in `zenix-tests`). docs/d136-bench.md.
