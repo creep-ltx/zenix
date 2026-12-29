@@ -553,6 +553,9 @@ static void check_gfx(void)
     apen(1), rect(0, 0, W - 1, H - 1);
     C(Gfx, -636, _r[A0] = tm, _r[D0] = 0, _r[D1] = 0, _r[A1] = (u32)rp, _r[D2] = 20, _r[D3] = 10, _r[D4] = 16, _r[D5] = 8, _r[D6] = 0xE0, _r[A2] = (u32)mk);
     ok("mask blit", px(19, 12) == 1 && px(20, 12) == 6 && px(23, 17) == 6 && px(24, 12) == 1 && px(20, 18) == 1 && px(20, 9) == 1, (u32)px(20, 12), (u32)px(24, 12));
+    u32 cp = *(u32 *)((u8 *)rp + 36);
+    C(Gfx, -60, _r[A1] = (u32)rp, _r[A0] = (u32)"minus", _r[D0] = 0xFFFF);
+    ok("text of -1", *(u32 *)((u8 *)rp + 36) == cp, cp, 0);
     C(Gfx, -990, _r[A0] = (u32)rp, _r[D0] = 5);
     ok("setmaxpen", rp[24] == 7, rp[24], 0);
     u8 v[18];

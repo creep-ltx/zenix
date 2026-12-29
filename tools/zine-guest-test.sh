@@ -1070,7 +1070,7 @@ hello_checks() {    # $1 the part
 calls_checks() {    # $1 the part
     for t in 'blitter calls keep registers' initstruct makefunctions semaphores traps dates 'date refused' yesterday readitem splitname namefromfh 'many files' 'locale patches' selectoutput \
         setfilesize parentoffh setfiledate links exall 'exall pattern' notify 'notify signal' 'notify wait' 'notify ended' checksignal segments runcommand packets \
-        'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' \
+        'pixel array written' 'pixel array read' 'pixel lines' 'chunky pixels' flood 'flood outline' bltpattern 'mask blit' 'text of -1' \
         setmaxpen 'sprites, views' 'topaz latin-1' fontextent getprefs battclock 'memory for DMA' MemList 'fast first' 'a task that computes' turns 'tc_Switch, tc_Launch' 'SetFont, DrawImage' CloseWorkBench 'names and bases' 'an active window' 'an old library' pr_SegList 'SetSR, GetCC' 'a short port' 'a lock given back twice' 'a small stack' 'a stack left' PackStructureTags AttachCxObj 'no Akiko' 'a woken task runs' 'vblank counter' 'freed in parts' 'rexx port' 'own layer' itemaddress 'line pattern' borders drawimage frame "window's pens" 'small window' "string's place" 'one picture' 'one picture kept' 'one picture again' 'under the bar' 'the bar stays' "by the window's BitMap" 'behind the bar' 'chip writes' 'chip reads' 'no A3000 chips' rootnode 'machine looked at' 'timer.device listed' 'battclock listed' \
         'mode flags' 'graphics base' 'monitor info' 'best mode' keymap 'layer scroll' \
         'window place' 'list callback' 'image keeps pens' \

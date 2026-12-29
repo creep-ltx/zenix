@@ -209,7 +209,7 @@ static void str_start(struct gw *g, u8 *gad, int px)
         memcpy(undo, buf, (u32)n + 1);
     }
     gx_gad_box(g, gad, &x, &y, &w, &h);
-    int pos = px < 0 ? n : P16(si, SI_DispPos) + (px - x) / 8;
+    int pos = px < 0 ? P16(si, SI_BufferPos) : P16(si, SI_DispPos) + (px - x) / 8;
     P16(si, SI_BufferPos) = (u16)(pos < 0 ? 0 : pos > n ? n : pos);
     P16(si, SI_NumChars) = (u16)n;
     g->agad = gad;

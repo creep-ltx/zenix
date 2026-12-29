@@ -8,7 +8,7 @@
 void g_RectFill(u8 *rp, s16 x0, s16 y0, s16 x1, s16 y1);
 u32 g_Text(u8 *rp, const u8 *str, u16 n)
 {
-    if (!rp)
+    if (!rp || n >= 0x8000)             /* (a count of -1 draws nothing on AmigaOS 3.1: req.library's, 23.54) */
         return 0;
     int x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y), h = P16(rp, 58), base = P16(rp, 62);
     u32 w = c_TextLength(rp, (const char *)str, n), r = 0;

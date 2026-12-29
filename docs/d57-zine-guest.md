@@ -4704,6 +4704,11 @@ takes the keyboard's interrupt from `ciaa.resource` and cannot work beside a des
   faster than 1.4 ms comes at 50 Hz, and only for who may play music (22); `GetLanguageSelection` says English; one interrupt of each kind.
 - **Checks:** gcalls `lowlevel ports`, `lowlevel interrupts`, `lowlevel time`, and with a desktop `lowlevel keys` (the stick at rest: no test moves one).
 
+### 23.54 A string gadget's cursor, a text of -1 characters (2026-12-29)
+Seen beside AmigaOS 3.1 with the same program (WordSearch and its `req.library`): `ActivateGadget` leaves the cursor where the
+program's `BufferPos` says (the start, when it says nothing), not at the text's end; `Text` with a count of -1 (counted by a register
+that `RawDoFmt` gives back unchanged) draws nothing. **Checks:** gcalls `text of -1`; the typed fields of the parts with windows.
+
 ## 24. A missing library or font: choose the file (2026-12-29)
 
 Approved by the partner the same day (docs/decisions.md). A program that needs a library or a font nobody has can be given
