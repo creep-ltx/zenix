@@ -160,6 +160,8 @@ check(any("(49 lines back)" in t for t in back), "the scrollback: two pages (24 
       "the title", back[-4:])
 check(any("lines back" not in t and "sh" in t for t in (m[m.index(back[-1]):] if back else [])), "and back to the live screen",
       m[-4:])
+check(any("(9 lines back)" in t for t in back) and any("(3 lines back)" in t for t in back),
+      "the mouse's wheel: three steps back 9 lines, two forward 3 lines back (then to the end)", back[-4:])
 V = {n: load_dump(os.path.join(OUT, n + ".raw"), 800, 600, 4) for n in ("v-before", "v-1", "v-back", "v-live")}
 Lv = layout_for("v-1")
 if all(v is not None for v in V.values()) and Lv:
@@ -170,7 +172,7 @@ if all(v is not None for v in V.values()) and Lv:
     check((rows(V["v-1"], 1, R) == rows(V["v-before"], 0, R - 1)).all() and not (rows(V["v-1"], 0, 1) == rows(V["v-before"], 0, 1)).all(),
           "a line back: the screen's rows one row lower, pixel for pixel (copied), the line above drawn")
     check((rows(V["v-live"], 0, R) == rows(V["v-before"], 0, R)).all(),
-          "paged back 49 lines and forward again: every pixel of the cells as before")
+          "paged back 49 lines and forward again, and by the wheel: every pixel of the cells as before")
     check(not (rows(V["v-back"], 0, R) == rows(V["v-before"], 0, R)).all(), "paged back: other lines on view")
 else:
     check(False, "the scrollback's dumps", [k for k, v in V.items() if v is None])

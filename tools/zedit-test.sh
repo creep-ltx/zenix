@@ -94,6 +94,7 @@ if [ -n "$ZE_SCRIPT" ]; then cp "$ZE_SCRIPT" "$D/s1.txt"; else
     printf 'run /bin/zenith-edit -v -n /root/ze/big.txt\nsleep 5000\n'
     K 0x4D 1000 0x64; K 0x4D 1000 0x64; K 0x4D 1000 0x63
     printf 'sleep 2000\nmoveto 790 590\nsleep 300\ndump /root/ze/big.raw\n'
+    printf 'moveto 400 300\nwheel -2\nsleep 300\nwheel 1\nsleep 300\n'       # (D135)
     K 0x10 300 0x63
     # a line far wider than the window (found on the PiStorm 2026-12-22: its text past the server's range made the
     # server refuse the rest of the batch, and the window below the line stayed undrawn)

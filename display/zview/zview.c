@@ -1093,6 +1093,7 @@ static void rotate(int d)
     base_start(bw, bh);
     dirty |= DR_ALL;
 }
+static int zoom_x = -1, zoom_y;         /* the wheel's place: zoomed about it (-1: the middle) */
 static void act(int a)
 {
     msg[0] = 0;
@@ -1111,7 +1112,7 @@ static void act(int a)
         if (a == A_IN) { for (k = 0; k < n && steps[k] <= z; k++) ; z = k < n ? steps[k] : steps[n - 1]; }
         else { for (k = n - 1; k >= 0 && steps[k] >= z; k--) ; z = k >= 0 ? steps[k] : 32; }
         zfit = 0;
-        set_zoom(z, pvx + pvw / 2, pvy + pvh / 2);
+        set_zoom(z, zoom_x >= 0 ? zoom_x : pvx + pvw / 2, zoom_x >= 0 ? zoom_y : pvy + pvh / 2);
         break;
     }
     case A_ACTUAL: zfit = 0; set_zoom(1024, pvx + pvw / 2, pvy + pvh / 2); break;
@@ -1147,6 +1148,12 @@ static void key(const struct dpyev *e)
     if (e->code & 0x80)
         return;
     int k = keys_code(e);
+    if (keys_wheel(e)) {                /* (D135) closer and further, about the pointer */
+        if (e->x >= pvx && e->x < pvx + pvw && e->y >= pvy && e->y < pvy + pvh) { zoom_x = e->x; zoom_y = e->y; }
+        act(keys_wheel(e) < 0 ? A_IN : A_OUT);
+        zoom_x = -1;
+        return;
+    }
     if (!k)
         return;
     const struct kbind *b;

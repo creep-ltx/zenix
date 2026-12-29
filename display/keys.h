@@ -48,6 +48,12 @@ int keys_load(struct keyset *ks, const char *def, unsigned deflen, const char *p
 int keys_prefix(const struct keyset *ks, int k);               /* k starts a two-key binding */
 const struct kbind *keys_find(const struct keyset *ks, int k1, int k2);
 int keys_code(const struct dpyev *e);                           /* a key event -> a key code (0: none) */
+/* (D135) the mouse's wheel, sent to the window under the pointer: rows to go down (3 a step), up negative; 0: not it
+ * (0x7A up, 0x7B down: NewMouse's codes on AmigaOS) */
+static inline int keys_wheel(const struct dpyev *e)
+{
+    return e->type != EV_KEY ? 0 : e->code == 0x7A ? -3 : e->code == 0x7B ? 3 : 0;
+}
 void keys_name(int k, char *o);                                 /* a key code -> its name (12 bytes) */
 /* a key name with modifiers, "<S-A-Return>" (docs/audit-2026-11-23-one-system.md OS-30: the desktop's global keys in
  * the same names): S Shift, C Ctrl, A the left Amiga key, RA the right one, M Alt; the key's own name (Return, Left,

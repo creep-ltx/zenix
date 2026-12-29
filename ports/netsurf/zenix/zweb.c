@@ -552,6 +552,7 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
     if (!G || !G->bw)
         return 0;
     int px, py;
+    if (keys_wheel(e)) { scroll_to(G->sx, G->sy + keys_wheel(e) * zt_px(5)); return 1; }      /* (D135) */
     page_pt(e, &px, &py);
     if (e->type == EV_BUTTON) {
         bool up = (e->code & 0x80) != 0;

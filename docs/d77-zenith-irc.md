@@ -146,5 +146,5 @@ is connected; memory: the scrollback (500 lines a window at about 80 bytes) plus
 - **Tests:** `tools/host/irc-test.sh` (units: the opt-ins, the queue, `tools/host/zirc-fmt-test.c`; sessions as
   before) and `tools/zirc-test.sh` (FS-UAE, section 8): 21 checks pass, the root clean after. `tools/irc-ns.py`
   takes `IRC_FAKE_SASL` for SASL on both fake servers. Screenshots: OUT/zi-*.png.
-- **Left for later:** a scroll bar and the mouse wheel's place (Shift+Up/Down read back); the member list beyond what
+- **Left for later:** a scroll bar (Shift+Up/Down and the mouse's wheel read back); the member list beyond what
   fits ("and N more"); links opened (no browser yet); DCC, logs, IRCv3 extras; never on a real card.

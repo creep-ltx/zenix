@@ -792,7 +792,7 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
 | wait window/task/file/change/still/up | all (the client's polling of windows, ps, get, sum) |
 | sum [--since] | the desktop's RGB or the console's pens |
 | mouse move/click/doubleclick/down/up, the right and middle buttons | the desktop's pointer; buttons held across commands; the right button holds Zenith's menus |
-| mouse wheel | the raw keys 0x7A/0x7B reach the focused program; Zenix's programs do not scroll by them yet |
+| mouse wheel | the raw keys 0x7A/0x7B: the window under the pointer scrolls (DESIGN D135) |
 | key type / press | type through the keymap in effect on the desktop (the console's tty in text); press as raw keys |
 | input (batches) | keys, characters and the mouse, timed; a modifier held by its key events is the click's qualifier |
 | ui list/menus/click/set/menu/front | Zenith's kit (buttons, check boxes, radio buttons, fields, lists and grids with their rows, sliders, tabs), Zenith's panel and every Zenith frame's gadgets (close, minimize, maximize, the title bar, the size corner: `RM_GADGETS`, docs/d70-zenith.md 29); every program's menus and the Zenith menu by name; front as a click |
@@ -842,8 +842,7 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
   from 2026-11-28, always since). The connection takes the usual 60 s once the daemon answered.
 - **Not built:** snoop (no system-call trace), clip and the live view (Zenith's clipboard and a pixel stream are
   later items), health's temperatures and Emu68 counters (no mailbox call for programs; supervisor MOVECs), widgets
-  of programs outside Zenith's kit (classic programs' menus are listed; zenith-settings draws its own rows), the
-  mouse wheel (nothing in Zenix reads 0x7A/0x7B), a program's own screen (grab shows the desktop behind it, and
+  of programs outside Zenith's kit (classic programs' menus are listed; zenith-settings draws its own rows), a program's own screen (grab shows the desktop behind it, and
   says so).
 - **A held service port starts its server when called (D11):** `display`'s port exists while no server runs, so the
   OS layer first looks for a `displayd*` process (as screenprefs does) and never calls a port that would start the

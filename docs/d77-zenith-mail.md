@@ -165,5 +165,4 @@ brief asked, plus the core that mail also carries.
   cannot be selected either.
 - The name lookup holds the window (above). A message list over a few hundred rows is sorted on the 68k at each read
   of the index (Shell's sort).
-- Mouse wheel scrolling of the reading pane: the kit passes only the left button to a canvas.
 - Never run on a real Amiga.

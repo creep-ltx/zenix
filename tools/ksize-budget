@@ -280,7 +280,7 @@ mem       6800    252
 ide       5050    560
 emmc      5350    640
 floppy    4950    160
-input      600     32
+input     1050     32
 audio      700     36
 a3000     2400    100
 blk        460     16
@@ -345,5 +345,7 @@ embed    55000      0
 # 2026-12-29 (d57 22.2: a guest's next interrupt before anything else): signal 4,600 -> 4,650, TOTAL as it was.
 # 2026-12-29 (d57 23.38, GUEST_TICKS: the clock without a system call): proc 20,250 -> 20,350, TOTAL 278,000 -> 278,200.
 # 2026-12-29 (d57 23.47: a guest's stray reads shown as empty): signal 4,650 -> 4,850, TOTAL 278,200 -> 278,400.
-TOTAL   278400
+# 2026-12-29 (D135: the mouse's scroll wheel, asked at the vertical blank, read by CIA-A's timer B): input 600 -> 1,050
+# (1,036), TOTAL 278,400 -> 278,900; the RAM floppy's RAM disk 606 -> 605 KB for its ROOM.
+TOTAL   278900
 ROOM       800

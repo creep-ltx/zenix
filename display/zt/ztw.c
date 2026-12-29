@@ -608,13 +608,9 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
                 z->press = w;
                 ztw_drawsub(w, 1);
             } else {
-                int ot = w->top;
+                int ot = w->top, range = w->count - trows(w);   /* (a page; the choice stays, seen or not) */
                 w->top += y < ty ? -trows(w) : trows(w);
-                int v = w->value;
-                table_show(w);
-                w->value = v;
-                if (w->top > w->count - trows(w)) w->top = w->count - trows(w);
-                if (w->top < 0) w->top = 0;
+                w->top = w->top < 0 ? 0 : w->top > range ? range : w->top;
                 if (w->top != ot) zt_draw(w);
             }
             return;
@@ -753,6 +749,21 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
         zt_draw(w);
     } else if (w->kind == ZW_CANVAS && w->input)
         w->input(w, e);
+}
+void ztw_wheel(struct zt_w *w, const struct dpyev *e, int d)
+{
+    if (w->kind == ZW_SHEET) ZTS(w)->key(w, 0, e);      /* (a program's older sheet: key 0, nothing) */
+    else if (w->kind == ZW_CANVAS && w->xflags & ZWX_DOC) doc_scroll(w, w->top + d * zt_font[ZF_UI].height);
+    else if (w->kind == ZW_CANVAS && w->input) w->input(w, e);
+    else if (w->kind == ZW_TABLE) {
+        int ot = w->top, range = w->count - trows(w), top = ot + d;
+        top = top > range ? range : top;
+        w->top = top < 0 ? 0 : top;
+        if (w->hot) w->down = 0;
+        if (w->top == ot) return;
+        if (zt__scroll(w, w->x + 1, tright(w) - w->x - 1, w->y + 1 + head_h(), T.row, trows(w), ot)) ztw_drawsub(w, 1);
+        else zt_draw(w);
+    }
 }
 int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
 {

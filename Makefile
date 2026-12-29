@@ -315,7 +315,8 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # 608 since the second screen (2026-12-28, D14 12).
 # 607 since D57 23.21 (2026-12-28, the blitter's registers noted for the guest: 0.4 KB).
 # 606 since D57 23.33 (2026-12-28, a guest's writes to Paula's registers done for it: 0.4 KB).
-RAMDISK_K := 606
+# 605 since 2026-12-29 (DESIGN D135, the mouse's wheel: 450 bytes of kernel.bin).
+RAMDISK_K := 605
 # 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
 # the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
@@ -438,8 +439,8 @@ $(BUILD)/zenix-ram.adf: $(BUILD)/bootblock.bin $(BUILD)/kernel.bin $(BUILD)/root
 # are not on it (mkdir is: the way back, zinstall --undo, asks for it). mke2fs needs 12 KB free while it fills the image.
 INSTALLAPPS := init login sh ls cat echo sync mount umount mkdir mkfs_ext2 mkfs_zenixfs fsck_ext2 fsck_zenixfs fdisk reboot zfsd zinstall
 # 606 since 2026-12-27 (dmesg left out: the kernel had outgrown disk 1 again, seen only by the nightly's zinstall-test).
-# 605 since 2026-12-28 (D57 23.33). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
-RAMDISK_INSTALL_K := 605
+# 605 since 2026-12-28 (D57 23.33), 604 since 2026-12-29 (D135). Always smaller than RAMDISK_K: then a kernel that fits the RAM floppy (every build checks that) fits disk 1 too.
+RAMDISK_INSTALL_K := 604
 ifneq ($(shell [ $(RAMDISK_INSTALL_K) -lt $(RAMDISK_K) ] && echo y),y)
 $(error RAMDISK_INSTALL_K ($(RAMDISK_INSTALL_K)) must be below RAMDISK_K ($(RAMDISK_K)): the install floppy holds the same kernel)
 endif

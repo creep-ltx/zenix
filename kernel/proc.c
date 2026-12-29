@@ -1856,7 +1856,7 @@ void fpu_fault(u32 fv)
     }
     irq_restore(s);
 }
-/* D57 22: CIA-A's timer B, which Zenix does not use, is one guest's: its interrupt (gtimer_isr, level 2) as SIGVTALRM */
+/* D57 22: CIA-A's timer B, which Zenix uses only for the wheel, is one guest's: its interrupt (gtimer_isr, level 2) as SIGVTALRM */
 static struct proc *gt_proc;
 #pragma GCC push_options
 #pragma GCC optimize("Os")
@@ -1868,9 +1868,10 @@ static void gtimer_off(struct proc *p)
     CIAA(CIA_CRB) = 0;
     gt_proc = 0;
 }
+int gtimer_busy(void) { return gt_proc != 0; }
 void gtimer_isr(void)
 {
-    if (gt_proc)
+    if (!input_wheel_isr() && gt_proc)  /* (between guests the mouse's wheel has the timer: D135) */
         sig_send(gt_proc, SIGVTALRM);
 }
 /* out of a server call's wait (not one that loads a service), and, for a guest that may have the chips, before every
@@ -1904,6 +1905,7 @@ static long gtimer_set(struct proc *c, u32 a)
     if (--a) {
         if (a < 999 || a > 65535)
             return -EINVAL;
+        input_wheel_isr();              /* (a question to the wheel ends) */
         CIAA(CIA_TBLO) = (u8)a;         /* (running: the new length from the next round on, as a program's own write) */
         CIAA(CIA_TBHI) = (u8)(a >> 8);
         if (gt_proc != c)

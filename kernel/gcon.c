@@ -44,6 +44,8 @@
 #define G_SHOWN 1               /* the grabbed console is shown: the server has the screen and the blitter */
 #define G_RELEASING 2           /* asked to let go (GEV_RELEASE), until CON_GACK or the deadline */
 #define G_HZ 100
+#define WHEEL_UP 0x7A           /* D135: the mouse's wheel, a step each: GEV_KEY codes no keyboard sends (NewMouse's), no */
+#define WHEEL_DOWN 0x7B         /* character, never "up"; the display server gives them to the window under the pointer */
 
 struct gcon {
     struct file *file;          /* the descriptor CON_GRAB gave */
@@ -565,6 +567,7 @@ void gcon_vblank(void)
         g->py = (short)(g->fy >> 8);
         sprite_pos(g);
     }
+    input_wheel_ask(gtimer_busy());
     g->bdown |= (u16)(bq & ~g->btn);
     g->bup |= (u16)(g->btn & ~bq);
     if (dx || dy || bq != g->btn || (g->state == G_RELEASING && (s32)(ticks - g->deadline) >= 0)) {
@@ -610,9 +613,11 @@ void gcon_work(void)
         push(g, GEV_POINTER, 0, kbd_qual() | b2, x, y, 0, 0);
         g->lbtn = b2;
     }
+    u16 q = kbd_qual() | b;
+    for (int n = input_wheel(); n; n += n > 0 ? -1 : 1)        /* D135: a key without a character, as NewMouse's */
+        push(g, GEV_KEY, n > 0 ? WHEEL_UP : WHEEL_DOWN, q, x, y, 0, 0);
     if (x == g->lx && y == g->ly && b == g->lbtn)
         return;
-    u16 q = kbd_qual() | b;
     if (g->head != g->tail) {           /* merged into the newest unread record when nothing else changed */
         struct ugevent *e = &g->q[(g->head + GQN - 1) % GQN];
         if (e->type == GEV_POINTER && e->qual == q) {

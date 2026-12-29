@@ -911,21 +911,27 @@ static void draw_tabs(void)
         x += w;
     }
 }
+static int sbdrag = -1;                 /* the scroll bar's thumb held: the press's place in it */
+static int sb_geom(int *ty)             /* the thumb: its place, its length (0: it all shows) */
+{
+    u32 nl = eb_lines(&D->b);
+    if (nl <= (u32)nrow) return 0;
+    int len = (int)((long)th * nrow / (long)nl);
+    if (len < 2 * U + 4) len = 2 * U + 4;
+    *ty = ty0 + (int)((long)(th - len) * D->top / (long)(nl - 1));
+    return len;
+}
 static void draw_sbar(void)
 {
     u32 nl = eb_lines(&D->b);
-    unsigned k = hmix(hmix(hmix(3, D->top), nl), (unsigned)(nrow + H * 7 + W));
+    unsigned k = hmix(hmix(hmix(3 + (sbdrag >= 0), D->top), nl), (unsigned)(nrow + H * 7 + W));
     if (k == sbk && !dirty) return;
     sbk = k;
     int x = W - sbw, y = ty0;
     zt_fill(win, x - U, y, U, th, C(ZC_FIELD));
     zt_part(win, ZP_TRACK, x, y, sbw, th);
-    if (nl > (u32)nrow) {
-        int len = (int)((long)th * nrow / (long)nl);
-        if (len < 2 * U + 4) len = 2 * U + 4;
-        int ty = y + (int)((long)(th - len) * D->top / (long)(nl - 1 > 0 ? nl - 1 : 1));
-        zt_part(win, ZP_THUMB, x, ty, sbw, len);
-    }
+    int ty, len = sb_geom(&ty);
+    if (len) zt_part(win, sbdrag >= 0 ? ZP_THUMB_H : ZP_THUMB, x, ty, sbw, len);
 }
 static const char *fieldtxt(int f) { return f == 1 ? fstr : f == 2 ? rstr : gstr; }
 static void draw_bar(void)
@@ -2048,7 +2054,15 @@ static void key(const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;
-    int k = keys_code(e);
+    int k = keys_code(e), d = keys_wheel(e);
+    if (d) {                            /* (D135) the text scrolls, the cursor stays */
+        u32 nl = eb_lines(&D->b);
+        if (d < 0) D->top = D->top > (u32)-d ? D->top + d : 0;
+        else if (nl > (u32)nrow) D->top = D->top + d < nl ? D->top + d : nl - 1;
+        D->tsub = 0;
+        if (verbose) dprintf(1, "zenith-edit: wheel: line %u on top\n", D->top + 1);
+        return;
+    }
     if (!k) return;
     key_t = sys_ticks();
     if (bar && bfield) { bar_key(k, e); return; }
@@ -2170,7 +2184,7 @@ static void click(const struct dpyev *e)
         return;
     }
     if (b != 1) return;
-    if (!down) { mdown = 0; return; }
+    if (!down) { mdown = 0; sbdrag = -1; return; }
     if (y < tbh && x >= tools_x()) {   /* a tool */
         int i = (x - tools_x()) / (zt_th.control + U / 2);
         if (i >= 0 && i < NTOOL) act(tools[i].act);
@@ -2211,11 +2225,13 @@ static void click(const struct dpyev *e)
         if (i >= 0 && i < nout) err_go(i);
         return;
     }
-    if (x >= W - sbw && y >= ty0 && y < ty0 + th) {      /* the scroll bar: a page, or the thumb's place */
-        u32 nl = eb_lines(&D->b);
-        u32 t = (u32)((long)(y - ty0) * (long)nl / (th > 0 ? th : 1));
-        D->top = t > (u32)nrow / 2 ? t - (u32)nrow / 2 : 0;
-        if (D->top >= nl) D->top = nl ? nl - 1 : 0;
+    if (x >= W - sbw && y >= ty0 && y < ty0 + th) {      /* the scroll bar: the thumb held, or a page */
+        u32 nl = eb_lines(&D->b), pg = nrow > 2 ? (u32)nrow - 1 : 1;
+        int ty, len = sb_geom(&ty);
+        if (!len) return;
+        if (y >= ty && y < ty + len) { sbdrag = y - ty; return; }
+        if (y < ty) D->top = D->top > pg ? D->top - pg : 0;
+        else D->top = D->top + pg < nl ? D->top + pg : nl - 1;
         D->tsub = 0;
         return;
     }
@@ -2248,6 +2264,15 @@ static void motion(const struct dpyev *e)
         int i = e->x >= ox && e->x < ox + ow && e->y >= oy + U && e->y < oy + oh - U ? (e->y - oy - U) / zt_th.row : -1;
         if (i >= 6) i = -1;
         if (i != ohot) { ohot = i; draw_overlay(); }
+        return;
+    }
+    if (sbdrag >= 0) {
+        int ty, len = sb_geom(&ty);
+        long nl = (long)eb_lines(&D->b), t;
+        if (!len || !(e->qual & GQ_LBUTTON)) { sbdrag = -1; return; }
+        t = th > len ? (long)(e->y - sbdrag - ty0) * (nl - 1) / (th - len) : 0;
+        D->top = t < 0 ? 0 : t > nl - 1 ? (u32)(nl - 1) : (u32)t;
+        D->tsub = 0;
         return;
     }
     if (!mdown || !(e->qual & GQ_LBUTTON)) { mdown = 0; return; }

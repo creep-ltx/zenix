@@ -66,6 +66,11 @@ DESCRIPTION
     typed runs as a command line), Esc closes it. Its programs are the
     .app files in /usr/share/zenith/apps, each shown with its icon.
 
+    The mouse's wheel (a wheel mouse for the Amiga's mouse port that
+    speaks the Cocolino protocol: the laser tank mouse, the EZ-Mouse)
+    scrolls the list, page or text under the pointer, also in a window
+    without the keys. AmigaOS programs get it as NewMouse's key codes.
+
     The desktop shows the theme's wallpaper: a gradient or a tile, and a
     picture along the bottom of the screen (hills in Daylight, a floor to
     the horizon in Heritage, the city's edge in the rain in Undercity).

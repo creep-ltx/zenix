@@ -1737,9 +1737,10 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
                 w->down = 1;
                 drag_dy = y - ty;
                 zt_draw(w);
-            } else {                    /* a page up or down */
+            } else {                    /* a page up or down (the choice stays where it is: list_show would pull the view back) */
+                int range = w->count - rows;
                 w->top += y < ty ? -rows : rows;
-                list_show(w);
+                w->top = w->top < 0 ? 0 : w->top > range ? range : w->top;
                 zt_draw(w);
                 z->press = 0;
             }
@@ -1926,6 +1927,31 @@ int zt__field_key(struct zt_w *w, int k, const struct dpyev *e)
     w->cur = (unsigned short)(c > w->len ? w->len : c);
     edited(w);
     return 1;
+}
+/* (D135) the mouse's wheel over the window: what is under the pointer scrolls, the choice and the keys stay */
+static void wheel(struct zt_win *z, const struct dpyev *e, int d)
+{
+    struct zt_w *w = z->press ? 0 : hit(z->root, e->x, e->y);
+    if (!w || w->flags & ZWF_OFF) return;
+    if (w->kind >= ZW_TABLE) { ztw_wheel(w, e, d); return; }
+    if (w->kind != ZW_LIST && w->kind != ZW_GRID) return;
+    int rows, range, top;
+    if (w->kind == ZW_GRID) {           /* (its rows are tall: one a step) */
+        int cols = grid_cols(w);
+        rows = grid_rows(w);
+        range = (w->count + cols - 1) / cols - rows;
+        d = d < 0 ? -1 : 1;
+    } else {
+        rows = (w->h - 2) / zt_th.row;
+        range = w->count - rows;
+    }
+    top = w->top + d;
+    top = top > range ? range : top;
+    top = top < 0 ? 0 : top;
+    if (top == w->top) return;
+    w->top = top;
+    if (w->hot) w->down = 0;
+    zt_draw(w);
 }
 static void key(struct zt_win *z, const struct dpyev *e)
 {
@@ -2272,9 +2298,12 @@ static void event(struct dpyev *e)
         else
             release(z, e->x, e->y);
         break;
-    case EV_KEY:
-        key(z, e);
+    case EV_KEY: {
+        int d = keys_wheel(e);
+        if (d) wheel(z, e, d);
+        else key(z, e);
         break;
+    }
     case EV_CLOSE:
         if (z->close) z->close(z);
         else zt_quit();

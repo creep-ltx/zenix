@@ -63,7 +63,7 @@ DESCRIPTION
     it; a middle click or Ctrl+click opens it in a new tab; Shift+click
     downloads it. The page scrolls with the arrows, Shift+Up and
     Shift+Down (a screen), Space, Ctrl+Up and Ctrl+Down (the top, the
-    end) and the scroll bar.
+    end), the mouse's wheel and the scroll bar.
 
     Keys (the defaults; all of them can be changed in the keys file):
     Alt+Left, Alt+Right back and forward; Ctrl+L the address field, its

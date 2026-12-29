@@ -30,6 +30,8 @@ DESCRIPTION
     - Scrollback: 1,000 lines a tab. Moving the view copies what stays and
       draws only the lines that come into it. The window's title says how
       far back the view is; a key that goes to the program brings it back.
+      The mouse's wheel moves it too; a full-screen program (an editor,
+      less) gets the up and down arrows from the wheel instead.
     - Copy and paste: a selection made with the left mouse button (a
       double click: a word) is copied to the session's clipboard at once,
       shared by every Zenith program; the middle button or Right

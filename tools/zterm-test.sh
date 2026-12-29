@@ -89,7 +89,8 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     printf 'run /bin/sh /root/zt/r-smooth.sh\nsleep 30000\n'
     printf 'moveto 790 590\ndump /root/zt/v-before.raw\nkey 0x4C 0x60\nsleep 600\nmoveto 790 590\ndump /root/zt/v-1.raw\n'
     printf 'key 0x4C 0x67\nsleep 800\nkey 0x4C 0x67\nsleep 800\nmoveto 790 590\ndump /root/zt/v-back.raw\n'
-    printf 'key 0x4D 0x67\nsleep 600\nkey 0x4D 0x67\nsleep 600\nkey 0x4D 0x60\nsleep 600\nmoveto 790 590\ndump /root/zt/v-live.raw\n'
+    printf 'key 0x4D 0x67\nsleep 600\nkey 0x4D 0x67\nsleep 600\nkey 0x4D 0x60\nsleep 600\n'
+    printf 'moveto 400 300\nwheel -3\nsleep 400\nwheel 2\nsleep 400\nwheel 2\nsleep 400\nmoveto 790 590\ndump /root/zt/v-live.raw\n'    # (D135)
     printf 'run /bin/sh /root/zt/r-topaz.sh\nsleep 30000\n'
     printf 'run /bin/sh /root/zt/r-term.sh\nsleep 30000\n'
     logout

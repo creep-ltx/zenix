@@ -1378,7 +1378,15 @@ static void key(const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;
-    int k = keys_code(e);
+    int k = keys_code(e), d = keys_wheel(e);
+    if (d) {                            /* (D135) the view scrolls, the cursor stays */
+        int ot = top, mx = nrows_all() - rows;
+        top += is_list() ? d : d / 3;
+        if (top > mx) top = mx;
+        if (top < 0) top = 0;
+        if (top != ot) view_scrolled(ot);
+        return;
+    }
     if (!k)
         return;
     if (filter_on) {                    /* the filter field has the keys it can use */

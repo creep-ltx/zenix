@@ -393,7 +393,7 @@ EOS
         grep -a -q '^zdesk-card off [*]$' "$OUT/$n-prefs.txt" && grep -a -q '^screenprefs: video.*, zdesk-card off$' "$OUT/$n-prefs.txt"
     check "login: screenprefs zdesk-card: listed, refused without -s (it counts from the next start), saved in /etc/screen" $?
     st() { grep -a -m1 "^zl-$1 " "$L"; }
-    is() { [ "$(st "$1")" = "zl-$1 $2" ]; check "login: $3 ($(st "$1"))" $?; }
+    is() { [ "$(st "$1")" = "zl-$1 $2" ]; got=$?; check "login: $3 ($(st "$1"))" $got; }
     is greeter "servers=1 card=1 zdesk=0 zenith=0" "the login screen on the card"
     is desk "servers=2 card=1 zdesk=1 zenith=0" "zdesk-card off: guest's zdesk on the chipset, by a display server of its own"
     is back "servers=3 card=2 zdesk=0 zenith=0" "Log out: the login screen on the card again"

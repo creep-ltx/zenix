@@ -20,7 +20,7 @@ check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi;
 # the one list: every ZC_ macro's "name", "value" is a "#name value" line of /etc/colors, and no other line is
 a=$(sed -n 's/^#define ZC_[A-Z]* *"\([a-z]*\)", "\([0-9;]*\)".*/\1 \2/p' user/zcolors.h | sort)
 b=$(sed -n 's/^#\([a-z]*\) \([0-9;]*\)$/\1 \2/p' rootfs/etc/colors | sort)
-[ -n "$a" ] && [ "$a" = "$b" ]; check "user/zcolors.h and rootfs/etc/colors list the same $(echo "$a" | wc -l) names and defaults" $?
+[ -n "$a" ] && [ "$a" = "$b" ]; got=$?; check "user/zcolors.h and rootfs/etc/colors list the same $(echo "$a" | wc -l) names and defaults" $got
 
 make -s BUILD=$BD all >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1 || { echo "build failed"; exit 1; }

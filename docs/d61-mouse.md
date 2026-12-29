@@ -168,8 +168,7 @@ chosen colour, the three colours change with their gadgets, and Save writes the 
 the settings. The window's parts shared with deskprefs (the rows, the four buttons, the message line, the keys)
 moved to `display/lib/prefswin.c`, so the screen-mode settings program to come uses the same.
 
-No wheel: the kernel reads no wheel (a NewMouse wheel on AmigaOS comes from a driver turning the mouse's extra lines
-into key codes; Zenix has none), so there is no scroll-wheel setting yet.
+The wheel came later (DESIGN D135, 2026-12-29); it has no setting.
 
 ## 8. Measurements after (FS-UAE, the stock A1200's 68020; emulator figures, for the comparison only)
 
@@ -224,6 +223,5 @@ into key codes; Zenix has none), so there is no scroll-wheel setting yet.
   new speed. The desktop's tests write `speed 200` beside it, so their clicks still count two pixels a count.
   Interlaced, the pointer now reaches the last line (511), not only the even ones (lace-test checks a click there);
   the Zenix menu has a Mouse line after Preferences (zdesk-test's About is one item lower).
-- **Not done:** the login screen applies no file (displayd's defaults: 100%, low, normal, 0.5 s, the arrow); no wheel
-  (section 7); a long single request on a card still holds the pointer (section 8); a pointer of more than 16 x 16
+- **Not done:** the login screen applies no file (displayd's defaults: 100%, low, normal, 0.5 s, the arrow); a long single request on a card still holds the pointer (section 8); a pointer of more than 16 x 16
   or 3 colours (sprite 0's size); loading an AmigaOS Pointer.prefs file.

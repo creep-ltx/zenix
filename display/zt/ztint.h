@@ -43,6 +43,7 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl);
 void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e);     /* while w is pressed */
 void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e);
 int ztw_key(struct zt_win *z, struct zt_w *w, int k, const struct dpyev *e);  /* -> 1 taken */
+void ztw_wheel(struct zt_w *w, const struct dpyev *e, int d);     /* (D135) d rows down, up negative */
 void ztw_tick(struct zt_w *root);               /* inline bars whose time is up hidden */
 
 /* the sheet grid's (D127, ztsheet.c), for ZW_SHEET. Its code is the program's (ztsheet.h), so the kit reaches it by the

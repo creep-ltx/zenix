@@ -31,8 +31,10 @@ DESCRIPTION
     the selection, a double click selects a word, a triple click the
     line, dragging selects (by words or lines after a double or triple
     click); the right button opens a menu (Undo, Cut, Copy, Paste,
-    Select all, Find). A file dropped from zenith-files opens in a new
-    tab; a double click on a text file in zenith-files opens it here.
+    Select all, Find). The wheel scrolls; a click in the scroll bar beside
+    its thumb goes a page on, the thumb is dragged. A file dropped from
+    zenith-files opens in a new tab; a double click on a text file in
+    zenith-files opens it here.
 
     Find (Ctrl-F) and Replace (Ctrl-H or Ctrl-R) open a bar under the
     text, not a window: what is typed is found as it is typed, every
@@ -121,8 +123,8 @@ NOTES
     theme (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At
     most 16 files are open. The output pane keeps its last 400 lines; at
     most 24 errors are marked. Not built: a side panel of the folder's files
-    (the Open window and the tabs do that), the mouse wheel (Zenix has none
-    yet). Times on a PiStorm A1200's card: docs/d70-zenith.md section 31.
+    (the Open window and the tabs do that). Times on a PiStorm A1200's card:
+    docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), zenith-term(1), tcc(1), make(1), edit(1)

@@ -18,7 +18,8 @@ DESCRIPTION
 
     The picture is fitted into the window (made smaller, never larger),
     or shown at any zoom from 3 % to 800 %. Larger than the window, it
-    is moved by dragging it with the mouse or by the arrow keys. Amiga
+    is moved by dragging it with the mouse or by the arrow keys. The
+    mouse's wheel zooms in and out about the pointer. Amiga
     pictures are shown in square pixels (a hires picture's tall pixels,
     an interlaced picture's wide ones corrected). A picture with
     see-through pixels is shown over the window's backdrop.
@@ -89,10 +90,9 @@ NOTES
     PNG inside, and run-length coded BMPs over 16 million pixels, are
     refused with a reason; a damaged file shows what could be read and says
     so. A progressive JPEG keeps its coefficients while it decodes: a large
-    one is decoded smaller (at most 6 MB for them). The mouse wheel is not
-    read (Zenix has none yet). On the classic desktop (a server without
-    Zenith's pictures) show(1) opens the picture instead. Times on a PiStorm
-    A1200's card: docs/d70-zenith.md section 31.
+    one is decoded smaller (at most 6 MB for them). On the classic desktop
+    (a server without Zenith's pictures) show(1) opens the picture instead.
+    Times on a PiStorm A1200's card: docs/d70-zenith.md section 31.
 
 SEE ALSO
     zenith(1), zenith-files(1), show(1)

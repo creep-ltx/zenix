@@ -158,14 +158,14 @@ EOS
     check "17: Down scrolls by copying: only the rows that came in are drawn (rows $sc)" $?
     nt=$(grep -a 'ztgallery: order' "$L" | sed -n 2p | tr '|' '\n' | grep -c 'Calculator')
     [ "$nt" -ge 20 ]; check "12: twenty calculators at once: $nt windows (sixteen programs was the ceiling)" $?
-    grep -aq 'ztgallery: imgflood 400: 128 made' "$L"; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $?
+    grep -aq 'ztgallery: imgflood 400: 128 made' "$L"; got=$?; check "11: 400 one-pixel pictures asked by one program: $(grep -a -o 'imgflood 400: [0-9]* made' "$L" | head -1)" $got
     grep -aq "ztgallery: clip field: [0-9]* type 'text' len 19 'copied-by-the-field'" "$L"; check "08: Ctrl-C in the launcher's field: the clipboard has its text" $?
     grep -aq 'zenith: notice: false could not start' "$L"; check "08, 02: the clipboard pasted into the launcher with Ctrl-V and run; /bin/false: a notice says it could not start" $?
     [ -s "$OUT/za-notice.png" ]; check "02: the notice's screenshot (za-notice.png)" $?
     n1=$(grep -an 'zenith-irc: form open' "$L" | head -1 | cut -d: -f1); n2=$(grep -an 'zenith-irc: form cancelled' "$L" | head -1 | cut -d: -f1)
     [ -n "$n1" ] && [ -n "$n2" ] && [ "$n1" -lt "$n2" ]; check "13: the close of zenith-irc's form closes it" $?
     grep -aq "ztgallery: clip before: [0-9]* type 'text' len 9 '987654312'" "$L"; check "01: user's calculator copied its result (the clipboard: 987654312)" $?
-    grep -a 'ztgallery: clip after:' "$L" | grep -avq '987654312' && grep -aq 'ztgallery: clip after:' "$L"; check "01: guest's session: the clipboard does not hold it ($(grep -a -o 'clip after: .*' "$L" | head -1))" $?
+    grep -a 'ztgallery: clip after:' "$L" | grep -avq '987654312' && grep -aq 'ztgallery: clip after:' "$L"; got=$?; check "01: guest's session: the clipboard does not hold it ($(grep -a -o 'clip after: .*' "$L" | head -1))" $got
     part za-ps-before za-ps-after | grep -aq 'zenith-calc' && ! awk 'index($0, "za-ps-after") { on = 1 } on' "$L" | grep -a -m1 -B200 'za-end' | grep -aq 'zenith-calc'
     check "15: user's calculator, dropped by the server for guest's session, has ended" $?
     if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS"; cp "$OUT"/za-*.png "$ZT_SHOTS/" 2>/dev/null; fi

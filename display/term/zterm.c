@@ -1101,6 +1101,13 @@ static int event(struct dpyev *e)
     case EV_KEY: {
         if (e->code & 0x80)
             break;
+        int d = keys_wheel(e);
+        if (d) {                        /* (D135) the scrollback; a full-screen program gets the arrows */
+            if (!m_second()) { view_by(-d); title_show(); break; }
+            for (; d; d += d < 0 ? 1 : -1)
+                to_pty(cur, m_ckm() ? d < 0 ? "\33OA" : "\33OB" : d < 0 ? "\33[A" : "\33[B", 3);
+            break;
+        }
         const struct kb *b = key_find(e);
         if (b) { act(b); break; }
         char s[16];

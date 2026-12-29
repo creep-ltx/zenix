@@ -414,8 +414,8 @@ All checks pass (FS-UAE, 2026-12-15: 31 checks in the three themes and at 640 x 
   is root's, so zpkg runs without sudo; `zrun.c`'s question test is read from sudo's source, `user/zpw.c`); grab let in
   for a desktop session's user other than root (refused for another user: tested).
 - **Speed:** the screenshot's PNG (11.5); the kit's start (11.4: a shared libzt would also shorten it).
-- **Left out, as the partner allowed for size:** tooltips, context menus, a text selection in the Markdown viewer, a
-  wheel (Zenix has no wheel events), animations; the tape of the calculator is not kept; the monitor shows no chip/fast
+- **Left out, as the partner allowed for size:** tooltips, context menus, a text selection in the Markdown viewer,
+  animations; the tape of the calculator is not kept; the monitor shows no chip/fast
   split a process.
 - **Kit and server changes:** 11.4. **Later batches:** archives, NFS and SFTP places in Files, the PDF viewer.
 - **Real hardware:** nothing of this ran on a real card.

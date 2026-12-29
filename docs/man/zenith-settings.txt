@@ -88,7 +88,9 @@ KEYS
     Shift-Right or Ctrl-E the end, Ctrl-K cuts to the end, Ctrl-U to the
     start, Del the character after the cursor, Amiga-X empties it.
     The mouse: a click on a pane, a value, a colour or a theme's
-    picture chooses it. Every key can be changed in
+    picture chooses it. The wheel scrolls the page; a click in the
+    scroll bar beside its thumb goes a page on, the thumb is dragged.
+    Every key can be changed in
     ~/.config/zenith-settings/keys; -K prints the defaults.
 
 OPTIONS

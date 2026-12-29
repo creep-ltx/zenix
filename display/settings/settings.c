@@ -1802,6 +1802,16 @@ static void draw_row(int i)
     }
 }
 static short cr[4];                     /* (D70 29) the rectangle being drawn: rows outside it are not sent */
+static int bar_drag = -1;               /* the scroll bar's thumb held: the press's place in it */
+static int bar_geom(int *ty)            /* the scroll bar's thumb: its place, its length (0: it all shows) */
+{
+    int vh = view_h(), th, u = U();
+    if (ch_total <= vh || vh <= 0) return 0;
+    th = vh * vh / ch_total;
+    if (th < 2 * u) th = 2 * u;
+    *ty = top * (vh - th) / (ch_total - vh);
+    return th;
+}
 static void draw_content(void)
 {
     int u = U(), vh = view_h();
@@ -1816,10 +1826,10 @@ static void draw_content(void)
     for (int i = 0; i < nrows; i++)
         if (rows[i].y - top < cr[3] && rows[i].y - top + rows[i].h > cr[1])
             draw_row(i);
-    if (ch_total > vh) {                /* the scroll bar */
-        int th = vh * vh / ch_total, ty = top * (vh - th) / (ch_total - vh > 0 ? ch_total - vh : 1);
+    int ty, th = bar_geom(&ty);
+    if (th) {                           /* the scroll bar */
         zt_part(win, ZP_TRACK, W - SB, 0, SB, vh);
-        zt_part(win, ZP_THUMB, W - SB, ty, SB, th < 2 * u ? 2 * u : th);
+        zt_part(win, bar_drag >= 0 ? ZP_THUMB_H : ZP_THUMB, W - SB, ty, SB, th);
     }
     /* the status line: the last action, or the keys' hint */
     int sy = vh;
@@ -2196,7 +2206,11 @@ static void key(const struct dpyev *e)
 {
     if (e->code & 0x80)
         return;
-    int k = keys_code(e);
+    int k = keys_code(e), d = keys_wheel(e);
+    if (d) {                            /* (D135) the page scrolls */
+        if (e->x >= SW) { top += d * fh(ZF_UI); layout(); dirty |= 2; }
+        return;
+    }
     if (!k)
         return;
     if (ebuf && focus >= 0) {           /* a field being edited has the keys it uses */
@@ -2286,7 +2300,10 @@ static int value_at(const struct row *r, int x, int y)
 static void click(const struct dpyev *e)
 {
     int x = e->x, y = e->y, down = !(e->code & 0x80);
-    if ((e->code & 0x7F) != 1 || !down)
+    if ((e->code & 0x7F) != 1)
+        return;
+    if (bar_drag >= 0) { bar_drag = -1; dirty |= 2; }
+    if (!down)
         return;
     msg[0] = 0;
     if (ebuf) ebuf = 0;
@@ -2302,7 +2319,9 @@ static void click(const struct dpyev *e)
     if (y >= view_h())
         return;
     if (x >= W - SB && ch_total > view_h()) {   /* the scroll bar: a page */
-        act(y < view_h() / 2 ? A_PGUP : A_PGDN);
+        int ty, th = bar_geom(&ty);
+        if (y >= ty && y < ty + th) { bar_drag = y - ty; dirty |= 2; }
+        else act(y < ty ? A_PGUP : A_PGDN);
         return;
     }
     int cy = y + top;
@@ -2329,6 +2348,16 @@ static void click(const struct dpyev *e)
 static void motion(const struct dpyev *e)
 {
     int hp = -1, hr = -1, u = U();
+    if (bar_drag >= 0) {                /* the thumb follows the pointer */
+        int ty, th = bar_geom(&ty), vh = view_h(), nt = top;
+        if (!(e->qual & GQ_LBUTTON)) bar_drag = -1;
+        else if (th && vh > th) nt = (e->y - bar_drag) * (ch_total - vh) / (vh - th);
+        if (nt > ch_total - vh) nt = ch_total - vh;
+        if (nt < 0) nt = 0;
+        top = nt;
+        dirty |= 2;
+        return;
+    }
     if (e->x < SW) {
         int ry = 2 * u + SBH + 2 * u, rh = zt_th.row > fh(ZF_UI) + 2 * u ? zt_th.row : fh(ZF_UI) + 2 * u;
         int avail = (H - ry) / rh, first = pane >= avail ? pane - avail + 1 : 0;

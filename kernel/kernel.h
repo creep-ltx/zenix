@@ -1325,6 +1325,10 @@ void gfx_geom(u16 *w, u16 *h);          /* the screen in hires pixels and lines 
 int gfx_aga(void);
 void gfx_topaz(u8 *dst);                /* the console's Topaz 8: 224 glyphs (Latin-1 32-255) of 8 bytes */
 u16 kbd_qual(void);                     /* the qualifiers held now (GQ_* bits, no buttons) */
+void input_wheel_ask(int busy);         /* the scroll wheel (D135): asked at the vertical blank, read by timer B */
+int input_wheel_isr(void);
+int input_wheel(void);
+int gtimer_busy(void);                  /* CIA-A's timer B is a guest's */
 void input_take(s32 *dx, s32 *dy, u32 *buttons);   /* the mouse's movement since, cleared, and its buttons */
 long gfx_conline(u32 line, struct uconline *d);  /* CON_LINE's display part, console and struct checked (term_conop) */
 int kbd_inject(const u8 *codes, int n);  /* CON_INPUT's raw keys -> n, or -EINVAL (a refused code: nothing taken) */

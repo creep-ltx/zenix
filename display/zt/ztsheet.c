@@ -733,6 +733,8 @@ static int zts_key(struct zt_w *w, int k, const struct dpyev *e)       /* -> 1 t
 {
     struct zt_sheet *s = G(w);
     struct geo g;
+    int d = keys_wheel(e);
+    if (d) { zt_sheet_scroll(w, vmove(s, s->top, d), s->left); return 1; }      /* (D135) */
     if (s->edit) return zt__field_key(w, k, e);
     geom(w, &g);
     int h = g.y1 - g.fy, dr = k == ZK_UP ? -1 : k == ZK_DOWN || k == 13 ? 1 : k == ZK_SUP ? -fits(w, s->cr, -1, h) : k == ZK_SDOWN ? fits(w, s->cr, 1, h) : 0;

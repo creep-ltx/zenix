@@ -574,7 +574,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   most 100 ms; -EINTR not restarted; -ENODEV without a display) and op 13 `CON_HOLD` (the grab's descriptor and
   process: a2 a pid and a3 the base of a chip RAM region that pid's memalloc gave -> its size; a2 0 lets go; `NHOLD` 4
   at least; a held region's memfree -EBUSY; its owner's end hands the block to the grab's process); the grab's record
-  `GEV_GONE` 6 (x the hold's slot, ch the base big-endian), and a record of type 0 that says nothing (readers skip it:
+  `GEV_GONE` 6 (x the hold's slot, ch the base big-endian), the wheel's `GEV_KEY`s 0x7A up and 0x7B
+  down, a step each, never bit 7, ch 0 (D135), and a record of type 0 that says nothing (readers skip it:
   an unread `GEV_GONE` whose block was let go becomes one).
 - **D58 (the IRC client, branch irc, 2026-11-17):** `irc`'s settings file `~/.config/irc/config` (`SETTING VALUE` a
   line, `#` comments; the settings `server port tls nick user realname password sasl quit charset scrollback

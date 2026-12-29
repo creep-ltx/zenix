@@ -8,6 +8,12 @@
  * low = pressed); the other mouse buttons are POTGOR inputs. Mouse movement is accumulated (the counters are
  * 8 bits, so at 100 Hz a mouse can move up to 127 counts per tick without losing any) and handed over
  * with input_read(), which clears it.
+ *
+ * The scroll wheel (DESIGN D135): a wheel mouse of the Cocolino kind (the laser tank mouse, the EZ-Mouse, the PS/2
+ * adapters after it) tells its wheel when it is asked: the middle button's pin pulled low, and about 2 ms later its
+ * four movement lines carry a code while the right button's line is low. Asked once a frame while a console is in
+ * graphics mode (gcon_vblank), its answer read by CIA-A's timer B's interrupt: nothing waits. An ordinary mouse does
+ * not notice; its right button is up when asked, so its line stays high and there is no answer.
  */
 #include "kernel.h"
 #include "hw.h"
@@ -26,16 +32,28 @@ volatile u16 *fake_reg(u32 a);
 #define POTGOR  REG16(0xDFF016)
 #define POTGO   REG16(0xDFF034)
 #define CIAA_PRA REG8(0xBFE001)
+#define CIAA_TBLO REG8(0xBFE601)
+#define CIAA_TBHI REG8(0xBFE701)
+#define CIAA_ICR REG8(0xBFED01)
+#define CIAA_CRB REG8(0xBFEF01)
+
+#define POT_IDLE 0xFF00                 /* pot pins as inputs, data high: the pot buttons read as inputs */
+#define POT_ASK  0xFE00                 /* the same with port 1's middle button's pin low */
+#define ASK_ECLK 1500                   /* the answer's time in E-clocks: 2.1 ms, PAL and NTSC (the AmigaOS drivers
+                                         * wait 25 to 36 lines of the screen, 1.6 to 2.3 ms) */
 
 static u16 last0, last1;
 static s32 dx, dy;                       /* mouse in port 1 (JOY0DAT) accumulated since the last read */
 static u32 buttons, joy;
 static u32 ibtn;                         /* CON_INPUT's buttons (D38's tests): held until the next record */
 static int inited;
+enum { WH_IDLE, WH_ASKED, WH_AFTER };    /* the wheel: asked, the lines not the movement's; just let go of */
+static volatile u8 wst;
+static signed char wheel;               /* steps since the last look, up positive */
 
 void input_init(void)
 {
-    POTGO = 0xFF00;                      /* pot pins as inputs, data high: the pot buttons read as inputs */
+    POTGO = POT_IDLE;
     last0 = JOY0DAT;
     last1 = JOY1DAT;
     inited = 1;
@@ -47,6 +65,12 @@ void input_poll(void)
     if (!inited)
         return;
     u16 sv = irq_save();                 /* the tick and gcon's vertical blank both read: one at a time */
+    if (wst) {                          /* (the wheel's code on the lines, or gone from them this moment: next time) */
+        if (wst == WH_AFTER)
+            wst = WH_IDLE;
+        irq_restore(sv);
+        return;
+    }
     u16 j0 = JOY0DAT, j1 = JOY1DAT;
     dx += (signed char)((j0 & 0xFF) - (last0 & 0xFF));
     dy += (signed char)((j0 >> 8) - (last0 >> 8));
@@ -67,6 +91,63 @@ void input_poll(void)
     if (j1 & 0x0002) j |= 8;                     /* right */
     if (!(pra & 0x80)) j |= 16;                  /* fire */
     joy = j;
+}
+
+/* the question ends: the pin high again, the timer free */
+KCOLD static void wheel_end(void)
+{
+    POTGO = POT_IDLE;
+    CIAA_CRB = 0;
+    CIAA_ICR = 0x02;
+    wst = WH_AFTER;
+}
+
+/* gcon's vertical blank, after its poll: asks. Not with a button of port 1 down (an ordinary mouse's right button
+ * would pass for an answer; a joystick's fire), nor while timer B is a guest's (busy) */
+KCOLD void input_wheel_ask(int busy)
+{
+    u16 sv = irq_save();
+    if (wst == WH_ASKED)                /* a whole frame and no interrupt */
+        wheel_end();
+    else if (!busy && (CIAA_PRA & 0x40) && (POTGOR & 0x0500) == 0x0500) {
+        wst = WH_ASKED;
+        POTGO = POT_ASK;
+        CIAA_TBLO = (u8)ASK_ECLK;
+        CIAA_TBHI = ASK_ECLK >> 8;
+        CIAA_CRB = 0x19;                /* the E-clock, once, load, start */
+        CIAA_ICR = 0x82;
+    }
+    irq_restore(sv);
+}
+
+/* timer B's interrupt -> 1: it was the wheel's. (Also a guest's before it takes the timer: read or not, it ends) */
+KCOLD int input_wheel_isr(void)
+{
+    u16 sv = irq_save();
+    int mine = wst == WH_ASKED;
+    if (mine) {
+        u16 j = JOY0DAT;
+        if (!(POTGOR & 0x0400)) {
+            u32 c = (j >> 6 & 0xC) | (j & 3);   /* the lines behind the counters' low bits: Y1 Y0 X1 X0 */
+            c ^= (c & 0xA) >> 1;
+            if (c == 0xA && wheel < 8) wheel++;
+            if (c == 0x9 && wheel > -8) wheel--;
+            if (wheel) kwork_pending = 1;
+        }
+        wheel_end();
+    }
+    irq_restore(sv);
+    return mine;
+}
+
+/* the steps since the last look (kwork), up positive */
+KCOLD int input_wheel(void)
+{
+    u16 sv = irq_save();
+    int n = wheel;
+    wheel = 0;
+    irq_restore(sv);
+    return n;
 }
 
 /* the 100 Hz tick: the poll, and port 1's counters as they stand to the entropy pool when they moved since the last

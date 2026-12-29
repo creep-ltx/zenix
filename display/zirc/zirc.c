@@ -728,16 +728,19 @@ static void complete(void)
     zt_draw(infield);
     say("complete %s", m);
 }
-static void scroll_by(int pages)
+static void scroll_lines(int d)         /* back by d lines, forward when negative */
 {
     if (cn < 0 || !NET[cn]->live) return;
     struct irc_win *w = NET[cn]->s.w[NET[cn]->s.cur];
-    int lines = (cy1 - cy0) / (zt_font[ZF_UI].height + 2) - 2;
-    if (lines < 1) lines = 1;
-    int s = w->scroll + pages * lines;
+    int s = w->scroll + d;
     if (s > w->n - 1) s = w->n - 1;
     if (s < 0) s = 0;
     if (s != w->scroll) { w->scroll = s; full = 1; }
+}
+static void scroll_by(int pages)
+{
+    int lines = (cy1 - cy0) / (zt_font[ZF_UI].height + 2) - 2;
+    scroll_lines(pages * (lines < 1 ? 1 : lines));
 }
 
 /* ---- keys and menus ---- */
@@ -810,6 +813,7 @@ static int hook(struct dpyev *e)
         return 0;
     }
     if (!Z || e->win != (unsigned)Z->id) return 0;
+    if (keys_wheel(e)) { scroll_lines(-keys_wheel(e)); return 1; }  /* (D135) */
     if (altnum && (e->qual & (GQ_LALT | GQ_RALT)) && !(e->qual & (GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL)) &&
         e->code >= 0x01 && e->code <= 0x0A) {
         select_row(e->code - 1);

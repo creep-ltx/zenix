@@ -31,13 +31,13 @@ DESCRIPTION
     only what is on view is drawn.
 
     The mouse: a click selects an entry, with Shift held it adds or takes
-    one away; a double click opens it. Drag entries onto another window
-    of zenith-files (or onto a folder's icon, or a place at the left) to
-    copy them there; hold Shift when letting go to move them, Alt to make
-    links. Dropped on a terminal their paths are typed there (a name
-    with control characters is not); one file dropped on the desktop is
-    opened (not a program; several dropped there are a cancel). Dropped
-    on the trash they go to the trash.
+    one away; a double click opens it; the wheel scrolls. Drag entries onto
+    another window of zenith-files (or onto a folder's icon, or a place at
+    the left) to copy them there; hold Shift when letting go to move them,
+    Alt to make links. Dropped on a terminal their paths are typed there (a
+    name with control characters is not); one file dropped on the desktop is
+    opened (not a program; several dropped there are a cancel). Dropped on
+    the trash they go to the trash.
 
     Opening: a folder is shown; a program runs (in its folder); another
     file opens with the program of /usr/share/zenith/apps whose types

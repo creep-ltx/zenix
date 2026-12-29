@@ -65,6 +65,8 @@ for shot, theme in (("day", "daylight"), ("her", "heritage"), ("und", "undercity
     check(all(n >= 8 for n in got.values()), "%s: the syntax colours on the screen %s" % (theme, got))
 m = re.search(r"zenith-edit: opened /root/ze/big.txt: (\d+) bytes, (\d+) lines, UTF-8, text, in (\d+) ms", log)
 check(m is not None and int(m.group(1)) > 2000000, "a 2 MB file opened: %s" % (m.group(0) if m else "-"))
+w = [int(x) for x in re.findall(r"zenith-edit: wheel: line (\d+) on top", log)]
+check(len(w) == 3 and w[0] - w[1] == 3 and w[2] == w[0], "the mouse's wheel: the text goes 3 lines a step, up twice and down once: %s" % w)
 field = int([l.split()[1] for l in open("display/zt/themes/undercity/theme") if l.split()[:1] == ["field"]][0][1:], 16)
 for shot in ("long", "longend"):
     px = card(shot)

@@ -166,6 +166,17 @@ kitclick field
 key 0x20 0x63
 key 0x12
 kitfield
+kitrows 60
+kitclick row0
+kitclick page
+wheel -9
+kitclick row1
+wheel 1
+wheel 9
+wheel -1
+kitclick field
+wheel 1
+kitrows 6
 kitbar 30
 kitinfo shown
 sleep 150
@@ -411,6 +422,13 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     kl 'ztgallery: sorted by 0 reversed: Zenix.pdf first'; check "kit: a click on the sorted column's header reverses it" $?
     kl 'ztgallery: sorted by 1: Startup.sh first'; check "kit: a click on another header sorts by it" $?
     kl 'ztgallery: table row 2 \(Photo.png\)'; check "kit: a double click on a row chooses it (fn, the row in the sorted order)" $?
+    kl 'ztgallery: table top [1-9][0-9]* value 0'; got=$?; check "kit: a click in the scroll bar's track goes a page on, though the chosen row leaves the view ($(grep -aoE 'table top .*' "$L" | head -1))" $got
+    # D135: the wheel over the table moves the view 3 rows a step, stops at both ends, leaves the choice; over the
+    # field (which has the keys then) the table stays
+    kl 'ztgallery: wheel -9: table top 0 value 0' && kl 'ztgallery: wheel 1: table top 3 value 1' &&
+        [ "$(grep -aoE 'ztgallery: wheel 9: table top [0-9]+' "$L" | grep -oE '[0-9]+$')" -eq $(($(grep -aoE 'ztgallery: wheel -1: table top [0-9]+' "$L" | grep -oE '[0-9]+$') + 3)) ] &&
+        [ "$(grep -aoE 'ztgallery: wheel 1: table top [0-9]+' "$L" | tail -n 1 | grep -oE '[0-9]+$')" -eq "$(grep -aoE 'ztgallery: wheel -1: table top [0-9]+' "$L" | grep -oE '[0-9]+$')" ]
+    got=$?; check "kit: the mouse's wheel scrolls the table under the pointer, 3 rows a step, to its ends; elsewhere it does not ($(grep -aoE 'wheel -?[0-9]+: table top .*' "$L" | tr '\n' ';'))" $got
     w0=$(grep -aoE 'kit table .* widths [0-9]+' "$L" | head -1 | awk '{print $NF}')
     w1=$(grep -aE 'kit table .* dragged' "$L" | head -1 | sed -E 's/.* widths ([0-9]+) .*/\1/')
     [ -n "$w0" ] && [ -n "$w1" ] && [ "$w1" -ge $((w0 + 20)) ]
@@ -418,7 +436,7 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     kl 'ztgallery: segment 0'; check "kit: a click on a segment chooses it" $?
     kl 'ztgallery: bar button 0'; check "kit: the inline bar's button calls back with its number" $?
     kl 'ztgallery: canvas pressed at 5 7'; check "kit: the canvas gets its press in its own coordinates" $?
-    kl "ztgallery: kitfield 'e'"; check "kit: Ctrl-A in a field chooses its whole text, a typed letter replaces it ($(grep -aoE "kitfield '.*'" "$L" | head -1))" $?
+    kl "ztgallery: kitfield 'e'"; got=$?; check "kit: Ctrl-A in a field chooses its whole text, a typed letter replaces it ($(grep -aoE "kitfield '.*'" "$L" | head -1))" $got
     kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* shown' && kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ 0 gone' &&
         kl 'ztgallery: bar button -1'
     check "kit: an inline bar with a time goes by itself (and calls back with -1)" $?

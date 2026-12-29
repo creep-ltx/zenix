@@ -1986,7 +1986,7 @@ and no picture); a restart marker's number is not checked (the decoder resynchro
   and repeating instead of the 8-point one on a slow CPU; progressive JPEGs' coefficients decoded straight to the
   scale. Nothing here has run on a real 68k: the figures are an emulator's.
 - **Real hardware:** none of this stage has run on a real card or the PiStorm.
-- **Not built:** the mouse wheel (Zenix has none), a checkerboard under see-through pictures, colour profiles and
+- **Not built:** a checkerboard under see-through pictures, colour profiles and
   EXIF orientation (a JPEG is shown as stored), animated GIFs (the first image), IFF PBM/ACBM/DEEP, show's own screen
   for a decoder program's picture (24-bit: the window), full screen without the window's frame (the window manager
   gives the whole screen to the window's inside only as far as its frame allows).
@@ -2634,7 +2634,7 @@ instant; Build and Run):
 | 2 MB file, 28,341 lines | 6.3 s with the C scan (read 3.7 s, lines 2.5 s); 5.4 s with the 68k loop (read 3.6 s, lines 1.7 s: eight instructions for four bytes) |
 
 Not built (said, with the reason): a side panel of the folder's files (the Open window and the tabs cover it; a
-second list costs a few KB in every start), the mouse wheel (Zenix has none), a font setting of its own (the theme's
+second list costs a few KB in every start), a font setting of its own (the theme's
 mono font, zenith-settings' `font-mono`), Shift with the Alt keys (no such key names), smooth (animated) scrolling
 (no animations for their own sake: rows are copied by the server instead). Tested: tools/zedit-test.sh (15 checks),
 tools/edit-host-test.sh (the text against a model, every language's lines).

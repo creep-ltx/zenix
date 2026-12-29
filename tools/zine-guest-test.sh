@@ -1086,7 +1086,7 @@ blit_checks() {     # $1 the part: the sums are the real blitter's (gblit run on
     done
     has '^gblit-rc=0-73'; check "$1: gblit ends with status 0" $?
     has '^ggels-rc=0-74' && has "^$(sha256sum < tools/tests/zine/ggels.txt | cut -d' ' -f1)  /tmp/gg.txt"
-    check "$1: GELs (Bobs, collisions, AnimObs): ggels' $(wc -l < tools/tests/zine/ggels.txt) lines as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt)" $?
+    got=$?; check "$1: GELs (Bobs, collisions, AnimObs): ggels' $(wc -l < tools/tests/zine/ggels.txt) lines as AmigaOS 3.2.1 gives them (tools/tests/zine/ggels.txt)" $got
     [ "$1" = m ] || return
     has 'gblit: button$'; check "$1: a click ends its loop on CIA-A's port" $?
     python3 - "$OUT/m/d-gblit.png" <<'EOP'
@@ -1426,7 +1426,7 @@ EOS
 }
 tracker_checks() {  # $1 the part, $2 the status (139 under protection: its last write is to no register of Paula's); 23.33
     for t in timer sound stop; do
-        has "^gplay: tracker $t ok"; check "$1: gplay tracker $t: $(grep -a "^gplay: tracker $t " "$L" | tail -1)" $?
+        has "^gplay: tracker $t ok"; got=$?; check "$1: gplay tracker $t: $(grep -a "^gplay: tracker $t " "$L" | tail -1)" $got
     done
     has "^tracker-rc=$2-54"; check "$1: gplay tracker ends ($2)" $?
 }
@@ -1437,7 +1437,7 @@ play_checks() {
     done
     tracker_checks "$1" $([ "$1" = q ] && echo 139 || echo 0)
     for t in alloc queue cycles forever finish stop flush key 'key only' closed; do
-        has "^gaud: $t ok"; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $?
+        has "^gaud: $t ok"; got=$?; check "$1: gaud $t, a user's own sounds: $(grep -a "^gaud: $t " "$L" | tail -1)" $got
     done
     has 'audio.device: plays at period 355,'; check "$1: gaud: the stream at the sound's own period" $?
     has '^gplay-rc=0-46' && has '^again-rc=0-51'; check "$1: gplay ends (0), and once more after the faults" $?
@@ -1471,7 +1471,7 @@ EOS
           echo 'send cat /tmp/a1.log /tmp/a2.log; echo x-end-$((40+8))\r'; echo 'wait x-end-48 30'; } > "$OUT/x.txt"
         SHOT_LIMIT=900 RUN_LIMIT=1200 run x fsuae/a1200-020-fast.fs-uae "$OUT/x.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
         for t in code args folder lha unknown notours cpu delete script async 'goes on' cli open; do
-            has "^gexe: $t ok"; check "x: gexe $t: $(grep -a "^gexe: $t " "$L" | tail -1)" $?
+            has "^gexe: $t ok"; got=$?; check "x: gexe $t: $(grep -a "^gexe: $t " "$L" | tail -1)" $got
         done
         has '^gexe-rc=0-46'; check "x: gexe ends (0)" $?
         has '^gexe: alert answered 1' && has '^gexe: alert answered 0'

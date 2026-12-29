@@ -56,6 +56,9 @@
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas, field; dbl a double click)
+ *   kitrows N            (D135) the kit's table with N rows (its six again and again): something to scroll
+ *   wheel N              (D135) the mouse's wheel N steps down (up: negative) where the pointer is, then the kit's
+ *                        table: "ztgallery: wheel N: table top T value V"
  *   kitfield             the kit window's (secret) field's text: "ztgallery: kitfield 'TEXT'"
  *   waitfile SECS PATH BYTES  until the file has that many bytes, at most SECS ("ztgallery: waitfile PATH: there")
  *   waitwin SECS [!]TITLE  until a window whose title starts so is shown (!: is gone), at most SECS
@@ -545,7 +548,7 @@ static struct zt_w *ktab, *kbar, *kseg;
 static const char *kcell(struct zt_w *w, int r, int c)
 {
     (void)w;
-    int i = korder[r];
+    int i = korder[r % 6];              /* (kitrows: the six again and again) */
     return c == 0 ? kname[i] : c == 1 ? ksize[i] : kkind[i];
 }
 static void ksort_fn(struct zt_w *w, int col, int desc)
@@ -577,7 +580,7 @@ static int kinput(struct zt_w *w, const struct dpyev *e)
 static const char *const kbtn[2] = { "Undo", "Open" };
 static void kbar_fn(struct zt_w *w) { say("ztgallery: bar button %d\n", w->value); }
 static void kseg_fn(struct zt_w *w) { say("ztgallery: segment %d\n", w->value); }
-static void ktable_fn(struct zt_w *w) { say("ztgallery: table row %d (%s)\n", w->value, kname[korder[w->value]]); }
+static void ktable_fn(struct zt_w *w) { say("ztgallery: table row %d (%s)\n", w->value, kname[korder[w->value % 6]]); }
 static char kpw[32] = "secret";
 /* D108 step 7: a row of seven buttons in a window too narrow for them: the kit puts the last ones in a More menu */
 static struct zt_w *mrow;
@@ -1227,11 +1230,12 @@ static void command(char *line)
             ktab->x, ktab->y, ktab->w, ktab->h, ktab->value, ktab->sortcol, ktab->desc, cw[0], cw[1], cw[2], kseg->x,
             kseg->y, kseg->w, kseg->h, kbar->x, kbar->y, kbar->w, (kbar->flags & ZWF_HIDE) ? 0 : kbar->h, w[1]);
     }
+    else if (!strcmp(w[0], "kitrows") && n >= 2 && ktab) { zt_setcount(ktab, atoi(w[1])); settle(); }
     else if (!strcmp(w[0], "kitfield"))           /* (2026-12-22) the secret field's text */
         say("ztgallery: kitfield '%s'\n", kpw);
     else if (!strcmp(w[0], "kitclick") && n >= 2 && ktab && ktab->win) {
         /* a click on a kit widget's part: head0 head1 (a header), edge0 (column 0's right line, dragged by the
-         * second word's pixels), row2 (a row), seg0 (a piece), btn0 (the bar's button), canvas; dbl: a double click */
+         * second word's pixels), row2 (a row), page (the scroll bar under its thumb), seg0 (a piece), btn0 (the bar's button), canvas; dbl: a double click */
         struct dpyinfo in;
         dpy_info(ktab->win->id, &in);
         short cw[3];
@@ -1241,6 +1245,8 @@ static void command(char *line)
         else if (!strcmp(w[1], "head1")) x += ktab->x + 1 + cw[0] + cw[1] / 2, y += hy;
         else if (!strcmp(w[1], "edge0")) x += ktab->x + 1 + cw[0] - 1, y += hy;
         else if (!strncmp(w[1], "row", 3)) x += ktab->x + cw[0] / 2, y += ktab->y + 1 + zt_th.row + atoi(w[1] + 3) * zt_th.row + zt_th.row / 2;
+        else if (!strcmp(w[1], "page") && ktab->count > (ktab->h - 2) / zt_th.row - 1)     /* the scroll bar's track, under the thumb */
+            x += ktab->x + ktab->w - 1 - zt_th.scrollbar / 2, y += ktab->y + ktab->h - 3;
         else if (!strcmp(w[1], "seg0")) x += kseg->x + zt_th.unit * 3, y += kseg->y + kseg->h / 2;
         else if (!strcmp(w[1], "btn0")) x += kbar->x + kbar->w - zt_th.unit * 4 - zt_px(16) - zt_th.gap - zt_px(8), y += kbar->y + kbar->h / 2;
         else if (!strcmp(w[1], "canvas")) {
@@ -1259,6 +1265,7 @@ static void command(char *line)
             if (n >= 3 && !strcmp(w[2], "dbl")) { mouse_raw(0, 0, 1); settle(); mouse_raw(0, 0, 0); settle(); }
         }
         say("ztgallery: kitclick %s %s\n", w[1], ok ? "done" : "unknown");
+        if (!strcmp(w[1], "page")) say("ztgallery: table top %d value %d\n", ktab->top, ktab->value);
     }
     else if (!strcmp(w[0], "pixcheck")) pixcheck();
     else if (!strcmp(w[0], "pix32check")) pix32check();
@@ -1401,6 +1408,12 @@ static void command(char *line)
         if (n >= 3) sys_coninput(0, CONI_RAW, k, 4);
         else sys_coninput(0, CONI_RAW, k + 1, 2);
         settle();
+    } else if (!strcmp(w[0], "wheel") && n >= 2) {
+        int d = atoi(w[1]);
+        u8 k = d < 0 ? 0x7A : 0x7B;
+        for (int i = d < 0 ? -d : d; i > 0; i--) sys_coninput(0, CONI_RAW, &k, 1);
+        settle();
+        if (ktab) say("ztgallery: wheel %d: table top %d value %d\n", d, ktab->top, ktab->value);
     } else if (!strcmp(w[0], "raw") && n >= 2) {   /* (D70 stage 13) raw key codes as tools/keycodes.py gives them */
         u8 k[9];
         int m = 0;

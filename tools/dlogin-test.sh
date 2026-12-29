@@ -79,7 +79,7 @@ r=$(dt clock "$OUT/d-desk.png" "$OUT/geom" "$OUT/d-digits.png" 320,0,320,14 "$(n
 check "the desktop's clock too, the same zone ($r)" $rc
 grep -q "dlogin: guest (uid 1001) logged in: Desktop$" "$L"; check "... dlogin started guest's Desktop session" $?
 grep -q "^dlt-ids uid=1001(guest)" "$L"; check "... a terminal in it runs as guest (id: uid 1001), never root" $?
-grep -q "^dlt-again zdesk=1 term=1" "$L"; check "the session's program killed (as a fault would): login starts it again, the terminal is still there ($(grep -m1 -o '^dlt-again.*' "$L"))" $?
+grep -q "^dlt-again zdesk=1 term=1" "$L"; got=$?; check "the session's program killed (as a fault would): login starts it again, the terminal is still there ($(grep -m1 -o '^dlt-again.*' "$L"))" $got
 grep -q "dlogin: guest's session ended$" "$L" && px back 155,75,EEE 20,100,344; check "Log out: the greeter again" $?
 grep -q "dlogin: root refused" "$L"; check "root is refused (a text console is root's)" $?
 px textsession 400,200,000; check "the Text console session: the console is text" $?

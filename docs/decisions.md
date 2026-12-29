@@ -670,3 +670,11 @@ default, you get the boot menu. It should be possible to configure in the settin
 file are LMB and RMB (the partner's, "the Amiga way"); their form, a line each like `default N`, is ours: an older menu
 ignores such a line, where a mark at the end of an entry's line would become part of the partition's name
 (docs/man/bootmenu.txt).
+
+## 2026-12-29: the mouse's scroll wheel, and a click in a scroll bar (partner)
+
+"One thing in Xenix that I really miss is the ability to use the scroll wheel in my tank mouse. There are drivers for it in
+the Amiga OS partition. And it's the new laser tank mouse with like a sense scroll bar thing, not a physical scroll bar. [...] I
+can't just click in the scroll bar in the window on an where the scroll bar is not, and have it, you know, move one page up
+or down, and that is quite annoying." Built the same day: DESIGN D135; and a click beside the thumb goes a page on in every
+list, table, the editor and the settings (the view was pulled back to the chosen row before), where the thumb can be dragged.

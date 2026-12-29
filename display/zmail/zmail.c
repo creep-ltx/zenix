@@ -625,7 +625,8 @@ static int reader_input(struct zt_w *w, const struct dpyev *e)
 {
     if (e->type == EV_KEY) {
         if (e->code & 0x80) return 0;
-        int k = keys_code(e), page = rows_shown() / line_h(ZF_UI) - 1;
+        int k = keys_code(e), page = rows_shown() / line_h(ZF_UI) - 1, d = keys_wheel(e);
+        if (d) { scroll_reader(d); return 1; }
         if (k == ZK_UP) scroll_reader(-1);
         else if (k == ZK_DOWN) scroll_reader(1);
         else if (k == ZK_SUP || k == 8) scroll_reader(-page);

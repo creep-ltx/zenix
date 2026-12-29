@@ -21,7 +21,7 @@ DESCRIPTION
     buttons above the text: a click (or Ctrl+D for the first one) saves
     one where you say (~/Downloads offered). A window narrower than 800
     pixels shows one part at a time: the list, the message (Back), the
-    folders (Folders).
+    folders (Folders). The mouse's wheel scrolls what is under the pointer.
 
     Write, Reply, Reply all and Forward open a window with To, Cc, Subject
     and the text (Return, Backspace, Del, the arrows, Ctrl+A and Ctrl+E the

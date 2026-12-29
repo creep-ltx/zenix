@@ -22,6 +22,7 @@ void m_setcols(int cols);               /* the window's columns (8..tcols): wrap
 void m_draw_cells(int y, int x0, int x1);   /* draw those cells now, from the model (the cursor inverted) */
 int m_back(void);                       /* the scrollback is shown */
 int m_ckm(void);
+int m_second(void);                     /* a full-screen program has the second screen */
 void m_scrollback(int delta);
 /* D70 stage 11 (zenith-term): tabs, its own scrollback view and selection, the console rules (OSC 7730) */
 void m_tab_set(int n);

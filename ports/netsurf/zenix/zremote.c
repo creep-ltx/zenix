@@ -1035,12 +1035,13 @@ static void pointer(int kind, int btn, unsigned q, int x, int y)
     send_msg(C_POINTER, b, 8);
 }
 
-static void scroll_by(int dy)
+static void scroll_at(int x, int y, int dy)
 {
     unsigned char b[8];
-    put16(b, (unsigned)(vw / 2)); put16(b + 2, (unsigned)(vh / 2)); put16(b + 4, 0); put16(b + 6, (unsigned)(short)dy);
+    put16(b, (unsigned)x); put16(b + 2, (unsigned)y); put16(b + 4, 0); put16(b + 6, (unsigned)(short)dy);
     send_msg(C_SCROLL, b, 8);
 }
+static void scroll_by(int dy) { scroll_at(vw / 2, vh / 2, dy); }
 
 static void hover(int x, int y)
 {
@@ -1521,6 +1522,11 @@ static int hook(struct dpyev *e)
         return canvas_input(canvas, e) || e->type == EV_BUTTON;
     if (e->type != EV_KEY || (e->code & 0x80) || !Z || e->win != Z->id)
         return 0;
+    if (keys_wheel(e)) {                /* (D135) what is under the pointer scrolls */
+        int x = canvas ? e->x - canvas->x : -1, y = canvas ? e->y - canvas->y : -1;
+        if (x >= 0 && y >= 0 && x < canvas->w && y < vh) scroll_at(x < vw ? x : vw - 1, y, keys_wheel(e) * zt_px(5));
+        return 1;
+    }
     int k = keys_code(e);
     if (!k && key_char(e)) k = 0x10000 + (int)key_char(e);
     if (!k) return 0;

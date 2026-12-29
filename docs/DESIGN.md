@@ -1,6 +1,6 @@
 # Zenix design decisions
 
-The numbered decisions. The index below names every number ever given, D1-D134, in one line, with the file that
+The numbered decisions. The index below names every number ever given, D1-D135, in one line, with the file that
 describes it; the sections after it hold D1-D65, D68, D70 and some later ones in a paragraph each (each heading names
 the decision's design note and when it was approved; the headings' build notes are of their day). What is built and
 verified is in features.md (one fact in one place). When the partner approved what, in the order it came:
@@ -152,6 +152,7 @@ commit messages and the branch names.
 | D132 | Emu68's flight recorder read under Zenix: `/dev/crashlog0` .. `/dev/crashlog7` | this file |
 | D133 | **MicroKnight 7 x 7 in the text consoles**: 91 x 36 on PAL, the default since 2026-12-26; `console-font zenix-8x8` in `/etc/screen` is the old look | [d133-console-7x7.md](d133-console-7x7.md) |
 | D134 | An icon and font editor for Zenith, `zenith-pixel` | [d134-pixel.md](d134-pixel.md) |
+| D135 | The mouse's scroll wheel: read by the kernel, a step a key code to the window under the pointer | below |
 
 ## Goal
 A Unix-like system (processes, `/` filesystem, pipes, signals, a shell) for the Amiga that is fast and uses
@@ -745,3 +746,24 @@ there; the addresses, registers and code are. Cost: 0.6 KB of kernel.
 ## D134. An icon and font editor for Zenith (the partner, 2026-12-25; built 2026-12-27)
 `zenith-pixel`, a package of its own: PNG pictures of at most 128 x 128 points and AmigaOS bitmap fonts, point by point. One
 program because both are the same work; not a paint program. The design, its limits and what it shares: docs/d134-pixel.md.
+
+## D135. The mouse's scroll wheel (the partner, 2026-12-29; built the same day)
+**The mouse.** The Amiga's mouse port has no line for a wheel. The laser tank mouse, the EZ-Mouse and the adapters that
+speak the Cocolino protocol answer a question instead: the middle button's pin pulled low, and about 2 ms later the four
+movement lines carry a code while the right button's line is low (Y1 Y0 X1 X0, each pair's high bit folded into its low
+one: 1010 a step up, 1001 a step down; the public AmigaOS driver TankMouse, MIT). A Micromys-kind mouse uses the pot counters
+instead: not read.
+**The kernel asks** (`kernel/input.c`) once a frame while a console is in graphics mode, right after the vertical blank's
+reading of the pointer, and CIA-A's timer B's interrupt takes the answer: nothing waits, the cost is one short interrupt
+a frame. While the lines carry the code they are no movement (the next reading takes all of it), and it does not ask
+while a button of that port is down: an ordinary mouse's right button would pass for an answer. A guest of ZINE that has
+the timer keeps it; the wheel rests meanwhile. A question whose interrupt never came ends at the next frame.
+**The code.** A step is a key code without a character and without an "up", 0x7A up and 0x7B down: NewMouse's on
+AmigaOS, which the remote control already sent, so one path serves the mouse, the remote desktop and AmigaOS programs in
+ZINE. No new record or event: an older program sees a key it does not know.
+**To the window under the pointer,** not the one with the keys (`displayd`), as other desktops do; while a screen of a
+program's own is in front, to it. The kit scrolls the list, table, sheet or document under the pointer, 3 rows a step (a grid of
+icons one row), and gives a canvas the event; the choice stays where it is, seen or not. The pictures' viewer zooms about the
+pointer; the terminal scrolls back, or sends the arrow keys to a full-screen program.
+**The text console** has no wheel (no pointer there). **Not done:** a setting for the rows a step, the wheel's press and
+sideways steps, scrolling while a button is held.

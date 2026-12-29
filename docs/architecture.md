@@ -697,7 +697,7 @@ needs its x bit) and reads its header; two kinds start another program instead o
   run the instruction again) and shows its page 0 where it reads chip RAM not its own (22.14); accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,
   "The FPU"). Every other process: one test at a switch. **A music player's interrupts** (22): `GUEST_TIMER` gives one
-  guest at a time CIA-A's timer B (which Zenix does not use): its level-2 interrupt becomes `SIGVTALRM`. For a guest,
+  guest at a time CIA-A's timer B (which Zenix uses only to ask the mouse for its wheel, D135): its level-2 interrupt becomes `SIGVTALRM`. For a guest,
   that signal and SIGALRM do not wait for a server's answer: `ipc_wait` sleeps through `guest_wait`, which calls the
   handler from inside the wait (`sig_upcall`, `up_enter`: user mode on top of the kernel stack's present place, at
   least 2 KB of it left; the handler's sigreturn, its fault, or a kill comes back through `up_leave`), the message

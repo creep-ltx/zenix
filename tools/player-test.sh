@@ -200,7 +200,7 @@ grep -a 'zenith-player: \|ztgallery: run\|bad-[0-9]*-x\|usage-[0-9]*-x' "$LA" | 
 sums_ok() {     # the 68k's frame and sound sums against zmconv's
     [ -s "$1" ] && diff <(grep -v 'bench:' "$1") "$2" > /dev/null
 }
-sums_ok "$OUT/b-m.txt" "$OUT/m.sums"; check "the assembler decoder gives zmconv's frames and sound (medium, $(grep -vc 'audio\|bench' "$OUT/m.sums") frames)" $?
+sums_ok "$OUT/b-m.txt" "$OUT/m.sums"; got=$?; check "the assembler decoder gives zmconv's frames and sound (medium, $(grep -vc 'audio\|bench' "$OUT/m.sums") frames)" $got
 sums_ok "$OUT/c-m.txt" "$OUT/m.sums"; check "the C decoder on the 68k gives the same" $?
 sums_ok "$OUT/b-s.txt" "$OUT/s.sums"; check "the assembler decoder gives zmconv's frames and sound (small)" $?
 for f in b-m c-m b-s; do grep -a 'bench:' "$OUT/$f.txt" | sed "s/^/  $f: /"; done

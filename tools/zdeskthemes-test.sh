@@ -57,7 +57,7 @@ tools/seed-make.sh -s BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/
 ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=$((120 + 70 * $#)) timeout -k 20 1200 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/zt" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/zt.serial.log" > "$L"
-python3 tools/colour-test.py columns "$OUT/zt-columns.png" > "$OUT/geom"; check "the text console's geometry ($(head -1 "$OUT/geom"))" $?
+python3 tools/colour-test.py columns "$OUT/zt-columns.png" > "$OUT/geom"; got=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $got
 for t in "$@"; do for d in 4 2; do
     [ -f "$OUT/zt-$t-$d.png" ]; check "$t, $((1 << d)) colours: a session, its screenshot" $? || continue
     awk -v e="$t-$d-end-42" '{ b = b $0 "\n" } /^[a-z0-9]*-[24]-end-42/ { if ($0 ~ "^" e) printf "%s", b; b = "" }' "$L" > "$OUT/log-$t-$d"      # since the last session

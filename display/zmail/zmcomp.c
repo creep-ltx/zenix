@@ -261,7 +261,13 @@ static int ed_input(struct zt_w *w, const struct dpyev *e)
     }
     if (e->type != EV_KEY || (e->code & 0x80)) return 0;
     if (!nvr) { if (!wrapw) return 0; rewrap_all(); if (!nvr) return 0; }
-    int k = keys_code(e), r = row_of(cur);
+    int k = keys_code(e), r = row_of(cur), d = keys_wheel(e);
+    if (d) {                            /* (D135) */
+        int t = vtop + d > nvr - vis() ? nvr - vis() : vtop + d;
+        if (t < 0) t = 0;
+        if (t != vtop) { vtop = t; zt_draw(ced); }
+        return 1;
+    }
     switch (k) {
     case 13: edit(cur, 0, "\n", 1); return 1;
     case 8:

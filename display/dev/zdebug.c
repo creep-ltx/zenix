@@ -397,6 +397,14 @@ static void show_line(int file, int line)       /* a file's line in view (the vi
 static void toggle_bp(int file, int line);
 static int src_input(struct zt_w *w, const struct dpyev *e)
 {
+    if (keys_wheel(e) && vfile >= 0) {
+        struct dfile *f = file_text(vfile);
+        int t = vtop + keys_wheel(e), mx = f ? f->nl - 1 : 0;
+        vtop = t > mx ? mx : t < 0 ? 0 : t;
+        if (vtop < 0) vtop = 0;
+        zt_draw(src);
+        return 1;
+    }
     if (e->type != EV_BUTTON || (e->code & 0x80) || vfile < 0) return 0;
     int ln = vtop + (e->y - w->y) / rowh() + 1;
     struct dfile *d = file_text(vfile);

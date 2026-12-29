@@ -1862,20 +1862,21 @@ static void key_route(const struct ugevent *e)  /* a grab's, or the focused wind
                 }
                 return;
             }
-    if (focus < 0)
+    int part, s = code == 0x7A || code == 0x7B ? win_at(ptx, pty, &part) : focus;
+    if (s < 0)                          /* (0x7A, 0x7B: the wheel, the window under the pointer's, whoever has the keys: D135) */
         return;
     struct dpyev v;
     struct rect in;
-    win_inside(&wins[focus], &in);
+    win_inside(&wins[s], &in);
     memset(&v, 0, sizeof v);
     v.type = EV_KEY;
     v.code = e->code;
     v.qual = e->qual;
-    v.win = wins[focus].id;
+    v.win = wins[s].id;
     v.x = (s16)(ptx - in.x0);
     v.y = (s16)(pty - in.y0);
     memcpy(v.ch, e->ch, 4);
-    ev_to(wins[focus].cl, &v);
+    ev_to(wins[s].cl, &v);
 }
 static void grab_check(void)
 {

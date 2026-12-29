@@ -33,8 +33,9 @@ DESCRIPTION
 KEYS
     F5 continue, F6 next, F7 step, F8 finish, F9 a breakpoint on the chosen
     line (else the current one), Shift-F9 pause, Shift-F5 stop, Ctrl-R
-    restart, Ctrl-Q quit, Up and Down scroll, F1 or Help the keys. All in
-    ~/.config/zenith-debug/keys (zenith-debug -K prints the defaults).
+    restart, Ctrl-Q quit, Up, Down and the wheel scroll, F1 or Help the
+    keys. All in ~/.config/zenith-debug/keys (zenith-debug -K prints the
+    defaults).
 
 OPTIONS
     -v          say each step, stop, variable and the program's output on
