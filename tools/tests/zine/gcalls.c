@@ -711,6 +711,21 @@ static void check_lines(void)
     }
     ok("line pattern", p && !bad, bad, rp[30]);
 }
+/* CallHookPkt: the hook's answer, and the caller's a4 back when the hook has left its own in it */
+__asm__(".text\nspoil: moveq #7,%d0\n lea 0x44,%a4\n rts\n");
+static void check_hook(void)
+{
+    extern void spoil(void);
+    static u32 hook[5];
+    void *u = (void *)C(Sys, -552, _r[A1] = (u32)"utility.library", _r[D0] = 0);
+    u32 r = 0, k = 0;
+    hook[2] = (u32)spoil;
+    if (u)
+        __asm__ volatile("move.l %%a6,-(%%sp)\n lea 0x4a4,%%a4\n move.l %2,%%a0\n move.l %3,%%a6\n jsr -102(%%a6)\n move.l (%%sp)+,%%a6\n"
+                         " move.l %%a4,%1\n move.l %%d0,%0"
+                         : "=&d"(r), "=&d"(k) : "d"(hook), "d"(u) : "d0", "d1", "a0", "a1", "a4", "cc", "memory");
+    ok("a hook's a4", r == 7 && k == 0x4a4, r, k);
+}
 /* PrintIText: the letters Text draws at the same place, the RastPort's pens left as they were */
 static void check_itext(void)
 {
@@ -1637,6 +1652,7 @@ int gmain(void)
         check_lines();
         check_image();
         check_itext();
+        check_hook();
         pr("gcalls: end\n", 0, 0, 0);
         return 0;
     }
@@ -1685,6 +1701,7 @@ int gmain(void)
     check_borders();
     check_image();
     check_itext();
+    check_hook();
     check_frame();
     check_closewb();
     check_old();

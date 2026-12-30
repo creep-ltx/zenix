@@ -337,7 +337,8 @@ static const u16 int_lvo[] = {
     372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426, 480, 504,
     798, 816, 102, 522, 528, 414, 420, 246, 252,     /* step (e) (16.5) */
     786, 342, 336, 582, 540, 534, 546,               /* step (f) (20.5) */
-    138, 240, 120, ZL_intuition_DisplayAlert };      /* 22 */
+    138, 240, 120, ZL_intuition_DisplayAlert,        /* 22 */
+    30 };                       /* OpenIntuition: Intuition is open, as AmigaOS has it (MemMon) */
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
@@ -351,7 +352,7 @@ static void (*const int_fn[])(void) = {
     gs_ScrollWindowRaster, gs_SetWindowPointerA, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop,
     gs_ScreenToBack, gs_ScreenToFront,
     gs_ScreenDepth, gs_WBenchToFront, gs_WBenchToBack, gs_GetDefaultPubScreen, gs_SetDefaultPubScreen, gs_NextPubScreen,
-    gs_lnop, gs_InitRequester, gs_Request, gs_EndRequest, gs_DisplayAlert };
+    gs_lnop, gs_InitRequester, gs_Request, gs_EndRequest, gs_DisplayAlert, gs_lnop };
 extern void gs_SetDesignFontA(void), gs_ScaleGadgetRectA(void);
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),

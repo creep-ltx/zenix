@@ -23,7 +23,11 @@
     CF  zs_GetUniqueID, c_GetUniqueID, 0
     .globl  zs_CallHookPkt, zs_SMult32, zs_UMult32, zs_SDivMod32, zs_UDivMod32
 zs_CallHookPkt:                         /* hook a0, object a2, message a1: on to h_Entry (offset 8) as they are */
+    move.l  %a4,-(%sp)              /* a hook that sets its small data's a4 and does not put it back (ACSE; not kept on */
+    pea     1f(%pc)                 /* AmigaOS, where its old window.class lives with it and 3.2.3's crashes) */
     move.l  8(%a0),-(%sp)
+    rts
+1:  move.l  (%sp)+,%a4
     rts
 zs_SMult32:
 zs_UMult32:                             /* the low 32 bits are the same either way (32-bit mulu.l: on every CPU) */
